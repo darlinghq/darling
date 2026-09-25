@@ -22,11 +22,21 @@
 
 @implementation SCNView
 
+@synthesize scene = _scene;
+@synthesize backgroundColor = _backgroundColor;
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     // NSView restores the frame, subviews, autoresizing mask, and constraints
     // recorded by Interface Builder. SceneKit rendering state is not decoded yet.
     return [super initWithCoder:coder];
+}
+
+- (void)dealloc
+{
+    [_scene release];
+    [_backgroundColor release];
+    [super dealloc];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
