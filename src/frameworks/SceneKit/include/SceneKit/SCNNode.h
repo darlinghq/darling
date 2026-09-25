@@ -20,5 +20,15 @@
 #include <Foundation/Foundation.h>
 
 @interface SCNNode : NSObject
+{
+    NSString *_name;
+    NSMutableArray *_childNodes;
+}
+
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, readonly, retain) NSArray *childNodes;
+
+- (void)addChildNode:(SCNNode *)child;
+- (SCNNode *)childNodeWithName:(NSString *)name recursively:(BOOL)recursively;
 
 @end

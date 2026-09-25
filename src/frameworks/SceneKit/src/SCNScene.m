@@ -18,9 +18,28 @@
 */
 
 #import <SceneKit/SCNScene.h>
+#import <SceneKit/SCNNode.h>
 #import <darling-stub-forwarding.h>
 
 @implementation SCNScene
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+        _rootNode = [[SCNNode alloc] init];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_rootNode release];
+    [super dealloc];
+}
+
+- (SCNNode *)rootNode
+{
+    return _rootNode;
+}
 
 + (instancetype)sceneNamed:(NSString *)name
 {

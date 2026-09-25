@@ -22,6 +22,47 @@
 
 @implementation SCNNode
 
+@synthesize name = _name;
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+        _childNodes = [[NSMutableArray alloc] init];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_name release];
+    [_childNodes release];
+    [super dealloc];
+}
+
+- (NSArray *)childNodes
+{
+    return _childNodes;
+}
+
+- (void)addChildNode:(SCNNode *)child
+{
+    if (child)
+        [_childNodes addObject:child];
+}
+
+- (SCNNode *)childNodeWithName:(NSString *)name recursively:(BOOL)recursively
+{
+    for (SCNNode *child in _childNodes) {
+        if ([[child name] isEqualToString:name])
+            return child;
+        if (recursively) {
+            SCNNode *match = [child childNodeWithName:name recursively:YES];
+            if (match)
+                return match;
+        }
+    }
+    return nil;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
