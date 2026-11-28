@@ -7,6 +7,8 @@
  *  - a select() that waits on a descriptor which another thread closes fails with EBADF;
  *  - connected and listening sockets keep working: a listener is readable when a connection waits, a connected
  *    socket is writable and becomes readable when data arrives.
+ * select() also must not touch memory after sets that are only as large as nfds needs (no Darwin requirement
+ * makes them fd_set-sized), not even while it waits for a never-connected socket to be closed.
  * Before the change Linux's answer (readable and writable at once) was passed on.
  */
 #include <arpa/inet.h>
@@ -16,6 +18,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/select.h>
+#include <fcntl.h>
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -124,6 +128,42 @@ int main(void)
 	tv.tv_sec = 1;
 	tv.tv_usec = 0;
 	CHECK(select(hi + 1, &rf, NULL, NULL, &tv) == 1 && FD_ISSET(c, &rf) && !FD_ISSET(u, &rf));
+
+	// sets exactly as large as nfds needs, with every lower descriptor taken: nothing after them is written while
+	// select() waits on a never-connected socket that another thread closes
+	{
+		enum { NFDS = 64 };
+		int fds[NFDS], nopen = 0;
+		int z;
+		while ((z = open("/dev/null", O_RDONLY)) >= 0 && z < NFDS - 1)
+			fds[nopen++] = z;
+		if (z >= 0)
+			close(z);
+		int x = socket(AF_INET, SOCK_STREAM, 0);
+		CHECK(x >= 0);
+		CHECK(dup2(x, NFDS - 1) == NFDS - 1);
+		close(x);
+		x = NFDS - 1;
+		size_t bytes = NFDS / 8;
+		unsigned char* set = malloc(bytes + 32);
+		memset(set, 0, bytes);
+		memset(set + bytes, 0xa5, 32);
+		((fd_set*) set)->fds_bits[x / 32] |= 1u << (x % 32);
+		tv.tv_sec = 5;
+		tv.tv_usec = 0;
+		CHECK(pthread_create(&t, NULL, closer, (void*) (long) x) == 0);
+		r = select(NFDS, (fd_set*) set, NULL, NULL, &tv);
+		e = errno;
+		CHECK(r == -1 && e == EBADF);
+		pthread_join(t, NULL);
+		int intact = 1;
+		for (int i = 0; i < 32; i++)
+			intact &= set[bytes + i] == 0xa5;
+		CHECK(intact);
+		free(set);
+		for (int i = 0; i < nopen; i++)
+			close(fds[i]);
+	}
 
 	close(u);
 	close(c);
