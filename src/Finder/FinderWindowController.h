@@ -28,7 +28,7 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 };
 
 // A Finder window: one folder's items, titled with the folder's display name.
-@interface FinderWindowController : NSWindowController <NSWindowDelegate, NSToolbarDelegate>
+@interface FinderWindowController : NSWindowController <NSWindowDelegate, NSToolbarDelegate, NSSplitViewDelegate>
 
 - (instancetype)initWithFolderURL:(NSURL *)folder;
 

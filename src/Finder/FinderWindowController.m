@@ -94,6 +94,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         split.vertical = YES;
         split.dividerStyle = NSSplitViewDividerStyleThin;
         split.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        split.delegate = self;
         _sidebar.view.frame = NSMakeRect(0, 0, 200, NSHeight(bounds));
         NSView *items = [[NSView alloc] initWithFrame:NSMakeRect(201, 0, NSWidth(bounds) - 201, NSHeight(bounds))];
         for (NSView *content in @[ _icons.view, _list.view ]) {
@@ -154,6 +155,36 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         frame.origin = NSMakePoint(NSMinX(visible), NSMaxY(visible) - NSHeight(frame));
         [window setFrame:frame display:NO];
     }
+}
+
+#pragma mark NSSplitViewDelegate
+
+// The sidebar's width is fixed: its rows keep the width they were laid out with, so a sidebar the divider or the
+// window made wider would show a gap beside them. An empty effective rectangle is how a divider is made undraggable.
+- (NSRect)splitView:(NSSplitView *)splitView
+           effectiveRect:(NSRect)proposedEffectiveRect
+            forDrawnRect:(NSRect)drawnRect
+        ofDividerAtIndex:(NSInteger)dividerIndex
+{
+    return NSZeroRect;
+}
+
+// A window of another size changes the width of the items only
+- (void)splitView:(NSSplitView *)splitView resizeSubviewsWithOldSize:(NSSize)oldSize
+{
+    NSView *sidebar = _sidebar.view;
+    NSView *items = [splitView.subviews lastObject];
+    NSRect bounds = splitView.bounds;
+
+    if ([splitView isSubviewCollapsed:sidebar]) {
+        [splitView adjustSubviews];
+        return;
+    }
+    CGFloat thickness = splitView.dividerThickness;
+    CGFloat width = MIN(NSWidth(sidebar.frame), MAX(NSWidth(bounds) - thickness, 0));
+    sidebar.frame = NSMakeRect(NSMinX(bounds), NSMinY(bounds), width, NSHeight(bounds));
+    items.frame = NSMakeRect(NSMinX(bounds) + width + thickness, NSMinY(bounds),
+                             MAX(NSWidth(bounds) - width - thickness, 0), NSHeight(bounds));
 }
 
 - (BOOL)sidebarShown
@@ -301,6 +332,8 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     if (window.delegate == self)
         window.delegate = nil;
     window.toolbar.delegate = nil;
+    if (_split.delegate == self)
+        _split.delegate = nil;
     _viewControl.target = nil;
     _historyControl.target = nil;
 }
