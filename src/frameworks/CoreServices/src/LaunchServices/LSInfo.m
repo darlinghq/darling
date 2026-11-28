@@ -66,6 +66,20 @@ static BOOL bundleIsPresent(NSString* path)
 	return path != nil && access([path fileSystemRepresentation], F_OK) == 0;
 }
 
+// The order of the applications that claim a type or a name extension (the query is over bundle and its document types,
+// as AD): the applications of the platform first, whatever their rank, then the handler ranks, then the bundle
+// registered first. The platform's applications are those under /System and those whose bundle identifier is in
+// the namespace of the system's vendors (Apple's, and Darling's for the applications it installs under
+// /Applications, such as TextEdit). On macOS 26.7.3 an application of the user claiming public.folder with rank
+// Owner is listed after the system applications that claim it with rank Default; on macOS 10.14.4 the default
+// handler of public.plain-text and of the txt extension stays TextEdit when another application claims them with
+// rank Owner, Default or Alternate. Among the user's applications the rank orders.
+// Tested by tests/launchservices-platform-handlers.py and tests/launchservices-text-handler.m.
+static NSString* const kHandlerOrderSQL = @" order by case when substr(bundle.path, 1, 8) = '/System/'"
+	@" or bundle.bundle_id LIKE 'com.apple.%' or bundle.bundle_id LIKE 'org.darlinghq.%' then 0 else 1 end asc,"
+	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
+	@" else 5 end asc, bundle.id asc";
+
 OSStatus
 LSFindApplicationForInfo(
   OSType inCreator,
@@ -230,12 +244,7 @@ LSGetApplicationForInfo(
 			query = [query stringByAppendingFormat:@" and AD.role IN (%@)", roleSQLArray(inRoleMask)];
 		}
 
-		query = [query stringByAppendingString:@" order by case "
-			@"when AD.rank='Owner' then 1 "
-			@"when AD.rank='Default' then 2 "
-			@"when AD.rank='Alternate' then 3 "
-			@"else 5 "
-			@"end asc"];
+		query = [query stringByAppendingString:kHandlerOrderSQL];
 
 		FMResultSet* rs = [db executeQuery:query];
 		retval = kLSApplicationNotFoundErr;
@@ -280,12 +289,7 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 			query = [query stringByAppendingFormat:@" and AD.role in (%@)", roleSQLArray(inRoleMask)];
 		}
 
-		query = [query stringByAppendingString:@" order by case "
-			@"when AD.rank='Owner' then 1 "
-			@"when AD.rank='Default' then 2 "
-			@"when AD.rank='Alternate' then 3 "
-			@"else 5 "
-			@"end asc"];
+		query = [query stringByAppendingString:kHandlerOrderSQL];
 
 		FMResultSet* rs = [db executeQuery:query, inContentType];
 
@@ -338,7 +342,8 @@ CFURLRef LSCopyDefaultApplicationURLForURL(CFURLRef inURL, LSRolesMask inRoleMas
 // The applications whose document types claim a type (the three ? are its identifier): by LSItemContentTypes, or,
 // for document types declared the older way, by one of the type's OSType tags in CFBundleTypeOSTypes (how Finder
 // declares folders and volumes) or one of its filename-extension tags in CFBundleTypeExtensions. %@ is the role
-// filter. The applications of the system (under /System) come first whatever their rank, then the ranks, then the
+// filter (it is a format string: a LIKE wildcard is written %%). The order is kHandlerOrderSQL: platform applications
+// first whatever their rank, then the ranks, then the
 // bundle registered first. On macOS 26.7.3 an application of the user claiming public.folder, or public.mpeg-4, with
 // rank Owner is listed after the applications of the system that claim it with rank Default, and Finder stays the
 // default for folders; among the user's applications the rank orders. Registration order cannot tell the system
@@ -351,7 +356,8 @@ static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle
 	@" JOIN uti ON uti.id = UT.uti WHERE AO.doc=AD.id AND uti.type_identifier = ?)"
 	@" OR EXISTS (SELECT * FROM app_doc_extension AE JOIN uti_tag UT ON UT.tag = 'public.filename-extension'"
 	@" AND UT.value = AE.extension JOIN uti ON uti.id = UT.uti WHERE AE.doc=AD.id AND uti.type_identifier = ?))%@"
-	@" order by case when substr(bundle.path, 1, 8) = '/System/' then 0 else 1 end asc,"
+	@" order by case when substr(bundle.path, 1, 8) = '/System/'"
+	@" or bundle.bundle_id LIKE 'com.apple.%%' or bundle.bundle_id LIKE 'org.darlinghq.%%' then 0 else 1 end asc,"
 	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
 	@" else 5 end asc, bundle.id asc";
 
@@ -920,12 +926,7 @@ static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesM
 
 		if (inRoleMask != kLSRolesAll)
 			query = [query stringByAppendingFormat:@" and AD.role IN (%@)", roleSQLArray(inRoleMask)];
-		query = [query stringByAppendingString:@" order by case "
-			@"when AD.rank='Owner' then 1 "
-			@"when AD.rank='Default' then 2 "
-			@"when AD.rank='Alternate' then 3 "
-			@"else 5 "
-			@"end asc"];
+		query = [query stringByAppendingString:kHandlerOrderSQL];
 
 		FMResultSet* rs = [db executeQuery:query];
 		while ([rs next])
