@@ -16,6 +16,9 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
   folder of 2000 items (scrolling to the last one shows it), a window whose folder is removed closing, going to a
   folder that can't be read (the window stays, with an alert sheet; a history entry whose folder has gone is
   dropped), and nothing in a window pointing at its controller once that has gone. It passes unchanged on both Macs.
+- `tests/src/finder_sidebar_width.m` (needs a display): the sidebar's width. Its divider cannot be dragged (not on the
+  divider and not within the points beside it), a window of another size changes the items' width and not the
+  sidebar's, and hiding and showing the sidebar (Command-Option-S) still works.
 - `tests/src/finder_reveal.m` (needs a display): `openURLs:` with files in two folders, a file that doesn't exist
   and a folder gives a window per folder with its files selected, and the folder's own window with nothing
   selected; revealing an item that appeared after its folder's window opened selects it there. It passes unchanged on
