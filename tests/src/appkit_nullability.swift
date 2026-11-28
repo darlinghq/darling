@@ -9,7 +9,7 @@ func nonOptionalResults() {
     let menu = NSMenu(title: "x")
     let item = NSMenuItem(title: "i", action: nil, keyEquivalent: "")
     menu.addItem(item)
-    let _: [NSMenuItem] = menu.itemArray()
+    let _: [NSMenuItem] = menu.items
     let _: NSMenuItem? = menu.item(at: 0)
     let _: NSMenu? = item.submenu
     let _: NSMenu? = menu.supermenu
