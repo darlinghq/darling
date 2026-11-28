@@ -86,8 +86,8 @@ check(NSTableView.DropOperation.on.rawValue == 0 && NSTableView.DropOperation.ab
 let gridLines: NSTableView.GridLineStyle = [.solidVerticalGridLineMask, .solidHorizontalGridLineMask]
 check(gridLines.rawValue == 3, "NSTableView.GridLineStyle")
 check(NSTableColumn.ResizingOptions.autoresizingMask.rawValue == 1, "NSTableColumn.ResizingOptions")
-check(NSTextView.SelectionGranularity.selectByWord.rawValue == 1, "NSTextView.SelectionGranularity.selectByWord")
-check(NSTextView.SelectionAffinity.downstream.rawValue == 1, "NSTextView.SelectionAffinity.downstream")
+check(NSSelectionGranularity.selectByWord.rawValue == 1, "NSSelectionGranularity.selectByWord")
+check(NSSelectionAffinity.downstream.rawValue == 1, "NSSelectionAffinity.downstream")
 check(NSBezierPath.LineCapStyle.round.rawValue == 1, "NSBezierPath.LineCapStyle.round")
 check(NSBezierPath.LineJoinStyle.bevel.rawValue == 2, "NSBezierPath.LineJoinStyle.bevel")
 check(NSBezierPath.WindingRule.evenOdd.rawValue == 1, "NSBezierPath.WindingRule.evenOdd")
