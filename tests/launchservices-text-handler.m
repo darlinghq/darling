@@ -76,13 +76,16 @@ int main(void)
             if ([textEditPath(url) isEqualToString: @"TextEdit.app"])
                 textEditListed = YES;
         report(@"TextEdit is among the applications for a .txt file", textEditListed);
+        NSArray *byId = (NSArray *) LSCopyApplicationURLsForBundleIdentifier(CFSTR("com.apple.TextEdit"), NULL);
+        report(@"LSCopyApplicationURLsForBundleIdentifier finds com.apple.TextEdit",
+               [byId count] > 0 && [textEditPath([byId objectAtIndex: 0]) isEqualToString: @"TextEdit.app"]);
         if (!claimed)
             printf("SKIP: the test applications were not registered, so there is nothing to rank against\n");
         else {
             report(@"the test applications are listed for the .txt file", claimed);
             CFStringRef handler = LSCopyDefaultRoleHandlerForContentType(CFSTR("public.plain-text"), kLSRolesAll);
             report(@"the default handler of public.plain-text is TextEdit",
-                   handler != NULL && [(NSString *) handler hasSuffix: @".TextEdit"]);
+                   handler != NULL && [(NSString *) handler isEqualToString: @"com.apple.TextEdit"]);
             if (handler != NULL)
                 CFRelease(handler);
             NSURL *opener = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL: fileURL];
