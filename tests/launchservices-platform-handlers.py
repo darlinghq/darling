@@ -40,7 +40,7 @@ class HandlerOrder(unittest.TestCase):
     def test_darling_application_outranks_a_user_application_with_a_higher_rank(self):
         # a database kept from an earlier version: the user's application was registered first
         self.claim(34, "/Applications/Editor.app", "org.example.editor", "Owner")
-        self.claim(35, "/Applications/TextEdit.app", "org.darlinghq.TextEdit", "Default")
+        self.claim(35, "/Applications/TextEdit.app", "com.apple.TextEdit", "Default")
         self.assertEqual(self.apps(), ["/Applications/TextEdit.app", "/Applications/Editor.app"])
 
     def test_apple_identifier_counts_as_platform(self):
@@ -69,7 +69,7 @@ class HandlerOrder(unittest.TestCase):
         self.assertEqual(self.apps(), ["/Applications/Early.app", "/Applications/Late.app"])
 
     def test_platform_applications_are_ordered_by_rank(self):
-        self.claim(1, "/Applications/TextEdit.app", "org.darlinghq.TextEdit", "Alternate")
+        self.claim(1, "/Applications/TextEdit.app", "com.apple.TextEdit", "Alternate")
         self.claim(2, "/System/Library/CoreServices/Finder.app", "com.apple.finder", "Default")
         self.assertEqual(self.apps(), ["/System/Library/CoreServices/Finder.app", "/Applications/TextEdit.app"])
 

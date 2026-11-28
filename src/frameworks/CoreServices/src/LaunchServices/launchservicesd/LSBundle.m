@@ -387,8 +387,9 @@ static FSEventStreamRef g_eventStream;
 		NSLog(@"Updating bundle at '%@'\n", path);
 
 		// We're in a transaction, so it's OK to set the new checksum now
-		LS_UPDATE(@"update bundle set checksum = ?, package_type = ?, creator = ?, signature = ? where id = ?",
-			[NSNumber numberWithInt:newChecksum], packageTypeStr, packageCreatorStr,
+		// the identifier is part of the info dictionary too, and an update may have changed it
+		LS_UPDATE(@"update bundle set bundle_id = ?, checksum = ?, package_type = ?, creator = ?, signature = ? where id = ?",
+			(NSString*) CFBundleGetIdentifier(_bundle), [NSNumber numberWithInt:newChecksum], packageTypeStr, packageCreatorStr,
 			bundleSignature, [NSNumber numberWithInt: _bundleId]);
 	}
 
