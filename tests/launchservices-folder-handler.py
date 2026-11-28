@@ -2,9 +2,9 @@
 """Run the query LSGetApplicationForURL uses for a directory's type (kDirectoryTypeHandlerQuery in LSInfo.m) against
 launchservicesd's schema: a document type matches a type by LSItemContentTypes, by one of the type's OSType tags in
 CFBundleTypeOSTypes (how Finder declares folders, 'fold', and volumes, 'disk', on macOS 26.7.3) or by one of its
-filename-extension tags in CFBundleTypeExtensions; the usual handler ranks order the matches, then the order of
-registration. Also launchservicesd's upgrade of a version 2 database to version 3 (upgradeDBSchemaTo3 in LSBundle.m,
-or in the file named by $LSBUNDLE)."""
+filename-extension tags in CFBundleTypeExtensions; the applications of the system come first, then the usual handler
+ranks, then the order of registration. Also launchservicesd's upgrade of a version 2 database to version 3
+(upgradeDBSchemaTo3 in LSBundle.m, or in the file named by $LSBUNDLE)."""
 import os
 import pathlib
 import re
@@ -76,6 +76,34 @@ class DirectoryTypeQuery(unittest.TestCase):
             self.db.execute("INSERT INTO app_doc(id,bundle,role,rank) VALUES(?,?,?,?)", (doc, bundle, "Editor", "Default"))
             self.db.execute("INSERT INTO app_doc_ostype(doc,ostype) VALUES(?,'fold')", (doc,))
         self.assertEqual(self.lookup("public.folder"), ["/Apps/3.app", "/Apps/9.app"])
+
+    def test_system_application_registered_later_stays_first(self):
+        # A database kept from an earlier version registers a newly shipped system application (Finder) after the
+        # applications installed by the user; both claim public.folder with the same rank and Finder stays the
+        # default (macOS 26.7.3, tests/volumes.md).
+        for doc, bundle, path, column in ((1, 33, "/Applications/Viewer.app", "uti"),
+                                          (2, 49, "/System/Library/CoreServices/Finder.app", "ostype")):
+            self.db.execute("INSERT INTO bundle(id,path,bundle_id,checksum,package_type) VALUES(?,?,?,?,?)",
+                            (bundle, path, f"test.{bundle}", 1, "APPL"))
+            self.db.execute("INSERT INTO app_doc(id,bundle,role,rank) VALUES(?,?,?,?)", (doc, bundle, "Viewer" if column == "uti" else "Editor", "Default"))
+            if column == "uti":
+                self.db.execute("INSERT INTO app_doc_uti(doc,uti) VALUES(?,'public.folder')", (doc,))
+            else:
+                self.db.execute("INSERT INTO app_doc_ostype(doc,ostype) VALUES(?,'fold')", (doc,))
+        self.assertEqual(self.lookup("public.folder"),
+                         ["/System/Library/CoreServices/Finder.app", "/Applications/Viewer.app"])
+
+    def test_system_application_outranks_a_higher_rank(self):
+        # macOS 26.7.3: an application of the user claiming public.folder with rank Owner is listed after the
+        # system applications that claim it with rank Default (observed with LSCopyAllRoleHandlersForContentType).
+        for doc, bundle, path, rank in ((1, 3, "/Applications/Owner.app", "Owner"),
+                                        (2, 4, "/System/Library/CoreServices/Finder.app", "Default")):
+            self.db.execute("INSERT INTO bundle(id,path,bundle_id,checksum,package_type) VALUES(?,?,?,?,?)",
+                            (bundle, path, f"test.{bundle}", 1, "APPL"))
+            self.db.execute("INSERT INTO app_doc(id,bundle,role,rank) VALUES(?,?,?,?)", (doc, bundle, "Editor", rank))
+            self.db.execute("INSERT INTO app_doc_ostype(doc,ostype) VALUES(?,'fold')", (doc,))
+        self.assertEqual(self.lookup("public.folder"),
+                         ["/System/Library/CoreServices/Finder.app", "/Applications/Owner.app"])
 
     def test_rank_orders_matches_and_only_applications_count(self):
         for ident, rank in ((4, "Alternate"), (5, "Default")):

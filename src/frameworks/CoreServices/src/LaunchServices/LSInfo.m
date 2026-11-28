@@ -338,16 +338,21 @@ CFURLRef LSCopyDefaultApplicationURLForURL(CFURLRef inURL, LSRolesMask inRoleMas
 // The applications whose document types claim a type (the three ? are its identifier): by LSItemContentTypes, or,
 // for document types declared the older way, by one of the type's OSType tags in CFBundleTypeOSTypes (how Finder
 // declares folders and volumes) or one of its filename-extension tags in CFBundleTypeExtensions. %@ is the role
-// filter. Within a rank, the bundle registered first comes first (Finder stays the default for folders on macOS
-// 26.7.3 when another application claims public.folder). Tested by tests/launchservices-folder-handler.py.
-static NSString* const kDirectoryTypeHandlerQuery = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
+// filter. The applications of the system (under /System) come first whatever their rank, then the ranks, then the
+// bundle registered first. On macOS 26.7.3 an application of the user claiming public.folder, or public.mpeg-4, with
+// rank Owner is listed after the applications of the system that claim it with rank Default, and Finder stays the
+// default for folders; among the user's applications the rank orders. Registration order cannot tell the system
+// applications first: a database kept from an earlier version registers a newly shipped one after the user's.
+// Tested by tests/launchservices-folder-handler.py.
+static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle_id, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
 	@" where bundle.package_type='APPL' and ("
 	@"EXISTS (SELECT * FROM app_doc_uti AU WHERE AU.doc=AD.id AND AU.uti = ? COLLATE NOCASE)"
 	@" OR EXISTS (SELECT * FROM app_doc_ostype AO JOIN uti_tag UT ON UT.tag = 'com.apple.ostype' AND UT.value = AO.ostype"
 	@" JOIN uti ON uti.id = UT.uti WHERE AO.doc=AD.id AND uti.type_identifier = ?)"
 	@" OR EXISTS (SELECT * FROM app_doc_extension AE JOIN uti_tag UT ON UT.tag = 'public.filename-extension'"
 	@" AND UT.value = AE.extension JOIN uti ON uti.id = UT.uti WHERE AE.doc=AD.id AND uti.type_identifier = ?))%@"
-	@" order by case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
+	@" order by case when substr(bundle.path, 1, 8) = '/System/' then 0 else 1 end asc,"
+	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
 	@" else 5 end asc, bundle.id asc";
 
 // The application for a directory of the given type: one that claims that type itself. Claims of the types it
@@ -715,12 +720,33 @@ OSStatus LSSetDefaultHandlerForURLScheme(CFStringRef inURLScheme, CFStringRef in
 	return setUserHandler(kLSHandlerURLSchemeKey, inURLScheme, roleKeys, 1, inHandlerBundleID);
 }
 
+static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMask inRole)
+{
+	FMDatabaseQueue* dq = getDatabaseQueue();
+	NSString* roles = inRole != kLSRolesAll
+		? [NSString stringWithFormat: @" and AD.role IN (%@)", roleSQLArray(inRole)] : @"";
+	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
+	__block CFStringRef found = NULL;
+
+	if (dq == nil)
+		return NULL;
+	[dq inDatabase:^(FMDatabase* db) {
+		FMResultSet* rs = [db executeQuery: query, (NSString*) inContentType, (NSString*) inContentType, (NSString*) inContentType];
+		while (found == NULL && [rs next])
+		{
+			if (bundleIsPresent([rs stringForColumn: @"path"]))
+				found = (CFStringRef) [[rs stringForColumn: @"bundle_id"] copy];
+		}
+		[rs close];
+	}];
+	return found;
+}
+
 CFStringRef LSCopyDefaultRoleHandlerForContentType(CFStringRef inContentType, LSRolesMask inRole)
 {
 	CFStringRef roleKeys[5];
 	CFIndex count;
 	CFStringRef handler;
-	NSString* query;
 
 	if (inContentType == NULL)
 		return NULL;
@@ -732,18 +758,9 @@ CFStringRef LSCopyDefaultRoleHandlerForContentType(CFStringRef inContentType, LS
 	if (handler != NULL)
 		return handler;
 
-	query = @"select bundle.bundle_id, bundle.path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
-		@" INNER JOIN app_doc_uti AU on AU.doc=AD.id WHERE bundle.package_type='APPL' AND AU.uti=?";
-	if (inRole != kLSRolesAll)
-		query = [query stringByAppendingFormat:@" and AD.role in (%@)", roleSQLArray(inRole)];
-	query = [query stringByAppendingString:@" order by case "
-		@"when AD.rank='Owner' then 1 "
-		@"when AD.rank='Default' then 2 "
-		@"when AD.rank='Alternate' then 3 "
-		@"else 5 "
-		@"end asc"];
-
-	return copyDeclaredHandler(query, inContentType);
+	// The declared handler is the first application whose document types claim the type, by its identifier or by
+	// one of its tags (how Finder declares folders): the candidates and order of a directory of that type.
+	return copyDeclaredRoleHandler(inContentType, inRole);
 }
 
 OSStatus LSSetDefaultRoleHandlerForContentType(CFStringRef inContentType, LSRolesMask inRole, CFStringRef inHandlerBundleID)
