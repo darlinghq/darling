@@ -19,6 +19,8 @@
 
 #import <Foundation/Foundation.h>
 
+@class NSAlert;
+
 // Finder's one-shot actions on items: a new folder, renaming with the Finder's rules for names, and the Trash.
 @interface FinderItemActions : NSObject
 
@@ -36,6 +38,11 @@
 
 // The item's new URL, or nil and the error. A case-only change works on case-insensitive volumes too.
 + (NSURL *)renameItem:(NSURL *)item to:(NSString *)name error:(NSError **)error;
+
+// The alert for an item that no application is set to open, as macOS shows it when Finder is asked to open one: the
+// name of the item in the message, and the buttons Search App Store (the default), Cancel and Choose Application…, in
+// that order.
++ (NSAlert *)alertForItemWithoutApplication:(NSURL *)item;
 
 // Moves the items to the Trash (NSWorkspace recycleURLs:); the completion is called on the main queue with where they
 // went and the error, if any.

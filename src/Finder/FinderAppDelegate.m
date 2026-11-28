@@ -19,6 +19,7 @@
 
 #import "FinderAppDelegate.h"
 #import "FinderDirectory.h"
+#import "FinderItemActions.h"
 #import "FinderWindowController.h"
 
 // A folder's path as windows are looked up by it: standardized, without a trailing slash
@@ -185,7 +186,38 @@ static NSString *FinderFolderKey(NSURL *url)
         [controller showFolder:item];
         return;
     }
+    if ([[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:item] == nil) {
+        [self reportNoApplicationForItem:item];
+        return;
+    }
     [[NSWorkspace sharedWorkspace] openURL:item];
+}
+
+// What macOS does for an item no application is set to open: an alert, which offers a search in the App Store and
+// choosing an application among those on the computer (which then opens the item)
+- (void)reportNoApplicationForItem:(NSURL *)item
+{
+    NSAlert *alert = [FinderItemActions alertForItemWithoutApplication:item];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSModalResponse response = [alert runModal];
+
+    if (response == NSAlertFirstButtonReturn) {
+        NSURLComponents *components = [NSURLComponents componentsWithString:
+                                                           @"macappstore://search.itunes.apple.com/WebObjects/MZSearch.woa/wa/search"];
+        components.queryItems = @[ [NSURLQueryItem queryItemWithName:@"q" value:[item pathExtension]],
+                                   [NSURLQueryItem queryItemWithName:@"media" value:@"software"] ];
+        NSURL *search = components.URL;
+        if (search != nil)
+            [[NSWorkspace sharedWorkspace] openURL:search];
+    } else if (response == NSAlertThirdButtonReturn) {
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.directoryURL = [NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
+        panel.allowedFileTypes = @[ @"app" ];
+        panel.message = [NSString stringWithFormat:@"Choose an application to open \u201c%@\u201d.",
+                                                   [FinderDirectory displayNameForURL:item]];
+        if ([panel runModal] == NSModalResponseOK && panel.URL != nil)
+            [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[panel.URL path]];
+    }
 }
 
 #pragma mark NSApplicationDelegate

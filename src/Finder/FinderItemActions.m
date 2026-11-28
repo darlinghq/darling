@@ -19,7 +19,9 @@
 
 #import "FinderItemActions.h"
 #import "FinderFileOperation.h"
+#import <AppKit/NSAlert.h>
 #import <AppKit/NSWorkspace.h>
+#import "FinderDirectory.h"
 #include <errno.h>
 #include <sys/stat.h>
 
@@ -142,6 +144,19 @@ static BOOL FinderIsDirectory(NSURL *url)
                 completion(trashed, error);
             });
     }];
+}
+
++ (NSAlert *)alertForItemWithoutApplication:(NSURL *)item
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"There is no application set to open the document \u201c%@\u201d.",
+                                                   [FinderDirectory displayNameForURL:item]];
+    alert.informativeText = @"Search the App Store for an application that can open this document, or choose an "
+                            @"existing application on your computer.";
+    [alert addButtonWithTitle:@"Search App Store"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Choose Application\u2026"];
+    return alert;
 }
 
 @end
