@@ -26,12 +26,16 @@
 #include <limits.h>
 #include <paths.h>
 
-unsigned int firstarg = 1, uid = 0, gid = 0;
+struct sudo_command
+{
+	unsigned int uid, gid;
+	int list_mode;
+	char **argv;
+	char **assignments;
+};
 
-static int list_mode = 0;
-
-int argparse(int, char**, char**);
-int usage(int, int);
+static int parse_arguments(int, char**, char**, struct sudo_command*);
+static int usage(void);
 
 static int parse_id(const char *value, unsigned int *id)
 {
@@ -67,69 +71,66 @@ static int apply_environment(char **assignments)
 	return 0;
 }
 
-static int run_sudo(int argc, char **argv, char *path_orig, char **assignments)
+static int list_command(const char *program, char **argv, char *path_orig)
 {
 	char *path = path_orig, *fullpath = NULL;
 	int i, len;
 
-	if (argparse(argc, argv, assignments))
-		return EXIT_FAILURE;
-	if (!list_mode && apply_environment(assignments))
-		return EXIT_FAILURE;
-
-	setuid(uid);
-	setgid(gid);
-
-	if (firstarg == argc && list_mode)
+	if (!argv[0])
 	{
 		printf("List mode without command not supported yet.\n");
 		return EXIT_SUCCESS;
 	}
-	else if (list_mode)
+
+	/* Print full path to command, then args if present. */
+	len = strlen(path_orig);
+	for (i = 0; i < len; i++)
 	{
-		/* Print fill path to command, then args if present */
-		len = strlen(path_orig);
-		for (i = 0; i < len; i++)
+		if (path_orig[i] == ':' || path_orig[i] == '\0')
 		{
-			if (path_orig[i] == ':' || path_orig[i] == '\0')
-			{
-				path_orig[i] = '\0';
-				fullpath = malloc(strlen(argv[firstarg])+strlen(path)+2);
-				strcpy(fullpath, path);
-				fullpath[strlen(path)] = '/';
-				strcpy(fullpath+strlen(path)+1, argv[firstarg]);
-				if (access(fullpath, X_OK) == 0)
-					break;
-				free(fullpath);
-				fullpath = NULL;
-				path = path_orig+i+1;
-			}
+			path_orig[i] = '\0';
+			fullpath = malloc(strlen(argv[0])+strlen(path)+2);
+			strcpy(fullpath, path);
+			fullpath[strlen(path)] = '/';
+			strcpy(fullpath+strlen(path)+1, argv[0]);
+			if (access(fullpath, X_OK) == 0)
+				break;
+			free(fullpath);
+			fullpath = NULL;
+			path = path_orig+i+1;
 		}
-		if (!fullpath)
-		{
-			fprintf(stderr, "%s: %s: command not found\n", argv[0], argv[firstarg]);
-			return EXIT_FAILURE;
-		}
-		printf("%s", fullpath);
-		for (i = firstarg+1; i < argc; i++)
-		{
-			printf(" %s", argv[i]);
-		}
-		putchar('\n');
-		free(fullpath);
+	}
+	if (!fullpath)
+	{
+		fprintf(stderr, "%s: %s: command not found\n", program, argv[0]);
+		return EXIT_FAILURE;
+	}
+	printf("%s", fullpath);
+	for (i = 1; argv[i]; i++)
+	{
+		printf(" %s", argv[i]);
+	}
+	putchar('\n');
+	free(fullpath);
+	return EXIT_SUCCESS;
+}
+
+static int run_sudo(const char *program, const struct sudo_command *command, char *path)
+{
+	if (!command->list_mode && apply_environment(command->assignments))
+		return EXIT_FAILURE;
+
+	setuid(command->uid);
+	setgid(command->gid);
+
+	if (command->list_mode)
+		return list_command(program, command->argv, path);
+	if (!command->argv[0])
 		return EXIT_SUCCESS;
-	}
-	else
-	{
-		if (firstarg < argc)
-		{
-			/* Command assignments change the child environment, not lookup. */
-			execvP(argv[firstarg], path_orig, &argv[firstarg]);
-			perror("Running sudo failed");
-		}
-		else
-			return EXIT_SUCCESS;
-	}
+
+	/* Command assignments change the child environment, not lookup. */
+	execvP(command->argv[0], path, command->argv);
+	perror("Running sudo failed");
 	return EXIT_FAILURE;
 }
 
@@ -138,30 +139,37 @@ int main(int argc, char **argv)
 	const char *inherited_path = getenv("PATH");
 	char *path = strdup(inherited_path ? inherited_path : _PATH_DEFPATH);
 	char **assignments = calloc(argc, sizeof(*assignments));
+	struct sudo_command command;
 	int status = EXIT_FAILURE;
 
 	if (!path || !assignments)
 		perror("Preparing sudo environment failed");
-	else
-		status = run_sudo(argc, argv, path, assignments);
+	else if (!parse_arguments(argc, argv, assignments, &command))
+		status = run_sudo(argv[0], &command, path);
 
 	free(assignments);
 	free(path);
 	return status;
 }
 
-int argparse(int argc, char **argv, char **assignments)
+/* The result borrows argv and the caller's argc-sized assignment buffer.
+ * Parsing does not change the arguments, environment, or process identity.
+ * The assignment buffer is scratch until parsing succeeds; only a successful
+ * parse publishes the result. */
+static int parse_arguments(int argc, char **argv, char **assignments, struct sudo_command *command)
 {
+	struct sudo_command parsed = {0};
 	unsigned int env_vars = 0;
+	int firstarg;
 
 	for (firstarg = 1; firstarg < argc; firstarg++)
 	{
 		if (!strcmp(argv[firstarg], "-g") || !strcmp(argv[firstarg], "-u"))
 		{
 			const char *option = argv[firstarg];
-			unsigned int *id = option[1] == 'u' ? &uid : &gid;
+			unsigned int *id = option[1] == 'u' ? &parsed.uid : &parsed.gid;
 
-			if (++firstarg == (unsigned int)argc || parse_id(argv[firstarg], id))
+			if (++firstarg == argc || parse_id(argv[firstarg], id))
 			{
 				fprintf(stderr, "%s requires a numeric ID\n", option);
 				return 1;
@@ -186,11 +194,11 @@ int argparse(int argc, char **argv, char **assignments)
 		}
 		else if(!strcmp(argv[firstarg], "--help"))
 		{
-			return usage(argc, 1);
+			return usage();
 		}
 		else if (!strcmp(argv[firstarg], "-l"))
 		{
-			list_mode = 1;
+			parsed.list_mode = 1;
 		}
 		else
 		{
@@ -209,22 +217,22 @@ int argparse(int argc, char **argv, char **assignments)
 			assignments[env_vars++] = argv[firstarg];
 		}
 	}
-	if (env_vars && firstarg == (unsigned int)argc)
-		return usage(argc, 0);
+	if (env_vars && firstarg == argc)
+		return usage();
+	assignments[env_vars] = NULL;
+	parsed.assignments = assignments;
+	parsed.argv = &argv[firstarg];
+	*command = parsed;
 	return 0;
 }
 
-int usage(int argc, int arg_help)
+static int usage(void)
 {
-	if (argc <= firstarg || arg_help == 1)
-	{
-		fprintf(stderr, "This is a fake 'sudo' implementation, intended for use in Darling.\n"
+	fprintf(stderr, "This is a fake 'sudo' implementation, intended for use in Darling.\n"
 				"Processes will think they are run as UID/GID 0, but they are still run as your original UID/GID.\n"
 				"One purpose of this program is to convince some tools that they can write into '/'.\n"
 				"Another is to enable you to talk to certain system daemons.\n"
 				"\nUsage:\n"
 				"  sudo [-g GID] [-u UID] [-k] [NAME=value ...] [--] COMMAND [ARG ...]\n");
-		return 1;
-	}
-	return 0;
+	return 1;
 }
