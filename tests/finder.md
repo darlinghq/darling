@@ -20,6 +20,11 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
   and a folder gives a window per folder with its files selected, and the folder's own window with nothing
   selected; revealing an item that appeared after its folder's window opened selects it there. It passes unchanged on
   both Macs.
+- `tests/src/finder_open_without_application.m` (needs a display): opening an item that no application is set to open
+  (`FinderAppDelegate openItem:inWindow:`) shows the alert macOS 10.14.4 shows: the message "There is no application
+  set to open the document “sample.zzqq”.", its explanation, and the buttons Search App Store (the default), Cancel
+  and Choose Application…; cancelling opens nothing. The alert is `FinderItemActions
+  alertForItemWithoutApplication:`.
 - `tests/src/finder_list_view.m` (needs a display): the list view. Its columns (Name, Date Modified, Size, Kind), what
   their cells show (sizes as `NSByteCountFormatter` gives them, `--` for a folder; dates in the medium date style and
   short time style; the kind as `NSURLLocalizedTypeDescriptionKey` gives it), sorting by size both ways and by name,
