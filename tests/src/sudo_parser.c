@@ -20,15 +20,15 @@
  * arguments, and no environment, identity, lookup, or execution side effects.
  * The CLI contract is exercised separately by sudo-cli.sh (issue #1388).
  *
- * Run from the source root:
- *   cc -std=c99 -Wall -Wextra -Werror tests/src/sudo_parser.c -o /tmp/sudo-parser
- *   /tmp/sudo-parser
+ * Registered as sudo_parser in CTest. Run standalone from the source root:
+ *   sh tests/sudo-host.sh . parser
  */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 static int process_effect_calls;
@@ -141,14 +141,16 @@ int main(void)
 		first_request.env_assignments[2] == NULL,
 		"keep the first request independent of later parses");
 
-	char *invalid_argv[] = {"sudo", first_env, "-u", "invalid", "/bin/echo", NULL};
-	char *invalid_assignments[5];
-	status = parse_arguments(5, invalid_argv, invalid_assignments, &next_request);
-	check(status != 0, "reject an invalid ID after collecting an assignment");
-	check(next_request.target_uid == 0 && next_request.target_gid == 0 && !next_request.list_mode &&
-		next_request.command_argv == &second_argv[1] &&
-		next_request.env_assignments == second_assignments,
-		"do not publish a partially parsed request on failure");
+	char *invalid_argv[] = {"sudo", first_env, "-u", "7", "-g", "invalid",
+		"/bin/echo", NULL};
+	char *invalid_assignments[7];
+	next_request = first_request;
+	status = parse_arguments(7, invalid_argv, invalid_assignments, &next_request);
+	check(status != 0, "reject an invalid ID after collecting an assignment and a valid ID");
+	check(next_request.target_uid == 123 && next_request.target_gid == 456 && next_request.list_mode &&
+		next_request.command_argv == &first_argv[8] &&
+		next_request.env_assignments == first_assignments,
+		"preserve every field of a populated request on failure");
 
 	char *last_argv[] = {"sudo", "-u", "42", "--", "NAME=command", "-g", "9", NULL};
 	char *last_assignments[7];
