@@ -40,8 +40,8 @@
 + (NSURL *)renameItem:(NSURL *)item to:(NSString *)name error:(NSError **)error;
 
 // The alert for an item that no application is set to open, as macOS shows it when Finder is asked to open one: the
-// name of the item in the message, and the buttons Search App Store (the default), Cancel and Choose Application…, in
-// that order.
+// name of the item in the message, and the buttons Search App Store, Cancel and Choose Application…, in that order.
+// Without an App Store, Search App Store is disabled and Choose Application… is the default (Return).
 + (NSAlert *)alertForItemWithoutApplication:(NSURL *)item;
 
 // Moves the items to the Trash (NSWorkspace recycleURLs:); the completion is called on the main queue with where they

@@ -20,6 +20,7 @@
 #import "FinderItemActions.h"
 #import "FinderFileOperation.h"
 #import <AppKit/NSAlert.h>
+#import <AppKit/NSButton.h>
 #import <AppKit/NSWorkspace.h>
 #import "FinderDirectory.h"
 #include <errno.h>
@@ -146,6 +147,11 @@ static BOOL FinderIsDirectory(NSURL *url)
     }];
 }
 
+// Darling has no App Store, and the macappstore:// search the first button opens has no handler, so the button is
+// shown disabled and "Choose Application\u2026" is the default. Set to YES to enable it and make it the default again,
+// as on macOS.
+static const BOOL FinderAppStoreSearchAvailable = NO;
+
 + (NSAlert *)alertForItemWithoutApplication:(NSURL *)item
 {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -153,9 +159,14 @@ static BOOL FinderIsDirectory(NSURL *url)
                                                    [FinderDirectory displayNameForURL:item]];
     alert.informativeText = @"Search the App Store for an application that can open this document, or choose an "
                             @"existing application on your computer.";
-    [alert addButtonWithTitle:@"Search App Store"];
+    NSButton *search = [alert addButtonWithTitle:@"Search App Store"];
     [alert addButtonWithTitle:@"Cancel"];
-    [alert addButtonWithTitle:@"Choose Application\u2026"];
+    NSButton *choose = [alert addButtonWithTitle:@"Choose Application\u2026"];
+    if (!FinderAppStoreSearchAvailable) {
+        search.enabled = NO;
+        search.keyEquivalent = @"";
+        choose.keyEquivalent = @"\r";
+    }
     return alert;
 }
 

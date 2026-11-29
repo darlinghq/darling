@@ -26,7 +26,9 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
 - `tests/src/finder_open_without_application.m` (needs a display): opening an item that no application is set to open
   (`FinderAppDelegate openItem:inWindow:`) shows the alert macOS 10.14.4 shows: the message "There is no application
   set to open the document “sample.zzqq”.", its explanation, and the buttons Search App Store (the default), Cancel
-  and Choose Application…; cancelling opens nothing. The alert is `FinderItemActions
+  and Choose Application…; cancelling opens nothing. Darling has no App Store, so Search App Store is shown disabled
+  and Choose Application… is the default (a deliberate difference from the Mac), with Return choosing an application;
+  `FinderAppStoreSearchAvailable` in `FinderItemActions.m` turns it back on. The alert is `FinderItemActions
   alertForItemWithoutApplication:`.
 - `tests/src/finder_list_view.m` (needs a display): the list view. Its columns (Name, Date Modified, Size, Kind), what
   their cells show (sizes as `NSByteCountFormatter` gives them, `--` for a folder; dates in the medium date style and
