@@ -132,8 +132,10 @@ launcher_test() {
 }
 covered=()
 launcher_test ids ids.c launcher-ids.c
+launcher_test hostlink hostlink.c launcher-hostlink.c
 launcher_test env env.c launcher-env.c
 launcher_test locale locale.c launcher-locale.c
+launcher_test openargs openargs.c launcher-openargs.c
 launcher_test pulse pulse.c launcher-pulse.c
 launcher_test tmp tmp.c launcher-tmp.c
 launcher_test mode mode.c launcher-mode.c launcher-server.c
