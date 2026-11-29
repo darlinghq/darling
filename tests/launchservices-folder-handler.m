@@ -8,6 +8,8 @@
 // - Finder is also the first of the applications that claim the folder type.
 // The test registers an application that claims public.folder (role Viewer, rank Owner, the highest) and checks
 // the same on Darling. It must run where Finder is installed (/System/Library/CoreServices/Finder.app).
+// The claiming application must not have a bundle identifier of the system vendors (com.apple.*, org.darlinghq.*):
+// those are platform applications and are listed before the user's whatever their rank.
 #import <Cocoa/Cocoa.h>
 #import <CoreServices/CoreServices.h>
 #include <sys/stat.h>
@@ -32,7 +34,7 @@ int main(void)
         [fm createDirectoryAtPath:[app stringByAppendingPathComponent:@"Contents/MacOS"] withIntermediateDirectories:YES attributes:nil error:NULL];
         [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
         NSDictionary *info = @{
-            @"CFBundleIdentifier": @"org.darlinghq.test.folderclaim",
+            @"CFBundleIdentifier": @"com.example.test.folderclaim",
             @"CFBundleName": @"FolderClaim",
             @"CFBundleExecutable": @"FolderClaim",
             @"CFBundlePackageType": @"APPL",
