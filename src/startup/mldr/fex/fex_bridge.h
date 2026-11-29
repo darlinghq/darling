@@ -11,14 +11,14 @@ struct load_results;
 extern "C" {
 #endif
 
-#define DARLING_FEX_ELFCALL_COUNT            33U
+#define DARLING_FEX_ELFCALL_COUNT            34U
 #define DARLING_FEX_ELFCALL_SYSCALL_BASE     0x44415200U
 #define DARLING_FEX_DLSYM_SYSCALL_BASE       0x44420000U
 #define DARLING_FEX_DLSYM_MAX_SLOTS          2048U
 
 // mldr and the shim share the structs and calls below and are loaded from separate files: the shim exports
 // this number (darling_fexcore_abi_version) and mldr refuses a shim with another. Bump it on any change.
-#define FEX_BRIDGE_ABI_VERSION               2U
+#define FEX_BRIDGE_ABI_VERSION               3U
 
 struct fex_x86_64_state {
 	uint64_t rax;
