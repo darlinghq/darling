@@ -194,6 +194,13 @@ static int mock_inherited_nofile_limit(unsigned int limits[2])
 	return 0;
 }
 
+static int g_postfork_child_calls;
+
+static void mock_postfork_child(void)
+{
+	g_postfork_child_calls++;
+}
+
 static double host_math_Add8(
 	uint64_t a, uint64_t b, uint64_t c, uint64_t d,
 	uint64_t e, uint64_t f, uint64_t g, uint64_t h,
@@ -239,6 +246,7 @@ static void test_elfcalls_trampolines(void)
 	host_calls.darling_thread_get_stack = mock_thread_get_stack;
 	host_calls.native_fork = mock_native_fork;
 	host_calls.inherited_nofile_limit = mock_inherited_nofile_limit;
+	host_calls.postfork_child = mock_postfork_child;
 
 	struct elf_calls* tramp = fex_elfcalls_get_trampoline_table(&host_calls);
 	void** slots = (void**)tramp;
@@ -346,6 +354,11 @@ static void test_elfcalls_trampolines(void)
 	st.rdi = (uint64_t)(uintptr_t)limits;
 	check(fex_linux_syscall_dispatch(&st) == 0 && limits[0] == 256 && limits[1] == 4096,
 		"inherited_nofile_limit (slot 32) dispatches");
+
+	memset(&st, 0, sizeof(st));
+	st.rax = DARLING_FEX_ELFCALL_SYSCALL_BASE + 33;
+	check(fex_linux_syscall_dispatch(&st) == 0 && g_postfork_child_calls == 1,
+		"postfork_child (slot 33) dispatches");
 
 	// Task 0.1: darling_thread_terminate deferral
 	check(!fex_elfcalls_has_pending_terminate(), "no pending terminate initially");
