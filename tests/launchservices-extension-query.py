@@ -14,7 +14,7 @@ function = source.read_text().split("LSGetApplicationForInfo(", 1)[1].split(
 def strings(text): return "".join(re.findall(r'@"([^"\n]*)"', text))
 base = strings(re.search(r'NSString\* query = (@"[^"\n]*");', function).group(1))
 extension = strings(re.search(r'query = \[query stringByAppendingFormat:(.*?),\s*escaped, escaped\];', function, re.S).group(1))
-ordering = strings(re.search(r'query = \[query stringByAppendingString:(.*?)\];', function, re.S).group(1))
+ordering = strings(re.search(r"kHandlerOrderSQL = (.*?);", source.read_text(), re.S).group(1))
 role = strings(re.search(r'query = \[query stringByAppendingFormat:(@"[^\n]*"), roleSQLArray\(inRoleMask\)\];', function).group(1))
 query = base + extension + ordering
 
