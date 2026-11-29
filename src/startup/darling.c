@@ -1352,11 +1352,11 @@ void setupWorkingDir(int sockfd)
 
 void setupIDs(int sockfd)
 {
-	// In the rootless mode the user is the only id of the container's user namespace, and it is 0 there.
+	// The user's own ids, in every mode. Rootless used to send 0 (the user is 0 in darlingserver's user namespace),
+	// so the container's programs all ran as root (launchd's domain user/0); darlingserver now runs launchd in a user
+	// namespace of its own that maps the user's ids, as Root mode drops to them.
 	int ids[2] = { g_originalUid, g_originalGid };
 
-	if (g_mode == LAUNCHER_MODE_ROOTLESS)
-		ids[0] = ids[1] = 0;
 	pushShellspawnCommandData(sockfd, SHELLSPAWN_SETUIDGID, ids, sizeof(ids));
 }
 
