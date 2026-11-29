@@ -63,13 +63,37 @@ if [ "${3:-}" = audio ]; then
 	echo "export XDG_RUNTIME_DIR=$dir DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS"
 	exit 0
 fi
-spawn kwin kwin_wayland --virtual --no-lockscreen --socket pwt-wl --width 1280 --height 720
+# KWin restricts org_kde_kwin_fake_input to trusted desktop files; the key
+# injector below is a scratch program, so allow it in this private session.
+# The virtual backend needs OpenGL for screencasting; with the host's software
+# DRM device, kms_swrast provides it without LIBGL_ALWAYS_SOFTWARE.
+spawn kwin env KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_COMPOSE=O2 MESA_LOADER_DRIVER_OVERRIDE=kms_swrast kwin_wayland --virtual --no-lockscreen --socket pwt-wl --width 1280 --height 720
 for i in $(seq 20); do [ -S "$dir/pwt-wl" ] && break; sleep 0.5; done
-spawn permstore /usr/lib/xdg-permission-store
-spawn portal-kde /usr/lib/xdg-desktop-portal-kde
+# The KDE portal backend needs the compositor address in the environment; without
+# it, it aborts while trying to connect to the default Wayland socket.
+export WAYLAND_DISPLAY=$dir/pwt-wl
+# Debian installs the portal programs under /usr/libexec, older systems under
+# /usr/lib. Find them at either location so the test session works on both.
+find_program() {
+	for candidate in "$(command -v "$1" 2>/dev/null || true)" "/usr/libexec/$1" "/usr/lib/$1" "/usr/lib/x86_64-linux-gnu/libexec/$1"; do
+		if [ -n "$candidate" ] && [ -x "$candidate" ]; then echo "$candidate"; return; fi
+	done
+	echo "missing $1" >&2
+	exit 1
+}
+spawn permstore "$(find_program xdg-permission-store)"
+spawn portal-kde "$(find_program xdg-desktop-portal-kde)"
 sleep 1
-spawn portal /usr/lib/xdg-desktop-portal -r
+spawn portal "$(find_program xdg-desktop-portal)" -r
 sleep 2
+# The KDE portal only publishes its consent dialog on AT-SPI when accessibility
+# is enabled on the private bus. consent.py uses that to accept the dialog when
+# a fake key cannot focus it.
+if command -v gdbus > /dev/null; then
+	gdbus call --address "$DBUS_SESSION_BUS_ADDRESS" --dest org.a11y.Bus \
+		--object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set \
+		org.a11y.Status IsEnabled '<true>' > /dev/null 2>&1 || true
+fi
 spawn pattern env GDK_BACKEND=wayland WAYLAND_DISPLAY="$dir/pwt-wl" python3 "$(dirname "$(realpath "$0")")/pattern.py"
 cat <<X
 export XDG_RUNTIME_DIR=$dir DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY=$dir/pwt-wl XDG_CURRENT_DESKTOP=KDE

@@ -18,6 +18,8 @@
 #ifndef DARLING_PIPEWIRE_VOLUME_H_
 #define DARLING_PIPEWIRE_VOLUME_H_
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,6 +38,12 @@ struct darling_pw_volume_events
  * reached. */
 int darling_pw_volume_open(int output, const struct darling_pw_volume_events* events,
 	void* user_data, struct darling_pw_volume** out);
+/* Like the above, but follows one node id rather than the server's default
+ * sink/source. input selects the media class used while the node is not yet
+ * bound. Used by HAL devices for a specific PipeWire sink or source. */
+int darling_pw_volume_open_node(uint32_t node_id, int input,
+	const struct darling_pw_volume_events* events, void* user_data,
+	struct darling_pw_volume** out);
 void darling_pw_volume_close(struct darling_pw_volume* volume);
 
 /* Linear gain (the mean of the channel volumes) and mute of the followed node,
