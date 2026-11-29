@@ -1540,6 +1540,9 @@ long fex_elfcalls_dispatch(uint32_t index, struct fex_x86_64_state* state)
 			ret = (uint64_t)(int64_t)g_host_elfcalls.inherited_nofile_limit(
 				(unsigned int*)(uintptr_t)state->rdi);
 			break;
+		case 33: // postfork_child
+			g_host_elfcalls.postfork_child();
+			break;
 		default:
 			return -ENOSYS;
 	}
