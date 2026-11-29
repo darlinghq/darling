@@ -5,7 +5,7 @@ require 'tmpdir'
 path = ARGV[0] || File.expand_path('../src/frameworks/CoreServices/src/LaunchServices/LaunchServices.cpp', __dir__)
 source = File.read(path)
 function = source[/OSStatus LSOpenApplication\(.*?\n\}/m] or abort 'launch missing'
-block = function.split("\tstd::string exePath;", 2)[1]&.split("\tif (appParams->environment", 2)&.first or abort 'argument block missing'
+block = function.split("\tstd::string exePath, bundlePath;", 2)[1]&.split("\tif (appParams->environment", 2)&.first or abort 'argument block missing'
 Dir.mktmpdir('ls-arguments-') do |dir|
   code = <<~'CPP'
     #include <cassert>
@@ -26,7 +26,23 @@ Dir.mktmpdir('ls-arguments-') do |dir|
     using CFStringRef = const String*;
     using CFArrayRef = const std::vector<String>*;
     struct FSRef { const char* path; };
-    struct LSApplicationParameters { const FSRef* application; CFArrayRef argv; };
+    struct LSApplicationParameters {
+      long version; unsigned flags; const FSRef* application; void* asyncLaunchRefCon;
+      const void* environment; CFArrayRef argv; const void* initialEvent;
+    };
+    // The running-instance branch is not reached: bundle resolution is stubbed, so the
+    // bundle path equals the executable path.
+    constexpr unsigned kLSLaunchNewInstance = 0x00080000;
+    using UInt8 = unsigned char;
+    using CFURLRef = const void*;
+    using CFAllocatorRef = const void*;
+    constexpr CFAllocatorRef kCFAllocatorDefault = nullptr;
+    static CFURLRef CFURLCreateFromFileSystemRepresentation(CFAllocatorRef, const UInt8*, CFIndex, bool) { abort(); }
+    static void CFRelease(const void*) { abort(); }
+    struct ProcessSerialNumber { unsigned int highLongOfPSN, lowLongOfPSN; };
+    static pid_t _LSFindRunningApplication(CFURLRef) { abort(); }
+    static OSStatus _LSDeliverEvent(const void*, pid_t, bool) { abort(); }
+    static OSStatus _LSDeliverReopenEvent(pid_t) { abort(); }
     static bool FSRefMakePath(const FSRef* ref, std::string& result) {
       if (!ref || !ref->path) return false;
       result = ref->path; return true;
@@ -51,7 +67,8 @@ Dir.mktmpdir('ls-arguments-') do |dir|
     // executable path is left unchanged.
     static OSStatus resolveApplicationExecutable(std::string&) { return noErr; }
     static OSStatus build(const LSApplicationParameters* appParams, std::vector<std::string>& result) {
-      std::string exePath;
+      std::string exePath, bundlePath;
+      ProcessSerialNumber* outPSN = nullptr;
   CPP
   code += block
   code += <<~'CPP'
@@ -61,7 +78,8 @@ Dir.mktmpdir('ls-arguments-') do |dir|
     }
     int main() {
       FSRef ref{"/fixture/Runner"};
-      LSApplicationParameters params{&ref, nullptr};
+      LSApplicationParameters params{};
+      params.application = &ref;
       std::vector<std::string> output;
       assert(build(&params, output) == noErr);
       assert(output == std::vector<std::string>{"/fixture/Runner"});

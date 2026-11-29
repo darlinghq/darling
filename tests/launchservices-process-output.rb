@@ -30,10 +30,23 @@ Dir.mktmpdir('ls-process-') do |dir|
     struct FSRef { const char* path; };
     struct ProcessSerialNumber { unsigned int highLongOfPSN, lowLongOfPSN; };
     struct LSApplicationParameters {
-      const FSRef* application;
-      CFArrayRef argv;
-      CFDictionaryRef environment;
+      long version; unsigned flags; const FSRef* application; void* asyncLaunchRefCon;
+      CFDictionaryRef environment; CFArrayRef argv; const void* initialEvent;
     };
+    // The running-instance branch is not reached: bundle resolution is stubbed, so the
+    // bundle path equals the executable path.
+    constexpr unsigned kLSLaunchNewInstance = 0x00080000;
+    using UInt8 = unsigned char;
+    using CFURLRef = const void*;
+    using CFAllocatorRef = const void*;
+    constexpr CFAllocatorRef kCFAllocatorDefault = nullptr;
+    static CFURLRef CFURLCreateFromFileSystemRepresentation(CFAllocatorRef, const UInt8*, CFIndex, bool) { abort(); }
+    static void CFRelease(const void*) { abort(); }
+    constexpr int OS_LOG_DEFAULT = 0;
+    #define os_log_error(...) abort()
+    static pid_t _LSFindRunningApplication(CFURLRef) { abort(); }
+    static OSStatus _LSDeliverEvent(const void*, pid_t, bool) { abort(); }
+    static OSStatus _LSDeliverReopenEvent(pid_t) { abort(); }
     static bool FSRefMakePath(const FSRef* ref, std::string& out) {
       if (!ref || !ref->path) return false;
       out = ref->path; return true;
@@ -76,7 +89,8 @@ Dir.mktmpdir('ls-process-') do |dir|
     #undef execvpe
     static void check(const char* path, int mode, int expected, bool output) {
       FSRef ref{path};
-      LSApplicationParameters params{&ref, nullptr, nullptr};
+      LSApplicationParameters params{};
+      params.application = &ref;
       ProcessSerialNumber psn{0x1234, 0x5678};
       child = -1; readMode = mode; reads = 0;
       OSStatus status = LSOpenApplication(&params, output ? &psn : nullptr);
@@ -105,7 +119,11 @@ Dir.mktmpdir('ls-process-') do |dir|
       check("/bin/true", 4, -EIO, true);
       ProcessSerialNumber psn{0x1234, 0x5678};
       assert(LSOpenApplication(nullptr, &psn) == paramErr);
-      LSApplicationParameters params{nullptr, nullptr, nullptr};
+      // A NULL application is a parameter error; an FSRef that has no path is file-not-found.
+      LSApplicationParameters params{};
+      assert(LSOpenApplication(&params, &psn) == paramErr);
+      FSRef noPath{nullptr};
+      params.application = &noPath;
       assert(LSOpenApplication(&params, &psn) == fnfErr);
       assert(psn.highLongOfPSN == 0x1234 && psn.lowLongOfPSN == 0x5678);
     }
