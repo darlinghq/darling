@@ -28,6 +28,18 @@ server and its pid file is removed:
 python3 tests/launcher/stale-init-pid.py src/startup
 ```
 
+## Overlay work directory
+
+```sh
+cc -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -Isrc/startup tests/launcher/workdir.c src/startup/launcher-workdir.c -o /tmp/workdir-test
+/tmp/workdir-test
+```
+
+covers `darling remove-workdir` without root: the work directory is found next to the prefix (also with a trailing
+slash, and after the prefix was deleted), a link or a file in its place is refused and never followed, links inside
+it are removed as links, directories without permissions of the user's own are removed, and the root step leaves a
+`private` directory that is not root's to the user.
+
 ## Modes
 
 ```sh

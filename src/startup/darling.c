@@ -56,6 +56,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "launcher-pulse.h"
 #include "launcher-server.h"
 #include "launcher-tmp.h"
+#include "launcher-workdir.h"
 #include "prefix-state.h"
 #include "profile-prefix.h"
 
@@ -72,6 +73,7 @@ char g_workingDirectory[4096];
 static struct launcher_ids g_invokingIds;
 static enum launcher_mode g_mode = LAUNCHER_MODE_ROOT;
 static void refuseContainerOfAnotherMode(pid_t pid);
+static int removeWorkdirCommand(void);
 
 // Where the installation is: compiled in for the root mode, and for the unprivileged
 // modes wherever this executable lives (see launcherInstallPrefix()).
@@ -261,6 +263,10 @@ int main(int argc, char ** argv)
 	unsetenv("DPREFIX");
 	unsetenv("DARLING_PROFILE");
 	getcwd(g_workingDirectory, sizeof(g_workingDirectory));
+
+	// Before anything looks at the prefix: it is usually gone already
+	if (strcmp(argv[1], "remove-workdir") == 0)
+		return removeWorkdirCommand();
 
 	if (!checkPrefixDir())
 	{
@@ -593,6 +599,60 @@ int main(int argc, char ** argv)
 			spawnShell((const char**) &argv[argvIndex]);
 	}
 
+	return 0;
+}
+
+// `darling remove-workdir`: removes the prefix's overlay work directory ("<prefix>.workdir"), which
+// holds directories only root can remove once the overlay has used it (see launcher-workdir.h). Refused
+// while a container of the prefix runs. The prefix itself is not needed and not looked at.
+static int removeWorkdirCommand(void)
+{
+	int parentFd = -1, workFd = -1, error, scan;
+	char name[4096];
+	struct stat st;
+	pid_t live = 0;
+
+	scan = launcherFindPrefixServer("/proc", prefix, g_originalUid, g_serverPath, &live);
+	if (scan == 0)
+	{
+		useInvokingIds();
+		scan = launcherFindOrphanedInit("/proc", prefix, g_originalUid, g_mldrPath, &live);
+		restoreRootIds();
+	}
+	if (scan != 0)
+	{
+		if (scan > 0)
+			fprintf(stderr, "A Darling container (process %d) is running for %s: stop it with 'darling shutdown' first.\n", (int) live, prefix);
+		else
+			fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
+		return 1;
+	}
+
+	useInvokingIds();
+	error = launcherOpenWorkdir(prefix, g_originalUid, &parentFd, &workFd, name, sizeof(name), &st);
+	restoreRootIds();
+	if (error == ENOENT)
+		return 0;
+	if (error != 0)
+	{
+		fprintf(stderr, "Cannot remove the work directory of %s: %s\n", prefix,
+			error == EPERM ? "it is not a directory of yours (or of root's that only root can write to)" : strerror(error));
+		return 1;
+	}
+
+	// Root removes what root made, then the rest is the user's
+	if (privilegedMode())
+		error = launcherEmptyWorkdir(workFd, &st, g_originalUid);
+	close(workFd);
+	dropPrivileges();
+	if (error == 0)
+		error = launcherRemoveTree(parentFd, name);
+	close(parentFd);
+	if (error != 0)
+	{
+		fprintf(stderr, "Cannot remove the work directory %s.workdir: %s\n", prefix, strerror(error));
+		return 1;
+	}
 	return 0;
 }
 
@@ -1404,8 +1464,10 @@ void showHelp(const char* argv0)
 	fprintf(stderr, "\t%s exec <program-path> [arguments...]\n", argv0);
 	fprintf(stderr, "\t%s open [-a application] <file>...\n", argv0);
 	fprintf(stderr, "\t%s shutdown\n", argv0);
+	fprintf(stderr, "\t%s remove-workdir\n", argv0);
 	fprintf(stderr, "\n");
-	fprintf(stderr, "'open' opens files of the host in Darling, as open(1) does there.\n\n");
+	fprintf(stderr, "'open' opens files of the host in Darling, as open(1) does there.\n");
+	fprintf(stderr, "'remove-workdir' removes the prefix's overlay work directory (<prefix>.workdir), also after the prefix was deleted.\n\n");
 	fprintf(stderr, "Environment variables:\n"
 		"DPREFIX - specifies the location of Darling prefix as an absolute path, defaults to ~/.darling\n"
 		"DARLING_PROFILE - selects an isolated named prefix at ~/.darling.<name>\n");
