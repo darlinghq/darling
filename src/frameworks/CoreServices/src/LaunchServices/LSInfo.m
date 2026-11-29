@@ -437,15 +437,27 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 		}
 	}
 
-	// A directory other than an application opens with the application that claims its type (Finder, for folders
-	// and volumes). A folder or volume nobody claims has no application; a package type nobody claims by type is
-	// still looked up by its extension.
+	// An application bundle is opened by itself, registered or not and whether or not it has an Info.plist: a
+	// directory whose type conforms to public.application is its own application (macOS 10.14.4 and 26.7.3, tested
+	// by tests/launchservices-application-bundle-handler.m).
+	// Any other directory opens with the application that claims its type (Finder, for folders and volumes). A
+	// folder or volume nobody claims has no application; a package type nobody claims by type is still looked up
+	// by its extension.
 	NSURL* url = (NSURL*) inURL;
 	NSNumber* isDirectory = nil;
 	NSString* type = nil;
-	if ([url isFileURL] && [url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL]
+	BOOL typedDirectory = [url isFileURL] && [url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL]
 		&& [isDirectory boolValue] && [url getResourceValue: &type forKey: NSURLTypeIdentifierKey error: NULL]
-		&& type != nil && !UTTypeConformsTo((CFStringRef) type, kUTTypeApplication))
+		&& type != nil;
+	if (typedDirectory && UTTypeConformsTo((CFStringRef) type, kUTTypeApplication))
+	{
+		if (outAppURL)
+			*outAppURL = (CFURLRef) CFRetain(inURL);
+		if (outAppRef)
+			CFURLGetFSRef(inURL, (struct FSRef*) outAppRef);
+		return noErr;
+	}
+	if (typedDirectory)
 	{
 		NSString* path = copyApplicationForDirectoryType(type, inRoleMask);
 		if (path != nil)
