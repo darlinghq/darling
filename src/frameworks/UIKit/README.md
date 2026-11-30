@@ -35,3 +35,15 @@ The Objective-C getters on `NSCollectionLayoutSpacing` are `isFixedSpacing` and
 NSCollectionLayout* are also class names in AppKit on macOS 10.15 and later. If
 Darling's AppKit ever defines them, the two definitions must be merged rather
 than loaded side by side.
+
+## Geometry
+
+`NSStringFromCGSize` delegates to Foundation's `NSStringFromSize`, reusing the BSD
+Chameleon wrapper (`LICENSE.Chameleon`, notice retained in `UIGeometry.m`). The
+specification is rung 3, Apple's public
+[NSStringFromCGSize](https://developer.apple.com/documentation/uikit/nsstringfromcgsize)
+documentation: width and height in an unlocalized comma-separated brace pair.
+`CGSizeFromString` is not provided yet.
+
+`tests/src/uikit_geometry.m` is a guest program that loads UIKit from its installed
+iOSSupport path and prints PASS or FAIL.
