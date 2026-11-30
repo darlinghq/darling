@@ -12,7 +12,10 @@
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
-#define SEND(type, obj, sel, ...) ((type (*)(id, SEL, ...)) objc_msgSend)(obj, sel_registerName(sel), ##__VA_ARGS__)
+// objc_msgSend must be called through the exact prototype of the method: on arm64 a variadic cast would
+// pass the argument on the stack, where the method does not look.
+#define SEND(type, obj, sel) ((type (*)(id, SEL)) objc_msgSend)(obj, sel_registerName(sel))
+#define SEND1(type, argtype, obj, sel, arg) ((type (*)(id, SEL, argtype)) objc_msgSend)(obj, sel_registerName(sel), arg)
 
 int main(void) {
     @autoreleasepool {
@@ -41,22 +44,22 @@ int main(void) {
         CHECK(SEND(BOOL, prefs, "userStyleSheetEnabled") == NO);
         CHECK(SEND(id, prefs, "userStyleSheetLocation") == nil);
 
-        SEND(void, prefs, "setStandardFontFamily:", @"Helvetica");
-        SEND(void, prefs, "setDefaultFontSize:", 20);
-        SEND(void, prefs, "setJavaScriptEnabled:", NO);
+        SEND1(void, id, prefs, "setStandardFontFamily:", @"Helvetica");
+        SEND1(void, int, prefs, "setDefaultFontSize:", 20);
+        SEND1(void, BOOL, prefs, "setJavaScriptEnabled:", NO);
         NSURL *url = [NSURL URLWithString: @"file:///tmp/style.css"];
-        SEND(void, prefs, "setUserStyleSheetLocation:", url);
+        SEND1(void, id, prefs, "setUserStyleSheetLocation:", url);
         CHECK([SEND(id, prefs, "standardFontFamily") isEqualToString: @"Helvetica"]);
         CHECK(SEND(int, prefs, "defaultFontSize") == 20);
         CHECK(SEND(BOOL, prefs, "isJavaScriptEnabled") == NO);
         CHECK([SEND(id, prefs, "userStyleSheetLocation") isEqual: url]);
 
-        SEND(void, prefs, "setStandardFontFamily:", nil);
-        SEND(void, prefs, "setDefaultFontSize:", 0);
-        SEND(void, prefs, "setJavaScriptEnabled:", YES);
+        SEND1(void, id, prefs, "setStandardFontFamily:", nil);
+        SEND1(void, int, prefs, "setDefaultFontSize:", 0);
+        SEND1(void, BOOL, prefs, "setJavaScriptEnabled:", YES);
         CHECK([SEND(id, prefs, "standardFontFamily") isEqualToString: @"Times"]);
         CHECK(SEND(int, prefs, "defaultFontSize") == 16);
-        SEND(void, prefs, "setUserStyleSheetLocation:", nil);
+        SEND1(void, id, prefs, "setUserStyleSheetLocation:", nil);
         CHECK(SEND(id, prefs, "userStyleSheetLocation") == nil);
     }
     if (failures)
