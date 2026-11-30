@@ -58,9 +58,11 @@ struct AVPEEngine;
     NSMutableArray *layers;
     NSMutableArray *observers;
 
-    // Counts the rate requests and item replacements, so that a start that waits for its host time can tell
-    // that it was replaced. Accessed atomically: the setters can be called from any thread.
-    uint64_t rateRequests;
+    // Counts the rate requests and item replacements (wrapping), so that a start that waits for its host time
+    // can tell that it was replaced. Accessed atomically: the setters can be called from any thread. 32 bits,
+    // for the i386 slice: a 64-bit atomic on a 4-byte aligned ivar there is a call into a runtime library
+    // that Darling does not have.
+    uint32_t rateRequests;
 }
 
 // Like -_onMain: (private), after the delay. The block is not run if the player went away meanwhile,

@@ -107,7 +107,7 @@
     [self setRate:0.0f];
     if (CMTIME_IS_NUMERIC(itemTime))
         [self seekToTime:itemTime];
-    uint64_t request = __atomic_load_n(&_player->rateRequests, __ATOMIC_SEQ_CST);
+    uint32_t request = __atomic_load_n(&_player->rateRequests, __ATOMIC_SEQ_CST);
     [_player _onMainAfter:(int64_t)(wait * NSEC_PER_SEC) block:^(AVPlayer *player) {
         if (__atomic_load_n(&player->_player->rateRequests, __ATOMIC_SEQ_CST) == request)
             [player setRate:rate];
