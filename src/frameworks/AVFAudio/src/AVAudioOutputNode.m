@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,18 +18,79 @@
 */
 
 #import <AVFAudio/AVAudioOutputNode.h>
-#import "AVFAudioStub.h"
+#import "AVAudioNodeInternal.h"
+
+double AVAudioOutputNodeSampleRate(AVAudioOutputNode *node)
+{
+	AVAudioNodeImpl *impl = AVAudioNodeGetImpl(node);
+	double sr = 48000.0;
+	if (!impl)
+		return sr;
+
+	pthread_mutex_lock(&impl->lock);
+	AVAudioFormat *fmt = [impl->outputFormats objectForKey:@(0)];
+	if (fmt && fmt.sampleRate > 0)
+		sr = fmt.sampleRate;
+	if (impl->audioUnit)
+	{
+		AudioStreamBasicDescription asbd = {};
+		UInt32 size = sizeof(asbd);
+		if (AudioUnitGetProperty(impl->audioUnit, kAudioUnitProperty_StreamFormat,
+				kAudioUnitScope_Input, 0, &asbd, &size) == noErr && asbd.mSampleRate > 0)
+		{
+			sr = asbd.mSampleRate;
+		}
+	}
+	pthread_mutex_unlock(&impl->lock);
+	return sr;
+}
 
 @implementation AVAudioOutputNode
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)init
 {
-    return AVAudioStubSignature(aSelector);
+	if (!(self = [super init]))
+		return nil;
+	AVAudioFormat *fmt = AVAudioDefaultStereoFormat(48000.0);
+	AVAudioNodeSetFormat(self, YES, 0, fmt);
+	AVAudioNodeSetFormat(self, NO, 0, fmt);
+	return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (AudioUnit)audioUnit
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+	AVAudioNodeImpl *impl = AVAudioNodeGetImpl(self);
+	if (!impl)
+		return NULL;
+	pthread_mutex_lock(&impl->lock);
+	if (!impl->audioUnit)
+	{
+		AudioComponentDescription desc = {
+			kAudioUnitType_Output,
+			kAudioUnitSubType_DefaultOutput,
+			kAudioUnitManufacturer_Apple,
+			0,
+			0
+		};
+		AudioComponent comp = AudioComponentFindNext(NULL, &desc);
+		if (comp)
+		{
+			AudioUnit unit = NULL;
+			if (AudioComponentInstanceNew(comp, &unit) == noErr && unit)
+			{
+				AVAudioFormat *fmt = [impl->outputFormats objectForKey:@(0)];
+				if (fmt)
+				{
+					AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat,
+						kAudioUnitScope_Input, 0, fmt.streamDescription, sizeof(AudioStreamBasicDescription));
+				}
+				impl->audioUnit = unit;
+			}
+		}
+	}
+	AudioUnit unit = impl->audioUnit;
+	pthread_mutex_unlock(&impl->lock);
+	return unit;
 }
 
 @end
