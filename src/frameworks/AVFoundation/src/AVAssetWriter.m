@@ -22,7 +22,11 @@
 #include <pthread.h>
 #include <unistd.h>
 
-@implementation AVAssetWriter {
+// The instance variables live in this object, reached through the one instance variable the class has on
+// macOS: the 32-bit Objective-C ABI does not allow them in the @implementation, and an application's
+// subclass expects the instance size of macOS.
+@interface _AVAssetWriterState : NSObject {
+@public
 	NSURL *_url;
 	AVFileType _fileType;
 	pthread_mutex_t _lock;
@@ -39,6 +43,13 @@
 	BOOL _sessionStarted;
 	NSMutableArray *_waiting; // packets that arrived before every track was known: { input, packet }
 }
+@end
+@implementation _AVAssetWriterState
+@end
+
+#define STATE(self_) ((_AVAssetWriterState *)(self_)->_internal)
+
+@implementation AVAssetWriter
 
 + (instancetype)assetWriterWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError
 {
@@ -50,6 +61,7 @@
 	self = [super init];
 	if (self == nil)
 		return nil;
+	_internal = [[_AVAssetWriterState alloc] init];
 	NSError *error = nil;
 	if (![outputURL isFileURL])
 		error = AVAWMakeError(AVAWErrorOperationNotSupported, @"The output URL must be a file URL");
@@ -63,61 +75,62 @@
 		[self release];
 		return nil;
 	}
-	_url = [outputURL copy];
-	_fileType = [outputFileType copy];
-	_inputs = [[NSMutableArray alloc] init];
-	_waiting = [[NSMutableArray alloc] init];
-	_fragmentInterval = kCMTimeInvalid;
-	pthread_mutex_init(&_lock, NULL);
+	STATE(self)->_url = [outputURL copy];
+	STATE(self)->_fileType = [outputFileType copy];
+	STATE(self)->_inputs = [[NSMutableArray alloc] init];
+	STATE(self)->_waiting = [[NSMutableArray alloc] init];
+	STATE(self)->_fragmentInterval = kCMTimeInvalid;
+	pthread_mutex_init(&STATE(self)->_lock, NULL);
 	return self;
 }
 
 - (void)dealloc
 {
-	for (AVAssetWriterInput *input in _inputs)
+	for (AVAssetWriterInput *input in STATE(self)->_inputs)
 		[input _setWriter:nil];
-	if (_mux != NULL)
-		AVAWMuxAbort(_mux);
-	[_url release];
-	[_fileType release];
-	[_error release];
-	[_inputs release];
-	[_waiting release];
-	[_metadata release];
-	pthread_mutex_destroy(&_lock);
+	if (STATE(self)->_mux != NULL)
+		AVAWMuxAbort(STATE(self)->_mux);
+	[STATE(self)->_url release];
+	[STATE(self)->_fileType release];
+	[STATE(self)->_error release];
+	[STATE(self)->_inputs release];
+	[STATE(self)->_waiting release];
+	[STATE(self)->_metadata release];
+	pthread_mutex_destroy(&STATE(self)->_lock);
+	[_internal release];
 	[super dealloc];
 }
 
-- (NSURL *)outputURL { return _url; }
-- (AVFileType)outputFileType { return _fileType; }
-- (NSArray *)metadata { return _metadata; }
-- (void)setMetadata:(NSArray *)metadata { [_metadata autorelease]; _metadata = [metadata copy]; }
-- (BOOL)shouldOptimizeForNetworkUse { return _optimize; }
-- (void)setShouldOptimizeForNetworkUse:(BOOL)optimize { _optimize = optimize; }
-- (CMTime)movieFragmentInterval { return _fragmentInterval; }
-- (void)setMovieFragmentInterval:(CMTime)interval { _fragmentInterval = interval; }
+- (NSURL *)outputURL { return STATE(self)->_url; }
+- (AVFileType)outputFileType { return STATE(self)->_fileType; }
+- (NSArray *)metadata { return STATE(self)->_metadata; }
+- (void)setMetadata:(NSArray *)metadata { [STATE(self)->_metadata autorelease]; STATE(self)->_metadata = [metadata copy]; }
+- (BOOL)shouldOptimizeForNetworkUse { return STATE(self)->_optimize; }
+- (void)setShouldOptimizeForNetworkUse:(BOOL)optimize { STATE(self)->_optimize = optimize; }
+- (CMTime)movieFragmentInterval { return STATE(self)->_fragmentInterval; }
+- (void)setMovieFragmentInterval:(CMTime)interval { STATE(self)->_fragmentInterval = interval; }
 
 - (AVAssetWriterStatus)status
 {
-	pthread_mutex_lock(&_lock);
-	AVAssetWriterStatus status = _status;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	AVAssetWriterStatus status = STATE(self)->_status;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return status;
 }
 
 - (NSError *)error
 {
-	pthread_mutex_lock(&_lock);
-	NSError *error = [[_error retain] autorelease];
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	NSError *error = [[STATE(self)->_error retain] autorelease];
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return error;
 }
 
 - (NSArray *)inputs
 {
-	pthread_mutex_lock(&_lock);
-	NSArray *inputs = [[_inputs copy] autorelease];
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	NSArray *inputs = [[STATE(self)->_inputs copy] autorelease];
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return inputs;
 }
 
@@ -133,39 +146,39 @@
 {
 	if (![self canAddInput:input])
 		[NSException raise:NSInvalidArgumentException format:@"The %@ input cannot be added to this writer (status %ld)", [input mediaType], (long)[self status]];
-	pthread_mutex_lock(&_lock);
-	[_inputs addObject:input];
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	[STATE(self)->_inputs addObject:input];
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	[input _setWriter:self];
 }
 
 - (BOOL)startWriting
 {
-	pthread_mutex_lock(&_lock);
-	if (_status != AVAssetWriterStatusUnknown) {
-		pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_status != AVAssetWriterStatusUnknown) {
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		return NO;
 	}
 	char message[256] = "";
-	_mux = AVAWMuxCreate([[_url path] fileSystemRepresentation],
-		[_fileType isEqualToString:AVFileTypeQuickTimeMovie] ? AVAWMuxMOV : AVAWMuxMP4, message, sizeof(message));
-	if (_mux == NULL) {
-		_status = AVAssetWriterStatusFailed;
-		_error = [AVAWMakeError(AVAWErrorUnknown, [NSString stringWithUTF8String:message]) retain];
-		pthread_mutex_unlock(&_lock);
+	STATE(self)->_mux = AVAWMuxCreate([[STATE(self)->_url path] fileSystemRepresentation],
+		[STATE(self)->_fileType isEqualToString:AVFileTypeQuickTimeMovie] ? AVAWMuxMOV : AVAWMuxMP4, message, sizeof(message));
+	if (STATE(self)->_mux == NULL) {
+		STATE(self)->_status = AVAssetWriterStatusFailed;
+		STATE(self)->_error = [AVAWMakeError(AVAWErrorUnknown, [NSString stringWithUTF8String:message]) retain];
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		return NO;
 	}
-	_status = AVAssetWriterStatusWriting;
-	pthread_mutex_unlock(&_lock);
+	STATE(self)->_status = AVAssetWriterStatusWriting;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return YES;
 }
 
 - (void)startSessionAtSourceTime:(CMTime)startTime
 {
-	pthread_mutex_lock(&_lock);
-	_start = startTime;
-	_sessionStarted = YES;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	STATE(self)->_start = startTime;
+	STATE(self)->_sessionStarted = YES;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 }
 
 - (void)endSessionAtSourceTime:(CMTime)endTime
@@ -177,87 +190,87 @@
 
 - (void)_failWithError:(NSError *)error
 {
-	pthread_mutex_lock(&_lock);
-	if (_status != AVAssetWriterStatusWriting) {
-		pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_status != AVAssetWriterStatusWriting) {
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		return;
 	}
-	_status = AVAssetWriterStatusFailed;
-	_error = [error retain];
-	NSArray *inputs = [[_inputs copy] autorelease];
-	AVAWMux *mux = _mux;
-	_mux = NULL;
-	pthread_mutex_unlock(&_lock);
+	STATE(self)->_status = AVAssetWriterStatusFailed;
+	STATE(self)->_error = [error retain];
+	NSArray *inputs = [[STATE(self)->_inputs copy] autorelease];
+	AVAWMux *mux = STATE(self)->_mux;
+	STATE(self)->_mux = NULL;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	for (AVAssetWriterInput *input in inputs)
 		[input _shutDown];
 	if (mux != NULL) {
 		AVAWMuxAbort(mux);
-		unlink([[_url path] fileSystemRepresentation]);
+		unlink([[STATE(self)->_url path] fileSystemRepresentation]);
 	}
 }
 
 - (void)_input:(AVAssetWriterInput *)input didProduce:(AVAWPacket *)packet format:(AVAWTrackFormat *)format
 {
-	pthread_mutex_lock(&_lock);
-	if (_status == AVAssetWriterStatusWriting) {
-		[_waiting addObject:@[ input, packet ]];
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_status == AVAssetWriterStatusWriting) {
+		[STATE(self)->_waiting addObject:@[ input, packet ]];
 		[self _writeLocked];
 	}
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_unlock(&STATE(self)->_lock);
 }
 
 - (void)_inputDidFinish:(AVAssetWriterInput *)input
 {
-	pthread_mutex_lock(&_lock);
-	if (_status == AVAssetWriterStatusWriting)
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_status == AVAssetWriterStatusWriting)
 		[self _writeLocked];
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_unlock(&STATE(self)->_lock);
 }
 
 // Writes the header once every input that will produce data has its format, then the waiting packets.
 - (void)_writeLocked
 {
-	if (!_headerWritten) {
+	if (!STATE(self)->_headerWritten) {
 		BOOL any = NO;
-		for (AVAssetWriterInput *input in _inputs) {
+		for (AVAssetWriterInput *input in STATE(self)->_inputs) {
 			if ([input _hasFormat])
 				any = YES;
-			else if (![input _isFinished] && !_finishing)
+			else if (![input _isFinished] && !STATE(self)->_finishing)
 				return; // this input may still deliver its first sample
 		}
 		if (!any)
 			return;
-		for (AVAssetWriterInput *input in _inputs) {
+		for (AVAssetWriterInput *input in STATE(self)->_inputs) {
 			AVAWTrackFormat *format = [input _format];
 			if (format == nil)
 				continue;
 			[input _setStream:format.audio
-				? AVAWMuxAddAudio(_mux, format.codec, format.sampleRate, format.channels, [format.extradata bytes], [format.extradata length])
-				: AVAWMuxAddVideo(_mux, format.codec, format.width, format.height, format.timeScale,
+				? AVAWMuxAddAudio(STATE(self)->_mux, format.codec, format.sampleRate, format.channels, [format.extradata bytes], [format.extradata length])
+				: AVAWMuxAddVideo(STATE(self)->_mux, format.codec, format.width, format.height, format.timeScale,
 					[format.extradata bytes], [format.extradata length])];
 			if ([input _stream] < 0) {
 				[self _failLockedWithMessage:@"The file could not declare a track"];
 				return;
 			}
 		}
-		if (!AVAWMuxStart(_mux)) {
+		if (!AVAWMuxStart(STATE(self)->_mux)) {
 			[self _failLockedWithMessage:@"The file header could not be written"];
 			return;
 		}
-		_headerWritten = YES;
+		STATE(self)->_headerWritten = YES;
 	}
-	NSArray *waiting = [_waiting copy];
-	[_waiting removeAllObjects];
+	NSArray *waiting = [STATE(self)->_waiting copy];
+	[STATE(self)->_waiting removeAllObjects];
 	for (NSArray *entry in waiting) {
 		AVAssetWriterInput *input = entry[0];
 		AVAWPacket *packet = entry[1];
 		AVAWTrackFormat *format = [input _format];
-		CMTime start = _sessionStarted ? _start : kCMTimeZero;
+		CMTime start = STATE(self)->_sessionStarted ? STATE(self)->_start : kCMTimeZero;
 		int64_t pts = CMTimeConvertScale(CMTimeSubtract(packet.pts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
 		int64_t dts = CMTimeConvertScale(CMTimeSubtract(packet.dts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
 		int64_t duration = CMTIME_IS_VALID(packet.duration)
 			? CMTimeConvertScale(packet.duration, format.timeScale, kCMTimeRoundingMethod_Default).value : 0;
-		if (!AVAWMuxWrite(_mux, [input _stream], [packet.data bytes], [packet.data length], pts, dts, duration, packet.keyFrame)) {
+		if (!AVAWMuxWrite(STATE(self)->_mux, [input _stream], [packet.data bytes], [packet.data length], pts, dts, duration, packet.keyFrame)) {
 			[self _failLockedWithMessage:@"A sample could not be written to the file"];
 			break;
 		}
@@ -268,11 +281,11 @@
 // _lock is held.
 - (void)_failLockedWithMessage:(NSString *)message
 {
-	_status = AVAssetWriterStatusFailed;
-	_error = [AVAWMakeError(AVAWErrorUnknown, message) retain];
-	AVAWMuxAbort(_mux);
-	_mux = NULL;
-	unlink([[_url path] fileSystemRepresentation]);
+	STATE(self)->_status = AVAssetWriterStatusFailed;
+	STATE(self)->_error = [AVAWMakeError(AVAWErrorUnknown, message) retain];
+	AVAWMuxAbort(STATE(self)->_mux);
+	STATE(self)->_mux = NULL;
+	unlink([[STATE(self)->_url path] fileSystemRepresentation]);
 }
 
 #pragma mark - Finishing
@@ -280,35 +293,35 @@
 - (void)finishWritingWithCompletionHandler:(void (^)(void))handler
 {
 	void (^done)(void) = [handler copy];
-	pthread_mutex_lock(&_lock);
-	BOOL writing = _status == AVAssetWriterStatusWriting;
-	NSArray *inputs = [[_inputs copy] autorelease];
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	BOOL writing = STATE(self)->_status == AVAssetWriterStatusWriting;
+	NSArray *inputs = [[STATE(self)->_inputs copy] autorelease];
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
 		if (writing) {
 			for (AVAssetWriterInput *input in inputs)
 				[input _drainEncoder];
-			pthread_mutex_lock(&_lock);
-			if (_status == AVAssetWriterStatusWriting) {
-				_finishing = YES;
+			pthread_mutex_lock(&STATE(self)->_lock);
+			if (STATE(self)->_status == AVAssetWriterStatusWriting) {
+				STATE(self)->_finishing = YES;
 				[self _writeLocked];
-				if (_status == AVAssetWriterStatusWriting) {
-					if (!_headerWritten) {
+				if (STATE(self)->_status == AVAssetWriterStatusWriting) {
+					if (!STATE(self)->_headerWritten) {
 						[self _failLockedWithMessage:@"No samples were appended"];
 					} else {
-						AVAWMux *mux = _mux;
-						_mux = NULL;
+						AVAWMux *mux = STATE(self)->_mux;
+						STATE(self)->_mux = NULL;
 						if (AVAWMuxFinish(mux)) {
-							_status = AVAssetWriterStatusCompleted;
+							STATE(self)->_status = AVAssetWriterStatusCompleted;
 						} else {
-							_status = AVAssetWriterStatusFailed;
-							_error = [AVAWMakeError(AVAWErrorUnknown, @"The file could not be finished") retain];
-							unlink([[_url path] fileSystemRepresentation]);
+							STATE(self)->_status = AVAssetWriterStatusFailed;
+							STATE(self)->_error = [AVAWMakeError(AVAWErrorUnknown, @"The file could not be finished") retain];
+							unlink([[STATE(self)->_url path] fileSystemRepresentation]);
 						}
 					}
 				}
 			}
-			pthread_mutex_unlock(&_lock);
+			pthread_mutex_unlock(&STATE(self)->_lock);
 		}
 		if (done != NULL) {
 			done();
@@ -328,21 +341,21 @@
 
 - (void)cancelWriting
 {
-	pthread_mutex_lock(&_lock);
-	if (_status != AVAssetWriterStatusWriting) {
-		pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_status != AVAssetWriterStatusWriting) {
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		return;
 	}
-	_status = AVAssetWriterStatusCancelled;
-	NSArray *inputs = [[_inputs copy] autorelease];
-	AVAWMux *mux = _mux;
-	_mux = NULL;
-	pthread_mutex_unlock(&_lock);
+	STATE(self)->_status = AVAssetWriterStatusCancelled;
+	NSArray *inputs = [[STATE(self)->_inputs copy] autorelease];
+	AVAWMux *mux = STATE(self)->_mux;
+	STATE(self)->_mux = NULL;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	for (AVAssetWriterInput *input in inputs)
 		[input _shutDown];
 	if (mux != NULL) {
 		AVAWMuxAbort(mux);
-		unlink([[_url path] fileSystemRepresentation]);
+		unlink([[STATE(self)->_url path] fileSystemRepresentation]);
 	}
 }
 

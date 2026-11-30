@@ -35,7 +35,10 @@ typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGI
 // Video frames of a local file as CGImages: the frame shown at a time (the last one at or before it; the
 // first one for a time before the first frame). The frames are decoded from the start of the file, so a time far
 // into a long file takes proportionally long, and the time tolerances are not used.
-@interface AVAssetImageGenerator : NSObject
+@interface AVAssetImageGenerator : NSObject {
+@private
+	id _priv;
+}
 
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
 - (instancetype)initWithAsset:(AVAsset *)asset;

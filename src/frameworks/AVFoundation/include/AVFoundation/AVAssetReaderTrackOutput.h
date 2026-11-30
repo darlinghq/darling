@@ -24,7 +24,10 @@
 // Video: with a pixel format in the output settings (kCVPixelBufferPixelFormatTypeKey) the samples are decoded
 // into image buffers of that format, at the track's size. Without output settings the samples are the compressed
 // ones, with their format description. Audio is delivered compressed; audio decoding is not implemented.
-@interface AVAssetReaderTrackOutput : AVAssetReaderOutput
+@interface AVAssetReaderTrackOutput : AVAssetReaderOutput {
+@private
+	id _trackOutputInternal;
+}
 
 + (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
 - (instancetype)initWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings;

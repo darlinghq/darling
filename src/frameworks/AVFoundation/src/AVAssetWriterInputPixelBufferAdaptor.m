@@ -21,11 +21,22 @@
 #import "AVAssetWriterPrivate.h"
 #import <CoreVideo/CoreVideo.h>
 
-@implementation AVAssetWriterInputPixelBufferAdaptor {
+// The instance variables live in this object, reached through the one instance variable the class has on
+// macOS: the 32-bit Objective-C ABI does not allow them in the @implementation, and an application's
+// subclass expects the instance size of macOS.
+@interface _AVAssetWriterInputPixelBufferAdaptorState : NSObject {
+@public
 	AVAssetWriterInput *_input;
 	NSDictionary *_attributes;
 	CVPixelBufferPoolRef _pool;
 }
+@end
+@implementation _AVAssetWriterInputPixelBufferAdaptorState
+@end
+
+#define STATE(self_) ((_AVAssetWriterInputPixelBufferAdaptorState *)(self_)->_internal)
+
+@implementation AVAssetWriterInputPixelBufferAdaptor
 
 + (instancetype)assetWriterInputPixelBufferAdaptorWithAssetWriterInput:(AVAssetWriterInput *)input
 	sourcePixelBufferAttributes:(NSDictionary<NSString *, id> *)sourcePixelBufferAttributes
@@ -44,44 +55,46 @@
 	self = [super init];
 	if (self == nil)
 		return nil;
-	_input = [input retain];
-	_attributes = [sourcePixelBufferAttributes copy];
+	_internal = [[_AVAssetWriterInputPixelBufferAdaptorState alloc] init];
+	STATE(self)->_input = [input retain];
+	STATE(self)->_attributes = [sourcePixelBufferAttributes copy];
 	return self;
 }
 
 - (void)dealloc
 {
-	if (_pool != NULL)
-		CVPixelBufferPoolRelease(_pool);
-	[_input release];
-	[_attributes release];
+	if (STATE(self)->_pool != NULL)
+		CVPixelBufferPoolRelease(STATE(self)->_pool);
+	[STATE(self)->_input release];
+	[STATE(self)->_attributes release];
+	[_internal release];
 	[super dealloc];
 }
 
-- (AVAssetWriterInput *)assetWriterInput { return _input; }
-- (NSDictionary *)sourcePixelBufferAttributes { return _attributes; }
+- (AVAssetWriterInput *)assetWriterInput { return STATE(self)->_input; }
+- (NSDictionary *)sourcePixelBufferAttributes { return STATE(self)->_attributes; }
 
 - (CVPixelBufferPoolRef)pixelBufferPool
 {
 	@synchronized(self) {
-		if (_pool == NULL) {
-			NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithDictionary:_attributes];
+		if (STATE(self)->_pool == NULL) {
+			NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithDictionary:STATE(self)->_attributes];
 			if (attributes[(id)kCVPixelBufferWidthKey] == nil)
-				attributes[(id)kCVPixelBufferWidthKey] = @([_input _outputWidth]);
+				attributes[(id)kCVPixelBufferWidthKey] = @([STATE(self)->_input _outputWidth]);
 			if (attributes[(id)kCVPixelBufferHeightKey] == nil)
-				attributes[(id)kCVPixelBufferHeightKey] = @([_input _outputHeight]);
+				attributes[(id)kCVPixelBufferHeightKey] = @([STATE(self)->_input _outputHeight]);
 			if (attributes[(id)kCVPixelBufferPixelFormatTypeKey] == nil)
 				attributes[(id)kCVPixelBufferPixelFormatTypeKey] = @(kCVPixelFormatType_32BGRA);
-			if (CVPixelBufferPoolCreate(NULL, NULL, (CFDictionaryRef)attributes, &_pool) != kCVReturnSuccess)
-				_pool = NULL;
+			if (CVPixelBufferPoolCreate(NULL, NULL, (CFDictionaryRef)attributes, &STATE(self)->_pool) != kCVReturnSuccess)
+				STATE(self)->_pool = NULL;
 		}
-		return _pool;
+		return STATE(self)->_pool;
 	}
 }
 
 - (BOOL)appendPixelBuffer:(CVPixelBufferRef)pixelBuffer withPresentationTime:(CMTime)presentationTime
 {
-	return [_input _appendPixelBuffer:pixelBuffer presentationTime:presentationTime duration:kCMTimeInvalid];
+	return [STATE(self)->_input _appendPixelBuffer:pixelBuffer presentationTime:presentationTime duration:kCMTimeInvalid];
 }
 
 @end

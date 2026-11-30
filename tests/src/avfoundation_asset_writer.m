@@ -57,7 +57,11 @@ static AVAssetWriterStatus writeMovie(NSURL *url, AVFileType type, NSString *cod
 		sourcePixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
 	CHECK([writer canAddInput:input]);
 	[writer addInput:input];
-	CHECK([writer startWriting]);
+	if (![writer startWriting]) {
+		if (error != NULL)
+			*error = writer.error;
+		return writer.status;
+	}
 	CHECK(writer.status == AVAssetWriterStatusWriting);
 	[writer startSessionAtSourceTime:kCMTimeZero];
 	CHECK(adaptor.pixelBufferPool != NULL);
@@ -120,7 +124,8 @@ int main(void)
 
 		NSError *error = nil;
 		AVAssetWriterStatus status = writeMovie(mp4, AVFileTypeMPEG4, AVVideoCodecTypeH264, &error);
-		if (status == AVAssetWriterStatusFailed && error != nil && [[error localizedDescription] containsString:@"encoder"]) {
+		if (status == AVAssetWriterStatusFailed && error != nil && ([[error localizedDescription] containsString:@"encoder"] ||
+			[[error localizedDescription] containsString:@"FFmpeg"])) {
 			printf("SKIP: %s\n", [[error localizedDescription] UTF8String]);
 			return 77;
 		}

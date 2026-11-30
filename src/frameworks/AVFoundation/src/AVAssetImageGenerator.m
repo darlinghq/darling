@@ -58,13 +58,24 @@ static CGImageRef copyImage(CVPixelBufferRef buffer, CGSize maximumSize)
 	return image;
 }
 
-@implementation AVAssetImageGenerator {
+// The instance variables live in this object, reached through the one instance variable the class has on
+// macOS: the 32-bit Objective-C ABI does not allow them in the @implementation, and an application's
+// subclass expects the instance size of macOS.
+@interface _AVAssetImageGeneratorState : NSObject {
+@public
 	AVAsset *_asset;
 	CGSize _maximumSize;
 	BOOL _appliesTransform;
 	CMTime _before, _after;
 	volatile BOOL _cancelled;
 }
+@end
+@implementation _AVAssetImageGeneratorState
+@end
+
+#define STATE(self_) ((_AVAssetImageGeneratorState *)(self_)->_priv)
+
+@implementation AVAssetImageGenerator
 
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset
 {
@@ -75,34 +86,36 @@ static CGImageRef copyImage(CVPixelBufferRef buffer, CGSize maximumSize)
 {
 	self = [super init];
 	if (self != nil) {
-		_asset = [asset retain];
-		_before = _after = kCMTimePositiveInfinity;
+		_priv = [[_AVAssetImageGeneratorState alloc] init];
+		STATE(self)->_asset = [asset retain];
+		STATE(self)->_before = STATE(self)->_after = kCMTimePositiveInfinity;
 	}
 	return self;
 }
 
 - (void)dealloc
 {
-	[_asset release];
+	[STATE(self)->_asset release];
+	[_priv release];
 	[super dealloc];
 }
 
-- (AVAsset *)asset { return _asset; }
-- (CGSize)maximumSize { return _maximumSize; }
-- (void)setMaximumSize:(CGSize)size { _maximumSize = size; }
-- (BOOL)appliesPreferredTrackTransform { return _appliesTransform; }
-- (void)setAppliesPreferredTrackTransform:(BOOL)applies { _appliesTransform = applies; }
-- (CMTime)requestedTimeToleranceBefore { return _before; }
-- (void)setRequestedTimeToleranceBefore:(CMTime)tolerance { _before = tolerance; }
-- (CMTime)requestedTimeToleranceAfter { return _after; }
-- (void)setRequestedTimeToleranceAfter:(CMTime)tolerance { _after = tolerance; }
+- (AVAsset *)asset { return STATE(self)->_asset; }
+- (CGSize)maximumSize { return STATE(self)->_maximumSize; }
+- (void)setMaximumSize:(CGSize)size { STATE(self)->_maximumSize = size; }
+- (BOOL)appliesPreferredTrackTransform { return STATE(self)->_appliesTransform; }
+- (void)setAppliesPreferredTrackTransform:(BOOL)applies { STATE(self)->_appliesTransform = applies; }
+- (CMTime)requestedTimeToleranceBefore { return STATE(self)->_before; }
+- (void)setRequestedTimeToleranceBefore:(CMTime)tolerance { STATE(self)->_before = tolerance; }
+- (CMTime)requestedTimeToleranceAfter { return STATE(self)->_after; }
+- (void)setRequestedTimeToleranceAfter:(CMTime)tolerance { STATE(self)->_after = tolerance; }
 
 - (CGImageRef)copyCGImageAtTime:(CMTime)requestedTime actualTime:(CMTime *)actualTime error:(NSError **)outError
 {
 	NSString *failure = nil;
 	CGImageRef result = NULL;
-	AVAssetTrack *track = [[_asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-	AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:_asset error:NULL] : nil;
+	AVAssetTrack *track = [[STATE(self)->_asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+	AVAssetReader *reader = track ? [AVAssetReader assetReaderWithAsset:STATE(self)->_asset error:NULL] : nil;
 	AVAssetReaderTrackOutput *output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track
 		outputSettings:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
 	if (reader == nil) {
@@ -115,7 +128,7 @@ static CGImageRef copyImage(CVPixelBufferRef buffer, CGSize maximumSize)
 	CVPixelBufferRef best = NULL;
 	CMTime bestTime = kCMTimeInvalid;
 	CMSampleBufferRef sample;
-	while (failure == nil && !_cancelled && (sample = [output copyNextSampleBuffer]) != NULL) {
+	while (failure == nil && !STATE(self)->_cancelled && (sample = [output copyNextSampleBuffer]) != NULL) {
 		CMTime pts = CMSampleBufferGetPresentationTimeStamp(sample);
 		BOOL past = CMTimeCompare(pts, requestedTime) > 0;
 		if (best == NULL || !past) {
@@ -129,9 +142,9 @@ static CGImageRef copyImage(CVPixelBufferRef buffer, CGSize maximumSize)
 	}
 	[reader cancelReading];
 	if (failure == nil && best == NULL)
-		failure = _cancelled ? @"Cancelled" : @"The asset has no frames";
+		failure = STATE(self)->_cancelled ? @"Cancelled" : @"The asset has no frames";
 	if (best != NULL) {
-		result = copyImage(best, _maximumSize);
+		result = copyImage(best, STATE(self)->_maximumSize);
 		CVPixelBufferRelease(best);
 		if (result == NULL)
 			failure = @"The frame could not be converted to an image";
@@ -145,13 +158,13 @@ static CGImageRef copyImage(CVPixelBufferRef buffer, CGSize maximumSize)
 
 - (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)requestedTimes completionHandler:(AVAssetImageGeneratorCompletionHandler)handler
 {
-	_cancelled = NO;
+	STATE(self)->_cancelled = NO;
 	NSArray *times = [requestedTimes copy];
 	AVAssetImageGeneratorCompletionHandler done = [handler copy];
 	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
 		for (NSValue *value in times) {
 			CMTime requested = [value CMTimeValue], actual = kCMTimeInvalid;
-			if (_cancelled) {
+			if (STATE(self)->_cancelled) {
 				done(requested, NULL, kCMTimeInvalid, AVAssetImageGeneratorCancelled, nil);
 				continue;
 			}
@@ -167,7 +180,7 @@ static CGImageRef copyImage(CVPixelBufferRef buffer, CGSize maximumSize)
 
 - (void)cancelAllCGImageGeneration
 {
-	_cancelled = YES;
+	STATE(self)->_cancelled = YES;
 }
 
 @end

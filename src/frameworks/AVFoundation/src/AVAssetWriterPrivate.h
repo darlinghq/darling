@@ -36,14 +36,25 @@ enum {
 NSError *AVAWMakeError(NSInteger code, NSString *description);
 
 // One compressed sample, in the time scale of its source.
-@interface AVAWPacket : NSObject
+@interface AVAWPacket : NSObject {
+	NSData *data;
+	CMTime pts, dts, duration;
+	BOOL keyFrame;
+}
 @property (nonatomic, retain) NSData *data;
 @property (nonatomic) CMTime pts, dts, duration;
 @property (nonatomic) BOOL keyFrame;
 @end
 
 // What the mux needs to declare the track, known once the first compressed sample exists.
-@interface AVAWTrackFormat : NSObject
+@interface AVAWTrackFormat : NSObject {
+	AVAWMuxCodec codec;
+	BOOL audio;
+	int width, height;
+	int sampleRate, channels;
+	CMTimeScale timeScale;
+	NSData *extradata;
+}
 @property (nonatomic) AVAWMuxCodec codec;
 @property (nonatomic) BOOL audio;
 @property (nonatomic) int width, height; // video

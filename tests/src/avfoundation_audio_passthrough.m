@@ -218,7 +218,10 @@ int main(void)
 		AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:nil];
 		CHECK([writer canAddInput:input]);
 		[writer addInput:input];
-		CHECK([writer startWriting]);
+		if (![writer startWriting]) { // no host FFmpeg for this architecture
+			printf("SKIP: %s\n", [[writer.error localizedDescription] UTF8String]);
+			return 77;
+		}
 		[writer startSessionAtSourceTime:kCMTimeZero];
 		AVURLAsset *asset = [AVURLAsset URLAssetWithURL:source options:nil];
 		AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:NULL];
