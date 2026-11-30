@@ -74,6 +74,10 @@ cat >"$T/assigned-path/path-probe" <<'EOF'
 printf 'assigned|%s' "$PATH"
 EOF
 chmod +x "$T/original-path/path-probe" "$T/assigned-path/path-probe" || exit 2
+mkdir "$T/path-first" "$T/path-last" "$T/path-cwd" "$T/path-last/subdir" || exit 2
+cp "$T/path-probe" "$T/path-last/list-probe" || exit 2
+cp "$T/path-probe" "$T/path-cwd/list-probe" || exit 2
+cp "$T/path-probe" "$T/path-last/subdir/list-probe" || exit 2
 
 DARLING_SUDO_TEST=parent
 export DARLING_SUDO_TEST
@@ -125,11 +129,33 @@ check "absent original PATH uses default lookup" 0 "$T/assigned-path" /bin/sh \
 check "empty original PATH searches current directory" 0 "original|$T/assigned-path" /bin/sh \
     -c 'cd "$1" && shift && PATH= exec "$@"' sh "$T/original-path" \
     "$SUDO" "PATH=$T/assigned-path" path-probe
+# PATH listing follows Darling Libc execvP() semantics: slash paths bypass
+# PATH; empty colon-separated components mean the current directory.
+# Reference: darling-Libc/gen/FreeBSD/exec.c, execvPe(), revision 9f761b94.
 check "ordinary list mode" 0 "$T/path-probe" /usr/bin/env "PATH=$T:/bin:/usr/bin" \
     "$SUDO" -l path-probe
 check "list mode assignments preserve command lookup and arguments" 0 "$T/original-path/path-probe argument" \
     /usr/bin/env "PATH=$T/original-path:/bin:/usr/bin" "$SUDO" -l \
     "PATH=$T/assigned-path:/bin:/usr/bin" DARLING_SUDO_TEST=list path-probe argument
+check "list mode checks the final PATH component" 0 "$T/path-last/list-probe" \
+    /usr/bin/env "PATH=$T/path-first:$T/path-last" "$SUDO" -l list-probe
+check "list mode handles a PATH component with a trailing slash" 0 "$T/path-last/list-probe" \
+    /usr/bin/env "PATH=$T/path-last/" "$SUDO" -l list-probe
+check "list mode checks a single-entry PATH" 0 "$T/path-last/list-probe" \
+    /usr/bin/env "PATH=$T/path-last" "$SUDO" -l list-probe
+check "list mode resolves an absolute command path directly" 0 "$T/path-last/list-probe" \
+    /usr/bin/env "PATH=$T/path-first" "$SUDO" -l "$T/path-last/list-probe"
+check "list mode resolves a relative command path directly" 0 "./list-probe" \
+    /bin/sh -c 'cd "$1" && PATH="$2" "$3" -l ./list-probe' sh "$T/path-cwd" "$T/path-first" "$SUDO"
+check "list mode treats a leading empty PATH component as current directory" 0 "./list-probe" \
+    /bin/sh -c 'cd "$1" && PATH=":$2" "$3" -l list-probe' sh "$T/path-cwd" "$T/path-first" "$SUDO"
+check "list mode treats an interior empty PATH component as current directory" 0 "./list-probe" \
+    /bin/sh -c 'cd "$1" && PATH="$2::$3" "$4" -l list-probe' sh "$T/path-cwd" "$T/path-first" "$T/path-last" "$SUDO"
+check "list mode treats a trailing empty PATH component as current directory" 0 "./list-probe" \
+    /bin/sh -c 'cd "$1" && PATH="$2:" "$3" -l list-probe' sh "$T/path-cwd" "$T/path-first" "$SUDO"
+check "list mode treats an empty PATH as current directory" 0 "./list-probe" \
+    /bin/sh -c 'cd "$1" && PATH= "$2" -l list-probe' sh "$T/path-cwd" "$SUDO"
+
 check "command exit status" 37 '' "$SUDO" DARLING_SUDO_TEST=value /bin/sh -c 'exit 37'
 
 reject "empty assignment name" "$SUDO" '=invalid' /bin/sh -c 'printf unexpected'
@@ -139,6 +165,10 @@ reject "assignment without command" "$SUDO" DARLING_SUDO_TEST=value
 reject "assignment and option without command" "$SUDO" DARLING_SUDO_TEST=value -n
 reject "assignment and separator without command" "$SUDO" DARLING_SUDO_TEST=value --
 reject "unknown option is not an assignment" "$SUDO" --unknown=value /bin/sh -c 'printf unexpected'
+# A PATH lookup would find the decoy; this explicit relative path must fail.
+reject "list mode does not PATH-search a command containing a slash" \
+    /bin/sh -c 'cd "$1" && PATH="$2" "$3" -l subdir/list-probe' \
+    sh "$T/path-cwd" "$T/path-last" "$SUDO"
 reject "missing executable" "$SUDO" DARLING_SUDO_TEST=value "$T/nonexistent"
 
 # Darling's existing -u/-g interface accepts numeric IDs, not account names.

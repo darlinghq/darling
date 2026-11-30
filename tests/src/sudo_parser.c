@@ -23,6 +23,7 @@
  * Registered as sudo_parser in CTest. Run standalone from the source root:
  *   sh tests/sudo-host.sh . parser
  */
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdio.h>
