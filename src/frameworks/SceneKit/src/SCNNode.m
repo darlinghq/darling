@@ -22,6 +22,73 @@
 
 @implementation SCNNode
 
+@synthesize name = _name;
+@synthesize light = _light;
+@synthesize geometry = _geometry;
+@synthesize camera = _camera;
+
+static void SCNEnumerateDescendants(SCNNode *node, void (^block)(SCNNode *, BOOL *), BOOL *stop)
+{
+    for (SCNNode *child in [[[node childNodes] copy] autorelease]) {
+        block(child, stop);
+        if (*stop)
+            return;
+        SCNEnumerateDescendants(child, block, stop);
+        if (*stop)
+            return;
+    }
+}
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+        _childNodes = [[NSMutableArray alloc] init];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_name release];
+    [_childNodes release];
+    [_light release];
+    [_geometry release];
+    [_camera release];
+    [super dealloc];
+}
+
+- (NSArray *)childNodes
+{
+    return _childNodes;
+}
+
+- (void)addChildNode:(SCNNode *)child
+{
+    if (child)
+        [_childNodes addObject:child];
+}
+
+- (SCNNode *)childNodeWithName:(NSString *)name recursively:(BOOL)recursively
+{
+    for (SCNNode *child in _childNodes) {
+        if ([[child name] isEqualToString:name])
+            return child;
+        if (recursively) {
+            SCNNode *match = [child childNodeWithName:name recursively:YES];
+            if (match)
+                return match;
+        }
+    }
+    return nil;
+}
+
+- (void)enumerateChildNodesUsingBlock:(void (^)(SCNNode *, BOOL *))block
+{
+    if (!block)
+        return;
+    BOOL stop = NO;
+    SCNEnumerateDescendants(self, block, &stop);
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

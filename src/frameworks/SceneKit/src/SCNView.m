@@ -22,6 +22,36 @@
 
 @implementation SCNView
 
+@synthesize scene = _scene;
+@synthesize backgroundColor = _backgroundColor;
+@synthesize delegate = _delegate;
+@synthesize rendersContinuously = _rendersContinuously;
+
+- (void)prepareObjects:(NSArray *)objects withCompletionHandler:(void (^)(BOOL))completionHandler
+{
+    // SceneKit has no rendering backend yet, so report that preparation failed.
+    if (completionHandler)
+        completionHandler(NO);
+}
+
+- (void)play:(id)sender
+{
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    // NSView restores the frame, subviews, autoresizing mask, and constraints
+    // recorded by Interface Builder. SceneKit rendering state is not decoded yet.
+    return [super initWithCoder:coder];
+}
+
+- (void)dealloc
+{
+    [_scene release];
+    [_backgroundColor release];
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

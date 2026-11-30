@@ -22,6 +22,8 @@
 
 @implementation SCNLight
 
+@synthesize intensity = _intensity;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

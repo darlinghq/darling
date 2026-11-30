@@ -19,6 +19,25 @@
 
 #include <Foundation/Foundation.h>
 
+@class SCNLight, SCNGeometry, SCNCamera;
+
 @interface SCNNode : NSObject
+{
+    NSString *_name;
+    NSMutableArray *_childNodes;
+    SCNLight *_light;
+    SCNGeometry *_geometry;
+    SCNCamera *_camera;
+}
+
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, readonly, retain) NSArray *childNodes;
+@property (nonatomic, retain) SCNLight *light;
+@property (nonatomic, retain) SCNGeometry *geometry;
+@property (nonatomic, retain) SCNCamera *camera;
+
+- (void)addChildNode:(SCNNode *)child;
+- (SCNNode *)childNodeWithName:(NSString *)name recursively:(BOOL)recursively;
+- (void)enumerateChildNodesUsingBlock:(void (^)(SCNNode *child, BOOL *stop))block;
 
 @end
