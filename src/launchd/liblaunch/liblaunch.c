@@ -192,6 +192,18 @@ struct _launch {
 static launch_data_t launch_data_array_pop_first(launch_data_t where);
 static int _fd(int fd);
 static void launch_client_init(void);
+
+// where launch_client_init connected, so a connection launchd dropped can be replaced.
+static struct sockaddr_un client_address;
+
+// a write to a connection launchd dropped fails with EPIPE instead of killing the caller.
+static void
+no_sigpipe(int fd)
+{
+	int one = 1;
+	if (fd != -1)
+		(void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+}
 static void launch_msg_getmsgs(launch_data_t m, void *context);
 static launch_data_t launch_msg_internal(launch_data_t d);
 static void launch_mach_checkin_service(launch_data_t obj, const char *key, void *context);
@@ -274,6 +286,9 @@ launch_client_init(void)
 	if ((lfd = _fd(socket(AF_UNIX, SOCK_STREAM, 0))) == -1) {
 		goto out_bad;
 	}
+	no_sigpipe(lfd);
+	no_sigpipe(cifd);
+	client_address = sun;
 
 #if TARGET_OS_EMBEDDED
 	(void)vproc_swap_integer(NULL, VPROC_GSK_EMBEDDEDROOTEQUIVALENT, NULL, &globals->s_am_embedded_god);
@@ -1068,6 +1083,49 @@ uuid_data_is_null(launch_data_t d)
 	return result;
 }
 
+static int
+launch_msg_send_all(launch_t l, launch_data_t d)
+{
+	if (launchd_msg_send(l, d) != -1)
+		return 0;
+	do {
+		if (errno != EAGAIN)
+			return -1;
+	} while (launchd_msg_send(l, NULL) == -1);
+	return 0;
+}
+
+// replaces the connection to launchd after launchd dropped it, keeping errno.
+static bool
+launch_client_reconnect(launch_globals_t globals)
+{
+	int lost = errno;
+	if ((lost != EPIPE && lost != ECONNRESET && lost != ENOTCONN)
+			|| globals->l->which != LAUNCHD_USE_OTHER_FD || client_address.sun_path[0] == '\0')
+		return false;
+
+	int fd = _fd(socket(AF_UNIX, SOCK_STREAM, 0));
+	launch_t fresh = NULL;
+	if (fd != -1) {
+		no_sigpipe(fd);
+		if (connect(fd, (struct sockaddr *)&client_address, sizeof(client_address)) == 0)
+			fresh = launchd_fdopen(fd, globals->l->cifd);
+	}
+	if (fresh == NULL) {
+		if (fd != -1)
+			close(fd);
+		errno = lost;
+		return false;
+	}
+
+	globals->l->cifd = -1;
+	launchd_close(globals->l, close);
+	globals->l = fresh;
+	fresh->which = LAUNCHD_USE_OTHER_FD;
+	errno = lost;
+	return true;
+}
+
 launch_data_t
 launch_msg_internal(launch_data_t d)
 {
@@ -1142,11 +1200,15 @@ launch_msg_internal(launch_data_t d)
 
 	pthread_mutex_lock(&globals->lc_mtx);
 
-	if (d && launchd_msg_send(globals->l, d) == -1) {
-		do {
-			if (errno != EAGAIN)
-				goto out;
-		} while (launchd_msg_send(globals->l, NULL) == -1);
+	if (d && launch_msg_send_all(globals->l, d) == -1) {
+		// launchd never saw a request whose send failed, so it is safe to send it again.
+		if (!launch_client_reconnect(globals) || launch_msg_send_all(globals->l, d) == -1) {
+			// the unsent rest of this request must not prefix the next one.
+			globals->l->sendlen = 0;
+			globals->l->sendfdcnt = 0;
+			goto out;
+		}
+		fd2use = launchd_getfd(globals->l);
 	}
 
 	while (resp == NULL) {
@@ -1156,6 +1218,8 @@ launch_msg_internal(launch_data_t d)
 		}
 		if (launchd_msg_recv(globals->l, launch_msg_getmsgs, &resp) == -1) {
 			if (errno != EAGAIN) {
+				// the reply is lost, but the next request gets a working connection.
+				launch_client_reconnect(globals);
 				goto out;
 			} else if (d == NULL) {
 				errno = 0;
