@@ -28,6 +28,15 @@ extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureMode
 extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeProductionAperture;
 extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeEncodedPixels;
 
+typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
+	AVAssetImageGeneratorSucceeded = 0,
+	AVAssetImageGeneratorFailed = 1,
+	AVAssetImageGeneratorCancelled = 2,
+};
+
+typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef image, CMTime actualTime,
+	AVAssetImageGeneratorResult result, NSError *error);
+
 // Makes still images of the first video track of a local media file.
 @interface AVAssetImageGenerator : NSObject
 
@@ -51,6 +60,11 @@ extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureMode
 // The image is returned retained (release it); NULL with *outError set when there is none. *actualTime is the
 // presentation time of the frame, or kCMTimeInvalid on failure.
 - (CGImageRef)copyCGImageAtTime:(CMTime)requestedTime actualTime:(CMTime *)actualTime error:(NSError **)outError CF_RETURNS_RETAINED;
+// Calls the handler once per time, in order, on a private queue; the image is valid during the call.
+- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)requestedTimes completionHandler:(AVAssetImageGeneratorCompletionHandler)handler;
+// The times not yet generated are reported to their handlers as AVAssetImageGeneratorCancelled.
+- (void)cancelAllCGImageGeneration;
+
 @end
 
 extern NSString *const AVAssetImageGeneratorDynamicRangePolicyMatchSource;
