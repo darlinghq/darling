@@ -19,6 +19,7 @@
 
 #import <IOSurface/IOSurface.h>
 #import <IOSurface/IOSurfaceObjC.h>
+#include <unistd.h>
 #include <xpc/private/mach_send.h>
 
 @interface IOSurface (CopyingAttachments)
@@ -233,12 +234,26 @@ size_t IOSurfaceGetAllocSize(IOSurfaceRef buffer)
 
 // Darling's allocation constraints, not values taken from macOS: rows and
 // planes start on 64-byte boundaries and allocations are whole pages.
+//
+// The allocation is aligned to the host's page size, which the guest reads
+// from the commpage (4 KiB on x86_64 hosts, 16 KiB on Apple Silicon and Asahi
+// Linux). A surface can be exported as a DMA-BUF (_IOSurfaceGetDMABuf) only
+// when its allocation is a whole number of host pages, so 4 KiB alignment on a
+// 16 KiB host left most video frames (1,382,400 bytes for 1280x720 4:2:0 is
+// 84.4 pages) and every small surface on the copy path. The memory use does
+// not grow: the shared memory file is made of host pages whatever size is
+// asked for. Applications see the larger IOSurfaceGetAllocSize (and
+// CVPixelBufferGetDataSize, which reports it), less than one host page above
+// the 4 KiB-aligned size; rows and plane offsets are unchanged.
 size_t IOSurfaceGetPropertyAlignment(CFStringRef property)
 {
 	if (!property)
 		return 1;
 	if (CFEqual(property, kIOSurfaceAllocSize))
-		return 4096;
+	{
+		size_t page = (size_t) getpagesize();
+		return page > 4096 ? page : 4096;
+	}
 	if (CFEqual(property, kIOSurfaceBytesPerRow) || CFEqual(property, kIOSurfacePlaneBytesPerRow)
 		|| CFEqual(property, kIOSurfacePlaneOffset) || CFEqual(property, kIOSurfacePlaneSize)
 		|| CFEqual(property, kIOSurfaceOffset))

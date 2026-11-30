@@ -9,7 +9,7 @@
 // Linux function does not look (it reads a register), so on arm64 every
 // export failed with EINVAL and no surface ever got a DMA-BUF.
 //
-// The test creates a 1280x720 BGRA surface and a 1280x768 two-plane 4:2:0
+// The test creates a 1280x720 BGRA surface and a 1280x720 two-plane 4:2:0
 // surface (the shapes of video frames) and checks, for every plane, that:
 //  - the surface exports a DMA-BUF whose size, plane offset and row stride are
 //    the surface's own, and that the descriptor is a valid file descriptor of
@@ -18,10 +18,8 @@
 //    is what a mapping of the descriptor holds, and the other way round;
 //  - asking again returns the same descriptor (it belongs to the surface) and
 //    a dup() of it is a valid descriptor of the same buffer.
-// (The 4:2:0 surface is 768 rows high because only a surface whose allocation is
-// a whole number of host pages can be exported; a 16 KiB page host does not
-// export 1280x720 4:2:0, which is 84.4 pages. That is separate from the call
-// convention and not tested here.)
+// (The 4:2:0 surface is 84.4 pages of 16 KiB: it exports because the allocation
+// is aligned to the host page, see iosurface_dmabuf_alignment.)
 // Negative controls: a plane that does not exist, a descriptor of another
 // version and a missing output give no DMA-BUF, and a surface larger than the
 // kernel's udmabuf limit (an 8K BGRA surface against the usual 64 MiB) gives
@@ -276,8 +274,8 @@ int main(void)
 	checkSurface("BGRA 1280x720", bgra, 1);
 	if (bgra)
 		CFRelease(bgra);
-	IOSurfaceRef nv12 = createBiPlanar(1280, 768);
-	checkSurface("420v 1280x768", nv12, 2);
+	IOSurfaceRef nv12 = createBiPlanar(1280, 720);
+	checkSurface("420v 1280x720", nv12, 2);
 	if (nv12)
 	{
 		// One buffer holds both planes.
