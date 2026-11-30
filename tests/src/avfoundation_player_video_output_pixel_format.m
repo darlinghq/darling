@@ -10,10 +10,17 @@
 // Cb below the neutral 128, blue the other way round, and the full-range samples map to the video-range
 // ones as 16 + 219/255 of the luma and 128 + 224/255 of the chroma offset. Prints SKIP if the video cannot
 // be decoded here.
+// Frames made by hand (7x5, 33x19 and 64x48 pixels, so with odd sizes and padded rows, and with a pattern
+// that differs from pixel to pixel) go through the output's private -_copyOutputBufferForFrame:serial: and
+// are compared sample by sample with the conversion the YCbCr matrix attachment names (ITU-R BT.601, BT.709
+// and BT.2020: Kr and Kb of the standards, chroma from the average of the 2x2 block), both ranges. The buffer
+// gets the source's attachments; a frame that cannot be converted gives no buffer and still counts as seen.
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <IOSurface/IOSurface.h>
+#import <AVFoundation/AVPlayerItemVideoOutputInternal.h>
 #import <Metal/Metal.h>
+#import <objc/runtime.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,10 +215,149 @@ static void checkShape(CVPixelBufferRef frame, OSType format)
 
 static BOOL near(int a, double b) { return fabs(a - b) <= 2.0; }
 
+@interface AVPlayerItemVideoOutput (Test)
+- (CVPixelBufferRef)_copyOutputBufferForFrame:(CVPixelBufferRef)frame serial:(uint64_t)serial;
+@end
+
+static CVPixelBufferRef makeSource(size_t w, size_t h, OSType format, CFStringRef matrix)
+{
+	CVPixelBufferRef pb = NULL;
+	CVPixelBufferCreate(NULL, w, h, format, NULL, &pb);
+	CVPixelBufferLockBaseAddress(pb, 0);
+	uint8_t *base = CVPixelBufferGetBaseAddress(pb);
+	size_t stride = CVPixelBufferGetBytesPerRow(pb);
+	for (size_t y = 0; y < h; y++)
+		for (size_t x = 0; x < w; x++) {
+			uint8_t *p = base + y * stride + 4 * x;
+			p[0] = (x * 53 + y * 17) & 255; p[1] = (x * 29 + y * 71 + 40) & 255; p[2] = (x * 97 + y * 13 + 90) & 255; p[3] = 255;
+		}
+	CVPixelBufferUnlockBaseAddress(pb, 0);
+	if (matrix)
+		CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, matrix, kCVAttachmentMode_ShouldPropagate);
+	return pb;
+}
+
+static uint64_t lastSerialOf(AVPlayerItemVideoOutput *output)
+{
+	AVPlayerItemVideoOutputInternal *internal = object_getIvar(output, class_getInstanceVariable([AVPlayerItemVideoOutput class], "_videoOutputInternal"));
+	return internal->lastSerial;
+}
+
+static AVPlayerItemVideoOutput *outputFor(OSType format)
+{
+	return [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(format) }];
+}
+
+// The converted copy of a hand-made frame, compared with the samples the standards give.
+static void checkConversion(size_t w, size_t h, CFStringRef matrix, double kr, double kb, OSType format)
+{
+	BOOL full = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+	CVPixelBufferRef src = makeSource(w, h, kCVPixelFormatType_32BGRA, matrix);
+	CHECK(CVPixelBufferGetBytesPerRow(src) > w * 4 || w == 64);
+	CVPixelBufferRef out = [outputFor(format) _copyOutputBufferForFrame:src serial:1];
+	CHECK(out != NULL);
+	if (!out)
+		return;
+	CHECK(CVPixelBufferGetPixelFormatType(out) == format && CVPixelBufferGetWidth(out) == w && CVPixelBufferGetHeight(out) == h);
+	CHECK(CVPixelBufferGetWidthOfPlane(out, 1) == (w + 1) / 2 && CVPixelBufferGetHeightOfPlane(out, 1) == (h + 1) / 2);
+	CHECK(CVPixelBufferGetBytesPerRowOfPlane(out, 0) > w || w == 64);
+	CFTypeRef used = CVBufferGetAttachment(out, kCVImageBufferYCbCrMatrixKey, NULL);
+	CHECK(used != NULL && CFEqual(used, matrix ?: kCVImageBufferYCbCrMatrix_ITU_R_601_4));
+
+	double kg = 1 - kr - kb;
+	int bad = 0;
+	CVPixelBufferLockBaseAddress(src, kCVPixelBufferLock_ReadOnly);
+	CVPixelBufferLockBaseAddress(out, kCVPixelBufferLock_ReadOnly);
+	const uint8_t *s = CVPixelBufferGetBaseAddress(src), *luma = CVPixelBufferGetBaseAddressOfPlane(out, 0), *chroma = CVPixelBufferGetBaseAddressOfPlane(out, 1);
+	size_t ss = CVPixelBufferGetBytesPerRow(src), ls = CVPixelBufferGetBytesPerRowOfPlane(out, 0), cs = CVPixelBufferGetBytesPerRowOfPlane(out, 1);
+	for (size_t y = 0; y < h; y++)
+		for (size_t x = 0; x < w; x++) {
+			const uint8_t *p = s + y * ss + 4 * x;
+			double yy = (kr * p[2] + kg * p[1] + kb * p[0]) / 255;
+			if (fabs(luma[y * ls + x] - (full ? 255 * yy : 16 + 219 * yy)) > 1.0)
+				bad++;
+		}
+	for (size_t y = 0; y < h; y += 2)
+		for (size_t x = 0; x < w; x += 2) {
+			double r = 0, g = 0, b = 0;
+			int n = 0;
+			for (size_t dy = 0; dy < 2 && y + dy < h; dy++)
+				for (size_t dx = 0; dx < 2 && x + dx < w; dx++) {
+					const uint8_t *p = s + (y + dy) * ss + 4 * (x + dx);
+					b += p[0] / 255.0; g += p[1] / 255.0; r += p[2] / 255.0; n++;
+				}
+			r /= n; g /= n; b /= n;
+			double yy = kr * r + kg * g + kb * b, scale = full ? 255 : 224;
+			double cb = fmin(255, fmax(0, 128 + scale * (b - yy) / (2 * (1 - kb))));
+			double cr = fmin(255, fmax(0, 128 + scale * (r - yy) / (2 * (1 - kr))));
+			const uint8_t *c = chroma + (y / 2) * cs + x;
+			if (fabs(c[0] - cb) > 1.0 || fabs(c[1] - cr) > 1.0)
+				bad++;
+		}
+	CVPixelBufferUnlockBaseAddress(out, kCVPixelBufferLock_ReadOnly);
+	CVPixelBufferUnlockBaseAddress(src, kCVPixelBufferLock_ReadOnly);
+	CHECK(bad == 0);
+	if (bad)
+		printf("  %zux%zu %s: %d samples differ\n", w, h, full ? "full" : "video", bad);
+	CVPixelBufferRelease(out);
+	CVPixelBufferRelease(src);
+}
+
+static void testHandMadeFrames(void)
+{
+	static const struct { CFStringRef *matrix; double kr, kb; } kinds[] = {
+		{ NULL, 0.299, 0.114 },
+		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114 },
+		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_ITU_R_709_2, 0.2126, 0.0722 },
+		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593 },
+	};
+	static const size_t sizes[][2] = { { 7, 5 }, { 33, 19 }, { 64, 48 } };
+	OSType formats[] = { kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange };
+	for (int k = 0; k < 4; k++)
+		for (int z = 0; z < 3; z++)
+			for (int f = 0; f < 2; f++)
+				checkConversion(sizes[z][0], sizes[z][1], kinds[k].matrix ? *kinds[k].matrix : NULL, kinds[k].kr, kinds[k].kb, formats[f]);
+
+	// The other attachments of the frame go with it.
+	CVPixelBufferRef src = makeSource(8, 6, kCVPixelFormatType_32BGRA, kCVImageBufferYCbCrMatrix_ITU_R_709_2);
+	CVBufferSetAttachment(src, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+	CVBufferSetAttachment(src, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+	CVPixelBufferRef out = [outputFor(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) _copyOutputBufferForFrame:src serial:1];
+	CHECK(out != NULL);
+	if (out) {
+		CFTypeRef primaries = CVBufferGetAttachment(out, kCVImageBufferColorPrimariesKey, NULL);
+		CFTypeRef transfer = CVBufferGetAttachment(out, kCVImageBufferTransferFunctionKey, NULL);
+		CHECK(primaries && CFEqual(primaries, kCVImageBufferColorPrimaries_ITU_R_709_2));
+		CHECK(transfer && CFEqual(transfer, kCVImageBufferTransferFunction_ITU_R_709_2));
+		CVPixelBufferRelease(out);
+	}
+	CVPixelBufferRelease(src);
+
+	// A frame that cannot be converted (not 32BGRA, or a matrix that is not one of the three) gives no buffer
+	// and counts as seen, so it is not offered again as a new frame; a convertible one after it is a new one.
+	AVPlayerItemVideoOutput *output = outputFor(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+	CHECK(lastSerialOf(output) == 0);
+	CVPixelBufferRef argb = makeSource(8, 6, kCVPixelFormatType_32ARGB, NULL);
+	CHECK([output _copyOutputBufferForFrame:argb serial:7] == NULL);
+	CHECK(lastSerialOf(output) == 7);
+	CVPixelBufferRef odd = makeSource(8, 6, kCVPixelFormatType_32BGRA, CFSTR("NoSuchMatrix"));
+	CHECK([output _copyOutputBufferForFrame:odd serial:8] == NULL);
+	CHECK(lastSerialOf(output) == 8);
+	CVPixelBufferRef good = makeSource(8, 6, kCVPixelFormatType_32BGRA, NULL);
+	out = [output _copyOutputBufferForFrame:good serial:9];
+	CHECK(out != NULL && lastSerialOf(output) == 9);
+	if (out)
+		CVPixelBufferRelease(out);
+	CVPixelBufferRelease(argb);
+	CVPixelBufferRelease(odd);
+	CVPixelBufferRelease(good);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	@autoreleasepool {
+		testHandMadeFrames();
 		NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"output-pixel-format-redblue.mp4"];
 		[[NSData dataWithBytes:kRedBlue length:sizeof kRedBlue] writeToFile:path atomically:NO];
 

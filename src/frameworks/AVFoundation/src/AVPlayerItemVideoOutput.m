@@ -147,15 +147,37 @@
     return result;
 }
 
-static int clampByte(int value) { return value < 0 ? 0 : (value > 255 ? 255 : value); }
+static int clampByte(double value) { return value < 0 ? 0 : (value > 255 ? 255 : (int)(value + 0.5)); }
+
+static const struct { const CFStringRef *name; double kr, kb; } kMatrices[] = {
+    { &kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114 },
+    { &kCVImageBufferYCbCrMatrix_ITU_R_709_2, 0.2126, 0.0722 },
+    { &kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593 },
+};
 
 // A new IOSurface-backed buffer of the bi-planar 4:2:0 format (video or full range) with the pixels of the
-// 32BGRA buffer, or NULL. The matrix is ITU-R BT.601 and says so in the buffer's attachments; a chroma
-// sample is the average of the 2x2 block of pixels it covers (fewer at the right and bottom edge).
+// 32BGRA buffer, or NULL. The conversion follows the buffer's YCbCr matrix attachment (ITU-R BT.601 if it
+// has none; NULL for any other matrix); the new buffer gets the attachments of the old one and names the
+// matrix it was made with. A chroma sample is the average of the 2x2 block of pixels it covers (fewer at
+// the right and bottom edge).
 static CVPixelBufferRef createBiPlanar420(CVPixelBufferRef bgra, OSType format)
 {
+    CFTypeRef matrix = CVBufferGetAttachment(bgra, kCVImageBufferYCbCrMatrixKey, NULL);
+    if (!matrix)
+        matrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;
+    double kr = 0, kb = 0;
+    for (size_t i = 0; i < sizeof kMatrices / sizeof kMatrices[0]; i++)
+        if (CFEqual(matrix, *kMatrices[i].name)) {
+            kr = kMatrices[i].kr;
+            kb = kMatrices[i].kb;
+        }
+    if (kr == 0)
+        return NULL;
+    double kg = 1 - kr - kb;
+
     size_t width = CVPixelBufferGetWidth(bgra), height = CVPixelBufferGetHeight(bgra);
     BOOL fullRange = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+    double lumaScale = fullRange ? 255 : 219, lumaOffset = fullRange ? 0 : 16, chromaScale = fullRange ? 255 : 224;
     NSDictionary *attributes = @{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} };
     CVPixelBufferRef yuv = NULL;
     if (CVPixelBufferCreate(kCFAllocatorDefault, width, height, format, (CFDictionaryRef)attributes, &yuv) != kCVReturnSuccess)
@@ -179,59 +201,62 @@ static CVPixelBufferRef createBiPlanar420(CVPixelBufferRef bgra, OSType format)
     for (size_t y = 0; y < height; y++) {
         const uint8_t *row = source + y * sourceStride;
         for (size_t x = 0; x < width; x++) {
-            int b = row[4 * x], g = row[4 * x + 1], r = row[4 * x + 2];
-            lumaPlane[y * lumaStride + x] = fullRange
-                ? clampByte((77 * r + 150 * g + 29 * b + 128) >> 8)
-                : clampByte(16 + ((66 * r + 129 * g + 25 * b + 128) >> 8));
+            double luma = (kr * row[4 * x + 2] + kg * row[4 * x + 1] + kb * row[4 * x]) / 255;
+            lumaPlane[y * lumaStride + x] = clampByte(lumaOffset + lumaScale * luma);
         }
     }
     for (size_t y = 0; y < height; y += 2) {
         for (size_t x = 0; x < width; x += 2) {
-            int count = 0, r = 0, g = 0, b = 0;
+            int count = 0;
+            double r = 0, g = 0, b = 0;
             for (size_t dy = 0; dy < 2 && y + dy < height; dy++)
                 for (size_t dx = 0; dx < 2 && x + dx < width; dx++) {
                     const uint8_t *pixel = source + (y + dy) * sourceStride + 4 * (x + dx);
                     b += pixel[0]; g += pixel[1]; r += pixel[2];
                     count++;
                 }
-            r /= count; g /= count; b /= count;
+            r /= 255.0 * count; g /= 255.0 * count; b /= 255.0 * count;
+            double luma = kr * r + kg * g + kb * b;
             uint8_t *chroma = chromaPlane + (y / 2) * chromaStride + x;
-            chroma[0] = fullRange
-                ? clampByte(128 + ((-43 * r - 85 * g + 128 * b + 128) >> 8))
-                : clampByte(128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8));
-            chroma[1] = fullRange
-                ? clampByte(128 + ((128 * r - 107 * g - 21 * b + 128) >> 8))
-                : clampByte(128 + ((112 * r - 94 * g - 18 * b + 128) >> 8));
+            chroma[0] = clampByte(128 + chromaScale * (b - luma) / (2 * (1 - kb)));
+            chroma[1] = clampByte(128 + chromaScale * (r - luma) / (2 * (1 - kr)));
         }
     }
     CVPixelBufferUnlockBaseAddress(yuv, 0);
     CVPixelBufferUnlockBaseAddress(bgra, kCVPixelBufferLock_ReadOnly);
-    CVBufferSetAttachment(yuv, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVAttachmentMode_ShouldPropagate);
+    CVBufferPropagateAttachments(bgra, yuv);
+    CVBufferSetAttachment(yuv, kCVImageBufferYCbCrMatrixKey, matrix, kCVAttachmentMode_ShouldPropagate);
     return yuv;
+}
+
+// What the output hands out for a decoded frame: the frame itself, or a converted copy where the attributes
+// ask for a bi-planar 4:2:0 format (NULL if that cannot be made, also for a frame that is not 32BGRA). Either
+// way the frame counts as seen, so a frame that cannot be converted is not offered again as a new one.
+- (CVPixelBufferRef)_copyOutputBufferForFrame:(CVPixelBufferRef)frame serial:(uint64_t)serial
+{
+    OSType format = _videoOutputInternal->pixelFormat;
+    _videoOutputInternal->lastSerial = serial;
+    if (format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange && format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        return CVPixelBufferRetain(frame);
+    if (CVPixelBufferGetPixelFormatType(frame) != kCVPixelFormatType_32BGRA)
+        return NULL;
+    return createBiPlanar420(frame, format);
 }
 
 - (CVPixelBufferRef)copyPixelBufferForItemTime:(CMTime)itemTime itemTimeForDisplay:(CMTime *)outItemTimeForDisplay
 {
     uint64_t serial = 0;
-    CVPixelBufferRef buffer = [self _copyLatestAfterSerial:&serial];
-    if (buffer && serial == _videoOutputInternal->lastSerial) {
-        CVPixelBufferRelease(buffer);
-        buffer = NULL;
+    CVPixelBufferRef frame = [self _copyLatestAfterSerial:&serial];
+    if (!frame)
+        return NULL;
+    if (serial == _videoOutputInternal->lastSerial) {
+        CVPixelBufferRelease(frame);
+        return NULL;
     }
-    OSType format = _videoOutputInternal->pixelFormat;
-    // Other formats are not converted yet: the frames stay 32BGRA.
-    if (buffer && CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA &&
-        (format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
-         format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)) {
-        CVPixelBufferRef converted = createBiPlanar420(buffer, format);
-        CVPixelBufferRelease(buffer);
-        buffer = converted;
-    }
-    if (buffer) {
-        _videoOutputInternal->lastSerial = serial;
-        if (outItemTimeForDisplay)
-            *outItemTimeForDisplay = [[_videoOutputInternal->item _internal]->player currentTime];
-    }
+    CVPixelBufferRef buffer = [self _copyOutputBufferForFrame:frame serial:serial];
+    CVPixelBufferRelease(frame);
+    if (buffer && outItemTimeForDisplay)
+        *outItemTimeForDisplay = [[_videoOutputInternal->item _internal]->player currentTime];
     return buffer;
 }
 
