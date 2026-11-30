@@ -17,10 +17,38 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVPlayerItemTrack.h>
+#import "AVPlaybackPrivate.h"
+#import <AVFoundation/AVPlayerItemTrackInternal.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AVPlayerItemTrack
+
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _playerItemTrack = [[AVPlayerItemTrackInternal alloc] init];
+        _playerItemTrack->enabled = YES;
+    }
+    return self;
+}
+
+- (instancetype)_initWithAssetTrack:(AVAssetTrack *)assetTrack
+{
+    if ((self = [self init]))
+        _playerItemTrack->assetTrack = [assetTrack retain];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_playerItemTrack release];
+    [super dealloc];
+}
+
+- (AVAssetTrack *)assetTrack { return _playerItemTrack->assetTrack; }
+
+- (BOOL)isEnabled { return _playerItemTrack->enabled; }
+- (void)setEnabled:(BOOL)enabled { _playerItemTrack->enabled = enabled; }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
