@@ -126,6 +126,8 @@ add_framework(AVFoundation
         src/AVAssetWriterConfigurationState.m
         src/AVAssetWriterInternal.m
         src/AVAssetWriter.m
+        src/AVAssetWriterMux.c
+        src/AVAssetWriterPrivate.m
         src/AVAssetWriterUnknownHelper.m
         src/AVAssetWriterFigAssetWriterNotificationHandler.m
         src/AVAssetWriterWritingHelper.m

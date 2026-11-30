@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,25 +17,191 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVAssetReaderTrackOutput.h>
-#import <darling-stub-forwarding.h>
+#import "AVAssetReaderPrivate.h"
+#import <AVFoundation/AVAssetTrack.h>
+#import <VideoToolbox/VideoToolbox.h>
+#import <CoreVideo/CoreVideo.h>
+#include <pthread.h>
+#include <stdlib.h>
 
-@implementation AVAssetReaderTrackOutput
+@interface AVAssetReaderOutput (Reader)
+- (AVAssetReader *)_reader;
+@end
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+static void decoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTDecodeInfoFlags flags,
+                    CVImageBufferRef image, CMTime pts, CMTime duration);
+
+@implementation AVAssetReaderTrackOutput {
+	AVAssetTrack *_track;
+	NSDictionary *_settings;
+	pthread_mutex_t _lock; // protects _ready
+	NSMutableArray *_ready; // sample buffers waiting for the client
+	CFTypeRef _description;
+	VTDecompressionSessionRef _session;
+	BOOL _ended;
+	BOOL _reportedEnd;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
++ (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+{
+	return [[[self alloc] initWithTrack:track outputSettings:outputSettings] autorelease];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)initWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+{
+	self = [super init];
+	if (self == nil)
+		return nil;
+	_track = [track retain];
+	_settings = [outputSettings copy];
+	_ready = [[NSMutableArray alloc] init];
+	pthread_mutex_init(&_lock, NULL);
+	return self;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (void)dealloc
+{
+	if (_session != NULL) {
+		VTDecompressionSessionInvalidate(_session);
+		CFRelease(_session);
+	}
+	if (_description != NULL)
+		CFRelease(_description);
+	[_track release];
+	[_settings release];
+	[_ready release];
+	pthread_mutex_destroy(&_lock);
+	[super dealloc];
+}
+
+- (AVAssetTrack *)track { return _track; }
+- (NSDictionary *)outputSettings { return _settings; }
+- (AVMediaType)mediaType { return [_track mediaType]; }
+- (CMPersistentTrackID)_trackID { return [_track trackID]; }
+
+- (BOOL)_decodes
+{
+	return _settings != nil && [[_track mediaType] isEqualToString:AVMediaTypeVideo];
+}
+
+- (OSStatus)_createSession
+{
+	NSNumber *format = _settings[(id)kCVPixelBufferPixelFormatTypeKey] ?: @(kCVPixelFormatType_32BGRA);
+	NSDictionary *attributes = @{ (id)kCVPixelBufferPixelFormatTypeKey: format };
+	VTDecompressionOutputCallbackRecord record = { decoded, self };
+	return VTDecompressionSessionCreate(kCFAllocatorDefault, (CMVideoFormatDescriptionRef)_description, NULL,
+		(CFDictionaryRef)attributes, &record, &_session);
+}
+
+- (CMSampleBufferRef)copyNextSampleBuffer
+{
+	AVAssetReader *reader = [self _reader];
+	for (;;) {
+		pthread_mutex_lock(&_lock);
+		CMSampleBufferRef ready = [_ready count] > 0 ? (CMSampleBufferRef)CFRetain([_ready objectAtIndex:0]) : NULL;
+		if (ready != NULL)
+			[_ready removeObjectAtIndex:0];
+		pthread_mutex_unlock(&_lock);
+		if (ready != NULL)
+			return ready;
+		if (_ended && !_reportedEnd) {
+			_reportedEnd = YES;
+			[reader _outputDidFinish:self];
+		}
+		if (_ended || reader == nil)
+			return NULL;
+		if (_description == NULL) {
+			_description = [reader _copyFormatDescriptionForOutput:self];
+			if (_description == NULL) {
+				[reader _failWithMessage:@"The track has no format that can be read"];
+				return NULL;
+			}
+		}
+		AVPEPacket packet;
+		int result = [reader _readPacket:&packet forOutput:self];
+		if (result < 0)
+			return NULL;
+		if (result == 0) {
+			_ended = YES;
+			if (_session != NULL)
+				VTDecompressionSessionFinishDelayedFrames(_session);
+			continue;
+		}
+		[self _handle:&packet];
+	}
+}
+
+- (void)_handle:(AVPEPacket *)packet
+{
+	CMSampleTimingInfo timing = {
+		packet->duration > 0 ? CMTimeMake(packet->duration, packet->timeScale) : kCMTimeInvalid,
+		CMTimeMake(packet->pts, packet->timeScale),
+		CMTimeMake(packet->dts, packet->timeScale),
+	};
+	CMBlockBufferRef block = NULL;
+	size_t size = packet->size;
+	if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, packet->data, size, kCFAllocatorMalloc, NULL, 0, size, 0, &block) != noErr) {
+		free(packet->data);
+		[[self _reader] _failWithMessage:@"A sample could not be allocated"];
+		return;
+	}
+	CMSampleBufferRef sample = NULL;
+	OSStatus status = CMSampleBufferCreate(kCFAllocatorDefault, block, true, NULL, NULL, _description, 1, 1, &timing, 1, &size, &sample);
+	CFRelease(block);
+	if (status != noErr) {
+		[[self _reader] _failWithMessage:@"A sample could not be created"];
+		return;
+	}
+	if ([self _decodes]) {
+		if (_session == NULL && [self _createSession] != noErr) {
+			CFRelease(sample);
+			[[self _reader] _failWithMessage:@"The video decoder could not be created"];
+			return;
+		}
+		VTDecompressionSessionDecodeFrame(_session, sample, 0, NULL, NULL);
+		CFRelease(sample);
+		return;
+	}
+	if (!packet->keyFrame) {
+		CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample, true);
+		if (attachments != NULL && CFArrayGetCount(attachments) > 0)
+			CFDictionarySetValue((CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments, 0), kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
+	}
+	[self _enqueue:sample];
+	CFRelease(sample);
+}
+
+- (void)_enqueue:(CMSampleBufferRef)sample
+{
+	CMTimeRange range = [[self _reader] timeRange];
+	CMTime pts = CMSampleBufferGetPresentationTimeStamp(sample);
+	if ((CMTIME_IS_VALID(range.start) && CMTIME_IS_VALID(range.duration)) && (CMTimeCompare(pts, range.start) < 0 || CMTimeCompare(pts, CMTimeRangeGetEnd(range)) >= 0))
+		return;
+	pthread_mutex_lock(&_lock);
+	[_ready addObject:(id)sample];
+	pthread_mutex_unlock(&_lock);
+}
+
+// A decoded frame, in presentation order.
+- (void)_decoded:(CVImageBufferRef)image pts:(CMTime)pts duration:(CMTime)duration
+{
+	CMVideoFormatDescriptionRef description = NULL;
+	if (CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, image, &description) != noErr)
+		return;
+	CMSampleTimingInfo timing = { duration, pts, kCMTimeInvalid };
+	CMSampleBufferRef sample = NULL;
+	if (CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, image, description, &timing, &sample) == noErr) {
+		[self _enqueue:sample];
+		CFRelease(sample);
+	}
+	CFRelease(description);
+}
+
+static void decoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTDecodeInfoFlags flags,
+                    CVImageBufferRef image, CMTime pts, CMTime duration)
+{
+	if (status == noErr && image != NULL)
+		[(AVAssetReaderTrackOutput *)refCon _decoded:image pts:pts duration:duration];
 }
 
 @end

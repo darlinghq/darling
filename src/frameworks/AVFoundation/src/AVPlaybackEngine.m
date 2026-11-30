@@ -702,12 +702,8 @@ static bool create_session(AVPEEngine *engine)
 	return status == noErr && engine->session != NULL;
 }
 
-static bool create_format_description(AVPEEngine *engine)
+static CMVideoFormatDescriptionRef video_format_description(const AVCodecParameters *par)
 {
-	AVPEMedia *media = engine->media;
-	if (media->videoIndex < 0)
-		return false;
-	const AVCodecParameters *par = media->format->streams[media->videoIndex]->codecpar;
 	CMVideoCodecType codec = video_codec_type(par->codec_id);
 
 	// The decoder configuration goes in as a sample description atom, which is where
@@ -742,11 +738,21 @@ static bool create_format_description(AVPEEngine *engine)
 		CFRelease(atoms);
 	}
 
+	CMVideoFormatDescriptionRef description = NULL;
 	OSStatus status = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, codec, par->width, par->height,
-		extensions, &engine->formatDescription);
+		extensions, &description);
 	if (extensions)
 		CFRelease(extensions);
-	return status == noErr && engine->formatDescription != NULL;
+	return status == noErr ? description : NULL;
+}
+
+static bool create_format_description(AVPEEngine *engine)
+{
+	AVPEMedia *media = engine->media;
+	if (media->videoIndex < 0)
+		return false;
+	engine->formatDescription = video_format_description(media->format->streams[media->videoIndex]->codecpar);
+	return engine->formatDescription != NULL;
 }
 
 static void decode_packet(AVPEEngine *engine, const AVPacket *packet)
@@ -1889,4 +1895,66 @@ bool AVPEEngineWaiting(AVPEEngine *engine)
 	bool waiting = engine->playing && engine->audioHold;
 	pthread_mutex_unlock(&engine->lock);
 	return waiting;
+}
+
+#pragma mark - Packets for AVAssetReader
+
+bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *out)
+{
+	AVPacket *packet = av_packet_alloc();
+	if (!packet)
+		return false;
+	bool found = false;
+	while (av_read_frame(media->format, packet) >= 0) {
+		const AVStream *stream = media->format->streams[packet->stream_index];
+		int64_t pts = packet->pts != AV_NOPTS_VALUE ? packet->pts : packet->dts;
+		if (packet->size <= 0 || pts == AV_NOPTS_VALUE) {
+			av_packet_unref(packet);
+			continue;
+		}
+		int64_t dts = packet->dts != AV_NOPTS_VALUE ? packet->dts : pts;
+		// Without a whole-second time base the times are rescaled to microseconds.
+		AVRational base = stream->time_base;
+		if (base.num != 1) {
+			base = (AVRational){ 1, US_PER_SEC };
+			pts = av_rescale_q(pts, stream->time_base, base);
+			dts = av_rescale_q(dts, stream->time_base, base);
+		}
+		int64_t start = av_rescale_q(media->startUs, (AVRational){ 1, US_PER_SEC }, base);
+		out->streamIndex = packet->stream_index;
+		out->timeScale = base.den;
+		out->pts = pts - start;
+		out->dts = dts - start;
+		out->duration = packet->duration > 0 ? av_rescale_q(packet->duration, stream->time_base, base) : 0;
+		out->keyFrame = (packet->flags & AV_PKT_FLAG_KEY) != 0;
+		out->size = (size_t)packet->size;
+		out->data = malloc(out->size);
+		if (out->data) {
+			memcpy(out->data, packet->data, out->size);
+			found = true;
+		}
+		break;
+	}
+	av_packet_free(&packet);
+	return found;
+}
+
+CFTypeRef AVPEMediaCopyFormatDescription(const AVPEMedia *media, int trackIndex)
+{
+	if (trackIndex < 0 || trackIndex >= media->trackCount)
+		return NULL;
+	const AVPETrackInfo *track = &media->tracks[trackIndex];
+	const AVCodecParameters *par = media->format->streams[track->streamIndex]->codecpar;
+	if (track->type == AVPETrackVideo)
+		return video_format_description(par);
+	AudioStreamBasicDescription asbd;
+	if (track->type != AVPETrackAudio || !audio_source_format(par, &asbd))
+		return NULL;
+	CFDataRef cookie = audio_magic_cookie(par);
+	CMAudioFormatDescriptionRef description = NULL;
+	OSStatus status = CMAudioFormatDescriptionCreate(kCFAllocatorDefault, &asbd, 0, NULL,
+		cookie ? (size_t)CFDataGetLength(cookie) : 0, cookie ? CFDataGetBytePtr(cookie) : NULL, NULL, &description);
+	if (cookie)
+		CFRelease(cookie);
+	return status == noErr ? description : NULL;
 }
