@@ -153,10 +153,12 @@ typedef struct
 typedef struct
 {
 	uint32_t version;
-	// The DMA-BUF that holds all planes of the surface, and its size.
+	// The DMA-BUF that holds the plane, and its size: the whole surface, or for
+	// a plane after the first that starts on a host page, the plane alone.
 	int fd;
 	uint64_t size;
-	// Where the plane starts in the DMA-BUF, and its row stride in bytes.
+	// Where the plane starts in the DMA-BUF (0 for a plane's own buffer), and
+	// its row stride in bytes.
 	uint64_t offset;
 	uint32_t bytesPerRow;
 } _IOSurfaceDMABuf;

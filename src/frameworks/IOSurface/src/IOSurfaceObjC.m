@@ -129,6 +129,10 @@ typedef struct
 	// The planes exported as a DMA-BUF, or -1. Made on first request.
 	_Atomic int dmabuf;
 	bool dmabufTried;
+	// The DMA-BUFs of single planes after the first that start on a host
+	// page, or -1, and their sizes. Made on first request.
+	int planeDmabuf[MAX_PLANES];
+	uint64_t planeDmabufSize[MAX_PLANES];
 	// The seed and the use count. Points into the mapping, or to memory
 	// owned by this object when there is no shared memory object.
 	struct SharedHeader* shared;
@@ -160,6 +164,11 @@ static void initState(ImplData* idata)
 	idata->dataOffset = 0;
 	idata->dmabuf = -1;
 	idata->dmabufTried = false;
+	for (int i = 0; i < MAX_PLANES; i++)
+	{
+		idata->planeDmabuf[i] = -1;
+		idata->planeDmabufSize[i] = 0;
+	}
 	idata->shared = NULL;
 	idata->registered = false;
 	idata->purgeability = kIOSurfacePurgeableNonVolatile;
@@ -1443,6 +1452,11 @@ static void recordIdentity(ImplData* idata)
 
 		if (data->dmabuf >= 0)
 			close(data->dmabuf);
+		for (int i = 0; i < MAX_PLANES; i++)
+		{
+			if (data->planeDmabuf[i] >= 0)
+				close(data->planeDmabuf[i]);
+		}
 		if (data->fd >= 0)
 		{
 			munmap(data->mapping, data->mappingSize);
@@ -1886,6 +1900,38 @@ static int surfaceDMABuf(ImplData* data)
 	return dmabuf;
 }
 
+// The DMA-BUF of one plane after the first, once, if the plane starts on a host
+// page, else -1 (the caller uses the buffer of the whole surface). The buffer
+// covers whole pages of the plane, which the next plane or the end of the
+// allocation (both on host pages) bound. Called after the surface's own
+// DMA-BUF has been made, which the CPU access brackets use for all planes.
+static int planeDMABuf(ImplData* data, size_t planeIndex, uint64_t* size)
+{
+	const struct _IOSurfacePlane* plane = &data->surface->planes[planeIndex];
+	size_t pageSize = (size_t) getpagesize();
+	if (planeIndex == 0 || plane->memoryOffset % pageSize != 0 || plane->memoryOffset >= data->allocSize)
+		return -1;
+
+	pthread_mutex_lock(&g_dmabufLock);
+	if (data->planeDmabuf[planeIndex] < 0)
+	{
+		uint64_t bytes = (uint64_t) plane->bytesPerRow * plane->height;
+		bytes = (bytes + pageSize - 1) / pageSize * pageSize;
+		if (bytes > data->allocSize - plane->memoryOffset)
+			bytes = data->allocSize - plane->memoryOffset;
+		int fd = _IOSurfaceDMABufExport(data->fd, data->dataOffset + plane->memoryOffset, bytes);
+		if (fd >= 0)
+		{
+			data->planeDmabuf[planeIndex] = fd;
+			data->planeDmabufSize[planeIndex] = bytes;
+		}
+	}
+	int fd = data->planeDmabuf[planeIndex];
+	*size = data->planeDmabufSize[planeIndex];
+	pthread_mutex_unlock(&g_dmabufLock);
+	return fd;
+}
+
 bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABuf* out)
 {
 	if (!buffer || !out || out->version != _IOSURFACE_DMABUF_VERSION)
@@ -1905,6 +1951,14 @@ bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABu
 	out->fd = dmabuf;
 	out->size = data->allocSize;
 	out->offset = plane->memoryOffset;
+	uint64_t planeSize = 0;
+	int planeBuffer = planeDMABuf(data, planeIndex, &planeSize);
+	if (planeBuffer >= 0)
+	{
+		out->fd = planeBuffer;
+		out->size = planeSize;
+		out->offset = 0;
+	}
 	out->bytesPerRow = plane->bytesPerRow;
 	return true;
 }

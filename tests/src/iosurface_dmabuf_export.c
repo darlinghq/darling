@@ -138,9 +138,24 @@ static void checkPlane(IOSurfaceRef surface, size_t plane, uint32_t salt)
 	size_t rows = IOSurfaceGetHeightOfPlane(surface, plane);
 	size_t bytesPerRow = IOSurfaceGetBytesPerRowOfPlane(surface, plane);
 	CHECK(buffer.bytesPerRow == bytesPerRow);
-	CHECK(buffer.offset == (uint64_t) (planeBase - base));
-	CHECK(buffer.size == IOSurfaceGetAllocSize(surface));
-	CHECK(buffer.size >= buffer.offset + (uint64_t) bytesPerRow * rows);
+	// A plane after the first has a buffer of its own, imported at offset 0
+	// (some GL drivers ignore a non-zero plane offset), covering whole pages of
+	// the plane; the first plane's buffer holds the whole surface.
+	size_t page = (size_t) getpagesize();
+	size_t planeOffset = (size_t) (planeBase - base);
+	bool own = plane > 0 && planeOffset % page == 0;
+	if (own)
+	{
+		CHECK(buffer.offset == 0);
+		CHECK(buffer.size % page == 0 && buffer.size >= (uint64_t) bytesPerRow * rows);
+		CHECK(buffer.size <= IOSurfaceGetAllocSize(surface) - planeOffset);
+	}
+	else
+	{
+		CHECK(buffer.offset == planeOffset);
+		CHECK(buffer.size == IOSurfaceGetAllocSize(surface));
+		CHECK(buffer.size >= buffer.offset + (uint64_t) bytesPerRow * rows);
+	}
 
 	// The descriptor is a valid file of the buffer's size.
 	struct stat st;
@@ -278,10 +293,11 @@ int main(void)
 	checkSurface("420v 1280x720", nv12, 2);
 	if (nv12)
 	{
-		// One buffer holds both planes.
+		// The luma buffer holds the whole surface; the chroma plane has a
+		// buffer of its own, imported at offset 0.
 		_IOSurfaceDMABuf luma, chroma;
 		CHECK(getBuffer(nv12, 0, &luma) && getBuffer(nv12, 1, &chroma));
-		CHECK(luma.fd == chroma.fd && luma.size == chroma.size && chroma.offset > luma.offset);
+		CHECK(luma.fd != chroma.fd && luma.offset == 0 && chroma.offset == 0 && chroma.size < luma.size);
 		CFRelease(nv12);
 	}
 	checkSurfaceTooLarge();

@@ -244,19 +244,26 @@ size_t IOSurfaceGetAllocSize(IOSurfaceRef buffer)
 // not grow: the shared memory file is made of host pages whatever size is
 // asked for. Applications see the larger IOSurfaceGetAllocSize (and
 // CVPixelBufferGetDataSize, which reports it), less than one host page above
-// the 4 KiB-aligned size; rows and plane offsets are unchanged.
+// the 4 KiB-aligned size; rows keep their 64-byte alignment.
+//
+// Planes start on host pages too, so that each plane can be exported as a
+// DMA-BUF of its own and imported at offset 0: Asahi's GL ignores a non-zero
+// plane offset of a DMA-BUF import and reads the buffer's first bytes instead.
+// The chroma plane of a 1280x720 4:2:0 surface starts 10 KiB later than before.
+// Applications get plane offsets from IOSurfaceGetBaseAddressOfPlane, and from
+// IOSurfaceGetPropertyAlignment(kIOSurfacePlaneOffset) when they place planes
+// themselves.
 size_t IOSurfaceGetPropertyAlignment(CFStringRef property)
 {
 	if (!property)
 		return 1;
-	if (CFEqual(property, kIOSurfaceAllocSize))
+	if (CFEqual(property, kIOSurfaceAllocSize) || CFEqual(property, kIOSurfacePlaneOffset))
 	{
 		size_t page = (size_t) getpagesize();
 		return page > 4096 ? page : 4096;
 	}
 	if (CFEqual(property, kIOSurfaceBytesPerRow) || CFEqual(property, kIOSurfacePlaneBytesPerRow)
-		|| CFEqual(property, kIOSurfacePlaneOffset) || CFEqual(property, kIOSurfacePlaneSize)
-		|| CFEqual(property, kIOSurfaceOffset))
+		|| CFEqual(property, kIOSurfacePlaneSize) || CFEqual(property, kIOSurfaceOffset))
 		return 64;
 	return 1;
 }

@@ -19,9 +19,9 @@
 //    IOSurfaceGetAllocSize is that alignment of what its planes need, so an
 //    application that sizes a buffer with the alignment function gets the
 //    surface's own size;
-//  - the planes are laid out as before: rows and plane offsets keep their
-//    64-byte alignment and are not rounded to the page, so the strides and
-//    offsets applications compute from the plane sizes are still right;
+//  - rows keep their 64-byte alignment and planes after the first start on a
+//    host page (so that each can be exported on its own), which
+//    IOSurfaceGetBaseAddressOfPlane reports;
 //  - the surface exports a DMA-BUF whose size is the allocation, and a mapping
 //    of it shows what the CPU wrote under a lock (the export is the memory, not
 //    a copy);
@@ -153,7 +153,7 @@ static void checkSurface(const char* name, IOSurfaceRef surface)
 	CHECK(allocSize >= end && allocSize - end < alignment);
 	CHECK(IOSurfaceAlignProperty(kIOSurfaceAllocSize, end) == allocSize);
 
-	// Rows and planes are laid out as before: 64-byte alignment, not pages.
+	// Rows keep their 64-byte alignment; planes start on host pages.
 	size_t planes = IOSurfaceGetPlaneCount(surface);
 	const uint8_t* base = IOSurfaceGetBaseAddress(surface);
 	for (size_t i = 0; i < (planes ? planes : 1); i++)
@@ -164,8 +164,10 @@ static void checkSurface(const char* name, IOSurfaceRef surface)
 	}
 	if (planes == 2)
 	{
+		// The chroma plane starts on the first host page after the luma plane,
+		// so that it can be exported on its own.
 		size_t luma = IOSurfaceGetBytesPerRowOfPlane(surface, 0) * IOSurfaceGetHeightOfPlane(surface, 0);
-		CHECK((size_t) ((const uint8_t*) IOSurfaceGetBaseAddressOfPlane(surface, 1) - base) == (luma + 63) / 64 * 64);
+		CHECK((size_t) ((const uint8_t*) IOSurfaceGetBaseAddressOfPlane(surface, 1) - base) == (luma + page - 1) / page * page);
 	}
 
 	// It exports, and the export is the surface's memory.
@@ -178,7 +180,10 @@ static void checkSurface(const char* name, IOSurfaceRef surface)
 			g_failures++;
 			return;
 		}
-		CHECK(buffer.size == allocSize);
+		if (i == 0)
+			CHECK(buffer.size == allocSize);
+		else
+			CHECK(buffer.size % page == 0 && buffer.size <= allocSize);
 	}
 	_IOSurfaceDMABuf buffer;
 	if (!getBuffer(surface, 0, &buffer))
