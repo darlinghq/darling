@@ -74,6 +74,10 @@ NSString *const AVVideoCodecTypeAppleProRes422Proxy = @"apco";
 NSString *const AVVideoTransferFunction_IEC_sRGB = @"IEC_sRGB";
 NSString *const AVVideoTransferFunction_Linear = @"Linear";
 NSString *const AVAssetImageGeneratorDynamicRangePolicyMatchSource = @"MatchSource";
+// GUESS (not in the public headers, not observed): the string values, taken from the symbol names.
+AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeCleanAperture = @"AVAssetImageGeneratorApertureModeCleanAperture";
+AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeProductionAperture = @"AVAssetImageGeneratorApertureModeProductionAperture";
+AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeEncodedPixels = @"AVAssetImageGeneratorApertureModeEncodedPixels";
 NSString *const AVVideoCompressionPropertiesKey = @"AVVideoCompressionPropertiesKey";
 NSString *const AVVideoHeightKey = @"AVVideoHeightKey";
 NSString *const AVVideoMaxKeyFrameIntervalKey = @"MaxKeyFrameInterval";

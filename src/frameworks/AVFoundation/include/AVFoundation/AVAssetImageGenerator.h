@@ -17,10 +17,35 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreGraphics/CoreGraphics.h>
 
+@class AVAsset;
+
+typedef NSString *AVAssetImageGeneratorApertureMode NS_STRING_ENUM;
+extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeCleanAperture;
+extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeProductionAperture;
+extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeEncodedPixels;
+
+// Makes still images of the first video track of a local media file.
 @interface AVAssetImageGenerator : NSObject
 
++ (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
+- (instancetype)initWithAsset:(AVAsset *)asset;
+
+@property (nonatomic, readonly) AVAsset *asset;
+// Default nil. Recorded only: the pixels are always the encoded ones (no clean aperture is available).
+@property (nonatomic, copy) AVAssetImageGeneratorApertureMode apertureMode;
+// How far from the requested time the frame of an image may be. Default kCMTimePositiveInfinity, which lets the
+// generator pick the nearest keyframe, the cheapest frame to decode; kCMTimeZero asks for the frame shown at the
+// requested time.
+@property (nonatomic) CMTime requestedTimeToleranceBefore;
+@property (nonatomic) CMTime requestedTimeToleranceAfter;
+
+// The image is returned retained (release it); NULL with *outError set when there is none. *actualTime is the
+// presentation time of the frame, or kCMTimeInvalid on failure.
+- (CGImageRef)copyCGImageAtTime:(CMTime)requestedTime actualTime:(CMTime *)actualTime error:(NSError **)outError CF_RETURNS_RETAINED;
 @end
 
 extern NSString *const AVAssetImageGeneratorDynamicRangePolicyMatchSource;
