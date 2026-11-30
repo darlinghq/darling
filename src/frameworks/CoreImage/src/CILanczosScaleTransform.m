@@ -18,9 +18,41 @@
 */
 
 #import <CoreImage/CILanczosScaleTransform.h>
+#import <CoreImage/CIImage.h>
 #import <darling-stub-forwarding.h>
 
 @implementation CILanczosScaleTransform
+
+- (void) setDefaults {
+    [self setValue: @1.0 forKey: kCIInputScaleKey];
+    [self setValue: @1.0 forKey: kCIInputAspectRatioKey];
+}
+
+- (CIImage *) outputImage {
+    CGImageRef source = [inputImage CGImage];
+    if (source == NULL) {
+        return nil;
+    }
+    double scale = [inputScale doubleValue], aspect = [inputAspectRatio doubleValue];
+    size_t width = (size_t)(CGImageGetWidth(source) * scale * aspect + 0.5);
+    size_t height = (size_t)(CGImageGetHeight(source) * scale + 0.5);
+    if (width == 0 || height == 0) {
+        return nil;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 0, space, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    if (context == NULL) {
+        return nil;
+    }
+    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), source);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    CIImage *result = [CIImage imageWithCGImage: image];
+    CGImageRelease(image);
+    return result;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

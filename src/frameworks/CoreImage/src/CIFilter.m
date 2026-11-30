@@ -172,6 +172,20 @@ static NSString *archiveKey(NSString *parameter) {
     [super dealloc];
 }
 
++ (CIFilter *) filterWithName: (NSString *) name {
+    Class filterClass = NSClassFromString(name);
+    if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
+        return nil;
+    }
+    CIFilter *filter = [[[filterClass alloc] init] autorelease];
+    [filter setDefaults];
+    return filter;
+}
+
+- (CIImage *) outputImage {
+    return nil;
+}
+
 /* No attributes and no input parameters, so there are no defaults to restore. Apple
    documents this as setting the default value of every input parameter, which with no
    parameters already holds. */

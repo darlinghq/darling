@@ -20,6 +20,7 @@
 
 #include <Foundation/Foundation.h>
 #include <CoreVideo/CVPixelBuffer.h>
+#include <CoreGraphics/CoreGraphics.h>
 
 @class CIImage;
 
@@ -27,7 +28,12 @@ extern NSString *const kCIContextOutputPremultiplied;
 
 @interface CIContext : NSObject
 
++ (CIContext *) contextWithOptions: (NSDictionary *) options;
+// Renders on the CPU; the options are ignored.
 - (instancetype) initWithOptions: (NSDictionary *) options;
+// The part of the image inside rect (origin at the bottom left, clipped to the image's extent), as a new image the caller
+// releases; NULL when nothing is left.
+- (CGImageRef) createCGImage: (CIImage *) image fromRect: (CGRect) rect CF_RETURNS_RETAINED;
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer;
 
 @end

@@ -17,8 +17,16 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreImage/CIFilter.h>
 
-@interface CILanczosScaleTransform : NSObject
+@class CIImage;
+
+// Scales the image by inputScale, and horizontally by a further inputAspectRatio (both default to 1). Done on the CPU
+// with the high quality interpolation of CoreGraphics, not with a Lanczos kernel.
+@interface CILanczosScaleTransform : CIFilter {
+    CIImage *inputImage;
+    NSNumber *inputScale;
+    NSNumber *inputAspectRatio;
+}
 
 @end
