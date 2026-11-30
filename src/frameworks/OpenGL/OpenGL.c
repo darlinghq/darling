@@ -4171,6 +4171,7 @@ static void refreshRectangleTextures(CGLContextObj context) {
 }
 
 static void writeBackTexture(CGLContextObj context, GLuint texture);
+static int finishImportedSurface(IOSurfaceRef ioSurface, int reportBuffers);
 
 CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum internal_format,
                                 GLsizei width, GLsizei height, GLenum format, GLenum type,
@@ -4255,6 +4256,11 @@ CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum interna
     }
 
     if (!imported && shadow == 0) {
+        // The texture is filled from the surface's memory by the CPU, and no
+        // lock waits for the GL work that other contexts have submitted into
+        // that memory: a driver that orders its own contexts on the buffer
+        // does not order this read, so do what a lock does.
+        finishImportedSurface(ioSurface, 0);
         // A failed import may have emptied the texture. A texture that used
         // other memory gets storage of its own, so that the upload does not
         // write into that memory.
