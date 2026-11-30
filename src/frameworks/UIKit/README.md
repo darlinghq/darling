@@ -55,3 +55,14 @@ parameter order and matches Foundation's private copy. `UIEdgeInsetsInsetRect` d
 clamp negative sizes and equality is exact `CGFloat` comparison (rung 6, a local choice).
 String conversion helpers are not provided because the format is not stated in the pages
 read.
+
+## Graphics context stack
+
+`UIGraphicsPushContext`, `UIGraphicsPopContext` and `UIGraphicsGetCurrentContext` bridge
+to the AppKit `NSGraphicsContext` implementation. Saved contexts live in each thread's
+`NSThread` dictionary, with a sentinel for a previous nil context, so threads do not share a
+stack. The specification is rung 3 (Apple's documentation of the three functions: balanced
+context stacks, a nil default, callable from any thread); the bridge reuses the BSD Chameleon
+`UIGraphics.m` (notice in `LICENSE.Chameleon`), except its global stack. A NULL push and an
+unmatched pop raise `NSInvalidArgumentException`: a local rung 6 policy, not an observed
+Apple contract.
