@@ -1027,11 +1027,6 @@ void* CMTimeCopyAsCVBufferTimeDictionary(void) {
     return NULL;
 }
 
-void* CMTimeCopyAsDictionary(void) {
-    if (verbose) puts("STUB: CMTimeCopyAsDictionary called");
-    return NULL;
-}
-
 void* CMTimeCopyDescription(void) {
     if (verbose) puts("STUB: CMTimeCopyDescription called");
     return NULL;
@@ -1039,11 +1034,6 @@ void* CMTimeCopyDescription(void) {
 
 void* CMTimeMakeFromCVBufferTimeDictionary(void) {
     if (verbose) puts("STUB: CMTimeMakeFromCVBufferTimeDictionary called");
-    return NULL;
-}
-
-void* CMTimeMakeFromDictionary(void) {
-    if (verbose) puts("STUB: CMTimeMakeFromDictionary called");
     return NULL;
 }
 
