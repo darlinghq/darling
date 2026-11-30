@@ -72,6 +72,7 @@ extern NSString *const AVPlayerWaitingWithNoItemToPlayReason;
 - (void)replaceCurrentItemWithPlayerItem:(AVPlayerItem *)item;
 - (void)play;
 - (void)pause;
+- (void)setRate:(float)rate time:(CMTime)itemTime atHostTime:(CMTime)hostClockTime;
 - (CMTime)currentTime;
 - (void)seekToTime:(CMTime)time;
 - (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL finished))completionHandler;
