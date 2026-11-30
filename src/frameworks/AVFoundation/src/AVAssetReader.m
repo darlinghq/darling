@@ -20,6 +20,10 @@
 #import "AVAssetReaderPrivate.h"
 #import <AVFoundation/AVURLAsset.h>
 #import <AVFoundation/AVAssetTrack.h>
+#import <AVFoundation/AVComposition.h>
+#import <AVFoundation/AVCompositionTrack.h>
+#import <AVFoundation/AVCompositionTrackSegment.h>
+#import <AVFoundation/AVAssetTrackSegment.h>
 #include <pthread.h>
 #include <stdlib.h>
 
@@ -38,6 +42,17 @@
 }
 @end
 
+// Where the samples of one output come from.
+@interface AVARBinding : NSObject {
+@public
+	CMPersistentTrackID trackID;
+	CMTime shift;
+	CMTimeRange source;
+}
+@end
+@implementation AVARBinding
+@end
+
 @implementation AVAssetReader {
 	AVAsset *_asset;
 	pthread_mutex_t _lock; // serializes the demuxer and the queues
@@ -48,6 +63,8 @@
 	AVPEMedia *_media;
 	NSMutableDictionary *_queues; // stream index -> NSMutableArray of AVARPacket
 	NSMutableSet *_ended;
+	NSURL *_url; // the file the samples are read from
+	NSMutableDictionary *_bindings; // output (as a pointer value) -> AVARBinding
 	BOOL _eof;
 }
 
@@ -61,10 +78,11 @@
 	self = [super init];
 	if (self == nil)
 		return nil;
-	if (![asset isKindOfClass:[AVURLAsset class]] || ![[(AVURLAsset *)asset URL] isFileURL]) {
+	BOOL url = [asset isKindOfClass:[AVURLAsset class]] && [[(AVURLAsset *)asset URL] isFileURL];
+	if (!url && ![asset isKindOfClass:[AVComposition class]]) {
 		if (outError != NULL)
 			*outError = [NSError errorWithDomain:@"AVFoundationErrorDomain" code:-11838 userInfo:@{
-				NSLocalizedDescriptionKey: @"AVAssetReader reads local files only" }];
+				NSLocalizedDescriptionKey: @"AVAssetReader reads local files, and compositions of one local file, only" }];
 		[self release];
 		return nil;
 	}
@@ -72,6 +90,7 @@
 	_outputs = [[NSMutableArray alloc] init];
 	_queues = [[NSMutableDictionary alloc] init];
 	_ended = [[NSMutableSet alloc] init];
+	_bindings = [[NSMutableDictionary alloc] init];
 	_range = kCMTimeRangeInvalid;
 	pthread_mutex_init(&_lock, NULL);
 	return self;
@@ -88,6 +107,8 @@
 	[_outputs release];
 	[_queues release];
 	[_ended release];
+	[_url release];
+	[_bindings release];
 	pthread_mutex_destroy(&_lock);
 	[super dealloc];
 }
@@ -135,12 +156,14 @@
 		pthread_mutex_unlock(&_lock);
 		return NO;
 	}
-	_media = AVPEMediaOpen([[[(AVURLAsset *)_asset URL] path] fileSystemRepresentation]);
-	BOOL ok = _media != NULL;
+	BOOL ok = [self _resolveOutputs];
+	if (ok)
+		_media = AVPEMediaOpen([[_url path] fileSystemRepresentation]);
+	ok = ok && _media != NULL;
 	for (AVAssetReaderOutput *output in _outputs) {
 		BOOL found = NO;
 		for (int i = 0; ok && i < AVPEMediaTrackCount(_media); i++)
-			found |= AVPEMediaTrack(_media, i)->trackID == [output _trackID];
+			found |= AVPEMediaTrack(_media, i)->trackID == [self _fileTrackIDForOutput:output];
 		ok &= found;
 	}
 	if (ok) {
@@ -152,6 +175,58 @@
 	}
 	pthread_mutex_unlock(&_lock);
 	return ok;
+}
+
+// A file asset is read as it is. A track of a composition is read from the one file that all its tracks use, when each
+// has one segment that is not empty: its source track, the time range in the file, and the shift to the composition's time.
+- (BOOL)_resolveOutputs
+{
+	if ([_asset isKindOfClass:[AVURLAsset class]]) {
+		_url = [[(AVURLAsset *)_asset URL] retain];
+		for (AVAssetReaderOutput *output in _outputs) {
+			AVARBinding *binding = [[[AVARBinding alloc] init] autorelease];
+			binding->trackID = [output _trackID];
+			binding->shift = kCMTimeZero;
+			binding->source = kCMTimeRangeInvalid;
+			_bindings[[NSValue valueWithPointer:output]] = binding;
+		}
+		return YES;
+	}
+	for (AVAssetReaderOutput *output in _outputs) {
+		AVCompositionTrackSegment *segment = nil;
+		for (AVCompositionTrackSegment *candidate in [(AVCompositionTrack *)[(AVAssetReaderTrackOutput *)output track] segments]) {
+			if ([candidate isEmpty])
+				continue;
+			if (segment != nil)
+				return NO; // more than one piece
+			segment = candidate;
+		}
+		if (segment == nil || (_url != nil && ![_url isEqual:[segment sourceURL]]))
+			return NO;
+		_url = [[segment sourceURL] retain];
+		CMTimeMapping mapping = [segment timeMapping];
+		AVARBinding *binding = [[[AVARBinding alloc] init] autorelease];
+		binding->trackID = [segment sourceTrackID];
+		binding->shift = CMTimeSubtract(mapping.target.start, mapping.source.start);
+		binding->source = mapping.source;
+		_bindings[[NSValue valueWithPointer:output]] = binding;
+	}
+	return _url != nil;
+}
+
+- (CMPersistentTrackID)_fileTrackIDForOutput:(AVAssetReaderOutput *)output
+{
+	return ((AVARBinding *)_bindings[[NSValue valueWithPointer:output]])->trackID;
+}
+
+- (CMTime)_timeShiftForOutput:(AVAssetReaderOutput *)output
+{
+	return ((AVARBinding *)_bindings[[NSValue valueWithPointer:output]])->shift;
+}
+
+- (CMTimeRange)_sourceRangeForOutput:(AVAssetReaderOutput *)output
+{
+	return ((AVARBinding *)_bindings[[NSValue valueWithPointer:output]])->source;
 }
 
 - (void)cancelReading
@@ -196,7 +271,7 @@
 	pthread_mutex_lock(&_lock);
 	CFTypeRef description = NULL;
 	for (int i = 0; _media != NULL && i < AVPEMediaTrackCount(_media); i++)
-		if (AVPEMediaTrack(_media, i)->trackID == [output _trackID])
+		if (AVPEMediaTrack(_media, i)->trackID == [self _fileTrackIDForOutput:output])
 			description = AVPEMediaCopyFormatDescription(_media, i);
 	pthread_mutex_unlock(&_lock);
 	return description;
@@ -230,7 +305,7 @@
 		BOOL wanted = NO;
 		for (AVAssetReaderOutput *o in _outputs)
 			for (int i = 0; i < AVPEMediaTrackCount(_media); i++)
-				wanted |= AVPEMediaTrack(_media, i)->trackID == [o _trackID] && AVPEMediaTrack(_media, i)->streamIndex == packet.streamIndex;
+				wanted |= AVPEMediaTrack(_media, i)->trackID == [self _fileTrackIDForOutput:o] && AVPEMediaTrack(_media, i)->streamIndex == packet.streamIndex;
 		if (!wanted) {
 			free(packet.data);
 			continue;

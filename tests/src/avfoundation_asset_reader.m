@@ -5,7 +5,8 @@
 // in its output settings delivers the decoded frames of the track in presentation order, as image buffers of that
 // format with the right size and content; an output without settings delivers the compressed samples with a format
 // description and sync information; copyNextSampleBuffer returns NULL at the end and the reader completes; a time
-// range limits the samples; a reader for a file that is not there fails. The movie is made with AVAssetWriter.
+// range limits the samples; a composition of one piece of the file is read with its own times; a reader for a file that
+// is not there fails. The movie is made with AVAssetWriter.
 // Prints OK, or the failures with a non-zero exit status. Exit status 77 means SKIP (no host encoder).
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
@@ -137,6 +138,33 @@ int main(void)
 			inRange++;
 		}
 		CHECK(inRange == kFrames / 2);
+
+		// A composition of one piece of the file: the frames from 0.25 s to 0.75 s, delivered at 0 s to 0.5 s.
+		AVMutableComposition *composition = [AVMutableComposition composition];
+		CHECK([composition insertTimeRange:CMTimeRangeMake(CMTimeMake(kFrames / 4, kFps), CMTimeMake(kFrames / 2, kFps)) ofAsset:asset
+			atTime:kCMTimeZero error:&error]);
+		AVAssetTrack *compositionTrack = [[composition tracksWithMediaType:AVMediaTypeVideo] firstObject];
+		reader = [AVAssetReader assetReaderWithAsset:composition error:&error];
+		CHECK(reader != nil && compositionTrack != nil);
+		output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:compositionTrack
+			outputSettings:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
+		CHECK([reader canAddOutput:output]);
+		[reader addOutput:output];
+		CHECK([reader startReading]);
+		int piece = 0;
+		while ((sample = [output copyNextSampleBuffer]) != NULL) {
+			double seconds = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample));
+			CHECK(fabs(seconds - piece / (double)kFps) < 1e-3);
+			CVImageBufferRef image = CMSampleBufferGetImageBuffer(sample);
+			CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+			const uint8_t *p = (const uint8_t *)CVPixelBufferGetBaseAddress(image) +
+				(kHeight / 2) * CVPixelBufferGetBytesPerRow(image) + (kWidth / 2) * 4;
+			CHECK(abs(p[2] - (kFrames / 4 + piece) * 10) <= 24);
+			CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+			CFRelease(sample);
+			piece++;
+		}
+		CHECK(piece == kFrames / 2);
 
 		// Not a readable file: the reader refuses to start.
 		AVURLAsset *missing = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@"/nonexistent/none.mp4"] options:nil];
