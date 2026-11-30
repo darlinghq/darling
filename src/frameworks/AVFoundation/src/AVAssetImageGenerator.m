@@ -80,10 +80,14 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 
 @implementation AVAssetImageGenerator {
 	AVAsset *_asset;
+	BOOL _appliesPreferredTrackTransform;
+	CGSize _maximumSize;
 	AVAssetImageGeneratorApertureMode _apertureMode;
 	CMTime _toleranceBefore, _toleranceAfter;
 }
 
+@synthesize appliesPreferredTrackTransform = _appliesPreferredTrackTransform;
+@synthesize maximumSize = _maximumSize;
 @synthesize apertureMode = _apertureMode;
 @synthesize requestedTimeToleranceBefore = _toleranceBefore;
 @synthesize requestedTimeToleranceAfter = _toleranceAfter;
@@ -116,12 +120,14 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 
 // What a request needs, read once so that a property that changes meanwhile does not mix.
 typedef struct {
+	BOOL transform;
+	CGSize maximumSize;
 	CMTime before, after;
 } AVAIGSettings;
 
 - (AVAIGSettings)_settings
 {
-	AVAIGSettings settings = { _toleranceBefore, _toleranceAfter };
+	AVAIGSettings settings = { _appliesPreferredTrackTransform, _maximumSize, _toleranceBefore, _toleranceAfter };
 	return settings;
 }
 
@@ -167,6 +173,47 @@ static CVPixelBufferRef decodeFrame(NSArray *packets, NSUInteger first, CMTime w
 	VTDecompressionSessionInvalidate(session);
 	CFRelease(session);
 	return capture.found;
+}
+
+// The image of a decoded frame, turned and scaled as the settings ask; retained.
+static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transform, CGSize maximumSize)
+{
+	CGImageRef image = AVPlaybackCreateImageFromPixelBuffer(frame);
+	if (image == NULL)
+		return NULL;
+	CGFloat width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+	CGRect turned = CGRectApplyAffineTransform(CGRectMake(0, 0, width, height), transform);
+	CGFloat scale = 1;
+	if (maximumSize.width > 0 && CGRectGetWidth(turned) > maximumSize.width)
+		scale = maximumSize.width / CGRectGetWidth(turned);
+	if (maximumSize.height > 0 && CGRectGetHeight(turned) > maximumSize.height)
+		scale = MIN(scale, maximumSize.height / CGRectGetHeight(turned));
+	if (scale == 1 && CGAffineTransformIsIdentity(transform))
+		return image;
+	size_t outWidth = MAX(1, (size_t)lround(CGRectGetWidth(turned) * scale));
+	size_t outHeight = MAX(1, (size_t)lround(CGRectGetHeight(turned) * scale));
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGContextRef context = CGBitmapContextCreate(NULL, outWidth, outHeight, 8, 0, space, kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst);
+	CGColorSpaceRelease(space);
+	if (context == NULL) {
+		CGImageRelease(image);
+		return NULL;
+	}
+	CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+	// The preferred transform is in the space of the encoded image, with y down: work in that space and flip back
+	// to draw the image, which Core Graphics draws upright in y-up space.
+	CGContextTranslateCTM(context, 0, outHeight);
+	CGContextScaleCTM(context, 1, -1);
+	CGContextScaleCTM(context, scale, scale);
+	CGContextTranslateCTM(context, -CGRectGetMinX(turned), -CGRectGetMinY(turned));
+	CGContextConcatCTM(context, transform);
+	CGContextTranslateCTM(context, 0, height);
+	CGContextScaleCTM(context, 1, -1);
+	CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+	CGImageRelease(image);
+	CGImageRef result = CGBitmapContextCreateImage(context);
+	CGContextRelease(context);
+	return result;
 }
 
 // One image from an open media. `track` is the video track's index in the media. The packets of the request are
@@ -294,7 +341,7 @@ static CVPixelBufferRef decodeFrame(NSArray *packets, NSUInteger first, CMTime w
 		*outError = makeError(AVAIGErrorUnknown, @"The frame could not be decoded");
 		return NULL;
 	}
-	CGImageRef image = AVPlaybackCreateImageFromPixelBuffer(frame);
+	CGImageRef image = createImage(frame, settings.transform ? transform : CGAffineTransformIdentity, settings.maximumSize);
 	CFRelease(frame);
 	if (image == NULL) {
 		*outError = makeError(AVAIGErrorUnknown, @"The image could not be made");
