@@ -726,6 +726,8 @@ struct _CGLContextObject {
     // How GPU copies between textures are made (enum gpu_copy), found out on
     // first use, and the framebuffers a blit copy uses.
     int gpu_copy;
+    // Whether the context renders on the CPU: 0 not known yet, 1 yes, 2 no.
+    int software_renderer;
     GLuint copy_framebuffers[2];
     // Contexts that share object state (textures among them) have the same
     // share group number.
@@ -2400,6 +2402,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->lock_depth = 0;
     atomic_init(&context->dmabuf_import, 0);
     context->gpu_copy = 0;
+    context->software_renderer = 0;
     context->copy_framebuffers[0] = context->copy_framebuffers[1] = 0;
     static _Atomic uint64_t lastShareGroup;
     context->share_group = share ? share->share_group : atomic_fetch_add(&lastShareGroup, 1) + 1;
@@ -2796,6 +2799,26 @@ static int sharesTextures(CGLContextObj a, CGLContextObj b) {
     return a == b || a->share_group == b->share_group;
 }
 
+static int softwareRenderer(CGLContextObj context);
+
+// Whether rendering into the surface's DMA-BUF memory has to be finished before
+// it is reported, so that whoever reads the memory next sees it. A GPU buffer
+// is copied into the memory by IOSurface, and another process cannot wait for
+// this context's work. On a software renderer nothing orders a reader (another
+// context's import of the same DMA-BUF, a Metal texture, a later lookup of the
+// surface) behind the work, which runs on the renderer's own threads. A
+// hardware GL driver orders its own contexts through the kernel's fences on
+// the buffer (Asahi: no stale read of a flushed rendering in 40 of 40 trials);
+// whether a Vulkan importer of the same buffer is ordered is not known.
+// context is current.
+static int mustFinishBeforeReport(CGLContextObj context, const struct surface_binding *binding) {
+    if (binding->gpuBuffer || _IOSurfaceIsShared(binding->surface))
+        return 1;
+    if (context->software_renderer == 0)
+        context->software_renderer = softwareRenderer(context) ? 1 : 2;
+    return context->software_renderer == 1;
+}
+
 // Rendering into the surface's memory or GPU buffer that no flush has
 // reported yet changed the contents all the same. Called with the bindings
 // locked.
@@ -2807,8 +2830,7 @@ static void reportUnflushedBinding(const struct surface_binding *binding) {
     // other way to wait for it); it can only be waited for where the
     // context is current.
     CGLContextObj current = CGLGetCurrentContext();
-    if (current != NULL && sharesTextures(current, binding->context)
-        && (binding->gpuBuffer || _IOSurfaceIsShared(binding->surface)))
+    if (current != NULL && sharesTextures(current, binding->context) && mustFinishBeforeReport(current, binding))
         host_glFinish();
     if (binding->gpuBuffer)
         _IOSurfaceGPUDidWriteBuffer(binding->surface);
@@ -4772,37 +4794,48 @@ static void writeBackRendered(CGLContextObj context, GLuint texture) {
 
 // Rendering into the memory or the GPU buffer of surfaces through textures
 // that context, which is current, shares has been submitted: the surfaces'
-// contents have changed. The rendering is finished first: IOSurface copies a
-// GPU buffer into the memory, and readers of the memory cannot wait for it.
+// contents have changed. The rendering is finished first where
+// mustFinishBeforeReport says so, once per call and with the bindings
+// unlocked, so that other threads' GL calls are not held up for the frame.
+#define MAX_REPORTED_SURFACES 16
 static void reportMemoryWrites(CGLContextObj context) {
-    pthread_mutex_lock(&g_surfaceBindingsMutex);
     int finished = 0;
-    for (size_t i = 0; i < g_surfaceBindingCount; i++) {
-        struct surface_binding *binding = &g_surfaceBindings[i];
-        if (!binding->unflushed || !sharesTextures(binding->context, context))
-            continue;
-        // Bindings of the same surface are reported once.
-        for (size_t j = i; j < g_surfaceBindingCount; j++) {
-            if (g_surfaceBindings[j].surface == binding->surface
-                && g_surfaceBindings[j].gpuBuffer == binding->gpuBuffer
-                && sharesTextures(g_surfaceBindings[j].context, context))
-                g_surfaceBindings[j].unflushed = 0;
+    for (;;) {
+        IOSurfaceRef surfaces[MAX_REPORTED_SURFACES];
+        int buffers[MAX_REPORTED_SURFACES];
+        size_t count = 0;
+        int finish = 0;
+        pthread_mutex_lock(&g_surfaceBindingsMutex);
+        for (size_t i = 0; i < g_surfaceBindingCount && count < MAX_REPORTED_SURFACES; i++) {
+            struct surface_binding *binding = &g_surfaceBindings[i];
+            if (!binding->unflushed || !sharesTextures(binding->context, context))
+                continue;
+            // Bindings of the same surface are reported once.
+            for (size_t j = i; j < g_surfaceBindingCount; j++) {
+                if (g_surfaceBindings[j].surface == binding->surface
+                    && g_surfaceBindings[j].gpuBuffer == binding->gpuBuffer
+                    && sharesTextures(g_surfaceBindings[j].context, context))
+                    g_surfaceBindings[j].unflushed = 0;
+            }
+            finish |= mustFinishBeforeReport(context, binding);
+            surfaces[count] = CFRetain(binding->surface);
+            buffers[count++] = binding->gpuBuffer;
         }
-        // glFlush only submits the work, but on macOS the memory holds the
-        // rendering once the producer has flushed. A reader in this process
-        // waits for it in its lock; one in another process cannot wait for
-        // this context's work, so for a surface that another process may
-        // map the work is finished (once per call) before the report.
-        if (!finished && (binding->gpuBuffer || _IOSurfaceIsShared(binding->surface))) {
+        pthread_mutex_unlock(&g_surfaceBindingsMutex);
+        if (count == 0)
+            return;
+        if (finish && !finished) {
             host_glFinish();
             finished = 1;
         }
-        if (binding->gpuBuffer)
-            _IOSurfaceGPUDidWriteBuffer(binding->surface);
-        else
-            _IOSurfaceGPUDidWriteMemory(binding->surface);
+        for (size_t i = 0; i < count; i++) {
+            if (buffers[i])
+                _IOSurfaceGPUDidWriteBuffer(surfaces[i]);
+            else
+                _IOSurfaceGPUDidWriteMemory(surfaces[i]);
+            CFRelease(surfaces[i]);
+        }
     }
-    pthread_mutex_unlock(&g_surfaceBindingsMutex);
 }
 
 static void writeBackCurrentContext(void) {
