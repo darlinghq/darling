@@ -269,6 +269,14 @@ option(ADHOC_CODESIGN "Ad-hoc sign every Mach-O image Darling builds" ON)
 # Host-side unit tests, run with ctest from the build directory
 enable_testing()
 
+# Compile sudo regression tests for the host, including during cross builds.
+add_test(NAME sudo_parser
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
+		"${CMAKE_SOURCE_DIR}" parser "${HOST_CC}")
+add_test(NAME sudo_cli
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
+		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
