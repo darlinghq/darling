@@ -90,6 +90,8 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 
 @interface AVPlayerItemVideoOutput (AVPlaybackPrivate)
 - (void)_setItem:(AVPlayerItem *)item;
+// The buffer the output hands out for a decoded frame (retained); the frame counts as seen.
+- (CVPixelBufferRef)_copyOutputBufferForFrame:(CVPixelBufferRef)frame serial:(uint64_t)serial;
 @end
 
 @interface AVPlayer (AVPlaybackPrivate)
