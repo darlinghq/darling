@@ -117,8 +117,10 @@ extern const CFStringRef kCVPixelBufferExtendedPixelsRightKey;
 extern const CFStringRef kCVPixelBufferExtendedPixelsBottomKey;
 
 // Component-range values used by video encoders to describe luma/chroma range.
+extern const CFStringRef kCVPixelFormatComponentRange;
 extern const CFStringRef kCVPixelFormatComponentRange_VideoRange;
 extern const CFStringRef kCVPixelFormatComponentRange_FullRange;
+extern const CFStringRef kCVPixelFormatComponentRange_WideRange;
 
 typedef CVImageBufferRef CVPixelBufferRef;
 typedef CVOptionFlags CVPixelBufferLockFlags;
