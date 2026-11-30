@@ -80,6 +80,9 @@ typedef struct {
 
 // The next packet of any stream; false at the end of the file or when reading fails.
 bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *packet);
+// Moves reading to a keyframe of the track at or before the time (microseconds on the media's timeline), possibly
+// a little earlier; the next AVPEMediaReadPacket returns packets from there. False for a bad track index.
+bool AVPEMediaSeek(AVPEMedia *media, int trackIndex, int64_t timeUs);
 // The CMVideoFormatDescription or CMAudioFormatDescription of a track, with the decoder configuration;
 // NULL when the codec has none. The caller releases it.
 CFTypeRef AVPEMediaCopyFormatDescription(const AVPEMedia *media, int trackIndex);
