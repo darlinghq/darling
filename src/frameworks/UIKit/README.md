@@ -102,3 +102,27 @@ keys, which fix the application role string. The other two `UIWindowSceneSession
 constants are not defined: no public specification of their values was found, and a symbol
 name is not evidence of a value. A nil role raises `NSInvalidArgumentException` (documented
 policy); storyboard configuration is omitted. No scenes, sessions or delegates are created.
+## UIResponder resign and action queries
+
+`UIResponder` gains `canResignFirstResponder` (YES by default) and
+`canPerformAction:withSender:`, which answers YES when the class implements the
+action and otherwise asks `nextResponder` with the sender unchanged. It never
+invokes the action. Adapted from the Chameleon UIResponder (BSD); clean-room
+rung 3, Apple public documentation of `UIResponder`.
+
+`resignFirstResponder` does not consult `canResignFirstResponder`, and there is
+no view-chain `nextResponder`: `UIView` here is an `NSView`, not a `UIResponder`.
+
+## UIColor CGColor bridge
+
+`UIColor` keeps its RGBA storage and gains `initWithRed:`, `initWithWhite:`,
+`initWithCGColor:`, `+colorWithCGColor:`, `-CGColor`, `getRed:green:blue:alpha:`,
+`getWhite:alpha:` and `NSCopying` (adapted from the Chameleon UIColor, BSD
+notice retained; clean-room rung 3, Apple public documentation of `UIColor`).
+
+Policy choices (rung 6, Apple behavior not observed): `-CGColor` is created on
+first use as a generic RGB or gray color and is owned by the `UIColor`;
+`getWhite:alpha:` succeeds only for colors made with a white value, while
+`getRed:green:blue:alpha:` always succeeds (gray reads back as equal components);
+`colorWithCGColor:` raises `NSInvalidArgumentException` for NULL and for color
+models other than RGB and monochrome, and does not preserve the source color space.

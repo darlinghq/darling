@@ -18,20 +18,947 @@
 */
 
 #import <AVFAudio/AVAudioEngine.h>
+#import <AVFAudio/AVAudioInputNode.h>
+#import <AVFAudio/AVAudioOutputNode.h>
+#import <AVFAudio/AVAudioMixerNode.h>
+#import <AVFAudio/AVAudioEnvironmentNode.h>
+#import <AVFAudio/AVAudioSourceNode.h>
+#import "AVAudioNodeInternal.h"
 #import "AVFAudioStub.h"
+#include <Block.h>
+#include <mach/mach_time.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
 NSString *const AVAudioEngineConfigurationChangeNotification = @"AVAudioEngineConfigurationChangeNotification";
 
+enum {
+	AEBufferCount = 6,
+	AEBufferFrames = 1024,
+	AEWorkerTickMs = 10,
+	AEMaxGainNodes = 4
+};
+
+typedef struct AEConnection {
+	AVAudioNode *src;
+	AVAudioNodeBus srcBus;
+	AVAudioNode *dst;
+	AVAudioNodeBus dstBus;
+	AVAudioFormat *format;
+} AEConnection;
+
+typedef struct AESourceItem {
+	AVAudioSourceNode *node;
+	AVAudioNodeImpl *nodeImpl;
+	AVAudioFormat *format;
+	AVAudioSourceNodeRenderBlock renderBlock;
+	uint32_t channels;
+	BOOL interleaved;
+	AVAudioCommonFormat commonFormat;
+	AVAudioNode *gainNodes[AEMaxGainNodes];
+	AVAudioNodeImpl *gainImpls[AEMaxGainNodes];
+	size_t gainCount;
+} AESourceItem;
+
+typedef struct AESnapshot {
+	_Atomic uint32_t refcount;
+	size_t count;
+	AESourceItem *items;
+} AESnapshot;
+
+typedef struct AVEngineImpl {
+	pthread_mutex_t engineLock;
+	pthread_mutex_t renderLock;
+	pthread_mutex_t bufLock;
+	pthread_cond_t bufCond;
+	pthread_cond_t stopCond;
+
+	AVAudioOutputNode *outputNode;
+	AVAudioInputNode *inputNode;
+	AVAudioMixerNode *mainMixerNode;
+	NSMutableSet<AVAudioNode *> *nodes;
+	AEConnection *connections;
+	size_t connCount;
+	size_t connCap;
+
+	BOOL running;
+	bool session;
+	bool stopping;
+	bool hasWorker;
+	bool exitWorker;
+	double sampleRate;
+	AudioQueueRef queue;
+	AudioQueueBufferRef buffers[AEBufferCount];
+	bool busy[AEBufferCount];
+	pthread_t worker;
+	AESnapshot *snapshot;
+} AVEngineImpl;
+
+static AESnapshot *AESnapshotRetain(AESnapshot *snap)
+{
+	if (snap)
+		atomic_fetch_add_explicit(&snap->refcount, 1, memory_order_relaxed);
+	return snap;
+}
+
+static void AESnapshotRelease(AESnapshot *snap)
+{
+	if (!snap)
+		return;
+	if (atomic_fetch_sub_explicit(&snap->refcount, 1, memory_order_acq_rel) == 1)
+	{
+		for (size_t i = 0; i < snap->count; i++)
+		{
+			AESourceItem *item = &snap->items[i];
+			for (size_t g = 0; g < item->gainCount; g++)
+				[item->gainNodes[g] release];
+			if (item->renderBlock)
+				Block_release(item->renderBlock);
+			[item->format release];
+			[item->node release];
+		}
+		free(snap->items);
+		free(snap);
+	}
+}
+
+static void AEBufferDone(void *ctx, AudioQueueRef queue, AudioQueueBufferRef buffer)
+{
+	AVEngineImpl *impl = ctx;
+	pthread_mutex_lock(&impl->bufLock);
+	for (int i = 0; i < AEBufferCount; i++)
+	{
+		if (impl->buffers[i] == buffer)
+			impl->busy[i] = false;
+	}
+	pthread_cond_broadcast(&impl->bufCond);
+	pthread_mutex_unlock(&impl->bufLock);
+}
+
+static float AEReadSample(const AudioBufferList *abl, BOOL interleaved, AVAudioCommonFormat fmt,
+	uint32_t ch, uint32_t c, uint32_t f)
+{
+	const void *ptr = interleaved ? abl->mBuffers[0].mData : abl->mBuffers[c].mData;
+	const size_t idx = interleaved ? ((size_t)f * ch + c) : (size_t)f;
+	if (fmt == AVAudioPCMFormatFloat32)
+		return ((const float *)ptr)[idx];
+	return (float)((const int16_t *)ptr)[idx] * (1.0f / 32768.0f);
+}
+
+static void AEFillBuffer(AESnapshot *snap, AudioQueueBufferRef buf, uint32_t frames)
+{
+	float *out = (float *)buf->mAudioData;
+	memset(out, 0, (size_t)frames * 2 * sizeof(float));
+
+	if (snap)
+	{
+		float scratch[AEBufferFrames * 8];
+		struct {
+			UInt32 mNumberBuffers;
+			AudioBuffer mBuffers[8];
+		} ablStorage;
+		AudioBufferList *abl = (AudioBufferList *)&ablStorage;
+
+		for (size_t i = 0; i < snap->count; i++)
+		{
+			AESourceItem *item = &snap->items[i];
+			const uint32_t ch = item->channels;
+			const uint32_t bps = (item->commonFormat == AVAudioPCMFormatFloat32) ? 4 : 2;
+			if (!item->renderBlock || ch == 0 || ch > 8)
+				continue;
+
+			if (item->interleaved)
+			{
+				const UInt32 byteCap = frames * ch * bps;
+				abl->mNumberBuffers = 1;
+				abl->mBuffers[0].mNumberChannels = ch;
+				abl->mBuffers[0].mDataByteSize = byteCap;
+				abl->mBuffers[0].mData = scratch;
+				memset(scratch, 0, byteCap);
+			}
+			else
+			{
+				const UInt32 byteCap = frames * bps;
+				abl->mNumberBuffers = ch;
+				for (uint32_t c = 0; c < ch; c++)
+				{
+					abl->mBuffers[c].mNumberChannels = 1;
+					abl->mBuffers[c].mDataByteSize = byteCap;
+					abl->mBuffers[c].mData = (uint8_t *)scratch + (size_t)c * byteCap;
+					memset(abl->mBuffers[c].mData, 0, byteCap);
+				}
+			}
+
+			pthread_mutex_lock(&item->nodeImpl->lock);
+			int64_t sampleTime = item->nodeImpl->sampleTime;
+			item->nodeImpl->sampleTime = sampleTime + frames;
+			pthread_mutex_unlock(&item->nodeImpl->lock);
+
+			AudioTimeStamp ts = {};
+			ts.mSampleTime = (Float64)sampleTime;
+			ts.mHostTime = mach_absolute_time();
+			ts.mRateScalar = 1.0;
+			ts.mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid | kAudioTimeStampRateScalarValid;
+
+			BOOL isSilence = NO;
+			if (item->renderBlock(&isSilence, &ts, frames, abl) != noErr || isSilence)
+				continue;
+
+			float gain = atomic_load_explicit(&item->nodeImpl->volume, memory_order_relaxed);
+			for (size_t g = 0; g < item->gainCount; g++)
+				gain *= atomic_load_explicit(&item->gainImpls[g]->volume, memory_order_relaxed);
+			if (gain <= 0.0f)
+				continue;
+
+			uint32_t validFrames = frames;
+			if (item->interleaved)
+			{
+				if (!abl->mBuffers[0].mData)
+				{
+					validFrames = 0;
+				}
+				else
+				{
+					const uint32_t cap = frames * ch * bps;
+					const uint32_t got = abl->mBuffers[0].mDataByteSize > cap ? cap : abl->mBuffers[0].mDataByteSize;
+					validFrames = got / (ch * bps);
+				}
+			}
+			else
+			{
+				const uint32_t cap = frames * bps;
+				for (uint32_t c = 0; c < ch; c++)
+				{
+					if (!abl->mBuffers[c].mData)
+					{
+						validFrames = 0;
+						break;
+					}
+					const uint32_t got = abl->mBuffers[c].mDataByteSize > cap ? cap : abl->mBuffers[c].mDataByteSize;
+					const uint32_t cf = got / bps;
+					if (cf < validFrames)
+						validFrames = cf;
+				}
+			}
+
+			for (uint32_t f = 0; f < validFrames; f++)
+			{
+				const float s0 = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 0, f);
+				float l = s0;
+				float r = s0;
+				if (ch == 2)
+				{
+					r = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 1, f);
+				}
+				else if (ch >= 3 && ch < 6)
+				{
+					r = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 1, f);
+					const float s2 = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 2, f);
+					if (ch == 3)
+					{
+						l += 0.70710678f * s2;
+						r += 0.70710678f * s2;
+					}
+					else
+					{
+						const float s3 = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 3, f);
+						l += 0.70710678f * s2;
+						r += 0.70710678f * s3;
+					}
+				}
+				else if (ch >= 6)
+				{
+					r = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 1, f);
+					const float cCh = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 2, f);
+					const float ls = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 4, f);
+					const float rs = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 5, f);
+					l += 0.70710678f * cCh + 0.70710678f * ls;
+					r += 0.70710678f * cCh + 0.70710678f * rs;
+					if (ch >= 8)
+					{
+						const float lb = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 6, f);
+						const float rb = AEReadSample(abl, item->interleaved, item->commonFormat, ch, 7, f);
+						l += 0.70710678f * lb;
+						r += 0.70710678f * rb;
+					}
+				}
+				out[f * 2 + 0] += l * gain;
+				out[f * 2 + 1] += r * gain;
+			}
+		}
+	}
+	buf->mAudioDataByteSize = frames * 2 * sizeof(float);
+}
+
+static void *AEWorker(void *arg)
+{
+	AVEngineImpl *impl = arg;
+
+	for (;;)
+	{
+		pthread_mutex_lock(&impl->bufLock);
+		if (!impl->exitWorker)
+		{
+			struct timespec until;
+			clock_gettime(CLOCK_REALTIME, &until);
+			until.tv_nsec += AEWorkerTickMs * 1000000L;
+			if (until.tv_nsec >= 1000000000L)
+			{
+				until.tv_sec++;
+				until.tv_nsec -= 1000000000L;
+			}
+			pthread_cond_timedwait(&impl->bufCond, &impl->bufLock, &until);
+		}
+		if (impl->exitWorker)
+		{
+			pthread_mutex_unlock(&impl->bufLock);
+			break;
+		}
+		AudioQueueRef queue = impl->queue;
+		AudioQueueBufferRef freeBufs[AEBufferCount];
+		int freeIdx[AEBufferCount];
+		int nFree = 0;
+		for (int i = 0; i < AEBufferCount; i++)
+		{
+			if (!impl->busy[i] && impl->buffers[i])
+			{
+				impl->busy[i] = true;
+				freeBufs[nFree] = impl->buffers[i];
+				freeIdx[nFree] = i;
+				nFree++;
+			}
+		}
+		pthread_mutex_unlock(&impl->bufLock);
+
+		if (nFree == 0 || !queue)
+			continue;
+
+		pthread_mutex_lock(&impl->renderLock);
+		AESnapshot *snap = AESnapshotRetain(impl->snapshot);
+		pthread_mutex_unlock(&impl->renderLock);
+
+		for (int k = 0; k < nFree; k++)
+		{
+			pthread_mutex_lock(&impl->bufLock);
+			const bool exiting = impl->exitWorker;
+			pthread_mutex_unlock(&impl->bufLock);
+			if (exiting)
+				break;
+
+			AEFillBuffer(snap, freeBufs[k], AEBufferFrames);
+			if (AudioQueueEnqueueBuffer(queue, freeBufs[k], 0, NULL) != noErr)
+			{
+				pthread_mutex_lock(&impl->bufLock);
+				impl->busy[freeIdx[k]] = false;
+				pthread_mutex_unlock(&impl->bufLock);
+			}
+		}
+		AESnapshotRelease(snap);
+	}
+	return NULL;
+}
+
+static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl)
+{
+	AESnapshot *snap = calloc(1, sizeof(AESnapshot));
+	if (!snap)
+		return NULL;
+	atomic_init(&snap->refcount, 1);
+	if (!impl->outputNode || impl->connCount == 0)
+		return snap;
+
+	// BFS backward from outputNode; map each visited node pointer to its downstream node.
+	NSMutableArray<AVAudioNode *> *queue = [NSMutableArray arrayWithObject:impl->outputNode];
+	NSMutableSet<AVAudioNode *> *visited = [NSMutableSet setWithObject:impl->outputNode];
+	NSMutableDictionary<NSValue *, AVAudioNode *> *downstream = [NSMutableDictionary dictionary];
+
+	for (NSUInteger q = 0; q < [queue count]; q++)
+	{
+		AVAudioNode *dst = [queue objectAtIndex:q];
+		for (size_t i = 0; i < impl->connCount; i++)
+		{
+			if (impl->connections[i].dst == dst && ![visited containsObject:impl->connections[i].src])
+			{
+				AVAudioNode *src = impl->connections[i].src;
+				[visited addObject:src];
+				[downstream setObject:dst forKey:[NSValue valueWithPointer:src]];
+				[queue addObject:src];
+			}
+		}
+	}
+
+	size_t cap = 0;
+	for (AVAudioNode *n in visited)
+	{
+		if ([n isKindOfClass:[AVAudioSourceNode class]])
+			cap++;
+	}
+	if (cap == 0)
+		return snap;
+
+	snap->items = calloc(cap, sizeof(AESourceItem));
+	if (!snap->items)
+		return snap;
+
+	for (AVAudioNode *n in visited)
+	{
+		if (![n isKindOfClass:[AVAudioSourceNode class]])
+			continue;
+		AVAudioNodeImpl *nImpl = AVAudioNodeGetImpl(n);
+		AVAudioFormat *fmt = [n outputFormatForBus:0];
+		if (!nImpl || !nImpl->renderBlock || !fmt)
+			continue;
+		const AVAudioCommonFormat cf = fmt.commonFormat;
+		const uint32_t ch = fmt.channelCount;
+		if ((cf != AVAudioPCMFormatFloat32 && cf != AVAudioPCMFormatInt16) || ch == 0 || ch > 8)
+			continue;
+
+		AESourceItem *item = &snap->items[snap->count++];
+		item->node = (AVAudioSourceNode *)[n retain];
+		item->nodeImpl = nImpl;
+		item->format = [fmt retain];
+		item->renderBlock = Block_copy(nImpl->renderBlock);
+		item->channels = ch;
+		item->interleaved = fmt.interleaved;
+		item->commonFormat = cf;
+
+		AVAudioNode *cur = [downstream objectForKey:[NSValue valueWithPointer:n]];
+		while (cur && item->gainCount < AEMaxGainNodes)
+		{
+			if ([cur isKindOfClass:[AVAudioMixerNode class]] || [cur isKindOfClass:[AVAudioEnvironmentNode class]])
+			{
+				AVAudioNodeImpl *gImpl = AVAudioNodeGetImpl(cur);
+				if (gImpl)
+				{
+					item->gainNodes[item->gainCount] = [cur retain];
+					item->gainImpls[item->gainCount] = gImpl;
+					item->gainCount++;
+				}
+			}
+			cur = [downstream objectForKey:[NSValue valueWithPointer:cur]];
+		}
+	}
+	return snap;
+}
+
+static void AEAttachLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNode *node)
+{
+	if (!node)
+		return;
+	AVAudioNodeImpl *nImpl = AVAudioNodeGetImpl(node);
+	if (!nImpl)
+		return;
+	pthread_mutex_lock(&nImpl->lock);
+	if (nImpl->engine && nImpl->engine != engine)
+	{
+		pthread_mutex_unlock(&nImpl->lock);
+		return;
+	}
+	nImpl->engine = engine;
+	pthread_mutex_unlock(&nImpl->lock);
+	[impl->nodes addObject:node];
+}
+
+static AVAudioOutputNode *AEOutputNodeLocked(AVEngineImpl *impl, AVAudioEngine *engine)
+{
+	if (!impl->outputNode)
+	{
+		impl->outputNode = [[AVAudioOutputNode alloc] init];
+		AEAttachLocked(impl, engine, impl->outputNode);
+	}
+	return impl->outputNode;
+}
+
+static void AERemoveConnectionsMatching(AVEngineImpl *impl, AVAudioNode *node, BOOL checkSrc, BOOL checkDst,
+	BOOL matchBus, AVAudioNodeBus bus)
+{
+	size_t writeIdx = 0;
+	for (size_t i = 0; i < impl->connCount; i++)
+	{
+		AEConnection *c = &impl->connections[i];
+		const BOOL hitSrc = checkSrc && c->src == node && (!matchBus || c->srcBus == bus);
+		const BOOL hitDst = checkDst && c->dst == node && (!matchBus || c->dstBus == bus);
+		if (hitSrc || hitDst)
+		{
+			[c->src release];
+			[c->dst release];
+			[c->format release];
+		}
+		else
+		{
+			if (writeIdx != i)
+				impl->connections[writeIdx] = *c;
+			writeIdx++;
+		}
+	}
+	impl->connCount = writeIdx;
+}
+
+static void AERefreshSnapshotLocked(AVEngineImpl *impl)
+{
+	if (!impl->session)
+		return;
+	AESnapshot *next = AEBuildSnapshot(impl);
+	pthread_mutex_lock(&impl->renderLock);
+	AESnapshot *old = impl->snapshot;
+	impl->snapshot = next;
+	pthread_mutex_unlock(&impl->renderLock);
+	AESnapshotRelease(old);
+}
+
+static void AEDisconnect(AVEngineImpl *impl, AVAudioNode *node, BOOL isInput, BOOL matchBus, AVAudioNodeBus bus)
+{
+	if (!node)
+		return;
+	pthread_mutex_lock(&impl->engineLock);
+	AERemoveConnectionsMatching(impl, node, !isInput, isInput, matchBus, bus);
+	AERefreshSnapshotLocked(impl);
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNode *node1, AVAudioNode *node2,
+	AVAudioNodeBus bus1, AVAudioNodeBus bus2, AVAudioFormat *format, BOOL replaceSourceBus)
+{
+	if (!node1 || !node2)
+		return;
+	if (![impl->nodes containsObject:node1] || ![impl->nodes containsObject:node2])
+		return;
+
+	AVAudioFormat *resolved = format ? format : [node1 outputFormatForBus:bus1];
+	if (!resolved)
+		resolved = [node2 inputFormatForBus:bus2];
+	if (!resolved)
+		resolved = [AEOutputNodeLocked(impl, engine) outputFormatForBus:0];
+
+	if (replaceSourceBus)
+		AERemoveConnectionsMatching(impl, node1, YES, NO, YES, bus1);
+	AERemoveConnectionsMatching(impl, node2, NO, YES, YES, bus2);
+
+	if (impl->connCount == impl->connCap)
+	{
+		const size_t nextCap = impl->connCap ? impl->connCap * 2 : 8;
+		AEConnection *grown = realloc(impl->connections, nextCap * sizeof(AEConnection));
+		if (!grown)
+			return;
+		impl->connections = grown;
+		impl->connCap = nextCap;
+	}
+	impl->connections[impl->connCount++] = (AEConnection){
+		.src = [node1 retain],
+		.srcBus = bus1,
+		.dst = [node2 retain],
+		.dstBus = bus2,
+		.format = [resolved retain],
+	};
+
+	if (resolved)
+	{
+		if (![node1 isKindOfClass:[AVAudioSourceNode class]] || ![node1 outputFormatForBus:bus1])
+			AVAudioNodeSetFormat(node1, NO, bus1, resolved);
+		AVAudioNodeSetFormat(node2, YES, bus2, resolved);
+	}
+	AVAudioNodeImpl *dstImpl = AVAudioNodeGetImpl(node2);
+	if (dstImpl)
+	{
+		pthread_mutex_lock(&dstImpl->lock);
+		if (bus2 >= dstImpl->nextInputBus)
+			dstImpl->nextInputBus = bus2 + 1;
+		pthread_mutex_unlock(&dstImpl->lock);
+	}
+}
+
 @implementation AVAudioEngine
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	AVEngineImpl *impl = calloc(1, sizeof(AVEngineImpl));
+	if (!impl)
+	{
+		[self release];
+		return nil;
+	}
+	pthread_mutex_init(&impl->engineLock, NULL);
+	pthread_mutex_init(&impl->renderLock, NULL);
+	pthread_mutex_init(&impl->bufLock, NULL);
+	pthread_cond_init(&impl->bufCond, NULL);
+	pthread_cond_init(&impl->stopCond, NULL);
+	impl->nodes = [[NSMutableSet alloc] init];
+	impl->sampleRate = 48000.0;
+	_impl = impl;
+	return self;
+}
+
+- (void)dealloc
+{
+	[self stop];
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	_impl = NULL;
+	if (impl)
+	{
+		pthread_mutex_lock(&impl->engineLock);
+		for (AVAudioNode *n in impl->nodes)
+		{
+			AVAudioNodeImpl *nImpl = AVAudioNodeGetImpl(n);
+			if (nImpl)
+			{
+				pthread_mutex_lock(&nImpl->lock);
+				nImpl->engine = nil;
+				pthread_mutex_unlock(&nImpl->lock);
+			}
+		}
+		for (size_t i = 0; i < impl->connCount; i++)
+		{
+			[impl->connections[i].src release];
+			[impl->connections[i].dst release];
+			[impl->connections[i].format release];
+		}
+		free(impl->connections);
+		[impl->nodes release];
+		[impl->mainMixerNode release];
+		[impl->inputNode release];
+		[impl->outputNode release];
+		pthread_mutex_unlock(&impl->engineLock);
+
+		pthread_cond_destroy(&impl->stopCond);
+		pthread_cond_destroy(&impl->bufCond);
+		pthread_mutex_destroy(&impl->bufLock);
+		pthread_mutex_destroy(&impl->renderLock);
+		pthread_mutex_destroy(&impl->engineLock);
+		free(impl);
+	}
+	[super dealloc];
+}
+
+- (AVAudioOutputNode *)outputNode
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	AVAudioOutputNode *node = AEOutputNodeLocked(impl, self);
+	pthread_mutex_unlock(&impl->engineLock);
+	return node;
+}
+
+- (AVAudioInputNode *)inputNode
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	if (!impl->inputNode)
+	{
+		impl->inputNode = [[AVAudioInputNode alloc] init];
+		AEAttachLocked(impl, self, impl->inputNode);
+	}
+	AVAudioInputNode *node = impl->inputNode;
+	pthread_mutex_unlock(&impl->engineLock);
+	return node;
+}
+
+- (AVAudioMixerNode *)mainMixerNode
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	if (!impl->mainMixerNode)
+	{
+		impl->mainMixerNode = [[AVAudioMixerNode alloc] init];
+		AEAttachLocked(impl, self, impl->mainMixerNode);
+		AVAudioOutputNode *outNode = AEOutputNodeLocked(impl, self);
+		AEConnectLocked(impl, self, impl->mainMixerNode, outNode, 0, 0, nil, YES);
+	}
+	AVAudioMixerNode *node = impl->mainMixerNode;
+	pthread_mutex_unlock(&impl->engineLock);
+	return node;
+}
+
+- (BOOL)isRunning
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	BOOL running = impl->running;
+	pthread_mutex_unlock(&impl->engineLock);
+	return running;
+}
+
+- (NSSet<AVAudioNode *> *)attachedNodes
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	NSSet *copy = [[impl->nodes copy] autorelease];
+	pthread_mutex_unlock(&impl->engineLock);
+	return copy;
+}
+
+- (void)attachNode:(AVAudioNode *)node
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	AEAttachLocked(impl, self, node);
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (void)detachNode:(AVAudioNode *)node
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	if (!node)
+		return;
+	pthread_mutex_lock(&impl->engineLock);
+	if (node == impl->outputNode || node == impl->inputNode || node == impl->mainMixerNode)
+	{
+		pthread_mutex_unlock(&impl->engineLock);
+		return;
+	}
+	if ([impl->nodes containsObject:node])
+	{
+		AVAudioNodeImpl *nImpl = AVAudioNodeGetImpl(node);
+		if (nImpl)
+		{
+			pthread_mutex_lock(&nImpl->lock);
+			nImpl->engine = nil;
+			pthread_mutex_unlock(&nImpl->lock);
+		}
+		AERemoveConnectionsMatching(impl, node, YES, YES, NO, 0);
+		[impl->nodes removeObject:node];
+		AERefreshSnapshotLocked(impl);
+	}
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 format:(AVAudioFormat *)format
+{
+	[self connect:node1 to:node2 fromBus:0 toBus:0 format:format];
+}
+
+- (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 fromBus:(AVAudioNodeBus)bus1 toBus:(AVAudioNodeBus)bus2 format:(AVAudioFormat *)format
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	AEConnectLocked(impl, self, node1, node2, bus1, bus2, format, YES);
+	AERefreshSnapshotLocked(impl);
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (void)disconnectNodeInput:(AVAudioNode *)node
+{
+	AEDisconnect((AVEngineImpl *)_impl, node, YES, NO, 0);
+}
+
+- (void)disconnectNodeInput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus
+{
+	AEDisconnect((AVEngineImpl *)_impl, node, YES, YES, bus);
+}
+
+- (void)disconnectNodeOutput:(AVAudioNode *)node
+{
+	AEDisconnect((AVEngineImpl *)_impl, node, NO, NO, 0);
+}
+
+- (void)disconnectNodeOutput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus
+{
+	AEDisconnect((AVEngineImpl *)_impl, node, NO, YES, bus);
+}
+
+- (void)prepare
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	AVAudioOutputNode *outNode = AEOutputNodeLocked(impl, self);
+	impl->sampleRate = AVAudioOutputNodeSampleRate(outNode);
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (BOOL)startAndReturnError:(NSError **)outError
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	while (impl->stopping)
+		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
+	if (impl->running)
+	{
+		pthread_mutex_unlock(&impl->engineLock);
+		return YES;
+	}
+	if (impl->session)
+	{
+		const OSStatus err = AudioQueueStart(impl->queue, NULL);
+		if (err == noErr)
+			impl->running = YES;
+		else if (outError)
+			*outError = [NSError errorWithDomain:NSOSStatusErrorDomain code:err userInfo:nil];
+		pthread_mutex_unlock(&impl->engineLock);
+		return err == noErr;
+	}
+
+	AVAudioOutputNode *outNode = AEOutputNodeLocked(impl, self);
+	const double sr = AVAudioOutputNodeSampleRate(outNode);
+	AESnapshot *snap = AEBuildSnapshot(impl);
+
+	AudioStreamBasicDescription qfmt = {};
+	qfmt.mSampleRate = sr;
+	qfmt.mFormatID = kAudioFormatLinearPCM;
+	qfmt.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
+	qfmt.mChannelsPerFrame = 2;
+	qfmt.mBitsPerChannel = 32;
+	qfmt.mFramesPerPacket = 1;
+	qfmt.mBytesPerFrame = qfmt.mBytesPerPacket = 8;
+
+	AudioQueueRef queue = NULL;
+	OSStatus err = AudioQueueNewOutput(&qfmt, AEBufferDone, impl, NULL, NULL, 0, &queue);
+	if (err != noErr || !queue)
+	{
+		AESnapshotRelease(snap);
+		if (outError)
+			*outError = [NSError errorWithDomain:NSOSStatusErrorDomain code:(err != noErr ? err : -1) userInfo:nil];
+		pthread_mutex_unlock(&impl->engineLock);
+		return NO;
+	}
+
+	for (int i = 0; i < AEBufferCount; i++)
+	{
+		err = AudioQueueAllocateBuffer(queue, AEBufferFrames * 8, &impl->buffers[i]);
+		if (err != noErr)
+			goto fail;
+	}
+
+	pthread_mutex_lock(&impl->bufLock);
+	impl->exitWorker = false;
+	for (int i = 0; i < AEBufferCount; i++)
+		impl->busy[i] = false;
+	pthread_mutex_unlock(&impl->bufLock);
+
+	pthread_mutex_lock(&impl->renderLock);
+	AESnapshot *oldSnap = impl->snapshot;
+	impl->snapshot = snap;
+	pthread_mutex_unlock(&impl->renderLock);
+	AESnapshotRelease(oldSnap);
+	snap = NULL;
+
+	impl->queue = queue;
+	impl->sampleRate = sr;
+
+	for (int i = 0; i < AEBufferCount; i++)
+	{
+		AEFillBuffer(impl->snapshot, impl->buffers[i], AEBufferFrames);
+		pthread_mutex_lock(&impl->bufLock);
+		impl->busy[i] = true;
+		pthread_mutex_unlock(&impl->bufLock);
+		err = AudioQueueEnqueueBuffer(queue, impl->buffers[i], 0, NULL);
+		if (err != noErr)
+			goto fail;
+	}
+
+	err = AudioQueueStart(queue, NULL);
+	if (err == noErr && pthread_create(&impl->worker, NULL, AEWorker, impl) == 0)
+	{
+		impl->hasWorker = true;
+		impl->session = true;
+		impl->running = YES;
+		pthread_mutex_unlock(&impl->engineLock);
+		return YES;
+	}
+	if (err == noErr)
+		err = -1;
+
+fail:
+	AudioQueueStop(queue, true);
+	AudioQueueDispose(queue, true);
+	impl->queue = NULL;
+	memset(impl->buffers, 0, sizeof(impl->buffers));
+	pthread_mutex_lock(&impl->renderLock);
+	AESnapshot *s = impl->snapshot;
+	impl->snapshot = NULL;
+	pthread_mutex_unlock(&impl->renderLock);
+	AESnapshotRelease(s);
+	AESnapshotRelease(snap);
+	if (outError)
+		*outError = [NSError errorWithDomain:NSOSStatusErrorDomain code:err userInfo:nil];
+	pthread_mutex_unlock(&impl->engineLock);
+	return NO;
+}
+
+- (void)pause
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	if (impl->session && impl->running)
+	{
+		AudioQueuePause(impl->queue);
+		impl->running = NO;
+	}
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (void)stop
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	if (!impl)
+		return;
+	pthread_mutex_lock(&impl->engineLock);
+	while (impl->stopping)
+		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
+	impl->running = NO;
+	if (!impl->session)
+	{
+		pthread_mutex_unlock(&impl->engineLock);
+		return;
+	}
+	impl->stopping = true;
+	pthread_mutex_lock(&impl->bufLock);
+	impl->exitWorker = true;
+	pthread_cond_broadcast(&impl->bufCond);
+	pthread_mutex_unlock(&impl->bufLock);
+
+	const bool hasWorker = impl->hasWorker;
+	const pthread_t worker = impl->worker;
+	const AudioQueueRef queue = impl->queue;
+	impl->hasWorker = false;
+	impl->session = false;
+	impl->queue = NULL;
+	memset(impl->buffers, 0, sizeof(impl->buffers));
+
+	pthread_mutex_lock(&impl->renderLock);
+	AESnapshot *snap = impl->snapshot;
+	impl->snapshot = NULL;
+	pthread_mutex_unlock(&impl->renderLock);
+
+	pthread_mutex_unlock(&impl->engineLock);
+
+	if (hasWorker)
+		pthread_join(worker, NULL);
+	if (queue)
+	{
+		AudioQueueStop(queue, true);
+		AudioQueueDispose(queue, true);
+	}
+	AESnapshotRelease(snap);
+
+	pthread_mutex_lock(&impl->engineLock);
+	impl->stopping = false;
+	pthread_cond_broadcast(&impl->stopCond);
+	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (void)reset
+{
+	[self stop];
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	for (AVAudioNode *n in impl->nodes)
+		[n reset];
+	pthread_mutex_unlock(&impl->engineLock);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return AVAudioStubSignature(aSelector);
+	return AVAudioStubSignature(aSelector);
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+	NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
 }
 
 @end

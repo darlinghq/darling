@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef AVFAUDIO_AVAUDIOIONODE_H
+#define AVFAUDIO_AVAUDIOIONODE_H
 
-@interface AVAudioIONode : NSObject
+#import <Foundation/Foundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <AVFAudio/AVAudioNode.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioIONode : AVAudioNode
+
+@property (nonatomic, readonly) NSTimeInterval presentationLatency;
+@property (nonatomic, readonly, nullable) AudioUnit audioUnit;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
