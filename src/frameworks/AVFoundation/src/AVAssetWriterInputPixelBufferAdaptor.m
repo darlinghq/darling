@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,24 +18,70 @@
 */
 
 #import <AVFoundation/AVAssetWriterInputPixelBufferAdaptor.h>
-#import <darling-stub-forwarding.h>
+#import "AVAssetWriterPrivate.h"
+#import <CoreVideo/CoreVideo.h>
 
-@implementation AVAssetWriterInputPixelBufferAdaptor
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+@implementation AVAssetWriterInputPixelBufferAdaptor {
+	AVAssetWriterInput *_input;
+	NSDictionary *_attributes;
+	CVPixelBufferPoolRef _pool;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
++ (instancetype)assetWriterInputPixelBufferAdaptorWithAssetWriterInput:(AVAssetWriterInput *)input
+	sourcePixelBufferAttributes:(NSDictionary<NSString *, id> *)sourcePixelBufferAttributes
+{
+	return [[[self alloc] initWithAssetWriterInput:input sourcePixelBufferAttributes:sourcePixelBufferAttributes] autorelease];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)initWithAssetWriterInput:(AVAssetWriterInput *)input
+	sourcePixelBufferAttributes:(NSDictionary<NSString *, id> *)sourcePixelBufferAttributes
+{
+	if (input == nil || ![[input mediaType] isEqualToString:AVMediaTypeVideo] || [input outputSettings] == nil) {
+		[self release];
+		[NSException raise:NSInvalidArgumentException
+			format:@"The pixel buffer adaptor needs a video input with output settings"];
+	}
+	self = [super init];
+	if (self == nil)
+		return nil;
+	_input = [input retain];
+	_attributes = [sourcePixelBufferAttributes copy];
+	return self;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (void)dealloc
+{
+	if (_pool != NULL)
+		CVPixelBufferPoolRelease(_pool);
+	[_input release];
+	[_attributes release];
+	[super dealloc];
+}
+
+- (AVAssetWriterInput *)assetWriterInput { return _input; }
+- (NSDictionary *)sourcePixelBufferAttributes { return _attributes; }
+
+- (CVPixelBufferPoolRef)pixelBufferPool
+{
+	@synchronized(self) {
+		if (_pool == NULL) {
+			NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithDictionary:_attributes];
+			if (attributes[(id)kCVPixelBufferWidthKey] == nil)
+				attributes[(id)kCVPixelBufferWidthKey] = @([_input _outputWidth]);
+			if (attributes[(id)kCVPixelBufferHeightKey] == nil)
+				attributes[(id)kCVPixelBufferHeightKey] = @([_input _outputHeight]);
+			if (attributes[(id)kCVPixelBufferPixelFormatTypeKey] == nil)
+				attributes[(id)kCVPixelBufferPixelFormatTypeKey] = @(kCVPixelFormatType_32BGRA);
+			if (CVPixelBufferPoolCreate(NULL, NULL, (CFDictionaryRef)attributes, &_pool) != kCVReturnSuccess)
+				_pool = NULL;
+		}
+		return _pool;
+	}
+}
+
+- (BOOL)appendPixelBuffer:(CVPixelBufferRef)pixelBuffer withPresentationTime:(CMTime)presentationTime
+{
+	return [_input _appendPixelBuffer:pixelBuffer presentationTime:presentationTime duration:kCMTimeInvalid];
 }
 
 @end

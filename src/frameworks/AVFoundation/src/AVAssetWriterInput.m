@@ -136,6 +136,62 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	return ready && [_writer status] == AVAssetWriterStatusWriting;
 }
 
+#pragma mark - Media data requests
+
+- (void)requestMediaDataWhenReadyOnQueue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block
+{
+	pthread_mutex_lock(&_lock);
+	if (_requestBlock != NULL) {
+		pthread_mutex_unlock(&_lock);
+		[NSException raise:NSInternalInconsistencyException format:@"-requestMediaDataWhenReadyOnQueue:usingBlock: can only be called once"];
+	}
+	_requestQueue = queue;
+	dispatch_retain(queue);
+	_requestBlock = Block_copy(block);
+	pthread_mutex_unlock(&_lock);
+	[self retain]; // the pump holds the input until the input is finished
+	[self _pump];
+}
+
+// Calls the client's block on its queue while the input is ready, and polls for readiness otherwise.
+- (void)_pump
+{
+	pthread_mutex_lock(&_lock);
+	dispatch_queue_t queue = _requestQueue;
+	pthread_mutex_unlock(&_lock);
+	if (queue == NULL)
+		return;
+	dispatch_async(queue, ^{
+		pthread_mutex_lock(&_lock);
+		BOOL done = _finished || _shutDown;
+		void (^block)(void) = done ? NULL : Block_copy(_requestBlock);
+		pthread_mutex_unlock(&_lock);
+		if (done) {
+			[self _releaseRequest];
+			return;
+		}
+		if ([self isReadyForMoreMediaData])
+			block();
+		Block_release(block);
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_MSEC), queue, ^{ [self _pump]; });
+	});
+}
+
+- (void)_releaseRequest
+{
+	pthread_mutex_lock(&_lock);
+	void (^block)(void) = _requestBlock;
+	dispatch_queue_t queue = _requestQueue;
+	_requestBlock = NULL;
+	_requestQueue = NULL;
+	pthread_mutex_unlock(&_lock);
+	if (block != NULL) {
+		Block_release(block);
+		dispatch_release(queue);
+		[self release];
+	}
+}
+
 #pragma mark - Appending
 
 - (BOOL)appendSampleBuffer:(CMSampleBufferRef)sampleBuffer

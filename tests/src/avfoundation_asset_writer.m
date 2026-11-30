@@ -1,0 +1,161 @@
+// CFLAGS: -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation
+// Copyright (C) 2026 Darling Developers
+//
+// AVAssetWriter with an AVAssetWriterInputPixelBufferAdaptor, from the documented contract: pixel buffers appended
+// to a video input with H.264 (or HEVC) output settings end up in an MP4 / QuickTime file whose video track has the
+// settings' size and the appended duration; the writer goes from Unknown to Writing to Completed; a file that exists
+// already, and an unsupported file type, make the initializer fail with an error; cancelWriting removes the file.
+// Prints OK, or the failures with a non-zero exit status. Exit status 77 means SKIP (no host encoder).
+#import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
+#include <stdio.h>
+
+static int g_failures = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+enum { kWidth = 320, kHeight = 176, kFrames = 24, kFps = 24 };
+
+static CVPixelBufferRef makeFrame(CVPixelBufferPoolRef pool, int index)
+{
+	CVPixelBufferRef buffer = NULL;
+	if (CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &buffer) != kCVReturnSuccess)
+		return NULL;
+	CVPixelBufferLockBaseAddress(buffer, 0);
+	uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
+	size_t stride = CVPixelBufferGetBytesPerRow(buffer);
+	for (int y = 0; y < kHeight; y++) {
+		for (int x = 0; x < kWidth; x++) {
+			uint8_t *p = base + y * stride + x * 4; // BGRA
+			p[0] = (uint8_t)(x * 255 / kWidth);
+			p[1] = (uint8_t)(y * 255 / kHeight);
+			p[2] = (uint8_t)(index * 255 / kFrames);
+			p[3] = 255;
+		}
+	}
+	CVPixelBufferUnlockBaseAddress(buffer, 0);
+	return buffer;
+}
+
+// Writes kFrames frames and returns the writer's final status; nil when the encoder is not available.
+static AVAssetWriterStatus writeMovie(NSURL *url, AVFileType type, NSString *codec, NSError **error)
+{
+	AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:type error:error];
+	CHECK(writer != nil);
+	if (writer == nil)
+		return AVAssetWriterStatusFailed;
+	CHECK(writer.status == AVAssetWriterStatusUnknown);
+	NSDictionary *settings = @{
+		AVVideoCodecKey: codec,
+		AVVideoWidthKey: @(kWidth),
+		AVVideoHeightKey: @(kHeight),
+		AVVideoCompressionPropertiesKey: @{ AVVideoAverageBitRateKey: @(500000), AVVideoMaxKeyFrameIntervalKey: @(12) },
+	};
+	AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];
+	AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor
+		assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input
+		sourcePixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
+	CHECK([writer canAddInput:input]);
+	[writer addInput:input];
+	CHECK([writer startWriting]);
+	CHECK(writer.status == AVAssetWriterStatusWriting);
+	[writer startSessionAtSourceTime:kCMTimeZero];
+	CHECK(adaptor.pixelBufferPool != NULL);
+
+	dispatch_queue_t queue = dispatch_queue_create("writer-test", DISPATCH_QUEUE_SERIAL);
+	dispatch_semaphore_t fed = dispatch_semaphore_create(0);
+	__block int next = 0;
+	[input requestMediaDataWhenReadyOnQueue:queue usingBlock:^{
+		while (input.readyForMoreMediaData && next < kFrames) {
+			CVPixelBufferRef frame = makeFrame(adaptor.pixelBufferPool, next);
+			if (frame == NULL || ![adaptor appendPixelBuffer:frame withPresentationTime:CMTimeMake(next, kFps)]) {
+				if (frame != NULL)
+					CVPixelBufferRelease(frame);
+				next = kFrames;
+				break;
+			}
+			CVPixelBufferRelease(frame);
+			next++;
+		}
+		if (next >= kFrames) {
+			[input markAsFinished];
+			dispatch_semaphore_signal(fed);
+		}
+	}];
+	dispatch_semaphore_wait(fed, DISPATCH_TIME_FOREVER);
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	[writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
+	dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+	if (error != NULL)
+		*error = writer.error;
+	return writer.status;
+}
+
+static void checkMovie(NSURL *url, CMVideoCodecType expected)
+{
+	CHECK([[NSFileManager defaultManager] fileExistsAtPath:[url path]]);
+	AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+	NSArray<AVAssetTrack *> *tracks = [asset tracksWithMediaType:AVMediaTypeVideo];
+	CHECK(tracks.count == 1);
+	if (tracks.count != 1)
+		return;
+	CGSize size = [tracks[0] naturalSize];
+	CHECK((int)size.width == kWidth && (int)size.height == kHeight);
+	double seconds = CMTimeGetSeconds(asset.duration);
+	CHECK(seconds > 0.9 && seconds < 1.2);
+	NSArray *descriptions = [tracks[0] formatDescriptions];
+	CHECK(descriptions.count == 1);
+	if (descriptions.count == 1)
+		CHECK(CMFormatDescriptionGetMediaSubType((CMFormatDescriptionRef)descriptions[0]) == expected);
+}
+
+int main(void)
+{
+	@autoreleasepool {
+		NSString *dir = NSTemporaryDirectory();
+		NSURL *mp4 = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-test.mp4"]];
+		NSURL *mov = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-test.mov"]];
+		for (NSURL *u in @[ mp4, mov ])
+			[[NSFileManager defaultManager] removeItemAtURL:u error:NULL];
+
+		NSError *error = nil;
+		AVAssetWriterStatus status = writeMovie(mp4, AVFileTypeMPEG4, AVVideoCodecTypeH264, &error);
+		if (status == AVAssetWriterStatusFailed && error != nil && [[error localizedDescription] containsString:@"encoder"]) {
+			printf("SKIP: %s\n", [[error localizedDescription] UTF8String]);
+			return 77;
+		}
+		CHECK(status == AVAssetWriterStatusCompleted);
+		if (status != AVAssetWriterStatusCompleted)
+			printf("error: %s\n", [[error description] UTF8String]);
+		checkMovie(mp4, kCMVideoCodecType_H264);
+
+		status = writeMovie(mov, AVFileTypeQuickTimeMovie, AVVideoCodecTypeHEVC, &error);
+		CHECK(status == AVAssetWriterStatusCompleted);
+		checkMovie(mov, kCMVideoCodecType_HEVC);
+
+		// The file exists now: a second writer for it is refused, as is a file type the writer cannot write.
+		error = nil;
+		CHECK([AVAssetWriter assetWriterWithURL:mp4 fileType:AVFileTypeMPEG4 error:&error] == nil);
+		CHECK(error != nil);
+		error = nil;
+		NSURL *other = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-test.m4a"]];
+		CHECK([AVAssetWriter assetWriterWithURL:other fileType:AVFileTypeAppleM4A error:&error] == nil);
+		CHECK(error != nil);
+
+		// cancelWriting leaves no file behind.
+		NSURL *cancelled = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-cancel.mp4"]];
+		[[NSFileManager defaultManager] removeItemAtURL:cancelled error:NULL];
+		AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:cancelled fileType:AVFileTypeMPEG4 error:&error];
+		[writer addInput:[AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
+			AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(kWidth), AVVideoHeightKey: @(kHeight) }]];
+		CHECK([writer startWriting]);
+		[writer cancelWriting];
+		CHECK(writer.status == AVAssetWriterStatusCancelled);
+		CHECK(![[NSFileManager defaultManager] fileExistsAtPath:[cancelled path]]);
+
+		for (NSURL *u in @[ mp4, mov ])
+			[[NSFileManager defaultManager] removeItemAtURL:u error:NULL];
+	}
+	printf(g_failures ? "FAILED\n" : "OK\n");
+	return g_failures ? 1 : 0;
+}
