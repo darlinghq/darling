@@ -23,39 +23,29 @@
 
 @class AVAsset;
 
-typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
-	AVAssetImageGeneratorSucceeded = 0,
-	AVAssetImageGeneratorFailed = 1,
-	AVAssetImageGeneratorCancelled = 2,
-};
+typedef NSString *AVAssetImageGeneratorApertureMode NS_STRING_ENUM;
+extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeCleanAperture;
+extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeProductionAperture;
+extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeEncodedPixels;
 
-typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef image, CMTime actualTime,
-	AVAssetImageGeneratorResult result, NSError *error);
-
-// Video frames of a local file as CGImages: the frame shown at a time (the last one at or before it; the
-// first one for a time before the first frame). The frames are decoded from the start of the file, so a time far
-// into a long file takes proportionally long, and the time tolerances are not used.
-@interface AVAssetImageGenerator : NSObject {
-@private
-	id _priv;
-}
+// Makes still images of the first video track of a local media file.
+@interface AVAssetImageGenerator : NSObject
 
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
 - (instancetype)initWithAsset:(AVAsset *)asset;
 
 @property (nonatomic, readonly) AVAsset *asset;
-// Zero (the default) is the size of the video; otherwise the image fits inside this size with its aspect ratio kept.
-@property (nonatomic) CGSize maximumSize;
-@property (nonatomic) BOOL appliesPreferredTrackTransform;
+// Default nil. Recorded only: the pixels are always the encoded ones (no clean aperture is available).
+@property (nonatomic, copy) AVAssetImageGeneratorApertureMode apertureMode;
+// How far from the requested time the frame of an image may be. Default kCMTimePositiveInfinity, which lets the
+// generator pick the nearest keyframe, the cheapest frame to decode; kCMTimeZero asks for the frame shown at the
+// requested time.
 @property (nonatomic) CMTime requestedTimeToleranceBefore;
 @property (nonatomic) CMTime requestedTimeToleranceAfter;
 
-// The caller releases the image.
+// The image is returned retained (release it); NULL with *outError set when there is none. *actualTime is the
+// presentation time of the frame, or kCMTimeInvalid on failure.
 - (CGImageRef)copyCGImageAtTime:(CMTime)requestedTime actualTime:(CMTime *)actualTime error:(NSError **)outError CF_RETURNS_RETAINED;
-// The handler is called once for each time, in order, on a background queue.
-- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)requestedTimes completionHandler:(AVAssetImageGeneratorCompletionHandler)handler;
-- (void)cancelAllCGImageGeneration;
-
 @end
 
 extern NSString *const AVAssetImageGeneratorDynamicRangePolicyMatchSource;
