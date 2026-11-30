@@ -314,6 +314,15 @@ static void testPlayback(NSString *path)
 	[player pause];
 }
 
+static BOOL hostTimeProbeDeallocated;
+
+@interface HostTimeProbe : AVPlayer
+@end
+
+@implementation HostTimeProbe
+- (void)dealloc { hostTimeProbeDeallocated = YES; [super dealloc]; }
+@end
+
 // setRate:time:atHostTime: starts playback at an item time, at once when the host time is invalid or past
 // and at the host time when it is ahead. Without it an application that starts its playback this way
 // (as one that synchronizes the video with another clock does) never plays.
@@ -379,6 +388,23 @@ static void testSetRateAtHostTime(NSString *path)
 	[player pause];
 	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.7]];
 	CHECK([player rate] == 0, "a pause before the host time cancels the start");
+
+	// So does replacing the item.
+	now = CMClockGetTime(CMClockGetHostTimeClock());
+	[player setRate:1.0f time:kCMTimeZero atHostTime:CMTimeAdd(now, CMTimeMakeWithSeconds(0.4, 1000000000))];
+	[player replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]]];
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.7]];
+	CHECK([player rate] == 0, "replacing the item before the host time cancels the start");
+
+	// A player released while its start waits goes away at once and the start does nothing.
+	@autoreleasepool {
+		HostTimeProbe *probe = [[HostTimeProbe alloc] initWithURL:[NSURL fileURLWithPath:path]];
+		now = CMClockGetTime(CMClockGetHostTimeClock());
+		[probe setRate:1.0f time:kCMTimeZero atHostTime:CMTimeAdd(now, CMTimeMakeWithSeconds(0.3, 1000000000))];
+		[probe release];
+	}
+	CHECK(hostTimeProbeDeallocated, "the wait for the host time does not keep the player alive");
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
 }
 
 static void testLayer(NSString *path)

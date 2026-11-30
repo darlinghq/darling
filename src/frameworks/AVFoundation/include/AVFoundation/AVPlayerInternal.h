@@ -58,8 +58,13 @@ struct AVPEEngine;
     NSMutableArray *layers;
     NSMutableArray *observers;
 
-    // Counts the rate requests, so that one that waits for its host time can tell it was replaced.
+    // Counts the rate requests and item replacements, so that a start that waits for its host time can tell
+    // that it was replaced. Accessed atomically: the setters can be called from any thread.
     uint64_t rateRequests;
 }
+
+// Like -_onMain: (private), after the delay. The block is not run if the player went away meanwhile,
+// and the wait does not keep the player alive.
+- (void)_onMainAfter:(int64_t)nanoseconds block:(void (^)(AVPlayer *player))block;
 
 @end
