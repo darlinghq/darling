@@ -106,7 +106,7 @@ static void checkMovie(NSURL *url, CMVideoCodecType expected)
 	CGSize size = [tracks[0] naturalSize];
 	CHECK((int)size.width == kWidth && (int)size.height == kHeight);
 	double seconds = CMTimeGetSeconds(asset.duration);
-	CHECK(seconds > 0.9 && seconds < 1.2);
+	CHECK(seconds > 0.99 && seconds < 1.05); // all 24 frames, the last one included
 	NSArray *descriptions = [tracks[0] formatDescriptions];
 	CHECK(descriptions.count == 1);
 	if (descriptions.count == 1)
