@@ -184,6 +184,46 @@ static const char *CIVectorSkipSpace(const char *text) {
     return [self retain];
 }
 
++ (BOOL) supportsSecureCoding {
+    return YES;
+}
+
+// The archive layout is not documented. Evidence: the CIVector inside a nib that Xcode compiled for a shipping macOS
+// app (an NSBox content filter, CICrop's inputRectangle): the value count under "CICount" and the components under
+// "CI_0", "CI_1", ..., as doubles.
+// Test: coreimage_vector_coding
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [coder encodeInt: (int)_count forKey: @"CICount"];
+    for (size_t i = 0; i < _count; i++) {
+        [coder encodeDouble: _values[i] forKey: [NSString stringWithFormat: @"CI_%zu", i]];
+    }
+}
+
+// An archive with no count, a negative count or a component missing fails the decode (the keyed unarchiver's error is set)
+// rather than giving a shorter vector. A coder that is not keyed raises, as NSCoder does.
+- (instancetype) initWithCoder: (NSCoder *) coder {
+    int count = [coder decodeIntForKey: @"CICount"];
+    NSMutableData *values = [NSMutableData data];
+    BOOL valid = [coder containsValueForKey: @"CICount"] && count >= 0;
+    for (int i = 0; valid && i < count; i++) {
+        NSString *key = [NSString stringWithFormat: @"CI_%d", i];
+        valid = [coder containsValueForKey: key];
+        if (valid) {
+            CGFloat component = [coder decodeDoubleForKey: key];
+            [values appendBytes: &component length: sizeof(component)];
+        }
+    }
+    if (!valid) {
+        [self release];
+        // Only the keyed unarchiver records an error; the nib decoder has no such method.
+        if ([coder respondsToSelector: @selector(failWithError:)]) {
+            [(id)coder failWithError: [NSError errorWithDomain: NSCocoaErrorDomain code: NSCoderReadCorruptError userInfo: nil]];
+        }
+        return nil;
+    }
+    return [self initWithValues: values.bytes count: values.length / sizeof(CGFloat)];
+}
+
 - (size_t) count {
     return _count;
 }
