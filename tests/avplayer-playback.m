@@ -903,6 +903,91 @@ static void testAudioTimePitchAlgorithm(NSString *path)
 	CHECK([other.audioTimePitchAlgorithm isEqualToString:AVAudioTimePitchAlgorithmSpectral], "a new item has the default");
 }
 
+// AVPlayerItemTrack.currentVideoFrameRate: the frame rate of the video track while the item plays (the nominal
+// rate of the asset track), 0 for an audio track, a disabled track, an item that is not playing (no player, paused,
+// ended, replaced) and a track whose item is gone. The value is the documented contract of the property only;
+// that macOS measures it and what it reports for a disabled track were not checked there.
+static void testTrackFrameRate(NSString *path)
+{
+	AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+	AVPlayerItemTrack *video = nil, *audio = nil;
+	for (AVPlayerItemTrack *track in item.tracks) {
+		if ([track.assetTrack.mediaType isEqualToString:AVMediaTypeVideo] && !video)
+			video = track;
+		if ([track.assetTrack.mediaType isEqualToString:AVMediaTypeAudio] && !audio)
+			audio = track;
+	}
+	CHECK(video != nil, "the item has a video track");
+	if (!video)
+		return;
+	float nominal = video.assetTrack.nominalFrameRate;
+	CHECK(nominal > 9.5f && nominal < 10.5f, "the fixture's video is 10 fps (%g)", nominal);
+	CHECK(video.currentVideoFrameRate == 0, "no player: 0 (%g)", video.currentVideoFrameRate);
+
+	AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+	spin(3.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; });
+	CHECK(video.currentVideoFrameRate == 0, "ready but paused: 0 (%g)", video.currentVideoFrameRate);
+
+	[player play];
+	__block float playing = 0, audioWhilePlaying = -1;
+	spin(2.0, ^BOOL {
+		playing = video.currentVideoFrameRate;
+		audioWhilePlaying = audio ? audio.currentVideoFrameRate : 0;
+		return playing != 0;
+	});
+	CHECK(playing == nominal, "playing: the nominal rate %g (%g)", nominal, playing);
+	CHECK(audioWhilePlaying == 0, "an audio track reads 0 while playing (%g)", audioWhilePlaying);
+	// Only while the clock runs, so a check made after the end of a 1.2 s movie says nothing.
+	CHECK([player rate] != 0, "still playing, so the checks below mean something");
+	video.enabled = NO;
+	CHECK(video.currentVideoFrameRate == 0, "disabled: 0 (%g)", video.currentVideoFrameRate);
+	video.enabled = YES;
+	CHECK(video.currentVideoFrameRate == nominal, "enabled again: %g (%g)", nominal, video.currentVideoFrameRate);
+
+	[player pause];
+	CHECK(video.currentVideoFrameRate == 0, "paused: 0 (%g)", video.currentVideoFrameRate);
+
+	__block BOOL ended = NO;
+	id token = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item
+		queue:nil usingBlock:^(NSNotification *n) { ended = YES; }];
+	[player play];
+	spin(4.0, ^BOOL { return ended; });
+	[[NSNotificationCenter defaultCenter] removeObserver:token];
+	CHECK(ended, "the item played to its end");
+	CHECK(video.currentVideoFrameRate == 0, "at the end: 0 (%g)", video.currentVideoFrameRate);
+
+	// An item the player no longer has is not playing, whatever the player does.
+	__block BOOL sought = NO;
+	[player seekToTime:kCMTimeZero completionHandler:^(BOOL finished) { sought = YES; }];
+	spin(3.0, ^BOOL { return sought; });
+	[player play];
+	spin(3.0, ^BOOL { return video.currentVideoFrameRate != 0; });
+	CHECK(video.currentVideoFrameRate == nominal, "playing again: %g (%g)", nominal, video.currentVideoFrameRate);
+	AVPlayerItem *replacement = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+	[player replaceCurrentItemWithPlayerItem:replacement];
+	[player play];
+	spin(3.0, ^BOOL { return [player timeControlStatus] == AVPlayerTimeControlStatusPlaying; });
+	CHECK([player timeControlStatus] == AVPlayerTimeControlStatusPlaying, "the player plays the replacement");
+	CHECK(video.currentVideoFrameRate == 0, "replaced item, while the player plays another: 0 (%g)", video.currentVideoFrameRate);
+	[player pause];
+
+	// A track kept after its item is released reads 0.
+	AVPlayerItemTrack *kept = nil;
+	@autoreleasepool {
+		AVPlayerItem *gone = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+		AVPlayer *other = [AVPlayer playerWithPlayerItem:gone];
+		[other play];
+		for (AVPlayerItemTrack *track in [gone tracks]) {
+			if ([track.assetTrack.mediaType isEqualToString:AVMediaTypeVideo])
+				kept = [track retain];
+		}
+	}
+	// The player releases the item from the main run loop.
+	spin(0.5, nil);
+	CHECK(kept.currentVideoFrameRate == 0, "item released: 0 (%g)", kept.currentVideoFrameRate);
+	[kept release];
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -934,6 +1019,7 @@ int main(int argc, char **argv)
 					testLargePackets(path);
 				testSetRateAtHostTime(path);
 				testLayer(path);
+				testTrackFrameRate(path);
 			}
 		}
 		testBadAssets(NSTemporaryDirectory());

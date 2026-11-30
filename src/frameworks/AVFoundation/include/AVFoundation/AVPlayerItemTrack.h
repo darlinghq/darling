@@ -32,5 +32,9 @@
 // Whether the track is enabled, YES for a new one. The state is kept; AVPlayer does not yet leave a
 // disabled track out of the playback.
 @property (nonatomic, assign, getter=isEnabled) BOOL enabled;
+// The frame rate, in frames per second, of the video this track is playing right now: the nominal frame
+// rate of its asset track while the item plays (its player's timeControlStatus is Playing) and the track
+// is enabled. 0 for a track that is not video, is disabled, or whose item is not playing.
+@property (nonatomic, readonly) float currentVideoFrameRate;
 
 @end
