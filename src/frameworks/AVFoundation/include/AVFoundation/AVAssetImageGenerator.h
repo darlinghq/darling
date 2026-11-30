@@ -35,6 +35,11 @@ extern AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureMode
 - (instancetype)initWithAsset:(AVAsset *)asset;
 
 @property (nonatomic, readonly) AVAsset *asset;
+// Whether the images are turned by the track's preferredTransform. Default NO.
+@property (nonatomic) BOOL appliesPreferredTrackTransform;
+// The largest size of an image; the image is scaled down to fit, keeping its aspect ratio, and never scaled up.
+// Default CGSizeZero: the size of the track's pixels.
+@property (nonatomic) CGSize maximumSize;
 // Default nil. Recorded only: the pixels are always the encoded ones (no clean aperture is available).
 @property (nonatomic, copy) AVAssetImageGeneratorApertureMode apertureMode;
 // How far from the requested time the frame of an image may be. Default kCMTimePositiveInfinity, which lets the
