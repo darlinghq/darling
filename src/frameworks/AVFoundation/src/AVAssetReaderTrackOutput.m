@@ -40,6 +40,7 @@ static void decoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTDe
 	VTDecompressionSessionRef _session;
 	BOOL _ended;
 	BOOL _reportedEnd;
+	CMTimeRange _used; // the part of the file that is used, in the output's times (invalid: all of it)
 }
 
 + (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings
@@ -133,10 +134,17 @@ static void decoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTDe
 
 - (void)_handle:(AVPEPacket *)packet
 {
+	AVAssetReader *reader = [self _reader];
+	CMTime shift = [reader _timeShiftForOutput:self];
+	CMTimeRange source = [reader _sourceRangeForOutput:self];
+	CMTime pts = CMTimeMake(packet->pts, packet->timeScale);
+	// Samples outside the part of the file that is used are still decoded (they are references) but not delivered.
+	_used = source;
+	_used.start = CMTimeAdd(source.start, shift);
 	CMSampleTimingInfo timing = {
 		packet->duration > 0 ? CMTimeMake(packet->duration, packet->timeScale) : kCMTimeInvalid,
-		CMTimeMake(packet->pts, packet->timeScale),
-		CMTimeMake(packet->dts, packet->timeScale),
+		CMTimeAdd(pts, shift),
+		CMTimeAdd(CMTimeMake(packet->dts, packet->timeScale), shift),
 	};
 	CMBlockBufferRef block = NULL;
 	size_t size = packet->size;
@@ -175,6 +183,9 @@ static void decoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTDe
 {
 	CMTimeRange range = [[self _reader] timeRange];
 	CMTime pts = CMSampleBufferGetPresentationTimeStamp(sample);
+	if (CMTIME_IS_VALID(_used.start) && CMTIME_IS_VALID(_used.duration) &&
+	    (CMTimeCompare(pts, _used.start) < 0 || CMTimeCompare(pts, CMTimeRangeGetEnd(_used)) >= 0))
+		return;
 	if ((CMTIME_IS_VALID(range.start) && CMTIME_IS_VALID(range.duration)) && (CMTimeCompare(pts, range.start) < 0 || CMTimeCompare(pts, CMTimeRangeGetEnd(range)) >= 0))
 		return;
 	pthread_mutex_lock(&_lock);

@@ -34,6 +34,12 @@
 // The output has delivered its last sample; the reader completes when all of them have.
 - (void)_outputDidFinish:(AVAssetReaderOutput *)output;
 - (void)_failWithMessage:(NSString *)message;
+// Where the output's samples come from in the file: the track, the time added to the samples' times in the file to
+// give the output's times, and the part of the file that is used (invalid: all of it). Differs from the output's own track
+// for a track of an AVComposition.
+- (CMPersistentTrackID)_fileTrackIDForOutput:(AVAssetReaderOutput *)output;
+- (CMTime)_timeShiftForOutput:(AVAssetReaderOutput *)output;
+- (CMTimeRange)_sourceRangeForOutput:(AVAssetReaderOutput *)output;
 @end
 
 @interface AVAssetReaderOutput (Private)

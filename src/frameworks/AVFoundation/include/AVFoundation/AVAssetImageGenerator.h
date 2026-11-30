@@ -17,9 +17,41 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreGraphics/CoreGraphics.h>
 
+@class AVAsset;
+
+typedef NS_ENUM(NSInteger, AVAssetImageGeneratorResult) {
+	AVAssetImageGeneratorSucceeded = 0,
+	AVAssetImageGeneratorFailed = 1,
+	AVAssetImageGeneratorCancelled = 2,
+};
+
+typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGImageRef image, CMTime actualTime,
+	AVAssetImageGeneratorResult result, NSError *error);
+
+// Video frames of a local file as CGImages: the frame shown at a time (the last one at or before it; the
+// first one for a time before the first frame). The frames are decoded from the start of the file, so a time far
+// into a long file takes proportionally long, and the time tolerances are not used.
 @interface AVAssetImageGenerator : NSObject
+
++ (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
+- (instancetype)initWithAsset:(AVAsset *)asset;
+
+@property (nonatomic, readonly) AVAsset *asset;
+// Zero (the default) is the size of the video; otherwise the image fits inside this size with its aspect ratio kept.
+@property (nonatomic) CGSize maximumSize;
+@property (nonatomic) BOOL appliesPreferredTrackTransform;
+@property (nonatomic) CMTime requestedTimeToleranceBefore;
+@property (nonatomic) CMTime requestedTimeToleranceAfter;
+
+// The caller releases the image.
+- (CGImageRef)copyCGImageAtTime:(CMTime)requestedTime actualTime:(CMTime *)actualTime error:(NSError **)outError CF_RETURNS_RETAINED;
+// The handler is called once for each time, in order, on a background queue.
+- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)requestedTimes completionHandler:(AVAssetImageGeneratorCompletionHandler)handler;
+- (void)cancelAllCGImageGeneration;
 
 @end
 
