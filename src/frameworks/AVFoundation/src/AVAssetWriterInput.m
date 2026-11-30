@@ -29,6 +29,8 @@
 // flushes the encoder instead: the appending thread waits for the packets, which is the back pressure, and the
 // frames after the flush start a new GOP.
 #define MAX_PENDING_FRAMES 48
+// ... and no more than this many bytes of them (a BGRA frame of 8K video is 118 MB).
+#define MAX_PENDING_BYTES (768LL * 1000 * 1000)
 
 static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer);
 
@@ -50,6 +52,10 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	CGAffineTransform _transform;
 	BOOL _realTime;
 	CMTimeScale _mediaTimeScale;
+	int _maxPending;
+	CVPixelBufferRef _held; // the first frame, kept until the second gives the frame rate
+	CMTime _heldPTS, _heldDuration;
+	double _frameRate;
 }
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
@@ -75,6 +81,8 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 			_codecType = kCMVideoCodecType_H264;
 		_width = [outputSettings[AVVideoWidthKey] intValue];
 		_height = [outputSettings[AVVideoHeightKey] intValue];
+		long long frameBytes = MAX(1LL, (long long)_width * _height * 4);
+		_maxPending = (int)MAX(3LL, MIN((long long)MAX_PENDING_FRAMES, MAX_PENDING_BYTES / frameBytes));
 	}
 	return self;
 }
@@ -82,6 +90,7 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 - (void)dealloc
 {
 	[self _shutDown];
+	CVPixelBufferRelease(_held);
 	[_mediaType release];
 	[_outputSettings release];
 	[_format release];
@@ -220,6 +229,35 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 			@"The video input needs outputSettings with a supported codec (H.264 or HEVC) and a size to encode pixel buffers")];
 		return NO;
 	}
+	// The encoder needs the frame rate for its rate control, which the settings do not give: the first frame waits for
+	// the second, whose time says it.
+	pthread_mutex_lock(&_lock);
+	if (_session == NULL && _held == NULL) {
+		_held = CVPixelBufferRetain(pixelBuffer);
+		_heldPTS = pts;
+		_heldDuration = duration;
+		pthread_mutex_unlock(&_lock);
+		return YES;
+	}
+	CVPixelBufferRef held = _held;
+	CMTime heldPTS = _heldPTS, heldDuration = _heldDuration;
+	_held = NULL;
+	if (held != NULL) {
+		CMTime step = CMTimeSubtract(pts, heldPTS);
+		_frameRate = CMTIME_IS_NUMERIC(step) && step.value > 0 ? (double)step.timescale / (double)step.value : 0;
+	}
+	pthread_mutex_unlock(&_lock);
+	if (held != NULL) {
+		BOOL ok = [self _encodePixelBuffer:held presentationTime:heldPTS duration:heldDuration];
+		CVPixelBufferRelease(held);
+		if (!ok)
+			return NO;
+	}
+	return [self _encodePixelBuffer:pixelBuffer presentationTime:pts duration:duration];
+}
+
+- (BOOL)_encodePixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
+{
 	pthread_mutex_lock(&_lock);
 	if (_session == NULL) {
 		OSStatus status = [self _createSessionLocked];
@@ -231,7 +269,7 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 		}
 	}
 	VTCompressionSessionRef session = (VTCompressionSessionRef)CFRetain(_session);
-	BOOL flush = ++_pending >= MAX_PENDING_FRAMES;
+	BOOL flush = ++_pending >= _maxPending;
 	pthread_mutex_unlock(&_lock);
 	OSStatus status = VTCompressionSessionEncodeFrame(session, pixelBuffer, pts, duration, NULL, NULL, NULL);
 	if (status == noErr && flush)
@@ -268,6 +306,11 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 	if (props[AVVideoAllowFrameReorderingKey] != nil)
 		VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering,
 			[props[AVVideoAllowFrameReorderingKey] boolValue] ? kCFBooleanTrue : kCFBooleanFalse);
+	if (_frameRate > 0) {
+		CFNumberRef rate = CFNumberCreate(NULL, kCFNumberDoubleType, &_frameRate);
+		VTSessionSetProperty(session, kVTCompressionPropertyKey_ExpectedFrameRate, rate);
+		CFRelease(rate);
+	}
 	VTCompressionSessionPrepareToEncodeFrames(session);
 	_session = session;
 	return noErr;
@@ -424,6 +467,14 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (void)_drainEncoder
 {
+	pthread_mutex_lock(&_lock);
+	CVPixelBufferRef held = _held;
+	_held = NULL;
+	pthread_mutex_unlock(&_lock);
+	if (held != NULL) { // a single frame: there is no frame rate to learn
+		[self _encodePixelBuffer:held presentationTime:_heldPTS duration:_heldDuration];
+		CVPixelBufferRelease(held);
+	}
 	pthread_mutex_lock(&_lock);
 	VTCompressionSessionRef session = _session ? (VTCompressionSessionRef)CFRetain(_session) : NULL;
 	pthread_mutex_unlock(&_lock);

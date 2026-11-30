@@ -142,6 +142,28 @@ int main(void)
 		CHECK([AVAssetWriter assetWriterWithURL:other fileType:AVFileTypeAppleM4A error:&error] == nil);
 		CHECK(error != nil);
 
+		// One frame only: the writer still finishes, with that frame.
+		NSURL *single = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-single.mp4"]];
+		[[NSFileManager defaultManager] removeItemAtURL:single error:NULL];
+		AVAssetWriter *oneWriter = [AVAssetWriter assetWriterWithURL:single fileType:AVFileTypeMPEG4 error:&error];
+		AVAssetWriterInput *oneInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
+			AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(kWidth), AVVideoHeightKey: @(kHeight) }];
+		AVAssetWriterInputPixelBufferAdaptor *oneAdaptor = [AVAssetWriterInputPixelBufferAdaptor
+			assetWriterInputPixelBufferAdaptorWithAssetWriterInput:oneInput sourcePixelBufferAttributes:nil];
+		[oneWriter addInput:oneInput];
+		CHECK([oneWriter startWriting]);
+		[oneWriter startSessionAtSourceTime:kCMTimeZero];
+		CVPixelBufferRef frame = makeFrame(oneAdaptor.pixelBufferPool, 3);
+		CHECK([oneAdaptor appendPixelBuffer:frame withPresentationTime:kCMTimeZero]);
+		CVPixelBufferRelease(frame);
+		[oneInput markAsFinished];
+		dispatch_semaphore_t oneDone = dispatch_semaphore_create(0);
+		[oneWriter finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(oneDone); }];
+		dispatch_semaphore_wait(oneDone, DISPATCH_TIME_FOREVER);
+		CHECK(oneWriter.status == AVAssetWriterStatusCompleted);
+		CHECK([[[AVURLAsset URLAssetWithURL:single options:nil] tracksWithMediaType:AVMediaTypeVideo] count] == 1);
+		[[NSFileManager defaultManager] removeItemAtURL:single error:NULL];
+
 		// cancelWriting leaves no file behind.
 		NSURL *cancelled = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-cancel.mp4"]];
 		[[NSFileManager defaultManager] removeItemAtURL:cancelled error:NULL];
