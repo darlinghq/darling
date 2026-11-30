@@ -36,6 +36,17 @@ NSCollectionLayout* are also class names in AppKit on macOS 10.15 and later. If
 Darling's AppKit ever defines them, the two definitions must be merged rather
 than loaded side by side.
 
+## UIResponder resign and action queries
+
+`UIResponder` gains `canResignFirstResponder` (YES by default) and
+`canPerformAction:withSender:`, which answers YES when the class implements the
+action and otherwise asks `nextResponder` with the sender unchanged. It never
+invokes the action. Adapted from the Chameleon UIResponder (BSD); clean-room
+rung 3, Apple public documentation of `UIResponder`.
+
+`resignFirstResponder` does not consult `canResignFirstResponder`, and there is
+no view-chain `nextResponder`: `UIView` here is an `NSView`, not a `UIResponder`.
+
 ## UIColor CGColor bridge
 
 `UIColor` keeps its RGBA storage and gains `initWithRed:`, `initWithWhite:`,
