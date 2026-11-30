@@ -20,7 +20,7 @@
 #include <Foundation/Foundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 
-@interface CIVector : NSObject <NSCopying> {
+@interface CIVector : NSObject <NSCopying, NSSecureCoding> {
     /* Same names and order as the ivars of <QuartzCore/CIVector.h> from cocotron. */
     size_t _count;
     CGFloat *_values;
