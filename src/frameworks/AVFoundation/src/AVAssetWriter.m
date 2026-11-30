@@ -42,6 +42,8 @@
 	CMTime _start;
 	BOOL _sessionStarted;
 	NSMutableArray *_waiting; // packets that arrived before every track was known: { input, packet }
+	CMTime _end; // endSessionAtSourceTime:, invalid when not called
+	NSMutableArray *_tails; // the last packet of each video input, kept back until its duration is final: { input, packet, delay }
 }
 @end
 @implementation _AVAssetWriterState
@@ -79,7 +81,9 @@
 	STATE(self)->_fileType = [outputFileType copy];
 	STATE(self)->_inputs = [[NSMutableArray alloc] init];
 	STATE(self)->_waiting = [[NSMutableArray alloc] init];
+	STATE(self)->_tails = [[NSMutableArray alloc] init];
 	STATE(self)->_fragmentInterval = kCMTimeInvalid;
+	STATE(self)->_end = kCMTimeInvalid;
 	pthread_mutex_init(&STATE(self)->_lock, NULL);
 	return self;
 }
@@ -95,6 +99,7 @@
 	[STATE(self)->_error release];
 	[STATE(self)->_inputs release];
 	[STATE(self)->_waiting release];
+	[STATE(self)->_tails release];
 	[STATE(self)->_metadata release];
 	pthread_mutex_destroy(&STATE(self)->_lock);
 	[_internal release];
@@ -183,7 +188,11 @@
 
 - (void)endSessionAtSourceTime:(CMTime)endTime
 {
-	// The end time only trims the last sample's duration in the file; the samples written stay as appended.
+	// The end time only sets the duration of the last video sample in the file (it ends at the end time); the samples
+	// written stay as appended.
+	pthread_mutex_lock(&STATE(self)->_lock);
+	STATE(self)->_end = endTime;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 }
 
 #pragma mark - Samples from the inputs
@@ -263,19 +272,66 @@
 	[STATE(self)->_waiting removeAllObjects];
 	for (NSArray *entry in waiting) {
 		AVAssetWriterInput *input = entry[0];
-		AVAWPacket *packet = entry[1];
-		AVAWTrackFormat *format = [input _format];
-		CMTime start = STATE(self)->_sessionStarted ? STATE(self)->_start : kCMTimeZero;
-		int64_t pts = CMTimeConvertScale(CMTimeSubtract(packet.pts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
-		int64_t dts = CMTimeConvertScale(CMTimeSubtract(packet.dts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
-		int64_t duration = CMTIME_IS_VALID(packet.duration)
-			? CMTimeConvertScale(packet.duration, format.timeScale, kCMTimeRoundingMethod_Default).value : 0;
-		if (!AVAWMuxWrite(STATE(self)->_mux, [input _stream], [packet.data bytes], [packet.data length], pts, dts, duration, packet.keyFrame)) {
-			[self _failLockedWithMessage:@"A sample could not be written to the file"];
-			break;
+		if ([input _format].audio) {
+			if (![self _writePacketLocked:entry])
+				break;
+			continue;
 		}
+		// A video packet waits for the next one: the last packet's duration is set at the end of the session. The
+		// delay, presentation time minus decode time of the first packet (frame reordering), travels with the tail.
+		AVAWPacket *packet = entry[1];
+		NSArray *previous = nil;
+		for (NSArray *tail in STATE(self)->_tails)
+			if (tail[0] == input)
+				previous = [[tail retain] autorelease];
+		CMTime delay = CMTimeSubtract(packet.pts, packet.dts);
+		if (previous != nil) {
+			[STATE(self)->_tails removeObject:previous];
+			[previous[2] getBytes:&delay length:sizeof(delay)];
+		}
+		[STATE(self)->_tails addObject:@[ input, packet, [NSData dataWithBytes:&delay length:sizeof(delay)] ]];
+		if (previous != nil && ![self _writePacketLocked:previous])
+			break;
 	}
 	[waiting release];
+}
+
+// _lock is held. Writes { input, packet }; fails the writer and returns NO when the file refuses it.
+- (BOOL)_writePacketLocked:(NSArray *)entry
+{
+	AVAssetWriterInput *input = entry[0];
+	AVAWPacket *packet = entry[1];
+	AVAWTrackFormat *format = [input _format];
+	CMTime start = STATE(self)->_sessionStarted ? STATE(self)->_start : kCMTimeZero;
+	int64_t pts = CMTimeConvertScale(CMTimeSubtract(packet.pts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
+	int64_t dts = CMTimeConvertScale(CMTimeSubtract(packet.dts, start), format.timeScale, kCMTimeRoundingMethod_Default).value;
+	int64_t duration = CMTIME_IS_VALID(packet.duration)
+		? CMTimeConvertScale(packet.duration, format.timeScale, kCMTimeRoundingMethod_Default).value : 0;
+	if (!AVAWMuxWrite(STATE(self)->_mux, [input _stream], [packet.data bytes], [packet.data length], pts, dts, duration, packet.keyFrame)) {
+		[self _failLockedWithMessage:@"A sample could not be written to the file"];
+		return NO;
+	}
+	return YES;
+}
+
+// _lock is held. Writes the packets kept back, the last of each video input. With an end time
+// (endSessionAtSourceTime:) the sample lasts until it, so that the file's video ends there: the file counts from the
+// decode time of the first sample, which the delay puts before its presentation time. The end time wins only when
+// it is after the sample's decode time.
+- (void)_writeTailsLocked
+{
+	NSArray *tails = [[STATE(self)->_tails copy] autorelease];
+	[STATE(self)->_tails removeAllObjects];
+	for (NSArray *entry in tails) {
+		AVAWPacket *packet = entry[1];
+		CMTime delay;
+		[entry[2] getBytes:&delay length:sizeof(delay)];
+		CMTime until = CMTimeSubtract(STATE(self)->_end, delay);
+		if (CMTIME_IS_NUMERIC(until) && CMTimeCompare(until, packet.dts) > 0)
+			packet.duration = CMTimeSubtract(until, packet.dts);
+		if (![self _writePacketLocked:entry])
+			return;
+	}
 }
 
 // _lock is held.
@@ -309,14 +365,17 @@
 					if (!STATE(self)->_headerWritten) {
 						[self _failLockedWithMessage:@"No samples were appended"];
 					} else {
-						AVAWMux *mux = STATE(self)->_mux;
-						STATE(self)->_mux = NULL;
-						if (AVAWMuxFinish(mux)) {
-							STATE(self)->_status = AVAssetWriterStatusCompleted;
-						} else {
-							STATE(self)->_status = AVAssetWriterStatusFailed;
-							STATE(self)->_error = [AVAWMakeError(AVAWErrorUnknown, @"The file could not be finished") retain];
-							unlink([[STATE(self)->_url path] fileSystemRepresentation]);
+						[self _writeTailsLocked];
+						if (STATE(self)->_status == AVAssetWriterStatusWriting) {
+							AVAWMux *mux = STATE(self)->_mux;
+							STATE(self)->_mux = NULL;
+							if (AVAWMuxFinish(mux)) {
+								STATE(self)->_status = AVAssetWriterStatusCompleted;
+							} else {
+								STATE(self)->_status = AVAssetWriterStatusFailed;
+								STATE(self)->_error = [AVAWMakeError(AVAWErrorUnknown, @"The file could not be finished") retain];
+								unlink([[STATE(self)->_url path] fileSystemRepresentation]);
+							}
 						}
 					}
 				}

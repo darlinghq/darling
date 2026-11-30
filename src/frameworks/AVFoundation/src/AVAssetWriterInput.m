@@ -29,6 +29,9 @@
 // flushes the encoder (a new GOP, and the encoder's rate control starts over), so the count is a guard against an
 // encoder that never outputs. The memory of the source buffers is bounded by VTCompressionSessionEncodeFrame.
 #define MAX_PENDING_FRAMES 48
+// The duration of a frame when nothing says it: no duration was given and there is no second frame to take the step
+// from (a movie of one frame, without endSessionAtSourceTime:). The settings have no frame rate to use instead.
+#define DEFAULT_FRAME_RATE 30
 
 static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer);
 
@@ -270,12 +273,16 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 {
 	pthread_mutex_lock(&STATE(self)->_lock);
 	// Clients such as the pixel buffer adaptor give no duration. Without one the file's last sample has none, and a
-	// player trims it (the track ends at its start time): a frame is as long as the step from the one before.
+	// player trims it (the track ends at its start time): a frame is as long as the step from the one before, or the
+	// default when there is none (the first frame, which is the last one in a movie of one frame). The writer replaces
+	// the last frame's duration when endSessionAtSourceTime: was called.
 	if (!CMTIME_IS_NUMERIC(duration) || duration.value <= 0) {
 		CMTime step = CMTIME_IS_VALID(STATE(self)->_lastPTS) ? CMTimeSubtract(pts, STATE(self)->_lastPTS) : kCMTimeInvalid;
 		if (CMTIME_IS_NUMERIC(step) && step.value > 0)
 			STATE(self)->_lastStep = step;
 		duration = STATE(self)->_lastStep;
+		if (!CMTIME_IS_NUMERIC(duration))
+			duration = CMTimeMake(1, DEFAULT_FRAME_RATE);
 	}
 	STATE(self)->_lastPTS = pts;
 	if (STATE(self)->_session == NULL) {
