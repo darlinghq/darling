@@ -18,6 +18,7 @@
 */
 
 #include <CoreMedia/CMTime.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <math.h>
 #include <stdbool.h>
 
@@ -458,5 +459,51 @@ CMTime CMTimeAbsoluteValue(CMTime time)
 			return kCMTimePositiveInfinity;
 		time.value = -time.value;
 	}
+	return time;
+}
+
+const CFStringRef kCMTimeValueKey = CFSTR("value");
+const CFStringRef kCMTimeScaleKey = CFSTR("timescale");
+const CFStringRef kCMTimeEpochKey = CFSTR("epoch");
+const CFStringRef kCMTimeFlagsKey = CFSTR("flags");
+
+CFDictionaryRef CMTimeCopyAsDictionary(CMTime time, CFAllocatorRef allocator)
+{
+	int64_t value = time.value, epoch = time.epoch;
+	int32_t scale = time.timescale, flags = (int32_t)time.flags;
+	CFNumberRef numbers[4] = {
+		CFNumberCreate(allocator, kCFNumberSInt64Type, &value),
+		CFNumberCreate(allocator, kCFNumberSInt32Type, &scale),
+		CFNumberCreate(allocator, kCFNumberSInt64Type, &epoch),
+		CFNumberCreate(allocator, kCFNumberSInt32Type, &flags),
+	};
+	const void *keys[4] = { kCMTimeValueKey, kCMTimeScaleKey, kCMTimeEpochKey, kCMTimeFlagsKey };
+	CFDictionaryRef dictionary = NULL;
+	if (numbers[0] && numbers[1] && numbers[2] && numbers[3])
+		dictionary = CFDictionaryCreate(allocator, keys, (const void **)numbers, 4, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+	for (int i = 0; i < 4; i++)
+		if (numbers[i])
+			CFRelease(numbers[i]);
+	return dictionary;
+}
+
+CMTime CMTimeMakeFromDictionary(CFDictionaryRef dictionary)
+{
+	if (dictionary == NULL || CFGetTypeID(dictionary) != CFDictionaryGetTypeID())
+		return kCMTimeInvalid;
+	int64_t value, epoch;
+	int32_t scale, flags;
+	CFTypeRef n[4] = {
+		CFDictionaryGetValue(dictionary, kCMTimeValueKey), CFDictionaryGetValue(dictionary, kCMTimeScaleKey),
+		CFDictionaryGetValue(dictionary, kCMTimeEpochKey), CFDictionaryGetValue(dictionary, kCMTimeFlagsKey),
+	};
+	for (int i = 0; i < 4; i++)
+		if (n[i] == NULL || CFGetTypeID(n[i]) != CFNumberGetTypeID())
+			return kCMTimeInvalid;
+	if (!CFNumberGetValue(n[0], kCFNumberSInt64Type, &value) || !CFNumberGetValue(n[1], kCFNumberSInt32Type, &scale) ||
+	    !CFNumberGetValue(n[2], kCFNumberSInt64Type, &epoch) || !CFNumberGetValue(n[3], kCFNumberSInt32Type, &flags))
+		return kCMTimeInvalid;
+	CMTime time = { value, scale, (CMTimeFlags)flags, epoch };
 	return time;
 }

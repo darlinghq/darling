@@ -72,6 +72,12 @@ extern const CMTime kCMTimePositiveInfinity;
 extern const CMTime kCMTimeNegativeInfinity;
 extern const CMTime kCMTimeZero CM_SWIFT_NAME(CMTime.zero);
 
+// The keys of the dictionary form of a time: the CFNumbers of its four fields.
+extern const CFStringRef kCMTimeValueKey;
+extern const CFStringRef kCMTimeScaleKey;
+extern const CFStringRef kCMTimeEpochKey;
+extern const CFStringRef kCMTimeFlagsKey;
+
 // Largest timescale a time can have.
 #define kCMTimeMaxTimescale 0x7fffffffL
 
@@ -87,6 +93,11 @@ CMTime CMTimeAdd(CMTime addend1, CMTime addend2) CM_SWIFT_NAME(CMTimeAdd(_:_:));
 CMTime CMTimeSubtract(CMTime minuend, CMTime subtrahend) CM_SWIFT_NAME(CMTimeSubtract(_:_:));
 CMTime CMTimeMultiply(CMTime time, int32_t multiplier) CM_SWIFT_NAME(CMTimeMultiply(_:multiplier:));
 CMTime CMTimeConvertScale(CMTime time, int32_t newTimescale, CMTimeRoundingMethod method) CM_SWIFT_NAME(CMTimeConvertScale(_:timescale:method:));
+
+// NULL when the dictionary cannot be allocated. CMTimeMakeFromDictionary gives kCMTimeInvalid for a dictionary
+// that is not one, or that lacks a field.
+CFDictionaryRef CMTimeCopyAsDictionary(CMTime time, CFAllocatorRef allocator);
+CMTime CMTimeMakeFromDictionary(CFDictionaryRef dictionaryRepresentation);
 
 // Orders invalid times above everything else; see CMTime.c for the full order.
 int32_t CMTimeCompare(CMTime time1, CMTime time2) CM_SWIFT_NAME(CMTimeCompare(_:_:));
