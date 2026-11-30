@@ -45,7 +45,9 @@ NSError *AVAWMakeError(NSInteger code, NSString *description);
 // What the mux needs to declare the track, known once the first compressed sample exists.
 @interface AVAWTrackFormat : NSObject
 @property (nonatomic) AVAWMuxCodec codec;
-@property (nonatomic) int width, height;
+@property (nonatomic) BOOL audio;
+@property (nonatomic) int width, height; // video
+@property (nonatomic) int sampleRate, channels; // audio
 @property (nonatomic) CMTimeScale timeScale;
 @property (nonatomic, retain) NSData *extradata;
 @end

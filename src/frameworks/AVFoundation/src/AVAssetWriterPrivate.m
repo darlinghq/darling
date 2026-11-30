@@ -29,7 +29,7 @@
 @end
 
 @implementation AVAWTrackFormat
-@synthesize codec, width, height, timeScale, extradata;
+@synthesize codec, audio, width, height, sampleRate, channels, timeScale, extradata;
 - (void)dealloc
 {
 	[extradata release];

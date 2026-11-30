@@ -125,13 +125,14 @@
 
 - (BOOL)canAddInput:(AVAssetWriterInput *)input
 {
-	return [self status] == AVAssetWriterStatusUnknown && [[input mediaType] isEqualToString:AVMediaTypeVideo];
+	return [self status] == AVAssetWriterStatusUnknown &&
+		([[input mediaType] isEqualToString:AVMediaTypeVideo] || [[input mediaType] isEqualToString:AVMediaTypeAudio]);
 }
 
 - (void)addInput:(AVAssetWriterInput *)input
 {
 	if (![self canAddInput:input])
-		[NSException raise:NSInvalidArgumentException format:@"The input cannot be added to this writer"];
+		[NSException raise:NSInvalidArgumentException format:@"The %@ input cannot be added to this writer (status %ld)", [input mediaType], (long)[self status]];
 	pthread_mutex_lock(&_lock);
 	[_inputs addObject:input];
 	pthread_mutex_unlock(&_lock);
@@ -230,10 +231,12 @@
 			AVAWTrackFormat *format = [input _format];
 			if (format == nil)
 				continue;
-			[input _setStream:AVAWMuxAddVideo(_mux, format.codec, format.width, format.height, format.timeScale,
-				[format.extradata bytes], [format.extradata length])];
+			[input _setStream:format.audio
+				? AVAWMuxAddAudio(_mux, format.codec, format.sampleRate, format.channels, [format.extradata bytes], [format.extradata length])
+				: AVAWMuxAddVideo(_mux, format.codec, format.width, format.height, format.timeScale,
+					[format.extradata bytes], [format.extradata length])];
 			if ([input _stream] < 0) {
-				[self _failLockedWithMessage:@"The file could not declare the video track"];
+				[self _failLockedWithMessage:@"The file could not declare a track"];
 				return;
 			}
 		}

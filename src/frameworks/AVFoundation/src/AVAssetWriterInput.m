@@ -198,8 +198,10 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 {
 	if ([_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
 		return NO;
+	if ([_mediaType isEqualToString:AVMediaTypeAudio])
+		return [self _passThroughAudio:sampleBuffer];
 	if (![_mediaType isEqualToString:AVMediaTypeVideo]) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"AVAssetWriter writes video only")];
+		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"AVAssetWriter writes video and audio only")];
 		return NO;
 	}
 	CVImageBufferRef image = CMSampleBufferGetImageBuffer(sampleBuffer);
@@ -289,6 +291,46 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 	return [_writer status] == AVAssetWriterStatusWriting;
 }
 
+// The AudioSpecificConfig inside the ES descriptor that is the magic cookie of AAC audio.
+static NSData *audioSpecificConfig(CMAudioFormatDescriptionRef description)
+{
+	size_t size = 0;
+	const uint8_t *cookie = CMAudioFormatDescriptionGetMagicCookie(description, &size);
+	size_t i = 0;
+	while (cookie != NULL && i < size) {
+		uint8_t tag = cookie[i++];
+		size_t length = 0;
+		uint8_t byte;
+		int count = 0;
+		do {
+			if (i >= size)
+				return nil;
+			byte = cookie[i++];
+			length = (length << 7) | (byte & 0x7f);
+		} while ((byte & 0x80) && ++count < 4);
+		if (tag == 0x05)
+			return [NSData dataWithBytes:cookie + i length:MIN(length, size - i)];
+		// The ES descriptor and the decoder configuration descriptor contain the next one after a fixed part.
+		i += tag == 0x03 ? 3 : tag == 0x04 ? 13 : length;
+	}
+	return nil;
+}
+
+// Compressed AAC: the samples go to the file as they are.
+- (BOOL)_passThroughAudio:(CMSampleBufferRef)sampleBuffer
+{
+	CMAudioFormatDescriptionRef description = (CMAudioFormatDescriptionRef)CMSampleBufferGetFormatDescription(sampleBuffer);
+	const AudioStreamBasicDescription *asbd = description ? CMAudioFormatDescriptionGetStreamBasicDescription(description) : NULL;
+	if (_outputSettings != nil || CMSampleBufferGetDataBuffer(sampleBuffer) == NULL || asbd == NULL ||
+	    asbd->mFormatID != kAudioFormatMPEG4AAC || audioSpecificConfig(description) == nil) {
+		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported,
+			@"Audio inputs take compressed AAC samples without output settings; encoding audio is not implemented")];
+		return NO;
+	}
+	[self _produce:sampleBuffer];
+	return [_writer status] == AVAssetWriterStatusWriting;
+}
+
 // Converts a compressed sample buffer (from the encoder, or passed through) to a packet for the writer.
 - (void)_produce:(CMSampleBufferRef)sampleBuffer
 {
@@ -319,21 +361,31 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 	AVAWTrackFormat *format = nil;
 	pthread_mutex_lock(&_lock);
 	if (_format == nil) {
-		CMVideoCodecType type = CMFormatDescriptionGetMediaSubType(description);
-		CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(description);
-		CFDictionaryRef atoms = CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
-		CFDataRef record = atoms ? CFDictionaryGetValue(atoms, type == kCMVideoCodecType_HEVC ? CFSTR("hvcC") : CFSTR("avcC")) : NULL;
-		if (record == NULL) {
-			pthread_mutex_unlock(&_lock);
-			[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The video format has no avcC or hvcC record")];
-			return;
-		}
 		format = [[[AVAWTrackFormat alloc] init] autorelease];
-		format.codec = type == kCMVideoCodecType_HEVC ? AVAWMuxHEVC : AVAWMuxH264;
-		format.width = size.width;
-		format.height = size.height;
-		format.timeScale = _mediaTimeScale > 0 ? _mediaTimeScale : MAX(packet.pts.timescale, 600);
-		format.extradata = [NSData dataWithBytes:CFDataGetBytePtr(record) length:CFDataGetLength(record)];
+		if ([_mediaType isEqualToString:AVMediaTypeAudio]) {
+			const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription((CMAudioFormatDescriptionRef)description);
+			format.audio = YES;
+			format.codec = AVAWMuxAAC;
+			format.sampleRate = (int)asbd->mSampleRate;
+			format.channels = (int)asbd->mChannelsPerFrame;
+			format.timeScale = format.sampleRate;
+			format.extradata = audioSpecificConfig((CMAudioFormatDescriptionRef)description);
+		} else {
+			CMVideoCodecType type = CMFormatDescriptionGetMediaSubType(description);
+			CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(description);
+			CFDictionaryRef atoms = CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+			CFDataRef record = atoms ? CFDictionaryGetValue(atoms, type == kCMVideoCodecType_HEVC ? CFSTR("hvcC") : CFSTR("avcC")) : NULL;
+			if (record == NULL) {
+				pthread_mutex_unlock(&_lock);
+				[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The video format has no avcC or hvcC record")];
+				return;
+			}
+			format.codec = type == kCMVideoCodecType_HEVC ? AVAWMuxHEVC : AVAWMuxH264;
+			format.width = size.width;
+			format.height = size.height;
+			format.timeScale = _mediaTimeScale > 0 ? _mediaTimeScale : MAX(packet.pts.timescale, 600);
+			format.extradata = [NSData dataWithBytes:CFDataGetBytePtr(record) length:CFDataGetLength(record)];
+		}
 		_format = [format retain];
 	} else {
 		format = _format;
