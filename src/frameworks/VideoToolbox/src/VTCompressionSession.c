@@ -52,6 +52,8 @@ typedef VTCompressionSessionRef VTCS;
 
 #pragma mark - Types
 
+#define PTS_RING 256
+
 typedef struct EncItem {
 	CVPixelBufferRef pixelBuffer;
 	CMTime pts;
@@ -92,9 +94,10 @@ struct OpaqueVTCompressionSession {
 	AVPacket *packet;
 	CMVideoFormatDescriptionRef formatDesc;
 	EncItem *pendHead, *pendTail;
-	CMTime *dtsQueue;
-	size_t dtsHead, dtsCount, dtsCap;
+	/* Presentation times of the latest frames by sequence number, for the decode times of the packets. */
+	CMTime ptsRing[PTS_RING];
 	int64_t nextSeq;
+	int64_t encoderBaseSeq; /* the sequence number of the first frame of the current encoder instance */
 	bool fullRange;
 };
 
@@ -628,7 +631,6 @@ static void close_encoder(VTCS s)
 	EncItem *it = s->pendHead;
 	while (it) { EncItem *n = it->next; free_item(it); it = n; }
 	s->pendHead = s->pendTail = NULL;
-	s->dtsHead = s->dtsCount = 0;
 }
 
 static void VTCompressionSessionFinalize(CFTypeRef cf)
@@ -637,7 +639,6 @@ static void VTCompressionSessionFinalize(CFTypeRef cf)
 	if (s->queue)
 		dispatch_release(s->queue);
 	close_encoder(s);
-	free(s->dtsQueue);
 	if (s->formatDesc) CFRelease(s->formatDesc);
 	if (s->pool) CVPixelBufferPoolRelease(s->pool);
 	if (s->props) CFRelease(s->props);
@@ -965,6 +966,26 @@ static EncItem *take_pending(VTCS s, int64_t seq)
 	return NULL;
 }
 
+/*
+ * The encoder numbers the frames in presentation order (the sequence numbers of encode_item) and returns the decode
+ * order number of each packet in pkt->dts, which runs behind the frame numbers by the reorder delay and starts
+ * negative. The decode time of the packet is the presentation time of the frame with that number, extrapolated
+ * before the first frame, so it never exceeds the packet's own presentation time.
+ */
+static CMTime decode_time(VTCS s, int64_t number, CMTime pts)
+{
+	if (number == AV_NOPTS_VALUE || number >= s->nextSeq)
+		return pts;
+	int64_t base = s->encoderBaseSeq;
+	if (number >= base)
+		return s->nextSeq - number <= PTS_RING ? s->ptsRing[number % PTS_RING] : pts;
+	if (s->nextSeq - base < 2 || s->nextSeq - (base + 1) > PTS_RING)
+		return pts;
+	CMTime first = s->ptsRing[base % PTS_RING];
+	CMTime step = CMTimeSubtract(s->ptsRing[(base + 1) % PTS_RING], first);
+	return CMTimeAdd(first, CMTimeMultiply(step, (int32_t)(number - base)));
+}
+
 static void emit_packet(VTCS s, AVPacket *pkt)
 {
 	EncItem *it = take_pending(s, pkt->pts);
@@ -979,11 +1000,7 @@ static void emit_packet(VTCS s, AVPacket *pkt)
 		if (st != noErr)
 			st = make_format_description(s, pkt->data, pkt->size);
 	}
-	CMTime dts = it->pts;
-	if (s->dtsCount > 0) {
-		dts = s->dtsQueue[s->dtsHead++];
-		s->dtsCount--;
-	}
+	CMTime dts = decode_time(s, pkt->dts, it->pts);
 	bool key = (pkt->flags & AV_PKT_FLAG_KEY) != 0;
 	CMSampleBufferRef sb = NULL;
 	if (st == noErr) {
@@ -1058,7 +1075,6 @@ static void fail_pending(VTCS s, OSStatus st)
 {
 	EncItem *it = s->pendHead;
 	s->pendHead = s->pendTail = NULL;
-	s->dtsCount = s->dtsHead = 0;
 	while (it) {
 		EncItem *n = it->next;
 		deliver(s, it, st, NULL);
@@ -1159,8 +1175,10 @@ static void encode_item(VTCS s, EncItem *it)
 		close_encoder(s);
 	}
 	OSStatus st = noErr;
-	if (s->avctx == NULL)
+	if (s->avctx == NULL) {
 		st = open_encoder(s);
+		s->encoderBaseSeq = s->nextSeq;
+	}
 	if (st == noErr && !fill_frame(s, it->pixelBuffer))
 		st = kVTPixelTransferNotSupportedErr;
 	if (st == noErr) {
@@ -1171,19 +1189,7 @@ static void encode_item(VTCS s, EncItem *it)
 		if (avcodec_send_frame(s->avctx, s->frame) < 0) {
 			st = kVTVideoEncoderMalfunctionErr;
 		} else {
-			if (s->dtsCount + s->dtsHead >= s->dtsCap) {
-				if (s->dtsHead > 0) {
-					memmove(s->dtsQueue, s->dtsQueue + s->dtsHead, s->dtsCount * sizeof(CMTime));
-					s->dtsHead = 0;
-				}
-				if (s->dtsCount >= s->dtsCap) {
-					size_t nc = s->dtsCap ? s->dtsCap * 2 : 16;
-					CMTime *nq = realloc(s->dtsQueue, nc * sizeof(CMTime));
-					if (nq) { s->dtsQueue = nq; s->dtsCap = nc; }
-				}
-			}
-			if (s->dtsCount + s->dtsHead < s->dtsCap)
-				s->dtsQueue[s->dtsHead + s->dtsCount++] = it->pts;
+			s->ptsRing[it->seq % PTS_RING] = it->pts;
 			CVPixelBufferRelease(it->pixelBuffer);
 			it->pixelBuffer = NULL;
 			it->next = NULL;
