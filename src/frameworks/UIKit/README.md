@@ -36,6 +36,72 @@ NSCollectionLayout* are also class names in AppKit on macOS 10.15 and later. If
 Darling's AppKit ever defines them, the two definitions must be merged rather
 than loaded side by side.
 
+## Geometry
+
+`NSStringFromCGSize` delegates to Foundation's `NSStringFromSize`, reusing the BSD
+Chameleon wrapper (`LICENSE.Chameleon`, notice retained in `UIGeometry.m`). The
+specification is rung 3, Apple's public
+[NSStringFromCGSize](https://developer.apple.com/documentation/uikit/nsstringfromcgsize)
+documentation: width and height in an unlocalized comma-separated brace pair.
+`CGSizeFromString` is not provided yet.
+
+`tests/src/uikit_geometry.m` is a guest program that loads UIKit from its installed
+iOSSupport path and prints PASS or FAIL.
+
+`UIEdgeInsets`, `UIOffset`, their `Zero` constants and the Make, EqualTo and
+`UIEdgeInsetsInsetRect` functions follow Apple's public documentation (rung 3). The
+documentation elides the struct bodies; the field order follows the Make-function
+parameter order and matches Foundation's private copy. `UIEdgeInsetsInsetRect` does not
+clamp negative sizes and equality is exact `CGFloat` comparison (rung 6, a local choice).
+String conversion helpers are not provided because the format is not stated in the pages
+read.
+
+## Graphics context stack
+
+`UIGraphicsPushContext`, `UIGraphicsPopContext` and `UIGraphicsGetCurrentContext` bridge
+to the AppKit `NSGraphicsContext` implementation. Saved contexts live in each thread's
+`NSThread` dictionary, with a sentinel for a previous nil context, so threads do not share a
+stack. The specification is rung 3 (Apple's documentation of the three functions: balanced
+context stacks, a nil default, callable from any thread); the bridge reuses the BSD Chameleon
+`UIGraphics.m` (notice in `LICENSE.Chameleon`), except its global stack. A NULL push and an
+unmatched pop raise `NSInvalidArgumentException`: a local rung 6 policy, not an observed
+Apple contract.
+
+## UIImage
+
+`UIImage` is an immutable value over a retained `CGImage`, with scale, orientation and an
+orientation-aware point size, and `UIImagePNGRepresentation` encodes through ImageIO.
+Specification: rung 3, Apple's `UIImage` documentation (the `CGImage` and
+`CGImage:scale:orientation:` initializers, `size`, `scale`, `imageOrientation`, `pngData`);
+BSD Chameleon `UIImage` and `UIImageRep` portions are reused with their notices. Rung 2: the
+tracked CoreGraphics and ImageIO sources and the Onyx2D PNG encoder.
+
+PNG output is bounded to up-oriented, straight-alpha, 8-bit RGBA with 32-bit big-endian
+pixels, because the existing encoder writes source bytes without unpremultiplying. Other
+layouts, and any orientation other than up, return nil. Finite positive scale, a known
+orientation and rejection of bare `init` are local rung 6 policies. Asset and file loading,
+pixel transforms and drawing are not implemented.
+
+## Bitmap image contexts
+
+`UIGraphicsBeginImageContextWithOptions`, `UIGraphicsGetImageFromCurrentImageContext` and
+`UIGraphicsEndImageContext` sit on the context stack and `UIImage` above. Specification: rung 3,
+Apple's documentation of the three functions; bitmap creation, CTM and snapshot structure follow
+the BSD Chameleon `UIGraphics.m` (notice in `LICENSE.Chameleon`) without its global image stack
+or its main-screen scale fallback; rung 2, the tracked CoreGraphics bitmap context sources.
+Scale 0 maps to `[UIScreen mainScreen].scale`. Fractional pixel sizes round up, and ending an
+image context while another context is pushed above it raises: both are local rung 6 choices.
+A snapshot is host-order premultiplied ARGB, so `UIImagePNGRepresentation` of it returns nil.
+
+## UISceneConfiguration
+
+`UISceneConfiguration` (name, role, scene class, delegate class, copy) and the
+`UIWindowSceneSessionRoleApplication` constant. Specification: rung 3, Apple's
+`UISceneConfiguration` documentation and the `UIApplicationSceneManifest` Info.plist role
+keys, which fix the application role string. The other two `UIWindowSceneSessionRole*`
+constants are not defined: no public specification of their values was found, and a symbol
+name is not evidence of a value. A nil role raises `NSInvalidArgumentException` (documented
+policy); storyboard configuration is omitted. No scenes, sessions or delegates are created.
 ## UIResponder resign and action queries
 
 `UIResponder` gains `canResignFirstResponder` (YES by default) and
