@@ -26,11 +26,9 @@
 
 // The encoder holds frames back (look-ahead, frame threads) until it is flushed, so an input cannot wait for its
 // pending count to fall to decide whether it is ready for more media data. Past this many frames the append
-// flushes the encoder instead: the appending thread waits for the packets, which is the back pressure, and the
-// frames after the flush start a new GOP.
+// flushes the encoder (a new GOP, and the encoder's rate control starts over), so the count is a guard against an
+// encoder that never outputs. The memory of the source buffers is bounded by VTCompressionSessionEncodeFrame.
 #define MAX_PENDING_FRAMES 48
-// ... and no more than this many bytes of them (a BGRA frame of 8K video is 118 MB).
-#define MAX_PENDING_BYTES (768LL * 1000 * 1000)
 
 static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer);
 
@@ -56,10 +54,10 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	CGAffineTransform _transform;
 	BOOL _realTime;
 	CMTimeScale _mediaTimeScale;
-	int _maxPending;
 	CVPixelBufferRef _held; // the first frame, kept until the second gives the frame rate
 	CMTime _heldPTS, _heldDuration;
 	double _frameRate;
+	CMTime _lastPTS, _lastStep;
 }
 @end
 @implementation _AVAssetWriterInputState
@@ -84,6 +82,7 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	STATE(self)->_outputSettings = [outputSettings copy];
 	STATE(self)->_transform = CGAffineTransformIdentity;
 	STATE(self)->_stream = -1;
+	STATE(self)->_lastPTS = STATE(self)->_lastStep = kCMTimeInvalid;
 	pthread_mutex_init(&STATE(self)->_lock, NULL);
 	if ([mediaType isEqualToString:AVMediaTypeVideo] && outputSettings != nil) {
 		NSString *codec = outputSettings[AVVideoCodecKey];
@@ -93,8 +92,6 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 			STATE(self)->_codecType = kCMVideoCodecType_H264;
 		STATE(self)->_width = [outputSettings[AVVideoWidthKey] intValue];
 		STATE(self)->_height = [outputSettings[AVVideoHeightKey] intValue];
-		long long frameBytes = MAX(1LL, (long long)STATE(self)->_width * STATE(self)->_height * 4);
-		STATE(self)->_maxPending = (int)MAX(3LL, MIN((long long)MAX_PENDING_FRAMES, MAX_PENDING_BYTES / frameBytes));
 	}
 	return self;
 }
@@ -272,6 +269,15 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 - (BOOL)_encodePixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
 {
 	pthread_mutex_lock(&STATE(self)->_lock);
+	// Clients such as the pixel buffer adaptor give no duration. Without one the file's last sample has none, and a
+	// player trims it (the track ends at its start time): a frame is as long as the step from the one before.
+	if (!CMTIME_IS_NUMERIC(duration) || duration.value <= 0) {
+		CMTime step = CMTIME_IS_VALID(STATE(self)->_lastPTS) ? CMTimeSubtract(pts, STATE(self)->_lastPTS) : kCMTimeInvalid;
+		if (CMTIME_IS_NUMERIC(step) && step.value > 0)
+			STATE(self)->_lastStep = step;
+		duration = STATE(self)->_lastStep;
+	}
+	STATE(self)->_lastPTS = pts;
 	if (STATE(self)->_session == NULL) {
 		OSStatus status = [self _createSessionLocked];
 		if (status != noErr) {
@@ -282,7 +288,7 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 		}
 	}
 	VTCompressionSessionRef session = (VTCompressionSessionRef)CFRetain(STATE(self)->_session);
-	BOOL flush = ++STATE(self)->_pending >= STATE(self)->_maxPending;
+	BOOL flush = ++STATE(self)->_pending >= MAX_PENDING_FRAMES;
 	pthread_mutex_unlock(&STATE(self)->_lock);
 	OSStatus status = VTCompressionSessionEncodeFrame(session, pixelBuffer, pts, duration, NULL, NULL, NULL);
 	if (status == noErr && flush)
