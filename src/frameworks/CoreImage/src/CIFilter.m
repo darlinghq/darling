@@ -42,6 +42,16 @@ NSString * const kCIInputImageKey = @"inputImage";
 NSString * const kCIInputIntensityKey = @"inputIntensity";
 NSString * const kCIInputSaturationKey = @"inputSaturation";
 NSString *const kCIInputRadiusKey = @"inputRadius";
+// The strings are the names the public SDK headers document; they have not been compared with a Mac.
+// Test: tests/src/coreimage_sdk_constants.m
+NSString *const kCIInputScaleKey = @"inputScale";
+NSString *const kCIInputAspectRatioKey = @"inputAspectRatio";
+NSString *const kCIAttributeFilterCategories = @"CIAttributeFilterCategories";
+NSString *const kCICategoryColorEffect = @"CICategoryColorEffect";
+NSString *const kCICategoryInterlaced = @"CICategoryInterlaced";
+NSString *const kCICategoryNonSquarePixels = @"CICategoryNonSquarePixels";
+NSString *const kCICategoryStillImage = @"CICategoryStillImage";
+NSString *const kCICategoryVideo = @"CICategoryVideo";
 NSString * const kCIOutputImageKey = @"outputImage";
 NSString * const kCIApplyOptionDefinition = @"definition";
 

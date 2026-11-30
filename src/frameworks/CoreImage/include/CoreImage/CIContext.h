@@ -23,6 +23,8 @@
 
 @class CIImage;
 
+extern NSString *const kCIContextOutputPremultiplied;
+
 @interface CIContext : NSObject
 
 - (instancetype) initWithOptions: (NSDictionary *) options;

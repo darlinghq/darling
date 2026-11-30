@@ -24,6 +24,9 @@ NSString * const kCIContextOutputColorSpace = @"output_color_space";
 NSString * const kCIContextUseSoftwareRenderer = @"software_renderer";
 NSString * const kCIContextWorkingColorSpace = @"working_color_space";
 
+// Test: tests/src/coreimage_sdk_constants.m
+NSString *const kCIContextOutputPremultiplied = @"outputPremultiplied";
+
 @implementation CIContext
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

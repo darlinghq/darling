@@ -30,6 +30,14 @@ extern NSString *const kCIInputImageKey;
 extern NSString *const kCIInputIntensityKey;
 extern NSString *const kCIInputSaturationKey;
 extern NSString *const kCIInputRadiusKey;
+extern NSString *const kCIInputScaleKey;
+extern NSString *const kCIInputAspectRatioKey;
+extern NSString *const kCIAttributeFilterCategories;
+extern NSString *const kCICategoryColorEffect;
+extern NSString *const kCICategoryInterlaced;
+extern NSString *const kCICategoryNonSquarePixels;
+extern NSString *const kCICategoryStillImage;
+extern NSString *const kCICategoryVideo;
 extern NSString *const kCIOutputImageKey;
 extern NSString *const kCIApplyOptionDefinition;
 
