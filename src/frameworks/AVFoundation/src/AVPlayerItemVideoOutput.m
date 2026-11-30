@@ -153,11 +153,12 @@ static const struct { const CFStringRef *name; double kr, kb; } kMatrices[] = {
     { &kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114 },
     { &kCVImageBufferYCbCrMatrix_ITU_R_709_2, 0.2126, 0.0722 },
     { &kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593 },
+    { &kCVImageBufferYCbCrMatrix_SMPTE_240M_1995, 0.212, 0.087 },
 };
 
 // A new IOSurface-backed buffer of the bi-planar 4:2:0 format (video or full range) with the pixels of the
 // 32BGRA buffer, or NULL. The conversion follows the buffer's YCbCr matrix attachment (ITU-R BT.601 if it
-// has none; NULL for any other matrix); the new buffer gets the attachments of the old one and names the
+// has none; NULL for a matrix that is not in the table); the new buffer gets the attachments of the old one and names the
 // matrix it was made with. A chroma sample is the average of the 2x2 block of pixels it covers (fewer at
 // the right and bottom edge).
 static CVPixelBufferRef createBiPlanar420(CVPixelBufferRef bgra, OSType format)

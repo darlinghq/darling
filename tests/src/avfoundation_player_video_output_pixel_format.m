@@ -12,8 +12,8 @@
 // be decoded here.
 // Frames made by hand (7x5, 33x19 and 64x48 pixels, so with odd sizes and padded rows, and with a pattern
 // that differs from pixel to pixel) go through the output's private -_copyOutputBufferForFrame:serial: and
-// are compared sample by sample with the conversion the YCbCr matrix attachment names (ITU-R BT.601, BT.709
-// and BT.2020: Kr and Kb of the standards, chroma from the average of the 2x2 block), both ranges. The buffer
+// are compared sample by sample with the conversion the YCbCr matrix attachment names (ITU-R BT.601, BT.709,
+// BT.2020 and SMPTE 240M: Kr and Kb of the standards, chroma from the average of the 2x2 block), both ranges. The buffer
 // gets the source's attachments; a frame that cannot be converted gives no buffer and still counts as seen.
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
@@ -245,7 +245,7 @@ static uint64_t lastSerialOf(AVPlayerItemVideoOutput *output)
 
 static AVPlayerItemVideoOutput *outputFor(OSType format)
 {
-	return [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(format) }];
+	return [[[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{ (id)kCVPixelBufferPixelFormatTypeKey: @(format) }] autorelease];
 }
 
 // The converted copy of a hand-made frame, compared with the samples the standards give.
@@ -310,10 +310,11 @@ static void testHandMadeFrames(void)
 		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114 },
 		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_ITU_R_709_2, 0.2126, 0.0722 },
 		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_ITU_R_2020, 0.2627, 0.0593 },
+		{ (CFStringRef *)&kCVImageBufferYCbCrMatrix_SMPTE_240M_1995, 0.212, 0.087 },
 	};
 	static const size_t sizes[][2] = { { 7, 5 }, { 33, 19 }, { 64, 48 } };
 	OSType formats[] = { kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange };
-	for (int k = 0; k < 4; k++)
+	for (int k = 0; k < 5; k++)
 		for (int z = 0; z < 3; z++)
 			for (int f = 0; f < 2; f++)
 				checkConversion(sizes[z][0], sizes[z][1], kinds[k].matrix ? *kinds[k].matrix : NULL, kinds[k].kr, kinds[k].kb, formats[f]);
