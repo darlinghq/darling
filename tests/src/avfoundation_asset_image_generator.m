@@ -201,15 +201,28 @@ int main(void)
 		CGImageRelease(same);
 		generator.maximumSize = CGSizeZero;
 
-		// Times outside the media are errors.
+		// Outside the media (zero tolerances; observed on macOS 26.7.3): past the end is an error, the end itself
+		// is the last frame, and a time before the start is the first frame.
 		CMTime actual = CMTimeMake(1, 1);
 		NSError *error = nil;
 		CGImageRef none = [generator copyCGImageAtTime:CMTimeMake(10, 1) actualTime:&actual error:&error];
 		CHECK(none == NULL && error != nil && !CMTIME_IS_VALID(actual));
 		CHECK([[error domain] isEqualToString:AVFoundationErrorDomain] && [error code] == -11832);
+		CGImageRef edge = [generator copyCGImageAtTime:CMTimeMake(kFrames, kFps) actualTime:&actual error:NULL];
+		CHECK(edge != NULL && CMTimeCompare(actual, CMTimeMake(kFrames - 1, kFps)) == 0);
+		CGImageRelease(edge);
+		edge = [generator copyCGImageAtTime:CMTimeMake(-1, 1) actualTime:&actual error:NULL];
+		CHECK(edge != NULL && CMTimeCompare(actual, kCMTimeZero) == 0);
+		CGImageRelease(edge);
+		// With the default (infinite) tolerances past the end is the last keyframe.
+		generator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
+		generator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+		edge = [generator copyCGImageAtTime:CMTimeMake(10, 1) actualTime:&actual error:NULL];
+		CHECK(edge != NULL && CMTimeCompare(actual, CMTimeMake(12, kFps)) == 0);
+		CGImageRelease(edge);
+		generator.requestedTimeToleranceBefore = kCMTimeZero;
+		generator.requestedTimeToleranceAfter = kCMTimeZero;
 		error = nil;
-		none = [generator copyCGImageAtTime:CMTimeMake(-1, 1) actualTime:NULL error:&error];
-		CHECK(none == NULL && error != nil);
 
 		// Asynchronously: one callback per time, in order.
 		NSArray *times = @[ [NSValue valueWithCMTime:CMTimeMake(0, kFps)], [NSValue valueWithCMTime:CMTimeMake(5, kFps)],

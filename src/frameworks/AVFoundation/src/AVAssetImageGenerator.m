@@ -79,7 +79,11 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 	return CMTIME_IS_VALID(tolerance) && CMTimeCompare(distance, tolerance) <= 0;
 }
 
-@implementation AVAssetImageGenerator {
+// The instance variables live in this object, reached through the one instance variable the class has on
+// macOS: the 32-bit Objective-C ABI does not allow them in the @implementation, and an application's
+// subclass expects the instance size of macOS.
+@interface _AVAssetImageGeneratorState : NSObject {
+@public
 	AVAsset *_asset;
 	BOOL _appliesPreferredTrackTransform;
 	CGSize _maximumSize;
@@ -88,12 +92,29 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 	volatile int32_t _generation; // cancelAllCGImageGeneration advances it
 	dispatch_queue_t _queue;
 }
+@end
+@implementation _AVAssetImageGeneratorState
+@end
 
-@synthesize appliesPreferredTrackTransform = _appliesPreferredTrackTransform;
-@synthesize maximumSize = _maximumSize;
-@synthesize apertureMode = _apertureMode;
-@synthesize requestedTimeToleranceBefore = _toleranceBefore;
-@synthesize requestedTimeToleranceAfter = _toleranceAfter;
+#define STATE(self_) ((_AVAssetImageGeneratorState *)(self_)->_priv)
+
+@implementation AVAssetImageGenerator
+
+- (BOOL)appliesPreferredTrackTransform { return STATE(self)->_appliesPreferredTrackTransform; }
+- (void)setAppliesPreferredTrackTransform:(BOOL)applies { STATE(self)->_appliesPreferredTrackTransform = applies; }
+- (CGSize)maximumSize { return STATE(self)->_maximumSize; }
+- (void)setMaximumSize:(CGSize)size { STATE(self)->_maximumSize = size; }
+- (AVAssetImageGeneratorApertureMode)apertureMode { return [[STATE(self)->_apertureMode retain] autorelease]; }
+- (void)setApertureMode:(AVAssetImageGeneratorApertureMode)mode
+{
+	NSString *old = STATE(self)->_apertureMode;
+	STATE(self)->_apertureMode = [mode copy];
+	[old release];
+}
+- (CMTime)requestedTimeToleranceBefore { return STATE(self)->_toleranceBefore; }
+- (void)setRequestedTimeToleranceBefore:(CMTime)tolerance { STATE(self)->_toleranceBefore = tolerance; }
+- (CMTime)requestedTimeToleranceAfter { return STATE(self)->_toleranceAfter; }
+- (void)setRequestedTimeToleranceAfter:(CMTime)tolerance { STATE(self)->_toleranceAfter = tolerance; }
 
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset
 {
@@ -105,21 +126,23 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 	self = [super init];
 	if (self == nil)
 		return nil;
-	_asset = [asset retain];
-	_toleranceBefore = _toleranceAfter = kCMTimePositiveInfinity;
-	_queue = dispatch_queue_create("AVAssetImageGenerator", DISPATCH_QUEUE_SERIAL);
+	_priv = [[_AVAssetImageGeneratorState alloc] init];
+	STATE(self)->_asset = [asset retain];
+	STATE(self)->_toleranceBefore = STATE(self)->_toleranceAfter = kCMTimePositiveInfinity;
+	STATE(self)->_queue = dispatch_queue_create("AVAssetImageGenerator", DISPATCH_QUEUE_SERIAL);
 	return self;
 }
 
 - (void)dealloc
 {
-	dispatch_release(_queue);
-	[_asset release];
-	[_apertureMode release];
+	dispatch_release(STATE(self)->_queue);
+	[STATE(self)->_asset release];
+	[STATE(self)->_apertureMode release];
+	[_priv release];
 	[super dealloc];
 }
 
-- (AVAsset *)asset { return _asset; }
+- (AVAsset *)asset { return STATE(self)->_asset; }
 
 #pragma mark - One image
 
@@ -132,7 +155,7 @@ typedef struct {
 
 - (AVAIGSettings)_settings
 {
-	AVAIGSettings settings = { _appliesPreferredTrackTransform, _maximumSize, _toleranceBefore, _toleranceAfter };
+	AVAIGSettings settings = { STATE(self)->_appliesPreferredTrackTransform, STATE(self)->_maximumSize, STATE(self)->_toleranceBefore, STATE(self)->_toleranceAfter };
 	return settings;
 }
 
@@ -241,10 +264,15 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	transform:(CGAffineTransform)transform actualTime:(CMTime *)actualTime error:(NSError **)outError
 {
 	*actualTime = kCMTimeInvalid;
-	if (!CMTIME_IS_NUMERIC(requested) || CMTimeCompare(requested, kCMTimeZero) < 0) {
+	if (!CMTIME_IS_NUMERIC(requested)) {
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
 		return NULL;
 	}
+	// QUIRK: a time before the start gets the first frame (actual time 0) and no error, whatever the tolerances.
+	// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), -0.5 s with zero and with infinite
+	// tolerances. Test: the negative-time case of tests/src/avfoundation_asset_image_generator.m.
+	if (CMTimeCompare(requested, kCMTimeZero) < 0)
+		requested = kCMTimeZero;
 	const AVPETrackInfo *info = AVPEMediaTrack(media, track);
 	double seconds = CMTimeGetSeconds(requested);
 	if (seconds > 1e12) { // far past any media, and too large for microseconds
@@ -313,11 +341,12 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		if (!CMTIME_IS_VALID(lastEnd) || CMTimeCompare(end, lastEnd) > 0)
 			lastEnd = end;
 	}
-	// Past the end of the last frame of the media there is no image.
-	if (ka < 0 && CMTimeCompare(requested, lastEnd) >= 0) {
-		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
-		return NULL;
-	}
+	// QUIRK: past the end of the last frame only a keyframe within the tolerance gives an image (with the default,
+	// infinite tolerances the last keyframe); otherwise the request fails with -11832. A time at the end itself
+	// gets the last frame. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), a 2 s movie
+	// at 2.0 s and 2.5 s with zero and with infinite tolerances. Test: the past-the-end cases of
+	// tests/src/avfoundation_asset_image_generator.m.
+	BOOL pastEnd = ka < 0 && CMTimeCompare(requested, lastEnd) > 0;
 
 	BOOL canBefore = haveBefore && withinTolerance(CMTimeSubtract(requested, beforeTime), settings.before);
 	BOOL canAfter = ka >= 0 && withinTolerance(CMTimeSubtract(kaTime, requested), settings.after);
@@ -328,7 +357,7 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		BOOL useAfter = canAfter && (!canBefore || CMTimeCompare(CMTimeSubtract(kaTime, requested), CMTimeSubtract(requested, beforeTime)) < 0);
 		target = useAfter ? kaTime : beforeTime;
 		first = useAfter ? (NSUInteger)ka : 0;
-	} else if (haveExact) {
+	} else if (haveExact && !pastEnd) {
 		target = exactTime;
 	} else {
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
@@ -359,12 +388,12 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 // Opens the media and finds the video track; returns NO with the error set.
 - (BOOL)_open:(AVPEMedia **)outMedia track:(int *)outTrack transform:(CGAffineTransform *)transform error:(NSError **)outError
 {
-	if (![_asset isKindOfClass:[AVURLAsset class]] || ![[(AVURLAsset *)_asset URL] isFileURL]) {
+	if (![STATE(self)->_asset isKindOfClass:[AVURLAsset class]] || ![[(AVURLAsset *)STATE(self)->_asset URL] isFileURL]) {
 		*outError = makeError(AVAIGErrorOperationNotSupported, @"AVAssetImageGenerator reads local files only");
 		return NO;
 	}
-	AVAssetTrack *videoTrack = [[_asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-	AVPEMedia *media = videoTrack ? AVPEMediaOpen([[[(AVURLAsset *)_asset URL] path] fileSystemRepresentation]) : NULL;
+	AVAssetTrack *videoTrack = [[STATE(self)->_asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+	AVPEMedia *media = videoTrack ? AVPEMediaOpen([[[(AVURLAsset *)STATE(self)->_asset URL] path] fileSystemRepresentation]) : NULL;
 	int index = -1;
 	for (int i = 0; media != NULL && i < AVPEMediaTrackCount(media); i++)
 		if (AVPEMediaTrack(media, i)->trackID == [videoTrack trackID])
@@ -409,8 +438,8 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 {
 	NSArray *times = [requestedTimes copy];
 	handler = [handler copy];
-	int32_t generation = OSAtomicAdd32Barrier(0, &_generation);
-	dispatch_async(_queue, ^{
+	int32_t generation = OSAtomicAdd32Barrier(0, &STATE(self)->_generation);
+	dispatch_async(STATE(self)->_queue, ^{
 		AVPEMedia *media = NULL;
 		int track = 0;
 		CGAffineTransform transform = CGAffineTransformIdentity;
@@ -418,7 +447,7 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		BOOL opened = [self _open:&media track:&track transform:&transform error:&openError];
 		for (NSValue *value in times) {
 			CMTime requested = [value CMTimeValue];
-			if (OSAtomicAdd32Barrier(0, &self->_generation) != generation) {
+			if (OSAtomicAdd32Barrier(0, &STATE(self)->_generation) != generation) {
 				handler(requested, NULL, kCMTimeInvalid, AVAssetImageGeneratorCancelled, nil);
 				continue;
 			}
@@ -438,7 +467,7 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 
 - (void)cancelAllCGImageGeneration
 {
-	OSAtomicIncrement32Barrier(&_generation);
+	OSAtomicIncrement32Barrier(&STATE(self)->_generation);
 }
 
 // Everything of the API that is not implemented above still answers like a stub.

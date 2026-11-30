@@ -38,7 +38,10 @@ typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGI
 	AVAssetImageGeneratorResult result, NSError *error);
 
 // Makes still images of the first video track of a local media file.
-@interface AVAssetImageGenerator : NSObject
+@interface AVAssetImageGenerator : NSObject {
+@private
+	id _priv;
+}
 
 + (instancetype)assetImageGeneratorWithAsset:(AVAsset *)asset;
 - (instancetype)initWithAsset:(AVAsset *)asset;

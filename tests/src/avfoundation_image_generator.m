@@ -89,14 +89,14 @@ int main(void)
 			CGImageRelease(image);
 		}
 
-		// Between two frames: the earlier one.
+		// Between two frames, just after a keyframe: that keyframe (the default tolerances are infinite).
 		image = [generator copyCGImageAtTime:CMTimeMake(25, kFps * 2) actualTime:&actual error:&error];
 		CHECK(image != NULL && CMTimeCompare(actual, CMTimeMake(12, kFps)) == 0);
 		CGImageRelease(image);
 
-		// Past the end: the last frame.
+		// Past the end with the default (infinite) tolerances: the last keyframe (observed on macOS 26.7.3).
 		image = [generator copyCGImageAtTime:CMTimeMake(100, 1) actualTime:&actual error:&error];
-		CHECK(image != NULL && CMTimeCompare(actual, CMTimeMake(kFrames - 1, kFps)) == 0);
+		CHECK(image != NULL && CMTimeCompare(actual, CMTimeMake(12, kFps)) == 0);
 		CGImageRelease(image);
 
 		generator.maximumSize = CGSizeMake(80, 80);
