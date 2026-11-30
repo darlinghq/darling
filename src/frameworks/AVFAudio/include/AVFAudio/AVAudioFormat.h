@@ -41,12 +41,14 @@ typedef NS_ENUM(NSUInteger, AVAudioCommonFormat) {
 {
 @private
 	AudioStreamBasicDescription _asbd;
+	AVAudioChannelLayout *_channelLayout;
 }
 
-- (instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)asbd;
-- (instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)asbd channelLayout:(nullable AVAudioChannelLayout *)layout;
+- (nullable instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)asbd;
+- (nullable instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)asbd channelLayout:(nullable AVAudioChannelLayout *)layout;
 - (nullable instancetype)initStandardFormatWithSampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels;
-- (instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved;
+- (nullable instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved;
+- (nullable instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate interleaved:(BOOL)interleaved channelLayout:(AVAudioChannelLayout *)layout;
 - (nullable instancetype)initWithSettings:(NSDictionary<NSString *, id> *)settings;
 
 @property (nonatomic, readonly, getter=isStandard) BOOL standard;
