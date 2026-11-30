@@ -20,7 +20,11 @@
 
 #import "AVPlaybackPrivate.h"
 #import <CoreMedia/CMSync.h>
+#include <math.h>
 #import <darling-stub-forwarding.h>
+
+// Seconds: about 30 years.
+#define MAX_HOST_TIME_WAIT 1.0e9
 
 @implementation AVPlayer
 
@@ -94,6 +98,11 @@
     CFTimeInterval wait = 0;
     if (CMTIME_IS_NUMERIC(hostClockTime))
         wait = CMTimeGetSeconds(CMTimeSubtract(hostClockTime, CMClockGetTime(CMClockGetHostTimeClock())));
+    // A host time out of any sensible range (or not a number) is a year-scale wait at most, so that the
+    // conversions below stay in range.
+    if (isnan(wait))
+        wait = 0;
+    wait = fmax(-MAX_HOST_TIME_WAIT, fmin(MAX_HOST_TIME_WAIT, wait));
     if (wait <= 0) {
         CMTime start = CMTIME_IS_NUMERIC(itemTime) ? itemTime : [self currentTime];
         if (wait < 0)

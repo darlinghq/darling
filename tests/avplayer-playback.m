@@ -396,6 +396,17 @@ static void testSetRateAtHostTime(NSString *path)
 	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.7]];
 	CHECK([player rate] == 0, "replacing the item before the host time cancels the start");
 
+	// A host time far off in either direction is not an overflow: far ahead it waits, far back it has played on.
+	[player seekToTime:kCMTimeZero];
+	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.1, 600) atHostTime:CMTimeMake(INT64_MAX / 2, 1)];
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+	CHECK([player rate] == 0, "a host time far ahead waits");
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(fabs(t - 0.1) < 0.02, "the item waits at its time for a host time far ahead (got %g)", t);
+	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.1, 600) atHostTime:CMTimeMake(INT64_MIN / 2, 1)];
+	CHECK([player rate] == 1.0f, "a host time far back starts at once");
+	[player pause];
+
 	// A player released while its start waits goes away at once and the start does nothing.
 	@autoreleasepool {
 		HostTimeProbe *probe = [[HostTimeProbe alloc] initWithURL:[NSURL fileURLWithPath:path]];
