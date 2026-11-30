@@ -54,6 +54,7 @@
 {
     for (AVPlayerItemOutput *output in [[_playerItem->outputs copy] autorelease])
         [self removeOutput:output];
+    [_playerItem->tracks release];
     [_playerItem->audioTimePitchAlgorithm release];
     [_playerItem release];
     [super dealloc];
@@ -77,7 +78,25 @@
 - (AVAsset *)asset { return _playerItem->asset; }
 - (CMTime)duration { return [_playerItem->asset duration]; }
 - (CGSize)presentationSize { return [_playerItem->asset naturalSize]; }
-- (NSArray *)tracks { return [NSArray array]; }
+// The tracks follow the tracks of the asset, one for each. They are made on first use, once the asset has
+// tracks, and then stay the same objects, so that a change of -[AVPlayerItemTrack setEnabled:] persists.
+- (NSArray<AVPlayerItemTrack *> *)tracks
+{
+    @synchronized (self) {
+        if (!_playerItem->tracks) {
+            NSMutableArray *itemTracks = [NSMutableArray array];
+            for (AVAssetTrack *assetTrack in [_playerItem->asset tracks]) {
+                AVPlayerItemTrack *itemTrack = [[AVPlayerItemTrack alloc] _initWithAssetTrack:assetTrack];
+                [itemTracks addObject:itemTrack];
+                [itemTrack release];
+            }
+            if ([itemTracks count] == 0)
+                return [NSArray array];
+            _playerItem->tracks = [itemTracks copy];
+        }
+        return _playerItem->tracks;
+    }
+}
 - (NSArray<AVPlayerItemOutput *> *)outputs { return [[_playerItem->outputs copy] autorelease]; }
 
 // QUIRK: any string is accepted and read back as given, also one that is not an algorithm; nil restores the

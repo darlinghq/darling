@@ -32,6 +32,7 @@
 #import <AVFoundation/AVPlayerItem.h>
 #import <AVFoundation/AVPlayerItemInternal.h>
 #import <AVFoundation/AVPlayerItemOutput.h>
+#import <AVFoundation/AVPlayerItemTrack.h>
 #import <AVFoundation/AVPlayerItemVideoOutput.h>
 #import <AVFoundation/AVPlayerItemVideoOutputInternal.h>
 #import <AVFoundation/AVPlayerLayer.h>
@@ -81,6 +82,10 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 - (AVPlayerItemInternal *)_internal;
 // Main thread: the item's state after a player took it.
 - (void)_setStatus:(AVPlayerItemStatus)status error:(NSError *)error;
+@end
+
+@interface AVPlayerItemTrack (AVPlaybackPrivate)
+- (instancetype)_initWithAssetTrack:(AVAssetTrack *)assetTrack;
 @end
 
 @interface AVPlayerItemVideoOutput (AVPlaybackPrivate)

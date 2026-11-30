@@ -19,6 +19,18 @@
 
 #include <Foundation/Foundation.h>
 
-@interface AVPlayerItemTrack : NSObject
+@class AVAssetTrack;
+@class AVPlayerItemTrackInternal;
+
+@interface AVPlayerItemTrack : NSObject {
+@private
+    AVPlayerItemTrackInternal *_playerItemTrack;
+}
+
+// The track of the item's asset that this track plays.
+@property (nonatomic, readonly) AVAssetTrack *assetTrack;
+// Whether the track is enabled, YES for a new one. The state is kept; AVPlayer does not yet leave a
+// disabled track out of the playback.
+@property (nonatomic, assign, getter=isEnabled) BOOL enabled;
 
 @end

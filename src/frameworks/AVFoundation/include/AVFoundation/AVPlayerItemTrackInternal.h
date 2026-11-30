@@ -19,6 +19,13 @@
 
 #include <Foundation/Foundation.h>
 
-@interface AVPlayerItemTrackInternal : NSObject
+@class AVAssetTrack;
+
+// Private state of the public class of the same name without "Internal".
+@interface AVPlayerItemTrackInternal : NSObject {
+@public
+    AVAssetTrack *assetTrack;
+    BOOL enabled;
+}
 
 @end
