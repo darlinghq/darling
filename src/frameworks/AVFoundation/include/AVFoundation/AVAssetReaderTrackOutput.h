@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFoundation/AVAssetReaderOutput.h>
 
-@interface AVAssetReaderTrackOutput : NSObject
+@class AVAssetTrack;
+
+// Video: with a pixel format in the output settings (kCVPixelBufferPixelFormatTypeKey) the samples are decoded
+// into image buffers of that format, at the track's size. Without output settings the samples are the compressed
+// ones, with their format description. Audio is delivered compressed; audio decoding is not implemented.
+@interface AVAssetReaderTrackOutput : AVAssetReaderOutput
+
++ (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+- (instancetype)initWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+
+@property (nonatomic, readonly) AVAssetTrack *track;
+@property (nonatomic, readonly) NSDictionary<NSString *, id> *outputSettings;
 
 @end

@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <AVFoundation/AVMediaFormat.h>
 
 @interface AVAssetReaderOutput : NSObject
+
+@property (nonatomic, readonly) AVMediaType mediaType;
+@property (nonatomic) BOOL alwaysCopiesSampleData;
+@property (nonatomic, readonly) BOOL supportsRandomAccess;
+
+// The next sample buffer in presentation order for decoded video, in decode order for compressed samples; NULL
+// at the end of the media or when reading failed or was cancelled (see the reader's status). The caller releases it.
+- (CMSampleBufferRef)copyNextSampleBuffer CF_RETURNS_RETAINED;
+- (void)markConfigurationAsFinal;
 
 @end

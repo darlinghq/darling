@@ -17,8 +17,36 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMedia/CoreMedia.h>
 
+@class AVAsset;
+@class AVAssetReaderOutput;
+
+typedef NS_ENUM(NSInteger, AVAssetReaderStatus) {
+	AVAssetReaderStatusUnknown = 0,
+	AVAssetReaderStatusReading = 1,
+	AVAssetReaderStatusCompleted = 2,
+	AVAssetReaderStatusFailed = 3,
+	AVAssetReaderStatusCancelled = 4,
+};
+
+// Reads the samples of the tracks of a local media file, one AVAssetReaderTrackOutput per track.
 @interface AVAssetReader : NSObject
+
++ (instancetype)assetReaderWithAsset:(AVAsset *)asset error:(NSError **)outError;
+- (instancetype)initWithAsset:(AVAsset *)asset error:(NSError **)outError;
+
+@property (nonatomic, readonly) AVAsset *asset;
+@property (nonatomic, readonly) AVAssetReaderStatus status;
+@property (nonatomic, readonly) NSError *error;
+@property (nonatomic, readonly) NSArray<AVAssetReaderOutput *> *outputs;
+// The part of the media to read; the default (invalid) is all of it. Set before startReading.
+@property (nonatomic) CMTimeRange timeRange;
+
+- (BOOL)canAddOutput:(AVAssetReaderOutput *)output;
+- (void)addOutput:(AVAssetReaderOutput *)output;
+- (BOOL)startReading;
+- (void)cancelReading;
 
 @end
