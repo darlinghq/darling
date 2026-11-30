@@ -2,8 +2,8 @@
 //
 // AVURLAsset / AVPlayerItem / AVPlayer / AVPlayerLayer playback through the documented AVFoundation
 // interfaces only (no QTKit): the asset's metadata, the first frame, accurate seeks, playing to the end
-// at the right speed, pausing, starting at a host time, periodic time observers, the layer contents, and creating and releasing
-// players while they play.
+// at the right speed, pausing, starting at a host time, periodic time observers, the layer contents, and
+// creating and releasing players while they play.
 //
 // The video fixtures are tests/avplayer-fixtures/redblue-h264.{mp4,mkv,ts}: 64x48, 10 fps, 1.2 s of H.264
 // (High profile, B-frames, a keyframe every 6 frames): red for the first 0.6 s, blue for the rest.
@@ -352,6 +352,25 @@ static void testSetRateAtHostTime(NSString *path)
 	CHECK(spin(2.0, ^BOOL { return [player rate] == 1.0f; }), "the player plays from the host time on");
 	t = CMTimeGetSeconds([player currentTime]);
 	CHECK(t >= 0.1 && t < 0.4, "playing from the item time (got %g)", t);
+	[player pause];
+
+	// A player that plays when it is told to start later stands still until then.
+	[player seekToTime:kCMTimeZero];
+	[player play];
+	now = CMClockGetTime(CMClockGetHostTimeClock());
+	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.1, 600) atHostTime:CMTimeAdd(now, CMTimeMakeWithSeconds(0.6, 1000000000))];
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+	CHECK([player rate] == 0, "a playing player stops until the host time");
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(fabs(t - 0.1) < 0.02, "a playing player waits at the item time (got %g)", t);
+	[player pause];
+
+	// A host time that has passed counts: the item is as far on as the time since, at the rate.
+	now = CMClockGetTime(CMClockGetHostTimeClock());
+	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.2, 600) atHostTime:CMTimeSubtract(now, CMTimeMakeWithSeconds(0.3, 1000000000))];
+	CHECK([player rate] == 1.0f, "a host time in the past starts at once");
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(t >= 0.5 && t < 0.7, "the time since the host time is added (got %g)", t);
 	[player pause];
 
 	// A rate change before the host time replaces the start.

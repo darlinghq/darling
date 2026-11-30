@@ -84,15 +84,21 @@
         ? AVPlayerWaitingWhileEvaluatingBufferingRateReason : nil;
 }
 // The item is at itemTime (where it is now, if that is invalid) when the host clock reads hostClockTime
-// (at once, if that is invalid or past). A rate change before then replaces the start.
+// (at once, if that is invalid). A start whose host time has passed begins as far on as the time since,
+// and one whose host time is ahead waits for it. A rate change before then replaces the start.
+// Possibly unlike macOS (not verified): there the new rate may show as soon as the call returns, with the
+// playhead anchored to the host time; here the player stands still at itemTime until then.
 - (void)setRate:(float)rate time:(CMTime)itemTime atHostTime:(CMTime)hostClockTime
 {
     CFTimeInterval wait = 0;
     if (CMTIME_IS_NUMERIC(hostClockTime))
         wait = CMTimeGetSeconds(CMTimeSubtract(hostClockTime, CMClockGetTime(CMClockGetHostTimeClock())));
     if (wait <= 0) {
-        if (CMTIME_IS_NUMERIC(itemTime))
-            [self seekToTime:itemTime];
+        CMTime start = CMTIME_IS_NUMERIC(itemTime) ? itemTime : [self currentTime];
+        if (wait < 0)
+            start = CMTimeAdd(start, CMTimeMakeWithSeconds(-wait * rate, 600000));
+        if (CMTIME_IS_NUMERIC(itemTime) || wait < 0)
+            [self seekToTime:start];
         [self setRate:rate];
         return;
     }
