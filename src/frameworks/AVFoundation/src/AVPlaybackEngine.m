@@ -825,6 +825,8 @@ static void video_reach_end(AVPEEngine *engine)
 	engine->videoEndSeen = true;
 }
 
+static bool queues_full_locked(AVPEEngine *engine);
+
 static void *video_main(void *arg)
 {
 	AVPEEngine *engine = arg;
@@ -836,7 +838,12 @@ static void *video_main(void *arg)
 			if (engine->exiting)
 				break;
 			if (engine->videoQueue.head) {
+				bool wasFull = queues_full_locked(engine);
 				node = pq_pop(&engine->videoQueue);
+				// The demuxer waits while the queues are full; it is the decoders taking packets that
+				// ends that, and when audio is not playing nothing else wakes it.
+				if (wasFull && !queues_full_locked(engine))
+					pthread_cond_broadcast(&engine->wake);
 				break;
 			}
 			if (engine->demuxEOF && !engine->videoEndSeen) {

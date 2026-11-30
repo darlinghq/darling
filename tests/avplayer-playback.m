@@ -24,6 +24,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 static int failures;
@@ -312,6 +313,79 @@ static void testPlayback(NSString *path)
 	double after = CMTimeGetSeconds([player currentTime]);
 	CHECK(after >= 0.8 && after < 1.2, "playing on from the seek target (at %g)", after);
 	[player pause];
+}
+
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+static void putBE32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+
+// A copy of a movie (one chunk of samples, the moov box before the mdat box) whose every sample carries
+// filler data: an H.264 filler NAL unit (type 12) of the given size, which decoders skip. Its packets are
+// large, like those of a high bitrate stream, and the picture is the same. The moov box keeps its size and
+// the chunk its offset: only the sample sizes in it and the mdat box change.
+static NSString *makeFilledMovie(NSString *source, uint32_t filler, NSString *directory)
+{
+	NSMutableData *movie = [NSMutableData dataWithContentsOfFile:source];
+	uint8_t *b = [movie mutableBytes];
+	size_t n = [movie length];
+	uint8_t *stsz = memmem(b, n, "stsz", 4), *stco = memmem(b, n, "stco", 4), *mdat = memmem(b, n, "mdat", 4);
+	if (!stsz || !stco || !mdat || mdat < b + 4 || be32(stsz + 8) != 0 || be32(stco + 8) != 1)
+		return nil;
+	uint32_t count = be32(stsz + 12), first = be32(stco + 12);
+	size_t mdatBox = (size_t)(mdat - 4 - b);
+	if (mdatBox + be32(mdat - 4) != n)
+		return nil; // the mdat box is the last one
+	NSMutableData *out = [NSMutableData dataWithBytes:b length:first];
+	size_t sizesAt = (size_t)(stsz + 16 - b);
+	size_t position = first;
+	for (uint32_t i = 0; i < count; i++) {
+		uint8_t *sizes = (uint8_t *)[out mutableBytes] + sizesAt;
+		uint32_t size = be32(sizes + 4 * i);
+		putBE32(sizes + 4 * i, size + 4 + filler);
+		[out appendBytes:b + position length:size];
+		position += size;
+		uint8_t nal[5] = { 0, 0, 0, 0, 0x0c };
+		putBE32(nal, filler);
+		[out appendBytes:nal length:5];
+		NSMutableData *fill = [NSMutableData dataWithLength:filler - 2];
+		memset([fill mutableBytes], 0xff, filler - 2);
+		[out appendData:fill];
+		[out appendBytes:"\x80" length:1];
+	}
+	putBE32((uint8_t *)[out mutableBytes] + mdatBox, (uint32_t)([out length] - mdatBox));
+	NSString *path = [directory stringByAppendingPathComponent:@"avplayer-filled.mp4"];
+	return [out writeToFile:path atomically:NO] ? path : nil;
+}
+
+// The demuxer stops reading while the packets it has queued are more than the decoders hold back, and
+// reads on when they have taken some. A stream of large packets (a 5.6K camera movie has a megabyte
+// in ten frames) fills the queue in a few frames: playing and seeking it must go on from there.
+static void testLargePackets(NSString *path)
+{
+	NSString *filled = makeFilledMovie(path, 800 * 1024, NSTemporaryDirectory());
+	CHECK(filled != nil, "the movie of large packets is made");
+	if (!filled)
+		return;
+	AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:filled]];
+	AVPlayerItemVideoOutput *output = attachOutput(item);
+	AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+	CHECK(spin(3.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "the large-packet player becomes ready");
+	CHECK(fabs(CMTimeGetSeconds([item duration]) - 1.2) < 0.1, "the large-packet movie lasts as long");
+
+	__block BOOL ended = NO;
+	id token = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item
+		queue:nil usingBlock:^(NSNotification *n) { ended = YES; }];
+	[player play];
+	CHECK(spin(6.0, ^BOOL { return ended; }), "a movie of large packets plays to the end");
+	[[NSNotificationCenter defaultCenter] removeObserver:token];
+
+	// A seek right after the start decodes from the first keyframe, more than the queue holds.
+	item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:filled]];
+	output = attachOutput(item);
+	player = [AVPlayer playerWithPlayerItem:item];
+	CHECK(spin(3.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "the second large-packet player becomes ready");
+	BOOL finished = NO;
+	CHECK(isBlue(seekAndLook(player, output, 0.9, &finished)) && finished, "a seek in a movie of large packets shows the frame");
+	[[NSFileManager defaultManager] removeItemAtPath:filled error:NULL];
 }
 
 static void testLayer(NSString *path)
@@ -663,6 +737,8 @@ int main(int argc, char **argv)
 				testAsset(path);
 				testPlayerBasics(path);
 				testPlayback(path);
+				if ([file isEqualToString:@"redblue-h264.mp4"])
+					testLargePackets(path);
 				testLayer(path);
 			}
 		}
