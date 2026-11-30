@@ -27,6 +27,7 @@
 #import "AVPlaybackPrivate.h"
 #import <darling-stub-forwarding.h>
 #include <math.h>
+#include <libkern/OSAtomic.h>
 
 // A still image is made from the packets of the media's first video track (the same demuxer packets AVAssetReader
 // reads), decoded by a VideoToolbox session like AVAssetReaderTrackOutput's: from the keyframe at or before the
@@ -84,6 +85,8 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 	CGSize _maximumSize;
 	AVAssetImageGeneratorApertureMode _apertureMode;
 	CMTime _toleranceBefore, _toleranceAfter;
+	volatile int32_t _generation; // cancelAllCGImageGeneration advances it
+	dispatch_queue_t _queue;
 }
 
 @synthesize appliesPreferredTrackTransform = _appliesPreferredTrackTransform;
@@ -104,11 +107,13 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 		return nil;
 	_asset = [asset retain];
 	_toleranceBefore = _toleranceAfter = kCMTimePositiveInfinity;
+	_queue = dispatch_queue_create("AVAssetImageGenerator", DISPATCH_QUEUE_SERIAL);
 	return self;
 }
 
 - (void)dealloc
 {
+	dispatch_release(_queue);
 	[_asset release];
 	[_apertureMode release];
 	[super dealloc];
@@ -396,6 +401,44 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		transform:transform actualTime:actualTime error:outError];
 	AVPEMediaClose(media);
 	return image;
+}
+
+#pragma mark - Many images
+
+- (void)generateCGImagesAsynchronouslyForTimes:(NSArray<NSValue *> *)requestedTimes completionHandler:(AVAssetImageGeneratorCompletionHandler)handler
+{
+	NSArray *times = [requestedTimes copy];
+	handler = [handler copy];
+	int32_t generation = OSAtomicAdd32Barrier(0, &_generation);
+	dispatch_async(_queue, ^{
+		AVPEMedia *media = NULL;
+		int track = 0;
+		CGAffineTransform transform = CGAffineTransformIdentity;
+		NSError *openError = nil;
+		BOOL opened = [self _open:&media track:&track transform:&transform error:&openError];
+		for (NSValue *value in times) {
+			CMTime requested = [value CMTimeValue];
+			if (OSAtomicAdd32Barrier(0, &self->_generation) != generation) {
+				handler(requested, NULL, kCMTimeInvalid, AVAssetImageGeneratorCancelled, nil);
+				continue;
+			}
+			CMTime actual = kCMTimeInvalid;
+			NSError *error = openError;
+			CGImageRef image = opened ? [self _createImageAtTime:requested settings:[self _settings] media:media track:track
+				transform:transform actualTime:&actual error:&error] : NULL;
+			handler(requested, image, actual, image ? AVAssetImageGeneratorSucceeded : AVAssetImageGeneratorFailed, image ? nil : error);
+			CGImageRelease(image);
+		}
+		if (media != NULL)
+			AVPEMediaClose(media);
+		[times release];
+		[handler release];
+	});
+}
+
+- (void)cancelAllCGImageGeneration
+{
+	OSAtomicIncrement32Barrier(&_generation);
 }
 
 // Everything of the API that is not implemented above still answers like a stub.
