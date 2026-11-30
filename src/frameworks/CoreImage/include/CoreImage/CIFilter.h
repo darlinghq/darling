@@ -68,7 +68,14 @@ extern NSString *const kCICategoryGradient;
 extern NSString *const kCICategoryReduction;
 extern NSString *const kCICategoryTransition;
 
+@class CIImage;
+
 @interface CIFilter : NSObject <NSSecureCoding>
+
+// The filter of that name: only the ones that are implemented (CILanczosScaleTransform); nil for any other name.
++ (CIFilter *) filterWithName: (NSString *) name;
+// Nil for a filter that has no output (the base class).
+@property (nonatomic, readonly) CIImage *outputImage;
 
 @property (nonatomic, readonly) NSArray<NSString *> *inputKeys;
 
