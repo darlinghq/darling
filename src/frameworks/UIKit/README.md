@@ -47,3 +47,11 @@ documentation: width and height in an unlocalized comma-separated brace pair.
 
 `tests/src/uikit_geometry.m` is a guest program that loads UIKit from its installed
 iOSSupport path and prints PASS or FAIL.
+
+`UIEdgeInsets`, `UIOffset`, their `Zero` constants and the Make, EqualTo and
+`UIEdgeInsetsInsetRect` functions follow Apple's public documentation (rung 3). The
+documentation elides the struct bodies; the field order follows the Make-function
+parameter order and matches Foundation's private copy. `UIEdgeInsetsInsetRect` does not
+clamp negative sizes and equality is exact `CGFloat` comparison (rung 6, a local choice).
+String conversion helpers are not provided because the format is not stated in the pages
+read.
