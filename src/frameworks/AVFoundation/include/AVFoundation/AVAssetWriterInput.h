@@ -17,8 +17,30 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <AVFoundation/AVMediaFormat.h>
 
+// An input takes the media of one track. For video, outputSettings holds AVVideoCodecKey (AVVideoCodecTypeH264
+// or AVVideoCodecTypeHEVC), AVVideoWidthKey, AVVideoHeightKey and optionally AVVideoCompressionPropertiesKey
+// (AVVideoAverageBitRateKey, AVVideoMaxKeyFrameIntervalKey, AVVideoAllowFrameReorderingKey); samples with an image
+// buffer are then encoded. With nil outputSettings, samples that are already compressed H.264 or HEVC are
+// written as they are.
 @interface AVAssetWriterInput : NSObject
+
++ (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+
+@property (nonatomic, readonly) AVMediaType mediaType;
+@property (nonatomic, readonly) NSDictionary<NSString *, id> *outputSettings;
+@property (nonatomic) BOOL expectsMediaDataInRealTime;
+@property (nonatomic) CGAffineTransform transform;
+@property (nonatomic) CMTimeScale mediaTimeScale;
+@property (nonatomic, readonly, getter=isReadyForMoreMediaData) BOOL readyForMoreMediaData;
+
+- (void)requestMediaDataWhenReadyOnQueue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block;
+- (BOOL)appendSampleBuffer:(CMSampleBufferRef)sampleBuffer;
+- (void)markAsFinished;
 
 @end
