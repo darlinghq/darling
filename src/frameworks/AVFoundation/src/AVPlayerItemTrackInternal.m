@@ -22,6 +22,12 @@
 
 @implementation AVPlayerItemTrackInternal
 
+- (void)dealloc
+{
+    [assetTrack release];
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

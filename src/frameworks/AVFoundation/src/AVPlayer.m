@@ -19,7 +19,12 @@
 */
 
 #import "AVPlaybackPrivate.h"
+#import <CoreMedia/CMSync.h>
+#include <math.h>
 #import <darling-stub-forwarding.h>
+
+// Seconds: about 30 years.
+#define MAX_HOST_TIME_WAIT 1.0e9
 
 @implementation AVPlayer
 
@@ -68,6 +73,7 @@
 - (float)rate { return [_player rate]; }
 - (void)setRate:(float)rate
 {
+    __atomic_add_fetch(&_player->rateRequests, 1, __ATOMIC_SEQ_CST);
     [self willChangeValueForKey:@"rate"];
     [self willChangeValueForKey:@"timeControlStatus"];
     [_player setRate:rate];
@@ -80,6 +86,41 @@
 {
     return [_player timeControlStatus] == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
         ? AVPlayerWaitingWhileEvaluatingBufferingRateReason : nil;
+}
+// The item is at itemTime (where it is now, if that is invalid) when the host clock reads hostClockTime
+// (at once, if that is invalid). A start whose host time has passed begins as far on as the time since,
+// and one whose host time is ahead waits for it. A rate change or an item replacement before then
+// replaces the start.
+// Possibly unlike macOS (not verified): there the new rate may show as soon as the call returns, with the
+// playhead anchored to the host time; here the player stands still at itemTime until then.
+- (void)setRate:(float)rate time:(CMTime)itemTime atHostTime:(CMTime)hostClockTime
+{
+    CFTimeInterval wait = 0;
+    if (CMTIME_IS_NUMERIC(hostClockTime))
+        wait = CMTimeGetSeconds(CMTimeSubtract(hostClockTime, CMClockGetTime(CMClockGetHostTimeClock())));
+    // A host time out of any sensible range (or not a number) is a year-scale wait at most, so that the
+    // conversions below stay in range.
+    if (isnan(wait))
+        wait = 0;
+    wait = fmax(-MAX_HOST_TIME_WAIT, fmin(MAX_HOST_TIME_WAIT, wait));
+    if (wait <= 0) {
+        CMTime start = CMTIME_IS_NUMERIC(itemTime) ? itemTime : [self currentTime];
+        if (wait < 0)
+            start = CMTimeAdd(start, CMTimeMakeWithSeconds(-wait * rate, 600000));
+        if (CMTIME_IS_NUMERIC(itemTime) || wait < 0)
+            [self seekToTime:start];
+        [self setRate:rate];
+        return;
+    }
+    // Waiting, the player stands still at itemTime.
+    [self setRate:0.0f];
+    if (CMTIME_IS_NUMERIC(itemTime))
+        [self seekToTime:itemTime];
+    uint32_t request = __atomic_load_n(&_player->rateRequests, __ATOMIC_SEQ_CST);
+    [_player _onMainAfter:(int64_t)(wait * NSEC_PER_SEC) block:^(AVPlayer *player) {
+        if (__atomic_load_n(&player->_player->rateRequests, __ATOMIC_SEQ_CST) == request)
+            [player setRate:rate];
+    }];
 }
 - (void)play { [self setRate:1.0f]; }
 - (void)pause { [self setRate:0.0f]; }
@@ -96,6 +137,7 @@
 
 - (void)replaceCurrentItemWithPlayerItem:(AVPlayerItem *)item
 {
+    __atomic_add_fetch(&_player->rateRequests, 1, __ATOMIC_SEQ_CST);
     [self willChangeValueForKey:@"currentItem"];
     [_player replaceItem:item];
     [self didChangeValueForKey:@"currentItem"];

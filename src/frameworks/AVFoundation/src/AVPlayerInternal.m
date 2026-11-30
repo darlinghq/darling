@@ -205,9 +205,14 @@ static void engineStarted(void *context)
 // go away while the block runs: its -dealloc waits for ownerLock.
 - (void)_onMain:(void (^)(AVPlayer *))block
 {
+    [self _onMainAfter:0 block:block];
+}
+
+- (void)_onMainAfter:(int64_t)nanoseconds block:(void (^)(AVPlayer *))block
+{
     void (^copy)(AVPlayer *) = [block copy];
     [self retain];
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, nanoseconds), dispatch_get_main_queue(), ^{
         pthread_mutex_lock(&ownerLock);
         if (player && !invalidated)
             copy(player);

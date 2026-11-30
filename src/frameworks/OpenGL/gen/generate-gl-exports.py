@@ -36,6 +36,43 @@ def split_param(text):
         return ty
     return text
 
+# The host library follows the AAPCS64 on arm64, where every argument passed on the stack takes an 8-byte slot. Code
+# compiled for the Apple arm64 ABI packs a 4-byte stack argument into 4 bytes, so the host would read the wrong words
+# for a function with more than 8 integer arguments (glCopyImageSubData has 15, glBlitFramebuffer 10). wrapgen
+# (src/libelfloader/wrapgen) repacks the stack arguments of four of them itself, glTexSubImage3D and
+# glCompressedTexSubImage3D with their EXT and ARB names, and those must keep the packed layout. For every other
+# function the integer arguments after the eighth are passed as 8-byte values, which both ABIs lay out the same way;
+# on x86-64 and i386 that is the layout of the argument already.
+WRAPGEN_REPACKS = {'glTexSubImage3D', 'glTexSubImage3DEXT', 'glCompressedTexSubImage3D', 'glCompressedTexSubImage3DARB'}
+FLOAT_TYPES = {'GLfloat', 'GLclampf', 'GLdouble', 'GLclampd'}
+WIDE_TYPES = {'GLint64', 'GLuint64', 'GLint64EXT', 'GLuint64EXT', 'GLintptr', 'GLsizeiptr', 'GLintptrARB', 'GLsizeiptrARB',
+              'GLsync', 'GLvdpauSurfaceNV'}
+UNSIGNED_TYPES = {'GLenum', 'GLuint', 'GLbitfield', 'GLubyte', 'GLushort', 'GLboolean', 'GLhandleARB', 'GLsizei_unsigned'}
+
+def host_signature(name, plist):
+    # returns (parameter types for the host function pointer, argument expressions)
+    types, args, used = [], [], 0
+    if name in WRAPGEN_REPACKS:
+        return list(plist), ['a%d' % k for k in range(len(plist))]
+    for k, ty in enumerate(plist):
+        base = ty.replace('const', '').strip()
+        if '*' in ty or base in WIDE_TYPES:
+            kind = 'ptr'
+        elif base in FLOAT_TYPES:
+            kind = 'fp'
+        else:
+            kind = 'int'
+        if kind == 'fp':
+            types.append(ty); args.append('a%d' % k)
+            continue
+        if kind == 'int' and used >= 8:
+            wide = 'unsigned long' if base in UNSIGNED_TYPES else 'long'
+            types.append(wide); args.append('(%s) a%d' % (wide, k))
+        else:
+            types.append(ty); args.append('a%d' % k)
+        used += 1
+    return types, args
+
 funcs = {}
 order = []
 # gl* functions OpenGL.c defines itself (it wraps the host's)
@@ -93,7 +130,8 @@ for i, n in enumerate(order):
         out.append('extern %s override_%s(%s);\n' % (ret, n, pdecl))
         call = 'override_%s(%s)' % (n, pnames)
     else:
-        call = '((%s (*)(%s)) GL_REAL(%d))(%s)' % (ret, ptypes, i, pnames)
+        htypes, hargs = host_signature(n, plist)
+        call = '((%s (*)(%s)) GL_REAL(%d))(%s)' % (ret, ', '.join(htypes) or 'void', i, ', '.join(hargs))
     out.append('%s %s(%s) {\n' % (ret, n, pdecl))
     out.append('    int acquired = 1;\n')
     out.append('    if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))\n')

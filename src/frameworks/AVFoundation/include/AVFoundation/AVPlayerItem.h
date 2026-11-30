@@ -26,6 +26,7 @@
 
 @class AVAsset;
 @class AVPlayerItemOutput;
+@class AVPlayerItemTrack;
 @class AVPlayerItemInternal;
 
 typedef NS_ENUM(NSInteger, AVPlayerItemStatus) {
@@ -54,7 +55,7 @@ extern NSString *const AVPlayerItemTimeJumpedNotification;
 @property (nonatomic, readonly) AVAsset *asset;
 @property (nonatomic, readonly) CMTime duration;
 @property (nonatomic, readonly) CGSize presentationSize;
-@property (nonatomic, readonly) NSArray *tracks;
+@property (nonatomic, readonly) NSArray<AVPlayerItemTrack *> *tracks;
 @property (nonatomic, readonly) NSArray<AVPlayerItemOutput *> *outputs;
 // How the audio is processed when the player plays at a rate other than 1. Spectral (the default) and
 // TimeDomain keep the pitch, Varispeed lets it follow the rate.

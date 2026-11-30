@@ -32,6 +32,7 @@
 #import <AVFoundation/AVPlayerItem.h>
 #import <AVFoundation/AVPlayerItemInternal.h>
 #import <AVFoundation/AVPlayerItemOutput.h>
+#import <AVFoundation/AVPlayerItemTrack.h>
 #import <AVFoundation/AVPlayerItemVideoOutput.h>
 #import <AVFoundation/AVPlayerItemVideoOutputInternal.h>
 #import <AVFoundation/AVPlayerLayer.h>
@@ -83,8 +84,14 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 - (void)_setStatus:(AVPlayerItemStatus)status error:(NSError *)error;
 @end
 
+@interface AVPlayerItemTrack (AVPlaybackPrivate)
+- (instancetype)_initWithAssetTrack:(AVAssetTrack *)assetTrack;
+@end
+
 @interface AVPlayerItemVideoOutput (AVPlaybackPrivate)
 - (void)_setItem:(AVPlayerItem *)item;
+// The buffer the output hands out for a decoded frame (retained); the frame counts as seen.
+- (CVPixelBufferRef)_copyOutputBufferForFrame:(CVPixelBufferRef)frame serial:(uint64_t)serial;
 @end
 
 @interface AVPlayer (AVPlaybackPrivate)
