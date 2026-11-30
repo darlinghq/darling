@@ -66,3 +66,18 @@ context stacks, a nil default, callable from any thread); the bridge reuses the 
 `UIGraphics.m` (notice in `LICENSE.Chameleon`), except its global stack. A NULL push and an
 unmatched pop raise `NSInvalidArgumentException`: a local rung 6 policy, not an observed
 Apple contract.
+
+## UIImage
+
+`UIImage` is an immutable value over a retained `CGImage`, with scale, orientation and an
+orientation-aware point size, and `UIImagePNGRepresentation` encodes through ImageIO.
+Specification: rung 3, Apple's `UIImage` documentation (the `CGImage` and
+`CGImage:scale:orientation:` initializers, `size`, `scale`, `imageOrientation`, `pngData`);
+BSD Chameleon `UIImage` and `UIImageRep` portions are reused with their notices. Rung 2: the
+tracked CoreGraphics and ImageIO sources and the Onyx2D PNG encoder.
+
+PNG output is bounded to up-oriented, straight-alpha, 8-bit RGBA with 32-bit big-endian
+pixels, because the existing encoder writes source bytes without unpremultiplying. Other
+layouts, and any orientation other than up, return nil. Finite positive scale, a known
+orientation and rejection of bare `init` are local rung 6 policies. Asset and file loading,
+pixel transforms and drawing are not implemented.
