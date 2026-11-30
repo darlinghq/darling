@@ -22,6 +22,8 @@
 #include <CoreVideo/CVPixelBuffer.h>
 #include <ImageIO/CGImageProperties.h>
 
+extern NSString *const kCIImageColorSpace;
+
 typedef int CIFormat;
 
 extern const CIFormat kCIFormatARGB8;
