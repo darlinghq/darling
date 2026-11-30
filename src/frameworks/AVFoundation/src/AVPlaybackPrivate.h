@@ -86,6 +86,8 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 
 @interface AVPlayerItemTrack (AVPlaybackPrivate)
 - (instancetype)_initWithAssetTrack:(AVAssetTrack *)assetTrack;
+// The item that owns the track; it clears this when it goes away.
+- (void)_setItem:(AVPlayerItem *)item;
 @end
 
 @interface AVPlayerItemVideoOutput (AVPlaybackPrivate)

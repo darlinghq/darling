@@ -50,6 +50,20 @@
 - (BOOL)isEnabled { return _playerItemTrack->enabled; }
 - (void)setEnabled:(BOOL)enabled { _playerItemTrack->enabled = enabled; }
 
+- (void)_setItem:(AVPlayerItem *)item { _playerItemTrack->item = item; }
+
+// Possibly unlike macOS (not verified there): the value is the asset track's nominal rate, not a measured
+// one, and it does not follow the playback rate; whether a disabled track reads 0 is not verified either.
+// A track that is not video has no frame rate, so it reads 0 as well.
+- (float)currentVideoFrameRate
+{
+    AVPlayerItem *item = _playerItemTrack->item;
+    AVPlayer *player = item ? [item _internal]->player : nil;
+    if (!_playerItemTrack->enabled || [player timeControlStatus] != AVPlayerTimeControlStatusPlaying)
+        return 0.0f;
+    return [_playerItemTrack->assetTrack nominalFrameRate];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

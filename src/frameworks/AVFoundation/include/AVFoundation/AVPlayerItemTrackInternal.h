@@ -20,12 +20,14 @@
 #include <Foundation/Foundation.h>
 
 @class AVAssetTrack;
+@class AVPlayerItem;
 
 // Private state of the public class of the same name without "Internal".
 @interface AVPlayerItemTrackInternal : NSObject {
 @public
     AVAssetTrack *assetTrack;
     BOOL enabled;
+    __unsafe_unretained AVPlayerItem *item; // the owner; not retained, it owns the track
 }
 
 @end

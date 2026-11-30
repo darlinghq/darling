@@ -54,6 +54,7 @@
 {
     for (AVPlayerItemOutput *output in [[_playerItem->outputs copy] autorelease])
         [self removeOutput:output];
+    [_playerItem->tracks makeObjectsPerformSelector:@selector(_setItem:) withObject:nil];
     [_playerItem->tracks release];
     [_playerItem->audioTimePitchAlgorithm release];
     [_playerItem release];
@@ -87,6 +88,7 @@
             NSMutableArray *itemTracks = [NSMutableArray array];
             for (AVAssetTrack *assetTrack in [_playerItem->asset tracks]) {
                 AVPlayerItemTrack *itemTrack = [[AVPlayerItemTrack alloc] _initWithAssetTrack:assetTrack];
+                [itemTrack _setItem:self];
                 [itemTracks addObject:itemTrack];
                 [itemTrack release];
             }
