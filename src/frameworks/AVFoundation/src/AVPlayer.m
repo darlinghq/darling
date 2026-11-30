@@ -19,6 +19,7 @@
 */
 
 #import "AVPlaybackPrivate.h"
+#import <CoreMedia/CMSync.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AVPlayer
@@ -68,6 +69,7 @@
 - (float)rate { return [_player rate]; }
 - (void)setRate:(float)rate
 {
+    _player->rateRequests++;
     [self willChangeValueForKey:@"rate"];
     [self willChangeValueForKey:@"timeControlStatus"];
     [_player setRate:rate];
@@ -80,6 +82,29 @@
 {
     return [_player timeControlStatus] == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
         ? AVPlayerWaitingWhileEvaluatingBufferingRateReason : nil;
+}
+// The item is at itemTime (where it is now, if that is invalid) when the host clock reads hostClockTime
+// (at once, if that is invalid or past). A rate change before then replaces the start.
+- (void)setRate:(float)rate time:(CMTime)itemTime atHostTime:(CMTime)hostClockTime
+{
+    CFTimeInterval wait = 0;
+    if (CMTIME_IS_NUMERIC(hostClockTime))
+        wait = CMTimeGetSeconds(CMTimeSubtract(hostClockTime, CMClockGetTime(CMClockGetHostTimeClock())));
+    if (wait <= 0) {
+        if (CMTIME_IS_NUMERIC(itemTime))
+            [self seekToTime:itemTime];
+        [self setRate:rate];
+        return;
+    }
+    // Waiting, the player stands still at itemTime.
+    [self setRate:0.0f];
+    if (CMTIME_IS_NUMERIC(itemTime))
+        [self seekToTime:itemTime];
+    uint64_t request = _player->rateRequests;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (_player->rateRequests == request)
+            [self setRate:rate];
+    });
 }
 - (void)play { [self setRate:1.0f]; }
 - (void)pause { [self setRate:0.0f]; }

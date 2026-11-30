@@ -57,6 +57,9 @@ struct AVPEEngine;
     NSMutableDictionary *seekHandlers;
     NSMutableArray *layers;
     NSMutableArray *observers;
+
+    // Counts the rate requests, so that one that waits for its host time can tell it was replaced.
+    uint64_t rateRequests;
 }
 
 @end

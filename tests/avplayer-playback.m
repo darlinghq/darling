@@ -2,7 +2,7 @@
 //
 // AVURLAsset / AVPlayerItem / AVPlayer / AVPlayerLayer playback through the documented AVFoundation
 // interfaces only (no QTKit): the asset's metadata, the first frame, accurate seeks, playing to the end
-// at the right speed, pausing, periodic time observers, the layer contents, and creating and releasing
+// at the right speed, pausing, starting at a host time, periodic time observers, the layer contents, and creating and releasing
 // players while they play.
 //
 // The video fixtures are tests/avplayer-fixtures/redblue-h264.{mp4,mkv,ts}: 64x48, 10 fps, 1.2 s of H.264
@@ -312,6 +312,54 @@ static void testPlayback(NSString *path)
 	double after = CMTimeGetSeconds([player currentTime]);
 	CHECK(after >= 0.8 && after < 1.2, "playing on from the seek target (at %g)", after);
 	[player pause];
+}
+
+// setRate:time:atHostTime: starts playback at an item time, at once when the host time is invalid or past
+// and at the host time when it is ahead. Without it an application that starts its playback this way
+// (as one that synchronizes the video with another clock does) never plays.
+static void testSetRateAtHostTime(NSString *path)
+{
+	AVPlayer *player = [AVPlayer playerWithURL:[NSURL fileURLWithPath:path]];
+	player.automaticallyWaitsToMinimizeStalling = NO;
+	CHECK(spin(3.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "the player becomes ready");
+
+	// An invalid host time starts at once, at the item time.
+	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.4, 600) atHostTime:kCMTimeInvalid];
+	CHECK([player rate] == 1.0f, "an invalid host time starts at once");
+	double t = CMTimeGetSeconds([player currentTime]);
+	CHECK(t >= 0.4 && t < 0.6, "the item time is where it starts (got %g)", t);
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(t > 0.6 && t < 1.0, "playing on from the item time (got %g)", t);
+	[player pause];
+
+	// An invalid item time starts from where the player is.
+	[player seekToTime:CMTimeMakeWithSeconds(0.2, 600)];
+	[player setRate:1.0f time:kCMTimeInvalid atHostTime:kCMTimeInvalid];
+	CHECK([player rate] == 1.0f, "an invalid item time keeps the position");
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(t >= 0.2 && t < 0.4, "the position is kept (got %g)", t);
+	[player pause];
+
+	// A host time ahead holds the start back: the item stands at its time until then, then plays.
+	[player seekToTime:kCMTimeZero];
+	CMTime now = CMClockGetTime(CMClockGetHostTimeClock());
+	[player setRate:1.0f time:CMTimeMakeWithSeconds(0.1, 600) atHostTime:CMTimeAdd(now, CMTimeMakeWithSeconds(0.6, 1000000000))];
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+	CHECK([player rate] == 0, "the player does not play before the host time");
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(fabs(t - 0.1) < 0.02, "the item waits at its time (got %g)", t);
+	CHECK(spin(2.0, ^BOOL { return [player rate] == 1.0f; }), "the player plays from the host time on");
+	t = CMTimeGetSeconds([player currentTime]);
+	CHECK(t >= 0.1 && t < 0.4, "playing from the item time (got %g)", t);
+	[player pause];
+
+	// A rate change before the host time replaces the start.
+	now = CMClockGetTime(CMClockGetHostTimeClock());
+	[player setRate:1.0f time:kCMTimeZero atHostTime:CMTimeAdd(now, CMTimeMakeWithSeconds(0.4, 1000000000))];
+	[player pause];
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.7]];
+	CHECK([player rate] == 0, "a pause before the host time cancels the start");
 }
 
 static void testLayer(NSString *path)
@@ -663,6 +711,7 @@ int main(int argc, char **argv)
 				testAsset(path);
 				testPlayerBasics(path);
 				testPlayback(path);
+				testSetRateAtHostTime(path);
 				testLayer(path);
 			}
 		}
