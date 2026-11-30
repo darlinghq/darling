@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,25 +17,326 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVAssetWriterInput.h>
-#import <darling-stub-forwarding.h>
+#import "AVAssetWriterPrivate.h"
+#import <AVFoundation/AVVideoSettings.h>
+#import <VideoToolbox/VideoToolbox.h>
+#import <CoreVideo/CoreVideo.h>
+#include <Block.h>
+#include <pthread.h>
 
-@implementation AVAssetWriterInput
+// The encoder holds frames back (look-ahead, frame threads) until it is flushed, so an input cannot wait for its
+// pending count to fall to decide whether it is ready for more media data. Past this many frames the append
+// flushes the encoder instead: the appending thread waits for the packets, which is the back pressure, and the
+// frames after the flush start a new GOP.
+#define MAX_PENDING_FRAMES 48
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer);
+
+@implementation AVAssetWriterInput {
+	AVMediaType _mediaType;
+	NSDictionary *_outputSettings;
+	AVAssetWriter *_writer; // the writer owns the inputs
+	pthread_mutex_t _lock;
+	BOOL _finished;
+	BOOL _shutDown;
+	int _pending; // frames inside the encoder
+	int _stream;
+	CMVideoCodecType _codecType;
+	int _width, _height;
+	VTCompressionSessionRef _session;
+	AVAWTrackFormat *_format;
+	dispatch_queue_t _requestQueue;
+	void (^_requestBlock)(void);
+	CGAffineTransform _transform;
+	BOOL _realTime;
+	CMTimeScale _mediaTimeScale;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
++ (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+{
+	return [[[self alloc] initWithMediaType:mediaType outputSettings:outputSettings] autorelease];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+{
+	self = [super init];
+	if (self == nil)
+		return nil;
+	_mediaType = [mediaType copy];
+	_outputSettings = [outputSettings copy];
+	_transform = CGAffineTransformIdentity;
+	_stream = -1;
+	pthread_mutex_init(&_lock, NULL);
+	if ([mediaType isEqualToString:AVMediaTypeVideo] && outputSettings != nil) {
+		NSString *codec = outputSettings[AVVideoCodecKey];
+		if ([codec isEqualToString:AVVideoCodecTypeHEVC])
+			_codecType = kCMVideoCodecType_HEVC;
+		else if ([codec isEqualToString:AVVideoCodecTypeH264])
+			_codecType = kCMVideoCodecType_H264;
+		_width = [outputSettings[AVVideoWidthKey] intValue];
+		_height = [outputSettings[AVVideoHeightKey] intValue];
+	}
+	return self;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (void)dealloc
+{
+	[self _shutDown];
+	[_mediaType release];
+	[_outputSettings release];
+	[_format release];
+	pthread_mutex_destroy(&_lock);
+	[super dealloc];
+}
+
+- (AVMediaType)mediaType { return _mediaType; }
+- (NSDictionary *)outputSettings { return _outputSettings; }
+- (BOOL)expectsMediaDataInRealTime { return _realTime; }
+- (void)setExpectsMediaDataInRealTime:(BOOL)realTime { _realTime = realTime; }
+- (CGAffineTransform)transform { return _transform; }
+- (void)setTransform:(CGAffineTransform)transform { _transform = transform; }
+- (CMTimeScale)mediaTimeScale { return _mediaTimeScale; }
+- (void)setMediaTimeScale:(CMTimeScale)scale { _mediaTimeScale = scale; }
+
+- (void)_setWriter:(AVAssetWriter *)writer { _writer = writer; }
+- (int)_stream { return _stream; }
+- (void)_setStream:(int)stream { _stream = stream; }
+- (int)_outputWidth { return _width; }
+- (int)_outputHeight { return _height; }
+
+- (BOOL)_hasFormat
+{
+	pthread_mutex_lock(&_lock);
+	BOOL has = _format != nil;
+	pthread_mutex_unlock(&_lock);
+	return has;
+}
+
+- (AVAWTrackFormat *)_format
+{
+	pthread_mutex_lock(&_lock);
+	AVAWTrackFormat *format = [[_format retain] autorelease];
+	pthread_mutex_unlock(&_lock);
+	return format;
+}
+
+- (BOOL)_isFinished
+{
+	pthread_mutex_lock(&_lock);
+	BOOL finished = _finished;
+	pthread_mutex_unlock(&_lock);
+	return finished;
+}
+
+- (BOOL)isReadyForMoreMediaData
+{
+	pthread_mutex_lock(&_lock);
+	BOOL ready = !_finished && !_shutDown;
+	pthread_mutex_unlock(&_lock);
+	return ready && [_writer status] == AVAssetWriterStatusWriting;
+}
+
+#pragma mark - Appending
+
+- (BOOL)appendSampleBuffer:(CMSampleBufferRef)sampleBuffer
+{
+	if ([_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
+		return NO;
+	if (![_mediaType isEqualToString:AVMediaTypeVideo]) {
+		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"AVAssetWriter writes video only")];
+		return NO;
+	}
+	CVImageBufferRef image = CMSampleBufferGetImageBuffer(sampleBuffer);
+	if (image != NULL)
+		return [self _appendPixelBuffer:image presentationTime:CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+			duration:CMSampleBufferGetDuration(sampleBuffer)];
+	return [self _passThrough:sampleBuffer];
+}
+
+- (BOOL)_appendPixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
+{
+	if ([_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
+		return NO;
+	if (_width <= 0 || _height <= 0 || _codecType == 0) {
+		[_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
+			@"The video input needs outputSettings with a supported codec (H.264 or HEVC) and a size to encode pixel buffers")];
+		return NO;
+	}
+	pthread_mutex_lock(&_lock);
+	if (_session == NULL) {
+		OSStatus status = [self _createSessionLocked];
+		if (status != noErr) {
+			pthread_mutex_unlock(&_lock);
+			[_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
+				[NSString stringWithFormat:@"Cannot create the video encoder (%d)", (int)status])];
+			return NO;
+		}
+	}
+	VTCompressionSessionRef session = (VTCompressionSessionRef)CFRetain(_session);
+	BOOL flush = ++_pending >= MAX_PENDING_FRAMES;
+	pthread_mutex_unlock(&_lock);
+	OSStatus status = VTCompressionSessionEncodeFrame(session, pixelBuffer, pts, duration, NULL, NULL, NULL);
+	if (status == noErr && flush)
+		status = VTCompressionSessionCompleteFrames(session, kCMTimeInvalid);
+	CFRelease(session);
+	if (status != noErr) {
+		pthread_mutex_lock(&_lock);
+		_pending--;
+		pthread_mutex_unlock(&_lock);
+		[_writer _failWithError:AVAWMakeError(AVAWErrorUnknown, [NSString stringWithFormat:@"The video encoder failed (%d)", (int)status])];
+		return NO;
+	}
+	return YES;
+}
+
+static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t value)
+{
+	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &value);
+	VTSessionSetProperty(session, key, number);
+	CFRelease(number);
+}
+
+- (OSStatus)_createSessionLocked
+{
+	VTCompressionSessionRef session = NULL;
+	OSStatus status = VTCompressionSessionCreate(NULL, _width, _height, _codecType, NULL, NULL, NULL, encoded, self, &session);
+	if (status != noErr)
+		return status;
+	NSDictionary *props = _outputSettings[AVVideoCompressionPropertiesKey];
+	if ([props[AVVideoAverageBitRateKey] respondsToSelector:@selector(longLongValue)])
+		setNumber(session, kVTCompressionPropertyKey_AverageBitRate, [props[AVVideoAverageBitRateKey] longLongValue]);
+	if ([props[AVVideoMaxKeyFrameIntervalKey] respondsToSelector:@selector(longLongValue)])
+		setNumber(session, kVTCompressionPropertyKey_MaxKeyFrameInterval, [props[AVVideoMaxKeyFrameIntervalKey] longLongValue]);
+	if (props[AVVideoAllowFrameReorderingKey] != nil)
+		VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering,
+			[props[AVVideoAllowFrameReorderingKey] boolValue] ? kCFBooleanTrue : kCFBooleanFalse);
+	VTCompressionSessionPrepareToEncodeFrames(session);
+	_session = session;
+	return noErr;
+}
+
+// Already compressed samples: the data and the format description go to the file as they are.
+- (BOOL)_passThrough:(CMSampleBufferRef)sampleBuffer
+{
+	CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sampleBuffer);
+	CMFormatDescriptionRef description = CMSampleBufferGetFormatDescription(sampleBuffer);
+	if (block == NULL || description == NULL || CMFormatDescriptionGetMediaType(description) != kCMMediaType_Video) {
+		[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The sample buffer has no compressed video data")];
+		return NO;
+	}
+	CMVideoCodecType type = CMFormatDescriptionGetMediaSubType(description);
+	if (type != kCMVideoCodecType_H264 && type != kCMVideoCodecType_HEVC) {
+		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"Only H.264 and HEVC samples can be written without encoding")];
+		return NO;
+	}
+	[self _produce:sampleBuffer];
+	return [_writer status] == AVAssetWriterStatusWriting;
+}
+
+// Converts a compressed sample buffer (from the encoder, or passed through) to a packet for the writer.
+- (void)_produce:(CMSampleBufferRef)sampleBuffer
+{
+	CMFormatDescriptionRef description = CMSampleBufferGetFormatDescription(sampleBuffer);
+	CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sampleBuffer);
+	size_t length = CMBlockBufferGetDataLength(block);
+	NSMutableData *data = [NSMutableData dataWithLength:length];
+	if (length == 0 || CMBlockBufferCopyDataBytes(block, 0, length, [data mutableBytes]) != noErr) {
+		[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The compressed sample has no data")];
+		return;
+	}
+	AVAWPacket *packet = [[[AVAWPacket alloc] init] autorelease];
+	packet.data = data;
+	packet.pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer);
+	packet.dts = CMSampleBufferGetDecodeTimeStamp(sampleBuffer);
+	if (CMTIME_IS_INVALID(packet.dts))
+		packet.dts = packet.pts;
+	packet.duration = CMSampleBufferGetDuration(sampleBuffer);
+	BOOL key = YES;
+	CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
+	if (attachments != NULL && CFArrayGetCount(attachments) > 0) {
+		CFDictionaryRef first = CFArrayGetValueAtIndex(attachments, 0);
+		CFTypeRef notSync = CFDictionaryGetValue(first, kCMSampleAttachmentKey_NotSync);
+		key = !(notSync != NULL && CFGetTypeID(notSync) == CFBooleanGetTypeID() && CFBooleanGetValue(notSync));
+	}
+	packet.keyFrame = key;
+
+	AVAWTrackFormat *format = nil;
+	pthread_mutex_lock(&_lock);
+	if (_format == nil) {
+		CMVideoCodecType type = CMFormatDescriptionGetMediaSubType(description);
+		CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(description);
+		CFDictionaryRef atoms = CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+		CFDataRef record = atoms ? CFDictionaryGetValue(atoms, type == kCMVideoCodecType_HEVC ? CFSTR("hvcC") : CFSTR("avcC")) : NULL;
+		if (record == NULL) {
+			pthread_mutex_unlock(&_lock);
+			[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The video format has no avcC or hvcC record")];
+			return;
+		}
+		format = [[[AVAWTrackFormat alloc] init] autorelease];
+		format.codec = type == kCMVideoCodecType_HEVC ? AVAWMuxHEVC : AVAWMuxH264;
+		format.width = size.width;
+		format.height = size.height;
+		format.timeScale = _mediaTimeScale > 0 ? _mediaTimeScale : MAX(packet.pts.timescale, 600);
+		format.extradata = [NSData dataWithBytes:CFDataGetBytePtr(record) length:CFDataGetLength(record)];
+		_format = [format retain];
+	} else {
+		format = _format;
+	}
+	pthread_mutex_unlock(&_lock);
+	[_writer _input:self didProduce:packet format:format];
+}
+
+static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer)
+{
+	[(AVAssetWriterInput *)refCon _encoded:sampleBuffer status:status];
+}
+
+- (void)_encoded:(CMSampleBufferRef)sampleBuffer status:(OSStatus)status
+{
+	@autoreleasepool {
+		if (status == noErr && sampleBuffer != NULL)
+			[self _produce:sampleBuffer];
+		else if (status != noErr)
+			[_writer _failWithError:AVAWMakeError(AVAWErrorUnknown, [NSString stringWithFormat:@"The video encoder failed (%d)", (int)status])];
+		pthread_mutex_lock(&_lock);
+		_pending--;
+		pthread_mutex_unlock(&_lock);
+	}
+}
+
+#pragma mark - Finishing
+
+- (void)markAsFinished
+{
+	pthread_mutex_lock(&_lock);
+	_finished = YES;
+	pthread_mutex_unlock(&_lock);
+	[_writer _inputDidFinish:self];
+}
+
+- (void)_drainEncoder
+{
+	pthread_mutex_lock(&_lock);
+	VTCompressionSessionRef session = _session ? (VTCompressionSessionRef)CFRetain(_session) : NULL;
+	pthread_mutex_unlock(&_lock);
+	if (session != NULL) {
+		VTCompressionSessionCompleteFrames(session, kCMTimeInvalid);
+		CFRelease(session);
+	}
+	[self _shutDown];
+}
+
+- (void)_shutDown
+{
+	pthread_mutex_lock(&_lock);
+	_shutDown = YES;
+	VTCompressionSessionRef session = _session;
+	_session = NULL;
+	pthread_mutex_unlock(&_lock);
+	if (session != NULL) {
+		VTCompressionSessionInvalidate(session);
+		CFRelease(session);
+	}
 }
 
 @end
