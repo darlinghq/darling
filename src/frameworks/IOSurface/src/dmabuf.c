@@ -37,10 +37,18 @@ extern struct elf_calls* _elfcalls;
 // memfd_create, fcntl and ioctl with Linux commands have no Darwin
 // counterpart, so they are called in the host C library, the way other
 // frameworks reach host libraries.
+//
+// fcntl, ioctl and open are variadic in the host C library, but they must not
+// be declared variadic here. On arm64 Darwin the arguments of a variadic call
+// that follow the named ones go on the stack, while the Linux (AAPCS64)
+// function reads them from registers, so it would see garbage. A call through
+// a prototype that names every argument passes it in a register on both. On
+// x86_64 and i386 the two conventions agree, so these calls are the same
+// there. Every call must pass exactly these arguments.
 static int (*host_memfd_create)(const char* name, unsigned int flags);
-static int (*host_fcntl)(int fd, int cmd, ...);
-static int (*host_ioctl)(int fd, unsigned long request, ...);
-static int (*host_open)(const char* path, int flags, ...);
+static int (*host_fcntl)(int fd, int cmd, unsigned long arg);
+static int (*host_ioctl)(int fd, unsigned long request, void* arg);
+static int (*host_open)(const char* path, int flags, unsigned int mode);
 
 // The udmabuf device, opened once per process.
 static int g_udmabuf = -1;
@@ -81,7 +89,7 @@ static void probe(void)
 		return;
 
 	// The host path: the device is not part of the prefix.
-	g_udmabuf = host_open("/dev/udmabuf", LINUX_O_RDWR | LINUX_O_CLOEXEC);
+	g_udmabuf = host_open("/dev/udmabuf", LINUX_O_RDWR | LINUX_O_CLOEXEC, 0);
 	g_available = g_udmabuf >= 0;
 }
 
