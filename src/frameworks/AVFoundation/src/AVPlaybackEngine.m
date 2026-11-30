@@ -825,6 +825,8 @@ static void video_reach_end(AVPEEngine *engine)
 	engine->videoEndSeen = true;
 }
 
+static PNode *queue_take(AVPEEngine *engine, PQueue *queue);
+
 static void *video_main(void *arg)
 {
 	AVPEEngine *engine = arg;
@@ -836,7 +838,7 @@ static void *video_main(void *arg)
 			if (engine->exiting)
 				break;
 			if (engine->videoQueue.head) {
-				node = pq_pop(&engine->videoQueue);
+				node = queue_take(engine, &engine->videoQueue);
 				break;
 			}
 			if (engine->demuxEOF && !engine->videoEndSeen) {
@@ -882,7 +884,7 @@ static OSStatus audio_input(AudioConverterRef converter, UInt32 *packets, AudioB
 		bool end = false;
 		PNode *node = NULL;
 		if (head && head->packet)
-			node = pq_pop(&engine->audioQueue);
+			node = queue_take(engine, &engine->audioQueue);
 		else if (!head)
 			end = engine->demuxEOF;
 		pthread_mutex_unlock(&engine->lock);
@@ -1358,7 +1360,7 @@ static void audio_discard_packets(AVPEEngine *engine)
 	// Without a working output the packets are only consumed, so that the demuxer does not block.
 	for (;;) {
 		pthread_mutex_lock(&engine->lock);
-		PNode *node = engine->audioQueue.head ? pq_pop(&engine->audioQueue) : NULL;
+		PNode *node = engine->audioQueue.head ? queue_take(engine, &engine->audioQueue) : NULL;
 		pthread_mutex_unlock(&engine->lock);
 		if (!node)
 			return;
@@ -1512,7 +1514,7 @@ static void *audio_main(void *arg)
 
 		if (markerNext) {
 			pthread_mutex_lock(&engine->lock);
-			PNode *node = engine->audioQueue.head && !engine->audioQueue.head->packet ? pq_pop(&engine->audioQueue) : NULL;
+			PNode *node = engine->audioQueue.head && !engine->audioQueue.head->packet ? queue_take(engine, &engine->audioQueue) : NULL;
 			pthread_mutex_unlock(&engine->lock);
 			if (node) {
 				audio_begin_seek(engine, node);
@@ -1561,6 +1563,18 @@ static bool queues_full_locked(AVPEEngine *engine)
 	if (audioFull && (!engine->hasVideo || engine->videoQueue.count > 0))
 		return true;
 	return false;
+}
+
+// Takes the first node of a queue, for a worker thread. Requires the lock. The demuxer waits while the
+// queues are full, and it is the workers taking packets that ends that: nothing else wakes it when audio
+// is not playing, so a worker that ends the wait has to say so.
+static PNode *queue_take(AVPEEngine *engine, PQueue *queue)
+{
+	bool wasFull = queues_full_locked(engine);
+	PNode *node = pq_pop(queue);
+	if (node && wasFull && !queues_full_locked(engine))
+		pthread_cond_broadcast(&engine->wake);
+	return node;
 }
 
 static void demux_seek(AVPEEngine *engine, int64_t targetUs)

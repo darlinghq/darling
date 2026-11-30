@@ -24,6 +24,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 static int failures;
@@ -314,6 +315,168 @@ static void testPlayback(NSString *path)
 	[player pause];
 }
 
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+static void putBE32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+
+// The offset of the first box of the given type in b[start, end), or SIZE_MAX.
+static size_t findBox(const uint8_t *b, size_t start, size_t end, const char *type)
+{
+	while (start + 8 <= end) {
+		uint32_t size = be32(b + start);
+		if (size < 8 || start + size > end)
+			return SIZE_MAX;
+		if (!memcmp(b + start + 4, type, 4))
+			return start;
+		start += size;
+	}
+	return SIZE_MAX;
+}
+
+typedef struct {
+	size_t offset, size; // in the source movie
+	size_t chunk;        // the offset of the track's stco entry, and so of the chunk this sample starts, if it does
+	size_t sizeEntry;    // the offset of the sample's entry in its track's stsz box
+	BOOL video, first;
+	size_t placed;       // in the copy
+} FillSample;
+
+static int compareSamples(const void *a, const void *b)
+{
+	size_t x = ((const FillSample *)a)->offset, y = ((const FillSample *)b)->offset;
+	return x < y ? -1 : x > y;
+}
+
+// A copy of a movie (32-bit chunk offsets, one mdat box, any number of tracks) whose every video sample
+// carries filler data: an H.264 filler NAL unit (type 12) of the given size, which decoders skip. Its
+// packets are large, like those of a high bitrate stream, and the picture is the same. The audio
+// samples, the interleaving and the moov box (but for the sample sizes and chunk offsets in it) are
+// unchanged.
+static NSString *makeFilledMovie(NSString *source, uint32_t filler, NSString *directory)
+{
+	NSData *movie = [NSData dataWithContentsOfFile:source];
+	const uint8_t *b = [movie bytes];
+	size_t n = [movie length];
+	size_t mdat = findBox(b, 0, n, "mdat"), moov = findBox(b, 0, n, "moov");
+	if (mdat == SIZE_MAX || moov == SIZE_MAX)
+		return nil;
+	size_t payload = mdat + 8, payloadEnd = mdat + be32(b + mdat);
+	if (payloadEnd > n)
+		return nil;
+
+	// Every sample of every track, in the order of the file.
+	NSMutableData *samples = [NSMutableData data];
+	for (size_t trak = moov + 8; (trak = findBox(b, trak, moov + be32(b + moov), "trak")) != SIZE_MAX; trak += be32(b + trak)) {
+		size_t mdia = findBox(b, trak + 8, trak + be32(b + trak), "mdia");
+		size_t hdlr = mdia == SIZE_MAX ? SIZE_MAX : findBox(b, mdia + 8, mdia + be32(b + mdia), "hdlr");
+		size_t minf = mdia == SIZE_MAX ? SIZE_MAX : findBox(b, mdia + 8, mdia + be32(b + mdia), "minf");
+		size_t stbl = minf == SIZE_MAX ? SIZE_MAX : findBox(b, minf + 8, minf + be32(b + minf), "stbl");
+		if (hdlr == SIZE_MAX || stbl == SIZE_MAX)
+			return nil;
+		size_t end = stbl + be32(b + stbl);
+		size_t stsz = findBox(b, stbl + 8, end, "stsz"), stsc = findBox(b, stbl + 8, end, "stsc"), stco = findBox(b, stbl + 8, end, "stco");
+		if (stsz == SIZE_MAX || stsc == SIZE_MAX || stco == SIZE_MAX || be32(b + stsz + 12) != 0)
+			return nil; // sample sizes in a table, chunk offsets in 32 bits
+		BOOL video = !memcmp(b + hdlr + 16, "vide", 4);
+		uint32_t count = be32(b + stsz + 16), chunks = be32(b + stco + 12), runs = be32(b + stsc + 12);
+		uint32_t sample = 0;
+		for (uint32_t c = 1; c <= chunks; c++) {
+			uint32_t perChunk = 0;
+			for (uint32_t r = 0; r < runs; r++)
+				if (be32(b + stsc + 16 + 12 * r) <= c)
+					perChunk = be32(b + stsc + 20 + 12 * r);
+			size_t offset = be32(b + stco + 12 + 4 * c);
+			for (uint32_t i = 0; i < perChunk && sample < count; i++, sample++) {
+				FillSample s = { offset, be32(b + stsz + 20 + 4 * sample), stco + 12 + 4 * c, stsz + 20 + 4 * sample, video, i == 0, 0 };
+				offset += s.size;
+				[samples appendBytes:&s length:sizeof s];
+			}
+		}
+		if (sample != count)
+			return nil;
+	}
+	FillSample *all = [samples mutableBytes];
+	size_t total = [samples length] / sizeof(FillSample);
+	qsort(all, total, sizeof(FillSample), compareSamples);
+	size_t position = payload;
+	for (size_t i = 0; i < total; i++) {
+		if (all[i].offset != position)
+			return nil; // the samples fill the mdat box
+		position += all[i].size;
+	}
+	if (position != payloadEnd)
+		return nil;
+
+	NSMutableData *out = [NSMutableData dataWithBytes:b length:payload];
+	for (size_t i = 0; i < total; i++) {
+		all[i].placed = [out length];
+		[out appendBytes:b + all[i].offset length:all[i].size];
+		if (!all[i].video)
+			continue;
+		uint8_t nal[5] = { 0, 0, 0, 0, 0x0c };
+		putBE32(nal, filler);
+		[out appendBytes:nal length:5];
+		NSMutableData *fill = [NSMutableData dataWithLength:filler - 2];
+		memset([fill mutableBytes], 0xff, filler - 2);
+		[out appendData:fill];
+		[out appendBytes:"\x80" length:1];
+	}
+	size_t grown = [out length] - payloadEnd;
+	[out appendBytes:b + payloadEnd length:n - payloadEnd];
+	uint8_t *o = [out mutableBytes];
+	putBE32(o + mdat, (uint32_t)(payloadEnd + grown - mdat));
+	for (size_t i = 0; i < total; i++) {
+		// The sample and chunk entries are in the boxes before or after the mdat box, which has moved the latter.
+		size_t entry = all[i].sizeEntry >= payloadEnd ? all[i].sizeEntry + grown : all[i].sizeEntry;
+		if (all[i].video)
+			putBE32(o + entry, be32(o + entry) + 4 + filler);
+		if (all[i].first) {
+			entry = all[i].chunk >= payloadEnd ? all[i].chunk + grown : all[i].chunk;
+			putBE32(o + entry, (uint32_t)all[i].placed);
+		}
+	}
+	NSString *path = [directory stringByAppendingPathComponent:[@"avplayer-filled-" stringByAppendingString:[source lastPathComponent]]];
+	return [out writeToFile:path atomically:NO] ? path : nil;
+}
+
+// The demuxer stops reading while the packets it has queued are more than the decoders hold back, and
+// reads on when they have taken some. A stream of large packets (a 5.6K camera movie has a megabyte
+// in ten frames) fills the queue in a few frames: playing and seeking it must go on from there, with and
+// without an audio track (audio taking its packets ends the wait as well).
+static void testLargePackets(NSString *path)
+{
+	NSString *filled = makeFilledMovie(path, 800 * 1024, NSTemporaryDirectory());
+	CHECK(filled != nil, "the movie of large packets is made");
+	if (!filled)
+		return;
+	AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:filled]];
+	AVPlayerItemVideoOutput *output = attachOutput(item);
+	AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+	CHECK(spin(3.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "the large-packet player becomes ready");
+	CHECK(fabs(CMTimeGetSeconds([item duration]) - 1.2) < 0.1, "the large-packet movie lasts as long");
+
+	__block BOOL ended = NO;
+	id token = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:item
+		queue:nil usingBlock:^(NSNotification *n) { ended = YES; }];
+	[player play];
+	CHECK(spin(6.0, ^BOOL { return ended; }), "a movie of large packets plays to the end");
+	[[NSNotificationCenter defaultCenter] removeObserver:token];
+
+	// A seek right after the start decodes from the first keyframe, more than the queue holds. With audio,
+	// whether the audio or the video thread is first to take its packets depends on the timing: several
+	// players make sure that each of them is tried.
+	for (int i = 0; i < 6; i++) {
+		item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:filled]];
+		output = attachOutput(item);
+		player = [AVPlayer playerWithPlayerItem:item];
+		CHECK(spin(3.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "the second large-packet player becomes ready");
+		BOOL finished = NO;
+		long pixel = seekAndLook(player, output, 0.9, &finished);
+		CHECK(isBlue(pixel) && finished, "a seek in a movie of large packets shows the frame (seek %d)", i);
+		if (!finished)
+			break;
+	}
+	[[NSFileManager defaultManager] removeItemAtPath:filled error:NULL];
+}
 static BOOL hostTimeProbeDeallocated;
 
 @interface HostTimeProbe : AVPlayer
@@ -767,6 +930,8 @@ int main(int argc, char **argv)
 				testAsset(path);
 				testPlayerBasics(path);
 				testPlayback(path);
+				if ([file isEqualToString:@"redblue-h264.mp4"] || [file isEqualToString:@"redblue-h264-aac.mp4"])
+					testLargePackets(path);
 				testSetRateAtHostTime(path);
 				testLayer(path);
 			}
