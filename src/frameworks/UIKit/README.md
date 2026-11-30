@@ -81,3 +81,14 @@ pixels, because the existing encoder writes source bytes without unpremultiplyin
 layouts, and any orientation other than up, return nil. Finite positive scale, a known
 orientation and rejection of bare `init` are local rung 6 policies. Asset and file loading,
 pixel transforms and drawing are not implemented.
+
+## Bitmap image contexts
+
+`UIGraphicsBeginImageContextWithOptions`, `UIGraphicsGetImageFromCurrentImageContext` and
+`UIGraphicsEndImageContext` sit on the context stack and `UIImage` above. Specification: rung 3,
+Apple's documentation of the three functions; bitmap creation, CTM and snapshot structure follow
+the BSD Chameleon `UIGraphics.m` (notice in `LICENSE.Chameleon`) without its global image stack
+or its main-screen scale fallback; rung 2, the tracked CoreGraphics bitmap context sources.
+Scale 0 maps to `[UIScreen mainScreen].scale`. Fractional pixel sizes round up, and ending an
+image context while another context is pushed above it raises: both are local rung 6 choices.
+A snapshot is host-order premultiplied ARGB, so `UIImagePNGRepresentation` of it returns nil.
