@@ -1583,12 +1583,9 @@ static PNode *queue_take(AVPEEngine *engine, PQueue *queue)
 	return node;
 }
 
-static void demux_seek(AVPEEngine *engine, int64_t targetUs)
+// Positions the demuxer on a keyframe of the stream at or before the target.
+static void media_seek_to_keyframe(AVPEMedia *media, int index, int64_t targetUs)
 {
-	AVPEMedia *media = engine->media;
-	int index = media->videoIndex >= 0 && engine->hasVideo ? media->videoIndex : media->audioIndex;
-	if (index < 0)
-		return;
 	const AVStream *stream = media->format->streams[index];
 	// Some demuxers (MPEG-TS) compare the target with the decode timestamps of the keyframes, which are
 	// earlier than the presentation timestamps when the stream has B-frames, and then land after the
@@ -1599,6 +1596,15 @@ static void demux_seek(AVPEEngine *engine, int64_t targetUs)
 	if (av_seek_frame(media->format, index, ts, AVSEEK_FLAG_BACKWARD) < 0)
 		av_seek_frame(media->format, index, stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time,
 			AVSEEK_FLAG_BACKWARD | AVSEEK_FLAG_ANY);
+}
+
+static void demux_seek(AVPEEngine *engine, int64_t targetUs)
+{
+	AVPEMedia *media = engine->media;
+	int index = media->videoIndex >= 0 && engine->hasVideo ? media->videoIndex : media->audioIndex;
+	if (index < 0)
+		return;
+	media_seek_to_keyframe(media, index, targetUs);
 }
 
 static void *demux_main(void *arg)
@@ -1937,6 +1943,14 @@ bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *out)
 	}
 	av_packet_free(&packet);
 	return found;
+}
+
+bool AVPEMediaSeek(AVPEMedia *media, int trackIndex, int64_t timeUs)
+{
+	if (trackIndex < 0 || trackIndex >= media->trackCount)
+		return false;
+	media_seek_to_keyframe(media, media->tracks[trackIndex].streamIndex, timeUs);
+	return true;
 }
 
 CFTypeRef AVPEMediaCopyFormatDescription(const AVPEMedia *media, int trackIndex)
