@@ -261,7 +261,7 @@
 - (const AVPETrackInfo *)_infoForOutput:(AVAssetReaderOutput *)output
 {
 	for (int i = 0; i < AVPEMediaTrackCount(_media); i++)
-		if (AVPEMediaTrack(_media, i)->trackID == [output _trackID])
+		if (AVPEMediaTrack(_media, i)->trackID == [self _fileTrackIDForOutput:output])
 			return AVPEMediaTrack(_media, i);
 	return NULL;
 }

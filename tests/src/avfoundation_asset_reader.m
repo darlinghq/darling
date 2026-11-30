@@ -140,7 +140,9 @@ int main(void)
 		CHECK(inRange == kFrames / 2);
 
 		// A composition of one piece of the file: the frames from 0.25 s to 0.75 s, delivered at 0 s to 0.5 s.
+		// An empty audio track comes first, so that the video track's ID in the composition differs from its ID in the file.
 		AVMutableComposition *composition = [AVMutableComposition composition];
+		[composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
 		CHECK([composition insertTimeRange:CMTimeRangeMake(CMTimeMake(kFrames / 4, kFps), CMTimeMake(kFrames / 2, kFps)) ofAsset:asset
 			atTime:kCMTimeZero error:&error]);
 		AVAssetTrack *compositionTrack = [[composition tracksWithMediaType:AVMediaTypeVideo] firstObject];
