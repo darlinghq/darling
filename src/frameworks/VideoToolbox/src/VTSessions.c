@@ -25,7 +25,9 @@
 #include <CoreVideo/CoreVideo.h>
 #include <Block.h>
 #include <dispatch/dispatch.h>
+#include <os/log.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
 #include <libavutil/imgutils.h>
@@ -110,6 +112,7 @@ struct OpaqueVTDecompressionSession {
 	pthread_mutex_t lock;
 	bool invalidated;
 	bool isRealTime;
+	atomic_flag reportedPlainBuffers;
 
 	CFMutableDictionaryRef customProperties;
 
@@ -470,6 +473,60 @@ static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t d
 	}
 }
 
+// Allocates the pixel buffer a decoded frame is written into, with its base address locked. The buffer is
+// IOSurface-backed, so that consumers such as Metal and OpenGL can use it without a copy. When the
+// IOSurface cannot be created or locked, the frame is not dropped: the buffer is plain memory instead, and
+// only a consumer that needs the IOSurface fails later (for Metal: kCVReturnPixelBufferNotMetalCompatible).
+// That is reported once per session, so that a stream of frames does not flood the log.
+static OSStatus create_locked_decode_buffer(
+	struct OpaqueVTDecompressionSession *session,
+	size_t width,
+	size_t height,
+	OSType pixelFormat,
+	CVPixelBufferRef *pixelBufferOut)
+{
+	CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(kCFAllocatorDefault, 1,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFDictionaryRef emptyDict = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFDictionarySetValue(attrs, kCVPixelBufferIOSurfacePropertiesKey, emptyDict);
+	CFRelease(emptyDict);
+
+	CVPixelBufferRef pixbuf = NULL;
+	CVReturn cvret = CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat, attrs, &pixbuf);
+	CFRelease(attrs);
+
+	const char *failure = NULL;
+	if (cvret != kCVReturnSuccess || pixbuf == NULL) {
+		failure = "creating";
+		pixbuf = NULL;
+	} else {
+		cvret = CVPixelBufferLockBaseAddress(pixbuf, 0);
+		if (cvret != kCVReturnSuccess) {
+			failure = "locking";
+			CFRelease(pixbuf);
+			pixbuf = NULL;
+		}
+	}
+
+	if (pixbuf == NULL) {
+		if (!atomic_flag_test_and_set(&session->reportedPlainBuffers))
+			os_log_error(OS_LOG_DEFAULT, "VideoToolbox: %{public}s an IOSurface-backed decode buffer failed (CVReturn %ld), decoding into plain memory buffers instead", failure, (long)cvret);
+
+		cvret = CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat, NULL, &pixbuf);
+		if (cvret != kCVReturnSuccess || pixbuf == NULL)
+			return kVTAllocationFailedErr;
+		cvret = CVPixelBufferLockBaseAddress(pixbuf, 0);
+		if (cvret != kCVReturnSuccess) {
+			CFRelease(pixbuf);
+			return kVTAllocationFailedErr;
+		}
+	}
+
+	*pixelBufferOut = pixbuf;
+	return noErr;
+}
+
 static OSStatus create_pixel_buffer_from_avframe(
 	struct OpaqueVTDecompressionSession *session,
 	AVFrame *frame,
@@ -487,28 +544,10 @@ static OSStatus create_pixel_buffer_from_avframe(
 	if (!frame_convertible(frame->format, pixelFormat))
 		return kVTVideoDecoderUnsupportedDataFormatErr;
 
-	CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(kCFAllocatorDefault, 1,
-		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	CFDictionaryRef emptyDict = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0,
-		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	CFDictionarySetValue(attrs, kCVPixelBufferIOSurfacePropertiesKey, emptyDict);
-	CFRelease(emptyDict);
-
 	CVPixelBufferRef pixbuf = NULL;
-	CVReturn cvret = CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat, attrs, &pixbuf);
-	CFRelease(attrs);
-
-	if (cvret != kCVReturnSuccess || pixbuf == NULL) {
-		cvret = CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat, NULL, &pixbuf);
-		if (cvret != kCVReturnSuccess || pixbuf == NULL)
-			return kVTAllocationFailedErr;
-	}
-
-	cvret = CVPixelBufferLockBaseAddress(pixbuf, 0);
-	if (cvret != kCVReturnSuccess) {
-		CFRelease(pixbuf);
-		return kVTAllocationFailedErr;
-	}
+	OSStatus allocStatus = create_locked_decode_buffer(session, width, height, pixelFormat, &pixbuf);
+	if (allocStatus != noErr)
+		return allocStatus;
 
 	if (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
 	    pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) {
@@ -1063,28 +1102,10 @@ OSStatus VTDecompressionSessionCopyBlackPixelBuffer(VTDecompressionSessionRef se
 	if (pixelFormat == 0)
 		pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
 
-	CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(kCFAllocatorDefault, 1,
-		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	CFDictionaryRef emptyDict = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0,
-		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	CFDictionarySetValue(attrs, kCVPixelBufferIOSurfacePropertiesKey, emptyDict);
-	CFRelease(emptyDict);
-
 	CVPixelBufferRef pixbuf = NULL;
-	CVReturn cvret = CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat, attrs, &pixbuf);
-	CFRelease(attrs);
-
-	if (cvret != kCVReturnSuccess || pixbuf == NULL) {
-		cvret = CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat, NULL, &pixbuf);
-		if (cvret != kCVReturnSuccess || pixbuf == NULL)
-			return kVTAllocationFailedErr;
-	}
-
-	cvret = CVPixelBufferLockBaseAddress(pixbuf, 0);
-	if (cvret != kCVReturnSuccess) {
-		CFRelease(pixbuf);
-		return kVTAllocationFailedErr;
-	}
+	OSStatus allocStatus = create_locked_decode_buffer(session, width, height, pixelFormat, &pixbuf);
+	if (allocStatus != noErr)
+		return allocStatus;
 
 	if (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) {
 		uint8_t *dstY = (uint8_t*)CVPixelBufferGetBaseAddressOfPlane(pixbuf, 0);
