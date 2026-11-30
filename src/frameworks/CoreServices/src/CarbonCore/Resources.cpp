@@ -903,6 +903,24 @@ void UpdateResFile(ResFileRefNum refNum)
 	it->second->save();
 }
 
+// A resource handle holds its data from the moment getHandle() makes it, so the only thing left to load is a handle
+// the caller emptied with EmptyHandle(); that one is refilled from the backing copy.
+void LoadResource(Handle res)
+{
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+
+	Resources::ResourceData* rd = findResourceDataByHandle(res);
+	if (!rd)
+		return; // g_lastError is resNotFound
+
+	if (!*res && !rd->dataBacking.empty())
+	{
+		SetHandleSize(res, rd->dataBacking.size());
+		memcpy(*res, rd->dataBacking.data(), rd->dataBacking.size());
+	}
+	g_lastError = noErr;
+}
+
 void DetachResource(Handle res)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
