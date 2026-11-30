@@ -24,7 +24,10 @@
 @class AVAssetWriterInput;
 
 // Appends CVPixelBuffers to a video input (the input encodes them, so its outputSettings are required).
-@interface AVAssetWriterInputPixelBufferAdaptor : NSObject
+@interface AVAssetWriterInputPixelBufferAdaptor : NSObject {
+@private
+	id _internal;
+}
 
 + (instancetype)assetWriterInputPixelBufferAdaptorWithAssetWriterInput:(AVAssetWriterInput *)input
 	sourcePixelBufferAttributes:(NSDictionary<NSString *, id> *)sourcePixelBufferAttributes;

@@ -27,7 +27,10 @@
 // (AVVideoAverageBitRateKey, AVVideoMaxKeyFrameIntervalKey, AVVideoAllowFrameReorderingKey); samples with an image
 // buffer are then encoded. With nil outputSettings, samples that are already compressed H.264 or HEVC are
 // written as they are.
-@interface AVAssetWriterInput : NSObject
+@interface AVAssetWriterInput : NSObject {
+@private
+	id _internal;
+}
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
 - (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;

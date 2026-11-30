@@ -32,7 +32,10 @@ typedef NS_ENUM(NSInteger, AVAssetReaderStatus) {
 };
 
 // Reads the samples of the tracks of a local media file, one AVAssetReaderTrackOutput per track.
-@interface AVAssetReader : NSObject
+@interface AVAssetReader : NSObject {
+@private
+	id _priv;
+}
 
 + (instancetype)assetReaderWithAsset:(AVAsset *)asset error:(NSError **)outError;
 - (instancetype)initWithAsset:(AVAsset *)asset error:(NSError **)outError;

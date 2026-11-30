@@ -21,7 +21,10 @@
 #import <CoreMedia/CoreMedia.h>
 #import <AVFoundation/AVMediaFormat.h>
 
-@interface AVAssetReaderOutput : NSObject
+@interface AVAssetReaderOutput : NSObject {
+@private
+	id _internal;
+}
 
 @property (nonatomic, readonly) AVMediaType mediaType;
 @property (nonatomic) BOOL alwaysCopiesSampleData;

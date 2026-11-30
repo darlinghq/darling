@@ -34,7 +34,10 @@ typedef NS_ENUM(NSInteger, AVAssetWriterStatus) {
 
 // Writes H.264 or HEVC video (encoded with VideoToolbox, or appended already compressed) into an MP4 or
 // QuickTime movie file. See AVAssetWriterInput for what an input accepts.
-@interface AVAssetWriter : NSObject
+@interface AVAssetWriter : NSObject {
+@private
+	id _internal;
+}
 
 + (instancetype)assetWriterWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError;
 - (instancetype)initWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError;

@@ -34,7 +34,11 @@
 
 static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer);
 
-@implementation AVAssetWriterInput {
+// The instance variables live in this object, reached through the one instance variable the class has on
+// macOS: the 32-bit Objective-C ABI does not allow them in the @implementation, and an application's
+// subclass expects the instance size of macOS.
+@interface _AVAssetWriterInputState : NSObject {
+@public
 	AVMediaType _mediaType;
 	NSDictionary *_outputSettings;
 	AVAssetWriter *_writer; // the writer owns the inputs
@@ -57,6 +61,13 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	CMTime _heldPTS, _heldDuration;
 	double _frameRate;
 }
+@end
+@implementation _AVAssetWriterInputState
+@end
+
+#define STATE(self_) ((_AVAssetWriterInputState *)(self_)->_internal)
+
+@implementation AVAssetWriterInput
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
 {
@@ -68,21 +79,22 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 	self = [super init];
 	if (self == nil)
 		return nil;
-	_mediaType = [mediaType copy];
-	_outputSettings = [outputSettings copy];
-	_transform = CGAffineTransformIdentity;
-	_stream = -1;
-	pthread_mutex_init(&_lock, NULL);
+	_internal = [[_AVAssetWriterInputState alloc] init];
+	STATE(self)->_mediaType = [mediaType copy];
+	STATE(self)->_outputSettings = [outputSettings copy];
+	STATE(self)->_transform = CGAffineTransformIdentity;
+	STATE(self)->_stream = -1;
+	pthread_mutex_init(&STATE(self)->_lock, NULL);
 	if ([mediaType isEqualToString:AVMediaTypeVideo] && outputSettings != nil) {
 		NSString *codec = outputSettings[AVVideoCodecKey];
 		if ([codec isEqualToString:AVVideoCodecTypeHEVC])
-			_codecType = kCMVideoCodecType_HEVC;
+			STATE(self)->_codecType = kCMVideoCodecType_HEVC;
 		else if ([codec isEqualToString:AVVideoCodecTypeH264])
-			_codecType = kCMVideoCodecType_H264;
-		_width = [outputSettings[AVVideoWidthKey] intValue];
-		_height = [outputSettings[AVVideoHeightKey] intValue];
-		long long frameBytes = MAX(1LL, (long long)_width * _height * 4);
-		_maxPending = (int)MAX(3LL, MIN((long long)MAX_PENDING_FRAMES, MAX_PENDING_BYTES / frameBytes));
+			STATE(self)->_codecType = kCMVideoCodecType_H264;
+		STATE(self)->_width = [outputSettings[AVVideoWidthKey] intValue];
+		STATE(self)->_height = [outputSettings[AVVideoHeightKey] intValue];
+		long long frameBytes = MAX(1LL, (long long)STATE(self)->_width * STATE(self)->_height * 4);
+		STATE(self)->_maxPending = (int)MAX(3LL, MIN((long long)MAX_PENDING_FRAMES, MAX_PENDING_BYTES / frameBytes));
 	}
 	return self;
 }
@@ -90,74 +102,75 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 - (void)dealloc
 {
 	[self _shutDown];
-	CVPixelBufferRelease(_held);
-	[_mediaType release];
-	[_outputSettings release];
-	[_format release];
-	pthread_mutex_destroy(&_lock);
+	CVPixelBufferRelease(STATE(self)->_held);
+	[STATE(self)->_mediaType release];
+	[STATE(self)->_outputSettings release];
+	[STATE(self)->_format release];
+	pthread_mutex_destroy(&STATE(self)->_lock);
+	[_internal release];
 	[super dealloc];
 }
 
-- (AVMediaType)mediaType { return _mediaType; }
-- (NSDictionary *)outputSettings { return _outputSettings; }
-- (BOOL)expectsMediaDataInRealTime { return _realTime; }
-- (void)setExpectsMediaDataInRealTime:(BOOL)realTime { _realTime = realTime; }
-- (CGAffineTransform)transform { return _transform; }
-- (void)setTransform:(CGAffineTransform)transform { _transform = transform; }
-- (CMTimeScale)mediaTimeScale { return _mediaTimeScale; }
-- (void)setMediaTimeScale:(CMTimeScale)scale { _mediaTimeScale = scale; }
+- (AVMediaType)mediaType { return STATE(self)->_mediaType; }
+- (NSDictionary *)outputSettings { return STATE(self)->_outputSettings; }
+- (BOOL)expectsMediaDataInRealTime { return STATE(self)->_realTime; }
+- (void)setExpectsMediaDataInRealTime:(BOOL)realTime { STATE(self)->_realTime = realTime; }
+- (CGAffineTransform)transform { return STATE(self)->_transform; }
+- (void)setTransform:(CGAffineTransform)transform { STATE(self)->_transform = transform; }
+- (CMTimeScale)mediaTimeScale { return STATE(self)->_mediaTimeScale; }
+- (void)setMediaTimeScale:(CMTimeScale)scale { STATE(self)->_mediaTimeScale = scale; }
 
-- (void)_setWriter:(AVAssetWriter *)writer { _writer = writer; }
-- (int)_stream { return _stream; }
-- (void)_setStream:(int)stream { _stream = stream; }
-- (int)_outputWidth { return _width; }
-- (int)_outputHeight { return _height; }
+- (void)_setWriter:(AVAssetWriter *)writer { STATE(self)->_writer = writer; }
+- (int)_stream { return STATE(self)->_stream; }
+- (void)_setStream:(int)stream { STATE(self)->_stream = stream; }
+- (int)_outputWidth { return STATE(self)->_width; }
+- (int)_outputHeight { return STATE(self)->_height; }
 
 - (BOOL)_hasFormat
 {
-	pthread_mutex_lock(&_lock);
-	BOOL has = _format != nil;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	BOOL has = STATE(self)->_format != nil;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return has;
 }
 
 - (AVAWTrackFormat *)_format
 {
-	pthread_mutex_lock(&_lock);
-	AVAWTrackFormat *format = [[_format retain] autorelease];
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	AVAWTrackFormat *format = [[STATE(self)->_format retain] autorelease];
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return format;
 }
 
 - (BOOL)_isFinished
 {
-	pthread_mutex_lock(&_lock);
-	BOOL finished = _finished;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	BOOL finished = STATE(self)->_finished;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	return finished;
 }
 
 - (BOOL)isReadyForMoreMediaData
 {
-	pthread_mutex_lock(&_lock);
-	BOOL ready = !_finished && !_shutDown;
-	pthread_mutex_unlock(&_lock);
-	return ready && [_writer status] == AVAssetWriterStatusWriting;
+	pthread_mutex_lock(&STATE(self)->_lock);
+	BOOL ready = !STATE(self)->_finished && !STATE(self)->_shutDown;
+	pthread_mutex_unlock(&STATE(self)->_lock);
+	return ready && [STATE(self)->_writer status] == AVAssetWriterStatusWriting;
 }
 
 #pragma mark - Media data requests
 
 - (void)requestMediaDataWhenReadyOnQueue:(dispatch_queue_t)queue usingBlock:(void (^)(void))block
 {
-	pthread_mutex_lock(&_lock);
-	if (_requestBlock != NULL) {
-		pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_requestBlock != NULL) {
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		[NSException raise:NSInternalInconsistencyException format:@"-requestMediaDataWhenReadyOnQueue:usingBlock: can only be called once"];
 	}
-	_requestQueue = queue;
+	STATE(self)->_requestQueue = queue;
 	dispatch_retain(queue);
-	_requestBlock = Block_copy(block);
-	pthread_mutex_unlock(&_lock);
+	STATE(self)->_requestBlock = Block_copy(block);
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	[self retain]; // the pump holds the input until the input is finished
 	[self _pump];
 }
@@ -165,16 +178,16 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 // Calls the client's block on its queue while the input is ready, and polls for readiness otherwise.
 - (void)_pump
 {
-	pthread_mutex_lock(&_lock);
-	dispatch_queue_t queue = _requestQueue;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	dispatch_queue_t queue = STATE(self)->_requestQueue;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	if (queue == NULL)
 		return;
 	dispatch_async(queue, ^{
-		pthread_mutex_lock(&_lock);
-		BOOL done = _finished || _shutDown;
-		void (^block)(void) = done ? NULL : Block_copy(_requestBlock);
-		pthread_mutex_unlock(&_lock);
+		pthread_mutex_lock(&STATE(self)->_lock);
+		BOOL done = STATE(self)->_finished || STATE(self)->_shutDown;
+		void (^block)(void) = done ? NULL : Block_copy(STATE(self)->_requestBlock);
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		if (done) {
 			[self _releaseRequest];
 			return;
@@ -188,12 +201,12 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (void)_releaseRequest
 {
-	pthread_mutex_lock(&_lock);
-	void (^block)(void) = _requestBlock;
-	dispatch_queue_t queue = _requestQueue;
-	_requestBlock = NULL;
-	_requestQueue = NULL;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	void (^block)(void) = STATE(self)->_requestBlock;
+	dispatch_queue_t queue = STATE(self)->_requestQueue;
+	STATE(self)->_requestBlock = NULL;
+	STATE(self)->_requestQueue = NULL;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	if (block != NULL) {
 		Block_release(block);
 		dispatch_release(queue);
@@ -205,12 +218,12 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (BOOL)appendSampleBuffer:(CMSampleBufferRef)sampleBuffer
 {
-	if ([_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
+	if ([STATE(self)->_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
 		return NO;
-	if ([_mediaType isEqualToString:AVMediaTypeAudio])
+	if ([STATE(self)->_mediaType isEqualToString:AVMediaTypeAudio])
 		return [self _passThroughAudio:sampleBuffer];
-	if (![_mediaType isEqualToString:AVMediaTypeVideo]) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"AVAssetWriter writes video and audio only")];
+	if (![STATE(self)->_mediaType isEqualToString:AVMediaTypeVideo]) {
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"AVAssetWriter writes video and audio only")];
 		return NO;
 	}
 	CVImageBufferRef image = CMSampleBufferGetImageBuffer(sampleBuffer);
@@ -222,31 +235,31 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (BOOL)_appendPixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
 {
-	if ([_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
+	if ([STATE(self)->_writer status] != AVAssetWriterStatusWriting || [self _isFinished])
 		return NO;
-	if (_width <= 0 || _height <= 0 || _codecType == 0) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
+	if (STATE(self)->_width <= 0 || STATE(self)->_height <= 0 || STATE(self)->_codecType == 0) {
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
 			@"The video input needs outputSettings with a supported codec (H.264 or HEVC) and a size to encode pixel buffers")];
 		return NO;
 	}
 	// The encoder needs the frame rate for its rate control, which the settings do not give: the first frame waits for
 	// the second, whose time says it.
-	pthread_mutex_lock(&_lock);
-	if (_session == NULL && _held == NULL) {
-		_held = CVPixelBufferRetain(pixelBuffer);
-		_heldPTS = pts;
-		_heldDuration = duration;
-		pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_session == NULL && STATE(self)->_held == NULL) {
+		STATE(self)->_held = CVPixelBufferRetain(pixelBuffer);
+		STATE(self)->_heldPTS = pts;
+		STATE(self)->_heldDuration = duration;
+		pthread_mutex_unlock(&STATE(self)->_lock);
 		return YES;
 	}
-	CVPixelBufferRef held = _held;
-	CMTime heldPTS = _heldPTS, heldDuration = _heldDuration;
-	_held = NULL;
+	CVPixelBufferRef held = STATE(self)->_held;
+	CMTime heldPTS = STATE(self)->_heldPTS, heldDuration = STATE(self)->_heldDuration;
+	STATE(self)->_held = NULL;
 	if (held != NULL) {
 		CMTime step = CMTimeSubtract(pts, heldPTS);
-		_frameRate = CMTIME_IS_NUMERIC(step) && step.value > 0 ? (double)step.timescale / (double)step.value : 0;
+		STATE(self)->_frameRate = CMTIME_IS_NUMERIC(step) && step.value > 0 ? (double)step.timescale / (double)step.value : 0;
 	}
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	if (held != NULL) {
 		BOOL ok = [self _encodePixelBuffer:held presentationTime:heldPTS duration:heldDuration];
 		CVPixelBufferRelease(held);
@@ -258,28 +271,28 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (BOOL)_encodePixelBuffer:(CVPixelBufferRef)pixelBuffer presentationTime:(CMTime)pts duration:(CMTime)duration
 {
-	pthread_mutex_lock(&_lock);
-	if (_session == NULL) {
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_session == NULL) {
 		OSStatus status = [self _createSessionLocked];
 		if (status != noErr) {
-			pthread_mutex_unlock(&_lock);
-			[_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
+			pthread_mutex_unlock(&STATE(self)->_lock);
+			[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorEncoderNotFound,
 				[NSString stringWithFormat:@"Cannot create the video encoder (%d)", (int)status])];
 			return NO;
 		}
 	}
-	VTCompressionSessionRef session = (VTCompressionSessionRef)CFRetain(_session);
-	BOOL flush = ++_pending >= _maxPending;
-	pthread_mutex_unlock(&_lock);
+	VTCompressionSessionRef session = (VTCompressionSessionRef)CFRetain(STATE(self)->_session);
+	BOOL flush = ++STATE(self)->_pending >= STATE(self)->_maxPending;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	OSStatus status = VTCompressionSessionEncodeFrame(session, pixelBuffer, pts, duration, NULL, NULL, NULL);
 	if (status == noErr && flush)
 		status = VTCompressionSessionCompleteFrames(session, kCMTimeInvalid);
 	CFRelease(session);
 	if (status != noErr) {
-		pthread_mutex_lock(&_lock);
-		_pending--;
-		pthread_mutex_unlock(&_lock);
-		[_writer _failWithError:AVAWMakeError(AVAWErrorUnknown, [NSString stringWithFormat:@"The video encoder failed (%d)", (int)status])];
+		pthread_mutex_lock(&STATE(self)->_lock);
+		STATE(self)->_pending--;
+		pthread_mutex_unlock(&STATE(self)->_lock);
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorUnknown, [NSString stringWithFormat:@"The video encoder failed (%d)", (int)status])];
 		return NO;
 	}
 	return YES;
@@ -295,10 +308,10 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 - (OSStatus)_createSessionLocked
 {
 	VTCompressionSessionRef session = NULL;
-	OSStatus status = VTCompressionSessionCreate(NULL, _width, _height, _codecType, NULL, NULL, NULL, encoded, self, &session);
+	OSStatus status = VTCompressionSessionCreate(NULL, STATE(self)->_width, STATE(self)->_height, STATE(self)->_codecType, NULL, NULL, NULL, encoded, self, &session);
 	if (status != noErr)
 		return status;
-	NSDictionary *props = _outputSettings[AVVideoCompressionPropertiesKey];
+	NSDictionary *props = STATE(self)->_outputSettings[AVVideoCompressionPropertiesKey];
 	if ([props[AVVideoAverageBitRateKey] respondsToSelector:@selector(longLongValue)])
 		setNumber(session, kVTCompressionPropertyKey_AverageBitRate, [props[AVVideoAverageBitRateKey] longLongValue]);
 	if ([props[AVVideoMaxKeyFrameIntervalKey] respondsToSelector:@selector(longLongValue)])
@@ -306,13 +319,13 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 	if (props[AVVideoAllowFrameReorderingKey] != nil)
 		VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering,
 			[props[AVVideoAllowFrameReorderingKey] boolValue] ? kCFBooleanTrue : kCFBooleanFalse);
-	if (_frameRate > 0) {
-		CFNumberRef rate = CFNumberCreate(NULL, kCFNumberDoubleType, &_frameRate);
+	if (STATE(self)->_frameRate > 0) {
+		CFNumberRef rate = CFNumberCreate(NULL, kCFNumberDoubleType, &STATE(self)->_frameRate);
 		VTSessionSetProperty(session, kVTCompressionPropertyKey_ExpectedFrameRate, rate);
 		CFRelease(rate);
 	}
 	VTCompressionSessionPrepareToEncodeFrames(session);
-	_session = session;
+	STATE(self)->_session = session;
 	return noErr;
 }
 
@@ -322,16 +335,16 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 	CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sampleBuffer);
 	CMFormatDescriptionRef description = CMSampleBufferGetFormatDescription(sampleBuffer);
 	if (block == NULL || description == NULL || CMFormatDescriptionGetMediaType(description) != kCMMediaType_Video) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The sample buffer has no compressed video data")];
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The sample buffer has no compressed video data")];
 		return NO;
 	}
 	CMVideoCodecType type = CMFormatDescriptionGetMediaSubType(description);
 	if (type != kCMVideoCodecType_H264 && type != kCMVideoCodecType_HEVC) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"Only H.264 and HEVC samples can be written without encoding")];
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported, @"Only H.264 and HEVC samples can be written without encoding")];
 		return NO;
 	}
 	[self _produce:sampleBuffer];
-	return [_writer status] == AVAssetWriterStatusWriting;
+	return [STATE(self)->_writer status] == AVAssetWriterStatusWriting;
 }
 
 // The AudioSpecificConfig inside the ES descriptor that is the magic cookie of AAC audio.
@@ -364,14 +377,14 @@ static NSData *audioSpecificConfig(CMAudioFormatDescriptionRef description)
 {
 	CMAudioFormatDescriptionRef description = (CMAudioFormatDescriptionRef)CMSampleBufferGetFormatDescription(sampleBuffer);
 	const AudioStreamBasicDescription *asbd = description ? CMAudioFormatDescriptionGetStreamBasicDescription(description) : NULL;
-	if (_outputSettings != nil || CMSampleBufferGetDataBuffer(sampleBuffer) == NULL || asbd == NULL ||
+	if (STATE(self)->_outputSettings != nil || CMSampleBufferGetDataBuffer(sampleBuffer) == NULL || asbd == NULL ||
 	    asbd->mFormatID != kAudioFormatMPEG4AAC || audioSpecificConfig(description) == nil) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported,
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorOperationNotSupported,
 			@"Audio inputs take compressed AAC samples without output settings; encoding audio is not implemented")];
 		return NO;
 	}
 	[self _produce:sampleBuffer];
-	return [_writer status] == AVAssetWriterStatusWriting;
+	return [STATE(self)->_writer status] == AVAssetWriterStatusWriting;
 }
 
 // Converts a compressed sample buffer (from the encoder, or passed through) to a packet for the writer.
@@ -382,7 +395,7 @@ static NSData *audioSpecificConfig(CMAudioFormatDescriptionRef description)
 	size_t length = CMBlockBufferGetDataLength(block);
 	NSMutableData *data = [NSMutableData dataWithLength:length];
 	if (length == 0 || CMBlockBufferCopyDataBytes(block, 0, length, [data mutableBytes]) != noErr) {
-		[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The compressed sample has no data")];
+		[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The compressed sample has no data")];
 		return;
 	}
 	AVAWPacket *packet = [[[AVAWPacket alloc] init] autorelease];
@@ -402,10 +415,10 @@ static NSData *audioSpecificConfig(CMAudioFormatDescriptionRef description)
 	packet.keyFrame = key;
 
 	AVAWTrackFormat *format = nil;
-	pthread_mutex_lock(&_lock);
-	if (_format == nil) {
+	pthread_mutex_lock(&STATE(self)->_lock);
+	if (STATE(self)->_format == nil) {
 		format = [[[AVAWTrackFormat alloc] init] autorelease];
-		if ([_mediaType isEqualToString:AVMediaTypeAudio]) {
+		if ([STATE(self)->_mediaType isEqualToString:AVMediaTypeAudio]) {
 			const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription((CMAudioFormatDescriptionRef)description);
 			format.audio = YES;
 			format.codec = AVAWMuxAAC;
@@ -419,22 +432,22 @@ static NSData *audioSpecificConfig(CMAudioFormatDescriptionRef description)
 			CFDictionaryRef atoms = CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
 			CFDataRef record = atoms ? CFDictionaryGetValue(atoms, type == kCMVideoCodecType_HEVC ? CFSTR("hvcC") : CFSTR("avcC")) : NULL;
 			if (record == NULL) {
-				pthread_mutex_unlock(&_lock);
-				[_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The video format has no avcC or hvcC record")];
+				pthread_mutex_unlock(&STATE(self)->_lock);
+				[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorInvalidSourceMedia, @"The video format has no avcC or hvcC record")];
 				return;
 			}
 			format.codec = type == kCMVideoCodecType_HEVC ? AVAWMuxHEVC : AVAWMuxH264;
 			format.width = size.width;
 			format.height = size.height;
-			format.timeScale = _mediaTimeScale > 0 ? _mediaTimeScale : MAX(packet.pts.timescale, 600);
+			format.timeScale = STATE(self)->_mediaTimeScale > 0 ? STATE(self)->_mediaTimeScale : MAX(packet.pts.timescale, 600);
 			format.extradata = [NSData dataWithBytes:CFDataGetBytePtr(record) length:CFDataGetLength(record)];
 		}
-		_format = [format retain];
+		STATE(self)->_format = [format retain];
 	} else {
-		format = _format;
+		format = STATE(self)->_format;
 	}
-	pthread_mutex_unlock(&_lock);
-	[_writer _input:self didProduce:packet format:format];
+	pthread_mutex_unlock(&STATE(self)->_lock);
+	[STATE(self)->_writer _input:self didProduce:packet format:format];
 }
 
 static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer)
@@ -448,10 +461,10 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 		if (status == noErr && sampleBuffer != NULL)
 			[self _produce:sampleBuffer];
 		else if (status != noErr)
-			[_writer _failWithError:AVAWMakeError(AVAWErrorUnknown, [NSString stringWithFormat:@"The video encoder failed (%d)", (int)status])];
-		pthread_mutex_lock(&_lock);
-		_pending--;
-		pthread_mutex_unlock(&_lock);
+			[STATE(self)->_writer _failWithError:AVAWMakeError(AVAWErrorUnknown, [NSString stringWithFormat:@"The video encoder failed (%d)", (int)status])];
+		pthread_mutex_lock(&STATE(self)->_lock);
+		STATE(self)->_pending--;
+		pthread_mutex_unlock(&STATE(self)->_lock);
 	}
 }
 
@@ -459,25 +472,25 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (void)markAsFinished
 {
-	pthread_mutex_lock(&_lock);
-	_finished = YES;
-	pthread_mutex_unlock(&_lock);
-	[_writer _inputDidFinish:self];
+	pthread_mutex_lock(&STATE(self)->_lock);
+	STATE(self)->_finished = YES;
+	pthread_mutex_unlock(&STATE(self)->_lock);
+	[STATE(self)->_writer _inputDidFinish:self];
 }
 
 - (void)_drainEncoder
 {
-	pthread_mutex_lock(&_lock);
-	CVPixelBufferRef held = _held;
-	_held = NULL;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	CVPixelBufferRef held = STATE(self)->_held;
+	STATE(self)->_held = NULL;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	if (held != NULL) { // a single frame: there is no frame rate to learn
-		[self _encodePixelBuffer:held presentationTime:_heldPTS duration:_heldDuration];
+		[self _encodePixelBuffer:held presentationTime:STATE(self)->_heldPTS duration:STATE(self)->_heldDuration];
 		CVPixelBufferRelease(held);
 	}
-	pthread_mutex_lock(&_lock);
-	VTCompressionSessionRef session = _session ? (VTCompressionSessionRef)CFRetain(_session) : NULL;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	VTCompressionSessionRef session = STATE(self)->_session ? (VTCompressionSessionRef)CFRetain(STATE(self)->_session) : NULL;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	if (session != NULL) {
 		VTCompressionSessionCompleteFrames(session, kCMTimeInvalid);
 		CFRelease(session);
@@ -487,11 +500,11 @@ static void encoded(void *refCon, void *sourceFrameRefCon, OSStatus status, VTEn
 
 - (void)_shutDown
 {
-	pthread_mutex_lock(&_lock);
-	_shutDown = YES;
-	VTCompressionSessionRef session = _session;
-	_session = NULL;
-	pthread_mutex_unlock(&_lock);
+	pthread_mutex_lock(&STATE(self)->_lock);
+	STATE(self)->_shutDown = YES;
+	VTCompressionSessionRef session = STATE(self)->_session;
+	STATE(self)->_session = NULL;
+	pthread_mutex_unlock(&STATE(self)->_lock);
 	if (session != NULL) {
 		VTCompressionSessionInvalidate(session);
 		CFRelease(session);

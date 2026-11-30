@@ -19,20 +19,45 @@
 
 #import "AVAssetReaderPrivate.h"
 
-@implementation AVAssetReaderOutput {
+// The instance variables live in this object, reached through the one instance variable the class has on
+// macOS: the 32-bit Objective-C ABI does not allow them in the @implementation, and an application's
+// subclass expects the instance size of macOS.
+@interface _AVAssetReaderOutputState : NSObject {
+@public
 	AVAssetReader *_reader; // the reader owns its outputs
 	BOOL _alwaysCopies;
 }
+@end
+@implementation _AVAssetReaderOutputState
+@end
+
+#define STATE(self_) ((_AVAssetReaderOutputState *)(self_)->_internal)
+
+@implementation AVAssetReaderOutput
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self != nil)
+		_internal = [[_AVAssetReaderOutputState alloc] init];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_internal release];
+	[super dealloc];
+}
 
 - (AVMediaType)mediaType { return nil; }
-- (BOOL)alwaysCopiesSampleData { return _alwaysCopies; }
-- (void)setAlwaysCopiesSampleData:(BOOL)copies { _alwaysCopies = copies; }
+- (BOOL)alwaysCopiesSampleData { return STATE(self)->_alwaysCopies; }
+- (void)setAlwaysCopiesSampleData:(BOOL)copies { STATE(self)->_alwaysCopies = copies; }
 - (BOOL)supportsRandomAccess { return NO; }
 - (void)markConfigurationAsFinal {}
 - (CMSampleBufferRef)copyNextSampleBuffer { return NULL; }
 
-- (void)_setReader:(AVAssetReader *)reader { _reader = reader; }
-- (AVAssetReader *)_reader { return _reader; }
+- (void)_setReader:(AVAssetReader *)reader { STATE(self)->_reader = reader; }
+- (AVAssetReader *)_reader { return STATE(self)->_reader; }
 - (CMPersistentTrackID)_trackID { return kCMPersistentTrackID_Invalid; }
 
 @end
