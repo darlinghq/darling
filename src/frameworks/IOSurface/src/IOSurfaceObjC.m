@@ -1924,6 +1924,10 @@ bool _IOSurfaceIsShared(IOSurfaceRef buffer)
 	ImplData* data = (ImplData*) ((IOSurface*) buffer)->_impl;
 	if (data->fd < 0)
 		return false;
+	// A global surface can be looked up by ID, and its memory read, by any
+	// process at any time.
+	if (data->shared->flags & kSharedGlobal)
+		return true;
 	// The service counts this process too once it uses the memory, so more
 	// than one means another process may read it (UINT32_MAX: not known).
 	return atomic_load(&data->shared->memoryProcesses) > 1;

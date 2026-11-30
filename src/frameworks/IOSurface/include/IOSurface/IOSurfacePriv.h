@@ -245,7 +245,8 @@ void _IOSurfaceGPUDidWrite(IOSurfaceRef surface);
 void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef surface);
 // Whether a process other than this one holds the surface and may read its
 // memory, as the IOSurface service counts them (also true while the count is
-// not known). Such a reader cannot wait for this process's GPU work, so a GPU
+// not known), or the surface is global (kIOSurfaceIsGlobal), so that another
+// process can look it up and read it later. Such a reader cannot wait for this process's GPU work, so a GPU
 // API that renders into the memory finishes the work before it reports the
 // write; for a surface that is not shared, a lock in this process waits.
 bool _IOSurfaceIsShared(IOSurfaceRef surface);
