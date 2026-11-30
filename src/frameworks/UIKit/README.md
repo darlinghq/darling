@@ -92,3 +92,13 @@ or its main-screen scale fallback; rung 2, the tracked CoreGraphics bitmap conte
 Scale 0 maps to `[UIScreen mainScreen].scale`. Fractional pixel sizes round up, and ending an
 image context while another context is pushed above it raises: both are local rung 6 choices.
 A snapshot is host-order premultiplied ARGB, so `UIImagePNGRepresentation` of it returns nil.
+
+## UISceneConfiguration
+
+`UISceneConfiguration` (name, role, scene class, delegate class, copy) and the
+`UIWindowSceneSessionRoleApplication` constant. Specification: rung 3, Apple's
+`UISceneConfiguration` documentation and the `UIApplicationSceneManifest` Info.plist role
+keys, which fix the application role string. The other two `UIWindowSceneSessionRole*`
+constants are not defined: no public specification of their values was found, and a symbol
+name is not evidence of a value. A nil role raises `NSInvalidArgumentException` (documented
+policy); storyboard configuration is omitted. No scenes, sessions or delegates are created.
