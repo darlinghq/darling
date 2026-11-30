@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef AVFAUDIO_AVAUDIOINPUTNODE_H
+#define AVFAUDIO_AVAUDIOINPUTNODE_H
 
-@interface AVAudioInputNode : NSObject
+#import <AVFAudio/AVAudioIONode.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioInputNode : AVAudioIONode
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

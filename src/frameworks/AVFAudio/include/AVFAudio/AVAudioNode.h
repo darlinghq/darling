@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,33 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef AVFAUDIO_AVAUDIONODE_H
+#define AVFAUDIO_AVAUDIONODE_H
+
+#import <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioTypes.h>
+
+@class AVAudioEngine, AVAudioFormat;
+
+NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioNode : NSObject
+{
+@private
+	void *_impl;
+}
+
+@property (nonatomic, readonly, nullable) AVAudioEngine *engine;
+@property (nonatomic, readonly) NSUInteger numberOfInputs;
+@property (nonatomic, readonly) NSUInteger numberOfOutputs;
+@property (nonatomic) float volume;
+
+- (nullable AVAudioFormat *)outputFormatForBus:(AVAudioNodeBus)bus;
+- (nullable AVAudioFormat *)inputFormatForBus:(AVAudioNodeBus)bus;
+- (void)reset;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

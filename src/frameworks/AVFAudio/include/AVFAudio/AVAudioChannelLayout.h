@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,33 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef AVFAUDIO_AVAUDIOCHANNELLAYOUT_H
+#define AVFAUDIO_AVAUDIOCHANNELLAYOUT_H
 
-@interface AVAudioChannelLayout : NSObject
+#import <Foundation/Foundation.h>
+#import <CoreAudio/CoreAudioTypes.h>
+#import <AVFAudio/AVAudioTypes.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioChannelLayout : NSObject <NSSecureCoding>
+{
+@private
+	AudioChannelLayout *_layout;
+}
+
+- (nullable instancetype)initWithLayoutTag:(AudioChannelLayoutTag)layoutTag;
+- (nullable instancetype)initWithLayout:(const AudioChannelLayout *)layout;
+
++ (nullable instancetype)layoutWithLayoutTag:(AudioChannelLayoutTag)layoutTag;
++ (nullable instancetype)layoutWithLayout:(const AudioChannelLayout *)layout;
+
+@property (nonatomic, readonly) AudioChannelLayoutTag layoutTag;
+@property (nonatomic, readonly) const AudioChannelLayout *layout;
+@property (nonatomic, readonly) AVAudioChannelCount channelCount;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

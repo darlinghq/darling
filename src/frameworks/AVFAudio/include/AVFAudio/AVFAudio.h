@@ -82,6 +82,7 @@
 #import <AVFAudio/AVAudioPlayerNode.h>
 #import <AVFAudio/AVAudioUnit.h>
 #import <AVFAudio/AVAudioEngine.h>
+#import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioChannelLayout.h>
 
 
