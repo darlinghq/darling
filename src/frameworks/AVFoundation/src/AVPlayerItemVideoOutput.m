@@ -26,8 +26,12 @@
 
 - (instancetype)initWithPixelBufferAttributes:(NSDictionary<NSString *, id> *)pixelBufferAttributes
 {
-    if ((self = [super init]))
+    if ((self = [super init])) {
         _videoOutputInternal = [[AVPlayerItemVideoOutputInternal alloc] init];
+        id format = [pixelBufferAttributes objectForKey:(id)kCVPixelBufferPixelFormatTypeKey];
+        if ([format isKindOfClass:[NSNumber class]])
+            _videoOutputInternal->pixelFormat = (OSType)[format unsignedIntValue];
+    }
     return self;
 }
 
@@ -125,7 +129,8 @@
     _videoOutputInternal->lastSerial = 0;
 }
 
-// The decoded frames are always 32BGRA, whatever pixel format the attributes ask for.
+// The decoded frames are 32BGRA; -copyPixelBufferForItemTime:itemTimeForDisplay: converts them where the
+// attributes ask for a bi-planar 4:2:0 format.
 - (CVPixelBufferRef)_copyLatestAfterSerial:(uint64_t *)serial
 {
     AVPlayer *player = _videoOutputInternal->item ? [_videoOutputInternal->item _internal]->player : nil;
@@ -142,6 +147,69 @@
     return result;
 }
 
+static int clampByte(int value) { return value < 0 ? 0 : (value > 255 ? 255 : value); }
+
+// A new IOSurface-backed buffer of the bi-planar 4:2:0 format (video or full range) with the pixels of the
+// 32BGRA buffer, or NULL. The matrix is ITU-R BT.601 and says so in the buffer's attachments; a chroma
+// sample is the average of the 2x2 block of pixels it covers (fewer at the right and bottom edge).
+static CVPixelBufferRef createBiPlanar420(CVPixelBufferRef bgra, OSType format)
+{
+    size_t width = CVPixelBufferGetWidth(bgra), height = CVPixelBufferGetHeight(bgra);
+    BOOL fullRange = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+    NSDictionary *attributes = @{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} };
+    CVPixelBufferRef yuv = NULL;
+    if (CVPixelBufferCreate(kCFAllocatorDefault, width, height, format, (CFDictionaryRef)attributes, &yuv) != kCVReturnSuccess)
+        return NULL;
+    if (CVPixelBufferLockBaseAddress(bgra, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+        CVPixelBufferRelease(yuv);
+        return NULL;
+    }
+    if (CVPixelBufferLockBaseAddress(yuv, 0) != kCVReturnSuccess) {
+        CVPixelBufferUnlockBaseAddress(bgra, kCVPixelBufferLock_ReadOnly);
+        CVPixelBufferRelease(yuv);
+        return NULL;
+    }
+    const uint8_t *source = CVPixelBufferGetBaseAddress(bgra);
+    size_t sourceStride = CVPixelBufferGetBytesPerRow(bgra);
+    uint8_t *lumaPlane = CVPixelBufferGetBaseAddressOfPlane(yuv, 0);
+    size_t lumaStride = CVPixelBufferGetBytesPerRowOfPlane(yuv, 0);
+    uint8_t *chromaPlane = CVPixelBufferGetBaseAddressOfPlane(yuv, 1);
+    size_t chromaStride = CVPixelBufferGetBytesPerRowOfPlane(yuv, 1);
+
+    for (size_t y = 0; y < height; y++) {
+        const uint8_t *row = source + y * sourceStride;
+        for (size_t x = 0; x < width; x++) {
+            int b = row[4 * x], g = row[4 * x + 1], r = row[4 * x + 2];
+            lumaPlane[y * lumaStride + x] = fullRange
+                ? clampByte((77 * r + 150 * g + 29 * b + 128) >> 8)
+                : clampByte(16 + ((66 * r + 129 * g + 25 * b + 128) >> 8));
+        }
+    }
+    for (size_t y = 0; y < height; y += 2) {
+        for (size_t x = 0; x < width; x += 2) {
+            int count = 0, r = 0, g = 0, b = 0;
+            for (size_t dy = 0; dy < 2 && y + dy < height; dy++)
+                for (size_t dx = 0; dx < 2 && x + dx < width; dx++) {
+                    const uint8_t *pixel = source + (y + dy) * sourceStride + 4 * (x + dx);
+                    b += pixel[0]; g += pixel[1]; r += pixel[2];
+                    count++;
+                }
+            r /= count; g /= count; b /= count;
+            uint8_t *chroma = chromaPlane + (y / 2) * chromaStride + x;
+            chroma[0] = fullRange
+                ? clampByte(128 + ((-43 * r - 85 * g + 128 * b + 128) >> 8))
+                : clampByte(128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8));
+            chroma[1] = fullRange
+                ? clampByte(128 + ((128 * r - 107 * g - 21 * b + 128) >> 8))
+                : clampByte(128 + ((112 * r - 94 * g - 18 * b + 128) >> 8));
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(yuv, 0);
+    CVPixelBufferUnlockBaseAddress(bgra, kCVPixelBufferLock_ReadOnly);
+    CVBufferSetAttachment(yuv, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVAttachmentMode_ShouldPropagate);
+    return yuv;
+}
+
 - (CVPixelBufferRef)copyPixelBufferForItemTime:(CMTime)itemTime itemTimeForDisplay:(CMTime *)outItemTimeForDisplay
 {
     uint64_t serial = 0;
@@ -149,6 +217,15 @@
     if (buffer && serial == _videoOutputInternal->lastSerial) {
         CVPixelBufferRelease(buffer);
         buffer = NULL;
+    }
+    OSType format = _videoOutputInternal->pixelFormat;
+    // Other formats are not converted yet: the frames stay 32BGRA.
+    if (buffer && CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA &&
+        (format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+         format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)) {
+        CVPixelBufferRef converted = createBiPlanar420(buffer, format);
+        CVPixelBufferRelease(buffer);
+        buffer = converted;
     }
     if (buffer) {
         _videoOutputInternal->lastSerial = serial;
