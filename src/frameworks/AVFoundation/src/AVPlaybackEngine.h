@@ -67,6 +67,23 @@ int64_t AVPEMediaDurationUs(const AVPEMedia *media);
 int AVPEMediaTrackCount(const AVPEMedia *media);
 const AVPETrackInfo *AVPEMediaTrack(const AVPEMedia *media, int index);
 
+// Compressed samples in container order, for AVAssetReader (the engine is not involved). Times are in
+// 1 / timeScale seconds (the stream's own time base) on the media's timeline, which starts at 0.
+typedef struct {
+	int streamIndex;
+	int32_t timeScale;
+	int64_t pts, dts, duration; // duration is 0 when the container gives none
+	bool keyFrame;
+	uint8_t *data; // malloc'd, owned by the caller
+	size_t size;
+} AVPEPacket;
+
+// The next packet of any stream; false at the end of the file or when reading fails.
+bool AVPEMediaReadPacket(AVPEMedia *media, AVPEPacket *packet);
+// The CMVideoFormatDescription or CMAudioFormatDescription of a track, with the decoder configuration;
+// NULL when the codec has none. The caller releases it.
+CFTypeRef AVPEMediaCopyFormatDescription(const AVPEMedia *media, int trackIndex);
+
 typedef struct AVPEEngine AVPEEngine;
 
 // The callbacks run on the engine's threads (seekDone for a seek that a newer AVPEEngineSeek replaced
