@@ -18,8 +18,39 @@
 */
 
 #import <AVFAudio/AVAudioFormat.h>
+#import <AVFAudio/AVAudioChannelLayout.h>
 #import <AVFAudio/AVAudioSettings.h>
 #import "AVFAudioStub.h"
+
+static BOOL AVAudioFillPCMDescription(AudioStreamBasicDescription *asbd, AVAudioCommonFormat format,
+	double sampleRate, AVAudioChannelCount channels, BOOL interleaved)
+{
+	UInt32 bits;
+	UInt32 flags = kAudioFormatFlagIsPacked;
+
+	switch (format)
+	{
+		case AVAudioPCMFormatFloat32: bits = 32; flags |= kAudioFormatFlagIsFloat; break;
+		case AVAudioPCMFormatFloat64: bits = 64; flags |= kAudioFormatFlagIsFloat; break;
+		case AVAudioPCMFormatInt16: bits = 16; flags |= kAudioFormatFlagIsSignedInteger; break;
+		case AVAudioPCMFormatInt32: bits = 32; flags |= kAudioFormatFlagIsSignedInteger; break;
+		default:
+			return NO;
+	}
+
+	memset(asbd, 0, sizeof(*asbd));
+	asbd->mSampleRate = sampleRate;
+	asbd->mFormatID = kAudioFormatLinearPCM;
+	asbd->mFormatFlags = flags | (interleaved ? 0 : kAudioFormatFlagIsNonInterleaved);
+#if __BIG_ENDIAN__
+	asbd->mFormatFlags |= kAudioFormatFlagIsBigEndian;
+#endif
+	asbd->mChannelsPerFrame = channels;
+	asbd->mBitsPerChannel = bits;
+	asbd->mFramesPerPacket = 1;
+	asbd->mBytesPerFrame = asbd->mBytesPerPacket = (bits / 8) * (interleaved ? channels : 1);
+	return YES;
+}
 
 @implementation AVAudioFormat
 
@@ -37,8 +68,23 @@
 
 - (instancetype)initWithStreamDescription:(const AudioStreamBasicDescription *)asbd channelLayout:(AVAudioChannelLayout *)layout
 {
-	// The channel layout is not kept: AVAudioChannelLayout is not implemented yet.
-	return [self initWithStreamDescription:asbd];
+	self = [self initWithStreamDescription:asbd];
+	if (!self)
+		return nil;
+	if (layout && layout.channelCount != _asbd.mChannelsPerFrame)
+	{
+		[self release];
+		return nil;
+	}
+	_channelLayout = [layout retain];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_channelLayout release];
+	_channelLayout = nil;
+	[super dealloc];
 }
 
 - (instancetype)initStandardFormatWithSampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels
@@ -48,33 +94,25 @@
 
 - (instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate channels:(AVAudioChannelCount)channels interleaved:(BOOL)interleaved
 {
-	UInt32 bits;
-	UInt32 flags = kAudioFormatFlagIsPacked;
-
-	switch (format)
+	AudioStreamBasicDescription asbd;
+	if (!AVAudioFillPCMDescription(&asbd, format, sampleRate, channels, interleaved))
 	{
-		case AVAudioPCMFormatFloat32: bits = 32; flags |= kAudioFormatFlagIsFloat; break;
-		case AVAudioPCMFormatFloat64: bits = 64; flags |= kAudioFormatFlagIsFloat; break;
-		case AVAudioPCMFormatInt16: bits = 16; flags |= kAudioFormatFlagIsSignedInteger; break;
-		case AVAudioPCMFormatInt32: bits = 32; flags |= kAudioFormatFlagIsSignedInteger; break;
-		default:
-			[self release];
-			return nil;
+		[self release];
+		return nil;
 	}
-
-	AudioStreamBasicDescription asbd = {};
-	asbd.mSampleRate = sampleRate;
-	asbd.mFormatID = kAudioFormatLinearPCM;
-	asbd.mFormatFlags = flags | (interleaved ? 0 : kAudioFormatFlagIsNonInterleaved);
-#if __BIG_ENDIAN__
-	asbd.mFormatFlags |= kAudioFormatFlagIsBigEndian;
-#endif
-	asbd.mChannelsPerFrame = channels;
-	asbd.mBitsPerChannel = bits;
-	asbd.mFramesPerPacket = 1;
-	asbd.mBytesPerFrame = asbd.mBytesPerPacket = (bits / 8) * (interleaved ? channels : 1);
-
 	return [self initWithStreamDescription:&asbd];
+}
+
+- (instancetype)initWithCommonFormat:(AVAudioCommonFormat)format sampleRate:(double)sampleRate interleaved:(BOOL)interleaved channelLayout:(AVAudioChannelLayout *)layout
+{
+	AudioStreamBasicDescription asbd;
+	if (!layout || layout.channelCount == 0 ||
+		!AVAudioFillPCMDescription(&asbd, format, sampleRate, layout.channelCount, interleaved))
+	{
+		[self release];
+		return nil;
+	}
+	return [self initWithStreamDescription:&asbd channelLayout:layout];
 }
 
 - (instancetype)initWithSettings:(NSDictionary<NSString *, id> *)settings
@@ -167,7 +205,7 @@
 
 - (AVAudioChannelLayout *)channelLayout
 {
-	return nil;
+	return _channelLayout;
 }
 
 - (NSDictionary<NSString *, id> *)settings
@@ -195,13 +233,16 @@
 	if (![other isKindOfClass:[AVAudioFormat class]])
 		return NO;
 
-	const AudioStreamBasicDescription* o = [(AVAudioFormat*) other streamDescription];
-	return memcmp(o, &_asbd, sizeof(_asbd)) == 0;
+	AVAudioFormat *oFmt = (AVAudioFormat *)other;
+	if (memcmp([oFmt streamDescription], &_asbd, sizeof(_asbd)) != 0)
+		return NO;
+	AVAudioChannelLayout *oLayout = oFmt.channelLayout;
+	return _channelLayout == oLayout || [_channelLayout isEqual:oLayout];
 }
 
 - (NSUInteger)hash
 {
-	return (NSUInteger) _asbd.mSampleRate ^ (_asbd.mFormatID << 3) ^ (_asbd.mChannelsPerFrame << 7) ^ _asbd.mFormatFlags;
+	return (NSUInteger) _asbd.mSampleRate ^ (_asbd.mFormatID << 3) ^ (_asbd.mChannelsPerFrame << 7) ^ _asbd.mFormatFlags ^ [_channelLayout hash];
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -217,13 +258,32 @@
 - (void)encodeWithCoder:(NSCoder *)coder
 {
 	[coder encodeObject:[self settings] forKey:@"AVAudioFormatSettings"];
+	if (_channelLayout)
+		[coder encodeObject:_channelLayout forKey:@"AVAudioFormatChannelLayout"];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
 	NSDictionary* settings = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSString class], [NSNumber class], nil]
 		forKey:@"AVAudioFormatSettings"];
-	return settings ? [self initWithSettings:settings] : nil;
+	if (!settings)
+	{
+		[self release];
+		return nil;
+	}
+	AVAudioChannelLayout *layout = [coder decodeObjectOfClass:[AVAudioChannelLayout class]
+		forKey:@"AVAudioFormatChannelLayout"];
+	self = [self initWithSettings:settings];
+	if (self && layout)
+	{
+		if (layout.channelCount != _asbd.mChannelsPerFrame)
+		{
+			[self release];
+			return nil;
+		}
+		_channelLayout = [layout retain];
+	}
+	return self;
 }
 
 - (NSString *)description
