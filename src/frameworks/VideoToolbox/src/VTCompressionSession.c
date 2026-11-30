@@ -53,6 +53,8 @@ typedef VTCompressionSessionRef VTCS;
 #pragma mark - Types
 
 #define PTS_RING 256
+/* The source buffers of 8K video are 118 MB each: the encoder takes this many, a caller of EncodeFrame waits for the rest. */
+#define MAX_QUEUED_FRAMES 3
 
 typedef struct EncItem {
 	CVPixelBufferRef pixelBuffer;
@@ -82,6 +84,7 @@ struct OpaqueVTCompressionSession {
 	CVPixelBufferPoolRef pool;
 
 	dispatch_queue_t queue;
+	dispatch_semaphore_t slots; /* frames waiting to be converted: bounds the memory of the source buffers */
 
 	pthread_mutex_t lock; /* protects the fields below up to "queue-only" */
 	bool invalidated;
@@ -638,6 +641,8 @@ static void VTCompressionSessionFinalize(CFTypeRef cf)
 	VTCS s = (VTCS)cf;
 	if (s->queue)
 		dispatch_release(s->queue);
+	if (s->slots)
+		dispatch_release(s->slots);
 	close_encoder(s);
 	if (s->formatDesc) CFRelease(s->formatDesc);
 	if (s->pool) CVPixelBufferPoolRelease(s->pool);
@@ -756,6 +761,7 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 	s->props = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	pthread_mutex_init(&s->lock, NULL);
 	s->queue = dispatch_queue_create("org.darlinghq.videotoolbox.encode", DISPATCH_QUEUE_SERIAL);
+	s->slots = dispatch_semaphore_create(MAX_QUEUED_FRAMES);
 	dispatch_queue_set_specific(s->queue, &queueKey, s, NULL);
 	s->pool = make_pool(width, height, s->sourceFormat, sourceImageBufferAttributes);
 
@@ -1273,9 +1279,15 @@ static OSStatus submit(VTCS s, CVImageBufferRef buf, CMTime pts, CMTime dur, CFD
 	}
 	if (handler)
 		it->handler = Block_copy(handler);
+	/* A call from the session's own queue (an output callback) cannot wait for it. */
+	bool wait = dispatch_get_specific(&queueKey) != s;
+	if (wait)
+		dispatch_semaphore_wait(s->slots, DISPATCH_TIME_FOREVER);
 	CFRetain(s);
 	dispatch_async(s->queue, ^{
 		encode_item(s, it);
+		if (wait)
+			dispatch_semaphore_signal(s->slots);
 		CFRelease(s);
 	});
 	if (flagsOut) *flagsOut = kVTEncodeInfo_Asynchronous;
