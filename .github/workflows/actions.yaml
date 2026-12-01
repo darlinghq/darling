@@ -29,6 +29,12 @@ jobs:
     # arm64 slices) and the amd64 darling-core-native.
     name: Build DEBs
     runs-on: ubuntu-latest
+    # actions: write is for "Prune superseded ccaches" below. Naming any
+    # permission drops the defaults, so spell out the contents: read that
+    # actions/checkout needs.
+    permissions:
+      contents: read
+      actions: write
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -54,12 +60,16 @@ jobs:
     # file a current timestamp, which would otherwise make ccache refuse to
     # cache the results. max_size has to hold a whole build's objects: when the
     # cache is smaller, ccache evicts entries while it writes new ones, and the
-    # later part of every build misses.
+    # later part of every build misses. 10G is the whole of the repository's
+    # Actions cache quota, so "Prune superseded ccaches" below frees the
+    # previous entry before this one is uploaded -- left in place, the entry we
+    # just restored counts as recently used and GitHub evicts the new upload
+    # instead of it.
     - name: Configure ccache
       run: |
         sudo tee /etc/ccache.conf > /dev/null <<EOF
         cache_dir = ${HOME}/.ccache
-        max_size = 5G
+        max_size = 10G
         compiler_check = content
         sloppiness = time_macros,include_file_mtime,include_file_ctime
         EOF
@@ -68,11 +78,17 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ~/.ccache
-        key: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}
+        key: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           ccache-deb-amd64-${{ github.event.repository.default_branch }}-
 
+    # A GitHub-hosted job is killed at 6h, and the kill leaves no time to
+    # upload a 10G cache: the objects built in those 6h are lost and the next
+    # run starts cold all over again. Stop the build ourselves with time to
+    # spare instead, so every attempt banks what it compiled and a re-run picks
+    # up where this one left off.
     - name: Build DEBs
+      timeout-minutes: 320
       run: |
         ccache --zero-stats
         ./tools/debian/make-deb
@@ -86,12 +102,31 @@ jobs:
     # cache per branch and pull request would evict the one all builds share.
     # Saved even when the build fails, so that a long build that dies near the
     # end still leaves its object files behind for the next run.
+    - name: Prune superseded ccaches
+      if: always() && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KEEP: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        # Both greps come up empty in ordinary cases -- a first-ever build, or
+        # a re-run whose only entry is the one we are keeping -- and the step
+        # runs under -o pipefail, so neither may fail the pipeline.
+        gh api --paginate "repos/${{ github.repository }}/actions/caches" \
+          --jq '.actions_caches[].key' \
+          | { grep '^ccache-deb-amd64-' || true; } \
+          | { grep -vFx "$KEEP" || true; } | sort -u \
+          | while read -r key; do
+              echo "Deleting $key"
+              gh api --method DELETE \
+                "repos/${{ github.repository }}/actions/caches?key=$(jq -rn --arg k "$key" '$k|@uri')" || true
+            done
+
     - name: Save ccache
       if: always() && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       uses: actions/cache/save@v4
       with:
         path: ~/.ccache
-        key: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}
+        key: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Move DEBs
       run: |
