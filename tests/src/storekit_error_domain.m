@@ -17,7 +17,7 @@ int main(void)
 	check(SKErrorDomain != nil);
 	check([SKErrorDomain isEqualToString: @"SKErrorDomain"]);
 
-	// The domain is what an NSError description and -domain report.
+	// These two check Foundation, not StoreKit: that the domain works as an NSError domain and reads as logs show it.
 	NSError *error = [NSError errorWithDomain: SKErrorDomain code: 2 userInfo: nil];
 	check([[error domain] isEqualToString: @"SKErrorDomain"]);
 	check([[error description] hasPrefix: @"Error Domain=SKErrorDomain Code=2"]);
