@@ -16,6 +16,10 @@ on:
         description: JSON list of the units to build
         type: string
         required: true
+      layer:
+        description: The layer of the units (a unit comes after the units it depends on)
+        type: string
+        required: true
       publish:
         description: Upload the packed units to the store
         type: boolean
@@ -53,23 +57,50 @@ jobs:
         sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
         sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
 
+    # What this job's units depend on, as built by an earlier layer of this run (artifacts) or
+    # found in the store, goes back where the configure expects it: the tools in prebuilt/, the
+    # build tree overlay in build/.
+    - uses: actions/download-artifact@v4
+      with:
+        name: subrepo-plan
+        path: plan
+
+    - name: Download the units built in earlier layers
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: subrepo-built-*
+        path: built
+        merge-multiple: true
+
+    - name: Restore the units this one depends on
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        mkdir -p built build
+        python3 tools/ci/subrepo_ci.py restore-deps --job-units "$UNITS" --arch "${{ inputs.arch }}" \
+          --store-repo "${{ inputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
     - name: Configure
       env:
-        ARCH: ${{ inputs.arch }}
+        UNITS: ${{ inputs.units }}
       run: |
-        jq -r '.cmake_args[]' tools/ci/units.json \
-          | CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" xargs -d '\n' \
-            cmake -S . -B build -DDARLING_ARCHS="$ARCH"
+        start=$(date +%s)
+        python3 tools/ci/subrepo_ci.py configure-args --job-units "$UNITS" --arch "${{ inputs.arch }}" \
+          | CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" xargs -d '\n' cmake -S . -B build
+        echo "$(( $(date +%s) - start ))" > configure-seconds
 
     - name: Build
       env:
         UNITS: ${{ inputs.units }}
       run: |
-        targets=$(echo "$UNITS" | jq -r '.[]' | while read -r u; do jq -r --arg u "$u" '.units[$u].ninja_targets[]' tools/ci/units.json; done)
+        targets=$(python3 tools/ci/subrepo_ci.py ninja-targets --job-units "$UNITS")
         start=$(date +%s)
-        CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" ninja -C build $targets
+        if [ -n "$targets" ]; then
+          CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" ninja -C build $targets
+        fi
         echo "$(( $(date +%s) - start ))" > build-seconds
-        echo "Built $UNITS for ${{ inputs.arch }} in $(cat build-seconds) s" >> "$GITHUB_STEP_SUMMARY"
+        echo "Built $UNITS for ${{ inputs.arch }}: configure $(cat configure-seconds) s, build $(cat build-seconds) s" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Pack
       env:
@@ -77,13 +108,13 @@ jobs:
       run: |
         for u in $(echo "$UNITS" | jq -r '.[]'); do
           python3 tools/ci/subrepo_ci.py build --unit "$u" --arch "${{ inputs.arch }}" \
-            --build build --out out --seconds "$(cat build-seconds)"
+            --build build --out out --seconds "$(( $(cat configure-seconds) + $(cat build-seconds) ))"
         done
 
     - name: Upload packed units
       uses: actions/upload-artifact@v4
       with:
-        name: subrepo-built-${{ inputs.arch }}
+        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}
         overwrite: true
         path: out/assets
 

@@ -31,7 +31,9 @@ jobs:
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
+      layer0: ${{ steps.plan.outputs.layer0 }}
+      layer1: ${{ steps.plan.outputs.layer1 }}
+      layer2: ${{ steps.plan.outputs.layer2 }}
       store-repo: ${{ steps.plan.outputs.store-repo }}
     steps:
     - name: Checkout Darling
@@ -44,7 +46,7 @@ jobs:
         store="${{ vars.SUBREPO_STORE_REPO || github.event.pull_request.base.repo.full_name || github.repository }}"
         python3 tools/ci/subrepo_ci.py plan --store-repo "$store" > plan.json
         echo "store-repo=$store" >> "$GITHUB_OUTPUT"
-        echo "matrix=$(jq -c .matrix plan.json)" >> "$GITHUB_OUTPUT"
+        for n in 0 1 2; do echo "layer$n=$(jq -c ".layers[$n]" plan.json)" >> "$GITHUB_OUTPUT"; done
         jq -r '.entries[] | "\(.unit) \(.arch) \(.base) \(if .hit then "store hit" else "miss" end)"' plan.json | tee -a "$GITHUB_STEP_SUMMARY"
 
     - uses: actions/upload-artifact@v4
@@ -53,30 +55,78 @@ jobs:
         overwrite: true
         path: plan.json
 
-  # One job per group of units and slice that has a miss. Hits build nothing.
-  build:
-    name: Build ${{ matrix.arch }} ${{ matrix.group }}
+  # Layer 0: one job per group of units and slice that has a miss; the units of a layer need the
+  # ones of the layers before. Hits build nothing.
+  build0:
+    name: Build layer 0 ${{ matrix.arch }} ${{ matrix.group }}
     needs: plan
-    if: ${{ needs.plan.outputs.matrix != '[]' }}
+    if: ${{ needs.plan.outputs.layer0 != '[]' }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.layer0) }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
       units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
       # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
-      # to the store; every other run hands its units to the collect job as artifacts.
+      # to the store; every other run hands its units to the next jobs as artifacts.
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+
+  # Layer 1: one job per group of units and slice that has a miss; the units of a layer need the
+  # ones of the layers before. Hits build nothing.
+  build1:
+    name: Build layer 1 ${{ matrix.arch }} ${{ matrix.group }}
+    needs: [plan, build0]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build0.result != 'failure' && needs.build0.result != 'cancelled' && needs.plan.outputs.layer1 != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.layer1) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
+      # to the store; every other run hands its units to the next jobs as artifacts.
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+
+  # Layer 2: one job per group of units and slice that has a miss; the units of a layer need the
+  # ones of the layers before. Hits build nothing.
+  build2:
+    name: Build layer 2 ${{ matrix.arch }} ${{ matrix.group }}
+    needs: [plan, build1]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build1.result != 'failure' && needs.build1.result != 'cancelled' && needs.plan.outputs.layer2 != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.layer2) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
+      # to the store; every other run hands its units to the next jobs as artifacts.
       publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
       store-repo: ${{ needs.plan.outputs.store-repo }}
 
   collect:
     name: Collect subrepo artifacts
-    needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    needs: [plan, build0, build1, build2]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     steps:
     - name: Checkout Darling
@@ -108,11 +158,11 @@ jobs:
     # that every slice, with its ad-hoc signature, comes out of the universal file unchanged.
     - name: Merge the slices
       run: |
-        chmod +x trees/toolchain/host/bin/lipo
+        chmod +x trees/toolchain/x86_64/misc/lipo
         mkdir -p pkg
         for unit in $(ls trees); do
           [ "$unit" = toolchain ] && continue
-          python3 tools/ci/subrepo_ci.py merge --lipo trees/toolchain/host/bin/lipo --out "merged/$unit" trees/$unit/*
+          python3 tools/ci/subrepo_ci.py merge --lipo trees/toolchain/x86_64/misc/lipo --out "merged/$unit" trees/$unit/*
           # two units must not ship the same path: the second would silently replace the first
           dup=$(cd "merged/$unit" && find . \( -type f -o -type l \) | while read -r f; do { [ -e "../../pkg/$f" ] || [ -L "../../pkg/$f" ]; } && echo "$f"; done || true)
           [ -z "$dup" ] || { echo "$unit ships files that another unit ships:"; echo "$dup"; exit 1; }
