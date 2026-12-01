@@ -24,7 +24,13 @@ DARLING_BUILD_COMPONENTS = stock,jsc,cli_extra,cli_dev_gui_stubs
 
 CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)"
 
-INDICES = 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+# Derived from the list rather than written out: the two were allowed to drift
+# apart, and the twentieth index against nineteen components expanded to an
+# empty component installed into debian/tmp/ with an empty DESTDIR suffix. That
+# went unnoticed because the CI build was killed at the 6h ceiling before the
+# packaging tests ever ran. Lazily assigned, so the order of definitions here
+# does not matter.
+INDICES = $(shell seq 1 $(words $(DARLING_COMPONENTS)))
 
 DARLING_COMPONENTS = \
 	core \
@@ -67,6 +73,14 @@ PACKAGE_SUFFIXES = \
 	iosurface \
 	cli-devenv-gui-stubs-common \
 	gui-stubs
+
+# The install and shlibdeps loops below walk both lists by the same index, so a
+# component without a package suffix (or the reverse) installs into the wrong
+# place or into nothing at all. Fail the build rather than let that happen.
+ifneq ($(words $(DARLING_COMPONENTS)),$(words $(PACKAGE_SUFFIXES)))
+$(error DARLING_COMPONENTS has $(words $(DARLING_COMPONENTS)) entries but \
+        PACKAGE_SUFFIXES has $(words $(PACKAGE_SUFFIXES)); they must correspond)
+endif
 
 %:
 	dh $@ --builddirectory=debbuild
