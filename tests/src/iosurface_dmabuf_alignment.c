@@ -19,9 +19,9 @@
 //    IOSurfaceGetAllocSize is that alignment of what its planes need, so an
 //    application that sizes a buffer with the alignment function gets the
 //    surface's own size;
-//  - rows keep their 64-byte alignment and planes after the first start on a
-//    host page (so that each can be exported on its own), which
-//    IOSurfaceGetBaseAddressOfPlane reports;
+//  - rows keep their 64-byte alignment and, where the host's pages are larger
+//    than 4 KiB, planes after the first start on a host page (so that each can be
+//    exported on its own), which IOSurfaceGetBaseAddressOfPlane reports;
 //  - the surface exports a DMA-BUF whose size is the allocation, and a mapping
 //    of it shows what the CPU wrote under a lock (the export is the memory, not
 //    a copy);
@@ -164,10 +164,12 @@ static void checkSurface(const char* name, IOSurfaceRef surface)
 	}
 	if (planes == 2)
 	{
-		// The chroma plane starts on the first host page after the luma plane,
-		// so that it can be exported on its own.
+		// Where the host's pages are larger than 4 KiB the chroma plane starts on
+		// the first host page after the luma plane, so that it can be exported
+		// on its own; elsewhere on the next 64 bytes.
 		size_t luma = IOSurfaceGetBytesPerRowOfPlane(surface, 0) * IOSurfaceGetHeightOfPlane(surface, 0);
-		CHECK((size_t) ((const uint8_t*) IOSurfaceGetBaseAddressOfPlane(surface, 1) - base) == (luma + page - 1) / page * page);
+		size_t unit = page > 4096 ? page : 64;
+		CHECK((size_t) ((const uint8_t*) IOSurfaceGetBaseAddressOfPlane(surface, 1) - base) == (luma + unit - 1) / unit * unit);
 	}
 
 	// It exports, and the export is the surface's memory.
