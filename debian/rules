@@ -12,7 +12,17 @@
 
 DARLING_DEB_ARCHS ?= i386;x86_64;arm64
 
-CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON
+# With DEBIAN_PACKAGING the components default to "all", which pulls in webkit
+# (WebCore, WebKitLegacy and WebKit). Nothing here packages it -- there is no
+# darling-webkit in debian/control and no webkit in DARLING_COMPONENTS below --
+# so it was some four hours of a build that is thrown away, and it is what put
+# the CI job over the 6h limit of a GitHub-hosted runner. This is "all" minus
+# webkit; jsc stays, so darling-jsc and darling-extra are unaffected, and
+# webkit's own dependencies (gui_frameworks, dev_gui_stubs_common) come with
+# stock anyway. WebKit is built by .github/workflows/webkit.yaml instead.
+DARLING_BUILD_COMPONENTS = stock,jsc,cli_extra,cli_dev_gui_stubs
+
+CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)"
 
 INDICES = 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
 

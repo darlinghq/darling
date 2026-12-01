@@ -1,0 +1,175 @@
+name: WebKit
+
+# WebKit is deliberately not part of the DEB build: nothing packages it (see the
+# components comment in debian/rules) and building it there was what put that job
+# over the 6h limit of a GitHub-hosted runner. It is built here instead, on the
+# occasions it can actually break -- when its submodule moves, and once a week to
+# catch bitrot from the rest of the tree moving under it.
+#
+# This needs its own workflow file rather than another job in actions.yaml:
+# that file has a single shared `on:`, so a paths filter there would gate every
+# job in it.
+
+on:
+  # Spelled out twice because the workflow parser does not support YAML anchors.
+  push:
+    paths:
+      - 'src/external/WebKit'
+      - '.gitmodules'
+      - '.github/workflows/webkit.yaml'
+  pull_request:
+    paths:
+      - 'src/external/WebKit'
+      - '.gitmodules'
+      - '.github/workflows/webkit.yaml'
+  schedule:
+    # Sundays, 03:00 UTC. Scheduled runs only ever happen on the default branch.
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+# Supersede in-flight runs for the same branch or PR, but never cancel a build of
+# the default branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+jobs:
+  # As in actions.yaml: branches of this repository wait for a maintainer in the
+  # ci-approval environment, so nobody can spend hours of runner time unreviewed.
+  # Pushes to the default branch, the weekly schedule and manual dispatches skip
+  # it, and pull requests from forks are left to the repository's fork approval
+  # setting so they are not approved twice.
+  approval:
+    if: >-
+      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      github.event_name != 'schedule' &&
+      github.event_name != 'workflow_dispatch' &&
+      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
+  build-webkit:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    name: Build WebKit (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    # One slice per job. WebKit is roughly four of the six hours the old combined
+    # build took, and that was all three slices at once; a slice at a time keeps
+    # each job well inside the 6h ceiling and the three run in parallel, so the
+    # total work is about the same as before but the wall clock is a third of it.
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [i386, x86_64, arm64]
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    # actions/checkout fetches submodules one at a time, which is slow with the
+    # number of submodules this repo has. Fetch them ourselves in parallel.
+    - name: Checkout submodules
+      run: git submodule update --init --recursive --depth 1 --jobs 8
+
+    # The cache is keyed on the WebKit submodule's commit, so the weekly run over
+    # an unchanged submodule is a near-total hit and only a real bump pays.
+    - name: Identify WebKit revision
+      id: webkit
+      run: echo "sha=$(git -C src/external/WebKit rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get install devscripts equivs debhelper ccache
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+
+    # see https://github.com/actions/virtual-environments/issues/2606#issuecomment-772683150
+    - name: Free up space
+      run: |
+        sudo rm -rf /usr/share/dotnet
+
+    # Unlike the DEB build this configures ccache for a plain cmake build, so the
+    # CCACHE_* environment would be enough -- but /etc/ccache.conf keeps the two
+    # workflows configured the same way, and the mtime sloppiness is needed here
+    # for the same reason: a fresh checkout gives every file a current timestamp.
+    # max_size is only a cap; a Release WebKit slice is expected to come to well
+    # under a gigabyte, because 96% of the object bytes in a RelWithDebInfo build
+    # are DWARF.
+    - name: Configure ccache
+      run: |
+        sudo tee /etc/ccache.conf > /dev/null <<EOF
+        cache_dir = ${HOME}/.ccache
+        max_size = 2G
+        compiler_check = content
+        sloppiness = time_macros,include_file_mtime,include_file_ctime
+        EOF
+
+    # No pruning step here, unlike the DEB job: three Release slices come to a
+    # couple of gigabytes between them, so there is no pressure on the 10GB
+    # repository quota, and GitHub evicts entries untouched for a week on its own.
+    - name: Restore ccache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.ccache
+        key: ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-
+          ccache-webkit-${{ matrix.arch }}-
+
+    # Release rather than the default RelWithDebInfo. A job that only has to prove
+    # WebKit still compiles has no use for debug info, and dropping it is what
+    # makes the cache fit: WebKit's objects are 48GB in a RelWithDebInfo build of
+    # all three slices, 96% of it DWARF, against a 10GB cache quota.
+    #
+    # gui_stubs is listed because "webkit" alone does not configure: it brings in
+    # gui_frameworks for AppKit, and AppKit re-exports UIFoundation, which lives
+    # under COMPONENT_gui_stubs in src/private-frameworks/CMakeLists.txt. The
+    # component graph is missing that edge -- gui_frameworks should depend on
+    # gui_stubs -- but nothing noticed because "stock" happens to contain both.
+    # Named here rather than fixed in cmake/darling_parse_components.cmake so this
+    # change does not alter what every other build of gui_frameworks pulls in.
+    #
+    # It has to be done with the build type: WebKit is configured as one external
+    # project per slice, and that CMAKE_ARGS block forwards CMAKE_BUILD_TYPE but
+    # no CMAKE_*_FLAGS, so an outer -g0 would never reach it. The generated
+    # toolchain sets only CMAKE_<LANG>_FLAGS_INIT and never adds -g, so the build
+    # type is the whole of where debug info comes from.
+    - name: Configure
+      run: |
+        mkdir -p build
+        cd build && cmake .. \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCOMPONENTS=webkit,gui_stubs \
+          "-DDARLING_ARCHS=${{ matrix.arch }}"
+
+    # The webkit component pulls in jsc, gui_frameworks and dev_gui_stubs_common,
+    # so this builds WebKit's dependencies too and a cold run may still run long.
+    # Stop it ourselves with time to spare rather than letting the 6h ceiling kill
+    # it: a kill leaves no time to upload the cache, so the objects are lost and
+    # the next run starts cold again. Stopping cleanly banks the progress, and a
+    # re-run picks up where this one left off.
+    - name: Build WebKit
+      timeout-minutes: 320
+      run: |
+        ccache --zero-stats
+        cd build && make -j$(nproc)
+
+    - name: ccache statistics
+      if: always()
+      run: ccache --show-stats --verbose
+
+    # Only the shared branch, the schedule and manual runs save a cache; pull
+    # requests restore it and leave it alone, so a PR cannot poison what every
+    # other build starts from. Saved even on failure, so a long build that dies
+    # near the end still leaves its objects for the next run.
+    - name: Save ccache
+      if: >-
+        always() && (
+          (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
+          github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch'
+        )
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.ccache
+        key: ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
