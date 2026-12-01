@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int process_effect_calls;
@@ -65,6 +66,12 @@ static int test_access(const char *path, int mode)
 	return record_process_effect();
 }
 
+static int test_stat(const char *path, struct stat *status)
+{
+	(void)path; (void)status;
+	return record_process_effect();
+}
+
 static int test_execvP(const char *file, const char *path, char *const argv[])
 {
 	(void)file; (void)path; (void)argv;
@@ -76,6 +83,7 @@ static int test_execvP(const char *file, const char *path, char *const argv[])
 #define setgid test_setgid
 #define setenv test_setenv
 #define access test_access
+#define stat(path, status) test_stat(path, status)
 #define execvP test_execvP
 #include "../../src/tools/sudo.c"
 #undef main
@@ -83,6 +91,7 @@ static int test_execvP(const char *file, const char *path, char *const argv[])
 #undef setgid
 #undef setenv
 #undef access
+#undef stat
 #undef execvP
 
 static int checks, failures;

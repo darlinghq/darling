@@ -25,6 +25,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <sys/param.h>
+#include <sys/stat.h>
 #include <paths.h>
 
 struct sudo_request
@@ -74,6 +75,15 @@ static int apply_env_assignments(char **env_assignments)
 	return 0;
 }
 
+static int is_executable_file(const char *path)
+{
+	struct stat status;
+
+	/* Directories can pass access(X_OK), but cannot be listed as commands. */
+	return stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
+		access(path, X_OK) == 0;
+}
+
 /*
  * Find an accessible command path for listing. PATH component handling
  * follows Darling libc's execvPe().
@@ -101,7 +111,7 @@ static int find_command_path(const char *command, const char *lookup_path,
 		if (command_len >= resolved_path_size)
 			return 1;
 		memcpy(resolved_path, command, command_len + 1);
-		return access(resolved_path, X_OK) == 0 ? 0 : 1;
+		return is_executable_file(resolved_path) ? 0 : 1;
 	}
 
 	path_copy = strdup(lookup_path);
@@ -132,7 +142,7 @@ static int find_command_path(const char *command, const char *lookup_path,
 			resolved_path[directory_len] = '/';
 		memcpy(resolved_path + prefix_len, command, command_len + 1);
 
-		if (access(resolved_path, X_OK) == 0)
+		if (is_executable_file(resolved_path))
 		{
 			free(path_copy);
 			return 0;

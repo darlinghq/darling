@@ -78,6 +78,14 @@ mkdir "$T/path-first" "$T/path-last" "$T/path-cwd" "$T/path-last/subdir" || exit
 cp "$T/path-probe" "$T/path-last/list-probe" || exit 2
 cp "$T/path-probe" "$T/path-cwd/list-probe" || exit 2
 cp "$T/path-probe" "$T/path-last/subdir/list-probe" || exit 2
+mkdir "$T/path-types-first" "$T/path-types-last" "$T/path-types-first/directory-probe" || exit 2
+for name in directory-probe symlink-probe nonexec-probe; do
+    cp "$T/path-probe" "$T/path-types-last/$name" || exit 2
+done
+cp "$T/path-probe" "$T/path-types-first/nonexec-probe" || exit 2
+chmod -x "$T/path-types-first/nonexec-probe" || exit 2
+ln -s directory-probe "$T/path-types-first/symlink-probe" || exit 2
+ln -s ../path-types-last/directory-probe "$T/path-types-first/file-link" || exit 2
 
 DARLING_SUDO_TEST=parent
 export DARLING_SUDO_TEST
@@ -155,6 +163,22 @@ check "list mode treats a trailing empty PATH component as current directory" 0 
     /bin/sh -c 'cd "$1" && PATH="$2:" "$3" -l list-probe' sh "$T/path-cwd" "$T/path-first" "$SUDO"
 check "list mode treats an empty PATH as current directory" 0 "./list-probe" \
     /bin/sh -c 'cd "$1" && PATH= "$2" -l list-probe' sh "$T/path-cwd" "$SUDO"
+
+# Listing candidates must be executable regular files, including symlink targets.
+# https://github.com/sudo-project/sudo/blob/cc856f0fc2ce40994cf699b246dee57e4fcbb5aa/plugins/sudoers/goodpath.c
+check "list mode skips a directory before an executable" 0 "$T/path-types-last/directory-probe" \
+    /usr/bin/env "PATH=$T/path-types-first:$T/path-types-last" "$SUDO" -l directory-probe
+reject "list mode rejects an explicit directory" "$SUDO" -l "$T/path-types-first/directory-probe"
+check "list mode accepts an executable symlink in PATH" 0 "$T/path-types-first/file-link" \
+    /usr/bin/env "PATH=$T/path-types-first" "$SUDO" -l file-link
+check "list mode accepts an explicit executable symlink" 0 "$T/path-types-first/file-link" \
+    "$SUDO" -l "$T/path-types-first/file-link"
+check "list mode skips a directory symlink before an executable" 0 "$T/path-types-last/symlink-probe" \
+    /usr/bin/env "PATH=$T/path-types-first:$T/path-types-last" "$SUDO" -l symlink-probe
+reject "list mode rejects an explicit directory symlink" "$SUDO" -l "$T/path-types-first/symlink-probe"
+check "list mode skips a non-executable file before an executable" 0 "$T/path-types-last/nonexec-probe" \
+    /usr/bin/env "PATH=$T/path-types-first:$T/path-types-last" "$SUDO" -l nonexec-probe
+reject "list mode rejects an explicit non-executable file" "$SUDO" -l "$T/path-types-first/nonexec-probe"
 
 check "command exit status" 37 '' "$SUDO" DARLING_SUDO_TEST=value /bin/sh -c 'exit 37'
 
