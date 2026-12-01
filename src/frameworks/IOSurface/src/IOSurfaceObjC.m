@@ -1886,6 +1886,25 @@ static int surfaceDMABuf(ImplData* data)
 	return dmabuf;
 }
 
+// The caller of _IOSurfaceGetDMABuf imports the memory without taking a lock, so
+// nothing else makes it wait for GPU work that another API submitted into it and
+// has not finished (a flush only submits the work). Ask the GPU APIs that report
+// their writes to wait for it, as the finish step of a lock with
+// kIOSurfaceLockAvoidSync does; they copy nothing.
+static void finishGPUContents(IOSurface* surface)
+{
+	if (t_inGPUWriteback)
+		return;
+	t_inGPUWriteback = true;
+	const _IOSurfaceGPUCallbacks* callbacks;
+	for (int i = 0; (callbacks = gpuCallbacks(i)) != NULL; i++)
+	{
+		if (callbacks->version == _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES && callbacks->finish != NULL)
+			callbacks->finish((IOSurfaceRef) surface);
+	}
+	t_inGPUWriteback = false;
+}
+
 bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABuf* out)
 {
 	if (!buffer || !out || out->version != _IOSURFACE_DMABUF_VERSION)
@@ -1900,6 +1919,7 @@ bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABu
 		return false;
 	// The caller's GPU uses the memory itself.
 	serviceSetUsage(data, DSERVER_IOSURFACE_USAGE_USES_MEMORY, false);
+	finishGPUContents((IOSurface*) buffer);
 
 	const struct _IOSurfacePlane* plane = &data->surface->planes[planeIndex];
 	out->fd = dmabuf;
