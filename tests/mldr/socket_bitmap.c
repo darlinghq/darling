@@ -1,6 +1,8 @@
 // Host-side test of mldr's socket bitmap: descriptors handed out must stay unique
 // while others come and go, freeing everything must leave a usable bitmap, and
 // placing a descriptor must never replace one that is already open.
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -84,6 +86,52 @@ static int test_place(void)
 		return 1;
 	}
 	return 0;
+}
+
+// With the limit at the top of the slots, a descriptor held by someone else among the slots must not stop the
+// ones below it from being used: F_DUPFD finds no free number above the held slot (they are all ours) and
+// fails with EMFILE. Placing continues below the held slot until every free slot is used.
+static int test_place_below_held_slots(void)
+{
+	socket_bitmap_t placing = {
+		.mutex = PTHREAD_MUTEX_INITIALIZER,
+		.highest = 63,
+	};
+	struct rlimit saved, lowered;
+	int held[2], ours[2];
+	int status = 1;
+
+	if (getrlimit(RLIMIT_NOFILE, &saved) != 0)
+		return 1;
+	lowered = saved;
+	lowered.rlim_cur = 64;
+	if (setrlimit(RLIMIT_NOFILE, &lowered) != 0)
+	{
+		printf("FAIL: cannot lower the limit\n");
+		return 1;
+	}
+
+	if (pipe(held) != 0 || pipe(ours) != 0 || dup2(held[0], 61) != 61 || dup2(held[1], 60) != 60)
+	{
+		printf("FAIL: cannot set up descriptors\n");
+		goto out;
+	}
+
+	// slots 63 and 62 are free, 61 and 60 are held, 59 and below are free again
+	int expect[] = { 63, 62, 59, 58, 57 };
+	for (int i = 0; i < 5; i++)
+	{
+		int placed = socket_bitmap_place(&placing, ours[0]);
+		if (placed != expect[i])
+		{
+			printf("FAIL: placement %d went to %d, expected %d\n", i, placed, expect[i]);
+			goto out;
+		}
+	}
+	status = 0;
+out:
+	setrlimit(RLIMIT_NOFILE, &saved);
+	return status;
 }
 
 // A descriptor inherited across exec usually already sits on the slot the new process
@@ -237,6 +285,8 @@ int main(void)
 	if (test_place() != 0)
 		return 1;
 	if (test_place_on_own_slot() != 0)
+		return 1;
+	if (test_place_below_held_slots() != 0)
 		return 1;
 	if (test_allocation_is_stable() != 0)
 		return 1;
