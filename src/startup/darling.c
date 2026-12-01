@@ -276,6 +276,7 @@ int main(int argc, char ** argv)
 	}
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	writeAccountFiles();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
@@ -1950,12 +1951,128 @@ int checkPrefixDir()
 	exit(1);
 }
 
+// darling-lol: the guest account record as macOS writes it for a local user:
+// the full name in the GECOS field and zsh as the login shell (macOS 10.15+).
+#define GUEST_LOGIN_SHELL "/bin/zsh"
+
+// The account's full name: the first GECOS field of the Linux account, or the
+// login name when it has none. ':' and newlines would break the record.
+static void accountRealName(const struct passwd* pw, char* out, size_t len)
+{
+	const char* name = pw->pw_gecos ? pw->pw_gecos : "";
+	size_t n = strcspn(name, ",");
+
+	if (n == 0)
+	{
+		name = pw->pw_name;
+		n = strlen(name);
+	}
+	if (n >= len)
+		n = len - 1;
+	for (size_t i = 0; i < n; i++)
+		out[i] = (name[i] == ':' || name[i] == '\n') ? ' ' : name[i];
+	out[n] = '\0';
+}
+
+// /etc/passwd (master == 0) or /etc/master.passwd (master != 0) for the guest.
+static int formatPasswd(char* buf, size_t len, const struct passwd* pw, int uid, int gid, int master)
+{
+	char realName[256];
+
+	accountRealName(pw, realName, sizeof(realName));
+	if (master)
+		return snprintf(buf, len,
+			"root:*:0:0::0:0:System Administrator:/var/root:/bin/sh\n"
+			"%s:*:%d:%d::0:0:%s:/Users/%s:" GUEST_LOGIN_SHELL "\n",
+			pw->pw_name, uid, gid, realName, pw->pw_name);
+	return snprintf(buf, len,
+		"root:*:0:0:System Administrator:/var/root:/bin/sh\n"
+		"%s:*:%d:%d:%s:/Users/%s:" GUEST_LOGIN_SHELL "\n",
+		pw->pw_name, uid, gid, realName, pw->pw_name);
+}
+
+// /etc/group for the guest.
+static int formatGroup(char* buf, size_t len, const struct passwd* pw, int gid)
+{
+	return snprintf(buf, len,
+		"wheel:*:0:root,%s\n"
+		"%s:*:%d:%s\n",
+		pw->pw_name, pw->pw_name, gid, pw->pw_name);
+}
+
+// Replace `path` with `content` unless it already holds exactly that, so a
+// running guest never reads a half-written file.
+static int writeFileIfChanged(const char* path, const char* content)
+{
+	size_t len = strlen(content);
+	char existing[8192];
+	char tmp[4096];
+	FILE* file = fopen(path, "r");
+
+	if (file)
+	{
+		size_t got = fread(existing, 1, sizeof(existing), file);
+		fclose(file);
+		if (got == len && memcmp(existing, content, len) == 0)
+			return 0;
+	}
+
+	snprintf(tmp, sizeof(tmp), "%s.darling-tmp", path);
+	file = fopen(tmp, "w");
+	if (!file)
+		return -1;
+	if (fwrite(content, 1, len, file) != len || fclose(file) != 0)
+	{
+		unlink(tmp);
+		return -1;
+	}
+	if (rename(tmp, path) != 0)
+	{
+		unlink(tmp);
+		return -1;
+	}
+	return 0;
+}
+
+// Write the prefix's passwd, master.passwd and group. Runs for a new prefix and
+// every time the container starts, so existing prefixes pick up a new layout.
+void writeAccountFiles(void)
+{
+	static const struct { const char* path; int kind; } files[] = {
+		{ "/private/etc/passwd", 0 },
+		{ "/private/etc/master.passwd", 1 },
+		{ "/private/etc/group", 2 },
+	};
+	struct passwd* pw = getpwuid(g_originalUid);
+	char content[8192];
+	char path[4096];
+
+	if (!pw)
+	{
+		fprintf(stderr, "Failed to find Linux /etc/passwd entry for current user\n");
+		return;
+	}
+
+	useInvokingIds();
+
+	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+	{
+		int n = files[i].kind == 2
+			? formatGroup(content, sizeof(content), pw, g_originalGid)
+			: formatPasswd(content, sizeof(content), pw, g_originalUid, g_originalGid, files[i].kind);
+
+		snprintf(path, sizeof(path), "%s%s", prefix, files[i].path);
+		if (n < 0 || (size_t) n >= sizeof(content) || writeFileIfChanged(path, content) != 0)
+			fprintf(stderr, "Failed to write %s within the prefix\n", files[i].path);
+	}
+
+	restoreRootIds();
+}
+
 void setupPrefix()
 {
 	char path[4096];
 	size_t plen;
-	FILE* file;
-	struct passwd* passwd_entry;
 	
 	const char* dirs[] = {
 		"/Volumes",
@@ -2006,67 +2123,7 @@ void setupPrefix()
 		exit(1);
 	}
 
-	// create passwd, master.passwd, and group
-
-	passwd_entry = getpwuid(g_originalUid);
-	if (!passwd_entry) {
-		fprintf(stderr, "Failed to find Linux /etc/passwd entry for current user\n");
-		exit(1);
-	}
-
-	path[plen] = '\0';
-	strcat(path, "/private/etc/passwd");
-	file = fopen(path, "w");
-	if (!file) {
-		fprintf(stderr, "Failed to open /private/etc/passwd within the prefix\n");
-		exit(1);
-	}
-
-	fprintf(file,
-		"root:*:0:0:System Administrator:/var/root:/bin/sh\n"
-		"%s:*:%d:%d:Darling User:/Users/%s:/bin/zsh\n",
-		passwd_entry->pw_name,
-		passwd_entry->pw_uid,
-		passwd_entry->pw_gid,
-		passwd_entry->pw_name
-	);
-	fclose(file);
-
-	path[plen] = '\0';
-	strcat(path, "/private/etc/master.passwd");
-	file = fopen(path, "w");
-	if (!file) {
-		fprintf(stderr, "Failed to open /private/etc/master.passwd within the prefix\n");
-		exit(1);
-	}
-
-	fprintf(file,
-		"root:*:0:0::0:0:System Administrator:/var/root:/bin/sh\n"
-		"%s:*:%d:%d::0:0:Darling User:/Users/%s:/bin/zsh\n",
-		passwd_entry->pw_name,
-		passwd_entry->pw_uid,
-		passwd_entry->pw_gid,
-		passwd_entry->pw_name
-	);
-	fclose(file);
-
-	path[plen] = '\0';
-	strcat(path, "/private/etc/group");
-	file = fopen(path, "w");
-	if (!file) {
-		fprintf(stderr, "Failed to open /private/etc/group within the prefix\n");
-		exit(1);
-	}
-
-	fprintf(file,
-		"wheel:*:0:root,%s\n"
-		"%s:*:%d:%s\n",
-		passwd_entry->pw_name,
-		passwd_entry->pw_name,
-		passwd_entry->pw_gid,
-		passwd_entry->pw_name
-	);
-	fclose(file);
+	writeAccountFiles();
 
 	restoreRootIds();
 }
