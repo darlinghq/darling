@@ -1241,6 +1241,8 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 		OSStatus cvStatus = dropped ? noErr : create_pixel_buffer_from_avframe(session, frame, &pixbuf);
 
 		VTDecodeInfoFlags infoFlags = dropped ? kVTDecodeInfo_FrameDropped : 0;
+		if (pf && (pf->decodeFlags & kVTDecodeFrame_EnableAsynchronousDecompression))
+			infoFlags |= kVTDecodeInfo_Asynchronous;
 		void *refCon = pf ? pf->sourceFrameRefCon : NULL;
 		CMTime pts = pf ? pf->pts : kCMTimeInvalid;
 		CMTime duration = pf ? pf->duration : kCMTimeInvalid;
