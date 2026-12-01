@@ -125,6 +125,15 @@ int main(void)
 		if (texture) CFRelease(texture);
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 6, 3, 0, &texture) == kCVReturnInvalidArgument);
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 5, 0, 0, &texture) == kCVReturnInvalidArgument);
+		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 0, 3, 0, &texture) == kCVReturnInvalidArgument);
+		// QUIRK (inference, not observed on macOS): 0 by 0, the size CVPixelBufferGetWidthOfPlane and
+		// CVPixelBufferGetHeightOfPlane give for a buffer without planes, is the whole buffer.
+		CHECK(!CVPixelBufferIsPlanar(pb) && CVPixelBufferGetWidthOfPlane(pb, 0) == 0 && CVPixelBufferGetHeightOfPlane(pb, 0) == 0);
+		texture = NULL;
+		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, CVPixelBufferGetWidthOfPlane(pb, 0),
+			CVPixelBufferGetHeightOfPlane(pb, 0), 0, &texture) == kCVReturnSuccess);
+		CHECK(texture != NULL && CVMetalTextureGetTexture(texture).width == 5 && CVMetalTextureGetTexture(texture).height == 3);
+		if (texture) CFRelease(texture);
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 5, 3, 1, &texture) == kCVReturnInvalidArgument);
 
 		// A texture keeps the pixel buffer alive.

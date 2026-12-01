@@ -180,6 +180,15 @@ CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef allocator,
         return kCVReturnInvalidArgument;
     size_t planeWidth = planes ? CVPixelBufferGetWidthOfPlane(pb, planeIndex) : CVPixelBufferGetWidth(pb);
     size_t planeHeight = planes ? CVPixelBufferGetHeightOfPlane(pb, planeIndex) : CVPixelBufferGetHeight(pb);
+    // QUIRK: a size of 0 by 0 is the whole plane, not an invalid argument. Not documented, and NOT observed on macOS:
+    // an inference (the weakest tier), to be settled by a probe on a Mac. A caller that maps a buffer without planes
+    // passes the size that CVPixelBufferGetWidthOfPlane and CVPixelBufferGetHeightOfPlane gave it, which is 0 for such
+    // a buffer, and has no way to cope with an error. One side 0 stays invalid.
+    // Test: the 0 by 0 case of tests/src/corevideo_metal_texture_cache.m.
+    if (width == 0 && height == 0) {
+        width = planeWidth;
+        height = planeHeight;
+    }
     if (width == 0 || height == 0 || width > planeWidth || height > planeHeight)
         return kCVReturnInvalidArgument;
 
