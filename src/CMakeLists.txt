@@ -96,74 +96,85 @@ if (NOT DARLING_CROSS_BUILD)
 else()
 	add_subdirectory(hosttools)
 
-	set(HOST_TOOLS_BUILD_DIR "${CMAKE_BINARY_DIR}/host-tools-build")
-	set(HOST_TOOLS_SRC_DIR "${CMAKE_BINARY_DIR}/host-tools-src")
-	file(MAKE_DIRECTORY "${HOST_TOOLS_SRC_DIR}")
+	if (DARLING_PREBUILT_TOOLS_DIR)
+		# The tools were built by an earlier configure and build with the same DARLING_ARCHS (a restored
+		# CI artifact): use them as they are.
+		set(HOST_TOOLS_BUILD_DIR "${DARLING_PREBUILT_TOOLS_DIR}")
+		foreach(tool buildtools/adhoc-sign misc/lipo ld64/${APPLE_TARGET_TRIPLET_PRIMARY}-ld rtsig)
+			if (NOT EXISTS "${HOST_TOOLS_BUILD_DIR}/${tool}")
+				message(FATAL_ERROR "DARLING_PREBUILT_TOOLS_DIR: ${HOST_TOOLS_BUILD_DIR}/${tool} is missing")
+			endif()
+		endforeach()
+	else()
+		set(HOST_TOOLS_BUILD_DIR "${CMAKE_BINARY_DIR}/host-tools-build")
+		set(HOST_TOOLS_SRC_DIR "${CMAKE_BINARY_DIR}/host-tools-src")
+		file(MAKE_DIRECTORY "${HOST_TOOLS_SRC_DIR}")
 
-	file(WRITE "${HOST_TOOLS_SRC_DIR}/CMakeLists.txt" "
-cmake_minimum_required(VERSION 3.13)
-project(host_tools C CXX)
-add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/ld64/src\" ld64)
-add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/ar\" ar)
-add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/misc\" misc)
-add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/buildtools\" buildtools)
-add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/libelfloader/wrapgen\" wrapgen)
-add_executable(rtsig \"${CMAKE_CURRENT_SOURCE_DIR}/startup/rtsig.c\")
-")
+		file(WRITE "${HOST_TOOLS_SRC_DIR}/CMakeLists.txt" "
+	cmake_minimum_required(VERSION 3.13)
+	project(host_tools C CXX)
+	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/ld64/src\" ld64)
+	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/ar\" ar)
+	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/misc\" misc)
+	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/buildtools\" buildtools)
+	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/libelfloader/wrapgen\" wrapgen)
+	add_executable(rtsig \"${CMAKE_CURRENT_SOURCE_DIR}/startup/rtsig.c\")
+	")
 
-	# Tools that run during the build are built for the build machine with
-	# CC_FOR_BUILD/CXX_FOR_BUILD or -DHOST_CC/-DHOST_CXX if given, otherwise
-	# with the Clang that builds Darling, which targets the build machine
-	# when no target is passed to it.
-	if (DEFINED ENV{CC_FOR_BUILD} AND NOT "$ENV{CC_FOR_BUILD}" STREQUAL "")
-		set(HOST_CC "$ENV{CC_FOR_BUILD}")
-	elseif (NOT DEFINED HOST_CC)
-		set(HOST_CC "${CMAKE_C_COMPILER}")
-	endif()
+		# Tools that run during the build are built for the build machine with
+		# CC_FOR_BUILD/CXX_FOR_BUILD or -DHOST_CC/-DHOST_CXX if given, otherwise
+		# with the Clang that builds Darling, which targets the build machine
+		# when no target is passed to it.
+		if (DEFINED ENV{CC_FOR_BUILD} AND NOT "$ENV{CC_FOR_BUILD}" STREQUAL "")
+			set(HOST_CC "$ENV{CC_FOR_BUILD}")
+		elseif (NOT DEFINED HOST_CC)
+			set(HOST_CC "${CMAKE_C_COMPILER}")
+		endif()
 
-	if (DEFINED ENV{CXX_FOR_BUILD} AND NOT "$ENV{CXX_FOR_BUILD}" STREQUAL "")
-		set(HOST_CXX "$ENV{CXX_FOR_BUILD}")
-	elseif (NOT DEFINED HOST_CXX)
-		set(HOST_CXX "${CMAKE_CXX_COMPILER}")
-	endif()
+		if (DEFINED ENV{CXX_FOR_BUILD} AND NOT "$ENV{CXX_FOR_BUILD}" STREQUAL "")
+			set(HOST_CXX "$ENV{CXX_FOR_BUILD}")
+		elseif (NOT DEFINED HOST_CXX)
+			set(HOST_CXX "${CMAKE_CXX_COMPILER}")
+		endif()
 
-	execute_process(
-		COMMAND ${CMAKE_COMMAND} -E env
-			--unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS --unset=CPPFLAGS
-			# The host tools link against build-machine libraries. A cross build
-			# normally points pkg-config at the target's .pc files, so hide that
-			# setting from this build or it picks target libraries for host tools.
-			--unset=PKG_CONFIG_LIBDIR --unset=PKG_CONFIG_PATH
-			--unset=PKG_CONFIG_SYSROOT_DIR
-			CC=${HOST_CC} CXX=${HOST_CXX}
-			${CMAKE_COMMAND} -G "${CMAKE_GENERATOR}"
-			-S "${HOST_TOOLS_SRC_DIR}"
-			-B "${HOST_TOOLS_BUILD_DIR}"
-			-DCMAKE_C_COMPILER=${HOST_CC}
-			-DCMAKE_CXX_COMPILER=${HOST_CXX}
-			-DCMAKE_BUILD_TYPE=Release
-			-DAPPLE_TARGET_TRIPLET_PRIMARY=${APPLE_TARGET_TRIPLET_PRIMARY}
-			-DAPPLE_ARCH_PRIMARY=${APPLE_ARCH_PRIMARY}
-			"-DDARLING_ARCHS=${DARLING_ARCHS}"
-			-DTARGET_ARM64=${TARGET_ARM64}
-			-DTARGET_x86_64=${TARGET_x86_64}
-			-DTARGET_i386=${TARGET_i386}
-			-DADHOC_CODESIGN=${ADHOC_CODESIGN}
-			-DDARLING_TOP_DIRECTORY=${CMAKE_SOURCE_DIR}
-		RESULT_VARIABLE host_tools_cfg_res
-	)
-	if (NOT host_tools_cfg_res EQUAL 0)
-		message(FATAL_ERROR "Failed to configure host tools for cross-compilation")
-	endif()
+		execute_process(
+			COMMAND ${CMAKE_COMMAND} -E env
+				--unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS --unset=CPPFLAGS
+				# The host tools link against build-machine libraries. A cross build
+				# normally points pkg-config at the target's .pc files, so hide that
+				# setting from this build or it picks target libraries for host tools.
+				--unset=PKG_CONFIG_LIBDIR --unset=PKG_CONFIG_PATH
+				--unset=PKG_CONFIG_SYSROOT_DIR
+				CC=${HOST_CC} CXX=${HOST_CXX}
+				${CMAKE_COMMAND} -G "${CMAKE_GENERATOR}"
+				-S "${HOST_TOOLS_SRC_DIR}"
+				-B "${HOST_TOOLS_BUILD_DIR}"
+				-DCMAKE_C_COMPILER=${HOST_CC}
+				-DCMAKE_CXX_COMPILER=${HOST_CXX}
+				-DCMAKE_BUILD_TYPE=Release
+				-DAPPLE_TARGET_TRIPLET_PRIMARY=${APPLE_TARGET_TRIPLET_PRIMARY}
+				-DAPPLE_ARCH_PRIMARY=${APPLE_ARCH_PRIMARY}
+				"-DDARLING_ARCHS=${DARLING_ARCHS}"
+				-DTARGET_ARM64=${TARGET_ARM64}
+				-DTARGET_x86_64=${TARGET_x86_64}
+				-DTARGET_i386=${TARGET_i386}
+				-DADHOC_CODESIGN=${ADHOC_CODESIGN}
+				-DDARLING_TOP_DIRECTORY=${CMAKE_SOURCE_DIR}
+			RESULT_VARIABLE host_tools_cfg_res
+		)
+		if (NOT host_tools_cfg_res EQUAL 0)
+			message(FATAL_ERROR "Failed to configure host tools for cross-compilation")
+		endif()
 
-	execute_process(
-		COMMAND ${CMAKE_COMMAND} -E env
-			--unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS --unset=CPPFLAGS
-			${CMAKE_COMMAND} --build "${HOST_TOOLS_BUILD_DIR}"
-		RESULT_VARIABLE host_tools_build_res
-	)
-	if (NOT host_tools_build_res EQUAL 0)
-		message(FATAL_ERROR "Failed to build host tools for cross-compilation")
+		execute_process(
+			COMMAND ${CMAKE_COMMAND} -E env
+				--unset=CFLAGS --unset=CXXFLAGS --unset=LDFLAGS --unset=CPPFLAGS
+				${CMAKE_COMMAND} --build "${HOST_TOOLS_BUILD_DIR}"
+			RESULT_VARIABLE host_tools_build_res
+		)
+		if (NOT host_tools_build_res EQUAL 0)
+			message(FATAL_ERROR "Failed to build host tools for cross-compilation")
+		endif()
 	endif()
 
 	file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src")

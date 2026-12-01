@@ -38,6 +38,12 @@ else()
 	set(_DARLING_CROSS_DEFAULT OFF)
 endif()
 option(DARLING_CROSS_BUILD "Build the build-time tools for the build machine separately" ${_DARLING_CROSS_DEFAULT})
+# A directory holding the build-time tools of an earlier build (the host-tools-build directory of a
+# DARLING_CROSS_BUILD, for the same DARLING_ARCHS), to use instead of building them again.
+set(DARLING_PREBUILT_TOOLS_DIR "" CACHE PATH "Use the build-time tools already built in this directory")
+if (DARLING_PREBUILT_TOOLS_DIR AND NOT DARLING_CROSS_BUILD)
+	message(FATAL_ERROR "DARLING_PREBUILT_TOOLS_DIR needs DARLING_CROSS_BUILD=ON: only that build takes its tools from a separate directory")
+endif()
 
 # This allows setting the compiler with -DCMAKE_C_COMPILER when configuring.
 if (NOT DEFINED CMAKE_C_COMPILER)
