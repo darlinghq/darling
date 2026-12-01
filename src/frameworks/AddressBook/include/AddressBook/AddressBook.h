@@ -470,6 +470,8 @@
 #import <AddressBook/ABPeriodicTask.h>
 #import <AddressBook/ABPeriodicUITask.h>
 #import <AddressBook/ABPerson.h>
+#import <AddressBook/ABTypedefs.h>
+#import <AddressBook/ABMultiValue.h>
 #import <AddressBook/ABPersonContactConverter.h>
 #import <AddressBook/ABPersonEntriesFetcher.h>
 #import <AddressBook/ABPersonEntriesList.h>
