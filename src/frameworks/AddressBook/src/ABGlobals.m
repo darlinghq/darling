@@ -23,9 +23,9 @@ NSString *const kABDatabaseChangedNotification=@"ABDatabaseChangedNotification";
 NSString *const kABDatabaseChangedExternallyNotification=@"ABDatabaseChangedExternallyNotification";
 
 NSString *const kABUIDProperty=@"UID";
-// GUESS: not probed on macOS and not stated in the documentation text I used; the value is the one I believe macOS uses.
+// The documentation gives no string value; reading the exported constant on macOS 26.7.3 and 10.14.4 gives "GroupName".
 // Test: tests/src/addressbook_group_name_property.m
-NSString *const kABGroupNameProperty=@"Name";
+NSString *const kABGroupNameProperty=@"GroupName";
 NSString *const kABAddressProperty=@"ABAddressProperty";
 NSString *const kABBirthdayProperty=@"ABBirthdayProperty";
 NSString *const kABDepartmentProperty=@"ABDepartmentProperty";

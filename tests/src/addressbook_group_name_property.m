@@ -2,8 +2,8 @@
 // Copyright (C) 2026 fr4nck
 //
 // kABGroupNameProperty, the property key of the name of an address book group. The documentation gives no string value: this
-// test pins the value Darling uses (GUESS, not probed on macOS) and checks that it is a non-empty NSString that differs from the
-// person property keys.
+// test pins the value the exported constant has on macOS 26.7.3 and 10.14.4 ("GroupName") and checks that it is a non-empty
+// NSString that differs from the person property keys.
 // Prints OK, or the failures with a non-zero exit status.
 #import <AddressBook/ABGlobals.h>
 #import <Foundation/Foundation.h>
@@ -20,7 +20,7 @@ int main(void)
 			printf("FAIL: kABGroupNameProperty is nil, not an NSString or empty\n");
 			failures++;
 		} else {
-			if (![value isEqualToString:@"Name"]) {
+			if (![value isEqualToString:@"GroupName"]) {
 				printf("FAIL: kABGroupNameProperty is '%s'\n", [value UTF8String]);
 				failures++;
 			}
