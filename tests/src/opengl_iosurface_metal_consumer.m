@@ -6,13 +6,14 @@
 // A texture made from an IOSurface imports the surface's memory as a DMA-BUF
 // without taking a lock, so nothing makes it wait for GL work submitted into
 // that memory. On macOS the rendering is visible to any consumer once the
-// producer has flushed. Each of 40 trials makes a fresh 128x128 surface filled
-// grey, renders a colour into it through a GL texture (framebuffer unbound),
-// calls glFlush only, and at once reads the surface through a Metal texture
-// (getBytes, a GPU copy of the imported image). A single stale read fails the
-// test. Where GL and Metal are on one GPU driver that orders them through the
-// buffer's kernel fences this holds without a wait; a software renderer needs
-// the producer's flush to have finished the work.
+// producer has flushed. Each of 12 trials makes a fresh 1024x1024 surface filled
+// grey, draws a heavy frame into it through a GL texture (several passes of an
+// expensive fragment shader, then a solid pass; a frame that takes long enough
+// for a reader that does not wait to see it half drawn), calls glFlush only,
+// and at once reads the surface through a Metal texture (getBytes, a GPU copy
+// of the imported image). A single stale read fails the test. A producer's
+// flush that is not finished and a consumer that does not wait for it make
+// every trial stale on a driver that draws asynchronously.
 //
 // The test needs the DMA-BUF export (the race is in the imported memory) and a
 // Metal device; it prints SKIP, and passes, without them.
@@ -35,12 +36,13 @@
 #include <string.h>
 #include <unistd.h>
 
-#define W 128
-#define H 128
-#define TRIALS 40
+#define W 1024
+#define H 1024
+#define TRIALS 12
+#define PASSES 6
+#define ITERATIONS 400
 #define GREY 0xff808080u
-#define RED 0xffff0000u
-#define GREEN 0xff00ff00u
+#define FINAL 0xff30c070u
 
 static int g_failures;
 
@@ -85,7 +87,36 @@ static bool exports(IOSurfaceRef surface) {
 	return _IOSurfaceGetDMABuf(surface, 0, &buffer);
 }
 
-// The first and last texel of the Metal texture of the surface, or 0xdeadbeef.
+static GLuint compile(GLenum type, const char *source) {
+	GLuint shader = glCreateShader(type);
+	glShaderSource(shader, 1, &source, NULL);
+	glCompileShader(shader);
+	GLint ok = 0;
+	glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+	return ok ? shader : 0;
+}
+
+static GLuint program(const char *fragment) {
+	static const char *vertex =
+		"#version 150\n"
+		"void main() {\n"
+		"  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+		"  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+		"}\n";
+	GLuint vs = compile(GL_VERTEX_SHADER, vertex), fs = compile(GL_FRAGMENT_SHADER, fragment);
+	if (!vs || !fs)
+		return 0;
+	GLuint prog = glCreateProgram();
+	glAttachShader(prog, vs);
+	glAttachShader(prog, fs);
+	glLinkProgram(prog);
+	GLint ok = 0;
+	glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+	return ok ? prog : 0;
+}
+
+// The first, middle and last texel of the Metal texture of the surface: their
+// common value, or 0xdeadbeef.
 static uint32_t metalPixel(id<MTLDevice> device, IOSurfaceRef surface) {
 	MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
 		width:W height:H mipmapped:NO];
@@ -97,7 +128,8 @@ static uint32_t metalPixel(id<MTLDevice> device, IOSurfaceRef surface) {
 	static uint32_t texels[W * H];
 	[texture getBytes:texels bytesPerRow:W * 4 fromRegion:MTLRegionMake2D(0, 0, W, H) mipmapLevel:0];
 	[texture release];
-	return texels[0] == texels[W * H - 1] ? texels[0] : 0xdeadbeefu;
+	uint32_t middle = texels[(H / 2) * W + W / 2];
+	return texels[0] == texels[W * H - 1] && texels[0] == middle ? texels[0] : 0xdeadbeefu;
 }
 
 int main(int argc, char **argv) {
@@ -133,9 +165,29 @@ int main(int argc, char **argv) {
 		CGLSetCurrentContext(context);
 		printf("renderer: %s, Metal device: %s\n", (const char *) glGetString(GL_RENDERER), [[device name] UTF8String]);
 
+		static const char *heavy =
+			"#version 150\n"
+			"uniform int count;\n"
+			"out vec4 color;\n"
+			"void main() {\n"
+			"  float v = gl_FragCoord.x * 0.001;\n"
+			"  for (int i = 0; i < count; i++)\n"
+			"    v = sin(v * 1.0001 + float(i)) + 0.5 * cos(v);\n"
+			"  color = vec4(fract(v), 0.25, 0.75, 1.0);\n"
+			"}\n";
+		static const char *solid =
+			"#version 150\n"
+			"out vec4 color;\n"
+			"void main() { color = vec4(0x30 / 255.0, 0xc0 / 255.0, 0x70 / 255.0, 1.0); }\n";
+		GLuint heavyProgram = program(heavy), solidProgram = program(solid), vao = 0;
+		CHECK(heavyProgram != 0 && solidProgram != 0);
+		if (!heavyProgram || !solidProgram)
+			return 1;
+		glGenVertexArrays(1, &vao);
+		glBindVertexArray(vao);
+
 		int stale = 0, exported = 0;
 		for (int trial = 0; trial < TRIALS; trial++) {
-			uint32_t color = trial % 2 ? RED : GREEN;
 			IOSurfaceRef surface = createSurface();
 			CHECK(surface != NULL);
 			if (surface == NULL)
@@ -151,13 +203,19 @@ int main(int argc, char **argv) {
 			glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
 			glViewport(0, 0, W, H);
-			glClearColor(((color >> 16) & 0xff) / 255.0f, ((color >> 8) & 0xff) / 255.0f, (color & 0xff) / 255.0f, 1.0f);
+			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 			glClear(GL_COLOR_BUFFER_BIT);
+			glUseProgram(heavyProgram);
+			glUniform1i(glGetUniformLocation(heavyProgram, "count"), ITERATIONS);
+			for (int i = 0; i < PASSES; i++)
+				glDrawArrays(GL_TRIANGLES, 0, 3);
+			glUseProgram(solidProgram);
+			glDrawArrays(GL_TRIANGLES, 0, 3);
 			glBindFramebuffer(GL_FRAMEBUFFER, 0);
 			glFlush();
 			uint32_t seen = metalPixel(device, surface);
-			if (seen != color && stale++ < 3)
-				printf("trial %d: Metal sees %08x, GL rendered %08x\n", trial, seen, color);
+			if (seen != FINAL && stale++ < 3)
+				printf("trial %d: Metal sees %08x, GL rendered %08x\n", trial, seen, FINAL);
 			glDeleteFramebuffers(1, &framebuffer);
 			glDeleteTextures(1, &texture);
 			CFRelease(surface);
