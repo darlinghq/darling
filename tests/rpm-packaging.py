@@ -92,8 +92,11 @@ class SpecText(unittest.TestCase):
             package = re.search(r'^Package: (\S+)$', stanza, re.M)
             if package and re.search(r'^Architecture: all$', stanza, re.M):
                 arch_all.add(package.group(1))
-        # the two meta packages stay per architecture in the RPM spec, darling-cli-devenv has its own spec
-        self.assertEqual(arch_all - {'darling', 'darling-extra', 'darling-cli-devenv'}, NOARCH_PACKAGES)
+        # the two meta packages stay per architecture in the RPM spec, darling-cli-devenv has its own
+        # spec, and darling-webkit is Debian-only: the RPM spec has no WebKit package, since nothing
+        # here builds the webkit component (.github/workflows/webkit.yaml does, for Debian only)
+        self.assertEqual(arch_all - {'darling', 'darling-extra', 'darling-cli-devenv', 'darling-webkit'},
+                         NOARCH_PACKAGES)
 
 
 class SpecParsed(unittest.TestCase):
@@ -120,7 +123,7 @@ NOARCH_PACKAGES = {
     'darling-core', 'darling-system', 'darling-cli', 'darling-ffi', 'darling-cli-gui-common',
     'darling-iokitd', 'darling-cli-devenv-gui-common', 'darling-cli-extra', 'darling-gui',
     'darling-python2', 'darling-cli-python2-common', 'darling-pyobjc', 'darling-ruby', 'darling-perl',
-    'darling-jsc-webkit-common', 'darling-jsc', 'darling-iosurface',
+    'darling-jsc', 'darling-iosurface',
     'darling-cli-devenv-gui-stubs-common', 'darling-gui-stubs',
 }
 
