@@ -19,6 +19,7 @@
 #include <VideoToolbox/VideoToolbox.h>
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -228,8 +229,22 @@ static int testSize(int w, int h, int full, int *skipped)
 #define kSpeedup 3
 #endif
 
+// Whether the host has libswscale. The frameworks reach it through this wrapper library, whose availability function
+// says whether the host library could be loaded. Without it they convert with the loop, and the speed check would
+// compare the loop with itself.
+static int swscaleAvailable(void)
+{
+	void *wrapper = dlopen("/usr/lib/native/libswscale.dylib", RTLD_LAZY);
+	int (*available)(void) = wrapper ? (int (*)(void))dlsym(wrapper, "darling_swscale_available") : NULL;
+	return available && available();
+}
+
 static void testSpeed(int *skipped)
 {
+	if (!swscaleAvailable()) {
+		printf("SKIP: the host has no libswscale, so the speed of its conversion cannot be checked\n");
+		return;
+	}
 	double load[1];
 	long cpus = sysconf(_SC_NPROCESSORS_ONLN);
 	if (getloadavg(load, 1) == 1 && load[0] > 0.75 * cpus) {
