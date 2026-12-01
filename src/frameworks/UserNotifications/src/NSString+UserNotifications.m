@@ -18,71 +18,13 @@
 */
 
 #import <UserNotifications/NSString+UserNotifications.h>
+#import <UserNotifications/UNLocalizedString.h>
 
-// Substitutes the objects of `arguments` for the object specifiers of `format`:
-// %@ takes the next object, %n$@ the nth (counting from 1), %% is a percent
-// sign. An object specifier that has no argument, and any other conversion,
-// stays as written.
-static NSString *UNSubstituteArguments(NSString *format, NSArray *arguments)
+@implementation NSString (UNUserNotificationCenterSupport)
+
++ (NSString *)localizedUserNotificationStringForKey:(NSString *)key arguments:(NSArray *)arguments
 {
-    NSMutableString *result = [NSMutableString stringWithCapacity:format.length];
-    NSUInteger length = format.length;
-    NSUInteger next = 0;
-    NSUInteger i = 0;
-    while (i < length)
-    {
-        unichar c = [format characterAtIndex:i++];
-        if (c != '%' || i == length)
-        {
-            [result appendFormat:@"%C", c];
-            continue;
-        }
-
-        unichar spec = [format characterAtIndex:i];
-        if (spec == '%')
-        {
-            [result appendString:@"%"];
-            i++;
-            continue;
-        }
-
-        NSUInteger digitsEnd = i;
-        NSUInteger position = 0;
-        while (digitsEnd < length && [format characterAtIndex:digitsEnd] >= '0' && [format characterAtIndex:digitsEnd] <= '9')
-            position = position * 10 + ([format characterAtIndex:digitsEnd++] - '0');
-
-        NSUInteger specEnd = 0;
-        NSUInteger index = 0;
-        if (spec == '@')
-        {
-            specEnd = i + 1;
-            index = next;
-        }
-        else if (position > 0 && digitsEnd + 1 < length && [format characterAtIndex:digitsEnd] == '$' && [format characterAtIndex:digitsEnd + 1] == '@')
-        {
-            specEnd = digitsEnd + 2;
-            index = position - 1;
-        }
-
-        if (specEnd == 0 || index >= arguments.count)
-        {
-            [result appendString:@"%"];
-            continue;
-        }
-        if (spec == '@')
-            next++;
-        [result appendString:[arguments[index] description]];
-        i = specEnd;
-    }
-    return result;
-}
-
-@implementation NSString (UserNotifications)
-
-+ (instancetype)localizedUserNotificationStringForKey:(NSString *)key arguments:(NSArray *)arguments
-{
-    NSString *format = [[NSBundle mainBundle] localizedStringForKey:key value:key table:nil];
-    return UNSubstituteArguments(format, arguments ?: @[]);
+	return [UNLocalizedString localizedStringWithKey:key arguments:arguments];
 }
 
 @end

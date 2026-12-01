@@ -29,6 +29,7 @@
 #import <UserNotifications/UNNotificationCategory.h>
 #import <UserNotifications/UNNotificationAttachment.h>
 #import <UserNotifications/UNNotificationSound.h>
+#import <UserNotifications/UNLocalizedString.h>
 #import <UserNotifications/UNTimeIntervalNotificationTrigger.h>
 #import <UserNotifications/UNCalendarNotificationTrigger.h>
 
@@ -39,6 +40,11 @@
 #include "../../../usernoted/usernoted_protocol.h"
 
 static const char kCategoriesKey;
+
+static NSString *UNStringForDelivery(NSString *string)
+{
+    return [string isKindOfClass:[UNLocalizedString class]] ? [(UNLocalizedString *)string resolvedString] : string;
+}
 
 static xpc_connection_t s_usernoted_conn = NULL;
 static dispatch_once_t s_conn_once;
@@ -293,9 +299,10 @@ static xpc_connection_t get_usernoted_connection(void)
 
     UNNotificationContent *content = request.content;
     if (content) {
-        if (content.title) xpc_dictionary_set_string(msg, UN_KEY_TITLE, [content.title UTF8String]);
-        if (content.subtitle) xpc_dictionary_set_string(msg, UN_KEY_SUBTITLE, [content.subtitle UTF8String]);
-        if (content.body) xpc_dictionary_set_string(msg, UN_KEY_BODY, [content.body UTF8String]);
+        /* A string made by +localizedUserNotificationStringForKey:arguments: is localized now, at delivery. */
+        if (content.title) xpc_dictionary_set_string(msg, UN_KEY_TITLE, [UNStringForDelivery(content.title) UTF8String]);
+        if (content.subtitle) xpc_dictionary_set_string(msg, UN_KEY_SUBTITLE, [UNStringForDelivery(content.subtitle) UTF8String]);
+        if (content.body) xpc_dictionary_set_string(msg, UN_KEY_BODY, [UNStringForDelivery(content.body) UTF8String]);
         if (content.categoryIdentifier) xpc_dictionary_set_string(msg, UN_KEY_CATEGORY_ID, [content.categoryIdentifier UTF8String]);
 
         /* Interruption level / urgency */

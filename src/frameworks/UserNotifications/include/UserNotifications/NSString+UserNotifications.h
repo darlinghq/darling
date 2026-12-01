@@ -24,13 +24,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface NSString (UserNotifications)
+@interface NSString (UNUserNotificationCenterSupport)
 
-// The string for a notification's title or body: `key` is looked up in the
-// main bundle's Localizable.strings, and the result, or the key itself when
-// the bundle has no entry for it, is the format into which `arguments` are
-// substituted (%@, %n$@ and %%).
-+ (instancetype)localizedUserNotificationStringForKey:(NSString *)key arguments:(nullable NSArray *)arguments;
+// A string for a notification's title or body that is localized when the notification is presented, not when this is called:
+// `key` is looked up in the main bundle's Localizable.strings and `arguments` are substituted into the result.
++ (NSString *)localizedUserNotificationStringForKey:(NSString *)key arguments:(nullable NSArray *)arguments;
 
 @end
 
