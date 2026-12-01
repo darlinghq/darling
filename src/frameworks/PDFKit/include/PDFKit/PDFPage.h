@@ -18,6 +18,12 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <PDFKit/PDFKitExport.h>
+
+typedef NSString *PDFPageImageInitializationOption;
+
+PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionMediaBox;
+PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality;
 
 @interface PDFPage : NSObject
 

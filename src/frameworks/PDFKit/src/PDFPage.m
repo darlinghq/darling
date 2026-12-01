@@ -20,6 +20,11 @@
 #import <PDFKit/PDFPage.h>
 #import <darling-stub-forwarding.h>
 
+// GUESS: the documentation gives no string values and the constants were not probed on macOS; each value is the symbol name, as
+// for the PDFDocument write options. Test: tests/src/pdfkit_page_image_options.m
+PDFPageImageInitializationOption const PDFPageImageInitializationOptionMediaBox = @"PDFPageImageInitializationOptionMediaBox";
+PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality = @"PDFPageImageInitializationOptionCompressionQuality";
+
 @implementation PDFPage
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
