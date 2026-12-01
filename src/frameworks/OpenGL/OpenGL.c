@@ -2799,7 +2799,7 @@ static int sharesTextures(CGLContextObj a, CGLContextObj b) {
     return a == b || a->share_group == b->share_group;
 }
 
-static int softwareRenderer(CGLContextObj context);
+static int contextIsSoftware(CGLContextObj context);
 
 // Whether rendering into the surface's DMA-BUF memory has to be finished before
 // it is reported, so that whoever reads the memory next sees it. A GPU buffer
@@ -2809,29 +2809,44 @@ static int softwareRenderer(CGLContextObj context);
 // surface) behind the work, which runs on the renderer's own threads. A
 // hardware GL driver orders its own contexts through the kernel's fences on
 // the buffer (Asahi: no stale read of a flushed rendering in 40 of 40 trials);
-// whether a Vulkan importer of the same buffer is ordered is not known.
-// context is current.
-static int mustFinishBeforeReport(CGLContextObj context, const struct surface_binding *binding) {
-    if (binding->gpuBuffer || _IOSurfaceIsShared(binding->surface))
-        return 1;
-    if (context->software_renderer == 0)
-        context->software_renderer = softwareRenderer(context) ? 1 : 2;
-    return context->software_renderer == 1;
+// a reader that is not such a context (a Vulkan importer, a CPU read) is not
+// ordered by them. The kind of renderer is the producer's: a software consumer
+// context of a hardware producer is ordered by nothing either, and is covered
+// only where it fills a texture by the CPU (CGLTexImageIOSurface2D waits).
+// software comes from contextIsSoftware, asked outside the bindings' lock.
+static int mustFinishBeforeReport(const struct surface_binding *binding, int software) {
+    return binding->gpuBuffer || software || _IOSurfaceIsShared(binding->surface);
+}
+
+// A binding with rendering that no flush has reported yet is about to be
+// dropped (the texture is respecified or deleted, or its context destroyed):
+// if the rendering has to be finished before it is reported, finish it now,
+// before the caller locks the bindings. Only bindings of context (and of
+// texture, unless it is 0) count; it can only be waited for where a context
+// that shares the texture is current.
+static void finishUnflushedBindings(CGLContextObj context, GLuint texture) {
+    CGLContextObj current = CGLGetCurrentContext();
+    if (current == NULL || atomic_load_explicit(&g_bindingCount, memory_order_relaxed) == 0)
+        return;
+    int software = contextIsSoftware(current);
+    int finish = 0;
+    pthread_mutex_lock(&g_surfaceBindingsMutex);
+    for (size_t i = 0; i < g_surfaceBindingCount && !finish; i++) {
+        const struct surface_binding *binding = &g_surfaceBindings[i];
+        finish = binding->unflushed && binding->context == context && (texture == 0 || binding->texture == texture)
+            && sharesTextures(current, binding->context) && mustFinishBeforeReport(binding, software);
+    }
+    pthread_mutex_unlock(&g_surfaceBindingsMutex);
+    if (finish)
+        host_glFinish();
 }
 
 // Rendering into the surface's memory or GPU buffer that no flush has
 // reported yet changed the contents all the same. Called with the bindings
-// locked.
+// locked, after finishUnflushedBindings.
 static void reportUnflushedBinding(const struct surface_binding *binding) {
     if (!binding->unflushed)
         return;
-    // The rendering has to be complete before it is reported (IOSurface
-    // copies a buffer into the memory, and a reader of the memory has no
-    // other way to wait for it); it can only be waited for where the
-    // context is current.
-    CGLContextObj current = CGLGetCurrentContext();
-    if (current != NULL && sharesTextures(current, binding->context) && mustFinishBeforeReport(current, binding))
-        host_glFinish();
     if (binding->gpuBuffer)
         _IOSurfaceGPUDidWriteBuffer(binding->surface);
     else
@@ -2847,6 +2862,7 @@ static void removeSurfaceBinding(size_t i) {
 }
 
 static void forgetSurfaceBindings(CGLContextObj context) {
+    finishUnflushedBindings(context, 0);
     pthread_mutex_lock(&g_surfaceBindingsMutex);
     for (size_t i = 0; i < g_surfaceBindingCount; ) {
         if (g_surfaceBindings[i].context == context) {
@@ -2896,6 +2912,7 @@ static int shadowInUseByAny(CGLContextObj context, GLuint shadow) {
 static int rememberSurfaceBinding(const struct surface_binding *binding) {
     int ok = 1;
     GLuint unusedShadow = 0;
+    finishUnflushedBindings(binding->context, binding->texture);
     pthread_mutex_lock(&g_surfaceBindingsMutex);
     size_t i;
     for (i = 0; i < g_surfaceBindingCount; i++) {
@@ -3709,7 +3726,7 @@ static CGLError enterContext(CGLContextObj context, struct context_scope *scope,
     scope->previous = CGLGetCurrentContext();
     scope->transient = 0;
     if (scope->previous != context)
-        return setCurrentContext(context);
+        return setCurrentContextEx(context, may_wait);
     if (GL_BOUND_HERE())
         return kCGLNoError;
     int acquired = acquireBinding(may_wait);
@@ -3790,6 +3807,13 @@ static int softwareRenderer(CGLContextObj context) {
             return 1;
     }
     return softwareEGLDevice(context->egl_display);
+}
+
+// softwareRenderer, once per context. context is current.
+static int contextIsSoftware(CGLContextObj context) {
+    if (context->software_renderer == 0)
+        context->software_renderer = softwareRenderer(context) ? 1 : 2;
+    return context->software_renderer == 1;
 }
 
 // How the current context copies between textures for rectangle textures
@@ -4806,6 +4830,7 @@ static void writeBackRendered(CGLContextObj context, GLuint texture) {
 #define MAX_REPORTED_SURFACES 16
 static void reportMemoryWrites(CGLContextObj context) {
     int finished = 0;
+    int software = contextIsSoftware(context);
     for (;;) {
         IOSurfaceRef surfaces[MAX_REPORTED_SURFACES];
         int buffers[MAX_REPORTED_SURFACES];
@@ -4823,7 +4848,7 @@ static void reportMemoryWrites(CGLContextObj context) {
                     && sharesTextures(g_surfaceBindings[j].context, context))
                     g_surfaceBindings[j].unflushed = 0;
             }
-            finish |= mustFinishBeforeReport(context, binding);
+            finish |= mustFinishBeforeReport(binding, software);
             surfaces[count] = CFRetain(binding->surface);
             buffers[count++] = binding->gpuBuffer;
         }
@@ -4997,6 +5022,7 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
         // A texture that used the surface's memory does not any more; it is
         // imported again.
         if (binding.imported) {
+            finishUnflushedBindings(context, (GLuint) texture);
             pthread_mutex_lock(&g_surfaceBindingsMutex);
             for (size_t i = 0; i < g_surfaceBindingCount; i++) {
                 if (g_surfaceBindings[i].context == context && g_surfaceBindings[i].texture == (GLuint) texture) {
