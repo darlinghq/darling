@@ -5017,7 +5017,7 @@ static void reportMemoryWrites(CGLContextObj context) {
                     g_surfaceBindings[j].unflushed = 0;
             }
             finish |= mustFinishBeforeReport(binding, software);
-            surfaces[count] = CFRetain(binding->surface);
+            surfaces[count] = (IOSurfaceRef) CFRetain(binding->surface);
             buffers[count++] = binding->gpuBuffer;
         }
         pthread_mutex_unlock(&g_surfaceBindingsMutex);
