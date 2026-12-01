@@ -243,13 +243,15 @@ size_t IOSurfaceGetAllocSize(IOSurfaceRef buffer)
 // 84.4 pages) and every small surface on the copy path. The memory use does
 // not grow: the shared memory file is made of host pages whatever size is
 // asked for. Applications see the larger IOSurfaceGetAllocSize (and
-// CVPixelBufferGetDataSize, which reports it), less than one host page above
-// the 4 KiB-aligned size; rows keep their 64-byte alignment.
+// CVPixelBufferGetDataSize, which reports it); rows keep their 64-byte
+// alignment.
 //
 // Planes start on host pages too, so that each plane can be exported as a
 // DMA-BUF of its own and imported at offset 0: Asahi's GL ignores a non-zero
 // plane offset of a DMA-BUF import and reads the buffer's first bytes instead.
-// The chroma plane of a 1280x720 4:2:0 surface starts 10 KiB later than before.
+// The chroma plane of a 1280x720 4:2:0 surface starts 12 KiB later than before
+// (921,600 bytes of luma round up to 933,888) and the allocation grows by a page
+// (85 to 86 pages of 16 KiB); every plane after the first adds up to one page.
 // Applications get plane offsets from IOSurfaceGetBaseAddressOfPlane, and from
 // IOSurfaceGetPropertyAlignment(kIOSurfacePlaneOffset) when they place planes
 // themselves.
