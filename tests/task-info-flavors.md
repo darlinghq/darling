@@ -13,4 +13,4 @@ Scope: the darlingserver fix and this fixture cover task_info only. The same abo
 
 Known limitations, tracked separately: the basic-info flavors report user_time and system_time as 0 and policy as 0 (xnu reports terminated-thread CPU time and POLICY_TIMESHARE), and this fixture does not check those fields. darlingserver's memory-info hook calls Process::memoryInfo(), which throws for a dead process with no try/catch and leaves the sizes uninitialized if /proc cannot be read.
 
-Not yet run in a guest prefix.
+Run in a guest prefix on x86_64 and i386 (PASS). The same checks hold for the native macOS task_info on macOS 26 (x86_64) and Mojave (i386), which return KERN_INVALID_ARGUMENT for an unknown flavor and for a thread port.
