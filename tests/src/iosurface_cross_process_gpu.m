@@ -166,6 +166,20 @@ static struct serviceState serviceStateOf(uint32_t surfaceID) {
 	return state;
 }
 
+// The state after a process of the test has been reaped. The service learns that
+// a process died when darlingserver processes its exit, which can be after the
+// parent's waitpid returned, so the holds of a dead process are given a moment
+// to go: waits (up to five seconds) until the surface has the number of holders
+// or, with holders 0, until the service no longer knows it.
+static struct serviceState serviceStateAfterExit(uint32_t surfaceID, uint32_t holders) {
+	struct serviceState state = serviceStateOf(surfaceID);
+	for (int i = 0; i < 250 && state.known && (holders == 0 ? !state.gone : (state.gone || state.holders != holders)); i++) {
+		usleep(20000);
+		state = serviceStateOf(surfaceID);
+	}
+	return state;
+}
+
 static void printState(const char *what, uint32_t surfaceID) {
 	struct serviceState s = serviceStateOf(surfaceID);
 	if (!s.known)
@@ -938,7 +952,7 @@ int main(int argc, char **argv) {
 	sendCommand(consumer->toChild, CMD_EXIT, 0, 0, 0);
 	CHECK(reap(g_children[1], "consumer"));
 	g_children[1] = 0;
-	state = serviceStateOf(surfaceID);
+	state = serviceStateAfterExit(surfaceID, 2);
 	printState("after the consumer exited", surfaceID);
 	if (state.known) {
 		CHECK(!state.gone && state.holders == 2);
@@ -958,7 +972,7 @@ int main(int argc, char **argv) {
 	sendCommand(producer->toChild, CMD_EXIT, 0, 0, 0);
 	CHECK(reap(g_children[0], "producer"));
 	g_children[0] = 0;
-	state = serviceStateOf(surfaceID);
+	state = serviceStateAfterExit(surfaceID, 1);
 	printState("after the producer exited", surfaceID);
 	if (state.known) {
 		CHECK(!state.gone && state.holders == 1);
@@ -966,10 +980,10 @@ int main(int argc, char **argv) {
 			CHECK(state.flags & 2);
 	}
 	// The producer's other surfaces went with it.
-	state = serviceStateOf(globalID);
+	state = serviceStateAfterExit(globalID, 0);
 	if (state.known)
 		CHECK(state.gone);
-	state = serviceStateOf(localID);
+	state = serviceStateAfterExit(localID, 0);
 	if (state.known)
 		CHECK(state.gone);
 	CHECK(IOSurfaceGetSeed(s) == flushed);
