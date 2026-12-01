@@ -22,6 +22,11 @@
 
 // Value observed on macOS 26 by printing the public constant (rung 4).
 ICDeviceTransport const ICTransportTypeMassStorage = @"ICTransportTypeMassStorage";
+// GUESS: not probed on macOS; the documentation gives no string values and each value is the symbol name, as for
+// ICTransportTypeMassStorage above. Test: tests/src/imagecapturecore_constants.m
+ICDeviceTransport const ICTransportTypeUSB = @"ICTransportTypeUSB";
+ICDeviceTransport const ICTransportTypeBluetooth = @"ICTransportTypeBluetooth";
+ICDeviceTransport const ICTransportTypeTCPIP = @"ICTransportTypeTCPIP";
 
 @implementation ICDevice
 

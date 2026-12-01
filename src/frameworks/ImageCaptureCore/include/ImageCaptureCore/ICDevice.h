@@ -22,6 +22,9 @@
 typedef NSString* ICDeviceTransport;
 
 extern const ICDeviceTransport ICTransportTypeMassStorage;
+extern const ICDeviceTransport ICTransportTypeUSB;
+extern const ICDeviceTransport ICTransportTypeBluetooth;
+extern const ICDeviceTransport ICTransportTypeTCPIP;
 
 @interface ICDevice : NSObject
 
