@@ -485,7 +485,10 @@ if (COMPONENT_system)
 	add_subdirectory(external/tcsh)
 	add_subdirectory(external/files)
 	add_subdirectory(external/crontabs)
-	add_subdirectory(external/swift)
+	# Swift code is 64-bit only
+	if (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES)
+		add_subdirectory(external/swift)
+	endif()
 endif()
 
 if (COMPONENT_cli)
@@ -752,7 +755,8 @@ endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
 # built by WebKit's own build (see external/WebKit/darling/CMakeLists.txt)
-if (COMPONENT_jsc OR COMPONENT_webkit)
+# (a 64-bit build)
+if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES))
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	add_subdirectory(external/WebKit/darling)
