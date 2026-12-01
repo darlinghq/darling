@@ -66,7 +66,7 @@ if (EXISTS "${work}/plain/units")
 endif()
 
 # a build that describes the unit
-configure(producer -DDARLING_EXPORT_UNITS=base)
+configure(producer -DDARLING_EXPORT_UNITS=base -DDARLING_ARCHS=x86_64)
 foreach (f base.cmake base.targets)
 	if (NOT EXISTS "${work}/producer/units/${f}")
 		message(SEND_ERROR "units/${f} was not written")
@@ -124,8 +124,16 @@ if (result EQUAL 0 OR NOT error MATCHES "was built in")
 	message(SEND_ERROR "importing a unit built in another directory must fail (exit ${result}): ${error}")
 endif()
 
+# imported with other slices than the unit was built for: refused
+execute_process(COMMAND ${CMAKE_COMMAND} -S "${work}/src" -B "${work}/producer"
+	-DDARLING_PREBUILT_UNITS=base -DDARLING_EXPORT_UNITS= -DDARLING_ARCHS=i386
+	RESULT_VARIABLE result ERROR_VARIABLE error OUTPUT_QUIET)
+if (result EQUAL 0 OR NOT error MATCHES "was built with DARLING_ARCHS=x86_64, not i386")
+	message(SEND_ERROR "importing a unit built for other slices must fail (exit ${result}): ${error}")
+endif()
+
 # imported in the same build directory: the unit's targets exist but are not built, the others are
-configure(producer -DDARLING_PREBUILT_UNITS=base -DDARLING_EXPORT_UNITS=)
+configure(producer -DDARLING_PREBUILT_UNITS=base -DDARLING_EXPORT_UNITS= -DDARLING_ARCHS=x86_64)
 help_has(producer shared built)
 if (built)
 	message(SEND_ERROR "an imported unit must not be built")

@@ -84,6 +84,14 @@ function(darling_export_unit unit)
 	string(APPEND out "if (NOT \"\${CMAKE_BINARY_DIR}\" STREQUAL \"${CMAKE_BINARY_DIR}\")\n"
 		"\tmessage(FATAL_ERROR \"The unit ${unit} was built in ${CMAKE_BINARY_DIR}, not in \${CMAKE_BINARY_DIR}\")\n"
 		"endif ()\n")
+	# What the unit was built with: the files are used as they are, so a build with other slices, another
+	# compiler or another source tree must not import them (the commit of the sources is checked by whoever
+	# stores and restores the unit, which knows the git ids; see tools/ci/subrepo_ci.py).
+	foreach (check IN ITEMS DARLING_ARCHS CMAKE_C_COMPILER_ID CMAKE_C_COMPILER_VERSION CMAKE_SOURCE_DIR)
+		string(APPEND out "if (NOT \"\${${check}}\" STREQUAL [==[${${check}}]==])\n"
+			"\tmessage(FATAL_ERROR \"The unit ${unit} was built with ${check}=\" [==[${${check}}]==] \", not \${${check}}\")\n"
+			"endif ()\n")
+	endforeach ()
 	foreach (t IN LISTS targets)
 		get_target_property(type ${t} TYPE)
 		set(interface "")
