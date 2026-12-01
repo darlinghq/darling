@@ -13,7 +13,9 @@
 // Frames made by hand (7x5, 33x19 and 64x48 pixels, so with odd sizes and padded rows, and with a pattern
 // that differs from pixel to pixel) go through the output's private -_copyOutputBufferForFrame:serial: and
 // are compared sample by sample with the conversion the YCbCr matrix attachment names (ITU-R BT.601, BT.709,
-// BT.2020 and SMPTE 240M: Kr and Kb of the standards, chroma from the average of the 2x2 block), both ranges. The buffer
+// BT.2020 and SMPTE 240M: Kr and Kb of the standards, chroma from the average of the 2x2 block), both ranges, to within
+// 2 levels, which is how far libswscale's fixed-point rounding (see avfoundation_player_video_output_swscale.m) is from the
+// formula in floating point. The buffer
 // gets the source's attachments; a frame that cannot be converted gives no buffer and still counts as seen.
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
@@ -274,7 +276,7 @@ static void checkConversion(size_t w, size_t h, CFStringRef matrix, double kr, d
 		for (size_t x = 0; x < w; x++) {
 			const uint8_t *p = s + y * ss + 4 * x;
 			double yy = (kr * p[2] + kg * p[1] + kb * p[0]) / 255;
-			if (fabs(luma[y * ls + x] - (full ? 255 * yy : 16 + 219 * yy)) > 1.0)
+			if (fabs(luma[y * ls + x] - (full ? 255 * yy : 16 + 219 * yy)) > 2.0)
 				bad++;
 		}
 	for (size_t y = 0; y < h; y += 2)
@@ -291,7 +293,7 @@ static void checkConversion(size_t w, size_t h, CFStringRef matrix, double kr, d
 			double cb = fmin(255, fmax(0, 128 + scale * (b - yy) / (2 * (1 - kb))));
 			double cr = fmin(255, fmax(0, 128 + scale * (r - yy) / (2 * (1 - kr))));
 			const uint8_t *c = chroma + (y / 2) * cs + x;
-			if (fabs(c[0] - cb) > 1.0 || fabs(c[1] - cr) > 1.0)
+			if (fabs(c[0] - cb) > 2.0 || fabs(c[1] - cr) > 2.0)
 				bad++;
 		}
 	CVPixelBufferUnlockBaseAddress(out, kCVPixelBufferLock_ReadOnly);
