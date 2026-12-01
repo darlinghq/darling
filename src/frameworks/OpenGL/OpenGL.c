@@ -726,6 +726,8 @@ struct _CGLContextObject {
     // How GPU copies between textures are made (enum gpu_copy), found out on
     // first use, and the framebuffers a blit copy uses.
     int gpu_copy;
+    // Whether the context renders on the CPU: 0 not known yet, 1 yes, 2 no.
+    int software_renderer;
     GLuint copy_framebuffers[2];
     // Contexts that share object state (textures among them) have the same
     // share group number.
@@ -2400,6 +2402,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->lock_depth = 0;
     atomic_init(&context->dmabuf_import, 0);
     context->gpu_copy = 0;
+    context->software_renderer = 0;
     context->copy_framebuffers[0] = context->copy_framebuffers[1] = 0;
     static _Atomic uint64_t lastShareGroup;
     context->share_group = share ? share->share_group : atomic_fetch_add(&lastShareGroup, 1) + 1;
@@ -2796,24 +2799,163 @@ static int sharesTextures(CGLContextObj a, CGLContextObj b) {
     return a == b || a->share_group == b->share_group;
 }
 
+static int contextIsSoftware(CGLContextObj context);
+
+// Whether rendering into the surface's DMA-BUF memory has to be finished before
+// it is reported, so that whoever reads the memory next sees it. A GPU buffer
+// is copied into the memory by IOSurface, and another process cannot wait for
+// this context's work. On a software renderer nothing orders a reader (another
+// context's import of the same DMA-BUF, a Metal texture, a later lookup of the
+// surface) behind the work, which runs on the renderer's own threads. A
+// hardware GL driver orders its own contexts through the kernel's fences on
+// the buffer (Asahi: no stale read of a flushed rendering in 40 of 40 trials);
+// a reader that is not such a context (a Vulkan importer, a CPU read) is not
+// ordered by them. The kind of renderer is the producer's: a software consumer
+// context of a hardware producer is ordered by nothing either, and is covered
+// only where it fills a texture by the CPU (CGLTexImageIOSurface2D waits).
+// software comes from contextIsSoftware, asked outside the bindings' lock.
+static int mustFinishBeforeReport(const struct surface_binding *binding, int software) {
+    return binding->gpuBuffer || software || _IOSurfaceIsShared(binding->surface);
+}
+
+// A binding with rendering that no flush has reported yet is about to be
+// dropped (the texture is respecified or deleted, or its context destroyed):
+// if the rendering has to be finished before it is reported, finish it now,
+// before the caller locks the bindings. Only bindings of context (and of
+// texture, unless it is 0) count; it can only be waited for where a context
+// that shares the texture is current.
+static void finishUnflushedBindings(CGLContextObj context, GLuint texture) {
+    CGLContextObj current = CGLGetCurrentContext();
+    if (current == NULL || atomic_load_explicit(&g_bindingCount, memory_order_relaxed) == 0)
+        return;
+    int software = contextIsSoftware(current);
+    int finish = 0;
+    pthread_mutex_lock(&g_surfaceBindingsMutex);
+    for (size_t i = 0; i < g_surfaceBindingCount && !finish; i++) {
+        const struct surface_binding *binding = &g_surfaceBindings[i];
+        finish = binding->unflushed && binding->context == context && (texture == 0 || binding->texture == texture)
+            && sharesTextures(current, binding->context) && mustFinishBeforeReport(binding, software);
+    }
+    pthread_mutex_unlock(&g_surfaceBindingsMutex);
+    if (finish)
+        host_glFinish();
+}
+
 // Rendering into the surface's memory or GPU buffer that no flush has
 // reported yet changed the contents all the same. Called with the bindings
-// locked.
+// locked, after finishUnflushedBindings.
 static void reportUnflushedBinding(const struct surface_binding *binding) {
     if (!binding->unflushed)
         return;
-    // The rendering has to be complete before it is reported (IOSurface
-    // copies a buffer into the memory, and a reader of the memory has no
-    // other way to wait for it); it can only be waited for where the
-    // context is current.
-    CGLContextObj current = CGLGetCurrentContext();
-    if (current != NULL && sharesTextures(current, binding->context)
-        && (binding->gpuBuffer || _IOSurfaceIsShared(binding->surface)))
-        host_glFinish();
     if (binding->gpuBuffer)
         _IOSurfaceGPUDidWriteBuffer(binding->surface);
     else
         _IOSurfaceGPUDidWriteMemory(binding->surface);
+}
+
+// Fences of the work a flush submitted into a surface's memory.
+//
+// A consumer that is not the producer (a texture another context fills by the
+// CPU, a Metal texture, a lock) cannot finish the work of a context that
+// another thread has bound: making that context current waits for the thread,
+// possibly for seconds, and a render thread that keeps its context never gives
+// it up. So the flush leaves a fence behind, which any thread can wait for
+// without owning a context (EGL_KHR_fence_sync). The producer's own flush
+// already finished the work on a software renderer, and the fence is not made
+// there. Work that has not been flushed has no fence: that is the
+// application's to flush, as on macOS.
+static PFNEGLCREATESYNCKHRPROC p_eglCreateSyncKHR;
+static PFNEGLDESTROYSYNCKHRPROC p_eglDestroySyncKHR;
+static PFNEGLCLIENTWAITSYNCKHRPROC p_eglClientWaitSyncKHR;
+
+struct flush_fence {
+    EGLDisplay display;
+    EGLSyncKHR sync;
+    unsigned refs;
+};
+
+#define MAX_FLUSH_FENCES 64
+static struct {
+    void *surface;
+    IOSurfaceID id;
+    struct flush_fence *fence;
+    uint64_t used;
+} g_flushFences[MAX_FLUSH_FENCES];
+static uint64_t g_flushFenceClock;
+static pthread_mutex_t g_flushFencesMutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Called with the fences locked.
+static void releaseFlushFence(struct flush_fence *fence) {
+    if (--fence->refs == 0) {
+        p_eglDestroySyncKHR(fence->display, fence->sync);
+        free(fence);
+    }
+}
+
+// Leaves a fence for the work submitted so far into the surface. context is
+// current. The commands are flushed so that the fence can signal without the
+// application's own flush.
+static void recordFlushFence(CGLContextObj context, IOSurfaceRef surface) {
+    if (!p_eglCreateSyncKHR || !p_eglDestroySyncKHR || !p_eglClientWaitSyncKHR)
+        return;
+    EGLSyncKHR sync = p_eglCreateSyncKHR(context->egl_display, EGL_SYNC_FENCE_KHR, NULL);
+    if (sync == EGL_NO_SYNC_KHR)
+        return;
+    host_glFlush();
+    struct flush_fence *fence = malloc(sizeof(*fence));
+    if (!fence) {
+        p_eglDestroySyncKHR(context->egl_display, sync);
+        return;
+    }
+    *fence = (struct flush_fence) { .display = context->egl_display, .sync = sync, .refs = 1 };
+    IOSurfaceID id = IOSurfaceGetID(surface);
+    pthread_mutex_lock(&g_flushFencesMutex);
+    size_t slot = 0;
+    int found = 0;
+    for (size_t i = 0; i < MAX_FLUSH_FENCES; i++) {
+        if (g_flushFences[i].surface == surface && g_flushFences[i].id == id) {
+            slot = i;
+            found = 1;
+            break;
+        }
+        // The least recently used slot, an empty one first.
+        if (g_flushFences[i].fence == NULL || g_flushFences[i].used < g_flushFences[slot].used)
+            slot = i;
+    }
+    if (!found && g_flushFences[slot].fence != NULL)
+        releaseFlushFence(g_flushFences[slot].fence);
+    else if (found)
+        releaseFlushFence(g_flushFences[slot].fence);
+    g_flushFences[slot].surface = surface;
+    g_flushFences[slot].id = id;
+    g_flushFences[slot].fence = fence;
+    g_flushFences[slot].used = ++g_flushFenceClock;
+    pthread_mutex_unlock(&g_flushFencesMutex);
+}
+
+// Waits, on any thread, for the work that the last flush of any context
+// submitted into the surface.
+static void waitForFlushedWork(IOSurfaceRef surface) {
+    if (!p_eglClientWaitSyncKHR)
+        return;
+    struct flush_fence *fence = NULL;
+    IOSurfaceID id = IOSurfaceGetID(surface);
+    pthread_mutex_lock(&g_flushFencesMutex);
+    for (size_t i = 0; i < MAX_FLUSH_FENCES && fence == NULL; i++) {
+        if (g_flushFences[i].surface == surface && g_flushFences[i].id == id && g_flushFences[i].fence) {
+            fence = g_flushFences[i].fence;
+            fence->refs++;
+        }
+    }
+    pthread_mutex_unlock(&g_flushFencesMutex);
+    if (fence == NULL)
+        return;
+    // Five seconds is far above any frame; a fence that never signals (a
+    // driver that lost the context) must not hang the caller.
+    p_eglClientWaitSyncKHR(fence->display, fence->sync, 0, 5000000000LL);
+    pthread_mutex_lock(&g_flushFencesMutex);
+    releaseFlushFence(fence);
+    pthread_mutex_unlock(&g_flushFencesMutex);
 }
 
 // Removes the binding at index i. Called with the bindings locked.
@@ -2825,6 +2967,7 @@ static void removeSurfaceBinding(size_t i) {
 }
 
 static void forgetSurfaceBindings(CGLContextObj context) {
+    finishUnflushedBindings(context, 0);
     pthread_mutex_lock(&g_surfaceBindingsMutex);
     for (size_t i = 0; i < g_surfaceBindingCount; ) {
         if (g_surfaceBindings[i].context == context) {
@@ -2874,6 +3017,7 @@ static int shadowInUseByAny(CGLContextObj context, GLuint shadow) {
 static int rememberSurfaceBinding(const struct surface_binding *binding) {
     int ok = 1;
     GLuint unusedShadow = 0;
+    finishUnflushedBindings(binding->context, binding->texture);
     pthread_mutex_lock(&g_surfaceBindingsMutex);
     size_t i;
     for (i = 0; i < g_surfaceBindingCount; i++) {
@@ -3052,6 +3196,9 @@ static void load_image_functions(void) {
     p_glGetStringi = (cgl_get_stringi_proc) p_eglGetProcAddress("glGetStringi");
     p_eglCreateImageKHR = (PFNEGLCREATEIMAGEKHRPROC) p_eglGetProcAddress("eglCreateImageKHR");
     p_eglDestroyImageKHR = (PFNEGLDESTROYIMAGEKHRPROC) p_eglGetProcAddress("eglDestroyImageKHR");
+    p_eglCreateSyncKHR = (PFNEGLCREATESYNCKHRPROC) p_eglGetProcAddress("eglCreateSyncKHR");
+    p_eglDestroySyncKHR = (PFNEGLDESTROYSYNCKHRPROC) p_eglGetProcAddress("eglDestroySyncKHR");
+    p_eglClientWaitSyncKHR = (PFNEGLCLIENTWAITSYNCKHRPROC) p_eglGetProcAddress("eglClientWaitSyncKHR");
     p_glEGLImageTargetTexture2DOES =
         (cgl_image_target_texture_proc) p_eglGetProcAddress("glEGLImageTargetTexture2DOES");
     p_eglQueryDmaBufModifiersEXT =
@@ -3565,6 +3712,13 @@ static EGLImageKHR createPlaneImage(CGLContextObj context, uint32_t fourcc, GLsi
         return EGL_NO_IMAGE_KHR;
     if (buffer.offset > INT32_MAX || buffer.bytesPerRow > INT32_MAX)
         return EGL_NO_IMAGE_KHR;
+    // Some GL drivers (Asahi's) ignore EGL_DMA_BUF_PLANE0_OFFSET_EXT and read the
+    // buffer from its first byte, with no error: another plane's contents. A plane
+    // that has a buffer of its own is at offset 0; one that is only a range of the
+    // whole surface's buffer (an explicit layout that is not page aligned, a host
+    // that does not export per plane) is left to the CPU copy.
+    if (buffer.offset != 0)
+        return EGL_NO_IMAGE_KHR;
 
     EGLint attributes[] = {
         EGL_WIDTH, width,
@@ -3687,7 +3841,7 @@ static CGLError enterContext(CGLContextObj context, struct context_scope *scope,
     scope->previous = CGLGetCurrentContext();
     scope->transient = 0;
     if (scope->previous != context)
-        return setCurrentContext(context);
+        return setCurrentContextEx(context, may_wait);
     if (GL_BOUND_HERE())
         return kCGLNoError;
     int acquired = acquireBinding(may_wait);
@@ -3768,6 +3922,20 @@ static int softwareRenderer(CGLContextObj context) {
             return 1;
     }
     return softwareEGLDevice(context->egl_display);
+}
+
+// softwareRenderer, once per context. context is current.
+// Not known (the host GL has no renderer string yet, as for a context that is
+// only lazily current): reported as software without remembering it, since
+// finishing is the safe answer and the device query alone would take hardware
+// for the answer.
+static int contextIsSoftware(CGLContextObj context) {
+    if (context->software_renderer == 0) {
+        if (host_glGetString(GL_RENDERER) == NULL)
+            return 1;
+        context->software_renderer = softwareRenderer(context) ? 1 : 2;
+    }
+    return context->software_renderer == 1;
 }
 
 // How the current context copies between textures for rectangle textures
@@ -4058,6 +4226,16 @@ static GLuint shadowTexture(CGLContextObj context, IOSurfaceRef surface, GLuint 
     return shadow;
 }
 
+// Whether a binding of the context keeps a rectangle texture in step through a shadow.
+static int contextHasShadow(CGLContextObj context) {
+    int found = 0;
+    pthread_mutex_lock(&g_surfaceBindingsMutex);
+    for (size_t i = 0; i < g_surfaceBindingCount && !found; i++)
+        found = g_surfaceBindings[i].shadow != 0 && sharesTextures(g_surfaceBindings[i].context, context);
+    pthread_mutex_unlock(&g_surfaceBindingsMutex);
+    return found;
+}
+
 // Gives the rectangle texture bound to target the plane's contents through
 // a shadow. Returns the shadow, or 0, leaving the texture to the CPU copy,
 // if the format, the driver or the context do not allow it.
@@ -4092,7 +4270,24 @@ static GLuint copySurfacePlaneToRectangle(CGLContextObj context, GLenum target, 
         host_glTexImage2D(target, 0, (GLint) internal_format, width, height, 0, format, type, NULL);
         setPixelStore(0, &saved);
     }
-    gpuCopy(context, shadow, GL_TEXTURE_2D, (GLuint) texture, target, width, height, buffer != NULL);
+    // The driver may refuse the copy, which leaves the texture without the
+    // plane's contents: Asahi's GL raises an error for the copy between a
+    // texture imported from a DMA-BUF and a rectangle texture, either way
+    // gpuCopy makes it. The texture then keeps the CPU copy. The context stops
+    // trying GPU copies only if none of its bindings has a shadow that works:
+    // one that has must keep its copies in step.
+    struct gl_errors saved;
+    saveGLErrors(&saved);
+    int copied = gpuCopy(context, shadow, GL_TEXTURE_2D, (GLuint) texture, target, width, height, buffer != NULL);
+    int refused = !copied || glGetError() != GL_NO_ERROR;
+    restoreGLErrors(&saved);
+    if (refused) {
+        if (!shadowInUseByAny(context, shadow))
+            host_glDeleteTextures(1, &shadow);
+        if (!contextHasShadow(context))
+            context->gpu_copy = GPU_COPY_NONE;
+        return 0;
+    }
     *shadowFormat = fourcc;
     return shadow;
 }
@@ -4149,8 +4344,12 @@ static void refreshRectangleTextures(CGLContextObj context) {
 }
 
 static void writeBackTexture(CGLContextObj context, GLuint texture);
+static int finishImportedSurface(IOSurfaceRef ioSurface, int reportBuffers);
 
-CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum internal_format,
+// Set while a call of this framework that specifies a texture from a surface runs.
+static __thread int t_inIOSurfaceCall;
+
+static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum internal_format,
                                 GLsizei width, GLsizei height, GLenum format, GLenum type,
                                 IOSurfaceRef ioSurface, GLuint plane) {
     if (!ctx)
@@ -4233,6 +4432,11 @@ CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum interna
     }
 
     if (!imported && shadow == 0) {
+        // The texture is filled from the surface's memory by the CPU, and no
+        // lock waits for the GL work that other contexts have submitted into
+        // that memory: a driver that orders its own contexts on the buffer
+        // does not order this read, so do what a lock does.
+        waitForFlushedWork(ioSurface);
         // A failed import may have emptied the texture. A texture that used
         // other memory gets storage of its own, so that the upload does not
         // write into that memory.
@@ -4282,6 +4486,15 @@ CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum interna
     }
 
     leaveContext(ctx, &scope);
+    return error;
+}
+
+CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum internal_format,
+                                GLsizei width, GLsizei height, GLenum format, GLenum type,
+                                IOSurfaceRef ioSurface, GLuint plane) {
+    t_inIOSurfaceCall++;
+    CGLError error = texImageIOSurface2D(ctx, target, internal_format, width, height, format, type, ioSurface, plane);
+    t_inIOSurfaceCall--;
     return error;
 }
 
@@ -4543,6 +4756,7 @@ static CGLError copyBindingToSurface(CGLContextObj context, const struct surface
 // the CPU has written the surface since the texture last matched it, as
 // its contents are newer then.
 static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
+    waitForFlushedWork(ioSurface);
     int imported = finishImportedSurface(ioSurface, 1);
 
     struct surface_binding binding = { 0 };
@@ -4632,7 +4846,13 @@ static void writeBackSurface(IOSurfaceRef ioSurface) {
 // rendering into textures that use the surface's memory is waited for, and
 // nothing is copied.
 static void finishSurface(IOSurfaceRef ioSurface) {
-    if (!t_readingBack)
+    if (t_readingBack)
+        return;
+    waitForFlushedWork(ioSurface);
+    // Inside one of this framework's own calls the thread's context binding is
+    // in use, and making another context current there would leave it unbound
+    // afterwards; the fence has done what can be done.
+    if (!t_inIOSurfaceCall)
         finishImportedSurface(ioSurface, 0);
 }
 
@@ -4772,37 +4992,54 @@ static void writeBackRendered(CGLContextObj context, GLuint texture) {
 
 // Rendering into the memory or the GPU buffer of surfaces through textures
 // that context, which is current, shares has been submitted: the surfaces'
-// contents have changed. The rendering is finished first: IOSurface copies a
-// GPU buffer into the memory, and readers of the memory cannot wait for it.
+// contents have changed. The rendering is finished first where
+// mustFinishBeforeReport says so, once per call and with the bindings
+// unlocked, so that other threads' GL calls are not held up for the frame.
+#define MAX_REPORTED_SURFACES 16
 static void reportMemoryWrites(CGLContextObj context) {
-    pthread_mutex_lock(&g_surfaceBindingsMutex);
     int finished = 0;
-    for (size_t i = 0; i < g_surfaceBindingCount; i++) {
-        struct surface_binding *binding = &g_surfaceBindings[i];
-        if (!binding->unflushed || !sharesTextures(binding->context, context))
-            continue;
-        // Bindings of the same surface are reported once.
-        for (size_t j = i; j < g_surfaceBindingCount; j++) {
-            if (g_surfaceBindings[j].surface == binding->surface
-                && g_surfaceBindings[j].gpuBuffer == binding->gpuBuffer
-                && sharesTextures(g_surfaceBindings[j].context, context))
-                g_surfaceBindings[j].unflushed = 0;
+    int software = contextIsSoftware(context);
+    for (;;) {
+        IOSurfaceRef surfaces[MAX_REPORTED_SURFACES];
+        int buffers[MAX_REPORTED_SURFACES];
+        size_t count = 0;
+        int finish = 0;
+        pthread_mutex_lock(&g_surfaceBindingsMutex);
+        for (size_t i = 0; i < g_surfaceBindingCount && count < MAX_REPORTED_SURFACES; i++) {
+            struct surface_binding *binding = &g_surfaceBindings[i];
+            if (!binding->unflushed || !sharesTextures(binding->context, context))
+                continue;
+            // Bindings of the same surface are reported once.
+            for (size_t j = i; j < g_surfaceBindingCount; j++) {
+                if (g_surfaceBindings[j].surface == binding->surface
+                    && g_surfaceBindings[j].gpuBuffer == binding->gpuBuffer
+                    && sharesTextures(g_surfaceBindings[j].context, context))
+                    g_surfaceBindings[j].unflushed = 0;
+            }
+            finish |= mustFinishBeforeReport(binding, software);
+            surfaces[count] = (IOSurfaceRef) CFRetain(binding->surface);
+            buffers[count++] = binding->gpuBuffer;
         }
-        // glFlush only submits the work, but on macOS the memory holds the
-        // rendering once the producer has flushed. A reader in this process
-        // waits for it in its lock; one in another process cannot wait for
-        // this context's work, so for a surface that another process may
-        // map the work is finished (once per call) before the report.
-        if (!finished && (binding->gpuBuffer || _IOSurfaceIsShared(binding->surface))) {
+        pthread_mutex_unlock(&g_surfaceBindingsMutex);
+        if (count == 0)
+            return;
+        if (finish && !finished) {
             host_glFinish();
             finished = 1;
         }
-        if (binding->gpuBuffer)
-            _IOSurfaceGPUDidWriteBuffer(binding->surface);
-        else
-            _IOSurfaceGPUDidWriteMemory(binding->surface);
+        for (size_t i = 0; i < count; i++) {
+            if (buffers[i])
+                _IOSurfaceGPUDidWriteBuffer(surfaces[i]);
+            else {
+                // Consumers on other threads wait for this fence; the finish
+                // above, where it was made, has done the work already.
+                if (!finished)
+                    recordFlushFence(context, surfaces[i]);
+                _IOSurfaceGPUDidWriteMemory(surfaces[i]);
+            }
+            CFRelease(surfaces[i]);
+        }
     }
-    pthread_mutex_unlock(&g_surfaceBindingsMutex);
 }
 
 static void writeBackCurrentContext(void) {
@@ -4958,6 +5195,7 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
         // A texture that used the surface's memory does not any more; it is
         // imported again.
         if (binding.imported) {
+            finishUnflushedBindings(context, (GLuint) texture);
             pthread_mutex_lock(&g_surfaceBindingsMutex);
             for (size_t i = 0; i < g_surfaceBindingCount; i++) {
                 if (g_surfaceBindings[i].context == context && g_surfaceBindings[i].texture == (GLuint) texture) {

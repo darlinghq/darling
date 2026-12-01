@@ -22,6 +22,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <elfcalls.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 extern struct elf_calls* _elfcalls;
@@ -37,10 +38,18 @@ extern struct elf_calls* _elfcalls;
 // memfd_create, fcntl and ioctl with Linux commands have no Darwin
 // counterpart, so they are called in the host C library, the way other
 // frameworks reach host libraries.
+//
+// fcntl, ioctl and open are variadic in the host C library, but they must not
+// be declared variadic here. On arm64 Darwin the arguments of a variadic call
+// that follow the named ones go on the stack, while the Linux (AAPCS64)
+// function reads them from registers, so it would see garbage. A call through
+// a prototype that names every argument passes it in a register on both. On
+// x86_64 and i386 the two conventions agree, so these calls are the same
+// there. Every call must pass exactly these arguments.
 static int (*host_memfd_create)(const char* name, unsigned int flags);
-static int (*host_fcntl)(int fd, int cmd, ...);
-static int (*host_ioctl)(int fd, unsigned long request, ...);
-static int (*host_open)(const char* path, int flags, ...);
+static int (*host_fcntl)(int fd, int cmd, unsigned long arg);
+static int (*host_ioctl)(int fd, unsigned long request, void* arg);
+static int (*host_open)(const char* path, int flags, unsigned int mode);
 
 // The udmabuf device, opened once per process.
 static int g_udmabuf = -1;
@@ -81,7 +90,7 @@ static void probe(void)
 		return;
 
 	// The host path: the device is not part of the prefix.
-	g_udmabuf = host_open("/dev/udmabuf", LINUX_O_RDWR | LINUX_O_CLOEXEC);
+	g_udmabuf = host_open("/dev/udmabuf", LINUX_O_RDWR | LINUX_O_CLOEXEC, 0);
 	g_available = g_udmabuf >= 0;
 }
 
@@ -99,8 +108,10 @@ int _IOSurfaceDMABufCreateMemory(void)
 	return host_memfd_create("IOSurface", LINUX_MFD_CLOEXEC | LINUX_MFD_ALLOW_SEALING);
 }
 
-int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size)
+int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size, _IOSurfaceDMABufFailure* failure)
 {
+	failure->step = "no memory file";
+	failure->error = 0;
 	if (!_IOSurfaceDMABufAvailable() || fd < 0)
 		return -1;
 
@@ -109,7 +120,11 @@ int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size)
 	// not a sealable memory file fails here, and the surface stays
 	// without a DMA-BUF.
 	if (host_fcntl(fd, LINUX_F_ADD_SEALS, LINUX_F_SEAL_SHRINK) != 0)
+	{
+		failure->step = "sealing the memory file";
+		failure->error = _elfcalls->get_errno();
 		return -1;
+	}
 
 	struct linux_udmabuf_create create = {
 		.memfd = (uint32_t) fd,
@@ -118,7 +133,58 @@ int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size)
 		.size = size,
 	};
 	int dmabuf = host_ioctl(g_udmabuf, LINUX_UDMABUF_CREATE, &create);
-	return dmabuf >= 0 ? dmabuf : -1;
+	if (dmabuf < 0)
+	{
+		failure->step = "udmabuf create";
+		failure->error = _elfcalls->get_errno();
+		return -1;
+	}
+	return dmabuf;
+}
+
+const char* _IOSurfaceDMABufErrorName(int error)
+{
+	switch (error)
+	{
+		case 1: return "EPERM";
+		case 9: return "EBADF";
+		case 11: return "EAGAIN";
+		case 12: return "ENOMEM";
+		case 13: return "EACCES";
+		case 14: return "EFAULT";
+		case 16: return "EBUSY";
+		case 22: return "EINVAL";
+		case 23: return "ENFILE";
+		case 24: return "EMFILE";
+		case 28: return "ENOSPC";
+		case 95: return "EOPNOTSUPP";
+		default: return "?";
+	}
+}
+
+static int readSizeLimitMB(void)
+{
+	int fd = host_open("/sys/module/udmabuf/parameters/size_limit_mb", LINUX_O_RDONLY | LINUX_O_CLOEXEC, 0);
+	if (fd < 0)
+		return -1;
+	char text[16] = {0};
+	ssize_t length = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	return length > 0 ? atoi(text) : -1;
+}
+
+static int g_sizeLimitMB;
+
+static void probeSizeLimit(void)
+{
+	g_sizeLimitMB = _IOSurfaceDMABufAvailable() ? readSizeLimitMB() : -1;
+}
+
+int _IOSurfaceDMABufSizeLimitMB(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, probeSizeLimit);
+	return g_sizeLimitMB;
 }
 
 static void syncCPUAccess(int dmabuf, uint64_t flags)

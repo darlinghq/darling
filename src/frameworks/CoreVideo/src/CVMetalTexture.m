@@ -21,8 +21,10 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreFoundation/CFRuntime.h>
 #import <dispatch/dispatch.h>
+#include <stdio.h>
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
+#import <IOSurface/IOSurfacePriv.h>
 #import <CoreVideo/CVBase.h>
 #import <CoreVideo/CVReturn.h>
 #import <CoreVideo/CVBuffer.h>
@@ -197,7 +199,15 @@ CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef allocator,
 
     id<MTLTexture> mtlTex = [cache->device newTextureWithDescriptor:desc iosurface:surface plane:planeIndex];
     if (!mtlTex)
+    {
+        // Metal says nothing about why. The surface's own state says whether the DMA-BUF export, which the
+        // texture is normally made from, is what failed.
+        char detail[96];
+        snprintf(detail, sizeof(detail), "the Metal device made no texture of MTLPixelFormat %lu, %zux%zu",
+            pixelFormat, width, height);
+        _IOSurfaceLogPlaneFailure(surface, planeIndex, "CVMetalTextureCacheCreateTextureFromImage returned kCVReturnError (-6660)", detail);
         return kCVReturnError;
+    }
 
     struct __CVMetalTexture *cvTex = (struct __CVMetalTexture *)_CFRuntimeCreateInstance(
         allocator, CVMetalTextureGetTypeID(),

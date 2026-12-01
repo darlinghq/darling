@@ -33,6 +33,7 @@
 // <linux/fcntl.h>
 #define LINUX_F_ADD_SEALS (1024 + 9)
 #define LINUX_F_SEAL_SHRINK 0x0002
+#define LINUX_O_RDONLY 0
 #define LINUX_O_RDWR 02
 #define LINUX_O_CLOEXEC 02000000
 

@@ -19,6 +19,8 @@
 
 #import <IOSurface/IOSurface.h>
 #import <IOSurface/IOSurfaceObjC.h>
+#include <unistd.h>
+#include "dmabuf.h"
 #include <xpc/private/mach_send.h>
 
 @interface IOSurface (CopyingAttachments)
@@ -233,15 +235,50 @@ size_t IOSurfaceGetAllocSize(IOSurfaceRef buffer)
 
 // Darling's allocation constraints, not values taken from macOS: rows and
 // planes start on 64-byte boundaries and allocations are whole pages.
+//
+// The allocation is aligned to the host's page size, which the guest reads
+// from the commpage (4 KiB on x86_64 hosts, 16 KiB on Apple Silicon and Asahi
+// Linux). A surface can be exported as a DMA-BUF (_IOSurfaceGetDMABuf) only
+// when its allocation is a whole number of host pages, so 4 KiB alignment on a
+// 16 KiB host left most video frames (1,382,400 bytes for 1280x720 4:2:0 is
+// 84.4 pages) and every small surface on the copy path. The memory use does
+// not grow: the shared memory file is made of host pages whatever size is
+// asked for. Applications see the larger IOSurfaceGetAllocSize (and
+// CVPixelBufferGetDataSize, which reports it); rows keep their 64-byte
+// alignment.
+//
+// Where the host's pages are larger than 4 KiB and surfaces are exported, planes
+// start on host pages too, so that each can be exported as a DMA-BUF of its own
+// and imported at offset 0: Asahi's GL ignores a non-zero plane offset of a
+// DMA-BUF import and reads the buffer's first bytes instead. The chroma plane of
+// a 1280x720 4:2:0 surface starts 12 KiB later than before (921,600 bytes of
+// luma round up to 933,888) and the allocation grows by a page (85 to 86 pages
+// of 16 KiB); every plane after the first adds up to one page. Applications
+// get plane offsets from IOSurfaceGetBaseAddressOfPlane, and from
+// IOSurfaceGetPropertyAlignment(kIOSurfacePlaneOffset) when they place planes
+// themselves. What macOS reports for these is not checked (gp-tools has a probe
+// request); an application that assumes the chroma plane at base + stride *
+// height would break where the plane is moved.
 size_t IOSurfaceGetPropertyAlignment(CFStringRef property)
 {
 	if (!property)
 		return 1;
 	if (CFEqual(property, kIOSurfaceAllocSize))
-		return 4096;
+	{
+		size_t page = (size_t) getpagesize();
+		return page > 4096 ? page : 4096;
+	}
+	// Planes start on host pages where that is needed: a host whose pages are
+	// larger than 4 KiB and surfaces that are exported (a plane that starts on
+	// a page gets a DMA-BUF of its own). Elsewhere they keep their 64-byte
+	// alignment, as before.
+	if (CFEqual(property, kIOSurfacePlaneOffset))
+	{
+		size_t page = (size_t) getpagesize();
+		return page > 4096 && _IOSurfaceDMABufAvailable() ? page : 64;
+	}
 	if (CFEqual(property, kIOSurfaceBytesPerRow) || CFEqual(property, kIOSurfacePlaneBytesPerRow)
-		|| CFEqual(property, kIOSurfacePlaneOffset) || CFEqual(property, kIOSurfacePlaneSize)
-		|| CFEqual(property, kIOSurfaceOffset))
+		|| CFEqual(property, kIOSurfacePlaneSize) || CFEqual(property, kIOSurfaceOffset))
 		return 64;
 	return 1;
 }

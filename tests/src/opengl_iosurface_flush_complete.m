@@ -16,8 +16,8 @@
 // the target is not accepted, as on macOS) and a GL_TEXTURE_RECTANGLE texture.
 //
 // Argument --measure: prints the time glFlush takes for such a frame, for a
-// surface only this process holds (no wait expected) and then for one that the
-// forked child holds too.
+// surface only this process holds (no wait expected on a hardware driver) and
+// then for one that the forked child holds too.
 // Argument --no-window-system: an offscreen renderer of its own, without AppKit.
 #define GL_GLEXT_PROTOTYPES 1
 #define GL_SILENCE_DEPRECATION 1
@@ -403,7 +403,10 @@ int main(int argc, char **argv) {
 		finish(1);
 	}
 	CGLSetCurrentContext(p.context);
-	printf("renderer: %s\n", (const char *) glGetString(GL_RENDERER));
+	const char *rendererName = (const char *) glGetString(GL_RENDERER);
+	printf("renderer: %s\n", rendererName);
+	bool softwareRenderer = rendererName && (strstr(rendererName, "llvmpipe") || strstr(rendererName, "softpipe")
+		|| strstr(rendererName, "swrast"));
 
 	if (measure) {
 		if (!setUpProducer(&p, surface, GL_TEXTURE_2D)) {
@@ -411,8 +414,9 @@ int main(int argc, char **argv) {
 			finish(1);
 		}
 		// A surface that no other process can reach: glFlush does not wait
-		// for the rendering (the finish at the flush is for readers in other
-		// processes). Then the same for a surface with a mach port.
+		// for the rendering on a hardware driver (on a software renderer it
+		// does, for readers that nothing orders behind the work). Then the same
+		// for a surface with a mach port.
 		for (int shared = 0; shared < 2; shared++) {
 			const char *label = shared ? "shared" : "unshared";
 			if (shared) {
@@ -440,7 +444,7 @@ int main(int argc, char **argv) {
 			printf("%s: glFlush of a heavy frame: %llu us, the rest of the frame: %llu us\n", label,
 				nanoseconds(flushTotal) / 10 / 1000, nanoseconds(restTotal) / 10 / 1000);
 			// Only where the frame takes long enough to tell.
-			if (!shared && nanoseconds(restTotal) / 10 > 20000000ull) {
+			if (!shared && !softwareRenderer && nanoseconds(restTotal) / 10 > 20000000ull) {
 				CHECK(flushTotal * 4 < restTotal, "unshared: glFlush does not wait for the rendering");
 			}
 			if (shared && nanoseconds(flushTotal + restTotal) / 10 > 20000000ull) {
