@@ -23,6 +23,7 @@ extern NSString *const AVAssetExportPresetHighestQuality;
 extern NSString *const AVAssetExportPresetMediumQuality;
 extern NSString *const AVAssetExportPresetLowQuality;
 extern NSString *const AVAssetExportPresetAppleM4A;
+extern NSString *const AVAssetExportPresetAppleM4V720pHD;
 extern NSString *const AVAssetExportPresetPassthrough;
 
 @interface AVAssetExportSession : NSObject

@@ -27,6 +27,10 @@ NSString *const AVAssetExportPresetLowQuality = @"AVAssetExportPresetLowQuality"
 // name, as for the three presets above (black-box observation).
 // Test: tests/src/avfoundation_constants.m
 NSString *const AVAssetExportPresetAppleM4A = @"AVAssetExportPresetAppleM4A";
+// The documentation gives no string value for this preset; macOS 26.7.3 and 10.14.4 report the symbol name, as for
+// AVAssetExportPresetAppleM4A and the three quality presets above (black-box observation).
+// Test: tests/src/avfoundation_constants.m
+NSString *const AVAssetExportPresetAppleM4V720pHD = @"AVAssetExportPresetAppleM4V720pHD";
 NSString *const AVCaptureDeviceWasConnectedNotification = @"AVCaptureDeviceWasConnectedNotification";
 NSString *const AVCaptureDeviceWasDisconnectedNotification = @"AVCaptureDeviceWasDisconnectedNotification";
 NSString *const AVCaptureSessionDidStartRunningNotification = @"AVCaptureSessionDidStartRunningNotification";
