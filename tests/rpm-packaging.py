@@ -76,7 +76,12 @@ class SpecText(unittest.TestCase):
         deb_archs = re.search(r'^DARLING_DEB_ARCHS \?= (\S+)$', rules, re.M).group(1)
         spec_archs = re.search(r'%\{!\?darling_archs:%global darling_archs (\S+)\}', self.text).group(1)
         self.assertEqual(spec_archs, deb_archs)
-        for switch in ('-DJSC_UNIFIED_BUILD=ON', '-DDARLING_SWIFT_WMO=ON', '-DDEBIAN_PACKAGING=ON'):
+        # JSC_UNIFIED_BUILD used to be checked here too, but nothing reads it any more: its only
+        # definition was in the pre-submodule src/external/JavaScriptCore tree. WebKit's own
+        # ENABLE_UNIFIED_BUILDS replaced it, defaults to ON, and is not one of the switches the
+        # per-slice external project forwards -- so requiring it would only add a dead -D to both
+        # debian/rules and the spec.
+        for switch in ('-DDARLING_SWIFT_WMO=ON', '-DDEBIAN_PACKAGING=ON'):
             self.assertIn(switch, rules)
             self.assertIn(switch, self.text)
 
