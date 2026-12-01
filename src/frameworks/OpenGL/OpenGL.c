@@ -4226,6 +4226,16 @@ static GLuint shadowTexture(CGLContextObj context, IOSurfaceRef surface, GLuint 
     return shadow;
 }
 
+// Whether a binding of the context keeps a rectangle texture in step through a shadow.
+static int contextHasShadow(CGLContextObj context) {
+    int found = 0;
+    pthread_mutex_lock(&g_surfaceBindingsMutex);
+    for (size_t i = 0; i < g_surfaceBindingCount && !found; i++)
+        found = g_surfaceBindings[i].shadow != 0 && sharesTextures(g_surfaceBindings[i].context, context);
+    pthread_mutex_unlock(&g_surfaceBindingsMutex);
+    return found;
+}
+
 // Gives the rectangle texture bound to target the plane's contents through
 // a shadow. Returns the shadow, or 0, leaving the texture to the CPU copy,
 // if the format, the driver or the context do not allow it.
@@ -4260,7 +4270,24 @@ static GLuint copySurfacePlaneToRectangle(CGLContextObj context, GLenum target, 
         host_glTexImage2D(target, 0, (GLint) internal_format, width, height, 0, format, type, NULL);
         setPixelStore(0, &saved);
     }
-    gpuCopy(context, shadow, GL_TEXTURE_2D, (GLuint) texture, target, width, height, buffer != NULL);
+    // The driver may refuse the copy, which leaves the texture without the
+    // plane's contents: Asahi's GL raises an error for the copy between a
+    // texture imported from a DMA-BUF and a rectangle texture, either way
+    // gpuCopy makes it. The texture then keeps the CPU copy. The context stops
+    // trying GPU copies only if none of its bindings has a shadow that works:
+    // one that has must keep its copies in step.
+    struct gl_errors saved;
+    saveGLErrors(&saved);
+    int copied = gpuCopy(context, shadow, GL_TEXTURE_2D, (GLuint) texture, target, width, height, buffer != NULL);
+    int refused = !copied || glGetError() != GL_NO_ERROR;
+    restoreGLErrors(&saved);
+    if (refused) {
+        if (!shadowInUseByAny(context, shadow))
+            host_glDeleteTextures(1, &shadow);
+        if (!contextHasShadow(context))
+            context->gpu_copy = GPU_COPY_NONE;
+        return 0;
+    }
     *shadowFormat = fourcc;
     return shadow;
 }
