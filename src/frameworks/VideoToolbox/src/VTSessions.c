@@ -120,15 +120,42 @@ struct OpaqueVTDecompressionSession {
 
 	PendingFrame *pendingFramesHead;
 	PendingFrame *pendingFramesTail;
+	int pendingFrameCount;
 	int32_t framesInDecoder;
 	int64_t nextOpaqueId;
 	int threads; // the thread count asked for: FFmpeg lowers avctx->thread_count for a codec without threads
 	int pendingThreads; // a count asked for from an output callback, applied before the next frame is decoded; 0 for none
 };
 
+static void free_pending_frame(PendingFrame *pf)
+{
+	if (pf->outputHandler)
+		Block_release(pf->outputHandler);
+	free(pf);
+}
+
+// The records of frames that have been sent to the decoder and have not come out. A decoder with threads can fail
+// a frame without telling which one (see execute_decode_item), and the record of such a frame is never matched, so
+// the list is bounded: far more than the frames a decoder holds back (one per thread, at most 8, plus the
+// reordering of the stream), the oldest record goes.
+#define MAX_PENDING_FRAMES 256
+
+// How many failed frames one loop over the decoder's output steps over before it gives up (a decoder holds back at
+// most a frame per thread, so a loop that is still failing after this is not making progress).
+#define MAX_FAILED_FRAMES_PER_CALL 64
+
 static void add_pending_frame(struct OpaqueVTDecompressionSession *session, PendingFrame *pf)
 {
 	pf->next = NULL;
+	session->pendingFrameCount++;
+	if (session->pendingFrameCount > MAX_PENDING_FRAMES && session->pendingFramesHead) {
+		PendingFrame *oldest = session->pendingFramesHead;
+		session->pendingFramesHead = oldest->next;
+		if (session->pendingFramesTail == oldest)
+			session->pendingFramesTail = NULL;
+		session->pendingFrameCount--;
+		free_pending_frame(oldest);
+	}
 	if (session->pendingFramesTail) {
 		session->pendingFramesTail->next = pf;
 		session->pendingFramesTail = pf;
@@ -155,6 +182,7 @@ static PendingFrame* pop_pending_frame(struct OpaqueVTDecompressionSession *sess
 					session->pendingFramesTail = prev;
 				}
 				curr->next = NULL;
+				session->pendingFrameCount--;
 				return curr;
 			}
 			prev = curr;
@@ -169,6 +197,7 @@ static PendingFrame* pop_pending_frame(struct OpaqueVTDecompressionSession *sess
 			session->pendingFramesTail = NULL;
 		}
 		curr->next = NULL;
+		session->pendingFrameCount--;
 		return curr;
 	}
 	return NULL;
@@ -192,6 +221,7 @@ static void remove_pending_frame(struct OpaqueVTDecompressionSession *session, P
 				session->pendingFramesTail = prev;
 			}
 			curr->next = NULL;
+			session->pendingFrameCount--;
 			return;
 		}
 		prev = curr;
@@ -1250,9 +1280,14 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 	if (!frame)
 		return kVTAllocationFailedErr;
 
+	int failedFrames = 0;
 	while (1) {
 		int ret = avcodec_receive_frame(session->avctx, frame);
-		if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN) || ret < 0)
+		// A frame the decoder could not decode is reported by the call that would have returned it. The frames that
+		// follow it are good, and with frame threading they are behind the failed ones.
+		if (ret == AVERROR_INVALIDDATA && ++failedFrames <= MAX_FAILED_FRAMES_PER_CALL)
+			continue;
+		if (ret < 0)
 			break;
 
 		PendingFrame *pf = pop_pending_frame(session, (int64_t)(uintptr_t)frame->opaque);
@@ -1300,6 +1335,14 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 	av_frame_free(&frame);
 	avcodec_flush_buffers(session->avctx);
 	session->framesInDecoder = 0;
+	// Whatever is left was sent to the decoder and never came out (a frame it could not decode, or dropped).
+	while (session->pendingFramesHead) {
+		PendingFrame *left = session->pendingFramesHead;
+		session->pendingFramesHead = left->next;
+		free_pending_frame(left);
+	}
+	session->pendingFramesTail = NULL;
+	session->pendingFrameCount = 0;
 	return noErr;
 }
 
@@ -1451,6 +1494,12 @@ static void execute_decode_item(DecodeWorkItem *item)
 	if (mustFreePacketData)
 		free(packetData);
 
+	// With frame threading the decoder reports a frame it could not decode with the call that finds out, which is
+	// one of the calls that follow: a stream that starts at a frame whose references are missing (a seek into a
+	// stream, for one) fails its first frames with the calls that send the later, good ones. The packet was taken by
+	// the decoder, and its record stays for its frame, which comes out or never does.
+	if (sendRet == AVERROR_INVALIDDATA && (session->avctx->active_thread_type & FF_THREAD_FRAME) && session->avctx->thread_count > 1)
+		sendRet = 0;
 	if (sendRet < 0) {
 		remove_pending_frame(session, pf);
 		session->framesInDecoder--;
@@ -1473,9 +1522,12 @@ static void execute_decode_item(DecodeWorkItem *item)
 	}
 
 	AVFrame *frame = av_frame_alloc();
+	int failedFrames = 0;
 	while (1) {
 		int recRet = avcodec_receive_frame(session->avctx, frame);
-		if (recRet == AVERROR(EAGAIN) || recRet == AVERROR_EOF || recRet < 0)
+		if (recRet == AVERROR_INVALIDDATA && ++failedFrames <= MAX_FAILED_FRAMES_PER_CALL)
+			continue; // see VTDecompressionSessionDrainFrames_locked
+		if (recRet < 0)
 			break;
 
 		PendingFrame *matchedPF = pop_pending_frame(session, (int64_t)(uintptr_t)frame->opaque);
