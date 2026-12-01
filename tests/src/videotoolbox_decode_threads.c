@@ -12,6 +12,8 @@
 //     whether the session is a new one or the one that was decoding (after FinishDelayedFrames, the engine's flush);
 //   - changing the thread count at a key frame, with frames still held back, delivers them and then decodes as a decoder
 //     that starts there does;
+//   - the flags of a decode call (kVTDecodeFrame_DoNotOutputFrame, kVTDecodeFrame_EnableAsynchronousDecompression) are
+//     reported for the frame that was submitted with them, with one thread and with several;
 //   - on a 1080p stream, on a machine that is not loaded and has at least 4 cores, the decoder with threads makes at
 //     least 1.3 times the frames per second of the one with one thread. The rates are printed in any case.
 // Prints SKIP, and exits 77, when the host has no encoder or decoder for a stream.
@@ -337,6 +339,71 @@ static double decodeFps(Stream *stream, int frames, int threads)
 	return fps;
 }
 
+typedef struct { int seen[MAX_FRAMES], dropped[MAX_FRAMES], async[MAX_FRAMES], hasBuffer[MAX_FRAMES], stray; } FlagOutput;
+
+static void decodedWithFlags(void *ref, void *src, OSStatus st, VTDecodeInfoFlags fl, CVImageBufferRef buffer, CMTime pts, CMTime dur)
+{
+	FlagOutput *o = ref;
+	long index = (long)src - 1; // the refCon of a frame is its index in decode order plus one
+	if (index < 0 || index >= MAX_FRAMES) {
+		o->stray++;
+		return;
+	}
+	o->seen[index]++;
+	o->dropped[index] = (fl & kVTDecodeInfo_FrameDropped) != 0;
+	o->async[index] = (fl & kVTDecodeInfo_Asynchronous) != 0;
+	o->hasBuffer[index] = buffer != NULL;
+}
+
+// The flags of a decode call belong to the frame it submits, which with B-frames and with threads comes out of the
+// decoder in a later call: every frame is reported once, with its own refCon, no buffer and kVTDecodeInfo_FrameDropped
+// when it was submitted with kVTDecodeFrame_DoNotOutputFrame, and kVTDecodeInfo_Asynchronous when it was submitted with
+// kVTDecodeFrame_EnableAsynchronousDecompression.
+static void testFlags(CMVideoCodecType codec, const char *name, int *skipped)
+{
+	enum { w = 320, h = 180, frames = 60 };
+	Stream stream;
+	if (!encodeStream(codec, w, h, frames, &stream)) {
+		*skipped = 1;
+		freeStream(&stream);
+		return;
+	}
+	static FlagOutput out;
+	for (int threads = 1; threads <= 4; threads += 3) {
+		memset(&out, 0, sizeof out);
+		int32_t f = kCVPixelFormatType_420YpCbCr8Planar;
+		CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &f);
+		const void *k[] = { kCVPixelBufferPixelFormatTypeKey }, *v[] = { number };
+		CFDictionaryRef attributes = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		VTDecompressionOutputCallbackRecord record = { decodedWithFlags, &out };
+		VTDecompressionSessionRef session = NULL;
+		OSStatus st = VTDecompressionSessionCreate(NULL, CMSampleBufferGetFormatDescription(stream.sample[0]), NULL, attributes, &record, &session);
+		CFRelease(attributes);
+		CFRelease(number);
+		if (st != noErr || !session) {
+			*skipped = 1;
+			break;
+		}
+		setThreads(session, threads, noErr);
+		for (int i = 0; i < frames; i++) {
+			VTDecodeFrameFlags flags = (i % 5 == 0 ? kVTDecodeFrame_DoNotOutputFrame : 0) | (i % 2 == 0 ? kVTDecodeFrame_EnableAsynchronousDecompression : 0);
+			CHECK(VTDecompressionSessionDecodeFrame(session, stream.sample[i], flags, (void *)(long)(i + 1), NULL) == noErr);
+		}
+		finish(session);
+		int wrong = 0;
+		for (int i = 0; i < frames; i++)
+			if (out.seen[i] != 1 || out.dropped[i] != (i % 5 == 0) || out.hasBuffer[i] == (i % 5 == 0) || out.async[i] != (i % 2 == 0)) {
+				wrong++;
+				printf("  frame %d: seen %d, dropped %d, buffer %d, asynchronous %d\n", i, out.seen[i], out.dropped[i], out.hasBuffer[i], out.async[i]);
+			}
+		printf("%s, %d thread%s: %d of %d frames reported with other flags than they were submitted with\n", name, threads, threads > 1 ? "s" : "", wrong, frames);
+		CHECK(wrong == 0);
+		CHECK(out.stray == 0);
+		closeSession(session);
+	}
+	freeStream(&stream);
+}
+
 static void testThroughput(CMVideoCodecType codec, const char *name, int *skipped)
 {
 	enum { w = 1920, h = 1080, frames = 48 };
@@ -365,6 +432,8 @@ int main(void)
 	int skipped = 0;
 	testCodec(kCMVideoCodecType_H264, "H.264", &skipped);
 	testCodec(kCMVideoCodecType_HEVC, "HEVC", &skipped);
+	testFlags(kCMVideoCodecType_H264, "H.264", &skipped);
+	testFlags(kCMVideoCodecType_HEVC, "HEVC", &skipped);
 	testThroughput(kCMVideoCodecType_HEVC, "HEVC", &skipped);
 	if (failures) {
 		printf("%d failure(s)\n", failures);
