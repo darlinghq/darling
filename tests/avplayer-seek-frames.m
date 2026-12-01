@@ -123,7 +123,9 @@ static void testPausedSeek(NSString *path)
 	uint64_t atKey = pausedSeek(player, output, 0.65, &colorKey, &decoded);
 	CHECK(isBlue(colorKey), "%s: the frame for 0.65 s is the blue keyframe at 0.6 s (%06x)", [name UTF8String], colorKey);
 	CHECK(atKey != 0 && atKey != atStart, "%s: the keyframe's picture differs from the first frame", [name UTF8String]);
-	CHECK(decoded < 0 || decoded <= 5, "%s: the seek to 0.65 s fed the decoder %d packets", [name UTF8String], decoded);
+	// The decoder may be fed the whole second GOP (6 packets) before the frame for the target comes out of it, but
+	// nothing of the first one (a seek without the keyframe skip feeds 12).
+	CHECK(decoded < 0 || decoded <= 6, "%s: the seek to 0.65 s fed the decoder %d packets (the second GOP has 6)", [name UTF8String], decoded);
 
 	// Frame stepping: each step lands on the frame of its own time and a backward step on the one before.
 	uint32_t colorStep = 0;
