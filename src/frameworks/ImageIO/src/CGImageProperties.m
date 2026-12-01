@@ -103,9 +103,9 @@ const CFStringRef kCGImagePropertyRawDictionary = CFSTR("{Raw}");
 const CFStringRef kCGImagePropertyTIFFDateTime = CFSTR("DateTime");
 
 // The documentation names these two keys of the {Exif} dictionary but not their
-// strings. The values are the Exif 2.3 tag names (ExposureTime, ISOSpeedRatings),
-// which is how the neighbouring Exif keys are spelled. Inferred from that
-// naming, not read on macOS.
+// strings. macOS 26.7.3 and 10.14.4 report the Exif tag names ExposureTime and
+// ISOSpeedRatings, as for the neighbouring Exif keys (black-box observation of the
+// exported constants).
 // Test: tests/src/imageio_exif_exposure_iso.c
 const CFStringRef kCGImagePropertyExifExposureTime = CFSTR("ExposureTime");
 const CFStringRef kCGImagePropertyExifISOSpeedRatings = CFSTR("ISOSpeedRatings");

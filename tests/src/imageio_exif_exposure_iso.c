@@ -4,9 +4,9 @@
 // kCGImagePropertyExifExposureTime and kCGImagePropertyExifISOSpeedRatings, the
 // {Exif} dictionary keys for the shutter time and the ISO speed. Each must be a
 // non-NULL CFString, differ from the other Exif keys, and have the Exif 2.3 tag
-// name as value. The string values are not documented; they are inferred from the
-// naming of the neighbouring Exif keys and were not read on macOS. Prints OK, or
-// the failures with a non-zero exit status.
+// name as value. The string values are not documented; the ones pinned here are what
+// macOS 26.7.3 and 10.14.4 report (black-box observation). Prints OK, or the failures
+// with a non-zero exit status.
 #include <ImageIO/ImageIO.h>
 #include <stdio.h>
 
