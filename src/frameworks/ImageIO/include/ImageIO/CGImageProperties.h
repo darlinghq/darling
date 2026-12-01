@@ -100,5 +100,7 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCDateCreated;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCDigitalCreationDate;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyRawDictionary;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFDateTime;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifExposureTime;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifISOSpeedRatings;
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
