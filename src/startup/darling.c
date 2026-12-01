@@ -2034,8 +2034,70 @@ static int writeFileIfChanged(const char* path, const char* content)
 	return 0;
 }
 
+// darling-lol: carry the service accounts of the file at `path` over into
+// `content`. The launcher adds trustd's account (_trustd) to all three files and
+// trustd's launchd job runs as that user: a rewrite that drops the record leaves
+// trustd unable to start, and a client's first certificate check then waits for
+// it forever. A service account is a complete line whose name starts with '_'
+// (the macOS convention) and that `content` does not define itself.
+// Returns 0, or -1 when the result does not fit in `len` bytes.
+static int keepServiceAccounts(char* content, size_t len, const char* path)
+{
+	char existing[8192];
+	size_t used = strlen(content);
+	size_t got;
+	FILE* file = fopen(path, "r");
+
+	if (!file)
+		return 0;
+	got = fread(existing, 1, sizeof(existing) - 1, file);
+	fclose(file);
+	existing[got] = '\0';
+
+	for (const char* line = existing; *line; )
+	{
+		const char* end = strchr(line, '\n');
+		const char* colon;
+		size_t size;
+		bool defined = false;
+
+		// A cut or unterminated last line is not a record to keep.
+		if (!end)
+			break;
+		size = (size_t) (end - line) + 1;
+		colon = memchr(line, ':', size);
+
+		if (line[0] == '_' && colon)
+		{
+			// The name with its ':' must not start a line of `content`.
+			size_t name = (size_t) (colon - line) + 1;
+
+			for (const char* have = content; *have && !defined; )
+			{
+				const char* next = strchr(have, '\n');
+
+				defined = strncmp(have, line, name) == 0;
+				if (!next)
+					break;
+				have = next + 1;
+			}
+			if (!defined)
+			{
+				if (used + size >= len)
+					return -1;
+				memcpy(content + used, line, size);
+				used += size;
+				content[used] = '\0';
+			}
+		}
+		line = end + 1;
+	}
+	return 0;
+}
+
 // Write the prefix's passwd, master.passwd and group. Runs for a new prefix and
 // every time the container starts, so existing prefixes pick up a new layout.
+// Service accounts already in a file stay in it.
 void writeAccountFiles(void)
 {
 	static const struct { const char* path; int kind; } files[] = {
@@ -2062,7 +2124,9 @@ void writeAccountFiles(void)
 			: formatPasswd(content, sizeof(content), pw, g_originalUid, g_originalGid, files[i].kind);
 
 		snprintf(path, sizeof(path), "%s%s", prefix, files[i].path);
-		if (n < 0 || (size_t) n >= sizeof(content) || writeFileIfChanged(path, content) != 0)
+		if (n < 0 || (size_t) n >= sizeof(content) ||
+			keepServiceAccounts(content, sizeof(content), path) != 0 ||
+			writeFileIfChanged(path, content) != 0)
 			fprintf(stderr, "Failed to write %s within the prefix\n", files[i].path);
 	}
 
