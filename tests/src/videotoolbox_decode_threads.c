@@ -340,7 +340,7 @@ static double decodeFps(Stream *stream, int frames, int threads)
 	return fps;
 }
 
-typedef struct { int seen[MAX_FRAMES], dropped[MAX_FRAMES], async[MAX_FRAMES], hasBuffer[MAX_FRAMES], stray; } FlagOutput;
+typedef struct { int seen[MAX_FRAMES], async[MAX_FRAMES], hasBuffer[MAX_FRAMES], stray; } FlagOutput;
 
 static void decodedWithFlags(void *ref, void *src, OSStatus st, VTDecodeInfoFlags fl, CVImageBufferRef buffer, CMTime pts, CMTime dur)
 {
@@ -351,15 +351,15 @@ static void decodedWithFlags(void *ref, void *src, OSStatus st, VTDecodeInfoFlag
 		return;
 	}
 	o->seen[index]++;
-	o->dropped[index] = (fl & kVTDecodeInfo_FrameDropped) != 0;
 	o->async[index] = (fl & kVTDecodeInfo_Asynchronous) != 0;
 	o->hasBuffer[index] = buffer != NULL;
 }
 
 // The flags of a decode call belong to the frame it submits, which with B-frames and with threads comes out of the
-// decoder in a later call: every frame is reported once, with its own refCon, no buffer and kVTDecodeInfo_FrameDropped
-// when it was submitted with kVTDecodeFrame_DoNotOutputFrame, and kVTDecodeInfo_Asynchronous when it was submitted with
-// kVTDecodeFrame_EnableAsynchronousDecompression.
+// decoder in a later call: every frame is reported once, with its own refCon, no buffer when it was submitted with
+// kVTDecodeFrame_DoNotOutputFrame, and kVTDecodeInfo_Asynchronous when it was submitted with
+// kVTDecodeFrame_EnableAsynchronousDecompression. (Whether a frame without output also carries
+// kVTDecodeInfo_FrameDropped is not checked: macOS reports none of them with that flag, Darling does.)
 static void testFlags(CMVideoCodecType codec, const char *name, int *skipped)
 {
 	enum { w = 320, h = 180, frames = 60 };
@@ -393,9 +393,9 @@ static void testFlags(CMVideoCodecType codec, const char *name, int *skipped)
 		finish(session);
 		int wrong = 0;
 		for (int i = 0; i < frames; i++)
-			if (out.seen[i] != 1 || out.dropped[i] != (i % 5 == 0) || out.hasBuffer[i] == (i % 5 == 0) || out.async[i] != (i % 2 == 0)) {
+			if (out.seen[i] != 1 || out.hasBuffer[i] == (i % 5 == 0) || out.async[i] != (i % 2 == 0)) {
 				wrong++;
-				printf("  frame %d: seen %d, dropped %d, buffer %d, asynchronous %d\n", i, out.seen[i], out.dropped[i], out.hasBuffer[i], out.async[i]);
+				printf("  frame %d: seen %d, buffer %d, asynchronous %d\n", i, out.seen[i], out.hasBuffer[i], out.async[i]);
 			}
 		printf("%s, %d thread%s: %d of %d frames reported with other flags than they were submitted with\n", name, threads, threads > 1 ? "s" : "", wrong, frames);
 		CHECK(wrong == 0);
