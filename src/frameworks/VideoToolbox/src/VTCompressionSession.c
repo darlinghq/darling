@@ -1279,7 +1279,14 @@ static OSStatus submit(VTCS s, CVImageBufferRef buf, CMTime pts, CMTime dur, CFD
 	}
 	if (handler)
 		it->handler = Block_copy(handler);
-	/* A call from the session's own queue (an output callback) cannot wait for it. */
+	/*
+	 * A call from the session's own queue (an output callback) cannot wait for it.
+	 * The wait has no timeout. The output callback runs on that queue, so a caller that holds a lock across this
+	 * call while its callback takes the same lock deadlocks once three frames are waiting (before the slots the
+	 * call never blocked). A timeout would turn a slow encoder (8K) into failed frames, where a hang shows in a
+	 * backtrace; callers must not hold a lock the callback needs. Whether macOS blocks the caller the same way is
+	 * not verified here.
+	 */
 	bool wait = dispatch_get_specific(&queueKey) != s;
 	if (wait)
 		dispatch_semaphore_wait(s->slots, DISPATCH_TIME_FOREVER);
