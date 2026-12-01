@@ -8,7 +8,8 @@
 // image down to fit, keeping its aspect ratio, and never up; a time outside the media is an error; times not yet
 // generated are reported as cancelled after cancelAllCGImageGeneration. Which keyframe a loose tolerance picks, the
 // documented "nearest within the tolerance, the earlier on a tie", is this implementation's choice: macOS has not
-// been compared. The movie is made with AVAssetWriter; the frame number is in the red channel and the top half is bluer, which checks the orientation.
+// been compared. A composition whose video track is one piece of the file is read like the file, in the composition's
+// times and inside the piece only. The movie is made with AVAssetWriter; the frame number is in the red channel and the top half is bluer, which checks the orientation.
 // Prints OK, or the failures with a non-zero exit status. Exit status 77 means SKIP (no host encoder).
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
@@ -263,6 +264,84 @@ int main(void)
 		}];
 		CHECK(dispatch_semaphore_wait(cancelDone, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) == 0);
 		CHECK(firstResult == AVAssetImageGeneratorSucceeded && cancelledCalls == 3);
+
+		// A composition of the movie: the frames of the piece of the file, at the composition's times, and none outside it.
+		AVAssetTrack *fileTrack = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+		AVMutableComposition *whole = [AVMutableComposition composition];
+		AVMutableCompositionTrack *wholeTrack = [whole addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+		CHECK([wholeTrack insertTimeRange:CMTimeRangeMake(kCMTimeZero, asset.duration) ofTrack:fileTrack atTime:kCMTimeZero error:NULL]);
+		AVAssetImageGenerator *wholeGenerator = [AVAssetImageGenerator assetImageGeneratorWithAsset:whole];
+		wholeGenerator.requestedTimeToleranceBefore = kCMTimeZero;
+		wholeGenerator.requestedTimeToleranceAfter = kCMTimeZero;
+		for (int n = 0; n < kFrames; n += 7) {
+			CMTime actual = kCMTimeInvalid;
+			NSError *wholeError = nil;
+			CGImageRef image = [wholeGenerator copyCGImageAtTime:CMTimeMake(n, kFps) actualTime:&actual error:&wholeError];
+			CHECK(image != NULL && wholeError == nil);
+			if (image == NULL)
+				continue;
+			CHECK(CGImageGetWidth(image) == kWidth && CMTimeCompare(actual, CMTimeMake(n, kFps)) == 0);
+			CHECK(abs(redAtCenter(image) - n * 10) <= 12);
+			CGImageRelease(image);
+		}
+
+		// The file's frames 4 to 19 shown from 2 s on: the file's keyframe at 0 is before the piece, the one at 12 inside it.
+		AVMutableComposition *piece = [AVMutableComposition composition];
+		AVMutableCompositionTrack *pieceTrack = [piece addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+		CHECK([pieceTrack insertTimeRange:CMTimeRangeMake(CMTimeMake(4, kFps), CMTimeMake(16, kFps)) ofTrack:fileTrack
+			atTime:CMTimeMake(2, 1) error:NULL]);
+		AVAssetImageGenerator *pieceGenerator = [AVAssetImageGenerator assetImageGeneratorWithAsset:piece];
+		pieceGenerator.requestedTimeToleranceBefore = kCMTimeZero;
+		pieceGenerator.requestedTimeToleranceAfter = kCMTimeZero;
+		for (int n = 4; n < 20; n += 5) { // the file's frame n is shown at 2 s + (n - 4) frames
+			CMTime shown = CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(n - 4, kFps)), actual = kCMTimeInvalid;
+			CGImageRef image = [pieceGenerator copyCGImageAtTime:shown actualTime:&actual error:NULL];
+			CHECK(image != NULL && CMTimeCompare(actual, shown) == 0);
+			if (image != NULL) {
+				CHECK(abs(redAtCenter(image) - n * 10) <= 12);
+				CGImageRelease(image);
+			}
+		}
+		CMTime pieceEnd = CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(16, kFps)), pieceActual = kCMTimeInvalid;
+		CGImageRef last = [pieceGenerator copyCGImageAtTime:pieceEnd actualTime:&pieceActual error:NULL]; // the end itself: the last frame
+		CHECK(last != NULL && CMTimeCompare(pieceActual, CMTimeSubtract(pieceEnd, CMTimeMake(1, kFps))) == 0);
+		if (last != NULL) {
+			CHECK(abs(redAtCenter(last) - 190) <= 12); // the file's frame 19, not 20
+			CGImageRelease(last);
+		}
+		NSError *pastError = nil;
+		CGImageRef past = [pieceGenerator copyCGImageAtTime:CMTimeMake(9, 1) actualTime:NULL error:&pastError];
+		CHECK(past == NULL && [pastError code] == -11832);
+		// Loose tolerances take the keyframe inside the piece, though the one outside it is as near.
+		pieceGenerator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
+		pieceGenerator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+		CGImageRef loose = [pieceGenerator copyCGImageAtTime:CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(1, kFps)) actualTime:&pieceActual error:NULL];
+		CHECK(loose != NULL && CMTimeCompare(pieceActual, CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(8, kFps))) == 0);
+		if (loose != NULL) {
+			CHECK(abs(redAtCenter(loose) - 120) <= 12);
+			CGImageRelease(loose);
+		}
+		// The asynchronous path reports the composition's times.
+		__block CMTime asyncActual = kCMTimeInvalid;
+		__block int asyncResult = -1;
+		dispatch_semaphore_t pieceDone = dispatch_semaphore_create(0);
+		[pieceGenerator generateCGImagesAsynchronouslyForTimes:@[ [NSValue valueWithCMTime:CMTimeMake(2, 1)] ] completionHandler:^(CMTime requestedTime,
+			CGImageRef image, CMTime actualTime, AVAssetImageGeneratorResult result, NSError *err) {
+			asyncActual = actualTime;
+			asyncResult = (int)result;
+			dispatch_semaphore_signal(pieceDone);
+		}];
+		CHECK(dispatch_semaphore_wait(pieceDone, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) == 0);
+		CHECK(asyncResult == AVAssetImageGeneratorSucceeded && CMTIME_IS_VALID(asyncActual) && CMTimeGetSeconds(asyncActual) >= 2.0 - 1e-9);
+
+		// Two pieces of the file are not one picture of the file: an error, not a wrong frame.
+		AVMutableComposition *two = [AVMutableComposition composition];
+		AVMutableCompositionTrack *twoTrack = [two addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+		CHECK([twoTrack insertTimeRange:CMTimeRangeMake(kCMTimeZero, CMTimeMake(6, kFps)) ofTrack:fileTrack atTime:kCMTimeZero error:NULL]);
+		CHECK([twoTrack insertTimeRange:CMTimeRangeMake(CMTimeMake(12, kFps), CMTimeMake(6, kFps)) ofTrack:fileTrack atTime:CMTimeMake(6, kFps) error:NULL]);
+		NSError *twoError = nil;
+		CGImageRef twoImage = [[AVAssetImageGenerator assetImageGeneratorWithAsset:two] copyCGImageAtTime:kCMTimeZero actualTime:NULL error:&twoError];
+		CHECK(twoImage == NULL && [twoError code] == -11838);
 	}
 	if (g_failures) {
 		printf("FAILED\n");
