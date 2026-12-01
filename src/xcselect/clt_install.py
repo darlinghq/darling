@@ -23,18 +23,15 @@ import os
 import subprocess
 import sys
 
-# CLT 13.4 packages from Apple CDN (compatible with Darwin 20.x / macOS 11 Big Sur)
-# These are the official Apple Command Line Tools for Xcode 13.4
-CLT_13_4_BASE = "https://swcdn.apple.com/content/downloads/24/42/002-83793-A_74JRE8GVAT/rlnkct919wgc5c0pjq986z5bb9h62uvni2"
-CLT_13_4_PACKAGES = [
-	CLT_13_4_BASE + "/CLTools_Executables.pkg",
-	CLT_13_4_BASE + "/CLTools_macOS_SDK.pkg",
-	CLT_13_4_BASE + "/CLTools_macOSNMOS_SDK.pkg",
-	CLT_13_4_BASE + "/CLTools_SwiftBackDeploy.pkg",
-]
-
-# Fallback: darlinghq distribution cache (older CLT 12.x)
+# The Darling distribution cache mirrors Apple's software update catalog. Package
+# URLs there are generated from the catalog, so they stay valid when Apple rotates
+# the opaque download paths; never hardcode swcdn.apple.com URLs here.
 DARLINGHQ_API = "https://swdistcache.darlinghq.org/api/v1/products/by-tag?tag=DTCommandLineTools"
+
+# Product key of the Command Line Tools release we install: CLT 13.4, the newest
+# one that still supports Darwin 20.x / macOS 11 Big Sur. The API returns matching
+# products in unspecified order, so pick by key rather than by position.
+CLT_PRODUCT_KEY = "002-83793"
 
 def download_file(url, dest):
 	"""Download a file with progress indication."""
@@ -111,16 +108,17 @@ def install_from_urls(package_urls):
 	os.rmdir(tempdir)
 	return 0
 
-def install_from_darlinghq():
-	"""Fallback: fetch package list from darlinghq distribution cache."""
-	try:
-		resp = urllib2.urlopen(DARLINGHQ_API)
-		products = json.loads(resp.read())
-		urls = [pkg['url'] for pkg in products[0]['packages']]
-		return install_from_urls(urls)
-	except Exception as e:
-		print("darlinghq cache fetch failed: " + str(e))
-		return 1
+def get_package_urls():
+	"""Look up the CLT package URLs in the darlinghq distribution cache."""
+	resp = urllib2.urlopen(DARLINGHQ_API)
+	products = json.loads(resp.read())
+
+	for product in products:
+		if product.get('key') == CLT_PRODUCT_KEY:
+			return [pkg['url'] for pkg in product['packages']]
+
+	raise Exception("product " + CLT_PRODUCT_KEY + " not offered by " + DARLINGHQ_API
+		+ " (got: " + ", ".join(p.get('key', '?') for p in products) + ")")
 
 # ---- main ----
 
@@ -138,12 +136,15 @@ else:
 		elif resp == "n":
 			exit(1)
 
-print("\nDownloading Command Line Tools for Xcode 13.4 from Apple CDN...")
-rc = install_from_urls(CLT_13_4_PACKAGES)
+print("\nLooking up Command Line Tools for Xcode 13.4...")
 
-if rc != 0:
-	print("\nApple CDN download failed. Falling back to darlinghq distribution cache...")
-	rc = install_from_darlinghq()
+try:
+	package_urls = get_package_urls()
+except Exception as e:
+	print("Could not retrieve the package list: " + str(e))
+	exit(1)
+
+rc = install_from_urls(package_urls)
 
 if rc == 0:
 	print("\nInstallation complete!")
