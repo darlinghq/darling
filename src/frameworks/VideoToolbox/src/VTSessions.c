@@ -33,6 +33,7 @@
 #include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
@@ -124,7 +125,7 @@ struct OpaqueVTDecompressionSession {
 	int32_t framesInDecoder;
 	int64_t nextOpaqueId;
 	int threads; // the thread count asked for: FFmpeg lowers avctx->thread_count for a codec without threads
-	int pendingThreads; // a count asked for from an output callback, applied before the next frame is decoded; 0 for none
+	int threadsRequested; // a count set from the decode queue, taken up before the next frame is decoded; 0 for none
 };
 
 static void free_pending_frame(PendingFrame *pf)
@@ -671,11 +672,37 @@ static OSStatus create_pixel_buffer_from_avframe(
 }
 
 static int default_decode_threads(void);
-static char decodeQueueKey; // the specific value of a session's decode queue is the session
-static OSStatus apply_thread_count_locked(struct OpaqueVTDecompressionSession *session, int wanted);
+static int decode_threads_for(int requested);
 static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVideoFormatDescriptionRef formatDesc,
 	int threadCount, AVCodecContext **avctxOut, bool *extradataIsAvcC);
 static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompressionSession *session);
+
+// Set on the decode queue, with the session as its value, to tell whether the caller runs on that queue.
+static char decodeQueueKey;
+
+static bool decode_queue_is_current(struct OpaqueVTDecompressionSession *session)
+{
+	return dispatch_get_specific(&decodeQueueKey) == session;
+}
+
+// Makes the decoder with the given number of threads, after delivering the frames the current one holds. Keeps the
+// current decoder when the new one cannot be opened. Called with the session lock held, on the decode queue and
+// outside the decoder's receive loop.
+static OSStatus reopen_decoder_locked(struct OpaqueVTDecompressionSession *session, int wanted)
+{
+	if (session->avctx == NULL || session->invalidated || session->threads == wanted)
+		return noErr;
+	VTDecompressionSessionDrainFrames_locked(session);
+	AVCodecContext *fresh = NULL;
+	bool extradataIsAvcC = false;
+	OSStatus result = open_decoder(session->codec, session->codecId, session->formatDesc, wanted, &fresh, &extradataIsAvcC);
+	if (result == noErr) {
+		avcodec_free_context(&session->avctx);
+		session->avctx = fresh;
+		session->threads = wanted;
+	}
+	return result;
+}
 
 #pragma mark - Session Properties
 
@@ -702,20 +729,23 @@ OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CF
 		if (!CFNumberGetValue((CFNumberRef)propertyValue, kCFNumberIntType, &count) || count < 0)
 			return kVTParameterErr;
 		// A decoder's threads are made when it is opened, so a new count means a new decoder: the frames the
-		// old one holds are delivered first. 0 stands for the default. From an output callback (which runs on the
-		// decode queue, inside the loop that receives the decoder's frames) the decoder cannot be replaced, so the
-		// count is applied before the next frame is decoded.
-		int wanted = count > 0 ? count : default_decode_threads();
-		if (dispatch_get_specific(&decodeQueueKey) == session) {
+		// old one holds are delivered first. 0 stands for the default, and a count above the limit of
+		// decode_threads_for() is brought down to it.
+		int wanted = decode_threads_for(count);
+		if (decode_queue_is_current(session)) {
+			// Called from an output callback, or other code running on the decode queue: that code is inside the
+			// decoder's receive loop, so the decoder cannot be replaced, nor the queue waited on, here. The count
+			// takes effect before the next frame is decoded.
 			pthread_mutex_lock(&session->lock);
-			session->pendingThreads = wanted;
+			session->threadsRequested = wanted;
 			pthread_mutex_unlock(&session->lock);
 			return noErr;
 		}
 		__block OSStatus result = noErr;
 		dispatch_sync(session->decodeQueue, ^{
 			pthread_mutex_lock(&session->lock);
-			result = apply_thread_count_locked(session, wanted);
+			session->threadsRequested = 0;
+			result = reopen_decoder_locked(session, wanted);
 			pthread_mutex_unlock(&session->lock);
 		});
 		return result;
@@ -951,6 +981,18 @@ static int default_decode_threads(void)
 	return cores < 1 ? 1 : (cores > 8 ? 8 : cores);
 }
 
+// The count a client's request stands for: 0 is the default, and a count is brought down to twice the cores of the
+// host, at most 16. Each frame thread keeps a decoder context and holds a frame, so a count without bound would let
+// a client use memory and threads for no gain in speed.
+static int decode_threads_for(int requested)
+{
+	if (requested <= 0)
+		return default_decode_threads();
+	int cores = av_cpu_count();
+	int limit = cores < 1 ? 2 : (cores > 8 ? 16 : cores * 2);
+	return requested > limit ? limit : requested;
+}
+
 // Opens the host decoder for a format description, with the given number of threads. With more than one
 // thread FFmpeg decodes several frames at once (frame threading) or the slices of a frame at once (slice
 // threading) and so delays the output by the number of threads less one: a frame comes out of the decoder
@@ -1013,24 +1055,6 @@ static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVid
 
 	*avctxOut = avctx;
 	return noErr;
-}
-
-// Replaces the decoder with one of the given thread count, after the frames the old one holds are delivered. The
-// session lock is held.
-static OSStatus apply_thread_count_locked(struct OpaqueVTDecompressionSession *session, int wanted)
-{
-	if (!session->avctx || session->invalidated || session->threads == wanted)
-		return noErr;
-	VTDecompressionSessionDrainFrames_locked(session);
-	AVCodecContext *fresh = NULL;
-	bool extradataIsAvcC = false;
-	OSStatus result = open_decoder(session->codec, session->codecId, session->formatDesc, wanted, &fresh, &extradataIsAvcC);
-	if (result == noErr) {
-		avcodec_free_context(&session->avctx);
-		session->avctx = fresh;
-		session->threads = wanted;
-	}
-	return result;
 }
 
 OSStatus VTDecompressionSessionCreateWithOptions(
@@ -1411,10 +1435,14 @@ static void execute_decode_item(DecodeWorkItem *item)
 		return;
 	}
 
-	if (session->pendingThreads) {
-		int wanted = session->pendingThreads;
-		session->pendingThreads = 0;
-		apply_thread_count_locked(session, wanted);
+	if (session->threadsRequested != 0) {
+		// Set from an output callback: taken up here, with no frame being received.
+		int wanted = session->threadsRequested;
+		session->threadsRequested = 0;
+		OSStatus reopened = reopen_decoder_locked(session, wanted);
+		if (reopened != noErr)
+			fprintf(stderr, "VideoToolbox: the decoder could not be opened with %d threads (%d), it keeps %d\n",
+				wanted, (int)reopened, session->threads);
 	}
 
 	CMBlockBufferRef blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer);
