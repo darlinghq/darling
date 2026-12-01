@@ -699,7 +699,18 @@ static bool create_session(AVPEEngine *engine)
 	OSStatus status = VTDecompressionSessionCreate(kCFAllocatorDefault, engine->formatDescription, NULL,
 		attributes, &record, &engine->session);
 	CFRelease(attributes);
-	return status == noErr && engine->session != NULL;
+	if (status != noErr || engine->session == NULL)
+		return false;
+	// Decode on several threads (0 is one per core, at most 8): a high-resolution stream is otherwise decoded
+	// at a fraction of its frame rate. The decoder holds back a frame per thread but the first, which the
+	// preroll, the flush at the end of the stream and the matching of frames to packets already allow for.
+	int32_t threads = 0;
+	CFNumberRef count = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &threads);
+	OSStatus threadStatus = VTSessionSetProperty(engine->session, kVTDecompressionPropertyKey_ThreadCount, count);
+	CFRelease(count);
+	if (threadStatus != noErr)
+		NSLog(@"AVFoundation: the video decoder keeps one thread (%d)", (int)threadStatus);
+	return true;
 }
 
 static CMVideoFormatDescriptionRef video_format_description(const AVCodecParameters *par)
@@ -795,7 +806,8 @@ static void decode_packet(AVPEEngine *engine, const AVPacket *packet)
 	if (status != noErr || !sample)
 		return;
 
-	// Synchronous: the frames this packet completes come out through decoded_frame before it returns.
+	// Synchronous: the frames this packet completes come out through decoded_frame before it returns (those
+	// the decoder's threads and B-frame reordering hold back come out with later packets, or in flush_decoder).
 	VTDecompressionSessionDecodeFrame(engine->session, sample, 0, NULL, NULL);
 	CFRelease(sample);
 }

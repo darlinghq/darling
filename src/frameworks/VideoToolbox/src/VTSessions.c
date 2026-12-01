@@ -30,6 +30,7 @@
 #include <stdatomic.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
+#include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
 #include <stdlib.h>
@@ -88,6 +89,7 @@ typedef struct PendingFrame {
 	CMTime pts;
 	CMTime duration;
 	VTDecompressionOutputHandler outputHandler;
+	VTDecodeFrameFlags decodeFlags; // those of the call that submitted the frame, which comes out of the decoder in a later call
 	int64_t opaqueId;
 	struct PendingFrame *next;
 } PendingFrame;
@@ -120,6 +122,7 @@ struct OpaqueVTDecompressionSession {
 	PendingFrame *pendingFramesTail;
 	int32_t framesInDecoder;
 	int64_t nextOpaqueId;
+	int threads; // the thread count asked for: FFmpeg lowers avctx->thread_count for a codec without threads
 };
 
 static void add_pending_frame(struct OpaqueVTDecompressionSession *session, PendingFrame *pf)
@@ -636,6 +639,11 @@ static OSStatus create_pixel_buffer_from_avframe(
 	return noErr;
 }
 
+static int default_decode_threads(void);
+static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVideoFormatDescriptionRef formatDesc,
+	int threadCount, AVCodecContext **avctxOut, bool *extradataIsAvcC);
+static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompressionSession *session);
+
 #pragma mark - Session Properties
 
 OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CFStringRef propertyKey, CFTypeRef propertyValue)
@@ -658,11 +666,28 @@ OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CF
 		if (propertyValue == NULL || CFGetTypeID(propertyValue) != CFNumberGetTypeID())
 			return kVTParameterErr;
 		int count = 0;
-		CFNumberGetValue((CFNumberRef)propertyValue, kCFNumberIntType, &count);
-		pthread_mutex_lock(&session->lock);
-		if (session->avctx) session->avctx->thread_count = count;
-		pthread_mutex_unlock(&session->lock);
-		return noErr;
+		if (!CFNumberGetValue((CFNumberRef)propertyValue, kCFNumberIntType, &count) || count < 0)
+			return kVTParameterErr;
+		// A decoder's threads are made when it is opened, so a new count means a new decoder: the frames the
+		// old one holds are delivered first. 0 stands for the default.
+		__block OSStatus result = noErr;
+		dispatch_sync(session->decodeQueue, ^{
+			pthread_mutex_lock(&session->lock);
+			int wanted = count > 0 ? count : default_decode_threads();
+			if (session->avctx && !session->invalidated && session->threads != wanted) {
+				VTDecompressionSessionDrainFrames_locked(session);
+				AVCodecContext *fresh = NULL;
+				bool extradataIsAvcC = false;
+				result = open_decoder(session->codec, session->codecId, session->formatDesc, wanted, &fresh, &extradataIsAvcC);
+				if (result == noErr) {
+					avcodec_free_context(&session->avctx);
+					session->avctx = fresh;
+					session->threads = wanted;
+				}
+			}
+			pthread_mutex_unlock(&session->lock);
+		});
+		return result;
 	}
 
 	pthread_mutex_lock(&session->lock);
@@ -886,6 +911,79 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
 
 #pragma mark - Decompression Session Creation
 
+// The thread count a client gets when it sets kVTDecompressionPropertyKey_ThreadCount to 0: one per core of the
+// host, but not more than eight, which is where the frames a decoder holds back (one per thread but the first)
+// start to cost more memory and latency than the extra speed is worth. A new session has one thread.
+static int default_decode_threads(void)
+{
+	int cores = av_cpu_count();
+	return cores < 1 ? 1 : (cores > 8 ? 8 : cores);
+}
+
+// Opens the host decoder for a format description, with the given number of threads. With more than one
+// thread FFmpeg decodes several frames at once (frame threading) or the slices of a frame at once (slice
+// threading) and so delays the output by the number of threads less one: a frame comes out of the decoder
+// only after as many packets that follow it as that. The sessions match output to input by the pointer
+// each packet carries (AV_CODEC_FLAG_COPY_OPAQUE) and flush the decoder at the end of a stream, so a delay of
+// any length is already handled, as the one of a stream with B-frames is.
+static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVideoFormatDescriptionRef formatDesc,
+	int threadCount, AVCodecContext **avctxOut, bool *extradataIsAvcC)
+{
+	AVCodecContext *avctx = avcodec_alloc_context3(codec);
+	if (avctx == NULL) {
+		return kVTAllocationFailedErr;
+	}
+	avctx->thread_count = threadCount;
+	avctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+
+	CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(formatDesc);
+	avctx->width = dims.width;
+	avctx->height = dims.height;
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+	avctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+#endif
+
+	*extradataIsAvcC = false;
+	CFDictionaryRef atoms = (CFDictionaryRef)CMFormatDescriptionGetExtension(formatDesc,
+		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+	if (atoms != NULL && CFGetTypeID(atoms) == CFDictionaryGetTypeID()) {
+		CFDataRef extraData = NULL;
+		if (codecId == AV_CODEC_ID_H264) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("avcC"));
+			if (extraData) *extradataIsAvcC = true;
+		} else if (codecId == AV_CODEC_ID_HEVC) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("hvcC"));
+			if (extraData) *extradataIsAvcC = true;
+		} else if (codecId == AV_CODEC_ID_VP9) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("vpcC"));
+		} else if (codecId == AV_CODEC_ID_AV1) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("av1C"));
+		} else if (codecId == AV_CODEC_ID_MPEG4) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("esds"));
+		}
+
+		if (extraData != NULL && CFGetTypeID(extraData) == CFDataGetTypeID()) {
+			CFIndex length = CFDataGetLength(extraData);
+			if (length > 0) {
+				avctx->extradata = (uint8_t*)av_malloc(length + AV_INPUT_BUFFER_PADDING_SIZE);
+				if (avctx->extradata) {
+					memset(avctx->extradata + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+					memcpy(avctx->extradata, CFDataGetBytePtr(extraData), length);
+					avctx->extradata_size = (int)length;
+				}
+			}
+		}
+	}
+
+	if (avcodec_open2(avctx, codec, NULL) < 0) {
+		avcodec_free_context(&avctx);
+		return kVTVideoDecoderUnsupportedDataFormatErr;
+	}
+
+	*avctxOut = avctx;
+	return noErr;
+}
+
 OSStatus VTDecompressionSessionCreateWithOptions(
 	CFAllocatorRef allocator,
 	CMVideoFormatDescriptionRef videoFormatDescription,
@@ -921,54 +1019,12 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		return kVTCouldNotFindVideoDecoderErr;
 	}
 
-	AVCodecContext *avctx = avcodec_alloc_context3(codec);
-	if (avctx == NULL) {
-		return kVTAllocationFailedErr;
-	}
-
 	CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(videoFormatDescription);
-	avctx->width = dims.width;
-	avctx->height = dims.height;
-#ifdef AV_CODEC_FLAG_COPY_OPAQUE
-	avctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
-#endif
-
+	AVCodecContext *avctx = NULL;
 	bool extradataIsAvcC = false;
-	CFDictionaryRef atoms = (CFDictionaryRef)CMFormatDescriptionGetExtension(videoFormatDescription,
-		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
-	if (atoms != NULL && CFGetTypeID(atoms) == CFDictionaryGetTypeID()) {
-		CFDataRef extraData = NULL;
-		if (codecId == AV_CODEC_ID_H264) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("avcC"));
-			if (extraData) extradataIsAvcC = true;
-		} else if (codecId == AV_CODEC_ID_HEVC) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("hvcC"));
-			if (extraData) extradataIsAvcC = true;
-		} else if (codecId == AV_CODEC_ID_VP9) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("vpcC"));
-		} else if (codecId == AV_CODEC_ID_AV1) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("av1C"));
-		} else if (codecId == AV_CODEC_ID_MPEG4) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("esds"));
-		}
-
-		if (extraData != NULL && CFGetTypeID(extraData) == CFDataGetTypeID()) {
-			CFIndex length = CFDataGetLength(extraData);
-			if (length > 0) {
-				avctx->extradata = (uint8_t*)av_malloc(length + AV_INPUT_BUFFER_PADDING_SIZE);
-				if (avctx->extradata) {
-					memset(avctx->extradata + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-					memcpy(avctx->extradata, CFDataGetBytePtr(extraData), length);
-					avctx->extradata_size = (int)length;
-				}
-			}
-		}
-	}
-
-	if (avcodec_open2(avctx, codec, NULL) < 0) {
-		avcodec_free_context(&avctx);
-		return kVTVideoDecoderUnsupportedDataFormatErr;
-	}
+	OSStatus openStatus = open_decoder(codec, codecId, videoFormatDescription, 1, &avctx, &extradataIsAvcC);
+	if (openStatus != noErr)
+		return openStatus;
 
 	VTDecompressionSessionRef session = (VTDecompressionSessionRef)_CFRuntimeCreateInstance(
 		allocator,
@@ -989,6 +1045,7 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 	session->codec = codec;
 	session->avctx = avctx;
 	session->extradataIsAvcC = extradataIsAvcC;
+	session->threads = 1;
 	session->isRealTime = true;
 	session->decodeQueue = dispatch_queue_create("org.darlinghq.videotoolbox.decode", DISPATCH_QUEUE_SERIAL);
 	/*
@@ -1179,16 +1236,23 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 			break;
 
 		PendingFrame *pf = pop_pending_frame(session, (int64_t)(uintptr_t)frame->opaque);
+		bool dropped = pf && (pf->decodeFlags & kVTDecodeFrame_DoNotOutputFrame);
 		CVPixelBufferRef pixbuf = NULL;
-		OSStatus cvStatus = create_pixel_buffer_from_avframe(session, frame, &pixbuf);
+		OSStatus cvStatus = dropped ? noErr : create_pixel_buffer_from_avframe(session, frame, &pixbuf);
 
-		VTDecodeInfoFlags infoFlags = 0;
+		VTDecodeInfoFlags infoFlags = dropped ? kVTDecodeInfo_FrameDropped : 0;
 		void *refCon = pf ? pf->sourceFrameRefCon : NULL;
 		CMTime pts = pf ? pf->pts : kCMTimeInvalid;
 		CMTime duration = pf ? pf->duration : kCMTimeInvalid;
 		VTDecompressionOutputHandler handler = pf ? pf->outputHandler : NULL;
 
-		if (cvStatus == noErr && pixbuf != NULL) {
+		if (dropped) {
+			if (handler != NULL)
+				handler(noErr, infoFlags, NULL, pts, duration);
+			else if (session->outputCallbackRecord.decompressionOutputCallback != NULL)
+				session->outputCallbackRecord.decompressionOutputCallback(
+					session->outputCallbackRecord.decompressionOutputRefCon, refCon, noErr, infoFlags, NULL, pts, duration);
+		} else if (cvStatus == noErr && pixbuf != NULL) {
 			if (handler != NULL) {
 				handler(noErr, infoFlags, pixbuf, pts, duration);
 			} else if (session->outputCallbackRecord.decompressionOutputCallback != NULL) {
@@ -1344,6 +1408,7 @@ static void execute_decode_item(DecodeWorkItem *item)
 	pf->sourceFrameRefCon = refCon;
 	pf->pts = pts;
 	pf->duration = duration;
+	pf->decodeFlags = decodeFlags;
 	pf->opaqueId = session->nextOpaqueId++;
 	if (handler)
 		pf->outputHandler = Block_copy(handler);
@@ -1393,9 +1458,10 @@ static void execute_decode_item(DecodeWorkItem *item)
 		CMTime frameDuration = matchedPF ? matchedPF->duration : duration;
 		VTDecompressionOutputHandler frameHandler = matchedPF ? matchedPF->outputHandler : NULL;
 
-		VTDecodeInfoFlags frameInfoFlags = (decodeFlags & kVTDecodeFrame_EnableAsynchronousDecompression) ? kVTDecodeInfo_Asynchronous : 0;
+		VTDecodeFrameFlags frameFlags = matchedPF ? matchedPF->decodeFlags : decodeFlags;
+		VTDecodeInfoFlags frameInfoFlags = (frameFlags & kVTDecodeFrame_EnableAsynchronousDecompression) ? kVTDecodeInfo_Asynchronous : 0;
 
-		if (decodeFlags & kVTDecodeFrame_DoNotOutputFrame) {
+		if (frameFlags & kVTDecodeFrame_DoNotOutputFrame) {
 			frameInfoFlags |= kVTDecodeInfo_FrameDropped;
 			if (frameHandler) {
 				frameHandler(noErr, frameInfoFlags, NULL, framePTS, frameDuration);
