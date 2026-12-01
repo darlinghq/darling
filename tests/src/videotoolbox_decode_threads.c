@@ -322,7 +322,10 @@ static double decodeFps(Stream *stream, int frames, int threads)
 {
 	static Output out;
 	memset(&out, 0, sizeof out);
-	VTDecompressionSessionRef s = openWith(stream, 0, threads, &out);
+	// openWith does not set the property for 0, so it is set here: the check is about the count the host
+	// gives for 0.
+	VTDecompressionSessionRef s = openWith(stream, 0, 0, &out);
+	setThreads(s, threads, noErr);
 	hashing = 0;
 	double t0 = nowMs();
 	decodeRange(s, stream, 0, frames);
