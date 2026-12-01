@@ -100,9 +100,23 @@ else()
 		# The tools were built by an earlier configure and build with the same DARLING_ARCHS (a restored
 		# CI artifact): use them as they are.
 		set(HOST_TOOLS_BUILD_DIR "${DARLING_PREBUILT_TOOLS_DIR}")
-		foreach(tool buildtools/adhoc-sign misc/lipo ld64/${APPLE_TARGET_TRIPLET_PRIMARY}-ld rtsig)
+		# every tool that is copied or imported below: a missing one would otherwise be skipped by a copy
+		# that is not checked, or fail much later in the build
+		foreach(tool
+				ld64/${APPLE_TARGET_TRIPLET_PRIMARY}-ld
+				ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ar
+				ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib
+				misc/lipo
+				misc/${APPLE_TARGET_TRIPLET_PRIMARY}-install_name_tool
+				buildtools/adhoc-sign
+				buildtools/elfdep
+				buildtools/getuuid
+				buildtools/iconset2icns
+				wrapgen/wrapgen
+				rtsig)
 			if (NOT EXISTS "${HOST_TOOLS_BUILD_DIR}/${tool}")
-				message(FATAL_ERROR "DARLING_PREBUILT_TOOLS_DIR: ${HOST_TOOLS_BUILD_DIR}/${tool} is missing")
+				message(FATAL_ERROR "DARLING_PREBUILT_TOOLS_DIR: ${HOST_TOOLS_BUILD_DIR}/${tool} is missing "
+					"(the directory has to hold the tools built for DARLING_ARCHS=${DARLING_ARCHS})")
 			endif()
 		endforeach()
 	else()
