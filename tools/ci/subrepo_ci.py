@@ -8,12 +8,17 @@ depends on, the environment and the build flags, so an unchanged unit is restore
 
   plan      keys of every unit and slice, probe the store, print the build matrix as JSON
   build     stage, pack and describe one unit built in a configured build directory
+  configure-args, ninja-targets
+            the cmake arguments and the ninja targets of a job that builds some units
+  restore-deps
+            unpack the units a job's units depend on, where the configure expects them
   publish   upload a packed unit to the store
   fetch     download a packed unit from the store (exit 3 on a miss)
   restore   unpack every unit of a plan, from this run's builds or else from the store
   merge     join the per-slice install trees of a unit into one universal tree
 """
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -25,6 +30,12 @@ import urllib.error
 import urllib.request
 
 SCHEMA = 1
+MAX_LAYERS = 3
+TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20"}
+# the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
+HOST_TOOLS = ["ld64/{t}-ld", "ar/{t}-ar", "ar/{t}-ranlib", "misc/lipo", "misc/{t}-install_name_tool",
+              "buildtools/elfdep", "buildtools/getuuid", "buildtools/adhoc-sign", "buildtools/iconset2icns",
+              "wrapgen/wrapgen", "rtsig"]
 MACHO_MAGICS = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
                 b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}
 
@@ -97,6 +108,11 @@ def probe(url):
         raise
 
 
+def layer_of(cfg, unit):
+    deps = cfg["units"][unit].get("hard", [])
+    return 1 + max((layer_of(cfg, d) for d in deps if not cfg["units"][d].get("pseudo")), default=-1)
+
+
 def cmd_plan(a):
     cfg = load_units(a.units)
     env = env_id()
@@ -107,12 +123,19 @@ def cmd_plan(a):
         for arch in u["arches"]:
             e = unit_key(cfg, unit, "x86_64" if arch == "host" else arch, env, memo)
             hit = probe(asset_url(a.store_repo, unit, asset_base(e) + ".tar.zst")) if not a.no_store else False
-            entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "hit": hit})
+            layer = layer_of(cfg, unit)
+            entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "hit": hit,
+                            "layer": layer, "mode": u.get("mode", "install")})
             if not hit:
                 build_arch = u.get("built_with", arch) if arch == "host" else arch
-                groups.setdefault((u.get("group", unit), build_arch), []).append(unit)
-    matrix = [{"group": g, "arch": ar, "units": json.dumps(sorted(set(us)))} for (g, ar), us in sorted(groups.items())]
-    print(json.dumps({"env": env, "entries": entries, "matrix": matrix}, indent=1))
+                groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
+    # A unit is built after the units it depends on: one list of jobs per layer, the workflow runs
+    # the layers in turn.
+    layers = [[{"group": g, "arch": ar, "layer": ly, "units": json.dumps(sorted(set(us)))}
+               for (ly, g, ar), us in sorted(groups.items()) if ly == n] for n in range(MAX_LAYERS)]
+    if any(ly >= MAX_LAYERS for (ly, _, _) in groups):
+        sys.exit("more than %d layers of units" % MAX_LAYERS)
+    print(json.dumps({"env": env, "entries": entries, "layers": layers}, indent=1))
 
 
 def run(cmd, **kw):
@@ -123,6 +146,9 @@ def cmd_build(a):
     cfg = load_units(a.units)
     u = cfg["units"][a.unit]
     e = unit_key(cfg, a.unit, a.arch, env_id())
+    mode = u.get("mode", "install")
+    if mode != "install":
+        return build_tree_unit(a, cfg, u, e, mode)
     stage = os.path.join(a.out, "stage", a.unit)
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage)
@@ -147,6 +173,109 @@ def cmd_build(a):
                 "run": os.environ.get("GITHUB_RUN_ID", ""), "image": os.environ.get("ImageVersion", "")}
     json.dump(manifest, open(os.path.join(a.out, "assets", a.unit, base + ".json"), "w"), indent=1)
     print("%s %s: %d files, %d bytes, key %s" % (a.unit, e["arch"], len(names), manifest["size"], e["key"][:12]))
+
+
+def pack_files(root, names, pack):
+    with tempfile.NamedTemporaryFile("w") as listing:
+        listing.write("\n".join(names) + "\n")
+        listing.flush()
+        run(["tar", "-I", "zstd -T0 -3", "-cf", pack, "-C", root, "--files-from", listing.name])
+
+
+def buildtree_names(build, exclude, keep):
+    names = []
+    for d, dirs, fs in os.walk(build):
+        for f in fs + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+            rel = os.path.relpath(os.path.join(d, f), build)
+            if any(fnmatch.fnmatch(rel, k) for k in keep) or not any(fnmatch.fnmatch(rel, x) for x in exclude):
+                names.append(rel)
+    return sorted(names)
+
+
+def build_tree_unit(a, cfg, u, e, mode):
+    """A unit that is packed as files of the build directory, not as an install tree."""
+    build = os.path.abspath(a.build)
+    if mode == "host-tools":
+        root = os.path.join(build, "host-tools-build")
+        names = [t.format(t=TRIPLES[e["arch"]]) for t in HOST_TOOLS]
+        missing = [n for n in names if not os.path.exists(os.path.join(root, n))]
+        if missing:
+            sys.exit("%s: not built: %s" % (a.unit, " ".join(missing)))
+    elif mode == "buildtree":
+        root = build
+        names = buildtree_names(build, u.get("pack_exclude", []), u.get("pack_keep", []))
+        if not os.path.exists(os.path.join(build, "units", u["cmake_unit"] + ".cmake")):
+            sys.exit("%s: units/%s.cmake was not written" % (a.unit, u["cmake_unit"]))
+    else:
+        sys.exit("%s: unknown mode %s" % (a.unit, mode))
+    base = asset_base(e)
+    os.makedirs(os.path.join(a.out, "assets", a.unit), exist_ok=True)
+    pack = os.path.join(a.out, "assets", a.unit, base + ".tar.zst")
+    pack_files(root, names, pack)
+    manifest = {"schema": SCHEMA, "unit": a.unit, "arch": e["arch"], "key": e["key"], "inputs": e["inputs"],
+                "mode": mode, "build_dir": build, "files": len(names), "size": os.path.getsize(pack),
+                "build_seconds": a.seconds, "run": os.environ.get("GITHUB_RUN_ID", ""),
+                "image": os.environ.get("ImageVersion", "")}
+    json.dump(manifest, open(os.path.join(a.out, "assets", a.unit, base + ".json"), "w"), indent=1)
+    print("%s %s: %d files, %d bytes, key %s" % (a.unit, e["arch"], len(names), manifest["size"], e["key"][:12]))
+
+
+def job_units(cfg, units):
+    return [(n, cfg["units"][n]) for n in json.loads(units)]
+
+
+def cmd_configure_args(a):
+    """One argument per line, for `xargs -d '\\n' cmake -S . -B build`."""
+    cfg = load_units(a.units)
+    jobs = job_units(cfg, a.job_units)
+    deps = {d for _, u in jobs for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")}
+    modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
+    modes.update({n: u.get("mode", "install") for n, u in jobs})
+    args = list(cfg["cmake_args"]) + ["-DDARLING_ARCHS=" + a.arch]
+    tools = [n for n, m in modes.items() if m == "host-tools"]
+    if tools:
+        args.append("-DDARLING_CROSS_BUILD=ON")
+    if any(cfg["units"][d].get("mode") == "host-tools" for d in deps):
+        args.append("-DDARLING_PREBUILT_TOOLS_DIR=" + os.path.abspath(a.tools_dir))
+    prebuilt = sorted({cfg["units"][d]["cmake_unit"] for d in deps if cfg["units"][d].get("mode") == "buildtree"})
+    if prebuilt:
+        args.append("-DDARLING_PREBUILT_UNITS=" + ";".join(prebuilt))
+    exported = sorted({u["cmake_unit"] for _, u in jobs if u.get("mode") == "buildtree"})
+    if exported:
+        args.append("-DDARLING_EXPORT_UNITS=" + ";".join(exported))
+    print("\n".join(args))
+
+
+def cmd_ninja_targets(a):
+    cfg = load_units(a.units)
+    targets = []
+    for _, u in job_units(cfg, a.job_units):
+        targets += u.get("ninja_targets", [])
+        if u.get("mode") == "buildtree":
+            targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
+    print("\n".join(targets))
+
+
+def cmd_restore_deps(a):
+    cfg = load_units(a.units)
+    plan = {(e["unit"], e["arch"]): e for e in json.load(open(a.plan))["entries"]}
+    build = os.path.abspath(a.build)
+    deps = sorted({d for _, u in job_units(cfg, a.job_units) for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")})
+    for d in deps:
+        mode = cfg["units"][d].get("mode", "install")
+        if mode == "install":
+            continue
+        e = plan[d, slice_of(cfg, d, a.arch)]
+        pack = os.path.join(a.built, d, e["base"] + ".tar.zst")
+        if not os.path.exists(pack):
+            if not e["hit"]:
+                sys.exit("%s %s: neither built before this job nor in the store" % (d, a.arch))
+            cmd_fetch(argparse.Namespace(unit=d, base=e["base"], out=os.path.join(a.work, "store", d), store_repo=a.store_repo))
+            pack = os.path.join(a.work, "store", d, e["base"] + ".tar.zst")
+        dest = a.tools_dir if mode == "host-tools" else build
+        os.makedirs(dest, exist_ok=True)
+        run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest])
+        print("%s %s: unpacked into %s" % (d, a.arch, dest))
 
 
 def gh(*args):
@@ -178,6 +307,8 @@ def cmd_fetch(a):
 def cmd_restore(a):
     plan = json.load(open(a.plan))
     for e in plan["entries"]:
+        if e["mode"] == "buildtree":
+            continue  # a build directory overlay for the jobs that build, not part of the result
         pack = os.path.join(a.built, e["unit"], e["base"] + ".tar.zst")
         if not os.path.exists(pack):
             if e["hit"]:
@@ -187,7 +318,7 @@ def cmd_restore(a):
                 sys.exit("%s %s: not built and not in the store" % (e["unit"], e["arch"]))
         dst = os.path.join(a.out, e["unit"], e["arch"])
         os.makedirs(dst)
-        run(["tar", "--zstd", "-xf", pack, "-C", dst])
+        run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst])
         print("%s %s: %s" % (e["unit"], e["arch"], "store" if e["hit"] else "built in this run"))
 
 
@@ -263,6 +394,17 @@ def main():
     s.add_argument("--out", required=True)
     s.add_argument("--store-repo", required=True)
     s.set_defaults(fn=cmd_fetch)
+    for name, fn in (("configure-args", cmd_configure_args), ("ninja-targets", cmd_ninja_targets), ("restore-deps", cmd_restore_deps)):
+        s = sub.add_parser(name)
+        s.add_argument("--job-units", required=True, help="JSON list of the units the job builds")
+        s.add_argument("--arch", default="")
+        s.add_argument("--tools-dir", default="prebuilt/toolchain")
+        s.add_argument("--build", default="build")
+        s.add_argument("--plan", default="plan/plan.json")
+        s.add_argument("--built", default="built")
+        s.add_argument("--work", default="work")
+        s.add_argument("--store-repo", default="")
+        s.set_defaults(fn=fn)
     s = sub.add_parser("restore")
     s.add_argument("--plan", required=True)
     s.add_argument("--built", required=True)
