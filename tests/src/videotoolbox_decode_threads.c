@@ -14,11 +14,15 @@
 //     that starts there does;
 //   - on a 1080p stream, on a machine that is not loaded and has at least 4 cores, the decoder with threads makes at
 //     least 1.3 times the frames per second of the one with one thread. The rates are printed in any case.
+//   - a count above the limit (twice the cores, at most 16) is brought down to it, and one set from the session's own output
+//     callback (which runs on its decode queue) neither waits for that queue nor replaces the decoder in the middle of a
+//     frame: it takes effect before the next frame is decoded, and the call returns (a watchdog ends the test if it does not).
 // Prints SKIP, and exits 77, when the host has no encoder or decoder for a stream.
 #include <VideoToolbox/VideoToolbox.h>
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,18 +119,23 @@ static void decoded(void *ref, void *src, OSStatus st, VTDecodeInfoFlags fl, CVI
 	}
 }
 
-static VTDecompressionSessionRef openDecoder(CMSampleBufferRef sample, Output *out)
+static VTDecompressionSessionRef openDecoderWith(CMSampleBufferRef sample, VTDecompressionOutputCallback callback, void *refCon)
 {
 	int32_t f = kCVPixelFormatType_420YpCbCr8Planar;
 	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &f);
 	const void *k[] = { kCVPixelBufferPixelFormatTypeKey }, *v[] = { number };
 	CFDictionaryRef attributes = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	VTDecompressionOutputCallbackRecord record = { decoded, out };
+	VTDecompressionOutputCallbackRecord record = { callback, refCon };
 	VTDecompressionSessionRef session = NULL;
 	OSStatus st = VTDecompressionSessionCreate(NULL, CMSampleBufferGetFormatDescription(sample), NULL, attributes, &record, &session);
 	CFRelease(attributes);
 	CFRelease(number);
 	return st == noErr ? session : NULL;
+}
+
+static VTDecompressionSessionRef openDecoder(CMSampleBufferRef sample, Output *out)
+{
+	return openDecoderWith(sample, decoded, out);
 }
 
 static int threadsOf(VTDecompressionSessionRef session)
@@ -199,6 +208,29 @@ static VTDecompressionSessionRef openWith(const Stream *s, int index, int thread
 	if (session && threads)
 		setThreads(session, threads, noErr);
 	return session;
+}
+
+// An output callback that sets the thread count of the session it is called for, once.
+typedef struct { Output out; VTDecompressionSessionRef session; int fired; OSStatus status; } CallbackSet;
+
+static void decodedThenSetThreads(void *ref, void *src, OSStatus st, VTDecodeInfoFlags fl, CVImageBufferRef buffer, CMTime pts, CMTime dur)
+{
+	CallbackSet *c = ref;
+	decoded(&c->out, src, st, fl, buffer, pts, dur);
+	if (c->fired == 0 && buffer != NULL) {
+		int threads = 3;
+		CFNumberRef count = CFNumberCreate(NULL, kCFNumberIntType, &threads);
+		c->fired = 1;
+		c->status = VTSessionSetProperty(c->session, kVTDecompressionPropertyKey_ThreadCount, count);
+		CFRelease(count);
+	}
+}
+
+static void deadlocked(int sig)
+{
+	static const char message[] = "FAIL: a session did not return, setting the thread count from its output callback waits for itself\n";
+	write(STDOUT_FILENO, message, sizeof message - 1);
+	_exit(1);
 }
 
 static void testCodec(CMVideoCodecType codec, const char *name, int *skipped)
@@ -308,6 +340,34 @@ static void testCodec(CMVideoCodecType codec, const char *name, int *skipped)
 	setThreads(i, -1, kVTParameterErr);
 	CHECK(threadsOf(i) >= 1);
 	closeSession(i);
+
+	// A count above the limit (twice the cores, at most 16) is brought down to it, and the session still decodes as
+	// the decoder with one thread does.
+	static Output clamped;
+	memset(&clamped, 0, sizeof clamped);
+	VTDecompressionSessionRef m = openWith(&stream, 0, 1000000, &clamped);
+	CHECK(threadsOf(m) >= 2 && threadsOf(m) <= 16);
+	CHECK(cores < 1 || threadsOf(m) <= 2 * cores || cores > 8);
+	decodeRange(m, &stream, 0, frames);
+	finish(m);
+	CHECK(sameOutput(&single, &clamped));
+	closeSession(m);
+
+	// The count set from an output callback, which runs on the session's decode queue: the call returns (it did not
+	// wait for the queue it was on), and the decoder has the count before the frames after it are decoded.
+	static CallbackSet fromCallback;
+	memset(&fromCallback, 0, sizeof fromCallback);
+	VTDecompressionSessionRef n = openDecoderWith(stream.sample[0], decodedThenSetThreads, &fromCallback);
+	fromCallback.session = n;
+	signal(SIGALRM, deadlocked);
+	alarm(60);
+	decodeRange(n, &stream, 0, frames);
+	finish(n);
+	alarm(0);
+	CHECK(fromCallback.fired == 1 && fromCallback.status == noErr);
+	CHECK(threadsOf(n) == 3);
+	CHECK(fromCallback.out.count > 0);
+	closeSession(n);
 	freeStream(&stream);
 }
 
