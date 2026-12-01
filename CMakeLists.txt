@@ -267,6 +267,8 @@ if (NOT "${_darling_archs_updated}" STREQUAL "${DARLING_ARCHS}")
 endif()
 option(DARLING_BUILD_MACHO
 	"Build the Mach-O part of Darling; OFF builds only the parts that run on Linux (install component core_native)" ON)
+option(DARLING_SKIP_EMPTY_SLICES
+	"Skip, instead of failing on, the libraries none of whose slices is in DARLING_ARCHS (for a build of some slices only)" OFF)
 option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)
