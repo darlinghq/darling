@@ -14,6 +14,7 @@
 //     that starts there does;
 //   - the flags of a decode call (kVTDecodeFrame_DoNotOutputFrame, kVTDecodeFrame_EnableAsynchronousDecompression) are
 //     reported for the frame that was submitted with them, with one thread and with several;
+//   - setting the count from an output callback (on the decode queue) returns and takes effect with the frames that follow;
 //   - on a 1080p stream, on a machine that is not loaded and has at least 4 cores, the decoder with threads makes at
 //     least 1.3 times the frames per second of the one with one thread. The rates are printed in any case.
 // Prints SKIP, and exits 77, when the host has no encoder or decoder for a stream.
@@ -404,6 +405,58 @@ static void testFlags(CMVideoCodecType codec, const char *name, int *skipped)
 	freeStream(&stream);
 }
 
+typedef struct { Output output; VTDecompressionSessionRef session; int asked; OSStatus status; } CallbackSetter;
+
+static void decodedAndSet(void *ref, void *src, OSStatus st, VTDecodeInfoFlags fl, CVImageBufferRef buffer, CMTime pts, CMTime dur)
+{
+	CallbackSetter *c = ref;
+	if (buffer)
+		c->output.count++;
+	if (!c->asked) {
+		c->asked = 1;
+		int threads = 4;
+		CFNumberRef number = CFNumberCreate(NULL, kCFNumberIntType, &threads);
+		c->status = VTSessionSetProperty(c->session, kVTDecompressionPropertyKey_ThreadCount, number);
+		CFRelease(number);
+	}
+}
+
+// A client may set the count from an output callback, which runs on the session's decode queue inside the decoder's
+// loop: the call returns, does not deadlock, and the count is in force after the frames that follow.
+static void testSetFromCallback(CMVideoCodecType codec, const char *name, int *skipped)
+{
+	enum { w = 320, h = 180, frames = 60 };
+	Stream stream;
+	if (!encodeStream(codec, w, h, frames, &stream)) {
+		*skipped = 1;
+		freeStream(&stream);
+		return;
+	}
+	static CallbackSetter c;
+	memset(&c, 0, sizeof c);
+	int32_t f = kCVPixelFormatType_420YpCbCr8Planar;
+	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &f);
+	const void *k[] = { kCVPixelBufferPixelFormatTypeKey }, *v[] = { number };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	VTDecompressionOutputCallbackRecord record = { decodedAndSet, &c };
+	OSStatus st = VTDecompressionSessionCreate(NULL, CMSampleBufferGetFormatDescription(stream.sample[0]), NULL, attributes, &record, &c.session);
+	CFRelease(attributes);
+	CFRelease(number);
+	if (st != noErr || !c.session) {
+		*skipped = 1;
+		freeStream(&stream);
+		return;
+	}
+	decodeRange(c.session, &stream, 0, frames);
+	finish(c.session);
+	printf("%s: the count set from an output callback: status %d, %d threads after the stream\n", name, (int)c.status, threadsOf(c.session));
+	CHECK(c.asked && c.status == noErr);
+	CHECK(threadsOf(c.session) == 4);
+	CHECK(c.output.count > 0);
+	closeSession(c.session);
+	freeStream(&stream);
+}
+
 static void testThroughput(CMVideoCodecType codec, const char *name, int *skipped)
 {
 	enum { w = 1920, h = 1080, frames = 48 };
@@ -434,6 +487,7 @@ int main(void)
 	testCodec(kCMVideoCodecType_HEVC, "HEVC", &skipped);
 	testFlags(kCMVideoCodecType_H264, "H.264", &skipped);
 	testFlags(kCMVideoCodecType_HEVC, "HEVC", &skipped);
+	testSetFromCallback(kCMVideoCodecType_H264, "H.264", &skipped);
 	testThroughput(kCMVideoCodecType_HEVC, "HEVC", &skipped);
 	if (failures) {
 		printf("%d failure(s)\n", failures);
