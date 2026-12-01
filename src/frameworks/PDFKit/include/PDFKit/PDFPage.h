@@ -22,7 +22,10 @@
 
 typedef NSString *PDFPageImageInitializationOption;
 
+// Options of -[PDFPage initWithImage:options:] (macOS 13).
 PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionMediaBox;
+PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionRotation;
+PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionUpscaleIfSmaller;
 PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality;
 
 @interface PDFPage : NSObject

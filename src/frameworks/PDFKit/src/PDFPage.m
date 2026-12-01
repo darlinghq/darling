@@ -20,9 +20,12 @@
 #import <PDFKit/PDFPage.h>
 #import <darling-stub-forwarding.h>
 
-// GUESS: the documentation gives no string values and the constants were not probed on macOS; each value is the symbol name, as
-// for the PDFDocument write options. Test: tests/src/pdfkit_page_image_options.m
+// The four image initialization option keys of PDFPage (macOS 13). The documentation gives no string values; reading the exported
+// constants on macOS 26.7.3 shows each is its own symbol name, as for the PDFDocument write options.
+// Test: tests/src/pdfkit_page_image_options.m
 PDFPageImageInitializationOption const PDFPageImageInitializationOptionMediaBox = @"PDFPageImageInitializationOptionMediaBox";
+PDFPageImageInitializationOption const PDFPageImageInitializationOptionRotation = @"PDFPageImageInitializationOptionRotation";
+PDFPageImageInitializationOption const PDFPageImageInitializationOptionUpscaleIfSmaller = @"PDFPageImageInitializationOptionUpscaleIfSmaller";
 PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality = @"PDFPageImageInitializationOptionCompressionQuality";
 
 @implementation PDFPage
