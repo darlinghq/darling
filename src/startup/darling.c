@@ -2040,18 +2040,24 @@ static int writeFileIfChanged(const char* path, const char* content)
 // trustd unable to start, and a client's first certificate check then waits for
 // it forever. A service account is a complete line whose name starts with '_'
 // (the macOS convention) and that `content` does not define itself.
-// Returns 0, or -1 when the result does not fit in `len` bytes.
+// Returns 0, or -1 when the result does not fit in `len` bytes or the file is
+// too large to read whole: the caller then leaves the file as it is, because a
+// rewrite from a partial read would drop the records that were not read.
 static int keepServiceAccounts(char* content, size_t len, const char* path)
 {
 	char existing[8192];
 	size_t used = strlen(content);
 	size_t got;
+	bool whole;
 	FILE* file = fopen(path, "r");
 
 	if (!file)
 		return 0;
 	got = fread(existing, 1, sizeof(existing) - 1, file);
+	whole = !ferror(file) && fgetc(file) == EOF;
 	fclose(file);
+	if (!whole)
+		return -1;
 	existing[got] = '\0';
 
 	for (const char* line = existing; *line; )
