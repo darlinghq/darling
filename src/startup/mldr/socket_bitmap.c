@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <stdbool.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -180,6 +181,14 @@ int socket_bitmap_place(socket_bitmap_t* bitmap, int fd) {
 		}
 
 		if (placed < 0) {
+			// The slots count down from the top of the limit, so every number above a slot may be one of ours and
+			// F_DUPFD finds none free above a slot that someone else holds: it fails with EMFILE although numbers
+			// below are free. A slot that is in use is skipped like the one in the case below; any other failure
+			// is final.
+			if (errno == EMFILE && fcntl(slot, F_GETFD) >= 0) {
+				continue;
+			}
+
 			socket_bitmap_put(bitmap, slot);
 			return -1;
 		}

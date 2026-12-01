@@ -226,6 +226,12 @@ int main(void)
 	OSStatus tcErr = VTSessionSetProperty(session, kVTDecompressionPropertyKey_ThreadCount, threadNum);
 	CHECK(tcErr == noErr || tcErr == kVTPropertyNotSupportedErr);
 	CFRelease(threadNum);
+	// A decoder with threads holds frames back, which the steps below (one frame, one callback) do not expect:
+	// tests/src/videotoolbox_decode_threads.c covers decoding with threads.
+	threads = 1;
+	threadNum = CFNumberCreate(NULL, kCFNumberIntType, &threads);
+	CHECK(VTSessionSetProperty(session, kVTDecompressionPropertyKey_ThreadCount, threadNum) == tcErr);
+	CFRelease(threadNum);
 
 	CFDictionaryRef supportedProps = NULL;
 	CHECK(VTSessionCopySupportedPropertyDictionary(session, &supportedProps) == noErr);

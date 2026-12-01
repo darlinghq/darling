@@ -14,8 +14,8 @@ generate_sdk_framework(AVFoundation
 )
 
 # The host FFmpeg demuxes the media files (see src/AVPlaybackEngine.h). Its libraries are optional
-# host libraries: avformat, avcodec and avutil are wrapped so that this framework loads without them, and
-# playback checks for them first.
+# host libraries: avformat, avcodec, avutil and swscale are wrapped so that this framework loads without
+# them, and playback checks for them first.
 find_package(FFmpeg REQUIRED)
 
 include_directories(
@@ -553,6 +553,7 @@ add_framework(AVFoundation
         avformat
         avcodec
         avutil
+        swscale
 )
 
 # The camera and screen capture backends are internal to AVFoundation, so their C functions are not exported.

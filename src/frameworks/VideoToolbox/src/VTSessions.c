@@ -30,14 +30,18 @@
 #include <stdatomic.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
+#include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
+#include <libswscale/swscale.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
 
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
+extern int darling_swscale_available(void);
 
 #pragma mark - Codec Mapping
 
@@ -88,9 +92,12 @@ typedef struct PendingFrame {
 	CMTime pts;
 	CMTime duration;
 	VTDecompressionOutputHandler outputHandler;
+	VTDecodeFrameFlags decodeFlags; // those of the call that submitted the frame, which comes out of the decoder in a later call
 	int64_t opaqueId;
 	struct PendingFrame *next;
 } PendingFrame;
+
+#define MAX_SWS_BANDS 4
 
 struct OpaqueVTDecompressionSession {
 	CFRuntimeBase base;
@@ -114,17 +121,50 @@ struct OpaqueVTDecompressionSession {
 	bool isRealTime;
 	atomic_flag reportedPlainBuffers;
 
+	// The libswscale contexts of the YUV to RGB conversion, one per band of rows, kept from frame to frame; used under lock.
+	struct SwsContext *sws[MAX_SWS_BANDS];
+	atomic_flag reportedNoSwscale;
+
 	CFMutableDictionaryRef customProperties;
 
 	PendingFrame *pendingFramesHead;
 	PendingFrame *pendingFramesTail;
+	int pendingFrameCount;
 	int32_t framesInDecoder;
 	int64_t nextOpaqueId;
+	int threads; // the thread count asked for: FFmpeg lowers avctx->thread_count for a codec without threads
+	int threadsRequested; // a count set from the decode queue, taken up before the next frame is decoded; 0 for none
 };
+
+static void free_pending_frame(PendingFrame *pf)
+{
+	if (pf->outputHandler)
+		Block_release(pf->outputHandler);
+	free(pf);
+}
+
+// The records of frames that have been sent to the decoder and have not come out. A decoder with threads can fail
+// a frame without telling which one (see execute_decode_item), and the record of such a frame is never matched, so
+// the list is bounded: far more than the frames a decoder holds back (one per thread, at most 8, plus the
+// reordering of the stream), the oldest record goes.
+#define MAX_PENDING_FRAMES 256
+
+// How many failed frames one loop over the decoder's output steps over before it gives up (a decoder holds back at
+// most a frame per thread, so a loop that is still failing after this is not making progress).
+#define MAX_FAILED_FRAMES_PER_CALL 64
 
 static void add_pending_frame(struct OpaqueVTDecompressionSession *session, PendingFrame *pf)
 {
 	pf->next = NULL;
+	session->pendingFrameCount++;
+	if (session->pendingFrameCount > MAX_PENDING_FRAMES && session->pendingFramesHead) {
+		PendingFrame *oldest = session->pendingFramesHead;
+		session->pendingFramesHead = oldest->next;
+		if (session->pendingFramesTail == oldest)
+			session->pendingFramesTail = NULL;
+		session->pendingFrameCount--;
+		free_pending_frame(oldest);
+	}
 	if (session->pendingFramesTail) {
 		session->pendingFramesTail->next = pf;
 		session->pendingFramesTail = pf;
@@ -151,6 +191,7 @@ static PendingFrame* pop_pending_frame(struct OpaqueVTDecompressionSession *sess
 					session->pendingFramesTail = prev;
 				}
 				curr->next = NULL;
+				session->pendingFrameCount--;
 				return curr;
 			}
 			prev = curr;
@@ -165,6 +206,7 @@ static PendingFrame* pop_pending_frame(struct OpaqueVTDecompressionSession *sess
 			session->pendingFramesTail = NULL;
 		}
 		curr->next = NULL;
+		session->pendingFrameCount--;
 		return curr;
 	}
 	return NULL;
@@ -188,6 +230,7 @@ static void remove_pending_frame(struct OpaqueVTDecompressionSession *session, P
 				session->pendingFramesTail = prev;
 			}
 			curr->next = NULL;
+			session->pendingFrameCount--;
 			return;
 		}
 		prev = curr;
@@ -216,6 +259,12 @@ static void VTDecompressionSessionFinalize(CFTypeRef cf)
 	if (session->avctx) {
 		avcodec_free_context(&session->avctx);
 		session->avctx = NULL;
+	}
+	for (int i = 0; i < MAX_SWS_BANDS; i++) {
+		if (session->sws[i]) {
+			sws_freeContext(session->sws[i]);
+			session->sws[i] = NULL;
+		}
 	}
 
 	PendingFrame *curr = session->pendingFramesHead;
@@ -439,13 +488,23 @@ static bool frame_convertible(int frameFormat, OSType outputFormat)
 	}
 }
 
-// Converts a 4:2:0 frame to packed 8-bit RGB. The matrix follows the frame's colour space (BT.709 when it is
-// unspecified and the picture is HD), the range its range flag.
-static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t dstStride, bool argb)
+// The conversion matrix of a 4:2:0 frame follows its colour space (BT.709 when it is unspecified and the
+// picture is HD, BT.601 for every other one), the range its range flag.
+static void yuv420_frame_colour(const AVFrame *frame, bool *full, bool *bt709)
 {
-	bool full = frame->format == AV_PIX_FMT_YUVJ420P || frame->color_range == AVCOL_RANGE_JPEG;
-	bool bt709 = frame->colorspace == AVCOL_SPC_BT709 ||
+	*full = frame->format == AV_PIX_FMT_YUVJ420P || frame->color_range == AVCOL_RANGE_JPEG;
+	*bt709 = frame->colorspace == AVCOL_SPC_BT709 ||
 		(frame->colorspace == AVCOL_SPC_UNSPECIFIED && frame->height >= 720);
+}
+
+// Converts the pixels in columns x0 to x1 and rows y0 to y1 of a 4:2:0 frame to packed 8-bit RGB in integer
+// arithmetic: a chroma sample covers the 2x2 block of pixels at its position, with no interpolation. Used for
+// the pixels libswscale is not trusted with (see convert_yuv420_to_rgb32) and for everything when it is missing.
+static void convert_yuv420_to_rgb32_box(const AVFrame *frame, uint8_t *dst, size_t dstStride, bool argb,
+	int x0, int x1, int y0, int y1)
+{
+	bool full, bt709;
+	yuv420_frame_colour(frame, &full, &bt709);
 	int yScale = full ? 256 : 298;
 	int yOffset = full ? 0 : 16;
 	int rv, gu, gv, bu;
@@ -456,12 +515,12 @@ static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t d
 	}
 	size_t rI = argb ? 1 : 2, gI = argb ? 2 : 1, bI = argb ? 3 : 0, aI = argb ? 0 : 3;
 
-	for (int y = 0; y < frame->height; y++) {
+	for (int y = y0; y < y1; y++) {
 		uint8_t *rowDst = dst + (size_t)y * dstStride;
 		const uint8_t *rowY = frame->data[0] + (size_t)y * frame->linesize[0];
 		const uint8_t *rowU = frame->data[1] + (size_t)(y / 2) * frame->linesize[1];
 		const uint8_t *rowV = frame->data[2] + (size_t)(y / 2) * frame->linesize[2];
-		for (int x = 0; x < frame->width; x++) {
+		for (int x = x0; x < x1; x++) {
 			int c = yScale * ((int)rowY[x] - yOffset);
 			int d = (int)rowU[x / 2] - 128;
 			int e = (int)rowV[x / 2] - 128;
@@ -471,6 +530,75 @@ static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t d
 			rowDst[4 * x + aI] = 255;
 		}
 	}
+}
+
+// Converts a 4:2:0 frame to packed 8-bit RGB (see yuv420_frame_colour for the matrix and range).
+//
+// libswscale does the work, with a nearest-neighbour chroma upsample like the loop above, with SWS_ACCURATE_RND and
+// SWS_FULL_CHR_H_INT: without them its table based conversion truncates in each stage and the picture comes out
+// darker by about a level on average (up to 3 levels off); with them it matches the loop to within 1 level, but one
+// thread takes about as long as the loop at -O2, so the rows are cut into bands that are converted at the same time.
+// It is far faster than the loop at -O0.
+// libswscale writes up to 32 bytes past the end of a row (its vector loops work on whole blocks), takes only even
+// sizes and gets a picture of two rows wrong, so it is given the largest even-sized part of the picture that leaves
+// the last two rows and, for an odd width, the last column, and the loop does the rest. The loop does it all when
+// libswscale is missing or refuses the conversion, when that part is smaller than 2 columns by 4 rows, or when the
+// rows of the buffer have no room for the overrun (which then stays in the padding of its own row).
+static void convert_yuv420_to_rgb32(struct OpaqueVTDecompressionSession *session, const AVFrame *frame,
+	uint8_t *dst, size_t dstStride, bool argb)
+{
+	int width = frame->width, height = frame->height;
+	int coreWidth = width & ~1, coreHeight = (height - 2) & ~1;
+	bool full, bt709;
+	yuv420_frame_colour(frame, &full, &bt709);
+
+	enum AVPixelFormat dstFormat = argb ? AV_PIX_FMT_ARGB : AV_PIX_FMT_BGRA;
+	bool scaled = false;
+	if (coreWidth >= 2 && coreHeight >= 4 && dstStride >= (((size_t)coreWidth * 4 + 31) & ~(size_t)31)) {
+		if (!darling_swscale_available()) {
+			if (!atomic_flag_test_and_set(&session->reportedNoSwscale))
+				os_log(OS_LOG_DEFAULT, "VideoToolbox: libswscale is not installed on the host, converting decoded frames to RGB with the slow built-in loop");
+		} else {
+			// A frame in the full range arrives as YUVJ420P, which libswscale wants as YUV420P and a range.
+			// The rows are cut into bands that are converted at the same time, each with its own context.
+			int bands = coreHeight >= 64 * MAX_SWS_BANDS ? MAX_SWS_BANDS : 1;
+			int bandHeight = ((coreHeight / bands) + 1) & ~1;
+			__block int converted = 0;
+			const AVFrame *source = frame;
+			struct SwsContext **contexts = session->sws;
+			const int *tableY = sws_getCoefficients(bt709 ? SWS_CS_ITU709 : SWS_CS_ITU601);
+			dispatch_apply(bands, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t band) {
+				int y0 = (int)band * bandHeight;
+				int rows = band == (size_t)bands - 1 ? coreHeight - y0 : bandHeight;
+				// SWS_ACCURATE_RND with SWS_FULL_CHR_H_INT is what makes the result unbiased: the table based path
+				// truncates in each stage, so its picture is darker by a level on average.
+				contexts[band] = sws_getCachedContext(contexts[band], coreWidth, rows, AV_PIX_FMT_YUV420P,
+					coreWidth, rows, dstFormat, SWS_POINT | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT, NULL, NULL, NULL);
+				if (!contexts[band] ||
+				    sws_setColorspaceDetails(contexts[band], tableY, full, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16) < 0)
+					return;
+				const uint8_t *src[4] = { source->data[0] + (size_t)y0 * source->linesize[0],
+				                          source->data[1] + (size_t)(y0 / 2) * source->linesize[1],
+				                          source->data[2] + (size_t)(y0 / 2) * source->linesize[2], NULL };
+				int srcStrides[4] = { source->linesize[0], source->linesize[1], source->linesize[2], 0 };
+				uint8_t *planes[4] = { dst + (size_t)y0 * dstStride, NULL, NULL, NULL };
+				int strides[4] = { (int)dstStride, 0, 0, 0 };
+				if (sws_scale(contexts[band], src, srcStrides, 0, rows, planes, strides) == rows)
+					__sync_fetch_and_add(&converted, 1);
+			});
+			scaled = converted == bands;
+			if (!scaled && !atomic_flag_test_and_set(&session->reportedNoSwscale))
+				os_log_error(OS_LOG_DEFAULT, "VideoToolbox: libswscale could not convert a %dx%d frame to RGB, using the slow built-in loop", width, height);
+		}
+	}
+
+	if (!scaled) {
+		convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, 0, width, 0, height);
+		return;
+	}
+	if (coreWidth < width)
+		convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, coreWidth, width, 0, coreHeight);
+	convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, 0, width, coreHeight, height);
 }
 
 // Allocates the pixel buffer a decoded frame is written into, with its base address locked. The buffer is
@@ -607,7 +735,7 @@ static OSStatus create_pixel_buffer_from_avframe(
 				memcpy(dst + y * dstStride, frame->data[0] + y * frame->linesize[0], width * 4);
 			}
 		} else {
-			convert_yuv420_to_rgb32(frame, dst, dstStride, pixelFormat == kCVPixelFormatType_32ARGB);
+			convert_yuv420_to_rgb32(session, frame, dst, dstStride, pixelFormat == kCVPixelFormatType_32ARGB);
 		}
 	}
 
@@ -636,6 +764,39 @@ static OSStatus create_pixel_buffer_from_avframe(
 	return noErr;
 }
 
+static int default_decode_threads(void);
+static int decode_threads_for(int requested);
+static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVideoFormatDescriptionRef formatDesc,
+	int threadCount, AVCodecContext **avctxOut, bool *extradataIsAvcC);
+static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompressionSession *session);
+
+// Set on the decode queue, with the session as its value, to tell whether the caller runs on that queue.
+static char decodeQueueKey;
+
+static bool decode_queue_is_current(struct OpaqueVTDecompressionSession *session)
+{
+	return dispatch_get_specific(&decodeQueueKey) == session;
+}
+
+// Makes the decoder with the given number of threads, after delivering the frames the current one holds. Keeps the
+// current decoder when the new one cannot be opened. Called with the session lock held, on the decode queue and
+// outside the decoder's receive loop.
+static OSStatus reopen_decoder_locked(struct OpaqueVTDecompressionSession *session, int wanted)
+{
+	if (session->avctx == NULL || session->invalidated || session->threads == wanted)
+		return noErr;
+	VTDecompressionSessionDrainFrames_locked(session);
+	AVCodecContext *fresh = NULL;
+	bool extradataIsAvcC = false;
+	OSStatus result = open_decoder(session->codec, session->codecId, session->formatDesc, wanted, &fresh, &extradataIsAvcC);
+	if (result == noErr) {
+		avcodec_free_context(&session->avctx);
+		session->avctx = fresh;
+		session->threads = wanted;
+	}
+	return result;
+}
+
 #pragma mark - Session Properties
 
 OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CFStringRef propertyKey, CFTypeRef propertyValue)
@@ -658,11 +819,29 @@ OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CF
 		if (propertyValue == NULL || CFGetTypeID(propertyValue) != CFNumberGetTypeID())
 			return kVTParameterErr;
 		int count = 0;
-		CFNumberGetValue((CFNumberRef)propertyValue, kCFNumberIntType, &count);
-		pthread_mutex_lock(&session->lock);
-		if (session->avctx) session->avctx->thread_count = count;
-		pthread_mutex_unlock(&session->lock);
-		return noErr;
+		if (!CFNumberGetValue((CFNumberRef)propertyValue, kCFNumberIntType, &count) || count < 0)
+			return kVTParameterErr;
+		// A decoder's threads are made when it is opened, so a new count means a new decoder: the frames the
+		// old one holds are delivered first. 0 stands for the default, and a count above the limit of
+		// decode_threads_for() is brought down to it.
+		int wanted = decode_threads_for(count);
+		if (decode_queue_is_current(session)) {
+			// Called from an output callback, or other code running on the decode queue: that code is inside the
+			// decoder's receive loop, so the decoder cannot be replaced, nor the queue waited on, here. The count
+			// takes effect before the next frame is decoded.
+			pthread_mutex_lock(&session->lock);
+			session->threadsRequested = wanted;
+			pthread_mutex_unlock(&session->lock);
+			return noErr;
+		}
+		__block OSStatus result = noErr;
+		dispatch_sync(session->decodeQueue, ^{
+			pthread_mutex_lock(&session->lock);
+			session->threadsRequested = 0;
+			result = reopen_decoder_locked(session, wanted);
+			pthread_mutex_unlock(&session->lock);
+		});
+		return result;
 	}
 
 	pthread_mutex_lock(&session->lock);
@@ -886,6 +1065,91 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
 
 #pragma mark - Decompression Session Creation
 
+// The thread count a client gets when it sets kVTDecompressionPropertyKey_ThreadCount to 0: one per core of the
+// host, but not more than eight, which is where the frames a decoder holds back (one per thread but the first)
+// start to cost more memory and latency than the extra speed is worth. A new session has one thread.
+static int default_decode_threads(void)
+{
+	int cores = av_cpu_count();
+	return cores < 1 ? 1 : (cores > 8 ? 8 : cores);
+}
+
+// The count a client's request stands for: 0 is the default, and a count is brought down to twice the cores of the
+// host, at most 16. Each frame thread keeps a decoder context and holds a frame, so a count without bound would let
+// a client use memory and threads for no gain in speed.
+static int decode_threads_for(int requested)
+{
+	if (requested <= 0)
+		return default_decode_threads();
+	int cores = av_cpu_count();
+	int limit = cores < 1 ? 2 : (cores > 8 ? 16 : cores * 2);
+	return requested > limit ? limit : requested;
+}
+
+// Opens the host decoder for a format description, with the given number of threads. With more than one
+// thread FFmpeg decodes several frames at once (frame threading) or the slices of a frame at once (slice
+// threading) and so delays the output by the number of threads less one: a frame comes out of the decoder
+// only after as many packets that follow it as that. The sessions match output to input by the pointer
+// each packet carries (AV_CODEC_FLAG_COPY_OPAQUE) and flush the decoder at the end of a stream, so a delay of
+// any length is already handled, as the one of a stream with B-frames is.
+static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVideoFormatDescriptionRef formatDesc,
+	int threadCount, AVCodecContext **avctxOut, bool *extradataIsAvcC)
+{
+	AVCodecContext *avctx = avcodec_alloc_context3(codec);
+	if (avctx == NULL) {
+		return kVTAllocationFailedErr;
+	}
+	avctx->thread_count = threadCount;
+	avctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+
+	CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(formatDesc);
+	avctx->width = dims.width;
+	avctx->height = dims.height;
+#ifdef AV_CODEC_FLAG_COPY_OPAQUE
+	avctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+#endif
+
+	*extradataIsAvcC = false;
+	CFDictionaryRef atoms = (CFDictionaryRef)CMFormatDescriptionGetExtension(formatDesc,
+		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
+	if (atoms != NULL && CFGetTypeID(atoms) == CFDictionaryGetTypeID()) {
+		CFDataRef extraData = NULL;
+		if (codecId == AV_CODEC_ID_H264) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("avcC"));
+			if (extraData) *extradataIsAvcC = true;
+		} else if (codecId == AV_CODEC_ID_HEVC) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("hvcC"));
+			if (extraData) *extradataIsAvcC = true;
+		} else if (codecId == AV_CODEC_ID_VP9) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("vpcC"));
+		} else if (codecId == AV_CODEC_ID_AV1) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("av1C"));
+		} else if (codecId == AV_CODEC_ID_MPEG4) {
+			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("esds"));
+		}
+
+		if (extraData != NULL && CFGetTypeID(extraData) == CFDataGetTypeID()) {
+			CFIndex length = CFDataGetLength(extraData);
+			if (length > 0) {
+				avctx->extradata = (uint8_t*)av_malloc(length + AV_INPUT_BUFFER_PADDING_SIZE);
+				if (avctx->extradata) {
+					memset(avctx->extradata + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+					memcpy(avctx->extradata, CFDataGetBytePtr(extraData), length);
+					avctx->extradata_size = (int)length;
+				}
+			}
+		}
+	}
+
+	if (avcodec_open2(avctx, codec, NULL) < 0) {
+		avcodec_free_context(&avctx);
+		return kVTVideoDecoderUnsupportedDataFormatErr;
+	}
+
+	*avctxOut = avctx;
+	return noErr;
+}
+
 OSStatus VTDecompressionSessionCreateWithOptions(
 	CFAllocatorRef allocator,
 	CMVideoFormatDescriptionRef videoFormatDescription,
@@ -921,54 +1185,12 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 		return kVTCouldNotFindVideoDecoderErr;
 	}
 
-	AVCodecContext *avctx = avcodec_alloc_context3(codec);
-	if (avctx == NULL) {
-		return kVTAllocationFailedErr;
-	}
-
 	CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(videoFormatDescription);
-	avctx->width = dims.width;
-	avctx->height = dims.height;
-#ifdef AV_CODEC_FLAG_COPY_OPAQUE
-	avctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
-#endif
-
+	AVCodecContext *avctx = NULL;
 	bool extradataIsAvcC = false;
-	CFDictionaryRef atoms = (CFDictionaryRef)CMFormatDescriptionGetExtension(videoFormatDescription,
-		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms);
-	if (atoms != NULL && CFGetTypeID(atoms) == CFDictionaryGetTypeID()) {
-		CFDataRef extraData = NULL;
-		if (codecId == AV_CODEC_ID_H264) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("avcC"));
-			if (extraData) extradataIsAvcC = true;
-		} else if (codecId == AV_CODEC_ID_HEVC) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("hvcC"));
-			if (extraData) extradataIsAvcC = true;
-		} else if (codecId == AV_CODEC_ID_VP9) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("vpcC"));
-		} else if (codecId == AV_CODEC_ID_AV1) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("av1C"));
-		} else if (codecId == AV_CODEC_ID_MPEG4) {
-			extraData = (CFDataRef)CFDictionaryGetValue(atoms, CFSTR("esds"));
-		}
-
-		if (extraData != NULL && CFGetTypeID(extraData) == CFDataGetTypeID()) {
-			CFIndex length = CFDataGetLength(extraData);
-			if (length > 0) {
-				avctx->extradata = (uint8_t*)av_malloc(length + AV_INPUT_BUFFER_PADDING_SIZE);
-				if (avctx->extradata) {
-					memset(avctx->extradata + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-					memcpy(avctx->extradata, CFDataGetBytePtr(extraData), length);
-					avctx->extradata_size = (int)length;
-				}
-			}
-		}
-	}
-
-	if (avcodec_open2(avctx, codec, NULL) < 0) {
-		avcodec_free_context(&avctx);
-		return kVTVideoDecoderUnsupportedDataFormatErr;
-	}
+	OSStatus openStatus = open_decoder(codec, codecId, videoFormatDescription, 1, &avctx, &extradataIsAvcC);
+	if (openStatus != noErr)
+		return openStatus;
 
 	VTDecompressionSessionRef session = (VTDecompressionSessionRef)_CFRuntimeCreateInstance(
 		allocator,
@@ -989,8 +1211,10 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 	session->codec = codec;
 	session->avctx = avctx;
 	session->extradataIsAvcC = extradataIsAvcC;
+	session->threads = 1;
 	session->isRealTime = true;
 	session->decodeQueue = dispatch_queue_create("org.darlinghq.videotoolbox.decode", DISPATCH_QUEUE_SERIAL);
+	dispatch_queue_set_specific(session->decodeQueue, &decodeQueueKey, session, NULL);
 	/*
 	 * Recursive: output callbacks run with the lock held and may call back into the session
 	 * (for instance to read a property).
@@ -1173,22 +1397,36 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 	if (!frame)
 		return kVTAllocationFailedErr;
 
+	int failedFrames = 0;
 	while (1) {
 		int ret = avcodec_receive_frame(session->avctx, frame);
-		if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN) || ret < 0)
+		// A frame the decoder could not decode is reported by the call that would have returned it. The frames that
+		// follow it are good, and with frame threading they are behind the failed ones.
+		if (ret == AVERROR_INVALIDDATA && ++failedFrames <= MAX_FAILED_FRAMES_PER_CALL)
+			continue;
+		if (ret < 0)
 			break;
 
 		PendingFrame *pf = pop_pending_frame(session, (int64_t)(uintptr_t)frame->opaque);
+		bool dropped = pf && (pf->decodeFlags & kVTDecodeFrame_DoNotOutputFrame);
 		CVPixelBufferRef pixbuf = NULL;
-		OSStatus cvStatus = create_pixel_buffer_from_avframe(session, frame, &pixbuf);
+		OSStatus cvStatus = dropped ? noErr : create_pixel_buffer_from_avframe(session, frame, &pixbuf);
 
-		VTDecodeInfoFlags infoFlags = 0;
+		VTDecodeInfoFlags infoFlags = dropped ? kVTDecodeInfo_FrameDropped : 0;
+		if (pf && (pf->decodeFlags & kVTDecodeFrame_EnableAsynchronousDecompression))
+			infoFlags |= kVTDecodeInfo_Asynchronous;
 		void *refCon = pf ? pf->sourceFrameRefCon : NULL;
 		CMTime pts = pf ? pf->pts : kCMTimeInvalid;
 		CMTime duration = pf ? pf->duration : kCMTimeInvalid;
 		VTDecompressionOutputHandler handler = pf ? pf->outputHandler : NULL;
 
-		if (cvStatus == noErr && pixbuf != NULL) {
+		if (dropped) {
+			if (handler != NULL)
+				handler(noErr, infoFlags, NULL, pts, duration);
+			else if (session->outputCallbackRecord.decompressionOutputCallback != NULL)
+				session->outputCallbackRecord.decompressionOutputCallback(
+					session->outputCallbackRecord.decompressionOutputRefCon, refCon, noErr, infoFlags, NULL, pts, duration);
+		} else if (cvStatus == noErr && pixbuf != NULL) {
 			if (handler != NULL) {
 				handler(noErr, infoFlags, pixbuf, pts, duration);
 			} else if (session->outputCallbackRecord.decompressionOutputCallback != NULL) {
@@ -1214,6 +1452,14 @@ static OSStatus VTDecompressionSessionDrainFrames_locked(struct OpaqueVTDecompre
 	av_frame_free(&frame);
 	avcodec_flush_buffers(session->avctx);
 	session->framesInDecoder = 0;
+	// Whatever is left was sent to the decoder and never came out (a frame it could not decode, or dropped).
+	while (session->pendingFramesHead) {
+		PendingFrame *left = session->pendingFramesHead;
+		session->pendingFramesHead = left->next;
+		free_pending_frame(left);
+	}
+	session->pendingFramesTail = NULL;
+	session->pendingFrameCount = 0;
 	return noErr;
 }
 
@@ -1282,6 +1528,16 @@ static void execute_decode_item(DecodeWorkItem *item)
 		return;
 	}
 
+	if (session->threadsRequested != 0) {
+		// Set from an output callback: taken up here, with no frame being received.
+		int wanted = session->threadsRequested;
+		session->threadsRequested = 0;
+		OSStatus reopened = reopen_decoder_locked(session, wanted);
+		if (reopened != noErr)
+			fprintf(stderr, "VideoToolbox: the decoder could not be opened with %d threads (%d), it keeps %d\n",
+				wanted, (int)reopened, session->threads);
+	}
+
 	CMBlockBufferRef blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer);
 	size_t dataLength = CMBlockBufferGetDataLength(blockBuffer);
 
@@ -1344,6 +1600,7 @@ static void execute_decode_item(DecodeWorkItem *item)
 	pf->sourceFrameRefCon = refCon;
 	pf->pts = pts;
 	pf->duration = duration;
+	pf->decodeFlags = decodeFlags;
 	pf->opaqueId = session->nextOpaqueId++;
 	if (handler)
 		pf->outputHandler = Block_copy(handler);
@@ -1358,6 +1615,12 @@ static void execute_decode_item(DecodeWorkItem *item)
 	if (mustFreePacketData)
 		free(packetData);
 
+	// With frame threading the decoder reports a frame it could not decode with the call that finds out, which is
+	// one of the calls that follow: a stream that starts at a frame whose references are missing (a seek into a
+	// stream, for one) fails its first frames with the calls that send the later, good ones. The packet was taken by
+	// the decoder, and its record stays for its frame, which comes out or never does.
+	if (sendRet == AVERROR_INVALIDDATA && (session->avctx->active_thread_type & FF_THREAD_FRAME) && session->avctx->thread_count > 1)
+		sendRet = 0;
 	if (sendRet < 0) {
 		remove_pending_frame(session, pf);
 		session->framesInDecoder--;
@@ -1380,9 +1643,12 @@ static void execute_decode_item(DecodeWorkItem *item)
 	}
 
 	AVFrame *frame = av_frame_alloc();
+	int failedFrames = 0;
 	while (1) {
 		int recRet = avcodec_receive_frame(session->avctx, frame);
-		if (recRet == AVERROR(EAGAIN) || recRet == AVERROR_EOF || recRet < 0)
+		if (recRet == AVERROR_INVALIDDATA && ++failedFrames <= MAX_FAILED_FRAMES_PER_CALL)
+			continue; // see VTDecompressionSessionDrainFrames_locked
+		if (recRet < 0)
 			break;
 
 		PendingFrame *matchedPF = pop_pending_frame(session, (int64_t)(uintptr_t)frame->opaque);
@@ -1393,9 +1659,10 @@ static void execute_decode_item(DecodeWorkItem *item)
 		CMTime frameDuration = matchedPF ? matchedPF->duration : duration;
 		VTDecompressionOutputHandler frameHandler = matchedPF ? matchedPF->outputHandler : NULL;
 
-		VTDecodeInfoFlags frameInfoFlags = (decodeFlags & kVTDecodeFrame_EnableAsynchronousDecompression) ? kVTDecodeInfo_Asynchronous : 0;
+		VTDecodeFrameFlags frameFlags = matchedPF ? matchedPF->decodeFlags : decodeFlags;
+		VTDecodeInfoFlags frameInfoFlags = (frameFlags & kVTDecodeFrame_EnableAsynchronousDecompression) ? kVTDecodeInfo_Asynchronous : 0;
 
-		if (decodeFlags & kVTDecodeFrame_DoNotOutputFrame) {
+		if (frameFlags & kVTDecodeFrame_DoNotOutputFrame) {
 			frameInfoFlags |= kVTDecodeInfo_FrameDropped;
 			if (frameHandler) {
 				frameHandler(noErr, frameInfoFlags, NULL, framePTS, frameDuration);

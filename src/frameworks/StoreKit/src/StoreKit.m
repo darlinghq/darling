@@ -22,6 +22,12 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// SKErrorDomain is a documented public constant. Its value, "SKErrorDomain", was observed on macOS 26.7.3 (black box,
+// tier 2: the string the exported symbol holds, read through dlsym and through the SDK header). No SKError class or
+// code enum is implemented here; only the domain, which is what an app binds.
+// Test: tests/src/storekit_error_domain.m
+NSString *const SKErrorDomain = @"SKErrorDomain";
+
 static int verbose = 0;
 
 __attribute__((constructor))
