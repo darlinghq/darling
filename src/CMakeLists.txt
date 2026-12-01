@@ -8,6 +8,7 @@ cmake_policy(SET CMP0005 NEW)
 set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 include(mig)
 include(pyc)
+include(darling_unit)
 
 # Force linker settings to match 3.30.5 behavior
 # Apple's ld64 in cctools does not support the `--dependency-file` flag
@@ -372,32 +373,32 @@ include_directories(AFTER
 # so components can link against them as real CMake targets. They are added here,
 # after the Darwin compile flags above are set, so their objects use the SDK target.
 # the shared loader of the dbus wrapper (see native); it has no components
-add_subdirectory(libdarlingdbus)
+darling_add_unit(core libdarlingdbus)
 # static PipeWire client code used by CoreAudio, CoreGraphics, AVFoundation and ScreenCaptureKit
 if (HAVE_PIPEWIRE)
-	add_subdirectory(libpipewire)
+	darling_add_unit(core libpipewire)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
-add_subdirectory(libtexturecodec)
+darling_add_unit(core libtexturecodec)
 
 # add the Mach-O build of libsimple now
-add_subdirectory(libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-darling")
+darling_add_unit(core libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-darling")
 
-add_subdirectory(external/libkqueue)
+darling_add_unit(core external/libkqueue)
 
 # needs to come before libplatform because it generates mig headers that libplatform needs
-add_subdirectory(external/xnu/darling/src/libsystem_kernel)
+darling_add_unit(core external/xnu/darling/src/libsystem_kernel)
 
-add_subdirectory(external/libplatform)
-add_subdirectory(external/libpthread)
-add_subdirectory(external/libtrace)
-add_subdirectory(external/libc)
-add_subdirectory(vchroot)
+darling_add_unit(core external/libplatform)
+darling_add_unit(core external/libpthread)
+darling_add_unit(core external/libtrace)
+darling_add_unit(core external/libc)
+darling_add_unit(core vchroot)
 
-add_subdirectory(lib)
+darling_add_unit(core lib)
 
 # libstdc++ doesn't use the libc++ headers included below
-add_subdirectory(external/libstdcxx)
+darling_add_unit(core external/libstdcxx)
 
 include_directories(BEFORE
 	${CMAKE_SOURCE_DIR}/src/external/libcxx/include
@@ -405,41 +406,41 @@ include_directories(BEFORE
 
 add_definitions(-D_LIBC_NO_FEATURE_VERIFICATION)
 
-add_subdirectory(launchd)
-add_subdirectory(libm)
-add_subdirectory(external/dyld)
-add_subdirectory(external/libxpc)
-add_subdirectory(libgcc)
-add_subdirectory(external/copyfile)
-add_subdirectory(external/Libinfo)
-add_subdirectory(external/compiler-rt/lib/builtins)
-add_subdirectory(external/libnotify)
-add_subdirectory(duct/src)
-add_subdirectory(external/syslog)
-add_subdirectory(external/libclosure)
-add_subdirectory(external/keymgr)
-add_subdirectory(external/libunwind)
-add_subdirectory(external/libmalloc)
-add_subdirectory(external/coretls)
-add_subdirectory(libsystem_coreservices)
-add_subdirectory(libsystem_featureflags)
-add_subdirectory(external/removefile)
-add_subdirectory(quarantine)
-add_subdirectory(sandbox)
-add_subdirectory(external/corecrypto)
-add_subdirectory(external/commoncrypto)
-add_subdirectory(networkextension)
-add_subdirectory(libcache)
-add_subdirectory(external/configd)
-add_subdirectory(external/libsystem)
-add_subdirectory(external/objc4/runtime)
-add_subdirectory(external/corefoundation)
-add_subdirectory(external/icu/darling)
-add_subdirectory(external/csu)
-add_subdirectory(external/libresolv)
-add_subdirectory(external/usertemplate)
-add_subdirectory(external/bsm)
-add_subdirectory(external/zlib)
+darling_add_unit(core launchd)
+darling_add_unit(core libm)
+darling_add_unit(core external/dyld)
+darling_add_unit(core external/libxpc)
+darling_add_unit(core libgcc)
+darling_add_unit(core external/copyfile)
+darling_add_unit(core external/Libinfo)
+darling_add_unit(core external/compiler-rt/lib/builtins)
+darling_add_unit(core external/libnotify)
+darling_add_unit(core duct/src)
+darling_add_unit(core external/syslog)
+darling_add_unit(core external/libclosure)
+darling_add_unit(core external/keymgr)
+darling_add_unit(core external/libunwind)
+darling_add_unit(core external/libmalloc)
+darling_add_unit(core external/coretls)
+darling_add_unit(core libsystem_coreservices)
+darling_add_unit(core libsystem_featureflags)
+darling_add_unit(core external/removefile)
+darling_add_unit(core quarantine)
+darling_add_unit(core sandbox)
+darling_add_unit(core external/corecrypto)
+darling_add_unit(core external/commoncrypto)
+darling_add_unit(core networkextension)
+darling_add_unit(core libcache)
+darling_add_unit(core external/configd)
+darling_add_unit(core external/libsystem)
+darling_add_unit(core external/objc4/runtime)
+darling_add_unit(core external/corefoundation)
+darling_add_unit(core external/icu/darling)
+darling_add_unit(core external/csu)
+darling_add_unit(core external/libresolv)
+darling_add_unit(core external/usertemplate)
+darling_add_unit(core external/bsm)
+darling_add_unit(core external/zlib)
 # shellspawn can actually spawn any executable we want within the prefix,
 # so we include it in core to allow executables to be executed with the `darling` command.
 add_subdirectory(shellspawn)
@@ -452,8 +453,14 @@ if (COMPONENT_system)
 endif()
 
 # typically considered CLI components, but required by launchctl (which is necessary for launchd to bootstrap)
-add_subdirectory(external/libedit)
-add_subdirectory(external/ncurses)
+darling_add_unit(core external/libedit)
+darling_add_unit(core external/ncurses)
+
+foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)
+	# what libsystem_kernel publishes for CoreServices and prefsd
+	darling_export_unit(${_darling_unit} GLOBAL_PROPERTIES
+		DARLING_KERNEL_RELEASE DARLING_OS_PRODUCT_VERSION DARLING_OS_BUILD_VERSION)
+endforeach()
 
 #
 # end core components
