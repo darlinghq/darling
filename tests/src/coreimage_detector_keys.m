@@ -2,8 +2,8 @@
 // Copyright (C) 2026 fr4nck
 //
 // The CIDetector option keys CIDetectorAspectRatio and CIDetectorFocalLength (the rectangle detector's options). The documentation
-// gives no string values: this test pins the symbol names Darling uses (GUESS, not probed on macOS) and checks that each key is
-// a non-empty NSString that differs from the other detector keys.
+// gives no string values: this test pins the symbol names (the values the exported constants have on macOS 26.7.3 and 10.14.4) and
+// checks that each key is a non-empty NSString that differs from the other detector keys.
 // Prints OK, or the failures with a non-zero exit status.
 #import <CoreImage/CoreImage.h>
 #import <Foundation/Foundation.h>

@@ -30,8 +30,8 @@ NSString *const CIDetectorAccuracyLow = @"CIDetectorAccuracyLow";
 NSString *const CIDetectorTypeFace = @"CIDetectorTypeFace";
 NSString *const CIDetectorTypeQRCode = @"CIDetectorTypeQRCode";
 NSString *const CIDetectorTypeText = @"CIDetectorTypeText";
-// GUESS: the documentation gives no string values and they were not probed on macOS; each value is the symbol name, as for
-// the other detector option keys above. Test: tests/src/coreimage_detector_keys.m
+// The rectangle detector's option keys. The documentation gives no string values; reading the exported constants on macOS 26.7.3
+// and 10.14.4 shows each is its own symbol name, like the other detector keys above. Test: tests/src/coreimage_detector_keys.m
 NSString *const CIDetectorAspectRatio = @"CIDetectorAspectRatio";
 NSString *const CIDetectorFocalLength = @"CIDetectorFocalLength";
 
