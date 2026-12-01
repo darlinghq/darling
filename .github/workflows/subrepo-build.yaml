@@ -1,0 +1,97 @@
+name: Darling subrepo build
+
+# Builds the cache units of tools/ci/units.json that the caller found missing in the store,
+# for one slice, and packs each one's install tree. Reusable, so that a subrepo can call it
+# from its own repository later: set `units` to the unit it owns and check it out in place
+# of the Darling submodule.
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: The Mach-O slice to build (x86_64, arm64 or i386)
+        type: string
+        required: true
+      units:
+        description: JSON list of the units to build
+        type: string
+        required: true
+      publish:
+        description: Upload the packed units to the store
+        type: boolean
+        default: false
+      store-repo:
+        description: Repository whose releases hold the store
+        type: string
+        required: true
+
+jobs:
+  build:
+    name: Build ${{ inputs.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions:
+      contents: write
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    # SUBREPO_SUBMODULE_BASE is for repositories whose submodule repositories do not all
+    # exist next to them, such as a fork: it maps this owner's URLs to another owner's.
+    - name: Checkout submodules
+      env:
+        SUBMODULE_BASE: ${{ vars.SUBREPO_SUBMODULE_BASE }}
+      run: |
+        if [ -n "$SUBMODULE_BASE" ]; then
+          git config --global url."$SUBMODULE_BASE".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
+        fi
+        git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper ninja-build zstd jq
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
+    - name: Configure
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        jq -r '.cmake_args[]' tools/ci/units.json \
+          | CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" xargs -d '\n' \
+            cmake -S . -B build -DDARLING_ARCHS="$ARCH"
+
+    - name: Build
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        targets=$(echo "$UNITS" | jq -r '.[]' | while read -r u; do jq -r --arg u "$u" '.units[$u].ninja_targets[]' tools/ci/units.json; done)
+        start=$(date +%s)
+        CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" ninja -C build $targets
+        echo "$(( $(date +%s) - start ))" > build-seconds
+        echo "Built $UNITS for ${{ inputs.arch }} in $(cat build-seconds) s" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Pack
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        for u in $(echo "$UNITS" | jq -r '.[]'); do
+          python3 tools/ci/subrepo_ci.py build --unit "$u" --arch "${{ inputs.arch }}" \
+            --build build --out out --seconds "$(cat build-seconds)"
+        done
+
+    - name: Upload packed units
+      uses: actions/upload-artifact@v4
+      with:
+        name: subrepo-built-${{ inputs.arch }}
+        overwrite: true
+        path: out/assets
+
+    - name: Publish to the store
+      if: ${{ inputs.publish }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        for d in out/assets/*/; do
+          python3 tools/ci/subrepo_ci.py publish --unit "$(basename "$d")" --dir "$d" --store-repo "${{ inputs.store-repo }}"
+        done

@@ -1,0 +1,145 @@
+name: Darling subrepo CI
+
+# Runs next to actions.yaml and changes nothing there: it builds each cache unit of
+# tools/ci/units.json once per slice, keeps the result in the store (releases ci--<unit>), and
+# assembles from the stored units. Its package artifact is named debs-subrepo, never debs, and
+# it publishes nothing but store entries, so the two ways of building can be compared.
+
+on: [push, pull_request]
+
+# A group of its own: it neither cancels nor waits for a run of actions.yaml. As there, a build
+# of the default branch is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+jobs:
+  # The same gate as in actions.yaml: branches of this repository wait for approval in the
+  # ci-approval environment, pushes to the default branch and pull requests from forks do not.
+  approval:
+    if: >-
+      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
+  # Computes the key of every unit and slice and asks the store which ones it has.
+  plan:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      store-repo: ${{ steps.plan.outputs.store-repo }}
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    # Pull requests from forks read the store of the repository they target and cannot write to it.
+    - name: Plan
+      id: plan
+      run: |
+        store="${{ vars.SUBREPO_STORE_REPO || github.event.pull_request.base.repo.full_name || github.repository }}"
+        python3 tools/ci/subrepo_ci.py plan --store-repo "$store" > plan.json
+        echo "store-repo=$store" >> "$GITHUB_OUTPUT"
+        echo "matrix=$(jq -c .matrix plan.json)" >> "$GITHUB_OUTPUT"
+        jq -r '.entries[] | "\(.unit) \(.arch) \(.base) \(if .hit then "store hit" else "miss" end)"' plan.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: subrepo-plan
+        overwrite: true
+        path: plan.json
+
+  # One job per group of units and slice that has a miss. Hits build nothing.
+  build:
+    name: Build ${{ matrix.arch }} ${{ matrix.group }}
+    needs: plan
+    if: ${{ needs.plan.outputs.matrix != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
+      # to the store; every other run hands its units to the collect job as artifacts.
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+
+  collect:
+    name: Collect subrepo artifacts
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: sudo apt-get update && sudo apt-get install -y zstd dpkg-dev jq
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: subrepo-plan
+        path: plan
+
+    - name: Download the units built in this run
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: subrepo-built-*
+        path: built
+        merge-multiple: true
+
+    - name: Restore every unit
+      run: |
+        mkdir -p built
+        python3 tools/ci/subrepo_ci.py restore --plan plan/plan.json --built built --work work \
+          --out trees --store-repo "${{ needs.plan.outputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    # Mach-O files of a unit are joined with lipo from the toolchain unit; the merge checks
+    # that every slice, with its ad-hoc signature, comes out of the universal file unchanged.
+    - name: Merge the slices
+      run: |
+        chmod +x trees/toolchain/host/bin/lipo
+        mkdir -p pkg
+        for unit in $(ls trees); do
+          [ "$unit" = toolchain ] && continue
+          python3 tools/ci/subrepo_ci.py merge --lipo trees/toolchain/host/bin/lipo --out "merged/$unit" trees/$unit/*
+          # two units must not ship the same path: the second would silently replace the first
+          dup=$(cd "merged/$unit" && find . \( -type f -o -type l \) | while read -r f; do { [ -e "../../pkg/$f" ] || [ -L "../../pkg/$f" ]; } && echo "$f"; done || true)
+          [ -z "$dup" ] || { echo "$unit ships files that another unit ships:"; echo "$dup"; exit 1; }
+          cp -a "merged/$unit/." pkg/
+        done
+
+    # The last step of the real pipeline is the unchanged packaging fed with these trees
+    # (debian/rules in prebuilt mode); here a package of the collected files stands in for it.
+    - name: Assemble the package
+      run: |
+        mkdir -p pkg/DEBIAN dist
+        cat > pkg/DEBIAN/control <<EOF
+        Package: darling-subrepo-pilot
+        Version: 0.0.${{ github.run_number }}
+        Architecture: all
+        Maintainer: Darling CI <noreply@example.invalid>
+        Description: Files collected from stored subrepo builds
+        EOF
+        dpkg-deb --root-owner-group --build pkg dist/darling-subrepo-pilot.deb
+        python3 tests/deb-file-overlaps.py dist/*.deb
+        dpkg-deb --fsys-tarfile dist/darling-subrepo-pilot.deb | tar -t | sort > dist/file-list.txt
+        (cd pkg && find . -type f ! -path './DEBIAN/*' -exec sha256sum {} +) | sort -k2 > dist/sha256sums.txt
+        cp plan/plan.json dist/
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: debs-subrepo
+        overwrite: true
+        path: dist/
