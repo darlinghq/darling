@@ -163,13 +163,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	kernfd_user = exepath_user - sizeof(kernfd);
 	memcpy(kernfd_user, kernfd, sizeof(kernfd));
 
-#if defined(GEN_64BIT)
-	#define POINTER_FORMAT "%lx"
-#elif defined(GEN_32BIT)
-	#define POINTER_FORMAT "%x"
-#endif
-
-	snprintf(elfcalls, sizeof(elfcalls), "elf_calls=" POINTER_FORMAT, (unsigned long)(uintptr_t)&_elfcalls);
+	snprintf(elfcalls, sizeof(elfcalls), "elf_calls=%lx", (unsigned long)(uintptr_t)&_elfcalls);
 	elfcalls_user = kernfd_user - sizeof(elfcalls);
 	memcpy(elfcalls_user, elfcalls, sizeof(elfcalls));
 

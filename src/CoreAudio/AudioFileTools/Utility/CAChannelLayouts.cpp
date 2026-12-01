@@ -159,7 +159,7 @@ const char *	CAChannelLayouts::ConstantToString(UInt32 layoutTag)
 		if (layoutTag == t->constant)
 			return t->name + strlen(prefix);
 	}
-	sprintf(buffer, "unknown (0x%lx)", layoutTag);
+	sprintf(buffer, "unknown (0x%x)", (unsigned int)layoutTag);
 	return buffer;
 }
 
