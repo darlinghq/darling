@@ -43,5 +43,6 @@ add_framework(VideoToolbox
         CoreVideo
         avcodec
         avutil
+        swscale
 )
 

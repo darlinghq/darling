@@ -33,6 +33,7 @@
 #include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
+#include <libswscale/swscale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,7 @@
 
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
+extern int darling_swscale_available(void);
 
 #pragma mark - Codec Mapping
 
@@ -95,6 +97,8 @@ typedef struct PendingFrame {
 	struct PendingFrame *next;
 } PendingFrame;
 
+#define MAX_SWS_BANDS 4
+
 struct OpaqueVTDecompressionSession {
 	CFRuntimeBase base;
 
@@ -116,6 +120,10 @@ struct OpaqueVTDecompressionSession {
 	bool invalidated;
 	bool isRealTime;
 	atomic_flag reportedPlainBuffers;
+
+	// The libswscale contexts of the YUV to RGB conversion, one per band of rows, kept from frame to frame; used under lock.
+	struct SwsContext *sws[MAX_SWS_BANDS];
+	atomic_flag reportedNoSwscale;
 
 	CFMutableDictionaryRef customProperties;
 
@@ -251,6 +259,12 @@ static void VTDecompressionSessionFinalize(CFTypeRef cf)
 	if (session->avctx) {
 		avcodec_free_context(&session->avctx);
 		session->avctx = NULL;
+	}
+	for (int i = 0; i < MAX_SWS_BANDS; i++) {
+		if (session->sws[i]) {
+			sws_freeContext(session->sws[i]);
+			session->sws[i] = NULL;
+		}
 	}
 
 	PendingFrame *curr = session->pendingFramesHead;
@@ -474,13 +488,23 @@ static bool frame_convertible(int frameFormat, OSType outputFormat)
 	}
 }
 
-// Converts a 4:2:0 frame to packed 8-bit RGB. The matrix follows the frame's colour space (BT.709 when it is
-// unspecified and the picture is HD), the range its range flag.
-static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t dstStride, bool argb)
+// The conversion matrix of a 4:2:0 frame follows its colour space (BT.709 when it is unspecified and the
+// picture is HD, BT.601 for every other one), the range its range flag.
+static void yuv420_frame_colour(const AVFrame *frame, bool *full, bool *bt709)
 {
-	bool full = frame->format == AV_PIX_FMT_YUVJ420P || frame->color_range == AVCOL_RANGE_JPEG;
-	bool bt709 = frame->colorspace == AVCOL_SPC_BT709 ||
+	*full = frame->format == AV_PIX_FMT_YUVJ420P || frame->color_range == AVCOL_RANGE_JPEG;
+	*bt709 = frame->colorspace == AVCOL_SPC_BT709 ||
 		(frame->colorspace == AVCOL_SPC_UNSPECIFIED && frame->height >= 720);
+}
+
+// Converts the pixels in columns x0 to x1 and rows y0 to y1 of a 4:2:0 frame to packed 8-bit RGB in integer
+// arithmetic: a chroma sample covers the 2x2 block of pixels at its position, with no interpolation. Used for
+// the pixels libswscale is not trusted with (see convert_yuv420_to_rgb32) and for everything when it is missing.
+static void convert_yuv420_to_rgb32_box(const AVFrame *frame, uint8_t *dst, size_t dstStride, bool argb,
+	int x0, int x1, int y0, int y1)
+{
+	bool full, bt709;
+	yuv420_frame_colour(frame, &full, &bt709);
 	int yScale = full ? 256 : 298;
 	int yOffset = full ? 0 : 16;
 	int rv, gu, gv, bu;
@@ -491,12 +515,12 @@ static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t d
 	}
 	size_t rI = argb ? 1 : 2, gI = argb ? 2 : 1, bI = argb ? 3 : 0, aI = argb ? 0 : 3;
 
-	for (int y = 0; y < frame->height; y++) {
+	for (int y = y0; y < y1; y++) {
 		uint8_t *rowDst = dst + (size_t)y * dstStride;
 		const uint8_t *rowY = frame->data[0] + (size_t)y * frame->linesize[0];
 		const uint8_t *rowU = frame->data[1] + (size_t)(y / 2) * frame->linesize[1];
 		const uint8_t *rowV = frame->data[2] + (size_t)(y / 2) * frame->linesize[2];
-		for (int x = 0; x < frame->width; x++) {
+		for (int x = x0; x < x1; x++) {
 			int c = yScale * ((int)rowY[x] - yOffset);
 			int d = (int)rowU[x / 2] - 128;
 			int e = (int)rowV[x / 2] - 128;
@@ -506,6 +530,75 @@ static void convert_yuv420_to_rgb32(const AVFrame *frame, uint8_t *dst, size_t d
 			rowDst[4 * x + aI] = 255;
 		}
 	}
+}
+
+// Converts a 4:2:0 frame to packed 8-bit RGB (see yuv420_frame_colour for the matrix and range).
+//
+// libswscale does the work, with a nearest-neighbour chroma upsample like the loop above, with SWS_ACCURATE_RND and
+// SWS_FULL_CHR_H_INT: without them its table based conversion truncates in each stage and the picture comes out
+// darker by about a level on average (up to 3 levels off); with them it matches the loop to within 1 level, but one
+// thread takes about as long as the loop at -O2, so the rows are cut into bands that are converted at the same time.
+// It is far faster than the loop at -O0.
+// libswscale writes up to 32 bytes past the end of a row (its vector loops work on whole blocks), takes only even
+// sizes and gets a picture of two rows wrong, so it is given the largest even-sized part of the picture that leaves
+// the last two rows and, for an odd width, the last column, and the loop does the rest. The loop does it all when
+// libswscale is missing or refuses the conversion, when that part is smaller than 2 columns by 4 rows, or when the
+// rows of the buffer have no room for the overrun (which then stays in the padding of its own row).
+static void convert_yuv420_to_rgb32(struct OpaqueVTDecompressionSession *session, const AVFrame *frame,
+	uint8_t *dst, size_t dstStride, bool argb)
+{
+	int width = frame->width, height = frame->height;
+	int coreWidth = width & ~1, coreHeight = (height - 2) & ~1;
+	bool full, bt709;
+	yuv420_frame_colour(frame, &full, &bt709);
+
+	enum AVPixelFormat dstFormat = argb ? AV_PIX_FMT_ARGB : AV_PIX_FMT_BGRA;
+	bool scaled = false;
+	if (coreWidth >= 2 && coreHeight >= 4 && dstStride >= (((size_t)coreWidth * 4 + 31) & ~(size_t)31)) {
+		if (!darling_swscale_available()) {
+			if (!atomic_flag_test_and_set(&session->reportedNoSwscale))
+				os_log(OS_LOG_DEFAULT, "VideoToolbox: libswscale is not installed on the host, converting decoded frames to RGB with the slow built-in loop");
+		} else {
+			// A frame in the full range arrives as YUVJ420P, which libswscale wants as YUV420P and a range.
+			// The rows are cut into bands that are converted at the same time, each with its own context.
+			int bands = coreHeight >= 64 * MAX_SWS_BANDS ? MAX_SWS_BANDS : 1;
+			int bandHeight = ((coreHeight / bands) + 1) & ~1;
+			__block int converted = 0;
+			const AVFrame *source = frame;
+			struct SwsContext **contexts = session->sws;
+			const int *tableY = sws_getCoefficients(bt709 ? SWS_CS_ITU709 : SWS_CS_ITU601);
+			dispatch_apply(bands, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t band) {
+				int y0 = (int)band * bandHeight;
+				int rows = band == (size_t)bands - 1 ? coreHeight - y0 : bandHeight;
+				// SWS_ACCURATE_RND with SWS_FULL_CHR_H_INT is what makes the result unbiased: the table based path
+				// truncates in each stage, so its picture is darker by a level on average.
+				contexts[band] = sws_getCachedContext(contexts[band], coreWidth, rows, AV_PIX_FMT_YUV420P,
+					coreWidth, rows, dstFormat, SWS_POINT | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT, NULL, NULL, NULL);
+				if (!contexts[band] ||
+				    sws_setColorspaceDetails(contexts[band], tableY, full, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16) < 0)
+					return;
+				const uint8_t *src[4] = { source->data[0] + (size_t)y0 * source->linesize[0],
+				                          source->data[1] + (size_t)(y0 / 2) * source->linesize[1],
+				                          source->data[2] + (size_t)(y0 / 2) * source->linesize[2], NULL };
+				int srcStrides[4] = { source->linesize[0], source->linesize[1], source->linesize[2], 0 };
+				uint8_t *planes[4] = { dst + (size_t)y0 * dstStride, NULL, NULL, NULL };
+				int strides[4] = { (int)dstStride, 0, 0, 0 };
+				if (sws_scale(contexts[band], src, srcStrides, 0, rows, planes, strides) == rows)
+					__sync_fetch_and_add(&converted, 1);
+			});
+			scaled = converted == bands;
+			if (!scaled && !atomic_flag_test_and_set(&session->reportedNoSwscale))
+				os_log_error(OS_LOG_DEFAULT, "VideoToolbox: libswscale could not convert a %dx%d frame to RGB, using the slow built-in loop", width, height);
+		}
+	}
+
+	if (!scaled) {
+		convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, 0, width, 0, height);
+		return;
+	}
+	if (coreWidth < width)
+		convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, coreWidth, width, 0, coreHeight);
+	convert_yuv420_to_rgb32_box(frame, dst, dstStride, argb, 0, width, coreHeight, height);
 }
 
 // Allocates the pixel buffer a decoded frame is written into, with its base address locked. The buffer is
@@ -642,7 +735,7 @@ static OSStatus create_pixel_buffer_from_avframe(
 				memcpy(dst + y * dstStride, frame->data[0] + y * frame->linesize[0], width * 4);
 			}
 		} else {
-			convert_yuv420_to_rgb32(frame, dst, dstStride, pixelFormat == kCVPixelFormatType_32ARGB);
+			convert_yuv420_to_rgb32(session, frame, dst, dstStride, pixelFormat == kCVPixelFormatType_32ARGB);
 		}
 	}
 
