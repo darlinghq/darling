@@ -1991,13 +1991,74 @@ static int formatPasswd(char* buf, size_t len, const struct passwd* pw, int uid,
 		pw->pw_name, uid, gid, realName, pw->pw_name);
 }
 
-// /etc/group for the guest.
+// The groups macOS 15 lists in /etc/group. `user` marks the ones Setup
+// Assistant puts the first (administrator) account in; on macOS membership of
+// everyone, localaccounts and staff comes from Directory Services, which
+// Darling does not have, so the file lists the user there too.
+static const struct
+{
+	const char* name;
+	int gid;
+	const char* members;
+	bool user;
+} macosGroups[] = {
+	{ "nobody", -2, "", false },
+	{ "nogroup", -1, "", false },
+	{ "wheel", 0, "root", false },
+	{ "daemon", 1, "root", false },
+	{ "kmem", 2, "root", false },
+	{ "sys", 3, "root", false },
+	{ "tty", 4, "root", false },
+	{ "operator", 5, "root", false },
+	{ "mail", 6, "", false },
+	{ "bin", 7, "", false },
+	{ "procview", 8, "root", false },
+	{ "procmod", 9, "root", false },
+	{ "owner", 10, "", false },
+	{ "everyone", 12, "", true },
+	{ "group", 16, "", false },
+	{ "staff", 20, "root", true },
+	{ "_appstore", 33, "", true },
+	{ "localaccounts", 61, "", true },
+	{ "_appserverusr", 79, "", true },
+	{ "admin", 80, "root", true },
+	{ "_appserveradm", 81, "", true },
+	{ "_lpadmin", 98, "", true },
+	{ "_lpoperator", 100, "", true },
+	{ "_developer", 204, "", true },
+	{ "_analyticsusers", 250, "", true },
+};
+
+// /etc/group for the guest. A primary gid macOS has no group for gets one
+// named after the user, so it still resolves.
 static int formatGroup(char* buf, size_t len, const struct passwd* pw, int gid)
 {
-	return snprintf(buf, len,
-		"wheel:*:0:root,%s\n"
-		"%s:*:%d:%s\n",
-		pw->pw_name, pw->pw_name, gid, pw->pw_name);
+	size_t used = 0;
+	bool primaryListed = false;
+
+	for (size_t i = 0; i < sizeof(macosGroups) / sizeof(macosGroups[0]); i++)
+	{
+		const char* members = macosGroups[i].members;
+		const char* user = macosGroups[i].user ? pw->pw_name : "";
+		const char* comma = (*members && *user) ? "," : "";
+		int n = snprintf(buf + used, used < len ? len - used : 0, "%s:*:%d:%s%s%s\n",
+			macosGroups[i].name, macosGroups[i].gid, members, comma, user);
+
+		if (n < 0)
+			return n;
+		used += n;
+		primaryListed |= macosGroups[i].gid == gid;
+	}
+
+	if (!primaryListed)
+	{
+		int n = snprintf(buf + used, used < len ? len - used : 0, "%s:*:%d:%s\n",
+			pw->pw_name, gid, pw->pw_name);
+		if (n < 0)
+			return n;
+		used += n;
+	}
+	return (int) used;
 }
 
 // Replace `path` with `content` unless it already holds exactly that, so a

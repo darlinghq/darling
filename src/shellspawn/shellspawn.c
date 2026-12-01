@@ -35,6 +35,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <signal.h>
 #include <pwd.h>
 #include <limits.h>
+#include <grp.h>
 #include "shellspawn.h"
 #include "shellspawn-fds.h"
 #include "shellspawn-shell.h"
@@ -49,6 +50,35 @@ struct sigaction sigchld_oldaction;
 void setupSocket(void);
 int listenForConnections(void);
 void spawnShell(int fd);
+
+// darling-lol: give the session the user's supplementary groups from the
+// guest's group database, as login and loginwindow do (initgroups) on macOS.
+// Without this the guest saw the Linux account's groups.
+static void setupSessionGroups(uid_t uid, gid_t gid)
+{
+	struct passwd* pw = getpwuid(uid);
+	int found[NGROUPS_MAX];
+	gid_t groups[NGROUPS_MAX];
+	int count = NGROUPS_MAX;
+	int unique = 0;
+
+	if (!pw)
+		return;
+	// -1 means more groups than fit: keep the first NGROUPS_MAX, as XNU does.
+	if (getgrouplist(pw->pw_name, (int) gid, found, &count) < 0 || count > NGROUPS_MAX)
+		count = NGROUPS_MAX;
+
+	for (int i = 0; i < count; i++)
+	{
+		bool seen = false;
+		for (int j = 0; j < unique; j++)
+			seen |= groups[j] == (gid_t) found[i];
+		if (!seen)
+			groups[unique++] = (gid_t) found[i];
+	}
+	if (unique > 0)
+		setgroups(unique, groups);
+}
 
 // The host session's variables that the launcher passes with every command (see
 // launcher-env.c). This service inherited the ones of whichever launcher started the
@@ -351,6 +381,8 @@ void spawnShell(int fd)
 					break;
 				}
 
+				// Groups first: they need the root credentials setuid drops.
+				setupSessionGroups(ids[0], ids[1]);
 				setuid(ids[0]);
 				setgid(ids[1]);
 				free(param);
