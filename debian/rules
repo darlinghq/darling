@@ -13,16 +13,24 @@
 DARLING_DEB_ARCHS ?= i386;x86_64;arm64
 
 # With DEBIAN_PACKAGING the components default to "all", which pulls in webkit
-# (WebCore, WebKitLegacy and WebKit). Nothing here packages it -- there is no
-# darling-webkit in debian/control and no webkit in DARLING_COMPONENTS below --
-# so it was some four hours of a build that is thrown away, and it is what put
-# the CI job over the 6h limit of a GitHub-hosted runner. This is "all" minus
-# webkit; jsc stays, so darling-jsc and darling-extra are unaffected, and
-# webkit's own dependencies (gui_frameworks, dev_gui_stubs_common) come with
-# stock anyway. WebKit is built by .github/workflows/webkit.yaml instead.
-DARLING_BUILD_COMPONENTS = stock,jsc,cli_extra,cli_dev_gui_stubs
+# (WebCore, WebKitLegacy and WebKit). That is some four hours of the build, and
+# it is what put the CI job over the 6h limit of a GitHub-hosted runner, so the
+# default here is "all" minus webkit: jsc stays, so darling-jsc and
+# darling-extra are unaffected, and webkit's own dependencies (gui_frameworks,
+# dev_gui_stubs_common) come with stock anyway.
+#
+# Add webkit back to build the darling-webkit package -- see the DH_PACKAGES
+# comment below -- as .github/workflows/webkit.yaml does. A build with webkit
+# wants DARLING_BUILD_TYPE=Release too: 96% of the object bytes of a
+# RelWithDebInfo WebKit are DWARF, which neither fits a 10GB ccache quota nor
+# belongs in a shipped package.
+DARLING_BUILD_COMPONENTS ?= stock,jsc,cli_extra,cli_dev_gui_stubs
 
-CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)"
+# Left at CMakeLists.txt's own default rather than unset, so that overriding it
+# cannot silently change which of the two it was.
+DARLING_BUILD_TYPE ?= RelWithDebInfo
+
+CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)" "-DCMAKE_BUILD_TYPE=$(DARLING_BUILD_TYPE)"
 
 # Derived from the list rather than written out: the two were allowed to drift
 # apart, and the twentieth index against nineteen components expanded to an

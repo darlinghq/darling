@@ -35,4 +35,12 @@ case "$1" in
     ;;
 esac
 
-debuild --preserve-envvar 'CCACHE_*' --no-lintian -us -uc ${ARG}
+# debuild scrubs the environment, so the variables debian/rules reads from it
+# have to be named to survive: DARLING_BUILD_COMPONENTS and DARLING_BUILD_TYPE
+# pick the component set and the build type (see the comments on both in
+# debian/rules), and without preserving them a build meant to include webkit
+# would quietly fall back to the default set instead.
+debuild --preserve-envvar 'CCACHE_*' \
+        --preserve-envvar DARLING_BUILD_COMPONENTS \
+        --preserve-envvar DARLING_BUILD_TYPE \
+        --no-lintian -us -uc ${ARG}

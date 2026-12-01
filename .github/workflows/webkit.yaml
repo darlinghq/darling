@@ -53,16 +53,12 @@ jobs:
   build-webkit:
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
-    name: Build WebKit (${{ matrix.arch }})
+    name: Build WebKit packages
     runs-on: ubuntu-latest
-    # One slice per job. WebKit is roughly four of the six hours the old combined
-    # build took, and that was all three slices at once; a slice at a time keeps
-    # each job well inside the 6h ceiling and the three run in parallel, so the
-    # total work is about the same as before but the wall clock is a third of it.
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [i386, x86_64, arm64]
+    # A single job, not a matrix over the slices. Packaging lipos the slices
+    # together, so they have to be built in one tree; and WebKit itself is
+    # 64BIT_ONLY (DARLING_WEBKIT_WEBKIT_ARCHS), so a per-slice matrix would have
+    # had an i386 job building no WebKit at all.
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -117,67 +113,73 @@ jobs:
     # CCACHE_* environment would be enough -- but /etc/ccache.conf keeps the two
     # workflows configured the same way, and the mtime sloppiness is needed here
     # for the same reason: a fresh checkout gives every file a current timestamp.
-    # max_size is only a cap; a Release WebKit slice is expected to come to well
-    # under a gigabyte, because 96% of the object bytes in a RelWithDebInfo build
-    # are DWARF.
+    # max_size covers this build's whole object set: the components the DEB build
+    # already compiles, plus WebKit on top. The DEB cache settled at 2.9G, and a
+    # Release WebKit should add about a gigabyte, since 96% of the object bytes
+    # of a RelWithDebInfo WebKit are DWARF. 6G leaves room without crowding the
+    # 10GB repository quota that the DEB job's entry also sits in.
     - name: Configure ccache
       run: |
         sudo tee /etc/ccache.conf > /dev/null <<EOF
         cache_dir = ${HOME}/.ccache
-        max_size = 2G
+        max_size = 6G
         compiler_check = content
         sloppiness = time_macros,include_file_mtime,include_file_ctime
         EOF
 
-    # No pruning step here, unlike the DEB job: three Release slices come to a
-    # couple of gigabytes between them, so there is no pressure on the 10GB
-    # repository quota, and GitHub evicts entries untouched for a week on its own.
+    # This build only fits the 6h ceiling warm: cold it is the DEB build's 4h22m
+    # plus WebKit's share again. So the fallbacks matter more than the exact key.
+    # In order: this WebKit revision, then any earlier run of this job, then --
+    # on a first-ever run or after an eviction -- the DEB job's cache, which has
+    # every non-WebKit object in it and is what makes the dependency half cheap.
+    #
+    # No pruning step, unlike the DEB job once had: there is no pressure on the
+    # quota here, and GitHub evicts entries untouched for a week by itself.
     - name: Restore ccache
       uses: actions/cache/restore@v4
       with:
         path: ~/.ccache
-        key: ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
-          ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-
-          ccache-webkit-${{ matrix.arch }}-
+          ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-
+          ccache-webkit-pkg-
+          ccache-deb-amd64-${{ github.event.repository.default_branch }}-
 
     # Release rather than the default RelWithDebInfo. A job that only has to prove
     # WebKit still compiles has no use for debug info, and dropping it is what
     # makes the cache fit: WebKit's objects are 48GB in a RelWithDebInfo build of
     # all three slices, 96% of it DWARF, against a 10GB cache quota.
     #
-    # gui_stubs is listed because "webkit" alone does not configure: it brings in
-    # gui_frameworks for AppKit, and AppKit re-exports UIFoundation, which lives
-    # under COMPONENT_gui_stubs in src/private-frameworks/CMakeLists.txt. The
-    # component graph is missing that edge -- gui_frameworks should depend on
-    # gui_stubs -- but nothing noticed because "stock" happens to contain both.
-    # Named here rather than fixed in cmake/darling_parse_components.cmake so this
-    # change does not alter what every other build of gui_frameworks pulls in.
+    # The same component set debian/rules builds by default, plus webkit, which is
+    # what makes the darling-webkit package exist. The whole set is built rather
+    # than webkit's dependency closure alone so that every debian/*.install still
+    # finds its files; only the WebKit package is published below.
     #
-    # It has to be done with the build type: WebKit is configured as one external
-    # project per slice, and that CMAKE_ARGS block forwards CMAKE_BUILD_TYPE but
-    # no CMAKE_*_FLAGS, so an outer -g0 would never reach it. The generated
-    # toolchain sets only CMAKE_<LANG>_FLAGS_INIT and never adds -g, so the build
-    # type is the whole of where debug info comes from.
-    - name: Configure
-      run: |
-        mkdir -p build
-        cd build && cmake .. \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DCOMPONENTS=webkit,gui_stubs \
-          "-DDARLING_ARCHS=${{ matrix.arch }}"
-
-    # The webkit component pulls in jsc, gui_frameworks and dev_gui_stubs_common,
-    # so this builds WebKit's dependencies too and a cold run may still run long.
-    # Stop it ourselves with time to spare rather than letting the 6h ceiling kill
-    # it: a kill leaves no time to upload the cache, so the objects are lost and
-    # the next run starts cold again. Stopping cleanly banks the progress, and a
-    # re-run picks up where this one left off.
-    - name: Build WebKit
+    # Release, not the RelWithDebInfo the other packages use: 96% of the object
+    # bytes of a RelWithDebInfo WebKit are DWARF -- 48GB across the slices --
+    # which fits neither the cache quota nor a package anyone wants to download.
+    # It has to be the build type rather than -g0, because WebKit is configured as
+    # one external project per slice and that CMAKE_ARGS block forwards
+    # CMAKE_BUILD_TYPE but no CMAKE_*_FLAGS.
+    #
+    # gui_stubs is explicit because webkit alone does not configure: it brings in
+    # gui_frameworks for AppKit, AppKit re-exports UIFoundation, and that lives
+    # under COMPONENT_gui_stubs in src/private-frameworks/CMakeLists.txt. The
+    # component graph is missing a gui_frameworks -> gui_stubs edge, unnoticed
+    # because stock contains both. Named here rather than fixed in
+    # cmake/darling_parse_components.cmake, so other builds are unaffected.
+    #
+    # Stopped at 320 minutes rather than left to the 6h ceiling: a kill leaves no
+    # time to upload the cache, so the objects are lost and the next run starts
+    # cold again. Stopping cleanly banks the progress for the next run.
+    - name: Build DEBs with WebKit
       timeout-minutes: 320
+      env:
+        DARLING_BUILD_COMPONENTS: stock,jsc,webkit,gui_stubs,cli_extra,cli_dev_gui_stubs
+        DARLING_BUILD_TYPE: Release
       run: |
         ccache --zero-stats
-        cd build && make -j$(nproc)
+        ./tools/debian/make-deb
 
     - name: ccache statistics
       if: always()
@@ -197,4 +199,18 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: ~/.ccache
-        key: ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # Only darling-webkit. Everything else this build produced is a Release-built
+    # duplicate of what the DEB workflow publishes as RelWithDebInfo, and must not
+    # be mistaken for it.
+    - name: Collect the WebKit package
+      run: |
+        mkdir dist
+        mv ../darling-webkit_*.deb dist
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4.1.0
+      with:
+        name: webkit-debs
+        path: dist/
