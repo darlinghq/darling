@@ -12,7 +12,6 @@
 //
 // Usage: psynch_cond_wait_shared [rounds=1000000 [drainers=2]]
 // Exits 0 if every wait returned 0, 1 otherwise.
-#include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
