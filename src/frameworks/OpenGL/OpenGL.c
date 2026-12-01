@@ -3712,6 +3712,13 @@ static EGLImageKHR createPlaneImage(CGLContextObj context, uint32_t fourcc, GLsi
         return EGL_NO_IMAGE_KHR;
     if (buffer.offset > INT32_MAX || buffer.bytesPerRow > INT32_MAX)
         return EGL_NO_IMAGE_KHR;
+    // Some GL drivers (Asahi's) ignore EGL_DMA_BUF_PLANE0_OFFSET_EXT and read the
+    // buffer from its first byte, with no error: another plane's contents. A plane
+    // that has a buffer of its own is at offset 0; one that is only a range of the
+    // whole surface's buffer (an explicit layout that is not page aligned, a host
+    // that does not export per plane) is left to the CPU copy.
+    if (buffer.offset != 0)
+        return EGL_NO_IMAGE_KHR;
 
     EGLint attributes[] = {
         EGL_WIDTH, width,
