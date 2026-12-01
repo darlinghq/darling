@@ -22,6 +22,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// The value is the domain StoreKit errors show in their description ("Error Domain=SKErrorDomain Code=..."), as the
+// public documentation and the many public logs that quote such errors give it. No SKError class or code enum is
+// implemented here; only the domain constant, which apps bind to build or compare NSError domains.
+NSString *const SKErrorDomain = @"SKErrorDomain";
+
 static int verbose = 0;
 
 __attribute__((constructor))
