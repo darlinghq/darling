@@ -47,8 +47,8 @@ static uint64_t g_rng;
 static void on_alarm(int sig)
 {
 	(void) sig;
-	printf("FAIL: timed out\n");
-	fflush(stdout);
+	static const char message[] = "FAIL: timed out\n";
+	write(2, message, sizeof(message) - 1);
 	_exit(2);
 }
 
