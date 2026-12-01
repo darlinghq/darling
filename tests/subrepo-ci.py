@@ -114,6 +114,59 @@ class Keys(unittest.TestCase):
         self.assertEqual(before[1], self.key("tool", "a"))
 
 
+class Modes(unittest.TestCase):
+    UNITS = {
+        "schema": 1, "cmake_args": ["-G", "Ninja"],
+        "units": {
+            "tools": {"arches": ["a"], "mode": "host-tools", "paths": ["t"]},
+            "core": {"arches": ["a"], "mode": "buildtree", "cmake_unit": "c", "hard": ["tools"], "paths": ["c"]},
+            "app": {"arches": ["a"], "hard": ["core", "tools"], "paths": ["p"]},
+        },
+    }
+
+    def args(self, units):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.cmd_configure_args(type("A", (), {"units": None, "job_units": json.dumps(units), "arch": "a", "tools_dir": "/t"}))
+        return out.getvalue().split("\n")[:-1]
+
+    def setUp(self):
+        self.file = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump(self.UNITS, self.file)
+        self.file.close()
+        self.orig = ci.load_units
+        ci.load_units = lambda _: self.UNITS
+
+    def tearDown(self):
+        ci.load_units = self.orig
+        os.unlink(self.file.name)
+
+    def test_layers_follow_the_hard_dependencies(self):
+        self.assertEqual([ci.layer_of(self.UNITS, u) for u in ("tools", "core", "app")], [0, 1, 2])
+
+    def test_the_tools_job_builds_the_tools_in_a_cross_build(self):
+        self.assertEqual(self.args(["tools"]), ["-G", "Ninja", "-DDARLING_ARCHS=a", "-DDARLING_CROSS_BUILD=ON"])
+
+    def test_the_core_job_uses_the_tools_and_exports_itself(self):
+        self.assertEqual(self.args(["core"]), ["-G", "Ninja", "-DDARLING_ARCHS=a", "-DDARLING_CROSS_BUILD=ON",
+                                              "-DDARLING_PREBUILT_TOOLS_DIR=/t", "-DDARLING_EXPORT_UNITS=c"])
+
+    def test_a_consumer_imports_the_core(self):
+        self.assertEqual(self.args(["app"]), ["-G", "Ninja", "-DDARLING_ARCHS=a", "-DDARLING_CROSS_BUILD=ON",
+                                             "-DDARLING_PREBUILT_TOOLS_DIR=/t", "-DDARLING_PREBUILT_UNITS=c"])
+
+    def test_the_build_tree_pack_drops_objects_and_keeps_listed_ones(self):
+        with tempfile.TemporaryDirectory() as root:
+            for rel in ("lib/a.dylib", "lib/CMakeFiles/a.dir/x.o", "csu/CMakeFiles/crt.dir/start.S.o", "CMakeCache.txt", "lib/a.dSYM/f"):
+                os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+                open(os.path.join(root, rel), "w").close()
+            os.symlink("a.dylib", os.path.join(root, "lib/link"))
+            names = ci.buildtree_names(root, ["*.o", "CMakeCache.txt", "*.dSYM/*"], ["*/csu/*start.S.o", "csu/*start.S.o"])
+        self.assertEqual(names, ["csu/CMakeFiles/crt.dir/start.S.o", "lib/a.dylib", "lib/link"])
+
+
 class Merge(unittest.TestCase):
     def tree(self, root, arch, extra=None):
         os.makedirs(root + "/bin")
