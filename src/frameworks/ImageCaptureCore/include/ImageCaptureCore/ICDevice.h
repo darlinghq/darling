@@ -26,6 +26,12 @@ extern const ICDeviceTransport ICTransportTypeUSB;
 extern const ICDeviceTransport ICTransportTypeBluetooth;
 extern const ICDeviceTransport ICTransportTypeTCPIP;
 
+typedef NSString* ICDeviceStatus;
+
+// Keys of the status dictionary that -device:didReceiveStatusInformation: receives.
+extern const ICDeviceStatus ICStatusNotificationKey;
+extern const ICDeviceStatus ICLocalizedStatusNotificationKey;
+
 @interface ICDevice : NSObject
 
 @end

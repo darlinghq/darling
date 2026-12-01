@@ -2,10 +2,11 @@
 // Copyright (C) 2026 fr4nck
 //
 // The ImageCaptureCore transport types ICTransportTypeUSB, ICTransportTypeBluetooth and ICTransportTypeTCPIP, the
-// scanner statuses ICScannerStatusWarmingUp and ICScannerStatusWarmUpDone, and the notification keys
+// scanner statuses ICScannerStatusWarmingUp and ICScannerStatusWarmUpDone, and the status keys
 // ICStatusNotificationKey and ICLocalizedStatusNotificationKey are exported NSString constants. The documentation gives no
-// string values: this test pins the symbol names Darling uses (GUESS, not probed on macOS) and checks that each constant
-// is a non-empty NSString that differs from the others.
+// string values: this test pins the values macOS 26.7.3 and 10.14.4 report (the symbol names; black-box observation) and
+// checks that each constant is a non-empty NSString that differs from the others. The constants are used with the types
+// of the public headers (ICDeviceTransport, ICDeviceStatus, NSString*).
 // Prints OK, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <ImageCaptureCore/ImageCaptureCore.h>
@@ -46,6 +47,15 @@ int main(void)
 					g_failures++;
 				}
 			}
+		}
+
+		// The status keys are typed ICDeviceStatus, as the keys of -device:didReceiveStatusInformation:'s dictionary
+		ICDeviceStatus key = ICStatusNotificationKey;
+		NSDictionary<ICDeviceStatus, id> *status = @{ key: @"a", ICLocalizedStatusNotificationKey: @"b" };
+
+		if ([status count] != 2 || ![status[ICLocalizedStatusNotificationKey] isEqual:@"b"]) {
+			printf("FAIL: status dictionary lookup\n");
+			g_failures++;
 		}
 	}
 	printf(g_failures ? "FAILED\n" : "OK\n");

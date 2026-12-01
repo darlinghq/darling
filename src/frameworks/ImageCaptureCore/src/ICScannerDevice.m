@@ -20,12 +20,10 @@
 #import <ImageCaptureCore/ICScannerDevice.h>
 #import <darling-stub-forwarding.h>
 
-// GUESS: not probed on macOS; the documentation gives no string values and each value is the symbol name, as for
-// ICTransportTypeMassStorage. Test: tests/src/imagecapturecore_constants.m
-ICScannerStatus const ICScannerStatusWarmingUp = @"ICScannerStatusWarmingUp";
-ICScannerStatus const ICScannerStatusWarmUpDone = @"ICScannerStatusWarmUpDone";
-NSString *const ICStatusNotificationKey = @"ICStatusNotificationKey";
-NSString *const ICLocalizedStatusNotificationKey = @"ICLocalizedStatusNotificationKey";
+// The documentation gives no string values; macOS 26.7.3 and 10.14.4 report the symbol name for each of these
+// (black-box observation). Test: tests/src/imagecapturecore_constants.m
+NSString* const ICScannerStatusWarmingUp = @"ICScannerStatusWarmingUp";
+NSString* const ICScannerStatusWarmUpDone = @"ICScannerStatusWarmUpDone";
 
 @implementation ICScannerDevice
 

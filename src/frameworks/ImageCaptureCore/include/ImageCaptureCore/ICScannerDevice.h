@@ -19,14 +19,9 @@
 
 #include <Foundation/Foundation.h>
 
-typedef NSString *ICScannerStatus;
-
-extern const ICScannerStatus ICScannerStatusWarmingUp;
-extern const ICScannerStatus ICScannerStatusWarmUpDone;
-
-// Keys of the user info of the scanner status notifications.
-extern NSString *const ICStatusNotificationKey;
-extern NSString *const ICLocalizedStatusNotificationKey;
+// Values of the status string of the scanner status notifications (ICStatusNotificationKey).
+extern NSString* const ICScannerStatusWarmingUp;
+extern NSString* const ICScannerStatusWarmUpDone;
 
 @interface ICScannerDevice : NSObject
 
