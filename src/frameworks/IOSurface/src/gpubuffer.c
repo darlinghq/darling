@@ -143,7 +143,8 @@ static struct
 	void (*finish)(void);
 } gl;
 
-static int (*host_open)(const char* path, int flags, ...);
+// Not declared variadic although the host's open is: see dmabuf.c. Pass the mode every time.
+static int (*host_open)(const char* path, int flags, unsigned int mode);
 
 struct _IOSurfaceGPUBo
 {
@@ -315,7 +316,7 @@ static bool openDevice(const char* renderNode)
 
 	if (!loadLibraries())
 		return false;
-	g_deviceFD = host_open(renderNode, LINUX_O_RDWR | LINUX_O_CLOEXEC);
+	g_deviceFD = host_open(renderNode, LINUX_O_RDWR | LINUX_O_CLOEXEC, 0);
 	if (g_deviceFD < 0)
 		return false;
 	g_device = gbm.create_device(g_deviceFD);
