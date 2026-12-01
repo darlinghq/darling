@@ -185,6 +185,7 @@ if (COMPONENT_dev_gui_common AND NOT COMPONENT_webkit)
 
 	# stub
 	add_subdirectory(WebKit)
+	add_subdirectory(WidgetKit)
 endif()
 
 # we build these stubs if we're building `cli_dev` and *not* building Cocotron OR if we explicitly want them (`cli_dev_gui_stubs`).
