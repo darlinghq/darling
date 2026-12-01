@@ -45,11 +45,29 @@ bool _IOSurfaceDMABufAvailable(void);
 __attribute__((visibility("hidden")))
 int _IOSurfaceDMABufCreateMemory(void);
 
+// Where an export failed and the host's errno (a Linux number) there, for a
+// message. step is a string constant.
+typedef struct
+{
+	const char* step;
+	int error;
+} _IOSurfaceDMABufFailure;
+
 // Makes a DMA-BUF of size bytes at offset in memory file fd, both multiples
 // of the page size. Returns its descriptor, or -1 if fd is not a memory file
-// that can be exported or the kernel refuses.
+// that can be exported or the kernel refuses; *failure says which step failed.
 __attribute__((visibility("hidden")))
-int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size);
+int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size, _IOSurfaceDMABufFailure* failure);
+
+// The name of a Linux errno that an export can fail with ("EINVAL"), or "?".
+__attribute__((visibility("hidden")))
+const char* _IOSurfaceDMABufErrorName(int error);
+
+// The kernel's per-DMA-BUF size limit of the udmabuf device in MiB
+// (/sys/module/udmabuf/parameters/size_limit_mb), or -1 if it cannot be read.
+// A surface larger than it cannot be exported (the kernel refuses with EINVAL).
+__attribute__((visibility("hidden")))
+int _IOSurfaceDMABufSizeLimitMB(void);
 
 // Bracket CPU access to the memory of a DMA-BUF, so that the kernel can
 // wait for and keep caches coherent with devices that use it.

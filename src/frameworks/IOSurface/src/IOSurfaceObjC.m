@@ -22,6 +22,7 @@
 #import <IOSurface/IOSurfacePriv.h>
 #import <Foundation/Foundation.h>
 #import <IOKit/IOCFSerialize.h>
+#include "diag.h"
 #include "dmabuf.h"
 #include "gpubuffer.h"
 #include <errno.h>
@@ -134,6 +135,9 @@ typedef struct
 	int planeDmabuf[MAX_PLANES];
 	uint64_t planeDmabufSize[MAX_PLANES];
 	bool planeDmabufTried[MAX_PLANES];
+	// Why there is no DMA-BUF after the export was tried: the step that failed
+	// (NULL while the export was skipped for alignment) and the host errno.
+	_IOSurfaceDMABufFailure dmabufFailure;
 	// The seed and the use count. Points into the mapping, or to memory
 	// owned by this object when there is no shared memory object.
 	struct SharedHeader* shared;
@@ -171,6 +175,7 @@ static void initState(ImplData* idata)
 		idata->planeDmabufSize[i] = 0;
 		idata->planeDmabufTried[i] = false;
 	}
+	idata->dmabufFailure = (_IOSurfaceDMABufFailure) { NULL, 0 };
 	idata->shared = NULL;
 	idata->registered = false;
 	idata->purgeability = kIOSurfacePurgeableNonVolatile;
@@ -1895,7 +1900,7 @@ static int surfaceDMABuf(ImplData* data)
 		data->dmabufTried = true;
 		size_t pageSize = (size_t) getpagesize();
 		if (data->dataOffset % pageSize == 0 && data->allocSize % pageSize == 0)
-			data->dmabuf = _IOSurfaceDMABufExport(data->fd, data->dataOffset, data->allocSize);
+			data->dmabuf = _IOSurfaceDMABufExport(data->fd, data->dataOffset, data->allocSize, &data->dmabufFailure);
 	}
 	dmabuf = data->dmabuf;
 	pthread_mutex_unlock(&g_dmabufLock);
@@ -1926,7 +1931,8 @@ static int planeDMABuf(ImplData* data, size_t planeIndex, uint64_t* size)
 		bytes = (bytes + pageSize - 1) / pageSize * pageSize;
 		if (bytes > data->allocSize - plane->memoryOffset)
 			bytes = data->allocSize - plane->memoryOffset;
-		int fd = _IOSurfaceDMABufExport(data->fd, data->dataOffset + plane->memoryOffset, bytes);
+		_IOSurfaceDMABufFailure planeFailure;
+		int fd = _IOSurfaceDMABufExport(data->fd, data->dataOffset + plane->memoryOffset, bytes, &planeFailure);
 		if (fd >= 0)
 		{
 			data->planeDmabuf[planeIndex] = fd;
@@ -1963,6 +1969,92 @@ static void finishGPUContents(IOSurface* surface)
 	t_inGPUWriteback = false;
 }
 
+// Says in words whether and why the surface has no DMA-BUF, and, in kind, what it
+// is without the numbers that differ between surfaces.
+static void describeDMABuf(ImplData* data, char* text, size_t size, char* kind, size_t kindSize)
+{
+	size_t pageSize = (size_t) getpagesize();
+	// The export is made under this lock; wait for one that is under way.
+	pthread_mutex_lock(&g_dmabufLock);
+	_IOSurfaceDMABufFailure failure = data->dmabufFailure;
+	bool tried = data->dmabufTried;
+	pthread_mutex_unlock(&g_dmabufLock);
+	if (data->dmabuf >= 0)
+	{
+		snprintf(kind, kindSize, "exported");
+		snprintf(text, size, "exported");
+	}
+	else if (!_IOSurfaceDMABufAvailable())
+	{
+		snprintf(kind, kindSize, "unavailable");
+		snprintf(text, size, "export unavailable on this host (the org.darlinghq.iosurface DMABuf default is off, or /dev/udmabuf cannot be opened)");
+	}
+	else if (data->fd < 0)
+	{
+		snprintf(kind, kindSize, "no memory file");
+		snprintf(text, size, "not exportable: the surface is not in a memory file");
+	}
+	else if (!tried)
+	{
+		snprintf(kind, kindSize, "not tried");
+		snprintf(text, size, "not tried yet");
+	}
+	else if (failure.step == NULL)
+	{
+		snprintf(kind, kindSize, "unaligned");
+		snprintf(text, size, "export skipped: dataOffset %llu and allocSize %zu are not both multiples of the page size %zu",
+			(unsigned long long) data->dataOffset, data->allocSize, pageSize);
+	}
+	else
+	{
+		snprintf(kind, kindSize, "%s %d", failure.step, failure.error);
+		if (failure.error == 22 && strcmp(failure.step, "udmabuf create") == 0)
+			snprintf(text, size, "export failed at udmabuf create: errno 22 (EINVAL), allocSize %zu against the udmabuf size_limit_mb %d",
+				data->allocSize, _IOSurfaceDMABufSizeLimitMB());
+		else
+			snprintf(text, size, "export failed at %s: errno %d (%s)", failure.step,
+				failure.error, _IOSurfaceDMABufErrorName(failure.error));
+	}
+}
+
+void _IOSurfaceLogPlaneFailure(IOSurfaceRef buffer, size_t planeIndex, const char* step, const char* detail)
+{
+	if (!buffer || !step)
+		return;
+	ImplData* data = (ImplData*) ((IOSurface*) buffer)->_impl;
+	char state[256], kind[64];
+	describeDMABuf(data, state, sizeof(state), kind, sizeof(kind));
+
+	char format[16];
+	uint32_t pixelFormat = data->surface->pixelFormat;
+	bool printable = true;
+	for (int i = 0; i < 4; i++)
+		printable = printable && ((pixelFormat >> (24 - 8 * i)) & 0xff) >= 0x20 && ((pixelFormat >> (24 - 8 * i)) & 0xff) < 0x7f;
+	if (printable)
+		snprintf(format, sizeof(format), "'%c%c%c%c'", pixelFormat >> 24, (pixelFormat >> 16) & 0xff, (pixelFormat >> 8) & 0xff, pixelFormat & 0xff);
+	else
+		snprintf(format, sizeof(format), "0x%x", pixelFormat);
+
+	char message[512];
+	uint32_t planeCount = data->surface->planeCount;
+	if (planeIndex < planeCount)
+	{
+		const struct _IOSurfacePlane* plane = &data->surface->planes[planeIndex];
+		snprintf(message, sizeof(message), "IOSurface: %s: %s%ssurface plane %zu of %u is %ux%u, format %s, bytesPerRow %u, planeOffset %llu, allocSize %zu; DMA-BUF: %s",
+			step, detail ? detail : "", detail ? "; " : "", planeIndex, planeCount, plane->width, plane->height, format,
+			plane->bytesPerRow, (unsigned long long) plane->memoryOffset, data->allocSize, state);
+	}
+	else
+		snprintf(message, sizeof(message), "IOSurface: %s: %s%ssurface has %u planes, no plane %zu; format %s, allocSize %zu; DMA-BUF: %s",
+			step, detail ? detail : "", detail ? "; " : "", planeCount, planeIndex, format, data->allocSize, state);
+
+	// Reports of one step and one kind of DMA-BUF state are the same
+	// failure, whatever the sizes; those are in the message of the first.
+	char key[192];
+	snprintf(key, sizeof(key), "%s|%s", step, kind);
+	_IOSurfaceLogLimited(key, message);
+}
+
 bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABuf* out)
 {
 	if (!buffer || !out || out->version != _IOSURFACE_DMABUF_VERSION)
@@ -1974,7 +2066,10 @@ bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABu
 
 	int dmabuf = surfaceDMABuf(data);
 	if (dmabuf < 0)
+	{
+		_IOSurfaceLogPlaneFailure(buffer, planeIndex, "no DMA-BUF for a GPU API", NULL);
 		return false;
+	}
 	// The caller's GPU uses the memory itself.
 	serviceSetUsage(data, DSERVER_IOSURFACE_USAGE_USES_MEMORY, false);
 	finishGPUContents((IOSurface*) buffer);

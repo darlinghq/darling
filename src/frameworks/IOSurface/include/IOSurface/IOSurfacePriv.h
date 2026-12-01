@@ -163,6 +163,18 @@ typedef struct
 	uint32_t bytesPerRow;
 } _IOSurfaceDMABuf;
 
+// Logs (with NSLog) that something failed for a plane of the surface,
+// with what the framework knows about it: the plane's size, format, row
+// stride and offset, the surface's allocation size, and whether and why it
+// has no DMA-BUF. step names what failed; detail is text for this occurrence
+// only. The message is for a failure that can repeat for every frame, so it
+// is logged once for each distinct step and DMA-BUF state, and at most every
+// ten seconds after that, with the number of reports held back.
+// _IOSurfaceGetDMABuf reports its own failures this way; a GPU API that falls
+// back to a copy after it, or fails altogether, can report the reason of that
+// too.
+void _IOSurfaceLogPlaneFailure(IOSurfaceRef surface, size_t planeIndex, const char* step, const char* detail);
+
 // Reporting GPU writes, which every process sharing the surface sees.
 //
 // _IOSurfaceGPUDidWrite: the API has rendered into a copy of the surface's
