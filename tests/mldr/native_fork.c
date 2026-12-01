@@ -1,7 +1,9 @@
 // Host-side test of mldr's native fork callback: a failed fork is reported as a
 // negative errno, the child-side resets run only in the child, and the child never
 // gets a copy of the socket bitmap taken while another thread was changing it.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <pthread.h>
 #include <stddef.h>
