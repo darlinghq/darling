@@ -138,6 +138,20 @@ function(_darling_swift_fat_objects name out_var prefix)
 	set(${out_var} ${fat_objects} PARENT_SCOPE)
 endfunction()
 
+# _darling_swift_write_if_different(<file> <content>)
+#
+# Writes the file only when its content differs, so a re-configure leaves the timestamp alone. Ninja rebuilds
+# whatever depends on a file that is newer than its outputs.
+function(_darling_swift_write_if_different file content)
+	set(current)
+	if (EXISTS "${file}")
+		file(READ "${file}" current)
+	endif()
+	if (NOT EXISTS "${file}" OR NOT current STREQUAL content)
+		file(WRITE "${file}" "${content}")
+	endif()
+endfunction()
+
 # _darling_swift_compile(<name> <out var for the objects>
 #     OBJECT <object path used by the whole-module job> SOURCES <abs paths> COMMON <swiftc flags> MODULE <swiftmodule>
 #     DEPENDS <files> COMMENT <text>)
@@ -161,7 +175,7 @@ function(_darling_swift_compile name out_var)
 		endforeach()
 		list(JOIN entries ",\n  " entries)
 		file(MAKE_DIRECTORY "${object_dir}")
-		file(WRITE "${map}" "{\n  ${entries}\n}\n")
+		_darling_swift_write_if_different("${map}" "{\n  ${entries}\n}\n")
 		add_custom_command(
 			OUTPUT ${objects} "${C_MODULE}"
 			COMMAND "${SWIFT_COMPILER}" -c -no-whole-module-optimization -enable-batch-mode
