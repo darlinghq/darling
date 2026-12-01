@@ -82,8 +82,18 @@ $(error DARLING_COMPONENTS has $(words $(DARLING_COMPONENTS)) entries but \
         PACKAGE_SUFFIXES has $(words $(PACKAGE_SUFFIXES)); they must correspond)
 endif
 
+# darling-webkit is installed out of the same jsc component as darling-jsc, split
+# by path: the component stages JavaScriptCore.framework and, when the webkit
+# component is built, WebKit.framework beside it (WebCore and WebKitLegacy nest
+# inside the latter, as do the three XPC services). So the package exists only
+# when webkit is in the build; without it dh_install would fail on a
+# WebKit.framework that was never staged.
+ifeq ($(findstring webkit,$(DARLING_BUILD_COMPONENTS)),)
+DH_PACKAGES = -Ndarling-webkit
+endif
+
 %:
-	dh $@ --builddirectory=debbuild
+	dh $@ --builddirectory=debbuild $(DH_PACKAGES)
 
 override_dh_auto_configure-indep:
 	mkdir debbuild -p

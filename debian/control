@@ -126,6 +126,14 @@ Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system
 Description: JavaScriptCore for Darling
  JavaScriptCore built for use within Darling
 
+Package: darling-webkit
+Architecture: all
+Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-jsc, darling-gui
+Description: WebKit for Darling
+ WebCore, WebKitLegacy and WebKit, together with the web content, networking
+ and GPU processes, built for use within Darling. Only the 64-bit slices are
+ built, so this is unavailable to 32-bit Darwin binaries.
+
 Package: darling-iosurface
 Architecture: all
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system
