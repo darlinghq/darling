@@ -635,15 +635,18 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	 * category and direction below. Declaring a device class such as Audio/Sink
 	 * here would make the session manager treat the node as something to link
 	 * other streams to, and nothing would ever be connected to it. */
-	props = pw_properties_new(
-		PW_KEY_NODE_NAME, name,
-		PW_KEY_MEDIA_NAME, name,
-		PW_KEY_MEDIA_TYPE, config->media == DARLING_PW_MEDIA_AUDIO ? "Audio" : "Video",
-		PW_KEY_MEDIA_CATEGORY, config->capture ? "Capture" : "Playback",
-		PW_KEY_MEDIA_ROLE, config->role ? config->role : (config->capture ? "capture" : "playback"),
-		NULL);
+	/* pw_properties_new() is variadic and lives in the host libpipewire: on arm64
+	 * Darwin the arguments after the first go on the stack, where the host reads
+	 * registers. A NULL key reads no variadic argument and gives empty properties;
+	 * pw_properties_set() has fixed arguments. */
+	props = pw_properties_new(NULL, NULL);
 	if (!props)
 		goto fail;
+	pw_properties_set(props, PW_KEY_NODE_NAME, name);
+	pw_properties_set(props, PW_KEY_MEDIA_NAME, name);
+	pw_properties_set(props, PW_KEY_MEDIA_TYPE, config->media == DARLING_PW_MEDIA_AUDIO ? "Audio" : "Video");
+	pw_properties_set(props, PW_KEY_MEDIA_CATEGORY, config->capture ? "Capture" : "Playback");
+	pw_properties_set(props, PW_KEY_MEDIA_ROLE, config->role ? config->role : (config->capture ? "capture" : "playback"));
 	/* ScreenCast v6 streams are selected by object serial rather than by the
 	 * node id returned in the request response. */
 	if (config->target_object && config->target_object[0] != '\0')
