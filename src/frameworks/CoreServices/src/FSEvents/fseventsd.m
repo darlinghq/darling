@@ -165,7 +165,7 @@ void setupFANotify(void)
             FAN_EVENT_OK(metadata, len);
             metadata = FAN_EVENT_NEXT(metadata, len))
 		{
-			printf("Event mask: 0x%x\n", metadata->mask);
+			printf("Event mask: 0x%llx\n", (unsigned long long)metadata->mask);
 			struct fanotify_event_info_fid* fid = (struct fanotify_event_info_fid *) (metadata + 1);
 			if (fid->hdr.info_type == FAN_EVENT_INFO_TYPE_FID)
 			{

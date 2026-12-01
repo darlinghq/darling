@@ -170,7 +170,7 @@ int main (int argc, const char * argv[])
 		err = AudioFileGetProperty(afid, kAudioFilePropertyPacketTableInfo, &propertySize, &pti);
 		if (err == noErr) {
 			totalFrames = pti.mNumberValidFrames;
-			printf("audio %qd valid frames + %ld priming + %ld remainder = %qd\n", pti.mNumberValidFrames, pti.mPrimingFrames, pti.mRemainderFrames, pti.mNumberValidFrames + pti.mPrimingFrames + pti.mRemainderFrames);
+			printf("audio %qd valid frames + %d priming + %d remainder = %qd\n", pti.mNumberValidFrames, (int)pti.mPrimingFrames, (int)pti.mRemainderFrames, pti.mNumberValidFrames + pti.mPrimingFrames + pti.mRemainderFrames);
 		}
 		
 		if (totalFrames != 0)
@@ -182,7 +182,7 @@ int main (int argc, const char * argv[])
 		if (err) {
 			fprintf(stderr, "AudioFileGetProperty kAudioFilePropertyMaximumPacketSize failed for '%s'\n", argv[i]);
 		} else {
-			printf("maximum packet size: %lu\n", maxPacketSize);
+			printf("maximum packet size: %u\n", (unsigned int)maxPacketSize);
 		}
 		
 		UInt64 dataOffset;

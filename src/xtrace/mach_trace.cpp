@@ -493,7 +493,7 @@ static void print_mach_msg(xtrace::String* log, const mach_msg_header_t* msg, ma
 		}
 	}
 
-	log->append_format(", %lu bytes of inline data", size - ((const char*) ptr - (const char*) msg));
+	log->append_format(", %lu bytes of inline data", (unsigned long)(size - ((const char*) ptr - (const char*) msg)));
 	xtrace_log("%s\n", log->c_str());
 	log->clear();
 }

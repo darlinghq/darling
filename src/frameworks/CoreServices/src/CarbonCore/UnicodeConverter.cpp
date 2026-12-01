@@ -19,9 +19,9 @@ OSStatus CreateUnicodeToTextInfo(ConstUnicodeMappingPtr iUnicodeMapping, Unicode
     printf("STUB %s\n", __PRETTY_FUNCTION__);
 
     printf("Encoding: %02x, other encoding: %02x, version: %02x\n",
-            iUnicodeMapping->unicodeEncoding,
-            iUnicodeMapping->otherEncoding,
-            iUnicodeMapping->mappingVersion);
+            (unsigned int)iUnicodeMapping->unicodeEncoding,
+            (unsigned int)iUnicodeMapping->otherEncoding,
+            (int)iUnicodeMapping->mappingVersion);
 
     return 0;
 }

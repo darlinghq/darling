@@ -137,7 +137,7 @@ void	CAAudioFileConverter::GenerateOutputFileName(const char *inputFilePath,
 		// If bit depth changed:
 		//	3. olddir + oldname + "-bit" + newext
 		if (inputFormat.mBitsPerChannel != outputFormat.mBitsPerChannel) {
-			sprintf(outName, "%s/%s-%ldbit.%s", inputDir, inputBasename, outputFormat.mBitsPerChannel, outputExt);
+			sprintf(outName, "%s/%s-%ubit.%s", inputDir, inputBasename, (unsigned int)outputFormat.mBitsPerChannel, outputExt);
 #if TARGET_OS_MAC	
 			if (lstat(outName, &sb)) return;
 #else
@@ -362,21 +362,21 @@ void	CAAudioFileConverter::ConvertFile(const ConversionParameters &_params)
 			// set the bitrate
 			if (mParams.output.bitRate != -1) {
 				if (mParams.flags & kOpt_Verbose)
-					printf("bitrate = %ld\n", mParams.output.bitRate);
+					printf("bitrate = %d\n", (int)mParams.output.bitRate);
 				mDestFile.SetConverterProperty(kAudioConverterEncodeBitRate, sizeof(UInt32), &mParams.output.bitRate);
 			}
 
 			// set the codec quality
 			if (mParams.output.codecQuality != -1) {
 				if (mParams.flags & kOpt_Verbose)
-					printf("codec quality = %ld\n", mParams.output.codecQuality);
+					printf("codec quality = %d\n", (int)mParams.output.codecQuality);
 				mDestFile.SetConverterProperty(kAudioConverterCodecQuality, sizeof(UInt32), &mParams.output.codecQuality);
 			}
 
 			// set the bitrate strategy -- called bitrate format in the codecs since it had already shipped
 			if (mParams.output.strategy != -1) {
 				if (mParams.flags & kOpt_Verbose)
-					printf("strategy = %ld\n", mParams.output.strategy);
+					printf("strategy = %d\n", (int)mParams.output.strategy);
 				mDestFile.SetConverterProperty(kAudioCodecBitRateFormat, sizeof(UInt32), &mParams.output.strategy);
 			}
 		}
@@ -384,7 +384,7 @@ void	CAAudioFileConverter::ConvertFile(const ConversionParameters &_params)
 		if (mParams.output.srcQuality != -1) {
 			if (srcFormat.mSampleRate != 0. && destFormat.mSampleRate != 0. && srcFormat.mSampleRate != destFormat.mSampleRate) {
 				if (mParams.flags & kOpt_Verbose)
-					printf("SRC quality = %ld\n", mParams.output.srcQuality);
+					printf("SRC quality = %d\n", (int)mParams.output.srcQuality);
 				if (encoding)
 					mDestFile.SetConverterProperty(kAudioConverterSampleRateConverterQuality, sizeof(UInt32), &mParams.output.srcQuality);
 				else

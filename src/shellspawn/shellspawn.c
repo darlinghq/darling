@@ -331,7 +331,7 @@ void spawnShell(int fd)
 				}
 				if (cmptr->cmsg_len != CMSG_LEN(sizeof(int) * 3))
 				{
-					if (DBG) printf("bad cmsg_len: %d\n", cmptr->cmsg_len);
+					if (DBG) printf("bad cmsg_len: %zu\n", (size_t)cmptr->cmsg_len);
 					goto err;
 				}
 
