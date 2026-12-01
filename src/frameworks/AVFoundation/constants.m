@@ -27,9 +27,8 @@ NSString *const AVAssetExportPresetLowQuality = @"AVAssetExportPresetLowQuality"
 // name, as for the three presets above (black-box observation).
 // Test: tests/src/avfoundation_constants.m
 NSString *const AVAssetExportPresetAppleM4A = @"AVAssetExportPresetAppleM4A";
-// GUESS: the documentation gives no string value for this preset and it was not probed on macOS itself; the value is
-// the symbol name, as for AVAssetExportPresetAppleM4A and the three quality presets above. DEVONthink's capture plugin
-// binds the symbol, so without it the plugin does not load.
+// The documentation gives no string value for this preset; macOS 26.7.3 and 10.14.4 report the symbol name, as for
+// AVAssetExportPresetAppleM4A and the three quality presets above (black-box observation).
 // Test: tests/src/avfoundation_constants.m
 NSString *const AVAssetExportPresetAppleM4V720pHD = @"AVAssetExportPresetAppleM4V720pHD";
 NSString *const AVCaptureDeviceWasConnectedNotification = @"AVCaptureDeviceWasConnectedNotification";

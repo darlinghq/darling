@@ -1,7 +1,7 @@
 // CFLAGS: -framework Foundation -framework AVFoundation
 // Copyright (C) 2026 Darling developers
 //
-// AVAssetExportPresetAppleM4A, AVAssetExportPresetAppleM4V720pHD (value by analogy, GUESS) and AVMetadataKeySpaceCommon are exported NSString constants. The
+// AVAssetExportPresetAppleM4A, AVAssetExportPresetAppleM4V720pHD and AVMetadataKeySpaceCommon are exported NSString constants. The
 // documentation gives no string values, so this test pins the values macOS 26.7.3 and 10.14.4
 // report (black-box observation: the preset's symbol name and the four-character code "comn"),
 // and checks that each constant is a non-empty NSString that differs from its documented siblings
