@@ -36,6 +36,7 @@
 #import <UserNotifications/_UNNotificationServiceExtensionRemoteXPCInterface.h>
 #import <UserNotifications/_UNNotificationServiceExtensionXPCInterface.h>
 #import <UserNotifications/UNLocalizedStringFactory.h>
+#import <UserNotifications/NSString+UserNotifications.h>
 #import <UserNotifications/UNNotificationTrigger.h>
 #import <UserNotifications/UNCalendarNotificationTrigger.h>
 #import <UserNotifications/UNLegacyNotificationTrigger.h>

@@ -24,6 +24,7 @@ add_framework(UserNotifications
 	SOURCES
 		src/UserNotifications.m
 		src/UNLocalizedStringFactory.m
+		src/NSString+UserNotifications.m
 		src/UNNotificationTrigger.m
 		src/UNCalendarNotificationTrigger.m
 		src/UNLegacyNotificationTrigger.m
