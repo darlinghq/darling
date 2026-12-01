@@ -1,7 +1,9 @@
 // Copyright (C) 2026 fr4nck
 //
-// LoadResource leaves the data of a resource handle in place, fills a handle emptied with EmptyHandle again, and sets
-// ResError to resNotFound for a handle that is not a resource handle (never a resource, or detached).
+// LoadResource leaves the data of a resource handle in place, fills a handle again that is empty (emptied with
+// EmptyHandle, or handed out empty by GetResource after SetResLoad(false)), and sets ResError to resNotFound for a handle
+// that is not a resource handle (never a resource, detached, or NULL). The expected results of every check were also
+// read on macOS 26.7.3 and 10.14.4 (black-box observation of the same calls).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <string.h>
@@ -86,9 +88,9 @@ static int dataIs(Handle h, const char* expected)
 
 int main(void)
 {
-	static const struct Res res[] = { { "AAAA", 128, "one", "a128" } };
+	static const struct Res res[] = { { "AAAA", 128, "one", "a128" }, { "AAAA", 129, NULL, "" }, { "BBBB", 5, NULL, "b5xx" } };
 	unsigned char file[1024];
-	size_t len = resourceFile(file, res, 1);
+	size_t len = resourceFile(file, res, 3);
 	char path[] = "/tmp/carboncore_load_resource.XXXXXX";
 	int fd = mkstemp(path);
 
@@ -126,6 +128,44 @@ int main(void)
 	LoadResource(h);
 	CHECK(ResError() == noErr);
 	CHECK(dataIs(h, "a128"));
+
+	// Changes the caller did not report with ChangedResource are dropped when the handle is emptied and loaded again
+	SetHandleSize(h, 2);
+	memcpy(*h, "zz", 2);
+	EmptyHandle(h);
+	LoadResource(h);
+	CHECK(ResError() == noErr);
+	CHECK(dataIs(h, "a128"));
+
+	// A NULL handle is not a resource handle
+	LoadResource(NULL);
+	CHECK(ResError() == resNotFound);
+
+	// A zero-length resource is filled with a non-NULL, empty block
+	Handle zero = GetResource('AAAA', 129);
+
+	CHECK(zero != NULL && *zero != NULL && GetHandleSize(zero) == 0);
+	EmptyHandle(zero);
+	CHECK(*zero == NULL);
+	LoadResource(zero);
+	CHECK(ResError() == noErr);
+	CHECK(*zero != NULL && GetHandleSize(zero) == 0);
+
+	// With SetResLoad(false) the handle comes back empty (size 0, no error); LoadResource reads it
+	SetResLoad(false);
+	Handle lazy = GetResource('BBBB', 5);
+	SetResLoad(true);
+	CHECK(lazy != NULL);
+	CHECK(ResError() == noErr);
+	CHECK(lazy != NULL && *lazy == NULL && GetHandleSize(lazy) == 0);
+	LoadResource(lazy);
+	CHECK(ResError() == noErr);
+	CHECK(dataIs(lazy, "b5xx"));
+
+	// ... and so does a Get...Resource with loading on
+	EmptyHandle(lazy);
+	CHECK(GetResource('BBBB', 5) == lazy);
+	CHECK(dataIs(lazy, "b5xx"));
 
 	// A detached resource is no longer a resource handle
 	DetachResource(h);

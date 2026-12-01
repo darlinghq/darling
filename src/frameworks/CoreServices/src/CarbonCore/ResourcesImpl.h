@@ -49,6 +49,8 @@ public:
 		~ResourceData();
 
 		Handle getHandle();
+		// Fills the handle again if it was emptied (EmptyHandle) or made empty by SetResLoad(false)
+		void load();
 		void releaseHandle(bool freeMemory);
 		void dataChanged();
 private:

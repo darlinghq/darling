@@ -903,8 +903,9 @@ void UpdateResFile(ResFileRefNum refNum)
 	it->second->save();
 }
 
-// A resource handle holds its data from the moment getHandle() makes it, so the only thing left to load is a handle
-// the caller emptied with EmptyHandle(); that one is refilled from the backing copy.
+// Reads the resource into its handle when the handle is empty: after SetResLoad(false) made the handle, or after the caller
+// emptied it with EmptyHandle(). A handle that already holds its data is left alone. ResError() is noErr for a resource
+// handle and resNotFound for any other handle (never a resource, detached, or NULL).
 void LoadResource(Handle res)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
@@ -913,11 +914,7 @@ void LoadResource(Handle res)
 	if (!rd)
 		return; // g_lastError is resNotFound
 
-	if (!*res && !rd->dataBacking.empty())
-	{
-		SetHandleSize(res, rd->dataBacking.size());
-		memcpy(*res, rd->dataBacking.data(), rd->dataBacking.size());
-	}
+	rd->load();
 	g_lastError = noErr;
 }
 
