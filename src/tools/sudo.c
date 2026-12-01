@@ -24,6 +24,8 @@
 #include <sys/types.h>
 #include <errno.h>
 #include <limits.h>
+#include <sys/param.h>
+#include <sys/stat.h>
 #include <paths.h>
 
 struct sudo_request
@@ -73,11 +75,89 @@ static int apply_env_assignments(char **env_assignments)
 	return 0;
 }
 
-static int print_command_listing(const char *program_name, char **command_argv,
-	char *lookup_path)
+static int is_executable_file(const char *path)
 {
-	char *path_entry = lookup_path, *command_path = NULL;
-	int i, len;
+	struct stat status;
+
+	/* Directories can pass access(X_OK), but cannot be listed as commands. */
+	return stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
+		access(path, X_OK) == 0;
+}
+
+/*
+ * Find an accessible command path for listing. PATH component handling
+ * follows Darling libc's execvPe().
+ *
+ * TODO: Move PATH iteration and candidate construction into a shared Darling
+ * libc component used by execvPe() and sudo -l. Keep access checks here and
+ * execution/error handling in execvPe().
+ * Reference:
+ * https://github.com/darlinghq/darling-Libc/blob/9f761b94f48513692bb0dd7c30b948ceb7bd6843/gen/FreeBSD/exec.c
+ *
+ * Returns 0 when resolved, 1 when not found, and -1 on allocation failure.
+ */
+static int find_command_path(const char *command, const char *lookup_path,
+	char *resolved_path, size_t resolved_path_size)
+{
+	char *path_copy, *path_entry, *directory;
+	size_t command_len;
+
+	if (!command[0])
+		return 1;
+
+	command_len = strlen(command);
+	if (strchr(command, '/'))
+	{
+		if (command_len >= resolved_path_size)
+			return 1;
+		memcpy(resolved_path, command, command_len + 1);
+		return is_executable_file(resolved_path) ? 0 : 1;
+	}
+
+	path_copy = strdup(lookup_path);
+	if (!path_copy)
+		return -1;
+
+	path_entry = path_copy;
+	while ((directory = strsep(&path_entry, ":")) != NULL)
+	{
+		size_t directory_len, prefix_len;
+		int add_slash;
+
+		/* Match execvPe(): an empty component means the current directory. */
+		if (!directory[0])
+			directory = ".";
+		directory_len = strlen(directory);
+		add_slash = directory[directory_len - 1] != '/';
+
+		if (directory_len >= resolved_path_size ||
+			(add_slash && directory_len == resolved_path_size - 1))
+			continue;
+		prefix_len = directory_len + add_slash;
+		if (command_len >= resolved_path_size - prefix_len)
+			continue;
+
+		memcpy(resolved_path, directory, directory_len);
+		if (add_slash)
+			resolved_path[directory_len] = '/';
+		memcpy(resolved_path + prefix_len, command, command_len + 1);
+
+		if (is_executable_file(resolved_path))
+		{
+			free(path_copy);
+			return 0;
+		}
+	}
+
+	free(path_copy);
+	return 1;
+}
+
+static int print_command_listing(const char *program_name, char **command_argv,
+	const char *lookup_path)
+{
+	char command_path[MAXPATHLEN];
+	int result, i;
 
 	if (!command_argv[0])
 	{
@@ -85,36 +165,24 @@ static int print_command_listing(const char *program_name, char **command_argv,
 		return EXIT_SUCCESS;
 	}
 
-	/* Print full path to command, then args if present. */
-	len = strlen(lookup_path);
-	for (i = 0; i < len; i++)
+	/* Resolve the command without modifying the saved lookup PATH. */
+	result = find_command_path(command_argv[0], lookup_path,
+		command_path, sizeof(command_path));
+	if (result < 0)
 	{
-		if (lookup_path[i] == ':' || lookup_path[i] == '\0')
-		{
-			lookup_path[i] = '\0';
-			command_path = malloc(strlen(command_argv[0])+strlen(path_entry)+2);
-			strcpy(command_path, path_entry);
-			command_path[strlen(path_entry)] = '/';
-			strcpy(command_path+strlen(path_entry)+1, command_argv[0]);
-			if (access(command_path, X_OK) == 0)
-				break;
-			free(command_path);
-			command_path = NULL;
-			path_entry = lookup_path+i+1;
-		}
+		perror("Resolving sudo command failed");
+		return EXIT_FAILURE;
 	}
-	if (!command_path)
+	if (result > 0)
 	{
 		fprintf(stderr, "%s: %s: command not found\n", program_name, command_argv[0]);
 		return EXIT_FAILURE;
 	}
+
 	printf("%s", command_path);
 	for (i = 1; command_argv[i]; i++)
-	{
 		printf(" %s", command_argv[i]);
-	}
 	putchar('\n');
-	free(command_path);
 	return EXIT_SUCCESS;
 }
 
