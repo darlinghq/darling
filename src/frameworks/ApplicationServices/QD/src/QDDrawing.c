@@ -963,9 +963,11 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 				case kAddOver: c.red = (UInt16) (c.red + o.red); c.green = (UInt16) (c.green + o.green); c.blue = (UInt16) (c.blue + o.blue); break;
 			}
 			if (weight < 255) {
-				c.red = (UInt16) (((unsigned) o.red * (255 - weight) + (unsigned) c.red * weight) / 255);
-				c.green = (UInt16) (((unsigned) o.green * (255 - weight) + (unsigned) c.green * weight) / 255);
-				c.blue = (UInt16) (((unsigned) o.blue * (255 - weight) + (unsigned) c.blue * weight) / 255);
+				// The blend is made on the top 8 bits of each channel and rounds down (observed black-box, see
+				// tests/src/qd_copymask_portpix.c)
+				c.red = widen8((uint8_t) (((o.red >> 8) * (255 - weight) + (c.red >> 8) * weight) / 255));
+				c.green = widen8((uint8_t) (((o.green >> 8) * (255 - weight) + (c.green >> 8) * weight) / 255));
+				c.blue = widen8((uint8_t) (((o.blue >> 8) * (255 - weight) + (c.blue >> 8) * weight) / 255));
 			}
 			surf_put(d, dx, dy, c);
 		}

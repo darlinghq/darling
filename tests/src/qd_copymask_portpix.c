@@ -36,6 +36,8 @@ void SectRegionWithPortVisibleRegion(CGrafPtr, RgnHandle);
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
+#define CHECK_PIXEL(actual, expected) do { unsigned long a_ = (actual), e_ = (expected); if (a_ != e_) { printf("FAIL line %d: pixel %08lx, expected %08lx\n", __LINE__, a_, e_); g_failures++; } } while (0)
+
 static unsigned char *base_of(GWorldPtr g) { return (unsigned char *) GetPixBaseAddr(GetGWorldPixMap(g)); }
 static long rb_of(GWorldPtr g) { return GetPixRowBytes(GetGWorldPixMap(g)); }
 static void put(GWorldPtr g, int x, int y, int r, int gg, int b)
@@ -193,9 +195,9 @@ int main(void)
 	fill(dst, 100, 100, 100);
 	CopyDeepMask(bits_of(src), (const BitMap *) &pmg, bits_of(dst), &all, &all, &all, srcCopy, NULL);
 	CHECK(get(dst, 0, 0) == argb(100, 100, 100));
-	CHECK(get(dst, 1, 0) == 0xff534985UL);
-	CHECK(get(dst, 2, 3) == 0xff5d7ea6UL);
-	CHECK(get(dst, 3, 2) == 0xff8264c8UL);
+	CHECK_PIXEL(get(dst, 1, 0), 0xff534985UL);
+	CHECK_PIXEL(get(dst, 2, 3), 0xff5d7ea6UL);
+	CHECK_PIXEL(get(dst, 3, 2), 0xff8264c8UL);
 	// with a mask of one bit it is CopyMask; the region limits it, in destination coordinates
 	fill(dst, 100, 100, 100);
 	CopyDeepMask(bits_of(src), &mask, bits_of(dst), &all, &all, &all, srcCopy, NULL);
