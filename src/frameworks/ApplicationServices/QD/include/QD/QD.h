@@ -118,11 +118,14 @@ typedef struct OpaqueGrafPtr* GrafPtr;
 typedef GrafPtr CGrafPtr;
 typedef CGrafPtr GWorldPtr;
 
+// A bitmap is 14 bytes (68K alignment), as the color icon and the picture structures that contain it expect
+#pragma pack(push, 2)
 struct BitMap {
   Ptr baseAddr;
   short rowBytes;
   Rect bounds;
 };
+#pragma pack(pop)
 typedef struct BitMap BitMap;
 typedef BitMap* BitMapPtr;
 
