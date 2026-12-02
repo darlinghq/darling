@@ -547,6 +547,15 @@ void SetPortPix(PixMapHandle pm);
 GWorldFlags UpdateGWorld(GWorldPtr *offscreenGWorld, short pixelDepth, const Rect *boundsRect, CTabHandle cTable,
 	GDHandle aGDevice, GWorldFlags flags);
 
+/* Run-length coding, bit images, pixel maps (32-bit only) */
+void PackBits(Ptr *srcPtr, Ptr *dstPtr, short srcBytes);
+void UnpackBits(Ptr *srcPtr, Ptr *dstPtr, short dstBytes);
+Ptr GetMaskTable(void);
+void SeedFill(const void *srcPtr, void *dstPtr, short srcRow, short dstRow, short height, short words, short seedH, short seedV);
+void CalcMask(const void *srcPtr, void *dstPtr, short srcRow, short dstRow, short height, short words);
+void CopyPixMap(PixMapHandle srcPM, PixMapHandle dstPM);
+void SetPortBits(const BitMap *bm);
+
 /* Pictures */
 PicHandle GetPicture(short pictureID);
 void DrawPicture(PicHandle myPicture, const Rect *dstRect);

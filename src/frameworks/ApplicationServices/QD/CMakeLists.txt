@@ -33,6 +33,7 @@ add_framework(QD
     	src/QDDrawing.c
     	src/QDBridge.c
     	src/QDText.c
+    	src/QDUtils.c
 
     DEPENDENCIES
 	CarbonCore
