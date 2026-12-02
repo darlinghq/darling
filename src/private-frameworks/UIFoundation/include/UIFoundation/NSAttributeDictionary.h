@@ -19,8 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
-// GUESS (no public source): the selectors are named by "unrecognized selector" exceptions in Stickies, Terminal, Audio MIDI
-// Setup and Digital Color Meter; semantics are a shared empty instance and a +1 copy, behind the NSDictionary contract.
+// The two class methods are not public API; their semantics (a shared empty instance, and a +1 copy of the given
+// dictionary) were established by black-box observation of the system class, see NSAttributeDictionary.m.
 // The storage is declared here, not in the @implementation: the i386 slice uses the fragile ABI.
 @interface NSAttributeDictionary : NSDictionary {
 @private

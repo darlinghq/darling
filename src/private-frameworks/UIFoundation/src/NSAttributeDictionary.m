@@ -22,17 +22,24 @@
 
 @implementation NSAttributeDictionary
 
+// QUIRK: +newWithDictionary: of nil or of an empty dictionary answers the shared empty instance, retained, and not a new
+// object. Not documented. Evidence: black-box observation on macOS 26.7.3 and 10.14.4 (tier 2): the pointers returned by
+// +emptyAttributeDictionary, +newWithDictionary:nil and +newWithDictionary:@{} (also an empty NSMutableDictionary) are
+// identical. Test: tests/src/uifoundation_attribute_dictionary.m ("QUIRK" cases).
 + (id)emptyAttributeDictionary
 {
     static NSAttributeDictionary *empty;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ empty = [self newWithDictionary:nil]; });
+    dispatch_once(&once, ^{ empty = [[self alloc] initWithDictionary:@{}]; });
     return empty;
 }
 
 + (id)newWithDictionary:(NSDictionary *)dictionary
 {
-    return [[self alloc] initWithDictionary:dictionary ?: @{}];
+    if ([dictionary count] == 0) {
+        return [[self emptyAttributeDictionary] retain];
+    }
+    return [[self alloc] initWithDictionary:dictionary];
 }
 
 // The NSDictionary primitive that -initWithDictionary:, +dictionaryWithObject:forKey: and keyed decoding all funnel into.

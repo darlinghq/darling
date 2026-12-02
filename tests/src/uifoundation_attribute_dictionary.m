@@ -1,7 +1,7 @@
 // UIFoundation's NSAttributeDictionary must answer the two class methods that frameworks outside UIFoundation send it
 // (+emptyAttributeDictionary, +newWithDictionary:) and behave as an NSDictionary, including the primitive initializer.
-// Before this test, both class methods were "unrecognized selector" exceptions (Stickies, Terminal, Audio MIDI Setup,
-// Digital Color Meter on the dyld-cache stage).
+// Before this test, both class methods were "unrecognized selector" exceptions. The expectations marked QUIRK are
+// undocumented behaviour of the system class, observed black-box on macOS 26.7.3 and 10.14.4.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -49,7 +49,21 @@ int main(void)
         [isolated release];
         NSDictionary *none = [c performSelector:@selector(newWithDictionary:) withObject:nil];
         expect([none count] == 0, "newWithDictionary:nil gives an empty dictionary");
+        // QUIRK: nil, an empty dictionary and an empty mutable dictionary all answer the shared empty instance.
+        expect(none == empty, "QUIRK: newWithDictionary:nil is the shared empty instance");
         [none release];
+        NSDictionary *noneLiteral = [c performSelector:@selector(newWithDictionary:) withObject:@{}];
+        expect(noneLiteral == empty, "QUIRK: newWithDictionary:@{} is the shared empty instance");
+        [noneLiteral release];
+        NSDictionary *noneMutable = [c performSelector:@selector(newWithDictionary:) withObject:[NSMutableDictionary dictionary]];
+        expect(noneMutable == empty, "QUIRK: an empty mutable dictionary gives the shared empty instance");
+        [noneMutable release];
+        NSDictionary *forCopy = [c performSelector:@selector(newWithDictionary:) withObject:source];
+        NSMutableDictionary *mc = [forCopy mutableCopy];
+        [mc setObject:@"x" forKey:@"later"];
+        expect([mc count] == 3, "mutableCopy of the instance is a mutable dictionary");
+        [mc release];
+        [forCopy release];
 
         // The NSDictionary primitive -initWithObjects:forKeys:count: must exist: these three paths funnel into it.
         NSDictionary *viaInit = [[c alloc] initWithDictionary:source];
