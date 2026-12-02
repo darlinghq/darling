@@ -56,19 +56,20 @@ int main(void)
         CHECK([alert.title isEqualToString:@"A"]);
         alert.message = nil; CHECK(alert.message == nil);
 
-        // Rung 6: a nil action raises and leaves the list unchanged.
+        // A nil action raises and leaves the list unchanged.
         BOOL raised = NO;
         @try { [alert addAction:nil]; }
         @catch (NSException *e) { raised = [e.name isEqualToString:NSInvalidArgumentException]; }
         CHECK(raised && alert.actions.count == 3);
 
-        // A plain alloc/init controller keeps added actions and never returns a nil list (rung 6).
+        // A plain alloc/init controller keeps added actions and never returns a nil list.
         UIAlertController *plain = [[controllerClass alloc] init];
         CHECK(plain.actions != nil && plain.actions.count == 0);
+        CHECK(plain.preferredStyle == UIAlertControllerStyleAlert);   // observed on macOS 26.7.3 (Mac Catalyst)
         [plain addAction:ok];
         CHECK([plain.actions isEqualToArray:@[ok]]);
 
-        // The returned array is a snapshot (rung 6).
+        // The returned array is a snapshot.
         NSArray *snapshot = alert.actions;
         [alert addAction:[actionClass actionWithTitle:@"More" style:UIAlertActionStyleDefault handler:nil]];
         CHECK(snapshot.count == 3 && alert.actions.count == 4);

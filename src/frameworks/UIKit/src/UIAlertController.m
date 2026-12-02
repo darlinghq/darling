@@ -14,8 +14,8 @@
 
 @implementation UIAlertAction
 
-// Rung 3 (init(title:style:handler:) page): returns a new action with the given title, style and
-// handler. Rung 6: a nil title and a nil handler are accepted and the title is copied.
+// Returns a new action with the given title, style and handler. A nil title and a nil handler are
+// accepted and the title is copied.
 + (instancetype)actionWithTitle:(NSString *)title style:(UIAlertActionStyle)style
                         handler:(void (^)(UIAlertAction *))handler
 {
@@ -33,8 +33,7 @@
 
 @implementation UIAlertController
 
-// Rung 3 (init(title:message:preferredstyle:) page): returns a controller with the given title,
-// message and style. Rung 6: nil title or message is accepted.
+// Returns a controller with the given title, message and style. A nil title or message is accepted.
 + (instancetype)alertControllerWithTitle:(NSString *)title message:(NSString *)message
                           preferredStyle:(UIAlertControllerStyle)preferredStyle
 {
@@ -45,13 +44,15 @@
 	return controller;
 }
 
-// Rung 6: a plain alloc/init is legal and has no title or message, so the action list must
-// exist for it too; preferredStyle is then the zero value.
+// A plain alloc/init is legal and has no title or message, so the action list must exist for it
+// too.  The style of such a controller is Alert (observed on macOS 26.7.3 under Mac Catalyst).
 - (instancetype)init
 {
 	self = [super init];
-	if (self != nil)
+	if (self != nil) {
 		_uiActions = [[NSMutableArray alloc] init];
+		_uiPreferredStyle = UIAlertControllerStyleAlert;
+	}
 	return self;
 }
 
@@ -59,8 +60,8 @@
 - (void)setMessage:(NSString *)message { _uiMessage = [message copy]; }
 - (UIAlertControllerStyle)preferredStyle { return _uiPreferredStyle; }
 
-// Rung 3 (addaction and actions pages): actions keep the order in which they were added.
-// Rung 6: nil raises NSInvalidArgumentException, and actions is a copy.
+// Actions keep the order in which they were added.  A nil action raises
+// NSInvalidArgumentException (as on macOS 26.7.3 under Mac Catalyst), and actions is a copy.
 - (void)addAction:(UIAlertAction *)action
 {
 	if (action == nil)

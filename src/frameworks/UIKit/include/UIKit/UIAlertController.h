@@ -14,9 +14,8 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSString.h>
 
-// Rung 2: the numeric values (Default/Cancel/Destructive = 0/1/2, ActionSheet = 0, Alert = 1)
-// are those in the MIT-licensed WinObjC headers UIAlertAction.h and UIAlertController.h.
-// Apple's documentation pages name the constants without values.
+// The numeric values (Default/Cancel/Destructive = 0/1/2, ActionSheet = 0, Alert = 1) are the ones in
+// the public UIKit headers, and match what a Mac Catalyst process on macOS 26.7.3 reports.
 typedef NS_ENUM(NSInteger, UIAlertActionStyle) {
     UIAlertActionStyleDefault = 0,
     UIAlertActionStyleCancel,
@@ -40,7 +39,6 @@ NS_ASSUME_NONNULL_BEGIN
 }
 + (instancetype)actionWithTitle:(nullable NSString *)title style:(UIAlertActionStyle)style
                         handler:(void (^_Nullable)(UIAlertAction *action))handler;
-// Readonly is not stated on the pages that could be fetched (rung 6).
 @property(nonatomic, readonly, nullable) NSString *title;
 @property(nonatomic, readonly) UIAlertActionStyle style;
 @end
