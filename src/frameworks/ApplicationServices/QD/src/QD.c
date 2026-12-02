@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CGDirectDisplay.h>
+#include <CoreGraphics/CGSCursor.h>
 
 static int verbose = 0;
 
@@ -52,14 +53,17 @@ void ShowCursor(void)
 }
 
 // Resets the hide level to zero, so the cursor is visible again however many HideCursor calls
-// were outstanding. Only the visibility is reset: no layer below AppKit can set the cursor shape.
+// were outstanding, and makes the cursor the arrow again.
 void InitCursor(void)
 {
+    CGSCursorSetCurrent(NULL);
     int level = __atomic_exchange_n(&gCursorHideLevel, 0, __ATOMIC_SEQ_CST);
     for (; level > 0; level--)
         CGDisplayShowCursor(CGMainDisplayID());
 }
 
+#ifdef __LP64__
+// QuickDraw's devices are 32-bit only; QDDevices.c has the real ones.
 static uint32_t gFakeScreenDevice;
 
 GDHandle DMGetFirstScreenDevice(Boolean a)
@@ -85,6 +89,7 @@ CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle a)
     if (verbose) puts("STUB: QDGetCGDirectDisplayID called");
 	return (CGDirectDisplayID)a;
 }
+#endif
 
 // The Font Manager's font numbers and the ATS font references are the same numbers: the fonts are those of ATS (the font
 // registry of ATSFonts.c), which Font Manager calls refer to.
