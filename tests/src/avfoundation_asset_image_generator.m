@@ -302,23 +302,35 @@ int main(void)
 				CGImageRelease(image);
 			}
 		}
+		// Black-box observation of macOS 26.7.3 and 27.0.1: a composition answers the time it is asked for, with the frame of
+		// that time (the one at the end of the piece is the piece's last frame) and the requested time as the actual time.
 		CMTime pieceEnd = CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(16, kFps)), pieceActual = kCMTimeInvalid;
-		CGImageRef last = [pieceGenerator copyCGImageAtTime:pieceEnd actualTime:&pieceActual error:NULL]; // the end itself: the last frame
-		CHECK(last != NULL && CMTimeCompare(pieceActual, CMTimeSubtract(pieceEnd, CMTimeMake(1, kFps))) == 0);
+		CGImageRef last = [pieceGenerator copyCGImageAtTime:pieceEnd actualTime:&pieceActual error:NULL];
+		CHECK(last != NULL && CMTimeCompare(pieceActual, pieceEnd) == 0);
 		if (last != NULL) {
 			CHECK(abs(redAtCenter(last) - 190) <= 12); // the file's frame 19, not 20
 			CGImageRelease(last);
 		}
-		NSError *pastError = nil;
-		CGImageRef past = [pieceGenerator copyCGImageAtTime:CMTimeMake(9, 1) actualTime:NULL error:&pastError];
-		CHECK(past == NULL && [pastError code] == -11832);
-		// Loose tolerances take the keyframe inside the piece, though the one outside it is as near.
+		// Where the piece shows nothing (before it, after it) the image is black, at the track's size, and there is no error.
+		const CMTime blackTimes[] = { kCMTimeZero, CMTimeMake(1, 1), CMTimeMake(9, 1) };
+		for (size_t k = 0; k < sizeof(blackTimes) / sizeof(blackTimes[0]); k++) {
+			NSError *blackError = nil;
+			CMTime blackActual = kCMTimeInvalid;
+			CGImageRef black = [pieceGenerator copyCGImageAtTime:blackTimes[k] actualTime:&blackActual error:&blackError];
+			CHECK(black != NULL && blackError == nil && CMTimeCompare(blackActual, blackTimes[k]) == 0);
+			if (black != NULL) {
+				CHECK(CGImageGetWidth(black) == kWidth && CGImageGetHeight(black) == kHeight && redAtCenter(black) == 0);
+				CGImageRelease(black);
+			}
+		}
+		// Loose tolerances do not pick a keyframe for a composition: the frame of the time is made, at the time.
 		pieceGenerator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
 		pieceGenerator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
-		CGImageRef loose = [pieceGenerator copyCGImageAtTime:CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(1, kFps)) actualTime:&pieceActual error:NULL];
-		CHECK(loose != NULL && CMTimeCompare(pieceActual, CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(8, kFps))) == 0);
+		CMTime looseTime = CMTimeAdd(CMTimeMake(2, 1), CMTimeMake(1, kFps));
+		CGImageRef loose = [pieceGenerator copyCGImageAtTime:looseTime actualTime:&pieceActual error:NULL];
+		CHECK(loose != NULL && CMTimeCompare(pieceActual, looseTime) == 0);
 		if (loose != NULL) {
-			CHECK(abs(redAtCenter(loose) - 120) <= 12);
+			CHECK(abs(redAtCenter(loose) - 50) <= 12); // the file's frame 5
 			CGImageRelease(loose);
 		}
 		// The asynchronous path reports the composition's times.
@@ -334,7 +346,8 @@ int main(void)
 		CHECK(dispatch_semaphore_wait(pieceDone, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) == 0);
 		CHECK(asyncResult == AVAssetImageGeneratorSucceeded && CMTIME_IS_VALID(asyncActual) && CMTimeGetSeconds(asyncActual) >= 2.0 - 1e-9);
 
-		// Two pieces of the file are not one picture of the file: an error, not a wrong frame.
+		// Two pieces of the file are not one picture of the file: an error, not a wrong frame. (macOS makes the image; this is
+		// a limit of this implementation, not a behaviour to rely on.)
 		AVMutableComposition *two = [AVMutableComposition composition];
 		AVMutableCompositionTrack *twoTrack = [two addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
 		CHECK([twoTrack insertTimeRange:CMTimeRangeMake(kCMTimeZero, CMTimeMake(6, kFps)) ofTrack:fileTrack atTime:kCMTimeZero error:NULL]);

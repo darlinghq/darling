@@ -260,6 +260,33 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	return result;
 }
 
+// QUIRK: a composition shows black where its video track shows nothing (before and after the piece of the file, in a
+// gap), and answers every time with an image. Not documented. Evidence: black-box observation on macOS 26.7.3 and
+// 27.0.1 (tier 2), a composition of one piece of a file at times before the piece, in the gap and far past its end:
+// an opaque black image of the track's size and no error. Test: the black-image cases of
+// tests/src/avfoundation_asset_image_generator.m.
+static CGImageRef createBlackImage(const AVPETrackInfo *info, AVAIGSettings settings, CGAffineTransform transform)
+{
+	CVPixelBufferRef black = NULL;
+	NSDictionary *attributes = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) };
+	if (CVPixelBufferCreate(kCFAllocatorDefault, MAX(1, info->width), MAX(1, info->height), kCVPixelFormatType_32BGRA,
+		(CFDictionaryRef)attributes, &black) != kCVReturnSuccess)
+		return NULL;
+	CVPixelBufferLockBaseAddress(black, 0);
+	uint8_t *base = CVPixelBufferGetBaseAddress(black);
+	const size_t stride = CVPixelBufferGetBytesPerRow(black);
+	for (size_t y = 0; y < CVPixelBufferGetHeight(black); y++)
+		for (size_t x = 0; x < CVPixelBufferGetWidth(black); x++) {
+			uint8_t *pixel = base + y * stride + x * 4;
+			pixel[0] = pixel[1] = pixel[2] = 0;
+			pixel[3] = 255;
+		}
+	CVPixelBufferUnlockBaseAddress(black, 0);
+	CGImageRef image = createImage(black, settings.transform ? transform : CGAffineTransformIdentity, settings.maximumSize);
+	CVPixelBufferRelease(black);
+	return image;
+}
+
 // One image from an open media. `track` is the video track's index in the media. The packets of the request are
 // autoreleased, so the request has a pool of its own: a batch must not keep them all until its end.
 - (CGImageRef)_createImageAtTime:(CMTime)requested settings:(AVAIGSettings)settings media:(AVPEMedia *)media track:(int)track
@@ -276,6 +303,18 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	return image;
 }
 
+- (CGImageRef)_blackImageForInfo:(const AVPETrackInfo *)info settings:(AVAIGSettings)settings transform:(CGAffineTransform)transform
+	shown:(CMTime)shown actualTime:(CMTime *)actualTime error:(NSError **)outError
+{
+	CGImageRef image = createBlackImage(info, settings, transform);
+	if (image == NULL) {
+		*outError = makeError(AVAIGErrorUnknown, @"The image could not be made");
+		return NULL;
+	}
+	*actualTime = shown;
+	return image;
+}
+
 - (CGImageRef)_generateImageAtTime:(CMTime)requested settings:(AVAIGSettings)settings media:(AVPEMedia *)media track:(int)track
 	transform:(CGAffineTransform)transform source:(AVAIGSource)source actualTime:(CMTime *)actualTime error:(NSError **)outError
 {
@@ -289,13 +328,19 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	// tolerances. Test: the negative-time case of tests/src/avfoundation_asset_image_generator.m.
 	if (CMTimeCompare(requested, kCMTimeZero) < 0)
 		requested = kCMTimeZero;
-	// From here on the times are the file's: a time before the part of the file the track shows gets its first frame.
-	if (CMTIME_IS_VALID(source.range.start)) {
-		requested = CMTimeSubtract(requested, source.shift);
-		if (CMTimeCompare(requested, source.range.start) < 0)
-			requested = source.range.start;
-	}
 	const AVPETrackInfo *info = AVPEMediaTrack(media, track);
+	// A composition answers with the image of the requested time itself: the actual time is the requested one, the
+	// tolerances do not pick another frame, and where the track shows nothing the image is black (see
+	// createBlackImage). From here on the times are the file's.
+	const BOOL composition = CMTIME_IS_VALID(source.range.start);
+	const CMTime shown = requested;
+	if (composition) {
+		requested = CMTimeSubtract(requested, source.shift);
+		settings.before = kCMTimeZero;
+		settings.after = kCMTimeZero;
+		if (CMTimeCompare(requested, source.range.start) < 0 || CMTimeCompare(requested, CMTimeRangeGetEnd(source.range)) > 0)
+			return [self _blackImageForInfo:info settings:settings transform:transform shown:shown actualTime:actualTime error:outError];
+	}
 	double seconds = CMTimeGetSeconds(requested);
 	if (seconds > 1e12) { // far past any media, and too large for microseconds
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
@@ -341,6 +386,8 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		[packets addObject:held];
 	}
 	if ([packets count] == 0) {
+		if (composition)
+			return [self _blackImageForInfo:info settings:settings transform:transform shown:shown actualTime:actualTime error:outError];
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
 		return NULL;
 	}
@@ -384,6 +431,8 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	} else if (haveExact && !pastEnd) {
 		target = exactTime;
 	} else {
+		if (composition)
+			return [self _blackImageForInfo:info settings:settings transform:transform shown:shown actualTime:actualTime error:outError];
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
 		return NULL;
 	}
@@ -405,7 +454,7 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		*outError = makeError(AVAIGErrorUnknown, @"The image could not be made");
 		return NULL;
 	}
-	*actualTime = CMTIME_IS_VALID(source.range.start) ? CMTimeAdd(target, source.shift) : target;
+	*actualTime = composition ? shown : target;
 	return image;
 }
 
