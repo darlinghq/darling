@@ -337,7 +337,7 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 
 static Point g_lastMouse;
 
-Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, RgnHandle mouseRgn)
+Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
 	EventRecord scratch;
 
