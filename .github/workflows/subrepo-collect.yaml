@@ -79,6 +79,7 @@ jobs:
       arch: ${{ matrix.arch }}
       units: ${{ matrix.units }}
       layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
       # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
       # to the store; every other run hands its units to the next jobs as artifacts.
       publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
@@ -101,6 +102,7 @@ jobs:
       arch: ${{ matrix.arch }}
       units: ${{ matrix.units }}
       layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
       # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
       # to the store; every other run hands its units to the next jobs as artifacts.
       publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
@@ -123,6 +125,7 @@ jobs:
       arch: ${{ matrix.arch }}
       units: ${{ matrix.units }}
       layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
       # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
       # to the store; every other run hands its units to the next jobs as artifacts.
       publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}

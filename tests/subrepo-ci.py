@@ -132,6 +132,30 @@ class Expand(unittest.TestCase):
         self.assertEqual(u["arches"], ["arm64"])
 
 
+class CheckPlan(unittest.TestCase):
+    CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},
+                     "u": {"arches": ["a"], "hard": ["t"], "paths": []}}}
+
+    def entry(self, unit, arch, layer, hit):
+        return {"unit": unit, "arch": arch, "layer": layer, "hit": hit}
+
+    def test_a_dependency_built_in_an_earlier_layer_or_stored_is_fine(self):
+        ci.check_plan(self.CFG, [self.entry("t", "a", 0, False), self.entry("u", "a", 1, False)], [])
+        ci.check_plan(self.CFG, [self.entry("t", "a", 0, True), self.entry("u", "a", 1, False)], [])
+
+    def test_a_dependency_not_built_before_is_refused(self):
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [self.entry("t", "a", 1, False), self.entry("u", "a", 1, False)], [])
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [self.entry("u", "a", 1, False)], [])
+
+    def test_two_jobs_with_one_artifact_name_are_refused(self):
+        job = {"arch": "x86_64", "layer": 0, "group": "g"}
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [], [[job, dict(job)]])
+        ci.check_plan(self.CFG, [], [[job, dict(job, group="h")]])
+
+
 class Probe(unittest.TestCase):
     def test_a_server_error_is_asked_again_and_a_missing_asset_is_a_miss(self):
         import urllib.error

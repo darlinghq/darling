@@ -18,6 +18,7 @@ depends on, the environment and the build flags, so an unchanged unit is restore
   merge     join the per-slice install trees of a unit into one universal tree
 """
 import argparse
+import collections
 import fnmatch
 import hashlib
 import json
@@ -160,6 +161,30 @@ def layer_of(cfg, unit):
     return 1 + max((layer_of(cfg, d) for d in deps if not cfg["units"][d].get("pseudo")), default=-1)
 
 
+def check_plan(cfg, entries, layers):
+    """What the jobs rely on: every dependency of a unit that has to be built is in the store or built by a job of
+    an earlier layer, and no two jobs name their artifact alike (the second would replace the first)."""
+    by = {(e["unit"], e["arch"]): e for e in entries}
+    problems = []
+    for e in entries:
+        if e["hit"]:
+            continue
+        u = cfg["units"][e["unit"]]
+        for d in u.get("hard", []):
+            if cfg["units"][d].get("pseudo"):
+                continue
+            dep = by.get((d, slice_of(cfg, d, e["arch"])))
+            if dep is None:
+                problems.append("%s %s needs %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
+            elif not dep["hit"] and dep["layer"] >= e["layer"]:
+                problems.append("%s %s (layer %d) needs %s (layer %d), which is not in the store and not built before it"
+                                % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
+    names = collections.Counter((j["arch"], j["layer"], j["group"]) for layer in layers for j in layer)
+    problems += ["two jobs would upload the artifact %s" % (k,) for k, n in names.items() if n > 1]
+    if problems:
+        sys.exit("the plan is inconsistent:\n  " + "\n  ".join(problems))
+
+
 def cmd_plan(a):
     cfg = load_units(a.units)
     env = env_id()
@@ -189,6 +214,7 @@ def cmd_plan(a):
                for (ly, g, ar), us in sorted(groups.items()) if ly == n] for n in range(MAX_LAYERS)]
     if any(ly >= MAX_LAYERS for (ly, _, _) in groups):
         sys.exit("more than %d layers of units" % MAX_LAYERS)
+    check_plan(cfg, entries, layers)
     print(json.dumps({"env": env, "entries": entries, "layers": layers}, indent=1))
 
 
