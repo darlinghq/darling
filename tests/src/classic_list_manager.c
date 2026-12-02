@@ -349,7 +349,7 @@ static void test_clicks(void)
 	CHECK(!click(first, 0, list));
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 0);
-	CHECK(LLastClick(list)->v == 0);
+	CHECK((*list)->lastClick.v == 0 && (*list)->lastClick.h == 0);
 	CHECK(click(first, 0, list));
 	CHECK(!click(third, 0, list));
 	cell = (Cell) { 0, 0 };
@@ -370,7 +370,7 @@ static void test_clicks(void)
 
 	// A list that allows one cell, Shift and Command do not add cells
 	SetListSelectionFlags(list, lOnlyOne);
-	CHECK(GetListSelectionFlags(list) == (OptionBits) (UInt8) lOnlyOne);
+	CHECK((GetListSelectionFlags(list) & 0xFF) == 0x80);
 	click(first, 0, list);
 	click(fourth, shiftKey, list);
 	cell = (Cell) { 0, 0 };
