@@ -183,6 +183,20 @@ jobs:
         for d in dist/*.deb; do dpkg-deb --fsys-tarfile "$d" | tar -t | sort > "dist/$(basename "$d" .deb).files"; done
         cp plan/plan.json dist/
 
+    # What can be tried on a runner: the packages install with their dependencies, the files are where the
+    # package says, and the launcher starts. A prefix cannot be started there (no darlingserver kernel module use).
+    - name: Install the packages
+      continue-on-error: true
+      run: |
+        sudo apt-get update
+        # darling-cli-devenv conflicts with the GUI packages
+        debs=$(ls "$PWD"/dist/*.deb | grep -v -E '/darling-cli-devenv_')
+        sudo apt-get install -y $debs 2>&1 | tail -15
+        dpkg -l 'darling*' | tail -30
+        darling --version || true
+        darling shell echo ok 2>&1 | tail -5 || true
+        ls /usr/libexec/darling | head
+
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:
