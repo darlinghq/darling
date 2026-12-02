@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Tests of tools/ci/subrepo_ci.py: cache keys change with exactly their inputs, and merging slices keeps them intact.
+
+usage: tests/subrepo-ci.py
+"""
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "ci"))
+import subrepo_ci as ci  # noqa: E402
+
+CFG = {
+    "schema": 1, "salt": "1", "pack_version": "1", "global_paths": ["cmake"], "cmake_args": ["-DX=1"],
+    "units": {
+        "sys": {"pseudo": True, "arches": ["a", "b"], "paths": ["core"]},
+        "tool": {"arches": ["host"], "darwin": False, "paths": ["host"]},
+        "leaf": {"arches": ["a", "b"], "hard": ["sys"], "paths": ["leaf"]},
+        "other": {"arches": ["a", "b"], "hard": ["sys"], "paths": ["other"]},
+    },
+}
+
+# A stand-in for lipo: a "Mach-O" is the magic number plus an architecture name; a "fat" file joins them.
+FAKE_LIPO = """#!/usr/bin/env python3
+import sys
+a = sys.argv[1:]
+M = b"\\xcf\\xfa\\xed\\xfe"
+def arch(p): return open(p, "rb").read()[4:].split(b"|")[0].decode()
+if a[0] == "-create":
+    out = a[a.index("-output") + 1]
+    parts = []
+    for p in a[1:a.index("-output")]:
+        d = open(p, "rb").read()
+        parts += [x for x in d[4:].split(b"\\n") if x] if d[:4] == b"\\xca\\xfe\\xba\\xbe" else [d]
+    open(out, "wb").write(b"\\xca\\xfe\\xba\\xbe" + b"".join(x + b"\\n" for x in parts))
+elif a[0] == "-archs":
+    d = open(a[1], "rb").read()
+    print(" ".join(x[4:].split(b"|")[0].decode() for x in d[4:].split(b"\\n") if x) if d[:4] == b"\\xca\\xfe\\xba\\xbe" else arch(a[1]))
+elif a[0] == "-thin":
+    d = open(a[2], "rb").read()
+    out = a[a.index("-output") + 1]
+    if d[:4] == b"\\xca\\xfe\\xba\\xbe":
+        [open(out, "wb").write(x) for x in d[4:].split(b"\\n") if x[4:].split(b"|")[0].decode() == a[1]]
+    else:
+        open(out, "wb").write(d)
+"""
+
+
+def git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+class Keys(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = os.getcwd()
+        os.chdir(self.tmp.name)
+        git("init", "-q", cwd=".")
+        for d in ("core", "host", "leaf", "other", "cmake", "tools/ci"):
+            os.makedirs(d)
+            open(d + "/f", "w").write("1")
+        open("tools/ci/subrepo_ci.py", "w").write("1")
+        self.commit()
+
+    def tearDown(self):
+        os.chdir(self.old)
+        self.tmp.cleanup()
+
+    def commit(self):
+        git("add", "-A", cwd=".")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x", "--allow-empty", cwd=".")
+
+    def key(self, unit, arch, env="e"):
+        return ci.unit_key(CFG, unit, arch, env)["key"]
+
+    def test_change_reaches_exactly_the_dependents(self):
+        before = {u: self.key(u, "a") for u in ("leaf", "other", "tool")}
+        open("core/f", "w").write("2")
+        self.commit()
+        after = {u: self.key(u, "a") for u in ("leaf", "other", "tool")}
+        self.assertNotEqual(before["leaf"], after["leaf"])
+        self.assertNotEqual(before["other"], after["other"])
+        self.assertEqual(before["tool"], after["tool"])
+        open("leaf/f", "w").write("2")
+        self.commit()
+        self.assertNotEqual(after["leaf"], self.key("leaf", "a"))
+        self.assertEqual(after["other"], self.key("other", "a"))
+
+    def test_arch_environment_and_flags_are_inputs(self):
+        self.assertNotEqual(self.key("leaf", "a"), self.key("leaf", "b"))
+        self.assertNotEqual(self.key("leaf", "a"), self.key("leaf", "a", env="f"))
+        self.assertEqual(self.key("tool", "a"), self.key("tool", "b"))
+        old = list(CFG["cmake_args"])
+        CFG["cmake_args"] = ["-DX=2"]
+        try:
+            self.assertNotEqual(self.key("leaf", "a"), ci.unit_key(dict(CFG, cmake_args=old), "leaf", "a", "e")["key"])
+        finally:
+            CFG["cmake_args"] = old
+
+    def test_pack_version_and_unit_definition_are_inputs(self):
+        before = self.key("leaf", "a")
+        CFG["pack_version"] = "2"
+        try:
+            self.assertNotEqual(before, self.key("leaf", "a"))
+        finally:
+            CFG["pack_version"] = "1"
+        CFG["units"]["leaf"]["ninja_targets"] = ["x"]
+        try:
+            self.assertNotEqual(before, self.key("leaf", "a"))
+        finally:
+            del CFG["units"]["leaf"]["ninja_targets"]
+
+    def test_global_paths_invalidate_darwin_units_only(self):
+        before = (self.key("leaf", "a"), self.key("tool", "a"))
+        open("cmake/f", "w").write("2")
+        self.commit()
+        self.assertNotEqual(before[0], self.key("leaf", "a"))
+        self.assertEqual(before[1], self.key("tool", "a"))
+
+
+class Expand(unittest.TestCase):
+    def test_a_unit_with_a_dir_gets_the_usual_fields(self):
+        u = ci.expand_unit({"dir": "src/external/less", "extra_paths": ["src/external/pcre"]})
+        self.assertEqual(u["paths"], ["src/external/less", "src/external/pcre"])
+        self.assertEqual(u["ninja_targets"], ["src/external/less/all"])
+        self.assertEqual(u["install_dirs"], ["src/external/less"])
+        self.assertEqual((u["arches"], u["hard"]), (["x86_64", "arm64"], ["sysroot", "toolchain"]))
+
+    def test_a_directory_inside_a_submodule_is_keyed_by_the_submodule(self):
+        u = ci.expand_unit({"dir": "src/external/file/file", "path": "src/external/file"})
+        self.assertEqual((u["paths"], u["ninja_targets"]), (["src/external/file"], ["src/external/file/file/all"]))
+
+    def test_explicit_fields_win(self):
+        u = ci.expand_unit({"dir": "d", "arches": ["arm64"]})
+        self.assertEqual(u["arches"], ["arm64"])
+
+
+class CompareDebs(unittest.TestCase):
+    def test_the_slices_of_thin_and_fat_files_and_the_name_of_a_package(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "ci"))
+        import compare_debs
+        fat = b"\xca\xfe\xba\xbe" + (2).to_bytes(4, "big") + (0x1000007).to_bytes(4, "big") + bytes(16) + (7).to_bytes(4, "big") + bytes(16)
+        self.assertEqual(compare_debs.slices(fat), (7, 0x1000007))
+        self.assertEqual(compare_debs.slices(b"\xcf\xfa\xed\xfe" + (0x100000c).to_bytes(4, "little") + bytes(8)), (0x100000c,))
+        self.assertIsNone(compare_debs.slices(b"#!/bin/sh\n"))
+        self.assertEqual(compare_debs.package("/d/darling-cli_0.1.20261202~resolute-1_all.deb"), "darling-cli_all.deb")
+
+
+class CheckPlan(unittest.TestCase):
+    CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},
+                     "u": {"arches": ["a"], "hard": ["t"], "paths": []}}}
+
+    def entry(self, unit, arch, layer, hit):
+        return {"unit": unit, "arch": arch, "layer": layer, "hit": hit}
+
+    def test_a_dependency_built_in_an_earlier_layer_or_stored_is_fine(self):
+        ci.check_plan(self.CFG, [self.entry("t", "a", 0, False), self.entry("u", "a", 1, False)], [])
+        ci.check_plan(self.CFG, [self.entry("t", "a", 0, True), self.entry("u", "a", 1, False)], [])
+
+    def test_a_dependency_not_built_before_is_refused(self):
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [self.entry("t", "a", 1, False), self.entry("u", "a", 1, False)], [])
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [self.entry("u", "a", 1, False)], [])
+
+    def test_two_jobs_with_one_artifact_name_are_refused(self):
+        job = {"arch": "x86_64", "layer": 0, "group": "g"}
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [], [[job, dict(job)]])
+        ci.check_plan(self.CFG, [], [[job, dict(job, group="h")]])
+
+
+class Probe(unittest.TestCase):
+    def test_a_server_error_is_asked_again_and_a_missing_asset_is_a_miss(self):
+        import urllib.error
+        import urllib.request
+        answers = [500, 502, None]
+
+        class Ok:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake(req, timeout=0):
+            code = answers.pop(0)
+            if code:
+                raise urllib.error.HTTPError("u", code, "x", {}, None)
+            return Ok()
+        orig, sleep = urllib.request.urlopen, ci.time.sleep
+        urllib.request.urlopen, ci.time.sleep = fake, lambda s: None
+        try:
+            self.assertTrue(ci.probe("http://example.invalid/a"))
+            answers[:] = [404]
+            self.assertFalse(ci.probe("http://example.invalid/a"))
+        finally:
+            urllib.request.urlopen, ci.time.sleep = orig, sleep
+
+
+class ReleaseAssets(unittest.TestCase):
+    def test_the_names_of_a_release_and_none_for_a_missing_one(self):
+        import io
+        import urllib.error
+        import urllib.request
+        os.environ["GH_TOKEN"] = "t"
+        answers = [io.BytesIO(json.dumps({"assets": [{"name": "a.tar.zst"}, {"name": "a.json"}]}).encode()), 404]
+
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake(req, timeout=0):
+            r = answers.pop(0)
+            if r == 404:
+                raise urllib.error.HTTPError("u", 404, "x", {}, None)
+            return Resp(r.getvalue())
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fake
+        try:
+            self.assertEqual(ci.release_assets("o/r", "u"), {"a.tar.zst", "a.json"})
+            self.assertIsNone(ci.release_assets("o/r", "v"))
+        finally:
+            urllib.request.urlopen = orig
+            del os.environ["GH_TOKEN"]
+
+
+class PlanKey(unittest.TestCase):
+    def test_the_key_of_the_plan_wins_over_one_computed_on_another_image(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as plan:
+            json.dump({"entries": [{"unit": "u", "arch": "a", "key": "planned"}]}, plan)
+            plan.flush()
+            self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, plan.name)["key"], "planned")
+            with self.assertRaises(SystemExit):
+                ci.key_of_plan({"unit": "v", "arch": "a", "key": "x"}, plan.name)
+        self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, "")["key"], "computed")
+
+
+class I386Executables(unittest.TestCase):
+    def test_the_libraries_left_to_link_are_found_in_a_dry_run(self):
+        import unittest.mock
+        out = ("[1/9] Building C object x.o\n[2/9] Linking C executable src/a/prog\n"
+               "[3/9] Linking CXX shared library src/b/libb.dylib\n[4/9] Linking C static library src/c/libc.a\n"
+               "[5/9] Linking C shared module src/d/bundle\n")
+        with unittest.mock.patch.object(ci.subprocess, "run", return_value=type("R", (), {"stdout": out})):
+            self.assertEqual(ci.unbuilt_libraries("b"), ["src/b/libb.dylib", "src/c/libc.a", "src/d/bundle"])
+
+    def test_the_install_of_an_executable_is_made_optional(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as build:
+            os.makedirs(build + "/d")
+            open(build + "/d/cmake_install.cmake", "w").write(
+                'file(INSTALL DESTINATION "x" TYPE EXECUTABLE FILES "/b/d/prog")\n'
+                'file(INSTALL DESTINATION "y" TYPE FILE FILES "/b/d/prog.dSYM")\n'
+                'file(INSTALL DESTINATION "y" TYPE FILE FILES "/b/d/lib.dSYM")\n')
+            with unittest.mock.patch.object(ci, "executable_names", return_value={"prog"}):
+                ci.optional_executables(build)
+            lines = open(build + "/d/cmake_install.cmake").read().split("\n")
+            self.assertIn("TYPE EXECUTABLE OPTIONAL FILES", lines[0])
+            self.assertIn("TYPE FILE OPTIONAL FILES", lines[1])
+            self.assertNotIn("OPTIONAL", lines[2])
+
+
+class Install(unittest.TestCase):
+    def test_components_are_read_from_the_install_scripts_below_a_directory(self):
+        with tempfile.TemporaryDirectory() as build:
+            os.makedirs(build + "/d/sub")
+            open(build + "/d/cmake_install.cmake", "w").write(
+                'if(CMAKE_INSTALL_COMPONENT STREQUAL "cli" OR NOT CMAKE_INSTALL_COMPONENT)\nendif()\n'
+                'include("%s/d/sub/cmake_install.cmake")\n' % build)
+            open(build + "/d/sub/cmake_install.cmake", "w").write(
+                'if(CMAKE_INSTALL_COMPONENT STREQUAL "system" OR NOT CMAKE_INSTALL_COMPONENT)\nendif()\n')
+            self.assertEqual(ci.install_components(build, "d"), ["cli", "system"])
+
+    def test_the_i386_slice_leaves_out_executables_their_dsyms_and_links(self):
+        def macho(path, filetype):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"\xce\xfa\xed\xfe" + bytes(8) + filetype.to_bytes(4, "little") + bytes(16))
+        with tempfile.TemporaryDirectory() as stage:
+            macho(stage + "/cli/bin/prog", 2)
+            macho(stage + "/cli/lib/libx.dylib", 6)
+            macho(stage + "/cli/dsym/files/prog.dSYM", 10)
+            macho(stage + "/cli/dsym/files/libx.dSYM", 10)
+            os.makedirs(stage + "/cli/dsym/uuid")
+            os.symlink("../files/prog.dSYM", stage + "/cli/dsym/uuid/aaaa")
+            os.symlink("../files/libx.dSYM", stage + "/cli/dsym/uuid/bbbb")
+            ci.drop_executables(stage)
+            self.assertEqual(sorted(ci.tree_files(stage)), ["cli/dsym/files/libx.dSYM", "cli/dsym/uuid/bbbb", "cli/lib/libx.dylib"])
+
+    def test_the_executables_made_fat_are_kept_for_the_i386_slice(self):
+        def macho(path, filetype):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"\xce\xfa\xed\xfe" + bytes(8) + filetype.to_bytes(4, "little") + bytes(16))
+        with tempfile.TemporaryDirectory() as stage:
+            macho(stage + "/cli/bin/perl", 2)
+            macho(stage + "/cli/bin/less", 2)
+            ci.drop_executables(stage, {"perl"})
+            self.assertEqual(sorted(ci.tree_files(stage)), ["cli/bin/perl"])
+
+
+class Modes(unittest.TestCase):
+    UNITS = {
+        "schema": 1, "cmake_args": ["-G", "Ninja"],
+        "units": {
+            "tools": {"arches": ["a"], "mode": "host-tools", "paths": ["t"]},
+            "core": {"arches": ["a"], "mode": "buildtree", "cmake_unit": "c", "hard": ["tools"], "paths": ["c"]},
+            "app": {"arches": ["a"], "hard": ["core", "tools"], "paths": ["p"]},
+        },
+    }
+
+    def args(self, units):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.cmd_configure_args(type("A", (), {"units": None, "job_units": json.dumps(units), "arch": "a", "tools_dir": "/t"}))
+        return out.getvalue().split("\n")[:-1]
+
+    def setUp(self):
+        self.file = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        json.dump(self.UNITS, self.file)
+        self.file.close()
+        self.orig = ci.load_units
+        ci.load_units = lambda _: self.UNITS
+
+    def tearDown(self):
+        ci.load_units = self.orig
+        os.unlink(self.file.name)
+
+    def test_layers_follow_the_hard_dependencies(self):
+        self.assertEqual([ci.layer_of(self.UNITS, u) for u in ("tools", "core", "app")], [0, 1, 2])
+
+    def test_the_tools_job_builds_the_tools_in_a_cross_build(self):
+        self.assertEqual(self.args(["tools"]), ["-G", "Ninja", "-DDARLING_ARCHS=a", "-DDARLING_CROSS_BUILD=ON"])
+
+    def test_the_core_job_uses_the_tools_and_exports_itself(self):
+        self.assertEqual(self.args(["core"]), ["-G", "Ninja", "-DDARLING_ARCHS=a", "-DDARLING_CROSS_BUILD=ON",
+                                              "-DDARLING_PREBUILT_TOOLS_DIR=/t", "-DDARLING_EXPORT_UNITS=c"])
+
+    def test_a_consumer_imports_the_core(self):
+        self.assertEqual(self.args(["app"]), ["-G", "Ninja", "-DDARLING_ARCHS=a", "-DDARLING_CROSS_BUILD=ON",
+                                             "-DDARLING_PREBUILT_TOOLS_DIR=/t", "-DDARLING_PREBUILT_UNITS=c"])
+
+    def test_the_build_tree_pack_drops_objects_and_keeps_listed_ones(self):
+        with tempfile.TemporaryDirectory() as root:
+            for rel in ("lib/a.dylib", "lib/CMakeFiles/a.dir/x.o", "csu/CMakeFiles/crt.dir/start.S.o", "CMakeCache.txt", "lib/a.dSYM/f"):
+                os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+                open(os.path.join(root, rel), "w").close()
+            os.symlink("a.dylib", os.path.join(root, "lib/link"))
+            names = ci.buildtree_names(root, ["*.o", "CMakeCache.txt", "*.dSYM/*"], ["*/csu/*start.S.o", "csu/*start.S.o"])
+        self.assertEqual(names, ["csu/CMakeFiles/crt.dir/start.S.o", "lib/a.dylib", "lib/link"])
+
+
+class Merge(unittest.TestCase):
+    def tree(self, root, arch, extra=None):
+        os.makedirs(root + "/bin")
+        open(root + "/bin/prog", "wb").write(b"\xcf\xfa\xed\xfe" + arch.encode() + b"|code")
+        open(root + "/share", "w").write("same")
+        for name, text in (extra or {}).items():
+            open(root + "/" + name, "w").write(text)
+        os.symlink("share", root + "/link")
+
+    def merge(self, extra_a=None, extra_b=None):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        self.tree(tmp + "/a", "x86_64", extra_a)
+        self.tree(tmp + "/b", "arm64", extra_b)
+        return tmp, subprocess.run([sys.executable, ci.__file__, "merge", "--lipo", lipo, "--out", tmp + "/out",
+                                    tmp + "/a", tmp + "/b"], capture_output=True, text=True)
+
+    def test_macho_is_joined_and_other_files_are_kept(self):
+        tmp, r = self.merge()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(open(tmp + "/out/bin/prog", "rb").read().startswith(b"\xca\xfe\xba\xbe"))
+        self.assertEqual(os.readlink(tmp + "/out/link"), "share")
+
+    def test_output_holds_only_the_merged_files(self):
+        tmp, r = self.merge()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        found = sorted(os.path.relpath(os.path.join(d, f), tmp + "/out") for d, _, fs in os.walk(tmp + "/out") for f in fs)
+        self.assertEqual(found, ["bin/prog", "link", "share"])
+
+    def test_symlinked_directory_is_kept(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        for t in ("a", "b"):
+            os.makedirs(tmp + "/" + t + "/real")
+            os.symlink("real", tmp + "/" + t + "/dirlink")
+            open(tmp + "/" + t + "/real/f", "w").write("same")
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--lipo", lipo, "--out", tmp + "/out", tmp + "/a", tmp + "/b"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.readlink(tmp + "/out/dirlink"), "real")
+
+    def test_a_slice_that_is_a_fat_file_of_one_slice_is_checked_by_its_content(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t, arch in (("a", "x86_64"), ("b", "arm64")):
+            os.makedirs(tmp + "/" + t)
+            thin = b"\xcf\xfa\xed\xfe" + arch.encode() + b"|code"
+            open(tmp + "/" + t + "/Foundation", "wb").write(b"\xca\xfe\xba\xbe" + thin + b"\n")
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--lipo", lipo, "--out", tmp + "/out", tmp + "/a", tmp + "/b"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_exclusive_accepts_the_same_symlink_twice_and_refuses_a_different_one(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        for t, target in (("a", "data"), ("b", "data"), ("c", "other")):
+            os.makedirs(tmp + "/" + t)
+            os.symlink(target, tmp + "/" + t + "/Data")
+
+        def merge(*trees):
+            return subprocess.run([sys.executable, ci.__file__, "merge", "--exclusive", "--lipo", lipo, "--out", tmp + "/out"] +
+                                  [tmp + "/" + x for x in trees], capture_output=True, text=True)
+        self.assertEqual(merge("a").returncode, 0)
+        self.assertEqual(merge("b").returncode, 0)
+        self.assertNotEqual(merge("c").returncode, 0)
+
+    def test_the_same_macho_file_in_every_slice_is_copied_not_joined(self):
+        tmp, r = None, None
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO.replace('if a[0] == "-create":', 'if a[0] == "-create":\n    sys.exit("same architecture")'))
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t_ in ("a", "b"):
+            os.makedirs(tmp + "/" + t_)
+            open(tmp + "/" + t_ + "/libswiftCore.dylib", "wb").write(b"\xcf\xfa\xed\xfe" + b"x86_64|prebuilt")
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--lipo", lipo, "--out", tmp + "/out", tmp + "/a", tmp + "/b"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_files_that_differ_between_slices_fail(self):
+        _, r = self.merge({"conf": "1"}, {"conf": "2"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("conf", r.stderr)
+
+    def test_take_first_lets_a_listed_generated_file_differ(self):
+        tmp, r = self.merge({"index": "1"}, {"index": "2"})
+        self.assertNotEqual(r.returncode, 0)
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t_, v in (("a", "1"), ("b", "2")):
+            os.makedirs(tmp + "/" + t_ + "/gen")
+            open(tmp + "/" + t_ + "/gen/index", "w").write(v)
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--take-first", "gen/*", "--lipo", lipo, "--out", tmp + "/out",
+                            tmp + "/a", tmp + "/b"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(tmp + "/out/gen/index").read(), "1")
+
+    def test_file_of_one_slice_is_kept(self):
+        tmp, r = self.merge({"only-a": "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(tmp + "/out/only-a"))
+
+
+if __name__ == "__main__":
+    unittest.main()
