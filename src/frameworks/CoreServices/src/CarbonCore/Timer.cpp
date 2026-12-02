@@ -28,16 +28,18 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <map>
 #include <mutex>
 
+// The microseconds since the system started. The uptime counter is in units of the time base, which are converted
+// to nanoseconds first.
 void Microseconds(UnsignedWide* tickCount)
 {
-	uint64_t time;
+	static mach_timebase_info_data_t timebase;
+	static std::once_flag once;
+	std::call_once(once, [] { mach_timebase_info(&timebase); });
 
-	time = mach_absolute_time();
-
-	*reinterpret_cast<uint64_t*>(tickCount) = time / 1000000000ll;
-	time -= *reinterpret_cast<uint64_t*>(tickCount) * 1000000000ll;
-
-	*reinterpret_cast<uint64_t*>(tickCount) += time / 1000;
+	uint64_t nanoseconds = mach_absolute_time();
+	if (timebase.numer != timebase.denom)
+		nanoseconds = nanoseconds / timebase.denom * timebase.numer + nanoseconds % timebase.denom * timebase.numer / timebase.denom;
+	*reinterpret_cast<uint64_t*>(tickCount) = nanoseconds / 1000;
 }
 
 // The Time Manager: a task is a TMTask the application owns. Priming it makes a service thread call
