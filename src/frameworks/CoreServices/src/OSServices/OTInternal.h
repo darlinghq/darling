@@ -44,7 +44,7 @@ struct OTConfiguration {
 	int dnr;
 };
 
-struct OTClientContext {
+struct OpaqueOTClientContextPtr {
 	uint32_t magic;
 };
 

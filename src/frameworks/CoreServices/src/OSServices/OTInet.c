@@ -45,7 +45,7 @@ void OTInitInetAddress(InetAddress* addr, InetPort port, InetHost host)
 	addr->fHost = host;
 }
 
-size_t OTInitDNSAddress(DNSAddress* addr, char* str)
+OTByteCount OTInitDNSAddress(DNSAddress* addr, char* str)
 {
 	addr->fAddressType = AF_DNS;
 	size_t l = strlen(str);
@@ -410,7 +410,7 @@ OSStatus OTInetMailExchange(InetSvcRef ref, char* name, UInt16* num, InetMailExc
 	return kOTNotSupportedErr;
 }
 
-OSStatus OTInetQuery(InetSvcRef ref, char* name, UInt16 qClass, UInt16 qType, char* buf, size_t buflen, void** argv, size_t argvlen, OTFlags flags)
+OSStatus OTInetQuery(InetSvcRef ref, char* name, UInt16 qClass, UInt16 qType, char* buf, OTByteCount buflen, void** argv, OTByteCount argvlen, OTFlags flags)
 {
 	(void) name; (void) qClass; (void) qType; (void) buf; (void) buflen; (void) argv; (void) argvlen; (void) flags;
 	OTProv* p = lockInet(ref);
@@ -469,7 +469,7 @@ void OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UI
 	addr->fDDPType = type;
 }
 
-size_t OTInitNBPAddress(NBPAddress* addr, const char* str)
+OTByteCount OTInitNBPAddress(NBPAddress* addr, const char* str)
 {
 	memset(addr, 0, sizeof(*addr));
 	addr->fAddressType = AF_ATALK_NBP;

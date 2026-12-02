@@ -32,7 +32,8 @@ extern "C" {
 
 #if !defined(__LP64__)
 
-#pragma pack(push, 2)
+/* the structures use the 68K (2-byte) alignment of the Mac OS X headers */
+#pragma options align=mac68k
 
 #define kDDPName "ddp"
 #define kATPName "atp"
@@ -86,10 +87,11 @@ typedef struct DDPNBPAddress {
 	UInt8 fNBPNameBuffer[kNBPEntityBufferSize];
 } DDPNBPAddress;
 
-#pragma pack(pop)
 
 extern void OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type);
-extern size_t OTInitNBPAddress(NBPAddress* addr, const char* str);
+extern OTByteCount OTInitNBPAddress(NBPAddress* addr, const char* str);
+
+#pragma options align=reset
 
 #endif /* !__LP64__ */
 

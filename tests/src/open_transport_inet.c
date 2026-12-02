@@ -155,7 +155,7 @@ int main(void)
 	TOption* o1 = (TOption*) optbuf;
 	o1->len = kOTOptionHeaderSize + 4;
 	o1->level = INET_IP;
-	o1->name = IP_TTL;
+	o1->name = kIP_TTL;
 	TOption* o2 = (TOption*) (optbuf + 20);
 	o2->len = kOTOptionHeaderSize + 4;
 	o2->level = INET_TCP;

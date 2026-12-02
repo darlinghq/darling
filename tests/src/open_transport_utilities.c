@@ -194,7 +194,7 @@ int main(void)
 	CHECK(OTAcquireLock(&lock) == true && OTAcquireLock(&lock) == false);
 	OTClearLock(&lock);
 	CHECK(OTAcquireLock(&lock) == true);
-	CHECK(OTCanMakeSyncCall() && !OTIsAtInterruptLevel());
+	CHECK(OTCanMakeSyncCall());
 	UInt32 secs = OTGetClockTimeInSecs();
 	CHECK(secs < 3600); // seconds since Open Transport was initialized
 

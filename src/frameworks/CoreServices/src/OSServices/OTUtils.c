@@ -52,7 +52,7 @@ Boolean InvokeOTListSearchUPP(const void* ref, OTLink* linkToCheck, OTListSearch
 
 /* ---- Memory and strings ---- */
 
-void* OTAllocMemInContext(size_t size, OTClientContextPtr clientContext)
+void* OTAllocMemInContext(OTByteCount size, OTClientContextPtr clientContext)
 {
 	(void) clientContext;
 	return malloc(size ? size : 1);
@@ -60,13 +60,13 @@ void* OTAllocMemInContext(size_t size, OTClientContextPtr clientContext)
 
 void OTFreeMem(void* mem) { free(mem); }
 
-void OTMemcpy(void* dest, const void* src, size_t nBytes) { memcpy(dest, src, nBytes); }
-void OTMemmove(void* dest, const void* src, size_t nBytes) { memmove(dest, src, nBytes); }
-void OTMemzero(void* dest, size_t nBytes) { memset(dest, 0, nBytes); }
-void OTMemset(void* dest, UInt32 toSet, size_t nBytes) { memset(dest, (int) toSet, nBytes); }
-Boolean OTMemcmp(const void* mem1, const void* mem2, size_t nBytes) { return memcmp(mem1, mem2, nBytes) == 0; }
+void OTMemcpy(void* dest, const void* src, OTByteCount nBytes) { memcpy(dest, src, nBytes); }
+void OTMemmove(void* dest, const void* src, OTByteCount nBytes) { memmove(dest, src, nBytes); }
+void OTMemzero(void* dest, OTByteCount nBytes) { memset(dest, 0, nBytes); }
+void OTMemset(void* dest, OTUInt8Param toSet, OTByteCount nBytes) { memset(dest, (int) toSet, nBytes); }
+Boolean OTMemcmp(const void* mem1, const void* mem2, OTByteCount nBytes) { return memcmp(mem1, mem2, nBytes) == 0; }
 
-size_t OTStrLength(const char* str) { return strlen(str); }
+OTByteCount OTStrLength(const char* str) { return strlen(str); }
 void OTStrCopy(char* dest, const char* src) { strcpy(dest, src); }
 void OTStrCat(char* dest, const char* src) { strcat(dest, src); }
 Boolean OTStrEqual(const char* src1, const char* src2) { return strcmp(src1, src2) == 0; }
@@ -133,7 +133,7 @@ UInt32 OTGetClockTimeInSecs(void)
 // QUIRK: a bit number above 7, whose result the reference calls undefined, changes nothing and
 // reports false. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
 // vd-upstream/mac-probes/rl1203-ot-utils.c. Test: tests/src/open_transport_utilities.c
-Boolean OTAtomicSetBit(UInt8* bytePtr, size_t bitNumber)
+Boolean OTAtomicSetBit(UInt8* bytePtr, OTByteCount bitNumber)
 {
 	UInt8 bitValue = (UInt8) (1u << (bitNumber & 31));
 	if (bitNumber > 7)
@@ -141,7 +141,7 @@ Boolean OTAtomicSetBit(UInt8* bytePtr, size_t bitNumber)
 	return (__sync_fetch_and_or(bytePtr, bitValue) & bitValue) != 0;
 }
 
-Boolean OTAtomicClearBit(UInt8* bytePtr, size_t bitNumber)
+Boolean OTAtomicClearBit(UInt8* bytePtr, OTByteCount bitNumber)
 {
 	UInt8 bitValue = (UInt8) (1u << (bitNumber & 31));
 	if (bitNumber > 7)
@@ -149,7 +149,7 @@ Boolean OTAtomicClearBit(UInt8* bytePtr, size_t bitNumber)
 	return (__sync_fetch_and_and(bytePtr, (UInt8) ~bitValue) & bitValue) != 0;
 }
 
-Boolean OTAtomicTestBit(UInt8* bytePtr, size_t bitNumber)
+Boolean OTAtomicTestBit(UInt8* bytePtr, OTByteCount bitNumber)
 {
 	if (bitNumber > 7)
 		return false;
@@ -216,7 +216,7 @@ OTLink* OTReverseList(OTLink* theList)
 }
 
 // The object holds its link to the next one at linkOffset; the list head points to the newest.
-void OTEnqueue(void** listHead, void* object, size_t linkOffset)
+void OTEnqueue(void** listHead, void* object, OTByteCount linkOffset)
 {
 	void* head;
 	do {
@@ -225,7 +225,7 @@ void OTEnqueue(void** listHead, void* object, size_t linkOffset)
 	} while (!__sync_bool_compare_and_swap(listHead, head, object));
 }
 
-void* OTDequeue(void** listHead, size_t linkOffset)
+void* OTDequeue(void** listHead, OTByteCount linkOffset)
 {
 	pthread_mutex_lock(&gListLock);
 	void* head = *listHead;
@@ -258,7 +258,7 @@ OTLink* OTGetLast(OTList* list)
 	return l;
 }
 
-OTLink* OTGetIndexedLink(OTList* list, size_t index)
+OTLink* OTGetIndexedLink(OTList* list, OTItemCount index)
 {
 	OTLink* l = list->fHead;
 	while (l && index--)
@@ -460,9 +460,8 @@ long OTCreateDeferredTaskInContext(OTProcessUPP upp, void* arg, OTClientContextP
 	return (long) newTask(upp, arg);
 }
 
-Boolean OTScheduleDeferredTask(long dtCookie) { return dtCookie ? scheduleTask((OTTask*) dtCookie, 0) : false; }
-Boolean OTScheduleInterruptTask(long dtCookie) { return OTScheduleDeferredTask(dtCookie); }
-OSStatus OTDestroyDeferredTask(long dtCookie)
+Boolean OTScheduleDeferredTask(OTDeferredTaskRef dtCookie) { return dtCookie ? scheduleTask((OTTask*) dtCookie, 0) : false; }
+OSStatus OTDestroyDeferredTask(OTDeferredTaskRef dtCookie)
 {
 	if (!dtCookie)
 		return kOTBadReferenceErr;
@@ -476,12 +475,12 @@ long OTCreateTimerTaskInContext(OTProcessUPP upp, void* arg, OTClientContextPtr 
 	return (long) newTask(upp, arg);
 }
 
-Boolean OTScheduleTimerTask(long timerTask, OTTimeout milliSeconds)
+Boolean OTScheduleTimerTask(OTTimerTask timerTask, OTTimeout milliSeconds)
 {
 	return timerTask ? scheduleTask((OTTask*) timerTask, (uint64_t) milliSeconds * 1000000ull) : false;
 }
 
-Boolean OTCancelTimerTask(long timerTask)
+Boolean OTCancelTimerTask(OTTimerTask timerTask)
 {
 	OTTask* t = (OTTask*) timerTask;
 	Boolean was = false;
@@ -496,14 +495,14 @@ Boolean OTCancelTimerTask(long timerTask)
 	return was;
 }
 
-void OTDestroyTimerTask(long timerTask) { if (timerTask) destroyTask((OTTask*) timerTask); }
+void OTDestroyTimerTask(OTTimerTask timerTask) { if (timerTask) destroyTask((OTTask*) timerTask); }
 
 /* ---- Ports: there are no Open Transport hardware ports ---- */
 
 // QUIRK: OTGetIndexedPort reports no port for any index, as the Open Transport of macOS 10.14.4 does.
 // Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
 // vd-upstream/mac-probes/rl1203-ot-utils.c. Test: tests/src/open_transport_utilities.c
-Boolean OTGetIndexedPort(OTPortRecord* record, size_t index)
+Boolean OTGetIndexedPort(OTPortRecord* record, OTItemCount index)
 {
 	(void) record;
 	(void) index;
@@ -512,7 +511,7 @@ Boolean OTGetIndexedPort(OTPortRecord* record, size_t index)
 
 // QUIRK: no port reference has a device type (always 0), as on macOS 10.14.4 (tier 2 black-box
 // observation, vd-upstream/mac-probes/rl1203-ot-utils.c). Test: tests/src/open_transport_utilities.c
-UInt16 OTGetDeviceTypeFromPortRef(OTPortRef ref)
+OTDeviceType OTGetDeviceTypeFromPortRef(OTPortRef ref)
 {
 	(void) ref;
 	return 0;
@@ -523,9 +522,5 @@ UInt16 OTGetDeviceTypeFromPortRef(OTPortRef ref)
 void OTIdle(void) { sched_yield(); }
 void OTDelay(UInt32 seconds) { sleep(seconds); }
 Boolean OTCanMakeSyncCall(void) { return true; }
-Boolean OTIsAtInterruptLevel(void) { return false; }
-Boolean OTCanLoadLibraries(void) { return true; }
-void OTEnterInterrupt(void) { }
-void OTLeaveInterrupt(void) { }
 
 #endif

@@ -47,7 +47,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 /* ---- Initialisation ---- */
 
-OSStatus InitOpenTransportInContext(UInt32 flags, OTClientContextPtr* outContext)
+OSStatus InitOpenTransportInContext(OTInitializationFlags flags, OTClientContextPtr* outContext)
 {
 	(void) flags;
 	pthread_mutex_lock(&gOTLock);
@@ -56,7 +56,7 @@ OSStatus InitOpenTransportInContext(UInt32 flags, OTClientContextPtr* outContext
 	pthread_mutex_unlock(&gOTLock);
 	if (outContext)
 	{
-		struct OTClientContext* c = calloc(1, sizeof(*c));
+		struct OpaqueOTClientContextPtr* c = calloc(1, sizeof(*c));
 		c->magic = 0x4f544358u;
 		*outContext = c;
 	}
@@ -596,7 +596,7 @@ OTResult OTLook(EndpointRef ref)
 	RET(p, ev);
 }
 
-OTResult OTCountDataBytes(EndpointRef ref, size_t* countPtr)
+OTResult OTCountDataBytes(EndpointRef ref, OTByteCount* countPtr)
 {
 	EP(p, ref)
 	int n = 0;
@@ -1105,7 +1105,7 @@ OSStatus OTRcvOrderlyDisconnect(EndpointRef ref)
 
 static int sendReady(OTProv* p) { return !p->flowBlocked || p->discPending; }
 
-OTResult OTSnd(EndpointRef ref, void* buf, size_t nbytes, OTFlags flags)
+OTResult OTSnd(EndpointRef ref, void* buf, OTByteCount nbytes, OTFlags flags)
 {
 	EP(p, ref)
 	if (p->proto != OT_PROTO_TCP)
@@ -1159,7 +1159,7 @@ static int recvReady(OTProv* p)
 	return n > 0 || n == 0 || (errno != EAGAIN && errno != EINTR);
 }
 
-OTResult OTRcv(EndpointRef ref, void* buf, size_t nbytes, OTFlags* flags)
+OTResult OTRcv(EndpointRef ref, void* buf, OTByteCount nbytes, OTFlags* flags)
 {
 	EP(p, ref)
 	if (p->proto != OT_PROTO_TCP)

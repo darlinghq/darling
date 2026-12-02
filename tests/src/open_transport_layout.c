@@ -28,6 +28,7 @@ _Static_assert(sizeof(TUnitData) == 36 && offsetof(TUnitData, addr) == 0 && offs
 _Static_assert(sizeof(TUDErr) == 28 && offsetof(TUDErr, addr) == 0 && offsetof(TUDErr, opt) == 12 && offsetof(TUDErr, error) == 24, "TUDErr");
 // chapter 25: TOption (len, level, name, status, value[1]), TOptMgmt (opt, flags), t_linger, t_kpalive (two longs)
 _Static_assert(sizeof(TOption) == 20 && offsetof(TOption, len) == 0 && offsetof(TOption, level) == 4 && offsetof(TOption, name) == 8 && offsetof(TOption, status) == 12 && offsetof(TOption, value) == 16, "TOption");
+_Static_assert(sizeof(TOptionHeader) == 16 && offsetof(TOptionHeader, status) == 12 && sizeof(OTAddress) == 4 && offsetof(OTAddress, fAddress) == 2, "TOptionHeader, OTAddress");
 _Static_assert(sizeof(TOptMgmt) == 16 && offsetof(TOptMgmt, opt) == 0 && offsetof(TOptMgmt, flags) == 12, "TOptMgmt");
 _Static_assert(sizeof(t_linger) == 8 && sizeof(t_kpalive) == 8, "t_linger, t_kpalive");
 // chapter 24: mappers
@@ -45,6 +46,8 @@ _Static_assert(offsetof(DNSAddress, fName) == 2 && sizeof(DNSAddress) == 258, "D
 _Static_assert(offsetof(InetHostInfo, name) == 0 && offsetof(InetHostInfo, addrs) == 256 && sizeof(InetHostInfo) == 296, "InetHostInfo");
 _Static_assert(offsetof(InetInterfaceInfo, fAddress) == 0 && offsetof(InetInterfaceInfo, fNetmask) == 4 && offsetof(InetInterfaceInfo, fBroadcastAddr) == 8 && offsetof(InetInterfaceInfo, fDefaultGatewayAddr) == 12 && offsetof(InetInterfaceInfo, fDNSAddr) == 16 && offsetof(InetInterfaceInfo, fVersion) == 20 && offsetof(InetInterfaceInfo, fHWAddrLen) == 22 && offsetof(InetInterfaceInfo, fHWAddr) == 24 && offsetof(InetInterfaceInfo, fIfMTU) == 28 && offsetof(InetInterfaceInfo, fReservedPtrs) == 32 && offsetof(InetInterfaceInfo, fDomainName) == 40 && offsetof(InetInterfaceInfo, fIPSecondaryCount) == 296 && offsetof(InetInterfaceInfo, fReserved) == 300 && sizeof(InetInterfaceInfo) == 552, "InetInterfaceInfo");
 _Static_assert(sizeof(OTAddressType) == 2 && sizeof(OTEventCode) == 4 && sizeof(OTResult) == 4 && sizeof(OTFlags) == 4 && sizeof(OTSequence) == 4 && sizeof(OTReason) == 4 && sizeof(OTQLen) == 4 && sizeof(OTXTILevel) == 4 && sizeof(OTXTIName) == 4 && sizeof(OTByteCount) == 4 && sizeof(OTLock) == 1, "scalar types");
+// the 68K alignment of the Mac OS X headers: every structure is 2-byte aligned, even those of byte members
+_Static_assert(_Alignof(OTLink) == 2 && _Alignof(OTLIFO) == 2 && _Alignof(OTList) == 2 && _Alignof(InetSysInfo) == 2 && _Alignof(TLookupRequest) == 2 && _Alignof(TRegisterReply) == 2 && _Alignof(OTPortRecord) == 2 && _Alignof(TNetbuf) == 2 && _Alignof(TCall) == 2, "mac68k alignment");
 _Static_assert(sizeof(InetSysInfo) == 64 && sizeof(TIPAddMulticast) == 8 && offsetof(TIPAddMulticast, interfaceAddress) == 4, "InetSysInfo, TIPAddMulticast");
 _Static_assert(offsetof(InetMailExchange, exchange) == 2 && offsetof(DNSQueryInfo, name) == 8 && offsetof(DNSQueryInfo, responseType) == 264 && offsetof(DNSQueryInfo, resourceLen) == 266 && offsetof(DNSQueryInfo, resourceData) == 268, "InetMailExchange, DNSQueryInfo");
 // chapter 30: AppleTalk
@@ -68,7 +71,7 @@ int main(void)
 	// Universal Interfaces 3.4.1 (OpenTransport.h): kOTSyncIdleEvent, the event classes, the system events, the option values
 	CHECK(kOTSyncIdleEvent == 0x20000011 && kPRIVATEEVENT == 0x10000000 && kCOMPLETEEVENT == 0x20000000 && kSTREAMEVENT == 0x21000000 && kSIGNALEVENT == 0x22000000 && kPROTOCOLEVENT == 0x23000000);
 	CHECK(kOTConfigurationChanged == 0x26000001 && kOTSystemSleep == 0x26000002 && kOTSystemAwakenPrep == 0x26000008 && kOTStackIsLoading == 0x27000001 && kOTClosePortRequest == 0x25000005 && kOTPortNetworkChange == 0x25000007);
-	CHECK(XTI_GENERIC == 0xFFFF && T_YES == 1 && T_NO == 0 && T_ALLOPT == 0 && T_UNUSED == -1 && T_ABSREQ == 0x8000 && T_ADDR == 1 && T_OPT == 2 && T_UDATA == 4 && T_ALL == 0xFFFF);
+	CHECK(XTI_GENERIC == 0xFFFF && T_YES == 1 && T_NO == 0 && T_ALLOPT == 0 && T_UNUSED == (int) 0xFFFFFFFF && T_ABSREQ == 0x8000 && T_ADDR == 1 && T_OPT == 2 && T_UDATA == 4 && T_ALL == 0xFFFF);
 	CHECK(kInitOTForApplicationMask == 1 && kInitOTForExtensionMask == 2 && kO_ASYNC == 1 && kO_NDELAY == 4 && kO_NONBLOCK == 4);
 	CHECK(kIP_OPTIONS == 1 && kIP_TOS == 2 && kIP_TTL == 3 && kIP_REUSEADDR == 4 && kIP_DONTROUTE == 0x10 && kIP_BROADCAST == 0x20 && kIP_REUSEPORT == 0x200 && kIP_BROADCAST_IFNAME == 0x1015 && kIP_RCVIFADDR == 0x1016);
 	// states, service types, flags, endpoint flags (chapter 22)
@@ -83,8 +86,8 @@ int main(void)
 	CHECK(XTI_DEBUG == 1 && XTI_LINGER == 0x80 && XTI_RCVBUF == 0x1002 && XTI_RCVLOWAT == 0x1004 && XTI_SNDBUF == 0x1001 && XTI_SNDLOWAT == 0x1003 && XTI_PROTOTYPE == 0x1005);
 	CHECK(OPT_CHECKSUM == 0x600 && OPT_RETRYCNT == 0x601 && OPT_INTERVAL == 0x602 && OPT_ENABLEEOM == 0x603 && OPT_SELFSEND == 0x604 && OPT_SERVERSTATUS == 0x605 && OPT_KEEPALIVE == 8 && OPT_ALERTENABLE == 0x606);
 	CHECK(INET_IP == 0 && INET_TCP == 6 && INET_UDP == 0x11);
-	CHECK(IP_OPTIONS == 1 && IP_TOS == 2 && IP_TTL == 3 && IP_REUSEADDR == 4 && IP_DONTROUTE == 0x10 && IP_BROADCAST == 0x20 && IP_HDRINCL == 0x1002 && IP_RCVOPTS == 0x1005 && IP_RCVDSTADDR == 0x1007);
-	CHECK(IP_MULTICAST_IF == 0x1010 && IP_MULTICAST_TTL == 0x1011 && IP_MULTICAST_LOOP == 0x1012 && IP_ADD_MEMBERSHIP == 0x1013 && IP_DROP_MEMBERSHIP == 0x1014 && IP_BROADCAST_IF == 0x1015 && IP_RCVIFADDR == 0x1016);
+	CHECK(kIP_OPTIONS == 1 && kIP_TOS == 2 && kIP_TTL == 3 && kIP_REUSEADDR == 4 && kIP_DONTROUTE == 0x10 && kIP_BROADCAST == 0x20 && kIP_HDRINCL == 0x1002 && kIP_RCVOPTS == 0x1005 && kIP_RCVDSTADDR == 0x1007);
+	CHECK(kIP_MULTICAST_IF == 0x1010 && kIP_MULTICAST_TTL == 0x1011 && kIP_MULTICAST_LOOP == 0x1012 && kIP_ADD_MEMBERSHIP == 0x1013 && kIP_DROP_MEMBERSHIP == 0x1014 && kIP_BROADCAST_IFNAME == 0x1015 && kIP_RCVIFADDR == 0x1016);
 	CHECK(TCP_NODELAY == 1 && TCP_MAXSEG == 2 && TCP_NOTIFY_THRESHOLD == 0x10 && TCP_ABORT_THRESHOLD == 0x11 && TCP_CONN_NOTIFY_THRESHOLD == 0x12 && TCP_CONN_ABORT_THRESHOLD == 0x13 && TCP_OOBINLINE == 0x14 && TCP_URGENT_PTR_TYPE == 0x15 && TCP_KEEPALIVE == 8);
 	CHECK(UDP_CHECKSUM == 0x600 && UDP_RX_ICMP == 2 && SET_TOS(7, 0x1c) == 0xfc);
 	// addresses, constants
