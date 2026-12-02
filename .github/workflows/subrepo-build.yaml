@@ -36,6 +36,10 @@ on:
         description: Repository whose releases hold the store
         type: string
         required: true
+      container:
+        description: JSON for `container:` (the build image), or null to build on the runner and install the dependencies
+        type: string
+        default: "null"
 
 # bash -e -o pipefail: a failing command in front of tee fails the step
 defaults:
@@ -46,6 +50,7 @@ jobs:
   build:
     name: Build ${{ inputs.arch }}
     runs-on: ubuntu-latest
+    container: ${{ fromJSON(inputs.container) }}
     timeout-minutes: 340
     permissions:
       contents: write
@@ -81,7 +86,9 @@ jobs:
         git -C src/external/icu lfs pull
         git -C src/external/swift lfs pull
 
+    # The build image has them (ci/Debian.Dockerfile).
     - name: Install dependencies
+      if: ${{ inputs.container == 'null' }}
       run: |
         sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper ninja-build zstd jq
         sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
