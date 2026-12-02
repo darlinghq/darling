@@ -73,10 +73,15 @@ OSErr FSNewAliasMinimal(const FSRef *target, AliasHandle *inAlias);
 OSStatus FSCopyAliasInfo(AliasHandle inAlias, HFSUniStr255 *targetName, HFSUniStr255 *volumeName,
 	CFStringRef *pathString, FSAliasInfoBitmap *whichInfo, FSAliasInfo *info);
 Size GetAliasSize(AliasHandle alias);
+OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Boolean* wasChanged);
+OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alias, Boolean* wasChanged);
 
 
 #ifndef __LP64__
 OSErr NewAlias( const FSSpec* fromFile, const FSSpec* target, AliasHandle* result);
+OSErr NewAliasMinimal(const FSSpec* target, AliasHandle* alias);
+OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, ConstStr32Param zoneName, ConstStr31Param serverName, AliasHandle* alias);
+OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged);
 #endif
 
 #ifdef __cplusplus

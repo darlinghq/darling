@@ -18,6 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CarbonCore/Resources.h>
+#include <sys/xattr.h>
 #include <CoreServices/FileManager.h>
 #include <CoreFoundation/CFString.h>
 #include <CoreFoundation/CFBundle.h>
@@ -446,6 +447,112 @@ static Resources::ResourceData* findResourceDataByHandle(Handle res, Resources**
 	g_lastError = resNotFound;
 	return nullptr;
 }
+
+// The size the resource has in the file it is read from, which a change made since it was loaded does not
+// touch. -1 when the handle is not a resource.
+long GetResourceSizeOnDisk(Handle res)
+{
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return -1;
+	g_lastError = noErr;
+	return (long) data->dataBacking.size();
+}
+
+#if !__LP64__
+// The 32-bit calls that name a file by specification, or by directory ID and name. They give the result in
+// ResError().
+ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission)
+{
+	FSRef ref;
+	if (!spec)
+	{
+		g_lastError = paramErr;
+		return kResFileNotOpened;
+	}
+	OSStatus err = FSpMakeFSRef(spec, &ref);
+	if (err != noErr)
+	{
+		g_lastError = (OSErr) err;
+		return kResFileNotOpened;
+	}
+	return FSOpenResFile(&ref, permission);
+}
+
+ResFileRefNum HOpenResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission)
+{
+	FSSpec spec;
+	OSErr err = FSMakeFSSpec(vRefNum, dirID, fileName, &spec);
+	if (err != noErr)
+	{
+		g_lastError = err;
+		return kResFileNotOpened;
+	}
+	return FSpOpenResFile(&spec, permission);
+}
+
+ResFileRefNum OpenResFile(ConstStr255Param fileName)
+{
+	return HOpenResFile(0, 0, fileName, fsCurPerm);
+}
+
+// Makes the file when it is not there, with the creator and file type, and gives it the resource fork of a
+// resource file without resources (the 256 byte header and the 30 byte map of no types) so that it opens.
+void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, ScriptCode scriptTag)
+{
+	FSRef ref;
+	char path[PATH_MAX];
+	if (!spec)
+	{
+		g_lastError = paramErr;
+		return;
+	}
+	OSStatus err = FSpMakeFSRef(spec, &ref);
+	if (err == fnfErr)
+		err = FSpCreate(spec, creator, fileType, scriptTag);
+	if (err == noErr)
+		err = FSpMakeFSRef(spec, &ref);
+	if (err == noErr)
+		err = FSRefMakePath(&ref, (UInt8*) path, sizeof(path));
+	if (err == noErr && getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) < 0)
+	{
+		uint8_t fork[286];
+		memset(fork, 0, sizeof(fork));
+		// header: offset of the data (256), offset of the map (256), length of the data (0), length of the map (30)
+		fork[2] = 1;
+		fork[6] = 1;
+		fork[15] = 30;
+		// the map: a copy of the header, then the next map, the file reference and the attributes (all 0), the
+		// offset of the type list (28) and of the name list (30) from the start of the map, and the count of
+		// types less one (-1)
+		memcpy(fork + 256, fork, 16);
+		fork[281] = 28;
+		fork[283] = 30;
+		fork[284] = fork[285] = 0xFF;
+		if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
+			err = ioErr;
+	}
+	g_lastError = (OSErr) err;
+}
+
+void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName)
+{
+	FSSpec spec;
+	OSErr err = FSMakeFSSpec(vRefNum, dirID, fileName, &spec);
+	if (err != noErr && err != fnfErr)
+	{
+		g_lastError = err;
+		return;
+	}
+	FSpCreateResFile(&spec, 0x3F3F3F3F, 0x3F3F3F3F, 0);
+}
+
+void CreateResFile(ConstStr255Param fileName)
+{
+	HCreateResFile(0, 0, fileName);
+}
+#endif
 
 ResAttributes GetResAttrs(Handle res)
 {
