@@ -692,6 +692,19 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                         lineFragmentUsedRectForGlyphAtIndex: range.location
                                              effectiveRange: NULL];
                 totalUsedWidth = NSMaxX(usedRect);
+
+                // The spaces that a wrapped line ends with are not part of what is aligned.
+                if (!endOfString && !endOfLine) {
+                    NSUInteger trailingSpaces = 0;
+                    for (NSUInteger glyph = NSMaxRange(range); glyph > range.location; glyph--) {
+                        if (!NSLocationInRange(glyph - 1, _glyphCacheRange))
+                            loadGlyphAndCharacterCacheForLocation(self, glyph - 1);
+                        if (_characterCache[glyph - 1 - _glyphCacheRange.location] != ' ')
+                            break;
+                        trailingSpaces++;
+                    }
+                    totalUsedWidth -= trailingSpaces * _whitespaceAdvancement;
+                }
             }
 
             // Calc the delta to apply to the origins so the alignment is
