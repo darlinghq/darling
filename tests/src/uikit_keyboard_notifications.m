@@ -26,6 +26,8 @@ int main(void)
         for (int i = 0; i < 6; i++) {
             NSString *value = Symbol(library, names[i]);
             CHECK(value != nil && [value length] > 0);
+            // The values equal the symbol names (observed on macOS 26.7.3, Mac Catalyst).
+            CHECK([value isEqualToString:[NSString stringWithUTF8String:names[i]]]);
             CHECK(![seen containsObject:value]);
             [seen addObject:value];
         }
