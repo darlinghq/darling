@@ -86,8 +86,14 @@ CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle a)
 	return (CGDirectDisplayID)a;
 }
 
+// The Font Manager's font numbers and the ATS font references are the same numbers: the fonts are those of ATS (the font
+// registry of ATSFonts.c), which Font Manager calls refer to.
 FMFont FMGetFontFromATSFontRef(ATSFontRef a)
 {
-    if (verbose) puts("STUB: FMGetFontFromATSFontRef called");
-	return (FMFont)0;
+	return (FMFont) a;
+}
+
+ATSFontRef FMGetATSFontRefFromFont(FMFont a)
+{
+	return (ATSFontRef) a;
 }
