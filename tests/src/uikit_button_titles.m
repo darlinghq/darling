@@ -60,12 +60,22 @@ int main(void)
         // Title colors follow the same per-state rule.
         UIColor *red = [colorClass colorWithRed:1 green:0 blue:0 alpha:1];
         UIColor *blue = [colorClass colorWithRed:0 green:0 blue:1 alpha:1];
-        CHECK([custom titleColorForState:UIControlStateNormal] == nil);
+        // Unset: a custom button answers white (observed on macOS 26.7.3, Mac Catalyst); other types, whose
+        // color is the tint, answer nil.
+        CGFloat white = 0, whiteAlpha = 0;
+        UIColor *unset = [custom titleColorForState:UIControlStateNormal];
+        CHECK(unset != nil && [unset getWhite:&white alpha:&whiteAlpha] && white == 1 && whiteAlpha == 1);
+        CHECK([system titleColorForState:UIControlStateNormal] == nil);
         [custom setTitleColor:red forState:UIControlStateNormal];
         CHECK([custom titleColorForState:UIControlStateDisabled] == red);
         [custom setTitleColor:blue forState:UIControlStateDisabled];
         CHECK([custom titleColorForState:UIControlStateDisabled] == blue);
         CHECK([custom titleColorForState:UIControlStateNormal] == red);
+        [custom setTitleColor:nil forState:UIControlStateNormal];
+        CHECK([custom titleColorForState:UIControlStateNormal] != nil && [custom titleColorForState:UIControlStateNormal] != red);
+        CHECK([custom titleColorForState:UIControlStateDisabled] == blue);
+
+        CHECK(UIButtonTypeClose == 7 && UIButtonTypeContactAdd == 5 && UIButtonTypeInfoDark == 4);
 
         // Buttons are independent.
         UIButton *other = [buttonClass buttonWithType:UIButtonTypeCustom];

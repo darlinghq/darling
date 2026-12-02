@@ -27,11 +27,11 @@
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-// The numeric values of UIButtonType come from the BSD-licensed Chameleon UIButton.h (rung 2 for
-// values; notice above, full text in LICENSE.Chameleon); Apple's pages give names but no values. UIButtonTypeSystem = 1 is an inference (rung 6):
-// the UIButtonType page marks RoundedRect as deprecated in favor of System, which indicates an
-// alias, and Chameleon has RoundedRect = 1. UIButtonTypePlain and UIButtonTypeClose are documented
-// but have no value source, so they are not declared; +buttonWithType: accepts and stores any value.
+// The numeric values of UIButtonType began from the BSD-licensed Chameleon UIButton.h (notice above,
+// full text in LICENSE.Chameleon) and were checked against the public UIKit header and a Mac Catalyst
+// process on macOS 26.7.3: UIButtonTypeSystem is 1 (UIButtonTypeRoundedRect is its deprecated alias)
+// and UIButtonTypeClose is 7.  Value 6 is UIButtonTypePlain, which exists on tvOS only and is not
+// declared.  +buttonWithType: accepts and stores any value.
 
 #pragma once
 #import <UIKit/UIControl.h>
@@ -46,6 +46,7 @@ typedef NS_ENUM(NSInteger, UIButtonType) {
     UIButtonTypeInfoLight,
     UIButtonTypeInfoDark,
     UIButtonTypeContactAdd,
+    UIButtonTypeClose = 7,
 };
 
 NS_ASSUME_NONNULL_BEGIN

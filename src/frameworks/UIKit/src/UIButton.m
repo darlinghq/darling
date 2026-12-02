@@ -62,9 +62,15 @@
 		[_uiTitleColors removeObjectForKey:key];
 }
 
+/* A custom button whose Normal color was never set (or was cleared) shows white title text; the
+ * other types take the tint color, which is not modelled, so they answer nil.  Observed on
+ * macOS 26.7.3 under Mac Catalyst. */
 - (UIColor *)titleColorForState:(UIControlState)state
 {
-	return _uiTitleColors[@(state)] ?: _uiTitleColors[@(UIControlStateNormal)];
+	UIColor *color = _uiTitleColors[@(state)] ?: _uiTitleColors[@(UIControlStateNormal)];
+	if (color == nil && _uiButtonType == UIButtonTypeCustom)
+		color = [UIColor colorWithWhite:1 alpha:1];
+	return color;
 }
 
 @end
