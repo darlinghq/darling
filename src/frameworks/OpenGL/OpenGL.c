@@ -5183,7 +5183,7 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
 // formats, pointers and buffers, and the element array buffer) those it recorded, after recording the ones of the
 // object that was bound.
 // Evidence: black-box observation on macOS 10.14.4 (tier 2), probe of two array objects that record client memory
-// arrays, each drawing its own; names exist from glGenVertexArraysAPPLE on. Test: tests/src/opengl_apple_vertex_array_object.c
+// arrays, each drawing its own; a name exists for glIsVertexArrayAPPLE after its first bind. Test: tests/src/opengl_apple_vertex_array_object.c
 #define APPLE_VAO_UNITS 8
 
 struct apple_array {
@@ -5195,6 +5195,7 @@ struct apple_array {
 struct apple_vao {
     GLuint name;
     int recorded;                 // the arrays were captured at least once; before that the object has none
+    int bound;                    // the object was bound once: only then does it exist for glIsVertexArrayAPPLE
     struct apple_array vertex, normal, color, texcoord[APPLE_VAO_UNITS];
     GLint elementBuffer;
 };
@@ -5320,6 +5321,7 @@ void override_glBindVertexArrayAPPLE(GLuint array) {
         pthread_mutex_unlock(&g_appleVaoMutex);
         return;
     }
+    next->bound = 1;
     if (array != t_appleVaoBound) {
         struct apple_vao *previous = appleVaoOf(t_appleVaoBound);
         if (previous)
@@ -5350,7 +5352,8 @@ void override_glDeleteVertexArraysAPPLE(GLsizei n, const GLuint *arrays) {
 
 GLboolean override_glIsVertexArrayAPPLE(GLuint array) {
     pthread_mutex_lock(&g_appleVaoMutex);
-    GLboolean is = array != 0 && appleVaoOf(array) != NULL;
+    struct apple_vao *vao = array != 0 ? appleVaoOf(array) : NULL;
+    GLboolean is = vao != NULL && vao->bound;
     pthread_mutex_unlock(&g_appleVaoMutex);
     return is;
 }
