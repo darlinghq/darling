@@ -147,12 +147,15 @@ struct FSRefParam
 	TextEncoding textEncodingHint;
 	struct HFSUniStr255* outName;
 };
+typedef struct FSRefParam FSRefParam;
+typedef FSRefParam* FSRefParamPtr;
 
 struct CatPositionRec
 {
 	SInt32 initialize;
 	short priv[6];
 };
+typedef struct CatPositionRec CatPositionRec;
 
 struct FSForkIOParam
 {
@@ -180,6 +183,8 @@ struct FSForkIOParam
 	struct CatPositionRec forkIterator;
 	struct HFSUniStr255* outForkName;
 };
+typedef struct FSForkIOParam FSForkIOParam;
+typedef FSForkIOParam* FSForkIOParamPtr;
 
 #pragma pack(pop)
 
