@@ -94,6 +94,13 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name);
 
 void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name);
 long GetResourceSizeOnDisk(Handle res);
+
+#if !__LP64__
+ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission);
+ResFileRefNum HOpenResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission);
+void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, ScriptCode scriptTag);
+void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName);
+#endif
 long GetMaxResourceSize(Handle res);
 
 void SetResAttrs(Handle res, ResAttributes attrs);

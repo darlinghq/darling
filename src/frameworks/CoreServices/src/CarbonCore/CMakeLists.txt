@@ -12,6 +12,7 @@ set(CarbonCore_SRCS
 	Gestalt.cpp
 	CodeFragments.cpp
 	FileManager.cpp
+	FileManagerHFS.cpp
 	DateTimeUtils.cpp
 	FixMath.cpp
 	ToolUtils.cpp
