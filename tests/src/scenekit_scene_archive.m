@@ -372,11 +372,37 @@ static void TestLoaders(NSData *archive)
     CheckLoadFails(ArchiveObject(R(SCNScene, R(SCNHologram, @"x", @"name"), @"rootNode")), @"root node of another class");
 }
 
+static void TestNamedScenes(NSData *archive)
+{
+    NSString *resources = [[NSBundle mainBundle] resourcePath];
+    NSString *directory = [NSString stringWithFormat:@"scenekit-scene-archive-%d.scnassets", getpid()];
+    NSString *directoryPath = [resources stringByAppendingPathComponent:directory];
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:directoryPath withIntermediateDirectories:YES attributes:nil error:NULL]) {
+        printf("SKIP: sceneNamed: tests need a writable resource directory (%s)\n", [resources UTF8String]);
+        return;
+    }
+    [archive writeToFile:[directoryPath stringByAppendingPathComponent:@"ship.scn"] atomically:NO];
+
+    NSString *path = [directory stringByAppendingPathComponent:@"ship.scn"];
+    TestLoadedGraph([SCNScene sceneNamed:path]);
+    TestLoadedGraph([SCNScene sceneNamed:@"ship.scn" inDirectory:directory options:nil]);
+    TestLoadedGraph([SCNScene sceneNamed:[directory stringByAppendingPathComponent:@"ship"]]);
+    CHECK([SCNScene sceneNamed:[directory stringByAppendingPathComponent:@"missing.scn"]] == nil);
+    CHECK([SCNScene sceneNamed:@""] == nil);
+    CHECK([SCNScene sceneNamed:nil] == nil);
+    CHECK([SCNScene sceneNamed:directory] == nil);
+
+    [[@"garbage" dataUsingEncoding:NSUTF8StringEncoding] writeToFile:[directoryPath stringByAppendingPathComponent:@"broken.scn"] atomically:NO];
+    CHECK([SCNScene sceneNamed:[directory stringByAppendingPathComponent:@"broken.scn"]] == nil);
+    [[NSFileManager defaultManager] removeItemAtPath:directoryPath error:NULL];
+}
+
 int main(void)
 {
     @autoreleasepool {
         NSData *archive = SceneArchive();
         TestLoaders(archive);
+        TestNamedScenes(archive);
         // A scene made in code starts with an empty root node.
         SCNScene *empty = [[[SCNScene alloc] init] autorelease];
         CHECK([empty rootNode] != nil && [[[empty rootNode] childNodes] count] == 0);
