@@ -321,6 +321,15 @@ static void test_custom_definition(void)
 	DisposeListDefUPP(spec.u.userProc);
 }
 
+// The click is a tracking loop: it ends when the mouse button comes up. No button is pressed in a test, so the
+// mouse-up event is in the queue before the click (on macOS the click would otherwise wait for one)
+static Boolean click(Point where, EventModifiers modifiers, ListHandle list)
+{
+	FlushEvents(mUpMask, 0);
+	PostEvent(mouseUp, 0);
+	return LClick(where, modifiers, list);
+}
+
 static void test_clicks(void)
 {
 	ListHandle list = makeList(6, 1, false, false);
@@ -337,12 +346,12 @@ static void test_clicks(void)
 	Point first = { 10 + height / 2, 20 }, third = { 10 + 2 * height + height / 2, 20 }, fourth = { 10 + 3 * height + height / 2, 20 };
 
 	// A click selects the cell and clears the selection; a second click on it soon after is a double click
-	CHECK(!LClick(first, 0, list));
+	CHECK(!click(first, 0, list));
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 0);
 	CHECK(LLastClick(list)->v == 0);
-	CHECK(LClick(first, 0, list));
-	CHECK(!LClick(third, 0, list));
+	CHECK(click(first, 0, list));
+	CHECK(!click(third, 0, list));
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 2);
 	cell.v++;
@@ -350,20 +359,20 @@ static void test_clicks(void)
 	CHECK((*list)->clikTime != 0 && (*list)->clikLoc.v == third.v);
 
 	// Command toggles a cell without touching the others, Shift extends from the cell clicked before
-	LClick(fourth, cmdKey, list);
+	click(fourth, cmdKey, list);
 	CHECK(LGetSelect(false, &(Cell) { 2, 0 }, list) && LGetSelect(false, &(Cell) { 3, 0 }, list));
-	LClick(fourth, cmdKey, list);
+	click(fourth, cmdKey, list);
 	CHECK(LGetSelect(false, &(Cell) { 2, 0 }, list) && !LGetSelect(false, &(Cell) { 3, 0 }, list));
-	LClick(first, 0, list);
-	LClick(fourth, shiftKey, list);
+	click(first, 0, list);
+	click(fourth, shiftKey, list);
 	CHECK(LGetSelect(false, &(Cell) { 0, 0 }, list) && LGetSelect(false, &(Cell) { 1, 0 }, list) && LGetSelect(false, &(Cell) { 2, 0 }, list) && LGetSelect(false, &(Cell) { 3, 0 }, list));
 	CHECK(!LGetSelect(false, &(Cell) { 4, 0 }, list));
 
 	// A list that allows one cell, Shift and Command do not add cells
 	SetListSelectionFlags(list, lOnlyOne);
 	CHECK(GetListSelectionFlags(list) == (OptionBits) (UInt8) lOnlyOne);
-	LClick(first, 0, list);
-	LClick(fourth, shiftKey, list);
+	click(first, 0, list);
+	click(fourth, shiftKey, list);
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 3);
 	cell.v++;
@@ -374,7 +383,7 @@ static void test_clicks(void)
 	list = makeList(2, 1, false, false);
 	height = (*list)->cellSize.v;
 	LSetSelect(true, (Cell) { 1, 0 }, list);
-	LClick((Point) { 10 + 3 * height, 20 }, 0, list);
+	click((Point) { 10 + 3 * height, 20 }, 0, list);
 	cell = (Cell) { 0, 0 };
 	CHECK(!LGetSelect(true, &cell, list));
 	LDispose(list);
