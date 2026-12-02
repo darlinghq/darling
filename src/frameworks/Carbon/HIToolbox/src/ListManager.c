@@ -271,11 +271,10 @@ void LRect(Rect* cellRect, Cell theCell, ListHandle lHandle)
 
 	if (!cellRect)
 		return;
-	if (!inData(lHandle, theCell))
-	{
-		*cellRect = (Rect) { 0, 0, 0, 0 };
-		return;
-	}
+	// QUIRK: the rectangle is worked out for any cell, also one outside the data bounds (and above or left of the
+	// visible ones). Not documented. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: cells
+	// 3 and 7 of a list of 3 rows, row -1 and column 1 of a one-column list). Test: test_selection_and_scrolling
+	// in tests/src/classic_list_manager.c
 	cellRect->left = l->rView.left + (theCell.h - l->visible.left) * l->cellSize.h;
 	cellRect->top = l->rView.top + (theCell.v - l->visible.top) * l->cellSize.v;
 	cellRect->right = cellRect->left + l->cellSize.h;
@@ -448,8 +447,10 @@ void LSetDrawingMode(Boolean drawIt, ListHandle lHandle)
 
 	if (drawIt)
 	{
+		// QUIRK: turning the drawing back on does not redraw the cells. Not documented. Evidence: black-box
+		// observation on Mojave 10.14.4 i386 (tier 2: the cell definition got no draw message). The program
+		// updates the list itself. Test: test_custom_definition in tests/src/classic_list_manager.c
 		l->listFlags &= ~lDrawingModeOff;
-		redrawView(lHandle);
 		updateScrollBars(lHandle);
 	}
 	else
