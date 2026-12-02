@@ -162,11 +162,13 @@ jobs:
         mkdir -p pkg
         for unit in $(ls trees); do
           [ "$unit" = toolchain ] && continue
-          python3 tools/ci/subrepo_ci.py merge --lipo trees/toolchain/x86_64/misc/lipo --out "merged/$unit" trees/$unit/*
-          # two units must not ship the same path: the second would silently replace the first
-          dup=$(cd "merged/$unit" && find . \( -type f -o -type l \) | while read -r f; do { [ -e "../../pkg/$f" ] || [ -L "../../pkg/$f" ]; } && echo "$f"; done || true)
-          [ -z "$dup" ] || { echo "$unit ships files that another unit ships:"; echo "$dup"; exit 1; }
-          cp -a "merged/$unit/." pkg/
+          for comp in $(ls trees/$unit/* | grep -v ":\$" | grep . | sort -u); do
+            python3 tools/ci/subrepo_ci.py merge --lipo trees/toolchain/x86_64/misc/lipo --out "merged/$unit/$comp" trees/$unit/*/$comp
+            # two units must not ship the same path: the second would silently replace the first
+            dup=$(cd "merged/$unit/$comp" && find . \( -type f -o -type l \) | while read -r f; do { [ -e "../../../pkg/$f" ] || [ -L "../../../pkg/$f" ]; } && echo "$f"; done || true)
+            [ -z "$dup" ] || { echo "$unit ships files that another unit ships:"; echo "$dup"; exit 1; }
+            cp -a "merged/$unit/$comp/." pkg/
+          done
         done
 
     # The last step of the real pipeline is the unchanged packaging fed with these trees

@@ -48,10 +48,28 @@ def sha256(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def expand_unit(u):
+    """A unit that names its directory ("dir") gets the usual fields: the program directories of the
+    cli component, built for the 64-bit slices against the core unit and the toolchain."""
+    d = u.get("dir")
+    if not d:
+        return u
+    u = dict(u)
+    u["paths"] = [d] + u.get("extra_paths", [])
+    u.setdefault("arches", ["x86_64", "arm64"])
+    u.setdefault("hard", ["sysroot", "toolchain"])
+    u.setdefault("group", "cli")
+    u.setdefault("components", ["cli"])
+    u.setdefault("ninja_targets", [d + "/all"])
+    u["install"] = [{"dir": d, "component": c} for c in u["components"]]
+    return u
+
+
 def load_units(path):
     cfg = json.load(open(path))
     if cfg.get("schema") != SCHEMA:
         sys.exit("units.json: unsupported schema")
+    cfg["units"] = {n: expand_unit(u) for n, u in cfg["units"].items()}
     return cfg
 
 
@@ -78,9 +96,9 @@ def unit_key(cfg, unit, arch, env, memo=None):
         "hard": {d: unit_key(cfg, d, arch, env, memo)["key"] for d in u.get("hard", [])},
         "flags": cfg["cmake_args"] if u.get("darwin", True) else "host",
         "global": {p: git_id(p) for p in cfg["global_paths"]} if u.get("darwin", True) else {},
-        # how the unit is built and packed: a fix to either invalidates what the old code stored
+        # how the unit is built; pack_version, bumped when the packing changes, covers how it is packed
         "definition": u,
-        "tool": git_id("tools/ci/subrepo_ci.py"),
+        "pack_version": cfg["pack_version"],
     }
     key = sha256(inputs)
     first = sorted(u["paths"])[0]
@@ -157,10 +175,9 @@ def cmd_build(a):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(a.build, f["from"]), dst)
     for item in u.get("install", []):
-        run(["cmake", "-DCOMPONENT=" + item["component"], "-DCMAKE_INSTALL_PREFIX=/usr",
-             "-DCMAKE_INSTALL_CONFIG_NAME=RelWithDebInfo", "-P",
-             os.path.join(a.build, item["dir"], "cmake_install.cmake")],
-            env=dict(os.environ, DESTDIR=os.path.abspath(stage)), stdout=subprocess.DEVNULL)
+        install_component(a.build, item["dir"], item["component"], os.path.join(stage, item["component"]))
+    if u.get("install"):
+        check_components(a.build, u, stage)
     names = sorted(os.path.relpath(os.path.join(d, f), stage) for d, _, fs in os.walk(stage) for f in fs)
     if not names:
         sys.exit("%s: the install produced no files" % a.unit)
@@ -173,6 +190,33 @@ def cmd_build(a):
                 "run": os.environ.get("GITHUB_RUN_ID", ""), "image": os.environ.get("ImageVersion", "")}
     json.dump(manifest, open(os.path.join(a.out, "assets", a.unit, base + ".json"), "w"), indent=1)
     print("%s %s: %d files, %d bytes, key %s" % (a.unit, e["arch"], len(names), manifest["size"], e["key"][:12]))
+
+
+def install_component(build, dir, component, dest):
+    """Run the install script of one directory for one component into dest; component "*": all of them."""
+    cmd = ["cmake", "-DCMAKE_INSTALL_PREFIX=/usr", "-DCMAKE_INSTALL_CONFIG_NAME=RelWithDebInfo"]
+    if component != "*":
+        cmd.append("-DCOMPONENT=" + component)
+    run(cmd + ["-P", os.path.join(build, dir, "cmake_install.cmake")],
+        env=dict(os.environ, DESTDIR=os.path.abspath(dest)), stdout=subprocess.DEVNULL)
+
+
+def tree_files(root):
+    return {os.path.relpath(os.path.join(d, f), root) for d, ds, fs in os.walk(root) for f in fs + [x for x in ds if os.path.islink(os.path.join(d, x))]}
+
+
+def check_components(build, u, stage):
+    """The components a unit lists must be all it installs."""
+    allfiles = set()
+    for item in {i["dir"] for i in u["install"]}:
+        with tempfile.TemporaryDirectory() as tmp:
+            install_component(build, item, "*", tmp)
+            allfiles |= tree_files(tmp)
+    listed = set()
+    for c in {i["component"] for i in u["install"]}:
+        listed |= tree_files(os.path.join(stage, c))
+    if allfiles - listed:
+        sys.exit("the unit installs files in components it does not list: " + " ".join(sorted(allfiles - listed)[:5]))
 
 
 def pack_files(root, names, pack):

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "comment": "Cache units of the subrepo CI. A unit is built once per slice and stored under a key made of the git ids of its paths, its dependencies' keys, the environment and the build flags (tools/ci/subrepo_ci.py). sysroot is a pseudo unit: libSystem and what it links, not built or stored yet.",
+  "comment": "Cache units of the subrepo CI (tools/ci/subrepo_ci.py). A unit with a \"dir\" is a program directory of the cli component built for the 64-bit slices against the core unit (sysroot) and the toolchain; expand_unit() fills in the rest. pack_version is bumped when the packing or the merge changes what a stored unit holds.",
   "salt": "1",
   "global_paths": [
     "cmake",
@@ -35,76 +35,6 @@
         "src/buildtools",
         "src/libelfloader",
         "src/startup"
-      ]
-    },
-    "less": {
-      "arches": [
-        "x86_64",
-        "arm64"
-      ],
-      "group": "leaf-bootstrap",
-      "hard": [
-        "sysroot",
-        "toolchain"
-      ],
-      "paths": [
-        "src/external/less"
-      ],
-      "ninja_targets": [
-        "src/external/less/all"
-      ],
-      "install": [
-        {
-          "dir": "src/external/less",
-          "component": "cli"
-        }
-      ]
-    },
-    "zip": {
-      "arches": [
-        "x86_64",
-        "arm64"
-      ],
-      "group": "leaf-bootstrap",
-      "hard": [
-        "sysroot",
-        "toolchain"
-      ],
-      "paths": [
-        "src/external/zip"
-      ],
-      "ninja_targets": [
-        "src/external/zip/all"
-      ],
-      "install": [
-        {
-          "dir": "src/external/zip",
-          "component": "cli"
-        }
-      ]
-    },
-    "grep": {
-      "arches": [
-        "x86_64",
-        "arm64"
-      ],
-      "group": "leaf-bootstrap",
-      "hard": [
-        "sysroot",
-        "toolchain"
-      ],
-      "paths": [
-        "src/external/grep",
-        "src/external/pcre"
-      ],
-      "ninja_targets": [
-        "src/external/grep/all"
-      ],
-      "install": [
-        {
-          "dir": "src/external/grep",
-          "component": "cli"
-        }
       ]
     },
     "sysroot": {
@@ -194,6 +124,58 @@
       "pack_keep": [
         "*/csu/*start.S.o"
       ]
+    },
+    "awk": {
+      "dir": "src/external/awk"
+    },
+    "basic_cmds": {
+      "dir": "src/external/basic_cmds"
+    },
+    "bc": {
+      "dir": "src/external/bc"
+    },
+    "doc_cmds": {
+      "dir": "src/external/doc_cmds"
+    },
+    "gnudiff": {
+      "dir": "src/external/gnudiff"
+    },
+    "gpatch": {
+      "dir": "src/external/gpatch"
+    },
+    "grep": {
+      "dir": "src/external/grep",
+      "extra_paths": [
+        "src/external/pcre"
+      ]
+    },
+    "less": {
+      "dir": "src/external/less"
+    },
+    "mail_cmds": {
+      "dir": "src/external/mail_cmds"
+    },
+    "man": {
+      "dir": "src/external/man"
+    },
+    "misc_cmds": {
+      "dir": "src/external/misc_cmds"
+    },
+    "nano": {
+      "dir": "src/external/nano"
+    },
+    "patch_cmds": {
+      "dir": "src/external/patch_cmds"
+    },
+    "screen": {
+      "dir": "src/external/screen"
+    },
+    "text_cmds": {
+      "dir": "src/external/text_cmds"
+    },
+    "zip": {
+      "dir": "src/external/zip"
     }
-  }
+  },
+  "pack_version": "1"
 }

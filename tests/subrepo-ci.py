@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import subrepo_ci as ci  # noqa: E402
 
 CFG = {
-    "schema": 1, "salt": "1", "global_paths": ["cmake"], "cmake_args": ["-DX=1"],
+    "schema": 1, "salt": "1", "pack_version": "1", "global_paths": ["cmake"], "cmake_args": ["-DX=1"],
     "units": {
         "sys": {"pseudo": True, "arches": ["a", "b"], "paths": ["core"]},
         "tool": {"arches": ["host"], "darwin": False, "paths": ["host"]},
@@ -94,12 +94,13 @@ class Keys(unittest.TestCase):
         finally:
             CFG["cmake_args"] = old
 
-    def test_tool_and_unit_definition_are_inputs(self):
+    def test_pack_version_and_unit_definition_are_inputs(self):
         before = self.key("leaf", "a")
-        open("tools/ci/subrepo_ci.py", "w").write("2")
-        self.commit()
-        self.assertNotEqual(before, self.key("leaf", "a"))
-        before = self.key("leaf", "a")
+        CFG["pack_version"] = "2"
+        try:
+            self.assertNotEqual(before, self.key("leaf", "a"))
+        finally:
+            CFG["pack_version"] = "1"
         CFG["units"]["leaf"]["ninja_targets"] = ["x"]
         try:
             self.assertNotEqual(before, self.key("leaf", "a"))
@@ -112,6 +113,19 @@ class Keys(unittest.TestCase):
         self.commit()
         self.assertNotEqual(before[0], self.key("leaf", "a"))
         self.assertEqual(before[1], self.key("tool", "a"))
+
+
+class Expand(unittest.TestCase):
+    def test_a_unit_with_a_dir_gets_the_usual_fields(self):
+        u = ci.expand_unit({"dir": "src/external/less", "extra_paths": ["src/external/pcre"]})
+        self.assertEqual(u["paths"], ["src/external/less", "src/external/pcre"])
+        self.assertEqual(u["ninja_targets"], ["src/external/less/all"])
+        self.assertEqual(u["install"], [{"dir": "src/external/less", "component": "cli"}])
+        self.assertEqual((u["arches"], u["hard"]), (["x86_64", "arm64"], ["sysroot", "toolchain"]))
+
+    def test_explicit_fields_win(self):
+        u = ci.expand_unit({"dir": "d", "arches": ["arm64"], "components": ["cli", "system"]})
+        self.assertEqual((u["arches"], [i["component"] for i in u["install"]]), (["arm64"], ["cli", "system"]))
 
 
 class Modes(unittest.TestCase):
