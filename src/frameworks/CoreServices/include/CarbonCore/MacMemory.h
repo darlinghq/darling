@@ -37,6 +37,61 @@ OSErr HandToHand(Handle* h);
 OSErr HandAndHand(Handle h1, Handle h2);
 OSErr PtrAndHand(const void* ptr1, Handle hand2, long size);
 
+OSErr MemError(void);
+SInt16 LMGetMemErr(void);
+void LMSetMemErr(SInt16 value);
+Handle RecoverHandle(Ptr p);
+long MaxBlock(void);
+long StackSpace(void);
+void HPurge(Handle h);
+void HNoPurge(Handle h);
+Handle TempNewHandle(Size logicalSize, OSErr* resultCode);
+Size TempMaxMem(Size* grow);
+long TempFreeMem(void);
+Size CompactMem(Size cbNeeded);
+void PurgeMem(Size cbNeeded);
+long FreeMem(void);
+Size MaxMem(Size* grow);
+void MoveHHi(Handle h);
+void HSetRBit(Handle h);
+void HClrRBit(Handle h);
+SInt8 HGetState(Handle h);
+void HSetState(Handle h, SInt8 flags);
+void MoreMasters(void);
+void MoreMasterPointers(UInt32 inCount);
+void TempHLock(Handle h, OSErr* resultCode);
+void TempHUnlock(Handle h, OSErr* resultCode);
+void TempDisposeHandle(Handle h, OSErr* resultCode);
+Ptr TempTopMem(void);
+Ptr TopMem(void);
+void ReserveMem(Size cbNeeded);
+void PurgeSpace(long* total, long* contig);
+long PurgeSpaceTotal(void);
+long PurgeSpaceContiguous(void);
+Boolean CheckAllHeaps(void);
+Boolean IsHeapValid(void);
+Boolean IsHandleValid(Handle h);
+Boolean IsPointerValid(Ptr p);
+
+typedef long (*GrowZoneProcPtr)(Size cbNeeded);
+typedef void (*PurgeProcPtr)(Handle blockToPurge);
+typedef void (*UserFnProcPtr)(void* parameter);
+typedef GrowZoneProcPtr GrowZoneUPP;
+typedef PurgeProcPtr PurgeUPP;
+typedef UserFnProcPtr UserFnUPP;
+void SetGrowZone(GrowZoneUPP growZone);
+GrowZoneUPP GetGrowZone(void);
+GrowZoneUPP NewGrowZoneUPP(GrowZoneProcPtr userRoutine);
+PurgeUPP NewPurgeUPP(PurgeProcPtr userRoutine);
+UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine);
+void DisposeGrowZoneUPP(GrowZoneUPP userUPP);
+void DisposePurgeUPP(PurgeUPP userUPP);
+void DisposeUserFnUPP(UserFnUPP userUPP);
+long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP);
+void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP);
+void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP);
+
+
 #ifdef __cplusplus
 }
 #endif
