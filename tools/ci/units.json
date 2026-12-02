@@ -217,14 +217,6 @@
         "i386"
       ]
     },
-    "Heimdal": {
-      "dir": "src/external/Heimdal",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
     "IOKitUser": {
       "dir": "src/external/IOKitUser",
       "arches": [
@@ -246,22 +238,6 @@
     },
     "OpenLDAP": {
       "dir": "src/external/OpenLDAP",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
-    "SecurityTokend": {
-      "dir": "src/external/SecurityTokend",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
-    "SmartCardServices": {
-      "dir": "src/external/SmartCardServices",
       "arches": [
         "x86_64",
         "arm64",
@@ -597,14 +573,6 @@
     },
     "nghttp2": {
       "dir": "src/external/nghttp2",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
-    "openpam": {
-      "dir": "src/external/openpam",
       "arches": [
         "x86_64",
         "arm64",

@@ -5,6 +5,7 @@ usage: tests/subrepo-ci.py
 """
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -136,6 +137,31 @@ class Expand(unittest.TestCase):
     def test_explicit_fields_win(self):
         u = ci.expand_unit("d", {"dir": "d", "arches": ["arm64"]})
         self.assertEqual(u["arches"], ["arm64"])
+
+
+class UnitsMatchCmake(unittest.TestCase):
+    """units.json and frameworks.json on one side, the darling_add_unit() calls of the tree on the other"""
+    ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    FILES = (("src/CMakeLists.txt", "src"), ("src/frameworks/CMakeLists.txt", "src/frameworks"),
+             ("src/private-frameworks/CMakeLists.txt", "src/private-frameworks"))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = ci.load_units(os.path.join(cls.ROOT, "tools", "ci", "units.json"))
+        cls.added = {}
+        for rel, base in cls.FILES:
+            for name, d in re.findall(r"darling_add_unit\(([\w.+-]+)\s+([^)\s]+)", open(os.path.join(cls.ROOT, rel)).read()):
+                cls.added.setdefault(name, set()).add(os.path.normpath(os.path.join(base, d)))
+
+    def test_every_darling_add_unit_names_a_unit(self):
+        known = {u.get("cmake_unit", n) for n, u in self.cfg["units"].items()} | set(self.cfg["units"])
+        self.assertEqual(sorted(set(self.added) - known), [])
+
+    def test_every_unit_of_directories_has_exactly_its_directories_added_under_its_name(self):
+        for name, u in self.cfg["units"].items():
+            if u.get("mode") == "unit":
+                with self.subTest(unit=name):
+                    self.assertEqual(sorted(self.added.get(u["cmake_unit"], ())), sorted(u["dirs"]))
 
 
 class CompareDebs(unittest.TestCase):
