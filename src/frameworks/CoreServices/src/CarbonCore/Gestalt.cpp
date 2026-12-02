@@ -184,6 +184,14 @@ OSErr Gestalt(OSType type, SInt32* value)
 		*value = gestaltIntel;
 #endif
 		break;
+	case gestaltOpenTpt:
+		// Open Transport is there: the TCP/IP stack on BSD sockets, present and loaded. Open Transport answers this
+		// selector on Mac OS X up to 10.6 (Gestalt.h of the 10.4 SDK defines the masks and says every version
+		// defines it); macOS 10.14 does not answer it. Applications of the older systems refuse to start without
+		// the answer, so the older behaviour is kept. AppleTalk is not offered.
+		// Test: tests/src/gestalt_standard_selectors.c
+		*value = gestaltOpenTptPresentMask | gestaltOpenTptLoadedMask | gestaltOpenTptTCPPresentMask | gestaltOpenTptTCPLoadedMask;
+		break;
 	default:
 		for (const auto& entry : kStandardSelectors)
 		{

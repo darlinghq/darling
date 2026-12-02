@@ -30,6 +30,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define gestaltPowerPC 2
 #define gestaltIntel 10
 
+/* Open Transport */
+#define gestaltOpenTpt 'otan'
+enum {
+	gestaltOpenTptPresentMask = 0x00000001,
+	gestaltOpenTptLoadedMask = 0x00000002,
+	gestaltOpenTptAppleTalkPresentMask = 0x00000004,
+	gestaltOpenTptAppleTalkLoadedMask = 0x00000008,
+	gestaltOpenTptTCPPresentMask = 0x00000010,
+	gestaltOpenTptTCPLoadedMask = 0x00000020,
+	gestaltOpenTptIPXSPXPresentMask = 0x00000040,
+	gestaltOpenTptIPXSPXLoadedMask = 0x00000080
+};
+
 /* The selectors of the Toolbox managers that Gestalt answers. */
 #define gestaltAddressingModeAttr 'addr'
 #define gestaltAppearanceVersion 'apvr'

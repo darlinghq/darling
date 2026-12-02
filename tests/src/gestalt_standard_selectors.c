@@ -64,11 +64,18 @@ int main(void)
 	answers('mmap', 1);
 
 	// Open Transport, ADB, the machine type and an unused selector are not there on 10.14
-	undefined('otan');
 	undefined('otcf');
 	undefined('adbs');
 	undefined('mach');
 	undefined('zzzz');
+
+	// Open Transport: macOS 10.14 has no answer; the systems up to 10.6 and this implementation answer with
+	// present and loaded bits for Open Transport and TCP/IP
+	{
+		SInt32 ot = 0;
+		OSErr e = Gestalt(gestaltOpenTpt, &ot);
+		CHECK(e == gestaltUndefSelectorErr || (e == noErr && (ot & (gestaltOpenTptPresentMask | gestaltOpenTptTCPPresentMask)) == (gestaltOpenTptPresentMask | gestaltOpenTptTCPPresentMask)));
+	}
 
 	printf(g_failures ? "FAILED %d checks\n" : "PASS gestalt_standard_selectors\n", g_failures);
 	return g_failures != 0;
