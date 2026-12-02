@@ -304,18 +304,6 @@ void* ApplicationTypeSet(void)
     return NULL;
 }
 
-void* CGPointInIconRef(void)
-{
-    if (verbose) puts("STUB: CGPointInIconRef called");
-    return NULL;
-}
-
-void* CGRectInIconRef(void)
-{
-    if (verbose) puts("STUB: CGRectInIconRef called");
-    return NULL;
-}
-
 void* CopyLabelColorAndName(void)
 {
     if (verbose) puts("STUB: CopyLabelColorAndName called");
@@ -1486,12 +1474,6 @@ void* GetIconFamilyData(void)
     return NULL;
 }
 
-void* GetIconRefVariant(void)
-{
-    if (verbose) puts("STUB: GetIconRefVariant called");
-    return NULL;
-}
-
 void* HIS_XPC_CFNotificationCenterPostNotification(void)
 {
     if (verbose) puts("STUB: HIS_XPC_CFNotificationCenterPostNotification called");
@@ -1942,33 +1924,9 @@ void* ICStop(void)
     return NULL;
 }
 
-void* IconRefContainsCGPoint(void)
-{
-    if (verbose) puts("STUB: IconRefContainsCGPoint called");
-    return NULL;
-}
-
-void* IconRefIntersectsCGRect(void)
-{
-    if (verbose) puts("STUB: IconRefIntersectsCGRect called");
-    return NULL;
-}
-
 void* IconRefToHIShape(void)
 {
     if (verbose) puts("STUB: IconRefToHIShape called");
-    return NULL;
-}
-
-void* IconRefToIconFamily(void)
-{
-    if (verbose) puts("STUB: IconRefToIconFamily called");
-    return NULL;
-}
-
-void* IsIconRefMaskEmpty(void)
-{
-    if (verbose) puts("STUB: IsIconRefMaskEmpty called");
     return NULL;
 }
 
@@ -2023,12 +1981,6 @@ void* MSHMIGSourceSetSendOnceCallback(void)
 void* PasteboardToggleDuplicateFlavorCheck(void)
 {
     if (verbose) puts("STUB: PasteboardToggleDuplicateFlavorCheck called");
-    return NULL;
-}
-
-void* PlotIconRefInContext(void)
-{
-    if (verbose) puts("STUB: PlotIconRefInContext called");
     return NULL;
 }
 

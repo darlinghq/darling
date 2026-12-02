@@ -51,6 +51,8 @@ void QDPortInitState(struct QDPort *port)
 	port->penVis = 0;
 	port->penPat = kBlack;
 	port->bkPat = kWhite;
+	port->penPix = port->bkPix = port->fillPix = NULL;
+	port->penPixOwned = port->bkPixOwned = false;
 	port->fgColor = kRGBBlack;
 	port->bkColor = kRGBWhite;
 	port->txFont = 0;
@@ -77,6 +79,9 @@ void QDPortDisposeState(struct QDPort *port)
 			*p = port->next;
 			break;
 		}
+	QDPixPatRelease(&port->penPix, &port->penPixOwned);
+	QDPixPatRelease(&port->bkPix, &port->bkPixOwned);
+	QDPixPatRelease(&port->fillPix, NULL);
 	if (port->clipRgn)
 		DisposeRgn(port->clipRgn);
 	port->clipRgn = NULL;
@@ -257,6 +262,33 @@ static Boolean pattern_bit(const QDPattern *pat, int x, int y)
 	return (pat->pat[y & 7] >> (7 - (x & 7))) & 1;
 }
 
+// The pixel pattern the current fill takes its pixels from, or NULL for the bit pattern given (set around the calls
+// that draw with the pen, background or fill pixel pattern of a port)
+static __thread QDPixPatHandle gPix;
+
+// Pattern transfer of a color of a pixel pattern. The transfer modes work on the inverted values, in which black is
+// the set bit, as for bit patterns: patOr keeps the darker of the destination and the pattern, and so on (observed on
+// Mac OS X 10.14.4, tier 2, probe pp1.c; test qd_pixel_patterns). The modes that are not pattern copies, ors, xors or
+// bics of the pattern (blend and the like) leave the pixel unchanged.
+static void color_pattern_pixel(struct QDPort *p, uint8_t *a, RGBColor pat, short mode)
+{
+	if (mode < kPatCopy || mode > kNotPatBic)
+		return;
+	RGBColor dst = load(p, a);
+	uint16_t s[3] = {pat.red, pat.green, pat.blue}, d[3] = {dst.red, dst.green, dst.blue}, r[3];
+	for (int i = 0; i < 3; i++) {
+		uint16_t pb = (uint16_t) ~((mode & 4) ? (uint16_t) ~s[i] : s[i]), db = (uint16_t) ~d[i], v;
+		switch (mode & 3) {
+			case 0: v = pb; break;
+			case 1: v = db | pb; break;
+			case 2: v = db ^ pb; break;
+			default: v = db & (uint16_t) ~pb; break;
+		}
+		r[i] = (uint16_t) ~v;
+	}
+	store(p, a, (RGBColor) {r[0], r[1], r[2]});
+}
+
 // Pattern transfer of one pixel (Imaging With QuickDraw, Table 3-1, color behaviour 4-34).
 static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, short mode,
 		RGBColor fg, RGBColor bg)
@@ -264,7 +296,19 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 	uint8_t *a = pixel_at(p, x, y);
 	if (a == NULL || !clipped_in(p, x, y))
 		return;
-	Boolean bit = pattern_bit(pat, x, y);
+	Boolean bit;
+	if (gPix) {
+		RGBColor c;
+		int kind = QDPixPatColor(gPix, x, y, &c, &bit);
+		if (kind == 0)
+			return;
+		if (kind == 2) {
+			color_pattern_pixel(p, a, c, mode);
+			return;
+		}
+	} else {
+		bit = pattern_bit(pat, x, y);
+	}
 	if (mode & 4)
 		bit = !bit;
 	switch (mode & 3) {
@@ -294,6 +338,11 @@ static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, sho
 			pattern_pixel(p, x, y, pat, mode, fg, bg);
 }
 
+// Drawing with the pen, the background or the fill pixel pattern of the port when it has one
+static void pen_fill_rect(struct QDPort *p, const Rect *r) { gPix = p->penPix; fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); gPix = NULL; }
+static void back_fill_rect(struct QDPort *p, const Rect *r) { gPix = p->bkPix; fill_rect(p, r, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); gPix = NULL; }
+static void fill_fill_rect(struct QDPort *p, const Rect *r) { gPix = p->fillPix; fill_rect(p, r, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); gPix = NULL; }
+
 // ---------------------------------------------------------------- pen and colors
 
 void PenNormal(void)
@@ -303,6 +352,7 @@ void PenNormal(void)
 	p->penSize.h = p->penSize.v = 1;
 	p->penMode = kPatCopy;
 	p->penPat = kBlack;
+	QDPixPatRelease(&p->penPix, &p->penPixOwned);
 }
 
 void PenSize(short width, short height)
@@ -324,13 +374,13 @@ void PenMode(short mode)
 void PenPat(const QDPattern *pat)
 {
 	struct QDPort *p = current();
-	if (p && pat) { p->penPat = *pat; QDRecordPenPat(p, pat); }
+	if (p && pat) { p->penPat = *pat; QDPixPatRelease(&p->penPix, &p->penPixOwned); QDRecordPenPat(p, pat); }
 }
 
 void BackPat(const QDPattern *pat)
 {
 	struct QDPort *p = current();
-	if (p && pat) p->bkPat = *pat;   // BkPat is not recorded in a picture
+	if (p && pat) { p->bkPat = *pat; QDPixPatRelease(&p->bkPix, &p->bkPixOwned); }   // BkPat is not recorded in a picture
 }
 
 void HidePen(void) { struct QDPort *p = current(); if (p) p->penVis--; }
@@ -350,6 +400,7 @@ void SetPenState(const QDPenState *s)
 	struct QDPort *p = current();
 	if (!p || !s) return;
 	p->penLoc = s->pnLoc; p->penSize = s->pnSize; p->penMode = s->pnMode; p->penPat = s->pnPat;
+	QDPixPatRelease(&p->penPix, &p->penPixOwned);
 }
 
 void RGBForeColor(const RGBColor *c) { struct QDPort *p = current(); if (p && c) { p->fgColor = *c; QDRecordColor(p, true, c); } }
@@ -461,20 +512,20 @@ static void std_rect(struct QDPort *p, int verb, const Rect *r)
 			short pw = p->penSize.h, ph = p->penSize.v;
 			if (pw <= 0 || ph <= 0) return;
 			if (r->right - r->left <= 2 * pw || r->bottom - r->top <= 2 * ph) {
-				fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+				pen_fill_rect(p, r);
 				return;
 			}
 			Rect side;
-			SetRect(&side, r->left, r->top, r->right, r->top + ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-			SetRect(&side, r->left, r->bottom - ph, r->right, r->bottom); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-			SetRect(&side, r->left, r->top + ph, r->left + pw, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-			SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			SetRect(&side, r->left, r->top, r->right, r->top + ph); pen_fill_rect(p, &side);
+			SetRect(&side, r->left, r->bottom - ph, r->right, r->bottom); pen_fill_rect(p, &side);
+			SetRect(&side, r->left, r->top + ph, r->left + pw, r->bottom - ph); pen_fill_rect(p, &side);
+			SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); pen_fill_rect(p, &side);
 			break;
 		}
-		case kVerbPaint: if (p->penVis >= 0) fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); break;
-		case kVerbErase: fill_rect(p, r, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); break;
+		case kVerbPaint: if (p->penVis >= 0) pen_fill_rect(p, r); break;
+		case kVerbErase: back_fill_rect(p, r); break;
 		case kVerbInvert: fill_rect(p, r, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
-		case kVerbFill: fill_rect(p, r, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); break;
+		case kVerbFill: fill_fill_rect(p, r); break;
 	}
 }
 
@@ -484,7 +535,7 @@ static void rect_entry(int verb, const Rect *r, const QDPattern *pat)
 	if (!p) return;
 	if (verb == kVerbFill && !pat) return;
 	QDRecordRect(p, 0x30u + (unsigned) verb, r, pat);
-	if (pat) p->fillPat = *pat;
+	if (pat) { p->fillPat = *pat; QDPixPatRelease(&p->fillPix, NULL); }
 	struct ProcTable *procs = p->grafProcs;
 	if (procs && procs->rectProc) { procs->rectProc((SInt8) verb, r); return; }
 	std_rect(p, verb, r);
@@ -517,7 +568,7 @@ static void std_line(struct QDPort *p, short h, short v)
 	for (;;) {
 		Rect pen;
 		SetRect(&pen, (short) x0, (short) y0, (short) (x0 + p->penSize.h), (short) (y0 + p->penSize.v));
-		fill_rect(p, &pen, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+		pen_fill_rect(p, &pen);
 		if (x0 == x1 && y0 == y1) break;
 		int e2 = 2 * err;
 		if (e2 >= dy) { err += dy; x0 += sx; }
@@ -553,6 +604,10 @@ static void fill_region(struct QDPort *p, RgnHandle rgn, const QDPattern *pat, s
 		}
 }
 
+static void pen_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->penPix; fill_region(p, rgn, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); gPix = NULL; }
+static void back_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->bkPix; fill_region(p, rgn, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); gPix = NULL; }
+static void fill_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->fillPix; fill_region(p, rgn, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); gPix = NULL; }
+
 static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 {
 	if (!rgn) return;
@@ -572,15 +627,15 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 			CopyRgn(rgn, inner);
 			InsetRgn(inner, p->penSize.h, p->penSize.v);
 			DiffRgn(rgn, inner, edge);
-			fill_region(p, edge, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			pen_fill_region(p, edge);
 			DisposeRgn(inner);
 			DisposeRgn(edge);
 			break;
 		}
-		case kVerbPaint: if (p->penVis >= 0) fill_region(p, rgn, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); break;
-		case kVerbErase: fill_region(p, rgn, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); break;
+		case kVerbPaint: if (p->penVis >= 0) pen_fill_region(p, rgn); break;
+		case kVerbErase: back_fill_region(p, rgn); break;
 		case kVerbInvert: fill_region(p, rgn, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
-		case kVerbFill: fill_region(p, rgn, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); break;
+		case kVerbFill: fill_fill_region(p, rgn); break;
 	}
 }
 
@@ -589,7 +644,7 @@ static void rgn_entry(int verb, RgnHandle rgn, const QDPattern *pat)
 	struct QDPort *p = current();
 	if (!p || !rgn) return;
 	if (verb == kVerbFill && !pat) return;
-	if (pat) p->fillPat = *pat;
+	if (pat) { p->fillPat = *pat; QDPixPatRelease(&p->fillPix, NULL); }
 	struct ProcTable *procs = p->grafProcs;
 	if (procs && procs->rgnProc) { procs->rgnProc((SInt8) verb, rgn); return; }
 	std_rgn(p, verb, rgn);
@@ -598,6 +653,35 @@ static void rgn_entry(int verb, RgnHandle rgn, const QDPattern *pat)
 void StdRgn(SInt8 verb, RgnHandle rgn) { struct QDPort *p = current(); if (p) std_rgn(p, verb, rgn); }
 
 void FillRgn(RgnHandle rgn, const QDPattern *pat) { rgn_entry(kVerbFill, rgn, pat); }
+
+// FillCRect and FillCRgn draw with a pixel pattern in pattern copy mode whatever the pen mode is (observed on Mac OS X
+// 10.14.4, tier 2, probe pp1.c, test qd_pixel_patterns); the pattern is kept as the fill pixel pattern of the port.
+static Boolean take_fill_pix(struct QDPort *p, QDPixPatHandle pp)
+{
+	QDPixPatHandle c = QDPixPatClone(pp);
+	if (!c) { gQDError = cNoMemErr; return false; }
+	QDPixPatRelease(&p->fillPix, NULL);
+	p->fillPix = c;
+	return true;
+}
+
+void FillCRect(const Rect *r, QDPixPatHandle pp)
+{
+	struct QDPort *p = current();
+	if (!p || !r || !pp || !*pp || !take_fill_pix(p, pp)) return;
+	struct ProcTable *procs = p->grafProcs;
+	if (procs && procs->rectProc) { procs->rectProc(kVerbFill, r); return; }
+	std_rect(p, kVerbFill, r);
+}
+
+void FillCRgn(RgnHandle rgn, QDPixPatHandle pp)
+{
+	struct QDPort *p = current();
+	if (!p || !rgn || !pp || !*pp || !take_fill_pix(p, pp)) return;
+	struct ProcTable *procs = p->grafProcs;
+	if (procs && procs->rgnProc) { procs->rgnProc(kVerbFill, rgn); return; }
+	std_rgn(p, kVerbFill, rgn);
+}
 void PaintRgn(RgnHandle rgn) { rgn_entry(kVerbPaint, rgn, NULL); }
 void EraseRgn(RgnHandle rgn) { rgn_entry(kVerbErase, rgn, NULL); }
 void InvertRgn(RgnHandle rgn) { rgn_entry(kVerbInvert, rgn, NULL); }
@@ -695,37 +779,6 @@ void RGB2HSV(const RGBColor *rgb, QDHSVColor *hsv)
 	hsv->hue = (UInt16) (h / 6.0 * 65536.0 + 0.5);
 	hsv->saturation = (UInt16) (mx > 0 ? d / mx * 65535 + 0.5 : 0);
 	hsv->value = (UInt16) (mx * 65535 + 0.5);
-}
-
-// ---------------------------------------------------------------- pixel patterns
-
-struct QDPixPat { RGBColor color; Boolean solid; };
-typedef struct QDPixPat **QDPixPatHandle;
-
-QDPixPatHandle NewPixPat(void)
-{
-	struct QDPixPat **h = malloc(sizeof(*h));
-	if (!h) { gQDError = cNoMemErr; return NULL; }
-	*h = calloc(1, sizeof(struct QDPixPat));
-	if (!*h) { free(h); gQDError = cNoMemErr; return NULL; }
-	return h;
-}
-
-void DisposePixPat(QDPixPatHandle pp) { if (pp) { free(*pp); free(pp); } }
-
-// Direct pixels: the pattern is the exact color.
-void MakeRGBPat(QDPixPatHandle pp, const RGBColor *c)
-{
-	if (!pp || !*pp || !c) return;
-	(*pp)->color = *c;
-	(*pp)->solid = true;
-}
-
-void FillCRect(const Rect *r, QDPixPatHandle pp)
-{
-	struct QDPort *p = current();
-	if (!p || !pp || !*pp || !(*pp)->solid) { gQDError = paramErr; return; }
-	fill_rect(p, r, &kBlack, kPatCopy, (*pp)->color, p->bkColor);
 }
 
 // ---------------------------------------------------------------- globals
@@ -894,6 +947,37 @@ static void surf_put(struct QDPort *p, int x, int y, RGBColor c)
 		store(p, a, c);
 }
 
+// The source color for the destination pixel x, y of a copy that scales the source rectangle sw by sh to dw by dh. An axis
+// that is enlarged takes the nearest source pixel. An axis that is shrunk averages the box of source pixels from
+// round(x * sw / dw) to round((x + 1) * sw / dw), each channel on its own and rounding down, for sources of 16 and 32 bits
+// per pixel.
+// QUIRK: QuickDraw averages when it shrinks (documented only as "scaling"); 8 to 4, 8 to 2, 8 to 3 and 6 to 4 pixel
+// shrinks and the one-axis shrinks were observed on Mac OS X 10.14.4 (tier 2), probe pc1.c. The indexed and one-bit
+// sources were not probed and keep taking the nearest pixel. Test: tests/src/qd_copybits_shrink.c
+static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, int sw, int sh, int dw, int dh, int x, int y, RGBColor *c)
+{
+	int x0 = (int) ((int64_t) x * sw / dw), x1 = x0 + 1, y0 = (int) ((int64_t) y * sh / dh), y1 = y0 + 1;
+	if (rs->pixMap.pixelSize >= 16) {
+		if (sw > dw) { x0 = (int) ((2 * (int64_t) x * sw + dw) / (2 * dw)); x1 = (int) ((2 * ((int64_t) x + 1) * sw + dw) / (2 * dw)); }
+		if (sh > dh) { y0 = (int) ((2 * (int64_t) y * sh + dh) / (2 * dh)); y1 = (int) ((2 * ((int64_t) y + 1) * sh + dh) / (2 * dh)); }
+	}
+	if (x1 <= x0) x1 = x0 + 1;
+	if (y1 <= y0) y1 = y0 + 1;
+	if (x1 == x0 + 1 && y1 == y0 + 1)
+		return surf_get(rs, srcRect->left + x0, srcRect->top + y0, c);
+	unsigned long r = 0, g = 0, b = 0, n = 0;
+	for (int yy = y0; yy < y1; yy++)
+		for (int xx = x0; xx < x1; xx++) {
+			RGBColor p;
+			if (!surf_get(rs, srcRect->left + xx, srcRect->top + yy, &p)) continue;
+			r += p.red; g += p.green; b += p.blue; n++;
+		}
+	if (!n)
+		return false;
+	c->red = (UInt16) (r / n); c->green = (UInt16) (g / n); c->blue = (UInt16) (b / n);
+	return true;
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -949,9 +1033,8 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 				else if (lum >= 0x8000) continue;
 				if (weight == 0) continue;
 			}
-			int sx = srcRect->left + (int) ((int64_t) x * sw / dw), sy = srcRect->top + (int) ((int64_t) y * sh / dh);
 			RGBColor c;
-			if (!surf_get(rs, sx, sy, &c)) continue;
+			if (!sample_source(rs, srcRect, sw, sh, dw, dh, x, y, &c)) continue;
 			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
 			switch (m_) {
 				case kSrcCopy: break;
@@ -982,6 +1065,109 @@ void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect,
 {
 	copy_core(srcBits, dstBits, srcRect, dstRect, mode, maskRgn, NULL, NULL, false);
 }
+
+// ---------------------------------------------------------------- SeedCFill, CalcCMask
+
+// The masks are written into a one-bit BitMap of the caller, whose rows are cleared over their whole width first.
+static void mask_clear_rows(const BitMap *dst, int rows)
+{
+	for (int y = 0; y < rows; y++)
+		memset(dst->baseAddr + (size_t) y * (size_t) (dst->rowBytes & 0x3FFF), 0, (size_t) (dst->rowBytes & 0x3FFF));
+}
+
+static void mask_set(const BitMap *dst, int x, int y)
+{
+	dst->baseAddr[(size_t) y * (size_t) (dst->rowBytes & 0x3FFF) + (size_t) (x >> 3)] |= (uint8_t) (0x80 >> (x & 7));
+}
+
+static Boolean mask_target(const BitMap *dst, const Rect *dstRect, int w, int h)
+{
+	return dst && dst->baseAddr && dst->rowBytes >= 0 && dstRect && dstRect->right - dstRect->left == w && dstRect->bottom - dstRect->top == h
+		&& dstRect->left >= dst->bounds.left && dstRect->top >= dst->bounds.top && dstRect->bottom <= dst->bounds.bottom
+		&& dstRect->right - dst->bounds.left <= (dst->rowBytes & 0x3FFF) * 8;
+}
+
+// Marks the seed pixel of the destination mask rectangle.
+// QUIRK: only the seed pixel is marked, whatever the colors and matchData are (the documentation describes the marking of
+// the connected pixels of the seed's color; the system was observed to mark just the seed, with 32-bit and 8-bit
+// sources). Observed on Mac OS X 10.14.4 (tier 2), probes pa2.c and pa3.c. The search procedure is not called: what the
+// system does with one depends on values the procedure does not set (position), so it was not characterised.
+// Test: tests/src/qd_seed_color_fill.c
+void SeedCFill(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect, short seedH, short seedV,
+		ColorSearchUPP matchProc, long matchData)
+{
+	(void) matchData;
+	(void) matchProc;
+	struct Surf ss;
+	if (!srcRect || !dstRect || !surf_open(&ss, srcBits)) { gQDError = paramErr; return; }
+	int w = srcRect->right - srcRect->left, h = srcRect->bottom - srcRect->top;
+	if (w <= 0 || h <= 0 || !mask_target(dstBits, dstRect, w, h)) { gQDError = paramErr; return; }
+	gQDError = noErr;
+	int ox = dstRect->left - dstBits->bounds.left, oy = dstRect->top - dstBits->bounds.top;
+	mask_clear_rows(dstBits, oy + h);
+	if (seedH >= srcRect->left && seedH < srcRect->right && seedV >= srcRect->top && seedV < srcRect->bottom) {
+		mask_set(dstBits, ox + (seedH - srcRect->left), oy + (seedV - srcRect->top));
+	}
+}
+
+// Marks the pixels that are of the seed color or enclosed by pixels of it: those that cannot be reached from the edge of the
+// rectangle through pixels that are not of the seed color (four-connected). The color must match exactly. The bits of the
+// rows of the destination outside the rectangle are set. Observed on Mac OS X 10.14.4 (tier 2), probes pa2.c and pa3.c.
+// The search procedure is not called (see SeedCFill). Test: tests/src/qd_seed_color_fill.c
+void CalcCMask(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect, const RGBColor *seedRGB,
+		ColorSearchUPP matchProc, long matchData)
+{
+	(void) matchData;
+	(void) matchProc;
+	struct Surf ss;
+	if (!srcRect || !dstRect || !seedRGB || !surf_open(&ss, srcBits)) { gQDError = paramErr; return; }
+	int w = srcRect->right - srcRect->left, h = srcRect->bottom - srcRect->top;
+	if (w <= 0 || h <= 0 || !mask_target(dstBits, dstRect, w, h)) { gQDError = paramErr; return; }
+	gQDError = noErr;
+	size_t n = (size_t) w * (size_t) h;
+	uint8_t *outside = calloc(n, 1);
+	int *stack = malloc(n * sizeof(int));
+	if (!outside || !stack) { free(outside); free(stack); gQDError = cNoMemErr; return; }
+	int sp = 0;
+	{
+		for (int y = 0; y < h; y++)
+			for (int x = 0; x < w; x++) {
+				Boolean edge = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+				RGBColor c;
+				if (!edge || !surf_get(ss.p, srcRect->left + x, srcRect->top + y, &c)) continue;
+				if (c.red != seedRGB->red || c.green != seedRGB->green || c.blue != seedRGB->blue) { outside[y * w + x] = 1; stack[sp++] = y * w + x; }
+			}
+		while (sp > 0) {
+			int at = stack[--sp], x = at % w, y = at / w;
+			static const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+			for (int k = 0; k < 4; k++) {
+				int nx = x + dx[k], ny = y + dy[k];
+				RGBColor c;
+				if (nx < 0 || ny < 0 || nx >= w || ny >= h || outside[ny * w + nx]) continue;
+				if (!surf_get(ss.p, srcRect->left + nx, srcRect->top + ny, &c)) continue;
+				if (c.red == seedRGB->red && c.green == seedRGB->green && c.blue == seedRGB->blue) continue;
+				outside[ny * w + nx] = 1;
+				stack[sp++] = ny * w + nx;
+			}
+		}
+	}
+	int ox = dstRect->left - dstBits->bounds.left, oy = dstRect->top - dstBits->bounds.top, rowBits = (dstBits->rowBytes & 0x3FFF) * 8;
+	mask_clear_rows(dstBits, oy + h);
+	for (int y = 0; y < h; y++)
+		for (int bit = 0; bit < rowBits; bit++) {
+			Boolean inside = bit >= ox && bit < ox + w;
+			if (!inside || !outside[y * w + (bit - ox)])
+				mask_set(dstBits, bit, oy + y);
+		}
+	free(outside);
+	free(stack);
+}
+
+// The color search procedures
+ColorSearchUPP NewColorSearchUPP(ColorSearchProcPtr userRoutine) { return userRoutine; }
+void DisposeColorSearchUPP(ColorSearchUPP userUPP) { (void) userUPP; }
+Boolean InvokeColorSearchUPP(RGBColor *rgb, long *position, ColorSearchUPP userUPP) { return userUPP(rgb, position); }
+
 
 // Copies the source pixels where the one-bit-deep mask has a black pixel (CopyMask) or, with the pixels of a mask of
 // several bits, in proportion to its darkness (CopyDeepMask, which also takes a transfer mode and a region). The
