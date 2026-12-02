@@ -2656,6 +2656,10 @@ void glSwapAPPLE(void) {
     X(glTexImage2D) \
     X(glCompressedTexImage2D) \
     X(glTexParameteri) \
+    X(glGenVertexArrays) \
+    X(glBindVertexArray) \
+    X(glDeleteVertexArrays) \
+    X(glIsVertexArray) \
     X(glBindFramebuffer) \
     X(glBindFramebufferEXT) \
     X(glDeleteFramebuffers) \
@@ -2709,6 +2713,10 @@ CGL_HOST_GL_CALL_VOID(glCompressedTexImage2D, (GLenum target, GLint level, GLenu
                                                GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data),
                       (target, level, internalFormat, width, height, border, imageSize, data))
 CGL_HOST_GL_CALL_VOID(glTexParameteri, (GLenum target, GLenum pname, GLint param), (target, pname, param))
+CGL_HOST_GL_CALL_VOID(glGenVertexArrays, (GLsizei n, GLuint *arrays), (n, arrays))
+CGL_HOST_GL_CALL_VOID(glBindVertexArray, (GLuint array), (array))
+CGL_HOST_GL_CALL_VOID(glDeleteVertexArrays, (GLsizei n, const GLuint *arrays), (n, arrays))
+CGL_HOST_GL_CALL(GLboolean, glIsVertexArray, (GLuint array), (array))
 CGL_HOST_GL_CALL_VOID(glBindFramebuffer, (GLenum target, GLuint framebuffer), (target, framebuffer))
 CGL_HOST_GL_CALL_VOID(glBindFramebufferEXT, (GLenum target, GLuint framebuffer), (target, framebuffer))
 CGL_HOST_GL_CALL_VOID(glDeleteFramebuffers, (GLsizei n, const GLuint *framebuffers), (n, framebuffers))
@@ -5172,6 +5180,28 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
         }
     }
     host_glDeleteTextures(n, textures);
+}
+
+// GL_APPLE_vertex_array_object: the host has no entry points of that name, so the calls did nothing and every
+// array object an application made was the default one (names stayed unwritten, the arrays an object recorded
+// were overwritten by the next). The extension is the model of the core array objects, whose entry points the
+// host does have: a name made by the one is a name of the other.
+// Evidence: black-box observation on macOS 10.14.4 (tier 2), probe of two array objects that record client
+// memory arrays, each drawing its own. Test: tests/src/opengl_apple_vertex_array_object.c
+void override_glGenVertexArraysAPPLE(GLsizei n, GLuint *arrays) {
+    host_glGenVertexArrays(n, arrays);
+}
+
+void override_glBindVertexArrayAPPLE(GLuint array) {
+    host_glBindVertexArray(array);
+}
+
+void override_glDeleteVertexArraysAPPLE(GLsizei n, const GLuint *arrays) {
+    host_glDeleteVertexArrays(n, arrays);
+}
+
+GLboolean override_glIsVertexArrayAPPLE(GLuint array) {
+    return host_glIsVertexArray(array);
 }
 
 // QUIRK: a mipmap chain whose levels are not all compressed or all uncompressed is complete. The host driver calls
