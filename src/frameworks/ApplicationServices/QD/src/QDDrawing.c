@@ -141,7 +141,7 @@ struct QDPort *QDPortCurrent(void)
 static uint8_t *pixel_at(struct QDPort *p, int x, int y)
 {
 	const Rect *b = &p->pixMap.bounds;
-	if (x < b->left || x >= b->right || y < b->top || y >= b->bottom)
+	if (p->pixMap.pixelSize < 8 || x < b->left || x >= b->right || y < b->top || y >= b->bottom)
 		return NULL;
 	return (uint8_t *) p->pixels + (size_t) (y - b->top) * p->rowBytes
 		+ (size_t) (x - b->left) * (p->pixMap.pixelSize / 8);
@@ -153,11 +153,58 @@ static uint16_t luminance(RGBColor c)
 	return (uint16_t) ((299u * c.red + 587u * c.green + 114u * c.blue) / 1000u);
 }
 
+// The color of an index in a color table: an entry of a table that is indexed by position (the device flag), or the
+// entry with that value
+static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
+{
+	if (!t || !*t)
+		return false;
+	const ColorTable *ct = *t;
+	unsigned n = (unsigned) ct->ctSize + 1;
+	if (n > 256)
+		return false;
+	if (ct->ctFlags & 0x8000) {
+		if (index >= n)
+			return false;
+		*c = ct->ctTable[index].rgb;
+		return true;
+	}
+	for (unsigned i = 0; i < n; i++)
+		if ((unsigned) (uint16_t) ct->ctTable[i].value == index) {
+			*c = ct->ctTable[i].rgb;
+			return true;
+		}
+	return false;
+}
+
+// The index of the entry of a color table that is nearest to a color
+static unsigned ctab_nearest(CTabHandle t, RGBColor c)
+{
+	const ColorTable *ct = *t;
+	unsigned n = (unsigned) ct->ctSize + 1, best = 0;
+	long bestDist = -1;
+	if (n > 256)
+		n = 256;
+	for (unsigned i = 0; i < n; i++) {
+		long dr = (long) c.red - ct->ctTable[i].rgb.red, dg = (long) c.green - ct->ctTable[i].rgb.green,
+			db = (long) c.blue - ct->ctTable[i].rgb.blue;
+		long dist = (dr * dr >> 4) + (dg * dg >> 4) + (db * db >> 4);
+		if (bestDist < 0 || dist < bestDist) {
+			bestDist = dist;
+			best = (ct->ctFlags & 0x8000) ? i : (unsigned) (uint16_t) ct->ctTable[i].value;
+		}
+	}
+	return best;
+}
+
 static void store(struct QDPort *p, uint8_t *a, RGBColor c)
 {
 	if (p->pixMap.pixelSize == 8) {
-		// 8-bit gray: 0 is white
-		a[0] = (uint8_t) (0xFF - (luminance(c) >> 8));
+		// with a color table: its nearest entry; without one 8-bit gray, where 0 is white
+		if (p->pixMap.pmTable && *p->pixMap.pmTable)
+			a[0] = (uint8_t) ctab_nearest(p->pixMap.pmTable, c);
+		else
+			a[0] = (uint8_t) (0xFF - (luminance(c) >> 8));
 	} else if (p->pixMap.pixelSize == 16) {
 		uint16_t v = (uint16_t) (((c.red >> 11) << 10) | ((c.green >> 11) << 5) | (c.blue >> 11));
 		if (p->pixMap.pixelFormat == 0x4C353535 /* L555 */) { a[1] = v >> 8; a[0] = v & 0xFF; }
@@ -177,7 +224,8 @@ static RGBColor load(struct QDPort *p, const uint8_t *a)
 {
 	RGBColor c;
 	if (p->pixMap.pixelSize == 8) {
-		c.red = c.green = c.blue = widen8((uint8_t) (0xFF - a[0]));
+		if (!ctab_color(p->pixMap.pmTable, a[0], &c))
+			c.red = c.green = c.blue = widen8((uint8_t) (0xFF - a[0]));
 	} else if (p->pixMap.pixelSize == 16) {
 		unsigned v = p->pixMap.pixelFormat == 0x4C353535 ? ((unsigned) a[1] << 8 | a[0]) : ((unsigned) a[0] << 8 | a[1]);
 		c.red = widen5(v >> 10); c.green = widen5(v >> 5); c.blue = widen5(v);
@@ -738,7 +786,7 @@ const BitMap *GetPortBitMapForCopyBits(CGrafPtr port)
 	return (const BitMap *) &p->pixMap;
 }
 
-// ---------------------------------------------------------------- CopyBits
+// ---------------------------------------------------------------- CopyBits, CopyMask, CopyDeepMask
 
 static Boolean copy_mode_supported(short mode)
 {
@@ -753,54 +801,212 @@ static Boolean copy_mode_supported(short mode)
 
 static Boolean is_white(RGBColor c) { return c.red == 0xFFFF && c.green == 0xFFFF && c.blue == 0xFFFF; }
 
-// Copies between port pixel maps with nearest-neighbour scaling. Unsupported sources (plain
-// BitMaps not owned by a port) or modes leave the destination untouched and set QDError.
-void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
-		short mode, RgnHandle maskRgn)
+// A source, destination or mask of a copy: the pixel map of a port, or a BitMap or PixMap of the caller (rowBytes
+// with the high bit set marks a pixel map), described by a port record that is not in the registry.
+struct Surf {
+	struct QDPort *p;
+	struct QDPort tmp;
+	Boolean plain; // a BitMap: one bit per pixel, no color table
+};
+
+static Boolean surf_open(struct Surf *s, const BitMap *b)
 {
-	struct QDPort *s = QDPortFromPixMap(srcBits), *d = QDPortFromPixMap(dstBits);
-	if (!s || !d || !srcRect || !dstRect || !copy_mode_supported(mode)) {
+	s->plain = false;
+	s->p = QDPortFromPixMap(b);
+	if (s->p)
+		return true;
+	if (!b)
+		return false;
+	memset(&s->tmp, 0, sizeof(s->tmp));
+	s->p = &s->tmp;
+	if (b->rowBytes < 0) {
+		const PixMap *pm = (const PixMap *) b;
+		switch (pm->pixelSize) {
+			case 1: case 2: case 4: case 8: case 16: case 32: break;
+			default: return false;
+		}
+		s->tmp.pixMap = *pm;
+		s->tmp.pixels = pm->baseAddr;
+		s->tmp.rowBytes = (size_t) (pm->rowBytes & 0x3FFF);
+	} else {
+		s->plain = true;
+		s->tmp.pixMap.baseAddr = b->baseAddr;
+		s->tmp.pixMap.bounds = b->bounds;
+		s->tmp.pixMap.pixelSize = 1;
+		s->tmp.pixels = b->baseAddr;
+		s->tmp.rowBytes = (size_t) (b->rowBytes & 0x3FFF);
+	}
+	s->tmp.length = s->tmp.rowBytes * (size_t) (s->tmp.pixMap.bounds.bottom - s->tmp.pixMap.bounds.top);
+	return s->tmp.pixels != NULL && s->tmp.rowBytes > 0;
+}
+
+// The pixel at x, y of a map of 1, 2 or 4 bits per pixel: the byte and the shift of the pixel in it
+static uint8_t *sub_byte(struct QDPort *p, int x, int y, int *shift)
+{
+	const Rect *b = &p->pixMap.bounds;
+	if (x < b->left || x >= b->right || y < b->top || y >= b->bottom)
+		return NULL;
+	int bit = (x - b->left) * p->pixMap.pixelSize;
+	*shift = 8 - p->pixMap.pixelSize - (bit & 7);
+	return (uint8_t *) p->pixels + (size_t) (y - b->top) * p->rowBytes + (size_t) (bit >> 3);
+}
+
+// The color of the pixel at x, y; false outside the map. The maps of fewer than 8 bits per pixel are indexed through the
+// color table, or black and white (1 bit, one is black) or a gray ramp without one.
+static Boolean surf_get(struct QDPort *p, int x, int y, RGBColor *c)
+{
+	if (p->pixMap.pixelSize < 8) {
+		int shift;
+		uint8_t *a = sub_byte(p, x, y, &shift);
+		if (!a)
+			return false;
+		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index = (*a >> shift) & mask;
+		if (!ctab_color(p->pixMap.pmTable, index, c)) {
+			uint16_t g = (uint16_t) (0xFFFF - index * 0xFFFF / mask);
+			c->red = c->green = c->blue = g;
+		}
+		return true;
+	}
+	uint8_t *a = pixel_at(p, x, y);
+	if (!a)
+		return false;
+	*c = load(p, a);
+	return true;
+}
+
+static void surf_put(struct QDPort *p, int x, int y, RGBColor c)
+{
+	if (p->pixMap.pixelSize < 8) {
+		int shift;
+		uint8_t *a = sub_byte(p, x, y, &shift);
+		if (!a)
+			return;
+		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index;
+		if (p->pixMap.pmTable && *p->pixMap.pmTable)
+			index = ctab_nearest(p->pixMap.pmTable, c) & mask;
+		else
+			index = (0xFFFF - luminance(c)) * mask / 0xFFFF;
+		*a = (uint8_t) ((*a & ~(mask << shift)) | (index << shift));
+		return;
+	}
+	uint8_t *a = pixel_at(p, x, y);
+	if (a)
+		store(p, a, c);
+}
+
+// The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
+// in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
+// mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
+// same way as the source.
+static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
+		short mode, RgnHandle maskRgn, const BitMap *maskBits, const Rect *maskRect, Boolean deep)
+{
+	struct Surf ss, ds, ms;
+	if (!srcRect || !dstRect || !copy_mode_supported(mode) || !surf_open(&ss, srcBits) || !surf_open(&ds, dstBits)
+			|| (maskBits && (!maskRect || !surf_open(&ms, maskBits)))) {
 		gQDError = paramErr;
 		return;
 	}
+	struct QDPort *s = ss.p, *d = ds.p, *m = maskBits ? ms.p : NULL;
 	gQDError = noErr;
-	QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
+		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+	int mw = maskBits ? maskRect->right - maskRect->left : 0, mh = maskBits ? maskRect->bottom - maskRect->top : 0;
+	if (maskBits && (mw <= 0 || mh <= 0)) return;
 	// The destination clip applies when copying into the current port.
-	Boolean useClip = (GrafPtr) d == gCurrentPort;
-	short m = mode & ~kDitherCopy;
+	Boolean useClip = !ds.plain && QDPortFromPixMap(dstBits) && (GrafPtr) d == gCurrentPort;
+	// The foreground and background colors of the current port (of the destination's when it is a port) turn the bits
+	// of a BitMap into colors
+	struct QDPort *colors = QDPortFromPixMap(dstBits) ? d : PORT_FROM(gCurrentPort);
+	RGBColor fg = kRGBBlack, bg = kRGBWhite;
+	if (colors && QDPortIsLive(colors)) { fg = colors->fgColor; bg = colors->bkColor; }
+	short m_ = mode & ~kDitherCopy;
 	uint8_t *tmp = NULL;
-	if (s == d) { // overlapping copies read a snapshot of the source
+	if (s->pixels == d->pixels) { // overlapping copies read a snapshot of the source
 		tmp = malloc(s->length);
 		if (!tmp) { gQDError = cNoMemErr; return; }
 		memcpy(tmp, s->pixels, s->length);
 	}
+	struct QDPort snap;
+	struct QDPort *rs = s;
+	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
 			int dx = dstRect->left + x, dy = dstRect->top + y;
-			uint8_t *da = pixel_at(d, dx, dy);
-			if (!da) continue;
+			RGBColor o;
+			if (!surf_get(d, dx, dy, &o)) continue;
 			if (useClip && !clipped_in(d, dx, dy)) continue;
 			if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
+			unsigned weight = 255;
+			if (m) {
+				RGBColor mc;
+				if (!surf_get(m, maskRect->left + (int) ((int64_t) x * mw / dw), maskRect->top + (int) ((int64_t) y * mh / dh), &mc)) continue;
+				uint16_t lum = luminance(mc);
+				if (deep) weight = (unsigned) ((0xFFFFu - lum) * 255u / 0xFFFFu);
+				else if (lum >= 0x8000) continue;
+				if (weight == 0) continue;
+			}
 			int sx = srcRect->left + (int) ((int64_t) x * sw / dw), sy = srcRect->top + (int) ((int64_t) y * sh / dh);
-			uint8_t *sa = pixel_at(s, sx, sy);
-			if (!sa) continue;
-			if (tmp) sa = tmp + (sa - (uint8_t *) s->pixels);
-			RGBColor c = load(s, sa), o = load(d, da);
-			switch (m) {
+			RGBColor c;
+			if (!surf_get(rs, sx, sy, &c)) continue;
+			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
+			switch (m_) {
 				case kSrcCopy: break;
 				case kNotSrcCopy: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; break;
-				case kSrcOr: if (is_white(c)) continue; c = d->fgColor; break;        // black source bits paint
-				case kSrcBic: if (is_white(c)) continue; c = d->bkColor; break;
+				case kSrcOr: if (is_white(c)) continue; c = fg; break;        // black source bits paint
+				case kSrcBic: if (is_white(c)) continue; c = bg; break;
 				case kSrcXor: if (is_white(c)) continue; c.red = ~o.red; c.green = ~o.green; c.blue = ~o.blue; break;
-				case kTransparent: if (c.red == d->bkColor.red && c.green == d->bkColor.green && c.blue == d->bkColor.blue) continue; break;
+				case kTransparent: if (c.red == bg.red && c.green == bg.green && c.blue == bg.blue) continue; break;
 				case kAddOver: c.red = (UInt16) (c.red + o.red); c.green = (UInt16) (c.green + o.green); c.blue = (UInt16) (c.blue + o.blue); break;
 			}
-			store(d, da, c);
+			if (weight < 255) {
+				// The blend is made on the top 8 bits of each channel and rounds down (observed black-box, see
+				// tests/src/qd_copymask_portpix.c)
+				c.red = widen8((uint8_t) (((o.red >> 8) * (255 - weight) + (c.red >> 8) * weight) / 255));
+				c.green = widen8((uint8_t) (((o.green >> 8) * (255 - weight) + (c.green >> 8) * weight) / 255));
+				c.blue = widen8((uint8_t) (((o.blue >> 8) * (255 - weight) + (c.blue >> 8) * weight) / 255));
+			}
+			surf_put(d, dx, dy, c);
 		}
 	free(tmp);
+}
+
+// Copies between bit maps and pixel maps (those of ports, and BitMaps and PixMaps of the caller of any depth from 1 to 32
+// bits) with nearest-neighbour scaling. A source or destination that is not a map, or a mode that is not supported, leaves
+// the destination untouched and sets QDError.
+void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
+		short mode, RgnHandle maskRgn)
+{
+	copy_core(srcBits, dstBits, srcRect, dstRect, mode, maskRgn, NULL, NULL, false);
+}
+
+// Copies the source pixels where the one-bit-deep mask has a black pixel (CopyMask) or, with the pixels of a mask of
+// several bits, in proportion to its darkness (CopyDeepMask, which also takes a transfer mode and a region). The
+// rectangle of the mask is mapped to the destination rectangle.
+void CopyMask(const BitMap *srcBits, const BitMap *maskBits, const BitMap *dstBits, const Rect *srcRect,
+		const Rect *maskRect, const Rect *dstRect)
+{
+	if (!maskBits) { gQDError = paramErr; return; }
+	copy_core(srcBits, dstBits, srcRect, dstRect, kSrcCopy, NULL, maskBits, maskRect, false);
+}
+
+void CopyDeepMask(const BitMap *srcBits, const BitMap *maskBits, const BitMap *dstBits, const Rect *srcRect,
+		const Rect *maskRect, const Rect *dstRect, short mode, RgnHandle maskRgn)
+{
+	if (!maskBits) { gQDError = paramErr; return; }
+	copy_core(srcBits, dstBits, srcRect, dstRect, mode, maskRgn, maskBits, maskRect, true);
+}
+
+// Copies bits into the current port: the standard procedure of the bits bottleneck, which a procedure of the
+// application calls to draw the bits after its own work.
+void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, short mode, RgnHandle maskRgn)
+{
+	struct QDPort *p = current();
+	if (!p) return;
+	CopyBits(srcBits, (const BitMap *) &p->pixMap, srcRect, dstRect, mode, maskRgn);
 }
 
 // ---------------------------------------------------------------- GWorld update

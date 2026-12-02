@@ -165,13 +165,47 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 	QDPortDisposeState(port);
 	if (port->ownsPixels)
 		free(port->pixels);
+	free(port->heldPixels);
 	free(port);
 }
 
 PixMapHandle GetPortPixMap(CGrafPtr port) {
 	if (port == NULL)
 		return NULL;
-	return &PORT_FROM(port)->pixMapPtr;
+	struct QDPort *p = PORT_FROM(port);
+	return p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr;
+}
+
+// The port draws into the pixel map from now on: its pixels, depth and color table. The handle stays the caller's, and
+// GetPortPixMap returns it; the port's rectangle does not change. The fields of the pixel map are read now, so a
+// later change to them takes effect with another call. Pixels the port owned are kept until the port is disposed of.
+//
+// QUIRK: the port keeps the pixel map handle it was given as its port pixel map (GetPortPixMap returns the same
+// handle) and its port rectangle does not follow the bounds of the new pixel map. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2, mac-probes/rl1206-host6/qd1.c). Test: qd_copymask_portpix.
+void SetPortPix(PixMapHandle pm) {
+	struct QDPort *p = PORT_FROM(gCurrentPort);
+	if (p == NULL || !QDPortIsLive(p) || pm == NULL || *pm == NULL || (*pm)->baseAddr == NULL) {
+		gQDError = paramErr;
+		return;
+	}
+	const PixMap *src = *pm;
+	switch (src->pixelSize) {
+		case 1: case 2: case 4: case 8: case 16: case 32: break;
+		default: gQDError = cDepthErr; return;
+	}
+	if (p->ownsPixels) {
+		free(p->heldPixels);
+		p->heldPixels = p->pixels;
+		p->ownsPixels = false;
+	}
+	p->pixMap = *src;
+	p->pixels = src->baseAddr;
+	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
+	p->length = p->rowBytes * (size_t) (src->bounds.bottom - src->bounds.top);
+	p->pixMapOverride = pm;
+	p->pixMapPtr = &p->pixMap;
+	gQDError = noErr;
 }
 
 PixMapHandle GetGWorldPixMap(GWorldPtr offscreenGWorld) {
