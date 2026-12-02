@@ -74,6 +74,9 @@ int main(void)
 	{
 		SInt32 ot = 0;
 		OSErr e = Gestalt(gestaltOpenTpt, &ot);
+		SInt32 version = 0;
+		OSErr v = Gestalt(gestaltOpenTptVersions, &version);
+		CHECK(e != noErr || (v == noErr && version > 0x0110ffff));
 		CHECK(e == gestaltUndefSelectorErr || (e == noErr && (ot & (gestaltOpenTptPresentMask | gestaltOpenTptTCPPresentMask)) == (gestaltOpenTptPresentMask | gestaltOpenTptTCPPresentMask)));
 	}
 

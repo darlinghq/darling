@@ -32,6 +32,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 /* Open Transport */
 #define gestaltOpenTpt 'otan'
+#define gestaltOpenTptVersions 'otvr'
 enum {
 	gestaltOpenTptPresentMask = 0x00000001,
 	gestaltOpenTptLoadedMask = 0x00000002,
