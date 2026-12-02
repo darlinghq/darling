@@ -1144,35 +1144,56 @@ struct OpaqueFSIterator
 	std::string path;
 	std::vector<std::string> names;
 	size_t next = 0;
+	bool subtree = false; // kFSIterateSubtree: only opened on a volume root, see FSOpenIterator
 };
 
 static std::set<FSIterator> g_iterators;
 static std::mutex g_iteratorsLock;
 
-// QUIRK: only kFSIterateFlat (0) and kFSIterateDelete (2) are accepted; kFSIterateSubtree and every
-// other flag fail with errFSBadIteratorFlags. Not documented (the header says that for now only
-// kFSIterateFlat works with FSGetCatalogInfoBulk). Evidence: black-box observation on macOS 10.14.4,
-// i386 and x86_64 (tier 2), vd-upstream/mac-probes/v665-fs1.c.
-// Test: tests/src/file_manager_iterators.c (iterator flag tests)
+// A directory is a volume root when it is the file system root or the mount point of another file system.
+static bool isVolumeRootDirectory(const std::string& path, const struct stat& st)
+{
+	if (path == "/")
+		return true;
+	struct stat parent;
+	return ::stat((path + "/..").c_str(), &parent) == 0 && parent.st_dev != st.st_dev;
+}
+
+// QUIRK: only kFSIterateFlat (0) and kFSIterateDelete (2) are accepted on an ordinary directory;
+// kFSIterateSubtree (1), any combination with it and every other flag fail with errFSBadIteratorFlags,
+// and that check comes before the container is looked at (a file or a deleted item fails with
+// errFSBadIteratorFlags too, not errFSNotAFolder or fnfErr). The root directory of a volume is the one
+// container that also accepts kFSIterateSubtree on its own: the iterator opens, and every
+// FSGetCatalogInfoBulk call on it then fails with errFSIteratorNotSupported, returns no items and sets
+// *containerChanged to true (whatever the maximum count and info arguments). Not documented (the header
+// says that for now only kFSIterateFlat works with FSGetCatalogInfoBulk). Evidence: black-box observation
+// on macOS 10.14.4, i386 and x86_64, on the APFS startup volume and on a mounted HFS+ disk image (tier 2),
+// vd-upstream/mac-probes/v665-fs1.c, vd-upstream/mac-probes/rl1207-host6/it1.c and it2.c.
+// Test: tests/src/file_manager_open_iterator.c
 OSErr FSOpenIterator(const FSRef* container, FSIteratorFlags iteratorFlags, FSIterator* iterator)
 {
 	if (!container || !iterator)
 		return paramErr;
-	if (iteratorFlags & ~(OptionBits) kFSIterateDelete)
+	const bool wantSubtree = (iteratorFlags == (OptionBits) kFSIterateSubtree);
+	if (!wantSubtree && (iteratorFlags & ~(OptionBits) kFSIterateDelete))
 		return errFSBadIteratorFlags;
 
+	// a removed item: the flags are what fails for kFSIterateSubtree, fnfErr otherwise (as FSGetCatalogInfo)
 	std::string path;
 	if (!FSRefMakePath(container, path))
-		return errFSBadFSRef;
+		return wantSubtree ? errFSBadIteratorFlags : fnfErr;
 
 	struct stat st;
 	if (::stat(path.c_str(), &st) != 0)
-		return (errno == ENOENT) ? fnfErr : makeOSStatus(errno);
+		return wantSubtree ? errFSBadIteratorFlags : (errno == ENOENT) ? fnfErr : makeOSStatus(errno);
+	if (wantSubtree && (!S_ISDIR(st.st_mode) || !isVolumeRootDirectory(path, st)))
+		return errFSBadIteratorFlags;
 	if (!S_ISDIR(st.st_mode))
 		return errFSNotAFolder;
 
 	std::unique_ptr<OpaqueFSIterator> it(new OpaqueFSIterator);
 	it->path = path;
+	it->subtree = wantSubtree;
 
 	DIR* dir = ::opendir(path.c_str());
 	if (!dir)
@@ -1219,11 +1240,19 @@ OSErr FSGetCatalogInfoBulk(FSIterator iterator, ItemCount maximumObjects, ItemCo
 		*containerChanged = false;
 	if (!iterator || !actualObjects)
 		return paramErr;
-	if (whichInfo != kFSCatInfoNone && !catalogInfos)
-		return errFSMissingCatInfo;
 
 	std::lock_guard<std::mutex> lock(g_iteratorsLock);
-	if (g_iterators.find(iterator) == g_iterators.end())
+	const bool known = g_iterators.find(iterator) != g_iterators.end();
+	if (known && iterator->subtree)
+	{
+		// see the QUIRK at FSOpenIterator
+		if (containerChanged)
+			*containerChanged = true;
+		return errFSIteratorNotSupported;
+	}
+	if (whichInfo != kFSCatInfoNone && !catalogInfos)
+		return errFSMissingCatInfo;
+	if (!known)
 		return errFSIteratorNotFound;
 
 	ItemCount count = 0;
