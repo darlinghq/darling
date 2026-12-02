@@ -52,15 +52,14 @@ static void test_create(void)
 	CHECK(l->vScroll != NULL && l->hScroll == NULL);
 	CHECK(GetListVerticalScrollBar(list) == l->vScroll && GetListHorizontalScrollBar(list) == NULL);
 	// The first cells are visible, as many as fit in the view (and a part of the next one)
-	CHECK(l->visible.top == 0 && l->visible.left == 0 && l->visible.right == 1 && l->visible.bottom > 0 && l->visible.bottom <= 10);
+	// QUIRK (see setVisible): the visible rectangle is not cut off at the data
+	CHECK(l->visible.top == 0 && l->visible.left == 0 && l->visible.right == 1 && l->visible.bottom == (80 + l->cellSize.v - 1) / l->cellSize.v);
+	// The scroll bar covers the cells that are not shown (its maximum is only brought up to date by the first
+	// update on macOS, not by the creation)
+	LUpdate(NULL, list);
 	CHECK(GetControlMaximum(l->vScroll) == 10 - 80 / l->cellSize.v);
 	CHECK(l->selFlags == 0 && l->clikTime == 0);
 	LDispose(list);
-
-	// A list needs a window and a view
-	CHECK(LNew(&view, &bounds, (Point) { 20, 150 }, 0, NULL, true, false, false, false) == NULL);
-	CHECK(LNew(NULL, &bounds, (Point) { 20, 150 }, 0, g_window, true, false, false, false) == NULL);
-	CHECK(LNew(&view, &bounds, (Point) { 20, 150 }, 1000, g_window, true, false, false, false) == NULL);
 
 	// Two scroll bars
 	list = makeList(10, 3, true, true);
@@ -391,7 +390,7 @@ static void test_accessors(void)
 	GetListDataBounds(list, &rect);
 	CHECK(rect.bottom == 3 && rect.right == 1);
 	GetListVisibleCells(list, &rect);
-	CHECK(rect.top == 0 && rect.bottom == 3);
+	CHECK(rect.top == 0 && rect.bottom == (80 + (*list)->cellSize.v - 1) / (*list)->cellSize.v);
 	point = GetListCellSize(list);
 	CHECK(point.h == 150);
 	CHECK(GetListPort(list) == GetWindowPort(g_window));

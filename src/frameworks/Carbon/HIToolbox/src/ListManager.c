@@ -236,10 +236,11 @@ static void setVisible(ListHandle list, short top, short left)
 	l->visible.left = left;
 	l->visible.bottom = l->cellSize.v > 0 ? top + (l->rView.bottom - l->rView.top + l->cellSize.v - 1) / l->cellSize.v : top;
 	l->visible.right = l->cellSize.h > 0 ? left + (l->rView.right - l->rView.left + l->cellSize.h - 1) / l->cellSize.h : left;
-	if (l->visible.bottom > l->dataBounds.bottom)
-		l->visible.bottom = l->dataBounds.bottom;
-	if (l->visible.right > l->dataBounds.right)
-		l->visible.right = l->dataBounds.right;
+	// QUIRK: the visible rectangle is not cut off at the data bounds: with fewer cells than fit, or a view that
+	// ends in the middle of the last cell, bottom and right are past the data. Not documented. Evidence:
+	// black-box observation on Mojave 10.14.4 i386 (tier 2: 10 rows in a view of 6 cells gave bottom 6, and
+	// scrolled to the end bottom was 11). Test: test_create and test_selection_and_scrolling in
+	// tests/src/classic_list_manager.c
 }
 
 static void updateScrollBars(ListHandle list)
@@ -287,7 +288,7 @@ static bool isVisible(ListHandle list, Cell cell)
 {
 	ListRec* l = rec(list);
 
-	return cell.v >= l->visible.top && cell.v < l->visible.bottom && cell.h >= l->visible.left && cell.h < l->visible.right;
+	return inData(list, cell) && cell.v >= l->visible.top && cell.v < l->visible.bottom && cell.h >= l->visible.left && cell.h < l->visible.right;
 }
 
 // The standard definition: the text of the cell, hilited (inverted) when selected, outlined when the list is inactive
@@ -396,9 +397,9 @@ static void redrawView(ListHandle list)
 		return;
 	beginDrawing(list, &port, &clip);
 	EraseRect(&l->rView);
-	for (short v = l->visible.top; v < l->visible.bottom; v++)
+	for (short v = l->visible.top; v < l->visible.bottom && v < l->dataBounds.bottom; v++)
 	{
-		for (short h = l->visible.left; h < l->visible.right; h++)
+		for (short h = l->visible.left; h < l->visible.right && h < l->dataBounds.right; h++)
 			callDefinition(list, lDrawMsg, (Cell) { v, h });
 	}
 	endDrawing(port, clip);
@@ -414,9 +415,9 @@ void LUpdate(RgnHandle theRgn, ListHandle lHandle)
 	if (!theRgn)
 		return;
 	beginDrawing(lHandle, &port, &clip);
-	for (short v = l->visible.top; v < l->visible.bottom; v++)
+	for (short v = l->visible.top; v < l->visible.bottom && v < l->dataBounds.bottom; v++)
 	{
-		for (short h = l->visible.left; h < l->visible.right; h++)
+		for (short h = l->visible.left; h < l->visible.right && h < l->dataBounds.right; h++)
 		{
 			Rect cellRect;
 
