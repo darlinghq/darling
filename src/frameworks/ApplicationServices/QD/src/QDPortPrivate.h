@@ -15,6 +15,10 @@ typedef Pattern QDPattern;
 
 struct QDRegionRecording;
 
+// The PixPat record of QD.h, under the names of this framework (QDPixPat.c)
+typedef PixPat QDPixPatRec;
+typedef PixPatHandle QDPixPatHandle;
+
 struct QDPort {
 	PixMap pixMap;
 	PixMapPtr pixMapPtr; // the master pointer PixMapHandle points at
@@ -33,6 +37,7 @@ struct QDPort {
 	short penVis;           // drawn when >= 0
 	QDPattern penPat;
 	QDPattern bkPat;
+	QDPixPatHandle penPix, bkPix, fillPix; Boolean penPixOwned, bkPixOwned; // (the pen and background ones may be the caller's handle) pixel patterns that replace the pen, background and fill bit patterns, or NULL
 	QDPattern fillPat;      // the pattern of the last FillRect or FillRgn, which the fill verb draws
 	RGBColor fgColor;
 	RGBColor bkColor;
@@ -79,6 +84,11 @@ QD_HIDDEN void QDRecordCopyBits(struct QDPort *s, struct QDPort *d, const Rect *
 QD_HIDDEN void QDRecordPenPat(struct QDPort *p, const QDPattern *pat);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
+QD_HIDDEN QDPixPatHandle QDPixPatNew(void);
+QD_HIDDEN QDPixPatHandle QDPixPatClone(QDPixPatHandle pp);
+QD_HIDDEN void QDPixPatDispose(QDPixPatHandle pp);
+QD_HIDDEN void QDPixPatRelease(QDPixPatHandle *slot, Boolean *owned);
+QD_HIDDEN int QDPixPatColor(QDPixPatHandle pp, int x, int y, RGBColor *color, Boolean *bit);
 QD_HIDDEN Boolean QDPortIsLive(const struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortCurrent(void);
 QD_HIDDEN void QDPortSetClip(struct QDPort *port, RgnHandle rgn);
