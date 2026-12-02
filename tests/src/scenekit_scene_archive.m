@@ -2,10 +2,11 @@
 //
 // Loading of scene archives (.scn files) into a scene graph held as data.
 //
-// A .scn file is a keyed archive (NSKeyedArchiver layout) of SCNScene and the objects below it. The fixtures
+// A .scn file is a keyed archive (NSKeyedArchiver layout) of SCNScene and the objects below it. Most fixtures
 // here are written with NSKeyedArchiver from stand-in classes registered under the SceneKit class names, in
-// the layout the API documentation implies for the properties involved: names and children as objects, the
-// vectors of a node (position, scale, orientation, rotation) as raw floats, colors as text components. The
+// the layout of a file SceneKit writes: names and children as objects, the vectors of a node (position, scale,
+// orientation, rotation) and the color of a light as raw floats, material colors as NSColor records. One
+// fixture is a file written by SceneKit on macOS (scenekit_macos_scene.h). The
 // expected values are computed by hand from the documented behavior of the API: the transform of a node is
 // scale, then rotation, then translation, a node's world transform composes it with its parents, a rotation
 // is counterclockwise about its axis (https://developer.apple.com/documentation/scenekit/scnnode), loaders
@@ -13,6 +14,8 @@
 // (https://developer.apple.com/documentation/scenekit/scnscene/1522656-scenewithurl).
 #import <SceneKit/SceneKit.h>
 #import <AppKit/NSColor.h>
+#import <AppKit/NSColorSpace.h>
+#include "scenekit_macos_scene.h"
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
@@ -101,7 +104,8 @@ static NSData *SceneArchive(void)
                   [NSNumber numberWithInt:0], @"dataOffset", [NSNumber numberWithInt:12], @"dataStride");
     id element = R(SCNGeometryElement, indexData, @"elementData", [NSNumber numberWithInt:0], @"primitiveType",
                    [NSNumber numberWithInt:1], @"primitiveCount", [NSNumber numberWithInt:4], @"bytesPerIndex");
-    id color = R(NSColor, [@"0.25 0.5 0.75 1" dataUsingEncoding:NSASCIIStringEncoding], @"NSComponents");
+    // NSColor's own record: components as text with a terminating zero, and the number of its color space (1: calibrated RGB).
+    id color = R(NSColor, [NSData dataWithBytes:"0.25 0.5 0.75" length:14], @"bytes:NSRGB", [NSNumber numberWithInt:1], @"NSColorSpace");
     id material = R(SCNMaterial, @"Paint", @"name", @"SCNLightingModelPhysicallyBased", @"lightingModelName",
                     [NSNumber numberWithInt:1], @"doubleSided", [NSNumber numberWithDouble:0.75], @"transparency",
                     Property([NSDictionary dictionaryWithObject:color forKey:@"color"]), @"diffuse",
@@ -161,18 +165,32 @@ static NSURL *WriteTemp(NSData *data, NSString *name)
     return [NSURL fileURLWithPath:path];
 }
 
+// A file that is not a scene archive: nil, and an NSFileReadCorruptFileError with the URL of the file.
 static void CheckLoadFails(NSData *data, NSString *what)
 {
     NSURL *url = WriteTemp(data, @"bad.scn");
     NSError *error = nil;
     SCNScene *scene = [SCNScene sceneWithURL:url options:nil error:&error];
-    if (scene || !error || ![[error domain] isEqualToString:SCNErrorDomain] || [error code] != SCNSceneSourceStatusError
-        || ![[error localizedDescription] length]) {
-        printf("FAIL: %s did not fail with an SCNErrorDomain error (scene %p, error %s)\n", [what UTF8String], scene,
+    if (scene || !error || ![[error domain] isEqualToString:NSCocoaErrorDomain] || [error code] != NSFileReadCorruptFileError
+        || ![[[error userInfo] objectForKey:NSURLErrorKey] isEqual:url] || ![[error localizedDescription] length]) {
+        printf("FAIL: %s did not fail with an NSFileReadCorruptFileError (scene %p, error %s)\n", [what UTF8String], scene,
                [[error description] UTF8String]);
         gFailures++;
     }
     [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+}
+
+// A failure without an error: nil, and the error the caller passed in is left alone.
+static void CheckLoadFailsSilently(NSURL *url, NSString *what)
+{
+    NSError *marker = [NSError errorWithDomain:@"marker" code:1 userInfo:nil];
+    NSError *error = marker;
+    SCNScene *scene = [SCNScene sceneWithURL:url options:nil error:&error];
+    if (scene || error != marker) {
+        printf("FAIL: %s did not fail silently (scene %p, error %s)\n", [what UTF8String], scene, [[error description] UTF8String]);
+        gFailures++;
+    }
+    CHECK([SCNScene sceneWithURL:url options:nil error:NULL] == nil);
 }
 
 static void TestLoadedGraph(SCNScene *scene)
@@ -244,8 +262,14 @@ static void TestLoadedGraph(SCNScene *scene)
     CHECK(near([light intensity], 400));
     CHECK([light castsShadow]);
     CGFloat red = 0, green = 0, blue = 0, alpha = 0;
+    // The archived color is linear sRGB, and is handed back as a color in that space.
     [(NSColor *)[light color] getRed:&red green:&green blue:&blue alpha:&alpha];
     CHECK(near(red, 0.5) && near(green, 0.25) && near(blue, 1) && near(alpha, 1));
+    CGColorSpaceRef lightSpace = [[(NSColor *)[light color] colorSpace] CGColorSpace];
+    CFStringRef lightSpaceName = lightSpace ? CGColorSpaceCopyName(lightSpace) : NULL;
+    CHECK(lightSpaceName && CFEqual(lightSpaceName, kCGColorSpaceLinearSRGB));
+    if (lightSpaceName)
+        CFRelease(lightSpaceName);
     SCNCamera *camera = [[root childNodeWithName:@"camera" recursively:NO] camera];
     CHECK(camera != nil);
     CHECK(near([camera fieldOfView], 45) && near([camera zNear], 0.1) && near([camera zFar], 50));
@@ -291,7 +315,11 @@ static void TestLoadedGraph(SCNScene *scene)
     [diffuse getRed:&red green:&green blue:&blue alpha:&alpha];
     CHECK(near(red, 0.25) && near(green, 0.5) && near(blue, 0.75) && near(alpha, 1));
     CHECK(near([[[material roughness] contents] doubleValue], 0.5));
-    CHECK([[material metalness] contents] == nil);
+    // A property the archive does not list keeps the default of a new material (black for metalness).
+    NSColor *metalness = [[material metalness] contents];
+    CHECK([metalness isKindOfClass:[NSColor class]]);
+    [metalness getRed:&red green:&green blue:&blue alpha:&alpha];
+    CHECK(near(red, 0) && near(green, 0) && near(blue, 0) && near(alpha, 1));
     CHECK([mesh firstMaterial] == material);
     SCNGeometry *bare = [SCNGeometry geometryWithSources:nil elements:nil];
     SCNMaterial *first = [[[SCNMaterial alloc] init] autorelease], *second = [[[SCNMaterial alloc] init] autorelease];
@@ -330,18 +358,6 @@ static void TestLoaders(NSData *archive)
     CHECK(scene != nil && error == nil);
     [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
 
-    // Missing file: nil, and a scene source error that carries the error of the read.
-    error = nil;
-    scene = [SCNScene sceneWithURL:url options:nil error:&error];
-    CHECK(scene == nil && error != nil);
-    CHECK([[error domain] isEqualToString:SCNErrorDomain] && [error code] == SCNSceneSourceStatusError);
-    CHECK([[[error userInfo] objectForKey:NSUnderlyingErrorKey] isKindOfClass:[NSError class]]);
-    // The error is optional.
-    CHECK([SCNScene sceneWithURL:url options:nil error:NULL] == nil);
-    error = nil;
-    CHECK([SCNScene sceneWithURL:[NSURL URLWithString:@"http://localhost/scene.scn"] options:nil error:&error] == nil);
-    CHECK([[error domain] isEqualToString:SCNErrorDomain] && [error code] == SCNSceneSourceStatusError);
-
     // An object referenced as one class must not come back as another: here one record is both the light
     // and a child of a node, and it is a light only.
     id sharedLight = R(SCNLight, @"omni", @"type");
@@ -360,16 +376,135 @@ static void TestLoaders(NSData *archive)
     CHECK(scene != nil && near([[[scene rootNode] camera] fieldOfView], 60));
     [[NSFileManager defaultManager] removeItemAtURL:cameraURL error:NULL];
 
-    // Corrupt and foreign data: nil and a scene source error, never a partial scene.
+}
+
+// QUIRK pinned here: a missing file, a URL that is not a file URL and a binary property list that cannot be
+// parsed fail without an error, the other failures with NSFileReadCorruptFileError (observed on macOS 10.14.4
+// and 26.7.3; see +[SCNScene sceneWithURL:options:error:]).
+static void TestFailureErrors(NSData *archive)
+{
+    NSURL *missing = [NSURL fileURLWithPath:[NSString stringWithFormat:@"/tmp/scenekit-scene-archive-%d-missing.scn", getpid()]];
+    CheckLoadFailsSilently(missing, @"missing file");
+    CheckLoadFailsSilently([NSURL URLWithString:@"http://localhost/scene.scn"], @"http URL");
+    CHECK([SCNScene sceneWithURL:nil options:nil error:NULL] == nil);
+
+    // Corrupt binary property lists: nothing is reported.
+    NSURL *url = WriteTemp([archive subdataWithRange:NSMakeRange(0, [archive length] / 2)], @"truncated.scn");
+    CheckLoadFailsSilently(url, @"truncated archive");
+    [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+    url = WriteTemp([@"bplist00garbagegarbage" dataUsingEncoding:NSASCIIStringEncoding], @"garbled.scn");
+    CheckLoadFailsSilently(url, @"garbled property list");
+    [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+
+    // Foreign data and directories: nil and a corrupt file error, never a partial scene.
     CheckLoadFails([NSData data], @"empty file");
     CheckLoadFails([@"this is not a property list" dataUsingEncoding:NSUTF8StringEncoding], @"text");
-    CheckLoadFails([archive subdataWithRange:NSMakeRange(0, [archive length] / 2)], @"truncated archive");
+    CheckLoadFails([@"<?xml version=\"1.0\"?><plist><dict>" dataUsingEncoding:NSASCIIStringEncoding], @"invalid XML");
     CheckLoadFails([NSPropertyListSerialization dataWithPropertyList:[NSDictionary dictionaryWithObject:@"x" forKey:@"a"]
                                                               format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL],
                    @"property list that is no archive");
     CheckLoadFails(ArchiveObject(@"just a string"), @"archive of another class");
     CheckLoadFails(ArchiveObject(R(SCNScene, @"x", @"name")), @"scene without a root node");
     CheckLoadFails(ArchiveObject(R(SCNScene, R(SCNHologram, @"x", @"name"), @"rootNode")), @"root node of another class");
+    NSError *error = nil;
+    NSURL *directory = [NSURL fileURLWithPath:@"/tmp" isDirectory:YES];
+    CHECK([SCNScene sceneWithURL:directory options:nil error:&error] == nil);
+    CHECK([[error domain] isEqualToString:NSCocoaErrorDomain] && [error code] == NSFileReadCorruptFileError);
+}
+
+// A scene written by SceneKit on macOS, compared with what SceneKit itself reads back from it.
+static void TestMacScene(void)
+{
+    NSData *data = [[[NSData alloc] initWithBase64EncodedString:[NSString stringWithUTF8String:kMacScene] options:0] autorelease];
+    CHECK([data length] > 1000);
+    NSURL *url = WriteTemp(data, @"macos.scn");
+    __block SCNScene *scene = nil;
+    NSString *log = CaptureLog(^{ scene = [SCNScene sceneWithURL:url options:nil error:NULL]; });
+    [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+    CHECK(scene != nil);
+    // The box is a class the reader does not know: reported, and the node is there without geometry.
+    CHECK([log rangeOfString:@"SCNBox (1)"].location != NSNotFound);
+    SCNNode *root = [scene rootNode];
+    CHECK([root name] == nil && [[root childNodes] count] == 7);
+
+    SCNNode *alpha = [root childNodeWithName:@"alpha" recursively:NO];
+    CHECK(alpha != nil && [alpha parentNode] == root);
+    CHECK(nearVector([alpha position], 1, 2, 3) && nearVector([alpha scale], 2, 3, 4));
+    SCNVector4 orientation = [alpha orientation];
+    CHECK(fabs(orientation.x) < 1e-4 && fabs(orientation.y - 0.70710678) < 1e-4 && fabs(orientation.z) < 1e-4
+          && fabs(orientation.w - 0.70710678) < 1e-4);
+    SCNVector4 rotation = [alpha rotation];
+    CHECK(fabs(rotation.y - 1) < 1e-4 && fabs(rotation.w - M_PI / 2) < 1e-4);
+    CHECK([alpha isHidden] && ![alpha castsShadow] && near([alpha opacity], 0.5));
+    CHECK([alpha categoryBitMask] == 6 && [alpha renderingOrder] == 7);
+    // The matrix macOS gives for this node: x scaled by 2 turned to -z, z scaled by 4 turned to x.
+    SCNMatrix4 transform = [alpha transform];
+    CHECK(fabs(transform.m13 + 2) < 1e-4 && fabs(transform.m22 - 3) < 1e-4 && fabs(transform.m31 - 4) < 1e-4
+          && fabs(transform.m41 - 1) < 1e-4 && fabs(transform.m42 - 2) < 1e-4 && fabs(transform.m43 - 3) < 1e-4);
+    SCNNode *beta = [alpha childNodeWithName:@"beta" recursively:NO];
+    CHECK(beta != nil && [beta parentNode] == alpha && nearVector([beta position], 10, 0, 0));
+    CHECK([beta isHidden] == NO && near([beta opacity], 1) && [beta castsShadow] && [beta categoryBitMask] == 1);
+    SCNVector3 betaWorld = [beta worldPosition];
+    CHECK(fabs(betaWorld.x - 1) < 1e-4 && fabs(betaWorld.y - 2) < 1e-4 && fabs(betaWorld.z + 17) < 1e-4);
+
+    SCNCamera *camera = [[root childNodeWithName:@"cam" recursively:NO] camera];
+    CHECK(camera != nil && near([camera fieldOfView], 40) && near([camera zNear], 0.5) && near([camera zFar], 500));
+    CHECK([camera usesOrthographicProjection] && near([camera orthographicScale], 9));
+
+    SCNLight *light = [[root childNodeWithName:@"lamp" recursively:NO] light];
+    CHECK(light != nil && [[light type] isEqualToString:SCNLightTypeSpot] && [[light name] isEqualToString:@"theLight"]);
+    CHECK(near([light intensity], 750) && near([light temperature], 5000) && [light castsShadow]);
+    // 0.25 0.5 0.75 in generic RGB, as the linear sRGB floats the file holds.
+    CGFloat red = 0, green = 0, blue = 0, alpha1 = 0;
+    [(NSColor *)[light color] getRed:&red green:&green blue:&blue alpha:&alpha1];
+    CHECK(fabs(red - 0.0778) < 1e-3 && fabs(green - 0.2936) < 1e-3 && fabs(blue - 0.5976) < 1e-3 && near(alpha1, 1));
+
+    SCNGeometry *plane = [[root childNodeWithName:@"plane" recursively:NO] geometry];
+    CHECK([plane isKindOfClass:[SCNPlane class]] && [[plane name] isEqualToString:@"thePlane"]);
+    CHECK(near([(SCNPlane *)plane width], 4) && near([(SCNPlane *)plane height], 6));
+    SCNMaterial *material = [plane firstMaterial];
+    CHECK([[plane materials] count] == 1 && [[material name] isEqualToString:@"mat1"]);
+    CHECK([[material lightingModelName] isEqualToString:SCNLightingModelPhysicallyBased]);
+    CHECK([material isDoubleSided] && near([material transparency], 0.8));
+    NSColor *diffuse = [[material diffuse] contents];
+    CHECK([diffuse isKindOfClass:[NSColor class]]);
+    [diffuse getRed:&red green:&green blue:&blue alpha:&alpha1];
+    CHECK(near(red, 1) && near(green, 0.5) && near(blue, 0.25) && near(alpha1, 1));
+    CHECK(near([[[material metalness] contents] doubleValue], 0.75) && near([[[material roughness] contents] doubleValue], 0.25));
+    // A property the file does not list has the default of a new material.
+    NSColor *ambient = [[material ambient] contents];
+    [ambient getRed:&red green:&green blue:&blue alpha:&alpha1];
+    CHECK(near(red, 0.2) && near(green, 0.2) && near(blue, 0.2) && near(alpha1, 1));
+
+    SCNGeometry *capsule = [[root childNodeWithName:@"caps" recursively:NO] geometry];
+    CHECK([capsule isKindOfClass:[SCNCapsule class]] && near([(SCNCapsule *)capsule capRadius], 0.5) && near([(SCNCapsule *)capsule height], 3));
+    SCNGeometry *triangle = [[root childNodeWithName:@"tri" recursively:NO] geometry];
+    CHECK([[triangle geometrySources] count] == 1 && [triangle geometryElementCount] == 1);
+    SCNGeometrySource *source = [[triangle geometrySources] objectAtIndex:0];
+    CHECK([[source semantic] isEqualToString:@"kGeometrySourceSemanticVertex"] && [source vectorCount] == 3 && [[source data] length] == 36);
+    SCNGeometryElement *element = [triangle geometryElementAtIndex:0];
+    CHECK([element primitiveType] == SCNGeometryPrimitiveTypeTriangles && [element primitiveCount] == 1 && [element bytesPerIndex] == 2);
+    SCNNode *box = [root childNodeWithName:@"box" recursively:NO];
+    CHECK(box != nil && [box geometry] == nil);
+}
+
+// A new material has the default contents of macOS: white or black or dark gray sRGB colors, never nil.
+static void TestMaterialDefaults(void)
+{
+    SCNMaterial *material = [[[SCNMaterial alloc] init] autorelease];
+    NSArray *white = [NSArray arrayWithObjects:@"diffuse", @"transparent", @"multiply", @"normal", @"ambientOcclusion", nil];
+    NSArray *black = [NSArray arrayWithObjects:@"specular", @"emission", @"reflective", @"displacement", @"selfIllumination", @"metalness", nil];
+    NSArray *gray = [NSArray arrayWithObjects:@"ambient", @"roughness", nil];
+    NSArray *groups = [NSArray arrayWithObjects:white, black, gray, nil];
+    double levels[3] = { 1, 0, 0.2 };
+    for (int i = 0; i < 3; i++) {
+        for (NSString *name in [groups objectAtIndex:i]) {
+            NSColor *color = [[material valueForKey:name] contents];
+            CGFloat red = -1, green = -1, blue = -1, alpha = -1;
+            [color getRed:&red green:&green blue:&blue alpha:&alpha];
+            CHECK([color isKindOfClass:[NSColor class]] && near(red, levels[i]) && near(green, levels[i]) && near(blue, levels[i]) && near(alpha, 1));
+        }
+    }
 }
 
 static void TestNamedScenes(NSData *archive)
@@ -386,7 +521,9 @@ static void TestNamedScenes(NSData *archive)
     NSString *path = [directory stringByAppendingPathComponent:@"ship.scn"];
     TestLoadedGraph([SCNScene sceneNamed:path]);
     TestLoadedGraph([SCNScene sceneNamed:@"ship.scn" inDirectory:directory options:nil]);
-    TestLoadedGraph([SCNScene sceneNamed:[directory stringByAppendingPathComponent:@"ship"]]);
+    // The name includes the extension: on macOS "ship" does not find "ship.scn".
+    CHECK([SCNScene sceneNamed:[directory stringByAppendingPathComponent:@"ship"]] == nil);
+    CHECK([SCNScene sceneNamed:@"ship" inDirectory:directory options:nil] == nil);
     CHECK([SCNScene sceneNamed:[directory stringByAppendingPathComponent:@"missing.scn"]] == nil);
     CHECK([SCNScene sceneNamed:@""] == nil);
     CHECK([SCNScene sceneNamed:nil] == nil);
@@ -402,6 +539,9 @@ int main(void)
     @autoreleasepool {
         NSData *archive = SceneArchive();
         TestLoaders(archive);
+        TestFailureErrors(archive);
+        TestMacScene();
+        TestMaterialDefaults();
         TestNamedScenes(archive);
         // A scene made in code starts with an empty root node.
         SCNScene *empty = [[[SCNScene alloc] init] autorelease];

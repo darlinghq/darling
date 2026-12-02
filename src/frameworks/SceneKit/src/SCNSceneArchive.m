@@ -275,18 +275,18 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
 {
     if (![data length])
         return nil;
+    NSPropertyListFormat format = 0;
     NSDictionary *archive = [NSPropertyListSerialization propertyListWithData:data
                                                                       options:NSPropertyListImmutable
-                                                                       format:NULL
+                                                                       format:&format
                                                                         error:NULL];
-    if (!archive) {
-        // QUIRK: a binary property list ("bplist00" header) that cannot be parsed makes the load fail without
-        // an error, while any other unparsable content (text, XML) fails with NSFileReadCorruptFileError.
-        // Not documented. Evidence: black-box observation of +[SCNScene sceneWithURL:options:error:] on macOS
-        // 10.14.4 and 26.7.3 (tier 2) with truncated and garbled .scn files.
-        // Test: scenekit_scene_archive (TestFailureErrors).
-        if ([data length] >= 8 && memcmp([data bytes], "bplist00", 8) == 0)
-            *reportsError = NO;
+    // QUIRK: contents that start as a binary property list ("bplist00") but cannot be parsed as one make the
+    // load fail without an error, while any other unparsable content (text, XML) fails with
+    // NSFileReadCorruptFileError. Not documented. Evidence: black-box observation of
+    // +[SCNScene sceneWithURL:options:error:] on macOS 10.14.4 and 26.7.3 (tier 2) with truncated and garbled
+    // .scn files. Test: scenekit_scene_archive (TestFailureErrors).
+    if ([data length] >= 8 && memcmp([data bytes], "bplist00", 8) == 0 && (!archive || format != NSPropertyListBinaryFormat_v1_0)) {
+        *reportsError = NO;
         return nil;
     }
     if (![archive isKindOfClass:[NSDictionary class]])
