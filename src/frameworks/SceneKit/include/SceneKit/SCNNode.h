@@ -18,26 +18,65 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <SceneKit/SceneKitTypes.h>
 
 @class SCNLight, SCNGeometry, SCNCamera;
 
+// A node of the scene graph. The local state is a position, an orientation (unit quaternion) and a
+// scale; the transform is derived from them, scale first, then rotation, then translation. Nodes keep
+// their children and carry no rendering state.
 @interface SCNNode : NSObject
 {
     NSString *_name;
     NSMutableArray *_childNodes;
+    SCNNode *_parentNode;
     SCNLight *_light;
     SCNGeometry *_geometry;
     SCNCamera *_camera;
+    SCNVector3 _position;
+    SCNVector4 _orientation;
+    SCNVector3 _scale;
+    CGFloat _opacity;
+    NSUInteger _categoryBitMask;
+    NSInteger _renderingOrder;
+    BOOL _hidden;
+    BOOL _castsShadow;
 }
+
++ (instancetype)node;
 
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, readonly, retain) NSArray *childNodes;
+@property (nonatomic, readonly, assign) SCNNode *parentNode;
 @property (nonatomic, retain) SCNLight *light;
 @property (nonatomic, retain) SCNGeometry *geometry;
 @property (nonatomic, retain) SCNCamera *camera;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic) CGFloat opacity;
+@property (nonatomic) BOOL castsShadow;
+@property (nonatomic) NSUInteger categoryBitMask;
+@property (nonatomic) NSInteger renderingOrder;
+
+@property (nonatomic) SCNVector3 position;
+@property (nonatomic) SCNVector3 scale;
+// A unit quaternion (x, y, z, w).
+@property (nonatomic) SCNVector4 orientation;
+// The same rotation as axis (x, y, z) and angle in radians (w).
+@property (nonatomic) SCNVector4 rotation;
+@property (nonatomic) SCNMatrix4 transform;
+
+@property (nonatomic) SCNMatrix4 worldTransform;
+@property (nonatomic) SCNVector3 worldPosition;
+@property (nonatomic) SCNVector4 worldOrientation;
 
 - (void)addChildNode:(SCNNode *)child;
+- (void)removeFromParentNode;
 - (SCNNode *)childNodeWithName:(NSString *)name recursively:(BOOL)recursively;
 - (void)enumerateChildNodesUsingBlock:(void (^)(SCNNode *child, BOOL *stop))block;
+
+// Converts a point between the coordinate space of this node and that of another one; nil is the scene's
+// world space.
+- (SCNVector3)convertPosition:(SCNVector3)position toNode:(SCNNode *)node;
+- (SCNVector3)convertPosition:(SCNVector3)position fromNode:(SCNNode *)node;
 
 @end

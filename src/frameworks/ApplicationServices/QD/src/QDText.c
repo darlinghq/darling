@@ -144,6 +144,27 @@ void GetFontInfo(FontInfo *info)
 	CFRelease(font);
 }
 
+// The metrics of the current port's font and size: ascent, descent, leading and the widest character, in Fixed points. The
+// width table handle of the record is NULL (there is no width table).
+void FontMetrics(FMetricRecPtr theMetrics)
+{
+	struct QDPort *p = text_port();
+	if (!theMetrics)
+		return;
+	memset(theMetrics, 0, sizeof(*theMetrics));
+	if (!p)
+		return;
+	CTFontRef font = create_font(p);
+	if (!font)
+		return;
+	CGRect box = CTFontGetBoundingBox(font);
+	theMetrics->ascent = (Fixed) (CTFontGetAscent(font) * 65536.0 + 0.5);
+	theMetrics->descent = (Fixed) (CTFontGetDescent(font) * 65536.0 + 0.5);
+	theMetrics->leading = (Fixed) (CTFontGetLeading(font) * 65536.0 + 0.5);
+	theMetrics->widMax = (Fixed) (box.size.width * 65536.0 + 0.5);
+	CFRelease(font);
+}
+
 void DrawText(const void *text, short firstByte, short byteCount)
 {
 	struct QDPort *p = text_port();

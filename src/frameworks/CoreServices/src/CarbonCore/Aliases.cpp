@@ -229,6 +229,49 @@ OSStatus FSCopyAliasInfo(AliasHandle inAlias, HFSUniStr255* targetName, HFSUniSt
 	return noErr;
 }
 
+// Finds the item an alias record remembers. The record holds the item's path, so it is found where it
+// was (whether it was moved is not tracked).
+OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Boolean* wasChanged)
+{
+	AliasBody body;
+	std::string name, volume, path;
+
+	if (wasChanged)
+		*wasChanged = false;
+	if (!target)
+		return paramErr;
+	if (!parseAlias(alias, &body, &name, &volume, &path))
+		return paramErr;
+	OSStatus err = FSPathMakeRef((const UInt8*) path.c_str(), target, NULL);
+	return err == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+}
+
+// Records the item again in an existing alias, which is how an alias is brought up to date
+OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alias, Boolean* wasChanged)
+{
+	AliasHandle fresh = NULL;
+	if (wasChanged)
+		*wasChanged = false;
+	if (!target || !alias || !*alias)
+		return paramErr;
+	OSErr err = makeAlias(target, true, &fresh);
+	if (err != noErr)
+		return err;
+	Size oldSize = GetAliasSize(alias), newSize = GetAliasSize(fresh);
+	bool changed = oldSize != newSize || memcmp(*alias, *fresh, (size_t) newSize) != 0;
+	if (changed)
+	{
+		SetHandleSize((Handle) alias, newSize);
+		err = GetHandleSize((Handle) alias) == newSize ? (OSErr) noErr : (OSErr) memFullErr;
+		if (err == noErr)
+			memcpy(*alias, *fresh, (size_t) newSize);
+	}
+	DisposeHandle((Handle) fresh);
+	if (err == noErr && wasChanged)
+		*wasChanged = changed;
+	return err;
+}
+
 Size GetAliasSize(AliasHandle alias)
 {
 	if (alias == NULL || *alias == NULL)
@@ -275,6 +318,69 @@ OSErr NewAlias(
     }
 
     return FSNewAlias(origin,&targetRef,result);
+}
+
+
+// The same alias calls on file specifications and on HFS paths. An HFS path starts with the volume's name
+// and has colons between the names.
+static OSErr aliasTargetPath(const FSSpec* spec, FSRef* ref)
+{
+    return FSpMakeFSRef(spec, ref);
+}
+
+OSErr NewAliasMinimal(const FSSpec* target, AliasHandle* alias)
+{
+    if (!alias)
+        return paramErr;
+    *alias = 0;
+    if (!target)
+        return paramErr;
+    FSRef ref;
+    OSErr err = aliasTargetPath(target, &ref);
+    return err != noErr ? err : FSNewAliasMinimal(&ref, alias);
+}
+
+OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, ConstStr32Param zoneName,
+    ConstStr31Param serverName, AliasHandle* alias)
+{
+    if (!alias)
+        return paramErr;
+    *alias = 0;
+    if (!fullPath || fullPathLength <= 0)
+        return paramErr;
+
+    std::string hfs((const char*) fullPath, (size_t) fullPathLength);
+    size_t colon = hfs.find(':');
+    // The volume comes first; Darling has the one, named like the startup volume
+    std::string rest = colon == std::string::npos ? std::string() : hfs.substr(colon + 1);
+    std::string path = "/";
+    size_t pos = 0;
+    while (pos < rest.size())
+    {
+        size_t next = rest.find(':', pos);
+        std::string part = rest.substr(pos, next == std::string::npos ? std::string::npos : next - pos);
+        if (!part.empty())
+            path += (path.back() == '/' ? "" : "/") + part;
+        if (next == std::string::npos)
+            break;
+        pos = next + 1;
+    }
+    FSRef ref;
+    OSStatus status = FSPathMakeRef((const UInt8*) path.c_str(), &ref, NULL);
+    if (status != noErr)
+        return fnfErr;
+    return FSNewAliasMinimal(&ref, alias);
+}
+
+OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged)
+{
+    FSRef targetRef;
+    if (!target)
+        return paramErr;
+    OSErr err = FSResolveAlias(NULL, alias, &targetRef, wasChanged);
+    if (err != noErr)
+        return err;
+    return FSGetCatalogInfo(&targetRef, kFSCatInfoNone, NULL, NULL, target, NULL);
 }
 
 #endif
