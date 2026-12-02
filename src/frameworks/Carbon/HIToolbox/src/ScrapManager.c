@@ -45,6 +45,13 @@ struct OpaqueScrapRef
 	struct OpaqueScrapRef* next;
 };
 
+// A promise made through PutScrapFlavor (size kScrapFlavorSizeUnknown) is one the program cannot keep: the flavor
+// is announced, and asking for its data fails.
+static OSStatus scrapPromiseKeeper(PasteboardRef pasteboard, PasteboardItemID item, CFStringRef flavor, void* context)
+{
+	return cantGetFlavorErr;
+}
+
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct OpaqueScrapRef* g_scraps;
 
@@ -66,6 +73,7 @@ static ScrapRef scrapNamed(CFStringRef name)
 
 	if (scrap && PasteboardCreate(pasteboardName, &scrap->pasteboard) == noErr)
 	{
+		PasteboardSetPromiseKeeper(scrap->pasteboard, scrapPromiseKeeper, NULL);
 		scrap->magic = kScrapMagic;
 		scrap->valid = true;
 		scrap->name = CFRetain(name);
