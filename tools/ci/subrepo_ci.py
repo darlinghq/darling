@@ -249,6 +249,8 @@ def cmd_build(a):
         dst = os.path.join(stage, f["to"])
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(a.build, f["from"]), dst)
+    if e["arch"] == "i386":
+        optional_executables(a.build)
     if u.get("rest"):
         install_rest(a.build, cfg, stage)
         installs = []
@@ -496,6 +498,74 @@ def cmd_ninja_targets(a):
     print("\n".join(targets))
 
 
+EXE_RULE = re.compile(r"_EXECUTABLE_LINKER__(.+?)_(?:Debug|Release|RelWithDebInfo|MinSizeRel)")
+
+
+def executable_names(build):
+    """The names of the executable targets of a configured ninja build, from the names of their link rules."""
+    out = subprocess.check_output(["ninja", "-C", build, "-t", "targets", "all"], text=True)
+    return set(EXE_RULE.findall(out))
+
+
+def tolerated_failure(output, exes):
+    """A failed output that belongs to an executable (its objects or itself): the slice alone of i386 has none."""
+    m = re.search(r"/CMakeFiles/(.+?)\.dir/", output)
+    return bool(m and m.group(1) in exes) or os.path.basename(output) in exes
+
+
+def cmd_ninja_run(a):
+    """ninja for the targets of a job. A job of the i386 slice has no executables in the build of all slices:
+    those of its targets that fail to build (an AppKit program is not built for i386) do not fail the job."""
+    cfg = load_units(a.units)
+    targets = []
+    for _, u in job_units(cfg, a.job_units):
+        targets += u.get("ninja_targets", [])
+        if u.get("ninja_all"):
+            targets.append("all")
+        if u.get("mode") == "buildtree":
+            targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
+    if not targets:
+        return
+    proc = subprocess.Popen(["ninja", "-C", a.build, "-k", "0" if a.arch == "i386" else "1", *targets], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, errors="replace")
+    failed = []
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        if line.startswith("FAILED:"):
+            failed.append(line.split(None, 2)[-1].strip())
+    rc = proc.wait()
+    if rc == 0:
+        return
+    if a.arch == "i386":
+        exes = executable_names(a.build)
+        left = [f for f in failed if not tolerated_failure(f, exes)]
+        print("i386: %d failed outputs, %d of executables (left out), %d others" % (len(failed), len(failed) - len(left), len(left)))
+        if not left:
+            return
+    sys.exit(rc)
+
+
+def optional_executables(build):
+    """Make the installs of executables (and their dSYM files) of an i386 build optional: it has none."""
+    exes = executable_names(build)
+    for d, _, fs in os.walk(build):
+        if "cmake_install.cmake" not in fs:
+            continue
+        p = os.path.join(d, "cmake_install.cmake")
+        text = open(p).read()
+        new = []
+        for line in text.split("\n"):
+            if "TYPE EXECUTABLE FILES" in line:
+                line = line.replace("TYPE EXECUTABLE FILES", "TYPE EXECUTABLE OPTIONAL FILES")
+            elif "TYPE FILE FILES" in line:
+                m = re.search(r'FILES "[^"]*/([^/"]+)\.dSYM"', line)
+                if m and m.group(1) in exes:
+                    line = line.replace("TYPE FILE FILES", "TYPE FILE OPTIONAL FILES")
+            new.append(line)
+        if new != text.split("\n"):
+            open(p, "w").write("\n".join(new))
+
+
 def cmd_restore_deps(a):
     cfg = load_units(a.units)
     plan = {(e["unit"], e["arch"]): e for e in json.load(open(a.plan))["entries"]}
@@ -661,7 +731,7 @@ def main():
     s.add_argument("--out", required=True)
     s.add_argument("--store-repo", required=True)
     s.set_defaults(fn=cmd_fetch)
-    for name, fn in (("configure-args", cmd_configure_args), ("ninja-targets", cmd_ninja_targets), ("restore-deps", cmd_restore_deps)):
+    for name, fn in (("configure-args", cmd_configure_args), ("ninja-targets", cmd_ninja_targets), ("ninja-run", cmd_ninja_run), ("restore-deps", cmd_restore_deps)):
         s = sub.add_parser(name)
         s.add_argument("--job-units", required=True, help="JSON list of the units the job builds")
         s.add_argument("--arch", default="")

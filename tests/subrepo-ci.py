@@ -219,6 +219,30 @@ class PlanKey(unittest.TestCase):
         self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, "")["key"], "computed")
 
 
+class I386Executables(unittest.TestCase):
+    def test_a_failed_output_of_an_executable_is_tolerated_and_a_library_one_is_not(self):
+        exes = set(ci.EXE_RULE.findall("src/DiskImageMounter/DiskImageMounter: OBJC_EXECUTABLE_LINKER__DiskImageMounter_RelWithDebInfo"))
+        self.assertEqual(exes, {"DiskImageMounter"})
+        self.assertTrue(ci.tolerated_failure("src/DiskImageMounter/CMakeFiles/DiskImageMounter.dir/DIMAppDelegate.m.o", exes))
+        self.assertTrue(ci.tolerated_failure("src/DiskImageMounter/DiskImageMounter", exes))
+        self.assertFalse(ci.tolerated_failure("src/frameworks/AppKit/CMakeFiles/AppKit.dir/x.m.o", exes))
+
+    def test_the_install_of_an_executable_is_made_optional(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as build:
+            os.makedirs(build + "/d")
+            open(build + "/d/cmake_install.cmake", "w").write(
+                'file(INSTALL DESTINATION "x" TYPE EXECUTABLE FILES "/b/d/prog")\n'
+                'file(INSTALL DESTINATION "y" TYPE FILE FILES "/b/d/prog.dSYM")\n'
+                'file(INSTALL DESTINATION "y" TYPE FILE FILES "/b/d/lib.dSYM")\n')
+            with unittest.mock.patch.object(ci, "executable_names", return_value={"prog"}):
+                ci.optional_executables(build)
+            lines = open(build + "/d/cmake_install.cmake").read().split("\n")
+            self.assertIn("TYPE EXECUTABLE OPTIONAL FILES", lines[0])
+            self.assertIn("TYPE FILE OPTIONAL FILES", lines[1])
+            self.assertNotIn("OPTIONAL", lines[2])
+
+
 class Install(unittest.TestCase):
     def test_components_are_read_from_the_install_scripts_below_a_directory(self):
         with tempfile.TemporaryDirectory() as build:

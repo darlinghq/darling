@@ -121,11 +121,9 @@ jobs:
       env:
         UNITS: ${{ inputs.units }}
       run: |
-        targets=$(python3 tools/ci/subrepo_ci.py ninja-targets --job-units "$UNITS")
         start=$(date +%s)
-        if [ -n "$targets" ]; then
-          CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" ninja -C build $targets
-        fi
+        CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" \
+          python3 tools/ci/subrepo_ci.py ninja-run --job-units "$UNITS" --arch "${{ inputs.arch }}"
         echo "$(( $(date +%s) - start ))" > build-seconds
         echo "Built $UNITS for ${{ inputs.arch }}: configure $(cat configure-seconds) s, build $(cat build-seconds) s" >> "$GITHUB_STEP_SUMMARY"
 
