@@ -1,5 +1,3 @@
-// Copyright (C) 2026 Nikita Shulga
-//
 // An arm64e program (arm64e-callbacks-main) handing its own functions to
 // Darling's plain arm64 libSystem, which calls them with a plain BLR: a qsort()
 // comparator and a pthread_create() start routine.
