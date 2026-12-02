@@ -29,3 +29,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 + (NSArray *) _defaultTabStops;
 - initWithParagraphStyle: (NSParagraphStyle *) other;
 @end
+
+// The private horizontal alignment of a paragraph style (NSInteger values: 0 natural, 1 trailing,
+// 2 left, 3 right, 4 center) and the public alignment (NSTextAlignment) describe the same thing and
+// are kept in step, as macOS does when either is set: left, right and center alignments set the
+// horizontal alignment to 2, 3 and 4, justified and natural to 0; setting the horizontal alignment
+// to 2, 3 or 4 sets left, right or center alignment, and 0, 1 or another value leaves the
+// alignment alone. Trailing (1) is the one value with no public alignment: it aligns to the end of
+// the paragraph direction (right in a left-to-right paragraph, left in a right-to-left one).
+static inline NSInteger UIFHorizontalAlignmentForAlignment(NSTextAlignment alignment) {
+    return alignment == NSTextAlignmentLeft || alignment == NSTextAlignmentRight ||
+                           alignment == NSTextAlignmentCenter
+            ? 2 + (NSInteger) alignment
+            : 0;
+}

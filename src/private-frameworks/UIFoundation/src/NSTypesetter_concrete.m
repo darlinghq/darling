@@ -1007,6 +1007,14 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             _alignment = NSRightTextAlignment;
         }
     }
+    if ([UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle horizontalAlignment] == 1) {
+        // Trailing: the end of the paragraph direction, which is explicit or, when natural, that of
+        // the text of the paragraph.
+        NSWritingDirection direction = [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection];
+        BOOL rightToLeft = direction == NSWritingDirectionRightToLeft ||
+                (direction != NSWritingDirectionLeftToRight && (_currentParagraphBidiLevel & 1));
+        _alignment = rightToLeft ? NSLeftTextAlignment : NSRightTextAlignment;
+    }
     _lineBreakMode = [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle lineBreakMode];
 }
 
