@@ -134,6 +134,7 @@ extern "C" {
 #endif
 
 /* Cursor visibility. */
+void ObscureCursor(void);
 void InitCursor(void);
 void HideCursor(void);
 void ShowCursor(void);
@@ -258,6 +259,21 @@ QDErr LockPortBits(GrafPtr port);
 QDErr UnlockPortBits(GrafPtr port);
 void QDFlushPortBuffer(CGrafPtr port, RgnHandle region);
 QDErr QDError(void);
+
+/* Black and white cursors (32-bit only) */
+#pragma pack(push, 2)
+typedef short Bits16[16];
+struct Cursor {
+	Bits16 data;
+	Bits16 mask;
+	Point hotSpot;
+};
+#pragma pack(pop)
+typedef struct Cursor Cursor;
+typedef Cursor *CursPtr;
+typedef CursPtr *CursHandle;
+void SetCursor(const Cursor *crsr);
+CursHandle GetCursor(short cursorID);
 
 /* Graphics devices: the screens and the device of an offscreen world */
 GDHandle GetMainDevice(void);

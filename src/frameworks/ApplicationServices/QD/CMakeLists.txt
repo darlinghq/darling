@@ -27,6 +27,7 @@ add_framework(QD
     	src/QDRgnDef.c
     	src/QDDevices.c
     	src/QDColor.c
+    	src/QDCursor.c
     	src/QDPictures.c
     	src/QDDrawing.c
     	src/QDBridge.c

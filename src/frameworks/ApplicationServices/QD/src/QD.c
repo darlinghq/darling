@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CGDirectDisplay.h>
+#include <CoreGraphics/CGSCursor.h>
 
 static int verbose = 0;
 
@@ -52,9 +53,10 @@ void ShowCursor(void)
 }
 
 // Resets the hide level to zero, so the cursor is visible again however many HideCursor calls
-// were outstanding. Only the visibility is reset: no layer below AppKit can set the cursor shape.
+// were outstanding, and makes the cursor the arrow again.
 void InitCursor(void)
 {
+    CGSCursorSetCurrent(NULL);
     int level = __atomic_exchange_n(&gCursorHideLevel, 0, __ATOMIC_SEQ_CST);
     for (; level > 0; level--)
         CGDisplayShowCursor(CGMainDisplayID());
@@ -89,8 +91,14 @@ CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle a)
 }
 #endif
 
+// The Font Manager's font numbers and the ATS font references are the same numbers: the fonts are those of ATS (the font
+// registry of ATSFonts.c), which Font Manager calls refer to.
 FMFont FMGetFontFromATSFontRef(ATSFontRef a)
 {
-    if (verbose) puts("STUB: FMGetFontFromATSFontRef called");
-	return (FMFont)0;
+	return (FMFont) a;
+}
+
+ATSFontRef FMGetATSFontRefFromFont(FMFont a)
+{
+	return (ATSFontRef) a;
 }
