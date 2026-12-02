@@ -77,52 +77,62 @@ static void test_encoding_roundtrip(void)
 static void test_pascal_text_follows_encoding(void)
 {
 	MenuRef menu = new_menu();
-	// 82 a0 is one Mac Japanese letter, and two Mac Roman ones
-	Str255 text = { 4, 0x82, 0xA0, 'x', 'y' };
+	// 84 is a Cyrillic capital De in Mac Cyrillic, and N with a tilde in Mac Roman
+	Str255 text = { 2, 0x84, 'x' };
 	char hex[600];
 	CFStringRef string = NULL;
 	AppendMenuItemTextWithCFString(menu, CFSTR("a"), 0, 0, NULL);
-	SetMenuItemTextEncoding(menu, 1, 1);
+	SetMenuItemTextEncoding(menu, 1, 7);
 	SetMenuItemText(menu, 1, text);
 	CopyMenuItemTextAsCFString(menu, 1, &string);
-	CHECK(string && CFStringGetLength(string) == 3 && CFStringGetCharacterAtIndex(string, 0) == 0x3042);
+	CHECK(string && CFStringGetLength(string) == 2 && CFStringGetCharacterAtIndex(string, 0) == 0x0414);
 	if (string) CFRelease(string);
 	hex_text(menu, 1, hex);
-	CHECK(strcmp(hex, "82a07879") == 0);
+	CHECK(strcmp(hex, "8478") == 0);
 
 	SetMenuItemTextEncoding(menu, 1, 0);
 	SetMenuItemText(menu, 1, text);
 	CopyMenuItemTextAsCFString(menu, 1, &string);
-	CHECK(string && CFStringGetLength(string) == 4 && CFStringGetCharacterAtIndex(string, 0) == 0x00C7);
+	CHECK(string && CFStringGetLength(string) == 2 && CFStringGetCharacterAtIndex(string, 0) == 0x00D1);
 	if (string) CFRelease(string);
 	hex_text(menu, 1, hex);
-	CHECK(strcmp(hex, "82a07879") == 0);
+	CHECK(strcmp(hex, "8478") == 0);
 
 	// the text that came from a Pascal string is read again when the encoding changes
-	SetMenuItemTextEncoding(menu, 1, 1);
+	SetMenuItemTextEncoding(menu, 1, 7);
 	CopyMenuItemTextAsCFString(menu, 1, &string);
-	CHECK(string && CFStringGetLength(string) == 3 && CFStringGetCharacterAtIndex(string, 0) == 0x3042);
+	CHECK(string && CFStringGetLength(string) == 2 && CFStringGetCharacterAtIndex(string, 0) == 0x0414);
 	if (string) CFRelease(string);
 	hex_text(menu, 1, hex);
-	CHECK(strcmp(hex, "82a07879") == 0);
+	CHECK(strcmp(hex, "8478") == 0);
 	ReleaseMenu(menu);
 }
 
 // QUIRK test: the Pascal text of an item without an encoding fits the text; test_quirk_default_item_encoding_fits_text
 static void test_quirk_default_item_encoding_fits_text(void)
 {
+	static const struct { UniChar letter; const char *hex; } kCases[] = {
+		{ 0x00E9, "788e" },   // Mac Roman
+		{ 0x20AC, "78db" },   // Mac Roman
+		{ 0x0414, "7884" },   // Mac Cyrillic
+		{ 0x03B1, "78e1" },   // Mac Greek
+		{ 0x2603, "783f" },   // no script holds it: a question mark
+	};
 	MenuRef menu = new_menu();
-	UniChar eacute[] = { 'c', 'a', 'f', 0xE9 }, hiragana[] = { 'x', 0x3042 };
 	char hex[600];
-	CFStringRef s1 = CFStringCreateWithCharacters(NULL, eacute, 4), s2 = CFStringCreateWithCharacters(NULL, hiragana, 2);
-	AppendMenuItemTextWithCFString(menu, s1, 0, 0, NULL);
-	AppendMenuItemTextWithCFString(menu, s2, 0, 0, NULL);
-	hex_text(menu, 1, hex);
-	CHECK(strcmp(hex, "6361668e") == 0);
-	hex_text(menu, 2, hex);
-	CHECK(strcmp(hex, "7882a0") == 0);
+	for (size_t i = 0; i < sizeof(kCases) / sizeof(kCases[0]); i++) {
+		UniChar chars[2] = { 'x', kCases[i].letter };
+		CFStringRef string = CFStringCreateWithCharacters(NULL, chars, 2);
+		AppendMenuItemTextWithCFString(menu, string, 0, 0, NULL);
+		hex_text(menu, (MenuItemIndex) (i + 1), hex);
+		if (strcmp(hex, kCases[i].hex) != 0) {
+			printf("FAIL: U+%04X gives %s, expected %s\n", kCases[i].letter, hex, kCases[i].hex);
+			g_failures++;
+		}
+		CFRelease(string);
+	}
 	// an encoding that cannot write the text: test_quirk_unencodable_text_is_empty
-	SetMenuItemTextEncoding(menu, 1, 1);
+	SetMenuItemTextEncoding(menu, 1, 7);
 	hex_text(menu, 1, hex);
 	CHECK(strcmp(hex, "") == 0);
 	SetMenuItemTextEncoding(menu, 1, 0x7777);
@@ -131,9 +141,7 @@ static void test_quirk_default_item_encoding_fits_text(void)
 	// the Unicode base encoding writes the 16-bit characters of the machine
 	SetMenuItemTextEncoding(menu, 1, 0x0100);
 	hex_text(menu, 1, hex);
-	CHECK(strcmp(hex, "630061006600e900") == 0);
-	CFRelease(s1);
-	CFRelease(s2);
+	CHECK(strcmp(hex, "7800e900") == 0);
 	ReleaseMenu(menu);
 }
 

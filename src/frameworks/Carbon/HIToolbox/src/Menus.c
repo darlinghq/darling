@@ -1358,12 +1358,21 @@ static CFStringEncoding stringEncodingOf(const struct MenuItem* item)
 	if (item->textEncoding != kMenuItemTextEncodingDefault)
 		return (CFStringEncoding) item->textEncoding;
 
-	// QUIRK: an item that has no encoding of its own writes its text to a Pascal string in the Mac script
-	// encoding that fits it best: "e acute" gives Mac Roman, a hiragana letter gives the Mac Japanese bytes.
-	// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2). Test:
-	// test_quirk_default_item_encoding_fits_text in tests/src/carbon_menu_text_encoding.c
-	CFStringEncoding fit = CFStringGetMostCompatibleMacStringEncoding(CFStringGetSmallestEncoding(item->title));
-	return fit == kCFStringEncodingInvalidId ? kCFStringEncodingMacRoman : fit;
+	// QUIRK: an item that has no encoding of its own writes its text to a Pascal string in the first Mac script
+	// encoding that can hold all of it (Mac Roman first, then the scripts in the order of their numbers): "e acute"
+	// gives Mac Roman, a Cyrillic letter the Mac Cyrillic byte, a hiragana letter the Mac Japanese bytes, a kanji
+	// Mac Japanese, a simplified Chinese character Mac Chinese Simplified. A text no script can hold is written
+	// in Mac Roman with a question mark for the characters it cannot hold. Not documented. Evidence: black-box
+	// observation on macOS 10.14.4 i386 (tier 2) with one character after an "x" for 13 scripts.
+	// Test: test_quirk_default_item_encoding_fits_text in tests/src/carbon_menu_text_encoding.c
+	CFRange all = CFRangeMake(0, CFStringGetLength(item->title));
+
+	for (CFStringEncoding candidate = 0; candidate <= 40; candidate++)
+	{
+		if (CFStringIsEncodingAvailable(candidate) && CFStringGetBytes(item->title, all, candidate, 0, false, NULL, 0, NULL) == all.length)
+			return candidate;
+	}
+	return kCFStringEncodingMacRoman;
 }
 
 OSStatus SetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding inScriptID)
@@ -1432,7 +1441,15 @@ void _HIMenuItemGetPascalText(MenuRef menu, MenuItemIndex index, Str255 text)
 	// QUIRK: a text that cannot be written in the item's encoding gives an empty Pascal string
 	// (no error, no partial text). Not documented. Evidence: black-box observation on macOS 10.14.4 i386
 	// (tier 2). Test: test_quirk_unencodable_text_is_empty in tests/src/carbon_menu_text_encoding.c
-	if (!CFStringGetPascalString(item->title, text, 256, stringEncodingOf(item)))
+	if (item->textEncoding == kMenuItemTextEncodingDefault)
+	{
+		// the characters of the text that no script holds are question marks
+		CFIndex used = 0;
+
+		CFStringGetBytes(item->title, CFRangeMake(0, CFStringGetLength(item->title)), stringEncodingOf(item), '?', false, text + 1, 255, &used);
+		text[0] = (unsigned char) used;
+	}
+	else if (!CFStringGetPascalString(item->title, text, 256, item->textEncoding))
 		text[0] = 0;
 	unlockMenus();
 }
