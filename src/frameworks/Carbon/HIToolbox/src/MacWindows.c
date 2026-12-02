@@ -2577,9 +2577,10 @@ OSStatus SetWindowGroup(WindowRef window, WindowGroupRef group)
 	if (!IsValidWindowPtr(window))
 		return errInvalidWindowPtr;
 
-	// No group puts the window back in the default group of its class
-	if (group == NULL)
-		group = GetWindowGroupOfClass(window->windowClass);
+	// QUIRK: no group is windowGroupInvalidErr, and the window stays in its group (it does not go back to the
+	// default group of its class; to do that a program passes that group). Not documented. Evidence: black-box
+	// observation on Mojave 10.14.4 i386 (tier 2). Test: test_classic_window_groups in
+	// tests/src/classic_window_manager.c
 	if (!group)
 		return windowGroupInvalidErr;
 	if (window->group)
@@ -2617,11 +2618,12 @@ OSStatus GetWindowGroupLevel(WindowGroupRef group, SInt32* level)
 	return noErr;
 }
 
-WindowGroupRef RetainWindowGroup(WindowGroupRef group)
+OSStatus RetainWindowGroup(WindowGroupRef group)
 {
-	if (group)
-		atomic_fetch_add(&group->retainCount, 1);
-	return group;
+	if (!group)
+		return windowGroupInvalidErr;
+	atomic_fetch_add(&group->retainCount, 1);
+	return noErr;
 }
 
 OSStatus ReleaseWindowGroup(WindowGroupRef group)
@@ -2977,8 +2979,8 @@ OSStatus GetWindowRegion(WindowRef window, WindowRegionCode code, RgnHandle regi
 
 // What part of the screen or of a window a point is in. The windows are searched from the front; a window that is
 // not on the screen has no part. A window without a title bar (a plain or modal window) is all content.
-// QUIRK: the two top rows of a title bar are cut in at the corners (2 and 1 points), and what is cut off is the
-// window with the part inDesk; a box that its window has no attribute for is part of the frame (inStructure), and
+// QUIRK: the two top rows of a title bar are cut in at the corners (2 and 1 points), and what is cut off is
+// inDesk, and no window; a box that its window has no attribute for is part of the frame (inStructure), and
 // the zoom box is inZoomOut (inZoomIn when the window is in its standard state). Observed on Mojave 10.14.4 i386
 // (tier 2, wprobe.c: FindWindow() along the rows of the title bar of a zoomable document window).
 // Test: test_classic_find_window in tests/src/classic_window_manager.c
@@ -3027,6 +3029,8 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 
 			if (thePoint.h < bar.left + inset || thePoint.h >= bar.right - inset)
 			{
+				// what is cut off belongs to no window
+				found = NULL;
 				part = inDesk;
 				break;
 			}

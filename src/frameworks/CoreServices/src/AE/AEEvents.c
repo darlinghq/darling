@@ -495,7 +495,7 @@ OSErr _AEProcessQueuedEvent(AEEventClass eventClass, AEEventID eventID)
 	}
 	pthread_mutex_unlock(&g_handlerLock);
 	if (entry == NULL)
-		return errAEEventNotHandled;
+		return noOutstandingHLE;
 
 	AppleEvent replyEvent;
 	OSErr err = runEvent(&entry->event, &replyEvent);
@@ -611,18 +611,10 @@ OSStatus AESendMessage(const AppleEvent* event, AppleEvent* reply, AESendMode se
 	int64_t timeoutMs = timeoutToMs(timeOutInTicks);
 	Boolean wantReply = (sendMode & 3) == kAEWaitReply || (sendMode & 3) == kAEQueueReply;
 
-	if (pid == getpid() && (sendMode & 3) == kAENoReply) {
-		// Nobody waits for the answer: an event loop that takes its events one by one gets it as a
-		// high-level event, like an event from another process
-		AppleEvent copy;
-		if (AEDuplicateDesc(event, &copy) == noErr) {
-			if (enqueueEvent(&copy, NULL))
-				return noErr;
-			AEDisposeDesc(&copy);
-		}
-	}
 	if (pid == getpid()) {
-		// An event for this process runs its handler directly; the main run loop may be the caller.
+		// An event for this process runs its handler directly, whatever the send mode (also when nobody waits for
+		// the reply: macOS does not hand it to the event loop as a high-level event); the main run loop may be the
+		// caller.
 		AppleEvent localReply;
 		AEInitializeDesc(&localReply);
 		err = AECreateAppleEvent(kCoreEventClass, kAEAnswer, NULL, kAutoGenerateReturnID, kAnyTransactionID, &localReply);

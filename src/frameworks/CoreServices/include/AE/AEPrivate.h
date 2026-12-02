@@ -29,8 +29,7 @@
 extern "C" {
 #endif
 
-// While queueing is on, an Apple event that is received (or sent by the process to itself without waiting for
-// a reply) is kept instead of being dispatched as soon as it arrives; the event loop then processes it with
+// While queueing is on, an Apple event that is received from another process is kept instead of being dispatched as soon as it arrives; the event loop then processes it with
 // AEProcessAppleEvent(). `notify` is called, on any thread, when an event was queued. Turning queueing off
 // dispatches what is queued.
 void _AESetEventQueueing(Boolean enable, void (*notify)(void));
@@ -40,7 +39,7 @@ void _AESetEventQueueing(Boolean enable, void (*notify)(void));
 Boolean _AEClaimQueuedEvent(AEEventClass* eventClass, AEEventID* eventID);
 
 // Dispatches the first queued event of the class and ID that was handed out and sends its reply.
-// errAEEventNotHandled when there is none (or no handler).
+// noOutstandingHLE when there is none; otherwise the result of the handler (errAEEventNotHandled for none).
 OSErr _AEProcessQueuedEvent(AEEventClass eventClass, AEEventID eventID);
 
 #ifdef __cplusplus

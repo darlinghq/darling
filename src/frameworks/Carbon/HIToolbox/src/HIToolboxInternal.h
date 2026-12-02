@@ -139,6 +139,10 @@ Boolean _HIWindowIsClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 
+// The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none
+// (Menus.c)
+UniChar _HICharacterOfKey(UInt32 keyCode, bool shift);
+
 // The event types of the standard handler of the windows (MacWindows.c)
 #define kHIStandardWindowEventTypeCount 21
 // The CoreGraphics window of a Carbon window (MacWindows.c)

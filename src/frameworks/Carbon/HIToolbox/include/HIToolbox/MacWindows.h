@@ -264,7 +264,7 @@ OSStatus SetWindowGroupLevel(WindowGroupRef a, SInt32 b);
 OSStatus GetWindowGroupLevel(WindowGroupRef a, SInt32 * b);
 OSStatus CreateWindowGroup(WindowGroupAttributes a, WindowGroupRef *b);
 WindowGroupRef GetWindowGroupOfClass(WindowClass a);
-WindowGroupRef RetainWindowGroup(WindowGroupRef inGroup);
+OSStatus RetainWindowGroup(WindowGroupRef inGroup);
 OSStatus ReleaseWindowGroup(WindowGroupRef inGroup);
 
 // Where the structure of a window and the program are 32-bit only: the classic Window Manager
