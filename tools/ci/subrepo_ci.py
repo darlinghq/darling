@@ -40,6 +40,7 @@ TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20",
 HOST_TOOLS = ["ld64/{t}-ld", "ar/{t}-ar", "ar/{t}-ranlib", "misc/lipo", "misc/{t}-install_name_tool",
               "buildtools/elfdep", "buildtools/getuuid", "buildtools/adhoc-sign", "buildtools/iconset2icns",
               "wrapgen/wrapgen", "rtsig"]
+FAT_MAGICS = {b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}
 MACHO_MAGICS = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
                 b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}
 
@@ -687,29 +688,47 @@ def cmd_merge(a):
         dst = os.path.join(a.out, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if a.exclusive and os.path.lexists(dst):
-            sys.exit("%s: another unit installs it too" % rel)
+            # Two units may install the same path (a symlink such as System/Volumes/Data is made by the install
+            # script of several directories, as in a build of everything), but only the same thing.
+            same = (os.path.islink(dst) and os.path.islink(srcs[0]) and os.readlink(dst) == os.readlink(srcs[0])) or \
+                   (not os.path.islink(dst) and not os.path.islink(srcs[0]) and os.path.isfile(dst) and file_hash(dst) == file_hash(srcs[0]))
+            if not same:
+                sys.exit("%s: another unit installs it too, as something else" % rel)
+            return
         if os.path.islink(srcs[0]):
             if len({os.readlink(s) for s in srcs}) != 1 or not all(os.path.islink(s) for s in srcs):
                 sys.exit("%s: symlinks differ between slices" % rel)
             os.symlink(os.readlink(srcs[0]), dst)
+        elif len(srcs) > 1 and len({file_hash(s) for s in srcs}) == 1:
+            # the same file in every slice (the prebuilt Swift libraries are x86_64 only and installed as they are)
+            shutil.copy2(srcs[0], dst)
         elif all(is_macho(s) for s in srcs) and len(srcs) > 1:
             run([a.lipo, "-create", *srcs, "-output", dst])
             shutil.copymode(srcs[0], dst)
         elif len(srcs) > 1 and len({file_hash(s) for s in srcs}) != 1:
-            sys.exit("%s: differs between slices and is not a Mach-O file" % rel)
+            # generated from the build machine, not from the slice (the index of the host's CA certificates, made at
+            # the time the job ran): the first tree's is the one
+            if not any(fnmatch.fnmatch(rel, pat) for pat in a.take_first):
+                sys.exit("%s: differs between slices and is not a Mach-O file" % rel)
+            shutil.copy2(srcs[0], dst)
         else:
             shutil.copy2(srcs[0], dst)
 
     # lipo copies each slice unchanged, so the signature in it stays valid; check it did
     def check(item):
         rel, srcs = item
-        if len(srcs) > 1 and is_macho(srcs[0]):
+        if len(srcs) > 1 and is_macho(srcs[0]) and len({file_hash(x) for x in srcs}) > 1:
             for s in srcs:
                 arch = subprocess.check_output([a.lipo, "-archs", s], text=True).split()[0]
                 with tempfile.TemporaryDirectory() as tmp:
-                    thin = os.path.join(tmp, "thin")
+                    thin, source = os.path.join(tmp, "thin"), os.path.join(tmp, "source")
                     run([a.lipo, "-thin", arch, os.path.join(a.out, rel), "-output", thin])
-                    if file_hash(thin) != file_hash(s):
+                    # a slice of a framework may itself be a fat file with the one slice
+                    if open(s, "rb").read(4) in FAT_MAGICS:
+                        run([a.lipo, "-thin", arch, s, "-output", source])
+                    else:
+                        source = s
+                    if file_hash(thin) != file_hash(source):
                         sys.exit("%s: the %s slice changed in the merge" % (rel, arch))
 
     items = sorted(rels.items())
@@ -766,6 +785,8 @@ def main():
     s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("merge")
     s.add_argument("--exclusive", action="store_true", help="fail when a file is already in --out")
+    s.add_argument("--take-first", action="append", default=[], metavar="PATTERN",
+                   help="a file of that path pattern that differs between the slices is not an error: the first tree's is used")
     s.add_argument("--lipo", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("trees", nargs="+")

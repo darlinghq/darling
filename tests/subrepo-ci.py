@@ -32,14 +32,21 @@ M = b"\\xcf\\xfa\\xed\\xfe"
 def arch(p): return open(p, "rb").read()[4:].split(b"|")[0].decode()
 if a[0] == "-create":
     out = a[a.index("-output") + 1]
-    open(out, "wb").write(b"\\xca\\xfe\\xba\\xbe" + b"".join(open(p, "rb").read() + b"\\n" for p in a[1:a.index("-output")]))
+    parts = []
+    for p in a[1:a.index("-output")]:
+        d = open(p, "rb").read()
+        parts += [x for x in d[4:].split(b"\\n") if x] if d[:4] == b"\\xca\\xfe\\xba\\xbe" else [d]
+    open(out, "wb").write(b"\\xca\\xfe\\xba\\xbe" + b"".join(x + b"\\n" for x in parts))
 elif a[0] == "-archs":
     d = open(a[1], "rb").read()
     print(" ".join(x[4:].split(b"|")[0].decode() for x in d[4:].split(b"\\n") if x) if d[:4] == b"\\xca\\xfe\\xba\\xbe" else arch(a[1]))
 elif a[0] == "-thin":
     d = open(a[2], "rb").read()
     out = a[a.index("-output") + 1]
-    [open(out, "wb").write(x) for x in d[4:].split(b"\\n") if x[4:].split(b"|")[0].decode() == a[1]]
+    if d[:4] == b"\\xca\\xfe\\xba\\xbe":
+        [open(out, "wb").write(x) for x in d[4:].split(b"\\n") if x[4:].split(b"|")[0].decode() == a[1]]
+    else:
+        open(out, "wb").write(d)
 """
 
 
@@ -368,10 +375,66 @@ class Merge(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(os.readlink(tmp + "/out/dirlink"), "real")
 
+    def test_a_slice_that_is_a_fat_file_of_one_slice_is_checked_by_its_content(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t, arch in (("a", "x86_64"), ("b", "arm64")):
+            os.makedirs(tmp + "/" + t)
+            thin = b"\xcf\xfa\xed\xfe" + arch.encode() + b"|code"
+            open(tmp + "/" + t + "/Foundation", "wb").write(b"\xca\xfe\xba\xbe" + thin + b"\n")
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--lipo", lipo, "--out", tmp + "/out", tmp + "/a", tmp + "/b"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_exclusive_accepts_the_same_symlink_twice_and_refuses_a_different_one(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        for t, target in (("a", "data"), ("b", "data"), ("c", "other")):
+            os.makedirs(tmp + "/" + t)
+            os.symlink(target, tmp + "/" + t + "/Data")
+
+        def merge(*trees):
+            return subprocess.run([sys.executable, ci.__file__, "merge", "--exclusive", "--lipo", lipo, "--out", tmp + "/out"] +
+                                  [tmp + "/" + x for x in trees], capture_output=True, text=True)
+        self.assertEqual(merge("a").returncode, 0)
+        self.assertEqual(merge("b").returncode, 0)
+        self.assertNotEqual(merge("c").returncode, 0)
+
+    def test_the_same_macho_file_in_every_slice_is_copied_not_joined(self):
+        tmp, r = None, None
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO.replace('if a[0] == "-create":', 'if a[0] == "-create":\n    sys.exit("same architecture")'))
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t_ in ("a", "b"):
+            os.makedirs(tmp + "/" + t_)
+            open(tmp + "/" + t_ + "/libswiftCore.dylib", "wb").write(b"\xcf\xfa\xed\xfe" + b"x86_64|prebuilt")
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--lipo", lipo, "--out", tmp + "/out", tmp + "/a", tmp + "/b"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_files_that_differ_between_slices_fail(self):
         _, r = self.merge({"conf": "1"}, {"conf": "2"})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("conf", r.stderr)
+
+    def test_take_first_lets_a_listed_generated_file_differ(self):
+        tmp, r = self.merge({"index": "1"}, {"index": "2"})
+        self.assertNotEqual(r.returncode, 0)
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t_, v in (("a", "1"), ("b", "2")):
+            os.makedirs(tmp + "/" + t_ + "/gen")
+            open(tmp + "/" + t_ + "/gen/index", "w").write(v)
+        r = subprocess.run([sys.executable, ci.__file__, "merge", "--take-first", "gen/*", "--lipo", lipo, "--out", tmp + "/out",
+                            tmp + "/a", tmp + "/b"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(tmp + "/out/gen/index").read(), "1")
 
     def test_file_of_one_slice_is_kept(self):
         tmp, r = self.merge({"only-a": "1"})
