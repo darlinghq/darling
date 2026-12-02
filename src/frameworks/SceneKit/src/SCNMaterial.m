@@ -18,36 +18,63 @@
 */
 
 #import <SceneKit/SCNMaterial.h>
+#import <SceneKit/SceneKit.h>
 #import <darling-stub-forwarding.h>
 #import <SceneKit/SCNMaterialProperty.h>
 
+#define SCN_MATERIAL_PROPERTIES(X) \
+    X(diffuse) \
+    X(ambient) \
+    X(specular) \
+    X(emission) \
+    X(transparent) \
+    X(reflective) \
+    X(multiply) \
+    X(normal) \
+    X(displacement) \
+    X(ambientOcclusion) \
+    X(selfIllumination) \
+    X(metalness) \
+    X(roughness)
+
 @implementation SCNMaterial
 
+@synthesize name = _name;
 @synthesize lightingModelName = _lightingModelName;
 @synthesize shaderModifiers = _shaderModifiers;
+@synthesize transparency = _transparency;
 @synthesize doubleSided = _doubleSided;
 @synthesize writesToDepthBuffer = _writesToDepthBuffer;
 @synthesize readsFromDepthBuffer = _readsFromDepthBuffer;
 
 - (instancetype)init
 {
-    if ((self = [super init]))
-        _diffuse = [[SCNMaterialProperty alloc] init];
+    if ((self = [super init])) {
+        _lightingModelName = [SCNLightingModelBlinn copy];
+        _transparency = 1;
+        _writesToDepthBuffer = YES;
+        _readsFromDepthBuffer = YES;
+#define SCN_ALLOC(p) _##p = [[SCNMaterialProperty alloc] init];
+        SCN_MATERIAL_PROPERTIES(SCN_ALLOC)
+#undef SCN_ALLOC
+    }
     return self;
 }
 
 - (void)dealloc
 {
+    [_name release];
     [_lightingModelName release];
-    [_diffuse release];
+#define SCN_FREE(p) [_##p release];
+    SCN_MATERIAL_PROPERTIES(SCN_FREE)
+#undef SCN_FREE
     [_shaderModifiers release];
     [super dealloc];
 }
 
-- (SCNMaterialProperty *)diffuse
-{
-    return _diffuse;
-}
+#define SCN_GETTER(p) - (SCNMaterialProperty *)p { return _##p; }
+SCN_MATERIAL_PROPERTIES(SCN_GETTER)
+#undef SCN_GETTER
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
