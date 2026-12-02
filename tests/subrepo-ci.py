@@ -296,6 +296,16 @@ class CheckPlan(unittest.TestCase):
         with self.assertRaises(SystemExit):
             ci.check_plan(self.CFG, [self.entry("u", "a", 1, False)], [])
 
+    def test_a_unit_that_imports_all_restores_only_units_with_its_slice(self):
+        cfg = {"units": {"wide": {"arches": ["a", "b"], "mode": "unit", "paths": []},
+                         "narrow": {"arches": ["a"], "mode": "unit", "paths": []},
+                         "rest": {"arches": ["a", "b"], "imports_all": True, "mode": "rest", "paths": []}}}
+        # the plan has no entry of narrow for slice b, and rest on b does not restore it
+        ci.check_plan(cfg, [self.entry("wide", "b", 0, True), self.entry("rest", "b", 1, False)], [])
+        # a plan that lacks the entry of a unit that rest on a restores is refused at plan time
+        with self.assertRaises(SystemExit):
+            ci.check_plan(cfg, [self.entry("wide", "a", 0, True), self.entry("rest", "a", 1, False)], [])
+
     def test_two_jobs_with_one_artifact_name_are_refused(self):
         job = {"arch": "x86_64", "layer": 0, "group": "g", "shard": 0}
         with self.assertRaises(SystemExit):

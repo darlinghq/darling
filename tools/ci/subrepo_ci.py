@@ -255,7 +255,7 @@ def imported_closure(cfg, units, arch=None):
 
 def check_plan(cfg, entries, layers):
     """What the jobs rely on: every dependency of a unit that has to be built is in the store or built by a job of
-    an earlier layer, and no two jobs name their artifact alike (the second would replace the first)."""
+    an earlier layer, every unit it restores has an entry for its slice, and no two jobs name their artifact alike (the second would replace the first)."""
     by = {(e["unit"], e["arch"]): e for e in entries}
     problems = []
     for e in entries:
@@ -273,6 +273,10 @@ def check_plan(cfg, entries, layers):
             elif not dep["hit"] and (dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] < MAX_LAYERS - 2)):
                 problems.append("%s %s (layer %d) needs %s (layer %d), which is not in the store and not built before it"
                                 % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
+        # what the job restores (cmd_restore_deps), which for `rest` is every unit that has the slice
+        for d in sorted(imported_closure(cfg, [e["unit"]], e["arch"])):
+            if cfg["units"][d].get("mode", "install") != "install" and (d, slice_of(cfg, d, e["arch"])) not in by:
+                problems.append("%s %s restores %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
     names = collections.Counter((j["arch"], j["layer"], j["group"], j["shard"]) for layer in layers for j in layer)
     problems += ["two jobs would upload the artifact %s" % (k,) for k, n in names.items() if n > 1]
     if problems:
