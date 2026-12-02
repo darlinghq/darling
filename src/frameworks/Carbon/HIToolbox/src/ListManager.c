@@ -1299,24 +1299,26 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 #pragma mark Accessors
 
 Boolean GetListActive(ListHandle listHandle) { return rec(listHandle)->lActive; }
-Point GetListCellIndent(ListHandle listHandle) { return rec(listHandle)->indent; }
-Point GetListCellSize(ListHandle listHandle) { return rec(listHandle)->cellSize; }
-void GetListClickLocation(ListHandle listHandle, Point* pt) { if (pt) *pt = rec(listHandle)->clikLoc; }
+// The accessors that fill in a structure return the pointer they were given (the header of the Carbon List Manager
+// has them so; a program that took the old prototype with a returned structure got garbage on macOS)
+Point* GetListCellIndent(ListHandle listHandle, Point* indent) { if (indent) *indent = rec(listHandle)->indent; return indent; }
+Point* GetListCellSize(ListHandle listHandle, Point* size) { if (size) *size = rec(listHandle)->cellSize; return size; }
+Point* GetListClickLocation(ListHandle listHandle, Point* pt) { if (pt) *pt = rec(listHandle)->clikLoc; return pt; }
 ListClickLoopUPP GetListClickLoop(ListHandle listHandle) { return rec(listHandle)->lClickLoop; }
 SInt32 GetListClickTime(ListHandle listHandle) { return rec(listHandle)->clikTime; }
-void GetListDataBounds(ListHandle listHandle, Rect* bounds) { if (bounds) *bounds = rec(listHandle)->dataBounds; }
+Rect* GetListDataBounds(ListHandle listHandle, Rect* bounds) { if (bounds) *bounds = rec(listHandle)->dataBounds; return bounds; }
 DataHandle GetListDataHandle(ListHandle listHandle) { return rec(listHandle)->cells; }
 Handle GetListDefinition(ListHandle listHandle) { return rec(listHandle)->listDefProc; }
 OptionBits GetListFlags(ListHandle listHandle) { return (OptionBits) (UInt8) rec(listHandle)->listFlags; }
 ControlRef GetListHorizontalScrollBar(ListHandle listHandle) { return rec(listHandle)->hScroll; }
-void GetListMouseLocation(ListHandle listHandle, Point* loc) { if (loc) *loc = rec(listHandle)->mouseLoc; }
+Point* GetListMouseLocation(ListHandle listHandle, Point* loc) { if (loc) *loc = rec(listHandle)->mouseLoc; return loc; }
 CGrafPtr GetListPort(ListHandle listHandle) { return rec(listHandle)->port; }
 SInt32 GetListRefCon(ListHandle listHandle) { return rec(listHandle)->refCon; }
 OptionBits GetListSelectionFlags(ListHandle listHandle) { return (OptionBits) (UInt8) rec(listHandle)->selFlags; }
 Handle GetListUserHandle(ListHandle listHandle) { return rec(listHandle)->userHandle; }
 ControlRef GetListVerticalScrollBar(ListHandle listHandle) { return rec(listHandle)->vScroll; }
-void GetListViewBounds(ListHandle listHandle, Rect* view) { if (view) *view = rec(listHandle)->rView; }
-void GetListVisibleCells(ListHandle listHandle, ListBounds* visible) { if (visible) *visible = rec(listHandle)->visible; }
+Rect* GetListViewBounds(ListHandle listHandle, Rect* view) { if (view) *view = rec(listHandle)->rView; return view; }
+ListBounds* GetListVisibleCells(ListHandle listHandle, ListBounds* visible) { if (visible) *visible = rec(listHandle)->visible; return visible; }
 
 void SetListCellIndent(ListHandle listHandle, Point* indent) { if (indent) rec(listHandle)->indent = *indent; }
 void SetListClickLoop(ListHandle listHandle, ListClickLoopUPP newClickLoop) { rec(listHandle)->lClickLoop = newClickLoop; }

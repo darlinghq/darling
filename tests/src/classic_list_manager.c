@@ -402,14 +402,12 @@ static void test_accessors(void)
 	CHECK(GetListRefCon(list) == 1234 && (*list)->refCon == 1234);
 	SetListFlags(list, lDoVAutoscroll);
 	CHECK(GetListFlags(list) == lDoVAutoscroll);
-	GetListViewBounds(list, &rect);
-	CHECK(EqualRect(&rect, &(*list)->rView));
+	CHECK(GetListViewBounds(list, &rect) == &rect && EqualRect(&rect, &(*list)->rView));
 	GetListDataBounds(list, &rect);
 	CHECK(rect.bottom == 3 && rect.right == 1);
 	GetListVisibleCells(list, &rect);
 	CHECK(rect.top == 0 && rect.bottom == (80 + (*list)->cellSize.v - 1) / (*list)->cellSize.v);
-	point = GetListCellSize(list);
-	CHECK(point.h == 150);
+	CHECK(GetListCellSize(list, &point) == &point && point.h == 150 && point.v == (*list)->cellSize.v);
 	CHECK(GetListPort(list) == GetWindowPort(g_window));
 	CHECK(GetListActive(list));
 	LActivate(false, list);
