@@ -447,8 +447,10 @@ Boolean CVPixelBufferIsPlanar(CVPixelBufferRef buffer)
 	return buffer && buffer->planeCount > 0;
 }
 
-// A buffer without planes answers the plane queries for index 0 with the whole buffer, as macOS does
-// (observed on macOS 10.14.4, 26.7.3 and 27; the header says 0 for such a buffer).
+// QUIRK: for a buffer without planes, plane index 0 is the whole buffer (width, height, bytes per row and base address
+// of the buffer) and index 1 and up give 0 or NULL. The public header says the plane queries give zero for a buffer
+// without planes. Evidence: black-box observation on macOS 10.14.4, 26.7.3 and 27.0.1 (tier 2), a BGRA buffer with and
+// without an IOSurface. Test: the plane queries of tests/src/corevideo_pixel_buffer.c.
 static size_t planeLimit(CVPixelBufferRef buffer)
 {
 	return buffer->planeCount > 0 ? buffer->planeCount : 1;
