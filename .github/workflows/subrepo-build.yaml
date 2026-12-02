@@ -152,6 +152,4 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        for d in out/assets/*/; do
-          python3 tools/ci/subrepo_ci.py publish --unit "$(basename "$d")" --dir "$d" --store-repo "${{ inputs.store-repo }}"
-        done
+        python3 tools/ci/subrepo_ci.py publish --assets out/assets --store-repo "${{ inputs.store-repo }}"

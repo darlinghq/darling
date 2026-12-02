@@ -153,11 +153,22 @@ def unit_key(cfg, unit, arch, env, memo=None):
 
 
 def asset_base(entry):
-    return "%s.%s.%s" % (entry["sha12"], entry["arch"], entry["key"][:12])
+    return "%s.%s.%s" % (entry["unit"], entry["arch"], entry["key"][:12])
 
 
-def asset_url(repo, unit, name):
-    return "https://github.com/%s/releases/download/ci--%s/%s" % (repo, unit, name)
+def pack_arch(name):
+    """The slice in the name of a pack, <unit>.<arch>.<key12>.tar.zst (the name of a unit can have dots)."""
+    return name[:-len(".tar.zst")].split(".")[-2]
+
+
+def store_tag(cfg, unit, arch):
+    """The release that holds a unit: one per group and slice, so that a job publishes with a few calls, the plan lists
+    what is stored with a few more, and a release stays under the 1000 assets that GitHub allows."""
+    return "ci--%s-%s" % (cfg["units"][unit].get("group", unit), arch)
+
+
+def asset_url(repo, tag, name):
+    return "https://github.com/%s/releases/download/%s/%s" % (repo, tag, name)
 
 
 def probe(url, attempts=4):
@@ -179,15 +190,12 @@ def probe(url, attempts=4):
         time.sleep(2 ** attempt)
 
 
-def release_assets(repo, unit, attempts=4):
-    """The names of the assets of the release of a unit: one authenticated API call per unit, instead of
-    one probe per slice, which GitHub answers with 5xx when there are many. None: the release is not there."""
-    req = urllib.request.Request("https://api.github.com/repos/%s/releases/tags/ci--%s" % (repo, unit),
-                                 headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+def api_get(url, attempts=4):
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
-                return {x["name"] for x in json.load(r)["assets"]}
+                return json.load(r)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
@@ -197,6 +205,20 @@ def release_assets(repo, unit, attempts=4):
             if attempt == attempts - 1:
                 raise
         time.sleep(2 ** (attempt + 1))
+
+
+def release_assets(repo, tag):
+    """The names of the assets of a release (a few calls, whatever their number); None: the release is not there."""
+    release = api_get("https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag))
+    if release is None:
+        return None
+    names, page = set(), 1
+    while True:
+        batch = api_get("https://api.github.com/repos/%s/releases/%d/assets?per_page=100&page=%d" % (repo, release["id"], page)) or []
+        names |= {x["name"] for x in batch}
+        if len(batch) < 100:
+            return names
+        page += 1
 
 
 def layer_of(cfg, unit, memo=None):
@@ -260,22 +282,24 @@ def check_plan(cfg, entries, layers):
 def cmd_plan(a):
     cfg = load_units(a.units)
     env = env_id()
-    memo, entries, groups = {}, [], {}
+    memo, entries, groups, listed = {}, [], {}, {}
     for unit, u in cfg["units"].items():
         if u.get("pseudo"):
             continue
-        assets = release_assets(a.store_repo, unit) if os.environ.get("GH_TOKEN") and not a.no_store else None
         for arch in u["arches"]:
             e = unit_key(cfg, unit, "x86_64" if arch in FIXED_SLICES else arch, env, memo)
             name = asset_base(e) + ".tar.zst"
+            tag = store_tag(cfg, unit, arch)
             if a.no_store:
                 hit = False
             elif os.environ.get("GH_TOKEN"):
-                hit = name in (assets or ())
+                if tag not in listed:
+                    listed[tag] = release_assets(a.store_repo, tag)
+                hit = name in (listed[tag] or ())
             else:
-                hit = probe(asset_url(a.store_repo, unit, name))
+                hit = probe(asset_url(a.store_repo, tag, name))
             layer = layer_of(cfg, unit)
-            entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "hit": hit,
+            entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "tag": tag, "hit": hit,
                             "layer": layer, "mode": u.get("mode", "install")})
             if not hit:
                 build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
@@ -777,6 +801,18 @@ def optional_executables(build):
             open(p, "w").write("\n".join(new))
 
 
+def fetch_pack(a, plan, cfg, d):
+    """The pack of a unit: built earlier in this run, or from the store."""
+    e = plan[d, slice_of(cfg, d, a.arch)]
+    pack = os.path.join(a.built, d, e["base"] + ".tar.zst")
+    if not os.path.exists(pack):
+        if not e["hit"]:
+            sys.exit("%s %s: neither built before this job nor in the store" % (d, a.arch))
+        cmd_fetch(argparse.Namespace(tag=e["tag"], base=e["base"], out=os.path.join(a.work, "store", d), store_repo=a.store_repo))
+        pack = os.path.join(a.work, "store", d, e["base"] + ".tar.zst")
+    return pack
+
+
 def cmd_restore_deps(a):
     cfg = load_units(a.units)
     plan = {(e["unit"], e["arch"]): e for e in json.load(open(a.plan))["entries"]}
@@ -786,13 +822,7 @@ def cmd_restore_deps(a):
         mode = cfg["units"][d].get("mode", "install")
         if mode == "install":
             continue
-        e = plan[d, slice_of(cfg, d, a.arch)]
-        pack = os.path.join(a.built, d, e["base"] + ".tar.zst")
-        if not os.path.exists(pack):
-            if not e["hit"]:
-                sys.exit("%s %s: neither built before this job nor in the store" % (d, a.arch))
-            cmd_fetch(argparse.Namespace(unit=d, base=e["base"], out=os.path.join(a.work, "store", d), store_repo=a.store_repo))
-            pack = os.path.join(a.work, "store", d, e["base"] + ".tar.zst")
+        pack = fetch_pack(a, plan, cfg, d)
         dest = a.tools_dir if mode == "host-tools" else build
         os.makedirs(dest, exist_ok=True)
         if mode == "unit":
@@ -807,25 +837,34 @@ def gh(*args):
 
 
 def cmd_publish(a):
-    tag = "ci--" + a.unit
-    if gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
-        gh("release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
-           "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content.")
-    files = [os.path.join(a.dir, f) for f in sorted(os.listdir(a.dir))]
-    r = gh("release", "upload", tag, "-R", a.store_repo, "--clobber", *files)
-    if r.returncode != 0:
-        sys.exit("upload to %s failed: %s" % (tag, r.stderr))
+    """Upload the packs under a.assets/<unit>/, one release per group and slice: one call to find or make it, one to
+    upload what goes to it."""
+    cfg = load_units(a.units)
+    by_tag = collections.defaultdict(list)
+    for unit in sorted(os.listdir(a.assets)):
+        for f in sorted(os.listdir(os.path.join(a.assets, unit))):
+            if f.endswith(".tar.zst"):
+                by_tag[store_tag(cfg, unit, pack_arch(f))].append(os.path.join(a.assets, unit, f))
+    for tag, files in sorted(by_tag.items()):
+        if gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
+            gh("release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
+               "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content.")
+        for i in range(0, len(files), 25):
+            r = gh("release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25])
+            if r.returncode != 0:
+                sys.exit("upload to %s failed: %s" % (tag, r.stderr))
+        print("%s: %d packs published" % (tag, len(files)))
 
 
 def cmd_fetch(a, attempts=6):
     name = a.base + ".tar.zst"
-    url = asset_url(a.store_repo, a.unit, name)
+    url = asset_url(a.store_repo, a.tag, name)
     os.makedirs(a.out, exist_ok=True)
     for attempt in range(attempts):
         # With a token, the authenticated download: the anonymous one answers 5xx when many assets are fetched
         # in a row. Without one, or when it fails, the public URL.
         if os.environ.get("GH_TOKEN") and shutil.which("gh"):
-            r = gh("release", "download", "ci--" + a.unit, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber")
+            r = gh("release", "download", a.tag, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber")
             if r.returncode == 0:
                 return
         try:
@@ -850,7 +889,7 @@ def cmd_restore(a):
         pack = os.path.join(a.built, e["unit"], e["base"] + ".tar.zst")
         if not os.path.exists(pack):
             if e["hit"]:
-                cmd_fetch(argparse.Namespace(unit=e["unit"], base=e["base"], out=os.path.join(a.work, "store"), store_repo=a.store_repo))
+                cmd_fetch(argparse.Namespace(tag=e["tag"], base=e["base"], out=os.path.join(a.work, "store"), store_repo=a.store_repo))
                 pack = os.path.join(a.work, "store", e["base"] + ".tar.zst")
             else:
                 sys.exit("%s %s: not built and not in the store" % (e["unit"], e["arch"]))
@@ -956,12 +995,11 @@ def main():
     s.add_argument("--plan", default="")
     s.set_defaults(fn=cmd_build)
     s = sub.add_parser("publish")
-    s.add_argument("--unit", required=True)
-    s.add_argument("--dir", required=True)
+    s.add_argument("--assets", required=True)
     s.add_argument("--store-repo", required=True)
     s.set_defaults(fn=cmd_publish)
     s = sub.add_parser("fetch")
-    s.add_argument("--unit", required=True)
+    s.add_argument("--tag", required=True)
     s.add_argument("--base", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--store-repo", required=True)

@@ -330,12 +330,13 @@ class Probe(unittest.TestCase):
 
 
 class ReleaseAssets(unittest.TestCase):
-    def test_the_names_of_a_release_and_none_for_a_missing_one(self):
+    def test_the_names_of_a_release_over_the_pages_and_none_for_a_missing_one(self):
         import io
         import urllib.error
         import urllib.request
         os.environ["GH_TOKEN"] = "t"
-        answers = [io.BytesIO(json.dumps({"assets": [{"name": "a.tar.zst"}, {"name": "a.json"}]}).encode()), 404]
+        page1 = [{"name": "n%d" % i} for i in range(100)]
+        answers = [{"id": 7}, page1, [{"name": "last"}], 404]
 
         class Resp(io.BytesIO):
             def __enter__(self): return self
@@ -345,15 +346,24 @@ class ReleaseAssets(unittest.TestCase):
             r = answers.pop(0)
             if r == 404:
                 raise urllib.error.HTTPError("u", 404, "x", {}, None)
-            return Resp(r.getvalue())
+            return Resp(json.dumps(r).encode())
         orig = urllib.request.urlopen
         urllib.request.urlopen = fake
         try:
-            self.assertEqual(ci.release_assets("o/r", "u"), {"a.tar.zst", "a.json"})
-            self.assertIsNone(ci.release_assets("o/r", "v"))
+            names = ci.release_assets("o/r", "ci--g-a")
+            self.assertEqual((len(names), "last" in names), (101, True))
+            self.assertIsNone(ci.release_assets("o/r", "ci--missing"))
         finally:
             urllib.request.urlopen = orig
             del os.environ["GH_TOKEN"]
+
+    def test_a_unit_is_stored_in_the_release_of_its_group_and_slice(self):
+        cfg = {"units": {"fw-A": {"group": "fw"}, "less": {"group": "cli"}, "toolchain": {}}}
+        self.assertEqual(ci.store_tag(cfg, "fw-A", "arm64"), "ci--fw-arm64")
+        self.assertEqual(ci.store_tag(cfg, "toolchain", "i386"), "ci--toolchain-i386")
+        self.assertEqual(ci.asset_base({"unit": "fw-A", "arch": "arm64", "key": "0123456789abcdef"}), "fw-A.arm64.0123456789ab")
+        self.assertEqual(ci.pack_arch("fw-A.arm64.0123456789ab.tar.zst"), "arm64")
+        self.assertEqual(ci.pack_arch("libressl-2.8.3.i386.0123456789ab.tar.zst"), "i386")
 
 
 class PlanKey(unittest.TestCase):
