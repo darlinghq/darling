@@ -189,6 +189,9 @@ jobs:
             python3 tools/ci/subrepo_ci.py merge --exclusive --take-first 'usr/libexec/darling/usr/libexec/darling-hostcerts/*' --lipo trees/toolchain/x86_64/misc/lipo --out "components/$comp" trees/$unit/*/$comp
           done
         done
+        # the empty object of a library skipped for the i386 slice (DARLING_SKIP_EMPTY_SLICES) is installed with the
+        # objects of its target; a build of all slices has no such target
+        find components -name darling-empty-slice.c.o -delete
         ls components
 
     # The packages are made by debian/rules from these trees, as from a build, then checked.

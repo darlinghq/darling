@@ -713,6 +713,11 @@
       "extra_paths": [
         "src/external/libiconv",
         "src/external/libcxx"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
       ]
     },
     "rest": {
