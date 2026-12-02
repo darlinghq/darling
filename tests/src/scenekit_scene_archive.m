@@ -413,9 +413,9 @@ static void TestFailureErrors(NSData *archive)
 }
 
 // A scene written by SceneKit on macOS, compared with what SceneKit itself reads back from it.
-static void TestMacScene(void)
+static void TestMacScene(const char *encoded)
 {
-    NSData *data = [[[NSData alloc] initWithBase64EncodedString:[NSString stringWithUTF8String:kMacScene] options:0] autorelease];
+    NSData *data = [[[NSData alloc] initWithBase64EncodedString:[NSString stringWithUTF8String:encoded] options:0] autorelease];
     CHECK([data length] > 1000);
     NSURL *url = WriteTemp(data, @"macos.scn");
     __block SCNScene *scene = nil;
@@ -554,7 +554,8 @@ int main(void)
         NSData *archive = SceneArchive();
         TestLoaders(archive);
         TestFailureErrors(archive);
-        TestMacScene();
+        TestMacScene(kMacScene);
+        TestMacScene(kMojaveScene);
         TestMaterialDefaults();
         TestConstants();
         TestNamedScenes(archive);

@@ -246,7 +246,17 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
     if (![@"NSArray" isEqualToString:className] && ![@"NSMutableArray" isEqualToString:className])
         return nil;
     NSArray *items = [record objectForKey:@"NS.objects"];
-    return [items isKindOfClass:[NSArray class]] ? items : nil;
+    if ([items isKindOfClass:[NSArray class]])
+        return items;
+    // The older layout (written by macOS 10.14, still read everywhere) has one key per member.
+    NSMutableArray *members = [NSMutableArray array];
+    for (NSUInteger i = 0; i < [record count]; i++) {
+        id member = [record objectForKey:[NSString stringWithFormat:@"NS.object.%lu", (unsigned long)i]];
+        if (!member)
+            break;
+        [members addObject:member];
+    }
+    return [members count] ? members : nil;
 }
 
 // Decodes an object of one of the given classes once: the archive stores one record for every object however
