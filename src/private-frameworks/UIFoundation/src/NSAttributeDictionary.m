@@ -22,6 +22,38 @@
 
 @implementation NSAttributeDictionary
 
++ (id)emptyAttributeDictionary
+{
+    static NSAttributeDictionary *empty;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ empty = [self newWithDictionary:nil]; });
+    return empty;
+}
+
++ (id)newWithDictionary:(NSDictionary *)dictionary
+{
+    return [[self alloc] initWithDictionary:dictionary ?: @{}];
+}
+
+// The NSDictionary primitive that -initWithDictionary:, +dictionaryWithObject:forKey: and keyed decoding all funnel into.
+- (id)initWithObjects:(const id [])objects forKeys:(const id <NSCopying> [])keys count:(NSUInteger)count
+{
+    _attributes = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+    return self;
+}
+
+- (NSUInteger)count { return [_attributes count]; }
+- (id)objectForKey:(id)key { return [_attributes objectForKey:key]; }
+- (NSEnumerator *)keyEnumerator { return [_attributes keyEnumerator]; }
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+
+- (void)dealloc
+{
+    [_attributes release];
+    [super dealloc];
+}
+
+// Selectors this class does not implement keep going through the stub forwarding, as before.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
