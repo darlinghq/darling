@@ -134,7 +134,11 @@ OTConfigurationRef OTCreateConfiguration(const char* path)
 	else if (cfg->proto)
 		cfg->kind = OT_KIND_ENDPOINT;
 	else if (hasDNR)
-		cfg->kind = OT_KIND_INET;
+	{
+		// the domain name resolver is a mapper; internet services are opened with kDefaultInternetServicesPath
+		cfg->kind = OT_KIND_MAPPER;
+		cfg->dnr = 1;
+	}
 	else
 		cfg->kind = OT_KIND_MAPPER;
 	if (bad)
@@ -179,7 +183,7 @@ static void setupSocket(OTProv* p)
 OSStatus OTOpenProvider(OTConfigurationRef cfg, OTOpenFlags oflag, int kindWanted, OTProv** out)
 {
 	*out = NULL;
-	int kind, proto = 0;
+	int kind, proto = 0, dnr = 0;
 	pthread_mutex_lock(&gOTLock);
 	int inited = gOTInitCount > 0;
 	pthread_mutex_unlock(&gOTLock);
@@ -189,9 +193,7 @@ OSStatus OTOpenProvider(OTConfigurationRef cfg, OTOpenFlags oflag, int kindWante
 		return kOTClientNotInittedErr;
 	}
 	if (cfg == kDefaultInternetServicesPath)
-		kind = OT_KIND_INET;
-	else if (cfg == kDefaultAppleTalkServicesPath)
-		kind = OT_KIND_ATALK;
+		kind = (kindWanted == OT_KIND_INET || kindWanted == OT_KIND_ATALK) ? kindWanted : 0;
 	else if (cfg == NULL)
 		return kOTOutOfMemoryErr;
 	else if (cfg == kOTInvalidConfigurationPtr || cfg->magic != OT_CONFIG_MAGIC)
@@ -200,18 +202,21 @@ OSStatus OTOpenProvider(OTConfigurationRef cfg, OTOpenFlags oflag, int kindWante
 	{
 		kind = cfg->kind;
 		proto = cfg->proto;
+		dnr = cfg->dnr;
 		OTDestroyConfiguration(cfg);
 	}
 	if (kind != kindWanted || kind <= 0)
 		return kOTBadConfigurationErr;
-	if (kind == OT_KIND_ATALK || kind == OT_KIND_MAPPER)
-		return kOTBadConfigurationErr; // no AppleTalk or name registry
+	if (kind == OT_KIND_ATALK || (kind == OT_KIND_MAPPER && !dnr))
+		return kOTBadConfigurationErr; // no AppleTalk stack, so no NBP mapper either
 	OTProv* p = OTNewProvider(kind);
 	if (!p)
 		return kOTOutOfMemoryErr;
 	p->proto = proto;
-	p->async = (oflag & kO_ASYNC) != 0;
-	p->nonblock = (oflag & kO_NONBLOCK) != 0;
+	// the open flags are reserved; a new provider is synchronous and does not block
+	(void) oflag;
+	p->async = 0;
+	p->nonblock = 1;
 	if (kind == OT_KIND_ENDPOINT)
 	{
 		p->fd = socket(AF_INET, proto == OT_PROTO_TCP ? SOCK_STREAM : SOCK_DGRAM, 0);
@@ -238,6 +243,7 @@ static void fillInfo(OTProv* p, TEndpointInfo* info)
 	info->options = T_INFINITE;
 	info->connect = T_INVALID;
 	info->discon = T_INVALID;
+	info->flags = T_XPG4_1 | T_CAN_RESOLVE_ADDR;
 	if (p->proto == OT_PROTO_TCP)
 	{
 		info->tsdu = 0;
@@ -308,7 +314,7 @@ OSStatus OTAsyncOpenAny(OTConfigurationRef config, OTOpenFlags oflag, TEndpointI
 	if (!a)
 		return kOTOutOfMemoryErr;
 	a->config = config;
-	a->oflag = oflag | kO_ASYNC;
+	a->oflag = oflag;
 	a->info = info;
 	a->upp = upp;
 	a->ctx = contextPtr;
@@ -349,27 +355,6 @@ OSStatus OTCloseProvider(ProviderRef ref)
 	return kOTNoError;
 }
 
-ProviderRef OTTransferProviderOwnership(ProviderRef ref, OTClientContextPtr clientContext, OSStatus* errPtr)
-{
-	(void) clientContext;
-	pthread_mutex_lock(&gOTLock);
-	OTProv* p = OTFindProvider(ref);
-	pthread_mutex_unlock(&gOTLock);
-	if (errPtr)
-		*errPtr = p ? kOTNoError : kOTBadReferenceErr;
-	return p;
-}
-
-OTResult OTWhoAmI(void) { return 0; }
-
-OSStatus OTGetProviderPortRef(ProviderRef ref, OTPortRef* outPortRef)
-{
-	LOCKED(p, ref)
-	if (outPortRef)
-		*outPortRef = 0;
-	RET(p, kOTNoError);
-}
-
 OSStatus OTSetAsynchronous(ProviderRef ref) { LOCKED(p, ref) p->async = 1; RET(p, kOTNoError); }
 OSStatus OTSetSynchronous(ProviderRef ref) { LOCKED(p, ref) p->async = 0; RET(p, kOTNoError); }
 OSStatus OTSetBlocking(ProviderRef ref) { LOCKED(p, ref) p->nonblock = 0; RET(p, kOTNoError); }
@@ -384,11 +369,11 @@ Boolean OTIsSynchronous(ProviderRef ref)
 	return r;
 }
 
-Boolean OTIsBlocking(ProviderRef ref)
+Boolean OTIsNonBlocking(ProviderRef ref)
 {
 	pthread_mutex_lock(&gOTLock);
 	OTProv* p = OTFindProvider(ref);
-	Boolean r = p ? !p->nonblock : false;
+	Boolean r = p ? p->nonblock : false;
 	pthread_mutex_unlock(&gOTLock);
 	return r;
 }
@@ -412,16 +397,12 @@ Boolean OTIsAckingSends(ProviderRef ref)
 	return r;
 }
 
-void OTCancelSynchronousCalls(ProviderRef ref, OSStatus err)
+OSStatus OTCancelSynchronousCalls(ProviderRef ref, OSStatus err)
 {
-	pthread_mutex_lock(&gOTLock);
-	OTProv* p = OTFindProvider(ref);
-	if (p)
-	{
-		p->cancelled = err ? err : kOTCanceledErr;
-		pthread_cond_broadcast(&gOTCond);
-	}
-	pthread_mutex_unlock(&gOTLock);
+	LOCKED(p, ref)
+	p->cancelled = err ? err : kOTCanceledErr;
+	pthread_cond_broadcast(&gOTCond);
+	RET(p, kOTNoError);
 }
 
 SInt32 OTIoctl(ProviderRef ref, UInt32 cmd, void* data)
@@ -479,19 +460,18 @@ Boolean OTEnterNotifier(ProviderRef ref)
 	return true;
 }
 
-Boolean OTLeaveNotifier(ProviderRef ref)
+void OTLeaveNotifier(ProviderRef ref)
 {
 	pthread_mutex_lock(&gOTLock);
 	OTProv* p = OTFindProvider(ref);
 	if (!p || p->ndepth == 0 || !pthread_equal(p->nthread, pthread_self()))
 	{
 		pthread_mutex_unlock(&gOTLock);
-		return false;
+		return;
 	}
 	p->ndepth--;
 	pthread_mutex_unlock(&gOTLock);
 	pthread_mutex_unlock(&p->nlock);
-	return true;
 }
 
 /* ---- Endpoint helpers ---- */
@@ -557,11 +537,13 @@ static int isBlocking(OTProv* p) { return !p->nonblock && !p->async; }
 
 /* ---- Endpoint information and state ---- */
 
-OTResult OTGetEndpointInfo(EndpointRef ref, TEndpointInfo* info)
+OSStatus OTGetEndpointInfo(EndpointRef ref, TEndpointInfo* info)
 {
 	EP(p, ref)
 	if (info)
 		fillInfo(p, info);
+	if (p->async)
+		OTPostEvent(p, T_GETINFOCOMPLETE, kOTNoError, info);
 	RET(p, kOTNoError);
 }
 
@@ -569,15 +551,9 @@ OTResult OTGetEndpointState(EndpointRef ref)
 {
 	pthread_mutex_lock(&gOTLock);
 	OTProv* p = OTFindProvider(ref);
-	OTResult r = (p && p->kind == OT_KIND_ENDPOINT) ? p->state : T_UNINIT;
+	OTResult r = (p && p->kind == OT_KIND_ENDPOINT) ? p->state : kOTBadReferenceErr;
 	pthread_mutex_unlock(&gOTLock);
 	return r;
-}
-
-OTResult OTSync(EndpointRef ref)
-{
-	EP(p, ref)
-	RET(p, p->state);
 }
 
 OTResult OTLook(EndpointRef ref)
@@ -619,7 +595,7 @@ OTResult OTLook(EndpointRef ref)
 	RET(p, ev);
 }
 
-OTResult OTCountDataBytes(EndpointRef ref, OTByteCount* countPtr)
+OTResult OTCountDataBytes(EndpointRef ref, size_t* countPtr)
 {
 	EP(p, ref)
 	int n = 0;
@@ -700,6 +676,16 @@ OSStatus OTUnbind(EndpointRef ref)
 	EP(p, ref)
 	if (p->state != T_IDLE)
 		RET(p, kOTOutStateErr);
+	// pending connection requests or datagrams must be read first
+	if (countPending(p, 0) > 0)
+		RET(p, kOTLookErr);
+	if (p->proto == OT_PROTO_UDP)
+	{
+		int waiting = 0;
+		ioctl(p->fd, FIONREAD, &waiting);
+		if (waiting > 0)
+			RET(p, kOTLookErr);
+	}
 	freePending(p);
 	p->bound = 0;
 	p->qlen = 0;
@@ -747,7 +733,7 @@ OSStatus OTGetProtAddress(EndpointRef ref, TBind* boundAddr, TBind* peerAddr)
 	}
 	if (p->async)
 	{
-		OTPostEvent(p, T_GETPROTADDRCOMPLETE, e, boundAddr);
+		OTPostEvent(p, T_GETPROTADDRCOMPLETE, e, peerAddr ? (void*) peerAddr : (void*) boundAddr);
 		RET(p, kOTNoError);
 	}
 	RET(p, e);
@@ -868,11 +854,12 @@ OSStatus OTConnect(EndpointRef ref, TCall* sndCall, TCall* rcvCall)
 	p->state = T_OUTCON;
 	p->discPending = 0;
 	p->connectDone = 0;
+	p->connectCookie = sndCall;
 	int rc = connect(p->fd, (struct sockaddr*) &sa, sizeof(sa));
 	if (rc == 0)
 	{
 		p->connectDone = 1;
-		OTPostEvent(p, T_CONNECT, 0, NULL);
+		OTPostEvent(p, T_CONNECT, 0, p->connectCookie);
 	}
 	else if (errno == EINPROGRESS)
 		p->connecting = 1;
@@ -990,7 +977,7 @@ OSStatus OTAccept(EndpointRef listener, EndpointRef worker, TCall* call)
 		if (countPending(l, 0) > 1)
 			RET(l, kOTIndOutErr);
 	}
-	else if (w->state != T_IDLE || w->listening)
+	else if ((w->state != T_IDLE && w->state != T_UNBND) || w->listening)
 		RET(l, kOTOutStateErr);
 	removePending(l, q);
 	close(w->fd);
@@ -1010,10 +997,9 @@ OSStatus OTAccept(EndpointRef listener, EndpointRef worker, TCall* call)
 		l->qlen = 0;
 	else
 		l->state = countPending(l, 1) > 0 ? T_INCON : T_IDLE;
-	if (w != l)
-		OTPostEvent(w, T_PASSCON, 0, NULL);
 	if (l->async)
-		OTPostEvent(l, T_ACCEPTCOMPLETE, 0, NULL);
+		OTPostEvent(l, T_ACCEPTCOMPLETE, 0, l);
+	OTPostEvent(w, T_PASSCON, 0, w);
 	OTWakeEngine();
 	RET(l, kOTNoError);
 }
@@ -1050,7 +1036,7 @@ OSStatus OTSndDisconnect(EndpointRef ref, TCall* call)
 	}
 	OTWakeEngine();
 	if (p->async)
-		OTPostEvent(p, T_DISCONNECTCOMPLETE, 0, NULL);
+		OTPostEvent(p, T_DISCONNECTCOMPLETE, 0, call);
 	RET(p, kOTNoError);
 }
 
@@ -1085,7 +1071,7 @@ OSStatus OTRcvDisconnect(EndpointRef ref, TDiscon* discon)
 		RET(p, kOTNoDisconnectErr);
 	if (discon)
 	{
-		discon->reason = p->discReason;
+		discon->reason = p->discReason; // a positive error code: kXXXErr is -3199 minus it
 		discon->udata.len = 0;
 		discon->sequence = 0;
 	}
@@ -1118,7 +1104,7 @@ OSStatus OTRcvOrderlyDisconnect(EndpointRef ref)
 
 static int sendReady(OTProv* p) { return !p->flowBlocked || p->discPending; }
 
-OTResult OTSnd(EndpointRef ref, void* buf, OTByteCount nbytes, OTFlags flags)
+OTResult OTSnd(EndpointRef ref, void* buf, size_t nbytes, OTFlags flags)
 {
 	EP(p, ref)
 	if (p->proto != OT_PROTO_TCP)
@@ -1172,7 +1158,7 @@ static int recvReady(OTProv* p)
 	return n > 0 || n == 0 || (errno != EAGAIN && errno != EINTR);
 }
 
-OTResult OTRcv(EndpointRef ref, void* buf, OTByteCount nbytes, OTFlags* flags)
+OTResult OTRcv(EndpointRef ref, void* buf, size_t nbytes, OTFlags* flags)
 {
 	EP(p, ref)
 	if (p->proto != OT_PROTO_TCP)

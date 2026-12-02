@@ -33,8 +33,9 @@ int main(void)
 	OTClientContextPtr ctx = NULL;
 	CHECK(InitOpenTransportInContext(kInitOTForApplicationMask, &ctx) == kOTNoError);
 
-	// QUIRK: OTAtomicSetBit/OTAtomicClearBit return the previous value of the bit; bit 0 is the
-	// least significant bit; a bit number above 7 changes nothing and reports false (macOS 10.14.4).
+	// OTAtomicSetBit/OTAtomicClearBit return the previous value of the bit (Open Transport Reference, Utilities);
+	// bit 0 is the least significant bit (observed). QUIRK: a bit number above 7, undefined in the
+	// reference, changes nothing and reports false (macOS 10.14.4).
 	UInt8 bits = 0;
 	CHECK(OTAtomicSetBit(&bits, 0) == false && bits == 0x01);
 	CHECK(OTAtomicSetBit(&bits, 0) == true && bits == 0x01);
@@ -70,8 +71,9 @@ int main(void)
 	CHECK(fill[0] == 0x11 && fill[2] == 0x11 && fill[3] == 0);
 	CHECK(OTStrLength("hello") == 5 && OTStrLength("") == 0);
 
-	// QUIRK: time stamps are nanoseconds of uptime, OTSubtractTimeStamps(result, start, end) stores
-	// end - start, and a negative difference converts to 0xFFFFFFFF milliseconds (macOS 10.14.4).
+	// time stamps are nanoseconds of uptime (observed, macOS 10.14.4); OTSubtractTimeStamps(result, start, end)
+	// stores end - start, and a difference that does not fit 32 bits of milliseconds converts to 0xFFFFFFFF
+	// (Open Transport Reference, Utilities).
 	OTTimeStamp a, b, d;
 	OTGetTimeStamp(&a);
 	usleep(120000);
@@ -98,8 +100,9 @@ int main(void)
 	}
 
 	// QUIRK: the Open Transport of macOS 10.14.4 has no hardware ports
-	OTPortRef port = 0xeeee;
-	CHECK(OTGetIndexedPort(&port, 0) == false);
+	OTPortRecord record;
+	memset(&record, 0xee, sizeof(record));
+	CHECK(OTGetIndexedPort(&record, 0) == false);
 	CHECK(OTGetDeviceTypeFromPortRef(0x200000) == 0);
 
 	if (dlsym(RTLD_DEFAULT, "OTLIFOStealList") == NULL)
@@ -150,6 +153,7 @@ int main(void)
 	CHECK(stolen == &l2 && lifo.fHead == NULL);
 	OTLink* rev = OTReverseList(stolen);
 	CHECK(rev == &l1 && l1.fNext == &l2 && l2.fNext == NULL);
+	OTListSearchUPP matcher2 = NewOTListSearchUPP(matchValue);
 	OTList list = { NULL };
 	OTLink x[3] = { { NULL }, { NULL }, { NULL } };
 	CHECK(OTIsEmpty(&list));
@@ -157,17 +161,42 @@ int main(void)
 	OTAddLast(&list, &x[1]);
 	OTAddFirst(&list, &x[2]);
 	CHECK(OTGetFirst(&list) == &x[2] && OTIsInList(&list, &x[1]) && !OTIsInList(&list, &l1));
-	CHECK(OTFindLink(&list, matchValue, &x[0]) == &x[0] && OTFindLink(&list, matchValue, &l1) == NULL);
+	CHECK(OTFindLink(&list, matcher2, &x[0]) == &x[0] && OTFindLink(&list, matcher2, &l1) == NULL);
 	CHECK(OTRemoveLink(&list, &x[1]) == true && OTRemoveLink(&list, &x[1]) == false);
 	CHECK(OTRemoveLast(&list) == &x[0] && OTRemoveFirst(&list) == &x[2] && OTRemoveFirst(&list) == NULL);
+	// OTEnqueue puts the object in the list head and the previous head at linkOffset in the object
+	typedef struct Item { int tag; OTLink link; } Item;
 	void* head = NULL;
-	OTLink e1 = { NULL }, e2 = { NULL }, e3 = { NULL };
-	OTEnqueue(&head, &e1);
-	OTEnqueue(&head, &e2);
-	OTEnqueue(&head, &e3);
-	CHECK(OTDequeue(&head, true) == &e1);
-	CHECK(OTDequeue(&head, false) == &e3);
-	CHECK(OTDequeue(&head, true) == &e2 && OTDequeue(&head, true) == NULL);
+	Item i1 = { 1, { NULL } }, i2 = { 2, { NULL } }, i3 = { 3, { NULL } };
+	OTEnqueue(&head, &i1, offsetof(Item, link));
+	OTEnqueue(&head, &i2, offsetof(Item, link));
+	OTEnqueue(&head, &i3, offsetof(Item, link));
+	CHECK(head == &i3 && i3.link.fNext == (OTLink*) &i2);
+	CHECK(OTDequeue(&head, offsetof(Item, link)) == &i3);
+	CHECK(OTDequeue(&head, offsetof(Item, link)) == &i2 && OTDequeue(&head, offsetof(Item, link)) == &i1);
+	CHECK(OTDequeue(&head, offsetof(Item, link)) == NULL);
+	OTLIFO stack = { NULL };
+	OTLink s1 = { NULL }, s2 = { NULL };
+	OTLIFOEnqueue(&stack, &s1);
+	OTLIFOEnqueue(&stack, &s2);
+	CHECK(OTLIFODequeue(&stack) == &s2 && OTLIFODequeue(&stack) == &s1 && OTLIFODequeue(&stack) == NULL);
+	CHECK(OTGetLinkObject(&i2.link, Item, link) == &i2);
+	OTList fifo = { NULL };
+	OTLink f[3] = { { NULL }, { NULL }, { NULL } };
+	OTAddLast(&fifo, &f[0]);
+	OTAddLast(&fifo, &f[1]);
+	OTAddLast(&fifo, &f[2]);
+	CHECK(OTGetFirst(&fifo) == &f[0] && OTGetLast(&fifo) == &f[2] && OTGetIndexedLink(&fifo, 1) == &f[1] && OTGetIndexedLink(&fifo, 3) == NULL);
+	OTListSearchUPP matcher = NewOTListSearchUPP(matchValue);
+	CHECK(OTFindAndRemoveLink(&fifo, matcher, &f[1]) == &f[1] && OTGetIndexedLink(&fifo, 1) == &f[2]);
+	DisposeOTListSearchUPP(matcher);
+	OTLock lock = 0;
+	CHECK(OTAcquireLock(&lock) == true && OTAcquireLock(&lock) == false);
+	OTClearLock(&lock);
+	CHECK(OTAcquireLock(&lock) == true);
+	CHECK(OTCanMakeSyncCall() && !OTIsAtInterruptLevel());
+	UInt32 secs = OTGetClockTimeInSecs();
+	CHECK(secs > 0 && secs < 100u * 365 * 86400);
 
 	// UPPs
 	OTProcessUPP upp = NewOTProcessUPP(taskProc);
@@ -183,8 +212,8 @@ int main(void)
 	for (int i = 0; i < 100 && g_taskRuns == 0; i++)
 		usleep(10000);
 	CHECK(g_taskRuns == 1);
-	OTDestroyDeferredTask(dt);
-	OTTimerTask tt = OTCreateTimerTaskInContext(upp, &one, ctx);
+	CHECK(OTDestroyDeferredTask(dt) == kOTNoError);
+	long tt = OTCreateTimerTaskInContext(upp, &one, ctx);
 	g_taskRuns = 0;
 	OTTimeStamp t1;
 	OTGetTimeStamp(&t1);
@@ -203,9 +232,10 @@ int main(void)
 
 	// addresses
 	InetAddress ia;
-	CHECK(OTInitInetAddress(&ia, 8080, 0x7f000001) == sizeof(InetAddress) && ia.fAddressType == AF_INET && ia.fPort == 8080 && ia.fHost == 0x7f000001);
+	OTInitInetAddress(&ia, 8080, 0x7f000001);
+	CHECK(ia.fAddressType == AF_INET && ia.fPort == 8080 && ia.fHost == 0x7f000001);
 	DNSAddress da;
-	OTByteCount n = OTInitDNSAddress(&da, "example.com:80");
+	size_t n = OTInitDNSAddress(&da, "example.com:80");
 	CHECK(da.fAddressType == AF_DNS && strcmp(da.fName, "example.com:80") == 0 && n == 2 + strlen("example.com:80") + 1);
 	char text[32];
 	OTInetHostToString(0xc0a80102, text);

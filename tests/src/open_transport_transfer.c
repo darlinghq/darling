@@ -43,10 +43,16 @@ static int listenSocket(int* portOut)
 	return fd;
 }
 
-static EndpointRef connected(int port, OTOpenFlags flags)
+enum { BLOCKING = 1, ASYNC = 2 };
+
+static EndpointRef connected(int port, int mode)
 {
 	OSStatus err;
-	EndpointRef ep = OTOpenEndpointInContext(OTCreateConfiguration("tcp"), flags, NULL, &err, g_ctx);
+	EndpointRef ep = OTOpenEndpointInContext(OTCreateConfiguration("tcp"), 0, NULL, &err, g_ctx);
+	if (ep && (mode & BLOCKING))
+		OTSetBlocking(ep);
+	if (ep && (mode & ASYNC))
+		OTSetAsynchronous(ep);
 	CHECK(ep && OTBind(ep, NULL, NULL) == kOTNoError);
 	InetAddress dst;
 	OTInitInetAddress(&dst, (InetPort) port, 0x7f000001);
@@ -126,7 +132,7 @@ int main(void)
 		Sink sink = { listenSocket(&port), 8 << 20, 0, 0, 300 };
 		pthread_t th;
 		pthread_create(&th, NULL, sinkThread, &sink);
-		EndpointRef ep = connected(port, 0);
+		EndpointRef ep = connected(port, BLOCKING);
 		size_t total = 8 << 20;
 		unsigned char* data = malloc(total);
 		unsigned want = 0;
@@ -161,7 +167,7 @@ int main(void)
 		Sink sink = { listenSocket(&port), 64 << 20, 0, 0, 800 };
 		pthread_t th;
 		pthread_create(&th, NULL, sinkThread, &sink);
-		EndpointRef ep = connected(port, kO_NONBLOCK);
+		EndpointRef ep = connected(port, 0);
 		CHECK(OTInstallNotifier(ep, notifier, ep) == kOTNoError);
 		static char chunk[65536];
 		memset(chunk, 0x42, sizeof(chunk));
@@ -198,7 +204,7 @@ int main(void)
 	{
 		int port;
 		int lfd = listenSocket(&port);
-		EndpointRef ep = connected(port, kO_ASYNC);
+		EndpointRef ep = connected(port, ASYNC);
 		CHECK(OTInstallNotifier(ep, notifier, ep) == kOTNoError);
 		int c = accept(lfd, NULL, NULL);
 		g_ordrel = 0;
@@ -207,7 +213,7 @@ int main(void)
 			usleep(10000);
 		CHECK(g_ordrel == 1);
 		usleep(50000);
-		CHECK(OTGetEndpointState(ep) == T_UNINIT && OTLook(ep) == kOTBadReferenceErr);
+		CHECK(OTGetEndpointState(ep) < 0 && OTLook(ep) == kOTBadReferenceErr);
 		close(c);
 		close(lfd);
 	}
@@ -216,7 +222,7 @@ int main(void)
 	{
 		int port;
 		int lfd = listenSocket(&port);
-		EndpointRef ep = connected(port, 0);
+		EndpointRef ep = connected(port, BLOCKING);
 		int c = accept(lfd, NULL, NULL);
 		pthread_t ct;
 		pthread_create(&ct, NULL, closer, ep);
@@ -235,7 +241,7 @@ int main(void)
 	{
 		int port;
 		int lfd = listenSocket(&port);
-		EndpointRef ep = connected(port, round & 1 ? kO_ASYNC : 0);
+		EndpointRef ep = connected(port, round & 1 ? ASYNC : BLOCKING);
 		int c = accept(lfd, NULL, NULL);
 		CHECK(OTSnd(ep, "x", 1, 0) == 1);
 		char b;

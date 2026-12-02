@@ -19,20 +19,37 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Open Transport option management and option buffer helpers.
 
+// The BSD option numbers have to be taken before the Open Transport headers replace the macros
+// of the same names.
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+enum {
+	BSD_IP_TOS = IP_TOS,
+	BSD_IP_TTL = IP_TTL,
+	BSD_IP_MULTICAST_IF = IP_MULTICAST_IF,
+	BSD_IP_MULTICAST_TTL = IP_MULTICAST_TTL,
+	BSD_IP_MULTICAST_LOOP = IP_MULTICAST_LOOP,
+	BSD_IP_ADD_MEMBERSHIP = IP_ADD_MEMBERSHIP,
+	BSD_IP_DROP_MEMBERSHIP = IP_DROP_MEMBERSHIP,
+	BSD_TCP_NODELAY = TCP_NODELAY,
+	BSD_TCP_MAXSEG = TCP_MAXSEG
+};
+
 #include "OTInternal.h"
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
-#include <sys/socket.h>
-#include <netinet/tcp.h>
 #include <arpa/inet.h>
 
 #if !defined(__LP64__)
 
 #define ALIGN4(n) (((n) + 3) & ~3u)
 
-OTResult OTNextOption(UInt8* buffer, OTByteCount buflen, TOption** prevOptPtr)
+// The only error is kOTBufferOverflowErr, for an option that is larger than the buffer; after the last
+// option *prevOptPtr is NULL.
+OSStatus OTNextOption(UInt8* buffer, UInt32 buflen, TOption** prevOptPtr)
 {
 	UInt8* next;
 	if (*prevOptPtr == NULL)
@@ -41,57 +58,67 @@ OTResult OTNextOption(UInt8* buffer, OTByteCount buflen, TOption** prevOptPtr)
 	{
 		TOption* prev = *prevOptPtr;
 		if (prev->len < kOTOptionHeaderSizeConst)
-			return kOTBadOptionErr;
+			return kOTBufferOverflowErr;
 		next = (UInt8*) prev + ALIGN4(prev->len);
 	}
-	if ((OTByteCount) (next - buffer) + kOTOptionHeaderSizeConst > buflen)
-		return kOTNoDataErr;
+	if ((UInt32) (next - buffer) + kOTOptionHeaderSizeConst > buflen)
+	{
+		*prevOptPtr = NULL;
+		return kOTNoError;
+	}
 	TOption* opt = (TOption*) next;
-	if (opt->len < kOTOptionHeaderSizeConst || (OTByteCount) (next - buffer) + opt->len > buflen)
-		return kOTBadOptionErr;
+	if (opt->len < kOTOptionHeaderSizeConst || (UInt32) (next - buffer) + opt->len > buflen)
+		return kOTBufferOverflowErr;
 	*prevOptPtr = opt;
 	return kOTNoError;
 }
 
-TOption* OTFindOption(UInt8* buffer, OTByteCount buflen, OTXTILevel level, OTXTIName name)
+TOption* OTFindOption(UInt8* buffer, UInt32 buflen, OTXTILevel level, OTXTIName name)
 {
 	TOption* opt = NULL;
-	while (OTNextOption(buffer, buflen, &opt) == kOTNoError)
+	while (OTNextOption(buffer, buflen, &opt) == kOTNoError && opt)
 		if (opt->level == level && opt->name == name)
 			return opt;
 	return NULL;
 }
+
+enum { OPT_INT, OPT_LINGER, OPT_KEEPALIVE_STRUCT, OPT_MEMBERSHIP, OPT_UCHAR, OPT_INADDR };
 
 typedef struct OptDef {
 	OTXTILevel level;
 	OTXTIName name;
 	int sockLevel;
 	int sockName;
-	int kind; // 0 int, 1 linger, 2 keepalive, 3 membership, 4 uchar
+	int kind;
 	int tcpOnly;
+	int readOnly;
+	int fixed; // a constant value, or -1
 } OptDef;
 
 static const OptDef kOptions[] = {
-	{ XTI_GENERIC, XTI_DEBUG, SOL_SOCKET, SO_DEBUG, 0, 0 },
-	{ XTI_GENERIC, XTI_LINGER, SOL_SOCKET, SO_LINGER, 1, 0 },
-	{ XTI_GENERIC, XTI_RCVBUF, SOL_SOCKET, SO_RCVBUF, 0, 0 },
-	{ XTI_GENERIC, XTI_SNDBUF, SOL_SOCKET, SO_SNDBUF, 0, 0 },
-	{ XTI_GENERIC, XTI_RCVLOWAT, SOL_SOCKET, SO_RCVLOWAT, 0, 0 },
-	{ XTI_GENERIC, XTI_SNDLOWAT, SOL_SOCKET, SO_SNDLOWAT, 0, 0 },
-	{ XTI_GENERIC, OPT_KEEPALIVE, SOL_SOCKET, SO_KEEPALIVE, 2, 0 },
-	{ INET_IP, kIP_TOS, IPPROTO_IP, IP_TOS, 0, 0 },
-	{ INET_IP, kIP_TTL, IPPROTO_IP, IP_TTL, 0, 0 },
-	{ INET_IP, kIP_REUSEADDR, SOL_SOCKET, SO_REUSEADDR, 0, 0 },
-	{ INET_IP, kIP_REUSEPORT, SOL_SOCKET, SO_REUSEPORT, 0, 0 },
-	{ INET_IP, kIP_DONTROUTE, SOL_SOCKET, SO_DONTROUTE, 0, 0 },
-	{ INET_IP, kIP_BROADCAST, SOL_SOCKET, SO_BROADCAST, 0, 0 },
-	{ INET_IP, kIP_MULTICAST_TTL, IPPROTO_IP, IP_MULTICAST_TTL, 4, 0 },
-	{ INET_IP, kIP_MULTICAST_LOOP, IPPROTO_IP, IP_MULTICAST_LOOP, 4, 0 },
-	{ INET_IP, kIP_ADD_MEMBERSHIP, IPPROTO_IP, IP_ADD_MEMBERSHIP, 3, 0 },
-	{ INET_IP, kIP_DROP_MEMBERSHIP, IPPROTO_IP, IP_DROP_MEMBERSHIP, 3, 0 },
-	{ INET_TCP, kTCP_NODELAY, IPPROTO_TCP, TCP_NODELAY, 0, 1 },
-	{ INET_TCP, kTCP_MAXSEG, IPPROTO_TCP, TCP_MAXSEG, 0, 1 },
-	{ INET_TCP, kTCP_KEEPALIVE, SOL_SOCKET, SO_KEEPALIVE, 2, 1 },
+	{ XTI_GENERIC, XTI_DEBUG, SOL_SOCKET, SO_DEBUG, OPT_INT, 0, 0, -1 },
+	{ XTI_GENERIC, XTI_LINGER, SOL_SOCKET, SO_LINGER, OPT_LINGER, 0, 0, -1 },
+	{ XTI_GENERIC, XTI_RCVBUF, SOL_SOCKET, SO_RCVBUF, OPT_INT, 0, 0, -1 },
+	{ XTI_GENERIC, XTI_SNDBUF, SOL_SOCKET, SO_SNDBUF, OPT_INT, 0, 0, -1 },
+	{ XTI_GENERIC, XTI_RCVLOWAT, SOL_SOCKET, SO_RCVLOWAT, OPT_INT, 0, 0, -1 },
+	{ XTI_GENERIC, XTI_SNDLOWAT, SOL_SOCKET, SO_SNDLOWAT, OPT_INT, 0, 0, -1 },
+	{ XTI_GENERIC, OPT_KEEPALIVE, SOL_SOCKET, SO_KEEPALIVE, OPT_KEEPALIVE_STRUCT, 0, 0, -1 },
+	{ INET_IP, IP_TOS, IPPROTO_IP, BSD_IP_TOS, OPT_INT, 0, 0, -1 },
+	{ INET_IP, IP_TTL, IPPROTO_IP, BSD_IP_TTL, OPT_INT, 0, 0, -1 },
+	{ INET_IP, IP_REUSEADDR, SOL_SOCKET, SO_REUSEADDR, OPT_INT, 0, 0, -1 },
+	{ INET_IP, IP_DONTROUTE, SOL_SOCKET, SO_DONTROUTE, OPT_INT, 0, 0, -1 },
+	{ INET_IP, IP_BROADCAST, SOL_SOCKET, SO_BROADCAST, OPT_INT, 0, 0, -1 },
+	{ INET_IP, IP_MULTICAST_IF, IPPROTO_IP, BSD_IP_MULTICAST_IF, OPT_INADDR, 0, 0, -1 },
+	{ INET_IP, IP_MULTICAST_TTL, IPPROTO_IP, BSD_IP_MULTICAST_TTL, OPT_UCHAR, 0, 0, -1 },
+	{ INET_IP, IP_MULTICAST_LOOP, IPPROTO_IP, BSD_IP_MULTICAST_LOOP, OPT_UCHAR, 0, 0, -1 },
+	{ INET_IP, IP_ADD_MEMBERSHIP, IPPROTO_IP, BSD_IP_ADD_MEMBERSHIP, OPT_MEMBERSHIP, 0, 0, -1 },
+	{ INET_IP, IP_DROP_MEMBERSHIP, IPPROTO_IP, BSD_IP_DROP_MEMBERSHIP, OPT_MEMBERSHIP, 0, 0, -1 },
+	{ INET_TCP, TCP_NODELAY, IPPROTO_TCP, BSD_TCP_NODELAY, OPT_INT, 1, 0, -1 },
+	{ INET_TCP, TCP_MAXSEG, IPPROTO_TCP, BSD_TCP_MAXSEG, OPT_INT, 1, 1, -1 },
+	{ INET_TCP, TCP_KEEPALIVE, SOL_SOCKET, SO_KEEPALIVE, OPT_KEEPALIVE_STRUCT, 1, 0, -1 },
+	// UDP: checksums are always on, and no ICMP message is ever reported
+	{ INET_UDP, UDP_CHECKSUM, 0, 0, OPT_INT, 0, 0, 1 },
+	{ INET_UDP, UDP_RX_ICMP, 0, 0, OPT_UCHAR, 0, 1, 0 },
 };
 
 static const OptDef* findDef(OTProv* p, OTXTILevel level, OTXTIName name)
@@ -99,50 +126,71 @@ static const OptDef* findDef(OTProv* p, OTXTILevel level, OTXTIName name)
 	for (size_t i = 0; i < sizeof(kOptions) / sizeof(kOptions[0]); i++)
 	{
 		const OptDef* d = &kOptions[i];
-		if (d->level == level && d->name == name && (!d->tcpOnly || p->proto == OT_PROTO_TCP))
-			return d;
+		if (d->level != level || d->name != name)
+			continue;
+		if (d->tcpOnly && p->proto != OT_PROTO_TCP)
+			continue;
+		if (d->level == INET_UDP && p->proto != OT_PROTO_UDP)
+			continue;
+		return d;
 	}
 	return NULL;
 }
 
 // size in bytes of the option value
-static OTByteCount valueSize(const OptDef* d)
+static UInt32 valueSize(const OptDef* d)
 {
 	switch (d->kind)
 	{
-		case 1: case 2: return sizeof(t_linger);
-		case 3: return sizeof(TIPAddMulticast);
+		case OPT_LINGER:
+		case OPT_KEEPALIVE_STRUCT: return sizeof(t_linger);
+		case OPT_MEMBERSHIP: return sizeof(TIPAddMulticast);
+		case OPT_UCHAR: return 1;
 		default: return sizeof(UInt32);
 	}
 }
 
 static int readOption(OTProv* p, const OptDef* d, UInt32* value)
 {
+	if (d->fixed >= 0)
+	{
+		*value = (UInt32) d->fixed;
+		return 0;
+	}
 	switch (d->kind)
 	{
-		case 1:
+		case OPT_LINGER:
 		{
 			struct linger lg;
 			socklen_t l = sizeof(lg);
 			if (getsockopt(p->fd, d->sockLevel, d->sockName, &lg, &l) < 0)
 				return -1;
-			((t_linger*) value)->l_onoff = lg.l_onoff;
+			((t_linger*) value)->l_onoff = lg.l_onoff ? T_YES : T_NO;
 			((t_linger*) value)->l_linger = lg.l_linger;
 			return 0;
 		}
-		case 2:
+		case OPT_KEEPALIVE_STRUCT:
 		{
 			int v = 0;
 			socklen_t l = sizeof(v);
 			if (getsockopt(p->fd, d->sockLevel, d->sockName, &v, &l) < 0)
 				return -1;
-			((t_kpalive*) value)->kp_onoff = v ? 1 : 0;
-			((t_kpalive*) value)->kp_timeout = 0;
+			((t_kpalive*) value)->kp_onoff = v ? T_YES : T_NO;
+			((t_kpalive*) value)->kp_timeout = T_UNSPEC;
 			return 0;
 		}
-		case 3:
+		case OPT_MEMBERSHIP:
 			return -1;
-		case 4:
+		case OPT_INADDR:
+		{
+			struct in_addr a;
+			socklen_t l = sizeof(a);
+			if (getsockopt(p->fd, d->sockLevel, d->sockName, &a, &l) < 0)
+				return -1;
+			*value = ntohl(a.s_addr);
+			return 0;
+		}
+		case OPT_UCHAR:
 		{
 			unsigned char v = 0;
 			socklen_t l = sizeof(v);
@@ -167,17 +215,19 @@ static int writeOption(OTProv* p, const OptDef* d, const UInt32* value)
 {
 	switch (d->kind)
 	{
-		case 1:
+		case OPT_LINGER:
 		{
 			struct linger lg = { ((const t_linger*) value)->l_onoff != 0, (int) ((const t_linger*) value)->l_linger };
+			if (((const t_linger*) value)->l_linger == T_UNSPEC)
+				lg.l_linger = 0;
 			return setsockopt(p->fd, d->sockLevel, d->sockName, &lg, sizeof(lg));
 		}
-		case 2:
+		case OPT_KEEPALIVE_STRUCT:
 		{
 			int v = ((const t_kpalive*) value)->kp_onoff != 0;
 			return setsockopt(p->fd, d->sockLevel, d->sockName, &v, sizeof(v));
 		}
-		case 3:
+		case OPT_MEMBERSHIP:
 		{
 			const TIPAddMulticast* m = (const TIPAddMulticast*) value;
 			struct ip_mreq req;
@@ -185,7 +235,13 @@ static int writeOption(OTProv* p, const OptDef* d, const UInt32* value)
 			req.imr_interface.s_addr = htonl(m->interfaceAddress);
 			return setsockopt(p->fd, d->sockLevel, d->sockName, &req, sizeof(req));
 		}
-		case 4:
+		case OPT_INADDR:
+		{
+			struct in_addr a;
+			a.s_addr = htonl(*value);
+			return setsockopt(p->fd, d->sockLevel, d->sockName, &a, sizeof(a));
+		}
+		case OPT_UCHAR:
 		{
 			unsigned char v = (unsigned char) *value;
 			return setsockopt(p->fd, d->sockLevel, d->sockName, &v, sizeof(v));
@@ -198,7 +254,7 @@ static int writeOption(OTProv* p, const OptDef* d, const UInt32* value)
 	}
 }
 
-OSStatus OTOptionManagement(ProviderRef ref, TOptMgmt* req, TOptMgmt* ret)
+OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret)
 {
 	pthread_mutex_lock(&gOTLock);
 	OTProv* p = OTFindProvider(ref);
@@ -218,23 +274,51 @@ OSStatus OTOptionManagement(ProviderRef ref, TOptMgmt* req, TOptMgmt* ret)
 		pthread_mutex_unlock(&gOTLock);
 		return kOTBadFlagErr;
 	}
-	OTByteCount outLen = 0;
+	UInt32 outLen = 0;
 	int anyOK = 0, anyBad = 0;
 	TOption* in = NULL;
 	OSStatus result = kOTNoError;
 	for (;;)
 	{
-		OTResult r = OTNextOption(req->opt.buf, req->opt.len, &in);
-		if (r == kOTNoDataErr)
-			break;
+		OSStatus r = OTNextOption(req->opt.buf, req->opt.len, &in);
 		if (r != kOTNoError)
 		{
 			result = kOTBadOptionErr;
 			break;
 		}
+		if (!in)
+			break;
+		if (in->name == T_ALLOPT && (action == T_DEFAULT || action == T_CURRENT))
+		{
+			// every option the endpoint supports
+			for (size_t i = 0; i < sizeof(kOptions) / sizeof(kOptions[0]); i++)
+			{
+				const OptDef* d = &kOptions[i];
+				if (!findDef(p, d->level, d->name) || d->kind == OPT_MEMBERSHIP)
+					continue;
+				UInt32 vs = valueSize(d), total = kOTOptionHeaderSizeConst + vs;
+				if (outLen + ALIGN4(total) > ret->opt.maxlen)
+				{
+					result = kOTBufferOverflowErr;
+					break;
+				}
+				TOption* out = (TOption*) (ret->opt.buf + outLen);
+				UInt32 tmp[4] = { 0 };
+				out->len = total;
+				out->level = d->level;
+				out->name = d->name;
+				out->status = readOption(p, d, tmp) == 0 ? T_SUCCESS : T_FAILURE;
+				memcpy(out->value, tmp, vs);
+				outLen += ALIGN4(total);
+				anyOK = 1;
+			}
+			if (result != kOTNoError)
+				break;
+			continue;
+		}
 		const OptDef* d = findDef(p, in->level, in->name);
-		OTByteCount vsize = d ? valueSize(d) : (in->len - kOTOptionHeaderSizeConst);
-		OTByteCount total = kOTOptionHeaderSizeConst + vsize;
+		UInt32 vsize = d ? valueSize(d) : (in->len - kOTOptionHeaderSizeConst);
+		UInt32 total = kOTOptionHeaderSizeConst + vsize;
 		if (outLen + ALIGN4(total) > ret->opt.maxlen)
 		{
 			result = kOTBufferOverflowErr;
@@ -249,28 +333,38 @@ OSStatus OTOptionManagement(ProviderRef ref, TOptMgmt* req, TOptMgmt* ret)
 		{
 			UInt32 tmp[4] = { 0 };
 			int ok = 0;
-			OTByteCount have = in->len - kOTOptionHeaderSizeConst;
+			UInt32 have = in->len - kOTOptionHeaderSizeConst;
 			switch (action)
 			{
 				case T_NEGOTIATE:
 				case T_CHECK:
+					if (d->readOnly)
+					{
+						readOption(p, d, tmp);
+						status = T_READONLY;
+						break;
+					}
 					if (have < vsize)
 					{
 						status = T_FAILURE;
 						break;
 					}
 					memcpy(tmp, in->value, vsize);
-					if (action == T_NEGOTIATE)
+					if (d->fixed >= 0)
+						ok = tmp[0] == (UInt32) d->fixed;
+					else if (action == T_NEGOTIATE)
 						ok = writeOption(p, d, tmp) == 0;
 					else
 						ok = 1;
-					if (ok && action == T_NEGOTIATE && d->kind != 3)
+					if (ok && action == T_NEGOTIATE && d->fixed < 0 && d->kind != OPT_MEMBERSHIP)
 						readOption(p, d, tmp);
 					status = ok ? T_SUCCESS : T_FAILURE;
 					break;
 				case T_CURRENT:
 					ok = readOption(p, d, tmp) == 0;
 					status = ok ? T_SUCCESS : T_FAILURE;
+					if (d->readOnly)
+						status = ok ? T_READONLY : T_FAILURE;
 					break;
 				case T_DEFAULT:
 				{
@@ -281,6 +375,8 @@ OSStatus OTOptionManagement(ProviderRef ref, TOptMgmt* req, TOptMgmt* ret)
 					if (fd >= 0)
 						close(fd);
 					status = ok ? T_SUCCESS : T_FAILURE;
+					if (d->readOnly)
+						status = ok ? T_READONLY : T_FAILURE;
 					break;
 				}
 			}
@@ -289,9 +385,9 @@ OSStatus OTOptionManagement(ProviderRef ref, TOptMgmt* req, TOptMgmt* ret)
 		else if (vsize > 0 && in->len >= kOTOptionHeaderSizeConst + vsize)
 			memcpy(out->value, in->value, vsize);
 		out->status = status;
-		if (status == T_SUCCESS)
+		if (status == T_SUCCESS || status == T_READONLY)
 			anyOK = 1;
-		else
+		if (status != T_SUCCESS)
 			anyBad = 1;
 		outLen += ALIGN4(total);
 	}

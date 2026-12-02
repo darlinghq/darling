@@ -63,11 +63,17 @@ static void setAddr(InetAddress* a, int port)
 	OTInitInetAddress(a, (InetPort) port, 0x7f000001);
 }
 
-static EndpointRef openEp(const char* path, OTOpenFlags flags, TEndpointInfo* info)
+// a new endpoint is synchronous and does not block; BLOCKING makes it block
+enum { BLOCKING = 1 };
+static TCall* g_lastSnd;
+
+static EndpointRef openEp(const char* path, int mode, TEndpointInfo* info)
 {
 	OSStatus err = 99;
-	EndpointRef ep = OTOpenEndpointInContext(OTCreateConfiguration(path), flags, info, &err, g_ctx);
+	EndpointRef ep = OTOpenEndpointInContext(OTCreateConfiguration(path), 0, info, &err, g_ctx);
 	CHECK(err == kOTNoError);
+	if (ep && (mode & BLOCKING))
+		CHECK(OTSetBlocking(ep) == kOTNoError);
 	return ep;
 }
 
@@ -83,6 +89,7 @@ static OSStatus connectTo(EndpointRef ep, int port)
 	snd.addr.buf = (UInt8*) &dst;
 	rcv.addr.maxlen = sizeof(back);
 	rcv.addr.buf = (UInt8*) &back;
+	g_lastSnd = &snd;
 	OSStatus e = OTConnect(ep, &snd, &rcv);
 	if (e == kOTNoError)
 		CHECK(rcv.addr.len == sizeof(InetAddress) && back.fPort == port && back.fHost == 0x7f000001);
@@ -222,15 +229,17 @@ int main(void)
 	CHECK(OTCloseProvider(ep) == kOTBadReferenceErr);
 	CHECK(OTOpenEndpointInContext(OTCreateConfiguration("bogus"), 0, NULL, &err, g_ctx) == NULL && err == kOTBadConfigurationErr);
 	CHECK(OTOpenEndpointInContext(OTCreateConfiguration("ddp"), 0, NULL, &err, g_ctx) == NULL && err == kOTBadConfigurationErr);
-	CHECK(OTLook((EndpointRef) 0x1234) == kOTBadReferenceErr && OTGetEndpointState((EndpointRef) 0x1234) == T_UNINIT);
+	CHECK(OTLook((EndpointRef) 0x1234) == kOTBadReferenceErr && OTGetEndpointState((EndpointRef) 0x1234) < 0);
 
 	// ---- TCP client, synchronous and blocking ----
 	{
 		TEndpointInfo info;
 		memset(&info, 0xee, sizeof(info));
 		ep = openEp("tcp", 0, &info);
+		CHECK(OTIsSynchronous(ep) && OTIsNonBlocking(ep));
+		CHECK(OTSetBlocking(ep) == kOTNoError && !OTIsNonBlocking(ep));
 		CHECK(info.addr == sizeof(InetAddress) && info.servtype == T_COTS_ORD && info.connect == T_INVALID);
-		CHECK(OTIsSynchronous(ep) && OTIsBlocking(ep));
+		CHECK(OTIsSynchronous(ep) && !OTIsNonBlocking(ep));
 		CHECK(OTGetEndpointState(ep) == T_UNBND);
 		CHECK(OTSnd(ep, "x", 1, 0) == kOTOutStateErr);
 		CHECK(OTUnbind(ep) == kOTOutStateErr);
@@ -279,14 +288,14 @@ int main(void)
 
 	// ---- refused connection, bind errors, abortive disconnect ----
 	{
-		ep = openEp("tcp", 0, NULL);
+		ep = openEp("tcp", BLOCKING, NULL);
 		InetAddress mine;
 		bindAny(ep, 0, &mine);
 		CHECK(connectTo(ep, closedPort()) == kOTLookErr);
 		CHECK(OTLook(ep) == T_DISCONNECT);
 		TDiscon dis;
 		memset(&dis, 0, sizeof(dis));
-		CHECK(OTRcvDisconnect(ep, &dis) == kOTNoError && dis.reason == kECONNREFUSEDErr);
+		CHECK(OTRcvDisconnect(ep, &dis) == kOTNoError && dis.reason == ECONNREFUSED && kECONNREFUSEDErr == -3199 - dis.reason);
 		CHECK(OTGetEndpointState(ep) == T_IDLE && OTLook(ep) == 0);
 		CHECK(OTRcvDisconnect(ep, &dis) == kOTNoDisconnectErr);
 		CHECK(OTSndDisconnect(ep, NULL) == kOTOutStateErr);
@@ -304,7 +313,7 @@ int main(void)
 		// an address that is in use
 		int busy;
 		int bfd = listenSocket(SOCK_STREAM, &busy);
-		ep = openEp("tcp", 0, NULL);
+		ep = openEp("tcp", BLOCKING, NULL);
 		TBind req;
 		InetAddress want;
 		memset(&req, 0, sizeof(req));
@@ -326,8 +335,8 @@ int main(void)
 
 	// ---- nonblocking client ----
 	{
-		ep = openEp("tcp", kO_NONBLOCK, NULL);
-		CHECK(OTIsSynchronous(ep) && !OTIsBlocking(ep));
+		ep = openEp("tcp", 0, NULL);
+		CHECK(OTIsSynchronous(ep) && OTIsNonBlocking(ep));
 		InetAddress mine;
 		bindAny(ep, 0, &mine);
 		int port;
@@ -358,7 +367,7 @@ int main(void)
 		CHECK(n == 4 && memcmp(buf, "late", 4) == 0);
 		OTByteCount pending = 99;
 		CHECK(OTCountDataBytes(ep, &pending) == kOTNoDataErr && pending == 0);
-		CHECK(OTSetBlocking(ep) == kOTNoError && OTIsBlocking(ep));
+		CHECK(OTSetBlocking(ep) == kOTNoError && !OTIsNonBlocking(ep));
 		pthread_join(th, NULL);
 		// server closed: the peer's close is an orderly disconnect
 		n = OTRcv(ep, buf, sizeof(buf), &fl);
@@ -369,7 +378,7 @@ int main(void)
 
 	// ---- listening and accepting ----
 	{
-		EndpointRef lis = openEp("tcp", 0, NULL);
+		EndpointRef lis = openEp("tcp", BLOCKING, NULL);
 		InetAddress lisAddr;
 		bindAny(lis, 5, &lisAddr);
 		TBind got;
@@ -379,7 +388,7 @@ int main(void)
 		got.addr.buf = (UInt8*) &ga;
 		CHECK(OTGetProtAddress(lis, &got, NULL) == kOTNoError && got.qlen == 5);
 		// OTListen without a pending connection in nonblocking mode
-		CHECK(OTSetNonBlocking(lis) == kOTNoError);
+		CHECK(OTSetNonBlocking(lis) == kOTNoError && OTIsNonBlocking(lis));
 		TCall call;
 		InetAddress from;
 		memset(&call, 0, sizeof(call));
@@ -398,7 +407,7 @@ int main(void)
 		CHECK(OTListen(lis, &call) == kOTNoError);
 		CHECK(call.addr.len == sizeof(InetAddress) && from.fHost == 0x7f000001 && call.sequence != 0);
 		CHECK(OTGetEndpointState(lis) == T_INCON);
-		EndpointRef worker = openEp("tcp", 0, NULL);
+		EndpointRef worker = openEp("tcp", BLOCKING, NULL);
 		InetAddress wa;
 		bindAny(worker, 0, &wa);
 		CHECK(OTAccept(lis, worker, &call) == kOTNoError);
@@ -438,9 +447,9 @@ int main(void)
 	// ---- UDP ----
 	{
 		TEndpointInfo info;
-		EndpointRef a = openEp("udp", 0, &info);
+		EndpointRef a = openEp("udp", BLOCKING, &info);
 		CHECK(info.servtype == T_CLTS && info.tsdu > 1000);
-		EndpointRef b = openEp("udp", kO_NONBLOCK, NULL);
+		EndpointRef b = openEp("udp", 0, NULL);
 		InetAddress aa, ba;
 		bindAny(a, 0, &aa);
 		bindAny(b, 0, &ba);
@@ -479,7 +488,7 @@ int main(void)
 		CHECK(OTConnect(a, NULL, NULL) == kOTNotSupportedErr);
 		CHECK(OTCloseProvider(a) == kOTNoError && OTCloseProvider(b) == kOTNoError);
 		// TCP endpoints do not do unit data
-		ep = openEp("tcp", 0, NULL);
+		ep = openEp("tcp", BLOCKING, NULL);
 		CHECK(OTSndUData(ep, &out) == kOTNotSupportedErr);
 		CHECK(OTCloseProvider(ep) == kOTNoError);
 	}
@@ -496,7 +505,7 @@ int main(void)
 		CHECK(OTIsSynchronous(ep) == false);
 		g_notifyEp = ep;
 		CHECK(OTEnterNotifier(ep) == true);
-		CHECK(OTLeaveNotifier(ep) == true);
+		OTLeaveNotifier(ep);
 
 		TBind ret;
 		InetAddress ra;
@@ -514,7 +523,7 @@ int main(void)
 		pthread_create(&th, NULL, serverThread, &arg);
 		CHECK(connectTo(ep, port) == kOTNoDataErr);
 		int cev = waitEvent(T_CONNECT, base);
-		CHECK(cev > bev && g_events[cev].result == kOTNoError);
+		CHECK(cev > bev && g_events[cev].result == kOTNoError && g_events[cev].cookie == g_lastSnd);
 		CHECK(OTRcvConnect(ep, NULL) == kOTNoError && OTGetEndpointState(ep) == T_DATAXFER);
 		OTSnd(ep, "ask", 3, 0);
 		int dev = waitEvent(T_DATA, base);
@@ -546,7 +555,7 @@ int main(void)
 
 	// ---- synchronous idle events and cancellation of a blocked call ----
 	{
-		ep = openEp("tcp", 0, NULL);
+		ep = openEp("tcp", BLOCKING, NULL);
 		InetAddress mine;
 		bindAny(ep, 0, &mine);
 		int port;
@@ -567,7 +576,7 @@ int main(void)
 		CHECK(OTSndDisconnect(ep, NULL) == kOTNoError);
 		CHECK(OTCloseProvider(ep) == kOTNoError);
 
-		ep = openEp("tcp", 0, NULL);
+		ep = openEp("tcp", BLOCKING, NULL);
 		bindAny(ep, 0, &mine);
 		ServerArg arg2 = { listenSocket(SOCK_STREAM, &port), NULL, 1500, 0, 0 };
 		pthread_create(&th, NULL, serverThread, &arg2);

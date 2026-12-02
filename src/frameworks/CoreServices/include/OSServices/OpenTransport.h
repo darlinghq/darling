@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CoreServices/MacTypes.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,30 +56,26 @@ typedef UInt32 OTPortRef;
 typedef UInt16 OTAddressType;
 typedef UInt32 OTXTILevel;
 typedef UInt32 OTXTIName;
-typedef UInt32 OTDeviceType;
 typedef UInt32 OTCommand;
 typedef UnsignedWide OTTimeStamp;
 
+typedef void* OTClient;
 typedef void* ProviderRef;
 typedef void* EndpointRef;
 typedef void* MapperRef;
 typedef struct OTConfiguration* OTConfigurationRef;
 typedef struct OTClientContext* OTClientContextPtr;
 typedef SInt32 OTTimerTask;
-typedef SInt32 OTSystemTask;
-typedef long OTDeferredTaskRef;
+typedef UInt8 OTLock;
 
-#define kOTInvalidProviderRef ((ProviderRef)-1)
-#define kOTInvalidEndpointRef ((EndpointRef)-1)
-#define kOTInvalidMapperRef ((MapperRef)-1)
-#define kOTInvalidConfigurationPtr ((OTConfigurationRef)-1)
+#define kOTInvalidProviderRef ((ProviderRef)0)
+#define kOTInvalidEndpointRef ((EndpointRef)0)
+#define kOTInvalidMapperRef ((MapperRef)0)
+#define kOTInvalidConfigurationPtr ((OTConfigurationRef)-1L)
 #define kOTNoMemoryConfigurationPtr ((OTConfigurationRef)0)
-#define kDefaultInternetServicesPath ((OTConfigurationRef)-3)
-#define kDefaultAppleTalkServicesPath ((OTConfigurationRef)-2)
-#define kOTUnfixedPointer ((void*)-1)
-#define kOTNetbufDataIsOTBufferStar ((OTByteCount)-1)
-#define kOTNilPtr ((void*)0)
-#define kOTLastTimeStamp 0
+/* the reference library gives -3 for both default paths: the function called tells them apart */
+#define kDefaultInternetServicesPath ((OTConfigurationRef)-3L)
+#define kDefaultAppleTalkServicesPath ((OTConfigurationRef)-3L)
 
 /* ---- Initialisation ---- */
 
@@ -111,8 +108,6 @@ enum {
 	T_REPLY = 0x0800,
 	T_PASSCON = 0x1000,
 	T_RESET = 0x2000,
-	kPRIVATEEVENT = 0x10000000,
-	kCOMPLETEEVENT = 0x20000000,
 	T_BINDCOMPLETE = 0x20000001,
 	T_UNBINDCOMPLETE = 0x20000002,
 	T_ACCEPTCOMPLETE = 0x20000003,
@@ -130,27 +125,10 @@ enum {
 	T_LKUPNAMECOMPLETE = 0x2000000F,
 	T_LKUPNAMERESULT = 0x20000010,
 	kOTSyncIdleEvent = 0x20000011,
-	kOTProviderIsDisconnected = 0x21000001,
-	kOTProviderIsReconnected = 0x21000002,
-	kOTClosePortRequest = 0x21000003,
-	kOTYieldPortRequest = 0x21000004,
-	kOTSystemSleep = 0x22000001,
-	kOTSystemShutdown = 0x22000002,
-	kOTSystemAwaken = 0x22000003,
-	kOTSystemIdle = 0x22000004,
-	kOTSystemSleepPrep = 0x22000005,
-	kOTSystemShutdownPrep = 0x22000006,
-	kOTSystemAwakenPrep = 0x22000007,
-	kOTConfigurationChanged = 0x23000001,
+	kOTProviderIsDisconnected = 0x23000001,
+	kOTProviderIsReconnected = 0x23000002,
 	kOTProviderWillClose = 0x24000001,
-	kOTProviderIsClosed = 0x24000002,
-	kOTPortDisabled = 0x25000001,
-	kOTPortEnabled = 0x25000002,
-	kOTPortOffline = 0x25000003,
-	kOTPortOnline = 0x25000004,
-	kOTStackIsLoading = 0x27000001,
-	kOTStackWasLoaded = 0x27000002,
-	kOTStackIsUnloading = 0x27000003
+	kOTProviderIsClosed = 0x24000002
 };
 
 /* XTI endpoint states, as returned by OTGetEndpointState */
@@ -200,21 +178,17 @@ enum {
 
 enum {
 	T_SENDZERO = 0x0001,
-	T_ORDRELDATA = 0x0002,
-	T_XPG4_1 = 0x0004
+	T_XPG4_1 = 0x0002,
+	T_CAN_SUPPORT_MDATA = 0x10000000,
+	T_CAN_RESOLVE_ADDR = 0x40000000,
+	T_CAN_SUPPLY_MIB = 0x20000000
 };
 
 enum {
 	T_INFINITE = -1,
 	T_INVALID = -2,
-	T_UNSPEC = -3
-};
-
-/* open flags */
-enum {
-	kO_ASYNC = 0x01,
-	kO_NDELAY = 0x04,
-	kO_NONBLOCK = 0x04
+	T_UNSPEC = -3,
+	T_ALLOPT = 0
 };
 
 /* ---- Structures ---- */
@@ -280,7 +254,6 @@ typedef struct TOption {
 } TOption;
 
 #define kOTOptionHeaderSize (sizeof(TOption) - sizeof(UInt32))
-#define kOTOptionHeaderSizeConst 16
 
 /* well-known option levels and names that apply to every provider */
 enum {
@@ -291,7 +264,24 @@ enum {
 	XTI_RCVLOWAT = 0x1004,
 	XTI_SNDBUF = 0x1001,
 	XTI_SNDLOWAT = 0x1003,
+	XTI_PROTOTYPE = 0x1005,
+	OPT_CHECKSUM = 0x0600,
+	OPT_RETRYCNT = 0x0601,
+	OPT_INTERVAL = 0x0602,
+	OPT_ENABLEEOM = 0x0603,
+	OPT_SELFSEND = 0x0604,
+	OPT_SERVERSTATUS = 0x0605,
+	OPT_ALERTENABLE = 0x0606,
 	OPT_KEEPALIVE = 0x0008
+};
+
+/* values of on/off options (X/Open XTI) */
+enum {
+	T_NO = 0,
+	T_YES = 1,
+	T_GARBAGE = 2,
+	T_OFF = 0,
+	T_ON = 1
 };
 
 typedef struct t_linger {
@@ -329,28 +319,23 @@ extern OTConfigurationRef OTCloneConfiguration(OTConfigurationRef config);
 extern void OTDestroyConfiguration(OTConfigurationRef config);
 
 extern OSStatus OTCloseProvider(ProviderRef ref);
-extern ProviderRef OTTransferProviderOwnership(ProviderRef ref, OTClientContextPtr clientContext, OSStatus* errPtr);
-extern OTResult OTWhoAmI(void);
-extern OSStatus OTGetProviderPortRef(ProviderRef ref, OTPortRef* outPortRef);
 
 extern OSStatus OTSetAsynchronous(ProviderRef ref);
 extern OSStatus OTSetSynchronous(ProviderRef ref);
 extern Boolean OTIsSynchronous(ProviderRef ref);
 extern OSStatus OTSetBlocking(ProviderRef ref);
 extern OSStatus OTSetNonBlocking(ProviderRef ref);
-extern Boolean OTIsBlocking(ProviderRef ref);
-extern OSStatus OTUseSyncIdleEvents(ProviderRef ref, Boolean useEvents);
-extern void OTCancelSynchronousCalls(ProviderRef ref, OSStatus err);
+extern Boolean OTIsNonBlocking(ProviderRef ref);
+extern OSStatus OTUseSyncIdleEvents(ProviderRef ref, Boolean onOff);
+extern OSStatus OTCancelSynchronousCalls(ProviderRef ref, OSStatus err);
 
 extern OSStatus OTInstallNotifier(ProviderRef ref, OTNotifyUPP proc, void* contextPtr);
-extern OSStatus OTUseSyncIdleEvents(ProviderRef ref, Boolean useEvents);
 extern void OTRemoveNotifier(ProviderRef ref);
-extern Boolean OTLeaveNotifier(ProviderRef ref);
+extern void OTLeaveNotifier(ProviderRef ref);
 extern Boolean OTEnterNotifier(ProviderRef ref);
 extern OSStatus OTAckSends(ProviderRef ref);
 extern OSStatus OTDontAckSends(ProviderRef ref);
 extern Boolean OTIsAckingSends(ProviderRef ref);
-extern void OTCancelSynchronousCalls(ProviderRef ref, OSStatus err);
 extern SInt32 OTIoctl(ProviderRef ref, UInt32 cmd, void* data);
 
 /* ---- Endpoints ---- */
@@ -361,11 +346,10 @@ extern OSStatus OTAsyncOpenEndpointInContext(OTConfigurationRef config, OTOpenFl
 #define OTOpenEndpoint(config, oflag, info, err) OTOpenEndpointInContext(config, oflag, info, err, NULL)
 #define OTAsyncOpenEndpoint(config, oflag, info, upp, contextPtr) OTAsyncOpenEndpointInContext(config, oflag, info, upp, contextPtr, NULL)
 
-extern OTResult OTGetEndpointInfo(EndpointRef ref, TEndpointInfo* info);
+extern OSStatus OTGetEndpointInfo(EndpointRef ref, TEndpointInfo* info);
 extern OTResult OTGetEndpointState(EndpointRef ref);
 extern OTResult OTLook(EndpointRef ref);
-extern OTResult OTSync(EndpointRef ref);
-extern OTResult OTCountDataBytes(EndpointRef ref, OTByteCount* countPtr);
+extern OTResult OTCountDataBytes(EndpointRef ref, size_t* countPtr);
 extern OSStatus OTGetProtAddress(EndpointRef ref, TBind* boundAddr, TBind* peerAddr);
 extern OSStatus OTResolveAddress(EndpointRef ref, TBind* reqAddr, TBind* retAddr, OTTimeout timeout);
 
@@ -381,16 +365,16 @@ extern OSStatus OTSndOrderlyDisconnect(EndpointRef ref);
 extern OSStatus OTRcvDisconnect(EndpointRef ref, TDiscon* discon);
 extern OSStatus OTRcvOrderlyDisconnect(EndpointRef ref);
 
-extern OTResult OTSnd(EndpointRef ref, void* buf, OTByteCount nbytes, OTFlags flags);
-extern OTResult OTRcv(EndpointRef ref, void* buf, OTByteCount nbytes, OTFlags* flags);
+extern OTResult OTSnd(EndpointRef ref, void* buf, size_t nbytes, OTFlags flags);
+extern OTResult OTRcv(EndpointRef ref, void* buf, size_t nbytes, OTFlags* flags);
 extern OSStatus OTSndUData(EndpointRef ref, TUnitData* udata);
 extern OSStatus OTRcvUData(EndpointRef ref, TUnitData* udata, OTFlags* flags);
 extern OSStatus OTRcvUDErr(EndpointRef ref, TUDErr* uderr);
 
-extern OSStatus OTOptionManagement(ProviderRef ref, TOptMgmt* req, TOptMgmt* ret);
+extern OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret);
 
-extern OTResult OTNextOption(UInt8* buffer, OTByteCount buflen, TOption** prevOptPtr);
-extern TOption* OTFindOption(UInt8* buffer, OTByteCount buflen, OTXTILevel level, OTXTIName name);
+extern OSStatus OTNextOption(UInt8* buffer, UInt32 buflen, TOption** prevOptPtr);
+extern TOption* OTFindOption(UInt8* buffer, UInt32 buflen, OTXTILevel level, OTXTIName name);
 
 /* ---- Mappers (name registration and lookup) ---- */
 
@@ -408,7 +392,7 @@ typedef struct TRegisterReply {
 typedef struct TLookupRequest {
 	TNetbuf name;
 	TNetbuf addr;
-	UInt32 maxnames;
+	UInt32 maxcnt;
 	OTTimeout timeout;
 	OTFlags flags;
 } TLookupRequest;
@@ -437,18 +421,26 @@ extern OSStatus OTLookupName(MapperRef ref, TLookupRequest* req, TLookupReply* r
 
 /* ---- Memory, time stamps and strings ---- */
 
-extern void* OTAllocMemInContext(OTByteCount size, OTClientContextPtr clientContext);
+extern void* OTAllocMemInContext(size_t size, OTClientContextPtr clientContext);
 extern void OTFreeMem(void* mem);
 
 #define OTAllocMem(size) OTAllocMemInContext(size, NULL)
 
-extern void OTMemcpy(void* dest, const void* src, OTByteCount nBytes);
-extern void OTMemmove(void* dest, const void* src, OTByteCount nBytes);
-extern void OTMemzero(void* dest, OTByteCount nBytes);
-extern void OTMemset(void* dest, OTUInt32 toSet, OTByteCount nBytes);
-extern Boolean OTMemcmp(const void* mem1, const void* mem2, OTByteCount nBytes);
+extern void OTMemcpy(void* dest, const void* src, size_t nBytes);
+extern void OTMemmove(void* dest, const void* src, size_t nBytes);
+extern void OTMemzero(void* dest, size_t nBytes);
+extern void OTMemset(void* dest, UInt32 toSet, size_t nBytes);
+extern Boolean OTMemcmp(const void* mem1, const void* mem2, size_t nBytes);
 
-extern OTByteCount OTStrLength(const char* str);
+extern void OTIdle(void);
+extern void OTDelay(UInt32 seconds);
+extern Boolean OTCanMakeSyncCall(void);
+extern Boolean OTIsAtInterruptLevel(void);
+extern Boolean OTCanLoadLibraries(void);
+extern void OTEnterInterrupt(void);
+extern void OTLeaveInterrupt(void);
+
+extern size_t OTStrLength(const char* str);
 extern void OTStrCopy(char* dest, const char* src);
 extern void OTStrCat(char* dest, const char* src);
 extern Boolean OTStrEqual(const char* src1, const char* src2);
@@ -463,9 +455,11 @@ extern UInt32 OTGetClockTimeInSecs(void);
 
 /* ---- Atomic operations ---- */
 
-extern Boolean OTAtomicSetBit(UInt8* bytePtr, OTByteCount bitNumber);
-extern Boolean OTAtomicClearBit(UInt8* bytePtr, OTByteCount bitNumber);
-extern Boolean OTAtomicTestBit(UInt8* bytePtr, OTByteCount bitNumber);
+extern Boolean OTAtomicSetBit(UInt8* bytePtr, size_t bitToSet);
+extern Boolean OTAtomicClearBit(UInt8* bytePtr, size_t bitToClear);
+extern Boolean OTAtomicTestBit(UInt8* bytePtr, size_t bitToTest);
+extern Boolean OTAcquireLock(OTLock* lockPtr);
+extern void OTClearLock(OTLock* lockPtr);
 extern Boolean OTCompareAndSwapPtr(void* oldValue, void* newValue, void** dest);
 extern Boolean OTCompareAndSwap32(UInt32 oldValue, UInt32 newValue, UInt32* dest);
 extern Boolean OTCompareAndSwap16(UInt32 oldValue, UInt32 newValue, UInt16* dest);
@@ -496,52 +490,66 @@ extern void DisposeOTListSearchUPP(OTListSearchUPP userUPP);
 extern Boolean InvokeOTListSearchUPP(const void* ref, OTLink* linkToCheck, OTListSearchUPP userUPP);
 
 extern void OTLIFOEnqueue(OTLIFO* list, OTLink* link);
+extern OTLink* OTLIFODequeue(OTLIFO* list);
 extern OTLink* OTLIFOStealList(OTLIFO* list);
 extern OTLink* OTReverseList(OTLink* theList);
-extern void OTEnqueue(void** listHead, void* object);
-extern void* OTDequeue(void** listHead, Boolean last);
+extern void OTEnqueue(void** listHead, void* object, size_t linkOffset);
+extern void* OTDequeue(void** listHead, size_t linkOffset);
 extern Boolean OTIsInList(OTList* list, OTLink* link);
-extern OTLink* OTFindLink(OTList* list, OTListSearchUPP proc, const void* ref);
+extern OTLink* OTFindLink(OTList* list, OTListSearchUPP proc, const void* refPtr);
+extern OTLink* OTFindAndRemoveLink(OTList* list, OTListSearchUPP proc, const void* refPtr);
+extern OTLink* OTGetIndexedLink(OTList* list, size_t index);
 extern Boolean OTRemoveLink(OTList* list, OTLink* link);
 extern OTLink* OTRemoveFirst(OTList* list);
 extern OTLink* OTRemoveLast(OTList* list);
+extern OTLink* OTGetFirst(OTList* list);
+extern OTLink* OTGetLast(OTList* list);
 extern void OTAddFirst(OTList* list, OTLink* link);
 extern void OTAddLast(OTList* list, OTLink* link);
 
 #define OTInitLink(link) ((link)->fNext = NULL)
 #define OTIsEmpty(list) ((list)->fHead == NULL)
-#define OTGetFirst(list) ((list)->fHead)
+#define OTGetLinkObject(link, struc, field) ((struc*) ((char*) (link) - offsetof(struc, field)))
 
 /* ---- Tasks ---- */
 
 extern long OTCreateDeferredTaskInContext(OTProcessUPP upp, void* arg, OTClientContextPtr clientContext);
 extern Boolean OTScheduleDeferredTask(long dtCookie);
 extern Boolean OTScheduleInterruptTask(long dtCookie);
-extern void OTDestroyDeferredTask(long dtCookie);
+extern OSStatus OTDestroyDeferredTask(long dtCookie);
 
-extern OTTimerTask OTCreateTimerTaskInContext(OTProcessUPP upp, void* arg, OTClientContextPtr clientContext);
-extern Boolean OTScheduleTimerTask(OTTimerTask timerTask, OTTimeout milliSeconds);
-extern Boolean OTCancelTimerTask(OTTimerTask timerTask);
-extern void OTDestroyTimerTask(OTTimerTask timerTask);
-
-extern OTSystemTask OTCreateSystemTaskInContext(OTProcessUPP upp, void* arg, OTClientContextPtr clientContext);
-extern Boolean OTScheduleSystemTask(OTSystemTask systemTask);
-extern Boolean OTCancelSystemTask(OTSystemTask systemTask);
-extern void OTDestroySystemTask(OTSystemTask systemTask);
+extern long OTCreateTimerTaskInContext(OTProcessUPP upp, void* arg, OTClientContextPtr clientContext);
+extern Boolean OTScheduleTimerTask(long timerTask, OTTimeout milliSeconds);
+extern Boolean OTCancelTimerTask(long timerTask);
+extern void OTDestroyTimerTask(long timerTask);
 
 #define OTCreateDeferredTask(upp, arg) OTCreateDeferredTaskInContext(upp, arg, NULL)
 #define OTCreateTimerTask(upp, arg) OTCreateTimerTaskInContext(upp, arg, NULL)
-#define OTCreateSystemTask(upp, arg) OTCreateSystemTaskInContext(upp, arg, NULL)
 
-/* ---- Ports ---- */
+/* ---- Ports: this implementation has none ---- */
+
+typedef struct OTPortRecord {
+	OTPortRef fRef;
+	UInt32 fPortFlags;
+	UInt32 fInfoFlags;
+	UInt32 fCapabilities;
+	size_t fNumChildPorts;
+	OTPortRef* fChildPorts;
+	char fPortName[36];
+	char fModuleName[32];
+	char fSlotID[8];
+	char fResourceInfo[32];
+	char fReserved[164];
+} OTPortRecord;
 
 enum {
-	kOTDevicePortMask = 0xFFFF,
-	kOTNoPortMask = 0
+	kOTInvalidPortRef = 0,
+	kOTNoDeviceType = 0,
+	kOTEthernetDevice = 10
 };
 
-extern Boolean OTGetIndexedPort(OTPortRef* portRef, OTItemCount index);
-extern OTDeviceType OTGetDeviceTypeFromPortRef(OTPortRef ref);
+extern Boolean OTGetIndexedPort(OTPortRecord* record, size_t index);
+extern UInt16 OTGetDeviceTypeFromPortRef(OTPortRef ref);
 
 #endif /* !__LP64__ */
 

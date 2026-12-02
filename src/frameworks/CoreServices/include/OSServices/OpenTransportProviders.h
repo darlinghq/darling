@@ -38,15 +38,13 @@ extern "C" {
 #define kTCPName "tcp"
 #define kUDPName "udp"
 #define kRawIPName "rawip"
-#define kIPName "ip"
 #define kDNRName "dnr"
-#define kTLIListenName "tilisten"
 
 /* ---- Internet types ---- */
 
 typedef UInt16 InetPort;
 typedef UInt32 InetHost;
-typedef char InetDomainName[256];
+typedef char InetDomainName[255];
 #ifndef AF_INET
 #define AF_INET 2
 #endif
@@ -58,10 +56,12 @@ typedef void* InetSvcRef;
 typedef void* ATSvcRef;
 
 enum {
+	kOTAnyInetAddress = 0,
 	kMaxHostAddrs = 10,
 	kMaxSysStringLen = 32,
-	kMaxInetAddrs = 10,
-	kDefaultInetInterface = -1
+	kMaxHostNameLen = 255,
+	kDefaultInetInterface = -1,
+	kInetInterfaceInfoVersion = 2
 };
 
 /* Internet option levels */
@@ -71,30 +71,70 @@ enum {
 	INET_UDP = 0x11
 };
 
-/* IP options */
+/* The option names below replace BSD macros of the same names that <netinet/in.h>
+   and <netinet/tcp.h> define with other values: use one family or the other. */
+#undef IP_OPTIONS
+#undef IP_TOS
+#undef IP_TTL
+#undef IP_REUSEADDR
+#undef IP_DONTROUTE
+#undef IP_BROADCAST
+#undef IP_HDRINCL
+#undef IP_RCVOPTS
+#undef IP_RCVDSTADDR
+#undef IP_MULTICAST_IF
+#undef IP_MULTICAST_TTL
+#undef IP_MULTICAST_LOOP
+#undef IP_ADD_MEMBERSHIP
+#undef IP_DROP_MEMBERSHIP
+#undef TCP_NODELAY
+#undef TCP_MAXSEG
+#undef TCP_KEEPALIVE
+#define IP_OPTIONS 0x01
+#define IP_TOS 0x02
+#define IP_TTL 0x03
+#define IP_REUSEADDR 0x04
+#define IP_DONTROUTE 0x10
+#define IP_BROADCAST 0x20
+#define IP_HDRINCL 0x1002
+#define IP_RCVOPTS 0x1005
+#define IP_RCVDSTADDR 0x1007
+#define IP_MULTICAST_IF 0x1010
+#define IP_MULTICAST_TTL 0x1011
+#define IP_MULTICAST_LOOP 0x1012
+#define IP_ADD_MEMBERSHIP 0x1013
+#define IP_DROP_MEMBERSHIP 0x1014
+#define IP_BROADCAST_IF 0x1015
+#define IP_RCVIFADDR 0x1016
+#define TCP_NODELAY 0x01
+#define TCP_MAXSEG 0x02
+#define TCP_NOTIFY_THRESHOLD 0x10
+#define TCP_ABORT_THRESHOLD 0x11
+#define TCP_CONN_NOTIFY_THRESHOLD 0x12
+#define TCP_CONN_ABORT_THRESHOLD 0x13
+#define TCP_OOBINLINE 0x14
+#define TCP_URGENT_PTR_TYPE 0x15
+#define TCP_KEEPALIVE OPT_KEEPALIVE
+#define UDP_CHECKSUM OPT_CHECKSUM
+#define UDP_RX_ICMP 0x2
+#define SET_TOS(prec, tos) (((0x7 & (prec)) << 5) | (0x1c & (tos)))
+
 enum {
-	kIP_OPTIONS = 0x01,
-	kIP_TOS = 0x02,
-	kIP_TTL = 0x03,
-	kIP_REUSEADDR = 0x04,
-	kIP_DONTROUTE = 0x10,
-	kIP_BROADCAST = 0x20,
-	kIP_REUSEPORT = 0x0200,
-	kIP_HDRINCL = 0x1002,
-	kIP_RCVOPTS = 0x1005,
-	kIP_RCVDSTADDR = 0x1007,
-	kIP_MULTICAST_IF = 0x1010,
-	kIP_MULTICAST_TTL = 0x1011,
-	kIP_MULTICAST_LOOP = 0x1012,
-	kIP_ADD_MEMBERSHIP = 0x1013,
-	kIP_DROP_MEMBERSHIP = 0x1014
+	T_ROUTINE = 0,
+	T_PRIORITY = 1,
+	T_IMMEDIATE = 2,
+	T_FLASH = 3,
+	T_OVERRIDEFLASH = 4,
+	T_CRITIC_ECP = 5,
+	T_INETCONTROL = 6,
+	T_NETCONTROL = 7
 };
 
-/* TCP options */
 enum {
-	kTCP_NODELAY = 0x01,
-	kTCP_MAXSEG = 0x02,
-	kTCP_KEEPALIVE = OPT_KEEPALIVE
+	T_NOTOS = 0x0,
+	T_LDELAY = (1 << 4),
+	T_HITHRPT = (1 << 3),
+	T_HIREL = (1 << 2)
 };
 
 typedef struct InetAddress {
@@ -122,7 +162,7 @@ typedef struct InetInterfaceInfo {
 	UInt8* fReservedPtrs[2];
 	InetDomainName fDomainName;
 	UInt32 fIPSecondaryCount;
-	UInt8 fReserved[252];
+	UInt8 fReserved[256];
 } InetInterfaceInfo;
 
 typedef struct InetHostInfo {
@@ -147,7 +187,7 @@ typedef struct DNSQueryInfo {
 	InetDomainName name;
 	UInt16 responseType;
 	UInt16 resourceLen;
-	char resourceData[1];
+	char resourceData[4];
 } DNSQueryInfo;
 
 typedef struct TIPAddMulticast {
@@ -157,23 +197,23 @@ typedef struct TIPAddMulticast {
 
 /* DNR event codes */
 enum {
-	T_DNRSTRINGTOADDRCOMPLETE = kPRIVATEEVENT + 0x0020,
-	T_DNRADDRTONAMECOMPLETE = kPRIVATEEVENT + 0x0021,
-	T_DNRSYSINFOCOMPLETE = kPRIVATEEVENT + 0x0022,
-	T_DNRMAILEXCHANGECOMPLETE = kPRIVATEEVENT + 0x0023,
-	T_DNRQUERYCOMPLETE = kPRIVATEEVENT + 0x0024
+	T_DNRSTRINGTOADDRCOMPLETE = 0x10000001,
+	T_DNRADDRTONAMECOMPLETE = 0x10000002,
+	T_DNRSYSINFOCOMPLETE = 0x10000003,
+	T_DNRMAILEXCHANGECOMPLETE = 0x10000004,
+	T_DNRQUERYCOMPLETE = 0x10000005
 };
 
 #pragma pack(pop)
 
 /* ---- Internet address helpers ---- */
 
-extern OTByteCount OTInitInetAddress(InetAddress* addr, InetPort port, InetHost host);
-extern OTByteCount OTInitDNSAddress(DNSAddress* addr, char* str);
+extern void OTInitInetAddress(InetAddress* addr, InetPort port, InetHost host);
+extern size_t OTInitDNSAddress(DNSAddress* addr, char* str);
 extern OSStatus OTInetStringToHost(char* str, InetHost* host);
 extern void OTInetHostToString(InetHost host, char* str);
 extern OSStatus OTInetGetInterfaceInfo(InetInterfaceInfo* info, SInt32 val);
-extern OSStatus OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val);
+extern void OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 index);
 
 /* ---- Internet services (the DNR) ---- */
 
@@ -184,25 +224,26 @@ extern OSStatus OTAsyncOpenInternetServicesInContext(OTConfigurationRef cfig, OT
 #define OTAsyncOpenInternetServices(cfig, oflag, upp, contextPtr) OTAsyncOpenInternetServicesInContext(cfig, oflag, upp, contextPtr, NULL)
 
 extern OSStatus OTInetStringToAddress(InetSvcRef ref, char* name, InetHostInfo* hinfo);
-extern OSStatus OTInetAddressToName(InetSvcRef ref, InetHost addr, char* name);
+extern OSStatus OTInetAddressToName(InetSvcRef ref, InetHost addr, InetDomainName name);
 extern OSStatus OTInetSysInfo(InetSvcRef ref, char* name, InetSysInfo* sysinfo);
 extern OSStatus OTInetMailExchange(InetSvcRef ref, char* name, UInt16* num, InetMailExchange* mx);
-extern OSStatus OTInetQuery(InetSvcRef ref, char* name, UInt16 qClass, UInt16 qType, char* buf, OTByteCount buflen, void** argv, OTByteCount argvlen, OTFlags flags);
+extern OSStatus OTInetQuery(InetSvcRef ref, char* name, UInt16 qClass, UInt16 qType, char* buf, size_t buflen, void** argv, size_t argvlen, OTFlags flags);
 
 /* ---- AppleTalk services (not available: no AppleTalk port exists) ---- */
 
-typedef struct ATSvcInfo {
-	UInt16 fNetwork;
-	UInt8 fNodeID;
-	UInt8 fReserved;
-} ATSvcInfo;
+enum {
+	T_GETMYZONECOMPLETE = 0x23010001,
+	T_GETLOCALZONESCOMPLETE = 0x23010002,
+	T_GETZONELISTCOMPLETE = 0x23010003,
+	T_GETATALKINFOCOMPLETE = 0x23010004
+};
 
 extern ATSvcRef OTOpenAppleTalkServicesInContext(OTConfigurationRef cfig, OTOpenFlags oflag, OSStatus* err, OTClientContextPtr clientContext);
 extern OSStatus OTAsyncOpenAppleTalkServicesInContext(OTConfigurationRef cfig, OTOpenFlags oflag, OTNotifyUPP proc, void* contextPtr, OTClientContextPtr clientContext);
 
 #define OTOpenAppleTalkServices(cfig, oflag, err) OTOpenAppleTalkServicesInContext(cfig, oflag, err, NULL)
 
-extern OSStatus OTATalkGetInfo(ATSvcRef ref, ATSvcInfo* info);
+extern OSStatus OTATalkGetInfo(ATSvcRef ref, TNetbuf* info);
 extern OSStatus OTATalkGetMyZone(ATSvcRef ref, TNetbuf* zone);
 extern OSStatus OTATalkGetLocalZones(ATSvcRef ref, TNetbuf* zones);
 extern OSStatus OTATalkGetZoneList(ATSvcRef ref, TNetbuf* zones);

@@ -38,7 +38,6 @@ extern "C" {
 #define kATPName "atp"
 #define kADSPName "adsp"
 #define kNBPName "nbp"
-#define kASPName "asp"
 #define kPAPName "pap"
 #define kZIPName "zip"
 
@@ -53,8 +52,13 @@ enum {
 	kNBPMaxNameLength = 32,
 	kNBPMaxTypeLength = 32,
 	kNBPMaxZoneLength = 32,
-	kNBPSlotLen = 3,
-	kNBPEntityBufferSize = kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + kNBPSlotLen
+	kNBPSlushLength = 9,
+	kNBPMaxEntityLength = (kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + 3),
+	kNBPEntityBufferSize = (kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + kNBPSlushLength),
+	kNBPWildCard = 0x3D,
+	kNBPImbeddedWildCard = 0xC5,
+	kNBPDefaultZone = 0x2A,
+	kZIPMaxZoneLength = kNBPMaxZoneLength
 };
 
 typedef struct DDPAddress {
@@ -65,10 +69,6 @@ typedef struct DDPAddress {
 	UInt8 fDDPType;
 	UInt8 fPad;
 } DDPAddress;
-
-typedef struct NBPEntity {
-	UInt8 fEntity[kNBPEntityBufferSize];
-} NBPEntity;
 
 typedef struct NBPAddress {
 	OTAddressType fAddressType;
@@ -87,8 +87,8 @@ typedef struct DDPNBPAddress {
 
 #pragma pack(pop)
 
-extern OTByteCount OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type);
-extern OTByteCount OTInitNBPAddress(NBPAddress* addr, const char* str);
+extern size_t OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type);
+extern size_t OTInitNBPAddress(NBPAddress* addr, const char* str);
 
 #endif /* !__LP64__ */
 

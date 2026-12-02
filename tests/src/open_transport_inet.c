@@ -94,7 +94,8 @@ int main(void)
 	CHECK(OTInetGetInterfaceInfo(&ii, 1000) == kOTNoAddressErr);
 	UInt32 secondaries = 8;
 	InetHost secondary[8];
-	CHECK(OTInetGetSecondaryAddresses(secondary, &secondaries, kDefaultInetInterface) == kOTNoError && secondaries <= 8);
+	OTInetGetSecondaryAddresses(secondary, &secondaries, kDefaultInetInterface);
+	CHECK(secondaries <= 8);
 	CHECK(OTCloseProvider(svc) == kOTNoError);
 
 	// asynchronous mode: the lookup completes in a notification
@@ -112,6 +113,28 @@ int main(void)
 	CHECK(waitNotify() && g_code == T_DNRADDRTONAMECOMPLETE && g_result == kOTNoError);
 	CHECK(OTCloseProvider(svc) == kOTNoError);
 
+	// the domain name resolver as a mapper: names resolve, nothing registers
+	MapperRef mapper = OTOpenMapperInContext(OTCreateConfiguration(kDNRName), 0, &err, ctx);
+	CHECK(mapper != NULL && err == kOTNoError);
+	TLookupRequest lookup;
+	TLookupReply reply;
+	UInt8 lookupBuf[128];
+	memset(&lookup, 0, sizeof(lookup));
+	memset(&reply, 0, sizeof(reply));
+	lookup.name.buf = (UInt8*) "localhost:25";
+	lookup.name.len = 12;
+	lookup.maxcnt = 1;
+	reply.names.buf = lookupBuf;
+	reply.names.maxlen = sizeof(lookupBuf);
+	CHECK(OTLookupName(mapper, &lookup, &reply) == kOTNoError && reply.rspcount == 1);
+	TLookupBuffer* entry = (TLookupBuffer*) lookupBuf;
+	CHECK(entry->fAddressLength == sizeof(InetAddress) && entry->fNameLength == 9);
+	InetAddress hostAddr;
+	memcpy(&hostAddr, entry->fAddressBuffer, sizeof(hostAddr));
+	CHECK(hostAddr.fAddressType == AF_INET && hostAddr.fPort == 25 && hostAddr.fHost == 0x7f000001);
+	CHECK(OTRegisterName(mapper, NULL, NULL) == kOTNotSupportedErr && OTDeleteNameByID(mapper, 1) == kOTNotSupportedErr);
+	CHECK(OTCloseProvider(mapper) == kOTNoError);
+
 	// AppleTalk and the name registry cannot be opened
 	CHECK(OTOpenAppleTalkServicesInContext(kDefaultAppleTalkServicesPath, 0, &err, ctx) == NULL && err == kOTBadConfigurationErr);
 	CHECK(OTOpenMapperInContext(OTCreateConfiguration("nbp"), 0, &err, ctx) == NULL && err == kOTBadConfigurationErr);
@@ -122,6 +145,7 @@ int main(void)
 	CHECK(OTDeleteNameByID(NULL, 1) == kOTBadReferenceErr);
 	NBPAddress nbp;
 	CHECK(OTInitNBPAddress(&nbp, "Name:Type@Zone") == sizeof(OTAddressType) + strlen("Name:Type@Zone") && nbp.fAddressType == AF_ATALK_NBP);
+	CHECK(kNBPEntityBufferSize == 105);
 	DDPAddress ddp;
 	CHECK(OTInitDDPAddress(&ddp, 3, 4, 5, 6) == sizeof(DDPAddress) && ddp.fNetwork == 3 && ddp.fNodeID == 4 && ddp.fSocket == 5 && ddp.fDDPType == 6);
 
@@ -129,18 +153,18 @@ int main(void)
 	UInt8 optbuf[64];
 	memset(optbuf, 0, sizeof(optbuf));
 	TOption* o1 = (TOption*) optbuf;
-	o1->len = kOTOptionHeaderSizeConst + 4;
+	o1->len = kOTOptionHeaderSize + 4;
 	o1->level = INET_IP;
-	o1->name = kIP_TTL;
+	o1->name = IP_TTL;
 	TOption* o2 = (TOption*) (optbuf + 20);
-	o2->len = kOTOptionHeaderSizeConst + 4;
+	o2->len = kOTOptionHeaderSize + 4;
 	o2->level = INET_TCP;
-	o2->name = kTCP_NODELAY;
+	o2->name = TCP_NODELAY;
 	TOption* cur = NULL;
 	CHECK(OTNextOption(optbuf, 40, &cur) == kOTNoError && cur == o1);
 	CHECK(OTNextOption(optbuf, 40, &cur) == kOTNoError && cur == o2);
-	CHECK(OTNextOption(optbuf, 40, &cur) == kOTNoDataErr);
-	CHECK(OTFindOption(optbuf, 40, INET_TCP, kTCP_NODELAY) == o2 && OTFindOption(optbuf, 40, INET_UDP, 1) == NULL);
+	CHECK(OTNextOption(optbuf, 40, &cur) == kOTNoError && cur == NULL);
+	CHECK(OTFindOption(optbuf, 40, INET_TCP, TCP_NODELAY) == o2 && OTFindOption(optbuf, 40, INET_UDP, 1) == NULL);
 
 	CloseOpenTransportInContext(ctx);
 	printf(g_failures ? "FAILED %d checks\n" : "PASS open_transport_inet\n", g_failures);

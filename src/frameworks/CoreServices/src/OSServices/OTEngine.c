@@ -376,8 +376,9 @@ void OTSetDisconnect(OTProv* p, int err)
 	if (p->discPending)
 		return;
 	p->discPending = 1;
-	p->discReason = OTErrnoToError(err);
-	OTPostEvent(p, T_DISCONNECT, 0, NULL);
+	p->discReason = err;
+	// the cookie is the connect request that was rejected, or NULL for a connection that was torn down
+	OTPostEvent(p, T_DISCONNECT, 0, p->state == T_OUTCON ? p->connectCookie : NULL);
 }
 
 static void handleEndpoint(OTProv* p, short revents)
@@ -431,7 +432,7 @@ static void handleEndpoint(OTProv* p, short revents)
 				{
 					p->connectDone = 1;
 					p->connecting = 0;
-					OTPostEvent(p, T_CONNECT, 0, NULL);
+					OTPostEvent(p, T_CONNECT, 0, p->connectCookie);
 				}
 				else
 				{

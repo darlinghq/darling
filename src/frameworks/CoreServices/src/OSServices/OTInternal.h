@@ -35,11 +35,13 @@ enum { OT_PROTO_TCP = 1, OT_PROTO_UDP };
 #define OT_PROV_MAGIC 0x4f545052u
 #define OT_CONFIG_MAGIC 0x4f544346u
 
+#define kOTOptionHeaderSizeConst 16
+
 struct OTConfiguration {
 	uint32_t magic;
 	int kind;
 	int proto;
-	int listen;
+	int dnr;
 };
 
 struct OTClientContext {
@@ -78,6 +80,7 @@ typedef struct OTProv {
 	OTQLen qlen;
 	struct sockaddr_in local;
 	struct sockaddr_in peer;
+	void* connectCookie;
 	int connecting;
 	int connectDone;
 	int armedData;

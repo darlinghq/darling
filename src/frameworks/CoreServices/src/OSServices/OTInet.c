@@ -37,16 +37,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #if !defined(__LP64__)
 
-OTByteCount OTInitInetAddress(InetAddress* addr, InetPort port, InetHost host)
+void OTInitInetAddress(InetAddress* addr, InetPort port, InetHost host)
 {
 	memset(addr, 0, sizeof(*addr));
 	addr->fAddressType = AF_INET;
 	addr->fPort = port;
 	addr->fHost = host;
-	return sizeof(InetAddress);
 }
 
-OTByteCount OTInitDNSAddress(DNSAddress* addr, char* str)
+size_t OTInitDNSAddress(DNSAddress* addr, char* str)
 {
 	addr->fAddressType = AF_DNS;
 	size_t l = strlen(str);
@@ -54,7 +53,7 @@ OTByteCount OTInitDNSAddress(DNSAddress* addr, char* str)
 		l = sizeof(InetDomainName) - 1;
 	memcpy(addr->fName, str, l);
 	addr->fName[l] = 0;
-	return (OTByteCount) (sizeof(OTAddressType) + l + 1);
+	return sizeof(OTAddressType) + l + 1;
 }
 
 // QUIRK: only a dotted quad is accepted: exactly four decimal fields of 0 to 255 (leading zeros are
@@ -178,7 +177,7 @@ OSStatus OTInetGetInterfaceInfo(InetInterfaceInfo* info, SInt32 val)
 	info->fAddress = ntohl(e->addr.s_addr);
 	info->fNetmask = ntohl(e->mask.s_addr);
 	info->fBroadcastAddr = ntohl(e->bcast.s_addr);
-	info->fVersion = 2;
+	info->fVersion = kInetInterfaceInfoVersion;
 	info->fIfMTU = e->mtu;
 	if (e->hasHw)
 	{
@@ -200,13 +199,17 @@ OSStatus OTInetGetInterfaceInfo(InetInterfaceInfo* info, SInt32 val)
 	return kOTNoError;
 }
 
-OSStatus OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
+void OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
 {
 	IfEntry list[32];
 	int n = orderedInterfaces(list, 32);
 	int index = val == kDefaultInetInterface ? 0 : val;
 	if (index < 0 || index >= n)
-		return kOTNoAddressErr;
+	{
+		if (count)
+			*count = 0;
+		return;
+	}
 	UInt32 found = 0;
 	for (int i = 0; i < n; i++)
 	{
@@ -219,7 +222,6 @@ OSStatus OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
 	}
 	if (count)
 		*count = found;
-	return kOTNoError;
 }
 
 /* ---- Name resolution ---- */
@@ -349,7 +351,7 @@ OSStatus OTInetStringToAddress(InetSvcRef ref, char* name, InetHostInfo* hinfo)
 	return startDNR(p, r);
 }
 
-OSStatus OTInetAddressToName(InetSvcRef ref, InetHost addr, char* name)
+OSStatus OTInetAddressToName(InetSvcRef ref, InetHost addr, InetDomainName name)
 {
 	OTProv* p = lockInet(ref);
 	if (!p)
@@ -407,7 +409,7 @@ OSStatus OTInetMailExchange(InetSvcRef ref, char* name, UInt16* num, InetMailExc
 	return kOTNotSupportedErr;
 }
 
-OSStatus OTInetQuery(InetSvcRef ref, char* name, UInt16 qClass, UInt16 qType, char* buf, OTByteCount buflen, void** argv, OTByteCount argvlen, OTFlags flags)
+OSStatus OTInetQuery(InetSvcRef ref, char* name, UInt16 qClass, UInt16 qType, char* buf, size_t buflen, void** argv, size_t argvlen, OTFlags flags)
 {
 	(void) name; (void) qClass; (void) qType; (void) buf; (void) buflen; (void) argv; (void) argvlen; (void) flags;
 	OTProv* p = lockInet(ref);
@@ -451,12 +453,12 @@ OSStatus OTAsyncOpenAppleTalkServicesInContext(OTConfigurationRef cfig, OTOpenFl
 	return OTAsyncOpenAny(cfig, oflag, NULL, proc, contextPtr, OT_KIND_ATALK);
 }
 
-OSStatus OTATalkGetInfo(ATSvcRef ref, ATSvcInfo* info) { (void) info; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
+OSStatus OTATalkGetInfo(ATSvcRef ref, TNetbuf* info) { (void) info; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
 OSStatus OTATalkGetMyZone(ATSvcRef ref, TNetbuf* zone) { (void) zone; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
 OSStatus OTATalkGetLocalZones(ATSvcRef ref, TNetbuf* zones) { (void) zones; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
 OSStatus OTATalkGetZoneList(ATSvcRef ref, TNetbuf* zones) { (void) zones; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
 
-OTByteCount OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type)
+size_t OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type)
 {
 	memset(addr, 0, sizeof(*addr));
 	addr->fAddressType = AF_ATALK_DDP;
@@ -467,7 +469,7 @@ OTByteCount OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 soc
 	return sizeof(DDPAddress);
 }
 
-OTByteCount OTInitNBPAddress(NBPAddress* addr, const char* str)
+size_t OTInitNBPAddress(NBPAddress* addr, const char* str)
 {
 	memset(addr, 0, sizeof(*addr));
 	addr->fAddressType = AF_ATALK_NBP;
@@ -475,33 +477,106 @@ OTByteCount OTInitNBPAddress(NBPAddress* addr, const char* str)
 	if (l > sizeof(addr->fNBPNameBuffer))
 		l = sizeof(addr->fNBPNameBuffer);
 	memcpy(addr->fNBPNameBuffer, str, l);
-	return (OTByteCount) (sizeof(OTAddressType) + l);
+	return sizeof(OTAddressType) + l;
 }
 
-/* ---- Mappers: the name registry is the AppleTalk NBP, so there is none ---- */
+/* ---- Mappers: the domain name resolver is the only one; there is no name registry ---- */
 
+static OTProv* lockMapper(MapperRef ref)
+{
+	pthread_mutex_lock(&gOTLock);
+	OTProv* p = OTFindProvider(ref);
+	if (!p || p->kind != OT_KIND_MAPPER)
+	{
+		pthread_mutex_unlock(&gOTLock);
+		return NULL;
+	}
+	return p;
+}
+
+// The TCP/IP mapper does not register names (Open Transport Reference, TCP/IP Services)
 OSStatus OTRegisterName(MapperRef ref, TRegisterRequest* req, TRegisterReply* reply)
 {
 	(void) req; (void) reply;
-	return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr;
+	OTProv* p = lockMapper(ref);
+	if (!p)
+		return kOTBadReferenceErr;
+	pthread_mutex_unlock(&gOTLock);
+	return kOTNotSupportedErr;
 }
 
 OSStatus OTDeleteName(MapperRef ref, TNetbuf* name)
 {
 	(void) name;
-	return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr;
+	OTProv* p = lockMapper(ref);
+	if (!p)
+		return kOTBadReferenceErr;
+	pthread_mutex_unlock(&gOTLock);
+	return kOTNotSupportedErr;
 }
 
 OSStatus OTDeleteNameByID(MapperRef ref, OTNameID nameID)
 {
 	(void) nameID;
-	return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr;
+	OTProv* p = lockMapper(ref);
+	if (!p)
+		return kOTBadReferenceErr;
+	pthread_mutex_unlock(&gOTLock);
+	return kOTNotSupportedErr;
 }
 
+// Resolves "host" or "host:port" to one InetAddress, returned as a TLookupBuffer entry followed by the name.
 OSStatus OTLookupName(MapperRef ref, TLookupRequest* req, TLookupReply* reply)
 {
-	(void) req; (void) reply;
-	return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr;
+	OTProv* p = lockMapper(ref);
+	if (!p)
+		return kOTBadReferenceErr;
+	int async = p->async;
+	pthread_mutex_unlock(&gOTLock);
+	if (!req || !reply || !req->name.buf || req->name.len == 0 || req->name.len > 300 || !reply->names.buf)
+		return kOTBadNameErr;
+	char name[304];
+	memcpy(name, req->name.buf, req->name.len);
+	name[req->name.len] = 0;
+	unsigned port = 0;
+	char* colon = strrchr(name, ':');
+	if (colon)
+	{
+		port = (unsigned) strtoul(colon + 1, NULL, 10);
+		*colon = 0;
+	}
+	struct in_addr addr[1];
+	int count = 0;
+	OSStatus e = OTResolveName(name, addr, 1, &count, NULL, 0);
+	size_t nameLen = strlen(name);
+	size_t need = 4 + sizeof(InetAddress) + nameLen;
+	if (e == kOTNoError && reply->names.maxlen < need)
+		e = kOTBufferOverflowErr;
+	if (e == kOTNoError)
+	{
+		UInt8* b = reply->names.buf;
+		InetAddress ia;
+		OTInitInetAddress(&ia, (InetPort) port, ntohl(addr[0].s_addr));
+		UInt16 alen = sizeof(ia), nlen = (UInt16) nameLen;
+		memcpy(b, &alen, 2);
+		memcpy(b + 2, &nlen, 2);
+		memcpy(b + 4, &ia, sizeof(ia));
+		memcpy(b + 4 + sizeof(ia), name, nameLen);
+		reply->names.len = (UInt32) need;
+		reply->rspcount = 1;
+	}
+	else
+		reply->rspcount = 0;
+	if (async)
+	{
+		pthread_mutex_lock(&gOTLock);
+		OTProv* q = OTFindProvider(ref);
+		if (q)
+			OTPostEvent(q, T_LKUPNAMECOMPLETE, e, reply);
+		pthread_mutex_unlock(&gOTLock);
+		return kOTNoError;
+	}
+	return e;
 }
 
 #endif
