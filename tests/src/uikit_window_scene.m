@@ -38,6 +38,18 @@ int main(void)
         // A window that is not key is not the scene's keyWindow.
         CHECK(!first.keyWindow);
         CHECK(scene.keyWindow == nil);
+        // A window made key and visible is its scene's keyWindow, and stops being it when another takes over.
+        UIWindow *keyed = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 120, 80)];
+        keyed.windowScene = scene;
+        UIWindow *later = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 120, 80)];
+        later.windowScene = scene;
+        [keyed makeKeyAndVisible];
+        CHECK(keyed.keyWindow && scene.keyWindow == keyed);
+        CHECK(!later.keyWindow);
+        [later makeKeyAndVisible];
+        CHECK(later.keyWindow && scene.keyWindow == later && !keyed.keyWindow);
+        CHECK(scene.windows.count == 2);
+
         puts("PASS UIKit UIWindowScene");
     }
     return 0;
