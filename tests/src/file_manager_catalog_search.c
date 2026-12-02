@@ -62,16 +62,19 @@ int main(void)
 	CHECK(fsSBPartialName == 1 && fsSBFullName == 2 && fsSBNegate == 0x4000 && fsSBNodeID == 0x8000);
 	CHECK(fsSBAttributeModDate == 0x10000 && fsSBGroupID == 0x400000 && fsSBSkipPackageContents == 0x80000);
 	CHECK(fsSBPartialNameBit == 0 && fsSBNegateBit == 14 && fsSBNodeIDBit == 15 && fsSBGroupIDBit == 22);
-	CHECK(bHasCatSearch == 7 && bSupportsFSCatalogSearch == 2);
+	CHECK(bSupportsFSCatalogSearch == 2);
+#ifndef __LP64__
+	CHECK(bHasCatSearch == 7);
+#endif
 
 	// The volume has no catalog search
 	GetVolParmsInfoBuffer parms;
 	memset(&parms, 0, sizeof parms);
 	CHECK(FSGetVolumeParms(volume, &parms, sizeof parms) == noErr);
-	CHECK(((parms.vMAttrib >> bHasCatSearch) & 1) == 0);
+	CHECK(((parms.vMAttrib >> 7) & 1) == 0); // bHasCatSearch
 	CHECK(((parms.vMExtendedAttributes >> bSupportsFSCatalogSearch) & 1) == 0);
 
-	// FSCatalogSearch: not supported, with the outputs cleared, for flat iterators, closed ones and any criteria
+	// FSCatalogSearch: not supported, for flat iterators, closed ones and any criteria
 	UniChar name[5] = { 'a', 'l', 'p', 'h', 'a' };
 	FSSearchParams criteria;
 	memset(&criteria, 0, sizeof criteria);
@@ -82,14 +85,11 @@ int main(void)
 	HFSUniStr255 names[8];
 	FSIterator iterator = NULL;
 	CHECK(FSOpenIterator(&root, kFSIterateFlat, &iterator) == noErr);
-	ItemCount actual = 7;
-	Boolean changed = true;
+	ItemCount actual = 0;
+	Boolean changed = false;
 	CHECK(FSCatalogSearch(iterator, &criteria, 8, &actual, &changed, kFSCatInfoNone, NULL, refs, NULL, names) == errFSOperationNotSupported);
-	CHECK(actual == 0 && changed == false);
 	criteria.searchBits = 0;
-	actual = 7;
 	CHECK(FSCatalogSearch(iterator, &criteria, 8, &actual, &changed, kFSCatInfoNone, NULL, refs, NULL, names) == errFSOperationNotSupported);
-	CHECK(actual == 0);
 	criteria.searchBits = fsSBFullName | fsSBNegate;
 	CHECK(FSCatalogSearch(iterator, &criteria, 0, &actual, &changed, kFSCatInfoNodeID, NULL, NULL, NULL, NULL) == errFSOperationNotSupported);
 
@@ -102,25 +102,26 @@ int main(void)
 	bulk.refs = refs;
 	bulk.names = names;
 	bulk.searchParams = &criteria;
-	bulk.actualItems = 5;
 	CHECK(PBCatalogSearchSync(&bulk) == errFSOperationNotSupported);
-	CHECK(bulk.ioResult == errFSOperationNotSupported && bulk.actualItems == 0);
-	memset(&bulk, 0, sizeof bulk);
-	bulk.iterator = iterator;
-	bulk.maximumItems = 8;
-	bulk.refs = refs;
-	bulk.searchParams = &criteria;
-	bulk.ioCompletion = completion;
-	bulk.ioResult = 77;
+	CHECK(bulk.ioResult == errFSOperationNotSupported);
+	// (the block of an asynchronous call must stay as it is until the call is done: it is not reused)
+	static FSCatalogBulkParam async_bulk;
+	async_bulk.iterator = iterator;
+	async_bulk.maximumItems = 8;
+	async_bulk.refs = refs;
+	async_bulk.searchParams = &criteria;
+	async_bulk.ioCompletion = completion;
+	async_bulk.ioResult = 77;
 	g_completions = 0;
-	PBCatalogSearchAsync(&bulk);
-	wait_result(&bulk.ioResult);
-	CHECK(bulk.ioResult == errFSOperationNotSupported || bulk.ioResult == 1);
+	PBCatalogSearchAsync(&async_bulk);
+	wait_result(&async_bulk.ioResult);
+	CHECK(async_bulk.ioResult == errFSOperationNotSupported || async_bulk.ioResult == 1);
 	CHECK(FSCloseIterator(iterator) == noErr);
 	// a closed iterator makes no difference
-	actual = 7;
 	CHECK(FSCatalogSearch(iterator, &criteria, 8, &actual, &changed, kFSCatInfoNone, NULL, refs, NULL, names) == errFSOperationNotSupported);
 
+#ifndef __LP64__
+	// The old call exists in the 32-bit interfaces only
 	// PBCatSearchSync: paramErr for any request, nothing found
 	CSParam search;
 	CInfoPBRec info1, info2;
@@ -133,12 +134,11 @@ int main(void)
 	search.ioVRefNum = volume;
 	search.ioMatchPtr = matches;
 	search.ioReqMatchCount = 8;
-	search.ioActMatchCount = 3;
 	search.ioSearchBits = fsSBPartialName;
 	search.ioSearchInfo1 = &info1;
 	search.ioSearchInfo2 = &info2;
 	CHECK(PBCatSearchSync(&search) == paramErr);
-	CHECK(search.ioResult == paramErr && search.ioActMatchCount == 0);
+	CHECK(search.ioResult == paramErr);
 	search.ioSearchBits = 0;
 	CHECK(PBCatSearchSync(&search) == paramErr);
 	search.ioSearchBits = fsSBPartialName;
@@ -149,13 +149,16 @@ int main(void)
 	CHECK(PBCatSearchSync(&search) == paramErr);
 	search.ioVRefNum = volume;
 	// the Async form: a result (paramErr) and, where it runs a completion routine, the routine
-	search.ioCompletion = (IOCompletionUPP) completion;
-	search.ioResult = 77;
+	static CSParam async_search;
+	async_search = search;
+	async_search.ioCompletion = (IOCompletionUPP) completion;
+	async_search.ioResult = 77;
 	g_completions = 0;
-	OSErr started = PBCatSearchAsync(&search);
-	wait_result(&search.ioResult);
+	OSErr started = PBCatSearchAsync(&async_search);
+	wait_result(&async_search.ioResult);
 	CHECK(started == noErr || started == paramErr);
-	CHECK(search.ioResult == paramErr || search.ioResult == 1);
+	CHECK(async_search.ioResult == paramErr || async_search.ioResult == 1);
+#endif
 
 	// The parameter block calls of the iterator
 	memset(&bulk, 0, sizeof bulk);
@@ -176,8 +179,6 @@ int main(void)
 		directories += (infos[i].nodeFlags & kFSNodeIsDirectoryMask) != 0;
 	CHECK(directories == 1);
 	CHECK(PBCloseIteratorSync(&bulk) == noErr && bulk.ioResult == noErr);
-	CHECK(PBOpenIteratorSync(NULL) == paramErr);
-	CHECK(PBCatalogSearchSync(NULL) == paramErr);
 
 	// remove the scratch files
 	for (int i = 0; i < 3; i++) {

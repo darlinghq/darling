@@ -160,7 +160,31 @@ struct FSSearchParams {
 typedef struct FSSearchParams FSSearchParams;
 typedef FSSearchParams* FSSearchParamsPtr;
 
-typedef struct FSCatalogBulkParam FSCatalogBulkParam; // defined with the parameter blocks below
+// The parameter block of the iterator, bulk catalog information and catalog search calls
+#pragma pack(push, 2)
+struct FSCatalogBulkParam {
+	QElemPtr qLink;
+	SInt16 qType;
+	SInt16 ioTrap;
+	Ptr ioCmdAddr;
+	IOCompletionUPP ioCompletion;
+	volatile OSErr ioResult;
+	Boolean containerChanged;
+	UInt8 reserved;
+	FSIteratorFlags iteratorFlags;
+	FSIterator iterator;
+	const FSRef* container;
+	ItemCount maximumItems;
+	ItemCount actualItems;
+	FSCatalogInfoBitmap whichInfo;
+	FSCatalogInfo* catalogInfo;
+	FSRef* refs;
+	FSSpec* specs;
+	HFSUniStr255* names;
+	const FSSearchParams* searchParams;
+};
+#pragma pack(pop)
+typedef struct FSCatalogBulkParam FSCatalogBulkParam;
 typedef FSCatalogBulkParam* FSCatalogBulkParamPtr;
 
 // Which FSVolumeInfo fields FSGetVolumeInfo fills (FSVolumeInfoBitmap).
@@ -834,30 +858,6 @@ typedef union HParamBlockRec HParamBlockRec;
 typedef HParamBlockRec* HParmBlkPtr;
 #pragma pack(pop)
 
-// The parameter block of the iterator, bulk catalog information and catalog search calls
-#pragma pack(push, 2)
-struct FSCatalogBulkParam {
-	QElemPtr qLink;
-	SInt16 qType;
-	SInt16 ioTrap;
-	Ptr ioCmdAddr;
-	IOCompletionUPP ioCompletion;
-	volatile OSErr ioResult;
-	Boolean containerChanged;
-	UInt8 reserved;
-	FSIteratorFlags iteratorFlags;
-	FSIterator iterator;
-	const FSRef* container;
-	ItemCount maximumItems;
-	ItemCount actualItems;
-	FSCatalogInfoBitmap whichInfo;
-	FSCatalogInfo* catalogInfo;
-	FSRef* refs;
-	FSSpec* specs;
-	HFSUniStr255* names;
-	const FSSearchParams* searchParams;
-};
-#pragma pack(pop)
 
 // Calls on a parameter block; the Async form completes before it returns and leaves its result in ioResult.
 OSErr PBReadSync(ParmBlkPtr paramBlock);
