@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <os/lock.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <darling/emulation/linux_premigration/ext/for-sandbox.h>
 
 // Darling enforces no sandbox profile. What it keeps is the state macOS
@@ -535,13 +536,23 @@ int rootless_check_datavault_flag(const char* path, const char* storage_class) {
 	return 0;
 };
 
-// No public source gives this function's prototype or what it answers. The sibling rootless_* functions
-// above answer 0 for "trusted" and "unrestricted", so 0 here could mean either "protected" or "not protected":
-// an invented answer could make a caller treat a volume as protected. It fails loudly instead.
+// QUIRK: rootless_protected_volume(path) answers 1 when the volume holding `path` is a rootless-protected one, 0 when it is
+// not, and -1 with errno set when the path cannot be examined (ENOENT for a missing or empty path, EFAULT for NULL).
+// Not documented (no public header). Evidence: black-box observation of the function through dlsym on macOS 26.7.3 and
+// 10.14.4 (tier 2): 1 for existing paths on the boot volume, 0 for a path on a freshly attached disk image, -1/ENOENT for
+// "" and a missing path, -1/EFAULT for NULL. Darling has no rootless protection (see rootless_check_trusted above), so no
+// volume is protected and an existing path answers 0.
+// Test: tests/src/sandbox_rootless_protected_volume.c
 int rootless_protected_volume(const char* path) {
-	(void) path;
-	fprintf(stderr, "libsystem_sandbox: rootless_protected_volume is not implemented\n");
-	abort();
+	struct stat st;
+	if (path == NULL) {
+		errno = EFAULT;
+		return -1;
+	}
+	if (stat(path, &st) != 0) {
+		return -1;
+	}
+	return 0;
 }
 
 int sandbox_query_approval_policy_for_path(const char* query, const char* path, char **approval) {
