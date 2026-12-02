@@ -54,11 +54,28 @@ jobs:
     - name: Checkout submodules
       env:
         SUBMODULE_BASE: ${{ vars.SUBREPO_SUBMODULE_BASE }}
+        GIT_LFS_SKIP_SMUDGE: 1
       run: |
         if [ -n "$SUBMODULE_BASE" ]; then
           git config --global url."$SUBMODULE_BASE".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
         fi
         git submodule update --init --recursive --depth 1 --jobs 8
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_ENV"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_ENV"
+
+    # ICU and swift keep large files in git-lfs on a metered server: smudged once per revision, then cached.
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ env.icu }}-${{ env.swift }}
+
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
 
     - name: Install dependencies
       run: |
