@@ -346,6 +346,25 @@ void ClosePicture(void)
 	QDRecordClose();
 }
 
+// OpenPicture records a picture of 72 dpi, as OpenCPicture with that resolution does (the bytes of the empty picture
+// match those the system makes, probe pd1.c). KillPicture releases the picture.
+PicHandle OpenPicture(const Rect *picFrame)
+{
+	if (!picFrame) { gQDError = paramErr; return NULL; }
+	OpenCPicParams params;
+	memset(&params, 0, sizeof(params));
+	params.srcRect = *picFrame;
+	params.hRes = params.vRes = 72 << 16;
+	params.version = -2;
+	return OpenCPicture(&params);
+}
+
+void KillPicture(PicHandle myPicture)
+{
+	if (myPicture)
+		DisposeHandle((Handle) myPicture);
+}
+
 
 // Not an Apple API, and exported on purpose: the pixel depth of the deepest pixel map (bit map: 1) that a picture
 // draws, for the graphics importer of picture files, which reports it in its image description. 0 for a picture
