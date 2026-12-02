@@ -2,15 +2,13 @@
  * Copyright (C) 2026 fr4nck
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-// QuickDraw text (32-bit only): DrawText, DrawString, DrawChar, TextWidth, StringWidth, CharWidth, GetFontInfo and
-// GetFNum, drawn with Core Text through a Quartz context over the port's pixels (QDBridge.c).
+// QuickDraw text (32-bit only): DrawText, DrawString, DrawChar, TextWidth, StringWidth, CharWidth and GetFontInfo, drawn with Core Text through a Quartz context over the port's pixels (QDBridge.c).
 // The text of the current port's font family (txFont), size (txSize, 0: 12 points) and style (bold and italic of
 // txFace) is drawn from the pen location, on the baseline, in the foreground color, and the pen moves by the text's
 // width. Transfer modes: srcCopy and patCopy fill the text's box with the background color first; the other modes
 // draw over what is there (srcOr). The clip rectangle of the port applies; non-rectangular clip regions clip to their
-// bounding box. The bytes are Mac OS Roman. Family numbers map to the fonts of this system: 0 (system font) and 1
-// (application font) to the user interface fonts, 4 (Monaco) and 22 (Courier) to a monospaced font, 20 (Times) to
-// Times, 21 (Helvetica) to Helvetica; other families use the application font.
+// bounding box. The bytes are Mac OS Roman. The family numbers are those of the Font Manager (QDFonts.c): 0 is the
+// system font, 1 and numbers that are no family the application font.
 // Reference: Inside Macintosh: Text, chapter 3 (QuickDraw Text).
 #ifndef __LP64__
 
@@ -19,48 +17,11 @@
 #include <string.h>
 #include "QDPortPrivate.h"
 
-enum { kQDSystemFont = 0, kQDApplFont = 1, kQDNewYork = 2, kQDGeneva = 3, kQDMonaco = 4, kQDTimes = 20,
-	kQDHelvetica = 21, kQDCourier = 22 };
+enum { kQDSystemFont = 0, kQDApplFont = 1 };
 enum { kQDBold = 1, kQDItalic = 2 };
 enum { kQDSrcCopy = 0, kQDPatCopy = 8 };
 
-static const struct { const char *name; short id; } kFamilies[] = {
-	{"Chicago", kQDSystemFont}, {"Geneva", kQDGeneva}, {"New York", kQDNewYork}, {"Monaco", kQDMonaco},
-	{"Times", kQDTimes}, {"Helvetica", kQDHelvetica}, {"Courier", kQDCourier},
-};
-
-void GetFNum(ConstStr255Param name, short *familyID)
-{
-	if (!familyID)
-		return;
-	*familyID = 0;
-	if (!name)
-		return;
-	for (size_t i = 0; i < sizeof(kFamilies) / sizeof(kFamilies[0]); i++) {
-		size_t n = strlen(kFamilies[i].name);
-		if (name[0] == n && !strncasecmp((const char *) name + 1, kFamilies[i].name, n)) {
-			*familyID = kFamilies[i].id;
-			return;
-		}
-	}
-}
-
-// The name of a font family: the inverse of GetFNum. A family number that is not one of the known ones has no name:
-// the result is the empty string.
-void GetFontName(short familyID, Str255 name)
-{
-	if (!name)
-		return;
-	name[0] = 0;
-	for (size_t i = 0; i < sizeof(kFamilies) / sizeof(kFamilies[0]); i++) {
-		if (kFamilies[i].id == familyID) {
-			size_t n = strlen(kFamilies[i].name);
-			name[0] = (unsigned char) n;
-			memcpy(name + 1, kFamilies[i].name, n);
-			return;
-		}
-	}
-}
+extern bool _QDFamilyName(short familyID, Str255 name);
 
 static struct QDPort *text_port(void)
 {
@@ -72,13 +33,20 @@ static CTFontRef create_font(const struct QDPort *p)
 {
 	CGFloat size = p->txSize > 0 ? p->txSize : 12;
 	CTFontRef font = NULL;
-	switch (p->txFont) {
-		case kQDSystemFont: font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, NULL); break;
-		case kQDMonaco: case kQDCourier: font = CTFontCreateUIFontForLanguage(kCTFontUIFontUserFixedPitch, size, NULL); break;
-		case kQDTimes: font = CTFontCreateWithName(CFSTR("Times"), size, NULL); break;
-		case kQDHelvetica: font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL); break;
-		default: font = CTFontCreateUIFontForLanguage(kCTFontUIFontApplication, size, NULL); break;
+	// the family number names a family of the Font Manager; 0 is the system font, 1 and numbers that are no family the
+	// application font
+	if (p->txFont == kQDSystemFont) {
+		font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, NULL);
+	} else if (p->txFont != kQDApplFont) {
+		Str255 name;
+		CFStringRef family = _QDFamilyName(p->txFont, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
+		if (family) {
+			font = CTFontCreateWithName(family, size, NULL);
+			CFRelease(family);
+		}
 	}
+	if (!font)
+		font = CTFontCreateUIFontForLanguage(kCTFontUIFontApplication, size, NULL);
 	if (!font)
 		font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
 	CTFontSymbolicTraits traits = 0;

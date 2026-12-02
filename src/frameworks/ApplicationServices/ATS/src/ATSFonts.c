@@ -438,8 +438,6 @@ OSStatus ATSUFontIDtoFOND(ATSUFontID iFontID, short *oFONDNumber, Style *oFONDSt
 // ---------------------------------------------------------------- Font Manager: family instances
 // The Font Manager's font numbers are the ATS font IDs: a font family number and a style (a FOND) make one font, and a font
 // is one instance of a family (Fonts.h, "Working With Fonts and Font Families").
-typedef SInt16 FMFontFamily;
-typedef SInt16 FMFontStyle;
 OSStatus FMGetFontFromFontFamilyInstance(FMFontFamily iFontFamily, FMFontStyle iStyle, FMFont *oFont, FMFontStyle *oIntrinsicStyle) {
 	if (!oFont)
 		return paramErr;

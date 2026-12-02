@@ -630,6 +630,26 @@ typedef FMetricRec *FMetricRecPtr;
 void FontMetrics(FMetricRecPtr theMetrics);
 void GetFNum(ConstStr255Param name, short *familyID);
 void GetFontName(short familyID, Str255 name);
+Boolean RealFont(short fontNum, short size);
+short GetSysFont(void);
+short GetAppFont(void);
+
+/* The Font Manager: font families */
+typedef SInt16 FMFontFamily;
+typedef SInt16 FMFontStyle;
+struct FMFontFamilyIterator {
+	UInt32 reserved[16];
+};
+typedef struct FMFontFamilyIterator FMFontFamilyIterator;
+struct FMFilter;
+typedef struct FMFilter FMFilter;
+OSStatus FMCreateFontFamilyIterator(const FMFilter *iFilter, void *iRefCon, OptionBits iOptions, FMFontFamilyIterator *ioIterator);
+OSStatus FMDisposeFontFamilyIterator(FMFontFamilyIterator *ioIterator);
+OSStatus FMResetFontFamilyIterator(const FMFilter *iFilter, void *iRefCon, OptionBits iOptions, FMFontFamilyIterator *ioIterator);
+OSStatus FMGetNextFontFamily(FMFontFamilyIterator *ioIterator, FMFontFamily *oFontFamily);
+FMFontFamily FMGetFontFamilyFromName(ConstStr255Param iName);
+OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
+OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 
 /* Quartz drawing into a port (32-bit only, as on macOS) */
 OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext);

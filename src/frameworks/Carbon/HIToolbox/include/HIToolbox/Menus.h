@@ -300,6 +300,16 @@ OSStatus RetainMenu(MenuRef inMenu);
 OSStatus ReleaseMenu(MenuRef inMenu);
 ItemCount GetMenuRetainCount(MenuRef inMenu);
 OSStatus ContextualMenuSelect(MenuRef inMenu, Point inGlobalLocation, Boolean inReserved, UInt32 inHelpType, ConstStr255Param inHelpItemString, const void* inSelection, UInt32* outUserSelectionType, SInt16* outMenuID, UInt16* outMenuItem);
+void InsertResMenu(MenuRef theMenu, ResType theType, MenuItemIndex afterItem);
+void AppendResMenu(MenuRef theMenu, ResType theType);
+void InsertFontResMenu(MenuRef theMenu, MenuItemIndex afterItem, short scriptFilter);
+void InsertIntlResMenu(MenuRef theMenu, ResType theType, MenuItemIndex afterItem, short scriptFilter);
+enum {
+	kHierarchicalFontMenuOption = 0x00000001
+};
+OSStatus CreateStandardFontMenu(MenuRef menu, MenuItemIndex afterItem, MenuID firstHierMenuID, OptionBits options, ItemCount* outHierMenuCount);
+OSStatus UpdateStandardFontMenu(MenuRef menu, ItemCount* outHierMenuCount);
+OSStatus GetFontFamilyFromMenuSelection(MenuRef menu, MenuItemIndex item, SInt16* outFontFamily, SInt16* outStyle);
 #endif
 
 #ifdef __cplusplus
