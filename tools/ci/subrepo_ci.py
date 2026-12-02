@@ -817,7 +817,7 @@ def cmd_restore_deps(a):
     cfg = load_units(a.units)
     plan = {(e["unit"], e["arch"]): e for e in json.load(open(a.plan))["entries"]}
     build = os.path.abspath(a.build)
-    deps = sorted(imported_closure(cfg, [n for n, _ in job_units(cfg, a.job_units)]))
+    deps = sorted(imported_closure(cfg, [n for n, _ in job_units(cfg, a.job_units)], a.arch))
     for d in deps:
         mode = cfg["units"][d].get("mode", "install")
         if mode == "install":
