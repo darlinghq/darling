@@ -44,6 +44,47 @@ static int packedSystemVersion(int maj, int min, int patch)
 	return (packedMajor << 8) | ((min > 9 ? 9 : min) << 4) | (patch > 9 ? 9 : patch);
 }
 
+// The selectors that macOS 10.14 answers and their values there. The values are those of an Intel Mac; the ones
+// that describe features of the Toolbox managers (Event, Window, Menu, Sound, Resource, Time, ...) are the
+// attribute bits the managers of this implementation provide as well.
+//
+// QUIRK: macOS answers 0x7fffffff for the physical RAM size (ram , in MB), the bus clock, and 0x7ffff000 for the
+// logical RAM size (lram), whatever the machine has; the saturated values are repeated here. The selectors of
+// hardware that no longer exists (Open Transport otan, ADB adbs, the Mac OS 9 mach machine type, ...) are
+// not answered: gestaltUndefSelectorErr, as on macOS 10.14.
+// Evidence: black-box observation on macOS 10.14.4 i386, 349 selectors probed (tier 2).
+// Test: tests/src/gestalt_standard_selectors.c
+static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
+	{ 'addr', 0x00000007 },
+	{ 'apvr', 0x00000300 },
+	{ 'bclk', 0x7fffffff },
+	{ 'cfrg', 0x00000001 },
+	{ 'cmtc', 0x00000450 },
+	{ 'dply', 0x00000099 },
+	{ 'dplv', 0x00040000 },
+	{ 'evnt', 0x00000017 },
+	{ 'fs  ', 0x0003d332 },
+	{ 'icmp', 0x00000014 },
+	{ 'icon', 0x0000001f },
+	{ 'kbd ', 0x00000001 },
+	{ 'lram', 0x7ffff000 },
+	{ 'menu', 0x0000007f },
+	{ 'mmap', 0x00000001 },
+	{ 'nmgr', 0x00000001 },
+	{ 'os  ', 0x000000fe },
+	{ 'pgsz', 0x00001000 },
+	{ 'qd  ', 0x00000330 },
+	{ 'qdrw', 0x0000002f },
+	{ 'ram ', 0x7fffffff },
+	{ 'rsrc', 0x00000003 },
+	{ 'snd ', 0x00001fff },
+	{ 'tmgr', 0x0000000e },
+	{ 'tsmv', 0x00000240 },
+	{ 'vers', 0x00000007 },
+	{ 'vm  ', 0x00000011 },
+	{ 'wind', 0x000001ff },
+};
+
 // Selectors an application installs or replaces. They are the process's own: nothing is shared with
 // other processes.
 static std::mutex g_gestaltLock;
@@ -144,6 +185,14 @@ OSErr Gestalt(OSType type, SInt32* value)
 #endif
 		break;
 	default:
+		for (const auto& entry : kStandardSelectors)
+		{
+			if (entry.selector == type)
+			{
+				*value = entry.value;
+				return noErr;
+			}
+		}
 		*value = 0;
 		return gestaltUndefSelectorErr;
 	}
