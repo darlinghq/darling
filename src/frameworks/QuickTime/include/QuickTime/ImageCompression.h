@@ -96,7 +96,13 @@ OSErr QTNewGWorldFromPtr(GWorldPtr *gw, OSType pixelFormat, const Rect *boundsRe
 typedef ComponentInstance GraphicsImportComponent;
 OSErr GetGraphicsImporterForFile(const FSSpec *theFile, ComponentInstance *gi);
 OSErr GetGraphicsImporterForFileWithFlags(const FSSpec *theFile, ComponentInstance *gi, UInt32 flags);
+OSErr GetGraphicsImporterForDataRef(Handle dataRef, OSType dataRefType, ComponentInstance *gi);
+OSErr GetGraphicsImporterForDataRefWithFlags(Handle dataRef, OSType dataRefType, ComponentInstance *gi, UInt32 flags);
 ComponentResult GraphicsImportSetDataFile(ComponentInstance ci, const FSSpec *theFile);
+ComponentResult GraphicsImportSetDataHandle(ComponentInstance ci, Handle h);
+ComponentResult GraphicsImportGetDataHandle(ComponentInstance ci, Handle *h);
+ComponentResult GraphicsImportSetDataReference(ComponentInstance ci, Handle dataRef, OSType dataRefType);
+ComponentResult GraphicsImportGetDataReference(ComponentInstance ci, Handle *dataRef, OSType *dataRefType);
 ComponentResult GraphicsImportGetImageDescription(ComponentInstance ci, ImageDescriptionHandle *desc);
 ComponentResult GraphicsImportGetNaturalBounds(ComponentInstance ci, Rect *naturalBounds);
 ComponentResult GraphicsImportSetMatrix(ComponentInstance ci, const MatrixRecord *matrix);
