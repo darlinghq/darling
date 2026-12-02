@@ -47,4 +47,8 @@ add_framework(LaunchServices
 		darling_dbus_loader
 )
 
+# macOS lists NSUserActivity in both Foundation and CoreServices; apps built against either find it here.
+set_property(TARGET LaunchServices APPEND_STRING PROPERTY
+	LINK_FLAGS " -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport.exp")
+
 add_subdirectory(launchservicesd)
