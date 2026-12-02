@@ -19,6 +19,32 @@
 
 #include <Foundation/Foundation.h>
 
+// https://developer.apple.com/documentation/scenekit/scngeometryprimitivetype
+typedef NS_ENUM(NSInteger, SCNGeometryPrimitiveType) {
+    SCNGeometryPrimitiveTypeTriangles = 0,
+    SCNGeometryPrimitiveTypeTriangleStrip = 1,
+    SCNGeometryPrimitiveTypeLine = 2,
+    SCNGeometryPrimitiveTypePoint = 3,
+    SCNGeometryPrimitiveTypePolygon = 4,
+};
+
 @interface SCNGeometryElement : NSObject
+{
+    NSData *_data;
+    SCNGeometryPrimitiveType _primitiveType;
+    NSInteger _primitiveCount;
+    NSInteger _bytesPerIndex;
+}
+
+// The data is kept as given; nothing is validated against the layout and nothing is uploaded anywhere.
++ (instancetype)geometryElementWithData:(NSData *)data
+                          primitiveType:(SCNGeometryPrimitiveType)primitiveType
+                         primitiveCount:(NSInteger)primitiveCount
+                          bytesPerIndex:(NSInteger)bytesPerIndex;
+
+@property (nonatomic, readonly, retain) NSData *data;
+@property (nonatomic, readonly) SCNGeometryPrimitiveType primitiveType;
+@property (nonatomic, readonly) NSInteger primitiveCount;
+@property (nonatomic, readonly) NSInteger bytesPerIndex;
 
 @end

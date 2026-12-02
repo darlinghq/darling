@@ -22,20 +22,34 @@
 @class SCNScene;
 @class NSColor;
 
+// A view that holds a scene and its presentation settings. There is no 3D rendering yet: drawing fills the
+// view with the background color and nothing else, so the scene is never visible.
 @interface SCNView : NSView
 {
     SCNScene *_scene;
     NSColor *_backgroundColor;
     id _delegate;
     BOOL _rendersContinuously;
+    BOOL _allowsCameraControl;
+    BOOL _autoenablesDefaultLighting;
+    BOOL _loops;
+    BOOL _playing;
+    BOOL _jitteringEnabled;
 }
 
 @property (nonatomic, retain) SCNScene *scene;
 @property (nonatomic, retain) NSColor *backgroundColor;
 @property (nonatomic, assign) id delegate;
 @property (nonatomic) BOOL rendersContinuously;
+@property (nonatomic) BOOL allowsCameraControl;
+@property (nonatomic) BOOL autoenablesDefaultLighting;
+@property (nonatomic) BOOL loops;
+@property (nonatomic, getter=isPlaying) BOOL playing;
+@property (nonatomic, getter=isJitteringEnabled) BOOL jitteringEnabled;
 
 - (void)prepareObjects:(NSArray *)objects withCompletionHandler:(void (^)(BOOL success))completionHandler;
 - (void)play:(id)sender;
+- (void)pause:(id)sender;
+- (void)stop:(id)sender;
 
 @end

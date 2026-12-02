@@ -25,6 +25,8 @@
 @synthesize fieldOfView = _fieldOfView;
 @synthesize zNear = _zNear;
 @synthesize zFar = _zFar;
+@synthesize orthographicScale = _orthographicScale;
+@synthesize usesOrthographicProjection = _usesOrthographicProjection;
 @synthesize projectionTransform = _projectionTransform;
 
 - (instancetype)init
@@ -33,6 +35,7 @@
         _fieldOfView = 60;
         _zNear = 1;
         _zFar = 100;
+        _orthographicScale = 1;
         _projectionTransform = (CATransform3D){ .m11 = 1, .m22 = 1, .m33 = 1, .m44 = 1 };
     }
     return self;

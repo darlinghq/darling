@@ -1,7 +1,7 @@
 /*
 This file is part of Darling.
 
-Copyright (C) 2020 Lubos Dolezel
+Copyright (C) 2020-2026 Lubos Dolezel
 
 Darling is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -27,6 +27,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <malloc/malloc.h>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
+#include <atomic>
+#include <pthread.h>
 
 // The allocator rounds a block up (to 16 bytes), but GetPtrSize() and
 // GetHandleSize() report the size that was asked for, so the requested size of
@@ -84,17 +87,80 @@ void BlockZeroUncached(void* dst, size_t count)
 	memset(dst, 0, count);
 }
 
+// The Memory Manager's result of the last call (MemError)
+static std::atomic<short> g_memErr(0);
+
+static OSErr setMemErr(OSErr err)
+{
+	g_memErr = err;
+	return err;
+}
+
+// What the Memory Manager keeps about a handle: its attribute flags (the locked and the resource bit;
+// the purgeable bit is not kept, see HPurge) and which block it owns, for RecoverHandle.
+enum
+{
+	kHandleLockedBit = 0x80,
+	kHandleResourceBit = 0x20
+};
+
+static std::mutex g_handlesMutex;
+static std::unordered_map<Handle, uint8_t>& handleFlags()
+{
+	static auto* h = new std::unordered_map<Handle, uint8_t>;
+	return *h;
+}
+static std::unordered_map<const void*, Handle>& blockOwners()
+{
+	static auto* h = new std::unordered_map<const void*, Handle>;
+	return *h;
+}
+
+// Makes the handle's master pointer point at a new block (or none)
+static void setHandleBlock(Handle h, Ptr block)
+{
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	if (*h)
+		blockOwners().erase(*h);
+	*h = block;
+	if (block)
+		blockOwners()[block] = h;
+	handleFlags().emplace(h, 0);
+}
+
+static Handle makeHandle(Ptr block)
+{
+	Handle h = (Handle) malloc(sizeof(*h));
+	if (!h)
+		return nullptr;
+	*h = nullptr;
+	setHandleBlock(h, block);
+	return h;
+}
+
 Ptr NewPtr(long len)
 {
-	Ptr p = (Ptr) malloc(len);
+	if (len < 0)
+	{
+		setMemErr(memSCErr);
+		return nullptr;
+	}
+	Ptr p = (Ptr) malloc(len ? len : 1);
 	recordBlockSize(p, len);
+	setMemErr(p ? noErr : memFullErr);
 	return p;
 }
 
 Ptr NewPtrClear(long len)
 {
+	if (len < 0)
+	{
+		setMemErr(memSCErr);
+		return nullptr;
+	}
 	Ptr p = (Ptr) calloc(1, len ? len : 1);
 	recordBlockSize(p, len);
+	setMemErr(p ? noErr : memFullErr);
 	return p;
 }
 
@@ -102,51 +168,95 @@ void DisposePtr(Ptr p)
 {
 	forgetBlockSize(p);
 	free(p);
+	setMemErr(noErr);
 }
 
 void DisposeHandle(Handle handle)
 {
-	DisposePtr(*handle);
+	if (!handle)
+	{
+		setMemErr(nilHandleErr);
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		if (*handle)
+			blockOwners().erase(*handle);
+		handleFlags().erase(handle);
+	}
+	forgetBlockSize(*handle);
+	free(*handle);
 	free(handle);
+	setMemErr(noErr);
 }
 
+// QUIRK: asking for the size of an empty handle (one whose master pointer is nil) gives 0 and sets
+// nilHandleErr. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+// vd-upstream/mac-probes/rl1202-memmgr-probe.c.
+// Test: tests/src/memory_manager_handles.c (memory_manager_quirk_empty_handle_size)
 Size GetHandleSize(Handle h)
 {
-	if (!*h)
+	if (!h || !*h)
+	{
+		setMemErr(nilHandleErr);
 		return 0;
+	}
+	setMemErr(noErr);
 	return GetPtrSize(*h);
 }
 
 void EmptyHandle(Handle h)
 {
+	if (!h)
+	{
+		setMemErr(nilHandleErr);
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		auto it = handleFlags().find(h);
+		if (it != handleFlags().end() && (it->second & kHandleLockedBit))
+		{
+			// A locked block must not move or go
+			setMemErr(memPurErr);
+			return;
+		}
+	}
 	if (*h)
 	{
-		DisposePtr(*h);
-		*h = nullptr;
+		Ptr old = *h;
+		setHandleBlock(h, nullptr);
+		DisposePtr(old);
 	}
+	setMemErr(noErr);
 }
 
 OSErr PtrToHand(const void* srcPtr, Handle* dstHndl, long size)
 {
+	if (!dstHndl)
+		return setMemErr(paramErr);
 	*dstHndl = NewHandle(size);
-	memcpy(**dstHndl, srcPtr, size);
-	return noErr;
+	if (!*dstHndl)
+		return g_memErr;
+	if (size > 0)
+		memcpy(**dstHndl, srcPtr, size);
+	return setMemErr(noErr);
 }
 
 OSErr PtrToXHand(const void* srcPtr, Handle dstHndl, long size)
 {
     if (!dstHndl)
-        return nilHandleErr;
+        return setMemErr(nilHandleErr);
     if (size < 0 || (!srcPtr && size != 0))
-        return paramErr;
+        return setMemErr(paramErr);
     if (!*dstHndl)
-        return nilHandleErr;
+        return setMemErr(nilHandleErr);
 
     // Allocate and copy before releasing the old block.
     // The source is allowed to point into the destination block.
     Ptr replacement = (Ptr) malloc(size ? size : 1);
     if (!replacement)
-        return memFullErr;
+        return setMemErr(memFullErr);
 
     if (size)
         memcpy(replacement, srcPtr, size);
@@ -159,36 +269,64 @@ OSErr PtrToXHand(const void* srcPtr, Handle dstHndl, long size)
     catch (const std::bad_alloc&)
     {
         free(replacement);
-        return memFullErr;
+        return setMemErr(memFullErr);
     }
 #else
     recordBlockSize(replacement, size);
 #endif
 
     Ptr old = *dstHndl;
-    *dstHndl = replacement;
+    setHandleBlock(dstHndl, replacement);
     DisposePtr(old);
-    return noErr;
+    return setMemErr(noErr);
 }
 
 Handle NewHandle(long size)
 {
-	Handle h = (Handle) malloc(sizeof(*h));
-	*h = NewPtr(size);
+	if (size < 0)
+	{
+		setMemErr(memSCErr);
+		return nullptr;
+	}
+	Ptr block = NewPtr(size);
+	if (!block)
+		return nullptr;
+	Handle h = makeHandle(block);
+	if (!h)
+	{
+		DisposePtr(block);
+		setMemErr(memFullErr);
+		return nullptr;
+	}
+	setMemErr(noErr);
 	return h;
 }
 
 Handle NewHandleClear(long size)
 {
-	Handle h = (Handle) malloc(sizeof(*h));
-	*h = NewPtrClear(size);
+	if (size < 0)
+	{
+		setMemErr(memSCErr);
+		return nullptr;
+	}
+	Ptr block = NewPtrClear(size);
+	if (!block)
+		return nullptr;
+	Handle h = makeHandle(block);
+	if (!h)
+	{
+		DisposePtr(block);
+		setMemErr(memFullErr);
+		return nullptr;
+	}
+	setMemErr(noErr);
 	return h;
 }
 
 Handle NewEmptyHandle(void)
 {
-	Handle h = (Handle) malloc(sizeof(*h));
-	*h = nullptr;
+	Handle h = makeHandle(nullptr);
+	setMemErr(h ? noErr : memFullErr);
 	return h;
 }
 
@@ -200,8 +338,12 @@ long GetPtrSize(Ptr ptr)
 		auto it = blockSizes().find(ptr);
 		// A block that was freed behind our back and reused is not trusted
 		if (it != blockSizes().end() && it->second <= allocated)
+		{
+			setMemErr(noErr);
 			return it->second;
+		}
 	}
+	setMemErr(noErr);
 	return allocated;
 }
 
@@ -211,95 +353,439 @@ void SetPtrSize(Ptr ptr, long newSize)
 	{
 		realloc(ptr, newSize); // Let's hope this never changes the ptr, but the whole SetPtrSize() call is idiotic
 		recordBlockSize(ptr, newSize);
+		setMemErr(noErr);
 	}
 	else
 	{
 		// This is not possible with a non-relocatable block
+		setMemErr(memFullErr);
 	}
 }
 
+// QUIRK: SetHandleSize on an empty handle fails with nilHandleErr and leaves the handle empty
+// (ReallocateHandle is the call that gives an empty handle a block). Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-memmgr-probe.c.
+// Test: tests/src/memory_manager_handles.c (memory_manager_quirk_set_size_of_empty_handle)
 void SetHandleSize(Handle h, long newSize)
 {
-	if (!*h)
-		*h = NewPtr(newSize);
-	else if (!newSize)
+	if (!h || !*h)
 	{
-		DisposePtr(*h);
-		*h = nullptr;
+		setMemErr(nilHandleErr);
+		return;
 	}
-	else
+	if (newSize < 0)
 	{
-		Ptr old = *h;
-		*h = (Ptr) realloc(old, newSize);
-		forgetBlockSize(old);
-		recordBlockSize(*h, newSize);
+		setMemErr(memSCErr);
+		return;
 	}
+	Ptr old = *h;
+	Ptr block = (Ptr) realloc(old, newSize ? newSize : 1);
+	if (!block)
+	{
+		setMemErr(memFullErr);
+		return;
+	}
+	forgetBlockSize(old);
+	recordBlockSize(block, newSize);
+	setHandleBlock(h, block);
+	setMemErr(noErr);
 }
 
 void ReallocateHandle(Handle h, Size byteCount)
 {
-	SetHandleSize(h, 0);
-	SetHandleSize(h, byteCount);
+	if (!h)
+	{
+		setMemErr(nilHandleErr);
+		return;
+	}
+	if (byteCount < 0)
+	{
+		setMemErr(memSCErr);
+		return;
+	}
+	Ptr block = NewPtr(byteCount);
+	if (!block)
+		return;
+	Ptr old = *h;
+	setHandleBlock(h, block);
+	if (old)
+		DisposePtr(old);
+	setMemErr(noErr);
+}
+
+// A handle's flags can only be changed while it has a block
+static bool modifyHandleFlags(Handle h, uint8_t setBits, uint8_t clearBits)
+{
+	if (!h || !*h)
+	{
+		setMemErr(nilHandleErr);
+		return false;
+	}
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	uint8_t& flags = handleFlags()[h];
+	flags = (flags | setBits) & ~clearBits;
+	g_memErr = noErr;
+	return true;
 }
 
 void HLock(Handle h)
 {
+	modifyHandleFlags(h, kHandleLockedBit, 0);
 }
 
 void HLockHi(Handle h)
 {
+	// Blocks never move, so a lock is all there is to do
+	modifyHandleFlags(h, kHandleLockedBit, 0);
 }
 
 void HUnlock(Handle h)
 {
+	modifyHandleFlags(h, 0, kHandleLockedBit);
 }
+
+void MoveHHi(Handle h)
+{
+	// Blocks of this implementation have no place in a heap: there is nothing to move
+	if (!h || !*h)
+		setMemErr(nilHandleErr);
+	else
+		setMemErr(noErr);
+}
+
+// QUIRK: the purgeable attribute is not recorded: HPurge on an unlocked handle and HNoPurge succeed, but
+// HGetState never reports the 0x40 bit and HSetState drops it. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-memmgr-probe.c.
+// Test: tests/src/memory_manager_handles.c (memory_manager_quirk_purgeable_bit_not_kept)
+void HPurge(Handle h)
+{
+	if (!h || !*h)
+		setMemErr(nilHandleErr);
+	else
+		setMemErr(noErr);
+}
+
+void HNoPurge(Handle h)
+{
+	HPurge(h);
+}
+
+void HSetRBit(Handle h)
+{
+	modifyHandleFlags(h, kHandleResourceBit, 0);
+}
+
+void HClrRBit(Handle h)
+{
+	modifyHandleFlags(h, 0, kHandleResourceBit);
+}
+
+SInt8 HGetState(Handle h)
+{
+	if (!h || !*h)
+	{
+		setMemErr(nilHandleErr);
+		return 0;
+	}
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	setMemErr(noErr);
+	auto it = handleFlags().find(h);
+	return it == handleFlags().end() ? 0 : (SInt8) it->second;
+}
+
+void HSetState(Handle h, SInt8 flags)
+{
+	if (!h || !*h)
+	{
+		setMemErr(nilHandleErr);
+		return;
+	}
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	handleFlags()[h] = (uint8_t) flags & (kHandleLockedBit | kHandleResourceBit);
+	g_memErr = noErr;
+}
+
+Handle RecoverHandle(Ptr p)
+{
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	auto it = blockOwners().find(p);
+	if (it == blockOwners().end())
+	{
+		g_memErr = memBCErr;
+		return nullptr;
+	}
+	g_memErr = noErr;
+	return it->second;
+}
+
+Boolean IsHandleValid(Handle h)
+{
+	if (!h)
+		return false;
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	return handleFlags().count(h) && *h;
+}
+
+Boolean IsPointerValid(Ptr p)
+{
+	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
+	return blockSizes().count(p) != 0;
+}
+
+Boolean IsHeapValid(void)
+{
+	return true;
+}
+
+Boolean CheckAllHeaps(void)
+{
+	return true;
+}
+
+OSErr MemError(void)
+{
+	return g_memErr;
+}
+
+SInt16 LMGetMemErr(void)
+{
+	return g_memErr;
+}
+
+void LMSetMemErr(SInt16 value)
+{
+	g_memErr = value;
+}
+
+// The heap reports.
+// QUIRK: the free memory figures (FreeMem, MaxBlock, TempFreeMem, TempMaxMem, MaxMem, PurgeSpace) are
+// a fixed 20 MB, not a measure of the system, and CompactMem returns the size asked for up to that.
+// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+// vd-upstream/mac-probes/rl1202-memmgr-probe.c.
+// Test: tests/src/memory_manager_handles.c (memory_manager_quirk_fixed_free_memory)
+static const long kReportedFreeMemory = 20971520;
+
+long FreeMem(void)
+{
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+long MaxBlock(void)
+{
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+long TempFreeMem(void)
+{
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+Size TempMaxMem(Size* grow)
+{
+	if (grow)
+		*grow = 0;
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+Size MaxMem(Size* grow)
+{
+	if (grow)
+		*grow = 0;
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+Size CompactMem(Size cbNeeded)
+{
+	setMemErr(noErr);
+	return cbNeeded < kReportedFreeMemory ? cbNeeded : kReportedFreeMemory;
+}
+
+void PurgeMem(Size cbNeeded)
+{
+	// Nothing is ever purged to make room: memory comes from the system on demand
+	setMemErr(noErr);
+}
+
+void ReserveMem(Size cbNeeded)
+{
+	setMemErr(noErr);
+}
+
+void PurgeSpace(long* total, long* contig)
+{
+	if (total)
+		*total = kReportedFreeMemory;
+	if (contig)
+		*contig = kReportedFreeMemory;
+	setMemErr(noErr);
+}
+
+long PurgeSpaceTotal(void)
+{
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+long PurgeSpaceContiguous(void)
+{
+	setMemErr(noErr);
+	return kReportedFreeMemory;
+}
+
+// The room left on the calling thread's stack
+long StackSpace(void)
+{
+	char marker;
+	pthread_t self = pthread_self();
+	size_t size = pthread_get_stacksize_np(self);
+	char* top = (char*) pthread_get_stackaddr_np(self);
+	setMemErr(noErr);
+	long used = (long) (top - &marker);
+	return used >= 0 && (size_t) used < size ? (long) size - used : 0;
+}
+
+void MoreMasters(void)
+{
+	// Master pointers are not preallocated; they come with each handle
+	setMemErr(noErr);
+}
+
+void MoreMasterPointers(UInt32 inCount)
+{
+	setMemErr(noErr);
+}
+
+// Temporary memory is the same memory
+Handle TempNewHandle(Size logicalSize, OSErr* resultCode)
+{
+	Handle h = NewHandle(logicalSize);
+	if (resultCode)
+		*resultCode = g_memErr;
+	return h;
+}
+
+void TempHLock(Handle h, OSErr* resultCode)
+{
+	HLock(h);
+	if (resultCode)
+		*resultCode = g_memErr;
+}
+
+void TempHUnlock(Handle h, OSErr* resultCode)
+{
+	HUnlock(h);
+	if (resultCode)
+		*resultCode = g_memErr;
+}
+
+void TempDisposeHandle(Handle h, OSErr* resultCode)
+{
+	DisposeHandle(h);
+	if (resultCode)
+		*resultCode = g_memErr;
+}
+
+Ptr TempTopMem(void)
+{
+	setMemErr(noErr);
+	return nullptr;
+}
+
+Ptr TopMem(void)
+{
+	setMemErr(noErr);
+	return nullptr;
+}
+
+static GrowZoneUPP g_growZone = nullptr;
+
+void SetGrowZone(GrowZoneUPP growZone)
+{
+	g_growZone = growZone;
+}
+
+GrowZoneUPP GetGrowZone(void)
+{
+	return g_growZone;
+}
+
+// The UPP calls: a UPP is the routine itself on this platform. Old binaries import them as functions.
+GrowZoneUPP NewGrowZoneUPP(GrowZoneProcPtr userRoutine) { return userRoutine; }
+PurgeUPP NewPurgeUPP(PurgeProcPtr userRoutine) { return userRoutine; }
+UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
+void DisposeGrowZoneUPP(GrowZoneUPP userUPP) { (void) userUPP; }
+void DisposePurgeUPP(PurgeUPP userUPP) { (void) userUPP; }
+void DisposeUserFnUPP(UserFnUPP userUPP) { (void) userUPP; }
+long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return userUPP(cbNeeded); }
+void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { userUPP(blockToPurge); }
+void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { userUPP(parameter); }
 
 OSErr HandToHand(Handle* h)
 {
 	if (!h)
-		return paramErr;
+		return setMemErr(paramErr);
 	if (!*h)
-	{
-		*h = NewEmptyHandle();
-		return noErr;
-	}
+		return setMemErr(nilHandleErr);
 
 	Handle src = *h;
-	long size = GetHandleSize(src);
+	if (!*src)
+	{
+		Handle empty = NewEmptyHandle();
+		if (!empty)
+			return g_memErr;
+		*h = empty;
+		return setMemErr(noErr);
+	}
+	long size = GetPtrSize(*src);
 	Handle newHandle = NewHandle(size);
+	if (!newHandle)
+		return g_memErr;
 
 	memcpy(*newHandle, *src, size);
 	*h = newHandle;
 
-	return noErr;
+	return setMemErr(noErr);
 }
 
 // Append h1 to h2
 OSErr HandAndHand(Handle h1, Handle h2)
 {
 	if (!h1 || !h2)
-		return paramErr;
+		return setMemErr(nilHandleErr);
 	if (!*h1)
-		return noErr;
-	long origSize = GetHandleSize(h2);
-	long addSize = GetHandleSize(h1);
+		return setMemErr(noErr);
+	if (!*h2)
+		return setMemErr(nilHandleErr);
+	long origSize = GetPtrSize(*h2);
+	long addSize = GetPtrSize(*h1);
 
 	SetHandleSize(h2, origSize + addSize);
+	if (g_memErr != noErr)
+		return g_memErr;
 	memcpy(*h2 + origSize, *h1, addSize);
 
-	return noErr;
+	return setMemErr(noErr);
 }
 
 OSErr PtrAndHand(const void* ptr1, Handle hand2, long size)
 {
 	if (!size)
-		return noErr;
+		return setMemErr(noErr);
 	if (!ptr1 || !hand2)
-		return paramErr;
-	
-	long origSize = GetHandleSize(hand2);
+		return setMemErr(paramErr);
+	if (!*hand2)
+		return setMemErr(nilHandleErr);
+
+	long origSize = GetPtrSize(*hand2);
 	SetHandleSize(hand2, origSize + size);
+	if (g_memErr != noErr)
+		return g_memErr;
 
 	memcpy(*hand2 + origSize, ptr1, size);
-	return noErr;
+	return setMemErr(noErr);
 }

@@ -19,6 +19,7 @@ add_framework(HIToolbox
 
 	SOURCES
 		src/Keyboards.cpp
+		src/HIShortcuts.c
 		src/Events.cpp
 		src/ClassicEvents.c
 		src/ListManager.c

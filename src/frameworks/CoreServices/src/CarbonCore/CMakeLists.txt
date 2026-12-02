@@ -3,16 +3,20 @@ set(CarbonCore_SRCS
 	CoreEndian.cpp
 	Multiprocessing.cpp
 	TextUtils.cpp
+	StringCompare.cpp
 	MacMemory.cpp
 	MacLocales.cpp
 	UnicodeUtilities.cpp
 	Script.cpp
 	UnicodeConverter.cpp
 	Gestalt.cpp
+	CodeFragments.cpp
 	FileManager.cpp
+	FileManagerHFS.cpp
 	DateTimeUtils.cpp
 	FixMath.cpp
 	ToolUtils.cpp
+	OSUtils.cpp
 	Math64.cpp
 	DriverSynchronization.cpp
 	DriverServices.cpp
