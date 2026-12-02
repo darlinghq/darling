@@ -230,7 +230,19 @@ OSStatus AUHAL::Start()
 
 		// m_auhalData.open("/tmp/auhal.raw", std::ios_base::binary | std::ios_base::out);
 
-		status = setDeviceFormat(m_outputDevice, false, GetStreamFormat(kAudioUnitScope_Input, kOutputBus));
+		const CAStreamBasicDescription& client = GetStreamFormat(kAudioUnitScope_Input, kOutputBus);
+		m_convertPlayback = false;
+		status = setDeviceFormat(m_outputDevice, false, client);
+		if (status == kAudioDeviceUnsupportedFormatError)
+		{
+			// A device that takes one sample format only (interleaved float32 on PipeWire) leaves the conversion
+			// of the client's format, rate and channels kept, to the unit, as the HAL output units of macOS do.
+			CAStreamBasicDescription device = client;
+			device.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
+			device.mBitsPerChannel = 32;
+			status = setDeviceFormat(m_outputDevice, false, device);
+			m_convertPlayback = status == noErr;
+		}
 		if (status == noErr)
 			status = AudioDeviceStart(m_outputDevice, m_outputProcID);
 		if (status != noErr)
@@ -562,34 +574,75 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
 	if (outOutputData->mNumberBuffers != 1 || !frameBytes || desc.mBitsPerChannel % 8)
 		return kAudioUnitErr_FormatNotSupported;
 
-	const UInt32 nFrames = outOutputData->mBuffers[0].mDataByteSize / frameBytes;
+	// The device's frame: the client's, unless the device takes interleaved float32 only
+	const bool convert = m_convertPlayback;
+	const bool planar = (desc.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+	const UInt32 deviceFrameBytes = convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes;
+	const UInt32 nFrames = outOutputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
 
-	if (desc.mFormatFlags & kAudioFormatFlagIsNonInterleaved)
+	if (planar || convert)
 	{
-		// The device takes interleaved data. Zeroed so that samples a callback leaves unwritten are silence.
+		// Rendered into storage of the client's format first. Zeroed so that samples a callback leaves unwritten are silence.
 		m_playbackSamples.assign(size_t(nFrames) * frameBytes, 0);
-		m_playbackBufferList.resize(offsetof(AudioBufferList, mBuffers) + desc.mChannelsPerFrame * sizeof(AudioBuffer));
+		const UInt32 buffers = planar ? desc.mChannelsPerFrame : 1;
+		m_playbackBufferList.resize(offsetof(AudioBufferList, mBuffers) + buffers * sizeof(AudioBuffer));
 
-		AudioBufferList* planar = reinterpret_cast<AudioBufferList*>(m_playbackBufferList.data());
-		planar->mNumberBuffers = desc.mChannelsPerFrame;
-		for (UInt32 c = 0; c < desc.mChannelsPerFrame; c++)
+		AudioBufferList* rendered = reinterpret_cast<AudioBufferList*>(m_playbackBufferList.data());
+		rendered->mNumberBuffers = buffers;
+		for (UInt32 c = 0; c < buffers; c++)
 		{
-			planar->mBuffers[c].mNumberChannels = 1;
-			planar->mBuffers[c].mDataByteSize = nFrames * sampleBytes;
-			planar->mBuffers[c].mData = m_playbackSamples.data() + size_t(c) * nFrames * sampleBytes;
+			rendered->mBuffers[c].mNumberChannels = planar ? 1 : desc.mChannelsPerFrame;
+			rendered->mBuffers[c].mDataByteSize = planar ? nFrames * sampleBytes : nFrames * frameBytes;
+			rendered->mBuffers[c].mData = m_playbackSamples.data() + (planar ? size_t(c) * nFrames * sampleBytes : 0);
 		}
 
-		result = GetInput(kOutputBus)->PullInputWithBufferList(flags, *inNow, kOutputBus, nFrames, planar);
+		result = GetInput(kOutputBus)->PullInputWithBufferList(flags, *inNow, kOutputBus, nFrames, rendered);
 
-		if (result == noErr)
+		uint8_t* destination = static_cast<uint8_t*>(outOutputData->mBuffers[0].mData);
+		if (result != noErr)
 		{
-			uint8_t* destination = static_cast<uint8_t*>(outOutputData->mBuffers[0].mData);
+			if (convert)
+				memset(destination, 0, outOutputData->mBuffers[0].mDataByteSize);
+		}
+		else if (!convert)
+		{
 			for (UInt32 f = 0; f < nFrames; f++)
 			{
 				for (UInt32 c = 0; c < desc.mChannelsPerFrame; c++)
 				{
 					memcpy(destination + size_t(f) * frameBytes + c * sampleBytes,
-						static_cast<const uint8_t*>(planar->mBuffers[c].mData) + size_t(f) * sampleBytes, sampleBytes);
+						static_cast<const uint8_t*>(rendered->mBuffers[c].mData) + size_t(f) * sampleBytes, sampleBytes);
+				}
+			}
+		}
+		else
+		{
+			Float32* out = reinterpret_cast<Float32*>(destination);
+			const bool isFloat = (desc.mFormatFlags & kAudioFormatFlagIsFloat) != 0;
+			for (UInt32 f = 0; f < nFrames; f++)
+			{
+				for (UInt32 c = 0; c < desc.mChannelsPerFrame; c++)
+				{
+					const uint8_t* sample = static_cast<const uint8_t*>(rendered->mBuffers[planar ? c : 0].mData)
+						+ (planar ? size_t(f) * sampleBytes : size_t(f) * frameBytes + c * sampleBytes);
+					Float32 value;
+					if (isFloat)
+					{
+						memcpy(&value, sample, sizeof(value));
+					}
+					else if (sampleBytes == 2)
+					{
+						SInt16 integer;
+						memcpy(&integer, sample, sizeof(integer));
+						value = Float32(integer) / 32768.0f;
+					}
+					else
+					{
+						SInt32 integer;
+						memcpy(&integer, sample, sizeof(integer));
+						value = Float32(double(integer) / 2147483648.0);
+					}
+					out[size_t(f) * desc.mChannelsPerFrame + c] = value;
 				}
 			}
 		}
