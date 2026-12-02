@@ -107,7 +107,7 @@ static void test_cell_data(void)
 	CHECK(length == 0);
 	LSetCell("x", 1, (Cell) { 0, 2 }, list);
 	LGetCellDataLocation(&offset, &size, (Cell) { -1, 0 }, list);
-	CHECK(offset == -1 && size == 0);
+	CHECK(offset == -1 && size == -1);
 	LDispose(list);
 }
 
@@ -136,7 +136,18 @@ static void test_rows_and_columns(void)
 	CHECK((*list)->dataBounds.bottom == 3);
 	CHECK(cellIs(list, 0, 0, "a0") && cellIs(list, 1, 0, "a1") && cellIs(list, 2, 1, "b2"));
 
-	// A column at the end, then one in the middle
+	LDispose(list);
+
+	// A column at the end, then one in the middle (on a list without row changes: macOS keeps cell data in the
+	// wrong place for a column delete after row inserts and deletes, which is not something to compare with)
+	list = makeList(3, 2, false, false);
+	CHECK(list != NULL);
+	if (!list)
+		return;
+	setText(list, 0, 0, "a0");
+	setText(list, 0, 1, "b0");
+	setText(list, 1, 0, "a1");
+	setText(list, 2, 1, "b2");
 	CHECK(LAddColumn(1, 2, list) == 2);
 	CHECK((*list)->dataBounds.right == 3);
 	CHECK(cellIs(list, 0, 1, "b0") && cellIs(list, 0, 2, "") && cellIs(list, 2, 1, "b2"));

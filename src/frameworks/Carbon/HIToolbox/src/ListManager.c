@@ -592,10 +592,13 @@ void LGetCellDataLocation(short* offset, short* len, Cell theCell, ListHandle lH
 
 	if (index < 0)
 	{
+		// QUIRK: a cell that is not in the list has offset -1 and length -1. Not documented. Evidence: black-box
+		// observation on Mojave 10.14.4 i386 (tier 2: cells below, right of and above the data bounds).
+		// Test: test_cell_data in tests/src/classic_list_manager.c
 		if (offset)
 			*offset = -1;
 		if (len)
-			*len = 0;
+			*len = -1;
 		return;
 	}
 	if (offset)
