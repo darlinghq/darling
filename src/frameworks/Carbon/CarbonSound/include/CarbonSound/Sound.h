@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CoreServices/MacTypes.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Components.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -180,7 +181,71 @@ struct SCStatus {
 };
 typedef struct SCStatus SCStatus;
 
+struct SMStatus {
+	short smMaxCPULoad;
+	short smNumChannels;
+	short smCurCPULoad;
+};
+typedef struct SMStatus SMStatus;
+typedef SMStatus* SMStatusPtr;
+
+struct ModRef {
+	unsigned short modNumber;
+	long modInit;
+};
+typedef struct ModRef ModRef;
+
+// The sound resource ("snd ") formats 1 and 2, in memory.
+struct SndListResource {
+	short format;
+	short numModifiers;
+	ModRef modifierPart[1];
+	short numCommands;
+	SndCommand commandPart[1];
+	UInt8 dataPart[1];
+};
+typedef struct SndListResource SndListResource;
+typedef SndListResource* SndListPtr;
+typedef SndListPtr* SndListHandle;
+
+struct Snd2ListResource {
+	short format;
+	short refCount;
+	short numCommands;
+	SndCommand commandPart[1];
+	UInt8 dataPart[1];
+};
+typedef struct Snd2ListResource Snd2ListResource;
+typedef Snd2ListResource* Snd2ListPtr;
+typedef Snd2ListPtr* Snd2ListHandle;
+
+struct SoundInfoList {
+	short count;
+	Handle infoHandle;
+};
+typedef struct SoundInfoList SoundInfoList;
+typedef SoundInfoList* SoundInfoListPtr;
+
 #pragma pack(pop)
+
+// The selectors of GetSoundOutputInfo and SetSoundOutputInfo.
+enum {
+	siActiveChannels = 'chac',
+	siChannelAvailable = 'chav',
+	siDeviceBufferInfo = 'dbin',
+	siHardwareBusy = 'hwbs',
+	siHardwareMute = 'hmut',
+	siHardwareMuteNoPrefs = 'hmnp',
+	siHardwareVolume = 'hvol',
+	siHardwareVolumeSteps = 'hstp',
+	siNumberChannels = 'chan',
+	siOutputDeviceName = 'onam',
+	siPlayThruOnOff = 'plth',
+	siSampleRate = 'srat',
+	siSampleRateAvailable = 'srav',
+	siSampleSize = 'ssiz',
+	siSampleSizeAvailable = 'ssav'
+};
 
 SndCallBackUPP NewSndCallBackUPP(SndCallBackProcPtr userRoutine);
 void DisposeSndCallBackUPP(SndCallBackUPP userUPP);
@@ -191,6 +256,21 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow);
 OSErr SndDoCommand(SndChannelPtr chan, const SndCommand* cmd, Boolean noWait);
 OSErr SndDoImmediate(SndChannelPtr chan, const SndCommand* cmd);
 OSErr SndChannelStatus(SndChannelPtr chan, short theLength, SCStatus* theStatus);
+
+NumVersion SndSoundManagerVersion(void);
+OSErr SndManagerStatus(short theLength, SMStatusPtr theStatus);
+void SndGetSysBeepState(short* sysBeepState);
+OSErr SndSetSysBeepState(short sysBeepState);
+OSErr GetSysBeepVolume(long* level);
+OSErr SetSysBeepVolume(long level);
+OSErr GetDefaultOutputVolume(long* level);
+OSErr SetDefaultOutputVolume(long level);
+OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void* infoPtr);
+OSErr SetSoundOutputInfo(Component outputDevice, OSType selector, const void* infoPtr);
+OSErr SoundManagerGetInfo(OSType selector, void* infoPtr);
+OSErr SoundManagerSetInfo(OSType selector, const void* infoPtr);
+OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async);
+OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset);
 
 // Plays the alert sound and returns at once. The duration is not used.
 void SysBeep(short duration);

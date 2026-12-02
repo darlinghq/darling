@@ -39,10 +39,18 @@
 // The sizes of the file formats' headers that the type detection reads
 #define kSniffBytes 1024
 
+// Where the image data comes from: a file, or a handle (a data reference of type 'hndl' or SetDataHandle)
+struct Source {
+	char path[1024];
+	Handle handle;
+};
+
 struct Importer {
 	UInt32 magic;
-	char path[1024];
-	Boolean haveFile;
+	struct Source source;
+	Handle dataRef;              // a copy of the data reference that set the data, if one did
+	OSType dataRefType;
+	Boolean haveFile;            // a data source is set
 	OSType type;                 // the file type ('PICT', 'JPEG', ...)
 	Rect natural;
 	CGrafPtr port;
@@ -54,9 +62,11 @@ struct Importer {
 	CodecQ quality;
 };
 
+static void releaseDataRef(struct Importer *importer);
+
 enum { kImporterMagic = 0x47524950 /* 'GRIP' */ };
 
-static const OSType kImporterTypes[] = { 'PICT', 'JPEG', 'PNGf', 'GIFf', 'TIFF', 'BMPf' };
+static const OSType kImporterTypes[] = { 'PICT', 'JPEG', 'PNGf', 'GIFf', 'TIFF', 'BMPf', '8BPS' };
 
 static struct Importer *importerOf(ComponentInstance ci)
 {
@@ -80,8 +90,10 @@ static ComponentResult importerEntry(ComponentParameters *cp, Handle storage)
 			return noErr;
 		}
 		case kComponentCloseSelect:
-			if (storage)
+			if (storage) {
+				releaseDataRef((struct Importer *) *storage);
 				DisposeHandle(storage);
+			}
 			return noErr;
 		case kComponentVersionSelect:
 			return 0x00010000;
@@ -192,9 +204,19 @@ OSErr QTNewGWorldFromPtr(GWorldPtr *gw, OSType pixelFormat, const Rect *boundsRe
 
 // ---- files ----------------------------------------------------------------------------------------------------
 
-static Boolean readFile(const char *path, uint8_t *buffer, size_t size, size_t *got)
+// The data of a source as a stream. A handle's data is read in place; the stream is closed with fclose.
+static FILE *openSource(const struct Source *src)
 {
-	FILE *f = fopen(path, "rb");
+	if (src->handle) {
+		long size = GetHandleSize(src->handle);
+		return size > 0 ? fmemopen(*src->handle, (size_t) size, "rb") : NULL;
+	}
+	return fopen(src->path, "rb");
+}
+
+static Boolean readFile(const struct Source *src, uint8_t *buffer, size_t size, size_t *got)
+{
+	FILE *f = openSource(src);
 	if (!f)
 		return false;
 	*got = fread(buffer, 1, size, f);
@@ -213,13 +235,13 @@ static Boolean looksLikePict(const uint8_t *b, size_t n, size_t *offset)
 	return false;
 }
 
-static OSType typeOfFile(const char *path, size_t *pictOffset)
+static OSType typeOfFile(const struct Source *src, size_t *pictOffset)
 {
 	uint8_t b[kSniffBytes];
 	size_t n = 0;
 	*pictOffset = 0;
 	memset(b, 0xFF, sizeof(b));
-	if (!readFile(path, b, sizeof(b), &n) || n < 4)
+	if (!readFile(src, b, sizeof(b), &n) || n < 4)
 		return 0;
 	if (b[0] == 0xFF && b[1] == 0xD8)
 		return 'JPEG';
@@ -231,6 +253,8 @@ static OSType typeOfFile(const char *path, size_t *pictOffset)
 		return 'TIFF';
 	if (b[0] == 'B' && b[1] == 'M')
 		return 'BMPf';
+	if (memcmp(b, "8BPS", 4) == 0 && b[4] == 0 && b[5] == 1)
+		return '8BPS';
 	if (looksLikePict(b, n, pictOffset))
 		return 'PICT';
 	return 0;
@@ -257,9 +281,9 @@ struct Details {
 // a picture of shapes only is 32 deep, as QuickTime describes it
 extern short _QDPictureGetPixelDepth(PicHandle pic);
 
-static Boolean pictDetails(const char *path, size_t offset, struct Details *d)
+static Boolean pictDetails(const struct Source *src, size_t offset, struct Details *d)
 {
-	FILE *f = fopen(path, "rb");
+	FILE *f = openSource(src);
 	long size;
 	if (!f)
 		return false;
@@ -294,8 +318,19 @@ static Boolean pictDetails(const char *path, size_t offset, struct Details *d)
 	return true;
 }
 
-static CGImageRef copyImage(const char *path)
+static CGImageRef copyImage(const struct Source *src)
 {
+	if (src->handle) {
+		CFDataRef data = CFDataCreate(NULL, (const UInt8 *) *src->handle, GetHandleSize(src->handle));
+		CGImageSourceRef source = data ? CGImageSourceCreateWithData(data, NULL) : NULL;
+		CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+		if (source)
+			CFRelease(source);
+		if (data)
+			CFRelease(data);
+		return image;
+	}
+	const char *path = src->path;
 	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *) path, (CFIndex) strlen(path), false);
 	CGImageSourceRef source = url ? CGImageSourceCreateWithURL(url, NULL) : NULL;
 	CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
@@ -310,11 +345,11 @@ static CGImageRef copyImage(const char *path)
 // image by 24, or 32 when it has an alpha channel, a palette image by its bits per pixel. The importer reads that off
 // the file's own header (the image decoder may give a gray file as RGB): the frame header of a JPEG file and the
 // header chunk of a PNG file. For the other formats the decoded image tells.
-static SInt16 depthOfHeader(const char *path, OSType type)
+static SInt16 depthOfHeader(const struct Source *src, OSType type)
 {
 	uint8_t b[64];
 	size_t n = 0;
-	if (!readFile(path, b, sizeof(b), &n))
+	if (!readFile(src, b, sizeof(b), &n))
 		return 0;
 	if (type == 'PNGf' && n >= 26 && memcmp(b + 12, "IHDR", 4) == 0) {
 		int bits = b[24], colorType = b[25];
@@ -327,7 +362,7 @@ static SInt16 depthOfHeader(const char *path, OSType type)
 		return 0;
 	}
 	if (type == 'JPEG') {
-		FILE *f = fopen(path, "rb");
+		FILE *f = openSource(src);
 		int c;
 		SInt16 depth = 0;
 		if (!f)
@@ -356,12 +391,17 @@ static SInt16 depthOfHeader(const char *path, OSType type)
 	}
 	if (type == 'GIFf')
 		return 8;
+	if (type == '8BPS' && n >= 24) {
+		// a Photoshop file's depth is its channels times the bits of a channel
+		int depth = ((b[12] << 8) | b[13]) * ((b[22] << 8) | b[23]);
+		return (SInt16) (depth > 32 ? 32 : depth);
+	}
 	return 0;
 }
 
-static SInt16 depthOfImage(const char *path, OSType type, CGImageRef image)
+static SInt16 depthOfImage(const struct Source *src, OSType type, CGImageRef image)
 {
-	SInt16 depth = depthOfHeader(path, type);
+	SInt16 depth = depthOfHeader(src, type);
 	if (depth)
 		return depth;
 	CGColorSpaceRef space = CGImageGetColorSpace(image);
@@ -375,18 +415,19 @@ static SInt16 depthOfImage(const char *path, OSType type, CGImageRef image)
 	return hasAlpha ? 32 : 24;
 }
 
-static Boolean imageDetails(const char *path, OSType type, struct Details *d)
+static Boolean imageDetails(const struct Source *src, OSType type, struct Details *d)
 {
-	CGImageRef image = copyImage(path);
+	CGImageRef image = copyImage(src);
 	if (!image)
 		return false;
 	SetRect(&d->natural, 0, 0, (short) CGImageGetWidth(image), (short) CGImageGetHeight(image));
-	d->depth = depthOfImage(path, type, image);
+	d->depth = depthOfImage(src, type, image);
 	switch (type) {
 		case 'JPEG': d->codec = 'jpeg'; d->name = "Photo - JPEG"; break;
 		case 'PNGf': d->codec = 'png '; d->name = "PNG"; break;
 		case 'GIFf': d->codec = 'gif '; d->name = "GIF"; break;
 		case 'TIFF': d->codec = 'tiff'; d->name = "TIFF"; break;
+		case '8BPS': d->codec = '8BPS'; d->name = "Planar RGB"; break;
 		default: d->codec = 'WRLE'; d->name = "BMP"; break;
 	}
 	CGImageRelease(image);
@@ -399,37 +440,46 @@ static Boolean fileDetails(struct Importer *importer, struct Details *d)
 	memset(d, 0, sizeof(*d));
 	if (!importer->haveFile)
 		return false;
-	OSType type = typeOfFile(importer->path, &pictOffset);
+	OSType type = typeOfFile(&importer->source, &pictOffset);
 	if (!type)
 		return false;
-	FILE *f = fopen(importer->path, "rb");
+	FILE *f = openSource(&importer->source);
 	if (f) {
 		fseek(f, 0, SEEK_END);
 		d->fileSize = ftell(f);
 		fclose(f);
 	}
-	return type == 'PICT' ? pictDetails(importer->path, pictOffset, d) : imageDetails(importer->path, type, d);
+	return type == 'PICT' ? pictDetails(&importer->source, pictOffset, d) : imageDetails(&importer->source, type, d);
 }
 
-static OSErr openImporterForFile(const FSSpec *theFile, ComponentInstance *gi)
+static OSErr openImporterWithSource(const struct Source *src, ComponentInstance *gi)
 {
-	char path[1024];
 	size_t pictOffset;
-
-	if (!gi)
-		return paramErr;
-	*gi = NULL;
-	pthread_once(&g_registered, registerImporters);
-	if (!pathOfSpec(theFile, path, sizeof(path)))
-		return fnfErr;
-	OSType type = typeOfFile(path, &pictOffset);
+	OSType type = typeOfFile(src, &pictOffset);
 	if (!type)
-		return badFileFormat;
+		return src->handle ? cantFindHandler : badFileFormat;
 	ComponentDescription description = { GraphicsImporterComponentType, type, 0, 0, 0 };
 	Component component = FindNextComponent(NULL, &description);
 	if (!component)
 		return badFileFormat;
 	OSErr err = OpenAComponent(component, gi);
+	if (err != noErr)
+		return err;
+	return noErr;
+}
+
+static OSErr openImporterForFile(const FSSpec *theFile, ComponentInstance *gi)
+{
+	struct Source src;
+
+	if (!gi)
+		return paramErr;
+	*gi = NULL;
+	pthread_once(&g_registered, registerImporters);
+	memset(&src, 0, sizeof(src));
+	if (!pathOfSpec(theFile, src.path, sizeof(src.path)))
+		return fnfErr;
+	OSErr err = openImporterWithSource(&src, gi);
 	if (err != noErr)
 		return err;
 	err = (OSErr) GraphicsImportSetDataFile(*gi, theFile);
@@ -453,21 +503,178 @@ OSErr GetGraphicsImporterForFileWithFlags(const FSSpec *theFile, ComponentInstan
 ComponentResult GraphicsImportSetDataFile(ComponentInstance ci, const FSSpec *theFile)
 {
 	struct Importer *importer = importerOf(ci);
-	char path[1024];
+	struct Source src;
 	size_t pictOffset;
 	if (!importer)
 		return badComponentInstance;
-	if (!pathOfSpec(theFile, path, sizeof(path)))
+	memset(&src, 0, sizeof(src));
+	if (!pathOfSpec(theFile, src.path, sizeof(src.path)))
 		return fnfErr;
-	if (!typeOfFile(path, &pictOffset))
+	if (!typeOfFile(&src, &pictOffset))
 		return badFileFormat;
-	strlcpy(importer->path, path, sizeof(importer->path));
+	releaseDataRef(importer);
+	importer->source = src;
 	importer->haveFile = true;
 	struct Details details;
 	if (!fileDetails(importer, &details))
 		return badImageDescription;
 	importer->natural = details.natural;
 	return noErr;
+}
+
+// ---- data handles and data references ---------------------------------------------------------------------------
+
+static void releaseDataRef(struct Importer *importer)
+{
+	if (importer->dataRef) {
+		DisposeHandle(importer->dataRef);
+		importer->dataRef = NULL;
+	}
+	importer->dataRefType = 0;
+}
+
+// The handle that a data reference of type 'hndl' refers to: the reference holds the handle, optionally followed by
+// the name of the data. The data kinds that name a file ('alis') are resolved through the alias.
+static OSErr sourceOfDataRef(Handle dataRef, OSType dataRefType, struct Source *src)
+{
+	memset(src, 0, sizeof(*src));
+	if (!dataRef)
+		return paramErr;
+	if (dataRefType == 'hndl') {
+		if (GetHandleSize(dataRef) < (long) sizeof(Handle))
+			return paramErr;
+		memcpy(&src->handle, *dataRef, sizeof(Handle));
+		return src->handle ? noErr : paramErr;
+	}
+	if (dataRefType == 'alis') {
+		FSSpec spec;
+		Boolean wasChanged;
+		OSErr err = ResolveAlias(NULL, (AliasHandle) dataRef, &spec, &wasChanged);
+		if (err != noErr)
+			return err;
+		return pathOfSpec(&spec, src->path, sizeof(src->path)) ? noErr : fnfErr;
+	}
+	return handlerNotFoundErr;
+}
+
+static ComponentResult setImporterData(struct Importer *importer, const struct Source *src)
+{
+	size_t pictOffset;
+	if (!typeOfFile(src, &pictOffset))
+		return cantFindHandler;
+	importer->source = *src;
+	importer->haveFile = true;
+	struct Details details;
+	if (!fileDetails(importer, &details))
+		return badImageDescription;
+	importer->natural = details.natural;
+	return noErr;
+}
+
+ComponentResult GraphicsImportSetDataHandle(ComponentInstance ci, Handle h)
+{
+	struct Importer *importer = importerOf(ci);
+	struct Source src;
+	if (!importer)
+		return badComponentInstance;
+	if (!h)
+		return paramErr;
+	memset(&src, 0, sizeof(src));
+	src.handle = h;
+	releaseDataRef(importer);
+	return setImporterData(importer, &src);
+}
+
+ComponentResult GraphicsImportGetDataHandle(ComponentInstance ci, Handle *h)
+{
+	struct Importer *importer = importerOf(ci);
+	if (!importer)
+		return badComponentInstance;
+	if (!h)
+		return paramErr;
+	*h = importer->source.handle;
+	return importer->source.handle ? noErr : dataNoDataRef;
+}
+
+ComponentResult GraphicsImportSetDataReference(ComponentInstance ci, Handle dataRef, OSType dataRefType)
+{
+	struct Importer *importer = importerOf(ci);
+	struct Source src;
+	if (!importer)
+		return badComponentInstance;
+	OSErr err = sourceOfDataRef(dataRef, dataRefType, &src);
+	if (err == handlerNotFoundErr)
+		return cantFindHandler;
+	if (err != noErr)
+		return err;
+	Handle copy = dataRef;
+	if (HandToHand(&copy) != noErr)
+		return memFullErr;
+	ComponentResult result = setImporterData(importer, &src);
+	if (result != noErr) {
+		DisposeHandle(copy);
+		return result;
+	}
+	releaseDataRef(importer);
+	importer->dataRef = copy;
+	importer->dataRefType = dataRefType;
+	return noErr;
+}
+
+ComponentResult GraphicsImportGetDataReference(ComponentInstance ci, Handle *dataRef, OSType *dataRefType)
+{
+	struct Importer *importer = importerOf(ci);
+	if (!importer)
+		return badComponentInstance;
+	if (!dataRef || !dataRefType)
+		return paramErr;
+	*dataRef = NULL;
+	*dataRefType = 0;
+	if (!importer->haveFile)
+		return dataNoDataRef;
+	if (importer->dataRef) {
+		Handle copy = importer->dataRef;
+		if (HandToHand(&copy) != noErr)
+			return memFullErr;
+		*dataRef = copy;
+		*dataRefType = importer->dataRefType;
+	}
+	return noErr;
+}
+
+static OSErr openImporterForDataRef(Handle dataRef, OSType dataRefType, ComponentInstance *gi)
+{
+	struct Source src;
+	if (!gi)
+		return paramErr;
+	*gi = NULL;
+	pthread_once(&g_registered, registerImporters);
+	OSErr err = sourceOfDataRef(dataRef, dataRefType, &src);
+	if (err == handlerNotFoundErr)
+		return err;
+	if (err != noErr)
+		return err;
+	ComponentInstance instance = NULL;
+	err = openImporterWithSource(&src, &instance);
+	if (err != noErr)
+		return err;
+	err = (OSErr) GraphicsImportSetDataReference(instance, dataRef, dataRefType);
+	if (err != noErr) {
+		CloseComponent(instance);
+		return err;
+	}
+	*gi = instance;
+	return noErr;
+}
+
+OSErr GetGraphicsImporterForDataRef(Handle dataRef, OSType dataRefType, ComponentInstance *gi)
+{
+	return openImporterForDataRef(dataRef, dataRefType, gi);
+}
+
+OSErr GetGraphicsImporterForDataRefWithFlags(Handle dataRef, OSType dataRefType, ComponentInstance *gi, UInt32 flags)
+{
+	return openImporterForDataRef(dataRef, dataRefType, gi);
 }
 
 ComponentResult GraphicsImportGetNaturalBounds(ComponentInstance ci, Rect *naturalBounds)
@@ -477,8 +684,10 @@ ComponentResult GraphicsImportGetNaturalBounds(ComponentInstance ci, Rect *natur
 		return badComponentInstance;
 	if (!naturalBounds)
 		return paramErr;
+	// QUIRK: before any data was set the natural bounds fail with cantOpenHandler (-2004). Observed on macOS 10.14.4
+	// (tier 2, mac-probes/rl1204-host5/qt1.c E2). Test: quicktime_graphics_importers (data references).
 	if (!importer->haveFile)
-		return dataNoDataRef;
+		return cantOpenHandler;
 	*naturalBounds = importer->natural;
 	return noErr;
 }
@@ -634,9 +843,9 @@ static OSErr destinationRect(const struct Importer *importer, Rect *dest)
 }
 
 // Draws the image of an image file into a graphics world of 32-bit pixels, over what is there
-static OSErr drawImageFile(const char *path, GWorldPtr world, const Rect *dest)
+static OSErr drawImageFile(const struct Source *src, GWorldPtr world, const Rect *dest)
 {
-	CGImageRef image = copyImage(path);
+	CGImageRef image = copyImage(src);
 	if (!image)
 		return badImageDescription;
 	CGContextRef context = NULL;
@@ -657,9 +866,9 @@ static OSErr drawImageFile(const char *path, GWorldPtr world, const Rect *dest)
 }
 
 // A picture file: the picture, played by QuickDraw into the destination
-static OSErr drawPictFile(const char *path, size_t offset, GWorldPtr world, const Rect *dest)
+static OSErr drawPictFile(const struct Source *src, size_t offset, GWorldPtr world, const Rect *dest)
 {
-	FILE *f = fopen(path, "rb");
+	FILE *f = openSource(src);
 	if (!f)
 		return fnfErr;
 	fseek(f, 0, SEEK_END);
@@ -713,7 +922,7 @@ ComponentResult GraphicsImportDraw(ComponentInstance ci)
 	OSErr err = destinationRect(importer, &dest);
 	if (err != noErr)
 		return err;
-	OSType type = typeOfFile(importer->path, &pictOffset);
+	OSType type = typeOfFile(&importer->source, &pictOffset);
 	if (!type)
 		return badImageDescription;
 
@@ -729,7 +938,18 @@ ComponentResult GraphicsImportDraw(ComponentInstance ci)
 		CopyBits(GetPortBitMapForCopyBits(port), GetPortBitMapForCopyBits(temp), &bounds, &bounds, 0, NULL);
 		target = temp;
 	}
-	err = type == 'PICT' ? drawPictFile(importer->path, pictOffset, target, &dest) : drawImageFile(importer->path, target, &dest);
+	// QUIRK: a Photoshop file that is not in RGB mode (gray, CMYK, ...) does not draw: codecBadDataErr. Observed on
+	// macOS 10.14.4 (tier 2, mac-probes/rl1204-host5/qt2.c, a one channel gray file). Test: quicktime_graphics_importer_data_refs.
+	if (type == '8BPS') {
+		uint8_t head[26];
+		size_t got = 0;
+		if (readFile(&importer->source, head, sizeof(head), &got) && got == sizeof(head) && ((head[24] << 8) | head[25]) != 3) {
+			err = codecBadDataErr;
+			goto done;
+		}
+	}
+	err = type == 'PICT' ? drawPictFile(&importer->source, pictOffset, target, &dest) : drawImageFile(&importer->source, target, &dest);
+done:
 	if (temp) {
 		if (err == noErr)
 			CopyBits(GetPortBitMapForCopyBits(temp), GetPortBitMapForCopyBits(port), &bounds, &bounds, 0, NULL);

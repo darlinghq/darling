@@ -42,6 +42,7 @@
 #include <CarbonCore/StringCompare.h>
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/OSUtils.h>
+#include <CarbonCore/Threads.h>
 #include <CarbonCore/Timer.h>
 #include <CarbonCore/ToolUtils.h>
 #include <CarbonCore/UnicodeUtilities.h>

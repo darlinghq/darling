@@ -30,6 +30,49 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define gestaltPowerPC 2
 #define gestaltIntel 10
 
+/* Open Transport */
+#define gestaltOpenTpt 'otan'
+#define gestaltOpenTptVersions 'otvr'
+enum {
+	gestaltOpenTptPresentMask = 0x00000001,
+	gestaltOpenTptLoadedMask = 0x00000002,
+	gestaltOpenTptAppleTalkPresentMask = 0x00000004,
+	gestaltOpenTptAppleTalkLoadedMask = 0x00000008,
+	gestaltOpenTptTCPPresentMask = 0x00000010,
+	gestaltOpenTptTCPLoadedMask = 0x00000020,
+	gestaltOpenTptIPXSPXPresentMask = 0x00000040,
+	gestaltOpenTptIPXSPXLoadedMask = 0x00000080
+};
+
+/* The selectors of the Toolbox managers that Gestalt answers. */
+#define gestaltAddressingModeAttr 'addr'
+#define gestaltAppearanceVersion 'apvr'
+#define gestaltBusClkSpeed 'bclk'
+#define gestaltCFMAttr 'cfrg'
+#define gestaltDisplayMgrAttr 'dply'
+#define gestaltDisplayMgrVers 'dplv'
+#define gestaltAppleEventsAttr 'evnt'
+#define gestaltColorMatchingVersion 'cmtc'
+#define gestaltMemoryMapAttr 'mmap'
+#define gestaltFSAttr 'fs  '
+#define gestaltIconUtilitiesAttr 'icon'
+#define gestaltKeyboardType 'kbd '
+#define gestaltLogicalRAMSize 'lram'
+#define gestaltMenuMgrAttr 'menu'
+#define gestaltNotificationMgrAttr 'nmgr'
+#define gestaltOSAttr 'os  '
+#define gestaltLogicalPageSize 'pgsz'
+#define gestaltQuickdrawVersion 'qd  '
+#define gestaltQuickdrawFeatures 'qdrw'
+#define gestaltPhysicalRAMSize 'ram '
+#define gestaltResourceMgrAttr 'rsrc'
+#define gestaltSoundAttr 'snd '
+#define gestaltTimeMgrVersion 'tmgr'
+#define gestaltTSMgrVersion 'tsmv'
+#define gestaltVersion 'vers'
+#define gestaltVMAttr 'vm  '
+#define gestaltWindowMgrAttr 'wind'
+
 #ifdef __cplusplus
 extern "C" {
 #endif

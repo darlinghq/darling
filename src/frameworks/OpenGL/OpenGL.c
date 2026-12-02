@@ -2654,6 +2654,8 @@ void glSwapAPPLE(void) {
     X(glFenceSync) \
     X(glDeleteTextures) \
     X(glTexImage2D) \
+    X(glCompressedTexImage2D) \
+    X(glTexParameteri) \
     X(glBindFramebuffer) \
     X(glBindFramebufferEXT) \
     X(glDeleteFramebuffers) \
@@ -2703,6 +2705,10 @@ CGL_HOST_GL_CALL_VOID(glTexImage2D, (GLenum target, GLint level, GLint internalF
                                      GLsizei height, GLint border, GLenum format, GLenum type,
                                      const GLvoid *pixels),
                       (target, level, internalFormat, width, height, border, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glCompressedTexImage2D, (GLenum target, GLint level, GLenum internalFormat, GLsizei width,
+                                               GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data),
+                      (target, level, internalFormat, width, height, border, imageSize, data))
+CGL_HOST_GL_CALL_VOID(glTexParameteri, (GLenum target, GLenum pname, GLint param), (target, pname, param))
 CGL_HOST_GL_CALL_VOID(glBindFramebuffer, (GLenum target, GLuint framebuffer), (target, framebuffer))
 CGL_HOST_GL_CALL_VOID(glBindFramebufferEXT, (GLenum target, GLuint framebuffer), (target, framebuffer))
 CGL_HOST_GL_CALL_VOID(glDeleteFramebuffers, (GLsizei n, const GLuint *framebuffers), (n, framebuffers))
@@ -5152,7 +5158,11 @@ void override_glDeleteFramebuffersEXT(GLsizei n, const GLuint *framebuffers) {
     host_glDeleteFramebuffersEXT(n, framebuffers);
 }
 
+static void forgetMipmapChains(GLsizei n, const GLuint *textures);
+
 void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
+    if (n > 0 && textures != NULL)
+        forgetMipmapChains(n, textures);
     CGLContextObj context = contextWithCopies();
     if (context != NULL && n > 0 && textures != NULL) {
         noteDrawFramebuffer(context);
@@ -5162,6 +5172,298 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
         }
     }
     host_glDeleteTextures(n, textures);
+}
+
+// GL_APPLE_vertex_array_object: the host has no entry points of that name, so the calls did nothing and every
+// array object an application made was the default one (the names stayed unwritten and the arrays an object
+// recorded were overwritten by the next). The host's own array objects cannot stand in for them: with a non-default
+// one, drivers do not take the arrays from client memory, which is what applications of that time set (a draw
+// call reads address 0). The array objects are therefore kept here: binding one makes the fixed-function client
+// arrays of the context (vertex, normal, colour and the texture coordinates of each unit, with their enables,
+// formats, pointers and buffers, and the element array buffer) those it recorded, after recording the ones of the
+// object that was bound.
+// Evidence: black-box observation on macOS 10.14.4 (tier 2), probe of two array objects that record client memory
+// arrays, each drawing its own; a name exists for glIsVertexArrayAPPLE after its first bind. Test: tests/src/opengl_apple_vertex_array_object.c
+#define APPLE_VAO_UNITS 8
+
+struct apple_array {
+    GLboolean enabled;
+    GLint size, type, stride, buffer;
+    GLvoid *pointer;
+};
+
+struct apple_vao {
+    GLuint name;
+    int recorded;                 // the arrays were captured at least once; before that the object has none
+    int bound;                    // the object was bound once: only then does it exist for glIsVertexArrayAPPLE
+    struct apple_array vertex, normal, color, texcoord[APPLE_VAO_UNITS];
+    GLint elementBuffer;
+};
+
+static pthread_mutex_t g_appleVaoMutex = PTHREAD_MUTEX_INITIALIZER;
+static struct apple_vao **g_appleVaos;
+static size_t g_appleVaoCount, g_appleVaoCapacity;
+static GLuint g_appleVaoNext = 1;
+static __thread GLuint t_appleVaoBound;
+static struct apple_vao g_defaultAppleVao;
+
+static struct apple_vao *appleVaoOf(GLuint name) {
+    if (name == 0)
+        return &g_defaultAppleVao;
+    for (size_t i = 0; i < g_appleVaoCount; i++) {
+        if (g_appleVaos[i]->name == name)
+            return g_appleVaos[i];
+    }
+    return NULL;
+}
+
+static void captureArray(struct apple_array *a, GLenum cap, GLenum size, GLenum type, GLenum stride, GLenum pointer,
+                         GLenum buffer) {
+    GLint v = 0;
+    a->enabled = glIsEnabled(cap);
+    a->size = a->type = a->stride = a->buffer = 0;
+    a->pointer = NULL;
+    if (size) { glGetIntegerv(size, &v); a->size = v; }
+    glGetIntegerv(type, &v); a->type = v;
+    glGetIntegerv(stride, &v); a->stride = v;
+    glGetPointerv(pointer, &a->pointer);
+    glGetIntegerv(buffer, &v); a->buffer = v;
+}
+
+static GLint appleVaoUnits(void) {
+    GLint units = 1;
+    glGetIntegerv(0x84E2 /* GL_MAX_TEXTURE_UNITS */, &units);
+    return units < 1 ? 1 : units > APPLE_VAO_UNITS ? APPLE_VAO_UNITS : units;
+}
+
+static void captureAppleVao(struct apple_vao *vao) {
+    GLint client = 0, units = appleVaoUnits();
+    glGetIntegerv(0x84E1 /* GL_CLIENT_ACTIVE_TEXTURE */, &client);
+    captureArray(&vao->vertex, 0x8074, 0x807A, 0x807B, 0x807C, 0x808E, 0x8896);
+    captureArray(&vao->normal, 0x8075, 0, 0x807E, 0x807F, 0x808F, 0x8897);
+    captureArray(&vao->color, 0x8076, 0x8081, 0x8082, 0x8083, 0x8090, 0x8898);
+    for (GLint u = 0; u < units; u++) {
+        glClientActiveTexture(0x84C0 + u);
+        captureArray(&vao->texcoord[u], 0x8078, 0x8088, 0x8089, 0x808A, 0x8092, 0x889A);
+    }
+    glClientActiveTexture(client ? (GLenum) client : 0x84C0);
+    glGetIntegerv(0x8895 /* GL_ELEMENT_ARRAY_BUFFER_BINDING */, &vao->elementBuffer);
+    vao->recorded = 1;
+}
+
+static void replayArray(const struct apple_array *a, GLenum cap, int kind) {
+    glBindBuffer(0x8892 /* GL_ARRAY_BUFFER */, (GLuint) a->buffer);
+    if (a->enabled || a->pointer || a->buffer) {
+        switch (kind) {
+        case 0: glVertexPointer(a->size ? a->size : 4, (GLenum) a->type, a->stride, a->pointer); break;
+        case 1: glNormalPointer((GLenum) a->type, a->stride, a->pointer); break;
+        case 2: glColorPointer(a->size ? a->size : 4, (GLenum) a->type, a->stride, a->pointer); break;
+        default: glTexCoordPointer(a->size ? a->size : 4, (GLenum) a->type, a->stride, a->pointer); break;
+        }
+    }
+    if (a->enabled)
+        glEnableClientState(cap);
+    else
+        glDisableClientState(cap);
+}
+
+static void replayAppleVao(const struct apple_vao *vao) {
+    GLint client = 0, units = appleVaoUnits(), buffer = 0;
+    glGetIntegerv(0x84E1, &client);
+    glGetIntegerv(0x8894 /* GL_ARRAY_BUFFER_BINDING */, &buffer);
+    if (!vao->recorded) {
+        // a new object has no arrays
+        glDisableClientState(0x8074);
+        glDisableClientState(0x8075);
+        glDisableClientState(0x8076);
+        for (GLint u = 0; u < units; u++) {
+            glClientActiveTexture(0x84C0 + u);
+            glDisableClientState(0x8078);
+        }
+    } else {
+        replayArray(&vao->vertex, 0x8074, 0);
+        replayArray(&vao->normal, 0x8075, 1);
+        replayArray(&vao->color, 0x8076, 2);
+        for (GLint u = 0; u < units; u++) {
+            glClientActiveTexture(0x84C0 + u);
+            replayArray(&vao->texcoord[u], 0x8078, 3);
+        }
+        glBindBuffer(0x8893 /* GL_ELEMENT_ARRAY_BUFFER */, (GLuint) vao->elementBuffer);
+    }
+    glClientActiveTexture(client ? (GLenum) client : 0x84C0);
+    glBindBuffer(0x8892, (GLuint) buffer);
+}
+
+void override_glGenVertexArraysAPPLE(GLsizei n, GLuint *arrays) {
+    if (n <= 0 || !arrays)
+        return;
+    pthread_mutex_lock(&g_appleVaoMutex);
+    for (GLsizei i = 0; i < n; i++) {
+        struct apple_vao *vao = calloc(1, sizeof(*vao));
+        struct apple_vao **grown = vao ? realloc(g_appleVaos, (g_appleVaoCount + 1) * sizeof(*grown)) : NULL;
+        if (!grown) {
+            free(vao);
+            arrays[i] = 0;
+            continue;
+        }
+        g_appleVaos = grown;
+        vao->name = g_appleVaoNext++;
+        g_appleVaos[g_appleVaoCount++] = vao;
+        arrays[i] = vao->name;
+    }
+    pthread_mutex_unlock(&g_appleVaoMutex);
+}
+
+void override_glBindVertexArrayAPPLE(GLuint array) {
+    pthread_mutex_lock(&g_appleVaoMutex);
+    struct apple_vao *next = appleVaoOf(array);
+    if (!next) {
+        pthread_mutex_unlock(&g_appleVaoMutex);
+        return;
+    }
+    next->bound = 1;
+    if (array != t_appleVaoBound) {
+        struct apple_vao *previous = appleVaoOf(t_appleVaoBound);
+        if (previous)
+            captureAppleVao(previous);
+        replayAppleVao(next);
+        t_appleVaoBound = array;
+    }
+    pthread_mutex_unlock(&g_appleVaoMutex);
+}
+
+void override_glDeleteVertexArraysAPPLE(GLsizei n, const GLuint *arrays) {
+    if (n <= 0 || !arrays)
+        return;
+    pthread_mutex_lock(&g_appleVaoMutex);
+    for (GLsizei i = 0; i < n; i++) {
+        for (size_t k = 0; k < g_appleVaoCount; k++) {
+            if (g_appleVaos[k]->name == arrays[i] && arrays[i] != 0) {
+                if (t_appleVaoBound == arrays[i])
+                    t_appleVaoBound = 0;
+                free(g_appleVaos[k]);
+                g_appleVaos[k] = g_appleVaos[--g_appleVaoCount];
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_appleVaoMutex);
+}
+
+GLboolean override_glIsVertexArrayAPPLE(GLuint array) {
+    pthread_mutex_lock(&g_appleVaoMutex);
+    struct apple_vao *vao = array != 0 ? appleVaoOf(array) : NULL;
+    GLboolean is = vao != NULL && vao->bound;
+    pthread_mutex_unlock(&g_appleVaoMutex);
+    return is;
+}
+
+// QUIRK: a mipmap chain whose levels are not all compressed or all uncompressed is complete. The host driver calls
+// it incomplete, and a texture that is incomplete is not sampled at all, so an application that compresses the big
+// levels of a texture and leaves the last few (smaller than a compression block) uncompressed gets a white
+// surface. Not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2), Apple Software Renderer,
+// DXT3 levels followed by RGBA levels sampled with a mipmap filter; the same chain is incomplete on the host
+// driver. The levels that differ from the base level are kept (they can be read back) but taken out of the chain
+// for sampling, by lowering GL_TEXTURE_MAX_LEVEL to the last level that has the format of the base level.
+// Test: tests/src/opengl_mixed_mipmap_chain.c
+struct mipmap_chain {
+    GLuint texture;
+    uint32_t defined;     // levels specified by glTexImage2D and glCompressedTexImage2D
+    uint32_t compressed;  // of those, the compressed ones
+    int clamped;          // GL_TEXTURE_MAX_LEVEL was lowered by this framework
+};
+
+#define MIPMAP_CHAIN_LEVELS 16
+
+static pthread_mutex_t g_mipmapChainMutex = PTHREAD_MUTEX_INITIALIZER;
+static struct mipmap_chain *g_mipmapChains;
+static size_t g_mipmapChainCount, g_mipmapChainCapacity;
+
+static struct mipmap_chain *mipmapChainOf(GLuint texture, int create) {
+    for (size_t i = 0; i < g_mipmapChainCount; i++) {
+        if (g_mipmapChains[i].texture == texture)
+            return &g_mipmapChains[i];
+    }
+    if (!create)
+        return NULL;
+    if (g_mipmapChainCount == g_mipmapChainCapacity) {
+        size_t capacity = g_mipmapChainCapacity ? g_mipmapChainCapacity * 2 : 64;
+        struct mipmap_chain *grown = realloc(g_mipmapChains, capacity * sizeof(*grown));
+        if (!grown)
+            return NULL;
+        g_mipmapChains = grown;
+        g_mipmapChainCapacity = capacity;
+    }
+    struct mipmap_chain *chain = &g_mipmapChains[g_mipmapChainCount++];
+    memset(chain, 0, sizeof(*chain));
+    chain->texture = texture;
+    return chain;
+}
+
+static void forgetMipmapChains(GLsizei n, const GLuint *textures) {
+    pthread_mutex_lock(&g_mipmapChainMutex);
+    for (GLsizei k = 0; k < n; k++) {
+        for (size_t i = 0; i < g_mipmapChainCount; i++) {
+            if (g_mipmapChains[i].texture == textures[k]) {
+                g_mipmapChains[i] = g_mipmapChains[--g_mipmapChainCount];
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_mipmapChainMutex);
+}
+
+// A level of the texture bound to GL_TEXTURE_2D was specified, compressed or not
+static void noteMipmapLevel(GLenum target, GLint level, int compressed) {
+    if (target != GL_TEXTURE_2D || level < 0 || level >= MIPMAP_CHAIN_LEVELS)
+        return;
+    GLint texture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    if (texture == 0)
+        return;
+
+    pthread_mutex_lock(&g_mipmapChainMutex);
+    struct mipmap_chain *chain = mipmapChainOf((GLuint) texture, 1);
+    if (!chain) {
+        pthread_mutex_unlock(&g_mipmapChainMutex);
+        return;
+    }
+    chain->defined |= 1u << level;
+    if (compressed)
+        chain->compressed |= 1u << level;
+    else
+        chain->compressed &= ~(1u << level);
+
+    // the first level that is not of the kind of level 0
+    int limit = -1;
+    if (chain->defined & 1u) {
+        uint32_t base = chain->compressed & 1u;
+        for (int l = 1; l < MIPMAP_CHAIN_LEVELS; l++) {
+            if ((chain->defined >> l & 1u) && (chain->compressed >> l & 1u) != base) {
+                limit = l - 1;
+                break;
+            }
+        }
+    }
+    int lower = limit >= 0 ? limit + 1 : 0;
+    int changed = chain->clamped != lower;
+    chain->clamped = lower;
+    pthread_mutex_unlock(&g_mipmapChainMutex);
+
+    if (changed)
+        host_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, limit >= 0 ? limit : 1000);
+}
+
+void override_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLsizei width, GLsizei height,
+                                      GLint border, GLsizei imageSize, const GLvoid *data) {
+    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+    noteMipmapLevel(target, level, 1);
+}
+
+void override_glCompressedTexImage2DARB(GLenum target, GLint level, GLenum internalFormat, GLsizei width,
+                                         GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data) {
+    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+    noteMipmapLevel(target, level, 1);
 }
 
 // QUIRK: glTexImage2D on level 0 of a texture specified from a surface
@@ -5191,6 +5493,7 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
         }
     }
     host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
+    noteMipmapLevel(target, level, 0);
     if (bound) {
         // A texture that used the surface's memory does not any more; it is
         // imported again.

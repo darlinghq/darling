@@ -4533,18 +4533,6 @@ void* GetFixedSizeAtom(void)
     return NULL;
 }
 
-void* GetGraphicsImporterForDataRef(void)
-{
-    if (verbose) puts("STUB: GetGraphicsImporterForDataRef called");
-    return NULL;
-}
-
-void* GetGraphicsImporterForDataRefWithFlags(void)
-{
-    if (verbose) puts("STUB: GetGraphicsImporterForDataRefWithFlags called");
-    return NULL;
-}
-
 void* GetHandleAtom(void)
 {
     if (verbose) puts("STUB: GetHandleAtom called");
@@ -6749,12 +6737,6 @@ void* GraphicsImportGetDataFile(void)
     return NULL;
 }
 
-void* GraphicsImportGetDataHandle(void)
-{
-    if (verbose) puts("STUB: GraphicsImportGetDataHandle called");
-    return NULL;
-}
-
 void* GraphicsImportGetDataOffsetAndSize(void)
 {
     if (verbose) puts("STUB: GraphicsImportGetDataOffsetAndSize called");
@@ -6764,12 +6746,6 @@ void* GraphicsImportGetDataOffsetAndSize(void)
 void* GraphicsImportGetDataOffsetAndSize64(void)
 {
     if (verbose) puts("STUB: GraphicsImportGetDataOffsetAndSize64 called");
-    return NULL;
-}
-
-void* GraphicsImportGetDataReference(void)
-{
-    if (verbose) puts("STUB: GraphicsImportGetDataReference called");
     return NULL;
 }
 
@@ -6944,18 +6920,6 @@ void* GraphicsImportSaveAsQuickTimeImageFileToDataRef(void)
 void* GraphicsImportSetClip(void)
 {
     if (verbose) puts("STUB: GraphicsImportSetClip called");
-    return NULL;
-}
-
-void* GraphicsImportSetDataHandle(void)
-{
-    if (verbose) puts("STUB: GraphicsImportSetDataHandle called");
-    return NULL;
-}
-
-void* GraphicsImportSetDataReference(void)
-{
-    if (verbose) puts("STUB: GraphicsImportSetDataReference called");
     return NULL;
 }
 

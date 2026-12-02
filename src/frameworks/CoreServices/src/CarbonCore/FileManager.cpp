@@ -2131,8 +2131,23 @@ OSStatus FSpMakeFSRef(const FSSpec* source, FSRef* newRef)
 {
 	std::string path;
 
-	if (!newRef)
+	if (!newRef || !source)
 		return paramErr;
+	if (source->name[0] == 0)
+	{
+		// QUIRK: an FSSpec without a name designates the directory whose ID it carries (fsRtDirID is the root); FSpMakeFSRef gives a reference to that directory. An unknown directory
+		// is fnfErr, and the ID of the parent of the root, fsRtParID, nsvErr. Not documented (the Files
+		// documentation describes a name for every FSSpec). Evidence: black-box observation on macOS 10.14.4 i386
+		// (tier 2): folders from FindFolder, the root, an unknown ID and fsRtParID.
+		// Test: tests/src/fsspec_nameless_folder.c
+		bool ok;
+		if (source->parID == fsRtParID)
+			return nsvErr;
+		path = fsSpecDirectory(source->vRefNum, source->parID, &ok);
+		if (!ok)
+			return fnfErr;
+		return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	}
 	if (!fsSpecPath(source, path))
 		return fnfErr;
 	return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
