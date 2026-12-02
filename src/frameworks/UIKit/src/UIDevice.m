@@ -43,25 +43,44 @@ NSNotificationName const UIDeviceOrientationDidChangeNotification = @"UIDeviceOr
     return device;
 }
 
-// The docs give a generic, model-like name for callers without the user-assigned-name
-// entitlement (iOS 16+); returning the host name would leak it.
+/*
+ * name, model, localizedModel, systemName and userInterfaceIdiom describe the device an iOS or
+ * Mac Catalyst process sees.  A Mac Catalyst process on macOS 26.7.3 answers "iPad", "iPad",
+ * "iPad", "iPadOS" and the Pad idiom, so the same values are returned here.  The documentation
+ * says name is generic for callers without the user-assigned-name entitlement, which also keeps
+ * the host name out of the answer.
+ */
 - (NSString *)name
 {
-    return [self model];
+    return @"iPad";
 }
 
-// The host macOS version, not an iOS or Mac Catalyst version number.
+// The host operating system version as "major.minor": the patch component is not part of it
+// (macOS 26.7.3 reports 26.7 to a Mac Catalyst process).
 - (NSString *)systemVersion
 {
     NSOperatingSystemVersion v = [[NSProcessInfo processInfo] operatingSystemVersion];
-    if (v.patchVersion)
-        return [NSString stringWithFormat:@"%ld.%ld.%ld", (long)v.majorVersion, (long)v.minorVersion, (long)v.patchVersion];
     return [NSString stringWithFormat:@"%ld.%ld", (long)v.majorVersion, (long)v.minorVersion];
 }
 
 - (NSString *)model
 {
-    return @"Mac";
+    return @"iPad";
+}
+
+- (NSString *)localizedModel
+{
+    return @"iPad";
+}
+
+- (NSString *)systemName
+{
+    return @"iPadOS";
+}
+
+- (UIUserInterfaceIdiom)userInterfaceIdiom
+{
+    return UIUserInterfaceIdiomPad;
 }
 
 // No orientation sensor exists, so the orientation is never determined.
@@ -75,17 +94,28 @@ NSNotificationName const UIDeviceOrientationDidChangeNotification = @"UIDeviceOr
     return YES;
 }
 
+// Begin and end calls nest: generation is on while there are more begin than end calls, and an
+// end call without a matching begin is ignored (observed on macOS 26.7.3 under Mac Catalyst).
 - (BOOL)isGeneratingDeviceOrientationNotifications
 {
-    return NO;
+    @synchronized(self) {
+        return _uiOrientationGenerators > 0;
+    }
 }
 
 - (void)beginGeneratingDeviceOrientationNotifications
 {
+    @synchronized(self) {
+        _uiOrientationGenerators++;
+    }
 }
 
 - (void)endGeneratingDeviceOrientationNotifications
 {
+    @synchronized(self) {
+        if (_uiOrientationGenerators > 0)
+            _uiOrientationGenerators--;
+    }
 }
 
 @end

@@ -48,12 +48,28 @@ typedef NS_ENUM(NSInteger, UIDeviceOrientation) {
     UIDeviceOrientationFaceDown
 };
 
-@interface UIDevice : NSObject
+typedef NS_ENUM(NSInteger, UIUserInterfaceIdiom) {
+    UIUserInterfaceIdiomUnspecified = -1,
+    UIUserInterfaceIdiomPhone,
+    UIUserInterfaceIdiomPad,
+    UIUserInterfaceIdiomTV,
+    UIUserInterfaceIdiomCarPlay,
+    UIUserInterfaceIdiomMac = 5,
+    UIUserInterfaceIdiomVision = 6
+};
+
+@interface UIDevice : NSObject {
+@package
+    NSInteger _uiOrientationGenerators;
+}
 + (UIDevice *)currentDevice;
 
 @property(nonatomic, readonly, strong) NSString *name;
 @property(nonatomic, readonly, strong) NSString *systemVersion;
 @property(nonatomic, readonly, strong) NSString *model;
+@property(nonatomic, readonly, strong) NSString *localizedModel;
+@property(nonatomic, readonly, strong) NSString *systemName;
+@property(nonatomic, readonly) UIUserInterfaceIdiom userInterfaceIdiom;
 @property(nonatomic, readonly) UIDeviceOrientation orientation;
 @property(nonatomic, readonly, getter=isMultitaskingSupported) BOOL multitaskingSupported;
 @property(nonatomic, readonly, getter=isGeneratingDeviceOrientationNotifications) BOOL generatesDeviceOrientationNotifications;
