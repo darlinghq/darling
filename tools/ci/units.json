@@ -138,8 +138,24 @@
     "DSTools": {
       "dir": "src/external/DSTools"
     },
+    "DirectoryService": {
+      "dir": "src/external/DirectoryService",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "Heimdal": {
       "dir": "src/external/Heimdal",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "IOKitUser": {
+      "dir": "src/external/IOKitUser",
       "arches": [
         "x86_64",
         "arm64",
@@ -237,6 +253,15 @@
         "i386"
       ]
     },
+    "cfnetwork": {
+      "dir": "src/external/cfnetwork/src",
+      "path": "src/external/cfnetwork",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "crontabs": {
       "dir": "src/external/crontabs",
       "extra_paths": [
@@ -282,6 +307,22 @@
     },
     "files": {
       "dir": "src/external/files"
+    },
+    "fmdb": {
+      "dir": "src/external/fmdb",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "foundation": {
+      "dir": "src/external/foundation",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
     },
     "gnudiff": {
       "dir": "src/external/gnudiff"
@@ -532,6 +573,17 @@
         "x86_64",
         "arm64",
         "i386"
+      ]
+    },
+    "remote_cmds": {
+      "dir": "src/external/remote_cmds",
+      "arches": [
+        "x86_64",
+        "arm64"
+      ],
+      "extra_paths": [
+        "src/external/libtelnet",
+        "src/external/MITKerberosShim"
       ]
     },
     "rsync": {
