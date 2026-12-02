@@ -21,7 +21,6 @@ set(CarbonCore_SRCS
 	DriverSynchronization.cpp
 	DriverServices.cpp
 	Components.cpp
-	OpenTransport.cpp
 	Timer.cpp
 	TextCommon.cpp
 	TextEncodingConverter.cpp
