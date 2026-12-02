@@ -259,6 +259,26 @@ QDErr UnlockPortBits(GrafPtr port);
 void QDFlushPortBuffer(CGrafPtr port, RgnHandle region);
 QDErr QDError(void);
 
+/* Graphics devices: the screens and the device of an offscreen world */
+GDHandle GetMainDevice(void);
+GDHandle GetDeviceList(void);
+GDHandle GetNextDevice(GDHandle curDevice);
+GDHandle GetMaxDevice(const Rect *globalRect);
+GDHandle GetGDevice(void);
+void SetGDevice(GDHandle gd);
+GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
+Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+
+/* Color tables and pixel maps */
+CTabHandle GetCTable(short ctID);
+void DisposeCTable(CTabHandle cTable);
+SInt32 GetCTSeed(void);
+void CTabChanged(CTabHandle ctab);
+PixMapHandle NewPixMap(void);
+void DisposePixMap(PixMapHandle pm);
+SInt8 GetPixelsState(PixMapHandle pm);
+void SetPixelsState(PixMapHandle pm, SInt8 state);
+
 /* The fields of a port, through accessors (the port record itself is opaque here). */
 RGBColor *GetPortBackColor(CGrafPtr port, RGBColor *backColor);
 RGBColor *GetPortForeColor(CGrafPtr port, RGBColor *foreColor);

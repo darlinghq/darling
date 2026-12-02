@@ -60,6 +60,8 @@ void InitCursor(void)
         CGDisplayShowCursor(CGMainDisplayID());
 }
 
+#ifdef __LP64__
+// QuickDraw's devices are 32-bit only; QDDevices.c has the real ones.
 static uint32_t gFakeScreenDevice;
 
 GDHandle DMGetFirstScreenDevice(Boolean a)
@@ -85,6 +87,7 @@ CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle a)
     if (verbose) puts("STUB: QDGetCGDirectDisplayID called");
 	return (CGDirectDisplayID)a;
 }
+#endif
 
 FMFont FMGetFontFromATSFontRef(ATSFontRef a)
 {

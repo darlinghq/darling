@@ -87,6 +87,7 @@ void QDPortDisposeState(struct QDPort *port)
 		DisposeRgn(port->dirtyRgn);
 	port->dirtyRgn = NULL;
 	QDRgnDefDispose(port);
+	QDDeviceDispose(port);
 }
 
 Boolean QDPortIsLive(const struct QDPort *port)
@@ -688,17 +689,6 @@ void LocalToGlobal(Point *pt)
 }
 
 // ---------------------------------------------------------------- GWorld state
-
-void GetGWorld(CGrafPtr *port, GDHandle *gdh)
-{
-	if (port) *port = gCurrentPort;
-	if (gdh) *gdh = GetMainDevice();
-}
-
-void SetGWorld(CGrafPtr port, GDHandle gdh)
-{
-	SetPort(port);
-}
 
 const BitMap *GetPortBitMapForCopyBits(CGrafPtr port)
 {

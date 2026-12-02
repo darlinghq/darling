@@ -53,6 +53,8 @@ struct QDPort {
 	void *grafProcs;        // the port's drawing bottleneck procedures, or NULL for the standard ones
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
+	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
+	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
 };
 
 #define QD_HIDDEN __attribute__((visibility("hidden")))
@@ -65,6 +67,7 @@ extern QDErr gQDError;
 QD_HIDDEN void QDPortInitState(struct QDPort *port);
 QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
+QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
@@ -79,6 +82,7 @@ QD_HIDDEN void QDPortSetClip(struct QDPort *port, RgnHandle rgn);
 QD_HIDDEN void QDPortResetVisible(struct QDPort *port);
 // Defining a region by drawing (QDRgnDef.c): the drawing calls hand what they draw to these while a region is open.
 QD_HIDDEN void QDRgnDefDispose(struct QDPort *port);
+QD_HIDDEN void QDDeviceDispose(struct QDPort *port);
 QD_HIDDEN void QDRgnDefRect(struct QDPort *port, const Rect *r);
 QD_HIDDEN void QDRgnDefRgn(struct QDPort *port, RgnHandle rgn);
 QD_HIDDEN void QDRgnDefLine(struct QDPort *port, Point from, Point to);

@@ -99,6 +99,11 @@ QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *bounds
 	port->pixMapPtr = pm;
 
 	QDPortInitState(port);
+	// With noNewDevice the world has no device of its own: the one given, or else the main screen
+	if (flags & noNewDevice) {
+		port->device = aGDevice ? aGDevice : GetMainDevice();
+		port->deviceBorrowed = true;
+	}
 	*offscreenGWorld = (GWorldPtr) port;
 	return gQDError = noErr;
 }
@@ -178,12 +183,27 @@ PixMapHandle GetGWorldPixMap(GWorldPtr offscreenGWorld) {
 	return GetPortPixMap(offscreenGWorld);
 }
 
-// The pixels never move or get purged, so locking always succeeds.
+// The port that a pixel map handle belongs to (the handle is the address of a field of the port), or NULL for the handle
+// of any other pixel map.
+struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
+	if (pm == NULL)
+		return NULL;
+	struct QDPort *port = (struct QDPort *) ((char *) pm - offsetof(struct QDPort, pixMapPtr));
+	return QDPortIsLive(port) ? port : NULL;
+}
+
+// The pixels never move or get purged, so locking always succeeds; the lock state is kept for GetPixelsState.
 Boolean LockPixels(PixMapHandle pm) {
+	struct QDPort *port = QDPortFromPixMapHandle(pm);
+	if (port)
+		port->pixelsState = (SInt8) (port->pixelsState | 0x80);
 	return pm != NULL;
 }
 
 void UnlockPixels(PixMapHandle pm) {
+	struct QDPort *port = QDPortFromPixMapHandle(pm);
+	if (port)
+		port->pixelsState = (SInt8) (port->pixelsState & ~0x80);
 }
 
 Ptr GetPixBaseAddr(PixMapHandle pm) {
@@ -192,12 +212,12 @@ Ptr GetPixBaseAddr(PixMapHandle pm) {
 	return (*pm)->baseAddr;
 }
 
-// Pixel maps here are only ever those of ports, which carry the full row size.
+// A port's pixel map carries the full row size; any other pixel map has the 14 bits of its rowBytes.
 long GetPixRowBytes(PixMapHandle pm) {
 	if (pm == NULL || *pm == NULL)
 		return 0;
-	struct QDPort *port = (struct QDPort *) ((char *) pm - offsetof(struct QDPort, pixMapPtr));
-	return (long) port->rowBytes;
+	struct QDPort *port = QDPortFromPixMapHandle(pm);
+	return port ? (long) port->rowBytes : (long) ((*pm)->rowBytes & 0x3FFF);
 }
 
 short GetPixDepth(PixMapHandle pm) {
