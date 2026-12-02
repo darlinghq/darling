@@ -236,10 +236,11 @@ static void setVisible(ListHandle list, short top, short left)
 	l->visible.left = left;
 	l->visible.bottom = l->cellSize.v > 0 ? top + (l->rView.bottom - l->rView.top + l->cellSize.v - 1) / l->cellSize.v : top;
 	l->visible.right = l->cellSize.h > 0 ? left + (l->rView.right - l->rView.left + l->cellSize.h - 1) / l->cellSize.h : left;
-	if (l->visible.bottom > l->dataBounds.bottom)
-		l->visible.bottom = l->dataBounds.bottom;
-	if (l->visible.right > l->dataBounds.right)
-		l->visible.right = l->dataBounds.right;
+	// QUIRK: the visible rectangle is not cut off at the data bounds: with fewer cells than fit, or a view that
+	// ends in the middle of the last cell, bottom and right are past the data. Not documented. Evidence:
+	// black-box observation on Mojave 10.14.4 i386 (tier 2: 10 rows in a view of 6 cells gave bottom 6, and
+	// scrolled to the end bottom was 11). Test: test_create and test_selection_and_scrolling in
+	// tests/src/classic_list_manager.c
 }
 
 static void updateScrollBars(ListHandle list)
@@ -270,11 +271,10 @@ void LRect(Rect* cellRect, Cell theCell, ListHandle lHandle)
 
 	if (!cellRect)
 		return;
-	if (!inData(lHandle, theCell))
-	{
-		*cellRect = (Rect) { 0, 0, 0, 0 };
-		return;
-	}
+	// QUIRK: the rectangle is worked out for any cell, also one outside the data bounds (and above or left of the
+	// visible ones). Not documented. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: cells
+	// 3 and 7 of a list of 3 rows, row -1 and column 1 of a one-column list). Test: test_selection_and_scrolling
+	// in tests/src/classic_list_manager.c
 	cellRect->left = l->rView.left + (theCell.h - l->visible.left) * l->cellSize.h;
 	cellRect->top = l->rView.top + (theCell.v - l->visible.top) * l->cellSize.v;
 	cellRect->right = cellRect->left + l->cellSize.h;
@@ -287,7 +287,7 @@ static bool isVisible(ListHandle list, Cell cell)
 {
 	ListRec* l = rec(list);
 
-	return cell.v >= l->visible.top && cell.v < l->visible.bottom && cell.h >= l->visible.left && cell.h < l->visible.right;
+	return inData(list, cell) && cell.v >= l->visible.top && cell.v < l->visible.bottom && cell.h >= l->visible.left && cell.h < l->visible.right;
 }
 
 // The standard definition: the text of the cell, hilited (inverted) when selected, outlined when the list is inactive
@@ -396,9 +396,9 @@ static void redrawView(ListHandle list)
 		return;
 	beginDrawing(list, &port, &clip);
 	EraseRect(&l->rView);
-	for (short v = l->visible.top; v < l->visible.bottom; v++)
+	for (short v = l->visible.top; v < l->visible.bottom && v < l->dataBounds.bottom; v++)
 	{
-		for (short h = l->visible.left; h < l->visible.right; h++)
+		for (short h = l->visible.left; h < l->visible.right && h < l->dataBounds.right; h++)
 			callDefinition(list, lDrawMsg, (Cell) { v, h });
 	}
 	endDrawing(port, clip);
@@ -414,9 +414,9 @@ void LUpdate(RgnHandle theRgn, ListHandle lHandle)
 	if (!theRgn)
 		return;
 	beginDrawing(lHandle, &port, &clip);
-	for (short v = l->visible.top; v < l->visible.bottom; v++)
+	for (short v = l->visible.top; v < l->visible.bottom && v < l->dataBounds.bottom; v++)
 	{
-		for (short h = l->visible.left; h < l->visible.right; h++)
+		for (short h = l->visible.left; h < l->visible.right && h < l->dataBounds.right; h++)
 		{
 			Rect cellRect;
 
@@ -447,8 +447,10 @@ void LSetDrawingMode(Boolean drawIt, ListHandle lHandle)
 
 	if (drawIt)
 	{
+		// QUIRK: turning the drawing back on does not redraw the cells. Not documented. Evidence: black-box
+		// observation on Mojave 10.14.4 i386 (tier 2: the cell definition got no draw message). The program
+		// updates the list itself. Test: test_custom_definition in tests/src/classic_list_manager.c
 		l->listFlags &= ~lDrawingModeOff;
-		redrawView(lHandle);
 		updateScrollBars(lHandle);
 	}
 	else
@@ -591,10 +593,13 @@ void LGetCellDataLocation(short* offset, short* len, Cell theCell, ListHandle lH
 
 	if (index < 0)
 	{
+		// QUIRK: a cell that is not in the list has offset -1 and length -1. Not documented. Evidence: black-box
+		// observation on Mojave 10.14.4 i386 (tier 2: cells below, right of and above the data bounds).
+		// Test: test_cell_data in tests/src/classic_list_manager.c
 		if (offset)
 			*offset = -1;
 		if (len)
-			*len = 0;
+			*len = -1;
 		return;
 	}
 	if (offset)
@@ -1294,24 +1299,26 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 #pragma mark Accessors
 
 Boolean GetListActive(ListHandle listHandle) { return rec(listHandle)->lActive; }
-Point GetListCellIndent(ListHandle listHandle) { return rec(listHandle)->indent; }
-Point GetListCellSize(ListHandle listHandle) { return rec(listHandle)->cellSize; }
-void GetListClickLocation(ListHandle listHandle, Point* pt) { if (pt) *pt = rec(listHandle)->clikLoc; }
+// The accessors that fill in a structure return the pointer they were given (the header of the Carbon List Manager
+// has them so; a program that took the old prototype with a returned structure got garbage on macOS)
+Point* GetListCellIndent(ListHandle listHandle, Point* indent) { if (indent) *indent = rec(listHandle)->indent; return indent; }
+Point* GetListCellSize(ListHandle listHandle, Point* size) { if (size) *size = rec(listHandle)->cellSize; return size; }
+Point* GetListClickLocation(ListHandle listHandle, Point* pt) { if (pt) *pt = rec(listHandle)->clikLoc; return pt; }
 ListClickLoopUPP GetListClickLoop(ListHandle listHandle) { return rec(listHandle)->lClickLoop; }
 SInt32 GetListClickTime(ListHandle listHandle) { return rec(listHandle)->clikTime; }
-void GetListDataBounds(ListHandle listHandle, Rect* bounds) { if (bounds) *bounds = rec(listHandle)->dataBounds; }
+Rect* GetListDataBounds(ListHandle listHandle, Rect* bounds) { if (bounds) *bounds = rec(listHandle)->dataBounds; return bounds; }
 DataHandle GetListDataHandle(ListHandle listHandle) { return rec(listHandle)->cells; }
 Handle GetListDefinition(ListHandle listHandle) { return rec(listHandle)->listDefProc; }
 OptionBits GetListFlags(ListHandle listHandle) { return (OptionBits) (UInt8) rec(listHandle)->listFlags; }
 ControlRef GetListHorizontalScrollBar(ListHandle listHandle) { return rec(listHandle)->hScroll; }
-void GetListMouseLocation(ListHandle listHandle, Point* loc) { if (loc) *loc = rec(listHandle)->mouseLoc; }
+Point* GetListMouseLocation(ListHandle listHandle, Point* loc) { if (loc) *loc = rec(listHandle)->mouseLoc; return loc; }
 CGrafPtr GetListPort(ListHandle listHandle) { return rec(listHandle)->port; }
 SInt32 GetListRefCon(ListHandle listHandle) { return rec(listHandle)->refCon; }
 OptionBits GetListSelectionFlags(ListHandle listHandle) { return (OptionBits) (UInt8) rec(listHandle)->selFlags; }
 Handle GetListUserHandle(ListHandle listHandle) { return rec(listHandle)->userHandle; }
 ControlRef GetListVerticalScrollBar(ListHandle listHandle) { return rec(listHandle)->vScroll; }
-void GetListViewBounds(ListHandle listHandle, Rect* view) { if (view) *view = rec(listHandle)->rView; }
-void GetListVisibleCells(ListHandle listHandle, ListBounds* visible) { if (visible) *visible = rec(listHandle)->visible; }
+Rect* GetListViewBounds(ListHandle listHandle, Rect* view) { if (view) *view = rec(listHandle)->rView; return view; }
+ListBounds* GetListVisibleCells(ListHandle listHandle, ListBounds* visible) { if (visible) *visible = rec(listHandle)->visible; return visible; }
 
 void SetListCellIndent(ListHandle listHandle, Point* indent) { if (indent) rec(listHandle)->indent = *indent; }
 void SetListClickLoop(ListHandle listHandle, ListClickLoopUPP newClickLoop) { rec(listHandle)->lClickLoop = newClickLoop; }

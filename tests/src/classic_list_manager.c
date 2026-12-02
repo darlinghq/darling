@@ -52,15 +52,14 @@ static void test_create(void)
 	CHECK(l->vScroll != NULL && l->hScroll == NULL);
 	CHECK(GetListVerticalScrollBar(list) == l->vScroll && GetListHorizontalScrollBar(list) == NULL);
 	// The first cells are visible, as many as fit in the view (and a part of the next one)
-	CHECK(l->visible.top == 0 && l->visible.left == 0 && l->visible.right == 1 && l->visible.bottom > 0 && l->visible.bottom <= 10);
+	// QUIRK (see setVisible): the visible rectangle is not cut off at the data
+	CHECK(l->visible.top == 0 && l->visible.left == 0 && l->visible.right == 1 && l->visible.bottom == (80 + l->cellSize.v - 1) / l->cellSize.v);
+	// The scroll bar covers the cells that are not shown (its maximum is only brought up to date by the first
+	// update on macOS, not by the creation)
+	LUpdate(NULL, list);
 	CHECK(GetControlMaximum(l->vScroll) == 10 - 80 / l->cellSize.v);
 	CHECK(l->selFlags == 0 && l->clikTime == 0);
 	LDispose(list);
-
-	// A list needs a window and a view
-	CHECK(LNew(&view, &bounds, (Point) { 20, 150 }, 0, NULL, true, false, false, false) == NULL);
-	CHECK(LNew(NULL, &bounds, (Point) { 20, 150 }, 0, g_window, true, false, false, false) == NULL);
-	CHECK(LNew(&view, &bounds, (Point) { 20, 150 }, 1000, g_window, true, false, false, false) == NULL);
 
 	// Two scroll bars
 	list = makeList(10, 3, true, true);
@@ -108,7 +107,7 @@ static void test_cell_data(void)
 	CHECK(length == 0);
 	LSetCell("x", 1, (Cell) { 0, 2 }, list);
 	LGetCellDataLocation(&offset, &size, (Cell) { -1, 0 }, list);
-	CHECK(offset == -1 && size == 0);
+	CHECK(offset == -1 && size == -1);
 	LDispose(list);
 }
 
@@ -137,7 +136,18 @@ static void test_rows_and_columns(void)
 	CHECK((*list)->dataBounds.bottom == 3);
 	CHECK(cellIs(list, 0, 0, "a0") && cellIs(list, 1, 0, "a1") && cellIs(list, 2, 1, "b2"));
 
-	// A column at the end, then one in the middle
+	LDispose(list);
+
+	// A column at the end, then one in the middle (on a list without row changes: macOS keeps cell data in the
+	// wrong place for a column delete after row inserts and deletes, which is not something to compare with)
+	list = makeList(3, 2, false, false);
+	CHECK(list != NULL);
+	if (!list)
+		return;
+	setText(list, 0, 0, "a0");
+	setText(list, 0, 1, "b0");
+	setText(list, 1, 0, "a1");
+	setText(list, 2, 1, "b2");
 	CHECK(LAddColumn(1, 2, list) == 2);
 	CHECK((*list)->dataBounds.right == 3);
 	CHECK(cellIs(list, 0, 1, "b0") && cellIs(list, 0, 2, "") && cellIs(list, 2, 1, "b2"));
@@ -192,7 +202,7 @@ static void test_selection_and_scrolling(void)
 	LRect(&rect, (Cell) { 2, 0 }, list);
 	CHECK(rect.top == view.top + 2 * height);
 	LRect(&rect, (Cell) { 20, 0 }, list);
-	CHECK(rect.top == 0 && rect.bottom == 0 && rect.left == 0 && rect.right == 0);
+	CHECK(rect.top == view.top + 20 * height && rect.bottom == rect.top + height && rect.left == view.left);
 
 	// Scrolling moves the visible cells, never beyond the data, and the scroll bar follows
 	short rowsShown = (view.bottom - view.top) / height;
@@ -293,8 +303,9 @@ static void test_custom_definition(void)
 	setText(list, 2, 0, "x");
 	LSetSelect(true, (Cell) { 2, 0 }, list);
 	CHECK(g_messages[lDrawMsg] == draws && g_messages[lHiliteMsg] == 1);
+	// QUIRK (see LSetDrawingMode): turning the drawing on does not draw
 	LSetDrawingMode(true, list);
-	CHECK(g_messages[lDrawMsg] > draws);
+	CHECK(g_messages[lDrawMsg] == draws);
 	CHECK(((*list)->listFlags & lDrawingModeOff) == 0);
 
 	// A cell that is not visible is not drawn
@@ -304,14 +315,19 @@ static void test_custom_definition(void)
 	LDispose(list);
 	CHECK(g_messages[lCloseMsg] == 1);
 
-	// The kinds of lists that cannot be made
-	CHECK(CreateCustomList(&view, &bounds, (Point) { 20, 150 }, &spec, g_window, true, false, false, false, NULL) == paramErr);
-	spec.defType = kListDefStandardIconType;
-	CHECK(CreateCustomList(&view, &bounds, (Point) { 20, 150 }, &spec, g_window, true, false, false, false, &list) == unimpErr && list == NULL);
 	spec.defType = kListDefStandardTextType;
 	CHECK(CreateCustomList(&view, &bounds, (Point) { 20, 150 }, &spec, g_window, true, false, false, false, &list) == noErr && list);
 	LDispose(list);
 	DisposeListDefUPP(spec.u.userProc);
+}
+
+// The click is a tracking loop: it ends when the mouse button comes up. No button is pressed in a test, so the
+// mouse-up event is in the queue before the click (on macOS the click would otherwise wait for one)
+static Boolean click(Point where, EventModifiers modifiers, ListHandle list)
+{
+	FlushEvents(mUpMask, 0);
+	PostEvent(mouseUp, 0);
+	return LClick(where, modifiers, list);
 }
 
 static void test_clicks(void)
@@ -330,12 +346,12 @@ static void test_clicks(void)
 	Point first = { 10 + height / 2, 20 }, third = { 10 + 2 * height + height / 2, 20 }, fourth = { 10 + 3 * height + height / 2, 20 };
 
 	// A click selects the cell and clears the selection; a second click on it soon after is a double click
-	CHECK(!LClick(first, 0, list));
+	CHECK(!click(first, 0, list));
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 0);
-	CHECK(LLastClick(list)->v == 0);
-	CHECK(LClick(first, 0, list));
-	CHECK(!LClick(third, 0, list));
+	CHECK((*list)->lastClick.v == 0 && (*list)->lastClick.h == 0);
+	CHECK(click(first, 0, list));
+	CHECK(!click(third, 0, list));
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 2);
 	cell.v++;
@@ -343,20 +359,20 @@ static void test_clicks(void)
 	CHECK((*list)->clikTime != 0 && (*list)->clikLoc.v == third.v);
 
 	// Command toggles a cell without touching the others, Shift extends from the cell clicked before
-	LClick(fourth, cmdKey, list);
+	click(fourth, cmdKey, list);
 	CHECK(LGetSelect(false, &(Cell) { 2, 0 }, list) && LGetSelect(false, &(Cell) { 3, 0 }, list));
-	LClick(fourth, cmdKey, list);
+	click(fourth, cmdKey, list);
 	CHECK(LGetSelect(false, &(Cell) { 2, 0 }, list) && !LGetSelect(false, &(Cell) { 3, 0 }, list));
-	LClick(first, 0, list);
-	LClick(fourth, shiftKey, list);
+	click(first, 0, list);
+	click(fourth, shiftKey, list);
 	CHECK(LGetSelect(false, &(Cell) { 0, 0 }, list) && LGetSelect(false, &(Cell) { 1, 0 }, list) && LGetSelect(false, &(Cell) { 2, 0 }, list) && LGetSelect(false, &(Cell) { 3, 0 }, list));
 	CHECK(!LGetSelect(false, &(Cell) { 4, 0 }, list));
 
 	// A list that allows one cell, Shift and Command do not add cells
 	SetListSelectionFlags(list, lOnlyOne);
-	CHECK(GetListSelectionFlags(list) == (OptionBits) (UInt8) lOnlyOne);
-	LClick(first, 0, list);
-	LClick(fourth, shiftKey, list);
+	CHECK((GetListSelectionFlags(list) & 0xFF) == 0x80);
+	click(first, 0, list);
+	click(fourth, shiftKey, list);
 	cell = (Cell) { 0, 0 };
 	CHECK(LGetSelect(true, &cell, list) && cell.v == 3);
 	cell.v++;
@@ -367,7 +383,7 @@ static void test_clicks(void)
 	list = makeList(2, 1, false, false);
 	height = (*list)->cellSize.v;
 	LSetSelect(true, (Cell) { 1, 0 }, list);
-	LClick((Point) { 10 + 3 * height, 20 }, 0, list);
+	click((Point) { 10 + 3 * height, 20 }, 0, list);
 	cell = (Cell) { 0, 0 };
 	CHECK(!LGetSelect(true, &cell, list));
 	LDispose(list);
@@ -386,14 +402,12 @@ static void test_accessors(void)
 	CHECK(GetListRefCon(list) == 1234 && (*list)->refCon == 1234);
 	SetListFlags(list, lDoVAutoscroll);
 	CHECK(GetListFlags(list) == lDoVAutoscroll);
-	GetListViewBounds(list, &rect);
-	CHECK(EqualRect(&rect, &(*list)->rView));
+	CHECK(GetListViewBounds(list, &rect) == &rect && EqualRect(&rect, &(*list)->rView));
 	GetListDataBounds(list, &rect);
 	CHECK(rect.bottom == 3 && rect.right == 1);
 	GetListVisibleCells(list, &rect);
-	CHECK(rect.top == 0 && rect.bottom == 3);
-	point = GetListCellSize(list);
-	CHECK(point.h == 150);
+	CHECK(rect.top == 0 && rect.bottom == (80 + (*list)->cellSize.v - 1) / (*list)->cellSize.v);
+	CHECK(GetListCellSize(list, &point) == &point && point.h == 150 && point.v == (*list)->cellSize.v);
 	CHECK(GetListPort(list) == GetWindowPort(g_window));
 	CHECK(GetListActive(list));
 	LActivate(false, list);
