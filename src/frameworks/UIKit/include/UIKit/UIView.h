@@ -14,6 +14,7 @@
 
 #import <AppKit/NSView.h>
 #import <CoreGraphics/CGGeometry.h>
+#import <CoreGraphics/CGAffineTransform.h>
 
 @class UIColor, UIWindow;
 
@@ -31,6 +32,8 @@
 	UIColor *_uiBackgroundColor;
 	UIWindow *_uiWindow;
 	BOOL _uiNeedsLayout;
+	CGAffineTransform _uiTransform;
+	BOOL _uiClipsToBounds;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame;
@@ -39,6 +42,19 @@
 
 /* NSView's isDescendantOf: under its UIKit name; a view is its own descendant. */
 - (BOOL)isDescendantOfView:(NSView *)view;
+
+/*
+ * Members NSView does not have.  center is derived from the frame, alpha maps
+ * to NSView's alphaValue, and tag is settable (NSView's is read-only and
+ * defaults to -1; UIKit's defaults to 0) and is stored in NSView's own tag, so
+ * viewWithTag: and nib-decoded tags see it.  transform and clipsToBounds are
+ * stored state: nothing draws with them yet.
+ */
+@property (nonatomic) CGPoint center;
+@property (nonatomic) CGAffineTransform transform;
+@property (nonatomic) CGFloat alpha;
+@property (nonatomic) NSInteger tag;
+@property (nonatomic) BOOL clipsToBounds;
 
 - (void)layoutSubviews;
 - (void)setNeedsLayout;

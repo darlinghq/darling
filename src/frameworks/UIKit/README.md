@@ -137,3 +137,25 @@ faked. Specification: the public UIKit headers and documentation, which give the
 process on macOS 26.7.3 (pinned by `tests/src/uikit_keyboard_notifications.m`; Chameleon `UIWindow.m`
 uses the same strings, BSD notice in `LICENSE.Chameleon`). The userInfo key constants and the
 private `UIKeyboardRenderDidFinishNotification` are not exported.
+
+## UIDevice
+
+`currentDevice`, `name`, `systemVersion`, `model`, `localizedModel`, `systemName`,
+`userInterfaceIdiom` and `UIUserInterfaceIdiom`, `orientation`, `isMultitaskingSupported`, the
+device-orientation notification members, `UIDeviceOrientation` and
+`UIDeviceOrientationDidChangeNotification`. Specification: the public UIKit documentation and
+headers. Skeleton and the orientation enum order come from Chameleon `UIDevice` (BSD,
+`LICENSE.Chameleon`). The values are what a Mac Catalyst process observes on macOS 26.7.3
+(black-box observation, pinned by `tests/src/uikit_device.m`):
+
+- `name`, `model` and `localizedModel` are "iPad", `systemName` is "iPadOS" and the idiom is
+  Pad (1); the host name is never returned.
+- `systemVersion` is the host OS version as "major.minor" (26.7.3 reads 26.7).
+- `orientation` is Unknown (no sensor). `begin`/`endGeneratingDeviceOrientationNotifications`
+  nest and an unmatched end is ignored; nothing posts the notification.
+- `isMultitaskingSupported` is YES.
+- `UIDeviceOrientationDidChangeNotification` equals its symbol name.
+
+Not implemented, so a call fails with an unrecognized selector instead of returning an
+invented value: `identifierForVendor` and the battery and proximity members.
+
