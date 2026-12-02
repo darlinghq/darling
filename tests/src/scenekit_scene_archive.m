@@ -488,6 +488,20 @@ static void TestMacScene(void)
     CHECK(box != nil && [box geometry] == nil);
 }
 
+// The values of the string constants macOS 10.14.4 and 26.7.3 have (SCNLightTypeArea and
+// SCNLightingModelShadowOnly are new in later systems).
+static void TestConstants(void)
+{
+    CHECK([SCNErrorDomain isEqualToString:@"SCNErrorDomain"]);
+    CHECK([SCNLightTypeAmbient isEqualToString:@"ambient"] && [SCNLightTypeDirectional isEqualToString:@"directional"]);
+    CHECK([SCNLightTypeIES isEqualToString:@"ies"] && [SCNLightTypeOmni isEqualToString:@"omni"]);
+    CHECK([SCNLightTypeProbe isEqualToString:@"probe"] && [SCNLightTypeSpot isEqualToString:@"spot"]);
+    CHECK([SCNLightingModelBlinn isEqualToString:@"SCNLightingModelBlinn"]);
+    CHECK([SCNLightingModelPhysicallyBased isEqualToString:@"SCNLightingModelPhysicallyBased"]);
+    CHECK([SCNShaderModifierEntryPointSurface isEqualToString:@"SCNShaderModifierEntryPointSurface"]);
+    CHECK([SCNShaderModifierEntryPointLightingModel isEqualToString:@"SCNShaderModifierEntryPointLightingModel"]);
+}
+
 // A new material has the default contents of macOS: white or black or dark gray sRGB colors, never nil.
 static void TestMaterialDefaults(void)
 {
@@ -542,6 +556,7 @@ int main(void)
         TestFailureErrors(archive);
         TestMacScene();
         TestMaterialDefaults();
+        TestConstants();
         TestNamedScenes(archive);
         // A scene made in code starts with an empty root node.
         SCNScene *empty = [[[SCNScene alloc] init] autorelease];
