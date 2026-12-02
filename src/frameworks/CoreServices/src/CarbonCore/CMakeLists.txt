@@ -10,10 +10,12 @@ set(CarbonCore_SRCS
 	Script.cpp
 	UnicodeConverter.cpp
 	Gestalt.cpp
+	CodeFragments.cpp
 	FileManager.cpp
 	DateTimeUtils.cpp
 	FixMath.cpp
 	ToolUtils.cpp
+	OSUtils.cpp
 	Math64.cpp
 	DriverSynchronization.cpp
 	DriverServices.cpp
