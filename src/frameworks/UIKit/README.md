@@ -164,3 +164,19 @@ Not implemented, so a call fails with an unrecognized selector instead of return
 invented value: `systemName`, `userInterfaceIdiom` and `UIUserInterfaceIdiom` (the
 public pages do not fix the enum values), `localizedModel`, `identifierForVendor`, and
 the battery and proximity members.
+
+## NSCollectionLayoutItem
+
+`NSCollectionLayoutItem` implements the documented size-only factory, size getter,
+mutable directional content insets, copied edge spacing and independent NSCopying.
+Rung 3: Apple [item](https://developer.apple.com/documentation/uikit/nscollectionlayoutitem),
+[factory](https://developer.apple.com/documentation/uikit/nscollectionlayoutitem/init(layoutsize:)),
+[insets](https://developer.apple.com/documentation/uikit/nscollectionlayoutitem/contentinsets),
+and [spacing](https://developer.apple.com/documentation/uikit/nscollectionlayoutitem/edgespacing)
+documentation, including published Objective-C declaration variants. Rung 2: the
+existing AppKit NSLayoutConstraint.h directional inset type is reused. Zero initial
+insets, nil initial spacing and finite/type rejection are conservative local rung 6
+policies; no macOS observation exists. The supplementary-item constructor, groups,
+layout calculation and rendering remain unavailable. `tests/src/uikit_layout_item.m`
+covers retained size/spacing, directional values, mutation-independent copies, and that
+a raising initializer releases the allocated object exactly once.
