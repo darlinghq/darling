@@ -2,6 +2,7 @@ set(CarbonCore_SRCS
 	Aliases.cpp
 	CoreEndian.cpp
 	Multiprocessing.cpp
+	Threads.cpp
 	TextUtils.cpp
 	StringCompare.cpp
 	MacMemory.cpp
