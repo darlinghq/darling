@@ -447,9 +447,16 @@ Boolean CVPixelBufferIsPlanar(CVPixelBufferRef buffer)
 	return buffer && buffer->planeCount > 0;
 }
 
+// A buffer without planes answers the plane queries for index 0 with the whole buffer, as macOS does
+// (observed on macOS 10.14.4, 26.7.3 and 27; the header says 0 for such a buffer).
+static size_t planeLimit(CVPixelBufferRef buffer)
+{
+	return buffer->planeCount > 0 ? buffer->planeCount : 1;
+}
+
 void* CVPixelBufferGetBaseAddressOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return NULL;
 	uint8_t* base = lockedBase(buffer);
 	return base ? base + buffer->planes[planeIndex].offset : NULL;
@@ -457,21 +464,21 @@ void* CVPixelBufferGetBaseAddressOfPlane(CVPixelBufferRef buffer, size_t planeIn
 
 size_t CVPixelBufferGetBytesPerRowOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return 0;
 	return buffer->planes[planeIndex].bytesPerRow;
 }
 
 size_t CVPixelBufferGetWidthOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return 0;
 	return buffer->planes[planeIndex].width;
 }
 
 size_t CVPixelBufferGetHeightOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return 0;
 	return buffer->planes[planeIndex].height;
 }

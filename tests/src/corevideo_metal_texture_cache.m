@@ -126,9 +126,11 @@ int main(void)
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 6, 3, 0, &texture) == kCVReturnInvalidArgument);
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 5, 0, 0, &texture) == kCVReturnInvalidArgument);
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 0, 3, 0, &texture) == kCVReturnInvalidArgument);
-		// QUIRK (inference, not observed on macOS): 0 by 0, the size CVPixelBufferGetWidthOfPlane and
-		// CVPixelBufferGetHeightOfPlane give for a buffer without planes, is the whole buffer.
-		CHECK(!CVPixelBufferIsPlanar(pb) && CVPixelBufferGetWidthOfPlane(pb, 0) == 0 && CVPixelBufferGetHeightOfPlane(pb, 0) == 0);
+		// A caller that maps a buffer without planes passes the size of plane 0, which is the whole buffer there
+		// (black-box observation of macOS 27.0.1; CVPixelBufferGetWidthOfPlane is checked by corevideo_pixel_buffer.c).
+		// A size of 0 by 0 is an error on macOS as well, not "the whole plane".
+		CHECK(!CVPixelBufferIsPlanar(pb) && CVPixelBufferGetWidthOfPlane(pb, 0) == 5 && CVPixelBufferGetHeightOfPlane(pb, 0) == 3);
+		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 0, 0, 0, &texture) != kCVReturnSuccess);
 		texture = NULL;
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, CVPixelBufferGetWidthOfPlane(pb, 0),
 			CVPixelBufferGetHeightOfPlane(pb, 0), 0, &texture) == kCVReturnSuccess);
