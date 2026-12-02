@@ -22,6 +22,7 @@ int main(void)
         CHECK([grandchild isDescendantOfView:root]);
         CHECK(![root isDescendantOfView:child]);
         CHECK(![other isDescendantOfView:root]);
+        CHECK(![root isDescendantOfView:nil]);   // nil is nobody's ancestor (observed on macOS 26.7.3, Mac Catalyst)
         [child removeFromSuperview];
         CHECK(![grandchild isDescendantOfView:root]);
         CHECK([grandchild isDescendantOfView:child]);
