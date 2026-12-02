@@ -149,6 +149,61 @@ class CompareDebs(unittest.TestCase):
         self.assertEqual(compare_debs.package("/d/darling-cli_0.1.20261202~resolute-1_all.deb"), "darling-cli_all.deb")
 
 
+class DirsUnits(unittest.TestCase):
+    def setUp(self):
+        self.max_layers, ci.MAX_LAYERS = ci.MAX_LAYERS, 7  # a chain long enough to reach the cap
+
+    def tearDown(self):
+        ci.MAX_LAYERS = self.max_layers
+
+    def cfg(self, n):
+        """a chain u0 <- u1 <- ... of units of directories on the core unit, and the rest of the tree"""
+        units = {"toolchain": {"arches": ["a"], "mode": "host-tools", "paths": []},
+                 "sysroot": {"arches": ["a"], "mode": "buildtree", "cmake_unit": "core", "hard": ["toolchain"], "paths": []}}
+        for i in range(n):
+            units["u%d" % i] = ci.expand_dirs_unit("u%d" % i, {"dirs": ["d%d" % i], "deps": ["u%d" % (i - 1)] if i else []})
+            units["u%d" % i]["arches"] = ["a"]
+        units["rest"] = {"arches": ["a"], "paths": [], "rest": True, "hard": ["sysroot", "toolchain"]}
+        for u in units.values():
+            u.setdefault("hard", [])
+        cfg = {"units": units}
+        imported = [k for k, u in units.items() if u.get("mode") == "unit"]
+        units["rest"]["hard"] = sorted(set(units["rest"]["hard"]) | set(imported))
+        return cfg
+
+    def test_layers_follow_the_chain_up_to_the_cap_and_the_rest_is_last(self):
+        cfg = self.cfg(10)
+        layers = [ci.layer_of(cfg, "u%d" % i) for i in range(10)]
+        self.assertEqual(layers, [2, 3, 4, 5, 5, 5, 5, 5, 5, 5])
+        self.assertEqual(ci.layer_of(cfg, "rest"), ci.MAX_LAYERS - 1)
+
+    def test_a_job_restores_what_it_links_against_from_earlier_layers_only(self):
+        cfg = self.cfg(10)
+        self.assertEqual(ci.imported_closure(cfg, ["u2"]), {"toolchain", "sysroot", "u0", "u1"})
+        # the units at the last layer build their neighbours, they do not restore them
+        self.assertEqual(ci.imported_closure(cfg, ["u7"]), {"toolchain", "sysroot", "u0", "u1", "u2"})
+        cfg["units"]["rest"]["imports_all"] = True
+        cfg["units"]["rest"]["hard"] = ["sysroot", "toolchain"]
+        self.assertEqual(ci.imported_closure(cfg, ["rest"]) & {"u%d" % i for i in range(10)}, {"u%d" % i for i in range(10)})
+
+    def test_the_job_of_a_unit_exports_it_and_imports_its_closure(self):
+        import contextlib
+        import io
+        cfg = self.cfg(3)
+        cfg["cmake_args"] = []
+        orig = ci.load_units
+        ci.load_units = lambda _: cfg
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ci.cmd_configure_args(type("A", (), {"units": None, "job_units": json.dumps(["u2"]), "arch": "a", "tools_dir": "/t"}))
+        finally:
+            ci.load_units = orig
+        args = out.getvalue().split("\n")
+        self.assertIn("-DDARLING_EXPORT_UNITS=u2", args)
+        self.assertIn("-DDARLING_PREBUILT_UNITS=core;u0;u1", args)
+
+
 class UnitPack(unittest.TestCase):
     def test_the_two_parts_of_a_pack_are_extracted_by_name(self):
         with tempfile.TemporaryDirectory() as tmp:

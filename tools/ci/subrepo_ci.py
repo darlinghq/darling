@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 
 SCHEMA = 1
-MAX_LAYERS = 5
+MAX_LAYERS = 6
 FIXED_SLICES = ("host", "native")  # slices of units that do not depend on the slice a job builds
 TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20", "i386": "i386-apple-darwin20"}
 # the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
@@ -118,6 +118,13 @@ def slice_of(cfg, unit, arch):
     return arches[0] if len(arches) == 1 and arches[0] in FIXED_SLICES else arch
 
 
+def has_slice(cfg, unit, arch):
+    """Whether a unit is built for a slice: the programs of the cli part have the 64-bit slices, and a dependency
+    that a slice does not have is not one of that slice."""
+    arches = cfg["units"][unit]["arches"]
+    return arch in arches or (len(arches) == 1 and arches[0] in FIXED_SLICES)
+
+
 def unit_key(cfg, unit, arch, env, memo=None):
     memo = {} if memo is None else memo
     arch = slice_of(cfg, unit, arch)
@@ -129,7 +136,7 @@ def unit_key(cfg, unit, arch, env, memo=None):
     inputs = {
         "schema": SCHEMA, "unit": unit, "arch": arch, "env": env, "salt": cfg.get("salt", ""),
         "paths": {p: git_id(p) for p in u["paths"]},
-        "hard": {d: unit_key(cfg, d, arch, env, memo)["key"] for d in u.get("hard", [])},
+        "hard": {d: unit_key(cfg, d, arch, env, memo)["key"] for d in u.get("hard", []) if has_slice(cfg, d, arch)},
         "flags": cfg["cmake_args"] if u.get("darwin", True) else "host",
         "global": {p: git_id(p) for p in cfg["global_paths"]} if u.get("darwin", True) else {},
         # how the unit is built; pack_version, bumped when the packing changes, covers how it is packed
@@ -189,9 +196,36 @@ def release_assets(repo, unit, attempts=4):
         time.sleep(2 ** (attempt + 1))
 
 
-def layer_of(cfg, unit):
-    deps = cfg["units"][unit].get("hard", [])
-    return 1 + max((layer_of(cfg, d) for d in deps if not cfg["units"][d].get("pseudo")), default=-1)
+def layer_of(cfg, unit, memo=None):
+    """The job layer of a unit: after its dependencies, at most MAX_LAYERS - 2 (the units deeper than that build
+    what they link against that is not restored, as every unit that it depends on may be at the same layer); the
+    rest of the tree is last."""
+    memo = {} if memo is None else memo
+    if unit not in memo:
+        deps = [d for d in cfg["units"][unit].get("hard", []) if not cfg["units"][d].get("pseudo")]
+        natural = 1 + max((layer_of(cfg, d, memo) for d in deps), default=-1)
+        memo[unit] = MAX_LAYERS - 1 if unit == "rest" else min(natural, MAX_LAYERS - 2)
+    return memo[unit]
+
+
+def imported_closure(cfg, units, arch=None):
+    """Every unit that the jobs of these units restore: all that they depend on, directly or through others, that is at
+    an earlier layer (those at the layer of the unit, which only the cap makes, are built in the job)."""
+    memo, out = {}, set()
+    for u in units:
+        mine, seen, todo = layer_of(cfg, u, memo), set(), list(cfg["units"][u].get("hard", []))
+        if cfg["units"][u].get("imports_all"):
+            # the rest of the tree builds and installs what is not a unit, so every unit is imported, though its key
+            # depends on the ones it links against only
+            todo += [n for n, x in cfg["units"].items() if x.get("mode") in IMPORTED_MODES]
+        while todo:
+            d = todo.pop()
+            if d in seen or cfg["units"][d].get("pseudo") or (arch and not has_slice(cfg, d, arch)):
+                continue
+            seen.add(d)
+            todo += cfg["units"][d].get("hard", [])
+        out |= {d for d in seen if layer_of(cfg, d, memo) < mine}
+    return out
 
 
 def check_plan(cfg, entries, layers):
@@ -206,10 +240,12 @@ def check_plan(cfg, entries, layers):
         for d in u.get("hard", []):
             if cfg["units"][d].get("pseudo"):
                 continue
+            if not has_slice(cfg, d, e["arch"]):
+                continue
             dep = by.get((d, slice_of(cfg, d, e["arch"])))
             if dep is None:
                 problems.append("%s %s needs %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
-            elif not dep["hit"] and dep["layer"] >= e["layer"]:
+            elif not dep["hit"] and (dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] < MAX_LAYERS - 2)):
                 problems.append("%s %s (layer %d) needs %s (layer %d), which is not in the store and not built before it"
                                 % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
     names = collections.Counter((j["arch"], j["layer"], j["group"]) for layer in layers for j in layer)
@@ -553,18 +589,17 @@ def cmd_configure_args(a):
     """One argument per line, for `xargs -d '\\n' cmake -S . -B build`."""
     cfg = load_units(a.units)
     jobs = job_units(cfg, a.job_units)
-    deps = {d for _, u in jobs for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")}
-    modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
-    modes.update({n: u.get("mode", "install") for n, u in jobs})
     if any(u.get("native") for _, u in jobs):
         # the Linux part: built for the host architecture, no slices (debian/rules: debbuild-native)
         print("\n".join(list(cfg["cmake_args"]) + ["-DDARLING_BUILD_MACHO=OFF"]))
         return
+    deps = imported_closure(cfg, [n for n, _ in jobs], a.arch)
     args = list(cfg["cmake_args"]) + ["-DDARLING_ARCHS=" + a.arch]
     if a.arch == "i386":
         args.append("-DDARLING_SKIP_EMPTY_SLICES=ON")  # the libraries of 64-bit code only have no i386 slice
-    tools = [n for n, m in modes.items() if m == "host-tools"]
-    if tools:
+    modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
+    modes.update({n: u.get("mode", "install") for n, u in jobs})
+    if any(m == "host-tools" for m in modes.values()):
         args.append("-DDARLING_CROSS_BUILD=ON")
     if any(cfg["units"][d].get("mode") == "host-tools" for d in deps):
         args.append("-DDARLING_PREBUILT_TOOLS_DIR=" + os.path.abspath(a.tools_dir))
@@ -676,7 +711,7 @@ def cmd_restore_deps(a):
     cfg = load_units(a.units)
     plan = {(e["unit"], e["arch"]): e for e in json.load(open(a.plan))["entries"]}
     build = os.path.abspath(a.build)
-    deps = sorted({d for _, u in job_units(cfg, a.job_units) for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")})
+    deps = sorted(imported_closure(cfg, [n for n, _ in job_units(cfg, a.job_units)]))
     for d in deps:
         mode = cfg["units"][d].get("mode", "install")
         if mode == "install":
