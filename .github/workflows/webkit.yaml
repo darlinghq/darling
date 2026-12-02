@@ -114,27 +114,33 @@ jobs:
     # workflows configured the same way, and the mtime sloppiness is needed here
     # for the same reason: a fresh checkout gives every file a current timestamp.
     # max_size covers this build's whole object set: the components the DEB build
-    # already compiles, plus WebKit on top. The DEB cache settled at 2.9G, and a
-    # Release WebKit should add about a gigabyte, since 96% of the object bytes
-    # of a RelWithDebInfo WebKit are DWARF. 6G leaves room without crowding the
-    # 10GB repository quota that the DEB job's entry also sits in.
+    # already compiles, plus WebKit on top. Measured: 5.5G at 86% of the build,
+    # so the first 6G cap was already evicting before the end. 8G is a cap, not a
+    # reservation -- the entry uploaded is whatever the build actually produced --
+    # but together with the DEB job's 4.5G it does overrun the 10GB repository
+    # quota, so GitHub will evict the least recently used of the two. The DEB job
+    # runs constantly and this one rarely, so the loser will usually be this one.
     - name: Configure ccache
       run: |
         sudo tee /etc/ccache.conf > /dev/null <<EOF
         cache_dir = ${HOME}/.ccache
-        max_size = 6G
+        max_size = 8G
         compiler_check = content
         sloppiness = time_macros,include_file_mtime,include_file_ctime
         EOF
 
-    # This build only fits the 6h ceiling warm: cold it is the DEB build's 4h22m
-    # plus WebKit's share again. So the fallbacks matter more than the exact key.
-    # In order: this WebKit revision, then any earlier run of this job, then --
-    # on a first-ever run or after an eviction -- the DEB job's cache, which has
-    # every non-WebKit object in it and is what makes the dependency half cheap.
+    # Falls back to this WebKit revision, then to any earlier run of this job.
     #
-    # No pruning step, unlike the DEB job once had: there is no pressure on the
-    # quota here, and GitHub evicts entries untouched for a week by itself.
+    # It deliberately does NOT fall back to the DEB job's cache any more. That was
+    # measured and does not work: ccache hashes the compiler command line, and
+    # this job builds Release where the DEB job builds RelWithDebInfo, so seeding
+    # from a 4.5G DEB cache returned a 1.48% hit rate. Sharing that cache would
+    # need identical flags, and the whole point of Release here is different ones.
+    #
+    # No pruning step, unlike the DEB job once had. Not because the quota is
+    # roomy -- see above, it is not -- but because pruning before a save is what
+    # destroyed the DEB cache once already: on a cancellation the prune lands and
+    # the upload does not. GitHub's own eviction is the safer mechanism.
     - name: Restore ccache
       uses: actions/cache/restore@v4
       with:
@@ -143,7 +149,6 @@ jobs:
         restore-keys: |
           ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-
           ccache-webkit-pkg-
-          ccache-deb-amd64-${{ github.event.repository.default_branch }}-
 
     # Release rather than the default RelWithDebInfo. A job that only has to prove
     # WebKit still compiles has no use for debug info, and dropping it is what
