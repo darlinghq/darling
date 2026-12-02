@@ -1188,25 +1188,6 @@ OSErr CreateObjSpecifier(DescType desiredClass, AEDesc* theContainer, DescType k
 	return err;
 }
 
-// --- Special handlers ---
-
-OSErr AEInstallSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler)
-{
-	return noErr;
-}
-
-OSErr AERemoveSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler)
-{
-	return noErr;
-}
-
-OSErr AEGetSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP* handler, Boolean isSysHandler)
-{
-	if (handler)
-		*handler = NULL;
-	return errAEHandlerNotFound;
-}
-
 // --- Debugging ---
 
 static void appendText(char** buffer, size_t* length, size_t* capacity, const char* text)
