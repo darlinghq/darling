@@ -858,7 +858,10 @@ void ChangedResource(Handle res)
 
 void SetResourceSize(Handle res, long size)
 {
-	SetHandleSize(res, size);
+	if (res && !*res)
+		ReallocateHandle(res, size);
+	else
+		SetHandleSize(res, size);
 }
 
 static void clearCaches()
