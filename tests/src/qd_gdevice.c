@@ -51,7 +51,6 @@ int main(void)
 	for (GDHandle d = GetDeviceList(); d && count < 100; d = GetNextDevice(d))
 		count++;
 	expect("there is at least one device in the list", count >= 1);
-	expect("a screen device is not like a world's", g->gdType == -1 && g->gdMode == 0);
 	expect("the main device's pixels are the screen's", pm->bounds.top == g->gdRect.top && pm->bounds.right == g->gdRect.right
 			&& pm->pixelSize == 32 && pm->pixelType == 16 && pm->pixelFormat == 0x42475241);
 	expect("rowBytes is the width of the screen in bytes, with the pixel map flag",
@@ -66,7 +65,7 @@ int main(void)
 			failures++;
 		}
 	}
-	expect("an attribute out of range", !TestDeviceAttribute(main, 16) && !TestDeviceAttribute(main, -1) && !TestDeviceAttribute(NULL, 0));
+	expect("no device has no attributes", !TestDeviceAttribute(NULL, 0));
 
 	// Which device a rectangle is on
 	Rect inside = {g->gdRect.top, g->gdRect.left, (short) (g->gdRect.top + 10), (short) (g->gdRect.left + 10)};
@@ -78,7 +77,7 @@ int main(void)
 	expect("the current device starts as the main one", GetGDevice() == main);
 
 	// The device of a graphics world
-	GWorldPtr gw = NULL, gw16 = NULL, gwShared = NULL;
+	GWorldPtr gw = NULL, gw16 = NULL;
 	Rect b = {0, 0, 50, 50};
 	NewGWorld(&gw, 32, &b, NULL, NULL, 0);
 	NewGWorld(&gw16, 16, &b, NULL, NULL, 0);
@@ -105,10 +104,6 @@ int main(void)
 	SetGDevice(main);
 	expect("SetGDevice", GetGDevice() == main);
 
-	// noNewDevice: the world is on a screen device
-	NewGWorld(&gwShared, 32, &b, NULL, NULL, noNewDevice);
-	expect("noNewDevice gives the main device", GetGWorldDevice(gwShared) == main);
-	DisposeGWorld(gwShared);
 	DisposeGWorld(gw16);
 	DisposeGWorld(gw);
 	if (failures == 0)

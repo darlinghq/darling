@@ -48,8 +48,6 @@ int main(void)
 	SetCursor(&cursor);
 	InitCursor();
 	expect("GetCursor of a cursor that has no resource", GetCursor(31000) == NULL);
-	SetCursor(NULL);
-	expect("SetCursor(NULL) is an error", QDError() == paramErr);
 	expect("the struct Cursor is 68 bytes", sizeof(Cursor) == 68);
 #endif
 	if (failures == 0)

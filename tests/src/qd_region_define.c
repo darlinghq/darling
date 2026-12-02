@@ -108,9 +108,16 @@ static void definedByDrawing(void)
 	// the same with the other rectangle calls, a thick pen and a hidden one
 	PenSize(3, 2);
 	OpenRgn();
-	PaintRect(&f);
+	FrameRect(&f);
 	CloseRgn(a);
-	expect("pen size and PaintRect make no difference", boundsAre(a, 5, 5, 15, 25) && PtInRgn((Point) {10, 15}, a));
+	expect("pen size makes no difference", boundsAre(a, 5, 5, 15, 25) && PtInRgn((Point) {10, 15}, a));
+	OpenRgn();
+	PaintRect(&f);
+	EraseRect(&f);
+	InvertRect(&f);
+	FillRect(&f, &(Pattern) {{0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55}});
+	CloseRgn(a);
+	expect("quirk_only_frames_define_regions", EmptyRgn(a));
 	PenNormal();
 	HidePen();
 	OpenRgn();
@@ -132,8 +139,9 @@ static void definedByDrawing(void)
 	expect("a framed region is its area", EqualRgn(a, b));
 	OpenRgn();
 	PaintRgn(b);
+	EraseRgn(b);
 	CloseRgn(a);
-	expect("a painted region is its area", EqualRgn(a, b));
+	expect("a painted region is not part of the definition", EmptyRgn(a));
 
 	// Lines: the polygon they close
 	OpenRgn();
@@ -152,6 +160,13 @@ static void definedByDrawing(void)
 	LineTo(10, 0);
 	LineTo(10, 10);
 	CloseRgn(a);
+	expect("quirk_open_path_is_empty", EmptyRgn(a));
+	OpenRgn();
+	MoveTo(0, 0);
+	LineTo(10, 0);
+	LineTo(10, 10);
+	LineTo(0, 0);
+	CloseRgn(a);
 	shapeIs("a right triangle (45 degrees)", a,
 			"...........\n"
 			".#########.\n"
@@ -169,6 +184,7 @@ static void definedByDrawing(void)
 	LineTo(10, 5);
 	LineTo(5, 10);
 	LineTo(0, 5);
+	LineTo(5, 0);
 	CloseRgn(a);
 	shapeIs("a diamond (45 degrees)", a,
 			"...........\n"

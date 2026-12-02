@@ -402,7 +402,10 @@ enum { kVerbFrame = 0, kVerbPaint = 1, kVerbErase = 2, kVerbInvert = 3, kVerbFil
 
 static void std_rect(struct QDPort *p, int verb, const Rect *r)
 {
-	if (p->rgnDef) { QDRgnDefRect(p, r); return; }
+	// QUIRK: while a region is being defined only the frame calls contribute an outline; paint, erase, invert and fill
+	// neither contribute nor draw. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
+	// Test: tests/src/qd_region_define.c (quirk_only_frames_define_regions)
+	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRect(p, r); return; }
 	switch (verb) {
 		case kVerbFrame: {
 			// The frame lies inside the rectangle, pen width on the sides and pen height on top and bottom.
@@ -505,7 +508,7 @@ static void fill_region(struct QDPort *p, RgnHandle rgn, const QDPattern *pat, s
 static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 {
 	if (!rgn) return;
-	if (p->rgnDef) { QDRgnDefRgn(p, rgn); return; }
+	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
 	switch (verb) {
 		case kVerbFrame: {
 			// The outline of the region is drawn with the pen inside the region: what is left of the region when it is

@@ -5,8 +5,8 @@
 // Defining a region by drawing (OpenRgn, CloseRgn). Between the two calls the drawing calls of the port that was
 // current at OpenRgn draw nothing: the outlines of what they would draw are collected, and CloseRgn returns the area
 // they enclose. The outlines combine with the exclusive or, so a shape that is drawn twice leaves nothing. Rectangles
-// (FrameRect, PaintRect, EraseRect, InvertRect and FillRect all count the same) and regions contribute their shape;
-// lines (LineTo, Line) contribute to a polygon that a MoveTo or CloseRgn closes. The pen size and whether the pen is
+// and regions contribute their shape when they are framed (FrameRect, FrameRgn); lines (LineTo, Line) make a polygon when
+// they end where they started. The pen size and whether the pen is
 // hidden make no difference. Reference: Inside Macintosh: Imaging With QuickDraw, "Regions", and black-box observation
 // on Mac OS X 10.14.4 (tier 2), see tests/src/qd_region_define.c. Not provided: ovals, rounded rectangles, arcs and
 // polygons (QuickDraw's OpenPoly), which this QuickDraw does not draw either.
@@ -23,10 +23,12 @@ struct QDRegionRecording {
 	int pathCount, pathCapacity;
 };
 
+// QUIRK: a polygon of lines only counts when its last line ends where its first began; an open path adds nothing.
+// Observed black-box on Mac OS X 10.14.4 (i386, tier 2). Test: tests/src/qd_region_define.c (quirk_open_path_is_empty)
 static void closePath(struct QDRegionRecording *rec)
 {
-	if (rec->pathCount >= 3)
-		QDRegionXorPolygon(rec->area, rec->path, rec->pathCount);
+	if (rec->pathCount >= 4 && rec->path[0].h == rec->path[rec->pathCount - 1].h && rec->path[0].v == rec->path[rec->pathCount - 1].v)
+		QDRegionXorPolygon(rec->area, rec->path, rec->pathCount - 1);
 	rec->pathCount = 0;
 }
 

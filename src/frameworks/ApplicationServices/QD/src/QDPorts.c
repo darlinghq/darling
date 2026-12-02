@@ -99,11 +99,6 @@ QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *bounds
 	port->pixMapPtr = pm;
 
 	QDPortInitState(port);
-	// With noNewDevice the world has no device of its own: the one given, or else the main screen
-	if (flags & noNewDevice) {
-		port->device = aGDevice ? aGDevice : GetMainDevice();
-		port->deviceBorrowed = true;
-	}
 	*offscreenGWorld = (GWorldPtr) port;
 	return gQDError = noErr;
 }

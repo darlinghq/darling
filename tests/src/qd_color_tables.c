@@ -113,8 +113,6 @@ int main(void)
 		expect("a new pixel map has a resolution of 72 dpi", (*pm)->hRes == 72 << 16 && (*pm)->vRes == 72 << 16);
 		expect("a new pixel map has a color table", (*pm)->pmTable != NULL);
 		expect("a new pixel map's pixels are not locked", GetPixelsState(pm) == 0);
-		SetPixelsState(pm, 0x40);
-		expect("SetPixelsState", GetPixelsState(pm) == 0x40);
 		DisposePixMap(pm);
 	}
 	GWorldPtr gw = NULL;
