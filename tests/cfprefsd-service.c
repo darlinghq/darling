@@ -556,33 +556,18 @@ int main(void) {
 		xpc_release(r);
 	}
 
-	// the identity the daemon holds for this caller (from the connection's audit trailer) is the caller's own, not a zeroed or forged field
-	xpc_object_t who = request(9, TEST_DOMAIN, false);
-	xpc_dictionary_set_bool(who, "darling-whoami", true);
-	r = call(who);
-	CHECK(xpc_dictionary_get_int64(r, "darling-caller-uid") == (int64_t)getuid(), "the daemon sees uid %lld, the client is uid %d", (long long)xpc_dictionary_get_int64(r, "darling-caller-uid"), (int)getuid());
-	CHECK(xpc_dictionary_get_int64(r, "darling-caller-gid") == (int64_t)getgid(), "the daemon sees gid %lld, the client is gid %d", (long long)xpc_dictionary_get_int64(r, "darling-caller-gid"), (int)getgid());
-	CHECK(xpc_dictionary_get_int64(r, "darling-caller-pid") == (int64_t)getpid(), "the daemon sees pid %lld, the client is pid %d", (long long)xpc_dictionary_get_int64(r, "darling-caller-pid"), (int)getpid());
-	CHECK(xpc_dictionary_get_int64(r, "darling-daemon-uid") != (int64_t)getuid(), "the daemon runs as the client's uid, so a missing identity switch would not show");
-	xpc_release(r);
-	CHECK(getuid() != 0, "this test must run as a non-root user (it checks that the daemon does not see a zeroed uid)");
-
-	// the real read and write paths run under the caller's ids: the ids the daemon read inside its last file work (not in a helper)
-	// are the client's, after a read and after a write, while the daemon's own differ
-	for (int path_kind = 0; path_kind < 2; path_kind++) {
-		if (path_kind == 0) {
-			xpc_release(call(request(1, TEST_DOMAIN, false)));
-		} else {
-			w = request(1, TEST_DOMAIN, false);
-			xpc_dictionary_set_string(w, "Key", "test.work"); xpc_dictionary_set_string(w, "Value", "ids");
-			xpc_release(call(w));
-		}
-		who = request(9, TEST_DOMAIN, false);
-		xpc_dictionary_set_bool(who, "darling-whoami", true);
-		r = call(who);
-		CHECK(xpc_dictionary_get_int64(r, "darling-work-uid") == (int64_t)getuid(), "after a %s the daemon's file work ran as uid %lld, the client is uid %d", path_kind == 0 ? "read" : "write", (long long)xpc_dictionary_get_int64(r, "darling-work-uid"), (int)getuid());
-		CHECK(xpc_dictionary_get_int64(r, "darling-work-gid") == (int64_t)getgid(), "after a %s the daemon's file work ran as gid %lld, the client is gid %d", path_kind == 0 ? "read" : "write", (long long)xpc_dictionary_get_int64(r, "darling-work-gid"), (int)getgid());
+	// The identity the daemon works for is the connection's, observed through its effects (the daemon reports nothing about itself): the
+	// layer path it names is under the caller's own home, and the files it writes belong to the caller, with the mode of a new file.
+	// Not observable here: whether the daemon changed its credentials to get there, because in a prefix the guest's root and the
+	// client are the same host user; what a switch gets right is checked by the refusals in this file (shared layers, foreign names).
+	{
+		char want[1024];
+		prefs_path(want, sizeof(want), "", TEST_DOMAIN);
+		r = call(request(9, TEST_DOMAIN, false));
+		const char* named = xpc_dictionary_get_string(r, "CFPreferencesUncanonicalizedPath");
+		CHECK(named != NULL && strcmp(named, want) == 0, "the layer path is '%s', expected the caller's '%s'", named ? named : "(none)", want);
 		xpc_release(r);
+		CHECK(getuid() != 0, "this test must run as a non-root user (a root caller is allowed to write the shared layers)");
 	}
 
 	// a client cannot talk its way into another identity: a forged uid key is not read, the file is the caller's own
@@ -592,7 +577,7 @@ int main(void) {
 	xpc_release(call(w));
 	CHECK(string_value_is(path, "test.forged", "mine"), "a write carrying forged uid keys did not land in the caller's own plist");
 	struct stat fst;
-	CHECK(stat(path, &fst) == 0 && fst.st_uid == getuid(), "the plist is not owned by the calling user");
+	CHECK(stat(path, &fst) == 0 && fst.st_uid == getuid() && fst.st_gid == getgid(), "the plist is not owned by the calling user and group");
 
 	// the shared region is readable by clients but not writable by them (mode 0644, only the daemon writes it)
 	int shm = shm_open(region_name, O_RDONLY, 0);

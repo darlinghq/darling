@@ -23,7 +23,7 @@
 // client writes in the ordinary plist files Darling's own CFPreferences and `defaults` already use, and tells the client
 // where those files are. It is on demand (see the launchd plist): processes that never ask for it never start it.
 //
-// Where each statement comes from (OBSERVED.md in the PR notes has the same list):
+// Where each statement comes from:
 //   [real-Mac]  output of our own client program on a real Mac (reply key names and types of operations 1, 5 and 9)
 //   [observed]  what the cache's CoreFoundation sends to THIS listener, logged by our own test programs (keys, xpc types)
 //   [open-src]  open-source CF (src/external/corefoundation, CFPreferences.c): where preference files live
@@ -31,7 +31,7 @@
 //
 // Reads: a client of the cache's CoreFoundation never asks for values separately. It sends operation 1 without Key (alone or as items of
 // a batch) and takes the layer's dictionary from the reply key CFPreferencesPropertyList (a bplist00 in xpc data), together with the
-// slot triple whose state tells it when its copy is out of date (observed on macOS 26.1 with our own client program, see the PR notes).
+// slot triple whose state tells it when its copy is out of date (observed on macOS 26.1 with our own client program).
 // A real daemon refused our hand-built write requests ("Path not accessible"); the requests the cache's CoreFoundation itself sends are
 // accepted here.
 
@@ -46,19 +46,17 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
-#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <time.h>
+#include <stdarg.h>
+#include <syslog.h>
 #include <unistd.h>
 
 #define SERVICE_NAME "com.apple.cfprefsd.daemon"
-#define LOG_PATH "/var/log/cfprefsd.log"
-#define LOG_ENV "DARLING_CFPREFSD_LOG"
 
 // [real-Mac] request keys
 #define KEY_OPERATION "CFPreferencesOperation"
@@ -76,8 +74,6 @@
 // refusals (this stand-in always sends 0) and the exact texts. Never silence, never a cancelled connection (clients retry hot).
 #define KEY_ERROR_TYPE "CFPreferencesErrorType"
 #define KEY_ERROR_DESCRIPTION "CFPreferencesErrorDescription"
-// Darling-only: a request carrying this bool true is answered with the caller identity the daemon holds (for tests)
-#define KEY_WHOAMI "darling-whoami"
 
 // [real-Mac] the shared region is 16384 bytes and is named "apple.cfprefs.daemonv1". [observed] the cache's CoreFoundation opens the name the
 // REPLY carries (host strace of a client with a daemon that replied with another name: it opened that name and read through it), so this
@@ -101,50 +97,19 @@ enum {
 	OP_PATH = 9,
 };
 
-// exported by libxpc but missing from its public header
-extern const char* xpc_type_get_name(xpc_type_t type);
-
 // A batch holds the requests of one CFPreferences call: 13 items were observed. The cap bounds the work one message can cause.
 #define MAX_BATCH_ITEMS 64
 // The bytes of layer plists one request (a single operation or a whole batch) may put into its reply. Once spent, further items are
 // answered without CFPreferencesPropertyList, so the client sees no values for them. The limits of a real daemon are unknown (NEEDS-REAL-MAC).
 #define REPLY_BYTE_BUDGET PREFS_MAX_LAYER_BYTES
 
-static bool verbose = false;
-
+// Start-up and credential failures are reported to the system log (these are conditions an administrator must see, not request traces).
 static void daemon_log(const char* format, ...) __attribute__((format(printf, 1, 2)));
 static void daemon_log(const char* format, ...) {
-	char line[512];
 	va_list args;
 	va_start(args, format);
-	vsnprintf(line, sizeof(line), format, args);
+	vsyslog(LOG_ERR, format, args);
 	va_end(args);
-	fprintf(stderr, "%lld cfprefsd: %s\n", (long long)time(NULL), line);
-	fflush(stderr);
-}
-
-// Names and types only: key names are peer-controlled (length-capped, unprintable bytes shown as '?'); values are never logged.
-static void log_request(uid_t uid, xpc_object_t message, const char* tag) {
-	struct { char text[400]; size_t used; } acc = { "", 0 };
-	typeof(acc)* keys_acc = &acc;
-	xpc_dictionary_apply(message, ^bool(const char* key, xpc_object_t value) {
-		char clean[49];
-		size_t i = 0;
-		for (; key[i] != '\0' && i < sizeof(clean) - 1; ++i) {
-			clean[i] = (key[i] >= 0x20 && key[i] < 0x7f) ? key[i] : '?';
-		}
-		clean[i] = '\0';
-		int n = snprintf(keys_acc->text + keys_acc->used, sizeof(keys_acc->text) - keys_acc->used, " %s:%s", clean, xpc_type_get_name(xpc_get_type(value)));
-		if (n > 0) keys_acc->used = keys_acc->used + (size_t)n < sizeof(keys_acc->text) ? keys_acc->used + (size_t)n : sizeof(keys_acc->text) - 1;
-		return true;
-	});
-	const char* keys = acc.text;
-	xpc_object_t operation = xpc_dictionary_get_value(message, KEY_OPERATION);
-	if (operation != NULL && xpc_get_type(operation) == XPC_TYPE_INT64) {
-		daemon_log("%s uid %u: operation %lld,%s", tag, (unsigned)uid, (long long)xpc_int64_get_value(operation), keys);
-	} else {
-		daemon_log("%s uid %u: no int64 operation,%s", tag, (unsigned)uid, keys);
-	}
 }
 
 static int shmem_fd = -1;
@@ -210,6 +175,10 @@ static void slot_bump(int64_t index) {
 	if (slots != NULL && index >= 0 && index < SHMEM_SLOTS) __atomic_add_fetch(&slots[index], 1, __ATOMIC_RELEASE);
 }
 
+// QUIRK: a refused request is answered with the slot triple (when the layer is known) plus CFPreferencesErrorType (int64) and
+// CFPreferencesErrorDescription (string), not with a transport error. Undocumented. Evidence (tier 2): black-box observation of the
+// system daemon on macOS 26.1 by a client program of ours that sent requests the daemon refused; the service names and the client's two-service
+// layout are in vd-upstream/MAC-EVIDENCE.md (MC-V556). The type value 0 and the texts are ours. Test: is_error() in tests/cfprefsd-service.c.
 static void reply_error(xpc_object_t reply, const char* text) {
 	xpc_dictionary_set_int64(reply, KEY_ERROR_TYPE, 0);
 	xpc_dictionary_set_string(reply, KEY_ERROR_DESCRIPTION, text);
@@ -220,8 +189,8 @@ static void reply_error(xpc_object_t reply, const char* text) {
 // from get_audit_token(header), the trailer the Mach layer attaches), never from anything inside the message, so a client cannot
 // choose them. Darling's audit-token "auid" is 0 for every guest process, which is why only the effective ids are read. A caller whose
 // credentials were never set (all ones, or no pid) is not verified and gets an error for every request; a zeroed field cannot pass for
-// root that way because unset reads as all ones, not zero. tests/cfprefsd-service.c compares the ids the daemon holds (request key
-// "darling-whoami") with the client's own getuid, getgid and getpid.
+// root that way because unset reads as all ones, not zero. tests/cfprefsd-service.c checks the effect: the files written for a client are
+// owned by that client, and the layers only root may change are refused to it.
 // Not available under Darling: a cross-check against the kernel's process table (the emulated table reports uid 0 and no groups for
 // every process), so none is done.
 typedef struct {
@@ -312,7 +281,6 @@ static xpc_object_t handle_one(const caller_t* caller, xpc_object_t request, boo
 		}
 		const char* failure = prefs_store_write(request, caller->uid, caller->gid, path, KEY_WRITE_KEY, KEY_WRITE_VALUE);
 		if (failure != NULL) {
-			daemon_log("write failed: %s", failure);
 			reply_slot(reply, path);
 			reply_error(reply, failure);
 			return reply;
@@ -321,6 +289,9 @@ static xpc_object_t handle_one(const caller_t* caller, xpc_object_t request, boo
 		reply_slot(reply, path);
 		return reply;
 	}
+	// QUIRK: a read is an operation 1 without Key; the layer's dictionary is returned in the reply key CFPreferencesPropertyList as a
+	// bplist00 in xpc data, and the key is absent for a layer with no file. Undocumented. Evidence (tier 2): black-box observation of the
+	// system daemon on macOS 26.1 by a client program of ours. Test: the operation 1 read checks in tests/cfprefsd-service.c.
 	// [real-Mac] a read: the triple plus the layer's dictionary as a bplist00 in xpc data, left out for a layer with no file
 	reply_slot(reply, path);
 	xpc_object_t plist = prefs_store_copy_layer(caller->uid, caller->gid, path, budget);
@@ -332,13 +303,10 @@ static xpc_object_t handle_one(const caller_t* caller, xpc_object_t request, boo
 }
 
 int main(void) {
-	verbose = getenv(LOG_ENV) != NULL && strcmp(getenv(LOG_ENV), "0") != 0;
-	// launchd's stdout/stderr redirection is unreliable in the prefix, so own the log file (as the libxpc test service does)
-	freopen(LOG_PATH, "a", stderr);
+	openlog("cfprefsd", LOG_PID, LOG_DAEMON);
 	if (!shmem_create()) {
 		return 1; // fail loud: a daemon without a trustworthy region must not answer
 	}
-	daemon_log("started as euid %u egid %u", (unsigned)geteuid(), (unsigned)getegid());
 
 	// One serial queue: writes are read-modify-write on files and run under the caller's identity, which is process-wide.
 	dispatch_queue_t queue = dispatch_queue_create("org.darlinghq.cfprefsd.requests", DISPATCH_QUEUE_SERIAL);
@@ -360,7 +328,6 @@ int main(void) {
 				caller.gid = xpc_connection_get_egid(connection);
 				caller.pid = xpc_connection_get_pid(connection);
 				caller.verified = credentials_present(caller.pid, caller.uid, caller.gid);
-				if (verbose) log_request(caller.uid, message, caller.verified ? "request" : "unverified request");
 				size_t budget = REPLY_BYTE_BUDGET;
 				xpc_object_t answer = handle_one(&caller, message, false, &budget);
 				xpc_dictionary_apply(answer, ^bool(const char* key, xpc_object_t value) {
@@ -368,24 +335,11 @@ int main(void) {
 					return true;
 				});
 				xpc_release(answer);
-				if (xpc_dictionary_get_bool(message, KEY_WHOAMI)) {
-					// Darling-only diagnostic, never sent by a real client: the identity this daemon holds for the caller.
-					xpc_dictionary_set_int64(reply, "darling-caller-uid", (int64_t)caller.uid);
-					xpc_dictionary_set_int64(reply, "darling-caller-gid", (int64_t)caller.gid);
-					xpc_dictionary_set_int64(reply, "darling-caller-pid", (int64_t)caller.pid);
-					// the ids this process held in its last file work for a caller, and its own now (a test checks they differ)
-					uid_t work_uid, work_gid;
-					prefs_store_last_work_ids(&work_uid, &work_gid);
-					xpc_dictionary_set_int64(reply, "darling-work-uid", (int64_t)work_uid);
-					xpc_dictionary_set_int64(reply, "darling-work-gid", (int64_t)work_gid);
-					xpc_dictionary_set_int64(reply, "darling-daemon-uid", (int64_t)geteuid());
-				}
 				xpc_connection_send_message(connection, reply);
 				xpc_release(reply);
 			});
 			xpc_connection_resume(connection);
 		} else if (event == XPC_ERROR_CONNECTION_INVALID) {
-			daemon_log("listener invalidated, exiting");
 			exit(0);
 		}
 	});

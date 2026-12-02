@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -333,41 +334,51 @@ static const char* save_dictionary(const char* path, CFDictionaryRef dictionary)
 typedef struct {
 	uid_t euid;
 	gid_t egid;
-	gid_t groups[NGROUPS_MAX];
+	gid_t* groups; // the daemon's supplementary groups, saved on the heap (the list can be 65536 entries long)
 	int group_count;
 	bool switched;
 } saved_identity;
 
+// Becomes uid/gid for the file work that follows. True: the process now holds exactly those effective ids (or already did). False: the
+// work must not be done; the caller still calls restore_identity, which undoes whatever part of the switch happened.
 static bool assume_identity(uid_t uid, gid_t gid, saved_identity* saved) {
 	saved->euid = geteuid();
 	saved->egid = getegid();
+	saved->groups = NULL;
+	saved->group_count = 0;
 	saved->switched = false;
 	if (uid == saved->euid && gid == saved->egid) return true; // already that user: nothing to switch
 	if (saved->euid != 0) return false; // only root may become somebody else
-	saved->group_count = getgroups(NGROUPS_MAX, saved->groups);
+	int count = getgroups(0, NULL);
+	if (count < 0) return false;
+	saved->groups = malloc((size_t)(count > 0 ? count : 1) * sizeof(gid_t));
+	if (saved->groups == NULL) return false;
+	saved->group_count = getgroups(count, saved->groups);
 	if (saved->group_count < 0) return false;
 	saved->switched = true;
-	// order matters: supplementary groups and the gid need root's euid, so the uid comes last
-	if (setgroups(1, &gid) == 0 && setegid(gid) == 0 && seteuid(uid) == 0 && geteuid() == uid && getegid() == gid) return true;
-	return false;
+	// order matters: supplementary groups and the gid need root's euid, so the uid comes last. Only the effective ids change: the saved
+	// ids stay root's, which is what lets restore_identity come back.
+	return setgroups(1, &gid) == 0 && setegid(gid) == 0 && seteuid(uid) == 0 && geteuid() == uid && getegid() == gid;
 }
 
-// Undo in reverse order. Returns false when the original credentials could not be restored.
-static bool restore_identity(const saved_identity* saved) {
-	if (!saved->switched) return true;
-	return seteuid(saved->euid) == 0 && setegid(saved->egid) == 0 && setgroups(saved->group_count, saved->groups) == 0 &&
-		geteuid() == saved->euid && getegid() == saved->egid;
+// Undo in reverse order and release the saved list. Returns false when the original credentials could not be restored.
+static bool restore_identity(saved_identity* saved) {
+	bool ok = true;
+	if (saved->switched) {
+		ok = seteuid(saved->euid) == 0 && setegid(saved->egid) == 0 && setgroups((size_t)saved->group_count, saved->groups) == 0 &&
+			geteuid() == saved->euid && getegid() == saved->egid;
+	}
+	free(saved->groups);
+	saved->groups = NULL;
+	return ok;
 }
 
-// The ids the daemon held the last time it did file work for a caller, read after the switch in prefs_store_write and
-// prefs_store_copy_layer themselves. Only the Darling-only whoami diagnostic reports them, so a test sees that the real write and read
-// paths run under the caller's ids and not merely that the switch helper works.
-static uid_t last_work_uid = (uid_t)-1;
-static gid_t last_work_gid = (gid_t)-1;
-
-void prefs_store_last_work_ids(uid_t* uid, gid_t* gid) {
-	*uid = last_work_uid;
-	*gid = last_work_gid;
+// A failed restore leaves the process holding a client's credentials, or half of them: nothing safe can follow, so the daemon ends.
+static void restore_or_abort(saved_identity* saved) {
+	if (!restore_identity(saved)) {
+		syslog(LOG_CRIT, "cannot restore the daemon's credentials, aborting");
+		abort();
+	}
 }
 
 // [observed] a value that is not a string or a boolean arrives as xpc data holding a property list in the public bplist00 format
@@ -409,13 +420,8 @@ const char* prefs_store_write(xpc_object_t request, uid_t uid, gid_t gid, const 
 	const char* failure = NULL;
 	if (!assume_identity(uid, gid, &saved)) {
 		failure = "cannot act as the requesting user";
-		if (!restore_identity(&saved)) {
-			fprintf(stderr, "cfprefsd: cannot restore credentials after a failed identity switch, aborting\n");
-			abort();
-		}
+		restore_or_abort(&saved);
 	} else {
-		last_work_uid = geteuid();
-		last_work_gid = getegid();
 		if (!make_parent_directories(path)) {
 			failure = "cannot create the preferences directory";
 		} else {
@@ -430,10 +436,7 @@ const char* prefs_store_write(xpc_object_t request, uid_t uid, gid_t gid, const 
 				CFRelease(dictionary);
 			}
 		}
-		if (!restore_identity(&saved)) {
-			fprintf(stderr, "cfprefsd: cannot restore credentials, aborting\n");
-			abort();
-		}
+		restore_or_abort(&saved);
 	}
 	CFRelease(cf_key);
 	if (converted != NULL) CFRelease(converted);
@@ -444,14 +447,9 @@ xpc_object_t prefs_store_copy_layer(uid_t uid, gid_t gid, const char* path, size
 	xpc_object_t result = NULL;
 	saved_identity saved;
 	if (!assume_identity(uid, gid, &saved)) {
-		if (!restore_identity(&saved)) {
-			fprintf(stderr, "cfprefsd: cannot restore credentials after a failed identity switch, aborting\n");
-			abort();
-		}
+		restore_or_abort(&saved);
 		return NULL;
 	}
-	last_work_uid = geteuid();
-	last_work_gid = getegid();
 	struct stat st;
 	// absent, empty, not a regular file, or larger than the bytes this reply may still carry: no plist is delivered, and a layer that
 	// is too large is not even parsed (the size is checked before the file is loaded)
@@ -468,9 +466,6 @@ xpc_object_t prefs_store_copy_layer(uid_t uid, gid_t gid, const char* path, size
 			CFRelease(dictionary);
 		}
 	}
-	if (!restore_identity(&saved)) {
-		fprintf(stderr, "cfprefsd: cannot restore credentials, aborting\n");
-		abort();
-	}
+	restore_or_abort(&saved);
 	return result;
 }
