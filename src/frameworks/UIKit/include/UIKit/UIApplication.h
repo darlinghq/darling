@@ -32,8 +32,8 @@ typedef NS_ENUM(NSInteger, UIApplicationState) {
 + (UIApplication *)sharedApplication;
 
 @property (nonatomic, assign) id<UIApplicationDelegate> delegate;
-/* Starts Active, as upstream's constant did, then follows AppKit's resign and
- * become-active notifications.  Background is never reported. */
+/* Starts Inactive, as on a Mac Catalyst process during launch, becomes Active when AppKit
+ * reports the application active and Inactive again when it resigns.  Background is never reported. */
 @property (nonatomic, readonly) UIApplicationState applicationState;
 
 /* Drain the main run loop, as -[NSApplication run] does. */

@@ -26,8 +26,9 @@ int main(void)
         Delegate *delegate = [[Delegate alloc] init];
         application.delegate = delegate;
 
-        // The starting value is upstream's constant: Active.
-        CHECK(application.applicationState == UIApplicationStateActive);
+        // Before AppKit reports the application active the state is Inactive (observed during launch on
+        // macOS 26.7.3 under Mac Catalyst).
+        CHECK(application.applicationState == UIApplicationStateInactive);
 
         id<NSApplicationDelegate> appKit = (id<NSApplicationDelegate>)application;
         NSNotification *note = [NSNotification notificationWithName:@"test" object:nil];
