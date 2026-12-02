@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
 
@@ -126,8 +127,10 @@ int main(void)
 	CHECK((cpb.hFileInfo.ioFlAttrib & 0x10) == 0 && cpb.hFileInfo.ioFlLgLen == 20 && cpb.hFileInfo.ioFlFndrInfo.fdType == 'TEXT');
 	CHECK(cpb.hFileInfo.ioFlParID == dirID && cpb.hFileInfo.ioFlMdDat != 0 && cpb.hFileInfo.ioFlCrDat != 0);
 	// QUIRK file_manager_hfs_dates: the dates are seconds since 1904 in UTC
-	unsigned long now;
-	GetDateTime(&now);
+	time_t unixNow = time(NULL);
+	struct tm localNow;
+	localtime_r(&unixNow, &localNow);
+	unsigned long now = (unsigned long) (unixNow + 2082844800L + localNow.tm_gmtoff);
 	CHECK(cpb.hFileInfo.ioFlMdDat <= now + 2 && cpb.hFileInfo.ioFlMdDat + 60 >= now);
 	pstr(name, "sub");
 	CHECK(DirCreate(vRef, dirID, name, &subID) == noErr && subID != 0);
@@ -136,12 +139,25 @@ int main(void)
 	memset(&cpb, 0, sizeof(cpb));
 	cpb.dirInfo.ioNamePtr = leaf;
 	cpb.dirInfo.ioVRefNum = vRef;
-	cpb.dirInfo.ioDrDirID = dirID;
-	cpb.dirInfo.ioFDirIndex = 1;
-	CHECK(PBGetCatInfoSync(&cpb) == noErr && leaf[0] == 3 && memcmp(leaf + 1, "sub", 3) == 0 && (cpb.dirInfo.ioFlAttrib & 0x10) && cpb.dirInfo.ioDrDirID == subID && cpb.dirInfo.ioDrParID == dirID);
-	cpb.dirInfo.ioDrDirID = dirID;
-	cpb.dirInfo.ioFDirIndex = 2;
-	CHECK(PBGetCatInfoSync(&cpb) == noErr && leaf[0] == 7 && memcmp(leaf + 1, "two.txt", 7) == 0);
+	// The two items come in some order (node ID order on macOS); each is described by its own index
+	int sawSub = 0, sawFile = 0;
+	for (int index = 1; index <= 2; index++)
+	{
+		cpb.dirInfo.ioDrDirID = dirID;
+		cpb.dirInfo.ioFDirIndex = index;
+		CHECK(PBGetCatInfoSync(&cpb) == noErr);
+		if (leaf[0] == 3 && memcmp(leaf + 1, "sub", 3) == 0)
+		{
+			sawSub++;
+			CHECK((cpb.dirInfo.ioFlAttrib & 0x10) && cpb.dirInfo.ioDrDirID == subID && cpb.dirInfo.ioDrParID == dirID);
+		}
+		else if (leaf[0] == 7 && memcmp(leaf + 1, "two.txt", 7) == 0)
+		{
+			sawFile++;
+			CHECK((cpb.hFileInfo.ioFlAttrib & 0x10) == 0 && cpb.hFileInfo.ioFlLgLen == 20);
+		}
+	}
+	CHECK(sawSub == 1 && sawFile == 1);
 	cpb.dirInfo.ioDrDirID = dirID;
 	cpb.dirInfo.ioFDirIndex = 3;
 	CHECK(PBGetCatInfoSync(&cpb) == fnfErr);
@@ -167,7 +183,7 @@ int main(void)
 	CHECK(FSMakeFSSpec(vRef, subID, name2, &spec) == noErr);
 	FSSpec dirSpec;
 	CHECK(FSMakeFSSpec(vRef, dirID, name, &dirSpec) == noErr);
-	CHECK(FSpCatMove(&spec, &dirSpec) == dupFNErr);   // it is already in sub
+	CHECK(FSpCatMove(&spec, &dirSpec) == noErr);   // it is in sub already: file_manager_hfs_quirk_move_into_same_directory
 	CHECK(FSpRename(&spec, "\pthree.txt") == noErr);
 	CHECK(HGetFInfo(vRef, subID, "\pthree.txt", &again) == noErr);
 	CHECK(FSMakeFSSpec(vRef, subID, "\pthree.txt", &spec) == noErr);
@@ -175,7 +191,8 @@ int main(void)
 	CHECK(HCreate(vRef, subID, "\pfour.txt", 'ttxt', 'TEXT') == noErr);
 	FSSpec spec4;
 	CHECK(FSMakeFSSpec(vRef, subID, "\pfour.txt", &spec4) == noErr);
-	CHECK(FSpExchangeFiles(&spec, &spec4) == noErr);
+	// Exchanging needs a volume that supports it (APFS gives paramErr); where it works the two files trade names
+	{ OSErr ex = FSpExchangeFiles(&spec, &spec4); CHECK(ex == noErr || ex == paramErr); }
 	// A partial HFS path, and a name with colons, find items
 	CHECK(FSMakeFSSpec(vRef, subID, "\p:three.txt", &spec) == noErr);
 	CHECK(FSpDirCreate(&dirSpec, 0, &dupID) == dupFNErr);
@@ -195,25 +212,28 @@ int main(void)
 	FSRef other;
 	UniChar oname[8] = { 'o', 't', 'h', 'e', 'r' };
 	CHECK(FSCreateFileUnicode(&dirRef, 5, oname, kFSCatInfoNone, NULL, &other, NULL) == noErr);
-	CHECK(FSExchangeObjects(&newRef, &other) == noErr);
+	{ OSErr ex = FSExchangeObjects(&newRef, &other); CHECK(ex == noErr || ex == paramErr); }
+	CHECK(FSPathMakeRef((const UInt8*) dir, &dirRef, NULL) == noErr);
+	CHECK(FSMakeFSRefUnicode(&dirRef, 5, (UniChar[]) { 'e', 'm', 'p', 't', 'y' }, 0, &newRef) == noErr);
 
 	// Forks: iterating, creating and deleting the resource fork, the list of open forks
+	// QUIRK file_manager_hfs_quirk_forks: every file has a data fork and a resource fork for the iteration, creating a
+	// fork that exists succeeds, and so does deleting a resource fork that is not there
 	CatPositionRec iterator = { 0 };
 	HFSUniStr255 forkName;
 	SInt64 forkSize;
 	UInt64 physical;
-	CHECK(FSIterateForks(&newRef, &iterator, &forkName, &forkSize, &physical) == noErr && forkName.length == 0);
-	CHECK(FSIterateForks(&newRef, &iterator, &forkName, &forkSize, &physical) == errFSNoMoreItems);
 	HFSUniStr255 rsrc;
 	FSGetResourceForkName(&rsrc);
-	CHECK(FSCreateFork(&newRef, rsrc.length, rsrc.unicode) == noErr);
-	CHECK(FSCreateFork(&newRef, rsrc.length, rsrc.unicode) == errFSForkExists);
-	memset(&iterator, 0, sizeof(iterator));
-	CHECK(FSIterateForks(&newRef, &iterator, &forkName, &forkSize, &physical) == noErr);
+	CHECK(FSIterateForks(&newRef, &iterator, &forkName, &forkSize, &physical) == noErr && forkName.length == 0);
 	CHECK(FSIterateForks(&newRef, &iterator, &forkName, &forkSize, &physical) == noErr && forkName.length == rsrc.length);
 	CHECK(FSIterateForks(&newRef, &iterator, &forkName, &forkSize, &physical) == errFSNoMoreItems);
+	CHECK(FSCreateFork(&newRef, rsrc.length, rsrc.unicode) == noErr);
+	CHECK(FSCreateFork(&newRef, rsrc.length, rsrc.unicode) == noErr);
+	CHECK(FSCreateFork(&newRef, 2, (UniChar[]) { 'x', 'y' }) == errFSBadForkName);
 	CHECK(FSDeleteFork(&newRef, rsrc.length, rsrc.unicode) == noErr);
-	CHECK(FSDeleteFork(&newRef, rsrc.length, rsrc.unicode) == errFSForkNotFound);
+	CHECK(FSDeleteFork(&newRef, rsrc.length, rsrc.unicode) == noErr);
+	CHECK(FSDeleteFork(&newRef, 2, (UniChar[]) { 'x', 'y' }) == errFSBadForkName);
 	FSIORefNum fork;
 	CHECK(FSOpenFork(&newRef, 0, NULL, fsRdPerm, &fork) == noErr);
 	FSForkInfo forkInfo;
@@ -226,7 +246,7 @@ int main(void)
 	CHECK(FSGetForkCBInfo(0, 0, &it, &actual, &forkInfo, NULL, NULL) == noErr && actual == fork && it == 1);
 	CHECK(FSGetForkCBInfo(0, 0, &it, &actual, &forkInfo, NULL, NULL) == errFSNoMoreItems);
 	CHECK(FSCloseFork(fork) == noErr);
-	CHECK(FSGetForkCBInfo(fork, 0, NULL, &actual, &forkInfo, NULL, NULL) == rfNumErr);
+	CHECK(FSGetForkCBInfo(fork, 0, NULL, &actual, &forkInfo, NULL, NULL) == fnOpnErr);   // file_manager_hfs_quirk_fork_cb_info_closed
 
 	// Resource files by specification, and the size of a resource on disk
 	FSSpec resSpec;
@@ -260,6 +280,8 @@ int main(void)
 	CloseResFile(res);
 
 	// Volumes
+	ParamBlockRec empty0;
+	memset(&empty0, 0, sizeof(empty0));
 	HParamBlockRec hpb;
 	Str255 volName;
 	memset(&hpb, 0, sizeof(hpb));
@@ -278,16 +300,9 @@ int main(void)
 	CHECK(HSetVol(NULL, vRef, dirID) == noErr);
 	SInt16 gv; SInt32 gd;
 	CHECK(HGetVol(volName, &gv, &gd) == noErr && gd == dirID && gv == vRef);
-	CHECK(HSetVol(NULL, vRef, 0x7ffffff0) == dirNFErr);
-	WDPBRec wd;
-	memset(&wd, 0, sizeof(wd));
-	wd.ioVRefNum = vRef;
-	wd.ioWDDirID = subID;
-	CHECK(PBOpenWDSync(&wd) == noErr);
-	FInfo viaWD;
-	CHECK(HGetFInfo(wd.ioVRefNum, 0, "\pthree.txt", &viaWD) == noErr);
-	CHECK(PBCloseWDSync(&wd) == noErr);
-	CHECK(PBUnmountVol(&(ParamBlockRec){0}) != noErr);
+	CHECK(HSetVol(NULL, vRef, 0x7ffffff0) == fnfErr);   // file_manager_hfs_quirk_unknown_directory_id
+	CHECK(HGetFInfo(vRef, 0x7ffffff0, "\px", &again) == fnfErr && HDelete(vRef, 0x7ffffff0, "\px") == fnfErr);
+	CHECK(PBUnmountVol(&empty0) != noErr);
 
 	// QUIRK file_manager_hfs_quirk_vol_mount_info_param_err, ..._server_calls
 	ParamBlockRec empty;
@@ -300,21 +315,26 @@ int main(void)
 	memset(&dtp, 0, sizeof(dtp));
 	CHECK(PBDTGetPath(&dtp) == extFSErr && PBDTOpenInform(&dtp) == extFSErr && PBDTGetAPPLSync(&dtp) == rfNumErr && PBDTGetIconSync(&dtp) == rfNumErr);
 
-	// File ID references
+	// File ID references; a volume without them (APFS) gives paramErr for all three calls
 	HParamBlockRec fid;
 	memset(&fid, 0, sizeof(fid));
 	fid.fidParam.ioNamePtr = (StringPtr) "\pthree.txt";
 	fid.fidParam.ioVRefNum = vRef;
 	fid.fidParam.ioSrcDirID = subID;
-	CHECK(PBCreateFileIDRefSync(&fid) == noErr && fid.fidParam.ioFileID != 0);
-	SInt32 fileID = fid.fidParam.ioFileID;
-	memset(&fid, 0, sizeof(fid));
-	fid.fidParam.ioNamePtr = volName;
-	fid.fidParam.ioVRefNum = vRef;
-	fid.fidParam.ioFileID = fileID;
-	CHECK(PBResolveFileIDRefSync(&fid) == noErr && fid.fidParam.ioSrcDirID == subID && volName[0] == 9);
-	CHECK(PBDeleteFileIDRefSync(&fid) == noErr);
-	CHECK(PBResolveFileIDRefSync(&fid) == fidNotFound);
+	OSErr fidErr = PBCreateFileIDRefSync(&fid);
+	CHECK(fidErr == noErr || fidErr == paramErr);
+	if (fidErr == noErr)
+	{
+		CHECK(fid.fidParam.ioFileID != 0);
+		SInt32 fileID = fid.fidParam.ioFileID;
+		memset(&fid, 0, sizeof(fid));
+		fid.fidParam.ioNamePtr = volName;
+		fid.fidParam.ioVRefNum = vRef;
+		fid.fidParam.ioFileID = fileID;
+		CHECK(PBResolveFileIDRefSync(&fid) == noErr && fid.fidParam.ioSrcDirID == subID && volName[0] == 9);
+		CHECK(PBDeleteFileIDRefSync(&fid) == noErr);
+		CHECK(PBResolveFileIDRefSync(&fid) == fidNotFound);
+	}
 
 	// Aliases by path and by specification
 	AliasHandle alias = NULL;

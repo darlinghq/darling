@@ -492,10 +492,6 @@ ResFileRefNum HOpenResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Para
 	return FSpOpenResFile(&spec, permission);
 }
 
-ResFileRefNum OpenResFile(ConstStr255Param fileName)
-{
-	return HOpenResFile(0, 0, fileName, fsCurPerm);
-}
 
 // Makes the file when it is not there, with the creator and file type, and gives it the resource fork of a
 // resource file without resources (the 256 byte header and the 30 byte map of no types) so that it opens.
@@ -548,10 +544,6 @@ void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileN
 	FSpCreateResFile(&spec, 0x3F3F3F3F, 0x3F3F3F3F, 0);
 }
 
-void CreateResFile(ConstStr255Param fileName)
-{
-	HCreateResFile(0, 0, fileName);
-}
 #endif
 
 ResAttributes GetResAttrs(Handle res)

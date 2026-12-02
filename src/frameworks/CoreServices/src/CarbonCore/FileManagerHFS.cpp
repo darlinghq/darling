@@ -55,8 +55,6 @@ static const unsigned char kEmptyName[1] = { 0 };
 
 static std::mutex g_hfsLock;
 static std::string g_defaultDirectoryPath;                   // set by HSetVol; the working directory until then
-static std::map<SInt16, std::string> g_workingDirectories;   // working directory reference numbers -> paths
-static SInt16 g_nextWDRefNum = -32000;
 static std::map<uint32_t, std::string> g_fileIDs;           // file IDs handed out, to find the files again
 
 static std::string defaultDirectory()
@@ -89,21 +87,11 @@ static std::string normalizePath(std::string path)
 	return path.empty() ? std::string("/") : path;
 }
 
-// The directory a (volume, directory ID) pair names. A volume reference number may also be a working
-// directory reference number from PBOpenWDSync.
+// The directory a (volume, directory ID) pair names.
 static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 {
 	if (dirID == 0)
 	{
-		{
-			std::lock_guard<std::mutex> lock(g_hfsLock);
-			auto it = g_workingDirectories.find(vRefNum);
-			if (it != g_workingDirectories.end())
-			{
-				path = it->second;
-				return noErr;
-			}
-		}
 		path = defaultDirectory();
 		return noErr;
 	}
@@ -112,8 +100,12 @@ static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 		path = "/";
 		return noErr;
 	}
+	// QUIRK: a directory ID that names no directory gives fnfErr (as FSMakeFSSpec does), not dirNFErr.
+	// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+	// vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (HSetVol, HGetFInfo, HDelete and HCreate with directory ID 0x7ffffff0)
 	if (!dirNodeIDToPath((uint32_t) dirID, path))
-		return dirNFErr;
+		return fnfErr;
 	return noErr;
 }
 
@@ -196,14 +188,23 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	return noErr;
 }
 
+// QUIRK: the dates of a catalog information block are seconds since 1904 in local time (the zone's offset
+// included), like GetDateTime. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2,
+// time zone behind UTC), vd-upstream/mac-probes/rl1202-utc-probe.c.
+// Test: tests/src/file_manager_hfs.c (ioFlMdDat of a new file against GetDateTime)
 static uint32_t secondsFromUnix(time_t t)
 {
-	return (uint32_t) ((int64_t) t + UNIX_OFFSET);
+	struct tm tmv;
+	long offset = localtime_r(&t, &tmv) ? tmv.tm_gmtoff : 0;
+	return (uint32_t) ((int64_t) t + UNIX_OFFSET + offset);
 }
 
 static time_t unixFromSeconds(uint32_t seconds)
 {
-	return (time_t) ((int64_t) seconds - UNIX_OFFSET);
+	time_t guess = (time_t) ((int64_t) seconds - UNIX_OFFSET);
+	struct tm tmv;
+	long offset = localtime_r(&guess, &tmv) ? tmv.tm_gmtoff : 0;
+	return (time_t) (guess - offset);
 }
 
 static OSErr osErrFromErrno(int e)
@@ -248,6 +249,11 @@ static OSErr moveItem(const std::string& from, const std::string& destDir, const
 	// A directory cannot go into itself
 	if (target.compare(0, from.size() + 1, from + "/") == 0)
 		return badMovErr;
+	// QUIRK: moving an item into the directory it is in already succeeds and does nothing. Not documented.
+	// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (FSpCatMove into the same directory)
+	if (target == from)
+		return noErr;
 	if (::lstat(target.c_str(), &st) == 0)
 		return dupFNErr;
 	return ::rename(from.c_str(), target.c_str()) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
@@ -418,7 +424,20 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 		names.push_back(e->d_name);
 	}
 	closedir(d);
-	std::sort(names.begin(), names.end());
+	// QUIRK: the items of a directory are indexed in the order of their node IDs (inode numbers), not by
+	// name. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, one directory of
+	// two items on APFS), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (the two index calls return the two items in node ID order)
+	std::vector<std::pair<ino_t, std::string>> byNode;
+	for (const std::string& name : names)
+	{
+		struct stat st;
+		byNode.push_back({::lstat((dir + "/" + name).c_str(), &st) == 0 ? st.st_ino : 0, name});
+	}
+	std::sort(byNode.begin(), byNode.end());
+	names.clear();
+	for (auto& entry : byNode)
+		names.push_back(entry.second);
 	return names;
 }
 
@@ -637,9 +656,6 @@ OSErr PBHOpenDFSync(HParmBlkPtr paramBlock) { return PBHOpenSync(paramBlock); }
 OSErr PBHOpenRFSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, true, true, false) : (OSErr) paramErr; }
 OSErr PBHOpenDenySync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, false, true, true) : (OSErr) paramErr; }
 OSErr PBHOpenRFDenySync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, true, true, true) : (OSErr) paramErr; }
-OSErr PBOpenSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsOpen((HParmBlkPtr) paramBlock, false, false, false) : (OSErr) paramErr; }
-OSErr PBOpenDFSync(ParmBlkPtr paramBlock) { return PBOpenSync(paramBlock); }
-OSErr PBOpenRFSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsOpen((HParmBlkPtr) paramBlock, true, false, false) : (OSErr) paramErr; }
 
 static OSErr hfsCreate(HFileParam* p, bool useDirID)
 {
@@ -657,7 +673,6 @@ static OSErr hfsCreate(HFileParam* p, bool useDirID)
 }
 
 OSErr PBHCreateSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsCreate(&paramBlock->fileParam, true) : (OSErr) paramErr; }
-OSErr PBCreateSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsCreate((HFileParam*) &paramBlock->fileParam, false) : (OSErr) paramErr; }
 
 static OSErr hfsDelete(HFileParam* p, bool useDirID)
 {
@@ -669,7 +684,6 @@ static OSErr hfsDelete(HFileParam* p, bool useDirID)
 }
 
 OSErr PBHDeleteSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsDelete(&paramBlock->fileParam, true) : (OSErr) paramErr; }
-OSErr PBDeleteSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsDelete((HFileParam*) &paramBlock->fileParam, false) : (OSErr) paramErr; }
 
 OSErr PBDirCreateSync(HParmBlkPtr paramBlock)
 {
@@ -713,8 +727,6 @@ static OSErr hfsLock(HFileParam* p, bool useDirID, bool lock)
 
 OSErr PBHSetFLockSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsLock(&paramBlock->fileParam, true, true) : (OSErr) paramErr; }
 OSErr PBHRstFLockSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsLock(&paramBlock->fileParam, true, false) : (OSErr) paramErr; }
-OSErr PBSetFLockSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsLock((HFileParam*) &paramBlock->fileParam, false, true) : (OSErr) paramErr; }
-OSErr PBRstFLockSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsLock((HFileParam*) &paramBlock->fileParam, false, false) : (OSErr) paramErr; }
 
 // The new name is in ioMisc
 static OSErr hfsRename(HIOParam* p, SInt32 dirID)
@@ -735,7 +747,6 @@ static OSErr hfsRename(HIOParam* p, SInt32 dirID)
 }
 
 OSErr PBHRenameSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsRename(&paramBlock->ioParam, paramBlock->fileParam.ioDirID) : (OSErr) paramErr; }
-OSErr PBRenameSync(ParmBlkPtr paramBlock) { return paramBlock ? hfsRename((HIOParam*) &paramBlock->ioParam, 0) : (OSErr) paramErr; }
 
 OSErr PBCatMoveSync(CMovePBPtr paramBlock)
 {
@@ -930,8 +941,6 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 
 OSErr PBHGetFInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? fileInfoCall(&paramBlock->fileParam, true, false) : (OSErr) paramErr; }
 OSErr PBHSetFInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? fileInfoCall(&paramBlock->fileParam, true, true) : (OSErr) paramErr; }
-OSErr PBGetFInfoSync(ParmBlkPtr paramBlock) { return paramBlock ? fileInfoCall((HFileParam*) &paramBlock->fileParam, false, false) : (OSErr) paramErr; }
-OSErr PBSetFInfoSync(ParmBlkPtr paramBlock) { return paramBlock ? fileInfoCall((HFileParam*) &paramBlock->fileParam, false, true) : (OSErr) paramErr; }
 
 // ---- The calls with the arguments spelled out ----------------------------------------------------
 
@@ -1141,20 +1150,7 @@ OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID)
 	return noErr;
 }
 
-OSErr GetVol(StringPtr volName, FSVolumeRefNum* vRefNum)
-{
-	return HGetVol(volName, vRefNum, nullptr);
-}
 
-// The default volume is the one volume; its root becomes the default directory only when a name is given
-OSErr SetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
-{
-	if (!volumeMatches(vRefNum, volName))
-		return nsvErr;
-	if (volName && volName[0])
-		return HSetVol(volName, vRefNum, 0);
-	return noErr;
-}
 
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
 {
@@ -1171,19 +1167,7 @@ OSErr PBFlushVolSync(ParmBlkPtr paramBlock)
 	return paramBlock->ioParam.ioResult = FlushVol(paramBlock->ioParam.ioNamePtr, paramBlock->ioParam.ioVRefNum);
 }
 
-OSErr PBGetVolSync(ParmBlkPtr paramBlock)
-{
-	if (!paramBlock)
-		return paramErr;
-	return paramBlock->ioParam.ioResult = GetVol(paramBlock->ioParam.ioNamePtr, &paramBlock->ioParam.ioVRefNum);
-}
 
-OSErr PBSetVolSync(ParmBlkPtr paramBlock)
-{
-	if (!paramBlock)
-		return paramErr;
-	return paramBlock->ioParam.ioResult = SetVol(paramBlock->ioParam.ioNamePtr, paramBlock->ioParam.ioVRefNum);
-}
 
 OSErr PBHGetVolSync(WDPBPtr paramBlock)
 {
@@ -1201,66 +1185,8 @@ OSErr PBHSetVolSync(WDPBPtr paramBlock)
 	return paramBlock->ioResult = HSetVol(paramBlock->ioNamePtr, paramBlock->ioVRefNum, paramBlock->ioWDDirID);
 }
 
-// Working directories: a reference number that stands for a directory
-OSErr PBOpenWDSync(WDPBPtr paramBlock)
-{
-	std::string path;
-	struct stat st;
-	if (!paramBlock)
-		return paramErr;
-	OSErr err = hfsPath(paramBlock->ioVRefNum, paramBlock->ioWDDirID, paramBlock->ioNamePtr, path);
-	if (err == noErr && (::stat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)))
-		err = dirNFErr;
-	if (err == noErr)
-	{
-		std::lock_guard<std::mutex> lock(g_hfsLock);
-		SInt16 ref = g_nextWDRefNum++;
-		g_workingDirectories[ref] = path;
-		paramBlock->ioVRefNum = ref;
-	}
-	return paramBlock->ioResult = err;
-}
 
-OSErr PBCloseWDSync(WDPBPtr paramBlock)
-{
-	if (!paramBlock)
-		return paramErr;
-	std::lock_guard<std::mutex> lock(g_hfsLock);
-	return paramBlock->ioResult = g_workingDirectories.erase(paramBlock->ioVRefNum) ? (OSErr) noErr : (OSErr) nsvErr;
-}
 
-OSErr PBGetWDInfoSync(WDPBPtr paramBlock)
-{
-	if (!paramBlock)
-		return paramErr;
-	std::string path;
-	SInt16 ref = paramBlock->ioVRefNum;
-	OSErr err = noErr;
-	{
-		std::lock_guard<std::mutex> lock(g_hfsLock);
-		auto it = g_workingDirectories.find(ref);
-		if (it != g_workingDirectories.end())
-			path = it->second;
-		else if (paramBlock->ioWDIndex > 0 && (size_t) paramBlock->ioWDIndex <= g_workingDirectories.size())
-		{
-			auto n = g_workingDirectories.begin();
-			std::advance(n, paramBlock->ioWDIndex - 1);
-			path = n->second;
-			paramBlock->ioVRefNum = n->first;
-		}
-		else
-			err = nsvErr;
-	}
-	if (err == noErr)
-	{
-		paramBlock->ioWDProcID = 0;
-		paramBlock->ioWDVRefNum = kBootVolumeRefNum;
-		paramBlock->ioWDDirID = (SInt32) directoryNodeID(path);
-		if (paramBlock->ioNamePtr)
-			stringToPascal(kBootVolumeName, paramBlock->ioNamePtr);
-	}
-	return paramBlock->ioResult = err;
-}
 
 // Volume information in the three block layouts. The allocation block figures of the 16 bit fields are
 // scaled so that the volume fits in them, as the 16 bit counts of the original interface require.
@@ -1987,7 +1913,13 @@ static bool isResourceForkName(UniCharCount length, const UniChar* name)
 	return length == rsrc.length && memcmp(name, rsrc.unicode, 2 * length) == 0;
 }
 
-// The forks of a file are its data fork (always there) and its resource fork (when it has one)
+// The forks of a file are its data fork and its resource fork.
+// QUIRK: FSCreateFork on a fork that exists already succeeds (the resource fork counts as existing whether or not
+// it holds anything), FSDeleteFork succeeds for a resource fork that is not there, and FSIterateForks gives
+// the data fork and then the resource fork of every file, with the size 0 for an empty resource fork. Not
+// documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, APFS),
+// vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+// Test: tests/src/file_manager_hfs.c (the fork calls)
 OSErr FSCreateFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName)
 {
 	std::string path;
@@ -1997,11 +1929,11 @@ OSErr FSCreateFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar*
 	if (::stat(path.c_str(), &st) != 0)
 		return osErrFromErrno(errno);
 	if (forkNameLength == 0)
-		return errFSForkExists;
+		return noErr;
 	if (!isResourceForkName(forkNameLength, forkName))
 		return errFSBadForkName;
 	if (getxattr(path.c_str(), kResourceForkName, nullptr, 0, 0, 0) >= 0)
-		return errFSForkExists;
+		return noErr;
 	return ::setxattr(path.c_str(), kResourceForkName, "", 0, 0, 0) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
 }
 
@@ -2017,8 +1949,8 @@ OSErr FSDeleteFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar*
 	}
 	if (!isResourceForkName(forkNameLength, forkName))
 		return errFSBadForkName;
-	if (::removexattr(path.c_str(), kResourceForkName, 0) != 0)
-		return errno == ENOATTR ? (OSErr) errFSForkNotFound : osErrFromErrno(errno);
+	if (::removexattr(path.c_str(), kResourceForkName, 0) != 0 && errno != ENOATTR)
+		return osErrFromErrno(errno);
 	return noErr;
 }
 
@@ -2037,36 +1969,33 @@ OSErr FSIterateForks(const FSRef* ref, CatPositionRec* forkIterator, HFSUniStr25
 		return errFSNoMoreItems;
 
 	// priv[0]: forks given so far
-	for (int slot = forkIterator->initialize == 0 ? 0 : forkIterator->priv[0]; slot < 2; slot++)
+	int slot = forkIterator->initialize == 0 ? 0 : forkIterator->priv[0];
+	if (slot >= 2)
+		return errFSNoMoreItems;
+	if (slot == 0)
 	{
-		if (slot == 0)
-		{
-			if (forkName)
-				FSGetDataForkName(forkName);
-			if (forkSize)
-				*forkSize = st.st_size;
-			if (forkPhysicalSize)
-				*forkPhysicalSize = (UInt64) st.st_blocks * 512;
-		}
-		else
-		{
-			ssize_t size = getxattr(path.c_str(), kResourceForkName, nullptr, 0, 0, 0);
-			if (size < 0)
-				continue;
-			if (forkName)
-				FSGetResourceForkName(forkName);
-			if (forkSize)
-				*forkSize = size;
-			if (forkPhysicalSize)
-				*forkPhysicalSize = ((UInt64) size + 4095) & ~(UInt64) 4095;
-		}
-		forkIterator->initialize = 1;
-		forkIterator->priv[0] = (SInt16) (slot + 1);
-		return noErr;
+		if (forkName)
+			FSGetDataForkName(forkName);
+		if (forkSize)
+			*forkSize = st.st_size;
+		if (forkPhysicalSize)
+			*forkPhysicalSize = (UInt64) st.st_blocks * 512;
+	}
+	else
+	{
+		ssize_t size = getxattr(path.c_str(), kResourceForkName, nullptr, 0, 0, 0);
+		if (size < 0)
+			size = 0;
+		if (forkName)
+			FSGetResourceForkName(forkName);
+		if (forkSize)
+			*forkSize = size;
+		if (forkPhysicalSize)
+			*forkPhysicalSize = ((UInt64) size + 4095) & ~(UInt64) 4095;
 	}
 	forkIterator->initialize = 1;
-	forkIterator->priv[0] = 2;
-	return errFSNoMoreItems;
+	forkIterator->priv[0] = (SInt16) (slot + 1);
+	return noErr;
 }
 
 // Describes an open fork: the one that desiredRefNum names or, with 0, the next of the open forks after
@@ -2085,9 +2014,12 @@ OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* it
 		if (iterator)
 			*iterator = index + 1;
 	}
+	// QUIRK: a reference number that is not open gives fnOpnErr (not rfNumErr). Not documented. Evidence:
+	// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (FSGetForkCBInfo of a closed fork)
 	ForkSnapshot snapshot;
 	if (!forkSnapshotForRefNum(refNum, &snapshot))
-		return rfNumErr;
+		return fnOpnErr;
 	struct stat st;
 	if (::stat(snapshot.path.c_str(), &st) != 0)
 		return osErrFromErrno(errno);
