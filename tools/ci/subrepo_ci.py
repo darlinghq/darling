@@ -29,11 +29,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 import urllib.error
 import urllib.request
 
 SCHEMA = 1
 MAX_LAYERS = 6
+DEFAULT_COST = 0.2  # minutes of a unit that the costs file does not know
 FIXED_SLICES = ("host", "native")  # slices of units that do not depend on the slice a job builds
 TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20", "i386": "i386-apple-darwin20"}
 # the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
@@ -249,7 +251,7 @@ def check_plan(cfg, entries, layers):
             elif not dep["hit"] and (dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] < MAX_LAYERS - 2)):
                 problems.append("%s %s (layer %d) needs %s (layer %d), which is not in the store and not built before it"
                                 % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
-    names = collections.Counter((j["arch"], j["layer"], j["group"]) for layer in layers for j in layer)
+    names = collections.Counter((j["arch"], j["layer"], j["group"], j["shard"]) for layer in layers for j in layer)
     problems += ["two jobs would upload the artifact %s" % (k,) for k, n in names.items() if n > 1]
     if problems:
         sys.exit("the plan is inconsistent:\n  " + "\n  ".join(problems))
@@ -279,17 +281,79 @@ def cmd_plan(a):
                 build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
                 groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
     # A unit is built after the units it depends on: one list of jobs per layer, and one such list of layers per
-    # slice, which are separate pipelines (no unit imports a unit of another slice).
+    # slice, which are separate pipelines (no unit imports a unit of another slice). A group of units of one layer
+    # is cut into shards of about the same cost, one job each.
+    table = load_table(a.units)
     pipelines = {}
     for (ly, g, ar), us in sorted(groups.items()):
         if ly >= MAX_LAYERS:
             sys.exit("more than %d layers of units" % MAX_LAYERS)
         pipeline = pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
-        pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "units": json.dumps(sorted(set(us)))})
+        for k, shard in shards_of(cfg, g, sorted(set(us)), table):
+            pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "shard": k, "units": json.dumps(shard)})
     for ar in cfg["pipeline_arches"]:
         pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
     check_plan(cfg, entries, [layer for p in pipelines.values() for layer in p])
     print(json.dumps({"env": env, "entries": entries, "pipelines": pipelines}, indent=1))
+
+
+def load_costs(units_path):
+    path = os.path.join(os.path.dirname(os.path.abspath(units_path)), "costs.json")
+    return json.load(open(path)) if os.path.exists(path) else {}
+
+
+def lpt(units, costs, n):
+    """Cut the units into n lists of about the same cost: the dearest first, each into the lightest list."""
+    bins = [[0.0, []] for _ in range(n)]
+    for u in sorted(units, key=lambda x: (-costs.get(x, DEFAULT_COST), x)):
+        lightest = min(bins, key=lambda b: b[0])
+        lightest[0] += costs.get(u, DEFAULT_COST)
+        lightest[1].append(u)
+    return [sorted(b[1]) for b in bins]
+
+
+def make_shard_table(cfg, costs):
+    """The shard of every unit, from all the units of its group and layer (not from the ones that happen to be
+    missing): written to shards.json and committed, so that the shard of a unit does not change when others are
+    added, removed or rebuilt. A unit that is not in the table has a shard from a hash of its name."""
+    table = {}
+    for group, n in sorted(cfg.get("shards", {}).items()):
+        by_layer = collections.defaultdict(list)
+        for name, u in cfg["units"].items():
+            if u.get("group", name) == group and not u.get("pseudo"):
+                by_layer[layer_of(cfg, name)].append(name)
+        for layer, units in sorted(by_layer.items()):
+            for k, shard in enumerate(lpt(units, costs, n)):
+                table.update({u: k for u in shard})
+    return table
+
+
+def shard_of(cfg, group, unit, table):
+    n = max(1, cfg.get("shards", {}).get(group, 1))
+    return table.get(unit, zlib.crc32(unit.encode()) % n) % n
+
+
+def shards_of(cfg, group, units, table):
+    """The jobs of the units that have to be built: the units of one shard make one job. A shard with no unit to
+    build makes no job, and the shard of a unit is its own (shards.json), whatever else is built."""
+    by_shard = collections.defaultdict(list)
+    for u in units:
+        by_shard[shard_of(cfg, group, u, table)].append(u)
+    return sorted(by_shard.items())
+
+
+def load_table(units_path):
+    path = os.path.join(os.path.dirname(os.path.abspath(units_path)), "shards.json")
+    return json.load(open(path)) if os.path.exists(path) else {}
+
+
+def cmd_shards(a):
+    cfg = load_units(a.units)
+    table = make_shard_table(cfg, load_costs(a.units))
+    path = os.path.join(os.path.dirname(os.path.abspath(a.units)), "shards.json")
+    with open(path, "w") as f:
+        f.write("{\n" + ",\n".join("  %s: %d" % (json.dumps(u), table[u]) for u in sorted(table)) + "\n}\n")
+    print("%d units in %d shards" % (len(table), len(set(table.values()))))
 
 
 def run(cmd, **kw):
@@ -913,6 +977,8 @@ def main():
         s.add_argument("--work", default="work")
         s.add_argument("--store-repo", default="")
         s.set_defaults(fn=fn)
+    s = sub.add_parser("shards", help="write shards.json, the shard of every unit")
+    s.set_defaults(fn=cmd_shards)
     s = sub.add_parser("restore")
     s.add_argument("--plan", required=True)
     s.add_argument("--built", required=True)

@@ -230,6 +230,34 @@ class DirsUnits(unittest.TestCase):
         self.assertIn("-DDARLING_PREBUILT_UNITS=core;u0;u1", args)
 
 
+class Shards(unittest.TestCase):
+    CFG = {"shards": {"g": 3}, "units": {n: {"group": "g", "arches": ["a"], "hard": []} for n in "abcdefgh"}}
+    COSTS = {"a": 12, "b": 9, "c": 6, "d": 3, "e": 3, "f": 2, "g": 1, "h": 1}
+
+    def test_the_table_cuts_the_units_of_a_group_by_cost(self):
+        table = ci.make_shard_table(self.CFG, self.COSTS)
+        loads = sorted(sum(self.COSTS[u] for u in table if table[u] == k) for k in range(3))
+        self.assertEqual(sum(loads), 37)
+        self.assertLessEqual(loads[-1] - loads[0], 6)
+
+    def test_the_shard_of_a_unit_does_not_depend_on_the_units_that_are_built(self):
+        table = ci.make_shard_table(self.CFG, self.COSTS)
+        everything = dict(ci.shards_of(self.CFG, "g", list("abcdefgh"), table))
+        one = dict(ci.shards_of(self.CFG, "g", ["c"], table))
+        self.assertEqual(list(one), [table["c"]])
+        self.assertIn("c", everything[table["c"]])
+        self.assertEqual(ci.shards_of(self.CFG, "g", [], table), [])  # nothing to build: no job at all
+
+    def test_a_unit_that_is_not_in_the_table_has_a_stable_shard_from_its_name(self):
+        first = ci.shard_of(self.CFG, "g", "newcomer", {})
+        self.assertEqual(first, ci.shard_of(self.CFG, "g", "newcomer", {"a": 1}))
+        self.assertIn(first, (0, 1, 2))
+        self.assertEqual(ci.shard_of(self.CFG, "other", "newcomer", {}), 0)  # a group with no shards: one job
+
+    def test_shards_do_not_enter_a_unit_key(self):
+        self.assertNotIn("shard", json.dumps(ci.expand_dirs_unit("x", {"dirs": ["d"]})))
+
+
 class UnitPack(unittest.TestCase):
     def test_the_two_parts_of_a_pack_are_extracted_by_name(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,10 +297,11 @@ class CheckPlan(unittest.TestCase):
             ci.check_plan(self.CFG, [self.entry("u", "a", 1, False)], [])
 
     def test_two_jobs_with_one_artifact_name_are_refused(self):
-        job = {"arch": "x86_64", "layer": 0, "group": "g"}
+        job = {"arch": "x86_64", "layer": 0, "group": "g", "shard": 0}
         with self.assertRaises(SystemExit):
             ci.check_plan(self.CFG, [], [[job, dict(job)]])
         ci.check_plan(self.CFG, [], [[job, dict(job, group="h")]])
+        ci.check_plan(self.CFG, [], [[job, dict(job, shard=1)]])
 
 
 class Probe(unittest.TestCase):
