@@ -105,6 +105,7 @@ def load_units(path):
             else:
                 units[n] = expand_dirs_unit(n, e)
     cfg["units"] = units
+    cfg.setdefault("pipeline_arches", ["x86_64", "arm64", "i386"])
     return cfg
 
 
@@ -277,14 +278,18 @@ def cmd_plan(a):
             if not hit:
                 build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
                 groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
-    # A unit is built after the units it depends on: one list of jobs per layer, the workflow runs
-    # the layers in turn.
-    layers = [[{"group": g, "arch": ar, "layer": ly, "units": json.dumps(sorted(set(us)))}
-               for (ly, g, ar), us in sorted(groups.items()) if ly == n] for n in range(MAX_LAYERS)]
-    if any(ly >= MAX_LAYERS for (ly, _, _) in groups):
-        sys.exit("more than %d layers of units" % MAX_LAYERS)
-    check_plan(cfg, entries, layers)
-    print(json.dumps({"env": env, "entries": entries, "layers": layers}, indent=1))
+    # A unit is built after the units it depends on: one list of jobs per layer, and one such list of layers per
+    # slice, which are separate pipelines (no unit imports a unit of another slice).
+    pipelines = {}
+    for (ly, g, ar), us in sorted(groups.items()):
+        if ly >= MAX_LAYERS:
+            sys.exit("more than %d layers of units" % MAX_LAYERS)
+        pipeline = pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
+        pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "units": json.dumps(sorted(set(us)))})
+    for ar in cfg["pipeline_arches"]:
+        pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
+    check_plan(cfg, entries, [layer for p in pipelines.values() for layer in p])
+    print(json.dumps({"env": env, "entries": entries, "pipelines": pipelines}, indent=1))
 
 
 def run(cmd, **kw):

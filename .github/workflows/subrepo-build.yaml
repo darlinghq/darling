@@ -95,7 +95,7 @@ jobs:
       uses: actions/download-artifact@v4
       continue-on-error: true
       with:
-        pattern: subrepo-built-*
+        pattern: subrepo-built-${{ inputs.arch }}-*
         path: built
         merge-multiple: true
 
