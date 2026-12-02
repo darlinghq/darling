@@ -20,6 +20,7 @@ add_framework(HIToolbox
 	SOURCES
 		src/Keyboards.cpp
 		src/Events.cpp
+		src/ClassicEvents.c
 		src/CarbonEventsCore.c
 		src/CarbonEventQueue.c
 		src/CarbonEventLoop.c

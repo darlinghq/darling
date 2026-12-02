@@ -171,6 +171,27 @@ typedef struct EventRecord {
 } EventRecord;
 #pragma pack(pop)
 
+// Event masks (WaitNextEvent, EventAvail, FlushEvents)
+enum {
+  mDownMask = 1 << 1,
+  mUpMask = 1 << 2,
+  keyDownMask = 1 << 3,
+  keyUpMask = 1 << 4,
+  autoKeyMask = 1 << 5,
+  updateMask = 1 << 6,
+  diskMask = 1 << 7,
+  activMask = 1 << 8,
+  networkMask = 1 << 10,
+  driverMask = 1 << 11,
+  app1Mask = 1 << 12,
+  app2Mask = 1 << 13,
+  app3Mask = 1 << 14,
+  app4Mask = 1 << 15,
+  highLevelEventMask = 0x0400,
+  osMask = 0x8000,
+  everyEvent = 0xFFFF
+};
+
 enum {
   nullEvent = 0,
   mouseDown = 1,
@@ -249,6 +270,30 @@ enum {
 
 // Returns true if a Command-period or Escape is pending in the event queue.
 Boolean CheckEventQueueForUserCancel(void);
+
+#ifndef __LP64__
+#include <QD/QD.h>
+// The classic Event Manager (32-bit only): events one at a time as EventRecords
+Boolean GetNextEvent(EventMask eventMask, EventRecord* theEvent);
+Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, RgnHandle mouseRgn);
+Boolean EventAvail(EventMask eventMask, EventRecord* theEvent);
+OSErr PostEvent(EventKind eventNum, UInt32 eventMsg);
+Boolean Button(void);
+Boolean StillDown(void);
+Boolean WaitMouseUp(void);
+void GetMouse(Point* mouseLoc);
+void GetGlobalMouse(Point* globalMouse);
+UInt32 GetDblTime(void);
+UInt32 GetCaretTime(void);
+
+// The osEvt message: the high byte tells suspend or resume, mouse moved
+enum {
+  suspendResumeMessage = 1,
+  mouseMovedMessage = 0xFA,
+  resumeFlag = 1,
+  convertClipboardFlag = 2
+};
+#endif
 
 #ifdef __cplusplus
 }

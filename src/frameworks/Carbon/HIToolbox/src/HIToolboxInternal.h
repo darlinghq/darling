@@ -133,6 +133,12 @@ void _HIObserveFrontProcess(void);
 // their own start).
 EventTargetRef _HIApplicationEventTarget(void);
 
+// The classic Event Manager (ClassicEvents.c, MacWindows.c)
+Boolean _HIClassicEventsEnabled(void);
+Boolean _HIWindowIsClassic(WindowRef window);
+void _HIWindowUpdateReported(WindowRef window);
+Boolean _HIEventIsForClassicWindow(EventRef event);
+
 // The event types of the standard handler of the windows (MacWindows.c)
 #define kHIStandardWindowEventTypeCount 21
 // The CoreGraphics window of a Carbon window (MacWindows.c)
