@@ -24,7 +24,22 @@
 #include <MacTypes.h>
 #include <stdint.h>
 #include <CoreFoundation/CoreFoundation.h>
+
+/* ATSUnicode declares the Carbon text layout API, whose functions take a
+   Rect * -- MacTypes' struct Rect. That is unusable from a C++ translation unit
+   which also has a Rect of its own in scope through a using-directive, and
+   WebCore is exactly that: it declares WebCore::Rect, its unified sources put
+   `using namespace WebCore` in scope, and it reaches this header through
+   CoreText's CTFont.h, which includes ATS/ATS.h for ATSFontRef alone. The
+   reference is then ambiguous and WebCore does not compile.
+
+   The umbrella is kept for C, where no such ambiguity exists -- the one caller
+   of the ATSU API is matplotlib's _macosx.m, which is Objective-C. C++ callers
+   that genuinely want the layout API can include <ATS/ATSUnicode.h> directly
+   and deal with Rect themselves. */
+#ifndef __cplusplus
 #include <ATS/ATSUnicode.h>
+#endif
 
 typedef uint32_t ATSFontRef;
 typedef OptionBits ATSOptionFlags;
