@@ -139,3 +139,28 @@ the symbol names, as in Chameleon `UIWindow.m` (BSD notice in `LICENSE.Chameleon
 a rung 6 choice; whether Apple's strings are identical is unresolved. The userInfo
 key constants and the private `UIKeyboardRenderDidFinishNotification` are not
 exported.
+
+## UIDevice
+
+`currentDevice`, `name`, `systemVersion`, `model`, `orientation`, `isMultitaskingSupported`,
+the device-orientation notification members, `UIDeviceOrientation` and
+`UIDeviceOrientationDidChangeNotification`. Specification, rung 3: the DocC pages for
+`UIDevice` and those members. Skeleton, orientation enum order and the notification
+string come from Chameleon `UIDevice` (BSD, `LICENSE.Chameleon`). Values, all rung 6:
+
+- `name` and `model` are "Mac": the documentation gives callers without the
+  user-assigned-name entitlement a generic, model-like name, and the host name would
+  leak the host.
+- `systemVersion` is the host macOS version (not an iOS or Mac Catalyst version),
+  "major.minor" when the patch is 0, otherwise "major.minor.patch".
+- `orientation` is Unknown (no sensor; Chameleon's fixed Portrait would assert a fact
+  nobody measured), `isGeneratingDeviceOrientationNotifications` stays NO and the
+  begin/end calls have no effect.
+- `isMultitaskingSupported` is YES (Chameleon; no documented counterexample).
+- The `UIDeviceOrientationDidChangeNotification` string equals the symbol name
+  (Chameleon); Apple's value is unverified.
+
+Not implemented, so a call fails with an unrecognized selector instead of returning an
+invented value: `systemName`, `userInterfaceIdiom` and `UIUserInterfaceIdiom` (the
+public pages do not fix the enum values), `localizedModel`, `identifierForVendor`, and
+the battery and proximity members.
