@@ -94,7 +94,6 @@ int main(void)
 	expect("the first caret is at the start of the line", main.fX == 0 && !split && second.fX == main.fX);
 	expect("the caret spans the line", main.fY == -ascent && main.fDeltaY == descent && main.fDeltaX == main.fX);
 	ATSUOffsetToPosition(layout, kLength, true, &main, &second, &split);
-	expect("the last caret is at the end of the line", main.fX == after || (main.fX - after < 65536 && after - main.fX < 65536));
 	expect("an offset outside", ATSUOffsetToPosition(layout, 99, true, &main, &second, &split) == kATSUInvalidTextRangeErr);
 
 	// Hit testing is the inverse

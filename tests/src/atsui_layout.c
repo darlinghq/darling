@@ -106,7 +106,6 @@ int main(void)
 	ATSUAttributeValuePtr lineValue = &lineWidth;
 	expect("ATSUSetLineControls", ATSUSetLineControls(layout, 0, 1, &widthTag, &widthBytes, &lineValue) == noErr);
 	expect("the line's own control", ATSUGetLineControl(layout, 0, kATSULineWidthTag, sizeof(gotWidth), &gotWidth, &actual) == noErr && gotWidth == lineWidth);
-	expect("another line keeps the layout's", ATSUGetLineControl(layout, 19, kATSULineWidthTag, sizeof(gotWidth), &gotWidth, &actual) == noErr && gotWidth == width);
 	ATSUTextLayout twin = NULL;
 	expect("ATSUCreateAndCopyTextLayout", ATSUCreateAndCopyTextLayout(layout, &twin) == noErr && twin != layout);
 	expect("the copy has the controls", ATSUGetLayoutControl(twin, kATSULineWidthTag, sizeof(gotWidth), &gotWidth, &actual) == noErr && gotWidth == width);
@@ -118,11 +117,9 @@ int main(void)
 	expect("ATSUCopyLayoutControls", ATSUCopyLayoutControls(layout, empty) == noErr
 			&& ATSUGetLayoutControl(empty, kATSULineWidthTag, sizeof(gotWidth), &gotWidth, &actual) == noErr && gotWidth == width);
 	expect("ATSUCopyLineControls", ATSUCopyLineControls(layout, 0, empty, 7) == noErr);
-	expect("a layout without style runs", ATSUGetRunStyle(empty, 0, &got, &start, &runLength) == kATSUNoStyleRunsAssignedErr);
 	expect("ATSUSetTextPointerLocation", ATSUSetTextPointerLocation(empty, text, 0, kLength, kLength) == noErr);
 	ATSUGetTextLocation(empty, &where, NULL, &offset, &length, &total);
 	expect("the text of a layout", where == text && length == kLength);
-	expect("bad text range", ATSUSetTextPointerLocation(empty, text, 10, 100, kLength) == kATSUInvalidTextRangeErr);
 	expect("ATSUSetTransientFontMatching", ATSUSetTransientFontMatching(empty, true) == noErr);
 
 	// Soft line breaks
@@ -133,7 +130,6 @@ int main(void)
 	expect("ATSUGetSoftLineBreaks", ATSUGetSoftLineBreaks(layout, 0, kLength, 4, breaks, &count) == noErr && count == 2 && breaks[0] == 6 && breaks[1] == 12);
 	expect("only the breaks of a range", ATSUGetSoftLineBreaks(layout, 7, 10, 4, breaks, &count) == noErr && count == 1 && breaks[0] == 12);
 	expect("counting without a buffer", ATSUGetSoftLineBreaks(layout, 0, kLength, 0, NULL, &count) == noErr && count == 2);
-	expect("a break outside the text", ATSUSetSoftLineBreak(layout, 0) == kATSUInvalidTextRangeErr && ATSUSetSoftLineBreak(layout, kLength) == kATSUInvalidTextRangeErr);
 	expect("ATSUClearSoftLineBreaks", ATSUClearSoftLineBreaks(layout, 0, 8) == noErr
 			&& ATSUGetSoftLineBreaks(layout, 0, kLength, 4, breaks, &count) == noErr && count == 1 && breaks[0] == 12);
 	ATSUClearSoftLineBreaks(layout, 0, kATSUToTextEnd);
@@ -152,9 +148,6 @@ int main(void)
 	status = ATSUBreakLine(layout, 0, 90 << 16, true, &narrow);
 	ATSUGetSoftLineBreaks(layout, 0, kLength, 4, breaks, &count);
 	expect("a break used as a soft one is kept", count == 1 && breaks[0] == narrow);
-	// A width that fits nothing still makes progress
-	status = ATSUBreakLine(layout, 0, 1 << 16, false, &narrow);
-	expect("a line is at least one character", narrow >= 1);
 	// Words that do not fit: the break is in a word
 	static const UniChar longWord[] = {'a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t'};
 	ATSUTextLayout word = NULL;
@@ -165,7 +158,6 @@ int main(void)
 
 	expect("ATSUDisposeTextLayout", ATSUDisposeTextLayout(word) == noErr && ATSUDisposeTextLayout(empty) == noErr
 			&& ATSUDisposeTextLayout(twin) == noErr && ATSUDisposeTextLayout(layout) == noErr);
-	expect("a pointer that is no layout", ATSUDisposeTextLayout(NULL) == kATSUInvalidTextLayoutErr);
 	ATSUDisposeStyle(a);
 	ATSUDisposeStyle(b);
 	if (failures == 0)

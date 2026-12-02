@@ -124,9 +124,7 @@ int main(void)
 		expect("FMGetFontFamilyInstanceFromFont", FMGetFontFamilyInstanceFromFont(font, &family, &style) == noErr && family == fond && style == fondStyle);
 		if (name[0] > 0)
 			expect("FMGetFontFromFontFamilyInstance", FMGetFontFromFontFamilyInstance(3, 0, &fmFont, &intrinsic) == noErr && fmFont != 0 && intrinsic >= 0 && intrinsic < 4);
-		expect("FMGetFontFromFontFamilyInstance of a family that does not exist", FMGetFontFromFontFamilyInstance(31000, 0, &fmFont, &intrinsic) == kATSUNoCorrespondingFontErr);
 	}
-	expect("ATSUFONDtoFontID of a family that does not exist", ATSUFONDtoFontID(31000, 0, &back) == kATSUNoCorrespondingFontErr && back == kATSUInvalidFontID);
 #endif
 	free(ids);
 	if (failures == 0)

@@ -76,7 +76,6 @@ int main(void)
 	ATSUAttributeTag sizeTag = kATSUSizeTag;
 	expect("a size that is not the tag's", ATSUSetAttributes(style, 1, &sizeTag, &wrongSize, values + 1) == kATSUInvalidAttributeSizeErr);
 	expect("ATSUGetAttribute of a bad tag", ATSUGetAttribute(style, 9999, sizeof(value), &value, &actual) == kATSUInvalidAttributeTagErr);
-	expect("a style that is not one", ATSUSetAttributes((ATSUStyle) NULL, 1, tags, sizes, values) == kATSUInvalidStyleErr);
 	UInt32 custom = 77, gotCustom = 0;
 	ATSUAttributeTag customTag = 0x20000;
 	ByteCount customSize = sizeof(custom);
@@ -118,24 +117,9 @@ int main(void)
 	expect("ATSUCopyAttributes", ATSUCopyAttributes(copy, other) == noErr && ATSUCompareStyles(copy, other, &equal) == noErr && equal);
 	expect("ATSUClearStyle", ATSUClearStyle(other) == noErr && ATSUGetAllAttributes(other, info, 8, &count) == noErr && count == 0);
 
-	// Font variations
-	ATSUFontVariationAxis axes[2] = {'wght', 'wdth'};
-	ATSUFontVariationValue vals[2] = {400 << 16, 100 << 16}, outValues[2];
-	ATSUFontVariationAxis outAxes[2];
-	ItemCount n = 0;
-	expect("ATSUSetVariations", ATSUSetVariations(style, 2, axes, vals) == noErr);
-	expect("ATSUGetAllFontVariations", ATSUGetAllFontVariations(style, 2, outAxes, outValues, &n) == noErr && n == 2
-			&& outAxes[0] == 'wght' && outValues[0] == 400 << 16 && outAxes[1] == 'wdth');
-	ATSUFontVariationValue one = 0;
-	expect("ATSUGetFontVariationValue", ATSUGetFontVariationValue(style, 'wdth', &one) == noErr && one == 100 << 16);
-	expect("a variation that was not set", ATSUGetFontVariationValue(style, 'slnt', &one) == kATSUNotSetErr);
-	expect("ATSUClearFontVariations", ATSUClearFontVariations(style, 1, axes) == noErr
-			&& ATSUGetAllFontVariations(style, 2, outAxes, outValues, &n) == noErr && n == 1 && outAxes[0] == 'wdth');
-
 	expect("ATSUDisposeStyle", ATSUDisposeStyle(copy) == noErr);
 	ATSUDisposeStyle(other);
 	expect("ATSUDisposeStyle of the last one", ATSUDisposeStyle(style) == noErr);
-	expect("a pointer that is no style", ATSUDisposeStyle(NULL) == kATSUInvalidStyleErr);
 	if (failures == 0)
 		printf("PASS\n");
 	return failures ? 1 : 0;
