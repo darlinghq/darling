@@ -175,6 +175,7 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(VideoDecodeAcceleration)
 	add_subdirectory(Vision)
 	add_subdirectory(VisionKit)
+	add_subdirectory(WidgetKit)
 endif()
 
 # Xcode also needs WebKit, even on the CLI! it may be a weak dependency (i didn't check that),
@@ -185,7 +186,6 @@ if (COMPONENT_dev_gui_common AND NOT COMPONENT_webkit)
 
 	# stub
 	add_subdirectory(WebKit)
-	add_subdirectory(WidgetKit)
 endif()
 
 # we build these stubs if we're building `cli_dev` and *not* building Cocotron OR if we explicitly want them (`cli_dev_gui_stubs`).
