@@ -132,6 +132,17 @@ class Expand(unittest.TestCase):
         self.assertEqual(u["arches"], ["arm64"])
 
 
+class PlanKey(unittest.TestCase):
+    def test_the_key_of_the_plan_wins_over_one_computed_on_another_image(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as plan:
+            json.dump({"entries": [{"unit": "u", "arch": "a", "key": "planned"}]}, plan)
+            plan.flush()
+            self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, plan.name)["key"], "planned")
+            with self.assertRaises(SystemExit):
+                ci.key_of_plan({"unit": "v", "arch": "a", "key": "x"}, plan.name)
+        self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, "")["key"], "computed")
+
+
 class Install(unittest.TestCase):
     def test_components_are_read_from_the_install_scripts_below_a_directory(self):
         with tempfile.TemporaryDirectory() as build:

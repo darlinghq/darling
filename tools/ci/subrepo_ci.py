@@ -161,10 +161,21 @@ def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
+def key_of_plan(e, plan_path):
+    """The key the plan gave the unit: the job that builds it may run on another runner image than the
+    plan job did, and must name its result as the jobs that restore it expect."""
+    if plan_path and os.path.exists(plan_path):
+        for entry in json.load(open(plan_path))["entries"]:
+            if (entry["unit"], entry["arch"]) == (e["unit"], e["arch"]):
+                return dict(e, key=entry["key"])
+        sys.exit("%s %s is not in the plan" % (e["unit"], e["arch"]))
+    return e
+
+
 def cmd_build(a):
     cfg = load_units(a.units)
     u = cfg["units"][a.unit]
-    e = unit_key(cfg, a.unit, a.arch, env_id())
+    e = key_of_plan(unit_key(cfg, a.unit, a.arch, env_id()), a.plan)
     mode = u.get("mode", "install")
     if mode != "install":
         return build_tree_unit(a, cfg, u, e, mode)
@@ -482,6 +493,7 @@ def main():
     s.add_argument("--build", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--seconds", type=int, default=0)
+    s.add_argument("--plan", default="")
     s.set_defaults(fn=cmd_build)
     s = sub.add_parser("publish")
     s.add_argument("--unit", required=True)

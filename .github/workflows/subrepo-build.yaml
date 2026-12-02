@@ -108,7 +108,7 @@ jobs:
       run: |
         for u in $(echo "$UNITS" | jq -r '.[]'); do
           python3 tools/ci/subrepo_ci.py build --unit "$u" --arch "${{ inputs.arch }}" \
-            --build build --out out --seconds "$(( $(cat configure-seconds) + $(cat build-seconds) ))"
+            --build build --out out --plan plan/plan.json --seconds "$(( $(cat configure-seconds) + $(cat build-seconds) ))"
         done
 
     - name: Upload packed units
