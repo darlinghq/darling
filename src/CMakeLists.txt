@@ -456,12 +456,6 @@ endif()
 darling_add_unit(core external/libedit)
 darling_add_unit(core external/ncurses)
 
-foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)
-	# what libsystem_kernel publishes for CoreServices and prefsd
-	darling_export_unit(${_darling_unit} GLOBAL_PROPERTIES
-		DARLING_KERNEL_RELEASE DARLING_OS_PRODUCT_VERSION DARLING_OS_BUILD_VERSION)
-endforeach()
-
 #
 # end core components
 #
@@ -580,7 +574,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(external/libxml2)
 	# Foundation links and re-exports CoreAutoLayout (the Auto Layout classes, a cocotron framework), so it is built with
 	# Foundation even when the GUI components are not
-	add_subdirectory(external/cocotron/CoreAutoLayout)
+	darling_add_unit(gui-cluster external/cocotron/CoreAutoLayout)
 	add_subdirectory(external/foundation)
 	add_subdirectory(external/cfnetwork/src)
 	add_subdirectory(external/sqlite)
@@ -634,7 +628,7 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
-	add_subdirectory(external/cocotron)
+	darling_add_unit(gui-cluster external/cocotron)
 
 	# /System/Library/Fonts
 	add_subdirectory(fonts)
@@ -735,9 +729,9 @@ add_subdirectory(external/cctools)
 if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_gui_common")
 
-	add_subdirectory(external/SmartCardServices)
-	add_subdirectory(external/security)
-	add_subdirectory(external/SecurityTokend)
+	darling_add_unit(security external/SmartCardServices)
+	darling_add_unit(security external/security)
+	darling_add_unit(security external/SecurityTokend)
 endif()
 
 if (COMPONENT_cli)
@@ -750,7 +744,7 @@ endif()
 if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
-	add_subdirectory(external/metal)
+	darling_add_unit(gui-cluster external/metal)
 endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
@@ -761,3 +755,14 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 
 	add_subdirectory(external/WebKit/darling)
 endif()
+
+# The units' descriptions, once every directory has been added. What libsystem_kernel publishes (for CoreServices
+# and prefsd) is part of the description of the core unit.
+foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)
+	if (_darling_unit STREQUAL "core")
+		darling_export_unit(core GLOBAL_PROPERTIES
+			DARLING_KERNEL_RELEASE DARLING_OS_PRODUCT_VERSION DARLING_OS_BUILD_VERSION)
+	else ()
+		darling_export_unit(${_darling_unit})
+	endif ()
+endforeach()
