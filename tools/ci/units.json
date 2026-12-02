@@ -130,6 +130,14 @@
     "DSTools": {
       "dir": "src/external/DSTools"
     },
+    "OpenLDAP": {
+      "dir": "src/external/OpenLDAP",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "adv_cmds": {
       "dir": "src/external/adv_cmds",
       "extra_paths": [
@@ -138,6 +146,9 @@
     },
     "awk": {
       "dir": "src/external/awk"
+    },
+    "bash": {
+      "dir": "src/external/bash"
     },
     "basic_cmds": {
       "dir": "src/external/basic_cmds"
@@ -183,6 +194,9 @@
         "src/external/libcxx"
       ]
     },
+    "files": {
+      "dir": "src/external/files"
+    },
     "gnudiff": {
       "dir": "src/external/gnudiff"
     },
@@ -204,12 +218,50 @@
     "less": {
       "dir": "src/external/less"
     },
+    "libarchive": {
+      "dir": "src/external/libarchive/libarchive",
+      "path": "src/external/libarchive",
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/libiconv",
+        "src/external/liblzma"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "libauto": {
       "dir": "src/external/libauto",
       "extra_paths": [
         "src/external/libcxx",
         "src/external/libcxxabi"
       ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libcxx": {
+      "dir": "src/external/libcxx",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libcxxabi": {
+      "dir": "src/external/libcxxabi",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libdispatch": {
+      "dir": "src/external/libdispatch",
       "arches": [
         "x86_64",
         "arm64",
@@ -326,6 +378,14 @@
         "src/external/libcxx"
       ]
     },
+    "nghttp2": {
+      "dir": "src/external/nghttp2",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "openssl": {
       "dir": "src/external/openssl/src",
       "path": "src/external/openssl",
@@ -334,6 +394,9 @@
         "arm64",
         "i386"
       ]
+    },
+    "openssl_certificates": {
+      "dir": "src/external/openssl_certificates"
     },
     "patch_cmds": {
       "dir": "src/external/patch_cmds"
@@ -355,6 +418,9 @@
     "screen": {
       "dir": "src/external/screen"
     },
+    "shell_cmds": {
+      "dir": "src/external/shell_cmds"
+    },
     "tcsh": {
       "dir": "src/external/tcsh",
       "extra_paths": [
@@ -364,6 +430,12 @@
     },
     "text_cmds": {
       "dir": "src/external/text_cmds"
+    },
+    "top": {
+      "dir": "src/external/top",
+      "extra_paths": [
+        "src/external/libutil"
+      ]
     },
     "zip": {
       "dir": "src/external/zip"
