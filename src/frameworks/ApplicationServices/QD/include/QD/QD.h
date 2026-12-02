@@ -348,10 +348,13 @@ struct Cursor {
 	Point hotSpot;
 };
 #pragma pack(pop)
+/* Sources that include the X11 headers define QD_NO_CURSOR_TYPEDEF: X11 has a Cursor of its own. */
+#ifndef QD_NO_CURSOR_TYPEDEF
 typedef struct Cursor Cursor;
-typedef Cursor *CursPtr;
+#endif
+typedef struct Cursor *CursPtr;
 typedef CursPtr *CursHandle;
-void SetCursor(const Cursor *crsr);
+void SetCursor(const struct Cursor *crsr);
 CursHandle GetCursor(short cursorID);
 
 /* Graphics devices: the screens and the device of an offscreen world */
