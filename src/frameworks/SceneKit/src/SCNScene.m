@@ -19,6 +19,9 @@
 
 #import <SceneKit/SCNScene.h>
 #import <SceneKit/SCNNode.h>
+#import <SceneKit/SCNSceneSource.h>
+#import <SceneKit/SceneKit.h>
+#import "SCNSceneArchive.h"
 #import <darling-stub-forwarding.h>
 
 @implementation SCNScene
@@ -43,19 +46,57 @@
 
 + (instancetype)sceneNamed:(NSString *)name
 {
+    return [self sceneNamed:name inDirectory:nil options:nil];
+}
+
++ (instancetype)sceneNamed:(NSString *)name inDirectory:(NSString *)directory options:(NSDictionary *)options
+{
     if (![name isKindOfClass:[NSString class]] || [name length] == 0)
         return nil;
 
-    NSString *path = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:name];
+    NSString *base = [[NSBundle mainBundle] resourcePath];
+    if ([directory length])
+        base = [base stringByAppendingPathComponent:directory];
+    NSString *path = [base stringByAppendingPathComponent:name];
     BOOL isDirectory = NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory)
-        return nil;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory) {
+        // A name without an extension refers to the .scn file of that name.
+        path = [path stringByAppendingPathExtension:@"scn"];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory)
+            return nil;
+    }
 
-    // SceneKit archives contain an entire scene graph. Until SCNScene and its
-    // node types implement keyed decoding, returning an empty scene would make
-    // callers believe the file loaded successfully.
-    NSLog(@"SCNScene: cannot decode scene archive %@", path);
-    return nil;
+    NSError *error = nil;
+    SCNScene *scene = [self sceneWithURL:[NSURL fileURLWithPath:path] options:options error:&error];
+    if (!scene)
+        NSLog(@"SCNScene: cannot load the scene named %@: %@", name, [error localizedDescription]);
+    return scene;
+}
+
++ (instancetype)sceneWithURL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error
+{
+    if (![url isKindOfClass:[NSURL class]] || ![url isFileURL]) {
+        if (error) {
+            *error = [NSError errorWithDomain:SCNErrorDomain
+                                         code:SCNSceneSourceStatusError
+                                     userInfo:[NSDictionary dictionaryWithObject:@"only file URLs can be loaded"
+                                                                          forKey:NSLocalizedDescriptionKey]];
+        }
+        return nil;
+    }
+    NSError *readError = nil;
+    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&readError];
+    if (!data) {
+        if (error) {
+            *error = [NSError errorWithDomain:SCNErrorDomain
+                                         code:SCNSceneSourceStatusError
+                                     userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+                                         @"the scene file cannot be read", NSLocalizedDescriptionKey,
+                                         readError, NSUnderlyingErrorKey, nil]];
+        }
+        return nil;
+    }
+    return [SCNSceneArchive sceneFromArchiveData:data error:error];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
