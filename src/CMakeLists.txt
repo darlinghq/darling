@@ -755,8 +755,8 @@ endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
 # built by WebKit's own build (see external/WebKit/darling/CMakeLists.txt)
-# (a 64-bit build)
-if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES))
+# (JavaScriptCore has an i386 slice, WebKit does not: a build without a 64-bit slice skips WebKit only)
+if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES OR NOT COMPONENT_webkit))
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	add_subdirectory(external/WebKit/darling)

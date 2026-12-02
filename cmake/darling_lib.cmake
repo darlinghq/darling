@@ -103,7 +103,35 @@ FUNCTION(make_fat)
 	foreach(tgt ${ARGV})
 		add_dependencies(${tgt} lipo)
 	endforeach(tgt)
+	darling_note_fat_targets(${ARGV})
 ENDFUNCTION(make_fat)
+
+# The executables that make_fat() gives every enabled slice, 32-bit ones included, unlike the executables of
+# add_darling_executable(), which have the 64-bit slices only when there are any. A build of one slice (the units
+# of the CI) has all of them as that slice's executables and has to tell the two kinds apart: their file names
+# are written to fat-executables.txt in the build directory.
+function(darling_note_fat_targets)
+	set_property(GLOBAL APPEND PROPERTY DARLING_FAT_TARGETS ${ARGN})
+	get_property(deferred GLOBAL PROPERTY DARLING_FAT_TARGETS_DEFERRED)
+	if (NOT deferred AND NOT CMAKE_VERSION VERSION_LESS 3.19)
+		set_property(GLOBAL PROPERTY DARLING_FAT_TARGETS_DEFERRED TRUE)
+		cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL darling_write_fat_targets)
+	endif ()
+endfunction()
+
+function(darling_write_fat_targets)
+	get_property(targets GLOBAL PROPERTY DARLING_FAT_TARGETS)
+	set(content "")
+	foreach (t IN LISTS targets)
+		if (TARGET ${t})
+			get_target_property(type ${t} TYPE)
+			if (type STREQUAL "EXECUTABLE")
+				string(APPEND content "$<TARGET_FILE_NAME:${t}>\n")
+			endif ()
+		endif ()
+	endforeach ()
+	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/fat-executables.txt" CONTENT "${content}")
+endfunction()
 
 # add_circular(name ...)
 #
