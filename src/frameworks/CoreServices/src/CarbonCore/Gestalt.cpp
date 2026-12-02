@@ -195,7 +195,7 @@ OSErr Gestalt(OSType type, SInt32* value)
 	case gestaltOpenTptVersions:
 		// The Open Transport version as a NumVersion: 1.3, final release. Gestalt.h only says the selector exists
 		// from Open Transport 1.1 and that the response is a NumVersion; programs compare it with a minimum
-		// (1.1.1). The value is an inference (tier 4, needs maintainer approval): it is above every minimum such
+		// (1.1.1). The value is an inference (tier 4, approved by the maintainer): it is above every minimum such
 		// programs ask for.
 		// Test: tests/src/gestalt_standard_selectors.c
 		*value = 0x01308000;
