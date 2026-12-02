@@ -19,6 +19,7 @@
 
 #include <CarbonCore/Aliases.h>
 #include <CarbonCore/Components.h>
+#include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Debugging.h>
 #include <CarbonCore/Files.h>
@@ -38,6 +39,7 @@
 #include <CarbonCore/TextEncodingConverter.h>
 #include <CarbonCore/TextUtils.h>
 #include <CarbonCore/NumberFormatting.h>
+#include <CarbonCore/OSUtils.h>
 #include <CarbonCore/Timer.h>
 #include <CarbonCore/ToolUtils.h>
 #include <CarbonCore/UnicodeUtilities.h>

@@ -18,6 +18,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CarbonCore/DateTimeUtils.h>
+#include <sys/time.h>
+#include <errno.h>
 #include <climits>
 #include <ctime>
 
@@ -105,3 +107,130 @@ void GetDateTime(unsigned long* secs)
 	
 	*secs = t + 2082844800l;
 }
+
+#if !__LP64__
+// The UTC calls of the 32-bit interfaces. A UTCDateTime is the seconds since 1 January 1904 (high and low
+// part) and a fraction of a second in 1/65536; the local time is UTC plus the zone's offset at that moment.
+static uint64_t utcToSeconds(const UTCDateTime* t)
+{
+	return ((uint64_t) t->highSeconds << 32) | t->lowSeconds;
+}
+
+static void secondsToUTC(uint64_t seconds, uint16_t fraction, UTCDateTime* t)
+{
+	t->highSeconds = (uint16_t) (seconds >> 32);
+	t->lowSeconds = (uint32_t) seconds;
+	t->fraction = fraction;
+}
+
+static bool utcSecondsToLocal(uint64_t utcSeconds, uint64_t* localSeconds)
+{
+	time_t unixTime = (time_t) ((int64_t) utcSeconds - UNIX_OFFSET);
+	struct tm tmv;
+	if (!localtime_r(&unixTime, &tmv))
+		return false;
+	*localSeconds = (uint64_t) ((int64_t) utcSeconds + tmv.tm_gmtoff);
+	return true;
+}
+
+// The wall clock reading is taken apart as if it were UTC and read again as local time
+static bool localSecondsToUTC(uint64_t localSeconds, uint64_t* utcSeconds)
+{
+	time_t wall = (time_t) ((int64_t) localSeconds - UNIX_OFFSET);
+	struct tm tmv;
+	if (!gmtime_r(&wall, &tmv))
+		return false;
+	tmv.tm_isdst = -1;
+	time_t real = mktime(&tmv);
+	if (real == (time_t) -1)
+		return false;
+	*utcSeconds = (uint64_t) ((int64_t) real + UNIX_OFFSET);
+	return true;
+}
+
+OSStatus ConvertUTCToLocalTime(UInt32 utcSeconds, UInt32* localSeconds)
+{
+	uint64_t local;
+	if (!localSeconds)
+		return paramErr;
+	if (!utcSecondsToLocal(utcSeconds, &local))
+		return paramErr;
+	*localSeconds = (UInt32) local;
+	return noErr;
+}
+
+OSStatus ConvertLocalTimeToUTC(UInt32 localSeconds, UInt32* utcSeconds)
+{
+	uint64_t utc;
+	if (!utcSeconds)
+		return paramErr;
+	if (!localSecondsToUTC(localSeconds, &utc))
+		return paramErr;
+	*utcSeconds = (UInt32) utc;
+	return noErr;
+}
+
+OSStatus ConvertUTCToLocalDateTime(const UTCDateTime* utcDateTime, LocalDateTime* localDateTime)
+{
+	uint64_t local;
+	if (!utcDateTime || !localDateTime)
+		return paramErr;
+	if (!utcSecondsToLocal(utcToSeconds(utcDateTime), &local))
+		return paramErr;
+	secondsToUTC(local, utcDateTime->fraction, localDateTime);
+	return noErr;
+}
+
+OSStatus ConvertLocalToUTCDateTime(const LocalDateTime* localDateTime, UTCDateTime* utcDateTime)
+{
+	uint64_t utc;
+	if (!localDateTime || !utcDateTime)
+		return paramErr;
+	if (!localSecondsToUTC(utcToSeconds(localDateTime), &utc))
+		return paramErr;
+	secondsToUTC(utc, localDateTime->fraction, utcDateTime);
+	return noErr;
+}
+
+OSStatus GetUTCDateTime(UTCDateTime* utcDateTime, OptionBits options)
+{
+	struct timeval tv;
+	if (!utcDateTime)
+		return paramErr;
+	if (gettimeofday(&tv, nullptr) != 0)
+		return paramErr;
+	secondsToUTC((uint64_t) tv.tv_sec + UNIX_OFFSET, (uint16_t) ((uint64_t) tv.tv_usec * 65536 / 1000000), utcDateTime);
+	return noErr;
+}
+
+OSStatus GetLocalDateTime(LocalDateTime* localDateTime, OptionBits options)
+{
+	UTCDateTime utc;
+	OSStatus err = GetUTCDateTime(&utc, options);
+	if (err != noErr)
+		return err;
+	return ConvertUTCToLocalDateTime(&utc, localDateTime);
+}
+
+// Setting the clock needs the privilege the system asks for; without it the error is permErr.
+OSStatus SetUTCDateTime(const UTCDateTime* utcDateTime, OptionBits options)
+{
+	struct timeval tv;
+	if (!utcDateTime)
+		return paramErr;
+	tv.tv_sec = (time_t) ((int64_t) utcToSeconds(utcDateTime) - UNIX_OFFSET);
+	tv.tv_usec = (suseconds_t) ((uint64_t) utcDateTime->fraction * 1000000 / 65536);
+	if (settimeofday(&tv, nullptr) != 0)
+		return errno == EPERM ? permErr : paramErr;
+	return noErr;
+}
+
+OSStatus SetLocalDateTime(const LocalDateTime* localDateTime, OptionBits options)
+{
+	UTCDateTime utc;
+	OSStatus err = ConvertLocalToUTCDateTime(localDateTime, &utc);
+	if (err != noErr)
+		return err;
+	return SetUTCDateTime(&utc, options);
+}
+#endif
