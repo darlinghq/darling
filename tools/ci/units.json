@@ -127,11 +127,54 @@
         "*/csu/*start.S.o"
       ]
     },
+    "BerkeleyDB": {
+      "dir": "src/external/BerkeleyDB",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "DSTools": {
       "dir": "src/external/DSTools"
     },
+    "Heimdal": {
+      "dir": "src/external/Heimdal",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "MITKerberosShim": {
+      "dir": "src/external/MITKerberosShim",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/Heimdal"
+      ]
+    },
     "OpenLDAP": {
       "dir": "src/external/OpenLDAP",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "SecurityTokend": {
+      "dir": "src/external/SecurityTokend",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "SmartCardServices": {
+      "dir": "src/external/SmartCardServices",
       "arches": [
         "x86_64",
         "arm64",
@@ -142,6 +185,20 @@
       "dir": "src/external/adv_cmds",
       "extra_paths": [
         "src/external/libcxx"
+      ]
+    },
+    "apr": {
+      "dir": "src/external/apr",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/OpenLDAP",
+        "src/external/expat",
+        "src/external/libiconv",
+        "src/external/sqlite"
       ]
     },
     "awk": {
@@ -155,6 +212,19 @@
     },
     "bc": {
       "dir": "src/external/bc"
+    },
+    "bind9": {
+      "dir": "src/external/bind9",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/MITKerberosShim",
+        "src/external/libxml2",
+        "src/external/Heimdal"
+      ]
     },
     "bomutils": {
       "dir": "src/external/bomutils"
@@ -175,6 +245,22 @@
     },
     "doc_cmds": {
       "dir": "src/external/doc_cmds"
+    },
+    "energytrace": {
+      "dir": "src/external/energytrace",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "expat": {
+      "dir": "src/external/expat",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
     },
     "file": {
       "dir": "src/external/file/file",
@@ -348,6 +434,25 @@
         "i386"
       ]
     },
+    "libxml2": {
+      "dir": "src/external/libxml2",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libxslt": {
+      "dir": "src/external/libxslt",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/libxml2"
+      ]
+    },
     "lsof": {
       "dir": "src/external/lsof"
     },
@@ -386,6 +491,14 @@
         "i386"
       ]
     },
+    "openpam": {
+      "dir": "src/external/openpam",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "openssl": {
       "dir": "src/external/openssl/src",
       "path": "src/external/openssl",
@@ -397,6 +510,18 @@
     },
     "openssl_certificates": {
       "dir": "src/external/openssl_certificates"
+    },
+    "passwordserver_sasl": {
+      "dir": "src/external/passwordserver_sasl",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/Heimdal",
+        "src/external/MITKerberosShim"
+      ]
     },
     "patch_cmds": {
       "dir": "src/external/patch_cmds"
@@ -421,6 +546,14 @@
     "shell_cmds": {
       "dir": "src/external/shell_cmds"
     },
+    "sqlite": {
+      "dir": "src/external/sqlite",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "tcsh": {
       "dir": "src/external/tcsh",
       "extra_paths": [
@@ -435,6 +568,18 @@
       "dir": "src/external/top",
       "extra_paths": [
         "src/external/libutil"
+      ]
+    },
+    "xar": {
+      "dir": "src/external/xar",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/libxml2"
       ]
     },
     "zip": {
