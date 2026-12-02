@@ -1723,7 +1723,7 @@ static void populateWindowMenu(MenuRef menu)
 
 // The character a virtual key produces without Command in the current ASCII-capable layout, with and
 // without Shift: 0 when it produces none
-static UniChar characterOfKey(UInt32 keyCode, bool shift)
+UniChar _HICharacterOfKey(UInt32 keyCode, bool shift)
 {
 	UniChar result = 0;
 	TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
@@ -1938,8 +1938,8 @@ static bool makeKeyQuery(EventRef inEvent, struct KeyEquivalentQuery* outQuery)
 		query.characters[0] = macChar;
 	else
 	{
-		query.characters[0] = characterOfKey(query.keyCode, false);
-		query.characters[1] = characterOfKey(query.keyCode, true);
+		query.characters[0] = _HICharacterOfKey(query.keyCode, false);
+		query.characters[1] = _HICharacterOfKey(query.keyCode, true);
 	}
 	*outQuery = query;
 	return true;

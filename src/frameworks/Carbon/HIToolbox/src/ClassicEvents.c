@@ -403,8 +403,12 @@ OSErr AEProcessAppleEvent(const EventRecord* theEventRecord)
 {
 	if (theEventRecord == NULL)
 		return paramErr;
+	// QUIRK: an event record that is not a high-level event, like one whose Apple event was processed already or
+	// never was, is noOutstandingHLE (not errAENotAppleEvent). Not documented. Evidence: black-box observation on
+	// Mojave 10.14.4 i386 (tier 2: a second call for the same record, a mouse-down record and a made-up
+	// high-level record all gave -608). Test: test_apple_events in tests/src/classic_event_manager.c
 	if (theEventRecord->what != kHighLevelEvent)
-		return errAENotAppleEvent;
+		return noOutstandingHLE;
 
 	AEEventID eventID;
 
@@ -449,10 +453,22 @@ OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
 	Point where = globalMouse();
 	UInt16 modifiers = currentModifiers();
 
-	if (eventNum != mouseDown && eventNum != mouseUp && eventNum != keyDown && eventNum != keyUp && eventNum != autoKey && eventNum != diskEvt)
-		return evtNotEnb;
-	if (!(maskOfKind(eventNum) & g_systemEventMask))
-		return evtNotEnb;
+	// QUIRK: only the mouse and key events can be posted (any other kind, autoKey and diskEvt included, is
+	// paramErr), the system event mask does not stop a post, and the message is made again: that of a mouse event
+	// is 0, that of a key event keeps the key code (bits 8-15) and gets the character the key produces on the
+	// keyboard layout (0x10 for a key that produces none). Not documented. Evidence: black-box observation on
+	// Mojave 10.14.4 i386 (tier 2: posts of every kind with the mask cleared and set, and of key messages
+	// 0x614D, 0x7800, 0x0041 and 0x2000). Test: test_posted_events in tests/src/classic_event_manager.c
+	if (eventNum != mouseDown && eventNum != mouseUp && eventNum != keyDown && eventNum != keyUp)
+		return paramErr;
+	if (eventNum == mouseDown || eventNum == mouseUp)
+		eventMsg = 0;
+	else
+	{
+		UniChar character = _HICharacterOfKey((eventMsg >> 8) & 0xFF, false);
+
+		eventMsg = (eventMsg & 0xFF00) | (character > 0 && character < 0x80 ? character : 0x10);
+	}
 	enable();
 	if (CreateEvent(NULL, kHIEventClassClassic, eventNum, 0, kEventAttributeNone, &event) != noErr)
 		return memFullErr;

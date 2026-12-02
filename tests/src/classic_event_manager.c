@@ -18,10 +18,9 @@ static void test_posted_events(void)
 	EventRecord record;
 
 	FlushEvents(everyEvent, 0);
-	// The program became the front application: its resume event is not of interest here
-	while (GetNextEvent(osMask | activMask | updateMask, &record))
+	// The program became the front application: its resume event and the like are not of interest here
+	while (GetNextEvent(everyEvent, &record))
 		;
-	SetEventMask(everyEvent);
 	// Nothing is waiting: a null event, with the time, the mouse and the modifiers filled in
 	memset(&record, 0xFF, sizeof(record));
 	CHECK(!WaitNextEvent(everyEvent, &record, 0, NULL));
@@ -30,46 +29,49 @@ static void test_posted_events(void)
 	CHECK(!GetNextEvent(everyEvent, &record) && record.what == nullEvent);
 	CHECK(!EventAvail(everyEvent, &record) && record.what == nullEvent);
 
-	// An event that was posted comes back the way it was posted: the message is the program's, the mouse and
-	// the modifiers are those of the moment of the post
-	CHECK(PostEvent(keyDown, 0x0000614D) == noErr);
-	CHECK(PostEvent(keyUp, 0x0000614D) == noErr);
-	CHECK(PostEvent(autoKey, 0x00000042) == noErr);
-	CHECK(PostEvent(mouseDown, 0) == noErr);
+	// QUIRK (see PostEvent): the key code of the message of a key event is the program's, the character is the
+	// one of the key on the keyboard layout; the message of a mouse event is 0
+	CHECK(PostEvent(keyDown, 0x00006100) == noErr);
+	CHECK(PostEvent(keyUp, 0x00006100) == noErr);
+	CHECK(PostEvent(mouseDown, 0x12345) == noErr);
+	CHECK(PostEvent(mouseUp, 0) == noErr);
 
 	// EventAvail() does not take the event
-	CHECK(EventAvail(keyDownMask, &record) && record.what == keyDown && record.message == 0x614D);
+	CHECK(EventAvail(keyDownMask, &record) && record.what == keyDown && (record.message & keyCodeMask) == 0x6100 && (record.message & charCodeMask) != 0);
 	CHECK(EventAvail(keyDownMask, &record) && record.what == keyDown);
 	CHECK(EventAvail(everyEvent, &record) && record.what == keyDown);
 
 	// The mask picks the kinds; the others stay in the queue, in order
-	CHECK(WaitNextEvent(autoKeyMask, &record, 0, NULL) && record.what == autoKey && record.message == 0x42);
-	CHECK(!WaitNextEvent(autoKeyMask, &record, 0, NULL) && record.what == nullEvent);
-	CHECK(GetNextEvent(everyEvent, &record) && record.what == keyDown && record.message == 0x614D);
-	CHECK(GetNextEvent(keyUpMask | mDownMask, &record) && record.what == keyUp);
-	CHECK(GetNextEvent(keyUpMask | mDownMask, &record) && record.what == mouseDown);
+	CHECK(WaitNextEvent(mDownMask, &record, 0, NULL) && record.what == mouseDown && record.message == 0);
+	CHECK(!WaitNextEvent(mDownMask, &record, 0, NULL) && record.what == nullEvent);
+	CHECK(GetNextEvent(everyEvent, &record) && record.what == keyDown && (record.message & keyCodeMask) == 0x6100);
+	CHECK(GetNextEvent(keyUpMask | mUpMask, &record) && record.what == keyUp);
+	CHECK(GetNextEvent(keyUpMask | mUpMask, &record) && record.what == mouseUp);
 	CHECK(!GetNextEvent(everyEvent, &record));
 
 	// FlushEvents() removes the kinds of the first mask, up to an event of the second one
-	PostEvent(keyDown, 1);
-	PostEvent(mouseDown, 2);
-	PostEvent(keyDown, 3);
+	PostEvent(keyDown, 0x0100);
+	PostEvent(mouseDown, 0);
+	PostEvent(keyDown, 0x0200);
 	FlushEvents(keyDownMask, mDownMask);
-	CHECK(GetNextEvent(everyEvent, &record) && record.what == mouseDown && record.message == 2);
-	CHECK(GetNextEvent(everyEvent, &record) && record.what == keyDown && record.message == 3);
-	PostEvent(keyDown, 4);
-	PostEvent(mouseDown, 5);
+	CHECK(GetNextEvent(everyEvent, &record) && record.what == mouseDown);
+	CHECK(GetNextEvent(everyEvent, &record) && record.what == keyDown && (record.message & keyCodeMask) == 0x0200);
+	PostEvent(keyDown, 0x0300);
+	PostEvent(mouseDown, 0);
 	FlushEvents(everyEvent, 0);
 	CHECK(!GetNextEvent(everyEvent, &record));
 
-	// Only the kinds of the system event mask can be posted
-	CHECK(PostEvent(updateEvt, 0) == evtNotEnb);
-	CHECK(PostEvent(osEvt, 0) == evtNotEnb);
+	// QUIRK (see PostEvent): only the mouse and key events can be posted, the others are paramErr
+	CHECK(PostEvent(updateEvt, 0) == paramErr);
+	CHECK(PostEvent(osEvt, 0) == paramErr);
+	CHECK(PostEvent(autoKey, 0) == paramErr);
+	CHECK(PostEvent(diskEvt, 0) == paramErr);
+	CHECK(PostEvent(nullEvent, 0) == paramErr);
+	// ... and the system event mask does not stop a post
 	SetEventMask(everyEvent & ~keyDownMask);
-	CHECK(PostEvent(keyDown, 7) == evtNotEnb);
-	CHECK(PostEvent(mouseUp, 7) == noErr);
+	CHECK(PostEvent(keyDown, 0x0700) == noErr);
 	SetEventMask(everyEvent);
-	CHECK(PostEvent(keyDown, 7) == noErr);
+	CHECK(GetNextEvent(keyDownMask, &record) && record.what == keyDown);
 	FlushEvents(everyEvent, 0);
 }
 
@@ -84,7 +86,7 @@ static void test_sleep(void)
 	CHECK(after - before >= 28 && after - before < 90);
 
 	// An event that comes in the meantime ends the sleep
-	PostEvent(keyDown, 9);
+	PostEvent(keyDown, 0x0900);
 	before = TickCount();
 	CHECK(WaitNextEvent(everyEvent, &record, 120, NULL) && record.what == keyDown);
 	CHECK(TickCount() - before < 30);
@@ -141,59 +143,62 @@ static OSStatus sendToSelf(AEEventClass cls, AEEventID id, SInt32 value)
 
 int AEIdleUPP_check(void);
 
+static OSErr g_openResult;
+
+static OSErr openHandler(const AppleEvent* event, AppleEvent* reply, SRefCon refcon)
+{
+	g_handled++;
+	return g_openResult;
+}
+
 static void test_apple_events(void)
 {
-	EventRecord record;
+	EventRecord record, again;
 	AEEventID id = 'tsti';
+	AEEventID openID = kAEOpenApplication;
 
 	CHECK(AEInstallEventHandler('tstc', id, appleEventHandler, 0, false) == noErr);
+	CHECK(AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, openHandler, 0, false) == noErr);
 
-	// An Apple event a program sends to itself without waiting for the answer comes as a high-level event:
-	// the event class is the message and the ID the `where` field, and it is not dispatched until the program
-	// calls AEProcessAppleEvent()
+	// QUIRK (see AESendMessage): an Apple event a program sends to itself is dispatched during the send, also
+	// when it does not wait for the reply; it is not a high-level event
 	g_handled = 0;
 	CHECK(sendToSelf('tstc', id, 1) == noErr);
-	CHECK(!WaitNextEvent(everyEvent & ~highLevelEventMask, &record, 0, NULL));
-	CHECK(g_handled == 0);
-	CHECK(EventAvail(highLevelEventMask, &record) && record.what == kHighLevelEvent);
-	CHECK(record.message == 'tstc' && memcmp(&record.where, &id, sizeof(id)) == 0);
-	CHECK(g_handled == 0);
-	CHECK(WaitNextEvent(highLevelEventMask, &record, 60, NULL) && record.what == kHighLevelEvent);
-	CHECK(record.message == 'tstc' && memcmp(&record.where, &id, sizeof(id)) == 0);
-	CHECK(g_handled == 0);
-	CHECK(AEProcessAppleEvent(&record) == noErr);
 	CHECK(g_handled == 1 && g_handledClass == 'tstc' && g_handledID == id);
+	CHECK(!EventAvail(highLevelEventMask, &record) || record.message != 'tstc');
+
+	// What another process sends comes as a high-level event: the class is the message and the ID the `where`
+	// field. The system sends the open application event to a program that starts. It is not dispatched until the
+	// program calls AEProcessAppleEvent().
+	g_handled = 0;
+	g_openResult = errAEWrongDataType;
+	CHECK(EventAvail(highLevelEventMask, &record) || WaitNextEvent(highLevelEventMask, &again, 240, NULL) || EventAvail(highLevelEventMask, &record));
+	CHECK(EventAvail(highLevelEventMask, &record) && record.what == kHighLevelEvent);
+	CHECK(record.message == kCoreEventClass && memcmp(&record.where, &openID, sizeof(openID)) == 0);
+	CHECK(g_handled == 0);
+	CHECK(!WaitNextEvent(everyEvent & ~highLevelEventMask, &again, 0, NULL) || again.what != kHighLevelEvent);
+	CHECK(WaitNextEvent(highLevelEventMask, &record, 60, NULL) && record.what == kHighLevelEvent);
+	CHECK(record.message == kCoreEventClass && memcmp(&record.where, &openID, sizeof(openID)) == 0);
+	CHECK(g_handled == 0);
+	CHECK(!EventAvail(highLevelEventMask, &again));
 
 	// The error of the handler is the result, and the event is processed once
-	CHECK(sendToSelf('tstc', id, 42) == noErr);
-	CHECK(WaitNextEvent(highLevelEventMask, &record, 60, NULL));
 	CHECK(AEProcessAppleEvent(&record) == errAEWrongDataType);
-	CHECK(AEProcessAppleEvent(&record) == errAEEventNotHandled);
-	CHECK(g_handled == 2);
-
-	// An event with no handler comes back as not handled
-	CHECK(sendToSelf('tstc', 'none', 1) == noErr);
-	CHECK(WaitNextEvent(highLevelEventMask, &record, 60, NULL));
-	CHECK(AEProcessAppleEvent(&record) == errAEEventNotHandled);
-
-	// Events come in the order they were sent
-	CHECK(sendToSelf('tstc', id, 1) == noErr);
-	CHECK(sendToSelf('tstc', 'none', 1) == noErr);
-	CHECK(WaitNextEvent(highLevelEventMask, &record, 60, NULL) && memcmp(&record.where, &id, sizeof(id)) == 0);
-	AEEventID second = 'none';
-	EventRecord next;
-	CHECK(WaitNextEvent(highLevelEventMask, &next, 60, NULL) && memcmp(&next.where, &second, sizeof(second)) == 0);
-	CHECK(AEProcessAppleEvent(&next) == errAEEventNotHandled);
-	CHECK(AEProcessAppleEvent(&record) == noErr);
-
-	// What is not a high-level event is not an Apple event
-	memset(&record, 0, sizeof(record));
-	record.what = mouseDown;
-	CHECK(AEProcessAppleEvent(&record) == errAENotAppleEvent);
-	CHECK(AEProcessAppleEvent(NULL) == paramErr);
+	CHECK(g_handled == 1);
+	// QUIRK (see AEProcessAppleEvent): without an event waiting, also for a record that is not a high-level
+	// event, noOutstandingHLE is the result
+	CHECK(AEProcessAppleEvent(&record) == noOutstandingHLE);
+	memset(&again, 0, sizeof(again));
+	again.what = mouseDown;
+	CHECK(AEProcessAppleEvent(&again) == noOutstandingHLE);
+	again.what = kHighLevelEvent;
+	again.message = 'zzzz';
+	CHECK(AEProcessAppleEvent(&again) == noOutstandingHLE);
+	CHECK(g_handled == 1);
 
 	CHECK(AEIdleUPP_check());
 	AERemoveEventHandler('tstc', id, appleEventHandler, false);
+	AERemoveEventHandler(kCoreEventClass, kAEOpenApplication, openHandler, false);
 }
 
 static Boolean idleProc(EventRecord* e, SInt32* sleep, void* mouse) { return *sleep == 7; }
@@ -214,10 +219,11 @@ int AEIdleUPP_check(void)
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
+	// First: the open application event is waiting for the program
+	test_apple_events();
 	test_posted_events();
 	test_sleep();
 	test_mouse();
-	test_apple_events();
 	if (g_failures == 0)
 		printf("PASS\n");
 	return g_failures != 0;
