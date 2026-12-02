@@ -32,6 +32,8 @@ static void rec_align(void) { if (g_rec.port && !g_rec.failed && (GetHandleSize(
 
 static Boolean recording(struct QDPort *p) { return g_rec.port && p && (CGrafPtr) p == g_rec.port; }
 
+Boolean IsPortPictureBeingDefined(CGrafPtr port) { return QDPortIsLive(PORT_FROM(port)) && recording(PORT_FROM(port)); }
+
 void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c)
 {
 	if (!recording(p) || !c) return;

@@ -247,3 +247,119 @@ long GetScriptManagerVariable(short selector)
 		default: return 0;
 	}
 }
+
+#if !__LP64__
+// The lead and trail bytes of the double byte scripts. The Roman script and every other script have
+// single byte characters.
+static bool isLeadByte(ScriptCode script, unsigned char b)
+{
+	switch (script)
+	{
+		case smJapanese:
+			return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC);
+		case smTradChinese:
+			return b >= 0xA1 && b <= 0xFC;
+		case smKorean:
+			return b >= 0xA1 && b <= 0xFE;
+		case smSimpChinese:
+			return b >= 0xA1 && b <= 0xFC;
+		default:
+			return false;
+	}
+}
+
+static bool isTrailByte(ScriptCode script, unsigned char b)
+{
+	switch (script)
+	{
+		case smJapanese:
+			return (b >= 0x40 && b <= 0x7E) || (b >= 0x80 && b <= 0xFC);
+		case smTradChinese:
+			return (b >= 0x40 && b <= 0x7E) || (b >= 0xA1 && b <= 0xFE);
+		case smKorean:
+			return b >= 0xA1 && b <= 0xFE;
+		case smSimpChinese:
+			return b >= 0xA1 && b <= 0xFE;
+		default:
+			return false;
+	}
+}
+
+// The kind of byte at textOffset: smSingleByte, smFirstByte or smLastByte of a two byte character. The
+// text is read from its start, as the lead byte of a character is only known from the bytes before it.
+// QUIRK: the lead byte ranges are those observed: Japanese 0x81-0x9F and 0xE0-0xFC, traditional and
+// simplified Chinese 0xA1-0xFC, Korean 0xA1-0xFE. Not documented. Evidence: black-box observation on
+// macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-script-probe.c.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_character_byte_type_ranges)
+short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
+{
+	if (!textBuf || textOffset < 0)
+		return smSingleByte;
+	const unsigned char* text = (const unsigned char*) textBuf;
+	short pos = 0;
+	while (pos <= textOffset)
+	{
+		if (isLeadByte(script, text[pos]) && isTrailByte(script, text[pos + 1]))
+		{
+			if (textOffset == pos)
+				return smFirstByte;
+			if (textOffset == pos + 1)
+				return smLastByte;
+			pos += 2;
+		}
+		else
+		{
+			if (textOffset == pos)
+				return smSingleByte;
+			pos++;
+		}
+	}
+	return smSingleByte;
+}
+
+// QUIRK: every font belongs to the Roman script (0), whatever the font number. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), font numbers 0-29, -1 and 20000.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_font_to_script_is_roman)
+short FontToScript(short fontNumber)
+{
+	return smRoman;
+}
+
+// The direction of the system script: 0 for left to right, -1 for right to left.
+short GetSysDirection(void)
+{
+	short direction = 0;
+	CFArrayRef languages = CFLocaleCopyPreferredLanguages();
+	if (languages && CFArrayGetCount(languages) > 0)
+	{
+		CFStringRef language = (CFStringRef) CFArrayGetValueAtIndex(languages, 0);
+		CFLocaleLanguageDirection dir = CFLocaleGetLanguageCharacterDirection(language);
+		if (dir == kCFLocaleLanguageDirectionRightToLeft)
+			direction = -1;
+	}
+	if (languages)
+		CFRelease(languages);
+	return direction;
+}
+
+// QUIRK: for the Roman script (and the system script, -1) the variables that exist are the version
+// (selector 0, 0x1000), 4 (255), 12 (1024), 14 (3) and 22 (263); the other selectors give 0, and so
+// does every script that is not installed (only the Roman script is). Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2), script 0, selectors 0-39,
+// vd-upstream/mac-probes/rl1202-script-probe.c.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_script_variables_roman)
+long GetScriptVariable(short script, short selector)
+{
+	if (script != smRoman && script != smSystemScript)
+		return 0;
+	switch (selector)
+	{
+		case 0: return 0x1000;
+		case 4: return 255;
+		case 12: return 1024;
+		case 14: return 3;
+		case 22: return 263;
+		default: return 0;
+	}
+}
+#endif

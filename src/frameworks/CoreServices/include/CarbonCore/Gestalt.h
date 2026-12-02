@@ -35,6 +35,10 @@ extern "C" {
 #endif
 
 OSErr Gestalt(OSType selector, SInt32* response);
+OSErr NewGestaltValue(OSType selector, SInt32 newValue);
+OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue);
+OSErr SetGestaltValue(OSType selector, SInt32 newValue);
+OSErr DeleteGestaltValue(OSType selector);
 
 #ifdef __cplusplus
 }
