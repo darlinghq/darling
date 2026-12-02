@@ -196,7 +196,7 @@ int main(void)
 	CHECK(OTAcquireLock(&lock) == true);
 	CHECK(OTCanMakeSyncCall() && !OTIsAtInterruptLevel());
 	UInt32 secs = OTGetClockTimeInSecs();
-	CHECK(secs > 0 && secs < 100u * 365 * 86400);
+	CHECK(secs < 3600); // seconds since Open Transport was initialized
 
 	// UPPs
 	OTProcessUPP upp = NewOTProcessUPP(taskProc);

@@ -116,10 +116,14 @@ UInt32 OTElapsedMicroseconds(OTTimeStamp* startTime)
 	return saturate((uptimeNanos() - stampValue(startTime)) / 1000ull);
 }
 
-// seconds since system start
+static uint64_t gInitNanos;
+
+void OTRecordInitTime(void) { gInitNanos = uptimeNanos(); }
+
+// seconds since Open Transport was initialized (Universal Interfaces 3.4.1, OpenTransport.h)
 UInt32 OTGetClockTimeInSecs(void)
 {
-	return (UInt32) (uptimeNanos() / 1000000000ull);
+	return (UInt32) ((uptimeNanos() - gInitNanos) / 1000000000ull);
 }
 
 /* ---- Atomic operations ---- */
@@ -515,9 +519,6 @@ UInt16 OTGetDeviceTypeFromPortRef(OTPortRef ref)
 }
 
 /* ---- Locks and the remaining run-time queries ---- */
-
-Boolean OTAcquireLock(OTLock* lockPtr) { return __sync_lock_test_and_set(lockPtr, 1) == 0; }
-void OTClearLock(OTLock* lockPtr) { __sync_lock_release(lockPtr); }
 
 void OTIdle(void) { sched_yield(); }
 void OTDelay(UInt32 seconds) { sleep(seconds); }

@@ -94,8 +94,7 @@ int main(void)
 	CHECK(OTInetGetInterfaceInfo(&ii, 1000) == kOTNoAddressErr);
 	UInt32 secondaries = 8;
 	InetHost secondary[8];
-	OTInetGetSecondaryAddresses(secondary, &secondaries, kDefaultInetInterface);
-	CHECK(secondaries <= 8);
+	CHECK(OTInetGetSecondaryAddresses(secondary, &secondaries, kDefaultInetInterface) == kOTNoError && secondaries <= 8);
 	CHECK(OTCloseProvider(svc) == kOTNoError);
 
 	// asynchronous mode: the lookup completes in a notification
@@ -147,7 +146,8 @@ int main(void)
 	CHECK(OTInitNBPAddress(&nbp, "Name:Type@Zone") == sizeof(OTAddressType) + strlen("Name:Type@Zone") && nbp.fAddressType == AF_ATALK_NBP);
 	CHECK(kNBPEntityBufferSize == 105);
 	DDPAddress ddp;
-	CHECK(OTInitDDPAddress(&ddp, 3, 4, 5, 6) == sizeof(DDPAddress) && ddp.fNetwork == 3 && ddp.fNodeID == 4 && ddp.fSocket == 5 && ddp.fDDPType == 6);
+	OTInitDDPAddress(&ddp, 3, 4, 5, 6);
+	CHECK(ddp.fAddressType == AF_ATALK_DDP && ddp.fNetwork == 3 && ddp.fNodeID == 4 && ddp.fSocket == 5 && ddp.fDDPType == 6);
 
 	// option buffers
 	UInt8 optbuf[64];

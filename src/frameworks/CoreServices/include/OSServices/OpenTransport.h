@@ -108,6 +108,11 @@ enum {
 	T_REPLY = 0x0800,
 	T_PASSCON = 0x1000,
 	T_RESET = 0x2000,
+	kPRIVATEEVENT = 0x10000000,
+	kCOMPLETEEVENT = 0x20000000,
+	kSTREAMEVENT = 0x21000000,
+	kSIGNALEVENT = 0x22000000,
+	kPROTOCOLEVENT = 0x23000000,
 	T_BINDCOMPLETE = 0x20000001,
 	T_UNBINDCOMPLETE = 0x20000002,
 	T_ACCEPTCOMPLETE = 0x20000003,
@@ -128,7 +133,26 @@ enum {
 	kOTProviderIsDisconnected = 0x23000001,
 	kOTProviderIsReconnected = 0x23000002,
 	kOTProviderWillClose = 0x24000001,
-	kOTProviderIsClosed = 0x24000002
+	kOTProviderIsClosed = 0x24000002,
+	kOTPortDisabled = 0x25000001,
+	kOTPortEnabled = 0x25000002,
+	kOTPortOffline = 0x25000003,
+	kOTPortOnline = 0x25000004,
+	kOTClosePortRequest = 0x25000005,
+	kOTYieldPortRequest = 0x25000005,
+	kOTNewPortRegistered = 0x25000006,
+	kOTPortNetworkChange = 0x25000007,
+	kOTConfigurationChanged = 0x26000001,
+	kOTSystemSleep = 0x26000002,
+	kOTSystemShutdown = 0x26000003,
+	kOTSystemAwaken = 0x26000004,
+	kOTSystemIdle = 0x26000005,
+	kOTSystemSleepPrep = 0x26000006,
+	kOTSystemShutdownPrep = 0x26000007,
+	kOTSystemAwakenPrep = 0x26000008,
+	kOTStackIsLoading = 0x27000001,
+	kOTStackWasLoaded = 0x27000002,
+	kOTStackIsUnloading = 0x27000003
 };
 
 /* XTI endpoint states, as returned by OTGetEndpointState */
@@ -188,7 +212,20 @@ enum {
 	T_INFINITE = -1,
 	T_INVALID = -2,
 	T_UNSPEC = -3,
-	T_ALLOPT = 0
+	T_ALLOPT = 0,
+	T_UNUSED = -1,
+	T_ABSREQ = 0x8000,
+	T_ADDR = 0x01,
+	T_OPT = 0x02,
+	T_UDATA = 0x04,
+	T_ALL = 0xFFFF
+};
+
+/* the open flags are not supported: pass 0 and use OTSetBlocking, OTSetSynchronous, ... */
+enum {
+	kO_ASYNC = 0x01,
+	kO_NDELAY = 0x04,
+	kO_NONBLOCK = 0x04
 };
 
 /* ---- Structures ---- */
@@ -279,9 +316,7 @@ enum {
 enum {
 	T_NO = 0,
 	T_YES = 1,
-	T_GARBAGE = 2,
-	T_OFF = 0,
-	T_ON = 1
+	T_GARBAGE = 2
 };
 
 typedef struct t_linger {
@@ -325,7 +360,10 @@ extern OSStatus OTSetSynchronous(ProviderRef ref);
 extern Boolean OTIsSynchronous(ProviderRef ref);
 extern OSStatus OTSetBlocking(ProviderRef ref);
 extern OSStatus OTSetNonBlocking(ProviderRef ref);
-extern Boolean OTIsNonBlocking(ProviderRef ref);
+extern Boolean OTIsBlocking(ProviderRef ref);
+
+#define OTIsNonBlocking(ref) (!OTIsBlocking(ref))
+#define OTIsAsynchronous(ref) (!OTIsSynchronous(ref))
 extern OSStatus OTUseSyncIdleEvents(ProviderRef ref, Boolean onOff);
 extern OSStatus OTCancelSynchronousCalls(ProviderRef ref, OSStatus err);
 
@@ -458,8 +496,8 @@ extern UInt32 OTGetClockTimeInSecs(void);
 extern Boolean OTAtomicSetBit(UInt8* bytePtr, size_t bitToSet);
 extern Boolean OTAtomicClearBit(UInt8* bytePtr, size_t bitToClear);
 extern Boolean OTAtomicTestBit(UInt8* bytePtr, size_t bitToTest);
-extern Boolean OTAcquireLock(OTLock* lockPtr);
-extern void OTClearLock(OTLock* lockPtr);
+#define OTClearLock(lockPtr) (*(lockPtr) = 0)
+#define OTAcquireLock(lockPtr) (OTAtomicSetBit(lockPtr, 0) == 0)
 extern Boolean OTCompareAndSwapPtr(void* oldValue, void* newValue, void** dest);
 extern Boolean OTCompareAndSwap32(UInt32 oldValue, UInt32 newValue, UInt32* dest);
 extern Boolean OTCompareAndSwap16(UInt32 oldValue, UInt32 newValue, UInt16* dest);

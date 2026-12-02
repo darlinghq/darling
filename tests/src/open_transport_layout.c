@@ -38,12 +38,13 @@ _Static_assert(sizeof(TLookupReply) == 16 && offsetof(TLookupReply, rspcount) ==
 _Static_assert(sizeof(TLookupBuffer) == 6 && offsetof(TLookupBuffer, fAddressBuffer) == 4, "TLookupBuffer");
 // chapter 27: list structures
 _Static_assert(sizeof(OTLink) == 4 && sizeof(OTLIFO) == 4 && sizeof(OTList) == 4, "lists");
-// chapter 29: TCP/IP (InetDomainName is 255 bytes; the fields are packed to 2 bytes)
-_Static_assert(sizeof(InetPort) == 2 && sizeof(InetHost) == 4 && sizeof(InetDomainName) == 255, "Inet types");
+// chapter 29: TCP/IP (InetDomainName is 256 bytes, so every field has the same offset with natural and with 2-byte alignment)
+_Static_assert(sizeof(InetPort) == 2 && sizeof(InetHost) == 4 && sizeof(InetDomainName) == 256, "Inet types");
 _Static_assert(sizeof(InetAddress) == 16 && offsetof(InetAddress, fAddressType) == 0 && offsetof(InetAddress, fPort) == 2 && offsetof(InetAddress, fHost) == 4 && offsetof(InetAddress, fUnused) == 8, "InetAddress");
 _Static_assert(offsetof(DNSAddress, fName) == 2 && sizeof(DNSAddress) == 258, "DNSAddress");
 _Static_assert(offsetof(InetHostInfo, name) == 0 && offsetof(InetHostInfo, addrs) == 256 && sizeof(InetHostInfo) == 296, "InetHostInfo");
-_Static_assert(offsetof(InetInterfaceInfo, fAddress) == 0 && offsetof(InetInterfaceInfo, fNetmask) == 4 && offsetof(InetInterfaceInfo, fBroadcastAddr) == 8 && offsetof(InetInterfaceInfo, fDefaultGatewayAddr) == 12 && offsetof(InetInterfaceInfo, fDNSAddr) == 16 && offsetof(InetInterfaceInfo, fVersion) == 20 && offsetof(InetInterfaceInfo, fHWAddrLen) == 22 && offsetof(InetInterfaceInfo, fHWAddr) == 24 && offsetof(InetInterfaceInfo, fIfMTU) == 28 && offsetof(InetInterfaceInfo, fReservedPtrs) == 32 && offsetof(InetInterfaceInfo, fDomainName) == 40 && offsetof(InetInterfaceInfo, fIPSecondaryCount) == 296 && offsetof(InetInterfaceInfo, fReserved) == 300 && sizeof(InetInterfaceInfo) == 556, "InetInterfaceInfo");
+_Static_assert(offsetof(InetInterfaceInfo, fAddress) == 0 && offsetof(InetInterfaceInfo, fNetmask) == 4 && offsetof(InetInterfaceInfo, fBroadcastAddr) == 8 && offsetof(InetInterfaceInfo, fDefaultGatewayAddr) == 12 && offsetof(InetInterfaceInfo, fDNSAddr) == 16 && offsetof(InetInterfaceInfo, fVersion) == 20 && offsetof(InetInterfaceInfo, fHWAddrLen) == 22 && offsetof(InetInterfaceInfo, fHWAddr) == 24 && offsetof(InetInterfaceInfo, fIfMTU) == 28 && offsetof(InetInterfaceInfo, fReservedPtrs) == 32 && offsetof(InetInterfaceInfo, fDomainName) == 40 && offsetof(InetInterfaceInfo, fIPSecondaryCount) == 296 && offsetof(InetInterfaceInfo, fReserved) == 300 && sizeof(InetInterfaceInfo) == 552, "InetInterfaceInfo");
+_Static_assert(sizeof(OTAddressType) == 2 && sizeof(OTEventCode) == 4 && sizeof(OTResult) == 4 && sizeof(OTFlags) == 4 && sizeof(OTSequence) == 4 && sizeof(OTReason) == 4 && sizeof(OTQLen) == 4 && sizeof(OTXTILevel) == 4 && sizeof(OTXTIName) == 4 && sizeof(OTByteCount) == 4 && sizeof(OTLock) == 1, "scalar types");
 _Static_assert(sizeof(InetSysInfo) == 64 && sizeof(TIPAddMulticast) == 8 && offsetof(TIPAddMulticast, interfaceAddress) == 4, "InetSysInfo, TIPAddMulticast");
 _Static_assert(offsetof(InetMailExchange, exchange) == 2 && offsetof(DNSQueryInfo, name) == 8 && offsetof(DNSQueryInfo, responseType) == 264 && offsetof(DNSQueryInfo, resourceLen) == 266 && offsetof(DNSQueryInfo, resourceData) == 268, "InetMailExchange, DNSQueryInfo");
 // chapter 30: AppleTalk
@@ -64,8 +65,12 @@ int main(void)
 	CHECK(kOTProviderIsDisconnected == 0x23000001 && kOTProviderIsReconnected == 0x23000002 && kOTProviderWillClose == 0x24000001 && kOTProviderIsClosed == 0x24000002);
 	CHECK(T_DNRSTRINGTOADDRCOMPLETE == 0x10000001 && T_DNRADDRTONAMECOMPLETE == 0x10000002 && T_DNRSYSINFOCOMPLETE == 0x10000003 && T_DNRMAILEXCHANGECOMPLETE == 0x10000004 && T_DNRQUERYCOMPLETE == 0x10000005);
 	CHECK(T_GETMYZONECOMPLETE == 0x23010001 && T_GETLOCALZONESCOMPLETE == 0x23010002 && T_GETZONELISTCOMPLETE == 0x23010003 && T_GETATALKINFOCOMPLETE == 0x23010004);
-	// kOTSyncIdleEvent: the book gives no value; the notifier of a program written for Mac OS X compares against this one
-	CHECK(kOTSyncIdleEvent == 0x20000011);
+	// Universal Interfaces 3.4.1 (OpenTransport.h): kOTSyncIdleEvent, the event classes, the system events, the option values
+	CHECK(kOTSyncIdleEvent == 0x20000011 && kPRIVATEEVENT == 0x10000000 && kCOMPLETEEVENT == 0x20000000 && kSTREAMEVENT == 0x21000000 && kSIGNALEVENT == 0x22000000 && kPROTOCOLEVENT == 0x23000000);
+	CHECK(kOTConfigurationChanged == 0x26000001 && kOTSystemSleep == 0x26000002 && kOTSystemAwakenPrep == 0x26000008 && kOTStackIsLoading == 0x27000001 && kOTClosePortRequest == 0x25000005 && kOTPortNetworkChange == 0x25000007);
+	CHECK(XTI_GENERIC == 0xFFFF && T_YES == 1 && T_NO == 0 && T_ALLOPT == 0 && T_UNUSED == -1 && T_ABSREQ == 0x8000 && T_ADDR == 1 && T_OPT == 2 && T_UDATA == 4 && T_ALL == 0xFFFF);
+	CHECK(kInitOTForApplicationMask == 1 && kInitOTForExtensionMask == 2 && kO_ASYNC == 1 && kO_NDELAY == 4 && kO_NONBLOCK == 4);
+	CHECK(kIP_OPTIONS == 1 && kIP_TOS == 2 && kIP_TTL == 3 && kIP_REUSEADDR == 4 && kIP_DONTROUTE == 0x10 && kIP_BROADCAST == 0x20 && kIP_REUSEPORT == 0x200 && kIP_BROADCAST_IFNAME == 0x1015 && kIP_RCVIFADDR == 0x1016);
 	// states, service types, flags, endpoint flags (chapter 22)
 	CHECK(T_UNINIT == 0 && T_UNBND == 1 && T_IDLE == 2 && T_OUTCON == 3 && T_INCON == 4 && T_DATAXFER == 5 && T_OUTREL == 6 && T_INREL == 7);
 	CHECK(T_COTS == 1 && T_COTS_ORD == 2 && T_CLTS == 3 && T_TRANS == 5 && T_TRANS_ORD == 6 && T_TRANS_CLTS == 7);
@@ -83,8 +88,8 @@ int main(void)
 	CHECK(TCP_NODELAY == 1 && TCP_MAXSEG == 2 && TCP_NOTIFY_THRESHOLD == 0x10 && TCP_ABORT_THRESHOLD == 0x11 && TCP_CONN_NOTIFY_THRESHOLD == 0x12 && TCP_CONN_ABORT_THRESHOLD == 0x13 && TCP_OOBINLINE == 0x14 && TCP_URGENT_PTR_TYPE == 0x15 && TCP_KEEPALIVE == 8);
 	CHECK(UDP_CHECKSUM == 0x600 && UDP_RX_ICMP == 2 && SET_TOS(7, 0x1c) == 0xfc);
 	// addresses, constants
-	CHECK(AF_INET == 2 && AF_DNS == 42 && kMaxHostAddrs == 10 && kMaxSysStringLen == 32 && kMaxHostNameLen == 255 && kOTAnyInetAddress == 0);
-	CHECK(kDefaultInetInterface == -1 && kInetInterfaceInfoVersion == 2);
+	CHECK(AF_INET == 2 && AF_DNS == 42 && kMaxHostAddrs == 10 && kMaxSysStringLen == 32 && kMaxHostNameLen == 255 && kOTAnyInetAddress == 0 && T_GARBAGE == 2);
+	CHECK(kDefaultInetInterface == -1 && kInetInterfaceInfoVersion == 3);
 	CHECK(AF_ATALK_DDP == 0x100 && AF_ATALK_DDPNBP == 0x101 && AF_ATALK_NBP == 0x102 && AF_ATALK_MNODE == 0x103);
 	CHECK(kNBPMaxNameLength == 32 && kNBPMaxTypeLength == 32 && kNBPMaxZoneLength == 32 && kNBPSlushLength == 9 && kNBPEntityBufferSize == 105 && kNBPWildCard == 0x3D && kNBPImbeddedWildCard == 0xC5 && kNBPDefaultZone == 0x2A);
 	CHECK(kOTInvalidConfigurationPtr == (OTConfigurationRef) -1 && kOTNoMemoryConfigurationPtr == NULL);

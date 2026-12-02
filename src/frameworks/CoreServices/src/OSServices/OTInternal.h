@@ -114,6 +114,7 @@ void OTSetDisconnect(OTProv* p, int err);
 OSStatus OTErrnoToError(int err);
 OTResult OTWaitFor(OTProv* p, int (*ready)(OTProv*));
 void OTStartEngine(void);
+void OTRecordInitTime(void);
 void OTScheduleOnEngine(void (*fn)(void*), void* arg, uint64_t delayNanos);
 void OTSockaddrToInet(const struct sockaddr_in* sa, InetAddress* ia);
 void OTInetToSockaddr(const InetAddress* ia, struct sockaddr_in* sa);

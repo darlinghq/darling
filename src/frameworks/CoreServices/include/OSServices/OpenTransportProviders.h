@@ -44,7 +44,7 @@ extern "C" {
 
 typedef UInt16 InetPort;
 typedef UInt32 InetHost;
-typedef char InetDomainName[255];
+typedef char InetDomainName[256];
 #ifndef AF_INET
 #define AF_INET 2
 #endif
@@ -61,7 +61,7 @@ enum {
 	kMaxSysStringLen = 32,
 	kMaxHostNameLen = 255,
 	kDefaultInetInterface = -1,
-	kInetInterfaceInfoVersion = 2
+	kInetInterfaceInfoVersion = 3
 };
 
 /* Internet option levels */
@@ -77,6 +77,10 @@ enum {
 #undef IP_TOS
 #undef IP_TTL
 #undef IP_REUSEADDR
+#undef IP_REUSEPORT
+#undef IP_BROADCAST_IFNAME
+#undef IP_BROADCAST_IF
+#undef IP_RCVIFADDR
 #undef IP_DONTROUTE
 #undef IP_BROADCAST
 #undef IP_HDRINCL
@@ -90,6 +94,26 @@ enum {
 #undef TCP_NODELAY
 #undef TCP_MAXSEG
 #undef TCP_KEEPALIVE
+enum {
+	kIP_OPTIONS = 0x01,
+	kIP_TOS = 0x02,
+	kIP_TTL = 0x03,
+	kIP_REUSEADDR = 0x04,
+	kIP_DONTROUTE = 0x10,
+	kIP_BROADCAST = 0x20,
+	kIP_REUSEPORT = 0x0200,
+	kIP_HDRINCL = 0x1002,
+	kIP_RCVOPTS = 0x1005,
+	kIP_RCVDSTADDR = 0x1007,
+	kIP_MULTICAST_IF = 0x1010,
+	kIP_MULTICAST_TTL = 0x1011,
+	kIP_MULTICAST_LOOP = 0x1012,
+	kIP_ADD_MEMBERSHIP = 0x1013,
+	kIP_DROP_MEMBERSHIP = 0x1014,
+	kIP_BROADCAST_IFNAME = 0x1015,
+	kIP_RCVIFADDR = 0x1016
+};
+
 #define IP_OPTIONS 0x01
 #define IP_TOS 0x02
 #define IP_TTL 0x03
@@ -104,7 +128,9 @@ enum {
 #define IP_MULTICAST_LOOP 0x1012
 #define IP_ADD_MEMBERSHIP 0x1013
 #define IP_DROP_MEMBERSHIP 0x1014
+#define IP_BROADCAST_IFNAME 0x1015
 #define IP_BROADCAST_IF 0x1015
+#define IP_REUSEPORT 0x0200
 #define IP_RCVIFADDR 0x1016
 #define TCP_NODELAY 0x01
 #define TCP_MAXSEG 0x02
@@ -162,7 +188,7 @@ typedef struct InetInterfaceInfo {
 	UInt8* fReservedPtrs[2];
 	InetDomainName fDomainName;
 	UInt32 fIPSecondaryCount;
-	UInt8 fReserved[256];
+	UInt8 fReserved[252];
 } InetInterfaceInfo;
 
 typedef struct InetHostInfo {
@@ -210,10 +236,10 @@ enum {
 
 extern void OTInitInetAddress(InetAddress* addr, InetPort port, InetHost host);
 extern size_t OTInitDNSAddress(DNSAddress* addr, char* str);
-extern OSStatus OTInetStringToHost(char* str, InetHost* host);
+extern OSStatus OTInetStringToHost(const char* str, InetHost* host);
 extern void OTInetHostToString(InetHost host, char* str);
 extern OSStatus OTInetGetInterfaceInfo(InetInterfaceInfo* info, SInt32 val);
-extern void OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 index);
+extern OSStatus OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 index);
 
 /* ---- Internet services (the DNR) ---- */
 

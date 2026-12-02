@@ -51,7 +51,8 @@ OSStatus InitOpenTransportInContext(UInt32 flags, OTClientContextPtr* outContext
 {
 	(void) flags;
 	pthread_mutex_lock(&gOTLock);
-	gOTInitCount++;
+	if (gOTInitCount++ == 0)
+		OTRecordInitTime();
 	pthread_mutex_unlock(&gOTLock);
 	if (outContext)
 	{
@@ -369,11 +370,11 @@ Boolean OTIsSynchronous(ProviderRef ref)
 	return r;
 }
 
-Boolean OTIsNonBlocking(ProviderRef ref)
+Boolean OTIsBlocking(ProviderRef ref)
 {
 	pthread_mutex_lock(&gOTLock);
 	OTProv* p = OTFindProvider(ref);
-	Boolean r = p ? p->nonblock : false;
+	Boolean r = p ? !p->nonblock : false;
 	pthread_mutex_unlock(&gOTLock);
 	return r;
 }

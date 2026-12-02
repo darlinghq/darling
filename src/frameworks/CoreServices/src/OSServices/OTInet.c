@@ -60,7 +60,7 @@ size_t OTInitDNSAddress(DNSAddress* addr, char* str)
 // read as decimal), no spaces and no other text, and anything else, including a host name, gives
 // kOTBadAddressErr. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
 // vd-upstream/mac-probes/rl1203-ot-utils.c. Test: tests/src/open_transport_utilities.c
-OSStatus OTInetStringToHost(char* str, InetHost* host)
+OSStatus OTInetStringToHost(const char* str, InetHost* host)
 {
 	UInt32 value = 0;
 	int fields = 0;
@@ -199,7 +199,7 @@ OSStatus OTInetGetInterfaceInfo(InetInterfaceInfo* info, SInt32 val)
 	return kOTNoError;
 }
 
-void OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
+OSStatus OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
 {
 	IfEntry list[32];
 	int n = orderedInterfaces(list, 32);
@@ -208,7 +208,7 @@ void OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
 	{
 		if (count)
 			*count = 0;
-		return;
+		return kOTNoAddressErr;
 	}
 	UInt32 found = 0;
 	for (int i = 0; i < n; i++)
@@ -222,6 +222,7 @@ void OTInetGetSecondaryAddresses(InetHost* addr, UInt32* count, SInt32 val)
 	}
 	if (count)
 		*count = found;
+	return kOTNoError;
 }
 
 /* ---- Name resolution ---- */
@@ -458,7 +459,7 @@ OSStatus OTATalkGetMyZone(ATSvcRef ref, TNetbuf* zone) { (void) zone; return OTP
 OSStatus OTATalkGetLocalZones(ATSvcRef ref, TNetbuf* zones) { (void) zones; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
 OSStatus OTATalkGetZoneList(ATSvcRef ref, TNetbuf* zones) { (void) zones; return OTProviderValid(ref) ? kOTNotSupportedErr : kOTBadReferenceErr; }
 
-size_t OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type)
+void OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type)
 {
 	memset(addr, 0, sizeof(*addr));
 	addr->fAddressType = AF_ATALK_DDP;
@@ -466,7 +467,6 @@ size_t OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, 
 	addr->fNodeID = node;
 	addr->fSocket = socket;
 	addr->fDDPType = type;
-	return sizeof(DDPAddress);
 }
 
 size_t OTInitNBPAddress(NBPAddress* addr, const char* str)

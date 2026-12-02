@@ -39,6 +39,7 @@ extern "C" {
 #define kADSPName "adsp"
 #define kNBPName "nbp"
 #define kPAPName "pap"
+#define kASPName "asp"
 #define kZIPName "zip"
 
 enum {
@@ -87,7 +88,7 @@ typedef struct DDPNBPAddress {
 
 #pragma pack(pop)
 
-extern size_t OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type);
+extern void OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type);
 extern size_t OTInitNBPAddress(NBPAddress* addr, const char* str);
 
 #endif /* !__LP64__ */
