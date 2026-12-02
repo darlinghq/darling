@@ -34,6 +34,7 @@ import urllib.request
 
 SCHEMA = 1
 MAX_LAYERS = 5
+FIXED_SLICES = ("host", "native")  # slices of units that do not depend on the slice a job builds
 TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20", "i386": "i386-apple-darwin20"}
 # the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
 HOST_TOOLS = ["ld64/{t}-ld", "ar/{t}-ar", "ar/{t}-ranlib", "misc/lipo", "misc/{t}-install_name_tool",
@@ -82,7 +83,8 @@ def env_id():
 
 
 def slice_of(cfg, unit, arch):
-    return "host" if "host" in cfg["units"][unit]["arches"] else arch
+    arches = cfg["units"][unit]["arches"]
+    return arches[0] if len(arches) == 1 and arches[0] in FIXED_SLICES else arch
 
 
 def unit_key(cfg, unit, arch, env, memo=None):
@@ -194,7 +196,7 @@ def cmd_plan(a):
             continue
         assets = release_assets(a.store_repo, unit) if os.environ.get("GH_TOKEN") and not a.no_store else None
         for arch in u["arches"]:
-            e = unit_key(cfg, unit, "x86_64" if arch == "host" else arch, env, memo)
+            e = unit_key(cfg, unit, "x86_64" if arch in FIXED_SLICES else arch, env, memo)
             name = asset_base(e) + ".tar.zst"
             if a.no_store:
                 hit = False
@@ -206,7 +208,7 @@ def cmd_plan(a):
             entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "hit": hit,
                             "layer": layer, "mode": u.get("mode", "install")})
             if not hit:
-                build_arch = u.get("built_with", arch) if arch == "host" else arch
+                build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
                 groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
     # A unit is built after the units it depends on: one list of jobs per layer, the workflow runs
     # the layers in turn.
@@ -247,12 +249,19 @@ def cmd_build(a):
         dst = os.path.join(stage, f["to"])
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(a.build, f["from"]), dst)
-    installs = [(d, c) for d in u.get("install_dirs", []) for c in install_components(a.build, d)]
-    installs += [(i["dir"], i["component"]) for i in u.get("install", [])]
-    for d, c in installs:
-        install_component(a.build, d, c, os.path.join(stage, c))
-    if installs:
-        check_components(a.build, u, stage, installs)
+    if u.get("rest"):
+        install_rest(a.build, cfg, stage)
+        installs = []
+    else:
+        dirs = list(u.get("install_dirs", []))
+        if u.get("install_dirs_file"):
+            dirs += unit_dirs_from_file(a.build, u["install_dirs_file"])
+        installs = [(d, c) for d in dirs for c in install_components(a.build, d)]
+        installs += [(i["dir"], i["component"]) for i in u.get("install", [])]
+        for d, c in installs:
+            install_component(a.build, d, c, os.path.join(stage, c))
+        if installs:
+            check_components(a.build, u, stage, installs, dirs)
     if e["arch"] == "i386":
         drop_executables(stage)
     names = sorted(os.path.relpath(os.path.join(d, f), stage) for d, _, fs in os.walk(stage) for f in fs)
@@ -331,10 +340,63 @@ def drop_executables(stage):
                 os.remove(p)
 
 
-def check_components(build, u, stage, installs):
+def unit_dirs_from_file(build, name):
+    """The directories a unit built, as the ninja targets (<dir>/all) that its export wrote."""
+    return [t[:-4] for t in open(os.path.join(build, name)).read().split() if t.endswith("/all")]
+
+
+def claimed_dirs(cfg, build):
+    """Every directory that a unit other than the rest of the tree installs from."""
+    claimed = set()
+    for u in cfg["units"].values():
+        claimed |= set(u.get("install_dirs", []))
+        if u.get("install_dirs_file") and os.path.exists(os.path.join(build, u["install_dirs_file"])):
+            claimed |= set(unit_dirs_from_file(build, u["install_dirs_file"]))
+    return claimed
+
+
+def rest_scripts(build, claimed):
+    """The install scripts of the tree that no unit installs: the walk from the top script over the include()s,
+    which does not go into the directory of a unit."""
+    todo, seen, out = [os.path.join(build, "cmake_install.cmake")], set(), []
+    while todo:
+        script = todo.pop()
+        if script in seen or not os.path.exists(script):
+            continue
+        seen.add(script)
+        if os.path.relpath(os.path.dirname(script), build) in claimed:
+            continue
+        out.append(script)
+        todo += re.findall(r'include\("([^"]+cmake_install\.cmake)"\)', open(script).read())
+    return out
+
+
+def install_rest(build, cfg, stage):
+    """Install the rest of the tree: each script alone (CMAKE_INSTALL_LOCAL_ONLY), for each component it knows."""
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = []
+    for script in rest_scripts(build, claimed_dirs(cfg, build)):
+        for c in sorted(set(re.findall(r'CMAKE_INSTALL_COMPONENT STREQUAL "([^"]+)"', open(script).read()))):
+            jobs.append((script, c))
+
+    def one_component(component):
+        # The scripts of one component run one after the other: several of them create the same symlink
+        # (a framework's Frameworks link), and two at once fail with "File exists".
+        dest = os.path.join(stage, component)
+        for script, c in jobs:
+            if c == component:
+                run(["cmake", "-DCMAKE_INSTALL_PREFIX=/usr", "-DCMAKE_INSTALL_CONFIG_NAME=RelWithDebInfo", "-DCMAKE_INSTALL_LOCAL_ONLY=TRUE",
+                     "-DCOMPONENT=" + c, "-P", script], env=dict(os.environ, DESTDIR=os.path.abspath(dest)), stdout=subprocess.DEVNULL)
+    os.makedirs(stage, exist_ok=True)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(one_component, sorted({c for _, c in jobs})))
+    print("rest of the tree: %d install scripts, %d script/component runs" % (len({j[0] for j in jobs}), len(jobs)))
+
+
+def check_components(build, u, stage, installs, dirs):
     """The components of a unit must be all it installs."""
     allfiles = set()
-    for item in {d for d, _ in installs}:
+    for item in set(dirs) | {d for d, _ in installs}:
         with tempfile.TemporaryDirectory() as tmp:
             install_component(build, item, "*", tmp)
             allfiles |= tree_files(tmp)
@@ -401,6 +463,10 @@ def cmd_configure_args(a):
     deps = {d for _, u in jobs for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")}
     modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
     modes.update({n: u.get("mode", "install") for n, u in jobs})
+    if any(u.get("native") for _, u in jobs):
+        # the Linux part: built for the host architecture, no slices (debian/rules: debbuild-native)
+        print("\n".join(list(cfg["cmake_args"]) + ["-DDARLING_BUILD_MACHO=OFF"]))
+        return
     args = list(cfg["cmake_args"]) + ["-DDARLING_ARCHS=" + a.arch]
     if a.arch == "i386":
         args.append("-DDARLING_SKIP_EMPTY_SLICES=ON")  # the libraries of 64-bit code only have no i386 slice
@@ -423,6 +489,8 @@ def cmd_ninja_targets(a):
     targets = []
     for _, u in job_units(cfg, a.job_units):
         targets += u.get("ninja_targets", [])
+        if u.get("ninja_all"):
+            targets.append("all")
         if u.get("mode") == "buildtree":
             targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
     print("\n".join(targets))
@@ -527,9 +595,14 @@ def cmd_merge(a):
             for f in fs + [x for x in ds if os.path.islink(os.path.join(d, x))]:
                 p = os.path.join(d, f)
                 rels.setdefault(os.path.relpath(p, tree), []).append(p)
-    for rel, srcs in sorted(rels.items()):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def join(item):
+        rel, srcs = item
         dst = os.path.join(a.out, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if a.exclusive and os.path.lexists(dst):
+            sys.exit("%s: another unit installs it too" % rel)
         if os.path.islink(srcs[0]):
             if len({os.readlink(s) for s in srcs}) != 1 or not all(os.path.islink(s) for s in srcs):
                 sys.exit("%s: symlinks differ between slices" % rel)
@@ -541,8 +614,10 @@ def cmd_merge(a):
             sys.exit("%s: differs between slices and is not a Mach-O file" % rel)
         else:
             shutil.copy2(srcs[0], dst)
+
     # lipo copies each slice unchanged, so the signature in it stays valid; check it did
-    for rel, srcs in sorted(rels.items()):
+    def check(item):
+        rel, srcs = item
         if len(srcs) > 1 and is_macho(srcs[0]):
             for s in srcs:
                 arch = subprocess.check_output([a.lipo, "-archs", s], text=True).split()[0]
@@ -551,6 +626,11 @@ def cmd_merge(a):
                     run([a.lipo, "-thin", arch, os.path.join(a.out, rel), "-output", thin])
                     if file_hash(thin) != file_hash(s):
                         sys.exit("%s: the %s slice changed in the merge" % (rel, arch))
+
+    items = sorted(rels.items())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(join, items))
+        list(pool.map(check, items))
     print("merged %d files from %d trees" % (len(rels), len(a.trees)))
 
 
@@ -600,6 +680,7 @@ def main():
     s.add_argument("--store-repo", required=True)
     s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("merge")
+    s.add_argument("--exclusive", action="store_true", help="fail when a file is already in --out")
     s.add_argument("--lipo", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("trees", nargs="+")

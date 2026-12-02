@@ -19,7 +19,8 @@
     "-DCMAKE_INSTALL_PREFIX=/usr",
     "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
     "-DDEBIAN_PACKAGING=ON",
-    "-DCOMPONENTS=cli",
+    "-DCOMPONENTS=stock,jsc,cli_extra,cli_dev_gui_stubs",
+    "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
     "-DDARLING_SWIFT_WMO=ON"
   ],
   "units": {
@@ -126,6 +127,76 @@
       "pack_keep": [
         "*/csu/*start.S.o"
       ]
+    },
+    "core-install": {
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "group": "leaf-bootstrap",
+      "hard": [
+        "toolchain"
+      ],
+      "paths": [
+        "src/duct",
+        "src/external/Libinfo",
+        "src/external/bootstrap_cmds",
+        "src/external/bsm",
+        "src/external/cctools",
+        "src/external/commoncrypto",
+        "src/external/compiler-rt",
+        "src/external/configd",
+        "src/external/copyfile",
+        "src/external/corecrypto",
+        "src/external/corefoundation",
+        "src/external/coretls",
+        "src/external/csu",
+        "src/external/darlingserver",
+        "src/external/dyld",
+        "src/external/icu",
+        "src/external/keymgr",
+        "src/external/libc",
+        "src/external/libclosure",
+        "src/external/libedit",
+        "src/external/libkqueue",
+        "src/external/libmalloc",
+        "src/external/libnotify",
+        "src/external/libplatform",
+        "src/external/libpthread",
+        "src/external/libresolv",
+        "src/external/libstdcxx",
+        "src/external/libsystem",
+        "src/external/libtrace",
+        "src/external/libunwind",
+        "src/external/libxpc",
+        "src/external/ncurses",
+        "src/external/objc4",
+        "src/external/removefile",
+        "src/external/syslog",
+        "src/external/usertemplate",
+        "src/external/xnu",
+        "src/external/zlib",
+        "src/include",
+        "src/launchd",
+        "src/lib",
+        "src/libcache",
+        "src/libdarlingdbus",
+        "src/libelfloader",
+        "src/libgcc",
+        "src/libm",
+        "src/libpipewire",
+        "src/libsimple",
+        "src/libsystem_coreservices",
+        "src/libsystem_featureflags",
+        "src/libtexturecodec",
+        "src/networkextension",
+        "src/quarantine",
+        "src/sandbox",
+        "src/startup",
+        "src/vchroot"
+      ],
+      "install_dirs_file": "units/core.targets"
     },
     "BerkeleyDB": {
       "dir": "src/external/BerkeleyDB",
@@ -643,6 +714,39 @@
         "src/external/libiconv",
         "src/external/libcxx"
       ]
+    },
+    "rest": {
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "group": "rest",
+      "hard": [
+        "sysroot",
+        "toolchain"
+      ],
+      "paths": [
+        "src"
+      ],
+      "rest": true,
+      "ninja_all": true
+    },
+    "native": {
+      "arches": [
+        "native"
+      ],
+      "built_with": "x86_64",
+      "group": "native",
+      "hard": [],
+      "paths": [
+        "src",
+        "CMakeLists.txt"
+      ],
+      "darwin": false,
+      "native": true,
+      "rest": true,
+      "ninja_all": true
     }
   },
   "pack_version": "1"
