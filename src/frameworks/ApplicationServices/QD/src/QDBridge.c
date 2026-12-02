@@ -7,6 +7,7 @@
 #ifndef __LP64__
 
 #include <CoreGraphics/CoreGraphics.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include "QDPortPrivate.h"
 
@@ -39,9 +40,25 @@ static CGContextRef createPortContext(struct QDPort *port) {
 	return context;
 }
 
-// A Quartz context that draws into the port. Its origin is the bottom left corner of the port, with y
-// up (the QuickDraw y runs down from the top). The port is flushed when the context is given back with
-// QDEndCGContext().
+// The contexts that QDBeginCGContext() gave out, with the port rectangle position that their coordinates follow:
+// SyncCGContextOriginWithPort() moves them when the port's origin changed (SetOrigin).
+static struct ContextOrigin {
+	CGContextRef context;
+	short left, top;
+} gContexts[16];
+static pthread_mutex_t gContextsLock = PTHREAD_MUTEX_INITIALIZER;
+
+// Applies the position of the port rectangle to the context's coordinates: x is the local x and y runs up from the
+// port's bottom edge, which the context is created with, shifted by the local y of the port's top. Observed black-box
+// on Mac OS X 10.14.4 (tier 2): in a port with the rectangle 200,100,206,104 the point (100, -200) is the lower left
+// corner of the port, and in a port after SetOrigin(5, 7) it is (5, -7); see tests/src/qd_cgcontext_origin.c.
+static void followPort(CGContextRef context, struct QDPort *port, short oldLeft, short oldTop) {
+	CGContextTranslateCTM(context, (CGFloat) (oldLeft - port->portRect.left), (CGFloat) (port->portRect.top - oldTop));
+}
+
+// A Quartz context that draws into the port. Its coordinates are those of the port's rectangle: x is the local
+// x, y runs up with the port's lower left corner at y = -(local y of the top). The port is flushed when the context is
+// given back with QDEndCGContext().
 OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext) {
 	if (outContext == NULL)
 		return paramErr;
@@ -55,6 +72,16 @@ OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext) {
 	CGContextRef context = createPortContext(port);
 	if (context == NULL)
 		return memFullErr;
+	followPort(context, port, 0, 0);
+	pthread_mutex_lock(&gContextsLock);
+	for (size_t i = 0; i < sizeof(gContexts) / sizeof(gContexts[0]); i++)
+		if (gContexts[i].context == NULL) {
+			gContexts[i].context = context;
+			gContexts[i].left = port->portRect.left;
+			gContexts[i].top = port->portRect.top;
+			break;
+		}
+	pthread_mutex_unlock(&gContextsLock);
 	port->lockCount++;
 	*outContext = context;
 	return noErr;
@@ -65,6 +92,11 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)) || inoutContext == NULL || *inoutContext == NULL)
 		return paramErr;
 	struct QDPort *port = PORT_FROM(inPort);
+	pthread_mutex_lock(&gContextsLock);
+	for (size_t i = 0; i < sizeof(gContexts) / sizeof(gContexts[0]); i++)
+		if (gContexts[i].context == *inoutContext)
+			gContexts[i].context = NULL;
+	pthread_mutex_unlock(&gContextsLock);
 	CGContextFlush(*inoutContext);
 	CGContextRelease(*inoutContext);
 	*inoutContext = NULL;
@@ -72,6 +104,26 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 		port->lockCount--;
 	QDFlushPortBuffer(inPort, NULL);
 	return noErr;
+}
+
+// Makes the context follow the port rectangle again after the origin of the port changed. A context that is not one of
+// QDBeginCGContext() is left alone (paramErr).
+OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port) {
+	if (inContext == NULL || port == NULL || !QDPortIsLive(PORT_FROM(port)))
+		return paramErr;
+	struct QDPort *p = PORT_FROM(port);
+	OSStatus result = paramErr;
+	pthread_mutex_lock(&gContextsLock);
+	for (size_t i = 0; i < sizeof(gContexts) / sizeof(gContexts[0]); i++)
+		if (gContexts[i].context == inContext) {
+			followPort(inContext, p, gContexts[i].left, gContexts[i].top);
+			gContexts[i].left = p->portRect.left;
+			gContexts[i].top = p->portRect.top;
+			result = noErr;
+			break;
+		}
+	pthread_mutex_unlock(&gContextsLock);
+	return result;
 }
 
 // Local is relative to the top left of the port's bounds, global to the screen
@@ -137,6 +189,7 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	port->pixMap.baseAddr = pixels;
 	port->pixMap.rowBytes = (short) (kRowBytesFlag | (rowBytes & 0x3FFF));
 	port->pixMap.bounds = port->portRect;
+	QDPortResetVisible(port);
 	return noErr;
 }
 

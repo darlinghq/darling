@@ -1,0 +1,133 @@
+/*
+ * This file is part of Darling.
+ *
+ * Copyright (C) 2026 Lubos Dolezel
+ *
+ * Darling is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Darling is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Color tables and pixel maps: GetCTable and the standard tables, the seeds, NewPixMap, DisposePixMap and the state of
+// pixels. i386 only. The contents of the standard tables were taken from Mac OS X 10.14.4 (x86_64, GetCTable; tier 2)
+// and are compared by a checksum over every entry (value, red, green, blue); the other values are those documented in the
+// QuickDraw Reference.
+
+#include <ApplicationServices/ApplicationServices.h>
+#include <stdio.h>
+#include <string.h>
+
+static int failures = 0;
+
+static void expect(const char* what, int ok)
+{
+	if (!ok) {
+		printf("FAIL: %s\n", what);
+		failures++;
+	}
+}
+
+#ifndef __LP64__
+static unsigned int checksum(CTabHandle t)
+{
+	unsigned int h = 2166136261u;
+	for (int i = 0; i <= (*t)->ctSize; i++) {
+		unsigned int words[4] = {(unsigned short) (*t)->ctTable[i].value, (*t)->ctTable[i].rgb.red,
+			(*t)->ctTable[i].rgb.green, (*t)->ctTable[i].rgb.blue};
+		for (int w = 0; w < 4; w++) {
+			h = (h ^ (words[w] & 0xFF)) * 16777619u;
+			h = (h ^ (words[w] >> 8)) * 16777619u;
+		}
+	}
+	return h;
+}
+
+static int entryIs(CTabHandle t, int i, unsigned short r, unsigned short g, unsigned short b)
+{
+	return (*t)->ctTable[i].rgb.red == r && (*t)->ctTable[i].rgb.green == g && (*t)->ctTable[i].rgb.blue == b;
+}
+#endif
+
+int main(void)
+{
+#ifdef __LP64__
+	printf("PASS (QuickDraw color tables are 32-bit only)\n");
+	return 0;
+#else
+	CTabHandle t4 = GetCTable(4), t8 = GetCTable(8), t40 = GetCTable(40);
+	expect("GetCTable(4)", t4 != NULL);
+	expect("GetCTable(8)", t8 != NULL);
+	expect("GetCTable(40)", t40 != NULL);
+	if (!t4 || !t8 || !t40)
+		return 1;
+	expect("table 4 size", (*t4)->ctSize == 15 && (*t4)->ctSeed == 4 && (unsigned short) (*t4)->ctFlags == 0x8000);
+	expect("table 4 entries", checksum(t4) == 0x3b86abdaU);
+	expect("table 4 starts with white and ends with black", entryIs(t4, 0, 0xFFFF, 0xFFFF, 0xFFFF) && entryIs(t4, 15, 0, 0, 0));
+	expect("table 8 size", (*t8)->ctSize == 255 && (*t8)->ctSeed == 8 && (unsigned short) (*t8)->ctFlags == 0x8000);
+	expect("table 8 entries", checksum(t8) == 0xd89918d1U);
+	expect("table 8: white first, black last", entryIs(t8, 0, 0xFFFF, 0xFFFF, 0xFFFF) && entryIs(t8, 255, 0, 0, 0));
+	expect("table 8: the color cube", entryIs(t8, 1, 0xFFFF, 0xFFFF, 0xCCCC) && entryIs(t8, 6, 0xFFFF, 0xCCCC, 0xFFFF)
+			&& entryIs(t8, 210, 0, 0, 0xFFFF) && entryIs(t8, 214, 0, 0, 0x3333));
+	expect("table 8: the ramps", entryIs(t8, 215, 0xEEEE, 0, 0) && entryIs(t8, 225, 0, 0xEEEE, 0)
+			&& entryIs(t8, 235, 0, 0, 0xEEEE) && entryIs(t8, 245, 0xEEEE, 0xEEEE, 0xEEEE) && entryIs(t8, 254, 0x1111, 0x1111, 0x1111));
+	expect("table 40 (gray) entries", checksum(t40) == 0x0467f8c5U && (*t40)->ctSeed == 40);
+	expect("table 40 ramps down by one step", entryIs(t40, 1, 0xFEFE, 0xFEFE, 0xFEFE) && (*t40)->ctTable[1].value == 1);
+	expect("each call makes a new table", GetCTable(8) != t8);
+
+	// The gray tables of the other depths
+	CTabHandle g1 = GetCTable(33), g2 = GetCTable(34), g4 = GetCTable(36);
+	expect("gray tables exist", g1 && g2 && g4);
+	if (g1 && g2 && g4) {
+		expect("1-bit gray: white, black", (*g1)->ctSize == 1 && entryIs(g1, 0, 0xFFFF, 0xFFFF, 0xFFFF) && entryIs(g1, 1, 0, 0, 0));
+		expect("2-bit gray: four levels", (*g2)->ctSize == 3 && entryIs(g2, 1, 0xAAAA, 0xAAAA, 0xAAAA) && entryIs(g2, 2, 0x5555, 0x5555, 0x5555));
+		expect("4-bit gray: sixteen levels", (*g4)->ctSize == 15 && entryIs(g4, 1, 0xEEEE, 0xEEEE, 0xEEEE) && entryIs(g4, 15, 0, 0, 0));
+		DisposeCTable(g1);
+		DisposeCTable(g2);
+		DisposeCTable(g4);
+	}
+	expect("an ID with no table", GetCTable(12345) == NULL);
+
+	// The seed
+	SInt32 s1 = GetCTSeed(), s2 = GetCTSeed();
+	expect("seeds are different", s1 != s2);
+	SInt32 before = (*t8)->ctSeed;
+	CTabChanged(t8);
+	expect("CTabChanged gives the table a new seed", (*t8)->ctSeed != before);
+	DisposeCTable(t4);
+	DisposeCTable(t8);
+	DisposeCTable(t40);
+
+	// Pixel maps
+	PixMapHandle pm = NewPixMap();
+	expect("NewPixMap", pm != NULL);
+	if (pm) {
+		expect("a new pixel map has a resolution of 72 dpi", (*pm)->hRes == 72 << 16 && (*pm)->vRes == 72 << 16);
+		expect("a new pixel map has a color table", (*pm)->pmTable != NULL);
+		expect("a new pixel map's pixels are not locked", GetPixelsState(pm) == 0);
+		DisposePixMap(pm);
+	}
+	GWorldPtr gw = NULL;
+	Rect r = {0, 0, 50, 50};
+	NewGWorld(&gw, 32, &r, NULL, NULL, 0);
+	PixMapHandle gp = GetGWorldPixMap(gw);
+	expect("the pixels of a graphics world start unlocked", GetPixelsState(gp) == 0);
+	LockPixels(gp);
+	expect("LockPixels sets the locked flag", (unsigned char) GetPixelsState(gp) == 0x80);
+	UnlockPixels(gp);
+	expect("UnlockPixels clears it", GetPixelsState(gp) == 0);
+	expect("the row size of a graphics world's pixels", GetPixRowBytes(gp) == 208);
+	DisposeGWorld(gw);
+	if (failures == 0)
+		printf("PASS\n");
+	return failures ? 1 : 0;
+#endif
+}
