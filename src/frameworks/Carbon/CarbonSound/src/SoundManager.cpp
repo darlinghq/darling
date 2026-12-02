@@ -27,6 +27,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonSound/Sound.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
+#include <CoreServices/CoreServices.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -734,6 +736,371 @@ void SysBeep(short duration)
 		free(header);
 		beeping = false;
 	}).detach();
+}
+
+#endif
+
+#if !__LP64__
+
+// ---- Sound Manager version, status, volumes, output information and SndPlay
+
+namespace
+{
+
+// QUIRK: the Sound Manager reports version 3.8 (NumVersion bytes 00 00 80 03), 100 as the CPU load limit, the
+// number of its open channels and a CPU load of 0; the sound beep state is on (1) and the sound beep volume
+// 0x01000100 (full on both sides) until set. Not documented. Evidence: black-box observation on macOS 10.14.4
+// i386 (tier 2), vd-upstream/mac-probes/rl1203-host5/sn1.c.
+// Test: tests/src/sound_manager_info.c
+const UInt8 kVersionBytes[4] = { 0x00, 0x00, 0x80, 0x03 };
+
+std::mutex g_settingsLock;
+short g_sysBeepState = 1;
+long g_sysBeepVolume = 0x01000100;
+long g_defaultOutputVolume = 0x01000100;
+UInt32 g_hardwareVolume = 0x01000100;
+short g_hardwareMute = 0;
+
+bool haveOutputDevice(AudioObjectID* deviceOut = nullptr)
+{
+	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	AudioObjectID device = kAudioObjectUnknown;
+	UInt32 size = sizeof(device);
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) != noErr || device == kAudioObjectUnknown)
+		return false;
+	if (deviceOut)
+		*deviceOut = device;
+	return true;
+}
+
+Float64 outputSampleRate(AudioObjectID device)
+{
+	AudioObjectPropertyAddress address = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	Float64 rate = 0;
+	UInt32 size = sizeof(rate);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr || rate <= 0)
+		return 44100;
+	return rate;
+}
+
+// A handle of rates, sizes or the like as the info of a SoundInfoList
+OSErr infoList(const void* items, size_t itemSize, short count, void* infoPtr)
+{
+	Handle handle = NewHandle(itemSize * count);
+	if (!handle)
+		return MemError() ? MemError() : memFullErr;
+	memcpy(*handle, items, itemSize * count);
+	short* list = (short*) infoPtr; // struct SoundInfoList: short count; Handle infoHandle (2-byte packing)
+	list[0] = count;
+	memcpy(list + 1, &handle, sizeof(handle));
+	return noErr;
+}
+
+} // namespace
+
+NumVersion SndSoundManagerVersion(void)
+{
+	NumVersion version;
+	memcpy(&version, kVersionBytes, sizeof(version));
+	return version;
+}
+
+OSErr SndManagerStatus(short theLength, SMStatusPtr theStatus)
+{
+	if (!theStatus || theLength < 0)
+		return paramErr;
+
+	SMStatus status;
+	{
+		std::lock_guard<std::mutex> lock(g_channelsLock);
+		status.smNumChannels = (short) g_channels.size();
+	}
+	status.smMaxCPULoad = 100;
+	status.smCurCPULoad = 0;
+	memcpy(theStatus, &status, std::min<size_t>(theLength, sizeof(status)));
+	return noErr;
+}
+
+void SndGetSysBeepState(short* sysBeepState)
+{
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	if (sysBeepState)
+		*sysBeepState = g_sysBeepState;
+}
+
+OSErr SndSetSysBeepState(short sysBeepState)
+{
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	g_sysBeepState = sysBeepState;
+	return noErr;
+}
+
+OSErr GetSysBeepVolume(long* level)
+{
+	if (!level)
+		return paramErr;
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	*level = g_sysBeepVolume;
+	return noErr;
+}
+
+OSErr SetSysBeepVolume(long level)
+{
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	g_sysBeepVolume = level;
+	return noErr;
+}
+
+// The default output volume is that of the output device: without one, the same error as SndNewChannel
+OSErr GetDefaultOutputVolume(long* level)
+{
+	if (!level)
+		return paramErr;
+	*level = -1;
+	if (!haveOutputDevice())
+		return kNoOutputDeviceErr;
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	*level = g_defaultOutputVolume;
+	return noErr;
+}
+
+OSErr SetDefaultOutputVolume(long level)
+{
+	if (!haveOutputDevice())
+		return kNoOutputDeviceErr;
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	g_defaultOutputVolume = level;
+	return noErr;
+}
+
+// The output device is the default one (NULL) or none: another component is not an instance of one.
+OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void* infoPtr)
+{
+	AudioObjectID device;
+
+	if (outputDevice || !haveOutputDevice(&device))
+		return kNoOutputDeviceErr;
+	if (!infoPtr)
+		return paramErr;
+
+	switch (selector)
+	{
+		case siSampleRate:
+			*(UnsignedFixed*) infoPtr = (UnsignedFixed) (outputSampleRate(device) * 65536.0);
+			return noErr;
+		case siSampleSize:
+			*(short*) infoPtr = 16;
+			return noErr;
+		case siNumberChannels:
+			*(short*) infoPtr = 2;
+			return noErr;
+		case siHardwareVolume:
+		{
+			std::lock_guard<std::mutex> lock(g_settingsLock);
+			*(UInt32*) infoPtr = g_hardwareVolume;
+			return noErr;
+		}
+		case siHardwareMute:
+		case siHardwareMuteNoPrefs:
+		{
+			std::lock_guard<std::mutex> lock(g_settingsLock);
+			*(short*) infoPtr = g_hardwareMute;
+			return noErr;
+		}
+		case siHardwareBusy:
+		{
+			std::lock_guard<std::mutex> lock(g_channelsLock);
+			*(short*) infoPtr = g_channels.empty() ? 0 : 1;
+			return noErr;
+		}
+		case siOutputDeviceName:
+		{
+			AudioObjectPropertyAddress address = { kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+			CFStringRef name = nullptr;
+			UInt32 size = sizeof(name);
+			unsigned char* name255 = (unsigned char*) infoPtr;
+			name255[0] = 0;
+			if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &name) == noErr && name)
+			{
+				CFIndex length = 0;
+				CFStringGetBytes(name, CFRangeMake(0, CFStringGetLength(name)), kCFStringEncodingMacRoman, '?', false, name255 + 1, 255, &length);
+				name255[0] = (unsigned char) length;
+				CFRelease(name);
+			}
+			return noErr;
+		}
+		case siSampleRateAvailable:
+		{
+			UnsignedFixed rates[2] = { (UnsignedFixed) (44100 << 16), (UnsignedFixed) (48000 << 16) };
+			return infoList(rates, sizeof(rates[0]), 2, infoPtr);
+		}
+		case siSampleSizeAvailable:
+		{
+			short sizes[1] = { 16 };
+			return infoList(sizes, sizeof(sizes[0]), 1, infoPtr);
+		}
+		default:
+			return siUnknownInfoType;
+	}
+}
+
+OSErr SetSoundOutputInfo(Component outputDevice, OSType selector, const void* infoPtr)
+{
+	if (outputDevice || !haveOutputDevice())
+		return kNoOutputDeviceErr;
+	if (!infoPtr)
+		return paramErr;
+
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	switch (selector)
+	{
+		case siHardwareVolume:
+			g_hardwareVolume = *(const UInt32*) infoPtr;
+			return noErr;
+		case siHardwareMute:
+		case siHardwareMuteNoPrefs:
+			g_hardwareMute = *(const short*) infoPtr;
+			return noErr;
+		default:
+			return siUnknownInfoType;
+	}
+}
+
+// The Sound Manager has no information of its own to give or take that applications can name.
+OSErr SoundManagerGetInfo(OSType selector, void* infoPtr)
+{
+	return siUnknownInfoType;
+}
+
+OSErr SoundManagerSetInfo(OSType selector, const void* infoPtr)
+{
+	return siUnknownInfoType;
+}
+
+namespace
+{
+
+// The sound commands of an 'snd ' resource of format 1 or 2; the offsets of the data are relative to the resource.
+struct SndCommandList
+{
+	const SndCommand* commands;
+	short count;
+};
+
+bool findSndCommands(const UInt8* data, size_t size, SndCommandList* out, short* synth)
+{
+	if (size < 4)
+		return false;
+	size_t offset;
+
+	// the resource is in the byte order of the processor, as the resource system leaves it in memory
+	short nativeFormat = *(const short*) data;
+	if (nativeFormat == 1)
+	{
+		short numModifiers = *(const short*) (data + 2);
+		if (numModifiers < 0 || size < 4 + (size_t) numModifiers * 6 + 2)
+			return false;
+		if (synth)
+			*synth = numModifiers > 0 ? *(const short*) (data + 4) : sampledSynth;
+		offset = 4 + (size_t) numModifiers * 6;
+	}
+	else if (nativeFormat == 2)
+	{
+		if (synth)
+			*synth = sampledSynth;
+		offset = 4;
+	}
+	else
+		return false;
+	short numCommands = *(const short*) (data + offset);
+	offset += 2;
+	if (numCommands < 0 || size < offset + (size_t) numCommands * sizeof(SndCommand))
+		return false;
+	out->commands = (const SndCommand*) (data + offset);
+	out->count = numCommands;
+	return true;
+}
+
+} // namespace
+
+OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset)
+{
+	if (!sndHandle || !*sndHandle || !offset)
+		return paramErr;
+
+	SndCommandList list;
+	if (!findSndCommands((const UInt8*) *sndHandle, GetHandleSize((Handle) sndHandle), &list, nullptr))
+		return badFormat;
+	for (short i = 0; i < list.count; i++)
+	{
+		unsigned base = list.commands[i].cmd & ~(unsigned) dataOffsetFlag;
+		if ((list.commands[i].cmd & dataOffsetFlag) && (base == soundCmd || base == bufferCmd))
+		{
+			*offset = list.commands[i].param2;
+			return noErr;
+		}
+	}
+	return resProblem;
+}
+
+OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async)
+{
+	if (!sndHandle || !*sndHandle)
+		return resProblem;
+
+	SndCommandList list;
+	short synth = sampledSynth;
+	size_t size = GetHandleSize((Handle) sndHandle);
+	if (!findSndCommands((const UInt8*) *sndHandle, size, &list, &synth))
+		return badFormat;
+
+	// without a channel the Sound Manager opens one for the call, and the call waits for the sound
+	SndChannelPtr own = nullptr;
+	if (!chan)
+	{
+		OSErr error = SndNewChannel(&own, synth, 0, nullptr);
+		if (error != noErr)
+			return error;
+		chan = own;
+		async = false;
+	}
+
+	// the resource is locked while its commands are queued, the sound is copied as it is queued
+	SignedByte state = HGetState((Handle) sndHandle);
+	HLock((Handle) sndHandle);
+	const UInt8* base = (const UInt8*) *sndHandle;
+	OSErr error = noErr;
+	for (short i = 0; i < list.count && error == noErr; i++)
+	{
+		SndCommand command = list.commands[i];
+		if (command.cmd & dataOffsetFlag)
+		{
+			command.cmd &= ~dataOffsetFlag;
+			if (command.param2 < 0 || (size_t) command.param2 >= size)
+			{
+				error = badFormat;
+				break;
+			}
+			command.param2 = (SInt32) (intptr_t) (base + command.param2);
+		}
+		error = SndDoCommand(chan, &command, true);
+	}
+	HSetState((Handle) sndHandle, state);
+
+	if (!async && error == noErr)
+	{
+		// wait until the sound has been played
+		for (;;)
+		{
+			SCStatus status;
+			if (SndChannelStatus(chan, sizeof(status), &status) != noErr || !status.scChannelBusy)
+				break;
+			usleep(5000);
+		}
+	}
+	if (own)
+		SndDisposeChannel(own, error != noErr);
+	return error;
 }
 
 #endif
