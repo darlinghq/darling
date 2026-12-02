@@ -277,6 +277,16 @@ class Install(unittest.TestCase):
             ci.drop_executables(stage)
             self.assertEqual(sorted(ci.tree_files(stage)), ["cli/dsym/files/libx.dSYM", "cli/dsym/uuid/bbbb", "cli/lib/libx.dylib"])
 
+    def test_the_executables_made_fat_are_kept_for_the_i386_slice(self):
+        def macho(path, filetype):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"\xce\xfa\xed\xfe" + bytes(8) + filetype.to_bytes(4, "little") + bytes(16))
+        with tempfile.TemporaryDirectory() as stage:
+            macho(stage + "/cli/bin/perl", 2)
+            macho(stage + "/cli/bin/less", 2)
+            ci.drop_executables(stage, {"perl"})
+            self.assertEqual(sorted(ci.tree_files(stage)), ["cli/bin/perl"])
+
 
 class Modes(unittest.TestCase):
     UNITS = {
