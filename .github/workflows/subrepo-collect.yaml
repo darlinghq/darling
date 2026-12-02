@@ -18,6 +18,10 @@ defaults:
   run:
     shell: bash
 
+# Read-only by default; only the build jobs (which publish to the store) write contents.
+permissions:
+  contents: read
+
 jobs:
   # The same gate as in actions.yaml: branches of this repository wait for approval in the
   # ci-approval environment, pushes to the default branch and pull requests from forks do not.

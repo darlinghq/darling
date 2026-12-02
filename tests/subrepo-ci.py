@@ -220,12 +220,13 @@ class PlanKey(unittest.TestCase):
 
 
 class I386Executables(unittest.TestCase):
-    def test_a_failed_output_of_an_executable_is_tolerated_and_a_library_one_is_not(self):
-        exes = set(ci.EXE_RULE.findall("src/DiskImageMounter/DiskImageMounter: OBJC_EXECUTABLE_LINKER__DiskImageMounter_RelWithDebInfo"))
-        self.assertEqual(exes, {"DiskImageMounter"})
-        self.assertTrue(ci.tolerated_failure("src/DiskImageMounter/CMakeFiles/DiskImageMounter.dir/DIMAppDelegate.m.o", exes))
-        self.assertTrue(ci.tolerated_failure("src/DiskImageMounter/DiskImageMounter", exes))
-        self.assertFalse(ci.tolerated_failure("src/frameworks/AppKit/CMakeFiles/AppKit.dir/x.m.o", exes))
+    def test_the_libraries_left_to_link_are_found_in_a_dry_run(self):
+        import unittest.mock
+        out = ("[1/9] Building C object x.o\n[2/9] Linking C executable src/a/prog\n"
+               "[3/9] Linking CXX shared library src/b/libb.dylib\n[4/9] Linking C static library src/c/libc.a\n"
+               "[5/9] Linking C shared module src/d/bundle\n")
+        with unittest.mock.patch.object(ci.subprocess, "run", return_value=type("R", (), {"stdout": out})):
+            self.assertEqual(ci.unbuilt_libraries("b"), ["src/b/libb.dylib", "src/c/libc.a", "src/d/bundle"])
 
     def test_the_install_of_an_executable_is_made_optional(self):
         import unittest.mock

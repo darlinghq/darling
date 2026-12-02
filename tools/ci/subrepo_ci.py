@@ -507,15 +507,32 @@ def executable_names(build):
     return set(EXE_RULE.findall(out))
 
 
-def tolerated_failure(output, exes):
-    """A failed output that belongs to an executable (its objects or itself): the slice alone of i386 has none."""
-    m = re.search(r"/CMakeFiles/(.+?)\.dir/", output)
-    return bool(m and m.group(1) in exes) or os.path.basename(output) in exes
+LIBRARY_LINK = re.compile(r"^\[\d+/\d+\] Linking \w+ (?:shared library|shared module|static library|object library) (\S+)", re.M)
+
+
+def unbuilt_libraries(build):
+    """What a dry run of ninja would still link as a library: after a build with failures, the libraries that
+    did not come out (the failed outputs and all that depend on them are among the commands left)."""
+    out = subprocess.run(["ninja", "-C", build, "-n", "all"], capture_output=True, text=True).stdout
+    return LIBRARY_LINK.findall(out)
+
+
+def run_ninja(build, targets):
+    proc = subprocess.Popen(["ninja", "-C", build, "-k", "0", *targets], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, errors="replace")
+    failed = []
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        if line.startswith("FAILED:"):
+            failed.append(line.split(None, 2)[-1].strip())
+    return proc.wait(), failed
 
 
 def cmd_ninja_run(a):
-    """ninja for the targets of a job. A job of the i386 slice has no executables in the build of all slices:
-    those of its targets that fail to build (an AppKit program is not built for i386) do not fail the job."""
+    """ninja for the targets of a job. Executables are built for the 64-bit slices only in the build of all
+    slices, so the job of the i386 slice tolerates what fails to build as long as every library came out (an
+    AppKit program does not build for i386). Any other slice that fails is run once more: some targets lack a
+    dependency on one another (a Swift overlay and the libraries it auto-links), and the second run has them."""
     cfg = load_units(a.units)
     targets = []
     for _, u in job_units(cfg, a.job_units):
@@ -526,23 +543,21 @@ def cmd_ninja_run(a):
             targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
     if not targets:
         return
-    proc = subprocess.Popen(["ninja", "-C", a.build, "-k", "0" if a.arch == "i386" else "1", *targets], stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, errors="replace")
-    failed = []
-    for line in proc.stdout:
-        sys.stdout.write(line)
-        if line.startswith("FAILED:"):
-            failed.append(line.split(None, 2)[-1].strip())
-    rc = proc.wait()
+    rc, failed = run_ninja(a.build, targets)
     if rc == 0:
         return
-    if a.arch == "i386":
-        exes = executable_names(a.build)
-        left = [f for f in failed if not tolerated_failure(f, exes)]
-        print("i386: %d failed outputs, %d of executables (left out), %d others" % (len(failed), len(failed) - len(left), len(left)))
-        if not left:
-            return
-    sys.exit(rc)
+    if a.arch != "i386":
+        print("ninja failed (%d outputs): %s; running it once more" % (len(failed), " ".join(failed[:6])))
+        rc, failed = run_ninja(a.build, targets)
+        if rc != 0:
+            sys.exit(rc)
+        print("the second run succeeded: the failed outputs of the first lack a dependency")
+        return
+    missing = unbuilt_libraries(a.build)
+    print("i386: %d failed outputs; libraries not built: %d" % (len(failed), len(missing)))
+    if missing:
+        print("\n".join(missing[:40]))
+        sys.exit(rc)
 
 
 def optional_executables(build):
