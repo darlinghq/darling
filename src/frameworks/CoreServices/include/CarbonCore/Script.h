@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef _CS_SCRIPT_H
 #define _CS_SCRIPT_H
 #include <CoreServices/MacTypes.h>
+#include <CarbonCore/TextCommon.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -108,6 +109,30 @@ enum {
 };
 
 long GetScriptManagerVariable(short selector);
+
+// Script codes, and the kinds of byte CharacterByteType tells apart.
+enum {
+	smSystemScript = -1,
+	smRoman = 0,
+	smJapanese = 1,
+	smTradChinese = 2,
+	smKorean = 3,
+	smSimpChinese = 25
+};
+
+enum {
+	smSingleByte = 0,
+	smFirstByte = -1,
+	smLastByte = 1,
+	smMiddleByte = 2
+};
+
+#if !__LP64__
+short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script);
+short FontToScript(short fontNumber);
+short GetSysDirection(void);
+long GetScriptVariable(short script, short selector);
+#endif
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@ set(CarbonCore_SRCS
 	CoreEndian.cpp
 	Multiprocessing.cpp
 	TextUtils.cpp
+	StringCompare.cpp
 	MacMemory.cpp
 	MacLocales.cpp
 	UnicodeUtilities.cpp
