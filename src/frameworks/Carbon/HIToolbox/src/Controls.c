@@ -3392,6 +3392,14 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 
 	if (!boundsRect)
 		return NULL;
+	// A window gets its root control with its first control: the classic calls do not ask for one
+	// (Control Manager Reference: "a root control is created for the window if one does not already exist")
+	if (owningWindow && IsValidWindowPtr(owningWindow) && !embeddingRoot(owningWindow))
+	{
+		ControlRef root;
+
+		CreateRootControl(owningWindow, &root);
+	}
 	if ((procID & ~15) == kControlPopupButtonProc || (procID & ~15) == kPopupMenuProc)
 		return newPopupControl(owningWindow, boundsRect, title, initiallyVisible, initialValue, minimumValue, maximumValue, procID, controlReference);
 	if (procID >= kControlBevelButtonSmallBevelProc && procID < kControlBevelButtonSmallBevelProc + 8 && (procID & ~3) == 32)
