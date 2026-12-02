@@ -56,6 +56,7 @@ int main(void) {
     CHECK_NAME(kCGImageDestinationPreserveGainMap, "kCGImageDestinationPreserveGainMap");
     CHECK_NAME(kCGImageAuxiliaryDataTypeDepth, "kCGImageAuxiliaryDataTypeDepth");
     CHECK_NAME(kCGImageAuxiliaryDataTypeDisparity, "kCGImageAuxiliaryDataTypeDisparity");
+    CHECK_NAME(kCGImageAuxiliaryDataTypeAlpha, "kCGImageAuxiliaryDataTypeAlpha");
     CHECK_NAME(kCGImageAuxiliaryDataTypeHDRGainMap, "kCGImageAuxiliaryDataTypeHDRGainMap");
     CHECK_NAME(kCGImageAuxiliaryDataTypeISOGainMap, "kCGImageAuxiliaryDataTypeISOGainMap");
     CHECK_NAME(kCGImageAuxiliaryDataInfoData, "kCGImageAuxiliaryDataInfoData");
