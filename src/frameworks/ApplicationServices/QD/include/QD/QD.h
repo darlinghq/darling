@@ -190,6 +190,12 @@ Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB);
 Boolean PtInRgn(Point pt, RgnHandle rgn);
 Boolean RectInRgn(const Rect *r, RgnHandle rgn);
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds);
+Boolean EqualPt(Point a, Point b);
+void MapPt(Point *pt, const Rect *srcRect, const Rect *dstRect);
+void MapRect(Rect *r, const Rect *srcRect, const Rect *dstRect);
+void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect);
+void ScalePt(Point *pt, const Rect *srcRect, const Rect *dstRect);
+OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap);
 #ifndef __LP64__
 /* Pictures (32-bit only, as on macOS) */
 #pragma pack(push, 2)
@@ -381,6 +387,13 @@ void PaintRect(const Rect *r);
 void EraseRect(const Rect *r);
 void InvertRect(const Rect *r);
 void FillRect(const Rect *r, const Pattern *pat);
+void FillRgn(RgnHandle rgn, const Pattern *pat);
+void PaintRgn(RgnHandle rgn);
+void EraseRgn(RgnHandle rgn);
+void InvertRgn(RgnHandle rgn);
+void FrameRgn(RgnHandle rgn);
+void OpenRgn(void);
+void CloseRgn(RgnHandle dstRgn);
 void ClipRect(const Rect *r);
 void SetClip(RgnHandle rgn);
 void GetClip(RgnHandle rgn);

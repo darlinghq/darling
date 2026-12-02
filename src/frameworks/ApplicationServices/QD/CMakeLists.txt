@@ -24,6 +24,7 @@ add_framework(QD
     	src/QDRegions.c
     	src/QDPorts.c
     	src/QDPortState.c
+    	src/QDRgnDef.c
     	src/QDPictures.c
     	src/QDDrawing.c
     	src/QDBridge.c

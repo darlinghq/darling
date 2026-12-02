@@ -77,6 +77,12 @@ QD_HIDDEN Boolean QDPortIsLive(const struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortCurrent(void);
 QD_HIDDEN void QDPortSetClip(struct QDPort *port, RgnHandle rgn);
 QD_HIDDEN void QDPortResetVisible(struct QDPort *port);
+// Defining a region by drawing (QDRgnDef.c): the drawing calls hand what they draw to these while a region is open.
+QD_HIDDEN void QDRgnDefDispose(struct QDPort *port);
+QD_HIDDEN void QDRgnDefRect(struct QDPort *port, const Rect *r);
+QD_HIDDEN void QDRgnDefRgn(struct QDPort *port, RgnHandle rgn);
+QD_HIDDEN void QDRgnDefLine(struct QDPort *port, Point from, Point to);
+QD_HIDDEN void QDRgnDefMove(struct QDPort *port);
 QD_HIDDEN extern const RGBColor kQDSystemHilite;
 QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
 GDHandle GetMainDevice(void);
