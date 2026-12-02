@@ -27,9 +27,10 @@
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-// Numeric values of UIControlEvents and UIControlState: BSD Chameleon UIControl.h (rung 2); Apple's
-// pages give names only (notice above, full text in LICENSE.Chameleon). Omitted for lack of a value source: UIControlStateFocused and the
-// primary/menu action events.
+// Numeric values of UIControlEvents and UIControlState: the declarations began from BSD Chameleon
+// UIControl.h (notice above, full text in LICENSE.Chameleon).  Every value, including
+// UIControlStateFocused and the primary and menu action events, was checked against the public
+// UIKit headers and against a Mac Catalyst process on macOS 26.7.3.
 
 #pragma once
 #import <UIKit/UIView.h>
@@ -47,6 +48,8 @@ typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
     UIControlEventTouchCancel         = 1 <<  8,
 
     UIControlEventValueChanged        = 1 << 12,
+    UIControlEventPrimaryActionTriggered = 1 << 13,
+    UIControlEventMenuActionTriggered = 1 << 14,
 
     UIControlEventEditingDidBegin     = 1 << 16,
     UIControlEventEditingChanged      = 1 << 17,
@@ -65,6 +68,7 @@ typedef NS_OPTIONS(NSUInteger, UIControlState) {
     UIControlStateHighlighted = 1 << 0,
     UIControlStateDisabled    = 1 << 1,
     UIControlStateSelected    = 1 << 2,
+    UIControlStateFocused     = 1 << 3,
     UIControlStateApplication = 0x00FF0000,
     UIControlStateReserved    = 0xFF000000
 };

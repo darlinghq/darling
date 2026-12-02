@@ -73,10 +73,9 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(UIControlEvents)controlEvents
 {
-	// Rung 6: a NULL action raises, so a registration that could never be
-	// delivered is not silently accepted.
+	// A NULL action registers nothing and does not raise (observed on macOS 26.7.3 under Mac Catalyst).
 	if (action == NULL)
-		[NSException raise:NSInvalidArgumentException format:@"UIControl addTarget: action must not be NULL"];
+		return;
 	// Rung 6: registering zero events has nothing to deliver, so no record is made
 	// (the page only says that 0 does not stop delivery to an existing registration).
 	if (controlEvents == 0)
