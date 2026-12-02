@@ -18,22 +18,51 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreGraphics/CGBase.h>
 
 @class SCNMaterialProperty;
 
 @interface SCNMaterial : NSObject
 {
+    NSString *_name;
     NSString *_lightingModelName;
     SCNMaterialProperty *_diffuse;
+    SCNMaterialProperty *_ambient;
+    SCNMaterialProperty *_specular;
+    SCNMaterialProperty *_emission;
+    SCNMaterialProperty *_transparent;
+    SCNMaterialProperty *_reflective;
+    SCNMaterialProperty *_multiply;
+    SCNMaterialProperty *_normal;
+    SCNMaterialProperty *_displacement;
+    SCNMaterialProperty *_ambientOcclusion;
+    SCNMaterialProperty *_selfIllumination;
+    SCNMaterialProperty *_metalness;
+    SCNMaterialProperty *_roughness;
     NSDictionary *_shaderModifiers;
+    CGFloat _transparency;
     BOOL _doubleSided;
     BOOL _writesToDepthBuffer;
     BOOL _readsFromDepthBuffer;
 }
 
+@property (nonatomic, copy) NSString *name;
 @property (nonatomic, copy) NSString *lightingModelName;
 @property (nonatomic, readonly, retain) SCNMaterialProperty *diffuse;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *ambient;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *specular;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *emission;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *transparent;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *reflective;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *multiply;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *normal;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *displacement;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *ambientOcclusion;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *selfIllumination;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *metalness;
+@property (nonatomic, readonly, retain) SCNMaterialProperty *roughness;
 @property (nonatomic, copy) NSDictionary *shaderModifiers;
+@property (nonatomic) CGFloat transparency;
 @property (nonatomic, getter=isDoubleSided) BOOL doubleSided;
 @property (nonatomic) BOOL writesToDepthBuffer;
 @property (nonatomic) BOOL readsFromDepthBuffer;

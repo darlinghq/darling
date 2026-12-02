@@ -503,3 +503,268 @@ Rect *GetRegionBounds(RgnHandle region, Rect *bounds) {
 	}
 	return bounds;
 }
+
+#pragma mark - Polygons, mapping and bitmaps
+
+typedef struct {
+	int64_t num;   // the crossing, minus half a pixel, in units of 1/den pixel
+	int64_t den;   // always positive
+	int inclusive; // a pixel whose center is exactly on the edge belongs to the region
+} Crossing;
+
+static int64_t floorDiv(int64_t a, int64_t b) {
+	int64_t q = a / b;
+	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+}
+
+static int64_t ceilDiv(int64_t a, int64_t b) {
+	return -floorDiv(-a, b);
+}
+
+static int compareCrossing(const void *a, const void *b) {
+	const Crossing *x = a, *y = b;
+	// the products stay below 2^63: the numbers are of the order of 2^33 (twice a 16-bit distance times a 16-bit x) and 2^17
+	int64_t l = x->num * y->den, r = y->num * x->den;
+	return l < r ? -1 : (l > r);
+}
+
+// The area enclosed by the polygon whose corners are the given points, as a list of one row high rectangles
+// in *out (malloc'ed). The points are the centers of pixels, and a pixel belongs to the area when its center is
+// inside the polygon (the even-odd rule). A pixel center that lies exactly on an edge belongs to the area for an edge
+// that runs to the right or straight up, and not for one that runs to the left or straight down.
+// This is exact for horizontal and vertical edges and for edges at 45 degrees. For other slopes it is an
+// approximation: QuickDraw's own scan conversion of lines was observed (Mac OS X 10.14.4, tier 2) to differ from this
+// in about a third of the rows of slanted edges, in a way that follows from no formula tried (tests/src/qd_region_define.c
+// covers the exact cases only).
+static int polygonRows(const Point *pts, int n, IRect **out, int32_t *outCount) {
+	*out = NULL;
+	*outCount = 0;
+	if (n < 3)
+		return 1;
+	int top = pts[0].v, bottom = pts[0].v;
+	for (int i = 1; i < n; i++) {
+		if (pts[i].v < top) top = pts[i].v;
+		if (pts[i].v > bottom) bottom = pts[i].v;
+	}
+	Crossing *crossings = malloc((size_t) n * sizeof(Crossing));
+	IRect *rows = NULL;
+	int32_t count = 0, capacity = 0;
+	if (crossings == NULL)
+		return 0;
+	for (int y = top; y < bottom; y++) {
+		int m = 0;
+		for (int i = 0; i < n; i++) {
+			const Point a = pts[i], b = pts[(i + 1) % n];
+			if (a.v == b.v || y < (a.v < b.v ? a.v : b.v) || y >= (a.v < b.v ? b.v : a.v))
+				continue;
+			int64_t dx = b.h - a.h, dy = b.v - a.v;
+			// where the edge is at the height of the row, half a pixel below the row's center: (x0 + dx*(y + 1/2 - y0)/dy)
+			int64_t num = 2 * dy * a.h + dx * (2 * (int64_t) y + 1 - 2 * a.v), den = 2 * dy;
+			if (den < 0) { num = -num; den = -den; }
+			// QUIRK: a pixel center on an edge belongs to the area for edges that run right or straight up, not for
+			// edges that run left or straight down. Observed black-box on Mac OS X 10.14.4 (tier 2) on regions
+			// made with OpenRgn/LineTo/CloseRgn. Test: tests/src/qd_region_define.c (quirk_pixel_on_an_edge)
+			crossings[m].num = num;
+			crossings[m].den = den;
+			crossings[m].inclusive = dx > 0 || (dx == 0 && dy < 0);
+			m++;
+		}
+		qsort(crossings, (size_t) m, sizeof(Crossing), compareCrossing);
+		for (int k = 0; k + 1 < m; k += 2) {
+			const Crossing *l = &crossings[k], *r = &crossings[k + 1];
+			int64_t first = ceilDiv(l->num, l->den), last = floorDiv(r->num, r->den);
+			if (!l->inclusive && l->num % l->den == 0) first++;
+			if (!r->inclusive && r->num % r->den == 0) last--;
+			if (last + 1 <= first)
+				continue;
+			if (count == capacity) {
+				capacity = capacity ? capacity * 2 : 64;
+				IRect *grown = realloc(rows, (size_t) capacity * sizeof(IRect));
+				if (grown == NULL) {
+					free(rows);
+					free(crossings);
+					return 0;
+				}
+				rows = grown;
+			}
+			rows[count++] = (IRect) {y, (int32_t) first, y + 1, (int32_t) last + 1};
+		}
+	}
+	free(crossings);
+	*out = rows;
+	*outCount = count;
+	return 1;
+}
+
+// Combines the polygon (see polygonRows) into the region with the exclusive or: where a shape is drawn twice nothing is
+// left, as the outlines of a region that is defined with OpenRgn combine.
+__attribute__((visibility("hidden")))
+void QDRegionXorPolygon(RgnHandle acc, const Point *pts, int n) {
+	if (acc == NULL)
+		return;
+	IRect *rows;
+	int32_t rowCount;
+	if (!polygonRows(pts, n, &rows, &rowCount) || rowCount == 0) {
+		free(rows);
+		return;
+	}
+	IRect *shape = NULL;
+	int32_t shapeCount = 0;
+	RegionBlock *a = *handleOf(acc);
+	IRect *result = NULL;
+	int32_t resultCount = 0;
+	if (combine(rows, rowCount, NULL, 0, OpUnion, &shape, &shapeCount) &&
+			combine(a->rects, a->count, shape, shapeCount, OpXor, &result, &resultCount))
+		store(acc, result, resultCount);
+	free(rows);
+	free(shape);
+	free(result);
+}
+
+// The distance of v from the source's start, scaled and rounded to the nearest, halves away from zero.
+static int32_t scaled(int32_t v, int32_t from, int32_t srcSize, int32_t dstSize) {
+	int64_t num = (int64_t) (v - from) * dstSize;
+	int64_t half = srcSize / 2;
+	int64_t q = num >= 0 ? (num + half) / srcSize : -((-num + half) / srcSize);
+	return (int32_t) q;
+}
+
+// QUIRK: a source rectangle without width or height maps every coordinate of that axis to the destination's
+// start. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2): MapPt from an empty
+// rectangle to 0,0,10,10 leaves a point of 5,5 at 0,0. Test: tests/src/qd_region_define.c
+// (quirk_map_from_an_empty_rectangle)
+static void mapAxis(short *v, short srcLo, short srcHi, short dstLo, short dstHi) {
+	if (srcHi == srcLo)
+		*v = dstLo;
+	else
+		*v = clampShort((int32_t) dstLo + scaled(*v, srcLo, srcHi - srcLo, dstHi - dstLo));
+}
+
+void MapPt(Point *pt, const Rect *srcRect, const Rect *dstRect) {
+	if (pt == NULL || srcRect == NULL || dstRect == NULL)
+		return;
+	mapAxis(&pt->h, srcRect->left, srcRect->right, dstRect->left, dstRect->right);
+	mapAxis(&pt->v, srcRect->top, srcRect->bottom, dstRect->top, dstRect->bottom);
+}
+
+void MapRect(Rect *r, const Rect *srcRect, const Rect *dstRect) {
+	if (r == NULL || srcRect == NULL || dstRect == NULL)
+		return;
+	Point topLeft = {r->top, r->left}, bottomRight = {r->bottom, r->right};
+	MapPt(&topLeft, srcRect, dstRect);
+	MapPt(&bottomRight, srcRect, dstRect);
+	r->top = topLeft.v;
+	r->left = topLeft.h;
+	r->bottom = bottomRight.v;
+	r->right = bottomRight.h;
+}
+
+// QUIRK: ScalePt takes the size the result keeps at least one for a positive one, and gives 0 for a size of 0 or
+// less. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2): scaling 1 by 3/7 gives 1,
+// scaling -3 by 6/4 gives 0. A source rectangle without width or height leaves the axis as it was.
+// Test: tests/src/qd_region_define.c (quirk_scale_pt_keeps_a_positive_size)
+static void scaleAxis(short *v, short srcSize, short dstSize) {
+	if (*v <= 0) {
+		*v = 0;
+		return;
+	}
+	if (srcSize == 0)
+		return;
+	int64_t num = (int64_t) *v * dstSize;
+	int64_t q = (num + srcSize / 2) / srcSize;
+	*v = clampShort((int32_t) (q < 1 ? 1 : q));
+}
+
+void ScalePt(Point *pt, const Rect *srcRect, const Rect *dstRect) {
+	if (pt == NULL || srcRect == NULL || dstRect == NULL)
+		return;
+	scaleAxis(&pt->h, (short) (srcRect->right - srcRect->left), (short) (dstRect->right - dstRect->left));
+	scaleAxis(&pt->v, (short) (srcRect->bottom - srcRect->top), (short) (dstRect->bottom - dstRect->top));
+}
+
+// Maps every edge of the region's rectangles; rectangles that end up without area vanish.
+void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect) {
+	if (rgn == NULL || srcRect == NULL || dstRect == NULL)
+		return;
+	RegionBlock *block = *handleOf(rgn);
+	int32_t count = block->count;
+	if (count == 0)
+		return;
+	IRect *mapped = malloc((size_t) count * sizeof(IRect));
+	if (mapped == NULL)
+		return;
+	int32_t kept = 0;
+	for (int32_t i = 0; i < count; i++) {
+		Rect r = {clampShort(block->rects[i].top), clampShort(block->rects[i].left),
+			clampShort(block->rects[i].bottom), clampShort(block->rects[i].right)};
+		MapRect(&r, srcRect, dstRect);
+		if (r.right > r.left && r.bottom > r.top)
+			mapped[kept++] = (IRect) {r.top, r.left, r.bottom, r.right};
+	}
+	IRect *canonical = NULL;
+	int32_t canonicalCount = 0;
+	if (combine(mapped, kept, NULL, 0, OpUnion, &canonical, &canonicalCount))
+		store(rgn, canonical, canonicalCount);
+	free(mapped);
+	free(canonical);
+}
+
+// The set bits of a one bit per pixel BitMap are the area. The bits to the right of the bounds are ignored.
+OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap) {
+	if (region == NULL || bMap == NULL)
+		return paramErr;
+#ifndef __LP64__
+	// QUIRK: in 32-bit code a pixel map (with the flag in the high bit of its rowBytes) is refused with paramErr; in
+	// 64-bit code the flag is ignored. Observed black-box on Mac OS X 10.14.4 (i386 and x86_64, tier 2).
+	// Test: tests/src/qd_region_define.c (quirk_bitmap_to_region_arguments)
+	if ((bMap->rowBytes & 0x8000) != 0)
+		return paramErr;
+#endif
+	SetEmptyRgn(region);
+	int32_t rowBytes = bMap->rowBytes & 0x3FFF;
+	int32_t width = bMap->bounds.right - bMap->bounds.left, height = bMap->bounds.bottom - bMap->bounds.top;
+	if (rowBytes == 0 || width <= 0 || height <= 0 || bMap->baseAddr == NULL)
+		return noErr;
+	if (width > rowBytes * 8)
+		width = rowBytes * 8;
+	IRect *rows = NULL;
+	int32_t count = 0, capacity = 0;
+	for (int32_t y = 0; y < height; y++) {
+		const unsigned char *row = (const unsigned char *) bMap->baseAddr + (size_t) y * rowBytes;
+		int32_t x = 0;
+		while (x < width) {
+			while (x < width && !((row[x >> 3] >> (7 - (x & 7))) & 1))
+				x++;
+			int32_t start = x;
+			while (x < width && ((row[x >> 3] >> (7 - (x & 7))) & 1))
+				x++;
+			if (x > start) {
+				if (count == capacity) {
+					capacity = capacity ? capacity * 2 : 64;
+					IRect *grown = realloc(rows, (size_t) capacity * sizeof(IRect));
+					if (grown == NULL) {
+						free(rows);
+						return memFullErr;
+					}
+					rows = grown;
+				}
+				rows[count++] = (IRect) {bMap->bounds.top + y, bMap->bounds.left + start,
+					bMap->bounds.top + y + 1, bMap->bounds.left + x};
+			}
+		}
+	}
+	IRect *canonical = NULL;
+	int32_t canonicalCount = 0;
+	OSErr result = noErr;
+	if (combine(rows, count, NULL, 0, OpUnion, &canonical, &canonicalCount))
+		store(region, canonical, canonicalCount);
+	else
+		result = memFullErr;
+	free(rows);
+	free(canonical);
+	return result;
+}
+
+Boolean EqualPt(Point a, Point b) {
+	return a.h == b.h && a.v == b.v;
+}

@@ -22,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstdio>
 #include <sys/sysctl.h>
 #include <CarbonCore/Gestalt.h>
+#include <map>
+#include <mutex>
 
 // Gestalt.h documents the packed form for 10.x as BCD digits: the major
 // version in the high byte, then minor and bug-fix in one nibble each, both
@@ -42,6 +44,51 @@ static int packedSystemVersion(int maj, int min, int patch)
 	return (packedMajor << 8) | ((min > 9 ? 9 : min) << 4) | (patch > 9 ? 9 : patch);
 }
 
+// Selectors an application installs or replaces. They are the process's own: nothing is shared with
+// other processes.
+static std::mutex g_gestaltLock;
+static std::map<OSType, SInt32>& gestaltOverrides()
+{
+	static auto* m = new std::map<OSType, SInt32>;
+	return *m;
+}
+
+OSErr NewGestaltValue(OSType selector, SInt32 newValue)
+{
+	SInt32 existing;
+	if (Gestalt(selector, &existing) == noErr)
+		return gestaltDupSelectorErr;
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltOverrides()[selector] = newValue;
+	return noErr;
+}
+
+// The selector has to exist, an installed one or one the system answers
+OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue)
+{
+	SInt32 existing;
+	if (Gestalt(selector, &existing) != noErr)
+		return gestaltUndefSelectorErr;
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltOverrides()[selector] = replacementValue;
+	return noErr;
+}
+
+OSErr SetGestaltValue(OSType selector, SInt32 newValue)
+{
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltOverrides()[selector] = newValue;
+	return noErr;
+}
+
+// Removes what the application installed or replaced; the system's own answer, if there is one, is back
+OSErr DeleteGestaltValue(OSType selector)
+{
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltOverrides().erase(selector);
+	return noErr;
+}
+
 OSErr Gestalt(OSType type, SInt32* value)
 {
 	// No response pointer is not a supported call. macOS does not define
@@ -50,6 +97,15 @@ OSErr Gestalt(OSType type, SInt32* value)
 	if (!value)
 		return paramErr;
 	*value = 0;
+	{
+		std::lock_guard<std::mutex> lock(g_gestaltLock);
+		auto it = gestaltOverrides().find(type);
+		if (it != gestaltOverrides().end())
+		{
+			*value = it->second;
+			return noErr;
+		}
+	}
 	switch (type)
 	{
 	case gestaltSystemVersion:
