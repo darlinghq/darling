@@ -272,10 +272,11 @@ enum {
 Boolean CheckEventQueueForUserCancel(void);
 
 #ifndef __LP64__
-#include <QD/QD.h>
-// The classic Event Manager (32-bit only): events one at a time as EventRecords
+// The classic Event Manager (32-bit only): events one at a time as EventRecords. (The region of WaitNextEvent() is
+// declared as the pointer it is: QuickDraw's header is not included here, as the window system backends that
+// only want the key codes of this header also include the headers of X11, which QuickDraw's clash with.)
 Boolean GetNextEvent(EventMask eventMask, EventRecord* theEvent);
-Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, RgnHandle mouseRgn);
+Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn);
 Boolean EventAvail(EventMask eventMask, EventRecord* theEvent);
 OSErr PostEvent(EventKind eventNum, UInt32 eventMsg);
 Boolean Button(void);
