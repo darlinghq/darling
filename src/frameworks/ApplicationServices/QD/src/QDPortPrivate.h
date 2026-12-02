@@ -33,6 +33,7 @@ struct QDPort {
 	short penVis;           // drawn when >= 0
 	QDPattern penPat;
 	QDPattern bkPat;
+	QDPattern fillPat;      // the pattern of the last FillRect or FillRgn, which the fill verb draws
 	RGBColor fgColor;
 	RGBColor bkColor;
 	short txFont, txSize, txMode;

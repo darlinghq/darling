@@ -384,41 +384,76 @@ void GetClip(RgnHandle rgn)
 
 // ---------------------------------------------------------------- shapes
 
-void PaintRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x31, r, NULL); if (p && p->rgnDef) { QDRgnDefRect(p, r); return; } if (p && p->penVis >= 0) fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); }
-void EraseRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x32, r, NULL); if (p && p->rgnDef) { QDRgnDefRect(p, r); return; } if (p) fill_rect(p, r, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); }
-void InvertRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x33, r, NULL); if (p && p->rgnDef) { QDRgnDefRect(p, r); return; } if (p) fill_rect(p, r, &kBlack, kPatXor, p->fgColor, p->bkColor); }
-void FillRect(const Rect *r, const QDPattern *pat) { struct QDPort *p = current(); QDRecordRect(p, 0x34, r, pat); if (p && p->rgnDef) { QDRgnDefRect(p, r); return; } if (p && pat) fill_rect(p, r, pat, kPatCopy, p->fgColor, p->bkColor); }
+// ---------------------------------------------------------------- drawing through the port's procedures
+//
+// Rectangles, regions and lines are drawn through the bottleneck procedures of the port (SetPortGrafProcs): a procedure
+// that the port has replaces the standard drawing of its kind, and the standard drawing is what StdRect, StdRgn and
+// StdLine do (a replacement calls them to draw). A graphics verb (frame, paint, erase, invert, fill) says what is to
+// be done. Reference: Inside Macintosh: Imaging With QuickDraw, "Customizing QuickDraw Operations".
 
-// The frame lies inside the rectangle, pen width on the sides and pen height on top and bottom.
-void FrameRect(const Rect *r)
+typedef void (*RectProc)(SInt8 verb, const Rect *r);
+typedef void (*RgnProc)(SInt8 verb, RgnHandle rgn);
+typedef void (*LineProc)(Point newPt);
+// the first fields of the procedure record (CQDProcs, in the order of the Quickdraw reference)
+struct ProcTable { void *textProc; LineProc lineProc; RectProc rectProc; void *rRectProc; void *ovalProc; void *arcProc; void *polyProc;
+	RgnProc rgnProc; };
+
+enum { kVerbFrame = 0, kVerbPaint = 1, kVerbErase = 2, kVerbInvert = 3, kVerbFill = 4 };
+
+static void std_rect(struct QDPort *p, int verb, const Rect *r)
+{
+	if (p->rgnDef) { QDRgnDefRect(p, r); return; }
+	switch (verb) {
+		case kVerbFrame: {
+			// The frame lies inside the rectangle, pen width on the sides and pen height on top and bottom.
+			if (!r || p->penVis < 0 || r->right <= r->left || r->bottom <= r->top) return;
+			short pw = p->penSize.h, ph = p->penSize.v;
+			if (pw <= 0 || ph <= 0) return;
+			if (r->right - r->left <= 2 * pw || r->bottom - r->top <= 2 * ph) {
+				fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+				return;
+			}
+			Rect side;
+			SetRect(&side, r->left, r->top, r->right, r->top + ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			SetRect(&side, r->left, r->bottom - ph, r->right, r->bottom); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			SetRect(&side, r->left, r->top + ph, r->left + pw, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			break;
+		}
+		case kVerbPaint: if (p->penVis >= 0) fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); break;
+		case kVerbErase: fill_rect(p, r, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); break;
+		case kVerbInvert: fill_rect(p, r, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
+		case kVerbFill: fill_rect(p, r, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); break;
+	}
+}
+
+static void rect_entry(int verb, const Rect *r, const QDPattern *pat)
 {
 	struct QDPort *p = current();
-	QDRecordRect(p, 0x30, r, NULL);
-	if (p && p->rgnDef) { QDRgnDefRect(p, r); return; }
-	if (!p || !r || p->penVis < 0 || r->right <= r->left || r->bottom <= r->top) return;
-	short pw = p->penSize.h, ph = p->penSize.v;
-	if (pw <= 0 || ph <= 0) return;
-	if (r->right - r->left <= 2 * pw || r->bottom - r->top <= 2 * ph) {
-		fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-		return;
-	}
-	Rect side;
-	SetRect(&side, r->left, r->top, r->right, r->top + ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-	SetRect(&side, r->left, r->bottom - ph, r->right, r->bottom); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-	SetRect(&side, r->left, r->top + ph, r->left + pw, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-	SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+	if (!p) return;
+	if (verb == kVerbFill && !pat) return;
+	QDRecordRect(p, 0x30u + (unsigned) verb, r, pat);
+	if (pat) p->fillPat = *pat;
+	struct ProcTable *procs = p->grafProcs;
+	if (procs && procs->rectProc) { procs->rectProc((SInt8) verb, r); return; }
+	std_rect(p, verb, r);
 }
+
+void StdRect(SInt8 verb, const Rect *r) { struct QDPort *p = current(); if (p) std_rect(p, verb, r); }
+
+void PaintRect(const Rect *r) { rect_entry(kVerbPaint, r, NULL); }
+void EraseRect(const Rect *r) { rect_entry(kVerbErase, r, NULL); }
+void InvertRect(const Rect *r) { rect_entry(kVerbInvert, r, NULL); }
+void FillRect(const Rect *r, const QDPattern *pat) { rect_entry(kVerbFill, r, pat); }
+void FrameRect(const Rect *r) { rect_entry(kVerbFrame, r, NULL); }
 
 void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { if (p->rgnDef) QDRgnDefMove(p); p->penLoc.h = h; p->penLoc.v = v; } }
 void Move(short dh, short dv) { struct QDPort *p = current(); if (p) { if (p->rgnDef) QDRgnDefMove(p); p->penLoc.h += dh; p->penLoc.v += dv; } }
 
 // The pen rectangle hangs below and to the right of each point of the line.
-void LineTo(short h, short v)
+static void std_line(struct QDPort *p, short h, short v)
 {
-	struct QDPort *p = current();
-	if (!p) return;
 	int x0 = p->penLoc.h, y0 = p->penLoc.v, x1 = h, y1 = v;
-	{ Point from = {(short) y0, (short) x0}, to = {v, h}; QDRecordLine(p, from, to); }
 	p->penLoc.h = h;
 	p->penLoc.v = v;
 	if (p->rgnDef) {
@@ -439,6 +474,18 @@ void LineTo(short h, short v)
 	}
 }
 
+void StdLine(Point newPt) { struct QDPort *p = current(); if (p) std_line(p, newPt.h, newPt.v); }
+
+void LineTo(short h, short v)
+{
+	struct QDPort *p = current();
+	if (!p) return;
+	{ Point from = {p->penLoc.v, p->penLoc.h}, to = {v, h}; QDRecordLine(p, from, to); }
+	struct ProcTable *procs = p->grafProcs;
+	if (procs && procs->lineProc) { Point to = {v, h}; procs->lineProc(to); return; }
+	std_line(p, h, v);
+}
+
 void Line(short dh, short dv) { struct QDPort *p = current(); if (p) LineTo(p->penLoc.h + dh, p->penLoc.v + dv); }
 
 // Fills the area of the region with the pattern, in the given transfer mode.
@@ -455,64 +502,55 @@ static void fill_region(struct QDPort *p, RgnHandle rgn, const QDPattern *pat, s
 		}
 }
 
-void FillRgn(RgnHandle rgn, const QDPattern *pat)
+static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 {
-	struct QDPort *p = current();
-	if (!p || !rgn || !pat) return;
+	if (!rgn) return;
 	if (p->rgnDef) { QDRgnDefRgn(p, rgn); return; }
-	fill_region(p, rgn, pat, kPatCopy, p->fgColor, p->bkColor);
-}
-
-void PaintRgn(RgnHandle rgn)
-{
-	struct QDPort *p = current();
-	if (!p || !rgn) return;
-	if (p->rgnDef) { QDRgnDefRgn(p, rgn); return; }
-	if (p->penVis >= 0)
-		fill_region(p, rgn, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-}
-
-void EraseRgn(RgnHandle rgn)
-{
-	struct QDPort *p = current();
-	if (!p || !rgn) return;
-	if (p->rgnDef) { QDRgnDefRgn(p, rgn); return; }
-	RGBColor fg = p->fgColor;
-	p->fgColor = p->bkColor; // the background pattern is drawn in the background color
-	fill_region(p, rgn, &kBlack, kPatCopy, p->fgColor, p->bkColor);
-	p->fgColor = fg;
-}
-
-void InvertRgn(RgnHandle rgn)
-{
-	struct QDPort *p = current();
-	if (!p || !rgn) return;
-	if (p->rgnDef) { QDRgnDefRgn(p, rgn); return; }
-	fill_region(p, rgn, &kBlack, kPatXor, p->fgColor, p->bkColor);
-}
-
-// The outline of the region is drawn with the pen inside the region: what is left of the region when it is inset by the
-// pen size. A region that the pen makes vanish is painted whole.
-void FrameRgn(RgnHandle rgn)
-{
-	struct QDPort *p = current();
-	if (!p || !rgn) return;
-	if (p->rgnDef) { QDRgnDefRgn(p, rgn); return; }
-	if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
-	RgnHandle inner = NewRgn(), edge = NewRgn();
-	if (!inner || !edge) {
-		if (inner) DisposeRgn(inner);
-		if (edge) DisposeRgn(edge);
-		gQDError = cNoMemErr;
-		return;
+	switch (verb) {
+		case kVerbFrame: {
+			// The outline of the region is drawn with the pen inside the region: what is left of the region when it is
+			// inset by the pen size.
+			if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
+			RgnHandle inner = NewRgn(), edge = NewRgn();
+			if (!inner || !edge) {
+				if (inner) DisposeRgn(inner);
+				if (edge) DisposeRgn(edge);
+				gQDError = cNoMemErr;
+				return;
+			}
+			CopyRgn(rgn, inner);
+			InsetRgn(inner, p->penSize.h, p->penSize.v);
+			DiffRgn(rgn, inner, edge);
+			fill_region(p, edge, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+			DisposeRgn(inner);
+			DisposeRgn(edge);
+			break;
+		}
+		case kVerbPaint: if (p->penVis >= 0) fill_region(p, rgn, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); break;
+		case kVerbErase: fill_region(p, rgn, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); break;
+		case kVerbInvert: fill_region(p, rgn, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
+		case kVerbFill: fill_region(p, rgn, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); break;
 	}
-	CopyRgn(rgn, inner);
-	InsetRgn(inner, p->penSize.h, p->penSize.v);
-	DiffRgn(rgn, inner, edge);
-	fill_region(p, edge, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
-	DisposeRgn(inner);
-	DisposeRgn(edge);
 }
+
+static void rgn_entry(int verb, RgnHandle rgn, const QDPattern *pat)
+{
+	struct QDPort *p = current();
+	if (!p || !rgn) return;
+	if (verb == kVerbFill && !pat) return;
+	if (pat) p->fillPat = *pat;
+	struct ProcTable *procs = p->grafProcs;
+	if (procs && procs->rgnProc) { procs->rgnProc((SInt8) verb, rgn); return; }
+	std_rgn(p, verb, rgn);
+}
+
+void StdRgn(SInt8 verb, RgnHandle rgn) { struct QDPort *p = current(); if (p) std_rgn(p, verb, rgn); }
+
+void FillRgn(RgnHandle rgn, const QDPattern *pat) { rgn_entry(kVerbFill, rgn, pat); }
+void PaintRgn(RgnHandle rgn) { rgn_entry(kVerbPaint, rgn, NULL); }
+void EraseRgn(RgnHandle rgn) { rgn_entry(kVerbErase, rgn, NULL); }
+void InvertRgn(RgnHandle rgn) { rgn_entry(kVerbInvert, rgn, NULL); }
+void FrameRgn(RgnHandle rgn) { rgn_entry(kVerbFrame, rgn, NULL); }
 
 // Moves the bits of r by (dh, dv) inside r; the uncovered part is erased and returned.
 void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)

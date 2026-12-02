@@ -260,6 +260,85 @@ QDErr UnlockPortBits(GrafPtr port);
 void QDFlushPortBuffer(CGrafPtr port, RgnHandle region);
 QDErr QDError(void);
 
+/* The bottleneck procedures of a port: drawing is done through them when a port has them (32-bit only) */
+enum {
+	kQDGrafVerbFrame = 0,
+	kQDGrafVerbPaint = 1,
+	kQDGrafVerbErase = 2,
+	kQDGrafVerbInvert = 3,
+	kQDGrafVerbFill = 4
+};
+typedef SInt8 GrafVerb;
+typedef void (*QDTextProcPtr)(short byteCount, const void *textBuf, Point numer, Point denom);
+typedef void (*QDLineProcPtr)(Point newPt);
+typedef void (*QDRectProcPtr)(GrafVerb verb, const Rect *r);
+typedef void (*QDRRectProcPtr)(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight);
+typedef void (*QDOvalProcPtr)(GrafVerb verb, const Rect *r);
+typedef void (*QDArcProcPtr)(GrafVerb verb, const Rect *r, short startAngle, short arcAngle);
+typedef void (*QDPolyProcPtr)(GrafVerb verb, Handle poly);
+typedef void (*QDRgnProcPtr)(GrafVerb verb, RgnHandle rgn);
+typedef void (*QDBitsProcPtr)(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, short mode, RgnHandle maskRgn);
+typedef void (*QDCommentProcPtr)(short kind, short dataSize, Handle dataHandle);
+typedef short (*QDTxMeasProcPtr)(short byteCount, const void *textAddr, Point *numer, Point *denom, void *info);
+typedef void (*QDGetPicProcPtr)(void *dataPtr, short byteCount);
+typedef void (*QDPutPicProcPtr)(const void *dataPtr, short byteCount);
+typedef void (*QDOpcodeProcPtr)(const Rect *fromRect, const Rect *toRect, UInt16 opcode, SInt16 version);
+typedef QDTextProcPtr QDTextUPP;
+typedef QDLineProcPtr QDLineUPP;
+typedef QDRectProcPtr QDRectUPP;
+typedef QDRRectProcPtr QDRRectUPP;
+typedef QDOvalProcPtr QDOvalUPP;
+typedef QDArcProcPtr QDArcUPP;
+typedef QDPolyProcPtr QDPolyUPP;
+typedef QDRgnProcPtr QDRgnUPP;
+typedef QDBitsProcPtr QDBitsUPP;
+typedef QDCommentProcPtr QDCommentUPP;
+typedef QDTxMeasProcPtr QDTxMeasUPP;
+typedef QDGetPicProcPtr QDGetPicUPP;
+typedef QDPutPicProcPtr QDPutPicUPP;
+typedef QDOpcodeProcPtr QDOpcodeUPP;
+#pragma pack(push, 2)
+struct CQDProcs {
+	QDTextUPP textProc;
+	QDLineUPP lineProc;
+	QDRectUPP rectProc;
+	QDRRectUPP rRectProc;
+	QDOvalUPP ovalProc;
+	QDArcUPP arcProc;
+	QDPolyUPP polyProc;
+	QDRgnUPP rgnProc;
+	QDBitsUPP bitsProc;
+	QDCommentUPP commentProc;
+	QDTxMeasUPP txMeasProc;
+	QDGetPicUPP getPicProc;
+	QDPutPicUPP putPicProc;
+	QDOpcodeUPP opcodeProc;
+	void *newProc1;
+	void *newProc2;
+	void *newProc3;
+	void *newProc4;
+	void *newProc5;
+	void *newProc6;
+};
+#pragma pack(pop)
+typedef struct CQDProcs CQDProcs;
+typedef CQDProcs *CQDProcsPtr;
+CQDProcsPtr GetPortGrafProcs(CGrafPtr port);
+void SetPortGrafProcs(CGrafPtr port, CQDProcsPtr procs);
+void SetStdCProcs(CQDProcs *procs);
+void StdRect(GrafVerb verb, const Rect *r);
+void StdRgn(GrafVerb verb, RgnHandle rgn);
+void StdLine(Point newPt);
+QDRectUPP NewQDRectUPP(QDRectProcPtr userRoutine);
+QDRgnUPP NewQDRgnUPP(QDRgnProcPtr userRoutine);
+QDLineUPP NewQDLineUPP(QDLineProcPtr userRoutine);
+void DisposeQDRectUPP(QDRectUPP userUPP);
+void DisposeQDRgnUPP(QDRgnUPP userUPP);
+void DisposeQDLineUPP(QDLineUPP userUPP);
+void InvokeQDRectUPP(GrafVerb verb, const Rect *r, QDRectUPP userUPP);
+void InvokeQDRgnUPP(GrafVerb verb, RgnHandle rgn, QDRgnUPP userUPP);
+void InvokeQDLineUPP(Point newPt, QDLineUPP userUPP);
+
 /* Black and white cursors (32-bit only) */
 #pragma pack(push, 2)
 typedef short Bits16[16];
@@ -465,6 +544,18 @@ short TextWidth(const void *textBuf, short firstByte, short byteCount);
 short StringWidth(ConstStr255Param s);
 short CharWidth(CharParameter ch);
 void GetFontInfo(FontInfo *info);
+#pragma pack(push, 2)
+struct FMetricRec {
+	Fixed ascent;
+	Fixed descent;
+	Fixed leading;
+	Fixed widMax;
+	Handle wTabHandle;
+};
+#pragma pack(pop)
+typedef struct FMetricRec FMetricRec;
+typedef FMetricRec *FMetricRecPtr;
+void FontMetrics(FMetricRecPtr theMetrics);
 void GetFNum(ConstStr255Param name, short *familyID);
 void GetFontName(short familyID, Str255 name);
 
