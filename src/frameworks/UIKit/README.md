@@ -126,3 +126,16 @@ first use as a generic RGB or gray color and is owned by the `UIColor`;
 `getRed:green:blue:alpha:` always succeeds (gray reads back as equal components);
 `colorWithCGColor:` raises `NSInvalidArgumentException` for NULL and for color
 models other than RGB and monochrome, and does not preserve the source color space.
+
+## Keyboard notification names
+
+The six documented keyboard notification constants (`UIKeyboardWillShowNotification`,
+`DidShow`, `WillHide`, `DidHide`, `WillChangeFrame`, `DidChangeFrame`) are exported.
+Nothing posts them: UIKit here has no keyboard, so no producer exists and none is
+faked. Specification, rung 3: the DocC pages for
+`UIResponder.keyboard{Will,Did}{Show,Hide,ChangeFrame}Notification`, which give the
+names and the `NSNotification.Name` type but not the string values. The values equal
+the symbol names, as in Chameleon `UIWindow.m` (BSD notice in `LICENSE.Chameleon`),
+a rung 6 choice; whether Apple's strings are identical is unresolved. The userInfo
+key constants and the private `UIKeyboardRenderDidFinishNotification` are not
+exported.
