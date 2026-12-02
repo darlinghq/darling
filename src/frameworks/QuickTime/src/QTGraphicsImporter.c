@@ -66,7 +66,7 @@ static void releaseDataRef(struct Importer *importer);
 
 enum { kImporterMagic = 0x47524950 /* 'GRIP' */ };
 
-static const OSType kImporterTypes[] = { 'PICT', 'JPEG', 'PNGf', 'GIFf', 'TIFF', 'BMPf' };
+static const OSType kImporterTypes[] = { 'PICT', 'JPEG', 'PNGf', 'GIFf', 'TIFF', 'BMPf', '8BPS' };
 
 static struct Importer *importerOf(ComponentInstance ci)
 {
@@ -253,6 +253,8 @@ static OSType typeOfFile(const struct Source *src, size_t *pictOffset)
 		return 'TIFF';
 	if (b[0] == 'B' && b[1] == 'M')
 		return 'BMPf';
+	if (memcmp(b, "8BPS", 4) == 0 && b[4] == 0 && b[5] == 1)
+		return '8BPS';
 	if (looksLikePict(b, n, pictOffset))
 		return 'PICT';
 	return 0;
@@ -389,6 +391,11 @@ static SInt16 depthOfHeader(const struct Source *src, OSType type)
 	}
 	if (type == 'GIFf')
 		return 8;
+	if (type == '8BPS' && n >= 24) {
+		// a Photoshop file's depth is its channels times the bits of a channel
+		int depth = ((b[12] << 8) | b[13]) * ((b[22] << 8) | b[23]);
+		return (SInt16) (depth > 32 ? 32 : depth);
+	}
 	return 0;
 }
 
@@ -420,6 +427,7 @@ static Boolean imageDetails(const struct Source *src, OSType type, struct Detail
 		case 'PNGf': d->codec = 'png '; d->name = "PNG"; break;
 		case 'GIFf': d->codec = 'gif '; d->name = "GIF"; break;
 		case 'TIFF': d->codec = 'tiff'; d->name = "TIFF"; break;
+		case '8BPS': d->codec = '8BPS'; d->name = "Planar RGB"; break;
 		default: d->codec = 'WRLE'; d->name = "BMP"; break;
 	}
 	CGImageRelease(image);
@@ -930,7 +938,18 @@ ComponentResult GraphicsImportDraw(ComponentInstance ci)
 		CopyBits(GetPortBitMapForCopyBits(port), GetPortBitMapForCopyBits(temp), &bounds, &bounds, 0, NULL);
 		target = temp;
 	}
+	// QUIRK: a Photoshop file that is not in RGB mode (gray, CMYK, ...) does not draw: codecBadDataErr. Observed on
+	// macOS 10.14.4 (tier 2, mac-probes/rl1204-host5/qt2.c, a one channel gray file). Test: quicktime_graphics_importer_data_refs.
+	if (type == '8BPS') {
+		uint8_t head[26];
+		size_t got = 0;
+		if (readFile(&importer->source, head, sizeof(head), &got) && got == sizeof(head) && ((head[24] << 8) | head[25]) != 3) {
+			err = codecBadDataErr;
+			goto done;
+		}
+	}
 	err = type == 'PICT' ? drawPictFile(&importer->source, pictOffset, target, &dest) : drawImageFile(&importer->source, target, &dest);
+done:
 	if (temp) {
 		if (err == noErr)
 			CopyBits(GetPortBitMapForCopyBits(temp), GetPortBitMapForCopyBits(port), &bounds, &bounds, 0, NULL);
