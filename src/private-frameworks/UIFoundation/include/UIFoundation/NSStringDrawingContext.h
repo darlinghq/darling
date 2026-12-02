@@ -31,6 +31,11 @@
         CGFloat _actualScaleFactor;
         CGFloat _actualTrackingAdjustment;
         NSRect _totalBounds;
+        NSInteger _maximumNumberOfLines;
+        BOOL _wrapsForTruncationMode;
+        BOOL _wantsNumberOfLineFragments;
+        NSInteger _numberOfLineFragments;
+        BOOL _hasTruncatedRanges;
     NS_EXTRA_IVARS_END(NSStringDrawingContext)
 }
 
@@ -39,5 +44,16 @@
 @property(readonly) CGFloat actualScaleFactor;
 @property(readonly) CGFloat actualTrackingAdjustment;
 @property(readonly) NSRect totalBounds;
+
+// Not in the public header: the number of lines drawing may use (0 for as many as fit), whether a
+// truncating line break mode of a paragraph style wraps and truncates only the last line (it is a
+// single truncated line per paragraph otherwise), and, as results of a drawing or measuring call,
+// the number of line fragments (kept up to date when it is wanted) and whether text was left out
+// or ended with an ellipsis.
+@property NSInteger maximumNumberOfLines;
+@property BOOL wrapsForTruncationMode;
+@property BOOL wantsNumberOfLineFragments;
+@property(readonly) NSInteger numberOfLineFragments;
+@property(readonly) BOOL hasTruncatedRanges;
 
 @end

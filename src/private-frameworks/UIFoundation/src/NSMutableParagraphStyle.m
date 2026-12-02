@@ -66,6 +66,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setHorizontalAlignment: (NSInteger) alignment {
     UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = alignment;
+    if (alignment >= 2 && alignment <= 4)
+        UIF_EXTRA_NSParagraphStyle(self)->_alignment = (NSTextAlignment) (alignment - 2);
 }
 
 - (void) setParagraphSpacing: (CGFloat) spacing {
@@ -106,6 +108,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setAlignment: (NSTextAlignment) alignment {
     UIF_EXTRA_NSParagraphStyle(self)->_alignment = alignment;
+    UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = UIFHorizontalAlignmentForAlignment(alignment);
 }
 
 - (void) setLineBreakMode: (NSLineBreakMode) mode {
