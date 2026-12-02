@@ -65,10 +65,14 @@ void elfcalls_make(struct elf_calls* calls);
 // C library has no registered rseq area. dyld uses it for the CPU number reads
 // of a macOS shared cache.
 #define MLDR_RSEQ_CPU_KEY "darling_rseq_cpu_offset="
-#define MLDR_APPLEP_COUNT 7
+// Present, set to 1, when mldr turned the PAC keys off for this process, the
+// same key name XNU's kernel uses for dyld.
+#define MLDR_PTRAUTH_KEY "ptrauth_disabled=1"
+#define MLDR_APPLEP_COUNT 8
 #define MLDR_TSD_SLOT_SIZE (sizeof(MLDR_TSD_SLOT_KEY) + 2 * sizeof(unsigned long))
 #define MLDR_ELFCALLS_SIZE_SIZE (sizeof(MLDR_ELFCALLS_SIZE_KEY) + 2 * sizeof(size_t))
 #define MLDR_RSEQ_CPU_SIZE (sizeof(MLDR_RSEQ_CPU_KEY) + 2 * sizeof(unsigned long))
+#define MLDR_PTRAUTH_SIZE sizeof(MLDR_PTRAUTH_KEY)
 uintptr_t __darling_arm64_tsd_slot_offset(void);
 bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 #else
@@ -76,6 +80,7 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 #define MLDR_TSD_SLOT_SIZE 0
 #define MLDR_ELFCALLS_SIZE_SIZE 0
 #define MLDR_RSEQ_CPU_SIZE 0
+#define MLDR_PTRAUTH_SIZE 0
 #endif
 
 static struct elf_calls _elfcalls;
@@ -104,6 +109,8 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	char __user* rseq_cpu_user = NULL;
 	char rseq_cpu[MLDR_RSEQ_CPU_SIZE] = {0};
 	intptr_t rseq_cpu_offset = 0;
+	char __user* ptrauth_user = NULL;
+	size_t applep_index;
 #endif
 	char __user* applep_contents[MLDR_APPLEP_COUNT];
 
@@ -153,7 +160,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	// `envc`-count pointers for env vars (+1 for NULL)
 	// `sizeof(applep_contents) / sizeof(*applep_contents)`-count pointers for applep arguments (already includes NULL)
 	// space for exepath, kernfd, and elfcalls
-	sp -= 1 + 1 + (lr->argc + 1) + (lr->envc + 1) + (sizeof(applep_contents) / sizeof(*applep_contents)) + user_long_count(exepath_len + sizeof(EXECUTABLE_PATH) + sizeof(kernfd) + sizeof(elfcalls) + MLDR_TSD_SLOT_SIZE + MLDR_ELFCALLS_SIZE_SIZE + MLDR_RSEQ_CPU_SIZE);
+	sp -= 1 + 1 + (lr->argc + 1) + (lr->envc + 1) + (sizeof(applep_contents) / sizeof(*applep_contents)) + user_long_count(exepath_len + sizeof(EXECUTABLE_PATH) + sizeof(kernfd) + sizeof(elfcalls) + MLDR_TSD_SLOT_SIZE + MLDR_ELFCALLS_SIZE_SIZE + MLDR_RSEQ_CPU_SIZE + MLDR_PTRAUTH_SIZE);
 
 	exepath_user = (char __user*) lr->stack_top - exepath_len - sizeof(EXECUTABLE_PATH);
 	memcpy(exepath_user, EXECUTABLE_PATH, sizeof(EXECUTABLE_PATH)-1);
@@ -183,6 +190,12 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 		rseq_cpu_user = elfcalls_size_user - MLDR_RSEQ_CPU_SIZE;
 		memcpy(rseq_cpu_user, rseq_cpu, MLDR_RSEQ_CPU_SIZE);
 	}
+
+	if (lr->ptrauth_disabled)
+	{
+		ptrauth_user = elfcalls_size_user - MLDR_RSEQ_CPU_SIZE - MLDR_PTRAUTH_SIZE;
+		memcpy(ptrauth_user, MLDR_PTRAUTH_KEY, MLDR_PTRAUTH_SIZE);
+	}
 #endif
 
 	applep_contents[0] = exepath_user;
@@ -191,8 +204,13 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #if defined(__aarch64__)
 	applep_contents[3] = tsd_slot_user;
 	applep_contents[4] = elfcalls_size_user;
-	applep_contents[5] = rseq_cpu_user;
-	applep_contents[6] = NULL;
+	// the optional entries are packed, since a NULL ends the vector
+	applep_index = 5;
+	if (rseq_cpu_user)
+		applep_contents[applep_index++] = rseq_cpu_user;
+	if (ptrauth_user)
+		applep_contents[applep_index++] = ptrauth_user;
+	applep_contents[applep_index] = NULL;
 #else
 	applep_contents[3] = NULL;
 #endif
