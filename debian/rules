@@ -116,6 +116,24 @@ endif
 %:
 	dh $@ --builddirectory=debbuild $(DH_PACKAGES)
 
+# DARLING_PREBUILT_TREES: a directory with one tree per install component (core, system, cli ... and
+# core_native), already built and installed, which the CI of the build units fills. The steps that
+# build and install are then replaced by copying the trees to where the install steps put them;
+# dh_install, dh_makeshlibs, make-shlibdeps and the rest are the same as for a build from source.
+ifneq ($(DARLING_PREBUILT_TREES),)
+override_dh_auto_configure-indep override_dh_auto_configure-arch override_dh_auto_build-indep override_dh_auto_build-arch override_dh_auto_test-arch:
+	@true
+
+override_dh_auto_install-indep:
+	set -e; $(foreach INDEX,$(INDICES), \
+		mkdir -p debian/tmp/$(word $(INDEX),$(PACKAGE_SUFFIXES)); \
+		cp -a $(DARLING_PREBUILT_TREES)/$(word $(INDEX),$(DARLING_COMPONENTS))/. debian/tmp/$(word $(INDEX),$(PACKAGE_SUFFIXES))/ ; \
+	)
+
+override_dh_auto_install-arch:
+	mkdir -p debian/tmp/core-native
+	cp -a $(DARLING_PREBUILT_TREES)/core_native/. debian/tmp/core-native/
+else
 override_dh_auto_configure-indep:
 	mkdir debbuild -p
 	cd debbuild && CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" cmake .. $(CMAKE_COMMON) -DDARLING_SWIFT_WMO=ON "-DDARLING_ARCHS=$(DARLING_DEB_ARCHS)"
@@ -143,6 +161,8 @@ override_dh_auto_install-indep:
 
 override_dh_auto_install-arch:
 	cd debbuild-native && DESTDIR=../debian/tmp/core-native cmake -DCOMPONENT=core_native -P cmake_install.cmake
+
+endif
 
 # The host libraries the Mach-O binaries load through their ELF wrappers ($(macho:Depends))
 override_dh_makeshlibs-indep:
