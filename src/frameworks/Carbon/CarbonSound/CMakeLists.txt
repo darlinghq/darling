@@ -24,6 +24,7 @@ add_framework(CarbonSound
 		CoreAudio
 		AudioToolbox
 		CoreFoundation
+		CoreServices
 		system
 		cxx
 )
