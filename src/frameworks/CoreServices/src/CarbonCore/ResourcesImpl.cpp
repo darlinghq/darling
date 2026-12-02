@@ -156,7 +156,7 @@ void Resources::ResourceData::load()
 	if (data && !*data)
 	{
 		// (also gives a zero-length resource its non-NULL block)
-		SetHandleSize(data, dataBacking.size());
+		ReallocateHandle(data, dataBacking.size());
 		if (!dataBacking.empty())
 			memcpy(*data, dataBacking.data(), dataBacking.size());
 	}
