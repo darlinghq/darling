@@ -703,8 +703,14 @@ OSStatus MPSignalSemaphore(MPSemaphoreID semaphore)
 	return signalSemaphoreObject(semaphore);
 }
 
+// QUIRK: a wait on the null ID succeeds at once (any other ID that is not a semaphore gives kMPInvalidIDErr).
+// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+// vd-upstream/mac-probes/rl1202-mp-probe.c.
+// Test: tests/src/mp_services.c (mp_quirk_wait_on_null_semaphore)
 OSStatus MPWaitOnSemaphore(MPSemaphoreID semaphore, Duration timeout)
 {
+	if (!semaphore)
+		return noErr;
 	auto s = lookupAs<MPSemaphore>(semaphore, kOpaqueSemaphoreID);
 	if (!s)
 		return kMPInvalidIDErr;
@@ -1121,8 +1127,19 @@ LogicalAddress MPAllocateAligned(ByteCount size, UInt8 alignment, OptionBits opt
 	if (options & kMPAllocateClearMask)
 		memset(p, 0, size);
 	{
+		// QUIRK: the size of a block is reported rounded up to a multiple of 8 bytes (i386) or 16 bytes
+		// (x86_64) of the size asked for, with that unit as the least size (100 gives 104 on i386 and 112 on
+		// x86_64), and at least 512 for a block aligned to more than 16 bytes. Not documented. Evidence:
+		// black-box observation on macOS 10.14.4 (tier 2): i386 100 -> 104, x86_64 0, 1, 4 -> 16, 13 -> 16,
+		// 40 -> 48, 121 -> 128, and a 10 byte block aligned to 4096 -> 512 on both,
+		// vd-upstream/mac-probes/rl1202-mp-probe.c.
+		// Test: tests/src/mp_services.c (mp_quirk_block_size_rounded_to_unit)
+		const size_t unit = sizeof(void*) == 8 ? 16 : 8;
+		size_t reported = size < unit ? unit : (size + unit - 1) & ~(unit - 1);
+		if (align > 16 && reported < 512)
+			reported = 512;
 		std::lock_guard<std::mutex> g(blockSizesLock());
-		blockSizes()[p] = size;
+		blockSizes()[p] = reported;
 	}
 	return p;
 }
@@ -1141,15 +1158,11 @@ void MPFree(LogicalAddress object)
 	free(object);
 }
 
-// QUIRK: the size of a block is reported rounded up to a multiple of 8 bytes of the size asked for
-// (100 gives 104), not the allocator's own rounding. Not documented. Evidence: black-box
-// observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-mp-probe.c.
-// Test: tests/src/mp_services.c (mp_quirk_block_size_rounded_to_8)
 ByteCount MPGetAllocatedBlockSize(LogicalAddress object)
 {
 	std::lock_guard<std::mutex> g(blockSizesLock());
 	auto it = blockSizes().find(object);
-	return it == blockSizes().end() ? 0 : (it->second + 7) & ~(size_t) 7;
+	return it == blockSizes().end() ? 0 : it->second;
 }
 
 void MPBlockCopy(LogicalAddress source, LogicalAddress destination, ByteCount size)

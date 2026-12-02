@@ -66,7 +66,8 @@ int main(void)
 	CHECK(MPSignalSemaphore(s) == noErr && MPSignalSemaphore(s) == noErr);
 	CHECK(MPSignalSemaphore(s) == kMPInsufficientResourcesErr);
 	CHECK(MPSignalSemaphore((MPSemaphoreID) 0x1234) == kMPInvalidIDErr);
-	CHECK(MPWaitOnSemaphore(NULL, 0) == kMPInvalidIDErr);
+	// QUIRK mp_quirk_wait_on_null_semaphore: a wait on the null ID succeeds at once
+	CHECK(MPWaitOnSemaphore(NULL, 0) == noErr);
 	CHECK(MPWaitOnSemaphore(s, 0) == noErr && MPWaitOnSemaphore(s, 0) == noErr);
 
 	// Deleting a semaphore wakes its waiters with kMPDeletedErr, and the task's status shows it
@@ -153,9 +154,13 @@ int main(void)
 	m = MPAllocateAligned(10, kMPAllocateVMPageAligned, 0);
 	CHECK(m && ((unsigned long) m & 4095) == 0);
 	MPFree(m);
-	// QUIRK: mp_quirk_block_size_rounded_to_8: the size of a block is reported rounded up to a multiple of 8
+	// QUIRK: mp_quirk_block_size_rounded_to_unit: the size of a block is reported rounded up to a multiple of 8 (i386) or 16
+	// (x86_64) bytes, and 512 at least for a block aligned to 4096
 	m = MPAllocate(100);
-	CHECK(m && MPGetAllocatedBlockSize(m) == 104);
+	CHECK(m && MPGetAllocatedBlockSize(m) == (sizeof(void*) == 8 ? 112 : 104));
+	MPFree(m);
+	m = MPAllocateAligned(10, kMPAllocate4096ByteAligned, 0);
+	CHECK(m && MPGetAllocatedBlockSize(m) == 512);
 	MPFree(m);
 	CHECK(MPAllocate(0) != NULL);
 
