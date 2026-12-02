@@ -623,6 +623,360 @@ static void test_suites_and_caches(void)
 	DisposeIconSuite(source, true);
 }
 
+// ------------------------------------------------------------------------------------------------ transforms, alignment, 32-bit
+
+// The color 0xAARRGGBB of a pixel of the current world
+static unsigned pixel_at(int x, int y)
+{
+	PixMapHandle pm = GetGWorldPixMap(gWorld);
+	unsigned char *p = (unsigned char *) GetPixBaseAddr(pm) + y * GetPixRowBytes(pm) + x * 4;
+	return (unsigned) ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]);
+}
+
+// A suite with the 1-bit data of a 32 by 32 icon whose mask is full
+static IconSuiteRef full_mask_suite(void)
+{
+	unsigned char icn[256];
+	memset(icn, 0xff, sizeof(icn));
+	IconSuiteRef suite;
+	NewIconSuite(&suite);
+	AddIconToSuite(make_handle(icn, sizeof(icn)), suite, 'ICN#');
+	return suite;
+}
+
+// QUIRK tests of the transforms on color icons: an icl8 icon whose pixel (x, y) has palette index (y * 32 + x) & 255,
+// plotted with every transform. The expectations are pixels observed on macOS 10.14.4 i386
+// (mac-probes/rl1207-host6/ic24.c and ic27.c): the indexes 0, 1, 5, 35, 216, 226, 235, 245, 250 and 255 of the standard palette
+// are white, ffffcc, ffff00, ff0000, dd0000, 00dd00, 0000ee, eeeeee, 777777 and black.
+static void test_transform_colors(void)
+{
+	static const int indexes[10] = { 0, 1, 5, 35, 216, 226, 235, 245, 250, 255 };
+	static const struct { int transform; unsigned rgb[10]; } expected[] = {
+		{ 0x0001, { 0xffffff, 0xffffe6, 0xffff7f, 0xff7f7f, 0xee7f7f, 0x7fee7f, 0x7f7ff7, 0xf7f7f7, 0xbbbbbb, 0x7f7f7f } },
+		{ 0x4000, { 0x7f7f7f, 0x7f7f33, 0x7f7f00, 0x7f0000, 0x6e0000, 0x006e00, 0x000077, 0x777777, 0x3b3b3b, 0x000000 } },
+		{ 0x4001, { 0xbfbfbf, 0xbfbf99, 0xbfbf7f, 0xbf7f7f, 0xb77f7f, 0x7fb77f, 0x7f7fbb, 0xbbbbbb, 0x9d9d9d, 0x7f7f7f } },
+		{ 0x4200, { 0x3b7f2d, 0x377f16, 0x377f00, 0x6e0000, 0x5f0000, 0x006e00, 0x000034, 0x33771a, 0x193b0d, 0x000000 } },
+		{ 0x0201, { 0xf7ffdb, 0xeeffac, 0xeeff7f, 0xee7f7f, 0xdf7f7f, 0x7fee7f, 0x7f7fb4, 0xe7f7b4, 0xb3bb9a, 0x7f7f7f } },
+		{ 0x0100, { 0xffffff, 0xffffcc, 0xffff00, 0xff0000, 0xdd0000, 0x00dd00, 0x0000ee, 0xeeeeee, 0x777777, 0x000000 } },
+		{ 0x0200, { 0xeeffb7, 0xddff59, 0xddff00, 0xdd0000, 0xbf0000, 0x00dd00, 0x000068, 0xceee68, 0x677734, 0x000000 } },
+		{ 0x0300, { 0xf4dcff, 0xe8b9cc, 0xe8b900, 0xe80000, 0xc90000, 0x00a100, 0x0000ee, 0xd9adee, 0x6c5677, 0x000000 } },
+		{ 0x0400, { 0xc1ddff, 0x83bacc, 0x83ba00, 0x830000, 0x710000, 0x00a100, 0x0000ee, 0x7aadee, 0x3d5677, 0x000000 } },
+		{ 0x0500, { 0xfff6af, 0xffec4c, 0xffec00, 0xff0000, 0xdd0000, 0x00cc00, 0x000058, 0xeedc58, 0x776e2c, 0x000000 } },
+		{ 0x0600, { 0xffc7c3, 0xff8e6c, 0xff8e00, 0xff0000, 0xdd0000, 0x007b00, 0x00007e, 0xee847e, 0x77423f, 0x000000 } },
+		{ 0x0700, { 0xffdfb3, 0xffbe52, 0xffbe00, 0xff0000, 0xdd0000, 0x00a500, 0x00005f, 0xeeb25f, 0x77592f, 0x000000 } },
+	};
+	unsigned char icl8[1024];
+	for (int i = 0; i < 1024; i++)
+		icl8[i] = (unsigned char) (i & 255);
+	IconSuiteRef suite = full_mask_suite();
+	AddIconToSuite(make_handle(icl8, sizeof(icl8)), suite, 'icl8');
+	Rect r;
+	SetRect(&r, 0, 0, 32, 32);
+	for (unsigned t = 0; t < sizeof(expected) / sizeof(expected[0]); t++) {
+		fresh(32, 32, 0x804020);
+		CHECK_EQ(PlotIconSuite(&r, kAlignNone, (IconTransformType) expected[t].transform, suite), noErr);
+		for (int i = 0; i < 10; i++) {
+			unsigned got = pixel_at(indexes[i] & 31, indexes[i] >> 5) & 0xffffff;
+			if (got != expected[t].rgb[i]) {
+				printf("FAIL line %d: transform %04x palette index %d: %06x, expected %06x\n", __LINE__, expected[t].transform, indexes[i], got, expected[t].rgb[i]);
+				g_failures++;
+			}
+		}
+	}
+	DisposeIconSuite(suite, true);
+}
+
+// QUIRK tests of the open and offline transforms (pixel dumps of macOS 10.14.4 i386, mac-probes/rl1207-host6/ic20.c to
+// ic23.c). '#' is black, 'o' white, '1' the light blue ccccff, '.' the background.
+static void check_row(const char *what, int y, int x0, const char *expected)
+{
+	for (int i = 0; expected[i]; i++) {
+		unsigned c = pixel_at(x0 + i, y);
+		char got = c == 0xff000000 ? '#' : c == 0xffffffff ? 'o' : c == 0xffccccff ? '1' : c == 0xff804020 ? '.' : '?';
+		if (got != expected[i]) {
+			printf("FAIL line %d: %s row %d column %d: '%c' (%08x), expected '%c'\n", __LINE__, what, y, x0 + i, got, c, expected[i]);
+			g_failures++;
+			return;
+		}
+	}
+}
+
+static void test_open_offline(void)
+{
+	Rect r;
+	// the open transform ignores the image: a frame of black and a stipple of dots on the light blue, here on 40 by 40
+	// pixels (the stipple and the frame are exact for rectangles larger than the icon; macOS adds more black in the
+	// rectangles of 32 pixels and smaller, which is not reproduced)
+	IconSuiteRef full = full_mask_suite();
+	fresh(44, 44, 0x804020);
+	SetRect(&r, 0, 0, 40, 40);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOpen, full), noErr);
+	check_row("open", 0, 0, "########################################");
+	check_row("open", 1, 0, "#1#111#111#111#111#111#111#111#111#111##");
+	check_row("open", 2, 0, "#111#111#111#111#111#111#111#111#111#11#");
+	check_row("open", 3, 0, "#1#111#111#111#111#111#111#111#111#111##");
+	check_row("open", 4, 0, "#111#111#111#111#111#111#111#111#111#11#");
+	check_row("open", 37, 0, "#1#111#111#111#111#111#111#111#111#111##");
+	check_row("open", 38, 0, "#111#111#111#111#111#111#111#111#111#11#");
+	check_row("open", 39, 0, "########################################");
+	check_row("open", 40, 0, "........");
+	// the stipple does not move with the rectangle: it counts from the origin of the port
+	fresh(44, 44, 0x804020);
+	SetRect(&r, 3, 2, 43, 42);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOpen, full), noErr);
+	check_row("open at 3,2", 2, 3, "########################################");
+	check_row("open at 3,2", 3, 3, "#11#111#111#111#111#111#111#111#111#111#");
+	check_row("open at 3,2", 4, 3, "##111#111#111#111#111#111#111#111#111#1#");
+	check_row("open at 3,2", 41, 3, "########################################");
+	// selected open: the light blue becomes 33337f, the black stays
+	fresh(44, 44, 0x804020);
+	SetRect(&r, 0, 0, 40, 40);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformSelectedOpen, full), noErr);
+	CHECK_EQ(pixel_at(1, 1), 0xff33337f);
+	CHECK_EQ(pixel_at(2, 1), 0xff000000);
+	// the label colors the black of the open transform
+	fresh(44, 44, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, (IconTransformType) (0x200 | kTransformOpen), full), noErr);
+	CHECK_EQ(pixel_at(5, 0), 0xffb3d644);
+	CHECK_EQ(pixel_at(1, 1), 0xffccccff);
+	DisposeIconSuite(full, true);
+	// every pixel of a mask that has a neighbour outside of it is on the frame: a mask of single pixels (every other
+	// pixel) is all black, and so is a column of one pixel width
+	unsigned char icn[256];
+	memset(icn, 0, sizeof(icn));
+	for (int y = 0; y < 32; y++)
+		for (int x = 0; x < 32; x++)
+			if ((x + y) & 1)
+				icn[128 + y * 4 + (x >> 3)] |= (unsigned char) (0x80 >> (x & 7));
+	IconSuiteRef checker;
+	NewIconSuite(&checker);
+	AddIconToSuite(make_handle(icn, sizeof(icn)), checker, 'ICN#');
+	fresh(32, 32, 0x804020);
+	SetRect(&r, 0, 0, 32, 32);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOpen, checker), noErr);
+	CHECK_STAT(0xff000000, 512, 0, 0, 31, 31);
+	CHECK_STAT(0xffccccff, 0, 0, 0, 0, 0);
+	DisposeIconSuite(checker, true);
+	// a mask four pixels wide (columns 3 to 6): frame at both sides and at the ends, the stipple inside
+	memset(icn, 0, sizeof(icn));
+	for (int y = 0; y < 32; y++)
+		icn[128 + y * 4] = 0x1e;
+	IconSuiteRef strip;
+	NewIconSuite(&strip);
+	AddIconToSuite(make_handle(icn, sizeof(icn)), strip, 'ICN#');
+	fresh(32, 32, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOpen, strip), noErr);
+	check_row("strip", 0, 0, "...####...");
+	check_row("strip", 1, 0, "...#11#...");
+	check_row("strip", 2, 0, "...##1#...");
+	check_row("strip", 29, 0, "...#11#...");
+	check_row("strip", 30, 0, "...##1#...");
+	check_row("strip", 31, 0, "...####...");
+	DisposeIconSuite(strip, true);
+	// offline keeps the image and puts black dots over the white of it (and over the colors of a color icon)
+	unsigned char checkerImage[256];
+	for (int y = 0; y < 32; y++)
+		for (int b = 0; b < 4; b++) {
+			checkerImage[y * 4 + b] = (y & 1) ? 0x55 : 0xaa;
+			checkerImage[128 + y * 4 + b] = 0xff;
+		}
+	IconSuiteRef cs;
+	NewIconSuite(&cs);
+	AddIconToSuite(make_handle(checkerImage, sizeof(checkerImage)), cs, 'ICN#');
+	fresh(32, 32, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOffline, cs), noErr);
+	check_row("offline checker", 0, 0, "#o#o#o#o#o#o#o#o#o#o#o#o#o#o#o#o");
+	check_row("offline checker", 1, 0, "o###o###o###o###o###o###o###o###");
+	check_row("offline checker", 2, 0, "#o#o#o#o");
+	check_row("offline checker", 3, 0, "o###o###");
+	DisposeIconSuite(cs, true);
+	unsigned char white[256];
+	memset(white, 0, sizeof(white));
+	memset(white + 128, 0xff, 128);
+	IconSuiteRef ws;
+	NewIconSuite(&ws);
+	AddIconToSuite(make_handle(white, sizeof(white)), ws, 'ICN#');
+	fresh(32, 32, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOffline, ws), noErr);
+	check_row("offline white", 0, 0, "#ooo#ooo#ooo#ooo#ooo#ooo#ooo#ooo");
+	check_row("offline white", 1, 0, "oo#ooo#ooo#ooo#ooo#ooo#ooo#ooo#o");
+	// selected offline: the white of the image is 7f7f7f
+	fresh(32, 32, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformSelectedOffline, ws), noErr);
+	CHECK_EQ(pixel_at(1, 0), 0xff7f7f7f);
+	CHECK_EQ(pixel_at(0, 0), 0xff000000);
+	// a color icon: the dots over the colors
+	unsigned char icl8[1024];
+	for (int i = 0; i < 1024; i++)
+		icl8[i] = (unsigned char) (i & 255);
+	AddIconToSuite(make_handle(icl8, sizeof(icl8)), ws, 'icl8');
+	fresh(32, 32, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOffline, ws), noErr);
+	CHECK_EQ(pixel_at(0, 0), 0xff000000);
+	CHECK_EQ(pixel_at(1, 0), 0xffffffcc);
+	CHECK_EQ(pixel_at(2, 1), 0xff000000);
+	CHECK_EQ(pixel_at(3, 0), 0xffffff66);
+	DisposeIconSuite(ws, true);
+}
+
+// QUIRK tests of the alignment (probes ic25.c, ic26.c): only the vertical part moves the shape of the mask; the boxes are
+// those of the black image bits of the partly masked icon of test_black_and_white in a rectangle at 20, 20.
+static void test_alignment(void)
+{
+	unsigned char icn[256];
+	memset(icn, 0, sizeof(icn));
+	for (int y = 0; y < 32; y++) {
+		if (y >= 4 && y < 28) { icn[y * 4] = 0xff; icn[y * 4 + 1] = 0xff; }
+		if (y >= 2 && y < 30) { icn[128 + y * 4] = 0x3f; icn[128 + y * 4 + 1] = icn[128 + y * 4 + 2] = 0xff; icn[128 + y * 4 + 3] = 0xfc; }
+	}
+	IconSuiteRef suite;
+	NewIconSuite(&suite);
+	AddIconToSuite(make_handle(icn, sizeof(icn)), suite, 'ICN#');
+	static const struct { int size; int count; int top[4], bottom[4]; int left, right; } cases[] = {
+		{ 32, 336, { 24, 24, 22, 26 }, { 47, 47, 45, 49 }, 22, 35 },
+		{ 40, 510, { 25, 24, 22, 27 }, { 54, 53, 51, 56 }, 23, 39 },
+		{ 16, 84, { 22, 22, 21, 23 }, { 33, 33, 32, 34 }, 21, 27 },
+	};
+	for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); c++)
+		for (int align = 0; align < 16; align++) {
+			Rect r;
+			fresh(120, 120, 0xffffff);
+			SetRect(&r, 20, 20, 20 + cases[c].size, 20 + cases[c].size);
+			CHECK_EQ(PlotIconSuite(&r, (IconAlignmentType) align, kTransformNone, suite), noErr);
+			CHECK_STAT(0xff000000, cases[c].count, cases[c].left, cases[c].top[align & 3], cases[c].right, cases[c].bottom[align & 3]);
+		}
+	DisposeIconSuite(suite, true);
+}
+
+// QUIRK tests of the ICON resource without a mask and of PlotIcon (probe ic28.c)
+static void test_icon_resource(void)
+{
+	Rect r;
+	unsigned char square[128], stripes[128];
+	memset(square, 0, sizeof(square));
+	for (int y = 8; y < 24; y++) { square[y * 4 + 1] = 0xff; square[y * 4 + 2] = 0xff; }
+	for (int y = 0; y < 32; y++)
+		for (int b = 0; b < 4; b++)
+			stripes[y * 4 + b] = (y & 1) ? 0xff : ((y & 2) ? 0x0f : 0xf0);
+	Handle squareHandle = make_handle(square, sizeof(square)), stripesHandle = make_handle(stripes, sizeof(stripes));
+	// without a mask the white outside the shape is transparent
+	fresh(80, 80, 0x804020);
+	SetRect(&r, 0, 0, 32, 32);
+	CHECK_EQ(PlotIconHandle(&r, kAlignNone, kTransformNone, squareHandle), noErr);
+	CHECK_STAT(0xff000000, 256, 8, 8, 23, 23);
+	CHECK_STAT(0xffffffff, 0, 0, 0, 0, 0);
+	// the white enclosed by black is drawn: 180 pixels for the stripes
+	fresh(80, 80, 0x804020);
+	CHECK_EQ(PlotIconHandle(&r, kAlignNone, kTransformNone, stripesHandle), noErr);
+	CHECK_STAT(0xffffffff, 180, 4, 2, 27, 30);
+	// PlotIcon paints the rectangle and makes the black reach one pixel further right and down than PlotIconHandle
+	// (macOS stretches the black over 17 pixels, from 8 to 24; the stretch is rounded differently in Darling)
+	fresh(80, 80, 0x804020);
+	PlotIcon(&r, squareHandle);
+	{ struct Stat bg = stat(0xff804020);
+	  CHECK_EQ(bg.count, 80 * 80 - 32 * 32); }
+	{ struct Stat black = stat(0xff000000);
+	  CHECK_EQ(black.right, 24);
+	  CHECK_EQ(black.bottom, 24); }
+	DisposeHandle(squareHandle);
+	DisposeHandle(stripesHandle);
+}
+
+// QUIRK tests of 32-bit icons (probes ic29.c to ic33.c): the data of il32 / is32 is ARGB without packing and an l8mk /
+// s8mk mask blends the icon with the port
+static void test_32_bit_icons(void)
+{
+	unsigned char argb[4096], alpha[1024];
+	for (int i = 0; i < 1024; i++) { argb[4 * i] = 255; argb[4 * i + 1] = 200; argb[4 * i + 2] = 100; argb[4 * i + 3] = 50; }
+	unsigned char partial[256];
+	memset(partial, 0, sizeof(partial));
+	for (int y = 2; y < 30; y++) { partial[128 + y * 4] = 0x3f; partial[128 + y * 4 + 1] = partial[128 + y * 4 + 2] = 0xff; partial[128 + y * 4 + 3] = 0xfc; }
+	Rect r;
+	SetRect(&r, 0, 0, 32, 32);
+	// without any 1-bit data the suite has no mask
+	IconSuiteRef bare;
+	NewIconSuite(&bare);
+	AddIconToSuite(make_handle(argb, sizeof(argb)), bare, 'il32');
+	memset(alpha, 255, sizeof(alpha));
+	AddIconToSuite(make_handle(alpha, sizeof(alpha)), bare, 'l8mk');
+	fresh(34, 34, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformNone, bare), noMaskFoundErr);
+	DisposeIconSuite(bare, true);
+	// the 1-bit mask decides when there is no 8-bit mask: the pixels are opaque
+	IconSuiteRef s1;
+	NewIconSuite(&s1);
+	AddIconToSuite(make_handle(partial, sizeof(partial)), s1, 'ICN#');
+	AddIconToSuite(make_handle(argb, sizeof(argb)), s1, 'il32');
+	fresh(34, 34, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformNone, s1), noErr);
+	CHECK_EQ(pixel_at(10, 10), 0xffc86432);
+	CHECK_EQ(pixel_at(0, 0), 0xff804020);
+	CHECK_EQ(pixel_at(1, 1), 0xff804020);
+	DisposeIconSuite(s1, true);
+	// an 8-bit mask replaces the 1-bit one
+	IconSuiteRef s2;
+	NewIconSuite(&s2);
+	AddIconToSuite(make_handle(partial, sizeof(partial)), s2, 'ICN#');
+	AddIconToSuite(make_handle(argb, sizeof(argb)), s2, 'il32');
+	AddIconToSuite(make_handle(alpha, sizeof(alpha)), s2, 'l8mk');
+	fresh(34, 34, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformNone, s2), noErr);
+	CHECK_EQ(pixel_at(0, 0), 0xffc86432);
+	static const struct { int transform; unsigned rgb; } transforms[] = {
+		{ 0x0000, 0xc86432 }, { 0x0001, 0xe3b198 }, { 0x4000, 0x643219 }, { 0x4001, 0xb1988c }, { 0x0200, 0xac6315 }, { 0x0100, 0xc76331 },
+	};
+	for (unsigned t = 0; t < sizeof(transforms) / sizeof(transforms[0]); t++) {
+		fresh(34, 34, 0x804020);
+		CHECK_EQ(PlotIconSuite(&r, kAlignNone, (IconTransformType) transforms[t].transform, s2), noErr);
+		if ((pixel_at(10, 10) & 0xffffff) != transforms[t].rgb) {
+			printf("FAIL line %d: 32-bit transform %04x: %06x, expected %06x\n", __LINE__, transforms[t].transform, pixel_at(10, 10) & 0xffffff, transforms[t].rgb);
+			g_failures++;
+		}
+	}
+	fresh(34, 34, 0x804020);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformOffline, s2), noErr);
+	// the dots stay inside the 1-bit mask, the image shows through the 8-bit one
+	CHECK_EQ(pixel_at(0, 0), 0xffc86432);
+	CHECK_EQ(pixel_at(4, 2), 0xff000000);
+	CHECK_EQ(pixel_at(2, 3), 0xff000000);
+	CHECK_EQ(pixel_at(3, 2), 0xffc86432);
+	DisposeIconSuite(s2, true);
+	// the blend of an 8-bit mask: black over 804020 and white over it
+	static const struct { int gray, alpha; unsigned rgb; } blends[] = {
+		{ 0, 1, 0x7f3f1f }, { 0, 64, 0x603018 }, { 0, 128, 0x402010 }, { 0, 200, 0x1c0e07 }, { 0, 254, 0x010000 },
+		{ 255, 64, 0x9f6f57 }, { 255, 128, 0xbf9f8f }, { 255, 200, 0xe3d5ce }, { 255, 254, 0xfefdfd },
+	};
+	for (unsigned b = 0; b < sizeof(blends) / sizeof(blends[0]); b++) {
+		for (int i = 0; i < 1024; i++) { argb[4 * i] = 255; argb[4 * i + 1] = argb[4 * i + 2] = argb[4 * i + 3] = (unsigned char) blends[b].gray; }
+		memset(alpha, blends[b].alpha, sizeof(alpha));
+		IconSuiteRef s3 = full_mask_suite();
+		AddIconToSuite(make_handle(argb, sizeof(argb)), s3, 'il32');
+		AddIconToSuite(make_handle(alpha, sizeof(alpha)), s3, 'l8mk');
+		fresh(34, 34, 0x804020);
+		CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformNone, s3), noErr);
+		if ((pixel_at(5, 5) & 0xffffff) != blends[b].rgb) {
+			printf("FAIL line %d: gray %d alpha %d: %06x, expected %06x\n", __LINE__, blends[b].gray, blends[b].alpha, pixel_at(5, 5) & 0xffffff, blends[b].rgb);
+			g_failures++;
+		}
+		DisposeIconSuite(s3, true);
+	}
+	// the small size: is32 and s8mk with an ics# mask
+	unsigned char small[1024], smallAlpha[256], ics[64];
+	for (int i = 0; i < 256; i++) { small[4 * i] = 255; small[4 * i + 1] = 200; small[4 * i + 2] = 100; small[4 * i + 3] = 50; }
+	memset(smallAlpha, 128, sizeof(smallAlpha));
+	memset(ics, 0xff, sizeof(ics));
+	IconSuiteRef s4;
+	NewIconSuite(&s4);
+	AddIconToSuite(make_handle(ics, sizeof(ics)), s4, 'ics#');
+	AddIconToSuite(make_handle(small, sizeof(small)), s4, 'is32');
+	AddIconToSuite(make_handle(smallAlpha, sizeof(smallAlpha)), s4, 's8mk');
+	fresh(20, 20, 0x804020);
+	SetRect(&r, 0, 0, 16, 16);
+	CHECK_EQ(PlotIconSuite(&r, kAlignNone, kTransformNone, s4), noErr);
+	CHECK_EQ(pixel_at(5, 5), 0xffa45229);
+	DisposeIconSuite(s4, true);
+}
+
 int main(void)
 {
 	setbuf(stdout, NULL);
@@ -636,6 +990,11 @@ int main(void)
 	test_black_and_white();
 	test_labels();
 	test_suites_and_caches();
+	test_transform_colors();
+	test_open_offline();
+	test_alignment();
+	test_icon_resource();
+	test_32_bit_icons();
 	CloseResFile(g_resFile);
 	char fork_path[400];
 	snprintf(fork_path, sizeof(fork_path), "%s/..namedfork/rsrc", g_file);

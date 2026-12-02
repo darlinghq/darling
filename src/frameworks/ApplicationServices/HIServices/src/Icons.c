@@ -156,10 +156,15 @@ struct IconSource {
 	int pixelRow, depth;
 	CTabHandle table;
 	Boolean oneBit;           // the colors are black and white (the bits)
+	uint8_t *ownedMask;       // mask made by the plotting code (to free), mask points into it
+	const uint8_t *argb32;    // 32-bit color pixels (4 bytes each, the first is not used), width * height * 4 bytes
+	const uint8_t *alpha8;    // 8-bit mask (one byte per pixel) of the 32-bit pixels, or NULL
 };
 
 static int maskAt(const struct IconSource *s, int x, int y)
 {
+	if (s->alpha8)
+		return s->alpha8[y * s->width + x] != 0;
 	if (!s->mask)
 		return 1;
 	return (s->mask[y * s->maskRow + (x >> 3)] >> (7 - (x & 7))) & 1;
@@ -168,6 +173,13 @@ static int maskAt(const struct IconSource *s, int x, int y)
 static RGBColor colorAt(const struct IconSource *s, int x, int y)
 {
 	RGBColor c = { 0, 0, 0 };
+	if (s->argb32) {
+		const uint8_t *p = s->argb32 + ((size_t) y * s->width + x) * 4;
+		c.red = (UInt16) (p[1] * 0x101);
+		c.green = (UInt16) (p[2] * 0x101);
+		c.blue = (UInt16) (p[3] * 0x101);
+		return c;
+	}
 	if (s->oneBit) {
 		int bit = (s->bits[y * s->bitsRow + (x >> 3)] >> (7 - (x & 7))) & 1;
 		c.red = c.green = c.blue = bit ? 0 : 0xFFFF;
@@ -204,38 +216,117 @@ static const struct { UInt16 red, green, blue; const char *name; } kLabels[8] = 
 	{ 0xFB00, 0x6200, 0x5900, "Red" }, { 0xF600, 0xA900, 0x4100, "Orange" },
 };
 
-// The colors of the pixel after the transform (and the label of its suite) was applied.
+// How the labels tint the colors of a color icon: a factor per channel in 1/4096 (label 0 and 1 leave the colors alone).
+// QUIRK: a label does not replace the colors of a color icon; it multiplies each channel by a factor of the label (rounding
+// down), and a pure white pixel gets only half of the tint (the average of the tinted color and white, rounded up). Not
+// documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): all 256 colors of the standard 8-bit palette
+// plotted in an icl8 icon with each label transform (mac-probes/rl1207-host6/ic27.c); the factors are the ones that
+// reproduce every observed pixel. Test: icon_utilities (test_transform_colors).
+static const uint16_t kLabelTint[8][3] = {
+	{ 4096, 4096, 4096 }, { 4096, 4096, 4096 }, { 3556, 4096, 1795 }, { 3738, 2986, 4096 },
+	{ 2106, 2990, 4096 }, { 4096, 3797, 1529 }, { 4096, 2285, 2176 }, { 4096, 3065, 1648 },
+};
+
+// QUIRK: selected keeps the brightest channel(s) of a pixel at half and brings every other channel to a quarter. Not
+// documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): all 256 colors of the standard palette of
+// an icl8 icon plotted with ttSelected (mac-probes/rl1207-host6/ic24.c); the same rule gives the observed gray of white
+// pixels of black-and-white icons and of the open transform's fill. Test: icon_utilities (test_transform_colors).
+static void selectColor(uint8_t c[3])
+{
+	uint8_t m = c[0] > c[1] ? c[0] : c[1];
+	if (c[2] > m)
+		m = c[2];
+	for (int i = 0; i < 3; i++)
+		c[i] = c[i] == m ? (uint8_t) (c[i] >> 1) : (uint8_t) (c[i] >> 2);
+}
+
+// The dots of the open and offline transforms: one pixel in four, shifted by two pixels on every other row, counted from
+// the origin of the port (the stipple stays where it is when the rectangle moves; observed on rectangles larger than the
+// icon, macOS moves it with the rectangle at the icon's own size).
+static int stippleDot(int dx, int dy)
+{
+	return ((dx + 2 * (dy & 1)) & 3) == 0;
+}
+
+// The colors of the pixel after the transform (and the label of its suite) was applied. (dx, dy) is the position in the
+// port, frame says that the pixel is on the edge of the mask's shape.
 //
-// QUIRK: the transforms act on the pixels of the mask's shape like this: disabled turns the black of a black-and-white
-// icon into 50% gray and blends the colors of a color icon half way to white; the labels (a transform or the suite's
-// label) turn the black of a black-and-white icon into the label's color and leave color icons alone; offline paints
-// the shape in black with the image in white; selected halves every channel (the observation covers black-and-white
-// icons; the same is done for color icons, as an inference); the open transform is not reproduced and plots like none.
-// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): an icon with a mask plotted with each
-// transform over a gray world, and a color icon plotted with the disabled and the label transforms.
-// Test: icon_utilities (test_black_and_white, test_color_icon).
-static void transformed(const struct IconSource *s, int x, int y, IconTransformType transform, int suiteLabel, uint8_t out[3])
+// QUIRK: the transforms act on the pixels of the mask's shape like this. Disabled turns the black of a black-and-white
+// icon into 50% gray and blends the colors of a color icon half way to white (computed on 16-bit values). The labels (a
+// transform or the suite's label) turn the black of a black-and-white icon into the label's color and tint a color icon
+// (see kLabelTint). Selected: see selectColor; on color icons it acts before disabled, on black-and-white icons after.
+// Offline keeps the image and puts black dots (see stippleDot) over it. Open ignores the image: the pixels on the edge of
+// the shape (those with a neighbour above, below, left or right outside it) and the dots are black (the label's color
+// with a label), the others light blue ccccff. (Mojave does not draw the left and right edge on rectangles of 32 pixels and
+// smaller whose sides lie on byte boundaries and adds extra black columns there and when it shrinks; this is not
+// reproduced.) Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), pixel dumps of icons with
+// full, partial and irregular masks plotted at 32 to 100 pixels (mac-probes/rl1207-host6/ic20.c to ic24.c).
+// Test: icon_utilities (test_black_and_white, test_transform_colors, test_open_offline).
+static void transformed(const struct IconSource *s, int x, int y, int dx, int dy, int frame, IconTransformType transform, int suiteLabel, uint8_t out[3])
 {
 	RGBColor c = colorAt(s, x, y);
 	int base = transform & 3, label = (transform >> 8) & 7, selected = (transform & kTransformSelected) != 0;
 	if (!label && base == 0)
 		label = suiteLabel;
 	int bw = s->oneBit;
-	uint8_t r = c.red >> 8, g = c.green >> 8, b = c.blue >> 8;
-	if (bw) {
-		int black = (r == 0);
-		if (base == kTransformDisabled && black) {
-			r = g = b = 0x80;
-		} else if (label && black) {
-			r = kLabels[label].red >> 8; g = kLabels[label].green >> 8; b = kLabels[label].blue >> 8;
+	uint8_t v[3] = { (uint8_t) (c.red >> 8), (uint8_t) (c.green >> 8), (uint8_t) (c.blue >> 8) };
+	if (base == kTransformOpen) {
+		if (frame || stippleDot(dx, dy)) {
+			v[0] = v[1] = v[2] = 0;
+			if (label) {
+				v[0] = kLabels[label].red >> 8; v[1] = kLabels[label].green >> 8; v[2] = kLabels[label].blue >> 8;
+			}
+		} else {
+			v[0] = 0xCC; v[1] = 0xCC; v[2] = 0xFF;
 		}
-	} else if (base == kTransformDisabled) {
-		r = (uint8_t) ((r + 255) >> 1); g = (uint8_t) ((g + 255) >> 1); b = (uint8_t) ((b + 255) >> 1);
+		if (selected)
+			selectColor(v);
+	} else if (bw) {
+		int black = (v[0] == 0);
+		if (base == kTransformDisabled && black) {
+			v[0] = v[1] = v[2] = 0x80;
+		} else if (label && black && base == 0) {
+			v[0] = kLabels[label].red >> 8; v[1] = kLabels[label].green >> 8; v[2] = kLabels[label].blue >> 8;
+		}
+		if (selected)
+			selectColor(v);
+		if (base == kTransformOffline && stippleDot(dx, dy))
+			v[0] = v[1] = v[2] = 0;
+	} else if (s->argb32) {
+		// QUIRK: on 32-bit icons the colors are not tinted like those of palette icons but scaled with the label's factor
+		// (label 1 included) and 255/256, selected halves every channel, and disabled blends with white on 8-bit values.
+		// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), il32 data plotted with labels 1
+		// and 2, selected and disabled (mac-probes/rl1207-host6/ic33.c). Test: icon_utilities (test_32_bit_icons).
+		if (label > 0)
+			for (int i = 0; i < 3; i++)
+				v[i] = (uint8_t) (((unsigned) v[i] * kLabelTint[label][i] * 255u) >> 20);
+		if (selected)
+			for (int i = 0; i < 3; i++)
+				v[i] >>= 1;
+		if (base == kTransformDisabled)
+			for (int i = 0; i < 3; i++)
+				v[i] = (uint8_t) ((v[i] + 255) >> 1);
+		// the dots are limited to the shape of the 1-bit mask, not to the 8-bit one (observed, see above)
+		if (base == kTransformOffline && stippleDot(dx, dy) && (!s->mask || ((s->mask[y * s->maskRow + (x >> 3)] >> (7 - (x & 7))) & 1)))
+			v[0] = v[1] = v[2] = 0;
+	} else {
+		if (label > 1) {
+			int white = v[0] == 255 && v[1] == 255 && v[2] == 255;
+			for (int i = 0; i < 3; i++) {
+				unsigned t = (unsigned) v[i] * kLabelTint[label][i] / 4096;
+				if (t > 255) t = 255;
+				v[i] = (uint8_t) (white ? (t + 255 + 1) / 2 : t);
+			}
+		}
+		if (selected)
+			selectColor(v);
+		if (base == kTransformDisabled)
+			for (int i = 0; i < 3; i++)
+				v[i] = (uint8_t) ((((unsigned) v[i] * 257 + 65535) >> 1) >> 8);
+		if (base == kTransformOffline && stippleDot(dx, dy))
+			v[0] = v[1] = v[2] = 0;
 	}
-	if (selected) {
-		r >>= 1; g >>= 1; b >>= 1;
-	}
-	out[0] = r; out[1] = g; out[2] = b;
+	out[0] = v[0]; out[1] = v[1]; out[2] = v[2];
 }
 
 struct Rendering {
@@ -243,17 +334,26 @@ struct Rendering {
 	uint8_t *argb;     // width * height * 4, bytes alpha, red, green, blue
 	uint8_t *maskBits; // one bit per pixel, rows of maskRow bytes
 	int maskRow;
+	uint8_t *alpha;    // width * height, the 8-bit mask of the pixels (NULL: opaque)
 };
 
 static void freeRendering(struct Rendering *r)
 {
 	free(r->argb);
 	free(r->maskBits);
-	r->argb = r->maskBits = NULL;
+	free(r->alpha);
+	r->argb = r->maskBits = r->alpha = NULL;
 }
 
-static int render(const struct IconSource *s, const Rect *dest, IconTransformType transform, int suiteLabel, int withPixels, struct Rendering *out)
+static int render(const struct IconSource *source, const Rect *dest, IconTransformType transform, int suiteLabel, int withPixels, struct Rendering *out)
 {
+	// QUIRK: the open transform takes the shape from the 1-bit mask even when the icon has an 8-bit one. Not documented.
+	// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): an il32 icon with a full l8mk and a partial ICN# mask
+	// plotted with ttOpen (mac-probes/rl1207-host6/ic33.c). Test: icon_utilities (test_32_bit_icons).
+	struct IconSource openShape = *source;
+	if ((transform & 3) == kTransformOpen && source->mask)
+		openShape.alpha8 = NULL;
+	const struct IconSource *s = (transform & 3) == kTransformOpen ? &openShape : source;
 	int w = dest->right - dest->left, h = dest->bottom - dest->top;
 	memset(out, 0, sizeof(*out));
 	if (w <= 0 || h <= 0 || s->width <= 0 || s->height <= 0)
@@ -264,7 +364,9 @@ static int render(const struct IconSource *s, const Rect *dest, IconTransformTyp
 	out->maskBits = calloc((size_t) h, (size_t) out->maskRow);
 	if (withPixels)
 		out->argb = calloc((size_t) h * w, 4);
-	if (!out->maskBits || (withPixels && !out->argb)) {
+	if (withPixels && s->alpha8)
+		out->alpha = calloc((size_t) h, (size_t) w);
+	if (!out->maskBits || (withPixels && !out->argb) || (withPixels && s->alpha8 && !out->alpha)) {
 		freeRendering(out);
 		return -1;
 	}
@@ -272,14 +374,30 @@ static int render(const struct IconSource *s, const Rect *dest, IconTransformTyp
 		int sy = (int) ((long long) y * s->height / h);
 		for (int x = 0; x < w; x++) {
 			int sx = (int) ((long long) x * s->width / w);
-			if (!maskAt(s, sx, sy))
+			if (maskAt(s, sx, sy))
+				out->maskBits[y * out->maskRow + (x >> 3)] |= (uint8_t) (0x80 >> (x & 7));
+		}
+	}
+	if (!withPixels)
+		return 1;
+	for (int y = 0; y < h; y++) {
+		int sy = (int) ((long long) y * s->height / h);
+		for (int x = 0; x < w; x++) {
+			if (!(out->maskBits[y * out->maskRow + (x >> 3)] & (0x80 >> (x & 7))))
 				continue;
-			out->maskBits[y * out->maskRow + (x >> 3)] |= (uint8_t) (0x80 >> (x & 7));
-			if (withPixels) {
-				uint8_t *p = out->argb + ((size_t) y * w + x) * 4;
-				p[0] = 0xFF;
-				transformed(s, sx, sy, transform, suiteLabel, p + 1);
+			int sx = (int) ((long long) x * s->width / w);
+			int frame = 0;
+			static const int nb[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+			for (int k = 0; k < 4; k++) {
+				int nx = x + nb[k][0], ny = y + nb[k][1];
+				if (nx < 0 || ny < 0 || nx >= w || ny >= h || !(out->maskBits[ny * out->maskRow + (nx >> 3)] & (0x80 >> (nx & 7))))
+					frame = 1;
 			}
+			uint8_t *p = out->argb + ((size_t) y * w + x) * 4;
+			p[0] = 0xFF;
+			transformed(s, sx, sy, dest->left + x, dest->top + y, frame, transform, suiteLabel, p + 1);
+			if (out->alpha)
+				out->alpha[(size_t) y * w + x] = s->alpha8[sy * s->width + sx];
 		}
 	}
 	return 1;
@@ -303,7 +421,7 @@ static RgnHandle maskRegion(const struct Rendering *r, const Rect *dest)
 	return rgn;
 }
 
-static OSErr plotRendering(const struct Rendering *r, const Rect *dest)
+static OSErr plotRendering(struct Rendering *r, const Rect *dest)
 {
 	RgnHandle mask = maskRegion(r, dest);
 	if (!mask)
@@ -317,6 +435,25 @@ static OSErr plotRendering(const struct Rendering *r, const Rect *dest)
 	}
 	GrafPtr port;
 	GetPort(&port);
+	if (r->alpha) {
+		// QUIRK: the 8-bit mask blends the icon with what is in the port: (icon * alpha + port * (256 - alpha)) >> 8 per channel,
+		// and an alpha of 255 replaces the port. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): uniform il32
+		// pixels with alpha 1, 64, 128, 200, 254 and 255 over a colored world (mac-probes/rl1207-host6/ic30.c, ic33.c).
+		// Test: icon_utilities (test_32_bit_icons).
+		uint8_t *under = calloc((size_t) r->width * r->height, 4);
+		GWorldPtr underWorld = NULL;
+		if (under && NewGWorldFromPtr(&underWorld, k32ARGBPixelFormat, &bounds, NULL, NULL, 0, (Ptr) under, r->width * 4) == noErr && underWorld) {
+			CopyBits(GetPortBitMapForCopyBits((CGrafPtr) port), GetPortBitMapForCopyBits(underWorld), dest, &bounds, srcCopy, NULL);
+			for (size_t i = 0; i < (size_t) r->width * r->height; i++) {
+				unsigned a = r->alpha[i];
+				if (a != 255)
+					for (int k = 1; k < 4; k++)
+						r->argb[4 * i + k] = (uint8_t) ((r->argb[4 * i + k] * a + under[4 * i + k] * (256 - a)) >> 8);
+			}
+			DisposeGWorld(underWorld);
+		}
+		free(under);
+	}
 	CopyBits(GetPortBitMapForCopyBits(world), GetPortBitMapForCopyBits((CGrafPtr) port), &bounds, dest, srcCopy, mask);
 	DisposeGWorld(world);
 	DisposeRgn(mask);
@@ -444,6 +581,45 @@ Handle GetIcon(SInt16 iconID)
 }
 
 // An icon of 'ICON' (one image of 32 by 32 bits), 'ICN#' (an image and its mask) or 'ics#' data
+// QUIRK: an ICON resource (32 by 32 bits, no mask) is plotted with a mask made from its bits: the black pixels and the
+// white pixels that cannot be reached from outside the image through white pixels (4-connected) are drawn; the white of
+// the outside stays transparent. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): a solid
+// black square on white and a striped image plotted over a colored world with PlotIconHandle
+// (mac-probes/rl1207-host6/ic28.c; 180 enclosed white pixels for the stripes). Test: icon_utilities (test_icon_resource).
+static uint8_t *iconBitsMask(const uint8_t *bits)
+{
+	uint8_t *mask = calloc(32, 4);
+	uint8_t outside[32][32];
+	int stack[32 * 32 + 8], top = 0;
+	if (!mask)
+		return NULL;
+	memset(outside, 0, sizeof(outside));
+	for (int y = 0; y < 32; y++)
+		for (int x = 0; x < 32; x++) {
+			int edge = x == 0 || y == 0 || x == 31 || y == 31;
+			if (edge && !((bits[y * 4 + (x >> 3)] >> (7 - (x & 7))) & 1) && !outside[y][x]) {
+				outside[y][x] = 1;
+				stack[top++] = y * 32 + x;
+			}
+		}
+	while (top > 0) {
+		int p = stack[--top], px = p % 32, py = p / 32;
+		static const int nb[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+		for (int k = 0; k < 4; k++) {
+			int nx = px + nb[k][0], ny = py + nb[k][1];
+			if (nx < 0 || ny < 0 || nx > 31 || ny > 31 || outside[ny][nx] || ((bits[ny * 4 + (nx >> 3)] >> (7 - (nx & 7))) & 1))
+				continue;
+			outside[ny][nx] = 1;
+			stack[top++] = ny * 32 + nx;
+		}
+	}
+	for (int y = 0; y < 32; y++)
+		for (int x = 0; x < 32; x++)
+			if (!outside[y][x])
+				mask[y * 4 + (x >> 3)] |= (uint8_t) (0x80 >> (x & 7));
+	return mask;
+}
+
 static int sourceOfBits(Handle h, struct IconSource *s)
 {
 	memset(s, 0, sizeof(*s));
@@ -456,6 +632,11 @@ static int sourceOfBits(Handle h, struct IconSource *s)
 	if (size == 128) {
 		s->width = s->height = 32;
 		s->bitsRow = 4;
+		s->ownedMask = iconBitsMask(d);
+		if (!s->ownedMask)
+			return 0;
+		s->mask = s->ownedMask;
+		s->maskRow = 4;
 	} else if (size == 256) {
 		s->width = s->height = 32;
 		s->bitsRow = s->maskRow = 4;
@@ -475,12 +656,26 @@ OSErr PlotIconHandle(const Rect *theRect, IconAlignmentType align, IconTransform
 	struct IconSource s;
 	if (!theRect || !sourceOfBits(theIcon, &s))
 		return paramErr;
-	return plotSource(&s, theRect, transform, 0);
+	OSErr err = plotSource(&s, theRect, transform, 0);
+	free(s.ownedMask);
+	return err;
 }
 
+// QUIRK: PlotIcon first paints the whole rectangle (the white of the bits is drawn, not transparent) and then plots the
+// bits into the rectangle widened by one pixel to the right and to the bottom, so the black of the image is one pixel
+// wider and taller than with PlotIconHandle. Not documented. Evidence: black-box observation on macOS 10.14.4 i386
+// (tier 2): a 16 by 16 pixel black square in an ICON plotted into rectangles of 8 to 64 pixels
+// (mac-probes/rl1207-host6/ic28.c: the black covers one more row and column than with PlotIconHandle). Test:
+// icon_utilities (test_icon_resource).
 void PlotIcon(const Rect *theRect, Handle theIcon)
 {
-	PlotIconHandle(theRect, kAlignNone, kTransformNone, theIcon);
+	if (!theRect)
+		return;
+	EraseRect(theRect);
+	Rect wide = *theRect;
+	wide.right++;
+	wide.bottom++;
+	PlotIconHandle(&wide, kAlignNone, kTransformNone, theIcon);
 }
 
 // QUIRK: the call returns no error and draws nothing, whatever the data and the rectangle (16 by 16 pixels, or 32 by 32
@@ -683,8 +878,8 @@ OSErr GetLabel(SInt16 labelNumber, RGBColor *labelColor, Str255 labelString)
 
 // The sizes of the icons of a suite: the edge of the image, the bytes per row of the bitmaps, the types of the data (the
 // order is that in which a suite's getter is asked for the masks when the rectangle is 32 pixels wide, observed on macOS)
-static const struct SizeClass { int edge, row; ResType mask, color4, color8; } kClasses[4] = {
-	{ 32, 4, 'ICN#', 'icl4', 'icl8' }, { 48, 6, 'ich#', 'ich4', 'ich8' }, { 16, 2, 'ics#', 'ics4', 'ics8' }, { 12, 2, 'icm#', 'icm4', 'icm8' },
+static const struct SizeClass { int edge, row; ResType mask, color4, color8, color32, alpha8; } kClasses[4] = {
+	{ 32, 4, 'ICN#', 'icl4', 'icl8', 'il32', 'l8mk' }, { 48, 6, 'ich#', 'ich4', 'ich8', 'ih32', 'h8mk' }, { 16, 2, 'ics#', 'ics4', 'ics8', 'is32', 's8mk' }, { 12, 2, 'icm#', 'icm4', 'icm8', 0, 0 },
 };
 
 // What the icons of a suite give for a rectangle: the data of the size nearest to the rectangle (the larger one on a tie)
@@ -714,7 +909,18 @@ static int sourceOfSuite(IconSuiteRef suite, const Rect *rect, struct IconSource
 		s->bitsRow = c->row;
 		s->oneBit = 1;
 		Handle c8 = suiteIcon(suite, c->color8), c4 = suiteIcon(suite, c->color4);
-		if (c8 && *c8 && GetHandleSize(c8) >= (long) c->edge * c->edge) {
+		// QUIRK: 32-bit data of a suite (il32, is32, ih32) is plain ARGB, four bytes per pixel with the first one unused (not
+		// run-length packed); an 8-bit mask (l8mk, s8mk, h8mk) replaces the 1-bit mask of the shape, but the 1-bit data must
+		// be in the suite (noMaskFoundErr without it). Not documented. Evidence: black-box observation on macOS 10.14.4 i386
+		// (tier 2): byte ramps as il32 data and with and without l8mk (mac-probes/rl1207-host6/ic29.c to ic33.c). Test:
+		// icon_utilities (test_32_bit_icons).
+		Handle c32 = c->color32 ? suiteIcon(suite, c->color32) : NULL, a8 = c->alpha8 ? suiteIcon(suite, c->alpha8) : NULL;
+		if (c32 && *c32 && GetHandleSize(c32) >= (long) c->edge * c->edge * 4) {
+			s->oneBit = 0;
+			s->argb32 = (const uint8_t *) *c32;
+			if (a8 && *a8 && GetHandleSize(a8) >= (long) c->edge * c->edge)
+				s->alpha8 = (const uint8_t *) *a8;
+		} else if (c8 && *c8 && GetHandleSize(c8) >= (long) c->edge * c->edge) {
 			s->oneBit = 0;
 			s->depth = 8;
 			s->pixelRow = c->edge;
@@ -739,14 +945,47 @@ static void releaseSource(struct IconSource *s)
 	s->table = NULL;
 }
 
+static int floorDiv(int a, int b)
+{
+	int q = a / b;
+	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+}
+
+// QUIRK: only the vertical bits of the alignment (none, center, top, bottom) have an effect, and the icon is not stretched
+// to them but moved up or down: top puts the first row of the mask's shape at the top of the rectangle, bottom puts its
+// last row at the bottom, center in between. The margins of the mask in the stretched icon are rounded half up for the
+// top and half down for the bottom, and center moves by the rounded-down mean of both moves. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2): masks of 1 to 30 rows plotted into rectangles of 8 to 96 pixels
+// with the four vertical alignments (mac-probes/rl1207-host6/ic25.c and ic26.c; the rule fits the cases where the stretch
+// itself matches, which is the whole data for rectangles of 16, 32 and 40 pixels). Test: icon_utilities
+// (test_black_and_white).
+static void alignedRect(const struct IconSource *s, const Rect *rect, IconAlignmentType align, Rect *out)
+{
+	*out = *rect;
+	int vertical = align & 3, height = rect->bottom - rect->top;
+	if (!vertical || !s->mask || height <= 0)
+		return;
+	int first = -1, last = -1;
+	for (int y = 0; y < s->height; y++)
+		for (int x = 0; x < s->width; x++)
+			if ((s->mask[y * s->maskRow + (x >> 3)] >> (7 - (x & 7))) & 1) {
+				if (first < 0) first = y;
+				last = y;
+				break;
+			}
+	if (first < 0)
+		return;
+	int sh = s->height;
+	int top = -floorDiv(2 * first * height + sh, 2 * sh);
+	int n = 2 * (sh - 1 - last) * height - sh;
+	int bottom = n <= 0 ? 0 : (n + 2 * sh - 1) / (2 * sh);
+	int dy = vertical == 1 ? floorDiv(top + bottom, 2) : vertical == 2 ? top : bottom;
+	out->top += dy;
+	out->bottom += dy;
+}
+
 OSErr PlotIconSuite(const Rect *theRect, IconAlignmentType align, IconTransformType transform, IconSuiteRef theIconSuite)
 {
-	// QUIRK: the alignment does not change the rectangle that the icon covers: whatever the alignment, an icon with a
-	// full mask is stretched over the whole rectangle. Not documented. Evidence: black-box observation on macOS 10.14.4
-	// i386 (tier 2), all 16 alignments over rectangles from 12 by 12 to 64 by 64 and 48 by 40 pixels. (One-pixel
-	// position differences of partly masked icons under some alignments were also seen and are not reproduced.)
-	// Test: icon_utilities (test_black_and_white).
-	(void) align;
 	struct Suite *su = suiteOf(theIconSuite);
 	if (!theRect || !su)
 		return paramErr;
@@ -754,7 +993,9 @@ OSErr PlotIconSuite(const Rect *theRect, IconAlignmentType align, IconTransformT
 	if (!sourceOfSuite(theIconSuite, theRect, &s))
 		return noMaskFoundErr;
 	su = suiteOf(theIconSuite);
-	OSErr err = plotSource(&s, theRect, transform, su->label);
+	Rect where;
+	alignedRect(&s, theRect, align, &where);
+	OSErr err = plotSource(&s, &where, transform, su->label);
 	releaseSource(&s);
 	return err;
 }
