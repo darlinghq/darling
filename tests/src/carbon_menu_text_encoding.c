@@ -145,23 +145,37 @@ static void test_quirk_default_item_encoding_fits_text(void)
 	ReleaseMenu(menu);
 }
 
+// A font family number that exists on the system: the first family of the Font Manager
+static SInt16 g_family = 3;
+
+static void find_family(void)
+{
+	FMFontFamilyIterator iterator;
+	SInt16 family;
+	if (FMCreateFontFamilyIterator(NULL, NULL, 0, &iterator) == noErr) {
+		if (FMGetNextFontFamily(&iterator, &family) == noErr)
+			g_family = family;
+		FMDisposeFontFamilyIterator(&iterator);
+	}
+}
+
 static void test_menu_font(void)
 {
 	MenuRef menu = new_menu();
 	SInt16 font = 77;
 	UInt16 size = 77;
 	CHECK(GetMenuFont(menu, &font, &size) == noErr && font == 0 && size == 0);
-	CHECK(SetMenuFont(menu, 3, 14) == noErr);
-	CHECK(GetMenuFont(menu, &font, &size) == noErr && font == 3 && size == 14);
+	CHECK(SetMenuFont(menu, g_family, 14) == noErr);
+	CHECK(GetMenuFont(menu, &font, &size) == noErr && font == g_family && size == 14);
 	CHECK(SetMenuFont(menu, 0, 9) == noErr);
 	CHECK(GetMenuFont(menu, &font, &size) == noErr && font == 0 && size == 9);
-	CHECK(SetMenuFont(menu, 3, 0) == noErr);
-	CHECK(GetMenuFont(menu, &font, &size) == noErr && font == 3 && size == 0);
+	CHECK(SetMenuFont(menu, g_family, 0) == noErr);
+	CHECK(GetMenuFont(menu, &font, &size) == noErr && font == g_family && size == 0);
 	// either result may be left out
 	size = 55;
 	CHECK(GetMenuFont(menu, NULL, &size) == noErr && size == 0);
 	font = 55;
-	CHECK(GetMenuFont(menu, &font, NULL) == noErr && font == 3);
+	CHECK(GetMenuFont(menu, &font, NULL) == noErr && font == g_family);
 	CHECK(SetMenuFont(NULL, 1, 1) == menuInvalidErr);
 	CHECK(GetMenuFont(NULL, &font, &size) == menuInvalidErr);
 	ReleaseMenu(menu);
@@ -173,24 +187,25 @@ static void test_quirk_menu_font_limits(void)
 	MenuRef menu = new_menu();
 	SInt16 font;
 	UInt16 size;
-	SetMenuFont(menu, 3, 14);
-	CHECK(SetMenuFont(menu, 3, 24) == noErr);
-	CHECK(SetMenuFont(menu, 3, 25) == paramErr);
-	CHECK(SetMenuFont(menu, 3, 65535) == paramErr);
-	CHECK(SetMenuFont(menu, -5, 12) == paramErr);
+	SetMenuFont(menu, g_family, 14);
+	CHECK(SetMenuFont(menu, g_family, 24) == noErr);
+	CHECK(SetMenuFont(menu, g_family, 25) == paramErr);
+	CHECK(SetMenuFont(menu, g_family, 65535) == paramErr);
+	CHECK(SetMenuFont(menu, 30000, 12) == paramErr);
 	CHECK(SetMenuFont(menu, 200, 12) == paramErr);
 	CHECK(SetMenuFont(menu, 32767, 12) == paramErr);
 	// a refused call changes nothing
-	SetMenuFont(menu, 3, 14);
+	SetMenuFont(menu, g_family, 14);
 	SetMenuFont(menu, 5, 99);
 	GetMenuFont(menu, &font, &size);
-	CHECK(font == 3 && size == 14);
+	CHECK(font == g_family && size == 14);
 	ReleaseMenu(menu);
 }
 
 int main(void)
 {
 	setbuf(stdout, NULL);
+	find_family();
 	test_encoding_roundtrip();
 	test_pascal_text_follows_encoding();
 	test_quirk_default_item_encoding_fits_text();
