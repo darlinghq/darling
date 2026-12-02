@@ -33,6 +33,8 @@ static void initme(void) {
 
 // These stubs should prob be moved elsewhere
 
+#ifdef __LP64__
+// (the 32-bit Dialog Manager is HIToolbox/src/Dialogs.c)
 OSStatus CreateStandardAlert(AlertType a, CFStringRef b, CFStringRef c, const AlertStdCFStringAlertParamRec * d, DialogRef * e)
 {
     if (verbose) puts("STUB: CreateStandardAlert called");
@@ -45,14 +47,16 @@ OSStatus GetStandardAlertDefaultParams(AlertStdCFStringAlertParamPtr a, UInt32 b
 	return 0;
 }
 
+OSStatus RunStandardAlert(DialogRef a, ModalFilterUPP b, DialogItemIndex * c)
+{
+    if (verbose) puts("STUB: RunStandardAlert called");
+	return 0;
+}
+#endif
+
 OSErr NMInstall(NMRecPtr a)
 {
     if (verbose) puts("STUB: NMInstall called");
 	return 0;
 }
 
-OSStatus RunStandardAlert(DialogRef a, ModalFilterUPP b, DialogItemIndex * c)
-{
-    if (verbose) puts("STUB: RunStandardAlert called");
-	return 0;
-}
