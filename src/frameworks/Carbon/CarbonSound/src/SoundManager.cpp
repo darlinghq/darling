@@ -40,6 +40,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -554,6 +555,22 @@ void InvokeSndCallBackUPP(SndChannelPtr chan, SndCommand* cmd, SndCallBackUPP us
 {
 	userUPP(chan, cmd);
 }
+
+SoundParamUPP NewSoundParamUPP(SoundParamProcPtr userRoutine) { return userRoutine; }
+SoundConverterFillBufferDataUPP NewSoundConverterFillBufferDataUPP(SoundConverterFillBufferDataProcPtr userRoutine) { return userRoutine; }
+SIInterruptUPP NewSIInterruptUPP(SIInterruptProcPtr userRoutine) { return userRoutine; }
+SICompletionUPP NewSICompletionUPP(SICompletionProcPtr userRoutine) { return userRoutine; }
+
+// A UPP is the routine itself; there is nothing to release.
+void DisposeSoundParamUPP(SoundParamUPP userUPP) {}
+void DisposeSoundConverterFillBufferDataUPP(SoundConverterFillBufferDataUPP userUPP) {}
+void DisposeSIInterruptUPP(SIInterruptUPP userUPP) {}
+void DisposeSICompletionUPP(SICompletionUPP userUPP) {}
+
+Boolean InvokeSoundParamUPP(SoundParamBlockPtr* pb, SoundParamUPP userUPP) { return userUPP(pb); }
+Boolean InvokeSoundConverterFillBufferDataUPP(SoundComponentDataPtr* data, void* refCon, SoundConverterFillBufferDataUPP userUPP) { return userUPP(data, refCon); }
+void InvokeSIInterruptUPP(SPBPtr inParamPtr, Ptr dataBuffer, short peakAmplitude, long sampleSize, SIInterruptUPP userUPP) { userUPP(inParamPtr, dataBuffer, peakAmplitude, sampleSize); }
+void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { userUPP(inParamPtr); }
 
 OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP userRoutine)
 {
@@ -1101,6 +1118,82 @@ OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async)
 	if (own)
 		SndDisposeChannel(own, error != noErr);
 	return error;
+}
+
+// ---- Channel information and sound preferences ----------------------------------------------
+
+OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr)
+{
+	std::shared_ptr<Channel> ch = findChannel(chan);
+	if (!ch)
+		return badChannel;
+	if (!infoPtr)
+		return paramErr;
+	switch (selector)
+	{
+		case siVolume:
+		{
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			short* v = (short*) infoPtr;
+			v[0] = (short) (ch->volumeLeft * 256.0f + 0.5f);
+			v[1] = (short) (ch->volumeRight * 256.0f + 0.5f);
+			return noErr;
+		}
+	}
+	return siUnknownInfoType;
+}
+
+OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr)
+{
+	std::shared_ptr<Channel> ch = findChannel(chan);
+	if (!ch)
+		return badChannel;
+	if (!infoPtr)
+		return paramErr;
+	switch (selector)
+	{
+		case siVolume:
+		{
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			const short* v = (const short*) infoPtr;
+			ch->volumeLeft = std::min(1.0f, std::max(0.0f, v[0] / 256.0f));
+			ch->volumeRight = std::min(1.0f, std::max(0.0f, v[1] / 256.0f));
+			return noErr;
+		}
+	}
+	return siUnknownInfoType;
+}
+
+namespace
+{
+std::mutex g_prefsLock;
+std::map<std::pair<OSType, std::string>, std::vector<uint8_t>> g_prefs;
+}
+
+// The preferences live as long as the process.
+OSErr SetSoundPreference(OSType theType, Str255 name, Handle settings)
+{
+	if (!name || name[0] == 0)
+		return paramErr;
+	long size = settings && *settings ? GetHandleSize(settings) : 0;
+	std::lock_guard<std::mutex> lock(g_prefsLock);
+	g_prefs[{ theType, std::string((const char*) name + 1, name[0]) }].assign(size ? (uint8_t*) *settings : nullptr, size ? (uint8_t*) *settings + size : nullptr);
+	return noErr;
+}
+
+OSErr GetSoundPreference(OSType theType, Str255 name, Handle settings)
+{
+	if (!name || name[0] == 0 || !settings)
+		return paramErr;
+	std::lock_guard<std::mutex> lock(g_prefsLock);
+	auto it = g_prefs.find({ theType, std::string((const char*) name + 1, name[0]) });
+	if (it == g_prefs.end())
+		return resNotFound;
+	SetHandleSize(settings, it->second.size());
+	if (MemError() != noErr)
+		return MemError();
+	memcpy(*settings, it->second.data(), it->second.size());
+	return noErr;
 }
 
 #endif
