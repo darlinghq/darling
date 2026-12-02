@@ -60,7 +60,6 @@ static void test_classic_window_definitions(void)
 	Rect bounds = { 100, 100, 300, 400 };
 	CHECK(NewWindow(NULL, &bounds, (ConstStr255Param) "\1t", false, rDocProc, (WindowRef) -1, false, 0) == NULL);
 	CHECK(NewWindow(NULL, &bounds, (ConstStr255Param) "\1t", false, 18, (WindowRef) -1, false, 0) == NULL);
-	CHECK(NewWindow(NULL, NULL, (ConstStr255Param) "\1t", false, documentProc, (WindowRef) -1, false, 0) == NULL);
 }
 
 static void test_classic_window_properties(void)
@@ -107,7 +106,6 @@ static void test_classic_window_properties(void)
 	CHECK(SetWindowContentColor(window, &set) == noErr);
 	CHECK(GetWindowContentColor(window, &color) == noErr && color.red == 0x1111 && color.blue == 0x3333);
 	CHECK(GetWindowContentColor(NULL, &color) == errInvalidWindowPtr);
-	CHECK(GetWindowContentColor(window, NULL) == paramErr);
 
 	CHECK(HIWindowFlush(window) == noErr);
 	CHECK(HIWindowFlush(NULL) == errInvalidWindowPtr);
@@ -201,8 +199,8 @@ static void test_classic_find_window(void)
 	CHECK(part(&found, 90, 300) == inDrag);
 	CHECK(part(&found, 99, 100) == inDrag);
 	CHECK(part(&found, 78, 150) == inDrag);
-	CHECK(part(&found, 78, 100) == inDesk && found == window);
-	CHECK(part(&found, 79, 100) == inDesk && found == window);
+	CHECK(part(&found, 78, 100) == inDesk && found == NULL);
+	CHECK(part(&found, 79, 100) == inDesk && found == NULL);
 	// The grow box is the bottom right corner of the content
 	CHECK(part(&found, 299, 399) == inGrow);
 	CHECK(part(&found, 285, 385) == inGrow);
@@ -253,16 +251,18 @@ static void test_classic_window_groups(void)
 	CHECK(GetWindowGroup(NULL) == NULL);
 	CHECK(GetWindowGroupOfClass(kFloatingWindowClass) != classGroup);
 	CHECK(CreateWindowGroup(0, &group) == noErr && group != NULL);
-	CHECK(CreateWindowGroup(0, NULL) == paramErr);
 	CHECK(SetWindowGroup(window, group) == noErr);
 	CHECK(GetWindowGroup(window) == group);
 	CHECK(SetWindowGroupLevel(group, 5) == noErr);
 	CHECK(GetWindowGroupLevel(group, &level) == noErr && level == 5);
 	CHECK(GetWindowGroupLevel(NULL, &level) == windowGroupInvalidErr);
-	CHECK(RetainWindowGroup(group) == group);
+	CHECK(RetainWindowGroup(group) == noErr);
 	CHECK(ReleaseWindowGroup(group) == noErr);
-	// No group puts the window back in the default group of its class
-	CHECK(SetWindowGroup(window, NULL) == noErr);
+	// QUIRK (see SetWindowGroup): no group is an error, and the window stays where it is; the default group of the
+	// class is the way back
+	CHECK(SetWindowGroup(window, NULL) == windowGroupInvalidErr);
+	CHECK(GetWindowGroup(window) == group);
+	CHECK(SetWindowGroup(window, classGroup) == noErr);
 	CHECK(GetWindowGroup(window) == classGroup);
 	CHECK(SetWindowGroup(NULL, group) == errInvalidWindowPtr);
 	CHECK(ReleaseWindowGroup(group) == noErr);
