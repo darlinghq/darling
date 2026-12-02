@@ -10,6 +10,7 @@
 
 #import "SCNSceneArchive.h"
 #import <SceneKit/SceneKit.h>
+#import <AppKit/NSColor.h>
 
 typedef const struct __CFKeyedArchiverUID *SCNArchiveUIDRef;
 extern CFTypeID _CFKeyedArchiverUIDGetTypeID(void);
@@ -20,15 +21,18 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
 
 @implementation SCNSceneArchive
 
-+ (SCNScene *)sceneFromArchiveData:(NSData *)data error:(NSError **)error
++ (SCNScene *)sceneFromArchiveData:(NSData *)data url:(NSURL *)url error:(NSError **)error
 {
     SCNSceneArchive *archive = [[[self alloc] init] autorelease];
-    NSString *failure = nil;
-    SCNScene *scene = [archive sceneFromData:data failure:&failure];
-    if (!scene && error) {
-        *error = [NSError errorWithDomain:SCNErrorDomain
-                                     code:SCNSceneSourceStatusError
-                                 userInfo:[NSDictionary dictionaryWithObject:failure forKey:NSLocalizedDescriptionKey]];
+    BOOL reportsError = YES;
+    SCNScene *scene = [archive sceneFromData:data reportsError:&reportsError];
+    if (!scene && reportsError && error) {
+        NSString *description = [NSString stringWithFormat:@"The document \"%@\" could not be opened.",
+                                 [[url path] lastPathComponent]];
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain
+                                     code:NSFileReadCorruptFileError
+                                 userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+                                     url, NSURLErrorKey, description, NSLocalizedDescriptionKey, nil]];
     }
     return scene;
 }
@@ -39,6 +43,7 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
         _decoded = [[NSMutableDictionary alloc] init];
         _inProgress = [[NSMutableSet alloc] init];
         _skippedClasses = [[NSMutableDictionary alloc] init];
+        _colors = [[NSMutableDictionary alloc] init];
     }
     return self;
 }
@@ -49,6 +54,7 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
     [_decoded release];
     [_inProgress release];
     [_skippedClasses release];
+    [_colors release];
     [super dealloc];
 }
 
@@ -131,6 +137,96 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
     return [value isKindOfClass:[NSData class]] ? value : nil;
 }
 
+// The references (unique-identifier values) inside a record value, which may be a container of them.
+- (void)collectReferencesIn:(id)value into:(NSMutableArray *)references depth:(NSUInteger)depth
+{
+    if ([self indexOfReference:value]) {
+        [references addObject:value];
+    } else if (depth < SCNArchiveMaxNesting && [value isKindOfClass:[NSArray class]]) {
+        for (id item in value)
+            [self collectReferencesIn:item into:references depth:depth + 1];
+    } else if (depth < SCNArchiveMaxNesting && [value isKindOfClass:[NSDictionary class]]) {
+        for (id item in [value allValues])
+            [self collectReferencesIn:item into:references depth:depth + 1];
+    }
+}
+
+// Colors are archived by NSColor itself (a record with NSRGB, NSWhite, NSComponents and so on), so they are
+// decoded by NSColor: the NSColor records are copied, with the records they need, into an archive of their own
+// that NSKeyedUnarchiver reads once, the first time a color is asked for. Returns the colors by record index.
+- (NSDictionary *)decodedColors
+{
+    if (_colorsDecoded)
+        return _colors;
+    _colorsDecoded = YES;
+
+    NSMutableDictionary *roots = [NSMutableDictionary dictionary];
+    for (id object in _objects) {
+        if (![object isKindOfClass:[NSDictionary class]])
+            continue;
+        NSMutableArray *references = [NSMutableArray array];
+        [self collectReferencesIn:object into:references depth:0];
+        for (id reference in references) {
+            NSNumber *index = [self indexOfReference:reference];
+            id record = [_objects objectAtIndex:[index unsignedIntegerValue]];
+            if (![roots objectForKey:index] && [record isKindOfClass:[NSDictionary class]]
+                    && [@"NSColor" isEqualToString:[self classNameOfRecord:record]])
+                [roots setObject:reference forKey:index];
+        }
+    }
+    if (![roots count])
+        return _colors;
+
+    // The records the colors need (the color space of a custom color), at their own indexes.
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity:[_objects count]];
+    for (NSUInteger i = 0; i < [_objects count]; i++)
+        [kept addObject:@"$null"];
+    NSMutableArray *pending = [NSMutableArray arrayWithArray:[roots allValues]];
+    NSMutableSet *visited = [NSMutableSet set];
+    while ([pending count]) {
+        id reference = [pending lastObject];
+        NSNumber *index = [self indexOfReference:reference];
+        [pending removeLastObject];
+        if ([visited containsObject:index])
+            continue;
+        [visited addObject:index];
+        id record = [_objects objectAtIndex:[index unsignedIntegerValue]];
+        [kept replaceObjectAtIndex:[index unsignedIntegerValue] withObject:record];
+        [self collectReferencesIn:record into:pending depth:0];
+    }
+
+    NSMutableDictionary *top = [NSMutableDictionary dictionary];
+    for (NSNumber *index in roots)
+        [top setObject:[roots objectForKey:index] forKey:[index stringValue]];
+    NSDictionary *colorArchive = [NSDictionary dictionaryWithObjectsAndKeys:
+        @"NSKeyedArchiver", @"$archiver", [NSNumber numberWithInt:100000], @"$version", top, @"$top", kept, @"$objects", nil];
+    NSData *colorData = [NSPropertyListSerialization dataWithPropertyList:colorArchive
+                                                                   format:NSPropertyListBinaryFormat_v1_0
+                                                                  options:0
+                                                                    error:NULL];
+    if (!colorData)
+        return _colors;
+    @try {
+        NSKeyedUnarchiver *unarchiver = [[[NSKeyedUnarchiver alloc] initForReadingWithData:colorData] autorelease];
+        [unarchiver setRequiresSecureCoding:YES];
+        for (NSNumber *index in roots) {
+            NSColor *color = [unarchiver decodeObjectOfClass:[NSColor class] forKey:[index stringValue]];
+            if (color)
+                [_colors setObject:color forKey:index];
+        }
+        [unarchiver finishDecoding];
+    } @catch (NSException *exception) {
+        // A color that cannot be decoded stays nil.
+    }
+    return _colors;
+}
+
+- (NSColor *)colorForReference:(id)reference
+{
+    NSNumber *index = [self indexOfReference:reference];
+    return index ? [[self decodedColors] objectForKey:index] : nil;
+}
+
 // Raw float vectors are stored as bytes, with exactly the number of components of the type.
 - (BOOL)getFloats:(float *)floats count:(NSUInteger)count forKey:(NSString *)key inRecord:(NSDictionary *)record
 {
@@ -175,41 +271,39 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
 
 #pragma mark - Scene graph
 
-- (SCNScene *)sceneFromData:(NSData *)data failure:(NSString **)failure
+- (SCNScene *)sceneFromData:(NSData *)data reportsError:(BOOL *)reportsError
 {
-    if (![data length]) {
-        *failure = @"the file is empty";
+    if (![data length])
         return nil;
-    }
-    NSError *plistError = nil;
     NSDictionary *archive = [NSPropertyListSerialization propertyListWithData:data
                                                                       options:NSPropertyListImmutable
                                                                        format:NULL
-                                                                        error:&plistError];
-    if (![archive isKindOfClass:[NSDictionary class]]) {
-        *failure = [NSString stringWithFormat:@"not a keyed archive (%@)",
-                    plistError ? [plistError localizedDescription] : @"the top level is not a dictionary"];
+                                                                        error:NULL];
+    if (!archive) {
+        // QUIRK: a binary property list ("bplist00" header) that cannot be parsed makes the load fail without
+        // an error, while any other unparsable content (text, XML) fails with NSFileReadCorruptFileError.
+        // Not documented. Evidence: black-box observation of +[SCNScene sceneWithURL:options:error:] on macOS
+        // 10.14.4 and 26.7.3 (tier 2) with truncated and garbled .scn files.
+        // Test: scenekit_scene_archive (TestFailureErrors).
+        if ([data length] >= 8 && memcmp([data bytes], "bplist00", 8) == 0)
+            *reportsError = NO;
         return nil;
     }
+    if (![archive isKindOfClass:[NSDictionary class]])
+        return nil;
     NSArray *objects = [archive objectForKey:@"$objects"];
     NSDictionary *top = [archive objectForKey:@"$top"];
-    if (![objects isKindOfClass:[NSArray class]] || ![top isKindOfClass:[NSDictionary class]]) {
-        *failure = @"not a keyed archive";
+    if (![objects isKindOfClass:[NSArray class]] || ![top isKindOfClass:[NSDictionary class]])
         return nil;
-    }
     _objects = [objects retain];
 
     NSDictionary *sceneRecord = [self objectForReference:[top objectForKey:@"root"]];
-    if (![sceneRecord isKindOfClass:[NSDictionary class]] || ![@"SCNScene" isEqualToString:[self classNameOfRecord:sceneRecord]]) {
-        *failure = @"the archive does not hold an SCNScene";
+    if (![sceneRecord isKindOfClass:[NSDictionary class]] || ![@"SCNScene" isEqualToString:[self classNameOfRecord:sceneRecord]])
         return nil;
-    }
     id rootReference = [sceneRecord objectForKey:@"rootNode"];
     NSDictionary *rootRecord = [self recordForReference:rootReference classes:[NSArray arrayWithObject:@"SCNNode"]];
-    if (!rootRecord) {
-        *failure = @"the scene has no root node";
+    if (!rootRecord)
         return nil;
-    }
 
     SCNScene *scene = [[[SCNScene alloc] init] autorelease];
     [_inProgress addObject:[self indexOfReference:rootReference]];

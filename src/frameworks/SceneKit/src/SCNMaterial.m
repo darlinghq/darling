@@ -21,6 +21,7 @@
 #import <SceneKit/SceneKit.h>
 #import <darling-stub-forwarding.h>
 #import <SceneKit/SCNMaterialProperty.h>
+#import <AppKit/NSColor.h>
 
 #define SCN_MATERIAL_PROPERTIES(X) \
     X(diffuse) \
@@ -36,6 +37,14 @@
     X(selfIllumination) \
     X(metalness) \
     X(roughness)
+
+// The contents a new material has: white for the diffuse, transparent, multiply, normal and ambient occlusion
+// properties, black for specular, emission, reflective, displacement, self illumination and metalness, and a dark
+// gray for the ambient and roughness properties, all sRGB colors (macOS 26.7.3 and 10.14.4 agree).
+static NSColor *SCNMaterialDefaultColor(CGFloat gray)
+{
+    return [NSColor colorWithSRGBRed:gray green:gray blue:gray alpha:1];
+}
 
 @implementation SCNMaterial
 
@@ -57,6 +66,19 @@
 #define SCN_ALLOC(p) _##p = [[SCNMaterialProperty alloc] init];
         SCN_MATERIAL_PROPERTIES(SCN_ALLOC)
 #undef SCN_ALLOC
+        [_diffuse setContents:SCNMaterialDefaultColor(1)];
+        [_ambient setContents:SCNMaterialDefaultColor(0.2)];
+        [_specular setContents:SCNMaterialDefaultColor(0)];
+        [_emission setContents:SCNMaterialDefaultColor(0)];
+        [_transparent setContents:SCNMaterialDefaultColor(1)];
+        [_reflective setContents:SCNMaterialDefaultColor(0)];
+        [_multiply setContents:SCNMaterialDefaultColor(1)];
+        [_normal setContents:SCNMaterialDefaultColor(1)];
+        [_displacement setContents:SCNMaterialDefaultColor(0)];
+        [_ambientOcclusion setContents:SCNMaterialDefaultColor(1)];
+        [_selfIllumination setContents:SCNMaterialDefaultColor(0)];
+        [_metalness setContents:SCNMaterialDefaultColor(0)];
+        [_roughness setContents:SCNMaterialDefaultColor(0.2)];
     }
     return self;
 }

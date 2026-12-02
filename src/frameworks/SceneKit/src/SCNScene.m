@@ -57,14 +57,11 @@
     NSString *base = [[NSBundle mainBundle] resourcePath];
     if ([directory length])
         base = [base stringByAppendingPathComponent:directory];
+    // The name is the file name with its extension (on macOS "ship" does not find "ship.scn").
     NSString *path = [base stringByAppendingPathComponent:name];
     BOOL isDirectory = NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory) {
-        // A name without an extension refers to the .scn file of that name.
-        path = [path stringByAppendingPathExtension:@"scn"];
-        if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory)
-            return nil;
-    }
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory)
+        return nil;
 
     NSError *error = nil;
     SCNScene *scene = [self sceneWithURL:[NSURL fileURLWithPath:path] options:options error:&error];
@@ -73,30 +70,21 @@
     return scene;
 }
 
+// QUIRK: a file that does not exist, a URL that is not a file URL, and a file whose contents are a binary
+// property list that cannot be parsed all give nil without an error (see SCNSceneArchive); other failures
+// are NSCocoaErrorDomain errors. Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3
+// (tier 2; 26.7.3 reports a missing file as NSFileReadNoSuchFileError, the older behavior is kept).
+// Test: scenekit_scene_archive (TestFailureErrors).
 + (instancetype)sceneWithURL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error
 {
-    if (![url isKindOfClass:[NSURL class]] || ![url isFileURL]) {
-        if (error) {
-            *error = [NSError errorWithDomain:SCNErrorDomain
-                                         code:SCNSceneSourceStatusError
-                                     userInfo:[NSDictionary dictionaryWithObject:@"only file URLs can be loaded"
-                                                                          forKey:NSLocalizedDescriptionKey]];
-        }
+    if (![url isKindOfClass:[NSURL class]] || ![url isFileURL])
         return nil;
-    }
-    NSError *readError = nil;
-    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:&readError];
-    if (!data) {
-        if (error) {
-            *error = [NSError errorWithDomain:SCNErrorDomain
-                                         code:SCNSceneSourceStatusError
-                                     userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
-                                         @"the scene file cannot be read", NSLocalizedDescriptionKey,
-                                         readError, NSUnderlyingErrorKey, nil]];
-        }
+    BOOL isDirectory = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:[url path] isDirectory:&isDirectory])
         return nil;
-    }
-    return [SCNSceneArchive sceneFromArchiveData:data error:error];
+    // A directory or a file that cannot be read has no contents to make a scene of.
+    NSData *data = isDirectory ? nil : [NSData dataWithContentsOfURL:url options:0 error:NULL];
+    return [SCNSceneArchive sceneFromArchiveData:data url:url error:error];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

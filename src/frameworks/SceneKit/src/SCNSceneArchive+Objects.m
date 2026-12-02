@@ -6,14 +6,29 @@
 #import "SCNSceneArchive.h"
 #import <SceneKit/SceneKit.h>
 #import <AppKit/NSColor.h>
+#import <AppKit/NSColorSpace.h>
+#include <math.h>
 
 @implementation SCNSceneArchive (Objects)
 
 #pragma mark - Light and camera
 
-- (NSColor *)colorFromFloats:(const float *)rgba
+// The color of a light is archived as four floats in linear sRGB, and SceneKit hands it back as a color in
+// that space. If the system has no such color space the color is converted to sRGB's transfer curve.
+- (NSColor *)colorFromLinearSRGBFloats:(const float *)rgba
 {
-    return [NSColor colorWithCalibratedRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:rgba[3]];
+    CGFloat components[4] = { rgba[0], rgba[1], rgba[2], rgba[3] };
+    CGColorSpaceRef cgSpace = CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+    NSColorSpace *space = cgSpace ? [[[NSColorSpace alloc] initWithCGColorSpace:cgSpace] autorelease] : nil;
+    if (cgSpace)
+        CGColorSpaceRelease(cgSpace);
+    if (space)
+        return [NSColor colorWithColorSpace:space components:components count:4];
+    for (int i = 0; i < 3; i++) {
+        CGFloat v = components[i];
+        components[i] = v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055;
+    }
+    return [NSColor colorWithSRGBRed:components[0] green:components[1] blue:components[2] alpha:components[3]];
 }
 
 - (SCNLight *)lightForReference:(id)reference
@@ -29,7 +44,7 @@
         [light setCastsShadow:[self doubleForKey:@"castsShadow" inRecord:record default:0] != 0];
         float rgba[4];
         if ([self getFloats:rgba count:4 forKey:@"scncolor" inRecord:record])
-            [light setColor:[self colorFromFloats:rgba]];
+            [light setColor:[self colorFromLinearSRGBFloats:rgba]];
         return light;
     }];
 }
@@ -136,31 +151,7 @@
     NSNumber *number = [self numberForKey:@"float" inRecord:record];
     if (number)
         return number;
-    id colorReference = [record objectForKey:@"color"];
-    if (!colorReference)
-        return nil;
-    NSDictionary *color = [self recordForReference:colorReference classes:[NSArray arrayWithObject:@"NSColor"]];
-    // The components are written as text, "r g b a" or "white a".
-    NSData *components = [self dataForKey:@"NSComponents" inRecord:color];
-    if (!components)
-        return nil;
-    NSString *text = [[[NSString alloc] initWithData:components encoding:NSASCIIStringEncoding] autorelease];
-    NSMutableArray *values = [NSMutableArray array];
-    for (NSString *token in [text componentsSeparatedByString:@" "]) {
-        if ([token length])
-            [values addObject:[NSNumber numberWithDouble:[token doubleValue]]];
-    }
-    if ([values count] == 2 || [values count] == 1) {
-        return [NSColor colorWithCalibratedWhite:[[values objectAtIndex:0] doubleValue]
-                                           alpha:[values count] == 2 ? [[values objectAtIndex:1] doubleValue] : 1];
-    }
-    if ([values count] == 3 || [values count] == 4) {
-        return [NSColor colorWithCalibratedRed:[[values objectAtIndex:0] doubleValue]
-                                         green:[[values objectAtIndex:1] doubleValue]
-                                          blue:[[values objectAtIndex:2] doubleValue]
-                                         alpha:[values count] == 4 ? [[values objectAtIndex:3] doubleValue] : 1];
-    }
-    return nil;
+    return [self colorForReference:[record objectForKey:@"color"]];
 }
 
 - (SCNMaterial *)materialForReference:(id)reference

@@ -35,7 +35,7 @@
 {
     if ((self = [super init])) {
         _type = [SCNLightTypeOmni copy];
-        _color = [[NSColor whiteColor] retain];
+        _color = [[NSColor colorWithSRGBRed:1 green:1 blue:1 alpha:1] retain];
         _intensity = 1000;
         _temperature = 6500;
     }

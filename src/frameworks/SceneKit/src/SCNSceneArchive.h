@@ -5,7 +5,7 @@
 
 #import <Foundation/Foundation.h>
 
-@class SCNScene;
+@class SCNScene, NSColor;
 
 @interface SCNSceneArchive : NSObject
 {
@@ -13,12 +13,15 @@
     NSMutableDictionary *_decoded;
     NSMutableSet *_inProgress;
     NSMutableDictionary *_skippedClasses;
+    NSMutableDictionary *_colors;
+    BOOL _colorsDecoded;
 }
 
-// Returns nil and sets *error (domain SCNErrorDomain, code SCNSceneSourceStatusError) if the data is not a
-// scene archive. Objects of classes this implementation does not know are left out of the scene and
-// reported once, in a single log line per load.
-+ (SCNScene *)sceneFromArchiveData:(NSData *)data error:(NSError **)error;
+// Returns nil if the data is not a scene archive, and then sets *error (NSCocoaErrorDomain,
+// NSFileReadCorruptFileError, with the URL of the file) except for a binary property list that cannot be
+// parsed, for which no error is set. Objects of classes this implementation does not know are left out of the
+// scene and reported once, in a single log line per load.
++ (SCNScene *)sceneFromArchiveData:(NSData *)data url:(NSURL *)url error:(NSError **)error;
 
 @end
 
@@ -30,6 +33,7 @@
 - (double)doubleForKey:(NSString *)key inRecord:(NSDictionary *)record default:(double)fallback;
 - (long long)integerForKey:(NSString *)key inRecord:(NSDictionary *)record default:(long long)fallback;
 - (NSData *)dataForKey:(NSString *)key inRecord:(NSDictionary *)record;
+- (NSColor *)colorForReference:(id)reference;
 - (BOOL)getFloats:(float *)floats count:(NSUInteger)count forKey:(NSString *)key inRecord:(NSDictionary *)record;
 - (NSArray *)itemsForReference:(id)reference;
 - (id)decodeReference:(id)reference classes:(NSArray *)classNames using:(id (^)(NSDictionary *record))decoder;
