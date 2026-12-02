@@ -265,6 +265,14 @@ void QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
 		for (int i = 0; i < 4; i++)
 			CFRelease(numbers[i]);
 	}
+	// What was flushed is no longer waiting to be.
+	struct QDPort *p = PORT_FROM(port);
+	if (QDPortIsLive(p) && p->dirtyRgn) {
+		if (region)
+			DiffRgn(p->dirtyRgn, region, p->dirtyRgn);
+		else
+			SetEmptyRgn(p->dirtyRgn);
+	}
 	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
 			CFSTR(kQDFlushNotificationName), port, info, true);
 	if (info != NULL)

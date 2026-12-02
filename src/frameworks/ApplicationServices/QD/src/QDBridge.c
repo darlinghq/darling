@@ -137,6 +137,7 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	port->pixMap.baseAddr = pixels;
 	port->pixMap.rowBytes = (short) (kRowBytesFlag | (rowBytes & 0x3FFF));
 	port->pixMap.bounds = port->portRect;
+	QDPortResetVisible(port);
 	return noErr;
 }
 

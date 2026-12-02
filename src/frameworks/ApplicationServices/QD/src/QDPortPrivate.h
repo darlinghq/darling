@@ -13,6 +13,8 @@
 typedef Pattern QDPattern;
 #pragma pack(pop)
 
+struct QDRegionRecording;
+
 struct QDPort {
 	PixMap pixMap;
 	PixMapPtr pixMapPtr; // the master pointer PixMapHandle points at
@@ -39,6 +41,18 @@ struct QDPort {
 	Boolean clipIsRect;
 	Rect clipRect;          // valid when clipIsRect
 	Point globalOrigin;     // global position of the port's top-left (window ports)
+
+	// More graphics state (QDPortState.c).
+	RGBColor opColor;       // the color of the blend, addPin and subPin transfer modes
+	RGBColor hiliteColor;   // the port's highlight color (HiliteColor); starts as the system one
+	RgnHandle visRgn;       // what of the port is visible: drawing is limited to it and to the clip
+	RgnHandle dirtyRgn;     // changes not yet flushed, for ports that are shown on the screen
+	short fracHPen;         // the fraction of the pen location, as an unsigned fixed-point 0..65535 stored signed
+	short chExtra;          // extra space after each character, in whole pixels
+	Boolean isWindowPort;   // set by the Window Manager through QDPortSetGlobalOrigin: shown on the screen
+	void *grafProcs;        // the port's drawing bottleneck procedures, or NULL for the standard ones
+	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
+	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
 };
 
 #define QD_HIDDEN __attribute__((visibility("hidden")))
@@ -60,6 +74,11 @@ QD_HIDDEN void QDRecordPenPat(struct QDPort *p, const QDPattern *pat);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
 QD_HIDDEN Boolean QDPortIsLive(const struct QDPort *port);
+QD_HIDDEN struct QDPort *QDPortCurrent(void);
+QD_HIDDEN void QDPortSetClip(struct QDPort *port, RgnHandle rgn);
+QD_HIDDEN void QDPortResetVisible(struct QDPort *port);
+QD_HIDDEN extern const RGBColor kQDSystemHilite;
+QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
 GDHandle GetMainDevice(void);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,

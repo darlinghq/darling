@@ -43,8 +43,9 @@ static struct QDPort *gPorts;
 
 void QDPortInitState(struct QDPort *port)
 {
-	port->penLoc.h = port->portRect.left;
-	port->penLoc.v = port->portRect.top;
+	// The pen starts at 0,0 of the local coordinates, wherever the port's rectangle lies (observed black-box, see
+	// tests/src/qd_port_state.c).
+	port->penLoc.h = port->penLoc.v = 0;
 	port->penSize.h = port->penSize.v = 1;
 	port->penMode = kPatCopy;
 	port->penVis = 0;
@@ -59,6 +60,12 @@ void QDPortInitState(struct QDPort *port)
 	port->clipRgn = NULL;
 	port->clipIsRect = false;
 	port->globalOrigin.h = port->globalOrigin.v = 0;
+	port->fracHPen = (short) 0x8000; // observed: one half
+	port->opColor = kRGBBlack;
+	port->hiliteColor = kQDSystemHilite;
+	port->visRgn = NewRgn();
+	if (port->visRgn)
+		RectRgn(port->visRgn, &port->portRect);
 	port->next = gPorts;
 	gPorts = port;
 }
@@ -73,6 +80,12 @@ void QDPortDisposeState(struct QDPort *port)
 	if (port->clipRgn)
 		DisposeRgn(port->clipRgn);
 	port->clipRgn = NULL;
+	if (port->visRgn)
+		DisposeRgn(port->visRgn);
+	port->visRgn = NULL;
+	if (port->dirtyRgn)
+		DisposeRgn(port->dirtyRgn);
+	port->dirtyRgn = NULL;
 }
 
 Boolean QDPortIsLive(const struct QDPort *port)
@@ -92,6 +105,8 @@ struct QDPort *QDPortFromPixMap(const void *bits)
 	return NULL;
 }
 
+struct QDPort *QDPortCurrent(void);
+
 static struct QDPort *current(void)
 {
 	struct QDPort *p = PORT_FROM(gCurrentPort);
@@ -110,7 +125,13 @@ void QDPortSetGlobalOrigin(CGrafPtr port, short h, short v)
 	if (p && QDPortIsLive(p)) {
 		p->globalOrigin.h = h;
 		p->globalOrigin.v = v;
+		p->isWindowPort = true; // only window ports have a place on the screen
 	}
+}
+
+struct QDPort *QDPortCurrent(void)
+{
+	return current();
 }
 
 // ---------------------------------------------------------------- pixels
@@ -168,6 +189,11 @@ static RGBColor load(struct QDPort *p, const uint8_t *a)
 
 static Boolean clipped_in(struct QDPort *p, int x, int y)
 {
+	if (p->visRgn) {
+		Point v = {(short) y, (short) x};
+		if (!PtInRgn(v, p->visRgn))
+			return false;
+	}
 	if (p->clipRgn == NULL)
 		return true;
 	if (p->clipIsRect)
@@ -205,6 +231,9 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 	}
 }
 
+// A source transfer mode given to PenMode draws as the pattern mode of the same operation.
+#define PENMODE(p) ((p)->penMode < kPatCopy ? ((p)->penMode & 7) + kPatCopy : (p)->penMode)
+
 static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
 {
 	Rect area;
@@ -238,8 +267,8 @@ void PenMode(short mode)
 {
 	struct QDPort *p = current();
 	if (!p) return;
-	// The pen uses pattern modes; a source mode selects the matching pattern mode.
-	p->penMode = (short) (mode < kPatCopy ? (mode & 7) + kPatCopy : mode);
+	// The mode is kept as given (GetPortPenMode returns it); drawing uses the pattern mode that a source mode selects.
+	p->penMode = mode;
 }
 
 void PenPat(const QDPattern *pat)
@@ -320,10 +349,8 @@ void ClipRect(const Rect *r)
 	p->clipRect = *r;
 }
 
-void SetClip(RgnHandle rgn)
+void QDPortSetClip(struct QDPort *p, RgnHandle rgn)
 {
-	struct QDPort *p = current();
-	if (!p || !rgn) return;
 	if (p->clipRgn == NULL)
 		p->clipRgn = NewRgn();
 	CopyRgn(rgn, p->clipRgn);
@@ -334,6 +361,13 @@ void SetClip(RgnHandle rgn)
 	p->clipIsRect = EqualRgn(probe, rgn);
 	DisposeRgn(probe);
 	p->clipRect = b;
+}
+
+void SetClip(RgnHandle rgn)
+{
+	struct QDPort *p = current();
+	if (!p || !rgn) return;
+	QDPortSetClip(p, rgn);
 }
 
 void GetClip(RgnHandle rgn)
@@ -348,7 +382,7 @@ void GetClip(RgnHandle rgn)
 
 // ---------------------------------------------------------------- shapes
 
-void PaintRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x31, r, NULL); if (p && p->penVis >= 0) fill_rect(p, r, &p->penPat, p->penMode, p->fgColor, p->bkColor); }
+void PaintRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x31, r, NULL); if (p && p->penVis >= 0) fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); }
 void EraseRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x32, r, NULL); if (p) fill_rect(p, r, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); }
 void InvertRect(const Rect *r) { struct QDPort *p = current(); QDRecordRect(p, 0x33, r, NULL); if (p) fill_rect(p, r, &kBlack, kPatXor, p->fgColor, p->bkColor); }
 void FillRect(const Rect *r, const QDPattern *pat) { struct QDPort *p = current(); QDRecordRect(p, 0x34, r, pat); if (p && pat) fill_rect(p, r, pat, kPatCopy, p->fgColor, p->bkColor); }
@@ -362,14 +396,14 @@ void FrameRect(const Rect *r)
 	short pw = p->penSize.h, ph = p->penSize.v;
 	if (pw <= 0 || ph <= 0) return;
 	if (r->right - r->left <= 2 * pw || r->bottom - r->top <= 2 * ph) {
-		fill_rect(p, r, &p->penPat, p->penMode, p->fgColor, p->bkColor);
+		fill_rect(p, r, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
 		return;
 	}
 	Rect side;
-	SetRect(&side, r->left, r->top, r->right, r->top + ph); fill_rect(p, &side, &p->penPat, p->penMode, p->fgColor, p->bkColor);
-	SetRect(&side, r->left, r->bottom - ph, r->right, r->bottom); fill_rect(p, &side, &p->penPat, p->penMode, p->fgColor, p->bkColor);
-	SetRect(&side, r->left, r->top + ph, r->left + pw, r->bottom - ph); fill_rect(p, &side, &p->penPat, p->penMode, p->fgColor, p->bkColor);
-	SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); fill_rect(p, &side, &p->penPat, p->penMode, p->fgColor, p->bkColor);
+	SetRect(&side, r->left, r->top, r->right, r->top + ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+	SetRect(&side, r->left, r->bottom - ph, r->right, r->bottom); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+	SetRect(&side, r->left, r->top + ph, r->left + pw, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
+	SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); fill_rect(p, &side, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
 }
 
 void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { p->penLoc.h = h; p->penLoc.v = v; } }
@@ -389,7 +423,7 @@ void LineTo(short h, short v)
 	for (;;) {
 		Rect pen;
 		SetRect(&pen, (short) x0, (short) y0, (short) (x0 + p->penSize.h), (short) (y0 + p->penSize.v));
-		fill_rect(p, &pen, &p->penPat, p->penMode, p->fgColor, p->bkColor);
+		fill_rect(p, &pen, &p->penPat, PENMODE(p), p->fgColor, p->bkColor);
 		if (x0 == x1 && y0 == y1) break;
 		int e2 = 2 * err;
 		if (e2 >= dy) { err += dy; x0 += sx; }
@@ -469,7 +503,9 @@ void GetCPixel(short h, short v, RGBColor *c)
 	struct QDPort *p = current();
 	if (!p || !c) return;
 	uint8_t *a = pixel_at(p, h, v);
-	*c = a ? load(p, a) : kRGBWhite;
+	// A point outside the pixels leaves the color as the caller had it (observed black-box on Mac OS X 10.14.4).
+	if (a)
+		*c = load(p, a);
 }
 
 void SetCPixel(short h, short v, const RGBColor *c)

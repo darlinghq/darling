@@ -253,6 +253,47 @@ QDErr UnlockPortBits(GrafPtr port);
 void QDFlushPortBuffer(CGrafPtr port, RgnHandle region);
 QDErr QDError(void);
 
+/* The fields of a port, through accessors (the port record itself is opaque here). */
+RGBColor *GetPortBackColor(CGrafPtr port, RGBColor *backColor);
+RGBColor *GetPortForeColor(CGrafPtr port, RGBColor *foreColor);
+RGBColor *GetPortOpColor(CGrafPtr port, RGBColor *opColor);
+RGBColor *GetPortHiliteColor(CGrafPtr port, RGBColor *hiliteColor);
+void OpColor(const RGBColor *color);
+void HiliteColor(const RGBColor *color);
+UInt8 LMGetHiliteMode(void);
+void LMSetHiliteMode(UInt8 value);
+void LMGetHiliteRGB(RGBColor *hiliteRGBValue);
+void LMSetHiliteRGB(const RGBColor *hiliteRGBValue);
+Point *GetPortPenLocation(CGrafPtr port, Point *penLocation);
+Point *GetPortPenSize(CGrafPtr port, Point *penSize);
+SInt32 GetPortPenMode(CGrafPtr port);
+void SetPortPenSize(CGrafPtr port, Point penSize);
+void SetPortPenMode(CGrafPtr port, SInt32 penMode);
+short GetPortFracHPenLocation(CGrafPtr port);
+void SetPortFracHPenLocation(CGrafPtr port, short pnLocHFrac);
+short GetPortChExtra(CGrafPtr port);
+void SetPortTextFont(CGrafPtr port, short txFont);
+void SetPortTextSize(CGrafPtr port, short txSize);
+void SetPortTextFace(CGrafPtr port, StyleParameter face);
+RgnHandle GetPortClipRegion(CGrafPtr port, RgnHandle clipRgn);
+RgnHandle GetPortVisibleRegion(CGrafPtr port, RgnHandle visRgn);
+void SetPortClipRegion(CGrafPtr port, RgnHandle clipRgn);
+void SetPortVisibleRegion(CGrafPtr port, RgnHandle visRgn);
+void SetOrigin(short h, short v);
+void MovePortTo(short leftGlobal, short topGlobal);
+void PortSize(short width, short height);
+void SetPortBounds(CGrafPtr port, const Rect *rect);
+Boolean IsPortColor(CGrafPtr port);
+Boolean IsPortOffscreen(CGrafPtr port);
+Boolean IsPortRegionBeingDefined(CGrafPtr port);
+Boolean IsPortPictureBeingDefined(CGrafPtr port);
+Boolean IsPortPolyBeingDefined(CGrafPtr port);
+Boolean QDIsPortBuffered(CGrafPtr port);
+Boolean QDIsPortBufferDirty(CGrafPtr port);
+OSStatus QDGetDirtyRegion(CGrafPtr port, RgnHandle rgn);
+OSStatus QDSetDirtyRegion(CGrafPtr port, RgnHandle rgn);
+void PortChanged(GrafPtr port);
+
 /* Transfer modes of the drawing and copying calls */
 enum {
 	srcCopy = 0,
@@ -321,6 +362,8 @@ void GetForeColor(RGBColor *color);
 void GetBackColor(RGBColor *color);
 void ForeColor(SInt32 color);
 void BackColor(SInt32 color);
+void GetCPixel(short h, short v, RGBColor *cPix);
+void SetCPixel(short h, short v, const RGBColor *cPix);
 
 /* Text state of the current port */
 void TextFont(short font);
