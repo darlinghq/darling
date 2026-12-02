@@ -100,12 +100,18 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, int64_t* out)
 	}
 }
 
+// QUIRK: GetDateTime gives the local time, the seconds since 1904 with the time zone offset included (the
+// seconds GetLocalDateTime gives), not UTC. Not documented. Evidence: black-box observation on macOS 10.14.4
+// i386 (tier 2, a zone behind UTC), vd-upstream/mac-probes/rl1202-utc-probe.c.
+// Test: tests/src/utc_datetime.c (utc_datetime_quirk_get_date_time_is_local)
 void GetDateTime(unsigned long* secs)
 {
 	time_t t;
+	struct tm tmv;
 	time(&t);
-	
-	*secs = t + 2082844800l;
+	long offset = localtime_r(&t, &tmv) ? tmv.tm_gmtoff : 0;
+
+	*secs = t + 2082844800l + offset;
 }
 
 #if !__LP64__

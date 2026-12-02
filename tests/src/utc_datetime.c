@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <pthread.h>
+#include <time.h>
 
 static int g_failures;
 static volatile int g_line;
@@ -43,15 +44,18 @@ int main(void)
 	unsigned long now;
 	GetDateTime(&now);
 	CHECK(GetUTCDateTime(&utc, kUTCDefaultOptions) == noErr && utc.highSeconds == 0);
-	CHECK(utc.lowSeconds >= now && utc.lowSeconds <= now + 2);
+	unsigned long utcNow = (unsigned long) time(NULL) + 2082844800UL;
+	CHECK(utc.lowSeconds + 1 >= utcNow && utc.lowSeconds <= utcNow + 2);
 	CHECK(GetLocalDateTime(&local, kUTCDefaultOptions) == noErr);
+	// QUIRK utc_datetime_quirk_get_date_time_is_local: GetDateTime gives the local time, the seconds of GetLocalDateTime
+	CHECK(local.lowSeconds + 1 >= now && local.lowSeconds <= now + 3);
 	UTCDateTime back;
 	CHECK(ConvertLocalToUTCDateTime(&local, &back) == noErr && back.lowSeconds >= utc.lowSeconds - 2 && back.lowSeconds <= utc.lowSeconds + 3);
 	UInt32 l1 = 0, u1 = 0;
 	CHECK(ConvertUTCToLocalTime(utc.lowSeconds, &l1) == noErr && ConvertLocalTimeToUTC(l1, &u1) == noErr && u1 == utc.lowSeconds);
 	CHECK(GetUTCDateTime(NULL, 0) == paramErr);
 
-		printf(g_failures ? "FAILED %d checks\n" : "PASS utc_datetime\n", g_failures);
+	printf(g_failures ? "FAILED %d checks\n" : "PASS utc_datetime\n", g_failures);
 	return g_failures != 0;
 }
 #endif
