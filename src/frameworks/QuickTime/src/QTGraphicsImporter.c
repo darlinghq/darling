@@ -842,27 +842,87 @@ static OSErr destinationRect(const struct Importer *importer, Rect *dest)
 	return noErr;
 }
 
-// Draws the image of an image file into a graphics world of 32-bit pixels, over what is there
+// Draws the image of an image file into a graphics world of 32-bit pixels.
+//
+// QUIRK: the pixels of the image replace those of the destination, and a pixel that is not opaque is stored as it is
+// in the file: the colour channels are not multiplied by the alpha channel and the image is not blended over the
+// previous content. A half-transparent blue pixel (0, 0, 255, alpha 128) of a file read into a 32-bit ARGB world made
+// over caller memory (QTNewGWorldFromPtr) holds the bytes 80 00 00 ff, over any memory content. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, mac-probes/rl1205-host5/qt3.c: a Photoshop file
+// with alpha and a PNG file). Test: quicktime_graphics_importer_straight_alpha.
 static OSErr drawImageFile(const struct Source *src, GWorldPtr world, const Rect *dest)
 {
+	PixMapHandle pixmap = GetPortPixMap(world);
+	if (!pixmap)
+		return paramErr;
 	CGImageRef image = copyImage(src);
 	if (!image)
 		return badImageDescription;
-	CGContextRef context = NULL;
-	OSStatus status = QDBeginCGContext(world, &context);
-	if (status != noErr || !context) {
+	Rect pixBounds;
+	GetPixBounds(pixmap, &pixBounds);
+	// The part of the destination that lies in the pixels
+	Rect clip;
+	clip.left = dest->left > pixBounds.left ? dest->left : pixBounds.left;
+	clip.top = dest->top > pixBounds.top ? dest->top : pixBounds.top;
+	clip.right = dest->right < pixBounds.right ? dest->right : pixBounds.right;
+	clip.bottom = dest->bottom < pixBounds.bottom ? dest->bottom : pixBounds.bottom;
+	if (clip.right <= clip.left || clip.bottom <= clip.top || dest->right <= dest->left || dest->bottom <= dest->top) {
 		CGImageRelease(image);
-		return (OSErr) status;
+		return noErr;
 	}
-	Rect bounds;
-	GetPortBounds(world, &bounds);
-	// Quartz has its origin at the bottom left of the port
-	CGRect target = CGRectMake(dest->left - bounds.left, bounds.bottom - dest->bottom, dest->right - dest->left, dest->bottom - dest->top);
+	size_t width = (size_t) (clip.right - clip.left), height = (size_t) (clip.bottom - clip.top);
+	// The image is drawn by Quartz into a bitmap of premultiplied pixels (bytes alpha, red, green, blue) that covers
+	// the clipped destination; its colours are divided by the alpha channel afterwards
+	uint8_t *bits = calloc(height, width * 4);
+	if (!bits) {
+		CGImageRelease(image);
+		return memFullErr;
+	}
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGContextRef context = CGBitmapContextCreate(bits, width, height, 8, width * 4, space,
+		kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Big);
+	CGColorSpaceRelease(space);
+	if (!context) {
+		free(bits);
+		CGImageRelease(image);
+		return memFullErr;
+	}
+	// Quartz has its origin at the bottom left of the bitmap
+	CGRect target = CGRectMake(dest->left - clip.left, clip.bottom - dest->bottom, dest->right - dest->left, dest->bottom - dest->top);
 	CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
 	CGContextDrawImage(context, target, image);
-	QDEndCGContext(world, &context);
+	CGContextRelease(context);
 	CGImageRelease(image);
-	return noErr;
+
+	if (!LockPixels(pixmap)) {
+		free(bits);
+		return memFullErr;
+	}
+	uint8_t *base = (uint8_t *) GetPixBaseAddr(pixmap);
+	long rowBytes = GetPixRowBytes(pixmap);
+	OSErr err = base ? noErr : paramErr;
+	// The worlds at the display depth hold the pixels as the bytes blue, green, red, alpha; the others alpha first
+	Boolean bgra = (**pixmap).pixelFormat == (OSType) 'BGRA';
+	for (size_t y = 0; base && y < height; y++) {
+		const uint8_t *from = bits + y * width * 4;
+		uint8_t *to = base + (clip.top - pixBounds.top + (long) y) * rowBytes + (long) (clip.left - pixBounds.left) * 4;
+		for (size_t x = 0; x < width; x++, from += 4, to += 4) {
+			uint32_t a = from[0];
+			uint8_t straight[4] = { (uint8_t) a, 0, 0, 0 };
+			for (int c = 1; c < 4; c++) {
+				uint32_t v = a ? ((uint32_t) from[c] * 255 + a / 2) / a : 0;
+				straight[c] = (uint8_t) (v > 255 ? 255 : v);
+			}
+			if (bgra) {
+				to[0] = straight[3], to[1] = straight[2], to[2] = straight[1], to[3] = straight[0];
+			} else {
+				memcpy(to, straight, 4);
+			}
+		}
+	}
+	UnlockPixels(pixmap);
+	free(bits);
+	return err;
 }
 
 // A picture file: the picture, played by QuickDraw into the destination
