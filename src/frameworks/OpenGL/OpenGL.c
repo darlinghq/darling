@@ -2654,6 +2654,8 @@ void glSwapAPPLE(void) {
     X(glFenceSync) \
     X(glDeleteTextures) \
     X(glTexImage2D) \
+    X(glCompressedTexImage2D) \
+    X(glTexParameteri) \
     X(glBindFramebuffer) \
     X(glBindFramebufferEXT) \
     X(glDeleteFramebuffers) \
@@ -2703,6 +2705,10 @@ CGL_HOST_GL_CALL_VOID(glTexImage2D, (GLenum target, GLint level, GLint internalF
                                      GLsizei height, GLint border, GLenum format, GLenum type,
                                      const GLvoid *pixels),
                       (target, level, internalFormat, width, height, border, format, type, pixels))
+CGL_HOST_GL_CALL_VOID(glCompressedTexImage2D, (GLenum target, GLint level, GLenum internalFormat, GLsizei width,
+                                               GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data),
+                      (target, level, internalFormat, width, height, border, imageSize, data))
+CGL_HOST_GL_CALL_VOID(glTexParameteri, (GLenum target, GLenum pname, GLint param), (target, pname, param))
 CGL_HOST_GL_CALL_VOID(glBindFramebuffer, (GLenum target, GLuint framebuffer), (target, framebuffer))
 CGL_HOST_GL_CALL_VOID(glBindFramebufferEXT, (GLenum target, GLuint framebuffer), (target, framebuffer))
 CGL_HOST_GL_CALL_VOID(glDeleteFramebuffers, (GLsizei n, const GLuint *framebuffers), (n, framebuffers))
@@ -5152,7 +5158,11 @@ void override_glDeleteFramebuffersEXT(GLsizei n, const GLuint *framebuffers) {
     host_glDeleteFramebuffersEXT(n, framebuffers);
 }
 
+static void forgetMipmapChains(GLsizei n, const GLuint *textures);
+
 void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
+    if (n > 0 && textures != NULL)
+        forgetMipmapChains(n, textures);
     CGLContextObj context = contextWithCopies();
     if (context != NULL && n > 0 && textures != NULL) {
         noteDrawFramebuffer(context);
@@ -5162,6 +5172,114 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
         }
     }
     host_glDeleteTextures(n, textures);
+}
+
+// QUIRK: a mipmap chain whose levels are not all compressed or all uncompressed is complete. The host driver calls
+// it incomplete, and a texture that is incomplete is not sampled at all, so an application that compresses the big
+// levels of a texture and leaves the last few (smaller than a compression block) uncompressed gets a white
+// surface. Not documented. Evidence: black-box observation on macOS 10.14.4 (tier 2), Apple Software Renderer,
+// DXT3 levels followed by RGBA levels sampled with a mipmap filter; the same chain is incomplete on the host
+// driver. The levels that differ from the base level are kept (they can be read back) but taken out of the chain
+// for sampling, by lowering GL_TEXTURE_MAX_LEVEL to the last level that has the format of the base level.
+// Test: tests/src/opengl_mixed_mipmap_chain.c
+struct mipmap_chain {
+    GLuint texture;
+    uint32_t defined;     // levels specified by glTexImage2D and glCompressedTexImage2D
+    uint32_t compressed;  // of those, the compressed ones
+    int clamped;          // GL_TEXTURE_MAX_LEVEL was lowered by this framework
+};
+
+#define MIPMAP_CHAIN_LEVELS 16
+
+static pthread_mutex_t g_mipmapChainMutex = PTHREAD_MUTEX_INITIALIZER;
+static struct mipmap_chain *g_mipmapChains;
+static size_t g_mipmapChainCount, g_mipmapChainCapacity;
+
+static struct mipmap_chain *mipmapChainOf(GLuint texture, int create) {
+    for (size_t i = 0; i < g_mipmapChainCount; i++) {
+        if (g_mipmapChains[i].texture == texture)
+            return &g_mipmapChains[i];
+    }
+    if (!create)
+        return NULL;
+    if (g_mipmapChainCount == g_mipmapChainCapacity) {
+        size_t capacity = g_mipmapChainCapacity ? g_mipmapChainCapacity * 2 : 64;
+        struct mipmap_chain *grown = realloc(g_mipmapChains, capacity * sizeof(*grown));
+        if (!grown)
+            return NULL;
+        g_mipmapChains = grown;
+        g_mipmapChainCapacity = capacity;
+    }
+    struct mipmap_chain *chain = &g_mipmapChains[g_mipmapChainCount++];
+    memset(chain, 0, sizeof(*chain));
+    chain->texture = texture;
+    return chain;
+}
+
+static void forgetMipmapChains(GLsizei n, const GLuint *textures) {
+    pthread_mutex_lock(&g_mipmapChainMutex);
+    for (GLsizei k = 0; k < n; k++) {
+        for (size_t i = 0; i < g_mipmapChainCount; i++) {
+            if (g_mipmapChains[i].texture == textures[k]) {
+                g_mipmapChains[i] = g_mipmapChains[--g_mipmapChainCount];
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_mipmapChainMutex);
+}
+
+// A level of the texture bound to GL_TEXTURE_2D was specified, compressed or not
+static void noteMipmapLevel(GLenum target, GLint level, int compressed) {
+    if (target != GL_TEXTURE_2D || level < 0 || level >= MIPMAP_CHAIN_LEVELS)
+        return;
+    GLint texture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    if (texture == 0)
+        return;
+
+    pthread_mutex_lock(&g_mipmapChainMutex);
+    struct mipmap_chain *chain = mipmapChainOf((GLuint) texture, 1);
+    if (!chain) {
+        pthread_mutex_unlock(&g_mipmapChainMutex);
+        return;
+    }
+    chain->defined |= 1u << level;
+    if (compressed)
+        chain->compressed |= 1u << level;
+    else
+        chain->compressed &= ~(1u << level);
+
+    // the first level that is not of the kind of level 0
+    int limit = -1;
+    if (chain->defined & 1u) {
+        uint32_t base = chain->compressed & 1u;
+        for (int l = 1; l < MIPMAP_CHAIN_LEVELS; l++) {
+            if ((chain->defined >> l & 1u) && (chain->compressed >> l & 1u) != base) {
+                limit = l - 1;
+                break;
+            }
+        }
+    }
+    int lower = limit >= 0 ? limit + 1 : 0;
+    int changed = chain->clamped != lower;
+    chain->clamped = lower;
+    pthread_mutex_unlock(&g_mipmapChainMutex);
+
+    if (changed)
+        host_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, limit >= 0 ? limit : 1000);
+}
+
+void override_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalFormat, GLsizei width, GLsizei height,
+                                      GLint border, GLsizei imageSize, const GLvoid *data) {
+    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+    noteMipmapLevel(target, level, 1);
+}
+
+void override_glCompressedTexImage2DARB(GLenum target, GLint level, GLenum internalFormat, GLsizei width,
+                                         GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data) {
+    host_glCompressedTexImage2D(target, level, internalFormat, width, height, border, imageSize, data);
+    noteMipmapLevel(target, level, 1);
 }
 
 // QUIRK: glTexImage2D on level 0 of a texture specified from a surface
@@ -5191,6 +5309,7 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
         }
     }
     host_glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels);
+    noteMipmapLevel(target, level, 0);
     if (bound) {
         // A texture that used the surface's memory does not any more; it is
         // imported again.
