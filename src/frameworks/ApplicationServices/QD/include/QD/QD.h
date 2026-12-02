@@ -422,6 +422,7 @@ void GetFontName(short familyID, Str255 name);
 /* Quartz drawing into a port (32-bit only, as on macOS) */
 OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext);
 OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext);
+OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port);
 
 /* Conversion between the port's local coordinates and the screen's global ones */
 void QDGlobalToLocalPoint(CGrafPtr port, Point *point);
