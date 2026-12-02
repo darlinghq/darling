@@ -13,6 +13,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
+# bash -e -o pipefail: a failing command in front of tee fails the step
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The same gate as in actions.yaml: branches of this repository wait for approval in the
   # ci-approval environment, pushes to the default branch and pull requests from forks do not.
@@ -42,6 +47,8 @@ jobs:
     # Pull requests from forks read the store of the repository they target and cannot write to it.
     - name: Plan
       id: plan
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         store="${{ vars.SUBREPO_STORE_REPO || github.event.pull_request.base.repo.full_name || github.repository }}"
         python3 tools/ci/subrepo_ci.py plan --store-repo "$store" > plan.json
@@ -149,6 +156,8 @@ jobs:
         merge-multiple: true
 
     - name: Restore every unit
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         mkdir -p built
         python3 tools/ci/subrepo_ci.py restore --plan plan/plan.json --built built --work work \

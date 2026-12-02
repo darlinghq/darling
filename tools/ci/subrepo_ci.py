@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -115,16 +116,43 @@ def asset_url(repo, unit, name):
     return "https://github.com/%s/releases/download/ci--%s/%s" % (repo, unit, name)
 
 
-def probe(url):
-    # A ranged GET: release downloads redirect to a signed URL that may refuse HEAD.
+def probe(url, attempts=4):
+    # A ranged GET: release downloads redirect to a signed URL that may refuse HEAD. GitHub answers 5xx
+    # now and then: ask again, a miss reported by mistake would rebuild a unit.
     req = urllib.request.Request(url, headers={"Range": "bytes=0-0"})
-    try:
-        with urllib.request.urlopen(req, timeout=30):
-            return True
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return False
-        raise
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=30):
+                return True
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            if e.code < 500 or attempt == attempts - 1:
+                raise
+        except urllib.error.URLError:
+            if attempt == attempts - 1:
+                raise
+        time.sleep(2 ** attempt)
+
+
+def release_assets(repo, unit, attempts=4):
+    """The names of the assets of the release of a unit: one authenticated API call per unit, instead of
+    one probe per slice, which GitHub answers with 5xx when there are many. None: the release is not there."""
+    req = urllib.request.Request("https://api.github.com/repos/%s/releases/tags/ci--%s" % (repo, unit),
+                                 headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return {x["name"] for x in json.load(r)["assets"]}
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if (e.code < 500 and e.code != 429) or attempt == attempts - 1:
+                raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if attempt == attempts - 1:
+                raise
+        time.sleep(2 ** (attempt + 1))
 
 
 def layer_of(cfg, unit):
@@ -139,9 +167,16 @@ def cmd_plan(a):
     for unit, u in cfg["units"].items():
         if u.get("pseudo"):
             continue
+        assets = release_assets(a.store_repo, unit) if os.environ.get("GH_TOKEN") and not a.no_store else None
         for arch in u["arches"]:
             e = unit_key(cfg, unit, "x86_64" if arch == "host" else arch, env, memo)
-            hit = probe(asset_url(a.store_repo, unit, asset_base(e) + ".tar.zst")) if not a.no_store else False
+            name = asset_base(e) + ".tar.zst"
+            if a.no_store:
+                hit = False
+            elif os.environ.get("GH_TOKEN"):
+                hit = name in (assets or ())
+            else:
+                hit = probe(asset_url(a.store_repo, unit, name))
             layer = layer_of(cfg, unit)
             entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "hit": hit,
                             "layer": layer, "mode": u.get("mode", "install")})
@@ -404,15 +439,29 @@ def cmd_publish(a):
         sys.exit("upload to %s failed: %s" % (tag, r.stderr))
 
 
-def cmd_fetch(a):
-    url = asset_url(a.store_repo, a.unit, a.base + ".tar.zst")
+def cmd_fetch(a, attempts=6):
+    name = a.base + ".tar.zst"
+    url = asset_url(a.store_repo, a.unit, name)
     os.makedirs(a.out, exist_ok=True)
-    try:
-        urllib.request.urlretrieve(url, os.path.join(a.out, a.base + ".tar.zst"))
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            sys.exit(3)
-        raise
+    for attempt in range(attempts):
+        # With a token, the authenticated download: the anonymous one answers 5xx when many assets are fetched
+        # in a row. Without one, or when it fails, the public URL.
+        if os.environ.get("GH_TOKEN") and shutil.which("gh"):
+            r = gh("release", "download", "ci--" + a.unit, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber")
+            if r.returncode == 0:
+                return
+        try:
+            urllib.request.urlretrieve(url, os.path.join(a.out, name))
+            return
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                sys.exit(3)
+            if e.code < 500 and e.code != 429 or attempt == attempts - 1:
+                raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if attempt == attempts - 1:
+                raise
+        time.sleep(min(2 ** (attempt + 1), 30))
 
 
 def cmd_restore(a):

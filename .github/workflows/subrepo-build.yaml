@@ -29,6 +29,11 @@ on:
         type: string
         required: true
 
+# bash -e -o pipefail: a failing command in front of tee fails the step
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     name: Build ${{ inputs.arch }}
@@ -76,6 +81,7 @@ jobs:
     - name: Restore the units this one depends on
       env:
         UNITS: ${{ inputs.units }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         mkdir -p built build
         python3 tools/ci/subrepo_ci.py restore-deps --job-units "$UNITS" --arch "${{ inputs.arch }}" \
