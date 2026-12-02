@@ -673,12 +673,13 @@ def cmd_ninja_run(a):
     if rc == 0:
         return
     if a.arch != "i386":
-        print("ninja failed (%d outputs): %s; running it once more" % (len(failed), " ".join(failed[:6])))
-        rc, failed = run_ninja(a.build, targets)
-        if rc != 0:
-            sys.exit(rc)
-        print("the second run succeeded: the failed outputs of the first lack a dependency")
-        return
+        for attempt in (2, 3):
+            print("ninja failed (%d outputs): %s; running it again (attempt %d of 3)" % (len(failed), " ".join(failed[:6]), attempt))
+            rc, failed = run_ninja(a.build, targets)
+            if rc == 0:
+                print("it succeeded: the failed outputs of the first run lack a dependency")
+                return
+        sys.exit(rc)
     missing = unbuilt_libraries(a.build)
     print("i386: %d failed outputs; libraries not built: %d" % (len(failed), len(missing)))
     if missing:
