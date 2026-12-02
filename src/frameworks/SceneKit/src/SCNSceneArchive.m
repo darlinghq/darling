@@ -251,6 +251,10 @@ static const NSUInteger SCNArchiveMaxNesting = 256;
     [node setCategoryBitMask:(NSUInteger)[self integerForKey:@"categoryBitMask" inRecord:record default:1]];
     [node setRenderingOrder:(NSInteger)[self integerForKey:@"renderingOrder" inRecord:record default:0]];
 
+    [node setLight:[self lightForReference:[record objectForKey:@"light"]]];
+    [node setCamera:[self cameraForReference:[record objectForKey:@"camera"]]];
+    [node setGeometry:[self geometryForReference:[record objectForKey:@"geometry"]]];
+
     if (depth >= SCNArchiveMaxNesting)
         return;
     for (id childReference in [self itemsForReference:[record objectForKey:@"childNodes"]]) {

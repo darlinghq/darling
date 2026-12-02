@@ -34,3 +34,12 @@
 - (NSArray *)itemsForReference:(id)reference;
 - (id)decodeReference:(id)reference classes:(NSArray *)classNames using:(id (^)(NSDictionary *record))decoder;
 @end
+
+@class SCNLight, SCNCamera, SCNGeometry;
+
+// The decoders of the classes below a node.
+@interface SCNSceneArchive (Objects)
+- (SCNLight *)lightForReference:(id)reference;
+- (SCNCamera *)cameraForReference:(id)reference;
+- (SCNGeometry *)geometryForReference:(id)reference;
+@end
