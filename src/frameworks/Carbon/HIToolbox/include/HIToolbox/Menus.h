@@ -22,6 +22,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/MacTypes.h>
+#include <CarbonCore/TextCommon.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -286,6 +287,10 @@ OSStatus GetMenuItemPropertySize(MenuRef menu, MenuItemIndex item, OSType proper
 OSStatus GetMenuItemIndent(MenuRef inMenu, MenuItemIndex inItem, UInt32* outIndent);
 OSStatus SetMenuItemFontID(MenuRef inMenu, MenuItemIndex inItem, SInt16 inFontID);
 OSStatus GetMenuItemFontID(MenuRef inMenu, MenuItemIndex inItem, SInt16* outFontID);
+OSStatus SetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding inScriptID);
+OSStatus GetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding* outScriptID);
+OSStatus SetMenuFont(MenuRef menu, SInt16 inFontID, UInt16 inFontSize);
+OSStatus GetMenuFont(MenuRef menu, SInt16* outFontID, UInt16* outFontSize);
 UInt32 MenuKey(CharParameter ch);
 UInt32 CountMenuItemsWithCommandID(MenuRef inMenu, MenuCommand inCommandID);
 Boolean MenuHasEnabledItems(MenuRef menu);
