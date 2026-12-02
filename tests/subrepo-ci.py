@@ -124,18 +124,17 @@ class Keys(unittest.TestCase):
 
 class Expand(unittest.TestCase):
     def test_a_unit_with_a_dir_gets_the_usual_fields(self):
-        u = ci.expand_unit({"dir": "src/external/less", "extra_paths": ["src/external/pcre"]})
+        u = ci.expand_unit("less", {"dir": "src/external/less", "extra_paths": ["src/external/pcre"]})
         self.assertEqual(u["paths"], ["src/external/less", "src/external/pcre"])
-        self.assertEqual(u["ninja_targets"], ["src/external/less/all"])
-        self.assertEqual(u["install_dirs"], ["src/external/less"])
+        self.assertEqual((u["mode"], u["cmake_unit"], u["dirs"]), ("unit", "less", ["src/external/less"]))
         self.assertEqual((u["arches"], u["hard"]), (["x86_64", "arm64"], ["sysroot", "toolchain"]))
 
     def test_a_directory_inside_a_submodule_is_keyed_by_the_submodule(self):
-        u = ci.expand_unit({"dir": "src/external/file/file", "path": "src/external/file"})
-        self.assertEqual((u["paths"], u["ninja_targets"]), (["src/external/file"], ["src/external/file/file/all"]))
+        u = ci.expand_unit("file", {"dir": "src/external/file/file", "path": "src/external/file"})
+        self.assertEqual((u["paths"], u["dirs"]), (["src/external/file"], ["src/external/file/file"]))
 
     def test_explicit_fields_win(self):
-        u = ci.expand_unit({"dir": "d", "arches": ["arm64"]})
+        u = ci.expand_unit("d", {"dir": "d", "arches": ["arm64"]})
         self.assertEqual(u["arches"], ["arm64"])
 
 
@@ -148,6 +147,27 @@ class CompareDebs(unittest.TestCase):
         self.assertEqual(compare_debs.slices(b"\xcf\xfa\xed\xfe" + (0x100000c).to_bytes(4, "little") + bytes(8)), (0x100000c,))
         self.assertIsNone(compare_debs.slices(b"#!/bin/sh\n"))
         self.assertEqual(compare_debs.package("/d/darling-cli_0.1.20261202~resolute-1_all.deb"), "darling-cli_all.deb")
+
+
+class UnitPack(unittest.TestCase):
+    def test_the_two_parts_of_a_pack_are_extracted_by_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = os.path.join(tmp, "stage")
+            os.makedirs(stage + "/buildtree/units")
+            os.makedirs(stage + "/install/cli/usr/bin")
+            open(stage + "/buildtree/units/u.cmake", "w").write("x")
+            open(stage + "/install/cli/usr/bin/prog", "w").write("y")
+            pack = os.path.join(tmp, "p.tar.zst")
+            # the command build_unit uses
+            subprocess.run(["tar", "-I", "zstd -T0 -3", "-cf", pack, "-C", stage, "buildtree", "install"], check=True)
+            build, trees = os.path.join(tmp, "build"), os.path.join(tmp, "trees")
+            os.makedirs(build)
+            os.makedirs(trees)
+            subprocess.run(["tar", "-I", "zstd -d", "-xf", pack, "-C", build, "--strip-components=1", "buildtree"], check=True)
+            subprocess.run(["tar", "-I", "zstd -d", "-xf", pack, "-C", trees, "--strip-components=1", "install"], check=True)
+            self.assertTrue(os.path.exists(build + "/units/u.cmake"))
+            self.assertTrue(os.path.exists(trees + "/cli/usr/bin/prog"))
+            self.assertFalse(os.path.exists(build + "/cli"))
 
 
 class CheckPlan(unittest.TestCase):

@@ -46,35 +46,65 @@ MACHO_MAGICS = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b
 
 
 def git_id(path):
-    return subprocess.check_output(["git", "rev-parse", "HEAD:" + path], text=True).strip()
+    """The git id of a path of the superproject: of the tree or the file, or, for a directory inside a submodule, of the
+    submodule's commit (which stands for everything under it)."""
+    while True:
+        r = subprocess.run(["git", "rev-parse", "HEAD:" + path], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout.strip()
+        if "/" not in path:
+            sys.exit("git_id: %s is not in HEAD: %s" % (path, r.stderr.strip()))
+        path = path.rsplit("/", 1)[0]
 
 
 def sha256(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def expand_unit(u):
-    """A unit that names its directory ("dir") gets the usual fields: the program directories of the
-    cli component (the components it installs to are read from its install scripts), built for the 64-bit slices against the core unit and the toolchain. "path" is the
-    submodule the directory belongs to when it is not the directory itself (file/file)."""
+def expand_unit(name, u):
+    """A unit that names its directory ("dir") is a unit of that one directory, added with darling_add_unit(<name> <dir>):
+    the program and library directories, built for the 64-bit slices against the core unit and the toolchain unless
+    "arches" says otherwise. "path" is the submodule the directory belongs to when it is not the directory itself
+    (file/file), "extra_paths" more of what its key covers (what it links against that is not a unit)."""
     d = u.get("dir")
     if not d:
         return u
     u = dict(u)
+    u["mode"] = "unit"
+    u["cmake_unit"] = name
+    u["dirs"] = [d]
     u["paths"] = [u.get("path", d)] + u.get("extra_paths", [])
     u.setdefault("arches", ["x86_64", "arm64"])
     u.setdefault("hard", ["sysroot", "toolchain"])
     u.setdefault("group", "cli")
-    u.setdefault("ninja_targets", [d + "/all"])
-    u["install_dirs"] = [d]
     return u
+
+
+def expand_dirs_unit(name, e):
+    """A unit of directories added with darling_add_unit(<name> <dir>): its build tree and its install are packed, so
+    that later units import it instead of building it. e: dirs, and deps (the units that its dirs link against)."""
+    return {"mode": "unit", "cmake_unit": name, "dirs": e["dirs"], "paths": e["dirs"], "group": e.get("group", "fw"),
+            "arches": e.get("arches", ["x86_64", "arm64", "i386"]),
+            "hard": ["sysroot", "toolchain"] + e.get("deps", [])}
 
 
 def load_units(path):
     cfg = json.load(open(path))
     if cfg.get("schema") != SCHEMA:
         sys.exit("units.json: unsupported schema")
-    cfg["units"] = {n: expand_unit(u) for n, u in cfg["units"].items()}
+    units = {n: expand_unit(n, u) for n, u in cfg["units"].items()}
+    extra = os.path.join(os.path.dirname(os.path.abspath(path)), "frameworks.json")
+    if os.path.exists(extra):
+        for n, e in json.load(open(extra)).items():
+            if n == "rest":
+                units["rest"]["hard"] = sorted(set(units["rest"].get("hard", [])) | set(e["deps"]))
+                units["rest"]["paths"] = e["paths"]
+                units["rest"]["imports_all"] = True
+            elif n in units:  # a unit of a directory of units.json: what it links against
+                units[n]["hard"] = sorted(set(units[n]["hard"]) | set(e["deps"]))
+            else:
+                units[n] = expand_dirs_unit(n, e)
+    cfg["units"] = units
     return cfg
 
 
@@ -241,6 +271,8 @@ def cmd_build(a):
     u = cfg["units"][a.unit]
     e = key_of_plan(unit_key(cfg, a.unit, a.arch, env_id()), a.plan)
     mode = u.get("mode", "install")
+    if mode == "unit":
+        return build_unit(a, cfg, u, e)
     if mode != "install":
         return build_tree_unit(a, cfg, u, e, mode)
     stage = os.path.join(a.out, "stage", a.unit)
@@ -426,14 +458,60 @@ def pack_files(root, names, pack):
         run(["tar", "-I", "zstd -T0 -3", "-cf", pack, "-C", root, "--files-from", listing.name])
 
 
-def buildtree_names(build, exclude, keep):
+def buildtree_names(build, exclude, keep, root=None):
+    """The files under root (the whole build tree by default), relative to the build tree, but the excluded ones."""
     names = []
-    for d, dirs, fs in os.walk(build):
+    for d, dirs, fs in os.walk(root or build):
         for f in fs + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
             rel = os.path.relpath(os.path.join(d, f), build)
             if any(fnmatch.fnmatch(rel, k) for k in keep) or not any(fnmatch.fnmatch(rel, x) for x in exclude):
                 names.append(rel)
     return sorted(names)
+
+
+PACK_EXCLUDE = ["*.o", "*.d", "*.dSYM", "*.dSYM/*", "*/CMakeFiles/*", "*/cmake_install.cmake", "*/CTestTestfile.cmake"]
+
+
+def build_unit(a, cfg, u, e):
+    """A unit of directories: its files in the build tree (what the units that link against it import, and the
+    description of its targets) under buildtree/, its install trees under install/<component>/."""
+    build = os.path.abspath(a.build)
+    stage = os.path.join(a.out, "stage", a.unit)
+    shutil.rmtree(stage, ignore_errors=True)
+    description = os.path.join("units", u["cmake_unit"] + ".cmake")
+    if not os.path.exists(os.path.join(build, description)):
+        sys.exit("%s: %s was not written" % (a.unit, description))
+    dirs = unit_dirs_from_file(build, os.path.join("units", u["cmake_unit"] + ".targets"))
+    names = [description]
+    for d in dirs:
+        names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
+    for n in names:
+        dst = os.path.join(stage, "buildtree", n)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.islink(os.path.join(build, n)):
+            os.symlink(os.readlink(os.path.join(build, n)), dst)
+        else:
+            shutil.copy2(os.path.join(build, n), dst)
+    installs = [(d, c) for d in dirs for c in install_components(build, d)]
+    if e["arch"] == "i386":
+        optional_executables(a.build)
+    for d, c in installs:
+        install_component(build, d, c, os.path.join(stage, "install", c))
+    if e["arch"] == "i386":
+        keep = fat_executables(build)
+        drop_executables(os.path.join(stage, "install"), keep)
+    os.makedirs(os.path.join(stage, "install"), exist_ok=True)
+    base = asset_base(e)
+    os.makedirs(os.path.join(a.out, "assets", a.unit), exist_ok=True)
+    pack = os.path.join(a.out, "assets", a.unit, base + ".tar.zst")
+    # members named buildtree/... and install/... (not ./buildtree), which restore and collect extract by name
+    run(["tar", "-I", "zstd -T0 -3", "-cf", pack, "-C", stage, "buildtree", "install"])
+    manifest = {"schema": SCHEMA, "unit": a.unit, "arch": e["arch"], "key": e["key"], "inputs": e["inputs"], "mode": "unit",
+                "build_files": len(names), "dirs": dirs, "size": os.path.getsize(pack), "build_seconds": a.seconds,
+                "run": os.environ.get("GITHUB_RUN_ID", ""), "image": os.environ.get("ImageVersion", "")}
+    json.dump(manifest, open(os.path.join(a.out, "assets", a.unit, base + ".json"), "w"), indent=1)
+    shutil.rmtree(stage, ignore_errors=True)
+    print("%s %s: %d build files, %d install trees, %d bytes, key %s" % (a.unit, e["arch"], len(names), len(installs), manifest["size"], e["key"][:12]))
 
 
 def build_tree_unit(a, cfg, u, e, mode):
@@ -468,6 +546,9 @@ def job_units(cfg, units):
     return [(n, cfg["units"][n]) for n in json.loads(units)]
 
 
+IMPORTED_MODES = ("buildtree", "unit")
+
+
 def cmd_configure_args(a):
     """One argument per line, for `xargs -d '\\n' cmake -S . -B build`."""
     cfg = load_units(a.units)
@@ -487,10 +568,10 @@ def cmd_configure_args(a):
         args.append("-DDARLING_CROSS_BUILD=ON")
     if any(cfg["units"][d].get("mode") == "host-tools" for d in deps):
         args.append("-DDARLING_PREBUILT_TOOLS_DIR=" + os.path.abspath(a.tools_dir))
-    prebuilt = sorted({cfg["units"][d]["cmake_unit"] for d in deps if cfg["units"][d].get("mode") == "buildtree"})
+    prebuilt = sorted({cfg["units"][d]["cmake_unit"] for d in deps if cfg["units"][d].get("mode") in IMPORTED_MODES})
     if prebuilt:
         args.append("-DDARLING_PREBUILT_UNITS=" + ";".join(prebuilt))
-    exported = sorted({u["cmake_unit"] for _, u in jobs if u.get("mode") == "buildtree"})
+    exported = sorted({u["cmake_unit"] for _, u in jobs if u.get("mode") in IMPORTED_MODES})
     if exported:
         args.append("-DDARLING_EXPORT_UNITS=" + ";".join(exported))
     print("\n".join(args))
@@ -503,7 +584,7 @@ def cmd_ninja_targets(a):
         targets += u.get("ninja_targets", [])
         if u.get("ninja_all"):
             targets.append("all")
-        if u.get("mode") == "buildtree":
+        if u.get("mode") in IMPORTED_MODES:
             targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
     print("\n".join(targets))
 
@@ -549,7 +630,7 @@ def cmd_ninja_run(a):
         targets += u.get("ninja_targets", [])
         if u.get("ninja_all"):
             targets.append("all")
-        if u.get("mode") == "buildtree":
+        if u.get("mode") in IMPORTED_MODES:
             targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
     if not targets:
         return
@@ -609,7 +690,10 @@ def cmd_restore_deps(a):
             pack = os.path.join(a.work, "store", d, e["base"] + ".tar.zst")
         dest = a.tools_dir if mode == "host-tools" else build
         os.makedirs(dest, exist_ok=True)
-        run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest])
+        if mode == "unit":
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest, "--strip-components=1", "buildtree"])
+        else:
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest])
         print("%s %s: unpacked into %s" % (d, a.arch, dest))
 
 
@@ -667,7 +751,10 @@ def cmd_restore(a):
                 sys.exit("%s %s: not built and not in the store" % (e["unit"], e["arch"]))
         dst = os.path.join(a.out, e["unit"], e["arch"])
         os.makedirs(dst)
-        run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst])
+        if e["mode"] == "unit":  # the install trees are the part of the pack under install/
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst, "--strip-components=1", "install"])
+        else:
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst])
         print("%s %s: %s" % (e["unit"], e["arch"], "store" if e["hit"] else "built in this run"))
 
 
