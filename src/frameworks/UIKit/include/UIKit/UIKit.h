@@ -29,6 +29,7 @@
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIAlertController.h>
 #import <UIKit/UIWindow.h>
+#import <UIKit/UIWindowScene.h>
 #import <UIKit/UILabel.h>
 #import <UIKit/UICollectionViewCompositionalLayout.h>
 #import <UIKit/UIGeometry.h>
