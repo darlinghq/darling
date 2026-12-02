@@ -8,8 +8,9 @@
 extern "C" {
 #endif
 
-/* Keys of the dictionaries in the array that CopySymbolicHotKeys returns: the virtual key code and the modifier mask
-   (CFNumbers) and whether the shortcut is enabled (CFBoolean). */
+/* Exported by HIToolbox on macOS but not declared in the public SDK headers. Keys of the dictionaries in the array that
+   CopySymbolicHotKeys returns: the virtual key code and the modifier mask (CFNumbers) and whether the shortcut is enabled
+   (CFBoolean). */
 extern const CFStringRef kHISymbolicHotKeyCode;
 extern const CFStringRef kHISymbolicHotKeyModifiers;
 extern const CFStringRef kHISymbolicHotKeyEnabled;

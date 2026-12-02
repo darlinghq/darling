@@ -1,9 +1,10 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// CopySymbolicHotKeys (Carbon, HIToolbox): the system-wide symbolic hot keys. The documented part: it returns a new array that the
-// caller releases and noErr; each element is a dictionary with kHISymbolicHotKeyCode, kHISymbolicHotKeyModifiers and
-// kHISymbolicHotKeyEnabled. GUESS (see HIShortcuts.c): on Darling the array is empty. The test only requires the documented shape,
-// so the same file also passes on a Mac, where the array holds the system's shortcuts.
+// CopySymbolicHotKeys (Carbon, HIToolbox): the system-wide symbolic hot keys. Observed on macOS 26.7.3 and Mac OS X 10.14.4: it
+// returns noErr and a new array that the caller releases; every element is a dictionary of three entries, kHISymbolicHotKeyCode and
+// kHISymbolicHotKeyModifiers (CFNumbers) and kHISymbolicHotKeyEnabled (CFBoolean); the key constants are strings equal to their
+// names. On Darling the array is empty (no system-wide shortcut is reserved), so the element checks run only where the array has
+// elements. The NULL argument check is Darling's paramErr (the call crashes on Mac OS X 10.14.4), so this test is not meant for a Mac.
 // Build: clang -framework Carbon -framework CoreFoundation hitoolbox_symbolic_hotkeys.c
 #include <Carbon/Carbon.h>
 #include <HIToolbox/HIShortcuts.h>
@@ -26,11 +27,23 @@ int main(void)
 		CHECK(CFDictionaryContainsKey(entry, kHISymbolicHotKeyCode));
 		CHECK(CFDictionaryContainsKey(entry, kHISymbolicHotKeyModifiers));
 		CHECK(CFDictionaryContainsKey(entry, kHISymbolicHotKeyEnabled));
+		CHECK(CFDictionaryGetCount(entry) == 3);
+		CHECK(CFGetTypeID(CFDictionaryGetValue(entry, kHISymbolicHotKeyCode)) == CFNumberGetTypeID());
+		CHECK(CFGetTypeID(CFDictionaryGetValue(entry, kHISymbolicHotKeyModifiers)) == CFNumberGetTypeID());
+		CHECK(CFGetTypeID(CFDictionaryGetValue(entry, kHISymbolicHotKeyEnabled)) == CFBooleanGetTypeID());
 	}
-	CFRelease(keys);
 
 	CHECK(kHISymbolicHotKeyCode != NULL && kHISymbolicHotKeyModifiers != NULL && kHISymbolicHotKeyEnabled != NULL);
-	CHECK(CopySymbolicHotKeys(NULL) != noErr);
+	CHECK(CFStringCompare(kHISymbolicHotKeyCode, CFSTR("kHISymbolicHotKeyCode"), 0) == kCFCompareEqualTo);
+	CHECK(CFStringCompare(kHISymbolicHotKeyModifiers, CFSTR("kHISymbolicHotKeyModifiers"), 0) == kCFCompareEqualTo);
+	CHECK(CFStringCompare(kHISymbolicHotKeyEnabled, CFSTR("kHISymbolicHotKeyEnabled"), 0) == kCFCompareEqualTo);
+
+	CFArrayRef second = NULL;
+	CHECK(CopySymbolicHotKeys(&second) == noErr && second != NULL);
+	if (second != NULL)
+		CFRelease(second);
+	CFRelease(keys);
+	CHECK(CopySymbolicHotKeys(NULL) != noErr);   // Darling: paramErr (the call crashes on Mac OS X 10.14.4)
 
 	if (failures) return 1;
 	printf("PASS\n");
