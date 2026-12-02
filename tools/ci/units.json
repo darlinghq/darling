@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "comment": "Cache units of the subrepo CI (tools/ci/subrepo_ci.py). A unit with a \"dir\" is a program directory of the cli component built for the 64-bit slices against the core unit (sysroot) and the toolchain; expand_unit() fills in the rest. pack_version is bumped when the packing or the merge changes what a stored unit holds.",
+  "comment": "Cache units of the subrepo CI (tools/ci/subrepo_ci.py). A unit with a \"dir\" is a program directory of the cli component built for the 64-bit slices against the core unit (sysroot) and the toolchain; expand_unit() fills in the rest. pack_version is bumped when the packing or the merge changes what a stored unit holds. Units with all three slices are the libraries; the i386 job drops the executables of such a unit, as the build of all slices has none.",
   "salt": "1",
   "global_paths": [
     "cmake",
@@ -26,7 +26,8 @@
     "toolchain": {
       "arches": [
         "x86_64",
-        "arm64"
+        "arm64",
+        "i386"
       ],
       "mode": "host-tools",
       "group": "leaf-bootstrap",
@@ -40,7 +41,8 @@
     "sysroot": {
       "arches": [
         "x86_64",
-        "arm64"
+        "arm64",
+        "i386"
       ],
       "mode": "buildtree",
       "cmake_unit": "core",
@@ -146,11 +148,16 @@
     "bomutils": {
       "dir": "src/external/bomutils"
     },
+    "bzip2": {
+      "dir": "src/external/bzip2",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "crontabs": {
       "dir": "src/external/crontabs",
-      "components": [
-        "system"
-      ],
       "extra_paths": [
         "src/external/libcxx"
       ]
@@ -202,13 +209,103 @@
       "extra_paths": [
         "src/external/libcxx",
         "src/external/libcxxabi"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libiconv": {
+      "dir": "src/external/libiconv",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "liblzma": {
+      "dir": "src/external/liblzma",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
       ]
     },
     "libpcap": {
-      "dir": "src/external/libpcap"
+      "dir": "src/external/libpcap",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.2.9": {
+      "dir": "src/external/libressl-2.2.9",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.5.5": {
+      "dir": "src/external/libressl-2.5.5",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.6.5": {
+      "dir": "src/external/libressl-2.6.5",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.8.3": {
+      "dir": "src/external/libressl-2.8.3",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-3.3.6": {
+      "dir": "src/external/libressl-3.3.6",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libtelnet": {
+      "dir": "src/external/libtelnet",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libutil": {
+      "dir": "src/external/libutil",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
     },
     "lsof": {
       "dir": "src/external/lsof"
+    },
+    "lzfse": {
+      "dir": "src/external/lzfse",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
     },
     "mail_cmds": {
       "dir": "src/external/mail_cmds"
@@ -229,8 +326,25 @@
         "src/external/libcxx"
       ]
     },
+    "openssl": {
+      "dir": "src/external/openssl/src",
+      "path": "src/external/openssl",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "patch_cmds": {
       "dir": "src/external/patch_cmds"
+    },
+    "pcre": {
+      "dir": "src/external/pcre",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
     },
     "rsync": {
       "dir": "src/external/rsync",
@@ -243,9 +357,6 @@
     },
     "tcsh": {
       "dir": "src/external/tcsh",
-      "components": [
-        "system"
-      ],
       "extra_paths": [
         "src/external/libiconv",
         "src/external/libcxx"
@@ -259,9 +370,6 @@
     },
     "zsh": {
       "dir": "src/external/zsh",
-      "components": [
-        "system"
-      ],
       "extra_paths": [
         "src/external/libiconv",
         "src/external/libcxx"

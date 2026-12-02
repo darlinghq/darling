@@ -120,7 +120,7 @@ class Expand(unittest.TestCase):
         u = ci.expand_unit({"dir": "src/external/less", "extra_paths": ["src/external/pcre"]})
         self.assertEqual(u["paths"], ["src/external/less", "src/external/pcre"])
         self.assertEqual(u["ninja_targets"], ["src/external/less/all"])
-        self.assertEqual(u["install"], [{"dir": "src/external/less", "component": "cli"}])
+        self.assertEqual(u["install_dirs"], ["src/external/less"])
         self.assertEqual((u["arches"], u["hard"]), (["x86_64", "arm64"], ["sysroot", "toolchain"]))
 
     def test_a_directory_inside_a_submodule_is_keyed_by_the_submodule(self):
@@ -128,8 +128,35 @@ class Expand(unittest.TestCase):
         self.assertEqual((u["paths"], u["ninja_targets"]), (["src/external/file"], ["src/external/file/file/all"]))
 
     def test_explicit_fields_win(self):
-        u = ci.expand_unit({"dir": "d", "arches": ["arm64"], "components": ["cli", "system"]})
-        self.assertEqual((u["arches"], [i["component"] for i in u["install"]]), (["arm64"], ["cli", "system"]))
+        u = ci.expand_unit({"dir": "d", "arches": ["arm64"]})
+        self.assertEqual(u["arches"], ["arm64"])
+
+
+class Install(unittest.TestCase):
+    def test_components_are_read_from_the_install_scripts_below_a_directory(self):
+        with tempfile.TemporaryDirectory() as build:
+            os.makedirs(build + "/d/sub")
+            open(build + "/d/cmake_install.cmake", "w").write(
+                'if(CMAKE_INSTALL_COMPONENT STREQUAL "cli" OR NOT CMAKE_INSTALL_COMPONENT)\nendif()\n'
+                'include("%s/d/sub/cmake_install.cmake")\n' % build)
+            open(build + "/d/sub/cmake_install.cmake", "w").write(
+                'if(CMAKE_INSTALL_COMPONENT STREQUAL "system" OR NOT CMAKE_INSTALL_COMPONENT)\nendif()\n')
+            self.assertEqual(ci.install_components(build, "d"), ["cli", "system"])
+
+    def test_the_i386_slice_leaves_out_executables_their_dsyms_and_links(self):
+        def macho(path, filetype):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"\xce\xfa\xed\xfe" + bytes(8) + filetype.to_bytes(4, "little") + bytes(16))
+        with tempfile.TemporaryDirectory() as stage:
+            macho(stage + "/cli/bin/prog", 2)
+            macho(stage + "/cli/lib/libx.dylib", 6)
+            macho(stage + "/cli/dsym/files/prog.dSYM", 10)
+            macho(stage + "/cli/dsym/files/libx.dSYM", 10)
+            os.makedirs(stage + "/cli/dsym/uuid")
+            os.symlink("../files/prog.dSYM", stage + "/cli/dsym/uuid/aaaa")
+            os.symlink("../files/libx.dSYM", stage + "/cli/dsym/uuid/bbbb")
+            ci.drop_executables(stage)
+            self.assertEqual(sorted(ci.tree_files(stage)), ["cli/dsym/files/libx.dSYM", "cli/dsym/uuid/bbbb", "cli/lib/libx.dylib"])
 
 
 class Modes(unittest.TestCase):

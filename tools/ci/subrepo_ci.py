@@ -22,6 +22,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,8 +31,8 @@ import urllib.error
 import urllib.request
 
 SCHEMA = 1
-MAX_LAYERS = 3
-TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20"}
+MAX_LAYERS = 5
+TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20", "i386": "i386-apple-darwin20"}
 # the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
 HOST_TOOLS = ["ld64/{t}-ld", "ar/{t}-ar", "ar/{t}-ranlib", "misc/lipo", "misc/{t}-install_name_tool",
               "buildtools/elfdep", "buildtools/getuuid", "buildtools/adhoc-sign", "buildtools/iconset2icns",
@@ -50,7 +51,7 @@ def sha256(obj):
 
 def expand_unit(u):
     """A unit that names its directory ("dir") gets the usual fields: the program directories of the
-    cli component, built for the 64-bit slices against the core unit and the toolchain. "path" is the
+    cli component (the components it installs to are read from its install scripts), built for the 64-bit slices against the core unit and the toolchain. "path" is the
     submodule the directory belongs to when it is not the directory itself (file/file)."""
     d = u.get("dir")
     if not d:
@@ -60,9 +61,8 @@ def expand_unit(u):
     u.setdefault("arches", ["x86_64", "arm64"])
     u.setdefault("hard", ["sysroot", "toolchain"])
     u.setdefault("group", "cli")
-    u.setdefault("components", ["cli"])
     u.setdefault("ninja_targets", [d + "/all"])
-    u["install"] = [{"dir": d, "component": c} for c in u["components"]]
+    u["install_dirs"] = [d]
     return u
 
 
@@ -175,13 +175,21 @@ def cmd_build(a):
         dst = os.path.join(stage, f["to"])
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(a.build, f["from"]), dst)
-    for item in u.get("install", []):
-        install_component(a.build, item["dir"], item["component"], os.path.join(stage, item["component"]))
-    if u.get("install"):
-        check_components(a.build, u, stage)
+    installs = [(d, c) for d in u.get("install_dirs", []) for c in install_components(a.build, d)]
+    installs += [(i["dir"], i["component"]) for i in u.get("install", [])]
+    for d, c in installs:
+        install_component(a.build, d, c, os.path.join(stage, c))
+    if installs:
+        check_components(a.build, u, stage, installs)
+    if e["arch"] == "i386":
+        drop_executables(stage)
     names = sorted(os.path.relpath(os.path.join(d, f), stage) for d, _, fs in os.walk(stage) for f in fs)
     if not names:
-        sys.exit("%s: the install produced no files" % a.unit)
+        # a library that is only linked into others installs nothing; the empty file keeps the pack and the
+        # unit's key stored, and is no component directory
+        print("%s installs no files" % a.unit)
+        open(os.path.join(stage, ".empty"), "w").close()
+        names = [".empty"]
     base = asset_base(e)
     os.makedirs(os.path.join(a.out, "assets", a.unit), exist_ok=True)
     pack = os.path.join(a.out, "assets", a.unit, base + ".tar.zst")
@@ -206,15 +214,60 @@ def tree_files(root):
     return {os.path.relpath(os.path.join(d, f), root) for d, ds, fs in os.walk(root) for f in fs + [x for x in ds if os.path.islink(os.path.join(d, x))]}
 
 
-def check_components(build, u, stage):
-    """The components a unit lists must be all it installs."""
+def install_components(build, dir):
+    """The components a directory (and the directories under it) installs to, from the install scripts."""
+    todo, seen, found = [os.path.join(build, dir, "cmake_install.cmake")], set(), set()
+    while todo:
+        script = todo.pop()
+        if script in seen or not os.path.exists(script):
+            continue
+        seen.add(script)
+        text = open(script).read()
+        found |= set(re.findall(r'CMAKE_INSTALL_COMPONENT STREQUAL "([^"]+)"', text))
+        todo += re.findall(r'include\("([^"]+cmake_install\.cmake)"\)', text)
+    return sorted(found)
+
+
+MH_EXECUTE = 2
+
+
+def macho_filetype(path):
+    with open(path, "rb") as f:
+        head = f.read(16)
+    if len(head) < 16 or head[:4] not in (b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"):
+        return None
+    return int.from_bytes(head[12:16], "little")
+
+
+def drop_executables(stage):
+    """A build of the i386 slice alone makes i386 executables, which the build of all slices does not
+    (executables have the 64-bit slices when there is one): leave them, their dSYM files and the uuid links of
+    those out."""
+    removed = set()
+    for d, _, fs in os.walk(stage):
+        for f in fs:
+            p = os.path.join(d, f)
+            if not os.path.islink(p) and macho_filetype(p) == MH_EXECUTE:
+                os.remove(p)
+                removed.add(f)
+    for d, ds, fs in os.walk(stage):
+        for name in fs + ds:
+            p = os.path.join(d, name)
+            if name.endswith(".dSYM") and name[:-5] in removed:
+                shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+            elif os.path.islink(p) and os.path.basename(os.readlink(p)).endswith(".dSYM") and os.path.basename(os.readlink(p))[:-5] in removed:
+                os.remove(p)
+
+
+def check_components(build, u, stage, installs):
+    """The components of a unit must be all it installs."""
     allfiles = set()
-    for item in {i["dir"] for i in u["install"]}:
+    for item in {d for d, _ in installs}:
         with tempfile.TemporaryDirectory() as tmp:
             install_component(build, item, "*", tmp)
             allfiles |= tree_files(tmp)
     listed = set()
-    for c in {i["component"] for i in u["install"]}:
+    for c in {c for _, c in installs}:
         listed |= tree_files(os.path.join(stage, c))
     if allfiles - listed:
         sys.exit("the unit installs files in components it does not list: " + " ".join(sorted(allfiles - listed)[:5]))
@@ -277,6 +330,8 @@ def cmd_configure_args(a):
     modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
     modes.update({n: u.get("mode", "install") for n, u in jobs})
     args = list(cfg["cmake_args"]) + ["-DDARLING_ARCHS=" + a.arch]
+    if a.arch == "i386":
+        args.append("-DDARLING_SKIP_EMPTY_SLICES=ON")  # the libraries of 64-bit code only have no i386 slice
     tools = [n for n, m in modes.items() if m == "host-tools"]
     if tools:
         args.append("-DDARLING_CROSS_BUILD=ON")
