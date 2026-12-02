@@ -1061,4 +1061,130 @@ OSErr IconSuiteToIconFamily(IconSuiteRef iconSuite, IconSelectorValue whichIcons
 	return noErr;
 }
 
+// ----------------------------------------------------------------------------------------------- icon references
+
+// IconRefs are drawn by IconRefs.c, which fills a bitmap with the icon; the mask of the plot is the pixels that are
+// at least half covered
+extern int _HIIconRefRender(IconRef icon, int w, int h, SInt16 transform, uint8_t *argbPremultiplied);
+
+static int renderIconRef(IconRef icon, const Rect *dest, IconTransformType transform, struct Rendering *out)
+{
+	int w = dest->right - dest->left, h = dest->bottom - dest->top;
+	memset(out, 0, sizeof(*out));
+	if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
+		return -2;
+	out->width = w;
+	out->height = h;
+	out->maskRow = ((w + 15) / 16) * 2;
+	out->maskBits = calloc((size_t) h, (size_t) out->maskRow);
+	out->argb = calloc((size_t) h * w, 4);
+	if (!out->maskBits || !out->argb) {
+		freeRendering(out);
+		return -1;
+	}
+	if (!_HIIconRefRender(icon, w, h, transform, out->argb)) {
+		freeRendering(out);
+		return 0;
+	}
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			uint8_t *p = out->argb + ((size_t) y * w + x) * 4;
+			int a = p[0];
+			if (a < 128) {
+				p[0] = p[1] = p[2] = p[3] = 0;
+				continue;
+			}
+			// back to straight color, the mask is what makes the pixel part of the plot
+			for (int k = 1; k < 4; k++) {
+				int v = (p[k] * 255 + a / 2) / a;
+				p[k] = (uint8_t) (v > 255 ? 255 : v);
+			}
+			p[0] = 0xFF;
+			out->maskBits[y * out->maskRow + (x >> 3)] |= (uint8_t) (0x80 >> (x & 7));
+		}
+	return 1;
+}
+
+OSErr PlotIconRef(const Rect *theRect, IconAlignmentType align, IconTransformType transform, IconServicesUsageFlags theIconServicesUsageFlags, IconRef theIconRef)
+{
+	// QUIRK: the alignment does not change the rectangle that the icon covers (see PlotIconRefInContext); a NULL icon
+	// draws the icon of an unknown kind. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), probe ir7.c
+	// (Q rows). Test: iconref (test_plot_icon_ref).
+	(void) align;
+	(void) theIconServicesUsageFlags;
+	if (!theRect)
+		return paramErr;
+	struct Rendering r;
+	int rc = renderIconRef(theIconRef, theRect, transform, &r);
+	if (rc == -2)
+		return paramErr;
+	if (rc < 0)
+		return memFullErr;
+	if (rc == 0)
+		return -2582; // no icon data available
+	OSErr err = plotRendering(&r, theRect);
+	freeRendering(&r);
+	return err;
+}
+
+static int iconRefMaskAt(const struct Rendering *r, int x, int y)
+{
+	if (x < 0 || y < 0 || x >= r->width || y >= r->height)
+		return 0;
+	return (r->maskBits[y * r->maskRow + (x >> 3)] >> (7 - (x & 7))) & 1;
+}
+
+Boolean PtInIconRef(const Point *testPt, const Rect *iconRect, IconAlignmentType align, IconServicesUsageFlags theIconServicesUsageFlags, IconRef theIconRef)
+{
+	(void) align;
+	(void) theIconServicesUsageFlags;
+	struct Rendering r;
+	if (!testPt || !iconRect || renderIconRef(theIconRef, iconRect, 0, &r) != 1)
+		return false;
+	Boolean hit = iconRefMaskAt(&r, testPt->h - iconRect->left, testPt->v - iconRect->top) != 0;
+	freeRendering(&r);
+	return hit;
+}
+
+Boolean RectInIconRef(const Rect *testRect, const Rect *iconRect, IconAlignmentType align, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef)
+{
+	(void) align;
+	(void) iconServicesUsageFlags;
+	struct Rendering r;
+	if (!testRect || !iconRect || renderIconRef(theIconRef, iconRect, 0, &r) != 1)
+		return false;
+	Boolean hit = false;
+	for (int y = testRect->top; y < testRect->bottom && !hit; y++)
+		for (int x = testRect->left; x < testRect->right; x++)
+			if (iconRefMaskAt(&r, x - iconRect->left, y - iconRect->top)) {
+				hit = true;
+				break;
+			}
+	freeRendering(&r);
+	return hit;
+}
+
+OSErr IconRefToRgn(RgnHandle theRgn, const Rect *iconRect, IconAlignmentType align, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef)
+{
+	(void) align;
+	(void) iconServicesUsageFlags;
+	if (!theRgn || !iconRect)
+		return paramErr;
+	struct Rendering r;
+	int rc = renderIconRef(theIconRef, iconRect, 0, &r);
+	if (rc == -2)
+		return paramErr;
+	if (rc < 0)
+		return memFullErr;
+	if (rc == 0)
+		return -2582;
+	RgnHandle mask = maskRegion(&r, iconRect);
+	freeRendering(&r);
+	if (!mask)
+		return memFullErr;
+	CopyRgn(mask, theRgn);
+	DisposeRgn(mask);
+	return noErr;
+}
+
 #endif
