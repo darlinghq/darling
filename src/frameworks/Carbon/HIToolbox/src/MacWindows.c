@@ -2577,9 +2577,10 @@ OSStatus SetWindowGroup(WindowRef window, WindowGroupRef group)
 	if (!IsValidWindowPtr(window))
 		return errInvalidWindowPtr;
 
-	// No group puts the window back in the default group of its class
-	if (group == NULL)
-		group = GetWindowGroupOfClass(window->windowClass);
+	// QUIRK: no group is windowGroupInvalidErr, and the window stays in its group (it does not go back to the
+	// default group of its class; to do that a program passes that group). Not documented. Evidence: black-box
+	// observation on Mojave 10.14.4 i386 (tier 2). Test: test_classic_window_groups in
+	// tests/src/classic_window_manager.c
 	if (!group)
 		return windowGroupInvalidErr;
 	if (window->group)
@@ -2617,11 +2618,12 @@ OSStatus GetWindowGroupLevel(WindowGroupRef group, SInt32* level)
 	return noErr;
 }
 
-WindowGroupRef RetainWindowGroup(WindowGroupRef group)
+OSStatus RetainWindowGroup(WindowGroupRef group)
 {
-	if (group)
-		atomic_fetch_add(&group->retainCount, 1);
-	return group;
+	if (!group)
+		return windowGroupInvalidErr;
+	atomic_fetch_add(&group->retainCount, 1);
+	return noErr;
 }
 
 OSStatus ReleaseWindowGroup(WindowGroupRef group)

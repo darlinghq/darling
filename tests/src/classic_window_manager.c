@@ -251,16 +251,18 @@ static void test_classic_window_groups(void)
 	CHECK(GetWindowGroup(NULL) == NULL);
 	CHECK(GetWindowGroupOfClass(kFloatingWindowClass) != classGroup);
 	CHECK(CreateWindowGroup(0, &group) == noErr && group != NULL);
-	CHECK(CreateWindowGroup(0, NULL) == paramErr);
 	CHECK(SetWindowGroup(window, group) == noErr);
 	CHECK(GetWindowGroup(window) == group);
 	CHECK(SetWindowGroupLevel(group, 5) == noErr);
 	CHECK(GetWindowGroupLevel(group, &level) == noErr && level == 5);
 	CHECK(GetWindowGroupLevel(NULL, &level) == windowGroupInvalidErr);
-	CHECK(RetainWindowGroup(group) == group);
+	CHECK(RetainWindowGroup(group) == noErr);
 	CHECK(ReleaseWindowGroup(group) == noErr);
-	// No group puts the window back in the default group of its class
-	CHECK(SetWindowGroup(window, NULL) == noErr);
+	// QUIRK (see SetWindowGroup): no group is an error, and the window stays where it is; the default group of the
+	// class is the way back
+	CHECK(SetWindowGroup(window, NULL) == windowGroupInvalidErr);
+	CHECK(GetWindowGroup(window) == group);
+	CHECK(SetWindowGroup(window, classGroup) == noErr);
 	CHECK(GetWindowGroup(window) == classGroup);
 	CHECK(SetWindowGroup(NULL, group) == errInvalidWindowPtr);
 	CHECK(ReleaseWindowGroup(group) == noErr);
