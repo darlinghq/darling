@@ -40,6 +40,9 @@
 
 @property (nonatomic, strong) UIColor *backgroundColor;
 
+/* NSView's isDescendantOf: under its UIKit name; a view is its own descendant. */
+- (BOOL)isDescendantOfView:(NSView *)view;
+
 /*
  * Members NSView does not have.  center is derived from the frame, alpha maps
  * to NSView's alphaValue, and tag is settable (NSView's is read-only and
