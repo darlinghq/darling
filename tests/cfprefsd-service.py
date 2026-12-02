@@ -6,6 +6,8 @@
 # directory (the path code rejects '/', '.', '..' and empty names).
 # Dynamic check: tests/cfprefsd-service.c, a guest program, sends operations 9, 1 and 5 and checks the plist files.
 # On a prefix without the daemon the lookup fails and this test fails.
+# The guest program also plants an object under the shared region's name before the daemon starts, so the container is shut down
+# first (a daemon that is already running has made its region and the planting is skipped).
 
 import os
 import plistlib
@@ -53,6 +55,8 @@ guest_bin = "/tmp/cfprefsd_service_test"
 src_path = f"/Volumes/SystemRoot{test_src}" if has_darling else test_src
 prefix = ["darling", "shell"] if has_darling else []
 
+if has_darling:
+    subprocess.run(["darling", "shutdown"], capture_output=True)
 try:
     res = subprocess.run(prefix + ["clang", src_path, "-framework", "CoreFoundation", "-o", guest_bin], capture_output=True, text=True)
     if res.returncode != 0:

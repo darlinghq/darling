@@ -187,6 +187,22 @@ int main(void) {
 	prefs_path(path, sizeof(path), "", TEST_DOMAIN);
 	unlink(path);
 
+	// An object that already has the region's name when the daemon starts must not be reused (any user could have made it): plant one
+	// (100 bytes, mode 0666) before the first request, which starts the daemon on demand, and check afterwards that the daemon made its
+	// own. The name is the one the daemon derives from the container's root directory. When the daemon already runs (an earlier run
+	// in this container) the name is taken and nothing is planted.
+	char planted_name[128] = "";
+	int planted_fd = -1;
+	struct stat root_st;
+	if (stat("/", &root_st) == 0) {
+		snprintf(planted_name, sizeof(planted_name), "apple.cfprefs.daemonv1-%llx", (unsigned long long)root_st.st_ino);
+		planted_fd = shm_open(planted_name, O_RDWR | O_CREAT | O_EXCL, 0666);
+		if (planted_fd >= 0 && (fchmod(planted_fd, 0666) != 0 || ftruncate(planted_fd, 100) != 0)) {
+			printf("FAIL: cannot prepare the planted region\n");
+			return 1;
+		}
+	}
+
 	dispatch_queue_t q = dispatch_queue_create("test", NULL);
 	conn = xpc_connection_create_mach_service(SERVICE, q, 0);
 	xpc_connection_set_event_handler(conn, ^(xpc_object_t e) { (void)e; });
@@ -289,6 +305,15 @@ int main(void) {
 	const char* reply_name = xpc_dictionary_get_string(r, "CFPreferencesShmemName");
 	snprintf(region_name, sizeof(region_name), "%s", reply_name ? reply_name : "");
 	CHECK(reply_name && strncmp(reply_name, "apple.cfprefs.daemonv1-", 23) == 0 && strlen(reply_name) > 23, "the reply names the region '%s', not one specific to this container", reply_name ? reply_name : "(none)");
+	if (planted_fd >= 0) {
+		struct stat planted, current;
+		int current_fd = shm_open(region_name, O_RDONLY, 0);
+		CHECK(strcmp(planted_name, region_name) == 0, "the daemon named its region '%s', the test planted '%s'", region_name, planted_name);
+		CHECK(fstat(planted_fd, &planted) == 0 && planted.st_size == 100 && (planted.st_mode & 0777) == 0666, "the planted object was changed (reused by the daemon)");
+		CHECK(current_fd >= 0 && fstat(current_fd, &current) == 0 && current.st_size == 16384 && (current.st_mode & 0777) == 0644 && current.st_ino != planted.st_ino, "the daemon did not make a new 16384-byte region of mode 0644 under the planted name");
+		if (current_fd >= 0) close(current_fd);
+		close(planted_fd);
+	}
 	int64_t slot_idx = xpc_dictionary_get_int64(r, "CFPreferencesShmemIndex");
 	uint64_t state1 = xpc_dictionary_get_uint64(r, "CFPreferencesShmemState");
 	xpc_release(r);
@@ -596,7 +621,6 @@ int main(void) {
 
 	unlink(path);
 	if (failures) return 1;
-	printf("REGION %s\n", region_name);
 	printf("PASS: cfprefsd stand-in answers operations 9, 1 and 5, stores writes, refuses bad domains and acts as the client\n");
 	return 0;
 }

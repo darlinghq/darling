@@ -77,8 +77,9 @@
 
 // [real-Mac] the shared region is 16384 bytes and is named "apple.cfprefs.daemonv1". [observed] the cache's CoreFoundation opens the name the
 // REPLY carries (host strace of a client with a daemon that replied with another name: it opened that name and read through it), so this
-// stand-in names its region "apple.cfprefs.daemonv1-<inode of the container's root>": shm names are one host-wide namespace and every
-// container runs its own daemon, so a fixed name would let each daemon start take the region from another container's daemon.
+// stand-in names its region "apple.cfprefs.daemonv1-<inode of the container's root>": a container without mount namespaces uses the
+// host's /dev/shm, shared by every container, and each runs its own daemon, so a fixed name would let each daemon start take the region
+// from another container's daemon.
 #define SHMEM_NAME_PREFIX "apple.cfprefs.daemonv1"
 static char shmem_name[128];
 #define SHMEM_SIZE 16384
