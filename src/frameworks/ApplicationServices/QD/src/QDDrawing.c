@@ -932,7 +932,7 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	}
 	struct QDPort snap;
 	struct QDPort *rs = s;
-	if (tmp) { snap = *s; snap.pixels = tmp; rs = &snap; }
+	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
 			int dx = dstRect->left + x, dy = dstRect->top + y;
