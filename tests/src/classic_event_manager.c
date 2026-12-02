@@ -172,7 +172,9 @@ static void test_apple_events(void)
 	// program calls AEProcessAppleEvent().
 	g_handled = 0;
 	g_openResult = errAEWrongDataType;
-	CHECK(EventAvail(highLevelEventMask, &record) || WaitNextEvent(highLevelEventMask, &again, 240, NULL) || EventAvail(highLevelEventMask, &record));
+	// (the program sleeps without looking at the event, for up to 4 seconds)
+	for (int i = 0; i < 80 && !EventAvail(highLevelEventMask, &record); i++)
+		WaitNextEvent(mDownMask, &again, 3, NULL);
 	CHECK(EventAvail(highLevelEventMask, &record) && record.what == kHighLevelEvent);
 	CHECK(record.message == kCoreEventClass && memcmp(&record.where, &openID, sizeof(openID)) == 0);
 	CHECK(g_handled == 0);
