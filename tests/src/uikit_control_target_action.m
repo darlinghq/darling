@@ -149,11 +149,14 @@ int main(void)
         [child sendActionsForControlEvents:UIControlEventTouchUpInside];
         CHECK(chainCalls == 1);
 
-        // A NULL action is rejected (rung 6).
-        BOOL raised = NO;
-        @try { [control addTarget:one action:NULL forControlEvents:UIControlEventTouchDown]; }
-        @catch (NSException *e) { raised = [e.name isEqualToString:NSInvalidArgumentException]; }
-        CHECK(raised);
+        // A NULL action registers nothing and does not raise (observed on macOS 26.7.3, Mac Catalyst).
+        [control removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+        [control addTarget:one action:NULL forControlEvents:UIControlEventTouchDown];
+        CHECK(control.allTargets.count == 0 && control.allControlEvents == 0);
+
+        // Values of the later UIControl constants (public UIKit header, observed under Mac Catalyst).
+        CHECK(UIControlStateFocused == 8);
+        CHECK(UIControlEventPrimaryActionTriggered == (1 << 13) && UIControlEventMenuActionTriggered == (1 << 14));
         printf("PASS control\n");
     }
     return 0;
