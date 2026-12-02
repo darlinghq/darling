@@ -27,14 +27,11 @@
 #include <MacTypes.h>
 #include <QD/QD.h>
 #include <CoreServices/CoreServices.h>
+#include <CoreGraphics/CoreGraphics.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#ifndef __LP64__
-
-#pragma pack(push, 2)
 
 enum {
 	kAlignNone = 0x00,
@@ -181,6 +178,26 @@ enum {
 	kHuge8BitMask = 'h8mk'
 };
 
+
+// The IconRef calls that exist on both architectures
+enum {
+	kPlotIconRefNormalFlags = 0,
+	kPlotIconRefNoImage = (1 << 1),
+	kPlotIconRefNoMask = (1 << 2)
+};
+typedef UInt32 PlotIconRefFlags;
+
+extern OSErr IconRefToIconFamily(IconRef theIconRef, IconSelectorValue whichIcons, IconFamilyHandle *iconFamily);
+extern Boolean IsIconRefMaskEmpty(IconRef iconRef);
+extern IconRef GetIconRefVariant(IconRef inIconRef, OSType inVariant, IconTransformType *outTransform);
+extern OSStatus PlotIconRefInContext(CGContextRef inContext, const CGRect *inRect, IconAlignmentType inAlign, IconTransformType inTransform, const RGBColor *inLabelColor, PlotIconRefFlags inFlags, IconRef inIconRef);
+extern Boolean IconRefContainsCGPoint(const CGPoint *testPt, const CGRect *iconRect, IconAlignmentType align, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef);
+extern Boolean IconRefIntersectsCGRect(const CGRect *testRect, const CGRect *iconRect, IconAlignmentType align, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef);
+
+#ifndef __LP64__
+
+#pragma pack(push, 2)
+
 // The color icon: a pixel map, a mask and a black-and-white bitmap, the handle of the pixel data and the data of the
 // mask and the bitmap
 struct CIcon {
@@ -246,6 +263,12 @@ OSErr PlotSICNHandle(const Rect *theRect, IconAlignmentType align, IconTransform
 OSErr IconFamilyToIconSuite(IconFamilyHandle iconFamily, IconSelectorValue whichIcons, IconSuiteRef *iconSuite);
 OSErr IconSuiteToIconFamily(IconSuiteRef iconSuite, IconSelectorValue whichIcons, IconFamilyHandle *iconFamily);
 OSErr PlotCIconHandle(const Rect *theRect, IconAlignmentType align, IconTransformType transform, CIconHandle theCIcon);
+
+OSErr PlotIconRef(const Rect *theRect, IconAlignmentType align, IconTransformType transform, IconServicesUsageFlags theIconServicesUsageFlags, IconRef theIconRef);
+Boolean PtInIconRef(const Point *testPt, const Rect *iconRect, IconAlignmentType align, IconServicesUsageFlags theIconServicesUsageFlags, IconRef theIconRef);
+Boolean RectInIconRef(const Rect *testRect, const Rect *iconRect, IconAlignmentType align, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef);
+OSErr IconRefToRgn(RgnHandle theRgn, const Rect *iconRect, IconAlignmentType align, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef);
+OSErr GetIconSizesFromIconRef(IconSelectorValue iconSelectorInput, IconSelectorValue *iconSelectorOutputPtr, IconServicesUsageFlags iconServicesUsageFlags, IconRef theIconRef);
 
 #pragma pack(pop)
 

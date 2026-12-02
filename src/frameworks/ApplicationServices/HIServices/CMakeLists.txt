@@ -24,6 +24,7 @@ add_framework(HIServices
         src/UniversalAccess.c
         src/AXTextMarker.c
         src/Icons.c
+        src/IconRefs.c
 
     DEPENDENCIES
 	    CoreFoundation
@@ -33,4 +34,5 @@ add_framework(HIServices
         CoreGraphics
         CarbonCore
         QD
+        ImageIO
 )
