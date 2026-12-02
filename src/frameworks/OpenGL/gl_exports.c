@@ -6233,11 +6233,12 @@ void glCompressedTexImage1D(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLint a4
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glCompressedTexImage2D(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLint a5, GLsizei a6, const GLvoid *a7);
 void glCompressedTexImage2D(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLint a5, GLsizei a6, const GLvoid *a7) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const GLvoid *)) GL_REAL(377))(a0, a1, a2, a3, a4, a5, a6, a7);
+    override_glCompressedTexImage2D(a0, a1, a2, a3, a4, a5, a6, a7);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -13698,11 +13699,12 @@ void glCompressedTexImage3DARB(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsiz
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glCompressedTexImage2DARB(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLint a5, GLsizei a6, const void *a7);
 void glCompressedTexImage2DARB(GLenum a0, GLint a1, GLenum a2, GLsizei a3, GLsizei a4, GLint a5, GLsizei a6, const void *a7) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *)) GL_REAL(1303))(a0, a1, a2, a3, a4, a5, a6, a7);
+    override_glCompressedTexImage2DARB(a0, a1, a2, a3, a4, a5, a6, a7);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -16270,35 +16272,39 @@ void glGetTexParameterPointervAPPLE(GLenum a0, GLenum a1, void **a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBindVertexArrayAPPLE(GLuint a0);
 void glBindVertexArrayAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1623))(a0);
+    override_glBindVertexArrayAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDeleteVertexArraysAPPLE(GLsizei a0, const GLuint *a1);
 void glDeleteVertexArraysAPPLE(GLsizei a0, const GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, const GLuint *)) GL_REAL(1624))(a0, a1);
+    override_glDeleteVertexArraysAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGenVertexArraysAPPLE(GLsizei a0, GLuint *a1);
 void glGenVertexArraysAPPLE(GLsizei a0, GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, GLuint *)) GL_REAL(1625))(a0, a1);
+    override_glGenVertexArraysAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glIsVertexArrayAPPLE(GLuint a0);
 GLboolean glIsVertexArrayAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLuint)) GL_REAL(1626))(a0);
+    GLboolean result = override_glIsVertexArrayAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
