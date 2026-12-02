@@ -836,6 +836,23 @@ def gh(*args):
     return subprocess.run(["gh", *args], check=False, capture_output=True, text=True)
 
 
+def retry_gh(args, attempts=6, what=""):
+    """gh with an answer: the API refuses now and then (5xx) and, when many assets are published, with its rate limit
+    (1000 requests an hour for the token of a job): then wait for the limit to be reset."""
+    for attempt in range(attempts):
+        r = gh(*args)
+        if r.returncode == 0:
+            return r
+        print("%s failed (%s), attempt %d of %d" % (what or args[0], r.stderr.strip()[:200], attempt + 1, attempts))
+        if "rate limit" in r.stderr.lower():
+            limit = gh("api", "rate_limit", "--jq", ".resources.core.reset")
+            wait = int(limit.stdout.strip() or 0) - int(time.time()) if limit.returncode == 0 else 60
+            time.sleep(min(max(wait, 30) + 5, 3700))
+        else:
+            time.sleep(min(5 * 2 ** attempt, 60))
+    return r
+
+
 def cmd_publish(a):
     """Upload the packs under a.assets/<unit>/, one release per group and slice: one call to find or make it, one to
     upload what goes to it."""
@@ -847,38 +864,40 @@ def cmd_publish(a):
                 by_tag[store_tag(cfg, unit, pack_arch(f))].append(os.path.join(a.assets, unit, f))
     for tag, files in sorted(by_tag.items()):
         if gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
-            gh("release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
-               "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content.")
+            r = retry_gh(["release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
+                          "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content."],
+                         what="create " + tag)
+            if r.returncode != 0 and gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
+                sys.exit("could not create the release %s: %s" % (tag, r.stderr))
         for i in range(0, len(files), 25):
-            r = gh("release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25])
+            r = retry_gh(["release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25]], what="upload to " + tag)
             if r.returncode != 0:
                 sys.exit("upload to %s failed: %s" % (tag, r.stderr))
         print("%s: %d packs published" % (tag, len(files)))
 
 
 def cmd_fetch(a, attempts=6):
+    """A pack of the store. The public download does not count against the API limit of the token; the token is for when
+    it keeps failing."""
     name = a.base + ".tar.zst"
     url = asset_url(a.store_repo, a.tag, name)
     os.makedirs(a.out, exist_ok=True)
     for attempt in range(attempts):
-        # With a token, the authenticated download: the anonymous one answers 5xx when many assets are fetched
-        # in a row. Without one, or when it fails, the public URL.
-        if os.environ.get("GH_TOKEN") and shutil.which("gh"):
-            r = gh("release", "download", a.tag, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber")
-            if r.returncode == 0:
-                return
         try:
             urllib.request.urlretrieve(url, os.path.join(a.out, name))
             return
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 sys.exit(3)
-            if e.code < 500 and e.code != 429 or attempt == attempts - 1:
+            if e.code < 500 and e.code != 429:
                 raise
         except (urllib.error.URLError, ConnectionError, TimeoutError):
-            if attempt == attempts - 1:
-                raise
+            pass
+        if attempt >= attempts - 3 and os.environ.get("GH_TOKEN") and shutil.which("gh"):
+            if gh("release", "download", a.tag, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber").returncode == 0:
+                return
         time.sleep(min(2 ** (attempt + 1), 30))
+    sys.exit("could not download %s from %s" % (name, a.tag))
 
 
 def cmd_restore(a):
