@@ -3685,3 +3685,37 @@ OSStatus _HICreateControlsFromNibDescription(CFDictionaryRef rootDescription, Wi
 	}
 	return noErr;
 }
+
+#ifndef __LP64__
+// ------------------------------------------------------------------------------------------------
+// Classic Control Manager calls
+// ------------------------------------------------------------------------------------------------
+
+// Draws one control into the current port. The controls of a window all draw into the window's own port, which is the
+// port the program has current when it calls this, so this is Draw1Control().
+void DrawControlInCurrentPort(ControlRef inControl)
+{
+	Draw1Control(inControl);
+}
+
+// Shows or hides a control, drawing the change or not as asked
+OSErr SetControlVisibility(ControlRef inControl, Boolean inIsVisible, Boolean inDoDraw)
+{
+	if (!isControl(inControl))
+		return controlHandleInvalidErr;
+	if (inIsVisible == (inControl->visible != 0))
+		return noErr;
+	inControl->visible = inIsVisible != 0;
+	if (inDoDraw && inControl->window)
+		_HIWindowRenderNow(inControl->window);
+	return noErr;
+}
+
+// The menu of a pop-up menu button, or NULL for any other control
+MenuHandle GetControlPopupMenuHandle(ControlRef inControl)
+{
+	if (!isControl(inControl) || inControl->cls != kClassPopupButton)
+		return NULL;
+	return inControl->menu;
+}
+#endif

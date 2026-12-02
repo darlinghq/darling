@@ -23,6 +23,7 @@ add_framework(HIToolbox
 		src/Events.cpp
 		src/ClassicEvents.c
 		src/ListManager.c
+		src/ScrapManager.c
 		src/CarbonEventsCore.c
 		src/CarbonEventQueue.c
 		src/CarbonEventLoop.c
