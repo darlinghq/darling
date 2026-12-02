@@ -21,6 +21,9 @@ add_framework(HIToolbox
 		src/Keyboards.cpp
 		src/HIShortcuts.c
 		src/Events.cpp
+		src/ClassicEvents.c
+		src/ListManager.c
+		src/ScrapManager.c
 		src/CarbonEventsCore.c
 		src/CarbonEventQueue.c
 		src/CarbonEventLoop.c
@@ -37,6 +40,7 @@ add_framework(HIToolbox
 		src/IBCarbonWindows.c
 		src/Controls.c
 		src/Dialogs.c
+		src/TextEdit.c
 		src/Menus.c
 		src/MenusClassic.c
 		src/MenuTracking.m

@@ -56,6 +56,11 @@ static void sendApplicationEvent(UInt32 kind, pid_t front)
 		SetEventParameter(event, kEventParamProcessID, typeProcessSerialNumber, sizeof(psn), &psn);
 	}
 	SendEventToEventTarget(event, _HIApplicationEventTarget());
+	// A program that takes its events from the classic Event Manager gets them as suspend and resume events
+#ifndef __LP64__
+	if (_HIClassicEventsEnabled() && (kind == kEventAppActivated || kind == kEventAppDeactivated))
+		PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+#endif
 	ReleaseEvent(event);
 }
 

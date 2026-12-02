@@ -33,32 +33,11 @@ static void initme(void) {
 
 // These stubs should prob be moved elsewhere
 
+#ifdef __LP64__
+// (the 32-bit Dialog Manager is HIToolbox/src/Dialogs.c)
 OSStatus CreateStandardAlert(AlertType a, CFStringRef b, CFStringRef c, const AlertStdCFStringAlertParamRec * d, DialogRef * e)
 {
     if (verbose) puts("STUB: CreateStandardAlert called");
-	return 0;
-}
-
-void FlushEvents(EventMask a, EventMask b)
-{
-    if (verbose) puts("STUB: FlushEvents called");
-}
-
-OSStatus GetScrapByName(CFStringRef a, OptionBits b, ScrapRef * c)
-{
-    if (verbose) puts("STUB: GetScrapByName called");
-	return 0;
-}
-
-OSStatus GetScrapFlavorData(ScrapRef a, ScrapFlavorType b, Size * c, void * d)
-{
-    if (verbose) puts("STUB: GetScrapFlavorData called");
-	return 0;
-}
-
-OSStatus GetScrapFlavorSize(ScrapRef a, ScrapFlavorType b, Size * c)
-{
-    if (verbose) puts("STUB: GetScrapFlavorSize called");
 	return 0;
 }
 
@@ -68,32 +47,16 @@ OSStatus GetStandardAlertDefaultParams(AlertStdCFStringAlertParamPtr a, UInt32 b
 	return 0;
 }
 
+OSStatus RunStandardAlert(DialogRef a, ModalFilterUPP b, DialogItemIndex * c)
+{
+    if (verbose) puts("STUB: RunStandardAlert called");
+	return 0;
+}
+#endif
+
 OSErr NMInstall(NMRecPtr a)
 {
     if (verbose) puts("STUB: NMInstall called");
 	return 0;
 }
 
-OSStatus PutScrapFlavor(ScrapRef a, ScrapFlavorType b, ScrapFlavorFlags c, Size d, const void * e)
-{
-    if (verbose) puts("STUB: PutScrapFlavor called");
-	return 0;
-}
-
-OSStatus RunStandardAlert(DialogRef a, ModalFilterUPP b, DialogItemIndex * c)
-{
-    if (verbose) puts("STUB: RunStandardAlert called");
-	return 0;
-}
-
-OSStatus SetEventMask(EventMask a)
-{
-    if (verbose) puts("STUB: SetEventMask called");
-	return 0;
-}
-
-
-void GetKeys (KeyMap theKeys)
-{
-
-}

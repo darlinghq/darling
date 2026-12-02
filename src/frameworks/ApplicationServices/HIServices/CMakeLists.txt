@@ -30,4 +30,5 @@ add_framework(HIServices
         cxx
         LaunchServices
         CoreGraphics
+        CarbonCore
 )

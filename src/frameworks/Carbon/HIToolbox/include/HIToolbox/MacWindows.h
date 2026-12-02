@@ -137,6 +137,35 @@ enum {
 	inStructure = 15
 };
 
+// Pre-Appearance window definition IDs (NewWindow())
+enum {
+	documentProc = 0,
+	dBoxProc = 1,
+	plainDBox = 2,
+	altDBoxProc = 3,
+	noGrowDocProc = 4,
+	movableDBoxProc = 5,
+	zoomDocProc = 8,
+	zoomNoGrow = 12,
+	rDocProc = 16,
+	floatProc = 1985,
+	floatGrowProc = 1987,
+	floatZoomProc = 1989,
+	floatZoomGrowProc = 1991,
+	floatSideProc = 1993,
+	floatSideGrowProc = 1995,
+	floatSideZoomProc = 1997,
+	floatSideZoomGrowProc = 1999
+};
+
+// Window kinds (GetWindowKind())
+enum {
+	dialogKind = 2,
+	userKind = 8,
+	kDialogWindowKind = 2,
+	kApplicationWindowKind = 8
+};
+
 enum {
 	kWindowModalityNone = 0,
 	kWindowModalitySystemModal = 1,
@@ -228,11 +257,35 @@ Rect* GetWindowPortBounds(WindowRef window, Rect * bounds);
 
 // Window groups
 OSStatus SetWindowContentColor(WindowRef a, const RGBColor * b);
+OSStatus GetWindowContentColor(WindowRef window, RGBColor* color);
 OSStatus SetWindowGroup(WindowRef a, WindowGroupRef b);
+WindowGroupRef GetWindowGroup(WindowRef window);
 OSStatus SetWindowGroupLevel(WindowGroupRef a, SInt32 b);
 OSStatus GetWindowGroupLevel(WindowGroupRef a, SInt32 * b);
 OSStatus CreateWindowGroup(WindowGroupAttributes a, WindowGroupRef *b);
 WindowGroupRef GetWindowGroupOfClass(WindowClass a);
+OSStatus RetainWindowGroup(WindowGroupRef inGroup);
+OSStatus ReleaseWindowGroup(WindowGroupRef inGroup);
+
+// Where the structure of a window and the program are 32-bit only: the classic Window Manager
+#ifndef __LP64__
+OSStatus GetWindowRegion(WindowRef window, WindowRegionCode inRegionCode, RgnHandle ioWinRgn);
+SInt16 GetWindowKind(WindowRef window);
+void SetWindowKind(WindowRef window, SInt16 wKind);
+WindowRef NewWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, short theProc, WindowRef behind, Boolean goAwayFlag, SRefCon refCon);
+WindowRef NewCWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID, WindowRef behind, Boolean goAwayFlag, SRefCon refCon);
+void SetWTitle(WindowRef window, ConstStr255Param title);
+WindowPartCode FindWindow(Point thePoint, WindowRef* window);
+void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect);
+Boolean TrackGoAway(WindowRef window, Point thePt);
+Boolean TrackBox(WindowRef window, Point thePt, WindowPartCode partCode);
+WindowRef GetFrontWindowOfClass(WindowClass inWindowClass, Boolean mustBeVisible);
+Boolean IsWindowUpdatePending(WindowRef window);
+Boolean IsWindowHilited(WindowRef window);
+RgnHandle GetGrayRgn(void);
+long PinRect(const Rect* theRect, Point thePt);
+#endif
+OSStatus HIWindowFlush(WindowRef inWindow);
 OSStatus TransitionWindowWithOptions(WindowRef a, WindowTransitionEffect b, WindowTransitionAction c, const HIRect * d, Boolean e, TransitionWindowOptions * f);
 
 // Invalidation. The window's update region collects what must be redrawn; the redraw is requested

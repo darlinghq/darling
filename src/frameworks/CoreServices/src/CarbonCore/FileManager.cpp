@@ -486,6 +486,85 @@ static OSStatus folderRefAtPath(
     return noErr;
 }
 
+// The standard folders of the Folder Manager: for a folder type the path in each kind of volume reference, in the
+// order of kFolderVolumes (the system disk, the appropriate disk, the user, local, system and network domains, 0 and
+// the boot volume); "~" is the home directory of the user, "" is a folder that the type has not there.
+// QUIRK: the volume references that are not domains (kOnSystemDisk, kOnAppropriateDisk, 0, the boot volume) pick a
+// domain that depends on the folder type (the preferences of the user, the fonts of the system, the application
+// support of the computer), and a type that is not known is fnfErr (not paramErr). Not documented. Evidence:
+// black-box observation on Mojave 10.14.4 i386 (tier 2: 60 folder types in each of the eight kinds of volume
+// reference, vd-upstream/mac-probes/rl1202-host5, ff2.c). Test: tests/src/folder_manager_standard_folders.c
+static const SInt16 kFolderVolumes[8] = { kOnSystemDisk, kOnAppropriateDisk, kUserDomain, kLocalDomain, kSystemDomain, kNetworkDomain, 0, -100 };
+
+static const struct { OSType type; const char* paths[8]; } kStandardFolders[] = {
+	{ 0x6d616373, { "/System", "/System", "/System", "/System", "/System", "/System", "/System", "/System" } }, // macs
+	{ 0x74727368, { "~/.Trash", "~/.Trash", "~/.Trash", "", "", "", "~/.Trash", "~/.Trash" } }, // trsh
+	{ 0x656d7074, { "~/.Trash", "~/.Trash", "~/.Trash", "", "", "", "~/.Trash", "~/.Trash" } }, // empt
+	{ 0x666f6e74, { "/System/Library/Fonts", "/System/Library/Fonts", "~/Library/Fonts", "/Library/Fonts", "/System/Library/Fonts", "", "/System/Library/Fonts", "/Library/Fonts" } }, // font
+	{ 0x70726566, { "~/Library/Preferences", "~/Library/Preferences", "~/Library/Preferences", "/Library/Preferences", "/System/Library/Preferences", "", "~/Library/Preferences", "/Library/Preferences" } }, // pref
+	{ 0x61737570, { "/Library/Application Support", "/Library/Application Support", "~/Library/Application Support", "/Library/Application Support", "", "", "/Library/Application Support", "/Library/Application Support" } }, // asup
+	{ 0x646f6373, { "~/Documents", "~/Documents", "~/Documents", "", "", "", "~/Documents", "" } }, // docs
+	{ 0x70646f63, { "~/Pictures", "~/Pictures", "~/Pictures", "", "", "", "~/Pictures", "" } }, // pdoc
+	{ 0x6d646f63, { "~/Movies", "~/Movies", "~/Movies", "", "", "", "~/Movies", "" } }, // mdoc
+	{ 0xb5646f63, { "~/Music", "~/Music", "~/Music", "", "", "", "~/Music", "" } }, // mudoc
+	{ 0x61706c67, { "/Library/Audio/Plug-Ins", "/Library/Audio/Plug-Ins", "~/Library/Audio/Plug-Ins", "/Library/Audio/Plug-Ins", "", "", "/Library/Audio/Plug-Ins", "/Library/Audio/Plug-Ins" } }, // aplg
+	{ 0x61707073, { "/Applications", "/Applications", "~/Applications", "/Applications", "/Applications", "", "/Applications", "/Applications" } }, // apps
+	{ 0x726f6f74, { "/System", "/System", "~", "/Library", "/System", "/Network", "/System", "/" } }, // root
+	{ 0x64746f70, { "/System", "/System", "~", "/Library", "/System", "/Network", "/System", "/" } }, // dtop
+	{ 0x646c6962, { "/Library", "/Library", "~/Library", "/Library", "/System/Library", "", "/Library", "/Library" } }, // dlib
+	{ 0x73796e63, { "/System/Library/ColorSync", "/System/Library/ColorSync", "", "/Library/ColorSync", "/System/Library/ColorSync", "", "/System/Library/ColorSync", "/Library/ColorSync" } }, // sync
+	{ 0x70706466, { "", "", "", "/Library/Printers/PPDs", "", "", "", "/Library/Printers/PPDs" } }, // ppdf
+	{ 0x63616368, { "/Library/Caches", "/Library/Caches", "~/Library/Caches", "/Library/Caches", "/System/Library/Caches", "", "/Library/Caches", "/Library/Caches" } }, // cach
+	{ 0x7070616e, { "/System/Library/PreferencePanes", "/System/Library/PreferencePanes", "~/Library/PreferencePanes", "/Library/PreferencePanes", "/System/Library/PreferencePanes", "", "/System/Library/PreferencePanes", "/Library/PreferencePanes" } }, // ppan
+	{ 0x73646174, { "/Users/Shared", "/Users/Shared", "/Users/Shared", "/Users/Shared", "/Users/Shared", "/Users/Shared", "/Users/Shared", "/Users/Shared" } }, // sdat
+	{ 0x73706368, { "/System/Library/Speech", "/System/Library/Speech", "", "/Library/Speech", "/System/Library/Speech", "", "/System/Library/Speech", "/Library/Speech" } }, // spch
+	{ 0x64696374, { "~/Library/Dictionaries", "~/Library/Dictionaries", "~/Library/Dictionaries", "", "", "", "~/Library/Dictionaries", "" } }, // dict
+	{ 0x696e666f, { "/Library/Documentation", "/Library/Documentation", "", "/Library/Documentation", "/Library/Documentation", "", "/Library/Documentation", "/Library/Documentation" } }, // info
+	{ 0x66617673, { "~/Library/Favorites", "~/Library/Favorites", "~/Library/Favorites", "", "", "", "~/Library/Favorites", "" } }, // favs
+	{ 0x6b63686e, { "~/Library/Keychains", "~/Library/Keychains", "~/Library/Keychains", "/Library/Keychains", "/System/Library/Keychains", "", "~/Library/Keychains", "/Library/Keychains" } }, // kchn
+	{ 0x63757372, { "~", "~", "~", "~", "~", "~", "~", "~" } }, // cusr
+	{ 0x6672616d, { "/System/Library/Frameworks", "/System/Library/Frameworks", "", "/Library/Frameworks", "/System/Library/Frameworks", "", "/System/Library/Frameworks", "/Library/Frameworks" } }, // fram
+	{ 0x75737273, { "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users" } }, // usrs
+	{ 0x636d6e75, { "/Library/Contextual Menu Items", "/Library/Contextual Menu Items", "", "/Library/Contextual Menu Items", "", "", "/Library/Contextual Menu Items", "/Library/Contextual Menu Items" } }, // cmnu
+};
+
+static OSStatus standardFolder(long vRefNum, OSType folderType, Boolean createFolder, FSRef* location)
+{
+	int column = -1;
+
+	for (int i = 0; i < 8; i++)
+	{
+		if (kFolderVolumes[i] == (SInt16) vRefNum)
+			column = i;
+	}
+	if (column < 0)
+		return nsvErr;
+	for (const auto& entry : kStandardFolders)
+	{
+		if (entry.type != folderType)
+			continue;
+
+		const char* path = entry.paths[column];
+		std::string full;
+
+		if (!*path)
+			return fnfErr;
+		if (path[0] == '~')
+		{
+			const char* home = getenv("HOME");
+
+			if (!home || !*home)
+				return fnfErr;
+			full = home;
+			full += path + 1;
+		}
+		else
+			full = path;
+		return folderRefAtPath(full.c_str(), createFolder, location);
+	}
+	return fnfErr;
+}
+
 OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSRef* location)
 {
 	if (folderType == kTemporaryFolderType)
@@ -527,7 +606,7 @@ OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSR
 		return folderRefAtPath(desktop.c_str(),createFolder,location);
 	}
 	else
-		return unimpErr;
+		return standardFolder(vRefNum, folderType, createFolder, location);
 }
 
 OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
