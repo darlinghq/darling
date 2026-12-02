@@ -1,0 +1,557 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The classic Event Manager (32-bit only): the events of the program come one at a time as EventRecords
+// (WaitNextEvent, GetNextEvent, EventAvail), and the mouse and the system event queue are read with
+// Button, StillDown, GetMouse and PostEvent. It sits on the Carbon event queue: every event that has a
+// classic form is turned into an EventRecord when the program asks for it, and the events that have none
+// (the ones Carbon handlers are installed for) are dispatched in the meantime, as WaitNextEvent
+// does in a Carbon program. The classic forms:
+//   mouse down / up        mouseDown / mouseUp, for a window that is classic (no Carbon handlers) or none
+//   raw key down/repeat/up keyDown / autoKey / keyUp, when the user focus window is classic or none
+//   window update          updateEvt, for a classic window
+//   window (de)activated   activateEvt, for a classic window
+//   application (de)activ. osEvt, suspend or resume
+//   Apple event            kHighLevelEvent (the event waits in the Apple Event Manager for AEProcessAppleEvent)
+//   PostEvent()            the event posted
+// The first call of an event fetching function turns this on for the process.
+
+#include <HIToolbox/Events.h>
+#include <HIToolbox/CarbonEvents.h>
+#include <HIToolbox/MacWindows.h>
+#include <CoreGraphics/CGEvent.h>
+#include <CoreGraphics/CGEventSource.h>
+#include "HIToolboxInternal.h"
+#include "HIToolboxPrivate.h"
+#include <string.h>
+
+// The state of the keys: bit n of the map, counted from the lowest bit of the first byte, is set while the key
+// with the virtual key code n is down.
+void GetKeys(KeyMap theKeys)
+{
+	UInt8* bytes = (UInt8*) theKeys;
+
+	memset(bytes, 0, 16);
+	for (int code = 0; code < 128; code++)
+	{
+		if (CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, (CGKeyCode) code))
+			bytes[code >> 3] |= (UInt8) (1 << (code & 7));
+	}
+}
+
+#ifndef __LP64__
+
+#include <QD/QD.h>
+#include <AE/AE.h>
+#include <AE/AEPrivate.h>
+#include <CarbonCore/MacErrors.h>
+#include <pthread.h>
+#include <stdatomic.h>
+
+// The kind of the events PostEvent() makes: an event of this class carries an EventRecord that is complete but for
+// the time, kind in the event kind
+#define kHIEventClassClassic 'clsc'
+#define kHIParamClassicMessage 'cmsg'
+#define kHIParamClassicWhere 'cwhr'
+#define kHIParamClassicModifiers 'cmod'
+
+enum
+{
+	kSuspendResumeMessage = 1,
+	kMouseMovedMessage = 0xFA,
+	kResumeFlag = 1,
+};
+
+static atomic_bool g_enabled;
+static pthread_mutex_t g_stateLock = PTHREAD_MUTEX_INITIALIZER;
+static EventMask g_systemEventMask = everyEvent & ~keyUpMask;
+
+Boolean _HIClassicEventsEnabled(void)
+{
+	return atomic_load(&g_enabled);
+}
+
+#pragma mark Mouse and modifiers
+
+static Point globalMouse(void)
+{
+	CGEventRef event = CGEventCreate(NULL);
+	Point where = { 0, 0 };
+
+	if (event)
+	{
+		CGPoint location = CGEventGetLocation(event);
+
+		where.h = (short) location.x;
+		where.v = (short) location.y;
+		CFRelease(event);
+	}
+	return where;
+}
+
+void GetGlobalMouse(Point* globalMouseLocation)
+{
+	if (globalMouseLocation)
+		*globalMouseLocation = globalMouse();
+}
+
+void GetMouse(Point* mouseLoc)
+{
+	if (!mouseLoc)
+		return;
+	*mouseLoc = globalMouse();
+	GlobalToLocal(mouseLoc);
+}
+
+Boolean Button(void)
+{
+	return (GetCurrentButtonState() & 1) != 0;
+}
+
+// The modifiers of a record: the key modifiers, and btnState when the mouse button is up
+static EventModifiers currentModifiers(void)
+{
+	EventModifiers modifiers = (EventModifiers) GetCurrentKeyModifiers();
+
+	if (!Button())
+		modifiers |= btnState;
+	return modifiers;
+}
+
+#pragma mark Conversion
+
+enum
+{
+	kNotClassic,
+	kClassic,
+	kClassicMasked,   // classic, but not in the mask
+};
+
+static EventMask maskOfKind(EventKind what)
+{
+	// A high-level event has the mask of the network events (the kind 23 is out of the range of a mask)
+	if (what == kHighLevelEvent)
+		return highLevelEventMask;
+	return what == nullEvent ? 0 : (EventMask) (1 << what);
+}
+
+static EventModifiers modifiersOf(EventRef event)
+{
+	UInt32 modifiers = 0;
+
+	if (GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers) != noErr)
+		modifiers = GetCurrentKeyModifiers();
+	// The mouse button state of the event: a mouse event is made while its button is down, a key
+	// event reports the state now
+	EventModifiers result = (EventModifiers) (modifiers & 0xFF00);
+	return result;
+}
+
+// Fills the record for the event, if it has a classic form
+static bool recordOf(EventRef event, EventRecord* record)
+{
+	OSType cls = GetEventClass(event);
+	UInt32 kind = GetEventKind(event);
+
+	memset(record, 0, sizeof(*record));
+	record->when = TickCount();
+	record->where = globalMouse();
+	record->modifiers = currentModifiers();
+
+	if (cls == kHIEventClassClassic)
+	{
+		UInt32 message = 0;
+		UInt16 modifiers = 0;
+		Point where = record->where;
+
+		GetEventParameter(event, kHIParamClassicMessage, typeUInt32, NULL, sizeof(message), NULL, &message);
+		GetEventParameter(event, kHIParamClassicWhere, typeQDPoint, NULL, sizeof(where), NULL, &where);
+		GetEventParameter(event, kHIParamClassicModifiers, typeUInt16, NULL, sizeof(modifiers), NULL, &modifiers);
+		record->what = (EventKind) kind;
+		record->message = message;
+		record->where = where;
+		record->modifiers = modifiers;
+		return true;
+	}
+	if (cls == kEventClassMouse && (kind == kEventMouseDown || kind == kEventMouseUp))
+	{
+		if (!_HIEventIsForClassicWindow(event))
+			return false;
+		record->what = kind == kEventMouseDown ? mouseDown : mouseUp;
+		Point where;
+		if (GetEventParameter(event, kEventParamMouseLocation, typeQDPoint, NULL, sizeof(where), NULL, &where) == noErr)
+			record->where = where;
+		record->modifiers = modifiersOf(event);
+		// A mouse down is made while the button goes down, a mouse up while it goes up
+		if (kind == kEventMouseUp)
+			record->modifiers |= btnState;
+		return true;
+	}
+	if (cls == kEventClassKeyboard && (kind == kEventRawKeyDown || kind == kEventRawKeyRepeat || kind == kEventRawKeyUp))
+	{
+		char ch = 0;
+		UInt32 code = 0;
+
+		if (!_HIEventIsForClassicWindow(event))
+			return false;
+		GetEventParameter(event, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(ch), NULL, &ch);
+		GetEventParameter(event, kEventParamKeyCode, typeUInt32, NULL, sizeof(code), NULL, &code);
+		record->what = kind == kEventRawKeyDown ? keyDown : (kind == kEventRawKeyRepeat ? autoKey : keyUp);
+		record->message = ((UInt32) (unsigned char) ch) | ((code & 0xFF) << 8);
+		record->modifiers = modifiersOf(event) | (Button() ? 0 : btnState);
+		return true;
+	}
+	if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowPaint || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	{
+		WindowRef window = NULL;
+
+		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
+		if (!window || !_HIWindowIsClassic(window))
+			return false;
+		record->what = (kind == kEventWindowUpdate || kind == kEventWindowPaint) ? updateEvt : activateEvt;
+		record->message = (unsigned long) window;
+		if (kind == kEventWindowActivated)
+			record->modifiers |= activeFlag;
+		return true;
+	}
+	if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
+	{
+		record->what = osEvt;
+		record->message = (kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		return true;
+	}
+	if (cls == kEventClassAppleEvent && kind == kEventAppleEvent)
+	{
+		OSType eventClass = 0, eventID = 0;
+
+		if (GetEventParameter(event, kEventParamAEEventClass, typeType, NULL, sizeof(eventClass), NULL, &eventClass) != noErr ||
+			GetEventParameter(event, kEventParamAEEventID, typeType, NULL, sizeof(eventID), NULL, &eventID) != noErr)
+			return false;
+		record->what = kHighLevelEvent;
+		record->message = eventClass;
+		memcpy(&record->where, &eventID, sizeof(eventID));
+		return true;
+	}
+	return false;
+}
+
+static int classify(EventRef event, EventMask mask)
+{
+	EventRecord record;
+
+	if (!recordOf(event, &record))
+		return kNotClassic;
+	return (maskOfKind(record.what) & mask) ? kClassic : kClassicMasked;
+}
+
+// For the event queue: with the match `info` an EventMask, the events with a classic form in the mask, and when
+// everything is set, the events without one (they are dispatched, not returned)
+struct MatchInfo
+{
+	EventMask mask;
+	bool dispatchOthers;
+};
+
+static Boolean matchEvent(EventRef event, void* info)
+{
+	const struct MatchInfo* match = info;
+	int kind = classify(event, match->mask);
+
+	return kind == kClassic || (kind == kNotClassic && match->dispatchOthers);
+}
+
+#pragma mark Receiving
+
+static void aeQueued(void)
+{
+	_HIWakeEventLoop(_HIMainEventLoop());
+}
+
+// The Apple events that wait in the Apple Event Manager become events of the queue
+static void aePoll(EventQueueRef queue, void* info)
+{
+	AEEventClass eventClass;
+	AEEventID eventID;
+
+	while (_AEClaimQueuedEvent(&eventClass, &eventID))
+	{
+		EventRef event;
+
+		if (CreateEvent(NULL, kEventClassAppleEvent, kEventAppleEvent, 0, kEventAttributeNone, &event) != noErr)
+			continue;
+		SetEventParameter(event, kEventParamAEEventClass, typeType, sizeof(eventClass), &eventClass);
+		SetEventParameter(event, kEventParamAEEventID, typeType, sizeof(eventID), &eventID);
+		PostEventToQueue(queue, event, kEventPriorityStandard);
+		ReleaseEvent(event);
+	}
+}
+
+static void enable(void)
+{
+	pthread_mutex_lock(&g_stateLock);
+	if (!atomic_load(&g_enabled))
+	{
+		_HIAddEventPollProc(aePoll, NULL);
+		_AESetEventQueueing(true, aeQueued);
+		atomic_store(&g_enabled, true);
+		_HIObserveFrontProcess();
+	}
+	pthread_mutex_unlock(&g_stateLock);
+}
+
+static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMouse)
+{
+	memset(record, 0, sizeof(*record));
+	record->what = nullEvent;
+	record->when = TickCount();
+	record->where = globalMouse();
+	record->modifiers = currentModifiers();
+
+	// A mouse that left the region the program is not interested in is reported as an event
+	if (mouseRgn && !EmptyRgn(mouseRgn) && !PtInRgn(record->where, mouseRgn) &&
+		(record->where.h != lastMouse->h || record->where.v != lastMouse->v))
+	{
+		*lastMouse = record->where;
+		record->what = osEvt;
+		record->message = (UInt32) kMouseMovedMessage << 24;
+		return true;
+	}
+	return false;
+}
+
+static Point g_lastMouse;
+
+Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
+{
+	EventRecord scratch;
+
+	if (!theEvent)
+		theEvent = &scratch;
+	enable();
+
+	struct MatchInfo match = { eventMask, true };
+	EventTime deadline = _HICurrentTime() + sleep / 60.0;
+
+	for (;;)
+	{
+		EventRef event = NULL;
+		EventTime remaining = deadline - _HICurrentTime();
+		OSStatus status = _HIReceiveNextEventMatching(matchEvent, &match, NULL, remaining > 0 ? remaining : 0, true, &event);
+
+		if (status != noErr || !event)
+			return nullRecord(theEvent, mouseRgn, &g_lastMouse);
+
+		if (recordOf(event, theEvent))
+		{
+			// The program is told, and so are the handlers of the application, of the changes of the front process
+			if (theEvent->what == osEvt)
+				SendEventToEventTarget(event, GetApplicationEventTarget());
+			else if (theEvent->what == updateEvt)
+				_HIWindowUpdateReported((WindowRef) theEvent->message);
+			ReleaseEvent(event);
+			return true;
+		}
+		SendEventToEventTarget(event, GetEventDispatcherTarget());
+		ReleaseEvent(event);
+	}
+}
+
+Boolean GetNextEvent(EventMask eventMask, EventRecord* theEvent)
+{
+	return WaitNextEvent(eventMask, theEvent, 0, NULL);
+}
+
+Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
+{
+	EventRecord scratch;
+	EventRef event = NULL;
+	struct MatchInfo match = { eventMask, false };
+
+	if (!theEvent)
+		theEvent = &scratch;
+	enable();
+	if (_HIReceiveNextEventMatching(matchEvent, &match, NULL, 0, false, &event) != noErr || !event || !recordOf(event, theEvent))
+	{
+		nullRecord(theEvent, NULL, &g_lastMouse);
+		return false;
+	}
+	return true;
+}
+
+#pragma mark Apple events
+
+// The Apple event of a high-level event record waits in the Apple Event Manager, which dispatches it here. The
+// record carries the event class in its message and the event ID in its `where` field, as WaitNextEvent() hands
+// out an Apple event.
+OSErr AEProcessAppleEvent(const EventRecord* theEventRecord)
+{
+	if (theEventRecord == NULL)
+		return paramErr;
+	// QUIRK: an event record that is not a high-level event, like one whose Apple event was processed already or
+	// never was, is noOutstandingHLE (not errAENotAppleEvent). Not documented. Evidence: black-box observation on
+	// Mojave 10.14.4 i386 (tier 2: a second call for the same record, a mouse-down record and a made-up
+	// high-level record all gave -608). Test: test_apple_events in tests/src/classic_event_manager.c
+	if (theEventRecord->what != kHighLevelEvent)
+		return noOutstandingHLE;
+
+	AEEventID eventID;
+
+	memcpy(&eventID, &theEventRecord->where, sizeof(eventID));
+	return _AEProcessQueuedEvent((AEEventClass) theEventRecord->message, eventID);
+}
+
+// The procedure pointers of the idle and filter functions of AESend(), which take an EventRecord
+AEIdleUPP NewAEIdleUPP(AEIdleProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeAEIdleUPP(AEIdleUPP userUPP)
+{
+}
+
+Boolean InvokeAEIdleUPP(EventRecord* theEvent, SInt32* sleepTime, void* mouseRgn, AEIdleUPP userUPP)
+{
+	return userUPP(theEvent, sleepTime, mouseRgn);
+}
+
+AEFilterUPP NewAEFilterUPP(AEFilterProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeAEFilterUPP(AEFilterUPP userUPP)
+{
+}
+
+Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionID transactionID, const AEAddressDesc* sender, AEFilterUPP userUPP)
+{
+	return userUPP(theEvent, returnID, transactionID, sender);
+}
+
+#pragma mark Posting and flushing
+
+OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
+{
+	EventRef event;
+	Point where = globalMouse();
+	UInt16 modifiers = currentModifiers();
+
+	// QUIRK: only the mouse and key events can be posted (any other kind, autoKey and diskEvt included, is
+	// paramErr), the system event mask does not stop a post, and the message is made again: that of a mouse event
+	// is 0, that of a key event keeps the key code (bits 8-15) and gets the character the key produces on the
+	// keyboard layout (0x10 for a key that produces none). Not documented. Evidence: black-box observation on
+	// Mojave 10.14.4 i386 (tier 2: posts of every kind with the mask cleared and set, and of key messages
+	// 0x614D, 0x7800, 0x0041 and 0x2000). Test: test_posted_events in tests/src/classic_event_manager.c
+	if (eventNum != mouseDown && eventNum != mouseUp && eventNum != keyDown && eventNum != keyUp)
+		return paramErr;
+	if (eventNum == mouseDown || eventNum == mouseUp)
+		eventMsg = 0;
+	else
+	{
+		UniChar character = _HICharacterOfKey((eventMsg >> 8) & 0xFF, false);
+
+		eventMsg = (eventMsg & 0xFF00) | (character > 0 && character < 0x80 ? character : 0x10);
+	}
+	enable();
+	if (CreateEvent(NULL, kHIEventClassClassic, eventNum, 0, kEventAttributeNone, &event) != noErr)
+		return memFullErr;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(eventMsg), &eventMsg);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	OSStatus status = PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+	return status;
+}
+
+OSStatus SetEventMask(EventMask value)
+{
+	g_systemEventMask = value;
+	return noErr;
+}
+
+struct FlushInfo
+{
+	EventMask flush, stop;
+	bool stopped;
+};
+
+static Boolean flushMatch(EventRef event, void* info)
+{
+	struct FlushInfo* flush = info;
+	EventRecord record;
+
+	// Only the low-level events of the queue: the mouse, the keys and disks
+	if (flush->stopped || !recordOf(event, &record))
+		return false;
+	if (!(maskOfKind(record.what) & (mDownMask | mUpMask | keyDownMask | keyUpMask | autoKeyMask | diskMask)))
+		return false;
+	if (maskOfKind(record.what) & flush->stop)
+	{
+		flush->stopped = true;
+		return false;
+	}
+	return (maskOfKind(record.what) & flush->flush) != 0;
+}
+
+void FlushEvents(EventMask whichMask, EventMask stopMask)
+{
+	struct FlushInfo info = { whichMask, stopMask, false };
+
+	if (!atomic_load(&g_enabled))
+		enable();
+	_HIFlushEventsMatching(GetMainEventQueue(), flushMatch, &info, NULL);
+}
+
+#pragma mark Mouse
+
+static Boolean mouseUpQueued(EventRef event, void* info)
+{
+	return GetEventClass(event) == kEventClassMouse && GetEventKind(event) == kEventMouseUp;
+}
+
+// The button is down and the mouse up that would end the click has not come yet. A mouse up in the queue means the
+// button was released (and perhaps pressed again) since the click.
+Boolean StillDown(void)
+{
+	enable();
+	return Button() && _HIQueueTakeMatching(GetMainEventQueue(), mouseUpQueued, NULL, true, false) == NULL;
+}
+
+// Like StillDown(), and when the button is up the mouse up event is taken out of the queue so that the
+// program does not see it again.
+Boolean WaitMouseUp(void)
+{
+	if (StillDown())
+		return true;
+	FlushEvents(mUpMask, 0);
+	return false;
+}
+
+UInt32 GetDblTime(void)
+{
+	return 30;
+}
+
+UInt32 GetCaretTime(void)
+{
+	return 32;
+}
+
+#endif

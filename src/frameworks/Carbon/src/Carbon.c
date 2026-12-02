@@ -39,11 +39,6 @@ OSStatus CreateStandardAlert(AlertType a, CFStringRef b, CFStringRef c, const Al
 	return 0;
 }
 
-void FlushEvents(EventMask a, EventMask b)
-{
-    if (verbose) puts("STUB: FlushEvents called");
-}
-
 OSStatus GetScrapByName(CFStringRef a, OptionBits b, ScrapRef * c)
 {
     if (verbose) puts("STUB: GetScrapByName called");
@@ -84,16 +79,4 @@ OSStatus RunStandardAlert(DialogRef a, ModalFilterUPP b, DialogItemIndex * c)
 {
     if (verbose) puts("STUB: RunStandardAlert called");
 	return 0;
-}
-
-OSStatus SetEventMask(EventMask a)
-{
-    if (verbose) puts("STUB: SetEventMask called");
-	return 0;
-}
-
-
-void GetKeys (KeyMap theKeys)
-{
-
 }
