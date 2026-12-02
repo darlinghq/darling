@@ -55,6 +55,8 @@ struct QDPort {
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
+	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
+	Ptr heldPixels;         // the pixels the port owned when SetPortPix replaced them, freed with the port
 	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
 };
 

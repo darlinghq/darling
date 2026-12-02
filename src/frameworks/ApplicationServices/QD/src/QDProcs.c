@@ -46,6 +46,12 @@ void SetStdCProcs(CQDProcs *procs)
 	procs->rgnProc = StdRgn;
 }
 
+QDBitsUPP NewQDBitsUPP(QDBitsProcPtr userRoutine) { return userRoutine; }
+void DisposeQDBitsUPP(QDBitsUPP userUPP) { }
+void InvokeQDBitsUPP(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, short mode, RgnHandle maskRgn, QDBitsUPP userUPP)
+{
+	userUPP(srcBits, srcRect, dstRect, mode, maskRgn);
+}
 QDRectUPP NewQDRectUPP(QDRectProcPtr userRoutine) { return userRoutine; }
 QDRgnUPP NewQDRgnUPP(QDRgnProcPtr userRoutine) { return userRoutine; }
 QDLineUPP NewQDLineUPP(QDLineProcPtr userRoutine) { return userRoutine; }
