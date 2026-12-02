@@ -29,12 +29,15 @@
 //
 // ModalDialog() runs the Carbon event loop until an enabled item is hit; the events go to their targets as usual,
 // except clicks outside the dialog. Return and Enter hit the default item, Escape and Command-period the cancel
-// item; other keys edit the edit text item that has the focus (characters and backspace; there is no selection).
+// item; other keys go to the edit text item that has the focus. The edit text of a dialog is edited by one TextEdit
+// record, which GetDialogTextEditHandle() returns: it is moved over the item that has the focus (SelectDialogItemText(),
+// a click, Tab) and gets the text of the item, which gets the text back when the focus goes or the text is asked for.
 //
 // Not available: the color tables of 'dctb' and 'actb' resources (dialogs are drawn with the theme's colors), the
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
 #include <HIToolbox/Dialogs.h>
+#include <HIToolbox/TextEdit.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/MacWindows.h>
@@ -85,6 +88,8 @@ void ClipRect(const Rect* rect);
 void GetClip(RgnHandle region);
 void SetClip(RgnHandle region);
 void EraseRect(const Rect* rect);
+void TextFont(short font);
+void TextSize(short size);
 
 enum
 {
@@ -119,6 +124,8 @@ typedef struct Dialog
 	int modal;						// ModalDialog() is running for this dialog
 	SInt16 font;
 	EventHandlerRef handler;
+	TEHandle te;					// the record that edits the edit text; NULL when there is no edit text
+	int teItem;						// the item the record is over, or -1
 	Handle ownedItems;				// the list of items NewDialog() was given: the dialog owns it
 	SInt16 alertIcon;				// the icon drawn in the corner of a standard alert, or -1
 	SInt16 timeoutButton;			// SetDialogTimeout()
@@ -197,6 +204,71 @@ static bool isHidden(const DialogItem* item)
 static bool isTextItem(const DialogItem* item)
 {
 	return kindOf(item) == statText || kindOf(item) == editText;
+}
+
+#pragma mark Edit text
+
+static CTFontRef copyDialogFont(SInt16 font);
+
+// The record that edits the edit text (made when the dialog has some)
+static void ensureTE(Dialog* d)
+{
+	if (d->te)
+		return;
+
+	int first = -1;
+
+	for (int i = 0; i < d->count && first < 0; i++)
+	{
+		if (kindOf(&d->items[i]) == editText)
+			first = i;
+	}
+	if (first < 0)
+		return;
+
+	GrafPtr saved = NULL, port = (GrafPtr) GetWindowPort(d->window);
+
+	GetPort(&saved);
+	SetPort(port);
+	TextFont(d->font);
+	TextSize(kTextSize);
+	d->te = TENew(&d->items[first].bounds, &d->items[first].bounds);
+	SetPort(saved);
+	d->teItem = -1;
+}
+
+// The text of the record goes back to the item it is over
+static void saveTE(Dialog* d)
+{
+	if (!d->te || d->teItem < 0 || d->teItem >= d->count)
+		return;
+
+	DialogItem* item = &d->items[d->teItem];
+	Size n = GetHandleSize((*d->te)->hText);
+
+	if (n > 255)
+		n = 255;
+	SetHandleSize(item->text, n);
+	if (n)
+		memcpy(*item->text, **(*d->te)->hText ? *(*d->te)->hText : "", n);
+}
+
+// The record is put over the item, with its text; the whole text is selected
+static void loadTE(Dialog* d, int index)
+{
+	ensureTE(d);
+	if (!d->te || index < 0 || index >= d->count || kindOf(&d->items[index]) != editText || d->teItem == index)
+		return;
+	saveTE(d);
+
+	DialogItem* item = &d->items[index];
+	TEPtr t;
+
+	d->teItem = index;
+	t = *d->te;
+	t->destRect = t->viewRect = item->bounds;
+	TESetText(*item->text, GetHandleSize(item->text), d->te);
+	TESetSelect(0, 32767, d->te);
 }
 
 // A copy of a resource's data; the resource itself stays loaded for others that use it
@@ -529,6 +601,11 @@ static void drawItems(Dialog* d, int only)
 		}
 		else if (kindOf(item) == userItem && item->proc)
 			item->proc(refOf(d), (DialogItemIndex) (i + 1));
+		else if (kindOf(item) == editText && d->te && d->teItem == i)
+		{
+			TEUpdate(&item->bounds, d->te);
+			SetClip(clip);
+		}
 	}
 	DisposeRgn(clip);
 
@@ -548,7 +625,14 @@ static void drawItems(Dialog* d, int only)
 
 			if ((only >= 0 && i != only) || isHidden(item))
 				continue;
-			if (item->string)
+			if (kindOf(item) == editText && d->te && d->teItem == i)
+			{
+				// the text is the record's: drawn above; the frame
+				CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 1);
+				CGContextSetLineWidth(ctx, 1);
+				CGContextStrokeRect(ctx, CGRectInset(cgRect(&item->bounds), -kEditInset + 0.5, -kEditInset + 0.5));
+			}
+			else if (item->string)
 			{
 				CTFontRef styled = copyAlertFont(item->textSize ? item->textSize : kTextSize, item->bold);
 
@@ -672,7 +756,18 @@ static void setFocus(Dialog* d, int index)
 
 	if (old == index)
 		return;
+	if (old >= 0 && d->te && d->teItem == old)
+	{
+		TEDeactivate(d->te);
+		saveTE(d);
+	}
 	d->focus = index;
+	if (index >= 0)
+	{
+		loadTE(d, index);
+		if (d->te)
+			TEActivate(d->te);
+	}
 	if (old >= 0)
 		redrawItem(d, old);
 	if (index >= 0)
@@ -687,7 +782,11 @@ static DialogItemIndex clickItem(Dialog* d, Point local)
 	if (index < 0 || d->items[index].control)
 		return 0;
 	if (kindOf(&d->items[index]) == editText)
+	{
 		setFocus(d, index);
+		if (d->te && d->teItem == index)
+			TEClick(local, false, d->te);
+	}
 	return isEnabled(d, (DialogItemIndex) (index + 1)) ? (DialogItemIndex) (index + 1) : 0;
 }
 
@@ -720,27 +819,15 @@ static DialogItemIndex keyItem(Dialog* d, unsigned char ch, UInt32 modifiers, bo
 		}
 		return 0;
 	}
-	if (d->focus < 0)
+	if (d->focus < 0 || !d->te || d->teItem != d->focus)
 		return -1;
-
-	DialogItem* item = &d->items[d->focus];
-	Size n = GetHandleSize(item->text);
-
-	if (ch == 8)
+	if (ch == 8 || ch == 127 || (ch >= 0x1C && ch <= 0x1F) || (ch >= 32 && ch != 127))
 	{
-		if (n > 0)
-			SetHandleSize(item->text, n - 1);
-	}
-	else if (ch >= 32 && ch != 127 && n < 255)
-	{
-		SetHandleSize(item->text, n + 1);
-		if (GetHandleSize(item->text) != n + 1)
-			return -1;
-		(*item->text)[n] = (char) ch;
+		TEKey(ch, d->te);
+		saveTE(d);
 	}
 	else
 		return -1;
-	redrawItem(d, d->focus);
 	return isEnabled(d, (DialogItemIndex) (d->focus + 1)) ? (DialogItemIndex) (d->focus + 1) : 0;
 }
 
@@ -868,7 +955,15 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 	WindowRef window = d->window;
 
 	d->hit = 0;
+	d->timeoutStart = TickCount();
 	d->modal++;
+	if (d->focus >= 0 && d->te && d->teItem != d->focus)
+	{
+		int focus = d->focus;
+
+		d->focus = -1;
+		setFocus(d, focus);
+	}
 	while (!hit)
 	{
 		EventRef event = NULL;
@@ -879,6 +974,10 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 			break;
 		if (status != noErr && status != eventLoopTimedOutErr)
 			break;
+		if (d->te && d->teItem >= 0)
+			TEIdle(d->te);
+		if (d->timeoutSeconds && !hit && TickCount() - d->timeoutStart >= d->timeoutSeconds * 60)
+			hit = d->timeoutButton;
 		if (filter)
 		{
 			bool classic = event ? eventRecordOf(event, &record) : false;
@@ -901,6 +1000,12 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 					break;
 				}
 			}
+		}
+		if (hit)
+		{
+			if (event)
+				ReleaseEvent(event);
+			break;
 		}
 		if (event)
 		{
@@ -1026,6 +1131,10 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 			if (hit < 0)
 				hit = 0;
 			break;
+		case nullEvent:
+			if (d->te && d->teItem >= 0)
+				TEIdle(d->te);
+			return false;
 		default:
 			return false;
 	}
@@ -1048,6 +1157,9 @@ static void disposeItems(Dialog* d)
 	free(d->items);
 	d->items = NULL;
 	d->count = 0;
+	if (d->te)
+		TEDispose(d->te);
+	d->te = NULL;
 	if (d->ownedItems)
 		DisposeHandle(d->ownedItems);
 	d->ownedItems = NULL;
@@ -1451,6 +1563,8 @@ void GetDialogItemText(Handle item, Str255 text)
 	if (!text)
 		return;
 	text[0] = 0;
+	if (it && d && d->te && d->teItem == (int) (it - d->items))
+		saveTE(d);
 	if (it && it->control)
 		GetControlTitle(it->control, text);
 	else if (item && *item)
@@ -1934,6 +2048,80 @@ OSStatus GetModalDialogEventMask(DialogRef inDialog, EventMask* outMask)
 		return paramErr;
 	*outMask = d->eventMask;
 	return noErr;
+}
+
+#pragma mark Edit text calls
+
+void SelectDialogItemText(DialogRef theDialog, DialogItemIndex strtItem, SInt16 selStart, SInt16 selEnd)
+{
+	Dialog* d = dialogOf(theDialog);
+	DialogItem* item = itemOf(d, strtItem);
+
+	if (!item || kindOf(item) != editText)
+		return;
+	ensureTE(d);
+	if (!d->te)
+		return;
+	setFocus(d, strtItem - 1);
+	loadTE(d, strtItem - 1);
+	TEActivate(d->te);
+	TESetSelect(selStart, selEnd, d->te);
+}
+
+TEHandle GetDialogTextEditHandle(DialogRef dialog)
+{
+	Dialog* d = dialogOf(dialog);
+
+	if (!d)
+		return NULL;
+	ensureTE(d);
+	return d->te;
+}
+
+void DialogCut(DialogRef theDialog)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (d && d->te && d->teItem >= 0)
+	{
+		TECut(d->te);
+		TEToScrap();
+		saveTE(d);
+	}
+}
+
+void DialogCopy(DialogRef theDialog)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (d && d->te && d->teItem >= 0)
+	{
+		TECopy(d->te);
+		TEToScrap();
+	}
+}
+
+void DialogPaste(DialogRef theDialog)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (d && d->te && d->teItem >= 0)
+	{
+		TEFromScrap();
+		TEPaste(d->te);
+		saveTE(d);
+	}
+}
+
+void DialogDelete(DialogRef theDialog)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (d && d->te && d->teItem >= 0)
+	{
+		TEDelete(d->te);
+		saveTE(d);
+	}
 }
 
 #pragma mark Standard alerts

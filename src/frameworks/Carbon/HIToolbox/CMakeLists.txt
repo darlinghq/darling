@@ -39,6 +39,7 @@ add_framework(HIToolbox
 		src/IBCarbonWindows.c
 		src/Controls.c
 		src/Dialogs.c
+		src/TextEdit.c
 		src/Menus.c
 		src/MenusClassic.c
 		src/MenuTracking.m
