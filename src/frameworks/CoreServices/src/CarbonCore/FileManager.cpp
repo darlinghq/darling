@@ -49,15 +49,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <errno.h>
 #include <darling/emulation/linux_premigration/ext/file_handle.h>
 
+#include "FileManagerInternal.h"
+
 #define STUB() printf("STUB %s\n", __PRETTY_FUNCTION__);
 
 // Is the current user member of the specified group?
 static bool hasgid(gid_t gid);
 
-#if !__LP64__
-// Fills in the FSSpec of an item (the volume, the directory that holds it and its name)
-static OSErr fsSpecForPath(const std::string& path, FSSpec* spec);
-#endif
 
 OSStatus FSPathMakeRef(const uint8_t* path, FSRef* fsref, Boolean* isDirectory)
 {
@@ -185,10 +183,8 @@ OSStatus FSRefMakePath(const FSRef* fsref, uint8_t* path, uint32_t maxSize)
 	return noErr;
 }
 
-// Darling presents the root file system as the one volume. It carries the reference number the
-// startup volume has on macOS and the volume name below.
-static const FSVolumeRefNum kBootVolumeRefNum = -100;
-static const char kBootVolumeName[] = "Macintosh HD";
+// Darling presents the root file system as the one volume (see FileManagerInternal.h for its reference
+// number and name).
 
 // Node IDs of directories handed out by FSGetCatalogInfo, so that a directory ID can be turned
 // back into a path (PBMakeFSRefSync). Only directories this process has looked at can be found.
@@ -197,7 +193,7 @@ static std::mutex g_dirNodeIDsLock;
 
 // The root directory has node ID fsRtDirID and parent ID fsRtParID; other items use their inode
 // number, the closest thing to a catalog node ID.
-static void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID)
+void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID)
 {
 	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
 
@@ -230,7 +226,7 @@ static void nodeIDsForPath(const std::string& path, const struct stat& st, uint3
 		*parentID = 0;
 }
 
-static bool dirNodeIDToPath(uint32_t nodeID, std::string& path)
+bool dirNodeIDToPath(uint32_t nodeID, std::string& path)
 {
 	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
 	auto it = g_dirNodeIDs.find(nodeID);
@@ -436,7 +432,7 @@ static std::string extractXDGValue(const char* home, const std::string& line)
 	return std::string();
 }
 
-static OSErr fsSpecError(int err)
+OSErr fsSpecError(int err)
 {
 	switch (err)
 	{
@@ -566,12 +562,6 @@ OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 	return noErr;
 }
 
-OSErr PBGetCatalogInfoSync(FSRefParam *paramBlock)
-{
-	STUB();
-	return unimpErr;
-}
-
 OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 {
 	std::string path;
@@ -591,6 +581,9 @@ OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 struct OpenFork
 {
 	int fd = -1;
+	std::string path;
+	bool resourceFork = false;
+	SInt8 permissions = 0;
 	std::vector<uint8_t> data;
 	SInt64 position = 0; // current mark of an in-memory (resource) fork; a data fork uses the fd offset
 };
@@ -614,6 +607,10 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 		return paramErr;
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
+
+	fork.path = path;
+	fork.resourceFork = forkNameLength != 0;
+	fork.permissions = permissions;
 
 	if (forkNameLength == 0)
 	{
@@ -712,34 +709,97 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 
 OSErr PBOpenForkSync(FSForkIOParam *paramBlock)
 {
-	STUB();
-	return unimpErr;
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSOpenFork(paramBlock->ref, paramBlock->forkNameLength, paramBlock->forkName, paramBlock->permissions, &paramBlock->forkRefNum);
 }
 
 OSErr PBReadForkSync(FSForkIOParam *paramBlock)
 {
-	STUB();
-	return unimpErr;
+	ByteCount actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSReadFork(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset, paramBlock->requestCount, paramBlock->buffer, &actual);
+	paramBlock->actualCount = actual;
+	return paramBlock->ioResult = err;
 }
 
 OSErr PBWriteForkSync(FSForkIOParam *paramBlock)
 {
-	STUB();
-	return unimpErr;
+	ByteCount actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSWriteFork(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset, paramBlock->requestCount, paramBlock->buffer, &actual);
+	paramBlock->actualCount = actual;
+	return paramBlock->ioResult = err;
 }
 
 OSErr PBIterateForksSync(FSForkIOParam *paramBlock)
 {
-	STUB();
-	return unimpErr;
+	SInt64 size = 0;
+	UInt64 physicalSize = 0;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSIterateForks(paramBlock->ref, &paramBlock->forkIterator, paramBlock->outForkName, &size, &physicalSize);
+	if (err == noErr)
+	{
+		paramBlock->positionOffset = size;
+		paramBlock->allocationAmount = physicalSize;
+	}
+	return paramBlock->ioResult = err;
 }
 
 OSErr PBCloseForkSync(FSForkIOParam *paramBlock)
 {
-	STUB();
-	return unimpErr;
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSCloseFork(paramBlock->forkRefNum);
 }
 
+OSErr PBGetCatalogInfoSync(FSRefParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSStatus err = FSGetCatalogInfo(paramBlock->ref, paramBlock->whichInfo, paramBlock->catInfo, paramBlock->outName, paramBlock->spec, paramBlock->parentRef);
+	return paramBlock->ioResult = (OSErr) err;
+}
+
+// What the other File Manager files may ask about an open fork
+bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(refNum);
+	if (it == g_openForks.end())
+		return false;
+	out->path = it->second.path;
+	out->resourceFork = it->second.resourceFork;
+	out->permissions = it->second.permissions;
+	out->position = it->second.fd == -1 ? it->second.position : (SInt64) ::lseek(it->second.fd, 0, SEEK_CUR);
+	if (it->second.fd == -1)
+		out->logicalSize = (SInt64) it->second.data.size();
+	else
+	{
+		struct stat st;
+		out->logicalSize = ::fstat(it->second.fd, &st) == 0 ? (SInt64) st.st_size : 0;
+	}
+	return true;
+}
+
+std::vector<FSIORefNum> openForkRefNums()
+{
+	std::vector<FSIORefNum> result;
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	for (auto& entry : g_openForks)
+		result.push_back(entry.first);
+	return result;
+}
+
+int openForkDescriptor(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(refNum);
+	return it == g_openForks.end() ? -1 : it->second.fd;
+}
 
 // ---- Fork position and reading --------------------------------------------------------------
 
@@ -1819,7 +1879,7 @@ extern "C" OSStatus FSMoveObjectToTrashSync(const FSRef* source, FSRef* target, 
 // FSSpec: the 32-bit File Manager's name for an item, the volume, the ID of the parent directory
 // and the name of the item. The name is the item's name in the file system, not an HFS name.
 
-static std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
+std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 {
 	std::string path;
 
@@ -1839,14 +1899,14 @@ static std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 	return path;
 }
 
-static bool fsSpecIsRootName(ConstStr255Param name)
+bool fsSpecIsRootName(ConstStr255Param name)
 {
 	const size_t length = strlen(kBootVolumeName);
 	return name[0] == length && memcmp(name + 1, kBootVolumeName, length) == 0;
 }
 
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
-static void fillRootFSSpec(FSSpec* spec)
+void fillRootFSSpec(FSSpec* spec)
 {
 	const size_t length = strlen(kBootVolumeName);
 
@@ -1857,7 +1917,7 @@ static void fillRootFSSpec(FSSpec* spec)
 	memcpy(spec->name + 1, kBootVolumeName, length);
 }
 
-static bool fsSpecPath(const FSSpec* spec, std::string& path)
+bool fsSpecPath(const FSSpec* spec, std::string& path)
 {
 	bool ok;
 
@@ -1878,7 +1938,7 @@ static bool fsSpecPath(const FSSpec* spec, std::string& path)
 	return true;
 }
 
-static OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
+OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
 {
 	size_t slash = path.find_last_of('/');
 	std::string parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
@@ -1914,6 +1974,22 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	if (!spec)
 		return paramErr;
 	memset(spec, 0, sizeof(*spec));
+	// A name with colons is an HFS path, which starts with the volume's name or with a colon
+	unsigned char converted[256];
+	if (fileName && nameLength > 0 && fileName[1] != '/' && memchr(fileName + 1, ':', nameLength) && dirID != fsRtParID)
+	{
+		std::string resolved;
+		OSErr hfsErr = hfsPath(vRefNum, dirID, fileName, resolved);
+		if (hfsErr != noErr)
+			return hfsErr;
+		if (resolved.size() > 255)
+			return bdNamErr;
+		converted[0] = (unsigned char) resolved.size();
+		memcpy(converted + 1, resolved.data(), resolved.size());
+		fileName = converted;
+		nameLength = converted[0];
+		dirID = fsRtDirID;
+	}
 	if (dirID == fsRtParID)
 	{
 		// The parent of the root directory is no directory: the only item it holds, by the volume's
@@ -1998,6 +2074,9 @@ OSErr FSpDelete(const FSSpec* spec)
 			return errno == ENOTEMPTY ? fBsyErr : fsSpecError(errno);
 		return noErr;
 	}
+	// A locked file (no write permission bit at all) cannot be deleted
+	if ((st.st_mode & 0222) == 0)
+		return fLckdErr;
 	return ::unlink(path.c_str()) == 0 ? noErr : fsSpecError(errno);
 }
 

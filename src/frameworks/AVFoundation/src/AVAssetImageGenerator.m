@@ -20,6 +20,9 @@
 #import <AVFoundation/AVAssetImageGenerator.h>
 #import <AVFoundation/AVURLAsset.h>
 #import <AVFoundation/AVAssetTrack.h>
+#import <AVFoundation/AVComposition.h>
+#import <AVFoundation/AVCompositionTrack.h>
+#import <AVFoundation/AVCompositionTrackSegment.h>
 #import <AVFoundation/AVTime.h>
 #import <CoreVideo/CoreVideo.h>
 #import <VideoToolbox/VideoToolbox.h>
@@ -31,8 +34,8 @@
 
 // A still image is made from the packets of the media's first video track (the same demuxer packets AVAssetReader
 // reads), decoded by a VideoToolbox session like AVAssetReaderTrackOutput's: from the keyframe at or before the
-// requested time up to the chosen frame. AVAssetReader itself is not used because it reads from the start and has
-// no seek.
+// requested time up to the chosen frame. The asset is a local file, or a composition whose first video track is one
+// piece of a local file. AVAssetReader itself is not used because it reads from the start and has no seek.
 
 static const NSInteger AVAIGErrorUnknown = -11800;
 static const NSInteger AVAIGErrorNoImageAtTime = -11832;
@@ -146,6 +149,19 @@ static BOOL withinTolerance(CMTime distance, CMTime tolerance)
 
 #pragma mark - One image
 
+// Where the frames of the first video track come from in the file: the time added to the file's times to give the
+// asset's times, and the part of the file the track shows (invalid: all of it, as for a file asset).
+typedef struct {
+	CMTime shift;
+	CMTimeRange range;
+} AVAIGSource;
+
+static BOOL inSource(AVAIGSource source, CMTime pts)
+{
+	return !CMTIME_IS_VALID(source.range.start) ||
+		(CMTimeCompare(pts, source.range.start) >= 0 && CMTimeCompare(pts, CMTimeRangeGetEnd(source.range)) < 0);
+}
+
 // What a request needs, read once so that a property that changes meanwhile does not mix.
 typedef struct {
 	BOOL transform;
@@ -244,24 +260,63 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	return result;
 }
 
+// QUIRK: a composition shows black where its video track shows nothing (before and after the piece of the file, in a
+// gap), and answers every time with an image. Not documented. Evidence: black-box observation on macOS 26.7.3 and
+// 27.0.1 (tier 2), a composition of one piece of a file at times before the piece, in the gap and far past its end:
+// an opaque black image of the track's size and no error. Test: the black-image cases of
+// tests/src/avfoundation_asset_image_generator.m.
+static CGImageRef createBlackImage(const AVPETrackInfo *info, AVAIGSettings settings, CGAffineTransform transform)
+{
+	CVPixelBufferRef black = NULL;
+	NSDictionary *attributes = @{ (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) };
+	if (CVPixelBufferCreate(kCFAllocatorDefault, MAX(1, info->width), MAX(1, info->height), kCVPixelFormatType_32BGRA,
+		(CFDictionaryRef)attributes, &black) != kCVReturnSuccess)
+		return NULL;
+	CVPixelBufferLockBaseAddress(black, 0);
+	uint8_t *base = CVPixelBufferGetBaseAddress(black);
+	const size_t stride = CVPixelBufferGetBytesPerRow(black);
+	for (size_t y = 0; y < CVPixelBufferGetHeight(black); y++)
+		for (size_t x = 0; x < CVPixelBufferGetWidth(black); x++) {
+			uint8_t *pixel = base + y * stride + x * 4;
+			pixel[0] = pixel[1] = pixel[2] = 0;
+			pixel[3] = 255;
+		}
+	CVPixelBufferUnlockBaseAddress(black, 0);
+	CGImageRef image = createImage(black, settings.transform ? transform : CGAffineTransformIdentity, settings.maximumSize);
+	CVPixelBufferRelease(black);
+	return image;
+}
+
 // One image from an open media. `track` is the video track's index in the media. The packets of the request are
 // autoreleased, so the request has a pool of its own: a batch must not keep them all until its end.
 - (CGImageRef)_createImageAtTime:(CMTime)requested settings:(AVAIGSettings)settings media:(AVPEMedia *)media track:(int)track
-	transform:(CGAffineTransform)transform actualTime:(CMTime *)actualTime error:(NSError **)outError
+	transform:(CGAffineTransform)transform source:(AVAIGSource)source actualTime:(CMTime *)actualTime error:(NSError **)outError
 {
 	NSError *error = nil;
 	CGImageRef image;
 	@autoreleasepool {
 		image = [self _generateImageAtTime:requested settings:settings media:media track:track transform:transform
-			actualTime:actualTime error:&error];
+			source:source actualTime:actualTime error:&error];
 		[error retain];
 	}
 	*outError = [error autorelease];
 	return image;
 }
 
+- (CGImageRef)_blackImageForInfo:(const AVPETrackInfo *)info settings:(AVAIGSettings)settings transform:(CGAffineTransform)transform
+	shown:(CMTime)shown actualTime:(CMTime *)actualTime error:(NSError **)outError
+{
+	CGImageRef image = createBlackImage(info, settings, transform);
+	if (image == NULL) {
+		*outError = makeError(AVAIGErrorUnknown, @"The image could not be made");
+		return NULL;
+	}
+	*actualTime = shown;
+	return image;
+}
+
 - (CGImageRef)_generateImageAtTime:(CMTime)requested settings:(AVAIGSettings)settings media:(AVPEMedia *)media track:(int)track
-	transform:(CGAffineTransform)transform actualTime:(CMTime *)actualTime error:(NSError **)outError
+	transform:(CGAffineTransform)transform source:(AVAIGSource)source actualTime:(CMTime *)actualTime error:(NSError **)outError
 {
 	*actualTime = kCMTimeInvalid;
 	if (!CMTIME_IS_NUMERIC(requested)) {
@@ -274,6 +329,18 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	if (CMTimeCompare(requested, kCMTimeZero) < 0)
 		requested = kCMTimeZero;
 	const AVPETrackInfo *info = AVPEMediaTrack(media, track);
+	// A composition answers with the image of the requested time itself: the actual time is the requested one, the
+	// tolerances do not pick another frame, and where the track shows nothing the image is black (see
+	// createBlackImage). From here on the times are the file's.
+	const BOOL composition = CMTIME_IS_VALID(source.range.start);
+	const CMTime shown = requested;
+	if (composition) {
+		requested = CMTimeSubtract(requested, source.shift);
+		settings.before = kCMTimeZero;
+		settings.after = kCMTimeZero;
+		if (CMTimeCompare(requested, source.range.start) < 0 || CMTimeCompare(requested, CMTimeRangeGetEnd(source.range)) > 0)
+			return [self _blackImageForInfo:info settings:settings transform:transform shown:shown actualTime:actualTime error:outError];
+	}
 	double seconds = CMTimeGetSeconds(requested);
 	if (seconds > 1e12) { // far past any media, and too large for microseconds
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
@@ -319,25 +386,29 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		[packets addObject:held];
 	}
 	if ([packets count] == 0) {
+		if (composition)
+			return [self _blackImageForInfo:info settings:settings transform:transform shown:shown actualTime:actualTime error:outError];
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
 		return NULL;
 	}
 
 	// The candidates: the keyframe before (index 0 when it is at or before the time), the keyframe after, and the
 	// frame shown at the time, the latest one presented at or before it.
-	BOOL haveBefore = ka != 0;
-	CMTime beforeTime = haveBefore ? CMTimeMake(((AVAIGPacket *)packets[0])->packet.pts, ((AVAIGPacket *)packets[0])->packet.timeScale) : kCMTimeInvalid;
+	CMTime beforeTime = ka != 0 ? CMTimeMake(((AVAIGPacket *)packets[0])->packet.pts, ((AVAIGPacket *)packets[0])->packet.timeScale) : kCMTimeInvalid;
+	BOOL haveBefore = ka != 0 && inSource(source, beforeTime);
 	BOOL haveExact = NO;
 	CMTime exactTime = kCMTimeInvalid, lastEnd = kCMTimeInvalid;
 	for (AVAIGPacket *held in packets) {
 		CMTime pts = CMTimeMake(held->packet.pts, held->packet.timeScale);
-		if (CMTimeCompare(pts, requested) <= 0 && (!haveExact || CMTimeCompare(pts, exactTime) > 0)) {
+		if (CMTimeCompare(pts, requested) <= 0 && inSource(source, pts) && (!haveExact || CMTimeCompare(pts, exactTime) > 0)) {
 			haveExact = YES;
 			exactTime = pts;
 		}
 		CMTime duration = held->packet.duration > 0 ? CMTimeMake(held->packet.duration, held->packet.timeScale)
 			: (info->frameRate > 0 ? CMTimeMakeWithSeconds(1.0 / info->frameRate, 90000) : kCMTimeZero);
 		CMTime end = CMTimeAdd(pts, duration);
+		if (CMTIME_IS_VALID(source.range.start) && CMTimeCompare(end, CMTimeRangeGetEnd(source.range)) > 0)
+			end = CMTimeRangeGetEnd(source.range);
 		if (!CMTIME_IS_VALID(lastEnd) || CMTimeCompare(end, lastEnd) > 0)
 			lastEnd = end;
 	}
@@ -346,10 +417,10 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	// gets the last frame. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), a 2 s movie
 	// at 2.0 s and 2.5 s with zero and with infinite tolerances. Test: the past-the-end cases of
 	// tests/src/avfoundation_asset_image_generator.m.
-	BOOL pastEnd = ka < 0 && CMTimeCompare(requested, lastEnd) > 0;
+	BOOL pastEnd = (ka < 0 || !inSource(source, kaTime)) && CMTimeCompare(requested, lastEnd) > 0;
 
 	BOOL canBefore = haveBefore && withinTolerance(CMTimeSubtract(requested, beforeTime), settings.before);
-	BOOL canAfter = ka >= 0 && withinTolerance(CMTimeSubtract(kaTime, requested), settings.after);
+	BOOL canAfter = ka >= 0 && inSource(source, kaTime) && withinTolerance(CMTimeSubtract(kaTime, requested), settings.after);
 	CMTime target;
 	NSUInteger first = 0;
 	if (canBefore || canAfter) {
@@ -360,6 +431,8 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	} else if (haveExact && !pastEnd) {
 		target = exactTime;
 	} else {
+		if (composition)
+			return [self _blackImageForInfo:info settings:settings transform:transform shown:shown actualTime:actualTime error:outError];
 		*outError = makeError(AVAIGErrorNoImageAtTime, @"There is no image at the requested time");
 		return NULL;
 	}
@@ -381,22 +454,68 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		*outError = makeError(AVAIGErrorUnknown, @"The image could not be made");
 		return NULL;
 	}
-	*actualTime = target;
+	*actualTime = composition ? shown : target;
 	return image;
 }
 
-// Opens the media and finds the video track; returns NO with the error set.
-- (BOOL)_open:(AVPEMedia **)outMedia track:(int *)outTrack transform:(CGAffineTransform *)transform error:(NSError **)outError
+// The local file that the first video track shows, its track in the file and where its frames show in the asset. A
+// file asset shows all of its track. A composition shows one non-empty piece of one file, at the speed of the file.
+// Returns NO with the error set for anything else.
+- (BOOL)_resolveFile:(NSURL **)outURL fileTrackID:(CMPersistentTrackID *)outTrackID videoTrack:(AVAssetTrack *)videoTrack
+	source:(AVAIGSource *)source error:(NSError **)outError
 {
-	if (![STATE(self)->_asset isKindOfClass:[AVURLAsset class]] || ![[(AVURLAsset *)STATE(self)->_asset URL] isFileURL]) {
-		*outError = makeError(AVAIGErrorOperationNotSupported, @"AVAssetImageGenerator reads local files only");
+	AVAsset *asset = STATE(self)->_asset;
+	*source = (AVAIGSource){ kCMTimeZero, kCMTimeRangeInvalid };
+	if ([asset isKindOfClass:[AVURLAsset class]]) {
+		*outURL = [(AVURLAsset *)asset URL];
+		*outTrackID = [videoTrack trackID];
+		return YES;
+	}
+	AVCompositionTrackSegment *piece = nil;
+	for (AVCompositionTrackSegment *segment in [(AVCompositionTrack *)videoTrack segments]) {
+		if ([segment isEmpty])
+			continue;
+		if (piece != nil) {
+			*outError = makeError(AVAIGErrorOperationNotSupported, @"AVAssetImageGenerator reads one piece of a file from a composition only");
+			return NO;
+		}
+		piece = segment;
+	}
+	if (piece == nil) {
+		*outError = makeError(AVAIGErrorNoImageAtTime, @"The asset has no video");
 		return NO;
 	}
-	AVAssetTrack *videoTrack = [[STATE(self)->_asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-	AVPEMedia *media = videoTrack ? AVPEMediaOpen([[[(AVURLAsset *)STATE(self)->_asset URL] path] fileSystemRepresentation]) : NULL;
+	CMTimeMapping mapping = [piece timeMapping];
+	if (![[piece sourceURL] isFileURL] ||
+		fabs(CMTimeGetSeconds(mapping.target.duration) - CMTimeGetSeconds(mapping.source.duration)) > 1e-3) {
+		*outError = makeError(AVAIGErrorOperationNotSupported, @"AVAssetImageGenerator reads local files, at their own speed, only");
+		return NO;
+	}
+	*outURL = [piece sourceURL];
+	*outTrackID = [piece sourceTrackID];
+	*source = (AVAIGSource){ CMTimeSubtract(mapping.target.start, mapping.source.start), mapping.source };
+	return YES;
+}
+
+// Opens the media and finds the video track; returns NO with the error set.
+- (BOOL)_open:(AVPEMedia **)outMedia track:(int *)outTrack transform:(CGAffineTransform *)transform source:(AVAIGSource *)source
+	error:(NSError **)outError
+{
+	AVAsset *asset = STATE(self)->_asset;
+	if (![asset isKindOfClass:[AVComposition class]] &&
+		(![asset isKindOfClass:[AVURLAsset class]] || ![[(AVURLAsset *)asset URL] isFileURL])) {
+		*outError = makeError(AVAIGErrorOperationNotSupported, @"AVAssetImageGenerator reads local files and compositions of them only");
+		return NO;
+	}
+	AVAssetTrack *videoTrack = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+	NSURL *url = nil;
+	CMPersistentTrackID fileTrackID = kCMPersistentTrackID_Invalid;
+	if (videoTrack != nil && ![self _resolveFile:&url fileTrackID:&fileTrackID videoTrack:videoTrack source:source error:outError])
+		return NO;
+	AVPEMedia *media = videoTrack ? AVPEMediaOpen([[url path] fileSystemRepresentation]) : NULL;
 	int index = -1;
 	for (int i = 0; media != NULL && i < AVPEMediaTrackCount(media); i++)
-		if (AVPEMediaTrack(media, i)->trackID == [videoTrack trackID])
+		if (AVPEMediaTrack(media, i)->trackID == fileTrackID)
 			index = i;
 	if (index < 0 || !AVPEMediaTrack(media, index)->decodable) {
 		if (media != NULL)
@@ -424,10 +543,11 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 	AVPEMedia *media = NULL;
 	int track = 0;
 	CGAffineTransform transform;
-	if (![self _open:&media track:&track transform:&transform error:outError])
+	AVAIGSource source;
+	if (![self _open:&media track:&track transform:&transform source:&source error:outError])
 		return NULL;
 	CGImageRef image = [self _createImageAtTime:requestedTime settings:[self _settings] media:media track:track
-		transform:transform actualTime:actualTime error:outError];
+		transform:transform source:source actualTime:actualTime error:outError];
 	AVPEMediaClose(media);
 	return image;
 }
@@ -443,8 +563,9 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 		AVPEMedia *media = NULL;
 		int track = 0;
 		CGAffineTransform transform = CGAffineTransformIdentity;
+		AVAIGSource source;
 		NSError *openError = nil;
-		BOOL opened = [self _open:&media track:&track transform:&transform error:&openError];
+		BOOL opened = [self _open:&media track:&track transform:&transform source:&source error:&openError];
 		for (NSValue *value in times) {
 			CMTime requested = [value CMTimeValue];
 			if (OSAtomicAdd32Barrier(0, &STATE(self)->_generation) != generation) {
@@ -454,7 +575,7 @@ static CGImageRef createImage(CVPixelBufferRef frame, CGAffineTransform transfor
 			CMTime actual = kCMTimeInvalid;
 			NSError *error = openError;
 			CGImageRef image = opened ? [self _createImageAtTime:requested settings:[self _settings] media:media track:track
-				transform:transform actualTime:&actual error:&error] : NULL;
+				transform:transform source:source actualTime:&actual error:&error] : NULL;
 			handler(requested, image, actual, image ? AVAssetImageGeneratorSucceeded : AVAssetImageGeneratorFailed, image ? nil : error);
 			CGImageRelease(image);
 		}

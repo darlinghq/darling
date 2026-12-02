@@ -43,6 +43,9 @@ typedef struct SCNVector4 {
     CGFloat x, y, z, w;
 } SCNVector4;
 
+// https://developer.apple.com/documentation/scenekit/scnquaternion
+typedef SCNVector4 SCNQuaternion;
+
 extern const SCNMatrix4 SCNMatrix4Identity;
 extern const SCNVector3 SCNVector3Zero;
 extern const SCNVector4 SCNVector4Zero;

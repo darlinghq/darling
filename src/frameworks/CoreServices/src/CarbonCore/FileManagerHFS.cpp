@@ -1,0 +1,2219 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The HFS side of the File Manager: the parameter block calls and the calls with volume, directory ID and
+// name arguments, and the FSRef calls that go with them. They sit on the FSRef, fork and FSSpec code of
+// FileManager.cpp; an item is found by turning (volume, directory ID, name) into its path.
+// Reference: Inside Macintosh: Files, and Files.h.
+
+#include <CarbonCore/Files.h>
+#include <CarbonCore/Aliases.h>
+#include <CarbonCore/MacErrors.h>
+#include <CarbonCore/DateTimeUtils.h>
+#include <CarbonCore/Resources.h>
+#include "FileManagerInternal.h"
+#include <CoreServices/FileManager.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <algorithm>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+#include <pwd.h>
+#include <grp.h>
+
+static const char kFinderInfoName[] = "com.apple.FinderInfo";
+static const char kResourceForkName[] = "com.apple.ResourceFork";
+static const unsigned char kEmptyName[1] = { 0 };
+
+// ---- Finding items ---------------------------------------------------------------------------------
+
+static std::mutex g_hfsLock;
+static std::string g_defaultDirectoryPath;                   // set by HSetVol; the working directory until then
+static std::map<uint32_t, std::string> g_fileIDs;           // file IDs handed out, to find the files again
+
+static std::string defaultDirectory()
+{
+	std::lock_guard<std::mutex> lock(g_hfsLock);
+	if (!g_defaultDirectoryPath.empty())
+		return g_defaultDirectoryPath;
+	char cwd[PATH_MAX];
+	return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string("/");
+}
+
+static std::string pascalToString(ConstStr255Param name)
+{
+	return name ? std::string((const char*) name + 1, name[0]) : std::string();
+}
+
+static bool stringToPascal(const std::string& s, StringPtr out)
+{
+	if (s.size() > 255)
+		return false;
+	out[0] = (unsigned char) s.size();
+	memcpy(out + 1, s.data(), s.size());
+	return true;
+}
+
+static std::string normalizePath(std::string path)
+{
+	while (path.size() > 1 && path.back() == '/')
+		path.pop_back();
+	return path.empty() ? std::string("/") : path;
+}
+
+// The directory a (volume, directory ID) pair names.
+static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
+{
+	if (dirID == 0)
+	{
+		path = defaultDirectory();
+		return noErr;
+	}
+	if (dirID == fsRtDirID)
+	{
+		path = "/";
+		return noErr;
+	}
+	// QUIRK: a directory ID that names no directory gives fnfErr (as FSMakeFSSpec does), not dirNFErr.
+	// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+	// vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (HSetVol, HGetFInfo, HDelete and HCreate with directory ID 0x7ffffff0)
+	if (!dirNodeIDToPath((uint32_t) dirID, path))
+		return fnfErr;
+	return noErr;
+}
+
+// The path of the item a (volume, directory ID, name) triple names. The name is a name in the directory,
+// a partial path (starting with a colon) or a full path (starting with the name of the volume), in which
+// the colon separates the names. A name starting with a slash is a path in the file system.
+OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
+{
+	std::string base;
+	std::string n = pascalToString(name);
+
+	if (dirID == fsRtParID)
+	{
+		// The only item in the parent of the root directory is the volume
+		if (n != kBootVolumeName)
+			return nsvErr;
+		out = "/";
+		return noErr;
+	}
+	OSErr err = baseDirectory(vRefNum, dirID, base);
+	if (n.empty())
+	{
+		if (err != noErr)
+			return err;
+		out = normalizePath(base);
+		return noErr;
+	}
+	if (n[0] == '/')
+	{
+		out = normalizePath(n);
+		return noErr;
+	}
+	if (n.find(':') == std::string::npos)
+	{
+		if (err != noErr)
+			return err;
+		out = normalizePath(base + "/" + n);
+		return noErr;
+	}
+
+	std::string current;
+	size_t pos = 0;
+	if (n[0] != ':')
+	{
+		// A full path: the volume comes first
+		size_t colon = n.find(':');
+		if (n.substr(0, colon) != kBootVolumeName)
+			return nsvErr;
+		current = "/";
+		pos = colon;
+	}
+	else
+	{
+		if (err != noErr)
+			return err;
+		current = base;
+	}
+	// pos is at a colon; the names after it are separated by colons, and a colon right after a colon goes up
+	while (pos < n.size())
+	{
+		pos++; // past the colon
+		size_t next = n.find(':', pos);
+		std::string component = n.substr(pos, next == std::string::npos ? std::string::npos : next - pos);
+		if (component.empty())
+		{
+			if (pos < n.size() || next != std::string::npos)
+			{
+				// "::" (parent directory)
+				size_t slash = current.find_last_of('/');
+				current = (slash == std::string::npos || slash == 0) ? std::string("/") : current.substr(0, slash);
+			}
+		}
+		else
+			current = normalizePath(current + "/" + component);
+		if (next == std::string::npos)
+			break;
+		pos = next;
+	}
+	out = normalizePath(current);
+	return noErr;
+}
+
+// QUIRK: the dates of a catalog information block are seconds since 1904 in local time (the zone's offset
+// included), like GetDateTime. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2,
+// time zone behind UTC), vd-upstream/mac-probes/rl1202-utc-probe.c.
+// Test: tests/src/file_manager_hfs.c (ioFlMdDat of a new file against GetDateTime)
+static uint32_t secondsFromUnix(time_t t)
+{
+	struct tm tmv;
+	long offset = localtime_r(&t, &tmv) ? tmv.tm_gmtoff : 0;
+	return (uint32_t) ((int64_t) t + UNIX_OFFSET + offset);
+}
+
+static time_t unixFromSeconds(uint32_t seconds)
+{
+	time_t guess = (time_t) ((int64_t) seconds - UNIX_OFFSET);
+	struct tm tmv;
+	long offset = localtime_r(&guess, &tmv) ? tmv.tm_gmtoff : 0;
+	return (time_t) (guess - offset);
+}
+
+static OSErr osErrFromErrno(int e)
+{
+	return fsSpecError(e);
+}
+
+// ---- Helpers of both interfaces ---------------------------------------------------------------
+
+// A file is locked when it has no write permission bit at all
+static bool isLocked(const struct stat& st)
+{
+	return (st.st_mode & 0222) == 0;
+}
+
+static OSErr removeItem(const std::string& path)
+{
+	struct stat st;
+	if (::lstat(path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	if (S_ISDIR(st.st_mode))
+	{
+		if (::rmdir(path.c_str()) != 0)
+			return errno == ENOTEMPTY ? (OSErr) fBsyErr : osErrFromErrno(errno);
+		return noErr;
+	}
+	if (isLocked(st))
+		return fLckdErr;
+	return ::unlink(path.c_str()) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+}
+
+// Moves the item to the directory and, when a new name is given, renames it
+static OSErr moveItem(const std::string& from, const std::string& destDir, const std::string& newName)
+{
+	struct stat st;
+	if (::stat(destDir.c_str(), &st) != 0)
+		return errno == ENOENT ? (OSErr) dirNFErr : osErrFromErrno(errno);
+	if (!S_ISDIR(st.st_mode))
+		return dirNFErr;
+	std::string leaf = newName.empty() ? from.substr(from.find_last_of('/') + 1) : newName;
+	std::string target = normalizePath(destDir + "/" + leaf);
+	// A directory cannot go into itself
+	if (target.compare(0, from.size() + 1, from + "/") == 0)
+		return badMovErr;
+	// QUIRK: moving an item into the directory it is in already succeeds and does nothing. Not documented.
+	// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (FSpCatMove into the same directory)
+	if (target == from)
+		return noErr;
+	if (::lstat(target.c_str(), &st) == 0)
+		return dupFNErr;
+	return ::rename(from.c_str(), target.c_str()) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+}
+
+// Copies the contents of one file over another: the data fork, and the resource fork and the Finder
+// information as the extended attributes that hold them
+static bool copyOverFile(const std::string& from, const std::string& to)
+{
+	int in = ::open(from.c_str(), O_RDONLY);
+	if (in < 0)
+		return false;
+	int out = ::open(to.c_str(), O_WRONLY | O_TRUNC);
+	if (out < 0)
+	{
+		::close(in);
+		return false;
+	}
+	char buffer[65536];
+	ssize_t n;
+	bool ok = true;
+	while ((n = ::read(in, buffer, sizeof(buffer))) > 0)
+		if (::write(out, buffer, n) != n)
+		{
+			ok = false;
+			break;
+		}
+	if (n < 0)
+		ok = false;
+	::close(in);
+	::close(out);
+	for (const char* attr : { kFinderInfoName, kResourceForkName })
+	{
+		ssize_t size = getxattr(from.c_str(), attr, nullptr, 0, 0, 0);
+		if (size >= 0)
+		{
+			std::vector<char> data(size);
+			if (size == 0 || getxattr(from.c_str(), attr, data.data(), size, 0, 0) == size)
+				setxattr(to.c_str(), attr, data.data(), size, 0, 0);
+		}
+		else
+			removexattr(to.c_str(), attr, 0);
+	}
+	return ok;
+}
+
+// Exchanges what two files hold. The two names stay where they are, with the same node (their FSRefs stay
+// valid) and trade their contents.
+static OSErr exchangeFiles(const std::string& a, const std::string& b)
+{
+	struct stat sa, sb;
+	if (::lstat(a.c_str(), &sa) != 0 || ::lstat(b.c_str(), &sb) != 0)
+		return fnfErr;
+	if (S_ISDIR(sa.st_mode) || S_ISDIR(sb.st_mode))
+		return notAFileErr;
+	if (sa.st_dev != sb.st_dev)
+		return diffVolErr;
+	std::string tmp = a + ".exchange." + std::to_string((long) getpid());
+	int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if (fd < 0)
+		return osErrFromErrno(errno);
+	::close(fd);
+	bool ok = copyOverFile(a, tmp) && copyOverFile(b, a) && copyOverFile(tmp, b);
+	int saved = errno;
+	::unlink(tmp.c_str());
+	return ok ? (OSErr) noErr : osErrFromErrno(saved ? saved : EIO);
+}
+
+#if !__LP64__
+
+// ---- Finder information and catalog information -------------------------------------------------
+
+static void readFinderInfo(const std::string& path, uint8_t raw[32])
+{
+	memset(raw, 0, 32);
+	getxattr(path.c_str(), kFinderInfoName, raw, 32, 0, 0);
+}
+
+static int16_t be16(const uint8_t* p) { return (int16_t) ((p[0] << 8) | p[1]); }
+static int32_t be32(const uint8_t* p) { return (int32_t) (((uint32_t) p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]); }
+static void putBe16(uint8_t* p, int v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
+static void putBe32(uint8_t* p, int32_t v) { putBe16(p, v >> 16); putBe16(p + 2, v); }
+
+static void decodeFInfo(const uint8_t* raw, FInfo* info)
+{
+	memset(info, 0, sizeof(*info));
+	info->fdType = be32(raw);
+	info->fdCreator = be32(raw + 4);
+	info->fdFlags = (UInt16) be16(raw + 8);
+	info->fdLocation.v = be16(raw + 10);
+	info->fdLocation.h = be16(raw + 12);
+	info->fdFldr = be16(raw + 14);
+}
+
+static void encodeFInfo(const FInfo* info, uint8_t* raw)
+{
+	putBe32(raw, info->fdType);
+	putBe32(raw + 4, info->fdCreator);
+	putBe16(raw + 8, info->fdFlags);
+	putBe16(raw + 10, info->fdLocation.v);
+	putBe16(raw + 12, info->fdLocation.h);
+	putBe16(raw + 14, info->fdFldr);
+}
+
+static void decodeDInfo(const uint8_t* raw, DInfo* info)
+{
+	memset(info, 0, sizeof(*info));
+	info->frRect.top = be16(raw);
+	info->frRect.left = be16(raw + 2);
+	info->frRect.bottom = be16(raw + 4);
+	info->frRect.right = be16(raw + 6);
+	info->frFlags = (UInt16) be16(raw + 8);
+	info->frLocation.v = be16(raw + 10);
+	info->frLocation.h = be16(raw + 12);
+	info->frView = be16(raw + 14);
+}
+
+static void encodeDInfo(const DInfo* info, uint8_t* raw)
+{
+	putBe16(raw, info->frRect.top);
+	putBe16(raw + 2, info->frRect.left);
+	putBe16(raw + 4, info->frRect.bottom);
+	putBe16(raw + 6, info->frRect.right);
+	putBe16(raw + 8, info->frFlags);
+	putBe16(raw + 10, info->frLocation.v);
+	putBe16(raw + 12, info->frLocation.h);
+	putBe16(raw + 14, info->frView);
+}
+
+static void decodeFXInfo(const uint8_t* raw, FXInfo* info)
+{
+	memset(info, 0, sizeof(*info));
+	info->fdIconID = be16(raw);
+	info->fdScript = (SInt8) raw[8];
+	info->fdXFlags = (SInt8) raw[9];
+	info->fdComment = be16(raw + 10);
+	info->fdPutAway = be32(raw + 12);
+}
+
+static void decodeDXInfo(const uint8_t* raw, DXInfo* info)
+{
+	memset(info, 0, sizeof(*info));
+	info->frScroll.v = be16(raw);
+	info->frScroll.h = be16(raw + 2);
+	info->frOpenChain = be32(raw + 4);
+	info->frScript = (SInt8) raw[8];
+	info->frXFlags = (SInt8) raw[9];
+	info->frComment = be16(raw + 10);
+	info->frPutAway = be32(raw + 12);
+}
+
+static SInt32 resourceForkSize(const std::string& path)
+{
+	ssize_t size = getxattr(path.c_str(), kResourceForkName, nullptr, 0, 0, 0);
+	return size < 0 ? 0 : (SInt32) size;
+}
+
+static std::vector<std::string> directoryEntries(const std::string& dir)
+{
+	std::vector<std::string> names;
+	DIR* d = opendir(dir.c_str());
+	if (!d)
+		return names;
+	while (struct dirent* e = readdir(d))
+	{
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		names.push_back(e->d_name);
+	}
+	closedir(d);
+	// QUIRK: the items of a directory are indexed in the order of their node IDs (inode numbers), not by
+	// name. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, one directory of
+	// two items on APFS), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (the two index calls return the two items in node ID order)
+	std::vector<std::pair<ino_t, std::string>> byNode;
+	for (const std::string& name : names)
+	{
+		struct stat st;
+		byNode.push_back({::lstat((dir + "/" + name).c_str(), &st) == 0 ? st.st_ino : 0, name});
+	}
+	std::sort(byNode.begin(), byNode.end());
+	names.clear();
+	for (auto& entry : byNode)
+		names.push_back(entry.second);
+	return names;
+}
+
+static void rememberFile(const std::string& path, const struct stat& st)
+{
+	if (S_ISDIR(st.st_mode))
+		return;
+	std::lock_guard<std::mutex> lock(g_hfsLock);
+	g_fileIDs[(uint32_t) st.st_ino] = path;
+}
+
+// Fills a catalog information parameter block with what is known of an item. The name goes to ioNamePtr when
+// that is not nil.
+static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
+{
+	struct stat st;
+	uint8_t finder[32];
+
+	if (::lstat(path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	readFinderInfo(path, finder);
+
+	uint32_t nodeID, parentID;
+	nodeIDsForPath(path, st, &nodeID, &parentID);
+	rememberFile(path, st);
+
+	size_t slash = path.find_last_of('/');
+	std::string leaf = path == "/" ? std::string(kBootVolumeName) : path.substr(slash + 1);
+	if (pb->hFileInfo.ioNamePtr && !stringToPascal(leaf, pb->hFileInfo.ioNamePtr))
+		return bdNamErr;
+	pb->hFileInfo.ioVRefNum = kBootVolumeRefNum;
+
+	const uint32_t created = secondsFromUnix(st.st_ctime);
+	const uint32_t modified = secondsFromUnix(st.st_mtime);
+	if (S_ISDIR(st.st_mode))
+	{
+		DirInfo* d = &pb->dirInfo;
+		d->ioFlAttrib = 0x10;
+		d->ioACUser = 0;
+		decodeDInfo(finder, &d->ioDrUsrWds);
+		d->ioDrDirID = (SInt32) nodeID;
+		d->ioDrNmFls = (UInt16) std::min<size_t>(directoryEntries(path).size(), 0xFFFF);
+		d->ioDrCrDat = created;
+		d->ioDrMdDat = modified;
+		d->ioDrBkDat = 0;
+		decodeDXInfo(finder + 16, &d->ioDrFndrInfo);
+		d->ioDrParID = (SInt32) parentID;
+	}
+	else
+	{
+		HFileInfo* f = &pb->hFileInfo;
+		f->ioFlAttrib = isLocked(st) ? 0x01 : 0x00;
+		f->ioACUser = 0;
+		decodeFInfo(finder, &f->ioFlFndrInfo);
+		f->ioDirID = (SInt32) nodeID;
+		f->ioFlStBlk = 0;
+		f->ioFlLgLen = (SInt32) st.st_size;
+		f->ioFlPyLen = (SInt32) (st.st_blocks * 512);
+		f->ioFlRStBlk = 0;
+		f->ioFlRLgLen = resourceForkSize(path);
+		f->ioFlRPyLen = (f->ioFlRLgLen + 4095) & ~4095;
+		f->ioFlCrDat = created;
+		f->ioFlMdDat = modified;
+		f->ioFlBkDat = 0;
+		decodeFXInfo(finder + 16, &f->ioFlXFndrInfo);
+		f->ioFlParID = (SInt32) parentID;
+		f->ioFlClpSiz = 0;
+	}
+	return noErr;
+}
+
+// The item a catalog information block asks about: by name (index 0), by index in the directory (index > 0) or,
+// with a negative index, the directory itself that the directory ID names.
+static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
+{
+	const SInt16 index = pb->hFileInfo.ioFDirIndex;
+	const SInt32 dirID = pb->hFileInfo.ioDirID; // the same place in a directory block
+	const SInt16 vRef = pb->hFileInfo.ioVRefNum;
+
+	if (index > 0)
+	{
+		// The name is not an input then: the directory is the one the ID names
+		std::string dir;
+		OSErr err = hfsPath(vRef, dirID, nullptr, dir);
+		if (err != noErr)
+			return err;
+		struct stat st;
+		if (::stat(dir.c_str(), &st) != 0)
+			return osErrFromErrno(errno);
+		if (!S_ISDIR(st.st_mode))
+			return dirNFErr;
+		std::vector<std::string> names = directoryEntries(dir);
+		if ((size_t) index > names.size())
+			return fnfErr;
+		path = normalizePath(dir + "/" + names[index - 1]);
+		return noErr;
+	}
+	if (index < 0)
+		return hfsPath(vRef, dirID, nullptr, path);
+	return hfsPath(vRef, dirID, pb->hFileInfo.ioNamePtr, path);
+}
+
+OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
+{
+	std::string path;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = catInfoPath(paramBlock, path);
+	if (err == noErr)
+		err = fillCatInfo(path, paramBlock);
+	return paramBlock->hFileInfo.ioResult = err;
+}
+
+static OSErr applyDates(const std::string& path, uint32_t modified)
+{
+	struct timeval tv[2];
+	struct stat st;
+	if (::stat(path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	tv[0].tv_sec = st.st_atime;
+	tv[0].tv_usec = 0;
+	tv[1].tv_sec = unixFromSeconds(modified);
+	tv[1].tv_usec = 0;
+	return ::utimes(path.c_str(), tv) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+}
+
+static OSErr writeFinderInfo(const std::string& path, const uint8_t raw[32])
+{
+	return ::setxattr(path.c_str(), kFinderInfoName, raw, 32, 0, 0) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+}
+
+// The attributes an application can change through the catalog information block: the Finder information, the
+// lock bit and the modification date
+OSErr PBSetCatInfoSync(CInfoPBPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	uint8_t raw[32];
+
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = catInfoPath(paramBlock, path);
+	if (err == noErr && ::lstat(path.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err != noErr)
+		return paramBlock->hFileInfo.ioResult = err;
+
+	readFinderInfo(path, raw);
+	if (S_ISDIR(st.st_mode))
+	{
+		encodeDInfo(&paramBlock->dirInfo.ioDrUsrWds, raw);
+		err = writeFinderInfo(path, raw);
+		if (err == noErr)
+			err = applyDates(path, paramBlock->dirInfo.ioDrMdDat);
+	}
+	else
+	{
+		encodeFInfo(&paramBlock->hFileInfo.ioFlFndrInfo, raw);
+		err = writeFinderInfo(path, raw);
+		if (err == noErr && paramBlock->hFileInfo.ioFlMdDat)
+			err = applyDates(path, paramBlock->hFileInfo.ioFlMdDat);
+		if (err == noErr)
+		{
+			bool lock = (paramBlock->hFileInfo.ioFlAttrib & 0x01) != 0;
+			if (lock != isLocked(st))
+				err = ::chmod(path.c_str(), lock ? (st.st_mode & ~0222) : (st.st_mode | 0200)) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+		}
+	}
+	return paramBlock->hFileInfo.ioResult = err;
+}
+
+// ---- Files and directories ----------------------------------------------------------------------
+
+static OSErr openPathFork(const std::string& path, bool resourceFork, SInt8 permission, FSIORefNum* refNum)
+{
+	FSRef ref;
+	HFSUniStr255 forkName;
+
+	if (!refNum)
+		return paramErr;
+	*refNum = 0;
+	OSStatus status = FSPathMakeRef((const uint8_t*) path.c_str(), &ref, nullptr);
+	if (status != noErr)
+		return fnfErr;
+	if (resourceFork)
+	{
+		FSGetResourceForkName(&forkName);
+		permission = fsRdPerm; // the resource fork is held in memory and cannot be written back
+	}
+	else
+		forkName.length = 0;
+	if (permission == fsRdWrShPerm)
+		permission = fsRdWrPerm;
+	if (permission == fsCurPerm)
+	{
+		OSErr err = FSOpenFork(&ref, forkName.length, forkName.unicode, fsRdWrPerm, refNum);
+		return err == noErr ? err : FSOpenFork(&ref, forkName.length, forkName.unicode, fsRdPerm, refNum);
+	}
+	return FSOpenFork(&ref, forkName.length, forkName.unicode, permission, refNum);
+}
+
+static OSErr hfsOpen(HParmBlkPtr pb, bool resourceFork, bool useDirID, bool deny)
+{
+	std::string path;
+	SInt32 dirID = useDirID ? pb->fileParam.ioDirID : 0;
+	OSErr err = hfsPath(pb->ioParam.ioVRefNum, dirID, pb->ioParam.ioNamePtr, path);
+	// The deny modes (0x10 and 0x20 of the access mode) are not enforced against other openers
+	SInt8 permission = deny ? (SInt8) (pb->accessParam.ioDenyModes & 7) : pb->ioParam.ioPermssn;
+	if (err == noErr)
+		err = openPathFork(path, resourceFork, permission, &pb->ioParam.ioRefNum);
+	return pb->ioParam.ioResult = err;
+}
+
+OSErr PBHOpenSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, false, true, false) : (OSErr) paramErr; }
+OSErr PBHOpenDFSync(HParmBlkPtr paramBlock) { return PBHOpenSync(paramBlock); }
+OSErr PBHOpenRFSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, true, true, false) : (OSErr) paramErr; }
+OSErr PBHOpenDenySync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, false, true, true) : (OSErr) paramErr; }
+OSErr PBHOpenRFDenySync(HParmBlkPtr paramBlock) { return paramBlock ? hfsOpen(paramBlock, true, true, true) : (OSErr) paramErr; }
+
+static OSErr hfsCreate(HFileParam* p, bool useDirID)
+{
+	std::string path;
+	OSErr err = hfsPath(p->ioVRefNum, useDirID ? p->ioDirID : 0, p->ioNamePtr, path);
+	if (err == noErr)
+	{
+		int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
+		if (fd < 0)
+			err = (errno == ENOENT) ? (OSErr) dirNFErr : osErrFromErrno(errno);
+		else
+			::close(fd);
+	}
+	return p->ioResult = err;
+}
+
+OSErr PBHCreateSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsCreate(&paramBlock->fileParam, true) : (OSErr) paramErr; }
+
+static OSErr hfsDelete(HFileParam* p, bool useDirID)
+{
+	std::string path;
+	OSErr err = hfsPath(p->ioVRefNum, useDirID ? p->ioDirID : 0, p->ioNamePtr, path);
+	if (err == noErr)
+		err = removeItem(path);
+	return p->ioResult = err;
+}
+
+OSErr PBHDeleteSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsDelete(&paramBlock->fileParam, true) : (OSErr) paramErr; }
+
+OSErr PBDirCreateSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	if (!paramBlock)
+		return paramErr;
+	HFileParam* p = &paramBlock->fileParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, path);
+	if (err == noErr)
+	{
+		struct stat st;
+		if (::mkdir(path.c_str(), 0777) != 0)
+			err = (errno == ENOENT) ? (OSErr) dirNFErr : osErrFromErrno(errno);
+		else if (::stat(path.c_str(), &st) == 0)
+		{
+			uint32_t nodeID, parentID;
+			nodeIDsForPath(path, st, &nodeID, &parentID);
+			p->ioDirID = (SInt32) nodeID;
+		}
+	}
+	return p->ioResult = err;
+}
+
+static OSErr setLocked(const std::string& path, bool lock)
+{
+	struct stat st;
+	if (::stat(path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	mode_t mode = lock ? (st.st_mode & ~0222) : (st.st_mode | 0200);
+	return ::chmod(path.c_str(), mode) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+}
+
+static OSErr hfsLock(HFileParam* p, bool useDirID, bool lock)
+{
+	std::string path;
+	OSErr err = hfsPath(p->ioVRefNum, useDirID ? p->ioDirID : 0, p->ioNamePtr, path);
+	if (err == noErr)
+		err = setLocked(path, lock);
+	return p->ioResult = err;
+}
+
+OSErr PBHSetFLockSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsLock(&paramBlock->fileParam, true, true) : (OSErr) paramErr; }
+OSErr PBHRstFLockSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsLock(&paramBlock->fileParam, true, false) : (OSErr) paramErr; }
+
+// The new name is in ioMisc
+static OSErr hfsRename(HIOParam* p, SInt32 dirID)
+{
+	std::string path;
+	OSErr err = hfsPath(p->ioVRefNum, dirID, p->ioNamePtr, path);
+	if (err != noErr)
+		return p->ioResult = err;
+	std::string newName = pascalToString((ConstStr255Param) p->ioMisc);
+	if (newName.empty() || newName.find_first_of(":/") != std::string::npos)
+		return p->ioResult = bdNamErr;
+	size_t slash = path.find_last_of('/');
+	std::string target = (slash == 0 ? std::string() : path.substr(0, slash)) + "/" + newName;
+	struct stat st;
+	if (::lstat(target.c_str(), &st) == 0)
+		return p->ioResult = dupFNErr;
+	return p->ioResult = (::rename(path.c_str(), target.c_str()) == 0 ? (OSErr) noErr : osErrFromErrno(errno));
+}
+
+OSErr PBHRenameSync(HParmBlkPtr paramBlock) { return paramBlock ? hfsRename(&paramBlock->ioParam, paramBlock->fileParam.ioDirID) : (OSErr) paramErr; }
+
+OSErr PBCatMoveSync(CMovePBPtr paramBlock)
+{
+	std::string from, destDir;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = hfsPath(paramBlock->ioVRefNum, paramBlock->ioDirID, paramBlock->ioNamePtr, from);
+	if (err == noErr)
+		err = hfsPath(paramBlock->ioVRefNum, paramBlock->ioNewDirID, paramBlock->ioNewName, destDir);
+	if (err == noErr)
+		err = moveItem(from, destDir, std::string());
+	return paramBlock->ioResult = err;
+}
+
+// The parameter block of PBHMoveRename and PBHCopyFile is the copy block: ioNewName names the destination
+// directory (in ioNewDirID) and ioCopyName, when it is not nil, the name of the new item.
+OSErr PBHMoveRenameSync(HParmBlkPtr paramBlock)
+{
+	std::string from, destDir;
+	if (!paramBlock)
+		return paramErr;
+	CopyParam* p = &paramBlock->copyParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, from);
+	if (err == noErr)
+		err = hfsPath(p->ioDstVRefNum ? p->ioDstVRefNum : p->ioVRefNum, p->ioNewDirID, p->ioNewName, destDir);
+	if (err == noErr)
+		err = moveItem(from, destDir, pascalToString(p->ioCopyName));
+	return p->ioResult = err;
+}
+
+static bool copyOneFile(const std::string& from, const std::string& to)
+{
+	int in = ::open(from.c_str(), O_RDONLY);
+	if (in < 0)
+		return false;
+	struct stat st;
+	::fstat(in, &st);
+	int out = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL, st.st_mode & 07777);
+	if (out < 0)
+	{
+		::close(in);
+		return false;
+	}
+	char buffer[65536];
+	ssize_t n;
+	bool ok = true;
+	while ((n = ::read(in, buffer, sizeof(buffer))) > 0)
+		if (::write(out, buffer, n) != n)
+		{
+			ok = false;
+			break;
+		}
+	if (n < 0)
+		ok = false;
+	::close(in);
+	::close(out);
+	// Both forks and the Finder information belong to the file
+	for (const char* attr : { kFinderInfoName, kResourceForkName })
+	{
+		ssize_t size = getxattr(from.c_str(), attr, nullptr, 0, 0, 0);
+		if (size > 0)
+		{
+			std::vector<char> data(size);
+			if (getxattr(from.c_str(), attr, data.data(), size, 0, 0) == size)
+				setxattr(to.c_str(), attr, data.data(), size, 0, 0);
+		}
+	}
+	return ok;
+}
+
+// Copies a file; a directory cannot be copied by this call
+OSErr PBHCopyFileSync(HParmBlkPtr paramBlock)
+{
+	std::string from, destDir;
+	if (!paramBlock)
+		return paramErr;
+	CopyParam* p = &paramBlock->copyParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, from);
+	if (err == noErr)
+		err = hfsPath(p->ioDstVRefNum ? p->ioDstVRefNum : p->ioVRefNum, p->ioNewDirID, p->ioNewName, destDir);
+	struct stat st;
+	if (err == noErr && ::stat(from.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err == noErr && S_ISDIR(st.st_mode))
+		err = notAFileErr;
+	if (err == noErr)
+	{
+		std::string name = pascalToString(p->ioCopyName);
+		if (name.empty())
+			name = from.substr(from.find_last_of('/') + 1);
+		std::string target = normalizePath(destDir + "/" + name);
+		if (::lstat(target.c_str(), &st) == 0)
+			err = dupFNErr;
+		else if (!copyOneFile(from, target))
+			err = osErrFromErrno(errno ? errno : EIO);
+	}
+	return p->ioResult = err;
+}
+
+OSErr PBExchangeFilesSync(HParmBlkPtr paramBlock)
+{
+	std::string a, b;
+	if (!paramBlock)
+		return paramErr;
+	FIDParam* p = &paramBlock->fidParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioSrcDirID, p->ioNamePtr, a);
+	if (err == noErr)
+		err = hfsPath(p->ioVRefNum, p->ioDestDirID, p->ioDestNamePtr, b);
+	if (err == noErr)
+		err = exchangeFiles(a, b);
+	return p->ioResult = err;
+}
+
+// Finder information of a file: by name, by index among the files of the directory, or (the directory ID
+// of the H calls aside) in the default directory.
+static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
+{
+	CInfoPBRec info;
+	std::string path;
+
+	memset(&info, 0, sizeof(info));
+	info.hFileInfo.ioNamePtr = p->ioNamePtr;
+	info.hFileInfo.ioVRefNum = p->ioVRefNum;
+	info.hFileInfo.ioDirID = useDirID ? p->ioDirID : 0;
+	info.hFileInfo.ioFDirIndex = 0;
+
+	OSErr err;
+	if (p->ioFDirIndex > 0)
+	{
+		// The index counts the files only
+		std::string dir;
+		err = hfsPath(p->ioVRefNum, info.hFileInfo.ioDirID, nullptr, dir);
+		if (err == noErr)
+		{
+			int seen = 0;
+			err = fnfErr;
+			for (const std::string& name : directoryEntries(dir))
+			{
+				struct stat st;
+				std::string candidate = normalizePath(dir + "/" + name);
+				if (::lstat(candidate.c_str(), &st) != 0 || S_ISDIR(st.st_mode))
+					continue;
+				if (++seen == p->ioFDirIndex)
+				{
+					path = candidate;
+					err = noErr;
+					break;
+				}
+			}
+		}
+	}
+	else
+		err = hfsPath(p->ioVRefNum, info.hFileInfo.ioDirID, p->ioNamePtr, path);
+	if (err != noErr)
+		return p->ioResult = err;
+
+	struct stat st;
+	if (::stat(path.c_str(), &st) != 0)
+		return p->ioResult = osErrFromErrno(errno);
+	if (S_ISDIR(st.st_mode))
+		return p->ioResult = notAFileErr;
+
+	if (set)
+	{
+		uint8_t raw[32];
+		readFinderInfo(path, raw);
+		encodeFInfo(&p->ioFlFndrInfo, raw);
+		err = writeFinderInfo(path, raw);
+		if (err == noErr && p->ioFlMdDat)
+			err = applyDates(path, p->ioFlMdDat);
+		return p->ioResult = err;
+	}
+	info.hFileInfo.ioNamePtr = p->ioFDirIndex > 0 ? p->ioNamePtr : nullptr;
+	err = fillCatInfo(path, &info);
+	if (err == noErr)
+	{
+		p->ioFRefNum = 0;
+		p->ioFlAttrib = info.hFileInfo.ioFlAttrib;
+		p->ioFlFndrInfo = info.hFileInfo.ioFlFndrInfo;
+		p->ioDirID = info.hFileInfo.ioDirID;
+		p->ioFlStBlk = 0;
+		p->ioFlLgLen = info.hFileInfo.ioFlLgLen;
+		p->ioFlPyLen = info.hFileInfo.ioFlPyLen;
+		p->ioFlRStBlk = 0;
+		p->ioFlRLgLen = info.hFileInfo.ioFlRLgLen;
+		p->ioFlRPyLen = info.hFileInfo.ioFlRPyLen;
+		p->ioFlCrDat = info.hFileInfo.ioFlCrDat;
+		p->ioFlMdDat = info.hFileInfo.ioFlMdDat;
+	}
+	return p->ioResult = err;
+}
+
+OSErr PBHGetFInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? fileInfoCall(&paramBlock->fileParam, true, false) : (OSErr) paramErr; }
+OSErr PBHSetFInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? fileInfoCall(&paramBlock->fileParam, true, true) : (OSErr) paramErr; }
+
+// ---- The calls with the arguments spelled out ----------------------------------------------------
+
+OSErr HOpen(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum)
+{
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.ioParam.ioNamePtr = (StringPtr) fileName;
+	pb.ioParam.ioVRefNum = vRefNum;
+	pb.ioParam.ioPermssn = permission;
+	pb.fileParam.ioDirID = dirID;
+	OSErr err = PBHOpenSync(&pb);
+	if (refNum)
+		*refNum = err == noErr ? pb.ioParam.ioRefNum : 0;
+	return err;
+}
+
+OSErr HOpenDF(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum)
+{
+	return HOpen(vRefNum, dirID, fileName, permission, refNum);
+}
+
+OSErr HOpenRF(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum)
+{
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.ioParam.ioNamePtr = (StringPtr) fileName;
+	pb.ioParam.ioVRefNum = vRefNum;
+	pb.ioParam.ioPermssn = permission;
+	pb.fileParam.ioDirID = dirID;
+	OSErr err = PBHOpenRFSync(&pb);
+	if (refNum)
+		*refNum = err == noErr ? pb.ioParam.ioRefNum : 0;
+	return err;
+}
+
+static OSErr plainHCall(OSErr (*call)(HParmBlkPtr), FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName)
+{
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.fileParam.ioNamePtr = (StringPtr) fileName;
+	pb.fileParam.ioVRefNum = vRefNum;
+	pb.fileParam.ioDirID = dirID;
+	return call(&pb);
+}
+
+OSErr HCreate(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, OSType creator, OSType fileType)
+{
+	OSErr err = plainHCall(PBHCreateSync, vRefNum, dirID, fileName);
+	if (err != noErr)
+		return err;
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.fileParam.ioNamePtr = (StringPtr) fileName;
+	pb.fileParam.ioVRefNum = vRefNum;
+	pb.fileParam.ioDirID = dirID;
+	pb.fileParam.ioFlFndrInfo.fdType = fileType;
+	pb.fileParam.ioFlFndrInfo.fdCreator = creator;
+	return PBHSetFInfoSync(&pb);
+}
+
+OSErr DirCreate(FSVolumeRefNum vRefNum, SInt32 parentDirID, ConstStr255Param directoryName, SInt32* createdDirID)
+{
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.fileParam.ioNamePtr = (StringPtr) directoryName;
+	pb.fileParam.ioVRefNum = vRefNum;
+	pb.fileParam.ioDirID = parentDirID;
+	OSErr err = PBDirCreateSync(&pb);
+	if (createdDirID)
+		*createdDirID = err == noErr ? pb.fileParam.ioDirID : 0;
+	return err;
+}
+
+OSErr HDelete(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName) { return plainHCall(PBHDeleteSync, vRefNum, dirID, fileName); }
+OSErr HSetFLock(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName) { return plainHCall(PBHSetFLockSync, vRefNum, dirID, fileName); }
+OSErr HRstFLock(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName) { return plainHCall(PBHRstFLockSync, vRefNum, dirID, fileName); }
+
+OSErr HGetFInfo(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, FInfo* fndrInfo)
+{
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.fileParam.ioNamePtr = (StringPtr) fileName;
+	pb.fileParam.ioVRefNum = vRefNum;
+	pb.fileParam.ioDirID = dirID;
+	pb.fileParam.ioFDirIndex = 0;
+	OSErr err = PBHGetFInfoSync(&pb);
+	if (err == noErr && fndrInfo)
+		*fndrInfo = pb.fileParam.ioFlFndrInfo;
+	return err;
+}
+
+OSErr HSetFInfo(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, const FInfo* fndrInfo)
+{
+	if (!fndrInfo)
+		return paramErr;
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.fileParam.ioNamePtr = (StringPtr) fileName;
+	pb.fileParam.ioVRefNum = vRefNum;
+	pb.fileParam.ioDirID = dirID;
+	pb.fileParam.ioFlFndrInfo = *fndrInfo;
+	return PBHSetFInfoSync(&pb);
+}
+
+OSErr HRename(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param oldName, ConstStr255Param newName)
+{
+	HParamBlockRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.ioParam.ioNamePtr = (StringPtr) oldName;
+	pb.ioParam.ioVRefNum = vRefNum;
+	pb.ioParam.ioMisc = (Ptr) newName;
+	pb.fileParam.ioDirID = dirID;
+	return PBHRenameSync(&pb);
+}
+
+OSErr CatMove(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param oldName, SInt32 newDirID, ConstStr255Param newName)
+{
+	CMovePBRec pb;
+	memset(&pb, 0, sizeof(pb));
+	pb.ioNamePtr = (StringPtr) oldName;
+	pb.ioVRefNum = vRefNum;
+	pb.ioDirID = dirID;
+	pb.ioNewDirID = newDirID;
+	pb.ioNewName = (StringPtr) newName;
+	return PBCatMoveSync(&pb);
+}
+
+// ---- The FSSpec calls that go with them ------------------------------------------------------------
+
+OSErr FSpDirCreate(const FSSpec* spec, ScriptCode scriptTag, SInt32* createdDirID)
+{
+	return DirCreate(spec->vRefNum, spec->parID, spec->name, createdDirID);
+}
+
+OSErr FSpSetFLock(const FSSpec* spec) { return HSetFLock(spec->vRefNum, spec->parID, spec->name); }
+OSErr FSpRstFLock(const FSSpec* spec) { return HRstFLock(spec->vRefNum, spec->parID, spec->name); }
+OSErr FSpRename(const FSSpec* spec, ConstStr255Param newName) { return HRename(spec->vRefNum, spec->parID, spec->name, newName); }
+
+// The destination is the specification of a directory
+OSErr FSpCatMove(const FSSpec* source, const FSSpec* dest)
+{
+	std::string destDir;
+	if (!fsSpecPath(dest, destDir))
+		return dirNFErr;
+	struct stat st;
+	uint32_t nodeID, parentID;
+	if (::stat(destDir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+		return dirNFErr;
+	nodeIDsForPath(destDir, st, &nodeID, &parentID);
+	return CatMove(source->vRefNum, source->parID, source->name, destDir == "/" ? fsRtDirID : (SInt32) nodeID, (ConstStr255Param) kEmptyName);
+}
+
+OSErr FSpExchangeFiles(const FSSpec* source, const FSSpec* dest)
+{
+	std::string a, b;
+	if (!fsSpecPath(source, a) || !fsSpecPath(dest, b))
+		return fnfErr;
+	return exchangeFiles(a, b);
+}
+
+// ---- Volumes and the default directory -------------------------------------------------------------------
+
+static bool volumeMatches(SInt16 vRefNum, ConstStr255Param name)
+{
+	if (name && name[0] && pascalToString(name) != kBootVolumeName && pascalToString(name).find(':') == std::string::npos)
+		return false;
+	return vRefNum == 0 || vRefNum == kBootVolumeRefNum || vRefNum > 0;
+}
+
+static uint32_t directoryNodeID(const std::string& path)
+{
+	struct stat st;
+	uint32_t nodeID = fsRtDirID, parentID;
+	if (path == "/")
+		return fsRtDirID;
+	if (::stat(path.c_str(), &st) == 0)
+		nodeIDsForPath(path, st, &nodeID, &parentID);
+	return nodeID;
+}
+
+OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID)
+{
+	if (volName)
+		stringToPascal(kBootVolumeName, volName);
+	if (vRefNum)
+		*vRefNum = kBootVolumeRefNum;
+	if (dirID)
+		*dirID = (SInt32) directoryNodeID(defaultDirectory());
+	return noErr;
+}
+
+OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID)
+{
+	std::string path;
+	struct stat st;
+
+	OSErr err = hfsPath(vRefNum, dirID, volName, path);
+	if (err != noErr)
+		return err;
+	if (::stat(path.c_str(), &st) != 0)
+		return errno == ENOENT ? (OSErr) dirNFErr : osErrFromErrno(errno);
+	if (!S_ISDIR(st.st_mode))
+		return dirNFErr;
+	std::lock_guard<std::mutex> lock(g_hfsLock);
+	g_defaultDirectoryPath = path;
+	return noErr;
+}
+
+
+
+OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
+{
+	if (!volumeMatches(vRefNum, volName))
+		return nsvErr;
+	::sync();
+	return noErr;
+}
+
+OSErr PBFlushVolSync(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = FlushVol(paramBlock->ioParam.ioNamePtr, paramBlock->ioParam.ioVRefNum);
+}
+
+
+
+OSErr PBHGetVolSync(WDPBPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	paramBlock->ioWDProcID = 0;
+	paramBlock->ioWDVRefNum = kBootVolumeRefNum;
+	return paramBlock->ioResult = HGetVol(paramBlock->ioNamePtr, &paramBlock->ioVRefNum, &paramBlock->ioWDDirID);
+}
+
+OSErr PBHSetVolSync(WDPBPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = HSetVol(paramBlock->ioNamePtr, paramBlock->ioVRefNum, paramBlock->ioWDDirID);
+}
+
+
+
+
+// Volume information in the three block layouts. The allocation block figures of the 16 bit fields are
+// scaled so that the volume fits in them, as the 16 bit counts of the original interface require.
+static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeInfo* info)
+{
+	if (index > 1)
+		return nsvErr;
+	if (index == 0 && !volumeMatches(vRefNum, nullptr))
+		return nsvErr;
+	if (index < 0 && !volumeMatches(vRefNum, name))
+		return nsvErr;
+	FSVolumeRefNum actual;
+	OSErr err = FSGetVolumeInfo(kBootVolumeRefNum, 0, &actual, kFSVolInfoGettableInfo, info, nullptr, nullptr);
+	if (err == noErr && name)
+		stringToPascal(kBootVolumeName, name);
+	return err;
+}
+
+static void fillAllocationBlocks(const FSVolumeInfo& info, UInt16* numBlocks, UInt32* blockSize, UInt16* freeBlocks)
+{
+	uint64_t blockBytes = 512;
+	while (info.totalBytes / blockBytes > 0xFFFF)
+		blockBytes += 512;
+	*blockSize = (UInt32) blockBytes;
+	*numBlocks = (UInt16) std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF);
+	*freeBlocks = (UInt16) std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF);
+}
+
+static uint32_t utcToHfsSeconds(const UTCDateTime& t)
+{
+	return t.lowSeconds;
+}
+
+OSErr PBHGetVInfoSync(HParmBlkPtr paramBlock)
+{
+	FSVolumeInfo info;
+	if (!paramBlock)
+		return paramErr;
+	HVolumeParam* p = &paramBlock->volumeParam;
+	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info);
+	if (err == noErr)
+	{
+		p->ioVRefNum = kBootVolumeRefNum;
+		p->ioVCrDate = utcToHfsSeconds(info.createDate);
+		p->ioVLsMod = utcToHfsSeconds(info.modifyDate);
+		p->ioVAtrb = (SInt16) (info.flags & 0xE0F0);
+		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
+		p->ioVBitMap = 0;
+		p->ioAllocPtr = 0;
+		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
+		p->ioVClpSiz = info.dataClumpSize;
+		p->ioAlBlSt = 0;
+		p->ioVNxtCNID = info.nextCatalogID;
+		p->ioVSigWord = info.signature;
+		p->ioVDrvInfo = (SInt16) info.driveNumber;
+		p->ioVDRefNum = info.driverRefNum;
+		p->ioVFSID = (SInt16) info.filesystemID;
+		p->ioVBkUp = utcToHfsSeconds(info.backupDate);
+		p->ioVSeqNum = 0;
+		p->ioVWrCnt = 0;
+		p->ioVFilCnt = info.fileCount;
+		p->ioVDirCnt = info.folderCount;
+		memcpy(p->ioVFndrInfo, info.finderInfo, sizeof(p->ioVFndrInfo));
+	}
+	return p->ioResult = err;
+}
+
+OSErr PBXGetVolInfoSync(XVolumeParamPtr paramBlock)
+{
+	FSVolumeInfo info;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = volumeInfo(paramBlock->ioVRefNum, paramBlock->ioVolIndex, paramBlock->ioNamePtr, &info);
+	if (err == noErr)
+	{
+		HParamBlockRec h;
+		memset(&h, 0, sizeof(h));
+		h.volumeParam.ioNamePtr = paramBlock->ioNamePtr;
+		h.volumeParam.ioVRefNum = paramBlock->ioVRefNum;
+		h.volumeParam.ioVolIndex = paramBlock->ioVolIndex;
+		err = PBHGetVInfoSync(&h);
+		if (err == noErr)
+		{
+			// The two layouts agree up to the Finder information
+			paramBlock->ioVRefNum = h.volumeParam.ioVRefNum;
+			paramBlock->ioVCrDate = h.volumeParam.ioVCrDate;
+			paramBlock->ioVLsMod = h.volumeParam.ioVLsMod;
+			paramBlock->ioVAtrb = h.volumeParam.ioVAtrb;
+			paramBlock->ioVNmFls = h.volumeParam.ioVNmFls;
+			paramBlock->ioVBitMap = 0;
+			paramBlock->ioAllocPtr = 0;
+			paramBlock->ioVNmAlBlks = h.volumeParam.ioVNmAlBlks;
+			paramBlock->ioVAlBlkSiz = h.volumeParam.ioVAlBlkSiz;
+			paramBlock->ioVClpSiz = h.volumeParam.ioVClpSiz;
+			paramBlock->ioAlBlSt = 0;
+			paramBlock->ioVNxtCNID = h.volumeParam.ioVNxtCNID;
+			paramBlock->ioVFrBlk = h.volumeParam.ioVFrBlk;
+			paramBlock->ioVSigWord = h.volumeParam.ioVSigWord;
+			paramBlock->ioVDrvInfo = h.volumeParam.ioVDrvInfo;
+			paramBlock->ioVDRefNum = (SInt16) h.volumeParam.ioVDRefNum;
+			paramBlock->ioVFSID = h.volumeParam.ioVFSID;
+			paramBlock->ioVBkUp = h.volumeParam.ioVBkUp;
+			paramBlock->ioVSeqNum = 0;
+			paramBlock->ioVWrCnt = 0;
+			paramBlock->ioVFilCnt = h.volumeParam.ioVFilCnt;
+			paramBlock->ioVDirCnt = h.volumeParam.ioVDirCnt;
+			memcpy(paramBlock->ioVFndrInfo, h.volumeParam.ioVFndrInfo, sizeof(paramBlock->ioVFndrInfo));
+			paramBlock->ioVTotalBytes = info.totalBytes;
+			paramBlock->ioVFreeBytes = info.freeBytes;
+		}
+	}
+	return paramBlock->ioResult = err;
+}
+
+OSErr PBGetVInfoSync(ParmBlkPtr paramBlock)
+{
+	FSVolumeInfo info;
+	if (!paramBlock)
+		return paramErr;
+	VolumeParam* p = &paramBlock->volumeParam;
+	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info);
+	if (err == noErr)
+	{
+		p->ioVRefNum = kBootVolumeRefNum;
+		p->ioVCrDate = utcToHfsSeconds(info.createDate);
+		p->ioVLsBkUp = utcToHfsSeconds(info.backupDate);
+		p->ioVAtrb = (UInt16) (info.flags & 0xE0F0);
+		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
+		p->ioVDirSt = 0;
+		p->ioVBlLn = 0;
+		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
+		p->ioVClpSiz = info.dataClumpSize;
+		p->ioAlBlSt = 0;
+		p->ioVNxtFNum = info.nextCatalogID;
+	}
+	return p->ioResult = err;
+}
+
+// The startup volume cannot be taken away while the system runs from it
+OSErr PBUnmountVol(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	if (!volumeMatches(paramBlock->ioParam.ioVRefNum, paramBlock->ioParam.ioNamePtr))
+		return paramBlock->ioParam.ioResult = nsvErr;
+	return paramBlock->ioParam.ioResult = fBsyErr;
+}
+
+// Mounting a volume from the description an AppleShare client keeps is not available
+OSErr PBVolumeMount(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = unimpErr;
+}
+
+// QUIRK: PBGetVolMountInfoSize and PBGetVolMountInfo answer paramErr for a local volume, which has no
+// mount information. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+// vd-upstream/mac-probes/rl1202-filemgr-probe.c.
+// Test: tests/src/file_manager_hfs.c (hfs_quirk_vol_mount_info_param_err)
+OSErr PBGetVolMountInfoSize(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = paramErr;
+}
+
+OSErr PBGetVolMountInfo(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = paramErr;
+}
+
+// ---- Access paths: reading, writing, the mark and the end of file ------------------------------
+
+static const SInt16 kNewLineMask = 0x0080;
+
+OSErr PBReadSync(ParmBlkPtr paramBlock)
+{
+	ByteCount actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	IOParam* p = &paramBlock->ioParam;
+	OSErr err = FSReadFork(p->ioRefNum, (UInt16) p->ioPosMode, p->ioPosOffset, (ByteCount) p->ioReqCount, p->ioBuffer, &actual);
+	if ((p->ioPosMode & kNewLineMask) && actual > 0)
+	{
+		// Reading stops after the newline character (the high byte of the mode)
+		const char newline = (char) ((p->ioPosMode >> 8) & 0xFF);
+		for (ByteCount i = 0; i < actual; i++)
+		{
+			if (p->ioBuffer[i] == newline)
+			{
+				SInt64 mark;
+				if (FSGetForkPosition(p->ioRefNum, &mark) == noErr)
+					FSSetForkPosition(p->ioRefNum, fsFromStart, mark - (SInt64) (actual - (i + 1)));
+				actual = i + 1;
+				err = noErr;
+				break;
+			}
+		}
+	}
+	p->ioActCount = (SInt32) actual;
+	SInt64 mark;
+	if (FSGetForkPosition(p->ioRefNum, &mark) == noErr)
+		p->ioPosOffset = (SInt32) mark;
+	return p->ioResult = err;
+}
+
+OSErr PBWriteSync(ParmBlkPtr paramBlock)
+{
+	ByteCount actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	IOParam* p = &paramBlock->ioParam;
+	OSErr err = FSWriteFork(p->ioRefNum, (UInt16) p->ioPosMode, p->ioPosOffset, (ByteCount) p->ioReqCount, p->ioBuffer, &actual);
+	p->ioActCount = (SInt32) actual;
+	SInt64 mark;
+	if (FSGetForkPosition(p->ioRefNum, &mark) == noErr)
+		p->ioPosOffset = (SInt32) mark;
+	return p->ioResult = err;
+}
+
+OSErr PBGetEOFSync(ParmBlkPtr paramBlock)
+{
+	SInt64 size;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSGetForkSize(paramBlock->ioParam.ioRefNum, &size);
+	if (err == noErr)
+		paramBlock->ioParam.ioMisc = (Ptr) (intptr_t) size;
+	return paramBlock->ioParam.ioResult = err;
+}
+
+OSErr PBSetEOFSync(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = FSSetForkSize(paramBlock->ioParam.ioRefNum, fsFromStart, (SInt64) (intptr_t) paramBlock->ioParam.ioMisc);
+}
+
+OSErr PBGetFPosSync(ParmBlkPtr paramBlock)
+{
+	SInt64 mark;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSGetForkPosition(paramBlock->ioParam.ioRefNum, &mark);
+	if (err == noErr)
+	{
+		paramBlock->ioParam.ioPosOffset = (SInt32) mark;
+		paramBlock->ioParam.ioReqCount = paramBlock->ioParam.ioActCount = 0;
+	}
+	return paramBlock->ioParam.ioResult = err;
+}
+
+OSErr PBSetFPosSync(ParmBlkPtr paramBlock)
+{
+	SInt64 mark;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSSetForkPosition(paramBlock->ioParam.ioRefNum, (UInt16) paramBlock->ioParam.ioPosMode, paramBlock->ioParam.ioPosOffset);
+	if (err == noErr && FSGetForkPosition(paramBlock->ioParam.ioRefNum, &mark) == noErr)
+		paramBlock->ioParam.ioPosOffset = (SInt32) mark;
+	return paramBlock->ioParam.ioResult = err;
+}
+
+OSErr PBFlushFileSync(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = FSFlushFork(paramBlock->ioParam.ioRefNum);
+}
+
+OSErr PBCloseSync(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioParam.ioResult = FSCloseFork(paramBlock->ioParam.ioRefNum);
+}
+
+// Space is advisory: the file system extends a file when it is written
+static OSErr allocateSpace(FSIORefNum refNum, SInt32* count, bool contiguous)
+{
+	ForkSnapshot snapshot;
+	if (!count || *count < 0)
+		return paramErr;
+	if (!forkSnapshotForRefNum(refNum, &snapshot))
+		return rfNumErr;
+	int fd = openForkDescriptor(refNum);
+	if (fd >= 0)
+	{
+		fstore_t store;
+		memset(&store, 0, sizeof(store));
+		store.fst_flags = contiguous ? (F_ALLOCATECONTIG | F_ALLOCATEALL) : F_ALLOCATEALL;
+		store.fst_posmode = F_PEOFPOSMODE;
+		store.fst_length = *count;
+		if (::fcntl(fd, F_PREALLOCATE, &store) == -1 && contiguous)
+			return dskFulErr;
+	}
+	return noErr;
+}
+
+OSErr Allocate(FSIORefNum refNum, SInt32* count) { return allocateSpace(refNum, count, false); }
+OSErr AllocContig(FSIORefNum refNum, SInt32* count) { return allocateSpace(refNum, count, true); }
+
+OSErr PBAllocateSync(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	SInt32 count = paramBlock->ioParam.ioReqCount;
+	OSErr err = Allocate(paramBlock->ioParam.ioRefNum, &count);
+	if (err == noErr)
+		paramBlock->ioParam.ioActCount = count;
+	return paramBlock->ioParam.ioResult = err;
+}
+
+OSErr PBAllocContigSync(ParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	SInt32 count = paramBlock->ioParam.ioReqCount;
+	OSErr err = AllocContig(paramBlock->ioParam.ioRefNum, &count);
+	if (err == noErr)
+		paramBlock->ioParam.ioActCount = count;
+	return paramBlock->ioParam.ioResult = err;
+}
+
+// Byte range locks are advisory record locks of the file
+static OSErr lockRange(ParmBlkPtr paramBlock, bool lock)
+{
+	ForkSnapshot snapshot;
+	if (!paramBlock)
+		return paramErr;
+	IOParam* p = &paramBlock->ioParam;
+	if (!forkSnapshotForRefNum(p->ioRefNum, &snapshot))
+		return p->ioResult = rfNumErr;
+	int fd = openForkDescriptor(p->ioRefNum);
+	if (fd < 0)
+		return p->ioResult = paramErr;
+	struct flock fl;
+	memset(&fl, 0, sizeof(fl));
+	fl.l_type = lock ? F_WRLCK : F_UNLCK;
+	fl.l_whence = SEEK_SET;
+	fl.l_start = (p->ioPosMode & 3) == fsFromStart ? p->ioPosOffset : snapshot.position + p->ioPosOffset;
+	fl.l_len = p->ioReqCount;
+	if (::fcntl(fd, F_SETLK, &fl) == -1)
+		return p->ioResult = (errno == EAGAIN || errno == EACCES) ? (OSErr) afpLockErr : osErrFromErrno(errno);
+	return p->ioResult = noErr;
+}
+
+OSErr PBLockRangeSync(ParmBlkPtr paramBlock) { return lockRange(paramBlock, true); }
+OSErr PBUnlockRangeSync(ParmBlkPtr paramBlock) { return lockRange(paramBlock, false); }
+
+// Describes an open access path. With an index above 0 the paths are counted in the order of their
+// reference numbers.
+OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	FSIORefNum refNum = paramBlock->ioRefNum;
+	if (paramBlock->ioFCBIndx > 0)
+	{
+		std::vector<FSIORefNum> all = openForkRefNums();
+		if ((size_t) paramBlock->ioFCBIndx > all.size())
+			return paramBlock->ioResult = rfNumErr;
+		refNum = all[paramBlock->ioFCBIndx - 1];
+	}
+	ForkSnapshot snapshot;
+	if (!forkSnapshotForRefNum(refNum, &snapshot))
+		return paramBlock->ioResult = rfNumErr;
+	struct stat st;
+	if (::stat(snapshot.path.c_str(), &st) != 0)
+		return paramBlock->ioResult = osErrFromErrno(errno);
+	uint32_t nodeID, parentID;
+	nodeIDsForPath(snapshot.path, st, &nodeID, &parentID);
+
+	paramBlock->ioRefNum = refNum;
+	if (paramBlock->ioNamePtr)
+	{
+		size_t slash = snapshot.path.find_last_of('/');
+		stringToPascal(snapshot.path.substr(slash + 1), paramBlock->ioNamePtr);
+	}
+	paramBlock->ioFCBFlNm = (SInt32) nodeID;
+	paramBlock->ioFCBFlags = 0;
+	if (snapshot.permissions & fsWrPerm)
+		paramBlock->ioFCBFlags |= 0x0100;
+	if (snapshot.resourceFork)
+		paramBlock->ioFCBFlags |= 0x0200;
+	if (isLocked(st))
+		paramBlock->ioFCBFlags |= 0x2000;
+	paramBlock->ioFCBStBlk = 0;
+	paramBlock->ioFCBEOF = (SInt32) snapshot.logicalSize;
+	paramBlock->ioFCBPLen = (SInt32) snapshot.logicalSize;
+	paramBlock->ioFCBCrPs = (SInt32) snapshot.position;
+	paramBlock->ioFCBVRefNum = kBootVolumeRefNum;
+	paramBlock->ioFCBClpSiz = 0;
+	paramBlock->ioFCBParID = (SInt32) parentID;
+	return paramBlock->ioResult = noErr;
+}
+
+// The Async calls: the work is done at once, and the result is in ioResult when the call returns.
+// If the block has a completion routine, it runs before the call returns.
+#define HFS_ASYNC(name, type, resultField) \
+	OSErr name##Async(type paramBlock) \
+	{ \
+		if (!paramBlock) \
+			return paramErr; \
+		OSErr err = name##Sync(paramBlock); \
+		IOCompletionUPP completion = paramBlock->resultField.ioCompletion; \
+		if (completion) \
+			((void (*)(void*)) completion)(paramBlock); \
+		return err; \
+	}
+
+HFS_ASYNC(PBRead, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBWrite, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBGetEOF, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBSetEOF, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBGetFPos, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBSetFPos, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBFlushFile, ParmBlkPtr, ioParam)
+HFS_ASYNC(PBClose, ParmBlkPtr, ioParam)
+
+OSErr PBGetFCBInfoAsync(FCBPBPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = PBGetFCBInfoSync(paramBlock);
+	if (paramBlock->ioCompletion)
+		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+	return err;
+}
+
+OSErr PBGetCatInfoAsync(CInfoPBPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = PBGetCatInfoSync(paramBlock);
+	if (paramBlock->hFileInfo.ioCompletion)
+		((void (*)(void*)) paramBlock->hFileInfo.ioCompletion)(paramBlock);
+	return err;
+}
+
+OSErr PBSetCatInfoAsync(CInfoPBPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = PBSetCatInfoSync(paramBlock);
+	if (paramBlock->hFileInfo.ioCompletion)
+		((void (*)(void*)) paramBlock->hFileInfo.ioCompletion)(paramBlock);
+	return err;
+}
+
+// ---- Calls of the AppleShare and desktop database interfaces -----------------------------------------
+// The volume is a local one, so the calls that need a file server have nothing to work with.
+
+// QUIRK: these calls answer paramErr (PBGetUGEntrySync, PBGetForeignPrivsSync, PBSetForeignPrivsSync),
+// unimpErr (PBHGetLogInInfoSync) and, for the desktop database, extFSErr (PBDTGetPath, PBDTOpenInform) and
+// rfNumErr (the Get and Set calls on a database that is not open). PBHGetDirAccessSync answers noErr and
+// PBHMapNameSync answers noErr on a block without a name pointer. Not documented. Evidence: black-box observation on macOS
+// 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe.c.
+// Test: tests/src/file_manager_hfs.c (hfs_quirk_server_calls)
+OSErr PBGetUGEntrySync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = paramErr) : (OSErr) paramErr; }
+OSErr PBGetForeignPrivsSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = paramErr) : (OSErr) paramErr; }
+OSErr PBSetForeignPrivsSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = paramErr) : (OSErr) paramErr; }
+OSErr PBHGetLogInInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
+OSErr PBShareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
+OSErr PBUnshareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
+OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
+
+// The owner, the group and the access of a directory are those of its file system permissions
+OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	if (!paramBlock)
+		return paramErr;
+	AccessParam* p = &paramBlock->accessParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, path);
+	if (err == noErr && ::stat(path.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err == noErr)
+	{
+		p->ioACOwnerID = (SInt32) st.st_uid;
+		p->ioACGroupID = (SInt32) st.st_gid;
+		p->ioACAccess = (SInt32) (st.st_mode & 0777);
+	}
+	return p->ioResult = err;
+}
+
+// Maps a user or group name to its ID in the system's databases (ioObjType 2 is a group, anything else a
+// user), and back. A block without a name pointer has nothing to map and is left as it is.
+OSErr PBHMapNameSync(HParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	ObjParam* p = &paramBlock->objParam;
+	if (!p->ioObjNamePtr)
+		return p->ioResult = noErr;
+	std::string name = pascalToString(p->ioObjNamePtr);
+	if (p->ioObjType == 2)
+	{
+		struct group* g = getgrnam(name.c_str());
+		if (!g)
+			return p->ioResult = paramErr;
+		p->ioObjID = (SInt32) g->gr_gid;
+	}
+	else
+	{
+		struct passwd* u = getpwnam(name.c_str());
+		if (!u)
+			return p->ioResult = paramErr;
+		p->ioObjID = (SInt32) u->pw_uid;
+	}
+	return p->ioResult = noErr;
+}
+
+OSErr PBHMapIDSync(HParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	ObjParam* p = &paramBlock->objParam;
+	if (!p->ioObjNamePtr)
+		return p->ioResult = paramErr;
+	const char* name = nullptr;
+	if (p->ioObjType == 2)
+	{
+		struct group* g = getgrgid((gid_t) p->ioObjID);
+		name = g ? g->gr_name : nullptr;
+	}
+	else
+	{
+		struct passwd* u = getpwuid((uid_t) p->ioObjID);
+		name = u ? u->pw_name : nullptr;
+	}
+	if (!name || !stringToPascal(name, p->ioObjNamePtr))
+		return p->ioResult = paramErr;
+	return p->ioResult = noErr;
+}
+
+OSErr PBDTGetPath(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
+OSErr PBDTOpenInform(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
+OSErr PBDTGetIconSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTSetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+
+// ---- File ID references ------------------------------------------------------------------------------
+// A file's ID is its inode number; the references are kept for the files that were asked about.
+
+static std::set<uint32_t> g_createdFileIDs;
+
+OSErr PBCreateFileIDRefSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	if (!paramBlock)
+		return paramErr;
+	FIDParam* p = &paramBlock->fidParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioSrcDirID, p->ioNamePtr, path);
+	if (err == noErr && ::lstat(path.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err == noErr && S_ISDIR(st.st_mode))
+		err = notAFileErr;
+	if (err == noErr)
+	{
+		p->ioFileID = (SInt32) st.st_ino;
+		std::lock_guard<std::mutex> lock(g_hfsLock);
+		g_fileIDs[(uint32_t) st.st_ino] = path;
+		if (!g_createdFileIDs.insert((uint32_t) st.st_ino).second)
+			err = fidExists;
+	}
+	return p->ioResult = err;
+}
+
+OSErr PBResolveFileIDRefSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	if (!paramBlock)
+		return paramErr;
+	FIDParam* p = &paramBlock->fidParam;
+	{
+		std::lock_guard<std::mutex> lock(g_hfsLock);
+		auto it = g_fileIDs.find((uint32_t) p->ioFileID);
+		if (it != g_fileIDs.end())
+			path = it->second;
+	}
+	if (path.empty() || ::lstat(path.c_str(), &st) != 0 || (uint32_t) st.st_ino != (uint32_t) p->ioFileID)
+		return p->ioResult = fidNotFound;
+	uint32_t nodeID, parentID;
+	nodeIDsForPath(path, st, &nodeID, &parentID);
+	if (p->ioNamePtr)
+		stringToPascal(path.substr(path.find_last_of('/') + 1), p->ioNamePtr);
+	p->ioSrcDirID = (SInt32) parentID;
+	return p->ioResult = noErr;
+}
+
+OSErr PBDeleteFileIDRefSync(HParmBlkPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	FIDParam* p = &paramBlock->fidParam;
+	std::lock_guard<std::mutex> lock(g_hfsLock);
+	if (!g_createdFileIDs.erase((uint32_t) p->ioFileID))
+		return p->ioResult = fidNotFound;
+	g_fileIDs.erase((uint32_t) p->ioFileID);
+	return p->ioResult = noErr;
+}
+
+#endif // !__LP64__
+
+OSErr FSFlushFork(FSIORefNum forkRefNum)
+{
+	ForkSnapshot snapshot;
+	if (!forkSnapshotForRefNum(forkRefNum, &snapshot))
+		return fnOpnErr;
+	int fd = openForkDescriptor(forkRefNum);
+	if (fd >= 0 && ::fsync(fd) != 0)
+		return osErrFromErrno(errno);
+	return noErr;
+}
+
+// ---- Calls on FSRefs ------------------------------------------------------------------------------------
+
+static bool refPath(const FSRef* ref, std::string& path)
+{
+	return ref && FSRefMakePath(ref, path);
+}
+
+static bool nameToUTF8(UniCharCount length, const UniChar* name, std::string& out)
+{
+	if (length > 255 || (length && !name))
+		return false;
+	CFStringRef s = CFStringCreateWithCharacters(nullptr, name, length);
+	if (!s)
+		return false;
+	char buffer[1024];
+	bool ok = CFStringGetCString(s, buffer, sizeof(buffer), kCFStringEncodingUTF8);
+	CFRelease(s);
+	if (ok)
+		out = buffer;
+	return ok;
+}
+
+OSErr FSCreateDirectoryUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name, FSCatalogInfoBitmap whichInfo,
+	const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec, UInt32* newDirID)
+{
+	std::string parent, leaf;
+	if (!refPath(parentRef, parent))
+		return nsvErr;
+	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find('/') != std::string::npos)
+		return bdNamErr;
+	std::string path = normalizePath(parent + "/" + leaf);
+	mode_t mode = 0777;
+	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
+		mode = catalogInfo->permissions.mode & 07777;
+	if (::mkdir(path.c_str(), mode) != 0)
+		return osErrFromErrno(errno);
+	if (newRef)
+		FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+#if !__LP64__
+	if (newSpec)
+		fsSpecForPath(path, newSpec);
+#endif
+	if (newDirID)
+	{
+		struct stat st;
+		uint32_t nodeID = 0, parentID;
+		if (::stat(path.c_str(), &st) == 0)
+			nodeIDsForPath(path, st, &nodeID, &parentID);
+		*newDirID = nodeID;
+	}
+	return noErr;
+}
+
+OSErr FSMoveObject(const FSRef* ref, const FSRef* destDirectory, FSRef* newRef)
+{
+	std::string from, destDir;
+	if (!refPath(ref, from))
+		return fnfErr;
+	if (!refPath(destDirectory, destDir))
+		return nsvErr;
+	OSErr err = moveItem(from, destDir, std::string());
+	if (err == noErr && newRef)
+	{
+		std::string target = normalizePath(destDir + "/" + from.substr(from.find_last_of('/') + 1));
+		FSPathMakeRef((const uint8_t*) target.c_str(), newRef, nullptr);
+	}
+	return err;
+}
+
+OSErr FSExchangeObjects(const FSRef* ref, const FSRef* destRef)
+{
+	std::string a, b;
+	if (!refPath(ref, a) || !refPath(destRef, b))
+		return fnfErr;
+	return exchangeFiles(a, b);
+}
+
+OSErr FSRenameUnicode(const FSRef* ref, UniCharCount nameLength, const UniChar* name, TextEncoding textEncodingHint, FSRef* newRef)
+{
+	std::string path, leaf;
+	if (!refPath(ref, path))
+		return fnfErr;
+	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find('/') != std::string::npos)
+		return bdNamErr;
+	size_t slash = path.find_last_of('/');
+	std::string target = (slash == 0 ? std::string() : path.substr(0, slash)) + "/" + leaf;
+	struct stat st;
+	if (::lstat(target.c_str(), &st) == 0)
+		return dupFNErr;
+	if (::rename(path.c_str(), target.c_str()) != 0)
+		return osErrFromErrno(errno);
+	if (newRef)
+		FSPathMakeRef((const uint8_t*) target.c_str(), newRef, nullptr);
+	return noErr;
+}
+
+static bool isResourceForkName(UniCharCount length, const UniChar* name)
+{
+	HFSUniStr255 rsrc;
+	FSGetResourceForkName(&rsrc);
+	return length == rsrc.length && memcmp(name, rsrc.unicode, 2 * length) == 0;
+}
+
+// The forks of a file are its data fork and its resource fork.
+// QUIRK: FSCreateFork on a fork that exists already succeeds (the resource fork counts as existing whether or not
+// it holds anything), FSDeleteFork succeeds for a resource fork that is not there, and FSIterateForks gives
+// the data fork and then the resource fork of every file, with the size 0 for an empty resource fork. Not
+// documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, APFS),
+// vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+// Test: tests/src/file_manager_hfs.c (the fork calls)
+OSErr FSCreateFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName)
+{
+	std::string path;
+	struct stat st;
+	if (!refPath(ref, path))
+		return fnfErr;
+	if (::stat(path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	if (forkNameLength == 0)
+		return noErr;
+	if (!isResourceForkName(forkNameLength, forkName))
+		return errFSBadForkName;
+	if (getxattr(path.c_str(), kResourceForkName, nullptr, 0, 0, 0) >= 0)
+		return noErr;
+	return ::setxattr(path.c_str(), kResourceForkName, "", 0, 0, 0) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+}
+
+OSErr FSDeleteFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName)
+{
+	std::string path;
+	if (!refPath(ref, path))
+		return fnfErr;
+	if (forkNameLength == 0)
+	{
+		// The data fork goes by being emptied
+		return ::truncate(path.c_str(), 0) == 0 ? (OSErr) noErr : osErrFromErrno(errno);
+	}
+	if (!isResourceForkName(forkNameLength, forkName))
+		return errFSBadForkName;
+	if (::removexattr(path.c_str(), kResourceForkName, 0) != 0 && errno != ENOATTR)
+		return osErrFromErrno(errno);
+	return noErr;
+}
+
+// Gives the forks one by one; the iterator remembers how far it got
+OSErr FSIterateForks(const FSRef* ref, CatPositionRec* forkIterator, HFSUniStr255* forkName, SInt64* forkSize, UInt64* forkPhysicalSize)
+{
+	std::string path;
+	struct stat st;
+	if (!refPath(ref, path))
+		return fnfErr;
+	if (!forkIterator)
+		return paramErr;
+	if (::stat(path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	if (S_ISDIR(st.st_mode))
+		return errFSNoMoreItems;
+
+	// priv[0]: forks given so far
+	int slot = forkIterator->initialize == 0 ? 0 : forkIterator->priv[0];
+	if (slot >= 2)
+		return errFSNoMoreItems;
+	if (slot == 0)
+	{
+		if (forkName)
+			FSGetDataForkName(forkName);
+		if (forkSize)
+			*forkSize = st.st_size;
+		if (forkPhysicalSize)
+			*forkPhysicalSize = (UInt64) st.st_blocks * 512;
+	}
+	else
+	{
+		ssize_t size = getxattr(path.c_str(), kResourceForkName, nullptr, 0, 0, 0);
+		if (size < 0)
+			size = 0;
+		if (forkName)
+			FSGetResourceForkName(forkName);
+		if (forkSize)
+			*forkSize = size;
+		if (forkPhysicalSize)
+			*forkPhysicalSize = ((UInt64) size + 4095) & ~(UInt64) 4095;
+	}
+	forkIterator->initialize = 1;
+	forkIterator->priv[0] = (SInt16) (slot + 1);
+	return noErr;
+}
+
+// Describes an open fork: the one that desiredRefNum names or, with 0, the next of the open forks after
+// the one the iterator remembers.
+OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* iterator, FSIORefNum* actualRefNum,
+	FSForkInfo* forkInfo, FSRef* ref, HFSUniStr255* outForkName)
+{
+	FSIORefNum refNum = desiredRefNum;
+	if (refNum == 0)
+	{
+		std::vector<FSIORefNum> all = openForkRefNums();
+		short index = iterator ? *iterator : 0;
+		if (index < 0 || (size_t) index >= all.size())
+			return errFSNoMoreItems;
+		refNum = all[index];
+		if (iterator)
+			*iterator = index + 1;
+	}
+	// QUIRK: a reference number that is not open gives fnOpnErr (not rfNumErr). Not documented. Evidence:
+	// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
+	// Test: tests/src/file_manager_hfs.c (FSGetForkCBInfo of a closed fork)
+	ForkSnapshot snapshot;
+	if (!forkSnapshotForRefNum(refNum, &snapshot))
+		return fnOpnErr;
+	struct stat st;
+	if (::stat(snapshot.path.c_str(), &st) != 0)
+		return osErrFromErrno(errno);
+	uint32_t nodeID, parentID;
+	nodeIDsForPath(snapshot.path, st, &nodeID, &parentID);
+
+	if (actualRefNum)
+		*actualRefNum = refNum;
+	if (forkInfo)
+	{
+		memset(forkInfo, 0, sizeof(*forkInfo));
+		if (snapshot.permissions & fsWrPerm)
+			forkInfo->flags |= 0x01;
+		if (snapshot.resourceFork)
+			forkInfo->flags |= 0x02;
+		if (isLocked(st))
+			forkInfo->flags |= 0x20;
+		forkInfo->permissions = snapshot.permissions;
+		forkInfo->volume = kBootVolumeRefNum;
+		forkInfo->nodeID = nodeID;
+		forkInfo->forkID = snapshot.resourceFork ? 1 : 0;
+		forkInfo->currentPosition = (UInt64) snapshot.position;
+		forkInfo->logicalEOF = (UInt64) snapshot.logicalSize;
+		forkInfo->physicalEOF = (UInt64) snapshot.logicalSize;
+		forkInfo->process = (UInt64) getpid();
+	}
+	if (ref)
+		FSPathMakeRef((const uint8_t*) snapshot.path.c_str(), ref, nullptr);
+	if (outForkName)
+	{
+		if (snapshot.resourceFork)
+			FSGetResourceForkName(outForkName);
+		else
+			FSGetDataForkName(outForkName);
+	}
+	return noErr;
+}
+
+OSErr PBDeleteObjectSync(FSRefParam* paramBlock)
+{
+	std::string path;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = refPath(paramBlock->ref, path) ? removeItem(path) : (OSErr) fnfErr;
+	return paramBlock->ioResult = err;
+}
+
+OSErr PBMoveObjectSync(FSRefParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSMoveObject(paramBlock->ref, paramBlock->parentRef, paramBlock->newRef);
+}
+
+OSErr PBExchangeObjectsSync(FSRefParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSExchangeObjects(paramBlock->ref, paramBlock->parentRef);
+}
+
+OSErr PBRenameUnicodeSync(FSRefParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSRenameUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name, paramBlock->textEncodingHint, paramBlock->newRef);
+}
+
+OSErr PBSetCatalogInfoSync(FSRefParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetCatalogInfo(paramBlock->ref, paramBlock->whichInfo, paramBlock->catInfo);
+}
+
+// ---- Finder notifications --------------------------------------------------------------------------------
+// Subscriptions are the process's own: FNNotify reaches the subscribers of the directory in this process, on
+// the run loop of the thread that subscribed.
+
+struct FNSubscription
+{
+	std::string directory;
+	FNSubscriptionUPP callback;
+	void* refcon;
+	OptionBits flags;
+	CFRunLoopRef runLoop;
+};
+
+static std::mutex g_fnLock;
+static std::set<FNSubscription*> g_subscriptions;
+
+static OSStatus fnSubscribe(const std::string& directory, FNSubscriptionUPP callback, void* refcon, OptionBits flags, FNSubscriptionRef* out)
+{
+	struct stat st;
+	if (!callback || !out)
+		return paramErr;
+	if (::stat(directory.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+		return fnfErr;
+	FNSubscription* sub = new FNSubscription{normalizePath(directory), callback, refcon, flags, (CFRunLoopRef) CFRetain(CFRunLoopGetCurrent())};
+	std::lock_guard<std::mutex> lock(g_fnLock);
+	g_subscriptions.insert(sub);
+	*out = (FNSubscriptionRef) sub;
+	return noErr;
+}
+
+OSStatus FNSubscribe(const FSRef* directoryRef, FNSubscriptionUPP callback, void* refcon, OptionBits flags, FNSubscriptionRef* subscription)
+{
+	std::string path;
+	if (!refPath(directoryRef, path))
+		return paramErr;
+	return fnSubscribe(path, callback, refcon, flags, subscription);
+}
+
+OSStatus FNSubscribeByPath(const UInt8* directoryPath, FNSubscriptionUPP callback, void* refcon, OptionBits flags, FNSubscriptionRef* subscription)
+{
+	if (!directoryPath)
+		return paramErr;
+	return fnSubscribe((const char*) directoryPath, callback, refcon, flags, subscription);
+}
+
+OSStatus FNUnsubscribe(FNSubscriptionRef subscription)
+{
+	FNSubscription* sub = (FNSubscription*) subscription;
+	{
+		std::lock_guard<std::mutex> lock(g_fnLock);
+		if (!g_subscriptions.erase(sub))
+			return paramErr;
+	}
+	CFRelease(sub->runLoop);
+	delete sub;
+	return noErr;
+}
+
+OSStatus FNGetDirectoryForSubscription(FNSubscriptionRef subscription, FSRef* ref)
+{
+	std::lock_guard<std::mutex> lock(g_fnLock);
+	if (!g_subscriptions.count((FNSubscription*) subscription) || !ref)
+		return paramErr;
+	return FSPathMakeRef((const uint8_t*) ((FNSubscription*) subscription)->directory.c_str(), ref, nullptr);
+}
+
+static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
+{
+	FNSubscriptionUPP callback = sub->callback;
+	void* refcon = sub->refcon;
+	CFRunLoopPerformBlock(sub->runLoop, kCFRunLoopCommonModes, ^{
+		{
+			std::lock_guard<std::mutex> lock(g_fnLock);
+			if (!g_subscriptions.count(sub))
+				return;
+		}
+		callback(message, flags, refcon, (FNSubscriptionRef) sub);
+	});
+	CFRunLoopWakeUp(sub->runLoop);
+}
+
+static OSStatus fnNotifyPath(const std::string& directory, FNMessage message, OptionBits flags)
+{
+	std::string dir = normalizePath(directory);
+	std::lock_guard<std::mutex> lock(g_fnLock);
+	for (FNSubscription* sub : g_subscriptions)
+		if (sub->directory == dir)
+			deliver(sub, message, flags);
+	return noErr;
+}
+
+// The notification names the directory whose contents changed
+OSStatus FNNotify(const FSRef* ref, FNMessage message, OptionBits flags)
+{
+	std::string path;
+	struct stat st;
+	if (!refPath(ref, path))
+		return paramErr;
+	if (::stat(path.c_str(), &st) != 0)
+		return fnfErr;
+	if (!S_ISDIR(st.st_mode))
+		return paramErr;
+	return fnNotifyPath(path, message, flags);
+}
+
+OSStatus FNNotifyByPath(const UInt8* path, FNMessage message, OptionBits flags)
+{
+	if (!path)
+		return paramErr;
+	return fnNotifyPath((const char*) path, message, flags);
+}
+
+OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
+{
+	std::lock_guard<std::mutex> lock(g_fnLock);
+	for (FNSubscription* sub : g_subscriptions)
+		deliver(sub, message, flags);
+	return noErr;
+}
+
+FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
+void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }

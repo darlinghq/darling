@@ -23,6 +23,12 @@ add_framework(QD
     	src/QDRects.c
     	src/QDRegions.c
     	src/QDPorts.c
+    	src/QDPortState.c
+    	src/QDRgnDef.c
+    	src/QDDevices.c
+    	src/QDColor.c
+    	src/QDCursor.c
+    	src/QDProcs.c
     	src/QDPictures.c
     	src/QDDrawing.c
     	src/QDBridge.c

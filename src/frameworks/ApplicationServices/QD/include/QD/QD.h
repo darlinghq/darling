@@ -134,6 +134,7 @@ extern "C" {
 #endif
 
 /* Cursor visibility. */
+void ObscureCursor(void);
 void InitCursor(void);
 void HideCursor(void);
 void ShowCursor(void);
@@ -190,6 +191,12 @@ Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB);
 Boolean PtInRgn(Point pt, RgnHandle rgn);
 Boolean RectInRgn(const Rect *r, RgnHandle rgn);
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds);
+Boolean EqualPt(Point a, Point b);
+void MapPt(Point *pt, const Rect *srcRect, const Rect *dstRect);
+void MapRect(Rect *r, const Rect *srcRect, const Rect *dstRect);
+void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect);
+void ScalePt(Point *pt, const Rect *srcRect, const Rect *dstRect);
+OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap);
 #ifndef __LP64__
 /* Pictures (32-bit only, as on macOS) */
 #pragma pack(push, 2)
@@ -252,6 +259,164 @@ QDErr LockPortBits(GrafPtr port);
 QDErr UnlockPortBits(GrafPtr port);
 void QDFlushPortBuffer(CGrafPtr port, RgnHandle region);
 QDErr QDError(void);
+
+/* The bottleneck procedures of a port: drawing is done through them when a port has them (32-bit only) */
+enum {
+	kQDGrafVerbFrame = 0,
+	kQDGrafVerbPaint = 1,
+	kQDGrafVerbErase = 2,
+	kQDGrafVerbInvert = 3,
+	kQDGrafVerbFill = 4
+};
+typedef SInt8 GrafVerb;
+typedef void (*QDTextProcPtr)(short byteCount, const void *textBuf, Point numer, Point denom);
+typedef void (*QDLineProcPtr)(Point newPt);
+typedef void (*QDRectProcPtr)(GrafVerb verb, const Rect *r);
+typedef void (*QDRRectProcPtr)(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight);
+typedef void (*QDOvalProcPtr)(GrafVerb verb, const Rect *r);
+typedef void (*QDArcProcPtr)(GrafVerb verb, const Rect *r, short startAngle, short arcAngle);
+typedef void (*QDPolyProcPtr)(GrafVerb verb, Handle poly);
+typedef void (*QDRgnProcPtr)(GrafVerb verb, RgnHandle rgn);
+typedef void (*QDBitsProcPtr)(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, short mode, RgnHandle maskRgn);
+typedef void (*QDCommentProcPtr)(short kind, short dataSize, Handle dataHandle);
+typedef short (*QDTxMeasProcPtr)(short byteCount, const void *textAddr, Point *numer, Point *denom, void *info);
+typedef void (*QDGetPicProcPtr)(void *dataPtr, short byteCount);
+typedef void (*QDPutPicProcPtr)(const void *dataPtr, short byteCount);
+typedef void (*QDOpcodeProcPtr)(const Rect *fromRect, const Rect *toRect, UInt16 opcode, SInt16 version);
+typedef QDTextProcPtr QDTextUPP;
+typedef QDLineProcPtr QDLineUPP;
+typedef QDRectProcPtr QDRectUPP;
+typedef QDRRectProcPtr QDRRectUPP;
+typedef QDOvalProcPtr QDOvalUPP;
+typedef QDArcProcPtr QDArcUPP;
+typedef QDPolyProcPtr QDPolyUPP;
+typedef QDRgnProcPtr QDRgnUPP;
+typedef QDBitsProcPtr QDBitsUPP;
+typedef QDCommentProcPtr QDCommentUPP;
+typedef QDTxMeasProcPtr QDTxMeasUPP;
+typedef QDGetPicProcPtr QDGetPicUPP;
+typedef QDPutPicProcPtr QDPutPicUPP;
+typedef QDOpcodeProcPtr QDOpcodeUPP;
+#pragma pack(push, 2)
+struct CQDProcs {
+	QDTextUPP textProc;
+	QDLineUPP lineProc;
+	QDRectUPP rectProc;
+	QDRRectUPP rRectProc;
+	QDOvalUPP ovalProc;
+	QDArcUPP arcProc;
+	QDPolyUPP polyProc;
+	QDRgnUPP rgnProc;
+	QDBitsUPP bitsProc;
+	QDCommentUPP commentProc;
+	QDTxMeasUPP txMeasProc;
+	QDGetPicUPP getPicProc;
+	QDPutPicUPP putPicProc;
+	QDOpcodeUPP opcodeProc;
+	void *newProc1;
+	void *newProc2;
+	void *newProc3;
+	void *newProc4;
+	void *newProc5;
+	void *newProc6;
+};
+#pragma pack(pop)
+typedef struct CQDProcs CQDProcs;
+typedef CQDProcs *CQDProcsPtr;
+CQDProcsPtr GetPortGrafProcs(CGrafPtr port);
+void SetPortGrafProcs(CGrafPtr port, CQDProcsPtr procs);
+void SetStdCProcs(CQDProcs *procs);
+void StdRect(GrafVerb verb, const Rect *r);
+void StdRgn(GrafVerb verb, RgnHandle rgn);
+void StdLine(Point newPt);
+QDRectUPP NewQDRectUPP(QDRectProcPtr userRoutine);
+QDRgnUPP NewQDRgnUPP(QDRgnProcPtr userRoutine);
+QDLineUPP NewQDLineUPP(QDLineProcPtr userRoutine);
+void DisposeQDRectUPP(QDRectUPP userUPP);
+void DisposeQDRgnUPP(QDRgnUPP userUPP);
+void DisposeQDLineUPP(QDLineUPP userUPP);
+void InvokeQDRectUPP(GrafVerb verb, const Rect *r, QDRectUPP userUPP);
+void InvokeQDRgnUPP(GrafVerb verb, RgnHandle rgn, QDRgnUPP userUPP);
+void InvokeQDLineUPP(Point newPt, QDLineUPP userUPP);
+
+/* Black and white cursors (32-bit only) */
+#pragma pack(push, 2)
+typedef short Bits16[16];
+struct Cursor {
+	Bits16 data;
+	Bits16 mask;
+	Point hotSpot;
+};
+#pragma pack(pop)
+/* Sources that include the X11 headers define QD_NO_CURSOR_TYPEDEF: X11 has a Cursor of its own. */
+#ifndef QD_NO_CURSOR_TYPEDEF
+typedef struct Cursor Cursor;
+#endif
+typedef struct Cursor *CursPtr;
+typedef CursPtr *CursHandle;
+void SetCursor(const struct Cursor *crsr);
+CursHandle GetCursor(short cursorID);
+
+/* Graphics devices: the screens and the device of an offscreen world */
+GDHandle GetMainDevice(void);
+GDHandle GetDeviceList(void);
+GDHandle GetNextDevice(GDHandle curDevice);
+GDHandle GetMaxDevice(const Rect *globalRect);
+GDHandle GetGDevice(void);
+void SetGDevice(GDHandle gd);
+GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
+Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+
+/* Color tables and pixel maps */
+CTabHandle GetCTable(short ctID);
+void DisposeCTable(CTabHandle cTable);
+SInt32 GetCTSeed(void);
+void CTabChanged(CTabHandle ctab);
+PixMapHandle NewPixMap(void);
+void DisposePixMap(PixMapHandle pm);
+SInt8 GetPixelsState(PixMapHandle pm);
+void SetPixelsState(PixMapHandle pm, SInt8 state);
+
+/* The fields of a port, through accessors (the port record itself is opaque here). */
+RGBColor *GetPortBackColor(CGrafPtr port, RGBColor *backColor);
+RGBColor *GetPortForeColor(CGrafPtr port, RGBColor *foreColor);
+RGBColor *GetPortOpColor(CGrafPtr port, RGBColor *opColor);
+RGBColor *GetPortHiliteColor(CGrafPtr port, RGBColor *hiliteColor);
+void OpColor(const RGBColor *color);
+void HiliteColor(const RGBColor *color);
+UInt8 LMGetHiliteMode(void);
+void LMSetHiliteMode(UInt8 value);
+void LMGetHiliteRGB(RGBColor *hiliteRGBValue);
+void LMSetHiliteRGB(const RGBColor *hiliteRGBValue);
+Point *GetPortPenLocation(CGrafPtr port, Point *penLocation);
+Point *GetPortPenSize(CGrafPtr port, Point *penSize);
+SInt32 GetPortPenMode(CGrafPtr port);
+void SetPortPenSize(CGrafPtr port, Point penSize);
+void SetPortPenMode(CGrafPtr port, SInt32 penMode);
+short GetPortFracHPenLocation(CGrafPtr port);
+void SetPortFracHPenLocation(CGrafPtr port, short pnLocHFrac);
+short GetPortChExtra(CGrafPtr port);
+void SetPortTextFont(CGrafPtr port, short txFont);
+void SetPortTextSize(CGrafPtr port, short txSize);
+void SetPortTextFace(CGrafPtr port, StyleParameter face);
+RgnHandle GetPortClipRegion(CGrafPtr port, RgnHandle clipRgn);
+RgnHandle GetPortVisibleRegion(CGrafPtr port, RgnHandle visRgn);
+void SetPortClipRegion(CGrafPtr port, RgnHandle clipRgn);
+void SetPortVisibleRegion(CGrafPtr port, RgnHandle visRgn);
+void SetOrigin(short h, short v);
+void MovePortTo(short leftGlobal, short topGlobal);
+void PortSize(short width, short height);
+void SetPortBounds(CGrafPtr port, const Rect *rect);
+Boolean IsPortColor(CGrafPtr port);
+Boolean IsPortOffscreen(CGrafPtr port);
+Boolean IsPortRegionBeingDefined(CGrafPtr port);
+Boolean IsPortPictureBeingDefined(CGrafPtr port);
+Boolean IsPortPolyBeingDefined(CGrafPtr port);
+Boolean QDIsPortBuffered(CGrafPtr port);
+Boolean QDIsPortBufferDirty(CGrafPtr port);
+OSStatus QDGetDirtyRegion(CGrafPtr port, RgnHandle rgn);
+OSStatus QDSetDirtyRegion(CGrafPtr port, RgnHandle rgn);
+void PortChanged(GrafPtr port);
 
 /* Transfer modes of the drawing and copying calls */
 enum {
@@ -321,6 +486,8 @@ void GetForeColor(RGBColor *color);
 void GetBackColor(RGBColor *color);
 void ForeColor(SInt32 color);
 void BackColor(SInt32 color);
+void GetCPixel(short h, short v, RGBColor *cPix);
+void SetCPixel(short h, short v, const RGBColor *cPix);
 
 /* Text state of the current port */
 void TextFont(short font);
@@ -338,6 +505,13 @@ void PaintRect(const Rect *r);
 void EraseRect(const Rect *r);
 void InvertRect(const Rect *r);
 void FillRect(const Rect *r, const Pattern *pat);
+void FillRgn(RgnHandle rgn, const Pattern *pat);
+void PaintRgn(RgnHandle rgn);
+void EraseRgn(RgnHandle rgn);
+void InvertRgn(RgnHandle rgn);
+void FrameRgn(RgnHandle rgn);
+void OpenRgn(void);
+void CloseRgn(RgnHandle dstRgn);
 void ClipRect(const Rect *r);
 void SetClip(RgnHandle rgn);
 void GetClip(RgnHandle rgn);
@@ -373,12 +547,25 @@ short TextWidth(const void *textBuf, short firstByte, short byteCount);
 short StringWidth(ConstStr255Param s);
 short CharWidth(CharParameter ch);
 void GetFontInfo(FontInfo *info);
+#pragma pack(push, 2)
+struct FMetricRec {
+	Fixed ascent;
+	Fixed descent;
+	Fixed leading;
+	Fixed widMax;
+	Handle wTabHandle;
+};
+#pragma pack(pop)
+typedef struct FMetricRec FMetricRec;
+typedef FMetricRec *FMetricRecPtr;
+void FontMetrics(FMetricRecPtr theMetrics);
 void GetFNum(ConstStr255Param name, short *familyID);
 void GetFontName(short familyID, Str255 name);
 
 /* Quartz drawing into a port (32-bit only, as on macOS) */
 OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext);
 OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext);
+OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port);
 
 /* Conversion between the port's local coordinates and the screen's global ones */
 void QDGlobalToLocalPoint(CGrafPtr port, Point *point);
