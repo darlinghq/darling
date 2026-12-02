@@ -123,6 +123,10 @@ class Expand(unittest.TestCase):
         self.assertEqual(u["install"], [{"dir": "src/external/less", "component": "cli"}])
         self.assertEqual((u["arches"], u["hard"]), (["x86_64", "arm64"], ["sysroot", "toolchain"]))
 
+    def test_a_directory_inside_a_submodule_is_keyed_by_the_submodule(self):
+        u = ci.expand_unit({"dir": "src/external/file/file", "path": "src/external/file"})
+        self.assertEqual((u["paths"], u["ninja_targets"]), (["src/external/file"], ["src/external/file/file/all"]))
+
     def test_explicit_fields_win(self):
         u = ci.expand_unit({"dir": "d", "arches": ["arm64"], "components": ["cli", "system"]})
         self.assertEqual((u["arches"], [i["component"] for i in u["install"]]), (["arm64"], ["cli", "system"]))

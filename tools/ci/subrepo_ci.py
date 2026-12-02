@@ -50,12 +50,13 @@ def sha256(obj):
 
 def expand_unit(u):
     """A unit that names its directory ("dir") gets the usual fields: the program directories of the
-    cli component, built for the 64-bit slices against the core unit and the toolchain."""
+    cli component, built for the 64-bit slices against the core unit and the toolchain. "path" is the
+    submodule the directory belongs to when it is not the directory itself (file/file)."""
     d = u.get("dir")
     if not d:
         return u
     u = dict(u)
-    u["paths"] = [d] + u.get("extra_paths", [])
+    u["paths"] = [u.get("path", d)] + u.get("extra_paths", [])
     u.setdefault("arches", ["x86_64", "arm64"])
     u.setdefault("hard", ["sysroot", "toolchain"])
     u.setdefault("group", "cli")

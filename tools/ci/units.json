@@ -125,6 +125,15 @@
         "*/csu/*start.S.o"
       ]
     },
+    "DSTools": {
+      "dir": "src/external/DSTools"
+    },
+    "adv_cmds": {
+      "dir": "src/external/adv_cmds",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
     "awk": {
       "dir": "src/external/awk"
     },
@@ -134,8 +143,38 @@
     "bc": {
       "dir": "src/external/bc"
     },
+    "bomutils": {
+      "dir": "src/external/bomutils"
+    },
+    "crontabs": {
+      "dir": "src/external/crontabs",
+      "components": [
+        "system"
+      ],
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
     "doc_cmds": {
       "dir": "src/external/doc_cmds"
+    },
+    "file": {
+      "dir": "src/external/file/file",
+      "path": "src/external/file",
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/liblzma",
+        "src/external/libcxx"
+      ]
+    },
+    "file_cmds": {
+      "dir": "src/external/file_cmds",
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/liblzma",
+        "src/external/libutil",
+        "src/external/libcxx"
+      ]
     },
     "gnudiff": {
       "dir": "src/external/gnudiff"
@@ -149,8 +188,27 @@
         "src/external/pcre"
       ]
     },
+    "groff": {
+      "dir": "src/external/groff",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
     "less": {
       "dir": "src/external/less"
+    },
+    "libauto": {
+      "dir": "src/external/libauto",
+      "extra_paths": [
+        "src/external/libcxx",
+        "src/external/libcxxabi"
+      ]
+    },
+    "libpcap": {
+      "dir": "src/external/libpcap"
+    },
+    "lsof": {
+      "dir": "src/external/lsof"
     },
     "mail_cmds": {
       "dir": "src/external/mail_cmds"
@@ -164,17 +222,50 @@
     "nano": {
       "dir": "src/external/nano"
     },
+    "network_cmds": {
+      "dir": "src/external/network_cmds",
+      "extra_paths": [
+        "src/external/libutil",
+        "src/external/libcxx"
+      ]
+    },
     "patch_cmds": {
       "dir": "src/external/patch_cmds"
     },
+    "rsync": {
+      "dir": "src/external/rsync",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
     "screen": {
       "dir": "src/external/screen"
+    },
+    "tcsh": {
+      "dir": "src/external/tcsh",
+      "components": [
+        "system"
+      ],
+      "extra_paths": [
+        "src/external/libiconv",
+        "src/external/libcxx"
+      ]
     },
     "text_cmds": {
       "dir": "src/external/text_cmds"
     },
     "zip": {
       "dir": "src/external/zip"
+    },
+    "zsh": {
+      "dir": "src/external/zsh",
+      "components": [
+        "system"
+      ],
+      "extra_paths": [
+        "src/external/libiconv",
+        "src/external/libcxx"
+      ]
     }
   },
   "pack_version": "1"
