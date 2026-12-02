@@ -37,6 +37,7 @@
 #include <CarbonCore/Script.h>
 #include <CarbonCore/TextCommon.h>
 #include <CarbonCore/TextEncodingConverter.h>
+#include <CarbonCore/UnicodeConverter.h>
 #include <CarbonCore/TextUtils.h>
 #include <CarbonCore/StringCompare.h>
 #include <CarbonCore/NumberFormatting.h>
