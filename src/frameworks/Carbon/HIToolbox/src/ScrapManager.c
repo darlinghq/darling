@@ -39,6 +39,7 @@ enum
 struct OpaqueScrapRef
 {
 	UInt32 magic;
+	bool valid;
 	PasteboardRef pasteboard;
 	CFStringRef name;
 	struct OpaqueScrapRef* next;
@@ -54,7 +55,7 @@ static ScrapRef scrapNamed(CFStringRef name)
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueScrapRef* s = g_scraps; s; s = s->next)
 	{
-		if (CFEqual(s->name, name))
+		if (s->valid && CFEqual(s->name, name))
 		{
 			pthread_mutex_unlock(&g_lock);
 			return s;
@@ -66,6 +67,7 @@ static ScrapRef scrapNamed(CFStringRef name)
 	if (scrap && PasteboardCreate(pasteboardName, &scrap->pasteboard) == noErr)
 	{
 		scrap->magic = kScrapMagic;
+		scrap->valid = true;
 		scrap->name = CFRetain(name);
 		scrap->next = g_scraps;
 		g_scraps = scrap;
@@ -85,7 +87,7 @@ static bool isScrap(ScrapRef ref)
 
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueScrapRef* s = g_scraps; s && !found; s = s->next)
-		found = s == ref;
+		found = s == ref && s->valid;
 	pthread_mutex_unlock(&g_lock);
 	return found;
 }
@@ -148,27 +150,7 @@ OSStatus GetScrapByName(CFStringRef name, OptionBits options, ScrapRef* scrap)
 	if (!*scrap)
 		return internalScrapErr;
 	if (options & kScrapClearNamedScrap)
-	{
-		// QUIRK: acquiring a named scrap for clearing gives a new scrap reference for it, and clears it. Not
-		// documented ("bumping"). Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: the reference
-		// differed from the one before and the flavors were gone).
-		// Test: test_named_scrap in tests/src/classic_scrap_manager.c
-		struct OpaqueScrapRef* bumped = calloc(1, sizeof(*bumped));
-
-		if (!bumped || PasteboardClear((*scrap)->pasteboard) != noErr)
-		{
-			free(bumped);
-			return internalScrapErr;
-		}
-		pthread_mutex_lock(&g_lock);
-		bumped->magic = kScrapMagic;
-		bumped->pasteboard = (PasteboardRef) CFRetain((*scrap)->pasteboard);
-		bumped->name = CFRetain((*scrap)->name);
-		bumped->next = g_scraps;
-		g_scraps = bumped;
-		pthread_mutex_unlock(&g_lock);
-		*scrap = bumped;
-	}
+		return ClearScrap(scrap);
 	return noErr;
 }
 
@@ -179,12 +161,38 @@ OSStatus ClearCurrentScrap(void)
 	return scrap ? ClearScrap(&scrap) : internalScrapErr;
 }
 
-// Acquires the scrap: what was in it is gone, and the program is its owner
+// Acquires the scrap: what was in it is gone, and the program is its owner.
+// QUIRK: clearing a scrap gives it a new scrap reference, and the references from before are no longer valid
+// (badScrapRefErr); this holds for ClearScrap, ClearCurrentScrap and GetScrapByName with kScrapClearNamedScrap.
+// Not documented. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: the reference after the clear
+// differed from the one before, and the old one was refused by every call). ClearScrap(NULL) is paramErr there.
+// Test: test_flavors, test_named_scrap and test_invalid in tests/src/classic_scrap_manager.c
 OSStatus ClearScrap(ScrapRef* scrap)
 {
-	if (!scrap || !isScrap(*scrap))
+	if (!scrap)
+		return paramErr;
+	if (!isScrap(*scrap))
 		return badScrapRefErr;
-	return PasteboardClear((*scrap)->pasteboard);
+
+	struct OpaqueScrapRef* fresh = calloc(1, sizeof(*fresh));
+
+	if (!fresh || PasteboardClear((*scrap)->pasteboard) != noErr)
+	{
+		free(fresh);
+		return internalScrapErr;
+	}
+	pthread_mutex_lock(&g_lock);
+	fresh->magic = kScrapMagic;
+	fresh->valid = true;
+	fresh->pasteboard = (PasteboardRef) CFRetain((*scrap)->pasteboard);
+	fresh->name = CFRetain((*scrap)->name);
+	fresh->next = g_scraps;
+	g_scraps = fresh;
+	// The old reference stays allocated (and in the list), so that it can never be mistaken for a new one
+	(*scrap)->valid = false;
+	pthread_mutex_unlock(&g_lock);
+	*scrap = fresh;
+	return noErr;
 }
 
 OSStatus GetScrapFlavorFlags(ScrapRef scrap, ScrapFlavorType flavorType, ScrapFlavorFlags* flavorFlags)

@@ -25,6 +25,11 @@ static void test_flavors(void)
 
 	// An empty scrap has no flavors
 	CHECK(ClearCurrentScrap() == noErr);
+	// QUIRK (see ClearScrap): clearing gives the scrap a new reference, and the old one is refused
+	CHECK(GetScrapFlavorSize(scrap, kScrapFlavorTypeText, &size) == badScrapRefErr);
+	CHECK(PutScrapFlavor(scrap, kScrapFlavorTypeText, kScrapFlavorMaskNone, 5, "hello") == badScrapRefErr);
+	CHECK(GetCurrentScrap(&again) == noErr && again != scrap);
+	scrap = again;
 	CHECK(GetScrapFlavorSize(scrap, kScrapFlavorTypeText, &size) == noTypeErr);
 	CHECK(GetScrapFlavorFlags(scrap, kScrapFlavorTypeText, &flags) == noTypeErr);
 	{
@@ -108,7 +113,7 @@ static void test_invalid(void)
 	CHECK(GetScrapFlavorData(bad, 'TEXT', &size, NULL) == badScrapRefErr);
 	CHECK(PutScrapFlavor(bad, 'TEXT', 0, 1, "a") == badScrapRefErr);
 	CHECK(ClearScrap(&bad) == badScrapRefErr);
-	CHECK(ClearScrap(NULL) == badScrapRefErr);
+	CHECK(ClearScrap(NULL) == paramErr);
 	CHECK(GetScrapByName(NULL, 0, &bad) == paramErr);
 }
 
