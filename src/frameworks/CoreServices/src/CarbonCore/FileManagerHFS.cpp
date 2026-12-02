@@ -551,6 +551,31 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 	return paramBlock->hFileInfo.ioResult = err;
 }
 
+// QUIRK: the old catalog search fails with paramErr on the volume, whatever the search bits, the match buffer
+// and the volume reference (a volume number that does not exist included), and finds nothing. The volume has no
+// catalog search (it is presented as an APFS one, whose volume parameters lack the bHasCatSearch bit); on an
+// HFS+ volume macOS 10.14.4 finds the items whose names contain the search string, directories included, and
+// answers eofErr when the search reaches the end of the volume. Evidence: black-box observation on macOS 10.14.4
+// i386 (tier 2), vd-upstream/mac-probes/rl1205-host5/cs1.c (APFS volume and a scratch HFS+ disk image).
+// Test: tests/src/file_manager_catalog_search.c
+OSErr PBCatSearchSync(CSParamPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	paramBlock->ioActMatchCount = 0;
+	return paramBlock->ioResult = paramErr;
+}
+
+OSErr PBCatSearchAsync(CSParamPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = PBCatSearchSync(paramBlock);
+	if (paramBlock->ioCompletion)
+		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+	return err;
+}
+
 static OSErr applyDates(const std::string& path, uint32_t modified)
 {
 	struct timeval tv[2];

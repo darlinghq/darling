@@ -82,6 +82,111 @@ enum {
 };
 typedef OptionBits FSIteratorFlags;
 
+// What a catalog search compares (the search bits of a CSParam and of FSSearchParams). Several share a value: the
+// directory names are those of the file ones for the fields both have.
+enum {
+	fsSBPartialName = 0x00000001,
+	fsSBFullName = 0x00000002,
+	fsSBFlAttrib = 0x00000004,
+	fsSBFlFndrInfo = 0x00000008,
+	fsSBFlLgLen = 0x00000020,
+	fsSBFlPyLen = 0x00000040,
+	fsSBFlRLgLen = 0x00000080,
+	fsSBFlRPyLen = 0x00000100,
+	fsSBFlCrDat = 0x00000200,
+	fsSBFlMdDat = 0x00000400,
+	fsSBFlBkDat = 0x00000800,
+	fsSBFlXFndrInfo = 0x00001000,
+	fsSBFlParID = 0x00002000,
+	fsSBNegate = 0x00004000,
+	fsSBDrUsrWds = 0x00000008,
+	fsSBDrNmFls = 0x00000010,
+	fsSBDrCrDat = 0x00000200,
+	fsSBDrMdDat = 0x00000400,
+	fsSBDrBkDat = 0x00000800,
+	fsSBDrFndrInfo = 0x00001000,
+	fsSBDrParID = 0x00002000,
+	fsSBNodeID = 0x00008000,
+	fsSBAttributeModDate = 0x00010000,
+	fsSBAccessDate = 0x00020000,
+	fsSBPermissions = 0x00040000,
+	fsSBSkipPackageContents = 0x00080000,
+	fsSBSkipHiddenItems = 0x00100000,
+	fsSBUserID = 0x00200000,
+	fsSBGroupID = 0x00400000
+};
+
+enum {
+	fsSBPartialNameBit = 0,
+	fsSBFullNameBit = 1,
+	fsSBFlAttribBit = 2,
+	fsSBFlFndrInfoBit = 3,
+	fsSBFlLgLenBit = 5,
+	fsSBFlPyLenBit = 6,
+	fsSBFlRLgLenBit = 7,
+	fsSBFlRPyLenBit = 8,
+	fsSBFlCrDatBit = 9,
+	fsSBFlMdDatBit = 10,
+	fsSBFlBkDatBit = 11,
+	fsSBFlXFndrInfoBit = 12,
+	fsSBFlParIDBit = 13,
+	fsSBNegateBit = 14,
+	fsSBDrUsrWdsBit = 3,
+	fsSBDrNmFlsBit = 4,
+	fsSBDrCrDatBit = 9,
+	fsSBDrMdDatBit = 10,
+	fsSBDrBkDatBit = 11,
+	fsSBDrFndrInfoBit = 12,
+	fsSBDrParIDBit = 13,
+	fsSBNodeIDBit = 15,
+	fsSBAttributeModDateBit = 16,
+	fsSBAccessDateBit = 17,
+	fsSBPermissionsBit = 18,
+	fsSBSkipPackageContentsBit = 19,
+	fsSBSkipHiddenItemsBit = 20,
+	fsSBUserIDBit = 21,
+	fsSBGroupIDBit = 22
+};
+
+// The criteria of FSCatalogSearch and PBCatalogSearch (searchBits are the fsSB constants).
+struct FSSearchParams {
+	Duration searchTime;
+	OptionBits searchBits;
+	UniCharCount searchNameLength;
+	const UniChar* searchName;
+	FSCatalogInfo* searchInfo1; // values and lower bounds
+	FSCatalogInfo* searchInfo2; // masks and upper bounds
+};
+typedef struct FSSearchParams FSSearchParams;
+typedef FSSearchParams* FSSearchParamsPtr;
+
+// The parameter block of the iterator, bulk catalog information and catalog search calls
+#pragma pack(push, 2)
+struct FSCatalogBulkParam {
+	QElemPtr qLink;
+	SInt16 qType;
+	SInt16 ioTrap;
+	Ptr ioCmdAddr;
+	IOCompletionUPP ioCompletion;
+	volatile OSErr ioResult;
+	Boolean containerChanged;
+	UInt8 reserved;
+	FSIteratorFlags iteratorFlags;
+	FSIterator iterator;
+	const FSRef* container;
+	ItemCount maximumItems;
+	ItemCount actualItems;
+	FSCatalogInfoBitmap whichInfo;
+	FSCatalogInfo* catalogInfo;
+	FSRef* refs;
+	FSSpec* specs;
+	HFSUniStr255* names;
+	const FSSearchParams* searchParams;
+};
+#pragma pack(pop)
+typedef struct FSCatalogBulkParam FSCatalogBulkParam;
+typedef FSCatalogBulkParam* FSCatalogBulkParamPtr;
+
 // Which FSVolumeInfo fields FSGetVolumeInfo fills (FSVolumeInfoBitmap).
 enum {
 	kFSVolInfoNone = 0x0000,
@@ -163,6 +268,15 @@ OSErr FSSetForkPosition(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 posit
 OSErr FSOpenIterator(const FSRef* container, FSIteratorFlags iteratorFlags, FSIterator* iterator);
 OSErr FSCloseIterator(FSIterator iterator);
 OSErr FSGetCatalogInfoBulk(FSIterator iterator, ItemCount maximumObjects, ItemCount* actualObjects, Boolean* containerChanged, FSCatalogInfoBitmap whichInfo, FSCatalogInfo* catalogInfos, FSRef* refs, FSSpecPtr specs, HFSUniStr255* names);
+OSErr FSCatalogSearch(FSIterator iterator, const FSSearchParams* searchCriteria, ItemCount maximumObjects, ItemCount* actualObjects, Boolean* containerChanged, FSCatalogInfoBitmap whichInfo, FSCatalogInfo* catalogInfos, FSRef* refs, FSSpecPtr specs, HFSUniStr255* names);
+OSErr PBOpenIteratorSync(FSCatalogBulkParam* paramBlock);
+void PBOpenIteratorAsync(FSCatalogBulkParam* paramBlock);
+OSErr PBCloseIteratorSync(FSCatalogBulkParam* paramBlock);
+void PBCloseIteratorAsync(FSCatalogBulkParam* paramBlock);
+OSErr PBGetCatalogInfoBulkSync(FSCatalogBulkParam* paramBlock);
+void PBGetCatalogInfoBulkAsync(FSCatalogBulkParam* paramBlock);
+OSErr PBCatalogSearchSync(FSCatalogBulkParam* paramBlock);
+void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock);
 
 OSStatus FSEjectVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter);
 
@@ -215,6 +329,11 @@ enum {
 	bHasBlankAccessPrivileges = 4,
 	bSupportsAsyncRequests = 3,
 	bSupportsTrashVolumeCache = 2
+};
+
+// Bits of vMExtendedAttributes of the volume parameters
+enum {
+	bSupportsFSCatalogSearch = 2
 };
 
 // The I/O flavour of the legacy File Manager parameter block; PBHGetVolParmsSync reads the
@@ -739,6 +858,7 @@ typedef union HParamBlockRec HParamBlockRec;
 typedef HParamBlockRec* HParmBlkPtr;
 #pragma pack(pop)
 
+
 // Calls on a parameter block; the Async form completes before it returns and leaves its result in ioResult.
 OSErr PBReadSync(ParmBlkPtr paramBlock);
 OSErr PBReadAsync(ParmBlkPtr paramBlock);
@@ -774,6 +894,7 @@ OSErr PBGetCatInfoAsync(CInfoPBPtr paramBlock);
 OSErr PBSetCatInfoSync(CInfoPBPtr paramBlock);
 OSErr PBSetCatInfoAsync(CInfoPBPtr paramBlock);
 OSErr PBCatSearchSync(CSParamPtr paramBlock);
+OSErr PBCatSearchAsync(CSParamPtr paramBlock);
 OSErr PBXGetVolInfoSync(XVolumeParamPtr paramBlock);
 
 OSErr PBHOpenSync(HParmBlkPtr paramBlock);
