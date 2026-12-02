@@ -27,12 +27,16 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <dirent.h>
 #include <cstring>
+#include <cstddef>
 #include <CoreFoundation/CFNumber.h>
 #include <CoreFoundation/CFBundle.h>
 #include <stdio.h>
 #include <ctype.h>
 #include <iostream>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
+#include <libproc.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 
 #define STUB() // TODO
 #ifndef PATH_MAX
@@ -211,32 +215,63 @@ OSStatus GetProcessForPID(pid_t pid, ProcessSerialNumber* psn)
 	return noErr;
 }
 
+// The ticks (a sixtieth of a second) since the system started at the moment the process started
+static UInt32 launchTicks(pid_t pid)
+{
+	struct proc_bsdinfo info;
+	struct timeval boot;
+	size_t size = sizeof(boot);
+	int mib[2] = { CTL_KERN, KERN_BOOTTIME };
+
+	if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != (int) sizeof(info) || sysctl(mib, 2, &boot, &size, nullptr, 0) != 0)
+		return 1;
+
+	int64_t seconds = (int64_t) info.pbi_start_tvsec - boot.tv_sec;
+
+	return seconds > 0 ? (UInt32) (seconds * 60 + info.pbi_start_tvusec / 16667) : 1;
+}
+
+// QUIRK: the length of the record is not checked (59, 64 and 72 bytes of the extended record all work, and a
+// record of 72 bytes gets the fields of the one of 60); the fields that fit in the length are filled. The type
+// is 'APPL' and the signature '????', the mode is that of a 32-bit application that is aware of high-level
+// events and can be in the background, and the application file is the executable (with its volume, its parent
+// directory ID and its name). Not documented. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2).
+// Test: tests/src/process_information.c
 OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
 {
 	pid_t pid;
 	OSErr err;
 
-	if (!pi || pi->processInfoLength != sizeof(ProcessInfoRec))
+	if (!pi)
 		return paramErr;
 
+	UInt32 length = pi->processInfoLength;
+
+	if (length < offsetof(ProcessInfoRec, processNumber))
+		return paramErr;
 	err = resolvePID(psn, &pid);
 	if (err != noErr)
 		return err;
 
-	StringPtr nameBuf = pi->processName;
-	FSRef* appRef = pi->processAppRef;
-	memset(pi, 0, sizeof(*pi));
-	pi->processInfoLength = sizeof(*pi);
-	pi->processName = nameBuf;
-	pi->processAppRef = appRef;
+	// The record is built on its own and as much of it as the length allows is handed out
+	ProcessInfoRec out;
 
-	err = GetProcessForPID(pid, &pi->processNumber);
+	memset(&out, 0, sizeof(out));
+	StringPtr nameBuf = pi->processName;
+	void* appFile = length >= sizeof(ProcessInfoRec) ? (void*) pi->processAppRef : nullptr;
+
+	out.processInfoLength = length;
+	out.processName = nameBuf;
+	out.processAppRef = (FSRef*) appFile;
+
+	err = GetProcessForPID(pid, &out.processNumber);
 	if (err != noErr)
 		return err;
 
-	// Processes without a creator or file type report '????'.
-	pi->processType = '????';
-	pi->processSignature = '????';
+	out.processType = 'APPL';
+	out.processSignature = '????';
+	out.processMode = modeCanBackground | modeGetFrontClicks | mode32BitCompatible | modeHighLevelEventAware | modeLocalAndRemoteHLEvents;
+	out.processLaunchDate = launchTicks(pid);
 
 	if (nameBuf)
 	{
@@ -250,6 +285,20 @@ OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
 			CFRelease(name);
 		}
 	}
+#ifndef __LP64__
+	if (appFile)
+	{
+		char path[PROC_PIDPATHINFO_MAXSIZE];
+		FSRef ref;
+		FSSpec spec;
+
+		memset(&spec, 0, sizeof(spec));
+		if (proc_pidpath(pid, path, sizeof(path)) > 0 && FSPathMakeRef((const UInt8*) path, &ref, nullptr) == noErr &&
+			FSGetCatalogInfo(&ref, kFSCatInfoNone, nullptr, nullptr, &spec, nullptr) == noErr)
+			*(FSSpec*) appFile = spec;
+	}
+#endif
+	memcpy(pi, &out, length < sizeof(out) ? length : sizeof(out));
 	return noErr;
 }
 
