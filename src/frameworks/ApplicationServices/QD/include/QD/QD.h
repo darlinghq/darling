@@ -109,6 +109,16 @@ struct ColorTable {
 	CSpecArray ctTable;
 };
 
+enum {
+	colReqErr = -1   /* a requested color table entry does not exist */
+};
+
+struct ReqListRec {
+	short reqLSize;
+	short reqLData[1];
+};
+typedef struct ReqListRec ReqListRec;
+
 #pragma pack(pop)
 
 typedef struct OpaqueWindowPtr* WindowPtr;
@@ -363,6 +373,7 @@ typedef struct Cursor Cursor;
 typedef struct Cursor *CursPtr;
 typedef CursPtr *CursHandle;
 void SetCursor(const struct Cursor *crsr);
+void ShieldCursor(const Rect *shieldRect, Point offsetPt);
 CursHandle GetCursor(short cursorID);
 
 /* Graphics devices: the screens and the device of an offscreen world */
@@ -374,6 +385,15 @@ GDHandle GetGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+
+/* Color and depth of the current and of any graphics device (32-bit only) */
+long Color2Index(const RGBColor *myColor);
+void Index2Color(long index, RGBColor *aColor);
+void SetEntries(short start, short count, ColorSpec *aTable);
+void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);
+short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
+OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
+Boolean PixMap32Bit(PixMapHandle pmHandle);
 
 /* Color tables and pixel maps */
 CTabHandle GetCTable(short ctID);

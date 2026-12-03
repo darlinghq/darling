@@ -24,6 +24,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <CoreGraphics/CGSCursor.h>
+#include <CoreGraphics/CGEvent.h>
+#include <pthread.h>
+#include <stdbool.h>
 
 static int verbose = 0;
 
@@ -32,24 +35,48 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-// Number of HideCursor calls not yet balanced by ShowCursor. The display-level hide count it
-// feeds is not queryable, so this is what InitCursor uses to bring the cursor back.
-static int gCursorHideLevel;
+// Cursor visibility is a level: every HideCursor, and every ShieldCursor, is balanced by a ShowCursor. The levels that
+// hid the cursor of the display (CGDisplayHideCursor) are kept in the order they were made, so that a ShowCursor undoes
+// the last of them as macOS does; a ShieldCursor that the cursor was not in leaves the cursor visible and is a level
+// that hid nothing (it only asks for the cursor to go away when the mouse moves, see ShieldCursor).
+enum { kCursorLevels = 256 };
+static pthread_mutex_t gCursorLock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned char gCursorHidesDisplay[kCursorLevels];
+static int gCursorLevel;       // the levels not yet balanced, those beyond kCursorLevels count as hiding the display
 
-// Cursor visibility is a counter: every HideCursor is balanced by a ShowCursor, as for the
-// display-level calls these are built on.
+static void pushCursorLevel(bool hidesDisplay)
+{
+    pthread_mutex_lock(&gCursorLock);
+    if (gCursorLevel < kCursorLevels)
+        gCursorHidesDisplay[gCursorLevel] = hidesDisplay;
+    gCursorLevel++;
+    pthread_mutex_unlock(&gCursorLock);
+}
+
+// Takes the last level off; whether it hid the display's cursor. Without a level the answer is yes, as the display
+// call has always been made.
+static bool popCursorLevel(void)
+{
+    bool hid = true;
+    pthread_mutex_lock(&gCursorLock);
+    if (gCursorLevel > 0) {
+        gCursorLevel--;
+        hid = gCursorLevel >= kCursorLevels || gCursorHidesDisplay[gCursorLevel];
+    }
+    pthread_mutex_unlock(&gCursorLock);
+    return hid;
+}
+
 void HideCursor(void)
 {
-    __atomic_add_fetch(&gCursorHideLevel, 1, __ATOMIC_SEQ_CST);
+    pushCursorLevel(true);
     CGDisplayHideCursor(CGMainDisplayID());
 }
 
 void ShowCursor(void)
 {
-    int level = __atomic_load_n(&gCursorHideLevel, __ATOMIC_SEQ_CST);
-    while (level > 0 && !__atomic_compare_exchange_n(&gCursorHideLevel, &level, level - 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
-        ;
-    CGDisplayShowCursor(CGMainDisplayID());
+    if (popCursorLevel())
+        CGDisplayShowCursor(CGMainDisplayID());
 }
 
 // Resets the hide level to zero, so the cursor is visible again however many HideCursor calls
@@ -57,10 +84,46 @@ void ShowCursor(void)
 void InitCursor(void)
 {
     CGSCursorSetCurrent(NULL);
-    int level = __atomic_exchange_n(&gCursorHideLevel, 0, __ATOMIC_SEQ_CST);
-    for (; level > 0; level--)
-        CGDisplayShowCursor(CGMainDisplayID());
+    while (true) {
+        pthread_mutex_lock(&gCursorLock);
+        bool more = gCursorLevel > 0;
+        pthread_mutex_unlock(&gCursorLock);
+        if (!more)
+            break;
+        if (popCursorLevel())
+            CGDisplayShowCursor(CGMainDisplayID());
+    }
 }
+
+#ifndef __LP64__
+// Hides the cursor while it is in the rectangle (32-bit only, as on macOS). The rectangle is in the coordinates of a
+// port whose boundary rectangle has its upper left corner at offsetPt, or in global ones with (0, 0), so it is moved by
+// -offsetPt as LocalToGlobal does. The call is one level of cursor hiding, which ShowCursor balances. A cursor that is not in
+// the rectangle stays visible while the mouse does not move and goes away when it moves (as ObscureCursor).
+// What this does for the mouse not moving and a rectangle that the cursor leaves later, which macOS keeps checking, is
+// not done: the position is looked at once, at the call.
+void ShieldCursor(const Rect *shieldRect, Point offsetPt)
+{
+    if (!shieldRect)
+        return;
+    Rect global = *shieldRect;
+    OffsetRect(&global, (short) -offsetPt.h, (short) -offsetPt.v);
+    bool inside = false;
+    CGEventRef event = CGEventCreate(NULL);
+    if (event) {
+        CGPoint where = CGEventGetLocation(event);
+        CFRelease(event);
+        Point mouse = {(short) where.y, (short) where.x};
+        inside = PtInRect(mouse, &global);
+    }
+    if (inside) {
+        HideCursor();
+    } else {
+        pushCursorLevel(false);
+        ObscureCursor();
+    }
+}
+#endif
 
 #ifdef __LP64__
 // QuickDraw's devices are 32-bit only; QDDevices.c has the real ones.
