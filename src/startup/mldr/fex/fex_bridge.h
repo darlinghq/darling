@@ -52,6 +52,38 @@ struct fex_x86_64_state {
 
 typedef long (*fex_syscall_cb_t)(struct fex_x86_64_state* state);
 
+// The registers of an i386 guest and what its syscall dispatch exchanges with the shim. An i386 guest enters the
+// kernel with Linux's `int $0x80` (eax is the number, ebx, ecx, edx, esi, edi and ebp the arguments).
+// FEXCore runs either x86_64 or i386 code per process: darling_fexcore_run_thread32 and darling_fexcore_run_thread
+// cannot both be used in one process, and a second ABI is refused. A shim that has no 32-bit entry point only
+// fails for an i386 guest (fex_run_thread32 reports it), which is why FEX_BRIDGE_ABI_VERSION stays as it was.
+struct fex_i386_state {
+	uint32_t eax;
+	uint32_t ecx;
+	uint32_t edx;
+	uint32_t ebx;
+	uint32_t esp;
+	uint32_t ebp;
+	uint32_t esi;
+	uint32_t edi;
+	uint32_t eip;
+	uint32_t eflags;
+	uint8_t unwind_thread;
+	// set_thread_area. The TLS descriptors of the thread are GDT entries 12 to 14 (selectors 0x63, 0x6b, 0x73).
+	// In: bit i of tls_present says entry 12 + i is in use. Out: bit i of tls_update asks the shim to set the base
+	// of entry 12 + i to tls_base[i], so that a segment register loaded with its selector addresses from there.
+	uint8_t tls_present;
+	uint8_t tls_update;
+	uint8_t pad;
+	uint32_t tls_base[3];
+};
+
+typedef long (*fex_syscall32_cb_t)(struct fex_i386_state* state);
+
+// Runs an i386 guest thread to its exit on the calling host thread; returns its eax (the exit status), or -1
+// when the shim cannot run it (no usable shim, a shim without 32-bit support, or x86_64 guest code in this process).
+int fex_run_thread32(struct fex_i386_state* state, fex_syscall32_cb_t syscall_cb);
+
 typedef void (*fex_fork_lock_fn_t)(void);
 typedef void (*fex_fork_unlock_fn_t)(bool is_child);
 

@@ -21,6 +21,7 @@ typedef int (*darling_fexcore_run_thread_fn)(
 
 static darling_fexcore_run_thread_fn g_run_thread_fn = nullptr;
 static darling_fexcore_run_thread_fn g_run_callback_fn = nullptr;
+static void* g_fexcore_handle = nullptr;
 static pthread_once_t g_fexcore_init_once = PTHREAD_ONCE_INIT;
 static uint8_t* g_initial_gs_zero_page = nullptr;
 
@@ -184,6 +185,7 @@ static void init_fexcore_runtime(void)
 				paths[i], FEX_BRIDGE_ABI_VERSION);
 			abort();
 		}
+		g_fexcore_handle = handle;
 		g_run_thread_fn = reinterpret_cast<darling_fexcore_run_thread_fn>(sym);
 		g_run_callback_fn = reinterpret_cast<darling_fexcore_run_thread_fn>(callback_sym);
 		fex_elfcalls_set_fork_hooks(
@@ -238,6 +240,21 @@ static darling_fexcore_run_thread_fn ensure_fexcore_loaded(void)
 {
 	pthread_once(&g_fexcore_init_once, init_fexcore_runtime);
 	return g_run_thread_fn;
+}
+
+int fex_run_thread32(struct fex_i386_state* state, fex_syscall32_cb_t syscall_cb)
+{
+	if (!ensure_fexcore_loaded()) {
+		return -1;
+	}
+	// Optional in the shim: one built before i386 support still serves x86_64 guests.
+	typedef int (*run_thread32_fn)(struct fex_i386_state*, fex_syscall32_cb_t);
+	run_thread32_fn run_fn = reinterpret_cast<run_thread32_fn>(dlsym(g_fexcore_handle, "darling_fexcore_run_thread32"));
+	if (!run_fn) {
+		fprintf(stderr, "[mldr/fex] the shim has no darling_fexcore_run_thread32: it cannot run an i386 guest\n");
+		return -1;
+	}
+	return run_fn(state, syscall_cb);
 }
 
 uint64_t fex_invoke_guest_callback_args(uintptr_t guest_fn, const uint64_t args[6])
