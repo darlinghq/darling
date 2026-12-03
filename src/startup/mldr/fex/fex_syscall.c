@@ -420,6 +420,24 @@ static __thread struct fex_guest_stack t_guest_altstack = { .flags = FEX_GUEST_S
 static fex_signal_preempt_fn_t g_signal_preempt;
 static fex_signal_deliver_fn_t g_signal_deliver;
 static fex_signal_return_fn_t g_signal_return;
+// Default i386 rt_sigreturn stub below 4 GiB, substituted only at delivery when SA_RESTORER is unset.
+static uint32_t g_default_restorer32;
+
+void fex_guest_set_default_restorer32(uint32_t restorer)
+{
+	__atomic_store_n(&g_default_restorer32, restorer, __ATOMIC_RELEASE);
+}
+
+static void apply_default_restorer32(struct fex_guest_sigaction* action)
+{
+	if (!(action->flags & FEX_GUEST_SA_RESTORER)) {
+		uint32_t stub = __atomic_load_n(&g_default_restorer32, __ATOMIC_ACQUIRE);
+		if (stub) {
+			action->flags |= FEX_GUEST_SA_RESTORER;
+			action->restorer = stub;
+		}
+	}
+}
 
 static bool signal_owned_by_jit(int sig)
 {
@@ -624,7 +642,9 @@ static void deliver_now(int sig, siginfo_t* info, void* ucontext)
 	}
 
 	struct fex_guest_stack altstack = t_guest_altstack;
-	if (g_signal_deliver(sig, info, ucontext, &action, &altstack, mask) != FEX_SIGNAL_DELIVERED) {
+	struct fex_guest_sigaction deliver_act = action;
+	apply_default_restorer32(&deliver_act);
+	if (g_signal_deliver(sig, info, ucontext, &deliver_act, &altstack, mask) != FEX_SIGNAL_DELIVERED) {
 		if (fault)
 			take_default_action(sig, ucontext);
 		else
@@ -772,7 +792,7 @@ static struct fex_signal_request* request_slot(size_t i)
 
 // Linux takes every signal it can before returning to user mode, each frame on top of the last, so the last
 // taken runs first; a wait's set lets in the first, and the caller's comes back with the outermost frame.
-static bool take_pending_signal(struct fex_x86_64_state* state)
+static bool take_pending_signal_into(const struct fex_signal_request** out_req)
 {
 	bool waited = t_wait_interrupted;
 	t_wait_interrupted = false;
@@ -806,12 +826,13 @@ static bool take_pending_signal(struct fex_x86_64_state* state)
 		request->sig = sig;
 		request->old_mask = old_mask;
 		request->action = action;
+		apply_default_restorer32(&request->action);
 		request->altstack = t_guest_altstack;
 		memcpy(request->info, &info, sizeof(request->info));
 		if (outer)
 			outer->nested = request;
 		else
-			state->signal_request = request;
+			*out_req = request;
 		outer = request;
 		blocked = old_mask = handler_mask(sig, &action, blocked);
 	}
@@ -819,6 +840,11 @@ static bool take_pending_signal(struct fex_x86_64_state* state)
 		return false;
 	set_guest_mask(blocked);
 	return true;
+}
+
+static bool take_pending_signal(struct fex_x86_64_state* state)
+{
+	return take_pending_signal_into(&state->signal_request);
 }
 
 static long install_host_handler(int sig, uint64_t guest_flags)
@@ -852,6 +878,41 @@ void fex_signals_set_hooks(fex_signal_preempt_fn_t preempt, fex_signal_deliver_f
 	}
 }
 
+long fex_guest_rt_sigaction_struct(int sig, const struct fex_guest_sigaction* new_act,
+	struct fex_guest_sigaction* old_act)
+{
+	if (sig <= 0 || sig >= GUEST_NSIG || (new_act && (sig == SIGKILL || sig == SIGSTOP)))
+		return -EINVAL;
+	if (new_act && new_act->handler > GUEST_SIG_IGN && !g_signal_deliver)
+		return -ENOSYS;
+
+	pthread_mutex_lock(&g_guest_sigactions_lock);
+	struct fex_guest_sigaction previous = load_guest_action(sig);
+	long ret = 0;
+	if (new_act) {
+		// The table first: a signal reaching the host handler must find the action it was installed for.
+		store_guest_action(sig, new_act);
+		if (!signal_owned_by_jit(sig)) {
+			if (new_act->handler <= GUEST_SIG_IGN) {
+				struct host_ksigaction host = {
+					.handler = new_act->handler,
+					.flags = new_act->flags & (SA_NOCLDSTOP | SA_NOCLDWAIT),
+				};
+				ret = host_rt_sigaction(sig, &host);
+			} else {
+				ret = install_host_handler(sig, new_act->flags);
+			}
+		}
+		if (ret != 0)
+			store_guest_action(sig, &previous);
+	}
+	pthread_mutex_unlock(&g_guest_sigactions_lock);
+
+	if (ret == 0 && old_act)
+		*old_act = previous;
+	return ret;
+}
+
 static long guest_rt_sigaction(long sig, uintptr_t new_action, uintptr_t old_action, long sigsetsize)
 {
 	if (sig <= 0 || sig >= GUEST_NSIG || (new_action && (sig == SIGKILL || sig == SIGSTOP)))
@@ -859,37 +920,13 @@ static long guest_rt_sigaction(long sig, uintptr_t new_action, uintptr_t old_act
 	if (sigsetsize != sizeof(uint64_t))
 		return -EINVAL;
 
-	struct fex_guest_sigaction requested;
+	struct fex_guest_sigaction requested, previous;
 	if (new_action) {
 		long rc = fex_copy_from_guest(&requested, (void*)new_action, sizeof(requested));
 		if (rc != 0)
 			return rc;
-		if (requested.handler > GUEST_SIG_IGN && !g_signal_deliver)
-			return -ENOSYS;
 	}
-
-	pthread_mutex_lock(&g_guest_sigactions_lock);
-	struct fex_guest_sigaction previous = load_guest_action((int)sig);
-	long ret = 0;
-	if (new_action) {
-		// The table first: a signal reaching the host handler must find the action it was installed for.
-		store_guest_action((int)sig, &requested);
-		if (!signal_owned_by_jit((int)sig)) {
-			if (requested.handler <= GUEST_SIG_IGN) {
-				struct host_ksigaction host = {
-					.handler = requested.handler,
-					.flags = requested.flags & (SA_NOCLDSTOP | SA_NOCLDWAIT),
-				};
-				ret = host_rt_sigaction((int)sig, &host);
-			} else {
-				ret = install_host_handler((int)sig, requested.flags);
-			}
-		}
-		if (ret != 0)
-			store_guest_action((int)sig, &previous);
-	}
-	pthread_mutex_unlock(&g_guest_sigactions_lock);
-
+	long ret = fex_guest_rt_sigaction_struct((int)sig, new_action ? &requested : NULL, old_action ? &previous : NULL);
 	if (ret == 0 && old_action)
 		ret = fex_copy_to_guest((void*)old_action, &previous, sizeof(previous));
 	return ret;
@@ -994,7 +1031,7 @@ static long guest_execve(long path, long argv, long envp)
 }
 
 // Each guest thread's alternate signal stack, as Linux keeps it; `guest_sp` is the caller's stack pointer.
-static long guest_sigaltstack(uintptr_t new_stack, uintptr_t old_stack, uint64_t guest_sp)
+long fex_guest_sigaltstack_struct(const struct fex_guest_stack* new_ss, struct fex_guest_stack* old_ss, uint64_t guest_sp)
 {
 	struct fex_guest_stack* current = &t_guest_altstack;
 	bool on_stack = !(current->flags & FEX_GUEST_SS_DISABLE)
@@ -1002,32 +1039,42 @@ static long guest_sigaltstack(uintptr_t new_stack, uintptr_t old_stack, uint64_t
 	struct fex_guest_stack old = *current;
 	old.flags = on_stack ? FEX_GUEST_SS_ONSTACK : (current->flags & FEX_GUEST_SS_DISABLE);
 
-	if (new_stack) {
-		struct fex_guest_stack requested;
-		long rc = fex_copy_from_guest(&requested, (const void*)new_stack, sizeof(requested));
-		if (rc != 0)
-			return rc;
+	if (new_ss) {
 		if (on_stack)
 			return -EPERM;
 		// SS_AUTODISARM is not implemented.
-		int mode = requested.flags;
+		int mode = new_ss->flags;
 		if (mode != 0 && mode != FEX_GUEST_SS_ONSTACK && mode != FEX_GUEST_SS_DISABLE)
 			return -EINVAL;
 		if (mode == FEX_GUEST_SS_DISABLE) {
 			memset(current, 0, sizeof(*current));
 			current->flags = FEX_GUEST_SS_DISABLE;
 		} else {
-			if (requested.size < GUEST_MINSIGSTKSZ)
+			if (new_ss->size < GUEST_MINSIGSTKSZ)
 				return -ENOMEM;
-			current->sp = requested.sp;
-			current->size = requested.size;
+			current->sp = new_ss->sp;
+			current->size = new_ss->size;
 			current->flags = 0;
 		}
 	}
 
-	if (old_stack)
-		return fex_copy_to_guest((void*)old_stack, &old, sizeof(old));
+	if (old_ss)
+		*old_ss = old;
 	return 0;
+}
+
+static long guest_sigaltstack(uintptr_t new_stack, uintptr_t old_stack, uint64_t guest_sp)
+{
+	struct fex_guest_stack requested, old;
+	if (new_stack) {
+		long rc = fex_copy_from_guest(&requested, (const void*)new_stack, sizeof(requested));
+		if (rc != 0)
+			return rc;
+	}
+	long ret = fex_guest_sigaltstack_struct(new_stack ? &requested : NULL, old_stack ? &old : NULL, guest_sp);
+	if (ret == 0 && old_stack)
+		return fex_copy_to_guest((void*)old_stack, &old, sizeof(old));
+	return ret;
 }
 
 // x86_64 and arm64 Linux number four of the open flags differently. The guest uses the x86_64 values.
@@ -1094,6 +1141,67 @@ long fex_guest_rt_sigprocmask(long how, uintptr_t new_set, uintptr_t old_set, lo
 	return guest_rt_sigprocmask(how, new_set, old_set, sigsetsize);
 }
 
+long fex_guest_rt_sigreturn(uint8_t* frame_restored)
+{
+	if (!g_signal_return)
+		return -ENOSYS;
+	uint64_t mask = 0;
+	int restored = g_signal_return(&mask); // does not return for a handler of emulated code
+	if (restored == 1) {
+		set_guest_mask(mask);
+		*frame_restored = 1;
+		return 0;
+	}
+	// An unreadable frame: the kernel answers with SIGSEGV.
+	siginfo_t info;
+	memset(&info, 0, sizeof(info));
+	info.si_signo = SIGSEGV;
+	info.si_code = SI_KERNEL;
+	pend_signal(SIGSEGV, &info);
+	return restored;
+}
+
+long fex_guest_rt_sigpending(uintptr_t set, long sigsetsize)
+{
+	return guest_rt_sigpending(set, sigsetsize);
+}
+
+long fex_guest_rt_sigsuspend(uint64_t wait_mask)
+{
+	uint64_t host_mask;
+	return guest_masked_wait(SYS_rt_sigsuspend, (long[6]){ (long)(uintptr_t)&host_mask, 8 }, wait_mask, &host_mask);
+}
+
+void fex_guest_syscall_release_held(void)
+{
+	if (t_held_signals)
+		release_held_signals();
+}
+
+void fex_guest_syscall_reset(void)
+{
+	t_restart_syscall = false;
+	t_wait_interrupted = false;
+	t_wait_timeout_left = -1;
+}
+
+bool fex_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_restored,
+	const struct fex_signal_request** out_req)
+{
+	bool restart = t_restart_syscall && ret == -EINTR;
+	bool waited = t_wait_interrupted;
+	t_restart_syscall = false;
+	if (unwind_thread) {
+		t_wait_interrupted = false;
+		return true;
+	}
+	if (take_pending_signal_into(out_req)) {
+		t_request.restart_syscall = restart && !waited && !frame_restored;
+		return true;
+	}
+	return !restart && !waited;
+}
+
 static long dispatch_syscall(struct fex_x86_64_state* state)
 {
 	uint64_t nr = state->rax;
@@ -1125,28 +1233,9 @@ static long dispatch_syscall(struct fex_x86_64_state* state)
 			ret = guest_rt_sigprocmask(a1, (uintptr_t)a2, (uintptr_t)a3, a4);
 			break;
 
-		case 15: { // rt_sigreturn
-			if (!g_signal_return) {
-				ret = -ENOSYS;
-				break;
-			}
-			uint64_t mask = 0;
-			int restored = g_signal_return(&mask); // does not return for a handler of emulated code
-			if (restored == 1) {
-				set_guest_mask(mask);
-				state->frame_restored = 1;
-				ret = 0;
-			} else {
-				// An unreadable frame: the kernel answers with SIGSEGV.
-				siginfo_t info;
-				memset(&info, 0, sizeof(info));
-				info.si_signo = SIGSEGV;
-				info.si_code = SI_KERNEL;
-				pend_signal(SIGSEGV, &info);
-				ret = restored;
-			}
+		case 15: // rt_sigreturn
+			ret = fex_guest_rt_sigreturn(&state->frame_restored);
 			break;
-		}
 
 		case 128: { // rt_sigtimedwait: a signal kept here counts as pending
 			uint64_t set;
