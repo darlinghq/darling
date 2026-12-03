@@ -726,6 +726,10 @@ void InvertRgn(RgnHandle rgn) { rgn_entry(kVerbInvert, rgn, NULL); }
 void FrameRgn(RgnHandle rgn) { rgn_entry(kVerbFrame, rgn, NULL); }
 
 // Moves the bits of r by (dh, dv) inside r; the uncovered part is erased and returned.
+// QUIRK: the bits are moved with CopyBits (so by the bits procedure of the port) and the uncovered part is erased with EraseRgn (the
+// region procedure, verb erase): a bits procedure and a region procedure of the application are called once each. Observed black-box
+// on Mac OS X 10.14.4 (i386, tier 2) with counting procedures. Test: tests/src/qd_std_procs.c (ScrollRect). With a hidden pen nothing
+// changes (QDStdDrawingHidden).
 void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 {
 	struct QDPort *p = current();
@@ -733,33 +737,29 @@ void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	if (!p || !r) return;
 	Rect area;
 	if (!SectRect(r, &p->pixMap.bounds, &area)) return;
-	int w = area.right - area.left, h = area.bottom - area.top, bpp = p->pixMap.pixelSize / 8;
-	uint8_t *tmp = malloc((size_t) w * h * bpp);
-	if (!tmp) { gQDError = cNoMemErr; return; }
-	for (int y = 0; y < h; y++)
-		memcpy(tmp + (size_t) y * w * bpp, pixel_at(p, area.left, area.top + y), (size_t) w * bpp);
-	for (int y = 0; y < h; y++)
-		for (int x = 0; x < w; x++) {
-			int sx = x - dh, sy = y - dv;
-			uint8_t *dst = pixel_at(p, area.left + x, area.top + y);
-			if (!clipped_in(p, area.left + x, area.top + y)) continue;
-			if (sx >= 0 && sx < w && sy >= 0 && sy < h)
-				memcpy(dst, tmp + ((size_t) sy * w + sx) * bpp, bpp);
-			else
-				pattern_pixel(p, area.left + x, area.top + y, &p->bkPat, kPatCopy, p->fgColor, p->bkColor);
-		}
-	free(tmp);
-	if (updateRgn) {
-		RgnHandle moved = NewRgn(), all = NewRgn();
-		Rect m = area;
-		OffsetRect(&m, dh, dv);
-		SectRect(&m, &area, &m);
+	Rect moved = area, source;
+	OffsetRect(&moved, dh, dv);
+	Boolean any = SectRect(&moved, &area, &moved);
+	RgnHandle all = NewRgn(), part = NewRgn(), own = updateRgn ? NULL : NewRgn();
+	RgnHandle uncovered = updateRgn ? updateRgn : own;
+	if (!all || !part || !uncovered) {
+		gQDError = cNoMemErr;
+	} else {
 		RectRgn(all, &area);
-		RectRgn(moved, &m);
-		DiffRgn(all, moved, updateRgn);
-		DisposeRgn(moved);
-		DisposeRgn(all);
+		if (any) {
+			RectRgn(part, &moved);
+			DiffRgn(all, part, uncovered);
+			source = moved;
+			OffsetRect(&source, (short) -dh, (short) -dv);
+			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &source, &moved, 0, NULL);
+		} else {
+			CopyRgn(all, uncovered);
+		}
+		EraseRgn(uncovered);
 	}
+	if (all) DisposeRgn(all);
+	if (part) DisposeRgn(part);
+	if (own) DisposeRgn(own);
 }
 
 // ---------------------------------------------------------------- pixels and color conversion
@@ -1099,9 +1099,17 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 // Copies between bit maps and pixel maps (those of ports, and BitMaps and PixMaps of the caller of any depth from 1 to 32
 // bits) with nearest-neighbour scaling. A source or destination that is not a map, or a mode that is not supported, leaves
 // the destination untouched and sets QDError.
+// A copy into the current port goes through the bits procedure of the port (the standard one is StdBits); copies into other
+// maps, and the mask copies, are the standard drawing.
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
 		short mode, RgnHandle maskRgn)
 {
+	struct QDPort *p = current();
+	CQDProcsPtr procs = p ? (CQDProcsPtr) p->grafProcs : NULL;
+	if (procs && procs->bitsProc && dstBits && QDPortFromPixMap(dstBits) == p) {
+		procs->bitsProc(srcBits, srcRect, dstRect, mode, maskRgn);
+		return;
+	}
 	copy_core(srcBits, dstBits, srcRect, dstRect, mode, maskRgn, NULL, NULL, false);
 }
 
@@ -1231,7 +1239,7 @@ void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, sh
 {
 	struct QDPort *p = current();
 	if (!p) return;
-	CopyBits(srcBits, (const BitMap *) &p->pixMap, srcRect, dstRect, mode, maskRgn);
+	copy_core(srcBits, (const BitMap *) &p->pixMap, srcRect, dstRect, mode, maskRgn, NULL, NULL, false);
 }
 
 // ---------------------------------------------------------------- GWorld update

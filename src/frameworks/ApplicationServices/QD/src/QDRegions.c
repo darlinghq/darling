@@ -623,6 +623,47 @@ void QDRegionXorPolygon(RgnHandle acc, const Point *pts, int n) {
 }
 
 // The distance of v from the source's start, scaled and rounded to the nearest, halves away from zero.
+// Makes the region from the spans of its rows (the shapes of ovals, round rectangles and arcs): row i, at the vertical position
+// top + i, covers runs[i][0] up to but not including runs[i][1] and the same of runs[i][2], runs[i][3]; a span is empty when its end
+// is not after its start. Rows that follow each other with the same spans are one band of the region.
+void QDRegionSetRows(RgnHandle rgn, int top, int rows, const int (*runs)[4]) {
+	IRect *rects = rows > 0 ? malloc((size_t) rows * 2 * sizeof(IRect)) : NULL;
+	int32_t count = 0, previous = 0;   // the rectangles of the previous row are the last `previous` ones
+	int previousRow = -2;
+	for (int i = 0; rects && i < rows; i++) {
+		int n = 0, start[2], end[2];
+		for (int k = 0; k < 2; k++)
+			if (runs[i][2 * k + 1] > runs[i][2 * k]) {
+				start[n] = runs[i][2 * k];
+				end[n] = runs[i][2 * k + 1];
+				n++;
+			}
+		if (n == 0)
+			continue;
+		int same = previousRow == i - 1 && previous == n;
+		for (int k = 0; same && k < n; k++)
+			same = rects[count - n + k].left == start[k] && rects[count - n + k].right == end[k];
+		if (same) {
+			for (int k = 0; k < n; k++)
+				rects[count - n + k].bottom = top + i + 1;
+		} else {
+			for (int k = 0; k < n; k++) {
+				rects[count].top = top + i;
+				rects[count].bottom = top + i + 1;
+				rects[count].left = start[k];
+				rects[count].right = end[k];
+				count++;
+			}
+		}
+		previous = n;
+		previousRow = i;
+	}
+	if (rows > 0 && !rects)
+		return;
+	store(rgn, rects, count);
+	free(rects);
+}
+
 static int32_t scaled(int32_t v, int32_t from, int32_t srcSize, int32_t dstSize) {
 	int64_t num = (int64_t) (v - from) * dstSize;
 	int64_t half = srcSize / 2;
