@@ -77,11 +77,9 @@ static CTLineRef create_line(const struct QDPort *p, const void *text, short fir
 	return line;
 }
 
-short TextWidth(const void *text, short firstByte, short byteCount)
+// The width of the text in points, rounded.
+static short ct_width(const struct QDPort *p, const void *text, short firstByte, short byteCount)
 {
-	struct QDPort *p = text_port();
-	if (!p || !text || byteCount <= 0)
-		return 0;
 	CTLineRef line = create_line(p, text, firstByte, byteCount, NULL);
 	if (!line)
 		return 0;
@@ -90,14 +88,35 @@ short TextWidth(const void *text, short firstByte, short byteCount)
 	return (short) (width + 0.5);
 }
 
+void StdText(short byteCount, const void *textAddr, Point numer, Point denom);
+short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *denom, FontInfo *info);
+
+// Every measurement goes through the measuring procedure of the port (txMeasProc, the standard one is StdTxMeas): TextWidth and
+// its variations, GetFontInfo (with no text) and the drawing of text, which advances the pen by the width it measured.
+static short measure(struct QDPort *p, const void *text, short firstByte, short byteCount, FontInfo *info)
+{
+	Point numer = {1, 1}, denom = {1, 1};
+	FontInfo scratch;
+	CQDProcsPtr procs = p->grafProcs;
+	const void *bytes = text ? (const char *) text + firstByte : NULL;
+	if (procs && procs->txMeasProc)
+		return procs->txMeasProc(byteCount, bytes, &numer, &denom, info ? info : &scratch);
+	return StdTxMeas(byteCount, bytes, &numer, &denom, info ? info : &scratch);
+}
+
+short TextWidth(const void *text, short firstByte, short byteCount)
+{
+	struct QDPort *p = text_port();
+	if (!p || !text || byteCount <= 0)
+		return 0;
+	return measure(p, text, firstByte, byteCount, NULL);
+}
+
 short StringWidth(ConstStr255Param s) { return s ? TextWidth(s, 1, s[0]) : 0; }
 short CharWidth(CharParameter ch) { unsigned char c = (unsigned char) ch; return TextWidth(&c, 0, 1); }
 
-void GetFontInfo(FontInfo *info)
+static void fill_info(const struct QDPort *p, FontInfo *info)
 {
-	struct QDPort *p = text_port();
-	if (!info)
-		return;
 	memset(info, 0, sizeof(*info));
 	if (!p)
 		return;
@@ -133,13 +152,36 @@ void FontMetrics(FMetricRecPtr theMetrics)
 	CFRelease(font);
 }
 
-void DrawText(const void *text, short firstByte, short byteCount)
+void GetFontInfo(FontInfo *info)
 {
 	struct QDPort *p = text_port();
-	if (!p || !text || byteCount <= 0)
+	if (!info)
 		return;
-	if (p->penVis < 0)
+	if (!p) {
+		memset(info, 0, sizeof(*info));
 		return;
+	}
+	measure(p, NULL, 0, 0, info);
+}
+
+// The standard measuring procedure: the metrics of the port's font into *info (also for no text) and the width of the text,
+// scaled by numer over denom (the horizontal parts, when both are not zero).
+short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *denom, FontInfo *info)
+{
+	struct QDPort *p = text_port();
+	if (info)
+		fill_info(p, info);
+	if (!p || !textAddr || byteCount <= 0)
+		return 0;
+	short width = ct_width(p, textAddr, 0, byteCount);
+	if (numer && denom && numer->h > 0 && denom->h > 0)
+		width = (short) ((long) width * numer->h / denom->h);
+	return width;
+}
+
+static void draw_text(struct QDPort *p, const void *text, short byteCount)
+{
+	const short firstByte = 0;
 	CGContextRef ctx = NULL;
 	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
 		return;
@@ -167,12 +209,44 @@ void DrawText(const void *text, short firstByte, short byteCount)
 		CGContextSetTextPosition(ctx, p->penLoc.h, p->penLoc.v);
 		CTLineDraw(line, ctx);
 		CGContextRestoreGState(ctx);
-		p->penLoc.h = (short) (p->penLoc.h + (short) (width + 0.5));
 		CFRelease(line);
 	}
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
+}
+
+// The standard text procedure: draws the text at the pen location and moves the pen by the width that the measuring procedure of
+// the port gives. numer and denom, the scaling of the text, are not used.
+// QUIRK: the pen moves by the width when the pen is hidden, and while a picture is recorded (which hides the pen), although
+// nothing is drawn. Observed black-box on Mac OS X 10.14.4 (i386, tier 2): a hidden DrawString moved the pen as far as a visible one,
+// and the pen advanced by the widths of three text calls while a picture was open. Test: tests/src/qd_std_procs.c (testText,
+// quirk_hidden_pen_text_moves_the_pen) and tests/src/qd_picture_text.c.
+void StdText(short byteCount, const void *textAddr, Point numer, Point denom)
+{
+	struct QDPort *p = text_port();
+	(void) numer;
+	(void) denom;
+	if (!p || !textAddr || byteCount <= 0)
+		return;
+	short advance = measure(p, textAddr, 0, byteCount, NULL);
+	if (!QDStdDrawingHidden(p))
+		draw_text(p, textAddr, byteCount);
+	p->penLoc.h = (short) (p->penLoc.h + advance);
+}
+
+void DrawText(const void *text, short firstByte, short byteCount)
+{
+	struct QDPort *p = text_port();
+	if (!p || !text || byteCount <= 0)
+		return;
+	Point one = {1, 1};
+	const void *bytes = (const char *) text + firstByte;
+	CQDProcsPtr procs = p->grafProcs;
+	if (procs && procs->textProc)
+		procs->textProc(byteCount, bytes, one, one);
+	else
+		StdText(byteCount, bytes, one, one);
 }
 
 void DrawString(ConstStr255Param s) { if (s) DrawText(s, 1, s[0]); }

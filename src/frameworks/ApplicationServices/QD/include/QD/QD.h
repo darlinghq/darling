@@ -317,7 +317,8 @@ typedef void (*QDPolyProcPtr)(GrafVerb verb, PolyHandle poly);
 typedef void (*QDRgnProcPtr)(GrafVerb verb, RgnHandle rgn);
 typedef void (*QDBitsProcPtr)(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, short mode, RgnHandle maskRgn);
 typedef void (*QDCommentProcPtr)(short kind, short dataSize, Handle dataHandle);
-typedef short (*QDTxMeasProcPtr)(short byteCount, const void *textAddr, Point *numer, Point *denom, void *info);
+struct FontInfo;
+typedef short (*QDTxMeasProcPtr)(short byteCount, const void *textAddr, Point *numer, Point *denom, struct FontInfo *info);
 typedef void (*QDGetPicProcPtr)(void *dataPtr, short byteCount);
 typedef void (*QDPutPicProcPtr)(const void *dataPtr, short byteCount);
 typedef void (*QDOpcodeProcPtr)(const Rect *fromRect, const Rect *toRect, UInt16 opcode, SInt16 version);
@@ -364,6 +365,26 @@ struct CQDProcs {
 #pragma pack(pop)
 typedef struct CQDProcs CQDProcs;
 typedef CQDProcs *CQDProcsPtr;
+#pragma pack(push, 2)
+struct QDProcs {
+	QDTextUPP textProc;
+	QDLineUPP lineProc;
+	QDRectUPP rectProc;
+	QDRRectUPP rRectProc;
+	QDOvalUPP ovalProc;
+	QDArcUPP arcProc;
+	QDPolyUPP polyProc;
+	QDRgnUPP rgnProc;
+	QDBitsUPP bitsProc;
+	QDCommentUPP commentProc;
+	QDTxMeasUPP txMeasProc;
+	QDGetPicUPP getPicProc;
+	QDPutPicUPP putPicProc;
+};
+#pragma pack(pop)
+typedef struct QDProcs QDProcs;
+typedef QDProcs *QDProcsPtr;
+void SetStdProcs(QDProcs *procs);
 CQDProcsPtr GetPortGrafProcs(CGrafPtr port);
 void SetPortGrafProcs(CGrafPtr port, CQDProcsPtr procs);
 void SetStdCProcs(CQDProcs *procs);
@@ -371,6 +392,33 @@ void StdRect(GrafVerb verb, const Rect *r);
 void StdRgn(GrafVerb verb, RgnHandle rgn);
 void StdPoly(GrafVerb verb, PolyHandle poly);
 void StdLine(Point newPt);
+void StdText(short byteCount, const void *textAddr, Point numer, Point denom);
+void StdRRect(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight);
+void StdOval(GrafVerb verb, const Rect *r);
+void StdArc(GrafVerb verb, const Rect *r, short startAngle, short arcAngle);
+void StdComment(short kind, short dataSize, Handle dataHandle);
+short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *denom, struct FontInfo *info);
+void StdGetPic(void *dataPtr, short byteCount);
+void StdPutPic(const void *dataPtr, short byteCount);
+void StdOpcode(const Rect *fromRect, const Rect *toRect, UInt16 opcode, SInt16 version);
+void PicComment(short kind, short dataSize, Handle dataHandle);
+
+/* Ovals, round rectangles and arcs */
+void FrameOval(const Rect *r);
+void PaintOval(const Rect *r);
+void EraseOval(const Rect *r);
+void InvertOval(const Rect *r);
+void FillOval(const Rect *r, const struct Pattern *pat);
+void FrameRoundRect(const Rect *r, short ovalWidth, short ovalHeight);
+void PaintRoundRect(const Rect *r, short ovalWidth, short ovalHeight);
+void EraseRoundRect(const Rect *r, short ovalWidth, short ovalHeight);
+void InvertRoundRect(const Rect *r, short ovalWidth, short ovalHeight);
+void FillRoundRect(const Rect *r, short ovalWidth, short ovalHeight, const struct Pattern *pat);
+void FrameArc(const Rect *r, short startAngle, short arcAngle);
+void PaintArc(const Rect *r, short startAngle, short arcAngle);
+void EraseArc(const Rect *r, short startAngle, short arcAngle);
+void InvertArc(const Rect *r, short startAngle, short arcAngle);
+void FillArc(const Rect *r, short startAngle, short arcAngle, const struct Pattern *pat);
 QDRectUPP NewQDRectUPP(QDRectProcPtr userRoutine);
 QDRgnUPP NewQDRgnUPP(QDRgnProcPtr userRoutine);
 QDPolyUPP NewQDPolyUPP(QDPolyProcPtr userRoutine);
@@ -400,6 +448,7 @@ typedef struct Cursor Cursor;
 typedef struct Cursor *CursPtr;
 typedef CursPtr *CursHandle;
 void SetCursor(const struct Cursor *crsr);
+struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow);
 void ShieldCursor(const Rect *shieldRect, Point offsetPt);
 CursHandle GetCursor(short cursorID);
 
@@ -568,6 +617,23 @@ void PenMode(short mode);
 void PenPat(const Pattern *pat);
 void BackPat(const Pattern *pat);
 void GetPen(Point *pt);
+#pragma pack(push, 2)
+struct PenState {
+	Point pnLoc;
+	Point pnSize;
+	short pnMode;
+	Pattern pnPat;
+};
+#pragma pack(pop)
+typedef struct PenState PenState;
+void GetPenState(PenState *pnState);
+void SetPenState(const PenState *pnState);
+void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn);
+Pattern *GetQDGlobalsBlack(Pattern *black);
+Pattern *GetQDGlobalsWhite(Pattern *white);
+Pattern *GetQDGlobalsGray(Pattern *gray);
+Pattern *GetQDGlobalsLightGray(Pattern *ltGray);
+Pattern *GetQDGlobalsDarkGray(Pattern *dkGray);
 void HidePen(void);
 void ShowPen(void);
 void MoveTo(short h, short v);

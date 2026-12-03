@@ -32,6 +32,7 @@ add_framework(QD
     	src/QDCursor.c
     	src/QDProcs.c
     	src/QDPictures.c
+    	src/QDShapes.c
     	src/QDDrawing.c
     	src/QDBridge.c
     	src/QDText.c

@@ -16,6 +16,9 @@ int main(void)
 }
 #else
 
+// A Pascal string made without the compiler's -fpascal-strings: the length byte, then the characters.
+#define PSTR(s) ((ConstStr255Param) &(struct { unsigned char length; char text[sizeof(s)]; }) { sizeof(s) - 1, s })
+
 void SetGWorld(CGrafPtr, GDHandle);
 void RGBForeColor(const RGBColor *); void RGBBackColor(const RGBColor *);
 void EraseRect(const Rect *); void GetCPixel(short, short, RGBColor *);
@@ -50,16 +53,16 @@ int main(void)
 
 	FontInfo fi; GetFontInfo(&fi);
 	CHECK(fi.ascent > 0 && fi.descent > 0 && fi.widMax > 0);
-	short w = StringWidth("\pHello");
+	short w = StringWidth(PSTR("Hello"));
 	CHECK(w > 0);
 	CHECK(TextWidth("Hello", 0, 5) == w);
-	CHECK(StringWidth("\pWWWW") > StringWidth("\piiii"));
+	CHECK(StringWidth(PSTR("WWWW")) > StringWidth(PSTR("iiii")));
 	CHECK(CharWidth('W') > 0);
 
 	// Drawn in the foreground color, from the pen, and the pen moves by the width.
 	RGBForeColor(&red);
 	MoveTo(10, 30);
-	DrawString("\pHello");
+	DrawString(PSTR("Hello"));
 	Point pen; GetPen(&pen);
 	CHECK(pen.h == 10 + w && pen.v == 30);
 	int inside = inked(10, (short) (30 - fi.ascent), (short) (10 + w + 1), (short) (30 + fi.descent));
@@ -73,23 +76,23 @@ int main(void)
 
 	// Bold is wider.
 	TextFace(1);
-	CHECK(StringWidth("\pHello") > w);
+	CHECK(StringWidth(PSTR("Hello")) > w);
 	TextFace(0);
 
 	// srcCopy fills the text box with the background color.
 	RGBBackColor(&black); RGBForeColor(&white);
 	TextMode(0 /* srcCopy */);
 	MoveTo(10, 55);
-	DrawString("\pii");
+	DrawString(PSTR("ii"));
 	RGBColor c; GetCPixel(11, (short) (55 - 1), &c);
 	int dark = 0;
-	for (short x = 10; x < 10 + StringWidth("\pii"); x++) { GetCPixel(x, (short) (55 - fi.ascent + 1), &c); dark += is(c, black); }
+	for (short x = 10; x < 10 + StringWidth(PSTR("ii")); x++) { GetCPixel(x, (short) (55 - fi.ascent + 1), &c); dark += is(c, black); }
 	CHECK(dark > 0);
 
 	short id = -1;
 	// Monaco has the classic number 4 when the system has it (see qd_font_families)
-	GetFNum("\pMonaco", &id); CHECK(id == 0 || id == 4);
-	GetFNum("\pUnknown Family", &id); CHECK(id == 0);
+	GetFNum(PSTR("Monaco"), &id); CHECK(id == 0 || id == 4);
+	GetFNum(PSTR("Unknown Family"), &id); CHECK(id == 0);
 
 	DisposeGWorld(g);
 	printf(g_failures ? "FAILED: %d\n" : "PASSED\n", g_failures);

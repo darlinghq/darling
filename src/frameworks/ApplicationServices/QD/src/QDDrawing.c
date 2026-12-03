@@ -17,8 +17,6 @@
 #include <string.h>
 
 #pragma pack(push, 2)
-typedef struct QDPenState { Point pnLoc; Point pnSize; short pnMode; QDPattern pnPat; } QDPenState;
-typedef struct QDCursor { SInt16 data[16]; SInt16 mask[16]; Point hotSpot; } QDCursor;
 typedef struct QDHSVColor { UInt16 hue, saturation, value; } QDHSVColor;
 #pragma pack(pop)
 
@@ -390,14 +388,14 @@ void ShowPen(void) { struct QDPort *p = current(); if (p) p->penVis++; }
 
 void GetPen(Point *pt) { struct QDPort *p = current(); if (p && pt) *pt = p->penLoc; }
 
-void GetPenState(QDPenState *s)
+void GetPenState(PenState *s)
 {
 	struct QDPort *p = current();
 	if (!p || !s) return;
 	s->pnLoc = p->penLoc; s->pnSize = p->penSize; s->pnMode = p->penMode; s->pnPat = p->penPat;
 }
 
-void SetPenState(const QDPenState *s)
+void SetPenState(const PenState *s)
 {
 	struct QDPort *p = current();
 	if (!p || !s) return;
@@ -507,10 +505,11 @@ static void std_rect(struct QDPort *p, int verb, const Rect *r)
 	// neither contribute nor draw. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
 	// Test: tests/src/qd_region_define.c (quirk_only_frames_define_regions)
 	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRect(p, r); return; }
+	if (QDStdDrawingHidden(p)) return;
 	switch (verb) {
 		case kVerbFrame: {
 			// The frame lies inside the rectangle, pen width on the sides and pen height on top and bottom.
-			if (!r || p->penVis < 0 || r->right <= r->left || r->bottom <= r->top) return;
+			if (!r || r->right <= r->left || r->bottom <= r->top) return;
 			short pw = p->penSize.h, ph = p->penSize.v;
 			if (pw <= 0 || ph <= 0) return;
 			if (r->right - r->left <= 2 * pw || r->bottom - r->top <= 2 * ph) {
@@ -524,7 +523,7 @@ static void std_rect(struct QDPort *p, int verb, const Rect *r)
 			SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); pen_fill_rect(p, &side);
 			break;
 		}
-		case kVerbPaint: if (p->penVis >= 0) pen_fill_rect(p, r); break;
+		case kVerbPaint: pen_fill_rect(p, r); break;
 		case kVerbErase: back_fill_rect(p, r); break;
 		case kVerbInvert: fill_rect(p, r, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
 		case kVerbFill: fill_fill_rect(p, r); break;
@@ -608,7 +607,7 @@ static void std_line(struct QDPort *p, short h, short v)
 		QDRgnDefLine(p, from, to);
 		return;
 	}
-	if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
+	if (QDStdDrawingHidden(p) || p->penSize.h <= 0 || p->penSize.v <= 0) return;
 	draw_line(p, x0, y0, x1, y1);
 }
 
@@ -648,11 +647,12 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 {
 	if (!rgn) return;
 	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
+	if (QDStdDrawingHidden(p)) return;
 	switch (verb) {
 		case kVerbFrame: {
 			// The outline of the region is drawn with the pen inside the region: what is left of the region when it is
 			// inset by the pen size.
-			if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
+			if (p->penSize.h <= 0 || p->penSize.v <= 0) return;
 			RgnHandle inner = NewRgn(), edge = NewRgn();
 			if (!inner || !edge) {
 				if (inner) DisposeRgn(inner);
@@ -668,7 +668,7 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 			DisposeRgn(edge);
 			break;
 		}
-		case kVerbPaint: if (p->penVis >= 0) pen_fill_region(p, rgn); break;
+		case kVerbPaint: pen_fill_region(p, rgn); break;
 		case kVerbErase: back_fill_region(p, rgn); break;
 		case kVerbInvert: fill_region(p, rgn, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
 		case kVerbFill: fill_fill_region(p, rgn); break;
@@ -724,6 +724,10 @@ void InvertRgn(RgnHandle rgn) { rgn_entry(kVerbInvert, rgn, NULL); }
 void FrameRgn(RgnHandle rgn) { rgn_entry(kVerbFrame, rgn, NULL); }
 
 // Moves the bits of r by (dh, dv) inside r; the uncovered part is erased and returned.
+// QUIRK: the bits are moved with CopyBits (so by the bits procedure of the port) and the uncovered part is erased with EraseRgn (the
+// region procedure, verb erase): a bits procedure and a region procedure of the application are called once each. Observed black-box
+// on Mac OS X 10.14.4 (i386, tier 2) with counting procedures. Test: tests/src/qd_std_procs.c (ScrollRect). With a hidden pen nothing
+// changes (QDStdDrawingHidden).
 void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 {
 	struct QDPort *p = current();
@@ -731,33 +735,29 @@ void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	if (!p || !r) return;
 	Rect area;
 	if (!SectRect(r, &p->pixMap.bounds, &area)) return;
-	int w = area.right - area.left, h = area.bottom - area.top, bpp = p->pixMap.pixelSize / 8;
-	uint8_t *tmp = malloc((size_t) w * h * bpp);
-	if (!tmp) { gQDError = cNoMemErr; return; }
-	for (int y = 0; y < h; y++)
-		memcpy(tmp + (size_t) y * w * bpp, pixel_at(p, area.left, area.top + y), (size_t) w * bpp);
-	for (int y = 0; y < h; y++)
-		for (int x = 0; x < w; x++) {
-			int sx = x - dh, sy = y - dv;
-			uint8_t *dst = pixel_at(p, area.left + x, area.top + y);
-			if (!clipped_in(p, area.left + x, area.top + y)) continue;
-			if (sx >= 0 && sx < w && sy >= 0 && sy < h)
-				memcpy(dst, tmp + ((size_t) sy * w + sx) * bpp, bpp);
-			else
-				pattern_pixel(p, area.left + x, area.top + y, &p->bkPat, kPatCopy, p->fgColor, p->bkColor);
-		}
-	free(tmp);
-	if (updateRgn) {
-		RgnHandle moved = NewRgn(), all = NewRgn();
-		Rect m = area;
-		OffsetRect(&m, dh, dv);
-		SectRect(&m, &area, &m);
+	Rect moved = area, source;
+	OffsetRect(&moved, dh, dv);
+	Boolean any = SectRect(&moved, &area, &moved);
+	RgnHandle all = NewRgn(), part = NewRgn(), own = updateRgn ? NULL : NewRgn();
+	RgnHandle uncovered = updateRgn ? updateRgn : own;
+	if (!all || !part || !uncovered) {
+		gQDError = cNoMemErr;
+	} else {
 		RectRgn(all, &area);
-		RectRgn(moved, &m);
-		DiffRgn(all, moved, updateRgn);
-		DisposeRgn(moved);
-		DisposeRgn(all);
+		if (any) {
+			RectRgn(part, &moved);
+			DiffRgn(all, part, uncovered);
+			source = moved;
+			OffsetRect(&source, (short) -dh, (short) -dv);
+			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &source, &moved, 0, NULL);
+		} else {
+			CopyRgn(all, uncovered);
+		}
+		EraseRgn(uncovered);
 	}
+	if (all) DisposeRgn(all);
+	if (part) DisposeRgn(part);
+	if (own) DisposeRgn(own);
 }
 
 // ---------------------------------------------------------------- pixels and color conversion
@@ -826,9 +826,9 @@ QDPattern *GetQDGlobalsLightGray(QDPattern *pat) { if (pat) *pat = kLtGray; retu
 QDPattern *GetQDGlobalsDarkGray(QDPattern *pat) { if (pat) *pat = kDkGray; return pat; }
 
 // The standard arrow cursor ('CURS' 0 data, hot spot at 1,1).
-QDCursor *GetQDGlobalsArrow(QDCursor *arrow)
+struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow)
 {
-	static const QDCursor kArrow = {
+	static const struct Cursor kArrow = {
 		{0x0000, 0x4000, 0x6000, 0x7000, 0x7800, 0x7C00, 0x7E00, 0x7F00,
 		 0x7F80, 0x7C00, 0x6C00, 0x4600, 0x0600, 0x0300, 0x0300, 0x0000},
 		{(SInt16) 0xC000, (SInt16) 0xE000, (SInt16) 0xF000, (SInt16) 0xF800, (SInt16) 0xFC00, (SInt16) 0xFE00, (SInt16) 0xFF00, (SInt16) 0xFF80,
@@ -1031,6 +1031,7 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	gQDError = noErr;
 	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
 		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	if (QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;   // the pen of the destination port is hidden
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
@@ -1096,9 +1097,17 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 // Copies between bit maps and pixel maps (those of ports, and BitMaps and PixMaps of the caller of any depth from 1 to 32
 // bits) with nearest-neighbour scaling. A source or destination that is not a map, or a mode that is not supported, leaves
 // the destination untouched and sets QDError.
+// A copy into the current port goes through the bits procedure of the port (the standard one is StdBits); copies into other
+// maps, and the mask copies, are the standard drawing.
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
 		short mode, RgnHandle maskRgn)
 {
+	struct QDPort *p = current();
+	CQDProcsPtr procs = p ? (CQDProcsPtr) p->grafProcs : NULL;
+	if (procs && procs->bitsProc && dstBits && QDPortFromPixMap(dstBits) == p) {
+		procs->bitsProc(srcBits, srcRect, dstRect, mode, maskRgn);
+		return;
+	}
 	copy_core(srcBits, dstBits, srcRect, dstRect, mode, maskRgn, NULL, NULL, false);
 }
 
@@ -1228,7 +1237,7 @@ void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, sh
 {
 	struct QDPort *p = current();
 	if (!p) return;
-	CopyBits(srcBits, (const BitMap *) &p->pixMap, srcRect, dstRect, mode, maskRgn);
+	copy_core(srcBits, (const BitMap *) &p->pixMap, srcRect, dstRect, mode, maskRgn, NULL, NULL, false);
 }
 
 // ---------------------------------------------------------------- GWorld update

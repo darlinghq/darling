@@ -187,9 +187,8 @@ static RgnHandle polygonRegion(PolyHandle poly)
 
 // The standard drawing: the outline is drawn as lines with the pen (the pen ends on the last point; the lines do not go
 // through the line procedure of the port), the other verbs fill the enclosed area. While a region is defined, a frame adds
-// the area of the polygon to it and the other verbs do nothing. A hidden pen draws nothing for any verb.
-// QUIRK: all the verbs, ErasePoly included, draw nothing while the pen is hidden (HidePen); EraseRect does draw. Observed
-// black-box on Mac OS X 10.14.4 (i386, tier 2). Test: tests/src/qd_polygons.c (polygon_hidden_pen_draws_nothing)
+// the area of the polygon to it and the other verbs do nothing. A hidden pen draws nothing for any verb (QDStdDrawingHidden;
+// test: tests/src/qd_polygons.c, polygon_hidden_pen_draws_nothing, and tests/src/qd_hidden_pen.c).
 void StdPoly(GrafVerb verb, PolyHandle poly)
 {
 	struct QDPort *p = QDPortCurrent();
@@ -219,7 +218,7 @@ void StdPoly(GrafVerb verb, PolyHandle poly)
 		free(copy);
 		return;
 	}
-	if (p->penVis < 0)
+	if (QDStdDrawingHidden(p))
 		return;
 	RgnHandle rgn = polygonRegion(poly);
 	if (!rgn)
