@@ -14,6 +14,9 @@ const CFStringRef kTISPropertyInputSourceIsSelectable = CFSTR("TISPropertyInputS
 const CFStringRef kTISPropertyInputSourceIsEnabled = CFSTR("TISPropertyInputSourceIsEnabled");
 const CFStringRef kTISPropertyInputSourceIsSelected = CFSTR("TISPropertyInputSourceIsSelected");
 const CFStringRef kTISPropertyInputSourceIsFromSystem = CFSTR("TISPropertyInputSourceIsFromSystem");
+// QUIRK: private TIS property (Xcode imports it, not in the SDK headers). The value follows the naming of the public
+// properties above. Evidence tier: inference. Test: tests/carbon-tis-invisible-property.c
+const CFStringRef kTISPropertyInputSourceIsInvisible = CFSTR("TISPropertyInputSourceIsInvisible");
 const CFStringRef kTISPropertyInputSourceID = CFSTR("TISPropertyInputSourceID");
 const CFStringRef kTISPropertyBundleID = CFSTR("TISPropertyBundleID");
 const CFStringRef kTISPropertyVersion = CFSTR("TISPropertyVersion");
