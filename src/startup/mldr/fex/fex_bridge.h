@@ -18,7 +18,7 @@ extern "C" {
 
 // mldr and the shim share the structs and calls below and are loaded from separate files: the shim exports
 // this number (darling_fexcore_abi_version) and mldr refuses a shim with another. Bump it on any change.
-#define FEX_BRIDGE_ABI_VERSION               3U
+#define FEX_BRIDGE_ABI_VERSION               4U
 
 struct fex_x86_64_state {
 	uint64_t rax;
@@ -72,8 +72,10 @@ struct fex_i386_state {
 	// tls_base[i], so that a segment register loaded with its selector addresses from there.
 	uint8_t tls_present;
 	uint8_t tls_update;
-	uint8_t pad;
+	// Same syscall-return signal protocol as fex_x86_64_state.
+	uint8_t frame_restored;
 	uint32_t tls_base[3];
+	const struct fex_signal_request* signal_request;
 };
 
 typedef long (*fex_syscall32_cb_t)(struct fex_i386_state* state);
@@ -158,12 +160,14 @@ FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, altstack) == 48);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, info) == 72);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, nested) == 200);
 // The shim and mldr are built apart: the layout of fex_i386_state is part of their contract.
-FEX_BRIDGE_ABI_ASSERT(sizeof(struct fex_i386_state) == 56);
+FEX_BRIDGE_ABI_ASSERT(sizeof(struct fex_i386_state) == 64);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, eflags) == 36);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, unwind_thread) == 40);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, tls_present) == 41);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, tls_update) == 42);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, frame_restored) == 43);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, tls_base) == 44);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, signal_request) == 56);
 
 // `info` is the host siginfo_t and `ucontext` the host ucontext_t of the host signal handler. preempt sets
 // `guest_mask` to the blocked set a returning handler's frame holds when it answers FEX_SIGNAL_RETURNED.
