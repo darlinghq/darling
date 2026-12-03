@@ -1,0 +1,129 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+// Runs a static i386 Linux ELF through mldr's engine and the i386 syscall dispatcher: a stand-in for the loader
+// that mldr will have for i386 Mach-O programs. The guest's memory comes from the guest allocator (below 4 GiB,
+// nothing reserved at the top), its syscalls (`int $0x80`) go to fex_linux_syscall32_dispatch, and FEXCore comes
+// from the shim named by DARLING_FEXCORE_LIB (the engine loads it, as mldr does).
+//
+//   DARLING_FEXCORE_LIB=libdarling-fexcore.so fex_i386_run GUEST_ELF [ARG...]
+//
+// Scope: static ET_EXEC ELF32 programs, one thread, no signals. Build: tests/mldr/build-fex-i386-run.sh. FEXCore
+// refuses a host whose page size is not 4 KiB: run it in a 4 KiB-page kernel (a muvm guest on a 16 KiB host).
+
+#include <elf.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include "fex/fex_bridge.h"
+#include "fex/fex_guest_alloc32.h"
+#include "fex/fex_syscall32.h"
+
+#define GUEST_STACK_TOP  0xc0000000u
+#define GUEST_STACK_SIZE (1u << 20)
+
+static int fail(const char* what)
+{
+	fprintf(stderr, "[fex_i386_run] %s: %s\n", what, errno ? strerror(errno) : "failed");
+	return 1;
+}
+
+static long map_guest(struct fex_guest_space32* space, uint32_t addr, uint32_t len, int prot)
+{
+	return fex_guest32_mmap(space, addr, len, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+}
+
+// Maps the PT_LOAD segments, returns the entry point (0 on failure) and the end of the image in *image_end.
+static uint32_t load_elf32(struct fex_guest_space32* space, int fd, uint32_t* image_end)
+{
+	Elf32_Ehdr eh;
+	if (pread(fd, &eh, sizeof(eh), 0) != (ssize_t)sizeof(eh) || memcmp(eh.e_ident, ELFMAG, SELFMAG) != 0 ||
+	    eh.e_ident[EI_CLASS] != ELFCLASS32 || eh.e_machine != EM_386 || eh.e_type != ET_EXEC) {
+		fprintf(stderr, "[fex_i386_run] not a static i386 ET_EXEC ELF\n");
+		return 0;
+	}
+	*image_end = 0;
+	for (unsigned i = 0; i < eh.e_phnum; i++) {
+		Elf32_Phdr ph;
+		if (pread(fd, &ph, sizeof(ph), eh.e_phoff + (off_t)i * eh.e_phentsize) != (ssize_t)sizeof(ph)) {
+			fail("read program header");
+			return 0;
+		}
+		if (ph.p_type != PT_LOAD)
+			continue;
+		const uint32_t start = ph.p_vaddr & ~4095u;
+		const uint32_t end = (ph.p_vaddr + ph.p_memsz + 4095u) & ~4095u;
+		if (map_guest(space, start, end - start, PROT_READ | PROT_WRITE) != (long)start) {
+			fail("map segment");
+			return 0;
+		}
+		if (pread(fd, (void*)(uintptr_t)ph.p_vaddr, ph.p_filesz, ph.p_offset) != (ssize_t)ph.p_filesz) {
+			fail("read segment");
+			return 0;
+		}
+		const int prot = ((ph.p_flags & PF_R) ? PROT_READ : 0) | ((ph.p_flags & PF_W) ? PROT_WRITE : 0) |
+			((ph.p_flags & PF_X) ? PROT_EXEC : 0);
+		if (mprotect((void*)(uintptr_t)start, end - start, prot) != 0) {
+			fail("protect segment");
+			return 0;
+		}
+		if (end > *image_end)
+			*image_end = end;
+	}
+	return eh.e_entry;
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2) {
+		fprintf(stderr, "usage: %s GUEST_ELF [ARG...]\n", argv[0]);
+		return 2;
+	}
+	int fd = open(argv[1], O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return fail(argv[1]);
+	struct fex_guest_space32* space = fex_guest32_default();
+	uint32_t image_end;
+	uint32_t entry = load_elf32(space, fd, &image_end);
+	close(fd);
+	if (!entry)
+		return 1;
+	fex_guest32_set_brk(space, image_end);
+
+	if (map_guest(space, GUEST_STACK_TOP - GUEST_STACK_SIZE, GUEST_STACK_SIZE, PROT_READ | PROT_WRITE) < 0)
+		return fail("map stack");
+	// The System V i386 initial stack: argc, argv[], NULL, envp[] (empty), NULL, auxv (AT_NULL), then the strings.
+	uint32_t top = GUEST_STACK_TOP;
+	uint32_t arg_at[64];
+	int guest_argc = argc - 1 < 63 ? argc - 1 : 63;
+	for (int i = 0; i < guest_argc; i++) {
+		size_t len = strlen(argv[i + 1]) + 1;
+		top -= (uint32_t)len;
+		memcpy((void*)(uintptr_t)top, argv[i + 1], len);
+		arg_at[i] = top;
+	}
+	uint32_t words = 1 + (uint32_t)guest_argc + 1 + 1 + 2;
+	uint32_t sp = ((top - words * 4) & ~15u);
+	uint32_t* p = (uint32_t*)(uintptr_t)sp;
+	*p++ = (uint32_t)guest_argc;
+	for (int i = 0; i < guest_argc; i++)
+		*p++ = arg_at[i];
+	*p++ = 0; // argv terminator
+	*p++ = 0; // envp terminator
+	*p++ = 0; // AT_NULL
+	*p++ = 0;
+
+	struct fex_i386_state state;
+	memset(&state, 0, sizeof(state));
+	state.eip = entry;
+	state.esp = sp;
+	state.eflags = 0x202;
+	int rc = fex_run_thread32(&state, fex_linux_syscall32_dispatch);
+	fprintf(stderr, "[fex_i386_run] the guest returned from the engine without exiting (rc %d)\n", rc);
+	return rc < 0 ? 1 : rc & 0xff;
+}
