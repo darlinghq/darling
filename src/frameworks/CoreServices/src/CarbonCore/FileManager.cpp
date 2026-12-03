@@ -332,6 +332,20 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 			if (getuid() != st.st_uid)
 				infoOut->userPrivileges |= 0x80; // kioACUserNotOwnerMask
 		}
+		if (infoBits & (kFSCatInfoFinderInfo | kFSCatInfoFinderXInfo))
+		{
+			// The Finder information is kept in the extended attribute macOS keeps it in: the first 16 bytes
+			// are the Finder information and the others the extended Finder information. An item without
+			// the attribute has zeros.
+			uint8_t raw[32];
+			memset(raw, 0, sizeof(raw));
+			if (getxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) < 0)
+				memset(raw, 0, sizeof(raw));
+			if (infoBits & kFSCatInfoFinderInfo)
+				memcpy(infoOut->finderInfo, raw, 16);
+			if (infoBits & kFSCatInfoFinderXInfo)
+				memcpy(infoOut->extFinderInfo, raw + 16, 16);
+		}
 		if (infoBits & kFSCatInfoCreateDate)
 			infoOut->createDate = Darling::time_tToUTC(st.st_ctime);
 		if (infoBits & kFSCatInfoContentMod)
