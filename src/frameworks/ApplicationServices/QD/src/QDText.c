@@ -138,7 +138,7 @@ void DrawText(const void *text, short firstByte, short byteCount)
 	struct QDPort *p = text_port();
 	if (!p || !text || byteCount <= 0)
 		return;
-	if (p->penVis < 0)
+	if (QDStdDrawingHidden(p))
 		return;
 	CGContextRef ctx = NULL;
 	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)

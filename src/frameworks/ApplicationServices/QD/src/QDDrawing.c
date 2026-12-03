@@ -507,10 +507,11 @@ static void std_rect(struct QDPort *p, int verb, const Rect *r)
 	// neither contribute nor draw. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
 	// Test: tests/src/qd_region_define.c (quirk_only_frames_define_regions)
 	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRect(p, r); return; }
+	if (QDStdDrawingHidden(p)) return;
 	switch (verb) {
 		case kVerbFrame: {
 			// The frame lies inside the rectangle, pen width on the sides and pen height on top and bottom.
-			if (!r || p->penVis < 0 || r->right <= r->left || r->bottom <= r->top) return;
+			if (!r || r->right <= r->left || r->bottom <= r->top) return;
 			short pw = p->penSize.h, ph = p->penSize.v;
 			if (pw <= 0 || ph <= 0) return;
 			if (r->right - r->left <= 2 * pw || r->bottom - r->top <= 2 * ph) {
@@ -524,7 +525,7 @@ static void std_rect(struct QDPort *p, int verb, const Rect *r)
 			SetRect(&side, r->right - pw, r->top + ph, r->right, r->bottom - ph); pen_fill_rect(p, &side);
 			break;
 		}
-		case kVerbPaint: if (p->penVis >= 0) pen_fill_rect(p, r); break;
+		case kVerbPaint: pen_fill_rect(p, r); break;
 		case kVerbErase: back_fill_rect(p, r); break;
 		case kVerbInvert: fill_rect(p, r, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
 		case kVerbFill: fill_fill_rect(p, r); break;
@@ -608,7 +609,7 @@ static void std_line(struct QDPort *p, short h, short v)
 		QDRgnDefLine(p, from, to);
 		return;
 	}
-	if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
+	if (QDStdDrawingHidden(p) || p->penSize.h <= 0 || p->penSize.v <= 0) return;
 	draw_line(p, x0, y0, x1, y1);
 }
 
@@ -648,11 +649,12 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 {
 	if (!rgn) return;
 	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
+	if (QDStdDrawingHidden(p)) return;
 	switch (verb) {
 		case kVerbFrame: {
 			// The outline of the region is drawn with the pen inside the region: what is left of the region when it is
 			// inset by the pen size.
-			if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
+			if (p->penSize.h <= 0 || p->penSize.v <= 0) return;
 			RgnHandle inner = NewRgn(), edge = NewRgn();
 			if (!inner || !edge) {
 				if (inner) DisposeRgn(inner);
@@ -668,7 +670,7 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 			DisposeRgn(edge);
 			break;
 		}
-		case kVerbPaint: if (p->penVis >= 0) pen_fill_region(p, rgn); break;
+		case kVerbPaint: pen_fill_region(p, rgn); break;
 		case kVerbErase: back_fill_region(p, rgn); break;
 		case kVerbInvert: fill_region(p, rgn, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
 		case kVerbFill: fill_fill_region(p, rgn); break;
@@ -1031,6 +1033,7 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	gQDError = noErr;
 	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
 		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
+	if (QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;   // the pen of the destination port is hidden
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;

@@ -108,6 +108,17 @@ QD_HIDDEN void QDPolyDefDispose(struct QDPort *port);
 QD_HIDDEN void QDPolyDefLine(struct QDPort *port, Point from, Point to);
 QD_HIDDEN extern const RGBColor kQDSystemHilite;
 QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
+
+// The rule of a hidden pen (HidePen, pnVis below zero), shared by every standard drawing procedure of the port: StdRect,
+// StdRgn, StdPoly, StdLine, StdBits and the text. Whatever the verb (frame, paint, erase, invert, fill) and the shape, they
+// draw nothing into a port whose pen is hidden, and the pen still moves. A procedure of the application that replaces a
+// standard one is called all the same, it is the standard drawing it calls that is suppressed.
+// QUIRK: erase, invert and fill are suppressed as well as frame and paint (the documentation speaks of the pen only), and
+// so are the copies of bits (CopyBits, CopyMask, CopyDeepMask, StdBits) and ScrollRect. Observed black-box on Mac OS X
+// 10.14.4 (i386, tier 2): 60 pixel-count cases (hidden once and twice) of rectangles, regions, polygons, lines, ovals, round rectangles and arcs
+// in all five verbs, and of the bit copies, none of them draws with the pen hidden once or twice.
+// Test: tests/src/qd_hidden_pen.c
+static inline Boolean QDStdDrawingHidden(const struct QDPort *p) { return p->penVis < 0; }
 GDHandle GetMainDevice(void);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
