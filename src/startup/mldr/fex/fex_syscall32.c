@@ -96,13 +96,19 @@ static long sys_mmap2(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	// The offset is in 4 KiB pages, so that a 32-bit register reaches 16 TiB of file.
-	return fex_guest32_mmap(fex_guest32_default(), a[0], a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (uint64_t)a[5] * 4096);
+	long r = fex_guest32_mmap(fex_guest32_default(), a[0], a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (uint64_t)a[5] * 4096);
+	if (r >= 0 && ((a[3] & MAP_FIXED) || (a[2] & PROT_EXEC)))
+		fex_invalidate_code_range((uint64_t)r, a[1]);
+	return r;
 }
 
 static long sys_munmap(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	return fex_guest32_munmap(fex_guest32_default(), a[0], a[1]);
+	long r = fex_guest32_munmap(fex_guest32_default(), a[0], a[1]);
+	if (r == 0)
+		fex_invalidate_code_range(a[0], a[1]);
+	return r;
 }
 
 static long sys_mprotect(struct fex_i386_state* st, const uint32_t a[6])
@@ -111,19 +117,31 @@ static long sys_mprotect(struct fex_i386_state* st, const uint32_t a[6])
 	long rc = fex_guest32_check_range(fex_guest32_default(), a[0], a[1]);
 	if (rc != 0)
 		return rc;
-	return fex_host_syscall(SYS_mprotect, a[0], a[1], (int32_t)a[2], 0, 0, 0);
+	long r = fex_host_syscall(SYS_mprotect, a[0], a[1], (int32_t)a[2], 0, 0, 0);
+	if (r == 0)
+		fex_invalidate_code_range(a[0], a[1]);
+	return r;
 }
 
 static long sys_mremap(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	return fex_guest32_mremap(fex_guest32_default(), a[0], a[1], a[2], (int32_t)a[3], a[4]);
+	long r = fex_guest32_mremap(fex_guest32_default(), a[0], a[1], a[2], (int32_t)a[3], a[4]);
+	if (r >= 0) {
+		fex_invalidate_code_range(a[0], a[1]);
+		fex_invalidate_code_range((uint64_t)r, a[2]);
+	}
+	return r;
 }
 
 static long sys_brk(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	return fex_guest32_brk(fex_guest32_default(), a[0]);
+	long old_brk = a[0] ? fex_guest32_brk(fex_guest32_default(), 0) : 0;
+	long r = fex_guest32_brk(fex_guest32_default(), a[0]);
+	if (a[0] && r >= 0 && old_brk > r)
+		fex_invalidate_code_range((uint64_t)r, (uint64_t)(old_brk - r));
+	return r;
 }
 
 static long iov_call(long host_nr, const uint32_t a[6])

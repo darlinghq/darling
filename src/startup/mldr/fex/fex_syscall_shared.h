@@ -31,5 +31,7 @@ void fex_guest_syscall_reset(void);
 // Returns true when the syscall is done (delivering *out_req if non-null), false to restart with entry state.
 bool fex_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_restored,
 	const struct fex_signal_request** out_req);
+// Invalidates cached JIT blocks and SMC write-protect entries for [start, start + length).
+void fex_invalidate_code_range(uint64_t start, uint64_t length);
 
 #endif // _MLDR_FEX_SYSCALL_SHARED_H_

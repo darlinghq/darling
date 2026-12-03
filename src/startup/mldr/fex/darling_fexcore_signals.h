@@ -93,6 +93,12 @@ void restore_ia32_registers(FEXCore::Context::Context* ctx, FEXCore::Core::Inter
                             const FEXCore::x86::ucontext_t* guest_uc, const FEXCore::x86::xstate* guest_xstate,
                             bool supports_avx);
 
+// Called from darling_fexcore_signal_preempt on SIGSEGV/SEGV_ACCERR. Returns true when `fault_addr` hit a page
+// write-protected for SMC tracking (invalidates cached code, restores write permission, and sets `*need_single_step`
+// when the faulting store may modify the block currently executing).
+bool handle_smc_segfault(FEXCore::Core::InternalThreadState* thread, uint64_t fault_addr, uint64_t host_pc,
+                         bool* need_single_step);
+
 } // namespace darling_fex
 
 #endif // _MLDR_FEX_DARLING_FEXCORE_SIGNALS_H_

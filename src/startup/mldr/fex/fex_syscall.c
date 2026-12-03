@@ -420,6 +420,19 @@ static __thread struct fex_guest_stack t_guest_altstack = { .flags = FEX_GUEST_S
 static fex_signal_preempt_fn_t g_signal_preempt;
 static fex_signal_deliver_fn_t g_signal_deliver;
 static fex_signal_return_fn_t g_signal_return;
+static fex_invalidate_code_fn_t g_invalidate_code;
+
+void fex_signals_set_invalidate_hook(fex_invalidate_code_fn_t invalidate)
+{
+	__atomic_store_n(&g_invalidate_code, invalidate, __ATOMIC_RELEASE);
+}
+
+void fex_invalidate_code_range(uint64_t start, uint64_t length)
+{
+	fex_invalidate_code_fn_t fn = __atomic_load_n(&g_invalidate_code, __ATOMIC_ACQUIRE);
+	if (fn && length != 0)
+		fn(start, length);
+}
 // Default i386 rt_sigreturn stub below 4 GiB, substituted only at delivery when SA_RESTORER is unset.
 static uint32_t g_default_restorer32;
 
@@ -1515,10 +1528,21 @@ static long dispatch_syscall(struct fex_x86_64_state* state)
 		}
 		default: {
 			int arm64_nr = map_x86_64_nr_to_arm64(nr);
-			if (arm64_nr >= 0)
+			if (arm64_nr >= 0) {
 				ret = guest_host_syscall(arm64_nr, a1, a2, a3, a4, a5, a6);
-			else
+				if (ret >= 0) {
+					if (nr == 10 || nr == 11) // mprotect, munmap
+						fex_invalidate_code_range((uint64_t)a1, (uint64_t)a2);
+					else if (nr == 9 && ((a4 & MAP_FIXED) || (a3 & PROT_EXEC))) // mmap
+						fex_invalidate_code_range((uint64_t)ret, (uint64_t)a2);
+					else if (nr == 25) { // mremap
+						fex_invalidate_code_range((uint64_t)a1, (uint64_t)a2);
+						fex_invalidate_code_range((uint64_t)ret, (uint64_t)a3);
+					}
+				}
+			} else {
 				ret = -ENOSYS;
+			}
 			break;
 		}
 	}
