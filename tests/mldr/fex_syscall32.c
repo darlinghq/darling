@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "fex/fex_guest_alloc32.h"
+#include "fex/fex_elfcalls32.h"
 #include "fex/fex_syscall32.h"
 
 // The i386 dispatcher called with guest registers, on guest memory below 4 GiB, against the real host kernel.
@@ -652,6 +654,116 @@ static void test_tls(void)
 	check(fex_linux_syscall32_dispatch(&st) == -EFAULT && st.tls_update == 0, "a bad pointer is EFAULT and changes nothing");
 }
 
+// The guest's elf_calls table, against a host that records what it is asked. The guest enters through the stubs of the
+// table, so the test makes the same `int $0x80`: eax is the entry's number and the arguments are on the guest stack.
+#define EC(field) ((uint32_t)(offsetof(struct elf_calls, field) / sizeof(void*)))
+
+static int g_exit_status = -1, g_closed_socket = -1, g_closed_pipe = -1, g_refreshed;
+
+static void fake_exit(int status) { g_exit_status = status; }
+static int fake_errno(void) { return 77; }
+static long fake_sysconf(int name) { return 2L * name + 1; }
+static int fake_socket(void) { return 41; }
+static void fake_socket_refresh(void) { g_refreshed++; }
+static void fake_close_socket(int fd) { g_closed_socket = fd; }
+static int fake_lifetime(void) { return 55; }
+static int fake_lifetime_refresh(void) { return 56; }
+static void fake_close_lifetime(int fd) { g_closed_pipe = fd; }
+static int fake_nofile(unsigned int limits[2]) { limits[0] = 1024; limits[1] = 4096; return 0; }
+
+static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out)
+{
+	uint32_t* stack = (uint32_t*)gbuf(16);
+	stack[0] = 0xdeadbeef; // the return address
+	stack[1] = a0;
+	stack[2] = a1;
+	struct fex_i386_state st;
+	memset(&st, 0, sizeof(st));
+	st.eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + index;
+	st.esp = guest(stack);
+	long ret = fex_linux_syscall32_dispatch(&st);
+	if (out)
+		*out = st;
+	return ret;
+}
+
+static void test_elfcalls32(void)
+{
+	struct elf_calls host;
+	memset(&host, 0, sizeof(host));
+	host.exit = fake_exit;
+	host.get_errno = fake_errno;
+	host.sysconf = fake_sysconf;
+	host.dserver_per_thread_socket = fake_socket;
+	host.dserver_per_thread_socket_refresh = fake_socket_refresh;
+	host.dserver_close_socket = fake_close_socket;
+	host.dserver_get_process_lifetime_pipe = fake_lifetime;
+	host.dserver_process_lifetime_pipe_refresh = fake_lifetime_refresh;
+	host.dserver_close_process_lifetime_pipe = fake_close_lifetime;
+	host.inherited_nofile_limit = fake_nofile;
+
+	const uint32_t table = fex_elfcalls32_table(&host);
+	check(table != 0 && fex_elfcalls32_table(&host) == table, "the table is built once, in guest memory");
+	const uint32_t* slots = (const uint32_t*)(uintptr_t)table;
+	int stubs_ok = 1;
+	for (uint32_t i = 0; i < DARLING_FEX_ELFCALL_COUNT; i++) {
+		const uint8_t* stub = (const uint8_t*)(uintptr_t)slots[i];
+		const uint32_t nr = DARLING_FEX_ELFCALL_SYSCALL_BASE + i;
+		stubs_ok &= stub[0] == 0xb8 && memcmp(stub + 1, &nr, 4) == 0 && stub[5] == 0xcd && stub[6] == 0x80 && stub[7] == 0xc3;
+	}
+	check(stubs_ok, "every entry points to `mov $nr, %eax; int $0x80; ret` with the number of its index");
+	FILE* maps = fopen("/proc/self/maps", "r");
+	char line[256];
+	int executable = 0;
+	while (maps && fgets(line, sizeof(line), maps)) {
+		unsigned long lo, hi;
+		char perms[8];
+		if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3 && table >= lo && table < hi)
+			executable = strcmp(perms, "r-xp") == 0;
+	}
+	if (maps)
+		fclose(maps);
+	check(executable, "the page of the stubs and the table is read-only and executable");
+
+	struct fex_i386_state st;
+	check(elfcall(EC(sysconf), 30, 0, &st) == 61 && st.eax == 61, "sysconf: the argument comes from the guest stack, the result goes to eax");
+	check(elfcall(EC(get_errno), 0, 0, NULL) == 77, "get_errno");
+	check(elfcall(EC(exit), 3, 0, &st) == 0 && g_exit_status == 3 && st.eax == 0, "exit reaches the host with the status (the host's exit does not return here only because this one is a fake)");
+	check(elfcall(EC(dserver_per_thread_socket), 0, 0, NULL) == 41, "dserver_per_thread_socket");
+	check(elfcall(EC(dserver_per_thread_socket_refresh), 0, 0, NULL) == 0 && g_refreshed == 1, "dserver_per_thread_socket_refresh");
+	check(elfcall(EC(dserver_close_socket), 9, 0, NULL) == 0 && g_closed_socket == 9, "dserver_close_socket");
+	check(elfcall(EC(dserver_get_process_lifetime_pipe), 0, 0, NULL) == 55, "dserver_get_process_lifetime_pipe");
+	check(elfcall(EC(dserver_process_lifetime_pipe_refresh), 0, 0, NULL) == 56, "dserver_process_lifetime_pipe_refresh");
+	check(elfcall(EC(dserver_close_process_lifetime_pipe), 12, 0, NULL) == 0 && g_closed_pipe == 12, "dserver_close_process_lifetime_pipe");
+	uint32_t* limits = (uint32_t*)gbuf(8);
+	check(elfcall(EC(inherited_nofile_limit), guest(limits), 0, NULL) == 0 && limits[0] == 1024 && limits[1] == 4096,
+		"inherited_nofile_limit fills a buffer in guest memory");
+	check(elfcall(EC(inherited_nofile_limit), 0xfffffffcu, 0, NULL) == -EFAULT, "and refuses one that ends beyond 4 GiB");
+
+	// the ones that are not implemented say so once and return ENOSYS
+	int pipefd[2];
+	pipe(pipefd);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(pipefd[1], 2);
+		int ok = elfcall(EC(dlopen), 0, 0, NULL) == -ENOSYS && elfcall(EC(dlopen), 0, 0, NULL) == -ENOSYS &&
+			elfcall(EC(darling_thread_create), 0, 0, NULL) == -ENOSYS && elfcall(EC(native_fork), 0, 0, NULL) == -ENOSYS;
+		_exit(ok ? 0 : 1);
+	}
+	close(pipefd[1]);
+	char text[1024] = "";
+	for (size_t len = 0, n; len < sizeof(text) - 1 && (n = (size_t)read(pipefd[0], text + len, sizeof(text) - 1 - len)) > 0;)
+		len += n;
+	close(pipefd[0]);
+	int status;
+	waitpid(pid, &status, 0);
+	const char* first = strstr(text, "elf_calls dlopen is not translated");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "dlopen, darling_thread_create and native_fork return ENOSYS");
+	check(first && !strstr(first + 1, "elf_calls dlopen is not translated") && strstr(text, "elf_calls darling_thread_create is not") &&
+		strstr(text, "elf_calls native_fork is not"), "each is named on stderr, once");
+	check(elfcall(DARLING_FEX_ELFCALL_COUNT, 0, 0, NULL) == -ENOSYS, "a number past the table is not an elf_calls entry");
+}
+
 static uint64_t host_handler(int sig)
 {
 	struct sigaction hs;
@@ -877,6 +989,7 @@ int main(void)
 	test_diagnostic_bound();
 	test_tls();
 	test_get_thread_area();
+	test_elfcalls32();
 	test_sig();
 	test_sigmask();
 	if (failures) {

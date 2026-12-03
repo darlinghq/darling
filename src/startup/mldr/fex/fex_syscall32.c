@@ -4,6 +4,7 @@
 
 #include "fex_syscall32.h"
 #include "fex_abi32.h"
+#include "fex_elfcalls32.h"
 #include "fex_guest_alloc32.h"
 #include "fex_syscall_shared.h"
 #include <errno.h>
@@ -837,6 +838,9 @@ static void report_unsupported(uint32_t nr)
 long fex_linux_syscall32_dispatch(struct fex_i386_state* state)
 {
 	const uint32_t nr = state->eax;
+	// the stubs of the guest's elf_calls table (fex_elfcalls32.h) enter here with a number no kernel has
+	if (nr >= DARLING_FEX_ELFCALL_SYSCALL_BASE && nr - DARLING_FEX_ELFCALL_SYSCALL_BASE < DARLING_FEX_ELFCALL_COUNT)
+		return fex_elfcalls32_dispatch(nr - DARLING_FEX_ELFCALL_SYSCALL_BASE, state);
 	const uint32_t a[6] = { state->ebx, state->ecx, state->edx, state->esi, state->edi, state->ebp };
 	const struct sys32_entry* entry = nr < FEX_SYSCALL32_MAX ? &g_table[nr] : NULL;
 	long ret;
