@@ -30,6 +30,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_FSTAT64 197
 #define NR_FUTEX 240
 #define NR_SET_THREAD_AREA 243
+#define NR_GET_THREAD_AREA 244
 #define NR_CLOCK_GETTIME 265
 #define NR_MMAP2 192
 #define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
@@ -92,6 +93,7 @@ static int same(const char* a, const char* b, int n)
 }
 
 static u32 g_tls[4] = { 0x12345678, 0x9abcdef0, 0, 0 };
+static u32 g_tls2[2] = { 0x0badf00d, 0x600df00d };
 
 void _start_c(u32* sp)
 {
@@ -164,6 +166,19 @@ void _start_c(u32* sp)
 	hex(v1);
 	out("\n");
 	check(v0 == 0x12345678 && v1 == 0x9abcdef0, "%gs addresses from the base set_thread_area was given");
+
+	/* The sequence of Darwin's i386 thread_set_tsd_base: the entry the first call returned again, with the new
+	 * base, then a load of %fs (not %gs) with its selector, then get_thread_area to read the descriptor back. */
+	u32 desc2[4] = { desc[0], (u32)g_tls2, 0xfffff, 0x51 };
+	check(sys3(NR_SET_THREAD_AREA, desc2, 0, 0) == 0 && desc2[0] == desc[0], "set_thread_area with the entry it returned before");
+	u32 f0;
+	__asm__ volatile("mov %1, %%fs; mov %%fs:0, %0" : "=r"(f0) : "r"(selector));
+	check(f0 == 0x0badf00d, "%fs addresses from the rebased entry");
+	u32 back[4] = { desc[0], 0, 0, 0 };
+	check(sys3(NR_GET_THREAD_AREA, back, 0, 0) == 0 && back[0] == desc[0] && back[1] == (u32)g_tls2 && back[2] == 0xfffff &&
+		back[3] == 0x51, "get_thread_area reads the entry back");
+	u32 none[4] = { 15, 0, 0, 0 };
+	check(sys3(NR_GET_THREAD_AREA, none, 0, 0) == -22, "get_thread_area of an entry outside the TLS range is EINVAL");
 
 	/* A call the shim does not translate: it must say so, loudly, and return ENOSYS. */
 	long r = sys6(NR_FUTEX, 0, 0, 0, 0, 0, 0);

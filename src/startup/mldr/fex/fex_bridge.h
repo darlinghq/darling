@@ -66,9 +66,10 @@ struct fex_i386_state {
 	uint32_t eip;
 	uint32_t eflags;
 	uint8_t unwind_thread;
-	// set_thread_area. The TLS descriptors of the thread are GDT entries 12 to 14 (selectors 0x63, 0x6b, 0x73).
-	// In: bit i of tls_present says entry 12 + i is in use. Out: bit i of tls_update asks the shim to set the base
-	// of entry 12 + i to tls_base[i], so that a segment register loaded with its selector addresses from there.
+	// set_thread_area and get_thread_area. The TLS descriptors of the thread are GDT entries 12 to 14 (selectors
+	// 0x63, 0x6b, 0x73). In: bit i of tls_present says entry 12 + i is in use, and tls_base[i] is its base (what
+	// get_thread_area reports). Out: bit i of tls_update asks the shim to set the base of entry 12 + i to
+	// tls_base[i], so that a segment register loaded with its selector addresses from there.
 	uint8_t tls_present;
 	uint8_t tls_update;
 	uint8_t pad;
