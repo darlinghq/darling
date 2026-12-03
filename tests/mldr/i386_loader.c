@@ -10,6 +10,7 @@
 
 #include <fcntl.h>
 #include <sys/wait.h>
+#include "fex/fex_bridge.h"
 #include "fex/fex_guest_alloc32.h"
 #include "i386_loader_stubs.h"
 
@@ -23,6 +24,13 @@
 #define DATA_ADDRESS   0x400000u
 #define DATA_ENTRY     0x400010u
 #define UNIT           0x10000u // alignment that suits every host page size
+
+// fex_elfcalls32.c copies the guest's stack arguments with this; nothing here calls an elf_calls entry.
+int fex_copy_from_guest(void* dst, const void* guest, size_t len)
+{
+	memcpy(dst, guest, len);
+	return 0;
+}
 
 static int failures;
 
@@ -158,17 +166,26 @@ static int whole_path(uintptr_t unused)
 		return 15;
 	if (!streq_at(envp[0], "HELLO=world") || !streq_at(envp[1], "FOO=bar") || envp[2] != 0)
 		return 16;
-	int exepath = 0, kernfd = 0, elfcalls = 0, n = 0;
-	for (; apple[n]; n++) {
+	int exepath = 0, kernfd = 0;
+	unsigned long elfcalls = 0;
+	for (int n = 0; apple[n]; n++) {
 		const char* s = (const char*)(uintptr_t)apple[n];
 		exepath |= strncmp(s, "executable_path=", 16) == 0 && strstr(s, "/guest/prog") != NULL;
 		kernfd |= strcmp(s, "kernfd=77") == 0;
-		elfcalls |= strncmp(s, "elf_calls=", 10) == 0;
+		if (strncmp(s, "elf_calls=", 10) == 0)
+			elfcalls = strtoul(s + 10, NULL, 16);
 	}
 	if (!exepath || !kernfd)
 		return 17;
-	if (elfcalls) // no 64-bit host pointer, truncated or not, until the 32-bit table exists
+	// the table of 32-bit pointers to guest stubs, not the host's table (its function pointers are above 4 GiB)
+	if (elfcalls == 0 || elfcalls >= 0xffff0000ul || (const void*)elfcalls == (const void*)&_elfcalls)
 		return 18;
+	const uint32_t* table = (const uint32_t*)elfcalls;
+	for (unsigned i = 0; i < DARLING_FEX_ELFCALL_COUNT; i++) {
+		const uint8_t* stub = (const uint8_t*)(uintptr_t)table[i];
+		if (table[i] == 0 || stub[0] != 0xb8 || stub[5] != 0xcd || stub[6] != 0x80)
+			return 19;
+	}
 	return 0;
 }
 
@@ -214,7 +231,7 @@ int main(void)
 	}
 	munmap(probe, 4096);
 
-	check(in_child(whole_path, 0) == 0, "load, space and stack: image, zero-fill, commpage, guest-owned mappings, relocated strings, no elf_calls");
+	check(in_child(whole_path, 0) == 0, "load, space and stack: image, zero-fill, commpage, guest-owned mappings, relocated strings, the guest elf_calls table");
 	check(in_child(wrong_cputype, 0) == 1, "a 32-bit Mach-O that is not i386 is refused");
 	check(in_child(occupied_segment, 0) == 1, "a segment address that is taken is not replaced (the loader exits)");
 	return failures ? 1 : 0;

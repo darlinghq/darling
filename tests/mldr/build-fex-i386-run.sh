@@ -52,6 +52,6 @@ for src in "$root/tests/mldr/fex_i386_macho_run.c" "$root/src/startup/mldr/exec_
 done
 "$cxx" -pthread "${macho_objs[@]}" "${objs[@]:1}" "$out/obj/fex_engine.cpp.o" -ldl -o "$out/fex_i386_macho_run"
 "$cc" --target=i386-linux-gnu -m32 -static -nostdlib -ffreestanding -fno-pic -fno-stack-protector -fno-builtin \
-	-O1 -fuse-ld=lld -Wl,--image-base=0x400000 -o "$out/fex_i386_macho_guest.elf" "$root/tests/mldr/fex_i386_macho_guest.c"
+	-O1 -fuse-ld=lld -Wl,--image-base=0x400000 -I"$root/src/startup/mldr" -o "$out/fex_i386_macho_guest.elf" "$root/tests/mldr/fex_i386_macho_guest.c"
 python3 -I "$root/tests/mldr/make-i386-macho.py" "$out/fex_i386_macho_guest.elf" "$out/fex_i386_macho_guest"
 echo "built the i386 and x86_64 harnesses and guests in $out"

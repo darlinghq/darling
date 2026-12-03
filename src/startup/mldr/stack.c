@@ -31,6 +31,9 @@
 #if defined(__aarch64__) && defined(GEN_64BIT)
 #include "fex/fex_bridge.h"
 #endif
+#if defined(__aarch64__) && defined(GEN_32BIT)
+#include "fex/fex_elfcalls32.h"
+#endif
 
 #if defined(GEN_64BIT)
 #define FUNCTION_NAME setup_stack64
@@ -216,17 +219,18 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	kernfd_user = exepath_user - sizeof(kernfd);
 	memcpy(kernfd_user, kernfd, sizeof(kernfd));
 
+	unsigned long elfcalls_value;
+#if defined(GEN_32BIT) && defined(__aarch64__)
+	// _elfcalls holds 64-bit host function pointers, which an i386 guest cannot call: it gets a table of 32-bit
+	// pointers to guest stubs that reach the same functions (fex_elfcalls32.h)
+	elfcalls_value = fex_elfcalls32_table(&_elfcalls);
+#else
 	const struct elf_calls* target_elfcalls = &_elfcalls;
 #if defined(__aarch64__) && defined(GEN_64BIT)
 	if (lr->emulated_x86_64)
 		target_elfcalls = fex_elfcalls_get_trampoline_table(&_elfcalls);
 #endif
-	// _elfcalls holds 64-bit host function pointers: an i386 guest cannot call through it. Until the 32-bit table
-	// exists the guest gets no elf_calls entry (the applep list below ends where it would be) rather than a
-	// truncated address.
-	unsigned long elfcalls_value = (unsigned long)(uintptr_t)target_elfcalls;
-#if defined(GEN_32BIT) && defined(__aarch64__)
-	elfcalls_value = 0;
+	elfcalls_value = (unsigned long)(uintptr_t)target_elfcalls;
 #endif
 	snprintf(elfcalls, sizeof(elfcalls), "elf_calls=%lx", elfcalls_value);
 	elfcalls_user = kernfd_user - sizeof(elfcalls);
@@ -258,7 +262,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 	applep_contents[0] = exepath_user;
 	applep_contents[1] = kernfd_user;
-	applep_contents[2] = elfcalls_value ? elfcalls_user : NULL;
+	applep_contents[2] = elfcalls_user;
 #ifdef MLDR_ARM64_APPLEP
 	applep_contents[3] = tsd_slot_user;
 	applep_contents[4] = elfcalls_size_user;

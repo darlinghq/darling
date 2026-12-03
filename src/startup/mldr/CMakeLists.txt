@@ -212,7 +212,7 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
-		fex/fex_space32.c fex/fex_guest_alloc32.c)
+		fex/fex_space32.c fex/fex_guest_alloc32.c fex/fex_elfcalls32.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
