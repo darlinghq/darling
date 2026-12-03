@@ -79,6 +79,11 @@ covered_ctest+=(mldr_fex_bridge)
 
 covered_ctest+=(mldr_fexcore_paths)
 
+# the low-memory allocator of the 32-bit guest: plain C, maps real memory below 4 GiB
+run_test mldr_fex_guest_alloc32_test "$cc" "${mldr_cflags[@]}" \
+	"$root/tests/mldr/guest_alloc32.c" "$fex_dir/fex_guest_alloc32.c"
+covered_ctest+=(mldr_fex_guest_alloc32)
+
 # fex_engine.cpp is C++; the C sources are compiled by the C compiler first
 mkdir -p "$out/fexcore_paths_obj"
 : > "$out/fexcore_paths_obj.log"
