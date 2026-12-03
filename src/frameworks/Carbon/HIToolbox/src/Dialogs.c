@@ -41,6 +41,7 @@
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/MacWindows.h>
+#include "HIToolboxPrivate.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
@@ -1355,25 +1356,7 @@ static OSStatus windowClassOf(SInt16 procID, bool closeBox, WindowClass* cls, Wi
 // The position word that ends a 'DLOG' or 'ALRT' resource
 static void positionWindow(WindowRef window, WindowRef parent, UInt16 position)
 {
-	static const struct { UInt16 position; WindowPositionMethod method; bool needsParent; } kPositions[] = {
-		{ 0x280A, kWindowCenterOnMainScreen, false }, { 0x300A, kWindowAlertPositionOnMainScreen, false },
-		{ 0x380A, kWindowCascadeOnMainScreen, false }, { 0xA80A, kWindowCenterOnParentWindow, true },
-		{ 0xB00A, kWindowAlertPositionOnParentWindow, true }, { 0xB80A, kWindowCascadeOnParentWindow, true },
-		{ 0x680A, kWindowCenterOnParentWindowScreen, true }, { 0x700A, kWindowAlertPositionOnParentWindowScreen, true },
-		{ 0x780A, kWindowCascadeOnParentWindowScreen, true },
-	};
-
-	for (size_t i = 0; i < sizeof(kPositions) / sizeof(kPositions[0]); i++)
-	{
-		if (kPositions[i].position != position)
-			continue;
-		if (kPositions[i].needsParent && !parent)
-			RepositionWindow(window, NULL, kPositions[i].method == kWindowAlertPositionOnParentWindow || kPositions[i].method == kWindowAlertPositionOnParentWindowScreen
-				? kWindowAlertPositionOnMainScreen : kWindowCenterOnMainScreen);
-		else
-			RepositionWindow(window, parent, kPositions[i].method);
-		return;
-	}
+	_HIWindowPositionByWord(window, parent, position);
 }
 
 // A dialog with the items of a list: in memory, or from a 'DITL' resource (itemsID)
