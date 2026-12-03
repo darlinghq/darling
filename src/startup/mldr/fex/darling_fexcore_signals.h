@@ -22,7 +22,7 @@ namespace darling_fex {
 FEXCore::SignalDelegator* signal_delegator(uintptr_t thunk_callback_ret);
 
 // Called once InitCore has run.
-void signals_init(FEXCore::Context::Context* ctx, bool supports_avx, bool supports_sve256);
+void signals_init(FEXCore::Context::Context* ctx, bool is_64bit, bool supports_avx, bool supports_sve256);
 
 // Records `thread` as the emulator thread running on this host thread, after making sure the host thread has
 // the signal stack the host handler runs on. Returns false if that stack cannot be set up. `previous` receives

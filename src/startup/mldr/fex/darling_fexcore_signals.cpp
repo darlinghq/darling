@@ -33,6 +33,7 @@
 
 namespace HostCtx = FEX::ArchHelpers::Context;
 namespace X64 = FEXCore::x86_64;
+namespace X86 = FEXCore::x86;
 
 namespace darling_fex {
 namespace {
@@ -50,6 +51,7 @@ public:
 
 DarlingSignalDelegator g_delegator;
 FEXCore::Context::Context* g_ctx = nullptr;
+bool g_is_64bit = true;
 bool g_supports_avx = false;
 bool g_supports_sve256 = false;
 
@@ -59,6 +61,9 @@ struct SignalBackup {
   HostCtx::ContextBackup host;
   uint64_t cookie; // g_backup_cookie while the context is live; the guest cannot know it
   int saved_errno;
+  // Post-spill i386 GPRs (EDI..EAX) and compacted EFLAGS, so rt_sigreturn notices edits even when EIP is unchanged.
+  uint32_t ia32_gregs[8];
+  uint32_t ia32_eflags;
 };
 uint64_t g_backup_cookie = 0;
 size_t g_host_page_size = 0;
@@ -145,26 +150,67 @@ bool write_guest(uint64_t guest_addr, const void* src, size_t len) {
   abort();
 }
 
+bool ia32_context_modified(const SignalBackup& saved, const X86::ucontext_t& uc) {
+  const auto* g = uc.uc_mcontext.gregs;
+  if (saved.host.OriginalRIP != g[X86::FEX_REG_EIP] || saved.ia32_eflags != g[X86::FEX_REG_EFL]) {
+    return true;
+  }
+  const uint32_t cur[8] = {
+    g[X86::FEX_REG_RDI], g[X86::FEX_REG_RSI], g[X86::FEX_REG_RBP], g[X86::FEX_REG_RSP],
+    g[X86::FEX_REG_RBX], g[X86::FEX_REG_RDX], g[X86::FEX_REG_RCX], g[X86::FEX_REG_RAX],
+  };
+  return memcmp(saved.ia32_gregs, cur, sizeof(cur)) != 0;
+}
+
+void snapshot_ia32_regs(const FEXCore::Core::CPUState& state, uint32_t eflags, SignalBackup& out) {
+  out.ia32_gregs[0] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RDI]);
+  out.ia32_gregs[1] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RSI]);
+  out.ia32_gregs[2] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RBP]);
+  out.ia32_gregs[3] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RSP]);
+  out.ia32_gregs[4] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RBX]);
+  out.ia32_gregs[5] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RDX]);
+  out.ia32_gregs[6] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RCX]);
+  out.ia32_gregs[7] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RAX]);
+  out.ia32_eflags = eflags;
+}
+
 // rt_sigreturn of a handler that interrupted emulated code: the trap at the dispatcher's return address
 // brings the thread here, in a host handler; put the interrupted host context back.
 bool restore_interrupted_frame(FEXCore::Core::InternalThreadState* thread, HostThreadSignals* hs, void* ucontext, uint64_t* guest_mask) {
   auto* frame = thread->CurrentFrame;
-  const uint64_t guest_sp = frame->State.gregs[FEXCore::X86State::REG_RSP];
-  // darling_fexcore_signal_return read this frame with read_guest before it trapped.
-  const auto* guest_uc = reinterpret_cast<const X64::ucontext_t*>(guest_sp);
+  const uint64_t guest_sp = g_is_64bit ? frame->State.gregs[FEXCore::X86State::REG_RSP]
+                                       : static_cast<uint32_t>(frame->State.gregs[FEXCore::X86State::REG_RSP]);
 
   // The frame sits in memory the guest writes: take a copy first, and accept only the context this process
   // saved for this very frame, from a host stack pointer the thread can be running below.
-  const uint64_t frame_at = guest_sp - kFrameUContext;
-  const uint64_t data_at = backup_data_at(frame_at);
+  if (!g_is_64bit && guest_sp < 4) {
+    return false;
+  }
+  const uint64_t frame_at = g_is_64bit ? (guest_sp - kFrameUContext) : (guest_sp - 4);
+  const uint64_t uc_at = g_is_64bit ? guest_sp : (frame_at + kFrame32UContext);
+  const uint64_t slot_at = frame_at + (g_is_64bit ? kFrameBackup : kFrame32Backup);
+  const uint64_t data_at = g_is_64bit ? backup_data_at(frame_at) : backup32_data_at(frame_at);
   uint64_t slot = 0;
   SignalBackup saved;
   memset(&saved, 0, sizeof(saved));
-  const bool readable = read_guest(&slot, frame_at + kFrameBackup, sizeof(slot)) && read_guest(&saved, data_at, sizeof(saved));
-  if (fex_backup_check(readable, slot, data_at, saved.cookie, g_backup_cookie, saved.host.UContextLocation, guest_sp,
+  const bool readable = read_guest(&slot, slot_at, sizeof(slot)) && read_guest(&saved, data_at, sizeof(saved));
+  if (fex_backup_check(readable, slot, data_at, saved.cookie, g_backup_cookie, saved.host.UContextLocation, uc_at,
                        saved.host.PrevSP, HostCtx::GetSp(ucontext)) != FEX_BACKUP_OK) {
     return false;
   }
+
+  X64::ucontext_t uc64 {};
+  X86::ucontext_t uc32 {};
+  if (g_is_64bit) {
+    if (!read_guest(&uc64, uc_at, sizeof(uc64))) {
+      return false;
+    }
+  } else {
+    if (!read_guest(&uc32, uc_at, sizeof(uc32))) {
+      return false;
+    }
+  }
+
   // A frame is used once.
   const uint64_t used = 0;
   if (!write_guest(data_at + (reinterpret_cast<uintptr_t>(&saved.cookie) - reinterpret_cast<uintptr_t>(&saved)), &used, sizeof(used))) {
@@ -175,14 +221,25 @@ bool restore_interrupted_frame(FEXCore::Core::InternalThreadState* thread, HostT
   HostCtx::RestoreContext(ucontext, &backup->host);
   memcpy(&frame->State, &backup->host.GuestState, sizeof(frame->State));
   frame->InSyscallInfo = backup->host.InSyscallInfo;
-  *guest_mask = guest_uc->uc_sigmask.val[0];
+  *guest_mask = g_is_64bit ? uc64.uc_sigmask.val[0] : uc32.uc_sigmask.val[0];
   set_host_mask(ucontext, *guest_mask);
 
-  // The handler may have moved the thread elsewhere (or the signal came from a fault that does not resume):
-  // continue from the frame's registers at the top of the dispatcher.
-  if (backup->host.OriginalRIP != guest_uc->uc_mcontext.gregs[X64::FEX_REG_RIP] || backup->host.FaultToTopAndGeneratedException) {
+  // The handler may have moved the thread elsewhere (or modified registers, or the signal came from a fault
+  // that does not resume): continue from the frame's registers at the top of the dispatcher.
+  if (g_is_64bit) {
+    if (backup->host.OriginalRIP != uc64.uc_mcontext.gregs[X64::FEX_REG_RIP] || backup->host.FaultToTopAndGeneratedException) {
+      resume_in_dispatcher(frame, ucontext);
+      restore_x64_registers(g_ctx, thread, &uc64, g_supports_avx);
+    }
+  } else if (backup->host.FaultToTopAndGeneratedException || ia32_context_modified(*backup, uc32)) {
+    X86::xstate xstate {};
+    const X86::xstate* fp_ptr = nullptr;
+    const uint64_t fp_at = uc32.uc_mcontext.fpregs;
+    if (fp_at && read_guest(&xstate, fp_at, g_supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate))) {
+      fp_ptr = &xstate;
+    }
     resume_in_dispatcher(frame, ucontext);
-    restore_x64_registers(g_ctx, thread, guest_uc, g_supports_avx);
+    restore_ia32_registers(g_ctx, thread, &uc32, fp_ptr, g_supports_avx);
   }
 
   --frame->SignalHandlerRefCounter;
@@ -219,9 +276,13 @@ void note_handler_return(uint64_t guest_sp) {
   }
 }
 
-// Linux's get_sigframe: skip the red zone, switch to the alternate stack if asked and not already on it.
+// Linux's get_sigframe: skip the x86_64 red zone (i386 has none), switch to the alternate stack if asked and not already on it.
 uint64_t signal_stack_pointer(uint64_t guest_sp, const fex_guest_sigaction* action, const fex_guest_stack* altstack, int32_t* stack_flags) {
-  guest_sp -= kRedZone;
+  if (g_is_64bit) {
+    guest_sp -= kRedZone;
+  } else {
+    guest_sp = static_cast<uint32_t>(guest_sp);
+  }
   const bool enabled = !(altstack->flags & FEX_GUEST_SS_DISABLE) && altstack->size != 0;
   const bool on_altstack = enabled && guest_sp > altstack->sp && guest_sp - altstack->sp <= altstack->size;
   *stack_flags = !enabled ? FEX_GUEST_SS_DISABLE : on_altstack ? FEX_GUEST_SS_ONSTACK : 0;
@@ -263,7 +324,8 @@ FEXCore::SignalDelegator* signal_delegator(uintptr_t thunk_callback_ret) {
   return &g_delegator;
 }
 
-void signals_init(FEXCore::Context::Context* ctx, bool supports_avx, bool supports_sve256) {
+void signals_init(FEXCore::Context::Context* ctx, bool is_64bit, bool supports_avx, bool supports_sve256) {
+  g_is_64bit = is_64bit;
   g_supports_avx = supports_avx;
   g_supports_sve256 = supports_sve256;
   g_ctx = ctx;
@@ -298,11 +360,15 @@ void deliver_at_syscall_return(FEXCore::Core::InternalThreadState* thread, const
     .supports_avx = g_supports_avx,
     .backup_size = 0,
   };
-  if (!fex_frame_fits(x64_frame_layout(sp, g_supports_avx).entry_sp, sp, &request->altstack)) {
+  const uint64_t planned_sp = g_is_64bit ? x64_frame_layout(sp, g_supports_avx).entry_sp
+                                         : ia32_frame_layout(sp, g_supports_avx).entry_sp;
+  if ((!g_is_64bit && planned_sp >= sp) || !fex_frame_fits(planned_sp, sp, &request->altstack)) {
     die_without_frame();
   }
   // No host context to keep: the frame's registers are all rt_sigreturn needs (a null backup address).
-  const uint64_t entry_sp = setup_x64_frame(g_ctx, thread, frame->State.rip, false, nullptr, frame_request);
+  const uint64_t entry_sp =
+    g_is_64bit ? setup_x64_frame(g_ctx, thread, frame->State.rip, false, nullptr, frame_request)
+               : setup_ia32_frame(g_ctx, thread, static_cast<uint32_t>(frame->State.rip), false, nullptr, frame_request);
   enter_handler(frame->State, request->action.handler, entry_sp);
 }
 
@@ -451,12 +517,18 @@ extern "C" int darling_fexcore_signal_deliver(int sig, const void* raw_info, voi
 
   int32_t stack_flags = 0;
   const uint64_t guest_sp = signal_stack_pointer(frame->State.gregs[FEXCore::X86State::REG_RSP], action, altstack, &stack_flags);
-  backup.host.OriginalRIP = frame->State.rip;
-  const X64FrameLayout layout = x64_frame_layout(guest_sp, g_supports_avx, sizeof(backup));
-  if (!fex_frame_fits(layout.entry_sp, guest_sp, altstack)) {
+  const uint32_t eflags = g_ctx->ReconstructCompactedEFLAGS(thread, false, nullptr, 0);
+  backup.host.OriginalRIP = g_is_64bit ? frame->State.rip : static_cast<uint32_t>(frame->State.rip);
+  if (!g_is_64bit) {
+    snapshot_ia32_regs(frame->State, eflags, backup);
+  }
+  const uint64_t planned_sp = g_is_64bit ? x64_frame_layout(guest_sp, g_supports_avx, sizeof(backup)).entry_sp
+                                         : ia32_frame_layout(guest_sp, g_supports_avx, sizeof(backup)).entry_sp;
+  if ((!g_is_64bit && planned_sp >= guest_sp) || !fex_frame_fits(planned_sp, guest_sp, altstack)) {
     die_without_frame();
   }
-  backup.host.UContextLocation = layout.ucontext;
+  backup.host.UContextLocation = g_is_64bit ? x64_frame_layout(guest_sp, g_supports_avx, sizeof(backup)).ucontext
+                                            : ia32_frame_layout(guest_sp, g_supports_avx, sizeof(backup)).ucontext;
   const FrameRequest request {
     .sig = sig,
     .info = info,
@@ -466,12 +538,14 @@ extern "C" int darling_fexcore_signal_deliver(int sig, const void* raw_info, voi
     .guest_sp = guest_sp,
     .restorer = (action->flags & FEX_GUEST_SA_RESTORER) ? action->restorer : 0,
     .old_mask = old_mask,
-    .eflags = g_ctx->ReconstructCompactedEFLAGS(thread, false, nullptr, 0),
+    .eflags = eflags,
     .supports_avx = g_supports_avx,
     .backup_size = sizeof(backup),
   };
   const uint64_t entry_sp =
-    setup_x64_frame(g_ctx, thread, backup.host.OriginalRIP, backup.host.FaultToTopAndGeneratedException, &backup, request);
+    g_is_64bit ? setup_x64_frame(g_ctx, thread, backup.host.OriginalRIP, backup.host.FaultToTopAndGeneratedException, &backup, request)
+               : setup_ia32_frame(g_ctx, thread, static_cast<uint32_t>(backup.host.OriginalRIP), backup.host.FaultToTopAndGeneratedException,
+                                  &backup, request);
   enter_handler(frame->State, action->handler, entry_sp);
 
   resume_in_dispatcher(frame, ucontext);
@@ -486,30 +560,63 @@ extern "C" int darling_fexcore_signal_return(uint64_t* guest_mask) {
     return -EFAULT;
   }
   auto& state = thread->CurrentFrame->State;
-  const uint64_t uc_at = state.gregs[FEXCore::X86State::REG_RSP];
-  X64::ucontext_t uc;
+  if (g_is_64bit) {
+    const uint64_t uc_at = state.gregs[FEXCore::X86State::REG_RSP];
+    X64::ucontext_t uc;
+    uint64_t backup = 0;
+    if (!read_guest(&uc, uc_at, sizeof(uc)) || !read_guest(&backup, uc_at - kFrameUContext + kFrameBackup, sizeof(backup))) {
+      return -EFAULT;
+    }
+    if (backup != 0) {
+      // The handler interrupted emulated code: the trap's host handler puts that context back.
+      using ReturnTrap = void (*)();
+      reinterpret_cast<ReturnTrap>(g_delegator.GetConfig().SignalHandlerReturnAddressRT)();
+      __builtin_unreachable();
+    }
+
+    // A handler that ran at a syscall return: its frame's registers are the whole state to go back to.
+    X64::xstate xstate;
+    const uint64_t fp_at = reinterpret_cast<uint64_t>(uc.uc_mcontext.fpregs);
+    if (fp_at) {
+      memset(&xstate, 0, sizeof(xstate));
+      if (!read_guest(&xstate, fp_at, g_supports_avx ? sizeof(X64::xstate) : sizeof(X64::_libc_fpstate))) {
+        return -EFAULT;
+      }
+      uc.uc_mcontext.fpregs = &xstate.fpstate;
+    }
+    restore_x64_registers(g_ctx, thread, &uc, g_supports_avx);
+    note_handler_return(state.gregs[FEXCore::X86State::REG_RSP]);
+    *guest_mask = uc.uc_sigmask.val[0];
+    return 1;
+  }
+
+  const uint64_t esp = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RSP]);
+  if (esp < 4) {
+    return -EFAULT;
+  }
+  const uint64_t frame_at = esp - 4;
+  const uint64_t uc_at = frame_at + kFrame32UContext;
+  X86::ucontext_t uc {};
   uint64_t backup = 0;
-  if (!read_guest(&uc, uc_at, sizeof(uc)) || !read_guest(&backup, uc_at - kFrameUContext + kFrameBackup, sizeof(backup))) {
+  if (!read_guest(&uc, uc_at, sizeof(uc)) || !read_guest(&backup, frame_at + kFrame32Backup, sizeof(backup))) {
     return -EFAULT;
   }
   if (backup != 0) {
-    // The handler interrupted emulated code: the trap's host handler puts that context back.
     using ReturnTrap = void (*)();
     reinterpret_cast<ReturnTrap>(g_delegator.GetConfig().SignalHandlerReturnAddressRT)();
     __builtin_unreachable();
   }
 
-  // A handler that ran at a syscall return: its frame's registers are the whole state to go back to.
-  X64::xstate xstate;
-  const uint64_t fp_at = reinterpret_cast<uint64_t>(uc.uc_mcontext.fpregs);
+  X86::xstate xstate {};
+  const X86::xstate* fp_ptr = nullptr;
+  const uint64_t fp_at = uc.uc_mcontext.fpregs;
   if (fp_at) {
-    memset(&xstate, 0, sizeof(xstate));
-    if (!read_guest(&xstate, fp_at, g_supports_avx ? sizeof(X64::xstate) : sizeof(X64::_libc_fpstate))) {
+    if (!read_guest(&xstate, fp_at, g_supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate))) {
       return -EFAULT;
     }
-    uc.uc_mcontext.fpregs = &xstate.fpstate;
+    fp_ptr = &xstate;
   }
-  restore_x64_registers(g_ctx, thread, &uc, g_supports_avx);
+  restore_ia32_registers(g_ctx, thread, &uc, fp_ptr, g_supports_avx);
   note_handler_return(state.gregs[FEXCore::X86State::REG_RSP]);
   *guest_mask = uc.uc_sigmask.val[0];
   return 1;
