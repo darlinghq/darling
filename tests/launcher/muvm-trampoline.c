@@ -22,6 +22,7 @@
 
 #define MH_MAGIC_64 0xfeedfacfU
 #define MH_MAGIC 0xfeedfaceU
+#define CPU_TYPE_POWERPC 18U
 #define CPU_TYPE_ARM 12U
 #define CPU_TYPE_X86 7U
 #define CPU_ARCH_ABI64 0x01000000U
@@ -56,13 +57,13 @@ static void put32(uint8_t* at, uint32_t value)
 	at[3] = (uint8_t) value;
 }
 
-// A 64-bit thin Mach-O: magic, cputype, and the rest of the fixed header.
 static void writeThin(const char* path, uint32_t cputype)
 {
+	const bool is64 = (cputype & CPU_ARCH_ABI64) != 0;
 	uint8_t header[32] = { 0 };
 	FILE* file = fopen(path, "wb");
 
-	header[0] = 0xcf;
+	header[0] = is64 ? 0xcf : 0xce;
 	header[1] = 0xfa;
 	header[2] = 0xed;
 	header[3] = 0xfe;
@@ -73,7 +74,7 @@ static void writeThin(const char* path, uint32_t cputype)
 
 	if (file != NULL)
 	{
-		fwrite(header, 1, sizeof(header), file);
+		fwrite(header, 1, is64 ? 32 : 28, file);
 		fclose(file);
 	}
 }
@@ -144,8 +145,35 @@ static void test_thin_files(void)
 		"a thin arm64 Mach-O is an arm64 slice");
 
 	writeThin(inDirectory("thin-x86"), CPU_TYPE_X86);
-	check(darling_target_slice_arch(inDirectory("thin-x86"), NULL) == DARLING_TARGET_SLICE_NONE,
-		"a 32-bit thin Mach-O is nothing the launcher hands to muvm");
+	check(darling_target_slice_arch(inDirectory("thin-x86"), NULL) == DARLING_TARGET_SLICE_X86,
+		"a 32-bit thin i386 Mach-O is an x86 slice");
+
+	{
+		uint8_t cigam[28] = { 0 };
+		int fd32 = open(inDirectory("thin-x86-cigam"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		put32(cigam, MH_MAGIC);
+		put32(cigam + 4, CPU_TYPE_X86);
+		if (fd32 >= 0)
+		{
+			write(fd32, cigam, sizeof(cigam));
+			close(fd32);
+		}
+		check(darling_target_slice_arch(inDirectory("thin-x86-cigam"), NULL) == DARLING_TARGET_SLICE_X86,
+			"a byte-swapped thin i386 Mach-O (MH_CIGAM) is an x86 slice");
+
+		fd32 = open(inDirectory("thin-x86-short"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		if (fd32 >= 0)
+		{
+			write(fd32, cigam, 27);
+			close(fd32);
+		}
+		check(darling_target_slice_arch(inDirectory("thin-x86-short"), NULL) == DARLING_TARGET_SLICE_NONE,
+			"a thin 32-bit Mach-O shorter than 28 bytes is rejected");
+	}
+
+	writeThin(inDirectory("thin-arm32"), CPU_TYPE_ARM);
+	check(darling_target_slice_arch(inDirectory("thin-arm32"), NULL) == DARLING_TARGET_SLICE_NONE,
+		"a thin 32-bit arm Mach-O has no runnable slice on aarch64");
 
 	int fd = open(inDirectory("not-macho"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
@@ -170,7 +198,11 @@ static void test_fat_files(void)
 	const uint32_t both[] = { CPU_TYPE_ARM64, CPU_TYPE_X86_64 };
 	const uint32_t intel[] = { CPU_TYPE_X86_64 };
 	const uint32_t arm32AndIntel[] = { CPU_TYPE_ARM, CPU_TYPE_X86_64 };
+	const uint32_t ppcAndX86[] = { CPU_TYPE_POWERPC, CPU_TYPE_X86 };
+	const uint32_t arm32AndX86[] = { CPU_TYPE_ARM, CPU_TYPE_X86 };
+	const uint32_t intelBoth[] = { CPU_TYPE_X86_64, CPU_TYPE_X86 };
 	const uint32_t bprefsIntel[] = { CPU_TYPE_X86_64, 0, 0, 0 };
+	const uint32_t bprefsX86[] = { CPU_TYPE_X86, 0, 0, 0 };
 	const uint32_t bprefsBothWays[] = { CPU_TYPE_X86_64, CPU_TYPE_ARM64, 0, 0 };
 	const uint32_t bprefsArmSecond[] = { 0, CPU_TYPE_ARM64, 0, 0 };
 
@@ -185,6 +217,20 @@ static void test_fat_files(void)
 	writeFat(inDirectory("fat-arm32-intel"), arm32AndIntel, 2);
 	check(darling_target_slice_arch(inDirectory("fat-arm32-intel"), NULL) == DARLING_TARGET_SLICE_X86_64,
 		"x86_64 is preferred over a 32-bit arm slice");
+
+	writeFat(inDirectory("fat-ppc-x86"), ppcAndX86, 2);
+	check(darling_target_slice_arch(inDirectory("fat-ppc-x86"), NULL) == DARLING_TARGET_SLICE_X86,
+		"a [ppc, i386] universal binary selects i386");
+
+	writeFat(inDirectory("fat-arm32-x86"), arm32AndX86, 2);
+	check(darling_target_slice_arch(inDirectory("fat-arm32-x86"), NULL) == DARLING_TARGET_SLICE_X86,
+		"a [arm32, i386] universal binary selects i386 rather than unrunnable arm32");
+
+	writeFat(inDirectory("fat-intel-both"), intelBoth, 2);
+	check(darling_target_slice_arch(inDirectory("fat-intel-both"), NULL) == DARLING_TARGET_SLICE_X86_64,
+		"a [x86_64, i386] universal binary prefers x86_64");
+	check(darling_target_slice_arch(inDirectory("fat-intel-both"), bprefsX86) == DARLING_TARGET_SLICE_X86,
+		"__mldr_bprefs picks i386 out of a [x86_64, i386] universal binary");
 
 	check(darling_target_slice_arch(inDirectory("fat-both"), bprefsIntel) == DARLING_TARGET_SLICE_X86_64,
 		"__mldr_bprefs picks x86_64 out of a universal binary");
@@ -295,10 +341,16 @@ static void test_needed_matrix(void)
 {
 	check(!darling_muvm_needed(4096, DARLING_TARGET_SLICE_X86_64),
 		"4 KB pages can load x86_64 without muvm");
+	check(!darling_muvm_needed(4096, DARLING_TARGET_SLICE_X86),
+		"4 KB pages can load i386 without muvm");
 	check(darling_muvm_needed(16384, DARLING_TARGET_SLICE_X86_64),
 		"16 KB pages need muvm for x86_64");
+	check(darling_muvm_needed(16384, DARLING_TARGET_SLICE_X86),
+		"16 KB pages need muvm for i386");
 	check(darling_muvm_needed(65536, DARLING_TARGET_SLICE_X86_64),
 		"64 KB pages need muvm for x86_64");
+	check(darling_muvm_needed(65536, DARLING_TARGET_SLICE_X86),
+		"64 KB pages need muvm for i386");
 	check(!darling_muvm_needed(16384, DARLING_TARGET_SLICE_ARM64),
 		"arm64 runs natively on larger pages");
 	check(!darling_muvm_needed(16384, DARLING_TARGET_SLICE_NONE),

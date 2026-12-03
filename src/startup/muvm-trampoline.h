@@ -24,22 +24,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stddef.h>
 #include <stdint.h>
 
-// FEXCore assumes 4 KB guest pages, so an x86_64 Mach-O cannot be loaded by mldr
-// on a host with larger pages. Such a run is handed to muvm, whose guest has
-// 4 KB pages; inside the guest this whole decision is false and nothing loops.
+// FEXCore assumes 4 KB guest pages, so x86_64 and i386 Mach-Os need muvm's 4 KB
+// guest on larger-page hosts; inside the guest page_size is 4 KB so nothing loops.
 
 enum darling_target_slice
 {
 	DARLING_TARGET_SLICE_NONE,
 	DARLING_TARGET_SLICE_ARM64,
-	DARLING_TARGET_SLICE_ARM32,
 	DARLING_TARGET_SLICE_X86_64,
+	DARLING_TARGET_SLICE_X86,
 };
 
-// The slice mldr would run for this file, mirroring mldr_consider_fat_arch
-// (src/startup/mldr/loader.h) on aarch64: an entry of bprefs that matches wins
-// first, then arm64, then x86_64 over a 32-bit arm slice. bprefs may be NULL.
-// Anything that is not a readable regular Mach-O file is DARLING_TARGET_SLICE_NONE.
+// Mirrors mldr's slice choice on aarch64: first matching bprefs entry, then
+// arm64, x86_64, x86 (32-bit arm is rejected by mldr on aarch64).
 enum darling_target_slice darling_target_slice_arch(const char* path, const uint32_t bprefs[4]);
 
 // mldr reads its architecture preference from __mldr_bprefs; so must the
