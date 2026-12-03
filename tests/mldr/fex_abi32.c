@@ -3,9 +3,12 @@
 #endif
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include "fex/fex_abi32.h"
 
 static int failures = 0;
@@ -104,11 +107,82 @@ static void test_iovec(void)
 	check(fex_iovec_i386_to_host(guest, host, FEX_I386_IOV_MAX + 1) == -EINVAL, "more than 1024 iovecs is EINVAL");
 }
 
+// The 32-bit layout of one message: 12 bytes of header, the data, padding to a multiple of 4.
+static size_t put_guest_cmsg(uint8_t* buf, int level, int type, const void* data, size_t len)
+{
+	uint32_t header[3] = { (uint32_t)(12 + len), (uint32_t)level, (uint32_t)type };
+	memcpy(buf, header, 12);
+	memcpy(buf + 12, data, len);
+	return (12 + len + 3) & ~(size_t)3;
+}
+
+static void test_cmsg(void)
+{
+	uint8_t guest[128] = { 0 }, host[256], back[128];
+	int fds[2] = { 0x01020304, 0x05060708 };
+	size_t n = put_guest_cmsg(guest, SOL_SOCKET, SCM_RIGHTS, fds, sizeof(fds)); // 20 bytes
+	struct ucred cred = { 100, 200, 300 };
+	n += put_guest_cmsg(guest + n, SOL_SOCKET, SCM_CREDENTIALS, &cred, sizeof(cred)); // 24 more
+	n += put_guest_cmsg(guest + n, 0, 8, "abcde", 5); // 17 bytes, padded to 20
+	n += put_guest_cmsg(guest + n, 0, 9, "wxyz", 4); // 16
+	long hl = fex_cmsg_i386_to_host(guest, n, host, sizeof(host));
+	struct cmsghdr first, second, third;
+	memcpy(&first, host, sizeof(first));
+	check(hl == 24 + 32 + 24 + 24 && first.cmsg_len == 16 + 8 && first.cmsg_level == SOL_SOCKET && first.cmsg_type == SCM_RIGHTS,
+		"guest control data becomes host control data: 16-byte headers, 8-byte alignment");
+	memcpy(&second, host + 24, sizeof(second));
+	memcpy(&third, host + 56, sizeof(third));
+	check(!memcmp(host + 16, fds, 8) && second.cmsg_len == 16 + 12 && !memcmp(host + 24 + 16, &cred, 12) && third.cmsg_len == 16 + 5 &&
+		!memcmp(host + 56 + 16, "abcde", 5) && !memcmp(host + 80 + 16, "wxyz", 4), "the data is copied, whatever its alignment");
+
+	int truncated = 1;
+	long gl = fex_cmsg_host_to_i386(host, (size_t)hl, back, sizeof(back), &truncated);
+	check(gl == (long)n && !truncated && !memcmp(back, guest, n), "the way back gives the guest's layout again, byte for byte");
+
+	check(fex_cmsg_i386_to_host(guest, 8, host, sizeof(host)) == 0, "less than a header of data is no message");
+	struct cmsghdr tiny = { .cmsg_len = 8, .cmsg_level = SOL_SOCKET, .cmsg_type = SCM_RIGHTS };
+	check(fex_cmsg_host_to_i386(&tiny, sizeof(tiny), back, sizeof(back), &truncated) == -EINVAL, "a host message shorter than its header is EINVAL");
+	uint32_t bad[3] = { 40, SOL_SOCKET, SCM_RIGHTS }; // longer than the buffer
+	check(fex_cmsg_i386_to_host(bad, sizeof(bad), host, sizeof(host)) == -EINVAL, "a message longer than the buffer is EINVAL");
+	bad[0] = 8; // shorter than its own header
+	check(fex_cmsg_i386_to_host(bad, sizeof(bad), host, sizeof(host)) == -EINVAL, "a message shorter than its header is EINVAL");
+	check(fex_cmsg_i386_to_host(guest, n, host, 30) == -ENOMEM, "a host buffer that is too small is ENOMEM");
+	uint32_t stamp[5] = { 20, SOL_SOCKET, 29 /* SCM_TIMESTAMP */, 1, 2 };
+	check(fex_cmsg_i386_to_host(stamp, sizeof(stamp), host, sizeof(host)) == -EOPNOTSUPP, "a timestamp message (32-bit time_t) is EOPNOTSUPP");
+	uint32_t stamp64[5] = { 20, SOL_SOCKET, 63 /* SO_TIMESTAMP_NEW */, 1, 2 };
+	check(fex_cmsg_i386_to_host(stamp64, sizeof(stamp64), host, sizeof(host)) == 24, "the 64-bit timestamp type (same layout on both ABIs) is not refused");
+
+	// Receiving: the second message does not fit, so it and the descriptors in it are dropped.
+	int pipefd[2], pipefd2[2];
+	pipe(pipefd);
+	pipe(pipefd2);
+	uint8_t hostbuf[64] = { 0 };
+	struct cmsghdr h1 = { .cmsg_len = 16 + 4, .cmsg_level = SOL_SOCKET, .cmsg_type = SCM_RIGHTS };
+	memcpy(hostbuf, &h1, sizeof(h1));
+	memcpy(hostbuf + 16, &pipefd[0], 4);
+	struct cmsghdr h2 = { .cmsg_len = 16 + 4, .cmsg_level = SOL_SOCKET, .cmsg_type = SCM_RIGHTS };
+	memcpy(hostbuf + 24, &h2, sizeof(h2));
+	memcpy(hostbuf + 24 + 16, &pipefd2[0], 4);
+	gl = fex_cmsg_host_to_i386(hostbuf, 24 + 20, back, 16, &truncated);
+	check(gl == 16 && truncated, "a message that does not fit is dropped and reported as truncated");
+	check(fcntl(pipefd[0], F_GETFD) >= 0 && fcntl(pipefd2[0], F_GETFD) == -1 && errno == EBADF, "the descriptor of the dropped message is closed, the delivered one is not");
+	// The first message does not fit in 12 bytes; the second (no data: exactly 12 bytes) would, but is not delivered.
+	struct cmsghdr big = { .cmsg_len = 16 + 8, .cmsg_level = 0, .cmsg_type = 1 }, empty = { .cmsg_len = 16, .cmsg_level = 0, .cmsg_type = 2 };
+	uint8_t two[40] = { 0 }, one[12] = { 0 };
+	memcpy(two, &big, sizeof(big));
+	memcpy(two + 24, &empty, sizeof(empty));
+	gl = fex_cmsg_host_to_i386(two, 40, one, 12, &truncated);
+	check(gl == 0 && truncated, "nothing is delivered after the first message that does not fit");
+	close(pipefd[1]);
+	close(pipefd2[1]);
+}
+
 int main(void)
 {
 	test_stat();
 	test_time();
 	test_iovec();
+	test_cmsg();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

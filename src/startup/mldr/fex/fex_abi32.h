@@ -61,6 +61,25 @@ _Static_assert(sizeof(struct i386_timespec) == 8 && sizeof(struct i386_timeval) 
 	"i386 time and iovec structures are 8 bytes");
 _Static_assert(sizeof(struct i386_sigaction) == 20, "i386 kernel sigaction is 20 bytes");
 
+// The guest's struct msghdr (sendmsg, recvmsg): all fields 32 bits.
+struct i386_msghdr {
+	uint32_t msg_name;
+	uint32_t msg_namelen;
+	uint32_t msg_iov;
+	uint32_t msg_iovlen;
+	uint32_t msg_control;
+	uint32_t msg_controllen;
+	uint32_t msg_flags;
+};
+// The guest's control message header: the length counts it and the data, the data starts 12 bytes in and the
+// next message at the next multiple of 4 (the host's header is 16 bytes and its alignment 8).
+struct i386_cmsghdr {
+	uint32_t cmsg_len;
+	int32_t cmsg_level;
+	int32_t cmsg_type;
+};
+_Static_assert(sizeof(struct i386_msghdr) == 28 && sizeof(struct i386_cmsghdr) == 12, "i386 msghdr and cmsghdr sizes");
+
 #define FEX_I386_IOV_MAX 1024
 
 // The kernel truncates the times of stat64 to 32 bits; so does this.
@@ -75,5 +94,14 @@ int fex_timeval_host_to_i386(const struct timeval* host, struct i386_timeval* gu
 // n guest iovecs to host ones (-EINVAL beyond FEX_I386_IOV_MAX). Guest addresses are host addresses
 // zero-extended; whether they are mapped is the kernel's to say when the iovec is used.
 int fex_iovec_i386_to_host(const struct i386_iovec* guest, struct iovec* host, size_t count);
+
+// Control messages (ancillary data of sendmsg and recvmsg) in the guest's layout to the host's and back. The
+// data is copied as it is, which is right for everything but the timestamp messages (SO_TIMESTAMP, SO_TIMESTAMPNS,
+// SO_TIMESTAMPING at SOL_SOCKET), whose data holds time_t: those are -EOPNOTSUPP in both directions. Both return
+// the number of bytes written, or -errno (-EINVAL for a malformed message, -ENOMEM when the output is too small).
+long fex_cmsg_i386_to_host(const void* guest, size_t guest_len, void* host, size_t host_cap);
+// A message that does not fit in the guest's buffer is dropped and *truncated is set (the caller reports MSG_CTRUNC);
+// the descriptors of a dropped SCM_RIGHTS message are closed, as the kernel does for those that do not fit.
+long fex_cmsg_host_to_i386(const void* host, size_t host_len, void* guest, size_t guest_cap, int* truncated);
 
 #endif // _MLDR_FEX_ABI32_H_
