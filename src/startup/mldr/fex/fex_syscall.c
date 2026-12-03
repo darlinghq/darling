@@ -1089,6 +1089,11 @@ long fex_open_flags_host_to_x86(long flags)
 	return open_flags_host_to_x86(flags);
 }
 
+long fex_guest_rt_sigprocmask(long how, uintptr_t new_set, uintptr_t old_set, long sigsetsize)
+{
+	return guest_rt_sigprocmask(how, new_set, old_set, sigsetsize);
+}
+
 static long dispatch_syscall(struct fex_x86_64_state* state)
 {
 	uint64_t nr = state->rax;
