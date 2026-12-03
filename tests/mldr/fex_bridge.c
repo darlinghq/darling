@@ -23,6 +23,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 #include "fex/fex_bridge.h"
+#include "fex/fex_smc_table.h"
 #include "fex/fex_callback_frames.h"
 #include "fex/fex_signal_checks.h"
 
@@ -3318,6 +3319,52 @@ static void test_abi_check(void)
 	check(!fex_bridge_abi_matches(NULL), "a shim without a version is refused");
 }
 
+static void test_smc_table(void)
+{
+	static struct fex_smc_table t;
+	memset(&t, 0, sizeof(t));
+	int prot = 0;
+	check(!fex_smc_table_insert(&t, 0, PROT_READ | PROT_WRITE), "SMC table rejects page 0");
+	check(!fex_smc_table_lookup(&t, 0x400000, &prot), "empty SMC table lookup returns false");
+	check(fex_smc_table_insert(&t, 0x400000, PROT_READ | PROT_WRITE | PROT_EXEC) &&
+		fex_smc_table_lookup(&t, 0x400000, &prot) && prot == (PROT_READ | PROT_WRITE | PROT_EXEC),
+		"SMC table inserts and retrieves original protections");
+	check(fex_smc_table_insert(&t, 0x400000, PROT_READ | PROT_WRITE) && t.count == 1 &&
+		fex_smc_table_lookup(&t, 0x400000, &prot) && prot == (PROT_READ | PROT_WRITE),
+		"re-inserting updates orig_prot without growing count");
+
+	// Collision chain + wrap-around backward-shift erase: find 3 pages that hash near CAP-1.
+	uint64_t near_end[4] = { 0 };
+	int found = 0;
+	for (uint64_t p = 0x1000000; found < 4 && p < 0x10000000; p += 4096) {
+		if (fex_smc_hash(p) == FEX_SMC_TABLE_CAP - 1u)
+			near_end[found++] = p;
+	}
+	check(found == 4, "found 4 pages hashing to the last slot (wrap-around chain)");
+	for (int i = 0; i < 4; i++)
+		check(fex_smc_table_insert(&t, near_end[i], i + 1), "insert wrap-around colliding page");
+	check(fex_smc_table_erase(&t, near_end[0], &prot) && prot == 1, "erase head of wrap-around chain");
+	int chain_ok = 1;
+	for (int i = 1; i < 4; i++)
+		chain_ok &= fex_smc_table_lookup(&t, near_end[i], &prot) && prot == i + 1;
+	check(chain_ok && !fex_smc_table_lookup(&t, near_end[0], NULL), "backward-shift keeps wrapped entries reachable");
+	for (int i = 1; i < 4; i++)
+		fex_smc_table_erase(&t, near_end[i], NULL);
+	fex_smc_table_erase(&t, 0x400000, NULL);
+	check(t.count == 0, "table returns to count 0 after erasing all entries");
+
+	// Small and large range erases.
+	for (uint64_t i = 1; i <= 16; i++)
+		fex_smc_table_insert(&t, 0x2000000 + i * 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
+	fex_smc_table_erase_range(&t, 0x2000000 + 4 * 4096, 0x2000000 + 10 * 4096, 4096);
+	check(t.count == 10 && !fex_smc_table_lookup(&t, 0x2000000 + 4 * 4096, NULL) &&
+		fex_smc_table_lookup(&t, 0x2000000 + 3 * 4096, NULL) &&
+		fex_smc_table_lookup(&t, 0x2000000 + 10 * 4096, NULL),
+		"small erase_range drops only [start, end)");
+	fex_smc_table_erase_range(&t, 0x2000000, 0x80000000ULL, 4096);
+	check(t.count == 0, "large erase_range scans slots and empties range");
+}
+
 int main(void)
 {
 	if (getenv(kReportEnv))
@@ -3349,5 +3396,6 @@ int main(void)
 	test_safe_memory_access();
 	test_guest_signal_delivery();
 	test_abi_check();
+	test_smc_table();
 	return failures ? 1 : 0;
 }
