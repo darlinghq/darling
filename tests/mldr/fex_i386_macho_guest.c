@@ -1,8 +1,13 @@
 /* A freestanding i386 program that is wrapped into a Mach-O executable (make-i386-macho.py) and started by
  * fex_i386_macho_run, which loads it with mldr's loader and stack code. It checks what a Darwin i386 process finds when
  * its entry point runs: the stack mldr built (Mach header address, argc, argv, envp, the apple vector, all of it in
- * memory below 4 GiB) and the commpage at 0xffff0000. It needs no libc and no dyld: it ends with Linux `int $0x80`
- * calls, which the shim translates. Prints one line per step and exits 0 when all is as expected. */
+ * memory below 4 GiB), the commpage at 0xffff0000, and the elf_calls table named in the apple vector: it calls through
+ * it as libsystem_kernel does and leaves through its exit entry. It needs no libc and no dyld; the rest of its calls
+ * are Linux `int $0x80`, which the shim translates. Prints one line per step and exits 0 when all is as expected. */
+/* struct elf_calls, compiled for i386, is the layout of the table the guest is given (4-byte pointers), as it is for
+ * Darwin's libsystem_kernel. */
+#include "elfcalls/elfcalls.h"
+
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
@@ -109,8 +114,34 @@ void start_c(u32* sp)
 	check(*(u8*)(COMMPAGE + 0x22) > 0, "the commpage ncpus is set");
 	check(*(u8*)(COMMPAGE + 0x4d) == 12 && *(u8*)(COMMPAGE + 0x4e) == 12, "the commpage page shifts are those of a 4 KiB host");
 
+	/* elf_calls: a table of pointers to stubs in guest memory, called with the C calling convention. */
+	u32 table = 0;
+	for (const char** a = apple; *a; a++) {
+		if (starts(*a, "elf_calls=")) {
+			for (const char* h = *a + 10; *h; h++)
+				table = table * 16 + (u32)(*h <= '9' ? *h - '0' : *h - 'a' + 10);
+		}
+	}
+	check(table != 0, "the apple vector has elf_calls");
+	const struct elf_calls* ec = (const struct elf_calls*)table;
+	check(ec->sysconf(30 /* _SC_PAGESIZE */) == 4096, "elf_calls sysconf(_SC_PAGESIZE)");
+	u32* block = (u32*)ec->malloc(100);
+	check(block != 0 && ((u32)block & 15) == 0, "elf_calls malloc returns aligned memory (and this pointer fits 32 bits)");
+	block[0] = 0x1234abcd;
+	block[24] = 0x5a5a5a5a;
+	block = (u32*)ec->realloc(block, 20000);
+	check(block != 0 && block[0] == 0x1234abcd && block[24] == 0x5a5a5a5a, "elf_calls realloc keeps the contents");
+	block[4999] = 7;
+	ec->free(block);
+	const struct sockaddr_un_prefix { u16 family; char path[20]; }* sa = ec->dserver_socket_address();
+	check(sa != 0 && sa->family == 1 && same(sa->path, "/guest-test-socket"), "elf_calls dserver_socket_address: a guest copy of the host's address");
+	check(ec->dserver_per_thread_socket() == 41, "elf_calls dserver_per_thread_socket");
+	check((long)ec->dlopen("libx.so") == -38, "an elf_calls entry that is not implemented returns -ENOSYS (and is named on stderr)");
+
 	out(g_failed ? "FAILED\n" : "all steps ok\n");
-	sys3(252, g_failed, 0, 0);
+	ec->exit(g_failed); /* through the table: the stub ends in the host's exit, which does not return */
+	out("FAIL: elf_calls exit returned\n");
+	sys3(252, 1, 0, 0);
 }
 
 __asm__(".globl _start\n_start:\n\tmov %esp, %eax\n\tand $-16, %esp\n\tpush %eax\n\tcall start_c\n");

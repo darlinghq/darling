@@ -12,6 +12,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include "loader.h"
 #include "exec_policy.h"
 #include "elfcalls/elfcalls.h"
@@ -65,9 +67,21 @@ static int native_prot(int prot)
 	return out;
 }
 
+// The host's elf_calls: what the i386 guest's table is tested against.
+static struct sockaddr_un g_stub_socket = { AF_UNIX, "/guest-test-socket" };
+static const void* stub_socket_address(void) { return &g_stub_socket; }
+static int stub_per_thread_socket(void) { return 41; }
+static int stub_get_errno(void) { return errno; }
+static void stub_exit(int status) { _exit(status); }
+
 void elfcalls_make(struct elf_calls* calls)
 {
 	memset(calls, 0, sizeof(*calls));
+	calls->exit = stub_exit;
+	calls->sysconf = sysconf;
+	calls->get_errno = stub_get_errno;
+	calls->dserver_socket_address = stub_socket_address;
+	calls->dserver_per_thread_socket = stub_per_thread_socket;
 }
 
 #endif
