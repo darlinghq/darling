@@ -247,6 +247,33 @@ static void test_unusable_hint(void)
 	check(r > 0 && r != 0x1000, "a hint the host refuses is ignored, not an error");
 }
 
+// The host-convention wrappers the loader uses, on the process-wide space.
+static void test_host_convention(void)
+{
+	const uintptr_t at = 0x61000000u;
+	void* p = fex_guest32_host_mmap((void*)at, U, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0);
+	check(p == (void*)at, "host_mmap maps at the fixed address it was given");
+	*(volatile uint8_t*)at = 7;
+	errno = 0;
+	check(fex_guest32_host_mmap((void*)at, U, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED && errno == EEXIST,
+		"a no-replace mapping over it is MAP_FAILED with errno EEXIST");
+	errno = 0;
+	check(fex_guest32_host_mmap((void*)0x100000000ULL, U, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED && errno == EINVAL,
+		"an address of 4 GiB or more is EINVAL, not truncated");
+	void* hint = fex_guest32_host_mmap((void*)0, U, PROT_RW, ANON, -1, 0);
+	check(hint != MAP_FAILED && (uintptr_t)hint < FEX_GUEST32_TOP && (uintptr_t)hint >= FEX_GUEST32_WINDOW_LO, "a mapping without an address lands in the window");
+	check(hint != MAP_FAILED && fex_guest32_host_munmap(hint, U) == 0, "host_munmap releases it");
+	check(fex_guest32_host_munmap((void*)at, U) == 0, "host_munmap releases the fixed one");
+	errno = 0;
+	check(fex_guest32_host_munmap((void*)0x100000000ULL, U) == -1 && errno == EINVAL, "munmap of an address of 4 GiB or more is EINVAL");
+	void* high = mmap(NULL, 4096, PROT_RW, ANON, -1, 0);
+	errno = 0;
+	check(high != MAP_FAILED && (uintptr_t)high >= FEX_GUEST32_TOP && fex_guest32_host_munmap(high, 4096) == -1 && errno == EINVAL,
+		"a host mapping above 4 GiB (where an aarch64 host puts them) is never the guest's to unmap");
+	if (high != MAP_FAILED)
+		munmap(high, 4096);
+}
+
 int main(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
@@ -260,6 +287,7 @@ int main(void)
 	test_unreadable_maps();
 	test_partly_own_range();
 	test_unusable_hint();
+	test_host_convention();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,6 +62,11 @@ long fex_guest32_mmap(struct fex_guest_space32* space, uint32_t addr, uint32_t l
 long fex_guest32_munmap(struct fex_guest_space32* space, uint32_t addr, uint32_t len);
 long fex_guest32_mremap(struct fex_guest_space32* space, uint32_t old_addr, uint32_t old_len, uint32_t new_len,
 	int flags, uint32_t new_addr);
+
+// mmap and munmap on the default space with the host calls' convention (MAP_FAILED and errno), for mldr's loader and
+// the main thread's stack: what they map is the guest's. An address of 4 GiB or more fails with EINVAL.
+void* fex_guest32_host_mmap(void* addr, size_t len, int prot, int flags, int fd, off_t offset);
+int fex_guest32_host_munmap(void* addr, size_t len);
 
 // The program break begins at `start` (the end of the guest's image). Linux brk: returns the break after the
 // call; a request that cannot be met leaves it unchanged.

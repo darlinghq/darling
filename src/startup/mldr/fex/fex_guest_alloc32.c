@@ -401,3 +401,32 @@ uint32_t fex_guest32_brk(struct fex_guest_space32* space, uint32_t addr)
 	pthread_mutex_unlock(&space->lock);
 	return cur;
 }
+
+void* fex_guest32_host_mmap(void* addr, size_t len, int prot, int flags, int fd, off_t offset)
+{
+	if ((uintptr_t)addr >= FEX_GUEST32_TOP || len >= FEX_GUEST32_TOP) {
+		errno = EINVAL;
+		return MAP_FAILED;
+	}
+	const long r = fex_guest32_mmap(fex_guest32_default(), (uint32_t)(uintptr_t)addr, (uint32_t)len, prot, flags, fd,
+		(uint64_t)offset);
+	if (r < 0) {
+		errno = (int)-r;
+		return MAP_FAILED;
+	}
+	return (void*)(uintptr_t)r;
+}
+
+int fex_guest32_host_munmap(void* addr, size_t len)
+{
+	if ((uintptr_t)addr >= FEX_GUEST32_TOP || len >= FEX_GUEST32_TOP) {
+		errno = EINVAL;
+		return -1;
+	}
+	const long r = fex_guest32_munmap(fex_guest32_default(), (uint32_t)(uintptr_t)addr, (uint32_t)len);
+	if (r < 0) {
+		errno = (int)-r;
+		return -1;
+	}
+	return 0;
+}
