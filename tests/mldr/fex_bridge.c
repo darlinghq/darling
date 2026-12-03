@@ -3319,6 +3319,13 @@ static void test_abi_check(void)
 	check(!fex_bridge_abi_matches(NULL), "a shim without a version is refused");
 }
 
+static void smc_count_cb(uint64_t page, int orig_prot, void* ctx)
+{
+	(void)page;
+	int* sum = (int*)ctx;
+	*sum += orig_prot;
+}
+
 static void test_smc_table(void)
 {
 	static struct fex_smc_table t;
@@ -3353,16 +3360,18 @@ static void test_smc_table(void)
 	fex_smc_table_erase(&t, 0x400000, NULL);
 	check(t.count == 0, "table returns to count 0 after erasing all entries");
 
-	// Small and large range erases.
+	// Small and large range erases, including callback delivery of orig_prot.
 	for (uint64_t i = 1; i <= 16; i++)
-		fex_smc_table_insert(&t, 0x2000000 + i * 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
-	fex_smc_table_erase_range(&t, 0x2000000 + 4 * 4096, 0x2000000 + 10 * 4096, 4096);
-	check(t.count == 10 && !fex_smc_table_lookup(&t, 0x2000000 + 4 * 4096, NULL) &&
+		fex_smc_table_insert(&t, 0x2000000 + i * 4096, (int)i);
+	int sum = 0;
+	fex_smc_table_erase_range_cb(&t, 0x2000000 + 4 * 4096, 0x2000000 + 10 * 4096, 4096, smc_count_cb, &sum);
+	check(t.count == 10 && sum == (4 + 5 + 6 + 7 + 8 + 9) &&
+		!fex_smc_table_lookup(&t, 0x2000000 + 4 * 4096, NULL) &&
 		fex_smc_table_lookup(&t, 0x2000000 + 3 * 4096, NULL) &&
 		fex_smc_table_lookup(&t, 0x2000000 + 10 * 4096, NULL),
-		"small erase_range drops only [start, end)");
-	fex_smc_table_erase_range(&t, 0x2000000, 0x80000000ULL, 4096);
-	check(t.count == 0, "large erase_range scans slots and empties range");
+		"small erase_range_cb drops only [start, end) and reports orig_prot");
+	fex_smc_table_erase_range_cb(&t, 0x2000000, 0x80000000ULL, 4096, smc_count_cb, &sum);
+	check(t.count == 0 && sum == (16 * 17) / 2, "large erase_range_cb scans slots, reports orig_prot, and empties range");
 }
 
 int main(void)

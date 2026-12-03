@@ -1158,10 +1158,39 @@ static void test_process(void)
 	check(SYS(7, (uint32_t)-1, guest(wst), WNOHANG, 0, 0, 0) == -ECHILD, "waitpid(-1, WNOHANG) with no children is ECHILD");
 	check(SYS(7, (uint32_t)-1, 0xfffffffeu, 0, 0, 0, 0) == -EFAULT, "waitpid status crossing 4 GiB is EFAULT");
 
-	// execve: NULL argv/envp, invalid path, wrapped pointer array, and real exec of /bin/true in a forked child.
+	// Active child: waitpid(WNOHANG) returns 0 and leaves the guest status word untouched.
+	int hold[2];
+	if (pipe(hold) == 0) {
+		long active = SYS(2, 0, 0, 0, 0, 0, 0);
+		if (active == 0) {
+			close(hold[1]);
+			char c = 0;
+			(void)read(hold[0], &c, 1);
+			_exit(0);
+		}
+		close(hold[0]);
+		uint32_t sentinel = 0x55aa55aau;
+		memcpy(wst, &sentinel, 4);
+		long w0 = SYS(7, (uint32_t)active, guest(wst), WNOHANG, 0, 0, 0);
+		check(w0 == 0 && field(wst, 0, 4) == sentinel, "waitpid(WNOHANG) on running child returns 0 and preserves guest status word");
+		close(hold[1]);
+		check(SYS(7, (uint32_t)active, guest(wst), 0, 0, 0, 0) == active, "reap active child after closing pipe");
+	}
+
+	// execve: NULL argv/envp, invalid path, page-boundary path, wrapped pointer array, and real exec of /bin/true.
 	check(SYS(11, 0, 0, 0, 0, 0, 0) == -EFAULT, "execve with NULL path is EFAULT");
 	check(SYS(11, gstr("/nonexistent/fex32-execve"), 0, 0, 0, 0, 0) == -ENOENT, "execve accepts NULL argv/envp and reports ENOENT");
 	check(SYS(11, gstr("/bin/true"), 0xfffffffeu, 0, 0, 0, 0) == -EFAULT, "execve argv crossing 4 GiB is EFAULT");
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	long two = fex_guest32_mmap(fex_guest32_default(), 0, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (two > 0) {
+		mprotect((void*)(uintptr_t)(two + (long)page), page, PROT_NONE);
+		static const char edge_path[] = "/nonexistent/fex32-edge";
+		uint32_t edge_addr = (uint32_t)(two + (long)page - (long)sizeof(edge_path));
+		memcpy((void*)(uintptr_t)edge_addr, edge_path, sizeof(edge_path));
+		check(SYS(11, edge_addr, 0, 0, 0, 0, 0) == -ENOENT, "execve accepts valid C string ending right at a page boundary before PROT_NONE");
+		fex_guest32_munmap(fex_guest32_default(), (uint32_t)two, 2 * page);
+	}
 	uint32_t* argv32 = (uint32_t*)gbuf(12);
 	argv32[0] = gstr("/bin/true");
 	argv32[1] = 0;
