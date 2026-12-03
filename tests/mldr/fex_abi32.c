@@ -101,9 +101,11 @@ static void test_iovec(void)
 	struct iovec host[2];
 	check(fex_iovec_i386_to_host(guest, host, 2) == 0 && host[0].iov_len == 8 && host[1].iov_len == 3, "iovec lengths are widened");
 	check((uint32_t)(uintptr_t)host[1].iov_base == guest[1].iov_base, "iovec bases are the guest addresses zero-extended");
-	struct i386_iovec high = { 0xfffff000u, 0xffffffffu };
-	check(fex_iovec_i386_to_host(&high, host, 1) == 0 && (uintptr_t)host[0].iov_base == 0xfffff000UL && host[0].iov_len == 0xffffffffUL,
-		"an address and length with the top bit set stay unsigned");
+	struct i386_iovec high = { 0x80000000u, 0x80000000u };
+	check(fex_iovec_i386_to_host(&high, host, 1) == 0 && (uintptr_t)host[0].iov_base == 0x80000000UL && host[0].iov_len == 0x80000000UL,
+		"an address and length with the top bit set stay unsigned, up to the end of the 32-bit space");
+	struct i386_iovec crossing = { 0xfffff000u, 0x2000 };
+	check(fex_iovec_i386_to_host(&crossing, host, 1) == -EFAULT, "a buffer that crosses 4 GiB is EFAULT");
 	check(fex_iovec_i386_to_host(guest, host, FEX_I386_IOV_MAX + 1) == -EINVAL, "more than 1024 iovecs is EINVAL");
 }
 
@@ -173,6 +175,26 @@ static void test_cmsg(void)
 	memcpy(two + 24, &empty, sizeof(empty));
 	gl = fex_cmsg_host_to_i386(two, 40, one, 12, &truncated);
 	check(gl == 0 && truncated, "nothing is delivered after the first message that does not fit");
+	close(pipefd[1]);
+	close(pipefd2[1]);
+
+	// Three descriptors and room for one: the first is delivered, the others are closed.
+	int three[3];
+	pipe(pipefd);
+	pipe(pipefd2);
+	three[0] = pipefd[0];
+	three[1] = pipefd2[0];
+	three[2] = dup(pipefd2[1]);
+	struct cmsghdr h3 = { .cmsg_len = 16 + 12, .cmsg_level = SOL_SOCKET, .cmsg_type = SCM_RIGHTS };
+	uint8_t hb[32] = { 0 }, g16[16] = { 0 };
+	memcpy(hb, &h3, sizeof(h3));
+	memcpy(hb + 16, three, 12);
+	gl = fex_cmsg_host_to_i386(hb, 28, g16, 16, &truncated);
+	struct i386_cmsghdr gh;
+	memcpy(&gh, g16, sizeof(gh));
+	check(gl == 16 && truncated && gh.cmsg_len == 16 && !memcmp(g16 + 12, &three[0], 4), "a partly fitting SCM_RIGHTS delivers the descriptors that fit");
+	check(fcntl(three[0], F_GETFD) >= 0 && fcntl(three[1], F_GETFD) == -1 && fcntl(three[2], F_GETFD) == -1, "and closes the others");
+	close(pipefd[0]);
 	close(pipefd[1]);
 	close(pipefd2[1]);
 }
