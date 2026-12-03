@@ -311,6 +311,50 @@ class MakeRoom(unittest.TestCase):
         assets = self.assets(1000)
         self.assertIsNone(ci.stale_assets(assets, {x["name"] for x in assets}, 10))
 
+    def test_deleting_an_already_deleted_asset_is_not_retried(self):
+        import unittest.mock
+        calls, sleeps = [], []
+        not_found = subprocess.CompletedProcess(["gh"], 1, "", "gh: Not Found (HTTP 404)")
+        with unittest.mock.patch.object(ci, "release_listing", return_value=self.assets(990)), \
+             unittest.mock.patch.object(ci, "gh", side_effect=lambda *a, **k: calls.append(a) or not_found), \
+             unittest.mock.patch.object(ci.time, "sleep", side_effect=sleeps.append):
+            ci.make_room("o/r", "ci--fw-x86_64", 1, set())
+        self.assertEqual(len(calls), 291)
+        self.assertEqual(sleeps, [])
+
+
+class RetryGh(unittest.TestCase):
+    def test_timeout_is_retried_and_last_failure_does_not_sleep(self):
+        import unittest.mock
+        sleeps = []
+        ok = subprocess.CompletedProcess(["gh"], 0, "", "")
+        with unittest.mock.patch.object(ci.subprocess, "run", side_effect=[subprocess.TimeoutExpired(["gh"], 300), ok]) as mock_run, \
+             unittest.mock.patch.object(ci.time, "sleep", side_effect=sleeps.append):
+            self.assertEqual(ci.retry_gh(["release", "view", "t"], attempts=3, timeout=300).returncode, 0)
+        self.assertEqual([c.kwargs["timeout"] for c in mock_run.call_args_list], [300, 300])
+        self.assertEqual(len(sleeps), 1)
+
+        sleeps.clear()
+        fail = subprocess.CompletedProcess(["gh"], 1, "", "HTTP 500")
+        with unittest.mock.patch.object(ci, "gh", return_value=fail) as mock_gh, \
+             unittest.mock.patch.object(ci.time, "sleep", side_effect=sleeps.append):
+            self.assertEqual(ci.retry_gh(["release", "view", "t"], attempts=3).returncode, 1)
+        self.assertEqual(mock_gh.call_count, 3)
+        self.assertEqual(len(sleeps), 2)
+
+    def test_secondary_rate_limit_waits_briefly_without_querying_core_reset(self):
+        import unittest.mock
+        calls, sleeps = [], []
+        sec1 = subprocess.CompletedProcess(["gh"], 1, "", "HTTP 403: Secondary Rate Limit")
+        sec2 = subprocess.CompletedProcess(["gh"], 1, "", "HTTP 403: You have exceeded a secondary rate limit")
+        ok = subprocess.CompletedProcess(["gh"], 0, "", "")
+        answers = [sec1, sec2, ok]
+        with unittest.mock.patch.object(ci, "gh", side_effect=lambda *a, **k: calls.append(a) or answers.pop(0)), \
+             unittest.mock.patch.object(ci.time, "sleep", side_effect=sleeps.append):
+            self.assertEqual(ci.retry_gh(["api", "x"], attempts=4).returncode, 0)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(sleeps, [60, 120])
+
 
 class CheckPlan(unittest.TestCase):
     CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},

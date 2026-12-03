@@ -853,19 +853,27 @@ def cmd_restore_deps(a):
         print("%s %s: unpacked into %s" % (d, a.arch, dest))
 
 
-def gh(*args):
-    return subprocess.run(["gh", *args], check=False, capture_output=True, text=True)
+def gh(*args, timeout=120):
+    try:
+        return subprocess.run(["gh", *args], check=False, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(["gh", *args], 124, "", "timed out after %ds" % timeout)
 
 
-def retry_gh(args, attempts=6, what=""):
+def retry_gh(args, attempts=6, what="", stop_on=(), timeout=120):
     """gh with an answer: the API refuses now and then (5xx) and, when many assets are published, with its rate limit
     (1000 requests an hour for the token of a job): then wait for the limit to be reset."""
     for attempt in range(attempts):
-        r = gh(*args)
-        if r.returncode == 0:
+        r = gh(*args, timeout=timeout)
+        if r.returncode == 0 or any(s in r.stderr for s in stop_on):
             return r
-        print("%s failed (%s), attempt %d of %d" % (what or args[0], r.stderr.strip()[:200], attempt + 1, attempts))
-        if "rate limit" in r.stderr.lower():
+        print("%s failed (%s), attempt %d of %d" % (what or args[0], r.stderr.strip()[:200] or ("exit %d" % r.returncode), attempt + 1, attempts), flush=True)
+        if attempt == attempts - 1:
+            break
+        err = r.stderr.lower()
+        if "secondary rate limit" in err:
+            time.sleep(min(60 * (attempt + 1), 300))
+        elif "rate limit" in err:
             limit = gh("api", "rate_limit", "--jq", ".resources.core.reset")
             wait = int(limit.stdout.strip() or 0) - int(time.time()) if limit.returncode == 0 else 60
             time.sleep(min(max(wait, 30) + 5, 3700))
@@ -895,12 +903,14 @@ def make_room(repo, tag, need, keep):
     victims = stale_assets(assets, keep, need)
     if victims is None:
         sys.exit("%s holds %d assets, too many of them the packs of this plan, for %d more" % (tag, len(assets), need))
+    gone = ("Not Found", "HTTP 404")
     for x in victims:
-        r = retry_gh(["api", "-X", "DELETE", "repos/%s/releases/assets/%d" % (repo, x["id"])], what="delete " + x["name"])
-        if r.returncode != 0 and "Not Found" not in r.stderr:  # another job of the group deleted it first
+        r = retry_gh(["api", "-X", "DELETE", "repos/%s/releases/assets/%d" % (repo, x["id"])],
+                     what="delete " + x["name"], stop_on=gone)
+        if r.returncode != 0 and not any(s in r.stderr for s in gone):  # another job of the group deleted it first
             sys.exit("could not delete %s from %s: %s" % (x["name"], tag, r.stderr))
     if victims:
-        print("%s: %d packs of earlier keys deleted to make room" % (tag, len(victims)))
+        print("%s: %d packs of earlier keys deleted to make room" % (tag, len(victims)), flush=True)
 
 
 def cmd_publish(a):
@@ -922,10 +932,11 @@ def cmd_publish(a):
         keep = {e["base"] + ".tar.zst" for e in json.load(open(a.plan))["entries"]}
         make_room(a.store_repo, tag, len(files), keep)
         for i in range(0, len(files), 25):
-            r = retry_gh(["release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25]], what="upload to " + tag)
+            r = retry_gh(["release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25]],
+                         what="upload to " + tag, timeout=300)
             if r.returncode != 0:
                 sys.exit("upload to %s failed: %s" % (tag, r.stderr))
-        print("%s: %d packs published" % (tag, len(files)))
+        print("%s: %d packs published" % (tag, len(files)), flush=True)
 
 
 def cmd_fetch(a, attempts=6):
@@ -946,7 +957,7 @@ def cmd_fetch(a, attempts=6):
         except (urllib.error.URLError, ConnectionError, TimeoutError):
             pass
         if attempt >= attempts - 3 and os.environ.get("GH_TOKEN") and shutil.which("gh"):
-            if gh("release", "download", a.tag, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber").returncode == 0:
+            if gh("release", "download", a.tag, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber", timeout=300).returncode == 0:
                 return
         time.sleep(min(2 ** (attempt + 1), 30))
     sys.exit("could not download %s from %s" % (name, a.tag))
