@@ -402,6 +402,11 @@ if (WITH_FEXCORE)
 	add_test(NAME mldr_fexcore_callbacks
 		COMMAND mldr_fexcore_callbacks_test $<TARGET_FILE:darling-fexcore>)
 	set_tests_properties(mldr_fexcore_callbacks PROPERTIES SKIP_RETURN_CODE 77)
+
+	# The i386 and x86_64 guest programs through the shim (skipped unless the host has 4 KiB pages)
+	add_test(NAME mldr_fex_guest
+		COMMAND ${CMAKE_SOURCE_DIR}/tests/mldr/run-fex-guest-tests.sh $<TARGET_FILE:darling-fexcore>)
+	set_tests_properties(mldr_fex_guest PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # mldr must refuse to start without a darlingserver socket path instead of falling back

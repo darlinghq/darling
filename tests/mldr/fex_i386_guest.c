@@ -32,6 +32,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_SET_THREAD_AREA 243
 #define NR_CLOCK_GETTIME 265
 #define NR_MMAP2 192
+#define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
 
 static int g_failed;
 
@@ -97,6 +98,9 @@ void _start_c(u32* sp)
 	out("argc = ");
 	dec((long)sp[0]);
 	out("\n");
+
+	/* The harness starts a second guest thread from inside this syscall: refused, and this thread must go on. */
+	check(sys3(NR_HARNESS_NESTED_START, 0, 0, 0) == 0, "a nested thread start is refused");
 
 	/* Files: create, write, read back, seek, fstat64, unlink. */
 	long fd = sys3(NR_OPEN, "t32guest.dat", 0101 | 01000 /* O_CREAT | O_WRONLY | O_TRUNC */, 0644);

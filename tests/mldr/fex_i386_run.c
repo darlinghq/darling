@@ -78,6 +78,22 @@ static uint32_t load_elf32(struct fex_guest_space32* space, int fd, uint32_t* im
 	return eh.e_entry;
 }
 
+// A number no kernel has, which the harness answers itself: it tries to start a second guest thread from inside the
+// syscall callback, on a host thread that already runs guest code. The engine must refuse (-1) and the guest must go on
+// with its syscalls, so the callback of the running thread has to survive the refusal.
+#define HARNESS_NESTED_START 0x46455831u
+
+static long harness_dispatch(struct fex_i386_state* state)
+{
+	if (state->eax == HARNESS_NESTED_START) {
+		struct fex_i386_state inner;
+		memset(&inner, 0, sizeof(inner));
+		state->eax = fex_run_thread32(&inner, harness_dispatch) == -1 ? 0 : 1;
+		return 0;
+	}
+	return fex_linux_syscall32_dispatch(state);
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2) {
@@ -123,7 +139,7 @@ int main(int argc, char** argv)
 	state.eip = entry;
 	state.esp = sp;
 	state.eflags = 0x202;
-	int rc = fex_run_thread32(&state, fex_linux_syscall32_dispatch);
+	int rc = fex_run_thread32(&state, harness_dispatch);
 	fprintf(stderr, "[fex_i386_run] the guest returned from the engine without exiting (rc %d)\n", rc);
 	return rc < 0 ? 1 : rc & 0xff;
 }

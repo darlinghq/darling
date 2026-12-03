@@ -509,10 +509,12 @@ static bool select_mode(GuestMode mode) {
 }
 } // namespace
 
-// Runs the guest thread on this host thread's FEX thread until the guest exits. `load` puts the guest's
-// registers into the thread, `store` takes them back out. -1 when the thread cannot start.
-template <typename Load, typename Store>
-static int run_guest_thread(Load load, Store store) {
+// Runs the guest thread on this host thread's FEX thread until the guest exits, with `cb` as the syscall callback
+// in `slot` (the previous one is put back). `load` puts the guest's registers into the thread, `store` takes them
+// back out. -1 when the thread cannot start; a refusal leaves `slot` as it was, because the guest code that
+// already runs here still needs its callback.
+template <typename Cb, typename Load, typename Store>
+static int run_guest_thread(Cb& slot, Cb cb, Load load, Store store) {
   if (t_thread_state) {
     std::fprintf(stderr, "[mldr/fex] a host thread cannot start a guest thread while it runs guest code\n");
     return -1;
@@ -525,6 +527,8 @@ static int run_guest_thread(Load load, Store store) {
   reset_callret_sp(emu);
   load(thread);
 
+  const Cb prev_cb = slot;
+  slot = cb;
   jmp_buf exit_env{};
   t_exit_jmp = &exit_env;
   t_thread_state = thread;
@@ -542,6 +546,7 @@ static int run_guest_thread(Load load, Store store) {
 
   store(thread);
 
+  slot = prev_cb;
   t_exit_jmp = nullptr;
   t_thread_state = nullptr;
   return 0;
@@ -558,15 +563,14 @@ extern "C" int darling_fexcore_run_thread(
     return -1;
   }
 
-  t_syscall_cb = syscall_cb;
   const int started = run_guest_thread(
+      t_syscall_cb, syscall_cb,
       [&](FEXCore::Core::InternalThreadState* thread) {
         darling_to_fex_state(g_ctx.get(), thread, state, thread->CurrentFrame->State);
       },
       [&](FEXCore::Core::InternalThreadState* thread) {
         fex_state_to_darling(g_ctx.get(), thread, thread->CurrentFrame->State, state);
       });
-  t_syscall_cb = nullptr;
   return started != 0 ? started : static_cast<int>(state->rax);
 }
 
@@ -582,15 +586,14 @@ extern "C" int darling_fexcore_run_thread32(
     return -1;
   }
 
-  t_syscall32_cb = syscall_cb;
   const int started = run_guest_thread(
+      t_syscall32_cb, syscall_cb,
       [&](FEXCore::Core::InternalThreadState* thread) {
         darling_to_fex_state32(g_ctx.get(), thread, state, thread->CurrentFrame->State);
       },
       [&](FEXCore::Core::InternalThreadState* thread) {
         fex_state_to_darling32(g_ctx.get(), thread, thread->CurrentFrame->State, state);
       });
-  t_syscall32_cb = nullptr;
   return started != 0 ? started : static_cast<int>(state->eax);
 }
 
