@@ -274,3 +274,41 @@ Boolean IsSecureEventInputEnabled(void)
 {
 	return __atomic_load_n(&g_secureEventInputCount, __ATOMIC_SEQ_CST) > 0;
 }
+
+// QUIRK: the numbers HIMouseTrackingGetParameters answers. The header documents which output each selector fills
+// (the distance is not applicable for kMouseParamsClickAndHold, the time not for kMouseParamsDragInitiation, and
+// they are set to 0 then) but not the values. Evidence tier: inference, GUESS: the conventional toolkit values
+// (half a second for press-and-hold, a drag threshold of 4 points); nothing here reads them back.
+// Test: tests/src/carbon_mouse_tracking_parameters.c
+OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HISize* outDistance)
+{
+	EventTime time;
+	HISize distance;
+
+	switch (inSelector)
+	{
+		case kMouseParamsSticky:
+			time = 0.5;
+			distance = (HISize) { 4, 4 };
+			break;
+		case kMouseParamsProxyIcon:
+			time = 0.5;
+			distance = (HISize) { 4, 4 };
+			break;
+		case kMouseParamsClickAndHold:
+			time = 0.5;
+			distance = (HISize) { 0, 0 };
+			break;
+		case kMouseParamsDragInitiation:
+			time = 0;
+			distance = (HISize) { 4, 4 };
+			break;
+		default:
+			return paramErr;
+	}
+	if (outTime)
+		*outTime = time;
+	if (outDistance)
+		*outDistance = distance;
+	return noErr;
+}

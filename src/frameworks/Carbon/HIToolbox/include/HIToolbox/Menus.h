@@ -255,6 +255,22 @@ Boolean IsMenuKeyEvent(MenuRef inStartMenu, EventRef inEvent, MenuEventOptions i
 UInt32 PopUpMenuSelect(MenuRef menu, SInt16 top, SInt16 left, SInt16 popUpItem);
 void HiliteMenu(MenuID menuID);
 OSStatus CancelMenuTracking(MenuRef inRootMenu, Boolean inImmediate, UInt32 inDismissalReason);
+
+// What GetMenuTrackingData reports about the menu being tracked: the highlighted item, the item under the
+// pointer, the item's rectangle and the top and bottom of the menu's window, all in global coordinates
+struct MenuTrackingData {
+	MenuRef menu;
+	MenuItemIndex itemSelected;
+	MenuItemIndex itemUnderMouse;
+	Rect itemRect;
+	SInt32 virtualMenuTop;
+	SInt32 virtualMenuBottom;
+};
+typedef struct MenuTrackingData MenuTrackingData;
+OSStatus GetMenuTrackingData(MenuRef theMenu, MenuTrackingData* outData);
+// The menu content view of a menu: none (noErr and NULL), as the menus here are drawn without HIViews
+struct OpaqueControlRef;
+OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueControlRef** outView);
 EventTargetRef GetMenuEventTarget(MenuRef menu);
 
 #if !__LP64__

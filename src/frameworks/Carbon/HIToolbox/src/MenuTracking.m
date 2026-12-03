@@ -51,6 +51,7 @@
 #include <OpenGL/CGLInternal.h>
 #include <OpenGL/gl.h>
 #include <AE/AEDataModel.h>
+#include <CarbonCore/MacErrors.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -819,7 +820,11 @@ struct Tracking
 	MenuRef chosenMenu;
 	MenuItemIndex chosenItem;
 	MenuRef root;            // the menu that gets the begin and end tracking events, retained
+	CGPoint pointer;         // where the last tracked point was, global
 };
+
+// The tracking that runs now (the innermost, when a handler of the events starts another), for GetMenuTrackingData
+static struct Tracking* g_tracking;
 
 static void redrawLevel(struct Level* level)
 {
@@ -954,6 +959,7 @@ static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
 // opens or closes the submenus
 static void trackPoint(struct Tracking* tracking, CGPoint point)
 {
+	tracking->pointer = point;
 	ItemCount title = titleAtPoint(tracking, point);
 
 	if (title != (ItemCount) -1)
@@ -1131,6 +1137,9 @@ static Boolean trackingFilter(EventRef event, void* info)
 // (mouseDown), or the menus were started by the keyboard.
 static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start)
 {
+	struct Tracking* outer = g_tracking;
+
+	g_tracking = tracking;
 	// Where the pointer was when the first mouse event came, and whether it moved since: a click that did
 	// not move the pointer is a click, not a drag
 	CGPoint first = CGPointZero;
@@ -1233,6 +1242,7 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 		}
 		ReleaseEvent(event);
 	}
+	g_tracking = outer;
 }
 
 // (outChosen, when given, gets the menu of the chosen item, retained: menus can share a menu ID)
@@ -1343,6 +1353,57 @@ OSStatus CancelMenuTracking(MenuRef inRootMenu, Boolean inImmediate, UInt32 inDi
 	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityHigh);
 	ReleaseEvent(event);
 	return noErr;
+}
+
+// Gets the state of the menu that is open: the innermost level of the tracking that runs, or the level of the menu
+// given. A call outside menu tracking, or for a menu that is not open, gives menuNotFoundErr as the header says.
+// The rectangle is the item's, in global coordinates (QuickDraw Rect, rounded outwards); the virtual menu top
+// and bottom are the top and bottom of the menu's window, as nothing here scrolls a menu.
+OSStatus GetMenuTrackingData(MenuRef theMenu, MenuTrackingData* outData)
+{
+	if (!outData)
+		return paramErr;
+	memset(outData, 0, sizeof(*outData));
+
+	struct Tracking* tracking = g_tracking;
+	const struct Level* found = NULL;
+
+	for (int depth = tracking ? tracking->depth - 1 : -1; depth >= 0; depth--)
+	{
+		if (!theMenu || tracking->levels[depth].menu == theMenu)
+		{
+			found = &tracking->levels[depth];
+			break;
+		}
+	}
+	if (!found)
+		return menuNotFoundErr;
+
+	outData->menu = found->menu;
+	outData->itemSelected = found->hilited;
+	outData->itemUnderMouse = itemAtPoint(found, tracking->pointer);
+	if (outData->itemSelected && outData->itemSelected <= found->layout.count)
+	{
+		const struct ItemLayout* position = &found->layout.items[outData->itemSelected - 1];
+
+		outData->itemRect.top = (short) floor(found->origin.y + position->top);
+		outData->itemRect.bottom = (short) ceil(found->origin.y + position->top + position->height);
+		outData->itemRect.left = (short) floor(found->origin.x);
+		outData->itemRect.right = (short) ceil(found->origin.x + found->layout.width);
+	}
+	outData->virtualMenuTop = (SInt32) floor(found->origin.y);
+	outData->virtualMenuBottom = (SInt32) ceil(found->origin.y + found->layout.height);
+	return noErr;
+}
+
+// The menus here are drawn with HITheme into bitmaps, not with HIViews, so a menu has no content view: as for a
+// menu drawn by an MDEF, the result is noErr and a NULL view.
+OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueControlRef** outView)
+{
+	if (!outView)
+		return paramErr;
+	*outView = NULL;
+	return _HIIsMenu(inMenu) ? noErr : menuInvalidErr;
 }
 
 // ---------------------------------------------------------------------------------------
