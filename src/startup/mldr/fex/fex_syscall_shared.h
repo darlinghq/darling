@@ -11,5 +11,7 @@
 long fex_guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6);
 // The O_* values of the x86 ABIs (i386 and x86_64 agree) and of the aarch64 host differ in four flags.
 long fex_open_flags_x86_to_host(long flags);
+// The same for a call that does not block and is not the guest's own.
+long fex_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6);
 
 #endif // _MLDR_FEX_SYSCALL_SHARED_H_
