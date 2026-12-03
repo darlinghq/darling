@@ -26,6 +26,10 @@ RUN apt-get update \
       devscripts equivs debhelper dpkg-dev fakeroot ccache ninja-build python3 \
  && rm -rf /var/lib/apt/lists/*
 
+# The workspace of a job is owned by the runner's user and the steps run as root: git refuses it as "dubious
+# ownership" (and so did the checkout of the job) unless every directory is trusted.
+RUN git config --system --add safe.directory '*'
+
 # The compiler and cmake of the runner: clang and LLVM of one major version (the default clang is the
 # link in /usr/bin), and the cmake of the release, which must be 4.2 or newer.
 RUN apt-get update \
