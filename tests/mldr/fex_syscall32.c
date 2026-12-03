@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -95,7 +96,7 @@ static const uint32_t g_translated[] = {
 	13, 78, 162, 265, 266, 267,
 	41, 42, 63, 145, 146, 330, 331,
 	45, 91, 125, 163, 192,
-	54, 122,
+	54, 102, 122,
 	55, 221,
 	243,
 	174,
@@ -329,6 +330,119 @@ static long set_thread_area(uint8_t present, uint32_t entry, uint32_t base, stru
 	out->ebx = guest(desc);
 	out->tls_present = present;
 	return fex_linux_syscall32_dispatch(out);
+}
+
+// socketcall with its arguments in guest memory, as the guest passes them.
+static long sc(uint32_t call, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5)
+{
+	uint32_t* args = (uint32_t*)gbuf(24);
+	uint32_t v[6] = { a0, a1, a2, a3, a4, a5 };
+	memcpy(args, v, sizeof(v));
+	return SYS(102, call, guest(args), 0, 0, 0, 0);
+}
+
+static void test_socket(void)
+{
+	uint32_t* sv = (uint32_t*)gbuf(8);
+	check(sc(8, 1 /* AF_UNIX */, 1 /* SOCK_STREAM */, 0, guest(sv), 0, 0) == 0, "socketcall socketpair");
+	const int a = (int)sv[0], b = (int)sv[1];
+	// A failing check must end the test, not block it: every socket the test reads from gives up after 2 s.
+	const struct timeval limit = { 2, 0 };
+	setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	setsockopt(b, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	check(sc(9, a, gstr("ping"), 4, 0, 0, 0) == 4, "send");
+	uint8_t* in = gbuf(16);
+	check(sc(10, b, guest(in), 16, 0, 0, 0) == 4 && !memcmp(in, "ping", 4), "recv");
+	check(sc(11, b, gstr("pong"), 4, 0, 0, 0) == 4 && sc(12, a, guest(in), 16, 0, 0, 0) == 4 && !memcmp(in, "pong", 4), "sendto and recvfrom on a connected socket");
+	uint32_t* val = (uint32_t*)gbuf(8);
+	val[1] = 4;
+	check(sc(15, a, 1 /* SOL_SOCKET */, 3 /* SO_TYPE */, guest(val), guest(val + 1), 0) == 0 && val[0] == 1, "getsockopt(SO_TYPE)");
+	check(sc(13, a, 1 /* SHUT_WR */, 0, 0, 0, 0) == 0, "shutdown");
+
+	// sendmsg of a descriptor and two buffers, received into two buffers with room for the descriptor.
+	int pipefd[2];
+	pipe(pipefd);
+	write(pipefd[1], "through the pipe", 16);
+	int b2[2];
+	socketpair(AF_UNIX, SOCK_STREAM, 0, b2);
+	setsockopt(b2[1], SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	uint32_t* iov = (uint32_t*)gbuf(16);
+	iov[0] = gstr("ab");
+	iov[1] = 2;
+	iov[2] = gstr("cdefg");
+	iov[3] = 5;
+	uint32_t* ctl = (uint32_t*)gbuf(16);
+	ctl[0] = 12 + 4;
+	ctl[1] = 1; // SOL_SOCKET
+	ctl[2] = 1; // SCM_RIGHTS
+	ctl[3] = (uint32_t)pipefd[0];
+	uint32_t* msg = (uint32_t*)gbuf(28);
+	msg[2] = guest(iov);
+	msg[3] = 2;
+	msg[4] = guest(ctl);
+	msg[5] = 16;
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == 7, "sendmsg with two buffers and a descriptor");
+	msg[3] = 2000;
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == -EMSGSIZE, "more than 1024 iovecs is EMSGSIZE");
+	msg[3] = 2;
+
+	uint8_t *r1 = gbuf(3), *r2 = gbuf(8);
+	uint32_t* riov = (uint32_t*)gbuf(16);
+	riov[0] = guest(r1);
+	riov[1] = 3;
+	riov[2] = guest(r2);
+	riov[3] = 8;
+	uint32_t* rctl = (uint32_t*)gbuf(16);
+	uint32_t* rmsg = (uint32_t*)gbuf(28);
+	rmsg[2] = guest(riov);
+	rmsg[3] = 2;
+	rmsg[4] = guest(rctl);
+	rmsg[5] = 16;
+	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && !memcmp(r1, "abc", 3) && !memcmp(r2, "defg", 4), "recvmsg scatters the data");
+	check(rmsg[5] == 16 && rctl[0] == 16 && rctl[1] == 1 && rctl[2] == 1 && !(rmsg[6] & 8 /* MSG_CTRUNC */), "and returns the control message in the guest's layout");
+	uint8_t* got = gbuf(32);
+	check(SYS(3, rctl[3], guest(got), 32, 0, 0, 0) == 16 && !memcmp(got, "through the pipe", 16), "the received descriptor is a working copy of the sent one");
+	close(rctl[3]);
+
+	// A control buffer too small for the descriptor: MSG_CTRUNC, no control data, nothing leaked.
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == 7, "the same message again");
+	rmsg[5] = 12;
+	memset(rctl, 0, 16);
+	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && rmsg[5] == 0 && (rmsg[6] & 8) && rctl[3] == 0, "a control buffer that is too small gives MSG_CTRUNC and no message");
+
+	// A listening socket in the abstract namespace: bind, listen, connect, accept, getsockname and getpeername.
+	long l = sc(1, 1, 1, 0, 0, 0, 0), c = sc(1, 1, 1, 0, 0, 0, 0);
+	setsockopt((int)l, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	uint8_t* addr = gbuf(32);
+	uint16_t family = 1;
+	memcpy(addr, &family, 2);
+	snprintf((char*)addr + 3, 20, "t32sock%d", getpid()); // addr[2] stays NUL: abstract
+	uint32_t alen = 2 + 1 + (uint32_t)strlen((char*)addr + 3);
+	check(sc(2, l, guest(addr), alen, 0, 0, 0) == 0 && sc(4, l, 1, 0, 0, 0, 0) == 0, "bind and listen");
+	check(sc(3, c, guest(addr), alen, 0, 0, 0) == 0, "connect");
+	uint32_t* lenp = (uint32_t*)gbuf(8);
+	lenp[0] = 32;
+	long acc = sc(5, l, guest(gbuf(32)), guest(lenp), 0, 0, 0);
+	check(acc >= 0 && lenp[0] == 2, "accept");
+	lenp[0] = 32;
+	check(sc(6, l, guest(gbuf(32)), guest(lenp), 0, 0, 0) == 0 && lenp[0] == alen, "getsockname gives the bound address length");
+	check(sc(7, c, guest(gbuf(32)), guest(lenp), 0, 0, 0) == 0 && lenp[0] == alen, "getpeername");
+	long c2 = sc(1, 1, 1, 0, 0, 0, 0);
+	long acc4 = sc(3, c2, guest(addr), alen, 0, 0, 0) == 0 ? sc(18, l, 0, 0, 0x80000 /* SOCK_CLOEXEC */, 0, 0) : -1;
+	check(acc4 >= 0 && (fcntl((int)acc4, F_GETFD) & FD_CLOEXEC), "accept4 passes its flags");
+
+	check(SYS(102, 0, 0, 0, 0, 0, 0) == -EINVAL && SYS(102, 21, 0, 0, 0, 0, 0) == -EINVAL, "an unknown socketcall number is EINVAL");
+	check(SYS(102, 1, 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "a bad argument array is EFAULT");
+	int null = open("/dev/null", O_WRONLY);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(null, 2);
+		_exit(sc(19, 0, 0, 0, 0, 0, 0) == -ENOSYS && sc(14, a, 1, 20 /* SO_RCVTIMEO */, guest(val), 8, 0) == -ENOSYS ? 0 : 1);
+	}
+	int status;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "recvmmsg and a timeval socket option are ENOSYS (and reported)");
+	close(null);
 }
 
 static void test_tls(void)
@@ -566,6 +680,7 @@ int main(void)
 	test_mem();
 	test_misc();
 	test_fcntl();
+	test_socket();
 	test_tls();
 	test_sig();
 	test_sigmask();
