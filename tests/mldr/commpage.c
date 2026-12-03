@@ -145,19 +145,19 @@ static int protections(uintptr_t unused)
 }
 
 #if defined(__aarch64__)
-static int protections_x86_64_on_arm64(uintptr_t unused)
+// The commpage of an x86 guest on an arm64 host: x86_64 when is64, i386 otherwise.
+static int protections_x86_on_arm64(uintptr_t is64)
 {
-	(void) unused;
 	char p[8];
-	uintptr_t base = commpage_address_arch(true, true);
-	size_t length = commpage_length_arch(true, true);
+	uintptr_t base = commpage_address_arch(is64, true);
+	size_t length = commpage_length_arch(is64, true);
 
-	if (base != 0x00007fffffe00000ULL || length != 4096)
+	if (base != (is64 ? 0x00007fffffe00000ULL : 0xffff0000UL) || length != 4096)
 		return 20;
 
-	commpage_setup_arch(true, true);
+	commpage_setup_arch(is64, true);
 
-	if (strcmp((const char*) base, "commpage 64-bit") != 0)
+	if (strcmp((const char*) base, is64 ? "commpage 64-bit" : "commpage 32-bit") != 0)
 		return 21;
 	if (*(volatile uint16_t*)(base + 0x01E) != 14)
 		return 22;
@@ -168,6 +168,8 @@ static int protections_x86_64_on_arm64(uintptr_t unused)
 	if (*(volatile uint8_t*)(base + 0x04D) != expected_shift ||
 	    *(volatile uint8_t*)(base + 0x04E) != expected_shift)
 		return 24;
+	if (*(volatile uint8_t*)(base + 0x022) == 0)
+		return 27;
 
 	perms_at(base, p);
 	if (strcmp(p, "r--p") != 0)
@@ -196,8 +198,10 @@ int main(void)
 	check(in_child(occupied, base) == 1, "a mapping at the start of the range is not replaced");
 	check(in_child(occupied, base + length - 4096) == 1, "a mapping at the end of the range is not replaced");
 #if defined(__aarch64__)
-	check(in_child(protections_x86_64_on_arm64, 0) == 0,
+	check(in_child(protections_x86_on_arm64, 1) == 0,
 		"x86_64-on-arm64 commpage: mapped at 0x7fffffe00000, version 14, kIsTranslated, r--p");
+	check(in_child(protections_x86_on_arm64, 0) == 0,
+		"i386-on-arm64 commpage: mapped at 0xffff0000, signature 32-bit, the same x86 offsets (version 14, page shifts at 0x4d and 0x4e), r--p");
 #endif
 
 	return failures ? 1 : 0;
