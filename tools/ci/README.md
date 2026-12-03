@@ -110,10 +110,16 @@ Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` runners; "
 
 | What | Wall clock |
 |---|---|
-| Legacy build (`actions.yaml`, cold ccache) | not measured here; 4 h 39 min on the run it was compared with |
-| This workflow, nothing stored (cold) | not measured |
-| This workflow, everything stored (warm) | not measured |
+| Legacy build (`actions.yaml`) of this tree, cold | did not finish in the 320 minutes the job is allowed; 4 h 39 min on the run it was compared with, a different tree |
+| This workflow, nothing stored, in the build image | 2 h 27 min and 2 h 32 min (two runs, 943 units and slices built, no store writes) |
+| The same before the frameworks were units (205 entries, no image) | 2 h 08 min and 2 h 20 min |
+| This workflow, part of the packs stored (the runner image had changed, 691 of 943 built) | 2 h 11 min |
+| This workflow, everything stored (warm) | plan 45 s; the run did not complete, its collect job failed after 5 min 50 s, so a passing warm run was not measured |
 | One comment in one framework | not measured |
+
+Of a cold run, the layers before `rest` take about 1 h 30 min of the slowest slice and `rest` (one job per slice) 22 to 52
+minutes after them; the collect job takes 9 to 12 minutes. Setting up a job in the build image takes 25 s on average;
+the apt step it replaces took 3 to 4 min on average and up to 29 min.
 
 ## Build image
 
