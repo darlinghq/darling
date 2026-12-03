@@ -18,16 +18,6 @@
 */
 
 #include <CarbonCore/Aliases.h>
-#include <cstdio>
-
-#define STUB() std::printf("STUB %s\n", __PRETTY_FUNCTION__);
-
-OSErr FSResolveAliasFile(FSRef *theRef, Boolean resolveAliasChains, Boolean *targetIsFolder, Boolean *wasAliased)
-{
-	STUB();
-
-	return unimpErr;
-}
 
 // --- Alias records ---
 //
@@ -40,6 +30,10 @@ OSErr FSResolveAliasFile(FSRef *theRef, Boolean resolveAliasChains, Boolean *tar
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/Resources.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <climits>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -280,6 +274,194 @@ Size GetAliasSize(AliasHandle alias)
 	return (Size) (((unsigned) bytes[4] << 8) | bytes[5]);
 }
 
+// --- Alias files ---
+//
+// An alias file is a file whose Finder flags have the alias bit; the alias record is its 'alis' resource with ID 0.
+// A symbolic link counts as an alias file too, one whose target is the item the link names.
+
+namespace {
+
+const UInt16 kFinderAliasFlag = 0x8000;
+const int kMaxAliasHops = 32;
+
+bool pathOfRef(const FSRef* ref, std::string* path)
+{
+	char buffer[PATH_MAX];
+	if (FSRefMakePath(ref, (UInt8*) buffer, sizeof buffer) != noErr)
+		return false;
+	path->assign(buffer);
+	return true;
+}
+
+bool refIsFolder(const FSRef* ref)
+{
+	FSCatalogInfo info;
+	if (FSGetCatalogInfo(ref, kFSCatInfoNodeFlags, &info, NULL, NULL, NULL) != noErr)
+		return false;
+	return (info.nodeFlags & kFSNodeIsDirectoryMask) != 0;
+}
+
+// Whether the item is an alias file and whether it is a symbolic link; a missing item is an error
+OSErr aliasFileKind(const FSRef* ref, bool* isAlias, bool* isLink)
+{
+	std::string path;
+	struct stat st;
+
+	*isAlias = *isLink = false;
+	if (!pathOfRef(ref, &path))
+		return fnfErr;
+	if (lstat(path.c_str(), &st) != 0)
+		return fnfErr;
+	if (S_ISLNK(st.st_mode))
+	{
+		*isAlias = *isLink = true;
+		return noErr;
+	}
+	if (S_ISDIR(st.st_mode))
+		return noErr;
+
+	FSCatalogInfo info;
+	OSErr err = FSGetCatalogInfo(ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL);
+	if (err != noErr)
+		return err;
+	// the Finder flags of a file are the 2 bytes after the file type and the creator, big-endian
+	UInt16 flags = (UInt16) ((info.finderInfo[8] << 8) | info.finderInfo[9]);
+	*isAlias = (flags & kFinderAliasFlag) != 0;
+	return noErr;
+}
+
+// Follows one alias file. The target is made when the item the alias names exists; when it does not,
+// the result is fnfErr and, for an alias file, missingPath says where the item was expected.
+OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string* missingPath)
+{
+	if (isLink)
+	{
+		std::string path;
+		char resolved[PATH_MAX];
+		if (!pathOfRef(ref, &path) || realpath(path.c_str(), resolved) == NULL)
+			return fnfErr;
+		return FSPathMakeRef((const UInt8*) resolved, target, NULL) == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+	}
+
+	// The alias record is the 'alis' resource 0 of the file
+	HFSUniStr255 forkName;
+	ResFileRefNum refNum;
+	ResFileRefNum saved = CurResFile();
+
+	FSGetResourceForkName(&forkName);
+	OSErr err = FSOpenResourceFile(ref, forkName.length, forkName.unicode, fsRdPerm, &refNum);
+	if (err != noErr)
+		return eofErr;
+	UseResFile(refNum);
+	Handle record = Get1Resource('alis', 0);
+	if (record == NULL)
+	{
+		CloseResFile(refNum);
+		UseResFile(saved);
+		// QUIRK: an alias file with no 'alis' resource 0 gives -1, not resNotFound. Not documented.
+		// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2).
+		// Test: tests/src/carboncore_resolve_alias_file.c (resolve_alias_file_quirk_no_alias_resource)
+		return (OSErr) -1;
+	}
+	DetachResource(record);
+	CloseResFile(refNum);
+	UseResFile(saved);
+
+	Boolean changed;
+	err = FSResolveAlias(ref, (AliasHandle) record, target, &changed);
+	if (err != noErr && missingPath)
+	{
+		CFStringRef pathString = NULL;
+		if (FSCopyAliasInfo((AliasHandle) record, NULL, NULL, &pathString, NULL, NULL) == noErr && pathString)
+		{
+			char buffer[PATH_MAX];
+			if (CFStringGetCString(pathString, buffer, sizeof buffer, kCFStringEncodingUTF8))
+				missingPath->assign(buffer);
+			CFRelease(pathString);
+		}
+	}
+	DisposeHandle(record);
+	return err;
+}
+
+// The resolution of FSResolveAliasFile and of its FSSpec forms. missingPath is set when the last alias
+// file followed named an item that does not exist.
+OSErr resolveAliasFiles(FSRef* theRef, Boolean chains, Boolean* targetIsFolder, Boolean* wasAliased, std::string* missingPath)
+{
+	if (targetIsFolder == NULL || wasAliased == NULL)
+		return paramErr;
+
+	FSRef current = *theRef;
+	bool aliased = false;
+	for (int hop = 0; ; hop++)
+	{
+		bool isAlias, isLink;
+		OSErr err = aliasFileKind(&current, &isAlias, &isLink);
+		if (err != noErr)
+			return err;
+		if (!isAlias)
+			break;
+		if (hop >= kMaxAliasHops)
+		{
+			*targetIsFolder = false;
+			*wasAliased = aliased;
+			return fnfErr;
+		}
+
+		FSRef next;
+		err = followAliasFile(&current, isLink, &next, missingPath);
+		if (err != noErr)
+		{
+			*targetIsFolder = false;
+			// QUIRK: a symbolic link whose target is missing counts as followed (wasAliased is true), the
+			// alias file whose target is missing does not. Not documented. Evidence: black-box observation
+			// on macOS 10.14.4 i386 (tier 2).
+			// Test: tests/src/carboncore_resolve_alias_file.c (resolve_alias_file_quirk_dangling_link_counts)
+			*wasAliased = aliased || isLink;
+			return err == fnfErr || err == eofErr || err == -1 ? err : (OSErr) fnfErr;
+		}
+		current = next;
+		aliased = true;
+		if (!chains)
+			break;
+	}
+	*theRef = current;
+	*targetIsFolder = refIsFolder(&current);
+	*wasAliased = aliased;
+	return noErr;
+}
+
+}
+
+OSErr FSIsAliasFile(const FSRef* fileRef, Boolean* aliasFileFlag, Boolean* folderFlag)
+{
+	bool isAlias, isLink;
+
+	if (fileRef == NULL || aliasFileFlag == NULL || folderFlag == NULL)
+		return paramErr;
+	OSErr err = aliasFileKind(fileRef, &isAlias, &isLink);
+	if (err != noErr)
+		return err;
+	*aliasFileFlag = isAlias;
+	*folderFlag = !isAlias && refIsFolder(fileRef);
+	return noErr;
+}
+
+OSErr FSResolveAliasFileWithMountFlags(FSRef* theRef, Boolean resolveAliasChains, Boolean* targetIsFolder,
+	Boolean* wasAliased, unsigned long mountFlags)
+{
+	// No volume is ever mounted to find an alias target, so the flags have no effect
+	(void) mountFlags;
+	if (theRef == NULL)
+		return paramErr;
+	return resolveAliasFiles(theRef, resolveAliasChains, targetIsFolder, wasAliased, NULL);
+}
+
+OSErr FSResolveAliasFile(FSRef* theRef, Boolean resolveAliasChains, Boolean* targetIsFolder, Boolean* wasAliased)
+{
+	return FSResolveAliasFileWithMountFlags(theRef, resolveAliasChains, targetIsFolder, wasAliased, 0);
+}
+
 #ifndef __LP64__
 #include <CarbonCore/Aliases.h>
 
@@ -381,6 +563,72 @@ OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Bo
     if (err != noErr)
         return err;
     return FSGetCatalogInfo(&targetRef, kFSCatInfoNone, NULL, NULL, target, NULL);
+}
+
+
+OSErr IsAliasFile(const FSSpec* fileFSSpec, Boolean* aliasFileFlag, Boolean* folderFlag)
+{
+	FSRef ref;
+	if (fileFSSpec == NULL)
+		return paramErr;
+	OSErr err = FSpMakeFSRef(fileFSSpec, &ref);
+	if (err != noErr)
+		return err;
+	return FSIsAliasFile(&ref, aliasFileFlag, folderFlag);
+}
+
+// Makes the FSSpec of an item that may not exist: the parent folder has to
+static OSErr specOfMissingItem(const std::string& path, FSSpec* spec)
+{
+	size_t slash = path.rfind('/');
+	if (slash == std::string::npos || slash + 1 >= path.size())
+		return paramErr;
+	std::string dir = slash == 0 ? "/" : path.substr(0, slash);
+	std::string leaf = path.substr(slash + 1);
+	FSRef dirRef;
+	FSCatalogInfo info;
+	Str255 name;
+
+	if (leaf.size() > 255 || FSPathMakeRef((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
+		return paramErr;
+	if (FSGetCatalogInfo(&dirRef, kFSCatInfoNodeID | kFSCatInfoVolume, &info, NULL, NULL, NULL) != noErr)
+		return paramErr;
+	name[0] = (unsigned char) leaf.size();
+	memcpy(name + 1, leaf.data(), leaf.size());
+	return FSMakeFSSpec(info.volume, info.nodeID, name, spec);
+}
+
+OSErr ResolveAliasFileWithMountFlags(FSSpec* theSpec, Boolean resolveAliasChains, Boolean* targetIsFolder,
+	Boolean* wasAliased, unsigned long mountFlags)
+{
+	FSRef ref;
+	std::string missing;
+
+	(void) mountFlags;
+	if (theSpec == NULL || targetIsFolder == NULL || wasAliased == NULL)
+		return paramErr;
+	OSErr err = FSpMakeFSRef(theSpec, &ref);
+	if (err != noErr)
+		return err;
+	err = resolveAliasFiles(&ref, resolveAliasChains, targetIsFolder, wasAliased, &missing);
+	if (err == noErr)
+		return FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, theSpec, NULL);
+	// QUIRK: when the item an alias file names is missing the FSSpec is changed to name that missing item,
+	// and the error is still fnfErr. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2).
+	// Test: tests/src/carboncore_resolve_alias_file.c (resolve_alias_file_quirk_missing_target_spec)
+	if (err == fnfErr && !missing.empty())
+	{
+		FSSpec named;
+		OSErr made = specOfMissingItem(missing, &named);
+		if (made == noErr || made == fnfErr)
+			*theSpec = named;
+	}
+	return err;
+}
+
+OSErr ResolveAliasFile(FSSpec* theSpec, Boolean resolveAliasChains, Boolean* targetIsFolder, Boolean* wasAliased)
+{
+	return ResolveAliasFileWithMountFlags(theSpec, resolveAliasChains, targetIsFolder, wasAliased, 0);
 }
 
 #endif

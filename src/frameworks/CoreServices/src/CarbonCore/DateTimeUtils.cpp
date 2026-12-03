@@ -115,6 +115,85 @@ void GetDateTime(unsigned long* secs)
 }
 
 #if !__LP64__
+// The calendar of the seconds-since-1904 calls: the proleptic Gregorian calendar, with no time zone.
+// The days are counted from 1 January 1904, which was a Friday.
+static int64_t daysBeforeMonth(int64_t year, int month)
+{
+	// the days of the year before the first of the month
+	static const int cumulative[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+	int64_t y = year;
+	int64_t days = cumulative[month - 1];
+	bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+	if (leap && month > 2)
+		days++;
+	return days;
+}
+
+static int64_t daysFromYear1(int64_t year)
+{
+	int64_t y = year - 1;
+	// floor division, so the years before 1 count backwards
+	auto floorDiv = [](int64_t a, int64_t b) { int64_t q = a / b; return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q; };
+	return y * 365 + floorDiv(y, 4) - floorDiv(y, 100) + floorDiv(y, 400);
+}
+
+// days from 1 January of year 1 to 1 January 1904, the start of the Mac epoch
+static int64_t daysToEpoch() { return daysFromYear1(1904); }
+
+void DateToSeconds(const DateTimeRec* d, unsigned long* secs)
+{
+	// A month beyond December carries into the following years and the days, hours, minutes and seconds
+	// beyond their range carry into the next unit, as plain arithmetic: a day of 32 is a day of the next month.
+	int64_t month0 = (int64_t) d->month - 1;
+	int64_t year = d->year + (month0 >= 0 ? month0 / 12 : -((11 - month0) / 12));
+	int month = (int) (month0 - (year - d->year) * 12) + 1;
+	int64_t days = daysFromYear1(year) + daysBeforeMonth(year, month) - daysToEpoch() + ((int64_t) d->day - 1);
+	int64_t total = days * 86400 + (int64_t) d->hour * 3600 + (int64_t) d->minute * 60 + d->second;
+	*secs = (unsigned long) (uint32_t) total;
+}
+
+void SecondsToDate(unsigned long secs, DateTimeRec* d)
+{
+	uint32_t total = (uint32_t) secs;
+	int64_t days = total / 86400;
+	uint32_t rest = total % 86400;
+	d->dayOfWeek = (short) ((days + 5) % 7 + 1);
+	d->hour = (short) (rest / 3600);
+	d->minute = (short) (rest % 3600 / 60);
+	d->second = (short) (rest % 60);
+
+	// find the year, then the month: the days are well inside the 400-year cycle arithmetic
+	int64_t year = 1904 + days / 366;
+	while (daysFromYear1(year + 1) - daysToEpoch() <= days)
+		year++;
+	int64_t dayOfYear = days - (daysFromYear1(year) - daysToEpoch());
+	int month = 12;
+	while (month > 1 && daysBeforeMonth(year, month) > dayOfYear)
+		month--;
+	d->year = (short) year;
+	d->month = (short) month;
+	d->day = (short) (dayOfYear - daysBeforeMonth(year, month) + 1);
+}
+
+// QUIRK: ReadDateTime and GetTime give the local time, like GetDateTime: the seconds since 1904 with the time
+// zone offset included. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): with the
+// zone changed by TZ, ReadDateTime equals GetDateTime and the local time, and GetTime is its broken-down form.
+// Test: tests/src/carboncore_date_seconds.c (carboncore_date_quirk_read_date_time_is_local)
+OSErr ReadDateTime(unsigned long* time)
+{
+	GetDateTime(time);
+	return noErr;
+}
+
+void GetTime(DateTimeRec* d)
+{
+	unsigned long secs;
+	GetDateTime(&secs);
+	SecondsToDate(secs, d);
+}
+#endif
+
+#if !__LP64__
 // The UTC calls of the 32-bit interfaces. A UTCDateTime is the seconds since 1 January 1904 (high and low
 // part) and a fraction of a second in 1/65536; the local time is UTC plus the zone's offset at that moment.
 static uint64_t utcToSeconds(const UTCDateTime* t)

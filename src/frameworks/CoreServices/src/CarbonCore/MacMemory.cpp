@@ -789,3 +789,43 @@ OSErr PtrAndHand(const void* ptr1, Handle hand2, long size)
 	memcpy(*hand2 + origSize, ptr1, size);
 	return setMemErr(noErr);
 }
+
+#ifndef __LP64__
+// The virtual memory manager calls of Mac OS 9, which Mac OS X never supported: they report success for any
+// address and count (the Mac OS X headers define them as no-ops for code built with the Memory Manager clean option).
+OSErr HoldMemory(void* address, unsigned long count)
+{
+	(void) address; (void) count;
+	return noErr;
+}
+
+OSErr UnholdMemory(void* address, unsigned long count)
+{
+	(void) address; (void) count;
+	return noErr;
+}
+
+OSErr MakeMemoryResident(void* address, unsigned long count)
+{
+	(void) address; (void) count;
+	return noErr;
+}
+
+OSErr ReleaseMemoryData(void* address, unsigned long count)
+{
+	(void) address; (void) count;
+	return noErr;
+}
+
+OSErr MakeMemoryNonResident(void* address, unsigned long count)
+{
+	(void) address; (void) count;
+	return noErr;
+}
+
+OSErr FlushMemory(void* address, unsigned long count)
+{
+	(void) address; (void) count;
+	return noErr;
+}
+#endif
