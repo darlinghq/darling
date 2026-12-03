@@ -136,6 +136,15 @@ void start_c(u32* sp)
 	const struct sockaddr_un_prefix { u16 family; char path[20]; }* sa = ec->dserver_socket_address();
 	check(sa != 0 && sa->family == 1 && same(sa->path, "/guest-test-socket"), "elf_calls dserver_socket_address: a guest copy of the host's address");
 	check(ec->dserver_per_thread_socket() == 41, "elf_calls dserver_per_thread_socket");
+	int child = ec->native_fork();
+	if (child == 0) {
+		ec->postfork_child();
+		ec->exit(17);
+	}
+	int wst = 0;
+	long reaped = sys3(7 /* waitpid */, child, (long)&wst, 0);
+	check(child > 0 && reaped == child && (wst & 0x7f) == 0 && ((wst >> 8) & 0xff) == 17,
+		"elf_calls native_fork + postfork_child + waitpid");
 	check(ec->dlopen("libx.so") == 0, "an elf_calls entry that is not implemented returns NULL, as dlopen does when it fails (and is named on stderr)");
 
 	out(g_failed ? "FAILED\n" : "all steps ok\n");

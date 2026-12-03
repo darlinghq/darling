@@ -81,6 +81,9 @@ static const void* stub_socket_address(void) { return &g_stub_socket; }
 static int stub_per_thread_socket(void) { return 41; }
 static int stub_get_errno(void) { return errno; }
 static void stub_exit(int status) { _exit(status); }
+static int stub_native_fork(void) { pid_t p = fork(); return p < 0 ? -errno : (int)p; }
+static int g_stub_postfork_called;
+static void stub_postfork_child(void) { g_stub_postfork_called++; }
 
 void elfcalls_make(struct elf_calls* calls)
 {
@@ -90,6 +93,8 @@ void elfcalls_make(struct elf_calls* calls)
 	calls->get_errno = stub_get_errno;
 	calls->dserver_socket_address = stub_socket_address;
 	calls->dserver_per_thread_socket = stub_per_thread_socket;
+	calls->native_fork = stub_native_fork;
+	calls->postfork_child = stub_postfork_child;
 }
 
 #endif
