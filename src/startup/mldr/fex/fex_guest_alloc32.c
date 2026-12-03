@@ -4,6 +4,7 @@
 
 #include "fex_guest_alloc32.h"
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -16,6 +17,8 @@
 #define GUEST_MAP_32BIT 0x40
 #define GUEST_PAGE      4096ULL
 
+// On a host with 16 KiB pages the kernel answers EINVAL to a 4 KiB-aligned fixed mapping; FEXCore refuses such hosts
+// too, so an i386 guest needs a 4 KiB-page kernel (a muvm guest).
 static uint64_t unit(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
@@ -31,6 +34,7 @@ void fex_guest32_init(struct fex_guest_space32* space, uint64_t window_lo, uint6
 {
 	memset(space, 0, sizeof(*space));
 	pthread_mutex_init(&space->lock, NULL);
+	space->maps_path = "/proc/self/maps";
 	space->window_lo = window_lo;
 	space->window_hi = window_hi;
 }
@@ -41,6 +45,7 @@ static pthread_once_t g_default_once = PTHREAD_ONCE_INIT;
 static void init_default_space(void)
 {
 	fex_guest32_init(&g_default_space, FEX_GUEST32_WINDOW_LO, FEX_GUEST32_WINDOW_HI);
+	fex_guest32_report_host_mappings(&g_default_space);
 }
 
 struct fex_guest_space32* fex_guest32_default(void)
@@ -122,6 +127,82 @@ static void range_remove(struct fex_guest_space32* space, uint64_t start, uint64
 	}
 }
 
+// Whether [start, end) lies in one range of ours (the ranges are merged, so no gap hides between two).
+static int range_covered(const struct fex_guest_space32* space, uint64_t start, uint64_t end)
+{
+	for (size_t i = 0; i < space->count; i++) {
+		if (space->ranges[i].start <= start && space->ranges[i].end >= end)
+			return 1;
+	}
+	return 0;
+}
+
+// The number of host mappings (as the maps file lists them) that intersect [start, end) where the range is not ours,
+// or -1 when the maps file cannot be read (the caller must not take that for "none"). With `print` each is named
+// on stderr: the guest never gets those addresses.
+static int host_mappings_in(const struct fex_guest_space32* space, uint64_t start, uint64_t end, int print)
+{
+	FILE* maps = fopen(space->maps_path, "re");
+	if (!maps)
+		return -1;
+	int count = 0;
+	char line[512];
+	while (fgets(line, sizeof(line), maps)) {
+		unsigned long long lo, hi;
+		if (sscanf(line, "%llx-%llx", &lo, &hi) != 2 || lo >= end || hi <= start)
+			continue;
+		const uint64_t from = lo > start ? lo : start, to = hi < end ? hi : end;
+		if (range_covered(space, from, to))
+			continue;
+		count++;
+		if (print)
+			dprintf(2, "[mldr/fex32] host mapping below 4 GiB, never given to the guest: %s", line);
+	}
+	fclose(maps);
+	return count;
+}
+
+int fex_guest32_report_host_mappings(struct fex_guest_space32* space)
+{
+	pthread_mutex_lock(&space->lock);
+	int count = host_mappings_in(space, 0, FEX_GUEST32_TOP, 1);
+	pthread_mutex_unlock(&space->lock);
+	return count;
+}
+
+// A request that would replace, unmap or change a mapping the guest does not own is refused with `error`.
+static long refuse_host_range(const struct fex_guest_space32* space, const char* call, uint64_t start, uint64_t end,
+	long error)
+{
+	if (range_covered(space, start, end))
+		return 0;
+	const int hits = host_mappings_in(space, start, end, 0);
+	if (hits == 0)
+		return 0;
+	if (hits < 0) { // fail closed, and say so once
+		static int logged;
+		if (!logged) {
+			logged = 1;
+			dprintf(2, "[mldr/fex32] the host's mappings cannot be read (%s): guest requests outside its own memory are refused\n",
+				space->maps_path);
+		}
+		return error;
+	}
+	dprintf(2, "[mldr/fex32] guest %s of 0x%llx-0x%llx refused: it covers a host mapping\n", call,
+		(unsigned long long)start, (unsigned long long)end);
+	return error;
+}
+
+long fex_guest32_check_range(struct fex_guest_space32* space, uint32_t addr, uint32_t len)
+{
+	if ((uint64_t)addr + len > FEX_GUEST32_TOP)
+		return -ENOMEM;
+	pthread_mutex_lock(&space->lock);
+	long ret = refuse_host_range(space, "mprotect", addr, (uint64_t)addr + len, -ENOMEM);
+	pthread_mutex_unlock(&space->lock);
+	return ret;
+}
+
 // The start of the highest gap of `size` bytes that lies in the window below `ceiling`, or 0.
 static uint64_t find_gap(const struct fex_guest_space32* space, uint64_t size, uint64_t ceiling)
 {
@@ -171,7 +252,10 @@ long fex_guest32_mmap(struct fex_guest_space32* space, uint32_t addr, uint32_t l
 		if ((uint64_t)addr + size > FEX_GUEST32_TOP) {
 			ret = -ENOMEM;
 		} else {
-			ret = map_at(addr, size, prot, flags, fd, offset);
+			// MAP_FIXED replaces what is there; MAP_FIXED_NOREPLACE cannot, the kernel refuses it.
+			ret = (flags & MAP_FIXED_NOREPLACE) ? 0 : refuse_host_range(space, "mmap", addr, addr + size, -ENOMEM);
+			if (ret == 0)
+				ret = map_at(addr, size, prot, flags, fd, offset);
 			if (ret == 0)
 				ret = range_add(space, addr, addr + size) ?: (long)addr;
 		}
@@ -196,12 +280,13 @@ long fex_guest32_mmap(struct fex_guest_space32* space, uint32_t addr, uint32_t l
 			ret = range_add(space, at, at + size) ?: (long)at;
 			break;
 		}
+		if (hinted) {
+			hinted = 0; // Linux ignores a hint it cannot use (taken, below mmap_min_addr, ...) and places elsewhere
+			continue;
+		}
 		if (ret != -EEXIST)
 			break;
-		if (hinted)
-			hinted = 0;
-		else
-			ceiling = at;
+		ceiling = at;
 	}
 	pthread_mutex_unlock(&space->lock);
 	return ret;
@@ -215,7 +300,9 @@ long fex_guest32_munmap(struct fex_guest_space32* space, uint32_t addr, uint32_t
 	if ((uint64_t)addr + size > FEX_GUEST32_TOP)
 		return -EINVAL;
 	pthread_mutex_lock(&space->lock);
-	long ret = munmap((void*)(uintptr_t)addr, size) == 0 ? 0 : -errno;
+	long ret = refuse_host_range(space, "munmap", addr, (uint64_t)addr + size, -EINVAL);
+	if (ret == 0)
+		ret = munmap((void*)(uintptr_t)addr, size) == 0 ? 0 : -errno;
 	if (ret == 0)
 		range_remove(space, addr, (uint64_t)addr + size);
 	pthread_mutex_unlock(&space->lock);
@@ -235,14 +322,20 @@ long fex_guest32_mremap(struct fex_guest_space32* space, uint32_t old_addr, uint
 
 	pthread_mutex_lock(&space->lock);
 	uint64_t at = old_addr;
-	long ret = 0;
+	long ret = refuse_host_range(space, "mremap", old_addr, (uint64_t)old_addr + old_size, -EINVAL);
+	if (ret != 0) {
+		pthread_mutex_unlock(&space->lock);
+		return ret;
+	}
 	if (flags & MREMAP_FIXED) {
 		at = new_addr;
 		if ((new_addr & (GUEST_PAGE - 1)) || at + new_size > FEX_GUEST32_TOP)
 			ret = -EINVAL;
 		else
-			ret = mremap((void*)(uintptr_t)old_addr, old_size, new_size, MREMAP_MAYMOVE | MREMAP_FIXED,
-				(void*)(uintptr_t)at) == MAP_FAILED ? -errno : 0;
+			ret = refuse_host_range(space, "mremap", at, at + new_size, -EINVAL);
+		if (ret == 0 && mremap((void*)(uintptr_t)old_addr, old_size, new_size, MREMAP_MAYMOVE | MREMAP_FIXED,
+			    (void*)(uintptr_t)at) == MAP_FAILED)
+			ret = -errno;
 	} else if (mremap((void*)(uintptr_t)old_addr, old_size, new_size, 0) == MAP_FAILED) {
 		ret = -errno;
 		// No room to grow in place: move to a free gap, which has to be held first because MREMAP_FIXED
