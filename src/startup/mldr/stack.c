@@ -159,6 +159,13 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 		// the strings go right below the stack top, and everything else below them
 		const size_t arg_size = strings_size(lr->argv, lr->argc);
 		const size_t env_size = strings_size(lr->envp, lr->envc);
+		// they must leave most of the stack to the program (and must not run below the mapping)
+		if (arg_size + env_size > lr->stack_map_size / 4)
+		{
+			fprintf(stderr, "The argument and environment strings (%zu bytes) do not fit the main stack (%lu bytes)\n",
+				arg_size + env_size, lr->stack_map_size);
+			exit(1);
+		}
 		const unsigned long new_top = (lr->stack_top - arg_size - env_size) & ~15UL;
 		char* const dst = (char*) new_top;
 		const size_t used = relocate_strings_to_guest(lr->argv, lr->argc, dst);
@@ -353,6 +360,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #undef FUNCTION_NAME
 #undef user_long_t
 
+#undef POINTER_FORMAT
 #undef MLDR_ARM64_APPLEP
 #undef MLDR_TSD_SLOT_KEY
 #undef MLDR_ELFCALLS_SIZE_KEY

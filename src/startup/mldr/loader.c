@@ -54,6 +54,73 @@ static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int
 #include "fex/fex_guest_alloc32.h"
 #define LOADER_MMAP(...) fex_guest32_host_mmap(__VA_ARGS__)
 #define LOADER_MUNMAP(...) fex_guest32_host_munmap(__VA_ARGS__)
+
+#include <sys/stat.h>
+
+// Checks of an i386 image that the guest-memory pass makes before it maps anything, so that a malformed file fails with a
+// message instead of a fault in the loader: the load commands lie within the file, every command fits in the
+// commands' size, a segment command is complete, and no segment reaches past 4 GiB or past the end of the file.
+// Returns the size of the file from the start of the Mach-O slice.
+static uint64_t mldr_check_extent32(int fd, off_t slice_offset, uint32_t sizeofcmds)
+{
+	struct stat st;
+	if (fstat(fd, &st) != 0 || st.st_size < slice_offset ||
+	    (uint64_t)(st.st_size - slice_offset) < sizeof(struct mach_header) + (uint64_t)sizeofcmds)
+	{
+		fprintf(stderr, "The load commands of the Mach-O image run past the end of the file.\n");
+		exit(1);
+	}
+	return (uint64_t)(st.st_size - slice_offset);
+}
+
+static void mldr_check_commands32(const uint8_t* cmds, uint32_t ncmds, uint32_t sizeofcmds, uint64_t slice_size)
+{
+	uint64_t p = 0;
+	for (uint32_t i = 0; i < ncmds; i++)
+	{
+		const struct load_command* lc = (const struct load_command*)&cmds[p];
+		if (p + sizeof(*lc) > sizeofcmds || lc->cmdsize < sizeof(*lc) || (lc->cmdsize & 3) != 0 ||
+		    p + lc->cmdsize > sizeofcmds)
+		{
+			fprintf(stderr, "Load command %u of the Mach-O image is malformed.\n", i);
+			exit(1);
+		}
+		// the commands the loader reads fields of without a size check of its own
+		if ((lc->cmd == LC_LOAD_DYLINKER && lc->cmdsize < sizeof(struct dylinker_command)) ||
+		    (lc->cmd == LC_UUID && lc->cmdsize < sizeof(struct uuid_command)))
+		{
+			fprintf(stderr, "Load command %u of the Mach-O image is truncated.\n", i);
+			exit(1);
+		}
+		if (lc->cmd == LC_LOAD_DYLINKER && (((const struct dylinker_command*)lc)->name.offset < sizeof(struct dylinker_command) ||
+		    ((const struct dylinker_command*)lc)->name.offset > lc->cmdsize))
+		{
+			fprintf(stderr, "The dynamic linker name of the Mach-O image is not inside its command.\n");
+			exit(1);
+		}
+		if (lc->cmd == LC_SEGMENT)
+		{
+			const struct segment_command* seg = (const struct segment_command*)lc;
+			if (lc->cmdsize < sizeof(*seg))
+			{
+				fprintf(stderr, "Segment command %u of the Mach-O image is truncated.\n", i);
+				exit(1);
+			}
+			if ((uint64_t)seg->vmaddr + seg->vmsize > FEX_GUEST32_TOP)
+			{
+				fprintf(stderr, "Segment %.16s of the Mach-O image reaches past 4 GiB.\n", seg->segname);
+				exit(1);
+			}
+			if ((uint64_t)seg->fileoff + seg->filesize > slice_size)
+			{
+				fprintf(stderr, "The file part of segment %.16s of the Mach-O image is past the end of the file.\n",
+					seg->segname);
+				exit(1);
+			}
+		}
+		p += lc->cmdsize;
+	}
+}
 #else
 #define LOADER_MMAP(...) compatible_mmap(__VA_ARGS__)
 #define LOADER_MUNMAP(...) munmap(__VA_ARGS__)
@@ -381,6 +448,15 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		exit(1);
 	}
 #endif
+#if defined(GEN_32BIT) && defined(__aarch64__)
+	// the dynamic linker too: a 32-bit ARM one would otherwise be run as x86 code
+	if (header.cputype != CPU_TYPE_X86)
+	{
+		fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
+		exit(1);
+	}
+	const uint64_t slice_size = mldr_check_extent32(fd, fat_offset, header.sizeofcmds);
+#endif
 
 	if (header.filetype != (expect_dylinker ? MH_DYLINKER : MH_EXECUTE))
 	{
@@ -408,6 +484,9 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 	}
 
 	cmds = (void*)((char*)tmp_map_base + tmp_off_delta + sizeof(header));
+#if defined(GEN_32BIT) && defined(__aarch64__)
+	mldr_check_commands32(cmds, header.ncmds, header.sizeofcmds, slice_size);
+#endif
 
 	if ((header.filetype == MH_EXECUTE && header.flags & MH_PIE) || header.filetype == MH_DYLINKER)
 	{
@@ -783,7 +862,24 @@ no_slide:;
 					exit(1);
 				}
 #endif
-#ifdef GEN_32BIT
+#if defined(GEN_32BIT) && defined(__aarch64__)
+				// i386_THREAD_STATE (flavor 1): 16 registers, eip is the eleventh
+				{
+					const uint32_t* thread_command_data = (const uint32_t*)(lc + 1);
+					if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + 16 * sizeof(uint32_t))
+					{
+						fprintf(stderr, "Truncated i386 LC_UNIXTHREAD command\n");
+						exit(1);
+					}
+					if (thread_command_data[0] != 1 || thread_command_data[1] < 16 ||
+							thread_command_data[1] > (lc->cmdsize - sizeof(*lc) - 2 * sizeof(uint32_t)) / sizeof(uint32_t))
+					{
+						fprintf(stderr, "Invalid i386 LC_UNIXTHREAD state\n");
+						exit(1);
+					}
+					entryPoint = thread_command_data[2 + 10];
+				}
+#elif defined(GEN_32BIT)
 				entryPoint = ((uint32_t*) lc)[14];
 #endif
 				entryPoint += slide;
@@ -996,3 +1092,5 @@ no_slide:;
 #undef MACH_HEADER_STRUCT
 #undef SECTION_STRUCT
 #undef MAP_EXTRA
+#undef LOADER_MMAP
+#undef LOADER_MUNMAP

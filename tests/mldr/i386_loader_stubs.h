@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -43,11 +44,18 @@ static void setup_space(struct load_results* lr, bool is_64_bit)
 	fex_space32_setup(lr, PAGE_SIZE * 16);
 }
 
+// A dynamic linker named by the image is loaded by the same function, as mldr's load() does for an i386 image.
+void load32(int fd, bool expect_dylinker, struct load_results* lr);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr)
 {
-	(void) cpu; (void) expect_dylinker; (void) argv; (void) lr;
-	fprintf(stderr, "[fex_i386_macho_run] unexpected load of %s (the image names a dynamic linker)\n", path);
-	exit(2);
+	(void) cpu; (void) argv;
+	int fd = open(path, O_RDONLY);
+	if (fd < 0) {
+		fprintf(stderr, "Cannot open %s: %s\n", path, strerror(errno));
+		exit(1);
+	}
+	load32(fd, expect_dylinker, lr);
+	close(fd);
 }
 
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
