@@ -38,6 +38,10 @@ int fex_copy_to_guest(void* guest, const void* src, size_t len)
 	return 0;
 }
 
+void fex_elfcalls_fork_lock(void) {}
+void fex_elfcalls_fork_unlock(bool is_child) { (void)is_child; }
+void fex_signals_after_fork_child(void) {}
+
 static int failures;
 
 static void check(int ok, const char* what)

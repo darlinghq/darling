@@ -73,6 +73,10 @@ int fex_guest32_host_munmap(void* addr, size_t len);
 void fex_guest32_set_brk(struct fex_guest_space32* space, uint32_t start);
 uint32_t fex_guest32_brk(struct fex_guest_space32* space, uint32_t addr);
 
+// Serialises fork() against concurrent guest-space mutations; re-initialises the mutex in the child.
+void fex_guest32_fork_lock(void);
+void fex_guest32_fork_unlock(int is_child);
+
 #ifdef __cplusplus
 }
 #endif
