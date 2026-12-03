@@ -36,6 +36,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_UNAME 122
 #define NR_MPROTECT 125
 #define NR_NANOSLEEP 162
+#define NR_MREMAP 163
 #define NR_RT_SIGACTION 174
 #define NR_RT_SIGPROCMASK 175
 #define NR_RT_SIGPENDING 176
@@ -48,6 +49,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_GET_THREAD_AREA 244
 #define NR_CLOCK_GETTIME 265
 #define NR_TGKILL 270
+#define NR_PIPE2 331
 #define NR_MMAP2 192
 #define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
 
@@ -116,24 +118,28 @@ static void on_usr2(int sig)
 		g_usr2_hits++;
 }
 
-static volatile int g_jit_usr1_hits;
-static void on_jit_usr1(int sig, const struct i386_siginfo_prefix* info, struct i386_ucontext_prefix* uc)
-{
-	(void)info;
-	if (sig == SIGUSR1_I386 && uc) {
-		g_jit_usr1_hits++;
-		uc->gregs[11] = 0x22222222u; /* edit EAX only, leave EIP unchanged */
-	}
-}
-
+extern char spin_until_eax_edited_end[];
 __asm__(
 	".globl spin_until_eax_edited\n"
 	"spin_until_eax_edited:\n"
 	"\tcmpl $0x22222222, %eax\n"
 	"\tjne spin_until_eax_edited\n"
 	"\tret\n"
+	".globl spin_until_eax_edited_end\n"
+	"spin_until_eax_edited_end:\n"
 );
 extern void spin_until_eax_edited(void);
+
+static volatile int g_jit_usr1_hits;
+static void on_jit_usr1(int sig, const struct i386_siginfo_prefix* info, struct i386_ucontext_prefix* uc)
+{
+	(void)info;
+	if (sig == SIGUSR1_I386 && uc &&
+	    uc->gregs[14] >= (u32)spin_until_eax_edited && uc->gregs[14] < (u32)spin_until_eax_edited_end) {
+		g_jit_usr1_hits++;
+		uc->gregs[11] = 0x22222222u; /* edit EAX only, leave EIP unchanged */
+	}
+}
 
 static void on_segv(int sig, const struct i386_siginfo_prefix* info, struct i386_ucontext_prefix* uc)
 {
@@ -373,6 +379,22 @@ void _start_c(u32* sp)
 		check(sys3(NR_MPROTECT, smc, 4096, 5 /* RX */) == 0 && call_stub() == 111, "W^X mprotect patch invalidates JIT and reaches target A");
 		sys3(NR_MUNMAP, smc, 4096, 0);
 	}
+	long smc2 = sys6(NR_MMAP2, 0, 4096, 7 /* PROT_READ|WRITE|EXEC */, 0x22, -1, 0);
+	if (!is_err(smc2)) {
+		u8* stub = (u8*)(u32)smc2;
+		patch_jmp32(stub, smc_target_a);
+		check(((int (*)(void))stub)() == 111, "SMC page executes before mremap");
+		long moved = sys6(NR_MREMAP, smc2, 4096, 8192, 1 /* MREMAP_MAYMOVE */, 0, 0);
+		check(!is_err(moved), "mremap moves/expands SMC-tracked RWX page");
+		if (!is_err(moved)) {
+			u8* mstub = (u8*)(u32)moved;
+			patch_jmp32(mstub, smc_target_b);
+			check(((int (*)(void))mstub)() == 222, "mremapped SMC page stays writable and invalidates stale JIT");
+			sys3(NR_MUNMAP, moved, 8192, 0);
+		} else {
+			sys3(NR_MUNMAP, smc2, 4096, 0);
+		}
+	}
 	long ro = sys6(NR_MMAP2, 0, 4096, 3 /* RW */, 0x22, -1, 0);
 	if (!is_err(ro)) {
 		*(u8*)(u32)ro = 0xc3; /* ret */
@@ -388,28 +410,42 @@ void _start_c(u32* sp)
 	struct i386_ksigaction sa_jit = { (u32)on_jit_usr1, SA_SIGINFO_I386 | SA_RESTORER_I386, (u32)guest_rt_restorer, 0, 0 };
 	check(sys6(NR_RT_SIGACTION, SIGUSR1_I386, (long)&sa_jit, 0, 8, 0, 0) == 0, "install SIGUSR1 handler for JIT EAX edit");
 	int pfd[2] = { -1, -1 };
-	check(sys3(NR_PIPE, pfd, 0, 0) == 0, "pipe before fork");
+	int done_pfd[2] = { -1, -1 };
+	check(sys3(NR_PIPE, pfd, 0, 0) == 0 && sys3(NR_PIPE2, done_pfd, 04000 /* O_NONBLOCK */, 0) == 0, "pipes before fork");
 	long child = sys3(NR_FORK, 0, 0, 0);
 	if (child == 0) {
-		i32 nap[2] = { 0, 15 * 1000 * 1000 };
-		sys3(NR_NANOSLEEP, nap, 0, 0);
+		sys3(NR_CLOSE, done_pfd[1], 0, 0);
+		long ppid = sys3(NR_GETPPID, 0, 0, 0);
+		i32 nap[2] = { 0, 5 * 1000 * 1000 };
+		for (int i = 0; i < 400; i++) {
+			u8 stop = 0;
+			if (sys3(NR_READ, done_pfd[0], &stop, 1) >= 0)
+				break;
+			sys3(NR_KILL, ppid, SIGUSR1_I386, 0);
+			sys3(NR_NANOSLEEP, nap, 0, 0);
+		}
 		u8 msg = 0x5a;
 		sys3(NR_WRITE, pfd[1], &msg, 1);
-		sys3(NR_KILL, sys3(NR_GETPPID, 0, 0, 0), SIGUSR1_I386, 0);
 		sys3(NR_EXIT_GROUP, 42, 0, 0);
 	}
 	check(child > 0, "fork returned child pid in parent");
-	u32 spin_eax = 0x11111111u;
-	__asm__ volatile("call spin_until_eax_edited" : "+a"(spin_eax) :: "cc", "memory");
-	check(spin_eax == 0x22222222u && g_jit_usr1_hits >= 1, "async SIGUSR1 edited EAX without changing EIP and broke JIT spin");
-	u8 got = 0;
-	i32 wst = 0;
-	u32 ru[18] = { 0 };
-	check(sys3(NR_READ, pfd[0], &got, 1) == 1 && got == 0x5a, "forked child wrote pipe byte");
-	sys3(NR_CLOSE, pfd[0], 0, 0);
-	sys3(NR_CLOSE, pfd[1], 0, 0);
-	long reaped = sys6(NR_WAIT4, child, (long)&wst, 0, (long)ru, 0, 0);
-	check(reaped == child && (wst & 0x7f) == 0 && ((wst >> 8) & 0xff) == 42, "wait4 reaped child with exit 42 and i386 rusage");
+	if (child > 0) {
+		sys3(NR_CLOSE, done_pfd[0], 0, 0);
+		u32 spin_eax = 0x11111111u;
+		__asm__ volatile("call spin_until_eax_edited" : "+a"(spin_eax) :: "cc", "memory");
+		check(spin_eax == 0x22222222u && g_jit_usr1_hits >= 1, "async SIGUSR1 edited EAX without changing EIP and broke JIT spin");
+		struct i386_ksigaction sa_ign = { 1 /* SIG_IGN */, 0, 0, 0, 0 };
+		sys6(NR_RT_SIGACTION, SIGUSR1_I386, (long)&sa_ign, 0, 8, 0, 0);
+		sys3(NR_CLOSE, done_pfd[1], 0, 0);
+		u8 got = 0;
+		i32 wst = 0;
+		u32 ru[18] = { 0 };
+		check(sys3(NR_READ, pfd[0], &got, 1) == 1 && got == 0x5a, "forked child wrote pipe byte");
+		sys3(NR_CLOSE, pfd[0], 0, 0);
+		sys3(NR_CLOSE, pfd[1], 0, 0);
+		long reaped = sys6(NR_WAIT4, child, (long)&wst, 0, (long)ru, 0, 0);
+		check(reaped == child && (wst & 0x7f) == 0 && ((wst >> 8) & 0xff) == 42, "wait4 reaped child with exit 42 and i386 rusage");
+	}
 
 	long child2 = sys3(NR_FORK, 0, 0, 0);
 	if (child2 == 0) {
@@ -423,9 +459,13 @@ void _start_c(u32* sp)
 		sys3(NR_EXECVE, p2, argv32, envp32);
 		sys3(NR_EXIT_GROUP, 99, 0, 0);
 	}
-	wst = 0;
-	reaped = sys3(NR_WAITPID, child2, &wst, 0);
-	check(reaped == child2 && (wst & 0x7f) == 0 && ((wst >> 8) & 0xff) == 0, "fork + execve(/bin/true) + waitpid exited 0");
+	if (child2 > 0) {
+		i32 wst2 = 0;
+		long reaped2 = sys3(NR_WAITPID, child2, &wst2, 0);
+		check(reaped2 == child2 && (wst2 & 0x7f) == 0 && ((wst2 >> 8) & 0xff) == 0, "fork + execve(/bin/true) + waitpid exited 0");
+	} else {
+		check(0, "second fork returned child pid in parent");
+	}
 
 	/* A call the shim does not translate: it must say so, loudly, and return ENOSYS. */
 	long r = sys6(NR_FUTEX, 0, 0, 0, 0, 0, 0);
