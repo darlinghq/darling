@@ -164,6 +164,12 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	target_link_options(mldr_fexcore_paths_test PRIVATE -pthread)
 	target_link_libraries(mldr_fexcore_paths_test PRIVATE -ldl)
 	add_test(NAME mldr_fexcore_paths COMMAND mldr_fexcore_paths_test)
+
+	add_executable(mldr_fex_guest_alloc32_test ${CMAKE_SOURCE_DIR}/tests/mldr/guest_alloc32.c fex/fex_guest_alloc32.c)
+	target_include_directories(mldr_fex_guest_alloc32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)
+	target_link_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)
+	add_test(NAME mldr_fex_guest_alloc32 COMMAND mldr_fex_guest_alloc32_test)
 endif()
 
 # x86_64 emulation on aarch64 hosts. FEXCore is not vendored: the build needs a FEX
