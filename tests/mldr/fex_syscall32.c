@@ -97,7 +97,7 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	10, 12, 33, 38, 39, 40, 85, 195, 196, 197, 300,
 	13, 78, 162, 265, 266, 267,
-	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 308, 309, 319, 329, 330, 331,
+	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 91, 125, 163, 192,
 	54, 102, 122,
 	55, 221,
@@ -1359,6 +1359,55 @@ static void test_mux(void)
 	close(p[1]);
 }
 
+static void test_kqueue_fds(void)
+{
+	long efd = SYS(323, 3, 0, 0, 0, 0, 0);
+	uint64_t* cnt = (uint64_t*)gbuf(8);
+	check(efd >= 0 && SYS(3, efd, guest(cnt), 8, 0, 0, 0) == 8 && *cnt == 3, "eventfd initial count reads as uint64");
+	close((int)efd);
+	long efd2 = SYS(328, 0, 02000000 | 04000 /* EFD_CLOEXEC | EFD_NONBLOCK */, 0, 0, 0, 0);
+	check(efd2 >= 0 && (fcntl((int)efd2, F_GETFD) & FD_CLOEXEC) && SYS(3, efd2, guest(cnt), 8, 0, 0, 0) == -EAGAIN,
+		"eventfd2 sets CLOEXEC and NONBLOCK");
+	close((int)efd2);
+
+	long tfd = SYS(322, 1 /* CLOCK_MONOTONIC */, 02000000 /* TFD_CLOEXEC */, 0, 0, 0, 0);
+	int32_t* its = (int32_t*)gbuf(32);
+	its[0] = 2;
+	its[1] = 0;
+	its[2] = 0;
+	its[3] = 5 * 1000 * 1000;
+	check(tfd >= 0 && SYS(325, tfd, 0, guest(its), guest(its + 4), 0, 0) == 0, "timerfd_create and timerfd_settime");
+	check(SYS(326, tfd, guest(its + 4), 0, 0, 0, 0) == 0 && its[4] == 2, "timerfd_gettime returns 16-byte i386_itimerspec");
+	check(SYS(3, tfd, guest(cnt), 8, 0, 0, 0) == 8 && *cnt >= 1, "timerfd fires and yields uint64 expiration count");
+	check(SYS(325, tfd, 0, 0xfffffff4u, 0, 0, 0) == -EFAULT && SYS(326, tfd, 0xfffffff4u, 0, 0, 0) == -EFAULT,
+		"timerfd_settime/gettime reject buffers crossing 4 GiB");
+	close((int)tfd);
+
+	long ifd = SYS(291, 0, 0, 0, 0, 0, 0);
+	long ifd2 = SYS(332, 02000000 | 04000 /* IN_CLOEXEC | IN_NONBLOCK */, 0, 0, 0, 0, 0);
+	check(ifd >= 0 && ifd2 >= 0 && (fcntl((int)ifd2, F_GETFD) & FD_CLOEXEC), "inotify_init and inotify_init1");
+	close((int)ifd);
+	char fn[64];
+	snprintf(fn, sizeof(fn), "t32ino.%d", getpid());
+	close(open(fn, O_CREAT | O_WRONLY, 0644));
+	long wd = SYS(292, ifd2, gstr(fn), 0x200 /* IN_DELETE_SELF */ | 0x2 /* IN_MODIFY */, 0, 0, 0);
+	check(wd >= 0 && SYS(292, ifd2, 0xfffffff8u, 2, 0, 0, 0) == -EFAULT, "inotify_add_watch and 4 GiB path check");
+	unlink(fn);
+	uint8_t* iev = gbuf(64);
+	check(SYS(3, ifd2, guest(iev), 64, 0, 0, 0) >= 16 && (int32_t)field(iev, 0, 4) == wd, "inotify delivers watch event");
+	long rmrc = SYS(293, ifd2, wd, 0, 0, 0, 0);
+	check(rmrc == 0 || rmrc == -EINVAL, "inotify_rm_watch");
+	close((int)ifd2);
+
+	uint64_t* smask = (uint64_t*)gbuf(8);
+	*smask = 1ULL << (SIGUSR2 - 1);
+	check(SYS(327, (uint32_t)-1, guest(smask), 4, 0, 0, 0) == -EINVAL, "signalfd4 rejects bad sizemask");
+	check(SYS(327, (uint32_t)-1, 0xfffffffcu, 8, 0, 0, 0) == -EFAULT, "signalfd4 rejects mask crossing 4 GiB");
+	long sfd = SYS(327, (uint32_t)-1, guest(smask), 8, 02000000 | 04000, 0, 0);
+	check(sfd >= 0 && (fcntl((int)sfd, F_GETFD) & FD_CLOEXEC), "signalfd4 creates nonblocking cloexec fd");
+	close((int)sfd);
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -1393,6 +1442,7 @@ int main(void)
 	test_process();
 	test_futex_and_dir();
 	test_mux();
+	test_kqueue_fds();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
