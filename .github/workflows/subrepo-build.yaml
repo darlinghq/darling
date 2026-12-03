@@ -152,4 +152,4 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        python3 tools/ci/subrepo_ci.py publish --assets out/assets --store-repo "${{ inputs.store-repo }}"
+        python3 tools/ci/subrepo_ci.py publish --assets out/assets --plan plan/plan.json --store-repo "${{ inputs.store-repo }}"

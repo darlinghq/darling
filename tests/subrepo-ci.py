@@ -291,6 +291,27 @@ class UnitPack(unittest.TestCase):
                              ["src/d/out.txt", "units/u.cmake"])
 
 
+class MakeRoom(unittest.TestCase):
+    def assets(self, n, plan=()):
+        return [{"id": i, "name": "p%d" % i if i not in plan else "keep%d" % i, "updated_at": "2026-12-%02d" % (i % 28 + 1)}
+                for i in range(n)]
+
+    def test_nothing_is_deleted_while_there_is_room(self):
+        self.assertEqual(ci.stale_assets(self.assets(500), set(), 100), [])
+
+    def test_the_oldest_stale_packs_go_and_the_packs_of_the_plan_stay(self):
+        assets = self.assets(1000, plan=set(range(0, 1000, 28)))  # the oldest ones (day 1) are all in the plan
+        keep = {x["name"] for x in assets if x["name"].startswith("keep")}
+        victims = ci.stale_assets(assets, keep, 50)
+        self.assertEqual(len(victims), 50 + ci.HEADROOM)
+        self.assertFalse({x["name"] for x in victims} & keep)
+        self.assertEqual(max(x["updated_at"] for x in victims), sorted(x["updated_at"] for x in assets if x["name"] not in keep)[len(victims) - 1])
+
+    def test_a_release_full_of_the_packs_of_the_plan_is_refused(self):
+        assets = self.assets(1000)
+        self.assertIsNone(ci.stale_assets(assets, {x["name"] for x in assets}, 10))
+
+
 class CheckPlan(unittest.TestCase):
     CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},
                      "u": {"arches": ["a"], "hard": ["t"], "paths": []}}}

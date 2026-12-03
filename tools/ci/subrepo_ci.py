@@ -207,18 +207,25 @@ def api_get(url, attempts=4):
         time.sleep(2 ** (attempt + 1))
 
 
-def release_assets(repo, tag):
-    """The names of the assets of a release (a few calls, whatever their number); None: the release is not there."""
+def release_listing(repo, tag):
+    """The assets of a release (a few calls, whatever their number), as the API gives them; None: the release is
+    not there."""
     release = api_get("https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag))
     if release is None:
         return None
-    names, page = set(), 1
+    assets, page = [], 1
     while True:
         batch = api_get("https://api.github.com/repos/%s/releases/%d/assets?per_page=100&page=%d" % (repo, release["id"], page)) or []
-        names |= {x["name"] for x in batch}
+        assets += batch
         if len(batch) < 100:
-            return names
+            return assets
         page += 1
+
+
+def release_assets(repo, tag):
+    """The names of the assets of a release; None: the release is not there."""
+    assets = release_listing(repo, tag)
+    return None if assets is None else {x["name"] for x in assets}
 
 
 def layer_of(cfg, unit, memo=None):
@@ -867,6 +874,35 @@ def retry_gh(args, attempts=6, what=""):
     return r
 
 
+MAX_ASSETS = 1000  # what GitHub allows a release
+HEADROOM = 300  # the jobs of a group publish to one release at the same time and delete the same oldest packs: room for all
+
+
+def stale_assets(assets, keep, need):
+    """The assets to delete so that `need` more fit in a release, and a headroom besides: the oldest ones that the plan
+    of this run does not name (the packs of earlier keys). None when the stale ones are too few for `need`."""
+    free = MAX_ASSETS - len(assets)
+    if free >= need + HEADROOM:
+        return []
+    stale = sorted((x for x in assets if x["name"] not in keep), key=lambda x: x["updated_at"])
+    if free + len(stale) < need:
+        return None
+    return stale[:need + HEADROOM - free]
+
+
+def make_room(repo, tag, need, keep):
+    assets = release_listing(repo, tag) or []
+    victims = stale_assets(assets, keep, need)
+    if victims is None:
+        sys.exit("%s holds %d assets, too many of them the packs of this plan, for %d more" % (tag, len(assets), need))
+    for x in victims:
+        r = retry_gh(["api", "-X", "DELETE", "repos/%s/releases/assets/%d" % (repo, x["id"])], what="delete " + x["name"])
+        if r.returncode != 0 and "Not Found" not in r.stderr:  # another job of the group deleted it first
+            sys.exit("could not delete %s from %s: %s" % (x["name"], tag, r.stderr))
+    if victims:
+        print("%s: %d packs of earlier keys deleted to make room" % (tag, len(victims)))
+
+
 def cmd_publish(a):
     """Upload the packs under a.assets/<unit>/, one release per group and slice: one call to find or make it, one to
     upload what goes to it."""
@@ -883,6 +919,8 @@ def cmd_publish(a):
                          what="create " + tag)
             if r.returncode != 0 and gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
                 sys.exit("could not create the release %s: %s" % (tag, r.stderr))
+        keep = {e["base"] + ".tar.zst" for e in json.load(open(a.plan))["entries"]}
+        make_room(a.store_repo, tag, len(files), keep)
         for i in range(0, len(files), 25):
             r = retry_gh(["release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25]], what="upload to " + tag)
             if r.returncode != 0:
@@ -1029,6 +1067,7 @@ def main():
     s.set_defaults(fn=cmd_build)
     s = sub.add_parser("publish")
     s.add_argument("--assets", required=True)
+    s.add_argument("--plan", required=True, help="plan.json: its packs are never deleted to make room")
     s.add_argument("--store-repo", required=True)
     s.set_defaults(fn=cmd_publish)
     s = sub.add_parser("fetch")
