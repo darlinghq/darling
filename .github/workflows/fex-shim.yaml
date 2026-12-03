@@ -21,6 +21,12 @@ on:
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'THIRD-PARTY-NOTICES.md'
     - 'tests/mldr/run-fex-unit-tests.sh'
+    - 'tests/mldr/run-fex-guest-tests.sh'
+    - 'tests/mldr/build-fex-i386-run.sh'
+    - 'tests/mldr/fex_i386_run.c'
+    - 'tests/mldr/fex_i386_guest.c'
+    - 'tests/mldr/fex_x86_64_run.c'
+    - 'tests/mldr/fex_x86_64_guest.c'
     - '.github/workflows/fex-shim.yaml'
   push:
     branches: [master]
@@ -34,6 +40,12 @@ on:
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'THIRD-PARTY-NOTICES.md'
     - 'tests/mldr/run-fex-unit-tests.sh'
+    - 'tests/mldr/run-fex-guest-tests.sh'
+    - 'tests/mldr/build-fex-i386-run.sh'
+    - 'tests/mldr/fex_i386_run.c'
+    - 'tests/mldr/fex_i386_guest.c'
+    - 'tests/mldr/fex_x86_64_run.c'
+    - 'tests/mldr/fex_x86_64_guest.c'
     - '.github/workflows/fex-shim.yaml'
   workflow_dispatch:
 
