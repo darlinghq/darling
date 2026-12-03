@@ -441,17 +441,22 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 	uint8_t header[MLDR_FAT_MAX_HEADER];
 	struct mldr_fat_slice slice;
 	struct stat st;
-	uint32_t native, fallback;
+	uint32_t native;
+	const uint32_t* fallbacks = NULL;
+	size_t nfallbacks = 0;
 
 #if defined(__x86_64__)
+	static const uint32_t x86_fallbacks[] = { CPU_TYPE_X86 };
 	native = CPU_TYPE_X86_64;
-	fallback = CPU_TYPE_X86;
+	fallbacks = x86_fallbacks;
+	nfallbacks = 1;
 #elif defined(__i386__)
 	native = CPU_TYPE_X86;
-	fallback = 0;
 #elif defined(__aarch64__)
+	static const uint32_t arm64_fallbacks[] = { CPU_TYPE_X86_64, CPU_TYPE_X86 };
 	native = CPU_TYPE_ARM64;
-	fallback = CPU_TYPE_X86_64;
+	fallbacks = arm64_fallbacks;
+	nfallbacks = 2;
 #else
 	#error Unsupported CPU architecture
 #endif
@@ -469,8 +474,8 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 		exit(1);
 	}
 
-	switch (mldr_fat_select(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, (uint32_t) forced_arch,
-			native, fallback, &slice))
+	switch (mldr_fat_select_chain(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, (uint32_t) forced_arch,
+			native, fallbacks, nfallbacks, &slice))
 	{
 		case MLDR_FAT_OK:
 			break;
