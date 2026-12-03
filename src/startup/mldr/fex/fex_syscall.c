@@ -4,6 +4,7 @@
 
 #include "fex_bridge.h"
 #include "fex_host_abi.h"
+#include "fex_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -1066,6 +1067,16 @@ static long open_flags_host_to_x86(long flags)
 	if (flags & ARM64_O_NOFOLLOW)
 		out |= X86_O_NOFOLLOW;
 	return out;
+}
+
+long fex_guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6)
+{
+	return guest_host_syscall(nr, a1, a2, a3, a4, a5, a6);
+}
+
+long fex_open_flags_x86_to_host(long flags)
+{
+	return open_flags_x86_to_host(flags);
 }
 
 static long dispatch_syscall(struct fex_x86_64_state* state)

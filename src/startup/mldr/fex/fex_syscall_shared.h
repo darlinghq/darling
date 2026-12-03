@@ -1,0 +1,15 @@
+#ifndef _MLDR_FEX_SYSCALL_SHARED_H_
+#define _MLDR_FEX_SYSCALL_SHARED_H_
+
+#include <stdint.h>
+
+// What the x86_64 dispatcher (fex_syscall.c) shares with the i386 one (fex_syscall32.c).
+
+// The host syscall `nr` (an aarch64 number) for a syscall the guest itself made: its kernel entry is the one host
+// signal handlers recognise as the entry of a guest syscall, so use it for calls that can block. Returns the
+// result or -errno.
+long fex_guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6);
+// The O_* values of the x86 ABIs (i386 and x86_64 agree) and of the aarch64 host differ in four flags.
+long fex_open_flags_x86_to_host(long flags);
+
+#endif // _MLDR_FEX_SYSCALL_SHARED_H_

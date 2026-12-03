@@ -129,6 +129,23 @@ else
 	failed+=(mldr_fexcore_run32_test)
 fi
 
+# the i386 syscall dispatcher against the host kernel, on guest memory below 4 GiB (reuses the objects built above)
+covered_ctest+=(mldr_fex_syscall32)
+mkdir -p "$out/syscall32_obj"
+syscall32_objs=()
+syscall32_ok=$fexcore_paths_ok
+for src in "$root/tests/mldr/fex_syscall32.c" "$fex_dir/fex_syscall32.c" "$fex_dir/fex_abi32.c" "$fex_dir/fex_guest_alloc32.c"; do
+	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
+	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }
+	syscall32_objs+=("$obj")
+done
+if [ $syscall32_ok = 1 ]; then
+	run_test mldr_fex_syscall32_test "$cxx" -pthread "${syscall32_objs[@]}" "${fexcore_paths_objs[@]:1}" -ldl
+else
+	echo "FAIL mldr_fex_syscall32_test (build)"
+	failed+=(mldr_fex_syscall32_test)
+fi
+
 # the x86_64 signal frame layout of the FEXCore shim: needs FEX's source tree (headers only)
 if [ -n "${FEXCORE_SOURCE_DIR:-}" ]; then
 	run_test mldr_fex_sigframe_layout_test "$cxx" -std=gnu++20 -g -O2 "-I$root/src/startup/mldr" \
