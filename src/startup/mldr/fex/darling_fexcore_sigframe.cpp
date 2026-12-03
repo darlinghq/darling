@@ -246,7 +246,7 @@ uint64_t setup_ia32_frame(FEXCore::Context::Context* ctx, FEXCore::Core::Interna
   }
   gregs[X86::FEX_REG_ERR] = err_code;
   fill_ia32_siginfo(req.info, &rt->info, sig, si_code, err_code, fault_to_top, fault_addr, original_eip);
-  if (sig == SIGSEGV) {
+  if (sig == SIGSEGV && si_code > SI_USER && si_code < SI_KERNEL) {
     uc.uc_mcontext.cr2 = rt->info._sifields._sigfault.addr;
   }
 

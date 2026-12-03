@@ -431,7 +431,19 @@ void fex_invalidate_code_range(uint64_t start, uint64_t length)
 {
 	fex_invalidate_code_fn_t fn = __atomic_load_n(&g_invalidate_code, __ATOMIC_ACQUIRE);
 	if (fn && length != 0)
-		fn(start, length);
+		fn(start, length, false);
+}
+
+void fex_prepare_mremap_code_range(uint64_t start, uint64_t length)
+{
+	fex_invalidate_code_fn_t fn = __atomic_load_n(&g_invalidate_code, __ATOMIC_ACQUIRE);
+	if (fn && length != 0)
+		fn(start, length, true);
+}
+
+bool fex_guest_signals_has_hooks(void)
+{
+	return g_signal_deliver != NULL;
 }
 // Default i386 rt_sigreturn stub below 4 GiB, substituted only at delivery when SA_RESTORER is unset.
 static uint32_t g_default_restorer32;
@@ -1534,15 +1546,23 @@ static long dispatch_syscall(struct fex_x86_64_state* state)
 		default: {
 			int arm64_nr = map_x86_64_nr_to_arm64(nr);
 			if (arm64_nr >= 0) {
+				long old_brk = (nr == 12 && a1) ? raw_host_syscall(arm64_nr, 0, 0, 0, 0, 0, 0) : 0;
+				if (nr == 25) // mremap: restore original PROT_WRITE on SMC-tracked pages before moving
+					fex_prepare_mremap_code_range((uint64_t)a1, (uint64_t)a2);
 				ret = guest_host_syscall(arm64_nr, a1, a2, a3, a4, a5, a6);
 				if (ret >= 0) {
 					if (nr == 10 || nr == 11) // mprotect, munmap
 						fex_invalidate_code_range((uint64_t)a1, (uint64_t)a2);
 					else if (nr == 9 && ((a4 & MAP_FIXED) || (a3 & PROT_EXEC))) // mmap
 						fex_invalidate_code_range((uint64_t)ret, (uint64_t)a2);
-					else if (nr == 25) { // mremap
-						fex_invalidate_code_range((uint64_t)a1, (uint64_t)a2);
+					else if (nr == 25) // mremap
 						fex_invalidate_code_range((uint64_t)ret, (uint64_t)a3);
+					else if (nr == 12 && a1 && old_brk > ret) { // brk shrink: invalidate only unmapped whole pages
+						const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+						const uint64_t new_end = ((uint64_t)ret + page - 1) & ~(page - 1);
+						const uint64_t old_end = ((uint64_t)old_brk + page - 1) & ~(page - 1);
+						if (old_end > new_end)
+							fex_invalidate_code_range(new_end, old_end - new_end);
 					}
 				}
 			} else {

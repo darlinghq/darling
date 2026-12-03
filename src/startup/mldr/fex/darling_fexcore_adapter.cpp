@@ -350,6 +350,29 @@ static bool parse_hex(const char*& p, uint64_t* out) {
   return any;
 }
 
+static bool parse_maps_line(const char* line, uint64_t page, int* result) {
+  const char* p = line;
+  uint64_t lo = 0, hi = 0;
+  if (!parse_hex(p, &lo) || *p != '-' || !parse_hex(++p, &hi) || *p != ' ') {
+    return false;
+  }
+  if (lo > page) {
+    return true;
+  }
+  if (page >= lo && page < hi) {
+    ++p;
+    int prot = 0;
+    if (p[0] != '\0' && p[1] != '\0' && p[2] != '\0') {
+      if (p[0] == 'r') prot |= PROT_READ;
+      if (p[1] == 'w') prot |= PROT_WRITE;
+      if (p[2] == 'x') prot |= PROT_EXEC;
+    }
+    *result = prot;
+    return true;
+  }
+  return false;
+}
+
 // Reads /proc/self/maps without malloc (called inside CompileBlock's signal-deferred section) to find
 // the current PROT_* bits of `page`, or 0 if unmapped.
 static int query_page_prot(uint64_t page) {
@@ -361,40 +384,49 @@ static int query_page_prot(uint64_t page) {
   size_t have = 0;
   int result = 0;
   bool done = false;
+  bool skipping_line = false;
   while (!done) {
     ssize_t n = ::read(fd, buf + have, sizeof(buf) - 1 - have);
     if (n <= 0) {
       if (n < 0 && errno == EINTR) {
         continue;
       }
+      if (!skipping_line && have > 0) {
+        buf[have] = '\0';
+        parse_maps_line(buf, page, &result);
+      }
       break;
     }
     have += static_cast<size_t>(n);
     buf[have] = '\0';
     char* line = buf;
+    if (skipping_line) {
+      char* nl = static_cast<char*>(std::memchr(line, '\n', have));
+      if (!nl) {
+        have = 0;
+        continue;
+      }
+      line = nl + 1;
+      skipping_line = false;
+    }
     while (char* nl = static_cast<char*>(std::memchr(line, '\n', static_cast<size_t>(buf + have - line)))) {
       *nl = '\0';
-      const char* p = line;
-      uint64_t lo = 0, hi = 0;
-      if (parse_hex(p, &lo) && *p == '-' && parse_hex(++p, &hi) && *p == ' ') {
-        if (lo > page) {
-          done = true;
-          break;
-        }
-        if (page >= lo && page < hi) {
-          ++p;
-          if (p[0] == 'r') result |= PROT_READ;
-          if (p[1] == 'w') result |= PROT_WRITE;
-          if (p[2] == 'x') result |= PROT_EXEC;
-          done = true;
-          break;
-        }
+      if (parse_maps_line(line, page, &result)) {
+        done = true;
+        break;
       }
       line = nl + 1;
     }
+    if (done) {
+      break;
+    }
     size_t rem = static_cast<size_t>(buf + have - line);
     if (rem >= sizeof(buf) - 1) {
-      // Unusually long path tail on one line: discard until the next newline.
+      // A line longer than the buffer: address range and permissions fit in the prefix; skip the tail.
+      if (parse_maps_line(line, page, &result)) {
+        done = true;
+      }
+      skipping_line = true;
       have = 0;
     } else if (rem > 0) {
       std::memmove(buf, line, rem);
@@ -419,21 +451,21 @@ static void mark_executable_range_smc(uint64_t start, uint64_t length) {
                          ? (UINT64_MAX & ~(page_size - 1))
                          : ((start + clamped + page_size - 1) & ~(page_size - 1));
   for (uint64_t p = base; p < end; p += page_size) {
-    const int prot = query_page_prot(p);
-    if (!(prot & PROT_WRITE)) {
-      continue;
-    }
     std::unique_lock slk(g_smc_mutex);
     if (!fex_smc_table_lookup(&g_smc_table, p, nullptr)) {
-      if (!fex_smc_table_insert(&g_smc_table, p, prot)) {
-        if (!g_smc_full_logged) {
-          g_smc_full_logged = true;
-          std::fprintf(stderr, "[mldr/fex] warning: SMC write-protect table full (%u pages)\n", FEX_SMC_TABLE_CAP);
+      const int prot = query_page_prot(p);
+      if (prot & PROT_WRITE) {
+        if (!fex_smc_table_insert(&g_smc_table, p, prot)) {
+          if (!g_smc_full_logged) {
+            g_smc_full_logged = true;
+            static constexpr char msg[] = "[mldr/fex] warning: SMC write-protect table full\n";
+            (void)::write(STDERR_FILENO, msg, sizeof(msg) - 1);
+          }
+          break;
         }
-        break;
-      }
-      if (::mprotect(reinterpret_cast<void*>(p), page_size, prot & ~PROT_WRITE) != 0) {
-        fex_smc_table_erase(&g_smc_table, p, nullptr);
+        if (::mprotect(reinterpret_cast<void*>(p), page_size, prot & ~PROT_WRITE) != 0) {
+          fex_smc_table_erase(&g_smc_table, p, nullptr);
+        }
       }
     }
     if (p > UINT64_MAX - page_size) {
@@ -969,7 +1001,12 @@ bool handle_smc_segfault(FEXCore::Core::InternalThreadState* thread, uint64_t fa
 }
 } // namespace darling_fex
 
-extern "C" void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t length) {
+static void restore_smc_page_prot(uint64_t page, int orig_prot, void* ctx) {
+  const uint64_t page_size = *static_cast<const uint64_t*>(ctx);
+  (void)::mprotect(reinterpret_cast<void*>(page), page_size, orig_prot);
+}
+
+extern "C" void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t length, bool restore_prot) {
   if (!g_ctx || length == 0) {
     return;
   }
@@ -987,9 +1024,14 @@ extern "C" void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t l
   auto tlk = FEXCore::MaskSignalsAndLockMutex(g_threads_mutex, ~FEX_JIT_SIGNALS);
   std::unique_lock clk(g_ctx->GetCodeInvalidationMutex());
   std::unique_lock slk(g_smc_mutex);
-  fex_smc_table_erase_range(&g_smc_table, base, end, page_size);
   g_ctx->InvalidateCodeBuffersCodeRange(base, aligned_len);
   for (HostThreadEmulator* e = g_threads_head; e; e = e->next) {
     g_ctx->InvalidateThreadCachedCodeRange(e->thread, base, aligned_len);
+  }
+  if (restore_prot) {
+    uint64_t ps = page_size;
+    fex_smc_table_erase_range_cb(&g_smc_table, base, end, page_size, restore_smc_page_prot, &ps);
+  } else {
+    fex_smc_table_erase_range(&g_smc_table, base, end, page_size);
   }
 }
