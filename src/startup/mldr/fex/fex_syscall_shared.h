@@ -1,7 +1,9 @@
 #ifndef _MLDR_FEX_SYSCALL_SHARED_H_
 #define _MLDR_FEX_SYSCALL_SHARED_H_
 
+#include <stdbool.h>
 #include <stdint.h>
+#include "fex_bridge.h"
 
 // What the x86_64 dispatcher (fex_syscall.c) shares with the i386 one (fex_syscall32.c).
 
@@ -17,5 +19,17 @@ long fex_open_flags_host_to_x86(long flags);
 // The guest's blocked signal set, which both ABIs keep the same way (a 64-bit mask; the JIT's signals are never
 // really blocked on the host).
 long fex_guest_rt_sigprocmask(long how, uintptr_t new_set, uintptr_t old_set, long sigsetsize);
+// Shared guest signal table, alternate stack, rt_sigreturn, pending/suspend waits, and syscall-return delivery.
+long fex_guest_rt_sigaction_struct(int sig, const struct fex_guest_sigaction* new_act, struct fex_guest_sigaction* old_act);
+long fex_guest_sigaltstack_struct(const struct fex_guest_stack* new_ss, struct fex_guest_stack* old_ss, uint64_t guest_sp);
+long fex_guest_rt_sigreturn(uint8_t* frame_restored);
+long fex_guest_rt_sigpending(uintptr_t set, long sigsetsize);
+long fex_guest_rt_sigsuspend(uint64_t wait_mask);
+void fex_guest_set_default_restorer32(uint32_t restorer);
+void fex_guest_syscall_release_held(void);
+void fex_guest_syscall_reset(void);
+// Returns true when the syscall is done (delivering *out_req if non-null), false to restart with entry state.
+bool fex_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_restored,
+	const struct fex_signal_request** out_req);
 
 #endif // _MLDR_FEX_SYSCALL_SHARED_H_
