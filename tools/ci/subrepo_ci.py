@@ -293,7 +293,7 @@ def check_plan(cfg, entries, layers):
 def cmd_plan(a):
     cfg = load_units(a.units)
     env = env_id()
-    memo, entries, groups, listed = {}, [], {}, {}
+    memo, entries, groups, native_jobs, listed = {}, [], {}, [], {}
     for unit, u in cfg["units"].items():
         if u.get("pseudo"):
             continue
@@ -311,10 +311,15 @@ def cmd_plan(a):
                 hit = probe(asset_url(a.store_repo, tag, name))
             layer = layer_of(cfg, unit)
             entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "tag": tag, "hit": hit,
-                            "layer": layer, "mode": u.get("mode", "install")})
+                            "layer": layer, "mode": u.get("mode", "install"), "native": bool(u.get("native"))})
             if not hit:
-                build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
-                groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
+                if u.get("native"):
+                    native_jobs.append({"group": u.get("group", unit), "arch": arch, "layer": layer, "shard": 0,
+                                        "units": json.dumps([unit]),
+                                        "runs_on": "ubuntu-24.04-arm" if arch == "arm64" else "ubuntu-latest"})
+                else:
+                    build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
+                    groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
     # A unit is built after the units it depends on: one list of jobs per layer, and one such list of layers per
     # slice, which are separate pipelines (no unit imports a unit of another slice). A group of units of one layer
     # is cut into shards of about the same cost, one job each.
@@ -328,8 +333,8 @@ def cmd_plan(a):
             pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "shard": k, "units": json.dumps(shard)})
     for ar in cfg["pipeline_arches"]:
         pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
-    check_plan(cfg, entries, [layer for p in pipelines.values() for layer in p])
-    print(json.dumps({"env": env, "entries": entries, "pipelines": pipelines}, indent=1))
+    check_plan(cfg, entries, [layer for p in pipelines.values() for layer in p] + [native_jobs])
+    print(json.dumps({"env": env, "entries": entries, "pipelines": pipelines, "native": native_jobs}, indent=1))
 
 
 def load_costs(units_path):
@@ -965,9 +970,18 @@ def cmd_fetch(a, attempts=6):
 
 def cmd_restore(a):
     plan = json.load(open(a.plan))
+    only_unit = getattr(a, "only_unit", "")
+    only_arch = getattr(a, "only_arch", "")
+    native_arch = getattr(a, "native_arch", "")
     for e in plan["entries"]:
         if e["mode"] == "buildtree":
             continue  # a build directory overlay for the jobs that build, not part of the result
+        if only_unit and e["unit"] != only_unit:
+            continue
+        if only_arch and e["arch"] != only_arch:
+            continue
+        if native_arch and e.get("native") and e["arch"] != native_arch:
+            continue
         pack = os.path.join(a.built, e["unit"], e["base"] + ".tar.zst")
         if not os.path.exists(pack):
             if e["hit"]:
@@ -1108,6 +1122,9 @@ def main():
     s.add_argument("--work", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--store-repo", required=True)
+    s.add_argument("--only-unit", default="", help="restore only this unit")
+    s.add_argument("--only-arch", default="", help="restore only this slice or host arch")
+    s.add_argument("--native-arch", default="", help="for native units, restore only this host arch")
     s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("merge")
     s.add_argument("--exclusive", action="store_true", help="fail when a file is already in --out")

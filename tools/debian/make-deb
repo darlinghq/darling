@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-DATE=$(date +%Y%m%d)
+DATE=${DEB_DATE:-"$(date +%Y%m%d)"}
 rm -f debian/changelog
 DISTRO=${DEB_DISTRO:-"$(lsb_release -cs)"}
 UPSTREAM_VERSION=0.1.${DATE}~${DISTRO}

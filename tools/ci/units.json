@@ -710,9 +710,9 @@
     },
     "native": {
       "arches": [
-        "native"
+        "amd64",
+        "arm64"
       ],
-      "built_with": "x86_64",
       "group": "native",
       "hard": [],
       "paths": [

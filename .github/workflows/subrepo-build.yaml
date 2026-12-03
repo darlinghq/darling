@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       arch:
-        description: The Mach-O slice to build (x86_64, arm64 or i386)
+        description: The Mach-O slice (x86_64, arm64 or i386) or Linux host arch (amd64, arm64) to build
         type: string
         required: true
       units:
@@ -40,6 +40,10 @@ on:
         description: JSON for `container:` (the build image), or null to build on the runner and install the dependencies
         type: string
         default: "null"
+      runs-on:
+        description: GitHub runner label for this build job
+        type: string
+        default: ubuntu-latest
 
 # bash -e -o pipefail: a failing command in front of tee fails the step
 defaults:
@@ -49,7 +53,7 @@ defaults:
 jobs:
   build:
     name: Build ${{ inputs.arch }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     container: ${{ fromJSON(inputs.container) }}
     timeout-minutes: 340
     permissions:
@@ -103,6 +107,7 @@ jobs:
         path: plan
 
     - name: Download the units built in earlier layers
+      if: ${{ inputs.layer != '0' }}
       uses: actions/download-artifact@v4
       continue-on-error: true
       with:
@@ -150,7 +155,7 @@ jobs:
     - name: Upload packed units
       uses: actions/upload-artifact@v4
       with:
-        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}
+        name: subrepo-built-${{ inputs.group == 'native' && format('native-{0}', inputs.arch) || inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}
         overwrite: true
         path: out/assets
 

@@ -761,5 +761,81 @@ class RestoreDeps(unittest.TestCase):
         self.assertEqual(fetched, ["wide"])
 
 
+class NativeSplit(unittest.TestCase):
+    def test_plan_routes_native_arches_out_of_slice_pipelines(self):
+        import contextlib
+        import io
+        import unittest.mock
+        cfg = {
+            "schema": 1, "salt": "1", "pack_version": "2", "global_paths": ["cmake"], "cmake_args": [],
+            "pipeline_arches": ["x86_64", "arm64", "i386"],
+            "units": {
+                "toolchain": {"arches": ["x86_64", "arm64", "i386"], "mode": "host-tools", "group": "leaf-bootstrap", "paths": ["t"]},
+                "native": {"arches": ["amd64", "arm64"], "group": "native", "hard": [], "paths": ["n"], "darwin": False, "native": True},
+            },
+        }
+        out = io.StringIO()
+        with unittest.mock.patch.object(ci, "load_units", return_value=cfg), \
+             unittest.mock.patch.object(ci, "load_table", return_value={}), \
+             unittest.mock.patch.object(ci, "git_id", return_value="deadbeef0000"), \
+             contextlib.redirect_stdout(out):
+            ci.cmd_plan(type("A", (), {"units": "u.json", "store_repo": "o/r", "no_store": True}))
+        plan = json.loads(out.getvalue())
+        self.assertEqual(sorted(plan["pipelines"]), ["arm64", "i386", "x86_64"])
+        for arch in ("x86_64", "arm64", "i386"):
+            self.assertEqual([j["group"] for j in plan["pipelines"][arch][0]], ["leaf-bootstrap"])
+        self.assertEqual([(j["arch"], j["runs_on"]) for j in plan["native"]],
+                         [("amd64", "ubuntu-latest"), ("arm64", "ubuntu-24.04-arm")])
+        native_entries = {e["arch"]: e for e in plan["entries"] if e["unit"] == "native"}
+        self.assertEqual(sorted(native_entries), ["amd64", "arm64"])
+        self.assertTrue(all(e["native"] for e in native_entries.values()))
+        self.assertNotEqual(native_entries["amd64"]["key"], native_entries["arm64"]["key"])
+        self.assertEqual(native_entries["amd64"]["tag"], "ci--native-amd64")
+        self.assertEqual(native_entries["arm64"]["tag"], "ci--native-arm64")
+
+        # When both native packs hit the store, plan["native"] is empty so the native matrix is skipped.
+        out_warm = io.StringIO()
+        stored = {e["tag"]: {e["base"] + ".tar.zst"} for e in plan["entries"]}
+        with unittest.mock.patch.object(ci, "load_units", return_value=cfg), \
+             unittest.mock.patch.object(ci, "load_table", return_value={}), \
+             unittest.mock.patch.object(ci, "git_id", return_value="deadbeef0000"), \
+             unittest.mock.patch.dict(os.environ, {"GH_TOKEN": "t"}), \
+             unittest.mock.patch.object(ci, "release_assets", side_effect=lambda repo, tag: stored.get(tag, set())), \
+             contextlib.redirect_stdout(out_warm):
+            ci.cmd_plan(type("A", (), {"units": "u.json", "store_repo": "o/r", "no_store": False}))
+        warm = json.loads(out_warm.getvalue())
+        self.assertEqual(warm["native"], [])
+
+    def test_restore_filters_by_unit_arch_and_native_arch(self):
+        import unittest.mock
+        entries = [
+            {"unit": "sysroot", "arch": "x86_64", "base": "s", "tag": "t", "hit": False, "mode": "buildtree", "native": False},
+            {"unit": "fw-A", "arch": "x86_64", "base": "ax", "tag": "t", "hit": False, "mode": "unit", "native": False},
+            {"unit": "fw-A", "arch": "arm64", "base": "aa", "tag": "t", "hit": False, "mode": "unit", "native": False},
+            {"unit": "native", "arch": "amd64", "base": "na", "tag": "ci--native-amd64", "hit": False, "mode": "install", "native": True},
+            {"unit": "native", "arch": "arm64", "base": "nb", "tag": "ci--native-arm64", "hit": True, "mode": "install", "native": True},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            plan_path = os.path.join(tmp, "plan.json")
+            json.dump({"entries": entries}, open(plan_path, "w"))
+            for e in entries:
+                if not e["hit"]:
+                    p = os.path.join(tmp, "built", e["unit"], e["base"] + ".tar.zst")
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    open(p, "wb").close()
+            unpacked, fetched = [], []
+            with unittest.mock.patch.object(ci, "cmd_fetch", side_effect=lambda a: fetched.append((a.tag, a.base))), \
+                 unittest.mock.patch.object(ci, "run", side_effect=lambda cmd, **k: unpacked.append(os.path.relpath(cmd[cmd.index("-C") + 1], tmp))):
+                ci.cmd_restore(type("A", (), {"plan": plan_path, "built": tmp + "/built", "work": tmp + "/work",
+                                              "out": tmp + "/amd64_out", "store_repo": "o/r",
+                                              "only_unit": "", "only_arch": "", "native_arch": "amd64"}))
+                ci.cmd_restore(type("A", (), {"plan": plan_path, "built": tmp + "/built", "work": tmp + "/work",
+                                              "out": tmp + "/arm64_out", "store_repo": "o/r",
+                                              "only_unit": "native", "only_arch": "arm64", "native_arch": ""}))
+            self.assertEqual(unpacked, ["amd64_out/fw-A/x86_64", "amd64_out/fw-A/arm64",
+                                        "amd64_out/native/amd64", "arm64_out/native/arm64"])
+            self.assertEqual(fetched, [("ci--native-arm64", "nb")])
+
+
 if __name__ == "__main__":
     unittest.main()
