@@ -85,6 +85,14 @@ void deliver_at_syscall_return(FEXCore::Core::InternalThreadState* thread, const
 void restore_x64_registers(FEXCore::Context::Context* ctx, FEXCore::Core::InternalThreadState* thread,
                            const FEXCore::x86_64::ucontext_t* guest_uc, bool supports_avx);
 
+// i386 counterparts: Linux i386 rt_sigframe below req.guest_sp (entry_sp % 16 == 12) and register restore.
+// `guest_xstate` is passed separately because mcontext_t::fpregs is 32-bit and cannot hold a host stack copy.
+uint64_t setup_ia32_frame(FEXCore::Context::Context* ctx, FEXCore::Core::InternalThreadState* thread, uint32_t original_eip,
+                          bool fault_to_top, const void* backup, const FrameRequest& req);
+void restore_ia32_registers(FEXCore::Context::Context* ctx, FEXCore::Core::InternalThreadState* thread,
+                            const FEXCore::x86::ucontext_t* guest_uc, const FEXCore::x86::xstate* guest_xstate,
+                            bool supports_avx);
+
 } // namespace darling_fex
 
 #endif // _MLDR_FEX_DARLING_FEXCORE_SIGNALS_H_
