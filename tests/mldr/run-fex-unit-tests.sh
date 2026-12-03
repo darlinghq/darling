@@ -79,6 +79,10 @@ covered_ctest+=(mldr_fex_bridge)
 
 covered_ctest+=(mldr_fexcore_paths)
 
+# the i386 ABI structures and their conversion
+run_test mldr_fex_abi32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/fex_abi32.c" "$fex_dir/fex_abi32.c"
+covered_ctest+=(mldr_fex_abi32)
+
 # the low-memory allocator of the 32-bit guest: plain C, maps real memory below 4 GiB
 run_test mldr_fex_guest_alloc32_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/guest_alloc32.c" "$fex_dir/fex_guest_alloc32.c"
