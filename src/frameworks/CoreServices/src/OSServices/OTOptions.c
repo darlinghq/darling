@@ -274,7 +274,7 @@ OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret)
 	// declares the parameter. Evidence: inference (tier 4, needs maintainer approval): OTBind accepts a NULL
 	// result address, and programs of the Open Transport era (written for macOS 10.4 and later, where Open Transport
 	// runs) pass NULL here and need the endpoint to be configured; macOS 10.14 has no working Open Transport to
-	// observe (OTCreateConfiguration returns NULL), see vd-upstream/mac-probes/rl1207-host5/ot_optmgmt.mojave.out.
+	// observe (OTCreateConfiguration returns NULL there).
 	// Test: tests/src/ot_option_management_null_result.c
 	TOptMgmt* callerRet = ret;
 	TOptMgmt dropped;
@@ -298,6 +298,7 @@ OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret)
 	if (action != T_NEGOTIATE && action != T_CHECK && action != T_DEFAULT && action != T_CURRENT)
 	{
 		pthread_mutex_unlock(&gOTLock);
+		free(droppedBuffer);
 		return kOTBadFlagErr;
 	}
 	UInt32 outLen = 0;
