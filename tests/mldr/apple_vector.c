@@ -20,7 +20,10 @@
 // - "ptrauth_disabled=1" is present exactly when mldr turned the PAC keys off;
 // - the optional entries ("darling_rseq_cpu_offset=" and "ptrauth_disabled=1")
 //   are packed, so that the absence of the first does not hide the second
-//   behind the vector's terminating NULL.
+//   behind the vector's terminating NULL;
+// - the vector has exactly the expected entries (5 fixed ones plus each present
+//   optional one), no duplicate, and a NULL right after the last; the stack is
+//   pre-filled with 0xAA so that a missing string NUL or vector NULL shows.
 // The apple vector only has these entries on arm64; elsewhere the test skips.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -85,7 +88,7 @@ static bool vector_has_prefix(char** vector, size_t count, const char* prefix)
 
 // Builds the initial stack and reads the apple vector back the way dyld does:
 // the entries up to the first NULL after envp.
-static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** apple, size_t apple_max)
+static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** apple, size_t apple_max, bool* terminated)
 {
 	static char* argv[] = { "prog", NULL };
 	static char* envp[] = { "A=B", NULL };
@@ -99,6 +102,7 @@ static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** a
 		exit(1);
 	}
 
+	memset(base, 0xAA, stack_size);
 	g_have_rseq = have_rseq;
 	lr.mh = 0x100000000;
 	lr.stack_top = (unsigned long) base + stack_size;
@@ -119,6 +123,7 @@ static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** a
 	size_t count = 0;
 	while (*sp != 0 && count < apple_max)
 		apple[count++] = (char*) *sp++;
+	*terminated = *sp == 0;
 	return count;
 }
 
@@ -130,22 +135,27 @@ int main(void)
 #else
 	char* apple[16];
 	size_t count;
+	bool terminated;
 
-	count = build_apple_vector(true, true, apple, 16);
+	count = build_apple_vector(true, true, apple, 16, &terminated);
+	check(count == 7 && terminated, "keys off, rseq present: 7 entries, NULL after the last");
 	check(vector_has(apple, count, "ptrauth_disabled=1"), "keys off, rseq present: ptrauth_disabled=1 present");
 	check(vector_has_prefix(apple, count, "darling_rseq_cpu_offset="), "keys off, rseq present: rseq offset present");
 	check(vector_has_prefix(apple, count, "executable_path="), "keys off, rseq present: executable_path present");
 
-	count = build_apple_vector(false, true, apple, 16);
+	count = build_apple_vector(false, true, apple, 16, &terminated);
+	check(count == 6 && terminated, "keys off, no rseq: 6 entries, NULL after the last");
 	check(vector_has(apple, count, "ptrauth_disabled=1"), "keys off, no rseq: ptrauth_disabled=1 still present");
 	check(!vector_has_prefix(apple, count, "darling_rseq_cpu_offset="), "keys off, no rseq: no rseq offset");
 	check(vector_has_prefix(apple, count, "elf_calls_size="), "keys off, no rseq: fixed entries intact");
 
-	count = build_apple_vector(true, false, apple, 16);
+	count = build_apple_vector(true, false, apple, 16, &terminated);
+	check(count == 6 && terminated, "keys on, rseq present: 6 entries, NULL after the last");
 	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "keys on, rseq present: no ptrauth_disabled");
 	check(vector_has_prefix(apple, count, "darling_rseq_cpu_offset="), "keys on, rseq present: rseq offset present");
 
-	count = build_apple_vector(false, false, apple, 16);
+	count = build_apple_vector(false, false, apple, 16, &terminated);
+	check(count == 5 && terminated, "keys on, no rseq: 5 entries, NULL after the last");
 	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "keys on, no rseq: no ptrauth_disabled");
 
 	return failures ? 1 : 0;
