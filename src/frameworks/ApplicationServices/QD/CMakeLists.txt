@@ -22,9 +22,11 @@ add_framework(QD
     	src/QD.c
     	src/QDRects.c
     	src/QDRegions.c
+    	src/QDLines.c
     	src/QDPorts.c
     	src/QDPortState.c
     	src/QDRgnDef.c
+    	src/QDPolygons.c
     	src/QDDevices.c
     	src/QDColor.c
     	src/QDCursor.c

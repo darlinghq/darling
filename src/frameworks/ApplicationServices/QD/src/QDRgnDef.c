@@ -8,8 +8,8 @@
 // and regions contribute their shape when they are framed (FrameRect, FrameRgn); lines (LineTo, Line) make a polygon when
 // they end where they started. The pen size and whether the pen is
 // hidden make no difference. Reference: Inside Macintosh: Imaging With QuickDraw, "Regions", and black-box observation
-// on Mac OS X 10.14.4 (tier 2), see tests/src/qd_region_define.c. Not provided: ovals, rounded rectangles, arcs and
-// polygons (QuickDraw's OpenPoly), which this QuickDraw does not draw either.
+// on Mac OS X 10.14.4 (tier 2), see tests/src/qd_region_define.c. Not provided: ovals, rounded rectangles and arcs,
+// which this QuickDraw does not draw either.
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
@@ -119,6 +119,13 @@ void QDRgnDefLine(struct QDPort *p, Point from, Point to)
 	if (rec->pathCount == 0)
 		rec->path[rec->pathCount++] = from;
 	rec->path[rec->pathCount++] = to;
+}
+
+// The area of a polygon that was framed while the region is defined joins the region (exclusive or), whether or not the
+// polygon ends where it began.
+void QDRgnDefPolygon(struct QDPort *p, const Point *pts, int n)
+{
+	QDRegionXorPolygon(p->rgnDef->area, pts, n);
 }
 
 // The pen moved without drawing: the polygon so far is complete.

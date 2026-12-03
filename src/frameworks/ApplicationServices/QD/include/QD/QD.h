@@ -224,6 +224,29 @@ PicHandle OpenCPicture(const OpenCPicParams *newHeader);
 void ClosePicture(void);
 PicHandle OpenPicture(const Rect *picFrame);
 void KillPicture(PicHandle myPicture);
+
+/* Polygons (32-bit only, as on macOS) */
+struct Pattern;
+#pragma pack(push, 2)
+struct Polygon {
+	short polySize;
+	Rect polyBBox;
+	Point polyPoints[1];
+};
+#pragma pack(pop)
+typedef struct Polygon Polygon;
+typedef Polygon *PolyPtr;
+typedef PolyPtr *PolyHandle;
+PolyHandle OpenPoly(void);
+void ClosePoly(void);
+void KillPoly(PolyHandle poly);
+void OffsetPoly(PolyHandle poly, short dh, short dv);
+void MapPoly(PolyHandle poly, const Rect *srcRect, const Rect *dstRect);
+void FramePoly(PolyHandle poly);
+void PaintPoly(PolyHandle poly);
+void ErasePoly(PolyHandle poly);
+void InvertPoly(PolyHandle poly);
+void FillPoly(PolyHandle poly, const struct Pattern *pat);
 #endif
 
 #ifndef __LP64__
@@ -280,7 +303,7 @@ typedef void (*QDRectProcPtr)(GrafVerb verb, const Rect *r);
 typedef void (*QDRRectProcPtr)(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight);
 typedef void (*QDOvalProcPtr)(GrafVerb verb, const Rect *r);
 typedef void (*QDArcProcPtr)(GrafVerb verb, const Rect *r, short startAngle, short arcAngle);
-typedef void (*QDPolyProcPtr)(GrafVerb verb, Handle poly);
+typedef void (*QDPolyProcPtr)(GrafVerb verb, PolyHandle poly);
 typedef void (*QDRgnProcPtr)(GrafVerb verb, RgnHandle rgn);
 typedef void (*QDBitsProcPtr)(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, short mode, RgnHandle maskRgn);
 typedef void (*QDCommentProcPtr)(short kind, short dataSize, Handle dataHandle);
@@ -336,15 +359,19 @@ void SetPortGrafProcs(CGrafPtr port, CQDProcsPtr procs);
 void SetStdCProcs(CQDProcs *procs);
 void StdRect(GrafVerb verb, const Rect *r);
 void StdRgn(GrafVerb verb, RgnHandle rgn);
+void StdPoly(GrafVerb verb, PolyHandle poly);
 void StdLine(Point newPt);
 QDRectUPP NewQDRectUPP(QDRectProcPtr userRoutine);
 QDRgnUPP NewQDRgnUPP(QDRgnProcPtr userRoutine);
+QDPolyUPP NewQDPolyUPP(QDPolyProcPtr userRoutine);
 QDLineUPP NewQDLineUPP(QDLineProcPtr userRoutine);
 void DisposeQDRectUPP(QDRectUPP userUPP);
 void DisposeQDRgnUPP(QDRgnUPP userUPP);
+void DisposeQDPolyUPP(QDPolyUPP userUPP);
 void DisposeQDLineUPP(QDLineUPP userUPP);
 void InvokeQDRectUPP(GrafVerb verb, const Rect *r, QDRectUPP userUPP);
 void InvokeQDRgnUPP(GrafVerb verb, RgnHandle rgn, QDRgnUPP userUPP);
+void InvokeQDPolyUPP(GrafVerb verb, PolyHandle poly, QDPolyUPP userUPP);
 void InvokeQDLineUPP(Point newPt, QDLineUPP userUPP);
 
 /* Black and white cursors (32-bit only) */

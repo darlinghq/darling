@@ -10,6 +10,7 @@
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
+#include "QDLines.h"
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -92,6 +93,7 @@ void QDPortDisposeState(struct QDPort *port)
 		DisposeRgn(port->dirtyRgn);
 	port->dirtyRgn = NULL;
 	QDRgnDefDispose(port);
+	QDPolyDefDispose(port);
 	QDDeviceDispose(port);
 }
 
@@ -552,28 +554,62 @@ void FrameRect(const Rect *r) { rect_entry(kVerbFrame, r, NULL); }
 void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { if (p->rgnDef) QDRgnDefMove(p); p->penLoc.h = h; p->penLoc.v = v; } }
 void Move(short dh, short dv) { struct QDPort *p = current(); if (p) { if (p->rgnDef) QDRgnDefMove(p); p->penLoc.h += dh; p->penLoc.v += dv; } }
 
-// The pen rectangle hangs below and to the right of each point of the line.
+// The pen rectangle hangs below and to the right of each pixel of a line (which pixels: QDLines.c).
+static void pen_pixel(struct QDPort *p, int x, int y)
+{
+	Rect pen;
+	SetRect(&pen, (short) x, (short) y, (short) (x + p->penSize.h), (short) (y + p->penSize.v));
+	pen_fill_rect(p, &pen);
+}
+
+static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
+{
+	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx), ay = abs(dy);
+	Boolean steep = ay > ax;
+	int major = steep ? ay : ax, minor = steep ? ax : ay;
+	if (major == 0) {
+		pen_pixel(p, x0, y0);
+		return;
+	}
+	// The line is worked out from its end with the smaller minor coordinate.
+	int minorDelta = steep ? dx : dy;
+	if (minorDelta < 0) {
+		int t = x0; x0 = x1; x1 = t;
+		t = y0; y0 = y1; y1 = t;
+		dx = -dx;
+		dy = -dy;
+	}
+	Boolean majorGrows = steep ? dy > 0 : dx > 0;
+	int stackOffsets[256];
+	int *offsets = major < 256 ? stackOffsets : malloc((size_t) (major + 1) * sizeof(int));
+	if (!offsets)
+		return;
+	QDLineMinorOffsets(major, minor, steep, majorGrows, offsets);
+	for (int i = 0; i <= major; i++) {
+		int along = majorGrows ? i : -i;
+		if (steep)
+			pen_pixel(p, x0 + offsets[i], y0 + along);
+		else
+			pen_pixel(p, x0 + along, y0 + offsets[i]);
+	}
+	if (offsets != stackOffsets)
+		free(offsets);
+}
+
 static void std_line(struct QDPort *p, short h, short v)
 {
 	int x0 = p->penLoc.h, y0 = p->penLoc.v, x1 = h, y1 = v;
 	p->penLoc.h = h;
 	p->penLoc.v = v;
+	Point from = {(short) y0, (short) x0}, to = {v, h};
+	if (p->polyDef)
+		QDPolyDefLine(p, from, to);
 	if (p->rgnDef) {
-		Point from = {(short) y0, (short) x0}, to = {v, h};
 		QDRgnDefLine(p, from, to);
 		return;
 	}
 	if (p->penVis < 0 || p->penSize.h <= 0 || p->penSize.v <= 0) return;
-	int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1, err = dx + dy;
-	for (;;) {
-		Rect pen;
-		SetRect(&pen, (short) x0, (short) y0, (short) (x0 + p->penSize.h), (short) (y0 + p->penSize.v));
-		pen_fill_rect(p, &pen);
-		if (x0 == x1 && y0 == y1) break;
-		int e2 = 2 * err;
-		if (e2 >= dy) { err += dy; x0 += sx; }
-		if (e2 <= dx) { err += dx; y0 += sy; }
-	}
+	draw_line(p, x0, y0, x1, y1);
 }
 
 void StdLine(Point newPt) { struct QDPort *p = current(); if (p) std_line(p, newPt.h, newPt.v); }

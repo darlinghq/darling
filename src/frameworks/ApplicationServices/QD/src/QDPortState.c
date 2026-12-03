@@ -293,7 +293,8 @@ Boolean IsPortRegionBeingDefined(CGrafPtr port)
 
 Boolean IsPortPolyBeingDefined(CGrafPtr port)
 {
-	return false; // QuickDraw polygons are not provided
+	struct QDPort *p = live(port);
+	return p != NULL && p->polyDef != NULL;
 }
 
 // The pen visibility is the level HidePen and ShowPen keep: the pen draws when it is zero or more

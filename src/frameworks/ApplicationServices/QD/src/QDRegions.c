@@ -9,6 +9,7 @@
 // spans are merged, so equal areas have equal lists. All coordinates are
 // computed in 32 bits and stored back as the shorts QuickDraw uses.
 #include <QD/QD.h>
+#include "QDLines.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -507,90 +508,90 @@ Rect *GetRegionBounds(RgnHandle region, Rect *bounds) {
 #pragma mark - Polygons, mapping and bitmaps
 
 typedef struct {
-	int64_t num;   // the crossing, minus half a pixel, in units of 1/den pixel
-	int64_t den;   // always positive
-	int inclusive; // a pixel whose center is exactly on the edge belongs to the region
-} Crossing;
-
-static int64_t floorDiv(int64_t a, int64_t b) {
-	int64_t q = a / b;
-	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
-}
-
-static int64_t ceilDiv(int64_t a, int64_t b) {
-	return -floorDiv(-a, b);
-}
-
-static int compareCrossing(const void *a, const void *b) {
-	const Crossing *x = a, *y = b;
-	// the products stay below 2^63: the numbers are of the order of 2^33 (twice a 16-bit distance times a 16-bit x) and 2^17
-	int64_t l = x->num * y->den, r = y->num * x->den;
-	return l < r ? -1 : (l > r);
-}
+	int top, bottom;     // the rows of the edge: top <= y < bottom
+	Boolean downRight;   // the x coordinate grows from the top end to the bottom end
+	int *leftmost;       // the leftmost pixel of the line of the edge in rows top..bottom
+} PolygonEdge;
 
 // The area enclosed by the polygon whose corners are the given points, as a list of one row high rectangles
-// in *out (malloc'ed). The points are the centers of pixels, and a pixel belongs to the area when its center is
-// inside the polygon (the even-odd rule). A pixel center that lies exactly on an edge belongs to the area for an edge
-// that runs to the right or straight up, and not for one that runs to the left or straight down.
-// This is exact for horizontal and vertical edges and for edges at 45 degrees. For other slopes it is an
-// approximation: QuickDraw's own scan conversion of lines was observed (Mac OS X 10.14.4, tier 2) to differ from this
-// in about a third of the rows of slanted edges, in a way that follows from no formula tried (tests/src/qd_region_define.c
-// covers the exact cases only).
+// in *out (malloc'ed). The last point joins the first. A row of the area runs between pairs of crossings, ordered by x
+// (the even-odd rule), and every edge of the polygon that is not horizontal has one crossing in each row from its top
+// end up to, not including, its bottom end. The crossing is the leftmost pixel that the line of the edge (the pixels
+// that QDLines.c gives) has in a row: the row itself for an edge whose x falls going down, and the row below for one
+// whose x grows; a span covers its first crossing and not its second. The even-odd rule, and a span that does not
+// cover its end, are what QuickDraw's regions of polygons show; the choice of the row is not documented.
+// QUIRK: which row's pixel is the crossing depends on the direction of the edge. Observed black-box on Mac OS X 10.14.4
+// (i386, tier 2) on 160 random polygons of three to six corners (self-intersecting ones included) and on right
+// triangles with all slopes up to 14 by 14, drawn with OpenPoly/PaintPoly. Test: tests/src/qd_polygons.c
+// (quirk_polygon_fill_follows_the_edge_direction)
 static int polygonRows(const Point *pts, int n, IRect **out, int32_t *outCount) {
 	*out = NULL;
 	*outCount = 0;
 	if (n < 3)
 		return 1;
-	int top = pts[0].v, bottom = pts[0].v;
-	for (int i = 1; i < n; i++) {
-		if (pts[i].v < top) top = pts[i].v;
-		if (pts[i].v > bottom) bottom = pts[i].v;
-	}
-	Crossing *crossings = malloc((size_t) n * sizeof(Crossing));
+	PolygonEdge *edges = calloc((size_t) n, sizeof(PolygonEdge));
+	int *crossings = malloc((size_t) n * sizeof(int));
 	IRect *rows = NULL;
 	int32_t count = 0, capacity = 0;
-	if (crossings == NULL)
-		return 0;
-	for (int y = top; y < bottom; y++) {
-		int m = 0;
-		for (int i = 0; i < n; i++) {
-			const Point a = pts[i], b = pts[(i + 1) % n];
-			if (a.v == b.v || y < (a.v < b.v ? a.v : b.v) || y >= (a.v < b.v ? b.v : a.v))
-				continue;
-			int64_t dx = b.h - a.h, dy = b.v - a.v;
-			// where the edge is at the height of the row, half a pixel below the row's center: (x0 + dx*(y + 1/2 - y0)/dy)
-			int64_t num = 2 * dy * a.h + dx * (2 * (int64_t) y + 1 - 2 * a.v), den = 2 * dy;
-			if (den < 0) { num = -num; den = -den; }
-			// QUIRK: a pixel center on an edge belongs to the area for edges that run right or straight up, not for
-			// edges that run left or straight down. Observed black-box on Mac OS X 10.14.4 (tier 2) on regions
-			// made with OpenRgn/LineTo/CloseRgn. Test: tests/src/qd_region_define.c (quirk_pixel_on_an_edge)
-			crossings[m].num = num;
-			crossings[m].den = den;
-			crossings[m].inclusive = dx > 0 || (dx == 0 && dy < 0);
-			m++;
+	int edgeCount = 0, ok = 1;
+	if (edges == NULL || crossings == NULL)
+		ok = 0;
+	for (int i = 0; ok && i < n; i++) {
+		Point a = pts[i], b = pts[(i + 1) % n];
+		if (a.v == b.v)
+			continue;
+		if (a.v > b.v) {
+			Point t = a; a = b; b = t;
 		}
-		qsort(crossings, (size_t) m, sizeof(Crossing), compareCrossing);
-		for (int k = 0; k + 1 < m; k += 2) {
-			const Crossing *l = &crossings[k], *r = &crossings[k + 1];
-			int64_t first = ceilDiv(l->num, l->den), last = floorDiv(r->num, r->den);
-			if (!l->inclusive && l->num % l->den == 0) first++;
-			if (!r->inclusive && r->num % r->den == 0) last--;
-			if (last + 1 <= first)
-				continue;
-			if (count == capacity) {
-				capacity = capacity ? capacity * 2 : 64;
-				IRect *grown = realloc(rows, (size_t) capacity * sizeof(IRect));
-				if (grown == NULL) {
-					free(rows);
-					free(crossings);
-					return 0;
+		PolygonEdge *e = &edges[edgeCount];
+		e->top = a.v;
+		e->bottom = b.v;
+		e->downRight = b.h > a.h;
+		e->leftmost = malloc((size_t) (b.v - a.v + 1) * sizeof(int));
+		if (e->leftmost == NULL || !QDLineRowLeftmost(a.h, a.v, b.h, b.v, e->leftmost)) {
+			free(e->leftmost);
+			e->leftmost = NULL;
+			ok = 0;
+			break;
+		}
+		edgeCount++;
+	}
+	if (ok && edgeCount > 0) {
+		int top = edges[0].top, bottom = edges[0].bottom;
+		for (int i = 1; i < edgeCount; i++) {
+			if (edges[i].top < top) top = edges[i].top;
+			if (edges[i].bottom > bottom) bottom = edges[i].bottom;
+		}
+		for (int y = top; ok && y < bottom; y++) {
+			int m = 0;
+			for (int i = 0; i < edgeCount; i++)
+				if (y >= edges[i].top && y < edges[i].bottom)
+					crossings[m++] = edges[i].leftmost[y - edges[i].top + (edges[i].downRight ? 1 : 0)];
+			qsort(crossings, (size_t) m, sizeof(int), compareInt);
+			for (int k = 0; k + 1 < m; k += 2) {
+				if (crossings[k + 1] <= crossings[k])
+					continue;
+				if (count == capacity) {
+					capacity = capacity ? capacity * 2 : 64;
+					IRect *grown = realloc(rows, (size_t) capacity * sizeof(IRect));
+					if (grown == NULL) {
+						ok = 0;
+						break;
+					}
+					rows = grown;
 				}
-				rows = grown;
+				rows[count++] = (IRect) {y, crossings[k], y + 1, crossings[k + 1]};
 			}
-			rows[count++] = (IRect) {y, (int32_t) first, y + 1, (int32_t) last + 1};
 		}
 	}
+	for (int i = 0; edges != NULL && i < n; i++)
+		free(edges[i].leftmost);
+	free(edges);
 	free(crossings);
+	if (!ok) {
+		free(rows);
+		return 0;
+	}
 	*out = rows;
 	*outCount = count;
 	return 1;
