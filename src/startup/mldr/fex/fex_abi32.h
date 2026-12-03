@@ -91,8 +91,8 @@ int fex_timespec_host_to_i386(const struct timespec* host, struct i386_timespec*
 void fex_timeval_i386_to_host(const struct i386_timeval* guest, struct timeval* host);
 int fex_timeval_host_to_i386(const struct timeval* host, struct i386_timeval* guest);
 
-// n guest iovecs to host ones (-EINVAL beyond FEX_I386_IOV_MAX). Guest addresses are host addresses
-// zero-extended; whether they are mapped is the kernel's to say when the iovec is used.
+// n guest iovecs to host ones (-EINVAL beyond FEX_I386_IOV_MAX, -EFAULT for a buffer that crosses 4 GiB). Guest
+// addresses are host addresses zero-extended; whether they are mapped is the kernel's to say when the iovec is used.
 int fex_iovec_i386_to_host(const struct i386_iovec* guest, struct iovec* host, size_t count);
 
 // Control messages (ancillary data of sendmsg and recvmsg) in the guest's layout to the host's and back. The
@@ -100,8 +100,9 @@ int fex_iovec_i386_to_host(const struct i386_iovec* guest, struct iovec* host, s
 // SO_TIMESTAMPING at SOL_SOCKET), whose data holds time_t: those are -EOPNOTSUPP in both directions. Both return
 // the number of bytes written, or -errno (-EINVAL for a malformed message, -ENOMEM when the output is too small).
 long fex_cmsg_i386_to_host(const void* guest, size_t guest_len, void* host, size_t host_cap);
-// A message that does not fit in the guest's buffer is dropped and *truncated is set (the caller reports MSG_CTRUNC);
-// the descriptors of a dropped SCM_RIGHTS message are closed, as the kernel does for those that do not fit.
+// A message that does not fit in the guest's buffer, and every one after it, is dropped and *truncated is set (the
+// caller reports MSG_CTRUNC); of an SCM_RIGHTS message as many whole descriptors as fit are kept, and the descriptors
+// not delivered are closed, as the kernel does.
 long fex_cmsg_host_to_i386(const void* host, size_t host_len, void* guest, size_t guest_cap, int* truncated);
 
 #endif // _MLDR_FEX_ABI32_H_

@@ -71,6 +71,8 @@ int fex_iovec_i386_to_host(const struct i386_iovec* guest, struct iovec* host, s
 	if (count > FEX_I386_IOV_MAX)
 		return -EINVAL;
 	for (size_t i = 0; i < count; i++) {
+		if ((uint64_t)guest[i].iov_base + guest[i].iov_len > (1ULL << 32))
+			return -EFAULT;
 		host[i].iov_base = (void*)(uintptr_t)guest[i].iov_base;
 		host[i].iov_len = guest[i].iov_len;
 	}
@@ -127,21 +129,28 @@ long fex_cmsg_host_to_i386(const void* host, size_t host_len, void* guest, size_
 		if (cmsg_is_timestamp(h.cmsg_level, h.cmsg_type))
 			return -EOPNOTSUPP;
 		const size_t data = h.cmsg_len - HOST_CMSG_HDR;
-		if (*truncated || GUEST_ALIGN(sizeof(struct i386_cmsghdr) + data) > guest_cap - wr) {
-			*truncated = 1; // the kernel delivers no message after the first that does not fit
-			if (h.cmsg_level == SOL_SOCKET && h.cmsg_type == SCM_RIGHTS) {
-				for (size_t i = 0; i + sizeof(int) <= data; i += sizeof(int)) {
-					int fd;
-					memcpy(&fd, in + rd + HOST_CMSG_HDR + i, sizeof(fd));
-					close(fd);
-				}
-			}
-		} else {
-			struct i386_cmsghdr g = { .cmsg_len = (uint32_t)(sizeof(struct i386_cmsghdr) + data), .cmsg_level = h.cmsg_level, .cmsg_type = h.cmsg_type };
-			memset(out + wr, 0, GUEST_ALIGN(sizeof(g) + data));
+		const int rights = h.cmsg_level == SOL_SOCKET && h.cmsg_type == SCM_RIGHTS;
+		const size_t room = guest_cap - wr;
+		// How much of the data the guest gets: all of it, or (as the kernel does for descriptors) as many whole
+		// ones as fit, or nothing when it is not that kind of message or the first one that did not fit came before.
+		size_t take = data;
+		if (*truncated || GUEST_ALIGN(sizeof(struct i386_cmsghdr) + data) > room) {
+			take = !*truncated && rights && room >= sizeof(struct i386_cmsghdr) + sizeof(int) ?
+				(room - sizeof(struct i386_cmsghdr)) & ~(sizeof(int) - 1) : 0;
+			*truncated = 1;
+		}
+		if (take) {
+			struct i386_cmsghdr g = { .cmsg_len = (uint32_t)(sizeof(struct i386_cmsghdr) + take), .cmsg_level = h.cmsg_level, .cmsg_type = h.cmsg_type };
+			memset(out + wr, 0, GUEST_ALIGN(sizeof(g) + take));
 			memcpy(out + wr, &g, sizeof(g));
-			memcpy(out + wr + sizeof(g), in + rd + HOST_CMSG_HDR, data);
-			wr += GUEST_ALIGN(sizeof(g) + data);
+			memcpy(out + wr + sizeof(g), in + rd + HOST_CMSG_HDR, take);
+			wr += GUEST_ALIGN(sizeof(g) + take);
+		}
+		// The descriptors that are not delivered would leak: close them.
+		for (size_t i = take; rights && i + sizeof(int) <= data; i += sizeof(int)) {
+			int fd;
+			memcpy(&fd, in + rd + HOST_CMSG_HDR + i, sizeof(fd));
+			close(fd);
 		}
 		rd += HOST_ALIGN(h.cmsg_len) < host_len - rd ? HOST_ALIGN(h.cmsg_len) : host_len - rd;
 	}
