@@ -13,5 +13,6 @@ long fex_guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5
 long fex_open_flags_x86_to_host(long flags);
 // The same for a call that does not block and is not the guest's own.
 long fex_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6);
+long fex_open_flags_host_to_x86(long flags);
 
 #endif // _MLDR_FEX_SYSCALL_SHARED_H_
