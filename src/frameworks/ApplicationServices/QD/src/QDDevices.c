@@ -189,6 +189,48 @@ Boolean TestDeviceAttribute(GDHandle gdh, short attribute)
 	return ((*gdh)->gdFlags >> attribute) & 1;
 }
 
+// ---------------------------------------------------------------- depth
+
+// Whether the screen device can be set to the depth: the depth is the one it has, and a screen here has only that
+// one. Returns the depth when it can and 0 when it cannot (that is the result of HasDepth); the flags that ask for color or
+// grays are not looked at (observed black-box on Mac OS X 10.14.4 (i386, tier 2): a request for a gray device on the
+// color screen is answered as the one for a color device is). A device that is not a screen cannot change depth. Test:
+// tests/src/qd_device_depth.c
+short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags)
+{
+	if (!aDevice || !*aDevice || !TestDeviceAttribute(aDevice, 13) || !(*aDevice)->gdPMap || !*(*aDevice)->gdPMap)
+		return 0;
+	return (*(*aDevice)->gdPMap)->pixelSize == depth ? depth : 0;
+}
+
+// Changes nothing, as a screen here has one depth, and reports no error for a screen.
+// QUIRK: SetDepth gives noErr on a screen whatever depth is asked for, also one that HasDepth says the screen cannot
+// take, and leaves the screen as it was. A device that is not a screen gives kDMNotFoundErr. Observed black-box on
+// Mac OS X 10.14.4 (i386, tier 2) for the main screen with depths 7 and 32, and for the devices of offscreen worlds.
+// Test: tests/src/qd_device_depth.c (quirk_set_depth_on_a_screen_succeeds_and_changes_nothing)
+OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags)
+{
+	if (!aDevice || !*aDevice || !TestDeviceAttribute(aDevice, 13))
+		return kDMNotFoundErr;
+	return noErr;
+}
+
+// Whether the pixels need 32-bit addressing. The version field of a pixel map is 4 for those that do. Pixel maps of
+// graphics worlds (version 2) and of the offscreen kind in general are not.
+// QUIRK: a pixel map of version 0 whose base address is NULL (that of a screen device, which has no pixels in memory)
+// is reported as needing 32-bit addressing. Observed black-box on Mac OS X 10.14.4 (i386, tier 2): the main device's
+// pixel map gives true, the pixel maps of graphics worlds false, and a pixel map made by hand answers true for version 4,
+// and for version 0 with a NULL base address only. Test: tests/src/qd_device_depth.c (quirk_screen_pixel_map_is_32_bit)
+Boolean PixMap32Bit(PixMapHandle pmHandle)
+{
+	if (!pmHandle || !*pmHandle)
+		return false;
+	PixMapPtr pm = *pmHandle;
+	if (pm->pmVersion == 4)
+		return true;
+	return pm->pmVersion == 0 && pm->baseAddr == NULL;
+}
+
 // ---------------------------------------------------------------- the current device
 
 GDHandle GetGDevice(void)
