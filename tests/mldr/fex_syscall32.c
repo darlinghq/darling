@@ -410,6 +410,39 @@ static void test_socket(void)
 	memset(rctl, 0, 16);
 	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && rmsg[5] == 0 && (rmsg[6] & 8) && rctl[3] == 0, "a control buffer that is too small gives MSG_CTRUNC and no message");
 
+	// A control buffer of more than 4 KiB is used up to 4 KiB (not refused), and a datagram socket with an address.
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == 7, "the message once more");
+	uint32_t* bigctl = (uint32_t*)gbuf(5000);
+	rmsg[4] = guest(bigctl);
+	rmsg[5] = 5000;
+	rmsg[6] = 0;
+	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && rmsg[5] == 16 && bigctl[3] != 0, "recvmsg with a 5000 byte control buffer delivers the descriptor");
+	close((int)bigctl[3]);
+	long rx = sc(1, 2 /* AF_INET */, 2 /* SOCK_DGRAM */, 0, 0, 0, 0), tx = sc(1, 2, 2, 0, 0, 0, 0);
+	if (rx >= 0 && tx >= 0) {
+		setsockopt((int)rx, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+		uint8_t* sin = gbuf(16);
+		uint16_t inet = 2;
+		memcpy(sin, &inet, 2);
+		sin[4] = 127;
+		sin[7] = 1;
+		check(sc(2, rx, guest(sin), 16, 0, 0, 0) == 0, "bind to 127.0.0.1");
+		uint32_t* slen = (uint32_t*)gbuf(8);
+		slen[0] = 16;
+		check(sc(6, rx, guest(sin), guest(slen), 0, 0, 0) == 0 && slen[0] == 16, "getsockname gives the port");
+		check(sc(11, tx, gstr("udp!"), 4, 0, guest(sin), 16) == 4, "sendto with an address (six arguments)");
+		uint8_t* from = gbuf(16);
+		slen[0] = 16;
+		long got = sc(12, rx, guest(in), 16, 0, guest(from), guest(slen));
+		uint16_t family;
+		memcpy(&family, from, 2);
+		check(got == 4 && !memcmp(in, "udp!", 4) && family == 2 && slen[0] == 16 && from[4] == 127, "recvfrom gives the data and the sender's address");
+	} else {
+		check(0, "datagram sockets are available");
+	}
+	close((int)rx);
+	close((int)tx);
+
 	// A listening socket in the abstract namespace: bind, listen, connect, accept, getsockname and getpeername.
 	long l = sc(1, 1, 1, 0, 0, 0, 0), c = sc(1, 1, 1, 0, 0, 0, 0);
 	setsockopt((int)l, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
@@ -433,16 +466,96 @@ static void test_socket(void)
 
 	check(SYS(102, 0, 0, 0, 0, 0, 0) == -EINVAL && SYS(102, 21, 0, 0, 0, 0, 0) == -EINVAL, "an unknown socketcall number is EINVAL");
 	check(SYS(102, 1, 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "a bad argument array is EFAULT");
+	val[0] = 1;
+	check(sc(14, a, 1, 2 /* SO_REUSEADDR */, guest(val), 4, 0) == 0, "an option with the same layout on both ABIs is passed on (setsockopt SO_REUSEADDR)");
 	int null = open("/dev/null", O_WRONLY);
 	pid_t pid = fork();
 	if (pid == 0) {
 		dup2(null, 2);
-		_exit(sc(19, 0, 0, 0, 0, 0, 0) == -ENOSYS && sc(14, a, 1, 20 /* SO_RCVTIMEO */, guest(val), 8, 0) == -ENOSYS ? 0 : 1);
+		_exit(sc(19, 0, 0, 0, 0, 0, 0) == -ENOSYS && sc(14, a, 1, 20 /* SO_RCVTIMEO */, guest(val), 8, 0) == -ENOSYS &&
+			sc(14, a, 1, 26 /* SO_ATTACH_FILTER */, guest(val), 8, 0) == -ENOSYS &&
+			sc(14, a, 0 /* IPPROTO_IP */, 42 /* MCAST_JOIN_GROUP */, guest(val), 8, 0) == -ENOSYS ? 0 : 1);
 	}
 	int status;
 	waitpid(pid, &status, 0);
-	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "recvmmsg and a timeval socket option are ENOSYS (and reported)");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "recvmmsg, a timeval option, a filter and a group join are ENOSYS (and reported)");
 	close(null);
+}
+
+// The guest's memory ends at 4 GiB; the host's own memory begins there. A buffer that crosses it must be EFAULT
+// before the kernel writes into the host's memory: a host page sits right above 4 GiB with a pattern in it.
+static void test_bounds(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	const uint32_t top = (uint32_t)(0x100000000ULL - page);
+	long top_page = SYS(192, top, page, 3, 0x22 | 0x100000, (uint32_t)-1, 0);
+	uint8_t* above = mmap((void*)0x100000000ULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (top_page != (long)top || above == MAP_FAILED) {
+		check(0, "the top page of the 32-bit space and a host page above it are mapped");
+		return;
+	}
+	memset(above, 0x55, page);
+	uint32_t too_long = 2 * page, near_end = 0xffffffe0u;
+	int zero = open("/dev/zero", O_RDONLY), p[2];
+	pipe(p);
+	check(SYS(3, zero, top, too_long, 0, 0, 0) == -EFAULT, "read into a buffer that crosses 4 GiB is EFAULT");
+	check(SYS(355, top, too_long, 0, 0, 0, 0) == -EFAULT, "so is getrandom");
+	uint32_t* iov = (uint32_t*)gbuf(8);
+	iov[0] = top;
+	iov[1] = too_long;
+	check(SYS(145, zero, guest(iov), 1, 0, 0, 0) == -EFAULT, "readv with a buffer that crosses");
+	check(SYS(85, gstr("/proc/self/exe"), top, too_long, 0, 0, 0) == -EFAULT, "readlink");
+	check(SYS(54, 0, 0x5401 /* TCGETS */, near_end, 0, 0, 0) == -EFAULT, "ioctl with a termios that crosses");
+	check(SYS(42, 0xfffffffcu, 0, 0, 0, 0, 0) == -EFAULT && SYS(331, 0xfffffffcu, 0, 0, 0, 0, 0) == -EFAULT, "pipe and pipe2 with a descriptor pair that crosses");
+	check(SYS(122, near_end, 0, 0, 0, 0, 0) == -EFAULT, "uname");
+	check(SYS(195, gstr("."), near_end, 0, 0, 0, 0) == -EFAULT, "stat64 (copied out through the guest-memory helper)");
+	check(SYS(175, 0, 0, 0xfffffffcu, 8, 0, 0) == -EFAULT, "rt_sigprocmask");
+	uint32_t sv[2];
+	long pair = socketpair(AF_UNIX, SOCK_STREAM, 0, (int*)sv);
+	write((int)sv[0], "data", 4);
+	uint32_t* args = (uint32_t*)gbuf(24);
+	uint32_t recv_args[4] = { sv[1], top, too_long, 0 };
+	memcpy(args, recv_args, 16);
+	check(pair == 0 && SYS(102, 10, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall recv");
+	uint32_t* opt = (uint32_t*)gbuf(8);
+	opt[0] = 4;
+	uint32_t opt_args[5] = { sv[1], 1, 3 /* SO_TYPE */, 0xfffffffeu, guest(opt) };
+	memcpy(args, opt_args, 20);
+	check(SYS(102, 15, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall getsockopt");
+	uint32_t pair_args[4] = { 1, 1, 0, 0xfffffffcu };
+	memcpy(args, pair_args, 16);
+	check(SYS(102, 8, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall socketpair");
+	uint32_t* lenp = (uint32_t*)gbuf(8);
+	lenp[0] = 32;
+	uint32_t name_args[3] = { sv[1], 0xfffffff0u, guest(lenp) };
+	memcpy(args, name_args, 12);
+	check(SYS(102, 6, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall getsockname with an address buffer that crosses");
+	uint32_t acc_args[4] = { sv[1], 0xfffffff0u, guest(lenp), 0 };
+	memcpy(args, acc_args, 16);
+	check(SYS(102, 18, guest(args), 0, 0, 0, 0) == -EFAULT, "accept4");
+	uint32_t to_args[6] = { sv[1], guest(opt), 4, 0, 0xfffffff0u, 32 };
+	memcpy(args, to_args, 24);
+	check(SYS(102, 11, guest(args), 0, 0, 0, 0) == -EFAULT, "sendto with an address that crosses");
+	uint32_t* msg = (uint32_t*)gbuf(28);
+	msg[0] = 0xfffffff0u;
+	msg[1] = 32;
+	uint32_t msg_args[3] = { sv[1], guest(msg), 0 };
+	memcpy(args, msg_args, 12);
+	check(SYS(102, 16, guest(args), 0, 0, 0, 0) == -EFAULT, "sendmsg with a name that crosses");
+	uint32_t* desc = (uint32_t*)gbuf(16);
+	memcpy(desc, (uint32_t[4]) { (uint32_t)-1, 0x1000, 0xfffff, 0x51 }, 16);
+	check(SYS(243, 0xfffffff8u, 0, 0, 0, 0, 0) == -EFAULT, "set_thread_area with a descriptor that crosses (read through the guest-memory helper)");
+	int intact = 1;
+	for (uint32_t i = 0; i < page; i++)
+		intact &= above[i] == 0x55;
+	check(intact, "the host's memory above 4 GiB was not written by any of them");
+	close(sv[0]);
+	close(sv[1]);
+	close(zero);
+	close(p[0]);
+	close(p[1]);
+	munmap(above, page);
+	SYS(91, top, page, 0, 0, 0, 0);
 }
 
 static void test_tls(void)
@@ -651,6 +764,7 @@ static void test_fds(void)
 	check(SYS(63, wr, 100, 0, 0, 0, 0) == 100 && SYS(63, wr, wr, 0, 0, 0, 0) == wr && SYS(63, 9999, 9999, 0, 0, 0, 0) == -EBADF,
 		"dup2, including onto itself and an invalid descriptor");
 	check(SYS(330, wr, 101, 0, 0, 0, 0) == 101 && SYS(331, guest(fds), 0, 0, 0, 0) == 0, "dup3 and pipe2");
+	check(SYS(331, guest(fds), 040000 /* O_DIRECT, the x86 value */, 0, 0, 0) == 0, "pipe2 converts O_DIRECT (040000 is O_DIRECTORY on the host)");
 	close(100);
 	close(101);
 	close(rd);
@@ -681,6 +795,7 @@ int main(void)
 	test_misc();
 	test_fcntl();
 	test_socket();
+	test_bounds();
 	test_tls();
 	test_sig();
 	test_sigmask();
