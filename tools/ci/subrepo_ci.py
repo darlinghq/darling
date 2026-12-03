@@ -605,6 +605,18 @@ def buildtree_names(build, exclude, keep, root=None):
 PACK_EXCLUDE = ["*.o", "*.d", "*.dSYM", "*.dSYM/*", "*/CMakeFiles/*", "*/cmake_install.cmake", "*/CTestTestfile.cmake"]
 
 
+def unit_buildtree_names(build, description, dirs, u):
+    """What a unit puts in its pack of the build tree: its description, the files of its directories, and the
+    "build_paths" of its definition, which its targets write outside their directories (the certificate bundle
+    of openssl_certificates is made in <build>/certs and installed by the hostcerts directory of `rest`)."""
+    names = [description]
+    for d in dirs:
+        names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
+    for p in u.get("build_paths", []):
+        names += buildtree_names(build, [], [], os.path.join(build, p))
+    return names
+
+
 def build_unit(a, cfg, u, e):
     """A unit of directories: its files in the build tree (what the units that link against it import, and the
     description of its targets) under buildtree/, its install trees under install/<component>/."""
@@ -615,9 +627,7 @@ def build_unit(a, cfg, u, e):
     if not os.path.exists(os.path.join(build, description)):
         sys.exit("%s: %s was not written" % (a.unit, description))
     dirs = unit_dirs_from_file(build, os.path.join("units", u["cmake_unit"] + ".targets"))
-    names = [description]
-    for d in dirs:
-        names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
+    names = unit_buildtree_names(build, description, dirs, u)
     for n in names:
         dst = os.path.join(stage, "buildtree", n)
         os.makedirs(os.path.dirname(dst), exist_ok=True)

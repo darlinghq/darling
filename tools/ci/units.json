@@ -589,7 +589,10 @@
       ]
     },
     "openssl_certificates": {
-      "dir": "src/external/openssl_certificates"
+      "dir": "src/external/openssl_certificates",
+      "build_paths": [
+        "certs"
+      ]
     },
     "passwordserver_sasl": {
       "dir": "src/external/passwordserver_sasl",

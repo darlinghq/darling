@@ -279,6 +279,18 @@ class UnitPack(unittest.TestCase):
             self.assertFalse(os.path.exists(build + "/cli"))
 
 
+    def test_a_unit_packs_the_paths_its_targets_write_outside_their_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in ("src/d/out.txt", "certs/Bundle/Index.data", "other/x"):
+                os.makedirs(os.path.dirname(os.path.join(tmp, f)), exist_ok=True)
+                open(os.path.join(tmp, f), "w").write("x")
+            os.symlink("missing.crt", os.path.join(tmp, "certs/abc.0"))
+            names = ci.unit_buildtree_names(tmp, "units/u.cmake", ["src/d"], {"build_paths": ["certs"]})
+            self.assertEqual(sorted(names), ["certs/Bundle/Index.data", "certs/abc.0", "src/d/out.txt", "units/u.cmake"])
+            self.assertEqual(sorted(ci.unit_buildtree_names(tmp, "units/u.cmake", ["src/d"], {})),
+                             ["src/d/out.txt", "units/u.cmake"])
+
+
 class CheckPlan(unittest.TestCase):
     CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},
                      "u": {"arches": ["a"], "hard": ["t"], "paths": []}}}
