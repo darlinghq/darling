@@ -60,7 +60,8 @@ static uint32_t gstr(const char* s)
 	return guest(p);
 }
 
-// One syscall as the guest makes it: the result is what the guest finds in eax, as a signed 32-bit value.
+// One syscall as the guest makes it: the result is a negative errno or what the guest finds in eax (an address
+// above 2 GiB is positive here).
 static long sys6(uint32_t nr, const uint32_t a[6])
 {
 	struct fex_i386_state st;
@@ -73,7 +74,7 @@ static long sys6(uint32_t nr, const uint32_t a[6])
 	st.edi = a[4];
 	st.ebp = a[5];
 	long ret = fex_linux_syscall32_dispatch(&st);
-	return ret == (int32_t)st.eax ? (int32_t)st.eax : -9999;
+	return (uint32_t)ret == st.eax ? ret : -9999;
 }
 #define SYS(nr, ...) sys6((nr), (uint32_t[6]) { __VA_ARGS__ })
 
@@ -92,6 +93,10 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 224, 355,
 	10, 12, 33, 38, 39, 40, 85, 195, 196, 197, 300,
 	13, 78, 162, 265, 266, 267,
+	41, 42, 63, 145, 146, 330, 331,
+	45, 91, 125, 163, 192,
+	54, 122,
+	55, 221,
 };
 
 static void test_table(void)
@@ -254,6 +259,61 @@ static void test_paths(void)
 	check(SYS(12, gstr(".."), 0, 0, 0, 0, 0) == 0 && SYS(40, gstr(dir), 0, 0, 0, 0, 0) == 0, "rmdir");
 }
 
+static void test_misc(void)
+{
+	uint8_t* u = gbuf(390);
+	check(SYS(122, guest(u), 0, 0, 0, 0, 0) == 0 && !strcmp((char*)u, "Linux"), "uname");
+	check(!strcmp((char*)u + 4 * 65, "i686"), "reports the machine of an i386 guest, not the host's");
+
+	int p[2];
+	pipe(p);
+	write(p[1], "abc", 3);
+	uint8_t* n = gbuf(4);
+	check(SYS(54, p[0], 0x541b /* FIONREAD */, guest(n), 0, 0, 0) == 0 && field(n, 0, 4) == 3, "ioctl FIONREAD");
+	check(SYS(54, p[0], 0x5413 /* TIOCGWINSZ */, guest(gbuf(8)), 0, 0, 0) == -ENOTTY, "an ioctl on the wrong kind of file reaches the kernel (ENOTTY)");
+	int null = open("/dev/null", O_WRONLY);
+	dup2(null, 2);
+	int err[2];
+	pipe(err);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(err[1], 2);
+		_exit(SYS(54, 1, 0x4b50 /* KDGKBTYPE */, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
+	}
+	close(err[1]);
+	char text[256] = "";
+	read(err[0], text, sizeof(text) - 1);
+	int status;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0 && strstr(text, "ioctl 0x4b50 on fd 1") != NULL, "an ioctl that is not translated is ENOSYS and named");
+	close(p[0]);
+	close(p[1]);
+}
+
+static void test_fcntl(void)
+{
+	int fd = open("/dev/null", O_RDONLY);
+	check(SYS(221, fd, 1 /* F_GETFD */, 0, 0, 0, 0) == 0 && SYS(55, fd, 2 /* F_SETFD */, 1, 0, 0, 0) == 0 && SYS(221, fd, 1, 0, 0, 0, 0) == 1, "fcntl descriptor flags");
+	long dup = SYS(221, fd, 1030 /* F_DUPFD_CLOEXEC */, 50, 0, 0, 0);
+	check(dup >= 50 && SYS(55, dup, 1, 0, 0, 0, 0) == 1, "F_DUPFD_CLOEXEC");
+	long fl = SYS(221, fd, 3 /* F_GETFL */, 0, 0, 0, 0);
+	check(fl >= 0 && (fl & O_LARGEFILE_X86) && !(fl & 0400000), "F_GETFL reports the host's O_LARGEFILE with the x86 value");
+	check(SYS(221, fd, 4 /* F_SETFL */, 04000 /* O_NONBLOCK */, 0, 0, 0) == 0 && (SYS(221, fd, 3, 0, 0, 0, 0) & 04000), "F_SETFL");
+	check(SYS(221, 9999, 1, 0, 0, 0, 0) == -EBADF, "an error is the kernel's");
+	int null = open("/dev/null", O_WRONLY);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(null, 2);
+		_exit(SYS(221, fd, 6 /* F_SETLK */, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
+	}
+	int status;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a record lock command is ENOSYS (and reported)");
+	close(null);
+	close(dup);
+	close(fd);
+}
+
 static void on_alarm(int sig)
 {
 	(void)sig;
@@ -311,6 +371,90 @@ static void test_time(void)
 	check(SYS(162, guest(rq), 0, 0, 0, 0, 0) == -EINVAL, "a bad timespec is EINVAL");
 }
 
+#define PROT_RW_I386 3
+#define MAP_PRIVATE_ANON 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS, the values of the i386 ABI */
+#define MAP_FIXED_NOREPLACE_I386 0x100000
+
+static void test_mem(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE); // the host maps in its own pages: 4 KiB on the supported host
+	long m = SYS(192, 0, page, PROT_RW_I386, MAP_PRIVATE_ANON, (uint32_t)-1, 0);
+	check(m > 0 && m < (1L << 32) && !(m % 4096), "mmap2 returns an address below 4 GiB");
+	*(volatile uint8_t*)(uintptr_t)m = 9;
+	check(*(volatile uint8_t*)(uintptr_t)m == 9, "and the memory works");
+	long top = SYS(192, 0xffff0000u, 4096, 1 /* PROT_READ */, MAP_PRIVATE_ANON | MAP_FIXED_NOREPLACE_I386, (uint32_t)-1, 0);
+	check(top == (long)0xffff0000u, "mmap2 maps the page at 0xffff0000 (Darwin's i386 commpage)");
+	check(SYS(192, 0xffff0000u, 4096, 1, MAP_PRIVATE_ANON | MAP_FIXED_NOREPLACE_I386, (uint32_t)-1, 0) == -EEXIST, "mapping it again without replacing is EEXIST");
+	check(SYS(91, 0xffff0000u, 4096, 0, 0, 0, 0) == 0, "munmap");
+	check(SYS(91, (uint32_t)m, 0, 0, 0, 0, 0) == -EINVAL, "munmap with a zero length is EINVAL");
+
+	// mmap2 counts its file offset in 4 KiB pages: one host page in, and 4 GiB in (beyond what 32 bits of bytes reach).
+	int fd = open("t32map", O_CREAT | O_RDWR | O_TRUNC, 0644);
+	unlink("t32map");
+	pwrite(fd, "first", 5, 0);
+	pwrite(fd, "second", 6, page);
+	pwrite(fd, "far", 3, 1LL << 32);
+	long f = SYS(192, 0, page, 1, 0x2 /* MAP_PRIVATE */, fd, page / 4096);
+	check(f > 0 && !memcmp((void*)(uintptr_t)f, "second", 6), "mmap2 offsets are in pages of 4 KiB");
+	long far = SYS(192, 0, page, 1, 0x2, fd, 0x100000);
+	check(far > 0 && !memcmp((void*)(uintptr_t)far, "far", 3), "an offset beyond 4 GiB of bytes is not truncated");
+	close(fd);
+
+	// mprotect makes the memory unreadable to the kernel too: a write from it fails with EFAULT.
+	int p[2];
+	pipe(p);
+	check(SYS(125, (uint32_t)m, page, 0 /* PROT_NONE */, 0, 0, 0) == 0 && SYS(4, p[1], (uint32_t)m, 1, 0, 0, 0) == -EFAULT, "mprotect(PROT_NONE) takes the access away");
+	check(SYS(125, (uint32_t)m, page, PROT_RW_I386, 0, 0, 0) == 0 && SYS(4, p[1], (uint32_t)m, 1, 0, 0, 0) == 1, "and gives it back");
+	check(SYS(125, 0xfffff000u, 0x2000, 0, 0, 0, 0) == -ENOMEM, "mprotect beyond 4 GiB is ENOMEM");
+	close(p[0]);
+	close(p[1]);
+
+	long moved = SYS(163, (uint32_t)m, page, 2 * page, 1 /* MREMAP_MAYMOVE */, 0, 0);
+	check(moved > 0 && moved < (1L << 32) && *(volatile uint8_t*)(uintptr_t)moved == 9, "mremap grows the mapping and keeps its contents below 4 GiB");
+	SYS(91, (uint32_t)moved, 2 * page, 0, 0, 0, 0);
+	SYS(91, (uint32_t)f, page, 0, 0, 0, 0);
+	SYS(91, (uint32_t)far, page, 0, 0, 0, 0);
+
+	// The loader sets the break at the end of the image; the guest grows it in steps.
+	fex_guest32_set_brk(fex_guest32_default(), 0x08000000u + 100);
+	check(SYS(45, 0, 0, 0, 0, 0, 0) == 0x08000000 + 100, "brk(0) is the initial break");
+	check(SYS(45, 0x08000000u + 100 + 2 * page, 0, 0, 0, 0, 0) == (long)(0x08000000u + 100 + 2 * page), "brk grows it");
+	*(volatile uint8_t*)(uintptr_t)(0x08000000u + 100 + 2 * page - 1) = 1;
+	check(SYS(45, 0x08000000u + 100, 0, 0, 0, 0, 0) == 0x08000000 + 100, "and shrinks it");
+}
+
+static void test_fds(void)
+{
+	uint8_t* fds = gbuf(8);
+	check(SYS(42, guest(fds), 0, 0, 0, 0, 0) == 0, "pipe");
+	int rd = (int)field(fds, 0, 4), wr = (int)field(fds, 4, 4);
+	struct i386_iov { uint32_t base, len; };
+	struct i386_iov* out = (struct i386_iov*)gbuf(16);
+	out[0].base = gstr("abc");
+	out[0].len = 3;
+	out[1].base = gstr("defgh");
+	out[1].len = 5;
+	check(SYS(146, wr, guest(out), 2, 0, 0, 0) == 8, "writev gathers two buffers");
+	uint8_t *a = gbuf(4), *b = gbuf(8);
+	struct i386_iov* in = (struct i386_iov*)gbuf(16);
+	in[0].base = guest(a);
+	in[0].len = 4;
+	in[1].base = guest(b);
+	in[1].len = 8;
+	check(SYS(145, rd, guest(in), 2, 0, 0, 0) == 8 && !memcmp(a, "abcd", 4) && !memcmp(b, "efgh", 4), "readv scatters into two buffers");
+	check(SYS(146, wr, guest(out), 2000, 0, 0, 0) == -EINVAL, "more than 1024 iovecs is EINVAL");
+
+	long d = SYS(41, wr, 0, 0, 0, 0, 0);
+	check(d > wr && SYS(6, d, 0, 0, 0, 0, 0) == 0, "dup");
+	check(SYS(63, wr, 100, 0, 0, 0, 0) == 100 && SYS(63, wr, wr, 0, 0, 0, 0) == wr && SYS(63, 9999, 9999, 0, 0, 0, 0) == -EBADF,
+		"dup2, including onto itself and an invalid descriptor");
+	check(SYS(330, wr, 101, 0, 0, 0, 0) == 101 && SYS(331, guest(fds), 0, 0, 0, 0) == 0, "dup3 and pipe2");
+	close(100);
+	close(101);
+	close(rd);
+	close(wr);
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -330,6 +474,10 @@ int main(void)
 	test_io();
 	test_paths();
 	test_time();
+	test_fds();
+	test_mem();
+	test_misc();
+	test_fcntl();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
