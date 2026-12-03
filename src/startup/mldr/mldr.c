@@ -1140,6 +1140,9 @@ static void start_thread(struct load_results* lr) {
 	if (lr->emulated_x86_64) {
 		fex_start_main_thread(lr);
 	}
+	if (lr->emulated_i386) {
+		fex_start_main_thread32(lr);
+	}
 	__asm__ volatile(
 		"mov sp, %1\n"
 		"br %0"
