@@ -136,7 +136,7 @@ void start_c(u32* sp)
 	const struct sockaddr_un_prefix { u16 family; char path[20]; }* sa = ec->dserver_socket_address();
 	check(sa != 0 && sa->family == 1 && same(sa->path, "/guest-test-socket"), "elf_calls dserver_socket_address: a guest copy of the host's address");
 	check(ec->dserver_per_thread_socket() == 41, "elf_calls dserver_per_thread_socket");
-	check((long)ec->dlopen("libx.so") == -38, "an elf_calls entry that is not implemented returns -ENOSYS (and is named on stderr)");
+	check(ec->dlopen("libx.so") == 0, "an elf_calls entry that is not implemented returns NULL, as dlopen does when it fails (and is named on stderr)");
 
 	out(g_failed ? "FAILED\n" : "all steps ok\n");
 	ec->exit(g_failed); /* through the table: the stub ends in the host's exit, which does not return */
