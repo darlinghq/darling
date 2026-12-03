@@ -88,6 +88,15 @@ run_test mldr_fex_guest_alloc32_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/guest_alloc32.c" "$fex_dir/fex_guest_alloc32.c"
 covered_ctest+=(mldr_fex_guest_alloc32)
 
+# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage; stack.c reads
+# darling-config.h, which CMake generates
+mkdir -p "$out/include"
+printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
+run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
+	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
+	"$fex_dir/fex_space32.c" "$fex_dir/fex_guest_alloc32.c"
+covered_ctest+=(mldr_i386_loader)
+
 # fex_engine.cpp is C++; the C sources are compiled by the C compiler first
 mkdir -p "$out/fexcore_paths_obj"
 : > "$out/fexcore_paths_obj.log"

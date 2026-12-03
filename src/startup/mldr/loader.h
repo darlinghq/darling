@@ -233,6 +233,8 @@ struct load_results {
 	unsigned long vm_addr_max;
 	bool _32on64;
 	bool emulated_x86_64;
+	// an i386 image run by the FEXCore shim (aarch64 hosts)
+	bool emulated_i386;
 	int32_t cputype;
 	unsigned long base;
 	uint32_t bprefs[4];

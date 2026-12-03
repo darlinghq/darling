@@ -1,0 +1,66 @@
+#ifndef _TESTS_MLDR_I386_LOADER_STUBS_H_
+#define _TESTS_MLDR_I386_LOADER_STUBS_H_
+
+// What mldr.c provides to loader.c, for the tests that include it directly (i386_loader.c). Include this after the headers it uses and before loader.c; setup_space() is the one part of mldr.c's
+// i386 path that matters here, and it only calls fex_space32_setup().
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include "loader.h"
+#include "exec_policy.h"
+#include "fex/fex_space32.h"
+
+#define PAGE_SIZE ((size_t) sysconf(_SC_PAGESIZE))
+#define PAGE_ALIGN(x) (x & ~(PAGE_SIZE-1))
+
+// The definitions mldr.c provides to loader.c and stack.c.
+static int code_signing_gate(int fd, uint64_t image_offset, struct load_results* lr)
+{
+	(void) image_offset; (void) lr;
+	return fd;
+}
+
+static void seal_segment(const char* name, uintptr_t address, uint64_t file_size, int prot)
+{
+	(void) name; (void) address; (void) file_size; (void) prot;
+}
+
+static void setup_space(struct load_results* lr, bool is_64_bit)
+{
+	if (is_64_bit || !lr->emulated_i386) {
+		fprintf(stderr, "[fex_i386_macho_run] the loader did not ask for an i386 guest space\n");
+		exit(1);
+	}
+	fex_space32_setup(lr, PAGE_SIZE * 16);
+}
+
+static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr)
+{
+	(void) cpu; (void) expect_dylinker; (void) argv; (void) lr;
+	fprintf(stderr, "[fex_i386_macho_run] unexpected load of %s (the image names a dynamic linker)\n", path);
+	exit(2);
+}
+
+static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
+{
+	return mmap(addr, length, prot, flags, fd, offset);
+}
+
+static int native_prot(int prot)
+{
+	int out = 0;
+	if (prot & VM_PROT_READ)
+		out |= PROT_READ;
+	if (prot & VM_PROT_WRITE)
+		out |= PROT_WRITE;
+	if (prot & VM_PROT_EXECUTE)
+		out |= PROT_EXEC;
+	return out;
+}
+
+#endif
