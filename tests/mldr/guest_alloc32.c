@@ -110,6 +110,59 @@ static void test_window_exhaustion_and_foreign(void)
 	fex_guest32_munmap(&sp, d, U);
 }
 
+static void test_mremap(void)
+{
+	struct fex_guest_space32 sp;
+	window(&sp, 16);
+	long a = fex_guest32_mmap(&sp, 0, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	long b = fex_guest32_mmap(&sp, 0, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	*(volatile uint8_t*)b = 42;
+	// b lies directly below a: it cannot grow upwards in place, so it has to move, and it moves below 4 GiB.
+	long moved = fex_guest32_mremap(&sp, (uint32_t)b, (uint32_t)unit, (uint32_t)(2 * unit), 0, 0);
+	check(moved == -ENOMEM, "growing without MAYMOVE into a neighbour fails");
+	moved = fex_guest32_mremap(&sp, (uint32_t)b, (uint32_t)unit, (uint32_t)(2 * unit), MREMAP_MAYMOVE, 0);
+	check(!is_error(moved) && moved < (1L << 32) && moved != b, "MAYMOVE moves the mapping to another low address");
+	check(!is_error(moved) && *(volatile uint8_t*)moved == 42, "the contents moved with it");
+	check(!is_error(moved) && fex_guest32_mmap(&sp, 0, (uint32_t)unit, PROT_RW, ANON, -1, 0) == b,
+		"the old range is free again and found by the search");
+	long shrunk = fex_guest32_mremap(&sp, (uint32_t)moved, (uint32_t)(2 * unit), (uint32_t)unit, 0, 0);
+	check(shrunk == moved, "shrinking stays in place");
+	long grown = fex_guest32_mremap(&sp, (uint32_t)moved, (uint32_t)unit, (uint32_t)(2 * unit), 0, 0);
+	check(grown == moved, "the shrunk mapping grows back in place");
+	long fixed = fex_guest32_mremap(&sp, (uint32_t)moved, (uint32_t)(2 * unit), (uint32_t)unit,
+		MREMAP_MAYMOVE | MREMAP_FIXED, 0xffff0000u);
+	check(fixed == 0xffff0000L, "MREMAP_FIXED moves it to a fixed address near the top");
+	check(fex_guest32_mremap(&sp, (uint32_t)fixed, (uint32_t)unit, (uint32_t)unit, MREMAP_FIXED, 0) == -EINVAL,
+		"MREMAP_FIXED without MAYMOVE is EINVAL");
+	fex_guest32_munmap(&sp, 0xffff0000u, (uint32_t)unit);
+	fex_guest32_munmap(&sp, (uint32_t)a, (uint32_t)unit);
+	fex_guest32_munmap(&sp, (uint32_t)b, (uint32_t)unit);
+}
+
+static void test_brk(void)
+{
+	struct fex_guest_space32 sp;
+	window(&sp, 16);
+	check(fex_guest32_brk(&sp, 0) == 0, "no break is set before the image is loaded");
+	// The image ends one unit below the window top; the break grows upwards from there.
+	uint32_t start = (uint32_t)(sp.window_lo + 4 * unit) + 100;
+	fex_guest32_set_brk(&sp, start);
+	check(fex_guest32_brk(&sp, 0) == start, "brk(0) gives the initial break");
+	check(fex_guest32_brk(&sp, start - 1) == start, "a break below the start is refused");
+	uint32_t grown = start + (uint32_t)(2 * unit);
+	check(fex_guest32_brk(&sp, grown) == grown, "the break grows");
+	*(volatile uint8_t*)(uintptr_t)(grown - 1) = 5;
+	check(*(volatile uint8_t*)(uintptr_t)(grown - 1) == 5, "the new heap is writable up to the break");
+	check(fex_guest32_brk(&sp, start + 10) == start + 10, "the break shrinks");
+	// Something of ours above the heap stops it growing: the request fails and the break stays.
+	long blocker = fex_guest32_mmap(&sp, (uint32_t)(sp.window_lo + 8 * unit), (uint32_t)unit, PROT_RW,
+		ANON | MAP_FIXED_NOREPLACE, -1, 0);
+	check(blocker > 0, "a blocker is mapped above the heap");
+	check(fex_guest32_brk(&sp, (uint32_t)(sp.window_lo + 9 * unit)) == start + 10, "a break that would run into a mapping fails");
+	fex_guest32_brk(&sp, start);
+	fex_guest32_munmap(&sp, (uint32_t)blocker, (uint32_t)unit);
+}
+
 int main(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
@@ -117,6 +170,8 @@ int main(void)
 	test_top_of_space();
 	test_placement();
 	test_window_exhaustion_and_foreign();
+	test_mremap();
+	test_brk();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

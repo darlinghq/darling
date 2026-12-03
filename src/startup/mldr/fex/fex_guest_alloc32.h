@@ -36,16 +36,29 @@ struct fex_guest_space32 {
 	size_t cap;
 	uint64_t window_lo;
 	uint64_t window_hi;
+	uint64_t brk_start; // 0: no program break
+	uint64_t brk_cur;
+	uint64_t brk_mapped_end;
 };
 
 // window_lo/window_hi bound where hint-less mmap and mremap(MAYMOVE) place memory. Both are page aligned.
 void fex_guest32_init(struct fex_guest_space32* space, uint64_t window_lo, uint64_t window_hi);
+
+// The process-wide guest space of a 32-bit guest, initialised on first use with the default window.
+struct fex_guest_space32* fex_guest32_default(void);
 
 // Return the guest address, or -errno. The flags are the Linux MAP_* values (the ones the i386 and arm64 ABIs
 // share; MAP_32BIT is dropped), offset is in bytes.
 long fex_guest32_mmap(struct fex_guest_space32* space, uint32_t addr, uint32_t len, int prot, int flags,
 	int fd, uint64_t offset);
 long fex_guest32_munmap(struct fex_guest_space32* space, uint32_t addr, uint32_t len);
+long fex_guest32_mremap(struct fex_guest_space32* space, uint32_t old_addr, uint32_t old_len, uint32_t new_len,
+	int flags, uint32_t new_addr);
+
+// The program break begins at `start` (the end of the guest's image). Linux brk: returns the break after the
+// call; a request that cannot be met leaves it unchanged.
+void fex_guest32_set_brk(struct fex_guest_space32* space, uint32_t start);
+uint32_t fex_guest32_brk(struct fex_guest_space32* space, uint32_t addr);
 
 #ifdef __cplusplus
 }
