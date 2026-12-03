@@ -94,7 +94,7 @@ mkdir -p "$out/include"
 printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
 run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
-	"$fex_dir/fex_space32.c" "$fex_dir/fex_guest_alloc32.c"
+	"$fex_dir/fex_space32.c" "$fex_dir/fex_guest_alloc32.c" "$fex_dir/fex_elfcalls32.c"
 covered_ctest+=(mldr_i386_loader)
 
 # fex_engine.cpp is C++; the C sources are compiled by the C compiler first
