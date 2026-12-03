@@ -185,6 +185,10 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	set_tests_properties(mldr_fexcore_run32 PROPERTIES
 		ENVIRONMENT FEXCORE_FAKE_SHIM_DIR=${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
 
+	add_executable(mldr_fex_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fex_abi32.c fex/fex_abi32.c)
+	target_include_directories(mldr_fex_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_fex_abi32 COMMAND mldr_fex_abi32_test)
+
 	add_executable(mldr_fex_guest_alloc32_test ${CMAKE_SOURCE_DIR}/tests/mldr/guest_alloc32.c fex/fex_guest_alloc32.c)
 	target_include_directories(mldr_fex_guest_alloc32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)

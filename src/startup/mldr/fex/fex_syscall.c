@@ -3,6 +3,7 @@
 #endif
 
 #include "fex_bridge.h"
+#include "fex_host_abi.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -169,31 +170,6 @@ static long guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long
 	return raw_host_syscall(nr, a1, a2, a3, a4, a5, a6);
 #endif
 }
-
-struct arm64_kernel_stat {
-	uint64_t st_dev;
-	uint64_t st_ino;
-	uint32_t st_mode;
-	uint32_t st_nlink;
-	uint32_t st_uid;
-	uint32_t st_gid;
-	uint64_t st_rdev;
-	uint64_t __pad1;
-	int64_t  st_size;
-	int32_t  st_blksize;
-	int32_t  __pad2;
-	int64_t  st_blocks;
-	int64_t  st_atime_sec;
-	uint64_t st_atime_nsec;
-	int64_t  st_mtime_sec;
-	uint64_t st_mtime_nsec;
-	int64_t  st_ctime_sec;
-	uint64_t st_ctime_nsec;
-	uint32_t __unused4;
-	uint32_t __unused5;
-};
-
-_Static_assert(sizeof(struct arm64_kernel_stat) == 128, "arm64 kernel_stat must be 128 bytes");
 
 static void convert_host_stat_to_x86_64(const struct arm64_kernel_stat* src, struct x86_64_linux_stat* dst)
 {
