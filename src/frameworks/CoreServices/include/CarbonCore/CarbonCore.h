@@ -28,6 +28,7 @@
 #include <CarbonCore/DriverSynchronization.h>
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/FixMath.h>
+#include <CarbonCore/fp.h>
 #include <CarbonCore/Gestalt.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
