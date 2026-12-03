@@ -324,6 +324,7 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
   HostThreadEmulator* emu = t_emulator;
   struct fex_i386_state guest{};
   fex_state_to_darling32(g_ctx.get(), t_thread_state, frame->State, &guest);
+  const uint32_t nr = guest.eax;
   for (uint32_t i = 0; i < kTlsEntries; i++) {
     if (FEXCore::Core::CPUState::CalculateGDTLimit(emu->gdt[kFirstTlsEntry + i]) != 0) {
       guest.tls_present |= 1u << i;
@@ -335,28 +336,39 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
     t_syscall32_cb(&guest);
   }
 
-  frame->State.gregs[FEXCore::X86State::REG_RAX] = guest.eax;
-  for (uint32_t i = 0; i < kTlsEntries; i++) {
-    if (!(guest.tls_update & (1u << i))) {
-      continue;
-    }
-    auto* entry = &emu->gdt[kFirstTlsEntry + i];
-    FEXCore::Core::CPUState::SetGDTBase(entry, guest.tls_base[i]);
-    FEXCore::Core::CPUState::SetGDTLimit(entry, kFlatLimit);
-    // A segment register that already holds this descriptor keeps a copy of its base.
-    const uint64_t base = FEXCore::Core::CPUState::CalculateGDTBase(*entry);
-    if ((frame->State.fs_idx >> 3) == kFirstTlsEntry + i) {
-      frame->State.fs_cached = base;
-    }
-    if ((frame->State.gs_idx >> 3) == kFirstTlsEntry + i) {
-      frame->State.gs_cached = base;
+  if (!guest.frame_restored) {
+    frame->State.gregs[FEXCore::X86State::REG_RAX] = guest.eax;
+    for (uint32_t i = 0; i < kTlsEntries; i++) {
+      if (!(guest.tls_update & (1u << i))) {
+        continue;
+      }
+      auto* entry = &emu->gdt[kFirstTlsEntry + i];
+      FEXCore::Core::CPUState::SetGDTBase(entry, guest.tls_base[i]);
+      FEXCore::Core::CPUState::SetGDTLimit(entry, kFlatLimit);
+      // A segment register that already holds this descriptor keeps a copy of its base.
+      const uint64_t base = FEXCore::Core::CPUState::CalculateGDTBase(*entry);
+      if ((frame->State.fs_idx >> 3) == kFirstTlsEntry + i) {
+        frame->State.fs_cached = base;
+      }
+      if ((frame->State.gs_idx >> 3) == kFirstTlsEntry + i) {
+        frame->State.gs_cached = base;
+      }
     }
   }
   if (guest.unwind_thread && t_exit_jmp) {
     longjmp(*t_exit_jmp, 1);
   }
-  // `int $0x80` is two bytes and FEX leaves RIP on it, as it does for `syscall`.
-  frame->State.rip += 2;
+  if (!guest.frame_restored) {
+    if (guest.signal_request && guest.signal_request->restart_syscall) {
+      frame->State.gregs[FEXCore::X86State::REG_RAX] = nr;
+    } else {
+      // `int $0x80` is two bytes and FEX leaves RIP on it, as it does for `syscall`.
+      frame->State.rip += 2;
+    }
+  }
+  for (auto* request = guest.signal_request; request; request = request->nested) {
+    darling_fex::deliver_at_syscall_return(t_thread_state, request);
+  }
 }
 
 static void reset_callret_sp(HostThreadEmulator* emu) {
@@ -495,7 +507,7 @@ static void init_fex_context(GuestMode mode) {
     std::abort();
   }
   darling_fex::host_signal_stacks_init();
-  darling_fex::signals_init(g_ctx.get(), features.SupportsAVX(), features.SupportsSVE256());
+  darling_fex::signals_init(g_ctx.get(), mode == GuestMode::X86_64, features.SupportsAVX(), features.SupportsSVE256());
 }
 
 // Creates the FEXCore context for `mode` on first use. False when the process already runs the other ABI.
