@@ -102,8 +102,7 @@ static const uint32_t g_translated[] = {
 	54, 102, 122,
 	55, 221,
 	243, 244,
-	174,
-	175,
+	37, 173, 174, 175, 176, 179, 186, 270,
 };
 
 static void test_table(void)
@@ -116,7 +115,7 @@ static void test_table(void)
 		unsupported += !fex_syscall32_is_translated(nr) && fex_syscall32_name(nr) != NULL;
 	}
 	check(bad == 0 && translated == (int)(sizeof(g_translated) / sizeof(g_translated[0])), "the table translates exactly the numbers it names");
-	check(unsupported >= 20, "and names the calls it does not translate yet");
+	check(unsupported >= 19, "and names the calls it does not translate yet");
 
 	// Every number that is not translated, named or not, fails with ENOSYS (in a child: it reports on stderr).
 	int wrong = 0;
@@ -853,6 +852,28 @@ static uint64_t host_handler(int sig)
 	return (uint64_t)(uintptr_t)hs.sa_handler;
 }
 
+static int fake_preempt(int* sig, void* info, void* uc, uint64_t* mask)
+{
+	(void)sig; (void)info; (void)uc; (void)mask;
+	return FEX_SIGNAL_AT_SYSCALL_RETURN;
+}
+
+static int fake_deliver(int sig, const void* info, void* uc, const struct fex_guest_sigaction* act,
+	const struct fex_guest_stack* alt, uint64_t old)
+{
+	(void)sig; (void)info; (void)uc; (void)act; (void)alt; (void)old;
+	return FEX_SIGNAL_DELIVERED;
+}
+
+static int g_fake_sigreturn_rc = -EFAULT;
+static uint64_t g_fake_sigreturn_mask = 0;
+
+static int fake_sigreturn(uint64_t* mask)
+{
+	*mask = g_fake_sigreturn_mask;
+	return g_fake_sigreturn_rc;
+}
+
 static void test_sig(void)
 {
 	uint8_t* act = gbuf(20);
@@ -870,20 +891,92 @@ static void test_sig(void)
 	memset(act, 0, 20);
 	SYS(174, SIGSEGV, guest(act), 0, 8, 0, 0);
 
+	// Without shim signal hooks, a guest handler is refused with -ENOSYS.
 	uint32_t handler[5] = { 0x08048000u, 0, 0, 0, 0 };
 	memcpy(act, handler, 20);
-	int null = open("/dev/null", O_WRONLY);
+	check(SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == -ENOSYS && host_handler(SIGUSR1) == 0,
+		"a signal handler is -ENOSYS when no shim signal hook is installed");
+	check(SYS(173, 0, 0, 0, 0, 0, 0) == -ENOSYS, "rt_sigreturn is -ENOSYS without a shim signal hook");
+	check(SYS(174, SIGKILL, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 0, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 65, 0, 0, 8, 0, 0) == -EINVAL, "SIGKILL and an invalid number are EINVAL");
+	check(SYS(174, SIGUSR1, guest(act), 0, 4, 0, 0) == -EINVAL, "a sigset size other than 8 is EINVAL");
+
+	// With shim signal hooks (run in a child so JIT signal handlers stay isolated):
 	pid_t pid = fork();
 	if (pid == 0) {
-		dup2(null, 2);
-		_exit(SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == -ENOSYS && host_handler(SIGUSR1) == 0 ? 0 : 1);
+		int ok = 1;
+		fex_signals_set_hooks(fake_preempt, fake_deliver, fake_sigreturn);
+		// Handler without SA_RESTORER: oldact must not leak the synthetic default restorer.
+		ok &= SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == 0;
+		ok &= SYS(174, SIGUSR1, 0, guest(old), 8, 0, 0) == 0;
+		ok &= field(old, 0, 4) == 0x08048000u && field(old, 4, 4) == 0 && field(old, 8, 4) == 0;
+
+		// kill(self, SIGUSR1) is caught by fake_preempt -> held -> returned as signal_request with default restorer.
+		struct fex_i386_state st;
+		memset(&st, 0, sizeof(st));
+		st.eax = 37;
+		st.ebx = (uint32_t)getpid();
+		st.ecx = SIGUSR1;
+		ok &= fex_linux_syscall32_dispatch(&st) == 0;
+		ok &= st.signal_request != NULL && st.signal_request->sig == SIGUSR1;
+		ok &= st.signal_request && (st.signal_request->action.flags & FEX_GUEST_SA_RESTORER) != 0 &&
+			st.signal_request->action.restorer != 0 && st.signal_request->action.restorer < FEX_GUEST32_TOP;
+
+		// rt_sigreturn restores frame_restored and guest mask.
+		g_fake_sigreturn_rc = 1;
+		g_fake_sigreturn_mask = 0;
+		memset(&st, 0, sizeof(st));
+		st.eax = 173;
+		ok &= fex_linux_syscall32_dispatch(&st) == 0 && st.frame_restored == 1;
+
+		// Negative PID sign-extension in kill/tgkill: -1 with sig 0 checks permission, invalid negative tid is EINVAL.
+		ok &= SYS(37, (uint32_t)-999999, 0, 0, 0, 0, 0) == -ESRCH;
+		ok &= SYS(270, (uint32_t)-1, (uint32_t)-1, 0, 0, 0, 0) == -EINVAL;
+
+		// rt_sigpending sees a blocked pending signal.
+		uint8_t* set = gbuf(8);
+		uint64_t usr2 = 1ULL << (SIGUSR2 - 1);
+		memcpy(set, &usr2, 8);
+		ok &= SYS(175, 0 /* SIG_BLOCK */, guest(set), 0, 8, 0, 0) == 0;
+		ok &= SYS(270, (uint32_t)getpid(), (uint32_t)gettid(), SIGUSR2, 0, 0, 0) == 0;
+		uint8_t* pend = gbuf(8);
+		ok &= SYS(176, guest(pend), 8, 0, 0, 0, 0) == 0 && (field(pend, 0, 8) & usr2) != 0;
+
+		// rt_sigsuspend unblocks SIGUSR2 temporarily, takes it, and returns -EINTR with signal_request.
+		ok &= SYS(174, SIGUSR2, guest(act), 0, 8, 0, 0) == 0;
+		uint64_t zero = 0;
+		memcpy(set, &zero, 8);
+		memset(&st, 0, sizeof(st));
+		st.eax = 179;
+		st.ebx = guest(set);
+		st.ecx = 8;
+		ok &= fex_linux_syscall32_dispatch(&st) == -EINTR && st.signal_request != NULL && st.signal_request->sig == SIGUSR2;
+
+		// sigaltstack: 12-byte struct, < 4 GiB range check, ENOMEM for small stack, EPERM while on stack.
+		uint8_t* ss = gbuf(12);
+		uint8_t* oss = gbuf(12);
+		uint8_t* altbuf = gbuf(4096);
+		uint32_t bad_range[3] = { 0xfffff000u, 0, 0x2000 };
+		memcpy(ss, bad_range, 12);
+		ok &= SYS(186, guest(ss), 0, 0, 0, 0, 0) == -EFAULT;
+		uint32_t tiny[3] = { guest(altbuf), 0, 512 };
+		memcpy(ss, tiny, 12);
+		ok &= SYS(186, guest(ss), 0, 0, 0, 0, 0) == -ENOMEM;
+		uint32_t good[3] = { guest(altbuf), 0, 4096 };
+		memcpy(ss, good, 12);
+		ok &= SYS(186, guest(ss), guest(oss), 0, 0, 0, 0) == 0 && field(oss, 4, 4) == FEX_GUEST_SS_DISABLE;
+		ok &= SYS(186, 0, guest(oss), 0, 0, 0, 0) == 0 && field(oss, 0, 4) == guest(altbuf) &&
+			field(oss, 4, 4) == 0 && field(oss, 8, 4) == 4096;
+		memset(&st, 0, sizeof(st));
+		st.eax = 186;
+		st.ebx = guest(ss);
+		st.esp = guest(altbuf) + 2048;
+		ok &= fex_linux_syscall32_dispatch(&st) == -EPERM;
+		_exit(ok ? 0 : 1);
 	}
 	int status;
 	waitpid(pid, &status, 0);
-	close(null);
-	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a signal handler is -ENOSYS (and reported) until i386 signal delivery exists");
-	check(SYS(174, SIGKILL, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 0, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 65, 0, 0, 8, 0, 0) == -EINVAL, "SIGKILL and an invalid number are EINVAL");
-	check(SYS(174, SIGUSR1, guest(act), 0, 4, 0, 0) == -EINVAL, "a sigset size other than 8 is EINVAL");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+		"i386 rt_sigaction, kill/tgkill, rt_sigpending, rt_sigsuspend, rt_sigreturn and sigaltstack work with signal hooks");
 }
 
 static void test_sigmask(void)

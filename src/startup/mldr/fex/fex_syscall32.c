@@ -15,6 +15,7 @@
 #include <string.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -498,48 +499,69 @@ static long sys_get_thread_area(struct fex_i386_state* st, const uint32_t a[6])
 	return copy_out(a[0], &desc, sizeof(desc));
 }
 
-// The guest's signal actions. A handler is guest code the host kernel cannot run, and delivering a signal to it
-// needs the i386 signal frame (not done yet), so only SIG_DFL and SIG_IGN are accepted; they are recorded here
-// and, except for the signals the JIT owns, applied to the host.
-// SIG_IGN (and SIG_DFL) for a signal the JIT owns is only recorded: the host keeps its handler. A signal the guest
-// inherited as ignored is not known here, so a query reports SIG_DFL for it.
-static struct i386_sigaction g_sigactions[65];
-static pthread_mutex_t g_sigactions_lock = PTHREAD_MUTEX_INITIALIZER;
+// Default i386 rt_sigreturn trampoline below 4 GiB (`mov $173, %eax; int $0x80`), used at delivery time when
+// the guest installs a signal handler without SA_RESTORER so rt_sigaction(oldact) keeps the guest's exact flags.
+static uint32_t ensure_default_restorer32(void)
+{
+	static uint32_t stub;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	uint32_t addr = __atomic_load_n(&stub, __ATOMIC_ACQUIRE);
+	if (addr)
+		return addr;
+	pthread_mutex_lock(&lock);
+	if (!stub) {
+		const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+		void* base = fex_guest32_host_mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (base != MAP_FAILED) {
+			static const uint8_t code[8] = { 0xb8, 0xad, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x90 };
+			memcpy(base, code, sizeof(code));
+			if (mprotect(base, page, PROT_READ | PROT_EXEC) == 0) {
+				addr = (uint32_t)(uintptr_t)base;
+				fex_guest_set_default_restorer32(addr);
+				__atomic_store_n(&stub, addr, __ATOMIC_RELEASE);
+			} else {
+				fex_guest32_host_munmap(base, page);
+			}
+		}
+	} else {
+		addr = stub;
+	}
+	pthread_mutex_unlock(&lock);
+	return addr;
+}
 
 static long sys_rt_sigaction(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	const int sig = (int32_t)a[0];
-	struct i386_sigaction act;
 	if (a[3] != sizeof(uint64_t) || sig < 1 || sig > 64)
 		return -EINVAL;
+	struct fex_guest_sigaction req = { 0 }, prev = { 0 };
 	if (a[1]) {
+		struct i386_sigaction act;
 		long rc = copy_in(&act, a[1], sizeof(act));
 		if (rc != 0)
 			return rc;
 		if (sig == SIGKILL || sig == SIGSTOP)
 			return -EINVAL;
-		if (act.handler > 1) {
-			if (diag_first(3, (uint32_t)sig))
-				dprintf(2, "[mldr/fex32] i386 rt_sigaction with a signal handler (signal %d) is not translated: "
-				"returning ENOSYS\n", sig);
-			return -ENOSYS;
-		}
+		req.handler = act.handler;
+		req.flags = act.flags;
+		req.restorer = act.restorer;
+		req.mask = act.mask;
+		if (req.handler > 1 && !(req.flags & FEX_GUEST_SA_RESTORER) && !ensure_default_restorer32())
+			return -ENOMEM;
 	}
-
-	long rc = 0;
-	pthread_mutex_lock(&g_sigactions_lock);
-	struct i386_sigaction old = g_sigactions[sig];
-	if (a[1]) {
-		if (!(FEX_JIT_SIGNALS & FEX_SIGBIT(sig))) {
-			const struct { uint64_t handler, flags, restorer, mask; } host = { act.handler, act.flags & ~0x04000000u, 0, act.mask };
-			rc = fex_host_syscall(SYS_rt_sigaction, sig, HPTR(&host), 0, sizeof(uint64_t), 0, 0);
-		}
-		if (rc == 0)
-			g_sigactions[sig] = act;
+	long rc = fex_guest_rt_sigaction_struct(sig, a[1] ? &req : NULL, a[2] ? &prev : NULL);
+	if (rc == 0 && a[2]) {
+		struct i386_sigaction old = {
+			.handler = (uint32_t)prev.handler,
+			.flags = (uint32_t)prev.flags,
+			.restorer = (uint32_t)prev.restorer,
+			.mask = prev.mask,
+		};
+		rc = copy_out(a[2], &old, sizeof(old));
 	}
-	pthread_mutex_unlock(&g_sigactions_lock);
-	return rc == 0 && a[2] ? copy_out(a[2], &old, sizeof(old)) : rc;
+	return rc;
 }
 
 static long sys_rt_sigprocmask(struct fex_i386_state* st, const uint32_t a[6])
@@ -548,6 +570,68 @@ static long sys_rt_sigprocmask(struct fex_i386_state* st, const uint32_t a[6])
 	if (!guest_range_ok(a[1], sizeof(uint64_t)) || !guest_range_ok(a[2], sizeof(uint64_t)))
 		return -EFAULT;
 	return fex_guest_rt_sigprocmask((int32_t)a[0], a[1], a[2], (int32_t)a[3]);
+}
+
+static long sys_rt_sigreturn(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)a;
+	return fex_guest_rt_sigreturn(&st->frame_restored);
+}
+
+static long sys_rt_sigpending(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!guest_range_ok(a[0], sizeof(uint64_t)))
+		return -EFAULT;
+	return fex_guest_rt_sigpending(a[0], (int32_t)a[1]);
+}
+
+static long sys_rt_sigsuspend(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((int32_t)a[1] != (int32_t)sizeof(uint64_t))
+		return -EINVAL;
+	uint64_t wait;
+	long rc = copy_in(&wait, a[0], sizeof(wait));
+	return rc != 0 ? rc : fex_guest_rt_sigsuspend(wait);
+}
+
+static long sys_sigaltstack(struct fex_i386_state* st, const uint32_t a[6])
+{
+	struct fex_guest_stack req = { 0 }, prev = { 0 };
+	if (a[0]) {
+		struct i386_stack_t ss;
+		long rc = copy_in(&ss, a[0], sizeof(ss));
+		if (rc != 0)
+			return rc;
+		if (ss.ss_flags != FEX_GUEST_SS_DISABLE && !guest_range_ok(ss.ss_sp, ss.ss_size))
+			return -EFAULT;
+		req.sp = ss.ss_sp;
+		req.flags = ss.ss_flags;
+		req.size = ss.ss_size;
+	}
+	long rc = fex_guest_sigaltstack_struct(a[0] ? &req : NULL, a[1] ? &prev : NULL, st->esp);
+	if (rc == 0 && a[1]) {
+		struct i386_stack_t old = {
+			.ss_sp = (uint32_t)prev.sp,
+			.ss_flags = prev.flags,
+			.ss_size = (uint32_t)prev.size,
+		};
+		rc = copy_out(a[1], &old, sizeof(old));
+	}
+	return rc;
+}
+
+static long sys_kill(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_kill, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+}
+
+static long sys_tgkill(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_tgkill, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
 }
 
 // sendmsg and recvmsg: the msghdr, the iovec array and the control messages are converted to the host's layouts.
@@ -786,13 +870,18 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(221, "fcntl64", sys_fcntl),
 	CUSTOM(243, "set_thread_area", sys_set_thread_area),
 	CUSTOM(244, "get_thread_area", sys_get_thread_area),
+	CUSTOM(37, "kill", sys_kill),
+	CUSTOM(173, "rt_sigreturn", sys_rt_sigreturn),
 	CUSTOM(174, "rt_sigaction", sys_rt_sigaction),
 	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
+	CUSTOM(176, "rt_sigpending", sys_rt_sigpending),
+	CUSTOM(179, "rt_sigsuspend", sys_rt_sigsuspend),
+	CUSTOM(186, "sigaltstack", sys_sigaltstack),
+	CUSTOM(270, "tgkill", sys_tgkill),
 
 	UNSUPPORTED(2, "fork"),
 	UNSUPPORTED(7, "waitpid"),
 	UNSUPPORTED(11, "execve"),
-	UNSUPPORTED(37, "kill"),
 	UNSUPPORTED(82, "select"),
 	UNSUPPORTED(90, "mmap"),
 	UNSUPPORTED(114, "wait4"),
@@ -802,15 +891,11 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	UNSUPPORTED(141, "getdents"),
 	UNSUPPORTED(142, "_newselect"),
 	UNSUPPORTED(168, "poll"),
-	UNSUPPORTED(173, "rt_sigreturn"),
-	UNSUPPORTED(179, "rt_sigsuspend"),
-	UNSUPPORTED(186, "sigaltstack"),
 	UNSUPPORTED(187, "sendfile"),
 	UNSUPPORTED(190, "vfork"),
 	UNSUPPORTED(191, "ugetrlimit"),
 	UNSUPPORTED(220, "getdents64"),
 	UNSUPPORTED(240, "futex"),
-	UNSUPPORTED(270, "tgkill"),
 	UNSUPPORTED(308, "pselect6"),
 	UNSUPPORTED(309, "ppoll"),
 	UNSUPPORTED(383, "statx"),
@@ -835,7 +920,7 @@ static void report_unsupported(uint32_t nr)
 		name ? name : "not in the table");
 }
 
-long fex_linux_syscall32_dispatch(struct fex_i386_state* state)
+static long dispatch_syscall32(struct fex_i386_state* state)
 {
 	const uint32_t nr = state->eax;
 	// the stubs of the guest's elf_calls table (fex_elfcalls32.h) enter here with a number no kernel has
@@ -855,6 +940,22 @@ long fex_linux_syscall32_dispatch(struct fex_i386_state* state)
 		report_unsupported(nr);
 		ret = -ENOSYS;
 	}
-	state->eax = (uint32_t)ret;
+	if (!state->frame_restored)
+		state->eax = (uint32_t)ret;
 	return ret;
+}
+
+long fex_linux_syscall32_dispatch(struct fex_i386_state* state)
+{
+	if (!state)
+		return -EINVAL;
+	fex_guest_syscall_release_held();
+	struct fex_i386_state entry = *state;
+	for (;;) {
+		fex_guest_syscall_reset();
+		long ret = dispatch_syscall32(state);
+		if (fex_guest_syscall_finish(ret, state->unwind_thread, state->frame_restored, &state->signal_request))
+			return ret;
+		*state = entry;
+	}
 }
