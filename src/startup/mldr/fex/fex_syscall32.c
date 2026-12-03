@@ -12,6 +12,8 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -28,16 +30,24 @@ struct sys32_entry {
 	const char* name;
 	sys32_fn fn;      // a call that converts structures or needs more than one host call
 	int16_t host_nr;  // else the aarch64 syscall that takes the same arguments (0 or -1: none; an unset entry is 0)
+	int8_t buf, len;  // arguments (0 to 5) that give a buffer's address and length, which must lie below 4 GiB; -1: none
 };
+
+// A guest buffer must end at or below 4 GiB: a real i386 kernel stops there with EFAULT, while here the range goes
+// on into the host's own memory, which the kernel would then read or write for the guest.
+static int guest_range_ok(uint32_t addr, uint32_t len)
+{
+	return (uint64_t)addr + len <= FEX_GUEST32_TOP;
+}
 
 static long copy_in(void* dst, uint32_t guest, size_t len)
 {
-	return fex_copy_from_guest(dst, GPTR(guest), len);
+	return guest_range_ok(guest, (uint32_t)len) ? fex_copy_from_guest(dst, GPTR(guest), len) : -EFAULT;
 }
 
 static long copy_out(uint32_t guest, const void* src, size_t len)
 {
-	return fex_copy_to_guest(GPTR(guest), src, len);
+	return guest_range_ok(guest, (uint32_t)len) ? fex_copy_to_guest(GPTR(guest), src, len) : -EFAULT;
 }
 
 static long sys_open(struct fex_i386_state* st, const uint32_t a[6])
@@ -69,8 +79,9 @@ static long sys_munmap(struct fex_i386_state* st, const uint32_t a[6])
 static long sys_mprotect(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	if ((uint64_t)a[0] + a[1] > FEX_GUEST32_TOP)
-		return -ENOMEM;
+	long rc = fex_guest32_check_range(fex_guest32_default(), a[0], a[1]);
+	if (rc != 0)
+		return rc;
 	return fex_host_syscall(SYS_mprotect, a[0], a[1], (int32_t)a[2], 0, 0, 0);
 }
 
@@ -95,7 +106,9 @@ static long iov_call(long host_nr, const uint32_t a[6])
 	long rc = copy_in(guest, a[1], a[2] * sizeof(guest[0]));
 	if (rc != 0)
 		return rc;
-	fex_iovec_i386_to_host(guest, host, a[2]);
+	rc = fex_iovec_i386_to_host(guest, host, a[2]);
+	if (rc != 0)
+		return rc;
 	return fex_guest_host_syscall(host_nr, (int32_t)a[0], HPTR(host), a[2], 0, 0, 0);
 }
 
@@ -120,10 +133,23 @@ static long sys_dup2(struct fex_i386_state* st, const uint32_t a[6])
 	return fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_GETFD, 0, 0, 0, 0) < 0 ? -EBADF : (int32_t)a[0];
 }
 
+static long make_pipe(uint32_t fds, long flags)
+{
+	if (!guest_range_ok(fds, 2 * sizeof(int32_t)))
+		return -EFAULT;
+	return fex_host_syscall(SYS_pipe2, fds, fex_open_flags_x86_to_host(flags), 0, 0, 0, 0);
+}
+
 static long sys_pipe(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	return fex_host_syscall(SYS_pipe2, a[0], 0, 0, 0, 0, 0);
+	return make_pipe(a[0], 0);
+}
+
+static long sys_pipe2(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return make_pipe(a[0], (int32_t)a[1]); // O_DIRECT (packet mode) has another value on the host
 }
 
 // lseek returns an off_t, a 32-bit long here: a position beyond 2 GiB is EOVERFLOW (_llseek is the call for those).
@@ -188,6 +214,8 @@ static long sys_fstatat64(struct fex_i386_state* st, const uint32_t a[6])
 static long sys_readlink(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	if (!guest_range_ok(a[1], a[2]))
+		return -EFAULT;
 	return fex_host_syscall(SYS_readlinkat, AT_FDCWD, a[0], a[1], a[2], 0, 0);
 }
 
@@ -310,6 +338,8 @@ static long sys_clock_nanosleep(struct fex_i386_state* st, const uint32_t a[6])
 static long sys_uname(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	if (!guest_range_ok(a[0], 6 * 65))
+		return -EFAULT;
 	long r = fex_host_syscall(SYS_uname, a[0], 0, 0, 0, 0, 0);
 	if (r != 0)
 		return r;
@@ -336,26 +366,39 @@ static void report_unsupported_ioctl(uint32_t fd, uint32_t cmd)
 }
 
 // The terminal and descriptor ioctls whose argument is an int, a termios or a winsize: the same bytes on both ABIs.
+// The size of the argument is known per request, so that it can be checked to lie below 4 GiB.
 static long sys_ioctl(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	uint32_t size;
 	switch (a[1]) {
 	case 0x5401: // TCGETS
 	case 0x5402: // TCSETS
 	case 0x5403: // TCSETSW
 	case 0x5404: // TCSETSF
+		size = 36; // struct termios
+		break;
 	case 0x540f: // TIOCGPGRP
 	case 0x5410: // TIOCSPGRP
-	case 0x5413: // TIOCGWINSZ
-	case 0x5414: // TIOCSWINSZ
 	case 0x541b: // FIONREAD
 	case 0x5421: // FIONBIO
+		size = 4;
+		break;
+	case 0x5413: // TIOCGWINSZ
+	case 0x5414: // TIOCSWINSZ
+		size = 8; // struct winsize
+		break;
 	case 0x5450: // FIONCLEX
 	case 0x5451: // FIOCLEX
-		return fex_guest_host_syscall(SYS_ioctl, (int32_t)a[0], a[1], a[2], 0, 0, 0);
+		size = 0;
+		break;
+	default:
+		report_unsupported_ioctl(a[0], a[1]);
+		return -ENOSYS;
 	}
-	report_unsupported_ioctl(a[0], a[1]);
-	return -ENOSYS;
+	if (!guest_range_ok(a[2], size))
+		return -EFAULT;
+	return fex_guest_host_syscall(SYS_ioctl, (int32_t)a[0], a[1], a[2], 0, 0, 0);
 }
 
 // fcntl and fcntl64 (the i386 kernel's fcntl takes the same descriptor commands). The file status flags have the
@@ -390,6 +433,7 @@ struct i386_user_desc {
 
 // The shim keeps the thread's TLS descriptors in GDT entries 12 to 14 (fex_bridge.h): the entry the guest asks
 // for, or a free one when it passes -1, becomes the base of a segment the guest loads with the entry's selector.
+// An entry cannot be freed again (the kernel's base 0 with seg_not_present is not handled): it only gets another base.
 static long sys_set_thread_area(struct fex_i386_state* st, const uint32_t a[6])
 {
 	struct i386_user_desc desc;
@@ -418,6 +462,8 @@ static long sys_set_thread_area(struct fex_i386_state* st, const uint32_t a[6])
 // The guest's signal actions. A handler is guest code the host kernel cannot run, and delivering a signal to it
 // needs the i386 signal frame (not done yet), so only SIG_DFL and SIG_IGN are accepted; they are recorded here
 // and, except for the signals the JIT owns, applied to the host.
+// SIG_IGN (and SIG_DFL) for a signal the JIT owns is only recorded: the host keeps its handler. A signal the guest
+// inherited as ignored is not known here, so a query reports SIG_DFL for it.
 static struct i386_sigaction g_sigactions[65];
 static pthread_mutex_t g_sigactions_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -459,6 +505,8 @@ static long sys_rt_sigaction(struct fex_i386_state* st, const uint32_t a[6])
 static long sys_rt_sigprocmask(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	if (!guest_range_ok(a[1], sizeof(uint64_t)) || !guest_range_ok(a[2], sizeof(uint64_t)))
+		return -EFAULT;
 	return fex_guest_rt_sigprocmask((int32_t)a[0], a[1], a[2], (int32_t)a[3]);
 }
 
@@ -477,12 +525,18 @@ static long socket_msg(int receive, const uint32_t a[3])
 		return rc;
 	if (guest.msg_iovlen > FEX_I386_IOV_MAX)
 		return -EMSGSIZE;
-	if (guest.msg_controllen > SOCKET_CONTROL_MAX)
+	if (guest.msg_name && !guest_range_ok(guest.msg_name, guest.msg_namelen))
+		return -EFAULT;
+	if (!receive && guest.msg_controllen > SOCKET_CONTROL_MAX)
 		return -ENOBUFS;
+	// A buffer for more control data than that is used up to 4 KiB: what does not fit is reported as truncated.
+	const uint32_t control_cap = guest.msg_controllen < SOCKET_CONTROL_MAX ? guest.msg_controllen : SOCKET_CONTROL_MAX;
 	rc = copy_in(giov, guest.msg_iov, guest.msg_iovlen * sizeof(giov[0]));
 	if (rc != 0)
 		return rc;
-	fex_iovec_i386_to_host(giov, hiov, guest.msg_iovlen);
+	rc = fex_iovec_i386_to_host(giov, hiov, guest.msg_iovlen);
+	if (rc != 0)
+		return rc;
 	struct msghdr host = { .msg_name = GPTR(guest.msg_name), .msg_namelen = guest.msg_namelen, .msg_iov = hiov,
 		.msg_iovlen = guest.msg_iovlen, .msg_flags = (int)guest.msg_flags };
 
@@ -499,9 +553,9 @@ static long socket_msg(int receive, const uint32_t a[3])
 		return fex_guest_host_syscall(SYS_sendmsg, (int32_t)a[0], HPTR(&host), (int32_t)a[2], 0, 0, 0);
 	}
 
-	if (guest.msg_controllen) {
+	if (control_cap) {
 		host.msg_control = hctl;
-		host.msg_controllen = 2 * (size_t)guest.msg_controllen; // the host's layout is larger
+		host.msg_controllen = 2 * (size_t)control_cap; // the host's layout is larger
 	}
 	long r = fex_guest_host_syscall(SYS_recvmsg, (int32_t)a[0], HPTR(&host), (int32_t)a[2], 0, 0, 0);
 	if (r < 0)
@@ -509,7 +563,7 @@ static long socket_msg(int receive, const uint32_t a[3])
 	int truncated = 0;
 	long control = 0;
 	if (host.msg_controllen) {
-		control = fex_cmsg_host_to_i386(hctl, host.msg_controllen, gctl, guest.msg_controllen, &truncated);
+		control = fex_cmsg_host_to_i386(hctl, host.msg_controllen, gctl, control_cap, &truncated);
 		if (control < 0)
 			return control;
 		rc = copy_out(guest.msg_control, gctl, (size_t)control);
@@ -521,6 +575,35 @@ static long socket_msg(int receive, const uint32_t a[3])
 	guest.msg_flags = (uint32_t)host.msg_flags | (truncated ? MSG_CTRUNC : 0);
 	rc = copy_out(a[1], &guest, sizeof(guest));
 	return rc != 0 ? rc : r;
+}
+
+// The socket options whose argument has the same layout on both ABIs (an int, a linger, a ucred, a name): the
+// ones a guest uses are passed on. Any other option (SO_ATTACH_FILTER holds a pointer, MCAST_JOIN_GROUP has padding,
+// SO_RCVTIMEO and SO_SNDTIMEO a timeval) would reach the kernel in the wrong layout, so it is -ENOSYS with a message.
+static int sockopt_translated(int32_t level, uint32_t name)
+{
+	static const uint8_t sol_socket[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 25, 29, 30, 32, 33, 34, 36, 38, 39 };
+	static const uint8_t tcp[] = { 1, 2, 3, 4, 5, 6, 12, 18 };
+	static const uint8_t ip[] = { 1, 2, 33, 34 };
+	static const uint8_t ipv6[] = { 16, 18, 19, 26 };
+	const uint8_t* list = level == SOL_SOCKET ? sol_socket : level == IPPROTO_TCP ? tcp : level == IPPROTO_IP ? ip :
+		level == IPPROTO_IPV6 ? ipv6 : NULL;
+	const size_t n = level == SOL_SOCKET ? sizeof(sol_socket) : level == IPPROTO_TCP ? sizeof(tcp) :
+		level == IPPROTO_IP ? sizeof(ip) : level == IPPROTO_IPV6 ? sizeof(ipv6) : 0;
+	for (size_t i = 0; i < n; i++) {
+		if (list[i] == name)
+			return 1;
+	}
+	return 0;
+}
+
+// An address buffer and the length it is announced with (accept, getsockname, recvfrom, ...): both below 4 GiB.
+static long sockaddr_ok(uint32_t addr, uint32_t lenp)
+{
+	uint32_t len = 0;
+	if (!addr)
+		return 0;
+	return copy_in(&len, lenp, sizeof(len)) != 0 || !guest_range_ok(addr, len) ? -EFAULT : 0;
 }
 
 // socketcall: the i386 kernel's single socket entry. The first argument picks the call, the second points to the
@@ -538,44 +621,75 @@ static long sys_socketcall(struct fex_i386_state* st, const uint32_t a[6])
 		return rc;
 	switch (call) {
 	case 1: return fex_host_syscall(SYS_socket, (int32_t)s[0], (int32_t)s[1], (int32_t)s[2], 0, 0, 0);
-	case 2: return fex_host_syscall(SYS_bind, (int32_t)s[0], s[1], s[2], 0, 0, 0);
-	case 3: return fex_guest_host_syscall(SYS_connect, (int32_t)s[0], s[1], s[2], 0, 0, 0);
+	case 2:
+	case 3:
+		if (!guest_range_ok(s[1], s[2]))
+			return -EFAULT;
+		return fex_guest_host_syscall(call == 2 ? SYS_bind : SYS_connect, (int32_t)s[0], s[1], s[2], 0, 0, 0);
 	case 4: return fex_host_syscall(SYS_listen, (int32_t)s[0], (int32_t)s[1], 0, 0, 0, 0);
-	case 5: return fex_guest_host_syscall(SYS_accept, (int32_t)s[0], s[1], s[2], 0, 0, 0);
-	case 6: return fex_host_syscall(SYS_getsockname, (int32_t)s[0], s[1], s[2], 0, 0, 0);
-	case 7: return fex_host_syscall(SYS_getpeername, (int32_t)s[0], s[1], s[2], 0, 0, 0);
-	case 8: return fex_host_syscall(SYS_socketpair, (int32_t)s[0], (int32_t)s[1], (int32_t)s[2], s[3], 0, 0);
-	case 9: return fex_guest_host_syscall(SYS_sendto, (int32_t)s[0], s[1], s[2], (int32_t)s[3], 0, 0);
-	case 10: return fex_guest_host_syscall(SYS_recvfrom, (int32_t)s[0], s[1], s[2], (int32_t)s[3], 0, 0);
-	case 11: return fex_guest_host_syscall(SYS_sendto, (int32_t)s[0], s[1], s[2], (int32_t)s[3], s[4], s[5]);
-	case 12: return fex_guest_host_syscall(SYS_recvfrom, (int32_t)s[0], s[1], s[2], (int32_t)s[3], s[4], s[5]);
+	case 5:
+	case 6:
+	case 7:
+		if ((rc = sockaddr_ok(s[1], s[2])) != 0)
+			return rc;
+		return fex_guest_host_syscall(call == 5 ? SYS_accept : call == 6 ? SYS_getsockname : SYS_getpeername,
+			(int32_t)s[0], s[1], s[2], 0, 0, 0);
+	case 8:
+		if (!guest_range_ok(s[3], 2 * sizeof(int32_t)))
+			return -EFAULT;
+		return fex_host_syscall(SYS_socketpair, (int32_t)s[0], (int32_t)s[1], (int32_t)s[2], s[3], 0, 0);
+	case 9:
+	case 10:
+		if (!guest_range_ok(s[1], s[2]))
+			return -EFAULT;
+		return fex_guest_host_syscall(call == 9 ? SYS_sendto : SYS_recvfrom, (int32_t)s[0], s[1], s[2], (int32_t)s[3], 0, 0);
+	case 11:
+		if (!guest_range_ok(s[1], s[2]) || !guest_range_ok(s[4], s[5]))
+			return -EFAULT;
+		return fex_guest_host_syscall(SYS_sendto, (int32_t)s[0], s[1], s[2], (int32_t)s[3], s[4], s[5]);
+	case 12:
+		if (!guest_range_ok(s[1], s[2]) || (rc = sockaddr_ok(s[4], s[5])) != 0)
+			return rc ? rc : -EFAULT;
+		return fex_guest_host_syscall(SYS_recvfrom, (int32_t)s[0], s[1], s[2], (int32_t)s[3], s[4], s[5]);
 	case 13: return fex_host_syscall(SYS_shutdown, (int32_t)s[0], (int32_t)s[1], 0, 0, 0, 0);
 	case 14:
-	case 15:
-		// SO_RCVTIMEO and SO_SNDTIMEO take a timeval, which differs on the host.
-		if ((int32_t)s[1] == SOL_SOCKET && (s[2] == 20 || s[2] == 21))
-			break;
+	case 15: {
+		if (!sockopt_translated((int32_t)s[1], s[2])) {
+			dprintf(2, "[mldr/fex32] i386 socket option %d/%u is not translated: returning ENOSYS\n", (int32_t)s[1], s[2]);
+			return -ENOSYS;
+		}
+		uint32_t len = s[4];
+		if (call == 15 && copy_in(&len, s[4], sizeof(len)) != 0)
+			return -EFAULT;
+		if (!guest_range_ok(s[3], len))
+			return -EFAULT;
 		return fex_host_syscall(call == 14 ? SYS_setsockopt : SYS_getsockopt, (int32_t)s[0], (int32_t)s[1],
 			(int32_t)s[2], s[3], s[4], 0);
+	}
 	case 16: return socket_msg(0, s);
 	case 17: return socket_msg(1, s);
-	case 18: return fex_guest_host_syscall(SYS_accept4, (int32_t)s[0], s[1], s[2], (int32_t)s[3], 0, 0);
+	case 18:
+		if ((rc = sockaddr_ok(s[1], s[2])) != 0)
+			return rc;
+		return fex_guest_host_syscall(SYS_accept4, (int32_t)s[0], s[1], s[2], (int32_t)s[3], 0, 0);
 	}
-	dprintf(2, "[mldr/fex32] i386 socketcall %u is not translated (%s): returning ENOSYS\n", call,
-		call >= 19 ? (call == 19 ? "recvmmsg" : "sendmmsg") : "a socket option with a timeval");
+	dprintf(2, "[mldr/fex32] i386 socketcall %u (%s) is not translated: returning ENOSYS\n", call,
+		call == 19 ? "recvmmsg" : "sendmmsg");
 	return -ENOSYS;
 }
 
-#define CUSTOM(nr, name, fn) [nr] = { name, fn, -1 }
-#define DIRECT(nr, name, host) [nr] = { name, NULL, host }
+#define CUSTOM(nr, name, fn) [nr] = { name, fn, -1, -1, -1 }
+#define DIRECT(nr, name, host) [nr] = { name, NULL, host, -1, -1 }
+// A direct call that reads or writes a buffer: its address and length arguments.
+#define DIRECT_BUF(nr, name, host, buf, len) [nr] = { name, NULL, host, buf, len }
 // Known to the table so that the diagnostic can name it, not translated yet.
-#define UNSUPPORTED(nr, name) [nr] = { name, NULL, -1 }
+#define UNSUPPORTED(nr, name) [nr] = { name, NULL, -1, -1, -1 }
 
 // Indexed by the Linux i386 syscall number (asm/unistd_32.h).
 static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT(1, "exit", SYS_exit),
-	DIRECT(3, "read", SYS_read),
-	DIRECT(4, "write", SYS_write),
+	DIRECT_BUF(3, "read", SYS_read, 1, 2),
+	DIRECT_BUF(4, "write", SYS_write, 1, 2),
 	CUSTOM(5, "open", sys_open),
 	DIRECT(6, "close", SYS_close),
 	CUSTOM(10, "unlink", sys_unlink),
@@ -598,7 +712,7 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(146, "writev", sys_writev),
 	DIRECT(158, "sched_yield", SYS_sched_yield),
 	CUSTOM(162, "nanosleep", sys_nanosleep),
-	DIRECT(183, "getcwd", SYS_getcwd),
+	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
 	CUSTOM(195, "stat64", sys_stat64),
 	CUSTOM(196, "lstat64", sys_lstat64),
 	CUSTOM(197, "fstat64", sys_fstat64),
@@ -614,8 +728,8 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(295, "openat", sys_openat),
 	CUSTOM(300, "fstatat64", sys_fstatat64),
 	DIRECT(330, "dup3", SYS_dup3),
-	DIRECT(331, "pipe2", SYS_pipe2),
-	DIRECT(355, "getrandom", SYS_getrandom),
+	CUSTOM(331, "pipe2", sys_pipe2),
+	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
 	CUSTOM(45, "brk", sys_brk),
 	CUSTOM(91, "munmap", sys_munmap),
@@ -668,7 +782,6 @@ int fex_syscall32_is_translated(uint32_t nr)
 	return nr < FEX_SYSCALL32_MAX && (g_table[nr].fn || g_table[nr].host_nr > 0);
 }
 
-// One line per number, so that a loop of a failing call does not flood stderr.
 static void report_unsupported(uint32_t nr)
 {
 	static uint32_t reported[(FEX_SYSCALL32_MAX + 31) / 32];
@@ -691,6 +804,8 @@ long fex_linux_syscall32_dispatch(struct fex_i386_state* state)
 
 	if (entry && entry->fn) {
 		ret = entry->fn(state, a);
+	} else if (entry && entry->host_nr > 0 && entry->buf >= 0 && !guest_range_ok(a[entry->buf], a[entry->len])) {
+		ret = -EFAULT;
 	} else if (entry && entry->host_nr > 0) {
 		ret = fex_guest_host_syscall(entry->host_nr, a[0], a[1], a[2], a[3], a[4], a[5]);
 	} else {
