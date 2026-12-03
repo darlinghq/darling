@@ -379,6 +379,88 @@ static long sys_fcntl(struct fex_i386_state* st, const uint32_t a[6])
 	return -ENOSYS;
 }
 
+// The guest's TLS descriptor, which set_thread_area fills in (struct user_desc).
+struct i386_user_desc {
+	uint32_t entry_number;
+	uint32_t base_addr;
+	uint32_t limit;
+	uint32_t flags;
+};
+
+// The shim keeps the thread's TLS descriptors in GDT entries 12 to 14 (fex_bridge.h): the entry the guest asks
+// for, or a free one when it passes -1, becomes the base of a segment the guest loads with the entry's selector.
+static long sys_set_thread_area(struct fex_i386_state* st, const uint32_t a[6])
+{
+	struct i386_user_desc desc;
+	long rc = copy_in(&desc, a[0], sizeof(desc));
+	if (rc != 0)
+		return rc;
+	uint32_t entry = desc.entry_number;
+	if (entry == (uint32_t)-1) {
+		for (uint32_t i = 0; i < 3 && entry == (uint32_t)-1; i++) {
+			if (!(st->tls_present & (1u << i)))
+				entry = 12 + i;
+		}
+		if (entry == (uint32_t)-1)
+			return -ESRCH;
+	} else if (entry < 12 || entry > 14) {
+		return -EINVAL;
+	}
+	rc = copy_out(a[0], &entry, sizeof(entry)); // the kernel reports the entry it chose
+	if (rc != 0)
+		return rc;
+	st->tls_update |= 1u << (entry - 12);
+	st->tls_base[entry - 12] = desc.base_addr;
+	return 0;
+}
+
+// The guest's signal actions. A handler is guest code the host kernel cannot run, and delivering a signal to it
+// needs the i386 signal frame (not done yet), so only SIG_DFL and SIG_IGN are accepted; they are recorded here
+// and, except for the signals the JIT owns, applied to the host.
+static struct i386_sigaction g_sigactions[65];
+static pthread_mutex_t g_sigactions_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static long sys_rt_sigaction(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	const int sig = (int32_t)a[0];
+	struct i386_sigaction act;
+	if (a[3] != sizeof(uint64_t) || sig < 1 || sig > 64)
+		return -EINVAL;
+	if (a[1]) {
+		long rc = copy_in(&act, a[1], sizeof(act));
+		if (rc != 0)
+			return rc;
+		if (sig == SIGKILL || sig == SIGSTOP)
+			return -EINVAL;
+		if (act.handler > 1) {
+			dprintf(2, "[mldr/fex32] i386 rt_sigaction with a signal handler (signal %d) is not translated: "
+				"returning ENOSYS\n", sig);
+			return -ENOSYS;
+		}
+	}
+
+	long rc = 0;
+	pthread_mutex_lock(&g_sigactions_lock);
+	struct i386_sigaction old = g_sigactions[sig];
+	if (a[1]) {
+		if (!(FEX_JIT_SIGNALS & FEX_SIGBIT(sig))) {
+			const struct { uint64_t handler, flags, restorer, mask; } host = { act.handler, act.flags & ~0x04000000u, 0, act.mask };
+			rc = fex_host_syscall(SYS_rt_sigaction, sig, HPTR(&host), 0, sizeof(uint64_t), 0, 0);
+		}
+		if (rc == 0)
+			g_sigactions[sig] = act;
+	}
+	pthread_mutex_unlock(&g_sigactions_lock);
+	return rc == 0 && a[2] ? copy_out(a[2], &old, sizeof(old)) : rc;
+}
+
+static long sys_rt_sigprocmask(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_guest_rt_sigprocmask((int32_t)a[0], a[1], a[2], (int32_t)a[3]);
+}
+
 #define CUSTOM(nr, name, fn) [nr] = { name, fn, -1 }
 #define DIRECT(nr, name, host) [nr] = { name, NULL, host }
 // Known to the table so that the diagnostic can name it, not translated yet.
@@ -440,6 +522,9 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(122, "uname", sys_uname),
 	CUSTOM(55, "fcntl", sys_fcntl),
 	CUSTOM(221, "fcntl64", sys_fcntl),
+	CUSTOM(243, "set_thread_area", sys_set_thread_area),
+	CUSTOM(174, "rt_sigaction", sys_rt_sigaction),
+	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
 
 	UNSUPPORTED(2, "fork"),
 	UNSUPPORTED(7, "waitpid"),

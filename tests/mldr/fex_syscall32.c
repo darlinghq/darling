@@ -97,6 +97,9 @@ static const uint32_t g_translated[] = {
 	45, 91, 125, 163, 192,
 	54, 122,
 	55, 221,
+	243,
+	174,
+	175,
 };
 
 static void test_table(void)
@@ -314,6 +317,91 @@ static void test_fcntl(void)
 	close(fd);
 }
 
+// set_thread_area with the shim's thread state in view: which descriptor the dispatcher asks it to write.
+static long set_thread_area(uint8_t present, uint32_t entry, uint32_t base, struct fex_i386_state* out, uint32_t* desc)
+{
+	desc[0] = entry;
+	desc[1] = base;
+	desc[2] = 0xfffff;
+	desc[3] = 0x51;
+	memset(out, 0, sizeof(*out));
+	out->eax = 243;
+	out->ebx = guest(desc);
+	out->tls_present = present;
+	return fex_linux_syscall32_dispatch(out);
+}
+
+static void test_tls(void)
+{
+	struct fex_i386_state st;
+	uint32_t* desc = (uint32_t*)gbuf(16);
+	check(set_thread_area(0, (uint32_t)-1, 0x1234000, &st, desc) == 0 && desc[0] == 12 && st.tls_update == 1 && st.tls_base[0] == 0x1234000,
+		"set_thread_area with -1 takes the first free TLS entry (12) and reports it to the guest");
+	check(set_thread_area(1, (uint32_t)-1, 0x2000, &st, desc) == 0 && desc[0] == 13 && st.tls_update == 2 && st.tls_base[1] == 0x2000, "the next call takes entry 13");
+	check(set_thread_area(7, (uint32_t)-1, 0, &st, desc) == -ESRCH && st.tls_update == 0, "no free entry is ESRCH");
+	check(set_thread_area(7, 14, 0x3000, &st, desc) == 0 && st.tls_update == 4 && st.tls_base[2] == 0x3000, "an explicit entry is used, free or not");
+	check(set_thread_area(0, 11, 0, &st, desc) == -EINVAL && set_thread_area(0, 15, 0, &st, desc) == -EINVAL && st.tls_update == 0, "an entry outside 12 to 14 is EINVAL");
+	memset(&st, 0, sizeof(st));
+	st.eax = 243;
+	st.ebx = 0xfffffff0u;
+	check(fex_linux_syscall32_dispatch(&st) == -EFAULT && st.tls_update == 0, "a bad pointer is EFAULT and changes nothing");
+}
+
+static uint64_t host_handler(int sig)
+{
+	struct sigaction hs;
+	sigaction(sig, NULL, &hs);
+	return (uint64_t)(uintptr_t)hs.sa_handler;
+}
+
+static void test_sig(void)
+{
+	uint8_t* act = gbuf(20);
+	uint8_t* old = gbuf(20);
+	uint32_t ign[5] = { 1, 0, 0, 0x5, 0 }; // SIG_IGN, flags 0, restorer 0, mask bits 0 and 2
+	memcpy(act, ign, 20);
+	check(SYS(174, SIGUSR1, guest(act), guest(old), 8, 0, 0) == 0 && field(old, 0, 4) == 0, "rt_sigaction SIG_IGN, the old action is SIG_DFL");
+	check(host_handler(SIGUSR1) == 1, "and it is applied to the host");
+	memset(act, 0, 20);
+	check(SYS(174, SIGUSR1, 0, guest(old), 8, 0, 0) == 0 && field(old, 0, 4) == 1 && field(old, 12, 8) == 5, "a query returns what was set, mask included");
+	check(SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == 0 && host_handler(SIGUSR1) == 0, "SIG_DFL restores the host's disposition");
+
+	memcpy(act, ign, 20);
+	check(SYS(174, SIGSEGV, guest(act), 0, 8, 0, 0) == 0 && host_handler(SIGSEGV) == 0, "SIG_IGN for a signal the JIT owns is recorded, not applied to the host");
+	memset(act, 0, 20);
+	SYS(174, SIGSEGV, guest(act), 0, 8, 0, 0);
+
+	uint32_t handler[5] = { 0x08048000u, 0, 0, 0, 0 };
+	memcpy(act, handler, 20);
+	int null = open("/dev/null", O_WRONLY);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(null, 2);
+		_exit(SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == -ENOSYS && host_handler(SIGUSR1) == 0 ? 0 : 1);
+	}
+	int status;
+	waitpid(pid, &status, 0);
+	close(null);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a signal handler is -ENOSYS (and reported) until i386 signal delivery exists");
+	check(SYS(174, SIGKILL, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 0, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 65, 0, 0, 8, 0, 0) == -EINVAL, "SIGKILL and an invalid number are EINVAL");
+	check(SYS(174, SIGUSR1, guest(act), 0, 4, 0, 0) == -EINVAL, "a sigset size other than 8 is EINVAL");
+}
+
+static void test_sigmask(void)
+{
+	uint8_t* set = gbuf(8);
+	uint8_t* old = gbuf(8);
+	uint64_t usr2 = 1ULL << (SIGUSR2 - 1);
+	memcpy(set, &usr2, 8);
+	sigset_t host;
+	check(SYS(175, 0 /* SIG_BLOCK */, guest(set), guest(old), 8, 0, 0) == 0, "rt_sigprocmask(SIG_BLOCK)");
+	sigprocmask(SIG_BLOCK, NULL, &host);
+	check(sigismember(&host, SIGUSR2) == 1, "blocks the signal on the host");
+	check(SYS(175, 1 /* SIG_UNBLOCK */, guest(set), guest(old), 8, 0, 0) == 0 && (field(old, 0, 8) & usr2), "SIG_UNBLOCK gives back the previous set");
+	sigprocmask(SIG_BLOCK, NULL, &host);
+	check(sigismember(&host, SIGUSR2) == 0, "and unblocks it");
+}
+
 static void on_alarm(int sig)
 {
 	(void)sig;
@@ -478,6 +566,9 @@ int main(void)
 	test_mem();
 	test_misc();
 	test_fcntl();
+	test_tls();
+	test_sig();
+	test_sigmask();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
