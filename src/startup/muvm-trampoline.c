@@ -121,8 +121,8 @@ static enum darling_target_slice sliceFromCpuType(uint32_t cputype)
 			return DARLING_TARGET_SLICE_ARM64;
 		case CPU_TYPE_X86_64:
 			return DARLING_TARGET_SLICE_X86_64;
-		case CPU_TYPE_ARM:
-			return DARLING_TARGET_SLICE_ARM32;
+		case CPU_TYPE_X86:
+			return DARLING_TARGET_SLICE_X86;
 		default:
 			return DARLING_TARGET_SLICE_NONE;
 	}
@@ -162,12 +162,27 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 	if (magic == MH_CIGAM_64 || magic == MH_MAGIC_64)
 	{
 		close(fd);
+		if (st.st_size < 32)
+			return DARLING_TARGET_SLICE_NONE;
 		uint32_t cputype;
 
 		memcpy(&cputype, header + 4, sizeof(cputype));
 		if (magic == MH_CIGAM_64)
 			cputype = swap32(cputype);
-		return sliceFromCpuType(cputype);
+		return (cputype & CPU_ARCH_ABI64) ? sliceFromCpuType(cputype) : DARLING_TARGET_SLICE_NONE;
+	}
+
+	if (magic == MH_CIGAM || magic == MH_MAGIC)
+	{
+		close(fd);
+		if (st.st_size < 28)
+			return DARLING_TARGET_SLICE_NONE;
+		uint32_t cputype;
+
+		memcpy(&cputype, header + 4, sizeof(cputype));
+		if (magic == MH_CIGAM)
+			cputype = swap32(cputype);
+		return !(cputype & CPU_ARCH_ABI64) ? sliceFromCpuType(cputype) : DARLING_TARGET_SLICE_NONE;
 	}
 
 	bool swap = false;
@@ -219,11 +234,10 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 		return DARLING_TARGET_SLICE_NONE;
 	}
 
-	// Stream entries in small fixed-size chunks on the stack (O(1) memory).
 	bool bprefs_found[4] = { false, false, false, false };
 	bool found_arm64 = false;
 	bool found_x86_64 = false;
-	bool found_arm32 = false;
+	bool found_x86 = false;
 
 	uint8_t chunk[16 * 32];
 	uint32_t remaining = nfat_arch;
@@ -255,27 +269,25 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 				found_arm64 = true;
 			else if (cputype == CPU_TYPE_X86_64)
 				found_x86_64 = true;
-			else if (cputype == CPU_TYPE_ARM)
-				found_arm32 = true;
+			else if (cputype == CPU_TYPE_X86)
+				found_x86 = true;
 		}
 		remaining -= count;
 	}
 	close(fd);
 
-	// 1. Check user/environment architecture preferences (__mldr_bprefs).
 	for (int j = 0; j < 4; j++)
 	{
 		if (bprefs && bprefs[j] && bprefs_found[j])
 			return sliceFromCpuType(bprefs[j]);
 	}
 
-	// 2. Default preference: arm64, then x86_64, then 32-bit arm.
 	if (found_arm64)
 		return DARLING_TARGET_SLICE_ARM64;
 	if (found_x86_64)
 		return DARLING_TARGET_SLICE_X86_64;
-	if (found_arm32)
-		return DARLING_TARGET_SLICE_ARM32;
+	if (found_x86)
+		return DARLING_TARGET_SLICE_X86;
 
 	return DARLING_TARGET_SLICE_NONE;
 }
@@ -303,7 +315,8 @@ void darling_read_mldr_bprefs(uint32_t bprefs[4])
 
 bool darling_muvm_needed(long page_size, enum darling_target_slice slice)
 {
-	return page_size > 4096 && slice == DARLING_TARGET_SLICE_X86_64;
+	return page_size > 4096
+		&& (slice == DARLING_TARGET_SLICE_X86_64 || slice == DARLING_TARGET_SLICE_X86);
 }
 
 bool darling_muvm_stdio_ok(int stdin_fd, int stdout_fd, int stderr_fd)

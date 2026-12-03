@@ -192,13 +192,12 @@ static bool hasCapabilities(void)
 }
 
 #if defined(__aarch64__)
-// FEXCore assumes 4 KB pages, so on a host with larger pages an x86_64 Mach-O is
-// run under muvm's guest instead. That has to happen before any prefix work, so
-// the whole run takes place where the program can be loaded. Everything else,
-// including every file this cannot make sense of, falls through unchanged.
+// FEXCore assumes 4 KB pages, so on larger-page hosts x86_64 and i386 Mach-Os
+// re-exec under muvm before any prefix work.
 static void relaunchUnderMuvm(char** argv)
 {
 	const char* which;
+	const char* arch;
 	uint32_t bprefs[4];
 	enum darling_target_slice slice;
 	size_t pageSize, index;
@@ -232,6 +231,8 @@ static void relaunchUnderMuvm(char** argv)
 		return;
 	}
 
+	arch = slice == DARLING_TARGET_SLICE_X86 ? "i386" : "x86_64";
+
 	// muvm routes its guest's console to a terminal only, so a redirected run
 	// would lose the program's output entirely rather than part of it.
 	if (!darling_muvm_stdio_ok(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO))
@@ -239,8 +240,8 @@ static void relaunchUnderMuvm(char** argv)
 		which = !isatty(STDIN_FILENO) ? "standard input"
 			: !isatty(STDOUT_FILENO) ? "standard output" : "standard error";
 		fprintf(stderr,
-			"An x86_64 program needs muvm on this host, and muvm shows a program's output only on a terminal: %s is not one.\n",
-			which);
+			"An %s program needs muvm on this host, and muvm shows a program's output only on a terminal: %s is not one.\n",
+			arch, which);
 		exit(1);
 	}
 
@@ -254,8 +255,8 @@ static void relaunchUnderMuvm(char** argv)
 		darling_muvm_wayland_wanted(getenv("WAYLAND_DISPLAY"), getenv("PATH"), darling_muvm_wayland_capable));
 
 	fprintf(stderr,
-		"Cannot run muvm: %s\nAn x86_64 program cannot be loaded on this host's %zu-byte pages; install muvm and put it on PATH.\n",
-		strerror(errno), pageSize);
+		"Cannot run muvm: %s\nAn %s program cannot be loaded on this host's %zu-byte pages; install muvm and put it on PATH.\n",
+		strerror(errno), arch, pageSize);
 	exit(1);
 }
 #endif
