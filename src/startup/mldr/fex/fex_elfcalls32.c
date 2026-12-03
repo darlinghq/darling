@@ -1,0 +1,149 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "fex_elfcalls32.h"
+#include "fex_guest_alloc32.h"
+#include <errno.h>
+#include <pthread.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+_Static_assert(sizeof(struct elf_calls) == DARLING_FEX_ELFCALL_COUNT * sizeof(void*),
+	"DARLING_FEX_ELFCALL_COUNT must match struct elf_calls field count");
+
+// An entry's index in the table is its position in struct elf_calls, whose members are all pointers.
+#define EC_INDEX(field) (offsetof(struct elf_calls, field) / sizeof(void*))
+
+// The entries, by name, for the diagnostic of the ones that are not implemented.
+#define EC_NAME(field) [EC_INDEX(field)] = #field
+static const char* const g_names[DARLING_FEX_ELFCALL_COUNT] = {
+	EC_NAME(dlopen), EC_NAME(dlclose), EC_NAME(dlsym), EC_NAME(dlerror), EC_NAME(darling_thread_create),
+	EC_NAME(darling_thread_terminate), EC_NAME(darling_thread_get_stack), EC_NAME(dlopen_fatal), EC_NAME(dlclose_fatal),
+	EC_NAME(dlsym_fatal), EC_NAME(get_errno), EC_NAME(sem_open), EC_NAME(sem_wait), EC_NAME(sem_trywait), EC_NAME(sem_post),
+	EC_NAME(sem_close), EC_NAME(sem_unlink), EC_NAME(shm_open), EC_NAME(shm_unlink), EC_NAME(exit), EC_NAME(malloc),
+	EC_NAME(free), EC_NAME(realloc), EC_NAME(sysconf), EC_NAME(dserver_socket_address), EC_NAME(dserver_per_thread_socket),
+	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
+	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
+	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child),
+};
+
+#define STUB_SIZE 8
+#define TABLE_OFFSET 512 // after the stubs (34 * 8 bytes), in the same page
+_Static_assert(DARLING_FEX_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
+_Static_assert(TABLE_OFFSET + DARLING_FEX_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
+
+static struct elf_calls g_host;
+static uint32_t g_table;
+static pthread_mutex_t g_table_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned char g_reported[DARLING_FEX_ELFCALL_COUNT];
+
+static void write_stub(uint8_t* dst, uint32_t nr)
+{
+	// movl $nr, %eax (0xb8 imm32); int $0x80 (0xcd 0x80); ret (0xc3); padding
+	dst[0] = 0xb8;
+	memcpy(&dst[1], &nr, sizeof(nr));
+	dst[5] = 0xcd;
+	dst[6] = 0x80;
+	dst[7] = 0xc3;
+}
+
+uint32_t fex_elfcalls32_table(const struct elf_calls* host)
+{
+	pthread_mutex_lock(&g_table_lock);
+	if (!g_table) {
+		const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+		void* base = fex_guest32_host_mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (base == MAP_FAILED) {
+			fprintf(stderr, "[mldr/fex32] cannot map the page of the guest's elf_calls table: %s\n", strerror(errno));
+			abort();
+		}
+		uint32_t* table = (uint32_t*)((uint8_t*)base + TABLE_OFFSET);
+		for (uint32_t i = 0; i < DARLING_FEX_ELFCALL_COUNT; i++) {
+			write_stub((uint8_t*)base + i * STUB_SIZE, DARLING_FEX_ELFCALL_SYSCALL_BASE + i);
+			table[i] = (uint32_t)((uintptr_t)base + i * STUB_SIZE);
+		}
+		if (mprotect(base, page, PROT_READ | PROT_EXEC) != 0) {
+			fprintf(stderr, "[mldr/fex32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
+			abort();
+		}
+		g_host = *host;
+		g_table = (uint32_t)((uintptr_t)base + TABLE_OFFSET);
+	}
+	const uint32_t table = g_table;
+	pthread_mutex_unlock(&g_table_lock);
+	return table;
+}
+
+// One stderr line per entry, the first time the guest calls it.
+static long unsupported(uint32_t index, const char* why)
+{
+	if (!__atomic_exchange_n(&g_reported[index], 1, __ATOMIC_RELAXED))
+		dprintf(2, "[mldr/fex32] i386 elf_calls %s is not translated (%s): returning ENOSYS\n", g_names[index], why);
+	return -ENOSYS;
+}
+
+#define NOT_YET "not implemented for i386 guests"
+
+// Calls the host's function of an entry, or reports the entry if the host has none (an unset member is not an error
+// here: the call is reported like an untranslated one). CALL_VOID is for the entries that return nothing.
+#define CALL(field, ...) (g_host.field ? (long)g_host.field(__VA_ARGS__) : unsupported(index, "the host has none"))
+#define CALL_VOID(field, ...) (g_host.field ? (g_host.field(__VA_ARGS__), 0L) : unsupported(index, "the host has none"))
+
+long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
+{
+	if (index >= DARLING_FEX_ELFCALL_COUNT)
+		return -ENOSYS;
+
+	// cdecl: the arguments are the words above the return address. Two are enough for what is implemented; a call
+	// that takes fewer may sit at the very end of the stack, where the second word does not exist.
+	uint32_t arg[2] = { 0, 0 };
+	if (fex_copy_from_guest(arg, (const void*)(uintptr_t)((uint64_t)state->esp + 4), sizeof(arg)) != 0 &&
+	    fex_copy_from_guest(arg, (const void*)(uintptr_t)((uint64_t)state->esp + 4), sizeof(arg[0])) != 0)
+		arg[0] = 0;
+
+	long ret;
+	switch (index) {
+	case EC_INDEX(exit):
+		ret = CALL_VOID(exit, (int)arg[0]);
+		break;
+	case EC_INDEX(get_errno):
+		ret = CALL(get_errno);
+		break;
+	case EC_INDEX(sysconf):
+		ret = CALL(sysconf, (int)arg[0]);
+		break;
+	case EC_INDEX(dserver_per_thread_socket):
+		ret = CALL(dserver_per_thread_socket);
+		break;
+	case EC_INDEX(dserver_per_thread_socket_refresh):
+		ret = CALL_VOID(dserver_per_thread_socket_refresh);
+		break;
+	case EC_INDEX(dserver_close_socket):
+		ret = CALL_VOID(dserver_close_socket, (int)arg[0]);
+		break;
+	case EC_INDEX(dserver_get_process_lifetime_pipe):
+		ret = CALL(dserver_get_process_lifetime_pipe);
+		break;
+	case EC_INDEX(dserver_process_lifetime_pipe_refresh):
+		ret = CALL(dserver_process_lifetime_pipe_refresh);
+		break;
+	case EC_INDEX(dserver_close_process_lifetime_pipe):
+		ret = CALL_VOID(dserver_close_process_lifetime_pipe, (int)arg[0]);
+		break;
+	case EC_INDEX(inherited_nofile_limit): // the guest's pointer is the host's: two unsigned ints below 4 GiB
+		ret = (uint64_t)arg[0] + 2 * sizeof(unsigned int) > FEX_GUEST32_TOP
+			? -EFAULT : CALL(inherited_nofile_limit, (unsigned int*)(uintptr_t)arg[0]);
+		break;
+	default:
+		ret = unsupported(index, NOT_YET);
+		break;
+	}
+	state->eax = (uint32_t)ret;
+	return ret;
+}
