@@ -27,8 +27,15 @@
 // tracking works with the global coordinates the CoreGraphics events report, which are
 // consistent for the windows of the process.
 //
-// The menu bar window is the one place the menu bar of a Carbon application is shown. AppKit, when it
-// shows the menu inside a window or in a bar of its own, does so without this code.
+// The menu bar is shown as AppKit shows its main menu (see +[NSWindow _usesInWindowMenuBar] and
+// NSMenuBarController): as a strip inside each window that can carry one (a document window, see
+// MacWindows.c), and in a menu bar window along the top of the main display while the application owns the
+// menu bar, it is visible (HideMenuBar, SetSystemUIMode) and no visible window carries a strip. Both are drawn with
+// HITheme and tracked by MenuSelect(). The setting that decides between the strips and the bar is read by
+// CoreGraphics for both frameworks (_CGSMenuBarUsesWindows(): DarlingMenuBarStyle), and the windows that carry
+// a strip are told to it as well (_CGSMenuStripSetCarried()), so an application that has windows of both
+// frameworks has no second menu bar. A Carbon application that has no menu bar of its own (it never drew one)
+// shows nothing here, whichever frameworks its windows are from.
 
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/CarbonEventsCore.h>
@@ -528,10 +535,9 @@ static void freeBarTitles(struct BarTitle* titles, ItemCount count)
 	free(titles);
 }
 
-static void drawBar(struct MenuWindow* win, struct BarTitle* titles, ItemCount count, MenuRef selected)
+static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles, ItemCount count, MenuRef selected)
 {
-	CGContextRef ctx = win->bitmap;
-	HIRect bounds = CGRectMake(0, 0, win->width, win->height);
+	HIRect bounds = CGRectMake(0, 0, width, kBarHeight);
 	HIThemeMenuBarDrawInfo barInfo = { 0, kThemeMenuBarNormal, 0 };
 
 	CGContextClearRect(ctx, bounds);
@@ -549,23 +555,150 @@ static void drawBar(struct MenuWindow* win, struct BarTitle* titles, ItemCount c
 	}
 }
 
+// The strips of the windows that carry the menu bar: the same drawing, in the width of each window
+static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selected)
+{
+	_HIWindowsForEachStrip(^(WindowRef window, CGRect strip) {
+		size_t width = (size_t) ceil(strip.size.width), height = (size_t) ceil(strip.size.height);
+
+		if (width == 0 || height == 0)
+			return;
+
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, width * 4, space,
+			kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+
+		CGColorSpaceRelease(space);
+		if (!ctx)
+			return;
+		// The drawing code works with the origin at the top-left
+		CGContextTranslateCTM(ctx, 0, height);
+		CGContextScaleCTM(ctx, 1, -1);
+		drawBarInto(ctx, width, titles, count, selected);
+
+		CGImageRef image = CGBitmapContextCreateImage(ctx);
+
+		if (image)
+		{
+			_HIWindowDrawStrip(window, image);
+			CGImageRelease(image);
+		}
+		CGContextRelease(ctx);
+	});
+}
+
+// Draws what is on screen of the menu bar: the menu bar window if there is one, and the strips
 static void redrawBar(MenuRef selected)
 {
-	if (!g_barWindow)
-		return;
-
 	struct BarTitle* titles;
 	ItemCount count = copyBarTitles(&titles);
 
-	drawBar(g_barWindow, titles, count, selected);
+	if (g_barWindow)
+	{
+		drawBarInto(g_barWindow->bitmap, g_barWindow->width, titles, count, selected);
+		presentMenuWindow(g_barWindow);
+	}
+	drawStrips(titles, count, selected);
 	freeBarTitles(titles, count);
-	presentMenuWindow(g_barWindow);
 }
 
-// Shows, updates or hides the menu bar window
-static void updateBarWindow(bool create)
+// Where the menu bar is shown. The strips are wanted by the policy of AppKit (see the comment at the top of
+// the file), fixed at first use because the frames of the windows depend on it.
+static bool stripsPolicy(void)
 {
-	if (!IsMenuBarVisible())
+	static bool value;
+	static dispatch_once_t once;
+
+	dispatch_once(&once, ^{
+		value = _CGSMenuBarUsesWindows();
+	});
+	return value;
+}
+
+static bool g_barRequested;        // DrawMenuBar() was called: the application has a menu bar to show
+static char g_stripOwner;          // identifies this framework to _CGSMenuStripSetCarried()
+static CFAbsoluteTime g_notOwnedSince;   // the menu bar owner is another application since then, or 0
+static CFRunLoopTimerRef g_hideTimer;
+static CFRunLoopObserverRef g_observer;
+// How long the menu bar window stays after the application stopped owning the menu bar: the owner is often
+// not known for a moment between two windows of the application (AppKit's NSMenuBarController waits as long)
+static const CFTimeInterval kBarHideDelay = 0.5;
+
+static ItemCount barMenuCount(void)
+{
+	MenuRef* menus = NULL;
+	ItemCount count = _HICopyMenuBarMenus(&menus);
+
+	for (ItemCount i = 0; i < count; i++)
+		CFRelease((CFTypeRef) menus[i]);
+	free(menus);
+	return count;
+}
+
+bool _HIMenuStripsWanted(void)
+{
+	return g_barRequested && IsMenuBarVisible() && stripsPolicy() && barMenuCount() > 0;
+}
+
+// Whether another application owns the menu bar. With no owner known (nothing reported to CoreGraphics) it is
+// this one's, as this was the menu bar's only place before.
+static bool ownedByOther(void)
+{
+	pid_t owner = 0;
+
+	return _CGSGetMenuBarOwnerProcess(&owner) == kCGErrorSuccess && owner != getpid();
+}
+
+static void refreshMenuBars(void);
+
+static void cancelHideTimer(void)
+{
+	if (g_hideTimer)
+	{
+		CFRunLoopTimerInvalidate(g_hideTimer);
+		CFRelease(g_hideTimer);
+		g_hideTimer = NULL;
+	}
+}
+
+// Whether the menu bar window along the top of the main display is wanted: the application has a menu bar and
+// it is visible, no visible window carries it as a strip, and the application owns it
+static bool barWanted(void)
+{
+	if (!g_barRequested || !IsMenuBarVisible())
+		return false;
+	if (stripsPolicy() && (_HIWindowsAnyStripVisible() || _CGSMenuStripCarriedByOthers(&g_stripOwner)))
+		return false;
+	// The menu bar window of AppKit, in the same process, is the process's bar already
+	if (!g_barWindow && _CGSMenuBarWindowShownByOthers(&g_stripOwner))
+		return false;
+	if (ownedByOther())
+	{
+		CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+
+		// An application that does not own the menu bar any more gives its bar up after a moment, which
+		// is no flicker for the moment between two windows
+		if (g_notOwnedSince == 0)
+			g_notOwnedSince = now;
+		if (!g_hideTimer && g_barWindow)
+		{
+			g_hideTimer = CFRunLoopTimerCreateWithHandler(NULL, now + kBarHideDelay, 0, 0, 0, ^(CFRunLoopTimerRef timer) {
+				cancelHideTimer();
+				refreshMenuBars();
+			});
+			CFRunLoopAddTimer(CFRunLoopGetMain(), g_hideTimer, kCFRunLoopCommonModes);
+		}
+		return g_barWindow && now - g_notOwnedSince < kBarHideDelay;
+	}
+	g_notOwnedSince = 0;
+	cancelHideTimer();
+	return true;
+}
+
+// Shows or hides the menu bar window
+static void updateBarWindow(void)
+{
+	if (!barWanted())
 	{
 		if (g_barWindow)
 		{
@@ -576,27 +709,68 @@ static void updateBarWindow(bool create)
 	}
 	if (!g_barWindow)
 	{
-		if (!create)
-			return;
 		CGRect display = mainDisplayBounds();
 
 		g_barWindow = createMenuWindow(CGRectMake(display.origin.x, display.origin.y, display.size.width, kBarHeight), kCGMainMenuWindowLevel);
-		if (!g_barWindow)
-			return;
 	}
+}
+
+// Tells the other frameworks of the process whether there is a menu bar window
+static void publishBarWindow(void)
+{
+	_CGSMenuBarWindowSetShown(&g_stripOwner, g_barWindow != NULL);
+}
+
+// The windows that are shown, the bar or the strips are not what they should be: with the policy, the
+// application's windows (of any framework in the process) and the owner of the menu bar as they are now
+static void observeBeforeWaiting(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void* info)
+{
+	if (!g_barRequested)
+		return;
+	if (_HIWindowsUpdateStrips() || barWanted() != (g_barWindow != NULL))
+		refreshMenuBars();
+}
+
+static void refreshMenuBars(void)
+{
+	if (!g_observer)
+	{
+		g_observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting, true, 0, observeBeforeWaiting, NULL);
+		CFRunLoopAddObserver(CFRunLoopGetMain(), g_observer, kCFRunLoopCommonModes);
+	}
+	_HIWindowsUpdateStrips();
+	_CGSMenuStripSetCarried(&g_stripOwner, stripsPolicy() && _HIWindowsAnyStripVisible());
+	updateBarWindow();
+	publishBarWindow();
 	redrawBar(NULL);
+}
+
+void _HIMenuStripsChanged(void)
+{
+	if (g_barRequested)
+		refreshMenuBars();
+}
+
+void _HIMenuBarActivated(void)
+{
+	// The application that becomes the active one owns the menu bar
+	_CGSSetMenuBarOwnerProcess(getpid());
+	_HIMenuStripsChanged();
 }
 
 void _HIMenuBarChanged(void)
 {
-	// What is on screen is brought up to date by DrawMenuBar(), as the Menu Manager always did
+	// What is on screen is brought up to date by DrawMenuBar(), as the Menu Manager always did; the
+	// windows only take or give up the room for their strips
+	if (g_barRequested)
+		_HIWindowsUpdateStrips();
 }
 
 void _HIRedrawMenuBar(void)
 {
 	// Only a menu bar that was drawn once follows; DrawMenuBar() starts it
-	if (g_barWindow || !IsMenuBarVisible())
-		updateBarWindow(false);
+	if (g_barRequested)
+		refreshMenuBars();
 }
 
 void _HIMenuChanged(MenuRef menu)
@@ -606,7 +780,8 @@ void _HIMenuChanged(MenuRef menu)
 
 void DrawMenuBar(void)
 {
-	updateBarWindow(true);
+	g_barRequested = true;
+	refreshMenuBars();
 }
 
 void InvalMenuBar(void)
@@ -632,6 +807,8 @@ struct Tracking
 	struct Level levels[kMaxLevels];
 	int depth;               // the number of open menus
 	bool fromBar;
+	CGPoint barOrigin;       // the top-left of the menu bar being tracked (the bar window or a strip), global
+	CGFloat barWidth;
 	struct BarTitle* titles;
 	ItemCount titleCount;
 	MenuRef barSelected;     // the bar menu that is open
@@ -739,13 +916,14 @@ static MenuItemIndex itemAtPoint(const struct Level* level, CGPoint point)
 
 static ItemCount titleAtPoint(const struct Tracking* tracking, CGPoint point)
 {
-	CGRect display = mainDisplayBounds();
-
-	if (!tracking->fromBar || point.y < display.origin.y || point.y >= display.origin.y + kBarHeight)
+	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + kBarHeight)
 		return (ItemCount) -1;
+
+	CGFloat x = point.x - tracking->barOrigin.x;
+
 	for (ItemCount i = 0; i < tracking->titleCount; i++)
 	{
-		if (point.x >= tracking->titles[i].left && point.x < tracking->titles[i].left + tracking->titles[i].width)
+		if (x >= tracking->titles[i].left && x < tracking->titles[i].left + tracking->titles[i].width)
 			return i;
 	}
 	return (ItemCount) -1;
@@ -757,7 +935,7 @@ static void openBarMenu(struct Tracking* tracking, ItemCount title)
 	tracking->barSelected = tracking->titles[title].menu;
 	redrawBar(tracking->barSelected);
 	if (_HIMenuIsEnabled(tracking->barSelected))
-		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->titles[title].left, mainDisplayBounds().origin.y + kBarHeight - kMenuPadding), 0);
+		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->barOrigin.x + tracking->titles[title].left, tracking->barOrigin.y + kBarHeight - kMenuPadding), 0);
 }
 
 static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
@@ -1097,9 +1275,23 @@ static UInt32 menuSelect(Point startPt, MenuRef* outChosen)
 		*outChosen = NULL;
 
 	memset(&tracking, 0, sizeof(tracking));
-	updateBarWindow(true);
-	if (!g_barWindow)
-		return 0;
+
+	// The menu bar that was clicked: the strip of a window if the point is in one, else the menu bar window
+	CGRect strip;
+
+	if (_HIWindowsStripAtPoint(CGPointMake(startPt.h, startPt.v), &strip))
+	{
+		tracking.barOrigin = strip.origin;
+		tracking.barWidth = strip.size.width;
+	}
+	else
+	{
+		updateBarWindow();
+		if (!g_barWindow)
+			return 0;
+		tracking.barOrigin = mainDisplayBounds().origin;
+		tracking.barWidth = mainDisplayBounds().size.width;
+	}
 	tracking.fromBar = true;
 	tracking.root = AcquireRootMenu();
 	tracking.titleCount = copyBarTitles(&tracking.titles);
@@ -1164,7 +1356,7 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event)
 	HIPoint location;
 	EventMouseButton button = kEventMouseButtonPrimary;
 
-	if (!g_barWindow || GetEventParameter(event, kEventParamMouseLocation, typeHIPoint, NULL, sizeof(location), NULL, &location) != noErr)
+	if (GetEventParameter(event, kEventParamMouseLocation, typeHIPoint, NULL, sizeof(location), NULL, &location) != noErr)
 		return eventNotHandledErr;
 	GetEventParameter(event, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
 	if (button != kEventMouseButtonPrimary)
@@ -1172,7 +1364,8 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event)
 
 	CGRect display = mainDisplayBounds();
 
-	if (location.y < display.origin.y || location.y >= display.origin.y + kBarHeight)
+	if (!_HIWindowsStripAtPoint(CGPointMake(location.x, location.y), NULL) &&
+		(!g_barWindow || location.y < display.origin.y || location.y >= display.origin.y + kBarHeight))
 		return eventNotHandledErr;
 
 	Point point = { (short) location.y, (short) location.x };

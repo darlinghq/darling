@@ -94,6 +94,7 @@ struct OpaqueWindowPtr
 	bool hasBrush;           // the background is a theme brush
 	SInt16 brush;
 	CGRect controlsDirty;    // classic windows: what the controls changed in (window coordinates)
+	int stripHeight;         // the menu strip above the content (part of the window system's window), 0 for none
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
@@ -458,7 +459,7 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			break;
 		case kCGSWindowEventBounds:
 		{
-			Rect now = { (short) rect.origin.y, (short) rect.origin.x,
+			Rect now = { (short) rect.origin.y + window->stripHeight, (short) rect.origin.x,
 				(short) (rect.origin.y + rect.size.height), (short) (rect.origin.x + rect.size.width) };
 
 			windowBoundsChanged(window, &now, 0);
@@ -546,6 +547,7 @@ static void portFlushed(CFNotificationCenterRef center, void* observer, CFNotifi
 	}
 	if (image)
 	{
+		origin.y += window->stripHeight;
 		_CGSWindowDrawImage(connection(), window->cgsWindow, image, origin);
 		CGImageRelease(image);
 	}
@@ -726,6 +728,17 @@ static Rect frameOfClass(WindowClass cls, WindowAttributes attributes)
 	}
 }
 
+// The frame the window has now: that of its class, with the menu strip between the title bar and the content.
+// The content region does not change with the strip (its place is where the program put it); the strip is part
+// of the structure region, as the strip of an AppKit window is part of its frame.
+static Rect frameOfWindow(WindowRef window)
+{
+	Rect frame = frameOfClass(window->windowClass, window->attributes);
+
+	frame.top += window->stripHeight;
+	return frame;
+}
+
 static const EventTypeSpec kDefaultHandlerTypes[] = {
 	{ kEventClassWindow, kEventWindowUpdate },
 	{ kEventClassWindow, kEventWindowPaint },
@@ -827,6 +840,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 
 	_HIControlsWindowCreated(window);
 	*newWindow = window;
+	_HIMenuStripsChanged();
 	return noErr;
 }
 
@@ -866,6 +880,7 @@ static void destroyWindow(WindowRef window)
 	_HIDestroyEventTarget(window->target);
 	window->magic = 0;
 	free(window);
+	_HIMenuStripsChanged();
 }
 
 void DisposeWindow(WindowRef window)
@@ -945,6 +960,7 @@ void ShowWindow(WindowRef window)
 #else
 	scheduleUpdate(window);
 #endif
+	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowShown, NULL);
 
 	// With no active window the window that appears is it
@@ -960,6 +976,7 @@ void HideWindow(WindowRef window)
 	sendWindowEvent(window, kEventWindowHiding, NULL);
 	window->visible = false;
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
+	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowHidden, NULL);
 
 	if (window == g_activeWindow)
@@ -1677,7 +1694,7 @@ static bool hasTitleBar(WindowRef window)
 
 static Rect structureOf(WindowRef window)
 {
-	Rect frame = frameOfClass(window->windowClass, window->attributes);
+	Rect frame = frameOfWindow(window);
 
 	return (Rect) { window->content.top - frame.top, window->content.left - frame.left,
 		window->content.bottom + frame.bottom, window->content.right + frame.right };
@@ -1689,7 +1706,18 @@ static Rect titleBarOf(WindowRef window)
 
 	if (window->attributes & kWindowSideTitlebarAttribute)
 		return (Rect) { window->content.top, structure.left, window->content.bottom, window->content.left };
-	return (Rect) { structure.top, window->content.left, window->content.top, window->content.right };
+	return (Rect) { structure.top, window->content.left, window->content.top - window->stripHeight, window->content.right };
+}
+
+static bool pointInRect(const Rect* r, Point p)
+{
+	return p.h >= r->left && p.h < r->right && p.v >= r->top && p.v < r->bottom;
+}
+
+// The strip is in the frame between the title bar and the content
+static Rect stripOf(WindowRef window)
+{
+	return (Rect) { window->content.top - window->stripHeight, window->content.left, window->content.top, window->content.right };
 }
 
 OSStatus GetWindowBounds(WindowRef window, WindowRegionCode regionCode, Rect* globalBounds)
@@ -1742,7 +1770,9 @@ static OSStatus applyBounds(WindowRef window, const Rect* content)
 	if (content->right <= content->left || content->bottom <= content->top)
 		return paramErr;
 
-	CGRect frame = CGRectMake(content->left, content->top, content->right - content->left, content->bottom - content->top);
+	// The window system's window holds the strip above the content
+	CGRect frame = CGRectMake(content->left, content->top - window->stripHeight, content->right - content->left,
+		content->bottom - content->top + window->stripHeight);
 	CGSRegionRef region = NULL;
 
 	if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
@@ -1766,7 +1796,7 @@ static OSStatus applyBounds(WindowRef window, const Rect* content)
 				CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
 				CGSRegionRelease(region);
 			}
-			now = (Rect) { (short) frame.origin.y, (short) frame.origin.x,
+			now = (Rect) { (short) frame.origin.y + window->stripHeight, (short) frame.origin.x,
 				(short) (frame.origin.y + frame.size.height), (short) (frame.origin.x + frame.size.width) };
 		}
 	}
@@ -1793,7 +1823,7 @@ OSStatus SetWindowBounds(WindowRef window, WindowRegionCode regionCode, const Re
 			break;
 		case kWindowStructureRgn:
 		{
-			Rect frame = frameOfClass(window->windowClass, window->attributes);
+			Rect frame = frameOfWindow(window);
 
 			content = (Rect) { content.top + frame.top, content.left + frame.left, content.bottom - frame.bottom, content.right - frame.right };
 			break;
@@ -1811,7 +1841,7 @@ OSStatus MoveWindowStructure(WindowRef window, SInt16 hGlobal, SInt16 vGlobal)
 
 	Rect content = window->content;
 
-	OffsetRect(&content, hGlobal - content.left, vGlobal + frameOfClass(window->windowClass, window->attributes).top - content.top);
+	OffsetRect(&content, hGlobal - content.left, vGlobal + frameOfWindow(window).top - content.top);
 	return applyBounds(window, &content);
 }
 
@@ -2048,7 +2078,7 @@ void _HIWindowEndDrawing(WindowRef window, CGContextRef context, CGRect drawn)
 
 				if (piece)
 				{
-					_CGSWindowDrawImage(connection(), window->cgsWindow, piece, part.origin);
+					_CGSWindowDrawImage(connection(), window->cgsWindow, piece, CGPointMake(part.origin.x, part.origin.y + window->stripHeight));
 					CGImageRelease(piece);
 				}
 			}
@@ -2462,9 +2492,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 	if (kind == kEventMouseDown)
 	{
-		g_mouseGrab = window;
 		if (!window->active && canActivate(window) && !(window->attributes & kWindowIgnoreClicksAttribute))
 			SelectWindow(window);
+
+		// A click in the menu strip is not for the window: the application's handlers come next, and the
+		// standard one tracks the menus (see _HIHandleMenuBarMouseDown())
+		Rect strip = stripOf(window);
+
+		if (window->stripHeight && pointInRect(&strip, (Point) { (short) location.y, (short) location.x }))
+			return eventNotHandledErr;
+		g_mouseGrab = window;
 	}
 	else if (kind == kEventMouseUp)
 		g_mouseGrab = NULL;
@@ -2499,6 +2536,157 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		});
 	}
 	return result;
+}
+
+#pragma mark Menu strips
+
+// Whether the window carries the menu bar as a strip: a document window with the in-window menu attribute and
+// a title bar on top (as AppKit's +hasMainMenuForStyleMask: asks for a titled window, with no side title bar), while
+// the strips are wanted.
+static bool windowCanCarryStrip(WindowRef window)
+{
+	return (window->attributes & kWindowInWindowMenuAttribute) && hasTitleBar(window) &&
+		!(window->attributes & kWindowSideTitlebarAttribute);
+}
+
+enum { kStripHeight = 22 };
+
+// The number of windows of the application, with the lock held
+static int windowCountLocked(void)
+{
+	int count = 0;
+
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		count++;
+	return count;
+}
+
+bool _HIWindowsUpdateStrips(void)
+{
+	bool wanted = _HIMenuStripsWanted();
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	WindowRef* change = calloc(windowCountLocked() + 1, sizeof(WindowRef));
+
+	for (struct OpaqueWindowPtr* w = g_windows; change && w; w = w->next)
+	{
+		bool carries = wanted && windowCanCarryStrip(w);
+
+		if (carries != (w->stripHeight != 0))
+			change[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+
+	for (int i = 0; i < count; i++)
+	{
+		WindowRef window = change[i];
+
+		if (!IsValidWindowPtr(window))
+			continue;
+		window->stripHeight = (wanted && windowCanCarryStrip(window)) ? kStripHeight : 0;
+
+		// The window system's window changes with the strip, not the content: it is put where it
+		// was, and everything in the content is drawn again (it moved in the window system's window)
+		Rect content = window->content;
+
+		applyBounds(window, &content);
+
+		Rect all = { 0, 0, content.bottom - content.top, content.right - content.left };
+		RgnHandle rect = NewRgn();
+
+		RectRgn(rect, &all);
+		UnionRgn(window->updateRegion, rect, window->updateRegion);
+		DisposeRgn(rect);
+		if (window->visible)
+			scheduleUpdate(window);
+	}
+	free(change);
+	return count > 0;
+}
+
+bool _HIWindowsAnyStripVisible(void)
+{
+	bool any = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->stripHeight && w->visible && !w->collapsed)
+		{
+			any = true;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return any;
+}
+
+void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip))
+{
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+
+	int capacity = windowCountLocked() + 1;
+	WindowRef* windows = calloc(capacity, sizeof(WindowRef));
+	CGRect* strips = calloc(capacity, sizeof(CGRect));
+
+	for (struct OpaqueWindowPtr* w = g_windows; windows && strips && w; w = w->next)
+	{
+		if (w->stripHeight && w->visible && !w->collapsed)
+		{
+			Rect strip = stripOf(w);
+
+			windows[count] = w;
+			strips[count++] = CGRectMake(strip.left, strip.top, strip.right - strip.left, strip.bottom - strip.top);
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+	{
+		if (IsValidWindowPtr(windows[i]))
+			block(windows[i], strips[i]);
+	}
+	free(windows);
+	free(strips);
+}
+
+bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip)
+{
+	Point where = { (short) point.y, (short) point.x };
+	bool found = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (!w->visible || w->collapsed)
+			continue;
+
+		Rect structure = structureOf(w);
+
+		if (!pointInRect(&structure, where))
+			continue;
+
+		// The window that has the point in its frame is the one that decides
+		Rect rect = stripOf(w);
+
+		if (w->stripHeight && pointInRect(&rect, where))
+		{
+			found = true;
+			if (strip)
+				*strip = CGRectMake(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+		}
+		break;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return found;
+}
+
+void _HIWindowDrawStrip(WindowRef window, CGImageRef image)
+{
+	if (IsValidWindowPtr(window) && window->stripHeight && window->visible)
+		_CGSWindowDrawImage(connection(), window->cgsWindow, image, CGPointZero);
 }
 
 #pragma mark Other
@@ -3013,6 +3201,15 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 		if (!hasTitleBar(w))
 		{
 			part = inContent;
+			break;
+		}
+
+		// A click in the menu strip is a click in the menu bar, as in the menu bar along the top of the screen
+		Rect strip = stripOf(w);
+
+		if (w->stripHeight && inRect(&strip, thePoint))
+		{
+			part = inMenuBar;
 			break;
 		}
 
