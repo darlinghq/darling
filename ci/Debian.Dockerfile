@@ -1,41 +1,52 @@
-# this Dockerfile must be built using the following command:
-#     docker build -f ../ci/Debian.Dockerfile .
-# this command must be run while in the `debian` directory in the root of the repo.
-ARG BASE_IMAGE=ubuntu:jammy
-FROM $BASE_IMAGE
-LABEL name=darling-build-image version=0.1.0
-ARG DEBIAN_FRONTEND="noninteractive"
-RUN cp /etc/apt/sources.list /etc/apt/sources.list.d/sources-src.list && sed -i 's|deb http|deb-src http|g' /etc/apt/sources.list.d/sources-src.list
-RUN apt-get -y update
-RUN apt-get -y install cmake clang bison flex libfuse-dev libudev-dev pkg-config libc6-dev-i386 gcc-multilib libcairo2-dev libgl1-mesa-dev libglu1-mesa-dev libtiff5-dev libfreetype6-dev git git-lfs libelf-dev libxml2-dev libegl1-mesa-dev libfontconfig1-dev libbsd-dev libxrandr-dev libxi-dev libxcursor-dev libgif-dev libavutil-dev libpulse-dev libavformat-dev libavcodec-dev libswresample-dev libswscale-dev libdbus-1-dev libxkbfile-dev libssl-dev llvm-dev libvulkan-dev ruby perl gperf unifdef python3 && apt clean -y
-RUN apt-get -y install lsb-release && apt clean -y
-RUN apt-get -y install devscripts equivs debhelper && apt clean -y
+# syntax=docker/dockerfile:1
+#
+# The image the Debian packages of Darling are built in (and the units of the subrepo CI): the
+# runner's Ubuntu release with the build dependencies of debian/control installed.
+#
+#     docker build -f ci/Debian.Dockerfile debian/
+#
+# The context is the debian directory: only its control file is copied in, and last, so that a
+# change to the build dependencies rebuilds one layer. The layers before it are the ones that
+# hardly change, in that order: the base, the tools of the build, the compiler.
+#
+# The base is pinned by digest (ubuntu:26.04 on 2026-12-02), LLVM by its major version.
+# Nothing in the image is a secret, and ccache contents are not in it: they are restored by
+# the job that builds. Rebuild with --build-arg BASE_IMAGE=... to move the base.
+ARG BASE_IMAGE=ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+FROM ${BASE_IMAGE}
+LABEL name=darling-build-image version=0.2.0 org.opencontainers.image.source=https://github.com/darlinghq/darling
+ARG DEBIAN_FRONTEND=noninteractive
+ARG LLVM_MAJOR=21
+
+# The tools every job of the CI uses (gh, from the Ubuntu archive, is what the publish step calls). Without
+# apt cache mounts, and with the lists removed at the end of the layer that made them.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl wget gpg lsb-release sudo git git-lfs jq zstd xz-utils unzip file \
+      devscripts equivs debhelper dpkg-dev fakeroot ccache ninja-build python3 gh \
+ && gh --version \
+ && rm -rf /var/lib/apt/lists/*
+
+# The workspace of a job is owned by the runner's user and the steps run as root: git refuses it as "dubious
+# ownership" (and so did the checkout of the job) unless every directory is trusted.
+RUN git config --system --add safe.directory '*'
+
+# The compiler and cmake of the runner: clang and LLVM of one major version (the default clang is the
+# link in /usr/bin), and the cmake of the release, which must be 4.2 or newer.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cmake clang-${LLVM_MAJOR} llvm-${LLVM_MAJOR}-dev \
+ && update-alternatives --install /usr/bin/clang clang /usr/bin/clang-${LLVM_MAJOR} 100 \
+ && update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-${LLVM_MAJOR} 100 \
+ && clang --version | grep -q "version ${LLVM_MAJOR}\." \
+ && cmake --version | head -n 1 | awk '{split($3,v,"."); exit !(v[1] > 4 || (v[1] == 4 && v[2] >= 2))}' \
+ && rm -rf /var/lib/apt/lists/*
+
+# The build dependencies of the packages, last: it is the layer that changes with debian/control.
 COPY control /control
-RUN mk-build-deps -i -r -t "apt-get --no-install-recommends -y" /control && apt clean -y
-RUN rm /control
-RUN apt-get -y install ccache && apt clean -y
-RUN apt-get -y install wget gpg ca-certificates && apt clean -y
+RUN apt-get update \
+ && mk-build-deps -i -r -t "apt-get --no-install-recommends -y" /control \
+ && rm -f /control ./darling-build-deps_*.deb \
+ && rm -rf /var/lib/apt/lists/*
 
-RUN if [ "$(clang --version | head -n 1 | cut -d ' ' -f 3 | cut -d '.' -f 1)" -lt 11 ]; then \
-      wget -O - https://apt.llvm.org/llvm-snapshot.gpg.key | apt-key add - && \
-      echo "deb http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs) main" >> /etc/apt/sources.list.d/llvm.list && \
-      echo "deb-src http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs) main" >> /etc/apt/sources.list.d/llvm.list && \
-      apt-get update; \
-    fi
-
-RUN if [ "$(cmake --version | head -n 1 | cut -d ' ' -f 3 | awk '{print $1"\n3.20"}' | sort -Vr | head -n 1)" = "3.20" ]; then \
-      wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null && \
-      echo "deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/kitware.list >/dev/null && \
-      apt-get update; \
-    fi
-
-RUN apt-get install -y --only-upgrade clang cmake && apt clean -y
-
-ARG CI_UID=1111
-ARG CI_GID=1111
-RUN groupadd -g "${CI_GID}" ci || true
-RUN useradd -u "${CI_UID}" -g "${CI_GID}" -m ci || true
-RUN mkdir -p /ccache
-RUN mkdir -p /src/mnt
-RUN chown -R ${CI_UID}:${CI_GID} /src
-USER ${CI_UID}:${CI_GID}
+# Jobs run as root in the container; the workflows' steps use sudo, which is there.
+WORKDIR /src

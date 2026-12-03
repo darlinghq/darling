@@ -58,6 +58,7 @@ Module.symvers
 !/tests/binfmt-launcher.py
 !/tests/binfmt-stub.c
 !/tests/darling-desktop.py
+!/tests/subrepo-ci.py
 !/tests/darling-unit.cmake
 
 # The suggested build folder
