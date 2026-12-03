@@ -327,6 +327,7 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
   for (uint32_t i = 0; i < kTlsEntries; i++) {
     if (FEXCore::Core::CPUState::CalculateGDTLimit(emu->gdt[kFirstTlsEntry + i]) != 0) {
       guest.tls_present |= 1u << i;
+      guest.tls_base[i] = static_cast<uint32_t>(FEXCore::Core::CPUState::CalculateGDTBase(emu->gdt[kFirstTlsEntry + i]));
     }
   }
 

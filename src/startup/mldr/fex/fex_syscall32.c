@@ -470,6 +470,33 @@ static long sys_set_thread_area(struct fex_i386_state* st, const uint32_t a[6])
 	return 0;
 }
 
+// What the shim keeps of a TLS descriptor is its base: every one is a flat 4 GiB data segment (limit 0xfffff in pages,
+// 32-bit, writable, usable), whatever limit the guest asked for. get_thread_area reports that, and the kernel's
+// all-zero descriptor (not present, read only) for an entry that was never set.
+#define I386_TLS_FLAGS_FLAT    0x51u // seg_32bit | limit_in_pages | useable
+#define I386_TLS_FLAGS_EMPTY   0x28u // read_exec_only | seg_not_present
+
+static long sys_get_thread_area(struct fex_i386_state* st, const uint32_t a[6])
+{
+	struct i386_user_desc desc;
+	long rc = copy_in(&desc, a[0], sizeof(desc));
+	if (rc != 0)
+		return rc;
+	if (desc.entry_number < 12 || desc.entry_number > 14)
+		return -EINVAL;
+	const uint32_t i = desc.entry_number - 12;
+	if (st->tls_present & (1u << i)) {
+		desc.base_addr = st->tls_base[i];
+		desc.limit = 0xfffff;
+		desc.flags = I386_TLS_FLAGS_FLAT;
+	} else {
+		desc.base_addr = 0;
+		desc.limit = 0;
+		desc.flags = I386_TLS_FLAGS_EMPTY;
+	}
+	return copy_out(a[0], &desc, sizeof(desc));
+}
+
 // The guest's signal actions. A handler is guest code the host kernel cannot run, and delivering a signal to it
 // needs the i386 signal frame (not done yet), so only SIG_DFL and SIG_IGN are accepted; they are recorded here
 // and, except for the signals the JIT owns, applied to the host.
@@ -757,6 +784,7 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(55, "fcntl", sys_fcntl),
 	CUSTOM(221, "fcntl64", sys_fcntl),
 	CUSTOM(243, "set_thread_area", sys_set_thread_area),
+	CUSTOM(244, "get_thread_area", sys_get_thread_area),
 	CUSTOM(174, "rt_sigaction", sys_rt_sigaction),
 	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
 
@@ -767,6 +795,7 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	UNSUPPORTED(82, "select"),
 	UNSUPPORTED(90, "mmap"),
 	UNSUPPORTED(114, "wait4"),
+	UNSUPPORTED(123, "modify_ldt"),
 	UNSUPPORTED(119, "sigreturn"),
 	UNSUPPORTED(120, "clone"),
 	UNSUPPORTED(141, "getdents"),
