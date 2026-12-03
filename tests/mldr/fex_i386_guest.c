@@ -1,6 +1,6 @@
 /* A freestanding static i386 Linux program (no libc, raw `int $0x80`) that uses the syscalls the shim translates for
  * 32-bit guests: files, mmap2 (including the page at 0xffff0000), brk, clock_gettime, nanosleep, uname,
- * set_thread_area with a %gs segment, and one call that is not translated (futex), which must return -ENOSYS.
+ * set_thread_area with a %gs segment, and one call that is not translated (iopl), which must return -ENOSYS.
  * Run with tests/mldr/fex_i386_run (see build-fex-i386-run.sh). It prints one line per step and exits 0 when all went
  * as expected. */
 typedef unsigned int u32;
@@ -32,6 +32,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_BRK 45
 #define NR_GETPPID 64
 #define NR_MUNMAP 91
+#define NR_IOPL 110
 #define NR_WAIT4 114
 #define NR_UNAME 122
 #define NR_MPROTECT 125
@@ -467,12 +468,20 @@ void _start_c(u32* sp)
 		check(0, "second fork returned child pid in parent");
 	}
 
+	/* futex: mismatch EAGAIN (-11), short timeout ETIMEDOUT (-110), wake 0. */
+	u32 fut = 5;
+	i32 fts[2] = { 0, 5 * 1000 * 1000 };
+	check(sys6(NR_FUTEX, (long)&fut, 128 /* FUTEX_WAIT_PRIVATE */, 6, 0, 0, 0) == -11 &&
+		sys6(NR_FUTEX, (long)&fut, 128, 5, (long)fts, 0, 0) == -110 &&
+		sys6(NR_FUTEX, (long)&fut, 129 /* FUTEX_WAKE_PRIVATE */, 1, 0, 0, 0) == 0,
+		"futex wait/timeout/wake");
+
 	/* A call the shim does not translate: it must say so, loudly, and return ENOSYS. */
-	long r = sys6(NR_FUTEX, 0, 0, 0, 0, 0, 0);
-	out("futex -> ");
+	long r = sys6(NR_IOPL, 0, 0, 0, 0, 0, 0);
+	out("iopl -> ");
 	dec(r);
 	out("\n");
-	check(r == -38, "futex is not translated and returns -ENOSYS");
+	check(r == -38, "iopl is not translated and returns -ENOSYS");
 
 	out(g_failed ? "FAILED\n" : "all steps ok\n");
 	sys3(NR_EXIT_GROUP, g_failed, 0, 0);

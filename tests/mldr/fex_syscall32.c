@@ -93,8 +93,8 @@ static uint64_t field(const uint8_t* buf, size_t offset, size_t size)
 static const uint32_t g_translated[] = {
 	1, 3, 4, 6, 252,
 	5, 295,
-	19, 140, 183,
-	20, 64, 158, 199, 200, 201, 202, 224, 355,
+	19, 140, 180, 181, 183, 193, 194, 333, 334,
+	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	10, 12, 33, 38, 39, 40, 85, 195, 196, 197, 300,
 	13, 78, 162, 265, 266, 267,
 	41, 42, 63, 145, 146, 330, 331,
@@ -220,7 +220,27 @@ static void test_io(void)
 	ftruncate(hf, 3LL << 30);
 	check(SYS(19, hf, 0, 2, 0, 0, 0) == -EOVERFLOW, "lseek to a position beyond 2 GiB is EOVERFLOW (_llseek is the call for those)");
 	check(SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 3ULL << 30, "_llseek takes its whence from the fifth argument");
+	check(SYS(181, hf, gstr("high64"), 6, 5, 1, 0) == 6, "pwrite64 writes beyond 4 GiB using (lo, hi)");
+	memset(in, 0, 16);
+	check(SYS(180, hf, guest(in), 6, 5, 1, 0) == 6 && !memcmp(in, "high64", 6), "pread64 reads back at 64-bit offset");
+	check(SYS(180, hf, 0xfffffff8u, 16, 0, 0, 0) == -EFAULT && SYS(181, hf, 0xfffffff8u, 16, 0, 0, 0) == -EFAULT, "pread64/pwrite64 reject buffers crossing 4 GiB");
+	struct { uint32_t base, len; }* pv = (void*)gbuf(16);
+	pv[0].base = gstr("vec");
+	pv[0].len = 3;
+	pv[1].base = gstr("64!");
+	pv[1].len = 3;
+	check(SYS(334, hf, guest(pv), 2, 16, 1, 0) == 6, "pwritev writes at 64-bit (lo, hi) offset");
+	memset(in, 0, 16);
+	pv[0].base = guest(in);
+	pv[0].len = 3;
+	pv[1].base = guest(in + 3);
+	pv[1].len = 3;
+	check(SYS(333, hf, guest(pv), 2, 16, 1, 0) == 6 && !memcmp(in, "vec64!", 6), "preadv reads at 64-bit (lo, hi) offset");
+	check(SYS(333, hf, guest(pv), 2, 0, 0xffffffffu, 0) == -EINVAL, "preadv with negative 64-bit offset returns EINVAL");
+	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
 	close(hf);
+	check(SYS(193, gstr(name), 9, 0, 0, 0, 0) == 0, "truncate64 shrinks file by path");
+	check(SYS(193, 0xfffffff8u, 0, 0, 0, 0, 0) == -EFAULT, "truncate64 rejects bad path pointer");
 	unlink(name);
 	uint8_t* cwd = gbuf(256);
 	long n = SYS(183, guest(cwd), 256, 0, 0, 0, 0);
@@ -1208,10 +1228,53 @@ static void test_process(void)
 	check(reaped == child && WIFEXITED(st) && WEXITSTATUS(st) == 0, "execve translates 32-bit argv/envp and executes target");
 }
 
+static void test_futex_and_dir(void)
+{
+	int dfd = open(".", O_RDONLY | O_DIRECTORY);
+	uint8_t* dents = gbuf(1024);
+	long dn = SYS(220, dfd, guest(dents), 1024, 0, 0, 0);
+	int saw_dot = 0;
+	for (long off = 0; dn > 0 && off + 19 <= dn;) {
+		uint64_t ino = field(dents, (size_t)off, 8);
+		uint16_t reclen = (uint16_t)field(dents, (size_t)off + 16, 2);
+		if (reclen < 19 || off + reclen > dn)
+			break;
+		if (ino != 0 && strcmp((const char*)(dents + off + 19), ".") == 0)
+			saw_dot = 1;
+		off += reclen;
+	}
+	check(dn > 0 && saw_dot, "getdents64 reads linux_dirent64 entries including '.'");
+	check(SYS(220, dfd, 0xfffff800u, 4096, 0, 0, 0) == -EFAULT, "getdents64 rejects buffer crossing 4 GiB");
+	close(dfd);
+
+	uint32_t* cpu = (uint32_t*)gbuf(8);
+	cpu[0] = cpu[1] = 0xffffffffu;
+	check(SYS(318, guest(cpu), guest(cpu + 1), 0, 0, 0, 0) == 0 && cpu[0] < 4096, "getcpu writes cpu and node");
+	check(SYS(318, 0, 0, 0xffffffffu, 0, 0, 0) == 0, "getcpu accepts NULL pointers and ignores unused cache arg");
+	check(SYS(318, 0xfffffffeu, 0, 0, 0, 0, 0) == -EFAULT, "getcpu rejects pointer crossing 4 GiB");
+
+	uint32_t* fword = (uint32_t*)gbuf(16);
+	fword[0] = 7;
+	fword[1] = 0;
+	int32_t* fts = (int32_t*)gbuf(8);
+	fts[0] = 0;
+	fts[1] = 5 * 1000 * 1000;
+	check(SYS(240, guest(fword), 128 /* FUTEX_WAIT_PRIVATE */, 8, 0, 0, 0) == -EAGAIN, "futex WAIT with mismatched val returns EAGAIN");
+	check(SYS(240, guest(fword), 128 /* FUTEX_WAIT_PRIVATE */, 7, guest(fts), 0, 0) == -ETIMEDOUT, "futex WAIT converts i386_timespec and times out");
+	check(SYS(240, guest(fword), 128, 7, 0xfffffffcu, 0, 0) == -EFAULT, "futex WAIT rejects timeout crossing 4 GiB");
+	check(SYS(240, guest(fword), 129 /* FUTEX_WAKE_PRIVATE */, 1, 0, 0, 0) == 0, "futex WAKE with no waiters returns 0");
+	// val2 = 1 (unmapped address 0x1 if misread as timespec*) must pass as integer max_requeue for CMP_REQUEUE.
+	check(SYS(240, guest(fword), 132 /* FUTEX_CMP_REQUEUE_PRIVATE */, 1, 1, guest(fword + 1), 7) == 0,
+		"futex CMP_REQUEUE treats a[3] as integer val2 rather than timespec pointer");
+	check(SYS(240, guest(fword), 132, 1, 1, 0xfffffffeu, 7) == -EFAULT, "futex CMP_REQUEUE rejects uaddr2 crossing 4 GiB");
+	check(SYS(240, 0xfffffffeu, 129, 1, 0, 0, 0) == -EFAULT, "futex rejects uaddr crossing 4 GiB");
+	check(SYS(240, guest(fword), 512 | 1, 1, 0, 0, 0) == -ENOSYS, "futex rejects unsupported flag bits");
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
-	long mem = fex_guest32_mmap(space, 0, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	long mem = fex_guest32_mmap(space, 0, 262144, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (mem < 0 || mem >= (1L << 32)) {
 		printf("FAIL: no guest memory (%ld)\n", mem);
 		return 1;
@@ -1240,6 +1303,7 @@ int main(void)
 	test_sig();
 	test_sigmask();
 	test_process();
+	test_futex_and_dir();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
