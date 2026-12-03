@@ -90,6 +90,84 @@ static long unsupported(uint32_t index, const char* why)
 
 #define NOT_YET "not implemented for i386 guests"
 
+// malloc, free and realloc for the guest: memory from the guest space, below 4 GiB (the host's malloc returns pointers
+// above it on aarch64). One mapping per allocation, with a 16-byte header that holds the size: simple and exact, but it
+// costs a page at least, so a guest that allocates a lot of small blocks through elf_calls will use more than it needs.
+// libsystem_kernel calls it for a few long-lived objects, not for its own malloc.
+#define MALLOC_HEADER 16
+
+static uint64_t page_size(void)
+{
+	return (uint64_t)sysconf(_SC_PAGESIZE);
+}
+
+static uint32_t low_malloc(uint32_t size)
+{
+	const uint64_t page = page_size();
+	if ((uint64_t)size + MALLOC_HEADER + page > FEX_GUEST32_TOP) {
+		errno = ENOMEM;
+		return 0;
+	}
+	const uint64_t total = ((uint64_t)size + MALLOC_HEADER + page - 1) & ~(page - 1);
+	void* base = fex_guest32_host_mmap(NULL, (size_t)total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (base == MAP_FAILED)
+		return 0;
+	memcpy(base, &size, sizeof(size));
+	return (uint32_t)((uintptr_t)base + MALLOC_HEADER);
+}
+
+static void low_free(uint32_t ptr)
+{
+	if (!ptr)
+		return;
+	const uint64_t page = page_size();
+	uint8_t* base = (uint8_t*)(uintptr_t)(ptr - MALLOC_HEADER);
+	if (((uintptr_t)base & (page - 1)) != 0) {
+		dprintf(2, "[mldr/fex32] i386 elf_calls free of 0x%x, which malloc did not return: ignored\n", ptr);
+		return;
+	}
+	uint32_t size;
+	memcpy(&size, base, sizeof(size));
+	fex_guest32_host_munmap(base, (size_t)(((uint64_t)size + MALLOC_HEADER + page - 1) & ~(page - 1)));
+}
+
+static uint32_t low_realloc(uint32_t ptr, uint32_t size)
+{
+	if (!ptr)
+		return low_malloc(size);
+	if (size == 0) {
+		low_free(ptr);
+		return 0;
+	}
+	uint32_t old;
+	memcpy(&old, (const uint8_t*)(uintptr_t)(ptr - MALLOC_HEADER), sizeof(old));
+	const uint32_t fresh = low_malloc(size);
+	if (!fresh)
+		return 0; // the old block stays valid, as with realloc
+	memcpy((void*)(uintptr_t)fresh, (const void*)(uintptr_t)ptr, old < size ? old : size);
+	low_free(ptr);
+	return fresh;
+}
+
+// The darlingserver socket's address: the host hands out a pointer to its own struct sockaddr_un, which the guest cannot
+// reach, so the guest gets a copy in its memory, made once (the address does not change).
+static uint32_t socket_address(uint32_t index)
+{
+	static uint32_t copy;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&lock);
+	if (!copy && g_host.dserver_socket_address) {
+		copy = low_malloc(sizeof(struct sockaddr_un));
+		if (copy)
+			memcpy((void*)(uintptr_t)copy, g_host.dserver_socket_address(), sizeof(struct sockaddr_un));
+	} else if (!g_host.dserver_socket_address) {
+		unsupported(index, "the host has none");
+	}
+	const uint32_t result = copy;
+	pthread_mutex_unlock(&lock);
+	return result;
+}
+
 // Calls the host's function of an entry, or reports the entry if the host has none (an unset member is not an error
 // here: the call is reported like an untranslated one). CALL_VOID is for the entries that return nothing.
 #define CALL(field, ...) (g_host.field ? (long)g_host.field(__VA_ARGS__) : unsupported(index, "the host has none"))
@@ -139,6 +217,19 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 	case EC_INDEX(inherited_nofile_limit): // the guest's pointer is the host's: two unsigned ints below 4 GiB
 		ret = (uint64_t)arg[0] + 2 * sizeof(unsigned int) > FEX_GUEST32_TOP
 			? -EFAULT : CALL(inherited_nofile_limit, (unsigned int*)(uintptr_t)arg[0]);
+		break;
+	case EC_INDEX(malloc):
+		ret = low_malloc(arg[0]);
+		break;
+	case EC_INDEX(free):
+		low_free(arg[0]);
+		ret = 0;
+		break;
+	case EC_INDEX(realloc):
+		ret = low_realloc(arg[0], arg[1]);
+		break;
+	case EC_INDEX(dserver_socket_address):
+		ret = socket_address(index);
 		break;
 	default:
 		ret = unsupported(index, NOT_YET);
