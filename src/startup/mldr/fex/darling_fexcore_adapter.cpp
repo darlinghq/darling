@@ -8,15 +8,18 @@
 #include <FEXCore/HLE/SyscallHandler.h>
 #include <FEXCore/Utils/Allocator.h>
 #include <FEXCore/Utils/LogManager.h>
+#include <FEXCore/Utils/SignalScopeGuards.h>
 
 #include "Common/HostFeatures.h"
 
+#include <cerrno>
 #include <csetjmp>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <mutex>
 #include <optional>
 #include <sys/mman.h>
@@ -27,6 +30,7 @@
 #include "fex_bridge.h"
 #include "fex_callback_frames.h"
 #include "fex_signal_checks.h"
+#include "fex_smc_table.h"
 
 namespace {
 
@@ -213,6 +217,7 @@ enum class GuestMode { X86_64, I386 };
 static GuestMode g_mode = GuestMode::X86_64;
 
 static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame);
+static void mark_executable_range_smc(uint64_t start, uint64_t length);
 
 class DarlingSyscallHandler final : public FEXCore::HLE::SyscallHandler {
 public:
@@ -274,6 +279,10 @@ public:
     }
   }
 
+  void MarkGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t Start, uint64_t Length) override {
+    mark_executable_range_smc(Start, Length);
+  }
+
   FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(
       FEXCore::Core::InternalThreadState*, uint64_t) override {
     return {0, UINT64_MAX, true};
@@ -307,12 +316,131 @@ struct HostThreadEmulator {
   // FEX keeps the GDT per thread; with a zeroed CPUState segment_arrays stays null and the decoder
   // dereferences null when it reads the CS descriptor.
   FEXCore::Core::CPUState::gdt_segment gdt[32];
+  // Intrusive list of live FEX threads, guarded by g_threads_mutex (global lock order:
+  // g_threads_mutex -> CodeInvalidationMutex -> g_smc_mutex).
+  HostThreadEmulator* prev;
+  HostThreadEmulator* next;
 };
 
 constexpr size_t kCallbackStackSize = 512 * 1024;
 
 static pthread_key_t g_host_thread_key;
 thread_local HostThreadEmulator* t_emulator = nullptr;
+static FEXCore::ForkableUniqueMutex g_threads_mutex;
+static HostThreadEmulator* g_threads_head = nullptr;
+static FEXCore::ForkableUniqueMutex g_smc_mutex;
+static fex_smc_table g_smc_table{};
+static bool g_smc_full_logged = false;
+
+static bool parse_hex(const char*& p, uint64_t* out) {
+  uint64_t v = 0;
+  bool any = false;
+  while (true) {
+    char c = *p;
+    uint64_t d;
+    if (c >= '0' && c <= '9') d = static_cast<uint64_t>(c - '0');
+    else if (c >= 'a' && c <= 'f') d = static_cast<uint64_t>(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F') d = static_cast<uint64_t>(c - 'A' + 10);
+    else break;
+    v = (v << 4) | d;
+    any = true;
+    ++p;
+  }
+  *out = v;
+  return any;
+}
+
+// Reads /proc/self/maps without malloc (called inside CompileBlock's signal-deferred section) to find
+// the current PROT_* bits of `page`, or 0 if unmapped.
+static int query_page_prot(uint64_t page) {
+  int fd = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    return 0;
+  }
+  char buf[4096];
+  size_t have = 0;
+  int result = 0;
+  bool done = false;
+  while (!done) {
+    ssize_t n = ::read(fd, buf + have, sizeof(buf) - 1 - have);
+    if (n <= 0) {
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      break;
+    }
+    have += static_cast<size_t>(n);
+    buf[have] = '\0';
+    char* line = buf;
+    while (char* nl = static_cast<char*>(std::memchr(line, '\n', static_cast<size_t>(buf + have - line)))) {
+      *nl = '\0';
+      const char* p = line;
+      uint64_t lo = 0, hi = 0;
+      if (parse_hex(p, &lo) && *p == '-' && parse_hex(++p, &hi) && *p == ' ') {
+        if (lo > page) {
+          done = true;
+          break;
+        }
+        if (page >= lo && page < hi) {
+          ++p;
+          if (p[0] == 'r') result |= PROT_READ;
+          if (p[1] == 'w') result |= PROT_WRITE;
+          if (p[2] == 'x') result |= PROT_EXEC;
+          done = true;
+          break;
+        }
+      }
+      line = nl + 1;
+    }
+    size_t rem = static_cast<size_t>(buf + have - line);
+    if (rem >= sizeof(buf) - 1) {
+      // Unusually long path tail on one line: discard until the next newline.
+      have = 0;
+    } else if (rem > 0) {
+      std::memmove(buf, line, rem);
+      have = rem;
+    } else {
+      have = 0;
+    }
+  }
+  ::close(fd);
+  return result;
+}
+
+static void mark_executable_range_smc(uint64_t start, uint64_t length) {
+  if (length == 0) {
+    return;
+  }
+  const uint64_t page_size = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+  const uint64_t base = start & ~(page_size - 1);
+  const uint64_t max_len = UINT64_MAX - start;
+  const uint64_t clamped = length > max_len ? max_len : length;
+  const uint64_t end = (start + clamped) > UINT64_MAX - (page_size - 1)
+                         ? (UINT64_MAX & ~(page_size - 1))
+                         : ((start + clamped + page_size - 1) & ~(page_size - 1));
+  for (uint64_t p = base; p < end; p += page_size) {
+    const int prot = query_page_prot(p);
+    if (!(prot & PROT_WRITE)) {
+      continue;
+    }
+    std::unique_lock slk(g_smc_mutex);
+    if (!fex_smc_table_lookup(&g_smc_table, p, nullptr)) {
+      if (!fex_smc_table_insert(&g_smc_table, p, prot)) {
+        if (!g_smc_full_logged) {
+          g_smc_full_logged = true;
+          std::fprintf(stderr, "[mldr/fex] warning: SMC write-protect table full (%u pages)\n", FEX_SMC_TABLE_CAP);
+        }
+        break;
+      }
+      if (::mprotect(reinterpret_cast<void*>(p), page_size, prot & ~PROT_WRITE) != 0) {
+        fex_smc_table_erase(&g_smc_table, p, nullptr);
+      }
+    }
+    if (p > UINT64_MAX - page_size) {
+      break;
+    }
+  }
+}
 
 // The TLS descriptors set_thread_area manages: GDT entries 12 to 14, the range FEX also uses for a
 // guest that sees a 64-bit kernel. A present descriptor has a non-zero limit.
@@ -387,6 +515,18 @@ static void destroy_host_thread_emulator(void* p) {
     std::fprintf(stderr, "[mldr/fex] fatal: host thread exits while running guest code\n");
     std::abort();
   }
+  {
+    auto tlk = FEXCore::MaskSignalsAndLockMutex(g_threads_mutex, ~FEX_JIT_SIGNALS);
+    if (emu->prev) {
+      emu->prev->next = emu->next;
+    } else if (g_threads_head == emu) {
+      g_threads_head = emu->next;
+    }
+    if (emu->next) {
+      emu->next->prev = emu->prev;
+    }
+    emu->prev = emu->next = nullptr;
+  }
   g_ctx->DestroyThread(emu->thread);
   ::munmap(emu->callret_alloc, emu->callret_alloc_size);
   if (emu->callback_stack) {
@@ -425,7 +565,7 @@ static HostThreadEmulator* host_thread_emulator() {
   }
   thread->CallRetStackBase = callret_base;
 
-  auto* emu = new HostThreadEmulator {thread, callret_alloc, callret_alloc_size, nullptr, {}};
+  auto* emu = new HostThreadEmulator {thread, callret_alloc, callret_alloc_size, nullptr, {}, nullptr, nullptr};
 
   // Mirrors the default setup in FEX's ThreadManager.cpp for a thread that inherits nothing.
   auto* frame = thread->CurrentFrame;
@@ -446,6 +586,14 @@ static HostThreadEmulator* host_thread_emulator() {
   if (pthread_setspecific(g_host_thread_key, emu) != 0) {
     destroy_host_thread_emulator(emu);
     return nullptr;
+  }
+  {
+    auto tlk = FEXCore::MaskSignalsAndLockMutex(g_threads_mutex, ~FEX_JIT_SIGNALS);
+    emu->next = g_threads_head;
+    if (g_threads_head) {
+      g_threads_head->prev = emu;
+    }
+    g_threads_head = emu;
   }
   t_emulator = emu;
   return emu;
@@ -756,13 +904,92 @@ extern "C" uint32_t darling_fexcore_abi_version(void) {
 }
 
 extern "C" void darling_fexcore_lock_before_fork(void) {
+  g_threads_mutex.lock();
   if (g_ctx) {
     g_ctx->LockBeforeFork(t_thread_state);
   }
+  g_smc_mutex.lock();
 }
 
 extern "C" void darling_fexcore_unlock_after_fork(bool is_child) {
+  if (is_child) {
+    g_smc_mutex.StealAndDropActiveLocks();
+    if (g_ctx) {
+      g_ctx->UnlockAfterFork(t_thread_state, true);
+    }
+    if (t_emulator) {
+      t_emulator->prev = nullptr;
+      t_emulator->next = nullptr;
+      g_threads_head = t_emulator;
+    } else {
+      g_threads_head = nullptr;
+    }
+    g_threads_mutex.StealAndDropActiveLocks();
+    return;
+  }
+  g_smc_mutex.unlock();
   if (g_ctx) {
-    g_ctx->UnlockAfterFork(t_thread_state, is_child);
+    g_ctx->UnlockAfterFork(t_thread_state, false);
+  }
+  g_threads_mutex.unlock();
+}
+
+namespace darling_fex {
+bool handle_smc_segfault(FEXCore::Core::InternalThreadState* thread, uint64_t fault_addr, uint64_t host_pc,
+                         bool* need_single_step) {
+  if (!g_ctx) {
+    return false;
+  }
+  const uint64_t page_size = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+  const uint64_t page = fault_addr & ~(page_size - 1);
+  {
+    std::unique_lock slk(g_smc_mutex);
+    if (!fex_smc_table_lookup(&g_smc_table, page, nullptr)) {
+      return false;
+    }
+  }
+  // Signals are already masked on the host signal stack (~FEX_JIT_SIGNALS); plain locks follow the global order.
+  {
+    std::unique_lock tlk(g_threads_mutex);
+    std::unique_lock clk(g_ctx->GetCodeInvalidationMutex());
+    std::unique_lock slk(g_smc_mutex);
+    int orig_prot = 0;
+    if (fex_smc_table_lookup(&g_smc_table, page, &orig_prot)) {
+      g_ctx->InvalidateCodeBuffersCodeRange(page, page_size);
+      for (HostThreadEmulator* e = g_threads_head; e; e = e->next) {
+        g_ctx->InvalidateThreadCachedCodeRange(e->thread, page, page_size);
+      }
+      (void)::mprotect(reinterpret_cast<void*>(page), page_size, orig_prot);
+      fex_smc_table_erase(&g_smc_table, page, nullptr);
+    }
+  }
+  *need_single_step = g_ctx->IsAddressInCodeBuffer(thread, host_pc) && !g_ctx->IsCurrentBlockSingleInst(thread) &&
+                      g_ctx->IsAddressInCurrentBlock(thread, page, page_size);
+  return true;
+}
+} // namespace darling_fex
+
+extern "C" void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t length) {
+  if (!g_ctx || length == 0) {
+    return;
+  }
+  const uint64_t page_size = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+  const uint64_t base = start & ~(page_size - 1);
+  const uint64_t max_len = UINT64_MAX - start;
+  const uint64_t clamped = length > max_len ? max_len : length;
+  const uint64_t end = (start + clamped) > UINT64_MAX - (page_size - 1)
+                         ? (UINT64_MAX & ~(page_size - 1))
+                         : ((start + clamped + page_size - 1) & ~(page_size - 1));
+  if (end <= base) {
+    return;
+  }
+  const uint64_t aligned_len = end - base;
+  auto tlk = FEXCore::MaskSignalsAndLockMutex(g_threads_mutex, ~FEX_JIT_SIGNALS);
+  std::unique_lock clk(g_ctx->GetCodeInvalidationMutex());
+  std::unique_lock slk(g_smc_mutex);
+  fex_smc_table_erase_range(&g_smc_table, base, end, page_size);
+  g_ctx->InvalidateCodeBuffersCodeRange(base, aligned_len);
+  for (HostThreadEmulator* e = g_threads_head; e; e = e->next) {
+    g_ctx->InvalidateThreadCachedCodeRange(e->thread, base, aligned_len);
   }
 }
