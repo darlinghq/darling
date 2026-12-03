@@ -9,6 +9,7 @@
 #include "fex_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/futex.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -78,6 +79,37 @@ static long copy_in(void* dst, uint32_t guest, size_t len)
 static long copy_out(uint32_t guest, const void* src, size_t len)
 {
 	return guest_range_ok(guest, (uint32_t)len) ? fex_copy_to_guest(GPTR(guest), src, len) : -EFAULT;
+}
+
+#ifndef FUTEX_LOCK_PI2
+#define FUTEX_LOCK_PI2 13
+#endif
+
+#define FEX_EXECVE_MAX_ARGS   4096u
+#define FEX_EXECVE_MAX_STRLEN (128u * 1024u)
+
+// Verifies a guest C string is readable and NUL-terminated below 4 GiB so the kernel cannot read into host memory.
+static long check_guest_str(uint32_t addr)
+{
+	if (!addr)
+		return -EFAULT;
+	uint64_t pos = addr;
+	uint64_t limit = pos + FEX_EXECVE_MAX_STRLEN;
+	if (limit > FEX_GUEST32_TOP)
+		limit = FEX_GUEST32_TOP;
+	char buf[256];
+	while (pos < limit) {
+		size_t chunk = (size_t)(limit - pos < sizeof(buf) ? limit - pos : sizeof(buf));
+		size_t to_page = 4096u - (size_t)(pos & 4095u);
+		if (chunk > to_page)
+			chunk = to_page;
+		if (fex_copy_from_guest(buf, (const void*)(uintptr_t)pos, chunk) != 0)
+			return -EFAULT;
+		if (memchr(buf, '\0', chunk) != NULL)
+			return 0;
+		pos += chunk;
+	}
+	return limit == FEX_GUEST32_TOP ? -EFAULT : -E2BIG;
 }
 
 static long sys_open(struct fex_i386_state* st, const uint32_t a[6])
@@ -150,7 +182,7 @@ static long sys_brk(struct fex_i386_state* st, const uint32_t a[6])
 	return r;
 }
 
-static long iov_call(long host_nr, const uint32_t a[6])
+static long iov_call(long host_nr, const uint32_t a[6], uint64_t pos)
 {
 	struct i386_iovec guest[FEX_I386_IOV_MAX];
 	struct iovec host[FEX_I386_IOV_MAX];
@@ -162,19 +194,116 @@ static long iov_call(long host_nr, const uint32_t a[6])
 	rc = fex_iovec_i386_to_host(guest, host, a[2]);
 	if (rc != 0)
 		return rc;
-	return fex_guest_host_syscall(host_nr, (int32_t)a[0], HPTR(host), a[2], 0, 0, 0);
+	return fex_guest_host_syscall(host_nr, (int32_t)a[0], HPTR(host), a[2], (int64_t)pos, 0, 0);
 }
 
 static long sys_readv(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	return iov_call(SYS_readv, a);
+	return iov_call(SYS_readv, a, 0);
 }
 
 static long sys_writev(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	return iov_call(SYS_writev, a);
+	return iov_call(SYS_writev, a, 0);
+}
+
+static long sys_preadv(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return iov_call(SYS_preadv, a, ((uint64_t)a[4] << 32) | a[3]);
+}
+
+static long sys_pwritev(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return iov_call(SYS_pwritev, a, ((uint64_t)a[4] << 32) | a[3]);
+}
+
+static long preadwrite64_call(long host_nr, const uint32_t a[6])
+{
+	if (!guest_range_ok(a[1], a[2]))
+		return -EFAULT;
+	int64_t pos = (int64_t)(((uint64_t)a[4] << 32) | a[3]);
+	return fex_guest_host_syscall(host_nr, (int32_t)a[0], a[1], a[2], pos, 0, 0);
+}
+
+static long sys_pread64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return preadwrite64_call(SYS_pread64, a);
+}
+
+static long sys_pwrite64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return preadwrite64_call(SYS_pwrite64, a);
+}
+
+static long sys_truncate64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	if (rc != 0)
+		return rc;
+	int64_t len = (int64_t)(((uint64_t)a[2] << 32) | a[1]);
+	return fex_host_syscall(SYS_truncate, a[0], len, 0, 0, 0, 0);
+}
+
+static long sys_ftruncate64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	int64_t len = (int64_t)(((uint64_t)a[2] << 32) | a[1]);
+	return fex_host_syscall(SYS_ftruncate, (int32_t)a[0], len, 0, 0, 0, 0);
+}
+
+static long sys_getdents64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!guest_range_ok(a[1], a[2]))
+		return -EFAULT;
+	return fex_guest_host_syscall(SYS_getdents64, (int32_t)a[0], a[1], a[2], 0, 0, 0);
+}
+
+static long sys_getcpu(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((a[0] && !guest_range_ok(a[0], sizeof(uint32_t))) ||
+	    (a[1] && !guest_range_ok(a[1], sizeof(uint32_t))))
+		return -EFAULT;
+	return fex_host_syscall(SYS_getcpu, a[0], a[1], 0, 0, 0, 0);
+}
+
+static long sys_futex(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!guest_range_ok(a[0], sizeof(uint32_t)))
+		return -EFAULT;
+	if (a[1] & ~(uint32_t)(0x7fu | FUTEX_PRIVATE_FLAG | FUTEX_CLOCK_REALTIME))
+		return -ENOSYS;
+	const uint32_t cmd = a[1] & 0x7fu;
+	if (cmd > FUTEX_LOCK_PI2)
+		return -ENOSYS;
+	if ((cmd == FUTEX_REQUEUE || cmd == FUTEX_CMP_REQUEUE || cmd == FUTEX_WAKE_OP ||
+	     cmd == FUTEX_WAIT_REQUEUE_PI || cmd == FUTEX_CMP_REQUEUE_PI) &&
+	    !guest_range_ok(a[4], sizeof(uint32_t)))
+		return -EFAULT;
+	const int is_wait = cmd == FUTEX_WAIT || cmd == FUTEX_LOCK_PI || cmd == FUTEX_WAIT_BITSET ||
+		cmd == FUTEX_WAIT_REQUEUE_PI || cmd == FUTEX_LOCK_PI2;
+	struct timespec hts;
+	long a3 = a[3];
+	if (is_wait && a[3]) {
+		struct i386_timespec gts;
+		long rc = copy_in(&gts, a[3], sizeof(gts));
+		if (rc != 0)
+			return rc;
+		fex_timespec_i386_to_host(&gts, &hts);
+		a3 = HPTR(&hts);
+	}
+	return is_wait
+		? fex_guest_host_syscall(SYS_futex, a[0], a[1], a[2], a3, a[4], a[5])
+		: fex_host_syscall(SYS_futex, a[0], a[1], a[2], a3, a[4], a[5]);
 }
 
 static long sys_dup2(struct fex_i386_state* st, const uint32_t a[6])
@@ -718,33 +847,6 @@ static long sys_wait4(struct fex_i386_state* st, const uint32_t a[6])
 	return wait_call((int32_t)a[0], a[1], (int32_t)a[2], a[3]);
 }
 
-#define FEX_EXECVE_MAX_ARGS   4096u
-#define FEX_EXECVE_MAX_STRLEN (128u * 1024u)
-
-// Verifies a guest C string is readable and NUL-terminated below 4 GiB so the kernel cannot read into host memory.
-static long check_guest_str(uint32_t addr)
-{
-	if (!addr)
-		return -EFAULT;
-	uint64_t pos = addr;
-	uint64_t limit = pos + FEX_EXECVE_MAX_STRLEN;
-	if (limit > FEX_GUEST32_TOP)
-		limit = FEX_GUEST32_TOP;
-	char buf[256];
-	while (pos < limit) {
-		size_t chunk = (size_t)(limit - pos < sizeof(buf) ? limit - pos : sizeof(buf));
-		size_t to_page = 4096u - (size_t)(pos & 4095u);
-		if (chunk > to_page)
-			chunk = to_page;
-		if (fex_copy_from_guest(buf, (const void*)(uintptr_t)pos, chunk) != 0)
-			return -EFAULT;
-		if (memchr(buf, '\0', chunk) != NULL)
-			return 0;
-		pos += chunk;
-	}
-	return limit == FEX_GUEST32_TOP ? -EFAULT : -E2BIG;
-}
-
 // Converts a NULL-terminated array of 32-bit guest string pointers into a host const char*[] array.
 static long copy_guest_strv(uint32_t arr, const char*** out)
 {
@@ -1020,7 +1122,11 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(146, "writev", sys_writev),
 	DIRECT(158, "sched_yield", SYS_sched_yield),
 	CUSTOM(162, "nanosleep", sys_nanosleep),
+	CUSTOM(180, "pread64", sys_pread64),
+	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
+	CUSTOM(193, "truncate64", sys_truncate64),
+	CUSTOM(194, "ftruncate64", sys_ftruncate64),
 	CUSTOM(195, "stat64", sys_stat64),
 	CUSTOM(196, "lstat64", sys_lstat64),
 	CUSTOM(197, "fstat64", sys_fstat64),
@@ -1028,15 +1134,20 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT(200, "getgid32", SYS_getgid),
 	DIRECT(201, "geteuid32", SYS_geteuid),
 	DIRECT(202, "getegid32", SYS_getegid),
+	CUSTOM(220, "getdents64", sys_getdents64),
 	DIRECT(224, "gettid", SYS_gettid),
+	CUSTOM(240, "futex", sys_futex),
 	DIRECT(252, "exit_group", SYS_exit_group),
 	CUSTOM(265, "clock_gettime", sys_clock_gettime),
 	CUSTOM(266, "clock_getres", sys_clock_getres),
 	CUSTOM(267, "clock_nanosleep", sys_clock_nanosleep),
 	CUSTOM(295, "openat", sys_openat),
 	CUSTOM(300, "fstatat64", sys_fstatat64),
+	CUSTOM(318, "getcpu", sys_getcpu),
 	DIRECT(330, "dup3", SYS_dup3),
 	CUSTOM(331, "pipe2", sys_pipe2),
+	CUSTOM(333, "preadv", sys_preadv),
+	CUSTOM(334, "pwritev", sys_pwritev),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
 	CUSTOM(45, "brk", sys_brk),
@@ -1065,19 +1176,28 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(186, "sigaltstack", sys_sigaltstack),
 	CUSTOM(270, "tgkill", sys_tgkill),
 
+	UNSUPPORTED(21, "mount"),
+	UNSUPPORTED(26, "ptrace"),
+	UNSUPPORTED(51, "acct"),
+	UNSUPPORTED(52, "umount2"),
 	UNSUPPORTED(82, "select"),
+	UNSUPPORTED(87, "swapon"),
+	UNSUPPORTED(88, "reboot"),
 	UNSUPPORTED(90, "mmap"),
-	UNSUPPORTED(123, "modify_ldt"),
+	UNSUPPORTED(101, "ioperm"),
+	UNSUPPORTED(110, "iopl"),
+	UNSUPPORTED(115, "swapoff"),
+	UNSUPPORTED(117, "ipc"),
 	UNSUPPORTED(119, "sigreturn"),
 	UNSUPPORTED(120, "clone"),
+	UNSUPPORTED(123, "modify_ldt"),
+	UNSUPPORTED(131, "quotactl"),
 	UNSUPPORTED(141, "getdents"),
 	UNSUPPORTED(142, "_newselect"),
 	UNSUPPORTED(168, "poll"),
 	UNSUPPORTED(187, "sendfile"),
 	UNSUPPORTED(190, "vfork"),
 	UNSUPPORTED(191, "ugetrlimit"),
-	UNSUPPORTED(220, "getdents64"),
-	UNSUPPORTED(240, "futex"),
 	UNSUPPORTED(308, "pselect6"),
 	UNSUPPORTED(309, "ppoll"),
 	UNSUPPORTED(383, "statx"),
