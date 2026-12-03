@@ -762,6 +762,13 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 // address is fixed). Now and then the kernel puts one of them in that range. If
 // it is taken, execute ourselves again to get another placement.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
+#if defined(__aarch64__)
+	// An i386 guest on aarch64 is not a 32-bit process: the host's stack is far above 4 GiB, and fex_space32_setup()
+	// places the commpage (fixed, 0xffff0000) and the stack in the guest's own space, so there is nothing to probe or
+	// to retry by executing again (commpage_address() below is the arm32 one, 0xffff4000, not the guest's).
+	if (lr->emulated_i386)
+		return;
+#endif
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
 	unsigned long length = commpage_length(is_64_bit) + stack_size;
 
