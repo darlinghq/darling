@@ -14,6 +14,7 @@ typedef Pattern QDPattern;
 #pragma pack(pop)
 
 struct QDRegionRecording;
+struct QDPolyRecording;
 
 // The PixPat record of QD.h, under the names of this framework (QDPixPat.c)
 typedef PixPat QDPixPatRec;
@@ -58,6 +59,7 @@ struct QDPort {
 	Boolean isWindowPort;   // set by the Window Manager through QDPortSetGlobalOrigin: shown on the screen
 	void *grafProcs;        // the port's drawing bottleneck procedures, or NULL for the standard ones
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
+	struct QDPolyRecording *polyDef; // the polygon being defined with OpenPoly, or NULL (QDPolygons.c)
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
@@ -100,6 +102,10 @@ QD_HIDDEN void QDRgnDefRect(struct QDPort *port, const Rect *r);
 QD_HIDDEN void QDRgnDefRgn(struct QDPort *port, RgnHandle rgn);
 QD_HIDDEN void QDRgnDefLine(struct QDPort *port, Point from, Point to);
 QD_HIDDEN void QDRgnDefMove(struct QDPort *port);
+QD_HIDDEN void QDRgnDefPolygon(struct QDPort *port, const Point *pts, int n);
+// Defining a polygon by drawing (QDPolygons.c)
+QD_HIDDEN void QDPolyDefDispose(struct QDPort *port);
+QD_HIDDEN void QDPolyDefLine(struct QDPort *port, Point from, Point to);
 QD_HIDDEN extern const RGBColor kQDSystemHilite;
 QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
 GDHandle GetMainDevice(void);
