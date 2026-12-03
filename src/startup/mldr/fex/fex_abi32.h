@@ -44,6 +44,10 @@ struct i386_timespec {
 	int32_t tv_sec;
 	int32_t tv_nsec;
 };
+struct i386_itimerspec {
+	struct i386_timespec it_interval;
+	struct i386_timespec it_value;
+};
 struct i386_timeval {
 	int32_t tv_sec;
 	int32_t tv_usec;
@@ -84,6 +88,7 @@ struct i386_rusage {
 };
 _Static_assert(sizeof(struct i386_timespec) == 8 && sizeof(struct i386_timeval) == 8 && sizeof(struct i386_iovec) == 8,
 	"i386 time and iovec structures are 8 bytes");
+_Static_assert(sizeof(struct i386_itimerspec) == 16, "i386 itimerspec is 16 bytes");
 _Static_assert(sizeof(struct i386_sigaction) == 20, "i386 kernel sigaction is 20 bytes");
 _Static_assert(sizeof(struct i386_stack_t) == 12, "i386 stack_t is 12 bytes");
 _Static_assert(sizeof(struct i386_rusage) == 72, "i386 rusage is 72 bytes");
@@ -125,6 +130,8 @@ void fex_epoll_event_host_to_i386(const struct epoll_event* host, struct i386_ep
 // Times are signed 32-bit seconds on the guest: a value outside that range is -EOVERFLOW, as on a 32-bit kernel.
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host);
 int fex_timespec_host_to_i386(const struct timespec* host, struct i386_timespec* guest);
+void fex_itimerspec_i386_to_host(const struct i386_itimerspec* guest, struct itimerspec* host);
+int fex_itimerspec_host_to_i386(const struct itimerspec* host, struct i386_itimerspec* guest);
 void fex_timeval_i386_to_host(const struct i386_timeval* guest, struct timeval* host);
 int fex_timeval_host_to_i386(const struct timeval* host, struct i386_timeval* guest);
 

@@ -523,6 +523,100 @@ out:
 	return r;
 }
 
+static long sys_eventfd(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_eventfd2, a[0], 0, 0, 0, 0, 0);
+}
+
+static long sys_eventfd2(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_eventfd2, a[0], (int32_t)a[1], 0, 0, 0, 0);
+}
+
+static long sys_timerfd_create(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_timerfd_create, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+}
+
+static long sys_timerfd_settime(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (a[3] && !guest_range_ok(a[3], sizeof(struct i386_itimerspec)))
+		return -EFAULT;
+	struct i386_itimerspec gnew, gold;
+	long rc = copy_in(&gnew, a[2], sizeof(gnew));
+	if (rc != 0)
+		return rc;
+	struct itimerspec hnew, hold;
+	fex_itimerspec_i386_to_host(&gnew, &hnew);
+	long r = fex_host_syscall(SYS_timerfd_settime, (int32_t)a[0], (int32_t)a[1], HPTR(&hnew),
+		a[3] ? HPTR(&hold) : 0, 0, 0);
+	if (r == 0 && a[3]) {
+		r = fex_itimerspec_host_to_i386(&hold, &gold);
+		if (r == 0)
+			r = copy_out(a[3], &gold, sizeof(gold));
+	}
+	return r;
+}
+
+static long sys_timerfd_gettime(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!a[1] || !guest_range_ok(a[1], sizeof(struct i386_itimerspec)))
+		return -EFAULT;
+	struct itimerspec hcur;
+	long r = fex_host_syscall(SYS_timerfd_gettime, (int32_t)a[0], HPTR(&hcur), 0, 0, 0, 0);
+	if (r != 0)
+		return r;
+	struct i386_itimerspec gcur;
+	r = fex_itimerspec_host_to_i386(&hcur, &gcur);
+	return r != 0 ? r : copy_out(a[1], &gcur, sizeof(gcur));
+}
+
+static long sys_inotify_init(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)a;
+	(void)st;
+	return fex_host_syscall(SYS_inotify_init1, 0, 0, 0, 0, 0, 0);
+}
+
+static long sys_inotify_init1(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_inotify_init1, (int32_t)a[0], 0, 0, 0, 0, 0);
+}
+
+static long sys_inotify_add_watch(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	if (rc != 0)
+		return rc;
+	return fex_host_syscall(SYS_inotify_add_watch, (int32_t)a[0], a[1], a[2], 0, 0, 0);
+}
+
+static long sys_inotify_rm_watch(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_inotify_rm_watch, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+}
+
+static long sys_signalfd4(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((int32_t)a[2] != (int32_t)sizeof(uint64_t))
+		return -EINVAL;
+	uint64_t mask;
+	long rc = copy_in(&mask, a[1], sizeof(mask));
+	if (rc != 0)
+		return rc;
+	mask &= ~FEX_JIT_SIGNALS;
+	return fex_host_syscall(SYS_signalfd4, (int32_t)a[0], HPTR(&mask), sizeof(mask), (int32_t)a[3], 0, 0);
+}
+
 static long sys_dup2(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1363,15 +1457,25 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(265, "clock_gettime", sys_clock_gettime),
 	CUSTOM(266, "clock_getres", sys_clock_getres),
 	CUSTOM(267, "clock_nanosleep", sys_clock_nanosleep),
+	CUSTOM(291, "inotify_init", sys_inotify_init),
+	CUSTOM(292, "inotify_add_watch", sys_inotify_add_watch),
+	CUSTOM(293, "inotify_rm_watch", sys_inotify_rm_watch),
 	CUSTOM(295, "openat", sys_openat),
 	CUSTOM(300, "fstatat64", sys_fstatat64),
 	CUSTOM(308, "pselect6", sys_select),
 	CUSTOM(309, "ppoll", sys_ppoll),
 	CUSTOM(318, "getcpu", sys_getcpu),
 	CUSTOM(319, "epoll_pwait", sys_epoll_wait),
+	CUSTOM(322, "timerfd_create", sys_timerfd_create),
+	CUSTOM(323, "eventfd", sys_eventfd),
+	CUSTOM(325, "timerfd_settime", sys_timerfd_settime),
+	CUSTOM(326, "timerfd_gettime", sys_timerfd_gettime),
+	CUSTOM(327, "signalfd4", sys_signalfd4),
+	CUSTOM(328, "eventfd2", sys_eventfd2),
 	CUSTOM(329, "epoll_create1", sys_epoll_create1),
 	DIRECT(330, "dup3", SYS_dup3),
 	CUSTOM(331, "pipe2", sys_pipe2),
+	CUSTOM(332, "inotify_init1", sys_inotify_init1),
 	CUSTOM(333, "preadv", sys_preadv),
 	CUSTOM(334, "pwritev", sys_pwritev),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
