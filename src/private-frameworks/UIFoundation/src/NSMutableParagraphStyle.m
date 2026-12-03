@@ -58,6 +58,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation = UIF_EXTRA_NSParagraphStyle(other)->_usesDefaultHyphenation;
     UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy;
+    UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage;
+    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified;
+    UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode;
+    UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines;
 }
 
 - (void) setBaseWritingDirection: (NSWritingDirection) direction {
@@ -181,6 +185,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 - (void) setLineBreakStrategy: (NSLineBreakStrategy) strategy {
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = strategy;
+}
+
+- (void) setCompositionLanguage: (NSInteger) language {
+    UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = language;
+}
+
+- (void) setFullyJustified: (BOOL) flag {
+    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = flag;
+}
+
+- (void) setSecondaryLineBreakMode: (NSLineBreakMode) mode {
+    UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = mode;
+}
+
+- (void) setSpansAllLines: (BOOL) flag {
+    UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = flag;
 }
 
 @end

@@ -42,7 +42,31 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wrapsForTruncationMode, _wrap
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wantsNumberOfLineFragments, _wantsNumberOfLineFragments, BOOL, wantsNumberOfLineFragments, setWantsNumberOfLineFragments:)
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, numberOfLineFragments, _numberOfLineFragments, NSInteger, numberOfLineFragments, setNumberOfLineFragments:)
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, hasTruncatedRanges, _hasTruncatedRanges, BOOL, hasTruncatedRanges, setHasTruncatedRanges:)
-NS_EXTRA_DEALLOC(NSStringDrawingContext)
+
+// QUIRK: private NSStringDrawingContext state that SwiftUI sets and reads (baseline offsets, scaled baseline offset and
+// line height and their "wants" flags, the layout, its caching flag, the active renderers and the link text attributes
+// provider). Stored and returned as set; evidence tier: inference (names and the selector collector of a run of Xcode
+// under Darling; the types follow the names). Test: tests/appkit-string-drawing-context-private-state.m
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wantsBaselineOffset, _wantsBaselineOffset, BOOL, wantsBaselineOffset, setWantsBaselineOffset:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, baselineOffset, _baselineOffset, CGFloat, baselineOffset, setBaselineOffset:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, firstBaselineOffset, _firstBaselineOffset, CGFloat, firstBaselineOffset, setFirstBaselineOffset:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wantsScaledBaselineOffset, _wantsScaledBaselineOffset, BOOL, wantsScaledBaselineOffset, setWantsScaledBaselineOffset:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, scaledBaselineOffset, _scaledBaselineOffset, CGFloat, scaledBaselineOffset, setScaledBaselineOffset:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wantsScaledLineHeight, _wantsScaledLineHeight, BOOL, wantsScaledLineHeight, setWantsScaledLineHeight:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, scaledLineHeight, _scaledLineHeight, CGFloat, scaledLineHeight, setScaledLineHeight:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, cachesLayout, _cachesLayout, BOOL, cachesLayout, setCachesLayout:)
+NS_EXTRA_SYNTHESIZE_RETAIN(NSStringDrawingContext, layout, _layout, id, layout, setLayout:)
+NS_EXTRA_SYNTHESIZE_RETAIN(NSStringDrawingContext, activeRenderers, _activeRenderers, id, activeRenderers, setActiveRenderers:)
+NS_EXTRA_SYNTHESIZE_COPY(NSStringDrawingContext, linkTextAttributesProvider, _linkTextAttributesProvider, id, linkTextAttributesProvider, setLinkTextAttributesProvider:)
+
+- (void)dealloc
+{
+    [NS_EXTRA(NSStringDrawingContext, self)->_layout release];
+    [NS_EXTRA(NSStringDrawingContext, self)->_activeRenderers release];
+    [NS_EXTRA(NSStringDrawingContext, self)->_linkTextAttributesProvider release];
+    NS_EXTRA_FREE(NSStringDrawingContext, self);
+    [super dealloc];
+}
 
 // Scaling and tracking adjustment are never applied by our string drawing, so
 // the actual factors keep their identity values.
