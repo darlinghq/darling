@@ -4,9 +4,12 @@
 
 #include "fex_syscall32.h"
 #include "fex_abi32.h"
+#include "fex_guest_alloc32.h"
 #include "fex_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
@@ -46,6 +49,80 @@ static long sys_openat(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	return fex_guest_host_syscall(SYS_openat, (int32_t)a[0], a[1], fex_open_flags_x86_to_host(a[2]), a[3], 0, 0);
+}
+
+// Memory comes from the guest allocator, which keeps every address below 4 GiB.
+static long sys_mmap2(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	// The offset is in 4 KiB pages, so that a 32-bit register reaches 16 TiB of file.
+	return fex_guest32_mmap(fex_guest32_default(), a[0], a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (uint64_t)a[5] * 4096);
+}
+
+static long sys_munmap(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_guest32_munmap(fex_guest32_default(), a[0], a[1]);
+}
+
+static long sys_mprotect(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((uint64_t)a[0] + a[1] > FEX_GUEST32_TOP)
+		return -ENOMEM;
+	return fex_host_syscall(SYS_mprotect, a[0], a[1], (int32_t)a[2], 0, 0, 0);
+}
+
+static long sys_mremap(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_guest32_mremap(fex_guest32_default(), a[0], a[1], a[2], (int32_t)a[3], a[4]);
+}
+
+static long sys_brk(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_guest32_brk(fex_guest32_default(), a[0]);
+}
+
+static long iov_call(long host_nr, const uint32_t a[6])
+{
+	struct i386_iovec guest[FEX_I386_IOV_MAX];
+	struct iovec host[FEX_I386_IOV_MAX];
+	if (a[2] > FEX_I386_IOV_MAX)
+		return -EINVAL;
+	long rc = copy_in(guest, a[1], a[2] * sizeof(guest[0]));
+	if (rc != 0)
+		return rc;
+	fex_iovec_i386_to_host(guest, host, a[2]);
+	return fex_guest_host_syscall(host_nr, (int32_t)a[0], HPTR(host), a[2], 0, 0, 0);
+}
+
+static long sys_readv(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return iov_call(SYS_readv, a);
+}
+
+static long sys_writev(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return iov_call(SYS_writev, a);
+}
+
+static long sys_dup2(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (a[0] != a[1])
+		return fex_host_syscall(SYS_dup3, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+	// dup3 refuses equal descriptors; dup2 only checks that the descriptor is open.
+	return fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_GETFD, 0, 0, 0, 0) < 0 ? -EBADF : (int32_t)a[0];
+}
+
+static long sys_pipe(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_pipe2, a[0], 0, 0, 0, 0, 0);
 }
 
 // lseek returns an off_t, a 32-bit long here: a position beyond 2 GiB is EOVERFLOW (_llseek is the call for those).
@@ -229,6 +306,79 @@ static long sys_clock_nanosleep(struct fex_i386_state* st, const uint32_t a[6])
 	return sleep_call(SYS_clock_nanosleep, a[0], a[1], a[2], a[3]);
 }
 
+static long sys_uname(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long r = fex_host_syscall(SYS_uname, a[0], 0, 0, 0, 0, 0);
+	if (r != 0)
+		return r;
+	// struct new_utsname is six 65-byte fields on both ABIs; the guest is an i386 program, so it is told so.
+	return copy_out(a[0] + 4 * 65, "i686", 5);
+}
+
+// Which ioctls the guest has made that are not translated, so that each is reported once.
+static void report_unsupported_ioctl(uint32_t fd, uint32_t cmd)
+{
+	static uint32_t seen[32];
+	static uint32_t seen_count;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&lock);
+	uint32_t i = 0;
+	while (i < seen_count && seen[i] != cmd)
+		i++;
+	int first = i == seen_count;
+	if (first && seen_count < 32)
+		seen[seen_count++] = cmd;
+	pthread_mutex_unlock(&lock);
+	if (first)
+		dprintf(2, "[mldr/fex32] i386 ioctl 0x%x on fd %d is not translated: returning ENOSYS\n", cmd, (int32_t)fd);
+}
+
+// The terminal and descriptor ioctls whose argument is an int, a termios or a winsize: the same bytes on both ABIs.
+static long sys_ioctl(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	switch (a[1]) {
+	case 0x5401: // TCGETS
+	case 0x5402: // TCSETS
+	case 0x5403: // TCSETSW
+	case 0x5404: // TCSETSF
+	case 0x540f: // TIOCGPGRP
+	case 0x5410: // TIOCSPGRP
+	case 0x5413: // TIOCGWINSZ
+	case 0x5414: // TIOCSWINSZ
+	case 0x541b: // FIONREAD
+	case 0x5421: // FIONBIO
+	case 0x5450: // FIONCLEX
+	case 0x5451: // FIOCLEX
+		return fex_guest_host_syscall(SYS_ioctl, (int32_t)a[0], a[1], a[2], 0, 0, 0);
+	}
+	report_unsupported_ioctl(a[0], a[1]);
+	return -ENOSYS;
+}
+
+// fcntl and fcntl64 (the i386 kernel's fcntl takes the same descriptor commands). The file status flags have the
+// host's numbering on the host. The record locks use structures with another layout (flock, flock64): not yet.
+static long sys_fcntl(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	switch ((int32_t)a[1]) {
+	case F_DUPFD:
+	case F_GETFD:
+	case F_SETFD:
+	case F_DUPFD_CLOEXEC:
+		return fex_host_syscall(SYS_fcntl, (int32_t)a[0], (int32_t)a[1], a[2], 0, 0, 0);
+	case F_GETFL: {
+		long r = fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_GETFL, 0, 0, 0, 0);
+		return r < 0 ? r : fex_open_flags_host_to_x86(r);
+	}
+	case F_SETFL:
+		return fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_SETFL, fex_open_flags_x86_to_host(a[2]), 0, 0, 0);
+	}
+	dprintf(2, "[mldr/fex32] i386 fcntl command %d is not translated: returning ENOSYS\n", (int32_t)a[1]);
+	return -ENOSYS;
+}
+
 #define CUSTOM(nr, name, fn) [nr] = { name, fn, -1 }
 #define DIRECT(nr, name, host) [nr] = { name, NULL, host }
 // Known to the table so that the diagnostic can name it, not translated yet.
@@ -250,10 +400,15 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(38, "rename", sys_rename),
 	CUSTOM(39, "mkdir", sys_mkdir),
 	CUSTOM(40, "rmdir", sys_rmdir),
+	DIRECT(41, "dup", SYS_dup),
+	CUSTOM(42, "pipe", sys_pipe),
+	CUSTOM(63, "dup2", sys_dup2),
 	DIRECT(64, "getppid", SYS_getppid),
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
 	CUSTOM(85, "readlink", sys_readlink),
 	CUSTOM(140, "_llseek", sys_llseek),
+	CUSTOM(145, "readv", sys_readv),
+	CUSTOM(146, "writev", sys_writev),
 	DIRECT(158, "sched_yield", SYS_sched_yield),
 	CUSTOM(162, "nanosleep", sys_nanosleep),
 	DIRECT(183, "getcwd", SYS_getcwd),
@@ -271,7 +426,20 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(267, "clock_nanosleep", sys_clock_nanosleep),
 	CUSTOM(295, "openat", sys_openat),
 	CUSTOM(300, "fstatat64", sys_fstatat64),
+	DIRECT(330, "dup3", SYS_dup3),
+	DIRECT(331, "pipe2", SYS_pipe2),
 	DIRECT(355, "getrandom", SYS_getrandom),
+
+	CUSTOM(45, "brk", sys_brk),
+	CUSTOM(91, "munmap", sys_munmap),
+	CUSTOM(125, "mprotect", sys_mprotect),
+	CUSTOM(163, "mremap", sys_mremap),
+	CUSTOM(192, "mmap2", sys_mmap2),
+
+	CUSTOM(54, "ioctl", sys_ioctl),
+	CUSTOM(122, "uname", sys_uname),
+	CUSTOM(55, "fcntl", sys_fcntl),
+	CUSTOM(221, "fcntl64", sys_fcntl),
 
 	UNSUPPORTED(2, "fork"),
 	UNSUPPORTED(7, "waitpid"),
