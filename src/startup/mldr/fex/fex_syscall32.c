@@ -40,6 +40,33 @@ static int guest_range_ok(uint32_t addr, uint32_t len)
 	return (uint64_t)addr + len <= FEX_GUEST32_TOP;
 }
 
+// One stderr line per distinct (kind, key) the guest triggers, so that a loop of failing calls cannot flood it: the first
+// DIAG_SLOTS distinct ones are kept, then one notice and silence. kind: 0 syscall, 1 ioctl, 2 fcntl, 3 sigaction,
+// 4 socketcall, 5 socket option.
+#define DIAG_SLOTS 256
+static int diag_first(uint32_t kind, uint32_t key)
+{
+	static uint64_t seen[DIAG_SLOTS];
+	static unsigned count;
+	static int noticed;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	const uint64_t id = ((uint64_t)kind << 32) | key;
+	int first = 0;
+	pthread_mutex_lock(&lock);
+	unsigned i = 0;
+	while (i < count && seen[i] != id)
+		i++;
+	if (i == count && count < DIAG_SLOTS) {
+		seen[count++] = id;
+		first = 1;
+	} else if (i == count && !noticed) {
+		noticed = 1; // the table is full: the notice goes out once
+		dprintf(2, "[mldr/fex32] further untranslated calls are not reported\n");
+	}
+	pthread_mutex_unlock(&lock);
+	return first;
+}
+
 static long copy_in(void* dst, uint32_t guest, size_t len)
 {
 	return guest_range_ok(guest, (uint32_t)len) ? fex_copy_from_guest(dst, GPTR(guest), len) : -EFAULT;
@@ -347,24 +374,6 @@ static long sys_uname(struct fex_i386_state* st, const uint32_t a[6])
 	return copy_out(a[0] + 4 * 65, "i686", 5);
 }
 
-// Which ioctls the guest has made that are not translated, so that each is reported once.
-static void report_unsupported_ioctl(uint32_t fd, uint32_t cmd)
-{
-	static uint32_t seen[32];
-	static uint32_t seen_count;
-	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-	pthread_mutex_lock(&lock);
-	uint32_t i = 0;
-	while (i < seen_count && seen[i] != cmd)
-		i++;
-	int first = i == seen_count;
-	if (first && seen_count < 32)
-		seen[seen_count++] = cmd;
-	pthread_mutex_unlock(&lock);
-	if (first)
-		dprintf(2, "[mldr/fex32] i386 ioctl 0x%x on fd %d is not translated: returning ENOSYS\n", cmd, (int32_t)fd);
-}
-
 // The terminal and descriptor ioctls whose argument is an int, a termios or a winsize: the same bytes on both ABIs.
 // The size of the argument is known per request, so that it can be checked to lie below 4 GiB.
 static long sys_ioctl(struct fex_i386_state* st, const uint32_t a[6])
@@ -393,7 +402,8 @@ static long sys_ioctl(struct fex_i386_state* st, const uint32_t a[6])
 		size = 0;
 		break;
 	default:
-		report_unsupported_ioctl(a[0], a[1]);
+		if (diag_first(1, a[1]))
+			dprintf(2, "[mldr/fex32] i386 ioctl 0x%x on fd %d is not translated: returning ENOSYS\n", a[1], (int32_t)a[0]);
 		return -ENOSYS;
 	}
 	if (!guest_range_ok(a[2], size))
@@ -419,7 +429,8 @@ static long sys_fcntl(struct fex_i386_state* st, const uint32_t a[6])
 	case F_SETFL:
 		return fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_SETFL, fex_open_flags_x86_to_host(a[2]), 0, 0, 0);
 	}
-	dprintf(2, "[mldr/fex32] i386 fcntl command %d is not translated: returning ENOSYS\n", (int32_t)a[1]);
+	if (diag_first(2, a[1]))
+		dprintf(2, "[mldr/fex32] i386 fcntl command %d is not translated: returning ENOSYS\n", (int32_t)a[1]);
 	return -ENOSYS;
 }
 
@@ -481,7 +492,8 @@ static long sys_rt_sigaction(struct fex_i386_state* st, const uint32_t a[6])
 		if (sig == SIGKILL || sig == SIGSTOP)
 			return -EINVAL;
 		if (act.handler > 1) {
-			dprintf(2, "[mldr/fex32] i386 rt_sigaction with a signal handler (signal %d) is not translated: "
+			if (diag_first(3, (uint32_t)sig))
+				dprintf(2, "[mldr/fex32] i386 rt_sigaction with a signal handler (signal %d) is not translated: "
 				"returning ENOSYS\n", sig);
 			return -ENOSYS;
 		}
@@ -655,7 +667,8 @@ static long sys_socketcall(struct fex_i386_state* st, const uint32_t a[6])
 	case 14:
 	case 15: {
 		if (!sockopt_translated((int32_t)s[1], s[2])) {
-			dprintf(2, "[mldr/fex32] i386 socket option %d/%u is not translated: returning ENOSYS\n", (int32_t)s[1], s[2]);
+			if (diag_first(5, (s[1] << 16) ^ s[2]))
+				dprintf(2, "[mldr/fex32] i386 socket option %d/%u is not translated: returning ENOSYS\n", (int32_t)s[1], s[2]);
 			return -ENOSYS;
 		}
 		uint32_t len = s[4];
@@ -673,8 +686,9 @@ static long sys_socketcall(struct fex_i386_state* st, const uint32_t a[6])
 			return rc;
 		return fex_guest_host_syscall(SYS_accept4, (int32_t)s[0], s[1], s[2], (int32_t)s[3], 0, 0);
 	}
-	dprintf(2, "[mldr/fex32] i386 socketcall %u (%s) is not translated: returning ENOSYS\n", call,
-		call == 19 ? "recvmmsg" : "sendmmsg");
+	if (diag_first(4, call))
+		dprintf(2, "[mldr/fex32] i386 socketcall %u (%s) is not translated: returning ENOSYS\n", call,
+			call == 19 ? "recvmmsg" : "sendmmsg");
 	return -ENOSYS;
 }
 
@@ -784,12 +798,8 @@ int fex_syscall32_is_translated(uint32_t nr)
 
 static void report_unsupported(uint32_t nr)
 {
-	static uint32_t reported[(FEX_SYSCALL32_MAX + 31) / 32];
-	if (nr < FEX_SYSCALL32_MAX) {
-		const uint32_t bit = 1u << (nr % 32);
-		if (__atomic_fetch_or(&reported[nr / 32], bit, __ATOMIC_RELAXED) & bit)
-			return;
-	}
+	if (!diag_first(0, nr))
+		return;
 	const char* name = fex_syscall32_name(nr);
 	dprintf(2, "[mldr/fex32] i386 syscall %u (%s) is not translated: returning ENOSYS\n", nr,
 		name ? name : "not in the table");

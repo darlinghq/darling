@@ -558,6 +558,46 @@ static void test_bounds(void)
 	SYS(91, top, page, 0, 0, 0, 0);
 }
 
+// Every distinct untranslated call is reported once, up to a bound; a loop of one call is one line.
+static void test_diagnostic_bound(void)
+{
+	int pipefd[2];
+	pipe(pipefd);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(pipefd[1], 2);
+		for (int i = 0; i < 1000; i++)
+			SYS(403, 0, 0, 0, 0, 0, 0); // clock_gettime64: beyond the table
+		for (uint32_t nr = 1000; nr < 1600; nr++)
+			SYS(nr, 0, 0, 0, 0, 0, 0);
+		for (uint32_t cmd = 0x9000; cmd < 0x9100; cmd++)
+			SYS(54, 1, cmd, 0, 0, 0, 0);
+		for (int i = 0; i < 100; i++)
+			SYS(221, 1, 7000 + i, 0, 0, 0, 0);
+		// After the table is full: new ids and ids already kept, many times (reads past the table would show under ASan).
+		for (int i = 0; i < 50; i++) {
+			SYS(1600 + i, 0, 0, 0, 0, 0, 0);
+			SYS(1000, 0, 0, 0, 0, 0, 0);
+		}
+		_exit(0);
+	}
+	close(pipefd[1]);
+	static char text[64 * 1024];
+	size_t len = 0;
+	ssize_t n;
+	while (len < sizeof(text) - 1 && (n = read(pipefd[0], text + len, sizeof(text) - 1 - len)) > 0)
+		len += (size_t)n;
+	close(pipefd[0]);
+	waitpid(pid, NULL, 0);
+	int lines = 0;
+	for (size_t i = 0; i < len; i++)
+		lines += text[i] == '\n';
+	const char* first = strstr(text, "syscall 403 ");
+	check(first && !strstr(first + 1, "syscall 403 "), "a call beyond the table (clock_gettime64) is reported once");
+	check(strstr(text, "syscall 1000 ") != NULL && strstr(text, "ioctl") == NULL, "the first occurrence of each distinct call is kept until the bound");
+	check(lines == 256 + 1 && strstr(text, "further untranslated calls are not reported") != NULL, "256 distinct reports, then one notice and silence");
+}
+
 static void test_tls(void)
 {
 	struct fex_i386_state st;
@@ -796,6 +836,7 @@ int main(void)
 	test_fcntl();
 	test_socket();
 	test_bounds();
+	test_diagnostic_bound();
 	test_tls();
 	test_sig();
 	test_sigmask();
