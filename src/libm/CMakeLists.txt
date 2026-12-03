@@ -32,6 +32,7 @@ set(libm_sources
 	Source/roundeven.c
 	Source/simd_invert.c
 	Source/simd_identity.c
+	Source/simd_math.c
 	#Source/nan.c
 	#Source/nanl.c
 	#Source/version_info.c
