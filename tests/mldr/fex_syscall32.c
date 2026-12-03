@@ -662,7 +662,7 @@ static void test_tls(void)
 static int g_exit_status = -1, g_closed_socket = -1, g_closed_pipe = -1, g_refreshed;
 
 static void fake_exit(int status) { g_exit_status = status; }
-static int fake_errno(void) { return 77; }
+static int fake_errno(void) { return errno; }
 static long fake_sysconf(int name) { return 2L * name + 1; }
 static int fake_socket(void) { return 41; }
 static void fake_socket_refresh(void) { g_refreshed++; }
@@ -672,6 +672,7 @@ static int fake_lifetime_refresh(void) { return 56; }
 static void fake_close_lifetime(int fd) { g_closed_pipe = fd; }
 static struct sockaddr_un g_fake_sockaddr = { AF_UNIX, "/test/dserver.sock" };
 static const void* fake_sockaddr(void) { return &g_fake_sockaddr; }
+static void* fake_stack(void) { return (void*)0x12340000; }
 static int fake_nofile(unsigned int limits[2]) { limits[0] = 1024; limits[1] = 4096; return 0; }
 
 static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out)
@@ -705,6 +706,7 @@ static void test_elfcalls32(void)
 	host.dserver_close_process_lifetime_pipe = fake_close_lifetime;
 	host.inherited_nofile_limit = fake_nofile;
 	host.dserver_socket_address = fake_sockaddr;
+	host.darling_thread_get_stack = fake_stack;
 
 	const uint32_t table = fex_elfcalls32_table(&host);
 	check(table != 0 && fex_elfcalls32_table(&host) == table, "the table is built once, in guest memory");
@@ -731,6 +733,7 @@ static void test_elfcalls32(void)
 
 	struct fex_i386_state st;
 	check(elfcall(EC(sysconf), 30, 0, &st) == 61 && st.eax == 61, "sysconf: the argument comes from the guest stack, the result goes to eax");
+	errno = 77;
 	check(elfcall(EC(get_errno), 0, 0, NULL) == 77, "get_errno");
 	check(elfcall(EC(exit), 3, 0, &st) == 0 && g_exit_status == 3 && st.eax == 0, "exit reaches the host with the status (the host's exit does not return here only because this one is a fake)");
 	check(elfcall(EC(dserver_per_thread_socket), 0, 0, NULL) == 41, "dserver_per_thread_socket");
@@ -743,6 +746,13 @@ static void test_elfcalls32(void)
 	check(elfcall(EC(inherited_nofile_limit), guest(limits), 0, NULL) == 0 && limits[0] == 1024 && limits[1] == 4096,
 		"inherited_nofile_limit fills a buffer in guest memory");
 	check(elfcall(EC(inherited_nofile_limit), 0xfffffffcu, 0, NULL) == -EFAULT, "and refuses one that ends beyond 4 GiB");
+	// a pointer into a mapping the guest cannot write (the commpage is one) or into nothing is EFAULT, not a host fault
+	const long ro = fex_guest32_mmap(fex_guest32_default(), 0, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	check(ro > 0 && elfcall(EC(inherited_nofile_limit), (uint32_t)ro, 0, NULL) == -EFAULT, "inherited_nofile_limit into a read-only page is EFAULT");
+	const long gone = fex_guest32_mmap(fex_guest32_default(), 0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	fex_guest32_munmap(fex_guest32_default(), (uint32_t)gone, 4096);
+	check(gone > 0 && elfcall(EC(inherited_nofile_limit), (uint32_t)gone, 0, NULL) == -EFAULT, "and into an unmapped address");
+	check(elfcall(EC(darling_thread_get_stack), 0, 0, NULL) == 0x12340000, "darling_thread_get_stack returns the host's main stack, which is below 4 GiB");
 
 	// the darlingserver socket address: a copy in guest memory, made once
 	const uint32_t sock = (uint32_t)elfcall(EC(dserver_socket_address), 0, 0, NULL);
@@ -768,27 +778,71 @@ static void test_elfcalls32(void)
 	fex_guest32_munmap(fex_guest32_default(), m4 - 16, 4096);
 	check(elfcall(EC(malloc), 0xfffffff0u, 0, NULL) == 0, "malloc of nearly 4 GiB fails with NULL");
 
-	// the ones that are not implemented say so once and return ENOSYS
+	// a block the guest hands back: the pointer must be one malloc returned and its header must be sane
+	const uint32_t b1 = (uint32_t)elfcall(EC(malloc), 100, 0, NULL);
+	const uint32_t b2 = (uint32_t)elfcall(EC(malloc), 100, 0, NULL);
+	// the allocator's own tests of its caller's mistakes run in a child: each is reported on stderr and does nothing
 	int pipefd[2];
 	pipe(pipefd);
 	pid_t pid = fork();
 	if (pid == 0) {
 		dup2(pipefd[1], 2);
-		int ok = elfcall(EC(dlopen), 0, 0, NULL) == -ENOSYS && elfcall(EC(dlopen), 0, 0, NULL) == -ENOSYS &&
-			elfcall(EC(darling_thread_create), 0, 0, NULL) == -ENOSYS && elfcall(EC(native_fork), 0, 0, NULL) == -ENOSYS;
+		int ok = 1;
+		elfcall(EC(free), b1 + 8, 0, NULL);                                 // not a malloc pointer
+		ok &= elfcall(EC(realloc), b1 + 8, 10, NULL) == 0;                  // same
+		*(uint32_t*)(uintptr_t)(b1 - 16) = 0xfffffff0u;                     // a forged size
+		elfcall(EC(free), b1, 0, NULL);
+		ok &= elfcall(EC(realloc), b1, 10, NULL) == 0;
+		ok &= *(volatile uint8_t*)(uintptr_t)b1 == 0;                       // still mapped: nothing was unmapped
+		elfcall(EC(free), b2, 0, NULL);
+		elfcall(EC(free), b2, 0, NULL);                                     // a double free: the header is gone
+		ok &= elfcall(EC(realloc), b2, 10, NULL) == 0;
 		_exit(ok ? 0 : 1);
 	}
 	close(pipefd[1]);
-	char text[1024] = "";
+	char text[2048] = "";
 	for (size_t len = 0, n; len < sizeof(text) - 1 && (n = (size_t)read(pipefd[0], text + len, sizeof(text) - 1 - len)) > 0;)
 		len += n;
 	close(pipefd[0]);
 	int status;
 	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "free and realloc of a pointer malloc did not return, of a forged header and of a freed block do nothing and do not crash");
+	check(strstr(text, "was not returned by malloc") && strstr(text, "cannot be") && strstr(text, "unreadable"),
+		"and each is reported on stderr");
+
+	// the entries that are not implemented say so once and fail as the host function does: NULL for a pointer, -1 for an int
+	pipe(pipefd);
+	pid = fork();
+	if (pid == 0) {
+		dup2(pipefd[1], 2);
+		int ok = elfcall(EC(dlopen), 0, 0, NULL) == 0 && elfcall(EC(dlopen), 0, 0, NULL) == 0 && elfcall(EC(dlsym), 0, 0, NULL) == 0 &&
+			elfcall(EC(dlerror), 0, 0, NULL) == 0 && elfcall(EC(darling_thread_create), 0, 0, NULL) == 0 &&
+			elfcall(EC(sem_open), 0, 0, NULL) == 0 && elfcall(EC(dlclose), 0, 0, NULL) == -1 &&
+			elfcall(EC(sem_wait), 0, 0, NULL) == -1 && elfcall(EC(shm_open), 0, 0, NULL) == -1 &&
+			elfcall(EC(native_fork), 0, 0, NULL) == -ENOSYS && elfcall(EC(postfork_child), 0, 0, NULL) == 0;
+		errno = 0;
+		ok &= elfcall(EC(sem_post), 0, 0, NULL) == -1 && elfcall(EC(get_errno), 0, 0, NULL) == ENOSYS; // the reason, for the guest
+		_exit(ok ? 0 : 1);
+	}
+	close(pipefd[1]);
+	text[0] = 0;
+	for (size_t len = 0, n; len < sizeof(text) - 1 && (n = (size_t)read(pipefd[0], text + len, sizeof(text) - 1 - len)) > 0;)
+		len += n;
+	close(pipefd[0]);
+	waitpid(pid, &status, 0);
 	const char* first = strstr(text, "elf_calls dlopen is not translated");
-	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "dlopen, darling_thread_create and native_fork return ENOSYS");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "dlopen, dlsym, dlerror, thread_create and sem_open return NULL; dlclose, sem_wait and shm_open -1; native_fork -ENOSYS");
 	check(first && !strstr(first + 1, "elf_calls dlopen is not translated") && strstr(text, "elf_calls darling_thread_create is not") &&
 		strstr(text, "elf_calls native_fork is not"), "each is named on stderr, once");
+	// the entries that abort when they fail abort here too, so a caller never sees a result it did not ask for
+	pid = fork();
+	if (pid == 0) {
+		freopen("/dev/null", "w", stderr);
+		elfcall(EC(dlopen_fatal), 0, 0, NULL);
+		_exit(0);
+	}
+	waitpid(pid, &status, 0);
+	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "dlopen_fatal aborts");
 	check(elfcall(DARLING_FEX_ELFCALL_COUNT, 0, 0, NULL) == -ENOSYS, "a number past the table is not an elf_calls entry");
 }
 
