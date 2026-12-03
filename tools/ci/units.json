@@ -1,0 +1,649 @@
+{
+  "schema": 1,
+  "comment": "Cache units of the subrepo CI (tools/ci/subrepo_ci.py). A unit with a \"dir\" is a program directory of the cli component built for the 64-bit slices against the core unit (sysroot) and the toolchain; expand_unit() fills in the rest. pack_version is bumped when the packing or the merge changes what a stored unit holds. Units with all three slices are the libraries; the i386 job drops the executables of such a unit, as the build of all slices has none.",
+  "salt": "1",
+  "global_paths": [
+    "cmake",
+    "CMakeLists.txt",
+    "src/CMakeLists.txt",
+    "src/include",
+    "basic-headers",
+    "framework-include",
+    "framework-private-include",
+    "Developer",
+    "debian/control"
+  ],
+  "cmake_args": [
+    "-G",
+    "Ninja",
+    "-DCMAKE_INSTALL_PREFIX=/usr",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DDEBIAN_PACKAGING=ON",
+    "-DCOMPONENTS=cli",
+    "-DDARLING_SWIFT_WMO=ON"
+  ],
+  "units": {
+    "toolchain": {
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "mode": "host-tools",
+      "group": "leaf-bootstrap",
+      "paths": [
+        "src/external/cctools-port",
+        "src/buildtools",
+        "src/libelfloader",
+        "src/startup"
+      ]
+    },
+    "sysroot": {
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "mode": "buildtree",
+      "cmake_unit": "core",
+      "group": "leaf-bootstrap",
+      "hard": [
+        "toolchain"
+      ],
+      "paths": [
+        "src/duct",
+        "src/external/Libinfo",
+        "src/external/bootstrap_cmds",
+        "src/external/bsm",
+        "src/external/cctools",
+        "src/external/commoncrypto",
+        "src/external/compiler-rt",
+        "src/external/configd",
+        "src/external/copyfile",
+        "src/external/corecrypto",
+        "src/external/corefoundation",
+        "src/external/coretls",
+        "src/external/csu",
+        "src/external/darlingserver",
+        "src/external/dyld",
+        "src/external/icu",
+        "src/external/keymgr",
+        "src/external/libc",
+        "src/external/libclosure",
+        "src/external/libedit",
+        "src/external/libkqueue",
+        "src/external/libmalloc",
+        "src/external/libnotify",
+        "src/external/libplatform",
+        "src/external/libpthread",
+        "src/external/libresolv",
+        "src/external/libstdcxx",
+        "src/external/libsystem",
+        "src/external/libtrace",
+        "src/external/libunwind",
+        "src/external/libxpc",
+        "src/external/ncurses",
+        "src/external/objc4",
+        "src/external/removefile",
+        "src/external/syslog",
+        "src/external/usertemplate",
+        "src/external/xnu",
+        "src/external/zlib",
+        "src/include",
+        "src/launchd",
+        "src/lib",
+        "src/libcache",
+        "src/libdarlingdbus",
+        "src/libelfloader",
+        "src/libgcc",
+        "src/libm",
+        "src/libpipewire",
+        "src/libsimple",
+        "src/libsystem_coreservices",
+        "src/libsystem_featureflags",
+        "src/libtexturecodec",
+        "src/networkextension",
+        "src/quarantine",
+        "src/sandbox",
+        "src/startup",
+        "src/vchroot"
+      ],
+      "pack_exclude": [
+        "*.o",
+        "*.d",
+        "*.dSYM/*",
+        "CMakeFiles/*",
+        "CMakeCache.txt",
+        "build.ninja",
+        "rules.ninja",
+        ".ninja_*",
+        "*/cmake_install.cmake",
+        "cmake_install.cmake",
+        "*/CTestTestfile.cmake",
+        "host-tools-build/*",
+        "host-tools-src/*"
+      ],
+      "pack_keep": [
+        "*/csu/*start.S.o"
+      ]
+    },
+    "BerkeleyDB": {
+      "dir": "src/external/BerkeleyDB",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "DSTools": {
+      "dir": "src/external/DSTools"
+    },
+    "DirectoryService": {
+      "dir": "src/external/DirectoryService",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "Heimdal": {
+      "dir": "src/external/Heimdal",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "IOKitUser": {
+      "dir": "src/external/IOKitUser",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "MITKerberosShim": {
+      "dir": "src/external/MITKerberosShim",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/Heimdal"
+      ]
+    },
+    "OpenLDAP": {
+      "dir": "src/external/OpenLDAP",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "SecurityTokend": {
+      "dir": "src/external/SecurityTokend",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "SmartCardServices": {
+      "dir": "src/external/SmartCardServices",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "adv_cmds": {
+      "dir": "src/external/adv_cmds",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
+    "apr": {
+      "dir": "src/external/apr",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/OpenLDAP",
+        "src/external/expat",
+        "src/external/libiconv",
+        "src/external/sqlite"
+      ]
+    },
+    "awk": {
+      "dir": "src/external/awk"
+    },
+    "bash": {
+      "dir": "src/external/bash"
+    },
+    "basic_cmds": {
+      "dir": "src/external/basic_cmds"
+    },
+    "bc": {
+      "dir": "src/external/bc"
+    },
+    "bind9": {
+      "dir": "src/external/bind9",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/MITKerberosShim",
+        "src/external/libxml2",
+        "src/external/Heimdal"
+      ]
+    },
+    "bomutils": {
+      "dir": "src/external/bomutils"
+    },
+    "bzip2": {
+      "dir": "src/external/bzip2",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "cfnetwork": {
+      "dir": "src/external/cfnetwork/src",
+      "path": "src/external/cfnetwork",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "crontabs": {
+      "dir": "src/external/crontabs",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
+    "doc_cmds": {
+      "dir": "src/external/doc_cmds"
+    },
+    "energytrace": {
+      "dir": "src/external/energytrace",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "expat": {
+      "dir": "src/external/expat",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "file": {
+      "dir": "src/external/file/file",
+      "path": "src/external/file",
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/liblzma",
+        "src/external/libcxx"
+      ]
+    },
+    "file_cmds": {
+      "dir": "src/external/file_cmds",
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/liblzma",
+        "src/external/libutil",
+        "src/external/libcxx"
+      ]
+    },
+    "files": {
+      "dir": "src/external/files"
+    },
+    "fmdb": {
+      "dir": "src/external/fmdb",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "foundation": {
+      "dir": "src/external/foundation",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "gnudiff": {
+      "dir": "src/external/gnudiff"
+    },
+    "gpatch": {
+      "dir": "src/external/gpatch"
+    },
+    "grep": {
+      "dir": "src/external/grep",
+      "extra_paths": [
+        "src/external/pcre"
+      ]
+    },
+    "groff": {
+      "dir": "src/external/groff",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
+    "less": {
+      "dir": "src/external/less"
+    },
+    "libarchive": {
+      "dir": "src/external/libarchive/libarchive",
+      "path": "src/external/libarchive",
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/libiconv",
+        "src/external/liblzma"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libauto": {
+      "dir": "src/external/libauto",
+      "extra_paths": [
+        "src/external/libcxx",
+        "src/external/libcxxabi"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libcxx": {
+      "dir": "src/external/libcxx",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libcxxabi": {
+      "dir": "src/external/libcxxabi",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libdispatch": {
+      "dir": "src/external/libdispatch",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libiconv": {
+      "dir": "src/external/libiconv",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "liblzma": {
+      "dir": "src/external/liblzma",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libpcap": {
+      "dir": "src/external/libpcap",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.2.9": {
+      "dir": "src/external/libressl-2.2.9",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.5.5": {
+      "dir": "src/external/libressl-2.5.5",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.6.5": {
+      "dir": "src/external/libressl-2.6.5",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-2.8.3": {
+      "dir": "src/external/libressl-2.8.3",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libressl-3.3.6": {
+      "dir": "src/external/libressl-3.3.6",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libtelnet": {
+      "dir": "src/external/libtelnet",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libutil": {
+      "dir": "src/external/libutil",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libxml2": {
+      "dir": "src/external/libxml2",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libxslt": {
+      "dir": "src/external/libxslt",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/libxml2"
+      ]
+    },
+    "lsof": {
+      "dir": "src/external/lsof"
+    },
+    "lzfse": {
+      "dir": "src/external/lzfse",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "mail_cmds": {
+      "dir": "src/external/mail_cmds"
+    },
+    "man": {
+      "dir": "src/external/man"
+    },
+    "misc_cmds": {
+      "dir": "src/external/misc_cmds"
+    },
+    "nano": {
+      "dir": "src/external/nano"
+    },
+    "network_cmds": {
+      "dir": "src/external/network_cmds",
+      "extra_paths": [
+        "src/external/libutil",
+        "src/external/libcxx"
+      ]
+    },
+    "nghttp2": {
+      "dir": "src/external/nghttp2",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "openpam": {
+      "dir": "src/external/openpam",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "openssl": {
+      "dir": "src/external/openssl/src",
+      "path": "src/external/openssl",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "openssl_certificates": {
+      "dir": "src/external/openssl_certificates"
+    },
+    "passwordserver_sasl": {
+      "dir": "src/external/passwordserver_sasl",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/Heimdal",
+        "src/external/MITKerberosShim"
+      ]
+    },
+    "patch_cmds": {
+      "dir": "src/external/patch_cmds"
+    },
+    "pcre": {
+      "dir": "src/external/pcre",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "remote_cmds": {
+      "dir": "src/external/remote_cmds",
+      "arches": [
+        "x86_64",
+        "arm64"
+      ],
+      "extra_paths": [
+        "src/external/libtelnet",
+        "src/external/MITKerberosShim"
+      ]
+    },
+    "rsync": {
+      "dir": "src/external/rsync",
+      "extra_paths": [
+        "src/external/libcxx"
+      ]
+    },
+    "screen": {
+      "dir": "src/external/screen"
+    },
+    "shell_cmds": {
+      "dir": "src/external/shell_cmds"
+    },
+    "sqlite": {
+      "dir": "src/external/sqlite",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "tcsh": {
+      "dir": "src/external/tcsh",
+      "extra_paths": [
+        "src/external/libiconv",
+        "src/external/libcxx"
+      ]
+    },
+    "text_cmds": {
+      "dir": "src/external/text_cmds"
+    },
+    "top": {
+      "dir": "src/external/top",
+      "extra_paths": [
+        "src/external/libutil"
+      ]
+    },
+    "xar": {
+      "dir": "src/external/xar",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "extra_paths": [
+        "src/external/bzip2",
+        "src/external/libxml2"
+      ]
+    },
+    "zip": {
+      "dir": "src/external/zip"
+    },
+    "zsh": {
+      "dir": "src/external/zsh",
+      "extra_paths": [
+        "src/external/libiconv",
+        "src/external/libcxx"
+      ]
+    }
+  },
+  "pack_version": "1"
+}
