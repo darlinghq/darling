@@ -400,6 +400,7 @@ typedef struct Cursor Cursor;
 typedef struct Cursor *CursPtr;
 typedef CursPtr *CursHandle;
 void SetCursor(const struct Cursor *crsr);
+struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow);
 void ShieldCursor(const Rect *shieldRect, Point offsetPt);
 CursHandle GetCursor(short cursorID);
 
@@ -568,6 +569,23 @@ void PenMode(short mode);
 void PenPat(const Pattern *pat);
 void BackPat(const Pattern *pat);
 void GetPen(Point *pt);
+#pragma pack(push, 2)
+struct PenState {
+	Point pnLoc;
+	Point pnSize;
+	short pnMode;
+	Pattern pnPat;
+};
+#pragma pack(pop)
+typedef struct PenState PenState;
+void GetPenState(PenState *pnState);
+void SetPenState(const PenState *pnState);
+void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn);
+Pattern *GetQDGlobalsBlack(Pattern *black);
+Pattern *GetQDGlobalsWhite(Pattern *white);
+Pattern *GetQDGlobalsGray(Pattern *gray);
+Pattern *GetQDGlobalsLightGray(Pattern *ltGray);
+Pattern *GetQDGlobalsDarkGray(Pattern *dkGray);
 void HidePen(void);
 void ShowPen(void);
 void MoveTo(short h, short v);

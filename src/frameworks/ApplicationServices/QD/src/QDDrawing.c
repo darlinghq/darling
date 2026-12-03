@@ -17,8 +17,6 @@
 #include <string.h>
 
 #pragma pack(push, 2)
-typedef struct QDPenState { Point pnLoc; Point pnSize; short pnMode; QDPattern pnPat; } QDPenState;
-typedef struct QDCursor { SInt16 data[16]; SInt16 mask[16]; Point hotSpot; } QDCursor;
 typedef struct QDHSVColor { UInt16 hue, saturation, value; } QDHSVColor;
 #pragma pack(pop)
 
@@ -390,14 +388,14 @@ void ShowPen(void) { struct QDPort *p = current(); if (p) p->penVis++; }
 
 void GetPen(Point *pt) { struct QDPort *p = current(); if (p && pt) *pt = p->penLoc; }
 
-void GetPenState(QDPenState *s)
+void GetPenState(PenState *s)
 {
 	struct QDPort *p = current();
 	if (!p || !s) return;
 	s->pnLoc = p->penLoc; s->pnSize = p->penSize; s->pnMode = p->penMode; s->pnPat = p->penPat;
 }
 
-void SetPenState(const QDPenState *s)
+void SetPenState(const PenState *s)
 {
 	struct QDPort *p = current();
 	if (!p || !s) return;
@@ -826,9 +824,9 @@ QDPattern *GetQDGlobalsLightGray(QDPattern *pat) { if (pat) *pat = kLtGray; retu
 QDPattern *GetQDGlobalsDarkGray(QDPattern *pat) { if (pat) *pat = kDkGray; return pat; }
 
 // The standard arrow cursor ('CURS' 0 data, hot spot at 1,1).
-QDCursor *GetQDGlobalsArrow(QDCursor *arrow)
+struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow)
 {
-	static const QDCursor kArrow = {
+	static const struct Cursor kArrow = {
 		{0x0000, 0x4000, 0x6000, 0x7000, 0x7800, 0x7C00, 0x7E00, 0x7F00,
 		 0x7F80, 0x7C00, 0x6C00, 0x4600, 0x0600, 0x0300, 0x0300, 0x0000},
 		{(SInt16) 0xC000, (SInt16) 0xE000, (SInt16) 0xF000, (SInt16) 0xF800, (SInt16) 0xFC00, (SInt16) 0xFE00, (SInt16) 0xFF00, (SInt16) 0xFF80,
