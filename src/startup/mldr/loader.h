@@ -29,6 +29,9 @@ struct load_results {
 	// seal the read-only segments of the images mldr maps (code_signing_gate())
 	bool seal_images;
 
+	// the main executable is arm64e (signs and authenticates pointers with the arm64e ABI)
+	bool arm64e;
+
 	size_t argc;
 	size_t envc;
 	char** argv;

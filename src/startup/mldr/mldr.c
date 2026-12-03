@@ -71,9 +71,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #		define PR_PAC_APDBKEY	(1UL << 3)
 #	endif
 
-// Opt-in: with DisablePointerAuthentication set in the org.darlinghq.security
-// domain (darling-prefsd hands it to darlingserver), turn off arm64 pointer
-// authentication for every Darwin process started afterwards.
+// Turn off arm64 pointer authentication for arm64e executables, and, when
+// DisablePointerAuthentication is set in the org.darlinghq.security domain
+// (darling-prefsd hands it to darlingserver), for every Darwin process started
+// afterwards.
 //
 // Why: Darling runs arm64e macOS binaries, which sign and authenticate pointers (return
 // addresses, C++ vtable and Objective-C method-list pointers, block invoke pointers, Swift
@@ -84,10 +85,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Disabling the keys makes every PAC sign/authenticate instruction behave as a no-op for this
 // process and its threads, so arm64 and arm64e code agree on plain pointers.
 //
-// Security tradeoff: the Darwin processes in this container lose PAC hardening against
+// Security tradeoff: the affected Darwin processes lose PAC hardening against
 // memory-corruption exploits (forged return addresses and code pointers). This affects only
 // Darling's Darwin processes; the host's Linux processes and any non-Darling process are
-// unaffected. That is why it is opt-in and off by default.
+// unaffected. arm64e executables get it unconditionally because, with the keys enabled, the
+// first signed pointer they hand to libSystem (a qsort() or fts_open() comparator, say)
+// crashes them; plain arm64 executables keep PAC unless the opt-in is set.
 //
 // Disabling a key while a still-live function has signed its return address with it would
 // make that function's return fail. This is called directly from main(), which never returns
@@ -95,11 +98,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // live frame holds a signed return address. Keys reset on execve, so every exec'd mldr
 // applies this again; threads inherit the setting.
 __attribute__((target("branch-protection=none")))
-static void maybe_disable_ptrauth(void)
+static void maybe_disable_ptrauth(bool arm64e)
 {
 	dserver_system_config_t config;
 
-	if (dserver_rpc_get_system_config(&config, sizeof(config)) != 0 || !config.disable_pointer_authentication)
+	if (!arm64e && (dserver_rpc_get_system_config(&config, sizeof(config)) != 0 || !config.disable_pointer_authentication))
 		return;
 
 	// enabled_keys = 0 -> all four keys disabled for this process and its future threads.
@@ -108,7 +111,7 @@ static void maybe_disable_ptrauth(void)
 	      0, 0, 0);
 }
 #else
-static void maybe_disable_ptrauth(void) {}
+static void maybe_disable_ptrauth(bool arm64e) {}
 #endif
 
 static const char* dyld_path = INSTALL_PREFIX "/libexec/darling/usr/lib/dyld";
@@ -359,7 +362,7 @@ int main(int argc, char** argv, char** envp)
 
 	// Before any of the program's code runs; it needs the darlingserver connection,
 	// and it must be called from main() (see the helper).
-	maybe_disable_ptrauth();
+	maybe_disable_ptrauth(mldr_load_results.arm64e);
 
 	start_thread(&mldr_load_results);
 
