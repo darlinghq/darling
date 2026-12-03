@@ -162,7 +162,7 @@ jobs:
             # core_native is the Linux part: only the native unit's (built as debbuild-native is) is the package's;
             # the install scripts of a build of the Mach-O part also install it, built for the slice job's host
             [ "$comp" = core_native ] && [ "$unit" != native ] && continue
-            python3 tools/ci/subrepo_ci.py merge --exclusive --take-first 'usr/libexec/darling/usr/libexec/darling-hostcerts/*' --lipo trees/toolchain/x86_64/misc/lipo --out "components/$comp" trees/$unit/*/$comp
+            python3 tools/ci/subrepo_ci.py merge --exclusive --take-first 'usr/libexec/darling/usr/libexec/darling-hostcerts/*' --take-first 'usr/libexec/darling/System/Library/Security/Certificates.bundle/*' --lipo trees/toolchain/x86_64/misc/lipo --out "components/$comp" trees/$unit/*/$comp
           done
         done
         # the empty object of a library skipped for the i386 slice (DARLING_SKIP_EMPTY_SLICES) is installed with the
