@@ -52,11 +52,8 @@ struct fex_x86_64_state {
 
 typedef long (*fex_syscall_cb_t)(struct fex_x86_64_state* state);
 
-// The registers of an i386 guest and what its syscall dispatch exchanges with the shim. An i386 guest enters the
-// kernel with Linux's `int $0x80` (eax is the number, ebx, ecx, edx, esi, edi and ebp the arguments).
-// FEXCore runs either x86_64 or i386 code per process: darling_fexcore_run_thread32 and darling_fexcore_run_thread
-// cannot both be used in one process, and a second ABI is refused. A shim that has no 32-bit entry point only
-// fails for an i386 guest (fex_run_thread32 reports it), which is why FEX_BRIDGE_ABI_VERSION stays as it was.
+// An i386 guest's registers and what its syscall dispatch (`int $0x80`: eax the number, ebx..ebp the arguments)
+// exchanges with the shim. One process runs one guest ABI. The 32-bit entry point is optional, so no ABI bump.
 struct fex_i386_state {
 	uint32_t eax;
 	uint32_t ecx;
@@ -147,9 +144,9 @@ struct fex_signal_request {
 	const struct fex_signal_request* nested;
 };
 #ifdef __cplusplus
-#define FEX_BRIDGE_ABI_ASSERT(e) static_assert(e, "a changed fex_signal_request needs a new FEX_BRIDGE_ABI_VERSION")
+#define FEX_BRIDGE_ABI_ASSERT(e) static_assert(e, "a changed bridge struct needs a new FEX_BRIDGE_ABI_VERSION")
 #else
-#define FEX_BRIDGE_ABI_ASSERT(e) _Static_assert(e, "a changed fex_signal_request needs a new FEX_BRIDGE_ABI_VERSION")
+#define FEX_BRIDGE_ABI_ASSERT(e) _Static_assert(e, "a changed bridge struct needs a new FEX_BRIDGE_ABI_VERSION")
 #endif
 FEX_BRIDGE_ABI_ASSERT(sizeof(struct fex_signal_request) == 208);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, sig) == 0);
@@ -159,6 +156,13 @@ FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, action) == 16);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, altstack) == 48);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, info) == 72);
 FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_signal_request, nested) == 200);
+// The shim and mldr are built apart: the layout of fex_i386_state is part of their contract.
+FEX_BRIDGE_ABI_ASSERT(sizeof(struct fex_i386_state) == 56);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, eflags) == 36);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, unwind_thread) == 40);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, tls_present) == 41);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, tls_update) == 42);
+FEX_BRIDGE_ABI_ASSERT(offsetof(struct fex_i386_state, tls_base) == 44);
 
 // `info` is the host siginfo_t and `ucontext` the host ucontext_t of the host signal handler. preempt sets
 // `guest_mask` to the blocked set a returning handler's frame holds when it answers FEX_SIGNAL_RETURNED.
