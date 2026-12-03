@@ -34,7 +34,8 @@ static long syscall_cb(struct fex_i386_state* state)
 static void run_case(const char* name, int* code, char* err, size_t err_size)
 {
 	char path[4096];
-	snprintf(path, sizeof(path), "%s/%s", getenv("FEXCORE_FAKE_SHIM_DIR"), name);
+	const char* dir = getenv("FEXCORE_FAKE_SHIM_DIR");
+	snprintf(path, sizeof(path), "%s/%s", dir ? dir : ".", name);
 	int pipefd[2];
 	if (pipe(pipefd) != 0)
 		exit(2);

@@ -154,6 +154,19 @@ else
 	echo "== mldr_fex_sigframe_layout_test: skipped (set FEXCORE_SOURCE_DIR to a FEX source tree to run it)"
 fi
 
+# the guest programs through a built shim (mldr_fex_guest in the WITH_FEXCORE block of CMake; needs a 4 KiB-page host).
+# A SKIP (exit 77: no 4 KiB pages, no lld) counts as passed here, as in ctest; the last line of its log says which.
+if [ -n "${FEXCORE_SHIM:-}" ]; then
+	echo "== mldr_fex_guest"
+	"$root/tests/mldr/run-fex-guest-tests.sh" "$FEXCORE_SHIM" > "$out/mldr_fex_guest.log" 2>&1
+	case $? in
+	0 | 77) passed=$((passed + 1)); tail -3 "$out/mldr_fex_guest.log" ;;
+	*) cat "$out/mldr_fex_guest.log"; echo "FAIL mldr_fex_guest"; failed+=(mldr_fex_guest) ;;
+	esac
+else
+	echo "== mldr_fex_guest: skipped (set FEXCORE_SHIM to a built libdarling-fexcore.so to run it)"
+fi
+
 # the validation of tests/mldr/build-fexcore-shim.py (needs python3, not FEX)
 echo "== build_fexcore_shim_check_test"
 if "$root/tests/mldr/test-build-fexcore-shim.sh" > "$out/build_fexcore_shim_check.log" 2>&1; then
