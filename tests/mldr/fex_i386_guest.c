@@ -5,6 +5,7 @@
  * as expected. */
 typedef unsigned int u32;
 typedef int i32;
+typedef unsigned char u8;
 
 static long sys6(long n, long a, long b, long c, long d, long e, long f)
 {
@@ -23,17 +24,143 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_UNLINK 10
 #define NR_LSEEK 19
 #define NR_GETPID 20
+#define NR_KILL 37
 #define NR_BRK 45
 #define NR_MUNMAP 91
 #define NR_UNAME 122
+#define NR_MPROTECT 125
 #define NR_NANOSLEEP 162
+#define NR_RT_SIGACTION 174
+#define NR_RT_SIGPROCMASK 175
+#define NR_RT_SIGPENDING 176
+#define NR_RT_SIGSUSPEND 179
+#define NR_SIGALTSTACK 186
 #define NR_FSTAT64 197
+#define NR_GETTID 224
 #define NR_FUTEX 240
 #define NR_SET_THREAD_AREA 243
 #define NR_GET_THREAD_AREA 244
 #define NR_CLOCK_GETTIME 265
+#define NR_TGKILL 270
 #define NR_MMAP2 192
 #define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
+
+#define SA_SIGINFO_I386  0x00000004u
+#define SA_RESTORER_I386 0x04000000u
+#define SA_ONSTACK_I386  0x08000000u
+#define SIGUSR1_I386 10
+#define SIGSEGV_I386 11
+#define SIGUSR2_I386 12
+
+struct __attribute__((packed)) i386_ksigaction {
+	u32 handler;
+	u32 flags;
+	u32 restorer;
+	u32 mask_lo;
+	u32 mask_hi;
+};
+
+struct i386_siginfo_prefix {
+	i32 si_signo;
+	i32 si_errno;
+	i32 si_code;
+	u32 field0; /* si_pid (KILL) or si_addr (FAULT) */
+	u32 field1;
+};
+
+struct i386_ucontext_prefix {
+	u32 uc_flags;
+	u32 uc_link;
+	u32 ss_sp;
+	i32 ss_flags;
+	u32 ss_size;
+	u32 gregs[19]; /* 11=EAX, 14=EIP */
+};
+
+__asm__(
+	".globl guest_rt_restorer\n"
+	"guest_rt_restorer:\n"
+	"\tmovl $173, %eax\n"
+	"\tint $0x80\n"
+);
+extern void guest_rt_restorer(void);
+extern char segv_fault_insn[];
+extern char segv_after_insn[];
+extern char ro_fault_insn[];
+extern char ro_after_insn[];
+
+static u8 g_altstack[16384] __attribute__((aligned(16)));
+static volatile int g_usr1_hits, g_usr1_ok, g_usr2_hits, g_segv_hits, g_segv_ok, g_ro_hits;
+static volatile u32 g_expected_pid, g_ro_addr;
+
+static void on_usr1(int sig, const struct i386_siginfo_prefix* info, const struct i386_ucontext_prefix* uc)
+{
+	u32 sp_var = 0;
+	u32 sp_addr = (u32)&sp_var;
+	u32 lo = (u32)g_altstack;
+	u32 hi = lo + sizeof(g_altstack);
+	g_usr1_hits++;
+	g_usr1_ok = (sig == SIGUSR1_I386 && info && info->si_signo == SIGUSR1_I386 &&
+		info->field0 == g_expected_pid && uc && sp_addr >= lo && sp_addr < hi);
+}
+
+static void on_usr2(int sig)
+{
+	if (sig == SIGUSR2_I386)
+		g_usr2_hits++;
+}
+
+static void on_segv(int sig, const struct i386_siginfo_prefix* info, struct i386_ucontext_prefix* uc)
+{
+	if (sig != SIGSEGV_I386 || !info || !uc)
+		return;
+	if (uc->gregs[14] == (u32)segv_fault_insn) {
+		g_segv_hits++;
+		g_segv_ok = (info->si_signo == SIGSEGV_I386 && info->field0 == 0);
+		uc->gregs[14] = (u32)segv_after_insn;
+		uc->gregs[11] = 0x1337c0deu;
+	} else if (uc->gregs[14] == (u32)ro_fault_insn) {
+		g_ro_hits += (info->field0 == g_ro_addr) ? 1 : 0;
+		uc->gregs[14] = (u32)ro_after_insn;
+	}
+}
+
+static u32 trigger_segv_read(volatile u32* ptr)
+{
+	u32 out = 0;
+	__asm__ volatile(
+		".globl segv_fault_insn\n"
+		"segv_fault_insn:\n"
+		"\tmovl (%1), %0\n"
+		".globl segv_after_insn\n"
+		"segv_after_insn:\n"
+		: "=a"(out) : "c"(ptr) : "memory");
+	return out;
+}
+
+static void trigger_ro_write(volatile u8* ptr)
+{
+	__asm__ volatile(
+		".globl ro_fault_insn\n"
+		"ro_fault_insn:\n"
+		"\tmovb $0x90, (%0)\n"
+		".globl ro_after_insn\n"
+		"ro_after_insn:\n"
+		:: "c"(ptr) : "memory");
+}
+
+static int __attribute__((noinline)) smc_target_a(void) { return 111; }
+static int __attribute__((noinline)) smc_target_b(void) { return 222; }
+
+static void patch_jmp32(u8* stub, int (*target)(void))
+{
+	u32 rel = (u32)target - ((u32)stub + 5u);
+	stub[0] = 0xe9;
+	stub[1] = (u8)(rel & 0xffu);
+	stub[2] = (u8)((rel >> 8) & 0xffu);
+	stub[3] = (u8)((rel >> 16) & 0xffu);
+	stub[4] = (u8)((rel >> 24) & 0xffu);
+}
 
 static int g_failed;
 
@@ -179,6 +306,58 @@ void _start_c(u32* sp)
 		back[3] == 0x51, "get_thread_area reads the entry back");
 	u32 none[4] = { 15, 0, 0, 0 };
 	check(sys3(NR_GET_THREAD_AREA, none, 0, 0) == -22, "get_thread_area of an entry outside the TLS range is EINVAL");
+
+	/* Signals: altstack + default restorer (SIGUSR1), synchronous SIGSEGV with ucontext EIP/EAX edit,
+	 * and blocked SIGUSR2 delivered via rt_sigpending + rt_sigsuspend. */
+	g_expected_pid = (u32)sys3(NR_GETPID, 0, 0, 0);
+	u32 alt[3] = { (u32)g_altstack, 0, sizeof(g_altstack) };
+	check(sys3(NR_SIGALTSTACK, alt, 0, 0) == 0, "sigaltstack installs a 16 KiB guest alternate stack");
+	struct i386_ksigaction sa1 = { (u32)on_usr1, SA_SIGINFO_I386 | SA_ONSTACK_I386, 0, 0, 0 };
+	check(sys6(NR_RT_SIGACTION, SIGUSR1_I386, (long)&sa1, 0, 8, 0, 0) == 0, "rt_sigaction SIGUSR1 without SA_RESTORER");
+	check(sys3(NR_TGKILL, g_expected_pid, sys3(NR_GETTID, 0, 0, 0), SIGUSR1_I386) == 0, "tgkill SIGUSR1 to self");
+	check(g_usr1_hits == 1 && g_usr1_ok, "SIGUSR1 ran on altstack with siginfo32 and returned via default restorer");
+
+	struct i386_ksigaction sa_segv = { (u32)on_segv, SA_SIGINFO_I386 | SA_RESTORER_I386, (u32)guest_rt_restorer, 0, 0 };
+	check(sys6(NR_RT_SIGACTION, SIGSEGV_I386, (long)&sa_segv, 0, 8, 0, 0) == 0, "rt_sigaction SIGSEGV with SA_RESTORER");
+	u32 recovered = trigger_segv_read((volatile u32*)0);
+	check(g_segv_hits == 1 && g_segv_ok && recovered == 0x1337c0deu, "SIGSEGV handler edited ucontext EIP and EAX and rt_sigreturn resumed");
+
+	u32 usr2_mask[2] = { 1u << (SIGUSR2_I386 - 1), 0 };
+	u32 pend_mask[2] = { 0, 0 };
+	u32 empty_mask[2] = { 0, 0 };
+	struct i386_ksigaction sa2 = { (u32)on_usr2, SA_RESTORER_I386, (u32)guest_rt_restorer, 0, 0 };
+	check(sys6(NR_RT_SIGACTION, SIGUSR2_I386, (long)&sa2, 0, 8, 0, 0) == 0, "rt_sigaction SIGUSR2");
+	check(sys6(NR_RT_SIGPROCMASK, 0 /* SIG_BLOCK */, (long)usr2_mask, 0, 8, 0, 0) == 0, "block SIGUSR2");
+	check(sys3(NR_KILL, g_expected_pid, SIGUSR2_I386, 0) == 0 && g_usr2_hits == 0, "kill SIGUSR2 stays pending while blocked");
+	check(sys3(NR_RT_SIGPENDING, pend_mask, 8, 0) == 0 && (pend_mask[0] & usr2_mask[0]) != 0, "rt_sigpending reports SIGUSR2");
+	check(sys3(NR_RT_SIGSUSPEND, empty_mask, 8, 0) == -4 /* -EINTR */ && g_usr2_hits == 1, "rt_sigsuspend delivers SIGUSR2 and returns -EINTR");
+
+	/* Self-modifying code: RWX jump-table patch in place (MTrack) and W^X mprotect patch. */
+	long smc = sys6(NR_MMAP2, 0, 4096, 7 /* PROT_READ|WRITE|EXEC */, 0x22, -1, 0);
+	check(!is_err(smc), "mmap2 RWX page for SMC jump stub");
+	if (!is_err(smc)) {
+		u8* stub = (u8*)(u32)smc;
+		int (*call_stub)(void) = (int (*)(void))stub;
+		patch_jmp32(stub, smc_target_a);
+		check(call_stub() == 111, "initial RWX jump stub reaches target A");
+		patch_jmp32(stub, smc_target_b);
+		check(call_stub() == 222, "in-place RWX jump-stub patch invalidates JIT and reaches target B");
+		check(sys3(NR_MPROTECT, smc, 4096, 5 /* RX */) == 0 && call_stub() == 222, "mprotect RX keeps target B");
+		check(sys3(NR_MPROTECT, smc, 4096, 3 /* RW */) == 0, "mprotect RW for W^X patch");
+		patch_jmp32(stub, smc_target_a);
+		check(sys3(NR_MPROTECT, smc, 4096, 5 /* RX */) == 0 && call_stub() == 111, "W^X mprotect patch invalidates JIT and reaches target A");
+		sys3(NR_MUNMAP, smc, 4096, 0);
+	}
+	long ro = sys6(NR_MMAP2, 0, 4096, 3 /* RW */, 0x22, -1, 0);
+	if (!is_err(ro)) {
+		*(u8*)(u32)ro = 0xc3; /* ret */
+		sys3(NR_MPROTECT, ro, 4096, 5 /* RX */);
+		((void (*)(void))(u32)ro)();
+		g_ro_addr = (u32)ro;
+		trigger_ro_write((volatile u8*)(u32)ro);
+		check(g_ro_hits == 1, "writing to a read-only RX code page still raises guest SIGSEGV");
+		sys3(NR_MUNMAP, ro, 4096, 0);
+	}
 
 	/* A call the shim does not translate: it must say so, loudly, and return ENOSYS. */
 	long r = sys6(NR_FUTEX, 0, 0, 0, 0, 0, 0);
