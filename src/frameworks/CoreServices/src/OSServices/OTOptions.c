@@ -271,7 +271,7 @@ OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret)
 	}
 	// QUIRK: a request without a place for the result (ret NULL) is carried out and its result is dropped, as a
 	// negotiation whose outcome the program does not look at. Not documented: the header of the 10.4 SDK only
-	// declares the parameter. Evidence: inference (tier 4, needs maintainer approval): OTBind accepts a NULL
+	// declares the parameter. Evidence: inference (tier 4, approved by the maintainer): OTBind accepts a NULL
 	// result address, and programs of the Open Transport era (written for macOS 10.4 and later, where Open Transport
 	// runs) pass NULL here and need the endpoint to be configured; macOS 10.14 has no working Open Transport to
 	// observe (OTCreateConfiguration returns NULL there).
