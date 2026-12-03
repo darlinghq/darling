@@ -2153,13 +2153,21 @@ UInt32 MenuEvent(const struct EventRecord* inEvent)
 	return ((UInt32) (UInt16) menu->menuID << 16) | item;
 }
 
+// Private event parameter: the menu bar's key equivalent was run for the event
+#define kHIParamKeyEquivalentDone 'hkqd'
+
 // The Command-key handling of a raw key event nobody else handled: the menu bar's key equivalent, if
 // any, is chosen as if the user had picked the item.
 OSStatus _HIHandleKeyEquivalent(EventRef event)
 {
 	MenuRef menu = NULL;
 	MenuItemIndex item = 0;
+	Boolean done;
 
+	// The key event reaches this on more than one way (the window's, then the application's); an item that
+	// was chosen for it once is not chosen again when its command was not handled
+	if (GetEventParameter(event, kHIParamKeyEquivalentDone, typeBoolean, NULL, sizeof(done), NULL, &done) == noErr)
+		return eventNotHandledErr;
 	if (!IsMenuKeyEvent(NULL, event, 0, &menu, &item))
 	{
 		// The program's items come first, then the system's of the application menu
@@ -2169,6 +2177,8 @@ OSStatus _HIHandleKeyEquivalent(EventRef event)
 			return eventNotHandledErr;
 	}
 
+	done = true;
+	SetEventParameter(event, kHIParamKeyEquivalentDone, typeBoolean, sizeof(done), &done);
 	CFRetain((CFTypeRef) menu);
 	MenuID hilited = menu->menuID;
 	MenuRef top = menu;
@@ -2190,7 +2200,7 @@ OSStatus _HIHandleKeyEquivalent(EventRef event)
 
 	HiliteMenu(0);
 	CFRelease((CFTypeRef) menu);
-	return result == eventNotHandledErr ? noErr : result;
+	return result;
 }
 
 static bool menuContains(MenuRef menu, MenuRef inner, int depth)
