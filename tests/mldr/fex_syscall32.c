@@ -98,7 +98,7 @@ static const uint32_t g_translated[] = {
 	45, 91, 125, 163, 192,
 	54, 102, 122,
 	55, 221,
-	243,
+	243, 244,
 	174,
 	175,
 };
@@ -598,6 +598,44 @@ static void test_diagnostic_bound(void)
 	check(lines == 256 + 1 && strstr(text, "further untranslated calls are not reported") != NULL, "256 distinct reports, then one notice and silence");
 }
 
+// get_thread_area with the entries the shim reports as present (bit i: entry 12 + i) and their bases.
+static long get_thread_area(uint8_t present, const uint32_t base[3], uint32_t entry, struct fex_i386_state* out, uint32_t* desc)
+{
+	desc[0] = entry;
+	desc[1] = desc[2] = desc[3] = 0xdeadbeef;
+	memset(out, 0, sizeof(*out));
+	out->eax = 244;
+	out->ebx = guest(desc);
+	out->tls_present = present;
+	memcpy(out->tls_base, base, 3 * sizeof(uint32_t));
+	return fex_linux_syscall32_dispatch(out);
+}
+
+static void test_get_thread_area(void)
+{
+	struct fex_i386_state st;
+	uint32_t* desc = (uint32_t*)gbuf(16);
+	const uint32_t base[3] = { 0x1234000, 0, 0x3000 };
+	check(get_thread_area(5, base, 12, &st, desc) == 0 && desc[0] == 12 && desc[1] == 0x1234000 && desc[2] == 0xfffff && desc[3] == 0x51 &&
+		st.tls_update == 0, "get_thread_area reports the base of a present entry as a flat 32-bit segment and changes nothing");
+	check(get_thread_area(5, base, 14, &st, desc) == 0 && desc[1] == 0x3000 && desc[3] == 0x51, "the last entry too");
+	check(get_thread_area(5, base, 13, &st, desc) == 0 && desc[0] == 13 && desc[1] == 0 && desc[2] == 0 && desc[3] == 0x28,
+		"an entry that was never set reads back as the kernel's empty descriptor (not present, read only)");
+	check(get_thread_area(7, base, 11, &st, desc) == -EINVAL && get_thread_area(7, base, 15, &st, desc) == -EINVAL &&
+		get_thread_area(7, base, (uint32_t)-1, &st, desc) == -EINVAL, "an entry outside 12 to 14 is EINVAL, -1 included (the kernel does not choose one here)");
+	memset(&st, 0, sizeof(st));
+	st.eax = 244;
+	st.ebx = 0xfffffff0u;
+	check(fex_linux_syscall32_dispatch(&st) == -EFAULT, "a bad pointer is EFAULT");
+
+	// the round trip through the shim's own bookkeeping: what set_thread_area asks the shim to write is what
+	// get_thread_area reports once the shim marks the entry present with that base
+	uint32_t* entry_desc = (uint32_t*)gbuf(16);
+	check(set_thread_area(0, (uint32_t)-1, 0x4567000, &st, entry_desc) == 0 && entry_desc[0] == 12 && st.tls_update == 1, "set_thread_area chose entry 12");
+	uint32_t shim_base[3] = { st.tls_base[0], 0, 0 };
+	check(get_thread_area(1, shim_base, 12, &st, desc) == 0 && desc[1] == 0x4567000, "and get_thread_area reads that base back");
+}
+
 static void test_tls(void)
 {
 	struct fex_i386_state st;
@@ -838,6 +876,7 @@ int main(void)
 	test_bounds();
 	test_diagnostic_bound();
 	test_tls();
+	test_get_thread_area();
 	test_sig();
 	test_sigmask();
 	if (failures) {
