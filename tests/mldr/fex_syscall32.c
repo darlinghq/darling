@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -669,6 +670,8 @@ static void fake_close_socket(int fd) { g_closed_socket = fd; }
 static int fake_lifetime(void) { return 55; }
 static int fake_lifetime_refresh(void) { return 56; }
 static void fake_close_lifetime(int fd) { g_closed_pipe = fd; }
+static struct sockaddr_un g_fake_sockaddr = { AF_UNIX, "/test/dserver.sock" };
+static const void* fake_sockaddr(void) { return &g_fake_sockaddr; }
 static int fake_nofile(unsigned int limits[2]) { limits[0] = 1024; limits[1] = 4096; return 0; }
 
 static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out)
@@ -701,6 +704,7 @@ static void test_elfcalls32(void)
 	host.dserver_process_lifetime_pipe_refresh = fake_lifetime_refresh;
 	host.dserver_close_process_lifetime_pipe = fake_close_lifetime;
 	host.inherited_nofile_limit = fake_nofile;
+	host.dserver_socket_address = fake_sockaddr;
 
 	const uint32_t table = fex_elfcalls32_table(&host);
 	check(table != 0 && fex_elfcalls32_table(&host) == table, "the table is built once, in guest memory");
@@ -739,6 +743,30 @@ static void test_elfcalls32(void)
 	check(elfcall(EC(inherited_nofile_limit), guest(limits), 0, NULL) == 0 && limits[0] == 1024 && limits[1] == 4096,
 		"inherited_nofile_limit fills a buffer in guest memory");
 	check(elfcall(EC(inherited_nofile_limit), 0xfffffffcu, 0, NULL) == -EFAULT, "and refuses one that ends beyond 4 GiB");
+
+	// the darlingserver socket address: a copy in guest memory, made once
+	const uint32_t sock = (uint32_t)elfcall(EC(dserver_socket_address), 0, 0, NULL);
+	check(sock != 0 && (uintptr_t)&g_fake_sockaddr >= FEX_GUEST32_TOP, "the host's socket address is above 4 GiB, as on aarch64 (the point of the copy)");
+	check(sock != 0 && memcmp((const void*)(uintptr_t)sock, &g_fake_sockaddr, sizeof(g_fake_sockaddr)) == 0 &&
+		(uint32_t)elfcall(EC(dserver_socket_address), 0, 0, NULL) == sock, "dserver_socket_address returns a guest copy of it, the same one each time");
+
+	// malloc, free, realloc: guest memory, 16-byte aligned, owned by the guest allocator
+	const uint32_t m1 = (uint32_t)elfcall(EC(malloc), 100, 0, NULL);
+	check(m1 != 0 && (m1 & 15) == 0 && fex_guest32_check_range(fex_guest32_default(), m1, 100) == 0, "malloc returns aligned guest memory");
+	memset((void*)(uintptr_t)m1, 0x5a, 100);
+	const uint32_t m2 = (uint32_t)elfcall(EC(realloc), m1, 5000, NULL);
+	check(m2 != 0 && ((const uint8_t*)(uintptr_t)m2)[99] == 0x5a, "realloc to a larger block keeps the contents");
+	memset((void*)(uintptr_t)(m2 + 100), 0x33, 4900);
+	const uint32_t m3 = (uint32_t)elfcall(EC(realloc), m2, 50, NULL);
+	check(m3 != 0 && ((const uint8_t*)(uintptr_t)m3)[49] == 0x5a, "realloc to a smaller block keeps what fits");
+	check(elfcall(EC(realloc), m3, 0, NULL) == 0, "realloc to 0 frees and returns NULL");
+	const uint32_t m4 = (uint32_t)elfcall(EC(realloc), 0, 64, NULL);
+	check(m4 != 0, "realloc of NULL is malloc");
+	check(elfcall(EC(free), m4, 0, NULL) == 0 && elfcall(EC(free), 0, 0, NULL) == 0, "free of a block and of NULL");
+	check(fex_guest32_mmap(fex_guest32_default(), m4 - 16, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (long)(m4 - 16),
+		"the freed block is unmapped");
+	fex_guest32_munmap(fex_guest32_default(), m4 - 16, 4096);
+	check(elfcall(EC(malloc), 0xfffffff0u, 0, NULL) == 0, "malloc of nearly 4 GiB fails with NULL");
 
 	// the ones that are not implemented say so once and return ENOSYS
 	int pipefd[2];
