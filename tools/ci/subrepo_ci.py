@@ -1003,7 +1003,9 @@ def cmd_merge(a):
             # script of several directories, as in a build of everything), but only the same thing.
             same = (os.path.islink(dst) and os.path.islink(srcs[0]) and os.readlink(dst) == os.readlink(srcs[0])) or \
                    (not os.path.islink(dst) and not os.path.islink(srcs[0]) and os.path.isfile(dst) and file_hash(dst) == file_hash(srcs[0]))
-            if not same:
+            # generated data (take-first) may differ too: the i386 slice of `rest` builds the certificate bundle that the
+            # units of the other slices make, in another order; the one written first stays
+            if not same and not any(fnmatch.fnmatch(rel, pat) for pat in a.take_first):
                 sys.exit("%s: another unit installs it too, as something else" % rel)
             return
         if os.path.islink(srcs[0]):

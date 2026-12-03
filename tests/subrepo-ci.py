@@ -663,6 +663,25 @@ class Merge(unittest.TestCase):
         for f in ("certsIndex.data", "certsTable.data", "EVRoots.plist"):
             self.assertEqual(open("%s/out/%s/%s" % (tmp, bundle, f)).read(), "1")  # all from the first slice
 
+    def test_take_first_keeps_what_an_earlier_unit_wrote(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        for t_, v in (("u1", "1"), ("u2", "2")):
+            os.makedirs("%s/%s/gen" % (tmp, t_))
+            open("%s/%s/gen/index" % (tmp, t_), "w").write(v)
+            open("%s/%s/conf" % (tmp, t_), "w").write(v)
+        base = [sys.executable, ci.__file__, "merge", "--exclusive", "--lipo", lipo, "--out", tmp + "/out"]
+        self.assertEqual(subprocess.run(base + [tmp + "/u1"], capture_output=True, text=True).returncode, 0)
+        r = subprocess.run(base + ["--take-first", "gen/*", tmp + "/u2"], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)  # conf: another unit installs it as something else
+        self.assertIn("conf", r.stderr)
+        os.remove(tmp + "/u2/conf")
+        r = subprocess.run(base + ["--take-first", "gen/*", tmp + "/u2"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(open(tmp + "/out/gen/index").read(), "1")
+
     def test_file_of_one_slice_is_kept(self):
         tmp, r = self.merge({"only-a": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
