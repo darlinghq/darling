@@ -5,7 +5,9 @@
 #include "fex_abi32.h"
 #include <errno.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 void fex_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_stat64* guest)
 {
@@ -73,4 +75,75 @@ int fex_iovec_i386_to_host(const struct i386_iovec* guest, struct iovec* host, s
 		host[i].iov_len = guest[i].iov_len;
 	}
 	return 0;
+}
+
+#define GUEST_ALIGN(n) (((n) + 3) & ~(size_t)3)
+#define HOST_ALIGN(n)  (((n) + 7) & ~(size_t)7)
+#define HOST_CMSG_HDR  sizeof(struct cmsghdr)
+
+// SO_TIMESTAMP_OLD, SO_TIMESTAMPNS_OLD and SO_TIMESTAMPING_OLD of asm-generic/socket.h: their data has a 32-bit
+// time_t on the guest. The *_NEW ones carry 64-bit times on both ABIs and pass as they are.
+static int cmsg_is_timestamp(int level, int type)
+{
+	return level == SOL_SOCKET && (type == 29 || type == 35 || type == 37);
+}
+
+long fex_cmsg_i386_to_host(const void* guest, size_t guest_len, void* host, size_t host_cap)
+{
+	const uint8_t* in = guest;
+	uint8_t* out = host;
+	size_t rd = 0, wr = 0;
+	while (guest_len - rd >= sizeof(struct i386_cmsghdr)) {
+		struct i386_cmsghdr g;
+		memcpy(&g, in + rd, sizeof(g));
+		if (g.cmsg_len < sizeof(g) || g.cmsg_len > guest_len - rd)
+			return -EINVAL;
+		if (cmsg_is_timestamp(g.cmsg_level, g.cmsg_type))
+			return -EOPNOTSUPP;
+		const size_t data = g.cmsg_len - sizeof(g);
+		if (HOST_ALIGN(HOST_CMSG_HDR + data) > host_cap - wr)
+			return -ENOMEM;
+		struct cmsghdr h = { .cmsg_len = HOST_CMSG_HDR + data, .cmsg_level = g.cmsg_level, .cmsg_type = g.cmsg_type };
+		memset(out + wr, 0, HOST_ALIGN(HOST_CMSG_HDR + data));
+		memcpy(out + wr, &h, sizeof(h));
+		memcpy(out + wr + HOST_CMSG_HDR, in + rd + sizeof(g), data);
+		wr += HOST_ALIGN(HOST_CMSG_HDR + data);
+		rd += GUEST_ALIGN(g.cmsg_len) < guest_len - rd ? GUEST_ALIGN(g.cmsg_len) : guest_len - rd;
+	}
+	return (long)wr;
+}
+
+long fex_cmsg_host_to_i386(const void* host, size_t host_len, void* guest, size_t guest_cap, int* truncated)
+{
+	const uint8_t* in = host;
+	uint8_t* out = guest;
+	size_t rd = 0, wr = 0;
+	*truncated = 0;
+	while (host_len - rd >= HOST_CMSG_HDR) {
+		struct cmsghdr h;
+		memcpy(&h, in + rd, sizeof(h));
+		if (h.cmsg_len < HOST_CMSG_HDR || h.cmsg_len > host_len - rd)
+			return -EINVAL;
+		if (cmsg_is_timestamp(h.cmsg_level, h.cmsg_type))
+			return -EOPNOTSUPP;
+		const size_t data = h.cmsg_len - HOST_CMSG_HDR;
+		if (*truncated || GUEST_ALIGN(sizeof(struct i386_cmsghdr) + data) > guest_cap - wr) {
+			*truncated = 1; // the kernel delivers no message after the first that does not fit
+			if (h.cmsg_level == SOL_SOCKET && h.cmsg_type == SCM_RIGHTS) {
+				for (size_t i = 0; i + sizeof(int) <= data; i += sizeof(int)) {
+					int fd;
+					memcpy(&fd, in + rd + HOST_CMSG_HDR + i, sizeof(fd));
+					close(fd);
+				}
+			}
+		} else {
+			struct i386_cmsghdr g = { .cmsg_len = (uint32_t)(sizeof(struct i386_cmsghdr) + data), .cmsg_level = h.cmsg_level, .cmsg_type = h.cmsg_type };
+			memset(out + wr, 0, GUEST_ALIGN(sizeof(g) + data));
+			memcpy(out + wr, &g, sizeof(g));
+			memcpy(out + wr + sizeof(g), in + rd + HOST_CMSG_HDR, data);
+			wr += GUEST_ALIGN(sizeof(g) + data);
+		}
+		rd += HOST_ALIGN(h.cmsg_len) < host_len - rd ? HOST_ALIGN(h.cmsg_len) : host_len - rd;
+	}
+	return (long)wr;
 }
