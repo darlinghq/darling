@@ -25,6 +25,16 @@ on:
     - 'tests/mldr/build-fex-i386-run.sh'
     - 'tests/mldr/fex_i386_run.c'
     - 'tests/mldr/fex_i386_guest.c'
+    - 'tests/mldr/fex_i386_macho_run.c'
+    - 'tests/mldr/fex_i386_macho_guest.c'
+    - 'tests/mldr/make-i386-macho.py'
+    - 'tests/mldr/i386_loader.c'
+    - 'tests/mldr/i386_loader_stubs.h'
+    - 'src/startup/mldr/loader.c'
+    - 'src/startup/mldr/loader.h'
+    - 'src/startup/mldr/stack.c'
+    - 'src/startup/mldr/commpage.c'
+    - 'src/startup/mldr/commpage.h'
     - 'tests/mldr/fex_x86_64_run.c'
     - 'tests/mldr/fex_x86_64_guest.c'
     - '.github/workflows/fex-shim.yaml'
@@ -44,6 +54,16 @@ on:
     - 'tests/mldr/build-fex-i386-run.sh'
     - 'tests/mldr/fex_i386_run.c'
     - 'tests/mldr/fex_i386_guest.c'
+    - 'tests/mldr/fex_i386_macho_run.c'
+    - 'tests/mldr/fex_i386_macho_guest.c'
+    - 'tests/mldr/make-i386-macho.py'
+    - 'tests/mldr/i386_loader.c'
+    - 'tests/mldr/i386_loader_stubs.h'
+    - 'src/startup/mldr/loader.c'
+    - 'src/startup/mldr/loader.h'
+    - 'src/startup/mldr/stack.c'
+    - 'src/startup/mldr/commpage.c'
+    - 'src/startup/mldr/commpage.h'
     - 'tests/mldr/fex_x86_64_run.c'
     - 'tests/mldr/fex_x86_64_guest.c'
     - '.github/workflows/fex-shim.yaml'
@@ -83,7 +103,7 @@ jobs:
         echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
     - name: Install build dependencies
-      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang cmake ninja-build python3 libxxhash-dev
+      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang lld cmake ninja-build python3 libxxhash-dev
 
     # The archives are cached, so the key names the compiler that built them.
     - name: Identify the compiler
@@ -127,5 +147,8 @@ jobs:
         export FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR FEXCORE_BUILD_DIR=$FEX_BUILD_DIR
         tests/mldr/build-fexcore-shim.py "$RUNNER_TEMP/shim"
 
-    - name: Run the tests that need FEX sources
-      run: FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR tests/mldr/run-fex-unit-tests.sh
+    # With FEXCORE_SHIM the script also runs the guest programs (an i386 ELF, an i386 Mach-O started by mldr's loader and
+    # stack code, and an x86_64 ELF) through the shim just built; they need 4 KiB pages and lld (to link the i386 guests).
+    # The script exits 77 and says so when the runner's page size is not 4096, which this job reports as a pass.
+    - name: Run the tests that need FEX sources, and the guest programs
+      run: FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR FEXCORE_SHIM=$RUNNER_TEMP/shim/libdarling-fexcore.so tests/mldr/run-fex-unit-tests.sh
