@@ -9,16 +9,15 @@
 extern "C" {
 #endif
 
-// The address space of a 32-bit (i386) guest. A 32-bit guest address is the host address zero-extended, so the
-// guest's memory has to lie below 4 GiB of the host process, and the host's mmap(NULL) does not put it there (on
-// aarch64 it returns addresses near 2^48, and there is no MAP_32BIT). This allocator is the one place that
-// chooses guest addresses: hint-less requests are placed in a window by a first-fit search from the top, fixed
-// requests are honoured anywhere in [0, 4 GiB), and nothing at the top of the space is reserved, so a fixed
-// mapping at 0xffff0000 succeeds. It tracks only its own mappings; a mapping that something else owns in the
-// guest range makes a placement attempt fail and the search moves on.
+// The address space of a 32-bit (i386) guest: a guest address is a host address below 4 GiB, and the host's mmap(NULL)
+// does not put memory there on aarch64, so this allocator chooses the guest's addresses. Hint-less requests are
+// placed in a window by a first-fit search from the top; fixed ones go anywhere in [0, 4 GiB), nothing at the
+// top is reserved (0xffff0000 maps). Enforced, and nothing more: a MAP_FIXED, munmap, mprotect or mremap over a
+// host mapping the allocator does not own (read from the maps file when asked) is refused with a diagnostic, and
+// so is a range that crosses 4 GiB. Host mappings created after that check and unseen are not protected.
+// Mappings the loader makes must go through this allocator, or they count as the host's.
 //
-// A guest page is 4 KiB. The host maps in units of its page size: with larger pages sizes are rounded up to
-// that unit and the kernel refuses a request that is not aligned to it (FEXCore itself needs 4 KiB pages).
+// A guest page is 4 KiB; the host maps in its own page size (FEXCore itself needs 4 KiB pages).
 
 #define FEX_GUEST32_TOP          (1ULL << 32)
 #define FEX_GUEST32_WINDOW_LO    0x10000000ULL
@@ -39,10 +38,18 @@ struct fex_guest_space32 {
 	uint64_t brk_start; // 0: no program break
 	uint64_t brk_cur;
 	uint64_t brk_mapped_end;
+	const char* maps_path; // where the host's mappings are read from ("/proc/self/maps"; a test may point elsewhere)
 };
 
 // window_lo/window_hi bound where hint-less mmap and mremap(MAYMOVE) place memory. Both are page aligned.
 void fex_guest32_init(struct fex_guest_space32* space, uint64_t window_lo, uint64_t window_hi);
+
+// Names (on stderr) the host mappings below 4 GiB that are not the allocator's and returns how many there are; none
+// of that is given to the guest. The default space does this when it is created.
+// -1 when the maps file cannot be read: every request that is not inside the allocator's own ranges is then refused.
+int fex_guest32_report_host_mappings(struct fex_guest_space32* space);
+// 0, or -ENOMEM when [addr, addr + len) crosses 4 GiB or covers a host mapping: for the guest's mprotect.
+long fex_guest32_check_range(struct fex_guest_space32* space, uint32_t addr, uint32_t len);
 
 // The process-wide guest space of a 32-bit guest, initialised on first use with the default window.
 struct fex_guest_space32* fex_guest32_default(void);

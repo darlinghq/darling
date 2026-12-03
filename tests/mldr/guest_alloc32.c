@@ -5,8 +5,10 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "fex/fex_guest_alloc32.h"
 
@@ -163,6 +165,88 @@ static void test_brk(void)
 	fex_guest32_munmap(&sp, (uint32_t)blocker, (uint32_t)unit);
 }
 
+// The host's mappings as the maps file of a fixture lists them: one the guest must not touch.
+static void test_host_mappings(void)
+{
+	struct fex_guest_space32 sp;
+	window(&sp, 16);
+	char name[] = "t32maps.XXXXXX"; // in the working directory: /tmp may be small
+	int fixture_fd = mkstemp(name);
+	unlink(name);
+	FILE* fixture = fdopen(fixture_fd, "w+");
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/self/fd/%d", fileno(fixture));
+	const uint64_t host_lo = sp.window_hi + 4 * unit, host_hi = host_lo + 2 * unit;
+	fprintf(fixture, "%08llx-%08llx r-xp 00000000 00:00 0 /fake/host.so\n%012llx-%012llx rw-p 00000000 00:00 0 [heap]\n",
+		(unsigned long long)host_lo, (unsigned long long)host_hi, 0xaaaa00000000ULL, 0xaaaa00010000ULL);
+	fflush(fixture);
+	sp.maps_path = path;
+	check(fex_guest32_report_host_mappings(&sp) == 1, "the maps file names one host mapping below 4 GiB");
+	check(fex_guest32_mmap(&sp, (uint32_t)host_lo, (uint32_t)unit, PROT_RW, ANON | MAP_FIXED, -1, 0) == -ENOMEM, "a MAP_FIXED over it is refused");
+	check(fex_guest32_mmap(&sp, (uint32_t)(host_lo - unit), (uint32_t)(2 * unit), PROT_RW, ANON | MAP_FIXED, -1, 0) == -ENOMEM, "so is one that overlaps its start");
+	check(fex_guest32_munmap(&sp, (uint32_t)host_lo, (uint32_t)unit) == -EINVAL, "munmap of it is refused");
+	check(fex_guest32_check_range(&sp, (uint32_t)host_lo, (uint32_t)unit) == -ENOMEM, "so is mprotect");
+	long m = fex_guest32_mmap(&sp, 0, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	check(fex_guest32_mremap(&sp, (uint32_t)host_lo, (uint32_t)unit, (uint32_t)unit, MREMAP_MAYMOVE, 0) == -EINVAL, "mremap of it is refused");
+	check(fex_guest32_mremap(&sp, (uint32_t)m, (uint32_t)unit, (uint32_t)unit, MREMAP_MAYMOVE | MREMAP_FIXED, (uint32_t)host_lo) == -EINVAL, "and mremap onto it");
+	long again = fex_guest32_mmap(&sp, (uint32_t)m, (uint32_t)unit, PROT_RW, ANON | MAP_FIXED, -1, 0);
+	check(again == m && fex_guest32_check_range(&sp, (uint32_t)m, (uint32_t)unit) == 0, "the guest's own mapping can be replaced and changed");
+	check(fex_guest32_munmap(&sp, (uint32_t)(host_lo + 8 * unit), (uint32_t)unit) == 0, "a range that holds no host mapping is the guest's to unmap");
+	check(fex_guest32_munmap(&sp, (uint32_t)host_hi, (uint32_t)unit) == 0 && fex_guest32_munmap(&sp, (uint32_t)(host_lo - unit), (uint32_t)unit) == 0,
+		"and so is one right next to a host mapping");
+	check(fex_guest32_check_range(&sp, 0xfffff000u, 0x2000) == -ENOMEM && fex_guest32_check_range(&sp, 0xfffff000u, 0x1000) == 0, "a range that crosses 4 GiB is refused");
+	fclose(fixture);
+}
+
+// Fail closed: when the maps file cannot be read nothing outside the guest's own memory may be touched.
+static void test_unreadable_maps(void)
+{
+	struct fex_guest_space32 sp;
+	window(&sp, 16);
+	long m = fex_guest32_mmap(&sp, 0, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	sp.maps_path = "/nonexistent/maps";
+	check(fex_guest32_report_host_mappings(&sp) == -1, "an unreadable maps file is reported as such");
+	// The refusal says why on stderr, once (the first one of this process: the message is not repeated).
+	int err[2];
+	pipe(err);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(err[1], 2);
+		for (int i = 0; i < 3; i++)
+			fex_guest32_munmap(&sp, (uint32_t)(sp.window_hi + 8 * unit), (uint32_t)unit);
+		_exit(0);
+	}
+	close(err[1]);
+	char text[512] = "";
+	for (size_t len = 0, n; len < sizeof(text) - 1 && (n = (size_t)read(err[0], text + len, sizeof(text) - 1 - len)) > 0;)
+		len += n;
+	close(err[0]);
+	waitpid(pid, NULL, 0);
+	const char* said = strstr(text, "cannot be read");
+	check(said && !strstr(said + 1, "cannot be read"), "the unreadable maps file is logged once");
+	check(fex_guest32_mmap(&sp, (uint32_t)(sp.window_hi + 8 * unit), (uint32_t)unit, PROT_RW, ANON | MAP_FIXED, -1, 0) == -ENOMEM, "a MAP_FIXED outside the guest's own memory is refused");
+	check(fex_guest32_munmap(&sp, (uint32_t)(sp.window_hi + 8 * unit), (uint32_t)unit) == -EINVAL && fex_guest32_check_range(&sp, (uint32_t)(sp.window_hi + 8 * unit), (uint32_t)unit) == -ENOMEM, "so are munmap and mprotect");
+	check(fex_guest32_check_range(&sp, (uint32_t)m, (uint32_t)unit) == 0 && fex_guest32_munmap(&sp, (uint32_t)m, (uint32_t)unit) == 0, "the guest's own memory is still its own");
+}
+
+// With the real maps file: a range that is partly the guest's own mapping and partly empty is not a host mapping.
+static void test_partly_own_range(void)
+{
+	struct fex_guest_space32 sp;
+	window(&sp, 16);
+	long m = fex_guest32_mmap(&sp, 0, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	check(m > 0 && fex_guest32_munmap(&sp, (uint32_t)(m - unit), (uint32_t)(2 * unit)) == 0, "munmap over an own mapping and an empty neighbour succeeds");
+}
+
+// Linux ignores a hint it cannot use: below vm.mmap_min_addr the host says EPERM (to a process without CAP_SYS_RAWIO).
+static void test_unusable_hint(void)
+{
+	struct fex_guest_space32 sp;
+	window(&sp, 16);
+	long r = fex_guest32_mmap(&sp, 0x1000, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	check(r > 0 && r != 0x1000, "a hint the host refuses is ignored, not an error");
+}
+
 int main(void)
 {
 	long page = sysconf(_SC_PAGESIZE);
@@ -172,6 +256,10 @@ int main(void)
 	test_window_exhaustion_and_foreign();
 	test_mremap();
 	test_brk();
+	test_host_mappings();
+	test_unreadable_maps();
+	test_partly_own_range();
+	test_unusable_hint();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
