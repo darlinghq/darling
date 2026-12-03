@@ -54,6 +54,20 @@ struct fex_guest_space32* fex_guest32_default(void)
 	return &g_default_space;
 }
 
+void fex_guest32_fork_lock(void)
+{
+	pthread_mutex_lock(&fex_guest32_default()->lock);
+}
+
+void fex_guest32_fork_unlock(int is_child)
+{
+	struct fex_guest_space32* space = fex_guest32_default();
+	if (is_child)
+		pthread_mutex_init(&space->lock, NULL);
+	else
+		pthread_mutex_unlock(&space->lock);
+}
+
 static long range_reserve_slot(struct fex_guest_space32* space)
 {
 	if (space->count < space->cap)

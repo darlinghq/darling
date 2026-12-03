@@ -33,5 +33,7 @@ bool fex_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_res
 	const struct fex_signal_request** out_req);
 // Invalidates cached JIT blocks and SMC write-protect entries for [start, start + length).
 void fex_invalidate_code_range(uint64_t start, uint64_t length);
+// Runs execve while preserving pending blocked signals across the image replacement.
+long fex_guest_execve(long path, long argv, long envp);
 
 #endif // _MLDR_FEX_SYSCALL_SHARED_H_

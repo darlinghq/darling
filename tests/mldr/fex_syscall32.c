@@ -102,7 +102,7 @@ static const uint32_t g_translated[] = {
 	54, 102, 122,
 	55, 221,
 	243, 244,
-	37, 173, 174, 175, 176, 179, 186, 270,
+	2, 7, 11, 37, 114, 173, 174, 175, 176, 179, 186, 270,
 };
 
 static void test_table(void)
@@ -115,7 +115,7 @@ static void test_table(void)
 		unsupported += !fex_syscall32_is_translated(nr) && fex_syscall32_name(nr) != NULL;
 	}
 	check(bad == 0 && translated == (int)(sizeof(g_translated) / sizeof(g_translated[0])), "the table translates exactly the numbers it names");
-	check(unsupported >= 19, "and names the calls it does not translate yet");
+	check(unsupported >= 15, "and names the calls it does not translate yet");
 
 	// Every number that is not translated, named or not, fails with ENOSYS (in a child: it reports on stderr).
 	int wrong = 0;
@@ -141,8 +141,8 @@ static void test_diagnostic(void)
 	pid_t pid = fork();
 	if (pid == 0) {
 		dup2(pipefd[1], 2);
-		SYS(11, 0, 0, 0, 0, 0, 0);
-		SYS(11, 0, 0, 0, 0, 0, 0);
+		SYS(190, 0, 0, 0, 0, 0, 0);
+		SYS(190, 0, 0, 0, 0, 0, 0);
 		SYS(399, 0, 0, 0, 0, 0, 0);
 		_exit(0);
 	}
@@ -152,9 +152,9 @@ static void test_diagnostic(void)
 		len += n;
 	close(pipefd[0]);
 	waitpid(pid, NULL, 0);
-	const char* first = strstr(text, "syscall 11 (execve)");
+	const char* first = strstr(text, "syscall 190 (vfork)");
 	check(first != NULL, "an untranslated call is reported on stderr by number and name");
-	check(first && !strstr(first + 1, "syscall 11 (execve)"), "once per number");
+	check(first && !strstr(first + 1, "syscall 190 (vfork)"), "once per number");
 	check(strstr(text, "syscall 399 (not in the table)") != NULL, "a number the table does not know is reported too");
 }
 
@@ -658,9 +658,11 @@ static void test_tls(void)
 // table, so the test makes the same `int $0x80`: eax is the entry's number and the arguments are on the guest stack.
 #define EC(field) ((uint32_t)(offsetof(struct elf_calls, field) / sizeof(void*)))
 
-static int g_exit_status = -1, g_closed_socket = -1, g_closed_pipe = -1, g_refreshed;
+static int g_exit_status = -1, g_closed_socket = -1, g_closed_pipe = -1, g_refreshed, g_postfork_called;
 
 static void fake_exit(int status) { g_exit_status = status; }
+static int fake_native_fork(void) { return 4242; }
+static void fake_postfork_child(void) { g_postfork_called++; }
 static int fake_errno(void) { return errno; }
 static long fake_sysconf(int name) { return 2L * name + 1; }
 static int fake_socket(void) { return 41; }
@@ -706,6 +708,8 @@ static void test_elfcalls32(void)
 	host.inherited_nofile_limit = fake_nofile;
 	host.dserver_socket_address = fake_sockaddr;
 	host.darling_thread_get_stack = fake_stack;
+	host.native_fork = fake_native_fork;
+	host.postfork_child = fake_postfork_child;
 
 	const uint32_t table = fex_elfcalls32_table(&host);
 	check(table != 0 && fex_elfcalls32_table(&host) == table, "the table is built once, in guest memory");
@@ -752,6 +756,8 @@ static void test_elfcalls32(void)
 	fex_guest32_munmap(fex_guest32_default(), (uint32_t)gone, 4096);
 	check(gone > 0 && elfcall(EC(inherited_nofile_limit), (uint32_t)gone, 0, NULL) == -EFAULT, "and into an unmapped address");
 	check(elfcall(EC(darling_thread_get_stack), 0, 0, NULL) == 0x12340000, "darling_thread_get_stack returns the host's main stack, which is below 4 GiB");
+	check(elfcall(EC(native_fork), 0, 0, NULL) == 4242, "elf_calls native_fork calls the host hook under fork locks");
+	check(elfcall(EC(postfork_child), 0, 0, NULL) == 0 && g_postfork_called == 1, "elf_calls postfork_child calls the host hook");
 
 	// the darlingserver socket address: a copy in guest memory, made once
 	const uint32_t sock = (uint32_t)elfcall(EC(dserver_socket_address), 0, 0, NULL);
@@ -817,8 +823,7 @@ static void test_elfcalls32(void)
 		int ok = elfcall(EC(dlopen), 0, 0, NULL) == 0 && elfcall(EC(dlopen), 0, 0, NULL) == 0 && elfcall(EC(dlsym), 0, 0, NULL) == 0 &&
 			elfcall(EC(dlerror), 0, 0, NULL) == 0 && elfcall(EC(darling_thread_create), 0, 0, NULL) == 0 &&
 			elfcall(EC(sem_open), 0, 0, NULL) == 0 && elfcall(EC(dlclose), 0, 0, NULL) == -1 &&
-			elfcall(EC(sem_wait), 0, 0, NULL) == -1 && elfcall(EC(shm_open), 0, 0, NULL) == -1 &&
-			elfcall(EC(native_fork), 0, 0, NULL) == -ENOSYS && elfcall(EC(postfork_child), 0, 0, NULL) == 0;
+			elfcall(EC(sem_wait), 0, 0, NULL) == -1 && elfcall(EC(shm_open), 0, 0, NULL) == -1;
 		errno = 0;
 		ok &= elfcall(EC(sem_post), 0, 0, NULL) == -1 && elfcall(EC(get_errno), 0, 0, NULL) == ENOSYS; // the reason, for the guest
 		_exit(ok ? 0 : 1);
@@ -830,9 +835,9 @@ static void test_elfcalls32(void)
 	close(pipefd[0]);
 	waitpid(pid, &status, 0);
 	const char* first = strstr(text, "elf_calls dlopen is not translated");
-	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "dlopen, dlsym, dlerror, thread_create and sem_open return NULL; dlclose, sem_wait and shm_open -1; native_fork -ENOSYS");
-	check(first && !strstr(first + 1, "elf_calls dlopen is not translated") && strstr(text, "elf_calls darling_thread_create is not") &&
-		strstr(text, "elf_calls native_fork is not"), "each is named on stderr, once");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "dlopen, dlsym, dlerror, thread_create and sem_open return NULL; dlclose, sem_wait and shm_open -1");
+	check(first && !strstr(first + 1, "elf_calls dlopen is not translated") && strstr(text, "elf_calls darling_thread_create is not"),
+		"each is named on stderr, once");
 	// the entries that abort when they fail abort here too, so a caller never sees a result it did not ask for
 	pid = fork();
 	if (pid == 0) {
@@ -1136,6 +1141,44 @@ static void test_fds(void)
 	close(wr);
 }
 
+static void test_process(void)
+{
+	// fork + waitpid + wait4 (including WNOHANG leaving status untouched, negative pid -1, and i386 rusage).
+	uint8_t* wst = gbuf(4);
+	uint8_t* ru = gbuf(72);
+	long child = SYS(2, 0, 0, 0, 0, 0, 0);
+	if (child == 0)
+		_exit(23);
+	check(child > 0, "i386 fork returns positive child pid in parent");
+	memset(wst, 0, 4);
+	memset(ru, 0, 72);
+	long reaped = SYS(114, (uint32_t)-1, guest(wst), 0, guest(ru), 0, 0);
+	int32_t st = (int32_t)field(wst, 0, 4);
+	check(reaped == child && WIFEXITED(st) && WEXITSTATUS(st) == 23, "wait4(-1) reaps child and writes exit status");
+	check(SYS(7, (uint32_t)-1, guest(wst), WNOHANG, 0, 0, 0) == -ECHILD, "waitpid(-1, WNOHANG) with no children is ECHILD");
+	check(SYS(7, (uint32_t)-1, 0xfffffffeu, 0, 0, 0, 0) == -EFAULT, "waitpid status crossing 4 GiB is EFAULT");
+
+	// execve: NULL argv/envp, invalid path, wrapped pointer array, and real exec of /bin/true in a forked child.
+	check(SYS(11, 0, 0, 0, 0, 0, 0) == -EFAULT, "execve with NULL path is EFAULT");
+	check(SYS(11, gstr("/nonexistent/fex32-execve"), 0, 0, 0, 0, 0) == -ENOENT, "execve accepts NULL argv/envp and reports ENOENT");
+	check(SYS(11, gstr("/bin/true"), 0xfffffffeu, 0, 0, 0, 0) == -EFAULT, "execve argv crossing 4 GiB is EFAULT");
+	uint32_t* argv32 = (uint32_t*)gbuf(12);
+	argv32[0] = gstr("/bin/true");
+	argv32[1] = 0;
+	uint32_t* envp32 = (uint32_t*)gbuf(12);
+	envp32[0] = gstr("FEX32_TEST=1");
+	envp32[1] = 0;
+	child = SYS(2, 0, 0, 0, 0, 0, 0);
+	if (child == 0) {
+		SYS(11, gstr("/bin/true"), guest(argv32), guest(envp32), 0, 0, 0);
+		SYS(11, gstr("/usr/bin/true"), guest(argv32), guest(envp32), 0, 0, 0);
+		_exit(99);
+	}
+	reaped = SYS(7, (uint32_t)child, guest(wst), 0, 0, 0, 0);
+	st = (int32_t)field(wst, 0, 4);
+	check(reaped == child && WIFEXITED(st) && WEXITSTATUS(st) == 0, "execve translates 32-bit argv/envp and executes target");
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -1167,6 +1210,7 @@ int main(void)
 	test_elfcalls32();
 	test_sig();
 	test_sigmask();
+	test_process();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
