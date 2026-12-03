@@ -80,12 +80,37 @@ uint32_t fex_elfcalls32_table(const struct elf_calls* host)
 	return table;
 }
 
-// One stderr line per entry, the first time the guest calls it.
+// What a call that cannot be served returns, as the host function would on failure: NULL for the entries that return a
+// pointer (a caller that checks sees the failure, one that does not faults at address 0, where a -ENOSYS would look like a
+// valid handle), -1 for the int ones (the host's dl*, sem_* and shm_* return -1 when they fail), a negative errno for
+// native_fork (whose contract that is), 0 for the void ones.
+static long failure_value(uint32_t index)
+{
+	switch (index) {
+	case EC_INDEX(dlopen): case EC_INDEX(dlsym): case EC_INDEX(dlerror): case EC_INDEX(darling_thread_create):
+	case EC_INDEX(darling_thread_get_stack): case EC_INDEX(dlopen_fatal): case EC_INDEX(dlsym_fatal):
+	case EC_INDEX(sem_open): case EC_INDEX(malloc): case EC_INDEX(realloc): case EC_INDEX(dserver_socket_address):
+	case EC_INDEX(free): case EC_INDEX(postfork_child): case EC_INDEX(exit):
+		return 0;
+	case EC_INDEX(dlclose): case EC_INDEX(dlclose_fatal): case EC_INDEX(darling_thread_terminate):
+	case EC_INDEX(sem_wait): case EC_INDEX(sem_trywait): case EC_INDEX(sem_post): case EC_INDEX(sem_close):
+	case EC_INDEX(sem_unlink): case EC_INDEX(shm_open): case EC_INDEX(shm_unlink):
+		return -1;
+	default:
+		return -ENOSYS;
+	}
+}
+
+// One stderr line per entry, the first time the guest calls it. The entries that abort when they fail (the _fatal ones)
+// abort here too: a caller that relies on that never sees a result it did not ask for.
 static long unsupported(uint32_t index, const char* why)
 {
 	if (!__atomic_exchange_n(&g_reported[index], 1, __ATOMIC_RELAXED))
-		dprintf(2, "[mldr/fex32] i386 elf_calls %s is not translated (%s): returning ENOSYS\n", g_names[index], why);
-	return -ENOSYS;
+		dprintf(2, "[mldr/fex32] i386 elf_calls %s is not translated (%s)\n", g_names[index], why);
+	if (index == EC_INDEX(dlopen_fatal) || index == EC_INDEX(dlsym_fatal) || index == EC_INDEX(dlclose_fatal))
+		abort();
+	errno = ENOSYS; // a guest that follows the -1 or NULL with get_errno reads why
+	return failure_value(index);
 }
 
 #define NOT_YET "not implemented for i386 guests"
@@ -116,35 +141,58 @@ static uint32_t low_malloc(uint32_t size)
 	return (uint32_t)((uintptr_t)base + MALLOC_HEADER);
 }
 
+// The size in the header of a block the guest passes back. The header is guest memory the guest can overwrite, so it is
+// not trusted: the pointer must be one malloc could have returned (its header at a page boundary) and the header must
+// be readable and name a block that fits below 4 GiB. A bad one is reported on stderr and the call does nothing. The
+// allocator refuses to unmap a range that covers a host mapping, so what a forged header can still do is unmap other
+// memory of the guest's own, which the guest can do with munmap anyway.
+static int block_size(uint32_t ptr, uint32_t* size)
+{
+	const uint64_t page = page_size();
+	const uint64_t base = (uint64_t)ptr - MALLOC_HEADER;
+	if (ptr < MALLOC_HEADER || (base & (page - 1)) != 0) {
+		dprintf(2, "[mldr/fex32] i386 elf_calls: 0x%x was not returned by malloc: ignored\n", ptr);
+		return -1;
+	}
+	if (fex_copy_from_guest(size, (const void*)(uintptr_t)base, sizeof(*size)) != 0 ||
+	    (uint64_t)*size + MALLOC_HEADER + page > FEX_GUEST32_TOP) {
+		dprintf(2, "[mldr/fex32] i386 elf_calls: the header of the block at 0x%x is unreadable or has a size that cannot be: ignored\n", ptr);
+		return -1;
+	}
+	return 0;
+}
+
 static void low_free(uint32_t ptr)
 {
-	if (!ptr)
+	uint32_t size;
+	if (!ptr || block_size(ptr, &size) != 0)
 		return;
 	const uint64_t page = page_size();
-	uint8_t* base = (uint8_t*)(uintptr_t)(ptr - MALLOC_HEADER);
-	if (((uintptr_t)base & (page - 1)) != 0) {
-		dprintf(2, "[mldr/fex32] i386 elf_calls free of 0x%x, which malloc did not return: ignored\n", ptr);
-		return;
-	}
-	uint32_t size;
-	memcpy(&size, base, sizeof(size));
-	fex_guest32_host_munmap(base, (size_t)(((uint64_t)size + MALLOC_HEADER + page - 1) & ~(page - 1)));
+	if (fex_guest32_host_munmap((void*)(uintptr_t)(ptr - MALLOC_HEADER),
+		    (size_t)(((uint64_t)size + MALLOC_HEADER + page - 1) & ~(page - 1))) != 0)
+		dprintf(2, "[mldr/fex32] i386 elf_calls: the block at 0x%x could not be unmapped: %s\n", ptr, strerror(errno));
 }
 
 static uint32_t low_realloc(uint32_t ptr, uint32_t size)
 {
 	if (!ptr)
 		return low_malloc(size);
+	uint32_t old;
+	if (block_size(ptr, &old) != 0)
+		return 0;
 	if (size == 0) {
 		low_free(ptr);
 		return 0;
 	}
-	uint32_t old;
-	memcpy(&old, (const uint8_t*)(uintptr_t)(ptr - MALLOC_HEADER), sizeof(old));
 	const uint32_t fresh = low_malloc(size);
 	if (!fresh)
 		return 0; // the old block stays valid, as with realloc
-	memcpy((void*)(uintptr_t)fresh, (const void*)(uintptr_t)ptr, old < size ? old : size);
+	// fault-safe: a header that names more than the block holds must not crash the host
+	if (fex_copy_from_guest((void*)(uintptr_t)fresh, (const void*)(uintptr_t)ptr, old < size ? old : size) != 0) {
+		dprintf(2, "[mldr/fex32] i386 elf_calls: the block at 0x%x is shorter than its header says: realloc fails\n", ptr);
+		low_free(fresh);
+		return 0;
+	}
 	low_free(ptr);
 	return fresh;
 }
@@ -214,10 +262,24 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 	case EC_INDEX(dserver_close_process_lifetime_pipe):
 		ret = CALL_VOID(dserver_close_process_lifetime_pipe, (int)arg[0]);
 		break;
-	case EC_INDEX(inherited_nofile_limit): // the guest's pointer is the host's: two unsigned ints below 4 GiB
-		ret = (uint64_t)arg[0] + 2 * sizeof(unsigned int) > FEX_GUEST32_TOP
-			? -EFAULT : CALL(inherited_nofile_limit, (unsigned int*)(uintptr_t)arg[0]);
+	case EC_INDEX(inherited_nofile_limit): { // the host fills a local pair, which is copied out fault-safely
+		unsigned int limits[2] = { 0, 0 };
+		ret = CALL(inherited_nofile_limit, limits);
+		if (ret == 0 && ((uint64_t)arg[0] + sizeof(limits) > FEX_GUEST32_TOP ||
+		    fex_copy_to_guest((void*)(uintptr_t)arg[0], limits, sizeof(limits)) != 0))
+			ret = -EFAULT;
 		break;
+	}
+	case EC_INDEX(darling_thread_get_stack): { // the main thread's stack, which is in guest memory
+		void* stack = g_host.darling_thread_get_stack ? g_host.darling_thread_get_stack() : NULL;
+		if (!g_host.darling_thread_get_stack)
+			ret = unsupported(index, "the host has none");
+		else if ((uintptr_t)stack >= FEX_GUEST32_TOP)
+			ret = unsupported(index, "the stack is not below 4 GiB");
+		else
+			ret = (long)(uintptr_t)stack;
+		break;
+	}
 	case EC_INDEX(malloc):
 		ret = low_malloc(arg[0]);
 		break;
