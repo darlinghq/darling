@@ -2,7 +2,9 @@
 //
 // QuickDraw text while a picture is open (32-bit only): the picture has no text opcodes, so DrawString, DrawText and
 // DrawChar are not recorded in the picture (it has no text opcodes) and nothing reaches the port, because the pen is
-// hidden while a picture is recorded; the pen does not move. The picture holds the same bytes as one recorded without the
+// hidden while a picture is recorded; the pen moves by the width of the text, as on Mac OS X 10.14.4 (i386; the pen went
+// from 10 by 28, 21 and 9 pixels there, for a 12 point font; a picture there records text, which this QuickDraw does not).
+// The picture holds the same bytes as one recorded without the
 // text calls, and playing it back draws the rectangle that was recorded but no text. After ClosePicture, text draws
 // again.
 #include <QD/QD.h>
@@ -26,6 +28,7 @@ void EraseRect(const Rect *); void GetCPixel(short, short, RGBColor *);
 void MoveTo(short, short); void GetPen(Point *);
 void TextFont(short); void TextSize(short);
 
+static const unsigned char hello[] = {5, 'H', 'e', 'l', 'l', 'o'};   // a Pascal string, without -fpascal-strings
 static int g_failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); g_failures++; } } while (0)
 
@@ -57,13 +60,15 @@ int main(void)
 
 	PicHandle pic = OpenCPicture(&cp);
 	CHECK(pic != NULL);
+	short advance = (short) (StringWidth(hello) + TextWidth("abc", 0, 3) + CharWidth(65));
+	CHECK(advance > 0);
 	MoveTo(10, 25);
-	DrawString("\pHello");
+	DrawString(hello);
 	DrawText("abc", 0, 3);
 	DrawChar(65);
 	PaintRect(&mark);
 	Point pen; GetPen(&pen);
-	CHECK(pen.h == 10 && pen.v == 25);
+	CHECK(pen.h == 10 + advance && pen.v == 25);
 	ClosePicture();
 	CHECK(inked(0, 0, 120, 40) == 0);
 	if (!pic || !plain) return 1;
@@ -77,7 +82,7 @@ int main(void)
 	EraseRect(&r);
 
 	MoveTo(10, 25);
-	DrawString("\pHello");
+	DrawString(hello);
 	CHECK(inked(0, 0, 120, 40) > 0);
 
 	DisposeGWorld(g);
