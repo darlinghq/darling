@@ -35,6 +35,20 @@ void fex_guest32_init(struct fex_guest_space32* space, uint64_t window_lo, uint6
 	space->window_hi = window_hi;
 }
 
+static struct fex_guest_space32 g_default_space;
+static pthread_once_t g_default_once = PTHREAD_ONCE_INIT;
+
+static void init_default_space(void)
+{
+	fex_guest32_init(&g_default_space, FEX_GUEST32_WINDOW_LO, FEX_GUEST32_WINDOW_HI);
+}
+
+struct fex_guest_space32* fex_guest32_default(void)
+{
+	pthread_once(&g_default_once, init_default_space);
+	return &g_default_space;
+}
+
 static long range_reserve_slot(struct fex_guest_space32* space)
 {
 	if (space->count < space->cap)
@@ -206,4 +220,91 @@ long fex_guest32_munmap(struct fex_guest_space32* space, uint32_t addr, uint32_t
 		range_remove(space, addr, (uint64_t)addr + size);
 	pthread_mutex_unlock(&space->lock);
 	return ret;
+}
+
+long fex_guest32_mremap(struct fex_guest_space32* space, uint32_t old_addr, uint32_t old_len, uint32_t new_len,
+	int flags, uint32_t new_addr)
+{
+	if ((flags & ~(MREMAP_MAYMOVE | MREMAP_FIXED)) || ((flags & MREMAP_FIXED) && !(flags & MREMAP_MAYMOVE)) ||
+	    (old_addr & (GUEST_PAGE - 1)))
+		return -EINVAL;
+	const uint64_t old_size = align_up(old_len, unit());
+	const uint64_t new_size = align_up(new_len, unit());
+	if ((uint64_t)old_addr + old_size > FEX_GUEST32_TOP || new_size >= FEX_GUEST32_TOP)
+		return -EINVAL;
+
+	pthread_mutex_lock(&space->lock);
+	uint64_t at = old_addr;
+	long ret = 0;
+	if (flags & MREMAP_FIXED) {
+		at = new_addr;
+		if ((new_addr & (GUEST_PAGE - 1)) || at + new_size > FEX_GUEST32_TOP)
+			ret = -EINVAL;
+		else
+			ret = mremap((void*)(uintptr_t)old_addr, old_size, new_size, MREMAP_MAYMOVE | MREMAP_FIXED,
+				(void*)(uintptr_t)at) == MAP_FAILED ? -errno : 0;
+	} else if (mremap((void*)(uintptr_t)old_addr, old_size, new_size, 0) == MAP_FAILED) {
+		ret = -errno;
+		// No room to grow in place: move to a free gap, which has to be held first because MREMAP_FIXED
+		// replaces whatever is at its target.
+		if (ret == -ENOMEM && (flags & MREMAP_MAYMOVE)) {
+			uint64_t ceiling = FEX_GUEST32_TOP;
+			ret = -ENOMEM;
+			while ((at = find_gap(space, new_size, ceiling)) != 0) {
+				ret = map_at(at, new_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+				if (ret == -EEXIST) {
+					ceiling = at;
+					continue;
+				}
+				if (ret == 0 && mremap((void*)(uintptr_t)old_addr, old_size, new_size,
+					MREMAP_MAYMOVE | MREMAP_FIXED, (void*)(uintptr_t)at) == MAP_FAILED) {
+					ret = -errno;
+					munmap((void*)(uintptr_t)at, new_size);
+				}
+				break;
+			}
+		}
+	}
+	if (ret == 0) {
+		range_remove(space, old_addr, (uint64_t)old_addr + old_size);
+		ret = range_add(space, at, at + new_size) ?: (long)at;
+	}
+	pthread_mutex_unlock(&space->lock);
+	return ret;
+}
+
+void fex_guest32_set_brk(struct fex_guest_space32* space, uint32_t start)
+{
+	pthread_mutex_lock(&space->lock);
+	space->brk_start = start;
+	space->brk_cur = start;
+	space->brk_mapped_end = align_up(start, unit());
+	pthread_mutex_unlock(&space->lock);
+}
+
+uint32_t fex_guest32_brk(struct fex_guest_space32* space, uint32_t addr)
+{
+	pthread_mutex_lock(&space->lock);
+	if (space->brk_start && addr >= space->brk_start) {
+		const uint64_t end = align_up(addr, unit());
+		if (end > space->brk_mapped_end) {
+			if (map_at(space->brk_mapped_end, end - space->brk_mapped_end, PROT_READ | PROT_WRITE,
+				    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == 0 &&
+			    range_add(space, space->brk_mapped_end, end) == 0) {
+				space->brk_mapped_end = end;
+				space->brk_cur = addr;
+			}
+		} else {
+			if (end < space->brk_mapped_end &&
+			    munmap((void*)(uintptr_t)end, space->brk_mapped_end - end) == 0) {
+				range_remove(space, end, space->brk_mapped_end);
+				space->brk_mapped_end = end;
+			}
+			if (end == space->brk_mapped_end)
+				space->brk_cur = addr;
+		}
+	}
+	uint32_t cur = (uint32_t)space->brk_cur;
+	pthread_mutex_unlock(&space->lock);
+	return cur;
 }
