@@ -449,6 +449,20 @@ extern "C" int darling_fexcore_signal_preempt(int* sig, void* raw_info, void* uc
     return FEX_SIGNAL_FOR_GUEST;
   }
 
+  // Self-modifying code: a write to a guest code page that MarkGuestExecutableRange write-protected.
+  if (*sig == SIGSEGV && info->si_code == SEGV_ACCERR) {
+    bool need_single_step = false;
+    if (handle_smc_segfault(thread, reinterpret_cast<uintptr_t>(info->si_addr), pc, &need_single_step)) {
+      if (need_single_step) {
+        spill_static_registers(thread, ucontext, frame->InSyscallInfo & 0xFFFF);
+        HostCtx::SetPc(ucontext, config.AbsoluteLoopTopAddressFillSRA);
+        HostCtx::SetFillSRASingleInst(ucontext, true);
+        HostCtx::SetState(ucontext, reinterpret_cast<uint64_t>(frame));
+      }
+      return FEX_SIGNAL_CONSUMED;
+    }
+  }
+
   const bool async = is_async_signal(info, *sig);
   if (async && frame->State.DeferredSignalRefCount.Load() != 0) {
     defer_signal(thread, hs, *sig, info, ucontext);

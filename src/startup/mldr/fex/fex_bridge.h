@@ -90,6 +90,10 @@ typedef void (*fex_fork_unlock_fn_t)(bool is_child);
 void darling_fexcore_lock_before_fork(void);
 void darling_fexcore_unlock_after_fork(bool is_child);
 
+typedef void (*fex_invalidate_code_fn_t)(uint64_t start, uint64_t length);
+void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t length);
+void fex_signals_set_invalidate_hook(fex_invalidate_code_fn_t invalidate);
+
 // Guest signal delivery. mldr keeps the guest's signal state (actions, alternate stack) and decides what a
 // signal does; the shim builds the x86_64 signal frame and moves the interrupted thread into the guest handler.
 

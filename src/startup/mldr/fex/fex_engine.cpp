@@ -174,7 +174,8 @@ static void init_fexcore_runtime(void)
 		void* preempt_sym = dlsym(handle, "darling_fexcore_signal_preempt");
 		void* deliver_sym = dlsym(handle, "darling_fexcore_signal_deliver");
 		void* return_sym = dlsym(handle, "darling_fexcore_signal_return");
-		if (!sym || !callback_sym || !lock_sym || !unlock_sym || !preempt_sym || !deliver_sym || !return_sym) {
+		void* inv_sym = dlsym(handle, "darling_fexcore_invalidate_code_range");
+		if (!sym || !callback_sym || !lock_sym || !unlock_sym || !preempt_sym || !deliver_sym || !return_sym || !inv_sym) {
 			results[i].state = CANDIDATE_SYMBOL_MISSING;
 			snprintf(results[i].reason, sizeof(results[i].reason), "%s", dlerror());
 			dlclose(handle);
@@ -195,6 +196,7 @@ static void init_fexcore_runtime(void)
 			reinterpret_cast<fex_signal_preempt_fn_t>(preempt_sym),
 			reinterpret_cast<fex_signal_deliver_fn_t>(deliver_sym),
 			reinterpret_cast<fex_signal_return_fn_t>(return_sym));
+		fex_signals_set_invalidate_hook(reinterpret_cast<fex_invalidate_code_fn_t>(inv_sym));
 		break;
 	}
 
