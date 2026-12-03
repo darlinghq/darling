@@ -43,6 +43,7 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		fex/fex_syscall32.c
 		fex/fex_abi32.c
 		fex/fex_guest_alloc32.c
+		fex/fex_space32.c
 		fex/fex_engine.cpp
 	)
 	set_source_files_properties(fex/fex_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")
@@ -206,6 +207,15 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	target_compile_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)
 	target_link_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)
 	add_test(NAME mldr_fex_guest_alloc32 COMMAND mldr_fex_guest_alloc32_test)
+
+	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
+	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
+		fex/fex_space32.c fex/fex_guest_alloc32.c)
+	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
+	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
+	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
+	add_test(NAME mldr_i386_loader COMMAND mldr_i386_loader_test)
+	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # x86_64 emulation on aarch64 hosts. FEXCore is not vendored: the build needs a FEX
