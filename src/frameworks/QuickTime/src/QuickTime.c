@@ -31,6 +31,7 @@
 #include "qt_movie_internal.h"
 #include "qt_mov_probe.h"
 #include "qt_mov_writer.h"
+#include "qt_edits.h"
 
 static int verbose = 0;
 
@@ -63,8 +64,12 @@ struct MovieTrackStorage {
     Boolean writable;
     Boolean editing;
     short volume;
-    SInt32 inserted;         /* media samples placed in the track, from 0 */
     size_t pcm_capacity;
+    /* Segments of the track, in movie time units. A track read from a file
+     * whose edit list cannot be used keeps the error to report. */
+    struct qt_edit_list edits;
+    OSErr edits_error;
+    SInt32 media_duration;   /* media time units */
 };
 #endif
 
@@ -76,6 +81,7 @@ struct MovieStorage {
     SInt32 track_count;
     Boolean saved;           /* stored by AddMovieResource */
     short saved_refnum;
+    Boolean edited;          /* a track edit changed the movie */
 #endif
     struct MovieStorage *next;
 };
@@ -133,8 +139,10 @@ static Movie movie_new(TimeScale time_scale, TimeValue duration)
 static void free_tracks(struct MovieTrackStorage **tracks, SInt32 count)
 {
     for (SInt32 i=0;i<count;++i) {
-        if (tracks[i])
+        if (tracks[i]) {
             free(tracks[i]->pcm);
+            qt_edits_free(&tracks[i]->edits);
+        }
         free(tracks[i]);
     }
     free(tracks);
@@ -177,7 +185,91 @@ static struct MovieTrackStorage *track_lookup(
     return NULL;
 }
 
+/* The segments of a track read from a file. Without an edit list the track
+ * plays its media from time zero for the duration of its track header, or
+ * of its media when the header records none. An edit list that cannot be
+ * used leaves the media readable and makes the track time functions
+ * report the error. */
+static OSErr import_edits(const void *data, size_t length, size_t index,
+                          const struct qt_mov_track_info *info,
+                          TimeScale movie_scale,
+                          struct MovieTrackStorage *t)
+{
+    int status;
+
+    if (info->media_duration > INT32_MAX) {
+        t->edits_error = unimpErr;
+        return noErr;
+    }
+    t->media_duration = (SInt32)info->media_duration;
+
+    if (info->edit_list == QT_MOV_EDITS_NONE) {
+        /* Without elst, tkhd must describe the whole media. A shorter
+         * header must not silently become a valid partial edit. Operands
+         * fit INT32_MAX here, so this product is below 2^62. */
+        uint64_t d = (uint64_t)t->media_duration * (uint32_t)movie_scale /
+                     info->media_time_scale;
+        if (info->has_track_duration && info->track_duration != d) {
+            t->edits_error = badEditList;
+            return noErr;
+        }
+        if (d > INT32_MAX) {
+            t->edits_error = unimpErr;
+            return noErr;
+        }
+        if (!d)
+            return noErr;
+        t->edits.edits = malloc(sizeof(*t->edits.edits));
+        if (!t->edits.edits)
+            return memFullErr;
+        t->edits.edits[0] = (struct qt_edit){ (int32_t)d, 0,
+                                              QT_EDITS_RATE_ONE, 0 };
+        t->edits.count = 1;
+        return noErr;
+    }
+    if (info->edit_list != QT_MOV_EDITS_PRESENT) {
+        t->edits_error = info->edit_list == QT_MOV_EDITS_BAD ?
+                         badEditList : unimpErr;
+        return noErr;
+    }
+    if (info->edit_count > QT_EDITS_MAX) {
+        t->edits_error = unimpErr;
+        return noErr;
+    }
+
+    struct qt_mov_edit_entry *entries = NULL;
+    size_t found = 0;
+
+    if (info->edit_count) {
+        entries = calloc(info->edit_count, sizeof(*entries));
+        if (!entries)
+            return memFullErr;
+    }
+    if (qt_mov_track_edits(data, length, index, entries, info->edit_count,
+                           &found) != QT_MOV_LIST_OK ||
+        found != info->edit_count) {
+        free(entries);
+        t->edits_error = badEditList;
+        return noErr;
+    }
+    status = qt_edits_from_entries(entries, found, t->media_duration,
+                                   movie_scale, info->media_time_scale,
+                                   &t->edits);
+    if (status == QT_EDITS_OK && info->has_track_duration &&
+        info->track_duration != (uint64_t)qt_edits_duration(&t->edits)) {
+        qt_edits_free(&t->edits);
+        status = QT_EDITS_BAD_LIST;
+    }
+    free(entries);
+    if (status == QT_EDITS_NO_MEMORY)
+        return memFullErr;
+    if (status != QT_EDITS_OK)
+        t->edits_error = status == QT_EDITS_BAD_LIST ? badEditList : unimpErr;
+    return noErr;
+}
+
 static OSErr build_tracks(const void *data,size_t length,
+                          TimeScale movie_scale,
                           struct MovieTrackStorage ***out,
                           SInt32 *count)
 {
@@ -234,6 +326,7 @@ static OSErr build_tracks(const void *data,size_t length,
                sizeof(t->handler_name));
         t->enabled=infos[i].enabled!=0;
         t->has_media=1;
+        error=import_edits(data,length,i,&infos[i],movie_scale,t);
     }
 
     free(infos);
@@ -343,41 +436,25 @@ static struct MovieStorage *track_owner(const struct MovieTrackStorage *t)
     return NULL;
 }
 
-/* Movie time of the media samples placed in a track built here: one media
- * time unit per sample, rounded down to the movie time scale. */
-static int written_track_duration(const struct MovieTrackStorage *t,
-                                  TimeScale scale, int32_t *out)
-{
-    uint64_t d;
-
-    if (!t->inserted) {
-        *out=0;
-        return 0;
-    }
-    d=(uint64_t)t->inserted*(uint64_t)scale/(uint64_t)t->media.scale;
-    if (!d || d>INT32_MAX)
-        return -1;
-    *out=(int32_t)d;
-    return 0;
-}
-
-/* A movie built in this process lasts as long as its longest track, and a
- * full active segment follows its duration. Movies read from a file keep
- * the duration they record. */
+/* A movie built in this process, or whose tracks were edited, lasts as long
+ * as its longest track, and a full active segment follows its duration.
+ * Other movies read from a file keep the duration they record, as does a
+ * movie with a track whose edit list cannot be used. */
 static void movie_follow_tracks(struct MovieStorage *s)
 {
     struct qt_timeline *tl=&s->value.timeline;
-    int32_t longest=0,d;
-    int built=0;
+    int32_t longest=0;
+    int built=s->edited;
 
     for (SInt32 i=0;i<s->track_count;++i) {
-        if (!s->tracks[i]->writable)
-            continue;
-        built=1;
-        if (written_track_duration(s->tracks[i],tl->scale,&d)!=0)
+        const struct MovieTrackStorage *t=s->tracks[i];
+
+        if (t->writable)
+            built=1;
+        if (t->edits_error!=noErr)
             return;
-        if (d>longest)
-            longest=d;
+        if (qt_edits_duration(&t->edits)>longest)
+            longest=qt_edits_duration(&t->edits);
     }
     if (!built)
         return;
@@ -398,11 +475,19 @@ static void movie_follow_tracks(struct MovieStorage *s)
 /* Serialize the movie and replace the contents of a data fork. Every check
  * precedes the first write; a File Manager write error can still leave a
  * partly written fork. */
+static void free_write_tracks(struct qt_mov_write_track *w, SInt32 count)
+{
+    for (SInt32 i=0;w && i<count;++i)
+        free((void *)w[i].edits);
+    free(w);
+}
+
 static OSErr write_movie(struct MovieStorage *s, short refnum)
 {
     struct qt_mov_write_track *w=NULL;
     uint8_t *bytes=NULL;
     size_t length=0;
+    TimeScale scale=s->value.timeline.scale;
 
     if (s->track_count) {
         w=calloc((size_t)s->track_count,sizeof(*w));
@@ -411,16 +496,22 @@ static OSErr write_movie(struct MovieStorage *s, short refnum)
     }
     for (SInt32 i=0;i<s->track_count;++i) {
         const struct MovieTrackStorage *t=s->tracks[i];
+        const struct qt_edit_list *edits=&t->edits;
 
+        /* Preserve an invalid import's explicit error through export. */
+        if (t->edits_error != noErr) {
+            free_write_tracks(w,s->track_count);
+            return t->edits_error;
+        }
         if (t->editing) {
-            free(w);
+            free_write_tracks(w,s->track_count);
             return paramErr;
         }
-        /* Sound media built here and placed whole in its track: any other
-         * mapping of media time to track time needs an edit list. */
+        /* Sound media built here, placed in a track that does not end with
+         * empty time (QTFF edit lists end with a media edit). */
         if (!t->writable || !t->has_media || !t->media.samples ||
-            t->inserted!=t->media.samples) {
-            free(w);
+            !edits->count || edits->edits[edits->count-1].media_time<0) {
+            free_write_tracks(w,s->track_count);
             return unimpErr;
         }
         w[i].pcm=t->pcm;
@@ -429,11 +520,29 @@ static OSErr write_movie(struct MovieStorage *s, short refnum)
         w[i].format=t->pcm_info.format;
         w[i].channels=t->pcm_info.channels;
         w[i].volume=(uint16_t)t->volume;
+        /* A track that plays its whole media from the start needs no edit
+         * list, as before edit lists were written. */
+        if (qt_edits_is_whole_media(edits,t->media.samples,scale,
+                                    t->media.scale))
+            continue;
+
+        struct qt_mov_write_edit *e=calloc(edits->count,sizeof(*e));
+
+        if (!e) {
+            free_write_tracks(w,s->track_count);
+            return memFullErr;
+        }
+        for (uint32_t k=0;k<edits->count;++k) {
+            e[k].duration=(uint32_t)edits->edits[k].duration;
+            e[k].media_time=edits->edits[k].media_time;
+            e[k].rate=edits->edits[k].rate;
+        }
+        w[i].edits=e;
+        w[i].edit_count=edits->count;
     }
 
-    int status=qt_mov_write(w,(size_t)s->track_count,
-                            s->value.timeline.scale,&bytes,&length);
-    free(w);
+    int status=qt_mov_write(w,(size_t)s->track_count,scale,&bytes,&length);
+    free_write_tracks(w,s->track_count);
     if (status==QT_MOV_WRITE_NO_MEMORY)
         return memFullErr;
     if (status==QT_MOV_WRITE_INVALID_ARGUMENT)
@@ -447,6 +556,57 @@ static OSErr write_movie(struct MovieStorage *s, short refnum)
         err=FSSetForkSize(refnum,fsFromStart,(SInt64)length);
     free(bytes);
     return err;
+}
+
+/* A track whose segments can be used, and the movie that owns it. */
+static struct MovieTrackStorage *edit_track(Track track,
+                                            struct MovieStorage **owner)
+{
+    struct MovieTrackStorage *t=track_lookup(track,0);
+
+    if (!t)
+        return NULL;
+    if (t->edits_error!=noErr) {
+        movies_error=t->edits_error;
+        return NULL;
+    }
+    *owner=track_owner(t);
+    if (!*owner) {
+        movies_error=invalidTrack;
+        return NULL;
+    }
+    return t;
+}
+
+/* Media time scale of a track; a track without media only has empty
+ * segments, which do not use it. */
+static TimeScale edit_media_scale(const struct MovieTrackStorage *t)
+{
+    return t->has_media ? t->media.scale : 1;
+}
+
+static OSErr edits_error(int status)
+{
+    switch (status) {
+    case QT_EDITS_OK:               return noErr;
+    case QT_EDITS_INVALID_ARGUMENT: return paramErr;
+    case QT_EDITS_OUT_OF_RANGE:     return invalidTime;
+    case QT_EDITS_TOO_LONG:
+    case QT_EDITS_TOO_SHORT:        return invalidDuration;
+    case QT_EDITS_NO_MEMORY:        return memFullErr;
+    case QT_EDITS_BAD_LIST:         return badEditList;
+    default:                        return unimpErr;
+    }
+}
+
+/* Report the result of an edit; a changed track updates its movie. */
+static OSErr track_edited(struct MovieStorage *s, int status)
+{
+    if (status==QT_EDITS_OK) {
+        s->edited=1;
+        movie_follow_tracks(s);
+    }
+    return movies_error=edits_error(status);
 }
 
 #endif
@@ -579,6 +739,7 @@ OSErr AddMediaSample(Media media, Handle dataIn, SInt32 inOffset,
     t->pcm_info.byte_count = need;
     t->pcm_info.frame_count += (uint32_t)numberOfSamples;
     t->media.samples += numberOfSamples;
+    t->media_duration = t->media.samples;
     if (sampleTime)
         *sampleTime = start;
     return movies_error = noErr;
@@ -3041,11 +3202,28 @@ void* DeleteTrackReference(void)
     return NULL;
 }
 
+#if !__LP64__
+/* Removes [startTime, startTime + duration) of the track, in movie time;
+ * the media is unchanged. */
+OSErr DeleteTrackSegment(Track track, TimeValue startTime,
+                         TimeValue duration)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+
+    if (!t)
+        return movies_error;
+    return track_edited(s, qt_edits_delete(&t->edits, startTime, duration,
+                                           s->value.timeline.scale,
+                                           edit_media_scale(t)));
+}
+#else
 void* DeleteTrackSegment(void)
 {
     if (verbose) puts("STUB: DeleteTrackSegment called");
     return NULL;
 }
+#endif
 
 void* DequeueSyncTask(void)
 {
@@ -5911,11 +6089,25 @@ void* GetTrackDisplayRgn(void)
     return NULL;
 }
 
+#if !__LP64__
+/* The total duration of the track's segments, in movie time. */
+TimeValue GetTrackDuration(Track track)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+
+    if (!t)
+        return 0;
+    movies_error = noErr;
+    return qt_edits_duration(&t->edits);
+}
+#else
 void* GetTrackDuration(void)
 {
     if (verbose) puts("STUB: GetTrackDuration called");
     return NULL;
 }
+#endif
 
 void* GetTrackEditCount(void)
 {
@@ -5935,11 +6127,32 @@ void* GetTrackEditInfo(void)
     return NULL;
 }
 
+#if !__LP64__
+/* The rate of the segment at a movie time inside the track. */
+Fixed GetTrackEditRate(Track track, TimeValue atTime)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+    uint32_t index;
+    int32_t start;
+
+    if (!t)
+        return 0;
+    if (qt_edits_segment_at(&t->edits, atTime, &index, &start) !=
+        QT_EDITS_OK) {
+        movies_error = invalidTime;
+        return 0;
+    }
+    movies_error = noErr;
+    return t->edits.edits[index].rate;
+}
+#else
 void* GetTrackEditRate(void)
 {
     if (verbose) puts("STUB: GetTrackEditRate called");
     return NULL;
 }
+#endif
 
 void* GetTrackEditRate64(void)
 {
@@ -6023,17 +6236,84 @@ void* GetTrackMovieBoundsRgn(void)
     return NULL;
 }
 
+#if !__LP64__
+/* Searches the starts of the track's segments (nextTimeTrackEdit) and of
+ * its media samples within media segments (nextTimeMediaSample), in movie
+ * time, forward or backward according to the sign of rate. Groups of added
+ * samples (nextTimeMediaEdit), sync samples and steps are not searched. No
+ * active segment can be set, so nextTimeIgnoreActiveSegment changes
+ * nothing. The outputs are unchanged on failure. */
+void GetTrackNextInterestingTime(Track track, short interestingTimeFlags,
+                                 TimeValue time, Fixed rate,
+                                 TimeValue *interestingTime,
+                                 TimeValue *interestingDuration)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+    unsigned flags = (unsigned short)interestingTimeFlags;
+    unsigned search = flags & ~(unsigned)(nextTimeEdgeOK |
+                                          nextTimeIgnoreActiveSegment);
+    unsigned kinds = 0;
+    int32_t found, length;
+
+    if (!t)
+        return;
+    if (!search ||
+        (search & ~(unsigned)(nextTimeMediaSample | nextTimeTrackEdit))) {
+        movies_error = unimpErr;
+        return;
+    }
+    /* Sample timing is known only for validated PCM media. */
+    if ((search & nextTimeMediaSample) &&
+        !pcm_timing_track(&t->media_handle))
+        return;
+    if (search & nextTimeMediaSample)
+        kinds |= QT_EDITS_NEXT_MEDIA_SAMPLE;
+    if (search & nextTimeTrackEdit)
+        kinds |= QT_EDITS_NEXT_TRACK_EDIT;
+
+    int status = qt_edits_next_time(&t->edits, kinds, time, rate < 0,
+                                    (flags & nextTimeEdgeOK) != 0,
+                                    s->value.timeline.scale,
+                                    edit_media_scale(t), &found, &length);
+
+    if (status != QT_EDITS_OK) {
+        movies_error = edits_error(status);
+        return;
+    }
+    if (interestingTime)
+        *interestingTime = found;
+    if (interestingDuration)
+        *interestingDuration = length;
+    movies_error = noErr;
+}
+#else
 void* GetTrackNextInterestingTime(void)
 {
     if (verbose) puts("STUB: GetTrackNextInterestingTime called");
     return NULL;
 }
+#endif
 
+#if !__LP64__
+/* The empty time at the start of the track, in movie time. */
+TimeValue GetTrackOffset(Track track)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+
+    if (!t)
+        return 0;
+    movies_error = noErr;
+    return qt_edits_offset(&t->edits);
+}
+#else
 void* GetTrackOffset(void)
 {
     if (verbose) puts("STUB: GetTrackOffset called");
     return NULL;
 }
+#endif
 
 void* GetTrackPict(void)
 {
@@ -8741,52 +9021,73 @@ void* InsertEmptyMovieSegment(void)
     return NULL;
 }
 
+#if !__LP64__
+/* Inserts empty time strictly inside a nonempty track. Later segments
+ * move; trailing empty time is implicit (QTFF edit lists). */
+OSErr InsertEmptyTrackSegment(Track track, TimeValue dstIn,
+                              TimeValue dstDuration)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+
+    if (!t)
+        return movies_error;
+    if (dstIn < 0 || dstDuration <= 0)
+        return movies_error = paramErr;
+    if (dstIn > qt_edits_duration(&t->edits))
+        return movies_error = invalidTime;
+    /* The exact Apple error at equality/on an empty track is not known.
+     * Refuse with our supported-subset error before mutating anything. */
+    if (dstIn == qt_edits_duration(&t->edits))
+        return movies_error = unimpErr;
+    return track_edited(s, qt_edits_insert_empty(&t->edits, dstIn,
+                                                 dstDuration,
+                                                 s->value.timeline.scale,
+                                                 edit_media_scale(t)));
+}
+#else
 void* InsertEmptyTrackSegment(void)
 {
     if (verbose) puts("STUB: InsertEmptyTrackSegment called");
     return NULL;
 }
+#endif
 
 #if !__LP64__
-/* Without edit lists, a track plays its media from the start at normal
- * rate: only the next media samples can be placed, at the end of the track
- * (trackStart -1 or the current track duration). Every other insertion
- * needs an edit list and returns unimpErr. */
+/* Places media [mediaTime, mediaTime + mediaDuration) of the track's own
+ * media at a movie time within the track or at its end (trackStart -1);
+ * later segments move. The media data is referred to, not copied. Media
+ * segments play at normal rate only, and insertion after the end of the
+ * track is not supported. A segment lasts mediaDuration converted to the
+ * movie time scale, rounded down; media placed right after the exact media
+ * of the previous segment extends that segment. */
 OSErr InsertMediaIntoTrack(Track track, TimeValue trackStart,
                            TimeValue mediaTime, TimeValue mediaDuration,
                            Fixed mediaRate)
 {
-    struct MovieTrackStorage *t = track_lookup(track, 0);
     struct MovieStorage *s;
-    int32_t current, next;
+    struct MovieTrackStorage *t = edit_track(track, &s);
 
     if (!t)
         return movies_error;
-    if (!t->writable || !t->has_media || t->editing || mediaTime < 0 ||
-        mediaDuration <= 0)
+    if (!t->has_media || t->editing || mediaTime < 0 ||
+        mediaDuration <= 0 || trackStart < -1)
         return movies_error = paramErr;
-
-    s = track_owner(t);
-    if (!s)
-        return movies_error = invalidTrack;
-    if (written_track_duration(t, s->value.timeline.scale, &current) != 0)
-        return movies_error = paramErr;
-    if (mediaRate != 0x00010000 || mediaTime != t->inserted ||
-        (trackStart != -1 && trackStart != current))
+    if (mediaRate != QT_EDITS_RATE_ONE)
         return movies_error = unimpErr;
-    if ((uint64_t)mediaTime + (uint64_t)mediaDuration >
-        (uint64_t)t->media.samples)
-        return movies_error = paramErr;
 
-    SInt32 before = t->inserted;
+    int32_t total = qt_edits_duration(&t->edits);
 
-    t->inserted += mediaDuration;
-    if (written_track_duration(t, s->value.timeline.scale, &next) != 0) {
-        t->inserted = before;
-        return movies_error = paramErr;
-    }
-    movie_follow_tracks(s);
-    return movies_error = noErr;
+    if (trackStart == -1)
+        trackStart = total;
+    if (trackStart > total)
+        return movies_error = unimpErr;
+    return track_edited(s, qt_edits_insert_media(&t->edits, trackStart,
+                                                 mediaTime, mediaDuration,
+                                                 mediaRate,
+                                                 s->value.timeline.scale,
+                                                 t->media.scale,
+                                                 t->media_duration));
 }
 #else
 void* InsertMediaIntoTrack(void)
@@ -14048,6 +14349,7 @@ OSErr NewMovieFromDataRef(Movie *m, short flags, short *id,
     SInt32 count=0;
     OSErr error=build_tracks(record->data,
                              (size_t)record->dataLength,
+                             (TimeScale)header.timescale,
                              &tracks,&count);
     if (error!=noErr)
         return movies_error=error;
@@ -26406,12 +26708,63 @@ void SetMovieTimeScale(Movie theMovie, TimeScale timeScale)
     if (!storage)
         return;
     /* Converts the duration, the active segment and the current time. */
-    if (qt_timeline_rescale(&storage->value.timeline, timeScale) != 0) {
+    struct qt_timeline timeline = storage->value.timeline;
+    if (qt_timeline_rescale(&timeline, timeScale) != 0) {
         movies_error = paramErr;
         return;
     }
 #if !__LP64__
-    /* A movie built here keeps the duration of its tracks, exactly. */
+    /* Track segments are in movie time: all of them are converted before
+     * anything changes. Every committed segment must convert exactly;
+     * serialization must not change the result of this operation. */
+    struct qt_edit_list *lists = NULL;
+    TimeScale old_scale = storage->value.timeline.scale;
+
+    if (storage->track_count) {
+        lists = calloc((size_t)storage->track_count, sizeof(*lists));
+        if (!lists) {
+            movies_error = memFullErr;
+            return;
+        }
+    }
+    for (SInt32 i = 0; i < storage->track_count; ++i) {
+        const struct MovieTrackStorage *t = storage->tracks[i];
+
+        if (t->edits_error != noErr) {
+            for (SInt32 k = 0; k < i; ++k)
+                qt_edits_free(&lists[k]);
+            free(lists);
+            movies_error = t->edits_error;
+            return;
+        }
+        if (!t->edits.count)
+            continue;
+
+        int status = qt_edits_rescale(&t->edits, old_scale, timeScale,
+                                      edit_media_scale(t), &lists[i]);
+
+        if (status != QT_EDITS_OK) {
+            for (SInt32 k = 0; k < i; ++k)
+                qt_edits_free(&lists[k]);
+            free(lists);
+            movies_error = status == QT_EDITS_NO_MEMORY ? memFullErr
+                                                        : paramErr;
+            return;
+        }
+    }
+    for (SInt32 i = 0; i < storage->track_count; ++i) {
+        struct MovieTrackStorage *t = storage->tracks[i];
+
+        if (t->edits_error != noErr || !t->edits.count)
+            continue;
+        qt_edits_free(&t->edits);
+        t->edits = lists[i];
+    }
+    free(lists);
+#endif
+    storage->value.timeline = timeline;
+#if !__LP64__
+    /* A built or edited movie keeps the duration of its tracks. */
     movie_follow_tracks(storage);
 #endif
     movies_error = noErr;
@@ -26699,11 +27052,24 @@ void* SetTrackMatte(void)
     return NULL;
 }
 
+#if !__LP64__
+/* Sets the empty time at the start of the track; the segments that follow
+ * it move. */
+void SetTrackOffset(Track track, TimeValue movieOffsetTime)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+
+    if (t)
+        track_edited(s, qt_edits_set_offset(&t->edits, movieOffsetTime));
+}
+#else
 void* SetTrackOffset(void)
 {
     if (verbose) puts("STUB: SetTrackOffset called");
     return NULL;
 }
+#endif
 
 void* SetTrackPrecompositeFlags(void)
 {
@@ -27287,11 +27653,32 @@ void* TrackTimeToMediaDisplayTime(void)
     return NULL;
 }
 
+#if !__LP64__
+/* The media time played at a movie time of the track: -1 in empty time
+ * and outside the track. */
+TimeValue TrackTimeToMediaTime(TimeValue value, Track track)
+{
+    struct MovieStorage *s;
+    struct MovieTrackStorage *t = edit_track(track, &s);
+    int32_t media_time = -1;
+
+    if (!t)
+        return -1;
+
+    int status = qt_edits_media_time(&t->edits, value,
+                                     s->value.timeline.scale,
+                                     edit_media_scale(t), &media_time);
+
+    movies_error = edits_error(status);
+    return status == QT_EDITS_OK ? media_time : -1;
+}
+#else
 void* TrackTimeToMediaTime(void)
 {
     if (verbose) puts("STUB: TrackTimeToMediaTime called");
     return NULL;
 }
+#endif
 
 void* TrackTimeToMediaTimePriv(void)
 {
