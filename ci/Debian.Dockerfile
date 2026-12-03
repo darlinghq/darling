@@ -18,12 +18,13 @@ LABEL name=darling-build-image version=0.2.0 org.opencontainers.image.source=htt
 ARG DEBIAN_FRONTEND=noninteractive
 ARG LLVM_MAJOR=21
 
-# The tools every job of the CI uses. Without apt cache mounts, and with the lists removed at the end of
-# the layer that made them.
+# The tools every job of the CI uses (gh, from the Ubuntu archive, is what the publish step calls). Without
+# apt cache mounts, and with the lists removed at the end of the layer that made them.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl wget gpg lsb-release sudo git git-lfs jq zstd xz-utils unzip file \
-      devscripts equivs debhelper dpkg-dev fakeroot ccache ninja-build python3 \
+      devscripts equivs debhelper dpkg-dev fakeroot ccache ninja-build python3 gh \
+ && gh --version \
  && rm -rf /var/lib/apt/lists/*
 
 # The workspace of a job is owned by the runner's user and the steps run as root: git refuses it as "dubious
