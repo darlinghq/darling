@@ -1079,6 +1079,11 @@ long fex_open_flags_x86_to_host(long flags)
 	return open_flags_x86_to_host(flags);
 }
 
+long fex_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6)
+{
+	return raw_host_syscall(nr, a1, a2, a3, a4, a5, a6);
+}
+
 static long dispatch_syscall(struct fex_x86_64_state* state)
 {
 	uint64_t nr = state->rax;
