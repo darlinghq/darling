@@ -842,7 +842,55 @@ static OSErr destinationRect(const struct Importer *importer, Rect *dest)
 	return noErr;
 }
 
+// Whether a TIFF file's first image has its alpha channel marked as associated (ExtraSamples 1) or unspecified (0),
+// not as unassociated (2). The image decoder hands over every image with premultiplied colours, so it cannot tell
+// the kinds of file apart; a file of the first two kinds holds colours that are premultiplied already.
+static Boolean tiffHasPremultipliedColors(const struct Source *src)
+{
+	FILE *f = openSource(src);
+	uint8_t head[8], entry[12];
+	Boolean premultiplied = false;
+	if (!f)
+		return false;
+	if (fread(head, 1, sizeof(head), f) == sizeof(head) && (memcmp(head, "II*\0", 4) == 0 || memcmp(head, "MM\0*", 4) == 0)) {
+		Boolean big = head[0] == 'M';
+#define U16(p) (big ? (uint32_t) ((p)[0] << 8 | (p)[1]) : (uint32_t) ((p)[1] << 8 | (p)[0]))
+#define U32(p) (big ? ((uint32_t) (p)[0] << 24 | (uint32_t) (p)[1] << 16 | (uint32_t) (p)[2] << 8 | (p)[3]) \
+	: ((uint32_t) (p)[3] << 24 | (uint32_t) (p)[2] << 16 | (uint32_t) (p)[1] << 8 | (p)[0]))
+		uint32_t ifd = U32(head + 4);
+		uint8_t count[2];
+		if (fseek(f, (long) ifd, SEEK_SET) == 0 && fread(count, 1, 2, f) == 2) {
+			uint32_t entries = U16(count);
+			for (uint32_t i = 0; i < entries && fread(entry, 1, sizeof(entry), f) == sizeof(entry); i++) {
+				if (U16(entry) != 338)
+					continue;
+				// a SHORT array: the first value is in the entry when there are one or two, else at an offset
+				uint32_t n = U32(entry + 4);
+				uint8_t value[2];
+				if (U16(entry + 2) != 3 || n == 0)
+					break;
+				if (n <= 2) {
+					premultiplied = U16(entry + 8) != 2;
+				} else if (fseek(f, (long) U32(entry + 8), SEEK_SET) == 0 && fread(value, 1, 2, f) == 2) {
+					premultiplied = U16(value) != 2;
+				}
+				break;
+			}
+		}
+#undef U16
+#undef U32
+	}
+	fclose(f);
+	return premultiplied;
+}
+
 // Draws the image of an image file into a graphics world of 32-bit pixels.
+//
+// QUIRK: a TIFF file with associated or unspecified alpha (ExtraSamples 1 or 0) keeps its colours multiplied by the
+// alpha channel, as stored in the file. A pixel of such a file read into a 32-bit ARGB world made over caller memory
+// (QTNewGWorldFromPtr) that is (78, 39, 20) with alpha 100 in the file holds the bytes 64 4e 27 14. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, mac-probes/rl1210-host5/qt4.c: TIFF files with
+// ExtraSamples 0, 1 and 2). Test: quicktime_graphics_importer_tiff_associated_alpha.
 //
 // QUIRK: the pixels of the image replace those of the destination, and a pixel that is not opaque is stored as it is
 // in the file: the colour channels are not multiplied by the alpha channel and the image is not blended over the
@@ -858,6 +906,7 @@ static OSErr drawImageFile(const struct Source *src, GWorldPtr world, const Rect
 	CGImageRef image = copyImage(src);
 	if (!image)
 		return badImageDescription;
+	Boolean premultiplied = tiffHasPremultipliedColors(src);
 	Rect pixBounds;
 	GetPixBounds(pixmap, &pixBounds);
 	// The part of the destination that lies in the pixels
@@ -872,7 +921,8 @@ static OSErr drawImageFile(const struct Source *src, GWorldPtr world, const Rect
 	}
 	size_t width = (size_t) (clip.right - clip.left), height = (size_t) (clip.bottom - clip.top);
 	// The image is drawn by Quartz into a bitmap of premultiplied pixels (bytes alpha, red, green, blue) that covers
-	// the clipped destination; its colours are divided by the alpha channel afterwards
+	// the clipped destination; its colours are divided by the alpha channel afterwards, except those of a TIFF file
+	// that holds premultiplied colours
 	uint8_t *bits = calloc(height, width * 4);
 	if (!bits) {
 		CGImageRelease(image);
@@ -910,7 +960,7 @@ static OSErr drawImageFile(const struct Source *src, GWorldPtr world, const Rect
 			uint32_t a = from[0];
 			uint8_t straight[4] = { (uint8_t) a, 0, 0, 0 };
 			for (int c = 1; c < 4; c++) {
-				uint32_t v = a ? ((uint32_t) from[c] * 255 + a / 2) / a : 0;
+				uint32_t v = premultiplied ? from[c] : a ? ((uint32_t) from[c] * 255 + a / 2) / a : 0;
 				straight[c] = (uint8_t) (v > 255 ? 255 : v);
 			}
 			if (bgra) {
