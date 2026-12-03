@@ -260,6 +260,12 @@ static void test_host_convention(void)
 	errno = 0;
 	check(fex_guest32_host_mmap((void*)0x100000000ULL, U, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED && errno == EINVAL,
 		"an address of 4 GiB or more is EINVAL, not truncated");
+	// 4 GiB plus a page would be a page long as the allocator's uint32_t length: it must be refused, not mapped short
+	errno = 0;
+	check(fex_guest32_host_mmap(NULL, (1ULL << 32) | 4096, PROT_RW, ANON, -1, 0) == MAP_FAILED && errno == EINVAL,
+		"a length of 4 GiB or more is EINVAL, not truncated to its low 32 bits");
+	errno = 0;
+	check(fex_guest32_host_munmap((void*)at, (1ULL << 32) | 4096) == -1 && errno == EINVAL, "and so is the length of an munmap");
 	void* hint = fex_guest32_host_mmap((void*)0, U, PROT_RW, ANON, -1, 0);
 	check(hint != MAP_FAILED && (uintptr_t)hint < FEX_GUEST32_TOP && (uintptr_t)hint >= FEX_GUEST32_WINDOW_LO, "a mapping without an address lands in the window");
 	check(hint != MAP_FAILED && fex_guest32_host_munmap(hint, U) == 0, "host_munmap releases it");
