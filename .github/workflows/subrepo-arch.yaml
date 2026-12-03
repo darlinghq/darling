@@ -1,0 +1,157 @@
+name: Darling subrepo CI, one slice
+
+# The pipeline of one slice (x86_64, arm64 or i386): the layers of its units, one after the other, each layer a
+# job per shard. No unit imports the build of another slice, so the pipelines of the slices do not wait for
+# each other; the collect job of subrepo-collect.yaml joins them.
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        type: string
+        required: true
+      layers:
+        description: JSON, the jobs of each layer of this slice (the pipelines of the plan)
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+      store-repo:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Layer 0 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
+  # before it of this slice only, and none of them failed.
+  build0:
+    name: Layer 0 ${{ matrix.group }} ${{ matrix.shard }}
+    if: ${{ toJSON(fromJSON(inputs.layers)[0]) != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.layers)[0] }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      publish: ${{ inputs.publish }}
+      store-repo: ${{ inputs.store-repo }}
+
+  # Layer 1 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
+  # before it of this slice only, and none of them failed.
+  build1:
+    name: Layer 1 ${{ matrix.group }} ${{ matrix.shard }}
+    needs: [build0]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[1]) != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.layers)[1] }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      publish: ${{ inputs.publish }}
+      store-repo: ${{ inputs.store-repo }}
+
+  # Layer 2 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
+  # before it of this slice only, and none of them failed.
+  build2:
+    name: Layer 2 ${{ matrix.group }} ${{ matrix.shard }}
+    needs: [build0, build1]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[2]) != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.layers)[2] }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      publish: ${{ inputs.publish }}
+      store-repo: ${{ inputs.store-repo }}
+
+  # Layer 3 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
+  # before it of this slice only, and none of them failed.
+  build3:
+    name: Layer 3 ${{ matrix.group }} ${{ matrix.shard }}
+    needs: [build0, build1, build2]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[3]) != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.layers)[3] }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      publish: ${{ inputs.publish }}
+      store-repo: ${{ inputs.store-repo }}
+
+  # Layer 4 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
+  # before it of this slice only, and none of them failed.
+  build4:
+    name: Layer 4 ${{ matrix.group }} ${{ matrix.shard }}
+    needs: [build0, build1, build2, build3]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[4]) != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.layers)[4] }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      publish: ${{ inputs.publish }}
+      store-repo: ${{ inputs.store-repo }}
+
+  # Layer 5 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
+  # before it of this slice only, and none of them failed.
+  build5:
+    name: Layer 5 ${{ matrix.group }} ${{ matrix.shard }}
+    needs: [build0, build1, build2, build3, build4]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && toJSON(fromJSON(inputs.layers)[5]) != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.layers)[5] }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      publish: ${{ inputs.publish }}
+      store-repo: ${{ inputs.store-repo }}

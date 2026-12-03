@@ -1,0 +1,205 @@
+name: Darling subrepo CI
+
+# Runs next to actions.yaml and changes nothing there: it builds each cache unit of
+# tools/ci/units.json once per slice, keeps the result in the store (releases ci--<unit>), and
+# assembles from the stored units. Its package artifact is named debs-subrepo, never debs, and
+# it publishes nothing but store entries, so the two ways of building can be compared.
+
+on: [push, pull_request]
+
+# A group of its own: it neither cancels nor waits for a run of actions.yaml. As there, a build
+# of the default branch is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+# bash -e -o pipefail: a failing command in front of tee fails the step
+defaults:
+  run:
+    shell: bash
+
+# Read-only by default; only the build jobs (which publish to the store) write contents.
+permissions:
+  contents: read
+
+jobs:
+  # The same gate as in actions.yaml: branches of this repository wait for approval in the
+  # ci-approval environment, pushes to the default branch and pull requests from forks do not.
+  approval:
+    if: >-
+      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
+  # Computes the key of every unit and slice and asks the store which ones it has.
+  plan:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    outputs:
+      x86_64: ${{ steps.plan.outputs.x86_64 }}
+      arm64: ${{ steps.plan.outputs.arm64 }}
+      i386: ${{ steps.plan.outputs.i386 }}
+      store-repo: ${{ steps.plan.outputs.store-repo }}
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    # Pull requests from forks read the store of the repository they target and cannot write to it.
+    - name: Plan
+      id: plan
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        store="${{ vars.SUBREPO_STORE_REPO || github.event.pull_request.base.repo.full_name || github.repository }}"
+        python3 tools/ci/subrepo_ci.py plan --store-repo "$store" > plan.json
+        echo "store-repo=$store" >> "$GITHUB_OUTPUT"
+        for a in x86_64 arm64 i386; do echo "$a=$(jq -c ".pipelines[\"$a\"]" plan.json)" >> "$GITHUB_OUTPUT"; done
+        jq -r '.entries[] | "\(.unit) \(.arch) \(.base) \(if .hit then "store hit" else "miss" end)"' plan.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: subrepo-plan
+        overwrite: true
+        path: plan.json
+
+  x86_64:
+    name: Slice x86_64
+    needs: plan
+    if: ${{ needs.plan.result == 'success' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-arch.yaml
+    with:
+      arch: x86_64
+      layers: ${{ needs.plan.outputs.x86_64 }}
+      # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
+      # to the store; every other run hands its units to the next jobs as artifacts.
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+
+  arm64:
+    name: Slice arm64
+    needs: plan
+    if: ${{ needs.plan.result == 'success' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-arch.yaml
+    with:
+      arch: arm64
+      layers: ${{ needs.plan.outputs.arm64 }}
+      # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
+      # to the store; every other run hands its units to the next jobs as artifacts.
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+
+  i386:
+    name: Slice i386
+    needs: plan
+    if: ${{ needs.plan.result == 'success' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-arch.yaml
+    with:
+      arch: i386
+      layers: ${{ needs.plan.outputs.i386 }}
+      # Only default-branch pushes (and any push where SUBREPO_PUBLISH_BRANCHES is true) write
+      # to the store; every other run hands its units to the next jobs as artifacts.
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+
+  collect:
+    name: Collect subrepo artifacts
+    needs: [plan, x86_64, arm64, i386]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper zstd jq
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: subrepo-plan
+        path: plan
+
+    - name: Download the units built in this run
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: subrepo-built-*
+        path: built
+        merge-multiple: true
+
+    - name: Restore every unit
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p built
+        python3 tools/ci/subrepo_ci.py restore --plan plan/plan.json --built built --work work \
+          --out trees --store-repo "${{ needs.plan.outputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    # Mach-O files of a unit are joined with lipo from the toolchain unit; the merge checks
+    # that every slice, with its ad-hoc signature, comes out of the universal file unchanged.
+    # The units' trees of one install component become the tree of that component, which no two
+    # units may write to the same path of.
+    - name: Merge the slices into one tree per component
+      run: |
+        chmod +x trees/toolchain/x86_64/misc/lipo
+        for unit in $(ls trees); do
+          [ "$unit" = toolchain ] && continue
+          first=$(ls trees/$unit | head -1)
+          for comp in $(ls trees/$unit/$first); do
+            # core_native is the Linux part: only the native unit's (built as debbuild-native is) is the package's;
+            # the install scripts of a build of the Mach-O part also install it, built for the slice job's host
+            [ "$comp" = core_native ] && [ "$unit" != native ] && continue
+            python3 tools/ci/subrepo_ci.py merge --exclusive --take-first 'usr/libexec/darling/usr/libexec/darling-hostcerts/*' --take-first 'usr/libexec/darling/System/Library/Security/Certificates.bundle/*' --lipo trees/toolchain/x86_64/misc/lipo --out "components/$comp" trees/$unit/*/$comp
+          done
+        done
+        # the empty object of a library skipped for the i386 slice (DARLING_SKIP_EMPTY_SLICES) is installed with the
+        # objects of its target; a build of all slices has no such target
+        find components -name darling-empty-slice.c.o -delete
+        ls components
+
+    # The packages are made by debian/rules from these trees, as from a build, then checked.
+    - name: Assemble the packages
+      run: |
+        # copies debian/ into scratch trees, which has to be before the staged packages are in it
+        python3 tests/debian-packaging.py
+        ./tools/debian/make-deb --prebuilt components
+        mkdir dist && mv ../*.deb dist
+        ls -l dist
+        python3 tests/deb-file-overlaps.py dist/*.deb
+        for d in dist/*.deb; do echo "== $d"; dpkg-deb -I "$d" | grep -E 'Package:|Architecture:|Depends:' ; done > dist/package-list.txt
+        for d in dist/*.deb; do dpkg-deb --fsys-tarfile "$d" | tar -t | sort > "dist/$(basename "$d" .deb).files"; done
+        cp plan/plan.json dist/
+
+    # What can be tried on a runner: the packages install with their dependencies, the files are where the
+    # package says, and the launcher starts. A prefix cannot be started there (no darlingserver kernel module use).
+    - name: Install the packages
+      continue-on-error: true
+      run: |
+        sudo apt-get update
+        # darling-cli-devenv conflicts with the GUI packages
+        debs=$(ls "$PWD"/dist/*.deb | grep -v -E '/darling-cli-devenv_')
+        sudo apt-get install -y $debs 2>&1 | tail -15
+        dpkg -l 'darling*' | tail -30
+        darling --version || true
+        darling shell echo ok 2>&1 | tail -5 || true
+        ls /usr/libexec/darling | head
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: debs-subrepo
+        overwrite: true
+        path: dist/
