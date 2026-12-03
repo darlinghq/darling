@@ -40,6 +40,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "loader.h"
 #if defined(__aarch64__)
 #include "fex/fex_bridge.h"
+#include "fex/fex_space32.h"
 #endif
 #include "socket_bitmap.h"
 #include "image_protection.h"
@@ -863,6 +864,12 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 
 	ensure_top_range_free(lr, is_64_bit, size);
 
+#if defined(__aarch64__)
+	if (lr->emulated_i386) {
+		// guest memory: the commpage and the stack below it are placed by the guest's allocator
+		fex_space32_setup(lr, size);
+	} else {
+#endif
 	commpage_setup_arch(is_64_bit, lr->emulated_x86_64);
 
 	// Using the default stack top would cause the stack to be placed just above the commpage
@@ -898,6 +905,9 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 	if (compatible_mmap((void*)(lr->stack_top - size), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_GROWSDOWN, -1, 0) == MAP_FAILED) {
 		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
 		exit(1);
+	}
+#endif
+#if defined(__aarch64__)
 	}
 #endif
 

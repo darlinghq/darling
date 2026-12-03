@@ -47,6 +47,18 @@ static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** 
 static void setup_space(struct load_results* lr, bool is_64_bit);
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
 
+// What the loader maps for the image. An i386 image on an aarch64 host is guest memory: its addresses must lie below
+// 4 GiB and are the allocator's to hand out (and to know), which the host's mmap(NULL) does not do on aarch64.
+// Everything else uses the host's calls as before.
+#if defined(GEN_32BIT) && defined(__aarch64__)
+#include "fex/fex_guest_alloc32.h"
+#define LOADER_MMAP(...) fex_guest32_host_mmap(__VA_ARGS__)
+#define LOADER_MUNMAP(...) fex_guest32_host_munmap(__VA_ARGS__)
+#else
+#define LOADER_MMAP(...) compatible_mmap(__VA_ARGS__)
+#define LOADER_MUNMAP(...) munmap(__VA_ARGS__)
+#endif
+
 #ifndef PAGE_ROUNDUP
 #	define PAGE_ROUNDUP(x) (((x) + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1))
 #endif
@@ -328,6 +340,14 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 #elif defined(GEN_32BIT)
 		lr->_32on64 = true;
 		lr->cputype = header.cputype;
+#if defined(__aarch64__)
+		if (header.cputype != CPU_TYPE_X86)
+		{
+			fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
+			exit(1);
+		}
+		lr->emulated_i386 = true;
+#endif
 		setup_space(lr, false);
 #else
 		#error Unsupported architecture
@@ -455,7 +475,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		} else
 #endif
 		{
-			slide = (uintptr_t) mmap(mmap_hint, mmapSize, PROT_NONE,
+			slide = (uintptr_t) LOADER_MMAP(mmap_hint, mmapSize, PROT_NONE,
 				MAP_ANONYMOUS | MAP_PRIVATE | MAP_EXTRA, -1, 0);
 		}
 		if (slide == (uintptr_t)MAP_FAILED)
@@ -487,7 +507,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 
 		// unmap it so we can map the actual segments later using MAP_FIXED_NOREPLACE;
 		// we're the only thread running, so there's no chance this memory range will become occupied from now until then
-		munmap((void*)slide, mmapSize);
+		LOADER_MUNMAP((void*)slide, mmapSize);
 
 		if (slide + mmapSize > lr->vm_addr_max)
 			lr->vm_addr_max = lr->base = slide + mmapSize;
@@ -567,7 +587,7 @@ no_slide:;
 					// 1. Map the file-backed portion of the segment
 					if (seg->filesize > 0)
 					{
-						rv = compatible_mmap((void*)seg_addr, seg->filesize, useprot,
+						rv = LOADER_MMAP((void*)seg_addr, seg->filesize, useprot,
 								MAP_FIXED_NOREPLACE | MAP_PRIVATE, fd, file_offset);
 						if (rv == (void*)MAP_FAILED)
 						{
@@ -605,7 +625,7 @@ no_slide:;
 						uintptr_t bss_addr = seg_addr + file_pages;
 						size_t bss_size = mldr_page_roundup(seg_end - (seg_addr + file_pages), host_ps);
 
-						rv = compatible_mmap((void*)bss_addr, bss_size, useprot,
+						rv = LOADER_MMAP((void*)bss_addr, bss_size, useprot,
 								MAP_ANONYMOUS | MAP_PRIVATE | MAP_FIXED_NOREPLACE, -1, 0);
 						if (rv == (void*)MAP_FAILED)
 						{
@@ -622,7 +642,7 @@ no_slide:;
 					// map host pages anonymously for the full segment extent and pread the file portion.
 					for (uintptr_t pg = map_start; pg < map_end; pg += host_ps)
 					{
-						rv = compatible_mmap((void*)pg, host_ps, PROT_READ | PROT_WRITE,
+						rv = LOADER_MMAP((void*)pg, host_ps, PROT_READ | PROT_WRITE,
 								MAP_ANONYMOUS | MAP_PRIVATE | MAP_FIXED_NOREPLACE, -1, 0);
 						if (rv == (void*)MAP_FAILED && errno == EEXIST)
 						{
