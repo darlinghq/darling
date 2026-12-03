@@ -78,8 +78,10 @@ void MediaTimeToSampleNum(Media media, TimeValue time,
 enum {
     nextTimeMediaSample = 1,
     nextTimeMediaEdit = 2,
+    nextTimeTrackEdit = 4,
     nextTimeSyncSample = 8,
-    nextTimeEdgeOK = 0x4000
+    nextTimeEdgeOK = 0x4000,
+    nextTimeIgnoreActiveSegment = 0x8000
 };
 
 void GetMediaNextInterestingTime(Media media,
@@ -635,7 +637,11 @@ void* DeleteMovieSegment(void);
 void* DeleteMovieStorage(void);
 void* DeleteNamedComponentMessageParameter(void);
 void* DeleteTrackReference(void);
+#if !__LP64__
+OSErr DeleteTrackSegment(Track track, TimeValue startTime, TimeValue duration);
+#else
 void* DeleteTrackSegment(void);
+#endif
 void* DequeueSyncTask(void);
 void* DequeueSyncTaskFromTimeBaseThread(void);
 void* DetachMovieFromCurrentThread(void);
@@ -1071,11 +1077,19 @@ void* GetTrackDimensions(void);
 void* GetTrackDisplayBoundsRgn(void);
 void* GetTrackDisplayMatrix(void);
 void* GetTrackDisplayRgn(void);
+#if !__LP64__
+TimeValue GetTrackDuration(Track track);
+#else
 void* GetTrackDuration(void);
+#endif
 void* GetTrackEditCount(void);
 void* GetTrackEditIndex(void);
 void* GetTrackEditInfo(void);
+#if !__LP64__
+Fixed GetTrackEditRate(Track track, TimeValue atTime);
+#else
 void* GetTrackEditRate(void);
+#endif
 void* GetTrackEditRate64(void);
 void* GetTrackEnabled(void);
 void* GetTrackID(void);
@@ -1090,8 +1104,16 @@ void* GetTrackMedia(void);
 void* GetTrackModificationTime(void);
 void* GetTrackMovie(void);
 void* GetTrackMovieBoundsRgn(void);
+#if !__LP64__
+void GetTrackNextInterestingTime(Track track, short interestingTimeFlags, TimeValue time, Fixed rate, TimeValue *interestingTime, TimeValue *interestingDuration);
+#else
 void* GetTrackNextInterestingTime(void);
+#endif
+#if !__LP64__
+TimeValue GetTrackOffset(Track track);
+#else
 void* GetTrackOffset(void);
+#endif
 void* GetTrackPict(void);
 void* GetTrackReference(void);
 void* GetTrackReferenceCount(void);
@@ -1543,7 +1565,11 @@ void* InetDataHGetHTTPResponseHeaders(void);
 void* InetDataHSetHTTPRequestHeaders(void);
 void* InitializeQTS(void);
 void* InsertEmptyMovieSegment(void);
+#if !__LP64__
+OSErr InsertEmptyTrackSegment(Track track, TimeValue dstIn, TimeValue dstDuration);
+#else
 void* InsertEmptyTrackSegment(void);
+#endif
 #if __LP64__
 void* InsertMediaIntoTrack(void);
 #endif
@@ -4487,7 +4513,11 @@ void* SetTrackLayer(void);
 void* SetTrackLoadSettings(void);
 void* SetTrackMatrix(void);
 void* SetTrackMatte(void);
+#if !__LP64__
+void SetTrackOffset(Track track, TimeValue movieOffsetTime);
+#else
 void* SetTrackOffset(void);
+#endif
 void* SetTrackPrecompositeFlags(void);
 void* SetTrackPrecompositeFlagsWithMask(void);
 void* SetTrackReference(void);
@@ -4585,7 +4615,11 @@ void* TextMediaSetTextSampleData(void);
 void* TrackCompositingChanged(void);
 void* TrackIsActive(void);
 void* TrackTimeToMediaDisplayTime(void);
+#if !__LP64__
+TimeValue TrackTimeToMediaTime(TimeValue value, Track track);
+#else
 void* TrackTimeToMediaTime(void);
+#endif
 void* TrackTimeToMediaTimePriv(void);
 void* TransformFixedPoints(void);
 void* TransformFixedRect(void);
