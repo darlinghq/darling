@@ -640,6 +640,29 @@ class Merge(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(open(tmp + "/out/gen/index").read(), "1")
 
+    def test_take_first_takes_a_whole_generated_directory_from_one_slice(self):
+        tmp = tempfile.mkdtemp()
+        lipo = tmp + "/lipo"
+        open(lipo, "w").write(FAKE_LIPO)
+        os.chmod(lipo, os.stat(lipo).st_mode | stat.S_IXUSR)
+        bundle = "Security/Certificates.bundle/Contents/Resources"
+        for t_, v in (("a", "1"), ("b", "2")):
+            os.makedirs("%s/%s/%s" % (tmp, t_, bundle))
+            for f in ("certsIndex.data", "certsTable.data", "EVRoots.plist"):  # same set of certificates, other order
+                open("%s/%s/%s/%s" % (tmp, t_, bundle, f), "w").write(v)
+            open("%s/%s/Security/other.conf" % (tmp, t_), "w").write(v)
+        cmd = [sys.executable, ci.__file__, "merge", "--take-first", "Security/Certificates.bundle/*", "--lipo", lipo,
+               "--out", tmp + "/out", tmp + "/a", tmp + "/b"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)  # a file outside the pattern that differs still fails
+        self.assertIn("other.conf", r.stderr)
+        self.assertNotIn("EVRoots.plist", r.stderr)
+        os.remove(tmp + "/b/Security/other.conf")
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for f in ("certsIndex.data", "certsTable.data", "EVRoots.plist"):
+            self.assertEqual(open("%s/out/%s/%s" % (tmp, bundle, f)).read(), "1")  # all from the first slice
+
     def test_file_of_one_slice_is_kept(self):
         tmp, r = self.merge({"only-a": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
