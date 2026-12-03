@@ -87,6 +87,18 @@ int fex_timespec_host_to_i386(const struct timespec* host, struct i386_timespec*
 	return 0;
 }
 
+void fex_itimerspec_i386_to_host(const struct i386_itimerspec* guest, struct itimerspec* host)
+{
+	fex_timespec_i386_to_host(&guest->it_interval, &host->it_interval);
+	fex_timespec_i386_to_host(&guest->it_value, &host->it_value);
+}
+
+int fex_itimerspec_host_to_i386(const struct itimerspec* host, struct i386_itimerspec* guest)
+{
+	int rc = fex_timespec_host_to_i386(&host->it_interval, &guest->it_interval);
+	return rc != 0 ? rc : fex_timespec_host_to_i386(&host->it_value, &guest->it_value);
+}
+
 void fex_timeval_i386_to_host(const struct i386_timeval* guest, struct timeval* host)
 {
 	host->tv_sec = guest->tv_sec;
