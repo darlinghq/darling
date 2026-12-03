@@ -1197,6 +1197,24 @@ long fex_guest_rt_sigsuspend(uint64_t wait_mask)
 	return guest_masked_wait(SYS_rt_sigsuspend, (long[6]){ (long)(uintptr_t)&host_mask, 8 }, wait_mask, &host_mask);
 }
 
+long fex_guest_masked_wait(long nr, const long args[6], uint64_t wait, uint64_t* host_mask)
+{
+	return guest_masked_wait(nr, args, wait, host_mask);
+}
+
+void fex_guest_set_wait_timeout_left(long timeout_ms)
+{
+	if (t_wait_interrupted)
+		t_wait_timeout_left = timeout_ms;
+}
+
+long fex_guest_take_wait_timeout_left(void)
+{
+	long left = t_wait_timeout_left;
+	t_wait_timeout_left = -1;
+	return left;
+}
+
 long fex_guest_execve(long path, long argv, long envp)
 {
 	return guest_execve(path, argv, envp);

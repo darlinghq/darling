@@ -25,6 +25,9 @@ long fex_guest_sigaltstack_struct(const struct fex_guest_stack* new_ss, struct f
 long fex_guest_rt_sigreturn(uint8_t* frame_restored);
 long fex_guest_rt_sigpending(uintptr_t set, long sigsetsize);
 long fex_guest_rt_sigsuspend(uint64_t wait_mask);
+long fex_guest_masked_wait(long nr, const long args[6], uint64_t wait, uint64_t* host_mask);
+void fex_guest_set_wait_timeout_left(long timeout_ms);
+long fex_guest_take_wait_timeout_left(void);
 void fex_guest_set_default_restorer32(uint32_t restorer);
 bool fex_guest_signals_has_hooks(void);
 void fex_guest_syscall_release_held(void);
