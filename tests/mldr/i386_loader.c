@@ -2,9 +2,10 @@
 #define _GNU_SOURCE
 #endif
 
-// Host-side test of mldr's i386 path on an aarch64 host: the real 32-bit loader (loader.c), with fex_space32_setup() and
-// the guest allocator, on a small Mach-O image the test writes. Nothing is run: it checks what the guest would find, in
-// memory below 4 GiB: the image where its segments say, and the commpage at 0xffff0000.
+// Host-side test of mldr's i386 path on an aarch64 host: the real 32-bit loader (loader.c) and stack builder (stack.c),
+// with fex_space32_setup() and the guest allocator, on a small Mach-O image the test writes. Nothing is run: it checks
+// what the guest would find, in memory below 4 GiB: the image where its segments say, the commpage at 0xffff0000, and the
+// entry stack with copies of the argument and environment strings (the originals are on the host's stack, above 4 GiB).
 // Each case runs in a child process, as the loader exits on a failed mapping.
 
 #include <fcntl.h>
@@ -14,6 +15,7 @@
 
 #define GEN_32BIT
 #include "loader.c"
+#include "stack.c"
 #undef GEN_32BIT
 
 #define SKIP_STATUS 77
@@ -91,7 +93,7 @@ static bool streq_at(uint32_t guest_address, const char* s)
 	return strcmp((const char*)(uintptr_t)guest_address, s) == 0;
 }
 
-// The loader path in one child: load, look at the result. Returns 0 when all is as expected, else a
+// The whole path in one child: load, lay out the stack, look at the result. Returns 0 when all is as expected, else a
 // number naming the first thing that is not.
 static int whole_path(uintptr_t unused)
 {
@@ -136,6 +138,37 @@ static int whole_path(uintptr_t unused)
 	if (fex_guest32_mmap(space, DATA_ADDRESS, UNIT, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != DATA_ADDRESS)
 		return 10;
 
+	setup_stack32("/guest/prog", &lr);
+	const uint32_t* sp = (const uint32_t*)lr.stack_top;
+	if ((uintptr_t)sp >= 0xffff0000u || ((uintptr_t)sp & 3) != 0)
+		return 11;
+	if (sp[0] != HEADER_ADDRESS || sp[1] != 3)
+		return 12;
+	const uint32_t* argv = &sp[2];
+	const uint32_t* envp = argv + 3 + 1;
+	const uint32_t* apple = envp + 2 + 1;
+	const uint32_t lo = (uint32_t)(uintptr_t)sp, hi = 0xffff0000u;
+	for (int i = 0; i < 3; i++)
+		if (argv[i] <= lo || argv[i] >= hi)
+			return 13;
+	for (int i = 0; i < 2; i++)
+		if (envp[i] <= lo || envp[i] >= hi)
+			return 14;
+	if (!streq_at(argv[0], "/guest/prog") || !streq_at(argv[1], "one") || !streq_at(argv[2], "two") || argv[3] != 0)
+		return 15;
+	if (!streq_at(envp[0], "HELLO=world") || !streq_at(envp[1], "FOO=bar") || envp[2] != 0)
+		return 16;
+	int exepath = 0, kernfd = 0, elfcalls = 0, n = 0;
+	for (; apple[n]; n++) {
+		const char* s = (const char*)(uintptr_t)apple[n];
+		exepath |= strncmp(s, "executable_path=", 16) == 0 && strstr(s, "/guest/prog") != NULL;
+		kernfd |= strcmp(s, "kernfd=77") == 0;
+		elfcalls |= strncmp(s, "elf_calls=", 10) == 0;
+	}
+	if (!exepath || !kernfd)
+		return 17;
+	if (elfcalls) // no 64-bit host pointer, truncated or not, until the 32-bit table exists
+		return 18;
 	return 0;
 }
 
@@ -181,7 +214,7 @@ int main(void)
 	}
 	munmap(probe, 4096);
 
-	check(in_child(whole_path, 0) == 0, "load and space: image, zero-fill, commpage, main stack, guest-owned mappings");
+	check(in_child(whole_path, 0) == 0, "load, space and stack: image, zero-fill, commpage, guest-owned mappings, relocated strings, no elf_calls");
 	check(in_child(wrong_cputype, 0) == 1, "a 32-bit Mach-O that is not i386 is refused");
 	check(in_child(occupied_segment, 0) == 1, "a segment address that is taken is not replaced (the loader exits)");
 	return failures ? 1 : 0;

@@ -1,7 +1,8 @@
 #ifndef _TESTS_MLDR_I386_LOADER_STUBS_H_
 #define _TESTS_MLDR_I386_LOADER_STUBS_H_
 
-// What mldr.c provides to loader.c, for the tests that include it directly (i386_loader.c). Include this after the headers it uses and before loader.c; setup_space() is the one part of mldr.c's
+// What mldr.c provides to loader.c and stack.c, for the tests that include them directly (fex_i386_macho_run.c,
+// i386_loader.c). Include this after the headers it uses and before loader.c; setup_space() is the one part of mldr.c's
 // i386 path that matters here, and it only calls fex_space32_setup().
 #include <errno.h>
 #include <stdbool.h>
@@ -13,6 +14,7 @@
 #include <sys/mman.h>
 #include "loader.h"
 #include "exec_policy.h"
+#include "elfcalls/elfcalls.h"
 #include "fex/fex_space32.h"
 
 #define PAGE_SIZE ((size_t) sysconf(_SC_PAGESIZE))
@@ -61,6 +63,11 @@ static int native_prot(int prot)
 	if (prot & VM_PROT_EXECUTE)
 		out |= PROT_EXEC;
 	return out;
+}
+
+void elfcalls_make(struct elf_calls* calls)
+{
+	memset(calls, 0, sizeof(*calls));
 }
 
 #endif
