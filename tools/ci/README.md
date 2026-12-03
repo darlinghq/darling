@@ -86,6 +86,71 @@ at most the setup of the shard jobs that have a missing unit. A unit that is not
 of its name. `costs.json` comes from the compile times of a legacy build log; regenerate both files when the cost
 of the tree has changed enough to unbalance the shards.
 
+### Hierarchy (326 units, 943 `(unit, slice)` entries, 58 cold build jobs)
+
+```mermaid
+flowchart TD
+    A["approval"] --> IMG["image: .github/workflows/build-image.yaml (GHCR container tag)"]
+    IMG --> PLAN["plan: 326 units / 943 (unit, slice) keys vs store releases"]
+
+    PLAN --> X_L0
+    PLAN --> A_L0
+    PLAN --> I_L0
+
+    subgraph X86 ["Slice x86_64 pipeline (20 jobs cold)"]
+        X_L0["Layer 0: leaf-bootstrap 0 (toolchain) + native 0 (Linux host part)"]
+        X_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
+        X_L2["Layer 2: cli shards 0-1 (46 units) + fw shards 0-3 (211 units)"]
+        X_L3["Layer 3: cli shards 0-1 (9 units) + fw shards 2-3 (9 units)"]
+        X_L4["Layer 4 (cap): cli shards 0-1 (16 units) + fw shards 0-3 (30 units: fw-CoreServices, security, gui-cluster, ...)"]
+        X_L5["Layer 5: rest 0 (remaining dirs, imports all units)"]
+        X_L0 --> X_L1 --> X_L2 --> X_L3 --> X_L4 --> X_L5
+    end
+
+    subgraph ARM ["Slice arm64 pipeline (19 jobs cold)"]
+        A_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
+        A_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
+        A_L2["Layer 2: cli shards 0-1 + fw shards 0-3"]
+        A_L3["Layer 3: cli shards 0-1 + fw shards 2-3"]
+        A_L4["Layer 4 (cap): cli shards 0-1 + fw shards 0-3"]
+        A_L5["Layer 5: rest 0"]
+        A_L0 --> A_L1 --> A_L2 --> A_L3 --> A_L4 --> A_L5
+    end
+
+    subgraph I386 ["Slice i386 pipeline (19 jobs cold)"]
+        I_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
+        I_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
+        I_L2["Layer 2: cli shards 0-1 + fw shards 0-3"]
+        I_L3["Layer 3: cli shards 0-1 + fw shards 2-3"]
+        I_L4["Layer 4 (cap): cli shards 0-1 + fw shards 0-3"]
+        I_L5["Layer 5: rest 0 (libs + fat exes only)"]
+        I_L0 --> I_L1 --> I_L2 --> I_L3 --> I_L4 --> I_L5
+    end
+
+    STORE[("GitHub Releases store: ci--leaf-bootstrap-*, ci--native-native, ci--cli-*, ci--fw-*, ci--rest-*")]
+
+    PLAN -. "list existing packs" .-> STORE
+    X86 -. "read hits / publish misses" .-> STORE
+    ARM -. "read hits / publish misses" .-> STORE
+    I386 -. "read hits / publish misses" .-> STORE
+
+    X_L5 --> COL
+    A_L5 --> COL
+    I_L5 --> COL
+    STORE -. "restore cached packs" .-> COL
+
+    COL["collect: restore 940 non-buildtree packs -> lipo merge per component -> packaging test -> make-deb --prebuilt -> overlap test -> 22 DEBs"]
+```
+
+| Layer | Group(s) | Units | Cold jobs / slice | Key examples |
+|---|---|---:|---:|---|
+| 0 | `leaf-bootstrap`, `native` | 2 | 2 (`x86_64`), 1 (`arm64`/`i386`) | `toolchain`, `native` (`x86_64` pipeline only) |
+| 1 | `leaf-bootstrap` | 2 | 1 | `sysroot` (`buildtree`), `core-install` |
+| 2 | `cli` (2 shards), `fw` (4 shards) | 46 + 211 | 6 | leaf CLI tools/libs and 211 public/private frameworks (`fw-AVFAudio`, `fw-Accelerate`, `fw-DiskArbitration`, ...) |
+| 3 | `cli` (2 shards), `fw` (2 active shards) | 9 + 9 | 4 | `libcxx`, `libarchive`, `file`, `fw-CloudKit`, `fw-OpenDirectory`, `fw-WebKit` |
+| 4 (cap) | `cli` (2 shards), `fw` (4 shards) | 16 + 30 | 6 | `IOKitUser`, `fw-CoreServices`, `security` cycle cluster, `gui-cluster` (Cocotron/Metal/AppKit cycle) |
+| 5 | `rest` | 1 | 1 | WebKit/Swift/Perl/Python/Ruby/xnu/darlingserver/tests and remaining directories |
+
 ## Store
 
 One GitHub release per group and slice, `ci--<group>-<slice>`, with the packs `<unit>.<slice>.<key>.tar.zst`.
@@ -106,20 +171,22 @@ Compare it with the packages of the legacy workflow by package names, file lists
 
 ## Measured
 
-Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` runners; "not measured" where it is so.
+Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` runners.
 
 | What | Wall clock |
 |---|---|
 | Legacy build (`actions.yaml`) of this tree, cold | did not finish in the 320 minutes the job is allowed; 4 h 39 min on the run it was compared with, a different tree |
-| This workflow, nothing stored, in the build image | 2 h 27 min and 2 h 32 min (two runs, 943 units and slices built, no store writes) |
+| This workflow, nothing stored, in the build image (no store writes) | 2 h 27 min and 2 h 32 min (two runs, 943 units and slices built) |
 | The same before the frameworks were units (205 entries, no image) | 2 h 08 min and 2 h 20 min |
-| This workflow, part of the packs stored (the runner image had changed, 691 of 943 built) | 2 h 11 min |
-| This workflow, everything stored (warm) | plan 45 s; the run did not complete, its collect job failed after 5 min 50 s, so a passing warm run was not measured |
-| One comment in one framework | not measured |
+| This workflow, part of the packs stored (runner image changed, 691 of 943 built, no image) | 2 h 11 min |
+| This workflow, part of the packs stored in the build image (105 of 943 built, publishing on) | 1 h 55 min 37 s (collect 15 min 04 s) |
+| This workflow, everything stored (warm, in the build image) | 20 min 01 s (image 11 s, plan 43 s, 943 of 943 store hits, all 58 build jobs skipped, collect 18 min 53 s) |
+| One comment in a leaf framework with dependents (`fw-AVFAudio`, publishing off) | 42 min 36 s (933 hits, 10 misses: `fw-AVFAudio`, `fw-AVFoundation`, `fw-QTKit`, `native`; layers 1, 3, 5 skipped; collect 13 min 07 s) |
+| One comment in a low-layer framework near the root (`fw-DiskArbitration`, publishing off) | 1 h 31 min 03 s (871 hits, 72 misses: 25 units incl. `gui-cluster`, `security`, `rest`, `native`; layers 0-4 20-24 min, `rest` 36-50 min, collect 17 min 31 s) |
 
 Of a cold run, the layers before `rest` take about 1 h 30 min of the slowest slice and `rest` (one job per slice) 22 to 52
-minutes after them; the collect job takes 9 to 12 minutes. Setting up a job in the build image takes 25 s on average;
-the apt step it replaces took 3 to 4 min on average and up to 29 min.
+minutes after them; the collect job takes 9 to 19 minutes (longer when restoring all 940 non-buildtree packs from the store). Setting up
+a job in the build image takes 25 s on average; the apt step it replaces took 3 to 4 min on average and up to 29 min.
 
 ## Build image
 
