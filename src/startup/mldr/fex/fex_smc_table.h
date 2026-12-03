@@ -102,13 +102,16 @@ static inline bool fex_smc_table_erase(struct fex_smc_table* t, uint64_t page, i
 	return false;
 }
 
-static inline void fex_smc_table_erase_range(struct fex_smc_table* t, uint64_t start, uint64_t end, uint64_t page_size)
+static inline void fex_smc_table_erase_range_cb(struct fex_smc_table* t, uint64_t start, uint64_t end,
+	uint64_t page_size, void (*on_erase)(uint64_t page, int orig_prot, void* ctx), void* ctx)
 {
 	if (t->count == 0 || end <= start || page_size == 0)
 		return;
 	if ((end - start) / page_size <= FEX_SMC_TABLE_CAP / 4u) {
 		for (uint64_t p = start; p < end; p += page_size) {
-			fex_smc_table_erase(t, p, NULL);
+			int prot = 0;
+			if (fex_smc_table_erase(t, p, &prot) && on_erase)
+				on_erase(p, prot, ctx);
 			if (p > UINT64_MAX - page_size)
 				break;
 		}
@@ -116,11 +119,20 @@ static inline void fex_smc_table_erase_range(struct fex_smc_table* t, uint64_t s
 	}
 	for (uint32_t i = 0; i < FEX_SMC_TABLE_CAP;) {
 		uint64_t p = t->slots[i].page;
-		if (p != 0 && p >= start && p < end)
+		if (p != 0 && p >= start && p < end) {
+			int prot = t->slots[i].orig_prot;
 			fex_smc_table_erase_at(t, i);
-		else
+			if (on_erase)
+				on_erase(p, prot, ctx);
+		} else {
 			i++;
+		}
 	}
+}
+
+static inline void fex_smc_table_erase_range(struct fex_smc_table* t, uint64_t start, uint64_t end, uint64_t page_size)
+{
+	fex_smc_table_erase_range_cb(t, start, end, page_size, NULL, NULL);
 }
 
 #ifdef __cplusplus

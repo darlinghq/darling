@@ -127,11 +127,11 @@ static long sys_mprotect(struct fex_i386_state* st, const uint32_t a[6])
 static long sys_mremap(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	if (guest_range_ok(a[0], a[1]))
+		fex_prepare_mremap_code_range(a[0], a[1]);
 	long r = fex_guest32_mremap(fex_guest32_default(), a[0], a[1], a[2], (int32_t)a[3], a[4]);
-	if (r >= 0) {
-		fex_invalidate_code_range(a[0], a[1]);
+	if (r >= 0)
 		fex_invalidate_code_range((uint64_t)r, a[2]);
-	}
 	return r;
 }
 
@@ -140,8 +140,13 @@ static long sys_brk(struct fex_i386_state* st, const uint32_t a[6])
 	(void)st;
 	long old_brk = a[0] ? fex_guest32_brk(fex_guest32_default(), 0) : 0;
 	long r = fex_guest32_brk(fex_guest32_default(), a[0]);
-	if (a[0] && r >= 0 && old_brk > r)
-		fex_invalidate_code_range((uint64_t)r, (uint64_t)(old_brk - r));
+	if (a[0] && r >= 0 && old_brk > r) {
+		const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+		const uint64_t new_end = ((uint64_t)r + page - 1) & ~(page - 1);
+		const uint64_t old_end = ((uint64_t)old_brk + page - 1) & ~(page - 1);
+		if (old_end > new_end)
+			fex_invalidate_code_range(new_end, old_end - new_end);
+	}
 	return r;
 }
 
@@ -567,8 +572,12 @@ static long sys_rt_sigaction(struct fex_i386_state* st, const uint32_t a[6])
 		req.flags = act.flags;
 		req.restorer = act.restorer;
 		req.mask = act.mask;
-		if (req.handler > 1 && !(req.flags & FEX_GUEST_SA_RESTORER) && !ensure_default_restorer32())
-			return -ENOMEM;
+		if (req.handler > 1 && !(req.flags & FEX_GUEST_SA_RESTORER)) {
+			if (!fex_guest_signals_has_hooks())
+				return -ENOSYS;
+			if (!ensure_default_restorer32())
+				return -ENOMEM;
+		}
 	}
 	long rc = fex_guest_rt_sigaction_struct(sig, a[1] ? &req : NULL, a[2] ? &prev : NULL);
 	if (rc == 0 && a[2]) {
@@ -724,6 +733,9 @@ static long check_guest_str(uint32_t addr)
 	char buf[256];
 	while (pos < limit) {
 		size_t chunk = (size_t)(limit - pos < sizeof(buf) ? limit - pos : sizeof(buf));
+		size_t to_page = 4096u - (size_t)(pos & 4095u);
+		if (chunk > to_page)
+			chunk = to_page;
 		if (fex_copy_from_guest(buf, (const void*)(uintptr_t)pos, chunk) != 0)
 			return -EFAULT;
 		if (memchr(buf, '\0', chunk) != NULL)

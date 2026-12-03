@@ -26,6 +26,7 @@ long fex_guest_rt_sigreturn(uint8_t* frame_restored);
 long fex_guest_rt_sigpending(uintptr_t set, long sigsetsize);
 long fex_guest_rt_sigsuspend(uint64_t wait_mask);
 void fex_guest_set_default_restorer32(uint32_t restorer);
+bool fex_guest_signals_has_hooks(void);
 void fex_guest_syscall_release_held(void);
 void fex_guest_syscall_reset(void);
 // Returns true when the syscall is done (delivering *out_req if non-null), false to restart with entry state.
@@ -33,6 +34,8 @@ bool fex_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_res
 	const struct fex_signal_request** out_req);
 // Invalidates cached JIT blocks and SMC write-protect entries for [start, start + length).
 void fex_invalidate_code_range(uint64_t start, uint64_t length);
+// Restores original page protections on SMC-tracked pages and invalidates JIT blocks before mremap.
+void fex_prepare_mremap_code_range(uint64_t start, uint64_t length);
 // Runs execve while preserving pending blocked signals across the image replacement.
 long fex_guest_execve(long path, long argv, long envp);
 
