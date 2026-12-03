@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Builds, with plain clang, the harness tests/mldr/fex_i386_run.c (it links mldr's engine, the i386 syscall dispatcher
 # and the guest allocator, but not FEX: FEXCore comes from libdarling-fexcore.so at run time) and the freestanding
-# 32-bit guest tests/mldr/fex_i386_guest.c (needs lld to link i386 on an aarch64 host).
+# 32-bit guest tests/mldr/fex_i386_guest.c (needs lld to link i386 on an aarch64 host), and the x86_64 counterparts
+# fex_x86_64_run.c and fex_x86_64_guest.c, which check that 64-bit guests still run.
 #
 #   tests/mldr/build-fex-i386-run.sh OUT_DIR
 #
 # Then, in a 4 KiB-page kernel (FEXCore refuses a 16 KiB host; a muvm guest will do), from a scratch directory:
 #   DARLING_FEXCORE_LIB=SHIM.so OUT_DIR/fex_i386_run OUT_DIR/fex_i386_guest
+#   DARLING_FEXCORE_LIB=SHIM.so OUT_DIR/fex_x86_64_run OUT_DIR/fex_x86_64_guest   (exits 5)
 # SHIM.so is the result of tests/mldr/build-fexcore-shim.py.
 set -eu
 out=${1:?usage: build-fex-i386-run.sh OUT_DIR}
@@ -30,4 +32,9 @@ done
 
 "$cc" --target=i386-linux-gnu -m32 -static -nostdlib -ffreestanding -fno-pic -fno-stack-protector -fno-builtin \
 	-O1 -fuse-ld=lld -o "$out/fex_i386_guest" "$root/tests/mldr/fex_i386_guest.c"
-echo "built $out/fex_i386_run and $out/fex_i386_guest"
+"$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$root/tests/mldr/fex_x86_64_run.c" -o "$out/obj/fex_x86_64_run.c.o"
+"$cxx" -pthread "$out/obj/fex_x86_64_run.c.o" "$out/obj/fex_syscall.c.o" "$out/obj/fex_elfcalls.c.o" "$out/obj/fex_engine.cpp.o" \
+	-ldl -o "$out/fex_x86_64_run"
+"$cc" --target=x86_64-linux-gnu -static -nostdlib -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -O1 -fuse-ld=lld \
+	-o "$out/fex_x86_64_guest" "$root/tests/mldr/fex_x86_64_guest.c"
+echo "built the i386 and x86_64 harnesses and guests in $out"
