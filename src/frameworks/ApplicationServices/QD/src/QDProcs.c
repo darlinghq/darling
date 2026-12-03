@@ -5,20 +5,16 @@
 // The bottleneck procedures of a port (32-bit only, as on macOS): the record of procedures that a port can have, the
 // calls to get and set it, SetStdCProcs, and the creation, disposal and calling of the procedure pointers that QuickDraw
 // calls UPPs (in 32-bit Intel code a UPP is the procedure's address itself). QuickDraw draws through the procedures of
-// the port that are set: rectangles (rectProc), regions (rgnProc), polygons (polyProc) and lines (lineProc); StdRect, StdRgn, StdPoly and StdLine
-// are the standard drawing, which a procedure of the application calls to draw. The other kinds of drawing (text,
-// rounded rectangles, ovals, arcs, bits, comments, text measuring and picture data) have fields in the record,
-// but this QuickDraw does not draw through them. Reference: Inside Macintosh: Imaging With QuickDraw, "Customizing
+// the port that are set, one for each kind of drawing: text, lines, rectangles, round rectangles, ovals, arcs, polygons, regions,
+// bits (CopyBits into the port), comments (PicComment), text measuring, and the input and output of picture data and the opcode
+// seen in a picture. The Std procedures (StdText, StdLine, ...) are the standard drawing, which a procedure of the application
+// calls to draw. Reference: Inside Macintosh: Imaging With QuickDraw, "Customizing
 // QuickDraw Operations", and the QuickDraw Reference (Carbon).
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
 #include <string.h>
 
-void StdRect(SInt8 verb, const Rect *r);
-void StdRgn(SInt8 verb, RgnHandle rgn);
-void StdLine(Point newPt);
-void StdPoly(GrafVerb verb, PolyHandle poly);
 
 CQDProcsPtr GetPortGrafProcs(CGrafPtr port)
 {
@@ -35,17 +31,50 @@ void SetPortGrafProcs(CGrafPtr port, CQDProcsPtr procs)
 		p->grafProcs = procs;
 }
 
-// Fills the record with the standard procedures. The fields of the kinds of drawing that this QuickDraw does not draw through
+// Fills the record with the standard procedures, every one of the fourteen kinds. The six reserved fields (newProc1 to newProc6)
 // are NULL.
+// QUIRK: Mac OS X 10.14.4 (i386) leaves newProc1 pointing at something (a code address) that is not a standard procedure of the
+// documented set; it is not reproduced. Observed black-box (tier 2), probe sp1.c; test: tests/src/qd_std_procs.c.
 void SetStdCProcs(CQDProcs *procs)
 {
 	if (!procs)
 		return;
 	memset(procs, 0, sizeof(*procs));
+	procs->textProc = StdText;
 	procs->lineProc = StdLine;
 	procs->rectProc = StdRect;
-	procs->rgnProc = StdRgn;
+	procs->rRectProc = StdRRect;
+	procs->ovalProc = StdOval;
+	procs->arcProc = StdArc;
 	procs->polyProc = StdPoly;
+	procs->rgnProc = StdRgn;
+	procs->bitsProc = StdBits;
+	procs->commentProc = StdComment;
+	procs->txMeasProc = StdTxMeas;
+	procs->getPicProc = StdGetPic;
+	procs->putPicProc = StdPutPic;
+	procs->opcodeProc = StdOpcode;
+}
+
+// The record of a classic (non-color) port has the first thirteen of these (no opcode procedure and no reserved fields).
+void SetStdProcs(QDProcs *procs)
+{
+	if (!procs)
+		return;
+	memset(procs, 0, sizeof(*procs));
+	procs->textProc = StdText;
+	procs->lineProc = StdLine;
+	procs->rectProc = StdRect;
+	procs->rRectProc = StdRRect;
+	procs->ovalProc = StdOval;
+	procs->arcProc = StdArc;
+	procs->polyProc = StdPoly;
+	procs->rgnProc = StdRgn;
+	procs->bitsProc = StdBits;
+	procs->commentProc = StdComment;
+	procs->txMeasProc = StdTxMeas;
+	procs->getPicProc = StdGetPic;
+	procs->putPicProc = StdPutPic;
 }
 
 QDBitsUPP NewQDBitsUPP(QDBitsProcPtr userRoutine) { return userRoutine; }

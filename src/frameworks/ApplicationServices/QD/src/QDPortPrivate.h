@@ -84,6 +84,9 @@ QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const 
 QD_HIDDEN void QDRecordLine(struct QDPort *p, Point from, Point to);
 QD_HIDDEN void QDRecordCopyBits(struct QDPort *s, struct QDPort *d, const Rect *src, const Rect *dst, short mode);
 QD_HIDDEN void QDRecordPenPat(struct QDPort *p, const QDPattern *pat);
+QD_HIDDEN void QDRecordShape(struct QDPort *p, int kind, int verb, const Rect *r, short a, short b, const QDPattern *pat);
+QD_HIDDEN void QDRecordComment(struct QDPort *p, short kind, short size, const void *data);
+QD_HIDDEN void QDRegionSetRows(RgnHandle rgn, int top, int rows, const int (*runs)[4]);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
 QD_HIDDEN QDPixPatHandle QDPixPatNew(void);
