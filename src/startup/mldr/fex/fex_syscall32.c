@@ -17,6 +17,7 @@
 #include <string.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/epoll.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -304,6 +305,222 @@ static long sys_futex(struct fex_i386_state* st, const uint32_t a[6])
 	return is_wait
 		? fex_guest_host_syscall(SYS_futex, a[0], a[1], a[2], a3, a[4], a[5])
 		: fex_host_syscall(SYS_futex, a[0], a[1], a[2], a3, a[4], a[5]);
+}
+
+static long sys_epoll_create(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return (int32_t)a[0] <= 0 ? -EINVAL : fex_host_syscall(SYS_epoll_create1, 0, 0, 0, 0, 0, 0);
+}
+
+static long sys_epoll_create1(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_host_syscall(SYS_epoll_create1, (int32_t)a[0], 0, 0, 0, 0, 0);
+}
+
+static long sys_epoll_ctl(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct epoll_event hev;
+	const int has_ev = (int32_t)a[1] != EPOLL_CTL_DEL;
+	if (has_ev) {
+		struct i386_epoll_event gev;
+		long rc = copy_in(&gev, a[3], sizeof(gev));
+		if (rc != 0)
+			return rc;
+		fex_epoll_event_i386_to_host(&gev, &hev);
+	}
+	return fex_host_syscall(SYS_epoll_ctl, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], has_ev ? HPTR(&hev) : 0, 0, 0);
+}
+
+static long sys_epoll_wait(struct fex_i386_state* st, const uint32_t a[6])
+{
+	const int masked = st->eax == 319;
+	const int32_t maxevents = (int32_t)a[2];
+	if (maxevents <= 0 || (uint64_t)(uint32_t)maxevents > INT32_MAX / sizeof(struct epoll_event))
+		return -EINVAL;
+	const uint64_t out_bytes = (uint64_t)(uint32_t)maxevents * sizeof(struct i386_epoll_event);
+	if (out_bytes > FEX_GUEST32_TOP || (uint64_t)a[1] + out_bytes > FEX_GUEST32_TOP)
+		return -EFAULT;
+	uint64_t wait = 0, host_mask = 0;
+	if (masked && a[4]) {
+		if ((int32_t)a[5] != (int32_t)sizeof(uint64_t))
+			return -EINVAL;
+		long rc = copy_in(&wait, a[4], sizeof(wait));
+		if (rc != 0)
+			return rc;
+	}
+	struct epoll_event stack_hev[64];
+	struct epoll_event* hev = maxevents <= 64 ? stack_hev : malloc((size_t)maxevents * sizeof(*hev));
+	if (!hev)
+		return -ENOMEM;
+	long r;
+	if (masked && a[4]) {
+		struct timespec start, end;
+		clock_gettime(CLOCK_MONOTONIC, &start);
+		r = fex_guest_masked_wait(SYS_epoll_pwait,
+			(long[6]){ (int32_t)a[0], HPTR(hev), maxevents, (int32_t)a[3], HPTR(&host_mask), 8 }, wait, &host_mask);
+		clock_gettime(CLOCK_MONOTONIC, &end);
+		if (r == -EINTR && (int32_t)a[3] >= 0) {
+			long long elapsed_ns = (end.tv_sec - start.tv_sec) * 1000000000LL + (end.tv_nsec - start.tv_nsec);
+			long long left_ns = (long long)(int32_t)a[3] * 1000000LL - elapsed_ns;
+			fex_guest_set_wait_timeout_left(left_ns > 0 ? (long)(left_ns / 1000000LL) : 0);
+		}
+	} else {
+		r = fex_guest_host_syscall(SYS_epoll_pwait, (int32_t)a[0], HPTR(hev), maxevents, (int32_t)a[3], 0, 8);
+	}
+	if (r > 0) {
+		struct i386_epoll_event stack_gev[64];
+		struct i386_epoll_event* gev = r <= 64 ? stack_gev : malloc((size_t)r * sizeof(*gev));
+		if (!gev) {
+			r = -ENOMEM;
+		} else {
+			for (long i = 0; i < r; i++)
+				fex_epoll_event_host_to_i386(&hev[i], &gev[i]);
+			long rc = copy_out(a[1], gev, (size_t)r * sizeof(*gev));
+			if (gev != stack_gev)
+				free(gev);
+			if (rc != 0)
+				r = rc;
+		}
+	}
+	if (hev != stack_hev)
+		free(hev);
+	return r;
+}
+
+static long sys_poll(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (a[1] > (1U << 20))
+		return -EINVAL;
+	if (a[1] && !guest_range_ok(a[0], a[1] * 8u))
+		return -EFAULT;
+	struct timespec hts;
+	const int32_t ms = (int32_t)a[2];
+	if (ms >= 0) {
+		hts.tv_sec = ms / 1000;
+		hts.tv_nsec = (long)(ms % 1000) * 1000000L;
+	}
+	return fex_guest_host_syscall(SYS_ppoll, a[0], a[1], ms >= 0 ? HPTR(&hts) : 0, 0, 0, 0);
+}
+
+static long sys_ppoll(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (a[1] > (1U << 20))
+		return -EINVAL;
+	if (a[1] && !guest_range_ok(a[0], a[1] * 8u))
+		return -EFAULT;
+	struct i386_timespec gts;
+	struct timespec hts;
+	if (a[2]) {
+		long rc = copy_in(&gts, a[2], sizeof(gts));
+		if (rc != 0)
+			return rc;
+		fex_timespec_i386_to_host(&gts, &hts);
+	}
+	if (a[3]) {
+		if ((int32_t)a[4] != (int32_t)sizeof(uint64_t))
+			return -EINVAL;
+		uint64_t wait, host_mask;
+		long rc = copy_in(&wait, a[3], sizeof(wait));
+		if (rc != 0)
+			return rc;
+		return fex_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
+			wait, &host_mask);
+	}
+	return fex_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+}
+
+static long sys_select(struct fex_i386_state* st, const uint32_t a[6])
+{
+	const int is_pselect = st->eax == 308;
+	const int32_t nfds = (int32_t)a[0];
+	if (nfds < 0 || nfds > (1 << 20))
+		return -EINVAL;
+	const size_t guest_bytes = ((size_t)nfds + 31u) / 32u * sizeof(uint32_t);
+	const size_t host_ulongs = ((size_t)nfds + 63u) / 64u;
+	unsigned long stack_sets[3 * 16];
+	unsigned long* sets = host_ulongs <= 16 ? stack_sets : calloc(3 * host_ulongs, sizeof(unsigned long));
+	if (!sets)
+		return -ENOMEM;
+	if (host_ulongs <= 16)
+		memset(sets, 0, 3 * host_ulongs * sizeof(unsigned long));
+	long r = 0, hptr[3] = { 0, 0, 0 };
+	for (int i = 0; i < 3; i++) {
+		if (!a[1 + i] || !guest_bytes)
+			continue;
+		if ((r = copy_in(sets + (size_t)i * host_ulongs, a[1 + i], guest_bytes)) != 0)
+			goto out;
+		hptr[i] = HPTR(sets + (size_t)i * host_ulongs);
+	}
+	struct timespec hts;
+	if (a[4]) {
+		if (!is_pselect) {
+			struct i386_timeval gtv;
+			if ((r = copy_in(&gtv, a[4], sizeof(gtv))) != 0)
+				goto out;
+			if (gtv.tv_sec < 0 || gtv.tv_usec < 0) {
+				r = -EINVAL;
+				goto out;
+			}
+			hts.tv_sec = (time_t)gtv.tv_sec + gtv.tv_usec / 1000000;
+			hts.tv_nsec = (long)(gtv.tv_usec % 1000000) * 1000L;
+		} else {
+			struct i386_timespec gts;
+			if ((r = copy_in(&gts, a[4], sizeof(gts))) != 0)
+				goto out;
+			fex_timespec_i386_to_host(&gts, &hts);
+		}
+	}
+	uint64_t wait = 0, host_mask = 0;
+	int masked = 0;
+	if (is_pselect && a[5]) {
+		uint32_t pack[2];
+		if ((r = copy_in(pack, a[5], sizeof(pack))) != 0)
+			goto out;
+		if (pack[0]) {
+			if (pack[1] != sizeof(uint64_t)) {
+				r = -EINVAL;
+				goto out;
+			}
+			if ((r = copy_in(&wait, pack[0], sizeof(wait))) != 0)
+				goto out;
+			masked = 1;
+		}
+	}
+	if (masked) {
+		uint64_t host_data[2] = { (uint64_t)(uintptr_t)&host_mask, 8 };
+		r = fex_guest_masked_wait(SYS_pselect6,
+			(long[6]){ nfds, hptr[0], hptr[1], hptr[2], a[4] ? HPTR(&hts) : 0, HPTR(host_data) }, wait, &host_mask);
+	} else {
+		r = fex_guest_host_syscall(SYS_pselect6, nfds, hptr[0], hptr[1], hptr[2], a[4] ? HPTR(&hts) : 0, 0);
+	}
+	if (r >= 0 && guest_bytes) {
+		for (int i = 0; i < 3; i++) {
+			long rc = a[1 + i] ? copy_out(a[1 + i], sets + (size_t)i * host_ulongs, guest_bytes) : 0;
+			if (rc != 0) {
+				r = rc;
+				goto out;
+			}
+		}
+	}
+	if (!is_pselect && a[4] && (r >= 0 || r == -EINTR)) {
+		struct timeval htv = { .tv_sec = hts.tv_sec, .tv_usec = (hts.tv_nsec + 999) / 1000 };
+		if (htv.tv_usec >= 1000000) {
+			htv.tv_sec++;
+			htv.tv_usec -= 1000000;
+		}
+		struct i386_timeval gtv;
+		if (fex_timeval_host_to_i386(&htv, &gtv) == 0)
+			(void)copy_out(a[4], &gtv, sizeof(gtv));
+	}
+out:
+	if (sets != stack_sets)
+		free(sets);
+	return r;
 }
 
 static long sys_dup2(struct fex_i386_state* st, const uint32_t a[6])
@@ -1118,10 +1335,12 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
 	CUSTOM(85, "readlink", sys_readlink),
 	CUSTOM(140, "_llseek", sys_llseek),
+	CUSTOM(142, "_newselect", sys_select),
 	CUSTOM(145, "readv", sys_readv),
 	CUSTOM(146, "writev", sys_writev),
 	DIRECT(158, "sched_yield", SYS_sched_yield),
 	CUSTOM(162, "nanosleep", sys_nanosleep),
+	CUSTOM(168, "poll", sys_poll),
 	CUSTOM(180, "pread64", sys_pread64),
 	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
@@ -1138,12 +1357,19 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT(224, "gettid", SYS_gettid),
 	CUSTOM(240, "futex", sys_futex),
 	DIRECT(252, "exit_group", SYS_exit_group),
+	CUSTOM(254, "epoll_create", sys_epoll_create),
+	CUSTOM(255, "epoll_ctl", sys_epoll_ctl),
+	CUSTOM(256, "epoll_wait", sys_epoll_wait),
 	CUSTOM(265, "clock_gettime", sys_clock_gettime),
 	CUSTOM(266, "clock_getres", sys_clock_getres),
 	CUSTOM(267, "clock_nanosleep", sys_clock_nanosleep),
 	CUSTOM(295, "openat", sys_openat),
 	CUSTOM(300, "fstatat64", sys_fstatat64),
+	CUSTOM(308, "pselect6", sys_select),
+	CUSTOM(309, "ppoll", sys_ppoll),
 	CUSTOM(318, "getcpu", sys_getcpu),
+	CUSTOM(319, "epoll_pwait", sys_epoll_wait),
+	CUSTOM(329, "epoll_create1", sys_epoll_create1),
 	DIRECT(330, "dup3", SYS_dup3),
 	CUSTOM(331, "pipe2", sys_pipe2),
 	CUSTOM(333, "preadv", sys_preadv),
@@ -1193,13 +1419,9 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	UNSUPPORTED(123, "modify_ldt"),
 	UNSUPPORTED(131, "quotactl"),
 	UNSUPPORTED(141, "getdents"),
-	UNSUPPORTED(142, "_newselect"),
-	UNSUPPORTED(168, "poll"),
 	UNSUPPORTED(187, "sendfile"),
 	UNSUPPORTED(190, "vfork"),
 	UNSUPPORTED(191, "ugetrlimit"),
-	UNSUPPORTED(308, "pselect6"),
-	UNSUPPORTED(309, "ppoll"),
 	UNSUPPORTED(383, "statx"),
 };
 
@@ -1258,6 +1480,9 @@ long fex_linux_syscall32_dispatch(struct fex_i386_state* state)
 		long ret = dispatch_syscall32(state);
 		if (fex_guest_syscall_finish(ret, state->unwind_thread, state->frame_restored, &state->signal_request))
 			return ret;
+		long timeout_left = fex_guest_take_wait_timeout_left();
+		if (timeout_left >= 0)
+			entry.esi = (uint32_t)timeout_left;
 		*state = entry;
 	}
 }

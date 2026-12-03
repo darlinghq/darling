@@ -221,6 +221,18 @@ static void test_rusage(void)
 		guest.ru_nvcsw == 33 && guest.ru_nivcsw == 44 && guest.ru_ixrss == 0, "i386 rusage counters");
 }
 
+static void test_epoll(void)
+{
+	struct i386_epoll_event gev = { .events = EPOLLIN | EPOLLET, .data = 0x1122334455667788ULL };
+	struct epoll_event hev;
+	fex_epoll_event_i386_to_host(&gev, &hev);
+	check(hev.events == (EPOLLIN | EPOLLET) && hev.data.u64 == 0x1122334455667788ULL,
+		"packed 12-byte i386 epoll_event widens to host epoll_event");
+	struct i386_epoll_event back = { 0 };
+	fex_epoll_event_host_to_i386(&hev, &back);
+	check(back.events == gev.events && back.data == gev.data, "host epoll_event packs back to 12-byte i386 layout");
+}
+
 int main(void)
 {
 	test_stat();
@@ -228,6 +240,7 @@ int main(void)
 	test_iovec();
 	test_cmsg();
 	test_rusage();
+	test_epoll();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

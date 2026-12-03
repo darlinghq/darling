@@ -54,6 +54,19 @@ void fex_rusage_host_to_i386(const struct rusage* host, struct i386_rusage* gues
 	guest->ru_nivcsw = (int32_t)host->ru_nivcsw;
 }
 
+void fex_epoll_event_i386_to_host(const struct i386_epoll_event* guest, struct epoll_event* host)
+{
+	memset(host, 0, sizeof(*host));
+	host->events = guest->events;
+	host->data.u64 = guest->data;
+}
+
+void fex_epoll_event_host_to_i386(const struct epoll_event* host, struct i386_epoll_event* guest)
+{
+	guest->events = host->events;
+	guest->data = host->data.u64;
+}
+
 static int fits_i32(int64_t v)
 {
 	return v >= INT32_MIN && v <= INT32_MAX;
