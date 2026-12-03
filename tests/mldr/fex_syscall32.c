@@ -97,7 +97,7 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	10, 12, 33, 38, 39, 40, 85, 195, 196, 197, 300,
 	13, 78, 162, 265, 266, 267,
-	41, 42, 63, 145, 146, 330, 331,
+	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 308, 309, 319, 329, 330, 331,
 	45, 91, 125, 163, 192,
 	54, 102, 122,
 	55, 221,
@@ -1271,6 +1271,94 @@ static void test_futex_and_dir(void)
 	check(SYS(240, guest(fword), 512 | 1, 1, 0, 0, 0) == -ENOSYS, "futex rejects unsupported flag bits");
 }
 
+static void test_mux(void)
+{
+	int p[2];
+	pipe(p);
+	check(SYS(254, 0, 0, 0, 0, 0, 0) == -EINVAL, "epoll_create(0) returns EINVAL");
+	long ep = SYS(329, 02000000 /* EPOLL_CLOEXEC */, 0, 0, 0, 0, 0);
+	check(ep >= 0 && (fcntl((int)ep, F_GETFD) & FD_CLOEXEC), "epoll_create1 sets FD_CLOEXEC");
+	uint8_t* ev = gbuf(24);
+	uint32_t ev_in = 1; // EPOLLIN
+	uint64_t tag = 0xfeedfacecafebabeULL;
+	memcpy(ev, &ev_in, 4);
+	memcpy(ev + 4, &tag, 8);
+	check(SYS(255, ep, 1 /* EPOLL_CTL_ADD */, p[0], guest(ev), 0, 0) == 0, "epoll_ctl ADD");
+	check(SYS(256, ep, guest(ev + 12), 1, 0, 0, 0) == 0, "epoll_wait nonblocking empty returns 0");
+	write(p[1], "x", 1);
+	check(SYS(256, ep, guest(ev + 12), 1, 50, 0, 0) == 1 && field(ev + 12, 0, 4) == 1 &&
+		field(ev + 12, 4, 8) == tag, "epoll_wait returns 12-byte packed event with 64-bit data");
+	uint64_t* mask = (uint64_t*)gbuf(8);
+	*mask = 0;
+	check(SYS(319, ep, guest(ev + 12), 1, 0, guest(mask), 4) == -EINVAL, "epoll_pwait rejects bad sigsetsize");
+	check(SYS(319, ep, guest(ev + 12), 1, 10, guest(mask), 8) == 1 && field(ev + 12, 4, 8) == tag, "epoll_pwait returns event");
+	check(SYS(256, ep, 0xfffffff8u, 1, 0, 0, 0) == -EFAULT, "epoll_wait rejects buffer crossing 4 GiB");
+	char ch;
+	read(p[0], &ch, 1);
+	check(SYS(255, ep, 2 /* EPOLL_CTL_DEL */, p[0], 0, 0, 0) == 0, "epoll_ctl DEL accepts NULL event");
+	close((int)ep);
+
+	uint8_t* pfd = gbuf(8);
+	int32_t fd0 = p[0];
+	int16_t pev = 1; // POLLIN
+	memcpy(pfd, &fd0, 4);
+	memcpy(pfd + 4, &pev, 2);
+	write(p[1], "y", 1);
+	check(SYS(168, guest(pfd), 1, 50, 0, 0, 0) == 1 && (field(pfd, 6, 2) & 1) == 1, "poll reports POLLIN");
+	int32_t* pts = (int32_t*)gbuf(8);
+	pts[0] = 0;
+	pts[1] = 10 * 1000 * 1000;
+	read(p[0], &ch, 1);
+	check(SYS(309, guest(pfd), 1, guest(pts), guest(mask), 8, 0) == 0, "ppoll times out cleanly with guest mask");
+	check(SYS(168, 0xfffffffcu, 1, 0, 0, 0, 0) == -EFAULT, "poll rejects pollfd crossing 4 GiB");
+
+	write(p[1], "z", 1);
+	if (p[0] < 32) {
+		uint32_t* fds4 = (uint32_t*)gbuf(8);
+		fds4[0] = 1u << p[0];
+		fds4[1] = 0xa5a5a5a5u;
+		int32_t* tv = (int32_t*)gbuf(8);
+		tv[0] = 1;
+		tv[1] = 0;
+		check(SYS(142, p[0] + 1, guest(fds4), 0, 0, guest(tv), 0) == 1 && (fds4[0] & (1u << p[0])) != 0 &&
+			fds4[1] == 0xa5a5a5a5u, "_newselect copies only 4-byte fd_set words without overrunning neighbour");
+	}
+	uint32_t* pack = (uint32_t*)gbuf(8);
+	pack[0] = guest(mask);
+	pack[1] = 8;
+	pts[0] = 0;
+	pts[1] = 0;
+	check(SYS(308, 0, 0, 0, 0, guest(pts), guest(pack)) == 0, "pselect6 with sigmask pack");
+	long ro_ts = fex_guest32_mmap(fex_guest32_default(), 0, (uint32_t)sysconf(_SC_PAGESIZE), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	((int32_t*)(uintptr_t)ro_ts)[1] = 1;
+	mprotect((void*)(uintptr_t)ro_ts, (size_t)sysconf(_SC_PAGESIZE), PROT_READ);
+	check(SYS(309, 0, 0, (uint32_t)ro_ts, 0, 0, 0) == 0 && SYS(308, 0, 0, 0, 0, (uint32_t)ro_ts, 0) == 0 &&
+		((const int32_t*)(uintptr_t)ro_ts)[1] == 1, "ppoll and pselect6 leave read-only const timespec untouched");
+	fex_guest32_munmap(fex_guest32_default(), (uint32_t)ro_ts, (uint32_t)sysconf(_SC_PAGESIZE));
+	check(SYS(142, (uint32_t)-1, 0, 0, 0, 0, 0) == -EINVAL, "_newselect rejects negative nfds");
+
+	pid_t pid = fork();
+	if (pid == 0) {
+		fex_signals_set_hooks(fake_preempt, fake_deliver, fake_sigreturn);
+		uint32_t act[5] = { 0x08048000u, 0, 0, 0, 0 };
+		uint64_t usr2 = 1ULL << (SIGUSR2 - 1), zero = 0;
+		memcpy(ev, act, 20);
+		int ok = SYS(174, SIGUSR2, guest(ev), 0, 8, 0, 0) == 0 &&
+			SYS(175, 0, guest(memcpy(mask, &usr2, 8)), 0, 8, 0, 0) == 0 &&
+			SYS(270, (uint32_t)getpid(), (uint32_t)gettid(), SIGUSR2, 0, 0, 0) == 0;
+		long e2 = SYS(329, 0, 0, 0, 0, 0, 0);
+		memcpy(mask, &zero, 8);
+		struct fex_i386_state st = { .eax = 319, .ebx = (uint32_t)e2, .ecx = guest(ev), .edx = 1, .esi = 500, .edi = guest(mask), .ebp = 8 };
+		ok &= fex_linux_syscall32_dispatch(&st) == -EINTR && st.signal_request && st.signal_request->sig == SIGUSR2;
+		_exit(ok ? 0 : 1);
+	}
+	int status = 0;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "epoll_pwait unblocks wait mask and delivers pending guest signal");
+	close(p[0]);
+	close(p[1]);
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -1304,6 +1392,7 @@ int main(void)
 	test_sigmask();
 	test_process();
 	test_futex_and_dir();
+	test_mux();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

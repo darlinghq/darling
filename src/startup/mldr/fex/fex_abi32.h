@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/epoll.h>
 #include <sys/resource.h>
 #include <sys/uio.h>
 #include <time.h>
@@ -106,11 +107,20 @@ struct i386_cmsghdr {
 };
 _Static_assert(sizeof(struct i386_msghdr) == 28 && sizeof(struct i386_cmsghdr) == 12, "i386 msghdr and cmsghdr sizes");
 
+struct __attribute__((packed)) i386_epoll_event {
+	uint32_t events;
+	uint64_t data;
+};
+_Static_assert(sizeof(struct i386_epoll_event) == 12 && offsetof(struct i386_epoll_event, data) == 4,
+	"i386 epoll_event is 12 bytes");
+
 #define FEX_I386_IOV_MAX 1024
 
 // The kernel truncates the times of stat64 to 32 bits; so does this.
 void fex_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_stat64* guest);
 void fex_rusage_host_to_i386(const struct rusage* host, struct i386_rusage* guest);
+void fex_epoll_event_i386_to_host(const struct i386_epoll_event* guest, struct epoll_event* host);
+void fex_epoll_event_host_to_i386(const struct epoll_event* host, struct i386_epoll_event* guest);
 
 // Times are signed 32-bit seconds on the guest: a value outside that range is -EOVERFLOW, as on a 32-bit kernel.
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host);
