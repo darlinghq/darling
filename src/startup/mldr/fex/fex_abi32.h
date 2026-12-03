@@ -57,9 +57,15 @@ struct __attribute__((packed)) i386_sigaction {
 	uint32_t restorer;
 	uint64_t mask;
 };
+struct i386_stack_t {
+	uint32_t ss_sp;
+	int32_t ss_flags;
+	uint32_t ss_size;
+};
 _Static_assert(sizeof(struct i386_timespec) == 8 && sizeof(struct i386_timeval) == 8 && sizeof(struct i386_iovec) == 8,
 	"i386 time and iovec structures are 8 bytes");
 _Static_assert(sizeof(struct i386_sigaction) == 20, "i386 kernel sigaction is 20 bytes");
+_Static_assert(sizeof(struct i386_stack_t) == 12, "i386 stack_t is 12 bytes");
 
 // The guest's struct msghdr (sendmsg, recvmsg): all fields 32 bits.
 struct i386_msghdr {
