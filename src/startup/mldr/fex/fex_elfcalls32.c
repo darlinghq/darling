@@ -293,6 +293,25 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 	case EC_INDEX(dserver_socket_address):
 		ret = socket_address(index);
 		break;
+	case EC_INDEX(native_fork): {
+		if (!g_host.native_fork) {
+			ret = unsupported(index, "the host has none");
+			break;
+		}
+		fex_guest32_fork_lock();
+		fex_elfcalls_fork_lock();
+		int fork_ret = g_host.native_fork();
+		bool is_child = (fork_ret == 0);
+		if (is_child)
+			fex_signals_after_fork_child();
+		fex_elfcalls_fork_unlock(is_child);
+		fex_guest32_fork_unlock(is_child);
+		ret = fork_ret;
+		break;
+	}
+	case EC_INDEX(postfork_child):
+		ret = CALL_VOID(postfork_child);
+		break;
 	default:
 		ret = unsupported(index, NOT_YET);
 		break;

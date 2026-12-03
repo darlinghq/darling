@@ -207,6 +207,8 @@ long fex_elfcalls_dispatch(uint32_t index, struct fex_x86_64_state* state);
 bool fex_elfcalls_has_pending_terminate(void);
 int fex_elfcalls_flush_deferred_terminate(void);
 void fex_elfcalls_set_fork_hooks(fex_fork_lock_fn_t lock_hook, fex_fork_unlock_fn_t unlock_hook);
+void fex_elfcalls_fork_lock(void);
+void fex_elfcalls_fork_unlock(bool is_child);
 
 void* fex_dlsym_wrap_if_func(void* host_sym, const char* symbol_name);
 long fex_dlsym_dispatch(uint32_t slot, struct fex_x86_64_state* state);

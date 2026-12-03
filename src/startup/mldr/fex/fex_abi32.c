@@ -31,6 +31,29 @@ void fex_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_sta
 	guest->st_ctime_nsec = (uint32_t)host->st_ctime_nsec;
 }
 
+void fex_rusage_host_to_i386(const struct rusage* host, struct i386_rusage* guest)
+{
+	memset(guest, 0, sizeof(*guest));
+	guest->ru_utime.tv_sec = (int32_t)host->ru_utime.tv_sec;
+	guest->ru_utime.tv_usec = (int32_t)host->ru_utime.tv_usec;
+	guest->ru_stime.tv_sec = (int32_t)host->ru_stime.tv_sec;
+	guest->ru_stime.tv_usec = (int32_t)host->ru_stime.tv_usec;
+	guest->ru_maxrss = (int32_t)host->ru_maxrss;
+	guest->ru_ixrss = (int32_t)host->ru_ixrss;
+	guest->ru_idrss = (int32_t)host->ru_idrss;
+	guest->ru_isrss = (int32_t)host->ru_isrss;
+	guest->ru_minflt = (int32_t)host->ru_minflt;
+	guest->ru_majflt = (int32_t)host->ru_majflt;
+	guest->ru_nswap = (int32_t)host->ru_nswap;
+	guest->ru_inblock = (int32_t)host->ru_inblock;
+	guest->ru_oublock = (int32_t)host->ru_oublock;
+	guest->ru_msgsnd = (int32_t)host->ru_msgsnd;
+	guest->ru_msgrcv = (int32_t)host->ru_msgrcv;
+	guest->ru_nsignals = (int32_t)host->ru_nsignals;
+	guest->ru_nvcsw = (int32_t)host->ru_nvcsw;
+	guest->ru_nivcsw = (int32_t)host->ru_nivcsw;
+}
+
 static int fits_i32(int64_t v)
 {
 	return v >= INT32_MIN && v <= INT32_MAX;

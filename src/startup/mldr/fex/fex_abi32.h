@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/resource.h>
 #include <sys/uio.h>
 #include <time.h>
 #include "fex_host_abi.h"
@@ -62,10 +63,29 @@ struct i386_stack_t {
 	int32_t ss_flags;
 	uint32_t ss_size;
 };
+struct i386_rusage {
+	struct i386_timeval ru_utime;
+	struct i386_timeval ru_stime;
+	int32_t ru_maxrss;
+	int32_t ru_ixrss;
+	int32_t ru_idrss;
+	int32_t ru_isrss;
+	int32_t ru_minflt;
+	int32_t ru_majflt;
+	int32_t ru_nswap;
+	int32_t ru_inblock;
+	int32_t ru_oublock;
+	int32_t ru_msgsnd;
+	int32_t ru_msgrcv;
+	int32_t ru_nsignals;
+	int32_t ru_nvcsw;
+	int32_t ru_nivcsw;
+};
 _Static_assert(sizeof(struct i386_timespec) == 8 && sizeof(struct i386_timeval) == 8 && sizeof(struct i386_iovec) == 8,
 	"i386 time and iovec structures are 8 bytes");
 _Static_assert(sizeof(struct i386_sigaction) == 20, "i386 kernel sigaction is 20 bytes");
 _Static_assert(sizeof(struct i386_stack_t) == 12, "i386 stack_t is 12 bytes");
+_Static_assert(sizeof(struct i386_rusage) == 72, "i386 rusage is 72 bytes");
 
 // The guest's struct msghdr (sendmsg, recvmsg): all fields 32 bits.
 struct i386_msghdr {
@@ -90,6 +110,7 @@ _Static_assert(sizeof(struct i386_msghdr) == 28 && sizeof(struct i386_cmsghdr) =
 
 // The kernel truncates the times of stat64 to 32 bits; so does this.
 void fex_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_stat64* guest);
+void fex_rusage_host_to_i386(const struct rusage* host, struct i386_rusage* guest);
 
 // Times are signed 32-bit seconds on the guest: a value outside that range is -EOVERFLOW, as on a 32-bit kernel.
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host);

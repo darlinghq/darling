@@ -12,6 +12,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -652,6 +653,157 @@ static long sys_tgkill(struct fex_i386_state* st, const uint32_t a[6])
 	return fex_host_syscall(SYS_tgkill, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
 }
 
+static long sys_fork(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	(void)a;
+	fex_guest32_fork_lock();
+	fex_elfcalls_fork_lock();
+	pid_t pid = fork();
+	int saved = errno;
+	bool is_child = (pid == 0);
+	if (is_child)
+		fex_signals_after_fork_child();
+	fex_elfcalls_fork_unlock(is_child);
+	fex_guest32_fork_unlock(is_child);
+	return pid < 0 ? -saved : pid;
+}
+
+static long wait_call(int32_t pid, uint32_t status_ptr, int32_t options, uint32_t rusage_ptr)
+{
+	if ((status_ptr && !guest_range_ok(status_ptr, sizeof(int32_t))) ||
+	    (rusage_ptr && !guest_range_ok(rusage_ptr, sizeof(struct i386_rusage))))
+		return -EFAULT;
+	int wstatus = 0;
+	struct rusage hru;
+	memset(&hru, 0, sizeof(hru));
+	long r = fex_guest_host_syscall(SYS_wait4, pid, status_ptr ? HPTR(&wstatus) : 0, options,
+		rusage_ptr ? HPTR(&hru) : 0, 0, 0);
+	if (r <= 0)
+		return r;
+	if (status_ptr) {
+		int32_t gstatus = wstatus;
+		long rc = copy_out(status_ptr, &gstatus, sizeof(gstatus));
+		if (rc != 0)
+			return rc;
+	}
+	if (rusage_ptr) {
+		struct i386_rusage gru;
+		fex_rusage_host_to_i386(&hru, &gru);
+		long rc = copy_out(rusage_ptr, &gru, sizeof(gru));
+		if (rc != 0)
+			return rc;
+	}
+	return r;
+}
+
+static long sys_waitpid(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return wait_call((int32_t)a[0], a[1], (int32_t)a[2], 0);
+}
+
+static long sys_wait4(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return wait_call((int32_t)a[0], a[1], (int32_t)a[2], a[3]);
+}
+
+#define FEX_EXECVE_MAX_ARGS   4096u
+#define FEX_EXECVE_MAX_STRLEN (128u * 1024u)
+
+// Verifies a guest C string is readable and NUL-terminated below 4 GiB so the kernel cannot read into host memory.
+static long check_guest_str(uint32_t addr)
+{
+	if (!addr)
+		return -EFAULT;
+	uint64_t pos = addr;
+	uint64_t limit = pos + FEX_EXECVE_MAX_STRLEN;
+	if (limit > FEX_GUEST32_TOP)
+		limit = FEX_GUEST32_TOP;
+	char buf[256];
+	while (pos < limit) {
+		size_t chunk = (size_t)(limit - pos < sizeof(buf) ? limit - pos : sizeof(buf));
+		if (fex_copy_from_guest(buf, (const void*)(uintptr_t)pos, chunk) != 0)
+			return -EFAULT;
+		if (memchr(buf, '\0', chunk) != NULL)
+			return 0;
+		pos += chunk;
+	}
+	return limit == FEX_GUEST32_TOP ? -EFAULT : -E2BIG;
+}
+
+// Converts a NULL-terminated array of 32-bit guest string pointers into a host const char*[] array.
+static long copy_guest_strv(uint32_t arr, const char*** out)
+{
+	*out = NULL;
+	if (!arr)
+		return 0;
+	size_t cap = 16, n = 0;
+	const char** vec = malloc(cap * sizeof(*vec));
+	if (!vec)
+		return -ENOMEM;
+	uint64_t pos = arr;
+	for (;;) {
+		if (pos + sizeof(uint32_t) > FEX_GUEST32_TOP) {
+			free(vec);
+			return -EFAULT;
+		}
+		uint32_t p = 0;
+		if (fex_copy_from_guest(&p, (const void*)(uintptr_t)pos, sizeof(p)) != 0) {
+			free(vec);
+			return -EFAULT;
+		}
+		if (n + 1 >= cap) {
+			cap *= 2;
+			const char** grown = realloc(vec, cap * sizeof(*vec));
+			if (!grown) {
+				free(vec);
+				return -ENOMEM;
+			}
+			vec = grown;
+		}
+		if (p == 0) {
+			vec[n] = NULL;
+			*out = vec;
+			return 0;
+		}
+		if (n >= FEX_EXECVE_MAX_ARGS) {
+			free(vec);
+			return -E2BIG;
+		}
+		long rc = check_guest_str(p);
+		if (rc != 0) {
+			free(vec);
+			return rc;
+		}
+		vec[n++] = (const char*)(uintptr_t)p;
+		pos += sizeof(uint32_t);
+	}
+}
+
+static long sys_execve(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	if (rc != 0)
+		return rc;
+	const char** argv = NULL;
+	const char** envp = NULL;
+	rc = copy_guest_strv(a[1], &argv);
+	if (rc != 0)
+		return rc;
+	rc = copy_guest_strv(a[2], &envp);
+	if (rc != 0) {
+		free(argv);
+		return rc;
+	}
+	long r = fex_guest_execve((long)(uintptr_t)GPTR(a[0]), HPTR(argv), HPTR(envp));
+	free(argv);
+	free(envp);
+	return r;
+}
+
 // sendmsg and recvmsg: the msghdr, the iovec array and the control messages are converted to the host's layouts.
 // The guest's control data is limited to 4 KiB (the kernel's optmem_max is 20 KiB).
 #define SOCKET_CONTROL_MAX 4096
@@ -888,7 +1040,11 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(221, "fcntl64", sys_fcntl),
 	CUSTOM(243, "set_thread_area", sys_set_thread_area),
 	CUSTOM(244, "get_thread_area", sys_get_thread_area),
+	CUSTOM(2, "fork", sys_fork),
+	CUSTOM(7, "waitpid", sys_waitpid),
+	CUSTOM(11, "execve", sys_execve),
 	CUSTOM(37, "kill", sys_kill),
+	CUSTOM(114, "wait4", sys_wait4),
 	CUSTOM(173, "rt_sigreturn", sys_rt_sigreturn),
 	CUSTOM(174, "rt_sigaction", sys_rt_sigaction),
 	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
@@ -897,12 +1053,8 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(186, "sigaltstack", sys_sigaltstack),
 	CUSTOM(270, "tgkill", sys_tgkill),
 
-	UNSUPPORTED(2, "fork"),
-	UNSUPPORTED(7, "waitpid"),
-	UNSUPPORTED(11, "execve"),
 	UNSUPPORTED(82, "select"),
 	UNSUPPORTED(90, "mmap"),
-	UNSUPPORTED(114, "wait4"),
 	UNSUPPORTED(123, "modify_ldt"),
 	UNSUPPORTED(119, "sigreturn"),
 	UNSUPPORTED(120, "clone"),

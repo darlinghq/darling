@@ -199,12 +199,35 @@ static void test_cmsg(void)
 	close(pipefd2[1]);
 }
 
+static void test_rusage(void)
+{
+	struct rusage host;
+	memset(&host, 0, sizeof(host));
+	host.ru_utime.tv_sec = 12;
+	host.ru_utime.tv_usec = 345;
+	host.ru_stime.tv_sec = 67;
+	host.ru_stime.tv_usec = 890;
+	host.ru_maxrss = 4096;
+	host.ru_minflt = 111;
+	host.ru_majflt = 2;
+	host.ru_nvcsw = 33;
+	host.ru_nivcsw = 44;
+	struct i386_rusage guest;
+	memset(&guest, 0x55, sizeof(guest));
+	fex_rusage_host_to_i386(&host, &guest);
+	check(guest.ru_utime.tv_sec == 12 && guest.ru_utime.tv_usec == 345 &&
+		guest.ru_stime.tv_sec == 67 && guest.ru_stime.tv_usec == 890, "i386 rusage user/sys timevals");
+	check(guest.ru_maxrss == 4096 && guest.ru_minflt == 111 && guest.ru_majflt == 2 &&
+		guest.ru_nvcsw == 33 && guest.ru_nivcsw == 44 && guest.ru_ixrss == 0, "i386 rusage counters");
+}
+
 int main(void)
 {
 	test_stat();
 	test_time();
 	test_iovec();
 	test_cmsg();
+	test_rusage();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

@@ -1185,6 +1185,11 @@ long fex_guest_rt_sigsuspend(uint64_t wait_mask)
 	return guest_masked_wait(SYS_rt_sigsuspend, (long[6]){ (long)(uintptr_t)&host_mask, 8 }, wait_mask, &host_mask);
 }
 
+long fex_guest_execve(long path, long argv, long envp)
+{
+	return guest_execve(path, argv, envp);
+}
+
 void fex_guest_syscall_release_held(void)
 {
 	if (t_held_signals)

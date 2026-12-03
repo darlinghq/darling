@@ -67,6 +67,23 @@ void fex_elfcalls_set_fork_hooks(fex_fork_lock_fn_t lock_hook, fex_fork_unlock_f
 	g_fork_unlock_hook = unlock_hook;
 }
 
+void fex_elfcalls_fork_lock(void)
+{
+	pthread_mutex_lock(&g_dlsym_mutex);
+	if (g_fork_lock_hook)
+		g_fork_lock_hook();
+}
+
+void fex_elfcalls_fork_unlock(bool is_child)
+{
+	if (g_fork_unlock_hook)
+		g_fork_unlock_hook(is_child);
+	if (is_child)
+		pthread_mutex_init(&g_dlsym_mutex, NULL);
+	else
+		pthread_mutex_unlock(&g_dlsym_mutex);
+}
+
 // Each stub is entered with the C calling convention and enters the host with `syscall`. FEX, like the
 // hardware, overwrites %rcx with the return address on `syscall`, so the fourth argument is copied
 // to %r10 first, which is where the syscall convention keeps it.
@@ -1521,18 +1538,12 @@ long fex_elfcalls_dispatch(uint32_t index, struct fex_x86_64_state* state)
 			g_host_elfcalls.dserver_close_process_lifetime_pipe((int)state->rdi);
 			break;
 		case 31: { // native_fork
-			pthread_mutex_lock(&g_dlsym_mutex);
-			if (g_fork_lock_hook) {
-				g_fork_lock_hook();
-			}
+			fex_elfcalls_fork_lock();
 			int fork_ret = g_host_elfcalls.native_fork ? g_host_elfcalls.native_fork() : -ENOSYS;
 			bool is_child = (fork_ret == 0);
 			if (is_child)
 				fex_signals_after_fork_child();
-			if (g_fork_unlock_hook) {
-				g_fork_unlock_hook(is_child);
-			}
-			pthread_mutex_unlock(&g_dlsym_mutex);
+			fex_elfcalls_fork_unlock(is_child);
 			ret = (uint64_t)(int64_t)fork_ret;
 			break;
 		}
