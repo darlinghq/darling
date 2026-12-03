@@ -24,6 +24,7 @@ enum {
 	kQDDeviceIsMainScreen = 1 << 11,
 	kQDDeviceIsScreen = 1 << 13,
 	kQDDeviceScreenActive = 1 << 15,
+	kQDClutType = 0,        // gdType values (Imaging With QuickDraw, "GDevice"): indexed, fixed colors, direct
 	kQDDirectType = 2,
 	kQDRowBytesFlag = 0x8000
 };
@@ -74,7 +75,7 @@ static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 	d->tableMaster = &d->table;
 	d->display = display;
 	d->device.gdRefNum = 129;
-	d->device.gdType = -1;
+	d->device.gdType = kQDDirectType;   // the screen is 32 bit direct
 	d->device.gdFlags = (short) (kQDDeviceScreenActive | kQDDeviceIsScreen | kQDDeviceIsColor | (main ? kQDDeviceIsMainScreen : 0));
 	d->device.gdPMap = &d->pixMapMaster;
 	d->pixMap.pmVersion = 0;
@@ -260,7 +261,7 @@ static GDHandle makeWorldDevice(struct QDPort *port)
 	d->master = &d->device;
 	d->pixMapMaster = &d->pixMap;
 	d->tableMaster = &d->table;
-	d->device.gdType = kQDDirectType;
+	d->device.gdType = port->pixMap.pixelType == 0 ? kQDClutType : kQDDirectType;
 	d->device.gdFlags = (short) (kQDDeviceNoDriver | kQDDeviceIsColor);
 	d->device.gdRect = port->portRect;
 	d->device.gdMode = -1;
