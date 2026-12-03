@@ -44,6 +44,7 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		fex/fex_abi32.c
 		fex/fex_guest_alloc32.c
 		fex/fex_space32.c
+		fex/fex_main32.c
 		fex/fex_engine.cpp
 	)
 	set_source_files_properties(fex/fex_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")

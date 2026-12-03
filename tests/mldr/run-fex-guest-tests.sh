@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs the freestanding guest programs through the shim, i386 and x86_64, with the harnesses that stand in for mldr's
-# loader (see build-fex-i386-run.sh). Exit 77 (SKIP) when the host cannot run FEXCore (its page size is not 4 KiB), the
-# shim is not built or a tool is missing: this host cannot show anything then.
+# Runs the freestanding guest programs through the shim: i386 (as an ELF, and as a Mach-O started by mldr's own loader
+# and stack code) and x86_64, with the harnesses that stand in for the rest of mldr (see build-fex-i386-run.sh). Exit 77
+# (SKIP) when the host cannot run FEXCore (its page size is not 4 KiB), the shim is not built or a tool is missing: this
+# host cannot show anything then.
 #
 #   tests/mldr/run-fex-guest-tests.sh SHIM.so
 set -u
@@ -35,4 +36,6 @@ run() { # NAME EXPECTED_STATUS COMMAND...
 run i386 0 "$work/bin/fex_i386_run" "$work/bin/fex_i386_guest" one two
 grep -q "mmap2 fixed at 0xffff0000 -> 0xffff0000" "$work/i386.log" || { echo "FAIL: i386 did not map 0xffff0000"; failed=1; }
 run x86_64 5 "$work/bin/fex_x86_64_run" "$work/bin/fex_x86_64_guest" a b
+run i386_macho 0 "$work/bin/fex_i386_macho_run" "$work/bin/fex_i386_macho_guest" one two
+grep -q "PASS: the commpage signature" "$work/i386_macho.log" || { echo "FAIL: the i386 Mach-O guest did not see the commpage"; failed=1; }
 exit $failed

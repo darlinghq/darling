@@ -216,6 +216,8 @@ uint64_t fex_invoke_guest_callback(uintptr_t guest_fn, uint64_t arg0, uint64_t a
 uint64_t fex_invoke_guest_callback_args(uintptr_t guest_fn, const uint64_t args[6]);
 
 void fex_start_main_thread(struct load_results* lr) __attribute__((noreturn));
+// The same for an i386 image (lr->emulated_i386), through fex_run_thread32 and the i386 syscall dispatcher.
+void fex_start_main_thread32(struct load_results* lr) __attribute__((noreturn));
 void fex_start_darling_thread(
 	void* pth,
 	int port,
