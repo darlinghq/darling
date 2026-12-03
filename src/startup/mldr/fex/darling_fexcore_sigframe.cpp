@@ -7,12 +7,14 @@
 
 #include <FEXCore/Core/CoreState.h>
 #include <FEXCore/Core/X86Enums.h>
+#include <FEXCore/Utils/FPState.h>
 #include <FEXCore/Utils/MathUtils.h>
 
 #include <cstring>
 
 namespace HostCtx = FEX::ArchHelpers::Context;
 namespace X64 = FEXCore::x86_64;
+namespace X86 = FEXCore::x86;
 using FEXCore::X86State::X87FLAG_C0_LOC;
 using FEXCore::X86State::X87FLAG_C1_LOC;
 using FEXCore::X86State::X87FLAG_C2_LOC;
@@ -37,10 +39,11 @@ uint32_t page_fault_error(void* host_ucontext, int sig, const siginfo_t* info) {
   return 0;
 }
 
-void set_xstate_info(X64::xstate* xstate, bool avx) {
+template <typename XState>
+void set_xstate_info(XState* xstate, bool avx) {
   auto& sw = xstate->fpstate.sw_reserved;
   sw.magic1 = avx ? X64::fpx_sw_bytes::FP_XSTATE_MAGIC_1 : 0;
-  sw.extended_size = avx ? sizeof(X64::xstate) : 0;
+  sw.extended_size = avx ? sizeof(XState) : 0;
   sw.xfeatures |= X64::fpx_sw_bytes::FEATURE_FP | X64::fpx_sw_bytes::FEATURE_SSE;
   if (avx) {
     sw.xfeatures |= X64::fpx_sw_bytes::FEATURE_YMM;
@@ -50,6 +53,10 @@ void set_xstate_info(X64::xstate* xstate, bool avx) {
     xstate->xstate_hdr.xfeatures = 0;
     xstate->magic2.magic = X64::fpx_sw_bytes::FP_XSTATE_MAGIC_2;
   }
+}
+
+bool valid_gdt_selector(uint16_t sel) {
+  return !(sel & 4u) && (sel >> 3) < 32u;
 }
 
 } // namespace
@@ -187,6 +194,156 @@ void restore_x64_registers(FEXCore::Context::Context* ctx, FEXCore::Core::Intern
   const uint16_t top = state.flags[X87FLAG_TOP_LOC];
   for (size_t i = 0; i < FEXCore::Core::CPUState::NUM_MMS; ++i) {
     memcpy(&state.mm[(i + top) % 8], &fpstate->_st[i], sizeof(state.mm[0]));
+  }
+}
+
+uint64_t setup_ia32_frame(FEXCore::Context::Context* ctx, FEXCore::Core::InternalThreadState* thread, uint32_t original_eip,
+                          bool fault_to_top, const void* backup, const FrameRequest& req) {
+  auto* frame = thread->CurrentFrame;
+  auto& state = frame->State;
+
+  const IA32FrameLayout layout = ia32_frame_layout(req.guest_sp, req.supports_avx, req.backup_size);
+  const uint64_t sp = layout.entry_sp;
+  auto* xstate = reinterpret_cast<X86::xstate*>(layout.fpstate);
+  auto* rt = reinterpret_cast<IA32RtSigFrame*>(sp);
+  memset(xstate, 0, req.supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate));
+  memset(reinterpret_cast<void*>(sp), 0, kFrame32Size);
+
+  if (backup) {
+    memcpy(reinterpret_cast<void*>(layout.backup_data), backup, req.backup_size);
+    *reinterpret_cast<uint64_t*>(layout.backup) = layout.backup_data;
+  }
+
+  auto& uc = rt->uc;
+  uc.uc_flags = X86::UC_FP_XSTATE;
+  uc.uc_link = 0;
+  uc.uc_mcontext.fpregs = static_cast<uint32_t>(layout.fpstate);
+  set_xstate_info(xstate, req.supports_avx);
+
+  auto* gregs = uc.uc_mcontext.gregs;
+  gregs[X86::FEX_REG_GS] = state.gs_idx;
+  gregs[X86::FEX_REG_FS] = state.fs_idx;
+  gregs[X86::FEX_REG_ES] = state.es_idx;
+  gregs[X86::FEX_REG_DS] = state.ds_idx;
+  gregs[X86::FEX_REG_CS] = state.cs_idx;
+  gregs[X86::FEX_REG_SS] = state.ss_idx;
+  gregs[X86::FEX_REG_EIP] = original_eip;
+  gregs[X86::FEX_REG_EFL] = req.eflags;
+  gregs[X86::FEX_REG_UESP] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RSP]);
+
+  const int sig = req.sig;
+  uint32_t err_code = 0;
+  int si_code = req.info->si_code;
+  uint32_t fault_addr = 0;
+  if (fault_to_top) {
+    gregs[X86::FEX_REG_TRAPNO] = frame->SynchronousFaultData.TrapNo;
+    err_code = frame->SynchronousFaultData.err_code;
+    si_code = frame->SynchronousFaultData.si_code;
+    fault_addr = static_cast<uint32_t>(frame->SynchronousFaultData.FaultAddress);
+  } else {
+    gregs[X86::FEX_REG_TRAPNO] = trap_number(sig, req.info);
+    err_code = page_fault_error(req.host_ucontext, sig, req.info);
+  }
+  gregs[X86::FEX_REG_ERR] = err_code;
+  fill_ia32_siginfo(req.info, &rt->info, sig, si_code, err_code, fault_to_top, fault_addr, original_eip);
+  if (sig == SIGSEGV) {
+    uc.uc_mcontext.cr2 = rt->info._sifields._sigfault.addr;
+  }
+
+#define COPY_REG32(x) gregs[X86::FEX_REG_##x] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_##x]);
+  COPY_REG32(RDI);
+  COPY_REG32(RSI);
+  COPY_REG32(RBP);
+  COPY_REG32(RBX);
+  COPY_REG32(RDX);
+  COPY_REG32(RAX);
+  COPY_REG32(RCX);
+  COPY_REG32(RSP);
+#undef COPY_REG32
+
+  auto* fpstate = &xstate->fpstate;
+  const uint16_t top = state.flags[X87FLAG_TOP_LOC];
+  for (size_t i = 0; i < FEXCore::Core::CPUState::NUM_MMS; ++i) {
+    memcpy(&fpstate->_st[i], &state.mm[(i + top) % 8], sizeof(fpstate->_st[i]));
+  }
+  fpstate->status = X86::fpstate_magic::MAGIC_XFPSTATE;
+  ctx->ReconstructXMMRegisters(thread, fpstate->_xmm, req.supports_avx ? xstate->ymmh.ymmh_space : nullptr);
+  fpstate->mxcsr = state.mxcsr;
+  fpstate->fcw = state.FCW;
+  fpstate->fsw = (state.flags[X87FLAG_TOP_LOC] << 11) | (state.flags[X87FLAG_C0_LOC] << 8) | (state.flags[X87FLAG_C1_LOC] << 9) |
+                 (state.flags[X87FLAG_C2_LOC] << 10) | (state.flags[X87FLAG_C3_LOC] << 14) | state.flags[X87FLAG_IE_LOC];
+  fpstate->ftw = FEXCore::FPState::ConvertFromAbridgedFTW(static_cast<uint16_t>(fpstate->fsw), state.mm, state.AbridgedFTW);
+
+  uc.uc_stack.ss_sp = static_cast<uint32_t>(req.altstack->sp);
+  uc.uc_stack.ss_flags = req.stack_flags;
+  uc.uc_stack.ss_size = static_cast<uint32_t>(req.altstack->size);
+  uc.uc_sigmask.val[0] = req.old_mask;
+  uc.uc_mcontext.oldmask = static_cast<uint32_t>(req.old_mask);
+
+  rt->pretcode = static_cast<uint32_t>(req.restorer);
+  rt->sig = sig;
+  rt->pinfo = static_cast<uint32_t>(layout.siginfo);
+  rt->puc = static_cast<uint32_t>(layout.ucontext);
+  static constexpr uint8_t kRtRetcode[8] = {0xb8, 0xad, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x00};
+  memcpy(rt->retcode, kRtRetcode, sizeof(kRtRetcode));
+
+  // regparm=3 convention used by Linux i386 signal delivery alongside the stack arguments.
+  state.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(sig);
+  state.gregs[FEXCore::X86State::REG_RDX] = rt->pinfo;
+  state.gregs[FEXCore::X86State::REG_RCX] = rt->puc;
+  return sp;
+}
+
+void restore_ia32_registers(FEXCore::Context::Context* ctx, FEXCore::Core::InternalThreadState* thread, const X86::ucontext_t* guest_uc,
+                            const X86::xstate* guest_xstate, bool supports_avx) {
+  auto& state = thread->CurrentFrame->State;
+  const auto* gregs = guest_uc->uc_mcontext.gregs;
+
+  state.rip = gregs[X86::FEX_REG_EIP];
+  ctx->SetFlagsFromCompactedEFLAGS(thread, gregs[X86::FEX_REG_EFL]);
+
+  // CS and SS stay on the 32-bit user descriptors; validate data/TLS selectors before indexing gdt[32].
+  auto load_seg = [&state](uint32_t raw, uint16_t& idx, auto& cached) {
+    const uint16_t sel = static_cast<uint16_t>(raw & 0xffffu);
+    if (valid_gdt_selector(sel)) {
+      idx = sel;
+      cached = state.CalculateGDTBase(*state.GetSegmentFromIndex(state, sel));
+    }
+  };
+  load_seg(gregs[X86::FEX_REG_DS], state.ds_idx, state.ds_cached);
+  load_seg(gregs[X86::FEX_REG_ES], state.es_idx, state.es_cached);
+  load_seg(gregs[X86::FEX_REG_FS], state.fs_idx, state.fs_cached);
+  load_seg(gregs[X86::FEX_REG_GS], state.gs_idx, state.gs_cached);
+
+#define COPY_REG32(x) state.gregs[FEXCore::X86State::REG_##x] = gregs[X86::FEX_REG_##x];
+  COPY_REG32(RDI);
+  COPY_REG32(RSI);
+  COPY_REG32(RBP);
+  COPY_REG32(RBX);
+  COPY_REG32(RDX);
+  COPY_REG32(RAX);
+  COPY_REG32(RCX);
+  COPY_REG32(RSP);
+#undef COPY_REG32
+
+  if (!guest_xstate) {
+    return;
+  }
+  const auto* fpstate = &guest_xstate->fpstate;
+  ctx->SetXMMRegistersFromState(thread, fpstate->_xmm, supports_avx ? guest_xstate->ymmh.ymmh_space : nullptr);
+  state.mxcsr = fpstate->mxcsr & 0xFFC0;
+  state.FCW = static_cast<uint16_t>(fpstate->fcw);
+  state.AbridgedFTW = FEXCore::FPState::ConvertToAbridgedFTW(static_cast<uint16_t>(fpstate->ftw));
+  state.flags[X87FLAG_IE_LOC] = fpstate->fsw & 1;
+  state.flags[X87FLAG_C0_LOC] = (fpstate->fsw >> 8) & 1;
+  state.flags[X87FLAG_C1_LOC] = (fpstate->fsw >> 9) & 1;
+  state.flags[X87FLAG_C2_LOC] = (fpstate->fsw >> 10) & 1;
+  state.flags[X87FLAG_C3_LOC] = (fpstate->fsw >> 14) & 1;
+  state.flags[X87FLAG_TOP_LOC] = (fpstate->fsw >> 11) & 0b111;
+  const uint16_t top = state.flags[X87FLAG_TOP_LOC];
+  for (size_t i = 0; i < FEXCore::Core::CPUState::NUM_MMS; ++i) {
+    memset(&state.mm[(i + top) % 8], 0, sizeof(state.mm[0]));
+    memcpy(&state.mm[(i + top) % 8], &fpstate->_st[i], sizeof(fpstate->_st[i]));
   }
 }
 
