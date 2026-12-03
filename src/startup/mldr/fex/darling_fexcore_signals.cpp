@@ -61,9 +61,10 @@ struct SignalBackup {
   HostCtx::ContextBackup host;
   uint64_t cookie; // g_backup_cookie while the context is live; the guest cannot know it
   int saved_errno;
-  // Post-spill i386 GPRs (EDI..EAX) and compacted EFLAGS, so rt_sigreturn notices edits even when EIP is unchanged.
+  // Post-spill i386 GPRs (EDI..EAX), data/TLS selectors, and EFLAGS so rt_sigreturn notices edits without EIP change.
   uint32_t ia32_gregs[8];
   uint32_t ia32_eflags;
+  uint16_t ia32_segs[4]; // ds, es, fs, gs
 };
 uint64_t g_backup_cookie = 0;
 size_t g_host_page_size = 0;
@@ -150,6 +151,10 @@ bool write_guest(uint64_t guest_addr, const void* src, size_t len) {
   abort();
 }
 
+constexpr bool ia32_range_ok(uint64_t addr, size_t len) {
+  return addr <= (1ULL << 32) && len <= (1ULL << 32) - addr;
+}
+
 bool ia32_context_modified(const SignalBackup& saved, const X86::ucontext_t& uc) {
   const auto* g = uc.uc_mcontext.gregs;
   if (saved.host.OriginalRIP != g[X86::FEX_REG_EIP] || saved.ia32_eflags != g[X86::FEX_REG_EFL]) {
@@ -159,7 +164,14 @@ bool ia32_context_modified(const SignalBackup& saved, const X86::ucontext_t& uc)
     g[X86::FEX_REG_RDI], g[X86::FEX_REG_RSI], g[X86::FEX_REG_RBP], g[X86::FEX_REG_RSP],
     g[X86::FEX_REG_RBX], g[X86::FEX_REG_RDX], g[X86::FEX_REG_RCX], g[X86::FEX_REG_RAX],
   };
-  return memcmp(saved.ia32_gregs, cur, sizeof(cur)) != 0;
+  if (memcmp(saved.ia32_gregs, cur, sizeof(cur)) != 0) {
+    return true;
+  }
+  const uint16_t segs[4] = {
+    static_cast<uint16_t>(g[X86::FEX_REG_DS] & 0xffffu), static_cast<uint16_t>(g[X86::FEX_REG_ES] & 0xffffu),
+    static_cast<uint16_t>(g[X86::FEX_REG_FS] & 0xffffu), static_cast<uint16_t>(g[X86::FEX_REG_GS] & 0xffffu),
+  };
+  return memcmp(saved.ia32_segs, segs, sizeof(segs)) != 0;
 }
 
 void snapshot_ia32_regs(const FEXCore::Core::CPUState& state, uint32_t eflags, SignalBackup& out) {
@@ -172,6 +184,10 @@ void snapshot_ia32_regs(const FEXCore::Core::CPUState& state, uint32_t eflags, S
   out.ia32_gregs[6] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RCX]);
   out.ia32_gregs[7] = static_cast<uint32_t>(state.gregs[FEXCore::X86State::REG_RAX]);
   out.ia32_eflags = eflags;
+  out.ia32_segs[0] = state.ds_idx;
+  out.ia32_segs[1] = state.es_idx;
+  out.ia32_segs[2] = state.fs_idx;
+  out.ia32_segs[3] = state.gs_idx;
 }
 
 // rt_sigreturn of a handler that interrupted emulated code: the trap at the dispatcher's return address
@@ -190,6 +206,11 @@ bool restore_interrupted_frame(FEXCore::Core::InternalThreadState* thread, HostT
   const uint64_t uc_at = g_is_64bit ? guest_sp : (frame_at + kFrame32UContext);
   const uint64_t slot_at = frame_at + (g_is_64bit ? kFrameBackup : kFrame32Backup);
   const uint64_t data_at = g_is_64bit ? backup_data_at(frame_at) : backup32_data_at(frame_at);
+  if (!g_is_64bit &&
+      (!ia32_range_ok(uc_at, sizeof(X86::ucontext_t)) || !ia32_range_ok(slot_at, sizeof(uint64_t)) ||
+       !ia32_range_ok(data_at, sizeof(SignalBackup)))) {
+    return false;
+  }
   uint64_t slot = 0;
   SignalBackup saved;
   memset(&saved, 0, sizeof(saved));
@@ -201,6 +222,9 @@ bool restore_interrupted_frame(FEXCore::Core::InternalThreadState* thread, HostT
 
   X64::ucontext_t uc64 {};
   X86::ucontext_t uc32 {};
+  X86::xstate xstate32 {};
+  const X86::xstate* fp32_ptr = nullptr;
+  bool ia32_restore_regs = false;
   if (g_is_64bit) {
     if (!read_guest(&uc64, uc_at, sizeof(uc64))) {
       return false;
@@ -208,6 +232,15 @@ bool restore_interrupted_frame(FEXCore::Core::InternalThreadState* thread, HostT
   } else {
     if (!read_guest(&uc32, uc_at, sizeof(uc32))) {
       return false;
+    }
+    ia32_restore_regs = saved.host.FaultToTopAndGeneratedException || ia32_context_modified(saved, uc32);
+    if (ia32_restore_regs && uc32.uc_mcontext.fpregs != 0) {
+      const uint64_t fp_at = uc32.uc_mcontext.fpregs;
+      const size_t fp_size = g_supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate);
+      if (!ia32_range_ok(fp_at, fp_size) || !read_guest(&xstate32, fp_at, fp_size)) {
+        return false;
+      }
+      fp32_ptr = &xstate32;
     }
   }
 
@@ -231,15 +264,9 @@ bool restore_interrupted_frame(FEXCore::Core::InternalThreadState* thread, HostT
       resume_in_dispatcher(frame, ucontext);
       restore_x64_registers(g_ctx, thread, &uc64, g_supports_avx);
     }
-  } else if (backup->host.FaultToTopAndGeneratedException || ia32_context_modified(*backup, uc32)) {
-    X86::xstate xstate {};
-    const X86::xstate* fp_ptr = nullptr;
-    const uint64_t fp_at = uc32.uc_mcontext.fpregs;
-    if (fp_at && read_guest(&xstate, fp_at, g_supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate))) {
-      fp_ptr = &xstate;
-    }
+  } else if (ia32_restore_regs) {
     resume_in_dispatcher(frame, ucontext);
-    restore_ia32_registers(g_ctx, thread, &uc32, fp_ptr, g_supports_avx);
+    restore_ia32_registers(g_ctx, thread, &uc32, fp32_ptr, g_supports_avx);
   }
 
   --frame->SignalHandlerRefCounter;
@@ -610,9 +637,13 @@ extern "C" int darling_fexcore_signal_return(uint64_t* guest_mask) {
   }
   const uint64_t frame_at = esp - 4;
   const uint64_t uc_at = frame_at + kFrame32UContext;
+  const uint64_t slot_at = frame_at + kFrame32Backup;
+  if (!ia32_range_ok(uc_at, sizeof(X86::ucontext_t)) || !ia32_range_ok(slot_at, sizeof(uint64_t))) {
+    return -EFAULT;
+  }
   X86::ucontext_t uc {};
   uint64_t backup = 0;
-  if (!read_guest(&uc, uc_at, sizeof(uc)) || !read_guest(&backup, frame_at + kFrame32Backup, sizeof(backup))) {
+  if (!read_guest(&uc, uc_at, sizeof(uc)) || !read_guest(&backup, slot_at, sizeof(backup))) {
     return -EFAULT;
   }
   if (backup != 0) {
@@ -625,7 +656,8 @@ extern "C" int darling_fexcore_signal_return(uint64_t* guest_mask) {
   const X86::xstate* fp_ptr = nullptr;
   const uint64_t fp_at = uc.uc_mcontext.fpregs;
   if (fp_at) {
-    if (!read_guest(&xstate, fp_at, g_supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate))) {
+    const size_t fp_size = g_supports_avx ? sizeof(X86::xstate) : sizeof(X86::_libc_fpstate);
+    if (!ia32_range_ok(fp_at, fp_size) || !read_guest(&xstate, fp_at, fp_size)) {
       return -EFAULT;
     }
     fp_ptr = &xstate;

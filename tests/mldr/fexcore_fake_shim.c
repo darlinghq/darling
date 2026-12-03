@@ -9,7 +9,7 @@ int darling_fexcore_run_thread(struct fex_x86_64_state* s, fex_syscall_cb_t cb) 
 int darling_fexcore_run_callback(struct fex_x86_64_state* s, fex_syscall_cb_t cb) { (void)s; (void)cb; return 0; }
 void darling_fexcore_lock_before_fork(void) {}
 void darling_fexcore_unlock_after_fork(bool child) { (void)child; }
-void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t length) { (void)start; (void)length; }
+void darling_fexcore_invalidate_code_range(uint64_t start, uint64_t length, bool restore_prot) { (void)start; (void)length; (void)restore_prot; }
 int darling_fexcore_signal_preempt(int* sig, void* info, void* uc, uint64_t* mask) { (void)sig; (void)info; (void)uc; (void)mask; return 0; }
 int darling_fexcore_signal_deliver(int sig, const void* info, void* uc, const struct fex_guest_sigaction* act,
 	const struct fex_guest_stack* alt, uint64_t old) { (void)sig; (void)info; (void)uc; (void)act; (void)alt; (void)old; return 0; }
