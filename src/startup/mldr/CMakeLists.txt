@@ -165,6 +165,26 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	target_link_libraries(mldr_fexcore_paths_test PRIVATE -ldl)
 	add_test(NAME mldr_fexcore_paths COMMAND mldr_fexcore_paths_test)
 
+	# fex_run_thread32 against two fake shims, one with the i386 entry point and one without
+	foreach (fake_shim fake_shim fake_shim32)
+		add_library(mldr_${fake_shim} MODULE ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_fake_shim.c)
+		target_include_directories(mldr_${fake_shim} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+		set_target_properties(mldr_${fake_shim} PROPERTIES PREFIX "" OUTPUT_NAME ${fake_shim}
+			LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
+	endforeach ()
+	target_compile_definitions(mldr_fake_shim32 PRIVATE FAKE_RUN32)
+	add_executable(mldr_fexcore_run32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_run32.c
+		fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_engine.cpp)
+	target_include_directories(mldr_fexcore_run32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	set_target_properties(mldr_fexcore_run32_test PROPERTIES LINKER_LANGUAGE CXX)
+	target_compile_options(mldr_fexcore_run32_test PRIVATE -pthread)
+	target_link_options(mldr_fexcore_run32_test PRIVATE -pthread)
+	target_link_libraries(mldr_fexcore_run32_test PRIVATE -ldl)
+	add_dependencies(mldr_fexcore_run32_test mldr_fake_shim mldr_fake_shim32)
+	add_test(NAME mldr_fexcore_run32 COMMAND mldr_fexcore_run32_test)
+	set_tests_properties(mldr_fexcore_run32 PROPERTIES
+		ENVIRONMENT FEXCORE_FAKE_SHIM_DIR=${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
+
 	add_executable(mldr_fex_guest_alloc32_test ${CMAKE_SOURCE_DIR}/tests/mldr/guest_alloc32.c fex/fex_guest_alloc32.c)
 	target_include_directories(mldr_fex_guest_alloc32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)

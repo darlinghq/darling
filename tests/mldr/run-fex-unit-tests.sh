@@ -108,6 +108,23 @@ else
 	failed+=(mldr_fexcore_paths_test)
 fi
 
+# the engine's i386 entry, against two fake shims (with and without the 32-bit entry point); the objects built
+# above for the paths test are reused, minus the test itself
+covered_ctest+=(mldr_fexcore_run32)
+fake_dir=$out/fake_shims
+mkdir -p "$fake_dir"
+if [ $fexcore_paths_ok = 1 ] &&
+	"$cc" "${mldr_cflags[@]}" -shared -DFAKE_RUN32 -o "$fake_dir/fake_shim32.so" "$root/tests/mldr/fexcore_fake_shim.c" &&
+	"$cc" "${mldr_cflags[@]}" -shared -o "$fake_dir/fake_shim.so" "$root/tests/mldr/fexcore_fake_shim.c" &&
+	"$cc" "${mldr_cflags[@]}" -c -o "$out/fexcore_run32.o" "$root/tests/mldr/fexcore_run32.c"; then
+	FEXCORE_FAKE_SHIM_DIR=$fake_dir run_test mldr_fexcore_run32_test "$cxx" -pthread "$out/fexcore_run32.o" \
+		"${fexcore_paths_objs[@]:1}" -ldl
+else
+	echo "== mldr_fexcore_run32_test"
+	echo "FAIL mldr_fexcore_run32_test (build)"
+	failed+=(mldr_fexcore_run32_test)
+fi
+
 # the x86_64 signal frame layout of the FEXCore shim: needs FEX's source tree (headers only)
 if [ -n "${FEXCORE_SOURCE_DIR:-}" ]; then
 	run_test mldr_fex_sigframe_layout_test "$cxx" -std=gnu++20 -g -O2 "-I$root/src/startup/mldr" \

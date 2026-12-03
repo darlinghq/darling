@@ -31,6 +31,7 @@
 namespace {
 
 thread_local fex_syscall_cb_t t_syscall_cb = nullptr;
+thread_local fex_syscall32_cb_t t_syscall32_cb = nullptr;
 thread_local jmp_buf* t_exit_jmp = nullptr;
 thread_local FEXCore::Core::InternalThreadState* t_thread_state = nullptr;
 
@@ -120,6 +121,42 @@ static void darling_to_fex_state(
   }
 }
 
+// The registers of an i386 guest. FEXCore keeps them zero-extended to 64 bits in the same slots as the x86_64
+// ones (ebx is REG_RBX and so on).
+static void fex_state_to_darling32(
+    FEXCore::Context::Context* ctx,
+    FEXCore::Core::InternalThreadState* thread,
+    const FEXCore::Core::CPUState& src,
+    struct fex_i386_state* dst) {
+  dst->eax = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RAX]);
+  dst->ecx = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RCX]);
+  dst->edx = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RDX]);
+  dst->ebx = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RBX]);
+  dst->esp = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RSP]);
+  dst->ebp = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RBP]);
+  dst->esi = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RSI]);
+  dst->edi = static_cast<uint32_t>(src.gregs[FEXCore::X86State::REG_RDI]);
+  dst->eip = static_cast<uint32_t>(src.rip);
+  dst->eflags = ctx->ReconstructCompactedEFLAGS(thread, false, nullptr, 0);
+}
+
+static void darling_to_fex_state32(
+    FEXCore::Context::Context* ctx,
+    FEXCore::Core::InternalThreadState* thread,
+    const struct fex_i386_state* src,
+    FEXCore::Core::CPUState& dst) {
+  dst.gregs[FEXCore::X86State::REG_RAX] = src->eax;
+  dst.gregs[FEXCore::X86State::REG_RCX] = src->ecx;
+  dst.gregs[FEXCore::X86State::REG_RDX] = src->edx;
+  dst.gregs[FEXCore::X86State::REG_RBX] = src->ebx;
+  dst.gregs[FEXCore::X86State::REG_RSP] = src->esp;
+  dst.gregs[FEXCore::X86State::REG_RBP] = src->ebp;
+  dst.gregs[FEXCore::X86State::REG_RSI] = src->esi;
+  dst.gregs[FEXCore::X86State::REG_RDI] = src->edi;
+  dst.rip = src->eip;
+  ctx->SetFlagsFromCompactedEFLAGS(thread, src->eflags);
+}
+
 // Whether guest stack address b lies on the stack that holds a: the same mapping, and within the largest
 // stack the bridge expects (two guest stacks mapped next to each other merge into one mapping, so a
 // coroutine stack right above the thread's stack is still taken for it: a documented limit).
@@ -170,12 +207,23 @@ static void leave_abandoned_callbacks(FEXCore::Core::CpuStateFrame* frame) {
   longjmp(*left->caller_resume, 1);
 }
 
+// The guest ABI of the process. FEXCore decodes either 64-bit or 32-bit code per process (one config bit), so
+// the first entry point that runs guest code fixes it, and the entry points of the other ABI then refuse.
+enum class GuestMode { X86_64, I386 };
+static GuestMode g_mode = GuestMode::X86_64;
+
+static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame);
+
 class DarlingSyscallHandler final : public FEXCore::HLE::SyscallHandler {
 public:
   explicit DarlingSyscallHandler(FEXCore::Context::Context* ctx)
     : CTX(ctx) {}
 
   void HandleSyscall(FEXCore::Core::CpuStateFrame* Frame) override {
+    if (g_mode == GuestMode::I386) {
+      handle_syscall32(Frame);
+      return;
+    }
     leave_abandoned_callbacks(Frame);
 
     struct fex_x86_64_state guest{};
@@ -266,6 +314,50 @@ constexpr size_t kCallbackStackSize = 512 * 1024;
 static pthread_key_t g_host_thread_key;
 thread_local HostThreadEmulator* t_emulator = nullptr;
 
+// The TLS descriptors set_thread_area manages: GDT entries 12 to 14, the range FEX also uses for a
+// guest that sees a 64-bit kernel. A present descriptor has a non-zero limit.
+constexpr uint32_t kFirstTlsEntry = 12;
+constexpr uint32_t kTlsEntries = 3;
+constexpr uint32_t kFlatLimit = 0xF'FFFFU;
+
+static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
+  HostThreadEmulator* emu = t_emulator;
+  struct fex_i386_state guest{};
+  fex_state_to_darling32(g_ctx.get(), t_thread_state, frame->State, &guest);
+  for (uint32_t i = 0; i < kTlsEntries; i++) {
+    if (FEXCore::Core::CPUState::CalculateGDTLimit(emu->gdt[kFirstTlsEntry + i]) != 0) {
+      guest.tls_present |= 1u << i;
+    }
+  }
+
+  if (t_syscall32_cb) {
+    t_syscall32_cb(&guest);
+  }
+
+  frame->State.gregs[FEXCore::X86State::REG_RAX] = guest.eax;
+  for (uint32_t i = 0; i < kTlsEntries; i++) {
+    if (!(guest.tls_update & (1u << i))) {
+      continue;
+    }
+    auto* entry = &emu->gdt[kFirstTlsEntry + i];
+    FEXCore::Core::CPUState::SetGDTBase(entry, guest.tls_base[i]);
+    FEXCore::Core::CPUState::SetGDTLimit(entry, kFlatLimit);
+    // A segment register that already holds this descriptor keeps a copy of its base.
+    const uint64_t base = FEXCore::Core::CPUState::CalculateGDTBase(*entry);
+    if ((frame->State.fs_idx >> 3) == kFirstTlsEntry + i) {
+      frame->State.fs_cached = base;
+    }
+    if ((frame->State.gs_idx >> 3) == kFirstTlsEntry + i) {
+      frame->State.gs_cached = base;
+    }
+  }
+  if (guest.unwind_thread && t_exit_jmp) {
+    longjmp(*t_exit_jmp, 1);
+  }
+  // `int $0x80` is two bytes and FEX leaves RIP on it, as it does for `syscall`.
+  frame->State.rip += 2;
+}
+
 static void reset_callret_sp(HostThreadEmulator* emu) {
   // The quarter-in start is FEX's default (LinuxSyscalls/ThreadManager.cpp), leaving room for underflows.
   emu->thread->CurrentFrame->State.callret_sp = fex_callret_start(
@@ -331,8 +423,9 @@ static HostThreadEmulator* host_thread_emulator() {
   FEXCore::Core::CPUState::SetGDTBase(cs, 0);
   FEXCore::Core::CPUState::SetGDTLimit(cs, 0xF'FFFFU);
   frame->State.cs_cached = FEXCore::Core::CPUState::CalculateGDTBase(*cs);
-  cs->L = 1;
-  cs->D = 0;
+  // L=1 D=0 is a 64-bit code segment, L=0 D=1 a 32-bit one.
+  cs->L = g_mode == GuestMode::X86_64 ? 1 : 0;
+  cs->D = g_mode == GuestMode::X86_64 ? 0 : 1;
   // ExecuteThread sets this too; a callback can run before the thread ever executes.
   frame->Pointers.ThunkCallbackRet = reinterpret_cast<uint64_t>(g_callback_return_stub);
   reset_callret_sp(emu);
@@ -345,7 +438,8 @@ static HostThreadEmulator* host_thread_emulator() {
   return emu;
 }
 
-static void init_fex_context() {
+static void init_fex_context(GuestMode mode) {
+  g_mode = mode;
   LogMan::Throw::InstallHandler([](const char* msg) {
     std::fprintf(stderr, "[FEXCore/assert] %s\n", msg);
   });
@@ -354,9 +448,13 @@ static void init_fex_context() {
   });
 
   // An x86_64 process only has the lower 47 bits of the address space, and Darwin's libraries rely on
-  // it (they mask pointers to 47 bits). The host hands out addresses above that, so reserve them.
+  // it (they mask pointers to 47 bits). The host hands out addresses above that, so reserve them. An i386
+  // guest has no host memory to keep out of the way: its allocator (fex_guest_alloc32.c) owns the space
+  // below 4 GiB and the host's own allocations all lie above it.
   const long host_page = sysconf(_SC_PAGESIZE);
-  g_reserved_upper_va = FEXCore::Allocator::Setup48BitAllocatorIfExists(host_page > 0 ? host_page : 4096);
+  if (mode == GuestMode::X86_64) {
+    g_reserved_upper_va = FEXCore::Allocator::Setup48BitAllocatorIfExists(host_page > 0 ? host_page : 4096);
+  }
 
   void* ret_stub = ::mmap(nullptr, static_cast<size_t>(host_page), PROT_READ | PROT_WRITE,
       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -379,11 +477,11 @@ static void init_fex_context() {
 
   FEXCore::Config::Initialize();
   FEXCore::Config::Load();
-  FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "1");
+  FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, mode == GuestMode::X86_64 ? "1" : "0");
 
   // Detect the real host instead of hand-picking flags: the JIT emits instructions
   // for whatever is claimed here.
-  FEXCore::HostFeatures features = FEX::FetchHostFeatures(true);
+  FEXCore::HostFeatures features = FEX::FetchHostFeatures(mode == GuestMode::X86_64);
 
   g_ctx = FEXCore::Context::Context::CreateNewContext(features);
   g_syscall_handler = new DarlingSyscallHandler(g_ctx.get());
@@ -398,17 +496,23 @@ static void init_fex_context() {
   darling_fex::host_signal_stacks_init();
   darling_fex::signals_init(g_ctx.get(), features.SupportsAVX(), features.SupportsSVE256());
 }
+
+// Creates the FEXCore context for `mode` on first use. False when the process already runs the other ABI.
+static bool select_mode(GuestMode mode) {
+  std::call_once(g_ctx_once, init_fex_context, mode);
+  if (g_mode != mode) {
+    std::fprintf(stderr, "[mldr/fex] this process already runs %s guest code, not %s\n",
+        g_mode == GuestMode::I386 ? "i386" : "x86_64", mode == GuestMode::I386 ? "i386" : "x86_64");
+    return false;
+  }
+  return true;
+}
 } // namespace
 
-extern "C" int darling_fexcore_run_thread(
-    struct fex_x86_64_state* state,
-    fex_syscall_cb_t syscall_cb) {
-  if (!state || !syscall_cb) {
-    return -1;
-  }
-
-  std::call_once(g_ctx_once, init_fex_context);
-
+// Runs the guest thread on this host thread's FEX thread until the guest exits. `load` puts the guest's
+// registers into the thread, `store` takes them back out. -1 when the thread cannot start.
+template <typename Load, typename Store>
+static int run_guest_thread(Load load, Store store) {
   if (t_thread_state) {
     std::fprintf(stderr, "[mldr/fex] a host thread cannot start a guest thread while it runs guest code\n");
     return -1;
@@ -419,10 +523,9 @@ extern "C" int darling_fexcore_run_thread(
   }
   FEXCore::Core::InternalThreadState* thread = emu->thread;
   reset_callret_sp(emu);
-  darling_to_fex_state(g_ctx.get(), thread, state, thread->CurrentFrame->State);
+  load(thread);
 
   jmp_buf exit_env{};
-  t_syscall_cb = syscall_cb;
   t_exit_jmp = &exit_env;
   t_thread_state = thread;
   // Only now can a guest handler run here: its syscalls need the callback and exit point above.
@@ -437,12 +540,58 @@ extern "C" int darling_fexcore_run_thread(
   }
   darling_fex::signals_leave_thread(prev_signal_thread);
 
-  fex_state_to_darling(g_ctx.get(), thread, thread->CurrentFrame->State, state);
+  store(thread);
 
-  t_syscall_cb = nullptr;
   t_exit_jmp = nullptr;
   t_thread_state = nullptr;
-  return static_cast<int>(state->rax);
+  return 0;
+}
+
+extern "C" int darling_fexcore_run_thread(
+    struct fex_x86_64_state* state,
+    fex_syscall_cb_t syscall_cb) {
+  if (!state || !syscall_cb) {
+    return -1;
+  }
+
+  if (!select_mode(GuestMode::X86_64)) {
+    return -1;
+  }
+
+  t_syscall_cb = syscall_cb;
+  const int started = run_guest_thread(
+      [&](FEXCore::Core::InternalThreadState* thread) {
+        darling_to_fex_state(g_ctx.get(), thread, state, thread->CurrentFrame->State);
+      },
+      [&](FEXCore::Core::InternalThreadState* thread) {
+        fex_state_to_darling(g_ctx.get(), thread, thread->CurrentFrame->State, state);
+      });
+  t_syscall_cb = nullptr;
+  return started != 0 ? started : static_cast<int>(state->rax);
+}
+
+// The same for an i386 guest. The syscalls it makes are Linux i386 `int $0x80` ones.
+extern "C" int darling_fexcore_run_thread32(
+    struct fex_i386_state* state,
+    fex_syscall32_cb_t syscall_cb) {
+  if (!state || !syscall_cb) {
+    return -1;
+  }
+
+  if (!select_mode(GuestMode::I386)) {
+    return -1;
+  }
+
+  t_syscall32_cb = syscall_cb;
+  const int started = run_guest_thread(
+      [&](FEXCore::Core::InternalThreadState* thread) {
+        darling_to_fex_state32(g_ctx.get(), thread, state, thread->CurrentFrame->State);
+      },
+      [&](FEXCore::Core::InternalThreadState* thread) {
+        fex_state_to_darling32(g_ctx.get(), thread, thread->CurrentFrame->State, state);
+      });
+  t_syscall32_cb = nullptr;
+  return started != 0 ? started : static_cast<int>(state->eax);
 }
 
 // Runs the guest function at state->rip with the integer arguments in rdi, rsi, rdx, rcx, r8 and r9,
@@ -456,7 +605,9 @@ extern "C" int darling_fexcore_run_callback(
     return -1;
   }
 
-  std::call_once(g_ctx_once, init_fex_context);
+  if (!select_mode(GuestMode::X86_64)) {
+    return -1;
+  }
 
   FEXCore::Core::InternalThreadState* thread = t_thread_state;
   uint64_t stack_lo = 0, stack_hi = 0; // the guest stack, when it is the callback stack
