@@ -42,10 +42,53 @@
     return [[self alloc] initWithDictionary:dictionary];
 }
 
+// QUIRK: +newWithKey:object: and -newWithKey:object: return a +1 retained NSAttributeDictionary with key set to object
+// (or key removed when object is nil, collapsing to the shared empty instance when empty; key == nil returns the shared
+// empty instance for +newWithKey:object: and retains self for -newWithKey:object:), matching +newWithDictionary:.
+// Not documented. Evidence: runtime observation of stub call newWithKey:object: on NSAttributeDictionary during
+// attributed-string mutation combined with sibling +newWithDictionary: ownership semantics (tier: inference; needs
+// maintainer approval; runtime log did not distinguish class vs instance receiver, so both forms are provided).
+// Test: tests/src/uifoundation_attribute_dictionary.m ("newWithKey:object:" cases).
++ (id)newWithKey:(id)key object:(id)object
+{
+    if (key == nil || object == nil) {
+        return [[self emptyAttributeDictionary] retain];
+    }
+    return [[self alloc] initWithObjects:&object forKeys:&key count:1];
+}
+
+- (id)newWithKey:(id)key object:(id)object
+{
+    if (key == nil) {
+        return [self retain];
+    }
+    if ([self count] == 0) {
+        return [[self class] newWithKey:key object:object];
+    }
+    NSMutableDictionary *copy = _attributes ? [_attributes mutableCopy] : [self mutableCopy];
+    id result = nil;
+    @try {
+        if (object != nil) {
+            [copy setObject:object forKey:key];
+        } else {
+            [copy removeObjectForKey:key];
+        }
+        result = [[self class] newWithDictionary:copy];
+    } @finally {
+        [copy release];
+    }
+    return result;
+}
+
 // The NSDictionary primitive that -initWithDictionary:, +dictionaryWithObject:forKey: and keyed decoding all funnel into.
 - (id)initWithObjects:(const id [])objects forKeys:(const id <NSCopying> [])keys count:(NSUInteger)count
 {
-    _attributes = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+    @try {
+        _attributes = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+    } @catch (id exc) {
+        [self release];
+        @throw;
+    }
     return self;
 }
 
