@@ -281,7 +281,7 @@ int fex_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
 	return run_fn(guest_fn, args, nargs, ret_eax, syscall_cb);
 }
 
-uint32_t fex_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs)
+__attribute__((weak)) uint32_t fex_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs)
 {
 	if (!fex_linux_syscall32_dispatch) {
 		fprintf(stderr, "[mldr/fex] fatal: no i386 syscall dispatcher linked for guest callback\n");
