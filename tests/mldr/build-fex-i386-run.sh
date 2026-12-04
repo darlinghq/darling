@@ -24,7 +24,7 @@ defs=(-D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"')
 objs=()
 for src in "$root/tests/mldr/fex_i386_run.c" "$fex/fex_syscall.c" "$fex/fex_elfcalls.c" "$fex/fex_syscall32.c" \
 	"$fex/fex_abi32.c" "$fex/fex_guest_alloc32.c" "$fex/fex_aapcs64_invoke.S" "$fex/fex_dlsym32.c" "$fex/fex_dlsym32_sigs.c" \
-	"$fex/fex_elfcalls32.c"; do
+	"$fex/fex_dlsym32_gl_sigs.c" "$fex/fex_elfcalls32.c"; do
 	obj=$out/obj/$(basename "$src").o
 	"$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$src" -o "$obj"
 	objs+=("$obj")

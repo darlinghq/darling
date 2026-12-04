@@ -21,6 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "fex/fex_guest_alloc32.h"
+#include "fex/fex_dlsym32.h"
 #include "fex/fex_elfcalls32.h"
 #include "fex/fex_syscall32.h"
 
@@ -2128,6 +2129,38 @@ static void test_proc_timers_and_waitid(void)
 		"waitid rejects siginfo and rusage pointers crossing 4 GiB");
 }
 
+static void test_dlsym32_sig_tables(void)
+{
+	size_t n_base = 0, n_gl = 0;
+	const struct fex_dlsym32_sig* base = fex_dlsym32_base_sigs(&n_base);
+	const struct fex_dlsym32_sig* gl = fex_dlsym32_gl_sigs(&n_gl);
+	check(n_base == 176 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
+	int base_ok = 1, gl_ok = 1;
+	for (size_t i = 0; i < n_base; i++) {
+		base_ok &= fex_dlsym32_sig_valid(base[i].sig);
+		if (i > 0) base_ok &= strcmp(base[i - 1].name, base[i].name) < 0;
+		const char* hit = fex_dlsym32_lookup_sig(base[i].name);
+		base_ok &= hit != NULL && strcmp(hit, base[i].sig) == 0 && fex_dlsym32_gl_lookup_sig(base[i].name) == NULL;
+	}
+	for (size_t i = 0; i < n_gl; i++) {
+		gl_ok &= fex_dlsym32_sig_valid(gl[i].sig);
+		if (i > 0) gl_ok &= strcmp(gl[i - 1].name, gl[i].name) < 0;
+		const char* hit = fex_dlsym32_lookup_sig(gl[i].name);
+		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
+	}
+	check(base_ok && gl_ok, "all 930 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	static const char* const excluded[] = {
+		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
+		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",
+		"glGetUniformIndices", "gluQuadricCallback", "gluTessCallback", "gluNurbsCallback",
+		"gluNewQuadric", "glFenceSync", "strtol", "strtoul", "strtod", "printf", "fopen", "setjmp", "XOpenDisplay",
+	};
+	int excl_ok = 1;
+	for (size_t i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++)
+		excl_ok &= fex_dlsym32_lookup_sig(excluded[i]) == NULL;
+	check(excl_ok, "void**, pointer-array, callback, variadic and LP64-struct APIs are excluded from dlsym32 tables");
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -2166,6 +2199,7 @@ int main(void)
 	test_fs_at_and_xattr();
 	test_sys_and_vm();
 	test_proc_timers_and_waitid();
+	test_dlsym32_sig_tables();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
