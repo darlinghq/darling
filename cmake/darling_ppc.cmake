@@ -1,0 +1,483 @@
+# Copyright (C) 2026 Lubos Dolezel
+#
+# A 32-bit PowerPC slice for a whitelist of libraries.
+#
+# Clang has no Darwin/PowerPC support, so the ppc slice is not one of the DARLING_ARCHS (every
+# component that loops over those, or passes `-arch` to clang, ignores it by construction). It is
+# built beside them from the same sources with a GCC cross toolchain (powerpc-apple-darwin8-*),
+# opt-in through DARLING_PPC (off by default; nothing below is evaluated then), and only for the
+# libraries that call darling_ppc_library() and darling_ppc_merge() in their CMakeLists.txt:
+#
+#   if (DARLING_PPC)
+#       darling_ppc_library(system_foo SOURCES ... INSTALL_NAME /usr/lib/system/libsystem_foo.dylib)
+#       darling_ppc_merge(system_foo system_foo)
+#   endif ()
+#
+# Tools used, and where they come from:
+#   compiler, assembler        the GCC toolchain in DARLING_PPC_TOOLCHAIN (gcc, as, ar, ranlib)
+#   linker                     Darling's own ld64, built from src/external/cctools-port
+#   lipo (merging the slice)   the toolchain's lipo, unless DARLING_PPC_LIPO names another one
+
+if (NOT DARLING_PPC)
+	return()
+endif ()
+
+set(DARLING_PPC_TOOLCHAIN "" CACHE PATH
+	"Directory of the powerpc-apple-darwin8 GCC cross toolchain (the one that contains bin/powerpc-apple-darwin8-gcc)")
+set(DARLING_PPC_TRIPLE "powerpc-apple-darwin8" CACHE STRING "Tool prefix of the ppc toolchain")
+set(DARLING_PPC_DEPLOYMENT_TARGET "10.5" CACHE STRING "Minimum Mac OS X version of the ppc slice (what the images declare)")
+# The headers hide the interfaces newer than the version the code is compiled for. The libraries of the
+# ppc slice are built against the same interfaces as the other slices (the ones of the SDK in the tree)
+# and only declare the older deployment target, so that is the version the compiler is given.
+set(DARLING_PPC_HEADER_VERSION "10.15" CACHE STRING "Mac OS X version whose interfaces the ppc slice is compiled against")
+set(DARLING_PPC_LIPO "" CACHE FILEPATH "lipo used to add the ppc slice to the fat files (default: the toolchain's)")
+
+if (NOT DARLING_PPC_TOOLCHAIN)
+	message(FATAL_ERROR "DARLING_PPC is ON but DARLING_PPC_TOOLCHAIN is not set; point it at the extracted "
+		"powerpc-apple-darwin8 GCC toolchain (the directory with bin/${DARLING_PPC_TRIPLE}-gcc)")
+endif ()
+
+set(DARLING_PPC_GCC "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-gcc")
+if (NOT EXISTS "${DARLING_PPC_GCC}")
+	message(FATAL_ERROR "DARLING_PPC_TOOLCHAIN: ${DARLING_PPC_GCC} does not exist")
+endif ()
+if (NOT DARLING_PPC_LIPO)
+	set(DARLING_PPC_LIPO "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-lipo")
+endif ()
+set(DARLING_PPC_GXX "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-g++")
+set(DARLING_PPC_AR "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-ar")
+set(DARLING_PPC_RANLIB "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-ranlib")
+
+# Darling's ld64 is one binary for every architecture; it is selected with -arch.
+set(DARLING_PPC_LD "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld")
+
+# GCC's own headers (stddef.h, stdarg.h, ...); -nostdinc drops them together with the default SDK.
+execute_process(COMMAND "${DARLING_PPC_GCC}" -print-file-name=include
+	OUTPUT_VARIABLE DARLING_PPC_GCC_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE)
+get_filename_component(DARLING_PPC_GCC_INCLUDE "${DARLING_PPC_GCC_INCLUDE}" ABSOLUTE)
+
+# The toolchain's static libgcc, which has the arithmetic helpers GCC calls for 64-bit integers. They are
+# not taken from libcompiler_rt: it hides them from images that target Mac OS X before 10.6, as the
+# system of that time had them in a static library.
+execute_process(COMMAND "${DARLING_PPC_GCC}" -print-libgcc-file-name
+	OUTPUT_VARIABLE DARLING_PPC_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+set(DARLING_PPC_COMPAT_HEADER "${CMAKE_SOURCE_DIR}/cmake/ppc/darling-gcc-compat.h")
+set(DARLING_PPC_MERGE_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/ppc/merge-slice.cmake")
+set(DARLING_PPC_STUB_HELPER "${CMAKE_SOURCE_DIR}/cmake/ppc/dyld-stub-binding-helper.S")
+
+# The routines GCC calls to save and restore registers in function prologues and epilogues. Each
+# image carries its own copy of them (they are private to it), so they are built into every library
+# of the slice; the sources are those of libcompiler_rt.
+set(_darling_ppc_helper_dir "${CMAKE_SOURCE_DIR}/src/external/compiler-rt/lib/builtins/ppc")
+set(DARLING_PPC_PRIVATE_HELPERS
+	"${_darling_ppc_helper_dir}/saveFP.S" "${_darling_ppc_helper_dir}/restFP.S"
+	"${_darling_ppc_helper_dir}/saveGPR.S" "${_darling_ppc_helper_dir}/restGPR.S")
+
+# The checks of the built slice, run with ctest
+add_test(NAME ppc_slice
+	COMMAND "${CMAKE_COMMAND}"
+		"-DTOOLCHAIN_BIN=${DARLING_PPC_TOOLCHAIN}/bin" "-DTRIPLE=${DARLING_PPC_TRIPLE}"
+		"-DBUILD_DIR=${CMAKE_BINARY_DIR}" "-DMERGE_SCRIPT=${DARLING_PPC_MERGE_SCRIPT}"
+		-P "${CMAKE_SOURCE_DIR}/tests/ppc-slice.cmake")
+
+message(STATUS "ppc slice: GCC ${DARLING_PPC_GCC}, lipo ${DARLING_PPC_LIPO}, ld64 ${DARLING_PPC_LD}")
+
+# The DEPFILE paths the functions below pass are absolute, as the NEW behaviour of CMP0116 expects
+cmake_policy(PUSH)
+cmake_policy(SET CMP0116 NEW)
+
+# Flags every ppc compile gets. The code is position independent, as dylibs on Darwin/ppc are.
+set(DARLING_PPC_C_FLAGS
+	-std=gnu11 -O2 -g -fPIC -fno-common -fno-strict-aliasing -w
+	-mmacosx-version-min=${DARLING_PPC_HEADER_VERSION}
+	-Wa,-force_cpusubtype_ALL
+	-Wno-error=implicit-function-declaration -Wno-error=implicit-int
+	-Wno-error=int-conversion -Wno-error=incompatible-pointer-types
+	-nostdinc -isystem "${DARLING_PPC_GCC_INCLUDE}" -isystem "${CMAKE_SOURCE_DIR}/cmake/ppc/include"
+	-include "${DARLING_PPC_COMPAT_HEADER}")
+
+# The same for C++ (no exceptions or run-time type information: the sources that are built this way
+# are the ones of the low-level libraries)
+set(DARLING_PPC_CXX_FLAGS ${DARLING_PPC_C_FLAGS})
+list(TRANSFORM DARLING_PPC_CXX_FLAGS REPLACE "^-std=gnu11$" "-std=gnu++14")
+# the toolchain's C++ library headers (libstdc++), as the sources are compiled with its g++
+set(_darling_ppc_cxx_dir "${DARLING_PPC_TOOLCHAIN}/${DARLING_PPC_TRIPLE}/include/c++")
+file(GLOB _darling_ppc_cxx_versions LIST_DIRECTORIES true "${_darling_ppc_cxx_dir}/*")
+list(GET _darling_ppc_cxx_versions 0 _darling_ppc_cxx_version_dir)
+list(APPEND DARLING_PPC_CXX_FLAGS -fno-rtti -fno-exceptions -nostdinc++
+	"-I${_darling_ppc_cxx_version_dir}" "-I${_darling_ppc_cxx_version_dir}/${DARLING_PPC_TRIPLE}")
+
+# _darling_ppc_filter_flags(<out-var> <flags>)
+#
+# Per-file COMPILE_FLAGS are often a copy of the clang flags of the directory. Keeps what GCC
+# understands: drops the clang-only options and the ones that name the slice or the SDK.
+function(_darling_ppc_filter_flags out flags)
+	separate_arguments(flags UNIX_COMMAND "${flags}")
+	set(kept "")
+	set(skip_next FALSE)
+	foreach (flag IN LISTS flags)
+		if (skip_next)
+			set(skip_next FALSE)
+		elseif (flag MATCHES "^-(target|arch|B|isysroot|Xclang|mllvm|resource-dir)$")
+			set(skip_next TRUE)
+		elseif (flag MATCHES "^-W" OR flag MATCHES "^-(fblocks|fno-objc-constant-literals|fobjc-.*|fno-objc-.*|fmodules.*|fno-modules.*|ggdb|g[0-9]?|O[0-9s]?)$")
+		else ()
+			list(APPEND kept "${flag}")
+		endif ()
+	endforeach ()
+	set(${out} "${kept}" PARENT_SCOPE)
+endfunction()
+
+# _darling_ppc_compile(<out-var> <name> <sources> <definitions> <include directories> <options>)
+#
+# Compiles the sources with the ppc compiler, in the object files that <out-var> gets. What the
+# calling directory (and its parents) compile with is used too: its include paths and -D
+# definitions, minus the clang resource directory and the C++ library (C headers only), whose headers are clang's own, and what GCC
+# defines by itself. Per-file COMPILE_FLAGS of the sources are honoured.
+function(_darling_ppc_compile out name sources extra_defs extra_includes options)
+	get_directory_property(dir_includes INCLUDE_DIRECTORIES)
+	get_directory_property(dir_defs COMPILE_DEFINITIONS)
+	set(includes "")
+	foreach (dir IN LISTS extra_includes dir_includes)
+		if (NOT dir MATCHES "/clang/|/libcxx/")
+			list(APPEND includes "-I${dir}")
+		endif ()
+	endforeach ()
+	set(defs "")
+	foreach (def IN LISTS dir_defs extra_defs)
+		string(REPLACE "'" "" def "${def}")
+		if (NOT def MATCHES "^(__APPLE__|__MACH__|__DYNAMIC__|-W.*)$")
+			if (def MATCHES "^-D")
+				list(APPEND defs "${def}")
+			else ()
+				list(APPEND defs "-D${def}")
+			endif ()
+		endif ()
+	endforeach ()
+
+	set(object_dir "${CMAKE_CURRENT_BINARY_DIR}/ppc/${name}.dir")
+	set(objects "")
+	foreach (source IN LISTS sources)
+		get_filename_component(source_abs "${source}" ABSOLUTE)
+		file(RELATIVE_PATH source_rel "${CMAKE_CURRENT_SOURCE_DIR}" "${source_abs}")
+		string(MAKE_C_IDENTIFIER "${source_rel}" source_id)
+		set(object "${object_dir}/${source_id}.o")
+		set(depfile "${object}.d")
+		get_source_file_property(file_flags "${source_abs}" COMPILE_FLAGS)
+		if (file_flags)
+			_darling_ppc_filter_flags(file_flags "${file_flags}")
+		else ()
+			set(file_flags "")
+		endif ()
+		# flags only the ppc compile takes, as they are (the filter above drops -O options, for one)
+		get_source_file_property(ppc_only_flags "${source_abs}" PPC_COMPILE_FLAGS)
+		if (ppc_only_flags)
+			separate_arguments(ppc_only_flags UNIX_COMMAND "${ppc_only_flags}")
+			list(APPEND file_flags ${ppc_only_flags})
+		endif ()
+		get_filename_component(source_ext "${source}" EXT)
+		set(language "")
+		set(compiler "${DARLING_PPC_GCC}")
+		set(language_flags ${DARLING_PPC_C_FLAGS})
+		set(src_options ${options})
+		if (source_ext MATCHES "\\.[sS]$")
+			set(language -x assembler-with-cpp)
+			# an assembly file does not get the force-included C headers of the library
+			set(src_options "")
+			set(skip_include FALSE)
+			foreach (option IN LISTS options)
+				if (skip_include)
+					set(skip_include FALSE)
+				elseif (option STREQUAL "-include")
+					set(skip_include TRUE)
+				else ()
+					list(APPEND src_options "${option}")
+				endif ()
+			endforeach ()
+		elseif (source_ext MATCHES "\\.(cpp|cc|cxx)$")
+			set(compiler "${DARLING_PPC_GXX}")
+			set(language_flags ${DARLING_PPC_CXX_FLAGS})
+		elseif (source_ext STREQUAL ".mm")
+			set(compiler "${DARLING_PPC_GXX}")
+			set(language_flags ${DARLING_PPC_CXX_FLAGS})
+			set(language -x objective-c++ -fnext-runtime -fobjc-exceptions)
+		elseif (source_ext STREQUAL ".m")
+			set(language -x objective-c -fnext-runtime -fobjc-exceptions)
+		endif ()
+		get_source_file_property(percent_registers "${source_abs}" PPC_PERCENT_REGISTERS)
+		if (percent_registers AND language)
+			# Assembly written for the GNU assembler (registers as %r3, statements separated by ;): the Mach-O
+			# assembler wants r3, and takes ; for a comment. The file is preprocessed, the registers and
+			# separators are rewritten, and the result is assembled.
+			add_custom_command(OUTPUT "${object}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
+				COMMAND sh -c "\"$0\" \"$@\" -E -P -x assembler-with-cpp \"${source_abs}\" | sed -E 's/%([rfv]*[0-9]+)/\\1/g; s/;/\\n/g' > \"${object}.s\"" "${compiler}" ${language_flags} ${defs} ${includes} ${src_options} ${file_flags}
+				COMMAND "${compiler}" ${language_flags} -x assembler -c "${object}.s" -o "${object}"
+				DEPENDS "${source_abs}" ${PPCLIB_COMPILE_DEPENDS}
+				COMMENT "Building ppc object ${source}"
+				VERBATIM)
+		else ()
+		add_custom_command(OUTPUT "${object}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
+			COMMAND "${compiler}" ${language_flags} ${defs} ${includes}
+				${src_options} ${file_flags} ${language}
+				-MD -MF "${depfile}" -MT "${object}" -c "${source_abs}" -o "${object}"
+			DEPENDS "${source_abs}" ${PPCLIB_COMPILE_DEPENDS}
+			DEPFILE "${depfile}"
+			COMMENT "Building ppc object ${source}"
+			VERBATIM)
+		endif ()
+		list(APPEND objects "${object}")
+	endforeach ()
+	set(${out} "${objects}" PARENT_SCOPE)
+endfunction()
+
+# darling_ppc_library(<name>
+#     SOURCES <file>...              C and assembly sources (relative to the calling directory)
+#     [COMPILE_DEPENDS <file>...]    files every compile waits for (the stamps of darling_ppc_mirror())
+#     [DEFINITIONS <-DX>...]         added to the directory's definitions
+#     [INCLUDE_DIRECTORIES <dir>...] searched before the directory's include directories
+#     [COMPILE_OPTIONS <opt>...]
+#     [LINK_OPTIONS <opt>...]        passed to ld64
+#     [OUTPUT_NAME <file>]           default lib<name>.dylib
+#     [INSTALL_NAME <path>] [COMPATIBILITY_VERSION <v>] [CURRENT_VERSION <v>]
+#     [REEXPORT <ppc library>...]    the names of other darling_ppc_library() libraries (re-exported)
+#     [LIBRARIES <ppc library>...]   other libraries to link (and to load at run time)
+#     [FIRSTPASS_SIBLINGS <ppc library>...]
+#                                    libraries that are linked circularly with this one, as with
+#                                    add_circular(): linked in their first pass form
+#     [STATIC_LIBGCC]                link the toolchain's libgcc.a (64-bit arithmetic helpers) into the image
+#     [ALLOW_UNDEFINED])             leave symbols of libraries that have no ppc build yet unresolved
+#                                    (looked up at run time) instead of failing the link
+#
+# Builds ${CMAKE_CURRENT_BINARY_DIR}/ppc/<OUTPUT_NAME>, a thin ppc dylib, in the targets <name>_ppc
+# and <name>_ppc_firstpass. The first pass leaves unresolved symbols alone (flat namespace); a
+# library's siblings link to it, so that libraries that need each other can be linked at all. The
+# final link resolves everything against the real libraries and fails on what is missing.
+function(darling_ppc_library name)
+	cmake_parse_arguments(PPCLIB "ALLOW_UNDEFINED;STATIC_LIBGCC"
+		"OUTPUT_NAME;INSTALL_NAME;COMPATIBILITY_VERSION;CURRENT_VERSION"
+		"SOURCES;OBJECT_LIBRARIES;COMPILE_DEPENDS;DEFINITIONS;INCLUDE_DIRECTORIES;COMPILE_OPTIONS;LINK_OPTIONS;REEXPORT;LIBRARIES;FIRSTPASS_SIBLINGS"
+		${ARGN})
+	if (NOT PPCLIB_SOURCES AND NOT PPCLIB_OBJECT_LIBRARIES)
+		message(FATAL_ERROR "darling_ppc_library(${name}): SOURCES or OBJECT_LIBRARIES is required")
+	endif ()
+	if (NOT PPCLIB_OUTPUT_NAME)
+		set(PPCLIB_OUTPUT_NAME "lib${name}.dylib")
+	endif ()
+	if (NOT PPCLIB_COMPATIBILITY_VERSION)
+		set(PPCLIB_COMPATIBILITY_VERSION 1.0.0)
+	endif ()
+
+	set(all_sources ${PPCLIB_SOURCES} ${DARLING_PPC_STUB_HELPER} ${DARLING_PPC_PRIVATE_HELPERS})
+	_darling_ppc_compile(objects ${name} "${all_sources}"
+		"${PPCLIB_DEFINITIONS}" "${PPCLIB_INCLUDE_DIRECTORIES}" "${PPCLIB_COMPILE_OPTIONS}")
+	# The objects of object libraries (darling_ppc_object_library()) defined before this call
+	foreach (objlib IN LISTS PPCLIB_OBJECT_LIBRARIES)
+		get_property(objlib_objects GLOBAL PROPERTY PPC_OBJECTS_${objlib})
+		if (NOT objlib_objects)
+			message(FATAL_ERROR "darling_ppc_library(${name}): ${objlib} has no ppc objects (not in DARLING_PPC_OBJECT_TARGETS, or defined later)")
+		endif ()
+		list(APPEND objects ${objlib_objects})
+	endforeach ()
+
+	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCLIB_OUTPUT_NAME}")
+	set(firstpass_output "${CMAKE_CURRENT_BINARY_DIR}/ppc/firstpass/${PPCLIB_OUTPUT_NAME}")
+
+	set(link_common -arch ppc -dylib -bind_at_load -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET}
+		-compatibility_version ${PPCLIB_COMPATIBILITY_VERSION})
+	if (PPCLIB_INSTALL_NAME)
+		list(APPEND link_common -install_name "${PPCLIB_INSTALL_NAME}")
+	endif ()
+	if (PPCLIB_CURRENT_VERSION)
+		list(APPEND link_common -current_version ${PPCLIB_CURRENT_VERSION})
+	endif ()
+
+	set(extra_inputs "")
+	set(extra_deps "")
+	# The other libraries are named by their targets: they may be defined after this call, so their
+	# files are read from the PPC_FILE target property when the build files are generated.
+	set(extra_file_deps "")
+	foreach (lib IN LISTS PPCLIB_LIBRARIES)
+		list(APPEND extra_inputs "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND extra_deps ${lib}_ppc)
+	endforeach ()
+	foreach (lib IN LISTS PPCLIB_REEXPORT)
+		list(APPEND extra_inputs -reexport_library "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND extra_deps ${lib}_ppc)
+	endforeach ()
+	set(sibling_inputs "")
+	set(sibling_deps "")
+	foreach (lib IN LISTS PPCLIB_FIRSTPASS_SIBLINGS)
+		list(APPEND sibling_inputs "$<TARGET_PROPERTY:${lib}_ppc_firstpass,PPC_FILE>")
+		list(APPEND sibling_deps ${lib}_ppc_firstpass)
+	endforeach ()
+	set(libgcc "")
+	if (PPCLIB_STATIC_LIBGCC)
+		set(libgcc "${DARLING_PPC_LIBGCC}")
+	endif ()
+
+	add_custom_command(OUTPUT "${firstpass_output}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc/firstpass"
+		COMMAND "${DARLING_PPC_LD}" ${link_common} -flat_namespace -undefined suppress
+			${PPCLIB_LINK_OPTIONS} -o "${firstpass_output}" ${objects} ${libgcc}
+		DEPENDS ${objects} "${DARLING_PPC_LD}"
+		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME} (first pass)"
+		VERBATIM)
+	add_custom_target(${name}_ppc_firstpass DEPENDS "${firstpass_output}")
+	add_dependencies(${name}_ppc_firstpass ${APPLE_TARGET_TRIPLET_PRIMARY}-ld)
+
+	set(undefined_option "")
+	if (PPCLIB_ALLOW_UNDEFINED)
+		set(undefined_option -undefined dynamic_lookup)
+	endif ()
+	add_custom_command(OUTPUT "${output}"
+		COMMAND "${DARLING_PPC_LD}" ${link_common} ${undefined_option} ${PPCLIB_LINK_OPTIONS}
+			-o "${output}" ${objects} ${libgcc} ${sibling_inputs} ${extra_inputs}
+		DEPENDS ${objects} "${DARLING_PPC_LD}" ${extra_file_deps}
+		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME}"
+		VERBATIM)
+	add_custom_target(${name}_ppc DEPENDS "${output}")
+	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${extra_deps} ${sibling_deps})
+	foreach (objlib IN LISTS PPCLIB_OBJECT_LIBRARIES)
+		add_dependencies(${name}_ppc ${objlib}_ppc_objects)
+		add_dependencies(${name}_ppc_firstpass ${objlib}_ppc_objects)
+	endforeach ()
+
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
+endfunction()
+
+# darling_ppc_prebuilt_library(<name> <file in the toolchain's target lib directory> INSTALL_NAME <path>
+#                              [CHANGE <old> <new>]...)
+#
+# A ppc dylib that the toolchain ships ready built (the GCC runtime libraries), with its install name
+# and the paths of its dependencies pointed at the system's. The result is the PPC_FILE of <name>_ppc,
+# for darling_ppc_merge() like a library built here.
+function(darling_ppc_prebuilt_library name file)
+	cmake_parse_arguments(PREBUILT "" "INSTALL_NAME" "CHANGE" ${ARGN})
+	set(source "${DARLING_PPC_TOOLCHAIN}/${DARLING_PPC_TRIPLE}/lib/${file}")
+	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${file}")
+	set(changes "")
+	set(rest ${PREBUILT_CHANGE})
+	while (rest)
+		list(POP_FRONT rest old new)
+		list(APPEND changes COMMAND "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-install_name_tool" -change "${old}" "${new}" "${output}")
+	endwhile ()
+	add_custom_command(OUTPUT "${output}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
+		COMMAND "${CMAKE_COMMAND}" -E copy "${source}" "${output}"
+		COMMAND "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-install_name_tool" -id "${PREBUILT_INSTALL_NAME}" "${output}"
+		${changes}
+		DEPENDS "${source}"
+		COMMENT "Preparing the ppc ${file}"
+		VERBATIM)
+	add_custom_target(${name}_ppc DEPENDS "${output}")
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+endfunction()
+
+# darling_ppc_mirror(<target> <source dir> <destination dir> [BYPRODUCTS <file>...])
+#
+# Copies a tree of Objective-C headers and sources to the destination with the clang-only annotations
+# that GCC cannot parse removed (nullability, lightweight generics, __kindof; cmake/ppc/sanitize-objc.py).
+# The sources of such a tree are compiled from the copy, and its headers are found there first. The
+# files that are compiled are named in BYPRODUCTS, so that their compiles wait for the copy.
+function(darling_ppc_mirror target src dst)
+	cmake_parse_arguments(MIRROR "" "" "BYPRODUCTS" ${ARGN})
+	file(GLOB_RECURSE inputs CONFIGURE_DEPENDS "${src}/*.h" "${src}/*.m" "${src}/*.c")
+	list(FILTER inputs EXCLUDE REGEX "/(submodules|Examples|tests?)/")
+	set(stamp "${dst}.stamp")
+	add_custom_command(OUTPUT "${stamp}" BYPRODUCTS ${MIRROR_BYPRODUCTS}
+		COMMAND python3 "${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py" "${src}" "${dst}"
+		COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+		DEPENDS ${inputs} "${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py"
+		COMMENT "Preparing the ppc copy of ${src}"
+		VERBATIM)
+	foreach (file IN LISTS MIRROR_BYPRODUCTS)
+		set_source_files_properties("${file}" PROPERTIES GENERATED TRUE)
+	endforeach ()
+	add_custom_target(${target} DEPENDS "${stamp}")
+endfunction()
+
+# darling_ppc_object_library(<object library target>)
+#
+# Compiles the sources of an existing OBJECT library target with the ppc compiler, with the compile
+# flags the calling directory has (-D, -I, -include, -std= of CMAKE_C_FLAGS), once the directory is
+# fully processed (per-file flags set after the library was created are honoured). The object files
+# are recorded under the name of the library (global property PPC_OBJECTS_<name>) for
+# darling_ppc_library(... OBJECT_LIBRARIES <name>...). add_darling_object_library() calls this for
+# the libraries listed in DARLING_PPC_OBJECT_TARGETS. DARLING_PPC_OBJECT_OPTIONS are further options
+# for all of them (the directory's own -D options that add_definitions() keeps out of its properties).
+function(_darling_ppc_object_library_deferred name)
+	# The calling directory can replace the sources (PPC_OBJECT_SOURCES_<name>) or leave some out
+	# (PPC_OBJECT_EXCLUDE_<name>, for those that need Blocks, dispatch or another service the
+	# ppc slice does not have), or add some (PPC_OBJECT_EXTRA_SOURCES_<name>)
+	if (DEFINED PPC_OBJECT_SOURCES_${name})
+		set(sources ${PPC_OBJECT_SOURCES_${name}})
+	else ()
+		get_target_property(sources ${name} SOURCES)
+	endif ()
+	if (PPC_OBJECT_EXCLUDE_${name})
+		list(REMOVE_ITEM sources ${PPC_OBJECT_EXCLUDE_${name}})
+	endif ()
+	list(APPEND sources ${PPC_OBJECT_EXTRA_SOURCES_${name}})
+	list(REMOVE_DUPLICATES sources)
+	set(options "")
+	separate_arguments(c_flags UNIX_COMMAND "${CMAKE_C_FLAGS}")
+	set(take_next FALSE)
+	foreach (flag IN LISTS c_flags)
+		if (take_next)
+			list(APPEND options "${flag}")
+			set(take_next FALSE)
+		elseif (flag STREQUAL "-include")
+			list(APPEND options "${flag}")
+			set(take_next TRUE)
+		elseif (flag MATCHES "^(-D|-I|-std=)")
+			list(APPEND options "${flag}")
+		endif ()
+	endforeach ()
+	list(APPEND options ${DARLING_PPC_OBJECT_OPTIONS} ${PPC_OBJECT_OPTIONS_${name}})
+	# The variants (cancelable, extsn, ...) are the same sources with other definitions on the target
+	get_target_property(target_flags ${name} COMPILE_FLAGS)
+	if (target_flags)
+		_darling_ppc_filter_flags(target_flags "${target_flags}")
+		list(APPEND options ${target_flags})
+	endif ()
+	get_target_property(target_defs ${name} COMPILE_DEFINITIONS)
+	foreach (def IN LISTS target_defs)
+		if (def)
+			list(APPEND options "-D${def}")
+		endif ()
+	endforeach ()
+	_darling_ppc_compile(objects ${name} "${sources}" "" "" "${options}")
+	set_property(GLOBAL PROPERTY PPC_OBJECTS_${name} "${objects}")
+	add_custom_target(${name}_ppc_objects DEPENDS ${objects})
+endfunction()
+
+function(darling_ppc_object_library name)
+	# The arguments of a deferred call are evaluated when it runs, by when this function's variables are gone
+	cmake_language(EVAL CODE "cmake_language(DEFER CALL _darling_ppc_object_library_deferred ${name})")
+endfunction()
+
+# darling_ppc_merge(<clang target> <ppc library>)
+#
+# After <clang target> is linked (and signed), puts the ppc slice of <ppc library> into the fat
+# file it produced, replacing an older ppc slice. Redone when either side is rebuilt. Part of `all`.
+function(darling_ppc_merge target ppc_name)
+	set(ppc_file "$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_FILE>")
+	set(fat "$<TARGET_FILE:${target}>")
+	set(stamp "${CMAKE_CURRENT_BINARY_DIR}/ppc/${target}.merge-stamp")
+	add_custom_command(OUTPUT "${stamp}"
+		COMMAND "${CMAKE_COMMAND}" -DLIPO=${DARLING_PPC_LIPO} "-DFAT=${fat}" -DPPC=${ppc_file}
+			-P "${DARLING_PPC_MERGE_SCRIPT}"
+		COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+		DEPENDS ${target} ${ppc_name}_ppc "${ppc_file}" "${DARLING_PPC_MERGE_SCRIPT}"
+		COMMENT "Adding the ppc slice to $<TARGET_FILE_NAME:${target}>"
+		VERBATIM)
+	add_custom_target(${target}_ppc_merge ALL DEPENDS "${stamp}")
+endfunction()
+
+cmake_policy(POP)

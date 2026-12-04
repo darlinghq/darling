@@ -361,7 +361,89 @@ if (libm_arch_count GREATER 1)
 	# Each slice's link gets the objects of the other slices too, which it skips
 	string(APPEND LIBM_LINK_FLAGS " -Wl,-no_arch_warnings")
 endif ()
-add_circular(system_m FAT
+# The sources of the ppc slice (opt-in, see cmake/darling_ppc.cmake): the generic ones and those of Source/PowerPC
+set(libm_ppc_sources
+	${libm_sources}
+		Source/PowerPC/ArcHyperbolicDD.c
+		Source/PowerPC/ArcSinCosDD.c
+		Source/PowerPC/ArcTanDD.c
+		Source/PowerPC/AuxiliaryDD.c
+		Source/PowerPC/ErfDD.c
+		Source/PowerPC/ExpDD.c
+		Source/PowerPC/ExpTableLD.c
+		Source/PowerPC/FastSinCos.c
+		Source/PowerPC/GammaDD.c
+		Source/PowerPC/HyperbolicDD.c
+		Source/PowerPC/LogDD.c
+		Source/PowerPC/LogTableLD.c
+		Source/PowerPC/PowerDD.c
+		Source/PowerPC/SinCosTanDD.c
+		Source/PowerPC/SqrtDD.c
+		Source/PowerPC/arctg.c
+		Source/PowerPC/ashachath.c
+		Source/PowerPC/asinacos.c
+		Source/PowerPC/atan2.c
+		Source/PowerPC/ceilfloor.c
+		Source/PowerPC/complex.c
+		Source/PowerPC/complexld64.c
+		Source/PowerPC/containsNothingPowerPC.c
+		Source/PowerPC/copysign.c
+		Source/PowerPC/d3ops.c
+		Source/PowerPC/e_j0.c
+		Source/PowerPC/e_j1.c
+		Source/PowerPC/e_jn.c
+		Source/PowerPC/erfcerf.c
+		Source/PowerPC/expTable.c
+		Source/PowerPC/fabs.c
+		Source/PowerPC/fenv.c
+		Source/PowerPC/sincos.c
+		Source/PowerPC/c99extra.c
+		Source/PowerPC/finite.c
+		Source/PowerPC/floating.c
+		Source/PowerPC/fpmacros.c
+		Source/PowerPC/frexpldexp.c
+		Source/PowerPC/gamma.c
+		Source/PowerPC/gamma9.c
+		Source/PowerPC/hypot.c
+		Source/PowerPC/ld64.c
+		Source/PowerPC/lgamma.c
+		Source/PowerPC/libversion.c
+		Source/PowerPC/logTable.c
+		Source/PowerPC/logb.c
+		Source/PowerPC/matherr.c
+		Source/PowerPC/minmaxdim.c
+		Source/PowerPC/nan.c
+		Source/PowerPC/nanl.c
+		Source/PowerPC/nanl64.c
+		Source/PowerPC/nextafter.c
+		Source/PowerPC/power.c
+		Source/PowerPC/remmod.c
+		Source/PowerPC/rndint.c
+		Source/PowerPC/rndtol.c
+		Source/PowerPC/s_cbrt.c
+		Source/PowerPC/scalb.c
+		Source/PowerPC/shchth.c
+		Source/PowerPC/significand.c
+		Source/PowerPC/sqrt.c
+		Source/PowerPC/tableExpD.c
+		Source/PowerPC/tableLogD.c
+		Source/PowerPC/tanatantable.c
+		Source/PowerPC/tg.c
+		Source/PowerPC/w_cabs.c
+		Source/PowerPC/w_drem.c
+		Source/PowerPC/w_scalb.c
+)
+# long double is 128 bits on ppc; these sources provide the entry points (named $LDBL64) of programs built
+# with long double as 64 bits, and are compiled that way
+set_source_files_properties(Source/PowerPC/ld64.c Source/PowerPC/complexld64.c Source/PowerPC/nanl64.c
+	PROPERTIES COMPILE_FLAGS "-mlong-double-64")
+# the simd functions use vector extensions of clang
+list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c)
+
+add_circular(system_m FAT PPC PPC_STRICT
+	PPC_SOURCES ${libm_ppc_sources}
+	PPC_OPTIONS -I${CMAKE_CURRENT_SOURCE_DIR}/Source/PowerPC
+	PPC_SIBLINGS system_kernel system_c system_malloc system_pthread platform system_dyld compiler_rt
 	OBJECTS
 		${libm_arch_objects}
 	SIBLINGS
