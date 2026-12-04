@@ -19,6 +19,7 @@
 #include <netinet/tcp.h>
 #include <sys/epoll.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -742,6 +743,184 @@ static long sys_rename(struct fex_i386_state* st, const uint32_t a[6])
 	return fex_host_syscall(SYS_renameat2, AT_FDCWD, a[0], AT_FDCWD, a[1], 0, 0);
 }
 
+static long sys_faccessat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_faccessat, (int32_t)a[0], a[1], (int32_t)a[2], 0, 0, 0);
+}
+
+static long sys_readlinkat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	if (rc != 0)
+		return rc;
+	if ((int32_t)a[3] <= 0)
+		return -EINVAL;
+	if (!a[2] || !guest_range_ok(a[2], a[3]))
+		return -EFAULT;
+	return fex_host_syscall(SYS_readlinkat, (int32_t)a[0], a[1], a[2], (int32_t)a[3], 0, 0);
+}
+
+static long sys_unlinkat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_unlinkat, (int32_t)a[0], a[1], (int32_t)a[2], 0, 0, 0);
+}
+
+static long sys_mkdirat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_mkdirat, (int32_t)a[0], a[1], a[2], 0, 0, 0);
+}
+
+static long sys_mknodat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_mknodat, (int32_t)a[0], a[1], a[2], a[3], 0, 0);
+}
+
+static long sys_link(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	if (rc == 0)
+		rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_linkat, AT_FDCWD, a[0], AT_FDCWD, a[1], 0, 0);
+}
+
+static long sys_linkat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	if (rc == 0)
+		rc = check_guest_str(a[3]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_linkat, (int32_t)a[0], a[1], (int32_t)a[2], a[3], (int32_t)a[4], 0);
+}
+
+static long sys_symlink(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	if (rc == 0)
+		rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_symlinkat, a[0], AT_FDCWD, a[1], 0, 0, 0);
+}
+
+static long sys_symlinkat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	if (rc == 0)
+		rc = check_guest_str(a[2]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_symlinkat, a[0], (int32_t)a[1], a[2], 0, 0, 0);
+}
+
+static long sys_renameat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	const uint32_t flags = st->eax == 353 ? a[4] : 0;
+	long rc = check_guest_str(a[1]);
+	if (rc == 0)
+		rc = check_guest_str(a[3]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_renameat2, (int32_t)a[0], a[1], (int32_t)a[2], a[3], flags, 0);
+}
+
+static long sys_chmod(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_fchmodat, AT_FDCWD, a[0], a[1], 0, 0, 0);
+}
+
+static long sys_fchmodat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_fchmodat, (int32_t)a[0], a[1], a[2], 0, 0, 0);
+}
+
+static long sys_chown32(struct fex_i386_state* st, const uint32_t a[6])
+{
+	const int flags = st->eax == 198 ? AT_SYMLINK_NOFOLLOW : 0;
+	long rc = check_guest_str(a[0]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_fchownat, AT_FDCWD, a[0], a[1], a[2], flags, 0);
+}
+
+static long sys_fchownat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : fex_host_syscall(SYS_fchownat, (int32_t)a[0], a[1], a[2], a[3], (int32_t)a[4], 0);
+}
+
+static long sys_utimensat(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (a[1]) {
+		long rc = check_guest_str(a[1]);
+		if (rc != 0)
+			return rc;
+	}
+	struct timespec hts[2];
+	if (a[2]) {
+		struct i386_timespec gts[2];
+		long rc = copy_in(gts, a[2], sizeof(gts));
+		if (rc != 0)
+			return rc;
+		for (int i = 0; i < 2; i++) {
+			const int special = gts[i].tv_nsec == UTIME_NOW || gts[i].tv_nsec == UTIME_OMIT;
+			hts[i].tv_sec = special ? 0 : gts[i].tv_sec;
+			hts[i].tv_nsec = gts[i].tv_nsec;
+		}
+	}
+	return fex_host_syscall(SYS_utimensat, (int32_t)a[0], a[1], a[2] ? HPTR(hts) : 0, (int32_t)a[3], 0, 0);
+}
+
+static long sys_utimes(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[0]);
+	if (rc != 0)
+		return rc;
+	struct timespec hts[2];
+	if (a[1]) {
+		struct i386_timeval gtv[2];
+		rc = copy_in(gtv, a[1], sizeof(gtv));
+		if (rc != 0)
+			return rc;
+		for (int i = 0; i < 2; i++) {
+			if (gtv[i].tv_usec < 0 || gtv[i].tv_usec >= 1000000)
+				return -EINVAL;
+			hts[i].tv_sec = gtv[i].tv_sec;
+			hts[i].tv_nsec = (long)gtv[i].tv_usec * 1000L;
+		}
+	}
+	return fex_host_syscall(SYS_utimensat, AT_FDCWD, a[0], a[1] ? HPTR(hts) : 0, 0, 0, 0);
+}
+
+_Static_assert(SYS_setxattr == 5 && SYS_fremovexattr == 16, "arm64 xattr syscall numbering");
+
+static long sys_xattr(struct fex_i386_state* st, const uint32_t a[6])
+{
+	const uint32_t idx = st->eax - 226u;
+	const uint32_t group = idx / 3u;
+	const int is_fd = (idx % 3u) == 2u;
+	long rc = is_fd ? 0 : check_guest_str(a[0]);
+	if (rc == 0 && group != 2u)
+		rc = check_guest_str(a[1]);
+	if (rc != 0)
+		return rc;
+	if ((group <= 1u && a[3] && (!a[2] || !guest_range_ok(a[2], a[3]))) ||
+	    (group == 2u && a[2] && (!a[1] || !guest_range_ok(a[1], a[2]))))
+		return -EFAULT;
+	return fex_host_syscall(SYS_setxattr + (long)idx, is_fd ? (long)(int32_t)a[0] : (long)a[0],
+		a[1], a[2], a[3], (int32_t)a[4], 0);
+}
+
 static long sys_gettimeofday(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1413,25 +1592,34 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT_BUF(4, "write", SYS_write, 1, 2),
 	CUSTOM(5, "open", sys_open),
 	DIRECT(6, "close", SYS_close),
+	CUSTOM(9, "link", sys_link),
 	CUSTOM(10, "unlink", sys_unlink),
 	DIRECT(12, "chdir", SYS_chdir),
 	CUSTOM(13, "time", sys_time),
+	CUSTOM(15, "chmod", sys_chmod),
 	CUSTOM(19, "lseek", sys_lseek),
 	DIRECT(20, "getpid", SYS_getpid),
 	CUSTOM(33, "access", sys_access),
+	DIRECT(36, "sync", SYS_sync),
 	CUSTOM(38, "rename", sys_rename),
 	CUSTOM(39, "mkdir", sys_mkdir),
 	CUSTOM(40, "rmdir", sys_rmdir),
 	DIRECT(41, "dup", SYS_dup),
 	CUSTOM(42, "pipe", sys_pipe),
+	DIRECT(60, "umask", SYS_umask),
 	CUSTOM(63, "dup2", sys_dup2),
 	DIRECT(64, "getppid", SYS_getppid),
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
+	CUSTOM(83, "symlink", sys_symlink),
 	CUSTOM(85, "readlink", sys_readlink),
+	DIRECT(94, "fchmod", SYS_fchmod),
+	DIRECT(118, "fsync", SYS_fsync),
+	DIRECT(133, "fchdir", SYS_fchdir),
 	CUSTOM(140, "_llseek", sys_llseek),
 	CUSTOM(142, "_newselect", sys_select),
 	CUSTOM(145, "readv", sys_readv),
 	CUSTOM(146, "writev", sys_writev),
+	DIRECT(148, "fdatasync", SYS_fdatasync),
 	DIRECT(158, "sched_yield", SYS_sched_yield),
 	CUSTOM(162, "nanosleep", sys_nanosleep),
 	CUSTOM(168, "poll", sys_poll),
@@ -1443,12 +1631,27 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(195, "stat64", sys_stat64),
 	CUSTOM(196, "lstat64", sys_lstat64),
 	CUSTOM(197, "fstat64", sys_fstat64),
+	CUSTOM(198, "lchown32", sys_chown32),
 	DIRECT(199, "getuid32", SYS_getuid),
 	DIRECT(200, "getgid32", SYS_getgid),
 	DIRECT(201, "geteuid32", SYS_geteuid),
 	DIRECT(202, "getegid32", SYS_getegid),
+	DIRECT(207, "fchown32", SYS_fchown),
+	CUSTOM(212, "chown32", sys_chown32),
 	CUSTOM(220, "getdents64", sys_getdents64),
 	DIRECT(224, "gettid", SYS_gettid),
+	CUSTOM(226, "setxattr", sys_xattr),
+	CUSTOM(227, "lsetxattr", sys_xattr),
+	CUSTOM(228, "fsetxattr", sys_xattr),
+	CUSTOM(229, "getxattr", sys_xattr),
+	CUSTOM(230, "lgetxattr", sys_xattr),
+	CUSTOM(231, "fgetxattr", sys_xattr),
+	CUSTOM(232, "listxattr", sys_xattr),
+	CUSTOM(233, "llistxattr", sys_xattr),
+	CUSTOM(234, "flistxattr", sys_xattr),
+	CUSTOM(235, "removexattr", sys_xattr),
+	CUSTOM(236, "lremovexattr", sys_xattr),
+	CUSTOM(237, "fremovexattr", sys_xattr),
 	CUSTOM(240, "futex", sys_futex),
 	DIRECT(252, "exit_group", SYS_exit_group),
 	CUSTOM(254, "epoll_create", sys_epoll_create),
@@ -1457,15 +1660,27 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(265, "clock_gettime", sys_clock_gettime),
 	CUSTOM(266, "clock_getres", sys_clock_getres),
 	CUSTOM(267, "clock_nanosleep", sys_clock_nanosleep),
+	CUSTOM(271, "utimes", sys_utimes),
 	CUSTOM(291, "inotify_init", sys_inotify_init),
 	CUSTOM(292, "inotify_add_watch", sys_inotify_add_watch),
 	CUSTOM(293, "inotify_rm_watch", sys_inotify_rm_watch),
 	CUSTOM(295, "openat", sys_openat),
+	CUSTOM(296, "mkdirat", sys_mkdirat),
+	CUSTOM(297, "mknodat", sys_mknodat),
+	CUSTOM(298, "fchownat", sys_fchownat),
 	CUSTOM(300, "fstatat64", sys_fstatat64),
+	CUSTOM(301, "unlinkat", sys_unlinkat),
+	CUSTOM(302, "renameat", sys_renameat),
+	CUSTOM(303, "linkat", sys_linkat),
+	CUSTOM(304, "symlinkat", sys_symlinkat),
+	CUSTOM(305, "readlinkat", sys_readlinkat),
+	CUSTOM(306, "fchmodat", sys_fchmodat),
+	CUSTOM(307, "faccessat", sys_faccessat),
 	CUSTOM(308, "pselect6", sys_select),
 	CUSTOM(309, "ppoll", sys_ppoll),
 	CUSTOM(318, "getcpu", sys_getcpu),
 	CUSTOM(319, "epoll_pwait", sys_epoll_wait),
+	CUSTOM(320, "utimensat", sys_utimensat),
 	CUSTOM(322, "timerfd_create", sys_timerfd_create),
 	CUSTOM(323, "eventfd", sys_eventfd),
 	CUSTOM(325, "timerfd_settime", sys_timerfd_settime),
@@ -1478,6 +1693,7 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(332, "inotify_init1", sys_inotify_init1),
 	CUSTOM(333, "preadv", sys_preadv),
 	CUSTOM(334, "pwritev", sys_pwritev),
+	CUSTOM(353, "renameat2", sys_renameat),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
 	CUSTOM(45, "brk", sys_brk),

@@ -95,7 +95,9 @@ static const uint32_t g_translated[] = {
 	5, 295,
 	19, 140, 180, 181, 183, 193, 194, 333, 334,
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
-	10, 12, 33, 38, 39, 40, 85, 195, 196, 197, 300,
+	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
+	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353,
 	13, 78, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 91, 125, 163, 192,
@@ -1408,6 +1410,86 @@ static void test_kqueue_fds(void)
 	close((int)sfd);
 }
 
+static void test_fs_at_and_xattr(void)
+{
+	char dir[64];
+	snprintf(dir, sizeof(dir), "t32at.%d", getpid());
+	check(SYS(296, AT_FDCWD_I386, gstr(dir), 0755, 0, 0, 0) == 0, "mkdirat(AT_FDCWD)");
+	int dfd = open(dir, O_RDONLY | O_DIRECTORY);
+	int cwd = open(".", O_RDONLY | O_DIRECTORY);
+	check(SYS(133, dfd, 0, 0, 0, 0, 0) == 0 && SYS(133, cwd, 0, 0, 0, 0, 0) == 0, "fchdir round-trip");
+	close(cwd);
+
+	int fd = openat(dfd, "base", O_CREAT | O_RDWR | O_TRUNC, 0600);
+	write(fd, "hello", 5);
+	check(SYS(118, fd, 0, 0, 0, 0, 0) == 0 && SYS(148, fd, 0, 0, 0, 0, 0) == 0, "fsync and fdatasync");
+	check(SYS(94, fd, 0644, 0, 0, 0, 0) == 0 && SYS(207, fd, (uint32_t)-1, (uint32_t)-1, 0, 0, 0) == 0, "fchmod and fchown32");
+	check(SYS(297, dfd, gstr("fifo"), S_IFIFO | 0600, 0, 0, 0) == 0, "mknodat FIFO");
+	check(SYS(307, dfd, gstr("base"), 4 /* R_OK */, 0, 0, 0) == 0, "faccessat");
+	check(SYS(306, dfd, gstr("base"), 0640, 0, 0, 0) == 0, "fchmodat");
+	check(SYS(298, dfd, gstr("base"), (uint32_t)-1, (uint32_t)-1, 0, 0) == 0, "fchownat");
+
+	check(SYS(303, dfd, gstr("base"), dfd, gstr("hard"), 0, 0) == 0, "linkat");
+	check(SYS(304, gstr("base"), dfd, gstr("sym"), 0, 0, 0) == 0, "symlinkat");
+	uint8_t* rbuf = gbuf(16);
+	check(SYS(305, dfd, gstr("sym"), guest(rbuf), 16, 0, 0) == 4 && !memcmp(rbuf, "base", 4), "readlinkat");
+	check(SYS(305, dfd, gstr("sym"), 0xfffffff8u, 16, 0, 0) == -EFAULT, "readlinkat rejects buffer crossing 4 GiB");
+	check(SYS(302, dfd, gstr("hard"), dfd, gstr("hard2"), 0, 0) == 0, "renameat");
+	check(SYS(353, dfd, gstr("hard2"), dfd, gstr("sym"), 1 /* RENAME_NOREPLACE */, 0) == -EEXIST, "renameat2 honours RENAME_NOREPLACE");
+
+	char p1[80], p2[80], ps[80];
+	snprintf(p1, sizeof(p1), "%s/base", dir);
+	snprintf(p2, sizeof(p2), "%s/l2", dir);
+	snprintf(ps, sizeof(ps), "%s/s2", dir);
+	check(SYS(9, gstr(p1), gstr(p2), 0, 0, 0, 0) == 0 && SYS(83, gstr("base"), gstr(ps), 0, 0, 0, 0) == 0, "link and symlink");
+	check(SYS(15, gstr(p1), 0644, 0, 0, 0, 0) == 0 && SYS(212, gstr(p1), (uint32_t)-1, (uint32_t)-1, 0, 0, 0) == 0 &&
+		SYS(198, gstr(ps), (uint32_t)-1, (uint32_t)-1, 0, 0, 0) == 0, "chmod, chown32 and lchown32");
+	long old_mask = SYS(60, 0077, 0, 0, 0, 0, 0);
+	check(old_mask >= 0 && SYS(60, (uint32_t)old_mask, 0, 0, 0, 0, 0) == 0077, "umask");
+
+	int32_t* uts = (int32_t*)gbuf(16);
+	uts[0] = 1700000100;
+	uts[1] = 123456000;
+	uts[2] = 0;
+	uts[3] = 0x3ffffffe; // UTIME_OMIT
+	check(SYS(320, dfd, gstr("base"), guest(uts), 0, 0, 0) == 0 && SYS(320, fd, 0, guest(uts), 0, 0, 0) == 0,
+		"utimensat sets atime with UTIME_OMIT and supports NULL path (futimens)");
+	uint8_t* st = gbuf(96);
+	check(SYS(197, fd, guest(st), 0, 0, 0, 0) == 0 && field(st, 64, 4) == 1700000100, "fstat64 observes updated atime");
+	int32_t* utv = (int32_t*)gbuf(16);
+	utv[0] = 1700000200;
+	utv[1] = 500000;
+	utv[2] = 1700000300;
+	utv[3] = 250000;
+	check(SYS(271, gstr(p1), guest(utv), 0, 0, 0, 0) == 0 && field((SYS(197, fd, guest(st), 0, 0, 0, 0), st), 72, 4) == 1700000300,
+		"utimes updates mtime");
+	utv[1] = 1000000;
+	check(SYS(271, gstr(p1), guest(utv), 0, 0, 0, 0) == -EINVAL, "utimes rejects out-of-range tv_usec");
+
+	uint32_t xname = gstr("user.fex32");
+	uint8_t* xbuf = gbuf(64);
+	check(SYS(226, gstr(p1), xname, 0xfffffff8u, 16, 0, 0) == -EFAULT &&
+		SYS(229, gstr(p1), xname, 0xfffffff8u, 16, 0, 0) == -EFAULT &&
+		SYS(232, gstr(p1), 0xfffffff8u, 16, 0, 0, 0) == -EFAULT, "xattr calls reject buffers crossing 4 GiB");
+	long xr = SYS(228, fd, xname, gstr("val"), 3, 0, 0);
+	if (xr == 0) {
+		check(SYS(231, fd, xname, guest(xbuf), 64, 0, 0) == 3 && !memcmp(xbuf, "val", 3), "fsetxattr and fgetxattr round-trip");
+		check(SYS(234, fd, guest(xbuf), 64, 0, 0, 0) > 0 && SYS(237, fd, xname, 0, 0, 0, 0) == 0, "flistxattr and fremovexattr");
+	} else {
+		check(xr == -EOPNOTSUPP, "fsetxattr reaches kernel on filesystem without user xattrs");
+	}
+
+	close(fd);
+	SYS(301, dfd, gstr("fifo"), 0, 0, 0, 0);
+	SYS(301, dfd, gstr("hard2"), 0, 0, 0, 0);
+	SYS(301, dfd, gstr("sym"), 0, 0, 0, 0);
+	SYS(301, dfd, gstr("l2"), 0, 0, 0, 0);
+	SYS(301, dfd, gstr("s2"), 0, 0, 0, 0);
+	check(SYS(301, dfd, gstr("base"), 0, 0, 0, 0) == 0, "unlinkat file");
+	close(dfd);
+	check(SYS(301, AT_FDCWD_I386, gstr(dir), 0x200 /* AT_REMOVEDIR */, 0, 0, 0) == 0, "unlinkat AT_REMOVEDIR");
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -1443,6 +1525,7 @@ int main(void)
 	test_futex_and_dir();
 	test_mux();
 	test_kqueue_fds();
+	test_fs_at_and_xattr();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
