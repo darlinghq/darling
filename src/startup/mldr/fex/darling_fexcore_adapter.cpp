@@ -31,6 +31,7 @@
 #include "fex_callback_frames.h"
 #include "fex_signal_checks.h"
 #include "fex_smc_table.h"
+#include "fex_x87.h"
 
 namespace {
 
@@ -515,6 +516,25 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
 
   if (!guest.frame_restored) {
     frame->State.gregs[FEXCore::X86State::REG_RAX] = guest.eax;
+    if (!(guest.signal_request && guest.signal_request->restart_syscall)) {
+      if (guest.ret_flags & FEX_I386_RET_EDX) {
+        frame->State.gregs[FEXCore::X86State::REG_RDX] = guest.edx;
+      }
+      if (guest.ret_flags & FEX_I386_RET_X87_F64) {
+        const uint8_t new_top = static_cast<uint8_t>((frame->State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] - 1U) & 7U);
+        frame->State.flags[FEXCore::X86State::X87FLAG_TOP_LOC] = new_top;
+        frame->State.flags[FEXCore::X86State::X87FLAG_C1_LOC] = 0;
+        frame->State.AbridgedFTW |= static_cast<uint8_t>(1U << new_top);
+        if (FEXCore::Config::Get_X87REDUCEDPRECISION()()) {
+          frame->State.mm[new_top][0] = guest.fpu_ret_bits;
+          frame->State.mm[new_top][1] = 0;
+        } else {
+          const fex_x87_ext80 ext = fex_f64_bits_to_x87(guest.fpu_ret_bits);
+          frame->State.mm[new_top][0] = ext.mantissa;
+          frame->State.mm[new_top][1] = ext.sign_exp;
+        }
+      }
+    }
     for (uint32_t i = 0; i < kTlsEntries; i++) {
       if (!(guest.tls_update & (1u << i))) {
         continue;
