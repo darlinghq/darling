@@ -2126,6 +2126,7 @@ static long dispatch_syscall32(struct fex_i386_state* state)
 	}
 	if (!state->frame_restored)
 		state->eax = (uint32_t)ret;
+	state->unwind_thread = fex_elfcalls_has_pending_terminate() ? 1 : 0;
 	return ret;
 }
 

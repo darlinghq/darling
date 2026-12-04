@@ -25,5 +25,36 @@ void fex_start_main_thread32(struct load_results* lr)
 	state.eip = (uint32_t)lr->entry_point;
 	state.esp = (uint32_t)lr->stack_top;
 	state.eflags = 0x202;
-	_exit(fex_run_thread32(&state, fex_linux_syscall32_dispatch));
+	int rc = fex_run_thread32(&state, fex_linux_syscall32_dispatch);
+	fex_elfcalls_flush_deferred_terminate();
+	_exit(rc);
+}
+
+void fex_start_darling_thread32(void* pth, int port, uintptr_t real_entry, uintptr_t arg1,
+	uintptr_t arg2, uintptr_t arg3, uintptr_t entry_point, uintptr_t stack_ptr)
+{
+	uintptr_t top = (stack_ptr & ~(uintptr_t)15) - 8;
+	if (entry_point > UINT32_MAX || stack_ptr > UINT32_MAX || top < 28) {
+		fprintf(stderr, "mldr: i386 thread entry 0x%lx or stack 0x%lx is out of range\n",
+			(unsigned long)entry_point, (unsigned long)stack_ptr);
+		_exit(1);
+	}
+	uint32_t* sp = (uint32_t*)(top - 28);
+	sp[0] = 0;
+	sp[1] = (uint32_t)(uintptr_t)pth;
+	sp[2] = (uint32_t)port;
+	sp[3] = (uint32_t)real_entry;
+	sp[4] = (uint32_t)arg1;
+	sp[5] = (uint32_t)arg2;
+	sp[6] = (uint32_t)arg3;
+
+	struct fex_i386_state state;
+	memset(&state, 0, sizeof(state));
+	state.eip = (uint32_t)entry_point;
+	state.esp = (uint32_t)(uintptr_t)sp;
+	state.eflags = 0x202;
+
+	int rc = fex_run_thread32(&state, fex_linux_syscall32_dispatch);
+	fex_elfcalls_flush_deferred_terminate();
+	_exit(rc);
 }

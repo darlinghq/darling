@@ -88,6 +88,9 @@ run_test mldr_fex_guest_alloc32_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/guest_alloc32.c" "$fex_dir/fex_guest_alloc32.c"
 covered_ctest+=(mldr_fex_guest_alloc32)
 
+run_test mldr_thread_stack_test "$cc" "${mldr_cflags[@]}" "-I$root/src/startup/mldr/elfcalls" \
+	"$root/tests/mldr/thread_stack.c" "$root/src/startup/mldr/elfcalls/thread_stack.c" "$fex_dir/fex_guest_alloc32.c"
+
 # the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage; stack.c reads
 # darling-config.h, which CMake generates
 mkdir -p "$out/include"

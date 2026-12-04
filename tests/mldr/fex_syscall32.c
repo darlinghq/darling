@@ -717,12 +717,33 @@ static const void* fake_sockaddr(void) { return &g_fake_sockaddr; }
 static void* fake_stack(void) { return (void*)0x12340000; }
 static int fake_nofile(unsigned int limits[2]) { limits[0] = 1024; limits[1] = 4096; return 0; }
 
-static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out)
+static void *g_tc_entry, *g_tc_dthread, *g_tc_ret = (void*)0x22334400, *g_term_stack;
+static uintptr_t g_tc_args[4];
+static unsigned long g_tc_stacksz, g_tc_pthsz, g_term_free, g_term_pthsz;
+static darling_thread_create_callbacks_t g_tc_cbs;
+static int g_term_called;
+
+static void* fake_thread_create(unsigned long ssz, unsigned long psz, void* ep, uintptr_t a3,
+	uintptr_t a4, uintptr_t a5, uintptr_t a6, darling_thread_create_callbacks_t cbs, void* dth)
 {
-	uint32_t* stack = (uint32_t*)gbuf(16);
-	stack[0] = 0xdeadbeef; // the return address
-	stack[1] = a0;
-	stack[2] = a1;
+	g_tc_stacksz = ssz; g_tc_pthsz = psz; g_tc_entry = ep;
+	g_tc_args[0] = a3; g_tc_args[1] = a4; g_tc_args[2] = a5; g_tc_args[3] = a6;
+	g_tc_cbs = cbs; g_tc_dthread = dth;
+	return g_tc_ret;
+}
+
+static int fake_thread_terminate(void* stackaddr, unsigned long freesize, unsigned long pthobj_size)
+{
+	g_term_called++; g_term_stack = stackaddr; g_term_free = freesize; g_term_pthsz = pthobj_size;
+	return 77;
+}
+
+static long elfcall_n(uint32_t index, const uint32_t* args, size_t nargs, struct fex_i386_state* out)
+{
+	uint32_t* stack = (uint32_t*)gbuf((nargs + 1) * 4 < 16 ? 16 : (nargs + 1) * 4);
+	stack[0] = 0xdeadbeef;
+	for (size_t i = 0; i < nargs; i++)
+		stack[i + 1] = args[i];
 	struct fex_i386_state st;
 	memset(&st, 0, sizeof(st));
 	st.eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + index;
@@ -731,6 +752,12 @@ static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_st
 	if (out)
 		*out = st;
 	return ret;
+}
+
+static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out)
+{
+	uint32_t a[2] = { a0, a1 };
+	return elfcall_n(index, a, 2, out);
 }
 
 static void test_elfcalls32(void)
@@ -889,6 +916,26 @@ static void test_elfcalls32(void)
 	waitpid(pid, &status, 0);
 	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "dlopen_fatal aborts");
 	check(elfcall(DARLING_FEX_ELFCALL_COUNT, 0, 0, NULL) == -ENOSYS, "a number past the table is not an elf_calls entry");
+
+	host.darling_thread_create = fake_thread_create;
+	host.darling_thread_terminate = fake_thread_terminate;
+	fex_elfcalls32_table(&host);
+	uint32_t* cbs32 = (uint32_t*)gbuf(16);
+	cbs32[0] = 0x1110u; cbs32[1] = 0x2220u; cbs32[2] = 0x3330u; cbs32[3] = 0x4440u;
+	uint32_t tc_a[9] = { 0x80000u, 3248u, 0x401000u, 0x402000u, 0xaa, 0xbb, 0xcc, guest(cbs32), 0x500000u };
+	check(elfcall_n(EC(darling_thread_create), tc_a, 9, &st) == 0x22334400 && st.eax == 0x22334400u &&
+		g_tc_stacksz == 0x80000u && g_tc_pthsz == 3248u && g_tc_entry == (void*)0x401000 &&
+		g_tc_args[0] == 0x402000u && g_tc_args[3] == 0xccu && g_tc_dthread == (void*)0x500000 &&
+		g_tc_cbs && g_tc_cbs->thread_self_trap && g_tc_cbs->thread_set_tsd_base && g_tc_cbs->rpc_guard,
+		"darling_thread_create forwards 9 cdecl args and wraps guest callbacks");
+	uint32_t tt_a[3] = { 0x33440000u, 0x12000u, 3248u };
+	check(elfcall_n(EC(darling_thread_terminate), tt_a, 3, &st) == 0 && st.unwind_thread == 1 &&
+		g_term_called == 0 && fex_elfcalls_has_pending_terminate(),
+		"darling_thread_terminate defers host teardown and marks unwind_thread");
+	check(fex_elfcalls_flush_deferred_terminate() == 77 && g_term_called == 1 &&
+		g_term_stack == (void*)0x33440000 && g_term_free == 0x12000u && g_term_pthsz == 3248u &&
+		!fex_elfcalls_has_pending_terminate(),
+		"fex_elfcalls_flush_deferred_terminate invokes the host terminate callback");
 }
 
 static uint64_t host_handler(int sig)
