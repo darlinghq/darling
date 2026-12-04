@@ -231,6 +231,25 @@ static void test_epoll(void)
 	struct i386_epoll_event back = { 0 };
 	fex_epoll_event_host_to_i386(&hev, &back);
 	check(back.events == gev.events && back.data == gev.data, "host epoll_event packs back to 12-byte i386 layout");
+
+	struct rlimit hrl = { .rlim_cur = 1024, .rlim_max = RLIM_INFINITY };
+	struct i386_rlimit grl;
+	fex_rlimit_host_to_i386(&hrl, &grl);
+	check(grl.rlim_cur == 1024 && grl.rlim_max == UINT32_MAX, "host RLIM_INFINITY maps to 0xffffffff in i386_rlimit");
+	fex_rlimit_i386_to_host(&grl, &hrl);
+	check(hrl.rlim_cur == 1024 && hrl.rlim_max == RLIM_INFINITY, "i386 0xffffffff maps back to host RLIM_INFINITY");
+
+	struct flock hfl = { .l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 1LL << 40, .l_len = 64, .l_pid = 77 };
+	struct i386_flock gfl;
+	struct i386_flock64 gfl64;
+	check(fex_flock_host_to_i386(&hfl, &gfl) == -EOVERFLOW, "32-bit i386_flock rejects 64-bit offset with EOVERFLOW");
+	fex_flock64_host_to_i386(&hfl, &gfl64);
+	check(gfl64.l_start == (1LL << 40) && gfl64.l_len == 64 && gfl64.l_pid == 77, "packed 24-byte i386_flock64 keeps 64-bit offset");
+
+	struct sysinfo hsi = { .uptime = 99, .totalram = 8ULL << 30, .freeram = 2ULL << 30, .procs = 12, .mem_unit = 1 };
+	struct i386_sysinfo gsi;
+	fex_sysinfo_host_to_i386(&hsi, &gsi);
+	check((uint64_t)gsi.totalram * gsi.mem_unit == (8ULL << 30) && gsi.procs == 12, "i386_sysinfo scales mem_unit above 4 GiB");
 }
 
 int main(void)

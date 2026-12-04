@@ -100,9 +100,9 @@ static const uint32_t g_translated[] = {
 	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353,
 	13, 78, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
-	45, 91, 125, 163, 192,
+	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
 	54, 102, 122,
-	55, 221,
+	55, 143, 221,
 	243, 244,
 	2, 7, 11, 37, 114, 173, 174, 175, 176, 179, 186, 270,
 };
@@ -328,15 +328,34 @@ static void test_fcntl(void)
 	check(fl >= 0 && (fl & O_LARGEFILE_X86) && !(fl & 0400000), "F_GETFL reports the host's O_LARGEFILE with the x86 value");
 	check(SYS(221, fd, 4 /* F_SETFL */, 04000 /* O_NONBLOCK */, 0, 0, 0) == 0 && (SYS(221, fd, 3, 0, 0, 0, 0) & 04000), "F_SETFL");
 	check(SYS(221, 9999, 1, 0, 0, 0, 0) == -EBADF, "an error is the kernel's");
+	char lfn[64];
+	snprintf(lfn, sizeof(lfn), "t32lk.%d", getpid());
+	int lfd = open(lfn, O_CREAT | O_RDWR | O_TRUNC, 0600);
+	unlink(lfn);
+	uint8_t* lk = gbuf(24);
+	int16_t wr = F_WRLCK, un = F_UNLCK;
+	memcpy(lk, &wr, 2);
+	check(SYS(55, lfd, 6 /* F_SETLK */, guest(lk), 0, 0, 0) == 0 && SYS(55, lfd, 5 /* F_GETLK */, guest(lk), 0, 0, 0) == 0 &&
+		field(lk, 0, 2) == F_UNLCK, "fcntl 16-byte F_SETLK and F_GETLK");
+	memset(lk, 0, 24);
+	int64_t off64 = 1LL << 33;
+	memcpy(lk, &wr, 2);
+	memcpy(lk + 4, &off64, 8);
+	check(SYS(221, lfd, 14 /* F_SETLKW64 */, guest(lk), 0, 0, 0) == 0 &&
+		SYS(221, lfd, 12 /* F_GETLK64 */, guest(lk), 0, 0, 0) == 0 && field(lk, 0, 2) == F_UNLCK, "fcntl64 24-byte F_SETLKW64 and F_GETLK64");
+	memcpy(lk, &un, 2);
+	SYS(221, lfd, 13 /* F_SETLK64 */, guest(lk), 0, 0, 0);
+	check(SYS(143, lfd, 2 | 4 /* LOCK_EX | LOCK_NB */, 0, 0, 0, 0) == 0 && SYS(143, lfd, 8 /* LOCK_UN */, 0, 0, 0, 0) == 0, "flock");
+	close(lfd);
 	int null = open("/dev/null", O_WRONLY);
 	pid_t pid = fork();
 	if (pid == 0) {
 		dup2(null, 2);
-		_exit(SYS(221, fd, 6 /* F_SETLK */, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
+		_exit(SYS(221, fd, 999, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
 	}
 	int status;
 	waitpid(pid, &status, 0);
-	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a record lock command is ENOSYS (and reported)");
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "an unknown fcntl command is ENOSYS (and reported)");
 	close(null);
 	close(dup);
 	close(fd);
@@ -1490,6 +1509,42 @@ static void test_fs_at_and_xattr(void)
 	check(SYS(301, AT_FDCWD_I386, gstr(dir), 0x200 /* AT_REMOVEDIR */, 0, 0, 0) == 0, "unlinkat AT_REMOVEDIR");
 }
 
+static void test_sys_and_vm(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	long pg = SYS(192, 0, page, 3, 0x22, (uint32_t)-1, 0);
+	*(volatile uint8_t*)(uintptr_t)pg = 0x42;
+	uint8_t* vec = gbuf(8);
+	check(SYS(218, (uint32_t)pg, page, guest(vec), 0, 0, 0) == 0 && (vec[0] & 1) == 1, "mincore reports resident page");
+	check(SYS(219, (uint32_t)pg, page, 4 /* MADV_DONTNEED */, 0, 0, 0) == 0 && *(volatile uint8_t*)(uintptr_t)pg == 0, "madvise MADV_DONTNEED");
+	check(SYS(219, 0xfffff000u, 0x2000, 4, 0, 0, 0) == -ENOMEM && SYS(218, (uint32_t)pg, page, 0xffffffffu, 0, 0, 0) == -EFAULT,
+		"madvise and mincore reject ranges crossing 4 GiB");
+	check(SYS(144, (uint32_t)pg, page, 4 /* MS_SYNC */, 0, 0, 0) == 0, "msync");
+	long ml = SYS(150, (uint32_t)pg, page, 0, 0, 0, 0);
+	check(ml == 0 || ml == -ENOMEM || ml == -EPERM, "mlock");
+	if (ml == 0)
+		check(SYS(151, (uint32_t)pg, page, 0, 0, 0, 0) == 0, "munlock");
+	SYS(91, (uint32_t)pg, page, 0, 0, 0, 0);
+
+	uint32_t* rl = (uint32_t*)gbuf(8);
+	uint64_t* rl64 = (uint64_t*)gbuf(16);
+	check(SYS(191, 7 /* RLIMIT_NOFILE */, guest(rl), 0, 0, 0, 0) == 0 && rl[0] > 0 && rl[0] <= rl[1], "ugetrlimit");
+	check(SYS(75, 7, guest(rl), 0, 0, 0, 0) == 0, "setrlimit");
+	check(SYS(340, 0, 7, 0, guest(rl64), 0, 0) == 0 && rl64[0] == rl[0], "prlimit64");
+	uint8_t* ru = gbuf(72);
+	check(SYS(77, 0 /* RUSAGE_SELF */, guest(ru), 0, 0, 0, 0) == 0, "getrusage");
+
+	uint8_t* sf = gbuf(84);
+	check(SYS(268, gstr("."), 80, guest(sf), 0, 0, 0) == -EINVAL, "statfs64 requires sz == 84");
+	check(SYS(268, gstr("."), 84, guest(sf), 0, 0, 0) == 0 && field(sf, 4, 4) > 0, "statfs64 writes 84-byte struct");
+	int dfd = open(".", O_RDONLY);
+	check(SYS(269, dfd, 84, guest(sf), 0, 0, 0) == 0 && SYS(269, dfd, 84, 0xfffffff0u, 0, 0, 0) == -EFAULT, "fstatfs64 and 4 GiB check");
+	close(dfd);
+
+	uint8_t* si = gbuf(64);
+	check(SYS(116, guest(si), 0, 0, 0, 0, 0) == 0 && field(si, 16, 4) > 0 && field(si, 52, 4) >= 1, "sysinfo writes 64-byte struct");
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -1526,6 +1581,7 @@ int main(void)
 	test_mux();
 	test_kqueue_fds();
 	test_fs_at_and_xattr();
+	test_sys_and_vm();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

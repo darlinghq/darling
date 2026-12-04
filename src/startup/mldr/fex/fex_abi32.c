@@ -72,6 +72,79 @@ static int fits_i32(int64_t v)
 	return v >= INT32_MIN && v <= INT32_MAX;
 }
 
+void fex_flock_i386_to_host(const struct i386_flock* guest, struct flock* host)
+{
+	*host = (struct flock){ .l_type = guest->l_type, .l_whence = guest->l_whence,
+		.l_start = guest->l_start, .l_len = guest->l_len, .l_pid = guest->l_pid };
+}
+
+int fex_flock_host_to_i386(const struct flock* host, struct i386_flock* guest)
+{
+	if (!fits_i32(host->l_start) || !fits_i32(host->l_len))
+		return -EOVERFLOW;
+	*guest = (struct i386_flock){ .l_type = host->l_type, .l_whence = host->l_whence,
+		.l_start = (int32_t)host->l_start, .l_len = (int32_t)host->l_len, .l_pid = (int32_t)host->l_pid };
+	return 0;
+}
+
+void fex_flock64_i386_to_host(const struct i386_flock64* guest, struct flock* host)
+{
+	*host = (struct flock){ .l_type = guest->l_type, .l_whence = guest->l_whence,
+		.l_start = guest->l_start, .l_len = guest->l_len, .l_pid = guest->l_pid };
+}
+
+void fex_flock64_host_to_i386(const struct flock* host, struct i386_flock64* guest)
+{
+	*guest = (struct i386_flock64){ .l_type = host->l_type, .l_whence = host->l_whence,
+		.l_start = host->l_start, .l_len = host->l_len, .l_pid = (int32_t)host->l_pid };
+}
+
+void fex_rlimit_i386_to_host(const struct i386_rlimit* guest, struct rlimit* host)
+{
+	host->rlim_cur = guest->rlim_cur == UINT32_MAX ? RLIM_INFINITY : guest->rlim_cur;
+	host->rlim_max = guest->rlim_max == UINT32_MAX ? RLIM_INFINITY : guest->rlim_max;
+}
+
+void fex_rlimit_host_to_i386(const struct rlimit* host, struct i386_rlimit* guest)
+{
+	guest->rlim_cur = host->rlim_cur >= UINT32_MAX ? UINT32_MAX : (uint32_t)host->rlim_cur;
+	guest->rlim_max = host->rlim_max >= UINT32_MAX ? UINT32_MAX : (uint32_t)host->rlim_max;
+}
+
+void fex_statfs_host_to_i386(const struct statfs* host, struct i386_statfs64* guest)
+{
+	*guest = (struct i386_statfs64){ .f_type = (uint32_t)host->f_type, .f_bsize = (uint32_t)host->f_bsize,
+		.f_blocks = host->f_blocks, .f_bfree = host->f_bfree, .f_bavail = host->f_bavail,
+		.f_files = host->f_files, .f_ffree = host->f_ffree, .f_namelen = (uint32_t)host->f_namelen,
+		.f_frsize = (uint32_t)host->f_frsize, .f_flags = (uint32_t)host->f_flags };
+	memcpy(guest->f_fsid, &host->f_fsid, sizeof(guest->f_fsid));
+}
+
+void fex_sysinfo_host_to_i386(const struct sysinfo* host, struct i386_sysinfo* guest)
+{
+	memset(guest, 0, sizeof(*guest));
+	guest->uptime = host->uptime > INT32_MAX ? INT32_MAX : (int32_t)host->uptime;
+	for (int i = 0; i < 3; i++)
+		guest->loads[i] = host->loads[i] > UINT32_MAX ? UINT32_MAX : (uint32_t)host->loads[i];
+	guest->procs = host->procs;
+	const unsigned long mem_bits = host->totalram | host->freeram | host->sharedram | host->bufferram |
+		host->totalswap | host->freeswap | host->totalhigh | host->freehigh;
+	uint32_t unit = host->mem_unit ? host->mem_unit : 1u, shift = 0;
+	while ((mem_bits >> shift) > UINT32_MAX && (unit << 1) != 0) {
+		unit <<= 1;
+		shift++;
+	}
+	guest->totalram = (uint32_t)(host->totalram >> shift);
+	guest->freeram = (uint32_t)(host->freeram >> shift);
+	guest->sharedram = (uint32_t)(host->sharedram >> shift);
+	guest->bufferram = (uint32_t)(host->bufferram >> shift);
+	guest->totalswap = (uint32_t)(host->totalswap >> shift);
+	guest->freeswap = (uint32_t)(host->freeswap >> shift);
+	guest->totalhigh = (uint32_t)(host->totalhigh >> shift);
+	guest->freehigh = (uint32_t)(host->freehigh >> shift);
+	guest->mem_unit = unit;
+}
+
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host)
 {
 	host->tv_sec = guest->tv_sec;
