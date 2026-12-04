@@ -1,10 +1,13 @@
 #ifndef _MLDR_FEX_ABI32_H_
 #define _MLDR_FEX_ABI32_H_
 
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/epoll.h>
 #include <sys/resource.h>
+#include <sys/statfs.h>
+#include <sys/sysinfo.h>
 #include <sys/uio.h>
 #include <time.h>
 #include "fex_host_abi.h"
@@ -119,6 +122,38 @@ struct __attribute__((packed)) i386_epoll_event {
 _Static_assert(sizeof(struct i386_epoll_event) == 12 && offsetof(struct i386_epoll_event, data) == 4,
 	"i386 epoll_event is 12 bytes");
 
+struct i386_flock {
+	int16_t l_type, l_whence;
+	int32_t l_start, l_len, l_pid;
+};
+struct __attribute__((packed)) i386_flock64 {
+	int16_t l_type, l_whence;
+	int64_t l_start, l_len;
+	int32_t l_pid;
+};
+struct i386_rlimit {
+	uint32_t rlim_cur, rlim_max;
+};
+struct __attribute__((packed, aligned(4))) i386_statfs64 {
+	uint32_t f_type, f_bsize;
+	uint64_t f_blocks, f_bfree, f_bavail, f_files, f_ffree;
+	int32_t  f_fsid[2];
+	uint32_t f_namelen, f_frsize, f_flags, f_spare[4];
+};
+struct i386_sysinfo {
+	int32_t  uptime;
+	uint32_t loads[3];
+	uint32_t totalram, freeram, sharedram, bufferram, totalswap, freeswap;
+	uint16_t procs, pad;
+	uint32_t totalhigh, freehigh, mem_unit;
+	char     _f[8];
+};
+_Static_assert(sizeof(struct i386_flock) == 16 && sizeof(struct i386_flock64) == 24, "i386 flock sizes");
+_Static_assert(sizeof(struct i386_rlimit) == 8, "i386 rlimit is 8 bytes");
+_Static_assert(sizeof(struct i386_statfs64) == 84, "i386 statfs64 is 84 bytes");
+_Static_assert(sizeof(struct i386_sysinfo) == 64 && offsetof(struct i386_sysinfo, totalhigh) == 44,
+	"i386 sysinfo is 64 bytes");
+
 #define FEX_I386_IOV_MAX 1024
 
 // The kernel truncates the times of stat64 to 32 bits; so does this.
@@ -126,6 +161,14 @@ void fex_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_sta
 void fex_rusage_host_to_i386(const struct rusage* host, struct i386_rusage* guest);
 void fex_epoll_event_i386_to_host(const struct i386_epoll_event* guest, struct epoll_event* host);
 void fex_epoll_event_host_to_i386(const struct epoll_event* host, struct i386_epoll_event* guest);
+void fex_flock_i386_to_host(const struct i386_flock* guest, struct flock* host);
+int fex_flock_host_to_i386(const struct flock* host, struct i386_flock* guest);
+void fex_flock64_i386_to_host(const struct i386_flock64* guest, struct flock* host);
+void fex_flock64_host_to_i386(const struct flock* host, struct i386_flock64* guest);
+void fex_rlimit_i386_to_host(const struct i386_rlimit* guest, struct rlimit* host);
+void fex_rlimit_host_to_i386(const struct rlimit* host, struct i386_rlimit* guest);
+void fex_statfs_host_to_i386(const struct statfs* host, struct i386_statfs64* guest);
+void fex_sysinfo_host_to_i386(const struct sysinfo* host, struct i386_sysinfo* guest);
 
 // Times are signed 32-bit seconds on the guest: a value outside that range is -EOVERFLOW, as on a 32-bit kernel.
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host);
