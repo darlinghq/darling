@@ -22,9 +22,11 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <math.h>
 #include "loader.h"
 #include "fex/fex_bridge.h"
 
+#define FEX_MACHO_RUN_REAL_DL 1
 #include "i386_loader_stubs.h"
 
 #define GEN_32BIT
@@ -38,6 +40,8 @@ int main(int argc, char** argv)
 		fprintf(stderr, "usage: %s MACHO [ARG...]\n", argv[0]);
 		return 2;
 	}
+	volatile double keep_libm = hypot(3.0, 4.0);
+	(void)keep_libm;
 	int fd = open(argv[1], O_RDONLY | O_CLOEXEC);
 	if (fd < 0) {
 		perror(argv[1]);

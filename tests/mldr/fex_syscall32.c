@@ -5,12 +5,15 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <math.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -2161,6 +2164,269 @@ static void test_dlsym32_sig_tables(void)
 	check(excl_ok, "void**, pointer-array, callback, variadic and LP64-struct APIs are excluded from dlsym32 tables");
 }
 
+static int g_dlsym_void_cnt, g_dlsym_void_sum, g_dlsym_sp_ok;
+static const char* g_dlsym_dyn_str;
+static void h_void0(void) { g_dlsym_void_cnt++; }
+static void h_void2(int32_t a, uint32_t b) { g_dlsym_void_sum = a + (int)b; }
+static uint64_t h_bool_hi1(void) { return 0xdeadbeef01ULL; }
+static uint64_t h_bool_hi0(void) { return 0xdeadbeef00ULL; }
+static uint64_t h_bool_arg(uint64_t x0) { return (x0 == 1ULL) ? 0xfeedface01ULL : 0xfeedface00ULL; }
+static int32_t h_i_sx(int64_t x0) { return x0 == -123456789LL ? -987654321 : 0; }
+static uint32_t h_u_zx(uint64_t x0) { return x0 == 0x0000000080000001ULL ? 0xfedcba98U : 0U; }
+static long h_L_echo(long v) { return v; }
+static long h_L_over(void) { return (long)INT32_MAX + 1L; }
+static long h_L_under(void) { return (long)INT32_MIN - 1L; }
+static unsigned long h_U_echo(unsigned long v) { return v; }
+static unsigned long h_U_over(void) { return (unsigned long)UINT32_MAX + 1UL; }
+static void* h_p_echo(void* p) { return p; }
+static void* h_p_4g(void) { return (void*)(uintptr_t)FEX_GUEST32_TOP; }
+static void* h_p_hi(void) { static int obj = 7; return &obj; }
+static uint64_t h_q_mix(uint64_t x, int32_t d) { return (x ^ 0x1122334455667788ULL) + (uint64_t)(int64_t)d; }
+static const char* h_get_str(uint32_t k) { return k == 0 ? NULL : (k == 1 ? "OpenGL 3.3 Core" : g_dlsym_dyn_str); }
+static uint64_t h_fake_is_enabled(uint32_t cap) { return cap == 0x0be2U ? 0xabcd0101ULL : 0xabcd0100ULL; }
+static void* h_fake_get_proc(const char* name)
+{
+	if (!name || strcmp(name, "glMissingExt") == 0) return NULL;
+	if (strcmp(name, "glIsEnabled") == 0) return (void*)h_fake_is_enabled;
+	return (void*)h_void0;
+}
+static void* dlsym_proc_lookup(void* handle, const char* name)
+{
+	(void)handle;
+	if (strcmp(name, "glXGetProcAddress") == 0) return (void*)h_fake_get_proc;
+	if (strcmp(name, "lrint") == 0) return (void*)h_L_over;
+	if (strcmp(name, "printf") == 0) return dlsym(RTLD_DEFAULT, "printf");
+	return NULL;
+}
+
+static int64_t h_spill22(
+	int32_t g0, int32_t g1, int32_t g2, int32_t g3, int32_t g4, int32_t g5, int32_t g6, int32_t g7, int32_t g8,
+	double f0, double f1, double f2, double f3, double f4, double f5, double f6, double f7, double f8,
+	int32_t g9, uint64_t q10, float f9, double f10)
+{
+	uintptr_t fp = (uintptr_t)__builtin_frame_address(0);
+	g_dlsym_sp_ok = ((fp & 15u) == 0);
+	if (g0 != -10 || g1 != 20 || g2 != -30 || g3 != 40 || g4 != -50 || g5 != 60 || g6 != -70 || g7 != 80) return -1;
+	if (g8 != -909 || g9 != -12345 || q10 != 0xfeedfacecafebeefULL) return -2;
+	if (f0 != 1.5 || f1 != 2.5 || f2 != 3.5 || f3 != 4.5 || f4 != 5.5 || f5 != 6.5 || f6 != 7.5 || f7 != 8.5) return -3;
+	if (f8 != 99.25 || f9 != -6.5f || f10 != 1024.125) return -4;
+	return 0x0102030405060708LL;
+}
+
+static int32_t h_odd_sp9(int32_t a0, int32_t a1, int32_t a2, int32_t a3, int32_t a4, int32_t a5, int32_t a6, int32_t a7, int32_t a8)
+{
+	uint64_t spv;
+	__asm__ volatile("mov %0, sp" : "=r"(spv));
+	return ((spv & 15u) == 0) ? (a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8) : -999;
+}
+
+static uint32_t bits_f32(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
+static void put_u64(uint32_t* d, uint64_t v) { d[0] = (uint32_t)v; d[1] = (uint32_t)(v >> 32); }
+static void put_f64(uint32_t* d, double v) { uint64_t u; memcpy(&u, &v, 8); put_u64(d, u); }
+static double get_fpu64(const struct fex_i386_state* st) { double v; memcpy(&v, &st->fpu_ret_bits, 8); return v; }
+
+static void test_dlsym32_marshaller(void)
+{
+	check(!fex_dlsym32_sig_valid(NULL) && !fex_dlsym32_sig_valid("") && !fex_dlsym32_sig_valid("v") &&
+		!fex_dlsym32_sig_valid("v:v") && !fex_dlsym32_sig_valid("P:u") && !fex_dlsym32_sig_valid("v:S") &&
+		!fex_dlsym32_sig_valid("v:iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"),
+		"fex_dlsym32_sig_valid rejects malformed, >32-arg and invalid argument descriptors");
+
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	long base = fex_guest32_mmap(fex_guest32_default(), 0, 3u * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	check(base > 0 && mprotect((void*)(uintptr_t)(base + 2L * (long)page), page, PROT_NONE) == 0,
+		"allocated 3-page guest test arena with trailing PROT_NONE guard");
+	uint8_t* arena = (uint8_t*)(uintptr_t)base;
+	uint32_t* sp = (uint32_t*)(arena + page);
+	sp[0] = 0xdeadbeefU;
+	struct fex_i386_state st = { .esp = (uint32_t)(uintptr_t)sp };
+
+	check(fex_dlsym32_marshal_call((const void*)h_void0, "v0", "v:", &st, NULL) == 0 &&
+		g_dlsym_void_cnt == 1 && st.eax == 0 && st.ret_flags == 0, "v: void zero-arg call");
+	sp[1] = (uint32_t)-10; sp[2] = 25U;
+	check(fex_dlsym32_marshal_call((const void*)h_void2, "v2", "v:iu", &st, NULL) == 0 && g_dlsym_void_sum == 15, "v:iu args");
+
+	check(fex_dlsym32_marshal_call((const void*)h_bool_hi1, "b1", "b:", &st, NULL) == 0 && st.eax == 1U &&
+		fex_dlsym32_marshal_call((const void*)h_bool_hi0, "b0", "b:", &st, NULL) == 0 && st.eax == 0U,
+		"b: masks narrow boolean return to low byte");
+	sp[1] = 0xdeadbe01U;
+	int b_ok = fex_dlsym32_marshal_call((const void*)h_bool_arg, "ba1", "b:b", &st, NULL) == 0 && st.eax == 1U;
+	sp[1] = 0xdeadbe00U;
+	b_ok &= fex_dlsym32_marshal_call((const void*)h_bool_arg, "ba0", "b:b", &st, NULL) == 0 && st.eax == 0U;
+	check(b_ok, "b:b masks dirty upper bits of cdecl boolean stack argument");
+
+	sp[1] = (uint32_t)-123456789;
+	int iu_ok = fex_dlsym32_marshal_call((const void*)h_i_sx, "i", "i:i", &st, NULL) == 0 && (int32_t)st.eax == -987654321;
+	sp[1] = 0x80000001U;
+	iu_ok &= fex_dlsym32_marshal_call((const void*)h_u_zx, "u", "u:u", &st, NULL) == 0 && st.eax == 0xfedcba98U;
+	check(iu_ok, "i sign-extends and u zero-extends 32-bit cdecl args into 64-bit GP registers");
+
+	sp[1] = (uint32_t)INT32_MIN;
+	int lu_ok = fex_dlsym32_marshal_call((const void*)h_L_echo, "Lmin", "L:L", &st, NULL) == 0 && (int32_t)st.eax == INT32_MIN;
+	sp[1] = (uint32_t)INT32_MAX;
+	lu_ok &= fex_dlsym32_marshal_call((const void*)h_L_echo, "Lmax", "L:L", &st, NULL) == 0 && (int32_t)st.eax == INT32_MAX;
+	sp[1] = UINT32_MAX;
+	lu_ok &= fex_dlsym32_marshal_call((const void*)h_U_echo, "Umax", "U:U", &st, NULL) == 0 && st.eax == UINT32_MAX;
+	lu_ok &= fex_dlsym32_marshal_call((const void*)h_L_over, "Lo", "L:", &st, NULL) == -EOVERFLOW;
+	lu_ok &= fex_dlsym32_marshal_call((const void*)h_L_under, "Lu", "L:", &st, NULL) == -EOVERFLOW;
+	lu_ok &= fex_dlsym32_marshal_call((const void*)h_U_over, "Uo", "U:", &st, NULL) == -EOVERFLOW;
+	check(lu_ok, "L and U accept INT32/UINT32 bounds and reject out-of-range LP64 returns with -EOVERFLOW");
+
+	char* g_cstr = (char*)arena;
+	strcpy(g_cstr, "hello dlsym32");
+	sp[1] = 0U;
+	int p_ok = fex_dlsym32_marshal_call((const void*)h_p_echo, "p0", "p:p", &st, NULL) == 0 && st.eax == 0U;
+	sp[1] = (uint32_t)(uintptr_t)g_cstr; sp[2] = 'd';
+	p_ok &= fex_dlsym32_marshal_call((const void*)strchr, "strchr", "p:pi", &st, NULL) == 0 && st.eax == (uint32_t)(uintptr_t)(g_cstr + 6);
+	p_ok &= fex_dlsym32_marshal_call((const void*)h_p_4g, "p4g", "p:", &st, NULL) == -EOVERFLOW;
+	p_ok &= fex_dlsym32_marshal_call((const void*)h_p_hi, "phi", "p:", &st, NULL) == -EOVERFLOW;
+	check(p_ok, "p passes <4 GiB pointers and rejects >=4 GiB host pointer returns");
+
+	put_u64(&sp[1], 0x0123456789abcdefULL); sp[3] = (uint32_t)-5;
+	const uint64_t want_q = (0x0123456789abcdefULL ^ 0x1122334455667788ULL) - 5ULL;
+	check(fex_dlsym32_marshal_call((const void*)h_q_mix, "q", "q:qi", &st, NULL) == 0 &&
+		st.eax == (uint32_t)want_q && st.edx == (uint32_t)(want_q >> 32) && st.ret_flags == FEX_I386_RET_EDX,
+		"q marshals 64-bit cdecl word pair and returns edx:eax with FEX_I386_RET_EDX");
+
+	sp[1] = bits_f32(3.0f); sp[2] = bits_f32(4.0f);
+	int fd_ok = fex_dlsym32_marshal_call((const void*)hypotf, "hypotf", "f:ff", &st, NULL) == 0 &&
+		st.ret_flags == FEX_I386_RET_X87_F64 && get_fpu64(&st) == 5.0;
+	sp[1] = bits_f32(-0.0f); sp[2] = bits_f32(-1.0f);
+	fd_ok &= fex_dlsym32_marshal_call((const void*)copysignf, "copysignf", "f:ff", &st, NULL) == 0 &&
+		st.fpu_ret_bits == 0x8000000000000000ULL;
+	put_f64(&sp[1], 5.0); put_f64(&sp[3], 12.0);
+	fd_ok &= fex_dlsym32_marshal_call((const void*)hypot, "hypot", "d:dd", &st, NULL) == 0 &&
+		st.ret_flags == FEX_I386_RET_X87_F64 && get_fpu64(&st) == 13.0;
+	put_f64(&sp[1], 1.25); sp[3] = 4U;
+	fd_ok &= fex_dlsym32_marshal_call((const void*)scalbn, "scalbn", "d:di", &st, NULL) == 0 && get_fpu64(&st) == 20.0;
+	check(fd_ok, "f and d marshal IEEE-754 floats/doubles and return widened x87 ST(0) bits");
+
+	sp[1] = 0U;
+	int s_ok = fex_dlsym32_marshal_call((const void*)h_get_str, "s0", "S:u", &st, NULL) == 0 && st.eax == 0U;
+	sp[1] = 1U;
+	s_ok &= fex_dlsym32_marshal_call((const void*)h_get_str, "s1", "S:u", &st, NULL) == 0;
+	const uint32_t s_short = st.eax;
+	s_ok &= s_short != 0U && strcmp((const char*)(uintptr_t)s_short, "OpenGL 3.3 Core") == 0;
+	const size_t ext_len = 48u * 1024u;
+	char *big1 = malloc(ext_len + 1u), *big2 = malloc(ext_len + 1u);
+	for (size_t i = 0; i < ext_len; i++) big1[i] = (char)('A' + (i % 26u));
+	big1[ext_len] = '\0';
+	memcpy(big2, big1, ext_len + 1u);
+	g_dlsym_dyn_str = big1; sp[1] = 2U;
+	s_ok &= (uintptr_t)big1 >= FEX_GUEST32_TOP && fex_dlsym32_marshal_call((const void*)h_get_str, "sbig", "S:u", &st, NULL) == 0;
+	const uint32_t s_big = st.eax;
+	s_ok &= s_big != 0U && (uint64_t)s_big + ext_len + 1u < FEX_GUEST32_TOP && memcmp((const void*)(uintptr_t)s_big, big1, ext_len + 1u) == 0;
+	g_dlsym_dyn_str = big2;
+	s_ok &= fex_dlsym32_marshal_call((const void*)h_get_str, "sbig", "S:u", &st, NULL) == 0 && st.eax == s_big;
+	free(big1); free(big2);
+	check(s_ok, "S interns NULL, short and 48 KiB strings below 4 GiB and deduplicates by content");
+
+	size_t w = 1;
+	const int32_t g9[9] = { -10, 20, -30, 40, -50, 60, -70, 80, -909 };
+	for (int i = 0; i < 9; i++) sp[w++] = (uint32_t)g9[i];
+	for (int i = 0; i < 8; i++, w += 2) put_f64(&sp[w], (double)i + 1.5);
+	put_f64(&sp[w], 99.25); w += 2;
+	sp[w++] = (uint32_t)-12345;
+	put_u64(&sp[w], 0xfeedfacecafebeefULL); w += 2;
+	sp[w++] = bits_f32(-6.5f);
+	put_f64(&sp[w], 1024.125); w += 2;
+	check(fex_dlsym32_marshal_call((const void*)h_spill22, "sp22", "q:iiiiiiiiidddddddddiqfd", &st, NULL) == 0 &&
+		g_dlsym_sp_ok == 1 && st.eax == 0x05060708U && st.edx == 0x01020304U && st.ret_flags == FEX_I386_RET_EDX,
+		"22-arg interleaved GP+FP spilled stack call matches AAPCS64 layout and 16-byte frame alignment");
+	for (int i = 0; i < 9; i++) sp[1 + i] = (uint32_t)(i + 1);
+	check(fex_dlsym32_marshal_call((const void*)h_odd_sp9, "odd9", "i:iiiiiiiii", &st, NULL) == 0 && st.eax == 45U,
+		"odd n_stack=1 spill preserves 16-byte hardware sp alignment");
+	struct fex_i386_state bad_st = { .esp = (uint32_t)(uintptr_t)(arena + 2u * page - 4u) };
+	check(fex_dlsym32_marshal_call((const void*)h_u_zx, "badsp", "u:u", &bad_st, NULL) == -EFAULT,
+		"unreadable guest stack argument returns -EFAULT");
+
+	struct elf_calls host = { .dlopen = fake_dlopen, .dlclose = fake_dlclose, .dlerror = fake_dlerror, .dlsym = dlsym_proc_lookup };
+	fex_elfcalls32_table(&host);
+	const uint32_t gpa_stub = (uint32_t)elfcall(EC(dlsym), 0, gstr("glXGetProcAddress"), NULL);
+	uint32_t gpa_nr = 0;
+	memcpy(&gpa_nr, (const uint8_t*)(uintptr_t)gpa_stub + 1, 4);
+	char* edge = (char*)(arena + 2u * page - 12u);
+	memcpy(edge, "glIsEnabled", 12u);
+	sp[1] = (uint32_t)(uintptr_t)edge;
+	st = (struct fex_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	int proc_ok = fex_linux_syscall32_dispatch(&st) > 0 && st.eax != 0U;
+	uint32_t gl_nr = 0;
+	if (proc_ok) memcpy(&gl_nr, (const uint8_t*)(uintptr_t)st.eax + 1, 4);
+	sp[1] = 0x0be2U;
+	st = (struct fex_i386_state){ .eax = gl_nr, .esp = (uint32_t)(uintptr_t)sp };
+	proc_ok &= fex_linux_syscall32_dispatch(&st) == 1 && st.eax == 1U;
+	strcpy(g_cstr, "glShaderSource"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
+	st = (struct fex_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	proc_ok &= fex_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
+	strcpy(g_cstr, "glMissingExt");
+	st = (struct fex_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	proc_ok &= fex_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
+	sp[1] = 0U;
+	st = (struct fex_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	proc_ok &= fex_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
+	sp[1] = (uint32_t)(uintptr_t)(arena + 2u * page);
+	st = (struct fex_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	proc_ok &= fex_linux_syscall32_dispatch(&st) == -EFAULT;
+	check(proc_ok, "P:p glXGetProcAddress wraps annotated GL symbol into runnable stub, returns 0 for unannotated/NULL, and -EFAULT on guard page");
+
+	const uint32_t lrint_stub = (uint32_t)elfcall(EC(dlsym), 0, gstr("lrint"), NULL);
+	uint32_t lrint_nr = 0;
+	memcpy(&lrint_nr, (const uint8_t*)(uintptr_t)lrint_stub + 1, 4);
+	for (int which = 0; which < 2; which++) {
+		pid_t pid = fork();
+		if (pid == 0) {
+			freopen("/dev/null", "w", stderr);
+			if (which == 0) {
+				elfcall(EC(dlsym_fatal), 0, gstr("printf"), NULL);
+			} else {
+				put_f64(&sp[1], 1.0);
+				struct fex_i386_state ost = { .eax = lrint_nr, .esp = (uint32_t)(uintptr_t)sp };
+				(void)fex_linux_syscall32_dispatch(&ost);
+			}
+			_exit(0);
+		}
+		int wst = 0;
+		waitpid(pid, &wst, 0);
+		check(WIFSIGNALED(wst) && WTERMSIG(wst) == SIGABRT,
+			which == 0 ? "dlsym_fatal aborts on unregistered function symbol" : "fex_dlsym32_dispatch aborts on LP64 return overflow");
+	}
+	memset(arena, 'X', 2u * page);
+	uint32_t* psp = (uint32_t*)gbuf(16);
+	psp[0] = 0xdeadbeefU;
+	psp[1] = (uint32_t)(uintptr_t)(arena + 2u * page - 600u);
+	st = (struct fex_i386_state){ .eax = gpa_nr, .esp = guest(psp) };
+	check(fex_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U,
+		"P:p copy_guest_cstr NUL-terminates and rejects >=512-byte non-NUL string before guard page");
+	for (int which = 0; which < 2; which++) {
+		int pfd[2];
+		check(pipe(pfd) == 0, "pipe for fatal non-NUL diagnostic check");
+		pid_t pid = fork();
+		if (pid == 0) {
+			close(pfd[0]);
+			dup2(pfd[1], 2);
+			if (which == 0)
+				elfcall(EC(dlopen_fatal), (uint32_t)(uintptr_t)(arena + 2u * page - PATH_MAX), 0, NULL);
+			else
+				elfcall(EC(dlsym_fatal), 0, (uint32_t)(uintptr_t)(arena + 2u * page - 1024u), NULL);
+			_exit(0);
+		}
+		close(pfd[1]);
+		char ebuf[512] = "";
+		for (size_t n = 0, r; n < sizeof(ebuf) - 1u && (r = (size_t)read(pfd[0], ebuf + n, sizeof(ebuf) - 1u - n)) > 0;)
+			n += r;
+		close(pfd[0]);
+		int wst = 0;
+		waitpid(pid, &wst, 0);
+		const char* want = which == 0
+			? "Cannot load (invalid) (ELF): library path too long"
+			: "Failed to lookup symbol (invalid) (ELF): symbol name too long";
+		check(WIFSIGNALED(wst) && WTERMSIG(wst) == SIGABRT && strstr(ebuf, want) != NULL && strchr(ebuf, 'X') == NULL,
+			which == 0 ? "dlopen_fatal NUL-terminates path buffer on ENAMETOOLONG without over-read"
+				   : "dlsym_fatal NUL-terminates symbol buffer on ENAMETOOLONG without over-read");
+	}
+	fex_guest32_munmap(fex_guest32_default(), (uint32_t)base, 3u * page);
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -2200,6 +2466,7 @@ int main(void)
 	test_sys_and_vm();
 	test_proc_timers_and_waitid();
 	test_dlsym32_sig_tables();
+	test_dlsym32_marshaller();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
