@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -738,6 +739,42 @@ static int fake_thread_terminate(void* stackaddr, unsigned long freesize, unsign
 	return 77;
 }
 
+static int g_host_sem1 = 11, g_host_sem2 = 22;
+static int* g_sem_open_ret = &g_host_sem1;
+static int g_sem_open_oflag, g_sem_close_count, g_sem_wait_reentered;
+static unsigned short g_sem_open_mode, g_shm_mode;
+static unsigned int g_sem_open_val;
+static int g_shm_oflag;
+static char g_last_ipc_name[64];
+static uint32_t g_reenter_tok;
+
+static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out);
+static int* fake_sem_open(const char* name, int oflag, unsigned short mode, unsigned int val)
+{
+	snprintf(g_last_ipc_name, sizeof(g_last_ipc_name), "%s", name);
+	g_sem_open_oflag = oflag; g_sem_open_mode = mode; g_sem_open_val = val;
+	if (!g_sem_open_ret || g_sem_open_ret == (int*)SEM_FAILED) errno = ENOENT;
+	return g_sem_open_ret;
+}
+static int fake_sem_wait(int* s)
+{
+	int was = *s;
+	if (g_reenter_tok)
+		g_sem_wait_reentered = (elfcall(EC(sem_post), g_reenter_tok, 0, NULL) == 0);
+	return was == 11 ? 0 : -1;
+}
+static int fake_sem_trywait(int* s) { return *s == 11 ? 0 : (errno = EAGAIN, -1); }
+static int fake_sem_post(int* s) { (*s)++; return 0; }
+static int fake_sem_close(int* s) { (void)s; g_sem_close_count++; return 0; }
+static int fake_sem_unlink(const char* name) { snprintf(g_last_ipc_name, sizeof(g_last_ipc_name), "%s", name); return 0; }
+static int fake_shm_open(const char* name, int oflag, unsigned short mode)
+{
+	snprintf(g_last_ipc_name, sizeof(g_last_ipc_name), "%s", name);
+	g_shm_oflag = oflag; g_shm_mode = mode;
+	return 88;
+}
+static int fake_shm_unlink(const char* name) { snprintf(g_last_ipc_name, sizeof(g_last_ipc_name), "%s", name); return 0; }
+
 static long elfcall_n(uint32_t index, const uint32_t* args, size_t nargs, struct fex_i386_state* out)
 {
 	uint32_t* stack = (uint32_t*)gbuf((nargs + 1) * 4 < 16 ? 16 : (nargs + 1) * 4);
@@ -936,6 +973,82 @@ static void test_elfcalls32(void)
 		g_term_stack == (void*)0x33440000 && g_term_free == 0x12000u && g_term_pthsz == 3248u &&
 		!fex_elfcalls_has_pending_terminate(),
 		"fex_elfcalls_flush_deferred_terminate invokes the host terminate callback");
+
+	host.sem_open = fake_sem_open;
+	host.sem_wait = fake_sem_wait;
+	host.sem_trywait = fake_sem_trywait;
+	host.sem_post = fake_sem_post;
+	host.sem_close = fake_sem_close;
+	host.sem_unlink = fake_sem_unlink;
+	host.shm_open = fake_shm_open;
+	host.shm_unlink = fake_shm_unlink;
+	fex_elfcalls32_table(&host);
+
+	char* gname = (char*)gbuf(32);
+	strcpy(gname, "/darling_sem");
+	uint32_t so_a[4] = { guest(gname), 0100, 0600, 3 };
+	g_sem_open_ret = (int*)SEM_FAILED;
+	errno = 0;
+	check(elfcall_n(EC(sem_open), so_a, 4, NULL) == 0 && errno == ENOENT, "sem_open maps SEM_FAILED to 0 and preserves errno");
+	g_sem_open_ret = NULL;
+	check(elfcall_n(EC(sem_open), so_a, 4, NULL) == 0, "sem_open maps NULL to 0");
+	g_host_sem1 = 11;
+	g_sem_open_ret = &g_host_sem1;
+	uint32_t tok1 = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+	uint32_t tok1_dup = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+	check(tok1 > 0 && (int32_t)tok1 > 0 && tok1 == tok1_dup && (uintptr_t)&g_host_sem1 >= FEX_GUEST32_TOP &&
+		strcmp(g_last_ipc_name, "/darling_sem") == 0 && g_sem_open_oflag == 0100 && g_sem_open_mode == 0600 && g_sem_open_val == 3,
+		"sem_open wraps 64-bit sem_t* into a refcounted <4 GiB positive token");
+	check(elfcall(EC(sem_trywait), tok1, 0, NULL) == 0, "sem_trywait resolves handle token");
+	g_reenter_tok = tok1;
+	check(elfcall(EC(sem_wait), tok1, 0, NULL) == 0 && g_sem_wait_reentered == 1 && g_host_sem1 == 12,
+		"sem_wait releases handle mutex before blocking so concurrent sem_post succeeds");
+	g_reenter_tok = 0;
+	g_host_sem1 = 11;
+	check(elfcall(EC(sem_close), tok1, 0, NULL) == 0 && g_sem_close_count == 1 &&
+		elfcall(EC(sem_trywait), tok1_dup, 0, NULL) == 0,
+		"first sem_close calls host sem_close and keeps sibling ref valid");
+	check(elfcall(EC(sem_close), tok1_dup, 0, NULL) == 0 && g_sem_close_count == 2,
+		"second sem_close drops refcount to zero");
+	errno = 0;
+	check(elfcall(EC(sem_wait), tok1, 0, NULL) == -1 && errno == EINVAL &&
+		elfcall(EC(sem_close), tok1, 0, NULL) == -1 && errno == EINVAL,
+		"closed sem token is rejected with EINVAL");
+	g_sem_open_ret = &g_host_sem2;
+	uint32_t tok2 = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+	errno = 0;
+	check(tok2 > 0 && tok2 != tok1 && elfcall(EC(sem_wait), tok1, 0, NULL) == -1 && errno == EINVAL,
+		"reused sem slot bumps generation so stale token still fails with EINVAL");
+	elfcall(EC(sem_close), tok2, 0, NULL);
+
+	strcpy(gname, "/darling_shm");
+	uint32_t shm_a[3] = { guest(gname), 0102, 0644 };
+	check(elfcall_n(EC(shm_open), shm_a, 3, NULL) == 88 && strcmp(g_last_ipc_name, "/darling_shm") == 0 &&
+		g_shm_oflag == 0102 && g_shm_mode == 0644, "shm_open forwards 3 cdecl args");
+	check(elfcall(EC(sem_unlink), guest(gname), 0, NULL) == 0 && elfcall(EC(shm_unlink), guest(gname), 0, NULL) == 0,
+		"sem_unlink and shm_unlink validate and forward guest path");
+	const long noacc = fex_guest32_mmap(fex_guest32_default(), 0, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	so_a[0] = 0;
+	shm_a[0] = (uint32_t)noacc;
+	errno = 0;
+	check(noacc > 0 && elfcall_n(EC(sem_open), so_a, 4, NULL) == 0 && errno == EFAULT &&
+		elfcall_n(EC(shm_open), shm_a, 3, NULL) == -1 && errno == EFAULT &&
+		elfcall(EC(sem_unlink), 0, 0, NULL) == -1 && errno == EFAULT &&
+		elfcall(EC(shm_unlink), (uint32_t)noacc, 0, NULL) == -1 && errno == EFAULT,
+		"sem_open, sem_unlink, shm_open and shm_unlink reject NULL or unmapped paths with EFAULT");
+	fex_guest32_munmap(fex_guest32_default(), (uint32_t)noacc, 4096);
+	const long top_pg = fex_guest32_mmap(fex_guest32_default(), 0xfffff000u, 4096, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (top_pg == 0xfffff000L) {
+		memset((void*)0xfffffffaUL, 'a', 6);
+		so_a[0] = 0xfffffffau;
+		shm_a[0] = 0xfffffffau;
+		errno = 0;
+		check(elfcall_n(EC(sem_open), so_a, 4, NULL) == 0 && errno == EFAULT &&
+			elfcall_n(EC(shm_open), shm_a, 3, NULL) == -1 && errno == EFAULT,
+			"sem_open and shm_open reject a path crossing the 4 GiB boundary with EFAULT");
+		fex_guest32_munmap(fex_guest32_default(), 0xfffff000u, 4096);
+	}
 }
 
 static uint64_t host_handler(int sig)

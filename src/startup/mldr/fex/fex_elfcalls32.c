@@ -5,7 +5,9 @@
 #include "fex_elfcalls32.h"
 #include "fex_guest_alloc32.h"
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,11 +202,12 @@ static uint32_t low_realloc(uint32_t ptr, uint32_t size)
 
 // The darlingserver socket's address: the host hands out a pointer to its own struct sockaddr_un, which the guest cannot
 // reach, so the guest gets a copy in its memory, made once (the address does not change).
+static pthread_mutex_t g_socket_addr_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static uint32_t socket_address(uint32_t index)
 {
 	static uint32_t copy;
-	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-	pthread_mutex_lock(&lock);
+	pthread_mutex_lock(&g_socket_addr_lock);
 	if (!copy && g_host.dserver_socket_address) {
 		copy = low_malloc(sizeof(struct sockaddr_un));
 		if (copy)
@@ -213,7 +216,7 @@ static uint32_t socket_address(uint32_t index)
 		unsupported(index, "the host has none");
 	}
 	const uint32_t result = copy;
-	pthread_mutex_unlock(&lock);
+	pthread_mutex_unlock(&g_socket_addr_lock);
 	return result;
 }
 
@@ -272,6 +275,146 @@ static darling_thread_create_callbacks_t wrap_cbs32(const uint32_t raw[4])
 	dprintf(2, "[mldr/fex32] i386 darling_thread_create callback table full (%u slots)\n", MAX_CBS32_SLOTS);
 	errno = ENOMEM;
 	return NULL;
+}
+
+#define SEM32_MAX_SLOTS 1024u
+struct sem32_slot { int* sem; uint32_t refs, gen; };
+static struct sem32_slot g_sem_slots[SEM32_MAX_SLOTS];
+static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// Global fork lock DAG: fex_elfcalls32 -> fex_guest32 -> fex_elfcalls -> shim.
+void fex_elfcalls32_fork_lock(void)
+{
+	pthread_mutex_lock(&g_table_lock);
+	pthread_mutex_lock(&g_socket_addr_lock);
+	pthread_mutex_lock(&g_thread_create32_lock);
+	pthread_mutex_lock(&g_sem_lock);
+}
+
+void fex_elfcalls32_fork_unlock_parent(void)
+{
+	pthread_mutex_unlock(&g_sem_lock);
+	pthread_mutex_unlock(&g_thread_create32_lock);
+	pthread_mutex_unlock(&g_socket_addr_lock);
+	pthread_mutex_unlock(&g_table_lock);
+}
+
+void fex_elfcalls32_fork_reset_child(void)
+{
+	g_sem_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	g_thread_create32_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	g_socket_addr_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	g_table_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+}
+
+static int copy_stack_args(uint32_t esp, uint32_t* dst, size_t n)
+{
+	const size_t bytes = n * sizeof(uint32_t);
+	if ((uint64_t)esp + 4 + bytes > FEX_GUEST32_TOP ||
+	    fex_copy_from_guest(dst, (const void*)(uintptr_t)((uint64_t)esp + 4), bytes) != 0) {
+		errno = EFAULT;
+		return -1;
+	}
+	return 0;
+}
+
+static int copy_guest_path(uint32_t addr, char* out, size_t cap)
+{
+	if (!addr) {
+		errno = EFAULT;
+		return -1;
+	}
+	size_t len = 0;
+	while (len < cap) {
+		uint64_t pos = (uint64_t)addr + len;
+		if (pos >= FEX_GUEST32_TOP) {
+			errno = EFAULT;
+			return -1;
+		}
+		size_t chunk = cap - len;
+		size_t to_page = 4096u - (size_t)(pos & 4095u);
+		if (chunk > to_page)
+			chunk = to_page;
+		if (pos + chunk > FEX_GUEST32_TOP)
+			chunk = (size_t)(FEX_GUEST32_TOP - pos);
+		if (fex_copy_from_guest(out + len, (const void*)(uintptr_t)pos, chunk) != 0) {
+			errno = EFAULT;
+			return -1;
+		}
+		if (memchr(out + len, '\0', chunk) != NULL)
+			return 0;
+		len += chunk;
+	}
+	errno = (uint64_t)addr + len >= FEX_GUEST32_TOP ? EFAULT : ENAMETOOLONG;
+	return -1;
+}
+
+static uint32_t sem32_register(int* sem)
+{
+	if (!sem || sem == (int*)SEM_FAILED)
+		return 0;
+	pthread_mutex_lock(&g_sem_lock);
+	uint32_t free_idx = SEM32_MAX_SLOTS;
+	for (uint32_t i = 0; i < SEM32_MAX_SLOTS; i++) {
+		if (g_sem_slots[i].refs > 0 && g_sem_slots[i].sem == sem) {
+			if (g_sem_slots[i].refs == UINT32_MAX) {
+				pthread_mutex_unlock(&g_sem_lock);
+				if (g_host.sem_close) g_host.sem_close(sem);
+				errno = EMFILE;
+				return 0;
+			}
+			g_sem_slots[i].refs++;
+			uint32_t tok = (g_sem_slots[i].gen << 12) | (i + 1u);
+			pthread_mutex_unlock(&g_sem_lock);
+			return tok;
+		}
+		if (g_sem_slots[i].refs == 0 && free_idx == SEM32_MAX_SLOTS)
+			free_idx = i;
+	}
+	if (free_idx == SEM32_MAX_SLOTS) {
+		pthread_mutex_unlock(&g_sem_lock);
+		if (g_host.sem_close) g_host.sem_close(sem);
+		errno = EMFILE;
+		return 0;
+	}
+	uint32_t gen = (g_sem_slots[free_idx].gen + 1u) & 0x7ffu;
+	if (!gen) gen = 1u;
+	g_sem_slots[free_idx] = (struct sem32_slot){ sem, 1u, gen };
+	pthread_mutex_unlock(&g_sem_lock);
+	return (gen << 12) | (free_idx + 1u);
+}
+
+static int* sem32_lookup(uint32_t tok)
+{
+	uint32_t idx = tok & 0xfffu, gen = tok >> 12;
+	if (idx == 0 || idx > SEM32_MAX_SLOTS || gen == 0)
+		return NULL;
+	pthread_mutex_lock(&g_sem_lock);
+	struct sem32_slot* s = &g_sem_slots[idx - 1u];
+	int* sem = (s->refs > 0 && s->gen == gen) ? s->sem : NULL;
+	pthread_mutex_unlock(&g_sem_lock);
+	return sem;
+}
+
+static int sem32_close(uint32_t tok)
+{
+	uint32_t idx = tok & 0xfffu, gen = tok >> 12;
+	if (idx == 0 || idx > SEM32_MAX_SLOTS || gen == 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	pthread_mutex_lock(&g_sem_lock);
+	struct sem32_slot* s = &g_sem_slots[idx - 1u];
+	if (s->refs == 0 || s->gen != gen) {
+		pthread_mutex_unlock(&g_sem_lock);
+		errno = EINVAL;
+		return -1;
+	}
+	int* sem = s->sem;
+	if (--s->refs == 0)
+		s->sem = NULL;
+	pthread_mutex_unlock(&g_sem_lock);
+	return g_host.sem_close(sem);
 }
 
 // Calls the host's function of an entry, or reports the entry if the host has none (an unset member is not an error
@@ -394,6 +537,54 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 			ret = (long)(uintptr_t)stack;
 		break;
 	}
+	case EC_INDEX(sem_open): {
+		if (!g_host.sem_open) { ret = unsupported(index, "the host has none"); break; }
+		uint32_t sa[4];
+		char path[PATH_MAX];
+		if (copy_stack_args(state->esp, sa, 4) != 0 || copy_guest_path(sa[0], path, sizeof(path)) != 0)
+			ret = 0;
+		else
+			ret = (long)sem32_register(g_host.sem_open(path, (int)sa[1], (unsigned short)sa[2], sa[3]));
+		break;
+	}
+	case EC_INDEX(sem_wait):
+	case EC_INDEX(sem_trywait):
+	case EC_INDEX(sem_post): {
+		int (*fn)(int*) = index == EC_INDEX(sem_wait) ? g_host.sem_wait :
+			index == EC_INDEX(sem_trywait) ? g_host.sem_trywait : g_host.sem_post;
+		if (!fn) { ret = unsupported(index, "the host has none"); break; }
+		uint32_t tok = 0;
+		if (copy_stack_args(state->esp, &tok, 1) != 0) { ret = -1; break; }
+		int* sem = sem32_lookup(tok);
+		if (!sem) { errno = EINVAL; ret = -1; }
+		else ret = fn(sem);
+		break;
+	}
+	case EC_INDEX(sem_close): {
+		if (!g_host.sem_close) { ret = unsupported(index, "the host has none"); break; }
+		uint32_t tok = 0;
+		ret = copy_stack_args(state->esp, &tok, 1) != 0 ? -1 : sem32_close(tok);
+		break;
+	}
+	case EC_INDEX(sem_unlink):
+	case EC_INDEX(shm_unlink): {
+		int (*fn)(const char*) = index == EC_INDEX(sem_unlink) ? g_host.sem_unlink : g_host.shm_unlink;
+		if (!fn) { ret = unsupported(index, "the host has none"); break; }
+		uint32_t pa = 0;
+		char path[PATH_MAX];
+		ret = (copy_stack_args(state->esp, &pa, 1) != 0 || copy_guest_path(pa, path, sizeof(path)) != 0) ? -1 : fn(path);
+		break;
+	}
+	case EC_INDEX(shm_open): {
+		if (!g_host.shm_open) { ret = unsupported(index, "the host has none"); break; }
+		uint32_t sa[3];
+		char path[PATH_MAX];
+		if (copy_stack_args(state->esp, sa, 3) != 0 || copy_guest_path(sa[0], path, sizeof(path)) != 0)
+			ret = -1;
+		else
+			ret = g_host.shm_open(path, (int)sa[1], (unsigned short)sa[2]);
+		break;
+	}
 	case EC_INDEX(malloc):
 		ret = low_malloc(arg[0]);
 		break;
@@ -412,6 +603,7 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 			ret = unsupported(index, "the host has none");
 			break;
 		}
+		fex_elfcalls32_fork_lock();
 		fex_guest32_fork_lock();
 		fex_elfcalls_fork_lock();
 		int fork_ret = g_host.native_fork();
@@ -420,6 +612,10 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 			fex_signals_after_fork_child();
 		fex_elfcalls_fork_unlock(is_child);
 		fex_guest32_fork_unlock(is_child);
+		if (is_child)
+			fex_elfcalls32_fork_reset_child();
+		else
+			fex_elfcalls32_fork_unlock_parent();
 		ret = fork_ret;
 		break;
 	}

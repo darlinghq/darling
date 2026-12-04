@@ -1569,6 +1569,7 @@ static long sys_fork(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	(void)a;
+	fex_elfcalls32_fork_lock();
 	fex_guest32_fork_lock();
 	fex_elfcalls_fork_lock();
 	pid_t pid = fork();
@@ -1578,6 +1579,10 @@ static long sys_fork(struct fex_i386_state* st, const uint32_t a[6])
 		fex_signals_after_fork_child();
 	fex_elfcalls_fork_unlock(is_child);
 	fex_guest32_fork_unlock(is_child);
+	if (is_child)
+		fex_elfcalls32_fork_reset_child();
+	else
+		fex_elfcalls32_fork_unlock_parent();
 	return pid < 0 ? -saved : pid;
 }
 
