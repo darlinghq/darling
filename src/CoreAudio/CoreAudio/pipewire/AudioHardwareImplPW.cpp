@@ -104,11 +104,42 @@ AudioHardwareImplPW::AudioHardwareImplPW(AudioObjectID myId)
 }
 
 AudioHardwareImplPW::AudioHardwareImplPW(AudioObjectID myId, const char* name,
-	const char* uid, bool input, const char* role)
+	const char* uid, bool input, const char* role, uint32_t nodeId,
+	uint32_t channels, uint32_t rate)
 : AudioHardwareImpl(myId), m_system(false), m_input(input), m_role(role ? role : "")
+, m_nodeId(nodeId), m_channels(channels), m_rate(rate)
 {
 	m_name = CFStringCreateWithCString(nullptr, name ? name : "PipeWire", kCFStringEncodingUTF8);
 	m_uid = CFStringCreateWithCString(nullptr, uid ? uid : "PipeWire", kCFStringEncodingUTF8);
+	applyNodeFormat(channels, rate);
+}
+
+void AudioHardwareImplPW::applyNodeFormat(uint32_t channels, uint32_t rate)
+{
+	if (m_system)
+		return;
+	if (channels)
+		m_asbd.mChannelsPerFrame = channels;
+	if (rate)
+	{
+		m_asbd.mSampleRate = rate;
+		if (m_nominalRate <= 0)
+			m_nominalRate = rate;
+	}
+	m_asbd.mBytesPerFrame = m_asbd.mBytesPerPacket =
+		m_asbd.mChannelsPerFrame * m_asbd.mBitsPerChannel / 8;
+}
+
+void AudioHardwareImplPW::refreshFormat()
+{
+	// A device's channel count is a property of the server node, not of the
+	// client's stream. Keep it current so applications see the real layout.
+	if (m_channels && m_asbd.mChannelsPerFrame != m_channels)
+	{
+		m_asbd.mChannelsPerFrame = m_channels;
+		m_asbd.mBytesPerFrame = m_asbd.mBytesPerPacket =
+			m_asbd.mChannelsPerFrame * m_asbd.mBitsPerChannel / 8;
+	}
 }
 
 AudioHardwareImplPW::~AudioHardwareImplPW()
@@ -175,19 +206,32 @@ OSStatus AudioHardwareImplPW::systemPropertyData(const AudioObjectPropertyAddres
 		}
 		case kAudioHardwarePropertyDevices:
 		{
-			const AudioObjectID devices[] = {
-				kPWDefaultOutputObject, kPWDefaultInputObject, kPWSystemOutputObject };
-			return replyArray(ioDataSize, outData, devices, 3, sizeof(devices[0]));
+			const auto& nodes = PWAudioDevices();
+			if (nodes.empty())
+			{
+				const AudioObjectID devices[] = {
+					kPWDefaultOutputObject, kPWDefaultInputObject, kPWSystemOutputObject };
+				return replyArray(ioDataSize, outData, devices, 3, sizeof(devices[0]));
+			}
+			std::vector<AudioObjectID> devices;
+			devices.reserve(nodes.size());
+			for (const auto& node : nodes)
+				devices.push_back(node.id);
+			return replyArray(ioDataSize, outData, devices.data(),
+				static_cast<UInt32>(devices.size()), sizeof(devices[0]));
 		}
 		case kAudioHardwarePropertyDefaultOutputDevice:
 		case kAudioHardwarePropertyDefaultInputDevice:
 		{
 			const AudioObjectID device = address->mSelector == kAudioHardwarePropertyDefaultInputDevice
-				? kPWDefaultInputObject : kPWDefaultOutputObject;
+				? PWDefaultInputDevice() : PWDefaultOutputDevice();
 			return reply(ioDataSize, outData, &device, sizeof(device));
 		}
 		case kAudioHardwarePropertyDefaultSystemOutputDevice:
-			return reply(ioDataSize, outData, &kPWSystemOutputObject, sizeof(kPWSystemOutputObject));
+		{
+			const AudioObjectID device = PWSystemOutputDevice();
+			return reply(ioDataSize, outData, &device, sizeof(device));
+		}
 		case kAudioHardwarePropertyPlugInList:
 		case kAudioHardwarePropertyBoxList:
 		case kAudioHardwarePropertyClockDeviceList:
@@ -445,7 +489,10 @@ darling_pw_volume* AudioHardwareImplPW::volumeClient()
 	m_volumeAttempt = now;
 	const darling_pw_volume_events events = { &AudioHardwareImplPW::volumeChangedByServer };
 	darling_pw_volume* client = nullptr;
-	if (darling_pw_volume_open(m_input ? 0 : 1, &events, this, &client) != 0)
+	const int status = m_nodeId
+		? darling_pw_volume_open_node(m_nodeId, m_input ? 1 : 0, &events, this, &client)
+		: darling_pw_volume_open(m_input ? 0 : 1, &events, this, &client);
+	if (status != 0)
 		return nullptr;
 	// What the listeners are measured against: the values the server has now.
 	float linear;
@@ -604,13 +651,29 @@ OSStatus AudioHardwareImplPW::getCurrentTime(AudioTimeStamp* outTime)
 	return kAudioHardwareNoError;
 }
 
+AudioHardwareImplPWDevice::AudioHardwareImplPWDevice(AudioObjectID myId,
+	const PWDeviceInfo& info, const char* role)
+: AudioHardwareImplPW(myId, info.name.c_str(), info.uid.c_str(), info.input, role,
+	info.nodeId, info.channels, info.rate)
+{
+}
+
 AudioHardwareImplPWOutput::AudioHardwareImplPWOutput(AudioObjectID myId, const char* role)
-: AudioHardwareImplPW(myId, "PipeWire Output",
-	PWUIDForDevice(myId) ? PWUIDForDevice(myId) : "PipeWire:Output", false, role)
+: AudioHardwareImplPW(myId,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->name.c_str() : "PipeWire Output",
+	PWUIDForDevice(myId) ? PWUIDForDevice(myId) : "PipeWire:Output", false, role,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->nodeId : 0,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->channels : 2,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->rate : 48000)
 {
 }
 
 AudioHardwareImplPWInput::AudioHardwareImplPWInput(AudioObjectID myId)
-: AudioHardwareImplPW(myId, "PipeWire Input", "PipeWire:Input", true, "capture")
+: AudioHardwareImplPW(myId,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->name.c_str() : "PipeWire Input",
+	PWUIDForDevice(myId) ? PWUIDForDevice(myId) : "PipeWire:Input", true, "capture",
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->nodeId : 0,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->channels : 2,
+	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->rate : 48000)
 {
 }

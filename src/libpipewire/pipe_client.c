@@ -10,6 +10,7 @@
  */
 
 #include "pipe_client.h"
+#include "pipe_audio_info.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -41,9 +42,11 @@ extern locale_t uselocale(locale_t locale);
 #endif
 
 #include <pipewire/core.h>
+#include <pipewire/extensions/metadata.h>
 #include <pipewire/keys.h>
 #include <pipewire/loop.h>
 #include <pipewire/node.h>
+#include <pipewire/pipewire.h>
 #include <pipewire/properties.h>
 #include <pipewire/proxy.h>
 #include <pipewire/stream.h>
@@ -71,6 +74,9 @@ extern locale_t uselocale(locale_t locale);
 #ifndef SPA_VIDEO_TRANSFER_ARIB_STD_B67
 #define SPA_VIDEO_TRANSFER_ARIB_STD_B67 ((enum spa_video_transfer_function)18)
 #endif
+#ifndef PW_KEY_AUDIO_POSITION
+#define PW_KEY_AUDIO_POSITION "audio.position"
+#endif
 #include <spa/buffer/meta.h>
 #include <spa/pod/builder.h>
 #include <spa/pod/parser.h>
@@ -88,6 +94,9 @@ struct darling_pw_stream
 	struct darling_pw_stream_events events;
 	void* user_data;
 	int state;
+	/* PipeWire ignores set_active() until the node has been created. Remember
+	 * the caller's choice so it can be reapplied when that happens. */
+	int want_active;
 	size_t bytes_per_frame;
 
 	pthread_mutex_t format_mutex;
@@ -331,6 +340,310 @@ fail_thread:
 	return result;
 }
 
+struct audio_probe
+{
+	struct pw_thread_loop* loop;
+	struct darling_pw_audio_node* out;
+	uint32_t max;
+	uint32_t count;
+	int done;
+	struct pw_metadata* metadata;
+	struct spa_hook metadata_listener;
+	char default_sink[128];
+	char default_source[128];
+	struct pw_registry* registry;
+	struct pw_core* core;
+	/* The registry only carries a fixed subset of a node's properties; the
+	 * channel layout and rate are in the node's info, so each audio node is
+	 * bound and a second round trip waits for its info. */
+	struct audio_node_ref* refs;
+	uint32_t nrefs;
+	int sync_stage;
+};
+
+struct audio_node_ref
+{
+	struct audio_probe* probe;
+	uint32_t id;
+	struct pw_node* proxy;
+	struct spa_hook listener;
+};
+
+static int audio_class_is_input(const char* media_class)
+{
+	return strncmp(media_class, "Audio/Source", 12) == 0;
+}
+
+static int audio_metadata_property(void* data, uint32_t subject, const char* key,
+	const char* type, const char* value)
+{
+	struct audio_probe* probe = data;
+
+	(void) subject; (void) type;
+	if (!key)
+		return 0;
+	if (strcmp(key, "default.audio.sink") == 0)
+		darling_pw_default_name(value, probe->default_sink, sizeof(probe->default_sink));
+	else if (strcmp(key, "default.audio.source") == 0)
+		darling_pw_default_name(value, probe->default_source, sizeof(probe->default_source));
+	return 0;
+}
+
+static const struct pw_metadata_events audio_metadata_events = {
+	.version = PW_VERSION_METADATA_EVENTS,
+	.property = audio_metadata_property,
+};
+
+static void audio_node_info(void* data, const struct pw_node_info* info)
+{
+	struct audio_node_ref* ref = data;
+	struct audio_probe* probe = ref->probe;
+
+	if (!info || !info->props)
+		return;
+	for (uint32_t i = 0; i < probe->count; i++)
+	{
+		struct darling_pw_audio_node* node = &probe->out[i];
+		if (node->id != ref->id)
+			continue;
+		node->channels = darling_pw_audio_channels(dict_value(info->props, PW_KEY_AUDIO_CHANNELS),
+			dict_value(info->props, PW_KEY_AUDIO_POSITION));
+		node->rate = darling_pw_audio_rate(dict_value(info->props, PW_KEY_AUDIO_RATE));
+		return;
+	}
+}
+
+static const struct pw_node_events audio_node_events = {
+	.version = PW_VERSION_NODE_EVENTS,
+	.info = audio_node_info,
+};
+
+static void audio_global(void* data, uint32_t id, uint32_t permissions,
+	const char* type, uint32_t version, const struct spa_dict* props)
+{
+	struct audio_probe* probe = data;
+	const char* media_class;
+	const char* name;
+	const char* description;
+	const char* value;
+	struct darling_pw_audio_node* node;
+
+	(void) permissions; (void) version;
+	if (!type || !props)
+		return;
+
+	if (strcmp(type, PW_TYPE_INTERFACE_Node) == 0)
+	{
+		media_class = dict_value(props, PW_KEY_MEDIA_CLASS);
+		if (!media_class || (strncmp(media_class, "Audio/Sink", 10) != 0
+			&& strncmp(media_class, "Audio/Source", 12) != 0))
+			return;
+		if (probe->count >= probe->max)
+			return;
+
+		node = &probe->out[probe->count++];
+		memset(node, 0, sizeof(*node));
+		node->id = id;
+		node->input = audio_class_is_input(media_class);
+		name = dict_value(props, PW_KEY_NODE_NAME);
+		description = dict_value(props, PW_KEY_NODE_DESCRIPTION);
+		snprintf(node->name, sizeof(node->name), "%s", name ? name : "");
+		snprintf(node->description, sizeof(node->description), "%s",
+			description ? description : (name ? name : (node->input ? "PipeWire Input" : "PipeWire Output")));
+		node->channels = darling_pw_audio_channels(dict_value(props, PW_KEY_AUDIO_CHANNELS),
+			dict_value(props, PW_KEY_AUDIO_POSITION));
+		value = dict_value(props, PW_KEY_AUDIO_RATE);
+		node->rate = darling_pw_audio_rate(value);
+		{
+			struct audio_node_ref* ref = &probe->refs[probe->nrefs++];
+			ref->probe = probe;
+			ref->id = id;
+			ref->proxy = pw_registry_bind(probe->registry, id, type, PW_VERSION_NODE, 0);
+			if (ref->proxy)
+				pw_node_add_listener(ref->proxy, &ref->listener, &audio_node_events, ref);
+		}
+		return;
+	}
+
+	if (strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0 && !probe->metadata)
+	{
+		const char* metadataName = dict_value(props, PW_KEY_METADATA_NAME);
+		if (!metadataName || strcmp(metadataName, "default") != 0)
+			return;
+		probe->metadata = pw_registry_bind(probe->registry, id, type, PW_VERSION_METADATA, 0);
+		if (probe->metadata)
+			pw_metadata_add_listener(probe->metadata, &probe->metadata_listener,
+				&audio_metadata_events, probe);
+	}
+}
+
+static void audio_global_remove(void* data, uint32_t id)
+{
+	struct audio_probe* probe = data;
+
+	for (uint32_t i = 0; i < probe->count; i++)
+	{
+		if (probe->out[i].id == id)
+		{
+			/* The node's proxy stays bound until the probe ends; its info
+			 * callback finds no entry for the id any more. */
+			probe->out[i] = probe->out[--probe->count];
+			return;
+		}
+	}
+}
+
+static const struct pw_registry_events audio_registry_events = {
+	.version = PW_VERSION_REGISTRY_EVENTS,
+	.global = audio_global,
+	.global_remove = audio_global_remove,
+};
+
+static void audio_done(void* data, uint32_t id, int seq)
+{
+	struct audio_probe* probe = data;
+	(void) id; (void) seq;
+	if (probe->sync_stage == 0)
+	{
+		/* Every global is known and bound; the node infos and the default
+		 * metadata answer a bind before this second round trip returns. */
+		probe->sync_stage = 1;
+		pw_core_sync(probe->core, PW_ID_CORE, 2);
+		return;
+	}
+	probe->done = 1;
+	pw_thread_loop_signal(probe->loop, false);
+}
+
+static const struct pw_core_events audio_core_events = {
+	.version = PW_VERSION_CORE_EVENTS,
+	.done = audio_done,
+};
+
+static void mark_audio_defaults(struct audio_probe* probe)
+{
+	int haveSinkDefault = 0, haveSourceDefault = 0;
+
+	for (uint32_t i = 0; i < probe->count; i++)
+	{
+		struct darling_pw_audio_node* node = &probe->out[i];
+		const char* wanted = node->input ? probe->default_source : probe->default_sink;
+		if (wanted[0] && strcmp(wanted, node->name) == 0)
+		{
+			node->is_default = 1;
+			if (node->input)
+				haveSourceDefault = 1;
+			else
+				haveSinkDefault = 1;
+		}
+	}
+	/* A session manager may not have published defaults yet. The first node of
+	 * each direction is the one PipeWire's volume helper would follow. */
+	for (uint32_t i = 0; i < probe->count; i++)
+	{
+		struct darling_pw_audio_node* node = &probe->out[i];
+		if (node->input && !haveSourceDefault)
+		{
+			node->is_default = 1;
+			haveSourceDefault = 1;
+		}
+		else if (!node->input && !haveSinkDefault)
+		{
+			node->is_default = 1;
+			haveSinkDefault = 1;
+		}
+	}
+}
+
+int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t max)
+{
+	struct pw_thread_loop* loop;
+	struct pw_context* context;
+	struct pw_core* core;
+	struct pw_registry* registry;
+	struct spa_hook core_listener, registry_listener;
+	struct audio_probe probe;
+	int result = -ECONNREFUSED, i;
+
+	if (!out || !max)
+		return -EINVAL;
+	ensure_pw_init();
+
+	loop = pw_thread_loop_new("darling-pipewire-audio-nodes", NULL);
+	if (!loop)
+		return -ENOMEM;
+	context = pw_context_new(pw_thread_loop_get_loop(loop), NULL, 0);
+	if (!context)
+		goto fail_thread;
+	core = pw_context_connect(context, NULL, 0);
+	if (!core)
+		goto fail_context;
+
+	memset(&probe, 0, sizeof(probe));
+	probe.loop = loop;
+	probe.out = out;
+	probe.max = max;
+	registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
+	if (!registry)
+		goto fail_core;
+	probe.registry = registry;
+	probe.core = core;
+	probe.refs = calloc(max, sizeof(*probe.refs));
+	if (!probe.refs)
+	{
+		result = -ENOMEM;
+		goto fail_registry_early;
+	}
+	pw_core_add_listener(core, &core_listener, &audio_core_events, &probe);
+	pw_registry_add_listener(registry, &registry_listener, &audio_registry_events, &probe);
+
+	pw_thread_loop_lock(loop);
+	if (pw_thread_loop_start(loop) < 0)
+	{
+		pw_thread_loop_unlock(loop);
+		result = -ENOMEM;
+		goto fail_registry;
+	}
+	pw_core_sync(core, PW_ID_CORE, 1);
+	for (i = 0; i < 3 && !probe.done; i++)
+		pw_thread_loop_timed_wait(loop, 1);
+	pw_thread_loop_unlock(loop);
+	pw_thread_loop_stop(loop);
+	result = (int) probe.count;
+	mark_audio_defaults(&probe);
+
+fail_registry:
+	for (uint32_t n = 0; n < probe.nrefs; n++)
+	{
+		if (probe.refs[n].proxy)
+		{
+			spa_hook_remove(&probe.refs[n].listener);
+			pw_proxy_destroy((struct pw_proxy*) probe.refs[n].proxy);
+		}
+	}
+	free(probe.refs);
+	if (probe.metadata)
+	{
+		spa_hook_remove(&probe.metadata_listener);
+		pw_proxy_destroy((struct pw_proxy*) probe.metadata);
+	}
+	spa_hook_remove(&registry_listener);
+	spa_hook_remove(&core_listener);
+	pw_proxy_destroy((struct pw_proxy*) registry);
+	pw_core_disconnect(core);
+	goto fail_context;
+
+fail_registry_early:
+	pw_proxy_destroy((struct pw_proxy*) registry);
+fail_core:
+	pw_core_disconnect(core);
+fail_context:
+	pw_context_destroy(context);
+fail_thread:
+	pw_thread_loop_destroy(loop);
+	return result;
+}
+
 static const struct spa_pod* build_audio_param(struct spa_pod_builder* builder,
 	const struct darling_pw_stream_config* config)
 {
@@ -556,6 +869,10 @@ static void on_state_changed(void* data, enum pw_stream_state old_state,
 
 	stream->state = (int) state;
 	pw_thread_loop_signal(stream->loop, false);
+	/* The node now exists, so an activation requested while it was still
+	 * connecting can take effect. */
+	if (state == PW_STREAM_STATE_PAUSED || state == PW_STREAM_STATE_STREAMING)
+		pw_stream_set_active(stream->stream, stream->want_active != 0);
 	if (stream->events.state_changed)
 		stream->events.state_changed(stream->user_data, (int) state);
 }
@@ -605,6 +922,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 		stream->events = *events;
 	stream->user_data = user_data;
 	stream->state = (int) PW_STREAM_STATE_UNCONNECTED;
+	stream->want_active = 1;
 	stream->format.framerate_denom = 1;
 	stream->bytes_per_frame = config->media == DARLING_PW_MEDIA_AUDIO
 		? (config->channels ? config->channels : 2) * sizeof(float) : 4;
@@ -624,9 +942,11 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	if (!stream->core)
 		goto fail;
 
-	/* A portal fd exposes one already-selected camera in a separate PipeWire
-	 * graph. Node ids from the session registry have no meaning there. */
-	target_id = remote_fd >= 0 ? 0 : config->target_id;
+	/* A portal fd connects to the graph that contains the stream nodes
+	 * announced by the portal, so a ScreenCast node id is meaningful there.
+	 * Camera portals leave target_id at zero and let that graph choose its
+	 * single stream. */
+	target_id = config->target_id;
 	remote_fd = -1;
 
 	name = config->name ? config->name : "Darling";
@@ -771,12 +1091,15 @@ int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms)
 
 int darling_pw_stream_set_active(struct darling_pw_stream* stream, int active)
 {
-	int result;
+	int result = 0;
 
 	if (!stream)
 		return -EINVAL;
 	pw_thread_loop_lock(stream->loop);
-	result = pw_stream_set_active(stream->stream, active != 0);
+	stream->want_active = active != 0;
+	if (stream->state == (int) PW_STREAM_STATE_PAUSED
+		|| stream->state == (int) PW_STREAM_STATE_STREAMING)
+		result = pw_stream_set_active(stream->stream, stream->want_active);
 	pw_thread_loop_unlock(stream->loop);
 	return result;
 }

@@ -13,8 +13,10 @@ the Free Software Foundation, either version 3 of the License, or
 #define AUDIOHARDWAREIMPLPW_H
 
 #include "../AudioHardwareImpl.h"
+#include "PWConfig.h"
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <string>
 
@@ -44,12 +46,15 @@ public:
 
 	void setLatencyFrames(uint32_t frames) { m_latencyFrames.store(frames); }
 	void advanceSampleClock(uint64_t frames) { m_sampleClock.fetch_add(frames); }
+	uint32_t nodeId() const { return m_nodeId; }
 
 protected:
 	AudioHardwareImplPW(AudioObjectID myId, const char* name, const char* uid,
-		bool input, const char* role);
+		bool input, const char* role, uint32_t nodeId = 0,
+		uint32_t channels = 0, uint32_t rate = 0);
 
 	bool isInputDevice() const override { return m_input; }
+	void refreshFormat() override;
 	std::vector<Float64> availableSampleRates() override;
 	Float64 nominalSampleRate() override;
 	AudioHardwareStream* createStream(AudioDeviceIOProc callback, void* clientData) override;
@@ -71,6 +76,7 @@ private:
 
 	static std::atomic<UInt32>* systemSetting(AudioObjectPropertySelector selector);
 	static bool uidFromCFString(CFStringRef string, std::string& out);
+	void applyNodeFormat(uint32_t channels, uint32_t rate);
 	static OSStatus reply(UInt32* ioDataSize, void* outData, const void* value, UInt32 size);
 	static OSStatus replyArray(UInt32* ioDataSize, void* outData,
 		const void* values, UInt32 count, UInt32 elementSize);
@@ -85,6 +91,9 @@ private:
 	bool m_system;
 	bool m_input;
 	std::string m_role;
+	uint32_t m_nodeId = 0;
+	uint32_t m_channels = 0;
+	uint32_t m_rate = 0;
 	Float64 m_nominalRate = 0;
 	std::atomic<uint32_t> m_latencyFrames{0};
 	std::atomic<uint64_t> m_sampleClock{0};
@@ -95,6 +104,13 @@ private:
 	// opener holds it while that thread delivers the first events.
 	std::atomic<darling_pw_volume*> m_volumeClient{nullptr};
 	std::chrono::steady_clock::time_point m_volumeAttempt{};
+};
+
+// One of the server's actual sinks or sources.
+class AudioHardwareImplPWDevice : public AudioHardwareImplPW
+{
+public:
+	AudioHardwareImplPWDevice(AudioObjectID myId, const PWDeviceInfo& info, const char* role);
 };
 
 class AudioHardwareImplPWOutput : public AudioHardwareImplPW
