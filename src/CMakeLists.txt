@@ -488,7 +488,7 @@ endif()
 if (COMPONENT_cli)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli")
 
-	add_subdirectory(external/darling-dmg)
+	darling_add_unit(darling-dmg external/darling-dmg)
 	add_subdirectory(DiskImageMounter)
 	add_subdirectory(Finder)
 	darling_add_unit(bomutils external/bomutils)
@@ -498,7 +498,7 @@ if (COMPONENT_cli)
 	darling_add_unit(openssl external/openssl/src)
 	darling_add_unit(nghttp2 external/nghttp2)
 	darling_add_unit(passwordserver_sasl external/passwordserver_sasl)
-	add_subdirectory(external/curl)
+	darling_add_unit(curl external/curl)
 	darling_add_unit(OpenLDAP external/OpenLDAP)
 	darling_add_unit(pcre external/pcre)
 	darling_add_unit(libpcap external/libpcap)
@@ -506,14 +506,14 @@ if (COMPONENT_cli)
 	darling_add_unit(remote_cmds external/remote_cmds)
 	add_subdirectory(external/IOKitTools)
 	darling_add_unit(apr external/apr)
-	add_subdirectory(xcselect)
+	darling_add_unit(xcselect xcselect)
 	darling_add_unit(file external/file/file)
 	darling_add_unit(shell_cmds external/shell_cmds)
 	darling_add_unit(file_cmds external/file_cmds)
 	darling_add_unit(text_cmds external/text_cmds)
 	darling_add_unit(adv_cmds external/adv_cmds)
 	darling_add_unit(network_cmds external/network_cmds)
-	add_subdirectory(external/system_cmds)
+	darling_add_unit(system_cmds external/system_cmds)
 	darling_add_unit(mail_cmds external/mail_cmds)
 	darling_add_unit(doc_cmds external/doc_cmds)
 	darling_add_unit(basic_cmds external/basic_cmds)
@@ -527,12 +527,12 @@ if (COMPONENT_cli)
 	darling_add_unit(man external/man)
 	darling_add_unit(bc external/bc)
 	darling_add_unit(zip external/zip)
-	add_subdirectory(external/installer)
+	darling_add_unit(installer external/installer)
 	darling_add_unit(bind9 external/bind9)
 	add_subdirectory(external/netcat)
 	darling_add_unit(gpatch external/gpatch)
 	darling_add_unit(gnudiff external/gnudiff)
-	add_subdirectory(external/openssh)
+	darling_add_unit(openssh external/openssh)
 	darling_add_unit(top external/top)
 	darling_add_unit(lsof external/lsof)
 	darling_add_unit(screen external/screen)
@@ -560,7 +560,7 @@ endif()
 
 if (COMPONENT_python OR COMPONENT_ruby)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ffi")
-	add_subdirectory(external/libffi)
+	darling_add_unit(libffi external/libffi)
 endif()
 
 if (COMPONENT_cli_dev)
@@ -587,7 +587,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(DirectoryService external/DirectoryService)
 	add_subdirectory(libacm)
 	add_subdirectory(libaks)
-	add_subdirectory(libcompression)
+	darling_add_unit(libcompression libcompression)
 	darling_add_unit(security external/Heimdal)
 	add_subdirectory(libDiagnosticMessagesClient)
 	add_subdirectory(libsandbox)
@@ -609,20 +609,20 @@ endif()
 
 if (COMPONENT_iokitd)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME iokitd)
-	add_subdirectory(external/iokitd)
+	darling_add_unit(iokitd external/iokitd)
 endif()
 
 if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	add_subdirectory(libaccessibility)
-	add_subdirectory(external/openjdk) # *should* be in `cli` component, but requires AppKit
+	darling_add_unit(openjdk external/openjdk) # *should* be in `cli` component, but requires AppKit
 endif()
 
 if (COMPONENT_cli_extra)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_extra")
 
-	add_subdirectory(external/gnutar/gnutar)
+	darling_add_unit(gnutar external/gnutar/gnutar)
 endif()
 
 if (COMPONENT_gui)
@@ -637,7 +637,7 @@ if (COMPONENT_gui)
 	add_subdirectory(sounds)
 
 	add_subdirectory(CoreAudio)
-	add_subdirectory(external/cups)
+	darling_add_unit(cups external/cups)
 	add_subdirectory(pboard)
 	add_subdirectory(distnoted)
 	add_subdirectory(settingsd)
@@ -650,14 +650,14 @@ if (COMPONENT_gui)
 	add_subdirectory(prefpanes)
 
 	# not currently used by anything we build
-	add_subdirectory(external/dbuskit)
+	darling_add_unit(dbuskit external/dbuskit)
 endif()
 
 if (COMPONENT_python)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "python")
 
-	add_subdirectory(external/python_modules)
-	add_subdirectory(external/python/2.7/Python-2.7.16)
+	darling_add_unit(pyobjc external/python_modules)
+	darling_add_unit(python external/python/2.7/Python-2.7.16)
 endif()
 
 if (COMPONENT_cli OR COMPONENT_python)
@@ -672,19 +672,19 @@ if (COMPONENT_gui_frameworks AND COMPONENT_gui_stubs AND COMPONENT_python)
 
 	# TODO: pyobjc should only build individual modules if the respective components are enabled.
 	#       right now, it's all-or-nothing.
-	add_subdirectory(external/pyobjc)
+	darling_add_unit(pyobjc external/pyobjc)
 endif()
 
 if (COMPONENT_ruby)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ruby")
 
-	add_subdirectory(external/ruby)
+	darling_add_unit(ruby external/ruby)
 endif()
 
 if (COMPONENT_perl)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "perl")
 
-	add_subdirectory(external/perl)
+	darling_add_unit(perl external/perl)
 endif()
 
 #add_subdirectory(external/mDNSResponder)
@@ -692,10 +692,10 @@ endif()
 #add_subdirectory(VideoDecodeAcceleration)
 #add_subdirectory(external/glut)
 
-add_subdirectory(native)
+darling_add_unit(wrap-elf native)
 
 # has its own component checks
-add_subdirectory(external/vim)
+darling_add_unit(vim external/vim)
 
 # has its own component checks
 add_subdirectory(tools)
@@ -737,7 +737,7 @@ endif()
 if (COMPONENT_cli)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli")
 
-	add_subdirectory(external/dtrace)
+	darling_add_unit(dtrace external/dtrace)
 	darling_add_unit(libauto external/libauto)
 endif()
 
@@ -753,7 +753,7 @@ endif()
 if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES OR NOT COMPONENT_webkit))
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
-	add_subdirectory(external/WebKit/darling)
+	darling_add_unit(jsc external/WebKit/darling)
 endif()
 
 # The units' descriptions, once every directory has been added. What libsystem_kernel publishes (for CoreServices

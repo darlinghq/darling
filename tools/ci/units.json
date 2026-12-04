@@ -315,8 +315,52 @@
         "src/external/libcxx"
       ]
     },
+    "cups": {
+      "leaf": true,
+      "dir": "src/external/cups",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "curl": {
+      "leaf": true,
+      "dir": "src/external/curl",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "darling-dmg": {
+      "dir": "src/external/darling-dmg",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "dbuskit": {
+      "leaf": true,
+      "dir": "src/external/dbuskit",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "doc_cmds": {
       "dir": "src/external/doc_cmds"
+    },
+    "dtrace": {
+      "leaf": true,
+      "dir": "src/external/dtrace",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
     },
     "energytrace": {
       "dir": "src/external/energytrace",
@@ -374,6 +418,10 @@
     "gnudiff": {
       "dir": "src/external/gnudiff"
     },
+    "gnutar": {
+      "dir": "src/external/gnutar/gnutar",
+      "path": "src/external/gnutar"
+    },
     "gpatch": {
       "dir": "src/external/gpatch"
     },
@@ -387,6 +435,28 @@
       "dir": "src/external/groff",
       "extra_paths": [
         "src/external/libcxx"
+      ]
+    },
+    "installer": {
+      "leaf": true,
+      "dir": "src/external/installer"
+    },
+    "iokitd": {
+      "leaf": true,
+      "dir": "src/external/iokitd",
+      "extra_paths": [
+        "src/external/IOKitUser"
+      ]
+    },
+    "jsc": {
+      "leaf": true,
+      "dir": "src/external/WebKit/darling",
+      "path": "src/external/WebKit",
+      "group": "jsc",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
       ]
     },
     "less": {
@@ -418,6 +488,18 @@
         "i386"
       ]
     },
+    "libcompression": {
+      "dir": "src/libcompression",
+      "extra_paths": [
+        "src/external/lzfse",
+        "src/external/brotli"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "libcxx": {
       "dir": "src/external/libcxx",
       "arches": [
@@ -436,6 +518,14 @@
     },
     "libdispatch": {
       "dir": "src/external/libdispatch",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "libffi": {
+      "dir": "src/external/libffi",
       "arches": [
         "x86_64",
         "arm64",
@@ -579,6 +669,19 @@
         "i386"
       ]
     },
+    "openjdk": {
+      "leaf": true,
+      "dir": "src/external/openjdk",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "openssh": {
+      "leaf": true,
+      "dir": "src/external/openssh"
+    },
     "openssl": {
       "dir": "src/external/openssl/src",
       "path": "src/external/openssl",
@@ -617,6 +720,41 @@
         "i386"
       ]
     },
+    "perl": {
+      "dir": "src/external/perl",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "pyobjc": {
+      "leaf": true,
+      "dirs": [
+        "src/external/python_modules",
+        "src/external/pyobjc"
+      ],
+      "extra_paths": [
+        "src/external/python"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
+    "python": {
+      "dir": "src/external/python/2.7/Python-2.7.16",
+      "path": "src/external/python",
+      "extra_paths": [
+        "src/external/perl"
+      ],
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "remote_cmds": {
       "dir": "src/external/remote_cmds",
       "arches": [
@@ -634,6 +772,15 @@
         "src/external/libcxx"
       ]
     },
+    "ruby": {
+      "leaf": true,
+      "dir": "src/external/ruby",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "screen": {
       "dir": "src/external/screen"
     },
@@ -647,6 +794,10 @@
         "arm64",
         "i386"
       ]
+    },
+    "system_cmds": {
+      "leaf": true,
+      "dir": "src/external/system_cmds"
     },
     "tcsh": {
       "dir": "src/external/tcsh",
@@ -664,6 +815,18 @@
         "src/external/libutil"
       ]
     },
+    "vim": {
+      "leaf": true,
+      "dir": "src/external/vim"
+    },
+    "wrap-elf": {
+      "dir": "src/native",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ]
+    },
     "xar": {
       "dir": "src/external/xar",
       "arches": [
@@ -674,6 +837,14 @@
       "extra_paths": [
         "src/external/bzip2",
         "src/external/libxml2"
+      ]
+    },
+    "xcselect": {
+      "dir": "src/xcselect",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
       ]
     },
     "zip": {
@@ -728,6 +899,7 @@
   "pack_version": "2",
   "shards": {
     "fw": 4,
-    "cli": 2
+    "cli": 2,
+    "runtime": 2
   }
 }
