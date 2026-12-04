@@ -10764,6 +10764,20 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	// new instance of the job gets its own port for it.
 	ms->upfront = true;
 
+	/* The bundle's XPCService dictionary may give the service environment
+	 * variables (EnvironmentVariables); only string values are used, as on
+	 * macOS 26.7.3 (tests/xpc-service-environment/).
+	 */
+	xpc_object_t environment = xpc_dictionary_get_value(svc, "EnvironmentVariables");
+	if (environment && xpc_get_type(environment) == XPC_TYPE_DICTIONARY) {
+		xpc_dictionary_apply(environment, ^bool(const char *key, xpc_object_t value) {
+			if (xpc_get_type(value) == XPC_TYPE_STRING) {
+				(void)envitem_new(sj, key, xpc_string_get_string_ptr(value), false);
+			}
+			return true;
+		});
+	}
+
 	/* A service that declares multiple instances runs a process for each
 	 * instance UUID that clients look it up with (BOOTSTRAP_SPECIFIC_INSTANCE),
 	 * as on macOS 26.7.3 (libxpc test framework-xpc-instances.c).
