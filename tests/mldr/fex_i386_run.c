@@ -84,6 +84,8 @@ static uint32_t load_elf32(struct fex_guest_space32* space, int fd, uint32_t* im
 // with its syscalls, so the callback of the running thread has to survive the refusal.
 #define HARNESS_NESTED_START 0x46455831u
 #define HARNESS_CALLBACK32   0x46455832u
+#define HARNESS_RET_EDX      0x46455833u
+#define HARNESS_RET_X87      0x46455834u
 
 static uint32_t g_escape_returned;
 struct host_cb_req { uint32_t fn, arg, out; };
@@ -121,6 +123,18 @@ static long harness_dispatch(struct fex_i386_state* state)
 			state->eax = g_escape_returned;
 		}
 		return (long)state->eax;
+	}
+	if (state->eax == HARNESS_RET_EDX) {
+		state->eax = 0x89abcdefu;
+		state->edx = 0x01234567u;
+		state->ret_flags = FEX_I386_RET_EDX;
+		return 0;
+	}
+	if (state->eax == HARNESS_RET_X87) {
+		state->eax = 0;
+		state->fpu_ret_bits = ((uint64_t)state->ecx << 32) | state->ebx;
+		state->ret_flags = FEX_I386_RET_X87_F64;
+		return 0;
 	}
 	return fex_linux_syscall32_dispatch(state);
 }

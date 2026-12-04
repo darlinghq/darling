@@ -26,6 +26,7 @@
 #include "fex/fex_smc_table.h"
 #include "fex/fex_callback_frames.h"
 #include "fex/fex_signal_checks.h"
+#include "fex/fex_x87.h"
 
 static int failures = 0;
 
@@ -3374,6 +3375,31 @@ static void test_smc_table(void)
 	check(t.count == 0 && sum == (16 * 17) / 2, "large erase_range_cb scans slots, reports orig_prot, and empties range");
 }
 
+static void test_x87_f64_to_f80(void)
+{
+	static const struct {
+		uint64_t f64;
+		uint16_t sign_exp;
+		uint64_t mantissa;
+		const char* label;
+	} cases[] = {
+		{ 0x0000000000000000ULL, 0x0000U, 0x0000000000000000ULL, "+0.0 converts to +0.0 x87" },
+		{ 0x8000000000000000ULL, 0x8000U, 0x0000000000000000ULL, "-0.0 preserves sign bit in x87" },
+		{ 0x3ff8000000000000ULL, 0x3fffU, 0xc000000000000000ULL, "1.5 sets explicit integer bit and biased exponent" },
+		{ 0xc045200000000000ULL, 0xc004U, 0xa900000000000000ULL, "-42.25 converts sign, exponent and mantissa" },
+		{ 0x0000000000000001ULL, 0x3bcdU, 0x8000000000000000ULL, "smallest f64 subnormal normalizes in x87" },
+		{ 0x0008000000000000ULL, 0x3c00U, 0x8000000000000000ULL, "largest power-of-two f64 subnormal normalizes in x87" },
+		{ 0x7ff0000000000000ULL, 0x7fffU, 0x8000000000000000ULL, "+Inf sets J-bit with 0x7fff exponent" },
+		{ 0xfff0000000000000ULL, 0xffffU, 0x8000000000000000ULL, "-Inf sets sign and J-bit with 0x7fff exponent" },
+		{ 0x7ff8000000000001ULL, 0x7fffU, 0xc000000000000800ULL, "quiet NaN preserves payload and quiet bit" },
+		{ 0x7ff0000000000001ULL, 0x7fffU, 0xc000000000000800ULL, "signaling NaN quiets in x87" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct fex_x87_ext80 got = fex_f64_bits_to_x87(cases[i].f64);
+		check(got.sign_exp == cases[i].sign_exp && got.mantissa == cases[i].mantissa, cases[i].label);
+	}
+}
+
 int main(void)
 {
 	if (getenv(kReportEnv))
@@ -3406,5 +3432,6 @@ int main(void)
 	test_guest_signal_delivery();
 	test_abi_check();
 	test_smc_table();
+	test_x87_f64_to_f80();
 	return failures ? 1 : 0;
 }
