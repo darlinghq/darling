@@ -22,6 +22,16 @@
 
 @implementation SimDiskImageManager
 
++ (instancetype)sharedManager
+{
+    static SimDiskImageManager *shared = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [[SimDiskImageManager alloc] init];
+    });
+    return shared;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
