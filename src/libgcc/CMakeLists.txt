@@ -19,7 +19,7 @@ set(DYLIB_INSTALL_NAME "/usr/lib/libgcc_s.1.dylib")
 add_darling_library(gcc_s SHARED ${libgcc_sources})
 make_fat(gcc_s)
 target_link_libraries(gcc_s PRIVATE compiler_rt)
-# Mac OS X <= 10.5 images import _Unwind_* from libgcc_s (libunwind hides them from libSystem for 10.4/10.5)
+# Like the system's libgcc_s.1.dylib, re-export libunwind: images linked for old systems import _Unwind_* from libgcc_s.
 reexport(gcc_s unwind ${CMAKE_BINARY_DIR}/src/external/libunwind/libunwind.dylib)
 set_target_properties(gcc_s PROPERTIES OUTPUT_NAME "gcc_s.1")
 

@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 static unsigned checks;
-static void check(BOOL value, const char *name) {
+static void expect(BOOL value, const char *name) {
     if (!value) {
         fprintf(stderr, "FAIL %s\n", name);
         exit(1);
@@ -25,7 +25,7 @@ static void check(BOOL value, const char *name) {
 // The errno launchd answers a GETJOB for a label it does not know, or -1 when the request failed.
 static int getMissingJob(void) {
     launch_data_t request = launch_data_alloc(LAUNCH_DATA_DICTIONARY);
-    launch_data_dict_insert(request, launch_data_new_string("org.oriel.tests.no-such-job"), LAUNCH_KEY_GETJOB);
+    launch_data_dict_insert(request, launch_data_new_string("org.darlinghq.tests.no-such-job"), LAUNCH_KEY_GETJOB);
     launch_data_t reply = launch_msg(request);
     launch_data_free(request);
     if (reply == NULL)
@@ -44,17 +44,17 @@ static void unreachable(void) {
     int bound = bind(listener, (struct sockaddr *) &address, sizeof(address));
     if (bound != 0)
         fprintf(stderr, "bind %s: %s\n", address.sun_path, strerror(errno));
-    check(bound == 0 && listen(listener, 1) == 0, "listening");
+    expect(bound == 0 && listen(listener, 1) == 0, "listening");
     setenv("LAUNCHD_SOCKET", address.sun_path, 1);
 
     int fd = launch_get_fd();
-    check(fd >= 0, "connected to the stand-in");
+    expect(fd >= 0, "connected to the stand-in");
     close(accept(listener, NULL, NULL));
     close(listener);
     unlink(address.sun_path);
 
     for (int i = 0; i < 3; i++)
-        check(getMissingJob() == -1, "requests fail cleanly while launchd is unreachable");
+        expect(getMissingJob() == -1, "requests fail cleanly while launchd is unreachable");
 }
 
 int main(void) {
@@ -65,19 +65,19 @@ int main(void) {
         exit(0);
     }
     int status = 0;
-    check(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+    expect(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
           "an unreachable launchd fails requests without killing the caller");
 
     for (int i = 0; i < 20; i++)
-        check(getMissingJob() == ESRCH, "launchd answers repeated requests");
+        expect(getMissingJob() == ESRCH, "launchd answers repeated requests");
 
     int fd = launch_get_fd();
-    check(fd >= 0, "connected to launchd");
+    expect(fd >= 0, "connected to launchd");
     shutdown(fd, SHUT_RDWR);
 
     getMissingJob();
-    check(YES, "a lost connection does not raise SIGPIPE");
-    check(getMissingJob() == ESRCH, "requests work again after reconnecting");
+    expect(YES, "a lost connection does not raise SIGPIPE");
+    expect(getMissingJob() == ESRCH, "requests work again after reconnecting");
 
     printf("PASS LaunchMsgLostConnection (%u checks)\n", checks);
     return 0;
