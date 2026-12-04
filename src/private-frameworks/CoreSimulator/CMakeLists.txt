@@ -6,7 +6,7 @@ remove_sdk_framework(CoreSimulator
 )
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
-set(DYLIB_CURRENT_VERSION "885.2.0")
+set(DYLIB_CURRENT_VERSION "1051.17.8")
 
 set(FRAMEWORK_VERSION "A")
 
@@ -55,6 +55,7 @@ add_framework(CoreSimulator
 		src/SimDeviceNotificationManager.m
 		src/SimLegacyHIDDefaultDescriptorState.m
 		src/SimDiskImageManager.m
+		src/SimUsageTracker.m
 		src/SimAudioHostRouteDescriptorState.m
 		src/SimLibLaunchInstance.m
 		src/SimIdentityClient.m
