@@ -2001,20 +2001,6 @@ CGLError CGLSetFullScreen(CGLContextObj ctx) {
     return setFullScreen(ctx, 1, 0);
 }
 
-// A pixel format that asks for no alpha channel gets, on Wayland, an EGL config without one: the buffers of such a
-// window are then XRGB, which the compositor shows opaque, where ARGB buffers with an alpha below one are blended
-// with what is behind the window (as a compositor that takes the alpha as premultiplied does). Other platforms
-// ignore the destination alpha of a window, and keep the registered config.
-static int attributes_want_alpha(const CGLPixelFormatAttribute *attrs) {
-    for (int i = 0; attrs[i] != 0; i++) {
-        if (attrs[i] == kCGLPFAAlphaSize)
-            return attrs[i + 1] > 0;
-        if (attribute_has_argument(attrs[i]))
-            i++;
-    }
-    return 0;
-}
-
 // An off-screen drawable holds 32 bit pixels (see readBackOffScreen): the reference lets a pixel format for one
 // consider only renderers whose buffer depth is exactly the depth asked for, and there is no renderer here with
 // another. A color size of 32, or of 24, which is the 8 bit channels of the 32 bit pixels (kCGLRGB888Bit), and none
@@ -2039,42 +2025,6 @@ static int offscreen_depth_available(const CGLPixelFormatAttribute *attrs) {
     if (!attributes_have(attrs, kCGLPFAOffScreen, NULL) || !attributes_have(attrs, kCGLPFAColorSize, &size))
         return 1;
     return size == 0 || size == 24 || size == 32;
-}
-
-static EGLBoolean choose_opaque_config(EGLDisplay dpy, EGLConfig *out_config) {
-    EGLint const attrs[] = {
-        EGL_RED_SIZE, 8,
-        EGL_GREEN_SIZE, 8,
-        EGL_BLUE_SIZE, 8,
-        EGL_DEPTH_SIZE, 16,
-        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-        EGL_NONE
-    };
-    EGLint count = 0;
-    if (!p_eglChooseConfig(dpy, attrs, NULL, 0, &count) || count <= 0)
-        return EGL_FALSE;
-    EGLConfig *configs = calloc((size_t)count, sizeof(*configs));
-    if (!configs)
-        return EGL_FALSE;
-    EGLBoolean found = EGL_FALSE;
-    if (p_eglChooseConfig(dpy, attrs, configs, count, &count)) {
-        // one that also makes pbuffers (the surface of a context before it has a drawable) is better than a window-only one
-        for (int need_pbuffer = 1; need_pbuffer >= 0 && !found; need_pbuffer--) {
-            for (EGLint i = 0; i < count; i++) {
-                EGLint alpha = 1, surface_types = 0;
-                p_eglGetConfigAttrib(dpy, configs[i], EGL_ALPHA_SIZE, &alpha);
-                p_eglGetConfigAttrib(dpy, configs[i], EGL_SURFACE_TYPE, &surface_types);
-                if (alpha == 0 && (!need_pbuffer || (surface_types & EGL_PBUFFER_BIT))) {
-                    *out_config = configs[i];
-                    found = EGL_TRUE;
-                    break;
-                }
-            }
-        }
-    }
-    free(configs);
-    return found;
 }
 
 CGLError CGLChoosePixelFormat(
@@ -2119,13 +2069,7 @@ CGLError CGLChoosePixelFormat(
     format->egl_config = config;
     format->swap_interval = default_swap_interval;
     format->paced = default_paced;
-    EGLenum platform_of_format = registered_platform;
     pthread_mutex_unlock(&registration_lock);
-    if (platform_of_format == EGL_PLATFORM_WAYLAND_KHR && format->egl_display != EGL_NO_DISPLAY && !attributes_want_alpha(attrs)) {
-        EGLConfig opaque;
-        if (choose_opaque_config(format->egl_display, &opaque))
-            format->egl_config = opaque;
-    }
     format->retain_count = 1;
     format->attributes = malloc(sizeof(CGLPixelFormatAttribute) * (count + 1));
     if (!format->attributes) {
@@ -2229,10 +2173,17 @@ CGLError CGLDescribePixelFormat(
         *value = 1;
         return kCGLNoError;
     }
-    // the pixels of an off-screen drawable are 32 bits, however the color size was asked for (see
-    // offscreen_depth_available)
-    if (attr == kCGLPFAColorSize && attributes_have(format->attributes, kCGLPFAOffScreen, NULL)) {
-        *value = 32;
+    // QUIRK: the color and alpha sizes of a pixel format are those of the 32 bit pixels every drawable here has, 8 bits
+    // in each of the four channels, however they were asked for: an empty attribute list, a color size of 16, 24 or 32 and
+    // an alpha size of 0 or 8 all report a color size of 32 and an alpha size of 8, and a context made from the format has
+    // a destination alpha. Not documented.
+    // Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2): window, off-screen and pixel buffer formats
+    // made from those lists, described through CGL and NSOpenGLPixelFormat, with GL_ALPHA_BITS of 8 in the context.
+    // The sizes of a floating point color format are not covered and are left as they were requested.
+    // Test: tests/appkit-opengl-default-pixel-format.m and tests/cgl-window-pixel-format-values.c (darling-cocotron)
+    if ((attr == kCGLPFAColorSize || attr == kCGLPFAAlphaSize)
+        && !attributes_have(format->attributes, kCGLPFAColorFloat, NULL)) {
+        *value = attr == kCGLPFAColorSize ? 32 : 8;
         return kCGLNoError;
     }
 
