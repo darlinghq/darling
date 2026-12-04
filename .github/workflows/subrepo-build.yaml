@@ -94,9 +94,44 @@ jobs:
     - name: Install dependencies
       if: ${{ inputs.container == 'null' }}
       run: |
-        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper ninja-build zstd jq
+        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper ccache ninja-build zstd jq
         sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
         sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
+    # Persist ccache per (arch, layer, group, shard) slot across runs so cache-miss rebuilds
+    # (1-file edits, upstream impl changes, global_paths edits) reuse unchanged object files.
+    # Placed under $GITHUB_WORKSPACE/.ccache so host and container paths match; base_dir plus
+    # hash_dir = false keeps RelWithDebInfo (-g) entries portable across workspace paths.
+    # Only publishing runs save (PRs are restore-only), and only when Build compiled new objects
+    # (cache_miss > 0). max_size is a cap, not a reservation; GitHub's LRU eviction manages the
+    # shared 10 GB repo cache quota (same approach as webkit.yaml). Layer 0 toolchain builds
+    # host tools inside Configure without ccache, so skip it.
+    - name: Configure ccache
+      if: ${{ inputs.layer != '0' || inputs.group == 'native' }}
+      run: |
+        mkdir -p "$GITHUB_WORKSPACE/.ccache"
+        max_size="1G"
+        if [ "${{ inputs.group }}" = "jsc" ]; then
+          max_size="2G"
+        fi
+        sudo tee /etc/ccache.conf > /dev/null <<EOF
+        cache_dir = ${GITHUB_WORKSPACE}/.ccache
+        base_dir = ${GITHUB_WORKSPACE}
+        hash_dir = false
+        max_size = ${max_size}
+        compression = true
+        compiler_check = content
+        sloppiness = time_macros,include_file_mtime,include_file_ctime
+        EOF
+
+    - name: Restore ccache
+      if: ${{ inputs.layer != '0' || inputs.group == 'native' }}
+      uses: actions/cache/restore@v4
+      with:
+        path: .ccache
+        key: ccache-subrepo-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ccache-subrepo-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}-
 
     # What this job's units depend on, as built by an earlier layer of this run (artifacts) or
     # found in the store, goes back where the configure expects it: the tools in prebuilt/, the
@@ -134,9 +169,13 @@ jobs:
         echo "$(( $(date +%s) - start ))" > configure-seconds
 
     - name: Build
+      id: build
       env:
         UNITS: ${{ inputs.units }}
       run: |
+        if command -v ccache >/dev/null; then
+          ccache --zero-stats
+        fi
         start=$(date +%s)
         CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" \
           python3 tools/ci/subrepo_ci.py ninja-run --job-units "$UNITS" --arch "${{ inputs.arch }}"
@@ -165,3 +204,26 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         python3 tools/ci/subrepo_ci.py publish --assets out/assets --plan plan/plan.json --store-repo "${{ inputs.store-repo }}"
+
+    - name: ccache statistics
+      id: ccache-stats
+      if: ${{ always() && (inputs.layer != '0' || inputs.group == 'native') && steps.build.outcome != 'skipped' }}
+      run: |
+        if command -v ccache >/dev/null; then
+          ccache --show-stats --verbose
+          misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')
+          if [ "${misses:-0}" -gt 0 ]; then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          fi
+        else
+          echo "save=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save ccache
+      if: ${{ always() && !cancelled() && inputs.publish && (inputs.layer != '0' || inputs.group == 'native') && steps.build.outcome != 'skipped' && steps.ccache-stats.outputs.save == 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: .ccache
+        key: ccache-subrepo-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
