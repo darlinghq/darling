@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
-#include "LSLaunch.h"
+#include <LaunchServices/LaunchServicesPriv.h>
 #include <stdio.h>
 
 OSStatus
@@ -66,7 +66,7 @@ LSOpenURLsWithRole(
 	// A process that is started gets argv after its executable's path, and environment on top of
 	// the session's environment.
 	OSStatus status = _LSOpenFromURLSpecWithParameters(&spec,
-		inAppParams ? inAppParams->argv : NULL, inAppParams ? inAppParams->environment : NULL, NULL);
+		inAppParams ? inAppParams->argv : NULL, inAppParams ? inAppParams->environment : NULL, NULL, NULL);
 	if (appURL)
 		CFRelease(appURL);
 
