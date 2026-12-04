@@ -28,12 +28,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdbool.h>
+#if __has_include(<mach-o/loader.h>)
 #include <mach-o/loader.h>
+#endif
+#if __has_include(<mach-o/fat.h>)
 #include <mach-o/fat.h>
+#endif
 #include <dlfcn.h>
 #include <endian.h>
 #include "commpage.h"
 #include "loader.h"
+#if defined(__aarch64__)
+#include "fex/fex_bridge.h"
+#include "fex/fex_space32.h"
+#endif
 #include "socket_bitmap.h"
 #include "image_protection.h"
 #include "interpreter_path.h"
@@ -397,6 +405,8 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 	if (magic == MH_MAGIC_64 || magic == MH_CIGAM_64)
 	{
 #if defined(__x86_64__) || defined(__aarch64__)
+		if (forced_arch != 0)
+			lr->cputype = forced_arch;
 		lseek(fd, 0, SEEK_SET);
 		load64(fd, expect_dylinker, lr);
 #else
@@ -441,7 +451,7 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 	fallback = 0;
 #elif defined(__aarch64__)
 	native = CPU_TYPE_ARM64;
-	fallback = CPU_TYPE_ARM;
+	fallback = CPU_TYPE_X86_64;
 #else
 	#error Unsupported CPU architecture
 #endif
@@ -752,6 +762,13 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 // address is fixed). Now and then the kernel puts one of them in that range. If
 // it is taken, execute ourselves again to get another placement.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
+#if defined(__aarch64__)
+	// An i386 guest on aarch64 is not a 32-bit process: the host's stack is far above 4 GiB, and fex_space32_setup()
+	// places the commpage (fixed, 0xffff0000) and the stack in the guest's own space, so there is nothing to probe or
+	// to retry by executing again (commpage_address() below is the arm32 one, 0xffff4000, not the guest's).
+	if (lr->emulated_i386)
+		return;
+#endif
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
 	unsigned long length = commpage_length(is_64_bit) + stack_size;
 
@@ -854,13 +871,19 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 
 	ensure_top_range_free(lr, is_64_bit, size);
 
-	commpage_setup(is_64_bit);
+#if defined(__aarch64__)
+	if (lr->emulated_i386) {
+		// guest memory: the commpage and the stack below it are placed by the guest's allocator
+		fex_space32_setup(lr, size);
+	} else {
+#endif
+	commpage_setup_arch(is_64_bit, lr->emulated_x86_64);
 
 	// Using the default stack top would cause the stack to be placed just above the commpage
 	// and would collide with it eventually.
 	// Instead, we manually allocate a new stack below the commpage.
 #if __x86_64__ || __aarch64__
-	lr->stack_top = commpage_address(true);
+	lr->stack_top = commpage_address_arch(true, lr->emulated_x86_64);
 #elif __i386__
 	lr->stack_top = commpage_address(false);
 #else
@@ -889,6 +912,9 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 	if (compatible_mmap((void*)(lr->stack_top - size), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_GROWSDOWN, -1, 0) == MAP_FAILED) {
 		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
 		exit(1);
+	}
+#endif
+#if defined(__aarch64__)
 	}
 #endif
 
@@ -1118,6 +1144,12 @@ static void start_thread(struct load_results* lr) {
 		:
 	);
 #elif defined(__aarch64__)
+	if (lr->emulated_x86_64) {
+		fex_start_main_thread(lr);
+	}
+	if (lr->emulated_i386) {
+		fex_start_main_thread32(lr);
+	}
 	__asm__ volatile(
 		"mov sp, %1\n"
 		"br %0"

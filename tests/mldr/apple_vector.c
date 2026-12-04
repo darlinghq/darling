@@ -57,6 +57,13 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset)
 	return g_have_rseq;
 }
 
+#if defined(__aarch64__)
+struct elf_calls* fex_elfcalls_get_trampoline_table(const struct elf_calls* host_calls)
+{
+	return (struct elf_calls*) host_calls;
+}
+#endif
+
 static int failures;
 
 static void check(bool ok, const char* what)
