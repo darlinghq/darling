@@ -24,6 +24,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/NSArray.h>
 #import <Foundation/NSNumber.h>
 #import <Foundation/NSURL.h>
+#import <Foundation/NSBundle.h>
+#import <Foundation/NSDictionary.h>
+#import <Foundation/NSSet.h>
 #include <unistd.h>
 #import <fmdb/FMDatabaseQueue.h>
 #include <CoreFoundation/CFURLPriv.h>
@@ -443,52 +446,192 @@ static NSArray<NSString*>* identifiersForTagLocked(FMDatabase* db, NSString* tag
 	return result;
 }
 
+// Name extensions of directories that are packages although the type registry may not say so: the
+// system package types whose declarations are not always registered.
+static NSArray<NSString*>* standardPackageExtensions(void)
+{
+	return @[ @"app", @"bundle", @"plugin", @"kext", @"xpc", @"appex", @"rtfd", @"pkg", @"mpkg",
+		@"prefpane", @"qlgenerator", @"saver", @"wdgt" ];
+}
+
+// The lowercased strings of a plist value that is a string or an array of strings.
+static NSArray<NSString*>* lowercasedStrings(id value)
+{
+	NSMutableArray<NSString*>* result = [NSMutableArray array];
+	NSArray* items = [value isKindOfClass: [NSArray class]] ? value : (value != nil ? @[ value ] : @[]);
+
+	for (id item in items)
+	{
+		if ([item isKindOfClass: [NSString class]] && [item length] > 0)
+			[result addObject: [item lowercaseString]];
+	}
+	return result;
+}
+
+// Whether a declared type, or one of its ancestors, is com.apple.package or com.apple.bundle.
+// Ancestors the process does not declare are looked up in the type registry.
+static BOOL typeIsPackageOrBundle(NSString* type, NSDictionary<NSString*, NSArray<NSString*>*>* declaredParents, NSMutableSet<NSString*>* visited)
+{
+	if ([visited containsObject: type] || [visited count] >= kMaxVisitedTypes)
+		return NO;
+	[visited addObject: type];
+
+	if ([type isEqualToString: (NSString*) kUTTypePackage] || [type isEqualToString: (NSString*) kUTTypeBundle])
+		return YES;
+
+	NSArray<NSString*>* parents = declaredParents[type];
+	if (parents == nil)
+		return UTTypeConformsTo((CFStringRef) type, kUTTypePackage) || UTTypeConformsTo((CFStringRef) type, kUTTypeBundle);
+
+	for (NSString* parent in parents)
+	{
+		if (typeIsPackageOrBundle(parent, declaredParents, visited))
+			return YES;
+	}
+	return NO;
+}
+
+// The name extensions the running program's own Info.plist declares as packages: types declared
+// as conforming to com.apple.package or com.apple.bundle (directly or through other types), and
+// document types with LSTypeIsPackage. A program that was never registered with LaunchServices has
+// no entries in the registry, but its declarations still apply to its own documents. The result is
+// computed again when the Info.plist object changes.
+static NSSet<NSString*>* mainBundlePackageExtensions(void)
+{
+	static NSDictionary* cachedInfo = nil;
+	static NSSet<NSString*>* cachedExtensions = nil;
+
+	@synchronized([NSBundle class])
+	{
+		NSDictionary* info = [[NSBundle mainBundle] infoDictionary];
+		if (cachedExtensions != nil && cachedInfo == info)
+			return [[cachedExtensions retain] autorelease];
+
+		NSMutableSet<NSString*>* extensions = [NSMutableSet setWithArray: standardPackageExtensions()];
+		NSMutableDictionary<NSString*, NSArray<NSString*>*>* declaredParents = [NSMutableDictionary dictionary];
+		NSMutableDictionary<NSString*, NSArray<NSString*>*>* declaredExtensions = [NSMutableDictionary dictionary];
+
+		if ([info isKindOfClass: [NSDictionary class]])
+		{
+			for (NSString* key in @[ (NSString*) kUTExportedTypeDeclarationsKey, (NSString*) kUTImportedTypeDeclarationsKey ])
+			{
+				id declarations = info[key];
+				if (![declarations isKindOfClass: [NSArray class]])
+					continue;
+				for (id declaration in declarations)
+				{
+					if (![declaration isKindOfClass: [NSDictionary class]])
+						continue;
+					NSArray<NSString*>* identifier = lowercasedStrings(declaration[@"UTTypeIdentifier"]);
+					if ([identifier count] != 1)
+						continue;
+					id tags = declaration[@"UTTypeTagSpecification"];
+					declaredParents[identifier[0]] = lowercasedStrings(declaration[@"UTTypeConformsTo"]);
+					declaredExtensions[identifier[0]] = lowercasedStrings(
+						[tags isKindOfClass: [NSDictionary class]] ? tags[(NSString*) kUTTagClassFilenameExtension] : nil);
+				}
+			}
+
+			for (NSString* identifier in declaredExtensions)
+			{
+				if (typeIsPackageOrBundle(identifier, declaredParents, [NSMutableSet set]))
+					[extensions addObjectsFromArray: declaredExtensions[identifier]];
+			}
+
+			id documentTypes = info[@"CFBundleDocumentTypes"];
+			if ([documentTypes isKindOfClass: [NSArray class]])
+			{
+				for (id documentType in documentTypes)
+				{
+					if (![documentType isKindOfClass: [NSDictionary class]])
+						continue;
+					id isPackage = documentType[@"LSTypeIsPackage"];
+					if (!([isPackage isKindOfClass: [NSNumber class]] || [isPackage isKindOfClass: [NSString class]]) || ![isPackage boolValue])
+						continue;
+
+					[extensions addObjectsFromArray: lowercasedStrings(documentType[@"CFBundleTypeExtensions"])];
+					for (NSString* identifier in lowercasedStrings(documentType[@"LSItemContentTypes"]))
+					{
+						NSArray<NSString*>* declared = declaredExtensions[identifier];
+						if (declared != nil)
+						{
+							[extensions addObjectsFromArray: declared];
+							continue;
+						}
+						CFArrayRef registered = UTTypeCopyAllTagsWithClass((CFStringRef) identifier, kUTTagClassFilenameExtension);
+						if (registered != NULL)
+						{
+							[extensions addObjectsFromArray: lowercasedStrings((NSArray*) registered)];
+							CFRelease(registered);
+						}
+					}
+				}
+			}
+		}
+
+		[cachedInfo release];
+		cachedInfo = [info retain];
+		[cachedExtensions release];
+		cachedExtensions = [extensions copy];
+		return [[cachedExtensions retain] autorelease];
+	}
+}
+
 // Whether a directory is a package by its type, for kCFURLIsPackageKey (CoreFoundation checks the
 // Finder's bundle bit itself): a type declared for its name extension conforms to com.apple.package,
 // or an application declares a document type with that extension, or of such a type, with
-// LSTypeIsPackage.
+// LSTypeIsPackage. The registry is asked first; the running program's own declarations and the
+// standard package extensions answer for what it does not know.
 static Boolean directoryIsPackage(CFURLRef url)
 {
-	FMDatabaseQueue* dq = getDatabaseQueue();
-	if (!dq)
-		return false;
-
 	__block Boolean result = false;
 	@autoreleasepool
 	{
-		NSString* extension = [(NSURL*) url pathExtension];
+		// Repeated trailing slashes do not hide the extension.
+		NSString* path = [(NSURL*) url path];
+		while ([path length] > 1 && [path hasSuffix: @"/"])
+			path = [path substringToIndex: [path length] - 1];
+		NSString* extension = [path pathExtension];
 		if ([extension length] == 0)
 			return false;
 
-		[dq inDatabase:^(FMDatabase* db) {
-			NSMutableArray<NSString*>* declared = [NSMutableArray array];
-			for (NSString* identifier in identifiersForTagLocked(db, (NSString*) kUTTagClassFilenameExtension, extension, nil))
-			{
-				if (isDynamicIdentifier(identifier))
-					continue;
-				if (conformsLocked(db, identifier, (NSString*) kUTTypePackage))
+		FMDatabaseQueue* dq = getDatabaseQueue();
+		if (dq)
+		{
+			[dq inDatabase:^(FMDatabase* db) {
+				NSMutableArray<NSString*>* declared = [NSMutableArray array];
+				for (NSString* identifier in identifiersForTagLocked(db, (NSString*) kUTTagClassFilenameExtension, extension, nil))
 				{
-					result = true;
-					return;
+					if (isDynamicIdentifier(identifier))
+						continue;
+					if (conformsLocked(db, identifier, (NSString*) kUTTypePackage))
+					{
+						result = true;
+						return;
+					}
+					[declared addObject: identifier];
 				}
-				[declared addObject: identifier];
-			}
 
-			FMResultSet* rs = [db executeQuery: @"select 1 from app_doc D inner join app_doc_extension E on E.doc=D.id "
-				@"where D.is_package = 1 and E.extension = ? collate nocase limit 1", extension];
-			result = [rs next];
-			[rs close];
-
-			for (NSString* identifier in declared)
-			{
-				if (result)
-					break;
-				rs = [db executeQuery: @"select 1 from app_doc D inner join app_doc_uti U on U.doc=D.id "
-					@"where D.is_package = 1 and U.uti = ? collate nocase limit 1", identifier];
+				FMResultSet* rs = [db executeQuery: @"select 1 from app_doc D inner join app_doc_extension E on E.doc=D.id "
+					@"where D.is_package = 1 and E.extension = ? collate nocase limit 1", extension];
 				result = [rs next];
 				[rs close];
-			}
-		}];
+
+				for (NSString* identifier in declared)
+				{
+					if (result)
+						break;
+					rs = [db executeQuery: @"select 1 from app_doc D inner join app_doc_uti U on U.doc=D.id "
+						@"where D.is_package = 1 and U.uti = ? collate nocase limit 1", identifier];
+					result = [rs next];
+					[rs close];
+				}
+			}];
+		}
+
+		// Outside the database block: the type queries below take the database themselves.
+		if (!result)
+			result = [mainBundlePackageExtensions() containsObject: [extension lowercaseString]];
 	}
 	return result;
 }
