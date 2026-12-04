@@ -78,6 +78,16 @@ static void initObjects()
 		if (usePipeWire())
 		{
 			g_objects.insert(std::make_pair(kAudioObjectSystemObject, std::make_unique<AudioHardwareImplPW>(kAudioObjectSystemObject)));
+			// Expose every sink and source the server publishes, with the node's
+			// real channel count. The role placeholders stay available for
+			// clients that remember them, but follow the current default node.
+			PWRefreshAudioDevices();
+			for (const auto& device : PWAudioDevices())
+			{
+				g_objects.insert(std::make_pair(device.id,
+					std::make_unique<AudioHardwareImplPWDevice>(device.id, device,
+						device.input ? "capture" : "playback")));
+			}
 			g_objects.insert(std::make_pair(kPWDefaultOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWDefaultOutputObject)));
 			g_objects.insert(std::make_pair(kPWDefaultInputObject, std::make_unique<AudioHardwareImplPWInput>(kPWDefaultInputObject)));
 			g_objects.insert(std::make_pair(kPWSystemOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWSystemOutputObject, "event")));
