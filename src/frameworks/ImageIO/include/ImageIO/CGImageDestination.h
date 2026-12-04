@@ -24,6 +24,7 @@ IMAGEIO_EXTERN const CFStringRef kCGImageDestinationBackgroundColor;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationImageMaxPixelSize;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationOptimizeColorForSharing;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationPreserveGainMap;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEmbedThumbnail;
 
 IMAGEIO_EXTERN CFTypeID CGImageDestinationGetTypeID(void);
 

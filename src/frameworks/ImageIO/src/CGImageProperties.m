@@ -125,3 +125,11 @@ const CFStringRef kCGImagePropertyJFIFIsProgressive = CFSTR("IsProgressive");
 
 const CFStringRef kCGImagePropertyPNGXPixelsPerMeter = CFSTR("XPixelsPerMeter");
 const CFStringRef kCGImagePropertyPNGYPixelsPerMeter = CFSTR("YPixelsPerMeter");
+
+// "Compression" is the TIFF 6.0 name of tag 259. The TGA values are inferred from
+// the naming of "{GIF}"/"{PNG}" and of the keys above, not observed on macOS; the
+// TGA format has no Compression field, so TGACompression is the weakest guess.
+// Test: tests/src/imageio_tga_tiff_keys.c
+const CFStringRef kCGImagePropertyTGADictionary = CFSTR("{TGA}");
+const CFStringRef kCGImagePropertyTGACompression = CFSTR("Compression");
+const CFStringRef kCGImagePropertyTIFFCompression = CFSTR("Compression");
