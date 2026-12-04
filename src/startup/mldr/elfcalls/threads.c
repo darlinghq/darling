@@ -36,6 +36,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <limits.h>
 
 #include "dthreads.h"
+#include "../loader.h"
+#if defined(__aarch64__)
+#include "../fex/fex_bridge.h"
+#include "../fex/fex_guest_alloc32.h"
+extern struct load_results mldr_load_results;
+#endif
 #include "thread_stack.h"
 #if defined(__aarch64__)
 #include <stddef.h>
@@ -129,7 +135,12 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	// otherwise, allocate them ourselves
 	bool allocated_stack = pth == NULL || args.is_workqueue;
 	if (allocated_stack) {
-		pth = dthread_structure_allocate(stack_size, dthread_guard_size(), (void**)&args.stack_addr);
+#if defined(__aarch64__)
+		if (mldr_load_results.emulated_i386)
+			pth = dthread32_structure_allocate(stack_size, dthread_guard_size(), (void**)&args.stack_addr);
+		else
+#endif
+			pth = dthread_structure_allocate(stack_size, dthread_guard_size(), (void**)&args.stack_addr);
 		if (pth == NULL) {
 			// no stack to run the thread on (errno is set by the allocation)
 			pthread_attr_destroy(&attr);
@@ -177,8 +188,16 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 		// The thread never started: release what was allocated for it, and
 		// do not wait for a check-in that will not happen.
 		if (allocated_stack) {
-			dthread_t dthread = pth;
-			munmap(dthread->freeaddr, dthread->freesize);
+#if defined(__aarch64__)
+			if (mldr_load_results.emulated_i386) {
+				dthread32_t dthread32 = pth;
+				fex_guest32_host_munmap((void*)(uintptr_t)dthread32->freeaddr, dthread32->freesize);
+			} else
+#endif
+			{
+				dthread_t dthread = pth;
+				munmap(dthread->freeaddr, dthread->freesize);
+			}
 		}
 		errno = create_error;
 		return NULL;
@@ -210,6 +229,14 @@ static void* darling_thread_entry(void* p)
 	}
 
 	// guard the new RPC FD
+	void* tsd_base = &dthread->tsd[0];
+#if defined(__aarch64__)
+	dthread32_t dthread32 = (dthread32_t)args.pth;
+	if (mldr_load_results.emulated_i386)
+		tsd_base = &dthread32->tsd[0];
+	if (mldr_load_results.emulated_x86_64)
+		fex_set_current_thread_gs_base((uint64_t)(uintptr_t)tsd_base);
+#endif
 	args.callbacks->rpc_guard(new_rpc_fd);
 
 	// the socket is ready; assign it now
@@ -218,7 +245,7 @@ static void* darling_thread_entry(void* p)
 
 	// libpthread now expects the kernel to set the TSD
 	// so, since we're pretending to be the kernel handling threads...
-	args.callbacks->thread_set_tsd_base(&dthread->tsd[0], 0);
+	args.callbacks->thread_set_tsd_base(tsd_base, 0);
 	*flags |= args.is_workqueue ? DWQ_FLAG_THREAD_TSD_BASE_SET : DTHREAD_START_TSD_BASE_SET;
 
 	// let's check-in with darlingserver on this new thread
@@ -230,7 +257,12 @@ static void* darling_thread_entry(void* p)
 	}
 
 	int thread_self_port = args.callbacks->thread_self_trap();
-	dthread->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (void*)(intptr_t)thread_self_port;
+#if defined(__aarch64__)
+	if (mldr_load_results.emulated_i386)
+		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (uint32_t)thread_self_port;
+	else
+#endif
+		dthread->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (void*)(intptr_t)thread_self_port;
 	args.port = thread_self_port;
 
 	pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
@@ -240,7 +272,12 @@ static void* darling_thread_entry(void* p)
 	if (setjmp(t_jmpbuf))
 	{
 		// Terminate the Linux thread
-		munmap(t_freeaddr, t_freesize);
+#if defined(__aarch64__)
+		if (mldr_load_results.emulated_i386)
+			fex_guest32_host_munmap(t_freeaddr, t_freesize);
+		else
+#endif
+			munmap(t_freeaddr, t_freesize);
 		// the native thread was created detached
 		return NULL;
 	}
@@ -290,6 +327,21 @@ static void* darling_thread_entry(void* p)
 		[stack_ptr] "r"(stack_ptr)
 	);
 #elif defined(__aarch64__)
+	if (mldr_load_results.emulated_x86_64) {
+		fex_start_darling_thread(
+			args.pth,
+			args.port,
+			arg3,
+			args.arg1,
+			args.arg2,
+			args.arg3,
+			(uintptr_t)args.entry_point,
+			(uintptr_t)stack_ptr,
+			(uintptr_t)&dthread->tsd[0]);
+	}
+	if (mldr_load_results.emulated_i386)
+		fex_start_darling_thread32(args.pth, args.port, arg3, args.arg1, args.arg2, args.arg3,
+			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr);
 	asm volatile(
 		// Zero out the frame pointer.
 		"mov x29, #0\n"
