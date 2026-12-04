@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 struct load_results;
 #include "../elfcalls/elfcalls.h"
 
@@ -18,7 +19,7 @@ extern "C" {
 
 // mldr and the shim share the structs and calls below and are loaded from separate files: the shim exports
 // this number (darling_fexcore_abi_version) and mldr refuses a shim with another. Bump it on any change.
-#define FEX_BRIDGE_ABI_VERSION               4U
+#define FEX_BRIDGE_ABI_VERSION               5U
 
 struct fex_x86_64_state {
 	uint64_t rax;
@@ -53,7 +54,7 @@ struct fex_x86_64_state {
 typedef long (*fex_syscall_cb_t)(struct fex_x86_64_state* state);
 
 // An i386 guest's registers and what its syscall dispatch (`int $0x80`: eax the number, ebx..ebp the arguments)
-// exchanges with the shim. One process runs one guest ABI. The 32-bit entry point is optional, so no ABI bump.
+// exchanges with the shim. One process runs one guest ABI; ABI v5 adds low-memory hooks and 32-bit callbacks.
 struct fex_i386_state {
 	uint32_t eax;
 	uint32_t ecx;
@@ -80,9 +81,18 @@ struct fex_i386_state {
 
 typedef long (*fex_syscall32_cb_t)(struct fex_i386_state* state);
 
+typedef void* (*fex_low_mmap_fn_t)(void* addr, size_t len, int prot, int flags, int fd, off_t offset);
+typedef int (*fex_low_munmap_fn_t)(void* addr, size_t len);
+void darling_fexcore_set_low_mem_hooks(fex_low_mmap_fn_t mmap_fn, fex_low_munmap_fn_t munmap_fn);
+
 // Runs an i386 guest thread to its exit on the calling host thread; returns its eax (the exit status), or -1
 // when the shim cannot run it (no usable shim, a shim without 32-bit support, or x86_64 guest code in this process).
 int fex_run_thread32(struct fex_i386_state* state, fex_syscall32_cb_t syscall_cb);
+int darling_fexcore_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
+	uint32_t* ret_eax, fex_syscall32_cb_t syscall_cb);
+int fex_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
+	uint32_t* ret_eax, fex_syscall32_cb_t syscall_cb);
+uint32_t fex_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs);
 
 typedef void (*fex_fork_lock_fn_t)(void);
 typedef void (*fex_fork_unlock_fn_t)(bool is_child);

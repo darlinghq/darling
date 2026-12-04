@@ -34,8 +34,8 @@ done
 "$cc" --target=i386-linux-gnu -m32 -static -nostdlib -ffreestanding -fno-pic -fno-stack-protector -fno-builtin \
 	-O1 -fuse-ld=lld -o "$out/fex_i386_guest" "$root/tests/mldr/fex_i386_guest.c"
 "$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$root/tests/mldr/fex_x86_64_run.c" -o "$out/obj/fex_x86_64_run.c.o"
-"$cxx" -pthread "$out/obj/fex_x86_64_run.c.o" "$out/obj/fex_syscall.c.o" "$out/obj/fex_elfcalls.c.o" "$out/obj/fex_engine.cpp.o" \
-	-ldl -o "$out/fex_x86_64_run"
+"$cxx" -pthread "$out/obj/fex_x86_64_run.c.o" "$out/obj/fex_syscall.c.o" "$out/obj/fex_elfcalls.c.o" \
+	"$out/obj/fex_guest_alloc32.c.o" "$out/obj/fex_engine.cpp.o" -ldl -o "$out/fex_x86_64_run"
 "$cc" --target=x86_64-linux-gnu -static -nostdlib -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -O1 -fuse-ld=lld \
 	-o "$out/fex_x86_64_guest" "$root/tests/mldr/fex_x86_64_guest.c"
 

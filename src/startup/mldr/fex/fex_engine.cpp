@@ -1,4 +1,5 @@
 #include "fex_bridge.h"
+#include "fex_guest_alloc32.h"
 #include "../loader.h"
 #include <dlfcn.h>
 #include <errno.h>
@@ -11,6 +12,8 @@
 #include <unistd.h>
 
 extern "C" {
+
+__attribute__((weak)) long fex_linux_syscall32_dispatch(struct fex_i386_state* state);
 
 typedef int (*darling_fexcore_run_thread_fn)(
 	struct fex_x86_64_state* state,
@@ -175,7 +178,8 @@ static void init_fexcore_runtime(void)
 		void* deliver_sym = dlsym(handle, "darling_fexcore_signal_deliver");
 		void* return_sym = dlsym(handle, "darling_fexcore_signal_return");
 		void* inv_sym = dlsym(handle, "darling_fexcore_invalidate_code_range");
-		if (!sym || !callback_sym || !lock_sym || !unlock_sym || !preempt_sym || !deliver_sym || !return_sym || !inv_sym) {
+		void* low_mem_sym = dlsym(handle, "darling_fexcore_set_low_mem_hooks");
+		if (!sym || !callback_sym || !lock_sym || !unlock_sym || !preempt_sym || !deliver_sym || !return_sym || !inv_sym || !low_mem_sym) {
 			results[i].state = CANDIDATE_SYMBOL_MISSING;
 			snprintf(results[i].reason, sizeof(results[i].reason), "%s", dlerror());
 			dlclose(handle);
@@ -197,6 +201,8 @@ static void init_fexcore_runtime(void)
 			reinterpret_cast<fex_signal_deliver_fn_t>(deliver_sym),
 			reinterpret_cast<fex_signal_return_fn_t>(return_sym));
 		fex_signals_set_invalidate_hook(reinterpret_cast<fex_invalidate_code_fn_t>(inv_sym));
+		reinterpret_cast<void (*)(fex_low_mmap_fn_t, fex_low_munmap_fn_t)>(low_mem_sym)(
+			fex_guest32_host_mmap, fex_guest32_host_munmap);
 		break;
 	}
 
@@ -257,6 +263,36 @@ int fex_run_thread32(struct fex_i386_state* state, fex_syscall32_cb_t syscall_cb
 		return -1;
 	}
 	return run_fn(state, syscall_cb);
+}
+
+int fex_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
+	uint32_t* ret_eax, fex_syscall32_cb_t syscall_cb)
+{
+	if (!ensure_fexcore_loaded()) {
+		return -1;
+	}
+	typedef int (*run_callback32_fn)(uint32_t, const uint32_t*, size_t, uint32_t*, fex_syscall32_cb_t);
+	run_callback32_fn run_fn = reinterpret_cast<run_callback32_fn>(
+		dlsym(g_fexcore_handle, "darling_fexcore_run_callback32"));
+	if (!run_fn) {
+		fprintf(stderr, "[mldr/fex] the shim has no darling_fexcore_run_callback32: it cannot run an i386 callback\n");
+		return -1;
+	}
+	return run_fn(guest_fn, args, nargs, ret_eax, syscall_cb);
+}
+
+uint32_t fex_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs)
+{
+	if (!fex_linux_syscall32_dispatch) {
+		fprintf(stderr, "[mldr/fex] fatal: no i386 syscall dispatcher linked for guest callback\n");
+		abort();
+	}
+	uint32_t ret = 0;
+	if (fex_run_callback32(guest_fn, args, nargs, &ret, fex_linux_syscall32_dispatch) != 0) {
+		fprintf(stderr, "[mldr/fex] fatal: cannot run a 32-bit guest callback\n");
+		abort();
+	}
+	return ret;
 }
 
 uint64_t fex_invoke_guest_callback_args(uintptr_t guest_fn, const uint64_t args[6])

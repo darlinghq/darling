@@ -102,7 +102,7 @@ mkdir -p "$out/fexcore_paths_obj"
 : > "$out/fexcore_paths_obj.log"
 fexcore_paths_objs=()
 fexcore_paths_ok=1
-for src in "$root/tests/mldr/fexcore_paths.c" "$fex_dir/fex_elfcalls.c" "$fex_dir/fex_syscall.c"; do
+for src in "$root/tests/mldr/fexcore_paths.c" "$fex_dir/fex_elfcalls.c" "$fex_dir/fex_syscall.c" "$fex_dir/fex_guest_alloc32.c"; do
 	obj=$out/fexcore_paths_obj/$(basename "$src").o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" >> "$out/fexcore_paths_obj.log" 2>&1 || fexcore_paths_ok=0
 	fexcore_paths_objs+=("$obj")
@@ -143,7 +143,7 @@ covered_ctest+=(mldr_fex_syscall32)
 mkdir -p "$out/syscall32_obj"
 syscall32_objs=()
 syscall32_ok=$fexcore_paths_ok
-for src in "$root/tests/mldr/fex_syscall32.c" "$fex_dir/fex_syscall32.c" "$fex_dir/fex_abi32.c" "$fex_dir/fex_guest_alloc32.c" \
+for src in "$root/tests/mldr/fex_syscall32.c" "$fex_dir/fex_syscall32.c" "$fex_dir/fex_abi32.c" \
 	"$fex_dir/fex_elfcalls32.c"; do
 	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }

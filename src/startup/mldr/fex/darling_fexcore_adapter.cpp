@@ -52,6 +52,7 @@ struct NestedCallback {
   uint64_t saved_in_syscall;
   uint32_t saved_handler_refs;
   fex_syscall_cb_t prev_cb;
+  fex_syscall32_cb_t prev_cb32;
   jmp_buf* prev_exit_jmp;
 };
 thread_local NestedCallback* t_callbacks = nullptr;
@@ -62,6 +63,9 @@ constexpr int kReturnedFromNested = 2;
 // Guest code that FEX's callback entry pushes as the return address of a guest callback: the
 // FEX-reserved instruction 0F 3E, which returns from HandleCallback to the host caller.
 static uint8_t* g_callback_return_stub = nullptr;
+static uint8_t* g_callback_tramp32 = nullptr;
+static fex_low_mmap_fn_t g_low_mmap = nullptr;
+static fex_low_munmap_fn_t g_low_munmap = nullptr;
 
 static void fex_state_to_darling(
     FEXCore::Context::Context* ctx,
@@ -186,10 +190,17 @@ static bool same_guest_stack(uint64_t a, uint64_t b) {
   return same;
 }
 
+// The guest ABI of the process. FEXCore decodes either 64-bit or 32-bit code per process (one config bit), so
+// the first entry point that runs guest code fixes it, and the entry points of the other ABI then refuse.
+enum class GuestMode { X86_64, I386 };
+static GuestMode g_mode = GuestMode::X86_64;
+
 // Called as a syscall starts: if the guest left callbacks (fex_left_callback), the syscall restarts in the
 // syscall handler of the outermost one's host call, with the thread state of that host call put back.
 static void leave_abandoned_callbacks(FEXCore::Core::CpuStateFrame* frame) {
-  const uint64_t rsp = frame->State.gregs[FEXCore::X86State::REG_RSP];
+  const uint64_t rsp = g_mode == GuestMode::I386
+                         ? static_cast<uint32_t>(frame->State.gregs[FEXCore::X86State::REG_RSP])
+                         : frame->State.gregs[FEXCore::X86State::REG_RSP];
   if (!t_callbacks || rsp < t_callbacks->frame.caller_rsp) {
     return;
   }
@@ -206,15 +217,11 @@ static void leave_abandoned_callbacks(FEXCore::Core::CpuStateFrame* frame) {
   frame->InSyscallInfo = left->saved_in_syscall;
   frame->SignalHandlerRefCounter = left->saved_handler_refs;
   t_syscall_cb = left->prev_cb;
+  t_syscall32_cb = left->prev_cb32;
   t_exit_jmp = left->prev_exit_jmp;
   t_callbacks = reinterpret_cast<NestedCallback*>(const_cast<fex_callback_frame*>(left->frame.outer));
   longjmp(*left->caller_resume, 1);
 }
-
-// The guest ABI of the process. FEXCore decodes either 64-bit or 32-bit code per process (one config bit), so
-// the first entry point that runs guest code fixes it, and the entry points of the other ABI then refuse.
-enum class GuestMode { X86_64, I386 };
-static GuestMode g_mode = GuestMode::X86_64;
 
 static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame);
 static void mark_executable_range_smc(uint64_t start, uint64_t length);
@@ -481,6 +488,8 @@ constexpr uint32_t kTlsEntries = 3;
 constexpr uint32_t kFlatLimit = 0xF'FFFFU;
 
 static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
+  leave_abandoned_callbacks(frame);
+
   HostThreadEmulator* emu = t_emulator;
   struct fex_i386_state guest{};
   fex_state_to_darling32(g_ctx.get(), t_thread_state, frame->State, &guest);
@@ -492,9 +501,17 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
     }
   }
 
+  jmp_buf resume;
+  jmp_buf* const prev_resume = t_syscall_resume;
+  if (setjmp(resume) != 0) {
+    t_syscall_resume = prev_resume;
+    return;
+  }
+  t_syscall_resume = &resume;
   if (t_syscall32_cb) {
     t_syscall32_cb(&guest);
   }
+  t_syscall_resume = prev_resume;
 
   if (!guest.frame_restored) {
     frame->State.gregs[FEXCore::X86State::REG_RAX] = guest.eax;
@@ -502,15 +519,20 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
       if (!(guest.tls_update & (1u << i))) {
         continue;
       }
-      auto* entry = &emu->gdt[kFirstTlsEntry + i];
+      const uint32_t k = kFirstTlsEntry + i;
+      auto* entry = &emu->gdt[k];
       FEXCore::Core::CPUState::SetGDTBase(entry, guest.tls_base[i]);
       FEXCore::Core::CPUState::SetGDTLimit(entry, kFlatLimit);
-      // A segment register that already holds this descriptor keeps a copy of its base.
       const uint64_t base = FEXCore::Core::CPUState::CalculateGDTBase(*entry);
-      if ((frame->State.fs_idx >> 3) == kFirstTlsEntry + i) {
+      if ((frame->State.fs_idx >> 3) == k) {
         frame->State.fs_cached = base;
       }
-      if ((frame->State.gs_idx >> 3) == kFirstTlsEntry + i) {
+      // Darwin i386 assembly (____chkstk_darwin, _tlv_get_addr) reads %gs:0 while sys_thread_set_tsd_base
+      // only loads %fs; mirror the initial TLS descriptor into %gs immediately.
+      if (frame->State.gs_idx == 0) {
+        frame->State.gs_idx = static_cast<uint16_t>((k << 3) | 3u);
+        frame->State.gs_cached = base;
+      } else if ((frame->State.gs_idx >> 3) == k) {
         frame->State.gs_cached = base;
       }
     }
@@ -562,7 +584,11 @@ static void destroy_host_thread_emulator(void* p) {
   g_ctx->DestroyThread(emu->thread);
   ::munmap(emu->callret_alloc, emu->callret_alloc_size);
   if (emu->callback_stack) {
-    ::munmap(emu->callback_stack, kCallbackStackSize);
+    if (g_mode == GuestMode::I386 && g_low_munmap) {
+      g_low_munmap(emu->callback_stack, kCallbackStackSize);
+    } else {
+      ::munmap(emu->callback_stack, kCallbackStackSize);
+    }
   }
   delete emu;
   t_emulator = nullptr;
@@ -649,8 +675,13 @@ static void init_fex_context(GuestMode mode) {
     g_reserved_upper_va = FEXCore::Allocator::Setup48BitAllocatorIfExists(host_page > 0 ? host_page : 4096);
   }
 
-  void* ret_stub = ::mmap(nullptr, static_cast<size_t>(host_page), PROT_READ | PROT_WRITE,
-      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (mode == GuestMode::I386 && (!g_low_mmap || !g_low_munmap)) {
+    std::fprintf(stderr, "[mldr/fex] fatal: i386 mode requires low-memory hooks\n");
+    std::abort();
+  }
+  void* ret_stub = mode == GuestMode::I386
+      ? g_low_mmap(nullptr, static_cast<size_t>(host_page), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)
+      : ::mmap(nullptr, static_cast<size_t>(host_page), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (ret_stub == MAP_FAILED) {
     std::fprintf(stderr, "[mldr/fex] fatal: cannot map the guest callback return stub\n");
     std::abort();
@@ -658,6 +689,15 @@ static void init_fex_context(GuestMode mode) {
   g_callback_return_stub = static_cast<uint8_t*>(ret_stub);
   g_callback_return_stub[0] = 0x0f;
   g_callback_return_stub[1] = 0x3e;
+  if (mode == GuestMode::I386) {
+    // CallbackPtr subtracts 12 from ESP; restore args_sp, call *%eax, then subtract 8 for CallbackReturn (+8).
+    uint8_t* tramp = g_callback_return_stub + 16;
+    static constexpr uint8_t kTrampPrefix[9] = {0x83, 0xc4, 0x0c, 0xff, 0xd0, 0x83, 0xec, 0x08, 0xe9};
+    std::memcpy(tramp, kTrampPrefix, sizeof(kTrampPrefix));
+    const int32_t rel = static_cast<int32_t>(g_callback_return_stub - (tramp + 13));
+    std::memcpy(tramp + sizeof(kTrampPrefix), &rel, sizeof(rel));
+    g_callback_tramp32 = tramp;
+  }
   if (::mprotect(ret_stub, static_cast<size_t>(host_page), PROT_READ | PROT_EXEC) != 0) {
     std::fprintf(stderr, "[mldr/fex] fatal: cannot make the guest callback return stub executable\n");
     std::abort();
@@ -870,7 +910,7 @@ extern "C" int darling_fexcore_run_callback(
   NestedCallback record {
     {cpu.gregs[FEXCore::X86State::REG_RSP], stack_lo, stack_hi, t_callbacks ? &t_callbacks->frame : nullptr},
     prev_thread ? t_syscall_resume : nullptr, &exit_env, saved_callret_sp, saved_in_syscall,
-    frame->SignalHandlerRefCounter, prev_cb, prev_jmp,
+    frame->SignalHandlerRefCounter, prev_cb, t_syscall32_cb, prev_jmp,
   };
   jmp_buf* const prev_resume = t_syscall_resume;
   t_callbacks = &record;
@@ -924,6 +964,137 @@ extern "C" int darling_fexcore_run_callback(
   g_ctx->SetFlagsFromCompactedEFLAGS(thread, saved_eflags);
 
   t_syscall_cb = prev_cb;
+  t_exit_jmp = prev_jmp;
+  t_thread_state = prev_thread;
+  t_callbacks = reinterpret_cast<NestedCallback*>(const_cast<fex_callback_frame*>(record.frame.outer));
+  t_syscall_resume = prev_resume;
+  return 0;
+}
+
+extern "C" void darling_fexcore_set_low_mem_hooks(fex_low_mmap_fn_t mmap_fn, fex_low_munmap_fn_t munmap_fn) {
+  g_low_mmap = mmap_fn;
+  g_low_munmap = munmap_fn;
+}
+
+extern "C" int darling_fexcore_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
+                                              uint32_t* ret_eax, fex_syscall32_cb_t syscall_cb) {
+  if (!syscall_cb || (nargs > 0 && !args) || nargs > 64 || !select_mode(GuestMode::I386)) {
+    return -1;
+  }
+
+  FEXCore::Core::InternalThreadState* thread = t_thread_state;
+  uint64_t stack_lo = 0, stack_hi = 0;
+  uint32_t base_sp = 0;
+  if (!thread) {
+    HostThreadEmulator* emu = host_thread_emulator();
+    if (!emu) {
+      return -1;
+    }
+    if (!emu->callback_stack) {
+      void* stack = g_low_mmap(nullptr, kCallbackStackSize, PROT_READ | PROT_WRITE,
+          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      if (stack == MAP_FAILED) {
+        return -1;
+      }
+      if (::mprotect(stack, static_cast<size_t>(sysconf(_SC_PAGESIZE)), PROT_NONE) != 0) {
+        g_low_munmap(stack, kCallbackStackSize);
+        return -1;
+      }
+      emu->callback_stack = stack;
+    }
+    thread = emu->thread;
+    base_sp = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(emu->callback_stack) + kCallbackStackSize - 256);
+    reset_callret_sp(emu);
+    stack_lo = reinterpret_cast<uint64_t>(emu->callback_stack);
+    stack_hi = stack_lo + kCallbackStackSize;
+  } else if (thread->CurrentFrame->InSyscallInfo == 0) {
+    std::fprintf(stderr, "[mldr/fex] fatal: guest callback on a thread running guest code outside a host call\n");
+    std::abort();
+  } else {
+    base_sp = static_cast<uint32_t>(thread->CurrentFrame->State.gregs[FEXCore::X86State::REG_RSP]);
+  }
+
+  const size_t args_bytes = nargs * sizeof(uint32_t);
+  if (base_sp < args_bytes + 64) {
+    return -1;
+  }
+  const uint32_t args_sp = static_cast<uint32_t>((base_sp - args_bytes) & ~15u);
+  if (nargs > 0) {
+    std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(args_sp)), args, args_bytes);
+  }
+
+  auto* frame = thread->CurrentFrame;
+  auto& cpu = frame->State;
+
+  uint64_t saved_gregs[FEXCore::Core::CPUState::NUM_GPRS];
+  std::memcpy(saved_gregs, cpu.gregs, sizeof(saved_gregs));
+  const uint64_t saved_rip = cpu.rip;
+  const uint64_t saved_callret_sp = cpu.callret_sp;
+  const uint64_t saved_in_syscall = frame->InSyscallInfo;
+  const auto saved_xmm = cpu.xmm;
+  const uint32_t saved_eflags = g_ctx->ReconstructCompactedEFLAGS(thread, false, nullptr, 0);
+
+  cpu.gregs[FEXCore::X86State::REG_RSP] = args_sp;
+  cpu.gregs[FEXCore::X86State::REG_RAX] = guest_fn;
+  frame->InSyscallInfo = 0;
+
+  fex_syscall32_cb_t prev_cb32 = t_syscall32_cb;
+  jmp_buf* prev_jmp = t_exit_jmp;
+  FEXCore::Core::InternalThreadState* prev_thread = t_thread_state;
+
+  jmp_buf exit_env{};
+  NestedCallback record {
+    {args_sp, stack_lo, stack_hi, t_callbacks ? &t_callbacks->frame : nullptr},
+    prev_thread ? t_syscall_resume : nullptr, &exit_env, saved_callret_sp, saved_in_syscall,
+    frame->SignalHandlerRefCounter, t_syscall_cb, prev_cb32, prev_jmp,
+  };
+  jmp_buf* const prev_resume = t_syscall_resume;
+  t_callbacks = &record;
+  t_syscall32_cb = syscall_cb;
+  t_exit_jmp = &exit_env;
+  t_thread_state = thread;
+
+  FEXCore::Core::InternalThreadState* prev_signal_thread = nullptr;
+  if (!prev_thread && !darling_fex::signals_enter_thread(thread, &prev_signal_thread)) {
+    std::fprintf(stderr, "[mldr/fex] fatal: cannot set up the host signal stack\n");
+    std::abort();
+  }
+
+  const int how = setjmp(exit_env);
+  if (how == 0) {
+    g_ctx->HandleCallback(thread, reinterpret_cast<uintptr_t>(g_callback_tramp32));
+    const uint64_t rsp = static_cast<uint32_t>(cpu.gregs[FEXCore::X86State::REG_RSP]);
+    if (rsp != record.frame.caller_rsp) {
+      auto* returned = reinterpret_cast<NestedCallback*>(const_cast<fex_callback_frame*>(
+          fex_returned_callback(record.frame.outer, rsp)));
+      if (!returned) {
+        std::fprintf(stderr, "[mldr/fex] fatal: a guest callback returned with a stack pointer no host call had\n");
+        std::abort();
+      }
+      longjmp(*returned->exit_env, kReturnedFromNested);
+    }
+  } else if (how == kReturnedFromNested) {
+    frame->SignalHandlerRefCounter = record.saved_handler_refs;
+  } else {
+    frame->SignalHandlerRefCounter--;
+  }
+
+  if (!prev_thread) {
+    darling_fex::signals_leave_thread(prev_signal_thread);
+  }
+
+  if (ret_eax) {
+    *ret_eax = static_cast<uint32_t>(cpu.gregs[FEXCore::X86State::REG_RAX]);
+  }
+
+  std::memcpy(cpu.gregs, saved_gregs, sizeof(saved_gregs));
+  cpu.rip = saved_rip;
+  cpu.callret_sp = saved_callret_sp;
+  frame->InSyscallInfo = saved_in_syscall;
+  cpu.xmm = saved_xmm;
+  g_ctx->SetFlagsFromCompactedEFLAGS(thread, saved_eflags);
+
+  t_syscall32_cb = prev_cb32;
   t_exit_jmp = prev_jmp;
   t_thread_state = prev_thread;
   t_callbacks = reinterpret_cast<NestedCallback*>(const_cast<fex_callback_frame*>(record.frame.outer));

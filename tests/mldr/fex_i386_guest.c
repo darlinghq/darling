@@ -10,8 +10,8 @@ typedef unsigned char u8;
 static long sys6(long n, long a, long b, long c, long d, long e, long f)
 {
 	long r;
-	__asm__ volatile("push %%ebp; mov %7, %%ebp; int $0x80; pop %%ebp"
-	                 : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c), "S"(d), "D"(e), "m"(f) : "memory");
+	__asm__ volatile("pushl %7; pushl %%ebp; movl 4(%%esp), %%ebp; int $0x80; popl %%ebp; addl $4, %%esp"
+	                 : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c), "S"(d), "D"(e), "m"(f) : "memory", "cc");
 	return r;
 }
 #define sys3(n, a, b, c) sys6((n), (long)(a), (long)(b), (long)(c), 0, 0, 0)
@@ -62,6 +62,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_PIPE2 331
 #define NR_MMAP2 192
 #define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
+#define NR_HARNESS_CALLBACK32   0x46455832
 
 #define SA_SIGINFO_I386  0x00000004u
 #define SA_RESTORER_I386 0x04000000u
@@ -262,6 +263,56 @@ static int same(const char* a, const char* b, int n)
 
 static u32 g_tls[4] = { 0x12345678, 0x9abcdef0, 0, 0 };
 static u32 g_tls2[2] = { 0x0badf00d, 0x600df00d };
+u32 g_cb_jmp[2];
+
+__asm__(
+	".globl cb32_check_abi\n"
+	"cb32_check_abi:\n"
+	"\tmovl %esp, %ecx\n"
+	"\tandl $15, %ecx\n"
+	"\tmovl 4(%esp), %eax\n"
+	"\timull $10, 8(%esp), %edx\n"
+	"\taddl %edx, %eax\n"
+	"\timull $100, 12(%esp), %edx\n"
+	"\taddl %edx, %eax\n"
+	"\timull $1000, 16(%esp), %edx\n"
+	"\taddl %edx, %eax\n"
+	"\tshll $4, %eax\n"
+	"\torl %ecx, %eax\n"
+	"\txorl %gs:0, %eax\n"
+	"\tret\n"
+	".globl cb32_escape\n"
+	"cb32_escape:\n"
+	"\tmovl g_cb_jmp, %esp\n"
+	"\tjmpl *g_cb_jmp+4\n"
+	".globl cb32_run_escape\n"
+	"cb32_run_escape:\n"
+	"\tpushl %ebx\n"
+	"\tmovl %esp, g_cb_jmp\n"
+	"\tmovl $1f, g_cb_jmp+4\n"
+	"\tmovl $0x46455832, %eax\n"
+	"\tmovl $2, %ebx\n"
+	"\tmovl $cb32_escape, %ecx\n"
+	"\tint $0x80\n"
+	"\tmovl $99, %eax\n"
+	"\tpopl %ebx\n"
+	"\tret\n"
+	"1:\n"
+	"\tmovl $77, %eax\n"
+	"\tpopl %ebx\n"
+	"\tret\n"
+);
+extern u32 cb32_check_abi(u32 a, u32 b, u32 c, u32 d);
+extern u32 cb32_run_escape(void);
+
+static u32 cb32_nested(u32 x) { return (u32)sys6(NR_HARNESS_CALLBACK32, 0, (long)cb32_check_abi, x, 2, 3, 4) + x; }
+static u32 cb32_host_th(u32 x)
+{
+	u32 d[4] = { (u32)-1, (u32)g_tls, 0xfffff, 0x51 }, g = 0;
+	if (sys3(NR_SET_THREAD_AREA, d, 0, 0) != 0) return 0;
+	__asm__ volatile("mov %%gs:0, %0" : "=r"(g));
+	return g ^ x;
+}
 
 void _start_c(u32* sp)
 {
@@ -325,6 +376,9 @@ void _start_c(u32* sp)
 	out("TLS entry ");
 	dec(desc[0]);
 	out("\n");
+	u32 m0, m1;
+	__asm__ volatile("mov %%gs:0, %0; mov %%gs:4, %1" : "=r"(m0), "=r"(m1));
+	check(m0 == 0x12345678 && m1 == 0x9abcdef0, "set_thread_area mirrors initial TLS entry into %gs immediately");
 	u32 selector = desc[0] * 8 + 3;
 	u32 v0, v1;
 	__asm__ volatile("mov %2, %%gs; mov %%gs:0, %0; mov %%gs:4, %1" : "=r"(v0), "=r"(v1) : "r"(selector));
@@ -339,9 +393,19 @@ void _start_c(u32* sp)
 	 * base, then a load of %fs (not %gs) with its selector, then get_thread_area to read the descriptor back. */
 	u32 desc2[4] = { desc[0], (u32)g_tls2, 0xfffff, 0x51 };
 	check(sys3(NR_SET_THREAD_AREA, desc2, 0, 0) == 0 && desc2[0] == desc[0], "set_thread_area with the entry it returned before");
-	u32 f0;
-	__asm__ volatile("mov %1, %%fs; mov %%fs:0, %0" : "=r"(f0) : "r"(selector));
-	check(f0 == 0x0badf00d, "%fs addresses from the rebased entry");
+	u32 f0, g2;
+	__asm__ volatile("mov %2, %%fs; mov %%fs:0, %0; mov %%gs:0, %1" : "=r"(f0), "=r"(g2) : "r"(selector));
+	check(f0 == 0x0badf00d && g2 == 0x0badf00d, "%fs and mirrored %gs address from the rebased entry");
+
+	u32 want_cb = (((1u + 20u + 300u + 4000u) << 4) | 12u) ^ 0x0badf00du;
+	u32 got_cb = (u32)sys6(NR_HARNESS_CALLBACK32, 0, (long)cb32_check_abi, 1, 2, 3, 4);
+	check(got_cb == want_cb, "32-bit callback receives cdecl args with esp%16==12 and %gs:0 intact");
+	u32 got_nested = (u32)sys6(NR_HARNESS_CALLBACK32, 1, (long)cb32_nested, 1, 0, 0, 0);
+	check(got_nested == want_cb + 1u, "nested 32-bit callbacks return cleanly");
+	check(cb32_run_escape() == 77u && sys6(NR_HARNESS_CALLBACK32, 3, 0, 0, 0, 0, 0) == 0 &&
+		(u32)sys6(NR_HARNESS_CALLBACK32, 1, (long)cb32_nested, 1, 0, 0, 0) == want_cb + 1u &&
+		(u32)sys6(NR_HARNESS_CALLBACK32, 4, (long)cb32_host_th, 0x55u, 0, 0, 0) == (0x12345678u ^ 0x55u),
+		"longjmp escape and fresh-host-thread callback stack + %gs:0 work");
 	u32 back[4] = { desc[0], 0, 0, 0 };
 	check(sys3(NR_GET_THREAD_AREA, back, 0, 0) == 0 && back[0] == desc[0] && back[1] == (u32)g_tls2 && back[2] == 0xfffff &&
 		back[3] == 0x51, "get_thread_area reads the entry back");
