@@ -7,6 +7,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <ImageIO/CGImageProperties.h>
 
 const CFStringRef kCGImagePropertyPixelHeight=(CFStringRef)@"PixelHeight";
 const CFStringRef kCGImagePropertyOrientation=(CFStringRef)@"Orientation";
@@ -109,3 +110,18 @@ const CFStringRef kCGImagePropertyTIFFDateTime = CFSTR("DateTime");
 // Test: tests/src/imageio_exif_exposure_iso.c
 const CFStringRef kCGImagePropertyExifExposureTime = CFSTR("ExposureTime");
 const CFStringRef kCGImagePropertyExifISOSpeedRatings = CFSTR("ISOSpeedRatings");
+
+// JFIF dictionary and property keys, and PNG physical pixel density keys.
+// Values follow the ImageIO property naming convention and match Onyx2D's
+// O2EXIFDecoder.m ("{JFIF}", "JFIFVersion", "XDensity", "YDensity",
+// "DensityUnit").
+// Test: tests/src/imageio_properties.c
+const CFStringRef kCGImagePropertyJFIFDictionary = CFSTR("{JFIF}");
+const CFStringRef kCGImagePropertyJFIFVersion = CFSTR("JFIFVersion");
+const CFStringRef kCGImagePropertyJFIFXDensity = CFSTR("XDensity");
+const CFStringRef kCGImagePropertyJFIFYDensity = CFSTR("YDensity");
+const CFStringRef kCGImagePropertyJFIFDensityUnit = CFSTR("DensityUnit");
+const CFStringRef kCGImagePropertyJFIFIsProgressive = CFSTR("IsProgressive");
+
+const CFStringRef kCGImagePropertyPNGXPixelsPerMeter = CFSTR("XPixelsPerMeter");
+const CFStringRef kCGImagePropertyPNGYPixelsPerMeter = CFSTR("YPixelsPerMeter");
