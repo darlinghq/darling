@@ -43,4 +43,6 @@ esac
 debuild --preserve-envvar 'CCACHE_*' \
         --preserve-envvar DARLING_BUILD_COMPONENTS \
         --preserve-envvar DARLING_BUILD_TYPE \
+        --preserve-envvar 'DARLING_WITH_FEXCORE' \
+        --preserve-envvar 'FEXCORE_*' \
         --no-lintian -us -uc ${ARG}
