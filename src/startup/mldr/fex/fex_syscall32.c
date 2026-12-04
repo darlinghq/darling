@@ -19,7 +19,9 @@
 #include <netinet/tcp.h>
 #include <sys/epoll.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -1436,6 +1438,133 @@ static long sys_tgkill(struct fex_i386_state* st, const uint32_t a[6])
 	return fex_host_syscall(SYS_tgkill, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
 }
 
+static long sys_rt_sigtimedwait(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((int32_t)a[3] != (int32_t)sizeof(uint64_t))
+		return -EINVAL;
+	if (a[1] && !guest_range_ok(a[1], sizeof(struct i386_siginfo)))
+		return -EFAULT;
+	uint64_t set;
+	long rc = copy_in(&set, a[0], sizeof(set));
+	if (rc != 0)
+		return rc;
+	struct timespec hts;
+	if (a[2]) {
+		struct i386_timespec gts;
+		rc = copy_in(&gts, a[2], sizeof(gts));
+		if (rc != 0)
+			return rc;
+		fex_timespec_i386_to_host(&gts, &hts);
+		if (hts.tv_sec < 0 || hts.tv_nsec < 0 || hts.tv_nsec >= 1000000000L)
+			return -EINVAL;
+	}
+	siginfo_t hinfo;
+	memset(&hinfo, 0, sizeof(hinfo));
+	int sig = fex_guest_take_kept_signal(set, &hinfo);
+	if (!sig) {
+		uint64_t host_set = set & ~FEX_JIT_SIGNALS;
+		long r = fex_guest_host_syscall(SYS_rt_sigtimedwait, HPTR(&host_set), HPTR(&hinfo),
+			a[2] ? HPTR(&hts) : 0, sizeof(host_set), 0, 0);
+		if (r < 0)
+			return r;
+		sig = (int)r;
+	}
+	if (a[1]) {
+		struct i386_siginfo ginfo;
+		fex_siginfo_host_to_i386(&hinfo, &ginfo);
+		rc = copy_out(a[1], &ginfo, sizeof(ginfo));
+		if (rc != 0)
+			return rc;
+	}
+	return sig;
+}
+
+static long sys_itimer(struct fex_i386_state* st, const uint32_t a[6])
+{
+	if (st->eax == 105) {
+		if (!a[1] || !guest_range_ok(a[1], sizeof(struct i386_itimerval)))
+			return -EFAULT;
+		struct itimerval hit;
+		long r = fex_host_syscall(SYS_getitimer, (int32_t)a[0], HPTR(&hit), 0, 0, 0, 0);
+		if (r != 0)
+			return r;
+		struct i386_itimerval git;
+		r = fex_itimerval_host_to_i386(&hit, &git);
+		return r != 0 ? r : copy_out(a[1], &git, sizeof(git));
+	}
+	if (a[2] && !guest_range_ok(a[2], sizeof(struct i386_itimerval)))
+		return -EFAULT;
+	struct i386_itimerval gnew, gold;
+	long rc = copy_in(&gnew, a[1], sizeof(gnew));
+	if (rc != 0)
+		return rc;
+	struct itimerval hnew, hold;
+	fex_itimerval_i386_to_host(&gnew, &hnew);
+	long r = fex_host_syscall(SYS_setitimer, (int32_t)a[0], HPTR(&hnew), a[2] ? HPTR(&hold) : 0, 0, 0, 0);
+	if (r == 0 && a[2]) {
+		r = fex_itimerval_host_to_i386(&hold, &gold);
+		if (r == 0)
+			r = copy_out(a[2], &gold, sizeof(gold));
+	}
+	return r;
+}
+
+static long sys_pgrp_prio(struct fex_i386_state* st, const uint32_t a[6])
+{
+	switch (st->eax) {
+	case 57:  return fex_host_syscall(SYS_setpgid, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+	case 65:  return fex_host_syscall(SYS_getpgid, 0, 0, 0, 0, 0, 0);
+	case 96:  return fex_host_syscall(SYS_getpriority, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+	case 97:  return fex_host_syscall(SYS_setpriority, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
+	case 132: return fex_host_syscall(SYS_getpgid, (int32_t)a[0], 0, 0, 0, 0, 0);
+	default:  return fex_host_syscall(SYS_getsid, (int32_t)a[0], 0, 0, 0, 0, 0);
+	}
+}
+
+static long sys_personality(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return a[0] == 0xffffffffu ? fex_host_syscall(SYS_personality, 0xffffffffUL, 0, 0, 0, 0, 0) : -EINVAL;
+}
+
+#ifndef PR_SET_PTRACER
+#define PR_SET_PTRACER 0x59616d61
+#endif
+
+static long sys_prctl(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	switch (a[0]) {
+	case PR_GET_DUMPABLE:
+	case PR_SET_DUMPABLE:
+		return fex_host_syscall(SYS_prctl, (int32_t)a[0], a[1], 0, 0, 0, 0);
+	case PR_SET_PTRACER:
+		return fex_host_syscall(SYS_prctl, PR_SET_PTRACER, (long)(int32_t)a[1], 0, 0, 0, 0);
+	case PR_SET_NAME: {
+		if (!a[1])
+			return -EFAULT;
+		char name[16] = { 0 };
+		for (uint32_t i = 0; i < 15; i++) {
+			if ((uint64_t)a[1] + i >= FEX_GUEST32_TOP || copy_in(&name[i], a[1] + i, 1) != 0)
+				return -EFAULT;
+			if (name[i] == '\0')
+				break;
+		}
+		return fex_host_syscall(SYS_prctl, PR_SET_NAME, HPTR(name), 0, 0, 0, 0);
+	}
+	case PR_GET_NAME: {
+		char name[16] = { 0 };
+		if (!a[1] || !guest_range_ok(a[1], sizeof(name)))
+			return -EFAULT;
+		long r = fex_host_syscall(SYS_prctl, PR_GET_NAME, HPTR(name), 0, 0, 0, 0);
+		return r != 0 ? r : copy_out(a[1], name, sizeof(name));
+	}
+	default:
+		return -EINVAL;
+	}
+}
+
 static long sys_fork(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1490,6 +1619,37 @@ static long sys_wait4(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	return wait_call((int32_t)a[0], a[1], (int32_t)a[2], a[3]);
+}
+
+static long sys_waitid(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((a[2] && !guest_range_ok(a[2], sizeof(struct i386_siginfo))) ||
+	    (a[4] && !guest_range_ok(a[4], sizeof(struct i386_rusage))))
+		return -EFAULT;
+	siginfo_t hinfo;
+	struct rusage hru;
+	memset(&hinfo, 0, sizeof(hinfo));
+	memset(&hru, 0, sizeof(hru));
+	long r = fex_guest_host_syscall(SYS_waitid, (int32_t)a[0], (int32_t)a[1],
+		a[2] ? HPTR(&hinfo) : 0, (int32_t)a[3], a[4] ? HPTR(&hru) : 0, 0);
+	if (r < 0)
+		return r;
+	if (a[2]) {
+		struct i386_siginfo ginfo;
+		fex_siginfo_host_to_i386(&hinfo, &ginfo);
+		long rc = copy_out(a[2], &ginfo, sizeof(ginfo));
+		if (rc != 0)
+			return rc;
+	}
+	if (a[4]) {
+		struct i386_rusage gru;
+		fex_rusage_host_to_i386(&hru, &gru);
+		long rc = copy_out(a[4], &gru, sizeof(gru));
+		if (rc != 0)
+			return rc;
+	}
+	return r;
 }
 
 // Converts a NULL-terminated array of 32-bit guest string pointers into a host const char*[] array.
@@ -1764,21 +1924,30 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT(60, "umask", SYS_umask),
 	CUSTOM(63, "dup2", sys_dup2),
 	DIRECT(64, "getppid", SYS_getppid),
+	CUSTOM(65, "getpgrp", sys_pgrp_prio),
+	DIRECT(66, "setsid", SYS_setsid),
 	CUSTOM(75, "setrlimit", sys_setrlimit),
 	CUSTOM(77, "getrusage", sys_getrusage),
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
 	CUSTOM(83, "symlink", sys_symlink),
 	CUSTOM(85, "readlink", sys_readlink),
 	DIRECT(94, "fchmod", SYS_fchmod),
+	CUSTOM(96, "getpriority", sys_pgrp_prio),
+	CUSTOM(97, "setpriority", sys_pgrp_prio),
+	CUSTOM(104, "setitimer", sys_itimer),
+	CUSTOM(105, "getitimer", sys_itimer),
 	CUSTOM(116, "sysinfo", sys_sysinfo),
 	DIRECT(118, "fsync", SYS_fsync),
+	CUSTOM(132, "getpgid", sys_pgrp_prio),
 	DIRECT(133, "fchdir", SYS_fchdir),
+	CUSTOM(136, "personality", sys_personality),
 	CUSTOM(140, "_llseek", sys_llseek),
 	CUSTOM(142, "_newselect", sys_select),
 	CUSTOM(143, "flock", sys_flock),
 	CUSTOM(144, "msync", sys_vm_range),
 	CUSTOM(145, "readv", sys_readv),
 	CUSTOM(146, "writev", sys_writev),
+	CUSTOM(147, "getsid", sys_pgrp_prio),
 	DIRECT(148, "fdatasync", SYS_fdatasync),
 	CUSTOM(150, "mlock", sys_vm_range),
 	CUSTOM(151, "munlock", sys_vm_range),
@@ -1871,6 +2040,7 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(192, "mmap2", sys_mmap2),
 
 	CUSTOM(54, "ioctl", sys_ioctl),
+	CUSTOM(57, "setpgid", sys_pgrp_prio),
 	CUSTOM(102, "socketcall", sys_socketcall),
 	CUSTOM(122, "uname", sys_uname),
 	CUSTOM(55, "fcntl", sys_fcntl),
@@ -1882,13 +2052,16 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(11, "execve", sys_execve),
 	CUSTOM(37, "kill", sys_kill),
 	CUSTOM(114, "wait4", sys_wait4),
+	CUSTOM(172, "prctl", sys_prctl),
 	CUSTOM(173, "rt_sigreturn", sys_rt_sigreturn),
 	CUSTOM(174, "rt_sigaction", sys_rt_sigaction),
 	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
 	CUSTOM(176, "rt_sigpending", sys_rt_sigpending),
+	CUSTOM(177, "rt_sigtimedwait", sys_rt_sigtimedwait),
 	CUSTOM(179, "rt_sigsuspend", sys_rt_sigsuspend),
 	CUSTOM(186, "sigaltstack", sys_sigaltstack),
 	CUSTOM(270, "tgkill", sys_tgkill),
+	CUSTOM(284, "waitid", sys_waitid),
 
 	UNSUPPORTED(21, "mount"),
 	UNSUPPORTED(26, "ptrace"),

@@ -1215,6 +1215,11 @@ long fex_guest_take_wait_timeout_left(void)
 	return left;
 }
 
+int fex_guest_take_kept_signal(uint64_t set, siginfo_t* info)
+{
+	return take_kept_signal(set, info);
+}
+
 long fex_guest_execve(long path, long argv, long envp)
 {
 	return guest_execve(path, argv, envp);

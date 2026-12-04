@@ -1,6 +1,7 @@
 #ifndef _MLDR_FEX_SYSCALL_SHARED_H_
 #define _MLDR_FEX_SYSCALL_SHARED_H_
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include "fex_bridge.h"
@@ -28,6 +29,7 @@ long fex_guest_rt_sigsuspend(uint64_t wait_mask);
 long fex_guest_masked_wait(long nr, const long args[6], uint64_t wait, uint64_t* host_mask);
 void fex_guest_set_wait_timeout_left(long timeout_ms);
 long fex_guest_take_wait_timeout_left(void);
+int fex_guest_take_kept_signal(uint64_t set, siginfo_t* info);
 void fex_guest_set_default_restorer32(uint32_t restorer);
 bool fex_guest_signals_has_hooks(void);
 void fex_guest_syscall_release_held(void);

@@ -2,6 +2,7 @@
 #define _MLDR_FEX_ABI32_H_
 
 #include <fcntl.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/epoll.h>
@@ -55,6 +56,9 @@ struct i386_timeval {
 	int32_t tv_sec;
 	int32_t tv_usec;
 };
+struct i386_itimerval {
+	struct i386_timeval it_interval, it_value;
+};
 struct i386_iovec {
 	uint32_t iov_base;
 	uint32_t iov_len;
@@ -89,9 +93,14 @@ struct i386_rusage {
 	int32_t ru_nvcsw;
 	int32_t ru_nivcsw;
 };
+struct i386_siginfo {
+	int32_t si_signo, si_errno, si_code;
+	int32_t sifields[29];
+};
 _Static_assert(sizeof(struct i386_timespec) == 8 && sizeof(struct i386_timeval) == 8 && sizeof(struct i386_iovec) == 8,
 	"i386 time and iovec structures are 8 bytes");
-_Static_assert(sizeof(struct i386_itimerspec) == 16, "i386 itimerspec is 16 bytes");
+_Static_assert(sizeof(struct i386_itimerspec) == 16 && sizeof(struct i386_itimerval) == 16, "i386 timer sizes");
+_Static_assert(sizeof(struct i386_siginfo) == 128, "i386 siginfo_t is 128 bytes");
 _Static_assert(sizeof(struct i386_sigaction) == 20, "i386 kernel sigaction is 20 bytes");
 _Static_assert(sizeof(struct i386_stack_t) == 12, "i386 stack_t is 12 bytes");
 _Static_assert(sizeof(struct i386_rusage) == 72, "i386 rusage is 72 bytes");
@@ -169,6 +178,7 @@ void fex_rlimit_i386_to_host(const struct i386_rlimit* guest, struct rlimit* hos
 void fex_rlimit_host_to_i386(const struct rlimit* host, struct i386_rlimit* guest);
 void fex_statfs_host_to_i386(const struct statfs* host, struct i386_statfs64* guest);
 void fex_sysinfo_host_to_i386(const struct sysinfo* host, struct i386_sysinfo* guest);
+void fex_siginfo_host_to_i386(const siginfo_t* host, struct i386_siginfo* guest);
 
 // Times are signed 32-bit seconds on the guest: a value outside that range is -EOVERFLOW, as on a 32-bit kernel.
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host);
@@ -177,6 +187,8 @@ void fex_itimerspec_i386_to_host(const struct i386_itimerspec* guest, struct iti
 int fex_itimerspec_host_to_i386(const struct itimerspec* host, struct i386_itimerspec* guest);
 void fex_timeval_i386_to_host(const struct i386_timeval* guest, struct timeval* host);
 int fex_timeval_host_to_i386(const struct timeval* host, struct i386_timeval* guest);
+void fex_itimerval_i386_to_host(const struct i386_itimerval* guest, struct itimerval* host);
+int fex_itimerval_host_to_i386(const struct itimerval* host, struct i386_itimerval* guest);
 
 // n guest iovecs to host ones (-EINVAL beyond FEX_I386_IOV_MAX, -EFAULT for a buffer that crosses 4 GiB). Guest
 // addresses are host addresses zero-extended; whether they are mapped is the kernel's to say when the iovec is used.

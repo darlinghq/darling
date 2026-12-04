@@ -41,15 +41,23 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_RT_SIGACTION 174
 #define NR_RT_SIGPROCMASK 175
 #define NR_RT_SIGPENDING 176
+#define NR_PREAD64 180
+#define NR_PWRITE64 181
 #define NR_RT_SIGSUSPEND 179
 #define NR_SIGALTSTACK 186
+#define NR_UGETRLIMIT 191
 #define NR_FSTAT64 197
+#define NR_GETDENTS64 220
 #define NR_GETTID 224
 #define NR_FUTEX 240
 #define NR_SET_THREAD_AREA 243
 #define NR_GET_THREAD_AREA 244
+#define NR_EPOLL_CTL 255
+#define NR_EPOLL_WAIT 256
 #define NR_CLOCK_GETTIME 265
+#define NR_STATFS64 268
 #define NR_TGKILL 270
+#define NR_EPOLL_CREATE1 329
 #define NR_PIPE2 331
 #define NR_MMAP2 192
 #define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
@@ -475,6 +483,37 @@ void _start_c(u32* sp)
 		sys6(NR_FUTEX, (long)&fut, 128, 5, (long)fts, 0, 0) == -110 &&
 		sys6(NR_FUTEX, (long)&fut, 129 /* FUTEX_WAKE_PRIVATE */, 1, 0, 0, 0) == 0,
 		"futex wait/timeout/wake");
+
+	/* pread64/pwrite64, getdents64, epoll, ugetrlimit, and statfs64. */
+	long pfd64 = sys3(NR_OPEN, "t32p64.dat", 0102 | 01000 /* O_CREAT | O_RDWR | O_TRUNC */, 0600);
+	char pbuf[8] = { 0 };
+	check(pfd64 >= 0 && sys6(NR_PWRITE64, pfd64, (long)"p64ok", 5, 4096, 0, 0) == 5 &&
+		sys6(NR_PREAD64, pfd64, (long)pbuf, 5, 4096, 0, 0) == 5 && same(pbuf, "p64ok", 5),
+		"pread64 and pwrite64");
+	sys3(NR_CLOSE, pfd64, 0, 0);
+	sys3(NR_UNLINK, "t32p64.dat", 0, 0);
+
+	long dfd = sys3(NR_OPEN, ".", 0200000 /* O_DIRECTORY */, 0);
+	u8 dents[512];
+	check(dfd >= 0 && sys3(NR_GETDENTS64, dfd, dents, sizeof(dents)) > 0, "getdents64");
+	sys3(NR_CLOSE, dfd, 0, 0);
+
+	int ep_pipe[2] = { -1, -1 };
+	long epfd = sys3(NR_EPOLL_CREATE1, 02000000 /* EPOLL_CLOEXEC */, 0, 0);
+	u32 epev[3] = { 1 /* EPOLLIN */, 0x11223344u, 0x55667788u }, epout[3] = { 0, 0, 0 };
+	check(epfd >= 0 && sys3(NR_PIPE, ep_pipe, 0, 0) == 0 &&
+		sys6(NR_EPOLL_CTL, epfd, 1 /* ADD */, ep_pipe[0], (long)epev, 0, 0) == 0 &&
+		sys3(NR_WRITE, ep_pipe[1], "e", 1) == 1 &&
+		sys6(NR_EPOLL_WAIT, epfd, (long)epout, 1, 50, 0, 0) == 1 &&
+		epout[1] == 0x11223344u && epout[2] == 0x55667788u, "epoll_create1/ctl/wait 12-byte event");
+	sys3(NR_CLOSE, ep_pipe[0], 0, 0);
+	sys3(NR_CLOSE, ep_pipe[1], 0, 0);
+	sys3(NR_CLOSE, epfd, 0, 0);
+
+	u32 rlim[2] = { 0, 0 };
+	u32 sfs[21] = { 0 };
+	check(sys3(NR_UGETRLIMIT, 7 /* RLIMIT_NOFILE */, rlim, 0) == 0 && rlim[0] > 0, "ugetrlimit");
+	check(sys3(NR_STATFS64, ".", 84, sfs) == 0 && sfs[1] > 0, "statfs64 (84-byte struct)");
 
 	/* A call the shim does not translate: it must say so, loudly, and return ENOSYS. */
 	long r = sys6(NR_IOPL, 0, 0, 0, 0, 0, 0);

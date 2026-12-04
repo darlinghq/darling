@@ -98,13 +98,13 @@ static const uint32_t g_translated[] = {
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
 	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353,
-	13, 78, 162, 265, 266, 267,
+	13, 78, 104, 105, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
 	54, 102, 122,
 	55, 143, 221,
 	243, 244,
-	2, 7, 11, 37, 114, 173, 174, 175, 176, 179, 186, 270,
+	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
 };
 
 static void test_table(void)
@@ -1545,6 +1545,67 @@ static void test_sys_and_vm(void)
 	check(SYS(116, guest(si), 0, 0, 0, 0, 0) == 0 && field(si, 16, 4) > 0 && field(si, 52, 4) >= 1, "sysinfo writes 64-byte struct");
 }
 
+static void test_proc_timers_and_waitid(void)
+{
+	check(SYS(65, 0, 0, 0, 0, 0, 0) == getpgrp() && SYS(132, 0, 0, 0, 0, 0, 0) == getpgid(0) &&
+		SYS(147, 0, 0, 0, 0, 0, 0) == getsid(0), "getpgrp, getpgid and getsid");
+	long prio = SYS(96, 0 /* PRIO_PROCESS */, 0, 0, 0, 0, 0);
+	check(prio >= 1 && prio <= 40, "getpriority returns kernel 20-nice range");
+	check(SYS(136, 0xffffffffu, 0, 0, 0, 0, 0) >= 0 && SYS(136, 8, 0, 0, 0, 0, 0) == -EINVAL,
+		"personality allows query only");
+
+	uint8_t* pname = gbuf(16);
+	uint8_t* orig = gbuf(16);
+	check(SYS(172, 16 /* PR_GET_NAME */, guest(orig), 0, 0, 0, 0) == 0 &&
+		SYS(172, 15 /* PR_SET_NAME */, gstr("fex32-t"), 0, 0, 0, 0) == 0 &&
+		SYS(172, 16, guest(pname), 0, 0, 0, 0) == 0 && strcmp((char*)pname, "fex32-t") == 0,
+		"prctl PR_SET_NAME and PR_GET_NAME");
+	SYS(172, 15, guest(orig), 0, 0, 0, 0);
+	check(SYS(172, 3 /* PR_GET_DUMPABLE */, 0, 0, 0, 0, 0) >= 0 && SYS(172, 9999, 0, 0, 0, 0, 0) == -EINVAL,
+		"prctl PR_GET_DUMPABLE and unknown option EINVAL");
+
+	int32_t* itv = (int32_t*)gbuf(32);
+	itv[2] = 10;
+	check(SYS(104, 0 /* ITIMER_REAL */, guest(itv), guest(itv + 4), 0, 0, 0) == 0 &&
+		SYS(105, 0, guest(itv + 4), 0, 0, 0, 0) == 0 && itv[6] > 0, "setitimer and getitimer");
+	itv[2] = 0;
+	SYS(104, 0, guest(itv), 0, 0, 0, 0);
+
+	pid_t ch = fork();
+	if (ch == 0) {
+		int ok = SYS(66, 0, 0, 0, 0, 0, 0) > 0 && SYS(97, 0, 0, 19, 0, 0, 0) == 0;
+		pid_t gc = fork();
+		if (gc == 0)
+			_exit(SYS(57, 0, 0, 0, 0, 0, 0) == 0 ? 0 : 1);
+		int gst = 0;
+		waitpid(gc, &gst, 0);
+		_exit(ok && WIFEXITED(gst) && WEXITSTATUS(gst) == 0 ? 55 : 99);
+	}
+	uint8_t* winfo = gbuf(128);
+	uint8_t* wru = gbuf(72);
+	check(SYS(284, 1 /* P_PID */, (uint32_t)ch, guest(winfo), 4 /* WEXITED */, guest(wru), 0) == 0 &&
+		field(winfo, 0, 4) == SIGCHLD && (pid_t)field(winfo, 12, 4) == ch && field(winfo, 20, 4) == 55,
+		"waitid + setpgid/setsid/setpriority fills 128-byte i386 siginfo");
+
+	pid_t sigch = fork();
+	if (sigch == 0) {
+		fex_signals_set_hooks(fake_preempt, fake_deliver, fake_sigreturn);
+		uint64_t usr2 = 1ULL << (SIGUSR2 - 1);
+		uint64_t* set = (uint64_t*)gbuf(8);
+		*set = usr2;
+		int32_t* zts = (int32_t*)gbuf(8);
+		int ok = SYS(175, 0, guest(set), 0, 8, 0, 0) == 0 &&
+			SYS(270, (uint32_t)getpid(), (uint32_t)gettid(), SIGUSR2, 0, 0, 0) == 0 &&
+			SYS(177, guest(set), guest(winfo), guest(zts), 8, 0, 0) == SIGUSR2 &&
+			field(winfo, 0, 4) == SIGUSR2 &&
+			SYS(177, guest(set), guest(winfo), guest(zts), 8, 0, 0) == -EAGAIN;
+		_exit(ok ? 0 : 1);
+	}
+	int st = 0;
+	waitpid(sigch, &st, 0);
+	check(WIFEXITED(st) && WEXITSTATUS(st) == 0, "rt_sigtimedwait consumes pending signal and returns i386 siginfo");
+}
+
 int main(void)
 {
 	struct fex_guest_space32* space = fex_guest32_default();
@@ -1582,6 +1643,7 @@ int main(void)
 	test_kqueue_fds();
 	test_fs_at_and_xattr();
 	test_sys_and_vm();
+	test_proc_timers_and_waitid();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
