@@ -34,15 +34,26 @@ static fex_fork_unlock_fn_t g_fork_unlock_hook = NULL;
 
 struct fex_deferred_terminate {
 	bool pending;
+	fex_thread_terminate_fn_t fn;
 	void* stackaddr;
 	unsigned long freesize;
 	unsigned long pthobj_size;
 };
-static __thread struct fex_deferred_terminate t_deferred_terminate = { false, NULL, 0, 0 };
+static __thread struct fex_deferred_terminate t_deferred_terminate = { false, NULL, NULL, 0, 0 };
 
 bool fex_elfcalls_has_pending_terminate(void)
 {
 	return t_deferred_terminate.pending;
+}
+
+void fex_elfcalls_defer_terminate_fn(fex_thread_terminate_fn_t fn, void* stackaddr,
+	unsigned long freesize, unsigned long pthobj_size)
+{
+	t_deferred_terminate.pending = true;
+	t_deferred_terminate.fn = fn;
+	t_deferred_terminate.stackaddr = stackaddr;
+	t_deferred_terminate.freesize = freesize;
+	t_deferred_terminate.pthobj_size = pthobj_size;
 }
 
 int fex_elfcalls_flush_deferred_terminate(void)
@@ -50,13 +61,15 @@ int fex_elfcalls_flush_deferred_terminate(void)
 	if (!t_deferred_terminate.pending)
 		return 0;
 
+	fex_thread_terminate_fn_t fn = t_deferred_terminate.fn ? t_deferred_terminate.fn : g_host_elfcalls.darling_thread_terminate;
 	void* stackaddr = t_deferred_terminate.stackaddr;
 	unsigned long freesize = t_deferred_terminate.freesize;
 	unsigned long pthobj_size = t_deferred_terminate.pthobj_size;
 	t_deferred_terminate.pending = false;
+	t_deferred_terminate.fn = NULL;
 
-	if (g_host_elfcalls.darling_thread_terminate) {
-		return g_host_elfcalls.darling_thread_terminate(stackaddr, freesize, pthobj_size);
+	if (fn) {
+		return fn(stackaddr, freesize, pthobj_size);
 	}
 	return 0;
 }
@@ -1446,10 +1459,8 @@ long fex_elfcalls_dispatch(uint32_t index, struct fex_x86_64_state* state)
 			break;
 		}
 		case 5: // darling_thread_terminate (deferred until FEX thread cleanup runs)
-			t_deferred_terminate.pending = true;
-			t_deferred_terminate.stackaddr = (void*)(uintptr_t)state->rdi;
-			t_deferred_terminate.freesize = (unsigned long)state->rsi;
-			t_deferred_terminate.pthobj_size = (unsigned long)state->rdx;
+			fex_elfcalls_defer_terminate_fn(g_host_elfcalls.darling_thread_terminate,
+				(void*)(uintptr_t)state->rdi, (unsigned long)state->rsi, (unsigned long)state->rdx);
 			state->unwind_thread = 1;
 			ret = 0;
 			break;

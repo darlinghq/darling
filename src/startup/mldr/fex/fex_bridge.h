@@ -214,7 +214,10 @@ bool fex_at_guest_syscall_entry(const void* pc);
 
 struct elf_calls* fex_elfcalls_get_trampoline_table(const struct elf_calls* host_calls);
 long fex_elfcalls_dispatch(uint32_t index, struct fex_x86_64_state* state);
+typedef int (*fex_thread_terminate_fn_t)(void* stackaddr, unsigned long freesize, unsigned long pthobj_size);
 bool fex_elfcalls_has_pending_terminate(void);
+void fex_elfcalls_defer_terminate_fn(fex_thread_terminate_fn_t fn, void* stackaddr,
+	unsigned long freesize, unsigned long pthobj_size);
 int fex_elfcalls_flush_deferred_terminate(void);
 void fex_elfcalls_set_fork_hooks(fex_fork_lock_fn_t lock_hook, fex_fork_unlock_fn_t unlock_hook);
 void fex_elfcalls_fork_lock(void);
@@ -248,6 +251,8 @@ void fex_start_darling_thread(
 	uintptr_t entry_point,
 	uintptr_t stack_ptr,
 	uintptr_t gs_base) __attribute__((noreturn));
+void fex_start_darling_thread32(void* pth, int port, uintptr_t real_entry, uintptr_t arg1,
+	uintptr_t arg2, uintptr_t arg3, uintptr_t entry_point, uintptr_t stack_ptr) __attribute__((noreturn));
 
 #ifdef __cplusplus
 }
