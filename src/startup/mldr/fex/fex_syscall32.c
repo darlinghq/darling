@@ -1056,27 +1056,182 @@ static long sys_ioctl(struct fex_i386_state* st, const uint32_t a[6])
 	return fex_guest_host_syscall(SYS_ioctl, (int32_t)a[0], a[1], a[2], 0, 0, 0);
 }
 
-// fcntl and fcntl64 (the i386 kernel's fcntl takes the same descriptor commands). The file status flags have the
-// host's numbering on the host. The record locks use structures with another layout (flock, flock64): not yet.
+// fcntl and fcntl64: descriptor flags, status flags (converted between x86 and arm64 O_* numbering), and record
+// locks (5/6/7 use 16-byte i386_flock; 12/13/14 use 24-byte packed i386_flock64).
 static long sys_fcntl(struct fex_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	switch ((int32_t)a[1]) {
+	const int32_t cmd = (int32_t)a[1];
+	switch (cmd) {
 	case F_DUPFD:
 	case F_GETFD:
 	case F_SETFD:
 	case F_DUPFD_CLOEXEC:
-		return fex_host_syscall(SYS_fcntl, (int32_t)a[0], (int32_t)a[1], a[2], 0, 0, 0);
+		return fex_host_syscall(SYS_fcntl, (int32_t)a[0], cmd, a[2], 0, 0, 0);
 	case F_GETFL: {
 		long r = fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_GETFL, 0, 0, 0, 0);
 		return r < 0 ? r : fex_open_flags_host_to_x86(r);
 	}
 	case F_SETFL:
 		return fex_host_syscall(SYS_fcntl, (int32_t)a[0], F_SETFL, fex_open_flags_x86_to_host(a[2]), 0, 0, 0);
+	case 5: case 6: case 7:
+	case 12: case 13: case 14: {
+		const int is64 = cmd >= 12;
+		const int host_cmd = is64 ? (cmd - 12 + F_GETLK) : (cmd - 5 + F_GETLK);
+		struct flock hfl;
+		struct i386_flock gfl;
+		struct i386_flock64 gfl64;
+		long rc = is64 ? copy_in(&gfl64, a[2], sizeof(gfl64)) : copy_in(&gfl, a[2], sizeof(gfl));
+		if (rc != 0)
+			return rc;
+		if (is64)
+			fex_flock64_i386_to_host(&gfl64, &hfl);
+		else
+			fex_flock_i386_to_host(&gfl, &hfl);
+		long r = host_cmd == F_SETLKW
+			? fex_guest_host_syscall(SYS_fcntl, (int32_t)a[0], host_cmd, HPTR(&hfl), 0, 0, 0)
+			: fex_host_syscall(SYS_fcntl, (int32_t)a[0], host_cmd, HPTR(&hfl), 0, 0, 0);
+		if (r == 0 && host_cmd == F_GETLK) {
+			if (is64) {
+				fex_flock64_host_to_i386(&hfl, &gfl64);
+				r = copy_out(a[2], &gfl64, sizeof(gfl64));
+			} else {
+				r = fex_flock_host_to_i386(&hfl, &gfl);
+				if (r == 0)
+					r = copy_out(a[2], &gfl, sizeof(gfl));
+			}
+		}
+		return r;
+	}
 	}
 	if (diag_first(2, a[1]))
-		dprintf(2, "[mldr/fex32] i386 fcntl command %d is not translated: returning ENOSYS\n", (int32_t)a[1]);
+		dprintf(2, "[mldr/fex32] i386 fcntl command %d is not translated: returning ENOSYS\n", cmd);
 	return -ENOSYS;
+}
+
+static long sys_flock(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return fex_guest_host_syscall(SYS_flock, (int32_t)a[0], (int32_t)a[1], 0, 0, 0, 0);
+}
+
+static long sys_vm_range(struct fex_i386_state* st, const uint32_t a[6])
+{
+	long rc = fex_guest32_check_range(fex_guest32_default(), a[0], a[1]);
+	if (rc != 0)
+		return rc;
+	const int madv_zap = st->eax == 219 && (a[2] == 4 || a[2] == 8 || a[2] == 9);
+	if (madv_zap)
+		fex_prepare_mremap_code_range(a[0], a[1]);
+	const long host_nr = st->eax == 144 ? SYS_msync : st->eax == 150 ? SYS_mlock :
+		st->eax == 151 ? SYS_munlock : SYS_madvise;
+	long r = host_nr == SYS_msync
+		? fex_guest_host_syscall(host_nr, a[0], a[1], (int32_t)a[2], 0, 0, 0)
+		: fex_host_syscall(host_nr, a[0], a[1], (int32_t)a[2], 0, 0, 0);
+	if (r == 0 && madv_zap)
+		fex_prepare_mremap_code_range(a[0], a[1]);
+	return r;
+}
+
+static long sys_mincore(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = fex_guest32_check_range(fex_guest32_default(), a[0], a[1]);
+	if (rc != 0)
+		return rc;
+	const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+	if (a[0] & (page - 1u))
+		return -EINVAL;
+	if (a[1] == 0)
+		return 0;
+	const uint64_t pages = ((uint64_t)a[1] + page - 1u) / page;
+	if (!a[2] || pages > FEX_GUEST32_TOP || (uint64_t)a[2] + pages > FEX_GUEST32_TOP)
+		return -EFAULT;
+	return fex_host_syscall(SYS_mincore, a[0], a[1], a[2], 0, 0, 0);
+}
+
+static long sys_ugetrlimit(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!a[1] || !guest_range_ok(a[1], sizeof(struct i386_rlimit)))
+		return -EFAULT;
+	struct rlimit hrl;
+	long r = fex_host_syscall(SYS_prlimit64, 0, a[0], 0, HPTR(&hrl), 0, 0);
+	if (r != 0)
+		return r;
+	struct i386_rlimit grl;
+	fex_rlimit_host_to_i386(&hrl, &grl);
+	return copy_out(a[1], &grl, sizeof(grl));
+}
+
+static long sys_setrlimit(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct i386_rlimit grl;
+	long rc = copy_in(&grl, a[1], sizeof(grl));
+	if (rc != 0)
+		return rc;
+	struct rlimit hrl;
+	fex_rlimit_i386_to_host(&grl, &hrl);
+	return fex_host_syscall(SYS_prlimit64, 0, a[0], HPTR(&hrl), 0, 0, 0);
+}
+
+static long sys_prlimit64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if ((a[2] && !guest_range_ok(a[2], 16)) || (a[3] && !guest_range_ok(a[3], 16)))
+		return -EFAULT;
+	return fex_host_syscall(SYS_prlimit64, (int32_t)a[0], a[1], a[2], a[3], 0, 0);
+}
+
+static long sys_getrusage(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!a[1] || !guest_range_ok(a[1], sizeof(struct i386_rusage)))
+		return -EFAULT;
+	struct rusage hru;
+	long r = fex_host_syscall(SYS_getrusage, (int32_t)a[0], HPTR(&hru), 0, 0, 0, 0);
+	if (r != 0)
+		return r;
+	struct i386_rusage gru;
+	fex_rusage_host_to_i386(&hru, &gru);
+	return copy_out(a[1], &gru, sizeof(gru));
+}
+
+static long sys_statfs64(struct fex_i386_state* st, const uint32_t a[6])
+{
+	if (a[1] != sizeof(struct i386_statfs64))
+		return -EINVAL;
+	if (!a[2] || !guest_range_ok(a[2], sizeof(struct i386_statfs64)))
+		return -EFAULT;
+	if (st->eax == 268) {
+		long rc = check_guest_str(a[0]);
+		if (rc != 0)
+			return rc;
+	}
+	struct statfs hsf;
+	long r = st->eax == 268
+		? fex_host_syscall(SYS_statfs, a[0], HPTR(&hsf), 0, 0, 0, 0)
+		: fex_host_syscall(SYS_fstatfs, (int32_t)a[0], HPTR(&hsf), 0, 0, 0, 0);
+	if (r != 0)
+		return r;
+	struct i386_statfs64 gsf;
+	fex_statfs_host_to_i386(&hsf, &gsf);
+	return copy_out(a[2], &gsf, sizeof(gsf));
+}
+
+static long sys_sysinfo(struct fex_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	if (!a[0] || !guest_range_ok(a[0], sizeof(struct i386_sysinfo)))
+		return -EFAULT;
+	struct sysinfo hsi;
+	long r = fex_host_syscall(SYS_sysinfo, HPTR(&hsi), 0, 0, 0, 0, 0);
+	if (r != 0)
+		return r;
+	struct i386_sysinfo gsi;
+	fex_sysinfo_host_to_i386(&hsi, &gsi);
+	return copy_out(a[0], &gsi, sizeof(gsi));
 }
 
 // The guest's TLS descriptor, which set_thread_area fills in (struct user_desc).
@@ -1609,23 +1764,31 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT(60, "umask", SYS_umask),
 	CUSTOM(63, "dup2", sys_dup2),
 	DIRECT(64, "getppid", SYS_getppid),
+	CUSTOM(75, "setrlimit", sys_setrlimit),
+	CUSTOM(77, "getrusage", sys_getrusage),
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
 	CUSTOM(83, "symlink", sys_symlink),
 	CUSTOM(85, "readlink", sys_readlink),
 	DIRECT(94, "fchmod", SYS_fchmod),
+	CUSTOM(116, "sysinfo", sys_sysinfo),
 	DIRECT(118, "fsync", SYS_fsync),
 	DIRECT(133, "fchdir", SYS_fchdir),
 	CUSTOM(140, "_llseek", sys_llseek),
 	CUSTOM(142, "_newselect", sys_select),
+	CUSTOM(143, "flock", sys_flock),
+	CUSTOM(144, "msync", sys_vm_range),
 	CUSTOM(145, "readv", sys_readv),
 	CUSTOM(146, "writev", sys_writev),
 	DIRECT(148, "fdatasync", SYS_fdatasync),
+	CUSTOM(150, "mlock", sys_vm_range),
+	CUSTOM(151, "munlock", sys_vm_range),
 	DIRECT(158, "sched_yield", SYS_sched_yield),
 	CUSTOM(162, "nanosleep", sys_nanosleep),
 	CUSTOM(168, "poll", sys_poll),
 	CUSTOM(180, "pread64", sys_pread64),
 	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
+	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(193, "truncate64", sys_truncate64),
 	CUSTOM(194, "ftruncate64", sys_ftruncate64),
 	CUSTOM(195, "stat64", sys_stat64),
@@ -1638,6 +1801,8 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	DIRECT(202, "getegid32", SYS_getegid),
 	DIRECT(207, "fchown32", SYS_fchown),
 	CUSTOM(212, "chown32", sys_chown32),
+	CUSTOM(218, "mincore", sys_mincore),
+	CUSTOM(219, "madvise", sys_vm_range),
 	CUSTOM(220, "getdents64", sys_getdents64),
 	DIRECT(224, "gettid", SYS_gettid),
 	CUSTOM(226, "setxattr", sys_xattr),
@@ -1660,6 +1825,8 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(265, "clock_gettime", sys_clock_gettime),
 	CUSTOM(266, "clock_getres", sys_clock_getres),
 	CUSTOM(267, "clock_nanosleep", sys_clock_nanosleep),
+	CUSTOM(268, "statfs64", sys_statfs64),
+	CUSTOM(269, "fstatfs64", sys_statfs64),
 	CUSTOM(271, "utimes", sys_utimes),
 	CUSTOM(291, "inotify_init", sys_inotify_init),
 	CUSTOM(292, "inotify_add_watch", sys_inotify_add_watch),
@@ -1693,6 +1860,7 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	CUSTOM(332, "inotify_init1", sys_inotify_init1),
 	CUSTOM(333, "preadv", sys_preadv),
 	CUSTOM(334, "pwritev", sys_pwritev),
+	CUSTOM(340, "prlimit64", sys_prlimit64),
 	CUSTOM(353, "renameat2", sys_renameat),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
@@ -1741,7 +1909,6 @@ static const struct sys32_entry g_table[FEX_SYSCALL32_MAX] = {
 	UNSUPPORTED(141, "getdents"),
 	UNSUPPORTED(187, "sendfile"),
 	UNSUPPORTED(190, "vfork"),
-	UNSUPPORTED(191, "ugetrlimit"),
 	UNSUPPORTED(383, "statx"),
 };
 
