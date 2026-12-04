@@ -72,9 +72,10 @@ uint32_t fex_elfcalls32_table(const struct elf_calls* host)
 			fprintf(stderr, "[mldr/fex32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
 			abort();
 		}
-		g_host = *host;
 		g_table = (uint32_t)((uintptr_t)base + TABLE_OFFSET);
 	}
+	if (host)
+		g_host = *host;
 	const uint32_t table = g_table;
 	pthread_mutex_unlock(&g_table_lock);
 	return table;
@@ -216,6 +217,63 @@ static uint32_t socket_address(uint32_t index)
 	return result;
 }
 
+#define MAX_CBS32_SLOTS 8u
+struct i386_thread_callbacks { bool used; uint32_t fn[4]; };
+static struct i386_thread_callbacks g_cbs32_slots[MAX_CBS32_SLOTS];
+static pthread_mutex_t g_thread_create32_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static unsigned int cbs32_self_trap(unsigned s)
+{
+	uint32_t fn = __atomic_load_n(&g_cbs32_slots[s].fn[0], __ATOMIC_ACQUIRE);
+	return fn ? fex_invoke_guest_callback32(fn, NULL, 0) : 0;
+}
+static void cbs32_set_tsd(unsigned s, void* tsd_base, int unk)
+{
+	if ((uintptr_t)tsd_base >= FEX_GUEST32_TOP) abort();
+	uint32_t fn = __atomic_load_n(&g_cbs32_slots[s].fn[1], __ATOMIC_ACQUIRE);
+	uint32_t a[2] = { (uint32_t)(uintptr_t)tsd_base, (uint32_t)unk };
+	if (fn) fex_invoke_guest_callback32(fn, a, 2);
+}
+static void cbs32_fd_call(unsigned s, unsigned idx, int fd)
+{
+	uint32_t fn = __atomic_load_n(&g_cbs32_slots[s].fn[idx], __ATOMIC_ACQUIRE), a = (uint32_t)fd;
+	if (fn) fex_invoke_guest_callback32(fn, &a, 1);
+}
+#define DEFINE_CBS32_SLOT(N) \
+	static unsigned int cb32_self_##N(void) { return cbs32_self_trap(N); } \
+	static void cb32_tsd_##N(void* b, int u) { cbs32_set_tsd(N, b, u); } \
+	static void cb32_grd_##N(int fd) { cbs32_fd_call(N, 2, fd); } \
+	static void cb32_ungrd_##N(int fd) { cbs32_fd_call(N, 3, fd); }
+DEFINE_CBS32_SLOT(0) DEFINE_CBS32_SLOT(1) DEFINE_CBS32_SLOT(2) DEFINE_CBS32_SLOT(3)
+DEFINE_CBS32_SLOT(4) DEFINE_CBS32_SLOT(5) DEFINE_CBS32_SLOT(6) DEFINE_CBS32_SLOT(7)
+#define CBS32_ENTRY(N) { cb32_self_##N, cb32_tsd_##N, cb32_grd_##N, cb32_ungrd_##N }
+static const struct darling_thread_create_callbacks g_wrapped_cbs32[MAX_CBS32_SLOTS] = {
+	CBS32_ENTRY(0), CBS32_ENTRY(1), CBS32_ENTRY(2), CBS32_ENTRY(3),
+	CBS32_ENTRY(4), CBS32_ENTRY(5), CBS32_ENTRY(6), CBS32_ENTRY(7),
+};
+
+static darling_thread_create_callbacks_t wrap_cbs32(const uint32_t raw[4])
+{
+	pthread_mutex_lock(&g_thread_create32_lock);
+	for (unsigned i = 0; i < MAX_CBS32_SLOTS; i++) {
+		if (!g_cbs32_slots[i].used) {
+			for (unsigned j = 0; j < 4; j++)
+				__atomic_store_n(&g_cbs32_slots[i].fn[j], raw[j], __ATOMIC_RELEASE);
+			g_cbs32_slots[i].used = true;
+			pthread_mutex_unlock(&g_thread_create32_lock);
+			return &g_wrapped_cbs32[i];
+		}
+		if (memcmp(g_cbs32_slots[i].fn, raw, sizeof(uint32_t) * 4) == 0) {
+			pthread_mutex_unlock(&g_thread_create32_lock);
+			return &g_wrapped_cbs32[i];
+		}
+	}
+	pthread_mutex_unlock(&g_thread_create32_lock);
+	dprintf(2, "[mldr/fex32] i386 darling_thread_create callback table full (%u slots)\n", MAX_CBS32_SLOTS);
+	errno = ENOMEM;
+	return NULL;
+}
+
 // Calls the host's function of an entry, or reports the entry if the host has none (an unset member is not an error
 // here: the call is reported like an untranslated one). CALL_VOID is for the entries that return nothing.
 #define CALL(field, ...) (g_host.field ? (long)g_host.field(__VA_ARGS__) : unsupported(index, "the host has none"))
@@ -270,6 +328,62 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 			ret = -EFAULT;
 		break;
 	}
+	case EC_INDEX(darling_thread_create): {
+		if (!g_host.darling_thread_create) {
+			ret = unsupported(index, "the host has none");
+			break;
+		}
+		uint32_t targs[9];
+		if ((uint64_t)state->esp + 4 + sizeof(targs) > FEX_GUEST32_TOP ||
+		    fex_copy_from_guest(targs, (const void*)(uintptr_t)((uint64_t)state->esp + 4), sizeof(targs)) != 0) {
+			errno = EFAULT;
+			ret = 0;
+			break;
+		}
+		darling_thread_create_callbacks_t wrapped = NULL;
+		if (targs[7] != 0) {
+			uint32_t raw_cbs[4];
+			if ((uint64_t)targs[7] + sizeof(raw_cbs) > FEX_GUEST32_TOP ||
+			    fex_copy_from_guest(raw_cbs, (const void*)(uintptr_t)targs[7], sizeof(raw_cbs)) != 0) {
+				errno = EFAULT;
+				ret = 0;
+				break;
+			}
+			wrapped = wrap_cbs32(raw_cbs);
+			if (!wrapped) {
+				ret = 0;
+				break;
+			}
+		}
+		void* pth = g_host.darling_thread_create(targs[0], targs[1], (void*)(uintptr_t)targs[2],
+			targs[3], targs[4], targs[5], targs[6], wrapped, (void*)(uintptr_t)targs[8]);
+		// Allocated threads return `dthread32` and custom-stack threads return `targs[8]`; either must fit 32 bits.
+		if ((uintptr_t)pth >= FEX_GUEST32_TOP) {
+			dprintf(2, "[mldr/fex32] darling_thread_create returned 0x%lx >= 4 GiB\n", (unsigned long)(uintptr_t)pth);
+			errno = ENOMEM;
+			ret = 0;
+		} else {
+			ret = (long)(uintptr_t)pth;
+		}
+		break;
+	}
+	case EC_INDEX(darling_thread_terminate): {
+		if (!g_host.darling_thread_terminate) {
+			ret = unsupported(index, "the host has none");
+			break;
+		}
+		uint32_t targs[3];
+		if ((uint64_t)state->esp + 4 + sizeof(targs) > FEX_GUEST32_TOP ||
+		    fex_copy_from_guest(targs, (const void*)(uintptr_t)((uint64_t)state->esp + 4), sizeof(targs)) != 0) {
+			errno = EFAULT;
+			ret = -1;
+			break;
+		}
+		fex_elfcalls_defer_terminate_fn(g_host.darling_thread_terminate,
+			(void*)(uintptr_t)targs[0], targs[1], targs[2]);
+		ret = 0;
+		break;
+	}
 	case EC_INDEX(darling_thread_get_stack): { // the main thread's stack, which is in guest memory
 		void* stack = g_host.darling_thread_get_stack ? g_host.darling_thread_get_stack() : NULL;
 		if (!g_host.darling_thread_get_stack)
@@ -317,5 +431,6 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 		break;
 	}
 	state->eax = (uint32_t)ret;
+	state->unwind_thread = fex_elfcalls_has_pending_terminate() ? 1 : 0;
 	return ret;
 }

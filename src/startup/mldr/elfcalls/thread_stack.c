@@ -24,6 +24,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/mman.h>
 #include <unistd.h>
 #include "thread_stack.h"
+#if defined(__aarch64__)
+#include "../fex/fex_guest_alloc32.h"
+#endif
 
 size_t dthread_guard_size(void)
 {
@@ -108,3 +111,44 @@ dthread_t dthread_structure_allocate(size_t stack_size, size_t guard_size, void*
 
 	return dthread_structure_init(dthread, guard_size, *stack_addr, stack_size, base_addr, total_size);
 }
+
+#if defined(__aarch64__)
+dthread32_t dthread32_structure_allocate(size_t stack_size, size_t guard_size, void** stack_addr) {
+	if (stack_size > FEX_GUEST32_TOP || guard_size > FEX_GUEST32_TOP - stack_size ||
+		stack_size + guard_size > FEX_GUEST32_TOP - sizeof(struct _dthread32)) {
+		errno = ENOMEM;
+		return NULL;
+	}
+	size_t total_size = guard_size + stack_size + sizeof(struct _dthread32);
+	void* base_addr = fex_guest32_host_mmap(NULL, total_size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (base_addr == MAP_FAILED) {
+		fprintf(stderr, "Failed to allocate a 32-bit thread stack: %s\n", strerror(errno));
+		return NULL;
+	}
+	if (mprotect(base_addr, guard_size, PROT_NONE) != 0) {
+		int saved = errno;
+		fprintf(stderr, "Failed to protect the 32-bit thread stack guard page: %s\n", strerror(saved));
+		fex_guest32_host_munmap(base_addr, total_size);
+		errno = saved;
+		return NULL;
+	}
+	*stack_addr = ((char*)base_addr) + stack_size + guard_size;
+	dthread32_t d = (dthread32_t)*stack_addr;
+	memset(d, 0, sizeof(*d));
+	d->sig = (uint32_t)(uintptr_t)d;
+	d->tsd[DTHREAD_TSD_SLOT_PTHREAD_SELF] = (uint32_t)(uintptr_t)d;
+	d->tsd[DTHREAD_TSD_SLOT_ERRNO] = (uint32_t)(uintptr_t)&d->err_no;
+	d->tsd[DTHREAD_TSD_SLOT_PTHREAD_QOS_CLASS] = DTHREAD_DEFAULT_PRIORITY;
+	d->stackaddr = (uint32_t)(uintptr_t)*stack_addr;
+	d->stackbottom = (uint32_t)((uintptr_t)*stack_addr - stack_size);
+	d->freeaddr = (uint32_t)(uintptr_t)base_addr;
+	d->freesize = (uint32_t)total_size;
+	d->guardsize = (uint32_t)guard_size;
+	d->cancel_state = DTHREAD_CANCEL_ENABLE | DTHREAD_CANCEL_DEFERRED;
+	d->tl_joinable = 1;
+	d->inherit = DTHREAD_INHERIT_SCHED;
+	d->tl_policy = DARWIN_POLICY_TIMESHARE;
+	return d;
+}
+#endif
