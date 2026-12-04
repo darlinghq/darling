@@ -145,6 +145,53 @@ void fex_sysinfo_host_to_i386(const struct sysinfo* host, struct i386_sysinfo* g
 	guest->mem_unit = unit;
 }
 
+void fex_siginfo_host_to_i386(const siginfo_t* host, struct i386_siginfo* guest)
+{
+	memset(guest, 0, sizeof(*guest));
+	const int sig = host->si_signo;
+	if (sig <= 0)
+		return;
+	guest->si_signo = sig;
+	guest->si_errno = host->si_errno;
+	guest->si_code = host->si_code;
+	int32_t* f = guest->sifields;
+	if (host->si_code > SI_USER && host->si_code < SI_KERNEL) {
+		if (sig == SIGCHLD) {
+			f[0] = host->si_pid;
+			f[1] = (int32_t)host->si_uid;
+			f[2] = host->si_status;
+			f[3] = (int32_t)host->si_utime;
+			f[4] = (int32_t)host->si_stime;
+		} else if (sig == SIGSEGV || sig == SIGBUS || sig == SIGTRAP || sig == SIGILL || sig == SIGFPE) {
+			f[0] = (int32_t)(uint32_t)(uintptr_t)host->si_addr;
+		} else if (sig == SIGPOLL) {
+			f[0] = (int32_t)host->si_band;
+			f[1] = host->si_fd;
+		} else if (sig == SIGSYS) {
+			f[0] = (int32_t)(uint32_t)(uintptr_t)host->si_call_addr;
+			f[1] = host->si_syscall;
+			f[2] = (int32_t)(0x40000000u | 3u);
+		} else {
+			f[0] = host->si_pid;
+			f[1] = (int32_t)host->si_uid;
+		}
+	} else if (host->si_code == SI_TIMER) {
+		f[0] = host->si_timerid;
+		f[1] = host->si_overrun;
+		f[2] = host->si_int;
+	} else if (host->si_code == SI_SIGIO) {
+		f[0] = (int32_t)host->si_band;
+		f[1] = host->si_fd;
+	} else if (host->si_code < 0) {
+		f[0] = host->si_pid;
+		f[1] = (int32_t)host->si_uid;
+		f[2] = host->si_int;
+	} else {
+		f[0] = host->si_pid;
+		f[1] = (int32_t)host->si_uid;
+	}
+}
+
 void fex_timespec_i386_to_host(const struct i386_timespec* guest, struct timespec* host)
 {
 	host->tv_sec = guest->tv_sec;
@@ -185,6 +232,18 @@ int fex_timeval_host_to_i386(const struct timeval* host, struct i386_timeval* gu
 	guest->tv_sec = (int32_t)host->tv_sec;
 	guest->tv_usec = (int32_t)host->tv_usec;
 	return 0;
+}
+
+void fex_itimerval_i386_to_host(const struct i386_itimerval* guest, struct itimerval* host)
+{
+	fex_timeval_i386_to_host(&guest->it_interval, &host->it_interval);
+	fex_timeval_i386_to_host(&guest->it_value, &host->it_value);
+}
+
+int fex_itimerval_host_to_i386(const struct itimerval* host, struct i386_itimerval* guest)
+{
+	int rc = fex_timeval_host_to_i386(&host->it_interval, &guest->it_interval);
+	return rc != 0 ? rc : fex_timeval_host_to_i386(&host->it_value, &guest->it_value);
 }
 
 int fex_iovec_i386_to_host(const struct i386_iovec* guest, struct iovec* host, size_t count)
