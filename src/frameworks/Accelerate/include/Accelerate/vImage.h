@@ -101,9 +101,6 @@ typedef struct vImage_CGImageFormat {
 
 typedef struct vImageConverter *vImageConverterRef;
 
-// CoreGraphics' colour conversion object (used only to say that Darling cannot create converters from it).
-typedef struct CGColorConversionInfo *CGColorConversionInfoRef;
-
 // The kind of data in one buffer of a converter's source or destination list. The list ends with kvImageBufferTypeCode_EndOfList.
 typedef enum {
     kvImageBufferTypeCode_EndOfList = 0,
