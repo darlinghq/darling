@@ -728,7 +728,7 @@ static int g_term_called;
 static uint32_t g_cb32_fn, g_cb32_args[4];
 static size_t g_cb32_nargs;
 
-static int g_fake_dlopen_calls, g_fake_dlclose_calls, g_dlclose_during_dlsym;
+static int g_fake_dlopen_calls, g_fake_dlclose_calls, g_dlclose_during_dlsym, g_pin_on_dlsym;
 static void* g_last_dlsym_handle;
 static uint32_t g_pinned_h32;
 static __thread char t_fake_dlerr[64];
@@ -766,13 +766,14 @@ static char* fake_dlerror(void)
 static void* fake_dlsym(void* handle, const char* name)
 {
 	g_last_dlsym_handle = handle;
-	if (strcmp(name, "pin_close") == 0) {
+	if (g_pin_on_dlsym && strcmp(name, "strcmp") == 0) {
+		g_pin_on_dlsym = 0;
 		int before = g_fake_dlclose_calls;
 		(void)elfcall(EC(dlclose), g_pinned_h32, 0, NULL);
 		g_dlclose_during_dlsym = (g_fake_dlclose_calls == before);
-		return dlsym(RTLD_DEFAULT, "strlen");
+		return dlsym(RTLD_DEFAULT, "strcmp");
 	}
-	if (strcmp(name, "strlen") == 0 || strcmp(name, "optind") == 0)
+	if (strcmp(name, "strlen") == 0 || strcmp(name, "optind") == 0 || strcmp(name, "printf") == 0)
 		return dlsym(RTLD_DEFAULT, name);
 	snprintf(t_fake_dlerr, sizeof(t_fake_dlerr), "nosym:%s", name);
 	t_fake_has_dlerr = 1;
@@ -1327,7 +1328,7 @@ static void test_elfcalls32(void)
 
 	host.dlsym = fake_dlsym;
 	fex_elfcalls32_table(&host);
-	const uint32_t s_strlen = gstr("strlen"), s_optind = gstr("optind"), s_nosym = gstr("nope_fn"), s_pin = gstr("pin_close");
+	const uint32_t s_strlen = gstr("strlen"), s_optind = gstr("optind"), s_nosym = gstr("nope_fn"), s_pin = gstr("strcmp");
 	const uint32_t fn1 = (uint32_t)elfcall(EC(dlsym), 0, s_strlen, NULL);
 	check(fn1 != 0 && g_last_dlsym_handle == RTLD_DEFAULT, "dlsym(0, ...) maps to RTLD_DEFAULT and returns <4 GiB stub");
 	const uint8_t* fstub = (const uint8_t*)(uintptr_t)fn1;
@@ -1340,7 +1341,15 @@ static void test_elfcalls32(void)
 		"dlsym_fatal(-2, ...) maps Darwin RTLD_DEFAULT and deduplicates stub");
 	check((uint32_t)elfcall(EC(dlsym), 0xffffffffu, s_strlen, NULL) == fn1 && g_last_dlsym_handle == RTLD_NEXT,
 		"dlsym(0xffffffff, ...) maps to RTLD_NEXT");
-	check(SYS(stub_nr, 0, 0, 0, 0, 0, 0) == -ENOSYS, "dlsym32 stub dispatch returns -ENOSYS until signature dispatch lands");
+	uint32_t* call_sp = (uint32_t*)gbuf(16);
+	call_sp[0] = 0xdeadbeefu;
+	call_sp[1] = gstr("hello");
+	struct fex_i386_state call_st = { .eax = stub_nr, .esp = guest(call_sp) };
+	check(fex_linux_syscall32_dispatch(&call_st) == 5 && call_st.eax == 5u,
+		"dlsym32 stub dispatches strlen through AAPCS64 trampoline");
+	check(elfcall(EC(dlsym), 0, gstr("printf"), NULL) == 0 &&
+		strstr((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "ABI signature") != NULL,
+		"dlsym rejects unregistered variadic function symbol with dlerror");
 
 	check(elfcall(EC(dlsym), 0xdeadbeefu, s_strlen, NULL) == 0 && elfcall(EC(dlerror), 0, 0, NULL) != 0,
 		"dlsym rejects forged library handle with dlerror");
@@ -1352,6 +1361,7 @@ static void test_elfcalls32(void)
 		"dlsym rejects >= 4 GiB STT_OBJECT symbol with dlerror");
 
 	g_pinned_h32 = (uint32_t)elfcall(EC(dlopen), s_liba, 0, NULL);
+	g_pin_on_dlsym = 1;
 	const int pre_pin_closes = g_fake_dlclose_calls;
 	check((uint32_t)elfcall(EC(dlsym), g_pinned_h32, s_pin, NULL) != 0 && g_dlclose_during_dlsym &&
 		g_fake_dlclose_calls == pre_pin_closes + 1 && elfcall(EC(dlclose), g_pinned_h32, 0, NULL) == -1,
