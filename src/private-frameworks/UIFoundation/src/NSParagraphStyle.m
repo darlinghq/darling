@@ -417,6 +417,19 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
              [UIF_EXTRA_NSParagraphStyle(self)->_textLists isEqual: UIF_EXTRA_NSParagraphStyle(other)->_textLists]));
 }
 
+// Equal styles hash equal: only the integer fields and counts that isEqual: compares (not the floats: 0.0 and -0.0
+// are equal but hash apart).
+- (NSUInteger) hash {
+    NSUInteger hash = (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_alignment;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_writingDirection;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_headerLevel;
+    hash = hash * 31 + [UIF_EXTRA_NSParagraphStyle(self)->_tabStops count];
+    hash = hash * 31 + [UIF_EXTRA_NSParagraphStyle(self)->_textLists count];
+    return hash;
+}
+
 - (NSString *) description {
     NSMutableString *tabsString = [NSMutableString stringWithString: @" (\n"];
 
