@@ -152,6 +152,7 @@
   "installer": 0,
   "iokitd": 1,
   "less": 1,
+  "libMobileGestalt": 2,
   "libarchive": 0,
   "libauto": 1,
   "libcompression": 1,

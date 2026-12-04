@@ -137,6 +137,7 @@
 "iokitd": 0.29,
 "jsc": 16.0,
 "less": 0.07,
+"libMobileGestalt": 0.05,
 "libarchive": 0.63,
 "libauto": 0.0,
 "libcompression": 0.28,
