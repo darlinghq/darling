@@ -14,13 +14,11 @@ extern "C" {
 // function, on arguments it reads from the guest's stack (cdecl). `nr` is DARLING_FEX_ELFCALL_SYSCALL_BASE plus the
 // entry's index in struct elf_calls.
 //
-// Implemented: dlopen, dlclose, dlerror, dlopen_fatal and dlclose_fatal (32-bit refcounted handles and per-thread
-// guest dlerror buffers), exit, get_errno, sysconf, darling_thread_create, darling_thread_terminate,
-// darling_thread_get_stack (the host's main stack, which must be below 4 GiB), sem_*, shm_*, malloc, free and realloc
-// (guest memory, below 4 GiB), dserver_socket_address (a guest copy), inherited_nofile_limit (copied out to the guest
-// fault-safely), native_fork, postfork_child, and the darlingserver per-thread socket and process lifetime pipe calls.
-// Not implemented: dlsym and dlsym_fatal. Calling one says so on stderr, once per entry, and fails the way the host
-// function does: NULL for dlsym; dlsym_fatal aborts, as it does when it fails.
+// Implemented: dlopen, dlclose, dlsym, dlerror and dl*_fatal (32-bit refcounted handles, < 4 GiB dlsym stubs and
+// per-thread guest dlerror buffers), exit, get_errno, sysconf, darling_thread_create, darling_thread_terminate,
+// darling_thread_get_stack (below 4 GiB), sem_*, shm_*, malloc, free and realloc (guest memory, below 4 GiB),
+// dserver_socket_address (a guest copy), inherited_nofile_limit (copied out fault-safely), native_fork, postfork_child,
+// and the darlingserver per-thread socket and process lifetime pipe calls. Unset host hooks log once and return NULL/-1.
 //
 // Builds the table, in guest memory, on the first call and returns its guest address; later calls return the same one
 // (updating the host table if `host` is non-NULL). Aborts, with a message, if the guest space cannot give it a page.

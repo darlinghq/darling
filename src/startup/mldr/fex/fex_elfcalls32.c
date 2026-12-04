@@ -3,7 +3,9 @@
 #endif
 
 #include "fex_elfcalls32.h"
+#include "fex_dlsym32.h"
 #include "fex_guest_alloc32.h"
+#include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
@@ -52,6 +54,7 @@ struct dl32_slot {
 	uint32_t gen;
 	uint32_t refcount;
 	uint32_t busy;
+	uint32_t defer_close;
 };
 static struct dl32_slot g_dl32_slots[DL32_MAX_HANDLES];
 static pthread_key_t g_dlerror_key;
@@ -298,6 +301,7 @@ static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 // Global fork lock DAG: fex_elfcalls32 -> fex_guest32 -> fex_elfcalls -> shim.
 void fex_elfcalls32_fork_lock(void)
 {
+	fex_dlsym32_fork_lock();
 	pthread_mutex_lock(&g_dl32_mutex);
 	pthread_mutex_lock(&g_table_lock);
 	pthread_mutex_lock(&g_socket_addr_lock);
@@ -312,6 +316,7 @@ void fex_elfcalls32_fork_unlock_parent(void)
 	pthread_mutex_unlock(&g_socket_addr_lock);
 	pthread_mutex_unlock(&g_table_lock);
 	pthread_mutex_unlock(&g_dl32_mutex);
+	fex_dlsym32_fork_unlock(false);
 }
 
 void fex_elfcalls32_fork_reset_child(void)
@@ -321,6 +326,7 @@ void fex_elfcalls32_fork_reset_child(void)
 	g_socket_addr_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_table_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_dl32_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	fex_dlsym32_fork_reset();
 }
 
 static int copy_stack_args(uint32_t esp, uint32_t* dst, size_t n)
@@ -458,7 +464,7 @@ static uint32_t dl32_open(uint32_t name_addr, bool arg_ok, bool fatal)
 			pthread_mutex_unlock(&g_dl32_mutex);
 			return h32;
 		}
-		if (free_idx == DL32_MAX_HANDLES && s->refcount == 0 && s->busy == 0)
+		if (free_idx == DL32_MAX_HANDLES && s->refcount == 0 && s->busy == 0 && s->defer_close == 0)
 			free_idx = i;
 	}
 	if (free_idx >= DL32_MAX_HANDLES) {
@@ -471,6 +477,7 @@ static uint32_t dl32_open(uint32_t name_addr, bool arg_ok, bool fatal)
 	struct dl32_slot* slot = &g_dl32_slots[free_idx];
 	slot->host_handle = host_h;
 	slot->refcount = 1;
+	slot->defer_close = 0;
 	const uint32_t h32 = dl32_encode(free_idx, slot->gen);
 	pthread_mutex_unlock(&g_dl32_mutex);
 	return h32;
@@ -480,6 +487,29 @@ out:
 		abort();
 	}
 	return 0;
+}
+
+static void dl32_unpin_slot(uint32_t idx)
+{
+	pthread_mutex_lock(&g_dl32_mutex);
+	struct dl32_slot* slot = &g_dl32_slots[idx];
+	if (--slot->busy == 0 && slot->refcount == 0) {
+		if (slot->defer_close) {
+			void* const host_h = slot->host_handle;
+			slot->defer_close = 0;
+			slot->busy = 1;
+			pthread_mutex_unlock(&g_dl32_mutex);
+			if (g_host.dlclose)
+				(void)g_host.dlclose(host_h);
+			pthread_mutex_lock(&g_dl32_mutex);
+			slot->busy--;
+		}
+		if (slot->busy == 0 && slot->refcount == 0) {
+			slot->host_handle = NULL;
+			slot->gen++;
+		}
+	}
+	pthread_mutex_unlock(&g_dl32_mutex);
 }
 
 static long dl32_close(uint32_t h32, bool arg_ok, bool fatal)
@@ -498,7 +528,11 @@ static long dl32_close(uint32_t h32, bool arg_ok, bool fatal)
 		set_dlerror("invalid dynamic library handle");
 		goto out;
 	}
-	slot->refcount--;
+	if (--slot->refcount == 0 && slot->busy > 0) {
+		slot->defer_close = 1;
+		pthread_mutex_unlock(&g_dl32_mutex);
+		return 0;
+	}
 	slot->busy++;
 	void* const host_h = slot->host_handle;
 	pthread_mutex_unlock(&g_dl32_mutex);
@@ -509,18 +543,76 @@ static long dl32_close(uint32_t h32, bool arg_ok, bool fatal)
 		const char* err = g_host.dlerror ? g_host.dlerror() : NULL;
 		set_dlerror(err ? err : "dlclose failed");
 	}
-	pthread_mutex_lock(&g_dl32_mutex);
-	if (--slot->busy == 0 && slot->refcount == 0) {
-		slot->host_handle = NULL;
-		slot->gen++;
-	}
-	pthread_mutex_unlock(&g_dl32_mutex);
+	dl32_unpin_slot(idx);
 out:
 	if (rc != 0 && fatal) {
 		fprintf(stderr, "Cannot dlclose library (ELF): %s\n", peek_dlerror());
 		abort();
 	}
 	return rc;
+}
+
+static uint32_t dl32_sym(uint32_t h32, uint32_t sym_addr, bool args_ok, bool fatal)
+{
+	char sym[1024] = "";
+	if (!args_ok) {
+		set_dlerror("unreadable guest stack");
+		goto out;
+	}
+	if (copy_guest_path(sym_addr, sym, sizeof(sym)) != 0) {
+		set_dlerror(errno == ENAMETOOLONG ? "symbol name too long" : "invalid symbol name");
+		goto out;
+	}
+	void* host_h = NULL;
+	uint32_t pinned_idx = DL32_MAX_HANDLES;
+	if (h32 == 0 || h32 == (uint32_t)-2) {
+		host_h = RTLD_DEFAULT;
+	} else if (h32 == 0xffffffffu) {
+		host_h = RTLD_NEXT;
+	} else {
+		const uint32_t raw_idx = h32 & 0xfffu;
+		if (raw_idx == 0 || raw_idx > DL32_MAX_HANDLES) {
+			set_dlerror("invalid dynamic library handle");
+			goto out;
+		}
+		const uint32_t idx = raw_idx - 1u;
+		pthread_mutex_lock(&g_dl32_mutex);
+		struct dl32_slot* slot = &g_dl32_slots[idx];
+		if (slot->refcount == 0 || dl32_encode(idx, slot->gen) != h32) {
+			pthread_mutex_unlock(&g_dl32_mutex);
+			set_dlerror("invalid dynamic library handle");
+			goto out;
+		}
+		slot->busy++;
+		host_h = slot->host_handle;
+		pinned_idx = idx;
+		pthread_mutex_unlock(&g_dl32_mutex);
+	}
+	if (g_host.dlerror)
+		(void)g_host.dlerror();
+	void* resolved = g_host.dlsym(host_h, sym);
+	char wrap_err[256] = "";
+	uint32_t guest_sym = 0;
+	if (!resolved) {
+		const char* err = g_host.dlerror ? g_host.dlerror() : NULL;
+		set_dlerror(err ? err : "symbol not found");
+	} else {
+		guest_sym = fex_dlsym32_wrap(resolved, sym, wrap_err, sizeof(wrap_err));
+	}
+	if (pinned_idx < DL32_MAX_HANDLES)
+		dl32_unpin_slot(pinned_idx);
+	if (!guest_sym) {
+		if (resolved)
+			set_dlerror(wrap_err[0] ? wrap_err : "cannot wrap host symbol for i386 guest");
+		goto out;
+	}
+	return guest_sym;
+out:
+	if (fatal) {
+		fprintf(stderr, "Failed to lookup symbol %s (ELF): %s\n", sym[0] ? sym : "(invalid)", peek_dlerror());
+		abort();
+	}
+	return 0;
 }
 
 static uint32_t sem32_register(int* sem)
@@ -605,8 +697,8 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 	const uint64_t arg_base = (uint64_t)state->esp + 4;
 	const bool arg0_ok = arg_base + sizeof(arg[0]) <= FEX_GUEST32_TOP &&
 		fex_copy_from_guest(&arg[0], (const void*)(uintptr_t)arg_base, sizeof(arg[0])) == 0;
-	if (arg0_ok && arg_base + sizeof(arg) <= FEX_GUEST32_TOP)
-		(void)fex_copy_from_guest(&arg[1], (const void*)(uintptr_t)(arg_base + 4), sizeof(arg[1]));
+	const bool arg1_ok = arg0_ok && arg_base + sizeof(arg) <= FEX_GUEST32_TOP &&
+		fex_copy_from_guest(&arg[1], (const void*)(uintptr_t)(arg_base + 4), sizeof(arg[1])) == 0;
 
 	long ret;
 	switch (index) {
@@ -621,6 +713,12 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 		break;
 	case EC_INDEX(dlclose_fatal):
 		ret = g_host.dlclose ? dl32_close(arg[0], arg0_ok, true) : unsupported(index, "the host has none");
+		break;
+	case EC_INDEX(dlsym):
+		ret = g_host.dlsym ? (long)dl32_sym(arg[0], arg[1], arg1_ok, false) : unsupported(index, "the host has none");
+		break;
+	case EC_INDEX(dlsym_fatal):
+		ret = g_host.dlsym ? (long)dl32_sym(arg[0], arg[1], arg1_ok, true) : unsupported(index, "the host has none");
 		break;
 	case EC_INDEX(dlerror):
 		ret = g_host.dlerror ? (long)take_dlerror() : unsupported(index, "the host has none");

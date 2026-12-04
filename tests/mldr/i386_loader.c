@@ -44,6 +44,10 @@ void fex_signals_after_fork_child(void) {}
 bool fex_elfcalls_has_pending_terminate(void) { return false; }
 void fex_elfcalls_defer_terminate_fn(fex_thread_terminate_fn_t fn, void* s, unsigned long f, unsigned long p) { (void)fn; (void)s; (void)f; (void)p; }
 uint32_t fex_invoke_guest_callback32(uint32_t fn, const uint32_t* a, size_t n) { (void)fn; (void)a; (void)n; return 0; }
+uint32_t fex_dlsym32_wrap(void* sym, const char* name, char* err, size_t cap) { (void)sym; (void)name; (void)err; (void)cap; return 0; }
+void fex_dlsym32_fork_lock(void) {}
+void fex_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
+void fex_dlsym32_fork_reset(void) {}
 
 static int failures;
 
