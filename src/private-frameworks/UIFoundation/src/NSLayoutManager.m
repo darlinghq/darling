@@ -1795,6 +1795,10 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     return glyphIndex;
 }
 
+- (NSUInteger) glyphIndexForCharacterAtIndex: (NSUInteger) charIndex {
+    return charIndex;
+}
+
 - (NSRange) characterRangeForGlyphRange: (NSRange) glyphRange
                        actualGlyphRange: (NSRangePointer) actualGlyphRange
 {
