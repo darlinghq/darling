@@ -1452,6 +1452,10 @@ static void test_fs_at_and_xattr(void)
 	check(SYS(304, gstr("base"), dfd, gstr("sym"), 0, 0, 0) == 0, "symlinkat");
 	uint8_t* rbuf = gbuf(16);
 	check(SYS(305, dfd, gstr("sym"), guest(rbuf), 16, 0, 0) == 4 && !memcmp(rbuf, "base", 4), "readlinkat");
+	check(SYS(305, dfd, gstr("sym"), guest(rbuf), (uint32_t)-5, 0, 0) == -EINVAL &&
+		SYS(305, dfd, gstr("sym"), guest(rbuf), 0, 0, 0) == -EINVAL &&
+		SYS(305, dfd, 0xfffffff8u, guest(rbuf), (uint32_t)-5, 0, 0) == -EFAULT,
+		"readlinkat rejects non-positive bufsiz with EINVAL after validating pathname");
 	check(SYS(305, dfd, gstr("sym"), 0xfffffff8u, 16, 0, 0) == -EFAULT, "readlinkat rejects buffer crossing 4 GiB");
 	check(SYS(302, dfd, gstr("hard"), dfd, gstr("hard2"), 0, 0) == 0, "renameat");
 	check(SYS(353, dfd, gstr("hard2"), dfd, gstr("sym"), 1 /* RENAME_NOREPLACE */, 0) == -EEXIST, "renameat2 honours RENAME_NOREPLACE");
@@ -1516,6 +1520,8 @@ static void test_sys_and_vm(void)
 	*(volatile uint8_t*)(uintptr_t)pg = 0x42;
 	uint8_t* vec = gbuf(8);
 	check(SYS(218, (uint32_t)pg, page, guest(vec), 0, 0, 0) == 0 && (vec[0] & 1) == 1, "mincore reports resident page");
+	check(SYS(218, (uint32_t)pg, 0, 0, 0, 0, 0) == 0 && SYS(218, (uint32_t)pg + 1, page, guest(vec), 0, 0, 0) == -EINVAL,
+		"mincore(page, 0, 0) returns 0 and unaligned address returns EINVAL");
 	check(SYS(219, (uint32_t)pg, page, 4 /* MADV_DONTNEED */, 0, 0, 0) == 0 && *(volatile uint8_t*)(uintptr_t)pg == 0, "madvise MADV_DONTNEED");
 	check(SYS(219, 0xfffff000u, 0x2000, 4, 0, 0, 0) == -ENOMEM && SYS(218, (uint32_t)pg, page, 0xffffffffu, 0, 0, 0) == -EFAULT,
 		"madvise and mincore reject ranges crossing 4 GiB");
@@ -1604,6 +1610,36 @@ static void test_proc_timers_and_waitid(void)
 	int st = 0;
 	waitpid(sigch, &st, 0);
 	check(WIFEXITED(st) && WEXITSTATUS(st) == 0, "rt_sigtimedwait consumes pending signal and returns i386 siginfo");
+
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	const uint32_t top = (uint32_t)(0x100000000ULL - page);
+	long top_map = SYS(192, top, page, 3, 0x22 | 0x100000, (uint32_t)-1, 0);
+	if (top_map == (long)top) {
+		memset((void*)(uintptr_t)(0x100000000ULL - 15u), 'n', 15);
+		check(SYS(172, 15 /* PR_SET_NAME */, 0xfffffff1u, 0, 0, 0, 0) == 0 &&
+			SYS(172, 16 /* PR_GET_NAME */, guest(pname), 0, 0, 0, 0) == 0 &&
+			memcmp(pname, "nnnnnnnnnnnnnnn\0", 16) == 0,
+			"prctl PR_SET_NAME accepts 15-byte non-NUL name ending at 0xffffffff");
+		check(SYS(172, 15, 0xfffffff8u, 0, 0, 0, 0) == -EFAULT, "prctl PR_SET_NAME rejects unterminated name crossing 4 GiB");
+		SYS(91, top, page, 0, 0, 0, 0);
+	} else {
+		check(0, "mapped top page below 4 GiB for PR_SET_NAME boundary check");
+	}
+	SYS(172, 15, guest(orig), 0, 0, 0, 0);
+	check(SYS(172, 15, 0, 0, 0, 0, 0) == -EFAULT && SYS(172, 16, 0, 0, 0, 0, 0) == -EFAULT &&
+		SYS(172, 16, 0xfffffff8u, 0, 0, 0, 0) == -EFAULT, "prctl PR_SET_NAME and PR_GET_NAME reject NULL and 4 GiB-crossing buffers");
+	check(SYS(104, 0, 0xfffffff8u, 0, 0, 0, 0) == -EFAULT && SYS(104, 0, guest(itv), 0xfffffff8u, 0, 0, 0) == -EFAULT &&
+		SYS(105, 0, 0, 0, 0, 0, 0) == -EFAULT && SYS(105, 0, 0xfffffff8u, 0, 0, 0, 0) == -EFAULT,
+		"setitimer and getitimer reject NULL and 4 GiB-crossing buffers");
+	uint64_t* empty = (uint64_t*)gbuf(8);
+	*empty = 0;
+	check(SYS(177, 0xfffffffcu, guest(winfo), 0, 8, 0, 0) == -EFAULT &&
+		SYS(177, guest(empty), 0xffffff90u, 0, 8, 0, 0) == -EFAULT &&
+		SYS(177, guest(empty), guest(winfo), 0xfffffffcu, 8, 0, 0) == -EFAULT,
+		"rt_sigtimedwait rejects sigset, siginfo and timespec pointers crossing 4 GiB");
+	check(SYS(284, 1 /* P_PID */, 1, 0xffffff90u, 4 /* WEXITED */, 0, 0) == -EFAULT &&
+		SYS(284, 1, 1, guest(winfo), 4, 0xffffffd0u, 0) == -EFAULT,
+		"waitid rejects siginfo and rusage pointers crossing 4 GiB");
 }
 
 int main(void)

@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -250,6 +251,110 @@ static void test_epoll(void)
 	struct i386_sysinfo gsi;
 	fex_sysinfo_host_to_i386(&hsi, &gsi);
 	check((uint64_t)gsi.totalram * gsi.mem_unit == (8ULL << 30) && gsi.procs == 12, "i386_sysinfo scales mem_unit above 4 GiB");
+
+	struct sysinfo hsi_buf = { .totalram = 1ULL << 30, .bufferram = 6ULL << 30, .mem_unit = 1 };
+	fex_sysinfo_host_to_i386(&hsi_buf, &gsi);
+	check((uint64_t)gsi.bufferram * gsi.mem_unit == (6ULL << 30) && (uint64_t)gsi.totalram * gsi.mem_unit == (1ULL << 30),
+		"i386_sysinfo scales mem_unit when secondary bufferram exceeds 4 GiB");
+}
+
+static void test_statfs_and_siginfo(void)
+{
+	struct statfs hsf;
+	memset(&hsf, 0, sizeof(hsf));
+	hsf.f_type = 0xef53;
+	hsf.f_bsize = 4096;
+	hsf.f_blocks = 0x123456789abcULL;
+	hsf.f_bfree = 0x111122223333ULL;
+	hsf.f_bavail = 0x444455556666ULL;
+	hsf.f_files = 0x777788889999ULL;
+	hsf.f_ffree = 0xaaaabbbbccccULL;
+	int32_t fsid[2] = { 0x13572468, -42 };
+	memcpy(&hsf.f_fsid, fsid, sizeof(fsid));
+	hsf.f_namelen = 255;
+	hsf.f_frsize = 4096;
+	hsf.f_flags = 0x1021;
+
+	struct i386_statfs64 gsf;
+	memset(&gsf, 0xaa, sizeof(gsf));
+	fex_statfs_host_to_i386(&hsf, &gsf);
+	check(gsf.f_type == 0xef53u && gsf.f_bsize == 4096u && gsf.f_blocks == 0x123456789abcULL &&
+		gsf.f_bfree == 0x111122223333ULL && gsf.f_bavail == 0x444455556666ULL &&
+		gsf.f_files == 0x777788889999ULL && gsf.f_ffree == 0xaaaabbbbccccULL &&
+		gsf.f_fsid[0] == 0x13572468 && gsf.f_fsid[1] == -42 &&
+		gsf.f_namelen == 255u && gsf.f_frsize == 4096u && gsf.f_flags == 0x1021u &&
+		gsf.f_spare[0] == 0 && gsf.f_spare[3] == 0,
+		"fex_statfs_host_to_i386 packs all 84-byte statfs64 fields and zeroes spare words");
+
+	siginfo_t hi;
+	struct i386_siginfo gi;
+	memset(&hi, 0, sizeof(hi));
+	hi.si_signo = 0;
+	hi.si_pid = 999;
+	memset(&gi, 0xaa, sizeof(gi));
+	fex_siginfo_host_to_i386(&hi, &gi);
+	int all_zero = gi.si_signo == 0 && gi.si_errno == 0 && gi.si_code == 0;
+	for (int i = 0; i < 29; i++)
+		all_zero &= gi.sifields[i] == 0;
+	check(all_zero, "fex_siginfo_host_to_i386 zero-fills 128 bytes when si_signo <= 0 (waitid WNOHANG)");
+
+	memset(&hi, 0, sizeof(hi));
+	hi.si_signo = SIGALRM;
+	hi.si_errno = 3;
+	hi.si_code = SI_TIMER;
+	hi.si_timerid = 17;
+	hi.si_overrun = 4;
+	hi.si_int = 0x12345678;
+	fex_siginfo_host_to_i386(&hi, &gi);
+	check(gi.si_signo == SIGALRM && gi.si_errno == 3 && gi.si_code == SI_TIMER &&
+		gi.sifields[0] == 17 && gi.sifields[1] == 4 && gi.sifields[2] == 0x12345678,
+		"fex_siginfo_host_to_i386 converts SI_TIMER (tid, overrun, sigval)");
+
+	memset(&hi, 0, sizeof(hi));
+	hi.si_signo = SIGUSR1;
+	hi.si_code = SI_QUEUE;
+	hi.si_pid = 4321;
+	hi.si_uid = 1001;
+	hi.si_int = -77;
+	fex_siginfo_host_to_i386(&hi, &gi);
+	check(gi.si_signo == SIGUSR1 && gi.si_code == SI_QUEUE &&
+		gi.sifields[0] == 4321 && gi.sifields[1] == 1001 && gi.sifields[2] == -77,
+		"fex_siginfo_host_to_i386 converts SI_QUEUE (pid, uid, sigval)");
+
+	memset(&hi, 0, sizeof(hi));
+	hi.si_signo = SIGPOLL;
+	hi.si_code = POLL_IN;
+	hi.si_band = 0x41;
+	hi.si_fd = 9;
+	fex_siginfo_host_to_i386(&hi, &gi);
+	check(gi.si_signo == SIGPOLL && gi.si_code == POLL_IN && gi.sifields[0] == 0x41 && gi.sifields[1] == 9,
+		"fex_siginfo_host_to_i386 converts SIGPOLL (band, fd)");
+
+	memset(&hi, 0, sizeof(hi));
+	hi.si_signo = SIGSYS;
+	hi.si_code = 1; // SYS_SECCOMP
+	hi.si_call_addr = (void*)(uintptr_t)0x08049000u;
+	hi.si_syscall = 240;
+	fex_siginfo_host_to_i386(&hi, &gi);
+	check(gi.si_signo == SIGSYS && (uint32_t)gi.sifields[0] == 0x08049000u &&
+		gi.sifields[1] == 240 && (uint32_t)gi.sifields[2] == (0x40000000u | 3u),
+		"fex_siginfo_host_to_i386 converts SIGSYS (call_addr, syscall, AUDIT_ARCH_I386)");
+
+	memset(&hi, 0, sizeof(hi));
+	hi.si_signo = SIGCHLD;
+	hi.si_code = CLD_EXITED;
+	hi.si_pid = 555;
+	hi.si_uid = 502;
+	hi.si_status = 7;
+	hi.si_utime = 13;
+	hi.si_stime = 29;
+	fex_siginfo_host_to_i386(&hi, &gi);
+	int32_t chld_fields[5];
+	memcpy(chld_fields, (const uint8_t*)&gi + 12, sizeof(chld_fields));
+	check(gi.si_signo == SIGCHLD && gi.si_code == CLD_EXITED &&
+		chld_fields[0] == 555 && chld_fields[1] == 502 && chld_fields[2] == 7 &&
+		chld_fields[3] == 13 && chld_fields[4] == 29,
+		"fex_siginfo_host_to_i386 places SIGCHLD pid, uid, status, utime and stime at offsets 12..28");
 }
 
 int main(void)
@@ -260,6 +365,7 @@ int main(void)
 	test_cmsg();
 	test_rusage();
 	test_epoll();
+	test_statfs_and_siginfo();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
