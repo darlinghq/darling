@@ -11,6 +11,8 @@
 #include "fat_slice.h"
 
 #define X86 7u
+#define ARM 12u
+#define PPC 18u
 #define X86_64 0x01000007u
 #define ARM64 0x0100000cu
 
@@ -152,6 +154,33 @@ int main(void)
 		n = build(buf, 1, 0, 0xffffffffu, ok, 1);
 		sel(buf, n, 0x2000, nopref, 0, &s);
 		check(s.offset == 0x1234 && s.size == 0x5678, "output untouched on error");
+	}
+
+	{
+		const uint32_t arm64_fb[2] = { X86_64, X86 };
+		struct arch ppc_i386[] = { { PPC, 0, 0x1000, 0x10 }, { X86, 3, 0x2000, 0x10 }, { X86, 4, 0x3000, 0x10 } };
+		size_t n = build(buf, 1, 0, 3, ppc_i386, 3);
+		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+			s.cputype == X86 && s.offset == 0x2000, "aarch64 fallback chain picks first x86 in [ppc, i386, i386]");
+
+		struct arch i386_x86_64[] = { { X86, 3, 0x1000, 0x10 }, { X86_64, 3, 0x2000, 0x10 }, { X86_64, 8, 0x3000, 0x10 } };
+		n = build(buf, 1, 0, 3, i386_x86_64, 3);
+		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+			s.cputype == X86_64 && s.offset == 0x2000, "aarch64 fallback chain prefers first x86_64 over earlier i386");
+
+		const uint32_t pref_i386[4] = { X86, 0, 0, 0 };
+		check(mldr_fat_select_chain(buf, n, 0x4000, pref_i386, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+			s.cputype == X86 && s.offset == 0x1000, "bprefs overrides fallback chain order");
+
+		struct arch arm32_i386[] = { { ARM, 9, 0x1000, 0x10 }, { X86, 3, 0x2000, 0x10 } };
+		n = build(buf, 1, 0, 2, arm32_i386, 2);
+		check(mldr_fat_select_chain(buf, n, 0x3000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+			s.cputype == X86 && s.offset == 0x2000, "aarch64 fallback chain skips arm32 and selects i386");
+
+		struct arch all_three[] = { { X86, 3, 0x1000, 0x10 }, { X86_64, 3, 0x2000, 0x10 }, { ARM64, 0, 0x3000, 0x10 } };
+		n = build(buf, 1, 0, 3, all_three, 3);
+		check(mldr_fat_select_chain(buf, n, 0x4000, nopref, 0, ARM64, arm64_fb, 2, &s) == MLDR_FAT_OK &&
+			s.cputype == ARM64 && s.offset == 0x3000, "native arm64 beats both fallbacks");
 	}
 
 	return failures ? 1 : 0;
