@@ -37,13 +37,16 @@ endif()
 add_executable(mldr ${mldr_sources})
 
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+	enable_language(ASM)
 	target_sources(mldr PRIVATE
 		fex/fex_elfcalls.c
 		fex/fex_syscall.c
 		fex/fex_syscall32.c
 		fex/fex_abi32.c
 		fex/fex_guest_alloc32.c
+		fex/fex_aapcs64_invoke.S
 		fex/fex_dlsym32.c
+		fex/fex_dlsym32_sigs.c
 		fex/fex_elfcalls32.c
 		fex/fex_space32.c
 		fex/fex_main32.c
@@ -198,12 +201,13 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		ENVIRONMENT FEXCORE_FAKE_SHIM_DIR=${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
 
 	add_executable(mldr_fex_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fex_syscall32.c fex/fex_syscall32.c
-		fex/fex_abi32.c fex/fex_guest_alloc32.c fex/fex_dlsym32.c fex/fex_elfcalls32.c fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_engine.cpp)
+		fex/fex_abi32.c fex/fex_guest_alloc32.c fex/fex_aapcs64_invoke.S fex/fex_dlsym32.c fex/fex_dlsym32_sigs.c
+		fex/fex_elfcalls32.c fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_engine.cpp)
 	target_include_directories(mldr_fex_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_fex_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_fex_syscall32_test PRIVATE -pthread)
 	target_link_options(mldr_fex_syscall32_test PRIVATE -pthread)
-	target_link_libraries(mldr_fex_syscall32_test PRIVATE ${CMAKE_DL_LIBS})
+	target_link_libraries(mldr_fex_syscall32_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_fex_syscall32 COMMAND mldr_fex_syscall32_test)
 
 	add_executable(mldr_fex_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fex_abi32.c fex/fex_abi32.c)

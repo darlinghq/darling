@@ -7,6 +7,7 @@
 #include <dlfcn.h>
 #include <elf.h>
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,29 +20,39 @@
 struct dlsym32_slot {
 	void* target;
 	char* name;
+	const char* sig;
 };
+struct intern_slot { uint64_t hash; uint32_t len, guest_addr; char* host_str; };
 
 static pthread_mutex_t g_dlsym32_mutex = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t* g_dlsym32_stubs;
 static struct dlsym32_slot g_dlsym32_slots[DARLING_FEX_DLSYM_MAX_SLOTS];
 static uint32_t g_dlsym32_count;
+static pthread_mutex_t g_intern_mutex = PTHREAD_MUTEX_INITIALIZER;
+static struct intern_slot* g_intern_list;
+static size_t g_intern_cap, g_intern_count, g_intern_rem;
+static uint8_t* g_intern_cur;
 
 void fex_dlsym32_fork_lock(void)
 {
 	pthread_mutex_lock(&g_dlsym32_mutex);
+	pthread_mutex_lock(&g_intern_mutex);
 }
 
 void fex_dlsym32_fork_reset(void)
 {
+	pthread_mutex_init(&g_intern_mutex, NULL);
 	pthread_mutex_init(&g_dlsym32_mutex, NULL);
 }
 
 void fex_dlsym32_fork_unlock(bool is_child)
 {
-	if (is_child)
+	if (is_child) {
 		fex_dlsym32_fork_reset();
-	else
+	} else {
+		pthread_mutex_unlock(&g_intern_mutex);
 		pthread_mutex_unlock(&g_dlsym32_mutex);
+	}
 }
 
 static void write_i386_stub(uint8_t* dst, uint32_t nr)
@@ -75,6 +86,8 @@ static bool ensure_stub_pool_locked(void)
 	return true;
 }
 
+static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, char* err_out, size_t err_cap);
+
 uint32_t fex_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap)
 {
 	if (err_out && err_cap)
@@ -97,6 +110,21 @@ uint32_t fex_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 		}
 	}
 
+	const char* sig = fex_dlsym32_lookup_sig(sym_name);
+	if (!sig) {
+		const char* label = (sym_name && sym_name[0]) ? sym_name : "(unnamed)";
+		dprintf(2, "[mldr/fex32] i386 dlsym function %s has no ABI signature: refusing\n", label);
+		if (err_out && err_cap)
+			snprintf(err_out, err_cap, "host function %s has no i386 ABI signature", label);
+		return 0;
+	}
+	return wrap_func_with_sig(sym_addr, sym_name, sig, err_out, err_cap);
+}
+
+static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, char* err_out, size_t err_cap)
+{
+	if (!sym_addr || !sig)
+		return 0;
 	const char* label = sym_name ? sym_name : "";
 	pthread_mutex_lock(&g_dlsym32_mutex);
 	if (!ensure_stub_pool_locked()) {
@@ -106,7 +134,8 @@ uint32_t fex_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 		return 0;
 	}
 	for (uint32_t i = 0; i < g_dlsym32_count; i++) {
-		if (g_dlsym32_slots[i].target == sym_addr && strcmp(g_dlsym32_slots[i].name, label) == 0) {
+		if (g_dlsym32_slots[i].target == sym_addr && strcmp(g_dlsym32_slots[i].name, label) == 0 &&
+		    strcmp(g_dlsym32_slots[i].sig, sig) == 0) {
 			const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)i * DLSYM32_STUB_SIZE);
 			pthread_mutex_unlock(&g_dlsym32_mutex);
 			return stub;
@@ -129,9 +158,189 @@ uint32_t fex_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 	const uint32_t slot = g_dlsym32_count++;
 	g_dlsym32_slots[slot].target = sym_addr;
 	g_dlsym32_slots[slot].name = dup;
+	g_dlsym32_slots[slot].sig = sig;
 	const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)slot * DLSYM32_STUB_SIZE);
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 	return stub;
+}
+
+static uint32_t wrap_proc_cb(void* host_sym, const char* sym_name, const char* sig)
+{
+	return wrap_func_with_sig(host_sym, sym_name, sig, NULL, 0);
+}
+
+bool fex_dlsym32_sig_valid(const char* sig)
+{
+	if (!sig || !sig[0] || sig[1] != ':')
+		return false;
+	if (sig[0] == 'P')
+		return sig[2] == 'p' && sig[3] == '\0';
+	if (strchr("vbiuLUpqfdS", sig[0]) == NULL)
+		return false;
+	size_t n = 0;
+	for (const char* p = sig + 2; *p; p++, n++)
+		if (n >= FEX_DLSYM32_MAX_ARGS || strchr("biuLUpqfd", *p) == NULL)
+			return false;
+	return true;
+}
+
+static int copy_guest_cstr(uint32_t addr, char* dst, size_t cap)
+{
+	if (dst && cap)
+		dst[0] = '\0';
+	if (!addr || !cap)
+		return -EFAULT;
+	for (size_t copied = 0; copied < cap;) {
+		const uint64_t pos = (uint64_t)addr + copied;
+		if (pos >= FEX_GUEST32_TOP) { dst[0] = '\0'; return -EFAULT; }
+		size_t chunk = cap - copied;
+		const size_t to_page = 4096u - (size_t)(pos & 4095u);
+		if (chunk > to_page) chunk = to_page;
+		if (chunk > FEX_GUEST32_TOP - pos) chunk = (size_t)(FEX_GUEST32_TOP - pos);
+		if (fex_copy_from_guest(dst + copied, (const void*)(uintptr_t)pos, chunk) != 0) { dst[0] = '\0'; return -EFAULT; }
+		if (memchr(dst + copied, '\0', chunk) != NULL)
+			return 0;
+		copied += chunk;
+	}
+	dst[0] = '\0';
+	return -ENAMETOOLONG;
+}
+
+static int intern_guest_string(const char* s, uint32_t* out_addr)
+{
+	if (!s) { *out_addr = 0; return 0; }
+	const size_t len = strlen(s);
+	if (len >= FEX_GUEST32_TOP - 1u)
+		return -EOVERFLOW;
+	uint64_t h = 14695981039346656037ULL;
+	for (size_t i = 0; i < len; i++)
+		h = (h ^ (uint8_t)s[i]) * 1099511628211ULL;
+
+	pthread_mutex_lock(&g_intern_mutex);
+	for (size_t i = 0; i < g_intern_count; i++) {
+		if (g_intern_list[i].hash == h && g_intern_list[i].len == len &&
+		    memcmp(g_intern_list[i].host_str, s, len + 1u) == 0) {
+			*out_addr = g_intern_list[i].guest_addr;
+			pthread_mutex_unlock(&g_intern_mutex);
+			return 0;
+		}
+	}
+	if (g_intern_count == g_intern_cap) {
+		const size_t ncap = g_intern_cap ? g_intern_cap * 2u : 64u;
+		struct intern_slot* nlist = realloc(g_intern_list, ncap * sizeof(*nlist));
+		if (!nlist) { pthread_mutex_unlock(&g_intern_mutex); return -ENOMEM; }
+		g_intern_list = nlist;
+		g_intern_cap = ncap;
+	}
+	char* hcopy = strdup(s);
+	if (!hcopy) { pthread_mutex_unlock(&g_intern_mutex); return -ENOMEM; }
+	const size_t need = len + 1u;
+	uint32_t addr;
+	if (need <= g_intern_rem && fex_copy_to_guest(g_intern_cur, s, need) == 0) {
+		addr = (uint32_t)(uintptr_t)g_intern_cur;
+		g_intern_cur += need;
+		g_intern_rem -= need;
+	} else {
+		const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+		const size_t map_sz = ((need > 65536u ? need : 65536u) + page - 1u) & ~(page - 1u);
+		void* mapped = fex_guest32_host_mmap(NULL, map_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (mapped == MAP_FAILED || (uintptr_t)mapped + map_sz > FEX_GUEST32_TOP) {
+			free(hcopy);
+			pthread_mutex_unlock(&g_intern_mutex);
+			return -ENOMEM;
+		}
+		addr = (uint32_t)(uintptr_t)mapped;
+		memcpy(mapped, s, need);
+		if (map_sz - need > g_intern_rem) { g_intern_cur = (uint8_t*)mapped + need; g_intern_rem = map_sz - need; }
+	}
+	g_intern_list[g_intern_count++] = (struct intern_slot){ .hash = h, .len = (uint32_t)len, .guest_addr = addr, .host_str = hcopy };
+	pthread_mutex_unlock(&g_intern_mutex);
+	*out_addr = addr;
+	return 0;
+}
+
+static int fail_overflow(const char* sym_name, const char* what, uint64_t raw)
+{
+	dprintf(2, "[mldr/fex32] dlsym32 %s: host %s return 0x%llx overflows i386 ABI\n",
+		sym_name ? sym_name : "?", what, (unsigned long long)raw);
+	return -EOVERFLOW;
+}
+
+int fex_dlsym32_marshal_call(
+	const void* fn, const char* sym_name, const char* sig, struct fex_i386_state* st, fex_dlsym32_wrap_fn_t wrap_proc)
+{
+	if (!fn || !st || !fex_dlsym32_sig_valid(sig))
+		return -EINVAL;
+	st->ret_flags = 0;
+	st->fpu_ret_bits = 0;
+
+	uint64_t gp_regs[8] = { 0 }, fp_regs[8] = { 0 }, stack_args[FEX_DLSYM32_MAX_ARGS];
+	const uint64_t arg_base = (uint64_t)st->esp + 4u;
+	if (sig[0] == 'P') {
+		uint32_t name_addr = 0;
+		if (arg_base + 4u > FEX_GUEST32_TOP || fex_copy_from_guest(&name_addr, (const void*)(uintptr_t)arg_base, 4u) != 0)
+			return -EFAULT;
+		char proc_name[512];
+		const int rc = name_addr ? copy_guest_cstr(name_addr, proc_name, sizeof(proc_name)) : -EINVAL;
+		if (rc == -EFAULT)
+			return -EFAULT;
+		if (rc != 0) { st->eax = 0; return 0; }
+		gp_regs[0] = (uint64_t)(uintptr_t)proc_name;
+		const struct fex_aapcs64_ret ret = fex_aapcs64_invoke(fn, gp_regs, fp_regs, NULL, 0);
+		const char* target_sig = ret.x0 ? fex_dlsym32_lookup_sig(proc_name) : NULL;
+		st->eax = (target_sig && wrap_proc) ? wrap_proc((void*)(uintptr_t)ret.x0, proc_name, target_sig) : 0;
+		return 0;
+	}
+
+	size_t n_words = 0, w_idx = 0, gp_idx = 0, fp_idx = 0, n_stack = 0;
+	for (const char* p = sig + 2; *p; p++)
+		n_words += (*p == 'q' || *p == 'd') ? 2u : 1u;
+	uint32_t words[2u * FEX_DLSYM32_MAX_ARGS];
+	if (n_words > 0 && (arg_base + n_words * 4u > FEX_GUEST32_TOP ||
+	    fex_copy_from_guest(words, (const void*)(uintptr_t)arg_base, n_words * 4u) != 0))
+		return -EFAULT;
+
+	for (const char* p = sig + 2; *p; p++) {
+		if (*p == 'f' || *p == 'd') {
+			const uint64_t lo = words[w_idx++];
+			const uint64_t bits = (*p == 'd') ? (lo | ((uint64_t)words[w_idx++] << 32)) : lo;
+			*(fp_idx < 8u ? &fp_regs[fp_idx++] : &stack_args[n_stack++]) = bits;
+		} else {
+			const uint32_t w = words[w_idx++];
+			uint64_t val = (*p == 'b') ? (w & 0xffU) :
+				((*p == 'i' || *p == 'L') ? (uint64_t)(int64_t)(int32_t)w :
+				((*p == 'q') ? ((uint64_t)w | ((uint64_t)words[w_idx++] << 32)) : (uint64_t)w));
+			*(gp_idx < 8u ? &gp_regs[gp_idx++] : &stack_args[n_stack++]) = val;
+		}
+	}
+
+	const struct fex_aapcs64_ret ret = fex_aapcs64_invoke(fn, gp_regs, fp_regs, stack_args, n_stack);
+	switch (sig[0]) {
+	case 'v': st->eax = 0; return 0;
+	case 'b': st->eax = (uint32_t)(ret.x0 & 0xffU); return 0;
+	case 'i': case 'u': st->eax = (uint32_t)ret.x0; return 0;
+	case 'L':
+		if ((int64_t)ret.x0 < INT32_MIN || (int64_t)ret.x0 > INT32_MAX) return fail_overflow(sym_name, "long", ret.x0);
+		st->eax = (uint32_t)(int32_t)(int64_t)ret.x0; return 0;
+	case 'U':
+		if (ret.x0 > UINT32_MAX) return fail_overflow(sym_name, "ulong", ret.x0);
+		st->eax = (uint32_t)ret.x0; return 0;
+	case 'p':
+		if (ret.x0 >= FEX_GUEST32_TOP) return fail_overflow(sym_name, "pointer", ret.x0);
+		st->eax = (uint32_t)ret.x0; return 0;
+	case 'q':
+		st->eax = (uint32_t)ret.x0; st->edx = (uint32_t)(ret.x0 >> 32); st->ret_flags |= FEX_I386_RET_EDX; return 0;
+	case 'f': {
+		const uint32_t fbits = (uint32_t)ret.d0_bits;
+		float fv; memcpy(&fv, &fbits, sizeof(fv));
+		const double dv = (double)fv; memcpy(&st->fpu_ret_bits, &dv, sizeof(dv));
+		st->ret_flags |= FEX_I386_RET_X87_F64; st->eax = 0; return 0;
+	}
+	case 'd':
+		st->fpu_ret_bits = ret.d0_bits; st->ret_flags |= FEX_I386_RET_X87_F64; st->eax = 0; return 0;
+	case 'S': return intern_guest_string((const char*)(uintptr_t)ret.x0, &st->eax);
+	default: return -EINVAL;
+	}
 }
 
 long fex_dlsym32_dispatch(uint32_t slot, struct fex_i386_state* state)
@@ -139,10 +348,21 @@ long fex_dlsym32_dispatch(uint32_t slot, struct fex_i386_state* state)
 	if (!state)
 		return -EINVAL;
 	pthread_mutex_lock(&g_dlsym32_mutex);
-	const char* name = slot < g_dlsym32_count ? g_dlsym32_slots[slot].name : NULL;
+	if (slot >= g_dlsym32_count) {
+		pthread_mutex_unlock(&g_dlsym32_mutex);
+		dprintf(2, "[mldr/fex32] i386 dlsym dispatch on unallocated slot %u\n", slot);
+		state->eax = (uint32_t)-ENOSYS;
+		return -ENOSYS;
+	}
+	const struct dlsym32_slot entry = g_dlsym32_slots[slot];
 	pthread_mutex_unlock(&g_dlsym32_mutex);
-	dprintf(2, "[mldr/fex32] i386 dlsym dispatch for %s (slot %u) is not wired yet\n",
-		name ? name : "unallocated slot", slot);
-	state->eax = (uint32_t)-ENOSYS;
-	return -ENOSYS;
+
+	const int rc = fex_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
+	if (rc == -EOVERFLOW || rc == -ENOMEM) {
+		if (rc == -ENOMEM)
+			dprintf(2, "[mldr/fex32] dlsym32 %s: out of <4 GiB string memory\n", entry.name ? entry.name : "?");
+		abort();
+	}
+	if (rc < 0) { state->eax = (uint32_t)rc; return rc; }
+	return (long)(uint32_t)state->eax;
 }

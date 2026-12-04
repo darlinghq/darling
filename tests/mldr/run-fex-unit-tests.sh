@@ -148,13 +148,13 @@ mkdir -p "$out/syscall32_obj"
 syscall32_objs=()
 syscall32_ok=$fexcore_paths_ok
 for src in "$root/tests/mldr/fex_syscall32.c" "$fex_dir/fex_syscall32.c" "$fex_dir/fex_abi32.c" \
-	"$fex_dir/fex_dlsym32.c" "$fex_dir/fex_elfcalls32.c"; do
+	"$fex_dir/fex_aapcs64_invoke.S" "$fex_dir/fex_dlsym32.c" "$fex_dir/fex_dlsym32_sigs.c" "$fex_dir/fex_elfcalls32.c"; do
 	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }
 	syscall32_objs+=("$obj")
 done
 if [ $syscall32_ok = 1 ]; then
-	run_test mldr_fex_syscall32_test "$cxx" -pthread "${syscall32_objs[@]}" "${fexcore_paths_objs[@]:1}" -ldl
+	run_test mldr_fex_syscall32_test "$cxx" -pthread "${syscall32_objs[@]}" "${fexcore_paths_objs[@]:1}" -ldl -lm
 else
 	echo "FAIL mldr_fex_syscall32_test (build)"
 	failed+=(mldr_fex_syscall32_test)
