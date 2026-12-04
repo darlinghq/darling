@@ -37,6 +37,7 @@
 #include <dispatch/dispatch.h>
 #include <unistd.h>
 #include "HIToolboxInternal.h"
+#include "MenusInternal.h"
 
 static void sendApplicationEvent(UInt32 kind, pid_t front)
 {
@@ -56,6 +57,11 @@ static void sendApplicationEvent(UInt32 kind, pid_t front)
 		SetEventParameter(event, kEventParamProcessID, typeProcessSerialNumber, sizeof(psn), &psn);
 	}
 	SendEventToEventTarget(event, _HIApplicationEventTarget());
+	// A program that takes its events from the classic Event Manager gets them as suspend and resume events
+#ifndef __LP64__
+	if (_HIClassicEventsEnabled() && (kind == kEventAppActivated || kind == kEventAppDeactivated))
+		PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+#endif
 	ReleaseEvent(event);
 }
 
@@ -66,7 +72,10 @@ static void frontProcessChanged(pid_t previous, pid_t current, void* info)
 	if (current > 0)
 		sendApplicationEvent(kEventAppFrontSwitched, current);
 	if (current == self)
+	{
+		_HIMenuBarActivated();
 		sendApplicationEvent(kEventAppActivated, 0);
+	}
 	else if (previous == self)
 		sendApplicationEvent(kEventAppDeactivated, 0);
 }

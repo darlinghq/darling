@@ -26,8 +26,12 @@
 #import <UIKit/UIColor.h>
 #import <UIKit/UIFont.h>
 #import <UIKit/UIView.h>
+#import <UIKit/UIControl.h>
+#import <UIKit/UIButton.h>
 #import <UIKit/UIViewController.h>
+#import <UIKit/UIAlertController.h>
 #import <UIKit/UIWindow.h>
+#import <UIKit/UIWindowScene.h>
 #import <UIKit/UILabel.h>
 #import <UIKit/UICollectionViewCompositionalLayout.h>
 #import <UIKit/UIGeometry.h>
@@ -35,5 +39,7 @@
 #import <UIKit/UIImage.h>
 #import <UIKit/UIGraphicsImageContext.h>
 #import <UIKit/UISceneConfiguration.h>
+#import <UIKit/UIKeyboardNotifications.h>
+#import <UIKit/UIDevice.h>
 
 #endif /* UIKIT_UIKIT_H */

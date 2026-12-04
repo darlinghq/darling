@@ -30,7 +30,20 @@ DARLING_BUILD_COMPONENTS ?= stock,jsc,cli_extra,cli_dev_gui_stubs
 # cannot silently change which of the two it was.
 DARLING_BUILD_TYPE ?= RelWithDebInfo
 
-CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)" "-DCMAKE_BUILD_TYPE=$(DARLING_BUILD_TYPE)"
+# CMake's Release is -O3, and the Darling tree does not survive it: libnetwork
+# aliases file-scope statics to exported names with inline asm .set directives
+# that reference them by assembly symbol name, and at -O3 clang renames them, so
+# the link fails on an undefined _default_message_context and friends. Only
+# WebKit wants Release here, for the debug info rather than the optimiser, so
+# pin this tree to the -O2 that RelWithDebInfo already uses and leave the build
+# type alone: WebKit's per-slice external projects are configured fresh and
+# inherit only CMAKE_BUILD_TYPE, never these flags, so they still get -O3 and
+# no -g.
+ifeq ($(DARLING_BUILD_TYPE),Release)
+CMAKE_RELEASE_FLAGS = $(foreach lang,C CXX OBJC OBJCXX,"-DCMAKE_$(lang)_FLAGS_RELEASE=-O2 -DNDEBUG")
+endif
+
+CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)" "-DCMAKE_BUILD_TYPE=$(DARLING_BUILD_TYPE)" $(CMAKE_RELEASE_FLAGS)
 
 # Derived from the list rather than written out: the two were allowed to drift
 # apart, and the twentieth index against nineteen components expanded to an

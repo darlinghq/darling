@@ -95,7 +95,11 @@ protected:
 	std::unique_ptr<AURingBuffer> m_recordRingBuffer;
 	std::vector<unsigned char> m_recordScratch;
 
-	// Conversion storage for planar client formats. Playback callbacks run serially.
+	// The device takes only the interleaved float32 format (the PipeWire HAL) and the client format is another one: the
+	// samples are converted from the client format in doPlayback(). Set in Start().
+	bool m_convertPlayback = false;
+
+	// Conversion storage for planar and converted client formats. Playback callbacks run serially.
 	std::vector<unsigned char> m_playbackSamples;
 	std::vector<unsigned char> m_playbackBufferList;
 };

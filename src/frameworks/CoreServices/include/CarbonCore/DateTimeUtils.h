@@ -46,6 +46,25 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, LongDateTime* out
 // Seconds since 1.1.1904
 void GetDateTime(unsigned long* secs);
 
+#ifndef __LP64__
+// A date and time broken into fields; dayOfWeek is 1 for Sunday to 7 for Saturday.
+struct DateTimeRec {
+	short year;
+	short month;
+	short day;
+	short hour;
+	short minute;
+	short second;
+	short dayOfWeek;
+};
+typedef struct DateTimeRec DateTimeRec;
+
+OSErr ReadDateTime(unsigned long* time);
+void GetTime(DateTimeRec* d);
+void DateToSeconds(const DateTimeRec* d, unsigned long* secs);
+void SecondsToDate(unsigned long secs, DateTimeRec* d);
+#endif
+
 #ifdef __cplusplus
 }
 

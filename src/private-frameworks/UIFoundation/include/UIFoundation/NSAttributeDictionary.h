@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
-@interface NSAttributeDictionary : NSObject
+// These methods are not public API; their semantics were established by black-box observation of the system class,
+// see NSAttributeDictionary.m.
+// The storage is declared here, not in the @implementation: the i386 slice uses the fragile ABI.
+@interface NSAttributeDictionary : NSDictionary {
+@private
+    NSDictionary *_attributes;
+}
+
++ (id)emptyAttributeDictionary;
++ (id)newWithDictionary:(NSDictionary *)dictionary;
+- (id)newWithKey:(id)key object:(id)object;
 
 @end

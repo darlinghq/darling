@@ -761,15 +761,18 @@ static void test_errors(void)
                          (SampleDescriptionHandle)desc, 100, 0, &at) == noErr);
     CHECK(at == 100 && GetMediaSampleCount(media) == 200);
 
-    /* Edits: only the next media samples, at the end, at normal rate. */
+    /* Invalid arguments have their own fixture. Partial media insertion
+     * and partial saves are exercised independently below. */
     CHECK(InsertMediaIntoTrack(track, 0, 0, 100, 0x10000) == paramErr);
     CHECK(EndMediaEdits(media) == noErr);
     CHECK(EndMediaEdits(media) == paramErr);
     CHECK(InsertMediaIntoTrack(track, 0, 0, 100, 0x20000) == unimpErr);
-    CHECK(InsertMediaIntoTrack(track, 0, 5, 100, 0x10000) == unimpErr);
-    CHECK(InsertMediaIntoTrack(track, 10, 0, 100, 0x10000) == unimpErr);
-    CHECK(InsertMediaIntoTrack(track, 0, 0, 201, 0x10000) == paramErr);
-    CHECK(InsertMediaIntoTrack(track, 0, 0, 0, 0x10000) == paramErr);
+    CHECK(InsertMediaIntoTrack(track, -2, 0, 100, 0x10000) == invalidTime);
+    CHECK(InsertMediaIntoTrack(track, 0, 0, 201, 0x10000) == invalidDuration);
+    CHECK(InsertMediaIntoTrack(track, 0, 0, 0, 0x10000) == invalidDuration);
+    CHECK(InsertMediaIntoTrack(track, 0, -1, 10, 0x10000) == invalidTime);
+    CHECK(InsertMediaIntoTrack(track, 0, 200, 10, 0x10000) == noErr);   /* past the end: nothing placed */
+    CHECK(GetTrackDuration(track) == 0);
     CHECK(InsertMediaIntoTrack(track, 0, 0, 100, 0x10000) == noErr);
     CHECK(GetMovieDuration(movie) == 7);        /* 100 * 600 / 8000 */
 
@@ -778,7 +781,6 @@ static void test_errors(void)
     CHECK(AddMovieResource(movie, ref, &id, NULL) == unimpErr);
     CHECK(AddMovieResource(movie, ref, NULL, NULL) == paramErr);
     id = movieInDataForkResID;
-    CHECK(AddMovieResource(movie, ref, &id, NULL) == unimpErr); /* 100/200 */
     CHECK(file_size("errors.mov") == 0);
     CHECK(UpdateMovieResource(movie, ref, movieInDataForkResID, NULL)
           == paramErr);                          /* never added */
@@ -801,6 +803,301 @@ static void test_errors(void)
 
     if (failures == before)
         ++errors_ok;
+}
+
+
+
+/* A structurally valid PCM MOV without edts/elst must describe its whole
+ * media. This is a regression for Darling's supported subset, not an
+ * observation of Apple's runtime error policy. */
+
+static uint32_t qt15_read32(const unsigned char *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void qt15_write32(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);
+    p[3] = (unsigned char)v;
+}
+
+/* Return 1 for a unique child, 0 for absence, -1 for malformed input.
+ * The fixture uses ordinary 32-bit atom sizes emitted by our writer. */
+static int qt15_child(unsigned char *p, size_t n, const char type[4],
+                      unsigned char **child, size_t *length)
+{
+    int found = 0;
+    while (n) {
+        if (n < 8)
+            return -1;
+        uint32_t size = qt15_read32(p);
+        if (size < 8 || size > n)
+            return -1;
+        if (!memcmp(p + 4, type, 4)) {
+            if (found)
+                return -1;
+            *child = p + 8;
+            *length = size - 8;
+            found = 1;
+        }
+        p += size;
+        n -= size;
+    }
+    return found;
+}
+
+#define QT15_REQUIRE(expr) do { \
+    int qt15_ok = !!(expr); \
+    CHECK(qt15_ok); \
+    if (!qt15_ok) { \
+        printf("NO_ELST fixture failed: %s\n", #expr); \
+        goto done; \
+    } \
+} while (0)
+
+static int qt15_make_whole_media(const char *name)
+{
+    FSSpec spec;
+    Movie movie = NULL;
+    Handle h = NULL;
+    SoundDescriptionHandle d = NULL;
+    short ref = -1, id = movieInDataForkResID;
+    int success = 0;
+
+    remove_file(name);
+    QT15_REQUIRE(spec_for(name, &spec) == noErr);
+    QT15_REQUIRE(CreateMovieFile(&spec, 0, 0,
+        createMovieFileDontCreateResFile, &ref, &movie) == noErr);
+    QT15_REQUIRE(movie != NULL);
+
+    SetMovieTimeScale(movie, 8000);
+    QT15_REQUIRE(GetMoviesError() == noErr);
+
+    Track t = NewMovieTrack(movie, 0, 0, 0x100);
+    QT15_REQUIRE(t != NULL);
+    Media m = NewTrackMedia(t, SoundMediaType, 8000, NULL, 0);
+    QT15_REQUIRE(m != NULL);
+
+    h = NewHandle(400);
+    d = new_description(TWOS, 1, 8000);
+    QT15_REQUIRE(h != NULL && d != NULL);
+    memset(*h, 0x55, 400);
+
+    QT15_REQUIRE(BeginMediaEdits(m) == noErr);
+    QT15_REQUIRE(AddMediaSample(m, h, 0, 400, 1,
+        (SampleDescriptionHandle)d, 200, 0, NULL) == noErr);
+    QT15_REQUIRE(EndMediaEdits(m) == noErr);
+    QT15_REQUIRE(InsertMediaIntoTrack(t, 0, 0, 200, 0x10000) == noErr);
+    QT15_REQUIRE(GetTrackDuration(t) == 200);
+    QT15_REQUIRE(AddMovieResource(movie, ref, &id, NULL) == noErr);
+
+    {
+        OSErr close_error = CloseMovieFile(ref);
+        ref = -1;
+        QT15_REQUIRE(close_error == noErr);
+    }
+    success = 1;
+
+done:
+    if (h) DisposeHandle(h);
+    if (d) DisposeHandle((Handle)d);
+    if (movie) DisposeMovie(movie);
+    if (ref > 0) CloseMovieFile(ref);
+    return success;
+}
+
+#undef QT15_REQUIRE
+
+static void test_no_elst_duration(void)
+{
+    const char *fixture = "qt15-whole-media.mov";
+    unsigned char *image = NULL;
+    unsigned char *moov = NULL, *trak = NULL, *tkhd = NULL, *edts = NULL;
+    size_t bytes = 0, nm = 0, nt = 0, nh = 0, ne = 0;
+    const uint32_t durations[] = {200, 199, 0, 201};
+
+    if (!qt15_make_whole_media(fixture))
+        goto done;
+
+    image = read_file(fixture, &bytes);
+    CHECK(image != NULL);
+    if (!image)
+        goto done;
+
+    int shape_ok =
+        qt15_child(image, bytes, "moov", &moov, &nm) == 1 &&
+        qt15_child(moov, nm, "trak", &trak, &nt) == 1 &&
+        qt15_child(trak, nt, "tkhd", &tkhd, &nh) == 1 &&
+        qt15_child(trak, nt, "edts", &edts, &ne) == 0 &&
+        nh >= 24 && tkhd[0] == 0 && qt15_read32(tkhd + 20) == 200;
+
+    CHECK(shape_ok);
+    if (!shape_ok)
+        goto done;
+
+    for (unsigned i = 0; i < 4; ++i) {
+        char name[48];
+        snprintf(name, sizeof(name), "qt15-no-elst-%u.mov", i);
+        remove_file(name);
+
+        /* Alter only tkhd.duration; PCM and all other atoms stay intact. */
+        qt15_write32(tkhd + 20, durations[i]);
+
+        char qt15_fixture_path[1100];
+        path_for(qt15_fixture_path, sizeof(qt15_fixture_path), name);
+        FILE *f = fopen(qt15_fixture_path, "wb");
+        CHECK(f != NULL);
+        if (!f)
+            continue;
+
+        int written = fwrite(image, 1, bytes, f) == bytes;
+        int closed = fclose(f) == 0;
+        CHECK(written && closed);
+        if (!written || !closed) {
+            remove_file(name);
+            continue;
+        }
+
+        Movie back = NULL;
+        short ref = -1;
+        OSErr open_error = open_movie(name, &back, &ref);
+        if (open_error != noErr || !back)
+            printf("QT15_REOPEN_FAILURE name=%s error=%d movie=%d ref=%d\n",
+                   name, (int)open_error, back != NULL, (int)ref);
+
+        CHECK(open_error == noErr && back != NULL);
+
+        if (open_error == noErr && back) {
+            Track t = GetMovieIndTrack(back, 1);
+            CHECK(t != NULL);
+
+            if (t) {
+                TimeValue duration = GetTrackDuration(t);
+                OSErr duration_error = GetMoviesError();
+
+                TimeValue mapped = TrackTimeToMediaTime(0, t);
+                OSErr mapping_error = GetMoviesError();
+
+                if (i == 0) {
+                    CHECK(duration == 200 && duration_error == noErr);
+                    CHECK(mapped == 0 && mapping_error == noErr);
+                    CHECK(TrackTimeToMediaTime(199, t) == 199);
+                } else {
+                    CHECK(duration == 0 && duration_error == badEditList);
+                    CHECK(mapped == -1 && mapping_error == badEditList);
+                }
+
+                printf("QT15_NO_ELST tkhd=%u duration=%ld error=%d "
+                       "mapping=%ld mapping_error=%d\n",
+                       durations[i], (long)duration, (int)duration_error,
+                       (long)mapped, (int)mapping_error);
+            }
+        }
+
+        if (back) DisposeMovie(back);
+        if (ref > 0) CloseMovieFile(ref);
+        remove_file(name);
+    }
+
+done:
+    free(image);
+    remove_file(fixture);
+}
+
+/* Each successful partial-write phase gets a fresh file and movie. These
+ * exercise the added edit-list subset, not an Apple boundary-policy oracle. */
+static void test_partial_writer(unsigned phase)
+{
+    char name[48];
+    FSSpec spec;
+    Movie movie = NULL;
+    short ref = -1, id = movieInDataForkResID;
+    snprintf(name, sizeof(name), "partial-%u.mov", phase);
+    remove_file(name);
+    CHECK(spec_for(name, &spec) == noErr);
+    CHECK(CreateMovieFile(&spec, 0, 0, createMovieFileDontCreateResFile,
+                          &ref, &movie) == noErr);
+    if (!movie) return;
+    SetMovieTimeScale(movie, 8000);
+    Track track = NewMovieTrack(movie, 0, 0, 0x100);
+    Media media = NewTrackMedia(track, SoundMediaType, 8000, NULL, 0);
+    Handle h = NewHandle(400);
+    SoundDescriptionHandle d = new_description(TWOS, 1, 8000);
+    CHECK(track && media && h && d);
+    if (!media || !h || !d) goto done;
+    memset(*h, 0x55, 400);
+    CHECK(BeginMediaEdits(media) == noErr);
+    CHECK(AddMediaSample(media, h, 0, 400, 1, (SampleDescriptionHandle)d,
+                         200, 0, NULL) == noErr);
+    CHECK(EndMediaEdits(media) == noErr);
+    /* Empty time at or after the end of a track (an unused track has none)
+     * is implicit: nothing is inserted. */
+    CHECK(InsertEmptyTrackSegment(track, 0, 1) == noErr);
+    CHECK(GetTrackDuration(track) == 0 && GetMovieDuration(movie) == 0);
+    CHECK(GetMediaSampleCount(media) == 200);
+    CHECK(InsertMediaIntoTrack(track, 0, 5, 100, 0x10000) == noErr);
+    CHECK(GetTrackDuration(track) == 100 && GetMovieDuration(movie) == 100);
+    CHECK(TrackTimeToMediaTime(0, track) == 5);
+    CHECK(TrackTimeToMediaTime(99, track) == 104);
+    CHECK(InsertEmptyTrackSegment(track, 100, 1) == noErr);
+    CHECK(InsertEmptyTrackSegment(track, 101, 1) == noErr);
+    CHECK(InsertEmptyTrackSegment(track, -1, 1) == invalidTime);
+    CHECK(InsertEmptyTrackSegment(track, 50, 0) == invalidDuration);
+    CHECK(GetMoviesError() == invalidDuration);
+    CHECK(GetTrackDuration(track) == 100 && GetMovieDuration(movie) == 100);
+    CHECK(TrackTimeToMediaTime(99, track) == 104);
+    CHECK(GetMediaSampleCount(media) == 200);
+    /* PCM data is unchanged by both the edit and the rejected calls. */
+    Handle copy = NewHandle(0);
+    SInt32 bytes = -1, got = -1, index = -1;
+    TimeValue at = -1, duration = -1;
+    SInt16 flags = -1;
+    CHECK(GetMediaSample(media, copy, 0, &bytes, 0, &at, &duration, NULL,
+                         &index, 200, &got, &flags) == noErr);
+    CHECK(bytes == 400 && got == 200 && memcmp(*copy, *h, 400) == 0);
+    DisposeHandle(copy);
+    if (phase == 0) {
+        CHECK(file_size(name) == 0); /* insertion fixture never saves */
+        goto done;
+    }
+    CHECK(AddMovieResource(movie, ref, &id, NULL) == noErr);
+    CHECK(file_size(name) > 400);
+    if (phase == 2) {
+        CHECK(InsertMediaIntoTrack(track, 50, 150, 10, 0x10000) == noErr);
+        CHECK(UpdateMovieResource(movie, ref, id, NULL) == noErr);
+        CHECK(GetMovieDuration(movie) == 110);
+    }
+    if (phase == 3) {
+        size_t before = 0, after = 0;
+        unsigned char *a = read_file(name, &before);
+        CHECK(NewMovieTrack(movie, 0, 0, 0x100) != NULL);
+        CHECK(UpdateMovieResource(movie, ref, id, NULL) != noErr);
+        unsigned char *b = read_file(name, &after);
+        CHECK(a && b && before == after && memcmp(a, b, before) == 0);
+        free(a); free(b);
+    }
+    CHECK(CloseMovieFile(ref) == noErr); ref = -1;
+    Movie back = NULL;
+    short rref = -1;
+    CHECK(open_movie(name, &back, &rref) == noErr);
+    if (back) {
+        Track t = GetMovieIndTrack(back, 1);
+        CHECK(GetTrackDuration(t) == (phase == 2 ? 110 : 100));
+        CHECK(TrackTimeToMediaTime(0, t) == 5);
+        CHECK(TrackTimeToMediaTime(99, t) == (phase == 2 ? 94 : 104));
+        CHECK(GetMediaSampleCount(GetTrackMedia(t)) == 200);
+        DisposeMovie(back);
+    }
+    if (rref > 0) CloseMovieFile(rref);
+done:
+    if (h) DisposeHandle(h);
+    if (d) DisposeHandle((Handle)d);
+    DisposeMovie(movie);
+    if (ref > 0) CloseMovieFile(ref);
 }
 
 int main(int argc, char **argv)
@@ -827,6 +1124,9 @@ int main(int argc, char **argv)
         test_format(i);
     test_empty();
     test_errors();
+    for (unsigned phase = 0; phase < 4; ++phase)
+        test_partial_writer(phase);
+    test_no_elst_duration();
 
     ExitMovies();
 

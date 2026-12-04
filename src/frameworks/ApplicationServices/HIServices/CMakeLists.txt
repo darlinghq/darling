@@ -23,6 +23,8 @@ add_framework(HIServices
         src/Processes.cpp
         src/UniversalAccess.c
         src/AXTextMarker.c
+        src/Icons.c
+        src/IconRefs.c
 
     DEPENDENCIES
 	    CoreFoundation
@@ -30,4 +32,7 @@ add_framework(HIServices
         cxx
         LaunchServices
         CoreGraphics
+        CarbonCore
+        QD
+        ImageIO
 )

@@ -43,6 +43,7 @@ extern "C" {
 	X(bus_add_match, void, (DBusConnection*, const char*, DBusError*)) \
 	X(bus_request_name, int, (DBusConnection*, const char*, unsigned int, DBusError*)) \
 	X(bus_release_name, int, (DBusConnection*, const char*, DBusError*)) \
+	X(connection_set_exit_on_disconnect, void, (DBusConnection*, dbus_bool_t)) \
 	X(connection_close, void, (DBusConnection*)) \
 	X(connection_unref, void, (DBusConnection*)) \
 	X(connection_get_is_connected, dbus_bool_t, (DBusConnection*)) \

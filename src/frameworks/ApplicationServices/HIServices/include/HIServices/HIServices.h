@@ -26,6 +26,7 @@
 #include "HIShape.h"
 #include "Accessibility.h"
 #include "UniversalAccess.h"
+#include "Icons.h"
 
 #ifdef __cplusplus
 extern "C" {

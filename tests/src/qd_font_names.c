@@ -27,22 +27,29 @@ int main(void)
 {
 	Str255 name;
 	short id = -1;
-	GetFNum("\pHelvetica", &id);
-	CHECK(id != 0);
-	GetFontName(id, name);
-	CHECK(is(name, "Helvetica"));
-	GetFNum("\pMonaco", &id);
-	GetFontName(id, name);
-	CHECK(is(name, "Monaco"));
-	GetFNum("\pGeneva", &id);
-	GetFontName(id, name);
-	CHECK(is(name, "Geneva"));
-	// the system font family is number 0, Chicago
+	// every family of the Font Manager has a name that GetFNum turns back into its number (the font families depend
+	// on the system, see qd_font_families for the iterator)
+	Str255 iterated, inverse;
+	SInt16 family;
+	FMFontFamilyIterator it;
+	int count = 0;
+	CHECK(FMCreateFontFamilyIterator(NULL, NULL, 0, &it) == noErr);
+	while (FMGetNextFontFamily(&it, &family) == noErr && count < 20) {
+		FMGetFontFamilyName(family, iterated);
+		GetFNum(iterated, &id);
+		CHECK(id == family);
+		GetFontName(id, inverse);
+		CHECK(is(inverse, "") == 0 && inverse[0] == iterated[0] && memcmp(inverse + 1, iterated + 1, iterated[0]) == 0);
+		count++;
+	}
+	FMDisposeFontFamilyIterator(&it);
+	CHECK(count > 0);
+	// the system font family is number 0
 	GetFontName(0, name);
-	CHECK(is(name, "Chicago"));
+	CHECK(name[0] > 0);
 	// a family that does not exist has no name; the buffer is not left as it was
 	memset(name, 0x55, sizeof(name));
-	GetFontName(9999, name);
+	GetFontName(32767, name);
 	CHECK(name[0] == 0);
 	GetFontName(21, NULL);
 	printf(g_failures ? "FAIL qd_font_names\n" : "PASS qd_font_names\n");

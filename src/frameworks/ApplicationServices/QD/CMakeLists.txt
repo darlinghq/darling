@@ -22,11 +22,23 @@ add_framework(QD
     	src/QD.c
     	src/QDRects.c
     	src/QDRegions.c
+    	src/QDLines.c
     	src/QDPorts.c
+    	src/QDPortState.c
+    	src/QDRgnDef.c
+    	src/QDPolygons.c
+    	src/QDDevices.c
+    	src/QDColor.c
+    	src/QDCursor.c
+    	src/QDProcs.c
     	src/QDPictures.c
+    	src/QDShapes.c
     	src/QDDrawing.c
     	src/QDBridge.c
     	src/QDText.c
+    	src/QDFonts.c
+    	src/QDUtils.c
+    	src/QDPixPat.c
 
     DEPENDENCIES
 	CarbonCore

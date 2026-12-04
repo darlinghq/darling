@@ -91,6 +91,38 @@ FUNCTION(add_darling_library name)
 	endif ((NOT NO_DSYM) AND (NOT ${name}_NO_DSYM))
 ENDFUNCTION(add_darling_library)
 
+# _darling_fat_header_dependencies(<target>): makes the objects of a fat target depend on the headers that sit next to their sources.
+#
+# A compile with several -arch options makes the compiler write the header dependencies of every slice into the same depfile, and the
+# slice that is compiled last keeps its list. A source that includes a header for some slices only (a 32-bit-only file includes its
+# private headers under #ifndef __LP64__) then loses it from the depfile when the 64-bit slice is last, and ninja does not rebuild the
+# object when that header changes (QD objects stayed stale after a change of QDPortPrivate.h and mixed two struct layouts). The headers
+# found in the directory of each source are therefore listed as dependencies of its object file as well. The list is made when cmake
+# runs, so a header that is added later is tracked from the next configure.
+function(_darling_fat_header_dependencies target)
+	get_target_property(sources ${target} SOURCES)
+	get_target_property(source_dir ${target} SOURCE_DIR)
+	if (NOT sources OR NOT source_dir)
+		return()
+	endif ()
+	foreach (source IN LISTS sources)
+		if (source MATCHES "^\\$<" OR NOT source MATCHES "\\.(c|cc|cpp|cxx|m|mm)$")
+			continue()
+		endif ()
+		get_filename_component(abs_source "${source}" ABSOLUTE BASE_DIR "${source_dir}")
+		get_filename_component(dir "${abs_source}" DIRECTORY)
+		get_property(headers GLOBAL PROPERTY _DARLING_FAT_HEADERS_${dir} SET)
+		if (NOT headers)
+			file(GLOB dir_headers LIST_DIRECTORIES false "${dir}/*.h" "${dir}/*.hpp" "${dir}/*.inc")
+			set_property(GLOBAL PROPERTY _DARLING_FAT_HEADERS_${dir} "${dir_headers}")
+		endif ()
+		get_property(headers GLOBAL PROPERTY _DARLING_FAT_HEADERS_${dir})
+		if (headers)
+			set_property(SOURCE "${abs_source}" TARGET_DIRECTORY ${target} APPEND PROPERTY OBJECT_DEPENDS ${headers})
+		endif ()
+	endforeach ()
+endfunction()
+
 # make_fat(<target>...): builds the targets for every enabled slice.
 FUNCTION(make_fat)
 	darling_arch_flags(fat_arch_flags ${DARLING_ARCHS})
@@ -100,6 +132,7 @@ FUNCTION(make_fat)
 		LINK_FLAGS " ${fat_arch_flags}")
 	foreach(tgt ${ARGV})
 		add_dependencies(${tgt} lipo)
+		_darling_fat_header_dependencies(${tgt})
 	endforeach(tgt)
 ENDFUNCTION(make_fat)
 

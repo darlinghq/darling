@@ -16,7 +16,8 @@ static struct {
 	Boolean failed;
 } g_rec;
 
-static void rec_bytes(const void *data, size_t n)
+// The standard procedure of the picture output: the bytes become part of the picture being defined.
+static void rec_append(const void *data, size_t n)
 {
 	if (!g_rec.port || g_rec.failed || !n) return;
 	Size old = GetHandleSize(g_rec.pic);
@@ -25,12 +26,33 @@ static void rec_bytes(const void *data, size_t n)
 	memcpy(*g_rec.pic + old, data, n);
 }
 
+void StdPutPic(const void *dataPtr, short byteCount)
+{
+	if (dataPtr && byteCount > 0) rec_append(dataPtr, (size_t) byteCount);
+}
+
+// What is recorded goes through the picture procedure of the port that the picture was opened in, in pieces of up to 32767 bytes.
+static void rec_bytes(const void *data, size_t n)
+{
+	if (!g_rec.port || g_rec.failed || !n) return;
+	CQDProcsPtr procs = QDPortIsLive(PORT_FROM(g_rec.port)) ? (CQDProcsPtr) PORT_FROM(g_rec.port)->grafProcs : NULL;
+	if (!procs || !procs->putPicProc) { rec_append(data, n); return; }
+	while (n) {
+		short count = n > 32767 ? 32767 : (short) n;
+		procs->putPicProc(data, count);
+		data = (const char *) data + count;
+		n -= (size_t) count;
+	}
+}
+
 static void rec_u16(unsigned v) { uint8_t b[2] = {(uint8_t) (v >> 8), (uint8_t) v}; rec_bytes(b, 2); }
 static void rec_u32(uint32_t v) { rec_u16(v >> 16); rec_u16(v & 0xFFFF); }
 static void rec_rect(const Rect *r) { rec_u16((uint16_t) r->top); rec_u16((uint16_t) r->left); rec_u16((uint16_t) r->bottom); rec_u16((uint16_t) r->right); }
 static void rec_align(void) { if (g_rec.port && !g_rec.failed && (GetHandleSize(g_rec.pic) & 1)) { uint8_t z = 0; rec_bytes(&z, 1); } }
 
 static Boolean recording(struct QDPort *p) { return g_rec.port && p && (CGrafPtr) p == g_rec.port; }
+
+Boolean IsPortPictureBeingDefined(CGrafPtr port) { return QDPortIsLive(PORT_FROM(port)) && recording(PORT_FROM(port)); }
 
 void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c)
 {
@@ -43,6 +65,28 @@ void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern 
 	if (!recording(p) || !r) return;
 	if (op == 0x34 && pat) { rec_u16(0x000A); rec_bytes(pat->pat, 8); }   // FillPat, then fillRect
 	rec_u16(op); rec_rect(r);
+}
+
+// Ovals (0x50-0x54), round rectangles (0x40-0x44, after OvSize 0x0B) and arcs (0x60-0x64, with the two angles after the rectangle):
+// the frame, paint, erase, invert and fill opcodes, with FillPat 0x0A before a fill.
+void QDRecordShape(struct QDPort *p, int kind, int verb, const Rect *r, short a, short b, const QDPattern *pat)
+{
+	if (!recording(p) || !r) return;
+	if (verb == 4 && pat) { rec_u16(0x000A); rec_bytes(pat->pat, 8); }
+	switch (kind) {
+		case 0: rec_u16(0x0050u + (unsigned) verb); rec_rect(r); break;
+		case 1: rec_u16(0x000B); rec_u16((uint16_t) b); rec_u16((uint16_t) a); rec_u16(0x0040u + (unsigned) verb); rec_rect(r); break;
+		default: rec_u16(0x0060u + (unsigned) verb); rec_rect(r); rec_u16((uint16_t) a); rec_u16((uint16_t) b);
+	}
+}
+
+// A comment: ShortComment 0xA0 (kind only) or LongComment 0xA1 (kind, size, data, padded to a word).
+void QDRecordComment(struct QDPort *p, short kind, short size, const void *data)
+{
+	if (!recording(p)) return;
+	if (size <= 0 || !data) { rec_u16(0x00A0); rec_u16((uint16_t) kind); return; }
+	rec_u16(0x00A1); rec_u16((uint16_t) kind); rec_u16((uint16_t) size); rec_bytes(data, (size_t) size);
+	rec_align();
 }
 
 void QDRecordLine(struct QDPort *p, Point from, Point to)

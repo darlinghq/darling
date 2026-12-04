@@ -281,7 +281,11 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 
 	// before any segment is mapped, so that they get the executable-data mode
 	if (header.filetype == MH_EXECUTE)
+	{
 		mldr_apply_exec_policy(lr, header.cputype == CPU_TYPE_X86, header.flags);
+		lr->arm64e = header.cputype == CPU_TYPE_ARM64 &&
+			(header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E;
+	}
 
 	tmp_map_base = mmap(NULL, PAGE_ROUNDUP(sizeof(header) + header.sizeofcmds), PROT_READ, MAP_PRIVATE, fd, fat_offset);
 	if (tmp_map_base == MAP_FAILED) {

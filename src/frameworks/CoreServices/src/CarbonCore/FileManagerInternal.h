@@ -1,0 +1,68 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _CS_FILEMANAGER_INTERNAL_H
+#define _CS_FILEMANAGER_INTERNAL_H
+
+// What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
+#include <CarbonCore/Files.h>
+#include <string>
+#include <vector>
+#include <stdint.h>
+#include <sys/stat.h>
+
+// Darling presents the root file system as the one volume. It carries the reference number the startup
+// volume has on macOS and the volume name below.
+static const FSVolumeRefNum kBootVolumeRefNum = -100;
+static const char kBootVolumeName[] = "Macintosh HD";
+
+// Node IDs of directories handed out by the catalog calls, so that a directory ID can be turned back into
+// a path. Only directories this process has looked at can be found.
+void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID);
+bool dirNodeIDToPath(uint32_t nodeID, std::string& path);
+OSErr fsSpecError(int err);
+
+// The path an FSRef stands for (FileManager.cpp)
+bool FSRefMakePath(const FSRef* fsref, std::string& out);
+
+// The path of the item a (volume, directory ID, name) triple names; the name may be an HFS path (FileManagerHFS.cpp)
+OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out);
+
+#if !__LP64__
+std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
+bool fsSpecIsRootName(ConstStr255Param name);
+void fillRootFSSpec(FSSpec* spec);
+bool fsSpecPath(const FSSpec* spec, std::string& path);
+OSErr fsSpecForPath(const std::string& path, FSSpec* spec);
+#endif
+
+// A look at an open fork
+struct ForkSnapshot
+{
+	std::string path;
+	bool resourceFork;
+	SInt8 permissions;
+	SInt64 position;
+	SInt64 logicalSize;
+};
+bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
+std::vector<FSIORefNum> openForkRefNums();
+int openForkDescriptor(FSIORefNum refNum);
+
+#endif

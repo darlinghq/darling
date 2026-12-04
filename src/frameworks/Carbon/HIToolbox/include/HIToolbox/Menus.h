@@ -22,6 +22,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/MacTypes.h>
+#include <CarbonCore/TextCommon.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -286,6 +287,10 @@ OSStatus GetMenuItemPropertySize(MenuRef menu, MenuItemIndex item, OSType proper
 OSStatus GetMenuItemIndent(MenuRef inMenu, MenuItemIndex inItem, UInt32* outIndent);
 OSStatus SetMenuItemFontID(MenuRef inMenu, MenuItemIndex inItem, SInt16 inFontID);
 OSStatus GetMenuItemFontID(MenuRef inMenu, MenuItemIndex inItem, SInt16* outFontID);
+OSStatus SetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding inScriptID);
+OSStatus GetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding* outScriptID);
+OSStatus SetMenuFont(MenuRef menu, SInt16 inFontID, UInt16 inFontSize);
+OSStatus GetMenuFont(MenuRef menu, SInt16* outFontID, UInt16* outFontSize);
 UInt32 MenuKey(CharParameter ch);
 UInt32 CountMenuItemsWithCommandID(MenuRef inMenu, MenuCommand inCommandID);
 Boolean MenuHasEnabledItems(MenuRef menu);
@@ -295,6 +300,16 @@ OSStatus RetainMenu(MenuRef inMenu);
 OSStatus ReleaseMenu(MenuRef inMenu);
 ItemCount GetMenuRetainCount(MenuRef inMenu);
 OSStatus ContextualMenuSelect(MenuRef inMenu, Point inGlobalLocation, Boolean inReserved, UInt32 inHelpType, ConstStr255Param inHelpItemString, const void* inSelection, UInt32* outUserSelectionType, SInt16* outMenuID, UInt16* outMenuItem);
+void InsertResMenu(MenuRef theMenu, ResType theType, MenuItemIndex afterItem);
+void AppendResMenu(MenuRef theMenu, ResType theType);
+void InsertFontResMenu(MenuRef theMenu, MenuItemIndex afterItem, short scriptFilter);
+void InsertIntlResMenu(MenuRef theMenu, ResType theType, MenuItemIndex afterItem, short scriptFilter);
+enum {
+	kHierarchicalFontMenuOption = 0x00000001
+};
+OSStatus CreateStandardFontMenu(MenuRef menu, MenuItemIndex afterItem, MenuID firstHierMenuID, OptionBits options, ItemCount* outHierMenuCount);
+OSStatus UpdateStandardFontMenu(MenuRef menu, ItemCount* outHierMenuCount);
+OSStatus GetFontFamilyFromMenuSelection(MenuRef menu, MenuItemIndex item, SInt16* outFontFamily, SInt16* outStyle);
 #endif
 
 #ifdef __cplusplus
