@@ -85,6 +85,11 @@ static int stub_native_fork(void) { pid_t p = fork(); return p < 0 ? -errno : (i
 static int g_stub_postfork_called;
 static void stub_postfork_child(void) { g_stub_postfork_called++; }
 
+#ifdef FEX_MACHO_RUN_REAL_DL
+#include <dlfcn.h>
+static void* stub_dlopen(const char* path) { return dlopen(path, RTLD_LAZY | RTLD_LOCAL); }
+#endif
+
 void elfcalls_make(struct elf_calls* calls)
 {
 	memset(calls, 0, sizeof(*calls));
@@ -95,6 +100,12 @@ void elfcalls_make(struct elf_calls* calls)
 	calls->dserver_per_thread_socket = stub_per_thread_socket;
 	calls->native_fork = stub_native_fork;
 	calls->postfork_child = stub_postfork_child;
+#ifdef FEX_MACHO_RUN_REAL_DL
+	calls->dlopen = stub_dlopen;
+	calls->dlclose = dlclose;
+	calls->dlsym = dlsym;
+	calls->dlerror = dlerror;
+#endif
 }
 
 #endif

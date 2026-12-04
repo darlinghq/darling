@@ -145,7 +145,20 @@ void start_c(u32* sp)
 	long reaped = sys3(7 /* waitpid */, child, (long)&wst, 0);
 	check(child > 0 && reaped == child && (wst & 0x7f) == 0 && ((wst >> 8) & 0xff) == 17,
 		"elf_calls native_fork + postfork_child + waitpid");
-	check(ec->dlopen("libx.so") == 0, "an elf_calls entry that is not implemented returns NULL, as dlopen does when it fails (and is named on stderr)");
+	check(ec->sem_open("x", 0, 0, 0) == 0, "an elf_calls entry that is not implemented returns NULL (and is named on stderr)");
+	check(ec->dlopen("libx_nonexistent.so") == 0, "elf_calls dlopen returns NULL on missing library");
+	const char* dlerr = ec->dlerror();
+	check(dlerr != 0 && (u32)dlerr < COMMPAGE && ec->dlerror() == 0, "elf_calls dlerror returns one-shot <4 GiB error string");
+	void* hm = ec->dlopen(0);
+	check(hm != 0, "elf_calls dlopen(0) returns non-zero 32-bit main handle");
+	unsigned long (*fn_strlen)(const char*) = (unsigned long (*)(const char*))ec->dlsym(hm, "strlen");
+	long long (*fn_atoll)(const char*) = (long long (*)(const char*))ec->dlsym(hm, "atoll");
+	double (*fn_hypot)(double, double) = (double (*)(double, double))ec->dlsym(hm, "hypot");
+	check(fn_strlen != 0 && fn_strlen("darling-i386") == 12ul, "dlsym32 strlen marshals cdecl pointer to host AAPCS64");
+	check(fn_atoll != 0 && fn_atoll("-9876543210123") == -9876543210123LL, "dlsym32 atoll returns 64-bit edx:eax");
+	check(fn_hypot != 0 && fn_hypot(3.0, 4.0) == 5.0, "dlsym32 hypot marshals cdecl doubles and returns x87 ST(0)");
+	check(ec->dlsym(hm, "printf") == 0 && ec->dlerror() != 0, "dlsym32 rejects unregistered variadic printf");
+	check(ec->dlclose(hm) == 0, "elf_calls dlclose releases 32-bit handle");
 
 	out(g_failed ? "FAILED\n" : "all steps ok\n");
 	ec->exit(g_failed); /* through the table: the stub ends in the host's exit, which does not return */
