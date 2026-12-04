@@ -15,6 +15,7 @@
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,6 +83,11 @@ static uint32_t load_elf32(struct fex_guest_space32* space, int fd, uint32_t* im
 // syscall callback, on a host thread that already runs guest code. The engine must refuse (-1) and the guest must go on
 // with its syscalls, so the callback of the running thread has to survive the refusal.
 #define HARNESS_NESTED_START 0x46455831u
+#define HARNESS_CALLBACK32   0x46455832u
+
+static uint32_t g_escape_returned;
+struct host_cb_req { uint32_t fn, arg, out; };
+static void* host_cb_worker(void* p) { struct host_cb_req* r = p; r->out = fex_invoke_guest_callback32(r->fn, &r->arg, 1); return NULL; }
 
 static long harness_dispatch(struct fex_i386_state* state)
 {
@@ -90,6 +96,31 @@ static long harness_dispatch(struct fex_i386_state* state)
 		memset(&inner, 0, sizeof(inner));
 		state->eax = fex_run_thread32(&inner, harness_dispatch) == -1 ? 0 : 1;
 		return 0;
+	}
+	if (state->eax == HARNESS_CALLBACK32) {
+		if (state->ebx == 0) {
+			const uint32_t args[4] = { state->edx, state->esi, state->edi, state->ebp };
+			state->eax = fex_invoke_guest_callback32(state->ecx, args, 4);
+		} else if (state->ebx == 1) {
+			uint32_t out = 0;
+			if (fex_run_callback32(state->ecx, &state->edx, 1, &out, harness_dispatch) != 0)
+				out = 0xffffffffu;
+			state->eax = out;
+		} else if (state->ebx == 2) {
+			uint32_t out = 0;
+			fex_run_callback32(state->ecx, NULL, 0, &out, harness_dispatch);
+			g_escape_returned++;
+			state->eax = g_escape_returned;
+		} else if (state->ebx == 4) {
+			struct host_cb_req req = { state->ecx, state->edx, 0 };
+			pthread_t th;
+			if (pthread_create(&th, NULL, host_cb_worker, &req) == 0)
+				pthread_join(th, NULL);
+			state->eax = req.out;
+		} else {
+			state->eax = g_escape_returned;
+		}
+		return (long)state->eax;
 	}
 	return fex_linux_syscall32_dispatch(state);
 }

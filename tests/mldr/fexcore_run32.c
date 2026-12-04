@@ -48,9 +48,13 @@ static void run_case(const char* name, int* code, char* err, size_t err_size)
 		memset(&state, 0, sizeof(state));
 		state.ebx = 7;
 		int rc = fex_run_thread32(&state, syscall_cb);
-		// rc is the callback's 107 plus the eax the shim left, which it set to 4 before the call; the
-		// callback must have been handed that very state.
-		_exit(rc == 111 && g_seen == &state ? 0 : rc < 0 ? 3 : 4);
+		int thread_seen = (g_seen == &state);
+		uint32_t cb_args[2] = { 9, 11 };
+		uint32_t cb_ret = 0;
+		int cb_rc = fex_run_callback32(0x1234, cb_args, 2, &cb_ret, syscall_cb);
+		if (rc < 0 && cb_rc < 0)
+			_exit(3);
+		_exit(rc == 111 && thread_seen && cb_rc == 0 && cb_ret == 111 ? 0 : 4);
 	}
 	close(pipefd[1]);
 	size_t len = 0;
@@ -78,9 +82,10 @@ int main(void)
 	check(strstr(err, "darling_fexcore_run_thread32") == NULL, "a shim with the entry produces no diagnostic");
 
 	run_case("fake_shim.so", &code, err, sizeof(err));
-	check(code == 3, "a shim without the i386 entry makes fex_run_thread32 return -1");
-	check(strstr(err, "no darling_fexcore_run_thread32") != NULL && strstr(err, "i386") != NULL,
-		"and it says so on stderr");
+	check(code == 3, "a shim without the i386 entries makes fex_run_thread32 and fex_run_callback32 return -1");
+	check(strstr(err, "no darling_fexcore_run_thread32") != NULL &&
+		strstr(err, "no darling_fexcore_run_callback32") != NULL && strstr(err, "i386") != NULL,
+		"and both missing i386 entries are reported on stderr");
 
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
