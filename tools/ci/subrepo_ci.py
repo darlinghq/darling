@@ -67,7 +67,27 @@ def expand_unit(name, u):
     """A unit that names its directory ("dir") is a unit of that one directory, added with darling_add_unit(<name> <dir>):
     the program and library directories, built for the 64-bit slices against the core unit and the toolchain unless
     "arches" says otherwise. "path" is the submodule the directory belongs to when it is not the directory itself
-    (file/file), "extra_paths" more of what its key covers (what it links against that is not a unit)."""
+    (file/file), "extra_paths" more of what its key covers (what it links against that is not a unit). A "leaf" unit
+    is built at the last layer alongside `rest`, imports every earlier unit, packs its install tree only, and is
+    skipped by `rest` and by sibling leaf jobs via DARLING_SKIP_UNITS."""
+    if u.get("leaf"):
+        u = dict(u)
+        dirs = list(u.get("dirs") or ([u["dir"]] if u.get("dir") else []))
+        if not dirs:
+            sys.exit("%s: a leaf unit needs dir or dirs" % name)
+        u["mode"] = "install"
+        u["cmake_unit"] = name
+        u["dirs"] = dirs
+        u["install_dirs"] = list(dirs)
+        u["ninja_targets"] = [x + "/all" for x in dirs]
+        u["imports_all"] = True
+        if "paths" not in u:
+            base = [u["path"]] if "path" in u else list(dirs)
+            u["paths"] = base + list(u.get("extra_paths", []))
+        u.setdefault("arches", ["x86_64", "arm64"])
+        u["hard"] = sorted(set(u.get("hard", [])) | {"sysroot", "toolchain"})
+        u.setdefault("group", "runtime")
+        return u
     d = u.get("dir")
     if not d:
         return u
@@ -231,12 +251,12 @@ def release_assets(repo, tag):
 def layer_of(cfg, unit, memo=None):
     """The job layer of a unit: after its dependencies, at most MAX_LAYERS - 2 (the units deeper than that build
     what they link against that is not restored, as every unit that it depends on may be at the same layer); the
-    rest of the tree is last."""
+    rest of the tree and leaf units are last."""
     memo = {} if memo is None else memo
     if unit not in memo:
         deps = [d for d in cfg["units"][unit].get("hard", []) if not cfg["units"][d].get("pseudo")]
         natural = 1 + max((layer_of(cfg, d, memo) for d in deps), default=-1)
-        memo[unit] = MAX_LAYERS - 1 if unit == "rest" else min(natural, MAX_LAYERS - 2)
+        memo[unit] = MAX_LAYERS - 1 if (unit == "rest" or cfg["units"][unit].get("leaf")) else min(natural, MAX_LAYERS - 2)
     return memo[unit]
 
 
@@ -277,8 +297,10 @@ def check_plan(cfg, entries, layers):
             dep = by.get((d, slice_of(cfg, d, e["arch"])))
             if dep is None:
                 problems.append("%s %s needs %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
-            elif not dep["hit"] and (dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] < MAX_LAYERS - 2)):
-                problems.append("%s %s (layer %d) needs %s (layer %d), which is not in the store and not built before it"
+            elif cfg["units"][d].get("leaf"):
+                problems.append("%s %s depends on leaf unit %s, which cannot be imported" % (e["unit"], e["arch"], d))
+            elif dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] != MAX_LAYERS - 2):
+                problems.append("%s %s (layer %d) needs %s (layer %d), which is not built before it"
                                 % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
         # what the job restores (cmd_restore_deps), which for `rest` is every unit that has the slice
         for d in sorted(imported_closure(cfg, [e["unit"]], e["arch"])):
@@ -728,6 +750,11 @@ def cmd_configure_args(a):
     exported = sorted({u["cmake_unit"] for _, u in jobs if u.get("mode") in IMPORTED_MODES})
     if exported:
         args.append("-DDARLING_EXPORT_UNITS=" + ";".join(exported))
+    job_names = {n for n, _ in jobs}
+    if any(u.get("rest") or u.get("leaf") for _, u in jobs):
+        skipped = sorted({u["cmake_unit"] for n, u in cfg["units"].items() if u.get("leaf") and n not in job_names})
+        if skipped:
+            args.append("-DDARLING_SKIP_UNITS=" + ";".join(skipped))
     print("\n".join(args))
 
 
@@ -755,11 +782,13 @@ def executable_names(build):
 LIBRARY_LINK = re.compile(r"^\[\d+/\d+\] Linking \w+ (?:shared library|shared module|static library|object library) (\S+)", re.M)
 
 
-def unbuilt_libraries(build):
+def unbuilt_libraries(build, targets=("all",)):
     """What a dry run of ninja would still link as a library: after a build with failures, the libraries that
     did not come out (the failed outputs and all that depend on them are among the commands left)."""
-    out = subprocess.run(["ninja", "-C", build, "-n", "all"], capture_output=True, text=True).stdout
-    return LIBRARY_LINK.findall(out)
+    r = subprocess.run(["ninja", "-C", build, "-n", *targets], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("ninja -n failed (exit %d): %s" % (r.returncode, (r.stderr or r.stdout).strip()[:200]))
+    return LIBRARY_LINK.findall(r.stdout)
 
 
 def run_ninja(build, targets):
@@ -799,7 +828,9 @@ def cmd_ninja_run(a):
                 print("it succeeded: the failed outputs of the first run lack a dependency")
                 return
         sys.exit(rc)
-    missing = unbuilt_libraries(a.build)
+    if not failed:
+        sys.exit(rc)
+    missing = unbuilt_libraries(a.build, targets)
     print("i386: %d failed outputs; libraries not built: %d" % (len(failed), len(missing)))
     if missing:
         print("\n".join(missing[:40]))
