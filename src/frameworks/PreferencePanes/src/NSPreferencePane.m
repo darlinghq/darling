@@ -44,7 +44,10 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)dealloc
 {
-	[_window release];
+	// QUIRK: the _window outlet is not retained, so it is not released here (assignMainView
+	// releases and clears it on the loadMainView path). Evidence: inference only (tier 5), from
+	// the outlet connector not retaining; not yet probed on macOS.
+	// Test: test_quirk_dealloc_does_not_release_unretained_window_outlet (tests/src/preferencepanes.m)
 	[_initialKeyView release];
 	[_firstKeyView release];
 	[_lastKeyView release];

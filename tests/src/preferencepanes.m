@@ -61,6 +61,14 @@ static NSMutableArray *gLog;
 - (void)setInitialKeyView:(NSView *)v { [self note:@"setInitialKeyView:"]; [super setInitialKeyView:v]; }
 @end
 
+// a window that reports its deallocation
+static BOOL gWatchedWindowFreed;
+@interface WatchedWindow : NSWindow
+@end
+@implementation WatchedWindow
+- (void)dealloc { gWatchedWindowFreed = YES; [super dealloc]; }
+@end
+
 static NSString *LogString(void) { return [gLog componentsJoinedByString:@" "]; }
 
 static NSBundle *MakeBundle(NSString *root, NSString *name, id mainNib, NSArray *nibs, BOOL localized)
@@ -268,6 +276,22 @@ int main(int argc, char **argv)
 			[p updateHelpMenuWithArray:nil];
 			CHECK(r.seen.count == 1 && [r.seen[0] object] == nil, "update help menu with nil");
 			[nc removeObserver:r];
+		}
+
+		// QUIRK test: -dealloc does not release the unretained _window outlet. The window is a
+		// top-level object of the nib (held by the caller's array and, while it is listed, by
+		// NSApplication); the pane never retained it.
+		{
+			NSPreferencePane *p = [[NSPreferencePane alloc] initWithBundle:mainBundle];
+			WatchedWindow *w = [[WatchedWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+			gWatchedWindowFreed = NO;
+			NSArray *topLevel = [[NSArray alloc] initWithObjects:w, nil];
+			[w release]; // the nib decoder's own reference
+			object_setIvar(p, class_getInstanceVariable([NSPreferencePane class], "_window"), w); // as the nib outlet connection does: stores the pointer, retains nothing
+			[topLevel release]; // the owner lets go of the top-level objects
+			BOOL stillListed = !gWatchedWindowFreed && [[NSApp windows] indexOfObjectIdenticalTo:w] != NSNotFound;
+			[p release];
+			CHECK(!stillListed || !gWatchedWindowFreed, "test_quirk_dealloc_does_not_release_unretained_window_outlet");
 		}
 
 		[[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
