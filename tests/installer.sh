@@ -26,7 +26,7 @@ pkgxar() {
 <?xml version="1.0" encoding="utf-8"?>
 <pkg-info format-version="2" identifier="$id" version="1.0" install-location="/" auth="root">
 <payload installKBytes="1" numberOfFiles="1"/>
-$([ -n "$scripts" ] && echo '<scripts><postinstall file="./postinstall"/><postupgrade file="./postinstall"/></scripts>')
+$([ -n "$scripts" ] && { if [ -f "$scripts/preinstall" ]; then echo '<scripts><preinstall file="./preinstall"/><postinstall file="./postinstall"/></scripts>'; else echo '<scripts><postinstall file="./postinstall"/><postupgrade file="./postinstall"/></scripts>'; fi; })
 </pkg-info>
 EOF
 	if [ -n "$scripts" ]; then
@@ -69,6 +69,15 @@ if [ "$MODE" = build ]; then
 	chmod 644 scripts-src/postinstall
 	bsdtar --format odc -cf - -C root . | gzip > payload.gz
 	pkgxar badscript org.darling.test.badscript scripts-src
+
+	# a flat package whose scripts are only preinstall and postinstall (the flat format has no
+	# preupgrade or postupgrade): both run again when the package is installed over itself
+	mkdir scripts-upg
+	printf '#!/bin/sh\necho pre >> "$3/upgrade.log"\nexit 0\n' > scripts-upg/preinstall
+	printf '#!/bin/sh\necho post >> "$3/upgrade.log"\nexit 0\n' > scripts-upg/postinstall
+	chmod 755 scripts-upg/preinstall scripts-upg/postinstall
+	bsdtar --format odc -cf - -C root . | gzip > payload.gz
+	pkgxar upgrade org.darling.test.upgrade scripts-upg
 
 	# a product archive: choices with literal-boolean and JavaScript conditions
 	mkdir product && cd product || exit 2
@@ -159,6 +168,37 @@ EOF2
 
 	sed -e "s/'Fatal'/'Warn'/" -e 's|<title>Check</title>|<title>Check warn</title>|' Distribution > Distribution.warn && mv Distribution.warn Distribution
 	bsdtar --format xar --options xar:compression=none -cf "$DIR/checkwarn.pkg" Distribution default.pkg || exit 2
+	# the check written as a statement ("mustFail();"), as in many product archives
+	sed -e "s/'Warn'/'Fatal'/" -e 's|installation-check script="mustFail()"|installation-check script="mustFail();"|' -e 's|<title>Check warn</title>|<title>Check statement</title>|' Distribution > Distribution.stmt && mv Distribution.stmt Distribution
+	bsdtar --format xar --options xar:compression=none -cf "$DIR/checkstmt.pkg" Distribution default.pkg || exit 2
+	cd ..
+
+	# conditions whose value is a number: the value decides (observed on macOS 26.7.3)
+	mkdir numcond && cd numcond || exit 2
+	for c in a b c d e; do
+		cp -R ../product/default.pkg "$c.pkg"
+		sed -i.bak "s/org.darling.test.default/org.darling.test.$c/" "$c.pkg/PackageInfo" && rm "$c.pkg/PackageInfo.bak"
+		rm -rf "$c.pkg/Payload"; mkdir "root-$c"; echo "$c" > "root-$c/$c.txt"
+		bsdtar --format odc -cf - -C "root-$c" . | gzip > "$c.pkg/Payload"
+	done
+	cat > Distribution <<'EOF2'
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+<title>Numbers</title>
+<choices-outline><line choice="a"/><line choice="b"/><line choice="c"/><line choice="d"/><line choice="e"/></choices-outline>
+<choice id="a" title="A"><pkg-ref id="org.darling.test.a"/></choice>
+<choice id="b" title="B" selected="choices.a.selected || choices.c.selected"><pkg-ref id="org.darling.test.b"/></choice>
+<choice id="c" title="C" selected="0"><pkg-ref id="org.darling.test.c"/></choice>
+<choice id="d" title="D" selected="1"><pkg-ref id="org.darling.test.d"/></choice>
+<choice id="e" title="E" selected="choices.c.selected || choices.c.selected"><pkg-ref id="org.darling.test.e"/></choice>
+<pkg-ref id="org.darling.test.a" installKBytes="1">#a.pkg</pkg-ref>
+<pkg-ref id="org.darling.test.b" installKBytes="1">#b.pkg</pkg-ref>
+<pkg-ref id="org.darling.test.c" installKBytes="1">#c.pkg</pkg-ref>
+<pkg-ref id="org.darling.test.d" installKBytes="1">#d.pkg</pkg-ref>
+<pkg-ref id="org.darling.test.e" installKBytes="1">#e.pkg</pkg-ref>
+</installer-gui-script>
+EOF2
+	bsdtar --format xar --options xar:compression=none -cf "$DIR/numcond.pkg" Distribution *.pkg || exit 2
 	cd ..
 	exit 0
 fi
@@ -194,6 +234,11 @@ if [ ! -e "$DIR/victim" ]; then pass "a regular file replaces an earlier link in
 
 mkdir dst4
 nt "a script that cannot be executed fails the install" "$INSTALLER" -pkg "$DIR/badscript.pkg" -target "$T/dst4"
+
+mkdir dst4u
+t "a package with preinstall and postinstall scripts installs" "$INSTALLER" -pkg "$DIR/upgrade.pkg" -target "$T/dst4u"
+t "the same package installs again as an upgrade" "$INSTALLER" -pkg "$DIR/upgrade.pkg" -target "$T/dst4u"
+eq "preinstall and postinstall also run on an upgrade of a flat package" "$(tr '\n' ' ' < dst4u/upgrade.log 2>/dev/null)" "pre post pre post "
 
 # ---- information queries and command-line errors ----------------------
 # Expectations were observed on macOS 26 (x86_64) and also hold there.
@@ -270,6 +315,13 @@ if [ $jsc = yes ]; then
 	fi
 	"$INSTALLER" -pkg "$DIR/run.pkg" -target "$T/dst9" -showChoiceChangesXML < /dev/null > /dev/null 2>&1
 	[ ! -e dst9/run.log ] && pass "information queries never run programs" || fail "information queries never run programs"
+	mkdir dst12
+	"$INSTALLER" -pkg "$DIR/checkstmt.pkg" -target "$T/dst12" > stmt.out 2>&1
+	grep -qx 'installer: Needs a newer system' stmt.out && [ ! -e dst12/default.txt ] && pass "an installation-check written as a statement is evaluated" || fail "an installation-check written as a statement is evaluated"
+	mkdir dst13
+	"$INSTALLER" -pkg "$DIR/numcond.pkg" -target "$T/dst13" > numcond.out 2>&1
+	[ -e dst13/a.txt ] && [ -e dst13/b.txt ] && [ -e dst13/d.txt ] && pass "a condition that is the number 1 selects the choice" || fail "a condition that is the number 1 selects the choice"
+	[ ! -e dst13/c.txt ] && [ ! -e dst13/e.txt ] && pass "a condition that is the number 0 deselects the choice" || fail "a condition that is the number 0 deselects the choice"
 	[ -e dst8/default.txt ] && grep -qx 'installer: Warning: Needs a newer system' warn.out && pass "a check whose result type is Warn only warns" || fail "a check whose result type is Warn only warns"
 else
 	t "without JavaScriptCore an installation-check is skipped with a warning" "$INSTALLER" -pkg "$DIR/checkfail.pkg" -target "$T/dst7"
