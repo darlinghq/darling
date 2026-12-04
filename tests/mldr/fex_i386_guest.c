@@ -47,6 +47,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_SIGALTSTACK 186
 #define NR_UGETRLIMIT 191
 #define NR_FSTAT64 197
+#define NR_MADVISE 219
 #define NR_GETDENTS64 220
 #define NR_GETTID 224
 #define NR_FUTEX 240
@@ -514,6 +515,19 @@ void _start_c(u32* sp)
 	u32 sfs[21] = { 0 };
 	check(sys3(NR_UGETRLIMIT, 7 /* RLIMIT_NOFILE */, rlim, 0) == 0 && rlim[0] > 0, "ugetrlimit");
 	check(sys3(NR_STATFS64, ".", 84, sfs) == 0 && sfs[1] > 0, "statfs64 (84-byte struct)");
+
+	long smc_madv = sys6(NR_MMAP2, 0, 4096, 7 /* PROT_READ|WRITE|EXEC */, 0x22 /* MAP_PRIVATE|ANONYMOUS */, -1, 0);
+	check(!is_err(smc_madv), "mmap2 RWX page for madvise SMC test");
+	if (!is_err(smc_madv)) {
+		u8* code = (u8*)(u32)smc_madv;
+		int (*fn)(void) = (int (*)(void))code;
+		code[0] = 0xb8; code[1] = 11; code[2] = 0; code[3] = 0; code[4] = 0; code[5] = 0xc3;
+		check(fn() == 11, "SMC RWX page returns 11 before MADV_DONTNEED");
+		check(sys3(NR_MADVISE, smc_madv, 4096, 4 /* MADV_DONTNEED */) == 0, "madvise MADV_DONTNEED on SMC-tracked RWX page");
+		code[0] = 0xb8; code[1] = 22; code[2] = 0; code[3] = 0; code[4] = 0; code[5] = 0xc3;
+		check(fn() == 22, "reclaimed RWX page stays writable and executes fresh code returning 22");
+		sys3(NR_MUNMAP, smc_madv, 4096, 0);
+	}
 
 	/* A call the shim does not translate: it must say so, loudly, and return ENOSYS. */
 	long r = sys6(NR_IOPL, 0, 0, 0, 0, 0, 0);
