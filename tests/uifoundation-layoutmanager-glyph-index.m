@@ -4,10 +4,6 @@
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
-@interface NSLayoutManager (GlyphIndexTest)
-- (NSUInteger)glyphIndexForCharacterAtIndex:(NSUInteger)charIndex;
-@end
-
 static int g_failures;
 #define EXPECT(cond) do { \
         if (!(cond)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } \
