@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stddef.h>
@@ -726,6 +727,56 @@ static int g_term_called;
 static uint32_t g_cb32_fn, g_cb32_args[4];
 static size_t g_cb32_nargs;
 
+static int g_fake_dlopen_calls, g_fake_dlclose_calls;
+static __thread char t_fake_dlerr[64];
+static __thread int t_fake_has_dlerr;
+
+static void* fake_dlopen(const char* name)
+{
+	__atomic_fetch_add(&g_fake_dlopen_calls, 1, __ATOMIC_RELAXED);
+	if (!name || strcmp(name, "liba.so") == 0 || strcmp(name, "libb.so") == 0)
+		return !name ? (void*)0x7f0000001000ULL : (name[3] == 'a' ? (void*)0x7f0000002000ULL : (void*)0x7f0000003000ULL);
+	snprintf(t_fake_dlerr, sizeof(t_fake_dlerr), "missing:%s", name);
+	t_fake_has_dlerr = 1;
+	return NULL;
+}
+
+static int fake_dlclose(void* handle)
+{
+	__atomic_fetch_add(&g_fake_dlclose_calls, 1, __ATOMIC_RELAXED);
+	uintptr_t h = (uintptr_t)handle;
+	if (h == 0x7f0000001000ULL || h == 0x7f0000002000ULL || h == 0x7f0000003000ULL)
+		return 0;
+	snprintf(t_fake_dlerr, sizeof(t_fake_dlerr), "bad-host-handle");
+	t_fake_has_dlerr = 1;
+	return -1;
+}
+
+static char* fake_dlerror(void)
+{
+	char* r = t_fake_has_dlerr ? t_fake_dlerr : NULL;
+	t_fake_has_dlerr = 0;
+	return r;
+}
+
+struct dlerr_thread_ctx { uint32_t sp; int id; int ok; };
+
+static void* dlerr_worker(void* arg)
+{
+	struct dlerr_thread_ctx* c = arg;
+	struct fex_i386_state st = { .eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + EC(dlopen), .esp = c->sp };
+	long r0 = fex_linux_syscall32_dispatch(&st);
+	st.eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + EC(dlerror);
+	long e1 = fex_linux_syscall32_dispatch(&st);
+	st.eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + EC(dlerror);
+	long e2 = fex_linux_syscall32_dispatch(&st);
+	char want[32];
+	snprintf(want, sizeof(want), "missing:t%d.so", c->id);
+	c->ok = r0 == 0 && e1 > 0 && (uint64_t)(uint32_t)e1 < FEX_GUEST32_TOP &&
+		strcmp((const char*)(uintptr_t)(uint32_t)e1, want) == 0 && e2 == 0;
+	return NULL;
+}
+
 uint32_t fex_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs)
 {
 	g_cb32_fn = guest_fn;
@@ -1181,6 +1232,78 @@ static void test_elfcalls32(void)
 	check(pid > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
 		ptok > 0 && elfcall(EC(sem_close), ptok, 0, NULL) == 0,
 		"fex_elfcalls32 fork lock/unlock_parent/reset_child keeps all mutexes usable across fork");
+
+	// Install host dlopen/dlclose/dlerror callbacks (leaving dlopen_fatal/dlclose_fatal NULL to prove _fatal routes through the 32-bit table).
+	host.dlopen = fake_dlopen;
+	host.dlclose = fake_dlclose;
+	host.dlerror = fake_dlerror;
+	check(fex_elfcalls32_table(&host) == table, "updating host callbacks preserves the guest elf_calls table address");
+	check(elfcall(EC(dlerror), 0, 0, NULL) == 0, "dlerror starts clear");
+
+	const uint32_t h_main = (uint32_t)elfcall(EC(dlopen), 0, 0, NULL);
+	check(h_main != 0 && h_main != 0xffffffffu && g_fake_dlopen_calls == 1, "dlopen(0) opens the main program handle");
+	check(elfcall(EC(dlclose), h_main, 0, NULL) == 0 && g_fake_dlclose_calls == 1, "dlclose closes main handle");
+
+	const uint32_t s_liba = gstr("liba.so"), s_libb = gstr("libb.so"), s_miss = gstr("nope.so");
+	const uint32_t ha1 = (uint32_t)elfcall(EC(dlopen), s_liba, 0, NULL);
+	const uint32_t ha2 = (uint32_t)elfcall(EC(dlopen_fatal), s_liba, 0, NULL);
+	check(ha1 != 0 && ha1 != 0xffffffffu && ha1 == ha2 && g_fake_dlopen_calls == 3,
+		"dlopen and dlopen_fatal deduplicate and refcount the same host handle");
+	check(elfcall(EC(dlclose), ha1, 0, NULL) == 0 && g_fake_dlclose_calls == 2, "first dlclose decrements refcount without retiring handle");
+	check(elfcall(EC(dlclose_fatal), ha2, 0, NULL) == 0 && g_fake_dlclose_calls == 3, "second dlclose_fatal releases the handle");
+
+	const int dlcloses_before = g_fake_dlclose_calls;
+	check(elfcall(EC(dlclose), ha1, 0, NULL) == -1 && elfcall(EC(dlclose), 0, 0, NULL) == -1 &&
+		elfcall(EC(dlclose), 0xffffffffu, 0, NULL) == -1 && elfcall(EC(dlclose), 0xdeadbeefu, 0, NULL) == -1 &&
+		g_fake_dlclose_calls == dlcloses_before,
+		"dlclose rejects closed, zero, 0xffffffff and forged handles without calling host dlclose");
+	const uint32_t err_forged = (uint32_t)elfcall(EC(dlerror), 0, 0, NULL);
+	check(err_forged != 0 && elfcall(EC(dlerror), 0, 0, NULL) == 0, "forged dlclose sets one-shot <4 GiB dlerror");
+
+	const uint32_t hb = (uint32_t)elfcall(EC(dlopen), s_libb, 0, NULL);
+	check(hb != 0 && hb != ha1 && elfcall(EC(dlclose), ha1, 0, NULL) == -1 && elfcall(EC(dlerror), 0, 0, NULL) != 0,
+		"reused handle slot bumps generation so stale handle remains invalid");
+	check(elfcall(EC(dlclose), hb, 0, NULL) == 0, "dlclose of reused slot succeeds");
+
+	check(elfcall(EC(dlopen), s_miss, 0, NULL) == 0, "failing dlopen returns NULL");
+	const uint32_t err_miss = (uint32_t)elfcall(EC(dlerror), 0, 0, NULL);
+	check(err_miss != 0 && strcmp((const char*)(uintptr_t)err_miss, "missing:nope.so") == 0 &&
+		elfcall(EC(dlerror), 0, 0, NULL) == 0, "failing dlopen snapshots host dlerror below 4 GiB and clears on read");
+	check(elfcall(EC(dlopen), 0xfffffff8u, 0, NULL) == 0 && elfcall(EC(dlerror), 0, 0, NULL) != 0,
+		"dlopen rejects path crossing 4 GiB fault-safely");
+
+	struct dlerr_thread_ctx tctx[10];
+	pthread_t tids[10];
+	for (int i = 0; i < 10; i++) {
+		char tname[16];
+		snprintf(tname, sizeof(tname), "t%d.so", i);
+		uint32_t* tsp = (uint32_t*)gbuf(16);
+		tsp[0] = 0xdeadbeef;
+		tsp[1] = gstr(tname);
+		tctx[i] = (struct dlerr_thread_ctx){ .sp = guest(tsp), .id = i, .ok = 0 };
+		pthread_create(&tids[i], NULL, dlerr_worker, &tctx[i]);
+	}
+	int threads_ok = 1;
+	for (int i = 0; i < 10; i++) {
+		pthread_join(tids[i], NULL);
+		threads_ok &= tctx[i].ok;
+	}
+	check(threads_ok && elfcall(EC(dlerror), 0, 0, NULL) == 0, "per-thread <4 GiB dlerror is isolated across >8 threads");
+
+	for (int which = 0; which < 2; which++) {
+		pid = fork();
+		if (pid == 0) {
+			freopen("/dev/null", "w", stderr);
+			if (which == 0)
+				elfcall(EC(dlopen_fatal), s_miss, 0, NULL);
+			else
+				elfcall(EC(dlclose_fatal), 0xdeadbeefu, 0, NULL);
+			_exit(0);
+		}
+		waitpid(pid, &status, 0);
+		check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT,
+			which == 0 ? "dlopen_fatal aborts when host dlopen fails" : "dlclose_fatal aborts on forged handle");
+	}
 }
 
 static uint64_t host_handler(int sig)
