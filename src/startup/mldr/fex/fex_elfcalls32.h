@@ -14,22 +14,25 @@ extern "C" {
 // function, on arguments it reads from the guest's stack (cdecl). `nr` is DARLING_FEX_ELFCALL_SYSCALL_BASE plus the
 // entry's index in struct elf_calls.
 //
-// Implemented: exit, get_errno, sysconf, darling_thread_get_stack (the host's main stack, which must be below 4 GiB),
-// malloc, free and realloc (guest memory, below 4 GiB), dserver_socket_address (a guest copy), inherited_nofile_limit
-// (copied out to the guest fault-safely), native_fork, postfork_child, and the darlingserver per-thread socket and
-// process lifetime pipe calls.
-// Not implemented: the dlopen family, darling_thread_create and darling_thread_terminate, sem_*, and shm_*, which need
-// host pointers or a way to run guest code. Calling one says so on stderr, once per entry, and fails the way the host
-// function does: NULL for those that return a pointer, -1 for those that return an int; dlopen_fatal, dlsym_fatal and
-// dlclose_fatal abort, as they do when they fail.
+// Implemented: exit, get_errno, sysconf, darling_thread_create, darling_thread_terminate, darling_thread_get_stack
+// (the host's main stack, which must be below 4 GiB), sem_*, shm_*, malloc, free and realloc (guest memory, below
+// 4 GiB), dserver_socket_address (a guest copy), inherited_nofile_limit (copied out to the guest fault-safely),
+// native_fork, postfork_child, and the darlingserver per-thread socket and process lifetime pipe calls.
+// Not implemented: the dlopen family. Calling one says so on stderr, once per entry, and fails the way the host
+// function does: NULL for those that return a pointer, -1 for dlclose; dlopen_fatal, dlsym_fatal and dlclose_fatal
+// abort, as they do when they fail.
 //
 // Builds the table, in guest memory, on the first call and returns its guest address; later calls return the same one
-// (and ignore `host`). Aborts, with a message, if the guest space cannot give it a page.
+// (updating the host table if `host` is non-NULL). Aborts, with a message, if the guest space cannot give it a page.
 uint32_t fex_elfcalls32_table(const struct elf_calls* host);
 
 // Answers the call of entry `index` (a syscall number minus DARLING_FEX_ELFCALL_SYSCALL_BASE) made by the guest in
 // `state`: reads its arguments from the guest stack, stores the result in state->eax and returns it.
 long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state);
+
+void fex_elfcalls32_fork_lock(void);
+void fex_elfcalls32_fork_unlock_parent(void);
+void fex_elfcalls32_fork_reset_child(void);
 
 #ifdef __cplusplus
 }
