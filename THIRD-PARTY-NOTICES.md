@@ -99,3 +99,27 @@ darling-swift.
 - Use: installed as `/System/Library/Sounds/<Name>.aiff` in the prefix, where `+[NSSound
   soundNamed:]` finds them, with the licence text and `SOURCES.txt` under
   `usr/share/licenses/darling-system-sounds`.
+
+## 32-bit PowerPC slice (`DARLING_PPC`), several repositories
+
+Material of the opt-in ppc slice that is not Darling's own work. Everything else in the slice was written for Darling or
+is Darling's own sources built for ppc.
+
+- **GCC runtime libraries**: the ppc `libstdc++.6.dylib` and `libgcc_s.1.1.dylib` shipped by `src/external/libstdcxx` are the
+  libraries of the GCC 16.2.0 powerpc-apple-darwin8 cross toolchain, unmodified except for install names and dependency
+  paths. Licence: GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (source:
+  <https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/>; see `GCC-RUNTIME-LICENSE.md` in that repository). They are installed with the
+  slice and not linked into other code.
+- **Apple Public Source License 2.0 releases used as material** (apple-oss-distributions, the Mac OS X 10.5 era), files
+  copied with their licence headers kept:
+  - `Libc-498.1.7`: `ppc/sys/{setjmp,_setjmp,longjmp,_longjmp}.s` and `_setjmp.h`, in `src/external/libplatform/src/setjmp/ppc/`
+    (the includes changed).
+  - `xnu-1228.15.4`: `osfmk/mach/ppc/{boolean,exception,kern_return,ndr_def,processor_info,rpc,thread_state}.h` and
+    `osfmk/ppc/cpu_capabilities.h`, in `src/external/xnu`; the macro vocabulary of `libsyscall/custom/SYS.h` was read
+    and rewritten for Darling's entry points.
+  - `architecture-229`: `ppc/{alignment,ansi,asm_help,basic_regs,byte_order,cframe,fp_regs,limits,macro_help,pseudo_inst,reg_help}.h`,
+    in `src/external/architecture` (and the SDK headers under `Developer/`).
+- Releases that were only read, from which nothing was copied: `Libsystem-111.1.4` (the shape of the 10.5 libSystem),
+  `objc4-371.2` (the ppc register use and `marg_list` layout, for the newly written `objc-msg-ppc.s`), `CF-476.18` (which
+  functions existed on 10.5) and `dyld-96.2`.
+
