@@ -63,6 +63,8 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define NR_MMAP2 192
 #define NR_HARNESS_NESTED_START 0x46455831 /* answered by fex_i386_run, not by a kernel */
 #define NR_HARNESS_CALLBACK32   0x46455832
+#define NR_HARNESS_RET_EDX      0x46455833
+#define NR_HARNESS_RET_X87      0x46455834
 
 #define SA_SIGINFO_I386  0x00000004u
 #define SA_RESTORER_I386 0x04000000u
@@ -261,6 +263,15 @@ static int same(const char* a, const char* b, int n)
 	return 1;
 }
 
+static void call_ret_x87(u32 lo, u32 hi, u32 out_words[2])
+{
+	long dummy;
+	__asm__ volatile("int $0x80\n\tfstpl (%%esi)"
+	                 : "=a"(dummy)
+	                 : "a"(NR_HARNESS_RET_X87), "b"(lo), "c"(hi), "S"(out_words)
+	                 : "memory", "st");
+}
+
 static u32 g_tls[4] = { 0x12345678, 0x9abcdef0, 0, 0 };
 static u32 g_tls2[2] = { 0x0badf00d, 0x600df00d };
 u32 g_cb_jmp[2];
@@ -322,6 +333,27 @@ void _start_c(u32* sp)
 
 	/* The harness starts a second guest thread from inside this syscall: refused, and this thread must go on. */
 	check(sys3(NR_HARNESS_NESTED_START, 0, 0, 0) == 0, "a nested thread start is refused");
+
+	/* Optional edx and x87 ST(0) return channels for 32-bit host bridges. */
+	u32 pid_eax = 0, pid_edx = 0x55aa1234u;
+	__asm__ volatile("int $0x80" : "=a"(pid_eax), "+d"(pid_edx) : "a"(NR_GETPID) : "memory");
+	check((i32)pid_eax > 0 && pid_edx == 0x55aa1234u, "plain int $0x80 preserves %edx");
+	u32 r_lo = 0, r_hi = 0xdeadbeefu;
+	__asm__ volatile("int $0x80" : "=a"(r_lo), "+d"(r_hi) : "a"(NR_HARNESS_RET_EDX) : "memory");
+	check(r_lo == 0x89abcdefu && r_hi == 0x01234567u, "FEX_I386_RET_EDX returns edx:eax 64-bit pair");
+	static const u32 x87_vecs[][2] = {
+		{ 0x00000000u, 0x00000000u }, { 0x00000000u, 0x80000000u },
+		{ 0x00000000u, 0x3ff80000u }, { 0x00000000u, 0xc0452000u },
+		{ 0x00000001u, 0x00000000u }, { 0x00000000u, 0x7ff00000u },
+	};
+	int x87_ok = 1;
+	for (int i = 0; i < 12; i++) {
+		u32 got_f64[2] = { 0xaaaaaaaaU, 0x55555555U };
+		const u32* w = x87_vecs[i % 6];
+		call_ret_x87(w[0], w[1], got_f64);
+		x87_ok &= (got_f64[0] == w[0] && got_f64[1] == w[1]);
+	}
+	check(x87_ok, "FEX_I386_RET_X87_F64 pushes ST(0) read back by fstpl across 12 stack wraps");
 
 	/* Files: create, write, read back, seek, fstat64, unlink. */
 	long fd = sys3(NR_OPEN, "t32guest.dat", 0101 | 01000 /* O_CREAT | O_WRONLY | O_TRUNC */, 0644);
