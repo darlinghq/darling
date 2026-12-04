@@ -1,0 +1,849 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include "fex/fex_guest_alloc32.h"
+#include "fex/fex_syscall32.h"
+
+// The i386 dispatcher called with guest registers, on guest memory below 4 GiB, against the real host kernel.
+
+static int failures = 0;
+
+static void check(int ok, const char* what)
+{
+	printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
+	if (!ok)
+		failures++;
+}
+
+// x86 open flags from the public headers, not from the code under test.
+#define O_CREAT_X86     0100
+#define O_TRUNC_X86     01000
+#define O_DIRECTORY_X86 0200000
+#define O_NOFOLLOW_X86  0400000
+#define O_LARGEFILE_X86 0100000
+#define AT_FDCWD_I386   ((uint32_t)-100)
+
+static uint8_t* g_mem; // 64 KiB of guest memory below 4 GiB
+static size_t g_used;
+
+static uint32_t guest(const void* p)
+{
+	return (uint32_t)(uintptr_t)p;
+}
+
+// A buffer in guest memory.
+static uint8_t* gbuf(size_t len)
+{
+	uint8_t* p = g_mem + g_used;
+	g_used += (len + 15) & ~(size_t)15;
+	memset(p, 0, len);
+	return p;
+}
+
+static uint32_t gstr(const char* s)
+{
+	uint8_t* p = gbuf(strlen(s) + 1);
+	memcpy(p, s, strlen(s) + 1);
+	return guest(p);
+}
+
+// One syscall as the guest makes it: the result is a negative errno or what the guest finds in eax (an address
+// above 2 GiB is positive here).
+static long sys6(uint32_t nr, const uint32_t a[6])
+{
+	struct fex_i386_state st;
+	memset(&st, 0, sizeof(st));
+	st.eax = nr;
+	st.ebx = a[0];
+	st.ecx = a[1];
+	st.edx = a[2];
+	st.esi = a[3];
+	st.edi = a[4];
+	st.ebp = a[5];
+	long ret = fex_linux_syscall32_dispatch(&st);
+	return (uint32_t)ret == st.eax ? ret : -9999;
+}
+#define SYS(nr, ...) sys6((nr), (uint32_t[6]) { __VA_ARGS__ })
+
+static uint64_t field(const uint8_t* buf, size_t offset, size_t size)
+{
+	uint64_t v = 0;
+	memcpy(&v, buf + offset, size);
+	return v;
+}
+
+// The i386 numbers the table translates (asm/unistd_32.h).
+static const uint32_t g_translated[] = {
+	1, 3, 4, 6, 252,
+	5, 295,
+	19, 140, 183,
+	20, 64, 158, 199, 200, 201, 202, 224, 355,
+	10, 12, 33, 38, 39, 40, 85, 195, 196, 197, 300,
+	13, 78, 162, 265, 266, 267,
+	41, 42, 63, 145, 146, 330, 331,
+	45, 91, 125, 163, 192,
+	54, 102, 122,
+	55, 221,
+	243,
+	174,
+	175,
+};
+
+static void test_table(void)
+{
+	int bad = 0, translated = 0, unsupported = 0;
+	for (size_t i = 0; i < sizeof(g_translated) / sizeof(g_translated[0]); i++)
+		bad += !fex_syscall32_is_translated(g_translated[i]) || !fex_syscall32_name(g_translated[i]);
+	for (uint32_t nr = 0; nr < FEX_SYSCALL32_MAX; nr++) {
+		translated += fex_syscall32_is_translated(nr);
+		unsupported += !fex_syscall32_is_translated(nr) && fex_syscall32_name(nr) != NULL;
+	}
+	check(bad == 0 && translated == (int)(sizeof(g_translated) / sizeof(g_translated[0])), "the table translates exactly the numbers it names");
+	check(unsupported >= 20, "and names the calls it does not translate yet");
+
+	// Every number that is not translated, named or not, fails with ENOSYS (in a child: it reports on stderr).
+	int wrong = 0;
+	for (uint32_t nr = 0; nr < FEX_SYSCALL32_MAX + 3; nr++) {
+		if (fex_syscall32_is_translated(nr))
+			continue;
+		pid_t pid = fork();
+		if (pid == 0) {
+			dup2(open("/dev/null", O_WRONLY), 2);
+			_exit(SYS(nr, 0, 0, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
+		}
+		int status;
+		waitpid(pid, &status, 0);
+		wrong += !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	}
+	check(wrong == 0, "every call that is not translated returns -ENOSYS");
+}
+
+static void test_diagnostic(void)
+{
+	int pipefd[2];
+	pipe(pipefd);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(pipefd[1], 2);
+		SYS(11, 0, 0, 0, 0, 0, 0);
+		SYS(11, 0, 0, 0, 0, 0, 0);
+		SYS(399, 0, 0, 0, 0, 0, 0);
+		_exit(0);
+	}
+	close(pipefd[1]);
+	char text[1024] = "";
+	for (size_t len = 0, n; len < sizeof(text) - 1 && (n = (size_t)read(pipefd[0], text + len, sizeof(text) - 1 - len)) > 0;)
+		len += n;
+	close(pipefd[0]);
+	waitpid(pid, NULL, 0);
+	const char* first = strstr(text, "syscall 11 (execve)");
+	check(first != NULL, "an untranslated call is reported on stderr by number and name");
+	check(first && !strstr(first + 1, "syscall 11 (execve)"), "once per number");
+	check(strstr(text, "syscall 399 (not in the table)") != NULL, "a number the table does not know is reported too");
+}
+
+static void test_ids(void)
+{
+	check(SYS(20, 0, 0, 0, 0, 0, 0) == getpid() && SYS(64, 0, 0, 0, 0, 0, 0) == getppid(), "getpid and getppid");
+	check(SYS(224, 0, 0, 0, 0, 0, 0) == getpid() && SYS(199, 0, 0, 0, 0, 0, 0) == (long)getuid() &&
+		SYS(200, 0, 0, 0, 0, 0, 0) == (long)getgid(), "gettid, getuid32, getgid32");
+	check(SYS(201, 0, 0, 0, 0, 0, 0) == (long)geteuid() && SYS(202, 0, 0, 0, 0, 0, 0) == (long)getegid(), "geteuid32, getegid32");
+	uint8_t* rnd = gbuf(16);
+	check(SYS(355, guest(rnd), 16, 0, 0, 0, 0) == 16 && SYS(158, 0, 0, 0, 0, 0, 0) == 0, "getrandom and sched_yield");
+}
+
+static void test_exit(void)
+{
+	pid_t pid = fork();
+	if (pid == 0) {
+		SYS(252, 37, 0, 0, 0, 0, 0);
+		_exit(1);
+	}
+	int status = 0;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 37, "exit_group ends the process with the guest's status");
+}
+
+static void test_core(void)
+{
+	char name[64];
+	snprintf(name, sizeof(name), "t32core.%d", getpid());
+	long fd = SYS(5, gstr(name), O_CREAT_X86 | 1 /* O_WRONLY */ | O_TRUNC_X86, 0644, 0, 0, 0);
+	check(fd >= 0, "open with the x86 flag values creates a file");
+	check(SYS(4, fd, gstr("hello, i386"), 11, 0, 0, 0) == 11, "write");
+	check(SYS(6, fd, 0, 0, 0, 0, 0) == 0 && SYS(6, fd, 0, 0, 0, 0, 0) == -EBADF, "close, and a second close is EBADF");
+
+	fd = SYS(295, AT_FDCWD_I386, gstr(name), O_LARGEFILE_X86, 0, 0, 0);
+	check(fd >= 0, "openat(AT_FDCWD) with O_LARGEFILE succeeds");
+	uint8_t* in = gbuf(32);
+	check(SYS(3, fd, guest(in), 32, 0, 0, 0) == 11 && !memcmp(in, "hello, i386", 11), "read gets what was written");
+	check(SYS(5, gstr(name), O_DIRECTORY_X86, 0, 0, 0, 0) == -ENOTDIR && SYS(295, AT_FDCWD_I386, gstr(name), O_DIRECTORY_X86, 0, 0, 0) == -ENOTDIR, "an x86 open flag that differs on the host is translated by open and openat");
+	SYS(6, fd, 0, 0, 0, 0, 0);
+	unlink(name);
+
+	check(SYS(5, gstr("t32nonexistent"), 0, 0, 0, 0, 0) == -ENOENT, "open of a missing file is ENOENT");
+	check(SYS(3, 9999, guest(in), 1, 0, 0, 0) == -EBADF, "an error keeps its negative errno");
+	int zero = open("/dev/zero", O_RDONLY);
+	check(SYS(3, zero, 0xfffffff0u, 1, 0, 0, 0) == -EFAULT, "a buffer outside the mapped memory is EFAULT");
+	close(zero);
+}
+
+static void test_io(void)
+{
+	char name[64];
+	snprintf(name, sizeof(name), "t32io.%d", getpid());
+	int hf = open(name, O_CREAT | O_RDWR, 0644);
+	write(hf, "hello, i386", 11);
+	uint8_t* in = gbuf(32);
+	check(SYS(19, hf, 7, 0, 0, 0, 0) == 7 && SYS(3, hf, guest(in), 32, 0, 0, 0) == 4 && !memcmp(in, "i386", 4), "lseek(SEEK_SET)");
+	check(SYS(19, hf, (uint32_t)-4, 2, 0, 0, 0) == 7, "lseek(SEEK_END) with a negative offset");
+	uint8_t* pos = gbuf(8);
+	check(SYS(140, hf, 0, 3, guest(pos), 0, 0) == 0 && field(pos, 0, 8) == 3, "_llseek stores the 64-bit position");
+	check(SYS(140, hf, 1, 0, guest(pos), 0, 0) == 0 && field(pos, 0, 8) == 0x100000000ULL, "_llseek beyond 4 GiB");
+	check(SYS(140, hf, 0, 0, 0xfffffff0u, 0, 0) == -EFAULT, "_llseek with a bad result pointer is EFAULT");
+	ftruncate(hf, 3LL << 30);
+	check(SYS(19, hf, 0, 2, 0, 0, 0) == -EOVERFLOW, "lseek to a position beyond 2 GiB is EOVERFLOW (_llseek is the call for those)");
+	check(SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 3ULL << 30, "_llseek takes its whence from the fifth argument");
+	close(hf);
+	unlink(name);
+	uint8_t* cwd = gbuf(256);
+	long n = SYS(183, guest(cwd), 256, 0, 0, 0, 0);
+	check(n > 1 && n < 256 && (size_t)n == strlen((char*)cwd) + 1, "getcwd returns the length with its NUL");
+}
+
+static void test_paths(void)
+{
+	char dir[64];
+	snprintf(dir, sizeof(dir), "t32dir.%d", getpid());
+	check(SYS(39, gstr(dir), 0755, 0, 0, 0, 0) == 0, "mkdir");
+	check(SYS(39, gstr(dir), 0755, 0, 0, 0, 0) == -EEXIST, "mkdir of an existing directory is EEXIST");
+	check(SYS(33, gstr(dir), 0, 0, 0, 0, 0) == 0 && SYS(33, gstr("t32nonexistent"), 0, 0, 0, 0, 0) == -ENOENT, "access");
+	check(SYS(33, gstr(dir), 0 /* F_OK */, 0, 0, 0, 0) == 0 && SYS(33, gstr("/proc/version"), 1 /* X_OK */, 0, 0, 0, 0) == -EACCES, "access checks its mode");
+	check(SYS(12, gstr(dir), 0, 0, 0, 0, 0) == 0, "chdir into it");
+
+	int fd = open("data", O_CREAT | O_WRONLY, 0644);
+	write(fd, "hello, i386", 11);
+	close(fd);
+	uint8_t* st = gbuf(96);
+	long gfd = open("data", O_RDONLY);
+	check(SYS(197, gfd, guest(st), 0, 0, 0, 0) == 0, "fstat64");
+	check(field(st, 44, 8) == 11 && (field(st, 16, 4) & 0170000) == 0100000 && field(st, 20, 4) == 1, "its size, type and link count");
+	check(field(st, 88, 8) != 0 && (field(st, 88, 8) & 0xffffffff) == field(st, 12, 4), "its inode in both places");
+	close(gfd);
+	check(SYS(195, gstr("data"), guest(st), 0, 0, 0, 0) == 0 && field(st, 44, 8) == 11, "stat64");
+	check(SYS(195, gstr("nonexistent"), guest(st), 0, 0, 0, 0) == -ENOENT, "stat64 of a missing file is ENOENT");
+	check(SYS(300, AT_FDCWD_I386, gstr("data"), guest(st), 0, 0, 0) == 0 && field(st, 44, 8) == 11, "fstatat64");
+
+	check(symlink("data", "link") == 0, "a symlink is made on the host");
+	check(SYS(300, AT_FDCWD_I386, gstr("link"), guest(st), 0x100, 0, 0) == 0 && field(st, 44, 8) == 4, "fstatat64 passes AT_SYMLINK_NOFOLLOW");
+	check(SYS(196, gstr("link"), guest(st), 0, 0, 0, 0) == 0 && (field(st, 16, 4) & 0170000) == 0120000 && field(st, 44, 8) == 4,
+		"lstat64 describes the link itself");
+	uint8_t* target = gbuf(16);
+	check(SYS(85, gstr("link"), guest(target), 16, 0, 0, 0) == 4 && !memcmp(target, "data", 4), "readlink");
+	check(SYS(5, gstr("link"), O_NOFOLLOW_X86, 0, 0, 0, 0) == -ELOOP, "O_NOFOLLOW has the x86 value and is honoured");
+	check(SYS(5, gstr("."), O_DIRECTORY_X86, 0, 0, 0, 0) >= 0 && SYS(5, gstr("data"), O_DIRECTORY_X86, 0, 0, 0, 0) == -ENOTDIR,
+		"O_DIRECTORY has the x86 value and is honoured");
+
+	check(SYS(38, gstr("data"), gstr("moved"), 0, 0, 0, 0) == 0 && SYS(33, gstr("moved"), 0, 0, 0, 0) == 0, "rename");
+	check(SYS(10, gstr("moved"), 0, 0, 0, 0, 0) == 0 && SYS(10, gstr("link"), 0, 0, 0, 0, 0) == 0, "unlink");
+	check(SYS(12, gstr(".."), 0, 0, 0, 0, 0) == 0 && SYS(40, gstr(dir), 0, 0, 0, 0, 0) == 0, "rmdir");
+}
+
+static void test_misc(void)
+{
+	uint8_t* u = gbuf(390);
+	check(SYS(122, guest(u), 0, 0, 0, 0, 0) == 0 && !strcmp((char*)u, "Linux"), "uname");
+	check(!strcmp((char*)u + 4 * 65, "i686"), "reports the machine of an i386 guest, not the host's");
+
+	int p[2];
+	pipe(p);
+	write(p[1], "abc", 3);
+	uint8_t* n = gbuf(4);
+	check(SYS(54, p[0], 0x541b /* FIONREAD */, guest(n), 0, 0, 0) == 0 && field(n, 0, 4) == 3, "ioctl FIONREAD");
+	check(SYS(54, p[0], 0x5413 /* TIOCGWINSZ */, guest(gbuf(8)), 0, 0, 0) == -ENOTTY, "an ioctl on the wrong kind of file reaches the kernel (ENOTTY)");
+	int null = open("/dev/null", O_WRONLY);
+	dup2(null, 2);
+	int err[2];
+	pipe(err);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(err[1], 2);
+		_exit(SYS(54, 1, 0x4b50 /* KDGKBTYPE */, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
+	}
+	close(err[1]);
+	char text[256] = "";
+	read(err[0], text, sizeof(text) - 1);
+	int status;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0 && strstr(text, "ioctl 0x4b50 on fd 1") != NULL, "an ioctl that is not translated is ENOSYS and named");
+	close(p[0]);
+	close(p[1]);
+}
+
+static void test_fcntl(void)
+{
+	int fd = open("/dev/null", O_RDONLY);
+	check(SYS(221, fd, 1 /* F_GETFD */, 0, 0, 0, 0) == 0 && SYS(55, fd, 2 /* F_SETFD */, 1, 0, 0, 0) == 0 && SYS(221, fd, 1, 0, 0, 0, 0) == 1, "fcntl descriptor flags");
+	long dup = SYS(221, fd, 1030 /* F_DUPFD_CLOEXEC */, 50, 0, 0, 0);
+	check(dup >= 50 && SYS(55, dup, 1, 0, 0, 0, 0) == 1, "F_DUPFD_CLOEXEC");
+	long fl = SYS(221, fd, 3 /* F_GETFL */, 0, 0, 0, 0);
+	check(fl >= 0 && (fl & O_LARGEFILE_X86) && !(fl & 0400000), "F_GETFL reports the host's O_LARGEFILE with the x86 value");
+	check(SYS(221, fd, 4 /* F_SETFL */, 04000 /* O_NONBLOCK */, 0, 0, 0) == 0 && (SYS(221, fd, 3, 0, 0, 0, 0) & 04000), "F_SETFL");
+	check(SYS(221, 9999, 1, 0, 0, 0, 0) == -EBADF, "an error is the kernel's");
+	int null = open("/dev/null", O_WRONLY);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(null, 2);
+		_exit(SYS(221, fd, 6 /* F_SETLK */, 0, 0, 0, 0) == -ENOSYS ? 0 : 1);
+	}
+	int status;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a record lock command is ENOSYS (and reported)");
+	close(null);
+	close(dup);
+	close(fd);
+}
+
+// set_thread_area with the shim's thread state in view: which descriptor the dispatcher asks it to write.
+static long set_thread_area(uint8_t present, uint32_t entry, uint32_t base, struct fex_i386_state* out, uint32_t* desc)
+{
+	desc[0] = entry;
+	desc[1] = base;
+	desc[2] = 0xfffff;
+	desc[3] = 0x51;
+	memset(out, 0, sizeof(*out));
+	out->eax = 243;
+	out->ebx = guest(desc);
+	out->tls_present = present;
+	return fex_linux_syscall32_dispatch(out);
+}
+
+// socketcall with its arguments in guest memory, as the guest passes them.
+static long sc(uint32_t call, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5)
+{
+	uint32_t* args = (uint32_t*)gbuf(24);
+	uint32_t v[6] = { a0, a1, a2, a3, a4, a5 };
+	memcpy(args, v, sizeof(v));
+	return SYS(102, call, guest(args), 0, 0, 0, 0);
+}
+
+static void test_socket(void)
+{
+	uint32_t* sv = (uint32_t*)gbuf(8);
+	check(sc(8, 1 /* AF_UNIX */, 1 /* SOCK_STREAM */, 0, guest(sv), 0, 0) == 0, "socketcall socketpair");
+	const int a = (int)sv[0], b = (int)sv[1];
+	// A failing check must end the test, not block it: every socket the test reads from gives up after 2 s.
+	const struct timeval limit = { 2, 0 };
+	setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	setsockopt(b, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	check(sc(9, a, gstr("ping"), 4, 0, 0, 0) == 4, "send");
+	uint8_t* in = gbuf(16);
+	check(sc(10, b, guest(in), 16, 0, 0, 0) == 4 && !memcmp(in, "ping", 4), "recv");
+	check(sc(11, b, gstr("pong"), 4, 0, 0, 0) == 4 && sc(12, a, guest(in), 16, 0, 0, 0) == 4 && !memcmp(in, "pong", 4), "sendto and recvfrom on a connected socket");
+	uint32_t* val = (uint32_t*)gbuf(8);
+	val[1] = 4;
+	check(sc(15, a, 1 /* SOL_SOCKET */, 3 /* SO_TYPE */, guest(val), guest(val + 1), 0) == 0 && val[0] == 1, "getsockopt(SO_TYPE)");
+	check(sc(13, a, 1 /* SHUT_WR */, 0, 0, 0, 0) == 0, "shutdown");
+
+	// sendmsg of a descriptor and two buffers, received into two buffers with room for the descriptor.
+	int pipefd[2];
+	pipe(pipefd);
+	write(pipefd[1], "through the pipe", 16);
+	int b2[2];
+	socketpair(AF_UNIX, SOCK_STREAM, 0, b2);
+	setsockopt(b2[1], SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	uint32_t* iov = (uint32_t*)gbuf(16);
+	iov[0] = gstr("ab");
+	iov[1] = 2;
+	iov[2] = gstr("cdefg");
+	iov[3] = 5;
+	uint32_t* ctl = (uint32_t*)gbuf(16);
+	ctl[0] = 12 + 4;
+	ctl[1] = 1; // SOL_SOCKET
+	ctl[2] = 1; // SCM_RIGHTS
+	ctl[3] = (uint32_t)pipefd[0];
+	uint32_t* msg = (uint32_t*)gbuf(28);
+	msg[2] = guest(iov);
+	msg[3] = 2;
+	msg[4] = guest(ctl);
+	msg[5] = 16;
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == 7, "sendmsg with two buffers and a descriptor");
+	msg[3] = 2000;
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == -EMSGSIZE, "more than 1024 iovecs is EMSGSIZE");
+	msg[3] = 2;
+
+	uint8_t *r1 = gbuf(3), *r2 = gbuf(8);
+	uint32_t* riov = (uint32_t*)gbuf(16);
+	riov[0] = guest(r1);
+	riov[1] = 3;
+	riov[2] = guest(r2);
+	riov[3] = 8;
+	uint32_t* rctl = (uint32_t*)gbuf(16);
+	uint32_t* rmsg = (uint32_t*)gbuf(28);
+	rmsg[2] = guest(riov);
+	rmsg[3] = 2;
+	rmsg[4] = guest(rctl);
+	rmsg[5] = 16;
+	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && !memcmp(r1, "abc", 3) && !memcmp(r2, "defg", 4), "recvmsg scatters the data");
+	check(rmsg[5] == 16 && rctl[0] == 16 && rctl[1] == 1 && rctl[2] == 1 && !(rmsg[6] & 8 /* MSG_CTRUNC */), "and returns the control message in the guest's layout");
+	uint8_t* got = gbuf(32);
+	check(SYS(3, rctl[3], guest(got), 32, 0, 0, 0) == 16 && !memcmp(got, "through the pipe", 16), "the received descriptor is a working copy of the sent one");
+	close(rctl[3]);
+
+	// A control buffer too small for the descriptor: MSG_CTRUNC, no control data, nothing leaked.
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == 7, "the same message again");
+	rmsg[5] = 12;
+	memset(rctl, 0, 16);
+	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && rmsg[5] == 0 && (rmsg[6] & 8) && rctl[3] == 0, "a control buffer that is too small gives MSG_CTRUNC and no message");
+
+	// A control buffer of more than 4 KiB is used up to 4 KiB (not refused), and a datagram socket with an address.
+	check(sc(16, b2[0], guest(msg), 0, 0, 0, 0) == 7, "the message once more");
+	uint32_t* bigctl = (uint32_t*)gbuf(5000);
+	rmsg[4] = guest(bigctl);
+	rmsg[5] = 5000;
+	rmsg[6] = 0;
+	check(sc(17, b2[1], guest(rmsg), 0, 0, 0, 0) == 7 && rmsg[5] == 16 && bigctl[3] != 0, "recvmsg with a 5000 byte control buffer delivers the descriptor");
+	close((int)bigctl[3]);
+	long rx = sc(1, 2 /* AF_INET */, 2 /* SOCK_DGRAM */, 0, 0, 0, 0), tx = sc(1, 2, 2, 0, 0, 0, 0);
+	if (rx >= 0 && tx >= 0) {
+		setsockopt((int)rx, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+		uint8_t* sin = gbuf(16);
+		uint16_t inet = 2;
+		memcpy(sin, &inet, 2);
+		sin[4] = 127;
+		sin[7] = 1;
+		check(sc(2, rx, guest(sin), 16, 0, 0, 0) == 0, "bind to 127.0.0.1");
+		uint32_t* slen = (uint32_t*)gbuf(8);
+		slen[0] = 16;
+		check(sc(6, rx, guest(sin), guest(slen), 0, 0, 0) == 0 && slen[0] == 16, "getsockname gives the port");
+		check(sc(11, tx, gstr("udp!"), 4, 0, guest(sin), 16) == 4, "sendto with an address (six arguments)");
+		uint8_t* from = gbuf(16);
+		slen[0] = 16;
+		long got = sc(12, rx, guest(in), 16, 0, guest(from), guest(slen));
+		uint16_t family;
+		memcpy(&family, from, 2);
+		check(got == 4 && !memcmp(in, "udp!", 4) && family == 2 && slen[0] == 16 && from[4] == 127, "recvfrom gives the data and the sender's address");
+	} else {
+		check(0, "datagram sockets are available");
+	}
+	close((int)rx);
+	close((int)tx);
+
+	// A listening socket in the abstract namespace: bind, listen, connect, accept, getsockname and getpeername.
+	long l = sc(1, 1, 1, 0, 0, 0, 0), c = sc(1, 1, 1, 0, 0, 0, 0);
+	setsockopt((int)l, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+	uint8_t* addr = gbuf(32);
+	uint16_t family = 1;
+	memcpy(addr, &family, 2);
+	snprintf((char*)addr + 3, 20, "t32sock%d", getpid()); // addr[2] stays NUL: abstract
+	uint32_t alen = 2 + 1 + (uint32_t)strlen((char*)addr + 3);
+	check(sc(2, l, guest(addr), alen, 0, 0, 0) == 0 && sc(4, l, 1, 0, 0, 0, 0) == 0, "bind and listen");
+	check(sc(3, c, guest(addr), alen, 0, 0, 0) == 0, "connect");
+	uint32_t* lenp = (uint32_t*)gbuf(8);
+	lenp[0] = 32;
+	long acc = sc(5, l, guest(gbuf(32)), guest(lenp), 0, 0, 0);
+	check(acc >= 0 && lenp[0] == 2, "accept");
+	lenp[0] = 32;
+	check(sc(6, l, guest(gbuf(32)), guest(lenp), 0, 0, 0) == 0 && lenp[0] == alen, "getsockname gives the bound address length");
+	check(sc(7, c, guest(gbuf(32)), guest(lenp), 0, 0, 0) == 0 && lenp[0] == alen, "getpeername");
+	long c2 = sc(1, 1, 1, 0, 0, 0, 0);
+	long acc4 = sc(3, c2, guest(addr), alen, 0, 0, 0) == 0 ? sc(18, l, 0, 0, 0x80000 /* SOCK_CLOEXEC */, 0, 0) : -1;
+	check(acc4 >= 0 && (fcntl((int)acc4, F_GETFD) & FD_CLOEXEC), "accept4 passes its flags");
+
+	check(SYS(102, 0, 0, 0, 0, 0, 0) == -EINVAL && SYS(102, 21, 0, 0, 0, 0, 0) == -EINVAL, "an unknown socketcall number is EINVAL");
+	check(SYS(102, 1, 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "a bad argument array is EFAULT");
+	val[0] = 1;
+	check(sc(14, a, 1, 2 /* SO_REUSEADDR */, guest(val), 4, 0) == 0, "an option with the same layout on both ABIs is passed on (setsockopt SO_REUSEADDR)");
+	int null = open("/dev/null", O_WRONLY);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(null, 2);
+		_exit(sc(19, 0, 0, 0, 0, 0, 0) == -ENOSYS && sc(14, a, 1, 20 /* SO_RCVTIMEO */, guest(val), 8, 0) == -ENOSYS &&
+			sc(14, a, 1, 26 /* SO_ATTACH_FILTER */, guest(val), 8, 0) == -ENOSYS &&
+			sc(14, a, 0 /* IPPROTO_IP */, 42 /* MCAST_JOIN_GROUP */, guest(val), 8, 0) == -ENOSYS ? 0 : 1);
+	}
+	int status;
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "recvmmsg, a timeval option, a filter and a group join are ENOSYS (and reported)");
+	close(null);
+}
+
+// The guest's memory ends at 4 GiB; the host's own memory begins there. A buffer that crosses it must be EFAULT
+// before the kernel writes into the host's memory: a host page sits right above 4 GiB with a pattern in it.
+static void test_bounds(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	const uint32_t top = (uint32_t)(0x100000000ULL - page);
+	long top_page = SYS(192, top, page, 3, 0x22 | 0x100000, (uint32_t)-1, 0);
+	uint8_t* above = mmap((void*)0x100000000ULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (top_page != (long)top || above == MAP_FAILED) {
+		check(0, "the top page of the 32-bit space and a host page above it are mapped");
+		return;
+	}
+	memset(above, 0x55, page);
+	uint32_t too_long = 2 * page, near_end = 0xffffffe0u;
+	int zero = open("/dev/zero", O_RDONLY), p[2];
+	pipe(p);
+	check(SYS(3, zero, top, too_long, 0, 0, 0) == -EFAULT, "read into a buffer that crosses 4 GiB is EFAULT");
+	check(SYS(355, top, too_long, 0, 0, 0, 0) == -EFAULT, "so is getrandom");
+	uint32_t* iov = (uint32_t*)gbuf(8);
+	iov[0] = top;
+	iov[1] = too_long;
+	check(SYS(145, zero, guest(iov), 1, 0, 0, 0) == -EFAULT, "readv with a buffer that crosses");
+	check(SYS(85, gstr("/proc/self/exe"), top, too_long, 0, 0, 0) == -EFAULT, "readlink");
+	check(SYS(54, 0, 0x5401 /* TCGETS */, near_end, 0, 0, 0) == -EFAULT, "ioctl with a termios that crosses");
+	check(SYS(42, 0xfffffffcu, 0, 0, 0, 0, 0) == -EFAULT && SYS(331, 0xfffffffcu, 0, 0, 0, 0, 0) == -EFAULT, "pipe and pipe2 with a descriptor pair that crosses");
+	check(SYS(122, near_end, 0, 0, 0, 0, 0) == -EFAULT, "uname");
+	check(SYS(195, gstr("."), near_end, 0, 0, 0, 0) == -EFAULT, "stat64 (copied out through the guest-memory helper)");
+	check(SYS(175, 0, 0, 0xfffffffcu, 8, 0, 0) == -EFAULT, "rt_sigprocmask");
+	uint32_t sv[2];
+	long pair = socketpair(AF_UNIX, SOCK_STREAM, 0, (int*)sv);
+	write((int)sv[0], "data", 4);
+	uint32_t* args = (uint32_t*)gbuf(24);
+	uint32_t recv_args[4] = { sv[1], top, too_long, 0 };
+	memcpy(args, recv_args, 16);
+	check(pair == 0 && SYS(102, 10, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall recv");
+	uint32_t* opt = (uint32_t*)gbuf(8);
+	opt[0] = 4;
+	uint32_t opt_args[5] = { sv[1], 1, 3 /* SO_TYPE */, 0xfffffffeu, guest(opt) };
+	memcpy(args, opt_args, 20);
+	check(SYS(102, 15, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall getsockopt");
+	uint32_t pair_args[4] = { 1, 1, 0, 0xfffffffcu };
+	memcpy(args, pair_args, 16);
+	check(SYS(102, 8, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall socketpair");
+	uint32_t* lenp = (uint32_t*)gbuf(8);
+	lenp[0] = 32;
+	uint32_t name_args[3] = { sv[1], 0xfffffff0u, guest(lenp) };
+	memcpy(args, name_args, 12);
+	check(SYS(102, 6, guest(args), 0, 0, 0, 0) == -EFAULT, "socketcall getsockname with an address buffer that crosses");
+	uint32_t acc_args[4] = { sv[1], 0xfffffff0u, guest(lenp), 0 };
+	memcpy(args, acc_args, 16);
+	check(SYS(102, 18, guest(args), 0, 0, 0, 0) == -EFAULT, "accept4");
+	uint32_t to_args[6] = { sv[1], guest(opt), 4, 0, 0xfffffff0u, 32 };
+	memcpy(args, to_args, 24);
+	check(SYS(102, 11, guest(args), 0, 0, 0, 0) == -EFAULT, "sendto with an address that crosses");
+	uint32_t* msg = (uint32_t*)gbuf(28);
+	msg[0] = 0xfffffff0u;
+	msg[1] = 32;
+	uint32_t msg_args[3] = { sv[1], guest(msg), 0 };
+	memcpy(args, msg_args, 12);
+	check(SYS(102, 16, guest(args), 0, 0, 0, 0) == -EFAULT, "sendmsg with a name that crosses");
+	uint32_t* desc = (uint32_t*)gbuf(16);
+	memcpy(desc, (uint32_t[4]) { (uint32_t)-1, 0x1000, 0xfffff, 0x51 }, 16);
+	check(SYS(243, 0xfffffff8u, 0, 0, 0, 0, 0) == -EFAULT, "set_thread_area with a descriptor that crosses (read through the guest-memory helper)");
+	int intact = 1;
+	for (uint32_t i = 0; i < page; i++)
+		intact &= above[i] == 0x55;
+	check(intact, "the host's memory above 4 GiB was not written by any of them");
+	close(sv[0]);
+	close(sv[1]);
+	close(zero);
+	close(p[0]);
+	close(p[1]);
+	munmap(above, page);
+	SYS(91, top, page, 0, 0, 0, 0);
+}
+
+// Every distinct untranslated call is reported once, up to a bound; a loop of one call is one line.
+static void test_diagnostic_bound(void)
+{
+	int pipefd[2];
+	pipe(pipefd);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(pipefd[1], 2);
+		for (int i = 0; i < 1000; i++)
+			SYS(403, 0, 0, 0, 0, 0, 0); // clock_gettime64: beyond the table
+		for (uint32_t nr = 1000; nr < 1600; nr++)
+			SYS(nr, 0, 0, 0, 0, 0, 0);
+		for (uint32_t cmd = 0x9000; cmd < 0x9100; cmd++)
+			SYS(54, 1, cmd, 0, 0, 0, 0);
+		for (int i = 0; i < 100; i++)
+			SYS(221, 1, 7000 + i, 0, 0, 0, 0);
+		// After the table is full: new ids and ids already kept, many times (reads past the table would show under ASan).
+		for (int i = 0; i < 50; i++) {
+			SYS(1600 + i, 0, 0, 0, 0, 0, 0);
+			SYS(1000, 0, 0, 0, 0, 0, 0);
+		}
+		_exit(0);
+	}
+	close(pipefd[1]);
+	static char text[64 * 1024];
+	size_t len = 0;
+	ssize_t n;
+	while (len < sizeof(text) - 1 && (n = read(pipefd[0], text + len, sizeof(text) - 1 - len)) > 0)
+		len += (size_t)n;
+	close(pipefd[0]);
+	waitpid(pid, NULL, 0);
+	int lines = 0;
+	for (size_t i = 0; i < len; i++)
+		lines += text[i] == '\n';
+	const char* first = strstr(text, "syscall 403 ");
+	check(first && !strstr(first + 1, "syscall 403 "), "a call beyond the table (clock_gettime64) is reported once");
+	check(strstr(text, "syscall 1000 ") != NULL && strstr(text, "ioctl") == NULL, "the first occurrence of each distinct call is kept until the bound");
+	check(lines == 256 + 1 && strstr(text, "further untranslated calls are not reported") != NULL, "256 distinct reports, then one notice and silence");
+}
+
+static void test_tls(void)
+{
+	struct fex_i386_state st;
+	uint32_t* desc = (uint32_t*)gbuf(16);
+	check(set_thread_area(0, (uint32_t)-1, 0x1234000, &st, desc) == 0 && desc[0] == 12 && st.tls_update == 1 && st.tls_base[0] == 0x1234000,
+		"set_thread_area with -1 takes the first free TLS entry (12) and reports it to the guest");
+	check(set_thread_area(1, (uint32_t)-1, 0x2000, &st, desc) == 0 && desc[0] == 13 && st.tls_update == 2 && st.tls_base[1] == 0x2000, "the next call takes entry 13");
+	check(set_thread_area(7, (uint32_t)-1, 0, &st, desc) == -ESRCH && st.tls_update == 0, "no free entry is ESRCH");
+	check(set_thread_area(7, 14, 0x3000, &st, desc) == 0 && st.tls_update == 4 && st.tls_base[2] == 0x3000, "an explicit entry is used, free or not");
+	check(set_thread_area(0, 11, 0, &st, desc) == -EINVAL && set_thread_area(0, 15, 0, &st, desc) == -EINVAL && st.tls_update == 0, "an entry outside 12 to 14 is EINVAL");
+	memset(&st, 0, sizeof(st));
+	st.eax = 243;
+	st.ebx = 0xfffffff0u;
+	check(fex_linux_syscall32_dispatch(&st) == -EFAULT && st.tls_update == 0, "a bad pointer is EFAULT and changes nothing");
+}
+
+static uint64_t host_handler(int sig)
+{
+	struct sigaction hs;
+	sigaction(sig, NULL, &hs);
+	return (uint64_t)(uintptr_t)hs.sa_handler;
+}
+
+static void test_sig(void)
+{
+	uint8_t* act = gbuf(20);
+	uint8_t* old = gbuf(20);
+	uint32_t ign[5] = { 1, 0, 0, 0x5, 0 }; // SIG_IGN, flags 0, restorer 0, mask bits 0 and 2
+	memcpy(act, ign, 20);
+	check(SYS(174, SIGUSR1, guest(act), guest(old), 8, 0, 0) == 0 && field(old, 0, 4) == 0, "rt_sigaction SIG_IGN, the old action is SIG_DFL");
+	check(host_handler(SIGUSR1) == 1, "and it is applied to the host");
+	memset(act, 0, 20);
+	check(SYS(174, SIGUSR1, 0, guest(old), 8, 0, 0) == 0 && field(old, 0, 4) == 1 && field(old, 12, 8) == 5, "a query returns what was set, mask included");
+	check(SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == 0 && host_handler(SIGUSR1) == 0, "SIG_DFL restores the host's disposition");
+
+	memcpy(act, ign, 20);
+	check(SYS(174, SIGSEGV, guest(act), 0, 8, 0, 0) == 0 && host_handler(SIGSEGV) == 0, "SIG_IGN for a signal the JIT owns is recorded, not applied to the host");
+	memset(act, 0, 20);
+	SYS(174, SIGSEGV, guest(act), 0, 8, 0, 0);
+
+	uint32_t handler[5] = { 0x08048000u, 0, 0, 0, 0 };
+	memcpy(act, handler, 20);
+	int null = open("/dev/null", O_WRONLY);
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(null, 2);
+		_exit(SYS(174, SIGUSR1, guest(act), 0, 8, 0, 0) == -ENOSYS && host_handler(SIGUSR1) == 0 ? 0 : 1);
+	}
+	int status;
+	waitpid(pid, &status, 0);
+	close(null);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "a signal handler is -ENOSYS (and reported) until i386 signal delivery exists");
+	check(SYS(174, SIGKILL, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 0, guest(act), 0, 8, 0, 0) == -EINVAL && SYS(174, 65, 0, 0, 8, 0, 0) == -EINVAL, "SIGKILL and an invalid number are EINVAL");
+	check(SYS(174, SIGUSR1, guest(act), 0, 4, 0, 0) == -EINVAL, "a sigset size other than 8 is EINVAL");
+}
+
+static void test_sigmask(void)
+{
+	uint8_t* set = gbuf(8);
+	uint8_t* old = gbuf(8);
+	uint64_t usr2 = 1ULL << (SIGUSR2 - 1);
+	memcpy(set, &usr2, 8);
+	sigset_t host;
+	check(SYS(175, 0 /* SIG_BLOCK */, guest(set), guest(old), 8, 0, 0) == 0, "rt_sigprocmask(SIG_BLOCK)");
+	sigprocmask(SIG_BLOCK, NULL, &host);
+	check(sigismember(&host, SIGUSR2) == 1, "blocks the signal on the host");
+	check(SYS(175, 1 /* SIG_UNBLOCK */, guest(set), guest(old), 8, 0, 0) == 0 && (field(old, 0, 8) & usr2), "SIG_UNBLOCK gives back the previous set");
+	sigprocmask(SIG_BLOCK, NULL, &host);
+	check(sigismember(&host, SIGUSR2) == 0, "and unblocks it");
+}
+
+static void on_alarm(int sig)
+{
+	(void)sig;
+}
+
+static void test_time(void)
+{
+	uint8_t* ts = gbuf(8);
+	long r = SYS(265, 0 /* CLOCK_REALTIME */, guest(ts), 0, 0, 0, 0);
+	struct timespec host;
+	clock_gettime(CLOCK_REALTIME, &host);
+	int32_t sec;
+	memcpy(&sec, ts, 4);
+	check(r == 0 && sec > 1700000000 && sec <= host.tv_sec, "clock_gettime(CLOCK_REALTIME) writes 32-bit seconds");
+	check(SYS(265, 1, guest(ts), 0, 0, 0, 0) == 0 && SYS(266, 1, guest(ts), 0, 0, 0, 0) == 0, "monotonic clock and clock_getres");
+	check(SYS(265, 999, guest(ts), 0, 0, 0, 0) == -EINVAL, "a bad clock id is EINVAL");
+	uint8_t* tv = gbuf(8);
+	uint8_t* tz = gbuf(8);
+	memset(tz, 0xff, 8);
+	check(SYS(78, guest(tv), guest(tz), 0, 0, 0, 0) == 0 && field(tz, 0, 8) == 0, "gettimeofday, with a zeroed timezone");
+	int32_t usec;
+	memcpy(&sec, tv, 4);
+	memcpy(&usec, tv + 4, 4);
+	check(sec > 1700000000 && usec >= 0 && usec < 1000000, "with seconds and microseconds");
+	long t = SYS(13, 0, 0, 0, 0, 0, 0);
+	check(t >= sec && t <= sec + 5, "time");
+
+	int32_t req[2] = { 0, 20 * 1000 * 1000 };
+	uint8_t* rq = gbuf(8);
+	memcpy(rq, req, 8);
+	struct timespec before, after;
+	clock_gettime(CLOCK_MONOTONIC, &before);
+	check(SYS(162, guest(rq), 0, 0, 0, 0, 0) == 0, "nanosleep");
+	clock_gettime(CLOCK_MONOTONIC, &after);
+	long ms = (after.tv_sec - before.tv_sec) * 1000 + (after.tv_nsec - before.tv_nsec) / 1000000;
+	check(ms >= 19 && ms < 1000, "for the requested 20 ms");
+	check(SYS(267, 1, 0, guest(rq), 0, 0, 0) == 0, "clock_nanosleep");
+	int32_t past[2] = { (int32_t)before.tv_sec - 1, 0 };
+	memcpy(rq, past, 8);
+	check(SYS(267, 1, 1 /* TIMER_ABSTIME */, guest(rq), 0, 0, 0) == 0, "clock_nanosleep with an absolute time in the past returns at once");
+	// A signal ends a long sleep early: the time left comes back as a 32-bit timespec.
+	struct sigaction sa = { .sa_handler = on_alarm };
+	sigaction(SIGALRM, &sa, NULL);
+	int32_t longreq[2] = { 0, 500 * 1000 * 1000 };
+	memcpy(rq, longreq, 8);
+	uint8_t* left = gbuf(8);
+	setitimer(ITIMER_REAL, &(struct itimerval) { .it_value = { 0, 20000 } }, NULL);
+	int32_t left_sec, left_nsec;
+	long er = SYS(162, guest(rq), guest(left), 0, 0, 0, 0);
+	memcpy(&left_sec, left, 4);
+	memcpy(&left_nsec, left + 4, 4);
+	check(er == -EINTR && left_sec == 0 && left_nsec > 300 * 1000 * 1000 && left_nsec < 500 * 1000 * 1000, "an interrupted nanosleep reports the time left");
+	int32_t bad[2] = { 0, 2000000000 };
+	memcpy(rq, bad, 8);
+	check(SYS(162, guest(rq), 0, 0, 0, 0, 0) == -EINVAL, "a bad timespec is EINVAL");
+}
+
+#define PROT_RW_I386 3
+#define MAP_PRIVATE_ANON 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS, the values of the i386 ABI */
+#define MAP_FIXED_NOREPLACE_I386 0x100000
+
+static void test_mem(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE); // the host maps in its own pages: 4 KiB on the supported host
+	long m = SYS(192, 0, page, PROT_RW_I386, MAP_PRIVATE_ANON, (uint32_t)-1, 0);
+	check(m > 0 && m < (1L << 32) && !(m % 4096), "mmap2 returns an address below 4 GiB");
+	*(volatile uint8_t*)(uintptr_t)m = 9;
+	check(*(volatile uint8_t*)(uintptr_t)m == 9, "and the memory works");
+	long top = SYS(192, 0xffff0000u, 4096, 1 /* PROT_READ */, MAP_PRIVATE_ANON | MAP_FIXED_NOREPLACE_I386, (uint32_t)-1, 0);
+	check(top == (long)0xffff0000u, "mmap2 maps the page at 0xffff0000 (Darwin's i386 commpage)");
+	check(SYS(192, 0xffff0000u, 4096, 1, MAP_PRIVATE_ANON | MAP_FIXED_NOREPLACE_I386, (uint32_t)-1, 0) == -EEXIST, "mapping it again without replacing is EEXIST");
+	check(SYS(91, 0xffff0000u, 4096, 0, 0, 0, 0) == 0, "munmap");
+	check(SYS(91, (uint32_t)m, 0, 0, 0, 0, 0) == -EINVAL, "munmap with a zero length is EINVAL");
+
+	// mmap2 counts its file offset in 4 KiB pages: one host page in, and 4 GiB in (beyond what 32 bits of bytes reach).
+	int fd = open("t32map", O_CREAT | O_RDWR | O_TRUNC, 0644);
+	unlink("t32map");
+	pwrite(fd, "first", 5, 0);
+	pwrite(fd, "second", 6, page);
+	pwrite(fd, "far", 3, 1LL << 32);
+	long f = SYS(192, 0, page, 1, 0x2 /* MAP_PRIVATE */, fd, page / 4096);
+	check(f > 0 && !memcmp((void*)(uintptr_t)f, "second", 6), "mmap2 offsets are in pages of 4 KiB");
+	long far = SYS(192, 0, page, 1, 0x2, fd, 0x100000);
+	check(far > 0 && !memcmp((void*)(uintptr_t)far, "far", 3), "an offset beyond 4 GiB of bytes is not truncated");
+	close(fd);
+
+	// mprotect makes the memory unreadable to the kernel too: a write from it fails with EFAULT.
+	int p[2];
+	pipe(p);
+	check(SYS(125, (uint32_t)m, page, 0 /* PROT_NONE */, 0, 0, 0) == 0 && SYS(4, p[1], (uint32_t)m, 1, 0, 0, 0) == -EFAULT, "mprotect(PROT_NONE) takes the access away");
+	check(SYS(125, (uint32_t)m, page, PROT_RW_I386, 0, 0, 0) == 0 && SYS(4, p[1], (uint32_t)m, 1, 0, 0, 0) == 1, "and gives it back");
+	check(SYS(125, 0xfffff000u, 0x2000, 0, 0, 0, 0) == -ENOMEM, "mprotect beyond 4 GiB is ENOMEM");
+	close(p[0]);
+	close(p[1]);
+
+	long moved = SYS(163, (uint32_t)m, page, 2 * page, 1 /* MREMAP_MAYMOVE */, 0, 0);
+	check(moved > 0 && moved < (1L << 32) && *(volatile uint8_t*)(uintptr_t)moved == 9, "mremap grows the mapping and keeps its contents below 4 GiB");
+	SYS(91, (uint32_t)moved, 2 * page, 0, 0, 0, 0);
+	SYS(91, (uint32_t)f, page, 0, 0, 0, 0);
+	SYS(91, (uint32_t)far, page, 0, 0, 0, 0);
+
+	// The loader sets the break at the end of the image; the guest grows it in steps.
+	fex_guest32_set_brk(fex_guest32_default(), 0x08000000u + 100);
+	check(SYS(45, 0, 0, 0, 0, 0, 0) == 0x08000000 + 100, "brk(0) is the initial break");
+	check(SYS(45, 0x08000000u + 100 + 2 * page, 0, 0, 0, 0, 0) == (long)(0x08000000u + 100 + 2 * page), "brk grows it");
+	*(volatile uint8_t*)(uintptr_t)(0x08000000u + 100 + 2 * page - 1) = 1;
+	check(SYS(45, 0x08000000u + 100, 0, 0, 0, 0, 0) == 0x08000000 + 100, "and shrinks it");
+}
+
+static void test_fds(void)
+{
+	uint8_t* fds = gbuf(8);
+	check(SYS(42, guest(fds), 0, 0, 0, 0, 0) == 0, "pipe");
+	int rd = (int)field(fds, 0, 4), wr = (int)field(fds, 4, 4);
+	struct i386_iov { uint32_t base, len; };
+	struct i386_iov* out = (struct i386_iov*)gbuf(16);
+	out[0].base = gstr("abc");
+	out[0].len = 3;
+	out[1].base = gstr("defgh");
+	out[1].len = 5;
+	check(SYS(146, wr, guest(out), 2, 0, 0, 0) == 8, "writev gathers two buffers");
+	uint8_t *a = gbuf(4), *b = gbuf(8);
+	struct i386_iov* in = (struct i386_iov*)gbuf(16);
+	in[0].base = guest(a);
+	in[0].len = 4;
+	in[1].base = guest(b);
+	in[1].len = 8;
+	check(SYS(145, rd, guest(in), 2, 0, 0, 0) == 8 && !memcmp(a, "abcd", 4) && !memcmp(b, "efgh", 4), "readv scatters into two buffers");
+	check(SYS(146, wr, guest(out), 2000, 0, 0, 0) == -EINVAL, "more than 1024 iovecs is EINVAL");
+
+	long d = SYS(41, wr, 0, 0, 0, 0, 0);
+	check(d > wr && SYS(6, d, 0, 0, 0, 0, 0) == 0, "dup");
+	check(SYS(63, wr, 100, 0, 0, 0, 0) == 100 && SYS(63, wr, wr, 0, 0, 0, 0) == wr && SYS(63, 9999, 9999, 0, 0, 0, 0) == -EBADF,
+		"dup2, including onto itself and an invalid descriptor");
+	check(SYS(330, wr, 101, 0, 0, 0, 0) == 101 && SYS(331, guest(fds), 0, 0, 0, 0) == 0, "dup3 and pipe2");
+	check(SYS(331, guest(fds), 040000 /* O_DIRECT, the x86 value */, 0, 0, 0) == 0, "pipe2 converts O_DIRECT (040000 is O_DIRECTORY on the host)");
+	close(100);
+	close(101);
+	close(rd);
+	close(wr);
+}
+
+int main(void)
+{
+	struct fex_guest_space32* space = fex_guest32_default();
+	long mem = fex_guest32_mmap(space, 0, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (mem < 0 || mem >= (1L << 32)) {
+		printf("FAIL: no guest memory (%ld)\n", mem);
+		return 1;
+	}
+	g_mem = (uint8_t*)(uintptr_t)mem;
+	setvbuf(stdout, NULL, _IOLBF, 0); // a forked child must not carry unwritten output
+
+	test_table();
+	test_diagnostic();
+	test_ids();
+	test_exit();
+	test_core();
+	test_io();
+	test_paths();
+	test_time();
+	test_fds();
+	test_mem();
+	test_misc();
+	test_fcntl();
+	test_socket();
+	test_bounds();
+	test_diagnostic_bound();
+	test_tls();
+	test_sig();
+	test_sigmask();
+	if (failures) {
+		printf("%d check(s) failed\n", failures);
+		return 1;
+	}
+	printf("all checks passed\n");
+	return 0;
+}
