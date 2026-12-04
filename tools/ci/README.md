@@ -35,7 +35,8 @@ A unit is one or more directories of the build added with `darling_add_unit(<uni
   SecurityTokend, SmartCardServices). Its pack has two parts: the build files that later units link against
   (`buildtree/`, imported by `DARLING_PREBUILT_UNITS`) and its install trees by component (`install/`).
 * `rest`: whatever is not a unit; it imports every unit and builds and installs the remainder.
-* `native`: the Linux part (`DARLING_BUILD_MACHO=OFF`, component `core_native`).
+* `native`: the Linux part (`DARLING_BUILD_MACHO=OFF`, component `core_native`), built per Linux host architecture
+  (`amd64` on `ubuntu-latest`, `arm64` on `ubuntu-24.04-arm`).
 
 A job of a unit configures the whole tree with the units it depends on imported (their targets exist as imported
 targets at the files an earlier job left in the same build directory), builds the targets of its own directories
@@ -86,19 +87,20 @@ at most the setup of the shard jobs that have a missing unit. A unit that is not
 of its name. `costs.json` comes from the compile times of a legacy build log; regenerate both files when the cost
 of the tree has changed enough to unbalance the shards.
 
-### Hierarchy (326 units, 943 `(unit, slice)` entries, 58 cold build jobs)
+### Hierarchy (326 units, 944 `(unit, slice)` entries, 59 cold build jobs)
 
 ```mermaid
 flowchart TD
-    A["approval"] --> IMG["image: .github/workflows/build-image.yaml (GHCR container tag)"]
-    IMG --> PLAN["plan: 326 units / 943 (unit, slice) keys vs store releases"]
+    A["approval"] --> IMG["image: .github/workflows/build-image.yaml (amd64 + arm64 GHCR tags)"]
+    IMG --> PLAN["plan: 326 units / 944 (unit, slice) keys vs store releases"]
 
     PLAN --> X_L0
     PLAN --> A_L0
     PLAN --> I_L0
+    PLAN --> NAT
 
-    subgraph X86 ["Slice x86_64 pipeline (20 jobs cold)"]
-        X_L0["Layer 0: leaf-bootstrap 0 (toolchain) + native 0 (Linux host part)"]
+    subgraph X86 ["Slice x86_64 pipeline (19 jobs cold)"]
+        X_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         X_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
         X_L2["Layer 2: cli shards 0-1 (46 units) + fw shards 0-3 (211 units)"]
         X_L3["Layer 3: cli shards 0-1 (9 units) + fw shards 2-3 (9 units)"]
@@ -127,29 +129,40 @@ flowchart TD
         I_L0 --> I_L1 --> I_L2 --> I_L3 --> I_L4 --> I_L5
     end
 
-    STORE[("GitHub Releases store: ci--leaf-bootstrap-*, ci--native-native, ci--cli-*, ci--fw-*, ci--rest-*")]
+    subgraph NATIVE ["Linux native host builds (2 jobs cold)"]
+        NAT["native: amd64 (ubuntu-latest) + arm64 (ubuntu-24.04-arm)"]
+    end
+
+    NAT_PKG["collect-native-arm64: restore 1 native arm64 pack -> package darling-core-native_arm64.deb"]
+    NAT --> NAT_PKG
+
+    STORE[("GitHub Releases store: ci--leaf-bootstrap-*, ci--native-{amd64,arm64}, ci--cli-*, ci--fw-*, ci--rest-*")]
 
     PLAN -. "list existing packs" .-> STORE
     X86 -. "read hits / publish misses" .-> STORE
     ARM -. "read hits / publish misses" .-> STORE
     I386 -. "read hits / publish misses" .-> STORE
+    NATIVE -. "read hits / publish misses" .-> STORE
+    STORE -. "restore native arm64" .-> NAT_PKG
 
     X_L5 --> COL
     A_L5 --> COL
     I_L5 --> COL
+    NAT_PKG --> COL
     STORE -. "restore cached packs" .-> COL
 
-    COL["collect: restore 940 non-buildtree packs -> lipo merge per component -> packaging test -> make-deb --prebuilt -> overlap test -> 22 DEBs"]
+    COL["collect: restore 940 packs (excludes 3 sysroot buildtree + 1 native arm64) -> lipo merge -> packaging test -> make-deb --prebuilt -> amd64 + arm64 overlap tests -> 23 DEBs"]
 ```
 
-| Layer | Group(s) | Units | Cold jobs / slice | Key examples |
+| Layer | Group(s) | Units | Cold jobs | Key examples |
 |---|---|---:|---:|---|
-| 0 | `leaf-bootstrap`, `native` | 2 | 2 (`x86_64`), 1 (`arm64`/`i386`) | `toolchain`, `native` (`x86_64` pipeline only) |
-| 1 | `leaf-bootstrap` | 2 | 1 | `sysroot` (`buildtree`), `core-install` |
-| 2 | `cli` (2 shards), `fw` (4 shards) | 46 + 211 | 6 | leaf CLI tools/libs and 211 public/private frameworks (`fw-AVFAudio`, `fw-Accelerate`, `fw-DiskArbitration`, ...) |
-| 3 | `cli` (2 shards), `fw` (2 active shards) | 9 + 9 | 4 | `libcxx`, `libarchive`, `file`, `fw-CloudKit`, `fw-OpenDirectory`, `fw-WebKit` |
-| 4 (cap) | `cli` (2 shards), `fw` (4 shards) | 16 + 30 | 6 | `IOKitUser`, `fw-CoreServices`, `security` cycle cluster, `gui-cluster` (Cocotron/Metal/AppKit cycle) |
-| 5 | `rest` | 1 | 1 | WebKit/Swift/Perl/Python/Ruby/xnu/darlingserver/tests and remaining directories |
+| Native | `native` | 1 (2 host arches) | 2 (`amd64`, `arm64`) | `native` (`darling-core-native` for Linux `amd64` and `arm64`, parallel with slices) |
+| 0 | `leaf-bootstrap` | 1 | 1 / slice | `toolchain` |
+| 1 | `leaf-bootstrap` | 2 | 1 / slice | `sysroot` (`buildtree`), `core-install` |
+| 2 | `cli` (2 shards), `fw` (4 shards) | 46 + 211 | 6 / slice | leaf CLI tools/libs and 211 public/private frameworks (`fw-AVFAudio`, `fw-Accelerate`, `fw-DiskArbitration`, ...) |
+| 3 | `cli` (2 shards), `fw` (2 active shards) | 9 + 9 | 4 / slice | `libcxx`, `libarchive`, `file`, `fw-CloudKit`, `fw-OpenDirectory`, `fw-WebKit` |
+| 4 (cap) | `cli` (2 shards), `fw` (4 shards) | 16 + 30 | 6 / slice | `IOKitUser`, `fw-CoreServices`, `security` cycle cluster, `gui-cluster` (Cocotron/Metal/AppKit cycle) |
+| 5 | `rest` | 1 | 1 / slice | WebKit/Swift/Perl/Python/Ruby/xnu/darlingserver/tests and remaining directories |
 
 ## Store
 
@@ -163,7 +176,8 @@ is by group and waits for the limit to be reset when it is reached. A release ho
 ## Reading a run
 
 The plan job lists every unit and slice with `store hit` or `miss` in its summary, and uploads `plan.json`
-(`entries`: unit, slice, layer, key, whether it hit; `pipelines`: the jobs of each slice by layer and shard). A build
+(`entries`: unit, slice, layer, key, whether it hit; `pipelines`: the Mach-O jobs of each slice by layer and shard;
+`native`: the Linux host native jobs for `amd64` and `arm64`). A build
 job prints its units, key and the size of each pack. The collect job prints where each unit came from (`store`,
 `built in this run`) and uploads `debs-subrepo`: the packages, the file list of each, `package-list.txt` and the plan.
 Compare it with the packages of the legacy workflow by package names, file lists and the slices of the Mach-O files
@@ -171,7 +185,7 @@ Compare it with the packages of the legacy workflow by package names, file lists
 
 ## Measured
 
-Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` runners.
+Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` (and `ubuntu-24.04-arm` for `arm64` native/image) runners.
 
 | What | Wall clock |
 |---|---|
@@ -180,7 +194,8 @@ Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` runners.
 | The same before the frameworks were units (205 entries, no image) | 2 h 08 min and 2 h 20 min |
 | This workflow, part of the packs stored (runner image changed, 691 of 943 built, no image) | 2 h 11 min |
 | This workflow, part of the packs stored in the build image (105 of 943 built, publishing on) | 1 h 55 min 37 s (collect 15 min 04 s) |
-| This workflow, everything stored (warm, in the build image) | 20 min 01 s (image 11 s, plan 43 s, 943 of 943 store hits, all 58 build jobs skipped, collect 18 min 53 s) |
+| This workflow, native `amd64` + `arm64` plus `rest` (5 of 944 built, building `arm64` image) | 51 min 51 s (`image-arm64` 8 m 47 s, `native` 3 m 36 s to 3 m 56 s, `collect-native-arm64` 54 s, `rest` 29-30 m, `collect` 11 m 43 s, 23 DEBs) |
+| This workflow, everything stored (warm, in the build image, 22 DEBs / 23 DEBs with `arm64` native) | 20 min 01 s (943/943 hits, collect 18 m 53 s) and 17 min 10 s (944/944 hits, `image` 7 s, `image-arm64` 9 s, `collect-native-arm64` 1 m 06 s, `collect` 14 m 28 s) |
 | One comment in a leaf framework with dependents (`fw-AVFAudio`, publishing off) | 42 min 36 s (933 hits, 10 misses: `fw-AVFAudio`, `fw-AVFoundation`, `fw-QTKit`, `native`; layers 1, 3, 5 skipped; collect 13 min 07 s) |
 | One comment in a low-layer framework near the root (`fw-DiskArbitration`, publishing off) | 1 h 31 min 03 s (871 hits, 72 misses: 25 units incl. `gui-cluster`, `security`, `rest`, `native`; layers 0-4 20-24 min, `rest` 36-50 min, collect 17 min 31 s) |
 
@@ -190,12 +205,14 @@ a job in the build image takes 25 s on average; the apt step it replaces took 3 
 
 ## Build image
 
-`ci/Debian.Dockerfile` is the runner's Ubuntu release (pinned by digest) with LLVM, cmake and the build
-dependencies of `debian/control`. `build-image.yaml` builds it with BuildKit and pushes it to the container registry of
-the repository, tagged by a hash of `debian/control` and the Dockerfile, when a push changes either; a run
-that finds the tag uses it, and the key of a unit names the tag instead of the runner image. The unit jobs run in it
-(`container:`) and skip the apt step. A pull request never logs in or pushes: it uses the image a push made, and
-without one the jobs install the dependencies as before. The plan job and the collect job stay on the runner.
+`ci/Debian.Dockerfile` is the runner's Ubuntu release (pinned by a multi-arch digest covering `amd64` and `arm64`) with
+LLVM, cmake and the build dependencies of `debian/control`. `build-image.yaml` builds both `amd64` (`ubuntu-latest`,
+tag `:<hash>`) and `arm64` (`ubuntu-24.04-arm`, tag `:<hash>-arm64`) with BuildKit and pushes them to the container
+registry of the repository, tagged by a hash of `debian/control` and the Dockerfile, when a push changes either; a run
+that finds the tag uses it, and the key of a unit names the tag instead of the runner image. The unit jobs and
+`collect-native-arm64` run in the matching container (`container` or `container-arm64`) and skip the apt step. A pull
+request never logs in or pushes: it uses the images a push made, and without one the jobs install the dependencies as
+before. The `plan` job and the main `collect` job stay on the runner.
 
 ## Known limits
 
