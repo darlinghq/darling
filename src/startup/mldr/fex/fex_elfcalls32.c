@@ -43,7 +43,20 @@ _Static_assert(TABLE_OFFSET + DARLING_FEX_ELFCALL_COUNT * 4 <= 4096, "the stubs 
 static struct elf_calls g_host;
 static uint32_t g_table;
 static pthread_mutex_t g_table_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_dl32_mutex = PTHREAD_MUTEX_INITIALIZER;
 static unsigned char g_reported[DARLING_FEX_ELFCALL_COUNT];
+
+#define DL32_MAX_HANDLES 1024U
+struct dl32_slot {
+	void* host_handle;
+	uint32_t gen;
+	uint32_t refcount;
+	uint32_t busy;
+};
+static struct dl32_slot g_dl32_slots[DL32_MAX_HANDLES];
+static pthread_key_t g_dlerror_key;
+static pthread_once_t g_dlerror_once = PTHREAD_ONCE_INIT;
+static __thread unsigned char t_dlerror_pending;
 
 static void write_stub(uint8_t* dst, uint32_t nr)
 {
@@ -285,6 +298,7 @@ static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 // Global fork lock DAG: fex_elfcalls32 -> fex_guest32 -> fex_elfcalls -> shim.
 void fex_elfcalls32_fork_lock(void)
 {
+	pthread_mutex_lock(&g_dl32_mutex);
 	pthread_mutex_lock(&g_table_lock);
 	pthread_mutex_lock(&g_socket_addr_lock);
 	pthread_mutex_lock(&g_thread_create32_lock);
@@ -297,6 +311,7 @@ void fex_elfcalls32_fork_unlock_parent(void)
 	pthread_mutex_unlock(&g_thread_create32_lock);
 	pthread_mutex_unlock(&g_socket_addr_lock);
 	pthread_mutex_unlock(&g_table_lock);
+	pthread_mutex_unlock(&g_dl32_mutex);
 }
 
 void fex_elfcalls32_fork_reset_child(void)
@@ -305,6 +320,7 @@ void fex_elfcalls32_fork_reset_child(void)
 	g_thread_create32_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_socket_addr_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_table_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	g_dl32_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 }
 
 static int copy_stack_args(uint32_t esp, uint32_t* dst, size_t n)
@@ -320,7 +336,9 @@ static int copy_stack_args(uint32_t esp, uint32_t* dst, size_t n)
 
 static int copy_guest_path(uint32_t addr, char* out, size_t cap)
 {
-	if (!addr) {
+	if (out && cap)
+		out[0] = '\0';
+	if (!addr || !cap) {
 		errno = EFAULT;
 		return -1;
 	}
@@ -328,6 +346,7 @@ static int copy_guest_path(uint32_t addr, char* out, size_t cap)
 	while (len < cap) {
 		uint64_t pos = (uint64_t)addr + len;
 		if (pos >= FEX_GUEST32_TOP) {
+			out[0] = '\0';
 			errno = EFAULT;
 			return -1;
 		}
@@ -338,6 +357,7 @@ static int copy_guest_path(uint32_t addr, char* out, size_t cap)
 		if (pos + chunk > FEX_GUEST32_TOP)
 			chunk = (size_t)(FEX_GUEST32_TOP - pos);
 		if (fex_copy_from_guest(out + len, (const void*)(uintptr_t)pos, chunk) != 0) {
+			out[0] = '\0';
 			errno = EFAULT;
 			return -1;
 		}
@@ -345,8 +365,162 @@ static int copy_guest_path(uint32_t addr, char* out, size_t cap)
 			return 0;
 		len += chunk;
 	}
+	out[0] = '\0';
 	errno = (uint64_t)addr + len >= FEX_GUEST32_TOP ? EFAULT : ENAMETOOLONG;
 	return -1;
+}
+
+static void free_dlerror_page(void* page)
+{
+	t_dlerror_pending = 0;
+	if (page)
+		(void)fex_guest32_host_munmap(page, (size_t)page_size());
+}
+
+static void init_dlerror_key(void)
+{
+	if (pthread_key_create(&g_dlerror_key, free_dlerror_page) != 0) {
+		fprintf(stderr, "[mldr/fex32] cannot create dlerror TLS key\n");
+		abort();
+	}
+}
+
+static void set_dlerror(const char* msg)
+{
+	pthread_once(&g_dlerror_once, init_dlerror_key);
+	const size_t cap = (size_t)page_size();
+	char* buf = pthread_getspecific(g_dlerror_key);
+	if (!buf) {
+		void* mapped = fex_guest32_host_mmap(NULL, cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (mapped == MAP_FAILED)
+			return;
+		if (pthread_setspecific(g_dlerror_key, mapped) != 0) {
+			(void)fex_guest32_host_munmap(mapped, cap);
+			return;
+		}
+		buf = mapped;
+	}
+	snprintf(buf, cap, "%s", (msg && msg[0]) ? msg : "dynamic loader error");
+	t_dlerror_pending = 1;
+}
+
+static const char* peek_dlerror(void)
+{
+	pthread_once(&g_dlerror_once, init_dlerror_key);
+	const char* buf = pthread_getspecific(g_dlerror_key);
+	return (t_dlerror_pending && buf) ? buf : "dynamic loader error";
+}
+
+static uint32_t take_dlerror(void)
+{
+	pthread_once(&g_dlerror_once, init_dlerror_key);
+	char* buf = pthread_getspecific(g_dlerror_key);
+	const unsigned char had = t_dlerror_pending;
+	t_dlerror_pending = 0;
+	return (had && buf) ? (uint32_t)(uintptr_t)buf : 0;
+}
+
+static uint32_t dl32_encode(uint32_t idx, uint32_t gen)
+{
+	return (((gen & 0x7ffffu) + 1u) << 12) | (idx + 1u);
+}
+
+static uint32_t dl32_open(uint32_t name_addr, bool arg_ok, bool fatal)
+{
+	char path[PATH_MAX] = "";
+	if (!arg_ok) {
+		set_dlerror("unreadable guest stack");
+		goto out;
+	}
+	if (name_addr != 0 && copy_guest_path(name_addr, path, sizeof(path)) != 0) {
+		set_dlerror(errno == ENAMETOOLONG ? "library path too long" : "invalid library path");
+		goto out;
+	}
+	if (g_host.dlerror)
+		(void)g_host.dlerror();
+	void* host_h = g_host.dlopen(name_addr ? path : NULL);
+	if (!host_h) {
+		const char* err = g_host.dlerror ? g_host.dlerror() : NULL;
+		set_dlerror(err ? err : "dlopen failed");
+		goto out;
+	}
+	pthread_mutex_lock(&g_dl32_mutex);
+	uint32_t free_idx = DL32_MAX_HANDLES;
+	for (uint32_t i = 0; i < DL32_MAX_HANDLES; i++) {
+		struct dl32_slot* s = &g_dl32_slots[i];
+		if (s->refcount > 0 && s->host_handle == host_h) {
+			if (s->refcount == UINT32_MAX) {
+				free_idx = DL32_MAX_HANDLES + 1u;
+				break;
+			}
+			s->refcount++;
+			const uint32_t h32 = dl32_encode(i, s->gen);
+			pthread_mutex_unlock(&g_dl32_mutex);
+			return h32;
+		}
+		if (free_idx == DL32_MAX_HANDLES && s->refcount == 0 && s->busy == 0)
+			free_idx = i;
+	}
+	if (free_idx >= DL32_MAX_HANDLES) {
+		pthread_mutex_unlock(&g_dl32_mutex);
+		if (g_host.dlclose)
+			(void)g_host.dlclose(host_h);
+		set_dlerror(free_idx > DL32_MAX_HANDLES ? "dlopen reference count overflow" : "dlopen handle table exhausted");
+		goto out;
+	}
+	struct dl32_slot* slot = &g_dl32_slots[free_idx];
+	slot->host_handle = host_h;
+	slot->refcount = 1;
+	const uint32_t h32 = dl32_encode(free_idx, slot->gen);
+	pthread_mutex_unlock(&g_dl32_mutex);
+	return h32;
+out:
+	if (fatal) {
+		fprintf(stderr, "Cannot load %s (ELF): %s\n", name_addr ? (path[0] ? path : "(invalid)") : "(main)", peek_dlerror());
+		abort();
+	}
+	return 0;
+}
+
+static long dl32_close(uint32_t h32, bool arg_ok, bool fatal)
+{
+	int rc = -1;
+	const uint32_t raw_idx = h32 & 0xfffu;
+	if (!arg_ok || raw_idx == 0 || raw_idx > DL32_MAX_HANDLES) {
+		set_dlerror(arg_ok ? "invalid dynamic library handle" : "unreadable guest stack");
+		goto out;
+	}
+	const uint32_t idx = raw_idx - 1u;
+	pthread_mutex_lock(&g_dl32_mutex);
+	struct dl32_slot* slot = &g_dl32_slots[idx];
+	if (slot->refcount == 0 || dl32_encode(idx, slot->gen) != h32) {
+		pthread_mutex_unlock(&g_dl32_mutex);
+		set_dlerror("invalid dynamic library handle");
+		goto out;
+	}
+	slot->refcount--;
+	slot->busy++;
+	void* const host_h = slot->host_handle;
+	pthread_mutex_unlock(&g_dl32_mutex);
+	if (g_host.dlerror)
+		(void)g_host.dlerror();
+	rc = g_host.dlclose(host_h);
+	if (rc != 0) {
+		const char* err = g_host.dlerror ? g_host.dlerror() : NULL;
+		set_dlerror(err ? err : "dlclose failed");
+	}
+	pthread_mutex_lock(&g_dl32_mutex);
+	if (--slot->busy == 0 && slot->refcount == 0) {
+		slot->host_handle = NULL;
+		slot->gen++;
+	}
+	pthread_mutex_unlock(&g_dl32_mutex);
+out:
+	if (rc != 0 && fatal) {
+		fprintf(stderr, "Cannot dlclose library (ELF): %s\n", peek_dlerror());
+		abort();
+	}
+	return rc;
 }
 
 static uint32_t sem32_register(int* sem)
@@ -427,15 +601,30 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 	if (index >= DARLING_FEX_ELFCALL_COUNT)
 		return -ENOSYS;
 
-	// cdecl: the arguments are the words above the return address. Two are enough for what is implemented; a call
-	// that takes fewer may sit at the very end of the stack, where the second word does not exist.
 	uint32_t arg[2] = { 0, 0 };
-	if (fex_copy_from_guest(arg, (const void*)(uintptr_t)((uint64_t)state->esp + 4), sizeof(arg)) != 0 &&
-	    fex_copy_from_guest(arg, (const void*)(uintptr_t)((uint64_t)state->esp + 4), sizeof(arg[0])) != 0)
-		arg[0] = 0;
+	const uint64_t arg_base = (uint64_t)state->esp + 4;
+	const bool arg0_ok = arg_base + sizeof(arg[0]) <= FEX_GUEST32_TOP &&
+		fex_copy_from_guest(&arg[0], (const void*)(uintptr_t)arg_base, sizeof(arg[0])) == 0;
+	if (arg0_ok && arg_base + sizeof(arg) <= FEX_GUEST32_TOP)
+		(void)fex_copy_from_guest(&arg[1], (const void*)(uintptr_t)(arg_base + 4), sizeof(arg[1]));
 
 	long ret;
 	switch (index) {
+	case EC_INDEX(dlopen):
+		ret = g_host.dlopen ? (long)dl32_open(arg[0], arg0_ok, false) : unsupported(index, "the host has none");
+		break;
+	case EC_INDEX(dlopen_fatal):
+		ret = g_host.dlopen ? (long)dl32_open(arg[0], arg0_ok, true) : unsupported(index, "the host has none");
+		break;
+	case EC_INDEX(dlclose):
+		ret = g_host.dlclose ? dl32_close(arg[0], arg0_ok, false) : unsupported(index, "the host has none");
+		break;
+	case EC_INDEX(dlclose_fatal):
+		ret = g_host.dlclose ? dl32_close(arg[0], arg0_ok, true) : unsupported(index, "the host has none");
+		break;
+	case EC_INDEX(dlerror):
+		ret = g_host.dlerror ? (long)take_dlerror() : unsupported(index, "the host has none");
+		break;
 	case EC_INDEX(exit):
 		ret = CALL_VOID(exit, (int)arg[0]);
 		break;
@@ -620,6 +809,7 @@ long fex_elfcalls32_dispatch(uint32_t index, struct fex_i386_state* state)
 		break;
 	}
 	case EC_INDEX(postfork_child):
+		fex_elfcalls32_fork_reset_child();
 		ret = CALL_VOID(postfork_child);
 		break;
 	default:
