@@ -723,6 +723,18 @@ static uintptr_t g_tc_args[4];
 static unsigned long g_tc_stacksz, g_tc_pthsz, g_term_free, g_term_pthsz;
 static darling_thread_create_callbacks_t g_tc_cbs;
 static int g_term_called;
+static uint32_t g_cb32_fn, g_cb32_args[4];
+static size_t g_cb32_nargs;
+
+uint32_t fex_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs)
+{
+	g_cb32_fn = guest_fn;
+	g_cb32_nargs = nargs;
+	memset(g_cb32_args, 0, sizeof(g_cb32_args));
+	for (size_t i = 0; i < nargs && i < 4; i++)
+		g_cb32_args[i] = args[i];
+	return guest_fn + 7u;
+}
 
 static void* fake_thread_create(unsigned long ssz, unsigned long psz, void* ep, uintptr_t a3,
 	uintptr_t a4, uintptr_t a5, uintptr_t a6, darling_thread_create_callbacks_t cbs, void* dth)
@@ -1049,6 +1061,126 @@ static void test_elfcalls32(void)
 			"sem_open and shm_open reject a path crossing the 4 GiB boundary with EFAULT");
 		fex_guest32_munmap(fex_guest32_default(), 0xfffff000u, 4096);
 	}
+
+	// Distinct 4-pointer guest callback tuples (bsdthread vs workq), wrapper invocation, and slot exhaustion.
+	darling_thread_create_callbacks_t w1 = g_tc_cbs;
+	uint32_t* cbs32_wq = (uint32_t*)gbuf(16);
+	cbs32_wq[0] = 0x1110u; cbs32_wq[1] = 0x2220u; cbs32_wq[2] = 0x5550u; cbs32_wq[3] = 0x6660u;
+	tc_a[7] = guest(cbs32_wq);
+	check(elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0x22334400 && g_tc_cbs && g_tc_cbs != w1,
+		"distinct 4-pointer callback tuple gets its own host wrapper table");
+	darling_thread_create_callbacks_t w2 = g_tc_cbs;
+	tc_a[7] = guest(cbs32);
+	check(elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0x22334400 && g_tc_cbs == w1,
+		"identical callback tuple reuses its existing wrapper slot");
+
+	int cb_ok = (w1->thread_self_trap() == 0x1117u && g_cb32_fn == 0x1110u && g_cb32_nargs == 0);
+	w1->thread_set_tsd_base((void*)0x12340000, 9);
+	cb_ok &= (g_cb32_fn == 0x2220u && g_cb32_nargs == 2 && g_cb32_args[0] == 0x12340000u && g_cb32_args[1] == 9u);
+	w1->rpc_guard(41);
+	cb_ok &= (g_cb32_fn == 0x3330u && g_cb32_nargs == 1 && g_cb32_args[0] == 41u);
+	w1->rpc_unguard(41);
+	cb_ok &= (g_cb32_fn == 0x4440u && g_cb32_nargs == 1 && g_cb32_args[0] == 41u);
+	w2->rpc_guard(42);
+	cb_ok &= (g_cb32_fn == 0x5550u && g_cb32_nargs == 1 && g_cb32_args[0] == 42u);
+	w2->rpc_unguard(42);
+	cb_ok &= (g_cb32_fn == 0x6660u && g_cb32_nargs == 1 && g_cb32_args[0] == 42u);
+	check(cb_ok, "invoking w1 and w2 callbacks dispatches to each tuple without overwriting");
+
+	pid = fork();
+	if (pid == 0) {
+		freopen("/dev/null", "w", stderr);
+		w1->thread_set_tsd_base((void*)0x100000000ULL, 0);
+		_exit(0);
+	}
+	waitpid(pid, &status, 0);
+	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT,
+		"thread_set_tsd_base aborts on tsd_base >= 4 GiB");
+
+	pid = fork();
+	if (pid == 0) {
+		freopen("/dev/null", "w", stderr);
+		int ok = 1;
+		for (unsigned i = 2; i < 8; i++) {
+			cbs32_wq[3] = 0x7000u + i;
+			tc_a[7] = guest(cbs32_wq);
+			ok &= (elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0x22334400);
+		}
+		cbs32_wq[3] = 0x7999u;
+		errno = 0;
+		ok &= (elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0 && errno == ENOMEM);
+		_exit(ok ? 0 : 1);
+	}
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+		"9th distinct callback tuple fails loud with NULL and ENOMEM");
+
+	tc_a[7] = 0xfffffff8u;
+	errno = 0;
+	check(elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0 && errno == EFAULT,
+		"darling_thread_create rejects unreadable callbacks struct with EFAULT");
+	tc_a[7] = 0;
+	g_tc_ret = (void*)0x100000000ULL;
+	errno = 0;
+	check(elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0 && errno == ENOMEM,
+		"darling_thread_create rejects a host thread pointer at or above 4 GiB");
+	g_tc_ret = (void*)0x22334400;
+	struct fex_i386_state bad_sp = { .eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + EC(darling_thread_create), .esp = 0xfffffff0u };
+	errno = 0;
+	check(fex_linux_syscall32_dispatch(&bad_sp) == 0 && errno == EFAULT, "darling_thread_create rejects truncated stack with EFAULT");
+	bad_sp.eax = DARLING_FEX_ELFCALL_SYSCALL_BASE + EC(darling_thread_terminate);
+	errno = 0;
+	check(fex_linux_syscall32_dispatch(&bad_sp) == -1 && errno == EFAULT, "darling_thread_terminate rejects truncated stack with EFAULT");
+
+	// SEM32_MAX_SLOTS (1024) exhaustion and slot reclaim.
+	static int many_sems[1025];
+	uint32_t toks[1024];
+	strcpy(gname, "/darling_many");
+	so_a[0] = guest(gname);
+	int many_ok = 1;
+	for (unsigned i = 0; i < 1024; i++) {
+		g_sem_open_ret = &many_sems[i];
+		toks[i] = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+		many_ok &= (toks[i] > 0);
+	}
+	int closes_before = g_sem_close_count;
+	g_sem_open_ret = &many_sems[1024];
+	errno = 0;
+	many_ok &= (elfcall_n(EC(sem_open), so_a, 4, NULL) == 0 && errno == EMFILE && g_sem_close_count == closes_before + 1);
+	many_ok &= (elfcall(EC(sem_close), toks[0], 0, NULL) == 0);
+	toks[0] = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+	many_ok &= (toks[0] > 0);
+	for (unsigned i = 0; i < 1024; i++)
+		many_ok &= (elfcall(EC(sem_close), toks[i], 0, NULL) == 0);
+	check(many_ok, "SEM32_MAX_SLOTS exhaustion closes overflowed handle, sets EMFILE, and reclaims freed slots");
+
+	// Global fork lock DAG: parent unlock and child reset leave all four elfcalls32 mutexes usable.
+	tc_a[7] = guest(cbs32);
+	fex_elfcalls32_fork_lock();
+	fex_guest32_fork_lock();
+	fex_elfcalls_fork_lock();
+	pid = fork();
+	if (pid == 0) {
+		fex_elfcalls_fork_unlock(true);
+		fex_guest32_fork_unlock(true);
+		fex_elfcalls32_fork_reset_child();
+		g_sem_open_ret = &g_host_sem1;
+		uint32_t ctok = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+		int cok = fex_elfcalls32_table(&host) == table &&
+			elfcall(EC(dserver_socket_address), 0, 0, NULL) == sock &&
+			elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0x22334400 &&
+			ctok > 0 && elfcall(EC(sem_close), ctok, 0, NULL) == 0;
+		_exit(cok ? 0 : 1);
+	}
+	fex_elfcalls_fork_unlock(false);
+	fex_guest32_fork_unlock(false);
+	fex_elfcalls32_fork_unlock_parent();
+	waitpid(pid, &status, 0);
+	g_sem_open_ret = &g_host_sem1;
+	uint32_t ptok = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
+	check(pid > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+		ptok > 0 && elfcall(EC(sem_close), ptok, 0, NULL) == 0,
+		"fex_elfcalls32 fork lock/unlock_parent/reset_child keeps all mutexes usable across fork");
 }
 
 static uint64_t host_handler(int sig)

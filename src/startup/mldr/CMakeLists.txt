@@ -185,7 +185,7 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	endforeach ()
 	target_compile_definitions(mldr_fake_shim32 PRIVATE FAKE_RUN32)
 	add_executable(mldr_fexcore_run32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_run32.c
-		fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_guest_alloc32.c fex/fex_engine.cpp)
+		fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_guest_alloc32.c fex/fex_main32.c fex/fex_engine.cpp)
 	target_include_directories(mldr_fexcore_run32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_fexcore_run32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_fexcore_run32_test PRIVATE -pthread)

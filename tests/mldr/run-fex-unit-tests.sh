@@ -132,9 +132,10 @@ mkdir -p "$fake_dir"
 if [ $fexcore_paths_ok = 1 ] &&
 	"$cc" "${mldr_cflags[@]}" -shared -DFAKE_RUN32 -o "$fake_dir/fake_shim32.so" "$root/tests/mldr/fexcore_fake_shim.c" &&
 	"$cc" "${mldr_cflags[@]}" -shared -o "$fake_dir/fake_shim.so" "$root/tests/mldr/fexcore_fake_shim.c" &&
+	"$cc" "${mldr_cflags[@]}" -c -o "$out/fex_main32.o" "$fex_dir/fex_main32.c" &&
 	"$cc" "${mldr_cflags[@]}" -c -o "$out/fexcore_run32.o" "$root/tests/mldr/fexcore_run32.c"; then
 	FEXCORE_FAKE_SHIM_DIR=$fake_dir run_test mldr_fexcore_run32_test "$cxx" -pthread "$out/fexcore_run32.o" \
-		"${fexcore_paths_objs[@]:1}" -ldl
+		"$out/fex_main32.o" "${fexcore_paths_objs[@]:1}" -ldl
 else
 	echo "== mldr_fexcore_run32_test"
 	echo "FAIL mldr_fexcore_run32_test (build)"
