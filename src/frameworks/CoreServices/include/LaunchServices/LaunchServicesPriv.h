@@ -108,6 +108,11 @@ LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
 
+// Open URLs with optional arguments and environment for any newly launched application.
+// When requested, the PID identifies the same application as outLaunchedURL, or is zero if no guest app handled the request.
+OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *spec, CFArrayRef argv,
+    CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
+
 // Shows a file or folder in the host desktop's file manager (the folder containing it with the item selected when
 // reveal is set, otherwise the item opened). No file manager lives in the prefix, so this reaches the host through the
 // desktop portal; kLSApplicationNotFoundErr when it cannot.

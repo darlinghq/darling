@@ -20,7 +20,6 @@
 #include <LaunchServices/LaunchServices.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include "LSHostOpen.h"
-#include "LSLaunch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -384,7 +383,7 @@ static OSStatus send_documents_event(pid_t pid, CFArrayRef urls, Boolean print, 
  * when it checks in, and a process that never does is simply launched.
  */
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL);
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
 /* Whether two file URLs name the same path (a trailing slash does not matter). */
 static Boolean same_file_path(CFURLRef a, CFURLRef b)
@@ -405,7 +404,7 @@ static Boolean same_file_path(CFURLRef a, CFURLRef b)
 }
 
 static OSStatus deliver_urls(CFURLRef appURL, CFArrayRef itemURLs, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL)
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	/* The application among its own items (how open -a asks for just the application) is not a document. */
 	CFMutableArrayRef urls = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
@@ -418,13 +417,13 @@ static OSStatus deliver_urls(CFURLRef appURL, CFArrayRef itemURLs, Boolean newIn
 		if (!(is_file_url(item) && same_file_path(item, appURL)))
 			CFArrayAppendValue(urls, item);
 	}
-	result = deliver_items(appURL, urls, newInstance, print, params, outLaunchedURL);
+	result = deliver_items(appURL, urls, newInstance, print, params, outLaunchedURL, outApplicationPID);
 	CFRelease(urls);
 	return result;
 }
 
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL)
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, appURL);
 	CFStringRef identifier = bundle != NULL ? CFBundleGetIdentifier(bundle) : NULL;
@@ -482,6 +481,8 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 			CFRelease(*outLaunchedURL);
 		*outLaunchedURL = CFRetain(appURL);
 	}
+	if (outApplicationPID != NULL)
+		*outApplicationPID = pid;
 	return noErr;
 }
 
@@ -526,7 +527,7 @@ static CFURLRef copy_handler_app(CFURLRef url)
 
 /* Items that are documents or URLs for a scheme (not links the host desktop opens), grouped by handling application. */
 static OSStatus open_items_with_handlers(CFArrayRef urls, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL)
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	CFMutableDictionaryRef groups = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	OSStatus ret = noErr;
@@ -563,7 +564,7 @@ static OSStatus open_items_with_handlers(CFArrayRef urls, Boolean newInstance, B
 			CFDictionaryGetKeysAndValues(groups, apps, lists);
 			for (CFIndex i = 0; i < n; i++)
 			{
-				OSStatus temp = deliver_urls(apps[i], lists[i], newInstance, print, params, outLaunchedURL);
+				OSStatus temp = deliver_urls(apps[i], lists[i], newInstance, print, params, outLaunchedURL, outApplicationPID);
 				if (temp != noErr)
 					ret = temp;
 			}
@@ -602,11 +603,11 @@ static Boolean is_folder_without_handler(CFURLRef url)
 
 OSStatus LSOpenFromURLSpec(const LSLaunchURLSpec *inLaunchSpec, CFURLRef *outLaunchedURL)
 {
-	return _LSOpenFromURLSpecWithParameters(inLaunchSpec, NULL, NULL, outLaunchedURL);
+	return _LSOpenFromURLSpecWithParameters(inLaunchSpec, NULL, NULL, outLaunchedURL, NULL);
 }
 
 OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
-	CFDictionaryRef environment, CFURLRef *outLaunchedURL)
+	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	const struct launch_parameters params = { argv, environment };
 	CFIndex count, i;
@@ -617,6 +618,8 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 
 	if (outLaunchedURL != NULL)
 		*outLaunchedURL = NULL;
+	if (outApplicationPID != NULL)
+		*outApplicationPID = 0;
 
 	if (inLaunchSpec == NULL)
 		return paramErr;
@@ -628,7 +631,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 	if (inLaunchSpec->appURL != NULL)
 	{
 		/* The application opens all items, so it is launched once and handed the items as events. */
-		return deliver_urls(inLaunchSpec->appURL, inLaunchSpec->itemURLs, newInstance, print, &params, outLaunchedURL);
+		return deliver_urls(inLaunchSpec->appURL, inLaunchSpec->itemURLs, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 	}
 
 	if (count == 0)
@@ -646,7 +649,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 			 * is reopened unless a new one is asked for. Any other file is opened by its handler.
 			 */
 			if (is_application_url(url))
-				temp = deliver_items(url, NULL, newInstance, print, &params, outLaunchedURL);
+				temp = deliver_items(url, NULL, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
 				/* There is no Finder in the prefix, so a folder is shown by the host's file manager. */
 				temp = _LSOpenFileOnHost(url, FALSE);
@@ -672,7 +675,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 
 	if (CFArrayGetCount(items) > 0)
 	{
-		temp = open_items_with_handlers(items, newInstance, print, &params, outLaunchedURL);
+		temp = open_items_with_handlers(items, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 		if (temp != noErr)
 			ret = temp;
 	}
