@@ -112,4 +112,8 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFDateTime;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifExposureTime;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifISOSpeedRatings;
 
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGADictionary;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGACompression;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFCompression;
+
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */

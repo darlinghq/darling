@@ -36,10 +36,13 @@ const CFStringRef kCGImageDestinationBackgroundColor=(CFStringRef)@"kCGImageDest
 // Chosen where macOS gives no answer: the scaled copy is a device RGB bitmap, and an image that cannot be scaled (the bitmap
 // cannot be allocated) is not added at full size and Finalize returns false.
 // Test: tests/imageio-destination-max-pixel-size.c
-// OptimizeColorForSharing and PreserveGainMap are accepted and have no effect yet.
+// OptimizeColorForSharing, PreserveGainMap and EmbedThumbnail are accepted and have no effect yet.
 const CFStringRef kCGImageDestinationImageMaxPixelSize = CFSTR("kCGImageDestinationImageMaxPixelSize");
 const CFStringRef kCGImageDestinationOptimizeColorForSharing = CFSTR("kCGImageDestinationOptimizeColorForSharing");
 const CFStringRef kCGImageDestinationPreserveGainMap = CFSTR("kCGImageDestinationPreserveGainMap");
+// Like the options above, the value is the constant's own name (inferred, not observed on macOS).
+// Test: tests/src/imageio_tga_tiff_keys.c
+const CFStringRef kCGImageDestinationEmbedThumbnail = CFSTR("kCGImageDestinationEmbedThumbnail");
 
 // The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
 // 2^31, else 0 (no limit).
