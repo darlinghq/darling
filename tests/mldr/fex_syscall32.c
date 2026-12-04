@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -727,9 +728,12 @@ static int g_term_called;
 static uint32_t g_cb32_fn, g_cb32_args[4];
 static size_t g_cb32_nargs;
 
-static int g_fake_dlopen_calls, g_fake_dlclose_calls;
+static int g_fake_dlopen_calls, g_fake_dlclose_calls, g_dlclose_during_dlsym;
+static void* g_last_dlsym_handle;
+static uint32_t g_pinned_h32;
 static __thread char t_fake_dlerr[64];
 static __thread int t_fake_has_dlerr;
+static long elfcall(uint32_t index, uint32_t a0, uint32_t a1, struct fex_i386_state* out);
 
 static void* fake_dlopen(const char* name)
 {
@@ -757,6 +761,22 @@ static char* fake_dlerror(void)
 	char* r = t_fake_has_dlerr ? t_fake_dlerr : NULL;
 	t_fake_has_dlerr = 0;
 	return r;
+}
+
+static void* fake_dlsym(void* handle, const char* name)
+{
+	g_last_dlsym_handle = handle;
+	if (strcmp(name, "pin_close") == 0) {
+		int before = g_fake_dlclose_calls;
+		(void)elfcall(EC(dlclose), g_pinned_h32, 0, NULL);
+		g_dlclose_during_dlsym = (g_fake_dlclose_calls == before);
+		return dlsym(RTLD_DEFAULT, "strlen");
+	}
+	if (strcmp(name, "strlen") == 0 || strcmp(name, "optind") == 0)
+		return dlsym(RTLD_DEFAULT, name);
+	snprintf(t_fake_dlerr, sizeof(t_fake_dlerr), "nosym:%s", name);
+	t_fake_has_dlerr = 1;
+	return NULL;
 }
 
 struct dlerr_thread_ctx { uint32_t sp; int id; int ok; };
@@ -1304,6 +1324,47 @@ static void test_elfcalls32(void)
 		check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT,
 			which == 0 ? "dlopen_fatal aborts when host dlopen fails" : "dlclose_fatal aborts on forged handle");
 	}
+
+	host.dlsym = fake_dlsym;
+	fex_elfcalls32_table(&host);
+	const uint32_t s_strlen = gstr("strlen"), s_optind = gstr("optind"), s_nosym = gstr("nope_fn"), s_pin = gstr("pin_close");
+	const uint32_t fn1 = (uint32_t)elfcall(EC(dlsym), 0, s_strlen, NULL);
+	check(fn1 != 0 && g_last_dlsym_handle == RTLD_DEFAULT, "dlsym(0, ...) maps to RTLD_DEFAULT and returns <4 GiB stub");
+	const uint8_t* fstub = (const uint8_t*)(uintptr_t)fn1;
+	uint32_t stub_nr = 0;
+	memcpy(&stub_nr, fstub + 1, 4);
+	check(fstub[0] == 0xb8 && stub_nr >= DARLING_FEX_DLSYM_SYSCALL_BASE &&
+		stub_nr < DARLING_FEX_DLSYM_SYSCALL_BASE + DARLING_FEX_DLSYM_MAX_SLOTS &&
+		fstub[5] == 0xcd && fstub[6] == 0x80 && fstub[7] == 0xc3, "dlsym stub encodes mov $nr, %eax; int $0x80; ret");
+	check((uint32_t)elfcall(EC(dlsym_fatal), (uint32_t)-2, s_strlen, NULL) == fn1 && g_last_dlsym_handle == RTLD_DEFAULT,
+		"dlsym_fatal(-2, ...) maps Darwin RTLD_DEFAULT and deduplicates stub");
+	check((uint32_t)elfcall(EC(dlsym), 0xffffffffu, s_strlen, NULL) == fn1 && g_last_dlsym_handle == RTLD_NEXT,
+		"dlsym(0xffffffff, ...) maps to RTLD_NEXT");
+	check(SYS(stub_nr, 0, 0, 0, 0, 0, 0) == -ENOSYS, "dlsym32 stub dispatch returns -ENOSYS until signature dispatch lands");
+
+	check(elfcall(EC(dlsym), 0xdeadbeefu, s_strlen, NULL) == 0 && elfcall(EC(dlerror), 0, 0, NULL) != 0,
+		"dlsym rejects forged library handle with dlerror");
+	check(elfcall(EC(dlsym), 0, s_nosym, NULL) == 0 &&
+		strcmp((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "nosym:nope_fn") == 0,
+		"dlsym snapshots host dlerror on missing symbol");
+	check(elfcall(EC(dlsym), 0, s_optind, NULL) == 0 &&
+		strstr((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "above 4 GiB") != NULL,
+		"dlsym rejects >= 4 GiB STT_OBJECT symbol with dlerror");
+
+	g_pinned_h32 = (uint32_t)elfcall(EC(dlopen), s_liba, 0, NULL);
+	const int pre_pin_closes = g_fake_dlclose_calls;
+	check((uint32_t)elfcall(EC(dlsym), g_pinned_h32, s_pin, NULL) != 0 && g_dlclose_during_dlsym &&
+		g_fake_dlclose_calls == pre_pin_closes + 1 && elfcall(EC(dlclose), g_pinned_h32, 0, NULL) == -1,
+		"handle pinning defers concurrent dlclose until unlocked dlsym finishes");
+
+	pid = fork();
+	if (pid == 0) {
+		freopen("/dev/null", "w", stderr);
+		elfcall(EC(dlsym_fatal), 0, s_optind, NULL);
+		_exit(0);
+	}
+	waitpid(pid, &status, 0);
+	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, "dlsym_fatal aborts on >= 4 GiB STT_OBJECT symbol");
 }
 
 static uint64_t host_handler(int sig)
