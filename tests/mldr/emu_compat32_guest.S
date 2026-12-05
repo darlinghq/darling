@@ -30,6 +30,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define NR_munmap       91
 #define NR_rt_sigreturn 173
 #define NR_rt_sigaction 174
+#define NR_rt_sigprocmask 175
 #define NR_mmap2        192
 #define NR_set_thread_area 243
 
@@ -361,6 +362,71 @@ g32_alrm_handler:
 	movl	%eax, 12(%ecx)
 	movl	%cs, %eax
 	movl	%eax, 16(%ecx)
+	ret
+
+// uint32_t g32_deferred_signal(uint32_t stub): installs an ia32 SIGUSR2 handler through int $0x80 rt_sigaction and
+// calls the stub, whose 64-bit code sends SIGUSR2 to the thread; returns the stub's result (whether the signal waited)
+// times 100 plus the signal number the handler stored, with its %cs checked (12)
+	.globl g32_deferred_signal
+g32_deferred_signal:
+	pushl	%ebx
+	pushl	%esi
+	movl	$0, g32_flag
+	subl	$20, %esp
+	movl	$g32_sig_handler, 0(%esp)
+	movl	$0x04000004, 4(%esp)		// SA_RESTORER | SA_SIGINFO
+	movl	$g32_restorer, 8(%esp)
+	movl	$0, 12(%esp)
+	movl	$0, 16(%esp)
+	movl	$12, %ebx			// SIGUSR2
+	movl	%esp, %ecx
+	xorl	%edx, %edx
+	movl	$8, %esi
+	movl	$NR_rt_sigaction, %eax
+	int	$0x80
+	addl	$20, %esp
+	testl	%eax, %eax
+	jnz	9f
+	call	*12(%esp)
+	imull	$100, %eax
+	addl	g32_flag, %eax
+9:
+	popl	%esi
+	popl	%ebx
+	ret
+
+g32_sig_handler:
+	movl	%cs, %eax
+	cmpl	$0x23, %eax
+	jne	1f
+	movl	4(%esp), %eax
+	movl	%eax, g32_flag
+1:
+	ret
+
+// uint32_t g32_sigmask(uint32_t stub): calls the stub, then returns the low word of the thread's signal mask
+	.globl g32_sigmask
+g32_sigmask:
+	pushl	%ebx
+	pushl	%esi
+	call	*12(%esp)
+	subl	$8, %esp
+	movl	$0, %ebx			// SIG_BLOCK, with no set: reads the mask
+	xorl	%ecx, %ecx
+	movl	%esp, %edx
+	movl	$8, %esi
+	movl	$NR_rt_sigprocmask, %eax
+	int	$0x80
+	testl	%eax, %eax
+	jnz	1f
+	movl	0(%esp), %eax
+	jmp	2f
+1:
+	movl	$0xffffffff, %eax
+2:
+	addl	$8, %esp
+	popl	%esi
+	popl	%ebx
 	ret
 
 	.data

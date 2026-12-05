@@ -64,6 +64,11 @@ struct emu_compat32_thread {
 	uint8_t ret_x87;            // the result is a double, for ST(0)
 	uint8_t pad1[7];
 	uint64_t fpu_ret;
+	uint64_t guest_mask;        // the guest's signal mask while the thread runs 64-bit code
+	uint64_t host_set;          // the signals blocked in 64-bit code (HOST_BLOCKED)
+	uint8_t call_fp[8];         // far pointer (m16:32) to the call gate
+	uint8_t exit_fp[8];         // far pointer to the exit gate
+	bool guest_mask_set;        // guest_mask holds the guest's mask
 
 	emu_syscall32_cb_t syscall_cb;
 	uint32_t callback_stack_top;
@@ -84,6 +89,10 @@ _Static_assert(offsetof(struct emu_compat32_thread, ret_eax) == 32, "T_RET_EAX")
 _Static_assert(offsetof(struct emu_compat32_thread, ret_edx) == 36, "T_RET_EDX");
 _Static_assert(offsetof(struct emu_compat32_thread, ret_x87) == 40, "T_RET_X87");
 _Static_assert(offsetof(struct emu_compat32_thread, fpu_ret) == 48, "T_FPU_RET");
+_Static_assert(offsetof(struct emu_compat32_thread, guest_mask) == 56, "T_GUEST_MASK");
+_Static_assert(offsetof(struct emu_compat32_thread, host_set) == 64, "T_HOST_SET");
+_Static_assert(offsetof(struct emu_compat32_thread, call_fp) == 72, "T_CALL_FP");
+_Static_assert(offsetof(struct emu_compat32_thread, exit_fp) == 80, "T_EXIT_FP");
 _Static_assert(offsetof(struct emu_compat32_regs, esp) == 28 && offsetof(struct emu_compat32_regs, eflags) == 36,
 	"the register offsets of emu_compat32_x86_64.S");
 
@@ -91,6 +100,22 @@ _Static_assert(offsetof(struct emu_compat32_regs, esp) == 28 && offsetof(struct 
 __attribute__((visibility("hidden"))) uint8_t emu_compat32_have_fsgsbase;
 __attribute__((visibility("hidden"))) uint16_t emu_compat32_code32_sel = USER32_CS;
 __attribute__((visibility("hidden"))) uint16_t emu_compat32_data_sel;
+__attribute__((visibility("hidden"))) uint32_t emu_compat32_enter_eip;
+
+// The 32-bit code of the gate page (emu_compat32_x86_64.S).
+extern const uint8_t emu_compat32_gates32[], emu_compat32_gates32_call[], emu_compat32_gates32_enter[],
+	emu_compat32_gates32_return[], emu_compat32_gates32_end[];
+
+// What a guest thread's 64-bit code runs with blocked, besides the guest's own mask: every signal but those a fault
+// raises (which cannot wait) and SIGKILL and SIGSTOP (which cannot be blocked). A handler the guest installed
+// through int $0x80 gets an i386 frame, which the kernel would build on the host's stack and return from in 32-bit
+// code; such signals wait until the thread is back in guest code. Signals 32 and 33, which the C library keeps for
+// itself (cancellation, set*id), are blocked in guest code as well: their 64-bit handlers would run with the
+// guest's %fs. Nothing in mldr cancels threads or calls set*id.
+#define SIGBIT(n) (1ULL << ((n) - 1))
+#define HOST_BLOCKED (~(SIGBIT(SIGSEGV) | SIGBIT(SIGBUS) | SIGBIT(SIGILL) | SIGBIT(SIGFPE) | SIGBIT(SIGTRAP) | \
+	SIGBIT(SIGSYS) | SIGBIT(SIGKILL) | SIGBIT(SIGSTOP)))
+#define LIBC_INTERNAL_SIGNALS (SIGBIT(32) | SIGBIT(33))
 
 int emu_compat32_enter(struct emu_compat32_thread* t, struct emu_compat32_regs* regs) __attribute__((visibility("hidden")));
 void emu_compat32_resume_regs(struct emu_compat32_thread* t, const struct emu_compat32_regs* regs)
@@ -103,17 +128,16 @@ void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t 
 // The gate page, below 4 GiB, read-only and executable:
 //   0   call gate (64-bit code): movabs $emu_compat32_call_entry, %r11; jmp *%r11
 //   16  exit gate (64-bit code): movabs $emu_compat32_exit_entry, %r11; jmp *%r11
-//   32  far pointer (m16:32) to the call gate, with the 64-bit code selector
-//   40  far pointer to the exit gate
-//   48  return address of guest functions emu_compat32_call calls (32-bit code): ljmp *<exit gate pointer>
-#define GATE_CALL    0
-#define GATE_EXIT    16
-#define GATE_CALL_FP 32
-#define GATE_EXIT_FP 40
-#define GATE_RETURN  48
+//   32  the address of the call trampoline, which the stubs call through
+//   64  the 32-bit trampolines (emu_compat32_gates32): call, enter and return
+#define GATE_CALL     0
+#define GATE_EXIT     16
+#define GATE_CALL_PTR 32
+#define GATE_CODE32   64
 
 static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
 static uint32_t g_gate_page;
+static uint32_t g_gate_return;
 static uint16_t g_code64_sel;
 static int g_gs_entry = -1;
 static pthread_key_t g_thread_key;
@@ -169,13 +193,16 @@ static void init_once(void)
 	const uint32_t base = (uint32_t)(uintptr_t)gates;
 	write_abs_jump(gates + GATE_CALL, (const void*)emu_compat32_call_entry);
 	write_abs_jump(gates + GATE_EXIT, (const void*)emu_compat32_exit_entry);
-	write_far_pointer(gates + GATE_CALL_FP, base + GATE_CALL, g_code64_sel);
-	write_far_pointer(gates + GATE_EXIT_FP, base + GATE_EXIT, g_code64_sel);
-	// ljmp *abs32 (0xff /5, mod=00 rm=101: disp32)
-	uint8_t* r = gates + GATE_RETURN;
-	const uint32_t exit_fp = base + GATE_EXIT_FP;
-	r[0] = 0xff; r[1] = 0x2d;
-	memcpy(&r[2], &exit_fp, 4);
+	const size_t code32_size = (size_t)(emu_compat32_gates32_end - emu_compat32_gates32);
+	if (GATE_CODE32 + code32_size > page) {
+		fprintf(stderr, "mldr: the i386 mode-switch trampolines do not fit a page\n");
+		abort();
+	}
+	memcpy(gates + GATE_CODE32, emu_compat32_gates32, code32_size);
+	const uint32_t call32 = base + GATE_CODE32 + (uint32_t)(emu_compat32_gates32_call - emu_compat32_gates32);
+	memcpy(gates + GATE_CALL_PTR, &call32, 4);
+	emu_compat32_enter_eip = base + GATE_CODE32 + (uint32_t)(emu_compat32_gates32_enter - emu_compat32_gates32);
+	g_gate_return = base + GATE_CODE32 + (uint32_t)(emu_compat32_gates32_return - emu_compat32_gates32);
 	if (mprotect(gates, page, PROT_READ | PROT_EXEC) != 0) {
 		fprintf(stderr, "mldr: cannot make the i386 mode-switch gates executable: %s\n", strerror(errno));
 		abort();
@@ -192,11 +219,11 @@ void emu_compat32_set_use_fsgsbase(bool use)
 void emu_compat32_write_stub(uint8_t* dst, uint32_t nr)
 {
 	pthread_once(&g_init_once, init_once);
-	const uint32_t call_fp = g_gate_page + GATE_CALL_FP;
+	const uint32_t call_ptr = g_gate_page + GATE_CALL_PTR;
 	dst[0] = 0xb8;                       // movl $nr, %eax
 	memcpy(&dst[1], &nr, 4);
-	dst[5] = 0xff; dst[6] = 0x1d;        // lcall *abs32
-	memcpy(&dst[7], &call_fp, 4);
+	dst[5] = 0xff; dst[6] = 0x15;        // call *abs32
+	memcpy(&dst[7], &call_ptr, 4);
 	dst[11] = 0xc3;                      // ret
 	memset(&dst[12], 0xcc, EMU_COMPAT32_STUB_SIZE - 12);
 }
@@ -235,6 +262,9 @@ static struct emu_compat32_thread* current_thread(void)
 	memset(t, 0, sizeof(*t));
 	t->self = (uint64_t)(uintptr_t)t;
 	t->callback_stack_top = (uint32_t)(uintptr_t)(map + page + CALLBACK_STACK_SIZE);
+	t->host_set = HOST_BLOCKED;
+	write_far_pointer(t->call_fp, g_gate_page + GATE_CALL, g_code64_sel);
+	write_far_pointer(t->exit_fp, g_gate_page + GATE_EXIT, g_code64_sel);
 	t->mapping = map;
 	t->mapping_size = size;
 
@@ -269,6 +299,48 @@ static struct emu_compat32_thread* current_thread(void)
 	return t;
 }
 
+// The mask guest code starts with on a thread that has not run any: the thread's own (a thread of mldr's starts with
+// the guest's signals blocked, and keeps them so in callbacks), with the C library's signals added.
+static void ensure_guest_mask(struct emu_compat32_thread* t)
+{
+	if (t->guest_mask_set)
+		return;
+	uint64_t current = 0;
+	syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &current, sizeof(current));
+	t->guest_mask = current | LIBC_INTERNAL_SIGNALS;
+	t->guest_mask_set = true;
+}
+
+bool emu_compat32_guest_sigmask(uint64_t* mask)
+{
+	struct emu_compat32_thread* t = t_block;
+	if (t == NULL || !t->guest_mask_set)
+		return false;
+	*mask = t->guest_mask;
+	return true;
+}
+
+void emu_compat32_set_guest_sigmask(uint64_t mask)
+{
+	struct emu_compat32_thread* t = current_thread();
+	t->guest_mask = mask | LIBC_INTERNAL_SIGNALS;
+	t->guest_mask_set = true;
+}
+
+void emu_compat32_adopt_guest_sigmask(sigset_t* mask)
+{
+	uint64_t bits = 0;
+	for (int sig = 1; sig <= 64; sig++) {
+		if (sigismember(mask, sig) == 1)
+			bits |= SIGBIT(sig);
+	}
+	emu_compat32_set_guest_sigmask(bits);
+	for (int sig = 1; sig <= 64; sig++) {
+		if ((HOST_BLOCKED & SIGBIT(sig)) && sig != SIGKILL && sig != SIGSTOP)
+			sigaddset(mask, sig);
+	}
+}
+
 void* emu_compat32_current_block(void)
 {
 	return t_block;
@@ -279,7 +351,9 @@ void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t 
 	struct emu_i386_state st;
 	memset(&st, 0, sizeof(st));
 	st.eax = nr;
-	st.esp = guest_esp + 8; // past the far return address: the stub's own return address, then the arguments
+	// past the far return address and the call trampoline's return address: the stub's return address, then the
+	// arguments
+	st.esp = guest_esp + 12;
 
 	t->syscall_cb(&st);
 
@@ -305,7 +379,8 @@ uint32_t emu_compat32_call(uint32_t fn, const uint32_t* args, size_t nargs, emu_
 	for (size_t i = 0; i < nargs; i++)
 		((uint32_t*)(uintptr_t)sp)[i] = args[i];
 	sp -= 4;
-	*(uint32_t*)(uintptr_t)sp = g_gate_page + GATE_RETURN;
+	*(uint32_t*)(uintptr_t)sp = g_gate_return;
+	ensure_guest_mask(t);
 
 	struct emu_compat32_regs regs;
 	memset(&regs, 0, sizeof(regs));
@@ -319,6 +394,7 @@ uint32_t emu_compat32_call(uint32_t fn, const uint32_t* args, size_t nargs, emu_
 int emu_compat32_run(const struct emu_compat32_regs* in, emu_syscall32_cb_t syscall_cb)
 {
 	struct emu_compat32_thread* t = current_thread();
+	ensure_guest_mask(t);
 	struct emu_compat32_regs regs = *in;
 	t->syscall_cb = syscall_cb;
 	t->unwind_armed = true;

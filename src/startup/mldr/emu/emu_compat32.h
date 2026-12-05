@@ -45,10 +45,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - %ds and %es are set to the flat user data segment, which compatibility mode needs (a 64-bit process starts with
 //   null selectors there).
 //
-// Not handled yet (see darlinghq/darling#3047): a signal that arrives while a guest thread runs 64-bit code is delivered
-// in whatever ABI the guest installed its handler with, on the host stack; signal handlers installed by the 64-bit side
-// do not restore the C library's FS base first.
+// Signals: the guest installs its handlers with int $0x80, so the kernel delivers them in the i386 ABI, which works
+// only while the thread runs guest code. While it runs 64-bit code, those signals are blocked; the mask is switched in
+// the 32-bit trampolines of the gate page, before the switch to 64-bit code and after the switch back, so that no
+// signal finds the thread in between. Signals a fault raises are never blocked. The C library's own signals (32 and
+// 33) are blocked in guest code, where their handlers would find the guest's %fs.
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -97,6 +100,16 @@ void emu_compat32_resume(const struct emu_compat32_regs* regs, uint32_t guest_es
 // elf_calls entries (emu_elfcalls32.h) and the dlsym'd host functions (emu_dlsym32.h), by the number in state->eax.
 // Stores the result in `state` and returns it; -ENOSYS for a number no stub has.
 long emu_bridge32_dispatch(struct emu_i386_state* state);
+
+// The signal mask the calling thread's guest code has (the kernel's 64-bit set), while the thread runs 64-bit code
+// inside a call of the guest's: false when the thread has not run guest code. In 64-bit code the guest's signals are
+// blocked (see emu_compat32_x86_64.S), so the host thread's own mask is not the guest's.
+bool emu_compat32_guest_sigmask(uint64_t* mask);
+// Makes `mask` the signal mask the calling thread's guest code runs with when it is next entered.
+void emu_compat32_set_guest_sigmask(uint64_t mask);
+// For a new thread that has not run guest code: makes *mask the mask its guest code starts with, and changes *mask
+// to the one its 64-bit code runs with.
+void emu_compat32_adopt_guest_sigmask(sigset_t* mask);
 
 // For tests: use arch_prctl instead of wrfsbase to restore the C library's FS base.
 void emu_compat32_set_use_fsgsbase(bool use);

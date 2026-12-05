@@ -40,6 +40,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #if DARLING_EMU
 #include "../emu/emu_bridge.h"
 #include "../emu/emu_guest_alloc32.h"
+#endif
+#if DARLING_EMU_COMPAT32
+#include "../emu/emu_compat32.h"
 extern struct load_results mldr_load_results;
 #endif
 #include "thread_stack.h"
@@ -180,8 +183,20 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	sigset_t all;
 	sigfillset(&all);
 	pthread_sigmask(SIG_SETMASK, &all, &args.sigmask);
+	const sigset_t own_mask = args.sigmask;
+#if DARLING_EMU_COMPAT32
+	// called from guest code, whose mask is not the one this thread runs 64-bit code with
+	uint64_t guest_mask;
+	if (mldr_load_results.emulated_i386 && emu_compat32_guest_sigmask(&guest_mask)) {
+		sigemptyset(&args.sigmask);
+		for (int sig = 1; sig <= 64; sig++) {
+			if (guest_mask & (1ULL << (sig - 1)))
+				sigaddset(&args.sigmask, sig);
+		}
+	}
+#endif
 	int create_error = pthread_create(&nativeLibcThread, &attr, darling_thread_entry, &args);
-	pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
+	pthread_sigmask(SIG_SETMASK, &own_mask, NULL);
 	pthread_attr_destroy(&attr);
 
 	if (create_error != 0) {
@@ -267,6 +282,11 @@ static void* darling_thread_entry(void* p)
 		dthread->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (void*)(intptr_t)thread_self_port;
 	args.port = thread_self_port;
 
+#if DARLING_EMU_COMPAT32
+	// args.sigmask is the mask of the thread's guest code; its 64-bit code keeps the guest's signals blocked
+	if (mldr_load_results.emulated_i386)
+		emu_compat32_adopt_guest_sigmask(&args.sigmask);
+#endif
 	pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
 
 	__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);

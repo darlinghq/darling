@@ -61,7 +61,7 @@ static void check(int ok, const char* what)
 #define G32(sym) ((uint32_t)(uintptr_t)&(sym))
 extern char g32_add[], g32_write[], g32_mmap[], g32_munmap[], g32_tsd_call[], g32_gs_read[], g32_call1[];
 extern char g32_call_double[], g32_loop_calls[], g32_fork_exit[], g32_fork_exec[], g32_fork64[];
-extern char g32_native_signal[], g32_spin[], g32_alrm_handler[];
+extern char g32_native_signal[], g32_spin[], g32_alrm_handler[], g32_deferred_signal[], g32_sigmask[];
 
 // What the stubs call: the numbers the test's dispatcher answers.
 enum {
@@ -71,6 +71,7 @@ enum {
 	NR_BLOCK,       // whether the thread block is the thread's own; the counter of calls
 	NR_FORK,        // fork() in 64-bit code
 	NR_SIGRET,      // the routed sigreturn of the redirected SIGALRM
+	NR_RAISE,       // SIGUSR2 to the calling thread, from 64-bit code: whether it is still pending on return
 	NR_COUNT
 };
 
@@ -134,6 +135,13 @@ static long dispatch(struct emu_i386_state* st)
 		*(volatile uint32_t*)(uintptr_t)f->spin_flag = f->seen_sig;
 		g_redirected = (f->seen_sig == SIGALRM && f->seen_cs == 0x23) ? 1 : -1;
 		emu_compat32_resume(&f->saved, f->guest_esp);
+	}
+	case NR_RAISE: {
+		syscall(SYS_tgkill, getpid(), (pid_t)syscall(SYS_gettid), SIGUSR2);
+		sigset_t pending;
+		sigpending(&pending);
+		st->eax = sigismember(&pending, SIGUSR2) == 1 ? 1 : 0;
+		break;
 	}
 	default:
 		st->eax = (uint32_t)-ENOSYS;
@@ -421,6 +429,16 @@ static void test_signals(void)
 	check(*flag == SIGALRM && g_redirected == 1,
 		"a 64-bit handler redirects interrupted guest code to a 32-bit handler, which returns through a routed sigreturn");
 	signal(SIGALRM, SIG_DFL);
+
+	const uint32_t raise_stub = STUB(NR_RAISE);
+	check(call32(g32_deferred_signal, &raise_stub, 1) == 100 + SIGUSR2,
+		"a signal with an ia32 handler, sent while the thread runs 64-bit code, waits for guest code and is handled there");
+	signal(SIGUSR2, SIG_DFL);
+
+	const uint32_t echo_stub = STUB(NR_ECHO);
+	const uint32_t mask = call32(g32_sigmask, &echo_stub, 1);
+	check((mask & ((1u << (SIGUSR2 - 1)) | (1u << (SIGTERM - 1)) | (1u << (SIGALRM - 1)))) == 0,
+		"guest code gets its own signal mask back after a call into 64-bit code");
 }
 
 static void test_sysv64_invoke(void)
