@@ -38,8 +38,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "dthreads.h"
 #include "../loader.h"
 #if defined(__aarch64__)
-#include "../fex/fex_bridge.h"
-#include "../fex/fex_guest_alloc32.h"
+#include "../emu/emu_bridge.h"
+#include "../emu/emu_guest_alloc32.h"
 extern struct load_results mldr_load_results;
 #endif
 #include "thread_stack.h"
@@ -191,7 +191,7 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 #if defined(__aarch64__)
 			if (mldr_load_results.emulated_i386) {
 				dthread32_t dthread32 = pth;
-				fex_guest32_host_munmap((void*)(uintptr_t)dthread32->freeaddr, dthread32->freesize);
+				emu_guest32_host_munmap((void*)(uintptr_t)dthread32->freeaddr, dthread32->freesize);
 			} else
 #endif
 			{
@@ -235,7 +235,7 @@ static void* darling_thread_entry(void* p)
 	if (mldr_load_results.emulated_i386)
 		tsd_base = &dthread32->tsd[0];
 	if (mldr_load_results.emulated_x86_64)
-		fex_set_current_thread_gs_base((uint64_t)(uintptr_t)tsd_base);
+		emu_set_current_thread_gs_base((uint64_t)(uintptr_t)tsd_base);
 #endif
 	args.callbacks->rpc_guard(new_rpc_fd);
 
@@ -274,7 +274,7 @@ static void* darling_thread_entry(void* p)
 		// Terminate the Linux thread
 #if defined(__aarch64__)
 		if (mldr_load_results.emulated_i386)
-			fex_guest32_host_munmap(t_freeaddr, t_freesize);
+			emu_guest32_host_munmap(t_freeaddr, t_freesize);
 		else
 #endif
 			munmap(t_freeaddr, t_freesize);
@@ -328,7 +328,7 @@ static void* darling_thread_entry(void* p)
 	);
 #elif defined(__aarch64__)
 	if (mldr_load_results.emulated_x86_64) {
-		fex_start_darling_thread(
+		emu_start_darling_thread(
 			args.pth,
 			args.port,
 			arg3,
@@ -340,7 +340,7 @@ static void* darling_thread_entry(void* p)
 			(uintptr_t)&dthread->tsd[0]);
 	}
 	if (mldr_load_results.emulated_i386)
-		fex_start_darling_thread32(args.pth, args.port, arg3, args.arg1, args.arg2, args.arg3,
+		emu_start_darling_thread32(args.pth, args.port, arg3, args.arg1, args.arg2, args.arg3,
 			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr);
 	asm volatile(
 		// Zero out the frame pointer.

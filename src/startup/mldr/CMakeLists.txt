@@ -39,21 +39,21 @@ add_executable(mldr ${mldr_sources})
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	enable_language(ASM)
 	target_sources(mldr PRIVATE
-		fex/fex_elfcalls.c
-		fex/fex_syscall.c
-		fex/fex_syscall32.c
-		fex/fex_abi32.c
-		fex/fex_guest_alloc32.c
-		fex/fex_aapcs64_invoke.S
-		fex/fex_dlsym32.c
-		fex/fex_dlsym32_sigs.c
-		fex/fex_dlsym32_gl_sigs.c
-		fex/fex_elfcalls32.c
-		fex/fex_space32.c
-		fex/fex_main32.c
-		fex/fex_engine.cpp
+		emu/emu_elfcalls.c
+		emu/emu_syscall.c
+		emu/emu_syscall32.c
+		emu/emu_abi32.c
+		emu/emu_guest_alloc32.c
+		emu/emu_aapcs64_invoke.S
+		emu/emu_dlsym32.c
+		emu/emu_dlsym32_sigs.c
+		emu/emu_dlsym32_gl_sigs.c
+		emu/emu_elfcalls32.c
+		emu/emu_space32.c
+		emu/emu_main32.c
+		emu/emu_engine.cpp
 	)
-	set_source_files_properties(fex/fex_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")
+	set_source_files_properties(emu/emu_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")
 endif()
 
 target_compile_options(mldr PRIVATE -pthread)
@@ -123,7 +123,7 @@ add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
 add_executable(mldr_thread_stack_test ${CMAKE_SOURCE_DIR}/tests/mldr/thread_stack.c elfcalls/thread_stack.c)
 target_include_directories(mldr_thread_stack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-	target_sources(mldr_thread_stack_test PRIVATE fex/fex_guest_alloc32.c)
+	target_sources(mldr_thread_stack_test PRIVATE emu/emu_guest_alloc32.c)
 	target_compile_options(mldr_thread_stack_test PRIVATE -pthread)
 	target_link_options(mldr_thread_stack_test PRIVATE -pthread)
 endif()
@@ -165,65 +165,65 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 endif()
 
 if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-	add_executable(mldr_fex_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/fex_bridge.c fex/fex_elfcalls.c fex/fex_syscall.c)
-	target_include_directories(mldr_fex_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr_fex_bridge_test PRIVATE -pthread)
-	target_link_options(mldr_fex_bridge_test PRIVATE -pthread)
-	target_link_libraries(mldr_fex_bridge_test PRIVATE -ldl)
-	add_test(NAME mldr_fex_bridge COMMAND mldr_fex_bridge_test)
+	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c)
+	target_include_directories(mldr_emu_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_bridge_test PRIVATE -pthread)
+	target_link_options(mldr_emu_bridge_test PRIVATE -pthread)
+	target_link_libraries(mldr_emu_bridge_test PRIVATE -ldl)
+	add_test(NAME mldr_emu_bridge COMMAND mldr_emu_bridge_test)
 
-	add_executable(mldr_fexcore_paths_test ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_paths.c
-		fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_guest_alloc32.c fex/fex_engine.cpp)
-	target_include_directories(mldr_fexcore_paths_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	set_target_properties(mldr_fexcore_paths_test PROPERTIES LINKER_LANGUAGE CXX)
-	target_compile_options(mldr_fexcore_paths_test PRIVATE -pthread)
-	target_link_options(mldr_fexcore_paths_test PRIVATE -pthread)
-	target_link_libraries(mldr_fexcore_paths_test PRIVATE -ldl)
-	add_test(NAME mldr_fexcore_paths COMMAND mldr_fexcore_paths_test)
+	add_executable(mldr_emu_backend_paths_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_backend_paths.c
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
+	target_include_directories(mldr_emu_backend_paths_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	set_target_properties(mldr_emu_backend_paths_test PROPERTIES LINKER_LANGUAGE CXX)
+	target_compile_options(mldr_emu_backend_paths_test PRIVATE -pthread)
+	target_link_options(mldr_emu_backend_paths_test PRIVATE -pthread)
+	target_link_libraries(mldr_emu_backend_paths_test PRIVATE -ldl)
+	add_test(NAME mldr_emu_backend_paths COMMAND mldr_emu_backend_paths_test)
 
-	# fex_run_thread32 against two fake shims, one with the i386 entry point and one without
+	# emu_run_thread32 against two fake shims, one with the i386 entry point and one without
 	foreach (fake_shim fake_shim fake_shim32)
-		add_library(mldr_${fake_shim} MODULE ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_fake_shim.c)
+		add_library(mldr_${fake_shim} MODULE ${CMAKE_SOURCE_DIR}/tests/mldr/emu_fake_backend.c)
 		target_include_directories(mldr_${fake_shim} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 		set_target_properties(mldr_${fake_shim} PROPERTIES PREFIX "" OUTPUT_NAME ${fake_shim}
 			LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
 	endforeach ()
 	target_compile_definitions(mldr_fake_shim32 PRIVATE FAKE_RUN32)
-	add_executable(mldr_fexcore_run32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_run32.c
-		fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_guest_alloc32.c fex/fex_main32.c fex/fex_engine.cpp)
-	target_include_directories(mldr_fexcore_run32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	set_target_properties(mldr_fexcore_run32_test PROPERTIES LINKER_LANGUAGE CXX)
-	target_compile_options(mldr_fexcore_run32_test PRIVATE -pthread)
-	target_link_options(mldr_fexcore_run32_test PRIVATE -pthread)
-	target_link_libraries(mldr_fexcore_run32_test PRIVATE -ldl)
-	add_dependencies(mldr_fexcore_run32_test mldr_fake_shim mldr_fake_shim32)
-	add_test(NAME mldr_fexcore_run32 COMMAND mldr_fexcore_run32_test)
-	set_tests_properties(mldr_fexcore_run32 PROPERTIES
-		ENVIRONMENT FEXCORE_FAKE_SHIM_DIR=${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
+	add_executable(mldr_emu_run32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_run32.c
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_main32.c emu/emu_engine.cpp)
+	target_include_directories(mldr_emu_run32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	set_target_properties(mldr_emu_run32_test PROPERTIES LINKER_LANGUAGE CXX)
+	target_compile_options(mldr_emu_run32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_run32_test PRIVATE -pthread)
+	target_link_libraries(mldr_emu_run32_test PRIVATE -ldl)
+	add_dependencies(mldr_emu_run32_test mldr_fake_shim mldr_fake_shim32)
+	add_test(NAME mldr_emu_run32 COMMAND mldr_emu_run32_test)
+	set_tests_properties(mldr_emu_run32 PROPERTIES
+		ENVIRONMENT EMU_FAKE_BACKEND_DIR=${CMAKE_CURRENT_BINARY_DIR}/fake_shims)
 
-	add_executable(mldr_fex_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fex_syscall32.c fex/fex_syscall32.c
-		fex/fex_abi32.c fex/fex_guest_alloc32.c fex/fex_aapcs64_invoke.S fex/fex_dlsym32.c fex/fex_dlsym32_sigs.c
-		fex/fex_dlsym32_gl_sigs.c fex/fex_elfcalls32.c fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_engine.cpp)
-	target_include_directories(mldr_fex_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	set_target_properties(mldr_fex_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
-	target_compile_options(mldr_fex_syscall32_test PRIVATE -pthread)
-	target_link_options(mldr_fex_syscall32_test PRIVATE -pthread)
-	target_link_libraries(mldr_fex_syscall32_test PRIVATE ${CMAKE_DL_LIBS} m)
-	add_test(NAME mldr_fex_syscall32 COMMAND mldr_fex_syscall32_test)
+	add_executable(mldr_emu_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_syscall32.c emu/emu_syscall32.c
+		emu/emu_abi32.c emu/emu_guest_alloc32.c emu/emu_aapcs64_invoke.S emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c
+		emu/emu_dlsym32_gl_sigs.c emu/emu_elfcalls32.c emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_engine.cpp)
+	target_include_directories(mldr_emu_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	set_target_properties(mldr_emu_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
+	target_compile_options(mldr_emu_syscall32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_syscall32_test PRIVATE -pthread)
+	target_link_libraries(mldr_emu_syscall32_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_syscall32 COMMAND mldr_emu_syscall32_test)
 
-	add_executable(mldr_fex_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/fex_abi32.c fex/fex_abi32.c)
-	target_include_directories(mldr_fex_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	add_test(NAME mldr_fex_abi32 COMMAND mldr_fex_abi32_test)
+	add_executable(mldr_emu_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_abi32.c emu/emu_abi32.c)
+	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_emu_abi32 COMMAND mldr_emu_abi32_test)
 
-	add_executable(mldr_fex_guest_alloc32_test ${CMAKE_SOURCE_DIR}/tests/mldr/guest_alloc32.c fex/fex_guest_alloc32.c)
-	target_include_directories(mldr_fex_guest_alloc32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)
-	target_link_options(mldr_fex_guest_alloc32_test PRIVATE -pthread)
-	add_test(NAME mldr_fex_guest_alloc32 COMMAND mldr_fex_guest_alloc32_test)
+	add_executable(mldr_emu_guest_alloc32_test ${CMAKE_SOURCE_DIR}/tests/mldr/guest_alloc32.c emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_guest_alloc32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_guest_alloc32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_guest_alloc32_test PRIVATE -pthread)
+	add_test(NAME mldr_emu_guest_alloc32 COMMAND mldr_emu_guest_alloc32_test)
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
-		fex/fex_space32.c fex/fex_guest_alloc32.c fex/fex_elfcalls32.c)
+		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
@@ -334,10 +334,10 @@ if (WITH_FEXCORE)
 	message(STATUS "WITH_FEXCORE: building libdarling-fexcore.so from FEX sources ${FEXCORE_SOURCE_DIR} and build tree ${FEXCORE_BUILD_DIR}")
 
 	add_library(darling-fexcore SHARED
-		fex/darling_fexcore_adapter.cpp
-		fex/darling_fexcore_signals.cpp
-		fex/darling_fexcore_sigframe.cpp
-		fex/darling_fexcore_sigstack.cpp
+		emu/fex/darling_fexcore_adapter.cpp
+		emu/fex/darling_fexcore_signals.cpp
+		emu/fex/darling_fexcore_sigframe.cpp
+		emu/fex/darling_fexcore_sigstack.cpp
 		${FEXCORE_SOURCE_DIR}/FEXCore/Source/Utils/AllocatorHooks.cpp
 		${FEXCORE_SOURCE_DIR}/Source/Common/HostFeatures.cpp
 		${FEXCORE_SOURCE_DIR}/Source/Common/CPUInfo.cpp
@@ -413,23 +413,23 @@ if (WITH_FEXCORE)
 	install(FILES ${FEXCORE_SOURCE_DIR}/External/cephes/LICENSE
 		DESTINATION libexec/darling/usr/share/licenses/darling-fexcore RENAME LICENSE-cephes)
 
-	add_executable(mldr_fexcore_callbacks_test ${CMAKE_SOURCE_DIR}/tests/mldr/fexcore_callbacks.c
-		fex/fex_elfcalls.c fex/fex_syscall.c fex/fex_guest_alloc32.c fex/fex_engine.cpp)
-	target_include_directories(mldr_fexcore_callbacks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	set_target_properties(mldr_fexcore_callbacks_test PROPERTIES LINKER_LANGUAGE CXX)
-	target_compile_options(mldr_fexcore_callbacks_test PRIVATE -pthread)
-	target_link_options(mldr_fexcore_callbacks_test PRIVATE -pthread)
-	target_link_libraries(mldr_fexcore_callbacks_test PRIVATE -ldl)
-	add_dependencies(mldr_fexcore_callbacks_test darling-fexcore)
+	add_executable(mldr_emu_callbacks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_callbacks.c
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
+	target_include_directories(mldr_emu_callbacks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	set_target_properties(mldr_emu_callbacks_test PROPERTIES LINKER_LANGUAGE CXX)
+	target_compile_options(mldr_emu_callbacks_test PRIVATE -pthread)
+	target_link_options(mldr_emu_callbacks_test PRIVATE -pthread)
+	target_link_libraries(mldr_emu_callbacks_test PRIVATE -ldl)
+	add_dependencies(mldr_emu_callbacks_test darling-fexcore)
 	# Exits 77 (skipped) on hosts whose page size is not 4 KB; run it inside muvm there.
-	add_test(NAME mldr_fexcore_callbacks
-		COMMAND mldr_fexcore_callbacks_test $<TARGET_FILE:darling-fexcore>)
-	set_tests_properties(mldr_fexcore_callbacks PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME mldr_emu_callbacks
+		COMMAND mldr_emu_callbacks_test $<TARGET_FILE:darling-fexcore>)
+	set_tests_properties(mldr_emu_callbacks PROPERTIES SKIP_RETURN_CODE 77)
 
 	# The i386 and x86_64 guest programs through the shim (skipped unless the host has 4 KiB pages)
-	add_test(NAME mldr_fex_guest
-		COMMAND ${CMAKE_SOURCE_DIR}/tests/mldr/run-fex-guest-tests.sh $<TARGET_FILE:darling-fexcore>)
-	set_tests_properties(mldr_fex_guest PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME mldr_emu_guest
+		COMMAND ${CMAKE_SOURCE_DIR}/tests/mldr/run-emu-guest-tests.sh $<TARGET_FILE:darling-fexcore>)
+	set_tests_properties(mldr_emu_guest PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # mldr must refuse to start without a darlingserver socket path instead of falling back

@@ -39,8 +39,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "commpage.h"
 #include "loader.h"
 #if defined(__aarch64__)
-#include "fex/fex_bridge.h"
-#include "fex/fex_space32.h"
+#include "emu/emu_bridge.h"
+#include "emu/emu_space32.h"
 #endif
 #include "socket_bitmap.h"
 #include "image_protection.h"
@@ -768,7 +768,7 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 // it is taken, execute ourselves again to get another placement.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
 #if defined(__aarch64__)
-	// An i386 guest on aarch64 is not a 32-bit process: the host's stack is far above 4 GiB, and fex_space32_setup()
+	// An i386 guest on aarch64 is not a 32-bit process: the host's stack is far above 4 GiB, and emu_space32_setup()
 	// places the commpage (fixed, 0xffff0000) and the stack in the guest's own space, so there is nothing to probe or
 	// to retry by executing again (commpage_address() below is the arm32 one, 0xffff4000, not the guest's).
 	if (lr->emulated_i386)
@@ -879,7 +879,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 #if defined(__aarch64__)
 	if (lr->emulated_i386) {
 		// guest memory: the commpage and the stack below it are placed by the guest's allocator
-		fex_space32_setup(lr, size);
+		emu_space32_setup(lr, size);
 	} else {
 #endif
 	commpage_setup_arch(is_64_bit, lr->emulated_x86_64);
@@ -1150,10 +1150,10 @@ static void start_thread(struct load_results* lr) {
 	);
 #elif defined(__aarch64__)
 	if (lr->emulated_x86_64) {
-		fex_start_main_thread(lr);
+		emu_start_main_thread(lr);
 	}
 	if (lr->emulated_i386) {
-		fex_start_main_thread32(lr);
+		emu_start_main_thread32(lr);
 	}
 	__asm__ volatile(
 		"mov sp, %1\n"

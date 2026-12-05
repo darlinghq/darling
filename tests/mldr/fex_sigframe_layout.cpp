@@ -1,6 +1,6 @@
 // The x86_64 signal frame the FEXCore shim builds, against the Linux x86_64 ABI a guest handler relies on.
 // Needs FEX's source tree for its x86_64 ucontext definitions (header only), not FEXCore itself.
-#include "fex/darling_fexcore_sigframe_layout.h"
+#include "emu/fex/darling_fexcore_sigframe_layout.h"
 
 #include <cstddef>
 #include <cstdio>

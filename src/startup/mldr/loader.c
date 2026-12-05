@@ -51,9 +51,9 @@ static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int
 // 4 GiB and are the allocator's to hand out (and to know), which the host's mmap(NULL) does not do on aarch64.
 // Everything else uses the host's calls as before.
 #if defined(GEN_32BIT) && defined(__aarch64__)
-#include "fex/fex_guest_alloc32.h"
-#define LOADER_MMAP(...) fex_guest32_host_mmap(__VA_ARGS__)
-#define LOADER_MUNMAP(...) fex_guest32_host_munmap(__VA_ARGS__)
+#include "emu/emu_guest_alloc32.h"
+#define LOADER_MMAP(...) emu_guest32_host_mmap(__VA_ARGS__)
+#define LOADER_MUNMAP(...) emu_guest32_host_munmap(__VA_ARGS__)
 
 #include <sys/stat.h>
 
@@ -106,7 +106,7 @@ static void mldr_check_commands32(const uint8_t* cmds, uint32_t ncmds, uint32_t 
 				fprintf(stderr, "Segment command %u of the Mach-O image is truncated.\n", i);
 				exit(1);
 			}
-			if ((uint64_t)seg->vmaddr + seg->vmsize > FEX_GUEST32_TOP)
+			if ((uint64_t)seg->vmaddr + seg->vmsize > EMU_GUEST32_TOP)
 			{
 				fprintf(stderr, "Segment %.16s of the Mach-O image reaches past 4 GiB.\n", seg->segname);
 				exit(1);

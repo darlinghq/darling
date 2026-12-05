@@ -58,7 +58,7 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset)
 }
 
 #if defined(__aarch64__)
-struct elf_calls* fex_elfcalls_get_trampoline_table(const struct elf_calls* host_calls)
+struct elf_calls* emu_elfcalls_get_trampoline_table(const struct elf_calls* host_calls)
 {
 	return (struct elf_calls*) host_calls;
 }

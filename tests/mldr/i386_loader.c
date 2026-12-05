@@ -3,15 +3,15 @@
 #endif
 
 // Host-side test of mldr's i386 path on an aarch64 host: the real 32-bit loader (loader.c) and stack builder (stack.c),
-// with fex_space32_setup() and the guest allocator, on a small Mach-O image the test writes. Nothing is run: it checks
+// with emu_space32_setup() and the guest allocator, on a small Mach-O image the test writes. Nothing is run: it checks
 // what the guest would find, in memory below 4 GiB: the image where its segments say, the commpage at 0xffff0000, and the
 // entry stack with copies of the argument and environment strings (the originals are on the host's stack, above 4 GiB).
 // Each case runs in a child process, as the loader exits on a failed mapping.
 
 #include <fcntl.h>
 #include <sys/wait.h>
-#include "fex/fex_bridge.h"
-#include "fex/fex_guest_alloc32.h"
+#include "emu/emu_bridge.h"
+#include "emu/emu_guest_alloc32.h"
 #include "i386_loader_stubs.h"
 
 #define GEN_32BIT
@@ -25,29 +25,29 @@
 #define DATA_ENTRY     0x400010u
 #define UNIT           0x10000u // alignment that suits every host page size
 
-// fex_elfcalls32.c copies the guest's stack arguments with this; nothing here calls an elf_calls entry.
-int fex_copy_from_guest(void* dst, const void* guest, size_t len)
+// emu_elfcalls32.c copies the guest's stack arguments with this; nothing here calls an elf_calls entry.
+int emu_copy_from_guest(void* dst, const void* guest, size_t len)
 {
 	memcpy(dst, guest, len);
 	return 0;
 }
 
-int fex_copy_to_guest(void* guest, const void* src, size_t len)
+int emu_copy_to_guest(void* guest, const void* src, size_t len)
 {
 	memcpy(guest, src, len);
 	return 0;
 }
 
-void fex_elfcalls_fork_lock(void) {}
-void fex_elfcalls_fork_unlock(bool is_child) { (void)is_child; }
-void fex_signals_after_fork_child(void) {}
-bool fex_elfcalls_has_pending_terminate(void) { return false; }
-void fex_elfcalls_defer_terminate_fn(fex_thread_terminate_fn_t fn, void* s, unsigned long f, unsigned long p) { (void)fn; (void)s; (void)f; (void)p; }
-uint32_t fex_invoke_guest_callback32(uint32_t fn, const uint32_t* a, size_t n) { (void)fn; (void)a; (void)n; return 0; }
-uint32_t fex_dlsym32_wrap(void* sym, const char* name, char* err, size_t cap) { (void)sym; (void)name; (void)err; (void)cap; return 0; }
-void fex_dlsym32_fork_lock(void) {}
-void fex_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
-void fex_dlsym32_fork_reset(void) {}
+void emu_elfcalls_fork_lock(void) {}
+void emu_elfcalls_fork_unlock(bool is_child) { (void)is_child; }
+void emu_signals_after_fork_child(void) {}
+bool emu_elfcalls_has_pending_terminate(void) { return false; }
+void emu_elfcalls_defer_terminate_fn(emu_thread_terminate_fn_t fn, void* s, unsigned long f, unsigned long p) { (void)fn; (void)s; (void)f; (void)p; }
+uint32_t emu_invoke_guest_callback32(uint32_t fn, const uint32_t* a, size_t n) { (void)fn; (void)a; (void)n; return 0; }
+uint32_t emu_dlsym32_wrap(void* sym, const char* name, char* err, size_t cap) { (void)sym; (void)name; (void)err; (void)cap; return 0; }
+void emu_dlsym32_fork_lock(void) {}
+void emu_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
+void emu_dlsym32_fork_reset(void) {}
 
 static int failures;
 
@@ -241,14 +241,14 @@ static int whole_path(uintptr_t unused)
 		return 23;
 
 	// mapped by the guest's allocator, so the guest owns the image and not the commpage
-	struct fex_guest_space32* space = fex_guest32_default();
-	if (fex_guest32_check_range(space, DATA_ADDRESS, UNIT) != 0)
+	struct emu_guest_space32* space = emu_guest32_default();
+	if (emu_guest32_check_range(space, DATA_ADDRESS, UNIT) != 0)
 		return 7;
-	if (fex_guest32_check_range(space, 0xffff0000u, 4096) == 0)
+	if (emu_guest32_check_range(space, 0xffff0000u, 4096) == 0)
 		return 8;
-	if (fex_guest32_munmap(space, DATA_ADDRESS, 2 * UNIT) != 0)
+	if (emu_guest32_munmap(space, DATA_ADDRESS, 2 * UNIT) != 0)
 		return 9;
-	if (fex_guest32_mmap(space, DATA_ADDRESS, UNIT, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != DATA_ADDRESS)
+	if (emu_guest32_mmap(space, DATA_ADDRESS, UNIT, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != DATA_ADDRESS)
 		return 10;
 
 	setup_stack32("/guest/prog", &lr);
@@ -288,7 +288,7 @@ static int whole_path(uintptr_t unused)
 	if (elfcalls == 0 || elfcalls >= 0xffff0000ul || (const void*)elfcalls == (const void*)&_elfcalls)
 		return 18;
 	const uint32_t* table = (const uint32_t*)elfcalls;
-	for (unsigned i = 0; i < DARLING_FEX_ELFCALL_COUNT; i++) {
+	for (unsigned i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
 		const uint8_t* stub = (const uint8_t*)(uintptr_t)table[i];
 		if (table[i] == 0 || stub[0] != 0xb8 || stub[5] != 0xcd || stub[6] != 0x80)
 			return 19;

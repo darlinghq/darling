@@ -123,7 +123,7 @@ is Darling's own sources built for ppc.
   `objc4-371.2` (the ppc register use and `marg_list` layout, for the newly written `objc-msg-ppc.s`), `CF-476.18` (which
   functions existed on 10.5) and `dyld-96.2`.
 
-## FEX, `src/startup/mldr/fex/darling_fexcore_*` and the `libdarling-fexcore.so` shim
+## FEX, `src/startup/mldr/emu/fex/darling_fexcore_*` and the `libdarling-fexcore.so` shim
 
 - Copyright (c) 2019 Ryan Houdek <Sonicadvance1@gmail.com>.
 - Source: <https://github.com/FEX-Emu/FEX>, commit 8e95a994a.
@@ -134,7 +134,7 @@ is Darling's own sources built for ppc.
   signal stack that a handler finds its thread from, after `SignalDelegator::RegisterTLSState`) and
   `darling_fexcore_adapter.cpp` (the call-return stack and GDT setup of a new thread, after
   `Source/Tools/LinuxEmulation/LinuxSyscalls/ThreadManager.cpp`). The reset of the call-return stack
-  pointer when it faults on a guard page, in `darling_fexcore_signals.cpp` and `fex_signal_checks.h`, is
+  pointer when it faults on a guard page, in `darling_fexcore_signals.cpp` and `emu_signal_checks.h`, is
   after `SyscallHandler::HandleSegfault` in `Source/Tools/LinuxEmulation/LinuxSyscalls/SyscallsSMCTracking.cpp`.
 - Compiled into the shim from the FEX tree it is built against, unmodified: FEXCore's static libraries,
   `FEXCore/Source/Utils/AllocatorHooks.cpp`, `Source/Common/HostFeatures.cpp`, `Source/Common/CPUInfo.cpp`,

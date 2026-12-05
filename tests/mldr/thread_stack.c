@@ -16,7 +16,7 @@
 #include <sys/mman.h>
 #include "thread_stack.h"
 #if defined(__aarch64__)
-#include "../fex/fex_guest_alloc32.h"
+#include "../emu/emu_guest_alloc32.h"
 #endif
 
 static int failures;
@@ -96,7 +96,7 @@ int main(void)
 #if defined(__aarch64__)
 	void* stack32_top = NULL;
 	dthread32_t d32 = dthread32_structure_allocate(stack_size, guard, &stack32_top);
-	check(d32 != NULL && (uintptr_t)d32 + sizeof(*d32) <= FEX_GUEST32_TOP, "32-bit dthread allocated below 4 GiB");
+	check(d32 != NULL && (uintptr_t)d32 + sizeof(*d32) <= EMU_GUEST32_TOP, "32-bit dthread allocated below 4 GiB");
 	if (d32) {
 		check(d32->tsd[DTHREAD_TSD_SLOT_PTHREAD_SELF] == (uint32_t)(uintptr_t)d32 &&
 			d32->stackaddr == (uint32_t)(uintptr_t)stack32_top &&
@@ -104,7 +104,7 @@ int main(void)
 			"32-bit dthread records stack bounds and pthread_self TSD slot");
 		*(volatile char*)(uintptr_t)d32->stackbottom = 1;
 		*(volatile char*)((uintptr_t)stack32_top - 1) = 1;
-		fex_guest32_host_munmap((void*)(uintptr_t)d32->freeaddr, d32->freesize);
+		emu_guest32_host_munmap((void*)(uintptr_t)d32->freeaddr, d32->freesize);
 	}
 #endif
 

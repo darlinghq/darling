@@ -18,7 +18,7 @@ defines differ a little from FEX's own compile_commands for the shared FEX sourc
 Environment: FEXCORE_SOURCE_DIR (a FEX checkout) and FEXCORE_BUILD_DIR (its build tree, for
 example the result of tests/mldr/build-fex-for-shim.sh) are required, as in CMake. CXX overrides
 clang++, JOBS the compile parallelism. Besides linking with --no-undefined, it checks that the
-library exports every symbol fex_engine.cpp looks up with dlsym. Exits 1 on any failure.
+library exports every symbol emu_engine.cpp looks up with dlsym. Exits 1 on any failure.
 """
 import concurrent.futures
 import os
@@ -63,10 +63,10 @@ def check_target_commands(cmake_text):
 
 def check_fex_pin():
     """FEX_VERSION must be a full commit id, and THIRD-PARTY-NOTICES.md must name the same one."""
-    with open(os.path.join(MLDR, "fex", "FEX_VERSION")) as pin:
+    with open(os.path.join(MLDR, "emu", "fex", "FEX_VERSION")) as pin:
         version = pin.read().strip()
     if not re.fullmatch(r"[0-9a-f]{40}", version):
-        die(f"src/startup/mldr/fex/FEX_VERSION must hold a 40 digit commit id, not {version!r}")
+        die(f"src/startup/mldr/emu/fex/FEX_VERSION must hold a 40 digit commit id, not {version!r}")
     with open(os.path.join(ROOT, "THIRD-PARTY-NOTICES.md")) as notices:
         noted = re.search(r"FEX-Emu/FEX>, commit ([0-9a-f]+)", notices.read())
     if not noted or not version.startswith(noted.group(1)):
@@ -191,14 +191,14 @@ def main():
 
     exported = subprocess.run(["nm", "-D", "--defined-only", library], check=True,
                               capture_output=True, text=True).stdout
-    with open(os.path.join(MLDR, "fex", "fex_engine.cpp")) as engine:
-        wanted = sorted(set(re.findall(r'dlsym\(\s*\w+,\s*"(darling_fexcore_\w+)"', engine.read())))
+    with open(os.path.join(MLDR, "emu", "emu_engine.cpp")) as engine:
+        wanted = sorted(set(re.findall(r'dlsym\(\s*\w+,\s*"(darling_emu_\w+)"', engine.read())))
     if not wanted:
-        die("found no dlsym(\"darling_fexcore_...\") lookups in fex_engine.cpp")
+        die("found no dlsym(\"darling_emu_...\") lookups in emu_engine.cpp")
     missing = [name for name in wanted if not re.search(rf" T {name}$", exported, re.M)]
     if missing:
-        die("libdarling-fexcore.so does not export what fex_engine.cpp looks up: " + ", ".join(missing))
-    print(f"built {library}; exports all {len(wanted)} symbols fex_engine.cpp looks up")
+        die("libdarling-fexcore.so does not export what emu_engine.cpp looks up: " + ", ".join(missing))
+    print(f"built {library}; exports all {len(wanted)} symbols emu_engine.cpp looks up")
 
 
 main()

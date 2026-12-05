@@ -6,7 +6,7 @@
 #
 #   tests/mldr/build-fex-for-shim.sh FEX_SOURCE_DIR FEX_BUILD_DIR
 #
-# FEX_SOURCE_DIR is a FEX checkout (src/startup/mldr/fex/FEX_VERSION names the commit the shim is
+# FEX_SOURCE_DIR is a FEX checkout (src/startup/mldr/emu/fex/FEX_VERSION names the commit the shim is
 # built and tested against) with the submodules External/fmt, External/range-v3,
 # External/unordered_dense and Source/Common/cpp-optparse. No other submodule is configured with
 # the options below: vixl needs BUILD_TESTING or the VIXL simulator/disassembler, zydis needs

@@ -29,10 +29,10 @@
 #include <darling-config.h>
 #include "elfcalls/elfcalls.h"
 #if defined(__aarch64__) && defined(GEN_64BIT)
-#include "fex/fex_bridge.h"
+#include "emu/emu_bridge.h"
 #endif
 #if defined(__aarch64__) && defined(GEN_32BIT)
-#include "fex/fex_elfcalls32.h"
+#include "emu/emu_elfcalls32.h"
 #endif
 
 #if defined(GEN_64BIT)
@@ -229,13 +229,13 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	unsigned long elfcalls_value;
 #if defined(GEN_32BIT) && defined(__aarch64__)
 	// _elfcalls holds 64-bit host function pointers, which an i386 guest cannot call: it gets a table of 32-bit
-	// pointers to guest stubs that reach the same functions (fex_elfcalls32.h)
-	elfcalls_value = fex_elfcalls32_table(&_elfcalls);
+	// pointers to guest stubs that reach the same functions (emu_elfcalls32.h)
+	elfcalls_value = emu_elfcalls32_table(&_elfcalls);
 #else
 	const struct elf_calls* target_elfcalls = &_elfcalls;
 #if defined(__aarch64__) && defined(GEN_64BIT)
 	if (lr->emulated_x86_64)
-		target_elfcalls = fex_elfcalls_get_trampoline_table(&_elfcalls);
+		target_elfcalls = emu_elfcalls_get_trampoline_table(&_elfcalls);
 #endif
 	elfcalls_value = (unsigned long)(uintptr_t)target_elfcalls;
 #endif

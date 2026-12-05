@@ -25,7 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unistd.h>
 #include "thread_stack.h"
 #if defined(__aarch64__)
-#include "../fex/fex_guest_alloc32.h"
+#include "../emu/emu_guest_alloc32.h"
 #endif
 
 size_t dthread_guard_size(void)
@@ -114,13 +114,13 @@ dthread_t dthread_structure_allocate(size_t stack_size, size_t guard_size, void*
 
 #if defined(__aarch64__)
 dthread32_t dthread32_structure_allocate(size_t stack_size, size_t guard_size, void** stack_addr) {
-	if (stack_size > FEX_GUEST32_TOP || guard_size > FEX_GUEST32_TOP - stack_size ||
-		stack_size + guard_size > FEX_GUEST32_TOP - sizeof(struct _dthread32)) {
+	if (stack_size > EMU_GUEST32_TOP || guard_size > EMU_GUEST32_TOP - stack_size ||
+		stack_size + guard_size > EMU_GUEST32_TOP - sizeof(struct _dthread32)) {
 		errno = ENOMEM;
 		return NULL;
 	}
 	size_t total_size = guard_size + stack_size + sizeof(struct _dthread32);
-	void* base_addr = fex_guest32_host_mmap(NULL, total_size, PROT_READ | PROT_WRITE,
+	void* base_addr = emu_guest32_host_mmap(NULL, total_size, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (base_addr == MAP_FAILED) {
 		fprintf(stderr, "Failed to allocate a 32-bit thread stack: %s\n", strerror(errno));
@@ -129,7 +129,7 @@ dthread32_t dthread32_structure_allocate(size_t stack_size, size_t guard_size, v
 	if (mprotect(base_addr, guard_size, PROT_NONE) != 0) {
 		int saved = errno;
 		fprintf(stderr, "Failed to protect the 32-bit thread stack guard page: %s\n", strerror(saved));
-		fex_guest32_host_munmap(base_addr, total_size);
+		emu_guest32_host_munmap(base_addr, total_size);
 		errno = saved;
 		return NULL;
 	}

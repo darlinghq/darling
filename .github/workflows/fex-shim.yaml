@@ -1,8 +1,8 @@
 name: FEXCore shim (arm64)
 
 # Nothing else in CI compiles the FEXCore shim: the amd64 DEB job never sets WITH_FEXCORE and
-# fex-unit-tests.yaml has no FEX. This builds FEXCore at the commit pinned in
-# src/startup/mldr/fex/FEX_VERSION, compiles and links libdarling-fexcore.so from the same target
+# emu-unit-tests.yaml has no FEX. This builds FEXCore at the commit pinned in
+# src/startup/mldr/emu/fex/FEX_VERSION, compiles and links libdarling-fexcore.so from the same target
 # definition the package build uses (WITH_FEXCORE in src/startup/mldr/CMakeLists.txt), and runs the
 # tests that need FEX's sources, such as the x86_64 signal frame layout test. Darling itself is not
 # configured, so no submodule of this repository is checked out.
@@ -12,7 +12,7 @@ name: FEXCore shim (arm64)
 on:
   pull_request:
     paths:
-    - 'src/startup/mldr/fex/**'
+    - 'src/startup/mldr/emu/**'
     - 'src/startup/mldr/include/**'
     - 'src/startup/mldr/CMakeLists.txt'
     - 'tests/mldr/fex_sigframe_layout.cpp'
@@ -20,13 +20,13 @@ on:
     - 'tests/mldr/build-fexcore-shim.py'
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'THIRD-PARTY-NOTICES.md'
-    - 'tests/mldr/run-fex-unit-tests.sh'
-    - 'tests/mldr/run-fex-guest-tests.sh'
-    - 'tests/mldr/build-fex-i386-run.sh'
-    - 'tests/mldr/fex_i386_run.c'
-    - 'tests/mldr/fex_i386_guest.c'
-    - 'tests/mldr/fex_i386_macho_run.c'
-    - 'tests/mldr/fex_i386_macho_guest.c'
+    - 'tests/mldr/run-emu-unit-tests.sh'
+    - 'tests/mldr/run-emu-guest-tests.sh'
+    - 'tests/mldr/build-emu-i386-run.sh'
+    - 'tests/mldr/emu_i386_run.c'
+    - 'tests/mldr/emu_i386_guest.c'
+    - 'tests/mldr/emu_i386_macho_run.c'
+    - 'tests/mldr/emu_i386_macho_guest.c'
     - 'tests/mldr/make-i386-macho.py'
     - 'tests/mldr/i386_loader.c'
     - 'tests/mldr/i386_loader_stubs.h'
@@ -37,13 +37,13 @@ on:
     - 'src/startup/mldr/commpage.h'
     - 'src/startup/mldr/exec_policy.c'
     - 'src/startup/mldr/exec_policy.h'
-    - 'tests/mldr/fex_x86_64_run.c'
-    - 'tests/mldr/fex_x86_64_guest.c'
+    - 'tests/mldr/emu_x86_64_run.c'
+    - 'tests/mldr/emu_x86_64_guest.c'
     - '.github/workflows/fex-shim.yaml'
   push:
     branches: [master]
     paths:
-    - 'src/startup/mldr/fex/**'
+    - 'src/startup/mldr/emu/**'
     - 'src/startup/mldr/include/**'
     - 'src/startup/mldr/CMakeLists.txt'
     - 'tests/mldr/fex_sigframe_layout.cpp'
@@ -51,13 +51,13 @@ on:
     - 'tests/mldr/build-fexcore-shim.py'
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'THIRD-PARTY-NOTICES.md'
-    - 'tests/mldr/run-fex-unit-tests.sh'
-    - 'tests/mldr/run-fex-guest-tests.sh'
-    - 'tests/mldr/build-fex-i386-run.sh'
-    - 'tests/mldr/fex_i386_run.c'
-    - 'tests/mldr/fex_i386_guest.c'
-    - 'tests/mldr/fex_i386_macho_run.c'
-    - 'tests/mldr/fex_i386_macho_guest.c'
+    - 'tests/mldr/run-emu-unit-tests.sh'
+    - 'tests/mldr/run-emu-guest-tests.sh'
+    - 'tests/mldr/build-emu-i386-run.sh'
+    - 'tests/mldr/emu_i386_run.c'
+    - 'tests/mldr/emu_i386_guest.c'
+    - 'tests/mldr/emu_i386_macho_run.c'
+    - 'tests/mldr/emu_i386_macho_guest.c'
     - 'tests/mldr/make-i386-macho.py'
     - 'tests/mldr/i386_loader.c'
     - 'tests/mldr/i386_loader_stubs.h'
@@ -68,8 +68,8 @@ on:
     - 'src/startup/mldr/commpage.h'
     - 'src/startup/mldr/exec_policy.c'
     - 'src/startup/mldr/exec_policy.h'
-    - 'tests/mldr/fex_x86_64_run.c'
-    - 'tests/mldr/fex_x86_64_guest.c'
+    - 'tests/mldr/emu_x86_64_run.c'
+    - 'tests/mldr/emu_x86_64_guest.c'
     - '.github/workflows/fex-shim.yaml'
   workflow_dispatch:
 
@@ -99,9 +99,9 @@ jobs:
     - name: Read the pinned FEX commit
       id: pin
       run: |
-        sha=$(tr -d '[:space:]' < src/startup/mldr/fex/FEX_VERSION)
+        sha=$(tr -d '[:space:]' < src/startup/mldr/emu/fex/FEX_VERSION)
         if ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
-          echo "::error::src/startup/mldr/fex/FEX_VERSION must hold a 40 digit commit id, not '$sha'"
+          echo "::error::src/startup/mldr/emu/fex/FEX_VERSION must hold a 40 digit commit id, not '$sha'"
           exit 1
         fi
         echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -165,4 +165,4 @@ jobs:
           exit 1
         fi
         export LD_LIBRARY_PATH=$(dirname "$fmt_lib")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-        FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR FEXCORE_SHIM=$RUNNER_TEMP/shim/libdarling-fexcore.so tests/mldr/run-fex-unit-tests.sh
+        FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR FEXCORE_SHIM=$RUNNER_TEMP/shim/libdarling-fexcore.so tests/mldr/run-emu-unit-tests.sh

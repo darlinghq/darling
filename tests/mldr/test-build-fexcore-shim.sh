@@ -17,7 +17,7 @@ fresh() {
 	mkdir -p "$t/tests/mldr" "$t/src/startup/mldr/fex" "$t/fmt/lib/cmake/fmt" "$t/build"
 	cp "$root/tests/mldr/build-fexcore-shim.py" "$t/tests/mldr/"
 	cp "$root/src/startup/mldr/CMakeLists.txt" "$t/src/startup/mldr/"
-	cp "$root/src/startup/mldr/fex/FEX_VERSION" "$t/src/startup/mldr/fex/"
+	cp "$root/src/startup/mldr/emu/fex/FEX_VERSION" "$t/src/startup/mldr/emu/fex/"
 	cp "$root/THIRD-PARTY-NOTICES.md" "$t/"
 	: > "$t/fmt/lib/libfmt.so"
 	printf 'HAS_CLANG_PRESERVE_ALL:INTERNAL=1\nfmt_DIR:PATH=%s/fmt/lib/cmake/fmt\n' "$t" > "$t/build/CMakeCache.txt"
@@ -77,11 +77,11 @@ rm "$scratch/no_fmt_library/fmt/lib/libfmt.so"
 expect no_fmt_library "cannot find libfmt.so"
 
 fresh short_pin
-echo 8e95a994a > "$scratch/short_pin/src/startup/mldr/fex/FEX_VERSION"
+echo 8e95a994a > "$scratch/short_pin/src/startup/mldr/emu/fex/FEX_VERSION"
 expect short_pin "40 digit commit id"
 
 fresh pin_differs
-echo 0000000000000000000000000000000000000000 > "$scratch/pin_differs/src/startup/mldr/fex/FEX_VERSION"
+echo 0000000000000000000000000000000000000000 > "$scratch/pin_differs/src/startup/mldr/emu/fex/FEX_VERSION"
 expect pin_differs "THIRD-PARTY-NOTICES.md names FEX commit"
 
 exit $failed

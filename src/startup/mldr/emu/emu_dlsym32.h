@@ -1,0 +1,55 @@
+#ifndef _MLDR_EMU_DLSYM32_H_
+#define _MLDR_EMU_DLSYM32_H_
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "emu_bridge.h"
+
+#ifndef DARLING_EMU_DLSYM_SYSCALL_BASE
+#define DARLING_EMU_DLSYM_SYSCALL_BASE 0x44420000U
+#endif
+#ifndef DARLING_EMU_DLSYM_MAX_SLOTS
+#define DARLING_EMU_DLSYM_MAX_SLOTS    2048U
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define EMU_DLSYM32_MAX_ARGS 32U
+
+struct emu_aapcs64_ret { uint64_t x0; uint64_t d0_bits; };
+
+struct emu_dlsym32_sig {
+	const char* name;
+	const char* sig;
+};
+
+typedef uint32_t (*emu_dlsym32_wrap_fn_t)(void* host_sym, const char* sym_name, const char* sig);
+
+struct emu_aapcs64_ret emu_aapcs64_invoke(const void* fn, const uint64_t gp_regs[8], const uint64_t fp_regs[8],
+	const uint64_t* stack_args, size_t n_stack);
+const char* emu_dlsym32_lookup_sig(const char* name);
+const char* emu_dlsym32_gl_lookup_sig(const char* name);
+const struct emu_dlsym32_sig* emu_dlsym32_base_sigs(size_t* count);
+const struct emu_dlsym32_sig* emu_dlsym32_gl_sigs(size_t* count);
+bool emu_dlsym32_sig_valid(const char* sig);
+int emu_dlsym32_marshal_call(const void* fn, const char* sym_name, const char* sig, struct emu_i386_state* st,
+	emu_dlsym32_wrap_fn_t wrap_proc);
+
+// Wraps a resolved host symbol for an i386 guest: returns < 4 GiB data addresses directly (refusing >= 4 GiB
+// STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX int $0x80 stubs.
+uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap);
+
+long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state);
+
+void emu_dlsym32_fork_lock(void);
+void emu_dlsym32_fork_unlock(bool is_child);
+void emu_dlsym32_fork_reset(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // _MLDR_EMU_DLSYM32_H_
