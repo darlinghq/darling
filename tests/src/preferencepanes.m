@@ -456,6 +456,28 @@ int main(int argc, char **argv)
 			CHECK([NSApp windows] != nil, "the window list is intact after the pane of the loadMainView path is released");
 		}
 
+		// Storing an outlet again with the pane as the only owner: the same value keeps it alive (the setter
+		// retains before it releases), nil over nil is harmless, nil releases the pane's reference exactly once.
+		{
+			gKeyViewsFreed = 0;
+			gWindowFreed = YES; // the spy counts "before the window" only while it is NO
+			LogPane *pane = [[LogPane alloc] initWithBundle:mainBundle];
+			NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+			object_setClass(button, [SpyButton class]);
+			[pane setValue:nil forKey:@"_firstKeyView"];
+			[pane setValue:button forKey:@"_firstKeyView"];
+			[button release];
+			@autoreleasepool {
+				[pane setValue:button forKey:@"_firstKeyView"];
+				[pane setValue:button forKey:@"_firstKeyView"];
+			}
+			CHECK(gKeyViewsFreed == 0, "storing the same outlet value again does not free it (freed %lu)", (unsigned long)gKeyViewsFreed);
+			@autoreleasepool { [pane setValue:nil forKey:@"_firstKeyView"]; }
+			CHECK(gKeyViewsFreed == 1, "storing nil releases the pane's reference (freed %lu)", (unsigned long)gKeyViewsFreed);
+			[pane release];
+			CHECK(gKeyViewsFreed == 1, "the pane's dealloc releases nothing after the outlet was cleared (freed %lu)", (unsigned long)gKeyViewsFreed);
+		}
+
 		[[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
 	}
 	printf(gFailures ? "FAILED: %d\n" : "ALL PASSED\n", gFailures);
