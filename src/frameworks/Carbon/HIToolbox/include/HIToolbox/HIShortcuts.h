@@ -19,7 +19,7 @@ extern const CFStringRef kHISymbolicHotKeyEnabled;
    system itself handles, such as Spotlight search or screenshots. */
 extern OSStatus CopySymbolicHotKeys(CFArrayRef *outHotKeyArray);
 
-/* Parameters to PushSymbolicHotKeyMode (CarbonEventsCore.h, Mac OS X 10.4 and later). */
+/* Parameters to PushSymbolicHotKeyMode (CarbonEvents.h in the macOS SDK, Mac OS X 10.4 and later). */
 enum {
 	kHIHotKeyModeAllEnabled = 0,
 	kHIHotKeyModeAllDisabled = (1 << 0),
