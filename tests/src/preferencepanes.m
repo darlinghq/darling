@@ -28,6 +28,8 @@
 #import <Cocoa/Cocoa.h>
 #import <PreferencePanes/PreferencePanes.h>
 #import <objc/runtime.h>
+#include <signal.h>
+#include <unistd.h>
 
 static int gFailures;
 #define CHECK(cond, ...) do { \
@@ -62,6 +64,78 @@ static NSMutableArray *gLog;
 @end
 
 static NSString *LogString(void) { return [gLog componentsJoinedByString:@" "]; }
+
+// Spies for the nib objects: the test swaps the class of an instance (no instance variables are
+// added) to learn when it is freed.
+static BOOL gWindowFreed;
+static NSUInteger gKeyViewsFreed, gKeyViewsFreedBeforeWindow;
+
+@interface SpyWindow : NSWindow
+@end
+@implementation SpyWindow
+- (void)dealloc { gWindowFreed = YES; [super dealloc]; }
+@end
+
+@interface SpyButton : NSButton
+@end
+@implementation SpyButton
+- (void)dealloc { gKeyViewsFreed++; if (!gWindowFreed) gKeyViewsFreedBeforeWindow++; [super dealloc]; }
+@end
+
+// An owner with the outlet instance variables of NSPreferencePane and nothing else
+@interface PlainOwner : NSObject
+{
+	NSWindow *_window;
+	NSView *_initialKeyView, *_firstKeyView, *_lastKeyView;
+}
+@end
+@implementation PlainOwner
+@end
+
+// A pane that spies on the nib objects the moment loadMainView has connected them
+@interface SpyPane : NSPreferencePane
+@end
+@implementation SpyPane
+- (void)assignMainView
+{
+	[self spyOnNibObjects];
+	[super assignMainView];
+}
+- (void)spyOnNibObjects
+{
+	object_setClass([self valueForKey:@"_window"], [SpyWindow class]);
+	for (NSString *key in @[ @"_initialKeyView", @"_firstKeyView", @"_lastKeyView" ])
+		object_setClass([self valueForKey:key], [SpyButton class]);
+}
+@end
+
+static void OnCrash(int sig)
+{
+	static const char msg[] = "FAIL: crashed (an object was released more often than it was retained)\n";
+	write(STDOUT_FILENO, msg, sizeof msg - 1);
+	_exit(1);
+}
+
+static void Pump(void)
+{
+	for (int i = 0; i < 4; i++) {
+		NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.05] inMode:NSDefaultRunLoopMode dequeue:YES];
+		if (e)
+			[NSApp sendEvent:e];
+	}
+}
+
+// Loads the fixture nib the way an application that keeps the top-level objects does; returns the array, retained
+static NSArray *LoadTopLevelObjects(NSBundle *bundle, id owner)
+{
+	NSArray *objects = nil;
+	@autoreleasepool {
+		if (![bundle loadNibNamed:@"Main" owner:owner topLevelObjects:&objects])
+			objects = nil;
+		[objects retain];
+	}
+	return objects;
+}
 
 static NSBundle *MakeBundle(NSString *root, NSString *name, id mainNib, NSArray *nibs, BOOL localized)
 {
@@ -268,6 +342,77 @@ int main(int argc, char **argv)
 			[p updateHelpMenuWithArray:nil];
 			CHECK(r.seen.count == 1 && [r.seen[0] object] == nil, "update help menu with nil");
 			[nc removeObserver:r];
+		}
+
+		// QUIRK test: a nib connects the outlets of a pane with a reference of the pane's own.
+		// The retain counts of a plain owner are the baseline (measured on macOS 26.1: window 2 and
+		// first key view 1 for the plain owner, one more each for the system pane). The three blocks
+		// below have been run on Darling only; their expected values come from that probe.
+		{
+			signal(SIGSEGV, OnCrash);
+			signal(SIGBUS, OnCrash);
+			LogPane *pane = [[LogPane alloc] initWithBundle:mainBundle];
+			PlainOwner *plain = [PlainOwner new];
+			[gLog removeAllObjects];
+			NSArray *paneObjects = LoadTopLevelObjects(mainBundle, pane);
+			NSArray *plainObjects = LoadTopLevelObjects(mainBundle, plain);
+			NSWindow *paneWindow = [pane valueForKey:@"_window"], *plainWindow = [plain valueForKey:@"_window"];
+			NSView *paneKey = [pane valueForKey:@"_firstKeyView"], *plainKey = [plain valueForKey:@"_firstKeyView"];
+			CHECK(paneWindow && plainWindow && paneKey && plainKey, "the nib connected the outlets");
+			if (paneWindow && plainWindow && paneKey && plainKey) {
+				long wp = (long)CFGetRetainCount((CFTypeRef)paneWindow), wo = (long)CFGetRetainCount((CFTypeRef)plainWindow);
+				long kp = (long)CFGetRetainCount((CFTypeRef)paneKey), ko = (long)CFGetRetainCount((CFTypeRef)plainKey);
+				CHECK(wp == wo + 1, "test_quirk_nib_outlets_are_retained_by_the_pane: window retain count %ld, plain owner %ld", wp, wo);
+				CHECK(kp == ko + 1, "test_quirk_nib_outlets_are_retained_by_the_pane: first key view retain count %ld, plain owner %ld", kp, ko);
+			}
+			CHECK([LogString() rangeOfString:@"setInitialKeyView:"].location == NSNotFound, "the nib does not go through the public key view setters: %s", [LogString() UTF8String]);
+			[paneObjects release];
+			[pane release];
+			[plainObjects release];
+			[plain release];
+			Pump();
+		}
+
+		// A nib loaded with loadNibNamed:owner:topLevelObjects:, the top-level objects dropped and the pane
+		// released afterwards, as an application that owns its panes does.
+		{
+			gWindowFreed = NO;
+			gKeyViewsFreed = gKeyViewsFreedBeforeWindow = 0;
+			LogPane *pane = [[LogPane alloc] initWithBundle:mainBundle];
+			NSArray *objects = LoadTopLevelObjects(mainBundle, pane);
+			CHECK(objects.count > 0 && [pane valueForKey:@"_window"] != nil, "pane nib loaded");
+			object_setClass([pane valueForKey:@"_window"], [SpyWindow class]);
+			for (NSString *key in @[ @"_initialKeyView", @"_firstKeyView", @"_lastKeyView" ]) {
+				CHECK([[pane valueForKey:key] class] == [NSButton class], "key view outlet %s is an NSButton", [key UTF8String]);
+				object_setClass([pane valueForKey:key], [SpyButton class]);
+			}
+
+			[objects release];
+			Pump();
+			CHECK(!gWindowFreed && gKeyViewsFreed == 0, "the pane keeps its nib objects alive after the top-level objects are dropped (window freed %d, key views freed %lu)", gWindowFreed, (unsigned long)gKeyViewsFreed);
+
+			[pane release];
+			CHECK(gKeyViewsFreedBeforeWindow == 0, "the pane's release does not free key views of a window that is still alive (%lu)", (unsigned long)gKeyViewsFreedBeforeWindow);
+			Pump();
+			[NSApp updateWindows];
+			Pump();
+			CHECK(gWindowFreed, "the nib window is freed once the pane is released and the application's window list let go of it");
+			CHECK(gKeyViewsFreedBeforeWindow == 0 && gKeyViewsFreed == 3, "the key views follow the window: freed %lu, before the window %lu", (unsigned long)gKeyViewsFreed, (unsigned long)gKeyViewsFreedBeforeWindow);
+		}
+
+		// The loadMainView path takes the window out of the nib and drops it; releasing the pane afterwards
+		// does not release anything twice.
+		{
+			gKeyViewsFreed = 0;
+			SpyPane *pane = [[SpyPane alloc] initWithBundle:mainBundle];
+			NSView *view = [pane loadMainView];
+			CHECK(view != nil && view == pane.mainView && [pane valueForKey:@"_window"] == nil, "loadMainView with spies");
+			CHECK(gKeyViewsFreed == 0, "no key view is freed while the pane is alive (%lu)", (unsigned long)gKeyViewsFreed);
+			[pane release];
+			Pump();
+			[NSApp updateWindows];
+			Pump();
+			CHECK([NSApp windows] != nil, "the window list is intact after the pane of the loadMainView path is released");
 		}
 
 		[[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
