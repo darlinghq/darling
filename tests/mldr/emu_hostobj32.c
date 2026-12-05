@@ -65,6 +65,44 @@ static void test_arena(void)
 	check(huge != 0 && emu_arena32_free(huge, false) == EMU_ARENA32_FREED, "a block larger than the chunk size maps its own chunk");
 }
 
+#define OTHER_KIND ((enum emu_shadow_kind)2) // a kind no production code uses
+#define GET(addr) emu_arena32_shadow_get(addr, EMU_SHADOW_X11_DISPLAY, &host, NULL)
+
+static void test_shadow_registry(void)
+{
+	int obj;
+	void* host = &obj;
+	uint32_t link = 0;
+	const uint32_t d = emu_arena32_alloc_shadow(176, EMU_SHADOW_X11_DISPLAY, &obj, 0x1234);
+	const uint32_t next = emu_arena32_alloc_shadow(176, EMU_SHADOW_X11_DISPLAY, &obj, 0);
+	const uint32_t other = emu_arena32_alloc_shadow(176, OTHER_KIND, &obj, 0);
+	const uint32_t screen = emu_arena32_alloc(80, EMU_ARENA32_SHADOW), plain = emu_arena32_alloc(176, 0);
+	const uint32_t token = emu_handle32_get(&obj);
+	host = NULL;
+	check(d != 0 && emu_arena32_shadow_get(d, EMU_SHADOW_X11_DISPLAY, &host, &link) && host == &obj && link == 0x1234 && GET(d),
+		"a live shadow returns its host object and link, and the link is optional");
+	host = &obj;
+	check(!GET(d + 16u) && !GET(screen) && !GET(plain) && !GET(token) && !GET(0) && host == &obj,
+		"an inner pointer (with another shadow after it), a Screen shadow, a plain block, a handle token and 0 are all refused");
+	check(!GET(other) && emu_arena32_shadow_get(other, OTHER_KIND, &host, NULL) && !emu_arena32_shadow_get(d, OTHER_KIND, &host, NULL) &&
+		!emu_arena32_shadow_get(d, 0, &host, NULL) && !emu_arena32_shadow_get(plain, 0, &host, NULL),
+		"a shadow is found only under the kind it was made with, and kind 0 finds no block, not even a plain one");
+	errno = 0;
+	int bad = emu_arena32_alloc_shadow(16, EMU_SHADOW_X11_DISPLAY, NULL, 0) == 0 && errno == EINVAL;
+	errno = 0;
+	bad &= emu_arena32_alloc_shadow(16, 0, &obj, 0) == 0 && errno == EINVAL;
+	check(bad, "a shadow with no host object or no kind fails with EINVAL");
+	check(emu_arena32_free(d, true) == EMU_ARENA32_FREED && !GET(d), "a freed shadow is refused");
+	const uint32_t reused = emu_arena32_alloc(176, 0);
+	check(reused == d && !GET(reused), "a freed shadow's block reused as a plain block is not a shadow");
+	emu_arena32_free(reused, false);
+	emu_arena32_free(next, true);
+	emu_arena32_free(other, true);
+	emu_arena32_free(plain, false);
+	emu_arena32_free(screen, true);
+	emu_handle32_release(token);
+}
+
 static void test_handles(void)
 {
 	int x, y;
@@ -140,6 +178,7 @@ int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	test_arena();
+	test_shadow_registry();
 	test_handles();
 	test_fork();
 	if (failures) {
