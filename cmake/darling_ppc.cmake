@@ -101,6 +101,12 @@ set(DARLING_PPC_C_FLAGS
 # are the ones of the low-level libraries)
 set(DARLING_PPC_CXX_FLAGS ${DARLING_PPC_C_FLAGS})
 list(TRANSFORM DARLING_PPC_CXX_FLAGS REPLACE "^-std=gnu11$" "-std=gnu++14")
+# For the one library that is a C++ runtime of its own (DARLING_PPC_OWN_CXX_RUNTIME set in its directory): the
+# C++ dialect of the other slices of Apple libstdc++ 4.2.1 (C++14, as its CMakeLists), with exceptions and run-time type
+# information, and no headers of the toolchain's libstdc++
+set(DARLING_PPC_CXX_OWN_RUNTIME_FLAGS ${DARLING_PPC_C_FLAGS})
+list(TRANSFORM DARLING_PPC_CXX_OWN_RUNTIME_FLAGS REPLACE "^-std=gnu11$" "-std=gnu++14")
+list(APPEND DARLING_PPC_CXX_OWN_RUNTIME_FLAGS -fexceptions -frtti -nostdinc++)
 # the toolchain's C++ library headers (libstdc++), as the sources are compiled with its g++
 set(_darling_ppc_cxx_dir "${DARLING_PPC_TOOLCHAIN}/${DARLING_PPC_TRIPLE}/include/c++")
 file(GLOB _darling_ppc_cxx_versions LIST_DIRECTORIES true "${_darling_ppc_cxx_dir}/*")
@@ -198,6 +204,9 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 		elseif (source_ext MATCHES "\\.(cpp|cc|cxx)$")
 			set(compiler "${DARLING_PPC_GXX}")
 			set(language_flags ${DARLING_PPC_CXX_FLAGS})
+			if (DARLING_PPC_OWN_CXX_RUNTIME)
+				set(language_flags ${DARLING_PPC_CXX_OWN_RUNTIME_FLAGS})
+			endif ()
 		elseif (source_ext STREQUAL ".mm")
 			set(compiler "${DARLING_PPC_GXX}")
 			set(language_flags ${DARLING_PPC_CXX_FLAGS})
@@ -360,7 +369,7 @@ endfunction()
 function(darling_ppc_prebuilt_library name file)
 	cmake_parse_arguments(PREBUILT "" "INSTALL_NAME" "CHANGE" ${ARGN})
 	set(source "${DARLING_PPC_TOOLCHAIN}/${DARLING_PPC_TRIPLE}/lib/${file}")
-	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${file}")
+	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/prebuilt/${file}")
 	set(changes "")
 	set(rest ${PREBUILT_CHANGE})
 	while (rest)
@@ -368,7 +377,7 @@ function(darling_ppc_prebuilt_library name file)
 		list(APPEND changes COMMAND "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-install_name_tool" -change "${old}" "${new}" "${output}")
 	endwhile ()
 	add_custom_command(OUTPUT "${output}"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc/prebuilt"
 		COMMAND "${CMAKE_COMMAND}" -E copy "${source}" "${output}"
 		COMMAND "${DARLING_PPC_TOOLCHAIN}/bin/${DARLING_PPC_TRIPLE}-install_name_tool" -id "${PREBUILT_INSTALL_NAME}" "${output}"
 		${changes}
