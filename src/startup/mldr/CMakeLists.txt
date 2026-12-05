@@ -51,7 +51,10 @@ if (DARLING_EMU_GUESTS)
 		emu/emu_dlsym32.c
 		emu/emu_dlsym32_sigs.c
 		emu/emu_dlsym32_gl_sigs.c
+		emu/emu_x11_thunks.c
 		emu/emu_elfcalls32.c
+		emu/emu_hostobj32.c
+		emu/emu_x11_layout.c
 		emu/emu_space32.c
 		emu/emu_main32.c
 		emu/emu_engine.cpp
@@ -214,13 +217,36 @@ if (DARLING_EMU_GUESTS)
 
 	add_executable(mldr_emu_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_syscall32.c emu/emu_syscall32.c
 		emu/emu_abi32.c emu/emu_guest_alloc32.c emu/emu_aapcs64_invoke.S emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c
-		emu/emu_dlsym32_gl_sigs.c emu/emu_elfcalls32.c emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_engine.cpp)
+		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_syscall32_test PRIVATE -pthread)
 	target_link_options(mldr_emu_syscall32_test PRIVATE -pthread)
 	target_link_libraries(mldr_emu_syscall32_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_syscall32 COMMAND mldr_emu_syscall32_test)
+
+	add_executable(mldr_emu_hostobj32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostobj32.c emu/emu_hostobj32.c
+		emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_hostobj32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostobj32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostobj32_test PRIVATE -pthread)
+	add_test(NAME mldr_emu_hostobj32 COMMAND mldr_emu_hostobj32_test)
+
+	add_executable(mldr_emu_x11_thunks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_thunks.c emu/emu_x11_thunks.c
+		emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c)
+	target_include_directories(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
+	target_link_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
+	target_link_libraries(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_DL_LIBS})
+	add_test(NAME mldr_emu_x11_thunks COMMAND mldr_emu_x11_thunks_test)
+
+	add_executable(mldr_emu_x11_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_layout.c emu/emu_x11_layout.c)
+	target_include_directories(mldr_emu_x11_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_emu_x11_layout COMMAND mldr_emu_x11_layout_test)
+
+	add_test(NAME mldr_emu_x11_layout_probe COMMAND ${CMAKE_SOURCE_DIR}/tests/mldr/emu-x11-layout-probe.sh)
+	set_tests_properties(mldr_emu_x11_layout_probe PROPERTIES SKIP_RETURN_CODE 77)
 
 	add_executable(mldr_emu_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_abi32.c emu/emu_abi32.c)
 	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -234,7 +260,7 @@ if (DARLING_EMU_GUESTS)
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
-		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c)
+		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)

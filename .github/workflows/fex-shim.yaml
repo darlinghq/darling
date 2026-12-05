@@ -16,6 +16,12 @@ on:
     - 'src/startup/mldr/include/**'
     - 'src/startup/mldr/CMakeLists.txt'
     - 'tests/mldr/fex_sigframe_layout.cpp'
+    - 'tests/mldr/emu_hostobj32.c'
+    - 'tests/mldr/emu_x11_thunks.c'
+    - 'tests/mldr/emu_x11_layout.c'
+    - 'tests/mldr/emu_x11_layout_probe.c'
+    - 'tests/mldr/emu-x11-layout-probe.sh'
+    - 'tests/mldr/emu-x11-probe-include/**'
     - 'tests/mldr/build-fex-for-shim.sh'
     - 'tests/mldr/build-fexcore-shim.py'
     - 'tests/mldr/test-build-fexcore-shim.sh'
@@ -47,6 +53,12 @@ on:
     - 'src/startup/mldr/include/**'
     - 'src/startup/mldr/CMakeLists.txt'
     - 'tests/mldr/fex_sigframe_layout.cpp'
+    - 'tests/mldr/emu_hostobj32.c'
+    - 'tests/mldr/emu_x11_thunks.c'
+    - 'tests/mldr/emu_x11_layout.c'
+    - 'tests/mldr/emu_x11_layout_probe.c'
+    - 'tests/mldr/emu-x11-layout-probe.sh'
+    - 'tests/mldr/emu-x11-probe-include/**'
     - 'tests/mldr/build-fex-for-shim.sh'
     - 'tests/mldr/build-fexcore-shim.py'
     - 'tests/mldr/test-build-fexcore-shim.sh'
@@ -107,7 +119,7 @@ jobs:
         echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
     - name: Install build dependencies
-      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang lld cmake ninja-build python3 libxxhash-dev
+      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang lld cmake ninja-build python3 libxxhash-dev libx11-dev
 
     # The archives are cached, so the key names the compiler that built them.
     - name: Identify the compiler

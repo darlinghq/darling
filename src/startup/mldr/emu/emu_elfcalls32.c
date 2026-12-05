@@ -5,6 +5,7 @@
 #include "emu_elfcalls32.h"
 #include "emu_dlsym32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_hostobj32.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
@@ -298,7 +299,7 @@ struct sem32_slot { int* sem; uint32_t refs, gen; };
 static struct sem32_slot g_sem_slots[SEM32_MAX_SLOTS];
 static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 
-// Global fork lock DAG: emu_elfcalls32 -> emu_guest32 -> emu_elfcalls -> backend.
+// Global fork lock DAG: emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 -> emu_elfcalls -> backend.
 void emu_elfcalls32_fork_lock(void)
 {
 	emu_dlsym32_fork_lock();
@@ -307,10 +308,12 @@ void emu_elfcalls32_fork_lock(void)
 	pthread_mutex_lock(&g_socket_addr_lock);
 	pthread_mutex_lock(&g_thread_create32_lock);
 	pthread_mutex_lock(&g_sem_lock);
+	emu_hostobj32_fork_lock();
 }
 
 void emu_elfcalls32_fork_unlock_parent(void)
 {
+	emu_hostobj32_fork_unlock(false);
 	pthread_mutex_unlock(&g_sem_lock);
 	pthread_mutex_unlock(&g_thread_create32_lock);
 	pthread_mutex_unlock(&g_socket_addr_lock);
@@ -321,6 +324,7 @@ void emu_elfcalls32_fork_unlock_parent(void)
 
 void emu_elfcalls32_fork_reset_child(void)
 {
+	emu_hostobj32_fork_reset();
 	g_sem_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_thread_create32_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_socket_addr_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
@@ -592,17 +596,15 @@ static uint32_t dl32_sym(uint32_t h32, uint32_t sym_addr, bool args_ok, bool fat
 		(void)g_host.dlerror();
 	void* resolved = g_host.dlsym(host_h, sym);
 	char wrap_err[256] = "";
-	uint32_t guest_sym = 0;
-	if (!resolved) {
+	const uint32_t guest_sym = emu_dlsym32_wrap(resolved, sym, wrap_err, sizeof(wrap_err));
+	if (!resolved && !guest_sym) {
 		const char* err = g_host.dlerror ? g_host.dlerror() : NULL;
 		set_dlerror(err ? err : "symbol not found");
-	} else {
-		guest_sym = emu_dlsym32_wrap(resolved, sym, wrap_err, sizeof(wrap_err));
 	}
 	if (pinned_idx < DL32_MAX_HANDLES)
 		dl32_unpin_slot(pinned_idx);
 	if (!guest_sym) {
-		if (resolved)
+		if (resolved || wrap_err[0])
 			set_dlerror(wrap_err[0] ? wrap_err : "cannot wrap host symbol for i386 guest");
 		goto out;
 	}

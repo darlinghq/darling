@@ -44,6 +44,7 @@ mldr_cflags=("${cflags[@]}" -pthread "-I$root/src/startup/mldr" "-I$root/src/sta
 emu_dir=$root/src/startup/mldr/emu
 failed=()
 passed=0
+skipped=0
 covered_ctest=()
 
 # run_test NAME BUILD_COMMAND...: builds, then runs "$out/NAME" from a scratch directory
@@ -90,6 +91,29 @@ run_test mldr_emu_guest_alloc32_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/guest_alloc32.c" "$emu_dir/emu_guest_alloc32.c"
 covered_ctest+=(mldr_emu_guest_alloc32)
 
+# the arena and handle table the i386 bridge hands host data and host pointers to the guest through
+run_test mldr_emu_hostobj32_test "$cc" "${mldr_cflags[@]}" \
+	"$root/tests/mldr/emu_hostobj32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_guest_alloc32.c"
+covered_ctest+=(mldr_emu_hostobj32)
+
+# the thunk flavour of a dlsym32 slot and the Display-free X11 stubs; stands in for the guest copy hooks, needs no libX11
+run_test mldr_emu_x11_thunks_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_x11_thunks.c" "$emu_dir/emu_x11_thunks.c" \
+	"$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" "$emu_dir/emu_aapcs64_invoke.S" \
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" -ldl
+covered_ctest+=(mldr_emu_x11_thunks)
+
+# the i386 and host field layouts of Display, Screen and XVisualInfo: the converters, then the clang probe of the real X11 headers
+run_test mldr_emu_x11_layout_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_x11_layout.c" "$emu_dir/emu_x11_layout.c"
+covered_ctest+=(mldr_emu_x11_layout)
+echo "== mldr_emu_x11_layout_probe"
+"$root/tests/mldr/emu-x11-layout-probe.sh" > "$out/mldr_emu_x11_layout_probe.log" 2>&1
+case $? in
+0) passed=$((passed + 1)) ;;
+77) cat "$out/mldr_emu_x11_layout_probe.log"; skipped=$((skipped + 1)) ;;
+*) cat "$out/mldr_emu_x11_layout_probe.log"; echo "FAIL mldr_emu_x11_layout_probe"; failed+=(mldr_emu_x11_layout_probe) ;;
+esac
+covered_ctest+=(mldr_emu_x11_layout_probe)
+
 run_test mldr_thread_stack_test "$cc" "${mldr_cflags[@]}" "-I$root/src/startup/mldr/elfcalls" \
 	"$root/tests/mldr/thread_stack.c" "$root/src/startup/mldr/elfcalls/thread_stack.c" "$emu_dir/emu_guest_alloc32.c"
 
@@ -99,7 +123,7 @@ mkdir -p "$out/include"
 printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
 run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
-	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c"
+	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"
 covered_ctest+=(mldr_i386_loader)
 
 # emu_engine.cpp is C++; the C sources are compiled by the C compiler first
@@ -151,7 +175,7 @@ syscall32_objs=()
 syscall32_ok=$emu_backend_paths_ok
 for src in "$root/tests/mldr/emu_syscall32.c" "$emu_dir/emu_syscall32.c" "$emu_dir/emu_abi32.c" \
 	"$emu_dir/emu_aapcs64_invoke.S" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
-	"$emu_dir/emu_elfcalls32.c"; do
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_x11_layout.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"; do
 	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }
 	syscall32_objs+=("$obj")
@@ -265,4 +289,5 @@ if [ ${#failed[@]} -gt 0 ]; then
 	printf '  %s\n' "${failed[@]}"
 	exit 1
 fi
-echo "all $passed tests passed"
+echo "all $passed tests passed, $skipped skipped"
+[ "$skipped" = 0 ] || echo "WARNING: $skipped test(s) skipped, see the SKIP lines above"

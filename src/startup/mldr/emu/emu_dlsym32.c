@@ -4,6 +4,9 @@
 
 #include "emu_dlsym32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_hostobj32.h"
+#include "emu_x11_layout.h"
+#include "emu_x11_thunks.h"
 #include <dlfcn.h>
 #include <elf.h>
 #include <errno.h>
@@ -21,6 +24,7 @@ struct dlsym32_slot {
 	void* target;
 	char* name;
 	const char* sig;
+	emu_dlsym32_thunk_fn thunk;
 };
 struct intern_slot { uint64_t hash; uint32_t len, guest_addr; char* host_str; };
 
@@ -86,12 +90,22 @@ static bool ensure_stub_pool_locked(void)
 	return true;
 }
 
-static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, char* err_out, size_t err_cap);
+static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, emu_dlsym32_thunk_fn thunk,
+	char* err_out, size_t err_cap);
 
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap)
 {
 	if (err_out && err_cap)
 		err_out[0] = '\0';
+	const struct emu_dlsym32_thunk* row = emu_x11_thunk_find(sym_name);
+	if (row && row->needs_host && !sym_addr) {
+		dprintf(2, "[mldr/emu32] i386 dlsym function %s has no host function: refusing\n", sym_name);
+		if (err_out && err_cap)
+			snprintf(err_out, err_cap, "host function %s not found", sym_name);
+		return 0;
+	}
+	if (row)
+		return wrap_func_with_sig(sym_addr, sym_name, NULL, row->fn, err_out, err_cap);
 	if (!sym_addr)
 		return 0;
 
@@ -118,12 +132,13 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 			snprintf(err_out, err_cap, "host function %s has no i386 ABI signature", label);
 		return 0;
 	}
-	return wrap_func_with_sig(sym_addr, sym_name, sig, err_out, err_cap);
+	return wrap_func_with_sig(sym_addr, sym_name, sig, NULL, err_out, err_cap);
 }
 
-static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, char* err_out, size_t err_cap)
+static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, emu_dlsym32_thunk_fn thunk,
+	char* err_out, size_t err_cap)
 {
-	if (!sym_addr || !sig)
+	if (!thunk && (!sym_addr || !sig))
 		return 0;
 	const char* label = sym_name ? sym_name : "";
 	pthread_mutex_lock(&g_dlsym32_mutex);
@@ -134,8 +149,8 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 		return 0;
 	}
 	for (uint32_t i = 0; i < g_dlsym32_count; i++) {
-		if (g_dlsym32_slots[i].target == sym_addr && strcmp(g_dlsym32_slots[i].name, label) == 0 &&
-		    strcmp(g_dlsym32_slots[i].sig, sig) == 0) {
+		if (g_dlsym32_slots[i].target == sym_addr && g_dlsym32_slots[i].thunk == thunk &&
+		    strcmp(g_dlsym32_slots[i].name, label) == 0 && (thunk || strcmp(g_dlsym32_slots[i].sig, sig) == 0)) {
 			const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)i * DLSYM32_STUB_SIZE);
 			pthread_mutex_unlock(&g_dlsym32_mutex);
 			return stub;
@@ -159,6 +174,7 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 	g_dlsym32_slots[slot].target = sym_addr;
 	g_dlsym32_slots[slot].name = dup;
 	g_dlsym32_slots[slot].sig = sig;
+	g_dlsym32_slots[slot].thunk = thunk;
 	const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)slot * DLSYM32_STUB_SIZE);
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 	return stub;
@@ -166,9 +182,11 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 
 static uint32_t wrap_proc_cb(void* host_sym, const char* sym_name, const char* sig)
 {
-	return wrap_func_with_sig(host_sym, sym_name, sig, NULL, 0);
+	return wrap_func_with_sig(host_sym, sym_name, sig, NULL, NULL, 0);
 }
 
+// `D` (an argument only, at most one): the guest address of a Display shadow, passed to the host as its Display*; the
+// shadow's request field is refreshed after the call.
 bool emu_dlsym32_sig_valid(const char* sig)
 {
 	if (!sig || !sig[0] || sig[1] != ':')
@@ -177,14 +195,16 @@ bool emu_dlsym32_sig_valid(const char* sig)
 		return sig[2] == 'p' && sig[3] == '\0';
 	if (strchr("vbiuLUpqfdS", sig[0]) == NULL)
 		return false;
-	size_t n = 0;
-	for (const char* p = sig + 2; *p; p++, n++)
-		if (n >= EMU_DLSYM32_MAX_ARGS || strchr("biuLUpqfd", *p) == NULL)
+	size_t n = 0, displays = 0;
+	for (const char* p = sig + 2; *p; p++, n++) {
+		displays += *p == 'D';
+		if (n >= EMU_DLSYM32_MAX_ARGS || strchr("biuLUpqfdD", *p) == NULL || displays > 1)
 			return false;
+	}
 	return true;
 }
 
-static int copy_guest_cstr(uint32_t addr, char* dst, size_t cap)
+int emu_dlsym32_copy_cstr(uint32_t addr, char* dst, size_t cap)
 {
 	if (dst && cap)
 		dst[0] = '\0';
@@ -275,13 +295,15 @@ int emu_dlsym32_marshal_call(
 	st->fpu_ret_bits = 0;
 
 	uint64_t gp_regs[8] = { 0 }, fp_regs[8] = { 0 }, stack_args[EMU_DLSYM32_MAX_ARGS];
+	void* display_host = NULL;
+	uint32_t display_guest = 0;
 	const uint64_t arg_base = (uint64_t)st->esp + 4u;
 	if (sig[0] == 'P') {
 		uint32_t name_addr = 0;
 		if (arg_base + 4u > EMU_GUEST32_TOP || emu_copy_from_guest(&name_addr, (const void*)(uintptr_t)arg_base, 4u) != 0)
 			return -EFAULT;
 		char proc_name[512];
-		const int rc = name_addr ? copy_guest_cstr(name_addr, proc_name, sizeof(proc_name)) : -EINVAL;
+		const int rc = name_addr ? emu_dlsym32_copy_cstr(name_addr, proc_name, sizeof(proc_name)) : -EINVAL;
 		if (rc == -EFAULT)
 			return -EFAULT;
 		if (rc != 0) { st->eax = 0; return 0; }
@@ -307,14 +329,26 @@ int emu_dlsym32_marshal_call(
 			*(fp_idx < 8u ? &fp_regs[fp_idx++] : &stack_args[n_stack++]) = bits;
 		} else {
 			const uint32_t w = words[w_idx++];
-			uint64_t val = (*p == 'b') ? (w & 0xffU) :
-				((*p == 'i' || *p == 'L') ? (uint64_t)(int64_t)(int32_t)w :
-				((*p == 'q') ? ((uint64_t)w | ((uint64_t)words[w_idx++] << 32)) : (uint64_t)w));
+			uint64_t val;
+			if (*p == 'D') {
+				if (!emu_arena32_shadow_get(w, EMU_SHADOW_X11_DISPLAY, &display_host, NULL)) {
+					dprintf(2, "[mldr/emu32] dlsym32 %s: 0x%x is not a live guest Display\n", sym_name ? sym_name : "?", w);
+					return -EFAULT;
+				}
+				display_guest = w;
+				val = (uint64_t)(uintptr_t)display_host;
+			} else {
+				val = (*p == 'b') ? (w & 0xffU) :
+					((*p == 'i' || *p == 'L') ? (uint64_t)(int64_t)(int32_t)w :
+					((*p == 'q') ? ((uint64_t)w | ((uint64_t)words[w_idx++] << 32)) : (uint64_t)w));
+			}
 			*(gp_idx < 8u ? &gp_regs[gp_idx++] : &stack_args[n_stack++]) = val;
 		}
 	}
 
 	const struct emu_aapcs64_ret ret = emu_aapcs64_invoke(fn, gp_regs, fp_regs, stack_args, n_stack);
+	if (display_host)
+		(void)emu_x11_display_refresh(display_host, (void*)(uintptr_t)display_guest); // fails only on NULL, excluded above
 	switch (sig[0]) {
 	case 'v': st->eax = 0; return 0;
 	case 'b': st->eax = (uint32_t)(ret.x0 & 0xffU); return 0;
@@ -357,7 +391,14 @@ long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state)
 	const struct dlsym32_slot entry = g_dlsym32_slots[slot];
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 
-	const int rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
+	int rc;
+	if (entry.thunk) {
+		state->ret_flags = 0;
+		state->fpu_ret_bits = 0;
+		rc = entry.thunk(state, entry.target);
+	} else {
+		rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
+	}
 	if (rc == -EOVERFLOW || rc == -ENOMEM) {
 		if (rc == -ENOMEM)
 			dprintf(2, "[mldr/emu32] dlsym32 %s: out of <4 GiB string memory\n", entry.name ? entry.name : "?");
