@@ -90,6 +90,8 @@ cmake_policy(SET CMP0116 NEW)
 # Flags every ppc compile gets. The code is position independent, as dylibs on Darwin/ppc are.
 set(DARLING_PPC_C_FLAGS
 	-std=gnu11 -O2 -g -fPIC -fno-common -fno-strict-aliasing -w
+	# G3 code: no AltiVec (GCC turns it on by default for a 10.5 or later target), so that the slice runs on a G3
+	-mcpu=G3 -mno-altivec
 	-mmacosx-version-min=${DARLING_PPC_HEADER_VERSION}
 	-Wa,-force_cpusubtype_ALL
 	-Wno-error=implicit-function-declaration -Wno-error=implicit-int
