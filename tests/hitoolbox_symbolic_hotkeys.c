@@ -3,8 +3,8 @@
 // CopySymbolicHotKeys (Carbon, HIToolbox): the system-wide symbolic hot keys. Observed on macOS 26.7.3 and Mac OS X 10.14.4: it
 // returns noErr and a new array that the caller releases; every element is a dictionary of three entries, kHISymbolicHotKeyCode and
 // kHISymbolicHotKeyModifiers (CFNumbers) and kHISymbolicHotKeyEnabled (CFBoolean); the key constants are strings equal to their
-// names. On Darling the array is empty (no system-wide shortcut is reserved), so the element checks run only where the array has
-// elements. The NULL argument check is Darling's paramErr (the call crashes on Mac OS X 10.14.4), so this test is not meant for a Mac.
+// names. On Darling no system-wide shortcut is reserved: the array holds 256 disabled shortcuts, enough for callers that index
+// it at fixed positions (WoW's client reads element 135). The NULL argument check is Darling's paramErr (the call crashes on Mac OS X 10.14.4), so this test is not meant for a Mac.
 // Build: clang -framework Carbon -framework CoreFoundation hitoolbox_symbolic_hotkeys.c
 #include <Carbon/Carbon.h>
 #include <HIToolbox/HIShortcuts.h>
@@ -20,6 +20,7 @@ int main(void)
 	CHECK(status == noErr);
 	CHECK(keys != NULL);
 	CHECK(CFGetTypeID(keys) == CFArrayGetTypeID());
+	CHECK(CFArrayGetCount(keys) > 135);   // Darling: 256; macOS about 150 (10.14.4) to 230 (26.7.3)
 
 	for (CFIndex i = 0; i < CFArrayGetCount(keys); i++) {
 		CFDictionaryRef entry = CFArrayGetValueAtIndex(keys, i);
