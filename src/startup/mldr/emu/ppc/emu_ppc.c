@@ -1,0 +1,197 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "emu_ppc.h"
+#include "emu_ppc_backend.h"
+#include "../emu_bridge.h"
+#include "../emu_syscall32.h"
+#include "../../loader.h"
+#include <dlfcn.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define BACKEND_LIB "libdarling-ppc.so"
+#define BACKEND_ENV "DARLING_EMU_BACKEND_PPC"
+
+// The time base runs at 25 MHz: mach_timebase_info is then 40/1, exactly.
+#define TIME_BASE_NS_PER_TICK 40
+
+static emu_ppc_run_fn g_run;
+
+static bool try_backend(const char* path)
+{
+	void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+	if (handle == NULL)
+		return false;
+	emu_ppc_abi_version_fn version = (emu_ppc_abi_version_fn)dlsym(handle, "darling_ppc_abi_version");
+	emu_ppc_run_fn run = (emu_ppc_run_fn)dlsym(handle, "darling_ppc_run");
+	if (version == NULL || run == NULL || version() != EMU_PPC_BACKEND_ABI_VERSION) {
+		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
+			EMU_PPC_BACKEND_ABI_VERSION);
+		dlclose(handle);
+		return false;
+	}
+	g_run = run;
+	return true;
+}
+
+// The backend is installed next to mldr's libraries, as the FEX backend is (emu_engine.cpp): mldr is both
+// <prefix>/libexec/darling/bin/mldr and <prefix>/libexec/darling/usr/libexec/darling/mldr.
+static void load_backend(void)
+{
+	const char* override = getenv(BACKEND_ENV);
+	if (override != NULL && override[0] != '\0') {
+		if (!try_backend(override)) {
+			fprintf(stderr, "mldr: " BACKEND_ENV "=%s cannot be used: %s\n", override, dlerror());
+			exit(1);
+		}
+		return;
+	}
+
+	char self[PATH_MAX];
+	ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (len > 0) {
+		self[len] = '\0';
+		char* slash = strrchr(self, '/');
+		if (slash != NULL) {
+			*slash = '\0';
+			static const char* const relative[] = { "/../lib/" BACKEND_LIB, "/../../../lib/" BACKEND_LIB };
+			for (size_t i = 0; i < sizeof(relative) / sizeof(relative[0]); i++) {
+				char path[PATH_MAX];
+				if (snprintf(path, sizeof(path), "%s%s", self, relative[i]) < (int)sizeof(path) && try_backend(path))
+					return;
+			}
+		}
+	}
+	if (try_backend(INSTALL_PREFIX "/libexec/darling/lib/" BACKEND_LIB) || try_backend(BACKEND_LIB))
+		return;
+
+	fprintf(stderr, "mldr: cannot run PowerPC code: no usable " BACKEND_LIB " (set " BACKEND_ENV
+		" to its path, or build Darling with src/external/dolphin-ppc)\n");
+	exit(1);
+}
+
+// Ends the process with `sig`, as the kernel ends a process that has no handler for it.
+static void __attribute__((noreturn)) die_with_signal(int sig)
+{
+	signal(sig, SIG_DFL);
+	sigset_t set;
+	sigemptyset(&set);
+	sigaddset(&set, sig);
+	sigprocmask(SIG_UNBLOCK, &set, NULL);
+	raise(sig);
+	_exit(128 + sig);
+}
+
+static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
+{
+	const uint32_t lev = (inst >> 5) & 0x7f;
+	if (lev != 1) {
+		fprintf(stderr, "mldr: the PowerPC program made a Darwin system call itself (sc at 0x%08x, r0 = %d), "
+			"which Darling does not support\n", cpu->pc - 4, (int32_t)cpu->gpr[0]);
+		die_with_signal(SIGSYS);
+	}
+
+	struct emu_i386_state state;
+	memset(&state, 0, sizeof(state));
+	state.eax = cpu->gpr[0];
+	state.ebx = cpu->gpr[3];
+	state.ecx = cpu->gpr[4];
+	state.edx = cpu->gpr[5];
+	state.esi = cpu->gpr[6];
+	state.edi = cpu->gpr[7];
+	state.ebp = cpu->gpr[8];
+	emu_linux_syscall32_dispatch(&state);
+	cpu->gpr[3] = state.eax;
+	return state.unwind_thread ? EMU_PPC_STOP : EMU_PPC_CONTINUE;
+}
+
+static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exception kind, uint32_t cause,
+	uint32_t address)
+{
+	int sig;
+	const char* what;
+	switch (kind) {
+	case EMU_PPC_EXCEPTION_PROGRAM:
+		if (cause & EMU_PPC_CAUSE_TRAP) {
+			sig = SIGTRAP;
+			what = "a trap";
+		} else if (cause & EMU_PPC_CAUSE_FLOATING_POINT) {
+			sig = SIGFPE;
+			what = "a floating-point exception";
+		} else {
+			sig = SIGILL;
+			what = (cause & EMU_PPC_CAUSE_PRIVILEGED) ? "a privileged instruction" : "an illegal instruction";
+		}
+		break;
+	case EMU_PPC_EXCEPTION_ALIGNMENT:
+		sig = SIGBUS;
+		what = "a misaligned access";
+		break;
+	default:
+		sig = SIGSEGV;
+		what = "an invalid access";
+		break;
+	}
+	// The guest's signal handlers are not run yet: the process ends with the signal, as one without a handler for it.
+	fprintf(stderr, "mldr: the PowerPC program stopped on %s at 0x%08x (address 0x%08x)\n", what, cpu->pc, address);
+	die_with_signal(sig);
+}
+
+static uint64_t ppc_time_base(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ((uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec) / TIME_BASE_NS_PER_TICK;
+}
+
+static const struct emu_ppc_host_ops g_ops = {
+	.system_call = ppc_system_call,
+	.exception = ppc_exception,
+	.time_base = ppc_time_base,
+};
+
+void emu_ppc_start_main_thread(struct load_results* lr)
+{
+	if (lr->entry_point > UINT32_MAX || lr->stack_top > UINT32_MAX) {
+		fprintf(stderr, "mldr: the PowerPC entry point 0x%lx or stack 0x%lx is not below 4 GiB\n", lr->entry_point,
+			lr->stack_top);
+		_exit(1);
+	}
+	load_backend();
+
+	// What the kernel gives a new Darwin PowerPC process: r1 points at the Mach-O header address (for the
+	// dynamic linker) followed by argc, argv, envp and the apple strings (stack.c).
+	struct emu_ppc_cpu cpu;
+	memset(&cpu, 0, sizeof(cpu));
+	cpu.pc = (uint32_t)lr->entry_point;
+	cpu.gpr[1] = (uint32_t)lr->stack_top;
+	g_run(&cpu, &g_ops);
+	emu_elfcalls_flush_deferred_terminate();
+	_exit(0);
+}

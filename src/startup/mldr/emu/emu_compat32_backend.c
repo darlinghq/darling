@@ -75,6 +75,9 @@ void emu_elfcalls_fork_unlock(bool is_child)
 	(void)is_child;
 }
 
+#if !DARLING_EMU_GUEST_PPC
+// (with PowerPC guests, the guest signal layer of emu_syscall.c is linked in, and has its own)
 void emu_signals_after_fork_child(void)
 {
 }
+#endif

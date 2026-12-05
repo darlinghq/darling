@@ -47,17 +47,18 @@ static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** 
 static void setup_space(struct load_results* lr, bool is_64_bit);
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
 
-// What the loader maps for the image. An emulated i386 image is guest memory: its addresses must lie below
+// What the loader maps for the image. An emulated 32-bit image (i386, PowerPC) is guest memory: its addresses must lie below
 // 4 GiB and are the allocator's to hand out (and to know), which a 64-bit host's mmap(NULL) does not do.
 // Everything else uses the host's calls as before.
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 #include "emu/emu_guest_alloc32.h"
+#include "macho_swap.h"
 #define LOADER_MMAP(...) emu_guest32_host_mmap(__VA_ARGS__)
 #define LOADER_MUNMAP(...) emu_guest32_host_munmap(__VA_ARGS__)
 
 #include <sys/stat.h>
 
-// Checks of an i386 image that the guest-memory pass makes before it maps anything, so that a malformed file fails with a
+// Checks of a 32-bit guest image that the guest-memory pass makes before it maps anything, so that a malformed file fails with a
 // message instead of a fault in the loader: the load commands lie within the file, every command fits in the
 // commands' size, a segment command is complete, and no segment reaches past 4 GiB or past the end of the file.
 // Returns the size of the file from the start of the Mach-O slice.
@@ -397,16 +398,21 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		lr->cputype = header.cputype;
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
+#if DARLING_EMU_GUEST32
+		if (header.magic == MH_CIGAM)
+			mldr_macho_swap_header32(&header);
+#endif
 		lr->_32on64 = true;
 		lr->cputype = header.cputype;
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST32
 		// a 32-bit image in this (64-bit) mldr is always an emulated guest
 		if (!mldr_emulated_cputype32(header.cputype))
 		{
 			fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
 			exit(1);
 		}
-		lr->emulated_i386 = true;
+		lr->emulated_i386 = header.cputype == CPU_TYPE_X86;
+		lr->emulated_ppc = header.cputype == CPU_TYPE_POWERPC;
 #endif
 		setup_space(lr, false);
 #else
@@ -420,6 +426,12 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		fprintf(stderr, "Cannot read the mach header.\n");
 		exit(1);
 	}
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
+	// a PowerPC image is big-endian
+	const bool swapped = header.magic == MH_CIGAM;
+	if (swapped)
+		mldr_macho_swap_header32(&header);
+#endif
 
 #if defined(GEN_64BIT)
 	if (header.cputype != MLDR_NATIVE_CPU_TYPE64 && !mldr_emulated_cputype64(header.cputype))
@@ -433,9 +445,9 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		exit(1);
 	}
 #endif
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
-	// the dynamic linker too: a 32-bit ARM one would otherwise be run as x86 code
-	if (header.cputype != CPU_TYPE_X86)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
+	// the dynamic linker too: it must be of the executable's architecture
+	if (header.cputype != lr->cputype)
 	{
 		fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
 		exit(1);
@@ -462,14 +474,25 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 	const size_t tmp_off_delta = (size_t)((uintptr_t)fat_offset - (uintptr_t)tmp_off_aligned);
 	const size_t tmp_map_len = mldr_page_roundup(tmp_off_delta + sizeof(header) + header.sizeofcmds, tmp_host_ps);
 
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
+	// the commands of a big-endian image are converted in this private copy
+	tmp_map_base = mmap(NULL, tmp_map_len, swapped ? PROT_READ | PROT_WRITE : PROT_READ, MAP_PRIVATE, fd,
+		tmp_off_aligned);
+#else
 	tmp_map_base = mmap(NULL, tmp_map_len, PROT_READ, MAP_PRIVATE, fd, tmp_off_aligned);
+#endif
 	if (tmp_map_base == MAP_FAILED) {
 		fprintf(stderr, "Failed to mmap header + commands\n");
 		exit(1);
 	}
 
 	cmds = (void*)((char*)tmp_map_base + tmp_off_delta + sizeof(header));
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
+	if (swapped && !mldr_macho_swap_commands32(cmds, header.ncmds, header.sizeofcmds))
+	{
+		fprintf(stderr, "The load commands of the big-endian Mach-O image are malformed.\n");
+		exit(1);
+	}
 	mldr_check_commands32(cmds, header.ncmds, header.sizeofcmds, slice_size);
 #endif
 
@@ -847,7 +870,27 @@ no_slide:;
 					exit(1);
 				}
 #endif
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_PPC
+				// PPC_THREAD_STATE (flavor 1): srr0, srr1, r0 to r31, cr, xer, lr, ctr, mq and vrsave; srr0 is the pc
+				if (header.cputype == CPU_TYPE_POWERPC)
+				{
+					const uint32_t* thread_command_data = (const uint32_t*)(lc + 1);
+					if (lc->cmdsize < sizeof(*lc) + 3 * sizeof(uint32_t))
+					{
+						fprintf(stderr, "Truncated PowerPC LC_UNIXTHREAD command\n");
+						exit(1);
+					}
+					if (thread_command_data[0] != 1 || thread_command_data[1] < 1 ||
+							thread_command_data[1] > (lc->cmdsize - sizeof(*lc) - 2 * sizeof(uint32_t)) / sizeof(uint32_t))
+					{
+						fprintf(stderr, "Invalid PowerPC LC_UNIXTHREAD state\n");
+						exit(1);
+					}
+					entryPoint = thread_command_data[2];
+				}
+				else
+#endif
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 				// i386_THREAD_STATE (flavor 1): 16 registers, eip is the eleventh
 				{
 					const uint32_t* thread_command_data = (const uint32_t*)(lc + 1);

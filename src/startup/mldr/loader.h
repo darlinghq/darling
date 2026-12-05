@@ -271,9 +271,11 @@ struct load_results {
 
 	unsigned long vm_addr_max;
 	bool _32on64;
-	// the image is guest code run by the emulator backend (emu/), not host code: an x86_64 or an i386 guest
+	// the image is guest code run by the emulator backend (emu/), not host code: an x86_64, an i386 or a PowerPC
+	// guest
 	bool emulated_x86_64;
 	bool emulated_i386;
+	bool emulated_ppc;
 	int32_t cputype;
 	unsigned long base;
 	uint32_t bprefs[4];
@@ -326,8 +328,20 @@ static inline bool mldr_emulated_cputype32(int32_t cputype)
 	if (cputype == CPU_TYPE_X86)
 		return true;
 #endif
+#if DARLING_EMU_GUEST_PPC
+	if (cputype == CPU_TYPE_POWERPC)
+		return true;
+#endif
 	(void)cputype;
 	return false;
+}
+
+// The 32-bit guests: their memory is the low 4 GiB of this 64-bit mldr (emu/emu_guest_alloc32.h).
+#define DARLING_EMU_GUEST32 (DARLING_EMU_GUEST_I386 || DARLING_EMU_GUEST_PPC)
+
+static inline bool mldr_emulated32(const struct load_results* lr)
+{
+	return lr->emulated_i386 || lr->emulated_ppc;
 }
 
 static inline void mldr_consider_fat_arch(

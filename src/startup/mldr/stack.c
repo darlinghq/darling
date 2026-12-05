@@ -31,7 +31,7 @@
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
 #include "emu/emu_bridge.h"
 #endif
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 #include "emu/emu_elfcalls32.h"
 #endif
 
@@ -49,11 +49,22 @@
 
 #define EXECUTABLE_PATH "executable_path="
 
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_PPC
+// the words of a PowerPC guest's stack are big-endian
+#define __put_user(value, pointer) ({ \
+		__typeof__(value) _tmpval = (value); \
+		if (lr->cputype == CPU_TYPE_POWERPC) \
+			_tmpval = __builtin_bswap32(_tmpval); \
+		memcpy((pointer), &_tmpval, sizeof(_tmpval)); \
+		0; \
+	})
+#else
 #define __put_user(value, pointer) ({ \
 		__typeof__(value) _tmpval = (value); \
 		memcpy((pointer), &_tmpval, sizeof(_tmpval)); \
 		0; \
 	})
+#endif
 
 void elfcalls_make(struct elf_calls* calls);
 
@@ -95,8 +106,8 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 
 static struct elf_calls _elfcalls;
 
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
-// The strings argv and envp point to are on the host's stack, above 4 GiB, where an i386 guest cannot reach them. This
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
+// The strings argv and envp point to are on the host's stack, above 4 GiB, where a 32-bit guest cannot reach them. This
 // copies them to `dst`, in guest memory, and makes the first `count` entries of `vec` (stopping at a NULL one) point
 // to the copies. Returns the number of bytes used, which is the size `dst` must have had.
 static size_t relocate_strings_to_guest(char** vec, size_t count, char* dst)
@@ -154,7 +165,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 	elfcalls_make(&_elfcalls);
 
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 	{
 		// the strings go right below the stack top, and everything else below them
 		const size_t arg_size = strings_size(lr->argv, lr->argc);
@@ -227,10 +238,14 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	memcpy(kernfd_user, kernfd, sizeof(kernfd));
 
 	unsigned long elfcalls_value;
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
-	// _elfcalls holds 64-bit host function pointers, which an i386 guest cannot call: it gets a table of 32-bit
-	// pointers to guest stubs that reach the same functions (emu_elfcalls32.h)
-	elfcalls_value = emu_elfcalls32_table(&_elfcalls);
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
+	// _elfcalls holds 64-bit host function pointers, which a 32-bit guest cannot call: an i386 guest gets a table
+	// of 32-bit pointers to guest stubs that reach the same functions (emu_elfcalls32.h). A PowerPC guest has no
+	// such table yet, so its libsystem_kernel cannot call into mldr.
+	if (lr->cputype == CPU_TYPE_POWERPC)
+		elfcalls_value = 0;
+	else
+		elfcalls_value = emu_elfcalls32_table(&_elfcalls);
 #else
 	const struct elf_calls* target_elfcalls = &_elfcalls;
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
@@ -359,6 +374,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 #undef FUNCTION_NAME
 #undef user_long_t
+#undef __put_user
 
 #undef POINTER_FORMAT
 #undef MLDR_ARM64_APPLEP
