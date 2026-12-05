@@ -95,7 +95,7 @@ You can uninstall and list packages with the `uninstaller` command.
 
 #### Working with DMG images
 
-DMG images can be attached and detached from inside `darling shell` with `hdiutil`. This is how you can install Xcode along with its toolchain and SDKs (note that Xcode itself doesn't run yet):
+DMG images can be attached and detached from inside `darling shell` with `hdiutil`. This example uses the toolchain and SDKs from Xcode 7.2.
 
 ```sh
 Darling [~]$ hdiutil attach Xcode_7.2.dmg
@@ -174,3 +174,18 @@ Xcode is now distributed in `.xip` files. These can be installed using `unxip`:
 cd /Applications
 unxip Xcode_11.3.xip
 ```
+
+#### Opening Xcode 10.0
+
+With Xcode 10.0 installed at `/Applications/Xcode.app` in your Darling prefix,
+start `darling shell` from a graphical Linux session and run this command.
+
+```sh
+/usr/bin/open /Applications/Xcode.app --args \
+  -DVTSkipFirstLaunchFrameworkVersionChecking YES \
+  -UseSpecificationCache NO \
+  -DVTStackBacktrace__DisableSymbolication YES
+```
+
+This is the launch used to test the editor and New Project. The first launch
+packages are skipped for this invocation.
