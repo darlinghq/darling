@@ -132,6 +132,11 @@ static int protections(uintptr_t unused)
 		return 10;
 	if (*(volatile uint16_t*) _COMM_PAGE_VERSION != _COMM_PAGE_THIS_VERSION)
 		return 11;
+#if defined(__i386__) || defined(__x86_64__)
+	// the CPU count: a field of the capabilities, which the byte at _COMM_PAGE_NCPUS is part of
+	if ((*(volatile uint32_t*) _COMM_PAGE_CPU_CAPABILITIES & kNumCPUs) == 0 || *(volatile uint8_t*) _COMM_PAGE_NCPUS == 0)
+		return 15;
+#endif
 
 	perms_at(base, p);
 	if (strcmp(p, "r--p") != 0)

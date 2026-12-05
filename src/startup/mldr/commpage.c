@@ -163,6 +163,11 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 		// the cache line size bit: libraries such as vImage align row sizes to twice the line size read from here,
 		// and with no bit set every aligned size comes out 0. x86-64 lines are 64 bytes.
 		my_caps |= kCache64;
+#if defined(__i386__) || defined(__x86_64__)
+		// The CPU count is a field of the x86 capabilities (_NumCPUs() reads it there), and the byte
+		// _COMM_PAGE_NCPUS names is part of that word, so the word must carry it.
+		my_caps |= ((uint64_t)(*ncpus) << kNumCPUsShift) & kNumCPUs;
+#endif
 	}
 	if (*ncpus == 1)
 		my_caps |= kUP;
