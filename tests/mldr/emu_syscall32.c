@@ -1244,7 +1244,7 @@ static void test_elfcalls32(void)
 		g_sem_open_ret = &g_host_sem1;
 		uint32_t ctok = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
 		const uint32_t cblk = emu_arena32_alloc(8, 0);
-		int cok = cblk != 0 && emu_arena32_free(cblk, false) == EMU_ARENA32_FREED &&
+		int cok = cblk != 0 && emu_arena32_free(cblk, false) == EMU_ARENA32_FREED && emu_handle32_get(&g_host_sem1) != 0 &&
 			emu_elfcalls32_table(&host) == table &&
 			elfcall(EC(dserver_socket_address), 0, 0, NULL) == sock &&
 			elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0x22334400 &&
