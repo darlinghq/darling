@@ -24,8 +24,9 @@
 // Behaviour the header does not spell out is pinned from black-box runs of this
 // test and of a probe on macOS 10.14.4 and 26.7.3 (this test builds and passes
 // there, except for the nib cases on 32-bit i386 of 10.14.4, whose AppKit
-// cannot load the fixtures). The nib outlet ownership blocks at the end were run
-// on Darling only; their expected values come from a probe on macOS 26.1.
+// cannot load the fixtures). The nib outlet ownership blocks at the end pass on
+// x86_64 10.14.4. On 26.7.3 everything passes except the two checks that the nib
+// window is freed after the pane lets go of it (see there); Darling follows 10.14.4.
 #import <Cocoa/Cocoa.h>
 #import <PreferencePanes/PreferencePanes.h>
 #import <objc/runtime.h>
@@ -345,10 +346,30 @@ int main(int argc, char **argv)
 			[nc removeObserver:r];
 		}
 
-		// QUIRK test: a nib connects the outlets of a pane with a reference of the pane's own.
-		// The retain counts of a plain owner are the baseline (measured on macOS 26.1: window 2 and
-		// first key view 1 for the plain owner, one more each for the system pane). The four blocks
-		// below have been run on Darling only; their expected values come from that probe.
+		// QUIRK test: a nib connects the outlets of a pane with a reference of the pane's own, because
+		// the pane's instance variables are strong (object_setIvar retains on a pane, not on a plain
+		// NSObject subclass). The retain counts of a plain owner are the baseline (one less each, on
+		// macOS 10.14.4 and 26.7.3). The pane has no set_<outlet>: methods of its own to do it.
+		{
+			const char *outletSetters[] = { "set_window:", "set_initialKeyView:", "set_firstKeyView:", "set_lastKeyView:" };
+			for (unsigned i = 0; i < sizeof outletSetters / sizeof *outletSetters; i++)
+				CHECK(![NSPreferencePane instancesRespondToSelector:sel_registerName(outletSetters[i])], "NSPreferencePane does not respond to %s", outletSetters[i]);
+			{
+				PlainOwner *plain = [PlainOwner new];
+				NSPreferencePane *owner = [[NSPreferencePane alloc] initWithBundle:mainBundle];
+				NSView *v = [[NSView alloc] initWithFrame:NSZeroRect];
+				long before = (long)CFGetRetainCount((CFTypeRef)v);
+				object_setIvar(plain, class_getInstanceVariable([PlainOwner class], "_firstKeyView"), v);
+				CHECK((long)CFGetRetainCount((CFTypeRef)v) == before, "test_quirk_nib_outlets_are_retained_by_the_pane: object_setIvar does not retain for a plain owner");
+				object_setIvar(owner, class_getInstanceVariable([NSPreferencePane class], "_firstKeyView"), v);
+				CHECK((long)CFGetRetainCount((CFTypeRef)v) == before + 1, "test_quirk_nib_outlets_are_retained_by_the_pane: object_setIvar retains for a pane");
+				object_setIvar(owner, class_getInstanceVariable([NSPreferencePane class], "_firstKeyView"), nil);
+				CHECK((long)CFGetRetainCount((CFTypeRef)v) == before, "test_quirk_nib_outlets_are_retained_by_the_pane: storing nil releases it again");
+				[v release];
+				[owner release];
+				[plain release];
+			}
+		}
 		{
 			signal(SIGSEGV, OnCrash);
 			signal(SIGBUS, OnCrash);
@@ -399,6 +420,9 @@ int main(int argc, char **argv)
 				[NSApp updateWindows];
 				Pump();
 			}
+			// macOS 10.14.4 frees the window here. macOS 26.7.3 does not: the fixture's window is visible after the
+			// load, and AppKit keeps it alive past the release of the pane, and past -close; the same goes for
+			// the check after the second load below. Darling follows 10.14.4.
 			CHECK(gWindowFreed, "the nib window is freed once the pane is released and the application's window list let go of it");
 			CHECK(gKeyViewsFreedBeforeWindow == 0 && gKeyViewsFreed == 3, "the key views follow the window: freed %lu, before the window %lu", (unsigned long)gKeyViewsFreed, (unsigned long)gKeyViewsFreedBeforeWindow);
 		}
@@ -436,8 +460,8 @@ int main(int argc, char **argv)
 		}
 
 		// The loadMainView path takes the content view out of the nib window and clears _window. The nib's own
-		// reference to its top-level window is not released by anyone (the setter's reference is the one that
-		// assignMainView releases), so the window outlives the pane. macOS measured the same: the window is
+		// reference to its top-level window is not released by anyone (the pane's own reference is the one that
+		// clearing _window gives up), so the window outlives the pane. macOS measured the same: the window is
 		// still alive after the pane is freed. This pins that, and that releasing the pane releases nothing twice.
 		{
 			gWindowFreed = NO;
@@ -456,8 +480,8 @@ int main(int argc, char **argv)
 			CHECK([NSApp windows] != nil, "the window list is intact after the pane of the loadMainView path is released");
 		}
 
-		// Storing an outlet again with the pane as the only owner: the same value keeps it alive (the setter
-		// retains before it releases), nil over nil is harmless, nil releases the pane's reference exactly once.
+		// Storing an outlet again with the pane as the only owner: the same value keeps it alive (the new
+		// value is retained before the old one is released), nil over nil is harmless, nil releases the pane's reference exactly once.
 		{
 			gKeyViewsFreed = 0;
 			gWindowFreed = YES; // the spy counts "before the window" only while it is NO
