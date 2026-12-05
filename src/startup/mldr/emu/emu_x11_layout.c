@@ -69,6 +69,20 @@ int emu_x11_display_refresh(const void* host, void* guest)
 	return convert(g_display_fields, COUNT(g_display_fields), EMU_X11_DISPLAY_GUEST_SIZE, host, guest, 0, 1);
 }
 
+int emu_x11_host_screens(const void* host_display, struct emu_x11_host_screens* out)
+{
+	if (!host_display || !out)
+		return -EINVAL;
+	const uint8_t* d = host_display;
+	memcpy(&out->default_screen, d + EMU_X11_HOFF_DISPLAY_DEFAULT_SCREEN, sizeof(int));
+	memcpy(&out->nscreens, d + EMU_X11_HOFF_DISPLAY_NSCREENS, sizeof(int));
+	memcpy(&out->screen0, d + EMU_X11_HOFF_DISPLAY_SCREENS, sizeof(void*));
+	if (!out->screen0)
+		return -EINVAL;
+	memcpy(&out->root_visual, (const uint8_t*)out->screen0 + EMU_X11_HOFF_SCREEN_ROOT_VISUAL, sizeof(void*));
+	return 0;
+}
+
 int emu_x11_screen_to_guest(const void* host, void* guest, uint32_t root_visual32)
 {
 	return convert(g_screen_fields, COUNT(g_screen_fields), EMU_X11_SCREEN_GUEST_SIZE, host, guest, root_visual32, 0);

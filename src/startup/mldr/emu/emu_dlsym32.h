@@ -28,7 +28,8 @@ struct emu_dlsym32_sig {
 
 // A host function that reads its own arguments off the guest stack (st->esp) and sets the guest-visible result in st
 // (eax, edx and ret_flags, fpu_ret_bits); it returns 0 or a negative errno as emu_dlsym32_marshal_call does.
-typedef int (*emu_dlsym32_thunk_fn)(struct emu_i386_state* st);
+// `host_target` is the host function the guest resolved under the thunk's name; never NULL for a row that needs_host.
+typedef int (*emu_dlsym32_thunk_fn)(struct emu_i386_state* st, void* host_target);
 
 typedef uint32_t (*emu_dlsym32_wrap_fn_t)(void* host_sym, const char* sym_name, const char* sig);
 
@@ -44,9 +45,12 @@ int emu_dlsym32_marshal_call(const void* fn, const char* sym_name, const char* s
 
 // Wraps a resolved host symbol for an i386 guest: returns < 4 GiB data addresses directly (refusing >= 4 GiB
 // STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX int $0x80 stubs.
-// A name with a thunk (emu_x11_thunks.h) is wrapped with no host symbol: sym_addr is ignored and may be NULL, and the
-// thunk is chosen by name alone, whatever library handle the guest passed to dlsym.
+// A thunk name wins by name alone and gets sym_addr as host_target; a needs_host thunk with none is refused (0, err_out).
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap);
+
+// Copies the NUL-terminated guest string at `addr` into dst; -EFAULT for an unreadable or NULL one, -ENAMETOOLONG if it
+// does not fit in `cap`.
+int emu_dlsym32_copy_cstr(uint32_t addr, char* dst, size_t cap);
 
 long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state);
 

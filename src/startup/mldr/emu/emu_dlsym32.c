@@ -97,9 +97,15 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 {
 	if (err_out && err_cap)
 		err_out[0] = '\0';
-	const emu_dlsym32_thunk_fn thunk = emu_x11_thunk_lookup(sym_name);
-	if (thunk)
-		return wrap_func_with_sig(NULL, sym_name, NULL, thunk, err_out, err_cap);
+	const struct emu_dlsym32_thunk* row = emu_x11_thunk_find(sym_name);
+	if (row && row->needs_host && !sym_addr) {
+		dprintf(2, "[mldr/emu32] i386 dlsym function %s has no host function: refusing\n", sym_name);
+		if (err_out && err_cap)
+			snprintf(err_out, err_cap, "host function %s not found", sym_name);
+		return 0;
+	}
+	if (row)
+		return wrap_func_with_sig(sym_addr, sym_name, NULL, row->fn, err_out, err_cap);
 	if (!sym_addr)
 		return 0;
 
@@ -198,7 +204,7 @@ bool emu_dlsym32_sig_valid(const char* sig)
 	return true;
 }
 
-static int copy_guest_cstr(uint32_t addr, char* dst, size_t cap)
+int emu_dlsym32_copy_cstr(uint32_t addr, char* dst, size_t cap)
 {
 	if (dst && cap)
 		dst[0] = '\0';
@@ -297,7 +303,7 @@ int emu_dlsym32_marshal_call(
 		if (arg_base + 4u > EMU_GUEST32_TOP || emu_copy_from_guest(&name_addr, (const void*)(uintptr_t)arg_base, 4u) != 0)
 			return -EFAULT;
 		char proc_name[512];
-		const int rc = name_addr ? copy_guest_cstr(name_addr, proc_name, sizeof(proc_name)) : -EINVAL;
+		const int rc = name_addr ? emu_dlsym32_copy_cstr(name_addr, proc_name, sizeof(proc_name)) : -EINVAL;
 		if (rc == -EFAULT)
 			return -EFAULT;
 		if (rc != 0) { st->eax = 0; return 0; }
@@ -389,7 +395,7 @@ long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state)
 	if (entry.thunk) {
 		state->ret_flags = 0;
 		state->fpu_ret_bits = 0;
-		rc = entry.thunk(state);
+		rc = entry.thunk(state, entry.target);
 	} else {
 		rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
 	}

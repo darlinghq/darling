@@ -18,13 +18,19 @@
 #define EMU_X11_HSZ_PTR 8
 #define EMU_X11_GSZ_PTR 4
 
+// Host offsets also read directly (emu_x11_host_screens), so each is named once and the probe checks the same number.
+#define EMU_X11_HOFF_DISPLAY_DEFAULT_SCREEN 224
+#define EMU_X11_HOFF_DISPLAY_NSCREENS 228
+#define EMU_X11_HOFF_DISPLAY_SCREENS 232
+#define EMU_X11_HOFF_SCREEN_ROOT_VISUAL 64
+
 #define EMU_X11_DISPLAY_HOST_SIZE 296
 #define EMU_X11_DISPLAY_GUEST_SIZE 176
 #define EMU_X11_DISPLAY_FIELDS(F) \
 	F(struct _XDisplay, fd, INT, 16, 8, 0) \
 	F(struct _XDisplay, request, SERIAL, 152, 96, 1) \
-	F(struct _XDisplay, default_screen, INT, 224, 132, 0) \
-	F(struct _XDisplay, screens, PTR, 232, 140, 0)
+	F(struct _XDisplay, default_screen, INT, EMU_X11_HOFF_DISPLAY_DEFAULT_SCREEN, 132, 0) \
+	F(struct _XDisplay, screens, PTR, EMU_X11_HOFF_DISPLAY_SCREENS, 140, 0)
 
 #define EMU_X11_SCREEN_HOST_SIZE 128
 #define EMU_X11_SCREEN_GUEST_SIZE 80
@@ -35,11 +41,20 @@
 	F(Screen, mwidth, INT, 32, 20, 0) \
 	F(Screen, mheight, INT, 36, 24, 0) \
 	F(Screen, root_depth, INT, 56, 36, 0) \
-	F(Screen, root_visual, PTR, 64, 40, 0)
+	F(Screen, root_visual, PTR, EMU_X11_HOFF_SCREEN_ROOT_VISUAL, 40, 0)
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// What the host Display says about its screens, for a caller deciding whether one guest Screen can stand for them.
+struct emu_x11_host_screens {
+	int default_screen, nscreens;
+	const void* screen0;      // the host Screen the guest copy is built from
+	const void* root_visual;  // its root Visual*
+};
+// -EINVAL on NULL, or when the host has no first Screen.
+int emu_x11_host_screens(const void* host_display, struct emu_x11_host_screens* out);
 
 // Each converter zeroes the guest buffer and fills the listed fields from the host struct. It returns 0, or -EOVERFLOW
 // when a host ULONG field exceeds 32 bits (the guest buffer is then unspecified), or -EINVAL on NULL.

@@ -1366,6 +1366,9 @@ static void test_elfcalls32(void)
 		"dlsym snapshots host dlerror on missing symbol");
 	check(elfcall(EC(dlsym), 0, gstr("XOpenIM"), NULL) != 0,
 		"dlsym returns a stub for a thunked name the host cannot resolve");
+	check(elfcall(EC(dlsym), 0, gstr("XOpenDisplay"), NULL) == 0 &&
+		strstr((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "XOpenDisplay not found") != NULL,
+		"dlsym of XOpenDisplay on a library with no such host function returns 0 with a dlerror, not a stub");
 	check(elfcall(EC(dlsym), 0, s_optind, NULL) == 0 &&
 		strstr((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "above 4 GiB") != NULL,
 		"dlsym rejects >= 4 GiB STT_OBJECT symbol with dlerror");
@@ -2176,7 +2179,7 @@ static void test_dlsym32_sig_tables(void)
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",
 		"glGetUniformIndices", "gluQuadricCallback", "gluTessCallback", "gluNurbsCallback",
-		"gluNewQuadric", "glFenceSync", "strtol", "strtoul", "strtod", "printf", "fopen", "setjmp", "XOpenDisplay",
+		"gluNewQuadric", "glFenceSync", "strtol", "strtoul", "strtod", "printf", "fopen", "setjmp",
 	};
 	int excl_ok = 1;
 	for (size_t i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++)

@@ -15,6 +15,10 @@
 #define STRUCT_SIZE(name) EMU_X11_##name##_HOST_SIZE
 #endif
 
+#ifndef PROBE_GUEST
+_Static_assert(offsetof(struct _XDisplay, nscreens) == EMU_X11_HOFF_DISPLAY_NSCREENS, "struct _XDisplay.nscreens offset");
+#endif
+
 #define CHECK(type, member, kind, host_off, guest_off, refreshed) \
 	_Static_assert(offsetof(type, member) == OFF(host_off, guest_off), #type "." #member " offset"); \
 	_Static_assert(sizeof(((type*)0)->member) == SZ(kind), #type "." #member " size");

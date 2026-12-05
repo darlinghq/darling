@@ -100,8 +100,23 @@ static void test_screen(void)
 	check(overflows(emu_x11_screen_to_guest(h, g, 1)), "a root window over 32 bits fails with -EOVERFLOW, not truncated");
 }
 
+static void test_host_screens(void)
+{
+	uint8_t d[EMU_X11_DISPLAY_HOST_SIZE] = { 0 }, scr[EMU_X11_SCREEN_HOST_SIZE] = { 0 };
+	struct emu_x11_host_screens hs;
+	check(emu_x11_host_screens(d, &hs) == -EINVAL && emu_x11_host_screens(NULL, &hs) == -EINVAL && emu_x11_host_screens(d, NULL) == -EINVAL,
+		"a host display with no first Screen, or a NULL argument, fails with -EINVAL");
+	put32(d, 224, 3);
+	put32(d, 228, 2);
+	put64(d, 232, (uintptr_t)scr);
+	put64(scr, 64, 0x7f0000003000u);
+	check(emu_x11_host_screens(d, &hs) == 0 && hs.default_screen == 3 && hs.nscreens == 2 && hs.screen0 == scr &&
+		hs.root_visual == (const void*)(uintptr_t)0x7f0000003000u, "the host default screen, screen count, first Screen and its root Visual are read at the host offsets");
+}
+
 int main(void)
 {
+	test_host_screens();
 	test_display();
 	test_refresh();
 	test_screen();
