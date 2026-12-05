@@ -52,6 +52,21 @@ enum {
 	kEventHotKeyExclusive = 1 << 0,
 };
 
+/* Symbolic hot key modes. */
+enum {
+	kHIHotKeyModeAllEnabled = 0,
+	kHIHotKeyModeAllDisabled = (1 << 0),
+	kHIHotKeyModeAllDisabledExceptUniversalAccess = (1 << 1),
+};
+
+extern const CFStringRef kHISymbolicHotKeyCode;
+extern const CFStringRef kHISymbolicHotKeyModifiers;
+extern const CFStringRef kHISymbolicHotKeyEnabled;
+OSStatus CopySymbolicHotKeys(CFArrayRef *outHotKeyArray);
+void *PushSymbolicHotKeyMode(OptionBits inOptions);
+void PopSymbolicHotKeyMode(void *inToken);
+OptionBits GetSymbolicHotKeyMode(void);
+
 EventTargetRef GetApplicationEventTarget(void);
 
 #define InstallApplicationEventHandler(handler, numTypes, typeList, userData, outHandlerRef) \
