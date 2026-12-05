@@ -44,6 +44,7 @@ if (DARLING_EMU_GUESTS)
 	target_sources(mldr PRIVATE
 		emu/emu_elfcalls.c
 		emu/emu_syscall.c
+		emu/emu_guest_common.c
 		emu/emu_syscall32.c
 		emu/emu_abi32.c
 		emu/emu_guest_alloc32.c
@@ -179,7 +180,8 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 endif()
 
 if (DARLING_EMU_GUESTS)
-	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c)
+	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c
+		emu/emu_guest_common.c)
 	target_include_directories(mldr_emu_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_bridge_test PRIVATE -pthread)
 	target_link_options(mldr_emu_bridge_test PRIVATE -pthread)
@@ -187,7 +189,7 @@ if (DARLING_EMU_GUESTS)
 	add_test(NAME mldr_emu_bridge COMMAND mldr_emu_bridge_test)
 
 	add_executable(mldr_emu_backend_paths_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_backend_paths.c
-		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_backend_paths_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_backend_paths_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_backend_paths_test PRIVATE -pthread)
@@ -204,7 +206,8 @@ if (DARLING_EMU_GUESTS)
 	endforeach ()
 	target_compile_definitions(mldr_fake_shim32 PRIVATE FAKE_RUN32)
 	add_executable(mldr_emu_run32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_run32.c
-		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_main32.c emu/emu_engine.cpp)
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_main32.c
+		emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_run32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_run32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_run32_test PRIVATE -pthread)
@@ -217,7 +220,8 @@ if (DARLING_EMU_GUESTS)
 
 	add_executable(mldr_emu_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_syscall32.c emu/emu_syscall32.c
 		emu/emu_abi32.c emu/emu_guest_alloc32.c emu/emu_aapcs64_invoke.S emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c
-		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_engine.cpp)
+		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c
+		emu/emu_guest_common.c emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_syscall32_test PRIVATE -pthread)
@@ -454,7 +458,7 @@ if (WITH_FEXCORE)
 		DESTINATION libexec/darling/usr/share/licenses/darling-fexcore RENAME LICENSE-cephes)
 
 	add_executable(mldr_emu_callbacks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_callbacks.c
-		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_callbacks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_callbacks_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_callbacks_test PRIVATE -pthread)
