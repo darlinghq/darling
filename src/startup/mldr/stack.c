@@ -28,6 +28,12 @@
 #include "loader.h"
 #include <darling-config.h>
 #include "elfcalls/elfcalls.h"
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
+#include "emu/emu_bridge.h"
+#endif
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#include "emu/emu_elfcalls32.h"
+#endif
 
 #if defined(GEN_64BIT)
 #define FUNCTION_NAME setup_stack64
@@ -51,7 +57,11 @@
 
 void elfcalls_make(struct elf_calls* calls);
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(GEN_64BIT)
+#define MLDR_ARM64_APPLEP
+#endif
+
+#ifdef MLDR_ARM64_APPLEP
 // Private applep key naming the thread-pointer-relative offset of the ELF TLS
 // slot that holds the Darwin TSD base (see elfcalls/threads.c). Only ARM64
 // reads the base through a register that Linux owns, so only ARM64 advertises
@@ -85,6 +95,32 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 
 static struct elf_calls _elfcalls;
 
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+// The strings argv and envp point to are on the host's stack, above 4 GiB, where an i386 guest cannot reach them. This
+// copies them to `dst`, in guest memory, and makes the first `count` entries of `vec` (stopping at a NULL one) point
+// to the copies. Returns the number of bytes used, which is the size `dst` must have had.
+static size_t relocate_strings_to_guest(char** vec, size_t count, char* dst)
+{
+	size_t used = 0;
+	for (size_t i = 0; i < count && vec[i]; i++)
+	{
+		const size_t len = strlen(vec[i]) + 1;
+		memcpy(dst + used, vec[i], len);
+		vec[i] = dst + used;
+		used += len;
+	}
+	return used;
+}
+
+static size_t strings_size(char* const* vec, size_t count)
+{
+	size_t size = 0;
+	for (size_t i = 0; i < count && vec[i]; i++)
+		size += strlen(vec[i]) + 1;
+	return size;
+}
+#endif
+
 void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 {
 	int err = 0;
@@ -101,7 +137,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	char kernfd[12];
 	char __user* elfcalls_user;
 	char elfcalls[27];
-#if defined(__aarch64__)
+#ifdef MLDR_ARM64_APPLEP
 	char __user* tsd_slot_user;
 	char tsd_slot[MLDR_TSD_SLOT_SIZE] = {0};
 	char __user* elfcalls_size_user;
@@ -117,6 +153,26 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #define user_long_count(_val) (((_val) + (sizeof(user_long_t) - 1)) / sizeof(user_long_t))
 
 	elfcalls_make(&_elfcalls);
+
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+	{
+		// the strings go right below the stack top, and everything else below them
+		const size_t arg_size = strings_size(lr->argv, lr->argc);
+		const size_t env_size = strings_size(lr->envp, lr->envc);
+		// they must leave most of the stack to the program (and must not run below the mapping)
+		if (arg_size + env_size > lr->stack_map_size / 4)
+		{
+			fprintf(stderr, "The argument and environment strings (%zu bytes) do not fit the main stack (%lu bytes)\n",
+				arg_size + env_size, lr->stack_map_size);
+			exit(1);
+		}
+		const unsigned long new_top = (lr->stack_top - arg_size - env_size) & ~15UL;
+		char* const dst = (char*) new_top;
+		const size_t used = relocate_strings_to_guest(lr->argv, lr->argc, dst);
+		relocate_strings_to_guest(lr->envp, lr->envc, dst + used);
+		lr->stack_top = new_top;
+	}
+#endif
 
 	// Produce executable_path=... for applep
 	executable_buf[sizeof(executable_buf) - 1] = '\0';
@@ -170,11 +226,24 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	kernfd_user = exepath_user - sizeof(kernfd);
 	memcpy(kernfd_user, kernfd, sizeof(kernfd));
 
-	snprintf(elfcalls, sizeof(elfcalls), "elf_calls=%lx", (unsigned long)(uintptr_t)&_elfcalls);
+	unsigned long elfcalls_value;
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+	// _elfcalls holds 64-bit host function pointers, which an i386 guest cannot call: it gets a table of 32-bit
+	// pointers to guest stubs that reach the same functions (emu_elfcalls32.h)
+	elfcalls_value = emu_elfcalls32_table(&_elfcalls);
+#else
+	const struct elf_calls* target_elfcalls = &_elfcalls;
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
+	if (lr->emulated_x86_64)
+		target_elfcalls = emu_elfcalls_get_trampoline_table(&_elfcalls);
+#endif
+	elfcalls_value = (unsigned long)(uintptr_t)target_elfcalls;
+#endif
+	snprintf(elfcalls, sizeof(elfcalls), "elf_calls=%lx", elfcalls_value);
 	elfcalls_user = kernfd_user - sizeof(elfcalls);
 	memcpy(elfcalls_user, elfcalls, sizeof(elfcalls));
 
-#if defined(__aarch64__)
+#ifdef MLDR_ARM64_APPLEP
 	snprintf(tsd_slot, sizeof(tsd_slot), MLDR_TSD_SLOT_KEY "%lx",
 	         (unsigned long)__darling_arm64_tsd_slot_offset());
 	tsd_slot_user = elfcalls_user - MLDR_TSD_SLOT_SIZE;
@@ -201,7 +270,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	applep_contents[0] = exepath_user;
 	applep_contents[1] = kernfd_user;
 	applep_contents[2] = elfcalls_user;
-#if defined(__aarch64__)
+#ifdef MLDR_ARM64_APPLEP
 	applep_contents[3] = tsd_slot_user;
 	applep_contents[4] = elfcalls_size_user;
 	// the optional entries are packed, since a NULL ends the vector
@@ -290,3 +359,15 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 #undef FUNCTION_NAME
 #undef user_long_t
+
+#undef POINTER_FORMAT
+#undef MLDR_ARM64_APPLEP
+#undef MLDR_TSD_SLOT_KEY
+#undef MLDR_ELFCALLS_SIZE_KEY
+#undef MLDR_RSEQ_CPU_KEY
+#undef MLDR_PTRAUTH_KEY
+#undef MLDR_APPLEP_COUNT
+#undef MLDR_TSD_SLOT_SIZE
+#undef MLDR_ELFCALLS_SIZE_SIZE
+#undef MLDR_RSEQ_CPU_SIZE
+#undef MLDR_PTRAUTH_SIZE

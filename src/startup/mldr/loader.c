@@ -1,6 +1,10 @@
 #include <stdint.h>
+#if __has_include(<mach-o/loader.h>)
 #include <mach-o/loader.h>
+#endif
+#if __has_include(<mach-o/fat.h>)
 #include <mach-o/fat.h>
+#endif
 #include <stdlib.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -10,11 +14,21 @@
 #include <string.h>
 
 #include "loader.h"
+#include "exec_policy.h"
 
 // Keyed on GEN_64BIT, not __aarch64__. mldr.c includes this file twice, once per word
 // size, and __aarch64__ is true in both passes, so a definition guarded only by the
 // architecture is emitted twice and the second one is a redefinition error.
-#if defined(GEN_64BIT) && defined(__aarch64__)
+#if defined(GEN_64BIT)
+#define MLDR_X86_THREAD_STATE64 4
+struct mldr_x86_thread_state64 {
+	uint64_t rax, rbx, rcx, rdx, rdi, rsi, rbp, rsp;
+	uint64_t r8, r9, r10, r11, r12, r13, r14, r15;
+	uint64_t rip, rflags;
+	uint64_t cs, fs, gs;
+};
+#define MLDR_X86_THREAD_STATE64_COUNT (sizeof(struct mldr_x86_thread_state64) / sizeof(uint32_t))
+#if defined(__aarch64__)
 #define MLDR_ARM_THREAD_STATE64 6
 struct mldr_arm_thread_state64 {
 	uint64_t x[29];
@@ -26,11 +40,91 @@ struct mldr_arm_thread_state64 {
 };
 #define MLDR_ARM_THREAD_STATE64_COUNT (sizeof(struct mldr_arm_thread_state64) / sizeof(uint32_t))
 #endif
+#endif
 
 static int native_prot(int prot);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void setup_space(struct load_results* lr, bool is_64_bit);
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
+
+// What the loader maps for the image. An emulated i386 image is guest memory: its addresses must lie below
+// 4 GiB and are the allocator's to hand out (and to know), which a 64-bit host's mmap(NULL) does not do.
+// Everything else uses the host's calls as before.
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+#include "emu/emu_guest_alloc32.h"
+#define LOADER_MMAP(...) emu_guest32_host_mmap(__VA_ARGS__)
+#define LOADER_MUNMAP(...) emu_guest32_host_munmap(__VA_ARGS__)
+
+#include <sys/stat.h>
+
+// Checks of an i386 image that the guest-memory pass makes before it maps anything, so that a malformed file fails with a
+// message instead of a fault in the loader: the load commands lie within the file, every command fits in the
+// commands' size, a segment command is complete, and no segment reaches past 4 GiB or past the end of the file.
+// Returns the size of the file from the start of the Mach-O slice.
+static uint64_t mldr_check_extent32(int fd, off_t slice_offset, uint32_t sizeofcmds)
+{
+	struct stat st;
+	if (fstat(fd, &st) != 0 || st.st_size < slice_offset ||
+	    (uint64_t)(st.st_size - slice_offset) < sizeof(struct mach_header) + (uint64_t)sizeofcmds)
+	{
+		fprintf(stderr, "The load commands of the Mach-O image run past the end of the file.\n");
+		exit(1);
+	}
+	return (uint64_t)(st.st_size - slice_offset);
+}
+
+static void mldr_check_commands32(const uint8_t* cmds, uint32_t ncmds, uint32_t sizeofcmds, uint64_t slice_size)
+{
+	uint64_t p = 0;
+	for (uint32_t i = 0; i < ncmds; i++)
+	{
+		const struct load_command* lc = (const struct load_command*)&cmds[p];
+		if (p + sizeof(*lc) > sizeofcmds || lc->cmdsize < sizeof(*lc) || (lc->cmdsize & 3) != 0 ||
+		    p + lc->cmdsize > sizeofcmds)
+		{
+			fprintf(stderr, "Load command %u of the Mach-O image is malformed.\n", i);
+			exit(1);
+		}
+		// the commands the loader reads fields of without a size check of its own
+		if ((lc->cmd == LC_LOAD_DYLINKER && lc->cmdsize < sizeof(struct dylinker_command)) ||
+		    (lc->cmd == LC_UUID && lc->cmdsize < sizeof(struct uuid_command)))
+		{
+			fprintf(stderr, "Load command %u of the Mach-O image is truncated.\n", i);
+			exit(1);
+		}
+		if (lc->cmd == LC_LOAD_DYLINKER && (((const struct dylinker_command*)lc)->name.offset < sizeof(struct dylinker_command) ||
+		    ((const struct dylinker_command*)lc)->name.offset > lc->cmdsize))
+		{
+			fprintf(stderr, "The dynamic linker name of the Mach-O image is not inside its command.\n");
+			exit(1);
+		}
+		if (lc->cmd == LC_SEGMENT)
+		{
+			const struct segment_command* seg = (const struct segment_command*)lc;
+			if (lc->cmdsize < sizeof(*seg))
+			{
+				fprintf(stderr, "Segment command %u of the Mach-O image is truncated.\n", i);
+				exit(1);
+			}
+			if ((uint64_t)seg->vmaddr + seg->vmsize > EMU_GUEST32_TOP)
+			{
+				fprintf(stderr, "Segment %.16s of the Mach-O image reaches past 4 GiB.\n", seg->segname);
+				exit(1);
+			}
+			if ((uint64_t)seg->fileoff + seg->filesize > slice_size)
+			{
+				fprintf(stderr, "The file part of segment %.16s of the Mach-O image is past the end of the file.\n",
+					seg->segname);
+				exit(1);
+			}
+		}
+		p += lc->cmdsize;
+	}
+}
+#else
+#define LOADER_MMAP(...) compatible_mmap(__VA_ARGS__)
+#define LOADER_MUNMAP(...) munmap(__VA_ARGS__)
+#endif
 
 #ifndef PAGE_ROUNDUP
 #	define PAGE_ROUNDUP(x) (((x) + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1))
@@ -86,6 +180,35 @@ static inline size_t mldr_page_roundup(size_t val, size_t ps) {
 }
 
 #endif /* MLDR_PAGE_SIZE_HELPERS_DEFINED */
+
+#ifndef MLDR_SEGMENT_INFO_DEFINED
+#define MLDR_SEGMENT_INFO_DEFINED
+
+struct mldr_segment_info {
+	char segname[16];
+	uintptr_t seg_addr;
+	uintptr_t seg_end;
+	uintptr_t map_start;
+	uintptr_t map_end;
+	size_t filesize;
+	size_t vmsize;
+	int useprot;
+	bool subpage_fallback;
+};
+
+static inline int mldr_page_union_prot(uintptr_t pg, size_t host_ps, const struct mldr_segment_info* segs, size_t num_segs) {
+	int union_prot = 0;
+	for (size_t j = 0; j < num_segs; j++) {
+		uintptr_t int_start = segs[j].seg_addr > pg ? segs[j].seg_addr : pg;
+		uintptr_t int_end = segs[j].seg_end < (pg + host_ps) ? segs[j].seg_end : (pg + host_ps);
+		if (int_start < int_end) {
+			union_prot |= segs[j].useprot;
+		}
+	}
+	return union_prot;
+}
+
+#endif /* MLDR_SEGMENT_INFO_DEFINED */
 
 #ifndef MLDR_MMAP_MIN_ADDR_HINT_DEFINED
 #define MLDR_MMAP_MIN_ADDR_HINT_DEFINED
@@ -250,28 +373,75 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 	void* tmp_map_base = NULL;
 	const int source_fd = fd;
 
+	fat_offset = lseek(fd, 0, SEEK_CUR);
+
 	if (!expect_dylinker)
 	{
+		if (pread(fd, &header, sizeof(header), fat_offset) != sizeof(header))
+		{
+			fprintf(stderr, "Cannot read the mach header.\n");
+			exit(1);
+		}
 #if defined(GEN_64BIT)
+		if (header.cputype != MLDR_NATIVE_CPU_TYPE64 && !mldr_emulated_cputype64(header.cputype))
+		{
+			fprintf(stderr, "Unsupported 64-bit Mach-O cputype: 0x%x\n", header.cputype);
+			exit(1);
+		}
+		lr->emulated_x86_64 = header.cputype == CPU_TYPE_X86_64 && mldr_emulated_cputype64(header.cputype);
+		if (lr->cputype != 0 && header.cputype != lr->cputype)
+		{
+			fprintf(stderr, "Mach-O architecture mismatch: expected 0x%x, got 0x%x\n", lr->cputype, header.cputype);
+			exit(1);
+		}
+		lr->cputype = header.cputype;
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
 		lr->_32on64 = true;
+		lr->cputype = header.cputype;
+#if DARLING_EMU_GUEST_I386
+		// a 32-bit image in this (64-bit) mldr is always an emulated guest
+		if (!mldr_emulated_cputype32(header.cputype))
+		{
+			fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
+			exit(1);
+		}
+		lr->emulated_i386 = true;
+#endif
 		setup_space(lr, false);
 #else
 		#error Unsupported architecture
 #endif
-	}
-
-	fat_offset = lseek(fd, 0, SEEK_CUR);
-
-	if (!expect_dylinker)
 		fd = code_signing_gate(fd, fat_offset, lr);
+	}
 
 	if (read(fd, &header, sizeof(header)) != sizeof(header))
 	{
 		fprintf(stderr, "Cannot read the mach header.\n");
 		exit(1);
 	}
+
+#if defined(GEN_64BIT)
+	if (header.cputype != MLDR_NATIVE_CPU_TYPE64 && !mldr_emulated_cputype64(header.cputype))
+	{
+		fprintf(stderr, "Unsupported 64-bit Mach-O cputype: 0x%x\n", header.cputype);
+		exit(1);
+	}
+	if (lr->cputype != 0 && header.cputype != lr->cputype)
+	{
+		fprintf(stderr, "Mach-O architecture mismatch: expected 0x%x, got 0x%x\n", lr->cputype, header.cputype);
+		exit(1);
+	}
+#endif
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+	// the dynamic linker too: a 32-bit ARM one would otherwise be run as x86 code
+	if (header.cputype != CPU_TYPE_X86)
+	{
+		fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
+		exit(1);
+	}
+	const uint64_t slice_size = mldr_check_extent32(fd, fat_offset, header.sizeofcmds);
+#endif
 
 	if (header.filetype != (expect_dylinker ? MH_DYLINKER : MH_EXECUTE))
 	{
@@ -287,13 +457,21 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			(header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E;
 	}
 
-	tmp_map_base = mmap(NULL, PAGE_ROUNDUP(sizeof(header) + header.sizeofcmds), PROT_READ, MAP_PRIVATE, fd, fat_offset);
+	const size_t tmp_host_ps = mldr_get_host_page_size();
+	const off_t tmp_off_aligned = (off_t)((uintptr_t)fat_offset & ~(tmp_host_ps - 1));
+	const size_t tmp_off_delta = (size_t)((uintptr_t)fat_offset - (uintptr_t)tmp_off_aligned);
+	const size_t tmp_map_len = mldr_page_roundup(tmp_off_delta + sizeof(header) + header.sizeofcmds, tmp_host_ps);
+
+	tmp_map_base = mmap(NULL, tmp_map_len, PROT_READ, MAP_PRIVATE, fd, tmp_off_aligned);
 	if (tmp_map_base == MAP_FAILED) {
 		fprintf(stderr, "Failed to mmap header + commands\n");
 		exit(1);
 	}
 
-	cmds = (void*)((char*)tmp_map_base + sizeof(header));
+	cmds = (void*)((char*)tmp_map_base + tmp_off_delta + sizeof(header));
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+	mldr_check_commands32(cmds, header.ncmds, header.sizeofcmds, slice_size);
+#endif
 
 	if ((header.filetype == MH_EXECUTE && header.flags & MH_PIE) || header.filetype == MH_DYLINKER)
 	{
@@ -361,7 +539,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		} else
 #endif
 		{
-			slide = (uintptr_t) mmap(mmap_hint, mmapSize, PROT_NONE,
+			slide = (uintptr_t) LOADER_MMAP(mmap_hint, mmapSize, PROT_NONE,
 				MAP_ANONYMOUS | MAP_PRIVATE | MAP_EXTRA, -1, 0);
 		}
 		if (slide == (uintptr_t)MAP_FAILED)
@@ -393,7 +571,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 
 		// unmap it so we can map the actual segments later using MAP_FIXED_NOREPLACE;
 		// we're the only thread running, so there's no chance this memory range will become occupied from now until then
-		munmap((void*)slide, mmapSize);
+		LOADER_MUNMAP((void*)slide, mmapSize);
 
 		if (slide + mmapSize > lr->vm_addr_max)
 			lr->vm_addr_max = lr->base = slide + mmapSize;
@@ -401,7 +579,10 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 
 		pie = true;
 	}
-no_slide:
+no_slide:;
+
+	struct mldr_segment_info segs[64];
+	size_t num_segs = 0;
 
 	for (uint32_t i = 0, p = 0; i < header.ncmds && p < header.sizeofcmds; i++)
 	{
@@ -436,76 +617,172 @@ no_slide:
 
 				const size_t host_ps = mldr_get_host_page_size();
 				const size_t page_sz = mldr_get_macho_page_size(header.cputype);
+				const off_t file_offset = (off_t)(seg->fileoff + fat_offset);
+				const uintptr_t seg_end = (header.cputype == CPU_TYPE_ARM64)
+					? mldr_page_roundup(seg_addr + seg->vmsize, page_sz)
+					: (seg_addr + seg->vmsize);
+				const uintptr_t map_start = seg_addr & ~(host_ps - 1);
+				const uintptr_t map_end = mldr_page_roundup(seg_end, host_ps);
+				const bool subpage_fallback = ((seg_addr & (host_ps - 1)) != 0) ||
+					((seg->filesize > 0) && (((uintptr_t)file_offset & (host_ps - 1)) != 0));
 
-				// 1. Map the file-backed portion of the segment
-				if (seg->filesize > 0)
+				if (num_segs < sizeof(segs) / sizeof(segs[0]))
 				{
-					rv = compatible_mmap((void*)seg_addr, seg->filesize, useprot,
-							MAP_FIXED_NOREPLACE | MAP_PRIVATE, fd, seg->fileoff + fat_offset);
-					if (rv == (void*)MAP_FAILED)
-					{
-						int err = errno;
-						fprintf(stderr, "Cannot mmap segment %s at %p: %s\n", seg->segname, (void*)seg_addr, strerror(err));
-						mldr_explain_mmap_failure(err, seg_addr);
-						exit(1);
-					}
+					strncpy(segs[num_segs].segname, seg->segname, sizeof(segs[num_segs].segname) - 1);
+					segs[num_segs].segname[sizeof(segs[num_segs].segname) - 1] = '\0';
+					segs[num_segs].seg_addr = seg_addr;
+					segs[num_segs].seg_end = seg_end;
+					segs[num_segs].map_start = map_start;
+					segs[num_segs].map_end = map_end;
+					segs[num_segs].filesize = seg->filesize;
+					segs[num_segs].vmsize = seg->vmsize;
+					segs[num_segs].useprot = useprot;
+					segs[num_segs].subpage_fallback = subpage_fallback;
+					num_segs++;
+				}
+				else
+				{
+					fprintf(stderr, "Too many segments in Mach-O binary\n");
+					exit(1);
+				}
 
-					if (seg->fileoff == 0)
-						mappedHeader = (struct MACH_HEADER_STRUCT*) seg_addr;
-
-					// The file mapping covers its whole last page: past filesize that page
-					// holds whatever follows in the file, where the segment must read as
-					// zeros (start of __bss/__thread_bss), as the XNU loader guarantees.
-					if (seg->filesize < seg->vmsize)
+				if (!subpage_fallback)
+				{
+					// 1. Map the file-backed portion of the segment
+					if (seg->filesize > 0)
 					{
-						uintptr_t tail = seg_addr + seg->filesize;
-						uintptr_t tail_end = PAGE_ROUNDUP(tail);
-						if (tail_end > seg_addr + seg->vmsize)
-							tail_end = seg_addr + seg->vmsize;
-						if (tail_end > tail)
+						rv = LOADER_MMAP((void*)seg_addr, seg->filesize, useprot,
+								MAP_FIXED_NOREPLACE | MAP_PRIVATE, fd, file_offset);
+						if (rv == (void*)MAP_FAILED)
 						{
-							if (!(useprot & PROT_WRITE))
-								mprotect((void*) PAGE_ALIGN(tail), PAGE_SIZE, useprot | PROT_WRITE);
-							memset((void*) tail, 0, tail_end - tail);
-							if (!(useprot & PROT_WRITE))
-								mprotect((void*) PAGE_ALIGN(tail), PAGE_SIZE, useprot);
+							int err = errno;
+							fprintf(stderr, "Cannot mmap segment %s at %p: %s\n", seg->segname, (void*)seg_addr, strerror(err));
+							mldr_explain_mmap_failure(err, seg_addr);
+							exit(1);
+						}
+
+						// The file mapping covers its whole last page: past filesize that page
+						// holds whatever follows in the file, where the segment must read as
+						// zeros (start of __bss/__thread_bss), as the XNU loader guarantees.
+						if (seg->filesize < seg->vmsize)
+						{
+							uintptr_t tail = seg_addr + seg->filesize;
+							uintptr_t tail_end = mldr_page_roundup(tail, host_ps);
+							if (tail_end > seg_end)
+								tail_end = seg_end;
+							if (tail_end > tail)
+							{
+								uintptr_t tail_pg = tail & ~(host_ps - 1);
+								if (!(useprot & PROT_WRITE))
+									mprotect((void*)tail_pg, host_ps, useprot | PROT_WRITE);
+								memset((void*)tail, 0, tail_end - tail);
+								if (!(useprot & PROT_WRITE))
+									mprotect((void*)tail_pg, host_ps, useprot);
+							}
 						}
 					}
 
+					// 2. Map the remaining BSS/anonymous pages (if any) beyond the file-backed pages.
+					size_t file_pages = seg->filesize > 0 ? mldr_page_roundup(seg->filesize, host_ps) : 0;
+					if (seg_end > seg_addr + file_pages)
+					{
+						uintptr_t bss_addr = seg_addr + file_pages;
+						size_t bss_size = mldr_page_roundup(seg_end - (seg_addr + file_pages), host_ps);
+
+						rv = LOADER_MMAP((void*)bss_addr, bss_size, useprot,
+								MAP_ANONYMOUS | MAP_PRIVATE | MAP_FIXED_NOREPLACE, -1, 0);
+						if (rv == (void*)MAP_FAILED)
+						{
+							int err = errno;
+							fprintf(stderr, "Cannot mmap bss for segment %s at %p: %s\n", seg->segname, (void*)bss_addr, strerror(err));
+							mldr_explain_mmap_failure(err, bss_addr);
+							exit(1);
+						}
+					}
+				}
+				else
+				{
+					// Sub-host-page aligned segment (e.g. a 4 KB-aligned slice on a host with 16 KB or 64 KB pages):
+					// map host pages anonymously for the full segment extent and pread the file portion.
+					for (uintptr_t pg = map_start; pg < map_end; pg += host_ps)
+					{
+						rv = LOADER_MMAP((void*)pg, host_ps, PROT_READ | PROT_WRITE,
+								MAP_ANONYMOUS | MAP_PRIVATE | MAP_FIXED_NOREPLACE, -1, 0);
+						if (rv == (void*)MAP_FAILED && errno == EEXIST)
+						{
+							bool covered_by_prior_segment = false;
+							for (size_t prev = 0; prev < num_segs - 1; prev++)
+							{
+								if (pg >= segs[prev].map_start && pg < segs[prev].map_end)
+								{
+									covered_by_prior_segment = true;
+									break;
+								}
+							}
+							if (!covered_by_prior_segment)
+							{
+								int err = errno;
+								fprintf(stderr, "Cannot mmap anonymous page for %s at %p: %s\n",
+									seg->segname, (void*)pg, strerror(err));
+								mldr_explain_mmap_failure(err, pg);
+								exit(1);
+							}
+							if (mprotect((void*)pg, host_ps, PROT_READ | PROT_WRITE) != 0)
+							{
+								fprintf(stderr, "Cannot mprotect shared page for %s at %p: %s\n",
+									seg->segname, (void*)pg, strerror(errno));
+								exit(1);
+							}
+						}
+						else if (rv == (void*)MAP_FAILED)
+						{
+							int err = errno;
+							fprintf(stderr, "Cannot mmap anonymous page for %s at %p: %s\n",
+								seg->segname, (void*)pg, strerror(err));
+							mldr_explain_mmap_failure(err, pg);
+							exit(1);
+						}
+					}
+
+					if (seg->filesize > 0)
+					{
+						size_t remaining = (size_t)seg->filesize;
+						size_t copied = 0;
+						while (remaining > 0)
+						{
+							ssize_t n = pread(fd, (char*)seg_addr + copied, remaining, file_offset + (off_t)copied);
+							if (n <= 0)
+							{
+								if (n < 0 && errno == EINTR)
+									continue;
+								fprintf(stderr, "Cannot pread segment %s: %s\n", seg->segname,
+									n < 0 ? strerror(errno) : "unexpected EOF");
+								exit(1);
+							}
+							copied += (size_t)n;
+							remaining -= (size_t)n;
+						}
+					}
+
+					if (seg->filesize < seg->vmsize)
+					{
+						uintptr_t tail = seg_addr + seg->filesize;
+						uintptr_t tail_end = seg_end;
+						if (tail_end > tail)
+						{
+							memset((void*)tail, 0, tail_end - tail);
+						}
+					}
+				}
+
 #if defined(GEN_64BIT) && defined(__aarch64__)
-					// Before the segment is sealed: sealing makes it unchangeable.
-					if (useprot & PROT_EXEC)
-						mldr_rewrite_tsd_reads(seg, seg_addr, useprot, host_ps);
+				// Native arm64 code only (not an emulated guest's), before the segment is sealed: sealing makes it unchangeable.
+				if ((useprot & PROT_EXEC) && header.cputype == CPU_TYPE_ARM64)
+					mldr_rewrite_tsd_reads(seg, seg_addr, useprot, host_ps);
 #endif
 
-					if (lr->seal_images && (useprot & PROT_READ) && !(useprot & PROT_WRITE) &&
-						(strncmp(seg->segname, SEG_TEXT, sizeof(seg->segname)) == 0 ||
-						 strncmp(seg->segname, SEG_LINKEDIT, sizeof(seg->segname)) == 0))
-					{
-						seal_segment(seg->segname, seg_addr, seg->filesize, useprot);
-					}
-				}
-
-				// 2. Map the remaining BSS/anonymous pages (if any) beyond the file-backed pages.
-				// Round the total segment size up to the Mach-O target page size (page_sz)
-				// so that the gap between adjacent segments is completely covered by BSS mappings.
-				size_t file_pages = seg->filesize > 0 ? mldr_page_roundup(seg->filesize, host_ps) : 0;
-				size_t total_segment_size = mldr_page_roundup(seg->vmsize, page_sz);
-				if (total_segment_size > file_pages)
-				{
-					uintptr_t bss_addr = seg_addr + file_pages;
-					size_t bss_size = total_segment_size - file_pages;
-
-					rv = compatible_mmap((void*)bss_addr, bss_size, useprot,
-							MAP_ANONYMOUS | MAP_PRIVATE | MAP_FIXED_NOREPLACE, -1, 0);
-					if (rv == (void*)MAP_FAILED)
-					{
-						int err = errno;
-						fprintf(stderr, "Cannot mmap bss for segment %s at %p: %s\n", seg->segname, (void*)bss_addr, strerror(err));
-						mldr_explain_mmap_failure(err, bss_addr);
-						exit(1);
-					}
-				}
+				if (seg->fileoff == 0)
+					mappedHeader = (struct MACH_HEADER_STRUCT*) seg_addr;
 
 				if (seg->vmaddr + slide + seg->vmsize > lr->vm_addr_max)
 					lr->vm_addr_max = seg->vmaddr + slide + seg->vmsize;
@@ -532,28 +809,62 @@ no_slide:
 			case LC_UNIXTHREAD:
 			{
 #ifdef GEN_64BIT
-#if defined(__x86_64__)
-				entryPoint = ((uint64_t*) lc)[18];
-#elif defined(__aarch64__)
-				if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + sizeof(struct mldr_arm_thread_state64)) {
-					fprintf(stderr, "Truncated ARM64 LC_UNIXTHREAD command\n");
-					exit(1);
-				}
 				uint32_t* thread_command_data = (uint32_t*)(lc + 1);
-				if (thread_command_data[0] != MLDR_ARM_THREAD_STATE64 ||
-						thread_command_data[1] < MLDR_ARM_THREAD_STATE64_COUNT ||
-						thread_command_data[1] > (lc->cmdsize - sizeof(*lc) - 2 * sizeof(uint32_t)) / sizeof(uint32_t)) {
-					fprintf(stderr, "Invalid ARM64 LC_UNIXTHREAD state\n");
+				if (header.cputype == CPU_TYPE_X86_64) {
+					if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + sizeof(struct mldr_x86_thread_state64)) {
+						fprintf(stderr, "Truncated x86_64 LC_UNIXTHREAD command\n");
+						exit(1);
+					}
+					if (thread_command_data[0] != MLDR_X86_THREAD_STATE64 ||
+							thread_command_data[1] < MLDR_X86_THREAD_STATE64_COUNT ||
+							thread_command_data[1] > (lc->cmdsize - sizeof(*lc) - 2 * sizeof(uint32_t)) / sizeof(uint32_t)) {
+						fprintf(stderr, "Invalid x86_64 LC_UNIXTHREAD state\n");
+						exit(1);
+					}
+					struct mldr_x86_thread_state64 state;
+					memcpy(&state, &thread_command_data[2], sizeof(state));
+					entryPoint = state.rip;
+				}
+#if defined(__aarch64__)
+				else if (header.cputype == CPU_TYPE_ARM64) {
+					if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + sizeof(struct mldr_arm_thread_state64)) {
+						fprintf(stderr, "Truncated ARM64 LC_UNIXTHREAD command\n");
+						exit(1);
+					}
+					if (thread_command_data[0] != MLDR_ARM_THREAD_STATE64 ||
+							thread_command_data[1] < MLDR_ARM_THREAD_STATE64_COUNT ||
+							thread_command_data[1] > (lc->cmdsize - sizeof(*lc) - 2 * sizeof(uint32_t)) / sizeof(uint32_t)) {
+						fprintf(stderr, "Invalid ARM64 LC_UNIXTHREAD state\n");
+						exit(1);
+					}
+					struct mldr_arm_thread_state64 state;
+					memcpy(&state, &thread_command_data[2], sizeof(state));
+					entryPoint = state.pc;
+				}
+#endif
+				else {
+					fprintf(stderr, "Unsupported cputype 0x%x for LC_UNIXTHREAD\n", header.cputype);
 					exit(1);
 				}
-				struct mldr_arm_thread_state64 state;
-				memcpy(&state, &thread_command_data[2], sizeof(state));
-				entryPoint = state.pc;
-#else
-#error Unsupported 64-bit architecture
 #endif
-#endif
-#ifdef GEN_32BIT
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
+				// i386_THREAD_STATE (flavor 1): 16 registers, eip is the eleventh
+				{
+					const uint32_t* thread_command_data = (const uint32_t*)(lc + 1);
+					if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + 16 * sizeof(uint32_t))
+					{
+						fprintf(stderr, "Truncated i386 LC_UNIXTHREAD command\n");
+						exit(1);
+					}
+					if (thread_command_data[0] != 1 || thread_command_data[1] < 16 ||
+							thread_command_data[1] > (lc->cmdsize - sizeof(*lc) - 2 * sizeof(uint32_t)) / sizeof(uint32_t))
+					{
+						fprintf(stderr, "Invalid i386 LC_UNIXTHREAD state\n");
+						exit(1);
+					}
+					entryPoint = thread_command_data[2 + 10];
+				}
+#elif defined(GEN_32BIT)
 				entryPoint = ((uint32_t*) lc)[14];
 #endif
 				entryPoint += slide;
@@ -635,13 +946,124 @@ no_slide:
 		p += lc->cmdsize;
 	}
 
+	// Pass 2: Apply exact union protections on all pages touched by subpage_fallback
+	const size_t host_ps = mldr_get_host_page_size();
+	for (size_t i = 0; i < num_segs; i++)
+	{
+		if (!segs[i].subpage_fallback)
+			continue;
+
+		for (uintptr_t pg = segs[i].map_start; pg < segs[i].map_end; pg += host_ps)
+		{
+			bool already_processed = false;
+			for (size_t prev = 0; prev < i; prev++)
+			{
+				if (segs[prev].subpage_fallback &&
+					pg >= segs[prev].map_start && pg < segs[prev].map_end)
+				{
+					already_processed = true;
+					break;
+				}
+			}
+			if (already_processed)
+				continue;
+
+			int union_prot = mldr_page_union_prot(pg, host_ps, segs, num_segs);
+			if (mprotect((void*)pg, host_ps, union_prot) != 0)
+			{
+				fprintf(stderr, "Cannot mprotect subpage at %p to 0x%x: %s\n",
+					(void*)pg, union_prot, strerror(errno));
+				exit(1);
+			}
+		}
+	}
+
+	// Pass 3: Seal read-only segments if requested (code_signing_gate())
+	if (lr->seal_images)
+	{
+		for (size_t i = 0; i < num_segs; i++)
+		{
+			if (segs[i].filesize == 0)
+				continue;
+			if (strncmp(segs[i].segname, SEG_TEXT, sizeof(segs[i].segname)) != 0 &&
+			    strncmp(segs[i].segname, SEG_LINKEDIT, sizeof(segs[i].segname)) != 0)
+				continue;
+
+			uintptr_t file_end = segs[i].seg_addr + segs[i].filesize;
+			uintptr_t start_pg = segs[i].map_start;
+			uintptr_t end_pg = mldr_page_roundup(file_end, host_ps);
+
+			uintptr_t run_start = 0;
+			size_t run_len = 0;
+			int run_prot = 0;
+
+			for (uintptr_t pg = start_pg; pg < end_pg; pg += host_ps)
+			{
+				int prot = mldr_page_union_prot(pg, host_ps, segs, num_segs);
+				bool already_sealed = false;
+				for (size_t prev = 0; prev < i; prev++)
+				{
+					if (segs[prev].filesize == 0)
+						continue;
+					if (strncmp(segs[prev].segname, SEG_TEXT, sizeof(segs[prev].segname)) != 0 &&
+					    strncmp(segs[prev].segname, SEG_LINKEDIT, sizeof(segs[prev].segname)) != 0)
+						continue;
+					uintptr_t prev_end_pg = mldr_page_roundup(segs[prev].seg_addr + segs[prev].filesize, host_ps);
+					if (pg >= segs[prev].map_start && pg < prev_end_pg)
+					{
+						int prev_prot = mldr_page_union_prot(pg, host_ps, segs, num_segs);
+						if ((prev_prot & PROT_READ) && !(prev_prot & PROT_WRITE))
+						{
+							already_sealed = true;
+							break;
+						}
+					}
+				}
+
+				if ((prot & PROT_READ) && !(prot & PROT_WRITE) && !already_sealed)
+				{
+					if (run_len == 0)
+					{
+						run_start = pg;
+						run_len = host_ps;
+						run_prot = prot;
+					}
+					else if (prot == run_prot)
+					{
+						run_len += host_ps;
+					}
+					else
+					{
+						seal_segment(segs[i].segname, run_start, run_len, run_prot);
+						run_start = pg;
+						run_len = host_ps;
+						run_prot = prot;
+					}
+				}
+				else
+				{
+					if (run_len > 0)
+					{
+						seal_segment(segs[i].segname, run_start, run_len, run_prot);
+						run_len = 0;
+						run_prot = 0;
+					}
+				}
+			}
+			if (run_len > 0)
+			{
+				seal_segment(segs[i].segname, run_start, run_len, run_prot);
+			}
+		}
+	}
+
 	if (header.filetype == MH_EXECUTE)
 		lr->mh = (uintptr_t) mappedHeader;
 	if (entryPoint && !lr->entry_point)
 		lr->entry_point = entryPoint;
 
 	if (tmp_map_base)
-		munmap(tmp_map_base, PAGE_ROUNDUP(sizeof(header) + header.sizeofcmds));
+		munmap(tmp_map_base, tmp_map_len);
 
 	// the image was mapped from a snapshot (code_signing_gate()); the mappings keep it alive
 	if (fd != source_fd)
@@ -655,3 +1077,5 @@ no_slide:
 #undef MACH_HEADER_STRUCT
 #undef SECTION_STRUCT
 #undef MAP_EXTRA
+#undef LOADER_MMAP
+#undef LOADER_MUNMAP

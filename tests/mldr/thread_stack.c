@@ -15,6 +15,9 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include "thread_stack.h"
+#if DARLING_EMU_GUEST_I386
+#include "../emu/emu_guest_alloc32.h"
+#endif
 
 static int failures;
 
@@ -89,6 +92,21 @@ int main(void)
 	*(volatile char*) ((char*) stack_top - 1) = 1;
 
 	munmap(dthread->freeaddr, dthread->freesize);
+
+#if DARLING_EMU_GUEST_I386
+	void* stack32_top = NULL;
+	dthread32_t d32 = dthread32_structure_allocate(stack_size, guard, &stack32_top);
+	check(d32 != NULL && (uintptr_t)d32 + sizeof(*d32) <= EMU_GUEST32_TOP, "32-bit dthread allocated below 4 GiB");
+	if (d32) {
+		check(d32->tsd[DTHREAD_TSD_SLOT_PTHREAD_SELF] == (uint32_t)(uintptr_t)d32 &&
+			d32->stackaddr == (uint32_t)(uintptr_t)stack32_top &&
+			d32->stackbottom == (uint32_t)((uintptr_t)stack32_top - stack_size),
+			"32-bit dthread records stack bounds and pthread_self TSD slot");
+		*(volatile char*)(uintptr_t)d32->stackbottom = 1;
+		*(volatile char*)((uintptr_t)stack32_top - 1) = 1;
+		emu_guest32_host_munmap((void*)(uintptr_t)d32->freeaddr, d32->freesize);
+	}
+#endif
 
 	if (failures)
 	{
