@@ -47,10 +47,10 @@ static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** 
 static void setup_space(struct load_results* lr, bool is_64_bit);
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
 
-// What the loader maps for the image. An i386 image on an aarch64 host is guest memory: its addresses must lie below
-// 4 GiB and are the allocator's to hand out (and to know), which the host's mmap(NULL) does not do on aarch64.
+// What the loader maps for the image. An emulated i386 image is guest memory: its addresses must lie below
+// 4 GiB and are the allocator's to hand out (and to know), which a 64-bit host's mmap(NULL) does not do.
 // Everything else uses the host's calls as before.
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 #include "emu/emu_guest_alloc32.h"
 #define LOADER_MMAP(...) emu_guest32_host_mmap(__VA_ARGS__)
 #define LOADER_MUNMAP(...) emu_guest32_host_munmap(__VA_ARGS__)
@@ -383,20 +383,12 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			exit(1);
 		}
 #if defined(GEN_64BIT)
-#if defined(__aarch64__)
-		if (header.cputype != CPU_TYPE_ARM64 && header.cputype != CPU_TYPE_X86_64)
+		if (header.cputype != MLDR_NATIVE_CPU_TYPE64 && !mldr_emulated_cputype64(header.cputype))
 		{
 			fprintf(stderr, "Unsupported 64-bit Mach-O cputype: 0x%x\n", header.cputype);
 			exit(1);
 		}
-		lr->emulated_x86_64 = (header.cputype == CPU_TYPE_X86_64);
-#elif defined(__x86_64__)
-		if (header.cputype != CPU_TYPE_X86_64)
-		{
-			fprintf(stderr, "Unsupported 64-bit Mach-O cputype: 0x%x\n", header.cputype);
-			exit(1);
-		}
-#endif
+		lr->emulated_x86_64 = header.cputype == CPU_TYPE_X86_64 && mldr_emulated_cputype64(header.cputype);
 		if (lr->cputype != 0 && header.cputype != lr->cputype)
 		{
 			fprintf(stderr, "Mach-O architecture mismatch: expected 0x%x, got 0x%x\n", lr->cputype, header.cputype);
@@ -407,8 +399,9 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 #elif defined(GEN_32BIT)
 		lr->_32on64 = true;
 		lr->cputype = header.cputype;
-#if defined(__aarch64__)
-		if (header.cputype != CPU_TYPE_X86)
+#if DARLING_EMU_GUEST_I386
+		// a 32-bit image in this (64-bit) mldr is always an emulated guest
+		if (!mldr_emulated_cputype32(header.cputype))
 		{
 			fprintf(stderr, "Unsupported 32-bit Mach-O cputype: 0x%x\n", header.cputype);
 			exit(1);
@@ -429,26 +422,18 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 	}
 
 #if defined(GEN_64BIT)
-#if defined(__aarch64__)
-	if (header.cputype != CPU_TYPE_ARM64 && header.cputype != CPU_TYPE_X86_64)
+	if (header.cputype != MLDR_NATIVE_CPU_TYPE64 && !mldr_emulated_cputype64(header.cputype))
 	{
 		fprintf(stderr, "Unsupported 64-bit Mach-O cputype: 0x%x\n", header.cputype);
 		exit(1);
 	}
-#elif defined(__x86_64__)
-	if (header.cputype != CPU_TYPE_X86_64)
-	{
-		fprintf(stderr, "Unsupported 64-bit Mach-O cputype: 0x%x\n", header.cputype);
-		exit(1);
-	}
-#endif
 	if (lr->cputype != 0 && header.cputype != lr->cputype)
 	{
 		fprintf(stderr, "Mach-O architecture mismatch: expected 0x%x, got 0x%x\n", lr->cputype, header.cputype);
 		exit(1);
 	}
 #endif
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 	// the dynamic linker too: a 32-bit ARM one would otherwise be run as x86 code
 	if (header.cputype != CPU_TYPE_X86)
 	{
@@ -484,7 +469,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 	}
 
 	cmds = (void*)((char*)tmp_map_base + tmp_off_delta + sizeof(header));
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 	mldr_check_commands32(cmds, header.ncmds, header.sizeofcmds, slice_size);
 #endif
 
@@ -717,7 +702,7 @@ no_slide:;
 				}
 				else
 				{
-					// Sub-host-page aligned segment (e.g. 4 KB-aligned x86_64 slice on a 16 KB/64 KB arm64 kernel):
+					// Sub-host-page aligned segment (e.g. a 4 KB-aligned slice on a host with 16 KB or 64 KB pages):
 					// map host pages anonymously for the full segment extent and pread the file portion.
 					for (uintptr_t pg = map_start; pg < map_end; pg += host_ps)
 					{
@@ -791,8 +776,8 @@ no_slide:;
 				}
 
 #if defined(GEN_64BIT) && defined(__aarch64__)
-				// Before the segment is sealed: sealing makes it unchangeable.
-				if (useprot & PROT_EXEC)
+				// Native arm64 code only (not an emulated guest's), before the segment is sealed: sealing makes it unchangeable.
+				if ((useprot & PROT_EXEC) && header.cputype == CPU_TYPE_ARM64)
 					mldr_rewrite_tsd_reads(seg, seg_addr, useprot, host_ps);
 #endif
 
@@ -862,7 +847,7 @@ no_slide:;
 					exit(1);
 				}
 #endif
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 				// i386_THREAD_STATE (flavor 1): 16 registers, eip is the eleventh
 				{
 					const uint32_t* thread_command_data = (const uint32_t*)(lc + 1);

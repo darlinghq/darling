@@ -26,7 +26,14 @@
 static const char* SIGNATURE32 = "commpage 32-bit";
 static const char* SIGNATURE64 = "commpage 64-bit";
 
-#if defined(__aarch64__)
+// x86 guests run by the emulator backend (emu/) on a host of another architecture get the x86 commpage.
+#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__) && !defined(__i386__)
+#define MLDR_EMU_X86_GUEST 1
+#else
+#define MLDR_EMU_X86_GUEST 0
+#endif
+
+#if MLDR_EMU_X86_GUEST
 #define X86_64_COMM_PAGE_BASE_ADDRESS      0x00007fffffe00000ULL
 // An i386 process on the same x86 layout: the same offsets and version, at the 32-bit commpage address.
 #define X86_32_COMM_PAGE_BASE_ADDRESS      0xffff0000UL
@@ -56,7 +63,7 @@ void commpage_setup(bool _64bit)
 	commpage_setup_arch(_64bit, false);
 }
 
-void commpage_setup_arch(bool _64bit, bool x86_on_arm64)
+void commpage_setup_arch(bool _64bit, bool emulated_x86)
 {
 	uint8_t* commpage;
 	uint64_t* cpu_caps64;
@@ -68,8 +75,8 @@ void commpage_setup_arch(bool _64bit, bool x86_on_arm64)
 	uint8_t *physcpus, *logcpus;
 	uint8_t *user_page_shift, *kernel_page_shift;
 	struct sysinfo si;
-	void* base = (void*)commpage_address_arch(_64bit, x86_on_arm64);
-	size_t length = commpage_length_arch(_64bit, x86_on_arm64);
+	void* base = (void*)commpage_address_arch(_64bit, emulated_x86);
+	size_t length = commpage_length_arch(_64bit, emulated_x86);
 
 	commpage = (uint8_t*) mmap(base, length, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE, -1, 0);
 	// Kernels before 4.17 ignore MAP_FIXED_NOREPLACE and treat the address as a hint.
@@ -81,11 +88,18 @@ void commpage_setup_arch(bool _64bit, bool x86_on_arm64)
 	}
 	if (commpage == MAP_FAILED)
 	{
-#if defined(__aarch64__)
-		if (x86_on_arm64 && _64bit && (errno == ENOMEM || errno == EINVAL))
+#if MLDR_EMU_X86_GUEST
+		if (emulated_x86 && _64bit && (errno == ENOMEM || errno == EINVAL))
 		{
-			fprintf(stderr, "Cannot mmap x86_64 commpage at %p: %s (requires 48-bit VA kernel, CONFIG_ARM64_VA_BITS_48=y)\n",
-				base, strerror(errno));
+			// the x86_64 commpage sits at the top of a 47-bit user address space, which the host kernel must offer
+			fprintf(stderr, "Cannot mmap x86_64 commpage at %p: %s (the host kernel needs a user address space of at "
+				"least 47 bits%s)\n", base, strerror(errno),
+#if defined(__aarch64__)
+				": CONFIG_ARM64_VA_BITS_48=y"
+#else
+				""
+#endif
+				);
 			exit(1);
 		}
 #endif
@@ -99,8 +113,8 @@ void commpage_setup_arch(bool _64bit, bool x86_on_arm64)
    	cpu_caps = (uint32_t*)CGET(_COMM_PAGE_CPU_CAPABILITIES);
 
 	strcpy(signature, _64bit ? SIGNATURE64 : SIGNATURE32);
-#if defined(__aarch64__)
-	*version = x86_on_arm64 ? X86_64_COMM_PAGE_THIS_VERSION : _COMM_PAGE_THIS_VERSION;
+#if MLDR_EMU_X86_GUEST
+	*version = emulated_x86 ? X86_64_COMM_PAGE_THIS_VERSION : _COMM_PAGE_THIS_VERSION;
 #else
 	*version = _COMM_PAGE_THIS_VERSION;
 #endif
@@ -120,8 +134,8 @@ void commpage_setup_arch(bool _64bit, bool x86_on_arm64)
 	// Apple's code uses left shift logical (1 << user_page_shift) to get the page size value.
 	// Since it's very unlikely that the page size won't be a power of 2, we can use __builtin_ctzl()
 	// as a substitute for log2().
-#if defined(__aarch64__)
-	if (x86_on_arm64)
+#if MLDR_EMU_X86_GUEST
+	if (emulated_x86)
 	{
 		kernel_page_shift = (uint8_t*)(commpage + X86_64_COMM_PAGE_KER_PAGE_SHIFT);
 		user_page_shift = (uint8_t*)(commpage + X86_64_COMM_PAGE_USR_PAGE_SHIFT_64);
@@ -134,8 +148,8 @@ void commpage_setup_arch(bool _64bit, bool x86_on_arm64)
 	}
 	*kernel_page_shift = *user_page_shift = (uint8_t)__builtin_ctzl(sysconf(_SC_PAGESIZE));
 
-#if defined(__aarch64__)
-	if (x86_on_arm64)
+#if MLDR_EMU_X86_GUEST
+	if (emulated_x86)
 	{
 		my_caps = X86_64_CAP_MMX | X86_64_CAP_SSE | X86_64_CAP_SSE2 | X86_64_CAP_SSE3 |
 			X86_64_CAP_CACHE64 | X86_64_CAP_FAST_TLS | X86_64_CAP_SSSE3 |
@@ -226,13 +240,13 @@ unsigned long commpage_address(bool _64bit)
 	return commpage_address_arch(_64bit, false);
 }
 
-unsigned long commpage_address_arch(bool _64bit, bool x86_on_arm64)
+unsigned long commpage_address_arch(bool _64bit, bool emulated_x86)
 {
-#if defined(__aarch64__)
-	if (x86_on_arm64)
+#if MLDR_EMU_X86_GUEST
+	if (emulated_x86)
 		return _64bit ? X86_64_COMM_PAGE_BASE_ADDRESS : X86_32_COMM_PAGE_BASE_ADDRESS;
 #else
-	(void)x86_on_arm64;
+	(void)emulated_x86;
 #endif
 	return _64bit ? _COMM_PAGE64_BASE_ADDRESS : _COMM_PAGE32_BASE_ADDRESS;
 }
@@ -242,13 +256,13 @@ unsigned long commpage_length(bool _64bit)
 	return commpage_length_arch(_64bit, false);
 }
 
-unsigned long commpage_length_arch(bool _64bit, bool x86_on_arm64)
+unsigned long commpage_length_arch(bool _64bit, bool emulated_x86)
 {
-#if defined(__aarch64__)
-	if (x86_on_arm64)
+#if MLDR_EMU_X86_GUEST
+	if (emulated_x86)
 		return X86_64_COMM_PAGE_AREA_LENGTH;
 #else
-	(void)x86_on_arm64;
+	(void)emulated_x86;
 #endif
 	return _64bit ? _COMM_PAGE64_AREA_LENGTH : _COMM_PAGE32_AREA_LENGTH;
 }

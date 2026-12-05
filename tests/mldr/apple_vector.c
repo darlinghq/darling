@@ -57,7 +57,7 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset)
 	return g_have_rseq;
 }
 
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_X86_64
 struct elf_calls* emu_elfcalls_get_trampoline_table(const struct elf_calls* host_calls)
 {
 	return (struct elf_calls*) host_calls;

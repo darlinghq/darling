@@ -2,7 +2,7 @@
 #define _MLDR_EMU_CALLBACK_FRAMES_H_
 
 // Which guest callbacks a guest has left without returning from them, decided from its stack pointer.
-// Kept free of FEX so that it can be tested on its own (tests/mldr/emu_bridge.c).
+// Kept free of the backend so that it can be tested on its own (tests/mldr/emu_bridge.c).
 
 #include <stdbool.h>
 #include <stdint.h>

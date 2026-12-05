@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs, with plain clang and no CMake, the host unit tests that the amd64 CI job never
-# compiles: the FEX bridge tests (registered in src/startup/mldr/CMakeLists.txt on aarch64 hosts
-# only) and the launcher tests (src/startup/CMakeLists.txt). Neither needs FEX, the submodules or
+# compiles: the emulation layer tests (registered in src/startup/mldr/CMakeLists.txt when the host has
+# emulated guest architectures, aarch64 so far) and the launcher tests (src/startup/CMakeLists.txt). Neither needs FEX, the submodules or
 # a Darling build, so this runs on any aarch64 machine with clang, clang++ and python3.
 #
 #   tests/mldr/run-emu-unit-tests.sh [BUILD_DIR]
@@ -9,7 +9,7 @@
 # BUILD_DIR (default: a temporary directory, removed on exit) receives the test binaries.
 # CC and CXX override the compilers. Prints "FAIL <test> (build|run)" for every failing test and
 # exits 1 if there was one. The source lists below mirror the CMake targets; the last check
-# fails when a launcher test, or an aarch64-only mldr test, registered in CMake is missing here.
+# fails when a launcher test, or an emulation layer mldr test, registered in CMake is missing here.
 #
 # Flags match what the package build uses: RelWithDebInfo (-O2 -g; the package sets no build
 # type and CMakeLists.txt defaults to it, with -DNDEBUG removed), -fPIC, and the include
@@ -24,7 +24,7 @@ cc=${CC:-clang}
 cxx=${CXX:-clang++}
 
 if [ "$(uname -m)" != aarch64 ] && [ "$(uname -m)" != arm64 ]; then
-	echo "run-emu-unit-tests.sh: the FEX sources build on aarch64 hosts only (this is $(uname -m))" >&2
+	echo "run-emu-unit-tests.sh: the emulation layer builds on aarch64 hosts only (this is $(uname -m))" >&2
 	exit 2
 fi
 
@@ -37,9 +37,11 @@ else
 	trap 'rm -rf "$out"' EXIT
 fi
 
-cflags=(-std=gnu11 -g -O2 -fPIC -D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"' -Wall "-I$root/src/startup")
+# the emulation layer's definitions, as src/startup/CMakeLists.txt sets them for aarch64 hosts
+emu_defs=(-DDARLING_EMU=1 -DDARLING_EMU_GUEST_X86_64=1 -DDARLING_EMU_GUEST_I386=1)
+cflags=(-std=gnu11 -g -O2 -fPIC -D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"' "${emu_defs[@]}" -Wall "-I$root/src/startup")
 mldr_cflags=("${cflags[@]}" -pthread "-I$root/src/startup/mldr" "-I$root/src/startup/mldr/include")
-emu_dir=$root/src/startup/mldr/fex
+emu_dir=$root/src/startup/mldr/emu
 failed=()
 passed=0
 covered_ctest=()
@@ -72,7 +74,7 @@ run_test() {
 	fi
 }
 
-# the FEX bridge: the dlsym bridge and callback thunks, and the shim search order
+# the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" -ldl
 covered_ctest+=(mldr_emu_bridge)
@@ -235,15 +237,15 @@ guard_fail() {
 launcher_cmake=$root/src/startup/CMakeLists.txt
 mldr_cmake=$root/src/startup/mldr/CMakeLists.txt
 registered_launcher=$(grep -o 'tests/launcher/[A-Za-z0-9_-]*\.c' "$launcher_cmake" 2> /dev/null | sort -u)
-# add_test names inside the aarch64-only blocks of the mldr CMake file. Limits: the block must open
-# with a column-0 `if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")` and close with a column-0
+# add_test names inside the DARLING_EMU_GUESTS blocks of the mldr CMake file. Limits: the block must open
+# with a column-0 `if (DARLING_EMU_GUESTS)` and close with a column-0
 # `endif()`, and each add_test(NAME x ...) must start on one line. POSIX awk only (gawk --posix).
-registered_mldr=$(awk '/^if \(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64\|arm64"\)/ {in_block = 1; next}
+registered_mldr=$(awk '/^if \(DARLING_EMU_GUESTS\)/ {in_block = 1; next}
 	/^endif\(\)/ {in_block = 0}
 	in_block && match($0, /add_test\(NAME [A-Za-z0-9_]+/) {print substr($0, RSTART + 14, RLENGTH - 14)}' \
 	"$mldr_cmake" 2> /dev/null | sort -u)
 [ -n "$registered_launcher" ] || guard_fail "drift guard: no launcher tests found in $launcher_cmake"
-[ -n "$registered_mldr" ] || guard_fail "drift guard: no aarch64 mldr tests found in $mldr_cmake"
+[ -n "$registered_mldr" ] || guard_fail "drift guard: no emulation layer mldr tests found in $mldr_cmake"
 for registered in $registered_launcher; do
 	case " ${covered[*]} " in
 	*" $registered "*) ;;
@@ -253,7 +255,7 @@ done
 for registered in $registered_mldr; do
 	case " ${covered_ctest[*]} " in
 	*" $registered "*) ;;
-	*) guard_fail "drift guard: ctest $registered is registered for aarch64 in src/startup/mldr/CMakeLists.txt but not run by this script" ;;
+	*) guard_fail "drift guard: ctest $registered is registered for the emulation layer in src/startup/mldr/CMakeLists.txt but not run by this script" ;;
 	esac
 done
 

@@ -35,7 +35,7 @@ size_t dthread_guard_size(void);
  * Returns the dthread structure, or NULL if the mapping fails.
  */
 dthread_t dthread_structure_allocate(size_t stack_size, size_t guard_size, void** stack_addr);
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 dthread32_t dthread32_structure_allocate(size_t stack_size, size_t guard_size, void** stack_addr);
 #endif
 

@@ -97,7 +97,7 @@ void emu_elfcalls_fork_unlock(bool is_child)
 		pthread_mutex_unlock(&g_dlsym_mutex);
 }
 
-// Each stub is entered with the C calling convention and enters the host with `syscall`. FEX, like the
+// Each stub is entered with the C calling convention and enters the host with `syscall`. An x86 emulator, like the
 // hardware, overwrites %rcx with the return address on `syscall`, so the fourth argument is copied
 // to %r10 first, which is where the syscall convention keeps it.
 #define EMU_STUB_SIZE 16
@@ -122,7 +122,7 @@ static void init_elfcall_stubs(void)
 	g_elfcall_stub_page = mmap(NULL, page_sz, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (g_elfcall_stub_page == MAP_FAILED) {
-		fprintf(stderr, "mldr/fex: failed to mmap elf_calls stub page: %s\n", strerror(errno));
+		fprintf(stderr, "mldr/emu: failed to mmap elf_calls stub page: %s\n", strerror(errno));
 		abort();
 	}
 
@@ -134,7 +134,7 @@ static void init_elfcall_stubs(void)
 	}
 
 	if (mprotect(g_elfcall_stub_page, page_sz, PROT_READ | PROT_EXEC) != 0) {
-		fprintf(stderr, "mldr/fex: failed to mprotect elf_calls stub page RX: %s\n", strerror(errno));
+		fprintf(stderr, "mldr/emu: failed to mprotect elf_calls stub page RX: %s\n", strerror(errno));
 		abort();
 	}
 	__builtin___clear_cache((char*)g_elfcall_stub_page, (char*)g_elfcall_stub_page + page_sz);
@@ -150,7 +150,7 @@ static void init_dlsym_stubs(void)
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (g_dlsym_stub_area == MAP_FAILED) {
 		g_dlsym_stub_area = NULL;
-		fprintf(stderr, "mldr/fex: failed to mmap dlsym stub area: %s\n", strerror(errno));
+		fprintf(stderr, "mldr/emu: failed to mmap dlsym stub area: %s\n", strerror(errno));
 		abort();
 	}
 
@@ -158,7 +158,7 @@ static void init_dlsym_stubs(void)
 		write_x86_64_syscall_stub(g_dlsym_stub_area + (i * EMU_STUB_SIZE), DARLING_EMU_DLSYM_SYSCALL_BASE + i);
 
 	if (mprotect(g_dlsym_stub_area, area_size, PROT_READ | PROT_EXEC) != 0) {
-		fprintf(stderr, "mldr/fex: failed to mprotect dlsym stub area RX: %s\n", strerror(errno));
+		fprintf(stderr, "mldr/emu: failed to mprotect dlsym stub area RX: %s\n", strerror(errno));
 		abort();
 	}
 	__builtin___clear_cache((char*)g_dlsym_stub_area, (char*)g_dlsym_stub_area + area_size);
@@ -295,7 +295,7 @@ static void* wrap_host_function(void* host_sym, const char* symbol_name, const s
 
 	if (g_dlsym_count >= DARLING_EMU_DLSYM_MAX_SLOTS) {
 		pthread_mutex_unlock(&g_dlsym_mutex);
-		fprintf(stderr, "mldr/fex: dlsym stub table exhausted (%u slots)\n", DARLING_EMU_DLSYM_MAX_SLOTS);
+		fprintf(stderr, "mldr/emu: dlsym stub table exhausted (%u slots)\n", DARLING_EMU_DLSYM_MAX_SLOTS);
 		abort();
 	}
 
@@ -305,7 +305,7 @@ static void* wrap_host_function(void* host_sym, const char* symbol_name, const s
 	g_dlsym_names[slot] = symbol_name ? strdup(symbol_name) : NULL;
 	if (symbol_name && !g_dlsym_names[slot]) {
 		pthread_mutex_unlock(&g_dlsym_mutex);
-		fprintf(stderr, "mldr/fex: out of memory recording the name of a host symbol\n");
+		fprintf(stderr, "mldr/emu: out of memory recording the name of a host symbol\n");
 		abort();
 	}
 	void* stub = g_dlsym_stub_area + (slot * EMU_STUB_SIZE);
@@ -316,7 +316,7 @@ static void* wrap_host_function(void* host_sym, const char* symbol_name, const s
 
 // A host library calls a function pointer it was given natively, but the guest's functions are x86_64
 // code. Xlib's error handlers are the only callbacks the X11 backend hands it directly, so those two
-// are replaced by host functions that run the guest handler under FEX.
+// are replaced by host functions that run the guest handler under the emulator backend.
 static uintptr_t g_guest_x_error_handler = 0;
 static uintptr_t g_guest_x_io_error_handler = 0;
 // The handlers Xlib had before the guest replaced them: host code that the guest may later restore.
@@ -334,7 +334,7 @@ static int host_x_io_error_handler(void* display)
 }
 
 // Host library functions that take function pointers other than Xlib's error handlers. The guest's
-// pointer is replaced by a host thunk bound to that guest function, which runs it under FEX with the
+// pointer is replaced by a host thunk bound to that guest function, which runs it under the emulator backend with the
 // first six integer arguments it is called with. Arguments after the sixth and floating point
 // arguments are not forwarded, and a floating point return value is lost: functions whose callbacks
 // need them are listed in g_callback_unsupported instead.
@@ -402,7 +402,7 @@ static void ensure_callback_thunk(uint32_t slot)
 		g_callback_area = mmap(NULL, EMU_CALLBACK_MAX * EMU_CALLBACK_THUNK_SIZE, PROT_NONE,
 			MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 		if (g_callback_area == MAP_FAILED) {
-			fprintf(stderr, "mldr/fex: failed to reserve the host callback thunks: %s\n", strerror(errno));
+			fprintf(stderr, "mldr/emu: failed to reserve the host callback thunks: %s\n", strerror(errno));
 			abort();
 		}
 	}
@@ -410,13 +410,13 @@ static void ensure_callback_thunk(uint32_t slot)
 		uint8_t* page = g_callback_area + (size_t)g_callback_ready * EMU_CALLBACK_THUNK_SIZE;
 		uint32_t per_page = (uint32_t)(page_sz / EMU_CALLBACK_THUNK_SIZE);
 		if (mprotect(page, page_sz, PROT_READ | PROT_WRITE) != 0) {
-			fprintf(stderr, "mldr/fex: failed to make host callback thunks writable: %s\n", strerror(errno));
+			fprintf(stderr, "mldr/emu: failed to make host callback thunks writable: %s\n", strerror(errno));
 			abort();
 		}
 		for (uint32_t i = 0; i < per_page; i++)
 			write_aarch64_callback_thunk(page + i * EMU_CALLBACK_THUNK_SIZE, g_callback_ready + i);
 		if (mprotect(page, page_sz, PROT_READ | PROT_EXEC) != 0) {
-			fprintf(stderr, "mldr/fex: failed to make host callback thunks executable: %s\n", strerror(errno));
+			fprintf(stderr, "mldr/emu: failed to make host callback thunks executable: %s\n", strerror(errno));
 			abort();
 		}
 		__builtin___clear_cache((char*)page, (char*)page + page_sz);
@@ -437,7 +437,7 @@ static uint64_t host_callback_for(uint64_t guest_fn)
 	if (slot == g_callback_count) {
 		if (g_callback_count == EMU_CALLBACK_MAX) {
 			pthread_mutex_unlock(&g_callback_mutex);
-			fprintf(stderr, "mldr/fex: more than %u distinct guest functions were handed to host libraries\n",
+			fprintf(stderr, "mldr/emu: more than %u distinct guest functions were handed to host libraries\n",
 				EMU_CALLBACK_MAX);
 			abort();
 		}
@@ -548,7 +548,7 @@ static uint64_t host_xim_callback_for(uint64_t guest_struct)
 		c = malloc(sizeof(*c));
 		if (!c) {
 			pthread_mutex_unlock(&g_xim_callback_mutex);
-			fprintf(stderr, "mldr/fex: out of memory copying an XIMCallback\n");
+			fprintf(stderr, "mldr/emu: out of memory copying an XIMCallback\n");
 			abort();
 		}
 		*c = (struct emu_xim_callback){ guest[0], thunk, guest[1], g_xim_callbacks };
@@ -657,7 +657,7 @@ static void jpeg_set_host_view(struct emu_jpeg_host_view* v, uint64_t err, const
 		if (g_jpeg_host_views[i].err == 0 || !jpeg_host_view_live(&g_jpeg_host_views[i]))
 			v = &g_jpeg_host_views[i];
 	if (!v) {
-		fprintf(stderr, "mldr/fex: more than %u libjpeg calls at once\n", EMU_JPEG_MAX_HOST_VIEWS);
+		fprintf(stderr, "mldr/emu: more than %u libjpeg calls at once\n", EMU_JPEG_MAX_HOST_VIEWS);
 		abort();
 	}
 	*v = (struct emu_jpeg_host_view){ .err = err, .depth = depth, .owner = gettid() };
@@ -674,7 +674,7 @@ static void jpeg_check_owner(const struct emu_jpeg_host_view* v)
 {
 	if (v->owner != gettid()) {
 		pthread_mutex_unlock(&g_jpeg_mutex);
-		fprintf(stderr, "mldr/fex: a libjpeg error manager is used by two threads at once, which the FEX bridge "
+		fprintf(stderr, "mldr/emu: a libjpeg error manager is used by two threads at once, which the emulator bridge "
 			"does not support\n");
 		abort();
 	}
@@ -737,7 +737,7 @@ static uint64_t jpeg_run_guest(unsigned method, uint64_t guest_fn, uint64_t args
 	struct emu_jpeg_host_view* v = err ? jpeg_host_view_of(err) : NULL;
 	if (!v && method < EMU_JPEG_METHODS) {
 		pthread_mutex_unlock(&g_jpeg_mutex);
-		fprintf(stderr, "mldr/fex: libjpeg called the %s method of an error manager it was not given\n",
+		fprintf(stderr, "mldr/emu: libjpeg called the %s method of an error manager it was not given\n",
 			g_jpeg_method_names[method]);
 		abort();
 	}
@@ -1079,7 +1079,7 @@ static uint64_t kept_copy_for(uint64_t guest, const struct emu_kept_struct* layo
 		c = calloc(1, sizeof(*c));
 		if (!c) {
 			pthread_mutex_unlock(&g_kept_copy_mutex);
-			fprintf(stderr, "mldr/fex: out of memory copying a struct of callbacks\n");
+			fprintf(stderr, "mldr/emu: out of memory copying a struct of callbacks\n");
 			abort();
 		}
 		c->guest = guest;
@@ -1146,7 +1146,7 @@ static void kept_struct_rules_for(const char* name, struct emu_callback_rules* r
 		if (strcmp(name, g_kept_struct_args[i].name) != 0)
 			continue;
 		if (g_kept_struct_args[i].layout->words > EMU_KEPT_STRUCT_MAX_WORDS) {
-			fprintf(stderr, "mldr/fex: the kept callback struct of %s is larger than the bridge's copy\n", name);
+			fprintf(stderr, "mldr/emu: the kept callback struct of %s is larger than the bridge's copy\n", name);
 			abort();
 		}
 		r->kept_struct = g_kept_struct_args[i].layout;
@@ -1176,7 +1176,7 @@ static struct emu_callback_rules callback_rules_for(const char* name)
 		if (strcmp(name, g_callback_structs[i].name) != 0)
 			continue;
 		if (g_callback_structs[i].words > EMU_CALLBACK_STRUCT_MAX_WORDS) {
-			fprintf(stderr, "mldr/fex: the callback struct of %s is larger than the bridge's copy\n", name);
+			fprintf(stderr, "mldr/emu: the callback struct of %s is larger than the bridge's copy\n", name);
 			abort();
 		}
 		r.callback_struct = &g_callback_structs[i];
@@ -1219,7 +1219,7 @@ static void translate_guest_callbacks(const struct emu_callback_rules* rules, ui
 	const struct emu_unsupported_callback* u = rules->unsupported;
 	for (int a = 0; u && a < nargs && a < 31; a++) {
 		if ((u->mask & (1u << a)) && *args[a] != 0) {
-			fprintf(stderr, "mldr/fex: %s was given a guest callback, which the FEX bridge cannot run: %s\n",
+			fprintf(stderr, "mldr/emu: %s was given a guest callback, which the emulator bridge cannot run: %s\n",
 				u->name, u->reason);
 			abort();
 		}
@@ -1251,7 +1251,7 @@ static void translate_guest_callbacks(const struct emu_callback_rules* rules, ui
 			}
 		}
 		if (a >= nargs || *args[a] != 0) {
-			fprintf(stderr, "mldr/fex: an Xlib input method value list longer than %d arguments is not supported\n",
+			fprintf(stderr, "mldr/emu: an Xlib input method value list longer than %d arguments is not supported\n",
 				nargs);
 			abort();
 		}
@@ -1458,7 +1458,7 @@ long emu_elfcalls_dispatch(uint32_t index, struct emu_x86_64_state* state)
 				dthread);
 			break;
 		}
-		case 5: // darling_thread_terminate (deferred until FEX thread cleanup runs)
+		case 5: // darling_thread_terminate (deferred until backend thread cleanup runs)
 			emu_elfcalls_defer_terminate_fn(g_host_elfcalls.darling_thread_terminate,
 				(void*)(uintptr_t)state->rdi, (unsigned long)state->rsi, (unsigned long)state->rdx);
 			state->unwind_thread = 1;

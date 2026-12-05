@@ -232,8 +232,8 @@ struct load_results {
 
 	unsigned long vm_addr_max;
 	bool _32on64;
+	// the image is guest code run by the emulator backend (emu/), not host code: an x86_64 or an i386 guest
 	bool emulated_x86_64;
-	// an i386 image run by the FEXCore shim (aarch64 hosts)
 	bool emulated_i386;
 	int32_t cputype;
 	unsigned long base;
@@ -261,6 +261,35 @@ struct load_results {
 	char** argv;
 	char** envp;
 };
+
+// The 64-bit Mach-O cputype this host runs itself.
+#if defined(__x86_64__)
+#define MLDR_NATIVE_CPU_TYPE64 CPU_TYPE_X86_64
+#elif defined(__aarch64__)
+#define MLDR_NATIVE_CPU_TYPE64 CPU_TYPE_ARM64
+#endif
+
+// Whether a 64-bit or a 32-bit Mach-O cputype is a guest architecture this mldr runs through the emulator
+// backend (emu/). The build names those architectures (DARLING_EMU_GUEST_*); without any, nothing is emulated.
+static inline bool mldr_emulated_cputype64(int32_t cputype)
+{
+#if DARLING_EMU_GUEST_X86_64
+	if (cputype == CPU_TYPE_X86_64)
+		return true;
+#endif
+	(void)cputype;
+	return false;
+}
+
+static inline bool mldr_emulated_cputype32(int32_t cputype)
+{
+#if DARLING_EMU_GUEST_I386
+	if (cputype == CPU_TYPE_X86)
+		return true;
+#endif
+	(void)cputype;
+	return false;
+}
 
 static inline void mldr_consider_fat_arch(
 	const struct fat_arch* arch,
@@ -297,10 +326,10 @@ static inline void mldr_consider_fat_arch(
 #elif defined(__aarch64__)
 			if (arch->cputype == CPU_TYPE_ARM64)
 				*best_arch = *arch;
-			else if ((best_arch->cputype == CPU_TYPE_ANY || best_arch->cputype == CPU_TYPE_X86) &&
-			         arch->cputype == CPU_TYPE_X86_64)
+			else if ((best_arch->cputype == CPU_TYPE_ANY || mldr_emulated_cputype32(best_arch->cputype)) &&
+			         mldr_emulated_cputype64(arch->cputype))
 				*best_arch = *arch;
-			else if (best_arch->cputype == CPU_TYPE_ANY && arch->cputype == CPU_TYPE_X86)
+			else if (best_arch->cputype == CPU_TYPE_ANY && mldr_emulated_cputype32(arch->cputype))
 				*best_arch = *arch;
 #else
 #error Unsupported CPU architecture

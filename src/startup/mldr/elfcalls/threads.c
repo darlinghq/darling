@@ -37,7 +37,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "dthreads.h"
 #include "../loader.h"
-#if defined(__aarch64__)
+#if DARLING_EMU
 #include "../emu/emu_bridge.h"
 #include "../emu/emu_guest_alloc32.h"
 extern struct load_results mldr_load_results;
@@ -135,7 +135,7 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	// otherwise, allocate them ourselves
 	bool allocated_stack = pth == NULL || args.is_workqueue;
 	if (allocated_stack) {
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 		if (mldr_load_results.emulated_i386)
 			pth = dthread32_structure_allocate(stack_size, dthread_guard_size(), (void**)&args.stack_addr);
 		else
@@ -188,7 +188,7 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 		// The thread never started: release what was allocated for it, and
 		// do not wait for a check-in that will not happen.
 		if (allocated_stack) {
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 			if (mldr_load_results.emulated_i386) {
 				dthread32_t dthread32 = pth;
 				emu_guest32_host_munmap((void*)(uintptr_t)dthread32->freeaddr, dthread32->freesize);
@@ -230,10 +230,12 @@ static void* darling_thread_entry(void* p)
 
 	// guard the new RPC FD
 	void* tsd_base = &dthread->tsd[0];
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 	dthread32_t dthread32 = (dthread32_t)args.pth;
 	if (mldr_load_results.emulated_i386)
 		tsd_base = &dthread32->tsd[0];
+#endif
+#if DARLING_EMU_GUEST_X86_64
 	if (mldr_load_results.emulated_x86_64)
 		emu_set_current_thread_gs_base((uint64_t)(uintptr_t)tsd_base);
 #endif
@@ -257,7 +259,7 @@ static void* darling_thread_entry(void* p)
 	}
 
 	int thread_self_port = args.callbacks->thread_self_trap();
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 	if (mldr_load_results.emulated_i386)
 		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (uint32_t)thread_self_port;
 	else
@@ -272,7 +274,7 @@ static void* darling_thread_entry(void* p)
 	if (setjmp(t_jmpbuf))
 	{
 		// Terminate the Linux thread
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 		if (mldr_load_results.emulated_i386)
 			emu_guest32_host_munmap(t_freeaddr, t_freesize);
 		else
@@ -283,6 +285,18 @@ static void* darling_thread_entry(void* p)
 	}
 
 	void *stack_ptr = align_16(args.stack_addr);
+
+#if DARLING_EMU_GUEST_X86_64
+	// A guest thread runs in the emulator backend, whatever the host's own calling convention is.
+	if (mldr_load_results.emulated_x86_64)
+		emu_start_darling_thread(args.pth, args.port, args.real_entry_point, args.arg1, args.arg2, args.arg3,
+			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr, (uintptr_t)&dthread->tsd[0]);
+#endif
+#if DARLING_EMU_GUEST_I386
+	if (mldr_load_results.emulated_i386)
+		emu_start_darling_thread32(args.pth, args.port, args.real_entry_point, args.arg1, args.arg2, args.arg3,
+			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr);
+#endif
 
 	// No additional function calls should occur beyond this point. Otherwise, we will risk our
 	// registers being call-clobbered. I recommend reading the following doc for more details:
@@ -327,21 +341,6 @@ static void* darling_thread_entry(void* p)
 		[stack_ptr] "r"(stack_ptr)
 	);
 #elif defined(__aarch64__)
-	if (mldr_load_results.emulated_x86_64) {
-		emu_start_darling_thread(
-			args.pth,
-			args.port,
-			arg3,
-			args.arg1,
-			args.arg2,
-			args.arg3,
-			(uintptr_t)args.entry_point,
-			(uintptr_t)stack_ptr,
-			(uintptr_t)&dthread->tsd[0]);
-	}
-	if (mldr_load_results.emulated_i386)
-		emu_start_darling_thread32(args.pth, args.port, arg3, args.arg1, args.arg2, args.arg3,
-			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr);
 	asm volatile(
 		// Zero out the frame pointer.
 		"mov x29, #0\n"

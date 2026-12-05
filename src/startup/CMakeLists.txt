@@ -20,7 +20,42 @@ if (DARLING_ANDROID_HOST)
 	add_definitions(-DDARLING_ANDROID_HOST=1 -DDARLING_ANDROID_TMPDIR="${DARLING_ANDROID_TMPDIR}")
 endif()
 
+# The emulation layer (mldr/emu/): the Mach-O architectures mldr runs through an emulator backend on
+# this host, besides the host's own. Its host side exists for aarch64 hosts so far, with x86_64 and
+# i386 guests; the backend is a library mldr loads at run time (FEX's libdarling-fexcore.so).
+if (NOT DEFINED DARLING_EMU_GUESTS)
+	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+		set(DARLING_EMU_GUESTS x86_64 i386)
+	else()
+		set(DARLING_EMU_GUESTS "")
+	endif()
+endif()
+set(DARLING_EMU_BACKEND_LIB "libdarling-fexcore.so" CACHE STRING
+	"File name of the emulator backend library mldr loads for guest architectures")
+set(DARLING_EMU_BACKEND_PAGE_SIZE 4096 CACHE STRING
+	"Page size the emulator backend's guests need; larger-page hosts run them in muvm")
+
+set(DARLING_EMU_DEFINITIONS "")
+if (DARLING_EMU_GUESTS)
+	if (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+		message(FATAL_ERROR "DARLING_EMU_GUESTS: the emulation layer's host side is implemented for aarch64 hosts only")
+	endif()
+	list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU=1
+		DARLING_EMU_BACKEND_LIB="${DARLING_EMU_BACKEND_LIB}"
+		DARLING_EMU_BACKEND_PAGE_SIZE=${DARLING_EMU_BACKEND_PAGE_SIZE})
+	foreach (guest IN LISTS DARLING_EMU_GUESTS)
+		if (guest STREQUAL "x86_64")
+			list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_GUEST_X86_64=1)
+		elseif (guest STREQUAL "i386")
+			list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_GUEST_I386=1)
+		else()
+			message(FATAL_ERROR "DARLING_EMU_GUESTS: unknown guest architecture ${guest}")
+		endif()
+	endforeach()
+endif()
+
 add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
+target_compile_definitions(darling PRIVATE ${DARLING_EMU_DEFINITIONS})
 
 # Bionic has forkpty() and openpty() in libc and no libutil
 if (NOT DARLING_ANDROID_HOST)
@@ -156,10 +191,13 @@ add_executable(launcher_prefix_test ${CMAKE_SOURCE_DIR}/tests/launcher/prefix.c 
 target_include_directories(launcher_prefix_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_prefix COMMAND launcher_prefix_test)
 
-# when the launcher hands an x86_64 program to muvm
+# when the launcher hands a program of an emulated architecture to muvm; the test models an
+# arm64 host with x86_64 and i386 guests whatever the build host is
 add_executable(launcher_muvm_trampoline_test
 	${CMAKE_SOURCE_DIR}/tests/launcher/muvm-trampoline.c muvm-trampoline.c)
 target_include_directories(launcher_muvm_trampoline_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(launcher_muvm_trampoline_test PRIVATE
+	DARLING_TARGET_NATIVE_SLICE=DARLING_TARGET_SLICE_ARM64 DARLING_EMU_GUEST_X86_64=1 DARLING_EMU_GUEST_I386=1)
 add_test(NAME launcher_muvm_trampoline COMMAND launcher_muvm_trampoline_test)
 
 # the setuid launcher's checks before it joins the server's mount namespace

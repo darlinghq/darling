@@ -144,9 +144,16 @@ static int protections(uintptr_t unused)
 	return 0;
 }
 
-#if defined(__aarch64__)
-// The commpage of an x86 guest on an arm64 host: x86_64 when is64, i386 otherwise.
-static int protections_x86_on_arm64(uintptr_t is64)
+// x86 guests of the emulator backend on a host of another architecture (commpage.c).
+#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__) && !defined(__i386__)
+#define TEST_EMU_X86_GUEST 1
+#else
+#define TEST_EMU_X86_GUEST 0
+#endif
+
+#if TEST_EMU_X86_GUEST
+// The commpage of an emulated x86 guest: x86_64 when is64, i386 otherwise.
+static int protections_x86_guest(uintptr_t is64)
 {
 	char p[8];
 	uintptr_t base = commpage_address_arch(is64, true);
@@ -197,11 +204,13 @@ int main(void)
 	check(in_child(protections, 0) == 0, "free range: filled in, every page r--p, writes fault");
 	check(in_child(occupied, base) == 1, "a mapping at the start of the range is not replaced");
 	check(in_child(occupied, base + length - 4096) == 1, "a mapping at the end of the range is not replaced");
-#if defined(__aarch64__)
-	check(in_child(protections_x86_on_arm64, 1) == 0,
-		"x86_64-on-arm64 commpage: mapped at 0x7fffffe00000, version 14, kIsTranslated, r--p");
-	check(in_child(protections_x86_on_arm64, 0) == 0,
-		"i386-on-arm64 commpage: mapped at 0xffff0000, signature 32-bit, the same x86 offsets (version 14, page shifts at 0x4d and 0x4e), r--p");
+#if TEST_EMU_X86_GUEST && DARLING_EMU_GUEST_X86_64
+	check(in_child(protections_x86_guest, 1) == 0,
+		"x86_64 guest commpage: mapped at 0x7fffffe00000, version 14, kIsTranslated, r--p");
+#endif
+#if TEST_EMU_X86_GUEST && DARLING_EMU_GUEST_I386
+	check(in_child(protections_x86_guest, 0) == 0,
+		"i386 guest commpage: mapped at 0xffff0000, signature 32-bit, the same x86 offsets (version 14, page shifts at 0x4d and 0x4e), r--p");
 #endif
 
 	return failures ? 1 : 0;

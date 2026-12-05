@@ -17,7 +17,7 @@
 #define GUEST_MAP_32BIT 0x40
 #define GUEST_PAGE      4096ULL
 
-// On a host with 16 KiB pages the kernel answers EINVAL to a 4 KiB-aligned fixed mapping; FEXCore refuses such hosts
+// On a host with 16 KiB pages the kernel answers EINVAL to a 4 KiB-aligned fixed mapping; the backend refuses such hosts
 // too, so an i386 guest needs a 4 KiB-page kernel (a muvm guest).
 static uint64_t unit(void)
 {

@@ -38,7 +38,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <endian.h>
 #include "commpage.h"
 #include "loader.h"
-#if defined(__aarch64__)
+#if DARLING_EMU
 #include "emu/emu_bridge.h"
 #include "emu/emu_space32.h"
 #endif
@@ -442,21 +442,28 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 	struct mldr_fat_slice slice;
 	struct stat st;
 	uint32_t native;
-	const uint32_t* fallbacks = NULL;
-	size_t nfallbacks = 0;
+	// After the native slice: one the host also runs itself, then the guest architectures of the emulator
+	// backend (emu/), in the order they are preferred. The list ends with a 0 that is not counted.
+	static const uint32_t fallbacks[] = {
+#if defined(__x86_64__)
+		CPU_TYPE_X86,
+#endif
+#if DARLING_EMU_GUEST_X86_64
+		CPU_TYPE_X86_64,
+#endif
+#if DARLING_EMU_GUEST_I386
+		CPU_TYPE_X86,
+#endif
+		0
+	};
+	const size_t nfallbacks = sizeof(fallbacks) / sizeof(fallbacks[0]) - 1;
 
 #if defined(__x86_64__)
-	static const uint32_t x86_fallbacks[] = { CPU_TYPE_X86 };
 	native = CPU_TYPE_X86_64;
-	fallbacks = x86_fallbacks;
-	nfallbacks = 1;
 #elif defined(__i386__)
 	native = CPU_TYPE_X86;
 #elif defined(__aarch64__)
-	static const uint32_t arm64_fallbacks[] = { CPU_TYPE_X86_64, CPU_TYPE_X86 };
 	native = CPU_TYPE_ARM64;
-	fallbacks = arm64_fallbacks;
-	nfallbacks = 2;
 #else
 	#error Unsupported CPU architecture
 #endif
@@ -767,10 +774,10 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 // address is fixed). Now and then the kernel puts one of them in that range. If
 // it is taken, execute ourselves again to get another placement.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
-#if defined(__aarch64__)
-	// An i386 guest on aarch64 is not a 32-bit process: the host's stack is far above 4 GiB, and emu_space32_setup()
+#if DARLING_EMU_GUEST_I386
+	// An emulated i386 guest is not a 32-bit host process: the host's stack is far above 4 GiB, and emu_space32_setup()
 	// places the commpage (fixed, 0xffff0000) and the stack in the guest's own space, so there is nothing to probe or
-	// to retry by executing again (commpage_address() below is the arm32 one, 0xffff4000, not the guest's).
+	// to retry by executing again (commpage_address() below is the host's own 32-bit one, not the guest's).
 	if (lr->emulated_i386)
 		return;
 #endif
@@ -876,7 +883,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 
 	ensure_top_range_free(lr, is_64_bit, size);
 
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 	if (lr->emulated_i386) {
 		// guest memory: the commpage and the stack below it are placed by the guest's allocator
 		emu_space32_setup(lr, size);
@@ -919,7 +926,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		exit(1);
 	}
 #endif
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 	}
 #endif
 
@@ -1130,6 +1137,15 @@ static void seal_segment(const char* name, uintptr_t address, uint64_t file_size
 }
 
 static void start_thread(struct load_results* lr) {
+	// An emulated guest's main thread runs in the emulator backend (neither returns).
+#if DARLING_EMU_GUEST_X86_64
+	if (lr->emulated_x86_64)
+		emu_start_main_thread(lr);
+#endif
+#if DARLING_EMU_GUEST_I386
+	if (lr->emulated_i386)
+		emu_start_main_thread32(lr);
+#endif
 #ifdef __x86_64__
 	__asm__ volatile(
 		"mov %1, %%rsp\n"
@@ -1149,12 +1165,6 @@ static void start_thread(struct load_results* lr) {
 		:
 	);
 #elif defined(__aarch64__)
-	if (lr->emulated_x86_64) {
-		emu_start_main_thread(lr);
-	}
-	if (lr->emulated_i386) {
-		emu_start_main_thread32(lr);
-	}
 	__asm__ volatile(
 		"mov sp, %1\n"
 		"br %0"

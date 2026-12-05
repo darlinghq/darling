@@ -395,10 +395,10 @@ static long copy_host_stat_to_guest(const struct arm64_kernel_stat* host_st, uin
 }
 
 // Guest signals. The guest's rt_sigaction cannot go to the host kernel: a guest handler is x86_64 code the
-// kernel would run natively, and it would replace the host SIGSEGV/SIGBUS/... handlers FEX's generated code
+// kernel would run natively, and it would replace the host SIGSEGV/SIGBUS/... handlers the backend's generated code
 // depends on. The guest's actions and each thread's alternate signal stack are kept here, and the host gets
 // emu_host_signal_handler, which hands a signal to the guest thread running on the interrupted host thread:
-// the shim builds the x86_64 signal frame and the thread resumes in the guest handler, which comes back
+// the backend builds the x86_64 signal frame and the thread resumes in the guest handler, which comes back
 // through rt_sigreturn. The host's blocked set is the guest's, less the signals the JIT needs.
 #define GUEST_SIG_DFL 0
 #define GUEST_SIG_IGN 1
@@ -874,7 +874,7 @@ static bool take_pending_signal(struct emu_x86_64_state* state)
 
 static long install_host_handler(int sig, uint64_t guest_flags)
 {
-	// Runs on the shim's signal stack with every signal but the JIT's blocked; the mask the guest handler
+	// Runs on the backend's signal stack with every signal but the JIT's blocked; the mask the guest handler
 	// runs with is set in the context it returns to.
 	struct host_ksigaction act = {
 		.handler = (uint64_t)(uintptr_t)emu_host_signal_handler,
@@ -884,9 +884,9 @@ static long install_host_handler(int sig, uint64_t guest_flags)
 	return host_rt_sigaction(sig, &act);
 }
 
-bool emu_backend_abi_matches(emu_abi_version_fn_t shim_version)
+bool emu_backend_abi_matches(emu_abi_version_fn_t backend_version)
 {
-	return shim_version && shim_version() == EMU_BACKEND_ABI_VERSION;
+	return backend_version && backend_version() == EMU_BACKEND_ABI_VERSION;
 }
 
 void emu_signals_set_hooks(emu_signal_preempt_fn_t preempt, emu_signal_deliver_fn_t deliver,
@@ -1495,7 +1495,7 @@ static long dispatch_syscall(struct emu_x86_64_state* state)
 		case 435: // clone3
 			// Thread creation in Darling is handled via the darling_thread_create ELF call
 			// (bsdthread_create), and process fork via native_fork. Direct host clone/clone3
-			// from emulated code cannot safely initialize FEX execution context or Darling
+			// from emulated code cannot safely initialize the backend's execution context or Darling
 			// Mach thread state. Return -ENOSYS so callers fail cleanly rather than creating
 			// unmanaged host threads or corrupted state.
 			ret = -ENOSYS;

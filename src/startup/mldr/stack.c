@@ -28,10 +28,10 @@
 #include "loader.h"
 #include <darling-config.h>
 #include "elfcalls/elfcalls.h"
-#if defined(__aarch64__) && defined(GEN_64BIT)
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
 #include "emu/emu_bridge.h"
 #endif
-#if defined(__aarch64__) && defined(GEN_32BIT)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 #include "emu/emu_elfcalls32.h"
 #endif
 
@@ -95,7 +95,7 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 
 static struct elf_calls _elfcalls;
 
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 // The strings argv and envp point to are on the host's stack, above 4 GiB, where an i386 guest cannot reach them. This
 // copies them to `dst`, in guest memory, and makes the first `count` entries of `vec` (stopping at a NULL one) point
 // to the copies. Returns the number of bytes used, which is the size `dst` must have had.
@@ -154,7 +154,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 	elfcalls_make(&_elfcalls);
 
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 	{
 		// the strings go right below the stack top, and everything else below them
 		const size_t arg_size = strings_size(lr->argv, lr->argc);
@@ -227,13 +227,13 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	memcpy(kernfd_user, kernfd, sizeof(kernfd));
 
 	unsigned long elfcalls_value;
-#if defined(GEN_32BIT) && defined(__aarch64__)
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST_I386
 	// _elfcalls holds 64-bit host function pointers, which an i386 guest cannot call: it gets a table of 32-bit
 	// pointers to guest stubs that reach the same functions (emu_elfcalls32.h)
 	elfcalls_value = emu_elfcalls32_table(&_elfcalls);
 #else
 	const struct elf_calls* target_elfcalls = &_elfcalls;
-#if defined(__aarch64__) && defined(GEN_64BIT)
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
 	if (lr->emulated_x86_64)
 		target_elfcalls = emu_elfcalls_get_trampoline_table(&_elfcalls);
 #endif

@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 // An i386 image's main thread: the entry point of the image (or of its dynamic linker) on the stack stack.c prepared,
-// run by the shim until it exits. The entry state is what the kernel gives a new Darwin i386 process: only esp, eip and
+// run by the backend until it exits. The entry state is what the kernel gives a new Darwin i386 process: only esp, eip and
 // the always-set bit of eflags (plus the interrupt flag) are meaningful.
 void emu_start_main_thread32(struct load_results* lr)
 {

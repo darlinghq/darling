@@ -1,7 +1,7 @@
-name: FEX bridge and launcher tests (arm64)
+name: Emulation layer and launcher tests (arm64)
 
-# The Darling CI job builds on amd64 only, so the FEX bridge tests (registered on
-# aarch64 hosts only) and the sources they cover never get compiled there. This
+# The Darling CI job builds on amd64 only, so the emulation layer tests (registered on
+# hosts with emulated guest architectures, aarch64 so far) and the sources they cover never get compiled there. This
 # builds and runs them with plain clang on an arm64 runner; no submodules, no
 # FEX, no Darling build. tests/mldr/run-emu-unit-tests.sh holds the commands.
 
@@ -36,7 +36,7 @@ on:
     - 'tests/mldr/run-emu-unit-tests.sh'
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'tests/mldr/build-fexcore-shim.py'
-    - 'src/startup/mldr/emu/emu/fex/FEX_VERSION'
+    - 'src/startup/mldr/emu/fex/FEX_VERSION'
     - 'THIRD-PARTY-NOTICES.md'
     - 'tests/launcher/**'
     - '.github/workflows/emu-unit-tests.yaml'
@@ -71,7 +71,7 @@ on:
     - 'tests/mldr/run-emu-unit-tests.sh'
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'tests/mldr/build-fexcore-shim.py'
-    - 'src/startup/mldr/emu/emu/fex/FEX_VERSION'
+    - 'src/startup/mldr/emu/fex/FEX_VERSION'
     - 'THIRD-PARTY-NOTICES.md'
     - 'tests/launcher/**'
     - '.github/workflows/emu-unit-tests.yaml'
@@ -84,7 +84,7 @@ permissions:
   contents: read
 
 jobs:
-  fex-unit-tests:
+  emu-unit-tests:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:

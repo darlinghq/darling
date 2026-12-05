@@ -36,7 +36,8 @@ endif()
 
 add_executable(mldr ${mldr_sources})
 
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+# the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
+if (DARLING_EMU_GUESTS)
 	enable_language(ASM)
 	target_sources(mldr PRIVATE
 		emu/emu_elfcalls.c
@@ -122,7 +123,7 @@ add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
 
 add_executable(mldr_thread_stack_test ${CMAKE_SOURCE_DIR}/tests/mldr/thread_stack.c elfcalls/thread_stack.c)
 target_include_directories(mldr_thread_stack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+if (DARLING_EMU_GUESTS)
 	target_sources(mldr_thread_stack_test PRIVATE emu/emu_guest_alloc32.c)
 	target_compile_options(mldr_thread_stack_test PRIVATE -pthread)
 	target_link_options(mldr_thread_stack_test PRIVATE -pthread)
@@ -164,7 +165,7 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	add_test(NAME mldr_cpu_caps_x86 COMMAND mldr_cpu_caps_x86_test)
 endif()
 
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+if (DARLING_EMU_GUESTS)
 	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c)
 	target_include_directories(mldr_emu_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_bridge_test PRIVATE -pthread)
@@ -231,12 +232,12 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
-# x86_64 emulation on aarch64 hosts. FEXCore is not vendored: the build needs a FEX
+# FEX, the emulator backend for x86_64 and i386 guests on aarch64 hosts. FEXCore is not vendored: the build needs a FEX
 # source tree and an already-built build tree of it, because the shim links FEXCore's
 # static libraries and compiles with FEX's own define and include set.
 #
 # FEX does not install what the shim needs. Its install rules ship only the shared
-# libFEXCore.so (which lacks the shim's darling_fexcore_* entry points), the FEX
+# libFEXCore.so (which lacks the backend entry points darling_emu_*), the FEX
 # binaries and data files: no headers, no static archives and no pkg-config or CMake
 # package, so there is nothing for find_package or pkg-config to detect, and a distro
 # package such as fex-emu cannot stand in for the trees.
@@ -244,9 +245,12 @@ endif()
 # Locations are read, in order, from -DFEXCORE_SOURCE_DIR / -DFEXCORE_BUILD_DIR, from
 # the environment variables of the same names, and for the build tree from
 # <source>/build, which is where a plain `cmake -S . -B build` of FEX puts it.
-option(WITH_FEXCORE "Build the darling-fexcore x86_64 emulation shim (aarch64 hosts only)" OFF)
+option(WITH_FEXCORE "Build the FEX emulator backend, libdarling-fexcore.so (aarch64 hosts only)" OFF)
 
 if (WITH_FEXCORE)
+	if (NOT DARLING_EMU_GUESTS)
+		message(FATAL_ERROR "WITH_FEXCORE builds an emulator backend, but DARLING_EMU_GUESTS is empty")
+	endif()
 	if (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		message(FATAL_ERROR "WITH_FEXCORE needs an aarch64 host: FEXCore emulates x86_64 on ARM")
 	endif()
@@ -465,3 +469,16 @@ endif()
 add_executable(mldr_exec_policy_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_policy.c exec_policy.c)
 target_include_directories(mldr_exec_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_policy COMMAND mldr_exec_policy_test)
+
+# The emulation layer's definitions (src/startup/CMakeLists.txt) for mldr and the tests that compile its
+# code. mldr32 runs only the host's own 32-bit code and gets none.
+if (DARLING_EMU_DEFINITIONS)
+	foreach (emu_target mldr mldr_thread_stack_test mldr_apple_vector_test mldr_commpage_test mldr_segment_mapping_test
+		mldr_emu_bridge_test mldr_emu_backend_paths_test mldr_fake_shim mldr_fake_shim32 mldr_emu_run32_test
+		mldr_emu_syscall32_test mldr_emu_abi32_test mldr_emu_guest_alloc32_test mldr_i386_loader_test)
+		target_compile_definitions(${emu_target} PRIVATE ${DARLING_EMU_DEFINITIONS})
+	endforeach()
+	if (WITH_FEXCORE)
+		target_compile_definitions(mldr_emu_callbacks_test PRIVATE ${DARLING_EMU_DEFINITIONS})
+	endif()
+endif()

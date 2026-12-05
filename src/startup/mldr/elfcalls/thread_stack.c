@@ -24,7 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/mman.h>
 #include <unistd.h>
 #include "thread_stack.h"
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 #include "../emu/emu_guest_alloc32.h"
 #endif
 
@@ -112,7 +112,7 @@ dthread_t dthread_structure_allocate(size_t stack_size, size_t guard_size, void*
 	return dthread_structure_init(dthread, guard_size, *stack_addr, stack_size, base_addr, total_size);
 }
 
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 dthread32_t dthread32_structure_allocate(size_t stack_size, size_t guard_size, void** stack_addr) {
 	if (stack_size > EMU_GUEST32_TOP || guard_size > EMU_GUEST32_TOP - stack_size ||
 		stack_size + guard_size > EMU_GUEST32_TOP - sizeof(struct _dthread32)) {

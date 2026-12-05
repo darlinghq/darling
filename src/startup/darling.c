@@ -191,9 +191,9 @@ static bool hasCapabilities(void)
 	return (data[0].effective | data[1].effective | data[0].permitted | data[1].permitted) != 0;
 }
 
-#if defined(__aarch64__)
-// FEXCore assumes 4 KB pages, so on larger-page hosts x86_64 and i386 Mach-Os
-// re-exec under muvm before any prefix work.
+#if DARLING_EMU
+// A Mach-O run by the emulator backend whose page size is smaller than the host's
+// re-execs under muvm before any prefix work.
 static void relaunchUnderMuvm(char** argv)
 {
 	const char* which;
@@ -231,7 +231,7 @@ static void relaunchUnderMuvm(char** argv)
 		return;
 	}
 
-	arch = slice == DARLING_TARGET_SLICE_X86 ? "i386" : "x86_64";
+	arch = darling_target_slice_name(slice);
 
 	// muvm routes its guest's console to a terminal only, so a redirected run
 	// would lose the program's output entirely rather than part of it.
@@ -324,7 +324,7 @@ int main(int argc, char ** argv)
 		return 1;
 	}
 
-#if defined(__aarch64__)
+#if DARLING_EMU
 	relaunchUnderMuvm(argv);
 #endif
 	unsetenv("DARLING_NONROOT");

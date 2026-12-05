@@ -17,8 +17,8 @@ extern "C" {
 #define DARLING_EMU_DLSYM_SYSCALL_BASE       0x44420000U
 #define DARLING_EMU_DLSYM_MAX_SLOTS          2048U
 
-// mldr and the shim share the structs and calls below and are loaded from separate files: the shim exports
-// this number (darling_emu_abi_version) and mldr refuses a shim with another. Bump it on any change.
+// mldr and the backend share the structs and calls below and are loaded from separate files: the backend exports
+// this number (darling_emu_abi_version) and mldr refuses a backend with another. Bump it on any change.
 #define EMU_BACKEND_ABI_VERSION               6U
 
 struct emu_x86_64_state {
@@ -44,7 +44,7 @@ struct emu_x86_64_state {
 	uint64_t fs_base;
 	uint64_t xmm[16][2];
 	uint8_t unwind_thread;
-	// Set by the syscall dispatch for the shim's syscall handler: the guest registers are already the ones a
+	// Set by the syscall dispatch for the backend's syscall handler: the guest registers are already the ones a
 	// returning signal handler's frame holds (frame_restored), or a guest handler is to run as the syscall
 	// returns (signal_request).
 	uint8_t frame_restored;
@@ -58,7 +58,7 @@ typedef long (*emu_syscall_cb_t)(struct emu_x86_64_state* state);
 #define EMU_I386_RET_X87_F64                 0x02U
 
 // An i386 guest's registers and what its syscall dispatch (`int $0x80`: eax the number, ebx..ebp the arguments)
-// exchanges with the shim. One process runs one guest ABI; ABI v6 adds optional edx/x87 ST(0) return channels.
+// exchanges with the backend. One process runs one guest ABI; ABI v6 adds optional edx/x87 ST(0) return channels.
 struct emu_i386_state {
 	uint32_t eax;
 	uint32_t ecx;
@@ -73,7 +73,7 @@ struct emu_i386_state {
 	uint8_t unwind_thread;
 	// set_thread_area and get_thread_area. The TLS descriptors of the thread are GDT entries 12 to 14 (selectors
 	// 0x63, 0x6b, 0x73). In: bit i of tls_present says entry 12 + i is in use, and tls_base[i] is its base (what
-	// get_thread_area reports). Out: bit i of tls_update asks the shim to set the base of entry 12 + i to
+	// get_thread_area reports). Out: bit i of tls_update asks the backend to set the base of entry 12 + i to
 	// tls_base[i], so that a segment register loaded with its selector addresses from there.
 	uint8_t tls_present;
 	uint8_t tls_update;
@@ -93,7 +93,7 @@ typedef int (*emu_low_munmap_fn_t)(void* addr, size_t len);
 void darling_emu_set_low_mem_hooks(emu_low_mmap_fn_t mmap_fn, emu_low_munmap_fn_t munmap_fn);
 
 // Runs an i386 guest thread to its exit on the calling host thread; returns its eax (the exit status), or -1
-// when the shim cannot run it (no usable shim, a shim without 32-bit support, or x86_64 guest code in this process).
+// when the backend cannot run it (no usable backend, a backend without 32-bit support, or x86_64 guest code in this process).
 int emu_run_thread32(struct emu_i386_state* state, emu_syscall32_cb_t syscall_cb);
 int darling_emu_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
 	uint32_t* ret_eax, emu_syscall32_cb_t syscall_cb);
@@ -112,7 +112,7 @@ void darling_emu_invalidate_code_range(uint64_t start, uint64_t length, bool res
 void emu_signals_set_invalidate_hook(emu_invalidate_code_fn_t invalidate);
 
 // Guest signal delivery. mldr keeps the guest's signal state (actions, alternate stack) and decides what a
-// signal does; the shim builds the x86_64 signal frame and moves the interrupted thread into the guest handler.
+// signal does; the backend builds the x86_64 signal frame and moves the interrupted thread into the guest handler.
 
 // The x86_64 Linux struct sigaction the guest passes to rt_sigaction.
 struct emu_guest_sigaction {
@@ -147,7 +147,7 @@ struct emu_guest_stack {
 #define EMU_BACKEND_SIGNALS (EMU_SIGBIT(4) | EMU_SIGBIT(5) | EMU_SIGBIT(7) | EMU_SIGBIT(8) | EMU_SIGBIT(11))
 
 enum emu_signal_disposition {
-	EMU_SIGNAL_CONSUMED,           // the shim handled it (a patched access, a deferred signal): nothing more to do
+	EMU_SIGNAL_CONSUMED,           // the backend handled it (a patched access, a deferred signal): nothing more to do
 	EMU_SIGNAL_RETURNED,           // a guest handler returned and the interrupted context is restored
 	EMU_SIGNAL_FOR_GUEST,          // the guest thread on this host thread can take it now (it is in emulated code)
 	EMU_SIGNAL_AT_SYSCALL_RETURN,  // the guest thread is in host code (a syscall, a host library): take it later
@@ -155,7 +155,7 @@ enum emu_signal_disposition {
 	EMU_SIGNAL_DELIVERED,          // the thread resumes in the guest handler when the host handler returns
 };
 
-// A guest handler to run as the current syscall returns, built by the dispatch and read by the shim.
+// A guest handler to run as the current syscall returns, built by the dispatch and read by the backend.
 struct emu_signal_request {
 	int32_t sig;
 	uint8_t restart_syscall; // the handler returns to the syscall instruction, which runs again
@@ -180,7 +180,7 @@ EMU_BACKEND_ABI_ASSERT(offsetof(struct emu_signal_request, action) == 16);
 EMU_BACKEND_ABI_ASSERT(offsetof(struct emu_signal_request, altstack) == 48);
 EMU_BACKEND_ABI_ASSERT(offsetof(struct emu_signal_request, info) == 72);
 EMU_BACKEND_ABI_ASSERT(offsetof(struct emu_signal_request, nested) == 200);
-// The shim and mldr are built apart: the layout of emu_i386_state is part of their contract.
+// The backend and mldr are built apart: the layout of emu_i386_state is part of their contract.
 EMU_BACKEND_ABI_ASSERT(sizeof(struct emu_i386_state) == 80);
 EMU_BACKEND_ABI_ASSERT(offsetof(struct emu_i386_state, eflags) == 36);
 EMU_BACKEND_ABI_ASSERT(offsetof(struct emu_i386_state, unwind_thread) == 40);
@@ -209,9 +209,9 @@ int darling_emu_signal_return(uint64_t* guest_mask);
 
 typedef uint32_t (*emu_abi_version_fn_t)(void);
 uint32_t darling_emu_abi_version(void);
-// Whether a shim whose darling_emu_abi_version is `shim_version` (null: it has none) was built with this
+// Whether a backend whose darling_emu_abi_version is `backend_version` (null: it has none) was built with this
 // mldr's EMU_BACKEND_ABI_VERSION.
-bool emu_backend_abi_matches(emu_abi_version_fn_t shim_version);
+bool emu_backend_abi_matches(emu_abi_version_fn_t backend_version);
 
 void emu_signals_set_hooks(emu_signal_preempt_fn_t preempt, emu_signal_deliver_fn_t deliver,
 	emu_signal_return_fn_t sigreturn);

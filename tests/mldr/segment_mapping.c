@@ -428,6 +428,8 @@ static void test_low_slots(void)
 	check(start2 >= end1 && end2 <= 0x800000000000ULL, "low slots: second image gets the next slot");
 }
 
+#if DARLING_EMU_GUEST_X86_64
+// An x86_64 guest image, run by the emulator backend on this arm64 host.
 struct x86_thread_command {
 	uint32_t cmd;
 	uint32_t cmdsize;
@@ -439,7 +441,7 @@ struct x86_thread_command {
 	uint64_t cs, fs, gs;
 };
 
-static void test_unixthread_x86_64_on_arm64(void)
+static void test_unixthread_x86_64_guest(void)
 {
 	struct fixture f;
 	fixture_init(&f, MH_EXECUTE, MH_PIE, UNIT);
@@ -484,6 +486,7 @@ static void test_unixthread_x86_64_on_arm64(void)
 	close(fd);
 	free(f.bytes);
 }
+#endif
 
 static void test_dylinker_arch_mismatch(void)
 {
@@ -500,6 +503,8 @@ static void test_dylinker_arch_mismatch(void)
 	free(f.bytes);
 }
 
+#if DARLING_EMU_GUEST_X86_64
+// arm64 and the x86_64 guest slice: the native slice wins unless bprefs ask for the guest.
 static void test_fat_arch_selection_arm64(void)
 {
 	const struct fat_arch slices_both[] = {
@@ -534,6 +539,7 @@ static void test_fat_arch_selection_arm64(void)
 	check(best.cputype == CPU_TYPE_X86_64 && best.offset == 0x4000,
 		"fat selection: bprefs selects x86_64 over arm64");
 }
+#endif // DARLING_EMU_GUEST_X86_64
 #endif
 
 
@@ -943,18 +949,22 @@ int main(void)
 	run_expect(test_unixthread, "unixthread short count refused", 1);
 	thread_case = THREAD_LONG_COUNT;
 	run_expect(test_unixthread, "unixthread count past the command refused", 1);
+#if DARLING_EMU_GUEST_X86_64
 	thread_case = THREAD_VALID;
-	run(test_unixthread_x86_64_on_arm64, "x86_64 unixthread on arm64");
+	run(test_unixthread_x86_64_guest, "x86_64 guest unixthread");
 	thread_case = THREAD_TRUNCATED;
-	run_expect(test_unixthread_x86_64_on_arm64, "x86_64 unixthread truncated command refused", 1);
+	run_expect(test_unixthread_x86_64_guest, "x86_64 unixthread truncated command refused", 1);
 	thread_case = THREAD_BAD_FLAVOR;
-	run_expect(test_unixthread_x86_64_on_arm64, "x86_64 unixthread other flavor refused", 1);
+	run_expect(test_unixthread_x86_64_guest, "x86_64 unixthread other flavor refused", 1);
 	thread_case = THREAD_SHORT_COUNT;
-	run_expect(test_unixthread_x86_64_on_arm64, "x86_64 unixthread short count refused", 1);
+	run_expect(test_unixthread_x86_64_guest, "x86_64 unixthread short count refused", 1);
 	thread_case = THREAD_LONG_COUNT;
-	run_expect(test_unixthread_x86_64_on_arm64, "x86_64 unixthread count past the command refused", 1);
+	run_expect(test_unixthread_x86_64_guest, "x86_64 unixthread count past the command refused", 1);
+#endif
 	run_expect(test_dylinker_arch_mismatch, "dylinker arch mismatch refused", 1);
+#if DARLING_EMU_GUEST_X86_64
 	run(test_fat_arch_selection_arm64, "fat arch selection on arm64");
+#endif
 	run(test_low_slots, "low slots");
 	run(test_tsd_reads, "tsd reads");
 #endif

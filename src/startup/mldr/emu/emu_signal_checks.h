@@ -1,18 +1,18 @@
 #ifndef _MLDR_EMU_SIGNAL_CHECKS_H_
 #define _MLDR_EMU_SIGNAL_CHECKS_H_
 
-// Decisions of the guest signal path that need no FEX, so that tests/mldr/emu_bridge.c can check them.
+// Decisions of the guest signal path that need no backend, so that tests/mldr/emu_bridge.c can check them.
 
 #include <stdbool.h>
 #include <stdint.h>
 #include "emu_callback_frames.h"
 
-// FEXCore's call-return stack: generated code moves its pointer down 16 bytes per guest call and up per ret.
+// The backend's call-return stack (FEX keeps one): generated code moves its pointer down 16 bytes per guest call and up per ret.
 // Calls the guest leaves by longjmp are never popped, so the pointer drifts into the guard pages around the
 // mapping; the entries are only hints, and a fault there is answered by putting the pointer back at the start.
 static inline uint64_t emu_callret_start(uint64_t base, uint64_t size)
 {
-	return base + size / 4; // FEX's start for a new thread: room below for calls, above for returns
+	return base + size / 4; // the start FEX uses for a new thread: room below for calls, above for returns
 }
 
 // Whether a fault at `addr` is the call-return pointer leaving the mapping `base`, `size` (guard pages included).

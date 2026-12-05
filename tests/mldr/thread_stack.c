@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include "thread_stack.h"
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 #include "../emu/emu_guest_alloc32.h"
 #endif
 
@@ -93,7 +93,7 @@ int main(void)
 
 	munmap(dthread->freeaddr, dthread->freesize);
 
-#if defined(__aarch64__)
+#if DARLING_EMU_GUEST_I386
 	void* stack32_top = NULL;
 	dthread32_t d32 = dthread32_structure_allocate(stack_size, guard, &stack32_top);
 	check(d32 != NULL && (uintptr_t)d32 + sizeof(*d32) <= EMU_GUEST32_TOP, "32-bit dthread allocated below 4 GiB");

@@ -14,7 +14,7 @@ failed=0
 # fresh NAME: a scratch tree laid out like the repository, with a fake FEX build cache
 fresh() {
 	t=$scratch/$1
-	mkdir -p "$t/tests/mldr" "$t/src/startup/mldr/fex" "$t/fmt/lib/cmake/fmt" "$t/build"
+	mkdir -p "$t/tests/mldr" "$t/src/startup/mldr/emu/fex" "$t/fmt/lib/cmake/fmt" "$t/build"
 	cp "$root/tests/mldr/build-fexcore-shim.py" "$t/tests/mldr/"
 	cp "$root/src/startup/mldr/CMakeLists.txt" "$t/src/startup/mldr/"
 	cp "$root/src/startup/mldr/emu/fex/FEX_VERSION" "$t/src/startup/mldr/emu/fex/"

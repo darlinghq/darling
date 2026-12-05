@@ -16,11 +16,12 @@ out=${1:?usage: build-emu-i386-run.sh OUT_DIR}
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cc=${CC:-clang}
 cxx=${CXX:-clang++}
-fex=$root/src/startup/mldr/fex
+emu=$root/src/startup/mldr/emu
 mkdir -p "$out/obj"
 
 inc=(-I"$root/src/startup" -I"$root/src/startup/mldr" -I"$root/src/startup/mldr/include")
-defs=(-D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"')
+# the definitions an aarch64 build gives mldr (src/startup/CMakeLists.txt)
+defs=(-D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"' -DDARLING_EMU=1 -DDARLING_EMU_GUEST_X86_64=1 -DDARLING_EMU_GUEST_I386=1)
 objs=()
 for src in "$root/tests/mldr/emu_i386_run.c" "$emu/emu_syscall.c" "$emu/emu_elfcalls.c" "$emu/emu_syscall32.c" \
 	"$emu/emu_abi32.c" "$emu/emu_guest_alloc32.c" "$emu/emu_aapcs64_invoke.S" "$emu/emu_dlsym32.c" "$emu/emu_dlsym32_sigs.c" \

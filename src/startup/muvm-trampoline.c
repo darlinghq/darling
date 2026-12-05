@@ -113,6 +113,21 @@ static uint32_t swap32(uint32_t value)
 	return (value >> 24) | ((value >> 8) & 0xff00U) | ((value << 8) & 0xff0000U) | (value << 24);
 }
 
+// mldr's order when no preference picks a slice: the host's own slice, then the guest architectures of the
+// emulator backend (mldr.c, load_fat()).
+static const enum darling_target_slice slice_order[] = {
+	DARLING_TARGET_NATIVE_SLICE,
+#ifdef DARLING_TARGET_HOST_FALLBACK_SLICE
+	DARLING_TARGET_HOST_FALLBACK_SLICE,
+#endif
+#if DARLING_EMU_GUEST_X86_64
+	DARLING_TARGET_SLICE_X86_64,
+#endif
+#if DARLING_EMU_GUEST_I386
+	DARLING_TARGET_SLICE_X86,
+#endif
+};
+
 static enum darling_target_slice sliceFromCpuType(uint32_t cputype)
 {
 	switch (cputype)
@@ -282,14 +297,47 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 			return sliceFromCpuType(bprefs[j]);
 	}
 
-	if (found_arm64)
-		return DARLING_TARGET_SLICE_ARM64;
-	if (found_x86_64)
-		return DARLING_TARGET_SLICE_X86_64;
-	if (found_x86)
-		return DARLING_TARGET_SLICE_X86;
+	for (size_t i = 0; i < sizeof(slice_order) / sizeof(slice_order[0]); i++)
+	{
+		if ((slice_order[i] == DARLING_TARGET_SLICE_ARM64 && found_arm64) ||
+			(slice_order[i] == DARLING_TARGET_SLICE_X86_64 && found_x86_64) ||
+			(slice_order[i] == DARLING_TARGET_SLICE_X86 && found_x86))
+			return slice_order[i];
+	}
 
 	return DARLING_TARGET_SLICE_NONE;
+}
+
+bool darling_target_slice_emulated(enum darling_target_slice slice)
+{
+	switch (slice)
+	{
+#if DARLING_EMU_GUEST_X86_64
+		case DARLING_TARGET_SLICE_X86_64:
+			return true;
+#endif
+#if DARLING_EMU_GUEST_I386
+		case DARLING_TARGET_SLICE_X86:
+			return true;
+#endif
+		default:
+			return false;
+	}
+}
+
+const char* darling_target_slice_name(enum darling_target_slice slice)
+{
+	switch (slice)
+	{
+		case DARLING_TARGET_SLICE_ARM64:
+			return "arm64";
+		case DARLING_TARGET_SLICE_X86_64:
+			return "x86_64";
+		case DARLING_TARGET_SLICE_X86:
+			return "i386";
+		default:
+			return "unknown";
+	}
 }
 
 void darling_read_mldr_bprefs(uint32_t bprefs[4])
@@ -315,8 +363,7 @@ void darling_read_mldr_bprefs(uint32_t bprefs[4])
 
 bool darling_muvm_needed(long page_size, enum darling_target_slice slice)
 {
-	return page_size > 4096
-		&& (slice == DARLING_TARGET_SLICE_X86_64 || slice == DARLING_TARGET_SLICE_X86);
+	return page_size > DARLING_EMU_BACKEND_PAGE_SIZE && darling_target_slice_emulated(slice);
 }
 
 bool darling_muvm_stdio_ok(int stdin_fd, int stdout_fd, int stderr_fd)

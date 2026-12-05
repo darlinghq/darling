@@ -18,7 +18,7 @@ extern "C" {
 // so is a range that crosses 4 GiB. Host mappings created after that check and unseen are not protected.
 // Mappings the loader makes must go through this allocator, or they count as the host's.
 //
-// A guest page is 4 KiB; the host maps in its own page size (FEXCore itself needs 4 KiB pages).
+// A guest page is 4 KiB; the host maps in its own page size (the backend needs 4 KiB pages, as FEX does).
 
 #define EMU_GUEST32_TOP          (1ULL << 32)
 #define EMU_GUEST32_WINDOW_LO    0x10000000ULL

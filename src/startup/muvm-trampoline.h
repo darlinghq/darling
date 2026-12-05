@@ -24,8 +24,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stddef.h>
 #include <stdint.h>
 
-// FEXCore assumes 4 KB guest pages, so x86_64 and i386 Mach-Os need muvm's 4 KB
-// guest on larger-page hosts; inside the guest page_size is 4 KB so nothing loops.
+// The emulator backend (mldr's emu/) may need smaller pages than the host has (FEX needs 4 KB pages), so a
+// Mach-O it runs needs muvm's 4 KB guest on such a host; inside the guest page_size is 4 KB so nothing loops.
 
 enum darling_target_slice
 {
@@ -35,9 +35,33 @@ enum darling_target_slice
 	DARLING_TARGET_SLICE_X86,
 };
 
-// Mirrors mldr's slice choice on aarch64: first matching bprefs entry, then
-// arm64, x86_64, x86 (32-bit arm is rejected by mldr on aarch64).
+// The page size the emulator backend's guests run with.
+#ifndef DARLING_EMU_BACKEND_PAGE_SIZE
+#define DARLING_EMU_BACKEND_PAGE_SIZE 4096
+#endif
+
+// The host's own slice (and one it also runs itself). The guest slices come from the build's
+// DARLING_EMU_GUEST_* definitions; a test may set all of these to model another host.
+#ifndef DARLING_TARGET_NATIVE_SLICE
+#if defined(__x86_64__)
+#define DARLING_TARGET_NATIVE_SLICE DARLING_TARGET_SLICE_X86_64
+#define DARLING_TARGET_HOST_FALLBACK_SLICE DARLING_TARGET_SLICE_X86
+#elif defined(__aarch64__)
+#define DARLING_TARGET_NATIVE_SLICE DARLING_TARGET_SLICE_ARM64
+#else
+#define DARLING_TARGET_NATIVE_SLICE DARLING_TARGET_SLICE_NONE
+#endif
+#endif
+
+// Mirrors mldr's slice choice on this host: first matching bprefs entry, then
+// the host's own slice, then the emulator backend's guest slices in mldr's order.
 enum darling_target_slice darling_target_slice_arch(const char* path, const uint32_t bprefs[4]);
+
+// Whether mldr runs the slice through the emulator backend on this host.
+bool darling_target_slice_emulated(enum darling_target_slice slice);
+
+// The architecture name of a slice, for messages ("x86_64", "i386").
+const char* darling_target_slice_name(enum darling_target_slice slice);
 
 // mldr reads its architecture preference from __mldr_bprefs; so must the
 // decision above, or a fat binary pinned to x86_64 would skip muvm and abort.

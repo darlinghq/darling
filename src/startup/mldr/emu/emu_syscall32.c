@@ -1245,7 +1245,7 @@ struct i386_user_desc {
 	uint32_t flags;
 };
 
-// The shim keeps the thread's TLS descriptors in GDT entries 12 to 14 (emu_bridge.h): the entry the guest asks
+// The backend keeps the thread's TLS descriptors in GDT entries 12 to 14 (emu_bridge.h): the entry the guest asks
 // for, or a free one when it passes -1, becomes the base of a segment the guest loads with the entry's selector.
 // An entry cannot be freed again (the kernel's base 0 with seg_not_present is not handled): it only gets another base.
 static long sys_set_thread_area(struct emu_i386_state* st, const uint32_t a[6])
@@ -1273,7 +1273,7 @@ static long sys_set_thread_area(struct emu_i386_state* st, const uint32_t a[6])
 	return 0;
 }
 
-// What the shim keeps of a TLS descriptor is its base: every one is a flat 4 GiB data segment (limit 0xfffff in pages,
+// What the backend keeps of a TLS descriptor is its base: every one is a flat 4 GiB data segment (limit 0xfffff in pages,
 // 32-bit, writable, usable), whatever limit the guest asked for. get_thread_area reports that, and the kernel's
 // all-zero descriptor (not present, read only) for an entry that was never set.
 #define I386_TLS_FLAGS_FLAT    0x51u // seg_32bit | limit_in_pages | useable

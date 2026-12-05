@@ -19,6 +19,11 @@ typedef int (*emu_backend_run_thread_fn)(
 	struct emu_x86_64_state* state,
 	emu_syscall_cb_t syscall_cb);
 
+// The file name of the emulator backend library (src/startup/CMakeLists.txt); FEX's is the default.
+#ifndef DARLING_EMU_BACKEND_LIB
+#define DARLING_EMU_BACKEND_LIB "libdarling-fexcore.so"
+#endif
+
 #define EMU_BACKEND_MAX_CANDIDATES 5
 #define EMU_BACKEND_PATH_MAX 4096
 
@@ -77,32 +82,33 @@ extern "C" size_t emu_backend_candidate_paths(char* buf, size_t buf_size, size_t
 			}
 
 			// mldr is installed both as <prefix>/libexec/darling/bin/mldr and as
-			// <prefix>/libexec/darling/usr/libexec/darling/mldr, so the shim sits one and
+			// <prefix>/libexec/darling/usr/libexec/darling/mldr, so the backend sits one and
 			// three levels up from those directories respectively.
 			char candidate[EMU_BACKEND_PATH_MAX];
-			int written = snprintf(candidate, sizeof(candidate), "%s/../lib/libdarling-fexcore.so", dir);
+			int written = snprintf(candidate, sizeof(candidate), "%s/../lib/" DARLING_EMU_BACKEND_LIB, dir);
 			if (written >= 0 && static_cast<size_t>(written) < sizeof(candidate)) {
 				add_candidate(candidate, buf, buf_size, &used, &count, max_paths, out);
 			}
 			written = snprintf(candidate, sizeof(candidate),
-				"%s/../../../lib/libdarling-fexcore.so", dir);
+				"%s/../../../lib/" DARLING_EMU_BACKEND_LIB, dir);
 			if (written >= 0 && static_cast<size_t>(written) < sizeof(candidate)) {
 				add_candidate(candidate, buf, buf_size, &used, &count, max_paths, out);
 			}
 		}
 	}
 
-	add_candidate(INSTALL_PREFIX "/libexec/darling/lib/libdarling-fexcore.so",
+	add_candidate(INSTALL_PREFIX "/libexec/darling/lib/" DARLING_EMU_BACKEND_LIB,
 		buf, buf_size, &used, &count, max_paths, out);
 	// Last resort: the dynamic loader's own search path, for a distribution that installs
-	// the shim outside Darling's prefix. The name is the shim's, not FEX's: a stock
-	// libFEXCore.so lacks darling_emu_run_thread and could never be used.
-	add_candidate("libdarling-fexcore.so", buf, buf_size, &used, &count, max_paths, out);
+	// the backend outside Darling's prefix. The name is the backend's own, not the emulator's:
+	// a stock emulator library (FEX's libFEXCore.so) lacks darling_emu_run_thread and could never be used.
+	add_candidate(DARLING_EMU_BACKEND_LIB, buf, buf_size, &used, &count, max_paths, out);
 	return count;
 }
 
 // Writes the fatal message printed when no candidate could be used. It has to say what
-// to install or set: the shim is not part of FEX and not part of a default Darling build.
+// to install or set: the backend is not part of the emulator it wraps and not part of a default
+// Darling build.
 extern "C" size_t emu_backend_not_found_message(char* buf, size_t buf_size, const char* override_path)
 {
 	if (!buf || buf_size == 0) {
@@ -111,20 +117,20 @@ extern "C" size_t emu_backend_not_found_message(char* buf, size_t buf_size, cons
 	int written;
 	if (override_path && override_path[0]) {
 		written = snprintf(buf, buf_size,
-			"[mldr/emu] fatal: DARLING_EMU_BACKEND=%s cannot be used; cannot execute an x86_64 Mach-O "
-			"binary on aarch64. Fix the path or unset DARLING_EMU_BACKEND to search the installed locations.\n",
+			"[mldr/emu] fatal: DARLING_EMU_BACKEND=%s cannot be used; cannot execute a Mach-O binary "
+			"of an emulated architecture. Fix the path or unset DARLING_EMU_BACKEND to search the installed locations.\n",
 			override_path);
 	} else {
 		written = snprintf(buf, buf_size,
-			"[mldr/emu] fatal: no usable libdarling-fexcore.so; cannot execute an x86_64 Mach-O "
-			"binary on aarch64. Lines above tagged \"found but unusable\" name a shim that exists "
-			"but could not be used (a missing dependency such as libfmt, or a shim that predates "
-			"the fork or signal hooks).\n"
-			"[mldr/emu] Install a Darling package that ships the FEXCore shim, build Darling with "
-			"-DWITH_FEXCORE=ON (see src/startup/mldr/CMakeLists.txt), or set DARLING_EMU_BACKEND to "
-			"the shim's path.\n"
-			"[mldr/emu] A stock FEX libFEXCore.so is not enough: mldr needs the "
-			"darling_emu_run_thread entry point that only the shim exports.\n");
+			"[mldr/emu] fatal: no usable " DARLING_EMU_BACKEND_LIB "; cannot execute a Mach-O binary "
+			"of an emulated architecture. Lines above tagged \"found but unusable\" name a backend that "
+			"exists but could not be used (a missing dependency such as libfmt, or a backend that "
+			"predates the fork or signal hooks).\n"
+			"[mldr/emu] Install a Darling package that ships the emulator backend, build Darling with "
+			"it (for FEX: -DWITH_FEXCORE=ON, see src/startup/mldr/CMakeLists.txt), or set "
+			"DARLING_EMU_BACKEND to the backend's path.\n"
+			"[mldr/emu] A stock emulator library (such as FEX's libFEXCore.so) is not enough: mldr needs "
+			"the darling_emu_run_thread entry point that only the backend exports.\n");
 	}
 	if (written < 0) {
 		buf[0] = '\0';
@@ -186,7 +192,7 @@ static void init_backend_runtime(void)
 			continue;
 		}
 		if (!emu_backend_abi_matches(reinterpret_cast<emu_abi_version_fn_t>(dlsym(handle, "darling_emu_abi_version")))) {
-			fprintf(stderr, "[mldr/emu] fatal: %s: shim and mldr are from different builds (mldr needs bridge ABI %u)\n",
+			fprintf(stderr, "[mldr/emu] fatal: %s: backend and mldr are from different builds (mldr needs bridge ABI %u)\n",
 				paths[i], EMU_BACKEND_ABI_VERSION);
 			abort();
 		}
@@ -255,11 +261,11 @@ int emu_run_thread32(struct emu_i386_state* state, emu_syscall32_cb_t syscall_cb
 	if (!ensure_backend_loaded()) {
 		return -1;
 	}
-	// Optional in the shim: one built before i386 support still serves x86_64 guests.
+	// Optional in the backend: one built before i386 support still serves x86_64 guests.
 	typedef int (*run_thread32_fn)(struct emu_i386_state*, emu_syscall32_cb_t);
 	run_thread32_fn run_fn = reinterpret_cast<run_thread32_fn>(dlsym(g_backend_handle, "darling_emu_run_thread32"));
 	if (!run_fn) {
-		fprintf(stderr, "[mldr/emu] the shim has no darling_emu_run_thread32: it cannot run an i386 guest\n");
+		fprintf(stderr, "[mldr/emu] the backend has no darling_emu_run_thread32: it cannot run an i386 guest\n");
 		return -1;
 	}
 	return run_fn(state, syscall_cb);
@@ -275,7 +281,7 @@ int emu_run_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs,
 	run_callback32_fn run_fn = reinterpret_cast<run_callback32_fn>(
 		dlsym(g_backend_handle, "darling_emu_run_callback32"));
 	if (!run_fn) {
-		fprintf(stderr, "[mldr/emu] the shim has no darling_emu_run_callback32: it cannot run an i386 callback\n");
+		fprintf(stderr, "[mldr/emu] the backend has no darling_emu_run_callback32: it cannot run an i386 callback\n");
 		return -1;
 	}
 	return run_fn(guest_fn, args, nargs, ret_eax, syscall_cb);
