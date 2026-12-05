@@ -30,9 +30,11 @@ static int failures;
 struct packets {
 	unsigned char *data;
 	AudioStreamPacketDescription *desc;
+	AudioStreamPacketDescription current;
 	UInt32 count;
 	UInt32 next;
 	int ended;
+	OSStatus emptyStatus;
 };
 
 static OSStatus feed(AudioConverterRef conv, UInt32 *numPackets, AudioBufferList *data,
@@ -44,15 +46,18 @@ static OSStatus feed(AudioConverterRef conv, UInt32 *numPackets, AudioBufferList
 		data->mBuffers[0].mDataByteSize = 0;
 		data->mBuffers[0].mData = NULL;
 		p->ended = 1;
-		return noErr;
+		return p->emptyStatus;
 	}
 	AudioStreamPacketDescription *d = &p->desc[p->next++];
 	data->mNumberBuffers = 1;
 	data->mBuffers[0].mNumberChannels = 1;
 	data->mBuffers[0].mDataByteSize = d->mDataByteSize;
 	data->mBuffers[0].mData = p->data + d->mStartOffset;
-	if (descs)
-		*descs = d;
+	if (descs) {
+		p->current = *d;
+		p->current.mStartOffset = 0; // mData already points to this packet.
+		*descs = &p->current;
+	}
 	*numPackets = 1;
 	return noErr;
 }
@@ -147,11 +152,32 @@ static AudioStreamBasicDescription pcm_float(double rate, UInt32 channels)
 	return pcm;
 }
 
+// Make only the first available packets accessible to this fill, then report temporary starvation.
+static UInt32 fill_until_starved(AudioConverterRef conv, struct packets *p, UInt32 available,
+	UInt32 channels, float *samples)
+{
+	struct packets input = *p;
+	input.count = available < p->count ? available : p->count;
+	input.emptyStatus = 'wait';
+	UInt32 frames = 16384;
+	AudioBufferList list = { 1, {{ channels, frames * channels * (UInt32)sizeof(float), samples }} };
+	OSStatus st = AudioConverterFillComplexBuffer(conv, feed, &input, &frames, &list, NULL);
+	p->next = input.next;
+	CHECK(st == input.emptyStatus, "expected callback status, got %d", (int)st);
+	CHECK(available ? frames > 0 && frames < 16384 : frames == 0, "%u packets available: %u frames", available, frames);
+	CHECK(list.mBuffers[0].mDataByteSize == frames * channels * sizeof(float), "inconsistent output byte and frame counts");
+	return list.mBuffers[0].mDataByteSize / (channels * sizeof(float));
+}
+
 // Decodes everything; returns the number of frames, filling *out (interleaved).
-static long decode_all(AudioConverterRef conv, struct packets *p, UInt32 channels, float **out)
+static long decode_all(AudioConverterRef conv, struct packets *p, UInt32 channels, float **out, bool testStarvation)
 {
 	long capacity = 44100 * 4, total = 0;
 	float *samples = malloc((size_t)capacity * channels * sizeof(float));
+	if (testStarvation) {
+		total = fill_until_starved(conv, p, 0, channels, samples);
+		total += fill_until_starved(conv, p, 8, channels, samples + total * channels);
+	}
 	for (int guard = 0; guard < 4000; guard++) {
 		if (total + 4096 > capacity) {
 			capacity *= 2;
@@ -259,7 +285,7 @@ static void decode_file(const char *dir, const char *file, UInt32 channelsOut, i
 		CHECK(st == noErr, "%s: setting the magic cookie (style %d) = %d", file, cookieStyle, (int)st);
 	}
 	float *samples = NULL;
-	long frames = decode_all(conv, &p, out.mChannelsPerFrame, &samples);
+	long frames = decode_all(conv, &p, out.mChannelsPerFrame, &samples, in.mFormatID == kAudioFormatMPEG4AAC && cookieStyle == 1);
 	check_tones(file, samples, frames, out.mChannelsPerFrame, out.mSampleRate);
 	(void)channelsOut;
 	free(samples);
@@ -319,7 +345,7 @@ int main(int argc, char **argv)
 		CHECK(st == noErr, "E-AC-3 converter = %d", (int)st);
 		if (st == noErr) {
 			float *samples = NULL;
-			long frames = decode_all(conv, &p, 2, &samples);
+			long frames = decode_all(conv, &p, 2, &samples, false);
 			check_tones("tones-eac3.eac3", samples, frames, 2, rate);
 			free(samples);
 			AudioConverterDispose(conv);
