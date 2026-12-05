@@ -161,18 +161,70 @@ __asm__(
 	"	svc #0\n"
 	"	ret\n"
 	".size emu_guest_exec_svc, .-emu_guest_exec_svc\n");
+#elif defined(__x86_64__)
+// The same entries on x86_64 hosts, which run 32-bit guests of another architecture (ppc) through this layer.
+// The syscall number is the seventh argument, on the stack; `syscall` takes the fourth argument in %r10.
+long emu_guest_svc(long a1, long a2, long a3, long a4, long a5, long a6, long nr);
+__asm__(
+	".text\n"
+	".p2align 4\n"
+	".globl emu_guest_svc\n"
+	".hidden emu_guest_svc\n"
+	".type emu_guest_svc, @function\n"
+	"emu_guest_svc:\n"
+	"	movq 8(%rsp), %rax\n"
+	"	movq %rcx, %r10\n"
+	".globl emu_guest_svc_insn\n"
+	".hidden emu_guest_svc_insn\n"
+	"emu_guest_svc_insn:\n"
+	"	syscall\n"
+	"	ret\n"
+	".size emu_guest_svc, .-emu_guest_svc\n");
+
+long emu_guest_exec_svc(long path, long argv, long envp, const uint64_t* mask);
+__asm__(
+	".text\n"
+	".p2align 4\n"
+	".globl emu_guest_exec_svc\n"
+	".hidden emu_guest_exec_svc\n"
+	".type emu_guest_exec_svc, @function\n"
+	"emu_guest_exec_svc:\n"
+	"	pushq %rdi\n"
+	"	pushq %rsi\n"
+	"	pushq %rdx\n"
+	"	movl $2, %edi\n" // SIG_SETMASK
+	"	movq %rcx, %rsi\n"
+	"	xorl %edx, %edx\n"
+	"	movl $8, %r10d\n"
+	"	movl $14, %eax\n" // rt_sigprocmask
+	"	syscall\n"
+	".globl emu_guest_exec_entry\n"
+	".hidden emu_guest_exec_entry\n"
+	"emu_guest_exec_entry:\n"
+	"	movq 16(%rsp), %rdi\n"
+	"	movq 8(%rsp), %rsi\n"
+	"	movq (%rsp), %rdx\n"
+	"	movl $59, %eax\n" // execve
+	".globl emu_guest_exec_insn\n"
+	".hidden emu_guest_exec_insn\n"
+	"emu_guest_exec_insn:\n"
+	"	syscall\n"
+	"	addq $24, %rsp\n"
+	"	ret\n"
+	".size emu_guest_exec_svc, .-emu_guest_exec_svc\n");
 #endif
 
 static long guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6)
 {
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
 	return emu_guest_svc(a1, a2, a3, a4, a5, a6, nr);
 #else
 	return raw_host_syscall(nr, a1, a2, a3, a4, a5, a6);
 #endif
 }
 
-static void convert_host_stat_to_x86_64(const struct arm64_kernel_stat* src, struct x86_64_linux_stat* dst)
+#if DARLING_EMU_GUEST_X86_64
+static void convert_host_stat_to_x86_64(const struct emu_host_kernel_stat* src, struct x86_64_linux_stat* dst)
 {
 	memset(dst, 0, sizeof(*dst));
 	dst->st_dev = src->st_dev;
@@ -192,7 +244,9 @@ static void convert_host_stat_to_x86_64(const struct arm64_kernel_stat* src, str
 	dst->st_ctime_sec = (uint64_t)src->st_ctime_sec;
 	dst->st_ctime_nsec = src->st_ctime_nsec;
 }
+#endif
 
+#if DARLING_EMU_GUEST_X86_64
 static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 {
 	switch (x86_nr) {
@@ -350,13 +404,16 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		default:  return -1;
 	}
 }
+#endif
 
-static long copy_host_stat_to_guest(const struct arm64_kernel_stat* host_st, uintptr_t guest_addr)
+#if DARLING_EMU_GUEST_X86_64
+static long copy_host_stat_to_guest(const struct emu_host_kernel_stat* host_st, uintptr_t guest_addr)
 {
 	struct x86_64_linux_stat guest_st;
 	convert_host_stat_to_x86_64(host_st, &guest_st);
 	return emu_copy_to_guest((void*)guest_addr, &guest_st, sizeof(guest_st));
 }
+#endif
 
 // Guest signals. The guest's rt_sigaction cannot go to the host kernel: a guest handler is x86_64 code the
 // kernel would run natively, and it would replace the host SIGSEGV/SIGBUS/... handlers the backend's generated code
@@ -370,7 +427,7 @@ static long copy_host_stat_to_guest(const struct arm64_kernel_stat* host_st, uin
 #define GUEST_SS_AUTODISARM (1U << 31)
 #define GUEST_MINSIGSTKSZ 2048
 
-// The kernel's struct sigaction on arm64.
+// The kernel's struct sigaction on arm64 and x86_64.
 struct host_ksigaction {
 	uint64_t handler;
 	uint64_t flags;
@@ -434,8 +491,31 @@ static bool signal_owned_by_jit(int sig)
 }
 
 // The guest may block signals 32 and 33, which glibc's wrappers refuse to touch, so the host calls are raw.
+#if defined(__x86_64__)
+// The x86_64 kernel returns from a handler through the restorer the handler was installed with.
+void emu_host_sigreturn(void);
+__asm__(
+	".text\n"
+	".p2align 4\n"
+	".hidden emu_host_sigreturn\n"
+	".type emu_host_sigreturn, @function\n"
+	"emu_host_sigreturn:\n"
+	"	movl $15, %eax\n" // rt_sigreturn
+	"	syscall\n"
+	".size emu_host_sigreturn, .-emu_host_sigreturn\n");
+#define HOST_SA_RESTORER 0x04000000UL
+#endif
+
 static long host_rt_sigaction(int sig, const struct host_ksigaction* act)
 {
+#if defined(__x86_64__)
+	struct host_ksigaction with_restorer = *act;
+	if (act->handler != (uint64_t)(uintptr_t)SIG_DFL && act->handler != (uint64_t)(uintptr_t)SIG_IGN) {
+		with_restorer.flags |= HOST_SA_RESTORER;
+		with_restorer.restorer = (uint64_t)(uintptr_t)emu_host_sigreturn;
+	}
+	act = &with_restorer;
+#endif
 	return raw_host_syscall(SYS_rt_sigaction, sig, (long)(uintptr_t)act, 0, sizeof(uint64_t), 0, 0);
 }
 
@@ -646,25 +726,32 @@ static void deliver_now(int sig, siginfo_t* info, void* ucontext)
 	reset_after_one_delivery(sig, &action);
 }
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
 extern const char emu_guest_svc_insn[];
 extern const char emu_guest_exec_entry[];
 extern const char emu_guest_exec_insn[];
+
+// the length of the syscall instruction: svc #0 or syscall
+#if defined(__aarch64__)
+#define HOST_SYSCALL_INSN_SIZE 4
+#else
+#define HOST_SYSCALL_INSN_SIZE 2
+#endif
 
 // Where a guest syscall interrupted at its kernel entry returns EINTR from, or null when `pc` is not there.
 static const char* guest_syscall_entry_return(const void* pc)
 {
 	if (pc == (const void*)emu_guest_svc || pc == (const void*)emu_guest_svc_insn)
-		return emu_guest_svc_insn + 4;
+		return emu_guest_svc_insn + HOST_SYSCALL_INSN_SIZE;
 	if ((const char*)pc >= emu_guest_exec_entry && (const char*)pc <= emu_guest_exec_insn)
-		return emu_guest_exec_insn + 4;
+		return emu_guest_exec_insn + HOST_SYSCALL_INSN_SIZE;
 	return NULL;
 }
 #endif
 
 bool emu_at_guest_syscall_entry(const void* pc)
 {
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__x86_64__)
 	return guest_syscall_entry_return(pc) != NULL;
 #else
 	(void)pc;
@@ -694,6 +781,14 @@ static void hold_for_syscall_return(int sig, siginfo_t* info, void* ucontext)
 	if (entry_return) {
 		uc->uc_mcontext.regs[0] = (uint64_t)-EINTR;
 		uc->uc_mcontext.pc = (uintptr_t)entry_return;
+		t_restart_syscall = true;
+	}
+#elif defined(__x86_64__)
+	ucontext_t* uc = ucontext;
+	const char* entry_return = guest_syscall_entry_return((const void*)(uintptr_t)uc->uc_mcontext.gregs[REG_RIP]);
+	if (entry_return) {
+		uc->uc_mcontext.gregs[REG_RAX] = (greg_t)-EINTR;
+		uc->uc_mcontext.gregs[REG_RIP] = (greg_t)(uintptr_t)entry_return;
 		t_restart_syscall = true;
 	}
 #endif
@@ -831,10 +926,12 @@ static bool take_pending_signal_into(const struct emu_signal_request** out_req)
 	return true;
 }
 
+#if DARLING_EMU_GUEST_X86_64
 static bool take_pending_signal(struct emu_x86_64_state* state)
 {
 	return take_pending_signal_into(&state->signal_request);
 }
+#endif
 
 static long install_host_handler(int sig, uint64_t guest_flags)
 {
@@ -902,6 +999,7 @@ long emu_guest_rt_sigaction_struct(int sig, const struct emu_guest_sigaction* ne
 	return ret;
 }
 
+#if DARLING_EMU_GUEST_X86_64
 static long guest_rt_sigaction(long sig, uintptr_t new_action, uintptr_t old_action, long sigsetsize)
 {
 	if (sig <= 0 || sig >= GUEST_NSIG || (new_action && (sig == SIGKILL || sig == SIGSTOP)))
@@ -920,6 +1018,7 @@ static long guest_rt_sigaction(long sig, uintptr_t new_action, uintptr_t old_act
 		ret = emu_copy_to_guest((void*)old_action, &previous, sizeof(previous));
 	return ret;
 }
+#endif
 
 // The guest's blocked set is kept here in full; the host blocks the same less the JIT's signals (a fault in
 // generated code with its signal blocked would kill the process instead of being handled).
@@ -960,12 +1059,14 @@ static long guest_rt_sigpending(uintptr_t set, long sigsetsize)
 	return emu_copy_to_guest((void*)set, &pending, sizeof(pending));
 }
 
+#if DARLING_EMU_GUEST_X86_64
 static long read_guest_sigset(uintptr_t set, long sigsetsize, uint64_t* mask)
 {
 	if (sigsetsize != sizeof(uint64_t))
 		return -EINVAL;
 	return emu_copy_from_guest(mask, (const void*)set, sizeof(*mask));
 }
+#endif
 
 // Makes the host syscall `nr`, which waits with a temporary blocked set: the guest's is `wait`, and the
 // host's version of it goes to `*host_mask`, where `args` point. A signal kept here that `wait` lets in ends
@@ -1052,6 +1153,7 @@ long emu_guest_sigaltstack_struct(const struct emu_guest_stack* new_ss, struct e
 	return 0;
 }
 
+#if DARLING_EMU_GUEST_X86_64
 static long guest_sigaltstack(uintptr_t new_stack, uintptr_t old_stack, uint64_t guest_sp)
 {
 	struct emu_guest_stack requested, old;
@@ -1065,6 +1167,7 @@ static long guest_sigaltstack(uintptr_t new_stack, uintptr_t old_stack, uint64_t
 		return emu_copy_to_guest((void*)old_stack, &old, sizeof(old));
 	return ret;
 }
+#endif
 
 // x86_64 and arm64 Linux number four of the open flags differently. The guest uses the x86_64 values.
 #define X86_O_DIRECT     0040000L
@@ -1077,6 +1180,7 @@ static long guest_sigaltstack(uintptr_t new_stack, uintptr_t old_stack, uint64_t
 #define ARM64_O_LARGEFILE 0400000L
 #define OPEN_FLAGS_DIFFERENT (X86_O_DIRECT | X86_O_LARGEFILE | X86_O_DIRECTORY | X86_O_NOFOLLOW)
 
+#if defined(__aarch64__)
 static long open_flags_x86_to_host(long flags)
 {
 	long out = flags & ~OPEN_FLAGS_DIFFERENT;
@@ -1104,6 +1208,18 @@ static long open_flags_host_to_x86(long flags)
 		out |= X86_O_NOFOLLOW;
 	return out;
 }
+#else
+// an x86_64 host has the x86 values
+static long open_flags_x86_to_host(long flags)
+{
+	return flags;
+}
+
+static long open_flags_host_to_x86(long flags)
+{
+	return flags;
+}
+#endif
 
 long emu_guest_host_syscall(long nr, long a1, long a2, long a3, long a4, long a5, long a6)
 {
@@ -1219,6 +1335,9 @@ bool emu_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_res
 	return !restart && !waited;
 }
 
+// The x86_64 guest's syscalls (an aarch64 host's FEX backend). The rest of this file, the guest signal layer, is
+// shared with the 32-bit guests.
+#if DARLING_EMU_GUEST_X86_64
 static long dispatch_syscall(struct emu_x86_64_state* state)
 {
 	uint64_t nr = state->rax;
@@ -1384,7 +1503,7 @@ static long dispatch_syscall(struct emu_x86_64_state* state)
 		}
 		case 4: // stat(path, statbuf)
 		case 6: { // lstat(path, statbuf)
-			struct arm64_kernel_stat host_st;
+			struct emu_host_kernel_stat host_st;
 			int flags = (nr == 6) ? AT_SYMLINK_NOFOLLOW : 0;
 			ret = raw_host_syscall(79, AT_FDCWD, a1, (long)(uintptr_t)&host_st, flags, 0, 0);
 			if (ret == 0)
@@ -1392,14 +1511,14 @@ static long dispatch_syscall(struct emu_x86_64_state* state)
 			break;
 		}
 		case 5: { // fstat(fd, statbuf)
-			struct arm64_kernel_stat host_st;
+			struct emu_host_kernel_stat host_st;
 			ret = raw_host_syscall(80, a1, (long)(uintptr_t)&host_st, 0, 0, 0, 0);
 			if (ret == 0)
 				ret = copy_host_stat_to_guest(&host_st, (uintptr_t)a2);
 			break;
 		}
 		case 262: { // newfstatat(dfd, path, statbuf, flag)
-			struct arm64_kernel_stat host_st;
+			struct emu_host_kernel_stat host_st;
 			ret = raw_host_syscall(79, a1, a2, (long)(uintptr_t)&host_st, a4, 0, 0);
 			if (ret == 0)
 				ret = copy_host_stat_to_guest(&host_st, (uintptr_t)a3);
@@ -1598,3 +1717,4 @@ long emu_linux_syscall_dispatch(struct emu_x86_64_state* state)
 		*state = entry;
 	}
 }
+#endif // DARLING_EMU_GUEST_X86_64

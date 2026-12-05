@@ -38,7 +38,7 @@ typedef long (*sys32_fn)(struct emu_i386_state* state, const uint32_t a[6]);
 struct sys32_entry {
 	const char* name;
 	sys32_fn fn;      // a call that converts structures or needs more than one host call
-	int16_t host_nr;  // else the aarch64 syscall that takes the same arguments (0 or -1: none; an unset entry is 0)
+	int16_t host_nr;  // else the host syscall that takes the same arguments (0 or -1: none; an unset entry is 0)
 	int8_t buf, len;  // arguments (0 to 5) that give a buffer's address and length, which must lie below 4 GiB; -1: none
 };
 
@@ -668,7 +668,7 @@ static long sys_llseek(struct emu_i386_state* st, const uint32_t a[6])
 	return copy_out(a[3], &position, sizeof(position));
 }
 
-static long stat_to_guest(long rc, const struct arm64_kernel_stat* host, uint32_t buf)
+static long stat_to_guest(long rc, const struct emu_host_kernel_stat* host, uint32_t buf)
 {
 	if (rc != 0)
 		return rc;
@@ -680,14 +680,14 @@ static long stat_to_guest(long rc, const struct arm64_kernel_stat* host, uint32_
 static long sys_stat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_newfstatat, AT_FDCWD, a[0], HPTR(&host), 0, 0, 0), &host, a[1]);
 }
 
 static long sys_lstat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_newfstatat, AT_FDCWD, a[0], HPTR(&host), AT_SYMLINK_NOFOLLOW, 0, 0),
 		&host, a[1]);
 }
@@ -695,14 +695,14 @@ static long sys_lstat64(struct emu_i386_state* st, const uint32_t a[6])
 static long sys_fstat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_fstat, (int32_t)a[0], HPTR(&host), 0, 0, 0, 0), &host, a[1]);
 }
 
 static long sys_fstatat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_newfstatat, (int32_t)a[0], a[1], HPTR(&host), (int32_t)a[3], 0, 0),
 		&host, a[2]);
 }
@@ -905,7 +905,8 @@ static long sys_utimes(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_host_syscall(SYS_utimensat, AT_FDCWD, a[0], a[1] ? HPTR(hts) : 0, 0, 0, 0);
 }
 
-_Static_assert(SYS_setxattr == 5 && SYS_fremovexattr == 16, "arm64 xattr syscall numbering");
+// the twelve xattr calls are numbered in the same order as the i386 ones, on aarch64 and x86_64 hosts
+_Static_assert(SYS_fremovexattr - SYS_setxattr == 11 && SYS_fgetxattr - SYS_setxattr == 5, "host xattr syscall numbering");
 
 static long sys_xattr(struct emu_i386_state* st, const uint32_t a[6])
 {
