@@ -25,7 +25,7 @@ defs=(-D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"' -DDARLING_EMU=1 -DDAR
 objs=()
 for src in "$root/tests/mldr/emu_i386_run.c" "$emu/emu_syscall.c" "$emu/emu_elfcalls.c" "$emu/emu_syscall32.c" \
 	"$emu/emu_abi32.c" "$emu/emu_guest_alloc32.c" "$emu/emu_aapcs64_invoke.S" "$emu/emu_dlsym32.c" "$emu/emu_dlsym32_sigs.c" \
-	"$emu/emu_dlsym32_gl_sigs.c" "$emu/emu_elfcalls32.c" "$emu/emu_hostobj32.c"; do
+	"$emu/emu_dlsym32_gl_sigs.c" "$emu/emu_x11_thunks.c" "$emu/emu_elfcalls32.c" "$emu/emu_hostobj32.c"; do
 	obj=$out/obj/$(basename "$src").o
 	"$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$src" -o "$obj"
 	objs+=("$obj")

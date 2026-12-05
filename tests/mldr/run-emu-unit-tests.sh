@@ -95,6 +95,12 @@ run_test mldr_emu_hostobj32_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/emu_hostobj32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_guest_alloc32.c"
 covered_ctest+=(mldr_emu_hostobj32)
 
+# the thunk flavour of a dlsym32 slot and the Display-free X11 stubs; stands in for the guest copy hooks, needs no libX11
+run_test mldr_emu_x11_thunks_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_x11_thunks.c" "$emu_dir/emu_x11_thunks.c" \
+	"$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" "$emu_dir/emu_aapcs64_invoke.S" \
+	"$emu_dir/emu_guest_alloc32.c" -ldl
+covered_ctest+=(mldr_emu_x11_thunks)
+
 run_test mldr_thread_stack_test "$cc" "${mldr_cflags[@]}" "-I$root/src/startup/mldr/elfcalls" \
 	"$root/tests/mldr/thread_stack.c" "$root/src/startup/mldr/elfcalls/thread_stack.c" "$emu_dir/emu_guest_alloc32.c"
 
@@ -156,7 +162,7 @@ syscall32_objs=()
 syscall32_ok=$emu_backend_paths_ok
 for src in "$root/tests/mldr/emu_syscall32.c" "$emu_dir/emu_syscall32.c" "$emu_dir/emu_abi32.c" \
 	"$emu_dir/emu_aapcs64_invoke.S" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
-	"$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"; do
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"; do
 	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }
 	syscall32_objs+=("$obj")

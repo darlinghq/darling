@@ -596,17 +596,15 @@ static uint32_t dl32_sym(uint32_t h32, uint32_t sym_addr, bool args_ok, bool fat
 		(void)g_host.dlerror();
 	void* resolved = g_host.dlsym(host_h, sym);
 	char wrap_err[256] = "";
-	uint32_t guest_sym = 0;
-	if (!resolved) {
+	const uint32_t guest_sym = emu_dlsym32_wrap(resolved, sym, wrap_err, sizeof(wrap_err));
+	if (!resolved && !guest_sym) {
 		const char* err = g_host.dlerror ? g_host.dlerror() : NULL;
 		set_dlerror(err ? err : "symbol not found");
-	} else {
-		guest_sym = emu_dlsym32_wrap(resolved, sym, wrap_err, sizeof(wrap_err));
 	}
 	if (pinned_idx < DL32_MAX_HANDLES)
 		dl32_unpin_slot(pinned_idx);
 	if (!guest_sym) {
-		if (resolved)
+		if (resolved || wrap_err[0])
 			set_dlerror(wrap_err[0] ? wrap_err : "cannot wrap host symbol for i386 guest");
 		goto out;
 	}

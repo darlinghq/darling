@@ -4,6 +4,7 @@
 
 #include "emu_dlsym32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_x11_thunks.h"
 #include <dlfcn.h>
 #include <elf.h>
 #include <errno.h>
@@ -21,6 +22,7 @@ struct dlsym32_slot {
 	void* target;
 	char* name;
 	const char* sig;
+	emu_dlsym32_thunk_fn thunk;
 };
 struct intern_slot { uint64_t hash; uint32_t len, guest_addr; char* host_str; };
 
@@ -86,12 +88,16 @@ static bool ensure_stub_pool_locked(void)
 	return true;
 }
 
-static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, char* err_out, size_t err_cap);
+static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, emu_dlsym32_thunk_fn thunk,
+	char* err_out, size_t err_cap);
 
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap)
 {
 	if (err_out && err_cap)
 		err_out[0] = '\0';
+	const emu_dlsym32_thunk_fn thunk = emu_x11_thunk_lookup(sym_name);
+	if (thunk)
+		return wrap_func_with_sig(NULL, sym_name, NULL, thunk, err_out, err_cap);
 	if (!sym_addr)
 		return 0;
 
@@ -118,12 +124,13 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 			snprintf(err_out, err_cap, "host function %s has no i386 ABI signature", label);
 		return 0;
 	}
-	return wrap_func_with_sig(sym_addr, sym_name, sig, err_out, err_cap);
+	return wrap_func_with_sig(sym_addr, sym_name, sig, NULL, err_out, err_cap);
 }
 
-static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, char* err_out, size_t err_cap)
+static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, emu_dlsym32_thunk_fn thunk,
+	char* err_out, size_t err_cap)
 {
-	if (!sym_addr || !sig)
+	if (!thunk && (!sym_addr || !sig))
 		return 0;
 	const char* label = sym_name ? sym_name : "";
 	pthread_mutex_lock(&g_dlsym32_mutex);
@@ -134,8 +141,8 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 		return 0;
 	}
 	for (uint32_t i = 0; i < g_dlsym32_count; i++) {
-		if (g_dlsym32_slots[i].target == sym_addr && strcmp(g_dlsym32_slots[i].name, label) == 0 &&
-		    strcmp(g_dlsym32_slots[i].sig, sig) == 0) {
+		if (g_dlsym32_slots[i].target == sym_addr && g_dlsym32_slots[i].thunk == thunk &&
+		    strcmp(g_dlsym32_slots[i].name, label) == 0 && (thunk || strcmp(g_dlsym32_slots[i].sig, sig) == 0)) {
 			const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)i * DLSYM32_STUB_SIZE);
 			pthread_mutex_unlock(&g_dlsym32_mutex);
 			return stub;
@@ -159,6 +166,7 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 	g_dlsym32_slots[slot].target = sym_addr;
 	g_dlsym32_slots[slot].name = dup;
 	g_dlsym32_slots[slot].sig = sig;
+	g_dlsym32_slots[slot].thunk = thunk;
 	const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)slot * DLSYM32_STUB_SIZE);
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 	return stub;
@@ -166,7 +174,7 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 
 static uint32_t wrap_proc_cb(void* host_sym, const char* sym_name, const char* sig)
 {
-	return wrap_func_with_sig(host_sym, sym_name, sig, NULL, 0);
+	return wrap_func_with_sig(host_sym, sym_name, sig, NULL, NULL, 0);
 }
 
 bool emu_dlsym32_sig_valid(const char* sig)
@@ -357,7 +365,14 @@ long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state)
 	const struct dlsym32_slot entry = g_dlsym32_slots[slot];
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 
-	const int rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
+	int rc;
+	if (entry.thunk) {
+		state->ret_flags = 0;
+		state->fpu_ret_bits = 0;
+		rc = entry.thunk(state);
+	} else {
+		rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
+	}
 	if (rc == -EOVERFLOW || rc == -ENOMEM) {
 		if (rc == -ENOMEM)
 			dprintf(2, "[mldr/emu32] dlsym32 %s: out of <4 GiB string memory\n", entry.name ? entry.name : "?");

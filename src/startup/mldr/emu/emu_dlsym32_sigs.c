@@ -3,7 +3,7 @@
 #include <string.h>
 
 static const struct emu_dlsym32_sig g_base_sigs[] = {
-	{ "abs", "i:i" }, { "acos", "d:d" }, { "acosf", "f:f" }, { "acosh", "d:d" }, { "acoshf", "f:f" }, { "asin", "d:d" }, { "asinf", "f:f" },
+	{ "XInitThreads", "i:" }, { "abs", "i:i" }, { "acos", "d:d" }, { "acosf", "f:f" }, { "acosh", "d:d" }, { "acoshf", "f:f" }, { "asin", "d:d" }, { "asinf", "f:f" },
 	{ "asinh", "d:d" }, { "asinhf", "f:f" }, { "atan", "d:d" }, { "atan2", "d:dd" }, { "atan2f", "f:ff" }, { "atanf", "f:f" }, { "atanh", "d:d" },
 	{ "atanhf", "f:f" }, { "atof", "d:p" }, { "atoi", "i:p" }, { "atoll", "q:p" }, { "bcmp", "i:ppU" }, { "bzero", "v:pU" }, { "cbrt", "d:d" },
 	{ "cbrtf", "f:f" }, { "ceil", "d:d" }, { "ceilf", "f:f" }, { "copysign", "d:dd" }, { "copysignf", "f:ff" }, { "cos", "d:d" }, { "cosf", "f:f" },
