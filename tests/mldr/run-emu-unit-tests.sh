@@ -44,6 +44,7 @@ mldr_cflags=("${cflags[@]}" -pthread "-I$root/src/startup/mldr" "-I$root/src/sta
 emu_dir=$root/src/startup/mldr/emu
 failed=()
 passed=0
+skipped=0
 covered_ctest=()
 
 # run_test NAME BUILD_COMMAND...: builds, then runs "$out/NAME" from a scratch directory
@@ -100,6 +101,18 @@ run_test mldr_emu_x11_thunks_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/em
 	"$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" "$emu_dir/emu_aapcs64_invoke.S" \
 	"$emu_dir/emu_guest_alloc32.c" -ldl
 covered_ctest+=(mldr_emu_x11_thunks)
+
+# the i386 and host field layouts of Display, Screen and XVisualInfo: the converters, then the clang probe of the real X11 headers
+run_test mldr_emu_x11_layout_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_x11_layout.c" "$emu_dir/emu_x11_layout.c"
+covered_ctest+=(mldr_emu_x11_layout)
+echo "== mldr_emu_x11_layout_probe"
+"$root/tests/mldr/emu-x11-layout-probe.sh" > "$out/mldr_emu_x11_layout_probe.log" 2>&1
+case $? in
+0) passed=$((passed + 1)) ;;
+77) cat "$out/mldr_emu_x11_layout_probe.log"; skipped=$((skipped + 1)) ;;
+*) cat "$out/mldr_emu_x11_layout_probe.log"; echo "FAIL mldr_emu_x11_layout_probe"; failed+=(mldr_emu_x11_layout_probe) ;;
+esac
+covered_ctest+=(mldr_emu_x11_layout_probe)
 
 run_test mldr_thread_stack_test "$cc" "${mldr_cflags[@]}" "-I$root/src/startup/mldr/elfcalls" \
 	"$root/tests/mldr/thread_stack.c" "$root/src/startup/mldr/elfcalls/thread_stack.c" "$emu_dir/emu_guest_alloc32.c"
@@ -276,4 +289,5 @@ if [ ${#failed[@]} -gt 0 ]; then
 	printf '  %s\n' "${failed[@]}"
 	exit 1
 fi
-echo "all $passed tests passed"
+echo "all $passed tests passed, $skipped skipped"
+[ "$skipped" = 0 ] || echo "WARNING: $skipped test(s) skipped, see the SKIP lines above"
