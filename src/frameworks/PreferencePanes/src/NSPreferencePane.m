@@ -32,10 +32,9 @@ NSString * const NSPrefPaneHelpMenuAnchorKey = @"anchor";
 // The nib name used when the bundle's Info.plist has no NSMainNibFile.
 static NSString * const kDefaultMainNibName = @"Main";
 
+// Retains first, so that storing the value the outlet already holds is safe.
 static void RetainOutlet(id *outlet, id value)
 {
-	if (value == *outlet)
-		return;
 	[value retain];
 	[*outlet release];
 	*outlet = value;
@@ -72,12 +71,14 @@ static void RetainOutlet(id *outlet, id value)
 // QUIRK: after a nib connects the outlets _window, _initialKeyView, _firstKeyView and
 // _lastKeyView of a pane, the pane owns one reference to each (a plain owner with the
 // same instance variables owns none).
-// Evidence: black-box observation (tier 2) of a probe run by a human on macOS 26.1:
-// with the system pane as the nib owner the window has retain count 3 and the first
-// key view 2, with a plain owner of the same layout 2 and 1; the window survives the
-// release of the top-level objects and is freed by the release of the pane. How macOS
-// takes the reference is not known; the set_<label>: names are only the hook of
-// Darling's own connector (GUESS).
+// Evidence: black-box observation (tier 2) of a probe run by a human on macOS 26.1.
+// Measured: with the system pane as the nib owner the window has retain count 3 and
+// the first key view 2, with a plain owner of the same layout 2 and 1; the window
+// survives the release of the top-level objects and is freed by the release of the
+// pane. Inferred, not measured: the same for _initialKeyView and _lastKeyView (same
+// connector, same outlet kind; a plain owner whose dealloc releases them crashes).
+// How macOS takes the reference is not known; the set_<label>: names are only the
+// hook of Darling's own connector (GUESS).
 // Test: test_quirk_nib_outlets_are_retained_by_the_pane (tests/src/preferencepanes.m)
 - (void)set_window:(NSWindow *)window
 {
