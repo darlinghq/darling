@@ -239,6 +239,13 @@ if (DARLING_EMU_GUESTS)
 	target_link_libraries(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_DL_LIBS})
 	add_test(NAME mldr_emu_x11_thunks COMMAND mldr_emu_x11_thunks_test)
 
+	add_executable(mldr_emu_x11_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_layout.c emu/emu_x11_layout.c)
+	target_include_directories(mldr_emu_x11_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_emu_x11_layout COMMAND mldr_emu_x11_layout_test)
+
+	add_test(NAME mldr_emu_x11_layout_probe COMMAND ${CMAKE_SOURCE_DIR}/tests/mldr/emu-x11-layout-probe.sh)
+	set_tests_properties(mldr_emu_x11_layout_probe PROPERTIES SKIP_RETURN_CODE 77)
+
 	add_executable(mldr_emu_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_abi32.c emu/emu_abi32.c)
 	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	add_test(NAME mldr_emu_abi32 COMMAND mldr_emu_abi32_test)

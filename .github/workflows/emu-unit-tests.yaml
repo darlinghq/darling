@@ -28,6 +28,11 @@ on:
     - 'tests/mldr/emu_backend_paths.c'
     - 'tests/mldr/emu_syscall32.c'
     - 'tests/mldr/emu_abi32.c'
+    - 'tests/mldr/emu_hostobj32.c'
+    - 'tests/mldr/emu_x11_thunks.c'
+    - 'tests/mldr/emu_x11_layout.c'
+    - 'tests/mldr/emu_x11_layout_probe.c'
+    - 'tests/mldr/emu-x11-layout-probe.sh'
     - 'tests/mldr/guest_alloc32.c'
     - 'tests/mldr/i386_loader.c'
     - 'tests/mldr/i386_loader_stubs.h'
@@ -63,6 +68,11 @@ on:
     - 'tests/mldr/emu_backend_paths.c'
     - 'tests/mldr/emu_syscall32.c'
     - 'tests/mldr/emu_abi32.c'
+    - 'tests/mldr/emu_hostobj32.c'
+    - 'tests/mldr/emu_x11_thunks.c'
+    - 'tests/mldr/emu_x11_layout.c'
+    - 'tests/mldr/emu_x11_layout_probe.c'
+    - 'tests/mldr/emu-x11-layout-probe.sh'
     - 'tests/mldr/guest_alloc32.c'
     - 'tests/mldr/i386_loader.c'
     - 'tests/mldr/i386_loader_stubs.h'
@@ -94,8 +104,8 @@ jobs:
       with:
         submodules: false
 
-    - name: Install clang
-      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang
+    - name: Install clang and the X11 headers
+      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libx11-dev
 
     - name: Build and run the tests
       run: tests/mldr/run-emu-unit-tests.sh
