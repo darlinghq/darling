@@ -36,7 +36,7 @@ typedef char * logmsg_t;
 typedef pid_t * pid_array_t;
 typedef mach_port_t vproc_mig_t;
 
-#if defined(job_MSG_COUNT) || defined (xpc_domain_MSG_COUNT)
+#if (defined(job_MSG_COUNT) || defined (xpc_domain_MSG_COUNT)) && !defined(DARLING_NO_LIBDISPATCH)
 /* HACK */
 #include "core.h"
 #endif

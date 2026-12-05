@@ -68,6 +68,9 @@
 /* The ppc slice has no os_log (libtrace); code that can log through it falls back to its plain paths */
 #define DARLING_NO_OS_LOG 1
 
+/* The ppc slice has no os_variant (libdarwin): the system is always an ordinary one */
+#define DARLING_NO_OS_VARIANT 1
+
 /* clang builtin without a GCC counterpart: a trap instruction stops the program the same way */
 #define __builtin_debugtrap() __builtin_trap()
 
