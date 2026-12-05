@@ -23,11 +23,8 @@ add_framework(CoreVideo
 
     SOURCES
 	    src/constants.c
-	    src/CVPixelBuffer.c
-	    src/CVMetalTexture.m
-	    src/CVOpenGLTextureCache.c
-	    src/CVOpenGLESTextureCache.c
-	    src/CVHostTime.c
+	    src/stubs.c
+	    src/XcodeLazySymbols.m
         src/CVDisplayLink.mm
 
     DEPENDENCIES

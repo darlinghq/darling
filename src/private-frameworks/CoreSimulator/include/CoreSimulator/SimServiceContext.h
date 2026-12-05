@@ -23,15 +23,7 @@
 
 @interface SimServiceContext : NSObject
 
-+ (instancetype)sharedServiceContextForDeveloperDir:(NSString *)developerDir error:(NSError **)error;
-
-- (NSArray *)supportedDeviceTypes;
-- (NSArray *)supportedRuntimes;
-- (NSDictionary *)supportedDeviceTypesByIdentifier;
-- (NSDictionary *)supportedRuntimesByIdentifier;
-- (NSArray *)allDeviceSets;
-- (NSArray *)allDeviceSetsWithError:(NSError **)error;
-- (SimDeviceSet *)defaultDeviceSetWithError:(NSError **)error;
-- (SimDeviceSet *)deviceSetWithPath:(NSString *)setPath error:(NSError **)error;
++ (instancetype)sharedServiceContextForDeveloperDir: (NSString*)developerDir error: (NSError**)error;
++ (instancetype)serviceContextForDeveloperDir: (NSString*)developerDir error: (NSError**)error;
 
 @end

@@ -18,130 +18,138 @@
 */
 
 #import <CoreImage/CIImage.h>
-#import <darling-stub-forwarding.h>
+#import <CoreImage/CIFilter.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
 
-// Test: tests/src/coreimage_sdk_constants.m
-NSString *const kCIImageColorSpace = @"kCIImageColorSpace";
+// The pixel work shared with CIFilter: images are kept as rendered bitmaps.
 
 @implementation CIImage
 
-+ (CIImage *) emptyImage {
-    return [[[self alloc] initWithCGImage: NULL] autorelease];
++ (CIImage *)emptyImage {
+    return [[[self alloc] init] autorelease];
 }
 
-- (instancetype) initWithCGImage: (CGImageRef) cgImage {
-    if ((self = [super init])) {
-        _cgImage = CGImageRetain(cgImage);
-    }
++ (CIImage *)imageWithCGImage:(CGImageRef)image {
+    return [[[self alloc] initWithCGImage: image] autorelease];
+}
+
++ (CIImage *)imageWithCGImage:(CGImageRef)image options:(NSDictionary *)options {
+    return [self imageWithCGImage: image];
+}
+
+- (instancetype)initWithCGImage:(CGImageRef)image {
+    self = [super init];
+    if (self != nil && image != NULL)
+        _cgImage = CGImageRetain(image);
     return self;
 }
 
-+ (CIImage *) imageWithCGImage: (CGImageRef) cgImage {
-    return [[[self alloc] initWithCGImage: cgImage] autorelease];
+- (instancetype)initWithCGImage:(CGImageRef)image options:(NSDictionary *)options {
+    return [self initWithCGImage: image];
 }
 
-+ (CIImage *) imageWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer {
-    return [[[self alloc] initWithCVPixelBuffer: pixelBuffer] autorelease];
-}
-
-/* The pixels are copied, so the buffer can be reused at once. The image is in the generic RGB space: the
-   pixel buffer's own colour attachments are not read. */
-- (instancetype) initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer {
-    if (pixelBuffer == NULL || CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA) {
-        [self release];
-        return nil;
-    }
-    CGImageRef image = NULL;
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
-    CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(pixelBuffer), CVPixelBufferGetWidth(pixelBuffer),
-        CVPixelBufferGetHeight(pixelBuffer), 8, CVPixelBufferGetBytesPerRow(pixelBuffer), space,
-        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    if (context != NULL) {
-        image = CGBitmapContextCreateImage(context);
-        CGContextRelease(context);
-    }
-    CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
-    CGColorSpaceRelease(space);
-    if (image == NULL) {
-        [self release];
-        return nil;
-    }
-    self = [self initWithCGImage: image];
-    CGImageRelease(image);
-    return self;
-}
-
-- (CGImageRef) CGImage {
-    return _cgImage;
-}
-
-/* The matrices that bring an upright picture of the orientation's pixel layout to display orientation, for
-   an image of width w and height h with the origin at the bottom left (the usual table for CIImage). They are
-   not compared with a Mac yet. */
-- (CIImage *) imageByApplyingCGOrientation: (int) orientation {
-    if (_cgImage == NULL || orientation < 1 || orientation > 8) {
-        return self;
-    }
-    CGFloat w = CGImageGetWidth(_cgImage), h = CGImageGetHeight(_cgImage);
-    CGAffineTransform t[9] = {
-        CGAffineTransformIdentity, CGAffineTransformIdentity,
-        CGAffineTransformMake(-1, 0, 0, 1, w, 0), CGAffineTransformMake(-1, 0, 0, -1, w, h),
-        CGAffineTransformMake(1, 0, 0, -1, 0, h), CGAffineTransformMake(0, 1, 1, 0, 0, 0),
-        CGAffineTransformMake(0, -1, 1, 0, 0, w), CGAffineTransformMake(0, -1, -1, 0, h, w),
-        CGAffineTransformMake(0, 1, -1, 0, h, 0),
-    };
-    BOOL swaps = orientation >= 5;
-    size_t width = swaps ? (size_t)h : (size_t)w, height = swaps ? (size_t)w : (size_t)h;
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 0, space, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    CGColorSpaceRelease(space);
-    if (context == NULL) {
-        return nil;
-    }
-    CGContextConcatCTM(context, t[orientation]);
-    CGContextDrawImage(context, CGRectMake(0, 0, w, h), _cgImage);
-    CGImageRef image = CGBitmapContextCreateImage(context);
-    CGContextRelease(context);
-    CIImage *result = [CIImage imageWithCGImage: image];
-    CGImageRelease(image);
-    return result;
-}
-
-- (CIImage *) imageByApplyingOrientation: (int) orientation {
-    return [self imageByApplyingCGOrientation: orientation];
-}
-
-- (void) dealloc {
-    CGImageRelease(_cgImage);
+- (void)dealloc {
+    if (_cgImage != NULL)
+        CGImageRelease(_cgImage);
     [super dealloc];
 }
 
-/* An image with no CGImage behind it has the null extent, which is what macOS reports for
-   +[CIImage emptyImage]. Evidence: black-box observation on macOS 27 (the rectangle is
-   CGRectNull, origin at infinity with zero size). Test: tests/src/coreimage_values.m. */
-- (CGRect) extent {
-    if (_cgImage == NULL) {
-        return CGRectNull;
-    }
+- (id)copyWithZone:(NSZone *)zone {
+    return [self retain];
+}
 
+- (CGRect)extent {
+    if (_cgImage == NULL)
+        return CGRectZero;
     return CGRectMake(0, 0, CGImageGetWidth(_cgImage), CGImageGetHeight(_cgImage));
 }
 
+- (CGImageRef)CGImage {
+    return _cgImage;
+}
+
+- (CIImage *)imageByApplyingFilter:(NSString *)filterName withInputParameters:(NSDictionary *)params {
+    CIFilter *filter = [CIFilter filterWithName: filterName withInputParameters: params];
+    [filter setValue: self forKey: kCIInputImageKey];
+    return [filter outputImage];
+}
+
+- (CIImage *)imageByCroppingToRect:(CGRect)rect {
+    if (_cgImage == NULL)
+        return self;
+    CGRect bounds = CGRectIntersection(CGRectIntegral(rect), [self extent]);
+    if (CGRectIsEmpty(bounds))
+        return [CIImage emptyImage];
+    // CGImage rows run top down; the extent's origin is the bottom left.
+    CGRect imageRect = CGRectMake(bounds.origin.x, CGImageGetHeight(_cgImage) - CGRectGetMaxY(bounds),
+                                  bounds.size.width, bounds.size.height);
+    CGImageRef cropped = CGImageCreateWithImageInRect(_cgImage, imageRect);
+    CIImage *result = [CIImage imageWithCGImage: cropped];
+    CGImageRelease(cropped);
+    return result;
+}
+
+static CGContextRef CIImageCurrentContext(BOOL *flipped) {
+    id graphicsContext = [NSClassFromString(@"NSGraphicsContext") performSelector: @selector(currentContext)];
+    *flipped = graphicsContext != nil && ((BOOL (*)(id, SEL))objc_msgSend)(graphicsContext, @selector(isFlipped));
+    return graphicsContext != nil ? (CGContextRef)[graphicsContext performSelector: @selector(graphicsPort)] : NULL;
+}
+
+- (void)drawInRect:(NSRect)dstRect fromRect:(NSRect)srcRect operation:(NSUInteger)op fraction:(CGFloat)delta {
+    BOOL flipped = NO;
+    CGContextRef context = CIImageCurrentContext(&flipped);
+    if (context == NULL || _cgImage == NULL)
+        return;
+
+    CIImage *source = self;
+    if (srcRect.size.width > 0 && srcRect.size.height > 0)
+        source = [self imageByCroppingToRect: NSRectToCGRect(srcRect)];
+    CGImageRef image = [source CGImage];
+    if (image == NULL)
+        return;
+
+    CGContextSaveGState(context);
+    CGContextSetAlpha(context, delta);
+    // NSCompositeClear, NSCompositeCopy; everything else draws over.
+    if (op == 0)
+        CGContextSetBlendMode(context, kCGBlendModeClear);
+    else if (op == 1)
+        CGContextSetBlendMode(context, kCGBlendModeCopy);
+    if (flipped) {
+        CGContextTranslateCTM(context, 0, NSMaxY(dstRect) + NSMinY(dstRect));
+        CGContextScaleCTM(context, 1, -1);
+    }
+    CGContextDrawImage(context, NSRectToCGRect(dstRect), image);
+    CGContextRestoreGState(context);
+}
+
+- (void)drawAtPoint:(NSPoint)point fromRect:(NSRect)srcRect operation:(NSUInteger)op fraction:(CGFloat)delta {
+    NSSize size = (srcRect.size.width > 0 && srcRect.size.height > 0)
+            ? srcRect.size : NSSizeFromCGSize([self extent].size);
+    [self drawInRect: NSMakeRect(point.x, point.y, size.width, size.height)
+            fromRect: srcRect operation: op fraction: delta];
+}
+
+// Unimplemented messages answer nil/0 instead of a garbage return value.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    NSMethodSignature *signature = [super methodSignatureForSelector: aSelector];
+    if (signature != nil)
+        return signature;
+    char types[64] = "@@:";
+    size_t length = 3;
+    for (const char *p = sel_getName(aSelector); *p && length < sizeof(types) - 1; p++)
+        if (*p == ':')
+            types[length++] = '@';
+    types[length] = '\0';
+    return [NSMethodSignature signatureWithObjCTypes: types];
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    id result = nil;
+    if ([[anInvocation methodSignature] methodReturnLength] <= sizeof(result))
+        [anInvocation setReturnValue: &result];
 }
 
 @end

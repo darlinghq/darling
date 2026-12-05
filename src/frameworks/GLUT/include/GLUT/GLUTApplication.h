@@ -21,4 +21,6 @@
 
 @interface GLUTApplication : NSObject
 
+- (NSUInteger)glyphIndexForCharacterAtIndex:(NSUInteger)charIndex;
+
 @end

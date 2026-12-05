@@ -35,19 +35,12 @@
 
 + (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (instancetype)sharedServiceContextForDeveloperDir:(NSString *)developerDir error:(NSError **)error
-{
-    (void)developerDir;
-    if (error != NULL) {
-        *error = nil;
+    if (error != nil) {
+        *error = [NSError errorWithDomain: @"CoreSimulatorErrorDomain"
+                                     code: 1
+                                 userInfo: @{
+            NSLocalizedDescriptionKey: @"The iOS Simulator isn't available on Darling."
+        }];
     }
     static SimServiceContext *shared = nil;
     static dispatch_once_t once;
@@ -107,6 +100,11 @@
 {
     (void)setPath;
     return [self defaultDeviceSetWithError:error];
+}
+
++ (instancetype)serviceContextForDeveloperDir: (NSString*)developerDir error: (NSError**)error
+{
+    return [self sharedServiceContextForDeveloperDir: developerDir error: error];
 }
 
 @end

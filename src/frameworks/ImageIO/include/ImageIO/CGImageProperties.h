@@ -31,6 +31,9 @@ typedef CF_ENUM(uint32_t, CGImagePropertyOrientation) {
 };
 
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFDictionary;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFCompression;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGADictionary;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGACompression;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifDictionary;
 
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFXResolution;
@@ -38,11 +41,6 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFYResolution;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFOrientation;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFResolutionUnit;
 
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHasAlpha;
-
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGAuthor;
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGDescription;
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGDictionary;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGXPixelsPerMeter;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGYPixelsPerMeter;
 
@@ -52,6 +50,13 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFXDensity;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFYDensity;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFDensityUnit;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyJFIFIsProgressive;
+
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHasAlpha;
+
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGAuthor;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGDescription;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGDictionary;
+
 
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFDelayTime;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFDictionary;
@@ -112,8 +117,5 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFDateTime;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifExposureTime;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifISOSpeedRatings;
 
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGADictionary;
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGACompression;
-IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFCompression;
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */

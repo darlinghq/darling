@@ -20,8 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
-#include "LSHostOpen.h"
-#include <errno.h>
+#include <CoreFoundation/CFPreferences.h>
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>
@@ -366,115 +365,78 @@ static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle
 // candidate for a folder, and one claiming public.folder none for a volume (tests/volumes.md).
 static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inRoleMask)
 {
-	FMDatabaseQueue* dq = getDatabaseQueue();
-	if (dq == nil)
-		return nil;
+	if (outAppURL)
+		*outAppURL = NULL;
+	if (!inURL)
+		return paramErr;
+	if (![(NSURL*) inURL isFileURL])
+	{
+		CFStringRef scheme = CFURLCopyScheme(inURL);
+		if (!scheme)
+			return paramErr;
+		CFStringRef handler = LSCopyDefaultHandlerForURLScheme(scheme);
+		CFRelease(scheme);
+		if (!handler)
+			return kLSApplicationNotFoundErr;
+		OSStatus status = LSFindApplicationForInfo(kLSUnknownCreator, handler, NULL, outAppRef, outAppURL);
+		CFRelease(handler);
+		return status;
+	}
 
-	NSString* roles = inRoleMask != kLSRolesAll
-		? [NSString stringWithFormat: @" and AD.role IN (%@)", roleSQLArray(inRoleMask)] : @"";
-	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
-	__block NSString* found = nil;
-
-	[dq inDatabase:^(FMDatabase* db) {
-		FMResultSet* rs = [db executeQuery: query, type, type, type];
-		// Registrations of bundles that were removed stay in the database; skip them.
-		while (found == nil && [rs next])
-		{
-			NSString* path = [rs stringForColumn: @"path"];
-			if (bundleIsPresent(path))
-				found = [path copy];
-		}
-		[rs close];
-	}];
-	return found;
+	NSString* extension = [(NSURL*) inURL pathExtension];
+	return LSGetApplicationForInfo(kLSUnknownType, kLSUnknownCreator, (CFStringRef) extension, inRoleMask, outAppRef, outAppURL);
 }
 
-OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *outAppRef, CFURLRef *outAppURL)
+static const CFStringRef urlHandlerPreferences = CFSTR("org.darling.launchservices.url-handlers");
+
+static NSString* normalizedURLScheme(CFStringRef scheme)
 {
-	/* Web and mail links are opened by the host desktop, not by an application
-	   in the prefix, so there is none to report. An extension lookup would map
-	   https://x/a.html to a Mac application. */
-	if (_LSIsHostOpenURL(inURL))
-		return kLSApplicationNotFoundErr;
+	if (!scheme || CFGetTypeID(scheme) != CFStringGetTypeID())
+		return nil;
+	CFIndex length = CFStringGetLength(scheme);
+	if (length == 0)
+		return nil;
 
-	// A URL with a scheme other than file is opened by the application registered for the scheme.
-	CFStringRef scheme = inURL != NULL ? CFURLCopyScheme(inURL) : NULL;
-
-	if (scheme != NULL)
+	for (CFIndex i = 0; i < length; ++i)
 	{
-		Boolean isFile = CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
-		CFStringRef bundleID = isFile ? NULL : LSCopyDefaultHandlerForURLScheme(scheme);
-		CFArrayRef apps = bundleID != NULL ? LSCopyApplicationURLsForBundleIdentifier(bundleID, NULL) : NULL;
-		OSStatus status = kLSApplicationNotFoundErr;
-
-		CFRelease(scheme);
-		if (!isFile)
-		{
-			CFURLRef app = NULL;
-
-			/* Registrations of bundles that were removed stay in the database; skip them. */
-			for (CFIndex i = 0; apps != NULL && i < CFArrayGetCount(apps) && app == NULL; i++)
-			{
-				CFURLRef candidate = CFArrayGetValueAtIndex(apps, i);
-				char path[PATH_MAX];
-
-				if (CFURLGetFileSystemRepresentation(candidate, true, (UInt8 *) path, sizeof(path)) && access(path, F_OK) == 0)
-					app = candidate;
-			}
-			if (app != NULL)
-			{
-				if (outAppRef)
-					CFURLGetFSRef(app, (struct FSRef*) outAppRef);
-				if (outAppURL)
-					*outAppURL = (CFURLRef) CFRetain(app);
-				status = noErr;
-			}
-			if (apps != NULL)
-				CFRelease(apps);
-			if (bundleID != NULL)
-				CFRelease(bundleID);
-			return status;
-		}
+		UniChar c = CFStringGetCharacterAtIndex(scheme, i);
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
+			continue;
+		if (i != 0 && ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'))
+			continue;
+		return nil;
 	}
+	return [(NSString*) scheme lowercaseString];
+}
 
-	// An application bundle is opened by itself, registered or not and whether or not it has an Info.plist: a
-	// directory whose type conforms to public.application is its own application (macOS 10.14.4 and 26.7.3, tested
-	// by tests/launchservices-application-bundle-handler.m).
-	// Any other directory opens with the application that claims its type (Finder, for folders and volumes). A
-	// folder or volume nobody claims has no application; a package type nobody claims by type is still looked up
-	// by its extension.
-	NSURL* url = (NSURL*) inURL;
-	NSNumber* isDirectory = nil;
-	NSString* type = nil;
-	BOOL typedDirectory = [url isFileURL] && [url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL]
-		&& [isDirectory boolValue] && [url getResourceValue: &type forKey: NSURLTypeIdentifierKey error: NULL]
-		&& type != nil;
-	if (typedDirectory && UTTypeConformsTo((CFStringRef) type, kUTTypeApplication))
+CFArrayRef LSCopyAllHandlersForURLScheme(CFStringRef inURLScheme)
+{
+	NSString* scheme = normalizedURLScheme(inURLScheme);
+	if (!scheme)
+		return NULL;
+	FMDatabaseQueue* dq = getDatabaseQueue();
+	if (!dq)
+		return NULL;
+
+	NSMutableArray* handlers = [[NSMutableArray alloc] init];
+	[dq inDatabase:^(FMDatabase* db) {
+		FMResultSet* rs = [db executeQuery:@"SELECT DISTINCT b.bundle_id FROM bundle b "
+				"JOIN bundle_url_type t ON t.bundle=b.id "
+				"JOIN bundle_url_type_scheme s ON s.type=t.id "
+				"WHERE b.package_type='APPL' AND b.bundle_id <> '' AND s.scheme=? "
+				"ORDER BY b.bundle_id COLLATE NOCASE", scheme];
+		while ([rs next])
+			[handlers addObject:[rs stringForColumnIndex:0]];
+		[rs close];
+	}];
+	if ([handlers count] == 0)
 	{
-		if (outAppURL)
-			*outAppURL = (CFURLRef) CFRetain(inURL);
-		if (outAppRef)
-			CFURLGetFSRef(inURL, (struct FSRef*) outAppRef);
-		return noErr;
+		[handlers release];
+		return NULL;
 	}
-	if (typedDirectory)
-	{
-		NSString* path = copyApplicationForDirectoryType(type, inRoleMask);
-		if (path != nil)
-		{
-			if (outAppURL)
-				*outAppURL = (CFURLRef) [[NSURL alloc] initFileURLWithPath: path isDirectory: YES];
-			if (outAppRef)
-				FSPathMakeRef((const UInt8*) [path fileSystemRepresentation], outAppRef, NULL);
-			[path release];
-			return noErr;
-		}
-		if (UTTypeConformsTo((CFStringRef) type, kUTTypeFolder))
-			return kLSApplicationNotFoundErr;
-	}
-
-	NSString* extension = [url pathExtension];
-	return LSGetApplicationForInfo(kLSUnknownType, kLSUnknownCreator, (CFStringRef) extension, inRoleMask, outAppRef, outAppURL);
+	CFArrayRef result = (CFArrayRef) [handlers copy];
+	[handlers release];
+	return result;
 }
 
 CFArrayRef LSCopyAllRoleHandlersForContentType(CFStringRef inContentType, LSRolesMask inRole)
@@ -654,705 +616,34 @@ static CFStringRef copyDeclaredHandler(NSString* query, CFStringRef value)
 
 CFStringRef LSCopyDefaultHandlerForURLScheme(CFStringRef inURLScheme)
 {
-	CFStringRef roleKeys[] = { kLSHandlerRoleAllKey };
-	CFStringRef handler;
-
-	if (inURLScheme == NULL)
+	NSString* scheme = normalizedURLScheme(inURLScheme);
+	if (!scheme)
 		return NULL;
-
-	handler = copyUserHandler(kLSHandlerURLSchemeKey, inURLScheme, roleKeys, 1);
-	if (handler != NULL)
-		return handler;
-
-	return copyDeclaredHandler(@"select bundle.bundle_id, bundle.path from bundle"
-		@" INNER JOIN bundle_url_type T on T.bundle=bundle.id"
-		@" INNER JOIN bundle_url_type_scheme S on S.type=T.id"
-		@" where bundle.package_type='APPL' and S.scheme=?", inURLScheme);
-}
-
-// Bundle identifiers of the applications that declare the scheme in CFBundleURLTypes.
-static NSArray<NSString*>* copyDeclaredHandlersForScheme(CFStringRef inURLScheme)
-{
-	NSMutableArray<NSString*>* result = [NSMutableArray array];
-	FMDatabaseQueue* dq = getDatabaseQueue();
-
-	if (dq == nil)
-		return result;
-
-	[dq inDatabase:^(FMDatabase* db) {
-		FMResultSet* rs = [db executeQuery:@"select distinct bundle.bundle_id, bundle.path from bundle"
-			@" INNER JOIN bundle_url_type T on T.bundle=bundle.id"
-			@" INNER JOIN bundle_url_type_scheme S on S.type=T.id"
-			@" where bundle.package_type='APPL' and S.scheme=?", (NSString*) inURLScheme];
-		while ([rs next])
-		{
-			NSString* bundleID = [rs stringForColumn:@"bundle_id"];
-			if (bundleIsPresent([rs stringForColumn:@"path"]) && ![result containsObject:bundleID])
-				[result addObject:bundleID];
-		}
-		[rs close];
-	}];
-	return result;
-}
-
-// The handlers of a scheme, the user's choice (if any) first, as bundle identifiers.
-static NSArray<NSString*>* copyHandlersForScheme(CFStringRef inURLScheme)
-{
-	NSMutableArray<NSString*>* result = [NSMutableArray array];
-	CFStringRef roleKeys[] = { kLSHandlerRoleAllKey };
-	CFStringRef preferred = copyUserHandler(kLSHandlerURLSchemeKey, inURLScheme, roleKeys, 1);
-
-	if (preferred != NULL)
+	CFPropertyListRef value = CFPreferencesCopyValue((CFStringRef) scheme, urlHandlerPreferences,
+			kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+	if (value)
 	{
-		[result addObject:(NSString*) preferred];
-		CFRelease(preferred);
+		if (CFGetTypeID(value) == CFStringGetTypeID() && CFStringGetLength((CFStringRef) value) != 0)
+			return (CFStringRef) value;
+		CFRelease(value);
 	}
-	for (NSString* bundleID in copyDeclaredHandlersForScheme(inURLScheme))
-	{
-		BOOL known = NO;
-		for (NSString* existing in result)
-			known |= [existing caseInsensitiveCompare:bundleID] == NSOrderedSame;
-		if (!known)
-			[result addObject:bundleID];
-	}
-	return result;
-}
 
-CFArrayRef LSCopyAllHandlersForURLScheme(CFStringRef inURLScheme)
-{
-	if (inURLScheme == NULL)
+	CFArrayRef handlers = LSCopyAllHandlersForURLScheme(inURLScheme);
+	if (!handlers)
 		return NULL;
-
-	NSArray<NSString*>* handlers = copyHandlersForScheme(inURLScheme);
-
-	return [handlers count] > 0 ? (CFArrayRef) [handlers retain] : NULL;
+	CFStringRef first = (CFStringRef) CFRetain(CFArrayGetValueAtIndex(handlers, 0));
+	CFRelease(handlers);
+	return first;
 }
 
 OSStatus LSSetDefaultHandlerForURLScheme(CFStringRef inURLScheme, CFStringRef inHandlerBundleID)
 {
-	CFStringRef roleKeys[] = { kLSHandlerRoleAllKey };
-
-	if (inURLScheme == NULL || inHandlerBundleID == NULL)
+	NSString* scheme = normalizedURLScheme(inURLScheme);
+	if (!scheme || !inHandlerBundleID || CFGetTypeID(inHandlerBundleID) != CFStringGetTypeID() ||
+			CFStringGetLength(inHandlerBundleID) == 0)
 		return paramErr;
-
-	return setUserHandler(kLSHandlerURLSchemeKey, inURLScheme, roleKeys, 1, inHandlerBundleID);
-}
-
-static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMask inRole)
-{
-	FMDatabaseQueue* dq = getDatabaseQueue();
-	NSString* roles = inRole != kLSRolesAll
-		? [NSString stringWithFormat: @" and AD.role IN (%@)", roleSQLArray(inRole)] : @"";
-	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
-	__block CFStringRef found = NULL;
-
-	if (dq == nil)
-		return NULL;
-	[dq inDatabase:^(FMDatabase* db) {
-		FMResultSet* rs = [db executeQuery: query, (NSString*) inContentType, (NSString*) inContentType, (NSString*) inContentType];
-		while (found == NULL && [rs next])
-		{
-			if (bundleIsPresent([rs stringForColumn: @"path"]))
-				found = (CFStringRef) [[rs stringForColumn: @"bundle_id"] copy];
-		}
-		[rs close];
-	}];
-	return found;
-}
-
-CFStringRef LSCopyDefaultRoleHandlerForContentType(CFStringRef inContentType, LSRolesMask inRole)
-{
-	CFStringRef roleKeys[5];
-	CFIndex count;
-	CFStringRef handler;
-
-	if (inContentType == NULL)
-		return NULL;
-
-	count = roleKeysForMask(inRole, roleKeys);
-	roleKeys[count++] = kLSHandlerRoleAllKey;
-
-	handler = copyUserHandler(kLSHandlerContentTypeKey, inContentType, roleKeys, count);
-	if (handler != NULL)
-		return handler;
-
-	// The declared handler is the first application whose document types claim the type, by its identifier or by
-	// one of its tags (how Finder declares folders): the candidates and order of a directory of that type.
-	return copyDeclaredRoleHandler(inContentType, inRole);
-}
-
-OSStatus LSSetDefaultRoleHandlerForContentType(CFStringRef inContentType, LSRolesMask inRole, CFStringRef inHandlerBundleID)
-{
-	CFStringRef roleKeys[4];
-	CFIndex count;
-
-	if (inContentType == NULL || inHandlerBundleID == NULL)
-		return paramErr;
-
-	if (inRole == kLSRolesAll)
-	{
-		roleKeys[0] = kLSHandlerRoleAllKey;
-		count = 1;
-	}
-	else
-		count = roleKeysForMask(inRole, roleKeys);
-
-	if (count == 0)
-		return paramErr;
-
-	return setUserHandler(kLSHandlerContentTypeKey, inContentType, roleKeys, count, inHandlerBundleID);
-}
-
-OSStatus LSCopyApplicationForMIMEType(CFStringRef inMIMEType, LSRolesMask inRoleMask, CFURLRef *outAppURL)
-{
-	if (!outAppURL)
-		return paramErr;
-	*outAppURL = NULL;
-
-	if (!inMIMEType)
-		return paramErr;
-
-	CFStringRef uti = UTTypeCreatePreferredIdentifierForTag(kUTTagClassMIMEType, inMIMEType, NULL);
-	if (!uti)
-		return kLSApplicationNotFoundErr;
-
-	CFURLRef appURL = LSCopyDefaultApplicationURLForContentType(uti, inRoleMask, NULL);
-	CFRelease(uti);
-
-	if (appURL)
-	{
-		*outAppURL = appURL;
-		return noErr;
-	}
-	return kLSApplicationNotFoundErr;
-}
-
-// Attribute names of the item queries. The values are what macOS reports for these symbols.
-const CFStringRef kLSItemIsInvisible = CFSTR("LSItemIsInvisible");
-const CFStringRef kLSItemExtensionIsHidden = CFSTR("LSItemExtensionIsHidden");
-const CFStringRef kLSItemQuarantineProperties = CFSTR("LSItemQuarantineProperties");
-
-// Answers a boolean attribute from the URL resource property it is documented to map to.
-static OSStatus copyItemBooleanAttribute(const FSRef *inItem, CFStringRef resourceKey, CFTypeRef *outValue)
-{
-	CFURLRef url = CFURLCreateFromFSRef(kCFAllocatorDefault, (struct FSRef *) inItem);
-	if (!url)
-		return fnfErr;
-
-	CFTypeRef value = NULL;
-	CFErrorRef error = NULL;
-	if (!CFURLCopyResourcePropertyForKey(url, resourceKey, &value, &error) || !value || CFGetTypeID(value) != CFBooleanGetTypeID())
-	{
-		if (value)
-			CFRelease(value);
-		if (error)
-			CFRelease(error);
-		CFRelease(url);
-		return kLSDataUnavailableErr;
-	}
-	CFRelease(url);
-	*outValue = value;
-	return noErr;
-}
-
-OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringRef inAttributeName, CFTypeRef *outValue)
-{
-	if (!inItem || !inAttributeName || !outValue)
-		return paramErr;
-	*outValue = NULL;
-
-	if (CFEqual(inAttributeName, kLSItemIsInvisible))
-		return copyItemBooleanAttribute(inItem, kCFURLIsHiddenKey, outValue);
-	if (CFEqual(inAttributeName, kLSItemExtensionIsHidden))
-		return copyItemBooleanAttribute(inItem, kCFURLHasHiddenExtensionKey, outValue);
-	if (CFEqual(inAttributeName, kLSItemQuarantineProperties))
-	{
-		// Quarantine properties are not stored, so no item carries them. macOS reports
-		// kLSDataUnavailableErr for an item without them (black-box observation).
-		return kLSDataUnavailableErr;
-	}
-	// An attribute name that is not one of the item attributes is a parameter error (black-box observation).
-	return paramErr;
-}
-
-// Like macOS, the call fails without a result when any requested attribute cannot be answered.
-OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayRef inAttributeNames, CFDictionaryRef *outValues)
-{
-	if (!inItem || !inAttributeNames || !outValues)
-		return paramErr;
-	*outValues = NULL;
-
-	CFIndex count = CFArrayGetCount(inAttributeNames);
-	CFMutableDictionaryRef dict = CFDictionaryCreateMutable(kCFAllocatorDefault, count, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-	for (CFIndex i = 0; i < count; i++)
-	{
-		CFStringRef name = (CFStringRef) CFArrayGetValueAtIndex(inAttributeNames, i);
-		CFTypeRef value = NULL;
-		OSStatus status = LSCopyItemAttribute(inItem, inRoles, name, &value);
-		if (status != noErr)
-		{
-			CFRelease(dict);
-			return status;
-		}
-		CFDictionarySetValue(dict, name, value);
-		CFRelease(value);
-	}
-	*outValues = dict;
-	return noErr;
-}
-
-OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
-{
-	if (!inURL || !outDisplayName)
-		return paramErr;
-
-	NSString* path = [(NSURL*)inURL path];
-	if (!path)
-		return paramErr;
-
-	NSString* lastComp = [path lastPathComponent];
-	if (!lastComp)
-		lastComp = path;
-
-	*outDisplayName = (CFStringRef)[lastComp copy];
-	return noErr;
-}
-
-// The applications that declare documents of the file's name extension (directly or through a type
-// with that extension), the preferred ones first, skipping registrations of bundles that were removed.
-static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesMask inRoleMask)
-{
-	__block NSMutableArray* urls = nil;
-	FMDatabaseQueue* dq = getDatabaseQueue();
-
-	if (dq == nil || [extension length] == 0)
-		return NULL;
-
-	[dq inDatabase:^(FMDatabase* db) {
-		NSString* escaped = escape(extension);
-		NSString* query = [NSString stringWithFormat:@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
-			@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
-			@" OR "
-			@"EXISTS (SELECT * FROM app_doc_uti AU JOIN uti ON uti.type_identifier = AU.uti JOIN uti_tag UT ON UT.uti=uti.id WHERE AU.doc=AD.id AND UT.tag = 'public.filename-extension' AND UT.value='%@'))",
-			escaped, escaped];
-
-		if (inRoleMask != kLSRolesAll)
-			query = [query stringByAppendingFormat:@" and AD.role IN (%@)", roleSQLArray(inRoleMask)];
-		query = [query stringByAppendingString:kHandlerOrderSQL];
-
-		FMResultSet* rs = [db executeQuery:query];
-		while ([rs next])
-		{
-			NSString* path = [rs stringForColumn:@"path"];
-			if (access([path fileSystemRepresentation], F_OK) != 0)
-				continue;
-			NSURL* app = [[[NSURL alloc] initFileURLWithPath:path isDirectory:YES] autorelease];
-			if (urls == nil)
-				urls = [NSMutableArray array];
-			if (![urls containsObject:app])
-				[urls addObject:app];
-		}
-		[rs close];
-	}];
-
-	return urls != nil ? (CFArrayRef) [urls retain] : NULL;
-}
-
-CFArrayRef LSCopyApplicationURLsForURL(CFURLRef inURL, LSRolesMask inRoleMask)
-{
-	CFStringRef scheme;
-	NSMutableArray* urls;
-
-	if (inURL == NULL)
-		return NULL;
-
-	scheme = CFURLCopyScheme(inURL);
-	if (scheme == NULL)
-		return NULL;
-	// The applications for a document are the ones that declare its name extension.
-	if (CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
-	{
-		CFRelease(scheme);
-		return copyApplicationsForFileExtension([[(NSURL*) inURL pathExtension] lowercaseString], inRoleMask);
-	}
-
-	urls = [NSMutableArray array];
-	for (NSString* bundleID in copyHandlersForScheme(scheme))
-	{
-		CFArrayRef apps = LSCopyApplicationURLsForBundleIdentifier((CFStringRef) bundleID, NULL);
-
-		if (apps == NULL)
-			continue;
-		for (id app in (NSArray*) apps)
-			if (![urls containsObject:app])
-				[urls addObject:app];
-		CFRelease(apps);
-	}
-	CFRelease(scheme);
-
-	return [urls count] > 0 ? (CFArrayRef) [urls retain] : NULL;
-}
-
-OSStatus LSCanURLAcceptURL(CFURLRef inItemURL, CFURLRef inTargetURL, LSRolesMask inRoleMask, LSAcceptanceFlags inFlags, Boolean *outAcceptsItem)
-{
-	if (!inItemURL || !inTargetURL || !outAcceptsItem)
-		return paramErr;
-	*outAcceptsItem = false;
-
-	// The target has to be an application.
-	LSItemInfoRecord targetInfo;
-	OSStatus status = LSCopyItemInfoForURL(inTargetURL, kLSRequestBasicFlagsOnly, &targetInfo);
-	if (status != noErr)
-		return status;
-	if (!(targetInfo.flags & kLSItemInfoIsApplication))
-		return kLSNotAnApplicationErr;
-	return noErr;
-}
-
-OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSItemInfoRecord *outItemInfo)
-{
-	UInt8 path[PATH_MAX];
-	struct stat st;
-
-	if (!inURL || !outItemInfo)
-		return paramErr;
-	memset(outItemInfo, 0, sizeof(*outItemInfo));
-
-	if (!CFURLGetFileSystemRepresentation(inURL, true, path, sizeof(path)) || lstat((const char *) path, &st) != 0)
-		return fnfErr;
-
-	CFStringRef extension = CFURLCopyPathExtension(inURL);
-
-	if (inWhichInfo & (kLSRequestBasicFlagsOnly | kLSRequestAppTypeFlags | kLSRequestAllFlags))
-	{
-		if (S_ISLNK(st.st_mode))
-		{
-			outItemInfo->flags |= kLSItemInfoIsSymlink;
-			stat((const char *) path, &st);
-		}
-		if (S_ISDIR(st.st_mode))
-		{
-			outItemInfo->flags |= kLSItemInfoIsContainer;
-			// Same answer as kCFURLIsPackageKey: by type, and a symbolic link is not a package.
-			CFTypeRef package = NULL;
-			if ((outItemInfo->flags & kLSItemInfoIsSymlink) == 0 && CFURLCopyResourcePropertyForKey(inURL, kCFURLIsPackageKey, &package, NULL) && package && CFGetTypeID(package) == CFBooleanGetTypeID() && CFBooleanGetValue(package))
-				outItemInfo->flags |= kLSItemInfoIsPackage;
-			if (package)
-				CFRelease(package);
-			if (extension && CFEqual(extension, CFSTR("app")))
-				outItemInfo->flags |= kLSItemInfoIsApplication | kLSItemInfoIsNativeApp;
-		}
-		else
-		{
-			outItemInfo->flags |= kLSItemInfoIsPlainFile;
-		}
-		const char *slash = strrchr((const char *) path, '/');
-		if ((slash ? slash[1] : path[0]) == '.')
-			outItemInfo->flags |= kLSItemInfoIsInvisible;
-	}
-
-	if (inWhichInfo & (kLSRequestBasicFlagsOnly | kLSRequestAppTypeFlags | kLSRequestAllFlags | kLSRequestExtensionFlagsOnly))
-	{
-		// Follows the Finder's extension-hidden flag of the item, as NSURLHasHiddenExtensionKey does.
-		CFTypeRef hidden = NULL;
-		CFErrorRef error = NULL;
-		if (CFURLCopyResourcePropertyForKey(inURL, kCFURLHasHiddenExtensionKey, &hidden, &error) && hidden && CFGetTypeID(hidden) == CFBooleanGetTypeID() && CFBooleanGetValue(hidden))
-			outItemInfo->flags |= kLSItemInfoExtensionIsHidden;
-		if (hidden)
-			CFRelease(hidden);
-		if (error)
-			CFRelease(error);
-	}
-
-	if ((inWhichInfo & kLSRequestExtension) && extension)
-		outItemInfo->extension = CFRetain(extension);
-	if (extension)
-		CFRelease(extension);
-	return noErr;
-}
-
-OSStatus LSSetExtensionHiddenForURL(CFURLRef inURL, Boolean hide)
-{
-	if (!inURL)
-		return paramErr;
-
-	CFErrorRef error = NULL;
-	if (CFURLSetResourcePropertyForKey(inURL, kCFURLHasHiddenExtensionKey, hide ? kCFBooleanTrue : kCFBooleanFalse, &error))
-		return noErr;
-
-	// A missing item is a file-not-found error; any other failure is reported as unknown.
-	OSStatus status = kLSUnknownErr;
-	if (error && CFErrorGetCode(error) == ENOENT)
-		status = fnfErr;
-	if (error)
-		CFRelease(error);
-	return status;
-}
-
-OSStatus LSSetExtensionHiddenForRef(const FSRef *inRef, Boolean hide)
-{
-	if (!inRef)
-		return paramErr;
-
-	CFURLRef url = CFURLCreateFromFSRef(kCFAllocatorDefault, (struct FSRef *) inRef);
-	if (!url)
-		return fnfErr;
-	OSStatus status = LSSetExtensionHiddenForURL(url, hide);
-	CFRelease(url);
-	return status;
-}
-
-OSStatus _LSSetWeakBindingURLForType(int sessionID, int unknown, CFStringRef contentType, LSRolesMask roles, CFURLRef appURL)
-{
-	return kLSUnknownErr;
-}
-
-// FSRef variants. The URL functions hold the behaviour; these only translate the reference.
-static CFURLRef copyURLForRef(const FSRef *inRef)
-{
-	return CFURLCreateFromFSRef(kCFAllocatorDefault, (struct FSRef *) inRef);
-}
-
-OSStatus LSCopyDisplayNameForRef(const FSRef *inRef, CFStringRef *outDisplayName)
-{
-	if (!inRef || !outDisplayName)
-		return paramErr;
-
-	CFURLRef url = copyURLForRef(inRef);
-	if (!url)
-		return fnfErr;
-	OSStatus status = LSCopyDisplayNameForURL(url, outDisplayName);
-	CFRelease(url);
-	return status;
-}
-
-OSStatus LSCopyItemInfoForRef(const FSRef *inItemRef, LSRequestedInfo inWhichInfo, LSItemInfoRecord *outItemInfo)
-{
-	if (!inItemRef || !outItemInfo)
-		return paramErr;
-
-	CFURLRef url = copyURLForRef(inItemRef);
-	if (!url)
-		return fnfErr;
-	OSStatus status = LSCopyItemInfoForURL(url, inWhichInfo, outItemInfo);
-	CFRelease(url);
-	return status;
-}
-
-OSStatus LSGetApplicationForItem(const FSRef *inItemRef, LSRolesMask inRoleMask, FSRef *outAppRef, CFURLRef *outAppURL)
-{
-	if (outAppURL)
-		*outAppURL = NULL;
-	if (!inItemRef)
-		return paramErr;
-
-	CFURLRef url = copyURLForRef(inItemRef);
-	if (!url)
-		return fnfErr;
-	OSStatus status = LSGetApplicationForURL(url, inRoleMask, outAppRef, outAppURL);
-	CFRelease(url);
-	return status;
-}
-
-OSStatus LSCanRefAcceptItem(const FSRef *inItemFSRef, const FSRef *inTargetRef, LSRolesMask inRoleMask, LSAcceptanceFlags inFlags, Boolean *outAcceptsItem)
-{
-	if (!inItemFSRef || !inTargetRef || !outAcceptsItem)
-		return paramErr;
-
-	CFURLRef item = copyURLForRef(inItemFSRef);
-	CFURLRef target = copyURLForRef(inTargetRef);
-	OSStatus status = fnfErr;
-	if (item && target)
-		status = LSCanURLAcceptURL(item, target, inRoleMask, inFlags, outAcceptsItem);
-	if (item)
-		CFRelease(item);
-	if (target)
-		CFRelease(target);
-	return status;
-}
-
-OSStatus LSRegisterFSRef(const FSRef *inRef, Boolean inUpdate)
-{
-	if (!inRef)
-		return paramErr;
-
-	CFURLRef url = copyURLForRef(inRef);
-	if (!url)
-		return fnfErr;
-	OSStatus status = LSRegisterURL(url, inUpdate);
-	CFRelease(url);
-	return status;
-}
-
-// No item attribute can be set; the attributes LSCopyItemAttribute answers are derived from the item.
-OSStatus LSSetItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringRef inAttributeName, CFTypeRef inValue)
-{
-	if (!inItem || !inAttributeName)
-		return paramErr;
-	return kLSAttributeNotSettableErr;
-}
-
-// Handler options are kept in the user's handler entry for the content type, next to the chosen handlers.
-static CFStringRef const kLSHandlerOptionsEntryKey = CFSTR("LSHandlerOptions");
-
-LSHandlerOptions LSGetHandlerOptionsForContentType(CFStringRef inContentType)
-{
-	LSHandlerOptions options = kLSHandlerOptionsDefault;
-	CFArrayRef handlers = inContentType != NULL ? copyHandlers() : NULL;
-
-	for (CFIndex i = 0; handlers != NULL && i < CFArrayGetCount(handlers); i++)
-	{
-		CFDictionaryRef entry = CFArrayGetValueAtIndex(handlers, i);
-		if (!handlerMatches(entry, kLSHandlerContentTypeKey, inContentType))
-			continue;
-
-		CFTypeRef value = CFDictionaryGetValue(entry, kLSHandlerOptionsEntryKey);
-		SInt32 number;
-		if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue(value, kCFNumberSInt32Type, &number))
-			options = (LSHandlerOptions) number;
-		break;
-	}
-	if (handlers != NULL)
-		CFRelease(handlers);
-	return options;
-}
-
-OSStatus LSSetHandlerOptionsForContentType(CFStringRef inContentType, LSHandlerOptions inOptions)
-{
-	if (inContentType == NULL)
-		return paramErr;
-
-	SInt32 number = (SInt32) inOptions;
-	CFNumberRef value = CFNumberCreate(NULL, kCFNumberSInt32Type, &number);
-	CFStringRef keys[] = { kLSHandlerOptionsEntryKey };
-	OSStatus status = setUserHandler(kLSHandlerContentTypeKey, inContentType, keys, 1, value);
-	CFRelease(value);
-	return status;
-}
-
-// Kind strings
-
-static CFStringRef copyKindStringForUTI(CFStringRef uti)
-{
-	CFStringRef description = uti != NULL ? UTTypeCopyDescription(uti) : NULL;
-
-	if (description != NULL && CFStringGetLength(description) == 0)
-	{
-		CFRelease(description);
-		description = NULL;
-	}
-	return description;
-}
-
-// The kind string for the content type tagged with the given class and value; "Document" when the
-// type is not declared with a description.
-static CFStringRef copyKindStringForTag(CFStringRef tagClass, CFStringRef tag)
-{
-	CFStringRef uti = UTTypeCreatePreferredIdentifierForTag(tagClass, tag, NULL);
-	CFStringRef kind = copyKindStringForUTI(uti);
-
-	if (uti != NULL)
-		CFRelease(uti);
-	return kind != NULL ? kind : (CFStringRef) CFRetain(CFSTR("Document"));
-}
-
-static CFStringRef copyKindStringForExtension(CFStringRef extension)
-{
-	CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
-
-	CFStringLowercase(lower, NULL);
-	CFStringRef kind = copyKindStringForTag(kUTTagClassFilenameExtension, lower);
-	CFRelease(lower);
-	return kind;
-}
-
-OSStatus LSCopyKindStringForURL(CFURLRef inURL, CFStringRef *outKindString)
-{
-	if (!inURL || !outKindString)
-		return paramErr;
-	*outKindString = NULL;
-
-	// Only items on disk have a kind; any other URL is an unknown-error case.
-	CFStringRef scheme = CFURLCopyScheme(inURL);
-	Boolean isFile = scheme && CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
-	if (scheme)
-		CFRelease(scheme);
-	UInt8 path[PATH_MAX];
-	struct stat st;
-	if (!isFile || !CFURLGetFileSystemRepresentation(inURL, true, path, sizeof(path)))
-		return kLSUnknownErr;
-	if (stat((const char *) path, &st) != 0)
-		return fnfErr;
-
-	CFStringRef extension = CFURLCopyPathExtension(inURL);
-	CFStringRef kind;
-
-	if (S_ISDIR(st.st_mode))
-	{
-		if (extension && CFStringCompare(extension, CFSTR("app"), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
-			kind = CFRetain(CFSTR("Application"));
-		else if (extension && CFStringGetLength(extension) > 0)
-		{
-			// Packages and other directories with an extension use the description of their type.
-			CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
-			CFStringLowercase(lower, NULL);
-			CFStringRef uti = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeDirectory);
-			kind = copyKindStringForUTI(uti);
-			if (uti)
-				CFRelease(uti);
-			CFRelease(lower);
-			if (!kind)
-				kind = CFRetain(CFSTR("Folder"));
-		}
-		else
-			kind = CFRetain(CFSTR("Folder"));
-	}
-	else if (extension && CFStringGetLength(extension) > 0)
-		kind = copyKindStringForExtension(extension);
-	else
-		kind = CFRetain(CFSTR("Document"));
-
-	if (extension)
-		CFRelease(extension);
-	*outKindString = kind;
-	return noErr;
-}
-
-OSStatus LSCopyKindStringForRef(const FSRef *inFSRef, CFStringRef *outKindString)
-{
-	if (!inFSRef || !outKindString)
-		return paramErr;
-
-	CFURLRef url = copyURLForRef(inFSRef);
-	if (!url)
-		return fnfErr;
-	OSStatus status = LSCopyKindStringForURL(url, outKindString);
-	CFRelease(url);
-	return status;
-}
-
-OSStatus LSCopyKindStringForTypeInfo(OSType inType, OSType inCreator, CFStringRef inExtension, CFStringRef *outKindString)
-{
-	if (!outKindString || (inType == kLSUnknownType && inExtension == NULL))
-		return paramErr;
-
-	// The file extension is the more specific tag; the creator does not take part in the lookup.
-	if (inExtension != NULL && CFStringGetLength(inExtension) > 0)
-		*outKindString = copyKindStringForExtension(inExtension);
-	else
-	{
-		CFStringRef code = UTCreateStringForOSType(inType);
-		*outKindString = copyKindStringForTag(kUTTagClassOSType, code);
-		CFRelease(code);
-	}
-	return noErr;
-}
-
-OSStatus LSCopyKindStringForMIMEType(CFStringRef inMIMEType, CFStringRef *outKindString)
-{
-	if (inMIMEType == NULL || outKindString == NULL)
-		return paramErr;
-
-	*outKindString = copyKindStringForTag(kUTTagClassMIMEType, inMIMEType);
-	return noErr;
+	CFPreferencesSetValue((CFStringRef) scheme, inHandlerBundleID, urlHandlerPreferences,
+			kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+	return CFPreferencesSynchronize(urlHandlerPreferences, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+		? noErr : kLSUnknownErr;
 }

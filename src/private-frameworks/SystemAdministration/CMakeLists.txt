@@ -15,17 +15,21 @@ generate_sdk_framework(SystemAdministration
 	PRIVATE
 )
 
+# These headers are not registered with `generate_sdk_framework`'s private-include
+# machinery yet, so put the framework's own include directory on the search path.
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/include")
+
 add_framework(SystemAdministration
-	FAT
-	CURRENT_VERSION
-	PRIVATE
-	VERSION ${FRAMEWORK_VERSION}
+    FAT
+    CURRENT_VERSION
+    PRIVATE
+    VERSION ${FRAMEWORK_VERSION}
 
-	SOURCES
-		src/SystemAdministration.m
+    SOURCES
+        src/ADMUser.m
 
-	DEPENDENCIES
-		system
-		objc
-		Foundation
+    DEPENDENCIES
+        system
+        objc
+        Foundation
 )
