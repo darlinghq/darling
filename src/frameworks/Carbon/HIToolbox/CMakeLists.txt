@@ -48,6 +48,7 @@ add_framework(HIToolbox
 		src/MouseTracking.c
 		src/HITheme.c
 		src/constants.c
+		src/XcodeLazySymbols.c
 
 	DEPENDENCIES
 		CoreFoundation

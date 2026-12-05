@@ -65,19 +65,14 @@ typedef struct FSSpec FSSpec;
 
 typedef struct FSSpec* FSSpecPtr;
 
-// The File Manager structures below use 2-byte packing, as in the public Files.h; programs built
-// against that header index arrays of FSCatalogInfo and read fields at these offsets.
 #pragma pack(push, 2)
-
-typedef struct __FSFileSecurity* FSFileSecurityRef;
-
 struct FSPermissionInfo
 {
 	uint32_t userID, groupID; // uid, gid
 	uint8_t reserved1;
 	uint8_t userAccess; // mode for the current user
 	uint16_t mode; // mode
-	FSFileSecurityRef fileSec;
+	void* fileSec;
 };
 
 struct FSCatalogInfo
@@ -107,6 +102,7 @@ struct FSCatalogInfo
 	uint32_t valence; // file count within a directory
 	uint32_t textEncodingHint;
 };
+#pragma pack(pop)
 typedef struct FSCatalogInfo FSCatalogInfo;
 
 #if __LP64__
@@ -238,8 +234,8 @@ Boolean CFURLGetFSRef(CFURLRef urlref, struct FSRef* fsref); // in CF
 CFURLRef CFURLCreateFromFSRef(CFAllocatorRef alloc, struct FSRef* location); // --> in CF
 OSStatus FSDeleteObject(const FSRef* fsref);
 
-OSStatus FSGetCatalogInfo(const struct FSRef* ref, uint32_t infoBits, struct FSCatalogInfo* infoOut, struct HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRefPtr parentDir);
-OSErr FSSetCatalogInfo(const struct FSRef* ref, FSCatalogInfoBitmap whichInfo, const struct FSCatalogInfo* catalogInfo);
+OSErr FSGetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap infoBits, FSCatalogInfo* infoOut, struct HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir);
+OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo);
 
 OSErr PBCreateDirectoryUnicodeSync(struct FSRefParam* paramBlock);
 OSErr PBCreateFileUnicodeSync(struct FSRefParam* paramBlock);

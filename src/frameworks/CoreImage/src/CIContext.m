@@ -19,7 +19,7 @@
 
 #import <CoreImage/CIContext.h>
 #import <CoreImage/CIImage.h>
-#import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
 
 NSString * const kCIContextOutputColorSpace = @"output_color_space";
 NSString * const kCIContextUseSoftwareRenderer = @"software_renderer";
@@ -30,63 +30,70 @@ NSString *const kCIContextOutputPremultiplied = @"outputPremultiplied";
 
 @implementation CIContext
 
-+ (CIContext *) contextWithOptions: (NSDictionary *) options {
-    return [[[self alloc] initWithOptions: options] autorelease];
++ (CIContext *)context {
+    return [[[self alloc] init] autorelease];
 }
 
-- (instancetype) initWithOptions: (NSDictionary *) options {
-    return [super init];
++ (CIContext *)contextWithOptions:(NSDictionary *)options {
+    return [self context];
 }
 
-- (CGImageRef) createCGImage: (CIImage *) image fromRect: (CGRect) rect {
-    CGImageRef source = [image CGImage];
-    if (source == NULL) {
-        return NULL;
-    }
-    CGRect extent = [image extent];
-    CGRect area = CGRectIntersection(CGRectIntegral(rect), extent);
-    if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
-        return NULL;
-    }
-    // A CGImage has its origin at the top left, a CIImage at the bottom left.
-    CGRect top = CGRectMake(area.origin.x, extent.size.height - CGRectGetMaxY(area), area.size.width, area.size.height);
-    return CGImageCreateWithImageInRect(source, top);
++ (CIContext *)contextWithCGContext:(CGContextRef)cgContext options:(NSDictionary *)options {
+    CIContext *context = [self context];
+    if (cgContext != NULL)
+        context->_cgContext = CGContextRetain(cgContext);
+    return context;
 }
 
-// The extent's origin goes to the buffer's origin; a 32BGRA buffer is the only format supported.
-- (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
-    CGImageRef source = [image CGImage];
-    if (source == NULL || buffer == NULL || CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA) {
+- (void)dealloc {
+    if (_cgContext != NULL)
+        CGContextRelease(_cgContext);
+    [super dealloc];
+}
+
+// Images are already rendered: creating a CGImage only crops.
+- (CGImageRef)createCGImage:(CIImage *)image fromRect:(CGRect)fromRect {
+    CGImageRef cgImage = [[image imageByCroppingToRect: fromRect] CGImage];
+    return cgImage != NULL ? CGImageRetain(cgImage) : NULL;
+}
+
+- (CGImageRef)createCGImage:(CIImage *)image fromRect:(CGRect)fromRect format:(int)format colorSpace:(CGColorSpaceRef)colorSpace {
+    return [self createCGImage: image fromRect: fromRect];
+}
+
+- (void)drawImage:(CIImage *)image inRect:(CGRect)inRect fromRect:(CGRect)fromRect {
+    if (_cgContext == NULL)
         return;
-    }
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CVPixelBufferLockBaseAddress(buffer, 0);
-    CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetWidth(buffer),
-        CVPixelBufferGetHeight(buffer), 8, CVPixelBufferGetBytesPerRow(buffer), space,
-        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    if (context != NULL) {
-        CGContextClearRect(context, CGRectMake(0, 0, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)));
-        CGContextDrawImage(context, CGRectMake(0, 0, CGImageGetWidth(source), CGImageGetHeight(source)), source);
-        CGContextRelease(context);
-    }
-    CVPixelBufferUnlockBaseAddress(buffer, 0);
-    CGColorSpaceRelease(space);
+    CGImageRef cgImage = [[image imageByCroppingToRect: fromRect] CGImage];
+    if (cgImage != NULL)
+        CGContextDrawImage(_cgContext, inRect, cgImage);
 }
 
+- (void)drawImage:(CIImage *)image atPoint:(CGPoint)atPoint fromRect:(CGRect)fromRect {
+    [self drawImage: image
+             inRect: CGRectMake(atPoint.x, atPoint.y, fromRect.size.width, fromRect.size.height)
+           fromRect: fromRect];
+}
+
+// Unimplemented messages answer nil/0 instead of a garbage return value.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    NSMethodSignature *signature = [super methodSignatureForSelector: aSelector];
+    if (signature != nil)
+        return signature;
+    char types[64] = "@@:";
+    size_t length = 3;
+    for (const char *p = sel_getName(aSelector); *p && length < sizeof(types) - 1; p++)
+        if (*p == ':')
+            types[length++] = '@';
+    types[length] = '\0';
+    return [NSMethodSignature signatureWithObjCTypes: types];
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    id result = nil;
+    if ([[anInvocation methodSignature] methodReturnLength] <= sizeof(result))
+        [anInvocation setReturnValue: &result];
 }
 
 @end

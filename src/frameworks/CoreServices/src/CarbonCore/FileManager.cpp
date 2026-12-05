@@ -18,13 +18,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CoreServices/FileManager.h>
-#include <CarbonCore/Folders.h>
-#include <CarbonCore/Files.h>
+#include "MacFileAttributes.h"
+#include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <string>
 #include <cstring>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #include <algorithm>
 #include <memory>
@@ -53,6 +55,51 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "FileManagerInternal.h"
 
 #define STUB() printf("STUB %s\n", __PRETTY_FUNCTION__);
+
+// Match the layout used by clients built with Apple's CarbonCore headers.
+static_assert(offsetof(FSCatalogInfo, rsrcLogicalSize) == (sizeof(void*) == 8 ? 124 : 120));
+static_assert(sizeof(FSCatalogInfo) == (sizeof(void*) == 8 ? 148 : 144));
+
+namespace {
+
+constexpr FSCatalogInfoBitmap finderInfoBits = kFSCatInfoFinderInfo | kFSCatInfoFinderXInfo;
+using FinderInfo = std::array<uint8_t, 32>;
+
+int readFinderInfo(int fd, FinderInfo& info)
+{
+	ssize_t size = fgetxattr(fd, Darling::finderInfoAttribute, info.data(), info.size(), 0, 0);
+	if (size >= 0 || Darling::fileAttributeMissing(errno) || errno == ENOTSUP)
+		return 0;
+	return errno;
+}
+
+OSErr getCatalogForkInfo(const char* path, FSCatalogInfoBitmap flags, FSCatalogInfo* info)
+{
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return Darling::macFileError(errno);
+
+	int error = 0;
+	if (flags & finderInfoBits) {
+		FinderInfo finder{};
+		error = readFinderInfo(fd, finder);
+		if (!error && (flags & kFSCatInfoFinderInfo))
+			std::memcpy(info->finderInfo, finder.data(), sizeof(info->finderInfo));
+		if (!error && (flags & kFSCatInfoFinderXInfo))
+			std::memcpy(info->extFinderInfo, finder.data() + sizeof(info->finderInfo), sizeof(info->extFinderInfo));
+	}
+	if (!error && (flags & kFSCatInfoRsrcSizes)) {
+		ssize_t size = fgetxattr(fd, Darling::resourceForkAttribute, nullptr, 0, 0, 0);
+		if (size >= 0)
+			info->rsrcLogicalSize = info->rsrcPhysicalSize = size;
+		else if (!Darling::fileAttributeMissing(errno) && errno != ENOTSUP)
+			error = errno;
+	}
+	close(fd);
+	return Darling::macFileError(error);
+}
+
+}
 
 // Is the current user member of the specified group?
 static bool hasgid(gid_t gid);
@@ -184,63 +231,12 @@ OSStatus FSRefMakePath(const FSRef* fsref, uint8_t* path, uint32_t maxSize)
 	return noErr;
 }
 
-// Darling presents the root file system as the one volume (see FileManagerInternal.h for its reference
-// number and name).
-
-// Node IDs of directories handed out by FSGetCatalogInfo, so that a directory ID can be turned
-// back into a path (PBMakeFSRefSync). Only directories this process has looked at can be found.
-static std::map<uint32_t, std::string> g_dirNodeIDs;
-static std::mutex g_dirNodeIDsLock;
-
-// The root directory has node ID fsRtDirID and parent ID fsRtParID; other items use their inode
-// number, the closest thing to a catalog node ID.
-void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID)
-{
-	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
-
-	if (path == "/")
-	{
-		*nodeID = fsRtDirID;
-		*parentID = fsRtParID;
-		g_dirNodeIDs[fsRtDirID] = path;
-		return;
-	}
-
-	*nodeID = (uint32_t) st.st_ino;
-	if (S_ISDIR(st.st_mode))
-		g_dirNodeIDs[*nodeID] = path;
-
-	size_t slash = path.find_last_of('/');
-	std::string parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
-	struct stat pst;
-	if (parent == "/")
-	{
-		*parentID = fsRtDirID;
-		g_dirNodeIDs[fsRtDirID] = parent;
-	}
-	else if (::stat(parent.c_str(), &pst) == 0)
-	{
-		*parentID = (uint32_t) pst.st_ino;
-		g_dirNodeIDs[*parentID] = parent;
-	}
-	else
-		*parentID = 0;
-}
-
-bool dirNodeIDToPath(uint32_t nodeID, std::string& path)
-{
-	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
-	auto it = g_dirNodeIDs.find(nodeID);
-	if (it == g_dirNodeIDs.end())
-		return false;
-	path = it->second;
-	return true;
-}
-
-OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* infoOut, HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir)
+OSErr FSGetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap infoBits, FSCatalogInfo* infoOut, HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir)
 {
 	std::string path;
 
+	if (!ref)
+		return paramErr;
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
@@ -279,7 +275,7 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 		memset(infoOut, 0, sizeof(*infoOut));
 
 		if (::stat(path.c_str(), &st) != 0)
-			return makeOSStatus(errno);
+			return Darling::macFileError(errno);
 
 		if (infoBits & kFSCatInfoNodeFlags)
 		{
@@ -352,6 +348,8 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 			infoOut->attributeModDate = infoOut->contentModDate = Darling::time_tToUTC(st.st_mtime);
 		if (infoBits & kFSCatInfoAccessDate)
 			infoOut->accessDate = Darling::time_tToUTC(st.st_atime);
+		if (infoBits & (finderInfoBits | kFSCatInfoRsrcSizes))
+			return getCatalogForkInfo(path.c_str(), infoBits, infoOut);
 	}
 
 #if !__LP64__
@@ -382,6 +380,37 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	}
 
 	return noErr;
+}
+
+OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo)
+{
+	if (!ref || (whichInfo && !catalogInfo))
+		return paramErr;
+	if (whichInfo & ~finderInfoBits)
+		return unimpErr;
+	if (!whichInfo)
+		return noErr;
+
+	std::string path;
+	if (!FSRefMakePath(ref, path))
+		return fnfErr;
+	int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return Darling::macFileError(errno);
+
+	FinderInfo current{};
+	int error = readFinderInfo(fd, current);
+	if (!error) {
+		FinderInfo updated = current;
+		if (whichInfo & kFSCatInfoFinderInfo)
+			std::memcpy(updated.data(), catalogInfo->finderInfo, sizeof(catalogInfo->finderInfo));
+		if (whichInfo & kFSCatInfoFinderXInfo)
+			std::memcpy(updated.data() + sizeof(catalogInfo->finderInfo), catalogInfo->extFinderInfo, sizeof(catalogInfo->extFinderInfo));
+		if (updated != current && fsetxattr(fd, Darling::finderInfoAttribute, updated.data(), updated.size(), 0, 0) != 0)
+			error = errno;
+	}
+	close(fd);
+	return Darling::macFileError(error);
 }
 
 bool hasgid(gid_t gid)

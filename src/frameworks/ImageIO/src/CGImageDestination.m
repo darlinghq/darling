@@ -7,79 +7,173 @@
 #import <Onyx2D/O2Image.h>
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <limits.h>
 #include <math.h>
 #include <objc/runtime.h>
 #include <stdint.h>
 
 // Set on a destination (associated object) when an image could not be added; Finalize then fails.
 static char ImageIOFailureKey;
+static char ImageIODestinationPropertiesKey;
+static char ImageIODestinationFinalizedKey;
+// Bound temporary resize storage so a large requested raster fails cleanly.
+static const size_t MaxResizedImageBytes=(size_t)512*1024*1024;
 
 const CFStringRef kCGImageDestinationLossyCompressionQuality=(CFStringRef)@"kCGImageDestinationLossyCompressionQuality";
 const CFStringRef kCGImageDestinationBackgroundColor=(CFStringRef)@"kCGImageDestinationBackgroundColor";
-
-// Each value is the constant's own name (read on macOS 26.7.3).
-// Test: tests/src/imageio_property_names.c
-//
-// kCGImageDestinationImageMaxPixelSize is a CFNumber that Apple documents (ImageIO, kCGImageDestinationImageMaxPixelSize)
-// as: if present, the destination rescales the image to fit within the maximum width and height; if absent, the native size
-// is kept. Observed on macOS 26.7.3 and 10.14.4 (x86_64 and i386), where the documentation is silent, and followed here:
-//  - the image is scaled so that its longer side is exactly the limit, so a limit above the image's size enlarges it (a 40x20
-//    image at 100 is written as 100x50), and an image whose longer side is the limit is added unchanged;
-//  - the other side is the exact proportion truncated, with a minimum of one pixel (40x20 at 7 is 7x3, 40x1 at 10 is 10x1);
-//  - CGImageDestinationAddImageFromSource does the same as AddImage (10.14.4; 26.7.3 only reduces there and rounds the
-//    other side to nearest, which is not followed);
-//  - the key is read from the per-image properties of those two calls, not from the options of CGImageDestinationCreate...
-//    and not from CGImageDestinationSetProperties; every format of the destination honours it;
-//  - the value is a number: a double is truncated to an integer (10.5 is 10), and a number below 1, a NaN, and a number from
-//    about 1e10 up (the cutoff is not known; 2^31 is used here) leave the image alone; a string and a boolean are ignored
-//    (26.7.3 reads a numeric string and a boolean as numbers, which is not followed because 10.14.4 ignores them).
-// Chosen where macOS gives no answer: the scaled copy is a device RGB bitmap, and an image that cannot be scaled (the bitmap
-// cannot be allocated) is not added at full size and Finalize returns false.
-// Test: tests/imageio-destination-max-pixel-size.c
-// OptimizeColorForSharing, PreserveGainMap and EmbedThumbnail are accepted and have no effect yet.
+const CFStringRef kCGImageDestinationDPI=(CFStringRef)@"kCGImageDestinationDPI";
+const CFStringRef kCGImageDestinationEmbedThumbnail = CFSTR("kCGImageDestinationEmbedThumbnail");
 const CFStringRef kCGImageDestinationImageMaxPixelSize = CFSTR("kCGImageDestinationImageMaxPixelSize");
 const CFStringRef kCGImageDestinationOptimizeColorForSharing = CFSTR("kCGImageDestinationOptimizeColorForSharing");
 const CFStringRef kCGImageDestinationPreserveGainMap = CFSTR("kCGImageDestinationPreserveGainMap");
-// Like the options above, the value is the constant's own name (inferred, not observed on macOS).
-// Test: tests/src/imageio_tga_tiff_keys.c
-const CFStringRef kCGImageDestinationEmbedThumbnail = CFSTR("kCGImageDestinationEmbedThumbnail");
 
-// The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
-// 2^31, else 0 (no limit).
-static size_t maxPixelSizeLimit(CFDictionaryRef properties) {
-   CFTypeRef value=properties!=NULL?CFDictionaryGetValue(properties,kCGImageDestinationImageMaxPixelSize):NULL;
-   double requested=0;
-   if (value==NULL || CFGetTypeID(value)!=CFNumberGetTypeID() || !CFNumberGetValue((CFNumberRef)value,kCFNumberDoubleType,&requested) || !(requested>=1) || !(requested<2147483648.0)) {
-      return 0;
+typedef enum {
+   MaxPixelSizeAbsent,
+   MaxPixelSizeValid,
+} MaxPixelSizeStatus;
+
+static void markDestinationFailed(CGImageDestinationRef destination) {
+   if (destination != NULL) {
+      objc_setAssociatedObject((id)destination,&ImageIOFailureKey,(id)kCFBooleanTrue,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
    }
-   return (size_t)requested;
 }
 
-static size_t longerSide(O2ImageRef image) {
-   const size_t width=O2ImageGetWidth(image),height=O2ImageGetHeight(image);
-   return width>height?width:height;
+static void mergeProperty(const void *key, const void *value, void *context) {
+   CFDictionarySetValue((CFMutableDictionaryRef)context,key,value);
 }
 
-// A new RGBA copy of `image` whose longer side is `limit` pixels, aspect ratio kept, the other side truncated to at least one
-// pixel. The caller has checked that the longer side is not `limit` already. NULL when the bitmap cannot be made (the bitmap
-// allocation can also raise).
-static O2ImageRef createImageWithin(O2ImageRef image,size_t limit) {
-   size_t width=O2ImageGetWidth(image),height=O2ImageGetHeight(image);
-   const size_t longer=longerSide(image);
-   // One division of an exact product, so a proportion that is a whole number comes out whole.
-   width=width==longer?limit:(size_t)fmax(1,floor((double)width*(double)limit/(double)longer));
-   height=height==longer?limit:(size_t)fmax(1,floor((double)height*(double)limit/(double)longer));
-   O2ColorSpaceRef colorSpace=O2ColorSpaceCreateDeviceRGB();
-   O2ContextRef context=O2BitmapContextCreate(NULL,width,height,8,width*4,colorSpace,kO2ImageAlphaPremultipliedLast|kO2BitmapByteOrder32Big);
-   O2ColorSpaceRelease(colorSpace);
-   O2ImageRef result=NULL;
-   if (context!=NULL) {
-      O2ContextSetInterpolationQuality(context,kO2InterpolationHigh);
-      O2ContextDrawImage(context,O2RectMake(0,0,width,height),image);
-      result=O2BitmapContextCreateImage(context);
-      O2ContextRelease(context);
+static CFDictionaryRef copyEffectiveProperties(CGImageDestinationRef destination,CFDictionaryRef properties) {
+   CFDictionaryRef allProperties=(CFDictionaryRef)objc_getAssociatedObject((id)destination,&ImageIODestinationPropertiesKey);
+   if (allProperties==NULL) {
+      return properties==NULL ? NULL : (CFDictionaryRef)CFRetain(properties);
    }
-   return result;
+   if (properties==NULL) {
+      return (CFDictionaryRef)CFRetain(allProperties);
+   }
+
+   CFMutableDictionaryRef combined=CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+   if (combined==NULL) {
+      return NULL;
+   }
+   CFDictionaryApplyFunction(allProperties,mergeProperty,combined);
+   CFDictionaryApplyFunction(properties,mergeProperty,combined);
+   return combined;
+}
+
+static MaxPixelSizeStatus maxPixelSizeFromProperties(CFDictionaryRef properties,long double *limit) {
+   const void *value=NULL;
+   if (properties==NULL || !CFDictionaryGetValueIfPresent(properties,kCGImageDestinationImageMaxPixelSize,&value)) {
+      return MaxPixelSizeAbsent;
+   }
+   if (value==NULL || CFGetTypeID(value)!=CFNumberGetTypeID()) {
+      return MaxPixelSizeAbsent;
+   }
+
+   double number=0;
+   if (!CFNumberGetValue((CFNumberRef)value,kCFNumberDoubleType,&number) || !isfinite(number) || number<1.0) {
+      return MaxPixelSizeAbsent;
+   }
+   *limit=(long double)number;
+   return MaxPixelSizeValid;
+}
+
+static bool dimensionsWithinLimit(O2ImageRef image,long double limit,size_t *width,size_t *height) {
+   size_t sourceWidth=O2ImageGetWidth(image);
+   size_t sourceHeight=O2ImageGetHeight(image);
+   if (sourceWidth==0 || sourceHeight==0) {
+      return false;
+   }
+
+   *width=sourceWidth;
+   *height=sourceHeight;
+   size_t longest=sourceWidth>sourceHeight ? sourceWidth : sourceHeight;
+   if (limit>=(long double)longest) {
+      return true;
+   }
+
+   size_t longSide=(size_t)floorl(limit);
+   if (longSide==0) {
+      return false;
+   }
+   if (sourceWidth>=sourceHeight) {
+      *width=longSide;
+      long double scaled=(long double)sourceHeight*(long double)longSide/(long double)sourceWidth;
+      *height=(size_t)floorl(scaled);
+   } else {
+      *height=longSide;
+      long double scaled=(long double)sourceWidth*(long double)longSide/(long double)sourceHeight;
+      *width=(size_t)floorl(scaled);
+   }
+   if (*width==0) *width=1;
+   if (*height==0) *height=1;
+   return *width<=longSide && *height<=longSide;
+}
+
+// Resizing is currently supported for 8-bit RGB images represented with 24 or
+// 32 bits per pixel. Other layouts fail closed instead of being silently
+// converted to a lower-precision or different-color-space image.
+static O2ImageRef createScaledImage(O2ImageRef image,size_t width,size_t height) {
+   O2ColorSpaceRef colorSpace=O2ImageGetColorSpace(image);
+   size_t sourceWidth=O2ImageGetWidth(image);
+   size_t sourceHeight=O2ImageGetHeight(image);
+   size_t bitsPerPixel=O2ImageGetBitsPerPixel(image);
+   if (colorSpace==NULL || O2ColorSpaceGetModel(colorSpace)!=kO2ColorSpaceModelRGB ||
+       O2ImageGetBitsPerComponent(image)!=8 ||
+       (bitsPerPixel!=24 && bitsPerPixel!=32)) {
+      return NULL;
+   }
+   if (sourceWidth>INT_MAX || sourceHeight>INT_MAX || width>INT_MAX || height>INT_MAX ||
+       width>SIZE_MAX/32 || height>SIZE_MAX/(width*4) ||
+       height>MaxResizedImageBytes/(width*4)) {
+      return NULL;
+   }
+
+   O2ContextRef context=NULL;
+   O2ImageRef scaled=NULL;
+   @try {
+      context=O2BitmapContextCreate(NULL,width,height,8,0,colorSpace,
+                                    kO2ImageAlphaPremultipliedLast|kO2BitmapByteOrder32Little);
+      if (context!=NULL) {
+         O2ContextSetInterpolationQuality(context,kO2InterpolationHigh);
+         O2ContextDrawImage(context,O2RectMake(0,0,width,height),image);
+         O2ContextFlush(context);
+         scaled=O2BitmapContextCreateImage(context);
+      }
+   } @catch (NSException *exception) {
+      scaled=NULL;
+   } @finally {
+      if (context!=NULL) O2ContextRelease(context);
+   }
+   return scaled;
+}
+
+static void addImageWithProperties(CGImageDestinationRef destination,O2ImageRef image,CFDictionaryRef properties) {
+   if (image==NULL) {
+      markDestinationFailed(destination);
+      return;
+   }
+
+   long double limit=0;
+   MaxPixelSizeStatus status=maxPixelSizeFromProperties(properties,&limit);
+
+   if (status==MaxPixelSizeValid) {
+      size_t width=0,height=0;
+      if (!dimensionsWithinLimit(image,limit,&width,&height)) {
+         markDestinationFailed(destination);
+         return;
+      }
+      if (width!=O2ImageGetWidth(image) || height!=O2ImageGetHeight(image)) {
+         O2ImageRef scaled=createScaledImage(image,width,height);
+         if (scaled==NULL) {
+            markDestinationFailed(destination);
+            return;
+         }
+         O2ImageDestinationAddImage((O2ImageDestinationRef)destination,scaled,properties);
+         O2ImageRelease(scaled);
+         return;
+      }
+   }
+   O2ImageDestinationAddImage((O2ImageDestinationRef)destination,image,properties);
 }
 
 CFTypeID CGImageDestinationGetTypeID(void) {
@@ -103,43 +197,63 @@ CGImageDestinationRef CGImageDestinationCreateWithURL(CFURLRef url,CFStringRef t
 }
 
 void CGImageDestinationSetProperties(CGImageDestinationRef self,CFDictionaryRef properties) {
+   if (self==NULL) return;
+   CFDictionaryRef copy=properties==NULL ? NULL : CFDictionaryCreateCopy(kCFAllocatorDefault,properties);
+   if (properties!=NULL && copy==NULL) {
+      markDestinationFailed(self);
+      return;
+   }
+   objc_setAssociatedObject((id)self,&ImageIODestinationPropertiesKey,(id)copy,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+   if (copy!=NULL) CFRelease(copy);
    O2ImageDestinationSetProperties((O2ImageDestinationRef)self,properties);
 }
 
 void CGImageDestinationAddImage(CGImageDestinationRef self,CGImageRef image,CFDictionaryRef properties) {
-   size_t limit=maxPixelSizeLimit(properties);
-   if (limit!=0 && image!=NULL && longerSide((O2ImageRef)image)!=limit) {
-      O2ImageRef scaled=NULL;
-      @try {
-         scaled=createImageWithin((O2ImageRef)image,limit);
-      } @catch (NSException *exception) {
-         scaled=NULL;
-      }
-      if (scaled==NULL) {
-         // Never fall back to the full-size image: the caller asked for a bounded one.
-         objc_setAssociatedObject((id)self,&ImageIOFailureKey,(id)kCFBooleanTrue,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-         return;
-      }
-      O2ImageDestinationAddImage((O2ImageDestinationRef)self,scaled,properties);
-      O2ImageRelease(scaled);
+   if (self==NULL || objc_getAssociatedObject((id)self,&ImageIODestinationFinalizedKey)!=nil) return;
+   CFDictionaryRef effective=copyEffectiveProperties(self,properties);
+   if ((properties!=NULL || objc_getAssociatedObject((id)self,&ImageIODestinationPropertiesKey)!=NULL) && effective==NULL) {
+      markDestinationFailed(self);
       return;
    }
-   O2ImageDestinationAddImage((O2ImageDestinationRef)self,(O2ImageRef)image,properties);
+   addImageWithProperties(self,(O2ImageRef)image,effective);
+   if (effective!=NULL) CFRelease(effective);
 }
 
 void CGImageDestinationAddImageFromSource(CGImageDestinationRef self,CGImageSourceRef imageSource,size_t index,CFDictionaryRef properties) {
-   if (maxPixelSizeLimit(properties)!=0) {
-      O2ImageRef image=O2ImageSourceCreateImageAtIndex((O2ImageSourceRef)imageSource,index,NULL);
-      CGImageDestinationAddImage(self,(CGImageRef)image,properties);
-      O2ImageRelease(image);
+   if (self==NULL || objc_getAssociatedObject((id)self,&ImageIODestinationFinalizedKey)!=nil) return;
+   if (imageSource==NULL) {
+      markDestinationFailed(self);
       return;
    }
-   O2ImageDestinationAddImageFromSource((O2ImageDestinationRef)self,(O2ImageSourceRef)imageSource,index,properties);
+   CFDictionaryRef effective=copyEffectiveProperties(self,properties);
+   if ((properties!=NULL || objc_getAssociatedObject((id)self,&ImageIODestinationPropertiesKey)!=NULL) && effective==NULL) {
+      markDestinationFailed(self);
+      return;
+   }
+   long double limit=0;
+   MaxPixelSizeStatus status=maxPixelSizeFromProperties(effective,&limit);
+   if (status==MaxPixelSizeValid) {
+      O2ImageRef image=O2ImageSourceCreateImageAtIndex((O2ImageSourceRef)imageSource,index,NULL);
+      if (image==NULL) {
+         markDestinationFailed(self);
+      } else {
+         addImageWithProperties(self,image,effective);
+         O2ImageRelease(image);
+      }
+   } else {
+      O2ImageDestinationAddImageFromSource((O2ImageDestinationRef)self,(O2ImageSourceRef)imageSource,index,effective);
+   }
+   if (effective!=NULL) CFRelease(effective);
 }
 
 
 bool CGImageDestinationFinalize(CGImageDestinationRef self) {
+   if (self==NULL || objc_getAssociatedObject((id)self,&ImageIODestinationFinalizedKey)!=nil) {
+      return false;
+   }
+   objc_setAssociatedObject((id)self,&ImageIODestinationFinalizedKey,(id)kCFBooleanTrue,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
    if (objc_getAssociatedObject((id)self,&ImageIOFailureKey)!=nil) {
+      O2ImageDestinationFinalize((O2ImageDestinationRef)self);
       return false;
    }
    return O2ImageDestinationFinalize((O2ImageDestinationRef)self);

@@ -19,6 +19,12 @@
 
 #include <Foundation/Foundation.h>
 
-@interface GLUTMenu : NSObject
+// TODO
+typedef int GLKMatrix3;
+typedef int GLKMatrix4;
 
-@end
+// Kept as the real 4x float layout: Xcode's GPUDebuggerMTLSupport binds
+// GLKQuaternionIdentity as a data symbol and reads a full GLKQuaternion.
+typedef struct { float x, y, z, w; } GLKQuaternion;
+
+extern const GLKQuaternion GLKQuaternionIdentity;

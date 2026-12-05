@@ -18,6 +18,7 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 
 extern NSString *const kCIInputAngleKey;
 extern NSString *const kCIInputBackgroundImageKey;
@@ -41,44 +42,36 @@ extern NSString *const kCICategoryVideo;
 extern NSString *const kCIOutputImageKey;
 extern NSString *const kCIApplyOptionDefinition;
 
-extern NSString *const kCIAttributeClass;
-extern NSString *const kCIAttributeDefault;
-extern NSString *const kCIAttributeDisplayName;
-extern NSString *const kCIAttributeFilterDisplayName;
-extern NSString *const kCIAttributeFilterName;
-extern NSString *const kCIAttributeMax;
-extern NSString *const kCIAttributeMin;
-extern NSString *const kCIAttributeSliderMin;
-extern NSString *const kCIAttributeSliderMax;
-extern NSString *const kCIAttributeType;
-
-extern NSString *const kCIAttributeTypeAngle;
-extern NSString *const kCIAttributeTypeBoolean;
-extern NSString *const kCIAttributeTypeDistance;
-extern NSString *const kCIAttributeTypeOffset;
-extern NSString *const kCIAttributeTypePosition;
-extern NSString *const kCIAttributeTypePosition3;
-extern NSString *const kCIAttributeTypeRectangle;
-extern NSString *const kCIAttributeTypeScalar;
-extern NSString *const kCIAttributeTypeTime;
-
-extern NSString *const kCICategoryCompositeOperation;
-extern NSString *const kCICategoryGenerator;
-extern NSString *const kCICategoryGradient;
-extern NSString *const kCICategoryReduction;
-extern NSString *const kCICategoryTransition;
-
 @class CIImage;
 
-@interface CIFilter : NSObject <NSSecureCoding>
+extern NSString * const kCIInputImageKey;
+extern NSString * const kCIOutputImageKey;
+extern NSString * const kCIInputAngleKey;
+extern NSString * const kCIInputSaturationKey;
+extern NSString * const kCIInputBrightnessKey;
+extern NSString * const kCIInputContrastKey;
+extern NSString * const kCIAttributeFilterName;
 
-// The filter of that name: only the ones that are implemented (CILanczosScaleTransform); nil for any other name.
-+ (CIFilter *) filterWithName: (NSString *) name;
-// Nil for a filter that has no output (the base class).
-@property (nonatomic, readonly) CIImage *outputImage;
+// Filters run on the CPU over rendered bitmaps. Darling implements
+// CIColorInvert, CIHueAdjust and CIColorControls; other names give nil, as
+// unknown filter names do on macOS.
+@interface CIFilter : NSObject <NSCopying> {
+    NSString *_name;
+    NSMutableDictionary *_values;
+}
 
-@property (nonatomic, readonly) NSArray<NSString *> *inputKeys;
++ (CIFilter *)filterWithName:(NSString *)name;
++ (CIFilter *)filterWithName:(NSString *)name keysAndValues:(id)key0, ... NS_REQUIRES_NIL_TERMINATION;
++ (CIFilter *)filterWithName:(NSString *)name withInputParameters:(NSDictionary *)params;
++ (NSArray *)filterNamesInCategory:(NSString *)category;
++ (NSArray *)filterNamesInCategories:(NSArray *)categories;
++ (NSString *)localizedNameForFilterName:(NSString *)filterName;
 
-- (void) setDefaults;
+- (NSString *)name;
+- (NSArray *)inputKeys;
+- (NSArray *)outputKeys;
+- (NSDictionary *)attributes;
+- (CIImage *)outputImage;
+- (void)setDefaults;
 
 @end

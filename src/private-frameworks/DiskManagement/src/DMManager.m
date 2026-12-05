@@ -18,24 +18,87 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #import <DiskManagement/DiskManagement.h>
-#import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+
+// Xcode (+[IDEAppStatistics _diskTypes]) asks DMManager about the root disk.
+// The old catch-all stub forwarded every message with a "v@:" signature, so
+// copyRootDisk: handed back garbage that Xcode then CFReleased and crashed on.
+// Darling has no DiskArbitration disks, so report none.
 
 @implementation DMManager
 
+- (void)setDefaultDASession:(void *)session {
+    _defaultDASession = session;
+}
+
+- (void *)defaultDASession {
+    return _defaultDASession;
+}
+
+- (void *)copyRootDisk:(NSError **)error {
+    if (error)
+        *error = nil;
+    return NULL;
+}
+
+- (void *)copyDiskForPath:(NSString *)path error:(NSError **)error {
+    if (error)
+        *error = nil;
+    return NULL;
+}
+
+- (BOOL)isOnSameWholeDiskAsRoot:(void *)disk error:(NSError **)error {
+    if (error)
+        *error = nil;
+    return YES;
+}
+
+- (BOOL)isAppleDiskImage:(void *)disk error:(NSError **)error {
+    if (error)
+        *error = nil;
+    return NO;
+}
+
+- (BOOL)isNetworkDisk:(void *)disk error:(NSError **)error {
+    if (error)
+        *error = nil;
+    return NO;
+}
+
+- (BOOL)isSolidStateDisk:(void *)disk error:(NSError **)error {
+    if (error)
+        *error = nil;
+    return YES;
+}
+
+- (BOOL)isInternalDisk:(void *)disk error:(NSError **)error {
+    if (error)
+        *error = nil;
+    return YES;
+}
+
+// Anything else: answer with nil/0 instead of garbage, with a signature that
+// matches the selector's argument count.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    NSMethodSignature *signature = [super methodSignatureForSelector: aSelector];
+    if (signature != nil)
+        return signature;
+
+    const char *name = sel_getName(aSelector);
+    char types[64] = "@@:";
+    size_t length = 3;
+    for (const char *p = name; *p && length < sizeof(types) - 1; p++)
+        if (*p == ':')
+            types[length++] = '@';
+    types[length] = '\0';
+    return [NSMethodSignature signatureWithObjCTypes: types];
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    id result = nil;
+    if ([[anInvocation methodSignature] methodReturnLength] <= sizeof(result))
+        [anInvocation setReturnValue: &result];
 }
 
 @end

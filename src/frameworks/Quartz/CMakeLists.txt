@@ -29,6 +29,9 @@ add_framework(Quartz
 
 	SOURCES
 		src/Quartz.c
+		QuickLookUI/src/QLPreviewItem.m
+		QuickLookUI/src/QLPreviewPanel.m
+		QuickLookUI/src/QLPreviewView.m
 
 	DEPENDENCIES
 		system

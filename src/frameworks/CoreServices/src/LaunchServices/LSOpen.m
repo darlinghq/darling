@@ -20,8 +20,52 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
-#include <LaunchServices/LaunchServicesPriv.h>
+#include <CoreFoundation/CFBundle.h>
 #include <stdio.h>
+#include <string.h>
+#include <limits.h>
+
+OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSerialNumber *outPSN);
+
+static OSStatus openApplicationURL(CFURLRef url, const LSApplicationParameters *appParams)
+{
+	if (!url || CFGetTypeID(url) != CFURLGetTypeID())
+		return paramErr;
+
+	CFStringRef scheme = CFURLCopyScheme(url);
+	Boolean isFileURL = scheme && CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+	if (scheme)
+		CFRelease(scheme);
+	if (!isFileURL)
+		return paramErr;
+
+	CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, url);
+	if (!bundle)
+		return kLSApplicationNotFoundErr;
+
+	CFURLRef executableURL = CFBundleCopyExecutableURL(bundle);
+	CFRelease(bundle);
+	if (!executableURL)
+		return kLSApplicationNotFoundErr;
+	CFRelease(executableURL);
+
+	char path[PATH_MAX];
+	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof(path)))
+		return paramErr;
+
+	FSRef appRef;
+	OSStatus status = FSPathMakeRef((const UInt8*) path, &appRef, NULL);
+	if (status != noErr)
+		return status;
+
+	LSApplicationParameters params;
+	memset(&params, 0, sizeof(params));
+	if (appParams)
+		params = *appParams;
+	params.application = &appRef;
+
+	return LSOpenApplication(&params, NULL);
+}
 
 OSStatus
 LSOpenURLsWithRole(
@@ -32,45 +76,29 @@ LSOpenURLsWithRole(
   ProcessSerialNumber * outPSNs,
   CFIndex inMaxPSNCount)
 {
-	// Without items, the application in inAppParams is just launched.
-	if ((!inURLs || CFArrayGetCount(inURLs) == 0) && (!inAppParams || !inAppParams->application))
+	if (inAppParams && inAppParams->application)
+		return LSOpenApplication(inAppParams, outPSNs);
+
+	if (!inURLs || CFGetTypeID(inURLs) != CFArrayGetTypeID())
 		return paramErr;
 
-	LSLaunchURLSpec spec;
-	memset(&spec, 0, sizeof(spec));
-	spec.itemURLs = inURLs;
-	// Note: inRole is handled by LaunchServices default role resolution
+	CFIndex count = CFArrayGetCount(inURLs);
+	if (count == 0)
+		return paramErr;
 
-	CFURLRef appURL = NULL;
-	if (inAppParams)
+	OSStatus status = noErr;
+	for (CFIndex i = 0; i < count; i++)
 	{
-		if (inAppParams->application)
-		{
-			char path[4096];
-			if (FSRefMakePath(inAppParams->application, (UInt8*) path, sizeof(path) - 1) == noErr)
-			{
-				CFStringRef urlStr = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
-				if (urlStr)
-				{
-					// Application bundles (.app) are directories
-					appURL = CFURLCreateWithFileSystemPath(NULL, urlStr, kCFURLPOSIXPathStyle, TRUE);
-					CFRelease(urlStr);
-				}
-			}
-		}
-		spec.appURL = appURL;
-		spec.launchFlags = inAppParams->flags;
-		spec.passThruParams = NULL; // passThruParams expects an AEDesc*, not CFArrayRef
+		CFTypeRef value = (CFTypeRef) CFArrayGetValueAtIndex(inURLs, i);
+		if (!value || CFGetTypeID(value) != CFURLGetTypeID())
+			return paramErr;
+
+		status = openApplicationURL((CFURLRef) value, inAppParams);
+		if (status != noErr)
+			return status;
 	}
 
-	// A process that is started gets argv after its executable's path, and environment on top of
-	// the session's environment.
-	OSStatus status = _LSOpenFromURLSpecWithParameters(&spec,
-		inAppParams ? inAppParams->argv : NULL, inAppParams ? inAppParams->environment : NULL, NULL, NULL);
-	if (appURL)
-		CFRelease(appURL);
-
-	return status;
+	return noErr;
 }
 
 OSStatus
