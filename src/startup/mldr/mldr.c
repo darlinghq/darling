@@ -621,13 +621,13 @@ int native_prot(int prot)
 
 #if defined(__x86_64__)
 // Whether this mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h), instead of
-// executing mldr32 for it. mldr32 stays the default until the in-process route also covers threads and signals
-// (darlinghq/darling#3047); DARLING_I386_IN_PROCESS=1 selects it, where the build has it and the kernel runs 32-bit code.
+// executing mldr32 for it: it does where the build has the backend and the kernel runs 32-bit code, unless
+// DARLING_I386_IN_PROCESS=0 is in the environment.
 static bool i386_in_process(void)
 {
 #if DARLING_EMU_COMPAT32
 	const char* setting = getenv("DARLING_I386_IN_PROCESS");
-	if (setting == NULL || strcmp(setting, "1") != 0)
+	if (setting != NULL && strcmp(setting, "0") == 0)
 		return false;
 	char why[160];
 	if (!emu_compat32_supported(why, sizeof(why))) {
