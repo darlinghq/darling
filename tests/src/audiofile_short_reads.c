@@ -1,7 +1,8 @@
 /*
  * AudioFileReadPacketData should return only complete variable-size packets
  * when a read callback supplies fewer bytes than requested. Run with
- * tests/avplayer-fixtures/tones-aac.m4a.
+ * tests/avplayer-fixtures/tones-aac.m4a. Exit status 77 means the file type
+ * cannot be read at all (the host's FFmpeg is missing).
  */
 #include <AudioToolbox/AudioToolbox.h>
 #include <stdio.h>
@@ -67,6 +68,11 @@ int main(int argc, char **argv)
                                                  kAudioFileM4AType, &file);
     if (status) {
         fclose(source.file);
+        if (status == kAudioFileUnsupportedFileTypeError) {
+            // No reader for the MPEG-4 file type, as when the host's FFmpeg is missing
+            printf("SKIP cannot open the AAC fixture: unsupported file type\n");
+            return 77;
+        }
         printf("Cannot open AAC fixture: %d\n", (int)status);
         return 1;
     }
