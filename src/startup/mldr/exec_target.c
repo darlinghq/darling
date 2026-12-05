@@ -43,15 +43,3 @@ const char* mldr_exec_target(int argc, char* const* argv, const char* env_path, 
 	*source = MLDR_TARGET_NONE;
 	return NULL;
 }
-
-int mldr_emulator_argv(const char* emulator, const char* mldr32, int argc, char* const* argv, char** out)
-{
-	int n = 0;
-
-	out[n++] = (char*) emulator;
-	out[n++] = (char*) mldr32;
-	for (int i = 1; i < argc; ++i)
-		out[n++] = argv[i];
-	out[n] = NULL;
-	return n;
-}

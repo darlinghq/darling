@@ -23,6 +23,7 @@ set(mldr_sources
 	interpreter_path.c
 	fat_slice.c
 	exec_target.c
+	emu/emu_external.c
 	exec_policy.c
 	commpage.c
 	elfcalls/elfcalls.c
@@ -125,6 +126,10 @@ add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)
+
+add_executable(mldr_emu_external_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_external.c emu/emu_external.c)
+target_include_directories(mldr_emu_external_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_emu_external COMMAND mldr_emu_external_test)
 
 add_executable(mldr_thread_stack_test ${CMAKE_SOURCE_DIR}/tests/mldr/thread_stack.c elfcalls/thread_stack.c)
 target_include_directories(mldr_thread_stack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)

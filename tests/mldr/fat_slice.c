@@ -109,7 +109,8 @@ int main(void)
 	}
 
 	// an aarch64 host (native arm64, fallback arm) finds nothing to run in an i386-only file; mldr then asks
-	// for the i386 slice alone (native x86, no fallback) to decide whether to hand the program to an emulator
+	// for each guest architecture's slice alone (native = that architecture, no fallback) to find one an
+	// external emulator is configured for
 	{
 		struct arch i386only[] = { { X86, 3, 0x1000, 0x10 } };
 		struct arch ppc_i386[] = { { 18, 0, 0x1000, 0x10 }, { X86, 3, 0x2000, 0x10 } };

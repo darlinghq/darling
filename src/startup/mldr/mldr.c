@@ -47,6 +47,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "interpreter_path.h"
 #include "fat_slice.h"
 #include "exec_target.h"
+#include "emu/emu_external.h"
 #include "exec_policy.h"
 #include <sys/resource.h>
 #include <sys/prctl.h>
@@ -145,9 +146,7 @@ static void load64(int fd, bool expect_dylinker, struct load_results* lr);
 #ifdef __x86_64__
 static void reexec32(char** argv);
 #endif
-#if defined(__aarch64__)
-static void exec_i386_emulator(char** argv);
-#endif
+static void maybe_exec_external_emulator(uint32_t cputype, char** argv);
 static void load32(int fd, bool expect_dylinker, struct load_results* lr);
 static void load_fat(int fd, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
@@ -177,10 +176,12 @@ static uint32_t stack_size = 0;
 // the path of the executable being started, for messages
 static const char* exec_path = NULL;
 
-// the host path of the program to start, set when mldr32 is run under an emulator
-#define MLDR_EXEC_PATH_ENV "__mldr_exec_path"
-// host environment variable naming an emulator that can run i386 code on an aarch64 host
-#define MLDR_I386_EMULATOR_ENV "DARLING_I386_EMULATOR"
+// whether the program path came after the '!' in argv[0] (or from EMU_EXTERNAL_EXEC_PATH_ENV) rather than argv[1]
+static bool exec_path_explicit = false;
+
+// set when this mldr is the loader an external emulator runs (emu/emu_external.h): the guest architecture
+// the outer mldr chose
+static uint32_t external_guest_cputype = 0;
 
 // how many times mldr executed itself again to place the top of the address space
 #define LAYOUT_RETRY_ENV "__mldr_layout_retry"
@@ -212,7 +213,8 @@ int main(int argc, char** argv, char** envp)
 	size_t orig_argv0_len = 0;
 	const char* orig_argv1 = NULL;
 	const char* exec_path_env;
-	bool explicit_path;
+	const char* external_guest;
+	cpu_type_t forced_arch;
 
 	mldr_load_results.kernfd = -1;
 	mldr_load_results.argc = argc;
@@ -223,13 +225,21 @@ int main(int argc, char** argv, char** envp)
 	}
 	mldr_load_results.envp = envp;
 
-	// An mldr32 started by an emulator cannot be given the path in argv[0] (the emulator sets it),
-	// see exec_i386_emulator().
-#ifdef __i386__
-	exec_path_env = getenv(MLDR_EXEC_PATH_ENV);
-#else
-	exec_path_env = NULL;
-#endif
+	// A loader started by an external emulator cannot be given the path in argv[0] (the emulator sets it);
+	// see maybe_exec_external_emulator().
+	external_guest = getenv(EMU_EXTERNAL_GUEST_ENV);
+	if (external_guest != NULL)
+	{
+		external_guest_cputype = emu_external_arch_cputype(external_guest);
+		if (external_guest_cputype == 0)
+		{
+			fprintf(stderr, "mldr: unknown guest architecture in " EMU_EXTERNAL_GUEST_ENV ": %s\n", external_guest);
+			return 1;
+		}
+		exec_path_env = getenv(EMU_EXTERNAL_EXEC_PATH_ENV);
+	}
+	else
+		exec_path_env = NULL;
 
 	// sys_execve() passes the original file path appended to the mldr path in argv[0].
 	target = mldr_exec_target(argc, argv, exec_path_env, &target_source);
@@ -238,7 +248,7 @@ int main(int argc, char** argv, char** envp)
 		fprintf(stderr, "mldr is part of Darling. It is not to be executed directly.\n");
 		return 1;
 	}
-	explicit_path = target_source != MLDR_TARGET_ARGV1;
+	exec_path_explicit = target_source != MLDR_TARGET_ARGV1;
 
 	if (argc <= 1)
 		fprintf(stderr, "mldr: warning: Executing with no argv[0]. Continuing anyway, but this is probably a bug.\n");
@@ -256,10 +266,17 @@ int main(int argc, char** argv, char** envp)
 	exec_path = filename;
 
 #ifdef __i386__
-	load(filename, CPU_TYPE_X86, false, argv, &mldr_load_results); // accept i386 only
+	forced_arch = CPU_TYPE_X86; // accept i386 only
+	if (external_guest_cputype != 0 && external_guest_cputype != CPU_TYPE_X86)
+	{
+		fprintf(stderr, "mldr32 runs i386 programs only, not %s ones\n", external_guest);
+		return 1;
+	}
 #else
-	load(filename, 0, false, argv, &mldr_load_results);
+	// under an external emulator, the slice the outer mldr chose
+	forced_arch = (cpu_type_t) external_guest_cputype;
 #endif
+	load(filename, forced_arch, false, argv, &mldr_load_results);
 
 	// this was previously necessary when we were loading the binary from the LKM
 	// (presumably because the break was detected incorrectly)
@@ -298,7 +315,7 @@ int main(int argc, char** argv, char** envp)
 	memmove(mldr_load_results.argv[0], orig_argv1, arg_strings_total_size_after);
 	memset(mldr_load_results.argv[0] + arg_strings_total_size_after, 0, orig_argv0_len);
 
-	if (!explicit_path) {
+	if (!exec_path_explicit) {
 		vchroot_unexpand_interpreter(&mldr_load_results);
 	}
 
@@ -411,6 +428,20 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 		exit(1);
 	}
 
+	// a thin file of an architecture that only an external emulator runs (or that is configured to replace
+	// the host's own route) goes to that emulator; universal files are handled in load_fat()
+	if (!expect_dylinker && (magic == MH_MAGIC_64 || magic == MH_CIGAM_64 || magic == MH_MAGIC || magic == MH_CIGAM))
+	{
+		uint32_t cputype;
+
+		if (pread(fd, &cputype, sizeof(cputype), 4) == sizeof(cputype))
+		{
+			if (magic == MH_CIGAM_64 || magic == MH_CIGAM)
+				cputype = __builtin_bswap32(cputype);
+			maybe_exec_external_emulator(cputype, argv);
+		}
+	}
+
 	if (magic == MH_MAGIC_64 || magic == MH_CIGAM_64)
 	{
 #if defined(__x86_64__) || defined(__aarch64__)
@@ -494,24 +525,27 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 			native, fallbacks, nfallbacks, &slice))
 	{
 		case MLDR_FAT_OK:
+			// a slice picked by preference or force that only an external emulator runs, or one whose
+			// architecture is configured to replace the host's own route
+			if (!expect_dylinker)
+				maybe_exec_external_emulator(slice.cputype, argv);
 			break;
 		case MLDR_FAT_NO_MATCH:
-#if defined(__aarch64__)
-			if (forced_arch == 0)
+			// nothing the host or an in-process backend runs: the first slice an external emulator is
+			// configured for
+			if (!expect_dylinker && forced_arch == 0)
 			{
-				uint32_t x86_prefs[4] = {0, 0, 0, 0};
-				struct mldr_fat_slice i386_slice;
+				static const uint32_t no_prefs[4] = {0, 0, 0, 0};
 
-				if (mldr_fat_select(header, (size_t) got, (uint64_t) st.st_size, x86_prefs, 0, CPU_TYPE_X86, 0,
-						&i386_slice) == MLDR_FAT_OK)
+				for (size_t i = 0; emu_external_arch_order[i] != 0; i++)
 				{
-					exec_i386_emulator(argv);
-					fprintf(stderr, "This binary has an i386 slice but none this host can run. "
-							"Set " MLDR_I386_EMULATOR_ENV " to an emulator that can run i386 programs.\n");
-					exit(1);
+					struct mldr_fat_slice guest_slice;
+
+					if (mldr_fat_select(header, (size_t) got, (uint64_t) st.st_size, no_prefs, 0,
+							emu_external_arch_order[i], 0, &guest_slice) == MLDR_FAT_OK)
+						maybe_exec_external_emulator(guest_slice.cputype, argv);
 				}
 			}
-#endif
 			fprintf(stderr, "No supported architecture found in fat binary.\n");
 			exit(1);
 		default:
@@ -592,53 +626,103 @@ static void reexec32(char** argv)
 	abort();
 }
 
-#if defined(__aarch64__)
-// Runs mldr32 (an i386 ELF) under the emulator named by MLDR_I386_EMULATOR_ENV, which is invoked as
-// `emulator mldr32 args...`. The emulator sets the program's argv[0] to mldr32's path, so the program path
-// travels in MLDR_EXEC_PATH_ENV. Returns only if no emulator is configured; exits if it cannot be executed.
-static void exec_i386_emulator(char** argv)
+// The architecture this mldr is built for, and whether it runs `cputype` itself: its own architecture, and
+// i386 on x86_64 hosts (through mldr32, see reexec32())
+#if defined(__x86_64__)
+#define MLDR_SELF_CPU_TYPE CPU_TYPE_X86_64
+#elif defined(__i386__)
+#define MLDR_SELF_CPU_TYPE CPU_TYPE_X86
+#elif defined(__aarch64__)
+#define MLDR_SELF_CPU_TYPE CPU_TYPE_ARM64
+#else
+#error Unsupported CPU architecture
+#endif
+
+static bool host_runs_cputype(uint32_t cputype)
 {
-	const char* emulator = getenv(MLDR_I386_EMULATOR_ENV);
-	char selfpath[1024];
-	ssize_t len;
+#if defined(__x86_64__)
+	if (cputype == CPU_TYPE_X86)
+		return true;
+#endif
+	return cputype == MLDR_SELF_CPU_TYPE;
+}
+
+static const char* env_get(const char* name)
+{
+	return getenv(name);
+}
+
+// The external emulator backend (emu/emu_external.h): if an image of `cputype` is to run under an external
+// emulator, replaces this process with `<emulator> <its arguments> <loader> <argv[1]...>`. Returns when the
+// image stays here; exits if the configuration is unusable or the emulator cannot be executed.
+static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
+{
+	struct emu_external_config config;
+	char error[256];
+	char self[EMU_EXTERNAL_PATH_MAX];
+	char default_loader[EMU_EXTERNAL_PATH_MAX];
+	const char* arch = emu_external_arch_name(cputype);
+	enum emu_external_config_result result;
+	bool in_process;
 	int argc = 0;
 	char** nargv;
+	size_t nargv_size;
+	ssize_t len;
 
-	if (emulator == NULL || emulator[0] == '\0')
+	if (arch == NULL || argv == NULL || !emu_external_is_set(cputype, env_get))
 		return;
 
-	len = readlink("/proc/self/exe", selfpath, sizeof(selfpath)-3);
-	if (len == -1)
+	len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (len < 0)
+		len = 0;
+	self[len] = '\0';
+	emu_external_default_loader(self, MLDR_SELF_CPU_TYPE, cputype, default_loader, sizeof(default_loader));
+
+	result = emu_external_config_get(cputype, env_get, default_loader, &config,
+			error, sizeof(error));
+
+	in_process = (cputype & CPU_ARCH_ABI64) ? mldr_emulated_cputype64((int32_t) cputype)
+		: mldr_emulated_cputype32((int32_t) cputype);
+	if (!emu_external_wanted(host_runs_cputype(cputype), in_process, result != EMU_EXTERNAL_NOT_CONFIGURED,
+			config.replace_native, external_guest_cputype != 0))
+		return;
+
+	if (result == EMU_EXTERNAL_INVALID)
 	{
-		perror("Cannot readlink /proc/self/exe");
+		fprintf(stderr, "mldr: cannot run the %s program %s under an external emulator: %s\n", arch, exec_path, error);
 		exit(1);
 	}
-	selfpath[len] = '\0';
-	strcat(selfpath, "32");
 
 	while (argv[argc] != NULL)
 		++argc;
 
-	nargv = (char**) calloc((size_t) argc + 2, sizeof(char*));
+	nargv_size = EMU_EXTERNAL_MAX_WORDS + (size_t) argc + 2;
+	nargv = (char**) calloc(nargv_size, sizeof(char*));
 	if (nargv == NULL)
 	{
 		fprintf(stderr, "Out of memory\n");
 		exit(1);
 	}
-	mldr_emulator_argv(emulator, selfpath, argc, argv, nargv);
-
-	if (setenv(MLDR_EXEC_PATH_ENV, exec_path, 1) != 0)
+	if (emu_external_argv(&config, argc, argv, nargv, nargv_size) < 0)
 	{
-		perror("Cannot set " MLDR_EXEC_PATH_ENV);
+		fprintf(stderr, "mldr: " EMU_EXTERNAL_ENV_PREFIX "%s has more than %d words\n", arch, EMU_EXTERNAL_MAX_WORDS);
 		exit(1);
 	}
 
-	execv(emulator, nargv);
+	// The emulator sets the loader's argv[0] itself, so a path given after the '!' in argv[0] travels in the
+	// environment. A path taken from argv[1] is still argv[1] for the loader.
+	if (setenv(EMU_EXTERNAL_GUEST_ENV, arch, 1) != 0 ||
+			(exec_path_explicit && setenv(EMU_EXTERNAL_EXEC_PATH_ENV, exec_path, 1) != 0))
+	{
+		perror("mldr: cannot set the environment for the external emulator");
+		exit(1);
+	}
 
-	fprintf(stderr, "Cannot execute the i386 emulator %s: %s\n", emulator, strerror(errno));
+	execv(nargv[0], nargv);
+
+	fprintf(stderr, "mldr: cannot execute the %s emulator %s: %s\n", arch, nargv[0], strerror(errno));
 	exit(1);
 }
-#endif
 
 // Given that there's no proper way of passing special parameters to the binary loader
 // via execve(), we must do this via env variables
@@ -702,9 +786,8 @@ static void unset_special_env() {
 	unsetenv("__mldr_lifetime_pipe");
 	unsetenv("__mldr_nofile");
 	unsetenv(LAYOUT_RETRY_ENV);
-#ifdef __i386__
-	unsetenv(MLDR_EXEC_PATH_ENV);
-#endif
+	unsetenv(EMU_EXTERNAL_GUEST_ENV);
+	unsetenv(EMU_EXTERNAL_EXEC_PATH_ENV);
 };
 
 int __mldr_inherited_nofile_limit(unsigned int limits[2]) {

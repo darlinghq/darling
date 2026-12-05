@@ -23,6 +23,8 @@ endif()
 # The emulation layer (mldr/emu/): the Mach-O architectures mldr runs through an emulator backend on
 # this host, besides the host's own. Its host side exists for aarch64 hosts so far, with x86_64 and
 # i386 guests; the backend is a library mldr loads at run time (FEX's libdarling-fexcore.so).
+# Other guest architectures (and these, when left out of the list) can be run by the external
+# emulator backend instead, which is configured at run time (mldr/emu/emu_external.h).
 if (NOT DEFINED DARLING_EMU_GUESTS)
 	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		set(DARLING_EMU_GUESTS x86_64 i386)

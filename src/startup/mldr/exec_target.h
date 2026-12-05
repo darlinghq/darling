@@ -24,7 +24,7 @@ enum mldr_exec_target_source
 {
 	MLDR_TARGET_NONE = 0, // no program path was given
 	MLDR_TARGET_ARGV0,    // after the '!' in argv[0] (what sys_execve() passes)
-	MLDR_TARGET_ENV,      // the __mldr_exec_path environment variable (mldr32 started by an emulator)
+	MLDR_TARGET_ENV,      // the __mldr_exec_path environment variable (a loader started by an external emulator)
 	MLDR_TARGET_ARGV1,    // argv[1]
 };
 
@@ -35,13 +35,5 @@ enum mldr_exec_target_source
  * is NULL (with *source MLDR_TARGET_NONE) when no path is available.
  */
 const char* mldr_exec_target(int argc, char* const* argv, const char* env_path, enum mldr_exec_target_source* source);
-
-/**
- * Builds the arguments for running `mldr32` under `emulator`: emulator, mldr32,
- * then argv[1..argc-1], then NULL. The program path does not travel in them
- * (see MLDR_TARGET_ENV). `out` must have room for argc + 2 pointers, argc >= 1.
- * Returns the number of pointers written before the NULL.
- */
-int mldr_emulator_argv(const char* emulator, const char* mldr32, int argc, char* const* argv, char** out);
 
 #endif
