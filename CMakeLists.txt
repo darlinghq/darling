@@ -276,6 +276,14 @@ option(DARLING_PPC "Build a 32-bit PowerPC slice of a whitelist of libraries (ne
 # Host-side unit tests, run with ctest from the build directory
 enable_testing()
 
+add_test(NAME gl_extension_name_match
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/gl-extension-name-match-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+add_test(NAME x11_size_hint_conversion
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/x11-size-hints-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Compile sudo regression tests for the host, including during cross builds.
 add_test(NAME sudo_parser
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"

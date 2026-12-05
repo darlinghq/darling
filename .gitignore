@@ -33,6 +33,28 @@ Module.symvers
 # (anchored to the top level only -- this used to be unanchored and silently
 # ignored any "tests" directory anywhere in the tree, e.g. src/CoreAudio/**/tests/)
 /tests/*
+!/tests/cgcolorconversioninfo-contract.c
+!/tests/gl-extension-name-match.c
+!/tests/gl-extension-name-match-host.sh
+!/tests/x11-size-hints-host.sh
+!/tests/src/
+/tests/src/*
+!/tests/src/appkit_gridview_keyed_coding.m
+!/tests/src/appkit_symbol_images.m
+!/tests/src/appkit_split_view_item_contract.m
+!/tests/src/appkit_secure_text_field_cell_contract.m
+!/tests/src/appkit_dynamic_color_catalog_resolution.m
+!/tests/src/appkit_drawing_appearance_context.m
+!/tests/src/appkit_menu_item_cell_size_contract.m
+!/tests/src/appkit_symbol_asset_lookup.m
+!/tests/src/appkit_textfieldcell_value_binding.m
+!/tests/src/appkit_textview_alignment.m
+!/tests/src/appkit_textview_change_font_undo.m
+!/tests/src/appkit_textview_change_font_typing_attributes.m
+!/tests/src/appkit_textview_underline_toggle.m
+!/tests/src/x11_fixed_window_size_contract.m
+!/tests/src/x11_fixed_window_size_contract_x11.c
+!/tests/src/x11_size_hint_conversion.c
 !/tests/adhoc-sign/
 !/tests/adhoc-sign/**
 !/tests/coreaudio/

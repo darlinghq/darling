@@ -97,9 +97,11 @@ static CFDataRef encodeImage(CGImageRef image, CFDictionaryRef destinationProper
     return output;
 }
 
-static bool encodedSize(CFDataRef data, size_t *width, size_t *height) {
+static bool encodedSizeAtIndex(CFDataRef data, size_t index, size_t *width, size_t *height) {
     CGImageSourceRef source = CGImageSourceCreateWithData(data, NULL);
-    CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+    CGImageRef image = source && index < CGImageSourceGetCount(source)
+        ? CGImageSourceCreateImageAtIndex(source, index, NULL)
+        : NULL;
     bool ok = image != NULL;
     if (ok) {
         *width = CGImageGetWidth(image);
@@ -108,6 +110,33 @@ static bool encodedSize(CFDataRef data, size_t *width, size_t *height) {
     if (image) CGImageRelease(image);
     if (source) CFRelease(source);
     return ok;
+}
+
+static bool encodedSize(CFDataRef data, size_t *width, size_t *height) {
+    return encodedSizeAtIndex(data, 0, width, height);
+}
+
+static CFDataRef encodeTwoImages(CGImageRef first, CGImageRef second,
+                                 CFDictionaryRef destinationProperties) {
+    CFMutableDataRef output = CFDataCreateMutable(kCFAllocatorDefault, 0);
+    if (output == NULL) return NULL;
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData(
+        output, CFSTR("public.tiff"), 2, NULL);
+    if (destination == NULL) {
+        CFRelease(output);
+        return NULL;
+    }
+    if (destinationProperties)
+        CGImageDestinationSetProperties(destination, destinationProperties);
+    CGImageDestinationAddImage(destination, first, NULL);
+    CGImageDestinationAddImage(destination, second, NULL);
+    bool finalized = CGImageDestinationFinalize(destination);
+    CFRelease(destination);
+    if (!finalized) {
+        CFRelease(output);
+        return NULL;
+    }
+    return output;
 }
 
 static void expectEncodedSize(CGImageRef image, CFDictionaryRef destinationProperties,
@@ -151,8 +180,9 @@ int main(void) {
     CGImageRef landscape = makeRGBImage(8, 4);
     CGImageRef portrait = makeRGBImage(4, 8);
     CGImageRef small = makeRGBImage(4, 2);
-    expect(landscape && portrait && small, "test images are created");
-    if (!landscape || !portrait || !small) return 1;
+    CGImageRef medium = makeRGBImage(6, 3);
+    expect(landscape && portrait && small && medium, "test images are created");
+    if (!landscape || !portrait || !small || !medium) return 1;
 
     CFDictionaryRef limitFour = maxPixelProperties(4);
     CFDictionaryRef limitThree = maxPixelProperties(3);
@@ -173,6 +203,19 @@ int main(void) {
     expectEncodedSize(landscape, limitFour, NULL, true, 4, 2,
                       "AddImageFromSource applies the pixel limit");
 
+    CFDataRef twoImages = encodeTwoImages(landscape, medium, limitFour);
+    CGImageSourceRef twoImageSource = twoImages
+        ? CGImageSourceCreateWithData(twoImages, NULL)
+        : NULL;
+    size_t firstWidth = 0, firstHeight = 0, secondWidth = 0, secondHeight = 0;
+    bool bothImagesScaled = twoImageSource && CGImageSourceGetCount(twoImageSource) == 2 &&
+        encodedSizeAtIndex(twoImages, 0, &firstWidth, &firstHeight) &&
+        encodedSizeAtIndex(twoImages, 1, &secondWidth, &secondHeight) &&
+        firstWidth == 4 && firstHeight == 2 && secondWidth == 4 && secondHeight == 2;
+    expect(bothImagesScaled, "destination-wide limit applies to every image");
+    if (twoImageSource) CFRelease(twoImageSource);
+    if (twoImages) CFRelease(twoImages);
+
     CFStringRef wrongType = CFSTR("4");
     const void *invalidKeys[] = { kCGImageDestinationImageMaxPixelSize };
     const void *invalidValues[] = { wrongType };
@@ -192,6 +235,7 @@ int main(void) {
     CGImageRelease(landscape);
     CGImageRelease(portrait);
     CGImageRelease(small);
+    CGImageRelease(medium);
 
     if (failures == 0) printf("PASS\n");
     return failures != 0;
