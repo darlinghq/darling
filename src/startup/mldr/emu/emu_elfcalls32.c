@@ -6,6 +6,7 @@
 #include "emu_dlsym32.h"
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
+#include "emu_stub32.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
@@ -38,8 +39,8 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child),
 };
 
-#define STUB_SIZE 8
-#define TABLE_OFFSET 512 // after the stubs (34 * 8 bytes), in the same page
+#define STUB_SIZE EMU_STUB32_SIZE
+#define TABLE_OFFSET 1024 // after the stubs (34 * 16 bytes), in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -62,16 +63,6 @@ static pthread_key_t g_dlerror_key;
 static pthread_once_t g_dlerror_once = PTHREAD_ONCE_INIT;
 static __thread unsigned char t_dlerror_pending;
 
-static void write_stub(uint8_t* dst, uint32_t nr)
-{
-	// movl $nr, %eax (0xb8 imm32); int $0x80 (0xcd 0x80); ret (0xc3); padding
-	dst[0] = 0xb8;
-	memcpy(&dst[1], &nr, sizeof(nr));
-	dst[5] = 0xcd;
-	dst[6] = 0x80;
-	dst[7] = 0xc3;
-}
-
 uint32_t emu_elfcalls32_table(const struct elf_calls* host)
 {
 	pthread_mutex_lock(&g_table_lock);
@@ -84,7 +75,7 @@ uint32_t emu_elfcalls32_table(const struct elf_calls* host)
 		}
 		uint32_t* table = (uint32_t*)((uint8_t*)base + TABLE_OFFSET);
 		for (uint32_t i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
-			write_stub((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
+			emu_write_stub32((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
 			table[i] = (uint32_t)((uintptr_t)base + i * STUB_SIZE);
 		}
 		if (mprotect(base, page, PROT_READ | PROT_EXEC) != 0) {
@@ -919,4 +910,18 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 	state->eax = (uint32_t)ret;
 	state->unwind_thread = emu_elfcalls_has_pending_terminate() ? 1 : 0;
 	return ret;
+}
+
+bool emu_stub32_dispatch(struct emu_i386_state* state, long* ret)
+{
+	const uint32_t nr = state->eax;
+	if (nr >= DARLING_EMU_ELFCALL_SYSCALL_BASE && nr - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT) {
+		*ret = emu_elfcalls32_dispatch(nr - DARLING_EMU_ELFCALL_SYSCALL_BASE, state);
+		return true;
+	}
+	if (nr >= DARLING_EMU_DLSYM_SYSCALL_BASE && nr - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS) {
+		*ret = emu_dlsym32_dispatch(nr - DARLING_EMU_DLSYM_SYSCALL_BASE, state);
+		return true;
+	}
+	return false;
 }

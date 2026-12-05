@@ -7,6 +7,7 @@
 #include "emu_hostobj32.h"
 #include "emu_x11_layout.h"
 #include "emu_x11_thunks.h"
+#include "emu_stub32.h"
 #include <dlfcn.h>
 #include <elf.h>
 #include <errno.h>
@@ -18,7 +19,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#define DLSYM32_STUB_SIZE 8U
+#define DLSYM32_STUB_SIZE EMU_STUB32_SIZE
 
 struct dlsym32_slot {
 	void* target;
@@ -59,15 +60,6 @@ void emu_dlsym32_fork_unlock(bool is_child)
 	}
 }
 
-static void write_i386_stub(uint8_t* dst, uint32_t nr)
-{
-	dst[0] = 0xb8;
-	memcpy(&dst[1], &nr, sizeof(nr));
-	dst[5] = 0xcd;
-	dst[6] = 0x80;
-	dst[7] = 0xc3;
-}
-
 static bool ensure_stub_pool_locked(void)
 {
 	if (g_dlsym32_stubs)
@@ -80,7 +72,7 @@ static bool ensure_stub_pool_locked(void)
 	if (base == MAP_FAILED)
 		return false;
 	for (uint32_t i = 0; i < DARLING_EMU_DLSYM_MAX_SLOTS; i++)
-		write_i386_stub(base + (size_t)i * DLSYM32_STUB_SIZE, DARLING_EMU_DLSYM_SYSCALL_BASE + i);
+		emu_write_stub32(base + (size_t)i * DLSYM32_STUB_SIZE, DARLING_EMU_DLSYM_SYSCALL_BASE + i);
 	if (mprotect(base, area_sz, PROT_READ | PROT_EXEC) != 0) {
 		(void)emu_guest32_host_munmap(base, area_sz);
 		return false;

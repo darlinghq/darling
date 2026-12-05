@@ -44,7 +44,7 @@ int emu_dlsym32_marshal_call(const void* fn, const char* sym_name, const char* s
 	emu_dlsym32_wrap_fn_t wrap_proc);
 
 // Wraps a resolved host symbol for an i386 guest: returns < 4 GiB data addresses directly (refusing >= 4 GiB
-// STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX int $0x80 stubs.
+// STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX stubs (emu_stub32.h).
 // A thunk name wins by name alone and gets sym_addr as host_target; a needs_host thunk with none is refused (0, err_out).
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap);
 

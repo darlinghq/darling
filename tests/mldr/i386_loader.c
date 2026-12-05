@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 #include "emu/emu_bridge.h"
 #include "emu/emu_guest_alloc32.h"
+#include "emu/emu_stub32.h"
 #include "i386_loader_stubs.h"
 
 #define GEN_32BIT
@@ -48,6 +49,7 @@ uint32_t emu_dlsym32_wrap(void* sym, const char* name, char* err, size_t cap) { 
 void emu_dlsym32_fork_lock(void) {}
 void emu_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
 void emu_dlsym32_fork_reset(void) {}
+long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state) { (void)slot; (void)state; return -ENOSYS; }
 
 static int failures;
 
@@ -289,8 +291,9 @@ static int whole_path(uintptr_t unused)
 		return 18;
 	const uint32_t* table = (const uint32_t*)elfcalls;
 	for (unsigned i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
-		const uint8_t* stub = (const uint8_t*)(uintptr_t)table[i];
-		if (table[i] == 0 || stub[0] != 0xb8 || stub[5] != 0xcd || stub[6] != 0x80)
+		uint8_t expected[EMU_STUB32_SIZE];
+		emu_write_stub32(expected, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
+		if (table[i] == 0 || memcmp((const void*)(uintptr_t)table[i], expected, sizeof(expected)) != 0)
 			return 19;
 	}
 	return 0;
