@@ -122,6 +122,17 @@ foreach (entry IN LISTS contract)
 	endforeach ()
 endforeach ()
 
+# 5b. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
+# libstdc++.6 re-exports the C++ runtime
+run(shim "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libgcc_s.1.dylib")
+if (NOT shim MATCHES "/usr/lib/darling/libdarling_gcc_s.1.dylib")
+	fail("libgcc_s.1.dylib (ppc) does not load the private GCC runtime")
+endif ()
+run(stdcxx "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libstdc++.6.dylib")
+if (NOT stdcxx MATCHES "/usr/lib/darling/libdarling_stdcxx.6.dylib")
+	fail("libstdc++.6 (ppc) does not load the private C++ runtime")
+endif ()
+
 # 6. Adding the slice again leaves the file as it was
 set(scratch "${BUILD_DIR}/ppc-slice-test")
 file(REMOVE_RECURSE "${scratch}")
