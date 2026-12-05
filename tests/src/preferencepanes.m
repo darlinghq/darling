@@ -24,7 +24,8 @@
 // Behaviour the header does not spell out is pinned from black-box runs of this
 // test and of a probe on macOS 10.14.4 and 26.7.3 (this test builds and passes
 // there, except for the nib cases on 32-bit i386 of 10.14.4, whose AppKit
-// cannot load the fixtures).
+// cannot load the fixtures). The nib outlet ownership blocks at the end were run
+// on Darling only; their expected values come from a probe on macOS 26.1.
 #import <Cocoa/Cocoa.h>
 #import <PreferencePanes/PreferencePanes.h>
 #import <objc/runtime.h>
@@ -346,7 +347,7 @@ int main(int argc, char **argv)
 
 		// QUIRK test: a nib connects the outlets of a pane with a reference of the pane's own.
 		// The retain counts of a plain owner are the baseline (measured on macOS 26.1: window 2 and
-		// first key view 1 for the plain owner, one more each for the system pane). The three blocks
+		// first key view 1 for the plain owner, one more each for the system pane). The four blocks
 		// below have been run on Darling only; their expected values come from that probe.
 		{
 			signal(SIGSEGV, OnCrash);
@@ -391,27 +392,67 @@ int main(int argc, char **argv)
 			Pump();
 			CHECK(!gWindowFreed && gKeyViewsFreed == 0, "the pane keeps its nib objects alive after the top-level objects are dropped (window freed %d, key views freed %lu)", gWindowFreed, (unsigned long)gKeyViewsFreed);
 
-			[pane release];
-			CHECK(gKeyViewsFreedBeforeWindow == 0, "the pane's release does not free key views of a window that is still alive (%lu)", (unsigned long)gKeyViewsFreedBeforeWindow);
-			Pump();
-			[NSApp updateWindows];
-			Pump();
+			@autoreleasepool {
+				[pane release];
+				CHECK(gKeyViewsFreedBeforeWindow == 0, "the pane's release does not free key views of a window that is still alive (%lu)", (unsigned long)gKeyViewsFreedBeforeWindow);
+				Pump();
+				[NSApp updateWindows];
+				Pump();
+			}
 			CHECK(gWindowFreed, "the nib window is freed once the pane is released and the application's window list let go of it");
 			CHECK(gKeyViewsFreedBeforeWindow == 0 && gKeyViewsFreed == 3, "the key views follow the window: freed %lu, before the window %lu", (unsigned long)gKeyViewsFreed, (unsigned long)gKeyViewsFreedBeforeWindow);
 		}
 
-		// The loadMainView path takes the window out of the nib and drops it; releasing the pane afterwards
-		// does not release anything twice.
+		// Loading a nib again into the same pane connects the outlets again: the pane lets go of the objects of
+		// the first load, and only then.
 		{
+			gWindowFreed = NO;
+			gKeyViewsFreed = gKeyViewsFreedBeforeWindow = 0;
+			LogPane *pane = [[LogPane alloc] initWithBundle:mainBundle];
+			NSArray *first = LoadTopLevelObjects(mainBundle, pane);
+			NSWindow *firstWindow = [pane valueForKey:@"_window"];
+			object_setClass(firstWindow, [SpyWindow class]);
+			for (NSString *key in @[ @"_initialKeyView", @"_firstKeyView", @"_lastKeyView" ])
+				object_setClass([pane valueForKey:key], [SpyButton class]);
+
+			NSArray *second = LoadTopLevelObjects(mainBundle, pane);
+			CHECK([pane valueForKey:@"_window"] != nil && [pane valueForKey:@"_window"] != firstWindow, "the second load connected a new window");
+			CHECK(!gWindowFreed && gKeyViewsFreed == 0, "the first objects are still alive while their top-level array is (window freed %d, key views freed %lu)", gWindowFreed, (unsigned long)gKeyViewsFreed);
+
+			@autoreleasepool {
+				[first release];
+				Pump();
+				[NSApp updateWindows];
+				Pump();
+			}
+			CHECK(gWindowFreed, "the pane let go of the window of the first load when the second load connected its outlet");
+			CHECK(gKeyViewsFreedBeforeWindow == 0 && gKeyViewsFreed == 3, "the pane let go of the key views of the first load: freed %lu, before the window %lu", (unsigned long)gKeyViewsFreed, (unsigned long)gKeyViewsFreedBeforeWindow);
+
+			@autoreleasepool {
+				[second release];
+				[pane release];
+				Pump();
+			}
+		}
+
+		// The loadMainView path takes the content view out of the nib window and clears _window. The nib's own
+		// reference to its top-level window is not released by anyone (the setter's reference is the one that
+		// assignMainView releases), so the window outlives the pane. macOS measured the same: the window is
+		// still alive after the pane is freed. This pins that, and that releasing the pane releases nothing twice.
+		{
+			gWindowFreed = NO;
 			gKeyViewsFreed = 0;
 			SpyPane *pane = [[SpyPane alloc] initWithBundle:mainBundle];
 			NSView *view = [pane loadMainView];
 			CHECK(view != nil && view == pane.mainView && [pane valueForKey:@"_window"] == nil, "loadMainView with spies");
-			CHECK(gKeyViewsFreed == 0, "no key view is freed while the pane is alive (%lu)", (unsigned long)gKeyViewsFreed);
-			[pane release];
-			Pump();
-			[NSApp updateWindows];
-			Pump();
+			CHECK(!gWindowFreed && gKeyViewsFreed == 0, "nothing is freed while the pane is alive (window %d, key views %lu)", gWindowFreed, (unsigned long)gKeyViewsFreed);
+			@autoreleasepool {
+				[pane release];
+				Pump();
+				[NSApp updateWindows];
+				Pump();
+			}
+			CHECK(!gWindowFreed, "the nib window outlives the pane on the loadMainView path, as on macOS");
 			CHECK([NSApp windows] != nil, "the window list is intact after the pane of the loadMainView path is released");
 		}
 
