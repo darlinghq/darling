@@ -27,6 +27,7 @@
 #include "emu/emu_dlsym32.h"
 #include "emu/emu_elfcalls32.h"
 #include "emu/emu_hostobj32.h"
+#include "emu/emu_x11_thunks.h"
 #include "emu/emu_syscall32.h"
 
 // The i386 dispatcher called with guest registers, on guest memory below 4 GiB, against the real host kernel.
@@ -1363,9 +1364,25 @@ static void test_elfcalls32(void)
 	check(elfcall(EC(dlsym), 0, s_nosym, NULL) == 0 &&
 		strcmp((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "nosym:nope_fn") == 0,
 		"dlsym snapshots host dlerror on missing symbol");
+	check(elfcall(EC(dlsym), 0, gstr("XOpenIM"), NULL) != 0,
+		"dlsym returns a stub for a thunked name the host cannot resolve");
 	check(elfcall(EC(dlsym), 0, s_optind, NULL) == 0 &&
 		strstr((const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL), "above 4 GiB") != NULL,
 		"dlsym rejects >= 4 GiB STT_OBJECT symbol with dlerror");
+
+	const uint32_t s_thunk_only = gstr("XkbLibraryVersion");
+	pid = fork();
+	if (pid == 0) {
+		freopen("/dev/null", "w", stderr);
+		for (uint32_t i = 0; i < DARLING_EMU_DLSYM_MAX_SLOTS; i++)
+			(void)emu_dlsym32_wrap((void*)(uintptr_t)(0x10000u + i * 16u), "abs", NULL, 0);
+		const uint32_t r = (uint32_t)elfcall(EC(dlsym), 0, s_thunk_only, NULL);
+		const char* msg = (const char*)(uintptr_t)(uint32_t)elfcall(EC(dlerror), 0, 0, NULL);
+		_exit(r == 0 && msg && strstr(msg, "pool exhausted") ? 0 : 1);
+	}
+	waitpid(pid, &status, 0);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+		"dlsym of a thunked name with the stub pool full reports pool exhaustion, not the host's undefined symbol");
 
 	g_pinned_h32 = (uint32_t)elfcall(EC(dlopen), s_liba, 0, NULL);
 	g_pin_on_dlsym = 1;
@@ -2140,7 +2157,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 176 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 177 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2154,7 +2171,7 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 930 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 931 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",
@@ -2163,7 +2180,7 @@ static void test_dlsym32_sig_tables(void)
 	};
 	int excl_ok = 1;
 	for (size_t i = 0; i < sizeof(excluded) / sizeof(excluded[0]); i++)
-		excl_ok &= emu_dlsym32_lookup_sig(excluded[i]) == NULL;
+		excl_ok &= emu_dlsym32_lookup_sig(excluded[i]) == NULL && emu_x11_thunk_lookup(excluded[i]) == NULL;
 	check(excl_ok, "void**, pointer-array, callback, variadic and LP64-struct APIs are excluded from dlsym32 tables");
 }
 
