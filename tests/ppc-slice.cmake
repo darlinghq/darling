@@ -40,6 +40,10 @@ set(libraries
 	src/external/icu/darling/libicucore.A.dylib
 	src/external/dyld/libdyld.dylib
 	src/external/Libinfo/libsystem_info.dylib
+	src/launchd/liblaunch/liblaunch.dylib
+	src/external/libnotify/libsystem_notify.dylib
+	src/external/syslog/libsystem_asl.tproj/libsystem_asl.dylib
+	src/external/mDNSResponder/libsystem_dnssd.dylib
 	src/external/corefoundation/CoreFoundation
 	src/external/foundation/Foundation)
 
@@ -64,7 +68,7 @@ endforeach ()
 # 2. libSystem's ppc slice is a ppc dylib that re-exports the libraries that have a ppc build
 set(libsystem "${BUILD_DIR}/src/external/libsystem/libSystem.B.dylib")
 run(loads "${otool}" -L -arch ppc "${libsystem}")
-foreach (reexported IN ITEMS libsystem_kernel libsystem_platform libcompiler_rt libmacho libkeymgr libsystem_c libsystem_m libsystem_malloc libsystem_pthread libunwind)
+foreach (reexported IN ITEMS libsystem_kernel libsystem_platform libcompiler_rt libmacho libkeymgr libsystem_c libsystem_m libsystem_malloc libsystem_pthread libunwind liblaunch libsystem_notify libsystem_asl libsystem_dnssd)
 	if (NOT loads MATCHES "/usr/lib/system/${reexported}.dylib")
 		fail("libSystem (ppc) does not load ${reexported}")
 	endif ()
@@ -98,6 +102,11 @@ set(contract
 	"src/external/libmalloc/libsystem_malloc.dylib|_malloc _free _calloc _realloc _malloc_zone_malloc"
 	"src/external/libpthread/src/libsystem_pthread.dylib|_pthread_self _pthread_create _pthread_mutex_lock _pthread_getspecific _pthread_once"
 	"src/external/icu/darling/libicucore.A.dylib|_u_strlen _ucnv_open _uloc_getDefault _ucal_open _udat_open"
+	"src/external/libnotify/libsystem_notify.dylib|_notify_post _notify_check _notify_cancel _notify_register_check _notify_register_plain _notify_get_state _notify_monitor_file"
+	"src/external/syslog/libsystem_asl.tproj/libsystem_asl.dylib|_asl_open _asl_new _asl_set _asl_get _asl_send _asl_match _asl_next _asl_release _asl_append _asl_set_query _syslog _vsyslog"
+	"src/launchd/liblaunch/liblaunch.dylib|_bootstrap_parent _bootstrap_look_up _bootstrap_check_in _bootstrap_register"
+	"src/external/Libinfo/libsystem_info.dylib|_mbr_uid_to_uuid _mbr_gid_to_uuid _mbr_uuid_to_id _mbr_check_membership"
+	"src/external/mDNSResponder/libsystem_dnssd.dylib|_DNSServiceProcessResult _DNSServiceQueryRecord _DNSServiceRefDeallocate _DNSServiceRefSockFD"
 	"src/external/libunwind/libunwind.dylib|__Unwind_RaiseException __Unwind_Resume _unw_init_local"
 	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw")
 foreach (entry IN LISTS contract)
