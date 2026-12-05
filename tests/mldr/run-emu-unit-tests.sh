@@ -90,6 +90,11 @@ run_test mldr_emu_guest_alloc32_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/guest_alloc32.c" "$emu_dir/emu_guest_alloc32.c"
 covered_ctest+=(mldr_emu_guest_alloc32)
 
+# the arena and handle table the i386 bridge hands host data and host pointers to the guest through
+run_test mldr_emu_hostobj32_test "$cc" "${mldr_cflags[@]}" \
+	"$root/tests/mldr/emu_hostobj32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_guest_alloc32.c"
+covered_ctest+=(mldr_emu_hostobj32)
+
 run_test mldr_thread_stack_test "$cc" "${mldr_cflags[@]}" "-I$root/src/startup/mldr/elfcalls" \
 	"$root/tests/mldr/thread_stack.c" "$root/src/startup/mldr/elfcalls/thread_stack.c" "$emu_dir/emu_guest_alloc32.c"
 
@@ -99,7 +104,7 @@ mkdir -p "$out/include"
 printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
 run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
-	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c"
+	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"
 covered_ctest+=(mldr_i386_loader)
 
 # emu_engine.cpp is C++; the C sources are compiled by the C compiler first
@@ -151,7 +156,7 @@ syscall32_objs=()
 syscall32_ok=$emu_backend_paths_ok
 for src in "$root/tests/mldr/emu_syscall32.c" "$emu_dir/emu_syscall32.c" "$emu_dir/emu_abi32.c" \
 	"$emu_dir/emu_aapcs64_invoke.S" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
-	"$emu_dir/emu_elfcalls32.c"; do
+	"$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"; do
 	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }
 	syscall32_objs+=("$obj")

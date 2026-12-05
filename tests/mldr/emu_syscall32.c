@@ -26,6 +26,7 @@
 #include "emu/emu_guest_alloc32.h"
 #include "emu/emu_dlsym32.h"
 #include "emu/emu_elfcalls32.h"
+#include "emu/emu_hostobj32.h"
 #include "emu/emu_syscall32.h"
 
 // The i386 dispatcher called with guest registers, on guest memory below 4 GiB, against the real host kernel.
@@ -1242,7 +1243,9 @@ static void test_elfcalls32(void)
 		emu_elfcalls32_fork_reset_child();
 		g_sem_open_ret = &g_host_sem1;
 		uint32_t ctok = (uint32_t)elfcall_n(EC(sem_open), so_a, 4, NULL);
-		int cok = emu_elfcalls32_table(&host) == table &&
+		const uint32_t cblk = emu_arena32_alloc(8, 0);
+		int cok = cblk != 0 && emu_arena32_free(cblk, false) == EMU_ARENA32_FREED &&
+			emu_elfcalls32_table(&host) == table &&
 			elfcall(EC(dserver_socket_address), 0, 0, NULL) == sock &&
 			elfcall_n(EC(darling_thread_create), tc_a, 9, NULL) == 0x22334400 &&
 			ctok > 0 && elfcall(EC(sem_close), ctok, 0, NULL) == 0;
