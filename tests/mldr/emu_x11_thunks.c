@@ -2,10 +2,13 @@
 #define _GNU_SOURCE
 #endif
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include "emu/emu_dlsym32.h"
+#include "emu/emu_hostobj32.h"
+#include "emu/emu_x11_layout.h"
 #include "emu/emu_x11_thunks.h"
 
 static int failures;
@@ -39,6 +42,61 @@ static uint32_t slot_of(uint32_t stub)
 }
 
 static int host_init_threads(void) { return 1; }
+
+// A host Display as the LP64 layout has it: fd at 16, request at 152. The fake host call bumps request and returns fd.
+static int g_fake_calls;
+static int host_bump(void* display, int add)
+{
+	uint64_t request;
+	g_fake_calls++;
+	memcpy(&request, (uint8_t*)display + 152, 8);
+	request += (uint64_t)add;
+	memcpy((uint8_t*)display + 152, &request, 8);
+	return *(int*)((uint8_t*)display + 16);
+}
+
+static uint32_t guest_request(uint32_t shadow)
+{
+	uint32_t v;
+	memcpy(&v, (const uint8_t*)(uintptr_t)shadow + 96, 4);
+	return v;
+}
+
+static void test_display_arg(void)
+{
+	static uint64_t host_dpy[EMU_X11_DISPLAY_HOST_SIZE / 8];
+	const int fd = 7;
+	memcpy((uint8_t*)host_dpy + 16, &fd, 4);
+	const uint64_t request = 100;
+	memcpy((uint8_t*)host_dpy + 152, &request, 8);
+	const uint32_t shadow = emu_arena32_alloc_shadow(EMU_X11_DISPLAY_GUEST_SIZE, EMU_SHADOW_X11_DISPLAY, host_dpy, 0);
+	emu_x11_display_to_guest(host_dpy, (void*)(uintptr_t)shadow, 0);
+	uint32_t* stack = (uint32_t*)(uintptr_t)emu_arena32_alloc(16, 0);
+	struct emu_i386_state st = { .esp = (uint32_t)(uintptr_t)stack };
+	stack[1] = shadow;
+	stack[2] = 5;
+	check(emu_dlsym32_sig_valid("i:Di") && emu_dlsym32_sig_valid("v:D") && !emu_dlsym32_sig_valid("i:DD") &&
+		!emu_dlsym32_sig_valid("D:i") && !emu_dlsym32_sig_valid("P:D"), "D is a valid argument code, at most once, and not a return code");
+	check(guest_request(shadow) == 100u && emu_dlsym32_marshal_call((void*)(uintptr_t)host_bump, "host_bump", "i:Di", &st, NULL) == 0 &&
+		st.eax == 7u && guest_request(shadow) == 105u,
+		"D passes the host Display (the host reads fd 7, not the guest copy) and refreshes the guest request after the call");
+
+	const uint32_t token = emu_handle32_get(host_dpy);
+	const uint32_t plain = emu_arena32_alloc(EMU_X11_DISPLAY_GUEST_SIZE, 0);
+	const uint32_t other_kind = emu_arena32_alloc_shadow(EMU_X11_DISPLAY_GUEST_SIZE, (enum emu_shadow_kind)2, host_dpy, 0);
+	const uint32_t dead = emu_arena32_alloc_shadow(EMU_X11_DISPLAY_GUEST_SIZE, EMU_SHADOW_X11_DISPLAY, host_dpy, 0);
+	emu_arena32_free(dead, true);
+	const uint32_t bad[] = { token, shadow + 16u, plain, dead, 0, other_kind };
+	int loud = 1;
+	const int calls = g_fake_calls;
+	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		stack[1] = bad[i];
+		loud &= emu_dlsym32_marshal_call((void*)(uintptr_t)host_bump, "host_bump", "i:Di", &st, NULL) == -EFAULT;
+	}
+	check(loud && g_fake_calls == calls && guest_request(shadow) == 105u,
+		"a handle token, inner pointer, plain block, freed shadow, shadow of another kind or 0 as D fails with -EFAULT and never reaches the host");
+	emu_handle32_release(token);
+}
 
 int main(void)
 {
@@ -82,6 +140,8 @@ int main(void)
 	check(sig && strcmp(sig, "i:") == 0 && emu_dlsym32_sig_valid(sig) && init != 0 &&
 		emu_dlsym32_dispatch(slot_of(init), &ist) == 1 && ist.eax == 1u,
 		"XInitThreads resolves with signature i: and forwards to the host function");
+
+	test_display_arg();
 
 	if (failures) {
 		printf("%d check(s) failed\n", failures);

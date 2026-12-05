@@ -4,6 +4,8 @@
 
 #include "emu_dlsym32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_hostobj32.h"
+#include "emu_x11_layout.h"
 #include "emu_x11_thunks.h"
 #include <dlfcn.h>
 #include <elf.h>
@@ -177,6 +179,8 @@ static uint32_t wrap_proc_cb(void* host_sym, const char* sym_name, const char* s
 	return wrap_func_with_sig(host_sym, sym_name, sig, NULL, NULL, 0);
 }
 
+// `D` (an argument only, at most one): the guest address of a Display shadow, passed to the host as its Display*; the
+// shadow's request field is refreshed after the call.
 bool emu_dlsym32_sig_valid(const char* sig)
 {
 	if (!sig || !sig[0] || sig[1] != ':')
@@ -185,10 +189,12 @@ bool emu_dlsym32_sig_valid(const char* sig)
 		return sig[2] == 'p' && sig[3] == '\0';
 	if (strchr("vbiuLUpqfdS", sig[0]) == NULL)
 		return false;
-	size_t n = 0;
-	for (const char* p = sig + 2; *p; p++, n++)
-		if (n >= EMU_DLSYM32_MAX_ARGS || strchr("biuLUpqfd", *p) == NULL)
+	size_t n = 0, displays = 0;
+	for (const char* p = sig + 2; *p; p++, n++) {
+		displays += *p == 'D';
+		if (n >= EMU_DLSYM32_MAX_ARGS || strchr("biuLUpqfdD", *p) == NULL || displays > 1)
 			return false;
+	}
 	return true;
 }
 
@@ -283,6 +289,8 @@ int emu_dlsym32_marshal_call(
 	st->fpu_ret_bits = 0;
 
 	uint64_t gp_regs[8] = { 0 }, fp_regs[8] = { 0 }, stack_args[EMU_DLSYM32_MAX_ARGS];
+	void* display_host = NULL;
+	uint32_t display_guest = 0;
 	const uint64_t arg_base = (uint64_t)st->esp + 4u;
 	if (sig[0] == 'P') {
 		uint32_t name_addr = 0;
@@ -315,14 +323,26 @@ int emu_dlsym32_marshal_call(
 			*(fp_idx < 8u ? &fp_regs[fp_idx++] : &stack_args[n_stack++]) = bits;
 		} else {
 			const uint32_t w = words[w_idx++];
-			uint64_t val = (*p == 'b') ? (w & 0xffU) :
-				((*p == 'i' || *p == 'L') ? (uint64_t)(int64_t)(int32_t)w :
-				((*p == 'q') ? ((uint64_t)w | ((uint64_t)words[w_idx++] << 32)) : (uint64_t)w));
+			uint64_t val;
+			if (*p == 'D') {
+				if (!emu_arena32_shadow_get(w, EMU_SHADOW_X11_DISPLAY, &display_host, NULL)) {
+					dprintf(2, "[mldr/emu32] dlsym32 %s: 0x%x is not a live guest Display\n", sym_name ? sym_name : "?", w);
+					return -EFAULT;
+				}
+				display_guest = w;
+				val = (uint64_t)(uintptr_t)display_host;
+			} else {
+				val = (*p == 'b') ? (w & 0xffU) :
+					((*p == 'i' || *p == 'L') ? (uint64_t)(int64_t)(int32_t)w :
+					((*p == 'q') ? ((uint64_t)w | ((uint64_t)words[w_idx++] << 32)) : (uint64_t)w));
+			}
 			*(gp_idx < 8u ? &gp_regs[gp_idx++] : &stack_args[n_stack++]) = val;
 		}
 	}
 
 	const struct emu_aapcs64_ret ret = emu_aapcs64_invoke(fn, gp_regs, fp_regs, stack_args, n_stack);
+	if (display_host)
+		(void)emu_x11_display_refresh(display_host, (void*)(uintptr_t)display_guest); // fails only on NULL, excluded above
 	switch (sig[0]) {
 	case 'v': st->eax = 0; return 0;
 	case 'b': st->eax = (uint32_t)(ret.x0 & 0xffU); return 0;

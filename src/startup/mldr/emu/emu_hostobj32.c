@@ -17,7 +17,8 @@
 #define ARENA_MAX_BLOCK  (1u << 30)
 
 // Block headers live here, not in guest memory, so a guest that overruns or forges one cannot make free accept it.
-struct arena_block { uint32_t addr, cap, flags; bool live; };
+// kind, host and link are set only on a shadow of a host object (emu_arena32_alloc_shadow), under the arena lock like the rest.
+struct arena_block { uint32_t addr, cap, flags; bool live; enum emu_shadow_kind kind; void* host; uint32_t link; };
 
 static pthread_mutex_t g_arena_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct arena_block* g_blocks; // sorted by addr
@@ -37,7 +38,7 @@ static size_t block_lower_bound(uint32_t addr)
 	return lo;
 }
 
-uint32_t emu_arena32_alloc(size_t size, unsigned flags)
+static uint32_t arena_alloc(size_t size, unsigned flags, enum emu_shadow_kind kind, void* host, uint32_t link)
 {
 	if (size == 0 || flags & ~EMU_ARENA32_SHADOW) {
 		errno = EINVAL;
@@ -55,6 +56,9 @@ uint32_t emu_arena32_alloc(size_t size, unsigned flags)
 		if (!g_blocks[i].live && g_blocks[i].cap == cap) {
 			g_blocks[i].live = true;
 			g_blocks[i].flags = flags;
+			g_blocks[i].kind = kind;
+			g_blocks[i].host = host;
+			g_blocks[i].link = link;
 			addr = g_blocks[i].addr;
 			memset((void*)(uintptr_t)addr, 0, cap);
 		}
@@ -90,11 +94,40 @@ uint32_t emu_arena32_alloc(size_t size, unsigned flags)
 		g_bump_rem -= cap;
 		const size_t at = block_lower_bound(addr);
 		memmove(&g_blocks[at + 1u], &g_blocks[at], (g_block_count - at) * sizeof(*g_blocks));
-		g_blocks[at] = (struct arena_block){ .addr = addr, .cap = cap, .flags = flags, .live = true };
+		g_blocks[at] = (struct arena_block){ .addr = addr, .cap = cap, .flags = flags, .live = true, .kind = kind, .host = host, .link = link };
 		g_block_count++;
 	}
 	pthread_mutex_unlock(&g_arena_lock);
 	return addr;
+}
+
+uint32_t emu_arena32_alloc(size_t size, unsigned flags)
+{
+	return arena_alloc(size, flags, 0, NULL, 0);
+}
+
+uint32_t emu_arena32_alloc_shadow(size_t size, enum emu_shadow_kind kind, void* host, uint32_t link)
+{
+	if (!kind || !host) {
+		errno = EINVAL;
+		return 0;
+	}
+	return arena_alloc(size, EMU_ARENA32_SHADOW, kind, host, link);
+}
+
+bool emu_arena32_shadow_get(uint32_t addr, enum emu_shadow_kind kind, void** host, uint32_t* link)
+{
+	pthread_mutex_lock(&g_arena_lock);
+	const size_t at = block_lower_bound(addr);
+	const struct arena_block* b = at < g_block_count && g_blocks[at].addr == addr ? &g_blocks[at] : NULL;
+	const bool ok = kind && b && b->live && b->kind == kind;
+	if (ok) {
+		*host = b->host;
+		if (link)
+			*link = b->link;
+	}
+	pthread_mutex_unlock(&g_arena_lock);
+	return ok;
 }
 
 enum emu_arena32_free_result emu_arena32_free(uint32_t addr, bool as_host_owner)
