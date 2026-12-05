@@ -27,3 +27,5 @@ add_framework(PreferencePanes
         AppKit
 )
 target_include_directories(PreferencePanes PRIVATE include)
+# ARC: the pane's instance variables must be strong in its ivar layout, as on macOS (see NSPreferencePane.m)
+target_compile_options(PreferencePanes PRIVATE -fobjc-arc)
