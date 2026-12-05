@@ -6,6 +6,7 @@
 #include "emu_guest_alloc32.h"
 #include <errno.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -116,13 +117,90 @@ enum emu_arena32_free_result emu_arena32_free(uint32_t addr, bool as_host_owner)
 	return res;
 }
 
+// Token = generation (15 bits, 1..0x7fff) << 13 | slot + 1, always below EMU_GUEST32_WINDOW_LO; arena blocks lie at or
+// above it (find_gap floor, emu_guest_alloc32.c:224), so a token is never an arena address.
+#define HANDLE_SLOT_BITS 13u
+#define HANDLE_MAX_SLOTS 4096u
+#define HANDLE_MAX_GEN   0x7fffu
+_Static_assert(((uint64_t)HANDLE_MAX_GEN << HANDLE_SLOT_BITS | HANDLE_MAX_SLOTS) < EMU_GUEST32_WINDOW_LO,
+	"handle tokens must stay below the guest allocator's window");
+
+struct handle_slot { const void* host; uint32_t gen; };
+static struct handle_slot g_handles[HANDLE_MAX_SLOTS]; // host == NULL: free; gen is that of the last use
+static uint32_t g_handle_next; // free slots are taken round-robin, so one slot's generation advances slowly
+static pthread_mutex_t g_handle_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t handle_encode(uint32_t idx, uint32_t gen)
+{
+	return gen << HANDLE_SLOT_BITS | (idx + 1u);
+}
+
+uint32_t emu_handle32_get(const void* host)
+{
+	if (!host) {
+		errno = EINVAL;
+		return 0;
+	}
+	uint32_t token = 0;
+	pthread_mutex_lock(&g_handle_lock);
+	for (uint32_t i = 0; i < HANDLE_MAX_SLOTS && !token; i++)
+		if (g_handles[i].host == host)
+			token = handle_encode(i, g_handles[i].gen);
+	for (uint32_t k = 0; k < HANDLE_MAX_SLOTS && !token; k++) {
+		const uint32_t i = (g_handle_next + k) % HANDLE_MAX_SLOTS;
+		struct handle_slot* s = &g_handles[i];
+		if (!s->host) {
+			s->host = host;
+			s->gen = s->gen % HANDLE_MAX_GEN + 1u;
+			token = handle_encode(i, s->gen);
+			g_handle_next = (i + 1u) % HANDLE_MAX_SLOTS;
+		}
+	}
+	pthread_mutex_unlock(&g_handle_lock);
+	if (!token) {
+		dprintf(2, "[mldr/emu32] i386 host handle table exhausted (%u slots)\n", HANDLE_MAX_SLOTS);
+		errno = ENOMEM;
+	}
+	return token;
+}
+
+static struct handle_slot* handle_slot_of(uint32_t token)
+{
+	const uint32_t idx1 = token & ((1u << HANDLE_SLOT_BITS) - 1u);
+	if (idx1 == 0 || idx1 > HANDLE_MAX_SLOTS)
+		return NULL;
+	struct handle_slot* s = &g_handles[idx1 - 1u];
+	return s->host && handle_encode(idx1 - 1u, s->gen) == token ? s : NULL;
+}
+
+void* emu_handle32_lookup(uint32_t token)
+{
+	pthread_mutex_lock(&g_handle_lock);
+	struct handle_slot* s = handle_slot_of(token);
+	void* host = s ? (void*)s->host : NULL;
+	pthread_mutex_unlock(&g_handle_lock);
+	return host;
+}
+
+bool emu_handle32_release(uint32_t token)
+{
+	pthread_mutex_lock(&g_handle_lock);
+	struct handle_slot* s = handle_slot_of(token);
+	if (s)
+		s->host = NULL;
+	pthread_mutex_unlock(&g_handle_lock);
+	return s != NULL;
+}
+
 void emu_hostobj32_fork_lock(void)
 {
 	pthread_mutex_lock(&g_arena_lock);
+	pthread_mutex_lock(&g_handle_lock);
 }
 
 void emu_hostobj32_fork_reset(void)
 {
+	g_handle_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_arena_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 }
 
@@ -131,6 +209,7 @@ void emu_hostobj32_fork_unlock(bool is_child)
 	if (is_child) {
 		emu_hostobj32_fork_reset();
 	} else {
+		pthread_mutex_unlock(&g_handle_lock);
 		pthread_mutex_unlock(&g_arena_lock);
 	}
 }

@@ -299,7 +299,7 @@ struct sem32_slot { int* sem; uint32_t refs, gen; };
 static struct sem32_slot g_sem_slots[SEM32_MAX_SLOTS];
 static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 
-// Global fork lock DAG: emu_elfcalls32 (the arena lock last) -> emu_guest32 -> emu_elfcalls -> backend.
+// Global fork lock DAG: emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 -> emu_elfcalls -> backend.
 void emu_elfcalls32_fork_lock(void)
 {
 	emu_dlsym32_fork_lock();
