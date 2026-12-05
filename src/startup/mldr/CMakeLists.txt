@@ -606,6 +606,10 @@ if (BUILD_TARGET_32BIT)
 	set_tests_properties(mldr32_layout_retry PROPERTIES TIMEOUT 15)
 endif()
 
+add_executable(mldr_macho_swap_test ${CMAKE_SOURCE_DIR}/tests/mldr/macho_swap.c macho_swap.c)
+target_include_directories(mldr_macho_swap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_macho_swap COMMAND mldr_macho_swap_test)
+
 add_executable(mldr_exec_policy_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_policy.c exec_policy.c)
 target_include_directories(mldr_exec_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_policy COMMAND mldr_exec_policy_test)

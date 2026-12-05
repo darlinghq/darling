@@ -183,6 +183,42 @@ struct uuid_command {
 #define LC_MAIN (0x28 | 0x80000000)
 #endif
 
+// the other commands of a 32-bit image whose byte order macho_swap.c converts
+#ifndef LC_THREAD
+#define LC_THREAD 0x4
+#endif
+#ifndef LC_ID_DYLINKER
+#define LC_ID_DYLINKER 0xf
+#endif
+#ifndef LC_CODE_SIGNATURE
+#define LC_CODE_SIGNATURE 0x1d
+#endif
+#ifndef LC_SEGMENT_SPLIT_INFO
+#define LC_SEGMENT_SPLIT_INFO 0x1e
+#endif
+#ifndef LC_FUNCTION_STARTS
+#define LC_FUNCTION_STARTS 0x26
+#endif
+#ifndef LC_DYLD_ENVIRONMENT
+#define LC_DYLD_ENVIRONMENT 0x27
+#endif
+#ifndef LC_DATA_IN_CODE
+#define LC_DATA_IN_CODE 0x29
+#endif
+#ifndef LC_DYLIB_CODE_SIGN_DRS
+#define LC_DYLIB_CODE_SIGN_DRS 0x2b
+#endif
+
+#ifndef _LINKEDIT_DATA_COMMAND_
+#define _LINKEDIT_DATA_COMMAND_
+struct linkedit_data_command {
+	uint32_t cmd;
+	uint32_t cmdsize;
+	uint32_t dataoff;
+	uint32_t datasize;
+};
+#endif
+
 #ifndef SEG_PAGEZERO
 #define SEG_PAGEZERO "__PAGEZERO"
 #define SEG_TEXT "__TEXT"
@@ -215,6 +251,9 @@ typedef int32_t cpu_subtype_t;
 #define CPU_TYPE_ARM ((cpu_type_t) 12)
 #define CPU_TYPE_X86_64 ((cpu_type_t) (CPU_TYPE_X86 | 0x01000000))
 #define CPU_TYPE_ARM64 ((cpu_type_t) (CPU_TYPE_ARM | 0x01000000))
+#endif
+#ifndef CPU_TYPE_POWERPC
+#define CPU_TYPE_POWERPC ((cpu_type_t) 18)
 #endif
 #ifndef CPU_SUBTYPE_MASK
 #define CPU_SUBTYPE_MASK 0xff000000
