@@ -3,11 +3,23 @@
 #endif
 
 #include "emu_bridge.h"
+#if DARLING_EMU_COMPAT32
+#include "emu_compat32.h"
+#else
 #include "emu_syscall32.h"
+#endif
 #include "../loader.h"
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+// What answers the guest's traps into mldr: with FEX, every `int $0x80` (the Linux syscalls are translated); in
+// compatibility mode only the stubs' calls, as the kernel takes the guest's syscalls itself.
+#if DARLING_EMU_COMPAT32
+#define GUEST32_SYSCALL_CB emu_bridge32_dispatch
+#else
+#define GUEST32_SYSCALL_CB emu_linux_syscall32_dispatch
+#endif
 
 // An i386 image's main thread: the entry point of the image (or of its dynamic linker) on the stack stack.c prepared,
 // run by the backend until it exits. The entry state is what the kernel gives a new Darwin i386 process: only esp, eip and
@@ -25,7 +37,7 @@ void emu_start_main_thread32(struct load_results* lr)
 	state.eip = (uint32_t)lr->entry_point;
 	state.esp = (uint32_t)lr->stack_top;
 	state.eflags = 0x202;
-	int rc = emu_run_thread32(&state, emu_linux_syscall32_dispatch);
+	int rc = emu_run_thread32(&state, GUEST32_SYSCALL_CB);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(rc);
 }
@@ -54,7 +66,7 @@ void emu_start_darling_thread32(void* pth, int port, uintptr_t real_entry, uintp
 	state.esp = (uint32_t)(uintptr_t)sp;
 	state.eflags = 0x202;
 
-	int rc = emu_run_thread32(&state, emu_linux_syscall32_dispatch);
+	int rc = emu_run_thread32(&state, GUEST32_SYSCALL_CB);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(rc);
 }

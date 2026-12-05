@@ -42,6 +42,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu/emu_bridge.h"
 #include "emu/emu_space32.h"
 #endif
+#if DARLING_EMU_COMPAT32
+#include "emu/emu_compat32.h"
+#endif
 #include "socket_bitmap.h"
 #include "image_protection.h"
 #include "interpreter_path.h"
@@ -148,6 +151,9 @@ static void reexec32(char** argv);
 #endif
 static void maybe_exec_external_emulator(uint32_t cputype, char** argv);
 static void load32(int fd, bool expect_dylinker, struct load_results* lr);
+#if defined(__x86_64__)
+static bool i386_in_process(void);
+#endif
 static void load_fat(int fd, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static int native_prot(int prot);
@@ -459,8 +465,13 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 		lseek(fd, 0, SEEK_SET);
 		load32(fd, expect_dylinker, lr);
 #else
-		// Re-run self as mldr32
-		reexec32(argv);
+		if (i386_in_process()) {
+			lseek(fd, 0, SEEK_SET);
+			load32(fd, expect_dylinker, lr);
+		} else {
+			// Re-run self as mldr32
+			reexec32(argv);
+		}
 #endif
 	}
 	else if (mldr_fat_is_magic((const uint8_t*) &magic))
@@ -491,7 +502,7 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #if DARLING_EMU_GUEST_X86_64
 		CPU_TYPE_X86_64,
 #endif
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST_I386 && !defined(__x86_64__)
 		CPU_TYPE_X86,
 #endif
 		0
@@ -573,8 +584,11 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #if !__x86_64__
 		load32(fd, expect_dylinker, lr);
 #else
-		// Re-run self as mldr32
-		reexec32(argv);
+		if (i386_in_process())
+			load32(fd, expect_dylinker, lr);
+		else
+			// Re-run self as mldr32
+			reexec32(argv);
 #endif
 	}
 };
@@ -604,6 +618,28 @@ int native_prot(int prot)
 
 	return protOut;
 }
+
+#if defined(__x86_64__)
+// Whether this mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h), instead of
+// executing mldr32 for it. mldr32 stays the default until the in-process route also covers threads and signals
+// (darlinghq/darling#3047); DARLING_I386_IN_PROCESS=1 selects it, where the build has it and the kernel runs 32-bit code.
+static bool i386_in_process(void)
+{
+#if DARLING_EMU_COMPAT32
+	const char* setting = getenv("DARLING_I386_IN_PROCESS");
+	if (setting == NULL || strcmp(setting, "1") != 0)
+		return false;
+	char why[160];
+	if (!emu_compat32_supported(why, sizeof(why))) {
+		fprintf(stderr, "mldr: running i386 code through mldr32: %s\n", why);
+		return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+#endif
 
 static void reexec32(char** argv)
 {
