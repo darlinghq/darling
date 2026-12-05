@@ -32,6 +32,15 @@ NSString * const NSPrefPaneHelpMenuAnchorKey = @"anchor";
 // The nib name used when the bundle's Info.plist has no NSMainNibFile.
 static NSString * const kDefaultMainNibName = @"Main";
 
+static void RetainOutlet(id *outlet, id value)
+{
+	if (value == *outlet)
+		return;
+	[value retain];
+	[*outlet release];
+	*outlet = value;
+}
+
 @implementation NSPreferencePane
 
 - (instancetype)initWithBundle:(NSBundle *)bundle
@@ -52,6 +61,42 @@ static NSString * const kDefaultMainNibName = @"Main";
 	[_bundle release];
 	[_reserved1 release];
 	[super dealloc];
+}
+
+// Outlet setters for the nib outlet connector. It calls set<Label>: on the owner when
+// the owner responds to it and otherwise stores the instance variable without a
+// retain; -dealloc releases these four, so each connected reference needs its own
+// retain. The public key view setters are not used: a subclass override of them is not
+// called while a nib loads.
+//
+// QUIRK: after a nib connects the outlets _window, _initialKeyView, _firstKeyView and
+// _lastKeyView of a pane, the pane owns one reference to each (a plain owner with the
+// same instance variables owns none).
+// Evidence: black-box observation (tier 2) of a probe run by a human on macOS 26.1:
+// with the system pane as the nib owner the window has retain count 3 and the first
+// key view 2, with a plain owner of the same layout 2 and 1; the window survives the
+// release of the top-level objects and is freed by the release of the pane. How macOS
+// takes the reference is not known; the set_<label>: names are only the hook of
+// Darling's own connector (GUESS).
+// Test: test_quirk_nib_outlets_are_retained_by_the_pane (tests/src/preferencepanes.m)
+- (void)set_window:(NSWindow *)window
+{
+	RetainOutlet((id *)&_window, window);
+}
+
+- (void)set_initialKeyView:(NSView *)view
+{
+	RetainOutlet((id *)&_initialKeyView, view);
+}
+
+- (void)set_firstKeyView:(NSView *)view
+{
+	RetainOutlet((id *)&_firstKeyView, view);
+}
+
+- (void)set_lastKeyView:(NSView *)view
+{
+	RetainOutlet((id *)&_lastKeyView, view);
 }
 
 - (NSBundle *)bundle
