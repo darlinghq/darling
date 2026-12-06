@@ -7,7 +7,7 @@ static const struct emu_hl_type types[] = {
 	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 3, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _XDisplay *, int, int, unsigned long)" },
 	/* 1 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
 	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _XDisplay *" },
-	/* 3 */ { EMU_HL_STRUCT, 0, 0, 39, 44, { 176, 296, 176 }, { 4, 8, 4 }, "struct _XDisplay" },
+	/* 3 */ { EMU_HL_STRUCT, EMU_HL_F_HOSTOWNED, 0, 39, 44, { 176, 296, 176 }, { 4, 8, 4 }, "struct _XDisplay" },
 	/* 4 */ { EMU_HL_POINTER, 0, 5, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _XExtData *" },
 	/* 5 */ { EMU_HL_STRUCT, 0, 0, 0, 4, { 16, 32, 16 }, { 4, 8, 4 }, "struct _XExtData" },
 	/* 6 */ { EMU_HL_POINTER, 0, 7, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int (*)(struct _XExtData *)" },

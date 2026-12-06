@@ -32,7 +32,7 @@ The .hostlib file has one directive per line ("#" starts a comment):
     library <name>                 the name the tables are known by (emu_hl_lib_<name>)
     soname <file>...               the host library, whose exported functions are described; several, for libraries
                                    that pass each other's data and are described as one
-    import <file>                  the directives of another file (include, cflags, type, asis, field, view), relative
+    import <file>                  the directives of another file (include, cflags, type, asis, hostowned, field, view), relative
                                    to this one: for libraries that share headers
     include <header>               a header to parse, as #include takes it
     cflags <flags>                 for the parse
@@ -41,6 +41,9 @@ The .hostlib file has one directive per line ("#" starts a comment):
     type <typedef>                 describe this type too, though no function names it, and list it under its typedef
                                    name (for code that looks types up by name)
     asis <type>                    treat pointers to this type as needing no conversion (memory only one side reads)
+    hostowned <type>               data of this type is the library's own, which the guest only reads (such as Xlib's
+                                   Display, read through macros): the guest's copy of it, and of what hangs off it, is
+                                   brought up to date from the host only, and only where the host's bytes changed
     view <struct> <typedef>        describe <struct>, which the headers leave undefined, with the layout of <typedef>
                                    (or of what it points to): a struct a library exposes only through a cast
     field <struct> <field> <ann>   count=<sibling field> or count=<n>: a pointer to an array that long;
@@ -89,7 +92,7 @@ def die(msg):
 
 def read_config(path, cfg=None, imported=False):
     if cfg is None:
-        cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "type": [], "view": {}, "library": None,
+        cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "hostowned": [], "type": [], "view": {}, "library": None,
                "soname": None, "source": [], "field_opt": set()}
     for n, line in enumerate(open(path), 1):
         line = line.split("#", 1)[0].strip()
@@ -118,6 +121,9 @@ def read_config(path, cfg=None, imported=False):
         elif word in ("asis", "type"):
             if rest not in cfg[word]:
                 cfg[word].append(rest)
+        elif word == "hostowned":
+            if (rest, imported) not in cfg[word]:
+                cfg[word].append((rest, imported))
         elif word == "field":
             # field <struct tag> <field> count=<sibling field>|count=<n>|string
             tag, fname, ann = rest.rsplit(None, 2) if rest.count(" ") >= 2 else (None, None, None)
@@ -460,6 +466,15 @@ def main():
             for flag in ("EMU_HL_F_SAME", "EMU_HL_F_SAME_PPC32"):
                 if flag not in t["flags"]:
                     t["flags"].append(flag)
+    for name, imported in cfg["hostowned"]:
+        hits = [t for t in types.types if t["name"] in (name, "const " + name)]
+        if not hits and not imported:
+            die("hostowned type %s is not used by any function" % name)
+        for t in hits:
+            if t["kind"] not in ("STRUCT", "UNION"):
+                die("hostowned type %s is not a struct or union" % name)
+            if "EMU_HL_F_HOSTOWNED" not in t["flags"]:
+                t["flags"].append("EMU_HL_F_HOSTOWNED")
 
     anns = []
     func_rows = []

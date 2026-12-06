@@ -77,6 +77,14 @@ struct twin {
 	struct twin* anchor;       // a kept twin made in a call on a kept one goes when that one is released
 	uint8_t* snap;             // the guest bytes as of the last update, gsize of them
 	uint32_t inner_count;      // a twin of a pointer an out argument received: the length of the array it points to
+	// Host data that is the library's own (a "hostowned" type of the .hostlib file and what hangs off it): the guest only
+	// reads its copy, so nothing goes from the guest to the host, and the copy is brought up to date only where the host
+	// bytes changed since its last full update.
+	bool hostowned;
+	uint8_t* hsnap;            // the host bytes as of the last full update (NULL: none yet)
+	uint64_t hgen;             // g_hostowned_gen as of then
+	struct twin** kids;        // the twins its pointers led to then
+	uint32_t nkids, capkids;
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -99,6 +107,7 @@ static struct twin** g_by_guest; // sorted by guest address
 static struct twin** g_by_host;  // sorted by host address
 static size_t g_ntwins, g_captwins;
 static uint64_t g_epoch;
+static uint64_t g_hostowned_gen; // a hostowned twin went: the lists of the twins hostowned ones lead to are stale
 
 // What one call (or callback) converted: its temporary twins, and the twins to bring back up to date after it
 struct conv {
@@ -110,6 +119,7 @@ struct conv {
 	bool keep;                 // twins made now are kept (they hang off a kept one)
 	bool host_temp;            // host data the guest gets a copy of is only lent for this callback
 	struct twin* anchor;       // the kept twin of the call's first argument, if it has one
+	struct twin* ro_parent;    // the hostowned twin being brought up to date in full: the twins it leads to
 };
 
 static void conv_fail(struct conv* c, const char* what, const char* detail)
@@ -309,6 +319,8 @@ static void twin_free(struct twin* t)
 	if (t->dead)
 		return;
 	table_remove(t);
+	if (t->hostowned)
+		g_hostowned_gen++;
 	t->dead = true;
 	t->next_dead = g_dead;
 	g_dead = t;
@@ -325,6 +337,8 @@ static void dead_free(void)
 		else
 			(void)emu_arena32_free(t->guest, true);
 		free(t->snap);
+		free(t->hsnap);
+		free(t->kids);
 		free(t);
 	}
 }
@@ -780,6 +794,7 @@ static struct twin* twin_new(struct conv* c, uint16_t elem, uint32_t count, enum
 	}
 	t->lib = c->lib;
 	t->anchor = c->anchor;
+	t->hostowned = owner == TWIN_HOST && ((e->flags & EMU_HL_F_HOSTOWNED) || c->ro_parent != NULL);
 	t->type = elem;
 	t->count = count;
 	t->owner = owner;
@@ -815,7 +830,7 @@ static void sync_g2h(struct conv* c, struct twin* t)
 		return;
 	t->epoch = g_epoch;
 	conv_note(c, t);
-	if (t->owner == TWIN_HOST && t->readonly)
+	if (t->owner == TWIN_HOST && (t->readonly || t->hostowned)) // the guest's changes to it are not carried over
 		return;
 	if (t->raw) {
 		const uint8_t* g = (const uint8_t*)(uintptr_t)t->guest;
@@ -840,11 +855,67 @@ static void sync_g2h(struct conv* c, struct twin* t)
 	c->lib = lib;
 }
 
+static void sync_h2g_all(struct conv* c, struct twin* t);
+
+// A twin p leads to: brought up to date with it
+static void kid_add(struct conv* c, struct twin* p, struct twin* k)
+{
+	if (k == p || k->temp)
+		return;
+	for (uint32_t i = 0; i < p->nkids; i++)
+		if (p->kids[i] == k)
+			return;
+	if (p->nkids == p->capkids) {
+		const uint32_t ncap = p->capkids ? 2 * p->capkids : 4;
+		struct twin** nk = realloc(p->kids, ncap * sizeof(*nk));
+		if (nk == NULL) {
+			conv_fail(c, "out of memory", NULL);
+			return;
+		}
+		p->kids = nk;
+		p->capkids = ncap;
+	}
+	p->kids[p->nkids++] = k;
+}
+
+// A hostowned twin: in full when its host bytes changed, or a twin it led to went; else only the twins it leads to
+static void sync_hostowned(struct conv* c, struct twin* t)
+{
+	if (t->hsnap != NULL && t->hgen == g_hostowned_gen && memcmp(t->hsnap, t->host, t->hsize) == 0) {
+		for (uint32_t i = 0; i < t->nkids && c->err == 0; i++)
+			sync_h2g(c, t->kids[i]);
+		return;
+	}
+	const uint64_t gen = g_hostowned_gen;
+	struct twin* const parent = c->ro_parent;
+	c->ro_parent = t;
+	t->nkids = 0;
+	sync_h2g_all(c, t);
+	c->ro_parent = parent;
+	if (c->err == 0 && t->hsnap == NULL)
+		t->hsnap = malloc(t->hsize ? t->hsize : 1);
+	if (c->err == 0 && t->hsnap != NULL && gen == g_hostowned_gen) {
+		memcpy(t->hsnap, t->host, t->hsize);
+		t->hgen = gen;
+	} else {
+		free(t->hsnap); // in full again next time
+		t->hsnap = NULL;
+	}
+}
+
 static void sync_h2g(struct conv* c, struct twin* t)
 {
 	if (t->epoch == g_epoch || t->dead)
 		return;
 	t->epoch = g_epoch;
+	if (t->hostowned && !t->raw)
+		sync_hostowned(c, t);
+	else
+		sync_h2g_all(c, t);
+}
+
+static void sync_h2g_all(struct conv* c, struct twin* t)
+{
 	if (t->owner == TWIN_GUEST && t->readonly)
 		return;
 	if (t->raw) {
@@ -894,7 +965,7 @@ static void walk_twin_g2h(struct conv* c, struct twin* t)
 	if (t->epoch == g_epoch)
 		return;
 	sync_g2h(c, t);
-	if (!t->raw) {
+	if (!t->raw && !t->hostowned) { // the guest does not write into what hangs off a hostowned twin either
 		const struct emu_hl_library* const lib = c->lib;
 		c->lib = t->lib;
 		walk_g2h(c, t->type, t->host, t->count);
@@ -1205,6 +1276,10 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			// the array grew: a new copy
 			twin_free(t);
 		} else {
+			if (c->ro_parent != NULL && t->owner == TWIN_HOST) {
+				t->hostowned = true;
+				kid_add(c, c->ro_parent, t);
+			}
 			if (t->epoch != g_epoch)
 				conv_note(c, t);
 			sync_h2g(c, t);
@@ -1218,6 +1293,8 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 	t->kept = !c->host_temp;
 	t->temp = c->host_temp;
 	t->readonly = readonly;
+	if (c->ro_parent != NULL)
+		kid_add(c, c->ro_parent, t);
 	conv_note(c, t);
 	sync_h2g(c, t);
 	return t->guest;
