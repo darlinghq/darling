@@ -37,6 +37,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define T_CALL_FP       72
 #define T_EXIT_FP       80
 #define T_SIGRETURN_FP  88
+#define T_STEP          96
 
 #define R_EAX    0
 #define R_EBX    4
@@ -353,6 +354,8 @@ emu_compat32_gates32_call:
 	jne	1f
 	cmpl	$0, %fs:T_HELD + 4
 	jne	1f
+	cmpl	$0, %fs:T_STEP
+	jne	.Lgates32_step_ret
 	ret
 1:
 	pushl	%eax
@@ -366,6 +369,8 @@ emu_compat32_gates32_call:
 	popl	%ecx
 	popl	%edx
 	popl	%eax
+	cmpl	$0, %fs:T_STEP
+	jne	.Lgates32_step_ret
 	ret
 
 // Entry into guest code (emu_compat32_enter): the stack holds esi, edx, ecx, ebx, eax and eip.
@@ -380,10 +385,21 @@ emu_compat32_gates32_enter:
 	popl	%ecx
 	popl	%ebx
 	popl	%eax
+	cmpl	$0, %fs:T_STEP
+	jne	.Lgates32_step_ret
 	ret
 1:
 	call	9f
 	jmp	2b
+
+// Single-stepping reached the 64-bit gates, which then went on without the trap flag (emu_compat32_signals.c): it is
+// set again for the return into guest code, whose first instruction there is the next step, as after a syscall.
+.Lgates32_step_ret:
+	movl	$0, %fs:T_STEP
+	pushfl
+	orl	$0x100, (%esp)
+	popfl
+	ret
 
 // The return address of a guest function emu_compat32_call called: eax and edx are its result.
 emu_compat32_gates32_return:

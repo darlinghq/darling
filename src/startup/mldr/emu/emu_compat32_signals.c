@@ -34,6 +34,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - A fault in 64-bit code takes the default action: no guest handler can run on host frames.
 // - A thread that never runs guest code (a host library's) never runs guest handlers: what reaches it is blocked
 //   there and sent to the process again.
+// - Single-stepping guest code through the gates goes on in guest code (handle_gate_step).
 // The guest's signal mask is the kernel's mask of its thread, less what `held` records. Masked waits (sigsuspend,
 // ppoll, pselect6, rt_sigtimedwait, signalfd) go to the kernel as they are.
 
@@ -773,13 +774,32 @@ static void deliver_in_guest(struct emu_compat32_thread* t, int sig, siginfo_t* 
 	}
 }
 
+// Single-stepping guest code (the trap flag) traps at the first instruction of a 64-bit gate after the far call or
+// jump: mldr's code runs without it, and the way back into guest code sets it again (T_STEP), so that the next step is
+// in guest code, as after a syscall on macOS. True if the signal was that trap.
+static bool handle_gate_step(struct emu_compat32_thread* t, int sig, ucontext_t* uc)
+{
+	uint32_t size;
+	const uint32_t gate = emu_compat32_gate_page(&size);
+	greg_t* g = uc->uc_mcontext.gregs;
+	if (sig != SIGTRAP || !t || !gate || !(g[REG_EFL] & EFLAGS_TF)
+			|| (uint64_t)g[REG_RIP] - gate >= EMU_COMPAT32_GATE_CODE64_SIZE
+			|| (uint16_t)g[REG_CSGSFS] == emu_compat32_code32_sel)
+		return false;
+	g[REG_EFL] &= ~(greg_t)EFLAGS_TF;
+	t->step = 1;
+	return true;
+}
+
 void emu_compat32_signal_handler(int sig, siginfo_t* info, void* ucv, struct emu_compat32_thread* fs_block)
 {
 	const int saved_errno = errno;
 	ucontext_t* uc = ucv;
 	struct emu_compat32_thread* t = fs_block ? fs_block : emu_compat32_thread_block();
 	const uint16_t cs = (uint16_t)uc->uc_mcontext.gregs[REG_CSGSFS];
-	if (t && cs == emu_compat32_code32_sel) {
+	if (handle_gate_step(t, sig, uc)) {
+		// the trap of a step into the gates
+	} else if (t && cs == emu_compat32_code32_sel) {
 		deliver_in_guest(t, sig, info, uc);
 	} else if (is_fault(sig, info)) {
 		take_default_action(sig, uc, true);
@@ -869,6 +889,13 @@ void emu_compat32_sigreturn(struct emu_compat32_thread* t, uint32_t guest_esp)
 	if (t->keeps_internal_blocked)
 		mask |= LIBC_INTERNAL_SIGNALS;
 	__atomic_store_n(&t->held, 0, __ATOMIC_RELAXED);
+	// A step the guest handler's return took into the gates ends there unless the frame goes back into the gates'
+	// trampolines (a held signal's handler), which set the trap flag again: what the thread resumes is the frame's
+	// state, its flags included, as with sigreturn on macOS.
+	uint32_t gate_size;
+	const uint32_t gate = emu_compat32_gate_page(&gate_size);
+	if (!(sc->ip - gate < gate_size))
+		t->step = 0;
 	set_context_mask(&hf.uc, mask);
 	emu_compat32_sigreturn64(&hf.uc, t->block_sel);
 }

@@ -64,6 +64,7 @@ _Static_assert(offsetof(struct emu_compat32_thread, check) == 64, "T_CHECK");
 _Static_assert(offsetof(struct emu_compat32_thread, call_fp) == 72, "T_CALL_FP");
 _Static_assert(offsetof(struct emu_compat32_thread, exit_fp) == 80, "T_EXIT_FP");
 _Static_assert(offsetof(struct emu_compat32_thread, sigreturn_fp) == 88, "T_SIGRETURN_FP");
+_Static_assert(offsetof(struct emu_compat32_thread, step) == 96, "T_STEP");
 _Static_assert(offsetof(struct emu_compat32_regs, esp) == 28 && offsetof(struct emu_compat32_regs, eflags) == 36,
 	"the register offsets of emu_compat32_x86_64.S");
 
@@ -94,9 +95,11 @@ void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t 
 #define GATE_CALL_PTR  32
 #define GATE_SIGRETURN 48
 #define GATE_CODE32    64
+_Static_assert(GATE_CODE32 == EMU_COMPAT32_GATE_CODE64_SIZE, "the 64-bit gates come first");
 
 static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
 static uint32_t g_gate_page;
+static uint32_t g_gate_size;
 static uint32_t g_gate_return;
 static uint32_t g_sigreturn_eip;
 static uint16_t g_code64_sel;
@@ -185,7 +188,8 @@ static void init_once(void)
 		fprintf(stderr, "mldr: cannot make the i386 mode-switch gates executable: %s\n", strerror(errno));
 		abort();
 	}
-	g_gate_page = base;
+	g_gate_size = (uint32_t)page;
+	__atomic_store_n(&g_gate_page, base, __ATOMIC_RELEASE);
 }
 
 void emu_compat32_set_use_fsgsbase(bool use)
@@ -210,6 +214,13 @@ uint32_t emu_compat32_sigreturn_eip(void)
 {
 	pthread_once(&g_init_once, init_once);
 	return g_sigreturn_eip;
+}
+
+uint32_t emu_compat32_gate_page(uint32_t* size)
+{
+	const uint32_t base = __atomic_load_n(&g_gate_page, __ATOMIC_ACQUIRE);
+	*size = base ? g_gate_size : 0;
+	return base;
 }
 
 struct emu_compat32_thread* emu_compat32_thread_block(void)

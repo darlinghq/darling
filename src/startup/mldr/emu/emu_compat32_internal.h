@@ -77,6 +77,8 @@ struct emu_compat32_thread {
 	uint8_t call_fp[8];         // far pointer (m16:32) to the call gate
 	uint8_t exit_fp[8];         // far pointer to the exit gate
 	uint8_t sigreturn_fp[8];    // far pointer to the sigreturn gate
+	uint32_t step;              // single-stepping reached the 64-bit gates: the way back into guest code steps on
+	uint32_t pad2;
 
 	emu_syscall32_cb_t syscall_cb;
 	uint32_t callback_stack_top;
@@ -102,6 +104,10 @@ extern uint16_t emu_compat32_data_sel __attribute__((visibility("hidden")));
 struct emu_compat32_thread* emu_compat32_thread_block(void) __attribute__((visibility("hidden")));
 // The 32-bit return address of a guest signal handler (the sigreturn trampoline of the gate page).
 uint32_t emu_compat32_sigreturn_eip(void) __attribute__((visibility("hidden")));
+// The gate page and its size (0 before the first thread entered guest code), and the size of the 64-bit code at its
+// start.
+uint32_t emu_compat32_gate_page(uint32_t* size) __attribute__((visibility("hidden")));
+#define EMU_COMPAT32_GATE_CODE64_SIZE 64
 
 // emu_compat32_signals.c: what a new block needs (the host handlers' alternate stack is set by then).
 void emu_compat32_signals_thread_init(struct emu_compat32_thread* t) __attribute__((visibility("hidden")));
