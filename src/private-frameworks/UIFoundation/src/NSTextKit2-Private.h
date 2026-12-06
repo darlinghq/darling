@@ -92,3 +92,10 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
 @interface NSTextLayoutManager (UIFoundationAdoption)
 - (void) _adoptLayoutManager: (NSLayoutManager *) layoutManager textContainer: (NSTextContainer *) container;
 @end
+
+@interface NSTextLayoutManager (UIFoundationUsagePrivate)
+// Lays the fragments out through the end of the range; the whole text for nil.
+- (void) _ensureFragmentsForRange: (NSTextRange *) range;
+// The union of the lines of the fragments laid out so far, in container coordinates; zero when there are none.
+- (NSRect) _usageBoundsOfLaidOutFragments;
+@end

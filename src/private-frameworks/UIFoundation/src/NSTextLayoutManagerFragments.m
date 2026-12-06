@@ -152,6 +152,31 @@
     return low;
 }
 
+- (void) _ensureFragmentsForRange: (NSTextRange *) range {
+    if (![self _prepareLayout])
+        return;
+    NSUInteger length = [self _textLength];
+    NSUInteger end = range == nil ? length : _NSTextOffsetOfLocation([range endLocation]);
+    if (end == NSNotFound || end >= length)
+        [self _ensureAllFragments];
+    else
+        [self _ensureFragmentsThroughOffset: end > 0 && ![range isEmpty] ? end - 1 : end];
+}
+
+- (NSRect) _usageBoundsOfLaidOutFragments {
+    if (![self _prepareLayout])
+        return NSZeroRect;
+    NSMutableArray *fragments = [NSMutableArray arrayWithArray: _laidOutFragments];
+    if (_extraLineFragment != nil)
+        [fragments addObject: _extraLineFragment];
+    CGRect used = CGRectNull;
+    for (NSTextLayoutFragment *fragment in fragments) {
+        CGRect frame = [fragment layoutFragmentFrame];
+        used = CGRectUnion(used, CGRectOffset([fragment renderingSurfaceBounds], CGRectGetMinX(frame), CGRectGetMinY(frame)));
+    }
+    return CGRectIsNull(used) ? NSZeroRect : NSRectFromCGRect(used);
+}
+
 - (id<NSTextLocation>) enumerateTextLayoutFragmentsFromLocation: (id<NSTextLocation>) location
                                                         options: (NSTextLayoutFragmentEnumerationOptions) options
                                                      usingBlock: (BOOL (^)(NSTextLayoutFragment *layoutFragment)) block

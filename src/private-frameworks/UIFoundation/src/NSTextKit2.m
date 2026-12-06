@@ -567,20 +567,18 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
         [_layoutManager addTextContainer: container];
 }
 
+// The text laid out so far, without laying out more: the union of the layout fragments' lines.
 - (NSRect) usageBoundsForTextContainer {
-    if (_textContainer == nil)
-        return NSZeroRect;
-    [_layoutManager glyphRangeForTextContainer: _textContainer];
-    return [_layoutManager usedRectForTextContainer: _textContainer];
+    return [self _usageBoundsOfLaidOutFragments];
 }
 
 - (NSTextRange *) documentRange {
     return [_textContentManager documentRange];
 }
 
+// Lays the layout fragments out through the end of the range (the whole text for a nil range).
 - (void) ensureLayoutForRange: (NSTextRange *) range {
-    if (_textContainer != nil)
-        [_layoutManager glyphRangeForTextContainer: _textContainer];
+    [self _ensureFragmentsForRange: range];
 }
 
 - (NSTextContainer *) templateTextContainer {
@@ -601,31 +599,15 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     _usesDefaultHyphenation = flag;
 }
 
+// The one container holds the whole text: its layout does not stop at the container's height.
 - (NSTextRange *) rangeForTextContainerAtIndex: (NSUInteger) index {
-    if (index != 0)
-        return nil;
-    if (_textContainer == nil)
-        return [self documentRange];
-
-    NSRange glyphs = [_layoutManager glyphRangeForTextContainer: _textContainer];
-    NSRange characters = [_layoutManager characterRangeForGlyphRange: glyphs
-                                                     actualGlyphRange: NULL];
-    if (characters.length == 0)
-        return [self documentRange];
-    return [[[NSTextRange alloc]
-            initWithLocation: [_NSTextOffsetLocation
-                                      locationWithOffset: characters.location]
-                 endLocation: [_NSTextOffsetLocation
-                                      locationWithOffset: NSMaxRange(characters)]]
-            autorelease];
+    return index == 0 && _textContainer != nil ? [self documentRange] : nil;
 }
 
-// Locations don't map to glyphs here, so the whole document is invalidated.
+// The layout fragments from the one that holds the start of the range on are made again when they are next asked for.
 - (void) invalidateLayoutForRange: (NSTextRange *) range {
-    NSUInteger length = [[_layoutManager textStorage] length];
-    [_layoutManager invalidateLayoutForCharacterRange: NSMakeRange(0, length)
-                                               isSoft: NO
-                                 actualCharacterRange: NULL];
+    NSUInteger offset = _NSTextOffsetOfLocation([range location]);
+    [self _invalidateFragmentsFromOffset: offset == NSNotFound ? 0 : offset];
 }
 
 @end
