@@ -17,10 +17,146 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AppKit/NSAttributedString.h>
+#import <CoreText/CoreText.h>
 #import <UIFoundation/NSTextLineFragment.h>
 #import <darling-stub-forwarding.h>
 
+// Metrics and positions come from a CTLine made from the attributed substring of the line fragment's range; the CTLine
+// string index of a character is its index in attributedString minus characterRange.location.
 @implementation NSTextLineFragment
+
+@synthesize attributedString = _attributedString;
+@synthesize characterRange = _characterRange;
+
+- (instancetype) initWithAttributedString: (NSAttributedString *) attributedString range: (NSRange) range {
+    self = [super init];
+    if (self == nil) {
+        return nil;
+    }
+    if (attributedString == nil || range.location > [attributedString length] ||
+        range.length > [attributedString length] - range.location) {
+        [self release];
+        [NSException raise: NSRangeException
+                    format: @"NSTextLineFragment: range %@ is outside the attributed string",
+                            NSStringFromRange(range)];
+    }
+    _attributedString = [attributedString copy];
+    _characterRange = range;
+    NSAttributedString *text = [_attributedString attributedSubstringFromRange: range];
+    _line = CTLineCreateWithAttributedString((CFAttributedStringRef) text);
+    _width = CTLineGetTypographicBounds((CTLineRef) _line, &_ascent, &_descent, &_leading);
+    if (_ascent + _descent == 0) {
+        // An empty line still has the height of its font.
+        NSUInteger at = range.location > 0 && range.length == 0 ? range.location - 1 : range.location;
+        id font = at < [_attributedString length] ? [_attributedString attribute: NSFontAttributeName
+                                                                         atIndex: at
+                                                                  effectiveRange: NULL]
+                                                  : nil;
+        CTFontRef ctFont = font ? (CTFontRef) CFRetain((CTFontRef) font) : CTFontCreateWithName(CFSTR("Helvetica"), 12, NULL);
+        _ascent = CTFontGetAscent(ctFont);
+        _descent = CTFontGetDescent(ctFont);
+        _leading = CTFontGetLeading(ctFont);
+        CFRelease(ctFont);
+    }
+    return self;
+}
+
+- (instancetype) initWithString: (NSString *) string attributes: (NSDictionary *) attributes range: (NSRange) range {
+    if (string == nil) {
+        [self release];
+        [NSException raise: NSInvalidArgumentException format: @"NSTextLineFragment: nil string"];
+    }
+    NSAttributedString *text = [[NSAttributedString alloc] initWithString: string attributes: attributes];
+    self = [self initWithAttributedString: text range: range];
+    [text release];
+    return self;
+}
+
+- (void) dealloc {
+    [_attributedString release];
+    if (_line != NULL) {
+        CFRelease((CTLineRef) _line);
+    }
+    [super dealloc];
+}
+
+- (CGRect) typographicBounds {
+    return CGRectMake(_origin.x, _origin.y, _width, _ascent + _descent + _leading);
+}
+
+- (void) _setTypographicOrigin: (CGPoint) origin {
+    _origin = origin;
+}
+
+- (CGPoint) glyphOrigin {
+    return CGPointMake(0, _ascent);
+}
+
+// The index is clamped to the line: before it is its start, after it is its end.
+- (CFIndex) lineIndexForCharacterIndex: (NSInteger) index {
+    NSInteger relative = index - (NSInteger) _characterRange.location;
+    if (relative < 0) {
+        return 0;
+    }
+    if (relative > (NSInteger) _characterRange.length) {
+        return (CFIndex) _characterRange.length;
+    }
+    return (CFIndex) relative;
+}
+
+- (CGPoint) locationForCharacterAtIndex: (NSInteger) index {
+    CGFloat offset = CTLineGetOffsetForStringIndex((CTLineRef) _line, [self lineIndexForCharacterIndex: index], NULL);
+    return CGPointMake(offset, _ascent);
+}
+
+// The character whose glyph contains the point; a point left of the line gives its first character and one right of it
+// its last. Offsets are taken to grow with the index, as in left-to-right text. An empty line has no character and
+// gives characterRange.location.
+- (NSInteger) characterIndexForPoint: (CGPoint) point {
+    NSString *string = [_attributedString string];
+    NSUInteger index = _characterRange.location;
+    NSUInteger end = NSMaxRange(_characterRange);
+    while (index < end) {
+        NSUInteger next = MIN(NSMaxRange([string rangeOfComposedCharacterSequenceAtIndex: index]), end);
+        if (point.x < [self locationForCharacterAtIndex: (NSInteger) next].x || next == end) {
+            return (NSInteger) index;
+        }
+        index = next;
+    }
+    return (NSInteger) index;
+}
+
+- (CGFloat) fractionOfDistanceThroughGlyphForPoint: (CGPoint) point {
+    if (_characterRange.length == 0) {
+        return 0;
+    }
+    NSUInteger index = (NSUInteger) [self characterIndexForPoint: point];
+    NSUInteger next = MIN(NSMaxRange([[_attributedString string] rangeOfComposedCharacterSequenceAtIndex: index]),
+                          NSMaxRange(_characterRange));
+    CGFloat leading = [self locationForCharacterAtIndex: (NSInteger) index].x;
+    CGFloat width = [self locationForCharacterAtIndex: (NSInteger) next].x - leading;
+    if (width <= 0) {
+        return 0;
+    }
+    CGFloat fraction = (point.x - leading) / width;
+    return fraction < 0 ? 0 : (fraction > 1 ? 1 : fraction);
+}
+
+// The point is where the line fragment's top left corner goes (the typographic origin is for the layout fragment's use and
+// does not move the line). A context whose y axis points down gets glyphs drawn with a
+// flipped text matrix so that they stand upright and hang below the point; in a y-up context the line hangs below the
+// point too, that is towards smaller y. The context's text matrix and position are left as they were.
+- (void) drawAtPoint: (CGPoint) point inContext: (CGContextRef) context {
+    CGAffineTransform savedMatrix = CGContextGetTextMatrix(context);
+    BOOL flipped = CGContextGetCTM(context).d < 0;
+    CGContextSaveGState(context);
+    CGContextSetTextMatrix(context, flipped ? CGAffineTransformMake(1, 0, 0, -1, 0, 0) : CGAffineTransformIdentity);
+    CGContextSetTextPosition(context, point.x, flipped ? point.y + _ascent : point.y - _ascent);
+    CTLineDraw((CTLineRef) _line, context);
+    CGContextRestoreGState(context);
+    CGContextSetTextMatrix(context, savedMatrix);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
