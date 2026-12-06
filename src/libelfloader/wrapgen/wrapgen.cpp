@@ -339,6 +339,48 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		"\\tbr x17\\n\");\n"
 		"#endif\n\n";
 
+	// ld64 has no symbol resolvers for PowerPC. A wrapped function there is a trampoline of its own: the first
+	// call looks the host symbol up (the registers that carry arguments are kept across the lookup) and every call
+	// jumps to the host function with the caller's arguments in place. The symbol's lazy_symbol is in r11.
+	output << "#if defined(__ppc__)\n"
+		"struct lazy_symbol { void* address; const char* name; };\n\n"
+		"__attribute__((visibility(\"hidden\"), used))\n"
+		"void* __elf_lazy_resolve(struct lazy_symbol* symbol) {\n"
+		"\tif (!symbol->address) {\n"
+		"\t\topen_library();\n"
+		"\t\tsymbol->address = _elfcalls->dlsym_fatal(lib_handle, symbol->name);\n"
+		"\t}\n"
+		"\treturn symbol->address;\n"
+		"}\n\n"
+		"__asm__(\".text\\n.align 2\\n.private_extern ___elf_lazy_common\\n"
+		"___elf_lazy_common:\\n"
+		"\\tlwz r12, 0(r11)\\n"
+		"\\tcmpwi r12, 0\\n"
+		"\\tbeq Lelf_lazy_resolve\\n"
+		"\\tmtctr r12\\n"
+		"\\tbctr\\n"
+		"Lelf_lazy_resolve:\\n"
+		"\\tmflr r0\\n"
+		"\\tstw r0, 8(r1)\\n"
+		"\\tstwu r1, -192(r1)\\n";
+	for (int i = 3; i <= 10; i++)
+		output << "\\tstw r" << i << ", " << 56 + (i - 3) * 4 << "(r1)\\n";
+	for (int i = 1; i <= 13; i++)
+		output << "\\tstfd f" << i << ", " << 88 + (i - 1) * 8 << "(r1)\\n";
+	output << "\\tmr r3, r11\\n"
+		"\\tbl ___elf_lazy_resolve\\n"
+		"\\tmr r12, r3\\n";
+	for (int i = 3; i <= 10; i++)
+		output << "\\tlwz r" << i << ", " << 56 + (i - 3) * 4 << "(r1)\\n";
+	for (int i = 1; i <= 13; i++)
+		output << "\\tlfd f" << i << ", " << 88 + (i - 1) * 8 << "(r1)\\n";
+	output << "\\taddi r1, r1, 192\\n"
+		"\\tlwz r0, 8(r1)\\n"
+		"\\tmtlr r0\\n"
+		"\\tmtctr r12\\n"
+		"\\tbctr\\n\");\n"
+		"#endif\n\n";
+
 	// Guest call sites bind directly to the host function through the resolver generated below, so a
 	// variadic prototype means the guest passes its arguments in one layout while the host reads them in
 	// another. That mismatch is not detectable here and crashes at run time: it killed every Darling app
@@ -413,6 +455,20 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 				"\\tret\\n\");\n"
 				"#endif\n";
 		}
+		output << "#if defined(__ppc__)\n"
+			"__attribute__((visibility(\"hidden\"), used))\n"
+			"struct lazy_symbol __elf_lazy_symbol_" << sym << " = { 0, \"" << sym << "\" };\n"
+			"__asm__(\".text\\n.align 2\\n.globl _" << sym << "\\n"
+			"_" << sym << ":\\n"
+			"\\tmflr r0\\n"
+			"\\tbcl 20, 31, L" << sym << "$pb\\n"
+			"L" << sym << "$pb:\\n"
+			"\\tmflr r11\\n"
+			"\\tmtlr r0\\n"
+			"\\taddis r11, r11, ha16(___elf_lazy_symbol_" << sym << "-L" << sym << "$pb)\\n"
+			"\\taddi r11, r11, lo16(___elf_lazy_symbol_" << sym << "-L" << sym << "$pb)\\n"
+			"\\tb ___elf_lazy_common\\n\");\n"
+			"#else\n";
 		output << "WRAPGEN_RESOLVER void* " << sym << "() {\n"
 			"\t__asm__(\".symbol_resolver _" << sym << "\");\n"
 			"#if defined(__arm64__)\n";
@@ -425,7 +481,8 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 			"#endif\n"
 			"\topen_library();\n"
 			"\treturn _elfcalls->dlsym_fatal(lib_handle, \"" << sym << "\");\n"
-			"}\n\n";
+			"}\n"
+			"#endif\n\n";
 	}
 	output << "asm(\".section __TEXT,__elfname\\n"
 		".private_extern ___elfname\\n"

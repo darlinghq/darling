@@ -19,7 +19,7 @@
 
 #include <ColorSync/ColorSync.h>
 #include <CoreFoundation/CFRuntime.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -57,8 +57,15 @@ static const CFRuntimeClass ColorSyncProfileClass = {
 CFTypeID ColorSyncProfileGetTypeID(void)
 {
 	static CFTypeID typeID;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{ typeID = _CFRuntimeRegisterClass(&ColorSyncProfileClass); });
+	static int registered;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&lock);
+	if (!registered)
+	{
+		typeID = _CFRuntimeRegisterClass(&ColorSyncProfileClass);
+		registered = 1;
+	}
+	pthread_mutex_unlock(&lock);
 	return typeID;
 }
 
@@ -127,7 +134,8 @@ ColorSyncProfileRef ColorSyncProfileCreateWithName(CFStringRef name)
 		{ &kColorSyncGenericGrayProfile, ICCNamedGenericGray },
 	};
 	static ColorSyncProfileRef cache[sizeof names / sizeof names[0]];
-	static dispatch_once_t once[sizeof names / sizeof names[0]];
+	static int built[sizeof names / sizeof names[0]];
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	if (!name || CFGetTypeID(name) != CFStringGetTypeID())
 		return NULL;
 
@@ -135,19 +143,25 @@ ColorSyncProfileRef ColorSyncProfileCreateWithName(CFStringRef name)
 	{
 		if (!CFEqual(name, *names[i].name))
 			continue;
-		dispatch_once(&once[i], ^{
+		pthread_mutex_lock(&lock);
+		if (!built[i])
+		{
+			built[i] = 1;
 			const ICCDisplayProfileSpec spec = ICCNamedProfileSpec(names[i].which);
 			size_t length;
 			uint8_t* bytes = ICCBuildDisplayProfile(&spec, &length);
-			if (!bytes)
-				return;
-			CFDataRef data = CFDataCreate(kCFAllocatorDefault, bytes, (CFIndex) length);
-			free(bytes);
-			if (!data)
-				return;
-			cache[i] = ColorSyncProfileCreate(data, NULL);
-			CFRelease(data);
-		});
+			if (bytes)
+			{
+				CFDataRef data = CFDataCreate(kCFAllocatorDefault, bytes, (CFIndex) length);
+				free(bytes);
+				if (data)
+				{
+					cache[i] = ColorSyncProfileCreate(data, NULL);
+					CFRelease(data);
+				}
+			}
+		}
+		pthread_mutex_unlock(&lock);
 		return cache[i] ? (ColorSyncProfileRef) CFRetain(cache[i]) : NULL;
 	}
 	return NULL;
