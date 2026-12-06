@@ -28,6 +28,27 @@ add_framework(ColorSync
         system
 )
 
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, built with the GCC cross toolchain
+if (DARLING_PPC)
+    set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+    darling_ppc_library(ColorSync
+        SOURCES src/ColorSync.c src/ColorSyncProfile.c src/ICCBuilder.c src/ICCProfile.c
+        COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+        INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+        OUTPUT_NAME ColorSync
+        INSTALL_NAME /System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync
+        COMPATIBILITY_VERSION 1.0.0
+        CURRENT_VERSION 4.7.0
+        LIBRARIES system launch system_notify system_asl system_dnssd system_kernel system_c system_malloc
+            system_pthread platform system_dyld compiler_rt macho keymgr unwind system_m system_blocks system_info
+            system_coreservices CoreFoundation
+        STATIC_LIBGCC
+        # CC_MD5_* (CommonCrypto, part of libSystem) has no ppc slice yet
+        ALLOW_UNDEFINED)
+    add_dependencies(ColorSync_ppc cf_ppc_mirror)
+    darling_ppc_merge(ColorSync ColorSync)
+endif ()
+
 # The profile files of the ColorSync profile folder, which applications open by path. They are written by a tool that runs on the
 # build machine (compiled with the unflagged compiler, like the OpenAL tables) from the same code and numbers as
 # ColorSyncProfileCreateWithName(), so file and name give the same profile.

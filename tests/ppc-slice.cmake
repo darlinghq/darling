@@ -44,6 +44,9 @@ set(libraries
 	src/external/libnotify/libsystem_notify.dylib
 	src/external/syslog/libsystem_asl.tproj/libsystem_asl.dylib
 	src/external/mDNSResponder/libsystem_dnssd.dylib
+	src/native/libFreeType.dylib
+	src/native/libcairo.dylib
+	src/native/libX11.dylib
 	src/external/corefoundation/CoreFoundation
 	src/external/foundation/Foundation)
 
@@ -107,6 +110,9 @@ set(contract
 	"src/launchd/liblaunch/liblaunch.dylib|_bootstrap_parent _bootstrap_look_up _bootstrap_check_in _bootstrap_register"
 	"src/external/Libinfo/libsystem_info.dylib|_mbr_uid_to_uuid _mbr_gid_to_uuid _mbr_uuid_to_id _mbr_check_membership"
 	"src/external/mDNSResponder/libsystem_dnssd.dylib|_DNSServiceProcessResult _DNSServiceQueryRecord _DNSServiceRefDeallocate _DNSServiceRefSockFD"
+	"src/native/libFreeType.dylib|_FT_Init_FreeType _FT_New_Face _FT_Load_Glyph"
+	"src/native/libpng.dylib|_png_create_read_struct _png_read_image"
+	"src/native/libcairo.dylib|_cairo_create _cairo_destroy"
 	"src/external/libunwind/libunwind.dylib|__Unwind_RaiseException __Unwind_Resume _unw_init_local"
 	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw")
 foreach (entry IN LISTS contract)

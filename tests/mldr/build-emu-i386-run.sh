@@ -26,7 +26,7 @@ objs=()
 for src in "$root/tests/mldr/emu_i386_run.c" "$emu/emu_syscall.c" "$emu/emu_elfcalls.c" "$emu/emu_syscall32.c" \
 	"$emu/emu_abi32.c" "$emu/emu_guest_alloc32.c" "$emu/emu_aapcs64_invoke.S" "$emu/emu_dlsym32.c" "$emu/emu_dlsym32_sigs.c" \
 	"$emu/emu_dlsym32_gl_sigs.c" "$emu/emu_x11_thunks.c" "$emu/emu_x11_layout.c" "$emu/emu_elfcalls32.c" "$emu/emu_hostobj32.c" \
-	"$emu/emu_hostlib.c" "$emu"/hostlib/gen/*.c "$emu/emu_hostlib32.c" "$emu/emu_hostlib32_thunks.c"; do
+	"$emu/emu_guest_common.c" "$emu/emu_hostlib.c" "$emu"/hostlib/gen/*.c "$emu/emu_hostlib32.c" "$emu/emu_hostlib32_thunks.c"; do
 	obj=$out/obj/$(basename "$src").o
 	"$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$src" -o "$obj"
 	objs+=("$obj")
@@ -38,7 +38,7 @@ done
 	-O1 -fuse-ld=lld -o "$out/emu_i386_guest" "$root/tests/mldr/emu_i386_guest.c"
 "$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$root/tests/mldr/emu_x86_64_run.c" -o "$out/obj/emu_x86_64_run.c.o"
 "$cxx" -pthread "$out/obj/emu_x86_64_run.c.o" "$out/obj/emu_syscall.c.o" "$out/obj/emu_elfcalls.c.o" \
-	"$out/obj/emu_guest_alloc32.c.o" "$out/obj/emu_engine.cpp.o" -ldl -o "$out/emu_x86_64_run"
+	"$out/obj/emu_guest_alloc32.c.o" "$out/obj/emu_guest_common.c.o" "$out/obj/emu_engine.cpp.o" -ldl -o "$out/emu_x86_64_run"
 "$cc" --target=x86_64-linux-gnu -static -nostdlib -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -O1 -fuse-ld=lld \
 	-o "$out/emu_x86_64_guest" "$root/tests/mldr/emu_x86_64_guest.c"
 

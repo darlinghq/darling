@@ -77,7 +77,7 @@ run_test() {
 
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
-	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" -ldl
+	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_common.c" -ldl
 covered_ctest+=(mldr_emu_bridge)
 
 covered_ctest+=(mldr_emu_backend_paths)
@@ -131,7 +131,7 @@ mkdir -p "$out/emu_backend_paths_obj"
 : > "$out/emu_backend_paths_obj.log"
 emu_backend_paths_objs=()
 emu_backend_paths_ok=1
-for src in "$root/tests/mldr/emu_backend_paths.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_alloc32.c"; do
+for src in "$root/tests/mldr/emu_backend_paths.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_common.c" "$emu_dir/emu_guest_alloc32.c"; do
 	obj=$out/emu_backend_paths_obj/$(basename "$src").o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" >> "$out/emu_backend_paths_obj.log" 2>&1 || emu_backend_paths_ok=0
 	emu_backend_paths_objs+=("$obj")
