@@ -1,6 +1,7 @@
 #include <stdatomic.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #include <libsimple/lock.h>
 
