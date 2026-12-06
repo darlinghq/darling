@@ -40,6 +40,8 @@ static dispatch_queue_t g_fsEventsQueue = NULL;
 {
 @public
 	NSString* path;
+	// The path as the client gave it, which is what the client is told about it.
+	NSString* reported;
 	int wd;
 	dev_t dev;
 	ino_t ino;
@@ -52,6 +54,7 @@ static dispatch_queue_t g_fsEventsQueue = NULL;
 -(void)dealloc
 {
 	[path release];
+	[reported release];
 	[anchor release];
 	[super dealloc];
 }
@@ -83,12 +86,16 @@ static void closeFdHandler(void* context)
 @implementation FSEventsImpl
 
 -(instancetype)initWithPaths:(NSArray*)pathsToWatch
+					device:(dev_t)device
+					mountPath:(NSString*)mountPath
 					latency:(CFTimeInterval)latency
 					flags:(FSEventStreamCreateFlags)flags
 					context:(FSEventStreamContext*)context
 					callback:(FSEventStreamCallback)callback
 {
 	_pathsToWatch = [[NSArray alloc] initWithArray:pathsToWatch];
+	_device = device;
+	_mountPath = [mountPath copy];
 	// kFSEventStreamCreateFlagIgnoreSelf and MarkSelf are not handled: inotify does not say which process
 	// caused an event, so every event is delivered, unmarked.
 	_flags = flags;
@@ -123,10 +130,11 @@ static void closeFdHandler(void* context)
 	for (NSString* path in _pathsToWatch)
 	{
 		FSEventsRoot* root = [[FSEventsRoot alloc] init];
-		NSString* actual = path;
+		root->reported = [path copy];
+		NSString* actual = [self _pathUnderMount: path];
 		while ([actual length] > 1 && [actual hasSuffix: @"/"])
 			actual = [actual substringToIndex: [actual length] - 1];
-		root->path = [actual copy];
+		root->path = [actual retain];
 		root->wd = -1;
 		[_roots addObject: root];
 		[root release];
@@ -189,6 +197,7 @@ static void closeFdHandler(void* context)
 	[_rootWds release];
 	[_chainWds release];
 	[_roots release];
+	[_mountPath release];
 	free(_flagArray);
 	free(_idArray);
 
@@ -201,6 +210,43 @@ static void closeFdHandler(void* context)
 -(NSArray*)copyPathsToWatch
 {
 	return [_pathsToWatch retain];
+}
+
+-(dev_t)deviceBeingWatched
+{
+	return _device;
+}
+
+// A path relative to the root of the volume, as a path in the file system tree.
+-(NSString*)_pathUnderMount:(NSString*)path
+{
+	if (_mountPath == nil)
+		return path;
+
+	NSUInteger start = 0;
+	while (start < [path length] && [path characterAtIndex: start] == '/')
+		start++;
+
+	NSString* relative = [path substringFromIndex: start];
+	if ([relative length] == 0)
+		return _mountPath;
+	if ([_mountPath hasSuffix: @"/"])
+		return [_mountPath stringByAppendingString: relative];
+	return [NSString stringWithFormat: @"%@/%@", _mountPath, relative];
+}
+
+// The inverse: the path of an event as the client is told it, relative to the root of the volume.
+-(NSString*)_pathRelativeToMount:(NSString*)path
+{
+	if (_mountPath == nil)
+		return path;
+	if ([path isEqualToString: _mountPath])
+		return @"/";
+
+	NSString* prefix = [_mountPath hasSuffix: @"/"] ? _mountPath : [_mountPath stringByAppendingString: @"/"];
+	if ([path hasPrefix: prefix])
+		return [@"/" stringByAppendingString: [path substringFromIndex: [prefix length]]];
+	return path;
 }
 
 -(void)setDispatchQueue:(dispatch_queue_t)queue
@@ -413,7 +459,7 @@ static void closeFdHandler(void* context)
 -(void)_queueEventForPath:(NSString*)path
 					flags:(FSEventStreamEventFlags)flags
 {
-	[self _queueEventForPath: path
+	[self _queueEventForPath: [self _pathRelativeToMount: path]
 					flags: flags
 					eventID: _FSEventsAllocateEventID()];
 	_lastEventID = _idArray[[_pathArray count] - 1];
@@ -668,7 +714,7 @@ static void closeFdHandler(void* context)
 		const BOOL watchRoot = (_flags & kFSEventStreamCreateFlagWatchRoot) != 0;
 		if (watchRoot)
 		{
-			[self _queueEventForPath: root->path
+			[self _queueEventForPath: root->reported
 							flags: kFSEventStreamEventFlagRootChanged
 							eventID: 0];
 		}
