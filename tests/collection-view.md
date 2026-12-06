@@ -242,3 +242,10 @@ which writes these keys itself and checks what the decoder makes of them.
   `NSSectionFootersPinToVisibleBounds` (1).
 - The estimated item size was not among the archived keys (the probe left it at its default, so whether it is archived
   once set is not known).
+- `uifoundation_flow_layout_coding` was also run on macOS 10.14.4 and 26.7.3 (x86_64). Every decoding, encoding and
+  `_NSCollectionViewCore` check passes on both. Its last part (frames of a collection view's items) gives a content
+  size of 0 × 0 there, because the view is in no scroll view; those frames come from the layout tests above.
+- Decoding never raises for a value of an unexpected kind, on either version: a value that is not an NSValue (a string)
+  is ignored and the field keeps its default; an NSValue whose contents are as large as the field is read as the field
+  (a point as an item size, a rectangle as section insets); any other NSValue (insets as a size, an NSNumber) sets the
+  field to zero; a scroll direction of 7 or -1 is kept as it is.

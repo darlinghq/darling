@@ -196,14 +196,14 @@ static void test_each_key_alone(void)
     expect(l.sectionHeadersPinToVisibleBounds && !l.sectionFootersPinToVisibleBounds, "header pinning alone");
 }
 
-static BOOL decodeRaises(FakeFlow *fake)
+// The layout decoded from `fake`, or nil if decoding raised
+static NSCollectionViewFlowLayout *decodeNoRaise(FakeFlow *fake)
 {
     @try {
-        decodeFake(fake);
+        return decodeFake(fake);
     } @catch (NSException *e) {
-        return [[e name] isEqualToString: NSInvalidUnarchiveOperationException];
+        return nil;
     }
-    return NO;
 }
 
 // A subclass's -init does not run while decoding: its settings would survive wherever the archive holds a default
@@ -235,32 +235,61 @@ static void test_subclass_init_does_not_run(void)
            "a subclass decodes with the defaults, not what its -init sets (%g x %g)", l.itemSize.width, l.itemSize.height);
 }
 
-static void test_broken_archives_raise(void)
+// QUIRK test (see decodeStructure in NSCollectionViewFlowLayout.m): values of an unexpected kind do not raise. A value
+// that is not an NSValue is ignored, an NSValue with contents of the field's size is read as the field, any other
+// NSValue gives zero, and a scroll direction is taken as it is. Observed on macOS 10.14.4 and 26.7.3 (x86_64).
+static void test_unusual_values_do_not_raise(void)
 {
     NSValue *insets = [NSValue valueWithEdgeInsets: NSEdgeInsetsMake(1, 2, 3, 4)];
     NSValue *sz = [NSValue valueWithSize: NSMakeSize(5, 6)];
+    NSCollectionViewFlowLayout *l;
     FakeFlow *fake = [[[FakeFlow alloc] init] autorelease];
     fake->direction = 7;
-    expect(decodeRaises(fake), "a scroll direction that is not 0 or 1 raises");
+    l = decodeNoRaise(fake);
+    expect(l != nil && l.scrollDirection == 7, "a scroll direction that is not 0 or 1 is kept (%ld)", (long) l.scrollDirection);
     fake = [[[FakeFlow alloc] init] autorelease];
     fake->direction = -1;
-    expect(decodeRaises(fake), "a negative scroll direction raises");
+    l = decodeNoRaise(fake);
+    expect(l != nil && l.scrollDirection == -1, "a negative scroll direction is kept (%ld)", (long) l.scrollDirection);
 
     fake = [[[FakeFlow alloc] init] autorelease];
     fake->itemSize = [insets retain];
-    expect(decodeRaises(fake), "an item size that holds insets raises");
+    l = decodeNoRaise(fake);
+    expect(l != nil && sameSize(l.itemSize, NSZeroSize), "an item size that holds insets gives 0 x 0 (%g x %g)",
+           l.itemSize.width, l.itemSize.height);
     fake = [[[FakeFlow alloc] init] autorelease];
-    fake->header = [insets retain];
-    expect(decodeRaises(fake), "a header size that holds insets raises");
+    fake->itemSize = [[NSNumber numberWithInt: 3] retain];
+    l = decodeNoRaise(fake);
+    expect(l != nil && sameSize(l.itemSize, NSZeroSize), "an item size that is a number gives 0 x 0 (%g x %g)",
+           l.itemSize.width, l.itemSize.height);
+    fake = [[[FakeFlow alloc] init] autorelease];
+    fake->itemSize = [[NSValue valueWithPoint: NSMakePoint(5, 6)] retain];
+    l = decodeNoRaise(fake);
+    expect(l != nil && sameSize(l.itemSize, NSMakeSize(5, 6)), "an item size that holds a point is read as a size (%g x %g)",
+           l.itemSize.width, l.itemSize.height);
     fake = [[[FakeFlow alloc] init] autorelease];
     fake->itemSize = (NSValue *) [@"{5, 6}" retain];
-    expect(decodeRaises(fake), "an item size that is a string raises");
+    l = decodeNoRaise(fake);
+    expect(l != nil && sameSize(l.itemSize, NSMakeSize(50, 50)), "an item size that is a string is ignored (%g x %g)",
+           l.itemSize.width, l.itemSize.height);
+    fake = [[[FakeFlow alloc] init] autorelease];
+    fake->header = [insets retain];
+    l = decodeNoRaise(fake);
+    expect(l != nil && sameSize(l.headerReferenceSize, NSZeroSize), "a header size that holds insets gives 0 x 0");
     fake = [[[FakeFlow alloc] init] autorelease];
     fake->footer = [[NSNumber numberWithInt: 3] retain];
-    expect(decodeRaises(fake), "a footer size that is a number raises");
+    l = decodeNoRaise(fake);
+    expect(l != nil && sameSize(l.footerReferenceSize, NSZeroSize), "a footer size that is a number gives 0 x 0");
     fake = [[[FakeFlow alloc] init] autorelease];
     fake->inset = [sz retain];
-    expect(decodeRaises(fake), "a section inset that holds a size raises");
+    l = decodeNoRaise(fake);
+    expect(l != nil && NSEdgeInsetsEqual(l.sectionInset, NSEdgeInsetsZero), "a section inset that holds a size gives no insets");
+    fake = [[[FakeFlow alloc] init] autorelease];
+    fake->inset = [[NSValue valueWithRect: NSMakeRect(1, 2, 5, 6)] retain];
+    l = decodeNoRaise(fake);
+    expect(l != nil && NSEdgeInsetsEqual(l.sectionInset, NSEdgeInsetsMake(1, 2, 5, 6)),
+           "a section inset that holds a rectangle is read as insets (%g %g %g %g)", l.sectionInset.top, l.sectionInset.left,
+           l.sectionInset.bottom, l.sectionInset.right);
 }
 
 // A layout set by the program archives and comes back equal, whatever the property
@@ -440,7 +469,7 @@ int main(void)
         test_decodes_every_archived_key();
         test_each_key_alone();
         test_subclass_init_does_not_run();
-        test_broken_archives_raise();
+        test_unusual_values_do_not_raise();
         test_round_trip_of_our_own_layout();
         test_default_layout_archives_no_keys();
         test_core_hands_over_the_layout();

@@ -193,15 +193,22 @@ static NSString *const kFooterReferenceSizeKey = @"NSFooterReferenceSize";
 static NSString *const kHeadersPinKey = @"NSSectionHeadersPinToVisibleBounds";
 static NSString *const kFootersPinKey = @"NSSectionFootersPinToVisibleBounds";
 
-// The NSValue archived under `key`, of the structure type `type`; anything else is a broken archive
-static NSValue *decodeValue(id owner, NSCoder *coder, NSString *key, const char *type) {
+// Reads the structure (a size or edge insets) archived under `key` into `out`, which holds `size` bytes.
+// QUIRK: a value of another kind does not make decoding fail. A value that is not an NSValue is ignored
+// (the field keeps its default); an NSValue whose contents have the field's size is read as the field,
+// whatever its type; any other NSValue (an NSNumber, say) sets the field to zero. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 and 26.7.3, x86_64 (tier 2).
+// Test: uifoundation_flow_layout_coding.m, test_unusual_values_do_not_raise
+static void decodeStructure(NSCoder *coder, NSString *key, void *out, NSUInteger size) {
     id value = [coder decodeObjectForKey: key];
-    if (![value isKindOfClass: [NSValue class]] || strcmp([value objCType], type) != 0) {
-        [owner release];
-        [NSException raise: NSInvalidUnarchiveOperationException
-                    format: @"NSCollectionViewFlowLayout: the value for %@ is not a %s NSValue: %@", key, type, value];
-    }
-    return value;
+    if (![value isKindOfClass: [NSValue class]])
+        return;
+    NSUInteger valueSize = 0;
+    NSGetSizeAndAlignment([value objCType], &valueSize, NULL);
+    if (valueSize == size)
+        [value getValue: out];
+    else
+        memset(out, 0, size);
 }
 
 - (instancetype) initWithCoder: (NSCoder *) coder {
@@ -216,26 +223,20 @@ static NSValue *decodeValue(id owner, NSCoder *coder, NSString *key, const char 
                     format: @"-[%@ %s] is not implemented for coder %@", cls, sel_getName(_cmd), coder];
     }
     if ([coder containsValueForKey: kItemSizeKey])
-        _itemSize = [decodeValue(self, coder, kItemSizeKey, @encode(NSSize)) sizeValue];
+        decodeStructure(coder, kItemSizeKey, &_itemSize, sizeof(_itemSize));
     if ([coder containsValueForKey: kInteritemSpacingKey])
         _minimumInteritemSpacing = [coder decodeDoubleForKey: kInteritemSpacingKey];
     if ([coder containsValueForKey: kLineSpacingKey])
         _minimumLineSpacing = [coder decodeDoubleForKey: kLineSpacingKey];
-    if ([coder containsValueForKey: kScrollDirectionKey]) {
-        NSInteger direction = [coder decodeIntegerForKey: kScrollDirectionKey];
-        if (direction != NSCollectionViewScrollDirectionVertical && direction != NSCollectionViewScrollDirectionHorizontal) {
-            [self release];
-            [NSException raise: NSInvalidUnarchiveOperationException
-                        format: @"NSCollectionViewFlowLayout: %ld is not a scroll direction", (long) direction];
-        }
-        _scrollDirection = (NSCollectionViewScrollDirection) direction;
-    }
+    // The archived value is taken as it is, also when it is neither direction (macOS 10.14.4 and 26.7.3).
+    if ([coder containsValueForKey: kScrollDirectionKey])
+        _scrollDirection = (NSCollectionViewScrollDirection) [coder decodeIntegerForKey: kScrollDirectionKey];
     if ([coder containsValueForKey: kSectionInsetKey])
-        _sectionInset = [decodeValue(self, coder, kSectionInsetKey, @encode(NSEdgeInsets)) edgeInsetsValue];
+        decodeStructure(coder, kSectionInsetKey, &_sectionInset, sizeof(_sectionInset));
     if ([coder containsValueForKey: kHeaderReferenceSizeKey])
-        _headerReferenceSize = [decodeValue(self, coder, kHeaderReferenceSizeKey, @encode(NSSize)) sizeValue];
+        decodeStructure(coder, kHeaderReferenceSizeKey, &_headerReferenceSize, sizeof(_headerReferenceSize));
     if ([coder containsValueForKey: kFooterReferenceSizeKey])
-        _footerReferenceSize = [decodeValue(self, coder, kFooterReferenceSizeKey, @encode(NSSize)) sizeValue];
+        decodeStructure(coder, kFooterReferenceSizeKey, &_footerReferenceSize, sizeof(_footerReferenceSize));
     if ([coder containsValueForKey: kHeadersPinKey])
         [self setSectionHeadersPinToVisibleBounds: [coder decodeBoolForKey: kHeadersPinKey]];
     if ([coder containsValueForKey: kFootersPinKey])
