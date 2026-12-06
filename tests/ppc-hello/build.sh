@@ -11,6 +11,8 @@
 #
 # Run it in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>` prints "PASS, 0 failures" and exits with 0.
 # `darling shell <output> fault` makes a load from an unmapped address: the program ends with SIGSEGV.
+# `darling shell <output> thread` checks threads (pthread_create and join, per-thread TSD and errno, a mutex and a
+# condition variable) and prints "PASS, 0 failures" as well.
 set -e
 B=$(realpath "$1")
 T="$2/bin/powerpc-apple-darwin8"
