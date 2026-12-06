@@ -49,6 +49,7 @@ add_framework(UIFoundation
         src/NSTextElement.m
         src/NSTextLayoutManagerFragments.m
         src/NSTextLayoutManagerSegments.m
+        src/NSTextLayoutManagerRenderingAttributes.m
         src/NSFontAssetRequest.m
         src/NSCollectionViewData.m
         src/NSCoreTypesetter.m

@@ -21,6 +21,7 @@
 // CoreText (CTTypesetter line breaking, CTLine through NSTextLineFragment); the NSCoreTypesetter stays untouched.
 
 #import <AppKit/NSAttributedString.h>
+#import <AppKit/NSColor.h>
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTextLayoutManager.h>
@@ -225,10 +226,51 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
     _layoutFragmentFrame.origin = CGPointMake(0, originY);
 }
 
+// Draws the lines. The layout manager's rendering attributes are applied on top of the text's own: a background colour is
+// filled under its characters, and a foreground colour is drawn instead of the text's.
 - (void) drawAtPoint: (CGPoint) point inContext: (CGContextRef) context {
+    NSRange paragraphRange;
+    NSAttributedString *text = [self _text: &paragraphRange];
+    NSUInteger elementStart = _NSTextOffsetOfLocation([[_textElement elementRange] location]);
+    BOOL flipped = CGContextGetCTM(context).d < 0;
     for (NSTextLineFragment *line in _textLineFragments) {
         CGRect bounds = [line typographicBounds];
-        [line drawAtPoint: CGPointMake(point.x + bounds.origin.x, point.y + bounds.origin.y) inContext: context];
+        CGPoint origin = CGPointMake(point.x + bounds.origin.x, point.y + bounds.origin.y);
+        NSRange lineRange = [line characterRange];
+        __block NSMutableArray *foregrounds = nil;
+        if (_textLayoutManager != nil && elementStart != NSNotFound) {
+            [_textLayoutManager _enumerateRenderingRunsInRange: NSMakeRange(elementStart + lineRange.location, lineRange.length)
+                                                    usingBlock: ^(NSRange run, NSDictionary *attributes) {
+                NSRange local = NSMakeRange(run.location - elementStart, run.length);
+                NSColor *background = [attributes objectForKey: NSBackgroundColorAttributeName];
+                if (background != nil) {
+                    CGFloat left = [line locationForCharacterAtIndex: (NSInteger) local.location].x;
+                    CGFloat right = [line locationForCharacterAtIndex: (NSInteger) NSMaxRange(local)].x;
+                    CGContextSaveGState(context);
+                    CGContextSetFillColorWithColor(context, [background CGColor]);
+                    CGContextFillRect(context, CGRectMake(origin.x + left, flipped ? origin.y : origin.y - bounds.size.height,
+                                                          right - left, bounds.size.height));
+                    CGContextRestoreGState(context);
+                }
+                NSColor *foreground = [attributes objectForKey: NSForegroundColorAttributeName];
+                if (foreground != nil) {
+                    if (foregrounds == nil)
+                        foregrounds = [NSMutableArray array];
+                    [foregrounds addObject: [NSArray arrayWithObjects: [NSValue valueWithRange: local], foreground, nil]];
+                }
+            }];
+        }
+        NSTextLineFragment *drawn = line;
+        if (foregrounds != nil) {
+            // The same line with the rendering foreground colours in the text's own attributes.
+            NSMutableAttributedString *coloured = [[text mutableCopy] autorelease];
+            for (NSArray *entry in foregrounds)
+                [coloured addAttribute: (NSString *) kCTForegroundColorAttributeName
+                                 value: (id) [[entry objectAtIndex: 1] CGColor]
+                                 range: [[entry objectAtIndex: 0] rangeValue]];
+            drawn = [[[NSTextLineFragment alloc] initWithAttributedString: coloured range: lineRange] autorelease];
+        }
+        [drawn drawAtPoint: origin inContext: context];
     }
 }
 

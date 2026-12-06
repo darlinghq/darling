@@ -97,3 +97,15 @@ enum {
                           usingBlock:(BOOL (^)(NSTextRange *textSegmentRange, CGRect textSegmentFrame, CGFloat baselinePosition,
                                                NSTextContainer *textContainer))block;
 @end
+
+@interface NSTextLayoutManager (TestRenderingAttributes)
+@property(copy) void (^renderingAttributesValidator)(NSTextLayoutManager *textLayoutManager, NSTextLayoutFragment *layoutFragment);
+- (void)setRenderingAttributes:(NSDictionary *)renderingAttributes forTextRange:(NSTextRange *)textRange;
+- (void)addRenderingAttribute:(NSString *)renderingAttribute value:(id)value forTextRange:(NSTextRange *)textRange;
+- (void)removeRenderingAttribute:(NSString *)renderingAttribute forTextRange:(NSTextRange *)textRange;
+- (void)enumerateRenderingAttributesFromLocation:(id<NSTextLocation>)location
+                                         reverse:(BOOL)reverse
+                                      usingBlock:(BOOL (^)(NSTextLayoutManager *textLayoutManager, NSDictionary *attributes,
+                                                           NSTextRange *textRange))block;
+- (void)invalidateRenderingAttributesForTextRange:(NSTextRange *)textRange;
+@end

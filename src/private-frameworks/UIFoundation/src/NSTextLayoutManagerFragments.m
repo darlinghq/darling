@@ -91,6 +91,7 @@
     _laidOutLength = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
     _laidOutBottom = CGRectGetMaxY([fragment layoutFragmentFrame]);
     _laidOutBottomMargin = [fragment bottomMargin];
+    [self _validateRenderingAttributesForFragment: fragment];
     return YES;
 }
 
