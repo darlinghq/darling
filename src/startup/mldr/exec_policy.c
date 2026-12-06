@@ -53,7 +53,7 @@ struct mldr_exec_policy mldr_exec_policy_for(bool is_i386, uint32_t macho_flags)
 // It only changes mappings made after it is set: the stack was mapped earlier
 // and stays non-executable unless the header asks for that.
 void mldr_apply_exec_policy(struct load_results* lr, bool is_i386, uint32_t macho_flags) {
-#if defined(__i386__) || defined(__x86_64__)
+#if defined(__x86_64__)
 	struct mldr_exec_policy policy = mldr_exec_policy_for(is_i386, macho_flags);
 	int persona = personality(0xffffffff);
 

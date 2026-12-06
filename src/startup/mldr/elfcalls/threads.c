@@ -335,8 +335,6 @@ static void* darling_thread_entry(void* p)
 	register uintptr_t arg4 asm("x3") = args.arg1;
 	register uintptr_t arg5 asm("x4") = args.arg2;
 	register uintptr_t arg6 asm("x5") = args.arg3;
-#elif __i386__
-	uintptr_t arg3 = args.real_entry_point;
 #endif
 
 	if (arg3 == 0) {
@@ -371,32 +369,6 @@ static void* darling_thread_entry(void* p)
 
 		// Function arguments in x0-x5
 		"r"(arg1),"r"(arg2),"r"(arg3),"r"(arg4),"r"(arg5),"r"(arg6),
-
-		[entry_point] "r"(args.entry_point),
-		[stack_ptr] "r"(stack_ptr)
-	);
-#elif defined(__i386__) // args in eax, ebx, ecx, edx, edi, esi
-	__asm__ __volatile__ (
-		// Zero out the frame base register.
-		"xorl %%ebp, %%ebp\n"
-		// Switch to the new stack.
-		"movl %[stack_ptr], %%esp\n"
-		// Make sure stack is 16 aligned (before we push the fake return address)
-		"sub $8, %%esp\n"
-		// Unlike x86_64, all function arguments must be stored in the stack
-		"pushl   16(%[args])\n"		// 6th argument | args.arg3
-		"pushl   12(%[args])\n"		// 5th argument | args.arg2
-		"pushl   8(%[args])\n"		// 4th argument | args.arg1
-		"pushl   %[arg3]\n"			// 3rd argument | args3
-		"pushl   20(%[args])\n"		// 2nd argument | args.port
-		"pushl   28(%[args])\n"		// 1st argument | args.pth
-		// Push a fake return address.
-		"pushl $0\n"
-		// Jump to the entry point.
-		"jmp *%[entry_point]" ::
-
-		// Function arguments to push to the stack.
-		[args] "r"(&args), [arg3]"r"(arg3),
 
 		[entry_point] "r"(args.entry_point),
 		[stack_ptr] "r"(stack_ptr)

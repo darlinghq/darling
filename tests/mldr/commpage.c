@@ -131,7 +131,7 @@ static int protections(uintptr_t unused)
 		return 10;
 	if (*(volatile uint16_t*) _COMM_PAGE_VERSION != _COMM_PAGE_THIS_VERSION)
 		return 11;
-#if defined(__i386__) || defined(__x86_64__)
+#if defined(__x86_64__)
 	// the CPU count: a field of the capabilities, which the byte at _COMM_PAGE_NCPUS is part of
 	if ((*(volatile uint32_t*) _COMM_PAGE_CPU_CAPABILITIES & kNumCPUs) == 0 || *(volatile uint8_t*) _COMM_PAGE_NCPUS == 0)
 		return 15;
@@ -149,7 +149,7 @@ static int protections(uintptr_t unused)
 }
 
 // x86 guests of the emulator backend on a host of another architecture (commpage.c).
-#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__) && !defined(__i386__)
+#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__)
 #define TEST_EMU_X86_GUEST 1
 #else
 #define TEST_EMU_X86_GUEST 0
