@@ -39,9 +39,7 @@ if (DARLING_PPC)
         INSTALL_NAME /System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync
         COMPATIBILITY_VERSION 1.0.0
         CURRENT_VERSION 4.7.0
-        LIBRARIES system launch system_notify system_asl system_dnssd system_kernel system_c system_malloc
-            system_pthread platform system_dyld compiler_rt macho keymgr unwind system_m system_blocks system_info
-            system_coreservices CoreFoundation
+        LIBRARIES system CoreFoundation
         STATIC_LIBGCC
         # CC_MD5_* (CommonCrypto, part of libSystem) has no ppc slice yet
         ALLOW_UNDEFINED)

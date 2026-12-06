@@ -73,9 +73,7 @@ function(wrap_elf name elfname)
 				${CMAKE_SOURCE_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
 				${CMAKE_BINARY_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
 			INSTALL_NAME "/${destination}/lib${name}.dylib"
-			LIBRARIES system launch system_notify system_asl system_dnssd system_kernel system_c system_malloc
-				system_pthread platform system_dyld compiler_rt macho keymgr unwind system_m system_blocks
-				system_info system_coreservices)
+			LIBRARIES system)
 		set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/${name}.c PROPERTIES GENERATED TRUE)
 		darling_ppc_merge(${name} ${name})
 	endif ()
