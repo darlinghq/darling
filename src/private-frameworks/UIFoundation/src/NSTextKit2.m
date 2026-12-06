@@ -511,7 +511,9 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     NSTextStorage *storage = [notification object];
     if (_renderingAdjustedForEdit)
         _renderingAdjustedForEdit = NO;
-    else if ([storage editedMask] & NSTextStorageEditedCharacters)
+    // A store made by an observer that ran before this one is already as long as the edited text: it has the edit.
+    else if (([storage editedMask] & NSTextStorageEditedCharacters) &&
+             !([storage changeInLength] != 0 && [_renderingAttributes length] == [storage length]))
         [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
     [self _invalidateFragmentsFromOffset: [storage editedRange].location];
 }

@@ -25,9 +25,12 @@ static CGFloat cw, lineHeight;
 }
 @end
 @implementation Highlighter
-- (void)textStorage:(NSTextStorage *)textStorage didProcessEditing:(NSUInteger)editedMask range:(NSRange)editedRange changeInLength:(NSInteger)delta
+// An observer of the text storage's edit notification that was registered before the layout manager's own.
+- (void)processed:(NSNotification *)note
 {
-    if (editedMask & NSTextStorageEditedCharacters)
+    NSTextStorage *textStorage = [note object];
+    NSRange editedRange = [textStorage editedRange];
+    if ([textStorage editedMask] & NSTextStorageEditedCharacters)
         [manager addRenderingAttribute:NSForegroundColorAttributeName value:color forTextRange:testRange(storage, editedRange.location, NSMaxRange(editedRange))];
 }
 @end
@@ -143,21 +146,30 @@ int main(void)
                "a deletion removes the characters' attributes and closes the gap");
         [manager setRenderingAttributes:@{} forTextRange:[storage documentRange]];
 
-        // A text storage delegate that colours the edited range while the edit is processed (before the layout manager hears of
-        // it) keeps what was there: the attributes follow the edit once.
-        {
-            NSTextContentStorage *delegateStorage;
-            NSTextLayoutManager *delegateManager = setup(@"abcdef", &delegateStorage);
-            [delegateManager setRenderingAttributes:@{ NSForegroundColorAttributeName: red } forTextRange:testRange(delegateStorage, 4, 6)];
+        // An observer of the text storage that colours the edited range while the edit is processed, before the layout manager
+        // hears of it, keeps what was there: the attributes follow the edit once. With a store that exists, and with one that is
+        // made by the observer's own call.
+        for (int existing = 1; existing >= 0; existing--) {
+            NSTextContentStorage *observedStorage = [[[NSTextContentStorage alloc] init] autorelease];
+            [observedStorage setAttributedString:[[[NSAttributedString alloc] initWithString:@"abcdef"
+                    attributes:@{ NSFontAttributeName: [NSFont userFixedPitchFontOfSize:14] }] autorelease]];
             Highlighter *highlighter = [[[Highlighter alloc] init] autorelease];
-            highlighter->manager = delegateManager;
-            highlighter->storage = delegateStorage;
+            highlighter->storage = observedStorage;
             highlighter->color = blue;
-            [[delegateStorage textStorage] setDelegate:highlighter];
-            [[delegateStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 0) withString:@"xyz"];
-            [[delegateStorage textStorage] setDelegate:nil];
-            expect([runsFrom(delegateManager, delegateStorage, nil, NO) isEqual:(@[ @"0-3:NSColor", @"7-9:NSColor" ])],
-                   "an edit processed by a delegate that sets attributes is followed exactly once");
+            [[NSNotificationCenter defaultCenter] addObserver:highlighter selector:@selector(processed:)
+                                                         name:NSTextStorageDidProcessEditingNotification object:[observedStorage textStorage]];
+            NSTextLayoutManager *observedManager = [[[NSTextLayoutManager alloc] init] autorelease];
+            [observedStorage addTextLayoutManager:observedManager];
+            [observedManager setTextContainer:[[[NSTextContainer alloc] initWithSize:NSMakeSize(40 * cw + 10, 1e6)] autorelease]];
+            highlighter->manager = observedManager;
+            if (existing)
+                [observedManager setRenderingAttributes:@{ NSForegroundColorAttributeName: red } forTextRange:testRange(observedStorage, 4, 6)];
+            [[observedStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 0) withString:@"xyz"];
+            NSArray *expected = existing ? @[ @"0-3:NSColor", @"7-9:NSColor" ] : @[ @"0-3:NSColor" ];
+            expect([runsFrom(observedManager, observedStorage, nil, NO) isEqual:expected],
+                   existing ? "an edit that an earlier observer colours is followed exactly once"
+                            : "a store made while the edit is processed is not adjusted again");
+            [[NSNotificationCenter defaultCenter] removeObserver:highlighter];
         }
 
         // Layout is untouched.

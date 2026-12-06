@@ -161,8 +161,11 @@
         return;
     NSUInteger length = [self _textLength];
     NSUInteger end = range == nil ? length : _NSTextOffsetOfLocation([range endLocation]);
-    if (end == NSNotFound || end >= length)
+    if (end == NSNotFound || end >= length) {
         [self _ensureAllFragments];
+        // The empty line after a final separator, or of an empty text, is part of the laid out text.
+        [self _extraLineFragmentCreating];
+    }
     else
         [self _ensureFragmentsThroughOffset: end > 0 && ![range isEmpty] ? end - 1 : end];
 }
@@ -195,7 +198,8 @@
         return location;
 
     // The next fragment is looked up by offset after every block call, since the block may edit the text, which drops
-    // fragments.
+    // fragments. A fragment the walk has passed is not visited again: one that starts before `next` (forward) or ends after
+    // it (reverse) is skipped, so an edit before the walk's position cannot make it loop.
     id<NSTextLocation> stopped = location;
     if (!reverse) {
         for (NSUInteger next = offset; next < [self _textLength];) {
@@ -203,14 +207,20 @@
             if (index == NSNotFound)
                 return stopped;
             NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: index];
-            stopped = [[fragment rangeInElement] endLocation];
-            next = _NSTextOffsetOfLocation(stopped);
+            NSUInteger start = _NSTextOffsetOfLocation([[fragment rangeInElement] location]);
+            NSUInteger end = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+            if (start < next && next != offset) {
+                next = end;
+                continue;
+            }
+            stopped = [[[[fragment rangeInElement] endLocation] retain] autorelease];
+            next = end;
             if (!block(fragment))
                 return stopped;
         }
         NSTextLayoutFragment *extra = wantsExtra && [self _prepareLayout] ? [self _extraLineFragmentCreating] : nil;
         if (extra != nil) {
-            stopped = [[extra rangeInElement] endLocation];
+            stopped = [[[[extra rangeInElement] endLocation] retain] autorelease];
             block(extra);
         }
         return stopped;
@@ -219,7 +229,7 @@
     // Reverse: from the fragment holding the character before the location.
     NSTextLayoutFragment *extra = wantsExtra && offset == length ? [self _extraLineFragmentCreating] : nil;
     if (extra != nil) {
-        stopped = [[extra rangeInElement] location];
+        stopped = [[[[extra rangeInElement] location] retain] autorelease];
         if (!block(extra))
             return stopped;
     }
@@ -228,8 +238,14 @@
         if (index == NSNotFound)
             return stopped;
         NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: index];
-        stopped = [[fragment rangeInElement] location];
-        next = _NSTextOffsetOfLocation(stopped);
+        NSUInteger start = _NSTextOffsetOfLocation([[fragment rangeInElement] location]);
+        NSUInteger end = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+        if (end > next && next != offset) {
+            next = start;
+            continue;
+        }
+        stopped = [[[[fragment rangeInElement] location] retain] autorelease];
+        next = start;
         if (!block(fragment))
             break;
     }
