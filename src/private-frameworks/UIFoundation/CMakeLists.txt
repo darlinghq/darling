@@ -147,6 +147,7 @@ add_framework(UIFoundation
         Foundation
         CoreFoundation
         CoreGraphics
+        CoreText
         # as on macOS, where UIFoundation links it (so every AppKit process has its NSLocale
         # extensions, which WebKit uses)
         InternationalSupport
