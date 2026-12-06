@@ -362,6 +362,67 @@ function(darling_ppc_library name)
 	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
 endfunction()
 
+# darling_ppc_static_library(<name>
+#     [SOURCES <file>...]            C and assembly sources, compiled as darling_ppc_library() compiles them
+#     [OBJECT_LIBRARIES <name>...]   object libraries whose ppc objects are archived too (darling_ppc_object_library())
+#     [COMPILE_DEPENDS <file>...] [DEFINITIONS <-DX>...] [INCLUDE_DIRECTORIES <dir>...] [COMPILE_OPTIONS <opt>...]
+#     [OUTPUT_NAME <file>]           default lib<name>.a
+#     [DEPENDS <target>...])         targets that have to be built first (generated sources)
+#
+# Archives ppc objects in ${CMAKE_CURRENT_BINARY_DIR}/ppc/<OUTPUT_NAME>, a static library for the ppc images that
+# cannot load dylibs (dyld), in the target <name>_ppc. Unlike a library's, the archive gets no copy of the register
+# save and restore routines or of the stub binding helper: the image it is linked into has its own. The archive is
+# defined once the calling directory is fully processed, so that it can take the object libraries of that directory.
+function(_darling_ppc_static_library_deferred name)
+	get_property(args GLOBAL PROPERTY _DARLING_PPC_STATIC_ARGS_${name})
+	cmake_parse_arguments(PPCLIB "" "OUTPUT_NAME"
+		"SOURCES;OBJECT_LIBRARIES;COMPILE_DEPENDS;DEFINITIONS;INCLUDE_DIRECTORIES;COMPILE_OPTIONS;DEPENDS"
+		${args})
+	if (NOT PPCLIB_SOURCES AND NOT PPCLIB_OBJECT_LIBRARIES)
+		message(FATAL_ERROR "darling_ppc_static_library(${name}): SOURCES or OBJECT_LIBRARIES is required")
+	endif ()
+	if (NOT PPCLIB_OUTPUT_NAME)
+		set(PPCLIB_OUTPUT_NAME "lib${name}.a")
+	endif ()
+
+	set(objects "")
+	if (PPCLIB_SOURCES)
+		_darling_ppc_compile(objects ${name} "${PPCLIB_SOURCES}"
+			"${PPCLIB_DEFINITIONS}" "${PPCLIB_INCLUDE_DIRECTORIES}" "${PPCLIB_COMPILE_OPTIONS}")
+	endif ()
+	set(objlib_deps "")
+	foreach (objlib IN LISTS PPCLIB_OBJECT_LIBRARIES)
+		get_property(objlib_objects GLOBAL PROPERTY PPC_OBJECTS_${objlib})
+		if (NOT objlib_objects)
+			message(FATAL_ERROR "darling_ppc_static_library(${name}): ${objlib} has no ppc objects (not in DARLING_PPC_OBJECT_TARGETS, or in a directory processed later)")
+		endif ()
+		list(APPEND objects ${objlib_objects})
+		list(APPEND objlib_deps ${objlib}_ppc_objects)
+	endforeach ()
+
+	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCLIB_OUTPUT_NAME}")
+	# q, not r: objects of different directories can have the same name, and r would keep only the last of them
+	add_custom_command(OUTPUT "${output}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
+		COMMAND "${CMAKE_COMMAND}" -E rm -f "${output}"
+		COMMAND "${DARLING_PPC_AR}" qc "${output}" ${objects}
+		COMMAND "${DARLING_PPC_RANLIB}" "${output}"
+		DEPENDS ${objects}
+		COMMENT "Archiving ppc ${PPCLIB_OUTPUT_NAME}"
+		VERBATIM)
+	add_custom_target(${name}_ppc DEPENDS "${output}")
+	if (objlib_deps OR PPCLIB_DEPENDS)
+		add_dependencies(${name}_ppc ${objlib_deps} ${PPCLIB_DEPENDS})
+	endif ()
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+endfunction()
+
+function(darling_ppc_static_library name)
+	# The arguments are kept as they are, lists included, until the deferred call reads them
+	set_property(GLOBAL PROPERTY _DARLING_PPC_STATIC_ARGS_${name} "${ARGN}")
+	cmake_language(EVAL CODE "cmake_language(DEFER CALL _darling_ppc_static_library_deferred ${name})")
+endfunction()
+
 # darling_ppc_prebuilt_library(<name> <file in the toolchain's target lib directory> INSTALL_NAME <path>
 #                              [CHANGE <old> <new>]...)
 #
