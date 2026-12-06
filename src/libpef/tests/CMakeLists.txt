@@ -116,4 +116,19 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	target_compile_options(pefrun PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_include_directories(pefrun PUBLIC ${CFM_DIR} ${MLDR_DIR})
 	target_link_libraries(pefrun PUBLIC cfm_core pefrun_backend)
+
+	add_executable(test_pef_run ${CFM_DIR}/run_fixture.c)
+	target_compile_options(test_pef_run PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_run PRIVATE pefrun)
+	add_test(NAME pef_run COMMAND test_pef_run)
+	set_tests_properties(pef_run PROPERTIES TIMEOUT 60)
+
+	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
+	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
+	# message relocation at the code section.
+	add_test(NAME pef_run_mutant_skip_r2_restore COMMAND test_pef_run --mutate=skip-r2-restore hello)
+	set_tests_properties(pef_run_mutant_skip_r2_restore PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: hello: r2 restored by the fixture")
+	add_test(NAME pef_run_mutant_break_reloc COMMAND test_pef_run --mutate=break-reloc hello)
+	set_tests_properties(pef_run_mutant_break_reloc PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "FAIL: hello: output")
 endif()
