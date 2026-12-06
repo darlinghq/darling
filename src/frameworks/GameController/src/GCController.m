@@ -251,6 +251,9 @@ static BOOL gShouldMonitorBackgroundEvents;
 	[_battery release];
 	[_light release];
 	[_haptics release];
+	// nil after a plain -init, which does not set the default queue
+	if (_handlerQueue)
+		dispatch_release(_handlerQueue);
 	[super dealloc];
 }
 
@@ -263,7 +266,7 @@ static BOOL gShouldMonitorBackgroundEvents;
 - (dispatch_queue_t)handlerQueue { return _handlerQueue; }
 - (void)setHandlerQueue:(dispatch_queue_t)queue
 {
-	_handlerQueue = queue ? queue : dispatch_get_main_queue();
+	_GCSetHandlerQueue(&_handlerQueue, queue);
 }
 
 - (GCExtendedGamepad *)extendedGamepad { return _extendedGamepad; }
