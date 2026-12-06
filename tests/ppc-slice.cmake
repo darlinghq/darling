@@ -56,7 +56,9 @@ set(libraries
 	src/external/cocotron/CoreGraphics/CoreGraphics
 	src/external/cocotron/CoreGraphics/X11.backend/X11
 	src/frameworks/OpenGL/OpenGL
-	src/frameworks/OpenGL/Libraries/libGL.dylib)
+	src/frameworks/OpenGL/Libraries/libGL.dylib
+	src/external/cocotron/CoreText/CoreText
+	src/frameworks/ImageIO/ImageIO)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -143,7 +145,9 @@ set(contract
 	"src/native/libpng.dylib|_png_create_read_struct _png_read_image"
 	"src/native/libcairo.dylib|_cairo_create _cairo_destroy"
 	"src/external/libunwind/libunwind.dylib|__Unwind_RaiseException __Unwind_Resume _unw_init_local"
-	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw")
+	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw"
+	"src/external/cocotron/CoreText/CoreText|_CTFontCreateWithName _CTFontGetAscent _CTLineCreateWithAttributedString _CTLineDraw _CTFramesetterCreateWithAttributedString _CTFramesetterCreateFrame _CTFrameDraw _CTFontCollectionCreateMatchingFontDescriptorsSortedWithCallback _CTFontManagerIsSupportedFont"
+	"src/frameworks/ImageIO/ImageIO|_CGImageSourceCreateWithData _CGImageSourceCreateImageAtIndex _CGImageSourceCopyPropertiesAtIndex _CGImageDestinationCreateWithData _CGImageDestinationAddImage _CGImageDestinationFinalize")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)
@@ -200,7 +204,16 @@ if (loads MATCHES "/usr/lib/native/libGL.dylib")
 	fail("OpenGL (ppc) loads the host's libGL wrapper at link time")
 endif ()
 
-# 5c. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
+# 5c. CoreText's ppc slice leaves out the functions that take a Block (no PPC Mac had Blocks)
+run(symbols "${nm}" -m -arch ppc "${BUILD_DIR}/src/external/cocotron/CoreText/CoreText")
+foreach (symbol IN ITEMS _CTFontManagerRegisterFontURLs _CTFontManagerRegisterFontDescriptors _CTLineEnumerateCaretOffsets
+		_CTFontShapeGlyphs _CTLineDecorationApplyWithBlock)
+	if (symbols MATCHES "external ${symbol}\n")
+		fail("CoreText (ppc) defines ${symbol}, which takes a Block")
+	endif ()
+endforeach ()
+
+# 5d. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
 # libstdc++.6 re-exports the C++ runtime
 run(shim "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libgcc_s.1.dylib")
 if (NOT shim MATCHES "/usr/lib/darling/libdarling_gcc_s.1.dylib")
