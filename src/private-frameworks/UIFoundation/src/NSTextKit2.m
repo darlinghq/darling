@@ -30,6 +30,7 @@
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
+#import "NSTextKit2-Private.h"
 
 NSString *const NSTextContentStorageUnsupportedAttributeAddedNotification =
         @"NSTextContentStorageUnsupportedAttributeAddedNotification";
@@ -38,14 +39,6 @@ NSAttributedStringDocumentReadingOptionKey const
                 @"NSTextKit1ListMarkerFormatDocumentOption";
 
 #pragma mark - Locations
-
-// A character offset into an NSTextContentStorage.
-@interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
-    NSUInteger _offset;
-}
-+ (instancetype) locationWithOffset: (NSUInteger) offset;
-- (NSUInteger) offset;
-@end
 
 @implementation _NSTextOffsetLocation
 
@@ -89,6 +82,19 @@ NSAttributedStringDocumentReadingOptionKey const
 }
 
 @end
+
+NSTextRange *_NSTextRangeForCharacterRange(NSRange range) {
+    return [[[NSTextRange alloc]
+            initWithLocation: [_NSTextOffsetLocation locationWithOffset: range.location]
+                 endLocation: [_NSTextOffsetLocation locationWithOffset: NSMaxRange(range)]]
+            autorelease];
+}
+
+NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
+    return [(id) location isKindOfClass: [_NSTextOffsetLocation class]]
+                   ? ((_NSTextOffsetLocation *) location).offset
+                   : NSNotFound;
+}
 
 #pragma mark - NSTextRange
 
