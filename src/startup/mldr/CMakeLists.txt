@@ -41,7 +41,7 @@ add_executable(mldr ${mldr_sources})
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
 	enable_language(ASM)
-	# the host-library descriptions (emu/emu_hostlib.h, generated into emu/hostlib/gen)
+	# the host-library descriptions (emu/emu_hostlib.h, generated into emu/hostlib/gen) and the i386 calls through them
 	set(MLDR_EMU_HOSTLIB_SOURCES
 		emu/emu_hostlib.c
 		emu/hostlib/gen/FreeType.c
@@ -50,6 +50,8 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/jpeg.c
 		emu/hostlib/gen/gif.c
 		emu/hostlib/gen/tiff.c
+		emu/emu_hostlib32.c
+		emu/emu_hostlib32_thunks.c
 	)
 	# what every backend uses, and the i386 guest's loader, elf_calls table, dlsym bridge and memory
 	target_sources(mldr PRIVATE
@@ -76,6 +78,7 @@ if (DARLING_EMU_GUESTS)
 			emu/emu_compat32_x86_64.S
 			emu/emu_compat32_backend.c
 			emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S
 		)
 	else()
 		# aarch64 hosts: the FEX backend library, and the Linux syscalls of both guests translated
@@ -249,7 +252,7 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 	add_executable(mldr_emu_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_syscall32.c emu/emu_syscall32.c
 		emu/emu_abi32.c emu/emu_guest_alloc32.c emu/emu_aapcs64_invoke.S emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c
 		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c
-		emu/emu_guest_common.c emu/emu_engine.cpp)
+		emu/emu_guest_common.c emu/emu_engine.cpp ${MLDR_EMU_HOSTLIB_SOURCES})
 	target_include_directories(mldr_emu_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_syscall32_test PRIVATE -pthread)
@@ -259,7 +262,7 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 
 	add_executable(mldr_emu_x11_thunks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_thunks.c emu/emu_x11_thunks.c
 		emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S emu/emu_guest_alloc32.c
-		emu/emu_hostobj32.c emu/emu_x11_layout.c)
+		emu/emu_hostobj32.c emu/emu_x11_layout.c ${MLDR_EMU_HOSTLIB_SOURCES})
 	target_include_directories(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
 	target_link_options(mldr_emu_x11_thunks_test PRIVATE -pthread)

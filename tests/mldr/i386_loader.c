@@ -63,6 +63,8 @@ uint32_t emu_dlsym32_wrap(void* sym, const char* name, char* err, size_t cap) { 
 void emu_dlsym32_fork_lock(void) {}
 void emu_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
 void emu_dlsym32_fork_reset(void) {}
+void emu_hostlib32_fork_lock(void) {}
+void emu_hostlib32_fork_unlock(bool is_child) { (void)is_child; }
 long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state) { (void)slot; (void)state; return -ENOSYS; }
 
 static int failures;
