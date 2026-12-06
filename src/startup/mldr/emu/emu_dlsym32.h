@@ -51,6 +51,9 @@ struct emu_aapcs64_ret emu_sysv64_invoke(const void* fn, const uint64_t gp_regs[
 #define EMU_HOST_FP_ARG_REGS 8U
 const char* emu_dlsym32_lookup_sig(const char* name);
 const char* emu_dlsym32_gl_lookup_sig(const char* name);
+struct emu_dlsym32_thunk;
+// The thunk of a GL function that takes an array of pointers or a pointer to one (emu_dlsym32_gl_sigs.c); NULL if none.
+const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name);
 const struct emu_dlsym32_sig* emu_dlsym32_base_sigs(size_t* count);
 const struct emu_dlsym32_sig* emu_dlsym32_gl_sigs(size_t* count);
 bool emu_dlsym32_sig_valid(const char* sig);
