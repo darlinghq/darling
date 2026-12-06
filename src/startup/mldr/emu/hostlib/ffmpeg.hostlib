@@ -1,0 +1,40 @@
+# FFmpeg's libraries, through libavutil, libavcodec, libavformat, libswresample and libswscale.dylib (src/CoreAudio):
+# described as one, as they pass each other's structs (frames, packets, channel layouts)
+library ffmpeg
+soname libavutil.so.61 libavcodec.so.63 libavformat.so.63 libswresample.so.7 libswscale.so.10
+include <libavutil/avutil.h>
+include <libavutil/channel_layout.h>
+include <libavutil/cpu.h>
+include <libavutil/frame.h>
+include <libavutil/imgutils.h>
+include <libavutil/mathematics.h>
+include <libavutil/mem.h>
+include <libavutil/opt.h>
+include <libavutil/samplefmt.h>
+include <libavcodec/avcodec.h>
+include <libavformat/avformat.h>
+include <libavformat/avio.h>
+include <libswresample/swresample.h>
+include <libswscale/swscale.h>
+
+# arrays the structs point to, with their lengths
+field struct AVFormatContext streams count=nb_streams
+field struct AVFormatContext programs count=nb_programs
+field struct AVFormatContext chapters count=nb_chapters
+field struct AVFormatContext stream_groups count=nb_stream_groups
+field struct AVProgram stream_index count=nb_stream_indexes
+field struct AVCodecParameters coded_side_data count=nb_coded_side_data
+field struct AVCodecContext coded_side_data count=nb_coded_side_data
+field struct AVCodecContext decoded_side_data count=nb_decoded_side_data
+field struct AVFrame side_data count=nb_side_data
+field struct AVPacket side_data count=side_data_elems
+field struct AVPacketSideData data count=size
+field struct AVFrameSideData data count=size
+
+# arrays of plane pointers: as many as the format has planes, which only the library works out here
+fn swr_convert 2:upto=8 4:upto=8
+fn sws_scale 2:upto=4 6:upto=4
+# a constant table of four coefficients
+fn sws_getCoefficients ret:n=4
+# av_freep (a void* that points to a pointer) and av_samples_alloc (which fills one pointer per plane) have thunks
+# (emu_hostlib32_ffmpeg.c)
