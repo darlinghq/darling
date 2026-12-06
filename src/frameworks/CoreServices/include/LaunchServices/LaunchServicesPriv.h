@@ -97,8 +97,10 @@ OSStatus _LSSetApplicationInformationItem(LSSessionID sessionID, LSASNRef asn, C
 // no such application exists (or has never been tracked).
 LSASNRef _LSCopyFrontApplication(LSSessionID sessionID);
 
+#ifdef __BLOCKS__
 typedef bool (^LSServerConnectionAllowedBlock) ( CFDictionaryRef optionsRef );
 void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSServerConnectionAllowedBlock block);
+#endif
 
 CFTypeRef _LSCopyApplicationInformationItem(LSSessionID sessionID, CFTypeRef asn, CFStringRef what);
 

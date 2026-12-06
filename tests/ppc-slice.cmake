@@ -61,7 +61,8 @@ set(libraries
 	src/frameworks/OpenGL/OpenGL
 	src/frameworks/OpenGL/Libraries/libGL.dylib
 	src/external/cocotron/CoreText/CoreText
-	src/frameworks/ImageIO/ImageIO)
+	src/frameworks/ImageIO/ImageIO
+	src/frameworks/CoreServices/src/CarbonCore/CarbonCore)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
