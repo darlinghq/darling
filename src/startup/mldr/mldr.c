@@ -648,12 +648,16 @@ static bool big_endian_guest_in_process(bool big_endian)
 // The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h). darlingserver takes the task's
 // from the exec check-in, and lays out the Mach messages it delivers (out-of-line memory and port descriptors) and
 // the thread states it hands over to match; an i386 program this mldr runs makes those calls from its own i386
-// libsystem_kernel, so the task has to be an i386 one.
+// libsystem_kernel, so the task has to be an i386 one. A PowerPC program's task is a ppc one, for the same reason.
 int mldr_rpc_architecture(void)
 {
 #if DARLING_EMU_GUEST_I386
 	if (mldr_load_results.emulated_i386)
 		return dserver_rpc_architecture_i386;
+#endif
+#if DARLING_EMU_GUEST_PPC
+	if (mldr_load_results.emulated_ppc)
+		return dserver_rpc_architecture_ppc;
 #endif
 	return dserver_rpc_architecture_x86_64;
 }
