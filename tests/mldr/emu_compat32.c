@@ -21,7 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // without Darling: the guest functions of emu_compat32_guest.S make Linux i386 syscalls with int $0x80 and call back
 // into 64-bit code through the backend's stubs. Covers what darlinghq/darling#3047 (section 3.9, stage 0) asks to
 // establish on a stock kernel: the far transfers both ways, int $0x80 write/mmap (below 4 GiB), set_thread_area with
-// %fs and %gs, the C library's FS base across the switch (with and without FSGSBASE), nested calls, an x87 result,
+// %gs (the guest's, as on macOS) next to the backend's %fs, the C library's FS base across the switch (with and
+// without FSGSBASE), nested calls, an x87 result,
 // signals (an ia32 handler the kernel delivers, and a 64-bit handler that redirects to a 32-bit one and comes back
 // through a routed sigreturn), threads, fork and execve.
 //
@@ -59,7 +60,7 @@ static void check(int ok, const char* what)
 }
 
 #define G32(sym) ((uint32_t)(uintptr_t)&(sym))
-extern char g32_add[], g32_write[], g32_mmap[], g32_munmap[], g32_tsd_call[], g32_gs_read[], g32_call1[];
+extern char g32_add[], g32_write[], g32_mmap[], g32_munmap[], g32_tsd_call[], g32_fs_base[], g32_call1[];
 extern char g32_call_double[], g32_loop_calls[], g32_fork_exit[], g32_fork_exec[], g32_fork64[];
 extern char g32_native_signal[], g32_spin[], g32_alrm_handler[], g32_deferred_signal[], g32_sigmask[];
 
@@ -208,19 +209,16 @@ static void test_tsd_and_fs(void)
 	const uint32_t args[4] = { tsd, (uint32_t)(uintptr_t)&g_tsd_entry, STUB(NR_ECHO), magic };
 	const uint32_t r = call32(g32_tsd_call, args, 4);
 	check(g_tsd_entry >= 12 && g_tsd_entry <= 14, "set_thread_area through int $0x80 gives a GDT TLS entry");
-	check(*(uint32_t*)(uintptr_t)tsd == magic, "the guest's %fs:0 is the TSD page");
-	check(r == (magic + 1) + magic, "a call into 64-bit code with the guest's %fs uses the C library's TLS and gives %fs back");
+	check(*(uint32_t*)(uintptr_t)tsd == magic, "the guest's %gs:0 is the TSD page");
+	check(r == (magic + 1) + magic, "a call into 64-bit code with the guest's %gs uses the C library's TLS and keeps %gs");
 
 	errno = EDOM;
-	check(errno == EDOM, "the C library's thread-local state works after the guest loaded %fs");
+	check(errno == EDOM, "the C library's thread-local state works after the guest loaded %gs");
 
-	const uint32_t other = low_page();
-	*(uint32_t*)(uintptr_t)other = 0xabcdef;
-	static int gs_entry = -1; // in the executable, below 4 GiB, where guest code can reach it
-	const uint32_t gs_args[2] = { other, (uint32_t)(uintptr_t)&gs_entry };
-	check(call32(g32_gs_read, gs_args, 2) == 0xabcdef, "guest code reads %gs:0 through a descriptor of its own");
+	check(call32(g32_fs_base, NULL, 0) == (uint32_t)(uintptr_t)emu_compat32_current_block(),
+		"guest code runs with the backend's %fs, whose base is the thread block");
 	const uint32_t echo[2] = { STUB(NR_ECHO), 7 };
-	check(call32(g32_call1, echo, 2) == 8, "the backend's %gs works again after the guest put it back");
+	check(call32(g32_call1, echo, 2) == 8, "the backend still enters 64-bit code after the guest loaded %gs");
 	check(*(uint32_t*)(uintptr_t)tsd == magic, "the TSD is untouched");
 }
 
@@ -251,7 +249,7 @@ static void test_loop(const char* label)
 	const uint32_t bad = call32(g32_loop_calls, args, 3);
 	clock_gettime(CLOCK_MONOTONIC, &b);
 	char what[160];
-	snprintf(what, sizeof(what), "%u calls into 64-bit code keep %%fs (%s): %.0f ns per round trip", count, label,
+	snprintf(what, sizeof(what), "%u calls into 64-bit code keep %%gs (%s): %.0f ns per round trip", count, label,
 		elapsed(&a, &b) * 1e9 / count);
 	check(bad == 0, what);
 }
@@ -291,8 +289,8 @@ static void test_threads(void)
 		for (int j = 0; j < i; j++)
 			distinct &= args[i].block != args[j].block;
 	}
-	check(ok, "4 threads in guest code at once each keep their own %fs");
-	check(distinct && g_block_mismatches == 0, "each thread finds its own block through %gs");
+	check(ok, "4 threads in guest code at once each keep their own %gs");
+	check(distinct && g_block_mismatches == 0, "each thread finds its own block through %fs");
 }
 
 static void test_fork_exec(void)
@@ -321,8 +319,8 @@ static void test_fork_exec(void)
 }
 
 // The 64-bit SIGALRM handler. It is entered with whatever %fs the interrupted code had, so its first instructions
-// (alrm_tramp) give the C library its FS base back when that code was the guest's, and the guest's selector is
-// reloaded on the way out. A redirect sends the thread to g32_alrm_handler on a frame built below the guest's esp.
+// (alrm_tramp) give the C library its FS base back when that code was the guest's (whose %fs is the backend's, with
+// the thread block as base), and that selector is reloaded on the way out. A redirect sends the thread to g32_alrm_handler on a frame built below the guest's esp.
 void alrm_handler(int sig, siginfo_t* info, void* ucp)
 {
 	(void)info;
@@ -367,7 +365,7 @@ __asm__(
 	"	movzwl 184(%rdx), %eax\n"           // uc_mcontext.gregs[REG_CSGSFS]: cs
 	"	cmpl $0x23, %eax\n"
 	"	jne 2f\n"
-	"	movq %gs:0, %rcx\n"                 // the thread block
+	"	movq %fs:0, %rcx\n"                 // the thread block
 	"	movq 8(%rcx), %rsi\n"               // its C library FS base
 	"	cmpb $0, emu_compat32_have_fsgsbase(%rip)\n"
 	"	je 1f\n"
