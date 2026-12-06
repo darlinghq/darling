@@ -156,7 +156,9 @@ stage_gcc_stage1() {
 	# Only libgcc.a: the full all-target-libgcc also wants darwin's shared-library parts
 	# (libemutls_w.a needs emutls_s.o), which a --disable-shared stage cannot build.
 	make -j"$JOBS" all-gcc configure-target-libgcc
-	make -C "$TARGET/libgcc" -j"$JOBS" libgcc.a
+	# No target headers yet, so the stack-execute helper cannot include <sys/mman.h>: use its empty variant.
+	rm -f "$TARGET/libgcc/enable-execute-stack.c" # a link left by an earlier attempt would be kept
+	make -C "$TARGET/libgcc" -j"$JOBS" enable_execute_stack=enable-execute-stack-empty.c libgcc.a
 	make install-gcc
 	# -print-libgcc-file-name prints a bare name until the file exists, so take the directory from
 	# -print-file-name=include, then check the driver finds the installed file.
