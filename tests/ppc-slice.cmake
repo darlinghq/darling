@@ -48,7 +48,11 @@ set(libraries
 	src/native/libcairo.dylib
 	src/native/libX11.dylib
 	src/external/corefoundation/CoreFoundation
-	src/external/foundation/Foundation)
+	src/external/foundation/Foundation
+	src/external/cfnetwork/src/CFNetwork
+	src/frameworks/ColorSync/ColorSync
+	src/external/cocotron/Onyx2D/Onyx2D
+	src/external/cocotron/CoreGraphics/CoreGraphics)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -65,6 +69,22 @@ foreach (library IN LISTS libraries)
 	list(REMOVE_ITEM archs ppc)
 	if (NOT archs)
 		fail("${library} has only the ppc slice: the slices clang builds are gone")
+	endif ()
+endforeach ()
+
+# 1b. The ppc slice has the install name of the other slices: the name that the libraries and programs linked with it
+# record, and so the name dyld looks for
+foreach (library IN LISTS libraries)
+	set(file "${BUILD_DIR}/${library}")
+	# otool prints the file name, then the install name
+	run(ppc_id "${otool}" -D -arch ppc "${file}")
+	string(REGEX MATCH "\n([^\n]+)" ppc_id "${ppc_id}")
+	set(ppc_id "${CMAKE_MATCH_1}")
+	run(i386_id "${otool}" -D -arch i386 "${file}")
+	string(REGEX MATCH "\n([^\n]+)" i386_id "${i386_id}")
+	set(i386_id "${CMAKE_MATCH_1}")
+	if (ppc_id STREQUAL "" OR NOT ppc_id STREQUAL i386_id)
+		fail("${library}: the install name of the ppc slice is ${ppc_id}, that of the i386 slice ${i386_id}")
 	endif ()
 endforeach ()
 
