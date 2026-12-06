@@ -47,6 +47,12 @@ Module.symvers
 !/tests/opencl/**
 !/tests/opendirectory/
 !/tests/opendirectory/**
+!/tests/ppc-kernel/
+!/tests/ppc-kernel/**
+!/tests/ppc-hello/
+!/tests/ppc-hello/**
+!/tests/ppc-objc/
+!/tests/ppc-objc/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
