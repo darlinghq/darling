@@ -545,8 +545,10 @@ static void test_siginfo(void)
 	set_handler(SIGUSR2, on_info, 0, NULL);
 	g_si_pid = 0;
 	kill(getpid(), SIGUSR2);
-	CHECK(g_si_pid == getpid() && g_si_code == SI_USER, "kill() gives the sender's pid and SI_USER (%d, %d)",
-		(int)g_si_pid, g_si_code);
+	// macOS reports si_code 0 here, not SI_USER, and the signal's number in si_status
+	CHECK(g_si_pid == getpid() && g_si_code == 0 && g_si_status == SIGUSR2,
+		"kill() gives the sender's pid, si_code 0 and the signal in si_status (%d, %d, %d)", (int)g_si_pid, g_si_code,
+		g_si_status);
 	set_default(SIGUSR2);
 
 	set_handler(SIGCHLD, on_info, 0, NULL);
