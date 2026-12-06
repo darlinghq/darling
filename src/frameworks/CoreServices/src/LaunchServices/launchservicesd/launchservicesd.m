@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/stat.h>
 #include <AE/AE.h>
 #include "../LSDProtocol.h"
+#include "LSDMachListener.h"
 
 static void connectionCallback(xpc_connection_t connection);
 static void handleMessage(xpc_connection_t connection, xpc_object_t msg);
@@ -73,6 +74,9 @@ int main(int argc, const char** argv)
 			connectionCallback((xpc_connection_t) peer);
 	});
 	xpc_connection_resume(listener);
+
+	// Clients without XPC (the ppc slice) use the same operations over plain Mach messages.
+	LSDStartMachListener();
 
 	dispatch_main();
 	return 0;
