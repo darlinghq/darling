@@ -814,6 +814,7 @@ static void _CGLInitialize(void)
     // this framework has state for it and no forget callback is needed.
     // Rendering into textures is reported to IOSurface as it is noted (see
     // "Writing GL rendering back into surfaces").
+#ifndef __ppc__ // no IOSurface on ppc
     static const _IOSurfaceGPUCallbacks callbacks = {
         .version = _IOSURFACE_GPU_CALLBACKS_VERSION_REPORTS_WRITES,
         .writeback = writeBackSurface,
@@ -821,6 +822,7 @@ static void _CGLInitialize(void)
         .finish = finishSurface,
     };
     _IOSurfaceSetGPUCallbacks(&callbacks);
+#endif
 }
 
 static int attributes_count(const CGLPixelFormatAttribute *attrs) {
@@ -2106,9 +2108,11 @@ static CGLError setFullScreen(CGLContextObj ctx, int use_format_mask, GLuint mas
     return kCGLNoError;
 }
 
+#ifndef __ppc__ // not API of Mac OS X 10.4 and 10.5, which the ppc slice has
 CGLError CGLSetFullScreenOnDisplay(CGLContextObj ctx, GLuint display_mask) {
     return setFullScreen(ctx, 0, display_mask);
 }
+#endif
 
 CGLError CGLSetFullScreen(CGLContextObj ctx) {
     return setFullScreen(ctx, 1, 0);
@@ -2851,9 +2855,11 @@ static uint64_t g_renderSerial;
 // The share group number is the identity of the group (a number is never
 // reused, so it stays distinct from the groups of later contexts); the
 // group object an application sees is that number.
+#ifndef __ppc__ // Mac OS X 10.6 API
 CGLShareGroupObj CGLGetShareGroup(CGLContextObj ctx) {
     return ctx ? (CGLShareGroupObj)(uintptr_t) ctx->share_group : NULL;
 }
+#endif
 
 // Whether the two contexts share textures.
 static int sharesTextures(CGLContextObj a, CGLContextObj b) {
@@ -2875,9 +2881,21 @@ static int contextIsSoftware(CGLContextObj context);
 // context of a hardware producer is ordered by nothing either, and is covered
 // only where it fills a texture by the CPU (CGLTexImageIOSurface2D waits).
 // software comes from contextIsSoftware, asked outside the bindings' lock.
+//
+// The ppc slice has no IOSurface (Mac OS X 10.6; ppc Macs ran 10.4 and 10.5):
+// CGLTexImageIOSurface2D and CGLReadbackIOSurface are not part of it, so no
+// texture is ever specified from a surface there and no binding exists. Each
+// function of this framework that calls IOSurface has an empty ppc version,
+// which the paths that every slice shares can call as they do with no binding.
+#ifdef __ppc__
+static int mustFinishBeforeReport(const struct surface_binding *binding, int software) {
+    return 0;
+}
+#else
 static int mustFinishBeforeReport(const struct surface_binding *binding, int software) {
     return binding->gpuBuffer || software || _IOSurfaceIsShared(binding->surface);
 }
+#endif
 
 // A binding with rendering that no flush has reported yet is about to be
 // dropped (the texture is respecified or deleted, or its context destroyed):
@@ -2905,6 +2923,10 @@ static void finishUnflushedBindings(CGLContextObj context, GLuint texture) {
 // Rendering into the surface's memory or GPU buffer that no flush has
 // reported yet changed the contents all the same. Called with the bindings
 // locked, after finishUnflushedBindings.
+#ifdef __ppc__
+static void reportUnflushedBinding(const struct surface_binding *binding) {
+}
+#else
 static void reportUnflushedBinding(const struct surface_binding *binding) {
     if (!binding->unflushed)
         return;
@@ -2913,6 +2935,7 @@ static void reportUnflushedBinding(const struct surface_binding *binding) {
     else
         _IOSurfaceGPUDidWriteMemory(binding->surface);
 }
+#endif
 
 // Fences of the work a flush submitted into a surface's memory.
 //
@@ -2956,6 +2979,10 @@ static void releaseFlushFence(struct flush_fence *fence) {
 // Leaves a fence for the work submitted so far into the surface. context is
 // current. The commands are flushed so that the fence can signal without the
 // application's own flush.
+#ifdef __ppc__
+static void recordFlushFence(CGLContextObj context, IOSurfaceRef surface) {
+}
+#else
 static void recordFlushFence(CGLContextObj context, IOSurfaceRef surface) {
     if (!p_eglCreateSyncKHR || !p_eglDestroySyncKHR || !p_eglClientWaitSyncKHR)
         return;
@@ -2993,9 +3020,14 @@ static void recordFlushFence(CGLContextObj context, IOSurfaceRef surface) {
     g_flushFences[slot].used = ++g_flushFenceClock;
     pthread_mutex_unlock(&g_flushFencesMutex);
 }
+#endif
 
 // Waits, on any thread, for the work that the last flush of any context
 // submitted into the surface.
+#ifdef __ppc__
+static void waitForFlushedWork(IOSurfaceRef surface) {
+}
+#else
 static void waitForFlushedWork(IOSurfaceRef surface) {
     if (!p_eglClientWaitSyncKHR)
         return;
@@ -3018,6 +3050,7 @@ static void waitForFlushedWork(IOSurfaceRef surface) {
     releaseFlushFence(fence);
     pthread_mutex_unlock(&g_flushFencesMutex);
 }
+#endif
 
 // Removes the binding at index i. Called with the bindings locked.
 static void removeSurfaceBinding(size_t i) {
@@ -3193,6 +3226,13 @@ static void setPixelStore(int pack, const struct pixel_store *store) {
 // bytes is not a multiple of the pixel size (24-bit pixels in rows aligned to a
 // power of two): GL's row length cannot express that, so such planes are
 // transferred one row at a time.
+#ifdef __ppc__
+static CGLError planeForTransfer(IOSurfaceRef surface, GLuint plane, GLsizei width, GLsizei height,
+                                 GLenum format, GLenum type, void **pixels, GLint *rowLength,
+                                 size_t *rowBytes, size_t *pixelBytes) {
+    return kCGLBadAddress;
+}
+#else
 static CGLError planeForTransfer(IOSurfaceRef surface, GLuint plane, GLsizei width, GLsizei height,
                                  GLenum format, GLenum type, void **pixels, GLint *rowLength,
                                  size_t *rowBytes, size_t *pixelBytes) {
@@ -3213,6 +3253,7 @@ static CGLError planeForTransfer(IOSurfaceRef surface, GLuint plane, GLsizei wid
     *pixelBytes = size;
     return kCGLNoError;
 }
+#endif
 
 // Importing surface planes as DMA-BUFs.
 
@@ -3809,6 +3850,12 @@ static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
 
 // Makes an EGL image of width x height pixels of the plane's memory in DRM
 // format fourcc, or returns EGL_NO_IMAGE_KHR.
+#ifdef __ppc__
+static EGLImageKHR createPlaneImage(CGLContextObj context, uint32_t fourcc, GLsizei width, GLsizei height,
+                                   IOSurfaceRef surface, GLuint plane) {
+    return EGL_NO_IMAGE_KHR;
+}
+#else
 static EGLImageKHR createPlaneImage(CGLContextObj context, uint32_t fourcc, GLsizei width, GLsizei height,
                                    IOSurfaceRef surface, GLuint plane) {
     enum dmabuf_import support = dmabuf_import(context);
@@ -3848,6 +3895,7 @@ static EGLImageKHR createPlaneImage(CGLContextObj context, uint32_t fourcc, GLsi
 
     return p_eglCreateImageKHR(context->egl_display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attributes);
 }
+#endif
 
 #define CGL_MAX_NOTED_ATTACHMENTS 16
 
@@ -4240,6 +4288,12 @@ static int gpuBufferUsable(CGLContextObj context, uint32_t fourcc) {
 // and the surface has none. Returns 0 if the context does not use GPU
 // buffers for the format, or the surface has or can get no buffer of the
 // given size that the context can render into.
+#ifdef __ppc__
+static int getGPUBuffer(CGLContextObj context, IOSurfaceRef surface, GLuint plane, uint32_t fourcc,
+                        GLsizei width, GLsizei height, int create, _IOSurfaceGPUBuffer *buffer) {
+    return 0;
+}
+#else
 static int getGPUBuffer(CGLContextObj context, IOSurfaceRef surface, GLuint plane, uint32_t fourcc,
                         GLsizei width, GLsizei height, int create, _IOSurfaceGPUBuffer *buffer) {
     if (!gpuBufferUsable(context, fourcc))
@@ -4264,6 +4318,7 @@ static int getGPUBuffer(CGLContextObj context, IOSurfaceRef surface, GLuint plan
     }
     return 0;
 }
+#endif
 
 static EGLImageKHR createGPUBufferImage(CGLContextObj context, const _IOSurfaceGPUBuffer *buffer) {
     EGLint attributes[] = {
@@ -4417,6 +4472,10 @@ static int rectangleMatchesShadow(const struct surface_binding *binding) {
         && internalFormat == (GLint) binding->internalFormat;
 }
 
+#ifdef __ppc__
+static void refreshRectangleTextures(CGLContextObj context) {
+}
+#else
 static void refreshRectangleTextures(CGLContextObj context) {
     for (;;) {
         // One binding at a time, as the copy runs without the lock.
@@ -4452,6 +4511,7 @@ static void refreshRectangleTextures(CGLContextObj context) {
         }
     }
 }
+#endif
 
 static void writeBackTexture(CGLContextObj context, GLuint texture);
 static int finishImportedSurface(IOSurfaceRef ioSurface, int reportBuffers);
@@ -4459,6 +4519,7 @@ static int finishImportedSurface(IOSurfaceRef ioSurface, int reportBuffers);
 // Set while a call of this framework that specifies a texture from a surface runs.
 static __thread int t_inIOSurfaceCall;
 
+#ifndef __ppc__ // CGLTexImageIOSurface2D is Mac OS X 10.6 API
 static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum internal_format,
                                 GLsizei width, GLsizei height, GLenum format, GLenum type,
                                 IOSurfaceRef ioSurface, GLuint plane) {
@@ -4607,6 +4668,7 @@ CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum interna
     t_inIOSurfaceCall--;
     return error;
 }
+#endif
 
 // Set while this thread copies a texture into a surface.
 static __thread int t_readingBack;
@@ -4654,6 +4716,11 @@ static void updateBinding(const struct surface_binding *binding) {
 // reported to IOSurface. In context, which is current and shares the
 // texture. Returns 0, changing nothing, if the context does not use GPU
 // buffers or the surface cannot have one.
+#ifdef __ppc__
+static int moveToGPUBuffer(CGLContextObj context, const struct surface_binding *binding) {
+    return 0;
+}
+#else
 static int moveToGPUBuffer(CGLContextObj context, const struct surface_binding *binding) {
     if (binding->imported || binding->shadow != 0 || binding->rendered == 0 || binding->noGPUBuffer)
         return 0;
@@ -4719,6 +4786,7 @@ static int moveToGPUBuffer(CGLContextObj context, const struct surface_binding *
     updateBinding(&updated);
     return 1;
 }
+#endif
 
 // The most contexts whose work finishImportedSurface waits for at once.
 #define MAX_FINISHED_CONTEXTS 16
@@ -4726,6 +4794,10 @@ static int moveToGPUBuffer(CGLContextObj context, const struct surface_binding *
 // Rendering into the surface's GPU buffer through textures that context
 // shares, which the context has finished, is reported to IOSurface, which
 // copies it into the memory.
+#ifdef __ppc__
+static void reportFinishedBufferWrites(CGLContextObj context, IOSurfaceRef ioSurface) {
+}
+#else
 static void reportFinishedBufferWrites(CGLContextObj context, IOSurfaceRef ioSurface) {
     pthread_mutex_lock(&g_surfaceBindingsMutex);
     int report = 0;
@@ -4741,6 +4813,7 @@ static void reportFinishedBufferWrites(CGLContextObj context, IOSurfaceRef ioSur
         _IOSurfaceGPUDidWriteBuffer(ioSurface);
     pthread_mutex_unlock(&g_surfaceBindingsMutex);
 }
+#endif
 
 // Waits for the GL work of the contexts that have textures using the
 // surface's memory or GPU buffer, so that it holds their rendering, and with
@@ -4782,6 +4855,11 @@ static int finishImportedSurface(IOSurfaceRef ioSurface, int reportBuffers) {
 // Copies the texture of binding, which holds a copy of its surface, into
 // the surface, in context, which is current and shares the texture. On the
 // GPU through the shadow if there is one, else through the CPU.
+#ifdef __ppc__
+static CGLError copyBindingToSurface(CGLContextObj context, const struct surface_binding *binding) {
+    return kCGLBadAddress;
+}
+#else
 static CGLError copyBindingToSurface(CGLContextObj context, const struct surface_binding *binding) {
     IOSurfaceRef ioSurface = binding->surface;
     if (moveToGPUBuffer(context, binding))
@@ -4856,6 +4934,7 @@ static CGLError copyBindingToSurface(CGLContextObj context, const struct surface
     glBindTexture(binding->target, (GLuint) oldTexture);
     return error;
 }
+#endif
 
 // Brings GL rendering on ioSurface into the surface's memory. Textures that
 // use the memory itself only need their contexts' work to finish. A texture
@@ -4865,6 +4944,11 @@ static CGLError copyBindingToSurface(CGLContextObj context, const struct surface
 // With onlyIfUnmodified, not if
 // the CPU has written the surface since the texture last matched it, as
 // its contents are newer then.
+#ifdef __ppc__
+static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
+    return kCGLBadAddress;
+}
+#else
 static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
     waitForFlushedWork(ioSurface);
     int imported = finishImportedSurface(ioSurface, 1);
@@ -4921,12 +5005,15 @@ static CGLError readBackSurface(IOSurfaceRef ioSurface, int onlyIfUnmodified) {
     CGLReleaseContext(binding.context);
     return error;
 }
+#endif
 
+#ifndef __ppc__ // no IOSurface on ppc
 CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface) {
     if (!ioSurface)
         return kCGLBadAddress;
     return readBackSurface(ioSurface, 0);
 }
+#endif
 
 // IOSurface's writeback callback. Rendering into textures that use the
 // surface's memory is waited for. A texture that holds a copy has the GPU's
@@ -5022,6 +5109,10 @@ static CGLContextObj contextWithCopies(void) {
 
 // Notes rendering into the textures specified from surfaces that are color
 // attachments of the draw framebuffer of context, which is current.
+#ifdef __ppc__
+static void noteDrawFramebuffer(CGLContextObj context) {
+}
+#else
 static void noteDrawFramebuffer(CGLContextObj context) {
     if (atomic_load_explicit(&g_bindingCount, memory_order_relaxed) == 0 || t_readingBack
         || !sharesBinding(context))
@@ -5072,10 +5163,15 @@ static void noteDrawFramebuffer(CGLContextObj context) {
     }
     pthread_mutex_unlock(&g_surfaceBindingsMutex);
 }
+#endif
 
 // Copies the textures that context shares and that may have been rendered
 // into since their last copy (only texture, unless it is 0) into their
 // surfaces. context is current.
+#ifdef __ppc__
+static void writeBackRendered(CGLContextObj context, GLuint texture) {
+}
+#else
 static void writeBackRendered(CGLContextObj context, GLuint texture) {
     for (;;) {
         struct surface_binding binding;
@@ -5099,6 +5195,7 @@ static void writeBackRendered(CGLContextObj context, GLuint texture) {
         CFRelease(binding.surface);
     }
 }
+#endif
 
 // Rendering into the memory or the GPU buffer of surfaces through textures
 // that context, which is current, shares has been submitted: the surfaces'
@@ -5106,6 +5203,10 @@ static void writeBackRendered(CGLContextObj context, GLuint texture) {
 // mustFinishBeforeReport says so, once per call and with the bindings
 // unlocked, so that other threads' GL calls are not held up for the frame.
 #define MAX_REPORTED_SURFACES 16
+#ifdef __ppc__
+static void reportMemoryWrites(CGLContextObj context) {
+}
+#else
 static void reportMemoryWrites(CGLContextObj context) {
     int finished = 0;
     int software = contextIsSoftware(context);
@@ -5151,6 +5252,7 @@ static void reportMemoryWrites(CGLContextObj context) {
         }
     }
 }
+#endif
 
 static void writeBackCurrentContext(void) {
     CGLContextObj context = contextWithCopies();
@@ -5612,10 +5714,12 @@ void override_glTexImage2D(GLenum target, GLint level, GLint internalFormat, GLs
             }
             pthread_mutex_unlock(&g_surfaceBindingsMutex);
         }
+#ifndef __ppc__ // no binding exists on ppc
         t_respecifying = 1;
         CGLTexImageIOSurface2D(context, target, binding.internalFormat, binding.width, binding.height,
                                binding.format, binding.type, binding.surface, binding.plane);
         t_respecifying = 0;
+#endif
         CFRelease(binding.surface);
     }
 }
@@ -6664,8 +6768,13 @@ static void readBackOffScreen(CGLContextObj context) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glReadBuffer(GL_BACK);
     setPixelStore(1, &plain);
-    // BGRA components in a big-endian-ordered word: the bytes in memory are alpha, red, green, blue.
+    // BGRA components in a word whose bytes in memory are alpha, red, green, blue: alpha in the low bits of a
+    // little-endian word, in the high bits of a big-endian one (packed types are in the byte order of the process).
+#ifdef __BIG_ENDIAN__
+    glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, scratch);
+#else
     glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8, scratch);
+#endif
     setPixelStore(1, &saved);
     glReadBuffer((GLenum) read_buffer);
     if (read_framebuffer != 0)

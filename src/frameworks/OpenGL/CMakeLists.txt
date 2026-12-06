@@ -68,3 +68,36 @@ make_fat(OpenGLLibGL)
 reexport(OpenGLLibGL OpenGL ${CMAKE_CURRENT_BINARY_DIR}/OpenGL)
 install(TARGETS OpenGLLibGL
     DESTINATION libexec/darling/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries)
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): CGL on the host's EGL, as for the other slices, with the gl*
+# entry points that hold the context's binding. They call the host's libGL through the ppc slice of its wrapper, which
+# they load at run time; the bridge of mldr converts the calls (byte order, client arrays, mappings). The slice has
+# the API of Mac OS X 10.4 and 10.5 only: the gl* functions that 10.5 exported (gen/gl-exports-10.5.txt), and no
+# IOSurface (10.6). So it re-exports libGLU, as 10.5's did, but not the host's libGL, whose wrapper exports every gl*
+# name of the host. The entry points of gl_trampolines.c (other vendors' extensions and OpenGL ES) are x86 code only.
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(OpenGL
+		SOURCES OpenGL.c CGLCopyContext.c gl_exports.c gl_trampolines.c
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		OUTPUT_NAME OpenGL
+		INSTALL_NAME /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		REEXPORT GLU
+		LIBRARIES system CoreFoundation CoreGraphics IOKit
+		STATIC_LIBGCC)
+	add_dependencies(OpenGL_ppc cf_ppc_mirror)
+	darling_ppc_merge(OpenGL OpenGL)
+
+	darling_ppc_library(OpenGLLibGL
+		SOURCES libGL.c
+		OUTPUT_NAME libGL.dylib
+		INSTALL_NAME /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib
+		COMPATIBILITY_VERSION 1.0.0
+		CURRENT_VERSION 1.0.0
+		REEXPORT OpenGL
+		LIBRARIES system)
+	darling_ppc_merge(OpenGLLibGL OpenGLLibGL)
+endif ()
