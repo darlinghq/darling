@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A C program for 32-bit PowerPC, built for Mac OS X 10.5, that runs through the ppc dyld and libSystem: it prints with
-// printf and checks a few things of the C library along the way. `thread` checks threads instead.
+// printf and checks a few things of the C library along the way. `thread` checks threads instead, `process` processes.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +11,9 @@
 #include <sys/time.h>
 #include <pthread.h>
 #include <mach/mach.h>
+#include <servers/bootstrap.h>
+#include <spawn.h>
+#include <sys/wait.h>
 
 static int fails;
 
@@ -124,8 +127,59 @@ static int thread_test(void)
 	return fails ? 1 : 0;
 }
 
+// `process`: fork and wait, posix_spawn and execve (with their argument and environment vectors), the exit status
+// that wait reports, and the bootstrap port. `exit <n>` is the program that is started: it exits with n when its
+// environment has PPC_HELLO_CHILD=yes.
+static int exit_status(pid_t pid)
+{
+	int status = 0;
+	if (waitpid(pid, &status, 0) != pid)
+		return -1;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -2;
+}
+
+static int process_test(const char* self)
+{
+	printf("processes from ppc\n");
+	char* child_env[] = { "PPC_HELLO_CHILD=yes", NULL };
+
+	pid_t pid = fork();
+	if (pid == 0)
+		_exit(3);
+	check(pid > 0 && exit_status(pid) == 3, "fork, then waitpid's exit status");
+
+	char* spawn_args[] = { (char*) self, "exit", "7", NULL };
+	pid = 0;
+	check(posix_spawn(&pid, self, NULL, NULL, spawn_args, child_env) == 0 && pid > 0, "posix_spawn");
+	check(exit_status(pid) == 7, "the arguments and environment of posix_spawn");
+
+	pid = fork();
+	if (pid == 0) {
+		char* exec_args[] = { (char*) self, "exit", "5", NULL };
+		execve(self, exec_args, child_env);
+		_exit(100 + errno);
+	}
+	check(pid > 0 && exit_status(pid) == 5, "the arguments and environment of execve");
+
+	mach_port_t port = MACH_PORT_NULL;
+	name_t service = "com.apple.system.notification_center";
+	check(bootstrap_port != MACH_PORT_NULL, "bootstrap_port");
+	check(bootstrap_look_up(bootstrap_port, service, &port) == KERN_SUCCESS &&
+		port != MACH_PORT_NULL, "bootstrap_look_up");
+
+	printf("%s, %d failures\n", fails ? "FAIL" : "PASS", fails);
+	return fails ? 1 : 0;
+}
+
 int main(int argc, char** argv, char** envp)
 {
+	if (argc > 2 && strcmp(argv[1], "exit") == 0) {
+		const char* child = getenv("PPC_HELLO_CHILD");
+		return child != NULL && strcmp(child, "yes") == 0 ? atoi(argv[2]) : 99;
+	}
+	if (argc > 1 && strcmp(argv[1], "process") == 0)
+		return process_test(argv[0]);
+
 	// `fault`: a load from an address that is not mapped, which ends the program with SIGSEGV
 	if (argc > 1 && strcmp(argv[1], "fault") == 0) {
 		volatile int* nowhere = (volatile int*)16;
