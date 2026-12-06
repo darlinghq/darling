@@ -8,6 +8,10 @@
 
 #define PEF_HEADER_SIZE 40          /* Listing 8-1 */
 #define PEF_SECTION_HEADER_SIZE 28  /* Listing 8-2 */
+#define PEF_LOADER_HEADER_SIZE 56   /* Listing 8-3 */
+#define PEF_IMPORTED_LIBRARY_SIZE 24  /* Listing 8-4 */
+#define PEF_IMPORTED_SYMBOL_SIZE 4    /* Figure 8-7 */
+#define PEF_NO_SECTION (-1)         /* Listing 8-3: no main, init or term */
 
 enum pef_status {
 	PEF_OK = 0,
@@ -31,6 +35,10 @@ enum pef_status {
 	PEF_ERR_PIDATA_SHORT,
 	PEF_ERR_PIDATA_OPCODE,
 	PEF_ERR_PIDATA_ARGUMENT,
+	PEF_ERR_NO_LOADER,
+	PEF_ERR_LOADER_TOO_SHORT,
+	PEF_ERR_LOADER_BOUNDS,
+	PEF_ERR_LOADER_SECTION,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -76,6 +84,29 @@ struct pef_section {
 	uint8_t alignment;
 };
 
+/* The decoded loader header (Listing 8-3). Offsets are in bytes; the main, init and term offsets are
+   from the start of their section, every other offset from the start of the loader section. Only
+   the import tables are validated; the relocation and export fields are recorded for later users. */
+struct pef_loader {
+	const uint8_t *buf;  /* the loader section contents, inside the container's buffer */
+	size_t len;
+	int32_t main_section;  /* PEF_NO_SECTION, or an instantiated section */
+	uint32_t main_offset;
+	int32_t init_section;
+	uint32_t init_offset;
+	int32_t term_section;
+	uint32_t term_offset;
+	uint32_t library_count;
+	uint32_t symbol_count;  /* total imported symbols */
+	uint32_t reloc_section_count;
+	uint32_t reloc_instr_offset;
+	uint32_t strings_offset;
+	uint32_t strings_end;  /* end of the string table: export_hash_offset if above strings_offset, else len */
+	uint32_t export_hash_offset;
+	uint32_t export_hash_power;  /* the hash table has 1 << power entries */
+	uint32_t exported_symbol_count;
+};
+
 const char *pef_status_string(enum pef_status status);
 
 /* Validates the header and section table of buf and keeps buf; the caller keeps it alive. */
@@ -89,5 +120,9 @@ enum pef_status pef_section(const struct pef_container *c, unsigned index, struc
  * On failure the contents of dst are unspecified. dst may be NULL when dst_len is 0.
  */
 enum pef_status pef_unpack_pidata(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len);
+/* Finds the loader section of c and decodes its header. Checks that the library and symbol tables
+   fit in the section and that main, init and term name instantiated sections and offsets inside
+   them. The result points into c's buffer. */
+enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader *out);
 
 #endif

@@ -5,13 +5,6 @@
 
 #define TAG(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(c) << 8) | (uint32_t)(d))
 
-/* Table 8-1: the loader and the reserved kinds are not instantiated. */
-static int is_instantiated(uint8_t kind)
-{
-	return kind == PEF_SECTION_CODE || kind == PEF_SECTION_UNPACKED_DATA || kind == PEF_SECTION_PATTERN_DATA
-		|| kind == PEF_SECTION_CONSTANT || kind == PEF_SECTION_EXECUTABLE_DATA;
-}
-
 const char *pef_status_string(enum pef_status status)
 {
 	switch (status) {
@@ -36,6 +29,10 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_PIDATA_SHORT: return "pattern data expands to less than the section";
 	case PEF_ERR_PIDATA_OPCODE: return "reserved pattern-initialization opcode";
 	case PEF_ERR_PIDATA_ARGUMENT: return "pattern argument longer than 5 bytes";
+	case PEF_ERR_NO_LOADER: return "no loader section";
+	case PEF_ERR_LOADER_TOO_SHORT: return "loader section shorter than the loader header";
+	case PEF_ERR_LOADER_BOUNDS: return "loader table or offset exceeds the loader section";
+	case PEF_ERR_LOADER_SECTION: return "main, init or term does not name a position in an instantiated section";
 	}
 	return "unknown status";
 }
@@ -108,7 +105,7 @@ enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *o
 			return PEF_ERR_SECTION_CONTENTS_BOUNDS;
 		if (s.kind == PEF_SECTION_LOADER)
 			loaders++;
-		if (!is_instantiated(s.kind)) {
+		if (!pef_is_instantiated(s.kind)) {
 			seen_non_instantiated = 1;
 			continue;
 		}
