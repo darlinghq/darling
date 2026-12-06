@@ -45,3 +45,15 @@ add_executable(test_pef_exports ${CMAKE_CURRENT_SOURCE_DIR}/pef_exports.c)
 target_compile_options(test_pef_exports PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
 target_link_libraries(test_pef_exports PRIVATE pef_host)
 add_test(NAME pef_exports COMMAND test_pef_exports)
+
+# The hello fixture of LaunchCFMApp (tests/ppc-cfm) through libpef; -std=c11 and the launcher include path are
+# for B1b's cfm_initblock.h checks
+set(CFM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm)
+set(CFM_LAUNCHER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/Carbon/LaunchCFMApp)
+add_executable(test_pef_cfm_fixture ${CFM_DIR}/check_fixture.c)
+target_compile_options(test_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_pef_cfm_fixture PRIVATE ${CFM_DIR} ${CFM_LAUNCHER_DIR})
+target_link_libraries(test_pef_cfm_fixture PRIVATE pef_host)
+add_test(NAME pef_cfm_fixture COMMAND test_pef_cfm_fixture)
+add_executable(make_pef_cfm_fixture ${CFM_DIR}/make_fixture.c)
+target_compile_options(make_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
