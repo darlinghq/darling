@@ -2545,10 +2545,22 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     else
         frame.origin.y = point.y + baselineOffset.y;
 
-    [cell drawWithFrame: frame
-                    inView: textView
-            characterIndex: index
-             layoutManager: self];
+    [self showAttachmentCell: (NSCell *) cell inRect: frame characterIndex: index];
+}
+
+- (void) showAttachmentCell: (NSCell *) cell
+                     inRect: (NSRect) rect
+             characterIndex: (NSUInteger) attachmentIndex
+{
+    NSTextView *textView = [self textViewForBeginningOfSelection];
+
+    if ([cell respondsToSelector: @selector(drawWithFrame:inView:characterIndex:layoutManager:)])
+        [(id<NSTextAttachmentCell>) cell drawWithFrame: rect
+                                                inView: textView
+                                        characterIndex: attachmentIndex
+                                         layoutManager: self];
+    else
+        [cell drawWithFrame: rect inView: textView];
 }
 
 - (CGFloat) _drawGlyphsForSubGlyphRange: (NSRange) range
