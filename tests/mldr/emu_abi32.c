@@ -31,7 +31,7 @@ static uint64_t at(const struct i386_stat64* st, size_t offset, size_t size)
 
 static void test_stat(void)
 {
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	memset(&host, 0xaa, sizeof(host));
 	host.st_dev = 0x0000000100000802ULL;
 	host.st_ino = 0x123456789abcULL;
