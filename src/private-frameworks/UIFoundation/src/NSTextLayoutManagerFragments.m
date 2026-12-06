@@ -245,14 +245,15 @@
     }
 }
 
-// An edit at `location` that changes the text's length by `delta` moves the position of every running enumeration that lies
-// after it, so the enumeration goes on at the same text.
-- (void) _shiftWalksForEditAt: (NSUInteger) location changeInLength: (NSInteger) delta {
+// An edit of `editedLength` characters at `location` that changes the text's length by `delta` moves the position of every
+// running enumeration that lies after it, so the enumeration goes on at the same text. A position inside the replaced
+// characters goes back to the edit, to visit what is there now.
+- (void) _shiftWalksForEditAt: (NSUInteger) location editedLength: (NSUInteger) editedLength changeInLength: (NSInteger) delta {
+    NSInteger replacedEnd = (NSInteger) (location + editedLength) - delta;
     for (TextLayoutFragmentWalk *walk = _activeWalks; walk != NULL; walk = walk->outer) {
-        if (walk->position > location) {
-            NSInteger moved = (NSInteger) walk->position + delta;
-            walk->position = MAX((NSInteger) location, moved);
-        }
+        if (walk->position <= location)
+            continue;
+        walk->position = (NSInteger) walk->position < replacedEnd ? location : (NSUInteger) ((NSInteger) walk->position + delta);
     }
 }
 

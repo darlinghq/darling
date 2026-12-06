@@ -515,7 +515,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     else if (([storage editedMask] & NSTextStorageEditedCharacters) &&
              !([storage changeInLength] != 0 && [_renderingAttributes length] == [storage length]))
         [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
-    [self _shiftWalksForEditAt: [storage editedRange].location changeInLength: [storage changeInLength]];
+    [self _shiftWalksForEditAt: [storage editedRange].location editedLength: [storage editedRange].length changeInLength: [storage changeInLength]];
     [self _invalidateFragmentsFromOffset: [storage editedRange].location];
 }
 

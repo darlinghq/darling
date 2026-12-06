@@ -39,7 +39,8 @@ typedef NS_OPTIONS(NSUInteger, NSTextLayoutFragmentEnumerationOptions) {
 // location starts at the beginning (the end with Reverse). Fragments are always laid out when the block sees them, so
 // EstimatesSize and EnsuresLayout change nothing. EnsuresExtraLineFragment adds the empty line after a final separator
 // (or of an empty text) as a last fragment. Returns where the enumeration stopped: the end of the last fragment visited
-// (its start with Reverse), or the location given when there was none.
+// (its start with Reverse), or the location given when there was none. The block may edit the text: the enumeration goes on
+// at the same text. Do not enumerate inside an open beginEditing/endEditing batch: the layout hears of its edits at the end.
 - (id<NSTextLocation>) enumerateTextLayoutFragmentsFromLocation: (id<NSTextLocation>) location
                                                         options: (NSTextLayoutFragmentEnumerationOptions) options
                                                      usingBlock: (BOOL (^)(NSTextLayoutFragment *layoutFragment)) block;
