@@ -67,7 +67,11 @@ function(wrap_elf name elfname)
 	if (DARLING_PPC)
 		darling_ppc_library(${name}
 			SOURCES ${CMAKE_CURRENT_BINARY_DIR}/${name}.c
+			# the SDK too: wrap_elf() may be called before the directory has the SDK's include directories
+			# (PipeWire.cmake), which add_darling_library() gets from its compile flags
 			INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+				${CMAKE_SOURCE_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
+				${CMAKE_BINARY_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
 			INSTALL_NAME "/${destination}/lib${name}.dylib"
 			LIBRARIES system launch system_notify system_asl system_dnssd system_kernel system_c system_malloc
 				system_pthread platform system_dyld compiler_rt macho keymgr unwind system_m system_blocks
