@@ -6,12 +6,12 @@
 
 int main(int argc, char **argv)
 {
-	uint8_t b[512];
+	uint8_t b[FX_MAX];
 	size_t len;
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib> <out.pef>\n");
 		return 2;
 	}
 	len = fixture_build(argv[1], b, sizeof b);
