@@ -456,6 +456,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     [_extraLineFragment release];
     [_renderingAttributes release];
     [_renderingAttributesValidator release];
+    [_viewportLayoutController release];
     [_textContentManager removeTextLayoutManager: self];
     [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
     [_textContainer release];
