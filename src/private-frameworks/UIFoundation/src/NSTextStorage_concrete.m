@@ -223,9 +223,12 @@ replaceCharactersInRangeWithAttributedString(NSTextStorage_concrete *self,
 
 - (void) setAttributedString: (NSAttributedString *) attributedString {
     [self beginEditing];
-    replaceCharactersInRangeWithAttributedString(
-            self, NSMakeRange(0, [self length]), attributedString);
-    [self endEditing];
+    @try {
+        replaceCharactersInRangeWithAttributedString(
+                self, NSMakeRange(0, [self length]), attributedString);
+    } @finally {
+        [self endEditing];
+    }
 }
 
 - (NSMutableString *) mutableString {
