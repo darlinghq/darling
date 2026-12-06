@@ -104,7 +104,7 @@ if (DARLING_EMU_GUESTS)
 	endif()
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
-		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c)
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_commpage.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
 				emu/emu_syscall.c
@@ -363,6 +363,10 @@ if (DARLING_EMU_GUESTS)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
 	add_test(NAME mldr_i386_loader COMMAND mldr_i386_loader_test)
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
+	if (DARLING_EMU_PPC)
+		# the guest space of a PowerPC process has its own commpage
+		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c)
+	endif()
 endif()
 
 if (DARLING_EMU_COMPAT32)
@@ -425,6 +429,16 @@ if (DARLING_EMU_PPC)
 	target_link_libraries(mldr_ppc_backend_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
 	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the commpage of a PowerPC process: where it is, and its big-endian fields. The ppc tests are registered here, not
+	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
+	# runs every test of that block.
+	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
+		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
+	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
 endif()
 
 if (WITH_FEXCORE)

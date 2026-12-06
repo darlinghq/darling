@@ -32,6 +32,10 @@ struct load_results;
 // "sc 1" (an sc whose LEV field is 1): r0 holds the number and r3 to r8 the arguments (ebx, ecx, edx, esi, edi,
 // ebp), and r3 gets the result. A plain sc, a Darwin system call made by the program itself, is not supported.
 
+// Maps the commpage of a 32-bit PowerPC process at 0xffff8000, where Mac OS X has it, and returns its address (the
+// top of the guest's main stack). Exits the process if it cannot be mapped.
+uint32_t emu_ppc_commpage_setup(void);
+
 // Runs the main thread of a PowerPC image from its entry point; does not return.
 void emu_ppc_start_main_thread(struct load_results* lr) __attribute__((noreturn));
 
