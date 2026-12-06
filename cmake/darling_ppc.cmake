@@ -179,7 +179,7 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 	set(defs "")
 	foreach (def IN LISTS dir_defs extra_defs)
 		string(REPLACE "'" "" def "${def}")
-		if (NOT def MATCHES "^(__APPLE__|__MACH__|__DYNAMIC__|-W.*)$")
+		if (NOT def MATCHES "^(__APPLE__|__MACH__|__DYNAMIC__|HAVE_PIPEWIRE(=.*)?|-W.*)$")
 			if (def MATCHES "^-D")
 				list(APPEND defs "${def}")
 			else ()
