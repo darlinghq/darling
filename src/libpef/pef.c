@@ -35,6 +35,21 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_LOADER_SECTION: return "main, init or term does not name a position in an instantiated section";
 	case PEF_ERR_LOADER_STRING: return "name is not NUL-terminated inside the loader string table";
 	case PEF_ERR_LOADER_SYMBOL_RANGE: return "imported library symbols exceed the imported symbol table";
+	case PEF_ERR_RELOC_BAD_OPCODE: return "undefined relocation opcode";
+	case PEF_ERR_RELOC_THIRD_PARTY: return "third-party relocation opcode";
+	case PEF_ERR_RELOC_BOUNDS: return "relocation outside the section";
+	case PEF_ERR_RELOC_HEADER_SECTION: return "relocation header names a section that is not instantiated";
+	case PEF_ERR_RELOC_HEADER_DUPLICATE: return "two relocation headers name the same section";
+	case PEF_ERR_PREPARE_BUFFER: return "missing or too small buffer";
+	case PEF_ERR_PREPARE_ADDRESS: return "section or entry point outside the 32-bit guest address space";
+	case PEF_ERR_IMPORT_LIBRARY: return "imported library not found";
+	case PEF_ERR_IMPORT_SYMBOL: return "imported symbol not found";
+	case PEF_ERR_RELOC_BAD_SECTION: return "relocation names a section that is not instantiated";
+	case PEF_ERR_RELOC_BAD_IMPORT: return "relocation names an import that does not exist";
+	case PEF_ERR_RELOC_TRUNCATED: return "relocation instruction cut off by the end of the stream";
+	case PEF_ERR_RELOC_REPEAT_RANGE: return "repeat does not cover whole instructions inside the stream";
+	case PEF_ERR_RELOC_REPEAT_NESTED: return "repeat covers another repeat";
+	case PEF_ERR_RELOC_REPEAT_STALL: return "a repeat run does not move relocAddress forward";
 	}
 	return "unknown status";
 }

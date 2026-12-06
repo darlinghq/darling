@@ -11,6 +11,7 @@
 #define PEF_LOADER_HEADER_SIZE 56   /* Listing 8-3 */
 #define PEF_IMPORTED_LIBRARY_SIZE 24  /* Listing 8-4 */
 #define PEF_IMPORTED_SYMBOL_SIZE 4    /* Figure 8-7 */
+#define PEF_RELOC_HEADER_SIZE 12    /* Listing 8-5 */
 #define PEF_NO_SECTION (-1)         /* Listing 8-3: no main, init or term */
 
 enum pef_status {
@@ -41,6 +42,21 @@ enum pef_status {
 	PEF_ERR_LOADER_SECTION,
 	PEF_ERR_LOADER_STRING,
 	PEF_ERR_LOADER_SYMBOL_RANGE,
+	PEF_ERR_RELOC_BAD_OPCODE,
+	PEF_ERR_RELOC_THIRD_PARTY,
+	PEF_ERR_RELOC_BOUNDS,
+	PEF_ERR_RELOC_BAD_SECTION,
+	PEF_ERR_RELOC_BAD_IMPORT,
+	PEF_ERR_RELOC_TRUNCATED,
+	PEF_ERR_RELOC_REPEAT_RANGE,
+	PEF_ERR_RELOC_REPEAT_NESTED,
+	PEF_ERR_RELOC_REPEAT_STALL,
+	PEF_ERR_RELOC_HEADER_SECTION,
+	PEF_ERR_RELOC_HEADER_DUPLICATE,
+	PEF_ERR_PREPARE_BUFFER,
+	PEF_ERR_PREPARE_ADDRESS,
+	PEF_ERR_IMPORT_LIBRARY,
+	PEF_ERR_IMPORT_SYMBOL,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -162,5 +178,79 @@ enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader
    whose symbols are not all inside the symbol table. */
 enum pef_status pef_loader_library(const struct pef_loader *l, uint32_t index, struct pef_import_library *out);
 enum pef_status pef_loader_symbol(const struct pef_loader *l, uint32_t index, struct pef_import_symbol *out);
+
+/* One section as the relocations see it: where it was instantiated (guest address) and its
+ * defaultAddress from the section header. */
+struct pef_reloc_section {
+	uint32_t address;
+	uint32_t default_address;
+	uint8_t instantiated;
+};
+
+struct pef_reloc_ctx {
+	const struct pef_reloc_section *sections;  /* indexed by section number */
+	uint32_t section_count;
+	const uint32_t *imports;  /* guest address of each imported symbol, by import index */
+	uint32_t import_count;
+};
+
+/* Runs reloc_blocks 16-bit big-endian relocation blocks (Listing 8-6) over section, which is
+ * section_len bytes. relocAddress starts at offset 0. All values are guest uint32 and stored
+ * big-endian. On failure the section may be partly relocated and must be discarded. */
+enum pef_status pef_relocate(uint8_t *section, uint32_t section_len, const uint8_t *relocs,
+	uint32_t reloc_blocks, const struct pef_reloc_ctx *ctx);
+
+/* Listing 8-5, for the section it was found for. */
+struct pef_reloc_header {
+	uint8_t present;  /* 1 if the loader has a relocation header for this section */
+	uint32_t reloc_count;  /* 16-bit relocation blocks */
+	uint32_t first_reloc_offset;  /* bytes from the start of the relocation area */
+};
+
+/* Main, init or term of a loader, as the guest address of the transition vector (Listing 8-3). */
+struct pef_entry {
+	uint8_t present;
+	uint32_t address;
+};
+
+struct pef_entry_points {
+	struct pef_entry main, init, term;
+};
+
+/* Computes the entry points of l from the section addresses set by pef_instantiate. An absent entry
+   (section -1) has present 0. PEF_ERR_PREPARE_ADDRESS if an address does not fit 32 bits. */
+enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_reloc_section *sections,
+	struct pef_entry_points *out);
+
+/* How the caller supplies imports. Both callbacks return nonzero if found. find_library says whether
+   the library is available; find_symbol is only called for an available library and stores the
+   symbol's guest address (for a code or tvector symbol, that of its transition vector). */
+struct pef_resolver {
+	void *ctx;
+	int (*find_library)(void *ctx, const struct pef_import_library *lib);
+	int (*find_symbol)(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+		uint32_t *address);
+};
+
+/* Everything pef_prepare needs and returns. All arrays have one entry per section of the container,
+   except imports. */
+struct pef_prepare_io {
+	uint8_t *const *hosts;  /* in: host buffers, as for pef_instantiate */
+	struct pef_reloc_section *sections;  /* in: address of each section; out: the rest (pef_instantiate) */
+	struct pef_reloc_header *headers;  /* scratch, filled by pef_reloc_headers */
+	uint32_t *imports;  /* out: guest address of each imported symbol, as for pef_resolve_imports */
+	uint32_t import_capacity;
+	struct pef_resolver resolver;  /* in */
+	struct pef_entry_points entries;  /* out: main, init and term as guest addresses */
+};
+
+/* Prepares the fragment c (chapter 1, "Preparing a Closure", steps 2 to 4 and the entry points):
+   validates the loader and the relocation headers, instantiates the sections, resolves the imports and
+   runs every section's relocations over its host buffer, in that order, then computes main, init and
+   term. Nothing is written before the loader, the relocation headers and every buffer and address have
+   been checked. Any failure leaves the buffers unspecified and must discard them. The init routine is
+   not run: that is the caller's job. Fails like the functions it calls, and with PEF_ERR_NO_LOADER
+   if c has no loader section. Relocations may touch any byte below the section's totalSize (GUESS G38). */
+enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io *io);
 
 #endif
