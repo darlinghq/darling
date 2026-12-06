@@ -48,10 +48,12 @@ static NSAttributedString *placeholder(NSUInteger length) {
 - (NSMutableAttributedString *) _renderingStore {
     NSUInteger length = [self _textLength];
     if (_renderingAttributes != nil && [_renderingAttributes length] != length) {
-        // A text storage delegate runs before the edit notification: an edit that is being processed is applied now, and the
-        // notification then skips it. Anything else that leaves the lengths different cannot be followed and starts over.
-        if (!_renderingAdjustedForEdit && ([_observedStorage editedMask] & NSTextStorageEditedCharacters) != 0) {
-            [self _adjustRenderingAttributesForEditedRange: [_observedStorage editedRange] changeInLength: [_observedStorage changeInLength]];
+        // A text storage delegate or an earlier observer runs before our notification: if the store is exactly one edit
+        // behind, the edit being processed is applied now and the notification skips it. Anything else cannot be followed
+        // and starts over.
+        NSInteger change = [_observedStorage changeInLength];
+        if (!_renderingAdjustedForEdit && (NSInteger) [_renderingAttributes length] == (NSInteger) length - change) {
+            [self _adjustRenderingAttributesForEditedRange: [_observedStorage editedRange] changeInLength: change];
             _renderingAdjustedForEdit = YES;
         }
         if ([_renderingAttributes length] != length) {
@@ -59,8 +61,9 @@ static NSAttributedString *placeholder(NSUInteger length) {
             _renderingAttributes = nil;
         }
     }
-    if (_renderingAttributes == nil)
+    if (_renderingAttributes == nil) {
         _renderingAttributes = [[NSMutableAttributedString alloc] initWithAttributedString: placeholder(length)];
+    }
     return _renderingAttributes;
 }
 

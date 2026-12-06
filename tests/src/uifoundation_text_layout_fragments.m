@@ -220,7 +220,17 @@ int main(void)
             if (editVisits++ == 0) [[editStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 1) withString:@"aaa"];
             return YES;
         }];
-        expect(editVisits >= 3 && editVisits <= 5, "editing in the block neither crashes nor loops");
+        expect(editVisits >= 4 && editVisits <= 5, "editing in the block neither crashes nor loops");
+        // A block that inserts text before the walk's position on every visit still ends.
+        NSTextContentStorage *growStorage = makeStorage(@"a\nb\nc", nil);
+        NSTextLayoutManager *growManager = makeManager(growStorage, 20.5, NULL);
+        __block int growVisits = 0;
+        [growManager enumerateTextLayoutFragmentsFromLocation:nil options:0 usingBlock:^BOOL(NSTextLayoutFragment *f) {
+            if (++growVisits > 20) return NO;
+            [[growStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 0) withString:@" "];
+            return YES;
+        }];
+        expect(growVisits <= 6, "inserting before the walk on every visit does not make it loop");
         editVisits = 0;
         [editManager enumerateTextLayoutFragmentsFromLocation:nil options:NSTextLayoutFragmentEnumerationOptionsReverse usingBlock:^BOOL(NSTextLayoutFragment *f) {
             if (editVisits++ == 0) [[editStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 3) withString:@""];

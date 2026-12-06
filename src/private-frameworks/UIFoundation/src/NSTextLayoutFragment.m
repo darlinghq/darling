@@ -181,6 +181,8 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
 
     // Lines are measured from the text's left edge: the padding and the indents come first.
     CGFloat inner = MAX(0, width - 2 * padding);
+    // A positive tail indent is taken from the left edge of the text area (inside the padding); the documentation does not say
+    // whether the leading margin is the container's edge or the text's.
     CGFloat rightEdge = [style tailIndent] > 0 ? [style tailIndent] : inner + [style tailIndent];
     NSLineBreakMode mode = [style lineBreakMode];
     BOOL wraps = mode == NSLineBreakByWordWrapping || mode == NSLineBreakByCharWrapping;

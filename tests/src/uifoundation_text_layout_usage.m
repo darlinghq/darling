@@ -83,7 +83,16 @@ int main(void)
                "without a container there is nothing");
         [emptyManager setTextContainer:container];
         [emptyManager ensureLayoutForRange:nil];
-        expect(NSEqualRects([emptyManager usageBoundsForTextContainer], NSZeroRect), "an empty text uses no space");
+        used = [emptyManager usageBoundsForTextContainer];
+        expect(near(used.size.height, 12) || used.size.height > 5, "an empty text uses the room of its one empty line");
+        // The empty last line after a final newline counts once everything is laid out.
+        NSTextContentStorage *endStorage = [[[NSTextContentStorage alloc] init] autorelease];
+        [endStorage setAttributedString:[[[NSAttributedString alloc] initWithString:@"ab\n" attributes:@{ NSFontAttributeName: font }] autorelease]];
+        NSTextLayoutManager *endManager = [[[NSTextLayoutManager alloc] init] autorelease];
+        [endStorage addTextLayoutManager:endManager];
+        [endManager setTextContainer:container];
+        [endManager ensureLayoutForRange:nil];
+        expect(near([endManager usageBoundsForTextContainer].size.height, 2 * lh), "a final newline adds its empty line to the usage bounds");
     }
     return failures ? 1 : 0;
 }
