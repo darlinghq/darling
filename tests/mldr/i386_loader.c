@@ -308,6 +308,14 @@ static int whole_path(uintptr_t unused)
 		return 18;
 	const uint32_t* table = (const uint32_t*)elfcalls;
 	for (unsigned i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
+#if !DARLING_EMU_COMPAT32
+		// under the other backends the guest's signal syscalls stay syscalls; this entry is NULL
+		if (i == offsetof(struct elf_calls, linux_signal_syscall) / sizeof(void*)) {
+			if (table[i] != 0)
+				return 19;
+			continue;
+		}
+#endif
 		uint8_t expected[EMU_STUB32_SIZE];
 		emu_write_stub32(expected, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
 		if (table[i] == 0 || memcmp((const void*)(uintptr_t)table[i], expected, sizeof(expected)) != 0)
