@@ -145,6 +145,7 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 {
 	[_vendorName release];
 	[_mouseInput release];
+	dispatch_release(_handlerQueue);
 	[super dealloc];
 }
 
@@ -193,7 +194,7 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 - (void)setHandlerQueue:(dispatch_queue_t)queue
 {
 	@synchronized (self) {
-		_handlerQueue = queue ? queue : dispatch_get_main_queue();
+		_GCSetHandlerQueue(&_handlerQueue, queue);
 	}
 }
 

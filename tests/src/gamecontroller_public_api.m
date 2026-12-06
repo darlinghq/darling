@@ -891,6 +891,66 @@ static BOOL events_are(const char *first, ...)
 	return ok && i == events_n;
 }
 
+/* handlerQueue is a strong property: an ARC caller (SDL sets GCMouse.handlerQueue this way) drops its own
+ * reference to the queue right after setting it */
+static volatile int queue_finalized;
+static void queue_finalizer(void *ctx) { __sync_lock_test_and_set(&queue_finalized, 1); }
+
+static BOOL wait_finalized(void)
+{
+	for (int i = 0; i < 20 && !queue_finalized; i++)
+		spin(0.025);
+	return queue_finalized != 0;
+}
+
+static void check_handler_queue_retained(const char *name, id device)
+{
+	queue_finalized = 0;
+	dispatch_queue_t q = dispatch_queue_create("gamecontroller_public_api.handler", DISPATCH_QUEUE_SERIAL);
+	dispatch_set_context(q, &queue_finalized); /* the finalizer only runs for a non-NULL context */
+	dispatch_set_finalizer_f(q, queue_finalizer);
+	@autoreleasepool {
+		[device setHandlerQueue:q];
+		dispatch_release(q);
+	}
+	@autoreleasepool {
+		check(!wait_finalized() && [device handlerQueue] == q, "%s keeps the handler queue it was given", name);
+		[device setHandlerQueue:nil];
+	}
+	@autoreleasepool {
+		check(wait_finalized() && [device handlerQueue] == dispatch_get_main_queue(), "%s releases the handler queue it replaces", name);
+	}
+}
+
+static void check_handler_queue_freed(const char *name, Class cls)
+{
+	queue_finalized = 0;
+	dispatch_queue_t q = dispatch_queue_create("gamecontroller_public_api.handler", DISPATCH_QUEUE_SERIAL);
+	dispatch_set_context(q, &queue_finalized);
+	dispatch_set_finalizer_f(q, queue_finalizer);
+	@autoreleasepool {
+		id device = [[cls new] autorelease];
+		[device setHandlerQueue:q];
+		dispatch_release(q);
+	}
+	check(wait_finalized(), "%s releases its handler queue when it is freed", name);
+}
+
+static void check_handler_queues(void)
+{
+	check_handler_queue_retained("controller", [GCController controllerWithExtendedGamepad]);
+	check_handler_queue_retained("plain controller", [[GCController new] autorelease]);
+	check_handler_queue_retained("plain mouse", [[GCMouse new] autorelease]);
+	check_handler_queue_retained("plain keyboard", [[GCKeyboard new] autorelease]);
+	check_handler_queue_freed("plain controller", [GCController class]);
+	check_handler_queue_freed("plain mouse", [GCMouse class]);
+	check_handler_queue_freed("plain keyboard", [GCKeyboard class]);
+	if ([GCMouse current])
+		check_handler_queue_retained("mouse", [GCMouse current]);
+	if ([GCKeyboard coalescedKeyboard])
+		check_handler_queue_retained("keyboard", [GCKeyboard coalescedKeyboard]);
+}
+
 static void check_behaviour(void)
 {
 	GCController *c = [GCController controllerWithExtendedGamepad];
@@ -1156,6 +1216,7 @@ int main(int argc, char *argv[])
 		check_constants();
 		check_profiles();
 		check_behaviour();
+		check_handler_queues();
 		if (argc > 1 && argv[1][0] == '/')
 			ctl_dir = argv[1];
 		if (ctl_dir || (argc > 1 && !strcmp(argv[1], "devices"))) {
