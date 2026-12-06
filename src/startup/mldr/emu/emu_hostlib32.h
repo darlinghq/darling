@@ -84,6 +84,9 @@ void emu_hostlib32_fork_unlock(bool is_child);
 // The same for the libdbus iterator thunks' table (emu_hostlib32_dbus.c)
 void emu_hostlib32_dbus_fork_lock(void);
 void emu_hostlib32_dbus_fork_unlock(bool is_child);
+// ... and for the libwayland-client thunks' tables (emu_hostlib32_wayland.c)
+void emu_hostlib32_wayland_fork_lock(void);
+void emu_hostlib32_wayland_fork_unlock(bool is_child);
 
 #ifdef __cplusplus
 }

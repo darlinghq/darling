@@ -339,6 +339,7 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 
 extern const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[];
 extern const struct emu_dlsym32_thunk emu_hostlib32_dbus_thunks[];
+extern const struct emu_dlsym32_thunk emu_hostlib32_wayland_thunks[];
 
 const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name)
 {
@@ -351,6 +352,9 @@ const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name)
 		if (strcmp(t->name, name) == 0)
 			return t;
 	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_dbus_thunks; t->name != NULL; t++)
+		if (strcmp(t->name, name) == 0)
+			return t;
+	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_wayland_thunks; t->name != NULL; t++)
 		if (strcmp(t->name, name) == 0)
 			return t;
 	return NULL;
