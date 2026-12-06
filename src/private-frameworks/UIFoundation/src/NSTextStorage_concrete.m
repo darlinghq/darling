@@ -178,27 +178,32 @@ replaceCharactersInRangeWithAttributedString(NSTextStorage_concrete *self,
     NSUInteger limit = [string length];
     NSInteger delta = replaceCharactersInRangeWithString(self, replaced, string);
 
-    while (location < limit) {
-        NSRange effectiveRange;
-        NSDictionary *attributes = [other attributesAtIndex: location
-                                             effectiveRange: &effectiveRange];
-        NSRange range = NSMakeRange(replaced.location + location,
-                                    effectiveRange.length);
+    // The characters have changed by now, so the edit is recorded even when
+    // reading the attributes of other raises; observers then never see a
+    // length that differs from the one they were told about.
+    @try {
+        while (location < limit) {
+            NSRange effectiveRange;
+            NSDictionary *attributes = [other attributesAtIndex: location
+                                                 effectiveRange: &effectiveRange];
+            NSRange range = NSMakeRange(replaced.location + location,
+                                        effectiveRange.length);
 
-        setAttributes(self, attributes, range);
+            setAttributes(self, attributes, range);
 
-        location = NSMaxRange(effectiveRange);
+            location = NSMaxRange(effectiveRange);
+        }
+
+        if (limit == 0) {
+            // That will just try to merge attributes at the location when possible
+            NSRangeEntryInsert(self->_rangeToAttributes,
+                               NSMakeRange(replaced.location, 0), nil);
+        }
+    } @finally {
+        [self edited: NSTextStorageEditedAttributes | NSTextStorageEditedCharacters
+                         range: replaced
+                changeInLength: delta];
     }
-
-    if (limit == 0) {
-        // That will just try to merge attributes at the location when possible
-        NSRangeEntryInsert(self->_rangeToAttributes,
-                           NSMakeRange(replaced.location, 0), nil);
-    }
-
-    [self edited: NSTextStorageEditedAttributes | NSTextStorageEditedCharacters
-                     range: replaced
-            changeInLength: delta];
 }
 
 - (void) replaceCharactersInRange: (NSRange) range
