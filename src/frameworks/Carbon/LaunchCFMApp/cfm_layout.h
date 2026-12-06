@@ -26,4 +26,9 @@ unsigned cfm_section_prot(uint8_t kind);
 enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, uint8_t **hosts,
 	struct pef_reloc_section *sections, struct cfm_error *err);
 
+/* Applies cfm_section_prot to every mapped section. Call it after relocation: relocations may write
+   anywhere below a section's total_size (GUESS L10 records that the spec does not demand this). */
+enum cfm_status cfm_protect_sections(const struct pef_container *c, const struct cfm_host *host,
+	uint8_t *const *hosts, struct cfm_error *err);
+
 #endif

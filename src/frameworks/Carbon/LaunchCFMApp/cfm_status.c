@@ -11,6 +11,7 @@ const char *cfm_status_string(enum cfm_status status)
 	case CFM_ERR_TOO_BIG: return "too-big";
 	case CFM_ERR_MAP: return "map";
 	case CFM_ERR_ADDRESS: return "address";
+	case CFM_ERR_PROTECT: return "protect";
 	}
 	return "unknown";
 }
@@ -30,6 +31,8 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 	case CFM_ERR_ADDRESS:
 		return snprintf(buf, cap, "section %u was mapped at 0x%llx, unaligned or not wholly below 4 GiB",
 			(unsigned)e->section, (unsigned long long)e->value);
+	case CFM_ERR_PROTECT:
+		return snprintf(buf, cap, "cannot set the protection of section %u", (unsigned)e->section);
 	default:
 		break;
 	}

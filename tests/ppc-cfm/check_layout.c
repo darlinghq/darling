@@ -9,20 +9,23 @@
 /* a host that hands out regions at consecutive guest addresses from next, and records what it was asked */
 struct fake {
 	uint32_t next;
-	unsigned map_calls;
-	int fail_map_at;  /* call index (0-based) that fails, -1 for none */
+	unsigned map_calls, protect_calls;
+	int fail_map_at, fail_protect_at;  /* call index (0-based) that fails, -1 for none */
 	int null_host;    /* succeed but hand back no host pointer */
 	int force_address;                 /* from call index force_from on, return forced instead of the next address */
 	unsigned force_from;
 	uint32_t forced;
 	uint32_t map_len[MAXCALLS], map_addr[MAXCALLS];
+	uint8_t *prot_host[MAXCALLS];
+	uint32_t prot_len[MAXCALLS];
+	unsigned prot_val[MAXCALLS];
 };
 
 static void fake_init(struct fake *f)
 {
 	memset(f, 0, sizeof *f);
 	f->next = 0x10000000u;
-	f->fail_map_at = -1;
+	f->fail_map_at = f->fail_protect_at = -1;
 }
 
 static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
@@ -45,9 +48,22 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	return 1;
 }
 
+static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
+{
+	struct fake *f = ctx;
+	unsigned n = f->protect_calls++;
+
+	if ((int)n == f->fail_protect_at)
+		return 0;
+	if (n < MAXCALLS) {
+		f->prot_host[n] = host; f->prot_len[n] = length; f->prot_val[n] = prot;
+	}
+	return 1;
+}
+
 static struct cfm_host host_of(struct fake *f)
 {
-	struct cfm_host h = { f, fake_map };
+	struct cfm_host h = { f, fake_map, fake_protect };
 
 	return h;
 }
@@ -181,6 +197,7 @@ static void test_map(void)
 		if (o.sections[i].address % CFM_PAGE_SIZE != 0)
 			break;
 	CHECK("addresses are page aligned", i == 8);
+	CHECK("nothing was protected by mapping", f.protect_calls == 0);
 }
 
 /* the checks run over every section before the first map: a bad third section means no map call at all */
@@ -257,6 +274,38 @@ static void test_map_failures(void)
 	}
 }
 
+static void test_protect(void)
+{
+	static const struct spec specs[] = {
+		{ PEF_SECTION_CODE, 100, 100, 2 }, { PEF_SECTION_UNPACKED_DATA, 5000, 40, 2 },
+		{ PEF_SECTION_UNPACKED_DATA, 0, 0, 2 }, { PEF_SECTION_PATTERN_DATA, 1, 0, 2 },
+		{ PEF_SECTION_CONSTANT, 8200, 8200, 2 }, { PEF_SECTION_CODE, 0, 0, 2 },
+		{ PEF_SECTION_EXECUTABLE_DATA, 4096, 4096, 2 },
+	};
+	uint8_t b[32768];
+	struct pef_container c;
+	struct fake f;
+	struct cfm_host h;
+	struct out o;
+	struct cfm_error e;
+
+	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 7), &c) == PEF_OK);
+	fake_init(&f); h = host_of(&f); out_junk(&o);
+	CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+	CHECK("protects", cfm_protect_sections(&c, &h, o.hosts, &e) == CFM_OK);
+	CHECK("three regions were protected: code, constant, executable data", f.protect_calls == 3);
+	CHECK("code: whole page, read and execute", f.prot_host[0] == o.hosts[0] && f.prot_len[0] == 4096
+		&& f.prot_val[0] == (CFM_PROT_READ | CFM_PROT_EXEC));
+	CHECK("constant: three pages, read", f.prot_host[1] == o.hosts[4] && f.prot_len[1] == 12288
+		&& f.prot_val[1] == CFM_PROT_READ);
+	CHECK("executable data: one page, read, write and execute", f.prot_host[2] == o.hosts[6]
+		&& f.prot_len[2] == 4096 && f.prot_val[2] == (CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC));
+
+	fake_init(&f); f.fail_protect_at = 1; h = host_of(&f);
+	CHECK("a failing protect is CFM_ERR_PROTECT", cfm_protect_sections(&c, &h, o.hosts, &e) == CFM_ERR_PROTECT);
+	CHECK("naming the section (4, the constant)", e.status == CFM_ERR_PROTECT && e.section == 4);
+}
+
 static void test_messages(void)
 {
 	char buf[200];
@@ -274,6 +323,9 @@ static void test_messages(void)
 	e.status = CFM_ERR_ADDRESS; e.value = 0x1000a800u;
 	CHECK("address message", (cfm_error_message(&e, buf, sizeof buf), strcmp(buf,
 		"section 3 was mapped at 0x1000a800, unaligned or not wholly below 4 GiB") == 0));
+	e.status = CFM_ERR_PROTECT;
+	CHECK("protect message", (cfm_error_message(&e, buf, sizeof buf), strcmp(buf,
+		"cannot set the protection of section 3") == 0));
 	e.status = CFM_ERR_TOO_BIG;
 	CHECK("a short buffer is cut, not overrun", (cfm_error_message(&e, buf, 5), strlen(buf) == 4));
 	CHECK("every status has a name", strcmp(cfm_status_string(CFM_OK), "ok") == 0
@@ -281,6 +333,7 @@ static void test_messages(void)
 		&& strcmp(cfm_status_string(CFM_ERR_TOO_BIG), "too-big") == 0
 		&& strcmp(cfm_status_string(CFM_ERR_MAP), "map") == 0
 		&& strcmp(cfm_status_string(CFM_ERR_ADDRESS), "address") == 0
+		&& strcmp(cfm_status_string(CFM_ERR_PROTECT), "protect") == 0
 		&& strcmp(cfm_status_string((enum cfm_status)99), "unknown") == 0);
 }
 
@@ -291,6 +344,7 @@ int main(void)
 	test_map();
 	test_map_validates_first();
 	test_map_failures();
+	test_protect();
 	test_messages();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

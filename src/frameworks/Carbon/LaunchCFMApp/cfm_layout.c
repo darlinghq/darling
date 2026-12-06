@@ -80,3 +80,25 @@ enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm
 	}
 	return CFM_OK;
 }
+
+enum cfm_status cfm_protect_sections(const struct pef_container *c, const struct cfm_host *host,
+	uint8_t *const *hosts, struct cfm_error *err)
+{
+	uint32_t i;
+
+	for (i = 0; i < c->section_count; i++) {
+		struct pef_section s;
+		uint32_t length;
+		uint64_t detail;
+		unsigned prot;
+
+		pef_section(c, i, &s);
+		prot = cfm_section_prot(s.kind);
+		if (prot == 0 || hosts[i] == NULL)
+			continue;
+		cfm_region_length(&s, &length, &detail);
+		if (!host->protect(host->ctx, hosts[i], length, prot))
+			return fail(err, CFM_ERR_PROTECT, i, 0);
+	}
+	return CFM_OK;
+}

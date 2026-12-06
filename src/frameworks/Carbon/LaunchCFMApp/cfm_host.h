@@ -17,6 +17,8 @@ struct cfm_host {
 	/* A zeroed, readable and writable region of length bytes (a nonzero multiple of CFM_PAGE_SIZE),
 	   page aligned, wholly below 4 GiB. Nonzero on success. */
 	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
+	/* Sets the protection (an or of enum cfm_prot) of a region that map returned. Nonzero on success. */
+	int (*protect)(void *ctx, uint8_t *host, uint32_t length, unsigned prot);
 };
 
 #endif
