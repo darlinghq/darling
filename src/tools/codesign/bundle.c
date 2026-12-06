@@ -515,3 +515,242 @@ done:
 	return result;
 }
 
+/* ---- rules as property lists ---- */
+
+static CFStringRef cf_string(const char* text) {
+	return CFStringCreateWithCString(kCFAllocatorDefault, text, kCFStringEncodingUTF8);
+}
+
+static CFDataRef cf_data(const uint8_t* bytes, size_t length) {
+	return CFDataCreate(kCFAllocatorDefault, bytes, (CFIndex)length);
+}
+
+static void set_value(CFMutableDictionaryRef dictionary, const char* key, CFTypeRef value) {
+	CFStringRef cf_key = cf_string(key);
+	CFDictionarySetValue(dictionary, cf_key, value);
+	CFRelease(cf_key);
+	CFRelease(value);
+}
+
+static CFMutableDictionaryRef new_dictionary(void) {
+	return CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+}
+
+static void set_true(CFMutableDictionaryRef dictionary, const char* key) {
+	CFStringRef cf_key = cf_string(key);
+	CFDictionarySetValue(dictionary, cf_key, kCFBooleanTrue);
+	CFRelease(cf_key);
+}
+
+static CFTypeRef rule_value(const struct cs_rule* rule) {
+	if (!rule->omit && !rule->optional && !rule->nested && rule->weight == 1) {
+		return CFRetain(kCFBooleanTrue);
+	}
+	CFMutableDictionaryRef dictionary = new_dictionary();
+	if (rule->nested) {
+		set_true(dictionary, "nested");
+	}
+	if (rule->omit) {
+		set_true(dictionary, "omit");
+	}
+	if (rule->optional) {
+		set_true(dictionary, "optional");
+	}
+	if (rule->weight != 1) {
+		set_value(dictionary, "weight", CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &rule->weight));
+	}
+	return dictionary;
+}
+
+static CFDictionaryRef rules_dictionary(const struct cs_rule* rules, size_t count) {
+	CFMutableDictionaryRef dictionary = new_dictionary();
+
+	for (size_t i = 0; i < count; ++i) {
+		set_value(dictionary, rules[i].pattern, rule_value(&rules[i]));
+	}
+	return dictionary;
+}
+
+static CFDictionaryRef build_resources(const struct seal* seal, const struct cs_rule* rules1, size_t count1, const struct cs_rule* rules2, size_t count2) {
+	CFMutableDictionaryRef root = new_dictionary(), files = new_dictionary(), files2 = new_dictionary();
+
+	for (size_t i = 0; i < seal->count; ++i) {
+		const struct seal_entry* entry = &seal->entries[i];
+		CFMutableDictionaryRef value = new_dictionary();
+
+		switch (entry->kind) {
+			case SEAL_FILE:
+				set_value(value, "hash", cf_data(entry->sha1, sizeof(entry->sha1)));
+				set_value(value, "hash2", cf_data(entry->sha256, sizeof(entry->sha256)));
+				break;
+			case SEAL_SYMLINK:
+				set_value(value, "symlink", cf_string(entry->target));
+				break;
+			case SEAL_NESTED: {
+				char requirement[64] = "cdhash H\"";
+				for (size_t b = 0; b < 20; ++b) {
+					sprintf(requirement + 9 + 2 * b, "%02x", entry->code.cdhash[0][b]);
+				}
+				strcat(requirement, "\"");
+				set_value(value, "cdhash", cf_data(entry->code.cdhash[0], 20));
+				set_value(value, "requirement", cf_string(requirement));
+				if (entry->code.count > 1) {
+					/* an addition to the format: the CDHash of every slice of universal code, so that none can be swapped */
+					CFMutableArrayRef all = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
+					for (size_t slice = 0; slice < entry->code.count; ++slice) {
+						CFDataRef hash = cf_data(entry->code.cdhash[slice], 20);
+						CFArrayAppendValue(all, hash);
+						CFRelease(hash);
+					}
+					set_value(value, "cdhashes", all);
+				}
+				break;
+			}
+		}
+		if (entry->optional) {
+			set_true(value, "optional");
+		}
+		set_value(files2, entry->path, value);
+
+		if (entry->kind == SEAL_FILE && entry->in_v1) {
+			if (entry->optional_v1) {
+				CFMutableDictionaryRef optional = new_dictionary();
+				set_value(optional, "hash", cf_data(entry->sha1, sizeof(entry->sha1)));
+				set_true(optional, "optional");
+				set_value(files, entry->path, optional);
+			} else {
+				set_value(files, entry->path, cf_data(entry->sha1, sizeof(entry->sha1)));
+			}
+		}
+	}
+	set_value(root, "files", files);
+	set_value(root, "files2", files2);
+	set_value(root, "rules", rules_dictionary(rules1, count1));
+	set_value(root, "rules2", rules_dictionary(rules2, count2));
+	return root;
+}
+
+/* ---- sealing ---- */
+
+/* the XML of the CodeResources file for what was collected, and its SHA-256 */
+static int render_resources(CFDictionaryRef resources, struct adhoc_buffer* out, uint8_t hash[32], char error[BUNDLE_ERROR_SIZE]) {
+	CFDataRef xml = CFPropertyListCreateData(kCFAllocatorDefault, resources, kCFPropertyListXMLFormat_v1_0, 0, NULL);
+
+	if (!xml) {
+		return fail(error, "cannot write the resources property list");
+	}
+	out->length = (size_t)CFDataGetLength(xml);
+	out->data = malloc(out->length ? out->length : 1);
+	if (!out->data) {
+		CFRelease(xml);
+		return fail(error, "out of memory");
+	}
+	memcpy(out->data, CFDataGetBytePtr(xml), out->length);
+	CC_SHA256(out->data, (CC_LONG)out->length, hash);
+	CFRelease(xml);
+	return 0;
+}
+
+int bundle_write_resources(const struct bundle* bundle, const struct adhoc_buffer* resources, char error[BUNDLE_ERROR_SIZE]) {
+	char directory[PATH_MAX], temp[PATH_MAX];
+	int fd;
+
+	if (!join(directory, bundle->contents, RESOURCES_DIRECTORY) || snprintf(temp, sizeof(temp), "%s/." RESOURCES_NAME ".XXXXXX", directory) >= (int)sizeof(temp)) {
+		return fail(error, "%s: the path is too long", bundle->root);
+	}
+	if (mkdir(directory, 0755) != 0 && errno != EEXIST) {
+		return fail(error, "cannot create %s: %s", directory, strerror(errno));
+	}
+	fd = mkstemp(temp);
+	if (fd < 0) {
+		return fail(error, "cannot create a file in %s: %s", directory, strerror(errno));
+	}
+	size_t done = 0;
+	while (done < resources->length) {
+		ssize_t n = write(fd, resources->data + done, resources->length - done);
+		if (n < 0 && errno == EINTR) {
+			continue;
+		}
+		if (n <= 0) {
+			break;
+		}
+		done += (size_t)n;
+	}
+	if (done != resources->length || fchmod(fd, 0644) != 0) {
+		fail(error, "cannot write %s: %s", bundle->resources_file, strerror(errno));
+		close(fd);
+		unlink(temp);
+		return -1;
+	}
+	if (close(fd) != 0 || rename(temp, bundle->resources_file) != 0) {
+		fail(error, "cannot write %s: %s", bundle->resources_file, strerror(errno));
+		unlink(temp);
+		return -1;
+	}
+	return 0;
+}
+
+static const char* executable_relative(const struct bundle* bundle) {
+	return bundle->executable + strlen(bundle->contents) + 1;
+}
+
+/* a macOS bundle holds nothing but Contents: anything else would be outside what is sealed */
+static int check_root(const struct bundle* bundle, char error[BUNDLE_ERROR_SIZE]) {
+	DIR* directory;
+	struct dirent* item;
+	int result = 0;
+
+	char contents[PATH_MAX];
+	struct stat st;
+
+	if (!bundle->macos_layout) {
+		return 0;
+	}
+	/* Contents has to be a directory of the bundle, not a link out of it */
+	if (!join(contents, bundle->root, "Contents") || lstat(contents, &st) != 0 || !S_ISDIR(st.st_mode)) {
+		return fail(error, "%s: Contents is not a directory", bundle->root);
+	}
+	directory = opendir(bundle->root);
+	if (!directory) {
+		return fail(error, "cannot read %s: %s", bundle->root, strerror(errno));
+	}
+	while (result == 0 && (item = readdir(directory)) != NULL) {
+		if (strcmp(item->d_name, ".") != 0 && strcmp(item->d_name, "..") != 0 && strcmp(item->d_name, "Contents") != 0) {
+			result = fail(error, "unsealed contents present in the bundle root: %s", item->d_name);
+		}
+	}
+	closedir(directory);
+	return result;
+}
+
+int bundle_seal(const struct bundle* bundle, struct adhoc_buffer* out, uint8_t resources_hash[32], char error[BUNDLE_ERROR_SIZE]) {
+	char probe[PATH_MAX];
+	struct stat st;
+	/* a macOS bundle can have a Resources directory, and so does any other that has one */
+	bool with_resources = bundle->macos_layout || (join(probe, bundle->contents, "Resources") && stat(probe, &st) == 0);
+	const struct cs_rule* rules1 = with_resources ? cs_rules_v1 : cs_rules_v1_flat;
+	const struct cs_rule* rules2 = with_resources ? cs_rules_v2 : cs_rules_v2_flat;
+	size_t count1 = with_resources ? cs_rules_v1_count : cs_rules_v1_flat_count;
+	size_t count2 = with_resources ? cs_rules_v2_count : cs_rules_v2_flat_count;
+	struct cs_ruleset set1, set2;
+	struct seal seal = { 0 };
+	int result = -1;
+
+	if (check_root(bundle, error) != 0) {
+		return -1;
+	}
+	if (cs_ruleset_open(&set1, rules1, count1) != 0 || cs_ruleset_open(&set2, rules2, count2) != 0) {
+		return fail(error, "a resource rule does not compile");
+	}
+	struct collect c = { bundle, &set2, &set1, executable_relative(bundle), &seal, error };
+	if (collect_directory(&c, "") == 0) {
+		CFDictionaryRef resources = build_resources(&seal, rules1, count1, rules2, count2);
+		result = render_resources(resources, out, resources_hash, error);
+		CFRelease(resources);
+	}
+	seal_free(&seal);
+	cs_ruleset_close(&set1);
+	cs_ruleset_close(&set2);
+	return result;
+}
+
