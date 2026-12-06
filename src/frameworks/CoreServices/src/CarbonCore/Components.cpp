@@ -50,11 +50,11 @@ Component FindNextComponent(Component prev, ComponentDescription* desc)
 OSErr OpenADefaultComponent(OSType componentType, OSType componentSubType, ComponentInstance *ci)
 {
 	ComponentDescription desc = {
-		.componentFlags = 0,
-		.componentFlagsMask = 0,
-		.componentManufacturer = 0,
 		.componentType = componentType,
 		.componentSubType = componentSubType,
+		.componentManufacturer = 0,
+		.componentFlags = 0,
+		.componentFlagsMask = 0,
 	};
 	Component c = FindNextComponent(nullptr, &desc);
 
