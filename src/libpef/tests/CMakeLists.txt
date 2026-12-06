@@ -131,4 +131,9 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 		PASS_REGULAR_EXPRESSION "FAIL: hello: r2 restored by the fixture")
 	add_test(NAME pef_run_mutant_break_reloc COMMAND test_pef_run --mutate=break-reloc hello)
 	set_tests_properties(pef_run_mutant_break_reloc PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "FAIL: hello: output")
+
+	# swap-init-main calls main before init
+	add_test(NAME pef_run_mutant_swap_init_main COMMAND test_pef_run --mutate=swap-init-main lifecycle)
+	set_tests_properties(pef_run_mutant_swap_init_main PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: lifecycle: output, init then main")
 endif()
