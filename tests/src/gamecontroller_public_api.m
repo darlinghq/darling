@@ -1143,6 +1143,63 @@ static void check_devices(void)
 	}
 }
 
+/* ---- handlerQueue is a strong property ---- */
+
+static volatile int g_queue_freed;
+/* libdispatch calls a finalizer only for an object that has a context. */
+static void queue_freed(void *ctx) { __atomic_add_fetch((volatile int *)ctx, 1, __ATOMIC_SEQ_CST); }
+
+static BOOL wait_queue_freed(int count)
+{
+	for (int i = 0; i < 40 && g_queue_freed < count; i++)
+		spin(0.05);
+	return g_queue_freed == count;
+}
+
+/*
+ * An application (SDL) assigns a fresh queue to a device and drops its own reference; the device keeps
+ * the queue alive. Without that the queue is freed at once and the next use of the device's handlerQueue
+ * crashes in dispatch_async. No HID device is needed: the controller is a snapshot.
+ */
+static void check_handler_queue_strong(void)
+{
+	GCController *c = [GCController controllerWithExtendedGamepad];
+	dispatch_queue_t q = dispatch_queue_create("gc.test.handler", DISPATCH_QUEUE_SERIAL);
+	dispatch_set_context(q, (void *)&g_queue_freed);
+	dispatch_set_finalizer_f(q, queue_freed);
+	g_queue_freed = 0;
+	c.handlerQueue = q;
+	dispatch_release(q);
+	spin(0.1);
+	BOOL alive = g_queue_freed == 0;
+	check(alive, "handlerQueue is strong: the queue the application released is kept alive by the controller");
+	@autoreleasepool {
+		dispatch_queue_t got = c.handlerQueue;
+		check(got != nil && got != dispatch_get_main_queue(), "handlerQueue returns the stored queue");
+		if (alive) {
+			__block BOOL ran = NO;
+			dispatch_async(got, ^{ ran = YES; });
+			for (int i = 0; i < 40 && !ran; i++)
+				spin(0.05);
+			check(ran, "a block dispatched to the stored queue runs");
+		}
+		c.handlerQueue = nil;  /* null_resettable: back to the main queue, the old queue is released */
+		check(c.handlerQueue == dispatch_get_main_queue(), "nil resets handlerQueue to the main queue");
+	}
+	check(wait_queue_freed(1), "the queue is released when it is replaced");
+}
+
+/* A controller made with +new has no device and no profile, but the same default queue as any other. */
+static void check_handler_queue_new(void)
+{
+	GCController *c = [GCController new];
+	check(c != nil, "+[GCController new] returns an object");
+	if (!c)
+		return;
+	check(c.handlerQueue == dispatch_get_main_queue(), "+[GCController new]: handlerQueue is the main queue");
+	[c release];
+}
+
 int main(int argc, char *argv[])
 {
 	@autoreleasepool {
@@ -1156,6 +1213,8 @@ int main(int argc, char *argv[])
 		check_constants();
 		check_profiles();
 		check_behaviour();
+		check_handler_queue_strong();
+		check_handler_queue_new();
 		if (argc > 1 && argv[1][0] == '/')
 			ctl_dir = argv[1];
 		if (ctl_dir || (argc > 1 && !strcmp(argv[1], "devices"))) {
