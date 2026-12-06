@@ -1503,6 +1503,28 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     return fraction;
 }
 
+// A glyph is one character here, so the character under the point is the glyph under it and the distance between the
+// insertion points around the character is the distance through the glyph.
+- (NSUInteger) characterIndexForPoint: (NSPoint) point
+                       inTextContainer: (NSTextContainer *) container
+        fractionOfDistanceBetweenInsertionPoints: (CGFloat *) partialFraction
+{
+    CGFloat fraction = 0;
+    NSUInteger glyphIndex = [self glyphIndexForPoint: point
+                                     inTextContainer: container
+                      fractionOfDistanceThroughGlyph: &fraction];
+
+    // A point after the last line gives the glyph count; the character nearest to it is the last one.
+    NSUInteger count = [self numberOfGlyphs];
+    if (glyphIndex >= count && count > 0) {
+        glyphIndex = count - 1;
+        fraction = 1;
+    }
+    if (partialFraction != NULL)
+        *partialFraction = fraction;
+    return [self characterIndexForGlyphAtIndex: glyphIndex];
+}
+
 // Returns the current glyph range for the given container
 - (NSRange) _currentGlyphRangeForTextContainer: (NSTextContainer *) container {
 
