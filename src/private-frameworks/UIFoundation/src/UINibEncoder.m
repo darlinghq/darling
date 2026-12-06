@@ -277,7 +277,181 @@ static uint8_t integerType(int64_t value)
     value->data = [data copy];
 }
 
+#pragma mark - Objects
+
+// The class name an object is archived under: the class it names for keyed archivers (Foundation's
+// immutable and mutable collections and strings answer with their public class, whatever their
+// private class is).
+static NSString *archiveClassName(id object)
+{
+    return NSStringFromClass([object classForKeyedArchiver]);
+}
+
+// The index of the object an address was given, or UINT32_MAX.
+- (uint32_t) _indexOfEncodedObject: (id) object
+{
+    uintptr_t found = (uintptr_t) CFDictionaryGetValue(_s->indexOfObject, object);
+    return found ? (uint32_t) (found - 1) : UINT32_MAX;
+}
+
+// Adds the next array element or dictionary entry.
+- (void) _appendElement: (id) element
+{
+    [self _appendObject: element forKey: UINibEncoderEmptyKeyName conditional: NO];
+}
+
+// Opens an inlined collection in the object being encoded, unless one is open already.
+- (void) _beginInlinedCollection
+{
+    [self _requireWritable];
+    UINibEncoderObject *object = &_s->objects[_s->current];
+    for (uint32_t i = 0; i < object->count; i++)
+        if ([object->values[i].key isEqualToString: UINibInlinedValueKeyName])
+            return;
+    [self _appendBool: YES forKey: UINibInlinedValueKeyName];
+}
+
+// The classes UINibDecoder builds itself from the layout written here; any other class is decoded
+// by its own -initWithCoder:, so it has to be written by its own -encodeWithCoder:.
+static BOOL isBuiltinClassName(NSString *name)
+{
+    static const char *const names[] = { "NSString", "NSMutableString", "NSData", "NSMutableData", "NSNumber", "NSArray",
+                                         "NSMutableArray", "NSSet", "NSMutableSet", "NSOrderedSet", "NSMutableOrderedSet",
+                                         "NSDictionary", "NSMutableDictionary", NULL };
+    const char *utf8 = [name UTF8String];
+    for (int i = 0; names[i]; i++)
+        if (strcmp(utf8, names[i]) == 0)
+            return YES;
+    return NO;
+}
+
+- (void) _encodeNumber: (NSNumber *) number
+{
+    if (CFGetTypeID((CFTypeRef) number) == CFBooleanGetTypeID()) {
+        [self _appendBool: [number boolValue] forKey: @"NS.boolval"];
+        return;
+    }
+    char type = [number objCType][0];
+    if (type == 'f') {
+        [self _appendFloat: [number floatValue] forKey: @"NS.dblval"];
+    } else if (type == 'd') {
+        [self _appendDouble: [number doubleValue] forKey: @"NS.dblval"];
+    } else {
+        if ((type == 'Q' || type == 'L') && [number unsignedLongLongValue] > INT64_MAX)
+            [NSException raise: NSInvalidArchiveOperationException
+                        format: @"the number %@ does not fit a signed 64-bit integer", number];
+        [self _appendInteger: [number longLongValue] forKey: @"NS.intval"];
+    }
+}
+
+// Writes what an object is made of: for the classes UINibDecoder builds itself, the layout it reads;
+// for anything else (and a class naming itself as one of those without being one, as a stand-in
+// does), what the object encodes of itself.
+- (void) _encodeContentsOf: (id) object className: (NSString *) className
+{
+    BOOL builtin = isBuiltinClassName(className);
+    if (builtin && [object isKindOfClass: [NSString class]]) {
+        NSData *bytes = [object dataUsingEncoding: NSUTF8StringEncoding];
+        if (bytes == nil)
+            [NSException raise: NSInvalidArchiveOperationException format: @"a string cannot be written as UTF-8"];
+        [self _appendData: bytes forKey: @"NS.bytes"];
+    } else if (builtin && [object isKindOfClass: [NSData class]]) {
+        [self _appendData: object forKey: @"NS.bytes"];
+    } else if (builtin && [object isKindOfClass: [NSNumber class]]) {
+        [self _encodeNumber: object];
+    } else if (builtin && ([object isKindOfClass: [NSArray class]] || [object isKindOfClass: [NSOrderedSet class]])) {
+        [self _beginInlinedCollection];
+        for (id element in object)
+            [self _appendElement: element];
+    } else if (builtin && [object isKindOfClass: [NSSet class]]) {
+        [self _beginInlinedCollection];
+        for (id element in object)
+            [self _appendElement: element];
+    } else if (builtin && [object isKindOfClass: [NSDictionary class]]) {
+        [self serializeDictionary: object];
+    } else {
+        if (![object respondsToSelector: @selector(encodeWithCoder:)])
+            [NSException raise: NSInvalidArchiveOperationException
+                        format: @"%@ does not implement encodeWithCoder:", className];
+        [object encodeWithCoder: self];
+    }
+}
+
+// Gives the object an index (when it has none yet) and encodes its contents under it.
+- (uint32_t) _indexForObject: (id) object replacement: (id) replacement
+{
+    uint32_t index = [self _indexOfEncodedObject: object];
+    if (index == UINT32_MAX && replacement != object)
+        index = [self _indexOfEncodedObject: replacement];
+    if (index != UINT32_MAX)
+        return index;
+    if (_s->depth >= UINibArchiveMaximumDepth)
+        [NSException raise: NSInvalidArchiveOperationException format: @"objects nested too deeply"];
+
+    NSString *className = archiveClassName(replacement);
+    index = [self _addObjectOfClassNamed: className];
+    [_s->retained addObject: object];
+    CFDictionarySetValue(_s->indexOfObject, object, (const void *) (uintptr_t) (index + 1));
+    if (replacement != object) {
+        [_s->retained addObject: replacement];
+        CFDictionarySetValue(_s->indexOfObject, replacement, (const void *) (uintptr_t) (index + 1));
+    }
+
+    uint32_t saved = _s->current;
+    _s->current = index;
+    _s->depth++;
+    BOOL finished = NO;
+    @try {
+        [self _encodeContentsOf: replacement className: className];
+        finished = YES;
+    } @finally {
+        _s->depth--;
+        _s->current = saved;
+        if (!finished)
+            _s->failed = YES;
+    }
+    return index;
+}
+
+- (void) _appendObject: (id) object forKey: (NSString *) key conditional: (BOOL) conditional
+{
+    [self _requireWritable];
+    if (object == nil) {
+        [self _appendValueForKey: key type: UINibValueNil];
+        return;
+    }
+    if (conditional) {
+        UINibEncoderValue *value = [self _appendValueForKey: key type: UINibValueNil];
+        value->conditional = [object retain];
+        return;
+    }
+    // An object met before is not asked for its replacement again.
+    id replacement = [self _indexOfEncodedObject: object] != UINT32_MAX ? object : [object replacementObjectForCoder: self];
+    if (replacement == nil) {
+        [self _appendValueForKey: key type: UINibValueNil];
+        return;
+    }
+    // Encoding the object adds values to other objects, never to this one: the value goes in after.
+    uint32_t index = [self _indexForObject: object replacement: replacement];
+    UINibEncoderValue *value = [self _appendValueForKey: key type: UINibValueObject];
+    value->u.object = index;
+}
+
 #pragma mark - NSCoder
+
+- (void) encodeObject: (id) object forKey: (NSString *) key
+{
+    [self _requireUserKey: key];
+    [self _appendObject: object forKey: key conditional: NO];
+}
+
+// Archived as a reference when the object is also encoded unconditionally, anywhere in the
+// archive; as nil when it is not (decided by -finishEncoding).
+- (void) encodeConditionalObject: (id) object forKey: (NSString *) key
+{
+    [self _requireUserKey: key];
+    [self _appendObject: object forKey: key conditional: YES];
+}
 
 - (void) encodeBool: (BOOL) value forKey: (NSString *) key
 {
@@ -338,6 +512,19 @@ static uint8_t integerType(int64_t value)
     return NO;
 }
 
+#pragma mark - Collections
+
+- (void) serializeDictionary: (NSDictionary *) dictionary
+{
+    if (![dictionary isKindOfClass: [NSDictionary class]])
+        [NSException raise: NSInvalidArgumentException format: @"serializeDictionary: needs a dictionary"];
+    [self _beginInlinedCollection];
+    for (id key in dictionary) {
+        [self _appendElement: key];
+        [self _appendElement: [dictionary objectForKey: key]];
+    }
+}
+
 #pragma mark - Output
 
 - (void) finishEncoding
@@ -362,6 +549,13 @@ static uint8_t integerType(int64_t value)
         valueTotal += object->count;
         for (uint32_t j = 0; j < object->count; j++) {
             UINibEncoderValue *value = &object->values[j];
+            if (value->conditional != nil) {
+                uint32_t index = [self _indexOfEncodedObject: value->conditional];
+                if (index != UINT32_MAX) {
+                    value->type = UINibValueObject;
+                    value->u.object = index;
+                }
+            }
             NSNumber *keyIndex = [keyIndexes objectForKey: value->key];
             if (keyIndex == nil) {
                 keyIndex = [NSNumber numberWithUnsignedInteger: [keys count]];

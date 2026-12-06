@@ -42,4 +42,9 @@ struct UINibEncoderState;
 // encoding raises NSInvalidArchiveOperationException. Raises it too if an object failed to encode.
 - (void) finishEncoding;
 
+// Writes the entries of dictionary into the object being encoded as an inlined dictionary: the
+// NSInlinedValue marker, then each key followed by its value. -encodeObject:forKey: of an
+// NSDictionary archives it by sending this message to the encoder.
+- (void) serializeDictionary: (NSDictionary *) dictionary;
+
 @end
