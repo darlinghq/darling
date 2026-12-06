@@ -1,0 +1,124 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "emu_ppc.h"
+#include "../emu_guest_alloc32.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+
+// The commpage of a 32-bit PowerPC process: the address, the length and the fields of <ppc/cpu_capabilities.h>
+// (big-endian, as the guest reads them). Only the data is provided. The routines that the libraries of Mac OS X jumped
+// to are not: the libraries of the ppc slice do not use them, and a program never called them itself.
+#define PPC_COMMPAGE_ADDRESS 0xffff8000U
+#define PPC_COMMPAGE_LENGTH (7 * 4096)
+#define PPC_COMMPAGE_SIGNATURE 0x000
+#define PPC_COMMPAGE_VERSION 0x01e
+#define PPC_COMMPAGE_CPU_CAPABILITIES 0x020
+#define PPC_COMMPAGE_ALTIVEC 0x024
+#define PPC_COMMPAGE_64_BIT 0x025
+#define PPC_COMMPAGE_CACHE_LINESIZE 0x026
+#define PPC_COMMPAGE_2_TO_52 0x040
+#define PPC_COMMPAGE_10_TO_6 0x048
+#define PPC_COMMPAGE_MAGIC_FE 0x050
+#define PPC_COMMPAGE_MAGIC_80 0x058
+#define PPC_COMMPAGE_THIS_VERSION 2
+// the capability bits
+#define PPC_CAP_CACHE32 0x00000004U
+#define PPC_CAP_FAST_TLS 0x00000800U
+#define PPC_CAP_UP 0x00008000U
+#define PPC_CAP_NUM_CPUS_SHIFT 16
+#define PPC_CAP_GRAPHICS_OPS 0x08000000U
+#define PPC_CAP_STFIWX 0x10000000U
+#define PPC_CAP_FSQRT 0x20000000U
+
+static void put_be16(uint8_t* p, uint16_t v)
+{
+	v = __builtin_bswap16(v);
+	memcpy(p, &v, sizeof(v));
+}
+
+static void put_be32(uint8_t* p, uint32_t v)
+{
+	v = __builtin_bswap32(v);
+	memcpy(p, &v, sizeof(v));
+}
+
+static void put_be64(uint8_t* p, uint64_t v)
+{
+	v = __builtin_bswap64(v);
+	memcpy(p, &v, sizeof(v));
+}
+
+uint32_t emu_ppc_commpage_setup(void)
+{
+	uint8_t* page = emu_guest32_host_mmap((void*)(uintptr_t)PPC_COMMPAGE_ADDRESS, PPC_COMMPAGE_LENGTH,
+		PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (page == MAP_FAILED || (uintptr_t)page != PPC_COMMPAGE_ADDRESS) {
+		fprintf(stderr, "mldr: cannot map the PowerPC commpage at 0x%08x\n", PPC_COMMPAGE_ADDRESS);
+		exit(1);
+	}
+
+	memcpy(page + PPC_COMMPAGE_SIGNATURE, "commpage 32-bit", sizeof("commpage 32-bit"));
+	put_be16(page + PPC_COMMPAGE_VERSION, PPC_COMMPAGE_THIS_VERSION);
+
+	// A G3 as the backend runs it: 32-byte cache lines, fres/frsqrte/fsel, stfiwx and fsqrt, no AltiVec, the TSD base
+	// in SPR 259, and as many processors as the host has (lwarx and stwcx. are atomic between host threads)
+	long ncpus = sysconf(_SC_NPROCESSORS_ONLN);
+	if (ncpus < 1)
+		ncpus = 1;
+	if (ncpus > 255)
+		ncpus = 255;
+	uint32_t caps = PPC_CAP_CACHE32 | PPC_CAP_FAST_TLS | PPC_CAP_GRAPHICS_OPS | PPC_CAP_STFIWX | PPC_CAP_FSQRT
+		| ((uint32_t)ncpus << PPC_CAP_NUM_CPUS_SHIFT);
+	if (ncpus == 1)
+		caps |= PPC_CAP_UP;
+	put_be32(page + PPC_COMMPAGE_CPU_CAPABILITIES, caps);
+	page[PPC_COMMPAGE_ALTIVEC] = 0;
+	page[PPC_COMMPAGE_64_BIT] = 0;
+	put_be16(page + PPC_COMMPAGE_CACHE_LINESIZE, 32);
+
+	// the constants: 2**52 and 10**6 as doubles, and the masks that find a zero byte in a word
+	const double two_to_52 = 4503599627370496.0, ten_to_6 = 1000000.0;
+	uint64_t bits;
+	memcpy(&bits, &two_to_52, sizeof(bits));
+	put_be64(page + PPC_COMMPAGE_2_TO_52, bits);
+	memcpy(&bits, &ten_to_6, sizeof(bits));
+	put_be64(page + PPC_COMMPAGE_10_TO_6, bits);
+	put_be64(page + PPC_COMMPAGE_MAGIC_FE, 0xfefefefefefefeffULL);
+	put_be64(page + PPC_COMMPAGE_MAGIC_80, 0x8080808080808080ULL);
+
+	// read-only to the guest, as the kernel's
+	if (mprotect(page, PPC_COMMPAGE_LENGTH, PROT_READ) != 0) {
+		fprintf(stderr, "mldr: cannot protect the PowerPC commpage\n");
+		exit(1);
+	}
+	return PPC_COMMPAGE_ADDRESS;
+}

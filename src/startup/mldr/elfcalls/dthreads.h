@@ -146,7 +146,7 @@ typedef struct _dthread32 {
 	uint32_t fun;
 	uint32_t arg;
 	int32_t wq_nevents;
-	bool wq_outsideqos;
+	uint8_t wq_outsideqos; // a bool of the i386 ABI (one byte; the ppc ABI gives bool four)
 	uint8_t canceled;
 	uint16_t cancel_state;
 	darwin_errno_t cancel_error;

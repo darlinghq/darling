@@ -51,7 +51,7 @@ mkdir -p "$out/include"
 printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
 macho_objs=()
 for src in "$root/tests/mldr/emu_i386_macho_run.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
-	"$emu/emu_space32.c" "$emu/emu_main32.c"; do
+	"$emu/emu_space32.c" "$emu/emu_main32.c" "$root/src/startup/mldr/macho_swap.c"; do
 	obj=$out/obj/$(basename "$src").o
 	"$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -I"$out/include" -c "$src" -o "$obj"
 	macho_objs+=("$obj")

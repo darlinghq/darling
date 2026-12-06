@@ -183,6 +183,42 @@ struct uuid_command {
 #define LC_MAIN (0x28 | 0x80000000)
 #endif
 
+// the other commands of a 32-bit image whose byte order macho_swap.c converts
+#ifndef LC_THREAD
+#define LC_THREAD 0x4
+#endif
+#ifndef LC_ID_DYLINKER
+#define LC_ID_DYLINKER 0xf
+#endif
+#ifndef LC_CODE_SIGNATURE
+#define LC_CODE_SIGNATURE 0x1d
+#endif
+#ifndef LC_SEGMENT_SPLIT_INFO
+#define LC_SEGMENT_SPLIT_INFO 0x1e
+#endif
+#ifndef LC_FUNCTION_STARTS
+#define LC_FUNCTION_STARTS 0x26
+#endif
+#ifndef LC_DYLD_ENVIRONMENT
+#define LC_DYLD_ENVIRONMENT 0x27
+#endif
+#ifndef LC_DATA_IN_CODE
+#define LC_DATA_IN_CODE 0x29
+#endif
+#ifndef LC_DYLIB_CODE_SIGN_DRS
+#define LC_DYLIB_CODE_SIGN_DRS 0x2b
+#endif
+
+#ifndef _LINKEDIT_DATA_COMMAND_
+#define _LINKEDIT_DATA_COMMAND_
+struct linkedit_data_command {
+	uint32_t cmd;
+	uint32_t cmdsize;
+	uint32_t dataoff;
+	uint32_t datasize;
+};
+#endif
+
 #ifndef SEG_PAGEZERO
 #define SEG_PAGEZERO "__PAGEZERO"
 #define SEG_TEXT "__TEXT"
@@ -216,6 +252,9 @@ typedef int32_t cpu_subtype_t;
 #define CPU_TYPE_X86_64 ((cpu_type_t) (CPU_TYPE_X86 | 0x01000000))
 #define CPU_TYPE_ARM64 ((cpu_type_t) (CPU_TYPE_ARM | 0x01000000))
 #endif
+#ifndef CPU_TYPE_POWERPC
+#define CPU_TYPE_POWERPC ((cpu_type_t) 18)
+#endif
 #ifndef CPU_SUBTYPE_MASK
 #define CPU_SUBTYPE_MASK 0xff000000
 #define CPU_SUBTYPE_ARM64E ((cpu_subtype_t) 2)
@@ -232,9 +271,11 @@ struct load_results {
 
 	unsigned long vm_addr_max;
 	bool _32on64;
-	// the image is guest code run by the emulator backend (emu/), not host code: an x86_64 or an i386 guest
+	// the image is guest code run by the emulator backend (emu/), not host code: an x86_64, an i386 or a PowerPC
+	// guest
 	bool emulated_x86_64;
 	bool emulated_i386;
+	bool emulated_ppc;
 	int32_t cputype;
 	unsigned long base;
 	uint32_t bprefs[4];
@@ -287,8 +328,20 @@ static inline bool mldr_emulated_cputype32(int32_t cputype)
 	if (cputype == CPU_TYPE_X86)
 		return true;
 #endif
+#if DARLING_EMU_GUEST_PPC
+	if (cputype == CPU_TYPE_POWERPC)
+		return true;
+#endif
 	(void)cputype;
 	return false;
+}
+
+// The 32-bit guests: their memory is the low 4 GiB of this 64-bit mldr (emu/emu_guest_alloc32.h).
+#define DARLING_EMU_GUEST32 (DARLING_EMU_GUEST_I386 || DARLING_EMU_GUEST_PPC)
+
+static inline bool mldr_emulated32(const struct load_results* lr)
+{
+	return lr->emulated_i386 || lr->emulated_ppc;
 }
 
 static inline void mldr_consider_fat_arch(

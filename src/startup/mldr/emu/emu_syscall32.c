@@ -38,7 +38,7 @@ typedef long (*sys32_fn)(struct emu_i386_state* state, const uint32_t a[6]);
 struct sys32_entry {
 	const char* name;
 	sys32_fn fn;      // a call that converts structures or needs more than one host call
-	int16_t host_nr;  // else the aarch64 syscall that takes the same arguments (0 or -1: none; an unset entry is 0)
+	int16_t host_nr;  // else the host syscall that takes the same arguments (-1: none; 0 is read on x86_64 hosts)
 	int8_t buf, len;  // arguments (0 to 5) that give a buffer's address and length, which must lie below 4 GiB; -1: none
 };
 
@@ -127,6 +127,39 @@ static long sys_openat(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	return emu_guest_host_syscall(SYS_openat, (int32_t)a[0], a[1], emu_open_flags_x86_to_host(a[2]), a[3], 0, 0);
+}
+
+#ifndef SYS_openat2
+#define SYS_openat2 437
+#endif
+
+// struct open_how has the same layout on every ABI. Its open flags are the guest's; a larger structure than this one
+// is taken when the fields it adds are 0, as the kernel does.
+static long sys_openat2(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct {
+		uint64_t flags;
+		uint64_t mode;
+		uint64_t resolve;
+	} how;
+	const uint32_t size = a[3];
+	if (size < sizeof(how))
+		return -EINVAL;
+	if (size > 4096)
+		return -E2BIG;
+	long rc = copy_in(&how, a[2], sizeof(how));
+	if (rc != 0)
+		return rc;
+	for (uint32_t off = sizeof(how); off < size; off++) {
+		uint8_t byte;
+		if ((rc = copy_in(&byte, a[2] + off, 1)) != 0)
+			return rc;
+		if (byte != 0)
+			return -E2BIG;
+	}
+	how.flags = (uint64_t)emu_open_flags_x86_to_host((long)how.flags);
+	return emu_guest_host_syscall(SYS_openat2, (int32_t)a[0], a[1], (long)(uintptr_t)&how, sizeof(how), 0, 0);
 }
 
 // Memory comes from the guest allocator, which keeps every address below 4 GiB.
@@ -668,7 +701,7 @@ static long sys_llseek(struct emu_i386_state* st, const uint32_t a[6])
 	return copy_out(a[3], &position, sizeof(position));
 }
 
-static long stat_to_guest(long rc, const struct arm64_kernel_stat* host, uint32_t buf)
+static long stat_to_guest(long rc, const struct emu_host_kernel_stat* host, uint32_t buf)
 {
 	if (rc != 0)
 		return rc;
@@ -680,14 +713,14 @@ static long stat_to_guest(long rc, const struct arm64_kernel_stat* host, uint32_
 static long sys_stat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_newfstatat, AT_FDCWD, a[0], HPTR(&host), 0, 0, 0), &host, a[1]);
 }
 
 static long sys_lstat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_newfstatat, AT_FDCWD, a[0], HPTR(&host), AT_SYMLINK_NOFOLLOW, 0, 0),
 		&host, a[1]);
 }
@@ -695,14 +728,14 @@ static long sys_lstat64(struct emu_i386_state* st, const uint32_t a[6])
 static long sys_fstat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_fstat, (int32_t)a[0], HPTR(&host), 0, 0, 0, 0), &host, a[1]);
 }
 
 static long sys_fstatat64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct arm64_kernel_stat host;
+	struct emu_host_kernel_stat host;
 	return stat_to_guest(emu_host_syscall(SYS_newfstatat, (int32_t)a[0], a[1], HPTR(&host), (int32_t)a[3], 0, 0),
 		&host, a[2]);
 }
@@ -905,7 +938,8 @@ static long sys_utimes(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_host_syscall(SYS_utimensat, AT_FDCWD, a[0], a[1] ? HPTR(hts) : 0, 0, 0, 0);
 }
 
-_Static_assert(SYS_setxattr == 5 && SYS_fremovexattr == 16, "arm64 xattr syscall numbering");
+// the twelve xattr calls are numbered in the same order as the i386 ones, on aarch64 and x86_64 hosts
+_Static_assert(SYS_fremovexattr - SYS_setxattr == 11 && SYS_fgetxattr - SYS_setxattr == 5, "host xattr syscall numbering");
 
 static long sys_xattr(struct emu_i386_state* st, const uint32_t a[6])
 {
@@ -2037,6 +2071,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(334, "pwritev", sys_pwritev),
 	CUSTOM(340, "prlimit64", sys_prlimit64),
 	CUSTOM(353, "renameat2", sys_renameat),
+	CUSTOM(437, "openat2", sys_openat2),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
 	CUSTOM(45, "brk", sys_brk),
@@ -2091,6 +2126,12 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	UNSUPPORTED(383, "statx"),
 };
 
+// An entry made with DIRECT or DIRECT_BUF (an unset one has no name)
+static int has_host_call(const struct sys32_entry* entry)
+{
+	return entry->name != NULL && entry->fn == NULL && entry->host_nr >= 0;
+}
+
 const char* emu_syscall32_name(uint32_t nr)
 {
 	return nr < EMU_SYSCALL32_MAX ? g_table[nr].name : NULL;
@@ -2098,7 +2139,7 @@ const char* emu_syscall32_name(uint32_t nr)
 
 int emu_syscall32_is_translated(uint32_t nr)
 {
-	return nr < EMU_SYSCALL32_MAX && (g_table[nr].fn || g_table[nr].host_nr > 0);
+	return nr < EMU_SYSCALL32_MAX && (g_table[nr].fn || has_host_call(&g_table[nr]));
 }
 
 static void report_unsupported(uint32_t nr)
@@ -2123,9 +2164,9 @@ static long dispatch_syscall32(struct emu_i386_state* state)
 
 	if (entry && entry->fn) {
 		ret = entry->fn(state, a);
-	} else if (entry && entry->host_nr > 0 && entry->buf >= 0 && !guest_range_ok(a[entry->buf], a[entry->len])) {
+	} else if (entry && has_host_call(entry) && entry->buf >= 0 && !guest_range_ok(a[entry->buf], a[entry->len])) {
 		ret = -EFAULT;
-	} else if (entry && entry->host_nr > 0) {
+	} else if (entry && has_host_call(entry)) {
 		ret = emu_guest_host_syscall(entry->host_nr, a[0], a[1], a[2], a[3], a[4], a[5]);
 	} else {
 		report_unsupported(nr);

@@ -157,7 +157,8 @@ mkdir -p "$out/include"
 printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
 run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
-	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"
+	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c" \
+	"$root/src/startup/mldr/macho_swap.c"
 covered_ctest+=(mldr_i386_loader)
 
 # emu_engine.cpp is C++; the C sources are compiled by the C compiler first

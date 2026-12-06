@@ -42,6 +42,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu/emu_bridge.h"
 #include "emu/emu_space32.h"
 #endif
+#if DARLING_EMU_GUEST_PPC
+#include "emu/ppc/emu_ppc.h"
+#endif
 #if DARLING_EMU_COMPAT32
 #include "emu/emu_compat32.h"
 #include "emu/emu_lowheap32.h"
@@ -150,6 +153,7 @@ static void load64(int fd, bool expect_dylinker, struct load_results* lr);
 static void maybe_exec_external_emulator(uint32_t cputype, char** argv);
 static void load32(int fd, bool expect_dylinker, struct load_results* lr);
 #if defined(__x86_64__)
+static bool big_endian_guest_in_process(bool big_endian);
 static void require_i386_in_process(void);
 #endif
 static void load_fat(int fd, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
@@ -454,7 +458,9 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 		lseek(fd, 0, SEEK_SET);
 		load32(fd, expect_dylinker, lr);
 #else
-		require_i386_in_process();
+		// a big-endian image (PowerPC) is not i386
+		if (!big_endian_guest_in_process(magic == MH_CIGAM))
+			require_i386_in_process();
 		lseek(fd, 0, SEEK_SET);
 		load32(fd, expect_dylinker, lr);
 #endif
@@ -489,6 +495,9 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #endif
 #if DARLING_EMU_GUEST_I386 && !defined(__x86_64__)
 		CPU_TYPE_X86,
+#endif
+#if DARLING_EMU_GUEST_PPC
+		CPU_TYPE_POWERPC,
 #endif
 		0
 	};
@@ -567,7 +576,8 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #if !__x86_64__
 		load32(fd, expect_dylinker, lr);
 #else
-		require_i386_in_process();
+		if (!big_endian_guest_in_process(slice.cputype == CPU_TYPE_POWERPC))
+			require_i386_in_process();
 		load32(fd, expect_dylinker, lr);
 #endif
 	}
@@ -600,16 +610,32 @@ int native_prot(int prot)
 }
 
 #if defined(__x86_64__)
+// Whether this mldr runs a 32-bit big-endian image (`big_endian`) itself: a PowerPC image, through the emulator
+// backend (emu/ppc/emu_ppc.h), when the build has it.
+static bool big_endian_guest_in_process(bool big_endian)
+{
+#if DARLING_EMU_GUEST_PPC
+	return big_endian;
+#else
+	(void)big_endian;
+	return false;
+#endif
+}
+
 #if __x86_64__
 // The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h). darlingserver takes the task's
 // from the exec check-in, and lays out the Mach messages it delivers (out-of-line memory and port descriptors) and
 // the thread states it hands over to match; an i386 program this mldr runs makes those calls from its own i386
-// libsystem_kernel, so the task has to be an i386 one.
+// libsystem_kernel, so the task has to be an i386 one. A PowerPC program's task is a ppc one, for the same reason.
 int mldr_rpc_architecture(void)
 {
 #if DARLING_EMU_GUEST_I386
 	if (mldr_load_results.emulated_i386)
 		return dserver_rpc_architecture_i386;
+#endif
+#if DARLING_EMU_GUEST_PPC
+	if (mldr_load_results.emulated_ppc)
+		return dserver_rpc_architecture_ppc;
 #endif
 	return dserver_rpc_architecture_x86_64;
 }
@@ -940,11 +966,12 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 // address is fixed). Now and then the kernel puts one of them in that range. If
 // it is taken, execute ourselves again to get another placement.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
-#if DARLING_EMU_GUEST_I386
-	// An emulated i386 guest is not a 32-bit host process: the host's stack is far above 4 GiB, and emu_space32_setup()
-	// places the commpage (fixed, 0xffff0000) and the stack in the guest's own space, so there is nothing to probe or
-	// to retry by executing again (commpage_address() below is the host's own 32-bit one, not the guest's).
-	if (lr->emulated_i386)
+#if DARLING_EMU_GUEST32
+	// An emulated 32-bit guest is not a 32-bit host process: the host's stack is far above 4 GiB, and
+	// emu_space32_setup() places the commpage (fixed, 0xffff0000) and the stack in the guest's own space, so there is
+	// nothing to probe or to retry by executing again (commpage_address() below is the host's own 32-bit one, not the
+	// guest's).
+	if (mldr_emulated32(lr))
 		return;
 #endif
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
@@ -1006,8 +1033,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 
 	ensure_top_range_free(lr, is_64_bit, size);
 
-#if DARLING_EMU_GUEST_I386
-	if (lr->emulated_i386) {
+#if DARLING_EMU_GUEST32
+	if (mldr_emulated32(lr)) {
 		// guest memory: the commpage and the stack below it are placed by the guest's allocator
 		emu_space32_setup(lr, size);
 #if DARLING_EMU_COMPAT32
@@ -1038,7 +1065,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
 		exit(1);
 	}
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST32
 	}
 #endif
 
@@ -1253,6 +1280,10 @@ static void start_thread(struct load_results* lr) {
 #if DARLING_EMU_GUEST_I386
 	if (lr->emulated_i386)
 		emu_start_main_thread32(lr);
+#endif
+#if DARLING_EMU_GUEST_PPC
+	if (lr->emulated_ppc)
+		emu_ppc_start_main_thread(lr);
 #endif
 #ifdef __x86_64__
 	__asm__ volatile(

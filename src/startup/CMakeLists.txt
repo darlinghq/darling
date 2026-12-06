@@ -24,7 +24,8 @@ endif()
 # this host, besides the host's own. On aarch64 hosts the guests are x86_64 and i386, and the
 # backend is a library mldr loads at run time (FEX's libdarling-fexcore.so). On x86_64 hosts the
 # guest is i386, run natively in the processor's compatibility mode inside the 64-bit mldr
-# (mldr/emu/emu_compat32.h); a kernel that runs no 32-bit code runs no i386 programs.
+# (mldr/emu/emu_compat32.h); a kernel that runs no 32-bit code runs no i386 programs. Adding ppc to the list
+# (on x86_64 hosts, besides i386) runs 32-bit PowerPC programs with the PowerPC backend (mldr/emu/ppc/emu_ppc.h).
 # Other guest architectures (and these, when left out of the list) can be run by the external
 # emulator backend instead, which is configured at run time (mldr/emu/emu_external.h).
 if (NOT DEFINED DARLING_EMU_GUESTS)
@@ -37,6 +38,7 @@ if (NOT DEFINED DARLING_EMU_GUESTS)
 	endif()
 endif()
 set(DARLING_EMU_COMPAT32 OFF)
+set(DARLING_EMU_PPC OFF)
 set(DARLING_EMU_BACKEND_LIB "libdarling-fexcore.so" CACHE STRING
 	"File name of the emulator backend library mldr loads for guest architectures")
 set(DARLING_EMU_BACKEND_PAGE_SIZE 4096 CACHE STRING
@@ -45,8 +47,10 @@ set(DARLING_EMU_BACKEND_PAGE_SIZE 4096 CACHE STRING
 set(DARLING_EMU_DEFINITIONS "")
 if (DARLING_EMU_GUESTS)
 	if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86[-_]64|AMD64|amd64")
-		if (NOT DARLING_EMU_GUESTS STREQUAL "i386")
-			message(FATAL_ERROR "DARLING_EMU_GUESTS: x86_64 hosts run i386 guests only (x86_64 is their own architecture)")
+		set(x86_64_host_guests ${DARLING_EMU_GUESTS})
+		list(REMOVE_ITEM x86_64_host_guests ppc)
+		if (NOT x86_64_host_guests STREQUAL "i386")
+			message(FATAL_ERROR "DARLING_EMU_GUESTS: x86_64 hosts run i386 guests, and ppc ones besides them (x86_64 is their own architecture)")
 		endif()
 		set(DARLING_EMU_COMPAT32 ON)
 		list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_COMPAT32=1)
@@ -61,6 +65,9 @@ if (DARLING_EMU_GUESTS)
 			list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_GUEST_X86_64=1)
 		elseif (guest STREQUAL "i386")
 			list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_GUEST_I386=1)
+		elseif (guest STREQUAL "ppc")
+			list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_GUEST_PPC=1)
+			set(DARLING_EMU_PPC ON)
 		else()
 			message(FATAL_ERROR "DARLING_EMU_GUESTS: unknown guest architecture ${guest}")
 		endif()

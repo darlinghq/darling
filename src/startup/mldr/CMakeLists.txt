@@ -89,6 +89,7 @@ if (DARLING_EMU_GUESTS)
 		emu/emu_space32.c
 		emu/emu_main32.c
 		${MLDR_EMU_HOSTLIB_SOURCES}
+		macho_swap.c
 	)
 	# mldr's malloc family replaces the C library's for every host library (emu/emu_lowheap32.h)
 	target_link_options(mldr PRIVATE -Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
@@ -112,6 +113,17 @@ if (DARLING_EMU_GUESTS)
 			emu/emu_engine.cpp
 		)
 		set_source_files_properties(emu/emu_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")
+	endif()
+	if (DARLING_EMU_PPC)
+		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_commpage.c)
+		if (DARLING_EMU_COMPAT32)
+			target_sources(mldr PRIVATE
+				emu/emu_syscall.c
+				emu/emu_syscall32.c
+				emu/emu_abi32.c
+			)
+		endif()
 	endif()
 endif()
 
@@ -337,12 +349,16 @@ if (DARLING_EMU_GUESTS)
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
-		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c)
+		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c macho_swap.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
 	add_test(NAME mldr_i386_loader COMMAND mldr_i386_loader_test)
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
+	if (DARLING_EMU_PPC)
+		# the guest space of a PowerPC process has its own commpage
+		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c)
+	endif()
 endif()
 
 if (DARLING_EMU_COMPAT32)
@@ -378,6 +394,44 @@ endif()
 # the environment variables of the same names, and for the build tree from
 # <source>/build, which is where a plain `cmake -S . -B build` of FEX puts it.
 option(WITH_FEXCORE "Build the FEX emulator backend, libdarling-fexcore.so (aarch64 hosts only)" OFF)
+
+# The PowerPC backend, libdarling-ppc.so: Dolphin's PowerPC interpreter (src/external/dolphin-ppc, from
+# darlinghq/darling-dolphin-ppc) behind the interface of emu/ppc/emu_ppc_backend.h. mldr loads it when it runs a
+# PowerPC program (emu/ppc/emu_ppc.c), so that mldr itself does not depend on the C++ library.
+if (DARLING_EMU_PPC)
+	set(DOLPHIN_PPC_DIR ${CMAKE_SOURCE_DIR}/src/external/dolphin-ppc)
+	if (NOT EXISTS ${DOLPHIN_PPC_DIR}/CMakeLists.txt)
+		message(FATAL_ERROR "DARLING_EMU_GUESTS has ppc, which needs src/external/dolphin-ppc "
+			"(git submodule update --init src/external/dolphin-ppc)")
+	endif()
+	add_subdirectory(${DOLPHIN_PPC_DIR} ${CMAKE_BINARY_DIR}/src/external/dolphin-ppc EXCLUDE_FROM_ALL)
+	add_library(darling-ppc SHARED emu/ppc/backend/darling_ppc.cpp)
+	set_target_properties(darling-ppc PROPERTIES
+		CXX_STANDARD 23
+		CXX_STANDARD_REQUIRED ON
+		CXX_VISIBILITY_PRESET hidden
+		VISIBILITY_INLINES_HIDDEN ON
+	)
+	target_link_libraries(darling-ppc PRIVATE dolphin-ppc)
+	target_link_options(darling-ppc PRIVATE -Wl,--no-undefined)
+	install(TARGETS darling-ppc DESTINATION libexec/darling/lib)
+
+	add_executable(mldr_ppc_backend_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_backend.c)
+	target_include_directories(mldr_ppc_backend_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_backend_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the commpage of a PowerPC process: where it is, and its big-endian fields. The ppc tests are registered here, not
+	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
+	# runs every test of that block.
+	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
+		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
+	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+endif()
 
 if (WITH_FEXCORE)
 	if (NOT DARLING_EMU_GUESTS)
@@ -587,6 +641,10 @@ target_compile_options(mldr_layout_retry_test PRIVATE -ffunction-sections -fdata
 target_link_options(mldr_layout_retry_test PRIVATE -Wl,--gc-sections)
 add_test(NAME mldr_layout_retry COMMAND mldr_layout_retry_test)
 set_tests_properties(mldr_layout_retry PROPERTIES TIMEOUT 15)
+
+add_executable(mldr_macho_swap_test ${CMAKE_SOURCE_DIR}/tests/mldr/macho_swap.c macho_swap.c)
+target_include_directories(mldr_macho_swap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_macho_swap COMMAND mldr_macho_swap_test)
 
 add_executable(mldr_exec_policy_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_policy.c exec_policy.c)
 target_include_directories(mldr_exec_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
