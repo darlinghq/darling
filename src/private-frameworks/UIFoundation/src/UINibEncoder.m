@@ -74,6 +74,28 @@ static NSString *const UINibRootClassName = @"NSObject";
 
 #pragma mark - Byte output
 
+static void appendVarint(NSMutableData *data, NSUInteger value)
+{
+    if ((uint64_t) value > UINT32_MAX)
+        [NSException raise: NSInvalidArchiveOperationException format: @"a length or count does not fit the archive"];
+    // seven bits at a time, least significant first, the high bit marking the last byte
+    while (value >= 0x80) {
+        uint8_t byte = value & 0x7f;
+        [data appendBytes: &byte length: 1];
+        value >>= 7;
+    }
+    uint8_t last = (uint8_t) value | 0x80;
+    [data appendBytes: &last length: 1];
+}
+
+static void appendLittleEndian(NSMutableData *data, uint64_t value, unsigned size)
+{
+    uint8_t bytes[8];
+    for (unsigned i = 0; i < size; i++)
+        bytes[i] = (uint8_t) (value >> (8 * i));
+    [data appendBytes: bytes length: size];
+}
+
 // Non-negative integers take the narrowest width, negative ones are 64 bits, as in compiled nibs.
 static uint8_t integerType(int64_t value)
 {
@@ -314,6 +336,113 @@ static uint8_t integerType(int64_t value)
         if ([object->values[i].key isEqualToString: key])
             return YES;
     return NO;
+}
+
+#pragma mark - Output
+
+- (void) finishEncoding
+{
+    if (_s->finished)
+        return;
+    [self _requireWritable];
+    if (_s->current != 0)
+        [NSException raise: NSInvalidArchiveOperationException format: @"finishEncoding during encoding"];
+
+    NSMutableData *objectTable = [NSMutableData data], *keyTable = [NSMutableData data];
+    NSMutableData *valueTable = [NSMutableData data], *classTable = [NSMutableData data];
+    NSMutableDictionary *keyIndexes = [NSMutableDictionary dictionary];
+    NSMutableArray *keys = [NSMutableArray array];
+    NSUInteger valueTotal = 0;
+
+    for (uint32_t i = 0; i < _s->objectCount; i++) {
+        UINibEncoderObject *object = &_s->objects[i];
+        appendVarint(objectTable, object->classIndex);
+        appendVarint(objectTable, valueTotal);
+        appendVarint(objectTable, object->count);
+        valueTotal += object->count;
+        for (uint32_t j = 0; j < object->count; j++) {
+            UINibEncoderValue *value = &object->values[j];
+            NSNumber *keyIndex = [keyIndexes objectForKey: value->key];
+            if (keyIndex == nil) {
+                keyIndex = [NSNumber numberWithUnsignedInteger: [keys count]];
+                [keys addObject: value->key];
+                [keyIndexes setObject: keyIndex forKey: value->key];
+            }
+            appendVarint(valueTable, [keyIndex unsignedIntegerValue]);
+            [valueTable appendBytes: &value->type length: 1];
+            switch (value->type) {
+            case UINibValueInt8:
+                appendLittleEndian(valueTable, (uint64_t) value->u.integer, 1);
+                break;
+            case UINibValueInt16:
+                appendLittleEndian(valueTable, (uint64_t) value->u.integer, 2);
+                break;
+            case UINibValueInt32:
+                appendLittleEndian(valueTable, (uint64_t) value->u.integer, 4);
+                break;
+            case UINibValueInt64:
+                appendLittleEndian(valueTable, (uint64_t) value->u.integer, 8);
+                break;
+            case UINibValueFloat: {
+                float f = (float) value->u.real;
+                uint32_t bits;
+                memcpy(&bits, &f, sizeof(bits));
+                appendLittleEndian(valueTable, bits, 4);
+                break;
+            }
+            case UINibValueDouble: {
+                uint64_t bits;
+                memcpy(&bits, &value->u.real, sizeof(bits));
+                appendLittleEndian(valueTable, bits, 8);
+                break;
+            }
+            case UINibValueData:
+                appendVarint(valueTable, [value->data length]);
+                [valueTable appendData: value->data];
+                break;
+            case UINibValueObject:
+                appendLittleEndian(valueTable, value->u.object, 4);
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    for (NSString *key in keys) {
+        NSData *bytes = [key dataUsingEncoding: NSUTF8StringEncoding];
+        if (bytes == nil)
+            [NSException raise: NSInvalidArchiveOperationException format: @"a key cannot be written as UTF-8"];
+        appendVarint(keyTable, [bytes length]);
+        [keyTable appendData: bytes];
+    }
+    for (NSString *name in _s->classNames) {
+        NSData *bytes = [name dataUsingEncoding: NSUTF8StringEncoding];
+        if (bytes == nil)
+            [NSException raise: NSInvalidArchiveOperationException format: @"a class name cannot be written as UTF-8"];
+        appendVarint(classTable, [bytes length] + 1);       // the length counts the terminating NUL
+        appendVarint(classTable, 0);                        // no extra values
+        [classTable appendData: bytes];
+        uint8_t terminator = 0;
+        [classTable appendBytes: &terminator length: 1];
+    }
+
+    NSUInteger objectsOffset = UINibArchiveHeaderSize, keysOffset = objectsOffset + [objectTable length];
+    NSUInteger valuesOffset = keysOffset + [keyTable length], classesOffset = valuesOffset + [valueTable length];
+    if (classesOffset + [classTable length] > UINT32_MAX)
+        [NSException raise: NSInvalidArchiveOperationException format: @"the archive is too large"];
+
+    NSMutableData *archive = [NSMutableData dataWithBytes: UIArchiveHeaderIdentifier length: strlen(UIArchiveHeaderIdentifier)];
+    const uint32_t header[10] = { UINibArchiveFormatVersion, UINibArchiveCoderVersion, _s->objectCount, (uint32_t) objectsOffset,
+                                  (uint32_t) [keys count], (uint32_t) keysOffset, (uint32_t) valueTotal, (uint32_t) valuesOffset,
+                                  (uint32_t) [_s->classNames count], (uint32_t) classesOffset };
+    for (int i = 0; i < 10; i++)
+        appendLittleEndian(archive, header[i], 4);
+    [archive appendData: objectTable];
+    [archive appendData: keyTable];
+    [archive appendData: valueTable];
+    [archive appendData: classTable];
+    [_s->output appendData: archive];
+    _s->finished = YES;
 }
 
 #pragma mark - Unobserved selectors
