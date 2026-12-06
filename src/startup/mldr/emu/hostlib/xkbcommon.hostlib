@@ -2,6 +2,7 @@
 library xkbcommon
 soname libxkbcommon.so.0
 include <xkbcommon/xkbcommon.h>
+include <xkbcommon/xkbcommon-compose.h>
 # the keysyms of a key: an array in the keymap, as long as the result says
 fn xkb_keymap_key_get_syms_by_level 5:out
 fn xkb_state_key_get_syms 3:out

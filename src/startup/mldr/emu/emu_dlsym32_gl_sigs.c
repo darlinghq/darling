@@ -1,4 +1,9 @@
 #include "emu_dlsym32.h"
+#include "emu_guest_alloc32.h"
+#include "emu_x11_thunks.h"
+#include <errno.h>
+#include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -277,4 +282,179 @@ const char* emu_dlsym32_gl_lookup_sig(const char* name)
 	const struct emu_dlsym32_sig* hit = bsearch(
 		name, g_gl_sigs, sizeof(g_gl_sigs) / sizeof(g_gl_sigs[0]), sizeof(g_gl_sigs[0]), cmp_gl_sig);
 	return hit ? hit->sig : NULL;
+}
+
+// Thunks for GL entry points whose arguments hold arrays of pointers, or pointers to a pointer the library writes.
+// A signature cannot describe them: the guest's elements are 4 bytes and the host's 8. The arrays are widened into a
+// host copy before the call, and pointers the library returns are narrowed into the guest's slot after it.
+
+static int gl_args(const struct emu_i386_state* st, uint32_t* w, size_t n)
+{
+	const uint64_t at = (uint64_t)st->esp + 4u;
+	return at + 4u * n > EMU_GUEST32_TOP || emu_copy_from_guest(w, (const void*)(uintptr_t)at, 4u * n) ? -EFAULT : 0;
+}
+
+// A host copy of the guest's array of `n` 32-bit pointers at `addr` (NULL when addr is 0 or n is not positive, which
+// the host function then reports as the GL error the specification gives). `small` serves short arrays; a longer one
+// is malloc'd and the caller frees it when it is not `small`.
+static int gl_widen_ptrs(uint32_t addr, int32_t n, void** small, size_t cap, void*** out)
+{
+	*out = NULL;
+	if (addr == 0 || n <= 0)
+		return 0;
+	if ((uint64_t)addr + 4u * (uint64_t)n > EMU_GUEST32_TOP)
+		return -EFAULT;
+	void** host = (size_t)n <= cap ? small : malloc((size_t)n * sizeof(void*));
+	if (host == NULL)
+		return -ENOMEM;
+	for (int32_t i = 0; i < n; i++) {
+		uint32_t w;
+		if (emu_copy_from_guest(&w, (const void*)(uintptr_t)(addr + 4u * (uint32_t)i), 4u) != 0) {
+			if (host != small)
+				free(host);
+			return -EFAULT;
+		}
+		host[i] = (void*)(uintptr_t)w;
+	}
+	*out = host;
+	return 0;
+}
+
+static void gl_free_ptrs(void** host, void** small)
+{
+	if (host != small)
+		free(host);
+}
+
+// glShaderSource(shader, count, strings, lengths) and glShaderSourceARB.
+// glTransformFeedbackVaryings(program, count, varyings, bufferMode) and the EXT form.
+// glGetUniformIndices(program, count, names, indices).
+// All take the array as their third argument, with its length in the second, and two plain 32-bit words around it.
+static int thunk_gl_count_array(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[4];
+	if (gl_args(st, a, 4) != 0)
+		return -EFAULT;
+	void* small[16];
+	void** arr;
+	const int rc = gl_widen_ptrs(a[2], (int32_t)a[1], small, 16, &arr);
+	if (rc != 0)
+		return rc;
+	// The last argument is a pointer (lengths, indices) or an enum (bufferMode); both are 32-bit values the host takes
+	// zero-extended.
+	((void (*)(uint32_t, int32_t, void**, uintptr_t))host_fn)(a[0], (int32_t)a[1], arr, (uintptr_t)a[3]);
+	gl_free_ptrs(arr, small);
+	st->eax = 0;
+	return 0;
+}
+
+// glMultiDrawElements(mode, count, type, indices, drawcount), its EXT form, and glMultiDrawElementsBaseVertex(mode,
+// count, type, indices, drawcount, basevertex). The elements of `indices` are pointers to index data or offsets into
+// the bound element array buffer; both widen by zero extension.
+static int gl_multi_draw_elements(struct emu_i386_state* st, void* host_fn, bool base_vertex)
+{
+	uint32_t a[6];
+	if (gl_args(st, a, base_vertex ? 6 : 5) != 0)
+		return -EFAULT;
+	void* small[16];
+	void** arr;
+	const int rc = gl_widen_ptrs(a[3], (int32_t)a[4], small, 16, &arr);
+	if (rc != 0)
+		return rc;
+	const void* count = (const void*)(uintptr_t)a[1];
+	if (base_vertex)
+		((void (*)(uint32_t, const void*, uint32_t, void**, int32_t, const void*))host_fn)(
+			a[0], count, a[2], arr, (int32_t)a[4], (const void*)(uintptr_t)a[5]);
+	else
+		((void (*)(uint32_t, const void*, uint32_t, void**, int32_t))host_fn)(a[0], count, a[2], arr, (int32_t)a[4]);
+	gl_free_ptrs(arr, small);
+	st->eax = 0;
+	return 0;
+}
+
+static int thunk_gl_multi_draw_elements(struct emu_i386_state* st, void* host_fn)
+{
+	return gl_multi_draw_elements(st, host_fn, false);
+}
+
+static int thunk_gl_multi_draw_elements_base_vertex(struct emu_i386_state* st, void* host_fn)
+{
+	return gl_multi_draw_elements(st, host_fn, true);
+}
+
+// The pointer the library writes is one the guest gave it (an array pointer) or a buffer mapping. A value the guest
+// cannot address is reported as NULL.
+static int gl_store_ptr(uint32_t addr, const char* name, void* value)
+{
+	uint32_t w = (uint32_t)(uintptr_t)value;
+	if ((uintptr_t)value >= EMU_GUEST32_TOP) {
+		dprintf(2, "[mldr/emu32] %s: the pointer %p is above 4 GiB; the guest gets NULL\n", name, value);
+		w = 0;
+	}
+	return emu_copy_to_guest((void*)(uintptr_t)addr, &w, 4u) != 0 ? -EFAULT : 0;
+}
+
+// glGetPointerv(pname, params) and glGetPointervEXT.
+static int thunk_gl_get_pointerv(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[2];
+	if (gl_args(st, a, 2) != 0)
+		return -EFAULT;
+	void* value = NULL;
+	((void (*)(uint32_t, void**))host_fn)(a[0], a[1] ? &value : NULL);
+	st->eax = 0;
+	return a[1] ? gl_store_ptr(a[1], "glGetPointerv", value) : 0;
+}
+
+// glGetVertexAttribPointerv(index, pname, pointer) with its ARB and NV forms, and glGetBufferPointerv(target, pname,
+// params) with its ARB form.
+static int thunk_gl_get_pointer3(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[3];
+	if (gl_args(st, a, 3) != 0)
+		return -EFAULT;
+	void* value = NULL;
+	((void (*)(uint32_t, uint32_t, void**))host_fn)(a[0], a[1], a[2] ? &value : NULL);
+	st->eax = 0;
+	return a[2] ? gl_store_ptr(a[2], "glGet*Pointerv", value) : 0;
+}
+
+// Sorted by name.
+static const struct emu_dlsym32_thunk g_gl_thunks[] = {
+	{ "glGetBufferPointerv", thunk_gl_get_pointer3, true },
+	{ "glGetBufferPointervARB", thunk_gl_get_pointer3, true },
+	{ "glGetPointerv", thunk_gl_get_pointerv, true },
+	{ "glGetPointervEXT", thunk_gl_get_pointerv, true },
+	{ "glGetUniformIndices", thunk_gl_count_array, true },
+	{ "glGetVertexAttribPointerv", thunk_gl_get_pointer3, true },
+	{ "glGetVertexAttribPointervARB", thunk_gl_get_pointer3, true },
+	{ "glGetVertexAttribPointervNV", thunk_gl_get_pointer3, true },
+	{ "glMultiDrawElements", thunk_gl_multi_draw_elements, true },
+	{ "glMultiDrawElementsBaseVertex", thunk_gl_multi_draw_elements_base_vertex, true },
+	{ "glMultiDrawElementsEXT", thunk_gl_multi_draw_elements, true },
+	{ "glShaderSource", thunk_gl_count_array, true },
+	{ "glShaderSourceARB", thunk_gl_count_array, true },
+	{ "glTransformFeedbackVaryings", thunk_gl_count_array, true },
+	{ "glTransformFeedbackVaryingsEXT", thunk_gl_count_array, true },
+};
+
+static int cmp_gl_thunk(const void* key, const void* elem)
+{
+	return strcmp((const char*)key, ((const struct emu_dlsym32_thunk*)elem)->name);
+}
+
+const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name)
+{
+	// buffer mappings, for every guest (emu_dlsym32_gl_map.c)
+	const struct emu_dlsym32_thunk* map = emu_dlsym32_gl_map_thunk_find(name);
+	if (map)
+		return map;
+	// a big-endian guest's own (emu_dlsym32_gl_be.c), which convert what the pointer arguments point to
+	const struct emu_dlsym32_thunk* be = emu_dlsym32_gl_be_thunk_find(name);
+	if (be)
+		return be;
+	if (!name || !name[0])
+		return NULL;
+	return bsearch(name, g_gl_thunks, sizeof(g_gl_thunks) / sizeof(g_gl_thunks[0]), sizeof(g_gl_thunks[0]),
+		cmp_gl_thunk);
 }

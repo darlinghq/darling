@@ -22,6 +22,17 @@
 
 #import <GameController/GameController.h>
 
+// The handlerQueue properties are strong: retain the new queue (callers under ARC drop their own
+// reference right after setting it) and release the old one, if any. nil restores the main queue.
+static inline void _GCSetHandlerQueue(dispatch_queue_t *slot, dispatch_queue_t queue)
+{
+	dispatch_queue_t newQueue = queue ? queue : dispatch_get_main_queue();
+	dispatch_retain(newQueue);
+	if (*slot)
+		dispatch_release(*slot);
+	*slot = newQueue;
+}
+
 // Families of profiles. They differ in the names, symbols and defaults of their elements.
 typedef NS_ENUM(NSInteger, GCProfileStyle) {
 	GCProfileStyleGeneric,

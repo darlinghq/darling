@@ -706,6 +706,8 @@ struct _CGLContextObject {
     // This is the application's value; a paced context never gives it to EGL.
     int swap_interval;
     int surface_opacity;
+    // Whether set_surface was made to be shown opaque (see presentsOpaque).
+    int set_surface_opaque;
     int paced;
     struct cgl_swap_pacer pacer;
     CGLPixelFormatObj pixel_format;
@@ -989,6 +991,35 @@ static void takeFullScreen(CGLContextObj ctx, struct fullscreen_drawable *taken)
     ctx->fullscreen_surface = EGL_NO_SURFACE;
 }
 
+#ifndef EGL_PRESENT_OPAQUE_EXT
+#define EGL_PRESENT_OPAQUE_EXT 0x31DF
+#endif
+
+// Whether a list of extension names (separated by spaces) has the name.
+static int extensionListHas(const char *list, const char *name) {
+    size_t length = strlen(name);
+    for (const char *at = list; at != NULL && (at = strstr(at, name)) != NULL; at += length) {
+        if ((at == list || at[-1] == ' ') && (at[length] == ' ' || at[length] == '\0'))
+            return 1;
+    }
+    return 0;
+}
+
+// Whether a window surface of the config is made to be shown opaque: a context's surface is opaque unless its
+// kCGLCPSurfaceOpacity is 0, and the window system then ignores the alpha channel of what it draws, as it does on
+// macOS. A config without alpha is opaque anyway; one with alpha needs EGL_EXT_present_opaque, without which the
+// window system blends the pixels with what is below them.
+static int presentsOpaque(EGLDisplay display, EGLConfig config, int opacity) {
+    EGLint alpha = 0;
+    return opacity && p_eglGetConfigAttrib(display, config, EGL_ALPHA_SIZE, &alpha) && alpha > 0 &&
+        extensionListHas(p_eglQueryString(display, EGL_EXTENSIONS), "EGL_EXT_present_opaque");
+}
+
+static EGLSurface createWindowSurface(EGLDisplay display, EGLConfig config, EGLNativeWindowType native, int opaque) {
+    static const EGLint opaque_attributes[] = { EGL_PRESENT_OPAQUE_EXT, EGL_TRUE, EGL_NONE };
+    return p_eglCreateWindowSurface(display, config, native, opaque ? opaque_attributes : NULL);
+}
+
 CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, CGSSurfaceID sid)
 {
     if (!gl)
@@ -1006,7 +1037,8 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
     if (!window)
         return kCGLBadWindow;
 
-    EGLSurface surf = p_eglCreateWindowSurface(gl->egl_display, gl->egl_config, window, NULL);
+    int opaque = presentsOpaque(gl->egl_display, gl->egl_config, gl->surface_opacity);
+    EGLSurface surf = createWindowSurface(gl->egl_display, gl->egl_config, window, opaque);
     struct alternate_drawables replaced;
     struct fullscreen_drawable fullscreen;
     pthread_mutex_lock(&gl->lock);
@@ -1014,6 +1046,7 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
     takeFullScreen(gl, &fullscreen);
     atomic_store_explicit(&gl->egl_surface, surf, memory_order_release);
     gl->set_surface = surf;
+    gl->set_surface_opaque = opaque;
     gl->set_surface_connection = cid;
     gl->set_surface_window = wid;
     gl->set_surface_id = sid;
@@ -1033,6 +1066,10 @@ struct _CGLWindow {
     // The window-system handle the surface was made for, and the list of live
     // windows (guarded by g_windowsMutex) that a swap uses to find it.
     void *native_window;
+    // Made for a context (CGLGetWindowForContext): the surface follows the context's opacity, and whether it is
+    // shown opaque (see presentsOpaque).
+    int for_context;
+    int opaque;
     struct _CGLWindow *next;
 };
 
@@ -1058,7 +1095,8 @@ static void postWindowDidSwap(EGLSurface surface) {
             kCGLWindowDidSwapNotification, native, NULL, true);
 }
 
-static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window) {
+static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
+                                 int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
         return NULL;
     struct _CGLWindow *window = malloc(sizeof(*window));
@@ -1066,8 +1104,9 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
         return NULL;
     window->display = owner;
     window->config = owner_config;
-    window->surface = p_eglCreateWindowSurface(owner, owner_config,
-                                             (EGLNativeWindowType) native_window, NULL);
+    window->for_context = for_context;
+    window->opaque = opaque;
+    window->surface = createWindowSurface(owner, owner_config, (EGLNativeWindowType) native_window, opaque);
     if (window->surface == EGL_NO_SURFACE) {
         free(window);
         return NULL;
@@ -1085,13 +1124,14 @@ CGLWindowRef CGLGetWindow(void *native_window) {
     EGLDisplay owner = display;
     EGLConfig owner_config = config;
     pthread_mutex_unlock(&registration_lock);
-    return createWindow(owner, owner_config, native_window);
+    return createWindow(owner, owner_config, native_window, 0, 0);
 }
 
 CGLWindowRef CGLGetWindowForContext(CGLContextObj context, void *native_window) {
     if (!context)
         return NULL;
-    return createWindow(context->egl_display, context->egl_config, native_window);
+    return createWindow(context->egl_display, context->egl_config, native_window, 1,
+                        presentsOpaque(context->egl_display, context->egl_config, context->surface_opacity));
 }
 
 CGLWindowRef CGLGetWindowWithAlpha(void *native_window, unsigned long visual_id) {
@@ -1125,7 +1165,7 @@ CGLWindowRef CGLGetWindowWithAlpha(void *native_window, unsigned long visual_id)
                 (!p_eglGetConfigAttrib(owner, configs[i], EGL_NATIVE_VISUAL_ID, &visual) ||
                  (unsigned long) visual != visual_id))
                 continue;
-            window = createWindow(owner, configs[i], native_window);
+            window = createWindow(owner, configs[i], native_window, 0, 0);
         }
     }
     free(configs);
@@ -1980,8 +2020,8 @@ static CGLError setFullScreen(CGLContextObj ctx, int use_format_mask, GLuint mas
     void *drawable = NULL;
     if (_CGSCreateDisplayOverlayWindow(cid, CGDisplayBounds(display), &window, &drawable) != kCGErrorSuccess)
         return kCGLBadWindow;
-    EGLSurface surface = p_eglCreateWindowSurface(ctx->egl_display, ctx->egl_config,
-                                                  (EGLNativeWindowType) drawable, NULL);
+    EGLSurface surface = createWindowSurface(ctx->egl_display, ctx->egl_config, (EGLNativeWindowType) drawable,
+                                             presentsOpaque(ctx->egl_display, ctx->egl_config, ctx->surface_opacity));
     if (surface == EGL_NO_SURFACE) {
         CGSReleaseWindow(cid, window);
         return kCGLBadState;
@@ -5484,6 +5524,80 @@ CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz) {
     return kCGLNoError;
 }
 
+// After a change of the context's opacity, makes the window surface it draws to again if that is to be shown otherwise
+// (see presentsOpaque). EGL takes a surface's presentation only when the surface is made, and allows one surface for a
+// native window, so the old one goes first. Only the thread that holds the context can replace the surface it draws
+// to; elsewhere the surface keeps how it is shown until the context gets another one.
+static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
+    pthread_mutex_lock(&g_bindingMutex);
+    int held = threadHoldsBinding(context);
+    pthread_mutex_unlock(&g_bindingMutex);
+    EGLSurface old = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+    if (!held || old == EGL_NO_SURFACE)
+        return;
+
+    EGLDisplay display = context->egl_display;
+    struct _CGLWindow *window = NULL;
+    void *native = NULL;
+    EGLConfig config = context->egl_config;
+    int was_opaque = 0;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *w = g_windows; w != NULL; w = w->next) {
+        if (w->surface == old && w->for_context) {
+            window = w;
+            native = w->native_window;
+            config = w->config;
+            was_opaque = w->opaque;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    CGSConnectionID cid = 0;
+    CGSWindowID wid = 0;
+    CGSSurfaceID sid = 0;
+    if (window == NULL) {
+        pthread_mutex_lock(&context->lock);
+        if (context->set_surface == old) {
+            cid = context->set_surface_connection;
+            wid = context->set_surface_window;
+            sid = context->set_surface_id;
+            was_opaque = context->set_surface_opaque;
+        }
+        pthread_mutex_unlock(&context->lock);
+        if (wid == 0)
+            return;
+        native = sid ? _CGSNativeWindowForSurfaceID(cid, wid, sid) : _CGSNativeWindowForID(cid, wid);
+    }
+    int opaque = presentsOpaque(display, config, context->surface_opacity);
+    if (native == NULL || opaque == was_opaque)
+        return;
+
+    p_eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
+    p_eglDestroySurface(display, old);
+    EGLSurface surface = createWindowSurface(display, config, (EGLNativeWindowType) native, opaque);
+    if (window != NULL) {
+        pthread_mutex_lock(&g_windowsMutex);
+        window->surface = surface;
+        window->opaque = opaque;
+        pthread_mutex_unlock(&g_windowsMutex);
+    } else {
+        pthread_mutex_lock(&context->lock);
+        context->set_surface = surface;
+        context->set_surface_opaque = opaque;
+        pthread_mutex_unlock(&context->lock);
+    }
+    // Other contexts attached to the same window draw to the new surface as well.
+    pthread_mutex_lock(&g_activeContextsMutex);
+    for (struct _CGLContextObject *ctx = g_activeContexts; ctx != NULL; ctx = ctx->next_active) {
+        EGLSurface expected = old;
+        atomic_compare_exchange_strong_explicit(&ctx->egl_surface, &expected, surface, memory_order_acq_rel,
+                                                memory_order_acquire);
+    }
+    pthread_mutex_unlock(&g_activeContextsMutex);
+    if (surface != EGL_NO_SURFACE && p_eglMakeCurrent(display, surface, surface, context->egl_context))
+        p_eglSwapInterval(display, egl_swap_interval(context));
+}
+
 CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, const GLint *value) {
     if (!value)
         return kCGLBadAddress;
@@ -5511,6 +5625,7 @@ CGLError CGLSetParameter(CGLContextObj context, CGLContextParameter parameter, c
     if (parameter == kCGLCPSurfaceOpacity)
     {
         context->surface_opacity = (*value != 0) ? 1 : 0;
+        remakeWindowSurfaceForOpacity(context);
         return kCGLNoError;
     }
     // 280 and 284 size internal function caches of the original implementation
