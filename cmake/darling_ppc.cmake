@@ -64,7 +64,10 @@ execute_process(COMMAND "${DARLING_PPC_GCC}" -print-libgcc-file-name
 
 set(DARLING_PPC_COMPAT_HEADER "${CMAKE_SOURCE_DIR}/cmake/ppc/darling-gcc-compat.h")
 set(DARLING_PPC_MERGE_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/ppc/merge-slice.cmake")
-set(DARLING_PPC_STUB_HELPER "${CMAKE_SOURCE_DIR}/cmake/ppc/dyld-stub-binding-helper.S")
+# The start file of the libraries, Csu's dylib1.10.5.o: the lazy binding glue (dyld_stub_binding_helper), which
+# enters dyld through the image's __dyld section
+# (not for a library that has its own, which sets DARLING_PPC_NO_START_FILE in its directory: libdyld)
+set(DARLING_PPC_DYLIB_START "$<TARGET_PROPERTY:dylib1.10.5_ppc,PPC_FILE>")
 
 # The routines GCC calls to save and restore registers in function prologues and epilogues. Each
 # image carries its own copy of them (they are private to it), so they are built into every library
@@ -281,7 +284,13 @@ function(darling_ppc_library name)
 		set(PPCLIB_COMPATIBILITY_VERSION 1.0.0)
 	endif ()
 
-	set(all_sources ${PPCLIB_SOURCES} ${DARLING_PPC_STUB_HELPER} ${DARLING_PPC_PRIVATE_HELPERS})
+	set(all_sources ${PPCLIB_SOURCES} ${DARLING_PPC_PRIVATE_HELPERS})
+	set(start_file "${DARLING_PPC_DYLIB_START}")
+	set(start_target dylib1.10.5_ppc)
+	if (DARLING_PPC_NO_START_FILE)
+		set(start_file "")
+		set(start_target "")
+	endif ()
 	_darling_ppc_compile(objects ${name} "${all_sources}"
 		"${PPCLIB_DEFINITIONS}" "${PPCLIB_INCLUDE_DIRECTORIES}" "${PPCLIB_COMPILE_OPTIONS}")
 	# The objects of object libraries (darling_ppc_object_library()) defined before this call
@@ -334,12 +343,12 @@ function(darling_ppc_library name)
 	add_custom_command(OUTPUT "${firstpass_output}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc/firstpass"
 		COMMAND "${DARLING_PPC_LD}" ${link_common} -flat_namespace -undefined suppress
-			${PPCLIB_LINK_OPTIONS} -o "${firstpass_output}" ${objects} ${libgcc}
-		DEPENDS ${objects} "${DARLING_PPC_LD}"
+			${PPCLIB_LINK_OPTIONS} -o "${firstpass_output}" ${start_file} ${objects} ${libgcc}
+		DEPENDS ${objects} "${DARLING_PPC_LD}" ${start_file}
 		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME} (first pass)"
 		VERBATIM)
 	add_custom_target(${name}_ppc_firstpass DEPENDS "${firstpass_output}")
-	add_dependencies(${name}_ppc_firstpass ${APPLE_TARGET_TRIPLET_PRIMARY}-ld)
+	add_dependencies(${name}_ppc_firstpass ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${start_target})
 
 	set(undefined_option "")
 	if (PPCLIB_ALLOW_UNDEFINED)
@@ -347,12 +356,12 @@ function(darling_ppc_library name)
 	endif ()
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${DARLING_PPC_LD}" ${link_common} ${undefined_option} ${PPCLIB_LINK_OPTIONS}
-			-o "${output}" ${objects} ${libgcc} ${sibling_inputs} ${extra_inputs}
-		DEPENDS ${objects} "${DARLING_PPC_LD}" ${extra_file_deps}
+			-o "${output}" ${start_file} ${objects} ${libgcc} ${sibling_inputs} ${extra_inputs}
+		DEPENDS ${objects} "${DARLING_PPC_LD}" ${start_file} ${extra_file_deps}
 		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME}"
 		VERBATIM)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
-	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${extra_deps} ${sibling_deps})
+	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${start_target} ${extra_deps} ${sibling_deps})
 	foreach (objlib IN LISTS PPCLIB_OBJECT_LIBRARIES)
 		add_dependencies(${name}_ppc ${objlib}_ppc_objects)
 		add_dependencies(${name}_ppc_firstpass ${objlib}_ppc_objects)
