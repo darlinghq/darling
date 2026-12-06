@@ -1622,10 +1622,12 @@ void emu_hostlib32_fork_lock(void)
 	lock();
 	emu_hostlib32_dbus_fork_lock();
 	emu_hostlib32_wayland_fork_lock();
+	emu_hostlib32_pulse_fork_lock();
 }
 
 void emu_hostlib32_fork_unlock(bool is_child)
 {
+	emu_hostlib32_pulse_fork_unlock(is_child);
 	emu_hostlib32_wayland_fork_unlock(is_child);
 	emu_hostlib32_dbus_fork_unlock(is_child);
 	t_locked = false;

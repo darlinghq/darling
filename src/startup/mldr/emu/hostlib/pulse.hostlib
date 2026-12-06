@@ -1,0 +1,41 @@
+# libpulse, through libpulse.dylib (src/CoreAudio)
+library pulse
+soname libpulse.so.0
+include <pulse/pulseaudio.h>
+
+# callback types code looks up by name
+type pa_free_cb_t
+
+# the info structs a server answer gives its callback
+field struct pa_sink_info name string
+field struct pa_sink_info description string
+field struct pa_sink_info monitor_source_name string
+field struct pa_sink_info driver string
+field struct pa_sink_info ports count=n_ports
+field struct pa_sink_info formats count=n_formats
+field struct pa_source_info name string
+field struct pa_source_info description string
+field struct pa_source_info monitor_of_sink_name string
+field struct pa_source_info driver string
+field struct pa_source_info ports count=n_ports
+field struct pa_source_info formats count=n_formats
+field struct pa_sink_port_info name string
+field struct pa_sink_port_info description string
+field struct pa_sink_port_info availability_group string
+field struct pa_source_port_info name string
+field struct pa_source_port_info description string
+field struct pa_source_port_info availability_group string
+field struct pa_server_info user_name string
+field struct pa_server_info host_name string
+field struct pa_server_info server_version string
+field struct pa_server_info server_name string
+field struct pa_server_info default_sink_name string
+field struct pa_server_info default_source_name string
+
+# the context keeps the main loop API it is created with and calls its functions
+fn pa_context_new 1:keep
+fn pa_context_new_with_proplist 1:keep
+# audio data is not converted: the guest's buffers are host memory (pa_stream_begin_write, _peek and _write have
+# thunks for the library's own buffers)
+fn pa_stream_write 2:asis
+fn pa_stream_write_ext_free 2:asis
