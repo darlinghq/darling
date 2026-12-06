@@ -736,6 +736,10 @@ struct _CGLContextObject {
     uint64_t share_group;
     // GL_MAX_COLOR_ATTACHMENTS, found out on first use (0 until then).
     GLint max_color_attachments;
+    // The draw and read buffers of the default framebuffer (see
+    // initDefaultBuffers): 0 the context was never current, 1 it was first
+    // made current without a drawable, 2 settled.
+    int default_buffers;
     struct _CGLContextObject *prev_active;
     struct _CGLContextObject *next_active;
     // Which thread the EGL context is bound to (see the thread hand-off
@@ -1336,6 +1340,8 @@ CGLContextObj CGLGetCurrentContext(void) {
     return pthread_getspecific(key);
 }
 
+static void initDefaultBuffers(CGLContextObj context, EGLSurface surface);
+
 // The EGL part of making context current on this thread.
 static CGLError bindCurrentContext(CGLContextObj context) {
     // A context exists only if EGL was loaded, and without EGL nothing can be current.
@@ -1384,6 +1390,7 @@ static CGLError bindCurrentContext(CGLContextObj context) {
         if (surface != EGL_NO_SURFACE) {
             p_eglSwapInterval(context->egl_display, egl_swap_interval(context));
         }
+        initDefaultBuffers(context, surface);
     } else {
         CGLContextObj current = CGLGetCurrentContext();
         if (!current)
@@ -3702,6 +3709,55 @@ static void restoreGLErrors(const struct gl_errors *saved) {
         glGenTextures(-1, NULL);
     if (saved->operationError)
         glUniform1i(-2, 0);
+}
+
+// The context has just been made current on this thread, with surface as its
+// drawable (EGL_NO_SURFACE: none). Without a drawable the draw and read
+// buffers are GL_NONE, as the GL specification has them for a context
+// without a default framebuffer and as macOS reports them. Once the context
+// has a drawable they are the drawable's buffer on macOS (GL_BACK for a
+// double-buffered pixel format), also when the context was made current
+// before it had one; a host EGL may instead keep them at GL_NONE then, so
+// that nothing drawn reaches the drawable (Mesa on Wayland does). They are
+// set when such a context first gets a drawable, unless they are no longer
+// GL_NONE.
+static void initDefaultBuffers(CGLContextObj context, EGLSurface surface) {
+    if (context->default_buffers == 2)
+        return;
+    if (surface == EGL_NO_SURFACE) {
+        context->default_buffers = 1;
+        return;
+    }
+    int first_without_drawable = context->default_buffers == 1;
+    context->default_buffers = 2;
+    if (!first_without_drawable)
+        return;
+
+    EGLint render_buffer = EGL_BACK_BUFFER;
+    p_eglQuerySurface(context->egl_display, surface, EGL_RENDER_BUFFER, &render_buffer);
+    GLenum buffer = render_buffer == EGL_SINGLE_BUFFER ? GL_FRONT : GL_BACK;
+    struct gl_errors saved;
+    saveGLErrors(&saved);
+    // The buffers belong to the default framebuffer: it is bound while they are set.
+    GLint framebuffers[2] = { 0, 0 };
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffers[0]);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &framebuffers[1]);
+    if (framebuffers[0] != 0)
+        host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    if (framebuffers[1] != 0)
+        host_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    GLint draw = GL_NONE, read = GL_NONE;
+    glGetIntegerv(GL_DRAW_BUFFER, &draw);
+    glGetIntegerv(GL_READ_BUFFER, &read);
+    if (draw == GL_NONE)
+        glDrawBuffer(buffer);
+    if (read == GL_NONE)
+        glReadBuffer(buffer);
+    if (framebuffers[0] != 0)
+        host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) framebuffers[0]);
+    if (framebuffers[1] != 0)
+        host_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) framebuffers[1]);
+    restoreGLErrors(&saved);
 }
 
 // Makes an EGL image of width x height pixels of the plane's memory in DRM
