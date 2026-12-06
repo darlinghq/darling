@@ -4,12 +4,14 @@
 # Builds the tests of the C++ runtime of the ppc slice for 32-bit PowerPC (Mac OS X 10.5): ppc_cxx (cxx.cpp) is C++
 # code linked with the slice's libc++ (/usr/lib/libc++.1.dylib, which re-exports libc++abi), compiled with the GCC
 # cross toolchain against the tree's libc++ headers as the ppc C++ code of the tree is; ppc_icu (icu.c) calls ICU,
-# C++ code that runs on that libc++, through its C interface.
+# C++ code that runs on that libc++, through its C interface; ppc_cxx_105 (cxx105.cpp) is a C++ program built the
+# way of Mac OS X 10.4 and 10.5, against libstdc++ 4.2.1's headers, linked with /usr/lib/libstdc++.6.dylib and binding
+# the unwinder to /usr/lib/libgcc_s.1.dylib (checked here).
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
-# Run them in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>/ppc_cxx` and `darling shell
-# <output>/ppc_icu` print a line for each check and a PASS line at the end.
+# Run them in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>/ppc_cxx` (and ppc_icu, ppc_cxx_105)
+# prints a line for each check and a PASS line at the end.
 #
 # ppc_cxx is linked with -undefined dynamic_lookup, as the slice's libc++ is: the unwinder it calls (_Unwind_Resume)
 # is in libunwind, which hides it from a link for Mac OS X 10.5.
@@ -45,3 +47,13 @@ LIBGCC=$("$T-gcc" -print-libgcc-file-name)
 "$T-gcc" "${COMMON[@]}" -std=gnu11 "${INCLUDES[@]}" -c "$HERE/icu.c" -o "$W/icu.o"
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_icu" "$B/src/external/csu/ppc/crt1.10.5.o" \
 	"$W/icu.o" $HELPERS -licucore -lSystem "$LIBGCC"
+
+# Mac OS X 10.5's way: no dynamic lookup, the unwinder comes from libgcc_s.1
+"$T-g++" "${COMMON[@]}" -std=gnu++14 -nostdinc++ -I"$S/src/external/libstdcxx/include/c++/4.2.1" "${INCLUDES[@]}" \
+	-c "$HERE/cxx105.cpp" -o "$W/cxx105.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_cxx_105" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/cxx105.o" $HELPERS -lstdc++.6 -lgcc_s.1 -lSystem "$LIBGCC"
+if ! "$T-nm" -m "$OUT/ppc_cxx_105" | grep -q "_Unwind_Resume (from libgcc_s)"; then
+	echo "ppc_cxx_105 does not bind _Unwind_Resume to libgcc_s.1" >&2
+	exit 1
+fi
