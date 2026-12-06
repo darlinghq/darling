@@ -109,7 +109,7 @@ static int thunk_png_get_rows(struct emu_i386_state* st, void* host_fn)
 				pthread_mutex_unlock(&g_rows_lock);
 				return 0;
 			}
-			out[i] = (uint32_t)(uintptr_t)rows[i];
+			emu_hostlib32_store32(&out[i], (uint32_t)(uintptr_t)rows[i]);
 		}
 		st->eax = slot->guest;
 	}
@@ -192,7 +192,11 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 		if (kind[i] == TIFF_OUT_NONE || cells[i] == TIFF_CELL_UNSET || a[2 + i] == 0)
 			continue;
 		if (kind[i] == TIFF_OUT_SCALAR) {
-			memcpy((void*)(uintptr_t)a[2 + i], &cells[i], (size_t)size[i]);
+			// an integer or floating-point value of size[i] bytes, in the guest's byte order
+			uint8_t* out = (uint8_t*)(uintptr_t)a[2 + i];
+			const uint8_t* in = (const uint8_t*)&cells[i];
+			for (int b = 0; b < size[i]; b++)
+				out[b] = in[emu_hostlib32_guest_abi() == EMU_HL_ABI_I386 ? b : size[i] - 1 - b];
 		} else {
 			uint32_t v = (uint32_t)cells[i];
 			if (cells[i] >= EMU_GUEST32_TOP) {
@@ -200,7 +204,7 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 				if (emu_dlsym32_intern_string((const char*)(uintptr_t)cells[i], &v) != 0)
 					v = 0;
 			}
-			memcpy((void*)(uintptr_t)a[2 + i], &v, 4);
+			emu_hostlib32_store32((void*)(uintptr_t)a[2 + i], v);
 		}
 	}
 	return 0;
@@ -227,9 +231,9 @@ static void tiff_warning_bridge(const char* module, const char* fmt, va_list ap)
 	if (mlen)
 		memcpy(p + 11, module, mlen);
 	memcpy(p + 11 + mlen, msg, len);
-	memcpy(p, &msg_g, 4); // the i386 va_list: a pointer to the arguments
+	emu_hostlib32_store32(p, msg_g); // the va_list of i386 and ppc: a pointer to the arguments
 	const uint32_t args[3] = { module_g, fmt_g, block };
-	(void)emu_invoke_guest_callback32(handler, args, 3);
+	(void)emu_hostlib32_invoke_guest(handler, args, 3);
 	(void)emu_arena32_free(block, true);
 }
 
@@ -283,7 +287,7 @@ static uint32_t guest_field_offset(const struct emu_hl_library* lib, const char*
 			continue;
 		for (uint32_t f = 0; f < t->count; f++)
 			if (strcmp(lib->fields[t->first + f].name, field) == 0)
-				return lib->fields[t->first + f].offset_bits[EMU_HL_ABI_I386] / 8;
+				return lib->fields[t->first + f].offset_bits[emu_hostlib32_guest_abi()] / 8;
 	}
 	return UINT32_MAX;
 }
@@ -302,7 +306,7 @@ static int jpeg_create(struct emu_i386_state* st, void* host_fn, const char* nam
 	uint32_t size = 0;
 	for (size_t i = 0; i < lib->ntypes; i++)
 		if (lib->types[i].kind == EMU_HL_STRUCT && strcmp(lib->types[i].name, type) == 0)
-			size = lib->types[i].size[EMU_HL_ABI_I386];
+			size = lib->types[i].size[emu_hostlib32_guest_abi()];
 	if (a[0] == 0 || size == 0 || err_at == UINT32_MAX || data_at == UINT32_MAX)
 		return -EINVAL;
 	if (a[2] == size) { // a struct of another size: the library reports it
@@ -356,6 +360,9 @@ const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name)
 	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_dbus_thunks; t->name != NULL; t++)
 		if (strcmp(t->name, name) == 0)
 			return t;
+	// the thunks below are for little-endian guests only (emu_hostlib32_unsupported)
+	if (emu_hostlib32_guest_abi() != EMU_HL_ABI_I386)
+		return NULL;
 	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_wayland_thunks; t->name != NULL; t++)
 		if (strcmp(t->name, name) == 0)
 			return t;

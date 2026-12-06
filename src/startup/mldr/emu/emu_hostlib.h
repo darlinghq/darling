@@ -32,13 +32,14 @@ extern "C" {
 // types, and every type's size, alignment and field offsets in each guest and host ABI. hostlib/hostlib-gen.py
 // generates them from the library's headers and a .hostlib file of annotations (what the headers do not say: which
 // pointer arguments are read or written, array lengths, which host structs the guest reads); the output, in
-// hostlib/gen/, is checked in. The tables are the same for every backend: the i386 bridge (emu_hostlib32.c) converts
-// between the i386 and x86_64 columns, and a big-endian guest's trampolines can use the ppc32 one.
+// hostlib/gen/, is checked in. The tables are the same for every backend: the bridge (emu_hostlib32.c) converts
+// between the guest's column (i386, or the big-endian ppc32) and the x86_64 one.
 
 enum emu_hl_abi {
 	EMU_HL_ABI_I386,
 	EMU_HL_ABI_X86_64,
-	EMU_HL_ABI_PPC32,   // Darwin ppc32 ("power" alignment); 0 where the generator cannot tell (bitfields)
+	EMU_HL_ABI_PPC32,   // Darwin ppc32 ("power" alignment), big-endian: the offset of a bitfield counts from the
+	                    // most significant bit of the struct's first byte
 	EMU_HL_ABI_COUNT,
 };
 
@@ -61,6 +62,7 @@ enum emu_hl_kind {
 #define EMU_HL_F_SAME      0x02u // the same bytes in the i386 and x86_64 ABIs (or an "asis" type of the .hostlib
                                  // file: memory only one side looks into): a pointer to it needs no conversion
 #define EMU_HL_F_CHAR      0x04u // a char-sized integer: a pointer to it is a byte buffer or a string
+#define EMU_HL_F_SAME_PPC32 0x08u // the same bytes in the ppc32 and x86_64 ABIs (data made of bytes, or an "asis" type)
 #define EMU_HL_F_BITFIELDS 0x10u
 #define EMU_HL_F_CONST     0x20u // a POINTER to const
 
@@ -98,7 +100,8 @@ enum emu_hl_ann_kind {
 	EMU_HL_A_OUT,           // ... data the function writes (converted on the way back)
 	EMU_HL_A_INOUT,
 	EMU_HL_A_STRING,        // a char pointer result or out value: a NUL-terminated string (copied when not reachable)
-	EMU_HL_A_COUNT_ARG,     // the pointer argument points to an array whose length is argument `value`
+	EMU_HL_A_COUNT_ARG,     // the pointer argument points to an array whose length is argument `value` (the product
+	                        // of the arguments, when there are several of these for one argument)
 	EMU_HL_A_COUNT_CONST,   // ... whose length is `value`
 	EMU_HL_A_RELEASE,       // the function frees the object the argument points to (its shadow goes with it)
 	EMU_HL_A_KEEP,          // the function keeps the pointer (a callback or data it uses later): no temporary copy

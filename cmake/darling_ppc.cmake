@@ -84,6 +84,27 @@ add_test(NAME ppc_slice
 		"-DBUILD_DIR=${CMAKE_BINARY_DIR}" "-DMERGE_SCRIPT=${DARLING_PPC_MERGE_SCRIPT}"
 		-P "${CMAKE_SOURCE_DIR}/tests/ppc-slice.cmake")
 
+# The ppc32 layouts of the host-library descriptions (src/startup/mldr/emu/hostlib), which the bridge of mldr converts
+# the data of PowerPC programs with, checked against this compiler and the guest's headers (skipped for a library
+# whose development headers the host does not have)
+find_program(DARLING_PPC_PYTHON3 python3)
+if (DARLING_PPC_PYTHON3)
+	set(_darling_ppc_hostlib "${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/hostlib")
+	# the SDK of the source tree and its generated headers (DARLING_SDK_RELATIVE_PATH, which src/ sets after this)
+	set(_darling_ppc_sdk "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
+	foreach (_lib IN ITEMS FreeType fontconfig png jpeg gif tiff X11 XRandR Xi Xcursor Xext xkbfile EGL dbus)
+		add_test(NAME ppc_hostlib_layout_${_lib}
+			COMMAND "${DARLING_PPC_PYTHON3}" "${_darling_ppc_hostlib}/hostlib-ppc-check.py"
+				"${_darling_ppc_hostlib}/${_lib}.hostlib" "${_darling_ppc_hostlib}/gen/${_lib}.c" --
+				"${DARLING_PPC_GCC}" -mcpu=G3 -std=gnu11 -nostdinc -isystem "${DARLING_PPC_GCC_INCLUDE}"
+				-isystem "${CMAKE_SOURCE_DIR}/cmake/ppc/include" -include "${DARLING_PPC_COMPAT_HEADER}"
+				"-I${CMAKE_SOURCE_DIR}/${_darling_ppc_sdk}/usr/include"
+				"-I${CMAKE_BINARY_DIR}/${_darling_ppc_sdk}/usr/include"
+				"-I${CMAKE_SOURCE_DIR}/framework-include" -idirafter /usr/include)
+		set_tests_properties(ppc_hostlib_layout_${_lib} PROPERTIES SKIP_RETURN_CODE 77)
+	endforeach ()
+endif ()
+
 message(STATUS "ppc slice: GCC ${DARLING_PPC_GCC}, lipo ${DARLING_PPC_LIPO}, ld64 ${DARLING_PPC_LD}")
 
 # The DEPFILE paths the functions below pass are absolute, as the NEW behaviour of CMP0116 expects

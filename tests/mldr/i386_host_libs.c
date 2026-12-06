@@ -21,7 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // (src/native), through the in-process bridge (src/startup/mldr/emu/emu_hostlib32.c). It covers
 // structs whose layout differs (FT_FaceRec, FT_GlyphSlotRec, jpeg_compress_struct, GifFileType, FcFontSet), pointers
 // into them, callbacks (outline decomposition, png and gif I/O, the TIFF client procedures), a png row array whose
-// length only libpng knows, and TIFFGetField. Built against the host's headers, as Darling's own i386 code is:
+// length only libpng knows, and TIFFGetField. Built against the host's headers, as Darling's own i386 code is
+// (tests/ppc-hostlibs/build.sh builds it for ppc):
 //
 //   mkdir inc; for h in ft2build.h:freetype2/ft2build.h freetype:freetype2/freetype png.h pngconf.h pnglibconf.h \
 //       jpeglib.h jconfig.h jmorecfg.h gif_lib.h tiffio.h tiff.h tiffconf.h tiffvers.h fontconfig; do

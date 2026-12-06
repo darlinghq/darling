@@ -73,3 +73,10 @@ fn FT_Outline_Get_CBox 2:out
 fn FT_Get_Advance 4:out
 fn FT_Get_Advances 5:out 5:count=3
 fn FT_Library_Version 2:out 3:out 4:out
+
+# arrays of the given length (an argument): all of them are converted
+fn FT_Set_MM_Design_Coordinates 3:in 3:count=2
+fn FT_Set_MM_Blend_Coordinates 3:in 3:count=2
+fn FT_Get_MM_Blend_Coordinates 3:out 3:count=2
+fn FT_Set_MM_WeightVector 3:in 3:count=2
+fn FT_Face_Properties 3:in 3:count=2

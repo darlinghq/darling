@@ -143,7 +143,15 @@ bool emu_hl_read_field(const struct emu_hl_library* lib, uint16_t type, const ch
 		const bool is_signed = ft->kind == EMU_HL_SINT;
 		if (ft->kind != EMU_HL_SINT && ft->kind != EMU_HL_UINT && ft->kind != EMU_HL_POINTER)
 			return false;
-		switch (ft->size[abi]) {
+		// the ppc32 ABI is big-endian
+		uint8_t le[8];
+		const uint32_t size = ft->size[abi];
+		if (abi == EMU_HL_ABI_PPC32 && size <= 8) {
+			for (uint32_t b = 0; b < size; b++)
+				le[b] = p[size - 1 - b];
+			p = le;
+		}
+		switch (size) {
 		case 1: *out = is_signed ? (int64_t)*(const int8_t*)p : (int64_t)*p; return true;
 		case 2: { int16_t v; memcpy(&v, p, 2); *out = is_signed ? v : (int64_t)(uint16_t)v; return true; }
 		case 4: { int32_t v; memcpy(&v, p, 4); *out = is_signed ? v : (int64_t)(uint32_t)v; return true; }

@@ -32,7 +32,7 @@ fn XFilterEvent 1:in
 fn XLookupString 1:in 4:out
 fn Xutf8LookupString 2:in 5:out
 fn XmbLookupString 2:in 5:out
-fn XwcLookupString 2:in 5:out
+fn XwcLookupString 2:in 3:out 3:count=4 5:out
 
 # out arguments
 fn XFetchName 3:out
@@ -62,3 +62,42 @@ fn XSetWMNormalHints 3:in
 fn XSetWMSizeHints 3:in
 fn XSetWMProtocols 3:in 3:count=4
 fn XRestackWindows 2:in 2:count=3
+
+# arrays of the given length (an argument): their elements are the same bytes for i386 code, but not for ppc code,
+# whose byte order differs, so all of them are converted
+fn XGetAtomNames 2:in 2:count=3 4:out 4:count=3
+fn XSetWMColormapWindows 3:in 3:count=4
+fn XAddHosts 2:in 2:count=3
+fn XRemoveHosts 2:in 2:count=3
+fn XAllocColorCells 4:out 4:count=5 6:out 6:count=7
+fn XAllocColorPlanes 4:out 4:count=5
+fn XChangeKeyboardMapping 4:in 4:count=3*5
+fn XDrawArcs 4:in 4:count=5
+fn XFillArcs 4:in 4:count=5
+fn XDrawLines 4:in 4:count=5
+fn XDrawPoints 4:in 4:count=5
+fn XDrawRectangles 4:in 4:count=5
+fn XDrawSegments 4:in 4:count=5
+fn XFillPolygon 4:in 4:count=5
+fn XFillRectangles 4:in 4:count=5
+fn XDrawText 6:in 6:count=7
+fn XDrawText16 6:in 6:count=7
+fn XmbDrawText 6:in 6:count=7
+fn XwcDrawText 6:in 6:count=7
+fn Xutf8DrawText 6:in 6:count=7
+fn XFreeColors 3:in 3:count=4
+fn XQueryColors 3:inout 3:count=4
+fn XStoreColors 3:in 3:count=4
+fn XRebindKeysym 3:in 3:count=4
+fn XRotateWindowProperties 3:in 3:count=4
+fn XSetClipRectangles 5:in 5:count=6
+fn XwcTextEscapement 2:in 2:count=3
+fn XwcTextExtents 2:in 2:count=3 4:out 5:out
+fn XwcTextPerCharExtents 2:in 2:count=3 4:out 4:count=6 5:out 5:count=6 7:out 8:out 9:out
+fn XmbTextPerCharExtents 4:out 4:count=6 5:out 5:count=6 7:out 8:out 9:out
+fn Xutf8TextPerCharExtents 4:out 4:count=6 5:out 5:count=6 7:out 8:out 9:out
+fn XwcDrawString 7:in 7:count=8
+fn XwcDrawImageString 7:in 7:count=8
+fn XPolygonRegion 1:in 1:count=2
+fn XSetIconSizes 3:in 3:count=4
+fn XSetRGBColormaps 3:in 3:count=4

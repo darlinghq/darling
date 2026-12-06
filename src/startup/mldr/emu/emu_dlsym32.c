@@ -78,8 +78,14 @@ static bool ensure_stub_pool_locked(void)
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (base == MAP_FAILED)
 		return false;
-	for (uint32_t i = 0; i < DARLING_EMU_DLSYM_MAX_SLOTS; i++)
-		emu_write_stub32(base + (size_t)i * DLSYM32_STUB_SIZE, DARLING_EMU_DLSYM_SYSCALL_BASE + i);
+	// the stubs are code of the guest's architecture (emu_hostlib32_set_guest says which, before the guest runs)
+	const bool ppc = emu_hostlib32_guest_abi() == EMU_HL_ABI_PPC32;
+	for (uint32_t i = 0; i < DARLING_EMU_DLSYM_MAX_SLOTS; i++) {
+		if (ppc)
+			emu_write_stub_ppc(base + (size_t)i * DLSYM32_STUB_SIZE, DARLING_EMU_DLSYM_SYSCALL_BASE + i);
+		else
+			emu_write_stub32(base + (size_t)i * DLSYM32_STUB_SIZE, DARLING_EMU_DLSYM_SYSCALL_BASE + i);
+	}
 	if (mprotect(base, area_sz, PROT_READ | PROT_EXEC) != 0) {
 		(void)emu_guest32_host_munmap(base, area_sz);
 		return false;
@@ -118,6 +124,14 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 	if (dladdr1(sym_addr, &info, (void**)&elf_sym, RTLD_DL_SYMENT) != 0 && elf_sym != NULL) {
 		const unsigned char st_type = ELF64_ST_TYPE(elf_sym->st_info);
 		if (st_type == STT_OBJECT || st_type == STT_COMMON || st_type == STT_TLS) {
+			if (emu_hostlib32_guest_abi() == EMU_HL_ABI_PPC32) {
+				// the host's data is in its own byte order, not the guest's
+				const char* label = sym_name ? sym_name : "(unnamed)";
+				dprintf(2, "[mldr/emu32] ppc dlsym data symbol %s: host data cannot be shared: refusing\n", label);
+				if (err_out && err_cap)
+					snprintf(err_out, err_cap, "host data symbol %s cannot be used by ppc code", label);
+				return 0;
+			}
 			if ((uintptr_t)sym_addr < EMU_GUEST32_TOP)
 				return (uint32_t)(uintptr_t)sym_addr;
 			const char* label = sym_name ? sym_name : "(unnamed)";
@@ -141,6 +155,14 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 		}
 		return emu_dlsym32_wrap_typed(sym_addr, sym_name, hl_lib, hl_fn->type, &hl_lib->anns[hl_fn->ann_first],
 			hl_fn->ann_count);
+	}
+	if (sig && emu_hostlib32_guest_abi() == EMU_HL_ABI_PPC32 && strpbrk(sig + 2, "pD") != NULL) {
+		// what a pointer of a signature points to is not known, so it cannot be converted to the guest's byte order
+		const char* label = (sym_name && sym_name[0]) ? sym_name : "(unnamed)";
+		dprintf(2, "[mldr/emu32] ppc dlsym function %s has pointer arguments of unknown types: refusing\n", label);
+		if (err_out && err_cap)
+			snprintf(err_out, err_cap, "host function %s cannot be called from ppc code (pointer arguments)", label);
+		return 0;
 	}
 	if (!sig) {
 		const char* label = (sym_name && sym_name[0]) ? sym_name : "(unnamed)";
@@ -170,6 +192,21 @@ uint32_t emu_dlsym32_wrap_typed(void* fn, const char* name, const struct emu_hl_
 	const struct dlsym32_slot want = { .target = fn, .name = (char*)(name ? name : ""), .hl_lib = lib,
 		.hl_type = fn_type, .hl_anns = anns, .hl_nanns = nanns };
 	return wrap_slot(&want, NULL, 0);
+}
+
+bool emu_dlsym32_slot_info(uint32_t slot, struct emu_dlsym32_slot_info* out)
+{
+	bool found = false;
+	pthread_mutex_lock(&g_dlsym32_mutex);
+	if (slot < g_dlsym32_count) {
+		const struct dlsym32_slot* s = &g_dlsym32_slots[slot];
+		out->hl_lib = s->thunk ? NULL : s->hl_lib;
+		out->hl_type = s->hl_type;
+		out->sig = s->thunk ? NULL : s->sig;
+		found = true;
+	}
+	pthread_mutex_unlock(&g_dlsym32_mutex);
+	return found;
 }
 
 void* emu_dlsym32_stub_target(uint32_t addr)

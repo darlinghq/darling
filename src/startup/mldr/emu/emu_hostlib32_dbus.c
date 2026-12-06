@@ -26,8 +26,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - an iterator the library reads or advances is looked up by its address. One whose stamp names another address is a
 //   copy, made by assignment: it gets a copy of that iterator's host state, as that state is when the copy is first
 //   used. One without a stamp is a closed one (DBUS_MESSAGE_ITER_INIT_CLOSED is zeros), and gets zeros.
-// The values iterators read and write have the guest's sizes: dbus_message_iter_get_basic, _get_fixed_array,
-// _append_basic and _append_fixed_array convert them (a string value is a pointer).
+// The values iterators read and write have the guest's sizes and byte order: dbus_message_iter_get_basic,
+// _get_fixed_array, _append_basic and _append_fixed_array convert them (a string value is a pointer). The elements of a
+// fixed array that a big-endian guest reads are a converted copy, kept until the iterator reads another one.
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -50,7 +51,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define STAMP_MAGIC 0x49425344u // "DSBI"
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct slot { uint32_t guest; void* host; }* g_slots;
+static struct slot { uint32_t guest; void* host; void* elements; }* g_slots;
 static size_t g_nslots, g_used; // open addressing; g_nslots is a power of two
 
 static struct slot* find_slot(uint32_t guest)
@@ -236,6 +237,55 @@ static size_t basic_size(int type)
 	}
 }
 
+static bool guest_be(void)
+{
+	return emu_hostlib32_guest_abi() != EMU_HL_ABI_I386;
+}
+
+// A value of `size` bytes between the host's byte order and the guest's
+static void to_guest_order(unsigned char* v, size_t size)
+{
+	if (!guest_be())
+		return;
+	for (size_t i = 0; i < size / 2; i++) {
+		const unsigned char t = v[i];
+		v[i] = v[size - 1 - i];
+		v[size - 1 - i] = t;
+	}
+}
+
+static int put_word(uint32_t guest, uint32_t value)
+{
+	uint32_t w;
+	emu_hostlib32_store32(&w, value);
+	return emu_copy_to_guest((void*)(uintptr_t)guest, &w, 4);
+}
+
+static int get_word(uint32_t guest, uint32_t* value)
+{
+	uint32_t w;
+	if (emu_copy_from_guest(&w, (const void*)(uintptr_t)guest, 4) != 0)
+		return -1;
+	*value = emu_hostlib32_load32(&w);
+	return 0;
+}
+
+// A copy of n elements of `size` bytes in the other byte order; NULL when out of memory or above 4 GiB
+static void* swapped_elements(const void* elements, size_t size, int n)
+{
+	if (n <= 0)
+		n = 0;
+	unsigned char* copy = malloc((size_t)n * size + 1);
+	if (copy == NULL || (uintptr_t)copy + (size_t)n * size >= EMU_GUEST32_TOP) {
+		free(copy);
+		return NULL;
+	}
+	memcpy(copy, elements, (size_t)n * size);
+	for (int i = 0; i < n; i++)
+		to_guest_order(copy + (size_t)i * size, size);
+	return copy;
+}
+
 // Another function of libdbus, next to `fn`
 static void* sibling(const void* fn, const char* name)
 {
@@ -272,9 +322,9 @@ static int thunk_iter_get_basic(struct emu_i386_state* st, void* host_fn)
 			dprintf(2, "[mldr/emu32] a dbus string value is above 4 GiB\n");
 			return -EFAULT;
 		}
-		const uint32_t p = (uint32_t)(uintptr_t)v.str;
-		return emu_copy_to_guest((void*)(uintptr_t)a[1], &p, 4) ? -EFAULT : 0;
+		return put_word(a[1], (uint32_t)(uintptr_t)v.str) ? -EFAULT : 0;
 	}
+	to_guest_order(v.bytes, size);
 	return emu_copy_to_guest((void*)(uintptr_t)a[1], v.bytes, size) ? -EFAULT : 0;
 }
 
@@ -294,11 +344,13 @@ static int thunk_iter_append_basic(struct emu_i386_state* st, void* host_fn)
 	}
 	if (is_string_type(type)) {
 		uint32_t p;
-		if (emu_copy_from_guest(&p, (const void*)(uintptr_t)a[2], 4) != 0)
+		if (get_word(a[2], &p) != 0)
 			return -EFAULT;
 		v.str = (const char*)(uintptr_t)p;
 	} else if (emu_copy_from_guest(v.bytes, (const void*)(uintptr_t)a[2], size) != 0) {
 		return -EFAULT;
+	} else {
+		to_guest_order(v.bytes, size); // and back: the same swap
 	}
 	st->eax = (uint32_t)((int (*)(void*, int, const void*))host_fn)(it, type, &v);
 	return 0;
@@ -313,11 +365,19 @@ static int thunk_iter_append_fixed_array(struct emu_i386_state* st, void* host_f
 		return -EFAULT;
 	void* it = iter_in(a[0]);
 	uint32_t p = 0;
-	if (it == NULL || (a[2] != 0 && emu_copy_from_guest(&p, (const void*)(uintptr_t)a[2], 4) != 0))
+	if (it == NULL || (a[2] != 0 && get_word(a[2], &p) != 0))
 		return -EFAULT;
 	const void* elements = (const void*)(uintptr_t)p;
+	const size_t size = basic_size((int)a[1]);
+	void* copy = NULL;
+	if (guest_be() && size > 1 && p != 0 && (int)a[3] > 0) {
+		if ((copy = swapped_elements(elements, size, (int)a[3])) == NULL)
+			return -ENOMEM;
+		elements = copy;
+	}
 	st->eax = (uint32_t)((int (*)(void*, int, const void*, int))host_fn)(it, (int)a[1], a[2] ? &elements : NULL,
 		(int)a[3]);
+	free(copy);
 	return 0;
 }
 
@@ -333,15 +393,30 @@ static int thunk_iter_get_fixed_array(struct emu_i386_state* st, void* host_fn)
 		return -EFAULT;
 	const void* elements = NULL;
 	int n = 0;
+	// the iterator is one recursed into the array: its current value is the first element
+	int (*arg_type)(void*) = sibling(host_fn, "dbus_message_iter_get_arg_type");
+	const size_t size = guest_be() && arg_type != NULL ? basic_size(arg_type(it)) : 0;
 	((void (*)(void*, const void**, int*))host_fn)(it, &elements, &n);
+	if (size > 1 && elements != NULL) {
+		void* copy = swapped_elements(elements, size, n);
+		if (copy == NULL)
+			return -ENOMEM;
+		pthread_mutex_lock(&g_lock);
+		struct slot* s = g_nslots ? find_slot(a[0]) : NULL;
+		if (s != NULL && s->guest == a[0]) {
+			free(s->elements);
+			s->elements = copy;
+		}
+		pthread_mutex_unlock(&g_lock);
+		elements = copy;
+	}
 	if ((uintptr_t)elements >= EMU_GUEST32_TOP) {
 		dprintf(2, "[mldr/emu32] dbus array elements above 4 GiB\n");
 		return -EFAULT;
 	}
-	const uint32_t p = (uint32_t)(uintptr_t)elements;
 	st->eax = 0;
-	if ((a[1] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[1], &p, 4) != 0) ||
-	    (a[2] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[2], &n, 4) != 0))
+	if ((a[1] != 0 && put_word(a[1], (uint32_t)(uintptr_t)elements) != 0) ||
+	    (a[2] != 0 && put_word(a[2], (uint32_t)n) != 0))
 		return -EFAULT;
 	return 0;
 }

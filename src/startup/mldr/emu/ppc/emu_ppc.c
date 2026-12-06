@@ -24,7 +24,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_ppc.h"
 #include "emu_ppc_backend.h"
 #include "../emu_bridge.h"
+#include "../emu_dlsym32.h"
 #include "../emu_elfcalls32.h"
+#include "../emu_hostlib32.h"
 #include "../emu_guest_alloc32.h"
 #include "../emu_syscall32.h"
 #include "../../elfcalls/elfcalls.h"
@@ -212,33 +214,24 @@ static void make_return_stub(void)
 	g_return_stub = (uint32_t)(uintptr_t)stub;
 }
 
-// A frame of the minimum size at the 16-byte aligned `top`, with a null back chain; returns its address, the r1 of a
-// function called with it.
-static uint32_t push_frame(uint32_t top)
+// A frame of `size` bytes (a multiple of 16, at least MIN_FRAME_SIZE) at the 16-byte aligned `top`, with a null back
+// chain; returns its address, the r1 of a function called with it.
+static uint32_t push_frame_of(uint32_t top, uint32_t size)
 {
-	const uint32_t sp = (top & ~15U) - MIN_FRAME_SIZE;
-	memset((void*)(uintptr_t)sp, 0, MIN_FRAME_SIZE);
+	const uint32_t sp = (top & ~15U) - size;
+	memset((void*)(uintptr_t)sp, 0, size);
 	return sp;
 }
 
-static void elf_call_unsupported(struct emu_ppc_cpu* cpu, uint32_t index, const char* why)
+static uint32_t push_frame(uint32_t top)
 {
-	fprintf(stderr, "mldr: elf_calls entry %u of the PowerPC program is not supported yet (%s)\n", index, why);
-	cpu->gpr[3] = 0;
+	return push_frame_of(top, MIN_FRAME_SIZE);
 }
 
 // A stub of the ppc elf_calls table (emu_elfcalls32_ppc_table): the arguments are in r3 and up, as the C calling
 // convention puts them
 static enum emu_ppc_next ppc_elf_call(struct emu_ppc_cpu* cpu, uint32_t index)
 {
-	switch (index) {
-	case ELF_CALL_INDEX(dlsym):
-	case ELF_CALL_INDEX(dlsym_fatal):
-		// the i386 dispatcher returns i386 stubs of the host function
-		elf_call_unsupported(cpu, index, "calls into host libraries");
-		return EMU_PPC_CONTINUE;
-	}
-
 	struct ppc_thread* t = current_thread();
 	uint32_t* frame = (uint32_t*)(uintptr_t)t->elf_call_frame;
 	memset(frame, 0, (1 + ELF_CALL_MAX_ARGS) * sizeof(uint32_t));
@@ -294,10 +287,23 @@ static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
 	return next;
 }
 
+// A call of a host function through its dlsym stub (emu_ppc_hostlib.c)
+static enum emu_ppc_next ppc_host_call(struct emu_ppc_cpu* cpu, uint32_t slot)
+{
+	struct ppc_thread* t = current_thread();
+	// its i386 frame is below the caller's red zone, and the guest functions the host calls meanwhile run below that
+	const uint32_t frame = (cpu->gpr[1] - RED_ZONE_SIZE - EMU_PPC_HOST_CALL_FRAME) & ~15U;
+	t->guest_sp = frame;
+	emu_ppc_host_call(cpu, slot, frame);
+	return EMU_PPC_CONTINUE;
+}
+
 static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 {
 	if (lev == 1 && cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT)
 		return ppc_elf_call(cpu, cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE);
+	if (lev == 1 && cpu->gpr[0] - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS)
+		return ppc_host_call(cpu, cpu->gpr[0] - DARLING_EMU_DLSYM_SYSCALL_BASE);
 	if (lev != 1) {
 		fprintf(stderr, "mldr: the PowerPC program made a Darwin system call itself (sc at 0x%08x, r0 = %d), "
 			"which Darling does not support\n", cpu->pc - 4, (int32_t)cpu->gpr[0]);
@@ -386,9 +392,8 @@ static const struct emu_ppc_host_ops g_ops = {
 	.time_base = ppc_time_base,
 };
 
-// Calls the guest function at `fn` with the arguments in `args` (r3 and up) on the calling host thread, and returns
-// what it returns in r3. It runs below the guest code this thread is in, if any, or on the thread's callback stack.
-static uint32_t call_guest(uint32_t fn, const uint32_t* args, size_t nargs)
+void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uint64_t* fpr, size_t nfpr,
+	const uint32_t* stack, size_t nstack, struct emu_ppc_cpu* out)
 {
 	struct ppc_thread* t = current_thread();
 	pthread_once(&g_return_stub_once, make_return_stub);
@@ -397,15 +402,34 @@ static uint32_t call_guest(uint32_t fn, const uint32_t* args, size_t nargs)
 	memset(&cpu, 0, sizeof(cpu));
 	cpu.pc = fn;
 	cpu.lr = g_return_stub;
-	cpu.gpr[1] = push_frame(t->guest_sp != 0 ? t->guest_sp - RED_ZONE_SIZE : t->callback_stack_top);
-	for (size_t i = 0; i < nargs && i < GUEST_CALL_MAX_ARGS; i++)
-		cpu.gpr[3 + i] = args[i];
+	// the linkage area, then the parameter area: a word for each of r3 to r10, then the words passed in memory
+	uint32_t size = (FRAME_ARGS_OFFSET + 4 * (GUEST_CALL_MAX_ARGS + (uint32_t)nstack) + 15) & ~15U;
+	if (size < MIN_FRAME_SIZE)
+		size = MIN_FRAME_SIZE;
+	cpu.gpr[1] = push_frame_of(t->guest_sp != 0 ? t->guest_sp - RED_ZONE_SIZE : t->callback_stack_top, size);
+	for (size_t i = 0; i < nstack; i++) {
+		const uint32_t word = __builtin_bswap32(stack[i]);
+		memcpy((void*)(uintptr_t)(cpu.gpr[1] + FRAME_ARGS_OFFSET + 4 * (GUEST_CALL_MAX_ARGS + i)), &word, 4);
+	}
+	for (size_t i = 0; i < ngpr && i < GUEST_CALL_MAX_ARGS; i++)
+		cpu.gpr[3 + i] = gpr[i];
+	for (size_t i = 0; i < nfpr && i < 13; i++)
+		cpu.fpr[1 + i] = fpr[i];
 	cpu.tsd_base = t->tsd_base;
 
 	t->calls++;
 	g_run(&cpu, &g_ops);
 	t->calls--;
-	return cpu.gpr[3];
+	if (out != NULL)
+		*out = cpu;
+}
+
+// Calls the guest function at `fn` with the arguments in `args` (r3 and up), and returns what it returns in r3
+static uint32_t call_guest(uint32_t fn, const uint32_t* args, size_t nargs)
+{
+	struct emu_ppc_cpu out;
+	emu_ppc_call_guest(fn, args, nargs, NULL, 0, NULL, 0, &out);
+	return out.gpr[3];
 }
 
 // The callbacks a PowerPC program passes to darling_thread_create (struct darling_thread_create_callbacks, as
@@ -490,6 +514,8 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 	load_backend();
 
 	emu_elfcalls32_set_thread_callbacks_wrapper(wrap_thread_callbacks);
+	// the host-library bridge converts the guest's data as ppc32 data, and calls back through the interpreter
+	emu_hostlib32_set_guest(EMU_HL_ABI_PPC32, emu_ppc_invoke_guest);
 
 	// What the kernel gives a new Darwin PowerPC process: r1 points at the Mach-O header address (for the
 	// dynamic linker) followed by argc, argv, envp and the apple strings (stack.c).

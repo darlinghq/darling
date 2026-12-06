@@ -11,3 +11,9 @@ fn png_write_image 2:upto=1048576
 fn png_read_image 2:upto=1048576
 fn png_write_rows 2:count=3
 fn png_read_rows 2:count=4 3:count=4
+
+# arrays of the given length (an argument): all of them are converted
+fn png_set_text 3:in 3:count=4
+fn png_set_quantize 5:in 5:count=3
+fn png_set_unknown_chunks 3:in 3:count=4
+fn png_set_sPLT 3:in 3:count=4
