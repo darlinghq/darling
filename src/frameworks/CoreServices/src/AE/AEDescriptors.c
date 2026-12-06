@@ -12,6 +12,7 @@
 
 #include <AE/AE.h>
 #ifndef __LP64__
+#include <CarbonCore/Endian.h>
 #include <CarbonCore/Files.h>
 #endif
 #include <CoreFoundation/CoreFoundation.h>
@@ -948,6 +949,12 @@ OSErr AESizeOfAttribute(const AppleEvent* theAppleEvent, AEKeyword keyword, Desc
 // A flattened descriptor is a private, self-describing byte stream (host byte order), used to carry
 // descriptors between processes. It starts with a magic value, a format version and the total length,
 // followed by the descriptor tree.
+//
+// The writer's byte order shows in the magic value. A stream of the other byte order (an event between a
+// ppc and an x86 process) is read with its numbers swapped, and the data of each descriptor is flipped by
+// its type: the Apple Event Manager flips the data types it defines, and an application's own types with
+// the flippers it installed for the Apple Event Manager domain (CoreEndianInstallFlipper); data of a type
+// without a flipper is left as it is. See "Universal Binary Programming Guidelines", Apple events.
 #define AE_FLAT_MAGIC 0x41454C46 // 'AELF'
 #define AE_FLAT_VERSION 1
 #define AE_FLAT_MAX_DEPTH 64
@@ -1055,6 +1062,7 @@ typedef struct AEFlatReader {
 	const uint8_t* bytes;
 	size_t length;
 	size_t position;
+	Boolean swapped; // written in the other byte order
 } AEFlatReader;
 
 static Boolean flatGet(AEFlatReader* reader, void* out, size_t size)
@@ -1066,6 +1074,72 @@ static Boolean flatGet(AEFlatReader* reader, void* out, size_t size)
 	return true;
 }
 
+static Boolean flatGet32(AEFlatReader* reader, uint32_t* out)
+{
+	if (!flatGet(reader, out, sizeof(*out)))
+		return false;
+	if (reader->swapped)
+		*out = __builtin_bswap32(*out);
+	return true;
+}
+
+static Boolean flatGet64(AEFlatReader* reader, uint64_t* out)
+{
+	if (!flatGet(reader, out, sizeof(*out)))
+		return false;
+	if (reader->swapped)
+		*out = __builtin_bswap64(*out);
+	return true;
+}
+
+static void swapUnits(uint8_t* data, Size size, size_t unit)
+{
+	for (Size i = 0; i + (Size) unit <= size; i += unit) {
+		for (size_t j = 0; j < unit / 2; j++) {
+			uint8_t t = data[i + j];
+			data[i + j] = data[i + unit - 1 - j];
+			data[i + unit - 1 - j] = t;
+		}
+	}
+}
+
+// Flips data of another byte order into this one: the types the Apple Event Manager defines, else with the
+// flipper installed for the type, if any. (Types the headers here do not name are spelled out.)
+static void flipForeignData(DescType type, uint8_t* data, Size size)
+{
+	switch (type) {
+		case typeSInt16:
+		case typeUInt16:
+		case 'QDpt': // typeQDPoint
+		case 'qdrt': // typeQDRectangle
+		case typeUnicodeText:
+			swapUnits(data, size, 2);
+			return;
+		case typeSInt32:
+		case typeUInt32:
+		case typeIEEE32BitFloatingPoint:
+		case typeType:
+		case typeEnumerated:
+		case typeKeyword:
+		case 'prop': // typeProperty
+		case 'abso': // typeAbsoluteOrdinal
+		case 'sign': // typeApplSignature
+		case typeKernelProcessID:
+		case 'psn ': // typeProcessSerialNumber
+			swapUnits(data, size, 4);
+			return;
+		case typeSInt64:
+		case typeUInt64:
+		case typeIEEE64BitFloatingPoint:
+		case typeLongDateTime:
+			swapUnits(data, size, 8);
+			return;
+		default:
+			CoreEndianFlipData(kCoreEndianAppleEventManagerDomain, type, 0, data, (unsigned long) size, false);
+			return;
+	}
+}
+
 static OSErr unflattenNode(AEFlatReader* reader, AEDesc* result, int depth);
 
 static OSErr unflattenItems(AEFlatReader* reader, AEItem** items, long* count, long* capacity, uint32_t number, int depth)
@@ -1073,7 +1147,7 @@ static OSErr unflattenItems(AEFlatReader* reader, AEItem** items, long* count, l
 	for (uint32_t i = 0; i < number; i++) {
 		uint32_t key;
 		AEDesc child;
-		if (!flatGet(reader, &key, sizeof(key)))
+		if (!flatGet32(reader, &key))
 			return errAECorruptData;
 		OSErr err = unflattenNode(reader, &child, depth + 1);
 		if (err != noErr)
@@ -1090,23 +1164,32 @@ static OSErr unflattenNode(AEFlatReader* reader, AEDesc* result, int depth)
 {
 	uint32_t type, kind;
 	AEInitializeDesc(result);
-	if (depth > AE_FLAT_MAX_DEPTH || !flatGet(reader, &type, sizeof(type)) || !flatGet(reader, &kind, sizeof(kind)))
+	if (depth > AE_FLAT_MAX_DEPTH || !flatGet32(reader, &type) || !flatGet32(reader, &kind))
 		return errAECorruptData;
 
 	if (kind == kAEKindData) {
 		uint64_t size;
-		if (!flatGet(reader, &size, sizeof(size)) || size > reader->length - reader->position)
+		if (!flatGet64(reader, &size) || size > reader->length - reader->position)
 			return errAECorruptData;
 		const uint8_t* data = reader->bytes + reader->position;
 		reader->position += (size_t) size;
 		if (type == typeNull && size == 0)
 			return noErr;
-		return newStorage(type, kAEKindData, data, (Size) size, result);
+		if (!reader->swapped || size == 0)
+			return newStorage(type, kAEKindData, data, (Size) size, result);
+		uint8_t* flipped = malloc((size_t) size);
+		if (flipped == NULL)
+			return memFullErr;
+		memcpy(flipped, data, (size_t) size);
+		flipForeignData(type, flipped, (Size) size);
+		OSErr err = newStorage(type, kAEKindData, flipped, (Size) size, result);
+		free(flipped);
+		return err;
 	}
 
 	uint32_t itemCount, attributeCount;
 	if ((kind != kAEKindList && kind != kAEKindRecord && kind != kAEKindEvent) ||
-		!flatGet(reader, &itemCount, sizeof(itemCount)) || !flatGet(reader, &attributeCount, sizeof(attributeCount)))
+		!flatGet32(reader, &itemCount) || !flatGet32(reader, &attributeCount))
 		return errAECorruptData;
 	// Every element takes at least 12 bytes, which bounds the counts by the remaining input.
 	size_t remaining = reader->length - reader->position;
@@ -1132,13 +1215,18 @@ OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
 	AEInitializeDesc(result);
 	uint32_t header[3];
 	memcpy(header, buffer, sizeof(header));
+	Boolean swapped = header[0] == __builtin_bswap32(AE_FLAT_MAGIC);
+	if (swapped) {
+		for (int i = 0; i < 3; i++)
+			header[i] = __builtin_bswap32(header[i]);
+	}
 	if (header[0] != AE_FLAT_MAGIC)
 		return errAECorruptData;
 	if (header[1] != AE_FLAT_VERSION)
 		return errAENewerVersion;
 	if (header[2] < sizeof(header))
 		return errAECorruptData;
-	AEFlatReader reader = { buffer, header[2], sizeof(header) };
+	AEFlatReader reader = { buffer, header[2], sizeof(header), swapped };
 	return unflattenNode(&reader, result, 0);
 }
 

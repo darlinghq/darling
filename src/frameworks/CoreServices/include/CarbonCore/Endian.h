@@ -72,6 +72,12 @@ UInt64 EndianU64_LtoN(UInt64 value);
 UInt64 EndianU64_NtoB(UInt64 value);
 UInt64 EndianU64_NtoL(UInt64 value);
 
+// Data domains of the flippers
+enum {
+	kCoreEndianResourceManagerDomain = 'rsrc',
+	kCoreEndianAppleEventManagerDomain = 'aevt',
+};
+
 typedef OSStatus (*CEFlipper)(uint32_t dataDomain, uint32_t dataType, int16_t id, void* data, unsigned long length, Boolean isNative, void* opaque);
 
 OSStatus CoreEndianFlipData(uint32_t dataDomain, uint32_t dataType, int16_t id, void* data, unsigned long length, Boolean isNative);
