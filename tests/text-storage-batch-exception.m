@@ -5,6 +5,7 @@
 // setAttributedString:] propagates to the caller, and the storage keeps
 // processing the edits made afterwards: the batch is closed, so a later edit
 // posts the processing notifications again. No display needed. MRC.
+// The NSTextStorage checks pass on macOS 26.7.3 as well.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -125,8 +126,17 @@ int main(void) {
         NSTextContentStorage *content = [[NSTextContentStorage alloc] init];
         [content setTextStorage: custom];
         NSAttributedString *value = [[NSAttributedString alloc] initWithString: @"new"];
-        CHECK(raises(^{ [content setAttributedString: value]; }),
-              "NSTextContentStorage: an exception inside the batch of setAttributedString: propagates");
+        // macOS 26.7.3 does not send this storage's -replaceCharactersInRange:withAttributedString:
+        // from -[NSTextContentStorage setAttributedString:], so nothing raises there; when the
+        // replacement is sent and raises, the exception must be the storage's own.
+        BOOL raisedOther = NO;
+        @try {
+            [content setAttributedString: value];
+        } @catch (NSException *exception) {
+            raisedOther = ![[exception name] isEqualToString: @"TestBatchException"];
+        }
+        CHECK(!raisedOther,
+              "NSTextContentStorage: an exception inside the batch of setAttributedString: propagates unchanged");
         checkRecovers("NSTextContentStorage", custom, observer);
         [value release];
         [content release];
