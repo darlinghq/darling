@@ -54,6 +54,9 @@ const char* emu_dlsym32_gl_lookup_sig(const char* name);
 struct emu_dlsym32_thunk;
 // The thunk of a GL function that takes an array of pointers or a pointer to one (emu_dlsym32_gl_sigs.c); NULL if none.
 const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name);
+// The thunk of a GL function for a big-endian guest (ppc): one for each function of the signature table that has
+// pointer arguments, and the draws and glRenderMode (emu_dlsym32_gl_be.c); NULL for other guests
+const struct emu_dlsym32_thunk* emu_dlsym32_gl_be_thunk_find(const char* name);
 // The thunks of the functions that map buffer objects, for every 32-bit guest: a mapping above 4 GiB is given to the
 // guest as a copy in its address space (emu_dlsym32_gl_map.c)
 const struct emu_dlsym32_thunk* emu_dlsym32_gl_map_thunk_find(const char* name);
@@ -62,6 +65,10 @@ const struct emu_dlsym32_sig* emu_dlsym32_gl_sigs(size_t* count);
 bool emu_dlsym32_sig_valid(const char* sig);
 int emu_dlsym32_marshal_call(const void* fn, const char* sym_name, const char* sig, struct emu_i386_state* st,
 	emu_dlsym32_wrap_fn_t wrap_proc);
+// The same, with the pointer arguments whose entry of host_ptrs (one per argument of sig) is not NULL passed as that
+// host pointer instead: memory a thunk converted for the host
+int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const char* sig, struct emu_i386_state* st,
+	emu_dlsym32_wrap_fn_t wrap_proc, void* const* host_ptrs);
 
 // Wraps a resolved host symbol for an i386 guest: returns < 4 GiB data addresses directly (refusing >= 4 GiB
 // STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX stubs (emu_stub32.h).

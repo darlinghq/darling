@@ -38,6 +38,7 @@ static int cmp_sig(const void* key, const void* elem)
 
 __attribute__((weak)) const char* emu_dlsym32_gl_lookup_sig(const char* name) { (void)name; return NULL; }
 __attribute__((weak)) const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name) { (void)name; return NULL; }
+__attribute__((weak)) const struct emu_dlsym32_thunk* emu_dlsym32_gl_be_thunk_find(const char* name) { (void)name; return NULL; }
 __attribute__((weak)) const struct emu_dlsym32_thunk* emu_dlsym32_gl_map_thunk_find(const char* name) { (void)name; return NULL; }
 
 const struct emu_dlsym32_sig* emu_dlsym32_base_sigs(size_t* count)
