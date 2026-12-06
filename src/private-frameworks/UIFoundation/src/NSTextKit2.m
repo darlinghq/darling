@@ -415,10 +415,13 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
                                                    initWithString: @""]
                                                    autorelease];
     [_textStorage beginEditing];
-    [_textStorage
-            replaceCharactersInRange: NSMakeRange(0, [_textStorage length])
-                withAttributedString: value];
-    [_textStorage endEditing];
+    @try {
+        [_textStorage
+                replaceCharactersInRange: NSMakeRange(0, [_textStorage length])
+                    withAttributedString: value];
+    } @finally {
+        [_textStorage endEditing];
+    }
 }
 
 - (NSTextRange *) documentRange {

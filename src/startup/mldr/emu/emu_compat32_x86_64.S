@@ -37,6 +37,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define T_CALL_FP       72
 #define T_EXIT_FP       80
 #define T_SIGRETURN_FP  88
+#define T_STEP          96
 
 #define R_EAX    0
 #define R_EBX    4
@@ -185,8 +186,8 @@ emu_compat32_exit_entry:
 // Reached from the call gate below 4 GiB, in 64-bit mode, when the call trampoline (emu_compat32_gates32) made its far
 // call for a guest stub: %eax is the call number, and the guest's stack holds the far return address (eip, cs), the
 // trampoline's return address into the stub, the stub's return address and the arguments. The guest's esi, edi, ebx
-// and ebp survive the call (ebp because the C code preserves it); eax and edx carry the result, and ST(0) does for a
-// floating-point one.
+// and ebp survive the call (ebp because the C code preserves it, and nothing before the C call changes it); eax and
+// edx carry the result, and ST(0) does for a floating-point one.
 	.globl	emu_compat32_call_entry
 	.hidden	emu_compat32_call_entry
 	.type	emu_compat32_call_entry, @function
@@ -211,6 +212,7 @@ emu_compat32_call_entry:
 	movl	%r12d, %esi
 	movl	%r10d, %edx
 	movq	%rsp, %rcx
+	movl	%ebp, %r8d		// the guest's ebp, for the frame records of callbacks
 	call	emu_compat32_dispatch
 
 	movq	%rbx, %r11		// the block (%rbx survives the call)
@@ -352,6 +354,8 @@ emu_compat32_gates32_call:
 	jne	1f
 	cmpl	$0, %fs:T_HELD + 4
 	jne	1f
+	cmpl	$0, %fs:T_STEP
+	jne	.Lgates32_step_ret
 	ret
 1:
 	pushl	%eax
@@ -365,6 +369,8 @@ emu_compat32_gates32_call:
 	popl	%ecx
 	popl	%edx
 	popl	%eax
+	cmpl	$0, %fs:T_STEP
+	jne	.Lgates32_step_ret
 	ret
 
 // Entry into guest code (emu_compat32_enter): the stack holds esi, edx, ecx, ebx, eax and eip.
@@ -379,10 +385,21 @@ emu_compat32_gates32_enter:
 	popl	%ecx
 	popl	%ebx
 	popl	%eax
+	cmpl	$0, %fs:T_STEP
+	jne	.Lgates32_step_ret
 	ret
 1:
 	call	9f
 	jmp	2b
+
+// Single-stepping reached the 64-bit gates, which then went on without the trap flag (emu_compat32_signals.c): it is
+// set again for the return into guest code, whose first instruction there is the next step, as after a syscall.
+.Lgates32_step_ret:
+	movl	$0, %fs:T_STEP
+	pushfl
+	orl	$0x100, (%esp)
+	popfl
+	ret
 
 // The return address of a guest function emu_compat32_call called: eax and edx are its result.
 emu_compat32_gates32_return:
