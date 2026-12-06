@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Host tests of the PEF container parser, run with ctest. They are built with the build machine's
+# compiler and need no Darling build.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	cmake_minimum_required(VERSION 3.13)
+endif()
+project(pef-tests C)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	enable_testing()
+endif()
+
+set(PEF_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_library(pef_host STATIC ${PEF_DIR}/pef.c)
+target_include_directories(pef_host PUBLIC ${PEF_DIR}/include)
+target_compile_options(pef_host PRIVATE -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+
+add_executable(test_pef_container ${CMAKE_CURRENT_SOURCE_DIR}/pef_container.c)
+target_compile_options(test_pef_container PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_link_libraries(test_pef_container PRIVATE pef_host)
+add_test(NAME pef_container COMMAND test_pef_container)
