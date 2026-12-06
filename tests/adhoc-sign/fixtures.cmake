@@ -63,3 +63,9 @@ foreach (bad empty.plist cut-off.plist binary.plist make-fixtures.sh)
 endforeach()
 run(pass ${SIGN} --entitlements=${WORK}/entitlements.plist ${WORK}/ent/unsigned)
 run(pass ${CHECK} --expect-identifier=unsigned ${WORK}/ent/unsigned)
+
+# --entitlements-der embeds the given bytes as the DER entitlements blob, which the CodeDirectory seals in its seventh special slot
+file(WRITE ${WORK}/entitlements.der "DER")
+file(COPY ${FIXTURES}/unsigned DESTINATION ${WORK}/der)
+run(pass ${SIGN} --entitlements=${WORK}/entitlements.plist --entitlements-der=${WORK}/entitlements.der ${WORK}/der/unsigned)
+run(pass ${CHECK} --expect-identifier=unsigned ${WORK}/der/unsigned)

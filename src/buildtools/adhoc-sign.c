@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 /*
  * adhoc-sign: gives linked Mach-O images an ad-hoc code signature, in place.
  *
- * Usage: adhoc-sign [--identifier=<id>] [--entitlements=<plist>] <file>...
+ * Usage: adhoc-sign [--identifier=<id>] [--entitlements=<plist>] [--entitlements-der=<file>] <file>...
  *
  * Each executable, dylib, bundle or dynamic linker gets an embedded signature of the same shape
  * as `codesign -s -` produces: a SuperBlob with one SHA-256 CodeDirectory (version 0x20400, 4 KiB
@@ -29,10 +29,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  * replaced. Files that are not Mach-O images (scripts, archives, object files) are left alone.
  *
  * The signature format is the one described by the public <kern/cs_blobs.h>, <mach-o/loader.h>
- * and <mach-o/fat.h> headers. The digests are computed with OpenSSL's libcrypto.
+ * and <mach-o/fat.h> headers. The digests are computed with OpenSSL's libcrypto (CommonCrypto when
+ * the file is built for Darwin as part of another program: see adhoc-sign.h).
  *
  * With --entitlements the plist file is embedded as the entitlements blob, as `codesign -s -
  * --entitlements <plist>` does, so that a program built on the host can carry entitlements.
+ * --entitlements-der embeds the given DER encoding of the entitlements in its own blob.
  *
  * The identifier defaults to the file name. Exit status: 0 on success, 1 if a file could not be
  * signed, 2 on a usage error.
@@ -71,10 +73,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define CSMAGIC_EMBEDDED_SIGNATURE    0xfade0cc0u
 #define CSMAGIC_BLOBWRAPPER           0xfade0b01u
 #define CSMAGIC_EMBEDDED_ENTITLEMENTS 0xfade7171u
+#define CSMAGIC_EMBEDDED_DER_ENTITLEMENTS 0xfade7172u
 #define CSSLOT_CODEDIRECTORY          0u
 #define CSSLOT_INFOSLOT               1u
 #define CSSLOT_REQUIREMENTS           2u
+#define CSSLOT_RESOURCEDIR            3u
 #define CSSLOT_ENTITLEMENTS           5u
+#define CSSLOT_DER_ENTITLEMENTS       7u
 #define CSSLOT_SIGNATURESLOT          0x10000u
 #define CS_ADHOC                      0x2u
 #define CS_HASHTYPE_SHA256            2u
@@ -92,17 +97,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define SUPERBLOB_ENTRY_SIZE 8u
 #define REQUIREMENTS_SIZE 12u
 #define BLOBWRAPPER_SIZE 8u
-/* the number of special slots: Info.plist (unbound) and requirements; with entitlements, up to slot 5 */
+/* the special slots every signature has: Info.plist (unbound) and requirements; the others are there for the blobs given */
 #define SPECIAL_SLOTS_BASE 2u
-#define SPECIAL_SLOTS_ENTITLEMENTS 5u
 /* the signature's offset and size are kept 16-byte aligned, as `codesign` does */
 #define SIGNATURE_ALIGN 16u
 
 const char* adhoc_progname = "adhoc-sign";
-
-/* the content of the entitlements plist given with --entitlements, if any */
-static const uint8_t* entitlements_plist = NULL;
-static size_t entitlements_length = 0;
 
 static void put_be32(uint8_t* p, uint32_t v) {
 	p[0] = (uint8_t)(v >> 24);
@@ -231,7 +231,7 @@ static bool is_zerofill(uint32_t flags) {
 /*
  * Signs one thin image. @p in holds the image; the signed image is returned in @p out.
  */
-static int sign_image(const char* name, const uint8_t* in, size_t in_length, const char* identifier, struct adhoc_buffer* out) {
+static int sign_image(const char* name, const uint8_t* in, size_t in_length, const char* identifier, const struct adhoc_slots* slots, struct adhoc_buffer* out) {
 	struct mach_header header;
 	bool is_64;
 	size_t header_size;
@@ -373,13 +373,18 @@ static int sign_image(const char* name, const uint8_t* in, size_t in_length, con
 	uint64_t code_limit = align_up(code_end, SIGNATURE_ALIGN);
 	uint64_t code_slots = (code_limit + page_size - 1) / page_size;
 	size_t identifier_length = strlen(identifier) + 1;
-	bool have_entitlements = entitlements_plist != NULL;
-	uint32_t special_slots = have_entitlements ? SPECIAL_SLOTS_ENTITLEMENTS : SPECIAL_SLOTS_BASE;
-	uint32_t index_count = have_entitlements ? 4 : 3;
+	bool have_entitlements = slots->entitlements != NULL;
+	bool have_der = slots->der_entitlements != NULL;
+	uint32_t special_slots = have_der ? CSSLOT_DER_ENTITLEMENTS : have_entitlements ? CSSLOT_ENTITLEMENTS : SPECIAL_SLOTS_BASE;
+	if (slots->resources_hash && special_slots < CSSLOT_RESOURCEDIR) {
+		special_slots = CSSLOT_RESOURCEDIR;
+	}
+	uint32_t index_count = 3 + (have_entitlements ? 1 : 0) + (have_der ? 1 : 0);
 	uint32_t superblob_header_size = SUPERBLOB_FIXED_SIZE + index_count * SUPERBLOB_ENTRY_SIZE;
-	uint64_t entitlements_size = have_entitlements ? 8 + entitlements_length : 0;
+	uint64_t entitlements_size = have_entitlements ? 8 + slots->entitlements_length : 0;
+	uint64_t der_size = have_der ? 8 + slots->der_entitlements_length : 0;
 	uint64_t cd_length = CD_HEADER_SIZE + identifier_length + (special_slots + code_slots) * CS_SHA256_LEN;
-	uint64_t superblob_length = superblob_header_size + cd_length + REQUIREMENTS_SIZE + entitlements_size + BLOBWRAPPER_SIZE;
+	uint64_t superblob_length = superblob_header_size + cd_length + REQUIREMENTS_SIZE + entitlements_size + der_size + BLOBWRAPPER_SIZE;
 	uint64_t signature_size = align_up(superblob_length, SIGNATURE_ALIGN);
 
 	if (code_limit + signature_size > UINT32_MAX) {
@@ -443,7 +448,8 @@ static int sign_image(const char* name, const uint8_t* in, size_t in_length, con
 	uint32_t cd_offset = superblob_header_size;
 	uint32_t requirements_offset = cd_offset + (uint32_t)cd_length;
 	uint32_t entitlements_offset = requirements_offset + REQUIREMENTS_SIZE;
-	uint32_t wrapper_offset = entitlements_offset + (uint32_t)entitlements_size;
+	uint32_t der_offset = entitlements_offset + (uint32_t)entitlements_size;
+	uint32_t wrapper_offset = der_offset + (uint32_t)der_size;
 
 	put_be32(superblob + 0, CSMAGIC_EMBEDDED_SIGNATURE);
 	put_be32(superblob + 4, (uint32_t)superblob_length);
@@ -460,6 +466,11 @@ static int sign_image(const char* name, const uint8_t* in, size_t in_length, con
 		put_be32(index + 4, entitlements_offset);
 		index += SUPERBLOB_ENTRY_SIZE;
 	}
+	if (have_der) {
+		put_be32(index, CSSLOT_DER_ENTITLEMENTS);
+		put_be32(index + 4, der_offset);
+		index += SUPERBLOB_ENTRY_SIZE;
+	}
 	put_be32(index, CSSLOT_SIGNATURESLOT);
 	put_be32(index + 4, wrapper_offset);
 
@@ -473,7 +484,14 @@ static int sign_image(const char* name, const uint8_t* in, size_t in_length, con
 	if (have_entitlements) {
 		put_be32(entitlements_blob + 0, CSMAGIC_EMBEDDED_ENTITLEMENTS);
 		put_be32(entitlements_blob + 4, (uint32_t)entitlements_size);
-		memcpy(entitlements_blob + 8, entitlements_plist, entitlements_length);
+		memcpy(entitlements_blob + 8, slots->entitlements, slots->entitlements_length);
+	}
+
+	uint8_t* der_blob = superblob + der_offset;
+	if (have_der) {
+		put_be32(der_blob + 0, CSMAGIC_EMBEDDED_DER_ENTITLEMENTS);
+		put_be32(der_blob + 4, (uint32_t)der_size);
+		memcpy(der_blob + 8, slots->der_entitlements, slots->der_entitlements_length);
 	}
 
 	uint8_t* wrapper = superblob + wrapper_offset;
@@ -501,12 +519,22 @@ static int sign_image(const char* name, const uint8_t* in, size_t in_length, con
 	put_be64(cd + 80, header.filetype == MH_EXECUTE ? CS_EXECSEG_MAIN_BINARY : 0);
 	memcpy(cd + CD_HEADER_SIZE, identifier, identifier_length);
 
-	/* special slot n is n hashes before the code slots; the Info.plist slot stays zero */
+	/* special slot n is n hashes before the code slots; a slot that has no blob stays zero */
+	if (slots->info_plist_hash) {
+		memcpy(cd + hash_offset - CSSLOT_INFOSLOT * CS_SHA256_LEN, slots->info_plist_hash, CS_SHA256_LEN);
+	}
+	if (slots->resources_hash) {
+		memcpy(cd + hash_offset - CSSLOT_RESOURCEDIR * CS_SHA256_LEN, slots->resources_hash, CS_SHA256_LEN);
+	}
 	if (!adhoc_sha256(requirements, REQUIREMENTS_SIZE, cd + hash_offset - CSSLOT_REQUIREMENTS * CS_SHA256_LEN)) {
 		goto digest_failed;
 	}
 	if (have_entitlements &&
 	    !adhoc_sha256(entitlements_blob, (size_t)entitlements_size, cd + hash_offset - CSSLOT_ENTITLEMENTS * CS_SHA256_LEN)) {
+		goto digest_failed;
+	}
+	if (have_der &&
+	    !adhoc_sha256(der_blob, (size_t)der_size, cd + hash_offset - CSSLOT_DER_ENTITLEMENTS * CS_SHA256_LEN)) {
 		goto digest_failed;
 	}
 	for (uint64_t i = 0; i < code_slots; ++i) {
@@ -536,7 +564,7 @@ fail:
  * Signs every slice of a universal file and lays the file out again, keeping each slice's
  * alignment. Returns 1, without output, if no slice is an image.
  */
-static int sign_fat(const char* name, const uint8_t* in, size_t in_length, const char* identifier, struct adhoc_buffer* out) {
+static int sign_fat(const char* name, const uint8_t* in, size_t in_length, const char* identifier, const struct adhoc_slots* slots, struct adhoc_buffer* out) {
 	bool is_64 = get_be32(in) == FAT_MAGIC_64;
 	uint32_t count = get_be32(in + 4);
 	size_t entry_size = is_64 ? 32 : 20;
@@ -586,7 +614,7 @@ static int sign_fat(const char* name, const uint8_t* in, size_t in_length, const
 		}
 
 		if (classify(slice, (size_t)size) == KIND_THIN) {
-			if (sign_image(name, slice, (size_t)size, identifier, &slices[i]) != 0) {
+			if (sign_image(name, slice, (size_t)size, identifier, slots, &slices[i]) != 0) {
 				goto out;
 			}
 		} else {
@@ -735,12 +763,17 @@ fail:
 	return -1;
 }
 
-int adhoc_sign_buffer(const char* name, const uint8_t* in, size_t length, const char* identifier, struct adhoc_buffer* out) {
+int adhoc_sign_buffer(const char* name, const uint8_t* in, size_t length, const char* identifier, const struct adhoc_slots* slots, struct adhoc_buffer* out) {
+	static const struct adhoc_slots no_slots;
+
+	if (!slots) {
+		slots = &no_slots;
+	}
 	switch (classify(in, length)) {
 		case KIND_THIN:
-			return sign_image(name, in, length, identifier, out);
+			return sign_image(name, in, length, identifier, slots, out);
 		case KIND_FAT:
-			return sign_fat(name, in, length, identifier, out);
+			return sign_fat(name, in, length, identifier, slots, out);
 		case KIND_OTHER:
 			break;
 	}
@@ -748,6 +781,9 @@ int adhoc_sign_buffer(const char* name, const uint8_t* in, size_t length, const 
 }
 
 #ifndef ADHOC_SIGN_LIBRARY
+/* the --entitlements and --entitlements-der files, if any */
+static struct adhoc_slots command_line_slots;
+
 static int sign_file(const char* path, const char* identifier) {
 	struct adhoc_buffer in = { 0 }, out = { 0 };
 	struct stat st;
@@ -762,7 +798,7 @@ static int sign_file(const char* path, const char* identifier) {
 		identifier = slash ? slash + 1 : path;
 	}
 
-	result = adhoc_sign_buffer(path, in.data, in.length, identifier, &out);
+	result = adhoc_sign_buffer(path, in.data, in.length, identifier, &command_line_slots, &out);
 	if (result == 0) {
 		result = adhoc_write_file(path, &out, &st);
 	} else if (result > 0) {
@@ -844,14 +880,23 @@ int main(int argc, char** argv) {
 				free(plist.data);
 				return 1;
 			}
-			free((void*)entitlements_plist);
-			entitlements_plist = plist.data;
-			entitlements_length = plist.length;
+			free((void*)command_line_slots.entitlements);
+			command_line_slots.entitlements = plist.data;
+			command_line_slots.entitlements_length = plist.length;
+		} else if (strncmp(argv[first], "--entitlements-der=", 19) == 0) {
+			struct adhoc_buffer der = { 0 };
+			struct stat der_stat;
+			if (adhoc_read_file(argv[first] + 19, &der, &der_stat) != 0) {
+				return 1;
+			}
+			free((void*)command_line_slots.der_entitlements);
+			command_line_slots.der_entitlements = der.data;
+			command_line_slots.der_entitlements_length = der.length;
 		} else if (strcmp(argv[first], "--") == 0) {
 			++first;
 			break;
 		} else if (argv[first][0] == '-') {
-			fprintf(stderr, "usage: %s [--identifier=<id>] [--entitlements=<plist>] <file>...\n", adhoc_progname);
+			fprintf(stderr, "usage: %s [--identifier=<id>] [--entitlements=<plist>] [--entitlements-der=<file>] <file>...\n", adhoc_progname);
 			return 2;
 		} else {
 			break;
@@ -859,7 +904,7 @@ int main(int argc, char** argv) {
 	}
 
 	if (first >= argc) {
-		fprintf(stderr, "usage: %s [--identifier=<id>] [--entitlements=<plist>] <file>...\n", adhoc_progname);
+		fprintf(stderr, "usage: %s [--identifier=<id>] [--entitlements=<plist>] [--entitlements-der=<file>] <file>...\n", adhoc_progname);
 		return 2;
 	}
 
