@@ -45,4 +45,14 @@ enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pe
 enum pef_status pef_instantiate(const struct pef_container *c, uint8_t *const *hosts,
 	struct pef_reloc_section *sections);
 
+/* Fills imports[0 .. l->symbol_count - 1], indexed by import index, with the guest address of every
+   imported symbol (capacity entries available, PEF_ERR_PREPARE_BUFFER if fewer than symbol_count;
+   imports may be NULL when there are none). Rules of chapters 1 and 3: a library that is not found
+   fails with PEF_ERR_IMPORT_LIBRARY unless it is weak, in which case all its symbols are 0; a symbol
+   that is not found in a library that was found, or that no library claims, fails with
+   PEF_ERR_IMPORT_SYMBOL unless the symbol is weak, in which case it is 0. Where library ranges
+   overlap the later library wins (GUESS G36, G37). */
+enum pef_status pef_resolve_imports(const struct pef_loader *l, const struct pef_resolver *r,
+	uint32_t *imports, uint32_t capacity);
+
 #endif

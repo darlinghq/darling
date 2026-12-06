@@ -42,6 +42,8 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_RELOC_HEADER_DUPLICATE: return "two relocation headers name the same section";
 	case PEF_ERR_PREPARE_BUFFER: return "missing or too small buffer";
 	case PEF_ERR_PREPARE_ADDRESS: return "section or entry point outside the 32-bit guest address space";
+	case PEF_ERR_IMPORT_LIBRARY: return "imported library not found";
+	case PEF_ERR_IMPORT_SYMBOL: return "imported symbol not found";
 	case PEF_ERR_RELOC_BAD_SECTION: return "relocation names a section that is not instantiated";
 	case PEF_ERR_RELOC_BAD_IMPORT: return "relocation names an import that does not exist";
 	case PEF_ERR_RELOC_TRUNCATED: return "relocation instruction cut off by the end of the stream";

@@ -300,6 +300,154 @@ static void test_entry_points(void)
 	CHECK_STATUS("term past 2^32", pef_entry_points(&l, s, &e), PEF_ERR_PREPARE_ADDRESS);
 }
 
+/* A resolver over a table of (library, symbol, address); libraries listed in missing[] are not found. */
+struct fake {
+	const char *missing_lib;  /* a library that is not available, or NULL */
+	const char *missing_sym;  /* a symbol that is not available in any library, or NULL */
+	int symbol_calls;
+	int library_calls;
+};
+
+static const struct { const char *lib, *sym; uint32_t address; } table[] = {
+	{ "AlphaLib", "alpha_one", 0x1000 }, { "AlphaLib", "alpha_two", 0x2000 },
+	{ "BetaLib", "beta_one", 0x3000 }, { "BetaLib", "beta_two", 0x4000 }, { "BetaLib", "alpha_two", 0x2222 },
+};
+
+static int fake_library(void *ctx, const struct pef_import_library *lib)
+{
+	struct fake *f = ctx;
+
+	f->library_calls++;
+	return f->missing_lib == NULL || strcmp(f->missing_lib, lib->name) != 0;
+}
+
+static int fake_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+	uint32_t *address)
+{
+	struct fake *f = ctx;
+	unsigned i;
+
+	f->symbol_calls++;
+	if (f->missing_sym != NULL && strcmp(f->missing_sym, sym->name) == 0) {
+		*address = 0xBAD;  /* a failing resolver may scribble: it must not reach the result */
+		return 0;
+	}
+	for (i = 0; i < sizeof table / sizeof table[0]; i++)
+		if (strcmp(table[i].lib, lib->name) == 0 && strcmp(table[i].sym, sym->name) == 0) {
+			*address = table[i].address;
+			return 1;
+		}
+	return 0;
+}
+
+static enum pef_status resolve(const uint8_t *b, struct fake *f, uint32_t *imports, uint32_t capacity)
+{
+	struct pef_container c;
+	struct pef_loader l;
+	struct pef_resolver r;
+	enum pef_status st = open_all(b, &c, &l);
+
+	r.ctx = f; r.find_library = fake_library; r.find_symbol = fake_symbol;
+	return st != PEF_OK ? st : pef_resolve_imports(&l, &r, imports, capacity);
+}
+
+static void test_imports(void)
+{
+	uint8_t b[LEN];
+	struct fake f;
+	uint32_t imp[5];
+
+	/* AlphaLib has alpha_one (0x1000) and the weak alpha_two (0x2000); BetaLib, weak, has beta_one (0x3000)
+	   and the weak beta_two (0x4000) */
+	build(b); memset(&f, 0, sizeof f); memset(imp, 0xAA, sizeof imp);
+	CHECK_STATUS("all found", resolve(b, &f, imp, 5), PEF_OK);
+	CHECK("addresses by import index", imp[0] == 0x1000 && imp[1] == 0x2000 && imp[2] == 0x3000 && imp[3] == 0x4000);
+	CHECK("array not written past the symbols", imp[4] == 0xAAAAAAAAu);
+	CHECK("both libraries asked, every symbol asked", f.library_calls == 2 && f.symbol_calls == 4);
+
+	/* a weak symbol that is not found is 0 (GUESS G36) */
+	build(b); memset(&f, 0, sizeof f); f.missing_sym = "alpha_two"; memset(imp, 0xAA, sizeof imp);
+	CHECK_STATUS("weak symbol missing", resolve(b, &f, imp, 4), PEF_OK);
+	CHECK("weak symbol is 0, others untouched", imp[0] == 0x1000 && imp[1] == 0 && imp[2] == 0x3000 && imp[3] == 0x4000);
+	build(b); memset(&f, 0, sizeof f); f.missing_sym = "beta_two";
+	CHECK_STATUS("weak symbol of a weak library missing", resolve(b, &f, imp, 4), PEF_OK);
+	CHECK("zero, not the scribble", imp[3] == 0 && imp[2] == 0x3000);
+
+	/* a weak library that is not found gives 0 for all its symbols and is not asked for them */
+	build(b); memset(&f, 0, sizeof f); f.missing_lib = "BetaLib"; memset(imp, 0xAA, sizeof imp);
+	CHECK_STATUS("weak library missing", resolve(b, &f, imp, 4), PEF_OK);
+	CHECK("its symbols are 0, the others resolved", imp[0] == 0x1000 && imp[1] == 0x2000 && imp[2] == 0 && imp[3] == 0);
+	CHECK("its symbols are not asked for", f.library_calls == 2 && f.symbol_calls == 2);
+
+	/* a non-weak symbol that is not found fails, also in a weak library that was found */
+	build(b); memset(&f, 0, sizeof f); f.missing_sym = "alpha_one";
+	CHECK_STATUS("non-weak symbol missing", resolve(b, &f, imp, 4), PEF_ERR_IMPORT_SYMBOL);
+	build(b); memset(&f, 0, sizeof f); f.missing_sym = "beta_one";
+	CHECK_STATUS("non-weak symbol of a found weak library", resolve(b, &f, imp, 4), PEF_ERR_IMPORT_SYMBOL);
+
+	/* a non-weak library that is not found fails, whatever it is asked for (GUESS G36) */
+	build(b); memset(&f, 0, sizeof f); f.missing_lib = "AlphaLib";
+	CHECK_STATUS("non-weak library missing", resolve(b, &f, imp, 4), PEF_ERR_IMPORT_LIBRARY);
+	CHECK("no symbol asked for", f.symbol_calls == 0);
+	build(b); set_library(b, 0, N_ALPHA, 0, 0, 0); set_library(b, 1, N_BETA, 4, 0, 0x40);
+	memset(&f, 0, sizeof f); f.missing_lib = "AlphaLib";
+	CHECK_STATUS("non-weak library without symbols missing", resolve(b, &f, imp, 4), PEF_ERR_IMPORT_LIBRARY);
+
+	/* the result array must hold every symbol */
+	build(b); memset(&f, 0, sizeof f);
+	CHECK_STATUS("capacity one short", resolve(b, &f, imp, 3), PEF_ERR_PREPARE_BUFFER);
+	CHECK_STATUS("capacity 0", resolve(b, &f, imp, 0), PEF_ERR_PREPARE_BUFFER);
+
+	/* ranges: a symbol no library claims is 0 if weak and fails otherwise, the later of two libraries
+	   wins, a missing weak library zeroes its whole range (GUESS G37) */
+	build(b); set_library(b, 1, N_BETA, 1, 2, 0x40); memset(&f, 0, sizeof f); memset(imp, 0xAA, sizeof imp);
+	CHECK_STATUS("unclaimed weak symbol", resolve(b, &f, imp, 4), PEF_OK);
+	CHECK("symbol 3 is 0", imp[2] == 0x3000 && imp[3] == 0);
+	build(b); set_library(b, 1, N_BETA, 1, 3, 0x40); memset(&f, 0, sizeof f);
+	CHECK_STATUS("unclaimed non-weak symbol", resolve(b, &f, imp, 4), PEF_ERR_IMPORT_SYMBOL);
+	CHECK("no resolver call before the failure", f.symbol_calls == 0 && f.library_calls == 0);
+	build(b); set_library(b, 0, N_ALPHA, 1, 1, 0); memset(&f, 0, sizeof f);
+	CHECK_STATUS("unclaimed first symbol", resolve(b, &f, imp, 4), PEF_ERR_IMPORT_SYMBOL);
+	build(b); set_library(b, 1, N_BETA, 2, 1, 0x40); memset(&f, 0, sizeof f);
+	CHECK_STATUS("overlapping ranges", resolve(b, &f, imp, 4), PEF_OK);
+	CHECK("the later library wins", imp[0] == 0x1000 && imp[1] == 0x2222 && imp[2] == 0x3000 && imp[3] == 0);
+	build(b); set_library(b, 1, N_BETA, 2, 1, 0x40); memset(&f, 0, sizeof f); f.missing_lib = "BetaLib";
+	CHECK_STATUS("overlap with a missing weak library", resolve(b, &f, imp, 4), PEF_OK);
+	CHECK("range zeroed over the earlier library", imp[0] == 0x1000 && imp[1] == 0 && imp[2] == 0 && imp[3] == 0);
+
+	/* a fragment without imports needs no array */
+	build(b); put32(ld(b) + LIB_COUNT, 0); put32(ld(b) + SYM_COUNT, 0); put32(ld(b) + RELOC_SECTIONS, 0);
+	memset(&f, 0, sizeof f);
+	CHECK_STATUS("no imports, NULL array", resolve(b, &f, NULL, 0), PEF_OK);
+	CHECK("resolver not called", f.library_calls == 0 && f.symbol_calls == 0);
+	/* the libraries are still looked for when no symbol uses them (GUESS G36) */
+	build(b); put32(ld(b) + SYM_COUNT, 0); put32(ld(b) + RELOC_SECTIONS, 0);
+	set_library(b, 0, N_ALPHA, 0, 0, 0); set_library(b, 1, N_BETA, 0, 0, 0x40);
+	memset(&f, 0, sizeof f); f.missing_lib = "AlphaLib";
+	CHECK_STATUS("non-weak library missing, no symbols", resolve(b, &f, NULL, 0), PEF_ERR_IMPORT_LIBRARY);
+	memset(&f, 0, sizeof f); f.missing_lib = "BetaLib";
+	CHECK_STATUS("weak library missing, no symbols", resolve(b, &f, NULL, 0), PEF_OK);
+	CHECK("both libraries asked", f.library_calls == 2 && f.symbol_calls == 0);
+
+	/* the accessors cannot fail on a loader that opened, but a buffer changed afterwards must still be
+	   reported */
+	{
+		struct pef_container c;
+		struct pef_loader l;
+		struct pef_resolver r;
+
+		r.ctx = &f; r.find_library = fake_library; r.find_symbol = fake_symbol;
+		build(b); memset(&f, 0, sizeof f);
+		CHECK_STATUS("open", open_all(b, &c, &l), PEF_OK);
+		set_library(b, 1, 0xFFFFFF, 2, 2, 0x40);
+		CHECK_STATUS("library changed after open", pef_resolve_imports(&l, &r, imp, 4), PEF_ERR_LOADER_STRING);
+		build(b);
+		CHECK_STATUS("open again", open_all(b, &c, &l), PEF_OK);
+		set_symbol(b, 3, PEF_SYMBOL_CODE, 0xFFFFFF);
+		CHECK_STATUS("symbol changed after open", pef_resolve_imports(&l, &r, imp, 4), PEF_ERR_LOADER_STRING);
+	}
+}
+
 static void test_reloc_headers(void)
 {
 	uint8_t b[LEN];
@@ -366,6 +514,7 @@ int main(void)
 	test_reloc_headers();
 	test_instantiate();
 	test_entry_points();
+	test_imports();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

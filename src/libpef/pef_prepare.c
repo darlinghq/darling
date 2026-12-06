@@ -109,3 +109,75 @@ enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_re
 		st = entry(sections, l->term_section, l->term_offset, &out->term);
 	return st;
 }
+
+/* A symbol no library range claims cannot be resolved: weak ones are 0, the others fail (G37).
+   Marks the claimed symbols with 1 in imports, which the resolution pass then overwrites. */
+static enum pef_status check_claimed(const struct pef_loader *l, uint32_t *imports)
+{
+	uint32_t i, j;
+
+	for (i = 0; i < l->library_count; i++) {
+		struct pef_import_library lib;
+		enum pef_status st = pef_loader_library(l, i, &lib);
+
+		if (st != PEF_OK)
+			return st;
+		for (j = lib.first_symbol; j < lib.first_symbol + lib.symbol_count; j++)
+			imports[j] = 1;
+	}
+	for (j = 0; j < l->symbol_count; j++) {
+		struct pef_import_symbol sym;
+		enum pef_status st;
+
+		if (imports[j] != 0)
+			continue;
+		st = pef_loader_symbol(l, j, &sym);
+		if (st != PEF_OK)
+			return st;
+		if (!sym.weak)
+			return PEF_ERR_IMPORT_SYMBOL;
+	}
+	return PEF_OK;
+}
+
+enum pef_status pef_resolve_imports(const struct pef_loader *l, const struct pef_resolver *r,
+	uint32_t *imports, uint32_t capacity)
+{
+	uint32_t i, j;
+	enum pef_status st;
+
+	if (capacity < l->symbol_count)
+		return PEF_ERR_PREPARE_BUFFER;
+	if (l->symbol_count != 0) {  /* imports may be NULL when there are none */
+		memset(imports, 0, sizeof *imports * l->symbol_count);
+		st = check_claimed(l, imports);
+		if (st != PEF_OK)
+			return st;
+	}
+	for (i = 0; i < l->library_count; i++) {
+		struct pef_import_library lib;
+		int found;
+
+		st = pef_loader_library(l, i, &lib);
+		if (st != PEF_OK)
+			return st;
+		found = r->find_library(r->ctx, &lib);
+		if (!found && !lib.weak)
+			return PEF_ERR_IMPORT_LIBRARY;
+		for (j = lib.first_symbol; j < lib.first_symbol + lib.symbol_count; j++) {
+			struct pef_import_symbol sym;
+			uint32_t address = 0;
+
+			st = pef_loader_symbol(l, j, &sym);
+			if (st != PEF_OK)
+				return st;
+			if (found && !r->find_symbol(r->ctx, &lib, &sym, &address)) {
+				if (!sym.weak)
+					return PEF_ERR_IMPORT_SYMBOL;
+				address = 0;
+			}
+			imports[j] = address;
+		}
+	}
+	return PEF_OK;
+}

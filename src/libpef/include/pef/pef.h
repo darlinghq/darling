@@ -55,6 +55,8 @@ enum pef_status {
 	PEF_ERR_RELOC_HEADER_DUPLICATE,
 	PEF_ERR_PREPARE_BUFFER,
 	PEF_ERR_PREPARE_ADDRESS,
+	PEF_ERR_IMPORT_LIBRARY,
+	PEF_ERR_IMPORT_SYMBOL,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -219,5 +221,15 @@ struct pef_entry_points {
    (section -1) has present 0. PEF_ERR_PREPARE_ADDRESS if an address does not fit 32 bits. */
 enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_reloc_section *sections,
 	struct pef_entry_points *out);
+
+/* How the caller supplies imports. Both callbacks return nonzero if found. find_library says whether
+   the library is available; find_symbol is only called for an available library and stores the
+   symbol's guest address (for a code or tvector symbol, that of its transition vector). */
+struct pef_resolver {
+	void *ctx;
+	int (*find_library)(void *ctx, const struct pef_import_library *lib);
+	int (*find_symbol)(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+		uint32_t *address);
+};
 
 #endif
