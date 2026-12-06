@@ -79,6 +79,22 @@ static void writeThin(const char* path, uint32_t cputype)
 	}
 }
 
+// A thin Mach-O as a big-endian program stores it, which a little-endian host reads as MH_CIGAM.
+static void writeThinBigEndian(const char* path, uint32_t magic, uint32_t cputype)
+{
+	uint8_t header[32] = { 0 };
+	FILE* file = fopen(path, "wb");
+
+	put32(header, magic);
+	put32(header + 4, cputype);
+
+	if (file != NULL)
+	{
+		fwrite(header, 1, (cputype & CPU_ARCH_ABI64) ? 32 : 28, file);
+		fclose(file);
+	}
+}
+
 // A universal binary, which is stored big-endian.
 static void writeFat(const char* path, const uint32_t* cputypes, size_t count)
 {
@@ -200,6 +216,9 @@ static void test_fat_files(void)
 	const uint32_t arm32AndIntel[] = { CPU_TYPE_ARM, CPU_TYPE_X86_64 };
 	const uint32_t ppcAndX86[] = { CPU_TYPE_POWERPC, CPU_TYPE_X86 };
 	const uint32_t arm32AndX86[] = { CPU_TYPE_ARM, CPU_TYPE_X86 };
+	const uint32_t ppcAndX86_64[] = { CPU_TYPE_POWERPC, CPU_TYPE_X86_64 };
+	const uint32_t ppcAndArm64[] = { CPU_TYPE_POWERPC, CPU_TYPE_ARM64 };
+	const uint32_t ppcX86X86_64[] = { CPU_TYPE_POWERPC, CPU_TYPE_X86, CPU_TYPE_X86_64 };
 	const uint32_t intelBoth[] = { CPU_TYPE_X86_64, CPU_TYPE_X86 };
 	const uint32_t bprefsIntel[] = { CPU_TYPE_X86_64, 0, 0, 0 };
 	const uint32_t bprefsX86[] = { CPU_TYPE_X86, 0, 0, 0 };
@@ -221,6 +240,18 @@ static void test_fat_files(void)
 	writeFat(inDirectory("fat-ppc-x86"), ppcAndX86, 2);
 	check(darling_target_slice_arch(inDirectory("fat-ppc-x86"), NULL) == DARLING_TARGET_SLICE_X86,
 		"a [ppc, i386] universal binary selects i386");
+
+	writeFat(inDirectory("fat-ppc-x86_64"), ppcAndX86_64, 2);
+	check(darling_target_slice_arch(inDirectory("fat-ppc-x86_64"), NULL) == DARLING_TARGET_SLICE_X86_64,
+		"a [ppc, x86_64] universal binary selects x86_64");
+
+	writeFat(inDirectory("fat-ppc-arm64"), ppcAndArm64, 2);
+	check(darling_target_slice_arch(inDirectory("fat-ppc-arm64"), NULL) == DARLING_TARGET_SLICE_ARM64,
+		"a [ppc, arm64] universal binary selects the host's arm64");
+
+	writeFat(inDirectory("fat-ppc-x86-x86_64"), ppcX86X86_64, 3);
+	check(darling_target_slice_arch(inDirectory("fat-ppc-x86-x86_64"), NULL) == DARLING_TARGET_SLICE_X86_64,
+		"a [ppc, i386, x86_64] universal binary selects x86_64");
 
 	writeFat(inDirectory("fat-arm32-x86"), arm32AndX86, 2);
 	check(darling_target_slice_arch(inDirectory("fat-arm32-x86"), NULL) == DARLING_TARGET_SLICE_X86,
@@ -355,6 +386,63 @@ static void test_needed_matrix(void)
 		"arm64 runs natively on larger pages");
 	check(!darling_muvm_needed(16384, DARLING_TARGET_SLICE_NONE),
 		"an unknown slice never goes to muvm");
+}
+
+// The ppc slice is routed like i386 only in a build that has a ppc guest (DARLING_EMU_GUEST_PPC).
+static void test_ppc_slice(void)
+{
+	const uint32_t ppcOnly[] = { CPU_TYPE_POWERPC };
+	const uint32_t ppcAndX86[] = { CPU_TYPE_POWERPC, CPU_TYPE_X86 };
+	const uint32_t bprefsPpc[] = { CPU_TYPE_POWERPC, 0, 0, 0 };
+	const uint32_t bprefsX86[] = { CPU_TYPE_X86, 0, 0, 0 };
+
+	writeThinBigEndian(inDirectory("thin-ppc"), MH_MAGIC, CPU_TYPE_POWERPC);
+	writeThinBigEndian(inDirectory("thin-ppc64"), MH_MAGIC_64, CPU_TYPE_POWERPC | CPU_ARCH_ABI64);
+	writeFat(inDirectory("fat-ppc"), ppcOnly, 1);
+	writeFat(inDirectory("fat-ppc-x86"), ppcAndX86, 2);
+
+	check(darling_target_slice_arch(inDirectory("thin-ppc64"), NULL) == DARLING_TARGET_SLICE_NONE,
+		"a thin 64-bit PowerPC Mach-O has no runnable slice");
+	check(darling_target_slice_arch(inDirectory("fat-ppc-x86"), bprefsX86) == DARLING_TARGET_SLICE_X86,
+		"an i386 preference selects i386 of a [ppc, i386] universal binary");
+	check(darling_target_slice_arch(inDirectory("thin-ppc"), NULL) == DARLING_TARGET_SLICE_PPC
+			&& strcmp(darling_target_slice_name(DARLING_TARGET_SLICE_PPC), "ppc") == 0,
+		"a big-endian thin PowerPC Mach-O is a slice named ppc in every build");
+
+#if DARLING_EMU_GUEST_PPC
+	check(darling_target_slice_arch(inDirectory("fat-ppc"), NULL) == DARLING_TARGET_SLICE_PPC,
+		"a ppc-only universal binary selects ppc");
+	check(darling_target_slice_arch(inDirectory("fat-ppc"), bprefsPpc) == DARLING_TARGET_SLICE_PPC,
+		"a ppc preference selects the ppc slice of a ppc-only universal binary");
+	check(darling_target_slice_arch(inDirectory("fat-ppc-x86"), bprefsPpc) == DARLING_TARGET_SLICE_PPC,
+		"a ppc preference overrides the i386 slice of a [ppc, i386] universal binary");
+	check(darling_target_slice_emulated(DARLING_TARGET_SLICE_PPC),
+		"a ppc program runs through the emulator backend");
+	check(!darling_muvm_needed(4096, DARLING_TARGET_SLICE_PPC),
+		"4 KB pages can load ppc without muvm");
+	check(darling_muvm_needed(16384, DARLING_TARGET_SLICE_PPC),
+		"16 KB pages need muvm for ppc");
+	check(darling_muvm_needed(65536, DARLING_TARGET_SLICE_PPC),
+		"64 KB pages need muvm for ppc");
+	check(darling_muvm_needed(16384, darling_target_slice_arch(inDirectory("thin-ppc"), NULL)),
+		"a thin PowerPC program on 16 KB pages is handed to muvm");
+	check(darling_muvm_needed(16384, darling_target_slice_arch(inDirectory("fat-ppc"), NULL)),
+		"a ppc-only universal binary on 16 KB pages is handed to muvm");
+	check(darling_muvm_needed(16384, darling_target_slice_arch(inDirectory("fat-ppc-x86"), NULL))
+			&& strcmp(darling_target_slice_name(darling_target_slice_arch(inDirectory("fat-ppc-x86"), NULL)), "i386") == 0,
+		"a [ppc, i386] universal binary is still run as i386");
+#else
+	check(darling_target_slice_arch(inDirectory("fat-ppc"), NULL) == DARLING_TARGET_SLICE_NONE,
+		"without a ppc guest a ppc-only universal binary has no slice");
+	check(!darling_target_slice_emulated(DARLING_TARGET_SLICE_PPC),
+		"without a ppc guest ppc is not emulated");
+	check(!darling_muvm_needed(16384, DARLING_TARGET_SLICE_PPC),
+		"without a ppc guest a ppc program never goes to muvm");
+	check(!darling_muvm_needed(16384, darling_target_slice_arch(inDirectory("thin-ppc"), NULL)),
+		"without a ppc guest a thin PowerPC program never goes to muvm");
+	check(!darling_muvm_needed(16384, darling_target_slice_arch(inDirectory("fat-ppc-x86"), bprefsPpc)),
+		"without a ppc guest a ppc preference still never goes to muvm");
+#endif
 }
 
 static int openTerminal(void)
@@ -814,6 +902,7 @@ int main(void)
 	test_fat_files();
 	test_bprefs_environment();
 	test_needed_matrix();
+	test_ppc_slice();
 	test_stdio();
 	test_reexec();
 	test_reexec_display();

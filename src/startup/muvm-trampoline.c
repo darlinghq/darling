@@ -42,6 +42,7 @@ extern char** environ;
 #define FAT_MAGIC_64 0xcafebabfU
 #define FAT_CIGAM_64 0xbfbafecaU
 
+#define CPU_TYPE_POWERPC 18U
 #define CPU_TYPE_ARM 12U
 #define CPU_TYPE_X86 7U
 #define CPU_ARCH_ABI64 0x01000000U
@@ -126,6 +127,9 @@ static const enum darling_target_slice slice_order[] = {
 #if DARLING_EMU_GUEST_I386
 	DARLING_TARGET_SLICE_X86,
 #endif
+#if DARLING_EMU_GUEST_PPC
+	DARLING_TARGET_SLICE_PPC,
+#endif
 };
 
 static enum darling_target_slice sliceFromCpuType(uint32_t cputype)
@@ -138,6 +142,8 @@ static enum darling_target_slice sliceFromCpuType(uint32_t cputype)
 			return DARLING_TARGET_SLICE_X86_64;
 		case CPU_TYPE_X86:
 			return DARLING_TARGET_SLICE_X86;
+		case CPU_TYPE_POWERPC:
+			return DARLING_TARGET_SLICE_PPC;
 		default:
 			return DARLING_TARGET_SLICE_NONE;
 	}
@@ -253,6 +259,7 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 	bool found_arm64 = false;
 	bool found_x86_64 = false;
 	bool found_x86 = false;
+	bool found_ppc = false;
 
 	uint8_t chunk[16 * 32];
 	uint32_t remaining = nfat_arch;
@@ -286,6 +293,8 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 				found_x86_64 = true;
 			else if (cputype == CPU_TYPE_X86)
 				found_x86 = true;
+			else if (cputype == CPU_TYPE_POWERPC)
+				found_ppc = true;
 		}
 		remaining -= count;
 	}
@@ -301,7 +310,8 @@ enum darling_target_slice darling_target_slice_arch(const char* path, const uint
 	{
 		if ((slice_order[i] == DARLING_TARGET_SLICE_ARM64 && found_arm64) ||
 			(slice_order[i] == DARLING_TARGET_SLICE_X86_64 && found_x86_64) ||
-			(slice_order[i] == DARLING_TARGET_SLICE_X86 && found_x86))
+			(slice_order[i] == DARLING_TARGET_SLICE_X86 && found_x86) ||
+			(slice_order[i] == DARLING_TARGET_SLICE_PPC && found_ppc))
 			return slice_order[i];
 	}
 
@@ -320,6 +330,10 @@ bool darling_target_slice_emulated(enum darling_target_slice slice)
 		case DARLING_TARGET_SLICE_X86:
 			return true;
 #endif
+#if DARLING_EMU_GUEST_PPC
+		case DARLING_TARGET_SLICE_PPC:
+			return true;
+#endif
 		default:
 			return false;
 	}
@@ -335,6 +349,8 @@ const char* darling_target_slice_name(enum darling_target_slice slice)
 			return "x86_64";
 		case DARLING_TARGET_SLICE_X86:
 			return "i386";
+		case DARLING_TARGET_SLICE_PPC:
+			return "ppc";
 		default:
 			return "unknown";
 	}

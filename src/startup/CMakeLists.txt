@@ -221,8 +221,17 @@ add_executable(launcher_muvm_trampoline_test
 	${CMAKE_SOURCE_DIR}/tests/launcher/muvm-trampoline.c muvm-trampoline.c)
 target_include_directories(launcher_muvm_trampoline_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(launcher_muvm_trampoline_test PRIVATE
-	DARLING_TARGET_NATIVE_SLICE=DARLING_TARGET_SLICE_ARM64 DARLING_EMU_GUEST_X86_64=1 DARLING_EMU_GUEST_I386=1)
+	DARLING_TARGET_NATIVE_SLICE=DARLING_TARGET_SLICE_ARM64 DARLING_EMU_GUEST_X86_64=1 DARLING_EMU_GUEST_I386=1
+	DARLING_EMU_GUEST_PPC=1)
 add_test(NAME launcher_muvm_trampoline COMMAND launcher_muvm_trampoline_test)
+
+# the same host without a ppc guest: a ppc program is not handed to muvm
+add_executable(launcher_muvm_trampoline_noppc_test
+	${CMAKE_SOURCE_DIR}/tests/launcher/muvm-trampoline.c muvm-trampoline.c)
+target_include_directories(launcher_muvm_trampoline_noppc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(launcher_muvm_trampoline_noppc_test PRIVATE
+	DARLING_TARGET_NATIVE_SLICE=DARLING_TARGET_SLICE_ARM64 DARLING_EMU_GUEST_X86_64=1 DARLING_EMU_GUEST_I386=1)
+add_test(NAME launcher_muvm_trampoline_noppc COMMAND launcher_muvm_trampoline_noppc_test)
 
 # the setuid launcher's checks before it joins the server's mount namespace
 add_executable(launcher_server_test ${CMAKE_SOURCE_DIR}/tests/launcher/server.c launcher-server.c)

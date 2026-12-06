@@ -33,6 +33,7 @@ enum darling_target_slice
 	DARLING_TARGET_SLICE_ARM64,
 	DARLING_TARGET_SLICE_X86_64,
 	DARLING_TARGET_SLICE_X86,
+	DARLING_TARGET_SLICE_PPC,
 };
 
 // The page size the emulator backend's guests run with.
