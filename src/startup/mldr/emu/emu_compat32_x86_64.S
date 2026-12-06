@@ -17,8 +17,9 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The mode switches of the compatibility-mode backend (emu_compat32.h). The offsets below are those of struct
-// emu_compat32_thread in emu_compat32.c, which checks them with static assertions.
+// The mode switches of the compatibility-mode backend (emu_compat32.h), and the entry of the host's signal handlers.
+// The offsets below are those of struct emu_compat32_thread (emu_compat32_internal.h), which emu_compat32.c checks with
+// static assertions.
 
 #if defined(__x86_64__)
 
@@ -31,10 +32,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define T_RET_EDX       36
 #define T_RET_X87       40
 #define T_FPU_RET       48
-#define T_GUEST_MASK    56
-#define T_HOST_SET      64
+#define T_HELD          56
+#define T_CHECK         64
 #define T_CALL_FP       72
 #define T_EXIT_FP       80
+#define T_SIGRETURN_FP  88
 
 #define R_EAX    0
 #define R_EBX    4
@@ -47,11 +49,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define R_EIP    32
 #define R_EFLAGS 36
 
+// emu_compat32_enter's frame, at T_HOST_RSP: the registers, the guest esp a return to the exit gate leaves, the
+// T_HOST_RSP of the enclosing emu_compat32_enter, a pad word, then the callee-saved registers and the return address.
+#define E_REGS     0
+#define E_EXIT_ESP 8
+#define E_PREV     16
+
 #define ARCH_SET_FS 0x1002
 #define SYS_arch_prctl 158
+#define SYS_rt_sigreturn 15
 #define NR32_rt_sigprocmask 175
-#define SIG_BLOCK 0
-#define SIG_SETMASK 2
+#define SIG_UNBLOCK 1
 
 	.text
 
@@ -85,21 +93,16 @@ emu_compat32_enter:
 	pushq	%r13
 	pushq	%r14
 	pushq	%r15
+	pushq	$0
 	pushq	T_HOST_RSP(%rdi)	// the frame of the enclosing entry, if any
+	movl	R_ESP(%rsi), %eax
+	addl	$4, %eax		// past the return address emu_compat32_call put at esp
+	pushq	%rax
 	pushq	%rsi
 	movq	%rsp, T_HOST_RSP(%rdi)
-	// fall through
 
-// void emu_compat32_resume_regs(struct emu_compat32_thread* t, const struct emu_compat32_regs* regs)
-//
-// Enters guest code with the registers in *regs without a frame to come back to: the caller's frames are abandoned
-// (a routed sigreturn, which goes back to where a signal interrupted the guest).
-	.globl	emu_compat32_resume_regs
-	.hidden	emu_compat32_resume_regs
-emu_compat32_resume_regs:
-	// The guest is entered through the enter trampoline of the gate page (emu_compat32_gates32), which gives the
-	// guest its signal mask in 32-bit code and then pops esi, edx, ecx, ebx, eax and eip from the guest's stack:
-	// they go below the guest's esp, where nothing lives.
+	// The guest is entered through the enter trampoline of the gate page (emu_compat32_gates32), which pops esi,
+	// edx, ecx, ebx, eax and eip from the guest's stack: they go below the guest's esp, where nothing lives.
 	movl	R_ESP(%rsi), %r8d
 	subl	$24, %r8d
 	movl	R_ESI(%rsi), %eax
@@ -141,8 +144,9 @@ emu_compat32_resume_regs:
 	.cfi_endproc
 	.size	emu_compat32_enter, . - emu_compat32_enter
 
-// Reached from the exit gate below 4 GiB, in 64-bit mode, when the guest function emu_compat32_call entered returns.
-// %eax and %edx are its result.
+// Reached from the exit gate below 4 GiB, in 64-bit mode, when a guest function emu_compat32_call entered returns.
+// %eax and %edx are its result. Its emu_compat32_enter is the one whose frame expects this esp: callbacks nested in it
+// that the guest left by a longjmp have their frames skipped.
 	.globl	emu_compat32_exit_entry
 	.hidden	emu_compat32_exit_entry
 	.type	emu_compat32_exit_entry, @function
@@ -152,12 +156,22 @@ emu_compat32_exit_entry:
 	movl	%edx, %r14d
 	movq	%fs:T_SELF, %rbx
 	movq	T_HOST_RSP(%rbx), %rsp
+1:
+	cmpq	E_EXIT_ESP(%rsp), %r12
+	je	2f
+	movq	E_PREV(%rsp), %rsp
+	testq	%rsp, %rsp
+	jnz	1b
+	ud2				// no callback of this thread returns here
+2:
 	RESTORE_HOST_FS %rbx
 	popq	%rsi
 	movl	%r13d, R_EAX(%rsi)
 	movl	%r14d, R_EDX(%rsi)
 	movl	%r12d, R_ESP(%rsi)
+	addq	$8, %rsp
 	popq	T_HOST_RSP(%rbx)
+	addq	$8, %rsp
 	popq	%r15
 	popq	%r14
 	popq	%r13
@@ -188,7 +202,7 @@ emu_compat32_call_entry:
 	pushq	%rdi
 	pushq	%rbx
 	movl	T_GUEST_ESP(%r11), %ecx
-	pushq	%rcx			// the guest esp of the enclosing call, if any
+	pushq	%rcx			// the guest esp of the enclosing call, if any, given back on return
 	movl	%r10d, T_GUEST_ESP(%r11)
 	movq	%r11, %rbx
 	RESTORE_HOST_FS %rbx
@@ -196,6 +210,7 @@ emu_compat32_call_entry:
 	movq	%rbx, %rdi
 	movl	%r12d, %esi
 	movl	%r10d, %edx
+	movq	%rsp, %rcx
 	call	emu_compat32_dispatch
 
 	movq	%rbx, %r11		// the block (%rbx survives the call)
@@ -217,12 +232,102 @@ emu_compat32_call_entry:
 	lretl
 	.size	emu_compat32_call_entry, . - emu_compat32_call_entry
 
+// Reached from the sigreturn gate below 4 GiB, in 64-bit mode, when a guest signal handler returns: the guest's esp
+// points past the handler's return address, at its frame + 4. emu_compat32_sigreturn goes back to the interrupted
+// context and does not return. Its stack is the host stack below the innermost emu_compat32_enter's frame, which only
+// the calls of the guest code that runs now use.
+	.globl	emu_compat32_sigreturn_entry
+	.hidden	emu_compat32_sigreturn_entry
+	.type	emu_compat32_sigreturn_entry, @function
+emu_compat32_sigreturn_entry:
+	movl	%esp, %r12d
+	movq	%fs:T_SELF, %rbx
+	movq	T_HOST_RSP(%rbx), %rsp
+	andq	$-16, %rsp
+	RESTORE_HOST_FS %rbx
+	movq	%rbx, %rdi
+	movl	%r12d, %esi
+	call	emu_compat32_sigreturn
+	ud2
+	.size	emu_compat32_sigreturn_entry, . - emu_compat32_sigreturn_entry
+
+// void emu_compat32_sigreturn64(void* uc, uint32_t block_sel)
+//
+// The host's rt_sigreturn of the ucontext at uc (with the slot of a return address in front of it), which goes back
+// to guest code: the backend's %fs is loaded first, since the kernel leaves %fs and %gs as they are.
+	.globl	emu_compat32_sigreturn64
+	.hidden	emu_compat32_sigreturn64
+	.type	emu_compat32_sigreturn64, @function
+emu_compat32_sigreturn64:
+	movl	%esi, %fs
+	movq	%rdi, %rsp
+	movl	$SYS_rt_sigreturn, %eax
+	syscall
+	ud2				// the kernel refused the frame
+	.size	emu_compat32_sigreturn64, . - emu_compat32_sigreturn64
+
+// void emu_compat32_signal_entry(int sig, siginfo_t* info, void* uc)
+//
+// The handler mldr gives the kernel for the signals guest code handles. It runs on the thread's alternate signal stack
+// with every signal blocked, and with the %fs of the interrupted code: the backend's in guest code (and in the few
+// instructions of the mode switches around it), whose block holds the C library's FS base. The two are told apart by
+// their first word, which is the address of either, and by T_CHECK, the complement of the block's address, which the
+// C library's thread control block does not hold.
+	.globl	emu_compat32_signal_entry
+	.hidden	emu_compat32_signal_entry
+	.type	emu_compat32_signal_entry, @function
+emu_compat32_signal_entry:
+	.cfi_startproc
+	movq	%fs:T_SELF, %rax
+	movq	%fs:T_CHECK, %rcx
+	notq	%rcx
+	cmpq	%rax, %rcx
+	je	1f
+	xorl	%ecx, %ecx
+	jmp	emu_compat32_signal_handler
+1:
+	pushq	%rbx
+	.cfi_adjust_cfa_offset 8
+	movq	%rax, %rbx
+	pushq	%rdi
+	.cfi_adjust_cfa_offset 8
+	pushq	%rsi
+	.cfi_adjust_cfa_offset 8
+	pushq	%rdx
+	.cfi_adjust_cfa_offset 8
+	RESTORE_HOST_FS %rbx
+	popq	%rdx
+	.cfi_adjust_cfa_offset -8
+	popq	%rsi
+	.cfi_adjust_cfa_offset -8
+	popq	%rdi
+	.cfi_adjust_cfa_offset -8
+	movq	%rbx, %rcx
+	call	emu_compat32_signal_handler
+	movzwl	T_BLOCK_SEL(%rbx), %eax
+	movl	%eax, %fs
+	popq	%rbx
+	.cfi_adjust_cfa_offset -8
+	ret
+	.cfi_endproc
+	.size	emu_compat32_signal_entry, . - emu_compat32_signal_entry
+
+// The restorer of the host's actions.
+	.globl	emu_compat32_host_restorer
+	.hidden	emu_compat32_host_restorer
+	.type	emu_compat32_host_restorer, @function
+emu_compat32_host_restorer:
+	movl	$SYS_rt_sigreturn, %eax
+	syscall
+	ud2
+	.size	emu_compat32_host_restorer, . - emu_compat32_host_restorer
+
 
 // The 32-bit code of the gate page, copied there by emu_compat32.c (position-independent: what it needs is in the
-// thread's block, at %fs:T_SELF). The guest's signals are blocked while its thread runs 64-bit code: the kernel
-// would deliver them in the guest's ABI, on the host's stack. The switch of the mask happens here, in 32-bit code, so
-// that no guest signal arrives after the switch to 64-bit code or before the switch back. T_GUEST_MASK keeps the
-// guest's mask meanwhile; T_HOST_SET is what is blocked in 64-bit code.
+// thread's block, at %fs). No signal mask changes on the way between guest code and 64-bit code: a signal for guest
+// code that arrives while the thread runs 64-bit code is blocked there and kept in T_HELD (emu_compat32_signals.c),
+// and the way back into guest code unblocks it, which the kernel then delivers in guest code. The usual way checks
+// T_HELD and makes no syscall.
 	.section .rodata
 	.globl	emu_compat32_gates32
 	.hidden	emu_compat32_gates32
@@ -232,81 +337,77 @@ emu_compat32_call_entry:
 	.hidden	emu_compat32_gates32_enter
 	.globl	emu_compat32_gates32_return
 	.hidden	emu_compat32_gates32_return
+	.globl	emu_compat32_gates32_sigreturn
+	.hidden	emu_compat32_gates32_sigreturn
 	.globl	emu_compat32_gates32_end
 	.hidden	emu_compat32_gates32_end
 	.code32
 emu_compat32_gates32:
 
-// A guest stub's call into mldr (the stub: movl $nr, %eax; call *<this>; ret). eax, ecx and edx are the stub's to
-// clobber; ebx and esi are kept.
+// A guest stub's call into mldr (the stub: movl $nr, %eax; call *<this>; ret). The result is in eax and edx (and
+// ST(0)); ebx, esi, edi and ebp are kept.
 emu_compat32_gates32_call:
-	pushl	%ebx
-	pushl	%esi
-	pushl	%eax
-	movl	%fs:T_SELF, %edx
-	leal	T_GUEST_MASK(%edx), %edx
-	movl	%fs:T_SELF, %ecx
-	leal	T_HOST_SET(%ecx), %ecx
-	movl	$SIG_BLOCK, %ebx
-	movl	$8, %esi
-	movl	$NR32_rt_sigprocmask, %eax
-	int	$0x80
-	popl	%eax
-	popl	%esi
-	popl	%ebx
 	lcall	*%fs:T_CALL_FP
-	// the result is in eax and edx (and ST(0)); the values the unblocking needs are popped only after it, so that
-	// a signal that arrives right after it finds them above its frame
-	pushl	%ebx
-	pushl	%esi
+	cmpl	$0, %fs:T_HELD
+	jne	1f
+	cmpl	$0, %fs:T_HELD + 4
+	jne	1f
+	ret
+1:
 	pushl	%eax
 	pushl	%edx
-	movl	%fs:T_SELF, %ecx
-	leal	T_GUEST_MASK(%ecx), %ecx
-	movl	$0, %edx
-	movl	$SIG_SETMASK, %ebx
-	movl	$8, %esi
-	movl	$NR32_rt_sigprocmask, %eax
-	int	$0x80
-	popl	%edx
-	popl	%eax
+	pushl	%ecx
+	pushl	%ebx
+	pushl	%esi
+	call	9f
 	popl	%esi
 	popl	%ebx
+	popl	%ecx
+	popl	%edx
+	popl	%eax
 	ret
 
-// Entry into guest code (emu_compat32_resume_regs): the stack holds esi, edx, ecx, ebx, eax and eip. Flags are the
-// guest's and stay so (mov and lea leave them alone).
+// Entry into guest code (emu_compat32_enter): the stack holds esi, edx, ecx, ebx, eax and eip.
 emu_compat32_gates32_enter:
-	movl	%fs:T_SELF, %ecx
-	leal	T_GUEST_MASK(%ecx), %ecx
-	movl	$0, %edx
-	movl	$SIG_SETMASK, %ebx
-	movl	$8, %esi
-	movl	$NR32_rt_sigprocmask, %eax
-	int	$0x80
+	cmpl	$0, %fs:T_HELD
+	jne	1f
+	cmpl	$0, %fs:T_HELD + 4
+	jne	1f
+2:
 	popl	%esi
 	popl	%edx
 	popl	%ecx
 	popl	%ebx
 	popl	%eax
 	ret
+1:
+	call	9f
+	jmp	2b
 
-// The return address of a guest function emu_compat32_call called: eax and edx are its result. The guest's ebx and
-// esi are not needed any more.
+// The return address of a guest function emu_compat32_call called: eax and edx are its result.
 emu_compat32_gates32_return:
-	pushl	%eax
-	pushl	%edx
-	movl	%fs:T_SELF, %edx
-	leal	T_GUEST_MASK(%edx), %edx
-	movl	%fs:T_SELF, %ecx
-	leal	T_HOST_SET(%ecx), %ecx
-	movl	$SIG_BLOCK, %ebx
+	ljmp	*%fs:T_EXIT_FP
+
+// The return address of a guest signal handler (rt_sigreturn): esp is the handler's frame + 4.
+emu_compat32_gates32_sigreturn:
+	ljmp	*%fs:T_SIGRETURN_FP
+
+// Unblocks the signals T_HELD holds, which the kernel delivers right after the syscall: their handlers find the
+// thread in guest code. The set goes on the stack, so that a handler that runs here, and calls into mldr, may use
+// T_HELD again. Clobbers eax, ebx, ecx, edx and esi.
+9:
+	pushl	%fs:T_HELD + 4
+	pushl	%fs:T_HELD
+	movl	$0, %fs:T_HELD
+	movl	$0, %fs:T_HELD + 4
+	movl	%esp, %ecx
+	xorl	%edx, %edx
+	movl	$SIG_UNBLOCK, %ebx
 	movl	$8, %esi
 	movl	$NR32_rt_sigprocmask, %eax
 	int	$0x80
-	popl	%edx
-	popl	%eax
-	ljmp	*%fs:T_EXIT_FP
+	addl	$8, %esp
+	ret
 emu_compat32_gates32_end:
 	.code64
 

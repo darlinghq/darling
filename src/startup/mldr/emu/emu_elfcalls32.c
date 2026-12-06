@@ -8,6 +8,9 @@
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_stub32.h"
+#if DARLING_EMU_COMPAT32
+#include "emu_compat32.h"
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
@@ -960,6 +963,17 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 	case EC_INDEX(free_host_block): // a guest address is the host's
 		ret = CALL(free_host_block, (void*)(uintptr_t)arg[0]);
 		break;
+#if DARLING_EMU_COMPAT32
+	case EC_INDEX(linux_signal_syscall): { // nr and the syscall's first four arguments
+		uint32_t a[5] = { 0 };
+		if (arg_base + sizeof(a) > EMU_GUEST32_TOP || emu_copy_from_guest(a, (const void*)(uintptr_t)arg_base, sizeof(a)) != 0) {
+			ret = -EFAULT;
+			break;
+		}
+		ret = emu_compat32_signal_syscall(a[0], a[1], a[2], a[3], a[4]);
+		break;
+	}
+#endif
 	default:
 		ret = unsupported(index, NOT_YET);
 		break;
