@@ -65,6 +65,7 @@ enum pef_status {
 	PEF_ERR_EXPORT_BOUNDS,
 	PEF_ERR_EXPORT_CHAIN,
 	PEF_ERR_EXPORT_SECTION,
+	PEF_ERR_NOT_FOUND,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -300,5 +301,11 @@ enum pef_status pef_exports_check(const struct pef_loader *l);
    table, and PEF_ERR_EXPORT_SECTION for a sectionIndex that is -1 or below -3, or a re-exported import
    index outside the imported symbol table. */
 enum pef_status pef_export_symbol(const struct pef_loader *l, uint32_t index, struct pef_export *out);
+
+/* Looks a name up the way Figure 8-22 describes: hash word, hash slot, then the chain. Only entries whose
+   key matches are decoded, so a damaged entry elsewhere does not fail the lookup. A NUL inside the first
+   name_len bytes ends the name. PEF_ERR_NOT_FOUND when there is no such export, including a name longer
+   than the 16-bit length field can record. */
+enum pef_status pef_find_export(const struct pef_loader *l, const char *name, size_t name_len, struct pef_export *out);
 
 #endif

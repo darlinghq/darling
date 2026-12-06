@@ -201,12 +201,57 @@ static void test_valid_tables(void)
 	CHECK_STATUS("check of the fixture", pef_exports_check(&f.l), PEF_OK);
 	for (i = 0; i < NE; i++) {
 		memset(&e, 0xAA, sizeof e);
+		CHECK_STATUS("find by name", pef_find_export(&f.l, E[i].name, strlen(E[i].name), &e), PEF_OK);
+		check_export(E[i].name, &e, i);
+		memset(&e, 0xAA, sizeof e);
 		CHECK_STATUS("symbol by index", pef_export_symbol(&f.l, i, &e), PEF_OK);
 		check_export(E[i].name, &e, i);
 	}
 	CHECK_STATUS("index past the count", pef_export_symbol(&f.l, NE, &e), PEF_ERR_BAD_INDEX);
 	CHECK_STATUS("index far past the count", pef_export_symbol(&f.l, 0xFFFFFFFFu, &e), PEF_ERR_BAD_INDEX);
 }
+
+static void test_misses_and_collisions(void)
+{
+	static char big[70000];
+	struct fx f;
+	struct pef_export e;
+
+	build(&f);
+	/* "ab" is a prefix of the 26 letters, "abc" a prefix of both: the length is part of the key */
+	CHECK_STATUS("prefix of an export", pef_find_export(&f.l, ALPHA, 25, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("export plus a letter", pef_find_export(&f.l, ALPHA "x", 27, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("abcd, slot 2", pef_find_export(&f.l, "abcd", 4, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("empty name", pef_find_export(&f.l, "", 0, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("b", pef_find_export(&f.l, "b", 1, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("aa, the first two letters of aag", pef_find_export(&f.l, "aag", 2, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("case matters", pef_find_export(&f.l, "AB", 2, &e), PEF_ERR_NOT_FOUND);
+	/* "acc" has the hash word of "aag" and "aba" but is not exported */
+	CHECK("acc collides with aag", pef_hash_word("acc", 3) == 0x00030121);
+	CHECK_STATUS("same word, other text", pef_find_export(&f.l, "acc", 3, &e), PEF_ERR_NOT_FOUND);
+	/* two names with one word: both are found, each with its own symbol */
+	CHECK_STATUS("first of a colliding pair", pef_find_export(&f.l, "aag", 3, &e), PEF_OK);
+	CHECK("aag value", e.value == 0x08);
+	CHECK_STATUS("second of a colliding pair", pef_find_export(&f.l, "aba", 3, &e), PEF_OK);
+	CHECK("aba value", e.value == 0x0C);
+	/* the same chain holds a re-export after the pair */
+	CHECK_STATUS("fourth in a chain", pef_find_export(&f.l, "ReExported", 10, &e), PEF_OK);
+	CHECK("ReExported is an import index", e.kind == PEF_EXPORT_REEXPORT && e.value == 1);
+	/* a NUL ends the name, and name_len limits it */
+	CHECK_STATUS("NUL-terminated lookup", pef_find_export(&f.l, "aag\0junk", 8, &e), PEF_OK);
+	CHECK("NUL-terminated lookup finds aag", e.value == 0x08);
+	CHECK_STATUS("name_len shorter than the string", pef_find_export(&f.l, "abcd", 3, &e), PEF_OK);
+	CHECK("abc found by length", e.value == 0x30);
+	/* a name longer than the 16-bit length field cannot be exported */
+	memset(big, 'z', sizeof big);
+	CHECK_STATUS("name of 65536 bytes", pef_find_export(&f.l, big, 65536, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("name of 65537 bytes", pef_find_export(&f.l, big, 65537, &e), PEF_ERR_NOT_FOUND);
+	/* 65564 = 65536 + 28 would hash as the 28 z's of an export if the length were truncated */
+	CHECK_STATUS("name of 65564 bytes", pef_find_export(&f.l, big, 65564, &e), PEF_ERR_NOT_FOUND);
+	CHECK_STATUS("the 28 z's", pef_find_export(&f.l, big, 28, &e), PEF_OK);
+	CHECK_STATUS("no limit but the NUL", pef_find_export(&f.l, "a", (size_t)-1, &e), PEF_OK);
+}
+
 /* GUESS.tsv G42: with no exports nothing is read. Offset 0 (the recommended value) makes the hash table
    overlap the loader header, whose first word is mainSection: -1, 0 and 1 must not matter. */
 static void test_no_exports(void)
@@ -229,12 +274,14 @@ static void test_no_exports(void)
 		l.export_hash_power = 0;
 		l.exported_symbol_count = 0;
 		CHECK_STATUS("no exports, offset 0, checks", pef_exports_check(&l), PEF_OK);
+		CHECK_STATUS("no exports, offset 0, lookup", pef_find_export(&l, "a", 1, &e), PEF_ERR_NOT_FOUND);
 		CHECK_STATUS("no exports, offset 0, index", pef_export_symbol(&l, 0, &e), PEF_ERR_BAD_INDEX);
 	}
 	/* the one-entry table the text describes, placed after the header: not read either */
 	l.export_hash_offset = 56;
 	l.export_hash_power = 31;
 	CHECK_STATUS("no exports, odd power, checks", pef_exports_check(&l), PEF_OK);
+	CHECK_STATUS("no exports, odd power, lookup", pef_find_export(&l, "a", 1, &e), PEF_ERR_NOT_FOUND);
 }
 
 /* GUESS.tsv G41 and G42 */
@@ -250,6 +297,7 @@ static void test_table_bounds(void)
 
 	f.l.len = f.end - 1;
 	CHECK_STATUS("symbol table one byte short", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
+	CHECK_STATUS("symbol table one byte short, lookup", pef_find_export(&f.l, "a", 1, &e), PEF_ERR_EXPORT_BOUNDS);
 	CHECK_STATUS("symbol table one byte short, index", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_BOUNDS);
 	f.l.len = keys_end;
 	CHECK_STATUS("no symbol table", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
@@ -277,6 +325,7 @@ static void test_table_bounds(void)
 	CHECK_STATUS("power above 30", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
 	f.l.export_hash_power = 0xFFFFFFFFu;
 	CHECK_STATUS("power of 2^32 - 1", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
+	CHECK_STATUS("power above 30, lookup", pef_find_export(&f.l, "a", 1, &e), PEF_ERR_EXPORT_BOUNDS);
 
 	build(&f);
 	f.l.exported_symbol_count = NE + 1;
@@ -286,6 +335,32 @@ static void test_table_bounds(void)
 	f.l.exported_symbol_count = 0xFFFFFFFFu;
 	CHECK_STATUS("2^32 - 1 exports", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
 	CHECK_STATUS("2^32 - 1 exports, index", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_BOUNDS);
+}
+
+/* GUESS.tsv G40: a name of 65564 bytes whose first 28 bytes hash as the 28 z's of an export and whose text
+   really is in the string table; only the 16-bit length limit keeps it from matching that export. */
+static void test_long_name(void)
+{
+	enum { ZEROS = 65564, HASH_AT = PEF_LOADER_HEADER_SIZE + ZEROS };
+	static uint8_t b[HASH_AT + 4 + 4 + 10];
+	static char name[ZEROS];
+	struct pef_loader l;
+	struct pef_export e;
+
+	memset(b + PEF_LOADER_HEADER_SIZE, 'z', ZEROS);
+	memset(name, 'z', sizeof name);
+	put32(b + HASH_AT, 1u << 18);  /* one chain of one, from 0 */
+	put32(b + HASH_AT + 4, 0x001C8FC3);
+	put32(b + HASH_AT + 8, (uint32_t)PEF_SYMBOL_CODE << 24);
+	memset(&l, 0, sizeof l);
+	l.buf = b;
+	l.len = sizeof b;
+	l.strings_offset = PEF_LOADER_HEADER_SIZE;
+	l.strings_end = HASH_AT;
+	l.export_hash_offset = HASH_AT;
+	l.exported_symbol_count = 1;
+	CHECK_STATUS("the 28 z's, in a long string table", pef_find_export(&l, name, 28, &e), PEF_OK);
+	CHECK_STATUS("65564 z's", pef_find_export(&l, name, ZEROS, &e), PEF_ERR_NOT_FOUND);
 }
 
 /* A section big enough to hold the tables of 2^18 + 1 exports: only the limit of the 18-bit first index
@@ -307,14 +382,53 @@ static void test_export_limit(void)
 	CHECK_STATUS("2^18 + 1 exports", pef_exports_check(&l), PEF_ERR_EXPORT_BOUNDS);
 }
 
+/* GUESS.tsv G43: the search stops at the end of the chain. The entry just after a chain carries the wanted
+   key and text, so reading it would be a hit. */
+static void test_chain_end(void)
+{
+	static uint8_t b[128];
+	struct fx f;
+	struct pef_loader l;
+	struct pef_export e;
+
+	/* Symbol 7 follows the chain of slot 2 (gCounter alone); gCounter loses its own key and symbol 7
+	   takes its key and name. */
+	build(&f);
+	put32(f.b + f.keys_at + 6 * PEF_EXPORT_KEY_SIZE, 0);
+	put32(f.b + f.keys_at + 7 * PEF_EXPORT_KEY_SIZE, E[6].word);
+	put32(sym_entry(&f, 7), ((uint32_t)PEF_SYMBOL_DATA << 24) | f.name_at[6]);
+	CHECK_STATUS("entry after a chain", pef_find_export(&f.l, "gCounter", 8, &e), PEF_ERR_NOT_FOUND);
+
+	/* One slot, two exports "b" and "c" (the chain), no key for "a". The word of "a" is the first word of
+	   symbol 0, which is where a read of key 2 lands, and the zeros after the symbol table decode as
+	   an export named by the first byte of the string table, "a". */
+	memset(b, 0, sizeof b);
+	b[56] = 'a';
+	put32(b + 60, 2u << 18);
+	put32(b + 64, 0x00010062);
+	put32(b + 68, 0x00010063);
+	put32(b + 72, 0x00010061);
+	memset(&l, 0, sizeof l);
+	l.buf = b;
+	l.len = 92;
+	l.strings_offset = 56;
+	l.strings_end = 60;
+	l.export_hash_offset = 60;
+	l.exported_symbol_count = 2;
+	CHECK_STATUS("entry after the last chain", pef_find_export(&l, "a", 1, &e), PEF_ERR_NOT_FOUND);
+}
+
 /* GUESS.tsv G43 */
 static void test_chains(void)
 {
 	struct fx f;
+	struct pef_export e;
 
 	build(&f);
 	put32(hash_entry(&f, 3), (3u << 18) | 8);  /* one past the end */
 	CHECK_STATUS("chain one past the end", pef_exports_check(&f.l), PEF_ERR_EXPORT_CHAIN);
+	CHECK_STATUS("lookup in that chain", pef_find_export(&f.l, "abc", 3, &e), PEF_ERR_EXPORT_CHAIN);
+	CHECK_STATUS("lookup in another chain", pef_find_export(&f.l, "a", 1, &e), PEF_OK);
 
 	build(&f);
 	put32(hash_entry(&f, 0), (1u << 18) | NE);  /* first index at the count, one entry */
@@ -351,8 +465,11 @@ static void test_symbols(void)
 	build(&f);
 	put32(sym_entry(&f, 2), ((uint32_t)PEF_SYMBOL_CODE << 24) | (room + 1));
 	CHECK_STATUS("name offset past the table", pef_export_symbol(&f.l, 2, &e), PEF_ERR_LOADER_STRING);
+	CHECK_STATUS("name offset past the table, lookup", pef_find_export(&f.l, "a", 1, &e), PEF_ERR_LOADER_STRING);
 	CHECK_STATUS("a good entry beside it", pef_export_symbol(&f.l, 3, &e), PEF_OK);
 	/* only matching keys are decoded: the damaged entry 2 comes first in the chain of aag and is skipped */
+	CHECK_STATUS("lookup past a damaged entry in the chain", pef_find_export(&f.l, "aag", 3, &e), PEF_OK);
+	CHECK_STATUS("lookup of a name in another chain", pef_find_export(&f.l, "gCounter", 8, &e), PEF_OK);
 	put32(sym_entry(&f, 2), ((uint32_t)PEF_SYMBOL_CODE << 24) | 0xFFFFFF);
 	CHECK_STATUS("24-bit name offset", pef_export_symbol(&f.l, 2, &e), PEF_ERR_LOADER_STRING);
 
@@ -409,11 +526,50 @@ static void test_section_indexes(void)
 	CHECK_STATUS("re-export with no imports", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_SECTION);
 }
 
+/* The tables through pef_open and pef_loader_open, as a loader will see them. */
+static void test_through_container(void)
+{
+	enum { LOADER_AT = PEF_HEADER_SIZE + PEF_SECTION_HEADER_SIZE };
+	struct fx f;
+	uint8_t c[LOADER_AT + 1024];
+	struct pef_container pc;
+	struct pef_loader l;
+	struct pef_export e;
+	uint8_t *s = c + PEF_HEADER_SIZE;
+
+	build(&f);
+	memset(c, 0, sizeof c);
+	memcpy(c, "Joy!peffpwpc", 12);
+	put32(c + 12, 1);
+	put16(c + 32, 1);  /* one section, none instantiated */
+	put32(s, 0xFFFFFFFFu);
+	put32(s + 16, f.end);
+	put32(s + 20, LOADER_AT);
+	s[24] = PEF_SECTION_LOADER;
+	memcpy(c + LOADER_AT, f.b, f.end);
+	put32(c + LOADER_AT, 0xFFFFFFFFu);
+	put32(c + LOADER_AT + 8, 0xFFFFFFFFu);
+	put32(c + LOADER_AT + 16, 0xFFFFFFFFu);
+	put32(c + LOADER_AT + 28, SYMBOLS_IMPORTED);
+	put32(c + LOADER_AT + 40, STR_AT);
+	put32(c + LOADER_AT + 44, f.hash_at);
+	put32(c + LOADER_AT + 48, POWER);
+	put32(c + LOADER_AT + 52, NE);
+	CHECK_STATUS("open container", pef_open(c, LOADER_AT + f.end, &pc), PEF_OK);
+	CHECK_STATUS("open loader", pef_loader_open(&pc, &l), PEF_OK);
+	CHECK("loader records the export tables", l.export_hash_offset == f.hash_at && l.export_hash_power == POWER
+		&& l.exported_symbol_count == NE);
+	CHECK_STATUS("check through the loader", pef_exports_check(&l), PEF_OK);
+	CHECK_STATUS("find through the loader", pef_find_export(&l, "kAbsolute", 9, &e), PEF_OK);
+	CHECK("absolute through the loader", e.kind == PEF_EXPORT_ABSOLUTE && e.value == 0x12345678);
+	CHECK("name points into the container", (const uint8_t *)e.name >= c && (const uint8_t *)e.name < c + sizeof c);
+}
+
 static void test_status_strings(void)
 {
 	int i, j;
 
-	for (i = PEF_OK; i <= PEF_ERR_EXPORT_SECTION; i++)
+	for (i = PEF_OK; i <= PEF_ERR_NOT_FOUND; i++)
 		for (j = PEF_OK; j < i; j++)
 			CHECK("status strings distinct", strcmp(pef_status_string((enum pef_status)i), pef_status_string((enum pef_status)j)) != 0);
 }
@@ -423,12 +579,16 @@ int main(void)
 	test_hash_word();
 	test_hash_index();
 	test_valid_tables();
+	test_misses_and_collisions();
 	test_no_exports();
 	test_table_bounds();
+	test_long_name();
 	test_export_limit();
+	test_chain_end();
 	test_chains();
 	test_symbols();
 	test_section_indexes();
+	test_through_container();
 	test_status_strings();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;

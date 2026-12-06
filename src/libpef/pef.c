@@ -53,6 +53,7 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_EXPORT_BOUNDS: return "export table exceeds the loader section or its size limits";
 	case PEF_ERR_EXPORT_CHAIN: return "export hash chain exceeds the exported symbol table";
 	case PEF_ERR_EXPORT_SECTION: return "exported symbol has an invalid section or import index";
+	case PEF_ERR_NOT_FOUND: return "no such export";
 	}
 	return "unknown status";
 }

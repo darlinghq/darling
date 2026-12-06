@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include <pef/pef.h>
 
+#include <string.h>
+
 #include "pef_internal.h"
 
 #define MAX_HASH_POWER 30        /* "kExponentLimit ... must not exceed 30" */
@@ -140,4 +142,43 @@ enum pef_status pef_export_symbol(const struct pef_loader *l, uint32_t index, st
 	if (st != PEF_OK)
 		return st;
 	return decode(l, &t, index, out);
+}
+
+enum pef_status pef_find_export(const struct pef_loader *l, const char *name, size_t name_len, struct pef_export *out)
+{
+	struct tables t;
+	enum pef_status st;
+	const char *nul;
+	uint32_t word, first, count, i;
+
+	if (l->exported_symbol_count == 0)
+		return PEF_ERR_NOT_FOUND;
+	st = locate(l, &t);
+	if (st != PEF_OK)
+		return st;
+	nul = memchr(name, 0, name_len);
+	if (nul != NULL)
+		name_len = (size_t)(nul - name);
+	/* the length field has 16 bits: a longer name must not be hashed as its truncation */
+	if (name_len > 0xFFFF)
+		return PEF_ERR_NOT_FOUND;
+	word = pef_hash_word(name, (uint16_t)name_len);
+	st = chain_of(l, &t, pef_hash_index(word, l->export_hash_power), &first, &count);
+	if (st != PEF_OK)
+		return st;
+	for (i = first; i < first + count; i++) {
+		struct pef_export e;
+
+		if (pef_be32(t.keys + (size_t)i * PEF_EXPORT_KEY_SIZE) != word)
+			continue;
+		st = decode(l, &t, i, &e);
+		if (st != PEF_OK)
+			return st;
+		/* equal keys mean equal lengths, so the text compare stays inside both names */
+		if (memcmp(e.name, name, name_len) == 0) {
+			*out = e;
+			return PEF_OK;
+		}
+	}
+	return PEF_ERR_NOT_FOUND;
 }
