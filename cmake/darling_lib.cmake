@@ -165,13 +165,14 @@ ENDFUNCTION(make_fat)
 #             PPC_LINK_OPTIONS are options for ld64 (not -Wl,). PPC_STRICT links the ppc slice without ALLOW_UNDEFINED.
 #             PPC_OBJECT_LIBRARIES names object libraries (DARLING_PPC_OBJECT_TARGETS) whose ppc objects are linked too.
 #             PPC_DEFINITIONS and PPC_OPTIONS are extra -D definitions and compiler options for the ppc slice.
+#             PPC_INCLUDE_DIRECTORIES are searched before the directory's include directories in the ppc slice.
 # * STRONG_DEPENDENCIES: Which regular dependencies we should link against in the firstpass.
 #             Just like STRONG_SIBLINGS, this should only be used in special cases. The intended use case is when
 #             another sibling depends on symbols linked into this sibling from dependencies (usually static libraries).
 #             Current use case is for Security to link to its static libraries in the firstpass,
 #             because coretls_cfhelpers depends on them.
 FUNCTION(add_circular name)
-	cmake_parse_arguments(CIRCULAR "FAT;PPC;PPC_STRICT" "LINK_FLAGS" "SOURCES;OBJECTS;SIBLINGS;STRONG_SIBLINGS;DEPENDENCIES;UPWARD;STRONG_DEPENDENCIES;PPC_SOURCES;PPC_OBJECT_LIBRARIES;PPC_SIBLINGS;PPC_REEXPORT;PPC_DEFINITIONS;PPC_OPTIONS;PPC_LINK_OPTIONS" ${ARGN})
+	cmake_parse_arguments(CIRCULAR "FAT;PPC;PPC_STRICT" "LINK_FLAGS" "SOURCES;OBJECTS;SIBLINGS;STRONG_SIBLINGS;DEPENDENCIES;UPWARD;STRONG_DEPENDENCIES;PPC_SOURCES;PPC_OBJECT_LIBRARIES;PPC_SIBLINGS;PPC_REEXPORT;PPC_DEFINITIONS;PPC_INCLUDE_DIRECTORIES;PPC_OPTIONS;PPC_LINK_OPTIONS" ${ARGN})
 	#message(STATUS "${name} sources: ${CIRCULAR_SOURCES}")
 	#message(STATUS "${name} siblings ${CIRCULAR_SIBLINGS}")
 	#message(STATUS "${name} deps: ${CIRCULAR_DEPENDENCIES}")
@@ -249,6 +250,7 @@ FUNCTION(add_circular name)
 			SOURCES ${ppc_sources}
 			OBJECT_LIBRARIES ${CIRCULAR_PPC_OBJECT_LIBRARIES}
 			DEFINITIONS ${CIRCULAR_PPC_DEFINITIONS}
+			INCLUDE_DIRECTORIES ${CIRCULAR_PPC_INCLUDE_DIRECTORIES}
 			COMPILE_OPTIONS ${CIRCULAR_PPC_OPTIONS}
 			LINK_OPTIONS ${CIRCULAR_PPC_LINK_OPTIONS}
 			INSTALL_NAME ${DYLIB_INSTALL_NAME}
