@@ -46,6 +46,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 extern struct load_results mldr_load_results;
 #endif
 #include "thread_stack.h"
+#if DARLING_EMU_GUEST_PPC
+#include "../emu/ppc/emu_ppc.h"
+#endif
 #if defined(__aarch64__)
 #include <stddef.h>
 #include <linux/rseq.h>
@@ -137,6 +140,16 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	//
 	// otherwise, allocate them ourselves
 	bool allocated_stack = pth == NULL || args.is_workqueue;
+#if DARLING_EMU_GUEST_PPC
+	if (allocated_stack && mldr_load_results.emulated_ppc) {
+		// The thread object would have to be made in the PowerPC layout of libpthread's: the ppc slice has no
+		// workqueue threads, and libpthread passes the object of every other thread it creates.
+		fprintf(stderr, "mldr: a PowerPC program cannot have workqueue threads\n");
+		pthread_attr_destroy(&attr);
+		errno = ENOTSUP;
+		return NULL;
+	}
+#endif
 	if (allocated_stack) {
 #if DARLING_EMU_GUEST_I386
 		if (mldr_load_results.emulated_i386)
@@ -245,9 +258,10 @@ static void* darling_thread_entry(void* p)
 
 	// guard the new RPC FD
 	void* tsd_base = &dthread->tsd[0];
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST32
+	// the TSD is at the same offset in the i386 and the ppc thread object
 	dthread32_t dthread32 = (dthread32_t)args.pth;
-	if (mldr_load_results.emulated_i386)
+	if (mldr_emulated32(&mldr_load_results))
 		tsd_base = &dthread32->tsd[0];
 #endif
 #if DARLING_EMU_GUEST_X86_64
@@ -274,6 +288,11 @@ static void* darling_thread_entry(void* p)
 	}
 
 	int thread_self_port = args.callbacks->thread_self_trap();
+#if DARLING_EMU_GUEST_PPC
+	if (mldr_load_results.emulated_ppc)
+		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = __builtin_bswap32((uint32_t)thread_self_port);
+	else
+#endif
 #if DARLING_EMU_GUEST_I386
 	if (mldr_load_results.emulated_i386)
 		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (uint32_t)thread_self_port;
@@ -294,8 +313,8 @@ static void* darling_thread_entry(void* p)
 	if (setjmp(t_jmpbuf))
 	{
 		// Terminate the Linux thread
-#if DARLING_EMU_GUEST_I386
-		if (mldr_load_results.emulated_i386)
+#if DARLING_EMU_GUEST32
+		if (mldr_emulated32(&mldr_load_results))
 			emu_guest32_host_munmap(t_freeaddr, t_freesize);
 		else
 #endif
@@ -316,6 +335,11 @@ static void* darling_thread_entry(void* p)
 	if (mldr_load_results.emulated_i386)
 		emu_start_darling_thread32(args.pth, args.port, args.real_entry_point, args.arg1, args.arg2, args.arg3,
 			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr);
+#endif
+#if DARLING_EMU_GUEST_PPC
+	if (mldr_load_results.emulated_ppc)
+		emu_ppc_start_darling_thread(args.pth, args.port, args.real_entry_point, args.arg1, args.arg2, args.arg3,
+			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr, (uintptr_t)tsd_base);
 #endif
 
 	// No additional function calls should occur beyond this point. Otherwise, we will risk our

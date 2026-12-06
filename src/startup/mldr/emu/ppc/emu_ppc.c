@@ -30,9 +30,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "../../elfcalls/elfcalls.h"
 #include "../../loader.h"
 #include <dlfcn.h>
+#include <errno.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <sys/mman.h>
 #include <limits.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,10 +119,107 @@ static void __attribute__((noreturn)) die_with_signal(int sig)
 #define ELF_CALL_INDEX(field) (offsetof(struct elf_calls, field) / sizeof(void*))
 // the most arguments an elf_calls entry takes (darling_thread_create)
 #define ELF_CALL_MAX_ARGS 9
+// the most arguments a guest function mldr calls takes in registers (r3 to r10)
+#define GUEST_CALL_MAX_ARGS 8
 
-// The frame an elf_calls entry reads its arguments from, as an i386 function would (emu_elfcalls32_dispatch): the
-// return address, then the arguments, little-endian. One per thread, in guest memory.
-static __thread uint32_t t_elf_call_frame;
+// The PowerPC ABI of Mac OS X: a frame starts with the back chain, then the CR and LR save words and three more of the
+// linkage area (24 bytes), then a word for each argument (the first eight are passed in r3 to r10). A function that
+// calls none may use 224 bytes below r1 without a frame of its own.
+#define FRAME_ARGS_OFFSET 24
+#define MIN_FRAME_SIZE 64
+#define RED_ZONE_SIZE 224
+
+#define CALLBACK_STACK_SIZE (64 * 1024)
+
+// What mldr keeps for each host thread that runs PowerPC code, made when the thread first needs it and freed when it
+// ends.
+struct ppc_thread {
+	// below 4 GiB: a guard page, the callback stack, then the page of the elf_calls frame
+	void* mapping;
+	size_t mapping_size;
+	// The stack of the guest functions mldr calls while no guest code runs on this thread (the callbacks of a new
+	// thread before its entry point)
+	uint32_t callback_stack_top;
+	// The frame an elf_calls entry reads its arguments from, as an i386 function would (emu_elfcalls32_dispatch): the
+	// return address, then the arguments, little-endian.
+	uint32_t elf_call_frame;
+	// r1 of the guest code whose system call this thread is answering; 0 when it is in none
+	uint32_t guest_sp;
+	// the TSD base (SPR 259) the guest set last on this thread
+	uint32_t tsd_base;
+	// how many guest functions mldr called (emu_ppc_call_guest) have not returned yet
+	unsigned int calls;
+};
+
+static __thread struct ppc_thread* t_thread;
+static pthread_key_t g_thread_key;
+static pthread_once_t g_thread_key_once = PTHREAD_ONCE_INIT;
+
+static void free_thread(void* p)
+{
+	struct ppc_thread* t = p;
+	emu_guest32_host_munmap(t->mapping, t->mapping_size);
+	free(t);
+}
+
+static void make_thread_key(void)
+{
+	if (pthread_key_create(&g_thread_key, free_thread) != 0) {
+		fprintf(stderr, "mldr: cannot create the thread key of the PowerPC threads\n");
+		abort();
+	}
+}
+
+static struct ppc_thread* current_thread(void)
+{
+	if (t_thread != NULL)
+		return t_thread;
+	pthread_once(&g_thread_key_once, make_thread_key);
+
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	const size_t size = page + CALLBACK_STACK_SIZE + page;
+	struct ppc_thread* t = calloc(1, sizeof(*t));
+	uint8_t* map = emu_guest32_host_mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (t == NULL || map == MAP_FAILED) {
+		fprintf(stderr, "mldr: no memory below 4 GiB for the stacks of a PowerPC thread\n");
+		die_with_signal(SIGKILL);
+	}
+	mprotect(map, page, PROT_NONE); // guard below the callback stack
+	t->mapping = map;
+	t->mapping_size = size;
+	t->callback_stack_top = (uint32_t)(uintptr_t)(map + page + CALLBACK_STACK_SIZE);
+	t->elf_call_frame = t->callback_stack_top;
+	pthread_setspecific(g_thread_key, t);
+	t_thread = t;
+	return t;
+}
+
+// Where a guest function that mldr calls returns to: an "sc 3", which ends the run of the backend that called it.
+static uint32_t g_return_stub;
+static pthread_once_t g_return_stub_once = PTHREAD_ONCE_INIT;
+
+static void make_return_stub(void)
+{
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	void* stub = emu_guest32_host_mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (stub == MAP_FAILED) {
+		fprintf(stderr, "mldr: no memory below 4 GiB for the return stub of the PowerPC callbacks\n");
+		die_with_signal(SIGKILL);
+	}
+	const uint32_t sc3 = __builtin_bswap32(0x44000062U);
+	memcpy(stub, &sc3, sizeof(sc3));
+	mprotect(stub, page, PROT_READ | PROT_EXEC);
+	g_return_stub = (uint32_t)(uintptr_t)stub;
+}
+
+// A frame of the minimum size at the 16-byte aligned `top`, with a null back chain; returns its address, the r1 of a
+// function called with it.
+static uint32_t push_frame(uint32_t top)
+{
+	const uint32_t sp = (top & ~15U) - MIN_FRAME_SIZE;
+	memset((void*)(uintptr_t)sp, 0, MIN_FRAME_SIZE);
+	return sp;
+}
 
 static void elf_call_unsupported(struct emu_ppc_cpu* cpu, uint32_t index, const char* why)
 {
@@ -132,10 +232,6 @@ static void elf_call_unsupported(struct emu_ppc_cpu* cpu, uint32_t index, const 
 static enum emu_ppc_next ppc_elf_call(struct emu_ppc_cpu* cpu, uint32_t index)
 {
 	switch (index) {
-	case ELF_CALL_INDEX(darling_thread_create):
-		// its callbacks are guest code, which the i386 dispatcher calls as i386 code
-		elf_call_unsupported(cpu, index, "PowerPC threads");
-		return EMU_PPC_CONTINUE;
 	case ELF_CALL_INDEX(dlsym):
 	case ELF_CALL_INDEX(dlsym_fatal):
 		// the i386 dispatcher returns i386 stubs of the host function
@@ -143,23 +239,21 @@ static enum emu_ppc_next ppc_elf_call(struct emu_ppc_cpu* cpu, uint32_t index)
 		return EMU_PPC_CONTINUE;
 	}
 
-	if (t_elf_call_frame == 0) {
-		void* frame = emu_guest32_host_mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (frame == MAP_FAILED) {
-			fprintf(stderr, "mldr: no memory below 4 GiB for the elf_calls frame of a PowerPC thread\n");
-			die_with_signal(SIGKILL);
-		}
-		t_elf_call_frame = (uint32_t)(uintptr_t)frame;
-	}
-	uint32_t* frame = (uint32_t*)(uintptr_t)t_elf_call_frame;
-	frame[0] = 0;
-	for (int i = 0; i < ELF_CALL_MAX_ARGS && 3 + i <= 10; i++)
+	struct ppc_thread* t = current_thread();
+	uint32_t* frame = (uint32_t*)(uintptr_t)t->elf_call_frame;
+	memset(frame, 0, (1 + ELF_CALL_MAX_ARGS) * sizeof(uint32_t));
+	for (int i = 0; i < GUEST_CALL_MAX_ARGS; i++)
 		frame[1 + i] = cpu->gpr[3 + i];
+	// the ninth argument, in the caller's frame: the stub makes none of its own
+	uint32_t ninth;
+	if (emu_copy_from_guest(&ninth, (const void*)(uintptr_t)(cpu->gpr[1] + FRAME_ARGS_OFFSET +
+		GUEST_CALL_MAX_ARGS * sizeof(uint32_t)), sizeof(ninth)) == 0)
+		frame[1 + GUEST_CALL_MAX_ARGS] = __builtin_bswap32(ninth);
 
 	struct emu_i386_state state;
 	memset(&state, 0, sizeof(state));
 	state.eax = DARLING_EMU_ELFCALL_SYSCALL_BASE + index;
-	state.esp = t_elf_call_frame;
+	state.esp = t->elf_call_frame;
 	emu_elfcalls32_dispatch(index, &state);
 	cpu->gpr[3] = state.eax;
 
@@ -175,14 +269,33 @@ static enum emu_ppc_next ppc_elf_call(struct emu_ppc_cpu* cpu, uint32_t index)
 	return state.unwind_thread ? EMU_PPC_STOP : EMU_PPC_CONTINUE;
 }
 
+static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev);
+
 static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
 {
 	const uint32_t lev = (inst >> 5) & 0x7f;
+	struct ppc_thread* t = current_thread();
 	if (lev == 2) {
 		// libsystem_kernel sets the thread's TSD base, which the guest reads as SPR 259 but cannot write
 		cpu->tsd_base = cpu->gpr[3];
+		t->tsd_base = cpu->gpr[3];
 		return EMU_PPC_CONTINUE;
 	}
+	if (lev == 3 && t->calls != 0 && cpu->pc - 4 == g_return_stub) {
+		// a guest function mldr called returned (call_guest)
+		return EMU_PPC_STOP;
+	}
+
+	// the guest functions mldr calls while it answers this call run below this frame
+	const uint32_t outer_sp = t->guest_sp;
+	t->guest_sp = cpu->gpr[1];
+	const enum emu_ppc_next next = ppc_linux_call(cpu, lev);
+	t->guest_sp = outer_sp;
+	return next;
+}
+
+static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
+{
 	if (lev == 1 && cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT)
 		return ppc_elf_call(cpu, cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE);
 	if (lev != 1) {
@@ -273,6 +386,100 @@ static const struct emu_ppc_host_ops g_ops = {
 	.time_base = ppc_time_base,
 };
 
+// Calls the guest function at `fn` with the arguments in `args` (r3 and up) on the calling host thread, and returns
+// what it returns in r3. It runs below the guest code this thread is in, if any, or on the thread's callback stack.
+static uint32_t call_guest(uint32_t fn, const uint32_t* args, size_t nargs)
+{
+	struct ppc_thread* t = current_thread();
+	pthread_once(&g_return_stub_once, make_return_stub);
+
+	struct emu_ppc_cpu cpu;
+	memset(&cpu, 0, sizeof(cpu));
+	cpu.pc = fn;
+	cpu.lr = g_return_stub;
+	cpu.gpr[1] = push_frame(t->guest_sp != 0 ? t->guest_sp - RED_ZONE_SIZE : t->callback_stack_top);
+	for (size_t i = 0; i < nargs && i < GUEST_CALL_MAX_ARGS; i++)
+		cpu.gpr[3 + i] = args[i];
+	cpu.tsd_base = t->tsd_base;
+
+	t->calls++;
+	g_run(&cpu, &g_ops);
+	t->calls--;
+	return cpu.gpr[3];
+}
+
+// The callbacks a PowerPC program passes to darling_thread_create (struct darling_thread_create_callbacks, as
+// big-endian addresses of PowerPC functions), as host functions that call them. A program has one or two such
+// tables (for threads and for workqueue threads); each gets a slot, which it keeps.
+#define CALLBACK_SLOTS 8U
+enum { SLOT_FREE, SLOT_CLAIMED, SLOT_READY };
+static struct {
+	int state;
+	uint32_t table;
+	uint32_t fn[4];
+} g_callback_slots[CALLBACK_SLOTS];
+
+static unsigned int slot_thread_self_trap(unsigned int s)
+{
+	return call_guest(g_callback_slots[s].fn[0], NULL, 0);
+}
+
+static void slot_thread_set_tsd_base(unsigned int s, void* tsd_base, int unused)
+{
+	const uint32_t args[2] = { (uint32_t)(uintptr_t)tsd_base, (uint32_t)unused };
+	call_guest(g_callback_slots[s].fn[1], args, 2);
+}
+
+static void slot_fd_call(unsigned int s, unsigned int which, int fd)
+{
+	const uint32_t arg = (uint32_t)fd;
+	call_guest(g_callback_slots[s].fn[which], &arg, 1);
+}
+
+#define DEFINE_CALLBACK_SLOT(N) \
+	static unsigned int slot_self_##N(void) { return slot_thread_self_trap(N); } \
+	static void slot_tsd_##N(void* base, int unused) { slot_thread_set_tsd_base(N, base, unused); } \
+	static void slot_guard_##N(int fd) { slot_fd_call(N, 2, fd); } \
+	static void slot_unguard_##N(int fd) { slot_fd_call(N, 3, fd); }
+DEFINE_CALLBACK_SLOT(0) DEFINE_CALLBACK_SLOT(1) DEFINE_CALLBACK_SLOT(2) DEFINE_CALLBACK_SLOT(3)
+DEFINE_CALLBACK_SLOT(4) DEFINE_CALLBACK_SLOT(5) DEFINE_CALLBACK_SLOT(6) DEFINE_CALLBACK_SLOT(7)
+#define CALLBACK_SLOT(N) { slot_self_##N, slot_tsd_##N, slot_guard_##N, slot_unguard_##N }
+static const struct darling_thread_create_callbacks g_host_callbacks[CALLBACK_SLOTS] = {
+	CALLBACK_SLOT(0), CALLBACK_SLOT(1), CALLBACK_SLOT(2), CALLBACK_SLOT(3),
+	CALLBACK_SLOT(4), CALLBACK_SLOT(5), CALLBACK_SLOT(6), CALLBACK_SLOT(7),
+};
+
+static const struct darling_thread_create_callbacks* wrap_thread_callbacks(uint32_t table)
+{
+	uint32_t fn[4];
+	if (emu_copy_from_guest(fn, (const void*)(uintptr_t)table, sizeof(fn)) != 0) {
+		errno = EFAULT;
+		return NULL;
+	}
+	for (unsigned int i = 0; i < 4; i++)
+		fn[i] = __builtin_bswap32(fn[i]);
+
+	for (unsigned int s = 0; s < CALLBACK_SLOTS; s++) {
+		int state = __atomic_load_n(&g_callback_slots[s].state, __ATOMIC_ACQUIRE);
+		if (state == SLOT_FREE && __atomic_compare_exchange_n(&g_callback_slots[s].state, &state, SLOT_CLAIMED, false,
+			__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+			g_callback_slots[s].table = table;
+			memcpy(g_callback_slots[s].fn, fn, sizeof(fn));
+			__atomic_store_n(&g_callback_slots[s].state, SLOT_READY, __ATOMIC_RELEASE);
+			return &g_host_callbacks[s];
+		}
+		// another thread may be filling the slot: the table can only be compared once it is ready
+		while (state == SLOT_CLAIMED)
+			state = __atomic_load_n(&g_callback_slots[s].state, __ATOMIC_ACQUIRE);
+		if (state == SLOT_READY && g_callback_slots[s].table == table &&
+			memcmp(g_callback_slots[s].fn, fn, sizeof(fn)) == 0)
+			return &g_host_callbacks[s];
+	}
+	fprintf(stderr, "mldr: the PowerPC program passed more than %u callback tables for threads\n", CALLBACK_SLOTS);
+	errno = ENOMEM;
+	return NULL;
+}
+
 void emu_ppc_start_main_thread(struct load_results* lr)
 {
 	if (lr->entry_point > UINT32_MAX || lr->stack_top > UINT32_MAX) {
@@ -281,6 +488,8 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 		_exit(1);
 	}
 	load_backend();
+
+	emu_elfcalls32_set_thread_callbacks_wrapper(wrap_thread_callbacks);
 
 	// What the kernel gives a new Darwin PowerPC process: r1 points at the Mach-O header address (for the
 	// dynamic linker) followed by argc, argv, envp and the apple strings (stack.c).
@@ -291,4 +500,37 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 	g_run(&cpu, &g_ops);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(0);
+}
+
+void emu_ppc_start_darling_thread(void* pth, int port, uintptr_t real_entry, uintptr_t arg1, uintptr_t arg2,
+	uintptr_t arg3, uintptr_t entry_point, uintptr_t stack_ptr, uintptr_t tsd_base)
+{
+	if (entry_point > UINT32_MAX || stack_ptr > UINT32_MAX || stack_ptr < MIN_FRAME_SIZE + 16 ||
+		(uintptr_t)pth > UINT32_MAX || real_entry > UINT32_MAX || arg1 > UINT32_MAX || arg2 > UINT32_MAX ||
+		arg3 > UINT32_MAX || tsd_base > UINT32_MAX) {
+		fprintf(stderr, "mldr: the PowerPC thread entry 0x%lx or stack 0x%lx is out of range\n",
+			(unsigned long)entry_point, (unsigned long)stack_ptr);
+		_exit(1);
+	}
+	struct ppc_thread* t = current_thread();
+	t->tsd_base = (uint32_t)tsd_base;
+
+	// libpthread's thread entry takes the thread, its port, the start routine, its argument, the stack and the flags,
+	// in r3 to r8 as a C function would; it never returns.
+	struct emu_ppc_cpu cpu;
+	memset(&cpu, 0, sizeof(cpu));
+	cpu.pc = (uint32_t)entry_point;
+	cpu.gpr[1] = push_frame((uint32_t)stack_ptr);
+	cpu.gpr[3] = (uint32_t)(uintptr_t)pth;
+	cpu.gpr[4] = (uint32_t)port;
+	cpu.gpr[5] = (uint32_t)real_entry;
+	cpu.gpr[6] = (uint32_t)arg1;
+	cpu.gpr[7] = (uint32_t)arg2;
+	cpu.gpr[8] = (uint32_t)arg3;
+	cpu.tsd_base = (uint32_t)tsd_base;
+	g_run(&cpu, &g_ops);
+	// the thread ended itself (darling_thread_terminate), which ends this host thread here
+	emu_elfcalls_flush_deferred_terminate();
+	fprintf(stderr, "mldr: a PowerPC thread stopped without ending\n");
+	abort();
 }

@@ -28,6 +28,13 @@ uint32_t emu_elfcalls32_table(const struct elf_calls* host);
 // guest architecture: only one of the two is called.
 uint32_t emu_elfcalls32_ppc_table(const struct elf_calls* host);
 
+struct darling_thread_create_callbacks;
+// The host functions that call the callbacks a guest passes to darling_thread_create, given the guest address of its
+// table; NULL, with errno set, if it cannot be read or no more tables fit. Without one (an i386 guest) the callbacks
+// are i386 code. A PowerPC guest sets its own (emu/ppc/emu_ppc.c).
+typedef const struct darling_thread_create_callbacks* (*emu_elfcalls32_wrap_callbacks_fn)(uint32_t table);
+void emu_elfcalls32_set_thread_callbacks_wrapper(emu_elfcalls32_wrap_callbacks_fn wrap);
+
 // Answers the call of entry `index` (a syscall number minus DARLING_EMU_ELFCALL_SYSCALL_BASE) made by the guest in
 // `state`: reads its arguments from the guest stack, stores the result in state->eax and returns it.
 long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state);
