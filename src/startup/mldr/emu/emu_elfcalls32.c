@@ -8,6 +8,9 @@
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_stub32.h"
+#if DARLING_EMU_COMPAT32
+#include "emu_compat32.h"
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
@@ -37,11 +40,11 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(free), EC_NAME(realloc), EC_NAME(sysconf), EC_NAME(dserver_socket_address), EC_NAME(dserver_per_thread_socket),
 	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
 	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
-	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block),
+	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block), EC_NAME(linux_signal_syscall),
 };
 
 #define STUB_SIZE EMU_STUB32_SIZE
-#define TABLE_OFFSET 1024 // after the stubs (34 * 16 bytes), in the same page
+#define TABLE_OFFSET 1024 // after the stubs (36 * 16 bytes), in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -101,6 +104,10 @@ static uint32_t build_table(const struct elf_calls* host, bool ppc)
 				table[i] = stub;
 			}
 		}
+#if !DARLING_EMU_COMPAT32
+		// the guest's signal syscalls go to mldr's syscall emulation (emu_syscall32.c) as they are
+		table[EC_INDEX(linux_signal_syscall)] = 0;
+#endif
 		if (mprotect(base, page, PROT_READ | PROT_EXEC) != 0) {
 			fprintf(stderr, "[mldr/emu32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
 			abort();
@@ -956,6 +963,17 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 	case EC_INDEX(free_host_block): // a guest address is the host's
 		ret = CALL(free_host_block, (void*)(uintptr_t)arg[0]);
 		break;
+#if DARLING_EMU_COMPAT32
+	case EC_INDEX(linux_signal_syscall): { // nr and the syscall's first four arguments
+		uint32_t a[5] = { 0 };
+		if (arg_base + sizeof(a) > EMU_GUEST32_TOP || emu_copy_from_guest(a, (const void*)(uintptr_t)arg_base, sizeof(a)) != 0) {
+			ret = -EFAULT;
+			break;
+		}
+		ret = emu_compat32_signal_syscall(a[0], a[1], a[2], a[3], a[4]);
+		break;
+	}
+#endif
 	default:
 		ret = unsupported(index, NOT_YET);
 		break;

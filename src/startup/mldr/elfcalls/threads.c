@@ -193,14 +193,17 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	// block it, but a thread can only handle signals once it has checked in with
 	// darlingserver. Start the thread with all signals blocked, so that until then
 	// they go to other threads (or stay pending); it takes our mask afterwards.
+#if DARLING_EMU_COMPAT32
+	// called from guest code: its mask is the thread's, less the signals that wait to be delivered in guest code
+	uint64_t guest_mask;
+	const bool have_guest_mask = mldr_load_results.emulated_i386 && emu_compat32_guest_sigmask(&guest_mask);
+#endif
 	sigset_t all;
 	sigfillset(&all);
 	pthread_sigmask(SIG_SETMASK, &all, &args.sigmask);
 	const sigset_t own_mask = args.sigmask;
 #if DARLING_EMU_COMPAT32
-	// called from guest code, whose mask is not the one this thread runs 64-bit code with
-	uint64_t guest_mask;
-	if (mldr_load_results.emulated_i386 && emu_compat32_guest_sigmask(&guest_mask)) {
+	if (have_guest_mask) {
 		sigemptyset(&args.sigmask);
 		for (int sig = 1; sig <= 64; sig++) {
 			if (guest_mask & (1ULL << (sig - 1)))
@@ -302,7 +305,7 @@ static void* darling_thread_entry(void* p)
 	args.port = thread_self_port;
 
 #if DARLING_EMU_COMPAT32
-	// args.sigmask is the mask of the thread's guest code; its 64-bit code keeps the guest's signals blocked
+	// args.sigmask is the mask of the thread's guest code, which keeps the C library's own signals blocked
 	if (mldr_load_results.emulated_i386)
 		emu_compat32_adopt_guest_sigmask(&args.sigmask);
 #endif
