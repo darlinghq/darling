@@ -124,7 +124,9 @@ NSNotificationName AVSpeechSynthesisAvailableVoicesDidChangeNotification = @"AVS
 
 - (instancetype)initWithString:(NSString *)string
 {
-	NSAttributedString *attributed = [[NSAttributedString alloc] initWithString:string];
+	// A nil string gives an utterance whose speechString is nil, as on macOS 26.7.3 (black-box
+	// test: tests/src/avfaudio_speech_utterance.m); NSAttributedString itself does not take nil.
+	NSAttributedString *attributed = string ? [[NSAttributedString alloc] initWithString:string] : nil;
 	self = [self initWithAttributedString:attributed];
 	[attributed release];
 	return self;
