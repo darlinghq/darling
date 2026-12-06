@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Runs the PEF fixtures of tests/ppc-cfm through LaunchCFMApp's core (cfm_prepare, cfm_run) on a host whose guest
    is Dolphin's PowerPC interpreter (pefrun.c); no Darling build is needed. Usage:
-   test_pef_run [--mutate=skip-r2-restore|break-reloc] [scenario...]
-   Scenarios: hello (all by default).
+   test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc] [scenario...]
+   Scenarios: hello, lifecycle, init-high, init-fails, missing-lib, missing-sym, weak-lib (all by default).
    A mutant breaks one thing a run must notice; its ctest entry passes only if the named check then fails.
    The expected outputs are written out here, not taken from fixture.h. */
 #include <stdio.h>
@@ -16,12 +16,13 @@
 
 enum {
 	INSN_NOP = 0x60000000,
+	INSN_ORIS_R3 = 0x64630001,  /* oris r3,r3,1 */
 	MAIN_R2_RESTORE = 56,       /* byte offset of "lwz r2,20(r1)" in hello's main: the caller's restore after the call */
 };
 
 static int checks, failures;
 static const char *scenario;
-static int mutate_skip_r2, mutate_break_reloc;
+static int mutate_skip_r2, mutate_swap_init_main, mutate_break_reloc;
 
 #define CHECK(name, cond) do { \
 	checks++; \
@@ -136,10 +137,102 @@ static void run_hello(void)
 	CHECK("exit value 0 (write returned 15, r2 restored)", result == 0);
 }
 
+/* init, main, term: cfm_run runs init and main, the term routine waits for the exit handlers. high_init patches
+   init to return 0x00010000, which is a success (its low 16 bits are 0). */
+static void run_lifecycle(const char *name, int high_init, int init_must_fail)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_error err;
+	uint32_t result = 0xFFFFFFFFu, init, main_, term;
+	enum cfm_status st;
+
+	scenario = name;
+	prepare_ok(high_init ? "lifecycle" : name, b, &f);
+	CHECK("init, main and term are present", f.entries.init.present && f.entries.main.present
+		&& f.entries.term.present);
+	init = f.entries.init.address; main_ = f.entries.main.address; term = f.entries.term.address;
+	if (high_init) {  /* beq becomes a nop, ori r3,r3,1 becomes oris r3,r3,1: r3 is 0x00010000 on success */
+		uint32_t code = pefrun_be32(pefrun_host(init));
+
+		pefrun_patch(code + 4 * 17, INSN_NOP);
+		pefrun_patch(code + 4 * 18, INSN_ORIS_R3);
+	}
+	if (mutate_swap_init_main) {
+		f.entries.init.address = main_;
+		f.entries.main.address = init;
+	}
+	st = cfm_run(&f, pefrun_cfm_host(), 0, &result, &err);
+	if (init_must_fail) {
+		printf("  cfm_run: %s, code %d\n", cfm_status_string(st), (int)err.value);
+		CHECK("init failed with its error code 1", st == CFM_ERR_INIT && (int)err.value == 1);
+		check_calls(1);
+		show_output();
+		CHECK("main did not run: no output", output_is(""));
+		CHECK("term was not registered", pefrun.exit_handler_count == 0);
+		return;
+	}
+	CHECK("cfm_run succeeds", st == CFM_OK);
+	CHECK("term is registered, not yet run", pefrun.exit_handler_count == 1 && pefrun.exit_handlers[0] == term
+		&& pefrun.call_count == 2);
+	CHECK("main returned 0", result == 0);
+	pefrun_run_exit_handlers();
+	check_calls(3);
+	CHECK("init returned the fixture's value", pefrun.calls[0].r3 == (high_init ? 0x00010000u : 0));
+	show_output();
+	CHECK("output, init then main then term", output_is("I\nM\nT\n"));
+	CHECK("vectors called in the order init, main, term", pefrun.calls[0].tvect == init && pefrun.calls[1].tvect == main_
+		&& pefrun.calls[2].tvect == term);
+}
+
+static void run_import_failure(const char *name, enum pef_status want, enum cfm_miss_reason reason,
+	const char *library, const char *symbol)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_error err;
+
+	scenario = name;
+	CHECK("cfm_prepare fails in libpef", prepare(name, b, &f, &err) == CFM_ERR_PEF && err.pef == want);
+	CHECK("the miss is the expected one", err.miss.reason == reason && err.miss.library != NULL
+		&& strcmp(err.miss.library, library) == 0 && (symbol == NULL ? err.miss.symbol == NULL
+		: err.miss.symbol != NULL && strcmp(err.miss.symbol, symbol) == 0));
+	CHECK("nothing ran", pefrun.call_count == 0);
+}
+
+static void run_weak(void)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_error err;
+	uint32_t result = 0xFFFFFFFFu;
+
+	scenario = "weak-lib";
+	prepare_ok("weak-lib", b, &f);
+	CHECK("the import slot of the missing weak library is 0", pefrun_be32(pefrun.regions[1].host + 8) == 0);
+	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	check_calls(1);
+	show_output();
+	CHECK("main saw 0 and returned 0", result == 0);
+	CHECK("output is empty", output_is(""));
+}
+
 static void scenario_run(const char *name)
 {
 	if (strcmp(name, "hello") == 0)
 		run_hello();
+	else if (strcmp(name, "lifecycle") == 0)
+		run_lifecycle("lifecycle", 0, 0);
+	else if (strcmp(name, "init-high") == 0)
+		run_lifecycle("init-high", 1, 0);
+	else if (strcmp(name, "init-fails") == 0)
+		run_lifecycle("init-fails", 0, 1);
+	else if (strcmp(name, "missing-lib") == 0)
+		run_import_failure("missing-lib", PEF_ERR_IMPORT_LIBRARY, CFM_MISS_LIBRARY, "NoSuchLib", NULL);
+	else if (strcmp(name, "missing-sym") == 0)
+		run_import_failure("missing-sym", PEF_ERR_IMPORT_SYMBOL, CFM_MISS_SYMBOL, "StdCLib", "nosuch");
+	else if (strcmp(name, "weak-lib") == 0)
+		run_weak();
 	else {
 		printf("unknown scenario \"%s\"\n", name);
 		exit(2);
@@ -148,7 +241,7 @@ static void scenario_run(const char *name)
 
 int main(int argc, char **argv)
 {
-	static const char *all[] = { "hello" };
+	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib" };
 	int i, from = 1;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);  /* a crash must not lose the lines before it */
@@ -157,10 +250,12 @@ int main(int argc, char **argv)
 
 		if (strcmp(m, "skip-r2-restore") == 0)
 			mutate_skip_r2 = 1;
+		else if (strcmp(m, "swap-init-main") == 0)
+			mutate_swap_init_main = 1;
 		else if (strcmp(m, "break-reloc") == 0)
 			mutate_break_reloc = 1;
 		else {
-			fprintf(stderr, "usage: test_pef_run [--mutate=skip-r2-restore|break-reloc] [scenario...]\n");
+			fprintf(stderr, "usage: test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc] [scenario...]\n");
 			return 2;
 		}
 	}
