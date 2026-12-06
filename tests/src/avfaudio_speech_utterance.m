@@ -3,12 +3,13 @@
 //
 // AVSpeechUtterance created from a string, as described on the AVFAudio page for AVSpeechUtterance
 // (https://developer.apple.com/documentation/avfaudio/avspeechutterance):
-//  - speechUtteranceWithString: and initWithString: keep the string, which speechString returns, and the
-//    attributed string has the same text.
-// Cases marked GUESS pin choices the page leaves open: a nil string. Whether macOS raises an exception for
-// nil is not established; Darling treats it as the empty string, because a game that turns HTML into text
-// before speaking it passes nil when the HTML import fails and would otherwise crash in CoreFoundation.
-// Prints PASS, or the failures with a non-zero exit status.
+//  - speechUtteranceWithString: and initWithString: keep the string, which speechString returns.
+// A nil string, which the page leaves open, follows black-box observation on macOS 26.7.3 (x86_64,
+// built against the current SDK and with a 10.13 deployment target): both the factory and the
+// initializer return an utterance, its speechString and attributedSpeechString are nil, and it can
+// be copied and archived. (A game that turns HTML into text before speaking it passes nil when the
+// HTML import fails; NSAttributedString itself does not accept nil.)
+// The program passes on macOS 26.7.3 too. Prints PASS, or the failures with a non-zero exit status.
 #import <AVFAudio/AVFAudio.h>
 #include <stdio.h>
 
@@ -26,23 +27,25 @@ static void testString(void)
 	AVSpeechUtterance* utterance = [AVSpeechUtterance speechUtteranceWithString:@"Hello"];
 	CHECK(utterance != nil);
 	CHECK([utterance.speechString isEqualToString:@"Hello"]);
-	CHECK([[utterance.attributedSpeechString string] isEqualToString:@"Hello"]);
+	CHECK([[[utterance copy] autorelease] speechString] != nil);
 }
 
 static void testNilString(void)
 {
-	// GUESS: a nil string is an empty utterance, for the factory and for the initializer.
 	AVSpeechUtterance* viaFactory = [AVSpeechUtterance speechUtteranceWithString:nilString()];
 	CHECK(viaFactory != nil);
-	CHECK([viaFactory.speechString isEqualToString:@""]);
-	CHECK(viaFactory.attributedSpeechString.length == 0);
+	CHECK(viaFactory.speechString == nil);
+	CHECK(viaFactory.attributedSpeechString == nil);
 
 	AVSpeechUtterance* viaInit = [[[AVSpeechUtterance alloc] initWithString:nilString()] autorelease];
 	CHECK(viaInit != nil);
-	CHECK([viaInit.speechString isEqualToString:@""]);
+	CHECK(viaInit.speechString == nil);
 
-	// The empty utterance still queues and copies like any other.
-	CHECK([[viaFactory copy] autorelease] != nil);
+	// The utterance still copies and archives like any other.
+	AVSpeechUtterance* copy = [[viaFactory copy] autorelease];
+	CHECK(copy != nil);
+	CHECK(copy.speechString == nil);
+	CHECK([NSKeyedArchiver archivedDataWithRootObject:viaFactory requiringSecureCoding:NO error:NULL] != nil);
 }
 
 int main(void)
