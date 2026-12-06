@@ -37,6 +37,7 @@ set(libraries
 	src/external/libunwind/libunwind.dylib
 	src/external/libcxxabi/libc++abi.dylib
 	src/external/libcxx/libc++.1.dylib
+	src/libgcc/libgcc_s.1.dylib
 	src/external/objc4/runtime/libobjc.A.dylib
 	src/external/libpthread/src/libsystem_pthread.dylib
 	src/external/icu/darling/libicucore.A.dylib
