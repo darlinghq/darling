@@ -38,7 +38,7 @@ typedef long (*sys32_fn)(struct emu_i386_state* state, const uint32_t a[6]);
 struct sys32_entry {
 	const char* name;
 	sys32_fn fn;      // a call that converts structures or needs more than one host call
-	int16_t host_nr;  // else the host syscall that takes the same arguments (0 or -1: none; an unset entry is 0)
+	int16_t host_nr;  // else the host syscall that takes the same arguments (-1: none; 0 is read on x86_64 hosts)
 	int8_t buf, len;  // arguments (0 to 5) that give a buffer's address and length, which must lie below 4 GiB; -1: none
 };
 
@@ -2092,6 +2092,12 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	UNSUPPORTED(383, "statx"),
 };
 
+// An entry made with DIRECT or DIRECT_BUF (an unset one has no name)
+static int has_host_call(const struct sys32_entry* entry)
+{
+	return entry->name != NULL && entry->fn == NULL && entry->host_nr >= 0;
+}
+
 const char* emu_syscall32_name(uint32_t nr)
 {
 	return nr < EMU_SYSCALL32_MAX ? g_table[nr].name : NULL;
@@ -2099,7 +2105,7 @@ const char* emu_syscall32_name(uint32_t nr)
 
 int emu_syscall32_is_translated(uint32_t nr)
 {
-	return nr < EMU_SYSCALL32_MAX && (g_table[nr].fn || g_table[nr].host_nr > 0);
+	return nr < EMU_SYSCALL32_MAX && (g_table[nr].fn || has_host_call(&g_table[nr]));
 }
 
 static void report_unsupported(uint32_t nr)
@@ -2124,9 +2130,9 @@ static long dispatch_syscall32(struct emu_i386_state* state)
 
 	if (entry && entry->fn) {
 		ret = entry->fn(state, a);
-	} else if (entry && entry->host_nr > 0 && entry->buf >= 0 && !guest_range_ok(a[entry->buf], a[entry->len])) {
+	} else if (entry && has_host_call(entry) && entry->buf >= 0 && !guest_range_ok(a[entry->buf], a[entry->len])) {
 		ret = -EFAULT;
-	} else if (entry && entry->host_nr > 0) {
+	} else if (entry && has_host_call(entry)) {
 		ret = emu_guest_host_syscall(entry->host_nr, a[0], a[1], a[2], a[3], a[4], a[5]);
 	} else {
 		report_unsupported(nr);
