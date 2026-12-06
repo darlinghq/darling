@@ -37,7 +37,8 @@ extern "C" {
 //   are not supported, nor are variadic functions (they need a thunk of their own).
 // - A pointer to data with the same layout in both ABIs (bytes, strings, ints, structs of those), and a pointer to a
 //   struct the library never defines (a handle), is passed as it is: the guest and the host share the address space,
-//   and the host heap is below 4 GiB (emu_lowheap32.h). A string the host returns from above 4 GiB is copied.
+//   and the host heap is below 4 GiB (emu_lowheap32.h). A string the host returns from above 4 GiB is copied, and a
+//   handle above 4 GiB (an object in memory the library mapped itself) is given a guest address that stands for it.
 // - Data whose layout differs (pointers, long, ...) has a twin: a copy in the other layout. A guest struct passed to the
 //   host gets a host copy for the call (or for longer, when the function keeps it: the "keep" annotation), a host struct
 //   the guest gets a guest copy that stays until the guest passes it to a function that frees it ("release"). Twins
