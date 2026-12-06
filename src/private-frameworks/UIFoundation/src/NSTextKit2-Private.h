@@ -52,6 +52,8 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     CGFloat _layoutWidth;            // container width and padding the fragments were laid out for
     CGFloat _layoutPadding;
     NSTextStorage *_observedStorage;
+    NSMutableAttributedString *_renderingAttributes; // one character per document character; rendering attributes only
+    id _renderingAttributesValidator;
 }
 @end
 
@@ -75,4 +77,12 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
 @interface NSTextLayoutManager (UIFoundationFragmentsPrivate2)
 - (NSTextContentStorage *) _contentStorage;
 - (NSUInteger) _textLength;
+@end
+
+@interface NSTextLayoutManager (UIFoundationRenderingPrivate)
+// The rendering attributes the characters [from, to) of the document have, as runs: dictionaries and document ranges.
+- (void) _enumerateRenderingRunsInRange: (NSRange) range
+                             usingBlock: (void (^)(NSRange runRange, NSDictionary *attributes)) block;
+- (void) _validateRenderingAttributesForFragment: (NSTextLayoutFragment *) fragment;
+- (void) _adjustRenderingAttributesForEditedRange: (NSRange) editedRange changeInLength: (NSInteger) delta;
 @end

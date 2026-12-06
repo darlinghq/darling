@@ -454,6 +454,8 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     [_laidOutFragments release];
     [_extraLineFragment release];
+    [_renderingAttributes release];
+    [_renderingAttributesValidator release];
     [_textContentManager removeTextLayoutManager: self];
     [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
     [_textContainer release];
@@ -474,8 +476,10 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     if ([manager isKindOfClass: [NSTextContentStorage class]])
         newStorage = ((NSTextContentStorage *) manager).textStorage;
 
-    // The fragments laid out so far belong to the old content.
+    // The fragments laid out so far belong to the old content, and so do the rendering attributes.
     [self _invalidateFragmentsFromOffset: 0];
+    [_renderingAttributes release];
+    _renderingAttributes = nil;
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     _observedStorage = nil;
     if (newStorage != nil) {
@@ -500,7 +504,10 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 
 // An edit of the characters or of their attributes (fonts) leaves the fragments before the edited paragraph as they were.
 - (void) _textStorageDidProcessEditing: (NSNotification *) notification {
-    [self _invalidateFragmentsFromOffset: [[notification object] editedRange].location];
+    NSTextStorage *storage = [notification object];
+    if ([storage editedMask] & NSTextStorageEditedCharacters)
+        [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
+    [self _invalidateFragmentsFromOffset: [storage editedRange].location];
 }
 
 - (void) replaceTextContentManager: (NSTextContentManager *) manager {
