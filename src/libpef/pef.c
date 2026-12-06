@@ -40,6 +40,10 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_RELOC_BOUNDS: return "relocation outside the section";
 	case PEF_ERR_RELOC_BAD_SECTION: return "relocation names a section that is not instantiated";
 	case PEF_ERR_RELOC_BAD_IMPORT: return "relocation names an import that does not exist";
+	case PEF_ERR_RELOC_TRUNCATED: return "relocation instruction cut off by the end of the stream";
+	case PEF_ERR_RELOC_REPEAT_RANGE: return "repeat does not cover whole instructions inside the stream";
+	case PEF_ERR_RELOC_REPEAT_NESTED: return "repeat covers another repeat";
+	case PEF_ERR_RELOC_REPEAT_STALL: return "a repeat run does not move relocAddress forward";
 	}
 	return "unknown status";
 }
