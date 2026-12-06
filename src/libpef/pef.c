@@ -50,6 +50,10 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_RELOC_REPEAT_RANGE: return "repeat does not cover whole instructions inside the stream";
 	case PEF_ERR_RELOC_REPEAT_NESTED: return "repeat covers another repeat";
 	case PEF_ERR_RELOC_REPEAT_STALL: return "a repeat run does not move relocAddress forward";
+	case PEF_ERR_EXPORT_BOUNDS: return "export table exceeds the loader section or its size limits";
+	case PEF_ERR_EXPORT_CHAIN: return "export hash chain exceeds the exported symbol table";
+	case PEF_ERR_EXPORT_SECTION: return "exported symbol has an invalid section or import index";
+	case PEF_ERR_NOT_FOUND: return "no such export";
 	}
 	return "unknown status";
 }

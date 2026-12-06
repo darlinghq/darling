@@ -13,6 +13,11 @@
 #define PEF_IMPORTED_SYMBOL_SIZE 4    /* Figure 8-7 */
 #define PEF_RELOC_HEADER_SIZE 12    /* Listing 8-5 */
 #define PEF_NO_SECTION (-1)         /* Listing 8-3: no main, init or term */
+#define PEF_EXPORT_HASH_ENTRY_SIZE 4  /* Figure 8-23 */
+#define PEF_EXPORT_KEY_SIZE 4         /* Figure 8-24 */
+#define PEF_EXPORTED_SYMBOL_SIZE 10   /* Listing 8-7 */
+#define PEF_EXPORT_SECTION_ABSOLUTE (-2)  /* Listing 8-7: symbolValue is an absolute address */
+#define PEF_EXPORT_SECTION_REEXPORT (-3)  /* Listing 8-7: symbolValue is an imported symbol index */
 
 enum pef_status {
 	PEF_OK = 0,
@@ -57,6 +62,10 @@ enum pef_status {
 	PEF_ERR_PREPARE_ADDRESS,
 	PEF_ERR_IMPORT_LIBRARY,
 	PEF_ERR_IMPORT_SYMBOL,
+	PEF_ERR_EXPORT_BOUNDS,
+	PEF_ERR_EXPORT_CHAIN,
+	PEF_ERR_EXPORT_SECTION,
+	PEF_ERR_NOT_FOUND,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -104,7 +113,8 @@ struct pef_section {
 
 /* The decoded loader header (Listing 8-3). Offsets are in bytes; the main, init and term offsets are
    from the start of their section, every other offset from the start of the loader section. Only
-   the import tables are validated; the relocation and export fields are recorded for later users. */
+   the import tables are validated by pef_loader_open; the export fields are checked by the
+   functions below and the relocation fields are recorded for later users. */
 struct pef_loader {
 	const uint8_t *buf;  /* the loader section contents, inside the container's buffer */
 	size_t len;
@@ -252,5 +262,50 @@ struct pef_prepare_io {
    not run: that is the caller's job. Fails like the functions it calls, and with PEF_ERR_NO_LOADER
    if c has no loader section. Relocations may touch any byte below the section's totalSize (GUESS G38). */
 enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io *io);
+
+/* Exported symbols (Listing 8-7, Figures 8-22 to 8-24). The export key table follows the hash table and the
+   exported symbol table follows the key table, in the order of Figure 8-22. */
+
+/* Where the symbol lives, from the sectionIndex field of Listing 8-7. */
+enum pef_export_kind {
+	PEF_EXPORT_IN_SECTION,  /* value is an offset from the start of section `section` */
+	PEF_EXPORT_ABSOLUTE,    /* sectionIndex -2: value is an absolute address */
+	PEF_EXPORT_REEXPORT,    /* sectionIndex -3: value is the index of an imported symbol that is re-exported */
+};
+
+struct pef_export {
+	const char *name;  /* inside the container's buffer and NOT NUL-terminated: use name_len */
+	uint32_t name_len;
+	uint8_t symbol_class;  /* enum pef_symbol_class; the flag bits of the class byte are dropped */
+	enum pef_export_kind kind;
+	int32_t section;  /* the section index for PEF_EXPORT_IN_SECTION (not checked against the container) */
+	uint32_t value;
+};
+
+/* The hash word of a name (Figure 8-24): its length in the upper 16 bits and an encoding of its bytes in
+   the lower 16. Stops at len bytes or at the first NUL, whichever comes first. */
+uint32_t pef_hash_word(const char *name, uint16_t len);
+
+/* The hash table slot of a hash word for a table of 1 << power entries; power must not exceed 30. */
+uint32_t pef_hash_index(uint32_t hash_word, uint32_t power);
+
+/* Checks that the export hash table, export key table and exported symbol table fit in the loader
+   section, that every hash chain lies inside the tables, and that every exported symbol decodes (see
+   pef_export_symbol). PEF_ERR_EXPORT_BOUNDS: more exports than the 18-bit chain index can reach, a hash
+   table power above 30, or a table that leaves the section. PEF_ERR_EXPORT_CHAIN: a hash chain that
+   leaves the exported symbol table. */
+enum pef_status pef_exports_check(const struct pef_loader *l);
+
+/* Exported symbol `index`, in table order. Besides the statuses of pef_exports_check it fails with
+   PEF_ERR_BAD_INDEX past the exported symbol count, PEF_ERR_LOADER_STRING for a name that leaves the string
+   table, and PEF_ERR_EXPORT_SECTION for a sectionIndex that is -1 or below -3, or a re-exported import
+   index outside the imported symbol table. */
+enum pef_status pef_export_symbol(const struct pef_loader *l, uint32_t index, struct pef_export *out);
+
+/* Looks a name up the way Figure 8-22 describes: hash word, hash slot, then the chain. Only entries whose
+   key matches are decoded, so a damaged entry elsewhere does not fail the lookup. A NUL inside the first
+   name_len bytes ends the name. PEF_ERR_NOT_FOUND when there is no such export, including a name longer
+   than the 16-bit length field can record. */
+enum pef_status pef_find_export(const struct pef_loader *l, const char *name, size_t name_len, struct pef_export *out);
 
 #endif
