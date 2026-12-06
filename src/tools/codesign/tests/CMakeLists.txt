@@ -9,3 +9,6 @@ target_include_directories(codesign-signature-check PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(codesign-signature-check PRIVATE OpenSSL::Crypto)
 add_test(NAME codesign_signature
 	COMMAND codesign-signature-check ${CMAKE_SOURCE_DIR}/src/external/darlingserver/tests/fixtures/codesign)
+
+add_executable(codesign-rules-check check_rules.c ${CMAKE_CURRENT_SOURCE_DIR}/../rules.c)
+add_test(NAME codesign_rules COMMAND codesign-rules-check)
