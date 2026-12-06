@@ -8,7 +8,7 @@
 // UIFoundation's, which macOS does not have, so this test is for Darling only.
 //
 // Also pins the two selectors a nib tool sends to the encoder, as far as their
-// meaning is evident: -isUnorderedCollectionSortingEnabled (a flag, NO) and -serializeDictionary:
+// meaning is evident: -isUnorderedCollectionSortingEnabled (a flag, YES on a new encoder as on macOS 26.7.3) and -serializeDictionary:
 // (the writer of an inlined dictionary, which NSDictionary encoding goes through).
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
@@ -24,6 +24,7 @@ static int failures;
 - (instancetype)initForWritingWithMutableData:(NSMutableData *)data;
 - (void)finishEncoding;
 - (BOOL)isUnorderedCollectionSortingEnabled;
+- (void)setUnorderedCollectionSortingEnabled:(BOOL)enabled;
 - (void)serializeDictionary:(NSDictionary *)dictionary;
 - (instancetype)initForReadingWithData:(NSData *)data;
 - (void)setClass:(Class)cls forClassName:(NSString *)name;
@@ -517,7 +518,52 @@ int main(void)
         }
 
         // ---- isUnorderedCollectionSortingEnabled ----
-        CHECK(![newEncoder([NSMutableData data]) isUnorderedCollectionSortingEnabled], "unordered collections are not sorted");
+        // Observed on macOS 26.7.3 (black box, the same encoder class there): sorting is on by
+        // default; strings and numbers are written in -compare: order, a mix in enumeration order.
+        CHECK([newEncoder([NSMutableData data]) isUnorderedCollectionSortingEnabled], "sorted: unordered collections are sorted by default");
+        {
+            NSArray *words = @[ @"pear", @"apple", @"Zebra", @"banana", @"cherry", @"apple2", @"10", @"9" ];
+            NSArray *sortedWords = @[ @"10", @"9", @"Zebra", @"apple", @"apple2", @"banana", @"cherry", @"pear" ];
+            NSSet *wordSet = [NSSet setWithArray:words];
+            NSMutableDictionary *wordDictionary = [NSMutableDictionary dictionary];
+            for (NSString *w in words) [wordDictionary setObject:@1 forKey:w];
+            NSData *sortedArchive = archive(^(id e) { [e encodeObject:wordSet forKey:@"set"]; [e encodeObject:wordDictionary forKey:@"dictionary"]; });
+            uint32_t sortedHeader[10];
+            NSArray *sortedObjects = rawObjects(sortedArchive, sortedHeader);
+            CHECK([rawMemberStrings(sortedObjects, firstObjectOfClass(sortedObjects, @"NSSet")) isEqual:sortedWords], "sorted: set members in compare: order");
+            NSMutableArray *keys = [NSMutableArray array];
+            for (NSString *s in rawMemberStrings(sortedObjects, firstObjectOfClass(sortedObjects, @"NSMutableDictionary"))) if (![s isEqual:@"?"]) [keys addObject:s];
+            CHECK([keys isEqual:sortedWords], "sorted: dictionary keys in compare: order");
+            CHECK([[decoderFor(sortedArchive) decodeObjectForKey:@"set"] isEqual:wordSet], "sorted: the sorted set decodes equal");
+
+            NSSet *numbers = [NSSet setWithObjects:@3, @1, @2.5, @10, @-4, nil];
+            NSArray *numberObjects = rawObjects(archive(^(id e) { [e encodeObject:numbers forKey:@"n"]; }), sortedHeader);
+            NSMutableArray *numberOrder = [NSMutableArray array];
+            for (RawValue *v in firstObjectOfClass(numberObjects, @"NSSet")->values)
+                if (v->type == tObject) [numberOrder addObject:@(((RawValue *)((RawObject *)numberObjects[v->object])->values[0])->type == tDouble ?
+                                                               ((RawValue *)((RawObject *)numberObjects[v->object])->values[0])->real :
+                                                               (double)((RawValue *)((RawObject *)numberObjects[v->object])->values[0])->integer)];
+            CHECK([numberOrder isEqual:(@[ @-4, @1, @2.5, @3, @10 ])], "sorted: numbers in numeric order");
+
+            NSSet *mixed = [NSSet setWithObjects:@3, @"b", @1, @"a", nil];
+            NSMutableArray *enumerated = [NSMutableArray array];
+            for (id m in mixed) if ([m isKindOfClass:[NSString class]]) [enumerated addObject:m];
+            NSArray *mixedObjects = rawObjects(archive(^(id e) { [e encodeObject:mixed forKey:@"m"]; }), sortedHeader);
+            NSMutableArray *mixedStrings = [NSMutableArray array];
+            for (NSString *s in rawMemberStrings(mixedObjects, firstObjectOfClass(mixedObjects, @"NSSet"))) if (![s isEqual:@"?"]) [mixedStrings addObject:s];
+            CHECK([mixedStrings isEqual:enumerated], "sorted: strings and numbers together keep the enumeration order");
+
+            NSMutableArray *ownOrder = [NSMutableArray array];
+            for (NSString *w in wordSet) [ownOrder addObject:w];
+            NSMutableData *unsortedData = [NSMutableData data];
+            id e = newEncoder(unsortedData);
+            [e setUnorderedCollectionSortingEnabled:NO];
+            CHECK(![e isUnorderedCollectionSortingEnabled], "sorted: sorting can be turned off");
+            [e encodeObject:wordSet forKey:@"set"];
+            [e finishEncoding];
+            NSArray *unsortedObjects = rawObjects(unsortedData, sortedHeader);
+            CHECK([rawMemberStrings(unsortedObjects, firstObjectOfClass(unsortedObjects, @"NSSet")) isEqual:ownOrder], "sorted: turned off, the set keeps its own order");
+        }
 
         // ---- serializeDictionary: ----
         {

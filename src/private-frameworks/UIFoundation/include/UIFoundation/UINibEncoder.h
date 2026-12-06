@@ -42,9 +42,11 @@ struct UINibEncoderState;
 // encoding raises NSInvalidArchiveOperationException. Raises it too if an object failed to encode.
 - (void) finishEncoding;
 
-// Whether NSSet and NSDictionary members are sorted when archived. They are never: the answer is
-// NO and members are written in the collection's own order.
+// Whether the members of an NSSet and the keys of an NSDictionary are archived sorted (YES on a
+// new encoder): in -compare: order when they are all strings or all numbers, else in the
+// collection's own order. With NO, every collection is archived in its own order.
 - (BOOL) isUnorderedCollectionSortingEnabled;
+- (void) setUnorderedCollectionSortingEnabled: (BOOL) enabled;
 
 // Writes the entries of dictionary into the object being encoded as an inlined dictionary: the
 // NSInlinedValue marker, then each key followed by its value. -encodeObject:forKey: of an

@@ -68,6 +68,7 @@ struct UINibEncoderState {
     NSMutableArray *classNames;
     NSMutableDictionary *classIndexes;
     BOOL finished, failed;
+    BOOL unsortedCollections;   // NO (the default): sets and dictionaries are written sorted
 };
 
 static NSString *const UINibRootClassName = @"NSObject";
@@ -168,7 +169,12 @@ static uint8_t integerType(int64_t value)
 
 - (BOOL) isUnorderedCollectionSortingEnabled
 {
-    return NO;
+    return !_s->unsortedCollections;
+}
+
+- (void) setUnorderedCollectionSortingEnabled: (BOOL) enabled
+{
+    _s->unsortedCollections = !enabled;
 }
 
 #pragma mark - Tables
@@ -330,6 +336,27 @@ static BOOL isBuiltinClassName(NSString *name)
     return NO;
 }
 
+// QUIRK: with collection sorting enabled (the default), the members of a set and the keys of a
+// dictionary are written in -compare: order when they are all strings or all numbers, and in
+// enumeration order otherwise (a mix of strings and numbers, or other objects). Not documented
+// (private class). Evidence: black-box observation of UINibEncoder on macOS 26.7.3 (tier 2):
+// -isUnorderedCollectionSortingEnabled answers YES on a new encoder, strings come out as
+// "10" "9" "Zebra" "apple" and numbers as -4 1 2.5 3 10, a set of strings and numbers and a
+// dictionary with string and number keys keep their enumeration order, and after
+// -setUnorderedCollectionSortingEnabled:NO every collection keeps its enumeration order.
+// Test: "sorted" checks in tests/src/uinibencoder_round_trip.m.
+- (NSArray *) _membersInArchiveOrder: (id) collection
+{
+    NSArray *members = [collection isKindOfClass: [NSDictionary class]] ? [collection allKeys] : [collection allObjects];
+    if (_s->unsortedCollections || [members count] < 2)
+        return members;
+    Class kind = [[members objectAtIndex: 0] isKindOfClass: [NSString class]] ? [NSString class] : [NSNumber class];
+    for (id member in members)
+        if (![member isKindOfClass: kind])
+            return members;
+    return [members sortedArrayUsingSelector: @selector(compare:)];
+}
+
 - (void) _encodeNumber: (NSNumber *) number
 {
     if (CFGetTypeID((CFTypeRef) number) == CFBooleanGetTypeID()) {
@@ -370,7 +397,7 @@ static BOOL isBuiltinClassName(NSString *name)
             [self _appendElement: element];
     } else if (builtin && [object isKindOfClass: [NSSet class]]) {
         [self _beginInlinedCollection];
-        for (id element in object)
+        for (id element in [self _membersInArchiveOrder: object])
             [self _appendElement: element];
     } else if (builtin && [object isKindOfClass: [NSDictionary class]]) {
         [self serializeDictionary: object];
@@ -590,7 +617,7 @@ static BOOL isBuiltinClassName(NSString *name)
     if (![dictionary isKindOfClass: [NSDictionary class]])
         [NSException raise: NSInvalidArgumentException format: @"serializeDictionary: needs a dictionary"];
     [self _beginInlinedCollection];
-    for (id key in dictionary) {
+    for (id key in [self _membersInArchiveOrder: dictionary]) {
         [self _appendElement: key];
         [self _appendElement: [dictionary objectForKey: key]];
     }
