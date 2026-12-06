@@ -31,6 +31,7 @@
     CGFloat _descent;
     CGFloat _leading;
     CGFloat _width;
+    CGPoint _origin;
 }
 
 - (instancetype) initWithAttributedString: (NSAttributedString *) attributedString range: (NSRange) range;
@@ -46,5 +47,9 @@
 - (CGFloat) fractionOfDistanceThroughGlyphForPoint: (CGPoint) point;
 // The point is the top left corner of the line; the line hangs below it, whichever way the context's y axis points.
 - (void) drawAtPoint: (CGPoint) point inContext: (CGContextRef) context;
+
+// Where a layout fragment placed the line: typographicBounds then starts at this point of the layout fragment (zero for a
+// line made on its own).
+- (void) _setTypographicOrigin: (CGPoint) origin;
 
 @end

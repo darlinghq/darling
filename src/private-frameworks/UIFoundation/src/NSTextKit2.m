@@ -451,6 +451,9 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 }
 
 - (void) dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver: self];
+    [_laidOutFragments release];
+    [_extraLineFragment release];
     [_textContentManager removeTextLayoutManager: self];
     [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
     [_textContainer release];
@@ -471,6 +474,17 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     if ([manager isKindOfClass: [NSTextContentStorage class]])
         newStorage = ((NSTextContentStorage *) manager).textStorage;
 
+    // The fragments laid out so far belong to the old content.
+    [self _invalidateFragmentsFromOffset: 0];
+    [[NSNotificationCenter defaultCenter] removeObserver: self];
+    _observedStorage = nil;
+    if (newStorage != nil) {
+        _observedStorage = newStorage;
+        [[NSNotificationCenter defaultCenter] addObserver: self
+                                                 selector: @selector(_textStorageDidProcessEditing:)
+                                                     name: NSTextStorageDidProcessEditingNotification
+                                                   object: newStorage];
+    }
     if (oldStorage != newStorage) {
         [_layoutManager retain];
         [oldStorage removeLayoutManager: _layoutManager];
@@ -482,6 +496,11 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
         [_layoutManager release];
     }
     _textContentManager = manager;
+}
+
+// An edit of the characters or of their attributes (fonts) leaves the fragments before the edited paragraph as they were.
+- (void) _textStorageDidProcessEditing: (NSNotification *) notification {
+    [self _invalidateFragmentsFromOffset: [[notification object] editedRange].location];
 }
 
 - (void) replaceTextContentManager: (NSTextContentManager *) manager {
@@ -506,6 +525,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 - (void) setTextContainer: (NSTextContainer *) container {
     if (container == _textContainer)
         return;
+    [self _invalidateFragmentsFromOffset: 0];
 
     [container retain];
     if (_textContainer != nil &&

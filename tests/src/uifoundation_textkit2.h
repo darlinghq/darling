@@ -26,6 +26,46 @@ enum { NSTextContentManagerEnumerationOptionsReverse = 1 << 0 };
 - (NSArray *)textElementsForRange:(NSTextRange *)range;
 @end
 
+@interface NSTextLineFragment : NSObject
+@property(readonly) NSAttributedString *attributedString;
+@property(readonly) NSRange characterRange;
+@property(readonly) CGRect typographicBounds;
+@property(readonly) CGPoint glyphOrigin;
+- (CGPoint)locationForCharacterAtIndex:(NSInteger)index;
+- (void)drawAtPoint:(CGPoint)point inContext:(CGContextRef)context;
+@end
+
+@interface NSTextLayoutFragment : NSObject
+- (instancetype)initWithTextElement:(NSTextElement *)textElement range:(NSTextRange *)rangeInElement;
+@property(readonly, assign) NSTextLayoutManager *textLayoutManager;
+@property(readonly) NSTextElement *textElement;
+@property(readonly) NSTextRange *rangeInElement;
+@property(readonly, copy) NSArray *textLineFragments;
+@property(readonly) NSInteger state;
+@property(readonly) CGRect layoutFragmentFrame;
+@property(readonly) CGRect renderingSurfaceBounds;
+@property(readonly) CGFloat leadingPadding;
+@property(readonly) CGFloat trailingPadding;
+@property(readonly) CGFloat topMargin;
+@property(readonly) CGFloat bottomMargin;
+- (void)invalidateLayout;
+- (void)drawAtPoint:(CGPoint)point inContext:(CGContextRef)context;
+@end
+
+enum {
+    NSTextLayoutFragmentEnumerationOptionsReverse = 1 << 0,
+    NSTextLayoutFragmentEnumerationOptionsEnsuresLayout = 1 << 2,
+    NSTextLayoutFragmentEnumerationOptionsEnsuresExtraLineFragment = 1 << 3,
+};
+
+@interface NSTextLayoutManager (TestLayoutFragments)
+- (id<NSTextLocation>)enumerateTextLayoutFragmentsFromLocation:(id<NSTextLocation>)location
+                                                       options:(NSUInteger)options
+                                                    usingBlock:(BOOL (^)(NSTextLayoutFragment *layoutFragment))block;
+- (NSTextLayoutFragment *)textLayoutFragmentForPosition:(CGPoint)position;
+- (NSTextLayoutFragment *)textLayoutFragmentForLocation:(id<NSTextLocation>)location;
+@end
+
 // A text location for tests: a character offset, as the content storage's own locations are.
 static inline NSTextRange *testRange(NSTextContentStorage *storage, NSUInteger from, NSUInteger to)
 {
