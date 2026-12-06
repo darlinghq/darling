@@ -3,7 +3,7 @@
 #include <string.h>
 
 static const struct emu_dlsym32_sig g_base_sigs[] = {
-	{ "XInitThreads", "i:" }, { "abs", "i:i" }, { "acos", "d:d" }, { "acosf", "f:f" }, { "acosh", "d:d" }, { "acoshf", "f:f" }, { "asin", "d:d" }, { "asinf", "f:f" },
+	{ "XInitThreads", "i:" }, { "abs", "i:i" }, { "access", "i:pi" }, { "acos", "d:d" }, { "acosf", "f:f" }, { "acosh", "d:d" }, { "acoshf", "f:f" }, { "asin", "d:d" }, { "asinf", "f:f" },
 	{ "asinh", "d:d" }, { "asinhf", "f:f" }, { "atan", "d:d" }, { "atan2", "d:dd" }, { "atan2f", "f:ff" }, { "atanf", "f:f" }, { "atanh", "d:d" },
 	{ "atanhf", "f:f" }, { "atof", "d:p" }, { "atoi", "i:p" }, { "atoll", "q:p" }, { "bcmp", "i:ppU" }, { "bzero", "v:pU" }, { "cbrt", "d:d" },
 	{ "cbrtf", "f:f" }, { "ceil", "d:d" }, { "ceilf", "f:f" }, { "copysign", "d:dd" }, { "copysignf", "f:ff" }, { "cos", "d:d" }, { "cosf", "f:f" },
@@ -22,12 +22,12 @@ static const struct emu_dlsym32_sig g_base_sigs[] = {
 	{ "memrchr", "p:piU" }, { "memset", "p:piU" }, { "modf", "d:dp" }, { "modff", "f:fp" }, { "nearbyint", "d:d" }, { "nearbyintf", "f:f" }, { "nextafter", "d:dd" },
 	{ "nextafterf", "f:ff" }, { "pow", "d:dd" }, { "powf", "f:ff" }, { "remainder", "d:dd" }, { "remainderf", "f:ff" }, { "remquo", "d:ddp" }, { "remquof", "f:ffp" },
 	{ "rint", "d:d" }, { "rintf", "f:f" }, { "round", "d:d" }, { "roundf", "f:f" }, { "scalbln", "d:dL" }, { "scalblnf", "f:fL" }, { "scalbn", "d:di" },
-	{ "scalbnf", "f:fi" }, { "sin", "d:d" }, { "sincos", "v:dpp" }, { "sincosf", "v:fpp" }, { "sinf", "f:f" }, { "sinh", "d:d" }, { "sinhf", "f:f" },
+	{ "scalbnf", "f:fi" }, { "setenv", "i:ppi" }, { "sin", "d:d" }, { "sincos", "v:dpp" }, { "sincosf", "v:fpp" }, { "sinf", "f:f" }, { "sinh", "d:d" }, { "sinhf", "f:f" },
 	{ "sqrt", "d:d" }, { "sqrtf", "f:f" }, { "strcasecmp", "i:pp" }, { "strcasestr", "p:pp" }, { "strcat", "p:pp" }, { "strchr", "p:pi" }, { "strchrnul", "p:pi" },
 	{ "strcmp", "i:pp" }, { "strcpy", "p:pp" }, { "strcspn", "U:pp" }, { "strlen", "U:p" }, { "strncasecmp", "i:ppU" }, { "strncat", "p:ppU" }, { "strncmp", "i:ppU" },
 	{ "strncpy", "p:ppU" }, { "strnlen", "U:pU" }, { "strpbrk", "p:pp" }, { "strrchr", "p:pi" }, { "strspn", "U:pp" }, { "strstr", "p:pp" }, { "tan", "d:d" },
 	{ "tanf", "f:f" }, { "tanh", "d:d" }, { "tanhf", "f:f" }, { "tgamma", "d:d" }, { "tgammaf", "f:f" }, { "tolower", "i:i" }, { "toupper", "i:i" },
-	{ "trunc", "d:d" }, { "truncf", "f:f" }, { "y0", "d:d" }, { "y0f", "f:f" }, { "y1", "d:d" }, { "y1f", "f:f" }, { "yn", "d:id" },
+	{ "trunc", "d:d" }, { "truncf", "f:f" }, { "unsetenv", "i:p" }, { "y0", "d:d" }, { "y0f", "f:f" }, { "y1", "d:d" }, { "y1f", "f:f" }, { "yn", "d:id" },
 	{ "ynf", "f:if" },
 };
 

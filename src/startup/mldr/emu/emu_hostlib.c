@@ -28,6 +28,13 @@ extern const struct emu_hl_library emu_hl_lib_png;
 extern const struct emu_hl_library emu_hl_lib_jpeg;
 extern const struct emu_hl_library emu_hl_lib_gif;
 extern const struct emu_hl_library emu_hl_lib_tiff;
+extern const struct emu_hl_library emu_hl_lib_X11;
+extern const struct emu_hl_library emu_hl_lib_XRandR;
+extern const struct emu_hl_library emu_hl_lib_Xi;
+extern const struct emu_hl_library emu_hl_lib_Xcursor;
+extern const struct emu_hl_library emu_hl_lib_Xext;
+extern const struct emu_hl_library emu_hl_lib_xkbfile;
+extern const struct emu_hl_library emu_hl_lib_EGL;
 
 const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_FreeType,
@@ -36,6 +43,13 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_jpeg,
 	&emu_hl_lib_gif,
 	&emu_hl_lib_tiff,
+	&emu_hl_lib_X11,
+	&emu_hl_lib_XRandR,
+	&emu_hl_lib_Xi,
+	&emu_hl_lib_Xcursor,
+	&emu_hl_lib_Xext,
+	&emu_hl_lib_xkbfile,
+	&emu_hl_lib_EGL,
 };
 const size_t emu_hl_library_count = sizeof(emu_hl_libraries) / sizeof(emu_hl_libraries[0]);
 
@@ -58,4 +72,68 @@ const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_libr
 		}
 	}
 	return NULL;
+}
+
+static int compare_named(const void* key, const void* elem)
+{
+	return strcmp((const char*)key, ((const struct emu_hl_named*)elem)->name);
+}
+
+int emu_hl_type_named(const struct emu_hl_library* lib, const char* name)
+{
+	if (lib == NULL || name == NULL)
+		return -1;
+	const struct emu_hl_named* n = lib->nnamed ? bsearch(name, lib->named, lib->nnamed, sizeof(lib->named[0]),
+		compare_named) : NULL;
+	if (n != NULL)
+		return n->type;
+	for (size_t i = 0; i < lib->ntypes; i++)
+		if (strcmp(lib->types[i].name, name) == 0)
+			return (int)i;
+	return -1;
+}
+
+int emu_hl_field_type(const struct emu_hl_library* lib, uint16_t type, const char* field)
+{
+	const struct emu_hl_type* t = &lib->types[type];
+	if (t->kind != EMU_HL_STRUCT && t->kind != EMU_HL_UNION)
+		return -1;
+	for (uint32_t i = 0; i < t->count; i++)
+		if (strcmp(lib->fields[t->first + i].name, field) == 0)
+			return lib->fields[t->first + i].type;
+	return -1;
+}
+
+// The selectors, per group of libraries
+extern const struct emu_hl_selector emu_hl_selectors_x11[];
+
+const struct emu_hl_selector* const emu_hl_selectors[] = {
+	emu_hl_selectors_x11,
+};
+const size_t emu_hl_selector_list_count = sizeof(emu_hl_selectors) / sizeof(emu_hl_selectors[0]);
+
+bool emu_hl_read_field(const struct emu_hl_library* lib, uint16_t type, const char* field, const uint8_t* base,
+	int abi, int64_t* out)
+{
+	const struct emu_hl_type* t = &lib->types[type];
+	if (t->kind != EMU_HL_STRUCT && t->kind != EMU_HL_UNION)
+		return false;
+	for (uint32_t i = 0; i < t->count; i++) {
+		const struct emu_hl_field* f = &lib->fields[t->first + i];
+		if (strcmp(f->name, field) != 0 || f->bits != 0)
+			continue;
+		const struct emu_hl_type* ft = &lib->types[f->type];
+		const uint8_t* p = base + f->offset_bits[abi] / 8;
+		const bool is_signed = ft->kind == EMU_HL_SINT;
+		if (ft->kind != EMU_HL_SINT && ft->kind != EMU_HL_UINT && ft->kind != EMU_HL_POINTER)
+			return false;
+		switch (ft->size[abi]) {
+		case 1: *out = is_signed ? (int64_t)*(const int8_t*)p : (int64_t)*p; return true;
+		case 2: { int16_t v; memcpy(&v, p, 2); *out = is_signed ? v : (int64_t)(uint16_t)v; return true; }
+		case 4: { int32_t v; memcpy(&v, p, 4); *out = is_signed ? v : (int64_t)(uint32_t)v; return true; }
+		case 8: memcpy(out, p, 8); return true;
+		default: return false;
+		}
+	}
+	return false;
 }

@@ -533,6 +533,10 @@ static const struct emu_hl_ann anns[] = {
 	{ 4, EMU_HL_A_OUT, 0 },
 };
 
+static const struct emu_hl_named named[] = {
+	{ 0, 0 },
+};
+
 static const struct emu_hl_func funcs[] = {
 	{ "FcAtomicCreate", 0, 0, 0 },
 	{ "FcAtomicDeleteNew", 5, 0, 0 },
@@ -785,4 +789,5 @@ const struct emu_hl_library emu_hl_lib_fontconfig = {
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
+	named, 0,
 };

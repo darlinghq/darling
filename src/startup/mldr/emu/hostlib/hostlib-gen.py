@@ -31,19 +31,29 @@ The .hostlib file has one directive per line ("#" starts a comment):
 
     library <name>                 the name the tables are known by (emu_hl_lib_<name>)
     soname <file>                  the host library, whose exported functions are described
+    import <file>                  the directives of another file (include, cflags, type, asis, field, view), relative
+                                   to this one: for libraries that share headers
     include <header>               a header to parse, as #include takes it
     cflags <flags>                 for the parse
-    type <typedef>                 describe this type too, though no function names it (for a thunk)
+    source <C declaration>         added to the parse after the includes (a typedef for a type the headers only imply,
+                                   such as the prototype of a callback they pass as a generic function pointer)
+    type <typedef>                 describe this type too, though no function names it, and list it under its typedef
+                                   name (for code that looks types up by name)
     asis <type>                    treat pointers to this type as needing no conversion (memory only one side reads)
+    view <struct> <typedef>        describe <struct>, which the headers leave undefined, with the layout of <typedef>
+                                   (or of what it points to): a struct a library exposes only through a cast
     field <struct> <field> <ann>   count=<sibling field> or count=<n>: a pointer to an array that long;
-                                   string: a char pointer to a string
+                                   string: a char pointer to a string (in an imported file, a field of a struct no
+                                   function uses is ignored)
     fn <function> <arg>:<ann>...   <arg> is 1-based, or "ret". <ann> is one of in, out, inout (what the function does
                                    with the data a pointer points to; by default what the pointer's constness says),
                                    count=<arg> or n=<n> (it points to an array that long), string, keep (the function
                                    keeps the pointer), release (it frees what the pointer points to), sizeof=<arg> (the
                                    integer is the size of what the argument points to), asis (pass the pointer as it
                                    is) and upto=<n> (it points to an array whose length only the library knows: as
-                                   much of it as is readable, at most n elements, is converted)
+                                   much of it as is readable, at most n elements, is converted), countp=<arg> (the
+                                   result, or the pointer an out argument receives, points to an array as long as the
+                                   integer argument <arg> points to after the call)
 
 Needs python3 with the clang bindings (clang.cindex) and the library's development headers. It is run by hand when a
 library is added or its API changes, and its output is checked in: building Darling does not need it.
@@ -66,7 +76,8 @@ CHARS = {K.CHAR_S, K.SCHAR, K.CHAR_U, K.UCHAR}
 
 ANN_WORDS = {"in": "EMU_HL_A_IN", "out": "EMU_HL_A_OUT", "inout": "EMU_HL_A_INOUT", "string": "EMU_HL_A_STRING",
              "count": "EMU_HL_A_COUNT_ARG", "n": "EMU_HL_A_COUNT_CONST", "release": "EMU_HL_A_RELEASE",
-             "keep": "EMU_HL_A_KEEP", "sizeof": "EMU_HL_A_SIZEOF", "asis": "EMU_HL_A_ASIS", "upto": "EMU_HL_A_COUNT_UPTO"}
+             "keep": "EMU_HL_A_KEEP", "sizeof": "EMU_HL_A_SIZEOF", "asis": "EMU_HL_A_ASIS", "upto": "EMU_HL_A_COUNT_UPTO",
+             "countp": "EMU_HL_A_COUNT_DEREF"}
 
 
 def die(msg):
@@ -74,34 +85,51 @@ def die(msg):
     sys.exit(1)
 
 
-def read_config(path):
-    cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "type": [], "library": None, "soname": None}
+def read_config(path, cfg=None, imported=False):
+    if cfg is None:
+        cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "type": [], "view": {}, "library": None,
+               "soname": None, "source": [], "field_opt": set()}
     for n, line in enumerate(open(path), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
         word, _, rest = line.partition(" ")
         rest = rest.strip()
+        if imported and word in ("library", "soname", "fn", "import"):
+            die("%s:%d: %s is not allowed in an imported file" % (path, n, word))
         if word in ("library", "soname"):
             cfg[word] = rest
+        elif word == "import":
+            read_config(os.path.join(os.path.dirname(path), rest), cfg, True)
+        elif word == "view":
+            tag, _, typedef = rest.rpartition(" ")
+            if not tag:
+                die("%s:%d: view needs a struct and a typedef" % (path, n))
+            cfg["view"][tag.strip()] = typedef
         elif word == "include":
-            cfg["includes"].append(rest)
+            if rest not in cfg["includes"]:
+                cfg["includes"].append(rest)
+        elif word == "source":
+            cfg["source"].append(rest)
         elif word == "cflags":
             cfg["cflags"] += rest.split()
         elif word in ("asis", "type"):
-            cfg[word].append(rest)
+            if rest not in cfg[word]:
+                cfg[word].append(rest)
         elif word == "field":
             # field <struct tag> <field> count=<sibling field>|count=<n>|string
             tag, fname, ann = rest.rsplit(None, 2) if rest.count(" ") >= 2 else (None, None, None)
             if tag is None:
                 die("%s:%d: field needs a struct, a field and an annotation" % (path, n))
             cfg["field"][(tag, fname)] = ann
+            if imported:
+                cfg["field_opt"].add((tag, fname))
         elif word == "fn":
             name, *anns = rest.split()
             cfg["fn"][name] = anns
         else:
             die("%s:%d: unknown directive %r" % (path, n, word))
-    if not cfg["library"] or not cfg["soname"]:
+    if not imported and (not cfg["library"] or not cfg["soname"]):
         die("%s: needs library and soname" % path)
     return cfg
 
@@ -129,8 +157,9 @@ def parse(src, target, extra):
 
 
 class Types:
-    def __init__(self, field_anns):
+    def __init__(self, field_anns, views):
         self.field_anns = dict(field_anns)
+        self.views = views   # struct spelling -> (x86_64 type, i386 type) of the layout it is described with
         self.types = []      # dicts
         self.fields = []
         self.params = []
@@ -152,6 +181,9 @@ class Types:
                  "size": [0, 0, 0], "align": [0, 0, 0]}
         self.types.append(entry)
         self.by_key[k] = idx
+        view = self.views.get(c64.spelling.replace("const ", "")) if c64.kind == K.RECORD else None
+        if view is not None:
+            c64, c32 = view
         kind = c64.kind
         if kind == K.ENUM:
             u64 = c64.get_declaration().enum_type.get_canonical()
@@ -186,7 +218,7 @@ class Types:
             else:
                 entry["kind"] = "UNION" if decl.kind == ci.CursorKind.UNION_DECL else "STRUCT"
                 rows = []
-                tag = c64.spelling.replace("const ", "").replace("volatile ", "")
+                tag = entry["name"].replace("const ", "").replace("volatile ", "")
                 names = [a.spelling for a in f64]
                 for a, b in zip(f64, f32):
                     rows.append({"name": a.spelling, "bits": a.get_bitfield_width() if a.is_bitfield() else 0,
@@ -319,7 +351,7 @@ def main():
     if len(sys.argv) != 3:
         die("usage: hostlib-gen.py <library>.hostlib gen/<library>.c")
     cfg = read_config(sys.argv[1])
-    src = "".join("#include %s\n" % i for i in cfg["includes"])
+    src = "".join("#include %s\n" % i for i in cfg["includes"]) + "".join(l + "\n" for l in cfg["source"])
     overlay = tempfile.mkdtemp()
     os.makedirs(os.path.join(overlay, "gnu"))
     open(os.path.join(overlay, "gnu", "stubs-32.h"), "w").close()
@@ -341,20 +373,38 @@ def main():
         if n not in names:
             die("annotated function %s is not an exported function with a prototype" % n)
 
-    types = Types(cfg["field"])
+    views = {}
+    for tag, typedef in cfg["view"].items():
+        found = []
+        for tu in (tu64, tu32):
+            c = next((c for c in tu.cursor.walk_preorder()
+                      if c.kind == ci.CursorKind.TYPEDEF_DECL and c.spelling == typedef), None)
+            if c is None:
+                die("view %s: no typedef %s" % (tag, typedef))
+            t = c.underlying_typedef_type.get_canonical()
+            found.append(t.get_pointee().get_canonical() if t.kind == K.POINTER else t)
+        views[tag] = tuple(found)
+    types = Types(cfg["field"], views)
     funcs = []
     for n in names:
         funcs.append((n, types.intern(f64[n].type, f32[n].type)))
     # types no function names, which a thunk looks up by name
     wanted = set(cfg["type"])
+    named = []
     for c64 in tu64.cursor.walk_preorder():
         if c64.kind == ci.CursorKind.TYPEDEF_DECL and c64.spelling in wanted:
             c32 = next(c for c in tu32.cursor.walk_preorder()
                        if c.kind == ci.CursorKind.TYPEDEF_DECL and c.spelling == c64.spelling)
-            types.intern(c64.underlying_typedef_type, c32.underlying_typedef_type)
+            named.append((c64.spelling, types.intern(c64.underlying_typedef_type, c32.underlying_typedef_type)))
             wanted.discard(c64.spelling)
     if wanted:
         die("no typedef %s" % ", ".join(sorted(wanted)))
+    unused_opt = sorted(k for k in cfg["field_opt"] if k in types.field_anns)
+    for k in unused_opt:
+        types.field_anns.pop(k)
+    if unused_opt and os.environ.get("HOSTLIB_GEN_VERBOSE"):
+        sys.stderr.write("hostlib-gen: imported field annotations not used here: %s\n" %
+                         ", ".join("%s.%s" % k for k in unused_opt))
     if types.field_anns:
         die("annotated fields of no struct the functions use: %s" %
             ", ".join("%s.%s" % k for k in sorted(types.field_anns)))
@@ -420,6 +470,13 @@ def main():
         o.append("\t{ 0, 0, 0 },")
     o.append("};")
     o.append("")
+    o.append("static const struct emu_hl_named named[] = {")
+    for n, tid in sorted(named):
+        o.append("\t{ %s, %d }," % (c_str(n), tid))
+    if not named:
+        o.append("\t{ 0, 0 },")
+    o.append("};")
+    o.append("")
     o.append("static const struct emu_hl_func funcs[] = {")
     for n, tid, first, count in func_rows:
         o.append("\t{ %s, %d, %d, %d }," % (c_str(n), tid, first, count))
@@ -430,6 +487,7 @@ def main():
     o.append("\ttypes, sizeof(types) / sizeof(types[0]),")
     o.append("\tfields, params, anns,")
     o.append("\tfuncs, sizeof(funcs) / sizeof(funcs[0]),")
+    o.append("\tnamed, %d," % len(named))
     o.append("};")
     with open(sys.argv[2], "w") as fh:
         fh.write("\n".join(o) + "\n")

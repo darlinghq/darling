@@ -18,7 +18,7 @@ extern "C" {
 // per-thread guest dlerror buffers), exit, get_errno, sysconf, darling_thread_create, darling_thread_terminate,
 // darling_thread_get_stack (below 4 GiB), sem_*, shm_*, malloc, free and realloc (guest memory, below 4 GiB),
 // dserver_socket_address (a guest copy), inherited_nofile_limit (copied out fault-safely), native_fork, postfork_child,
-// and the darlingserver per-thread socket and process lifetime pipe calls. Unset host hooks log once and return NULL/-1.
+// free_host_block, and the darlingserver per-thread socket and process lifetime pipe calls. Unset host hooks log once and return NULL/-1.
 //
 // Builds the table, in guest memory, on the first call and returns its guest address; later calls return the same one
 // (updating the host table if `host` is non-NULL). Aborts, with a message, if the guest space cannot give it a page.

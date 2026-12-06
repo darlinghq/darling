@@ -624,6 +624,21 @@ int native_prot(int prot)
 // Whether this mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h), instead of
 // executing mldr32 for it: it does where the build has the backend and the kernel runs 32-bit code, unless
 // DARLING_I386_IN_PROCESS=0 is in the environment.
+#if __x86_64__
+// The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h). darlingserver takes the task's
+// from the exec check-in, and lays out the Mach messages it delivers (out-of-line memory and port descriptors) and
+// the thread states it hands over to match; an i386 program this mldr runs makes those calls from its own i386
+// libsystem_kernel, so the task has to be an i386 one.
+int mldr_rpc_architecture(void)
+{
+#if DARLING_EMU_GUEST_I386
+	if (mldr_load_results.emulated_i386)
+		return dserver_rpc_architecture_i386;
+#endif
+	return dserver_rpc_architecture_x86_64;
+}
+#endif
+
 static bool i386_in_process(void)
 {
 #if DARLING_EMU_COMPAT32

@@ -713,6 +713,8 @@ static int g_exit_status = -1, g_closed_socket = -1, g_closed_pipe = -1, g_refre
 static void fake_exit(int status) { g_exit_status = status; }
 static int fake_native_fork(void) { return 4242; }
 static void fake_postfork_child(void) { g_postfork_called++; }
+static void* g_freed_host_block;
+static int fake_free_host_block(void* p) { g_freed_host_block = p; return p == (void*)0x5000; }
 static int fake_errno(void) { return errno; }
 static long fake_sysconf(int name) { return 2L * name + 1; }
 static int fake_socket(void) { return 41; }
@@ -905,6 +907,7 @@ static void test_elfcalls32(void)
 	host.darling_thread_get_stack = fake_stack;
 	host.native_fork = fake_native_fork;
 	host.postfork_child = fake_postfork_child;
+	host.free_host_block = fake_free_host_block;
 
 	const uint32_t table = emu_elfcalls32_table(&host);
 	check(table != 0 && emu_elfcalls32_table(&host) == table, "the table is built once, in guest memory");
@@ -953,6 +956,8 @@ static void test_elfcalls32(void)
 	check(elfcall(EC(darling_thread_get_stack), 0, 0, NULL) == 0x12340000, "darling_thread_get_stack returns the host's main stack, which is below 4 GiB");
 	check(elfcall(EC(native_fork), 0, 0, NULL) == 4242, "elf_calls native_fork calls the host hook under fork locks");
 	check(elfcall(EC(postfork_child), 0, 0, NULL) == 0 && g_postfork_called == 1, "elf_calls postfork_child calls the host hook");
+	check(elfcall(EC(free_host_block), 0x5000, 0, NULL) == 1 && g_freed_host_block == (void*)0x5000 &&
+		elfcall(EC(free_host_block), 0x6000, 0, NULL) == 0, "free_host_block passes the pointer and returns what the host says");
 
 	// the darlingserver socket address: a copy in guest memory, made once
 	const uint32_t sock = (uint32_t)elfcall(EC(dserver_socket_address), 0, 0, NULL);
@@ -2160,7 +2165,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 177 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 180 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2174,7 +2179,7 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 931 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 934 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",

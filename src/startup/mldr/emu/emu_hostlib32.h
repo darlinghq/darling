@@ -59,10 +59,14 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const struct emu_hl_ann* anns,
 	size_t nanns, const char* name, const void* fn, struct emu_i386_state* st);
 
-// For thunks: the guest address of a guest copy of host object `host`, of the type named `type_name` (its spelling in
-// the description, e.g. "struct TT_OS2_"), made or brought up to date now; it stays until the guest frees it through
-// the library. 0 on failure.
+// For thunks: the guest address of a guest copy of host object `host`, of the type named `type_name` (a typedef the
+// description names, or a type's spelling, e.g. "struct TT_OS2_"), made or brought up to date now; it stays until the
+// host frees the object or the guest frees it through the library. 0 on failure.
 uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char* type_name, void* host);
+
+// For thunks: a host function of the function pointer type `type_name` of lib (a typedef the description names) that
+// calls guest function `guest_fn`. NULL on failure.
+void* emu_hostlib32_host_callback(const struct emu_hl_library* lib, const char* type_name, uint32_t guest_fn);
 
 // For thunks: the host address a guest pointer to data of lib stands for: the host data a guest copy is of, or the
 // guest address itself. Does not bring anything up to date.

@@ -85,6 +85,14 @@ struct elf_calls
 	// reinitialize mldr's locks before the child closes the parent's descriptors
 	// through the socket bitmap.
 	void (*postfork_child)(void);
+
+	// Frees `ptr` and returns 1 when it is a block of the host heap that the
+	// host libraries a 32-bit guest calls allocate from (below 4 GiB, see
+	// emu/emu_lowheap32.h); returns 0 and leaves `ptr` alone otherwise. For a
+	// Darwin free() given a pointer that no malloc zone owns: a block a host
+	// library allocated for its caller to release, such as jpeg_mem_dest's
+	// buffer. NULL when this mldr runs no such guest.
+	int (*free_host_block)(void* ptr);
 };
 
 /* Table entries and dlsym results are raw host addresses, but arm64e

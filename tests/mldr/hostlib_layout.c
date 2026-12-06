@@ -32,6 +32,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <gif_lib.h>
 #include <tiffio.h>
 #include <fontconfig/fontconfig.h>
+#if MLDR_TEST_X11
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/XKBlib.h>
+#include <X11/extensions/Xrandr.h>
+#include <X11/extensions/XInput2.h>
+#include <X11/Xcursor/Xcursor.h>
+#endif
 #include "emu/emu_hostlib.h"
 
 static int failures;
@@ -71,11 +79,53 @@ static void check_field(const struct emu_hl_library* lib, const char* type, cons
 	failures++;
 }
 
+// the i386 size, which this compiler cannot tell: a value the i386 ABI fixes
+static void check_i386_size(const struct emu_hl_library* lib, const char* name, uint32_t size)
+{
+	const struct emu_hl_type* t = find_type(lib, name);
+	if (t == NULL || t->size[EMU_HL_ABI_I386] != size) {
+		printf("FAIL: %s %s: i386 size %u, expected %u\n", lib->name, name, t ? t->size[EMU_HL_ABI_I386] : 0, size);
+		failures++;
+	}
+}
+
 #define TYPE(lib, name, ctype) check_type(&emu_hl_lib_##lib, name, sizeof(ctype))
 #define FIELD(lib, name, ctype, field) check_field(&emu_hl_lib_##lib, name, #field, offsetof(ctype, field))
 
 extern const struct emu_hl_library emu_hl_lib_FreeType, emu_hl_lib_fontconfig, emu_hl_lib_png, emu_hl_lib_jpeg,
 	emu_hl_lib_gif, emu_hl_lib_tiff;
+#if MLDR_TEST_X11
+extern const struct emu_hl_library emu_hl_lib_X11, emu_hl_lib_XRandR, emu_hl_lib_Xi, emu_hl_lib_Xcursor;
+
+static void check_x11(void)
+{
+	// Display is opaque in Xlib.h; the description takes the layout Xlib.h gives _XPrivDisplay
+	typedef __typeof__(*(_XPrivDisplay)0) priv_display;
+	TYPE(X11, "struct _XDisplay", priv_display);
+	FIELD(X11, "struct _XDisplay", priv_display, screens);
+	FIELD(X11, "struct _XDisplay", priv_display, request);
+	TYPE(X11, "union _XEvent", XEvent);
+	check_i386_size(&emu_hl_lib_X11, "union _XEvent", 96); // long pad[24]
+	TYPE(X11, "XKeyEvent", XKeyEvent);
+	FIELD(X11, "XKeyEvent", XKeyEvent, keycode);
+	TYPE(X11, "XClientMessageEvent", XClientMessageEvent);
+	FIELD(X11, "XClientMessageEvent", XClientMessageEvent, data);
+	TYPE(X11, "struct _XImage", XImage);
+	FIELD(X11, "struct _XImage", XImage, f);
+	check_i386_size(&emu_hl_lib_X11, "struct _XImage", 88);
+	TYPE(X11, "Screen", Screen);
+	FIELD(X11, "Screen", Screen, root_visual);
+	TYPE(X11, "XWindowAttributes", XWindowAttributes);
+	FIELD(X11, "XWindowAttributes", XWindowAttributes, screen);
+	TYPE(X11, "union _XkbEvent", XkbEvent);
+	TYPE(XRandR, "struct _XRRScreenResources", XRRScreenResources);
+	FIELD(XRandR, "struct _XRRScreenResources", XRRScreenResources, outputs);
+	TYPE(Xi, "XIDeviceInfo", XIDeviceInfo);
+	FIELD(Xi, "XIDeviceInfo", XIDeviceInfo, classes);
+	TYPE(Xcursor, "struct _XcursorImage", XcursorImage);
+	FIELD(Xcursor, "struct _XcursorImage", XcursorImage, pixels);
+}
+#endif
 
 int main(void)
 {
@@ -102,6 +152,9 @@ int main(void)
 	FIELD(gif, "struct GifFileType", GifFileType, UserData);
 	TYPE(fontconfig, "struct _FcFontSet", FcFontSet);
 	FIELD(fontconfig, "struct _FcFontSet", FcFontSet, fonts);
+#if MLDR_TEST_X11
+	check_x11();
+#endif
 
 	static const char* const names[] = { "FT_Load_Glyph", "FcFontMatch", "png_read_png", "jpeg_read_scanlines",
 		"DGifSlurp", "TIFFClientOpen" };
