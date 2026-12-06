@@ -55,6 +55,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     NSMutableAttributedString *_renderingAttributes; // one character per document character; rendering attributes only
     id _renderingAttributesValidator;
     id _viewportLayoutController;
+    BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
 }
 @end
 
@@ -86,4 +87,8 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
                              usingBlock: (void (^)(NSRange runRange, NSDictionary *attributes)) block;
 - (void) _validateRenderingAttributesForFragment: (NSTextLayoutFragment *) fragment;
 - (void) _adjustRenderingAttributesForEditedRange: (NSRange) editedRange changeInLength: (NSInteger) delta;
+@end
+
+@interface NSTextLayoutManager (UIFoundationAdoption)
+- (void) _adoptLayoutManager: (NSLayoutManager *) layoutManager textContainer: (NSTextContainer *) container;
 @end

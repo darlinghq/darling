@@ -458,7 +458,8 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     [_renderingAttributesValidator release];
     [_viewportLayoutController release];
     [_textContentManager removeTextLayoutManager: self];
-    [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
+    if (!_adoptedLayoutManager)
+        [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
     [_textContainer release];
     [_templateTextContainer release];
     [_layoutManager release];
@@ -490,7 +491,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
                                                      name: NSTextStorageDidProcessEditingNotification
                                                    object: newStorage];
     }
-    if (oldStorage != newStorage) {
+    if (oldStorage != newStorage && !_adoptedLayoutManager) {
         [_layoutManager retain];
         [oldStorage removeLayoutManager: _layoutManager];
         // Removal from a text storage leaves the layout manager's unretained
@@ -525,6 +526,16 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     return _textContainer;
 }
 
+// For a text view that has TextKit 2 objects: this layout manager works for the view's own layout manager and container,
+// which stay attached to the view's text storage; none of them is changed or detached by this object.
+- (void) _adoptLayoutManager: (NSLayoutManager *) layoutManager textContainer: (NSTextContainer *) container {
+    [layoutManager retain];
+    [_layoutManager release];
+    _layoutManager = layoutManager;
+    _adoptedLayoutManager = YES;
+    [self setTextContainer: container];
+}
+
 - (NSArray *) textContainers {
     return _textContainer ? [NSArray arrayWithObject: _textContainer]
                           : [NSArray array];
@@ -536,6 +547,12 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     [self _invalidateFragmentsFromOffset: 0];
 
     [container retain];
+    // An adopted layout manager is the text view's own; its containers are not ours to move.
+    if (_adoptedLayoutManager) {
+        [_textContainer release];
+        _textContainer = container;
+        return;
+    }
     if (_textContainer != nil &&
         [_layoutManager respondsToSelector: @selector
                         (removeTextContainerAtIndex:)]) {
