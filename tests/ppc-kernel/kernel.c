@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
-// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls, darlingserver
-// RPC and Mach messages through it.
+// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat and pipe
+// among them), darlingserver RPC and Mach messages through it.
 #include <stdint.h>
 #include <string.h>
 #include <mach/message.h>
@@ -14,6 +14,7 @@ extern int __simple_printf(const char*, ...);
 long ppc_kernel_bsd(long nr, long a1, long a2, long a3);
 long ppc_kernel_mach(long nr, long a1, long a2, long a3);
 extern long sys_pipe(int fd[2]);
+extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
 extern long sys_exit(int);
 extern int clock_gettime(int, void*);
@@ -56,6 +57,21 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(ppc_kernel_bsd(4, fds[1], (long) "ab", 2) == 2);
 	char buf[4] = { 0 };
 	CHECK(sys_read(fds[0], buf, 2) == 2 && buf[0] == 'a' && buf[1] == 'b');
+	// the pipe system call stub, which takes the write end from the second result register
+	int sfds[2] = { -1, -1 };
+	CHECK(__pipe(sfds) == 0 && sfds[0] >= 0 && sfds[1] >= 0 && sfds[0] != sfds[1]);
+	CHECK(ppc_kernel_bsd(4, sfds[1], (long) "cd", 2) == 2);
+	CHECK(sys_read(sfds[0], buf, 2) == 2 && buf[0] == 'c' && buf[1] == 'd');
+
+	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
+	static const char lib[] = "/usr/lib/libSystem.B.dylib";
+	uint32_t st[36];
+	memset(st, 0xff, sizeof(st));
+	long sr = ppc_kernel_bsd(188 /* SYS_stat */, (long) lib, (long) st, 0);
+	CHECK(sr == 0 && (((uint16_t*) st)[4] & 0170000) == 0100000 && st[13] > 0);
+	memset(st, 0xff, sizeof(st));
+	sr = ppc_kernel_bsd(338 /* SYS_stat64 */, (long) lib, (long) st, 0);
+	CHECK(sr == 0 && (((uint16_t*) st)[2] & 0170000) == 0100000 && st[25] > 0);
 
 	struct { long sec, nsec; } ts = { 0, 0 };
 	CHECK(clock_gettime(1 /* CLOCK_MONOTONIC */, &ts) == 0 && ts.nsec >= 0 && ts.nsec < 1000000000 && ts.sec >= 0);
