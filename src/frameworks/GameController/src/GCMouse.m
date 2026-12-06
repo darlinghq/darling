@@ -115,6 +115,7 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 		return nil;
 
 	_handlerQueue = dispatch_get_main_queue();
+	dispatch_retain(_handlerQueue);
 
 	NSString *name = @"Mouse";
 	NSUInteger auxiliary = 0;
@@ -143,8 +144,12 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 
 - (void)dealloc
 {
+	// the profile does not retain its device, and the application may keep the profile
+	[_mouseInput _clearDevice];
 	[_vendorName release];
 	[_mouseInput release];
+	if (_handlerQueue)
+		dispatch_release(_handlerQueue);
 	[super dealloc];
 }
 
@@ -183,18 +188,29 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 	return YES;
 }
 
+// The property is strong: the queue is retained for as long as it is set, and a caller gets it
+// autoreleased, so that a setHandlerQueue: on another thread cannot free it under the caller.
 - (dispatch_queue_t)handlerQueue
 {
 	@synchronized (self) {
-		return _handlerQueue;
+		dispatch_queue_t queue = _handlerQueue ? _handlerQueue : dispatch_get_main_queue();
+		dispatch_retain(queue);
+		return [(id)queue autorelease];
 	}
 }
 
 - (void)setHandlerQueue:(dispatch_queue_t)queue
 {
+	if (!queue)
+		queue = dispatch_get_main_queue();
+	dispatch_retain(queue);
+	dispatch_queue_t old;
 	@synchronized (self) {
-		_handlerQueue = queue ? queue : dispatch_get_main_queue();
+		old = _handlerQueue;
+		_handlerQueue = queue;
 	}
+	if (old)
+		dispatch_release(old);
 }
 
 // Sends the movement of one input report to the handler on the handler queue, as one call.
@@ -208,6 +224,7 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 			return;
 		_movePending = YES;
 		queue = _handlerQueue;
+		dispatch_retain(queue);
 	}
 	dispatch_async(queue, ^{
 		float x, y;
@@ -222,6 +239,7 @@ NSString *const GCMouseDidStopBeingCurrentNotification = @"GCMouseDidStopBeingCu
 			handler(_mouseInput, x, y);
 		[handler release];
 	});
+	dispatch_release(queue);
 }
 
 - (void)handleHIDValue:(IOHIDValueRef)value

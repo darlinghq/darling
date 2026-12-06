@@ -96,13 +96,18 @@ NSString *const GCKeyboardDidDisconnectNotification = @"GCKeyboardDidDisconnectN
 	if (!self)
 		return nil;
 	_handlerQueue = dispatch_get_main_queue();
+	dispatch_retain(_handlerQueue);
 	_keyboardInput = [[GCKeyboardInput alloc] initWithKeyboard:self];
 	return self;
 }
 
 - (void)dealloc
 {
+	// the profile does not retain its device, and the application may keep the profile
+	[_keyboardInput _clearDevice];
 	[_keyboardInput release];
+	if (_handlerQueue)
+		dispatch_release(_handlerQueue);
 	[super dealloc];
 }
 
@@ -131,18 +136,29 @@ NSString *const GCKeyboardDidDisconnectNotification = @"GCKeyboardDidDisconnectN
 	return GCProductCategoryKeyboard;
 }
 
+// The property is strong: the queue is retained for as long as it is set, and a caller gets it
+// autoreleased, so that a setHandlerQueue: on another thread cannot free it under the caller.
 - (dispatch_queue_t)handlerQueue
 {
 	@synchronized (self) {
-		return _handlerQueue;
+		dispatch_queue_t queue = _handlerQueue ? _handlerQueue : dispatch_get_main_queue();
+		dispatch_retain(queue);
+		return [(id)queue autorelease];
 	}
 }
 
 - (void)setHandlerQueue:(dispatch_queue_t)queue
 {
+	if (!queue)
+		queue = dispatch_get_main_queue();
+	dispatch_retain(queue);
+	dispatch_queue_t old;
 	@synchronized (self) {
-		_handlerQueue = queue ? queue : dispatch_get_main_queue();
+		old = _handlerQueue;
+		_handlerQueue = queue;
 	}
+	if (old)
+		dispatch_release(old);
 }
 
 // A key code is the usage of the key on the Keyboard/Keypad page. Usages below 4 are the

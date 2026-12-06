@@ -111,6 +111,35 @@ static void test_keyboard(void)
 	[nc removeObserver:o2];
 }
 
+static volatile int g_queue_freed;
+/* libdispatch calls a finalizer only for an object that has a context. */
+static void queue_freed(void *ctx) { __atomic_add_fetch((volatile int *)ctx, 1, __ATOMIC_SEQ_CST); }
+
+/* What SDL does: a fresh queue is assigned and the application drops its reference; the mouse keeps it. */
+static void test_mouse_handler_queue(GCMouse *mouse)
+{
+	dispatch_queue_t q = dispatch_queue_create("gc.test.mouse.handler", DISPATCH_QUEUE_SERIAL);
+	dispatch_set_context(q, (void *)&g_queue_freed);
+	dispatch_set_finalizer_f(q, queue_freed);
+	g_queue_freed = 0;
+	mouse.handlerQueue = q;
+	dispatch_release(q);
+	spin(0.1);
+	BOOL alive = g_queue_freed == 0;
+	check("mouse handlerQueue is strong: the queue the application released is kept alive", alive);
+	@autoreleasepool {
+		dispatch_queue_t got = [mouse handlerQueue];
+		if (alive) {
+			__block BOOL ran = NO;
+			dispatch_async(got, ^{ ran = YES; });
+			check("a block dispatched to [mouse handlerQueue] runs", wait_for(^BOOL { return ran; }));
+		}
+		mouse.handlerQueue = nil;
+		check("nil resets the mouse handlerQueue to the main queue", [mouse handlerQueue] == dispatch_get_main_queue());
+	}
+	check("the mouse's queue is released when it is replaced", wait_for(^BOOL { return g_queue_freed == 1; }));
+}
+
 static void test_mouse(void)
 {
 	NSUInteger before = [[GCMouse mice] count];
@@ -137,6 +166,7 @@ static void test_mouse(void)
 	GCMouseInput *input = [mouse mouseInput];
 	check("mouseInput exists and is the physical input profile", input != nil && [mouse physicalInputProfile] == input);
 	check("left, right and middle buttons exist", [input leftButton] && [input rightButton] && [input middleButton]);
+	test_mouse_handler_queue(mouse);
 
 	__block int leftChanges = 0;
 	__block BOOL leftState = NO;
