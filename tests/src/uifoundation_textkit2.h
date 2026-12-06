@@ -77,3 +77,23 @@ static inline NSUInteger testOffset(NSTextContentStorage *storage, id<NSTextLoca
 {
     return (NSUInteger)[storage offsetFromLocation:[[storage documentRange] location] toLocation:location];
 }
+
+enum {
+    NSTextLayoutManagerSegmentTypeStandard = 0,
+    NSTextLayoutManagerSegmentTypeSelection = 1,
+};
+enum {
+    NSTextLayoutManagerSegmentOptionsRangeNotRequired = 1 << 0,
+    NSTextLayoutManagerSegmentOptionsMiddleFragmentsExcluded = 1 << 1,
+    NSTextLayoutManagerSegmentOptionsHeadSegmentExtended = 1 << 2,
+    NSTextLayoutManagerSegmentOptionsTailSegmentExtended = 1 << 3,
+    NSTextLayoutManagerSegmentOptionsUpstreamAffinity = 1 << 4,
+};
+
+@interface NSTextLayoutManager (TestSegments)
+- (void)enumerateTextSegmentsInRange:(NSTextRange *)textRange
+                                type:(NSInteger)type
+                             options:(NSUInteger)options
+                          usingBlock:(BOOL (^)(NSTextRange *textSegmentRange, CGRect textSegmentFrame, CGFloat baselinePosition,
+                                               NSTextContainer *textContainer))block;
+@end
