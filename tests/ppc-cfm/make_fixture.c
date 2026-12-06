@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h to a file. */
+#include <stdio.h>
+
+#include "fixture.h"
+
+int main(int argc, char **argv)
+{
+	uint8_t b[512];
+	size_t len;
+	FILE *f;
+
+	if (argc != 3) {
+		fprintf(stderr, "usage: make_fixture <hello> <out.pef>\n");
+		return 2;
+	}
+	len = fixture_build(argv[1], b, sizeof b);
+	if (len == 0) {
+		fprintf(stderr, "make_fixture: unknown fixture \"%s\"\n", argv[1]);
+		return 1;
+	}
+	f = fopen(argv[2], "wb");
+	if (f == NULL || fwrite(b, 1, len, f) != len || fclose(f) != 0) {
+		fprintf(stderr, "make_fixture: cannot write %s\n", argv[2]);
+		return 1;
+	}
+	return 0;
+}

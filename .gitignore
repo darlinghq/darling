@@ -53,6 +53,8 @@ Module.symvers
 !/tests/ppc-hello/**
 !/tests/ppc-objc/
 !/tests/ppc-objc/**
+!/tests/ppc-cfm/
+!/tests/ppc-cfm/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
