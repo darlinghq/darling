@@ -252,20 +252,22 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 	add_executable(mldr_emu_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_syscall32.c emu/emu_syscall32.c
 		emu/emu_abi32.c emu/emu_guest_alloc32.c emu/emu_aapcs64_invoke.S emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c
 		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c
-		emu/emu_guest_common.c emu/emu_engine.cpp ${MLDR_EMU_HOSTLIB_SOURCES})
+		emu/emu_guest_common.c emu/emu_engine.cpp emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
 	target_include_directories(mldr_emu_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_syscall32_test PRIVATE -pthread)
-	target_link_options(mldr_emu_syscall32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_syscall32_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_syscall32_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_syscall32 COMMAND mldr_emu_syscall32_test)
 
 	add_executable(mldr_emu_x11_thunks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_thunks.c emu/emu_x11_thunks.c
 		emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S emu/emu_guest_alloc32.c
-		emu/emu_hostobj32.c emu/emu_x11_layout.c ${MLDR_EMU_HOSTLIB_SOURCES})
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
 	target_include_directories(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
-	target_link_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
+	target_link_options(mldr_emu_x11_thunks_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_DL_LIBS})
 	add_test(NAME mldr_emu_x11_thunks COMMAND mldr_emu_x11_thunks_test)
 
@@ -307,14 +309,19 @@ if (DARLING_EMU_GUESTS)
 
 	# the generated host-library descriptions against the host's headers
 	find_package(Freetype)
+	find_package(PNG)
+	find_package(JPEG)
+	find_package(GIF)
+	find_package(TIFF)
 	find_package(PkgConfig)
 	pkg_check_modules(MLDR_TEST_FONTCONFIG fontconfig)
-	if (FREETYPE_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
+	if (FREETYPE_FOUND AND PNG_FOUND AND JPEG_FOUND AND GIF_FOUND AND TIFF_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
 		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
 			emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c emu/hostlib/gen/jpeg.c
 			emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
-			${FREETYPE_INCLUDE_DIRS} ${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
+			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
+			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
 		add_test(NAME mldr_emu_hostlib_layout COMMAND mldr_emu_hostlib_layout_test)
 	endif()
 
