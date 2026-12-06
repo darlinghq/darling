@@ -24,3 +24,5 @@ add_executable(test_pef_pidata ${CMAKE_CURRENT_SOURCE_DIR}/pef_pidata.c)
 target_compile_options(test_pef_pidata PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
 target_link_libraries(test_pef_pidata PRIVATE pef_host)
 add_test(NAME pef_pidata COMMAND test_pef_pidata)
+# a mutant that loops 2^32 times over empty counts must fail, not just run slowly
+set_tests_properties(pef_pidata PROPERTIES TIMEOUT 1)

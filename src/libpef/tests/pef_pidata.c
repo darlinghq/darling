@@ -175,13 +175,65 @@ static void test_truncated(void)
 {
 	static const uint8_t ext_count_missing[] = { 0x00 };
 	static const uint8_t ext_count_cont[] = { 0x00, 0x81 };
+	static const uint8_t five_cont[] = { 0x00, 0x80, 0x80, 0x80, 0x80 };
 	static const uint8_t copy_short[] = { 0x23, 'A', 'B' };
+	static const uint8_t copy_no_data[] = { 0x21 };
 	static const uint8_t rep_no_arg[] = { 0x41 };
+	static const uint8_t rep_no_data[] = { 0x42, 0x01, 'x' };
+	static const uint8_t il_no_args[] = { 0x61, 0x01 };
+	static const uint8_t il_no_custom[] = { 0x60, 0x00 };
+	static const uint8_t il_no_repeat[] = { 0x60, 0x00, 0x01 };
+	static const uint8_t ilz_no_repeat[] = { 0x80, 0x00, 0x01 };
+	static const uint8_t il_no_data[] = { 0x62, 0x01, 0x03, 'C', 'D', 'a', 'b' };
+	static const uint8_t zero_no_data[] = { 0x82, 0x01, 0x03, 'a', 'b' };
+	/* customSize * repeatCount is 2^32: a 32-bit product would wrap to 0 */
+	static const uint8_t wrap32[] = { 0x61, 0x84, 0x80, 0x00, 0x84, 0x80, 0x00, 'C' };
+	static const uint8_t huge[] = { 0x61, 0x8F, 0xFF, 0xFF, 0xFF, 0x7F, 0x8F, 0xFF, 0xFF, 0xFF, 0x7F, 'C' };
+	static const uint8_t huge_zero[] = { 0x81, 0x8F, 0xFF, 0xFF, 0xFF, 0x7F, 0x8F, 0xFF, 0xFF, 0xFF, 0x7F };
 
 	EXPECT_ERR("missing extended count", ext_count_missing, 1, PEF_ERR_PIDATA_TRUNCATED);
 	EXPECT_ERR("continuation at end", ext_count_cont, 1, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("four continuation bytes at end", five_cont, 1, PEF_ERR_PIDATA_TRUNCATED);
 	EXPECT_ERR("blockCopy data short", copy_short, 3, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("blockCopy no data", copy_no_data, 1, PEF_ERR_PIDATA_TRUNCATED);
 	EXPECT_ERR("repeatedBlock no repeat", rep_no_arg, 1, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("repeatedBlock data short", rep_no_data, 4, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("interleaveCopy missing args", il_no_args, 4, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("interleaveCopy missing customSize", il_no_custom, 1, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("interleaveCopy missing repeatCount", il_no_repeat, 1, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("interleaveZero missing repeatCount", ilz_no_repeat, 1, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("interleaveCopy data short", il_no_data, 11, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("interleaveZero data short", zero_no_data, 11, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("raw size wraps 32 bits", wrap32, 8, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("raw size near 2^64", huge, 8, PEF_ERR_PIDATA_TRUNCATED);
+	EXPECT_ERR("raw size near 2^64, zero common", huge_zero, 8, PEF_ERR_PIDATA_TRUNCATED);
+}
+
+static void test_overrun_and_short(void)
+{
+	static const uint8_t zero[] = { 0x05 };
+	static const uint8_t copy[] = { 0x23, 'A', 'B', 'C' };
+	static const uint8_t rep[] = { 0x42, 0x02, 'x', 'y' };
+	static const uint8_t il_copy[] = { 0x62, 0x01, 0x03, 'C', 'D', 'a', 'b', 'c' };
+	static const uint8_t il_zero[] = { 0x82, 0x01, 0x03, 'a', 'b', 'c' };
+	/* the custom block overruns but a later, smaller common block would fit */
+	static const uint8_t il_custom[] = { 0x61, 0x03, 0x01, 'C', 'a', 'b', 'c' };
+	static const uint8_t two[] = { 0x02, 0x22, 'A', 'B' };
+	static const uint8_t none[] = { 0x01 };
+
+	EXPECT_ERR("zero overruns", zero, 4, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("blockCopy overruns", copy, 2, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("repeatedBlock overruns mid-copy", rep, 5, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("interleaveCopy overruns on the final common", il_copy, 10, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("interleaveCopy overruns mid-run", il_copy, 4, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("interleaveZero overruns on the final common", il_zero, 10, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("interleaveCopy custom block overruns", il_custom, 2, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("second instruction overruns", two, 3, PEF_ERR_PIDATA_OVERRUN);
+	EXPECT_ERR("zero into an empty dst", none, 0, PEF_ERR_PIDATA_OVERRUN);
+	/* the pattern must fill dst exactly (GUESS G9) */
+	EXPECT_ERR("one byte short", copy, 4, PEF_ERR_PIDATA_SHORT);
+	EXPECT_ERR("two instructions, short", two, 5, PEF_ERR_PIDATA_SHORT);
+	CHECK("empty stream, nonempty dst", run(NULL, 0, 1, NULL) == PEF_ERR_PIDATA_SHORT);
 }
 
 static void test_reserved_opcodes(void)
@@ -220,6 +272,7 @@ int main(void)
 	test_zero_counts();
 	test_arguments();
 	test_truncated();
+	test_overrun_and_short();
 	test_reserved_opcodes();
 	test_status_strings();
 	printf("%d checks, %d failed\n", checks, failures);
