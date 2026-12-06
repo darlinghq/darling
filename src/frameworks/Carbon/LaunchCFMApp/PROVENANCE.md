@@ -11,3 +11,5 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   Mac OS X ABI Function Call Guide, 32-bit PowerPC.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
+- `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
+  and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).

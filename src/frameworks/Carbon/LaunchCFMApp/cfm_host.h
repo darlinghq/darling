@@ -26,6 +26,11 @@ struct cfm_host {
 	int (*lookup)(void *ctx, const char *path, const char *name, uint32_t *address);
 	/* Eight bytes of guest memory that stay valid until the process ends, for a transition vector. */
 	int (*alloc_tvect)(void *ctx, uint8_t **host, uint32_t *address);
+	/* Calls the CFM routine whose transition vector is at tvect with r3 = arg and returns r3 (the PowerPC
+	   thunk: it saves r2, loads the entry and the new r2 from the vector, calls it and restores r2). */
+	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
+	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
+	void (*at_exit)(void *ctx, uint32_t tvect);
 };
 
 #endif

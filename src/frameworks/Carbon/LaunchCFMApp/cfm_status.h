@@ -14,6 +14,7 @@ enum cfm_status {
 	CFM_ERR_PEF,        /* libpef refused the container or a step of preparing it; cfm_error.pef says why */
 	CFM_ERR_ARCH,       /* a CFM-68K container: there is no 68K emulator */
 	CFM_ERR_NO_MAIN,    /* an application must define a main symbol (Mac OS Runtime Architectures, p. 1-34) */
+	CFM_ERR_INIT,       /* an initialization routine returned an error; cfm_error.value is the code (GUESS L2) */
 	CFM_ERR_MEMORY,     /* no memory for the working arrays or for a transition vector */
 	CFM_ERR_ALIGNMENT,  /* a section asks for more alignment than a page (GUESS L7) */
 	CFM_ERR_TOO_BIG,    /* a section's pages cannot fit the 32-bit guest */
@@ -45,7 +46,7 @@ struct cfm_miss {
 int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap);
 
 /* section is the section the failure is about, value the number that the message quotes (the alignment
-   exponent, or the page-rounded length). */
+   exponent, the page-rounded length, or an init error code). */
 struct cfm_error {
 	enum cfm_status status;
 	enum pef_status pef;  /* CFM_ERR_PEF only */

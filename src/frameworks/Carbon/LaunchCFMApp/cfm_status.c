@@ -10,6 +10,7 @@ const char *cfm_status_string(enum cfm_status status)
 	case CFM_ERR_PEF: return "pef";
 	case CFM_ERR_ARCH: return "arch";
 	case CFM_ERR_NO_MAIN: return "no-main";
+	case CFM_ERR_INIT: return "init";
 	case CFM_ERR_MEMORY: return "memory";
 	case CFM_ERR_ALIGNMENT: return "alignment";
 	case CFM_ERR_TOO_BIG: return "too-big";
@@ -62,6 +63,8 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 		return snprintf(buf, cap, "CFM-68K fragments are not supported (no 68K emulator)");
 	case CFM_ERR_NO_MAIN:
 		return snprintf(buf, cap, "the fragment has no main symbol");
+	case CFM_ERR_INIT:
+		return snprintf(buf, cap, "initialization routine failed (error %lld)", (long long)e->value);
 	case CFM_ERR_MEMORY:
 		return with_miss(e, "out of memory", buf, cap);
 	case CFM_ERR_ALIGNMENT:
