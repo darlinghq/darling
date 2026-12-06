@@ -165,15 +165,16 @@ class Types:
         self.params = []
         self.by_key = {}
 
-    def key(self, t64):
+    def key(self, t64, t32):
         c = t64.get_canonical()
         if c.kind == K.RECORD:
             return ("rec", c.get_declaration().get_usr() or c.spelling)
-        return ("t", c.spelling)
+        # with the i386 type: one x86_64 type can be two i386 ones (unsigned long is uint64_t, and also uintptr_t)
+        return ("t", c.spelling, t32.get_canonical().spelling)
 
     def intern(self, t64, t32):
         c64, c32 = t64.get_canonical(), t32.get_canonical()
-        k = self.key(t64)
+        k = self.key(t64, t32)
         if k in self.by_key:
             return self.by_key[k]
         idx = len(self.types)

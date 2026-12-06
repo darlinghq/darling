@@ -35,6 +35,11 @@ extern const struct emu_hl_library emu_hl_lib_Xcursor;
 extern const struct emu_hl_library emu_hl_lib_Xext;
 extern const struct emu_hl_library emu_hl_lib_xkbfile;
 extern const struct emu_hl_library emu_hl_lib_EGL;
+extern const struct emu_hl_library emu_hl_lib_dbus;
+extern const struct emu_hl_library emu_hl_lib_wayland_client;
+extern const struct emu_hl_library emu_hl_lib_wayland_cursor;
+extern const struct emu_hl_library emu_hl_lib_wayland_egl;
+extern const struct emu_hl_library emu_hl_lib_xkbcommon;
 
 const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_FreeType,
@@ -50,6 +55,11 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_Xext,
 	&emu_hl_lib_xkbfile,
 	&emu_hl_lib_EGL,
+	&emu_hl_lib_dbus,
+	&emu_hl_lib_wayland_client,
+	&emu_hl_lib_wayland_cursor,
+	&emu_hl_lib_wayland_egl,
+	&emu_hl_lib_xkbcommon,
 };
 const size_t emu_hl_library_count = sizeof(emu_hl_libraries) / sizeof(emu_hl_libraries[0]);
 

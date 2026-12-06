@@ -54,6 +54,7 @@ struct twin {
 	bool temp;                 // for one call: freed at its end
 	bool readonly;             // passed as a pointer to const: the side it was passed to does not write it back
 	bool raw;                  // plain bytes, the same on both sides (host memory above 4 GiB lent to a callback)
+	bool handle;               // an address only: a host object of an opaque type above 4 GiB (no bytes are copied)
 	bool dead;                 // its host memory was freed: out of the tables, freed once no call can still use it
 	struct twin* next_dead;
 	uint64_t epoch;            // the last update it had
@@ -448,6 +449,20 @@ static void sync_g2h(struct conv* c, struct twin* t);
 static void sync_h2g(struct conv* c, struct twin* t);
 static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t count, bool keep);
 static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string);
+
+// A bitfield's bits, from `from` at bit `from_bit` to `to` at bit `to_bit` (both ABIs are little-endian: bit n of a
+// struct is bit n % 8 of its byte n / 8)
+static void copy_bits(const uint8_t* from, uint32_t from_bit, uint8_t* to, uint32_t to_bit, uint32_t width)
+{
+	for (uint32_t i = 0; i < width; i++) {
+		const uint32_t fb = from_bit + i, tb = to_bit + i;
+		const uint8_t mask = (uint8_t)(1u << (tb % 8));
+		if (from[fb / 8] & (1u << (fb % 8)))
+			to[tb / 8] |= mask;
+		else
+			to[tb / 8] &= (uint8_t)~mask;
+	}
+}
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep);
 static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void* hv, uint32_t count, bool is_string);
 
@@ -504,12 +519,12 @@ static void g2h_value(struct conv* c, uint16_t ti, const uint8_t* g, uint8_t* h,
 		break;
 	}
 	case EMU_HL_STRUCT:
-		if (t->flags & EMU_HL_F_BITFIELDS) {
-			conv_fail(c, "a struct with bitfields whose layout changes is not supported", t->name);
-			return;
-		}
 		for (uint32_t i = 0; i < t->count; i++) {
 			const struct emu_hl_field* f = &lib->fields[t->first + i];
+			if (f->bits != 0) {
+				copy_bits(g, f->offset_bits[I386], h, f->offset_bits[HOST], f->bits);
+				continue;
+			}
 			const uint32_t go = f->offset_bits[I386] / 8;
 			const struct emu_hl_selector* s = sel_field(lib, t->first + i);
 			if (s != NULL) {
@@ -580,7 +595,7 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		memcpy(&hv, h, sizeof(hv));
 		uint32_t gv;
 		const struct emu_hl_type* pt = ty(lib, t->ref);
-		if ((uintptr_t)hv >= EMU_GUEST32_TOP && passes_as_is(lib, t->ref) && !is_string &&
+		if ((uintptr_t)hv >= EMU_GUEST32_TOP && passes_as_is(lib, t->ref) && pt->kind != EMU_HL_OPAQUE && !is_string &&
 		    !(pt->flags & EMU_HL_F_CHAR) && !c->host_temp) {
 			// a field pointing into a library's own data above 4 GiB (a constant table): the guest sees NULL, and
 			// the host keeps its pointer as long as the guest does not change the field
@@ -598,12 +613,12 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		break;
 	}
 	case EMU_HL_STRUCT:
-		if (t->flags & EMU_HL_F_BITFIELDS) {
-			conv_fail(c, "a struct with bitfields whose layout changes is not supported", t->name);
-			return;
-		}
 		for (uint32_t i = 0; i < t->count; i++) {
 			const struct emu_hl_field* f = &lib->fields[t->first + i];
+			if (f->bits != 0) {
+				copy_bits(h, f->offset_bits[HOST], g, f->offset_bits[I386], f->bits);
+				continue;
+			}
 			const struct emu_hl_selector* s = sel_field(lib, t->first + i);
 			if (s != NULL) {
 				const struct emu_hl_type* ft = ty(lib, f->type);
@@ -857,6 +872,11 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 		}
 		return (void*)(uintptr_t)gv;
 	}
+	if (pt->kind == EMU_HL_OPAQUE) {
+		const struct twin* t = find_containing(gv, false);
+		if (t != NULL && t->handle && t->guest == gv)
+			return t->host;
+	}
 	if (passes_as_is(lib, pointee))
 		return (void*)(uintptr_t)gv;
 	const struct emu_hl_selector* sel = pt->kind == EMU_HL_STRUCT ? sel_self(lib, pointee) : NULL;
@@ -922,6 +942,23 @@ static size_t host_readable(const void* p, size_t max)
 
 // Host memory above 4 GiB passed to a guest callback (a buffer on the host stack, say): the guest gets a copy of what
 // can be read of it, up to LEND_MAX bytes, and what it changes there goes back after the callback.
+// The guest's address for a host object of an opaque type above 4 GiB (such as a pattern in a cache file the library
+// maps): a guest block that stands for it, the same one every time, which g2h_ptr_to turns back into the object. The
+// guest does not look into the object, so nothing is copied; the block stays for as long as the program runs.
+static uint32_t handle_of(struct conv* c, uint16_t pointee, void* hv)
+{
+	struct twin* t = find_containing((uintptr_t)hv, true);
+	if (t != NULL && t->handle && t->host == hv)
+		return t->guest;
+	t = twin_new(c, pointee, 0, TWIN_HOST, 0, hv);
+	if (t == NULL)
+		return 0;
+	t->handle = true;
+	t->kept = true;
+	t->anchor = NULL; // not released with what it came with
+	return t->guest;
+}
+
 static uint32_t lend_raw(struct conv* c, void* hv, bool readonly)
 {
 	struct twin* t = find_containing((uintptr_t)hv, true);
@@ -1001,6 +1038,8 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 	if (passes_as_is(lib, pointee)) {
 		if ((uintptr_t)hv < EMU_GUEST32_TOP)
 			return (uint32_t)(uintptr_t)hv;
+		if (pt->kind == EMU_HL_OPAQUE)
+			return handle_of(c, pointee, hv);
 		if (c->host_temp)
 			return lend_raw(c, hv, readonly);
 		// most likely a string in a library's read-only data
@@ -1581,10 +1620,14 @@ void* emu_hostlib32_host_of(const struct emu_hl_library* lib, uint32_t guest)
 void emu_hostlib32_fork_lock(void)
 {
 	lock();
+	emu_hostlib32_dbus_fork_lock();
+	emu_hostlib32_wayland_fork_lock();
 }
 
 void emu_hostlib32_fork_unlock(bool is_child)
 {
+	emu_hostlib32_wayland_fork_unlock(is_child);
+	emu_hostlib32_dbus_fork_unlock(is_child);
 	t_locked = false;
 	if (is_child) {
 		pthread_mutex_init(&g_lock, NULL);

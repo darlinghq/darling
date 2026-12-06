@@ -37,13 +37,15 @@ extern "C" {
 //   are not supported, nor are variadic functions (they need a thunk of their own).
 // - A pointer to data with the same layout in both ABIs (bytes, strings, ints, structs of those), and a pointer to a
 //   struct the library never defines (a handle), is passed as it is: the guest and the host share the address space,
-//   and the host heap is below 4 GiB (emu_lowheap32.h). A string the host returns from above 4 GiB is copied.
+//   and the host heap is below 4 GiB (emu_lowheap32.h). A string the host returns from above 4 GiB is copied, and a
+//   handle above 4 GiB (an object in memory the library mapped itself) is given a guest address that stands for it.
 // - Data whose layout differs (pointers, long, ...) has a twin: a copy in the other layout. A guest struct passed to the
 //   host gets a host copy for the call (or for longer, when the function keeps it: the "keep" annotation), a host struct
 //   the guest gets a guest copy that stays until the guest passes it to a function that frees it ("release"). Twins
 //   are brought up to date around each call that is passed them (or a pointer into them), through the pointers they
 //   contain; twins the guest owns and the library keeps are brought up to date around every call into the library.
-//   Only the fields one side changed since the last update are written to the other side.
+//   Only the fields one side changed since the last update are written to the other side; bitfields are copied bit
+//   by bit.
 // - A guest function pointer becomes a host function that calls it (a callback), a host function pointer an i386
 //   stub; each turns back into the original when it comes back. Host memory above 4 GiB passed to a callback (a
 //   buffer on the host stack) is lent to the guest as a copy.
@@ -78,6 +80,13 @@ const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name);
 
 void emu_hostlib32_fork_lock(void);
 void emu_hostlib32_fork_unlock(bool is_child);
+
+// The same for the libdbus iterator thunks' table (emu_hostlib32_dbus.c)
+void emu_hostlib32_dbus_fork_lock(void);
+void emu_hostlib32_dbus_fork_unlock(bool is_child);
+// ... and for the libwayland-client thunks' tables (emu_hostlib32_wayland.c)
+void emu_hostlib32_wayland_fork_lock(void);
+void emu_hostlib32_wayland_fork_unlock(bool is_child);
 
 #ifdef __cplusplus
 }
