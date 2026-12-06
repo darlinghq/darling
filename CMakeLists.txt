@@ -384,7 +384,10 @@ darling_host_is_android(DARLING_ANDROID_HOST)
 
 add_subdirectory(src)
 
-verify_sdk_header_include()
+# The Linux part alone compiles no SDK header, so it builds without the submodules the headers link into
+if (DARLING_BUILD_MACHO)
+	verify_sdk_header_include()
+endif()
 
 install(DIRECTORY DESTINATION libexec/darling/private)
 install(DIRECTORY DESTINATION libexec/darling/private/etc)
