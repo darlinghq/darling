@@ -1480,6 +1480,10 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 				} else {
 					v = 0;
 				}
+			} else if (ann_find(anns, nanns, i + 1, EMU_HL_A_IN) != NULL) {
+				// read only: converted on the way in and never written back, like a pointer to const (the
+				// argument may point to a smaller object than its type, as an XEvent* to one of the events)
+				v = (uint64_t)(uintptr_t)g2h_ptr_to(&c, t->ref, true, w[0], count, keep);
 			} else {
 				v = (uint64_t)(uintptr_t)g2h_ptr(&c, ti, w[0], count, keep);
 			}
