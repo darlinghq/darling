@@ -43,7 +43,8 @@ extern "C" {
 //   the guest gets a guest copy that stays until the guest passes it to a function that frees it ("release"). Twins
 //   are brought up to date around each call that is passed them (or a pointer into them), through the pointers they
 //   contain; twins the guest owns and the library keeps are brought up to date around every call into the library.
-//   Only the fields one side changed since the last update are written to the other side.
+//   Only the fields one side changed since the last update are written to the other side; bitfields are copied bit
+//   by bit.
 // - A guest function pointer becomes a host function that calls it (a callback), a host function pointer an i386
 //   stub; each turns back into the original when it comes back. Host memory above 4 GiB passed to a callback (a
 //   buffer on the host stack) is lent to the guest as a copy.

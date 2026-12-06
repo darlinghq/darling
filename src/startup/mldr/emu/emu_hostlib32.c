@@ -448,6 +448,20 @@ static void sync_g2h(struct conv* c, struct twin* t);
 static void sync_h2g(struct conv* c, struct twin* t);
 static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t count, bool keep);
 static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string);
+
+// A bitfield's bits, from `from` at bit `from_bit` to `to` at bit `to_bit` (both ABIs are little-endian: bit n of a
+// struct is bit n % 8 of its byte n / 8)
+static void copy_bits(const uint8_t* from, uint32_t from_bit, uint8_t* to, uint32_t to_bit, uint32_t width)
+{
+	for (uint32_t i = 0; i < width; i++) {
+		const uint32_t fb = from_bit + i, tb = to_bit + i;
+		const uint8_t mask = (uint8_t)(1u << (tb % 8));
+		if (from[fb / 8] & (1u << (fb % 8)))
+			to[tb / 8] |= mask;
+		else
+			to[tb / 8] &= (uint8_t)~mask;
+	}
+}
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep);
 static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void* hv, uint32_t count, bool is_string);
 
@@ -504,12 +518,12 @@ static void g2h_value(struct conv* c, uint16_t ti, const uint8_t* g, uint8_t* h,
 		break;
 	}
 	case EMU_HL_STRUCT:
-		if (t->flags & EMU_HL_F_BITFIELDS) {
-			conv_fail(c, "a struct with bitfields whose layout changes is not supported", t->name);
-			return;
-		}
 		for (uint32_t i = 0; i < t->count; i++) {
 			const struct emu_hl_field* f = &lib->fields[t->first + i];
+			if (f->bits != 0) {
+				copy_bits(g, f->offset_bits[I386], h, f->offset_bits[HOST], f->bits);
+				continue;
+			}
 			const uint32_t go = f->offset_bits[I386] / 8;
 			const struct emu_hl_selector* s = sel_field(lib, t->first + i);
 			if (s != NULL) {
@@ -598,12 +612,12 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		break;
 	}
 	case EMU_HL_STRUCT:
-		if (t->flags & EMU_HL_F_BITFIELDS) {
-			conv_fail(c, "a struct with bitfields whose layout changes is not supported", t->name);
-			return;
-		}
 		for (uint32_t i = 0; i < t->count; i++) {
 			const struct emu_hl_field* f = &lib->fields[t->first + i];
+			if (f->bits != 0) {
+				copy_bits(h, f->offset_bits[HOST], g, f->offset_bits[I386], f->bits);
+				continue;
+			}
 			const struct emu_hl_selector* s = sel_field(lib, t->first + i);
 			if (s != NULL) {
 				const struct emu_hl_type* ft = ty(lib, f->type);
