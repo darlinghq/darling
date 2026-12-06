@@ -92,6 +92,7 @@ static void test_valid(void)
 
 static void test_variants(void)
 {
+	static const uint8_t reserved[] = { PEF_SECTION_DEBUG, PEF_SECTION_EXCEPTION, PEF_SECTION_TRACEBACK };
 	static uint8_t big[PEF_HEADER_SIZE + 256 * PEF_SECTION_HEADER_SIZE];
 	uint8_t b[LEN];
 	struct pef_container c;
@@ -104,10 +105,16 @@ static void test_variants(void)
 	build(b);
 	sec(b, 0)[25] = 0x77; sec(b, 0)[26] = 0xEE;
 	CHECK_STATUS("share kind and alignment are not validated", open_len(b, LEN), PEF_OK); /* GUESS G3 */
-	for (i = PEF_SECTION_CODE; i <= PEF_SECTION_TRACEBACK; i++) {
-		build(b); sec(b, 1)[24] = (uint8_t)i;
-		CHECK_STATUS("kinds 0 to 8 are accepted", open_len(b, LEN), PEF_OK); /* GUESS G2 */
+	for (i = 0; i < sizeof reserved; i++) {
+		build(b); sec(b, 2)[24] = reserved[i];
+		CHECK_STATUS("reserved kinds are accepted, not instantiated", open_len(b, LEN), PEF_OK); /* GUESS G2, G8 */
 	}
+	build(b); sec(b, 1)[24] = PEF_SECTION_EXECUTABLE_DATA;
+	CHECK_STATUS("executable data", open_len(b, LEN), PEF_OK);
+	build(b); sec(b, 1)[24] = PEF_SECTION_PATTERN_DATA; put32(sec(b, 1) + 16, 4);
+	CHECK_STATUS("pattern data packed size differs", open_len(b, LEN), PEF_OK); /* GUESS G7 */
+	build(b); put32(sec(b, 2) + 12, 99);
+	CHECK_STATUS("loader sizes are ignored", open_len(b, LEN), PEF_OK); /* GUESS G8 */
 	build(b); set_section(b, 0, 0, 0, 0, 0, LEN, PEF_SECTION_CODE, 0, 0);
 	CHECK_STATUS("empty contents at the end", open_len(b, LEN), PEF_OK); /* GUESS G4 */
 
@@ -156,6 +163,36 @@ static void test_errors(void)
 	CHECK_STATUS("offset past end", open_len(b, LEN), PEF_ERR_SECTION_CONTENTS_BOUNDS);
 }
 
+static void test_layout_errors(void)
+{
+	uint8_t b[LEN];
+
+	build(b); sec(b, 0)[24] = PEF_SECTION_LOADER; sec(b, 2)[24] = PEF_SECTION_CODE;
+	CHECK_STATUS("loader before code", open_len(b, LEN), PEF_ERR_SECTION_ORDER);
+	build(b); sec(b, 0)[24] = PEF_SECTION_DEBUG;
+	CHECK_STATUS("debug before data", open_len(b, LEN), PEF_ERR_SECTION_ORDER); /* GUESS G8 */
+	build(b); sec(b, 1)[24] = PEF_SECTION_LOADER; put16(b + 34, 1);
+	CHECK_STATUS("two loaders", open_len(b, LEN), PEF_ERR_MULTIPLE_LOADER);
+
+	build(b); put16(b + 34, 1);
+	CHECK_STATUS("inst count too small", open_len(b, LEN), PEF_ERR_INST_COUNT);
+	build(b); put16(b + 34, 3);
+	CHECK_STATUS("inst count too large", open_len(b, LEN), PEF_ERR_INST_COUNT);
+	build(b); put16(b + 34, 4);
+	CHECK_STATUS("inst count above section count", open_len(b, LEN), PEF_ERR_INST_COUNT);
+
+	build(b); put32(sec(b, 1) + 8, 4);
+	CHECK_STATUS("unpacked above total", open_len(b, LEN), PEF_ERR_BAD_SIZES); /* GUESS G5 */
+	build(b); put32(sec(b, 1) + 16, 9);
+	CHECK_STATUS("packed above unpacked", open_len(b, LEN), PEF_ERR_BAD_SIZES); /* GUESS G7 */
+	build(b); put32(sec(b, 0) + 16, 15);
+	CHECK_STATUS("packed below unpacked", open_len(b, LEN), PEF_ERR_BAD_SIZES);
+	build(b); put32(sec(b, 0) + 8, 17);
+	CHECK_STATUS("code with zero fill", open_len(b, LEN), PEF_ERR_READONLY_ZERO_FILL); /* GUESS G6 */
+	build(b); sec(b, 0)[24] = PEF_SECTION_CONSTANT; put32(sec(b, 0) + 8, 32);
+	CHECK_STATUS("constant with zero fill", open_len(b, LEN), PEF_ERR_READONLY_ZERO_FILL);
+}
+
 static void test_status_strings(void)
 {
 	int i, j;
@@ -170,6 +207,7 @@ int main(void)
 	test_valid();
 	test_variants();
 	test_errors();
+	test_layout_errors();
 	test_status_strings();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;

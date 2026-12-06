@@ -5,6 +5,13 @@
 
 #define TAG(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(c) << 8) | (uint32_t)(d))
 
+/* Table 8-1: the loader and the reserved kinds are not instantiated. */
+static int is_instantiated(uint8_t kind)
+{
+	return kind == PEF_SECTION_CODE || kind == PEF_SECTION_UNPACKED_DATA || kind == PEF_SECTION_PATTERN_DATA
+		|| kind == PEF_SECTION_CONSTANT || kind == PEF_SECTION_EXECUTABLE_DATA;
+}
+
 const char *pef_status_string(enum pef_status status)
 {
 	switch (status) {
@@ -18,6 +25,11 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_SECTION_CONTENTS_BOUNDS: return "section contents exceed the container";
 	case PEF_ERR_RESERVED_NONZERO: return "reservedA is not 0";
 	case PEF_ERR_BAD_SECTION_KIND: return "unknown section kind";
+	case PEF_ERR_SECTION_ORDER: return "instantiated section header follows a non-instantiated one";
+	case PEF_ERR_MULTIPLE_LOADER: return "more than one loader section";
+	case PEF_ERR_INST_COUNT: return "instSectionCount does not match the instantiated sections";
+	case PEF_ERR_BAD_SIZES: return "section sizes are inconsistent";
+	case PEF_ERR_READONLY_ZERO_FILL: return "read-only section has a zero-initialized extension";
 	case PEF_ERR_BAD_INDEX: return "section index out of range";
 	}
 	return "unknown status";
@@ -45,7 +57,8 @@ enum pef_status pef_section(const struct pef_container *c, unsigned index, struc
 enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *out)
 {
 	struct pef_container c;
-	unsigned i;
+	unsigned i, instantiated = 0, loaders = 0;
+	int seen_non_instantiated = 0;
 	uint32_t arch;
 
 	if (len < PEF_HEADER_SIZE)
@@ -88,7 +101,29 @@ enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *o
 			return PEF_ERR_BAD_SECTION_KIND;
 		if (s.container_offset > len || s.packed_size > len - s.container_offset)
 			return PEF_ERR_SECTION_CONTENTS_BOUNDS;
+		if (s.kind == PEF_SECTION_LOADER)
+			loaders++;
+		if (!is_instantiated(s.kind)) {
+			seen_non_instantiated = 1;
+			continue;
+		}
+		if (seen_non_instantiated)
+			return PEF_ERR_SECTION_ORDER;
+		instantiated++;
+		/* Listing 8-2: unpackedSize is the initialized part of totalSize; for code and unpacked
+		   data packedSize is the same bytes, for pattern data it is the pattern description. */
+		if (s.unpacked_size > s.total_size)
+			return PEF_ERR_BAD_SIZES;
+		if (s.kind != PEF_SECTION_PATTERN_DATA && s.packed_size != s.unpacked_size)
+			return PEF_ERR_BAD_SIZES;
+		/* Table 8-1: read-only sections cannot have zero-initialized extensions. */
+		if ((s.kind == PEF_SECTION_CODE || s.kind == PEF_SECTION_CONSTANT) && s.total_size > s.unpacked_size)
+			return PEF_ERR_READONLY_ZERO_FILL;
 	}
+	if (loaders > 1)
+		return PEF_ERR_MULTIPLE_LOADER;
+	if (instantiated != c.inst_section_count)
+		return PEF_ERR_INST_COUNT;
 
 	*out = c;
 	return PEF_OK;
