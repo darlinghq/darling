@@ -624,6 +624,7 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 #define DEBUG_lineFragmentRectForGlyphAtIndex_effectiveRange 0
 #endif
 
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
             fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
 
@@ -652,6 +653,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 #define DEBUG_locationForGlyphAtIndex 0
 #endif
 
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSRange effectiveRange;
     NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, &effectiveRange);
 
@@ -698,6 +700,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 #define DEBUG_lineFragmentUsedRectForGlyphAtIndex_effectiveRange 0
 #endif
 
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
             fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
 
@@ -771,12 +774,19 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
         NSLog(@"layout is invalid");
 #endif
 
-        NSResetRangeEntries(_glyphFragments);
-        [_typesetter layoutGlyphsInLayoutManager: self
-                            startingAtGlyphIndex: 0
-                        maxNumberOfLineFragments: 0
-                                  nextGlyphIndex: NULL];
+        // Cleared first: the typesetter asks for line fragment rects and glyph locations while it lays out, and those
+        // queries validate the layout themselves.
         _layoutInvalid = NO;
+        NSResetRangeEntries(_glyphFragments);
+        @try {
+            [_typesetter layoutGlyphsInLayoutManager: self
+                                startingAtGlyphIndex: 0
+                            maxNumberOfLineFragments: 0
+                                      nextGlyphIndex: NULL];
+        } @catch (id exception) {
+            _layoutInvalid = YES;
+            @throw;
+        }
 
         if ([_delegate respondsToSelector: @selector
                        (layoutManager:

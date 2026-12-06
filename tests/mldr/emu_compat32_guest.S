@@ -33,6 +33,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define NR_rt_sigprocmask 175
 #define NR_mmap2        192
 #define NR_set_thread_area 243
+#define NR_gettid       224
+#define NR_tgkill       270
 
 	.code32
 	.text
@@ -338,56 +340,178 @@ g32_spin:
 	je	1b
 	ret
 
-// The guest handler the 64-bit SIGALRM handler of the test redirects to: g32_alrm_handler(sig, frame) stores sig and
-// its %cs in the frame (struct sigframe32: seen_sig, seen_cs) and returns to the routed sigreturn stub the frame
-// builder put below its arguments.
-	.globl g32_alrm_handler
-g32_alrm_handler:
-	movl	8(%esp), %ecx
-	movl	4(%esp), %eax
-	movl	%eax, 12(%ecx)
-	movl	%cs, %eax
-	movl	%eax, 16(%ecx)
-	ret
-
-// uint32_t g32_deferred_signal(uint32_t stub): installs an ia32 SIGUSR2 handler through int $0x80 rt_sigaction and
-// calls the stub, whose 64-bit code sends SIGUSR2 to the thread; returns the stub's result (whether the signal waited)
-// times 100 plus the signal number the handler stored, with its %cs checked (12)
-	.globl g32_deferred_signal
-g32_deferred_signal:
-	pushl	%ebx
-	pushl	%esi
-	movl	$0, g32_flag
-	subl	$20, %esp
-	movl	$g32_sig_handler, 0(%esp)
-	movl	$0x04000004, 4(%esp)		// SA_RESTORER | SA_SIGINFO
-	movl	$g32_restorer, 8(%esp)
+// int32_t g32_install(int32_t (*sigsys)(...), uint32_t sig, uint32_t handler): a SA_SIGINFO handler for sig through
+// the routed rt_sigaction
+	.globl g32_install
+g32_install:
+	subl	$60, %esp
+	movl	72(%esp), %eax
+	movl	%eax, 32(%esp)			// sa_handler
+	movl	$4, 36(%esp)			// SA_SIGINFO
+	movl	$0, 40(%esp)			// sa_restorer
+	movl	$0, 44(%esp)			// sa_mask
+	movl	$0, 48(%esp)
+	movl	$NR_rt_sigaction, 0(%esp)
+	movl	68(%esp), %eax
+	movl	%eax, 4(%esp)
+	leal	32(%esp), %eax
+	movl	%eax, 8(%esp)
 	movl	$0, 12(%esp)
-	movl	$0, 16(%esp)
-	movl	$12, %ebx			// SIGUSR2
-	movl	%esp, %ecx
-	xorl	%edx, %edx
-	movl	$8, %esi
-	movl	$NR_rt_sigaction, %eax
-	int	$0x80
-	addl	$20, %esp
-	testl	%eax, %eax
-	jnz	9f
-	call	*12(%esp)
-	imull	$100, %eax
-	addl	g32_flag, %eax
-9:
-	popl	%esi
-	popl	%ebx
+	movl	$8, 16(%esp)
+	call	*64(%esp)
+	addl	$60, %esp
 	ret
 
-g32_sig_handler:
+// A SA_SIGINFO handler: stores sig in g32_flag if it runs in compatibility mode and its siginfo names sig
+	.globl g32_info_handler
+g32_info_handler:
 	movl	%cs, %eax
 	cmpl	$0x23, %eax
 	jne	1f
-	movl	4(%esp), %eax
+	movl	8(%esp), %ecx
+	movl	(%ecx), %eax
+	cmpl	4(%esp), %eax
+	jne	1f
 	movl	%eax, g32_flag
 1:
+	ret
+
+// Sends signal %edx to the calling thread with int $0x80 tgkill; returns its result
+raise_self:
+	pushl	%ebx
+	pushl	%edx
+	movl	$NR_getpid, %eax
+	int	$0x80
+	movl	%eax, %ebx
+	movl	$NR_gettid, %eax
+	int	$0x80
+	movl	%eax, %ecx
+	popl	%edx
+	movl	$NR_tgkill, %eax
+	int	$0x80
+	popl	%ebx
+	ret
+
+// uint32_t g32_routed_signal(sigsys): installs g32_info_handler for SIGUSR1 through the stub, raises SIGUSR1 and returns
+// what the handler stored
+	.globl g32_routed_signal
+g32_routed_signal:
+	subl	$16, %esp
+	movl	$0, g32_flag
+	pushl	$g32_info_handler
+	pushl	$10
+	pushl	28(%esp)
+	call	g32_install
+	addl	$12, %esp
+	testl	%eax, %eax
+	jnz	9f
+	movl	$10, %edx
+	call	raise_self
+	testl	%eax, %eax
+	jnz	9f
+	movl	g32_flag, %eax
+9:
+	addl	$16, %esp
+	ret
+
+// uint32_t g32_deferred_signal(sigsys, raise): installs g32_info_handler for SIGUSR2 and calls `raise`, whose 64-bit
+// code sends SIGUSR2 to the thread; returns raise's result (whether the signal waited) times 100 plus what the handler
+// stored
+	.globl g32_deferred_signal
+g32_deferred_signal:
+	subl	$16, %esp
+	movl	$0, g32_flag
+	pushl	$g32_info_handler
+	pushl	$12
+	pushl	28(%esp)
+	call	g32_install
+	addl	$12, %esp
+	testl	%eax, %eax
+	jnz	9f
+	call	*24(%esp)
+	imull	$100, %eax
+	addl	g32_flag, %eax
+9:
+	addl	$16, %esp
+	ret
+
+// uint32_t g32_routed_mask(sigsys): with g32_info_handler for SIGUSR1, blocks SIGUSR1 through the routed rt_sigprocmask,
+// raises it, then sets the old mask again. Returns 1 if the handler did not run while blocked, + 2 if the old mask did
+// not have SIGUSR1, + 4 if the handler ran once unblocked.
+	.globl g32_routed_mask
+g32_routed_mask:
+	pushl	%esi
+	subl	$40, %esp			// 0..19 arguments, 20 set, 28 old
+	movl	$0, g32_flag
+	pushl	$g32_info_handler
+	pushl	$10
+	pushl	56(%esp)
+	call	g32_install
+	addl	$12, %esp
+	xorl	%esi, %esi
+	movl	$(1 << 9), 20(%esp)		// SIGUSR1
+	movl	$0, 24(%esp)
+	movl	$NR_rt_sigprocmask, 0(%esp)
+	movl	$0, 4(%esp)			// SIG_BLOCK
+	leal	20(%esp), %eax
+	movl	%eax, 8(%esp)
+	leal	28(%esp), %eax
+	movl	%eax, 12(%esp)
+	movl	$8, 16(%esp)
+	call	*48(%esp)
+	testl	%eax, %eax
+	jnz	9f
+	movl	$10, %edx
+	call	raise_self
+	cmpl	$0, g32_flag
+	jne	1f
+	orl	$1, %esi
+1:
+	testl	$(1 << 9), 28(%esp)
+	jnz	2f
+	orl	$2, %esi
+2:
+	movl	$NR_rt_sigprocmask, 0(%esp)
+	movl	$2, 4(%esp)			// SIG_SETMASK
+	leal	28(%esp), %eax
+	movl	%eax, 8(%esp)
+	movl	$0, 12(%esp)
+	movl	$8, 16(%esp)
+	call	*48(%esp)
+	cmpl	$10, g32_flag
+	jne	9f
+	orl	$4, %esi
+9:
+	movl	%esi, %eax
+	addl	$40, %esp
+	popl	%esi
+	ret
+
+// uint32_t g32_escape(escape, depth): calls `escape`, whose 64-bit code calls g32_jump_out in guest code; that jumps
+// back into this frame (a longjmp out of a callback) and returns what `depth` returns
+	.globl g32_escape
+g32_escape:
+	pushl	%ebx
+	pushl	%esi
+	pushl	%edi
+	pushl	%ebp
+	movl	%esp, g32_jmp_esp
+	subl	$12, %esp
+	call	*32(%esp)
+	addl	$12, %esp
+	movl	$0xdead, %eax
+	jmp	2f
+	.globl g32_jump_out
+g32_jump_out:
+	movl	g32_jmp_esp, %esp
+	subl	$12, %esp
+	call	*36(%esp)
+	addl	$12, %esp
+2:
+	popl	%ebp
+	popl	%edi
+	popl	%esi
+	popl	%ebx
 	ret
 
 // uint32_t g32_sigmask(uint32_t stub): calls the stub, then returns the low word of the thread's signal mask
@@ -418,6 +542,8 @@ g32_sigmask:
 	.data
 	.globl g32_flag
 g32_flag:
+	.long 0
+g32_jmp_esp:
 	.long 0
 
 	.section .note.GNU-stack,"",%progbits

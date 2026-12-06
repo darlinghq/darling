@@ -22,7 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // mldr makes of it (emu_bridge.h), which on aarch64 hosts emu_engine.cpp makes to the FEX backend library.
 
 #include "emu_bridge.h"
-#include "emu_compat32.h"
+#include "emu_compat32_internal.h"
 #include "emu_elfcalls32.h"
 #include <errno.h>
 #include <stdio.h>
@@ -65,14 +65,16 @@ uint32_t emu_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, si
 
 // The i386 elf_calls layer takes these around a fork. With FEX they also hold the x86_64 guest's tables and the
 // backend library's locks (emu_elfcalls.c), and reset the guest signal state mldr keeps (emu_syscall.c). Here the
-// kernel keeps the guest's signals, and the backend's only shared state is set up once, before the guest runs.
+// guest's signal actions, which a child keeps as they are, are the only shared state that changes while the guest
+// runs (emu_compat32_signals.c).
 void emu_elfcalls_fork_lock(void)
 {
+	emu_compat32_signals_fork_lock();
 }
 
 void emu_elfcalls_fork_unlock(bool is_child)
 {
-	(void)is_child;
+	emu_compat32_signals_fork_unlock(is_child);
 }
 
 #if !DARLING_EMU_GUEST_PPC

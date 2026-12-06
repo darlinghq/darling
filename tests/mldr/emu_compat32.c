@@ -46,6 +46,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <ucontext.h>
 #include <unistd.h>
 #include "emu/emu_compat32.h"
+#include "emu/emu_compat32_internal.h"
 #include "emu/emu_dlsym32.h"
 #include "emu/emu_guest_alloc32.h"
 
@@ -62,7 +63,9 @@ static void check(int ok, const char* what)
 #define G32(sym) ((uint32_t)(uintptr_t)&(sym))
 extern char g32_add[], g32_write[], g32_mmap[], g32_munmap[], g32_tsd_call[], g32_fs_base[], g32_call1[];
 extern char g32_call_double[], g32_loop_calls[], g32_fork_exit[], g32_fork_exec[], g32_fork64[];
-extern char g32_native_signal[], g32_spin[], g32_alrm_handler[], g32_deferred_signal[], g32_sigmask[];
+extern char g32_native_signal[], g32_spin[], g32_install[], g32_info_handler[], g32_routed_signal[];
+extern char g32_deferred_signal[], g32_routed_mask[], g32_sigmask[], g32_escape[];
+extern volatile uint32_t g32_flag;
 
 // What the stubs call: the numbers the test's dispatcher answers.
 enum {
@@ -71,8 +74,10 @@ enum {
 	NR_DOUBLE,      // 2.5 in ST(0)
 	NR_BLOCK,       // whether the thread block is the thread's own; the counter of calls
 	NR_FORK,        // fork() in 64-bit code
-	NR_SIGRET,      // the routed sigreturn of the redirected SIGALRM
+	NR_SIGSYS,      // rt_sigaction, rt_sigprocmask or sigaltstack, as libsystem_kernel routes them
 	NR_RAISE,       // SIGUSR2 to the calling thread, from 64-bit code: whether it is still pending on return
+	NR_ESCAPE,      // calls g32_jump_out in guest code, which never returns here
+	NR_DEPTH,       // the callbacks and calls the thread's block records, and whether its host stack is reset
 	NR_COUNT
 };
 
@@ -82,18 +87,7 @@ static uint8_t* g_stubs;
 static __thread void* t_expected_block;
 static int g_block_mismatches;
 
-// The routed sigreturn's frame, built on the guest stack by the 64-bit SIGALRM handler.
-struct sigframe32 {
-	uint32_t ret;          // the NR_SIGRET stub: g32_alrm_handler returns there
-	uint32_t sig;          // g32_alrm_handler(sig, frame)
-	uint32_t frame;
-	uint32_t seen_sig;     // what the guest handler stores
-	uint32_t seen_cs;
-	struct emu_compat32_regs saved;
-	uint32_t guest_esp;
-	uint32_t spin_flag;    // the guest address g32_spin polls
-};
-static volatile int g_redirected;
+static uint64_t g_escape_host_rsp;
 
 static uint32_t arg0(const struct emu_i386_state* st)
 {
@@ -131,17 +125,33 @@ static long dispatch(struct emu_i386_state* st)
 	case NR_FORK:
 		st->eax = (uint32_t)fork();
 		break;
-	case NR_SIGRET: {
-		struct sigframe32* f = (struct sigframe32*)(uintptr_t)arg0(st);
-		*(volatile uint32_t*)(uintptr_t)f->spin_flag = f->seen_sig;
-		g_redirected = (f->seen_sig == SIGALRM && f->seen_cs == 0x23) ? 1 : -1;
-		emu_compat32_resume(&f->saved, f->guest_esp);
+	case NR_SIGSYS: {
+		const uint32_t* a = (const uint32_t*)(uintptr_t)(st->esp + 4);
+		st->eax = (uint32_t)emu_compat32_signal_syscall(a[0], a[1], a[2], a[3], a[4]);
+		break;
 	}
 	case NR_RAISE: {
 		syscall(SYS_tgkill, getpid(), (pid_t)syscall(SYS_gettid), SIGUSR2);
 		sigset_t pending;
 		sigpending(&pending);
 		st->eax = sigismember(&pending, SIGUSR2) == 1 ? 1 : 0;
+		break;
+	}
+	case NR_ESCAPE: {
+		g_escape_host_rsp = ((struct emu_compat32_thread*)emu_compat32_current_block())->host_rsp;
+		extern char g32_jump_out[];
+		emu_compat32_call(G32(g32_jump_out), NULL, 0, dispatch);
+		st->eax = 0xdead;
+		break;
+	}
+	case NR_DEPTH: {
+		const struct emu_compat32_thread* t = emu_compat32_current_block();
+		uint32_t callbacks = 0, calls = 0;
+		for (const struct emu_compat32_callback* c = t->callbacks; c; c = (const struct emu_compat32_callback*)c->frame.outer)
+			callbacks++;
+		for (const struct emu_compat32_call* c = t->calls; c; c = c->outer)
+			calls++;
+		st->eax = callbacks * 16 + calls + (t->host_rsp != g_escape_host_rsp ? 0x100 : 0);
 		break;
 	}
 	default:
@@ -318,77 +328,6 @@ static void test_fork_exec(void)
 	check(WIFEXITED(st) && WEXITSTATUS(st) == 7, "int $0x80 execve of a 64-bit program from a forked i386 child");
 }
 
-// The 64-bit SIGALRM handler. It is entered with whatever %fs the interrupted code had, so its first instructions
-// (alrm_tramp) give the C library its FS base back when that code was the guest's (whose %fs is the backend's, with
-// the thread block as base), and that selector is reloaded on the way out. A redirect sends the thread to g32_alrm_handler on a frame built below the guest's esp.
-void alrm_handler(int sig, siginfo_t* info, void* ucp)
-{
-	(void)info;
-	ucontext_t* uc = ucp;
-	greg_t* g = uc->uc_mcontext.gregs;
-	if ((g[REG_CSGSFS] & 0xffff) != 0x23)
-		return;
-
-	struct sigframe32* f = (struct sigframe32*)(uintptr_t)((((uint32_t)g[REG_RSP]) - 256 - sizeof(*f)) & ~15u);
-	memset(f, 0, sizeof(*f));
-	f->ret = STUB(NR_SIGRET);
-	f->sig = (uint32_t)sig;
-	f->frame = (uint32_t)(uintptr_t)f;
-	f->saved = (struct emu_compat32_regs){
-		.eax = (uint32_t)g[REG_RAX], .ebx = (uint32_t)g[REG_RBX], .ecx = (uint32_t)g[REG_RCX],
-		.edx = (uint32_t)g[REG_RDX], .esi = (uint32_t)g[REG_RSI], .edi = (uint32_t)g[REG_RDI],
-		.ebp = (uint32_t)g[REG_RBP], .esp = (uint32_t)g[REG_RSP], .eip = (uint32_t)g[REG_RIP],
-		.eflags = (uint32_t)g[REG_EFL],
-	};
-	f->guest_esp = emu_compat32_guest_esp();
-	// g32_spin polls the word its argument points to: 4(%esp) at the interrupted instruction
-	f->spin_flag = *(uint32_t*)(uintptr_t)((uint32_t)g[REG_RSP] + 4);
-	g[REG_RIP] = (greg_t)(uintptr_t)g32_alrm_handler;
-	g[REG_RSP] = (greg_t)(uintptr_t)f;
-}
-
-extern void alrm_tramp(int, siginfo_t*, void*);
-extern uint8_t emu_compat32_have_fsgsbase;
-__asm__(
-	".text\n"
-	".globl alrm_tramp\n"
-	"alrm_tramp:\n"
-	"	pushq %rbx\n"
-	"	pushq %r12\n"
-	"	pushq %r13\n"
-	"	pushq %r14\n"
-	"	subq $8, %rsp\n"
-	"	movw %fs, %bx\n"                    // the interrupted code's selector, given back at the end
-	"	movq %rdi, %r12\n"
-	"	movq %rsi, %r13\n"
-	"	movq %rdx, %r14\n"
-	"	movzwl 184(%rdx), %eax\n"           // uc_mcontext.gregs[REG_CSGSFS]: cs
-	"	cmpl $0x23, %eax\n"
-	"	jne 2f\n"
-	"	movq %fs:0, %rcx\n"                 // the thread block
-	"	movq 8(%rcx), %rsi\n"               // its C library FS base
-	"	cmpb $0, emu_compat32_have_fsgsbase(%rip)\n"
-	"	je 1f\n"
-	"	wrfsbase %rsi\n"
-	"	jmp 2f\n"
-	"1:	movl $0x1002, %edi\n"
-	"	movl $158, %eax\n"
-	"	syscall\n"
-	"2:	movq %r12, %rdi\n"
-	"	movq %r13, %rsi\n"
-	"	movq %r14, %rdx\n"
-	"	call alrm_handler\n"
-	"	movzwl 184(%r14), %eax\n"
-	"	cmpl $0x23, %eax\n"
-	"	jne 3f\n"
-	"	movw %bx, %fs\n"
-	"3:	addq $8, %rsp\n"
-	"	popq %r14\n"
-	"	popq %r13\n"
-	"	popq %r12\n"
-	"	popq %rbx\n"
-	"	ret\n");
-
 struct kick { pid_t tid; volatile uint32_t* flag; };
 
 static void* kicker(void* p)
@@ -406,37 +345,50 @@ static void* kicker(void* p)
 static void test_signals(void)
 {
 	check(call32(g32_native_signal, NULL, 0) == 1,
-		"an ia32 handler installed through int $0x80 rt_sigaction runs in compatibility mode and returns");
+		"an ia32 handler installed with the kernel's own int $0x80 rt_sigaction runs in compatibility mode and returns");
+	signal(SIGUSR1, SIG_DFL);
 
-	struct sigaction sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sa_sigaction = alrm_tramp;
-	sa.sa_flags = SA_SIGINFO;
-	sigemptyset(&sa.sa_mask);
-	sigaction(SIGALRM, &sa, NULL);
+	const uint32_t sigsys = STUB(NR_SIGSYS);
+	check(call32(g32_routed_signal, &sigsys, 1) == SIGUSR1,
+		"a routed handler runs in guest code with its siginfo, and returns through the sigreturn gate");
 
-	volatile uint32_t* flag = (volatile uint32_t*)(uintptr_t)low_page();
-	*flag = 0;
-	g_redirected = 0;
-	struct kick k = { (pid_t)syscall(SYS_gettid), flag };
+	// a timer-like signal from another thread, while the thread spins in guest code
+	g32_flag = 0;
+	const uint32_t inst[3] = { sigsys, SIGALRM, G32(g32_info_handler) };
+	check(call32(g32_install, inst, 3) == 0, "routed rt_sigaction installs a SIGALRM handler");
+	struct kick k = { (pid_t)syscall(SYS_gettid), &g32_flag };
 	pthread_t th;
 	pthread_create(&th, NULL, kicker, &k);
-	const uint32_t arg = (uint32_t)(uintptr_t)flag;
+	const uint32_t arg = G32(g32_flag);
 	call32(g32_spin, &arg, 1);
 	pthread_join(th, NULL);
-	check(*flag == SIGALRM && g_redirected == 1,
-		"a 64-bit handler redirects interrupted guest code to a 32-bit handler, which returns through a routed sigreturn");
+	check(g32_flag == SIGALRM, "a signal from another thread interrupts spinning guest code and runs its handler there");
+	// ignoring it drops one the kicker sent late, which would wait for guest code
+	signal(SIGALRM, SIG_IGN);
 	signal(SIGALRM, SIG_DFL);
 
-	const uint32_t raise_stub = STUB(NR_RAISE);
-	check(call32(g32_deferred_signal, &raise_stub, 1) == 100 + SIGUSR2,
-		"a signal with an ia32 handler, sent while the thread runs 64-bit code, waits for guest code and is handled there");
+	const uint32_t deferred[2] = { sigsys, STUB(NR_RAISE) };
+	check(call32(g32_deferred_signal, deferred, 2) == 100 + SIGUSR2,
+		"a signal sent while the thread runs 64-bit code waits, blocked, and is handled when guest code resumes");
 	signal(SIGUSR2, SIG_DFL);
+
+	check(call32(g32_routed_mask, &sigsys, 1) == 7,
+		"routed rt_sigprocmask blocks a signal, reports the old mask, and unblocking it runs the handler in guest code");
+	signal(SIGUSR1, SIG_DFL);
 
 	const uint32_t echo_stub = STUB(NR_ECHO);
 	const uint32_t mask = call32(g32_sigmask, &echo_stub, 1);
 	check((mask & ((1u << (SIGUSR2 - 1)) | (1u << (SIGTERM - 1)) | (1u << (SIGALRM - 1)))) == 0,
-		"guest code gets its own signal mask back after a call into 64-bit code");
+		"guest code keeps its own signal mask across a call into 64-bit code");
+}
+
+static void test_escape(void)
+{
+	const uint32_t args[2] = { STUB(NR_ESCAPE), STUB(NR_DEPTH) };
+	int ok = 1;
+	for (int i = 0; i < 3; i++)
+		ok &= call32(g32_escape, args, 2) == 16 + 1;
+	check(ok, "a guest callback left by a jump out of it is dropped at the next call into mldr, with its host stack");
 }
 
 static void test_sysv64_invoke(void)
@@ -483,6 +435,7 @@ int main(int argc, char** argv)
 	test_threads();
 	test_fork_exec();
 	test_signals();
+	test_escape();
 	test_sysv64_invoke();
 
 	printf("%d failure(s)\n", failures);

@@ -97,6 +97,7 @@ if (DARLING_EMU_GUESTS)
 		# x86_64 hosts: i386 code in compatibility mode, its Linux syscalls going to the kernel
 		target_sources(mldr PRIVATE
 			emu/emu_compat32.c
+			emu/emu_compat32_signals.c
 			emu/emu_compat32_x86_64.S
 			emu/emu_compat32_backend.c
 			emu/emu_sysv64_invoke.S
@@ -363,13 +364,14 @@ endif()
 
 if (DARLING_EMU_COMPAT32)
 	# the stubs the i386 elf_calls table points to make far calls into the compatibility-mode backend
-	target_sources(mldr_i386_loader_test PRIVATE emu/emu_compat32.c emu/emu_compat32_x86_64.S cpu_caps_x86.c)
+	target_sources(mldr_i386_loader_test PRIVATE emu/emu_compat32.c emu/emu_compat32_signals.c emu/emu_compat32_x86_64.S
+		cpu_caps_x86.c)
 
 	# i386 code in compatibility mode in a 64-bit process, without Darling: the mode switches, int $0x80 syscalls,
 	# %fs and %gs, threads, fork, execve and signals (exits 77 when the kernel runs no 32-bit code). The guest
 	# functions run at their link address, so the test is not position-independent.
 	add_executable(mldr_emu_compat32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_compat32.c
-		${CMAKE_SOURCE_DIR}/tests/mldr/emu_compat32_guest.S emu/emu_compat32.c emu/emu_compat32_x86_64.S
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_compat32_guest.S emu/emu_compat32.c emu/emu_compat32_signals.c emu/emu_compat32_x86_64.S
 		emu/emu_sysv64_invoke.S emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_emu_compat32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_compat32_test PROPERTIES POSITION_INDEPENDENT_CODE OFF)

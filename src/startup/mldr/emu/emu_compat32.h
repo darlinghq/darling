@@ -28,7 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // What crosses between the modes:
 // - The guest's Linux syscalls do not: they are `int $0x80`, which the x86_64 kernel answers with its ia32 compat
-//   layer (32-bit structures, mmap below 4 GiB, ia32 signal frames for handlers installed that way).
+//   layer (32-bit structures, mmap below 4 GiB). Those that set up signal handling are the exception (see below).
 // - Calls into mldr do: each elf_calls entry and dlsym'd host function is a 16-byte guest stub (emu_compat32_write_stub)
 //   that loads its number into %eax and makes a far call through a gate below 4 GiB into 64-bit code. The 64-bit side
 //   switches to the thread's host stack, gives the C library its FS base back, hands the call to the guest syscall
@@ -46,11 +46,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - %ds and %es are set to the flat user data segment, which compatibility mode needs (a 64-bit process starts with
 //   null selectors there).
 //
-// Signals: the guest installs its handlers with int $0x80, so the kernel delivers them in the i386 ABI, which works
-// only while the thread runs guest code. While it runs 64-bit code, those signals are blocked; the mask is switched in
-// the 32-bit trampolines of the gate page, before the switch to 64-bit code and after the switch back, so that no
-// signal finds the thread in between. Signals a fault raises are never blocked. The C library's own signals (32 and
-// 33) are blocked in guest code, where their handlers would find the backend's %fs.
+// Signals: the guest's handlers are i386 code, which the kernel cannot be given (it would deliver their signals in the
+// i386 ABI also while the thread runs 64-bit code). libsystem_kernel routes the guest's rt_sigaction, rt_sigprocmask and
+// sigaltstack here (emu_compat32_signal_syscall), the kernel gets 64-bit handlers, and these build the i386 frames for
+// signals that interrupt guest code; a signal that arrives while the thread runs 64-bit code waits for the way back into
+// guest code (emu_compat32_signals.c). Crossings make no syscall for this. The C library's own signals (32 and 33) stay
+// blocked on guest threads, where their handlers could find the backend's %fs.
 
 #include <signal.h>
 #include <stdbool.h>
@@ -88,28 +89,19 @@ uint32_t emu_compat32_call(uint32_t fn, const uint32_t* args, size_t nargs, emu_
 // answers with unwind_thread set (darling_thread_terminate), then returns 0. `syscall_cb` answers the guest's calls.
 int emu_compat32_run(const struct emu_compat32_regs* regs, emu_syscall32_cb_t syscall_cb);
 
-// The guest esp of the calling thread's innermost call into mldr (0 outside of one): what a signal that interrupts
-// guest code must give back to emu_compat32_resume.
-uint32_t emu_compat32_guest_esp(void);
-
-// Goes back into guest code with `regs` from inside a call into mldr, abandoning that call and every host frame below
-// the innermost emu_compat32_run or emu_compat32_call; `guest_esp` becomes the thread's emu_compat32_guest_esp again.
-// For a routed sigreturn, which resumes the context a signal interrupted.
-void emu_compat32_resume(const struct emu_compat32_regs* regs, uint32_t guest_esp) __attribute__((noreturn));
-
 // The guest syscall callback of this backend (emu_compat32_backend.c): the calls of the guest's stubs into mldr, the
 // elf_calls entries (emu_elfcalls32.h) and the dlsym'd host functions (emu_dlsym32.h), by the number in state->eax.
 // Stores the result in `state` and returns it; -ENOSYS for a number no stub has.
 long emu_bridge32_dispatch(struct emu_i386_state* state);
 
-// The signal mask the calling thread's guest code has (the kernel's 64-bit set), while the thread runs 64-bit code
-// inside a call of the guest's: false when the thread has not run guest code. In 64-bit code the guest's signals are
-// blocked (see emu_compat32_x86_64.S), so the host thread's own mask is not the guest's.
+// The guest's Linux syscall `nr` (i386 numbering) rt_sigaction, rt_sigprocmask or sigaltstack, which libsystem_kernel
+// routes here (elf_calls linux_signal_syscall), with the syscall's first four arguments. Returns what the syscall would.
+long emu_compat32_signal_syscall(uint32_t nr, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4);
+
+// The signal mask of the calling thread's guest code, which runs 64-bit code inside a call of the guest's: false when
+// the thread has not run guest code.
 bool emu_compat32_guest_sigmask(uint64_t* mask);
-// Makes `mask` the signal mask the calling thread's guest code runs with when it is next entered.
-void emu_compat32_set_guest_sigmask(uint64_t mask);
-// For a new thread that has not run guest code: makes *mask the mask its guest code starts with, and changes *mask
-// to the one its 64-bit code runs with.
+// For a new thread that is to run guest code: adds to *mask what such a thread keeps blocked.
 void emu_compat32_adopt_guest_sigmask(sigset_t* mask);
 
 // For tests: use arch_prctl instead of wrfsbase to restore the C library's FS base.
