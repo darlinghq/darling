@@ -50,8 +50,16 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/jpeg.c
 		emu/hostlib/gen/gif.c
 		emu/hostlib/gen/tiff.c
+		emu/hostlib/gen/X11.c
+		emu/hostlib/gen/XRandR.c
+		emu/hostlib/gen/Xi.c
+		emu/hostlib/gen/Xcursor.c
+		emu/hostlib/gen/Xext.c
+		emu/hostlib/gen/xkbfile.c
+		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
+		emu/emu_hostlib32_x11.c
 	)
 	# what every backend uses, and the i386 guest's loader, elf_calls table, dlsym bridge and memory
 	target_sources(mldr PRIVATE
@@ -317,11 +325,20 @@ if (DARLING_EMU_GUESTS)
 	pkg_check_modules(MLDR_TEST_FONTCONFIG fontconfig)
 	if (FREETYPE_FOUND AND PNG_FOUND AND JPEG_FOUND AND GIF_FOUND AND TIFF_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
 		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
-			emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c emu/hostlib/gen/jpeg.c
-			emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c)
+			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
+			emu/hostlib/gen/jpeg.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
+			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
+			emu/hostlib/gen/xkbfile.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
+		target_link_options(mldr_emu_hostlib_layout_test PRIVATE -pthread)
+		# the X11 libraries' structs too, when their headers are there
+		pkg_check_modules(MLDR_TEST_X11 x11 xrandr xi xcursor xext)
+		if (MLDR_TEST_X11_FOUND)
+			target_compile_definitions(mldr_emu_hostlib_layout_test PRIVATE MLDR_TEST_X11=1)
+			target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${MLDR_TEST_X11_INCLUDE_DIRS})
+		endif()
 		add_test(NAME mldr_emu_hostlib_layout COMMAND mldr_emu_hostlib_layout_test)
 	endif()
 

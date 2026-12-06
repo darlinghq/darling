@@ -1,0 +1,5 @@
+# libxkbfile, through libxkbfile.dylib (src/native)
+library xkbfile
+soname libxkbfile.so.1
+import X11-common.hostinc
+fn XkbRF_GetNamesProp 2:out 3:out

@@ -6,6 +6,7 @@
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_hostlib32.h"
+#include "emu_lowheap32.h"
 #include "emu_x11_layout.h"
 #include "emu_x11_thunks.h"
 #include "emu_stub32.h"
@@ -96,7 +97,9 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 {
 	if (err_out && err_cap)
 		err_out[0] = '\0';
-	const struct emu_dlsym32_thunk* row = emu_x11_thunk_find(sym_name);
+	// The X11 thunks of emu_x11_thunks.c give a guest a Display without the host heap below 4 GiB, and report the
+	// extensions they cannot bridge as absent; with that heap, the X11 libraries are called through their descriptions.
+	const struct emu_dlsym32_thunk* row = emu_lowheap32_enabled() ? NULL : emu_x11_thunk_find(sym_name);
 	if (!row)
 		row = emu_hostlib32_thunk_find(sym_name);
 	if (row && row->needs_host && !sym_addr) {

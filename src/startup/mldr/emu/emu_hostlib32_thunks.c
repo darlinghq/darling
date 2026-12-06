@@ -337,6 +337,8 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "png_get_rows", thunk_png_get_rows, true },
 };
 
+extern const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[];
+
 const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name)
 {
 	if (name == NULL)
@@ -344,5 +346,8 @@ const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name)
 	for (size_t i = 0; i < sizeof(g_thunks) / sizeof(g_thunks[0]); i++)
 		if (strcmp(g_thunks[i].name, name) == 0)
 			return &g_thunks[i];
+	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_x11_thunks; t->name != NULL; t++)
+		if (strcmp(t->name, name) == 0)
+			return t;
 	return NULL;
 }

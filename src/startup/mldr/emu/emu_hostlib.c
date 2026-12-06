@@ -28,6 +28,12 @@ extern const struct emu_hl_library emu_hl_lib_png;
 extern const struct emu_hl_library emu_hl_lib_jpeg;
 extern const struct emu_hl_library emu_hl_lib_gif;
 extern const struct emu_hl_library emu_hl_lib_tiff;
+extern const struct emu_hl_library emu_hl_lib_X11;
+extern const struct emu_hl_library emu_hl_lib_XRandR;
+extern const struct emu_hl_library emu_hl_lib_Xi;
+extern const struct emu_hl_library emu_hl_lib_Xcursor;
+extern const struct emu_hl_library emu_hl_lib_Xext;
+extern const struct emu_hl_library emu_hl_lib_xkbfile;
 
 const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_FreeType,
@@ -36,6 +42,12 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_jpeg,
 	&emu_hl_lib_gif,
 	&emu_hl_lib_tiff,
+	&emu_hl_lib_X11,
+	&emu_hl_lib_XRandR,
+	&emu_hl_lib_Xi,
+	&emu_hl_lib_Xcursor,
+	&emu_hl_lib_Xext,
+	&emu_hl_lib_xkbfile,
 };
 const size_t emu_hl_library_count = sizeof(emu_hl_libraries) / sizeof(emu_hl_libraries[0]);
 
@@ -90,9 +102,13 @@ int emu_hl_field_type(const struct emu_hl_library* lib, uint16_t type, const cha
 	return -1;
 }
 
-// The selectors, per group of libraries (none yet)
-const struct emu_hl_selector* const emu_hl_selectors[] = { NULL };
-const size_t emu_hl_selector_list_count = 0;
+// The selectors, per group of libraries
+extern const struct emu_hl_selector emu_hl_selectors_x11[];
+
+const struct emu_hl_selector* const emu_hl_selectors[] = {
+	emu_hl_selectors_x11,
+};
+const size_t emu_hl_selector_list_count = sizeof(emu_hl_selectors) / sizeof(emu_hl_selectors[0]);
 
 bool emu_hl_read_field(const struct emu_hl_library* lib, uint16_t type, const char* field, const uint8_t* base,
 	int abi, int64_t* out)

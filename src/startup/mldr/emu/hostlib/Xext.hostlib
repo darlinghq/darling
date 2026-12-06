@@ -1,0 +1,6 @@
+# libXext, through libXext.dylib (src/native)
+library Xext
+soname libXext.so.6
+import X11-common.hostinc
+fn XShapeCombineRectangles 6:in 6:count=7
+fn XShapeGetRectangles ret:countp=4

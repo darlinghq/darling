@@ -1,0 +1,8 @@
+# libXi (XInput 2), through libXi.dylib (src/native)
+library Xi
+soname libXi.so.6
+import X11-common.hostinc
+fn XIQueryDevice ret:countp=3
+fn XISelectEvents 3:in 3:count=4
+fn XIGetSelectedEvents ret:countp=3
+fn XIListProperties ret:countp=3

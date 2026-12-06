@@ -1,0 +1,7 @@
+# libXrandr, through libXRandR.dylib (src/native)
+library XRandR
+soname libXrandr.so.2
+import X11-common.hostinc
+fn XRRUpdateConfiguration 1:in
+fn XRRSetCrtcConfig 9:in 9:count=10
+fn XRRListOutputProperties ret:countp=3
