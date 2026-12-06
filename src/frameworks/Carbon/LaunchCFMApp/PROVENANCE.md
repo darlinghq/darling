@@ -1,0 +1,8 @@
+# Provenance
+
+The core of LaunchCFMApp is clean-room: written only from "Mac OS Runtime Architectures" (Apple, 1997)
+and the other public documents named in `GUESS.tsv`, with the PEF container handled by `src/libpef`.
+No PEF binary and no Apple binary was read or disassembled. Choices the text leaves open are in
+`GUESS.tsv`, one row per choice, added with the code it pins and cited by the host test that pins it.
+
+- `cfm_layout.c`: chapter 8, Table 8-1 (section kinds and protection) and "Section Alignment".

@@ -57,3 +57,15 @@ target_link_libraries(test_pef_cfm_fixture PRIVATE pef_host)
 add_test(NAME pef_cfm_fixture COMMAND test_pef_cfm_fixture)
 add_executable(make_pef_cfm_fixture ${CFM_DIR}/make_fixture.c)
 target_compile_options(make_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+
+# The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
+add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c)
+target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
+target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(cfm_core PUBLIC pef_host)
+
+add_executable(test_cfm_layout ${CFM_DIR}/check_layout.c)
+target_compile_options(test_cfm_layout PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_layout PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_layout PRIVATE cfm_core)
+add_test(NAME cfm_layout COMMAND test_cfm_layout)
