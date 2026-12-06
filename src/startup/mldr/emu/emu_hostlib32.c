@@ -1620,10 +1620,12 @@ void* emu_hostlib32_host_of(const struct emu_hl_library* lib, uint32_t guest)
 void emu_hostlib32_fork_lock(void)
 {
 	lock();
+	emu_hostlib32_dbus_fork_lock();
 }
 
 void emu_hostlib32_fork_unlock(bool is_child)
 {
+	emu_hostlib32_dbus_fork_unlock(is_child);
 	t_locked = false;
 	if (is_child) {
 		pthread_mutex_init(&g_lock, NULL);

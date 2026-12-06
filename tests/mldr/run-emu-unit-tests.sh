@@ -45,7 +45,7 @@ emu_dir=$root/src/startup/mldr/emu
 # the host-library descriptions and the i386 calls through them (MLDR_EMU_HOSTLIB_SOURCES), with the host heap below
 # 4 GiB they use; the dynamic list makes the heap's malloc family the one every library calls, as in mldr
 hostlib_srcs=("$emu_dir/emu_hostlib.c" "$emu_dir/emu_hostlib_x11.c" "$emu_dir"/hostlib/gen/*.c "$emu_dir/emu_hostlib32.c"
-	"$emu_dir/emu_hostlib32_thunks.c" "$emu_dir/emu_hostlib32_x11.c" "$emu_dir/emu_lowheap32.c")
+	"$emu_dir/emu_hostlib32_thunks.c" "$emu_dir/emu_hostlib32_x11.c" "$emu_dir/emu_hostlib32_dbus.c" "$emu_dir/emu_lowheap32.c")
 lowheap_ldflags=("-Wl,--dynamic-list=$emu_dir/lowheap.dynlist")
 failed=()
 passed=0
@@ -123,6 +123,11 @@ if pkg_cflags=$(pkg-config --cflags freetype2 fontconfig libpng libtiff-4 2> /de
 	if x11_cflags=$(pkg-config --cflags x11 xrandr xi xcursor xext 2> /dev/null); then
 		# shellcheck disable=SC2206 # pkg-config prints space-separated flags
 		pkg_cflags_arr+=(-DMLDR_TEST_X11=1 $x11_cflags)
+	fi
+	# and libdbus's
+	if dbus_cflags=$(pkg-config --cflags dbus-1 2> /dev/null); then
+		# shellcheck disable=SC2206 # pkg-config prints space-separated flags
+		pkg_cflags_arr+=(-DMLDR_TEST_DBUS=1 $dbus_cflags)
 	fi
 	run_test mldr_emu_hostlib_layout_test "$cc" "${mldr_cflags[@]}" "${pkg_cflags_arr[@]}" "$root/tests/mldr/hostlib_layout.c" \
 		"$emu_dir/emu_hostlib.c" "$emu_dir/emu_hostlib_x11.c" "$emu_dir"/hostlib/gen/*.c

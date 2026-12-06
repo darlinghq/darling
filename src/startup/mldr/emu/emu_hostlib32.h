@@ -81,6 +81,10 @@ const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name);
 void emu_hostlib32_fork_lock(void);
 void emu_hostlib32_fork_unlock(bool is_child);
 
+// The same for the libdbus iterator thunks' table (emu_hostlib32_dbus.c)
+void emu_hostlib32_dbus_fork_lock(void);
+void emu_hostlib32_dbus_fork_unlock(bool is_child);
+
 #ifdef __cplusplus
 }
 #endif
