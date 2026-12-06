@@ -75,31 +75,38 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     return self;
 }
 
-- initWithString: (NSString *) string {
-    [super initWithString: string];
-    _string = [string mutableCopy];
-    _rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
-    NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(0, [_string length]),
-                       [NSDictionary dictionary]);
+// Each initializer sets the storage up itself, never through another initializer of the receiver: a subclass that
+// overrides several of them then sees exactly the one that was called.
+static NSTextStorage_concrete *setUpStorage(NSTextStorage_concrete *self, NSString *string) {
+    if (self->_layoutManagers == nil)
+        self->_layoutManagers = [NSMutableArray new];
+    self->_string = [string mutableCopy];
+    self->_rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
+    NSRangeEntryInsert(self->_rangeToAttributes, NSMakeRange(0, [self->_string length]), [NSDictionary dictionary]);
     return self;
+}
+
+- init {
+    return (self = [super init]) != nil ? setUpStorage(self, @"") : nil;
+}
+
+- initWithString: (NSString *) string {
+    return setUpStorage(self, string);
 }
 
 - initWithString: (NSString *) string attributes: (NSDictionary *) attributes {
     // NSAttributedString only provides this initializer for its own concrete
     // classes, so the text storage supplies it for itself.
-    if ((self = [self initWithString: string]) != nil && [attributes count] > 0)
+    setUpStorage(self, string);
+    if ([attributes count] > 0)
         [self setAttributes: attributes range: NSMakeRange(0, [string length])];
     return self;
 }
 
 - initWithAttributedString: (NSAttributedString *) attributedString {
-    if ((self = [self initWithString: @""]) != nil)
-        [self setAttributedString: attributedString];
+    setUpStorage(self, @"");
+    [self setAttributedString: attributedString];
     return self;
-}
-
-- init {
-    return [self initWithString: @""];
 }
 
 - (void) dealloc {
