@@ -15,10 +15,13 @@ static void expect(BOOL ok, const char *what)
     if (!ok) { fprintf(stderr, "FAIL: %s\n", what); failures++; }
 }
 
-enum { W = 400, H = 60, PAD = 5 };
+enum { W = 400, H = 80, PAD = 5 };
+// Large type, so that the lines are several pixels thick and sit clear of the baseline whatever the font's metrics.
 static CGFloat cw, ascent, descent;
 
-static NSFont *font(void) { return [NSFont userFixedPitchFontOfSize:14]; }
+static NSFont *font(void) { return [NSFont userFixedPitchFontOfSize:32]; }
+// The context's fill colour while the fragment is drawn.
+static CGFloat fillRGB[3] = { 0, 0, 0 };
 
 // A fragment for the text; `decorate` adds attributes to the text, `render` to the layout manager.
 typedef void (^Decorate)(NSMutableAttributedString *text);
@@ -52,7 +55,7 @@ static unsigned char *draw(NSTextLayoutFragment *fragment, BOOL flipped)
         CGContextTranslateCTM(ctx, 0, H);
         CGContextScaleCTM(ctx, 1, -1);
     }
-    CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
+    CGContextSetRGBFillColor(ctx, fillRGB[0], fillRGB[1], fillRGB[2], 1);
     [fragment drawAtPoint:CGPointMake(0, flipped ? 5 : H - 5) inContext:ctx];
     CGContextRelease(ctx);
     CGColorSpaceRelease(cs);
@@ -62,6 +65,7 @@ static unsigned char *draw(NSTextLayoutFragment *fragment, BOOL flipped)
 typedef BOOL (^Pixel)(const unsigned char *p);
 static Pixel anyInk = ^BOOL(const unsigned char *p) { return p[0] < 200 || p[1] < 200 || p[2] < 200; };
 static Pixel redInk = ^BOOL(const unsigned char *p) { return p[0] > 150 && p[0] - p[1] > 60 && abs(p[1] - p[2]) < 40; };
+static Pixel greenInk = ^BOOL(const unsigned char *p) { return p[1] > 150 && p[1] - p[0] > 60 && abs(p[0] - p[2]) < 40; };
 static Pixel blueInk = ^BOOL(const unsigned char *p) { return p[2] > 150 && p[2] - p[0] > 60 && abs(p[0] - p[1]) < 40; };
 
 // Pixels matching in the columns of characters [from, to) and the rows [y0, y1).
@@ -160,6 +164,28 @@ int main(void)
             [mgr setRenderingAttributes:@{ NSForegroundColorAttributeName: rgb(0, 0, 1) } forTextRange:testRange(s, 5, 9)];
         }), YES);
         expect(count(px, 5, 9, below0, below1, blueInk) > 0, "an underline takes the rendering foreground colour");
+        free(px);
+
+        // Without a colour attribute the underline is in the context's fill colour, as the text is.
+        fillRGB[0] = 0; fillRGB[1] = 0; fillRGB[2] = 1;
+        px = draw(fragmentFor(@"HHHH HHHH", underlineSecond, nil), YES);
+        expect(count(px, 5, 9, below0, below1, blueInk) > 0, "an underline without a colour is in the context's fill colour");
+        free(px);
+        fillRGB[2] = 0;
+
+        // A background colour attribute of the text is filled under its characters, and a rendering one wins.
+        Decorate backgroundSecond = ^(NSMutableAttributedString *t) {
+            [t addAttribute:NSBackgroundColorAttributeName value:rgb(0, 1, 0) range:second];
+        };
+        px = draw(fragmentFor(@"HHHH HHHH", backgroundSecond, nil), YES);
+        expect(count(px, 5, 9, 5, 5 + (int)(ascent + descent) - 2, greenInk) > (int)(3 * cw * 10), "the text's background colour is filled");
+        expect(count(px, 0, 4, 0, H, greenInk) == 0, "and only under its characters");
+        free(px);
+        px = draw(fragmentFor(@"HHHH HHHH", backgroundSecond, ^(NSTextLayoutManager *mgr, NSTextContentStorage *s) {
+            [mgr setRenderingAttributes:@{ NSBackgroundColorAttributeName: rgb(1, 0, 0) } forTextRange:testRange(s, 5, 9)];
+        }), YES);
+        expect(count(px, 5, 9, 5, 5 + (int)(ascent + descent) - 2, redInk) > (int)(3 * cw * 10) && count(px, 5, 9, 0, H, greenInk) == 0,
+               "a rendering background colour wins over the text's");
         free(px);
 
         // Rendering attributes draw an underline the text has not, and override the text's.
