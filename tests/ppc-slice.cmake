@@ -54,7 +54,9 @@ set(libraries
 	src/external/cocotron/Onyx2D/Onyx2D
 	src/external/IOKitUser/IOKit
 	src/external/cocotron/CoreGraphics/CoreGraphics
-	src/external/cocotron/CoreGraphics/X11.backend/X11)
+	src/external/cocotron/CoreGraphics/X11.backend/X11
+	src/frameworks/OpenGL/OpenGL
+	src/frameworks/OpenGL/Libraries/libGL.dylib)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -164,7 +166,41 @@ foreach (function IN ITEMS _sqrtf _cbrtf _powf _erff _erfcf _lgammaf _tgammaf)
 	endif ()
 endforeach ()
 
-# 5b. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
+# 5b. OpenGL's ppc slice has the API of Mac OS X 10.5: CGL without the later functions (IOSurface is 10.6), and
+# only the gl* functions that 10.5 exported (src/frameworks/OpenGL/gen/gl-exports-10.5.txt). It reaches the host's
+# libGL at run time, and does not re-export its wrapper, which has every gl* name of the host.
+set(opengl "${BUILD_DIR}/src/frameworks/OpenGL/OpenGL")
+run(symbols "${nm}" -m -arch ppc "${opengl}")
+foreach (symbol IN ITEMS _CGLChoosePixelFormat _CGLCreateContext _CGLSetCurrentContext _CGLFlushDrawable _CGLSetFullScreen
+		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE)
+	if (NOT symbols MATCHES "external ${symbol}\n")
+		fail("OpenGL (ppc) does not define ${symbol}")
+	endif ()
+endforeach ()
+foreach (symbol IN ITEMS _CGLTexImageIOSurface2D _CGLReadbackIOSurface _CGLGetShareGroup _CGLSetFullScreenOnDisplay)
+	if (symbols MATCHES "external ${symbol}\n")
+		fail("OpenGL (ppc) defines ${symbol}, which Mac OS X 10.5 did not have")
+	endif ()
+endforeach ()
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../src/frameworks/OpenGL/gen/gl-exports-10.5.txt" exported_10_5 REGEX "^gl")
+string(REGEX MATCHALL "\\) external _gl[A-Z][A-Za-z0-9_]*" exports "${symbols}")
+set(gl_count 0)
+foreach (export IN LISTS exports)
+	string(REGEX REPLACE "^.* external _" "" name "${export}")
+	if (NOT name IN_LIST exported_10_5)
+		fail("OpenGL (ppc) exports ${name}, which Mac OS X 10.5 did not")
+	endif ()
+	math(EXPR gl_count "${gl_count} + 1")
+endforeach ()
+if (gl_count LESS 900)
+	fail("OpenGL (ppc) exports only ${gl_count} gl* functions")
+endif ()
+run(loads "${otool}" -L -arch ppc "${opengl}")
+if (loads MATCHES "/usr/lib/native/libGL.dylib")
+	fail("OpenGL (ppc) loads the host's libGL wrapper at link time")
+endif ()
+
+# 5c. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
 # libstdc++.6 re-exports the C++ runtime
 run(shim "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libgcc_s.1.dylib")
 if (NOT shim MATCHES "/usr/lib/darling/libdarling_gcc_s.1.dylib")
