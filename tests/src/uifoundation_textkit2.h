@@ -109,3 +109,28 @@ enum {
                                                            NSTextRange *textRange))block;
 - (void)invalidateRenderingAttributesForTextRange:(NSTextRange *)textRange;
 @end
+
+@class NSTextViewportLayoutController;
+@protocol NSTextViewportLayoutControllerDelegate <NSObject>
+- (CGRect)viewportBoundsForTextViewportLayoutController:(NSTextViewportLayoutController *)controller;
+- (void)textViewportLayoutController:(NSTextViewportLayoutController *)controller
+    configureRenderingSurfaceForTextLayoutFragment:(NSTextLayoutFragment *)textLayoutFragment;
+@optional
+- (void)textViewportLayoutControllerWillLayout:(NSTextViewportLayoutController *)controller;
+- (void)textViewportLayoutControllerDidLayout:(NSTextViewportLayoutController *)controller;
+@end
+
+@interface NSTextViewportLayoutController : NSObject
+- (instancetype)initWithTextLayoutManager:(NSTextLayoutManager *)textLayoutManager;
+@property(readonly, assign) NSTextLayoutManager *textLayoutManager;
+@property(assign) id<NSTextViewportLayoutControllerDelegate> delegate;
+@property(readonly) CGRect viewportBounds;
+@property(readonly, retain) NSTextRange *viewportRange;
+- (void)layoutViewport;
+- (CGFloat)relocateViewportToTextLocation:(id<NSTextLocation>)textLocation;
+- (void)adjustViewportByVerticalOffset:(CGFloat)verticalOffset;
+@end
+
+@interface NSTextLayoutManager (TestViewport)
+@property(readonly, retain) NSTextViewportLayoutController *textViewportLayoutController;
+@end
