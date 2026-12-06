@@ -452,6 +452,8 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 
 - (void) dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
+    // Fragments the clients keep must not point at this manager any more.
+    [self _invalidateFragmentsFromOffset: 0];
     [_laidOutFragments release];
     [_extraLineFragment release];
     [_renderingAttributes release];
@@ -507,7 +509,9 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 // An edit of the characters or of their attributes (fonts) leaves the fragments before the edited paragraph as they were.
 - (void) _textStorageDidProcessEditing: (NSNotification *) notification {
     NSTextStorage *storage = [notification object];
-    if ([storage editedMask] & NSTextStorageEditedCharacters)
+    if (_renderingAdjustedForEdit)
+        _renderingAdjustedForEdit = NO;
+    else if ([storage editedMask] & NSTextStorageEditedCharacters)
         [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
     [self _invalidateFragmentsFromOffset: [storage editedRange].location];
 }

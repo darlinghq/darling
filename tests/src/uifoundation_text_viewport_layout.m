@@ -93,6 +93,12 @@ int main(void)
         expect([delegate->events isEqual:(@[ @"will", @"fragment:400", @"fragment:408", @"fragment:416", @"fragment:424", @"did" ])],
                "the next layout reports the lines from the location");
         expect(laidOut == 55, "the fragments up to the new viewport were laid out, and no others");
+        // The client scrolls by what relocation returned: the viewport stays where it is, it does not move twice.
+        delegate->bounds.origin.y = moved;
+        expect(near([controller viewportBounds].origin.y, 50 * lh), "after the client scrolled by the returned offset the viewport is still there");
+        [delegate->events removeAllObjects];
+        [controller layoutViewport];
+        expect([[delegate->events objectAtIndex:1] isEqual:@"fragment:400"], "and the same lines are laid out");
 
         // Adjusting by an offset.
         [controller adjustViewportByVerticalOffset:1.5 * lh];

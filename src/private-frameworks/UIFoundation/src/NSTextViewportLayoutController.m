@@ -47,8 +47,18 @@
     _delegate = delegate;
 }
 
-- (CGRect) viewportBounds {
+// The delegate's bounds; a change of their top since the offset was set means the client has scrolled by it.
+- (CGRect) _delegateBounds {
     CGRect bounds = [_delegate viewportBoundsForTextViewportLayoutController: self];
+    if (CGRectGetMinY(bounds) != _offsetBase) {
+        _verticalOffset = 0;
+        _offsetBase = CGRectGetMinY(bounds);
+    }
+    return bounds;
+}
+
+- (CGRect) viewportBounds {
+    CGRect bounds = [self _delegateBounds];
     bounds.origin.y += _verticalOffset;
     return bounds;
 }
@@ -92,13 +102,13 @@
     NSTextLayoutFragment *fragment = [_textLayoutManager textLayoutFragmentForLocation: textLocation];
     if (fragment == nil)
         return 0;
-    CGRect delegateBounds = [_delegate viewportBoundsForTextViewportLayoutController: self];
-    CGFloat previous = _verticalOffset;
-    _verticalOffset = CGRectGetMinY([fragment layoutFragmentFrame]) - CGRectGetMinY(delegateBounds);
-    return _verticalOffset - previous;
+    CGFloat top = CGRectGetMinY([self viewportBounds]);
+    _verticalOffset = CGRectGetMinY([fragment layoutFragmentFrame]) - _offsetBase;
+    return CGRectGetMinY([fragment layoutFragmentFrame]) - top;
 }
 
 - (void) adjustViewportByVerticalOffset: (CGFloat) verticalOffset {
+    [self _delegateBounds];
     _verticalOffset += verticalOffset;
 }
 

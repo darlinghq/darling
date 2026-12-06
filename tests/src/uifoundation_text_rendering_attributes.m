@@ -17,6 +17,21 @@ static BOOL near(double a, double b) { return fabs(a - b) < 0.05; }
 
 static CGFloat cw, lineHeight;
 
+@interface Highlighter : NSObject {
+@public
+    NSTextLayoutManager *manager;
+    NSTextContentStorage *storage;
+    NSColor *color;
+}
+@end
+@implementation Highlighter
+- (void)textStorage:(NSTextStorage *)textStorage didProcessEditing:(NSUInteger)editedMask range:(NSRange)editedRange changeInLength:(NSInteger)delta
+{
+    if (editedMask & NSTextStorageEditedCharacters)
+        [manager addRenderingAttribute:NSForegroundColorAttributeName value:color forTextRange:testRange(storage, editedRange.location, NSMaxRange(editedRange))];
+}
+@end
+
 static NSTextLayoutManager *setup(NSString *string, NSTextContentStorage **storageOut)
 {
     NSTextContentStorage *storage = [[[NSTextContentStorage alloc] init] autorelease];
@@ -127,6 +142,23 @@ int main(void)
         expect([runs count] == 2 && [[runs objectAtIndex:0] isEqual:@"3-4:NSColor"] && [[runs objectAtIndex:1] isEqual:@"4-5:NSColor"],
                "a deletion removes the characters' attributes and closes the gap");
         [manager setRenderingAttributes:@{} forTextRange:[storage documentRange]];
+
+        // A text storage delegate that colours the edited range while the edit is processed (before the layout manager hears of
+        // it) keeps what was there: the attributes follow the edit once.
+        {
+            NSTextContentStorage *delegateStorage;
+            NSTextLayoutManager *delegateManager = setup(@"abcdef", &delegateStorage);
+            [delegateManager setRenderingAttributes:@{ NSForegroundColorAttributeName: red } forTextRange:testRange(delegateStorage, 4, 6)];
+            Highlighter *highlighter = [[[Highlighter alloc] init] autorelease];
+            highlighter->manager = delegateManager;
+            highlighter->storage = delegateStorage;
+            highlighter->color = blue;
+            [[delegateStorage textStorage] setDelegate:highlighter];
+            [[delegateStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 0) withString:@"xyz"];
+            [[delegateStorage textStorage] setDelegate:nil];
+            expect([runsFrom(delegateManager, delegateStorage, nil, NO) isEqual:(@[ @"0-3:NSColor", @"7-9:NSColor" ])],
+                   "an edit processed by a delegate that sets attributes is followed exactly once");
+        }
 
         // Layout is untouched.
         NSTextLayoutFragment *first;

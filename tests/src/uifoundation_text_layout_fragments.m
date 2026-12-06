@@ -202,6 +202,61 @@ int main(void)
         expect([again objectAtIndex:3] != second && [[[again objectAtIndex:3] textLineFragments] count] == 2 &&
                [again objectAtIndex:2] == [narrow objectAtIndex:2], "it is made again when asked for; the ones before it stay");
 
+        // An edit exactly at a paragraph boundary: a lone CR that gets an LF becomes a CRLF, one paragraph and no duplicate.
+        NSTextContentStorage *crStorage = makeStorage(@"ab\rcd", nil);
+        NSTextLayoutManager *crManager = makeManager(crStorage, 20.5, NULL);
+        expect([fragmentsFrom(crManager, nil, 0) count] == 2, "a lone CR separates two paragraphs");
+        [[crStorage textStorage] replaceCharactersInRange:NSMakeRange(3, 0) withString:@"\n"];
+        NSArray *crlf = fragmentsFrom(crManager, nil, 0);
+        expect([crlf count] == 2 && NSEqualRanges(characterRange(crStorage, [[crlf objectAtIndex:0] rangeInElement]), NSMakeRange(0, 4)) &&
+               NSEqualRanges(characterRange(crStorage, [[crlf objectAtIndex:1] rangeInElement]), NSMakeRange(4, 2)),
+               "an LF inserted after a lone CR makes it one CRLF paragraph, with no stale fragment left");
+
+        // An enumeration block that edits the text does not crash it or visit stale fragments.
+        NSTextContentStorage *editStorage = makeStorage(@"a\nb\nc\nd\ne", nil);
+        NSTextLayoutManager *editManager = makeManager(editStorage, 20.5, NULL);
+        __block int editVisits = 0;
+        [editManager enumerateTextLayoutFragmentsFromLocation:at(editStorage, 2) options:0 usingBlock:^BOOL(NSTextLayoutFragment *f) {
+            if (editVisits++ == 0) [[editStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 1) withString:@"aaa"];
+            return YES;
+        }];
+        expect(editVisits >= 3 && editVisits <= 5, "editing in the block neither crashes nor loops");
+        editVisits = 0;
+        [editManager enumerateTextLayoutFragmentsFromLocation:nil options:NSTextLayoutFragmentEnumerationOptionsReverse usingBlock:^BOOL(NSTextLayoutFragment *f) {
+            if (editVisits++ == 0) [[editStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 3) withString:@""];
+            return YES;
+        }];
+        expect(editVisits >= 1, "editing in a reverse block is survived too");
+
+        // A fragment a client keeps outlives its layout manager without pointing at it.
+        NSTextLayoutFragment *kept;
+        {
+            NSTextContentStorage *tempStorage = makeStorage(@"kept", nil);
+            NSTextLayoutManager *temp = [[NSTextLayoutManager alloc] init];
+            [tempStorage addTextLayoutManager:temp];
+            [temp setTextContainer:[[[NSTextContainer alloc] initWithSize:NSMakeSize(200, 1e6)] autorelease]];
+            kept = [[fragmentsFrom(temp, nil, 0) objectAtIndex:0] retain];
+            [temp release];
+            expect([kept textLayoutManager] == nil, "a kept fragment does not point at a freed layout manager");
+            [kept release];
+        }
+
+        // Text without a font is laid out in the default font; the extra line takes the style of its paragraph.
+        NSTextContentStorage *plainStorage = [[[NSTextContentStorage alloc] init] autorelease];
+        [plainStorage setAttributedString:[[[NSAttributedString alloc] initWithString:@"no font here"] autorelease]];
+        NSTextLayoutManager *plainManager = makeManager(plainStorage, 20.5, NULL);
+        NSTextLayoutFragment *plainFragment = [fragmentsFrom(plainManager, nil, 0) objectAtIndex:0];
+        expect([plainFragment layoutFragmentFrame].size.height > 5 && [[plainFragment textLineFragments] count] == 1 &&
+               [[[plainFragment textLineFragments] objectAtIndex:0] typographicBounds].size.width > 10, "text without a font still has a line with width and height");
+        NSMutableParagraphStyle *tall = [[[NSMutableParagraphStyle alloc] init] autorelease];
+        [tall setLineHeightMultiple:2];
+        NSTextContentStorage *tallStorage = makeStorage(@"tall\n", @{ NSParagraphStyleAttributeName: tall });
+        NSTextLayoutManager *tallManager = makeManager(tallStorage, 20.5, NULL);
+        NSArray *tallFragments = fragmentsFrom(tallManager, nil, NSTextLayoutFragmentEnumerationOptionsEnsuresExtraLineFragment);
+        expect([tallFragments count] == 2 && near([[tallFragments objectAtIndex:1] layoutFragmentFrame].size.height,
+                                                    [[tallFragments objectAtIndex:0] layoutFragmentFrame].size.height),
+               "the extra line is as tall as the lines of its paragraph");
+
         // Drawing: the fragment's ink lies inside its frame, in a y-down context.
         NSTextContentStorage *inkStorage = makeStorage(@"HHHH\nHHHH", nil);
         NSTextLayoutManager *inkManager = makeManager(inkStorage, 20, NULL);
