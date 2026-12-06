@@ -134,7 +134,7 @@ stage_gcc_stage1() {
 	need_tools tar xz make gcc g++
 	need_resources gcc-stage1 3000
 	[[ -x $PREFIX/bin/$TARGET-as && -x $PREFIX/bin/$TARGET-ld ]] || die "run the cctools stage first: $PREFIX/bin/$TARGET-{as,ld} missing"
-	local tar src=$WORK/src/gcc-$GCC_VERSION bld=$WORK/gcc-stage1-build
+	local tar libdir libgcc src=$WORK/src/gcc-$GCC_VERSION bld=$WORK/gcc-stage1-build
 	tar=$(gcc_tarball)
 	[[ -e $tar ]] || die "run the fetch stage first: $tar missing"
 	verify_gcc_tarball "$tar" || die "checksum mismatch for $tar"
@@ -153,8 +153,19 @@ stage_gcc_stage1() {
 		--disable-libssp --disable-libgomp --disable-libatomic --disable-libquadmath \
 		--disable-libstdcxx --disable-libitm --disable-libvtv --disable-libcc1 --disable-libcody \
 		--disable-fixincludes --without-headers --with-as="$PREFIX/bin/$TARGET-as"
-	make -j"$JOBS" all-gcc all-target-libgcc
-	make install-gcc install-target-libgcc
+	# Only libgcc.a: the full all-target-libgcc also wants darwin's shared-library parts
+	# (libemutls_w.a needs emutls_s.o), which a --disable-shared stage cannot build.
+	make -j"$JOBS" all-gcc configure-target-libgcc
+	make -C "$TARGET/libgcc" -j"$JOBS" libgcc.a
+	make install-gcc
+	# -print-libgcc-file-name prints a bare name until the file exists, so take the directory from
+	# -print-file-name=include, then check the driver finds the installed file.
+	libdir=$(dirname "$("$PREFIX/bin/$TARGET-gcc" -print-file-name=include)")
+	[[ $libdir == "$PREFIX"/* ]] || die "unexpected GCC library directory '$libdir'"
+	install -m 644 "$TARGET/libgcc/libgcc.a" "$libdir/libgcc.a"
+	"$PREFIX/bin/$TARGET-ranlib" "$libdir/libgcc.a"
+	libgcc=$("$PREFIX/bin/$TARGET-gcc" -print-libgcc-file-name)
+	[[ $libgcc == "$libdir/libgcc.a" && -f $libgcc ]] || die "the driver reports libgcc at '$libgcc', not $libdir/libgcc.a"
 }
 
 stages=(fetch cctools gcc-stage1)
