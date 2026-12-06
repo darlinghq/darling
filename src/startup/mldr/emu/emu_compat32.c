@@ -80,8 +80,8 @@ int emu_compat32_enter(struct emu_compat32_thread* t, struct emu_compat32_regs* 
 void emu_compat32_exit_entry(void) __attribute__((visibility("hidden")));
 void emu_compat32_call_entry(void) __attribute__((visibility("hidden")));
 void emu_compat32_sigreturn_entry(void) __attribute__((visibility("hidden")));
-void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t guest_esp, uint64_t* saved_guest_esp)
-	__attribute__((visibility("hidden")));
+void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t guest_esp, uint64_t* saved_guest_esp,
+	uint32_t guest_ebp) __attribute__((visibility("hidden")));
 
 // The gate page, below 4 GiB, read-only and executable:
 //   0   call gate (64-bit code): movabs $emu_compat32_call_entry, %r11; jmp *%r11
@@ -420,7 +420,8 @@ static void leave_callbacks(struct emu_compat32_thread* t, const struct emu_comp
 	t->callbacks = (struct emu_compat32_callback*)left->frame.outer;
 }
 
-void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t guest_esp, uint64_t* saved_guest_esp)
+void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t guest_esp, uint64_t* saved_guest_esp,
+	uint32_t guest_ebp)
 {
 	if (t->callbacks && guest_esp >= t->callbacks->frame.caller_rsp) {
 		const struct emu_callback_frame* left = emu_left_callback(&t->callbacks->frame, guest_esp,
@@ -428,7 +429,9 @@ void emu_compat32_dispatch(struct emu_compat32_thread* t, uint32_t nr, uint32_t 
 		if (left)
 			leave_callbacks(t, (const struct emu_compat32_callback*)left, saved_guest_esp);
 	}
-	struct emu_compat32_call call = { .saved_guest_esp = saved_guest_esp, .outer = t->calls };
+	struct emu_compat32_call call = {
+		.saved_guest_esp = saved_guest_esp, .outer = t->calls, .guest_esp = guest_esp, .guest_ebp = guest_ebp,
+	};
 	t->calls = &call;
 
 	struct emu_i386_state st;
@@ -463,12 +466,26 @@ uint32_t emu_compat32_call(uint32_t fn, const uint32_t* args, size_t nargs, emu_
 	uint32_t sp = (uint32_t)((base - 64 - 4 * nargs) & ~15u);
 	for (size_t i = 0; i < nargs; i++)
 		((uint32_t*)(uintptr_t)sp)[i] = args[i];
+
+	// The callback's frame pointer chain goes on into the guest code that made the call into mldr it runs in: ebp
+	// points at a frame record above the arguments that holds the guest's ebp at that call and the return address
+	// of the function that made it (the guest stub that called the call trampoline does not set up a frame). A
+	// debugger or backtrace() then walks from the callback through the exit gate's return address to the guest's
+	// caller. A callback with no guest call to return to starts a new chain (ebp 0), as a thread does.
+	struct emu_compat32_call* const calls = t->calls;
+	uint32_t ebp = 0;
+	if (calls) {
+		uint32_t* const record = (uint32_t*)(uintptr_t)(sp + 4 * nargs);
+		record[0] = calls->guest_ebp;
+		record[1] = *(const uint32_t*)(uintptr_t)(calls->guest_esp + 12);
+		ebp = (uint32_t)(uintptr_t)record;
+	}
+
 	sp -= 4;
 	*(uint32_t*)(uintptr_t)sp = g_gate_return;
 
 	// What the guest's next call into mldr checks to see whether the guest left this callback (leave_callbacks).
 	// Returning leaves exactly sp + 4; the callback's frames lie below sp.
-	struct emu_compat32_call* const calls = t->calls;
 	struct emu_compat32_callback cb = {
 		.frame = { .caller_rsp = sp + 4, .outer = t->callbacks ? &t->callbacks->frame : NULL },
 		.in_call = calls != NULL,
@@ -483,6 +500,7 @@ uint32_t emu_compat32_call(uint32_t fn, const uint32_t* args, size_t nargs, emu_
 	memset(&regs, 0, sizeof(regs));
 	regs.eip = fn;
 	regs.esp = sp;
+	regs.ebp = ebp;
 	regs.eflags = 0x202;
 	emu_compat32_enter(t, &regs);
 

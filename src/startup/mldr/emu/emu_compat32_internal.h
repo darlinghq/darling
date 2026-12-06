@@ -45,6 +45,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 struct emu_compat32_call {
 	uint64_t* saved_guest_esp;          // where the call's entry keeps the guest_esp it gives back on return
 	struct emu_compat32_call* outer;
+	uint32_t guest_esp;                 // the guest's esp and ebp at the call
+	uint32_t guest_ebp;
 };
 
 // A guest callback in progress on this thread (emu_compat32_call), innermost first.

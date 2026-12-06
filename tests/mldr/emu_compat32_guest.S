@@ -539,6 +539,38 @@ g32_sigmask:
 	popl	%ebx
 	ret
 
+// uint32_t g32_framed_call(uint32_t (*fn)(uint32_t), uint32_t arg, uint32_t* ebp_out): fn(arg), called from a frame
+// of its own, whose ebp it stores at *ebp_out. g32_framed_call_ret is the return address of that call.
+	.globl g32_framed_call
+	.globl g32_framed_call_ret
+g32_framed_call:
+	pushl	%ebp
+	movl	%esp, %ebp
+	subl	$4, %esp
+	movl	16(%ebp), %eax
+	movl	%ebp, (%eax)
+	pushl	12(%ebp)
+	call	*8(%ebp)
+g32_framed_call_ret:
+	movl	%ebp, %esp
+	popl	%ebp
+	ret
+
+// void g32_frame_record(uint32_t* out): out[0] is the ebp it is entered with, out[1] and out[2] the two words there
+// (the frame record of its caller: the caller's ebp and return address), if ebp is not 0
+	.globl g32_frame_record
+g32_frame_record:
+	movl	4(%esp), %eax
+	movl	%ebp, (%eax)
+	testl	%ebp, %ebp
+	jz	1f
+	movl	(%ebp), %ecx
+	movl	%ecx, 4(%eax)
+	movl	4(%ebp), %ecx
+	movl	%ecx, 8(%eax)
+1:
+	ret
+
 	.data
 	.globl g32_flag
 g32_flag:

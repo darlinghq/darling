@@ -185,8 +185,8 @@ emu_compat32_exit_entry:
 // Reached from the call gate below 4 GiB, in 64-bit mode, when the call trampoline (emu_compat32_gates32) made its far
 // call for a guest stub: %eax is the call number, and the guest's stack holds the far return address (eip, cs), the
 // trampoline's return address into the stub, the stub's return address and the arguments. The guest's esi, edi, ebx
-// and ebp survive the call (ebp because the C code preserves it); eax and edx carry the result, and ST(0) does for a
-// floating-point one.
+// and ebp survive the call (ebp because the C code preserves it, and nothing before the C call changes it); eax and
+// edx carry the result, and ST(0) does for a floating-point one.
 	.globl	emu_compat32_call_entry
 	.hidden	emu_compat32_call_entry
 	.type	emu_compat32_call_entry, @function
@@ -211,6 +211,7 @@ emu_compat32_call_entry:
 	movl	%r12d, %esi
 	movl	%r10d, %edx
 	movq	%rsp, %rcx
+	movl	%ebp, %r8d		// the guest's ebp, for the frame records of callbacks
 	call	emu_compat32_dispatch
 
 	movq	%rbx, %r11		// the block (%rbx survives the call)

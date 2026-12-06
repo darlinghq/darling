@@ -65,6 +65,7 @@ extern char g32_add[], g32_write[], g32_mmap[], g32_munmap[], g32_tsd_call[], g3
 extern char g32_call_double[], g32_loop_calls[], g32_fork_exit[], g32_fork_exec[], g32_fork64[];
 extern char g32_native_signal[], g32_spin[], g32_install[], g32_info_handler[], g32_routed_signal[];
 extern char g32_deferred_signal[], g32_routed_mask[], g32_sigmask[], g32_escape[];
+extern char g32_framed_call[], g32_framed_call_ret[], g32_frame_record[];
 extern volatile uint32_t g32_flag;
 
 // What the stubs call: the numbers the test's dispatcher answers.
@@ -78,6 +79,7 @@ enum {
 	NR_RAISE,       // SIGUSR2 to the calling thread, from 64-bit code: whether it is still pending on return
 	NR_ESCAPE,      // calls g32_jump_out in guest code, which never returns here
 	NR_DEPTH,       // the callbacks and calls the thread's block records, and whether its host stack is reset
+	NR_FRAMES,      // calls g32_frame_record(arg) in guest code, from inside this call
 	NR_COUNT
 };
 
@@ -152,6 +154,12 @@ static long dispatch(struct emu_i386_state* st)
 		for (const struct emu_compat32_call* c = t->calls; c; c = c->outer)
 			calls++;
 		st->eax = callbacks * 16 + calls + (t->host_rsp != g_escape_host_rsp ? 0x100 : 0);
+		break;
+	}
+	case NR_FRAMES: {
+		const uint32_t args[1] = { arg0(st) };
+		emu_compat32_call(G32(g32_frame_record), args, 1, dispatch);
+		st->eax = 0;
 		break;
 	}
 	default:
@@ -242,6 +250,23 @@ static void test_nested_and_x87(void)
 	const uint32_t dbl[2] = { STUB(NR_DOUBLE), (uint32_t)(uintptr_t)out };
 	call32(g32_call_double, dbl, 2);
 	check(*out == 2.5, "a double result arrives in ST(0)");
+}
+
+// A callback's frame pointer leads on to the guest code that made the call into mldr it runs in: a debugger or
+// backtrace() walks from the callback to its guest caller. One with no guest caller starts a new chain.
+static void test_callback_frames(void)
+{
+	uint32_t* out = (uint32_t*)(uintptr_t)low_page();
+	memset(out, 0xee, 16);
+	const uint32_t args[3] = { STUB(NR_FRAMES), (uint32_t)(uintptr_t)out, (uint32_t)(uintptr_t)&out[3] };
+	call32(g32_framed_call, args, 3);
+	check(out[0] != 0 && out[1] == out[3] && out[2] == G32(g32_framed_call_ret),
+		"a callback's frame record holds the ebp and return address of the guest's call into mldr");
+
+	memset(out, 0xee, 16);
+	const uint32_t direct[1] = { (uint32_t)(uintptr_t)out };
+	call32(g32_frame_record, direct, 1);
+	check(out[0] == 0, "a callback with no guest caller starts with ebp 0");
 }
 
 static double elapsed(const struct timespec* a, const struct timespec* b)
@@ -431,6 +456,7 @@ int main(int argc, char** argv)
 	test_basic();
 	test_tsd_and_fs();
 	test_nested_and_x87();
+	test_callback_frames();
 	test_loop(fsgsbase ? "fsgsbase" : "arch_prctl");
 	test_threads();
 	test_fork_exec();
