@@ -133,6 +133,15 @@ foreach (entry IN LISTS contract)
 	endforeach ()
 endforeach ()
 
+# 5a. The float functions of libm that call their double counterpart do not call themselves (GCC can turn the
+# double function rounded to float into a call of the float function)
+run(text "${otool}" -arch ppc -tV "${BUILD_DIR}/src/libm/libsystem_m.dylib")
+foreach (function IN ITEMS _sqrtf _cbrtf _powf _erff _erfcf _lgammaf _tgammaf)
+	if (text MATCHES "\n${function}:\n[0-9a-f]+\tb\t${function}\n")
+		fail("libsystem_m (ppc): ${function} branches to itself")
+	endif ()
+endforeach ()
+
 # 5b. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
 # libstdc++.6 re-exports the C++ runtime
 run(shim "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libgcc_s.1.dylib")
