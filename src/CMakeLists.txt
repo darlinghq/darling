@@ -277,6 +277,9 @@ endif()
 # host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
 
+# host tests of the PEF container parser (src/libpef): plain C, they need no Darling build
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
+
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
 
