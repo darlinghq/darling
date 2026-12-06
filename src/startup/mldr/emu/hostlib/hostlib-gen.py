@@ -30,7 +30,8 @@ gnu/stubs-32.h stands in for it) and gives long double Darwin's 16 bytes. The pp
 The .hostlib file has one directive per line ("#" starts a comment):
 
     library <name>                 the name the tables are known by (emu_hl_lib_<name>)
-    soname <file>                  the host library, whose exported functions are described
+    soname <file>...               the host library, whose exported functions are described; several, for libraries
+                                   that pass each other's data and are described as one
     import <file>                  the directives of another file (include, cflags, type, asis, field, view), relative
                                    to this one: for libraries that share headers
     include <header>               a header to parse, as #include takes it
@@ -368,7 +369,7 @@ def main():
         return out
 
     f64, f32 = functions(tu64), functions(tu32)
-    exported = exported_functions(cfg["soname"])
+    exported = sorted({f for soname in cfg["soname"].split() for f in exported_functions(soname)})
     names = [n for n in exported if n in f64 and n in f32]
     for n in cfg["fn"]:
         if n not in names:
