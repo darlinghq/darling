@@ -38,4 +38,8 @@ struct UINibEncoderState;
 // The archive is appended to data by -finishEncoding.
 - (instancetype) initForWritingWithMutableData: (NSMutableData *) data;
 
+// Resolves the conditional references, writes the archive to the data and ends encoding: later
+// encoding raises NSInvalidArchiveOperationException. Raises it too if an object failed to encode.
+- (void) finishEncoding;
+
 @end
