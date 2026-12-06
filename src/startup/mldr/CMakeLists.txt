@@ -45,6 +45,7 @@ if (DARLING_EMU_GUESTS)
 	target_sources(mldr PRIVATE
 		emu/emu_guest_common.c
 		emu/emu_guest_alloc32.c
+		emu/emu_lowheap32.c
 		emu/emu_dlsym32.c
 		emu/emu_dlsym32_sigs.c
 		emu/emu_dlsym32_gl_sigs.c
@@ -55,6 +56,8 @@ if (DARLING_EMU_GUESTS)
 		emu/emu_space32.c
 		emu/emu_main32.c
 	)
+	# mldr's malloc family replaces the C library's for every host library (emu/emu_lowheap32.h)
+	target_link_options(mldr PRIVATE -Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	if (DARLING_EMU_COMPAT32)
 		# x86_64 hosts: i386 code in compatibility mode, its Linux syscalls going to the kernel
 		target_sources(mldr PRIVATE
@@ -277,6 +280,16 @@ if (DARLING_EMU_GUESTS)
 	target_compile_options(mldr_emu_guest_alloc32_test PRIVATE -pthread)
 	target_link_options(mldr_emu_guest_alloc32_test PRIVATE -pthread)
 	add_test(NAME mldr_emu_guest_alloc32 COMMAND mldr_emu_guest_alloc32_test)
+
+	# the host heap below 4 GiB: mldr replaces the C library's allocation functions (emu/emu_lowheap32.h)
+	add_executable(mldr_emu_lowheap32_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32.c emu/emu_lowheap32.c
+		emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_lowheap32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_lowheap32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_lowheap32_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_lowheap32_test PRIVATE -ldl)
+	add_test(NAME mldr_emu_lowheap32 COMMAND mldr_emu_lowheap32_test)
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
