@@ -53,13 +53,19 @@ function(mig defFileName)
 	foreach(MIG_ARCH ${MIG_MULTIARCH})
 		if (MIG_ARCH STREQUAL "ppc")
 			# The host clang has no PowerPC target and takes no -arch ppc: the 32-bit PowerPC interfaces are
-			# preprocessed by the GCC of the ppc toolchain, which needs no target option
-			set(MIG_TARGET_ARGS -cc ${DARLING_PPC_GCC})
+			# preprocessed by the GCC of the ppc toolchain, which needs no target option. The stubs convert the
+			# data of a message in the other byte order (-n; compiled with __NDR_convert__=1)
+			set(MIG_TARGET_ARGS -cc ${DARLING_PPC_GCC} -n)
 			set(MIG_CPP_COMPILER ${DARLING_PPC_GCC})
 			set(MIG_CPP_ARCH_ARGS)
 		else()
 			set(MIG_TARGET_TRIPLET_PRIMARY "${APPLE_TARGET_TRIPLET_PRIMARY}")
 			set(MIG_TARGET_ARGS -target ${MIG_TARGET_TRIPLET_PRIMARY})
+			# MIG_CHECK_NDR: the stubs convert the data of a message in the other byte order (when compiled
+			# with __NDR_convert__=1), for the servers that big-endian (ppc) tasks reach
+			if (MIG_CHECK_NDR)
+				list(APPEND MIG_TARGET_ARGS -n)
+			endif()
 			set(MIG_CPP_COMPILER ${CMAKE_C_COMPILER})
 			set(MIG_CPP_ARCH_ARGS -arch ${MIG_ARCH} -target ${MIG_TARGET_TRIPLET_PRIMARY})
 		endif()
