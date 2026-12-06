@@ -73,8 +73,10 @@ static enum pef_status run_ctx(uint32_t len, const struct pef_reloc_ctx *c, unsi
 #define OP7(op) ((uint16_t)((op) << 9))
 #define SKIP_WITH(skip, count) ((uint16_t)(((skip) << 6) | (count)))
 #define VALUE(sub, run) ((uint16_t)(OP7(0x20 + (sub)) | ((run) - 1)))
+#define BY_INDEX(sub, index) ((uint16_t)(OP7(0x30 + (sub)) | (index)))
 
-enum { V_SECTC, V_SECTD, V_TVEC12, V_TVEC8, V_VTABLE8 };
+enum { V_SECTC, V_SECTD, V_TVEC12, V_TVEC8, V_VTABLE8, V_IMPORT_RUN };
+enum { I_IMPORT, I_SET_C, I_SET_D, I_BY_SECTION };
 
 static int unchanged(unsigned from, unsigned to)
 {
@@ -146,12 +148,59 @@ static void test_value_group(void)
 		&& word(2) == 3 + SECT1 && word(3) == 4 && unchanged(4, 16));
 
 	fill();
+	CHECK_STATUS("import run ok", RUN(64, VALUE(V_IMPORT_RUN, 3)), PEF_OK);
+	CHECK("import run takes imports 0, 1, 2 in order", word(0) == 1 + 0xA000 && word(1) == 2 + 0xB000
+		&& word(2) == 3 + 0xC000 && unchanged(3, 16));
+
+	fill();
 	put32(sec, 0xFFFFFFFFu);
 	CHECK_STATUS("wrap ok", RUN(64, VALUE(V_SECTC, 1)), PEF_OK); /* GUESS G23 */
 	CHECK("uint32 addition wraps", word(0) == SECT0 - 1);
 }
 
-/* GUESS G21 */
+static void test_index_group(void)
+{
+	fill();
+	CHECK_STATUS("smbyimport ok", RUN(64, BY_INDEX(I_IMPORT, 2)), PEF_OK);
+	CHECK("smbyimport adds import 2 to the first word", word(0) == 1 + 0xC000 && unchanged(1, 16));
+
+	/* importIndex becomes index + 1, so an import run carries on from there */
+	fill();
+	CHECK_STATUS("smbyimport then run ok", RUN(64, BY_INDEX(I_IMPORT, 1), VALUE(V_IMPORT_RUN, 2)), PEF_OK);
+	CHECK("run continues with imports 2 and 3 after word 0 took import 1",
+		word(0) == 1 + 0xB000 && word(1) == 2 + 0xC000 && word(2) == 3 + 0xD000 && unchanged(3, 16));
+
+	fill();
+	CHECK_STATUS("smbysection ok", RUN(64, BY_INDEX(I_BY_SECTION, 1)), PEF_OK);
+	CHECK("smbysection adds section 1's address, then advances", word(0) == 1 + SECT1 && unchanged(1, 16));
+
+	fill();
+	CHECK_STATUS("setsectc ok", RUN(64, BY_INDEX(I_SET_C, 1), VALUE(V_SECTC, 1)), PEF_OK);
+	CHECK("sectionC set to section 1", word(0) == 1 + SECT1);
+	fill();
+	CHECK_STATUS("setsectd ok", RUN(64, BY_INDEX(I_SET_D, 0), VALUE(V_SECTD, 1)), PEF_OK);
+	CHECK("sectionD set to section 0", word(0) == 1 + SECT0);
+
+	/* setting a variable does not touch the section or relocAddress; tvector8 then uses both */
+	fill();
+	CHECK_STATUS("set both then tvector8", RUN(64, BY_INDEX(I_SET_C, 1), BY_INDEX(I_SET_D, 0), VALUE(V_TVEC8, 1)), PEF_OK);
+	CHECK("both variables changed", word(0) == 1 + SECT1 && word(1) == 2 + SECT0 && unchanged(2, 16));
+
+	/* 9-bit index: the largest import index is reachable */
+	{
+		uint32_t big[512];
+		struct pef_reloc_ctx c = { sections, 4, big, 512 };
+		unsigned k;
+
+		for (k = 0; k < 512; k++)
+			big[k] = 0x100000u + k;
+		fill();
+		CHECK_STATUS("index 511 ok", run_ctx(64, &c, 1, (uint16_t[]){ BY_INDEX(I_IMPORT, 511) }), PEF_OK);
+		CHECK("index 511 reads import 511", word(0) == 1 + 0x100000u + 511);
+	}
+}
+
+/* GUESS G21 and G22 */
 static void test_section_variables(void)
 {
 	struct pef_reloc_section s[] = { { SECT0, 0x40, 1 }, { SECT1, 0x80, 1 } };
@@ -177,9 +226,17 @@ static void test_section_variables(void)
 			(uint16_t[]){ VALUE(V_SECTC, 1), VALUE(V_SECTD, 1) }), PEF_OK);
 		CHECK("not instantiated section 0: sectionC 0, sectionD from section 1", word(0) == 1 && word(1) == 2 + SECT1);
 	}
+
+	/* G22: SmSetSectC/D and SmBySection all use the address minus the defaultAddress */
+	fill();
+	CHECK_STATUS("set from section 2 ok", RUN(64, BY_INDEX(I_SET_C, 2), BY_INDEX(I_SET_D, 2), VALUE(V_TVEC8, 1),
+		BY_INDEX(I_BY_SECTION, 2)), PEF_OK);
+	CHECK("setsectc/d store address minus default", word(0) == 1 + SECT2 - SECT2_DEFAULT
+		&& word(1) == 2 + SECT2 - SECT2_DEFAULT);
+	CHECK("smbysection adds the address minus the default", word(2) == 3 + SECT2 - SECT2_DEFAULT);
 }
 
-/* GUESS G24 and G26 */
+/* GUESS G24 to G26 */
 static void test_errors(void)
 {
 	fill();
@@ -190,6 +247,8 @@ static void test_errors(void)
 	/* undefined opcodes inside defined groups */
 	CHECK_STATUS("value subopcode 6", RUN(64, OP7(0x26)), PEF_ERR_RELOC_BAD_OPCODE);
 	CHECK_STATUS("value subopcode 15", RUN(64, OP7(0x2F)), PEF_ERR_RELOC_BAD_OPCODE);
+	CHECK_STATUS("by-index subopcode 4", RUN(64, OP7(0x34)), PEF_ERR_RELOC_BAD_OPCODE);
+	CHECK_STATUS("by-index subopcode 15", RUN(64, OP7(0x3F)), PEF_ERR_RELOC_BAD_OPCODE);
 	/* reserved (110xxxx) and third-party (111xxxx) */
 	CHECK_STATUS("reserved 1100000", RUN(64, OP7(0x60)), PEF_ERR_RELOC_BAD_OPCODE);
 	CHECK_STATUS("reserved 1101111", RUN(64, OP7(0x6F)), PEF_ERR_RELOC_BAD_OPCODE);
@@ -206,14 +265,31 @@ static void test_errors(void)
 	CHECK_STATUS("tvector12 item fits exactly", RUN(24, VALUE(V_TVEC12, 2)), PEF_OK);
 	CHECK_STATUS("tvector8 item does not fit", RUN(12, VALUE(V_TVEC8, 2)), PEF_ERR_RELOC_BOUNDS);
 	CHECK_STATUS("vtable8 item does not fit", RUN(12, VALUE(V_VTABLE8, 2)), PEF_ERR_RELOC_BOUNDS);
+	CHECK_STATUS("import run past the end", RUN(8, VALUE(V_IMPORT_RUN, 3)), PEF_ERR_RELOC_BOUNDS);
+	CHECK_STATUS("by-import with no room", RUN(0, BY_INDEX(I_IMPORT, 0)), PEF_ERR_RELOC_BOUNDS);
+	CHECK_STATUS("by-section with no room", RUN(2, BY_INDEX(I_BY_SECTION, 0)), PEF_ERR_RELOC_BOUNDS);
 	CHECK_STATUS("a word that starts but does not end in the section", RUN(18, VALUE(V_SECTC, 5)), PEF_ERR_RELOC_BOUNDS);
+
+	/* sections: out of range and present but not instantiated */
+	CHECK_STATUS("setsectc past the table", RUN(64, BY_INDEX(I_SET_C, 4)), PEF_ERR_RELOC_BAD_SECTION);
+	CHECK_STATUS("setsectd past the table", RUN(64, BY_INDEX(I_SET_D, 511)), PEF_ERR_RELOC_BAD_SECTION);
+	CHECK_STATUS("setsectc not instantiated", RUN(64, BY_INDEX(I_SET_C, 3)), PEF_ERR_RELOC_BAD_SECTION);
+	CHECK_STATUS("setsectd not instantiated", RUN(64, BY_INDEX(I_SET_D, 3)), PEF_ERR_RELOC_BAD_SECTION);
+	CHECK_STATUS("bysection past the table", RUN(64, BY_INDEX(I_BY_SECTION, 4)), PEF_ERR_RELOC_BAD_SECTION);
+	CHECK_STATUS("bysection not instantiated", RUN(64, BY_INDEX(I_BY_SECTION, 3)), PEF_ERR_RELOC_BAD_SECTION);
+
+	/* imports */
+	CHECK_STATUS("smbyimport past the table", RUN(64, BY_INDEX(I_IMPORT, 4)), PEF_ERR_RELOC_BAD_IMPORT);
+	CHECK_STATUS("import run past the table", RUN(64, VALUE(V_IMPORT_RUN, 5)), PEF_ERR_RELOC_BAD_IMPORT);
+	CHECK_STATUS("import run after smbyimport 3", RUN(64, BY_INDEX(I_IMPORT, 3), VALUE(V_IMPORT_RUN, 1)),
+		PEF_ERR_RELOC_BAD_IMPORT);
 }
 
 static void test_status_strings(void)
 {
 	int i, j;
 
-	for (i = PEF_ERR_BAD_INDEX; i <= PEF_ERR_RELOC_BOUNDS; i++)
+	for (i = PEF_ERR_BAD_INDEX; i <= PEF_ERR_RELOC_BAD_IMPORT; i++)
 		for (j = PEF_OK; j < i; j++)
 			CHECK("status strings distinct", strcmp(pef_status_string((enum pef_status)i), pef_status_string((enum pef_status)j)) != 0);
 }
@@ -222,6 +298,7 @@ int main(void)
 {
 	test_sect_d_with_skip();
 	test_value_group();
+	test_index_group();
 	test_section_variables();
 	test_errors();
 	test_status_strings();

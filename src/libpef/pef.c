@@ -38,6 +38,8 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_RELOC_BAD_OPCODE: return "undefined relocation opcode";
 	case PEF_ERR_RELOC_THIRD_PARTY: return "third-party relocation opcode";
 	case PEF_ERR_RELOC_BOUNDS: return "relocation outside the section";
+	case PEF_ERR_RELOC_BAD_SECTION: return "relocation names a section that is not instantiated";
+	case PEF_ERR_RELOC_BAD_IMPORT: return "relocation names an import that does not exist";
 	}
 	return "unknown status";
 }
