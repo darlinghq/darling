@@ -423,6 +423,54 @@ function(darling_ppc_static_library name)
 	cmake_language(EVAL CODE "cmake_language(DEFER CALL _darling_ppc_static_library_deferred ${name})")
 endfunction()
 
+# darling_ppc_executable(<name>
+#     SOURCES <file>...              C, C++ and assembly sources (relative to the calling directory)
+#     [COMPILE_DEPENDS <file>...] [DEFINITIONS <-DX>...] [INCLUDE_DIRECTORIES <dir>...] [COMPILE_OPTIONS <opt>...]
+#     [LINK_OPTIONS <opt>...]        passed to ld64: the kind of image (-dylinker, -static, -e <symbol>, ...)
+#     [STATIC_LIBRARIES <ppc library>...]
+#                                    darling_ppc_static_library() archives linked in
+#     [LINK_INPUTS <file>...]        further files for the link (archives of the toolchain)
+#     [OUTPUT_NAME <file>])          default <name>
+#
+# Builds ${CMAKE_CURRENT_BINARY_DIR}/ppc/<OUTPUT_NAME>, a thin ppc image that links no dylib (the dynamic linker), in
+# the target <name>_ppc, for darling_ppc_merge(). It gets its own copy of the register save and restore routines and
+# the toolchain's libgcc.
+function(darling_ppc_executable name)
+	cmake_parse_arguments(PPCEXE "" "OUTPUT_NAME"
+		"SOURCES;COMPILE_DEPENDS;DEFINITIONS;INCLUDE_DIRECTORIES;COMPILE_OPTIONS;LINK_OPTIONS;STATIC_LIBRARIES;LINK_INPUTS"
+		${ARGN})
+	if (NOT PPCEXE_SOURCES)
+		message(FATAL_ERROR "darling_ppc_executable(${name}): SOURCES is required")
+	endif ()
+	if (NOT PPCEXE_OUTPUT_NAME)
+		set(PPCEXE_OUTPUT_NAME "${name}")
+	endif ()
+
+	# _darling_ppc_compile reads the compile dependencies from this name
+	set(PPCLIB_COMPILE_DEPENDS ${PPCEXE_COMPILE_DEPENDS})
+	_darling_ppc_compile(objects ${name} "${PPCEXE_SOURCES};${DARLING_PPC_PRIVATE_HELPERS}"
+		"${PPCEXE_DEFINITIONS}" "${PPCEXE_INCLUDE_DIRECTORIES}" "${PPCEXE_COMPILE_OPTIONS}")
+
+	set(archives "")
+	set(archive_deps "")
+	foreach (lib IN LISTS PPCEXE_STATIC_LIBRARIES)
+		list(APPEND archives "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND archive_deps ${lib}_ppc)
+	endforeach ()
+
+	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCEXE_OUTPUT_NAME}")
+	add_custom_command(OUTPUT "${output}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
+		COMMAND "${DARLING_PPC_LD}" -arch ppc -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET} ${PPCEXE_LINK_OPTIONS}
+			-o "${output}" ${objects} ${archives} ${PPCEXE_LINK_INPUTS} "${DARLING_PPC_LIBGCC}"
+		DEPENDS ${objects} "${DARLING_PPC_LD}" ${archives} ${PPCEXE_LINK_INPUTS}
+		COMMENT "Linking ppc ${PPCEXE_OUTPUT_NAME}"
+		VERBATIM)
+	add_custom_target(${name}_ppc DEPENDS "${output}")
+	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${archive_deps})
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+endfunction()
+
 # darling_ppc_prebuilt_library(<name> <file in the toolchain's target lib directory> INSTALL_NAME <path>
 #                              [CHANGE <old> <new>]...)
 #
