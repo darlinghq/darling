@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef _MLDR_EMU_HOSTLIB_H_
 #define _MLDR_EMU_HOSTLIB_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -106,6 +107,8 @@ enum emu_hl_ann_kind {
 	EMU_HL_A_ASIS,          // the pointer argument or result is passed as it is (memory the other side only stores)
 	EMU_HL_A_COUNT_UPTO,    // the pointer argument points to an array whose length only the library knows: at most
 	                        // `value` elements, as many as are readable, are converted
+	EMU_HL_A_COUNT_DEREF,   // the result, or the pointer an out argument (a pointer to a pointer) receives, points to
+	                        // an array as long as the integer argument `value` points to after the call
 };
 
 struct emu_hl_ann {
@@ -121,6 +124,12 @@ struct emu_hl_func {
 	uint16_t ann_count;
 };
 
+// A type the .hostlib file names (a typedef), for code that looks types up by name
+struct emu_hl_named {
+	const char* name;
+	uint16_t type;
+};
+
 struct emu_hl_library {
 	const char* name;
 	const char* soname;
@@ -131,6 +140,8 @@ struct emu_hl_library {
 	const struct emu_hl_ann* anns;
 	const struct emu_hl_func* funcs;   // sorted by name
 	size_t nfuncs;
+	const struct emu_hl_named* named;  // sorted by name
+	size_t nnamed;
 };
 
 // The libraries mldr has descriptions of.
@@ -139,6 +150,43 @@ extern const size_t emu_hl_library_count;
 
 // The description of the function `name`, from any library; NULL if none has it. *lib_out is its library.
 const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_library** lib_out);
+
+// The type `name` of lib: a typedef the .hostlib file names, or else the spelling of a type (e.g. "struct _XDisplay").
+// -1 if there is none.
+int emu_hl_type_named(const struct emu_hl_library* lib, const char* name);
+
+// The type of field `field` of struct or union `type`; -1 if it has none.
+int emu_hl_field_type(const struct emu_hl_library* lib, uint16_t type, const char* field);
+
+// Types a description cannot tell apart by itself: which member of a union holds the value, which of several structs
+// a pointer points to. A selector looks at the data and names the type; the converters use it in place of the
+// declared one. The selectors of all libraries are listed in emu_hl_selectors (emu_hostlib.c).
+struct emu_hl_sel_ctx {
+	const struct emu_hl_library* lib;
+	uint16_t type;          // the struct or union the selector is for
+	const uint8_t* base;    // its bytes
+	int abi;                // in this ABI
+	// A pointer value read from base (4 or 8 bytes, by abi) as a host pointer: guest addresses of copies of host data
+	// stand for that data. NULL for NULL.
+	void* (*host_ptr)(const struct emu_hl_sel_ctx* ctx, uint64_t value);
+	void* opaque;
+};
+
+struct emu_hl_selector {
+	const char* type;       // the type (its .hostlib typedef name or its spelling)
+	const char* field;      // NULL: `type` itself (a union, or a struct that heads larger ones) is told apart; else
+	                        // the union or pointer field of `type` whose member or pointee is
+	// The name of the type to use: a member of the union, or a type of the description. NULL: the declared one.
+	const char* (*select)(const struct emu_hl_sel_ctx* ctx);
+};
+
+extern const struct emu_hl_selector* const emu_hl_selectors[];  // NULL-terminated lists
+extern const size_t emu_hl_selector_list_count;
+
+// Reads the integer or pointer field `field` of struct `type` at base, in abi, into *out (zero- or sign-extended).
+// false if there is no such field.
+bool emu_hl_read_field(const struct emu_hl_library* lib, uint16_t type, const char* field, const uint8_t* base,
+	int abi, int64_t* out);
 
 #ifdef __cplusplus
 }

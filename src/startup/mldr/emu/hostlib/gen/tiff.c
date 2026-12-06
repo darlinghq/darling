@@ -345,6 +345,10 @@ static const struct emu_hl_ann anns[] = {
 	{ 1, EMU_HL_A_RELEASE, 0 },
 };
 
+static const struct emu_hl_named named[] = {
+	{ 0, 0 },
+};
+
 static const struct emu_hl_func funcs[] = {
 	{ "TIFFAccessTagMethods", 0, 0, 0 },
 	{ "TIFFCIELabToRGBInit", 32, 0, 0 },
@@ -540,4 +544,5 @@ const struct emu_hl_library emu_hl_lib_tiff = {
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
+	named, 0,
 };

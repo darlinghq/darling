@@ -1009,6 +1009,16 @@ static const struct emu_hl_ann anns[] = {
 	{ 4, EMU_HL_A_OUT, 0 },
 };
 
+static const struct emu_hl_named named[] = {
+	{ "TT_Header", 408 },
+	{ "TT_HoriHeader", 410 },
+	{ "TT_MaxProfile", 421 },
+	{ "TT_OS2", 413 },
+	{ "TT_PCLT", 417 },
+	{ "TT_Postscript", 416 },
+	{ "TT_VertHeader", 412 },
+};
+
 static const struct emu_hl_func funcs[] = {
 	{ "FTC_CMapCache_Lookup", 0, 0, 0 },
 	{ "FTC_CMapCache_New", 7, 0, 0 },
@@ -1222,4 +1232,5 @@ const struct emu_hl_library emu_hl_lib_FreeType = {
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
+	named, 7,
 };
