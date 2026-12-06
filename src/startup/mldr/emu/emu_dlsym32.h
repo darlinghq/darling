@@ -54,6 +54,9 @@ const char* emu_dlsym32_gl_lookup_sig(const char* name);
 struct emu_dlsym32_thunk;
 // The thunk of a GL function that takes an array of pointers or a pointer to one (emu_dlsym32_gl_sigs.c); NULL if none.
 const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name);
+// The thunks of the functions that map buffer objects, for every 32-bit guest: a mapping above 4 GiB is given to the
+// guest as a copy in its address space (emu_dlsym32_gl_map.c)
+const struct emu_dlsym32_thunk* emu_dlsym32_gl_map_thunk_find(const char* name);
 const struct emu_dlsym32_sig* emu_dlsym32_base_sigs(size_t* count);
 const struct emu_dlsym32_sig* emu_dlsym32_gl_sigs(size_t* count);
 bool emu_dlsym32_sig_valid(const char* sig);

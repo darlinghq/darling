@@ -445,6 +445,10 @@ static int cmp_gl_thunk(const void* key, const void* elem)
 
 const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name)
 {
+	// buffer mappings, for every guest (emu_dlsym32_gl_map.c)
+	const struct emu_dlsym32_thunk* map = emu_dlsym32_gl_map_thunk_find(name);
+	if (map)
+		return map;
 	if (!name || !name[0])
 		return NULL;
 	return bsearch(name, g_gl_thunks, sizeof(g_gl_thunks) / sizeof(g_gl_thunks[0]), sizeof(g_gl_thunks[0]),
