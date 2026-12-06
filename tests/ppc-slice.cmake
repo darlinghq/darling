@@ -35,6 +35,9 @@ set(libraries
 	src/libm/libsystem_m.dylib
 	src/external/libmalloc/libsystem_malloc.dylib
 	src/external/libunwind/libunwind.dylib
+	src/external/libcxxabi/libc++abi.dylib
+	src/external/libcxx/libc++.1.dylib
+	src/libgcc/libgcc_s.1.dylib
 	src/external/objc4/runtime/libobjc.A.dylib
 	src/external/libpthread/src/libsystem_pthread.dylib
 	src/external/icu/darling/libicucore.A.dylib
@@ -54,7 +57,13 @@ set(libraries
 	src/external/cocotron/Onyx2D/Onyx2D
 	src/external/IOKitUser/IOKit
 	src/external/cocotron/CoreGraphics/CoreGraphics
-	src/external/cocotron/CoreGraphics/X11.backend/X11)
+	src/external/cocotron/CoreGraphics/X11.backend/X11
+	src/frameworks/OpenGL/OpenGL
+	src/frameworks/OpenGL/Libraries/libGL.dylib
+	src/external/cocotron/CoreText/CoreText
+	src/frameworks/ImageIO/ImageIO
+	src/frameworks/CoreServices/src/CarbonCore/CarbonCore
+	src/frameworks/CoreServices/src/AE/AE)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -141,7 +150,9 @@ set(contract
 	"src/native/libpng.dylib|_png_create_read_struct _png_read_image"
 	"src/native/libcairo.dylib|_cairo_create _cairo_destroy"
 	"src/external/libunwind/libunwind.dylib|__Unwind_RaiseException __Unwind_Resume _unw_init_local"
-	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw")
+	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw"
+	"src/external/cocotron/CoreText/CoreText|_CTFontCreateWithName _CTFontGetAscent _CTLineCreateWithAttributedString _CTLineDraw _CTFramesetterCreateWithAttributedString _CTFramesetterCreateFrame _CTFrameDraw _CTFontCollectionCreateMatchingFontDescriptorsSortedWithCallback _CTFontManagerIsSupportedFont"
+	"src/frameworks/ImageIO/ImageIO|_CGImageSourceCreateWithData _CGImageSourceCreateImageAtIndex _CGImageSourceCopyPropertiesAtIndex _CGImageDestinationCreateWithData _CGImageDestinationAddImage _CGImageDestinationFinalize")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)
@@ -164,16 +175,74 @@ foreach (function IN ITEMS _sqrtf _cbrtf _powf _erff _erfcf _lgammaf _tgammaf)
 	endif ()
 endforeach ()
 
-# 5b. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
-# libstdc++.6 re-exports the C++ runtime
+# 5b. OpenGL's ppc slice has the API of Mac OS X 10.5: CGL without the later functions (IOSurface is 10.6), and
+# only the gl* functions that 10.5 exported (src/frameworks/OpenGL/gen/gl-exports-10.5.txt). It reaches the host's
+# libGL at run time, and does not re-export its wrapper, which has every gl* name of the host.
+set(opengl "${BUILD_DIR}/src/frameworks/OpenGL/OpenGL")
+run(symbols "${nm}" -m -arch ppc "${opengl}")
+foreach (symbol IN ITEMS _CGLChoosePixelFormat _CGLCreateContext _CGLSetCurrentContext _CGLFlushDrawable _CGLSetFullScreen
+		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE)
+	if (NOT symbols MATCHES "external ${symbol}\n")
+		fail("OpenGL (ppc) does not define ${symbol}")
+	endif ()
+endforeach ()
+foreach (symbol IN ITEMS _CGLTexImageIOSurface2D _CGLReadbackIOSurface _CGLGetShareGroup _CGLSetFullScreenOnDisplay)
+	if (symbols MATCHES "external ${symbol}\n")
+		fail("OpenGL (ppc) defines ${symbol}, which Mac OS X 10.5 did not have")
+	endif ()
+endforeach ()
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../src/frameworks/OpenGL/gen/gl-exports-10.5.txt" exported_10_5 REGEX "^gl")
+string(REGEX MATCHALL "\\) external _gl[A-Z][A-Za-z0-9_]*" exports "${symbols}")
+set(gl_count 0)
+foreach (export IN LISTS exports)
+	string(REGEX REPLACE "^.* external _" "" name "${export}")
+	if (NOT name IN_LIST exported_10_5)
+		fail("OpenGL (ppc) exports ${name}, which Mac OS X 10.5 did not")
+	endif ()
+	math(EXPR gl_count "${gl_count} + 1")
+endforeach ()
+if (gl_count LESS 900)
+	fail("OpenGL (ppc) exports only ${gl_count} gl* functions")
+endif ()
+run(loads "${otool}" -L -arch ppc "${opengl}")
+if (loads MATCHES "/usr/lib/native/libGL.dylib")
+	fail("OpenGL (ppc) loads the host's libGL wrapper at link time")
+endif ()
+
+# 5c. CoreText's ppc slice leaves out the functions that take a Block (no PPC Mac had Blocks)
+run(symbols "${nm}" -m -arch ppc "${BUILD_DIR}/src/external/cocotron/CoreText/CoreText")
+foreach (symbol IN ITEMS _CTFontManagerRegisterFontURLs _CTFontManagerRegisterFontDescriptors _CTLineEnumerateCaretOffsets
+		_CTFontShapeGlyphs _CTLineDecorationApplyWithBlock)
+	if (symbols MATCHES "external ${symbol}\n")
+		fail("CoreText (ppc) defines ${symbol}, which takes a Block")
+	endif ()
+endforeach ()
+
+# 5d. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name; libstdc++.6
+# re-exports libc++abi, as its other slices do, and the C++ code of the slice (ICU) runs on libc++: the process has one
+# C++ runtime, whose thread-local storage is libSystem's
 run(shim "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libgcc_s.1.dylib")
 if (NOT shim MATCHES "/usr/lib/darling/libdarling_gcc_s.1.dylib")
 	fail("libgcc_s.1.dylib (ppc) does not load the private GCC runtime")
 endif ()
 run(stdcxx "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libstdc++.6.dylib")
-if (NOT stdcxx MATCHES "/usr/lib/darling/libdarling_stdcxx.6.dylib")
-	fail("libstdc++.6 (ppc) does not load the private C++ runtime")
+if (NOT stdcxx MATCHES "/usr/lib/libc\\+\\+abi.dylib" OR stdcxx MATCHES "libdarling_stdcxx")
+	fail("libstdc++.6 (ppc) does not re-export libc++abi")
 endif ()
+run(cxx "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libcxx/ppc/libc++.1.dylib")
+if (NOT cxx MATCHES "/usr/lib/libc\\+\\+abi.dylib")
+	fail("libc++ (ppc) does not re-export libc++abi")
+endif ()
+run(icu "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/icu/darling/libicucore.A.dylib")
+if (NOT icu MATCHES "/usr/lib/libc\\+\\+.1.dylib" OR icu MATCHES "libdarling_(stdcxx|gcc_s)")
+	fail("ICU (ppc) does not run on libc++ alone")
+endif ()
+foreach (library libcxx/ppc/libc++.1.dylib libcxxabi/ppc/libc++abi.dylib icu/darling/ppc/libicucore.A.dylib)
+	run(symbols "${nm}" -m "${BUILD_DIR}/src/external/${library}")
+	if (symbols MATCHES "\\(__TEXT,__text\\) [a-z ]*external ___emutls_get_address")
+		fail("${library} (ppc) has a thread-local storage runtime of its own")
+	endif ()
+endforeach ()
 
 # 6. Adding the slice again leaves the file as it was
 set(scratch "${BUILD_DIR}/ppc-slice-test")

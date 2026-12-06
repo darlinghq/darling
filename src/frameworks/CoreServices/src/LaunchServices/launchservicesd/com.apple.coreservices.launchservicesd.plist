@@ -8,6 +8,8 @@
         <dict>
                 <key>com.apple.coreservices.launchservicesd</key>
                 <true/>
+                <key>com.apple.coreservices.launchservicesd.mach</key>
+                <true/>
         </dict>
         <key>POSIXSpawnType</key>
         <string>Adaptive</string>
