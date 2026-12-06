@@ -82,7 +82,11 @@
 }
 
 - (CGRect) typographicBounds {
-    return CGRectMake(0, 0, _width, _ascent + _descent + _leading);
+    return CGRectMake(_origin.x, _origin.y, _width, _ascent + _descent + _leading);
+}
+
+- (void) _setTypographicOrigin: (CGPoint) origin {
+    _origin = origin;
 }
 
 - (CGPoint) glyphOrigin {
@@ -139,7 +143,8 @@
     return fraction < 0 ? 0 : (fraction > 1 ? 1 : fraction);
 }
 
-// The point is where the line fragment's top left corner goes. A context whose y axis points down gets glyphs drawn with a
+// The point is where the line fragment's top left corner goes (the typographic origin is for the layout fragment's use and
+// does not move the line). A context whose y axis points down gets glyphs drawn with a
 // flipped text matrix so that they stand upright and hang below the point; in a y-up context the line hangs below the
 // point too, that is towards smaller y. The context's text matrix and position are left as they were.
 - (void) drawAtPoint: (CGPoint) point inContext: (CGContextRef) context {

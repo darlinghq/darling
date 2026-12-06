@@ -21,6 +21,7 @@
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <UIFoundation/NSTextElement.h>
+#import <UIFoundation/NSTextLayoutFragment.h>
 
 // A character offset into an NSTextContentStorage.
 @interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
@@ -38,4 +39,40 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
 @interface NSTextContentStorage (UIFoundationPrivate)
 // The paragraph that starts at or contains the character offset (a new element each call); nil at the end of the text.
 - (NSTextParagraph *) _paragraphElementAtOffset: (NSUInteger) offset;
+@end
+
+// The layout of the layout manager's content: one fragment per paragraph element, made in order and kept until an edit or a
+// change of the container invalidates them.
+@interface NSTextLayoutManager () {
+    NSMutableArray *_laidOutFragments;
+    NSUInteger _laidOutLength;       // characters covered by _laidOutFragments
+    CGFloat _laidOutBottom;          // bottom of the last fragment's frame
+    CGFloat _laidOutBottomMargin;    // its bottom margin
+    NSTextLayoutFragment *_extraLineFragment;
+    CGFloat _layoutWidth;            // container width and padding the fragments were laid out for
+    CGFloat _layoutPadding;
+    NSTextStorage *_observedStorage;
+}
+@end
+
+@interface NSTextLayoutManager (UIFoundationFragmentsPrivate)
+// Drops the laid out fragments from the one that reaches the character offset on (all of them for 0).
+- (void) _invalidateFragmentsFromOffset: (NSUInteger) offset;
+@end
+
+@interface NSTextLayoutFragment (UIFoundationPrivate)
+- (void) _setTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
+// Typesets the element for a container of the given width and line fragment padding, and places the fragment's frame at
+// (0, originY). The fragment's margins and lines are valid afterwards.
+- (void) _layoutForContainerWidth: (CGFloat) width padding: (CGFloat) padding originY: (CGFloat) originY;
+@end
+
+@interface NSTextLayoutFragment (UIFoundationPrivate2)
+// Moves the fragment's frame to (0, originY) without laying it out again.
+- (void) _setOriginY: (CGFloat) originY;
+@end
+
+@interface NSTextLayoutManager (UIFoundationFragmentsPrivate2)
+- (NSTextContentStorage *) _contentStorage;
+- (NSUInteger) _textLength;
 @end
