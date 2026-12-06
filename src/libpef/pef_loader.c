@@ -23,6 +23,7 @@ enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader
 	const uint8_t *h;
 	unsigned i;
 	size_t after_libraries;
+	uint32_t end;
 
 	for (i = 0; i < c->section_count; i++) {
 		pef_section(c, i, &s);
@@ -67,6 +68,77 @@ enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader
 	/* The export tables follow the string table (Figure 8-6); with no exports the offset is 0. */
 	l.strings_end = l.export_hash_offset > l.strings_offset ? l.export_hash_offset : (uint32_t)l.len;
 
+	/* Find the table's last NUL once: a name is terminated iff it starts at or before it. */
+	for (end = l.strings_end; end > l.strings_offset && l.buf[end - 1] != 0; end--)
+		;
+	l.strings_nul_end = end - l.strings_offset;
+
+	for (i = 0; i < l.library_count; i++) {
+		struct pef_import_library lib;
+		enum pef_status st = pef_loader_library(&l, i, &lib);
+
+		if (st != PEF_OK)
+			return st;
+	}
+	for (i = 0; i < l.symbol_count; i++) {
+		struct pef_import_symbol sym;
+		enum pef_status st = pef_loader_symbol(&l, i, &sym);
+
+		if (st != PEF_OK)
+			return st;
+	}
+
 	*out = l;
+	return PEF_OK;
+}
+
+/* A name must start inside the string table and have its NUL inside it too. */
+static const char *name_at(const struct pef_loader *l, uint32_t offset)
+{
+	if (offset >= l->strings_nul_end)
+		return NULL;
+	return (const char *)(l->buf + l->strings_offset + offset);
+}
+
+enum pef_status pef_loader_library(const struct pef_loader *l, uint32_t index, struct pef_import_library *out)
+{
+	const uint8_t *e;
+	struct pef_import_library lib;
+
+	if (index >= l->library_count)
+		return PEF_ERR_BAD_INDEX;
+	e = l->buf + PEF_LOADER_HEADER_SIZE + (size_t)index * PEF_IMPORTED_LIBRARY_SIZE;
+	if (e[21] != 0 || pef_be16(e + 22) != 0)
+		return PEF_ERR_RESERVED_NONZERO;
+	lib.name = name_at(l, pef_be32(e));
+	if (lib.name == NULL)
+		return PEF_ERR_LOADER_STRING;
+	lib.old_imp_version = pef_be32(e + 4);
+	lib.current_version = pef_be32(e + 8);
+	lib.symbol_count = pef_be32(e + 12);
+	lib.first_symbol = pef_be32(e + 16);
+	if (lib.first_symbol > l->symbol_count || lib.symbol_count > l->symbol_count - lib.first_symbol)
+		return PEF_ERR_LOADER_SYMBOL_RANGE;
+	lib.init_before = (e[20] & 0x80) != 0;
+	lib.weak = (e[20] & 0x40) != 0;
+	*out = lib;
+	return PEF_OK;
+}
+
+enum pef_status pef_loader_symbol(const struct pef_loader *l, uint32_t index, struct pef_import_symbol *out)
+{
+	uint32_t word;
+	struct pef_import_symbol sym;
+
+	if (index >= l->symbol_count)
+		return PEF_ERR_BAD_INDEX;
+	word = pef_be32(l->buf + PEF_LOADER_HEADER_SIZE + (size_t)l->library_count * PEF_IMPORTED_LIBRARY_SIZE
+		+ (size_t)index * PEF_IMPORTED_SYMBOL_SIZE);
+	sym.name = name_at(l, word & 0xFFFFFF);
+	if (sym.name == NULL)
+		return PEF_ERR_LOADER_STRING;
+	sym.symbol_class = (uint8_t)((word >> 24) & 0x0F);
+	sym.weak = (word & 0x80000000u) != 0;
+	*out = sym;
 	return PEF_OK;
 }

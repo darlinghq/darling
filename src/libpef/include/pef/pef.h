@@ -39,6 +39,8 @@ enum pef_status {
 	PEF_ERR_LOADER_TOO_SHORT,
 	PEF_ERR_LOADER_BOUNDS,
 	PEF_ERR_LOADER_SECTION,
+	PEF_ERR_LOADER_STRING,
+	PEF_ERR_LOADER_SYMBOL_RANGE,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -102,9 +104,37 @@ struct pef_loader {
 	uint32_t reloc_instr_offset;
 	uint32_t strings_offset;
 	uint32_t strings_end;  /* end of the string table: export_hash_offset if above strings_offset, else len */
+	uint32_t strings_nul_end;  /* bytes from strings_offset up to and after the table's last NUL */
 	uint32_t export_hash_offset;
 	uint32_t export_hash_power;  /* the hash table has 1 << power entries */
 	uint32_t exported_symbol_count;
+};
+
+/* Table 8-3. Annotation only: values above PEF_SYMBOL_GLUE are passed through. */
+enum pef_symbol_class {
+	PEF_SYMBOL_CODE = 0,
+	PEF_SYMBOL_DATA = 1,
+	PEF_SYMBOL_TVECT = 2,
+	PEF_SYMBOL_TOC = 3,
+	PEF_SYMBOL_GLUE = 4,
+};
+
+/* Listing 8-4. name is NUL-terminated, inside the container's buffer, in the file's own text encoding. */
+struct pef_import_library {
+	const char *name;
+	uint32_t old_imp_version;
+	uint32_t current_version;
+	uint32_t symbol_count;
+	uint32_t first_symbol;  /* index of this library's first imported symbol */
+	int weak;         /* options 0x40: preparation goes on if the library is missing */
+	int init_before;  /* options 0x80: the library must be initialized before this fragment */
+};
+
+/* Figure 8-7 and 8-8. */
+struct pef_import_symbol {
+	const char *name;  /* NUL-terminated, inside the container's buffer */
+	uint8_t symbol_class;  /* enum pef_symbol_class */
+	int weak;
 };
 
 const char *pef_status_string(enum pef_status status);
@@ -121,8 +151,16 @@ enum pef_status pef_section(const struct pef_container *c, unsigned index, struc
  */
 enum pef_status pef_unpack_pidata(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len);
 /* Finds the loader section of c and decodes its header. Checks that the library and symbol tables
-   fit in the section and that main, init and term name instantiated sections and offsets inside
-   them. The result points into c's buffer. */
+   fit in the section, that main, init and term name instantiated sections and offsets inside them,
+   and every imported library and symbol (see the accessors), so the accessors cannot fail on a
+   valid index. The result points into c's buffer. */
 enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader *out);
+
+/* Imported library or symbol index: PEF_ERR_BAD_INDEX past the counts in l. Besides that, they fail with
+   PEF_ERR_RESERVED_NONZERO for a library whose reserved fields are not 0, PEF_ERR_LOADER_STRING for a
+   name that is not NUL-terminated inside the string table, and PEF_ERR_LOADER_SYMBOL_RANGE for a library
+   whose symbols are not all inside the symbol table. */
+enum pef_status pef_loader_library(const struct pef_loader *l, uint32_t index, struct pef_import_library *out);
+enum pef_status pef_loader_symbol(const struct pef_loader *l, uint32_t index, struct pef_import_symbol *out);
 
 #endif

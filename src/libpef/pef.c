@@ -33,6 +33,8 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_LOADER_TOO_SHORT: return "loader section shorter than the loader header";
 	case PEF_ERR_LOADER_BOUNDS: return "loader table or offset exceeds the loader section";
 	case PEF_ERR_LOADER_SECTION: return "main, init or term does not name a position in an instantiated section";
+	case PEF_ERR_LOADER_STRING: return "name is not NUL-terminated inside the loader string table";
+	case PEF_ERR_LOADER_SYMBOL_RANGE: return "imported library symbols exceed the imported symbol table";
 	}
 	return "unknown status";
 }
