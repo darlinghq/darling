@@ -4,6 +4,7 @@
 
 #include "emu_elfcalls32.h"
 #include "emu_dlsym32.h"
+#include "emu_hostlib32.h"
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_stub32.h"
@@ -290,9 +291,11 @@ struct sem32_slot { int* sem; uint32_t refs, gen; };
 static struct sem32_slot g_sem_slots[SEM32_MAX_SLOTS];
 static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 
-// Global fork lock DAG: emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 -> emu_elfcalls -> backend.
+// Global fork lock DAG: emu_hostlib32 -> emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 ->
+// emu_elfcalls -> backend.
 void emu_elfcalls32_fork_lock(void)
 {
+	emu_hostlib32_fork_lock();
 	emu_dlsym32_fork_lock();
 	pthread_mutex_lock(&g_dl32_mutex);
 	pthread_mutex_lock(&g_table_lock);
@@ -311,6 +314,7 @@ void emu_elfcalls32_fork_unlock_parent(void)
 	pthread_mutex_unlock(&g_table_lock);
 	pthread_mutex_unlock(&g_dl32_mutex);
 	emu_dlsym32_fork_unlock(false);
+	emu_hostlib32_fork_unlock(false);
 }
 
 void emu_elfcalls32_fork_reset_child(void)
@@ -322,6 +326,7 @@ void emu_elfcalls32_fork_reset_child(void)
 	g_table_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_dl32_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	emu_dlsym32_fork_reset();
+	emu_hostlib32_fork_unlock(true);
 }
 
 static int copy_stack_args(uint32_t esp, uint32_t* dst, size_t n)

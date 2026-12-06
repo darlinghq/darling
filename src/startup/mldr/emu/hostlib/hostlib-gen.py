@@ -1,0 +1,439 @@
+#!/usr/bin/env python3
+#
+# This file is part of Darling.
+#
+# Copyright (C) 2026 Lubos Dolezel
+#
+# Darling is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Darling is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+
+"""Generates the description of a wrapped host library for the 32-bit guest bridge (../emu_hostlib.h).
+
+    hostlib-gen.py <library>.hostlib gen/<library>.c
+
+Every function the host library exports that has a prototype in its headers is described: its type, and for every
+type the size, alignment and field offsets in the i386, x86_64 and ppc32 ABIs. clang computes the i386 and x86_64
+layouts: the headers are parsed once for each target. The i386 parse needs no 32-bit C library (an empty
+gnu/stubs-32.h stands in for it) and gives long double Darwin's 16 bytes. The ppc32 layout follows the Darwin ppc32
+"power" alignment rule and is computed here; structs with bitfields get none.
+
+The .hostlib file has one directive per line ("#" starts a comment):
+
+    library <name>                 the name the tables are known by (emu_hl_lib_<name>)
+    soname <file>                  the host library, whose exported functions are described
+    include <header>               a header to parse, as #include takes it
+    cflags <flags>                 for the parse
+    type <typedef>                 describe this type too, though no function names it (for a thunk)
+    asis <type>                    treat pointers to this type as needing no conversion (memory only one side reads)
+    field <struct> <field> <ann>   count=<sibling field> or count=<n>: a pointer to an array that long;
+                                   string: a char pointer to a string
+    fn <function> <arg>:<ann>...   <arg> is 1-based, or "ret". <ann> is one of in, out, inout (what the function does
+                                   with the data a pointer points to; by default what the pointer's constness says),
+                                   count=<arg> or n=<n> (it points to an array that long), string, keep (the function
+                                   keeps the pointer), release (it frees what the pointer points to), sizeof=<arg> (the
+                                   integer is the size of what the argument points to), asis (pass the pointer as it
+                                   is) and upto=<n> (it points to an array whose length only the library knows: as
+                                   much of it as is readable, at most n elements, is converted)
+
+Needs python3 with the clang bindings (clang.cindex) and the library's development headers. It is run by hand when a
+library is added or its API changes, and its output is checked in: building Darling does not need it.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+import clang.cindex as ci
+
+K = ci.TypeKind
+ABIS = ("i386", "x86_64", "ppc32")
+SINT = {K.CHAR_S, K.SCHAR, K.SHORT, K.INT, K.LONG, K.LONGLONG, K.INT128, K.WCHAR}
+UINT = {K.CHAR_U, K.UCHAR, K.USHORT, K.UINT, K.ULONG, K.ULONGLONG, K.UINT128, K.BOOL, K.CHAR16, K.CHAR32}
+FLOAT = {K.FLOAT, K.DOUBLE, K.LONGDOUBLE}
+CHARS = {K.CHAR_S, K.SCHAR, K.CHAR_U, K.UCHAR}
+
+ANN_WORDS = {"in": "EMU_HL_A_IN", "out": "EMU_HL_A_OUT", "inout": "EMU_HL_A_INOUT", "string": "EMU_HL_A_STRING",
+             "count": "EMU_HL_A_COUNT_ARG", "n": "EMU_HL_A_COUNT_CONST", "release": "EMU_HL_A_RELEASE",
+             "keep": "EMU_HL_A_KEEP", "sizeof": "EMU_HL_A_SIZEOF", "asis": "EMU_HL_A_ASIS", "upto": "EMU_HL_A_COUNT_UPTO"}
+
+
+def die(msg):
+    sys.stderr.write("hostlib-gen: %s\n" % msg)
+    sys.exit(1)
+
+
+def read_config(path):
+    cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "type": [], "library": None, "soname": None}
+    for n, line in enumerate(open(path), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        word, _, rest = line.partition(" ")
+        rest = rest.strip()
+        if word in ("library", "soname"):
+            cfg[word] = rest
+        elif word == "include":
+            cfg["includes"].append(rest)
+        elif word == "cflags":
+            cfg["cflags"] += rest.split()
+        elif word in ("asis", "type"):
+            cfg[word].append(rest)
+        elif word == "field":
+            # field <struct tag> <field> count=<sibling field>|count=<n>|string
+            tag, fname, ann = rest.rsplit(None, 2) if rest.count(" ") >= 2 else (None, None, None)
+            if tag is None:
+                die("%s:%d: field needs a struct, a field and an annotation" % (path, n))
+            cfg["field"][(tag, fname)] = ann
+        elif word == "fn":
+            name, *anns = rest.split()
+            cfg["fn"][name] = anns
+        else:
+            die("%s:%d: unknown directive %r" % (path, n, word))
+    if not cfg["library"] or not cfg["soname"]:
+        die("%s: needs library and soname" % path)
+    return cfg
+
+
+def exported_functions(soname):
+    path = None
+    for d in ("/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"):
+        if os.path.exists(os.path.join(d, soname)):
+            path = os.path.join(d, soname)
+            break
+    if path is None:
+        die("cannot find %s" % soname)
+    out = subprocess.run(["nm", "-D", "--defined-only", path], capture_output=True, text=True, check=True).stdout
+    return sorted({l.split()[-1].split("@")[0] for l in out.splitlines() if re.search(r" [TtWi] ", l)})
+
+
+def parse(src, target, extra):
+    resource = subprocess.run(["clang", "-print-resource-dir"], capture_output=True, text=True).stdout.strip()
+    args = ["-target", target, "-std=gnu11", "-resource-dir", resource] + extra
+    tu = ci.Index.create().parse("hostlib.c", args=args, unsaved_files=[("hostlib.c", src)])
+    errors = [d for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error]
+    if errors:
+        die("%s: %s" % (target, errors[0]))
+    return tu
+
+
+class Types:
+    def __init__(self, field_anns):
+        self.field_anns = dict(field_anns)
+        self.types = []      # dicts
+        self.fields = []
+        self.params = []
+        self.by_key = {}
+
+    def key(self, t64):
+        c = t64.get_canonical()
+        if c.kind == K.RECORD:
+            return ("rec", c.get_declaration().get_usr() or c.spelling)
+        return ("t", c.spelling)
+
+    def intern(self, t64, t32):
+        c64, c32 = t64.get_canonical(), t32.get_canonical()
+        k = self.key(t64)
+        if k in self.by_key:
+            return self.by_key[k]
+        idx = len(self.types)
+        entry = {"kind": None, "flags": [], "ref": 0, "first": 0, "count": 0, "name": c64.spelling,
+                 "size": [0, 0, 0], "align": [0, 0, 0]}
+        self.types.append(entry)
+        self.by_key[k] = idx
+        kind = c64.kind
+        if kind == K.ENUM:
+            u64 = c64.get_declaration().enum_type.get_canonical()
+            kind = u64.kind
+        if kind == K.VOID:
+            entry["kind"] = "VOID"
+        elif kind in SINT or kind in UINT:
+            entry["kind"] = "SINT" if kind in SINT else "UINT"
+            if kind in CHARS:
+                entry["flags"].append("EMU_HL_F_CHAR")
+        elif kind in FLOAT:
+            entry["kind"] = "FLOAT"
+        elif kind == K.POINTER:
+            entry["kind"] = "POINTER"
+            entry["ref"] = self.intern(c64.get_pointee(), c32.get_pointee())
+            if c64.get_pointee().is_const_qualified():
+                entry["flags"].append("EMU_HL_F_CONST")
+        elif kind in (K.CONSTANTARRAY, K.INCOMPLETEARRAY):
+            entry["kind"] = "ARRAY"
+            entry["ref"] = self.intern(c64.element_type, c32.element_type)
+            entry["count"] = c64.get_array_size() if kind == K.CONSTANTARRAY else 0
+        elif kind == K.RECORD:
+            decl = c64.get_declaration()
+            decl = decl.get_definition() or decl
+            f64 = list(c64.get_fields())
+            f32 = list(c32.get_fields())
+            if not decl.is_definition():
+                entry["kind"] = "OPAQUE"
+            elif len(f64) != len(f32):
+                # a struct the C library defines per architecture (struct stat): not described
+                entry["kind"] = "FOREIGN"
+            else:
+                entry["kind"] = "UNION" if decl.kind == ci.CursorKind.UNION_DECL else "STRUCT"
+                rows = []
+                tag = c64.spelling.replace("const ", "").replace("volatile ", "")
+                names = [a.spelling for a in f64]
+                for a, b in zip(f64, f32):
+                    rows.append({"name": a.spelling, "bits": a.get_bitfield_width() if a.is_bitfield() else 0,
+                                 "off": [b.get_field_offsetof(), a.get_field_offsetof(), 0],
+                                 "type": self.intern(a.type, b.type), "count": "0", "ann": "0"})
+                    ann = self.field_anns.pop((tag, a.spelling), None)
+                    if ann is None:
+                        continue
+                    m = re.fullmatch(r"count=(\w+)", ann)
+                    if ann == "string":
+                        rows[-1]["ann"] = "EMU_HL_FA_STRING"
+                    elif m and m.group(1).isdigit():
+                        rows[-1]["ann"], rows[-1]["count"] = "EMU_HL_FA_COUNT_CONST", m.group(1)
+                    elif m and m.group(1) in names:
+                        rows[-1]["ann"], rows[-1]["count"] = "EMU_HL_FA_COUNT_FIELD", str(names.index(m.group(1)))
+                    else:
+                        die("%s.%s: bad field annotation %r" % (tag, a.spelling, ann))
+                entry["first"] = len(self.fields)
+                entry["count"] = len(rows)
+                self.fields += rows
+                if any(r["bits"] for r in rows):
+                    entry["flags"].append("EMU_HL_F_BITFIELDS")
+        elif kind in (K.FUNCTIONPROTO, K.FUNCTIONNOPROTO):
+            entry["kind"] = "FUNCTION"
+            entry["ref"] = self.intern(c64.get_result(), c32.get_result())
+            a64 = list(c64.argument_types()) if kind == K.FUNCTIONPROTO else []
+            a32 = list(c32.argument_types()) if kind == K.FUNCTIONPROTO else []
+            ids = [self.intern(a, b) for a, b in zip(a64, a32)]
+            entry["first"] = len(self.params)
+            entry["count"] = len(ids)
+            self.params += ids
+            if kind == K.FUNCTIONPROTO and c64.is_function_variadic():
+                entry["flags"].append("EMU_HL_F_VARIADIC")
+        else:
+            die("unsupported type %s (%s)" % (c64.spelling, kind))
+        if entry["kind"] not in ("VOID", "OPAQUE", "FUNCTION", "FOREIGN"):
+            entry["size"][0], entry["align"][0] = max(c32.get_size(), 0), max(c32.get_align(), 0)
+            entry["size"][1], entry["align"][1] = max(c64.get_size(), 0), max(c64.get_align(), 0)
+        return idx
+
+    # Darwin ppc32: ILP32, _Bool and enums 4 bytes, long double 16; in a struct, a member after the first is aligned to
+    # at most 4, and a struct whose first member wants 8 is 8-aligned ("power" alignment).
+    def ppc32(self):
+        done = {}
+
+        def natural(i):
+            t = self.types[i]
+            if i in done:
+                return done[i]
+            done[i] = (0, 0)
+            k = t["kind"]
+            if k in ("SINT", "UINT", "FLOAT"):
+                size = t["size"][0]
+                if t["name"] in ("_Bool",):
+                    size = 4
+                if k == "FLOAT" and size > 8:
+                    size = 16
+                r = (size, min(size, 16))
+            elif k == "POINTER":
+                r = (4, 4)
+            elif k == "ARRAY":
+                s, a = natural(t["ref"])
+                r = (s * t["count"], a)
+            elif k in ("STRUCT", "UNION"):
+                if "EMU_HL_F_BITFIELDS" in t["flags"]:
+                    r = (0, 0)
+                else:
+                    off = size = 0
+                    align = 1
+                    ok = True
+                    for n in range(t["count"]):
+                        f = self.fields[t["first"] + n]
+                        s, a = natural(f["type"])
+                        if s == 0 and self.types[f["type"]]["kind"] != "ARRAY":
+                            ok = False
+                            break
+                        emb = a if n == 0 else min(a, 4)
+                        align = max(align, emb)
+                        if k == "STRUCT":
+                            off = (off + emb - 1) // emb * emb
+                            f["off"][2] = off * 8
+                            off += s
+                            size = off
+                        else:
+                            f["off"][2] = 0
+                            size = max(size, s)
+                    r = ((size + align - 1) // align * align, align) if ok else (0, 0)
+            else:
+                r = (0, 0)
+            done[i] = r
+            return r
+
+        for i, t in enumerate(self.types):
+            s, a = natural(i)
+            t["size"][2], t["align"][2] = s, a
+
+    def same_flags(self):
+        memo = {}
+
+        def same(i):
+            if i in memo:
+                return memo[i]
+            memo[i] = True
+            t = self.types[i]
+            k = t["kind"]
+            if k in ("POINTER", "FUNCTION", "OPAQUE", "VOID", "FOREIGN"):
+                r = False
+            elif t["size"][0] != t["size"][1] or t["align"][0] != t["align"][1]:
+                r = False
+            elif k == "ARRAY":
+                r = same(t["ref"])
+            elif k in ("STRUCT", "UNION"):
+                r = all(self.fields[t["first"] + n]["off"][0] == self.fields[t["first"] + n]["off"][1] and
+                        same(self.fields[t["first"] + n]["type"]) for n in range(t["count"]))
+            else:
+                r = True
+            memo[i] = r
+            return r
+
+        for i, t in enumerate(self.types):
+            if same(i):
+                t["flags"].append("EMU_HL_F_SAME")
+
+
+def c_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def main():
+    if len(sys.argv) != 3:
+        die("usage: hostlib-gen.py <library>.hostlib gen/<library>.c")
+    cfg = read_config(sys.argv[1])
+    src = "".join("#include %s\n" % i for i in cfg["includes"])
+    overlay = tempfile.mkdtemp()
+    os.makedirs(os.path.join(overlay, "gnu"))
+    open(os.path.join(overlay, "gnu", "stubs-32.h"), "w").close()
+    tu64 = parse(src, "x86_64-linux-gnu", cfg["cflags"])
+    # the Darwin i386 ABI lays structs out as the System V one does, but its long double has 16 bytes
+    tu32 = parse(src, "i386-linux-gnu", ["-I", overlay, "-mlong-double-128"] + cfg["cflags"])
+
+    def functions(tu):
+        out = {}
+        for c in tu.cursor.walk_preorder():
+            if c.kind == ci.CursorKind.FUNCTION_DECL and c.spelling not in out:
+                out[c.spelling] = c
+        return out
+
+    f64, f32 = functions(tu64), functions(tu32)
+    exported = exported_functions(cfg["soname"])
+    names = [n for n in exported if n in f64 and n in f32]
+    for n in cfg["fn"]:
+        if n not in names:
+            die("annotated function %s is not an exported function with a prototype" % n)
+
+    types = Types(cfg["field"])
+    funcs = []
+    for n in names:
+        funcs.append((n, types.intern(f64[n].type, f32[n].type)))
+    # types no function names, which a thunk looks up by name
+    wanted = set(cfg["type"])
+    for c64 in tu64.cursor.walk_preorder():
+        if c64.kind == ci.CursorKind.TYPEDEF_DECL and c64.spelling in wanted:
+            c32 = next(c for c in tu32.cursor.walk_preorder()
+                       if c.kind == ci.CursorKind.TYPEDEF_DECL and c.spelling == c64.spelling)
+            types.intern(c64.underlying_typedef_type, c32.underlying_typedef_type)
+            wanted.discard(c64.spelling)
+    if wanted:
+        die("no typedef %s" % ", ".join(sorted(wanted)))
+    if types.field_anns:
+        die("annotated fields of no struct the functions use: %s" %
+            ", ".join("%s.%s" % k for k in sorted(types.field_anns)))
+    types.ppc32()
+    types.same_flags()
+    for name in cfg["asis"]:
+        hits = [t for t in types.types if t["name"] == name]
+        if not hits:
+            die("asis type %s is not used by any function" % name)
+        for t in hits:
+            if "EMU_HL_F_SAME" not in t["flags"]:
+                t["flags"].append("EMU_HL_F_SAME")
+
+    anns = []
+    func_rows = []
+    for n, tid in funcs:
+        first = len(anns)
+        nparams = types.types[tid]["count"]
+        for a in cfg["fn"].get(n, []):
+            m = re.fullmatch(r"(ret|\d+):([a-z]+)(?:=(\d+))?", a)
+            if not m or m.group(2) not in ANN_WORDS:
+                die("%s: bad annotation %r" % (n, a))
+            arg = 0 if m.group(1) == "ret" else int(m.group(1))
+            if arg > nparams:
+                die("%s: annotation %r names argument %d of %d" % (n, a, arg, nparams))
+            anns.append((arg, ANN_WORDS[m.group(2)], int(m.group(3) or 0)))
+        func_rows.append((n, tid, first, len(anns) - first))
+
+    lib = cfg["library"]
+    ident = re.sub(r"[^A-Za-z0-9_]", "_", lib)
+    o = []
+    o.append("// Generated by hostlib-gen.py from %s.hostlib: do not edit." % lib)
+    o.append("// The functions %s exports, with their types in the i386, x86_64 and ppc32 ABIs." % cfg["soname"])
+    o.append("")
+    o.append('#include "../../emu_hostlib.h"')
+    o.append("")
+    o.append("static const struct emu_hl_type types[] = {")
+    for i, t in enumerate(types.types):
+        flags = " | ".join(t["flags"]) or "0"
+        o.append("\t/* %d */ { EMU_HL_%s, %s, %d, %d, %d, { %d, %d, %d }, { %d, %d, %d }, %s }," % (
+            i, t["kind"], flags, t["ref"], t["first"], t["count"], *t["size"], *t["align"], c_str(t["name"])))
+    o.append("};")
+    o.append("")
+    o.append("static const struct emu_hl_field fields[] = {")
+    for f in types.fields:
+        o.append("\t{ %d, %d, %s, %s, { %d, %d, %d }, %s }," % (f["type"], f["bits"], f["ann"], f["count"], *f["off"],
+                                                             c_str(f["name"])))
+    if not types.fields:
+        o.append("\t{ 0, 0, 0, 0, { 0, 0, 0 }, 0 },")
+    o.append("};")
+    o.append("")
+    o.append("static const uint16_t params[] = {")
+    for i in range(0, len(types.params), 16):
+        o.append("\t" + ", ".join(str(p) for p in types.params[i:i + 16]) + ",")
+    if not types.params:
+        o.append("\t0,")
+    o.append("};")
+    o.append("")
+    o.append("static const struct emu_hl_ann anns[] = {")
+    for a in anns:
+        o.append("\t{ %d, %s, %d }," % a)
+    if not anns:
+        o.append("\t{ 0, 0, 0 },")
+    o.append("};")
+    o.append("")
+    o.append("static const struct emu_hl_func funcs[] = {")
+    for n, tid, first, count in func_rows:
+        o.append("\t{ %s, %d, %d, %d }," % (c_str(n), tid, first, count))
+    o.append("};")
+    o.append("")
+    o.append("const struct emu_hl_library emu_hl_lib_%s = {" % ident)
+    o.append("\t%s, %s," % (c_str(lib), c_str(cfg["soname"])))
+    o.append("\ttypes, sizeof(types) / sizeof(types[0]),")
+    o.append("\tfields, params, anns,")
+    o.append("\tfuncs, sizeof(funcs) / sizeof(funcs[0]),")
+    o.append("};")
+    with open(sys.argv[2], "w") as fh:
+        fh.write("\n".join(o) + "\n")
+    print("%s: %d functions, %d types, %d fields" % (lib, len(func_rows), len(types.types), len(types.fields)))
+
+
+main()

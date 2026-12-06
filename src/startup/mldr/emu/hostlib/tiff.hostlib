@@ -1,0 +1,6 @@
+# libtiff, through libtiff.dylib (src/native)
+library tiff
+soname libtiff.so.6
+include <tiffio.h>
+
+fn TIFFClose 1:release

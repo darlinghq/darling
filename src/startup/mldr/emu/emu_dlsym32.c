@@ -5,6 +5,7 @@
 #include "emu_dlsym32.h"
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
+#include "emu_hostlib32.h"
 #include "emu_x11_layout.h"
 #include "emu_x11_thunks.h"
 #include "emu_stub32.h"
@@ -26,6 +27,11 @@ struct dlsym32_slot {
 	char* name;
 	const char* sig;
 	emu_dlsym32_thunk_fn thunk;
+	// a function described in a host-library description (emu_hostlib.h), called through emu_hostlib32_call
+	const struct emu_hl_library* hl_lib;
+	uint16_t hl_type;
+	const struct emu_hl_ann* hl_anns;
+	size_t hl_nanns;
 };
 struct intern_slot { uint64_t hash; uint32_t len, guest_addr; char* host_str; };
 
@@ -84,12 +90,15 @@ static bool ensure_stub_pool_locked(void)
 
 static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const char* sig, emu_dlsym32_thunk_fn thunk,
 	char* err_out, size_t err_cap);
+static uint32_t wrap_slot(const struct dlsym32_slot* want, char* err_out, size_t err_cap);
 
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap)
 {
 	if (err_out && err_cap)
 		err_out[0] = '\0';
 	const struct emu_dlsym32_thunk* row = emu_x11_thunk_find(sym_name);
+	if (!row)
+		row = emu_hostlib32_thunk_find(sym_name);
 	if (row && row->needs_host && !sym_addr) {
 		dprintf(2, "[mldr/emu32] i386 dlsym function %s has no host function: refusing\n", sym_name);
 		if (err_out && err_cap)
@@ -117,6 +126,19 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 	}
 
 	const char* sig = emu_dlsym32_lookup_sig(sym_name);
+	const struct emu_hl_library* hl_lib = NULL;
+	const struct emu_hl_func* hl_fn = sig ? NULL : emu_hl_find(sym_name, &hl_lib);
+	if (hl_fn) {
+		const char* why = emu_hostlib32_unsupported(hl_lib, hl_fn->type);
+		if (why) {
+			dprintf(2, "[mldr/emu32] i386 dlsym function %s cannot be bridged (%s): refusing\n", sym_name, why);
+			if (err_out && err_cap)
+				snprintf(err_out, err_cap, "host function %s cannot be called from i386 code (%s)", sym_name, why);
+			return 0;
+		}
+		return emu_dlsym32_wrap_typed(sym_addr, sym_name, hl_lib, hl_fn->type, &hl_lib->anns[hl_fn->ann_first],
+			hl_fn->ann_count);
+	}
 	if (!sig) {
 		const char* label = (sym_name && sym_name[0]) ? sym_name : "(unnamed)";
 		dprintf(2, "[mldr/emu32] i386 dlsym function %s has no ABI signature: refusing\n", label);
@@ -132,7 +154,38 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 {
 	if (!thunk && (!sym_addr || !sig))
 		return 0;
-	const char* label = sym_name ? sym_name : "";
+	const struct dlsym32_slot want = { .target = sym_addr, .name = (char*)(sym_name ? sym_name : ""), .sig = sig,
+		.thunk = thunk };
+	return wrap_slot(&want, err_out, err_cap);
+}
+
+uint32_t emu_dlsym32_wrap_typed(void* fn, const char* name, const struct emu_hl_library* lib, uint16_t fn_type,
+	const struct emu_hl_ann* anns, size_t nanns)
+{
+	if (!fn || !lib)
+		return 0;
+	const struct dlsym32_slot want = { .target = fn, .name = (char*)(name ? name : ""), .hl_lib = lib,
+		.hl_type = fn_type, .hl_anns = anns, .hl_nanns = nanns };
+	return wrap_slot(&want, NULL, 0);
+}
+
+void* emu_dlsym32_stub_target(uint32_t addr)
+{
+	void* target = NULL;
+	pthread_mutex_lock(&g_dlsym32_mutex);
+	const uintptr_t off = (uintptr_t)addr - (uintptr_t)g_dlsym32_stubs;
+	if (g_dlsym32_stubs && off % DLSYM32_STUB_SIZE == 0 && off / DLSYM32_STUB_SIZE < g_dlsym32_count)
+		target = g_dlsym32_slots[off / DLSYM32_STUB_SIZE].target;
+	pthread_mutex_unlock(&g_dlsym32_mutex);
+	return target;
+}
+
+static uint32_t wrap_slot(const struct dlsym32_slot* want, char* err_out, size_t err_cap)
+{
+	const char* label = want->name;
+	void* const sym_addr = want->target;
+	const char* const sig = want->sig;
+	const emu_dlsym32_thunk_fn thunk = want->thunk;
 	pthread_mutex_lock(&g_dlsym32_mutex);
 	if (!ensure_stub_pool_locked()) {
 		pthread_mutex_unlock(&g_dlsym32_mutex);
@@ -141,8 +194,9 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 		return 0;
 	}
 	for (uint32_t i = 0; i < g_dlsym32_count; i++) {
-		if (g_dlsym32_slots[i].target == sym_addr && g_dlsym32_slots[i].thunk == thunk &&
-		    strcmp(g_dlsym32_slots[i].name, label) == 0 && (thunk || strcmp(g_dlsym32_slots[i].sig, sig) == 0)) {
+		const struct dlsym32_slot* s = &g_dlsym32_slots[i];
+		if (s->target == sym_addr && s->thunk == thunk && s->hl_lib == want->hl_lib && s->hl_type == want->hl_type &&
+		    strcmp(s->name, label) == 0 && (thunk || want->hl_lib || strcmp(s->sig, sig) == 0)) {
 			const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)i * DLSYM32_STUB_SIZE);
 			pthread_mutex_unlock(&g_dlsym32_mutex);
 			return stub;
@@ -163,10 +217,8 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 		return 0;
 	}
 	const uint32_t slot = g_dlsym32_count++;
-	g_dlsym32_slots[slot].target = sym_addr;
+	g_dlsym32_slots[slot] = *want;
 	g_dlsym32_slots[slot].name = dup;
-	g_dlsym32_slots[slot].sig = sig;
-	g_dlsym32_slots[slot].thunk = thunk;
 	const uint32_t stub = (uint32_t)((uintptr_t)g_dlsym32_stubs + (size_t)slot * DLSYM32_STUB_SIZE);
 	pthread_mutex_unlock(&g_dlsym32_mutex);
 	return stub;
@@ -218,7 +270,7 @@ int emu_dlsym32_copy_cstr(uint32_t addr, char* dst, size_t cap)
 	return -ENAMETOOLONG;
 }
 
-static int intern_guest_string(const char* s, uint32_t* out_addr)
+int emu_dlsym32_intern_string(const char* s, uint32_t* out_addr)
 {
 	if (!s) { *out_addr = 0; return 0; }
 	const size_t len = strlen(s);
@@ -364,7 +416,7 @@ int emu_dlsym32_marshal_call(
 	}
 	case 'd':
 		st->fpu_ret_bits = ret.d0_bits; st->ret_flags |= EMU_I386_RET_X87_F64; st->eax = 0; return 0;
-	case 'S': return intern_guest_string((const char*)(uintptr_t)ret.x0, &st->eax);
+	case 'S': return emu_dlsym32_intern_string((const char*)(uintptr_t)ret.x0, &st->eax);
 	default: return -EINVAL;
 	}
 }
@@ -388,6 +440,9 @@ long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state)
 		state->ret_flags = 0;
 		state->fpu_ret_bits = 0;
 		rc = entry.thunk(state, entry.target);
+	} else if (entry.hl_lib) {
+		rc = emu_hostlib32_call(entry.hl_lib, entry.hl_type, entry.hl_anns, entry.hl_nanns, entry.name, entry.target,
+			state);
 	} else {
 		rc = emu_dlsym32_marshal_call(entry.target, entry.name, entry.sig, state, wrap_proc_cb);
 	}

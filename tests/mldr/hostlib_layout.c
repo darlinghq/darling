@@ -1,0 +1,121 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The host-library descriptions (src/startup/mldr/emu/emu_hostlib.h) against the host's own headers: the x86_64 sizes
+// and field offsets of the generated tables are what this compiler says they are, and every library's functions can be
+// found by name. (The i386 columns come from the same headers parsed for i386: i386_host_libs.c uses them in a guest.)
+
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include FT_TRUETYPE_TABLES_H
+#include <png.h>
+#include <jpeglib.h>
+#include <gif_lib.h>
+#include <tiffio.h>
+#include <fontconfig/fontconfig.h>
+#include "emu/emu_hostlib.h"
+
+static int failures;
+
+static const struct emu_hl_type* find_type(const struct emu_hl_library* lib, const char* name)
+{
+	for (size_t i = 0; i < lib->ntypes; i++)
+		if (strcmp(lib->types[i].name, name) == 0)
+			return &lib->types[i];
+	return NULL;
+}
+
+static void check_type(const struct emu_hl_library* lib, const char* name, size_t size)
+{
+	const struct emu_hl_type* t = find_type(lib, name);
+	if (t == NULL || t->size[EMU_HL_ABI_X86_64] != size) {
+		printf("FAIL: %s %s: size %u, the compiler says %zu\n", lib->name, name, t ? t->size[EMU_HL_ABI_X86_64] : 0, size);
+		failures++;
+	}
+}
+
+static void check_field(const struct emu_hl_library* lib, const char* type, const char* field, size_t offset)
+{
+	const struct emu_hl_type* t = find_type(lib, type);
+	for (uint32_t i = 0; t != NULL && i < t->count; i++) {
+		const struct emu_hl_field* f = &lib->fields[t->first + i];
+		if (strcmp(f->name, field) == 0) {
+			if (f->offset_bits[EMU_HL_ABI_X86_64] != offset * 8) {
+				printf("FAIL: %s %s.%s: offset %u, the compiler says %zu\n", lib->name, type, field,
+					f->offset_bits[EMU_HL_ABI_X86_64] / 8, offset);
+				failures++;
+			}
+			return;
+		}
+	}
+	printf("FAIL: %s %s.%s not described\n", lib->name, type, field);
+	failures++;
+}
+
+#define TYPE(lib, name, ctype) check_type(&emu_hl_lib_##lib, name, sizeof(ctype))
+#define FIELD(lib, name, ctype, field) check_field(&emu_hl_lib_##lib, name, #field, offsetof(ctype, field))
+
+extern const struct emu_hl_library emu_hl_lib_FreeType, emu_hl_lib_fontconfig, emu_hl_lib_png, emu_hl_lib_jpeg,
+	emu_hl_lib_gif, emu_hl_lib_tiff;
+
+int main(void)
+{
+	TYPE(FreeType, "struct FT_FaceRec_", FT_FaceRec);
+	FIELD(FreeType, "struct FT_FaceRec_", FT_FaceRec, glyph);
+	FIELD(FreeType, "struct FT_FaceRec_", FT_FaceRec, charmaps);
+	FIELD(FreeType, "struct FT_FaceRec_", FT_FaceRec, size);
+	TYPE(FreeType, "struct FT_GlyphSlotRec_", FT_GlyphSlotRec);
+	FIELD(FreeType, "struct FT_GlyphSlotRec_", FT_GlyphSlotRec, bitmap);
+	FIELD(FreeType, "struct FT_GlyphSlotRec_", FT_GlyphSlotRec, outline);
+	FIELD(FreeType, "struct FT_GlyphSlotRec_", FT_GlyphSlotRec, other);
+	TYPE(FreeType, "struct FT_Outline_", FT_Outline);
+	TYPE(FreeType, "struct TT_OS2_", TT_OS2);
+	FIELD(FreeType, "struct TT_OS2_", TT_OS2, usWeightClass);
+	TYPE(jpeg, "struct jpeg_decompress_struct", struct jpeg_decompress_struct);
+	FIELD(jpeg, "struct jpeg_decompress_struct", struct jpeg_decompress_struct, output_scanline);
+	FIELD(jpeg, "struct jpeg_decompress_struct", struct jpeg_decompress_struct, comp_info);
+	TYPE(jpeg, "struct jpeg_compress_struct", struct jpeg_compress_struct);
+	FIELD(jpeg, "struct jpeg_compress_struct", struct jpeg_compress_struct, next_scanline);
+	TYPE(jpeg, "struct jpeg_error_mgr", struct jpeg_error_mgr);
+	FIELD(jpeg, "struct jpeg_error_mgr", struct jpeg_error_mgr, msg_code);
+	TYPE(gif, "struct GifFileType", GifFileType);
+	FIELD(gif, "struct GifFileType", GifFileType, SavedImages);
+	FIELD(gif, "struct GifFileType", GifFileType, UserData);
+	TYPE(fontconfig, "struct _FcFontSet", FcFontSet);
+	FIELD(fontconfig, "struct _FcFontSet", FcFontSet, fonts);
+
+	static const char* const names[] = { "FT_Load_Glyph", "FcFontMatch", "png_read_png", "jpeg_read_scanlines",
+		"DGifSlurp", "TIFFClientOpen" };
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		const struct emu_hl_library* lib = NULL;
+		if (emu_hl_find(names[i], &lib) == NULL || lib == NULL) {
+			printf("FAIL: %s not found\n", names[i]);
+			failures++;
+		}
+	}
+	if (emu_hl_find("no_such_function", NULL) != NULL) {
+		printf("FAIL: found a function that does not exist\n");
+		failures++;
+	}
+	printf("%s\n", failures ? "FAIL" : "PASS");
+	return failures != 0;
+}

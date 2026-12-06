@@ -3,7 +3,9 @@
 #endif
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include "emu/emu_dlsym32.h"
@@ -23,6 +25,13 @@ static void check(int ok, const char* what)
 // emu_dlsym32.c copies guest strings through these; this test never resolves one.
 int emu_copy_from_guest(void* dst, const void* guest, size_t len) { memcpy(dst, guest, len); return 0; }
 int emu_copy_to_guest(void* guest, const void* src, size_t len) { memcpy(guest, src, len); return 0; }
+// The described host-library calls linked in with emu_dlsym32.c run guest callbacks through the engine, which this test
+// does not have; none of its calls makes one.
+uint32_t emu_invoke_guest_callback32(uint32_t guest_fn, const uint32_t* args, size_t nargs)
+{
+	(void)guest_fn; (void)args; (void)nargs;
+	abort();
+}
 
 static int thunks_well_formed(const struct emu_dlsym32_thunk* t, size_t n)
 {

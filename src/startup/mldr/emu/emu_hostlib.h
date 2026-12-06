@@ -1,0 +1,147 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _MLDR_EMU_HOSTLIB_H_
+#define _MLDR_EMU_HOSTLIB_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Descriptions of wrapped host libraries for 32-bit guests that call them: every function a library exports, with its
+// types, and every type's size, alignment and field offsets in each guest and host ABI. hostlib/hostlib-gen.py
+// generates them from the library's headers and a .hostlib file of annotations (what the headers do not say: which
+// pointer arguments are read or written, array lengths, which host structs the guest reads); the output, in
+// hostlib/gen/, is checked in. The tables are the same for every backend: the i386 bridge (emu_hostlib32.c) converts
+// between the i386 and x86_64 columns, and a big-endian guest's trampolines can use the ppc32 one.
+
+enum emu_hl_abi {
+	EMU_HL_ABI_I386,
+	EMU_HL_ABI_X86_64,
+	EMU_HL_ABI_PPC32,   // Darwin ppc32 ("power" alignment); 0 where the generator cannot tell (bitfields)
+	EMU_HL_ABI_COUNT,
+};
+
+enum emu_hl_kind {
+	EMU_HL_VOID,
+	EMU_HL_SINT,       // signed integers and enums with a signed type
+	EMU_HL_UINT,       // unsigned integers, _Bool, enums with an unsigned type
+	EMU_HL_FLOAT,      // float, double, long double (by size)
+	EMU_HL_POINTER,    // ref: the pointee
+	EMU_HL_OPAQUE,     // a struct or union the headers never define: only ever behind a pointer
+	EMU_HL_STRUCT,     // first, count: its fields
+	EMU_HL_UNION,
+	EMU_HL_ARRAY,      // ref: the element; count: the length (0: unknown)
+	EMU_HL_FUNCTION,   // ref: the result; first, count: the parameters (in params[])
+	EMU_HL_FOREIGN,    // a struct the C library defines differently per architecture (struct stat): not described,
+	                   // so a function that needs it converted cannot be called
+};
+
+#define EMU_HL_F_VARIADIC  0x01u // a FUNCTION with "..."
+#define EMU_HL_F_SAME      0x02u // the same bytes in the i386 and x86_64 ABIs (or an "asis" type of the .hostlib
+                                 // file: memory only one side looks into): a pointer to it needs no conversion
+#define EMU_HL_F_CHAR      0x04u // a char-sized integer: a pointer to it is a byte buffer or a string
+#define EMU_HL_F_BITFIELDS 0x10u
+#define EMU_HL_F_CONST     0x20u // a POINTER to const
+
+struct emu_hl_type {
+	uint8_t kind;
+	uint8_t flags;
+	uint16_t ref;
+	uint32_t first;
+	uint32_t count;
+	uint32_t size[EMU_HL_ABI_COUNT];
+	uint32_t align[EMU_HL_ABI_COUNT];
+	const char* name;
+};
+
+// Annotations of a struct field, from the .hostlib file
+enum emu_hl_field_ann {
+	EMU_HL_FA_NONE,
+	EMU_HL_FA_COUNT_FIELD,  // a pointer to an array whose length is the field with index `count` of the same struct
+	EMU_HL_FA_COUNT_CONST,  // ... whose length is `count`
+	EMU_HL_FA_STRING,       // a char pointer to a NUL-terminated string
+};
+
+struct emu_hl_field {
+	uint16_t type;
+	uint8_t bits;                           // the width of a bitfield, 0 for other fields
+	uint8_t ann;
+	uint32_t count;
+	uint32_t offset_bits[EMU_HL_ABI_COUNT];
+	const char* name;
+};
+
+// Annotations of a function, from the .hostlib file. `arg` is 1-based; 0 is the result.
+enum emu_hl_ann_kind {
+	EMU_HL_A_IN = 1,        // the pointer argument points to data the function reads (converted on the way in)
+	EMU_HL_A_OUT,           // ... data the function writes (converted on the way back)
+	EMU_HL_A_INOUT,
+	EMU_HL_A_STRING,        // a char pointer result or out value: a NUL-terminated string (copied when not reachable)
+	EMU_HL_A_COUNT_ARG,     // the pointer argument points to an array whose length is argument `value`
+	EMU_HL_A_COUNT_CONST,   // ... whose length is `value`
+	EMU_HL_A_RELEASE,       // the function frees the object the argument points to (its shadow goes with it)
+	EMU_HL_A_KEEP,          // the function keeps the pointer (a callback or data it uses later): no temporary copy
+	EMU_HL_A_SIZEOF,        // the integer argument is the size of what argument `value` points to: the host's size
+	                        // of it is passed
+	EMU_HL_A_ASIS,          // the pointer argument or result is passed as it is (memory the other side only stores)
+	EMU_HL_A_COUNT_UPTO,    // the pointer argument points to an array whose length only the library knows: at most
+	                        // `value` elements, as many as are readable, are converted
+};
+
+struct emu_hl_ann {
+	uint8_t arg;
+	uint8_t kind;
+	uint32_t value;
+};
+
+struct emu_hl_func {
+	const char* name;
+	uint16_t type;     // a FUNCTION
+	uint16_t ann_first;
+	uint16_t ann_count;
+};
+
+struct emu_hl_library {
+	const char* name;
+	const char* soname;
+	const struct emu_hl_type* types;
+	size_t ntypes;
+	const struct emu_hl_field* fields;
+	const uint16_t* params;
+	const struct emu_hl_ann* anns;
+	const struct emu_hl_func* funcs;   // sorted by name
+	size_t nfuncs;
+};
+
+// The libraries mldr has descriptions of.
+extern const struct emu_hl_library* const emu_hl_libraries[];
+extern const size_t emu_hl_library_count;
+
+// The description of the function `name`, from any library; NULL if none has it. *lib_out is its library.
+const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_library** lib_out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // _MLDR_EMU_HOSTLIB_H_

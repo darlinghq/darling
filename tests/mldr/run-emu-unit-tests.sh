@@ -42,6 +42,11 @@ emu_defs=(-DDARLING_EMU=1 -DDARLING_EMU_GUEST_X86_64=1 -DDARLING_EMU_GUEST_I386=
 cflags=(-std=gnu11 -g -O2 -fPIC -D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"' "${emu_defs[@]}" -Wall "-I$root/src/startup")
 mldr_cflags=("${cflags[@]}" -pthread "-I$root/src/startup/mldr" "-I$root/src/startup/mldr/include")
 emu_dir=$root/src/startup/mldr/emu
+# the host-library descriptions and the i386 calls through them (MLDR_EMU_HOSTLIB_SOURCES), with the host heap below
+# 4 GiB they use; the dynamic list makes the heap's malloc family the one every library calls, as in mldr
+hostlib_srcs=("$emu_dir/emu_hostlib.c" "$emu_dir"/hostlib/gen/*.c "$emu_dir/emu_hostlib32.c" "$emu_dir/emu_hostlib32_thunks.c"
+	"$emu_dir/emu_lowheap32.c")
+lowheap_ldflags=("-Wl,--dynamic-list=$emu_dir/lowheap.dynlist")
 failed=()
 passed=0
 skipped=0
@@ -99,8 +104,27 @@ covered_ctest+=(mldr_emu_hostobj32)
 # the thunk flavour of a dlsym32 slot and the Display-free X11 stubs; stands in for the guest copy hooks, needs no libX11
 run_test mldr_emu_x11_thunks_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_x11_thunks.c" "$emu_dir/emu_x11_thunks.c" \
 	"$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" "$emu_dir/emu_aapcs64_invoke.S" \
-	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" -ldl
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_x11_thunks)
+
+# the host heap below 4 GiB: replaces the C library's allocation functions
+run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32.c" "$emu_dir/emu_lowheap32.c" \
+	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
+covered_ctest+=(mldr_emu_lowheap32)
+
+# the generated host-library descriptions against the host's headers, when they are installed (as in CMake)
+covered_ctest+=(mldr_emu_hostlib_layout)
+if pkg_cflags=$(pkg-config --cflags freetype2 fontconfig libpng libtiff-4 2> /dev/null) &&
+	printf '#include <stdio.h>\n#include <jpeglib.h>\n#include <gif_lib.h>\n' | "$cc" -E -x c - > /dev/null 2>&1; then
+	# shellcheck disable=SC2206 # pkg-config prints space-separated flags
+	pkg_cflags_arr=($pkg_cflags)
+	run_test mldr_emu_hostlib_layout_test "$cc" "${mldr_cflags[@]}" "${pkg_cflags_arr[@]}" "$root/tests/mldr/hostlib_layout.c" \
+		"$emu_dir/emu_hostlib.c" "$emu_dir"/hostlib/gen/*.c
+else
+	echo "== mldr_emu_hostlib_layout_test: SKIP (needs the FreeType, fontconfig, libpng, libjpeg, giflib and libtiff headers)"
+	skipped=$((skipped + 1))
+fi
 
 # the i386 and host field layouts of Display, Screen and XVisualInfo: the converters, then the clang probe of the real X11 headers
 run_test mldr_emu_x11_layout_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_x11_layout.c" "$emu_dir/emu_x11_layout.c"
@@ -175,13 +199,15 @@ syscall32_objs=()
 syscall32_ok=$emu_backend_paths_ok
 for src in "$root/tests/mldr/emu_syscall32.c" "$emu_dir/emu_syscall32.c" "$emu_dir/emu_abi32.c" \
 	"$emu_dir/emu_aapcs64_invoke.S" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
-	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_x11_layout.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c"; do
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_x11_layout.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c" \
+	"${hostlib_srcs[@]}"; do
 	obj=$out/syscall32_obj/$(echo "${src#"$root"/}" | tr / _).o
 	"$cc" "${mldr_cflags[@]}" -c -o "$obj" "$src" > "$out/syscall32_obj.log" 2>&1 || { cat "$out/syscall32_obj.log"; syscall32_ok=0; }
 	syscall32_objs+=("$obj")
 done
 if [ $syscall32_ok = 1 ]; then
-	run_test mldr_emu_syscall32_test "$cxx" -pthread "${syscall32_objs[@]}" "${emu_backend_paths_objs[@]:1}" -ldl -lm
+	run_test mldr_emu_syscall32_test "$cxx" -pthread "${syscall32_objs[@]}" "${emu_backend_paths_objs[@]:1}" \
+		"${lowheap_ldflags[@]}" -ldl -lm
 else
 	echo "FAIL mldr_emu_syscall32_test (build)"
 	failed+=(mldr_emu_syscall32_test)

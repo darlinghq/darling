@@ -62,6 +62,17 @@ int emu_dlsym32_marshal_call(const void* fn, const char* sym_name, const char* s
 // A thunk name wins by name alone and gets sym_addr as host_target; a needs_host thunk with none is refused (0, err_out).
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap);
 
+struct emu_hl_library;
+struct emu_hl_ann;
+// Wraps host function `fn`, of type `fn_type` of a host-library description (emu_hostlib.h), in an i386 stub that calls
+// it through emu_hostlib32_call. 0 on failure.
+uint32_t emu_dlsym32_wrap_typed(void* fn, const char* name, const struct emu_hl_library* lib, uint16_t fn_type,
+	const struct emu_hl_ann* anns, size_t nanns);
+// The host function an i386 stub address calls; NULL if addr is not a stub.
+void* emu_dlsym32_stub_target(uint32_t addr);
+// A guest copy of a host string, below 4 GiB; the same copy for the same contents. 0 or a negative errno.
+int emu_dlsym32_intern_string(const char* s, uint32_t* out_addr);
+
 // Copies the NUL-terminated guest string at `addr` into dst; -EFAULT for an unreadable or NULL one, -ENAMETOOLONG if it
 // does not fit in `cap`.
 int emu_dlsym32_copy_cstr(uint32_t addr, char* dst, size_t cap);
