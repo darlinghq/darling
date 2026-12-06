@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -278,6 +279,22 @@ static void test_client_message(void)
 		(int)sizeof(small.after));
 	CHECK(wait_event(ClientMessage, &got) && got.xclient.message_type == kind && got.xclient.data.l[0] == 0x7007,
 		"the XClientMessageEvent arrives: %lx", got.xclient.data.l[0]);
+
+	// XSendEvent does not read the event's display, which may hold anything, as an address with nothing mapped at it
+	void* gone = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	munmap(gone, 4096);
+	XEvent unset;
+	memset(&unset, 0, sizeof(unset));
+	unset.xclient.type = ClientMessage;
+	unset.xclient.display = (Display*)gone;
+	unset.xclient.window = win;
+	unset.xclient.message_type = kind;
+	unset.xclient.format = 32;
+	unset.xclient.data.l[0] = 0x8008;
+	CHECK(gone != MAP_FAILED && XSendEvent(dpy, win, False, NoEventMask, &unset),
+		"XSendEvent of an event whose display points to unmapped memory");
+	CHECK(wait_event(ClientMessage, &got) && got.xclient.message_type == kind && got.xclient.data.l[0] == 0x8008 &&
+		got.xclient.display == dpy, "that event arrives: %lx", got.xclient.data.l[0]);
 }
 
 static void test_image(void)
