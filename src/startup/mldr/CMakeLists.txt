@@ -56,6 +56,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/Xcursor.c
 		emu/hostlib/gen/Xext.c
 		emu/hostlib/gen/xkbfile.c
+		emu/hostlib/gen/EGL.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -328,7 +329,7 @@ if (DARLING_EMU_GUESTS)
 			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
 			emu/hostlib/gen/jpeg.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
-			emu/hostlib/gen/xkbfile.c)
+			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
