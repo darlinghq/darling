@@ -35,6 +35,8 @@ set(libraries
 	src/libm/libsystem_m.dylib
 	src/external/libmalloc/libsystem_malloc.dylib
 	src/external/libunwind/libunwind.dylib
+	src/external/libcxxabi/libc++abi.dylib
+	src/external/libcxx/libc++.1.dylib
 	src/external/objc4/runtime/libobjc.A.dylib
 	src/external/libpthread/src/libsystem_pthread.dylib
 	src/external/icu/darling/libicucore.A.dylib
@@ -213,16 +215,31 @@ foreach (symbol IN ITEMS _CTFontManagerRegisterFontURLs _CTFontManagerRegisterFo
 	endif ()
 endforeach ()
 
-# 5d. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name, and
-# libstdc++.6 re-exports the C++ runtime
+# 5d. /usr/lib/libgcc_s.1.dylib re-exports the GCC runtime that is installed under its private name; libstdc++.6
+# re-exports libc++abi, as its other slices do, and the C++ code of the slice (ICU) runs on libc++: the process has one
+# C++ runtime, whose thread-local storage is libSystem's
 run(shim "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libgcc_s.1.dylib")
 if (NOT shim MATCHES "/usr/lib/darling/libdarling_gcc_s.1.dylib")
 	fail("libgcc_s.1.dylib (ppc) does not load the private GCC runtime")
 endif ()
 run(stdcxx "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libstdcxx/ppc/libstdc++.6.dylib")
-if (NOT stdcxx MATCHES "/usr/lib/darling/libdarling_stdcxx.6.dylib")
-	fail("libstdc++.6 (ppc) does not load the private C++ runtime")
+if (NOT stdcxx MATCHES "/usr/lib/libc\\+\\+abi.dylib" OR stdcxx MATCHES "libdarling_stdcxx")
+	fail("libstdc++.6 (ppc) does not re-export libc++abi")
 endif ()
+run(cxx "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libcxx/ppc/libc++.1.dylib")
+if (NOT cxx MATCHES "/usr/lib/libc\\+\\+abi.dylib")
+	fail("libc++ (ppc) does not re-export libc++abi")
+endif ()
+run(icu "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/icu/darling/libicucore.A.dylib")
+if (NOT icu MATCHES "/usr/lib/libc\\+\\+.1.dylib" OR icu MATCHES "libdarling_(stdcxx|gcc_s)")
+	fail("ICU (ppc) does not run on libc++ alone")
+endif ()
+foreach (library libcxx/ppc/libc++.1.dylib libcxxabi/ppc/libc++abi.dylib icu/darling/ppc/libicucore.A.dylib)
+	run(symbols "${nm}" -m "${BUILD_DIR}/src/external/${library}")
+	if (symbols MATCHES "\\(__TEXT,__text\\) [a-z ]*external ___emutls_get_address")
+		fail("${library} (ppc) has a thread-local storage runtime of its own")
+	endif ()
+endforeach ()
 
 # 6. Adding the slice again leaves the file as it was
 set(scratch "${BUILD_DIR}/ppc-slice-test")
