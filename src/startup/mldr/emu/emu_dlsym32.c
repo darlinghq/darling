@@ -108,6 +108,8 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 	const struct emu_dlsym32_thunk* row = emu_lowheap32_enabled() ? NULL : emu_x11_thunk_find(sym_name);
 	if (!row)
 		row = emu_hostlib32_thunk_find(sym_name);
+	if (!row)
+		row = emu_dlsym32_gl_thunk_find(sym_name);
 	if (row && row->needs_host && !sym_addr) {
 		dprintf(2, "[mldr/emu32] i386 dlsym function %s has no host function: refusing\n", sym_name);
 		if (err_out && err_cap)
@@ -394,7 +396,10 @@ int emu_dlsym32_marshal_call(
 		gp_regs[0] = (uint64_t)(uintptr_t)proc_name;
 		const struct emu_aapcs64_ret ret = emu_host_invoke(fn, gp_regs, fp_regs, NULL, 0);
 		const char* target_sig = ret.x0 ? emu_dlsym32_lookup_sig(proc_name) : NULL;
-		st->eax = (target_sig && wrap_proc) ? wrap_proc((void*)(uintptr_t)ret.x0, proc_name, target_sig) : 0;
+		if (ret.x0 && wrap_proc && !target_sig && emu_dlsym32_gl_thunk_find(proc_name))
+			st->eax = emu_dlsym32_wrap((void*)(uintptr_t)ret.x0, proc_name, NULL, 0);
+		else
+			st->eax = (target_sig && wrap_proc) ? wrap_proc((void*)(uintptr_t)ret.x0, proc_name, target_sig) : 0;
 		return 0;
 	}
 
