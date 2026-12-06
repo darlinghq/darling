@@ -1511,6 +1511,13 @@ static void parkMultiThreadBindings(void) {
 // binding again. A context that no other thread has used or asked for keeps
 // its binding across idle: unbinding and rebinding every single-thread
 // context at every pass of the run loop is not what its application expects.
+static void parkOnIdle(CFRunLoopObserverRef observer, CFRunLoopActivity activity, void *info) {
+    (void) observer;
+    (void) activity;
+    (void) info;
+    parkMultiThreadBindings();
+}
+
 static void ensureIdleObserver(void) {
     static int observer_added;
     pthread_mutex_lock(&g_bindingMutex);
@@ -1519,13 +1526,8 @@ static void ensureIdleObserver(void) {
     pthread_mutex_unlock(&g_bindingMutex);
     if (!add)
         return;
-    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(
-        NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, LONG_MAX,
-        ^(CFRunLoopObserverRef o, CFRunLoopActivity activity) {
-            (void) o;
-            (void) activity;
-            parkMultiThreadBindings();
-        });
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreate(
+        NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, LONG_MAX, parkOnIdle, NULL);
     if (observer) {
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
         CFRelease(observer);
@@ -1544,6 +1546,51 @@ static void noteMultiThread(CGLContextObj context) {
 static void releaseBindingOnThisThread(CGLContextObj context) {
     releaseRequestedBinding(context);
     CGLReleaseContext(context);
+}
+
+#ifndef __BLOCKS__
+// Without Blocks (the ppc slice: Mac OS X 10.4 and 10.5 had none), a run loop
+// source that removes itself after it ran stands in for CFRunLoopPerformBlock.
+struct main_run_loop_call {
+    CGLContextObj context;
+    CFRunLoopSourceRef source;
+};
+
+static void mainRunLoopCallPerform(void *info) {
+    struct main_run_loop_call *call = info;
+    CFRunLoopSourceRef source = call->source;
+    releaseBindingOnThisThread(call->context);
+    CFRunLoopSourceInvalidate(source);
+    CFRelease(source);
+}
+
+static void mainRunLoopCallRelease(const void *info) {
+    free((void *) info);
+}
+#endif
+
+// Has the main run loop give up the context's binding on the main thread, in
+// its common modes, at its next pass.
+static void performOnMainRunLoop(CFRunLoopRef main_loop, CGLContextObj context) {
+#ifdef __BLOCKS__
+    CFRunLoopPerformBlock(main_loop, kCFRunLoopCommonModes, ^{ releaseBindingOnThisThread(context); });
+#else
+    struct main_run_loop_call *call = malloc(sizeof(*call));
+    if (call == NULL)
+        return;
+    call->context = context;
+    CFRunLoopSourceContext source_context = { 0 };
+    source_context.info = call;
+    source_context.release = mainRunLoopCallRelease;
+    source_context.perform = mainRunLoopCallPerform;
+    call->source = CFRunLoopSourceCreate(NULL, 0, &source_context);
+    if (call->source == NULL) {
+        free(call);
+        return;
+    }
+    CFRunLoopAddSource(main_loop, call->source, kCFRunLoopCommonModes);
+    CFRunLoopSourceSignal(call->source);
+#endif
 }
 
 // The main thread is about to wait for the context's lock, which the thread
@@ -1649,7 +1696,7 @@ static int requestRelease(CGLContextObj context) {
         context->release_pending = 1;
         CGLRetainContext(context);
         CFRunLoopRef main_loop = CFRunLoopGetMain();
-        CFRunLoopPerformBlock(main_loop, kCFRunLoopCommonModes, ^{ releaseBindingOnThisThread(context); });
+        performOnMainRunLoop(main_loop, context);
         CFRunLoopWakeUp(main_loop);
     }
     // (A request that another thread made is waited for in the same way.)
