@@ -62,3 +62,4 @@ set_property(TARGET LaunchServices APPEND PROPERTY LINK_DEPENDS
 	${CMAKE_CURRENT_SOURCE_DIR}/reexport-i386.exp ${CMAKE_CURRENT_SOURCE_DIR}/reexport-objc2.exp)
 
 add_subdirectory(launchservicesd)
+add_subdirectory(lsregister)
