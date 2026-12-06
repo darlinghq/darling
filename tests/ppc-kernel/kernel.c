@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat and pipe
-// among them), darlingserver RPC and Mach messages through it.
+// among them), darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
 #include <stdint.h>
 #include <string.h>
 #include <mach/message.h>
@@ -26,6 +26,8 @@ extern kern_return_t mach_port_set_context(mach_port_name_t, mach_port_name_t, m
 extern kern_return_t mach_port_get_context(mach_port_name_t, mach_port_name_t, mach_port_context_t*);
 extern mach_port_t mach_task_self_;
 extern kern_return_t _kernelrpc_mach_port_insert_right_trap_impl(mach_port_name_t, mach_port_name_t, mach_port_name_t, mach_msg_type_name_t);
+extern kern_return_t mach_port_names(mach_port_name_t, mach_port_name_t**, mach_msg_type_number_t*, mach_port_type_t**,
+	mach_msg_type_number_t*);
 
 static int fails;
 // the thread's TSD, which libpthread sets up in a program with libSystem
@@ -92,6 +94,18 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	mach_port_context_t context = 0;
 	CHECK(mach_port_set_context(task, port, 0x1234abcd) == KERN_SUCCESS);
 	CHECK(mach_port_get_context(task, port, &context) == KERN_SUCCESS && context == 0x1234abcd);
+
+	// a reply with out-of-line memory, laid out for a 32-bit task: the task's port names and their types
+	mach_port_name_t* names = NULL;
+	mach_port_type_t* types = NULL;
+	mach_msg_type_number_t name_count = 0, type_count = 0;
+	CHECK(mach_port_names(task, &names, &name_count, &types, &type_count) == KERN_SUCCESS);
+	CHECK(name_count == type_count && name_count >= 1 && name_count < 4096);
+	int listed = 0;
+	for (mach_msg_type_number_t i = 0; names && types && i < name_count; i++)
+		if (names[i] == port && (types[i] & MACH_PORT_TYPE_RECEIVE))
+			listed = 1;
+	CHECK(listed);
 
 	struct {
 		mach_msg_header_t header;
