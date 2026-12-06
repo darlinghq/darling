@@ -176,7 +176,10 @@ int main(void)
 #endif
 
 	static const char* const names[] = { "FT_Load_Glyph", "FcFontMatch", "png_read_png", "jpeg_read_scanlines",
-		"DGifSlurp", "TIFFClientOpen" };
+		"DGifSlurp", "TIFFClientOpen",
+		// libxkbcommon's compose functions (xkbcommon-compose.h), which AppKit uses for dead keys
+		"xkb_compose_table_new_from_locale", "xkb_compose_state_new", "xkb_compose_state_feed",
+		"xkb_compose_state_get_status", "xkb_compose_state_get_utf8" };
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
 		const struct emu_hl_library* lib = NULL;
 		if (emu_hl_find(names[i], &lib) == NULL || lib == NULL) {
