@@ -70,9 +70,42 @@ static enum pef_status chain_of(const struct pef_loader *l, const struct tables 
 	return PEF_OK;
 }
 
+static enum pef_status decode(const struct pef_loader *l, const struct tables *t, uint32_t index,
+	struct pef_export *out)
+{
+	const uint8_t *e = t->symbols + (size_t)index * PEF_EXPORTED_SYMBOL_SIZE;
+	uint32_t class_and_name = pef_be32(e);
+	uint32_t name_off = class_and_name & 0xFFFFFFu;
+	uint32_t name_len = pef_be32(t->keys + (size_t)index * PEF_EXPORT_KEY_SIZE) >> 16;
+	uint32_t raw_section = pef_be16(e + 8);
+	size_t room = l->strings_end - l->strings_offset;
+	struct pef_export x;
+
+	/* The name has no NUL: its length is in the upper half of its key. */
+	if (name_off > room || name_len > room - name_off)
+		return PEF_ERR_LOADER_STRING;
+	x.name = (const char *)(l->buf + l->strings_offset + name_off);
+	x.name_len = name_len;
+	x.symbol_class = (uint8_t)((class_and_name >> 24) & 0x0F);
+	x.value = pef_be32(e + 4);
+	x.section = raw_section >= 0x8000u ? (int32_t)raw_section - 0x10000 : (int32_t)raw_section;
+	if (x.section >= 0) {
+		x.kind = PEF_EXPORT_IN_SECTION;
+	} else if (x.section == PEF_EXPORT_SECTION_ABSOLUTE) {
+		x.kind = PEF_EXPORT_ABSOLUTE;
+	} else if (x.section == PEF_EXPORT_SECTION_REEXPORT && x.value < l->symbol_count) {
+		x.kind = PEF_EXPORT_REEXPORT;
+	} else {
+		return PEF_ERR_EXPORT_SECTION;
+	}
+	*out = x;
+	return PEF_OK;
+}
+
 enum pef_status pef_exports_check(const struct pef_loader *l)
 {
 	struct tables t;
+	struct pef_export e;
 	enum pef_status st;
 	uint32_t i, first, count;
 
@@ -88,5 +121,23 @@ enum pef_status pef_exports_check(const struct pef_loader *l)
 		if (st != PEF_OK)
 			return st;
 	}
+	for (i = 0; i < l->exported_symbol_count; i++) {
+		st = decode(l, &t, i, &e);
+		if (st != PEF_OK)
+			return st;
+	}
 	return PEF_OK;
+}
+
+enum pef_status pef_export_symbol(const struct pef_loader *l, uint32_t index, struct pef_export *out)
+{
+	struct tables t;
+	enum pef_status st;
+
+	if (index >= l->exported_symbol_count)
+		return PEF_ERR_BAD_INDEX;
+	st = locate(l, &t);
+	if (st != PEF_OK)
+		return st;
+	return decode(l, &t, index, out);
 }

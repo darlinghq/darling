@@ -125,6 +125,11 @@ static uint8_t *hash_entry(struct fx *f, unsigned slot)
 	return f->b + f->hash_at + slot * PEF_EXPORT_HASH_ENTRY_SIZE;
 }
 
+static uint8_t *sym_entry(struct fx *f, uint32_t i)
+{
+	return f->b + f->syms_at + i * PEF_EXPORTED_SYMBOL_SIZE;
+}
+
 /* GUESS.tsv G39 (the arithmetic shift) and G40 (NUL and length) */
 static void test_hash_word(void)
 {
@@ -165,12 +170,42 @@ static void test_hash_index(void)
 	CHECK("index of abc, 8 slots", pef_hash_index(0x00030123, 3) == 7);
 }
 
+static void check_export(const char *label, const struct pef_export *e, uint32_t i)
+{
+	char msg[96];
+
+	snprintf(msg, sizeof msg, "%s: name length", label);
+	CHECK(msg, e->name_len == strlen(E[i].name));
+	snprintf(msg, sizeof msg, "%s: name", label);
+	CHECK(msg, e->name_len == strlen(E[i].name) && memcmp(e->name, E[i].name, e->name_len) == 0);
+	snprintf(msg, sizeof msg, "%s: class", label);
+	CHECK(msg, e->symbol_class == E[i].class_byte);
+	snprintf(msg, sizeof msg, "%s: value", label);
+	CHECK(msg, e->value == E[i].value);
+	snprintf(msg, sizeof msg, "%s: kind", label);
+	if (E[i].section == PEF_EXPORT_SECTION_ABSOLUTE)
+		CHECK(msg, e->kind == PEF_EXPORT_ABSOLUTE && e->section == PEF_EXPORT_SECTION_ABSOLUTE);
+	else if (E[i].section == PEF_EXPORT_SECTION_REEXPORT)
+		CHECK(msg, e->kind == PEF_EXPORT_REEXPORT && e->section == PEF_EXPORT_SECTION_REEXPORT);
+	else
+		CHECK(msg, e->kind == PEF_EXPORT_IN_SECTION && e->section == E[i].section);
+}
+
 static void test_valid_tables(void)
 {
 	struct fx f;
+	uint32_t i;
+	struct pef_export e;
 
 	build(&f);
 	CHECK_STATUS("check of the fixture", pef_exports_check(&f.l), PEF_OK);
+	for (i = 0; i < NE; i++) {
+		memset(&e, 0xAA, sizeof e);
+		CHECK_STATUS("symbol by index", pef_export_symbol(&f.l, i, &e), PEF_OK);
+		check_export(E[i].name, &e, i);
+	}
+	CHECK_STATUS("index past the count", pef_export_symbol(&f.l, NE, &e), PEF_ERR_BAD_INDEX);
+	CHECK_STATUS("index far past the count", pef_export_symbol(&f.l, 0xFFFFFFFFu, &e), PEF_ERR_BAD_INDEX);
 }
 /* GUESS.tsv G42: with no exports nothing is read. Offset 0 (the recommended value) makes the hash table
    overlap the loader header, whose first word is mainSection: -1, 0 and 1 must not matter. */
@@ -179,6 +214,7 @@ static void test_no_exports(void)
 	static const uint32_t main_section[] = { 0xFFFFFFFFu, 0, 1, 0xFFFC0000u };
 	uint8_t b[64];
 	struct pef_loader l;
+	struct pef_export e;
 	unsigned i;
 
 	for (i = 0; i < sizeof main_section / sizeof main_section[0]; i++) {
@@ -193,6 +229,7 @@ static void test_no_exports(void)
 		l.export_hash_power = 0;
 		l.exported_symbol_count = 0;
 		CHECK_STATUS("no exports, offset 0, checks", pef_exports_check(&l), PEF_OK);
+		CHECK_STATUS("no exports, offset 0, index", pef_export_symbol(&l, 0, &e), PEF_ERR_BAD_INDEX);
 	}
 	/* the one-entry table the text describes, placed after the header: not read either */
 	l.export_hash_offset = 56;
@@ -204,6 +241,7 @@ static void test_no_exports(void)
 static void test_table_bounds(void)
 {
 	struct fx f;
+	struct pef_export e;
 	uint32_t keys_end, hash_end;
 
 	build(&f);
@@ -212,6 +250,7 @@ static void test_table_bounds(void)
 
 	f.l.len = f.end - 1;
 	CHECK_STATUS("symbol table one byte short", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
+	CHECK_STATUS("symbol table one byte short, index", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_BOUNDS);
 	f.l.len = keys_end;
 	CHECK_STATUS("no symbol table", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
 	f.l.len = keys_end - 1;
@@ -246,6 +285,7 @@ static void test_table_bounds(void)
 	CHECK_STATUS("more exports than 18 bits reach", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
 	f.l.exported_symbol_count = 0xFFFFFFFFu;
 	CHECK_STATUS("2^32 - 1 exports", pef_exports_check(&f.l), PEF_ERR_EXPORT_BOUNDS);
+	CHECK_STATUS("2^32 - 1 exports, index", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_BOUNDS);
 }
 
 /* A section big enough to hold the tables of 2^18 + 1 exports: only the limit of the 18-bit first index
@@ -291,11 +331,89 @@ static void test_chains(void)
 	CHECK_STATUS("empty chain past the count", pef_exports_check(&f.l), PEF_ERR_EXPORT_CHAIN);
 }
 
+/* GUESS.tsv G44 (names) and G46 (class bits) */
+static void test_symbols(void)
+{
+	struct fx f;
+	struct pef_export e;
+	uint32_t room;
+
+	build(&f);
+	room = f.l.strings_end - f.l.strings_offset;
+
+	put32(sym_entry(&f, 0), ((uint32_t)PEF_SYMBOL_CODE << 24) | (room - 2));
+	put32(f.b + f.keys_at, 0x00020000);  /* name length 2: ends exactly at the end of the string table */
+	CHECK_STATUS("name ends at the string table end", pef_exports_check(&f.l), PEF_OK);
+	put32(sym_entry(&f, 0), ((uint32_t)PEF_SYMBOL_CODE << 24) | (room - 1));
+	CHECK_STATUS("name one byte past the string table end", pef_export_symbol(&f.l, 0, &e), PEF_ERR_LOADER_STRING);
+	CHECK_STATUS("string error found by the check", pef_exports_check(&f.l), PEF_ERR_LOADER_STRING);
+
+	build(&f);
+	put32(sym_entry(&f, 2), ((uint32_t)PEF_SYMBOL_CODE << 24) | (room + 1));
+	CHECK_STATUS("name offset past the table", pef_export_symbol(&f.l, 2, &e), PEF_ERR_LOADER_STRING);
+	CHECK_STATUS("a good entry beside it", pef_export_symbol(&f.l, 3, &e), PEF_OK);
+	/* only matching keys are decoded: the damaged entry 2 comes first in the chain of aag and is skipped */
+	put32(sym_entry(&f, 2), ((uint32_t)PEF_SYMBOL_CODE << 24) | 0xFFFFFF);
+	CHECK_STATUS("24-bit name offset", pef_export_symbol(&f.l, 2, &e), PEF_ERR_LOADER_STRING);
+
+	build(&f);
+	put32(f.b + f.keys_at + 4, 0xFFFF0000u | (E[1].word & 0xFFFF));  /* length 65535 */
+	CHECK_STATUS("name longer than the table", pef_export_symbol(&f.l, 1, &e), PEF_ERR_LOADER_STRING);
+
+	build(&f);
+	put32(sym_entry(&f, 3), (0x80u | PEF_SYMBOL_TVECT) << 24 | f.name_at[3]);
+	CHECK_STATUS("class flag bits", pef_export_symbol(&f.l, 3, &e), PEF_OK);
+	CHECK("class flag bits are dropped", e.symbol_class == PEF_SYMBOL_TVECT);
+	put32(sym_entry(&f, 3), (0x0Fu << 24) | f.name_at[3]);
+	CHECK_STATUS("class above 4", pef_export_symbol(&f.l, 3, &e), PEF_OK);
+	CHECK("class above 4 passes through", e.symbol_class == 0x0F);
+	put32(sym_entry(&f, 3), (0xF0u << 24) | f.name_at[3]);
+	CHECK_STATUS("flag bits alone", pef_export_symbol(&f.l, 3, &e), PEF_OK);
+	CHECK("flag bits alone leave class 0", e.symbol_class == 0);
+}
+
+static void set_section_index(struct fx *f, uint32_t i, uint16_t section, uint32_t value)
+{
+	put16(sym_entry(f, i) + 8, section);
+	put32(sym_entry(f, i) + 4, value);
+}
+
+/* GUESS.tsv G45 */
+static void test_section_indexes(void)
+{
+	struct fx f;
+	struct pef_export e;
+
+	build(&f);
+	set_section_index(&f, 0, 0xFFFF, 0);  /* -1 */
+	CHECK_STATUS("section -1", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_SECTION);
+	CHECK_STATUS("section -1 in the check", pef_exports_check(&f.l), PEF_ERR_EXPORT_SECTION);
+	set_section_index(&f, 0, 0xFFFC, 0);  /* -4 */
+	CHECK_STATUS("section -4", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_SECTION);
+	set_section_index(&f, 0, 0x8000, 0);  /* -32768 */
+	CHECK_STATUS("section -32768", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_SECTION);
+	set_section_index(&f, 0, 0x7FFF, 0x20);
+	CHECK_STATUS("largest section index", pef_export_symbol(&f.l, 0, &e), PEF_OK);
+	CHECK("largest section index is passed through", e.kind == PEF_EXPORT_IN_SECTION && e.section == 0x7FFF
+		&& e.value == 0x20);
+	set_section_index(&f, 0, 0xFFFE, 0xFFFFFFFFu);  /* -2: any value */
+	CHECK_STATUS("absolute", pef_export_symbol(&f.l, 0, &e), PEF_OK);
+	CHECK("absolute value", e.kind == PEF_EXPORT_ABSOLUTE && e.value == 0xFFFFFFFFu);
+	set_section_index(&f, 0, 0xFFFD, SYMBOLS_IMPORTED - 1);  /* -3: the last import */
+	CHECK_STATUS("re-export of the last import", pef_export_symbol(&f.l, 0, &e), PEF_OK);
+	CHECK("re-export index", e.kind == PEF_EXPORT_REEXPORT && e.value == SYMBOLS_IMPORTED - 1);
+	set_section_index(&f, 0, 0xFFFD, SYMBOLS_IMPORTED);
+	CHECK_STATUS("re-export past the imports", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_SECTION);
+	f.l.symbol_count = 0;
+	set_section_index(&f, 0, 0xFFFD, 0);
+	CHECK_STATUS("re-export with no imports", pef_export_symbol(&f.l, 0, &e), PEF_ERR_EXPORT_SECTION);
+}
+
 static void test_status_strings(void)
 {
 	int i, j;
 
-	for (i = PEF_OK; i <= PEF_ERR_EXPORT_CHAIN; i++)
+	for (i = PEF_OK; i <= PEF_ERR_EXPORT_SECTION; i++)
 		for (j = PEF_OK; j < i; j++)
 			CHECK("status strings distinct", strcmp(pef_status_string((enum pef_status)i), pef_status_string((enum pef_status)j)) != 0);
 }
@@ -309,6 +427,8 @@ int main(void)
 	test_table_bounds();
 	test_export_limit();
 	test_chains();
+	test_symbols();
+	test_section_indexes();
 	test_status_strings();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;

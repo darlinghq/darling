@@ -64,6 +64,7 @@ enum pef_status {
 	PEF_ERR_IMPORT_SYMBOL,
 	PEF_ERR_EXPORT_BOUNDS,
 	PEF_ERR_EXPORT_CHAIN,
+	PEF_ERR_EXPORT_SECTION,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -264,6 +265,22 @@ enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io
 /* Exported symbols (Listing 8-7, Figures 8-22 to 8-24). The export key table follows the hash table and the
    exported symbol table follows the key table, in the order of Figure 8-22. */
 
+/* Where the symbol lives, from the sectionIndex field of Listing 8-7. */
+enum pef_export_kind {
+	PEF_EXPORT_IN_SECTION,  /* value is an offset from the start of section `section` */
+	PEF_EXPORT_ABSOLUTE,    /* sectionIndex -2: value is an absolute address */
+	PEF_EXPORT_REEXPORT,    /* sectionIndex -3: value is the index of an imported symbol that is re-exported */
+};
+
+struct pef_export {
+	const char *name;  /* inside the container's buffer and NOT NUL-terminated: use name_len */
+	uint32_t name_len;
+	uint8_t symbol_class;  /* enum pef_symbol_class; the flag bits of the class byte are dropped */
+	enum pef_export_kind kind;
+	int32_t section;  /* the section index for PEF_EXPORT_IN_SECTION (not checked against the container) */
+	uint32_t value;
+};
+
 /* The hash word of a name (Figure 8-24): its length in the upper 16 bits and an encoding of its bytes in
    the lower 16. Stops at len bytes or at the first NUL, whichever comes first. */
 uint32_t pef_hash_word(const char *name, uint16_t len);
@@ -272,9 +289,16 @@ uint32_t pef_hash_word(const char *name, uint16_t len);
 uint32_t pef_hash_index(uint32_t hash_word, uint32_t power);
 
 /* Checks that the export hash table, export key table and exported symbol table fit in the loader
-   section and that every hash chain lies inside the tables. PEF_ERR_EXPORT_BOUNDS: more exports than the 18-bit chain index can reach, a hash
+   section, that every hash chain lies inside the tables, and that every exported symbol decodes (see
+   pef_export_symbol). PEF_ERR_EXPORT_BOUNDS: more exports than the 18-bit chain index can reach, a hash
    table power above 30, or a table that leaves the section. PEF_ERR_EXPORT_CHAIN: a hash chain that
    leaves the exported symbol table. */
 enum pef_status pef_exports_check(const struct pef_loader *l);
+
+/* Exported symbol `index`, in table order. Besides the statuses of pef_exports_check it fails with
+   PEF_ERR_BAD_INDEX past the exported symbol count, PEF_ERR_LOADER_STRING for a name that leaves the string
+   table, and PEF_ERR_EXPORT_SECTION for a sectionIndex that is -1 or below -3, or a re-exported import
+   index outside the imported symbol table. */
+enum pef_status pef_export_symbol(const struct pef_loader *l, uint32_t index, struct pef_export *out);
 
 #endif
