@@ -1,11 +1,13 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// -[NSTextStorage replaceCharactersInRange:withAttributedString:] changes the
-// characters before it reads the attributes to copy. When reading them raises,
-// the edit is still recorded: the observers are told the characters changed by
-// the delta that really happened, instead of an empty edit that leaves their
-// per-character state at the old length. A replacement that does not raise
-// reports the same mask, range and delta as ever. No display needed. MRC.
+// -[NSTextStorage replaceCharactersInRange:withAttributedString:] and
+// -[NSTextStorage setAttributedString:] with an attributed string whose
+// attributes cannot be read (attributesAtIndex:effectiveRange: raises): the
+// exception reaches the caller and the storage is left as it was, with no edit
+// recorded and nothing for the observers, and later edits are processed
+// normally. Observed on macOS 26.7.3 and Mac OS X 10.14.4 (x86_64). A
+// replacement that does not raise reports the same mask, range and delta as
+// ever. No display needed. MRC.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -51,6 +53,34 @@ static int failures;
 }
 @end
 
+static void reset(NSTextStorage *storage, Observer *observer) {
+    [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"Hello world"] autorelease]];
+    observer->processed = 0;
+}
+
+static void checkLaterEdit(const char *label, NSTextStorage *storage, Observer *observer) {
+    char name[160];
+    observer->processed = 0;
+    [storage replaceCharactersInRange: NSMakeRange(0, 1) withString: @"J"];
+    snprintf(name, sizeof name, "%s: a later single edit is processed once, with its own delta and range", label);
+    CHECK(observer->processed == 1 && observer->delta == 0 && NSEqualRanges(observer->range, NSMakeRange(0, 1)), name);
+    observer->processed = 0;
+    [storage beginEditing];
+    [storage replaceCharactersInRange: NSMakeRange(0, 1) withString: @"Hi, h"];
+    [storage endEditing];
+    snprintf(name, sizeof name, "%s: a later batch is processed once, with its own delta and range", label);
+    CHECK(observer->processed == 1 && observer->delta == 4 && NSEqualRanges(observer->range, NSMakeRange(0, 5)), name);
+}
+
+static BOOL raises(void (^block)(void)) {
+    @try {
+        block();
+    } @catch (NSException *exception) {
+        return [[exception name] isEqualToString: @"TestReplaceException"];
+    }
+    return NO;
+}
+
 int main(void) {
     @autoreleasepool {
         Observer *observer = [[Observer alloc] init];
@@ -69,53 +99,36 @@ int main(void) {
         CHECK(observer->delta == -2, "normal replace: change in length");
         [bye release];
 
-        // The same replacement inside a batch whose attribute copy raises.
-        [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"Hello world"] autorelease]];
-        observer->processed = 0;
         RaisingAttributedString *raising = [[RaisingAttributedString alloc] init];
-        NSUInteger before = [storage length];
-        BOOL raised = NO;
+
+        // Inside a batch.
+        reset(storage, observer);
         [storage beginEditing];
-        @try {
-            [storage replaceCharactersInRange: NSMakeRange(0, before) withAttributedString: raising];
-        } @catch (NSException *exception) {
-            raised = [[exception name] isEqualToString: @"TestReplaceException"];
-        }
-        CHECK(raised, "raising replace: the exception propagates");
-        CHECK([[storage string] isEqualToString: @"changed"], "raising replace: the characters did change");
-        CHECK([storage changeInLength] == (NSInteger) [storage length] - (NSInteger) before,
-              "raising replace: recorded delta matches the real length change");
-        CHECK([storage changeInLength] == -4, "raising replace: recorded delta is -4");
-        CHECK(([storage editedMask] & NSTextStorageEditedCharacters) != 0,
-              "raising replace: characters are marked edited");
-        CHECK(NSEqualRanges([storage editedRange], NSMakeRange(0, [storage length])),
-              "raising replace: edited range covers the new text");
+        CHECK(raises(^{ [storage replaceCharactersInRange: NSMakeRange(0, [storage length]) withAttributedString: raising]; }),
+              "batched raising replace: the exception propagates");
+        CHECK([[storage string] isEqualToString: @"Hello world"], "batched raising replace: the characters are unchanged");
+        CHECK([storage changeInLength] == 0 && ([storage editedMask] & NSTextStorageEditedCharacters) == 0,
+              "batched raising replace: no character edit is recorded");
         [storage endEditing];
-        CHECK(observer->processed == 1, "raising replace: the batch is processed once");
-        CHECK(observer->length == 7 && observer->delta == -4 && observer->mask == (NSTextStorageEditedAttributes | NSTextStorageEditedCharacters) &&
-              NSEqualRanges(observer->range, NSMakeRange(0, 7)),
-              "raising replace: observer sees mask, range and delta of the change");
+        printf("INFO batched raising replace: notifications at -endEditing: %d\n", observer->processed);
+        checkLaterEdit("batched raising replace", storage, observer);
 
-        // The same raise with no batch open: processed at once, exactly once.
-        [storage setAttributedString: [[[NSAttributedString alloc] initWithString: @"Hello world"] autorelease]];
-        observer->processed = 0;
-        before = [storage length];
-        raised = NO;
-        @try {
-            [storage replaceCharactersInRange: NSMakeRange(0, before) withAttributedString: raising];
-        } @catch (NSException *exception) {
-            raised = [[exception name] isEqualToString: @"TestReplaceException"];
-        }
-        CHECK(raised, "unbatched raising replace: the exception propagates");
-        CHECK([[storage string] isEqualToString: @"changed"], "unbatched raising replace: the characters did change");
-        CHECK(observer->processed == 1, "unbatched raising replace: processed exactly once");
-        CHECK(observer->delta == -4 && NSEqualRanges(observer->range, NSMakeRange(0, 7)),
-              "unbatched raising replace: observer sees delta -4 and range (0,7)");
-        observer->processed = 0;
-        [storage replaceCharactersInRange: NSMakeRange(0, 1) withString: @"J"];
-        CHECK(observer->processed == 1, "unbatched raising replace: a later single edit notifies once");
+        // With no batch open.
+        reset(storage, observer);
+        CHECK(raises(^{ [storage replaceCharactersInRange: NSMakeRange(0, [storage length]) withAttributedString: raising]; }),
+              "unbatched raising replace: the exception propagates");
+        CHECK([[storage string] isEqualToString: @"Hello world"], "unbatched raising replace: the characters are unchanged");
+        CHECK(observer->processed == 0, "unbatched raising replace: observers are not notified");
+        checkLaterEdit("unbatched raising replace", storage, observer);
+
+        // setAttributedString: with the same string.
+        reset(storage, observer);
+        CHECK(raises(^{ [storage setAttributedString: raising]; }), "raising setAttributedString: the exception propagates");
+        CHECK([[storage string] isEqualToString: @"Hello world"], "raising setAttributedString: the characters are unchanged");
+        printf("INFO raising setAttributedString: notifications: %d\n", observer->processed);
+        checkLaterEdit("raising setAttributedString", storage, observer);
+
         [raising release];
-
         [[NSNotificationCenter defaultCenter] removeObserver: observer];
         [storage release];
         [observer release];

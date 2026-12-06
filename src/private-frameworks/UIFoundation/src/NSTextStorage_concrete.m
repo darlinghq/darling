@@ -176,34 +176,38 @@ replaceCharactersInRangeWithAttributedString(NSTextStorage_concrete *self,
     NSString *string = [other string];
     NSUInteger location = 0;
     NSUInteger limit = [string length];
+
+    // Read every attribute run of other before anything changes. When reading
+    // them raises, the exception reaches the caller with the storage as it was
+    // and no edit recorded, as on macOS (see
+    // tests/text-storage-replace-attributed-exception.m).
+    NSMutableArray *runAttributes = [NSMutableArray array];
+    NSMutableArray *runRanges = [NSMutableArray array];
+    while (location < limit) {
+        NSRange effectiveRange;
+        NSDictionary *attributes = [other attributesAtIndex: location
+                                             effectiveRange: &effectiveRange];
+        [runAttributes addObject: attributes ?: [NSDictionary dictionary]];
+        [runRanges addObject: [NSValue valueWithRange: NSMakeRange(replaced.location + location,
+                                                                   effectiveRange.length)]];
+        location = NSMaxRange(effectiveRange);
+    }
+
     NSInteger delta = replaceCharactersInRangeWithString(self, replaced, string);
 
-    // The characters have changed by now, so the edit is recorded even when
-    // reading the attributes of other raises; observers then never see a
-    // length that differs from the one they were told about.
-    @try {
-        while (location < limit) {
-            NSRange effectiveRange;
-            NSDictionary *attributes = [other attributesAtIndex: location
-                                                 effectiveRange: &effectiveRange];
-            NSRange range = NSMakeRange(replaced.location + location,
-                                        effectiveRange.length);
+    for (NSUInteger i = 0; i < [runRanges count]; i++)
+        setAttributes(self, [runAttributes objectAtIndex: i],
+                      [[runRanges objectAtIndex: i] rangeValue]);
 
-            setAttributes(self, attributes, range);
-
-            location = NSMaxRange(effectiveRange);
-        }
-
-        if (limit == 0) {
-            // That will just try to merge attributes at the location when possible
-            NSRangeEntryInsert(self->_rangeToAttributes,
-                               NSMakeRange(replaced.location, 0), nil);
-        }
-    } @finally {
-        [self edited: NSTextStorageEditedAttributes | NSTextStorageEditedCharacters
-                         range: replaced
-                changeInLength: delta];
+    if (limit == 0) {
+        // That will just try to merge attributes at the location when possible
+        NSRangeEntryInsert(self->_rangeToAttributes,
+                           NSMakeRange(replaced.location, 0), nil);
     }
+
+    [self edited: NSTextStorageEditedAttributes | NSTextStorageEditedCharacters
+                     range: replaced
+            changeInLength: delta];
 }
 
 - (void) replaceCharactersInRange: (NSRange) range
