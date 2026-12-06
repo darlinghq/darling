@@ -56,11 +56,19 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     id _renderingAttributesValidator;
     BOOL _renderingAdjustedForEdit;  // the edit being processed is already applied to _renderingAttributes
     id _viewportLayoutController;
+    void *_activeWalks;              // innermost running fragment enumeration (TextLayoutFragmentWalk)
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
 }
 @end
 
+// A running fragment enumeration's position in the text, kept in step with edits its block makes.
+typedef struct TextLayoutFragmentWalk {
+    NSUInteger position;
+    struct TextLayoutFragmentWalk *outer;
+} TextLayoutFragmentWalk;
+
 @interface NSTextLayoutManager (UIFoundationFragmentsPrivate)
+- (void) _shiftWalksForEditAt: (NSUInteger) location changeInLength: (NSInteger) delta;
 // Drops the laid out fragments from the one that reaches the character offset on (all of them for 0).
 - (void) _invalidateFragmentsFromOffset: (NSUInteger) offset;
 @end

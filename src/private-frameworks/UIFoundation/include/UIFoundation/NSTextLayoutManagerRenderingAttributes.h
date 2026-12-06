@@ -23,7 +23,8 @@
 
 // The rendering attribute API of NSTextLayoutManager (public, macOS 12), written from the public documentation. Rendering
 // attributes colour and decorate text when it is drawn and never change its layout: they sit on top of the content's own
-// attributes. They follow the characters through edits, and edits of the characters drop the ones in the replaced range.
+// attributes. They follow the characters through edits, and edits of the characters drop the ones in the replaced range (also
+// ones set for it while the edit is processed, when the edit does not change the text's length).
 // Drawn here: NSForegroundColorAttributeName and NSBackgroundColorAttributeName; other keys are kept and reported only.
 
 @interface NSTextLayoutManager (UIFoundationRenderingAttributes)
