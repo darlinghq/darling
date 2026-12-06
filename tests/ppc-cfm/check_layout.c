@@ -63,7 +63,10 @@ static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 
 static struct cfm_host host_of(struct fake *f)
 {
-	struct cfm_host h = { f, fake_map, fake_protect };
+	struct cfm_host h;
+
+	memset(&h, 0, sizeof h);
+	h.ctx = f; h.map = fake_map; h.protect = fake_protect;
 
 	return h;
 }

@@ -23,7 +23,10 @@ enum cfm_status {
 enum cfm_miss_reason {
 	CFM_MISS_NONE = 0,
 	CFM_MISS_LIBRARY,  /* no Mach-O library behind the CFM library */
+	CFM_MISS_LOAD,     /* there is one and the host cannot load it */
 	CFM_MISS_SYMBOL,   /* the library does not have the symbol */
+	CFM_MISS_CLASS,    /* the import class is not supported (GUESS L9) */
+	CFM_MISS_MEMORY,   /* no memory for a transition vector */
 };
 
 struct cfm_miss {

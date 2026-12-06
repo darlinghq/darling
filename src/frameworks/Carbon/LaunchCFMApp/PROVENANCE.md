@@ -6,4 +6,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 `GUESS.tsv`, one row per choice, added with the code it pins and cited by the host test that pins it.
 
 - `cfm_layout.c`: chapter 8, Table 8-1 (section kinds and protection) and "Section Alignment".
-- `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries) and chapter 1, Listing 1-1 (library versions).
+- `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
+  chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
+  Mac OS X ABI Function Call Guide, 32-bit PowerPC.

@@ -21,9 +21,17 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	switch (m->reason) {
 	case CFM_MISS_LIBRARY:
 		return snprintf(buf, cap, "library \"%s\" has no Mach-O mapping", m->library);
+	case CFM_MISS_LOAD:
+		return snprintf(buf, cap, "library \"%s\" could not be loaded", m->library);
 	case CFM_MISS_SYMBOL:
 		return snprintf(buf, cap, "symbol \"%s\" not found in \"%s\" (class %u)", m->symbol, m->library,
 			m->symbol_class);
+	case CFM_MISS_CLASS:
+		return snprintf(buf, cap, "unsupported import class %u for symbol \"%s\" in \"%s\"", m->symbol_class,
+			m->symbol, m->library);
+	case CFM_MISS_MEMORY:
+		return snprintf(buf, cap, "no memory for the transition vector of symbol \"%s\" in \"%s\"", m->symbol,
+			m->library);
 	case CFM_MISS_NONE:
 		break;
 	}
