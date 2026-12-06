@@ -32,8 +32,13 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 @interface FSEventsImpl : NSObject
 {
 	NSArray<NSString*>* _pathsToWatch;
+	NSMutableArray* _roots;
 	NSMutableDictionary<NSNumber*, NSString*>* _wdMap;
-	NSSet<NSNumber*>* _rootWds;
+	NSMutableSet<NSNumber*>* _rootWds;
+	// Watches on directories above a root, kept for the events that change the path to it: for a root
+	// that does not exist yet, the nearest existing directory above it; with
+	// kFSEventStreamCreateFlagWatchRoot, every directory above it.
+	NSMutableSet<NSNumber*>* _chainWds;
 
 	FSEventStreamCreateFlags _flags;
 	FSEventStreamContext _context;
