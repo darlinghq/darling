@@ -63,7 +63,10 @@ set(libraries
 	src/external/cocotron/CoreText/CoreText
 	src/frameworks/ImageIO/ImageIO
 	src/frameworks/CoreServices/src/CarbonCore/CarbonCore
-	src/frameworks/CoreServices/src/AE/AE)
+	src/frameworks/CoreServices/src/AE/AE
+	src/external/sqlite/libsqlite3.0.dylib
+	src/external/fmdb/FMDB
+	src/frameworks/CoreServices/src/LaunchServices/LaunchServices)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -143,7 +146,7 @@ set(contract
 	"src/external/icu/darling/libicucore.A.dylib|_u_strlen _ucnv_open _uloc_getDefault _ucal_open _udat_open"
 	"src/external/libnotify/libsystem_notify.dylib|_notify_post _notify_check _notify_cancel _notify_register_check _notify_register_plain _notify_get_state _notify_monitor_file"
 	"src/external/syslog/libsystem_asl.tproj/libsystem_asl.dylib|_asl_open _asl_new _asl_set _asl_get _asl_send _asl_match _asl_next _asl_release _asl_append _asl_set_query _syslog _vsyslog"
-	"src/launchd/liblaunch/liblaunch.dylib|_bootstrap_parent _bootstrap_look_up _bootstrap_check_in _bootstrap_register"
+	"src/launchd/liblaunch/liblaunch.dylib|_bootstrap_parent _bootstrap_look_up _bootstrap_check_in _bootstrap_register _launch_msg _launch_data_alloc __spawn_via_launchd"
 	"src/external/Libinfo/libsystem_info.dylib|_mbr_uid_to_uuid _mbr_gid_to_uuid _mbr_uuid_to_id _mbr_check_membership"
 	"src/external/mDNSResponder/libsystem_dnssd.dylib|_DNSServiceProcessResult _DNSServiceQueryRecord _DNSServiceRefDeallocate _DNSServiceRefSockFD"
 	"src/native/libFreeType.dylib|_FT_Init_FreeType _FT_New_Face _FT_Load_Glyph"
@@ -152,7 +155,9 @@ set(contract
 	"src/external/libunwind/libunwind.dylib|__Unwind_RaiseException __Unwind_Resume _unw_init_local"
 	"src/external/objc4/runtime/libobjc.A.dylib|_objc_msgSend _objc_getClass _sel_registerName _class_getName _objc_exception_throw"
 	"src/external/cocotron/CoreText/CoreText|_CTFontCreateWithName _CTFontGetAscent _CTLineCreateWithAttributedString _CTLineDraw _CTFramesetterCreateWithAttributedString _CTFramesetterCreateFrame _CTFrameDraw _CTFontCollectionCreateMatchingFontDescriptorsSortedWithCallback _CTFontManagerIsSupportedFont"
-	"src/frameworks/ImageIO/ImageIO|_CGImageSourceCreateWithData _CGImageSourceCreateImageAtIndex _CGImageSourceCopyPropertiesAtIndex _CGImageDestinationCreateWithData _CGImageDestinationAddImage _CGImageDestinationFinalize")
+	"src/frameworks/ImageIO/ImageIO|_CGImageSourceCreateWithData _CGImageSourceCreateImageAtIndex _CGImageSourceCopyPropertiesAtIndex _CGImageDestinationCreateWithData _CGImageDestinationAddImage _CGImageDestinationFinalize"
+	"src/external/sqlite/libsqlite3.0.dylib|_sqlite3_open_v2 _sqlite3_prepare_v2 _sqlite3_step _sqlite3_finalize _sqlite3_close"
+	"src/frameworks/CoreServices/src/LaunchServices/LaunchServices|_LSOpenCFURLRef _LSOpenFromURLSpec _LSFindApplicationForInfo _LSGetApplicationForURL _LSRegisterURL _LSCopyItemInfoForURL _UTTypeCreatePreferredIdentifierForTag _UTTypeConformsTo _UTTypeCopyDeclaration")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)

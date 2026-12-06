@@ -4,13 +4,15 @@
 # Builds the tests of the CoreServices frameworks of the ppc slice for 32-bit PowerPC (Mac OS X 10.5):
 # - ppc_carboncore (carboncore.c), linked with CarbonCore and CoreFoundation;
 # - ppc_ae (ae.c), linked with AE, and its x86_64 peer ae_peer (ae_peer.c, built with the host's clang);
-# - x86_64_ae, ae.c built for x86_64: the same checks between two x86_64 processes (both over XPC).
+# - x86_64_ae, ae.c built for x86_64: the same checks between two x86_64 processes (both over XPC);
+# - ppc_ls (ls.c), linked with LaunchServices, and the application it opens documents with, ls_app (ls_app.c), built
+#   for x86_64 as ls_app_x86_64 and for ppc as ls_app_ppc; x86_64_ls, ls.c built for x86_64.
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
 # Run them in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>/ppc_carboncore` and
 # `darling shell <output>/ppc_ae <output>/ae_peer` (and x86_64_ae in place of ppc_ae) print a line for each check and
-# a PASS line at the end.
+# a PASS line at the end, as does `darling shell <output>/ppc_ls <output>/ls_app_x86_64 <output>/ls_app_ppc`.
 set -e
 B=$(realpath "$1")
 T="$2/bin/powerpc-apple-darwin8"
@@ -29,6 +31,13 @@ for f in saveFP restFP saveGPR restGPR; do
 	HELPERS="$HELPERS $W/$f.o"
 done
 LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+ppc_cc() {
+	"$T-gcc" -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
+		-isystem "$2/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
+		-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
+		-I"$CF/include" -I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
+		-I"$S/framework-include" -c "$1" -o "$3"
+}
 CS=$ROOT/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks
 
 "$T-gcc" -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
@@ -58,4 +67,21 @@ clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
 clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-o "$OUT/x86_64_ae" "$HERE/ae.c" "$CS/AE.framework/Versions/A/AE" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+ppc_cc "$HERE/ls.c" "$2" "$W/ls.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_ls" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/ls.o" $HELPERS "$CS/LaunchServices.framework/Versions/A/LaunchServices" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
+ppc_cc "$HERE/ls_app.c" "$2" "$W/ls_app.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ls_app_ppc" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/ls_app.o" $HELPERS "$CS/AE.framework/Versions/A/AE" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
+clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
+	-o "$OUT/ls_app_x86_64" "$HERE/ls_app.c" "$CS/AE.framework/Versions/A/AE" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
+	-o "$OUT/x86_64_ls" "$HERE/ls.c" "$CS/LaunchServices.framework/Versions/A/LaunchServices" \
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
