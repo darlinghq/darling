@@ -118,6 +118,14 @@ function(mig defFileName)
 			${MIG_DEPFILE_ARGS}
 		)
 
+		# The stubs generated with NDR checks convert the data only when built with __NDR_convert__=1
+		set(MIG_NDR_SOURCES ${MIG_USER_SOURCE} ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_SOURCE_SUFFIX})
+		if (MIG_ARCH STREQUAL "ppc")
+			set_property(SOURCE ${MIG_NDR_SOURCES} APPEND_STRING PROPERTY PPC_COMPILE_FLAGS " -D__NDR_convert__=1")
+		elseif (MIG_CHECK_NDR)
+			set_property(SOURCE ${MIG_NDR_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS __NDR_convert__=1)
+		endif ()
+
 		if (NOT TARGET ${bareName}_xtrace_mig AND NOT MIG_NO_XTRACE)
 			add_darling_library(${bareName}_xtrace_mig ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_XTRACE_SUFFIX})
 			target_compile_options(${bareName}_xtrace_mig PRIVATE

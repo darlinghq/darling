@@ -15,7 +15,7 @@
 #include <unicode/unistr.h>
 #include <CoreServices/UniChar.h>
 #include "LSDeliver.h"
-#include <os/log.h>
+#include "LSLog.h"
 
 using namespace icu;
 
@@ -305,7 +305,7 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 				{
 					OSStatus delivered = _LSDeliverEvent(appParams->initialEvent, pid, true);
 					if (delivered != noErr)
-						os_log_error(OS_LOG_DEFAULT, "LaunchServices: could not deliver the initial event to process %d: %d",
+						LS_LOG_ERROR("LaunchServices: could not deliver the initial event to process %d: %d",
 							(int) pid, (int) delivered);
 				}
 				if (outPSN)

@@ -54,6 +54,9 @@
 #define weak assign
 #define unsafe_unretained assign
 #define instancetype id
+#define __bridge /* the ARC casts are plain casts without ARC */
+#define __bridge_transfer
+#define __bridge_retained
 #define __block /* no Blocks: the variable is an ordinary one of the code that was a block body */
 #define ObjectType id
 #define KeyType id
