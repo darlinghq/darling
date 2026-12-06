@@ -31,6 +31,11 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_BAD_SIZES: return "section sizes are inconsistent";
 	case PEF_ERR_READONLY_ZERO_FILL: return "read-only section has a zero-initialized extension";
 	case PEF_ERR_BAD_INDEX: return "section index out of range";
+	case PEF_ERR_PIDATA_TRUNCATED: return "pattern data ends inside an instruction";
+	case PEF_ERR_PIDATA_OVERRUN: return "pattern data expands past the section";
+	case PEF_ERR_PIDATA_SHORT: return "pattern data expands to less than the section";
+	case PEF_ERR_PIDATA_OPCODE: return "reserved pattern-initialization opcode";
+	case PEF_ERR_PIDATA_ARGUMENT: return "pattern argument longer than 5 bytes";
 	}
 	return "unknown status";
 }

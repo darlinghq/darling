@@ -26,6 +26,11 @@ enum pef_status {
 	PEF_ERR_BAD_SIZES,
 	PEF_ERR_READONLY_ZERO_FILL,
 	PEF_ERR_BAD_INDEX,
+	PEF_ERR_PIDATA_TRUNCATED,
+	PEF_ERR_PIDATA_OVERRUN,
+	PEF_ERR_PIDATA_SHORT,
+	PEF_ERR_PIDATA_OPCODE,
+	PEF_ERR_PIDATA_ARGUMENT,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -77,5 +82,12 @@ const char *pef_status_string(enum pef_status status);
 enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *out);
 
 enum pef_status pef_section(const struct pef_container *c, unsigned index, struct pef_section *out);
+
+/*
+ * Expands the pattern-initialized data in src (the packedSize bytes of a kind 2 section) into dst.
+ * dst_len must be the section's unpackedSize and the pattern must fill it exactly (GUESS G9).
+ * On failure the contents of dst are unspecified. dst may be NULL when dst_len is 0.
+ */
+enum pef_status pef_unpack_pidata(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len);
 
 #endif
