@@ -31,6 +31,7 @@
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
 #import "NSTextKit2-Private.h"
+#import <objc/runtime.h>
 
 NSString *const NSTextContentStorageUnsupportedAttributeAddedNotification =
         @"NSTextContentStorageUnsupportedAttributeAddedNotification";
@@ -94,6 +95,21 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     return [(id) location isKindOfClass: [_NSTextOffsetLocation class]]
                    ? ((_NSTextOffsetLocation *) location).offset
                    : NSNotFound;
+}
+
+@implementation _NSTextLayoutManagerLayout
+@end
+
+static const char textLayoutManagerLayoutKey;
+
+_NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *manager) {
+    _NSTextLayoutManagerLayout *layout = objc_getAssociatedObject(manager, &textLayoutManagerLayoutKey);
+    if (layout == nil) {
+        layout = [[_NSTextLayoutManagerLayout alloc] init];
+        objc_setAssociatedObject(manager, &textLayoutManagerLayoutKey, layout, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [layout release];
+    }
+    return layout;
 }
 
 #pragma mark - NSTextRange
@@ -454,13 +470,13 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     // Fragments the clients keep must not point at this manager any more.
     [self _invalidateFragmentsFromOffset: 0];
-    [_laidOutFragments release];
-    [_extraLineFragment release];
-    [_renderingAttributes release];
-    [_renderingAttributesValidator release];
-    [_viewportLayoutController release];
+    [TLM_LAYOUT(self)->_laidOutFragments release];
+    [TLM_LAYOUT(self)->_extraLineFragment release];
+    [TLM_LAYOUT(self)->_renderingAttributes release];
+    [TLM_LAYOUT(self)->_renderingAttributesValidator release];
+    [TLM_LAYOUT(self)->_viewportLayoutController release];
     [_textContentManager removeTextLayoutManager: self];
-    if (!_adoptedLayoutManager)
+    if (!TLM_LAYOUT(self)->_adoptedLayoutManager)
         [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
     [_textContainer release];
     [_templateTextContainer release];
@@ -482,18 +498,18 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 
     // The fragments laid out so far belong to the old content, and so do the rendering attributes.
     [self _invalidateFragmentsFromOffset: 0];
-    [_renderingAttributes release];
-    _renderingAttributes = nil;
+    [TLM_LAYOUT(self)->_renderingAttributes release];
+    TLM_LAYOUT(self)->_renderingAttributes = nil;
     [[NSNotificationCenter defaultCenter] removeObserver: self];
-    _observedStorage = nil;
+    TLM_LAYOUT(self)->_observedStorage = nil;
     if (newStorage != nil) {
-        _observedStorage = newStorage;
+        TLM_LAYOUT(self)->_observedStorage = newStorage;
         [[NSNotificationCenter defaultCenter] addObserver: self
                                                  selector: @selector(_textStorageDidProcessEditing:)
                                                      name: NSTextStorageDidProcessEditingNotification
                                                    object: newStorage];
     }
-    if (oldStorage != newStorage && !_adoptedLayoutManager) {
+    if (oldStorage != newStorage && !TLM_LAYOUT(self)->_adoptedLayoutManager) {
         [_layoutManager retain];
         [oldStorage removeLayoutManager: _layoutManager];
         // Removal from a text storage leaves the layout manager's unretained
@@ -509,11 +525,11 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 // An edit of the characters or of their attributes (fonts) leaves the fragments before the edited paragraph as they were.
 - (void) _textStorageDidProcessEditing: (NSNotification *) notification {
     NSTextStorage *storage = [notification object];
-    if (_renderingAdjustedForEdit)
-        _renderingAdjustedForEdit = NO;
+    if (TLM_LAYOUT(self)->_renderingAdjustedForEdit)
+        TLM_LAYOUT(self)->_renderingAdjustedForEdit = NO;
     // A store made by an observer that ran before this one is already as long as the edited text: it has the edit.
     else if (([storage editedMask] & NSTextStorageEditedCharacters) &&
-             !([storage changeInLength] != 0 && [_renderingAttributes length] == [storage length]))
+             !([storage changeInLength] != 0 && [TLM_LAYOUT(self)->_renderingAttributes length] == [storage length]))
         [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
     [self _shiftWalksForEditAt: [storage editedRange].location editedLength: [storage editedRange].length changeInLength: [storage changeInLength]];
     [self _invalidateFragmentsFromOffset: [storage editedRange].location];
@@ -539,7 +555,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
     [layoutManager retain];
     [_layoutManager release];
     _layoutManager = layoutManager;
-    _adoptedLayoutManager = YES;
+    TLM_LAYOUT(self)->_adoptedLayoutManager = YES;
     [self setTextContainer: container];
 }
 
@@ -555,7 +571,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location) {
 
     [container retain];
     // An adopted layout manager is the text view's own; its containers are not ours to move.
-    if (_adoptedLayoutManager) {
+    if (TLM_LAYOUT(self)->_adoptedLayoutManager) {
         [_textContainer release];
         _textContainer = container;
         return;

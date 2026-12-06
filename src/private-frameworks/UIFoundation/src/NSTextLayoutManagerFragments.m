@@ -43,8 +43,8 @@
 // With 0 all of them.
 - (void) _invalidateFragmentsFromOffset: (NSUInteger) offset {
     NSUInteger keep = 0;
-    while (keep < [_laidOutFragments count]) {
-        NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: keep];
+    while (keep < [TLM_LAYOUT(self)->_laidOutFragments count]) {
+        NSTextLayoutFragment *fragment = [TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: keep];
         NSUInteger end = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
         // A fragment that ends at the offset is kept when a separator ends it, unless that separator is a lone CR, which a
         // new LF at the offset would turn into a CRLF.
@@ -53,17 +53,17 @@
             break;
         keep++;
     }
-    for (NSUInteger index = keep; index < [_laidOutFragments count]; index++)
-        [[_laidOutFragments objectAtIndex: index] _setTextLayoutManager: nil];
-    if (keep < [_laidOutFragments count])
-        [_laidOutFragments removeObjectsInRange: NSMakeRange(keep, [_laidOutFragments count] - keep)];
-    NSTextLayoutFragment *last = [_laidOutFragments lastObject];
-    _laidOutLength = last ? _NSTextOffsetOfLocation([[last rangeInElement] endLocation]) : 0;
-    _laidOutBottom = last ? CGRectGetMaxY([last layoutFragmentFrame]) : 0;
-    _laidOutBottomMargin = last ? [last bottomMargin] : 0;
-    [_extraLineFragment _setTextLayoutManager: nil];
-    [_extraLineFragment release];
-    _extraLineFragment = nil;
+    for (NSUInteger index = keep; index < [TLM_LAYOUT(self)->_laidOutFragments count]; index++)
+        [[TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: index] _setTextLayoutManager: nil];
+    if (keep < [TLM_LAYOUT(self)->_laidOutFragments count])
+        [TLM_LAYOUT(self)->_laidOutFragments removeObjectsInRange: NSMakeRange(keep, [TLM_LAYOUT(self)->_laidOutFragments count] - keep)];
+    NSTextLayoutFragment *last = [TLM_LAYOUT(self)->_laidOutFragments lastObject];
+    TLM_LAYOUT(self)->_laidOutLength = last ? _NSTextOffsetOfLocation([[last rangeInElement] endLocation]) : 0;
+    TLM_LAYOUT(self)->_laidOutBottom = last ? CGRectGetMaxY([last layoutFragmentFrame]) : 0;
+    TLM_LAYOUT(self)->_laidOutBottomMargin = last ? [last bottomMargin] : 0;
+    [TLM_LAYOUT(self)->_extraLineFragment _setTextLayoutManager: nil];
+    [TLM_LAYOUT(self)->_extraLineFragment release];
+    TLM_LAYOUT(self)->_extraLineFragment = nil;
 }
 
 // YES when the layout can run: there is a content storage and a container. A change of the container's width or padding since
@@ -73,35 +73,35 @@
         return NO;
     CGFloat width = [[self textContainer] containerSize].width;
     CGFloat padding = [[self textContainer] lineFragmentPadding];
-    if (width != _layoutWidth || padding != _layoutPadding || _laidOutFragments == nil) {
+    if (width != TLM_LAYOUT(self)->_layoutWidth || padding != TLM_LAYOUT(self)->_layoutPadding || TLM_LAYOUT(self)->_laidOutFragments == nil) {
         [self _invalidateFragmentsFromOffset: 0];
-        _layoutWidth = width;
-        _layoutPadding = padding;
-        if (_laidOutFragments == nil)
-            _laidOutFragments = [[NSMutableArray alloc] init];
+        TLM_LAYOUT(self)->_layoutWidth = width;
+        TLM_LAYOUT(self)->_layoutPadding = padding;
+        if (TLM_LAYOUT(self)->_laidOutFragments == nil)
+            TLM_LAYOUT(self)->_laidOutFragments = [[NSMutableArray alloc] init];
     }
     return YES;
 }
 
 - (BOOL) _layOutNextFragment {
-    NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: _laidOutLength];
+    NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: TLM_LAYOUT(self)->_laidOutLength];
     if (paragraph == nil)
         return NO;
     NSTextLayoutFragment *fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: paragraph range: nil] autorelease];
     [fragment _setTextLayoutManager: self];
-    [fragment _layoutForContainerWidth: _layoutWidth padding: _layoutPadding originY: 0];
-    [fragment _setOriginY: ([_laidOutFragments count] > 0 ? _laidOutBottom + _laidOutBottomMargin : 0) + [fragment topMargin]];
-    [_laidOutFragments addObject: fragment];
-    _laidOutLength = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
-    _laidOutBottom = CGRectGetMaxY([fragment layoutFragmentFrame]);
-    _laidOutBottomMargin = [fragment bottomMargin];
+    [fragment _layoutForContainerWidth: TLM_LAYOUT(self)->_layoutWidth padding: TLM_LAYOUT(self)->_layoutPadding originY: 0];
+    [fragment _setOriginY: ([TLM_LAYOUT(self)->_laidOutFragments count] > 0 ? TLM_LAYOUT(self)->_laidOutBottom + TLM_LAYOUT(self)->_laidOutBottomMargin : 0) + [fragment topMargin]];
+    [TLM_LAYOUT(self)->_laidOutFragments addObject: fragment];
+    TLM_LAYOUT(self)->_laidOutLength = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+    TLM_LAYOUT(self)->_laidOutBottom = CGRectGetMaxY([fragment layoutFragmentFrame]);
+    TLM_LAYOUT(self)->_laidOutBottomMargin = [fragment bottomMargin];
     [self _validateRenderingAttributesForFragment: fragment];
     return YES;
 }
 
 // Lays out until the character at `offset` is in a fragment; NO when the text ends before it.
 - (BOOL) _ensureFragmentsThroughOffset: (NSUInteger) offset {
-    while (_laidOutLength <= offset) {
+    while (TLM_LAYOUT(self)->_laidOutLength <= offset) {
         if (![self _layOutNextFragment])
             return NO;
     }
@@ -123,7 +123,7 @@
         if (end == contentsEnd)
             return nil;
     }
-    if (_extraLineFragment == nil) {
+    if (TLM_LAYOUT(self)->_extraLineFragment == nil) {
         [self _ensureAllFragments];
         NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: length > 0 ? length - 1 : 0];
         if (paragraph == nil) {
@@ -132,23 +132,23 @@
             [paragraph setElementRange: _NSTextRangeForCharacterRange(NSMakeRange(0, 0))];
         }
         // An empty line at the end of the last paragraph takes the height of that paragraph's last font.
-        _extraLineFragment = [[NSTextLayoutFragment alloc] initWithTextElement: paragraph
+        TLM_LAYOUT(self)->_extraLineFragment = [[NSTextLayoutFragment alloc] initWithTextElement: paragraph
                                                                          range: _NSTextRangeForCharacterRange(NSMakeRange(length, 0))];
-        [_extraLineFragment _setTextLayoutManager: self];
-        [_extraLineFragment _layoutForContainerWidth: _layoutWidth padding: _layoutPadding originY: 0];
-        [_extraLineFragment _setOriginY: [_laidOutFragments count] > 0 ? _laidOutBottom + _laidOutBottomMargin : 0];
+        [TLM_LAYOUT(self)->_extraLineFragment _setTextLayoutManager: self];
+        [TLM_LAYOUT(self)->_extraLineFragment _layoutForContainerWidth: TLM_LAYOUT(self)->_layoutWidth padding: TLM_LAYOUT(self)->_layoutPadding originY: 0];
+        [TLM_LAYOUT(self)->_extraLineFragment _setOriginY: [TLM_LAYOUT(self)->_laidOutFragments count] > 0 ? TLM_LAYOUT(self)->_laidOutBottom + TLM_LAYOUT(self)->_laidOutBottomMargin : 0];
     }
-    return _extraLineFragment;
+    return TLM_LAYOUT(self)->_extraLineFragment;
 }
 
 // The index of the laid out fragment that contains the offset, or of the last one for the end of the text.
 - (NSUInteger) _fragmentIndexForOffset: (NSUInteger) offset {
     if (![self _ensureFragmentsThroughOffset: offset])
-        return [_laidOutFragments count] > 0 ? [_laidOutFragments count] - 1 : NSNotFound;
-    NSUInteger low = 0, high = [_laidOutFragments count];
+        return [TLM_LAYOUT(self)->_laidOutFragments count] > 0 ? [TLM_LAYOUT(self)->_laidOutFragments count] - 1 : NSNotFound;
+    NSUInteger low = 0, high = [TLM_LAYOUT(self)->_laidOutFragments count];
     while (low + 1 < high) {
         NSUInteger middle = (low + high) / 2;
-        if (_NSTextOffsetOfLocation([[[_laidOutFragments objectAtIndex: middle] rangeInElement] location]) <= offset)
+        if (_NSTextOffsetOfLocation([[[TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: middle] rangeInElement] location]) <= offset)
             low = middle;
         else
             high = middle;
@@ -173,9 +173,9 @@
 - (NSRect) _usageBoundsOfLaidOutFragments {
     if (![self _prepareLayout])
         return NSZeroRect;
-    NSMutableArray *fragments = [NSMutableArray arrayWithArray: _laidOutFragments];
-    if (_extraLineFragment != nil)
-        [fragments addObject: _extraLineFragment];
+    NSMutableArray *fragments = [NSMutableArray arrayWithArray: TLM_LAYOUT(self)->_laidOutFragments];
+    if (TLM_LAYOUT(self)->_extraLineFragment != nil)
+        [fragments addObject: TLM_LAYOUT(self)->_extraLineFragment];
     CGRect used = CGRectNull;
     for (NSTextLayoutFragment *fragment in fragments) {
         CGRect frame = [fragment layoutFragmentFrame];
@@ -200,15 +200,15 @@
     // The next fragment is looked up by offset after every block call, since the block may edit the text, which drops
     // fragments; an edit before the walk's position moves the position with the text (see _shiftWalksForEditAt:).
     id<NSTextLocation> stopped = location;
-    TextLayoutFragmentWalk walk = { offset, (TextLayoutFragmentWalk *) _activeWalks };
-    _activeWalks = &walk;
+    TextLayoutFragmentWalk walk = { offset, (TextLayoutFragmentWalk *) TLM_LAYOUT(self)->_activeWalks };
+    TLM_LAYOUT(self)->_activeWalks = &walk;
     @try {
         if (!reverse) {
             while (walk.position < [self _textLength]) {
                 NSUInteger index = [self _prepareLayout] ? [self _fragmentIndexForOffset: walk.position] : NSNotFound;
                 if (index == NSNotFound)
                     return stopped;
-                NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: index];
+                NSTextLayoutFragment *fragment = [TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: index];
                 stopped = [[[[fragment rangeInElement] endLocation] retain] autorelease];
                 walk.position = _NSTextOffsetOfLocation(stopped);
                 if (!block(fragment))
@@ -233,7 +233,7 @@
             NSUInteger index = [self _prepareLayout] ? [self _fragmentIndexForOffset: walk.position - 1] : NSNotFound;
             if (index == NSNotFound)
                 return stopped;
-            NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: index];
+            NSTextLayoutFragment *fragment = [TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: index];
             stopped = [[[[fragment rangeInElement] location] retain] autorelease];
             walk.position = _NSTextOffsetOfLocation(stopped);
             if (!block(fragment))
@@ -241,7 +241,7 @@
         }
         return stopped;
     } @finally {
-        _activeWalks = walk.outer;
+        TLM_LAYOUT(self)->_activeWalks = walk.outer;
     }
 }
 
@@ -250,7 +250,7 @@
 // characters goes back to the edit, to visit what is there now.
 - (void) _shiftWalksForEditAt: (NSUInteger) location editedLength: (NSUInteger) editedLength changeInLength: (NSInteger) delta {
     NSInteger replacedEnd = (NSInteger) (location + editedLength) - delta;
-    for (TextLayoutFragmentWalk *walk = _activeWalks; walk != NULL; walk = walk->outer) {
+    for (TextLayoutFragmentWalk *walk = TLM_LAYOUT(self)->_activeWalks; walk != NULL; walk = walk->outer) {
         if (walk->position <= location)
             continue;
         walk->position = (NSInteger) walk->position < replacedEnd ? location : (NSUInteger) ((NSInteger) walk->position + delta);
@@ -270,28 +270,28 @@
             return extra;
     }
     NSUInteger index = [self _fragmentIndexForOffset: offset];
-    return index == NSNotFound ? nil : [_laidOutFragments objectAtIndex: index];
+    return index == NSNotFound ? nil : [TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: index];
 }
 
 - (NSTextLayoutFragment *) textLayoutFragmentForPosition: (CGPoint) position {
     if (![self _prepareLayout] || position.y < 0)
         return nil;
-    while ([_laidOutFragments count] == 0 || _laidOutBottom + _laidOutBottomMargin <= position.y) {
+    while ([TLM_LAYOUT(self)->_laidOutFragments count] == 0 || TLM_LAYOUT(self)->_laidOutBottom + TLM_LAYOUT(self)->_laidOutBottomMargin <= position.y) {
         if (![self _layOutNextFragment])
             break;
     }
     // The frames stack downwards, so the first fragment whose bottom (with its margin) is below the point is found by bisection.
-    NSUInteger low = 0, high = [_laidOutFragments count];
+    NSUInteger low = 0, high = [TLM_LAYOUT(self)->_laidOutFragments count];
     while (low < high) {
         NSUInteger middle = (low + high) / 2;
-        NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: middle];
+        NSTextLayoutFragment *fragment = [TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: middle];
         if (position.y < CGRectGetMaxY([fragment layoutFragmentFrame]) + [fragment bottomMargin])
             high = middle;
         else
             low = middle + 1;
     }
-    if (low < [_laidOutFragments count])
-        return [_laidOutFragments objectAtIndex: low];
+    if (low < [TLM_LAYOUT(self)->_laidOutFragments count])
+        return [TLM_LAYOUT(self)->_laidOutFragments objectAtIndex: low];
     NSTextLayoutFragment *extra = [self _extraLineFragmentCreating];
     if (extra != nil && position.y < CGRectGetMaxY([extra layoutFragmentFrame]))
         return extra;

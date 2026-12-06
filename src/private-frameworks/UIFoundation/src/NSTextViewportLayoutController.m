@@ -117,9 +117,9 @@
 @implementation NSTextLayoutManager (UIFoundationViewport)
 
 - (NSTextViewportLayoutController *) textViewportLayoutController {
-    if (_viewportLayoutController == nil)
-        _viewportLayoutController = [[NSTextViewportLayoutController alloc] initWithTextLayoutManager: self];
-    return _viewportLayoutController;
+    if (TLM_LAYOUT(self)->_viewportLayoutController == nil)
+        TLM_LAYOUT(self)->_viewportLayoutController = [[NSTextViewportLayoutController alloc] initWithTextLayoutManager: self];
+    return TLM_LAYOUT(self)->_viewportLayoutController;
 }
 
 @end

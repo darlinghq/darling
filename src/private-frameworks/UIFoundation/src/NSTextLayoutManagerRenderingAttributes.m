@@ -36,35 +36,35 @@ static NSAttributedString *placeholder(NSUInteger length) {
 @implementation NSTextLayoutManager (UIFoundationRenderingAttributes)
 
 - (void (^)(NSTextLayoutManager *, NSTextLayoutFragment *)) renderingAttributesValidator {
-    return _renderingAttributesValidator;
+    return TLM_LAYOUT(self)->_renderingAttributesValidator;
 }
 
 - (void) setRenderingAttributesValidator: (void (^)(NSTextLayoutManager *, NSTextLayoutFragment *)) validator {
     id copy = [validator copy];
-    [_renderingAttributesValidator release];
-    _renderingAttributesValidator = copy;
+    [TLM_LAYOUT(self)->_renderingAttributesValidator release];
+    TLM_LAYOUT(self)->_renderingAttributesValidator = copy;
 }
 
 - (NSMutableAttributedString *) _renderingStore {
     NSUInteger length = [self _textLength];
-    if (_renderingAttributes != nil && [_renderingAttributes length] != length) {
+    if (TLM_LAYOUT(self)->_renderingAttributes != nil && [TLM_LAYOUT(self)->_renderingAttributes length] != length) {
         // A text storage delegate or an earlier observer runs before our notification: if the store is exactly one edit
         // behind, the edit being processed is applied now and the notification skips it. Anything else cannot be followed
         // and starts over.
-        NSInteger change = [_observedStorage changeInLength];
-        if (!_renderingAdjustedForEdit && (NSInteger) [_renderingAttributes length] == (NSInteger) length - change) {
-            [self _adjustRenderingAttributesForEditedRange: [_observedStorage editedRange] changeInLength: change];
-            _renderingAdjustedForEdit = YES;
+        NSInteger change = [TLM_LAYOUT(self)->_observedStorage changeInLength];
+        if (!TLM_LAYOUT(self)->_renderingAdjustedForEdit && (NSInteger) [TLM_LAYOUT(self)->_renderingAttributes length] == (NSInteger) length - change) {
+            [self _adjustRenderingAttributesForEditedRange: [TLM_LAYOUT(self)->_observedStorage editedRange] changeInLength: change];
+            TLM_LAYOUT(self)->_renderingAdjustedForEdit = YES;
         }
-        if ([_renderingAttributes length] != length) {
-            [_renderingAttributes release];
-            _renderingAttributes = nil;
+        if ([TLM_LAYOUT(self)->_renderingAttributes length] != length) {
+            [TLM_LAYOUT(self)->_renderingAttributes release];
+            TLM_LAYOUT(self)->_renderingAttributes = nil;
         }
     }
-    if (_renderingAttributes == nil) {
-        _renderingAttributes = [[NSMutableAttributedString alloc] initWithAttributedString: placeholder(length)];
+    if (TLM_LAYOUT(self)->_renderingAttributes == nil) {
+        TLM_LAYOUT(self)->_renderingAttributes = [[NSMutableAttributedString alloc] initWithAttributedString: placeholder(length)];
     }
-    return _renderingAttributes;
+    return TLM_LAYOUT(self)->_renderingAttributes;
 }
 
 // The range clipped to the document, or a length-0 range when it is not one of ours.
@@ -127,25 +127,25 @@ static NSAttributedString *placeholder(NSUInteger length) {
 }
 
 - (void) invalidateRenderingAttributesForTextRange: (NSTextRange *) textRange {
-    for (NSTextLayoutFragment *fragment in [[_laidOutFragments copy] autorelease]) {
+    for (NSTextLayoutFragment *fragment in [[TLM_LAYOUT(self)->_laidOutFragments copy] autorelease]) {
         if ([[fragment rangeInElement] intersectsWithTextRange: textRange])
             [self _validateRenderingAttributesForFragment: fragment];
     }
 }
 
 - (void) _validateRenderingAttributesForFragment: (NSTextLayoutFragment *) fragment {
-    void (^validator)(NSTextLayoutManager *, NSTextLayoutFragment *) = _renderingAttributesValidator;
+    void (^validator)(NSTextLayoutManager *, NSTextLayoutFragment *) = TLM_LAYOUT(self)->_renderingAttributesValidator;
     if (validator != nil)
         validator(self, fragment);
 }
 
 - (void) _enumerateRenderingRunsInRange: (NSRange) range usingBlock: (void (^)(NSRange runRange, NSDictionary *attributes)) block {
-    if (_renderingAttributes == nil || NSMaxRange(range) > [_renderingAttributes length])
+    if (TLM_LAYOUT(self)->_renderingAttributes == nil || NSMaxRange(range) > [TLM_LAYOUT(self)->_renderingAttributes length])
         return;
     NSUInteger index = range.location;
     while (index < NSMaxRange(range)) {
         NSRange run;
-        NSDictionary *attributes = [_renderingAttributes attributesAtIndex: index longestEffectiveRange: &run inRange: range];
+        NSDictionary *attributes = [TLM_LAYOUT(self)->_renderingAttributes attributesAtIndex: index longestEffectiveRange: &run inRange: range];
         if ([attributes count] > 0)
             block(run, attributes);
         index = NSMaxRange(run);
@@ -155,15 +155,15 @@ static NSAttributedString *placeholder(NSUInteger length) {
 // A replacement of characters replaces the same characters here, without attributes; an edit of attributes only changes
 // nothing.
 - (void) _adjustRenderingAttributesForEditedRange: (NSRange) editedRange changeInLength: (NSInteger) delta {
-    if (_renderingAttributes == nil)
+    if (TLM_LAYOUT(self)->_renderingAttributes == nil)
         return;
     NSInteger oldLength = (NSInteger) editedRange.length - delta;
-    if (oldLength < 0 || NSMaxRange(NSMakeRange(editedRange.location, (NSUInteger) oldLength)) > [_renderingAttributes length]) {
-        [_renderingAttributes release];
-        _renderingAttributes = nil;
+    if (oldLength < 0 || NSMaxRange(NSMakeRange(editedRange.location, (NSUInteger) oldLength)) > [TLM_LAYOUT(self)->_renderingAttributes length]) {
+        [TLM_LAYOUT(self)->_renderingAttributes release];
+        TLM_LAYOUT(self)->_renderingAttributes = nil;
         return;
     }
-    [_renderingAttributes replaceCharactersInRange: NSMakeRange(editedRange.location, (NSUInteger) oldLength)
+    [TLM_LAYOUT(self)->_renderingAttributes replaceCharactersInRange: NSMakeRange(editedRange.location, (NSUInteger) oldLength)
                               withAttributedString: placeholder(editedRange.length)];
 }
 

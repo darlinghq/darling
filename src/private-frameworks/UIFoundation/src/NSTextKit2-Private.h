@@ -42,8 +42,11 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
 @end
 
 // The layout of the layout manager's content: one fragment per paragraph element, made in order and kept until an edit or a
-// change of the container invalidates them.
-@interface NSTextLayoutManager () {
+// change of the container invalidates them. It is an object of its own, reached with TLM_LAYOUT(manager), rather than
+// instance variables in a class extension: UIFoundation is built for i386 too, whose Objective-C ABI does not allow those,
+// and the class's own variables are declared in AppKit's header. The layout manager's -dealloc releases the objects.
+@interface _NSTextLayoutManagerLayout : NSObject {
+@public
     NSMutableArray *_laidOutFragments;
     NSUInteger _laidOutLength;       // characters covered by _laidOutFragments
     CGFloat _laidOutBottom;          // bottom of the last fragment's frame
@@ -60,6 +63,10 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
 }
 @end
+
+// The layout state of a layout manager, made on first use.
+_NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *manager);
+#define TLM_LAYOUT(manager) (_NSTextLayoutManagerLayoutOf(manager))
 
 // A running fragment enumeration's position in the text, kept in step with edits its block makes.
 typedef struct TextLayoutFragmentWalk {
