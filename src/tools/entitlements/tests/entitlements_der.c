@@ -3,8 +3,9 @@
 /*
  * Host test of the entitlements DER encoder. The expected bytes were put together by hand from the
  * ASN.1 DER rules (X.690): APPLICATION 16 { INTEGER 1, CONTEXT 16 { SEQUENCE { UTF8String key, value } ... } }.
- * The single-key vectors agree with the vectors published in the apple-codesign test suite, which
- * were captured from Apple's own tool.
+ * The single-key vectors also agree with those in the test suite of the open-source apple-codesign tool
+ * (https://github.com/indygreg/apple-platform-rs, apple-codesign/src/plist_der.rs, MPL-2.0), whose
+ * authors captured them from Apple's own tool; they were not copied from it.
  */
 
 #include "../entitlements-der.h"
@@ -100,6 +101,11 @@ static const uint8_t want_apple_fixture[] = {
 	0x71, 0x2e, 0x74, 0x65, 0x73, 0x74, 0x2e, 0x73, 0x74, 0x72, 0x69, 0x6e,
 	0x67, 0x0c, 0x05, 0x76, 0x61, 0x6c, 0x75, 0x65,
 };
+
+static const uint8_t want_long_prefix_127[] = { 0x70, 0x81, 0x8f, 0x02, 0x01, 0x01, 0xb0, 0x81, 0x89, 0x30, 0x81, 0x86, 0x0c, 0x03, 0x6b, 0x65, 0x79, 0x0c, 0x7f };
+static const uint8_t want_long_prefix_128[] = { 0x70, 0x81, 0x91, 0x02, 0x01, 0x01, 0xb0, 0x81, 0x8b, 0x30, 0x81, 0x88, 0x0c, 0x03, 0x6b, 0x65, 0x79, 0x0c, 0x81, 0x80 };
+static const uint8_t want_long_prefix_65535[] = { 0x70, 0x83, 0x01, 0x00, 0x15, 0x02, 0x01, 0x01, 0xb0, 0x83, 0x01, 0x00, 0x0d, 0x30, 0x83, 0x01, 0x00, 0x08, 0x0c, 0x03, 0x6b, 0x65, 0x79, 0x0c, 0x82, 0xff, 0xff };
+static const uint8_t want_long_prefix_65536[] = { 0x70, 0x83, 0x01, 0x00, 0x17, 0x02, 0x01, 0x01, 0xb0, 0x83, 0x01, 0x00, 0x0f, 0x30, 0x83, 0x01, 0x00, 0x0a, 0x0c, 0x03, 0x6b, 0x65, 0x79, 0x0c, 0x83, 0x01, 0x00, 0x00 };
 
 static const uint8_t want_long_prefix_200[] = {
 	0x70, 0x81, 0xd9, 0x02, 0x01, 0x01, 0xb0, 0x81, 0xd3, 0x30, 0x81, 0xd0,
@@ -250,27 +256,31 @@ static void test_apple_fixture(void) {
 	EXPECT("entitlements as Apple's codesign encoded them", &root, want_apple_fixture);
 }
 
-/* lengths of 128 bytes and more use the long form */
+/* lengths of 128 bytes and more use the long form: 127 is the last short one, and 65536 needs three length bytes */
 static void test_long_lengths(void) {
-	static const uint8_t* const prefixes[2] = { want_long_prefix_200, want_long_prefix_300 };
-	static const size_t prefix_lengths[2] = { sizeof(want_long_prefix_200), sizeof(want_long_prefix_300) };
-	static const size_t sizes[2] = { 200, 300 };
-	static const char fill[2] = { 'x', 'y' };
+	static const struct { const uint8_t* prefix; size_t prefix_length; size_t size; char fill; } cases[] = {
+		{ want_long_prefix_127, sizeof(want_long_prefix_127), 127, 'a' },
+		{ want_long_prefix_128, sizeof(want_long_prefix_128), 128, 'b' },
+		{ want_long_prefix_200, sizeof(want_long_prefix_200), 200, 'x' },
+		{ want_long_prefix_300, sizeof(want_long_prefix_300), 300, 'y' },
+		{ want_long_prefix_65535, sizeof(want_long_prefix_65535), 65535, 'c' },
+		{ want_long_prefix_65536, sizeof(want_long_prefix_65536), 65536, 'd' },
+	};
 
-	for (int i = 0; i < 2; ++i) {
+	for (size_t i = 0; i < COUNT(cases); ++i) {
 		struct ent_member m[1];
 		struct ent_value root = dict(m, 1);
-		char* text = malloc(sizes[i] + 1);
+		char* text = malloc(cases[i].size + 1);
 		uint8_t* der = NULL;
 		size_t length = 0;
 		const char* error = NULL;
 
-		memset(text, fill[i], sizes[i]);
-		text[sizes[i]] = 0;
+		memset(text, cases[i].fill, cases[i].size);
+		text[cases[i].size] = 0;
 		m[0] = (struct ent_member){ "key", string(text) };
 		CHECK("long string encodes", ent_der_encode(&root, &der, &length, &error) == 0);
-		CHECK("long string header", length == prefix_lengths[i] + sizes[i] && memcmp(der, prefixes[i], prefix_lengths[i]) == 0);
-		CHECK("long string content", length == prefix_lengths[i] + sizes[i] && memcmp(der + prefix_lengths[i], text, sizes[i]) == 0);
+		CHECK("long string header", length == cases[i].prefix_length + cases[i].size && memcmp(der, cases[i].prefix, cases[i].prefix_length) == 0);
+		CHECK("long string content", length == cases[i].prefix_length + cases[i].size && memcmp(der + cases[i].prefix_length, text, cases[i].size) == 0);
 		free(der);
 		free(text);
 	}
@@ -286,8 +296,8 @@ static void test_errors(void) {
 	root = array(NULL, 0);
 	expect_failure("top level is an array", &root, "dictionary");
 
-	/* chain[k] is an array holding chain[k + 1]; chain[ENT_MAX_DEPTH + 1] is a scalar. Inside the top-level
-	 * dictionary, chain[1] puts ENT_MAX_DEPTH + 1 arrays on top of one another (too many), chain[2] puts ENT_MAX_DEPTH. */
+	/* chain[k] is an array holding chain[k + 1]; chain[ENT_MAX_DEPTH + 1] is a scalar. Counting the top-level
+	 * dictionary, chain[1] makes ENT_MAX_DEPTH + 1 containers nested (too many); chain[2] makes ENT_MAX_DEPTH. */
 	struct ent_value chain[ENT_MAX_DEPTH + 2];
 	struct ent_member m[1] = { { "key", { 0 } } };
 	chain[ENT_MAX_DEPTH + 1] = boolean(true);
