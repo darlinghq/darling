@@ -12,6 +12,8 @@
 enum cfm_status {
 	CFM_OK = 0,
 	CFM_ERR_PEF,        /* libpef refused the container or a step of preparing it; cfm_error.pef says why */
+	CFM_ERR_ARCH,       /* a CFM-68K container: there is no 68K emulator */
+	CFM_ERR_NO_MAIN,    /* an application must define a main symbol (Mac OS Runtime Architectures, p. 1-34) */
 	CFM_ERR_MEMORY,     /* no memory for the working arrays or for a transition vector */
 	CFM_ERR_ALIGNMENT,  /* a section asks for more alignment than a page (GUESS L7) */
 	CFM_ERR_TOO_BIG,    /* a section's pages cannot fit the 32-bit guest */

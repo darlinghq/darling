@@ -8,6 +8,8 @@ const char *cfm_status_string(enum cfm_status status)
 	switch (status) {
 	case CFM_OK: return "ok";
 	case CFM_ERR_PEF: return "pef";
+	case CFM_ERR_ARCH: return "arch";
+	case CFM_ERR_NO_MAIN: return "no-main";
 	case CFM_ERR_MEMORY: return "memory";
 	case CFM_ERR_ALIGNMENT: return "alignment";
 	case CFM_ERR_TOO_BIG: return "too-big";
@@ -56,8 +58,12 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 	switch (e->status) {
 	case CFM_ERR_PEF:
 		return with_miss(e, pef_status_string(e->pef), buf, cap);
+	case CFM_ERR_ARCH:
+		return snprintf(buf, cap, "CFM-68K fragments are not supported (no 68K emulator)");
+	case CFM_ERR_NO_MAIN:
+		return snprintf(buf, cap, "the fragment has no main symbol");
 	case CFM_ERR_MEMORY:
-		return snprintf(buf, cap, "out of memory");
+		return with_miss(e, "out of memory", buf, cap);
 	case CFM_ERR_ALIGNMENT:
 		return snprintf(buf, cap, "section %u asks for 2^%llu alignment, more than a page",
 			(unsigned)e->section, (unsigned long long)e->value);

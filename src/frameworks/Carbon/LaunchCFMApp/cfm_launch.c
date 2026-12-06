@@ -63,9 +63,13 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	pst = pef_open(file, len, &c);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
+	if (c.arch == PEF_ARCH_M68K)
+		return fail(err, CFM_ERR_ARCH);
 	pst = pef_loader_open(&c, &l);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
+	if (l.main_section == PEF_NO_SECTION)
+		return fail(err, CFM_ERR_NO_MAIN);
 	if (!scratch_alloc(&s, c.section_count, l.symbol_count)) {
 		scratch_free(&s);
 		return fail(err, CFM_ERR_MEMORY);
@@ -79,7 +83,9 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 		io.imports = s.imports; io.import_capacity = l.symbol_count;
 		cfm_resolver(&r, &io.resolver);
 		pst = pef_prepare(&c, &io);
-		if (pst != PEF_OK)
+		if (r.miss.reason == CFM_MISS_MEMORY)  /* a weak symbol would have hidden this as a 0 */
+			st = fail(err, CFM_ERR_MEMORY);
+		else if (pst != PEF_OK)
 			st = fail_pef(err, pst);
 		if (st != CFM_OK)
 			err->miss = r.miss;

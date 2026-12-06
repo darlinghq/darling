@@ -18,6 +18,7 @@
 struct fake {
 	uint32_t next;
 	unsigned map_calls, protect_calls, open_calls, lookup_calls, tvect_calls;
+	int fail_map_at, fail_protect_at, fail_tvect;  /* call index (0-based) that fails, -1 for none */
 	uint8_t *mem[8];
 	uint32_t map_len[8], map_addr[8];
 	uint8_t *prot_host[8];
@@ -35,6 +36,7 @@ static void fake_init(struct fake *f)
 
 	memset(f, 0, sizeof *f);
 	f->next = REGION_AT;
+	f->fail_map_at = f->fail_protect_at = -1;
 	for (i = 0; i < 8; i++)
 		f->mem[i] = (uint8_t *)zeros;
 }
@@ -53,7 +55,7 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	struct fake *f = ctx;
 	unsigned n = f->map_calls++;
 
-	if (n >= 8)
+	if ((int)n == f->fail_map_at || n >= 8)
 		return 0;
 	*host = f->mem[n] = calloc(length, 1);
 	*address = f->next;
@@ -67,6 +69,8 @@ static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 	struct fake *f = ctx;
 	unsigned n = f->protect_calls++;
 
+	if ((int)n == f->fail_protect_at)
+		return 0;
 	if (n < 8) {
 		f->prot_host[n] = host; f->prot_len[n] = length; f->prot_val[n] = prot;
 	}
@@ -98,7 +102,7 @@ static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	struct fake *f = ctx;
 	unsigned n = f->tvect_calls++;
 
-	if (n >= 4)
+	if (f->fail_tvect || n >= 4)
 		return 0;
 	*host = f->tvect[n];
 	*address = TVECT_AT + 8 * n;
@@ -174,6 +178,23 @@ static void test_hello(void)
 	fake_release(&r.f);
 }
 
+static void test_lifecycle(const char *name)
+{
+	struct run r;
+
+	go(&r, name);
+	CHECK("prepares", r.st == CFM_OK);
+	CHECK("code 288 and data 48 bytes are a page each", r.f.map_calls == 2 && r.f.map_len[0] == 4096
+		&& r.f.map_len[1] == 4096);
+	CHECK("main, init and term are the vectors at +0, +8 and +16 of the data region", r.fr.entries.main.present
+		&& r.fr.entries.main.address == REGION_AT + 0x2000 && r.fr.entries.init.present
+		&& r.fr.entries.init.address == REGION_AT + 0x2008 && r.fr.entries.term.present
+		&& r.fr.entries.term.address == REGION_AT + 0x2010);
+	CHECK("their vectors point into the code region", be32(r.f.mem[1] + 8) == REGION_AT + 96
+		&& be32(r.f.mem[1] + 16) == REGION_AT + 192);
+	fake_release(&r.f);
+}
+
 static void test_import_failures(void)
 {
 	struct run r;
@@ -207,6 +228,39 @@ static void test_import_failures(void)
 	CHECK("its TOC slot is 0, the other relocations applied", be32(r.f.mem[1] + 8) == 0
 		&& be32(r.f.mem[1]) == REGION_AT && be32(r.f.mem[1] + 12) == REGION_AT + 0x2000 + 16);
 	fake_release(&r.f);
+
+	go(&r, "hello");
+	fake_release(&r.f);
+	fake_init(&r.f); r.f.fail_tvect = 1; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("no memory for a vector is CFM_ERR_MEMORY, not an import error", r.st == CFM_ERR_MEMORY
+		&& r.e.miss.reason == CFM_MISS_MEMORY && r.fr.entries.main.address == 0xDEADBEEFu);
+	CHECK("the message names the symbol", (cfm_error_message(&r.e, msg, sizeof msg), strcmp(msg,
+		"out of memory: no memory for the transition vector of symbol \"write\" in \"StdCLib\"") == 0));
+	fake_release(&r.f);
+
+	/* the same, with the symbol weak (its flag byte is the top byte of the symbol word at 256 + 80): pef_prepare
+	   alone would take the 0 for an unresolved weak import and succeed */
+	r.file[256 + 80] |= 0x80;
+	{
+		struct pef_container c;
+		struct pef_loader l;
+		struct pef_import_symbol sym;
+
+		CHECK("the patched symbol is weak", pef_open(r.file, r.len, &c) == PEF_OK && pef_loader_open(&c, &l) == PEF_OK
+			&& pef_loader_symbol(&l, 0, &sym) == PEF_OK && sym.weak);
+	}
+	fake_init(&r.f); r.f.fail_tvect = 1; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a weak symbol whose vector cannot be allocated still fails", r.st == CFM_ERR_MEMORY
+		&& r.fr.entries.main.address == 0xDEADBEEFu && r.f.protect_calls == 0);
+	fake_release(&r.f);
+
+	fake_init(&r.f); r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("and a weak symbol that is found prepares like any other", r.st == CFM_OK
+		&& be32(r.f.mem[1] + 8) == TVECT_AT);
+	fake_release(&r.f);
 }
 
 /* hello with bytes of its container replaced, to reach the refusals that come before any region is mapped:
@@ -234,6 +288,10 @@ static void patched(const char *what, size_t at, const char *bytes, size_t n, en
 
 static void test_refusals(void)
 {
+	patched("a CFM-68K container is refused", 8, "m68k", 4, CFM_ERR_ARCH, 0,
+		"CFM-68K fragments are not supported (no 68K emulator)");
+	patched("a fragment with no main symbol is refused", 256, "\xFF\xFF\xFF\xFF", 4, CFM_ERR_NO_MAIN, 0,
+		"the fragment has no main symbol");
 	patched("a bad tag is a libpef failure", 0, "X", 1, CFM_ERR_PEF, 0, "tag1 is not 'Joy!'");
 	patched("alignment 13 is refused", 94, "\x0D", 1, CFM_ERR_ALIGNMENT, 1,
 		"section 1 asks for 2^13 alignment, more than a page");
@@ -241,10 +299,40 @@ static void test_refusals(void)
 		"section 1 needs 4294967296 bytes of pages, which cannot fit the 32-bit guest");
 }
 
+static void test_host_failures(void)
+{
+	struct run r;
+	char msg[200];
+
+	go(&r, "hello");
+	fake_release(&r.f);
+	fake_init(&r.f); r.f.fail_map_at = 1; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a failing map is CFM_ERR_MAP for section 1", r.st == CFM_ERR_MAP && r.e.section == 1);
+	CHECK("nothing was resolved or protected, the fragment is untouched", r.f.lookup_calls == 0
+		&& r.f.protect_calls == 0 && r.fr.entries.main.address == 0xDEADBEEFu);
+	fake_release(&r.f);
+
+	fake_init(&r.f); r.f.fail_protect_at = 0; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a failing protect is CFM_ERR_PROTECT for section 0", r.st == CFM_ERR_PROTECT && r.e.section == 0);
+	CHECK("and leaves the fragment untouched", r.fr.entries.main.address == 0xDEADBEEFu);
+	fake_release(&r.f);
+
+	fake_init(&r.f); r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, 10, &r.h, &r.fr, &r.e);
+	CHECK("a 10-byte file is a libpef failure with its text", r.st == CFM_ERR_PEF && r.e.pef == PEF_ERR_TOO_SHORT
+		&& (cfm_error_message(&r.e, msg, sizeof msg), strcmp(msg, pef_status_string(PEF_ERR_TOO_SHORT)) == 0));
+	CHECK("and maps nothing", r.f.map_calls == 0);
+}
+
 int main(void)
 {
 	test_hello();
+	test_lifecycle("lifecycle");
+	test_lifecycle("init-fails");
 	test_import_failures();
+	test_host_failures();
 	test_refusals();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
