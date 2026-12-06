@@ -135,26 +135,6 @@ install(PROGRAMS $<TARGET_FILE:mldr> DESTINATION libexec/darling/bin)
 configure_file(darling.conf.in darling.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/darling.conf" DESTINATION lib/binfmt.d)
 
-if (BUILD_TARGET_32BIT)
-	add_library(mldr32_dserver_rpc STATIC ${CMAKE_BINARY_DIR}/src/external/darlingserver/src/rpc.c)
-	add_dependencies(mldr32_dserver_rpc generate_dserver_rpc_wrappers)
-	target_compile_options(mldr32_dserver_rpc PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/resources/dserver-rpc-defs.h)
-	target_compile_options(mldr32_dserver_rpc PRIVATE -m32)
-	target_link_options(mldr32_dserver_rpc PRIVATE -m32)
-	add_dependencies(mldr32_dserver_rpc rtsig_h)
-	target_include_directories(mldr32_dserver_rpc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/..)
-
-	add_executable(mldr32 ${mldr_sources})
-	target_compile_options(mldr32 PRIVATE -m32)
-	target_link_options(mldr32 PRIVATE -m32)
-	target_compile_options(mldr32 PRIVATE -pthread)
-	target_link_options(mldr32 PRIVATE -pthread)
-	target_link_libraries(mldr32 PRIVATE -lrt -ldl mldr32_dserver_rpc)
-
-	install(TARGETS mldr32 DESTINATION libexec/darling/usr/libexec/darling)
-	install(PROGRAMS $<TARGET_FILE:mldr32> DESTINATION libexec/darling/bin)
-endif()
-
 add_executable(mldr_socket_bitmap_test ${CMAKE_SOURCE_DIR}/tests/mldr/socket_bitmap.c socket_bitmap.c)
 target_include_directories(mldr_socket_bitmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(mldr_socket_bitmap_test PRIVATE -pthread)
@@ -207,15 +187,6 @@ add_executable(mldr_commpage_test ${mldr_commpage_test_sources})
 target_include_directories(mldr_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_commpage COMMAND mldr_commpage_test)
 set_tests_properties(mldr_commpage PROPERTIES SKIP_RETURN_CODE 77)
-
-if (BUILD_TARGET_32BIT)
-	add_executable(mldr32_commpage_test ${mldr_commpage_test_sources})
-	target_include_directories(mldr32_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr32_commpage_test PRIVATE -m32)
-	target_link_options(mldr32_commpage_test PRIVATE -m32)
-	add_test(NAME mldr32_commpage COMMAND mldr32_commpage_test)
-	set_tests_properties(mldr32_commpage PROPERTIES SKIP_RETURN_CODE 77)
-endif()
 
 add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c)
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -617,22 +588,12 @@ target_link_options(mldr_layout_retry_test PRIVATE -Wl,--gc-sections)
 add_test(NAME mldr_layout_retry COMMAND mldr_layout_retry_test)
 set_tests_properties(mldr_layout_retry PROPERTIES TIMEOUT 15)
 
-if (BUILD_TARGET_32BIT)
-	add_executable(mldr32_layout_retry_test ${CMAKE_SOURCE_DIR}/tests/mldr/layout_retry.c)
-	add_dependencies(mldr32_layout_retry_test generate_dserver_rpc_wrappers rtsig_h)
-	target_include_directories(mldr32_layout_retry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr32_layout_retry_test PRIVATE -m32 -ffunction-sections -fdata-sections)
-	target_link_options(mldr32_layout_retry_test PRIVATE -m32 -Wl,--gc-sections)
-	add_test(NAME mldr32_layout_retry COMMAND mldr32_layout_retry_test)
-	set_tests_properties(mldr32_layout_retry PROPERTIES TIMEOUT 15)
-endif()
-
 add_executable(mldr_exec_policy_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_policy.c exec_policy.c)
 target_include_directories(mldr_exec_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_policy COMMAND mldr_exec_policy_test)
 
 # The emulation layer's definitions (src/startup/CMakeLists.txt) for mldr and the tests that compile its
-# code. mldr32 runs only the host's own 32-bit code and gets none.
+# code.
 if (DARLING_EMU_DEFINITIONS)
 	foreach (emu_target mldr mldr_thread_stack_test mldr_apple_vector_test mldr_commpage_test mldr_segment_mapping_test
 		mldr_emu_guest_alloc32_test mldr_i386_loader_test)

@@ -115,9 +115,9 @@ set_tls_entry:
 
 // uint32_t g32_tsd_call(uint32_t tsd_base, int* entry, uint32_t (*stub)(uint32_t), uint32_t magic)
 //
-// What Darling's i386 libsystem_kernel does for the Darwin TSD: set_thread_area, then %fs. Stores magic at %fs:0,
+// What Darling's i386 libsystem_kernel does for the Darwin TSD: set_thread_area, then %gs. Stores magic at %gs:0,
 // calls the stub (into 64-bit code, which needs its own FS base) with magic, and returns the stub's result plus
-// what %fs:0 holds afterwards (the stub must have left %fs to the guest); -errno if set_thread_area fails.
+// what %gs:0 holds afterwards (the stub must have left %gs to the guest); -errno if set_thread_area fails.
 	.globl g32_tsd_call
 g32_tsd_call:
 	pushl	%ebx
@@ -126,36 +126,22 @@ g32_tsd_call:
 	call	set_tls_entry
 	cmpl	$-4096, %eax
 	ja	9f
-	movl	%eax, %fs
+	movl	%eax, %gs
 	movl	20(%esp), %eax
-	movl	%eax, %fs:0
+	movl	%eax, %gs:0
 	subl	$12, %esp
 	pushl	%eax
 	call	*16+16(%esp)
 	addl	$16, %esp
-	addl	%fs:0, %eax
+	addl	%gs:0, %eax
 9:
 	popl	%ebx
 	ret
 
-// uint32_t g32_gs_read(uint32_t base, int* entry): loads %gs with a descriptor of its own, reads %gs:0 and puts the
-// previous %gs back (guest code that needs %gs must, as the backend keeps its thread block there)
-	.globl g32_gs_read
-g32_gs_read:
-	pushl	%ebx
-	pushl	%esi
-	movl	12(%esp), %ecx
-	movl	16(%esp), %edx
-	call	set_tls_entry
-	cmpl	$-4096, %eax
-	ja	9f
-	movw	%gs, %si
-	movl	%eax, %gs
-	movl	%gs:0, %eax
-	movw	%si, %gs
-9:
-	popl	%esi
-	popl	%ebx
+// uint32_t g32_fs_base(void): %fs:0, the backend's thread block in guest code
+	.globl g32_fs_base
+g32_fs_base:
+	movl	%fs:0, %eax
 	ret
 
 // uint32_t g32_call1(uint32_t (*fn)(uint32_t), uint32_t arg)
@@ -178,7 +164,7 @@ g32_call_double:
 	ret
 
 // uint32_t g32_loop_calls(uint32_t (*fn)(uint32_t), uint32_t count, uint32_t magic): calls fn(i) count times and
-// returns how many times %fs:0 did not hold magic afterwards
+// returns how many times %gs:0 did not hold magic afterwards
 	.globl g32_loop_calls
 g32_loop_calls:
 	pushl	%ebx
@@ -193,7 +179,7 @@ g32_loop_calls:
 	pushl	%esi
 	call	*32(%esp)
 	addl	$16, %esp
-	movl	%fs:0, %eax
+	movl	%gs:0, %eax
 	cmpl	24(%esp), %eax
 	je	3f
 	incl	%edi

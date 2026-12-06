@@ -24,8 +24,7 @@ endif()
 # this host, besides the host's own. On aarch64 hosts the guests are x86_64 and i386, and the
 # backend is a library mldr loads at run time (FEX's libdarling-fexcore.so). On x86_64 hosts the
 # guest is i386, run natively in the processor's compatibility mode inside the 64-bit mldr
-# (mldr/emu/emu_compat32.h). mldr32 is still built: it runs i386 programs where the kernel runs no
-# 32-bit code, and when DARLING_I386_IN_PROCESS=0 is in the environment.
+# (mldr/emu/emu_compat32.h); a kernel that runs no 32-bit code runs no i386 programs.
 # Other guest architectures (and these, when left out of the list) can be run by the external
 # emulator backend instead, which is configured at run time (mldr/emu/emu_external.h).
 if (NOT DEFINED DARLING_EMU_GUESTS)

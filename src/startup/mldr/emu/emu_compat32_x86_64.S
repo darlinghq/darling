@@ -26,7 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define T_HOST_FS       8
 #define T_HOST_RSP      16
 #define T_GUEST_ESP     24
-#define T_GUEST_FS      28
+#define T_BLOCK_SEL     28
 #define T_RET_EAX       32
 #define T_RET_EDX       36
 #define T_RET_X87       40
@@ -131,8 +131,8 @@ emu_compat32_resume_regs:
 	movzwl	emu_compat32_data_sel(%rip), %eax
 	movl	%eax, %ds
 	movl	%eax, %es
-	// from here on the C library's FS base is gone
-	movzwl	T_GUEST_FS(%rdi), %eax
+	// %fs is the backend's in guest code: its base is the thread's block. From here on the C library's FS base is gone.
+	movzwl	T_BLOCK_SEL(%rdi), %eax
 	movl	%eax, %fs
 
 	movl	R_EDI(%rsi), %edi
@@ -150,9 +150,7 @@ emu_compat32_exit_entry:
 	movl	%esp, %r12d		// the guest's esp (writing a 32-bit register clears the upper half)
 	movl	%eax, %r13d
 	movl	%edx, %r14d
-	movq	%gs:T_SELF, %rbx
-	movw	%fs, %cx
-	movw	%cx, T_GUEST_FS(%rbx)
+	movq	%fs:T_SELF, %rbx
 	movq	T_HOST_RSP(%rbx), %rsp
 	RESTORE_HOST_FS %rbx
 	popq	%rsi
@@ -182,9 +180,7 @@ emu_compat32_call_entry:
 	movl	%esp, %esp		// clear the upper half
 	movq	%rsp, %r10
 	movl	%eax, %r12d
-	movq	%gs:T_SELF, %r11
-	movw	%fs, %cx
-	movw	%cx, T_GUEST_FS(%r11)
+	movq	%fs:T_SELF, %r11
 	movq	T_HOST_RSP(%r11), %rsp
 	// T_HOST_RSP is 8 modulo 16 (emu_compat32_enter's frame), so after these five the stack is aligned for the call
 	pushq	%r10			// the guest's esp
@@ -202,7 +198,7 @@ emu_compat32_call_entry:
 	movl	%r10d, %edx
 	call	emu_compat32_dispatch
 
-	movq	%gs:T_SELF, %r11
+	movq	%rbx, %r11		// the block (%rbx survives the call)
 	popq	%rcx
 	movl	%ecx, T_GUEST_ESP(%r11)
 	popq	%rbx
@@ -215,15 +211,15 @@ emu_compat32_call_entry:
 1:
 	movl	T_RET_EAX(%r11), %eax
 	movl	T_RET_EDX(%r11), %edx
-	movzwl	T_GUEST_FS(%r11), %ecx
+	movzwl	T_BLOCK_SEL(%r11), %ecx
 	movq	%r10, %rsp
-	movl	%ecx, %fs
+	movl	%ecx, %fs		// the backend's %fs again, for guest code
 	lretl
 	.size	emu_compat32_call_entry, . - emu_compat32_call_entry
 
 
 // The 32-bit code of the gate page, copied there by emu_compat32.c (position-independent: what it needs is in the
-// thread's block, at %gs:T_SELF). The guest's signals are blocked while its thread runs 64-bit code: the kernel
+// thread's block, at %fs:T_SELF). The guest's signals are blocked while its thread runs 64-bit code: the kernel
 // would deliver them in the guest's ABI, on the host's stack. The switch of the mask happens here, in 32-bit code, so
 // that no guest signal arrives after the switch to 64-bit code or before the switch back. T_GUEST_MASK keeps the
 // guest's mask meanwhile; T_HOST_SET is what is blocked in 64-bit code.
@@ -247,9 +243,9 @@ emu_compat32_gates32_call:
 	pushl	%ebx
 	pushl	%esi
 	pushl	%eax
-	movl	%gs:T_SELF, %edx
+	movl	%fs:T_SELF, %edx
 	leal	T_GUEST_MASK(%edx), %edx
-	movl	%gs:T_SELF, %ecx
+	movl	%fs:T_SELF, %ecx
 	leal	T_HOST_SET(%ecx), %ecx
 	movl	$SIG_BLOCK, %ebx
 	movl	$8, %esi
@@ -258,14 +254,14 @@ emu_compat32_gates32_call:
 	popl	%eax
 	popl	%esi
 	popl	%ebx
-	lcall	*%gs:T_CALL_FP
+	lcall	*%fs:T_CALL_FP
 	// the result is in eax and edx (and ST(0)); the values the unblocking needs are popped only after it, so that
 	// a signal that arrives right after it finds them above its frame
 	pushl	%ebx
 	pushl	%esi
 	pushl	%eax
 	pushl	%edx
-	movl	%gs:T_SELF, %ecx
+	movl	%fs:T_SELF, %ecx
 	leal	T_GUEST_MASK(%ecx), %ecx
 	movl	$0, %edx
 	movl	$SIG_SETMASK, %ebx
@@ -281,7 +277,7 @@ emu_compat32_gates32_call:
 // Entry into guest code (emu_compat32_resume_regs): the stack holds esi, edx, ecx, ebx, eax and eip. Flags are the
 // guest's and stay so (mov and lea leave them alone).
 emu_compat32_gates32_enter:
-	movl	%gs:T_SELF, %ecx
+	movl	%fs:T_SELF, %ecx
 	leal	T_GUEST_MASK(%ecx), %ecx
 	movl	$0, %edx
 	movl	$SIG_SETMASK, %ebx
@@ -300,9 +296,9 @@ emu_compat32_gates32_enter:
 emu_compat32_gates32_return:
 	pushl	%eax
 	pushl	%edx
-	movl	%gs:T_SELF, %edx
+	movl	%fs:T_SELF, %edx
 	leal	T_GUEST_MASK(%edx), %edx
-	movl	%gs:T_SELF, %ecx
+	movl	%fs:T_SELF, %ecx
 	leal	T_HOST_SET(%ecx), %ecx
 	movl	$SIG_BLOCK, %ebx
 	movl	$8, %esi
@@ -310,7 +306,7 @@ emu_compat32_gates32_return:
 	int	$0x80
 	popl	%edx
 	popl	%eax
-	ljmp	*%gs:T_EXIT_FP
+	ljmp	*%fs:T_EXIT_FP
 emu_compat32_gates32_end:
 	.code64
 

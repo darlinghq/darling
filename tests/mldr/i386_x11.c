@@ -18,7 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // An i386 program that calls the wrapped host X11 libraries (libX11, libXrandr, libXi, libXcursor, libXext and
-// libxkbfile, src/native) through the in-process bridge (src/startup/mldr/emu/emu_hostlib32.c) or through mldr32. It
+// libxkbfile, src/native) through the in-process bridge (src/startup/mldr/emu/emu_hostlib32.c). It
 // covers Display and Screen through the Xlib.h macros, events (core, ClientMessage data, XKB and SHAPE extension
 // events), the error handler, XImage and its function table, 32-bit property data, out arrays (XQueryTree,
 // XGetWMProtocols, XGetVisualInfo), RandR and XInput 2 queries, Xcursor images, XKB keyboard descriptions and the

@@ -50,14 +50,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // the flat data segment are read from %cs and %ss at startup.
 #define USER32_CS 0x23
 
-// A thread's block: below 4 GiB, because it is the base of the thread's %gs descriptor. The first members are read by
+// A thread's block: below 4 GiB, because it is the base of the thread's %fs descriptor. The first members are read by
 // the mode switches (emu_compat32_x86_64.S).
 struct emu_compat32_thread {
-	uint64_t self;              // its own address, read as %gs:0
+	uint64_t self;              // its own address, read as %fs:0
 	uint64_t host_fs;           // the C library's FS base of this thread
 	uint64_t host_rsp;          // the host stack of the innermost emu_compat32_enter
 	uint32_t guest_esp;         // the guest's esp in the innermost call into mldr, 0 outside of one
-	uint16_t guest_fs;          // the guest's %fs selector
+	uint16_t block_sel;         // the selector of the thread's %fs descriptor, whose base is this block
 	uint16_t pad0;
 	uint32_t ret_eax;           // the result of a call into mldr
 	uint32_t ret_edx;
@@ -72,7 +72,6 @@ struct emu_compat32_thread {
 
 	emu_syscall32_cb_t syscall_cb;
 	uint32_t callback_stack_top;
-	uint16_t gs_sel;
 	bool unwind_armed;
 	jmp_buf unwind;
 	struct user_desc desc;      // for set_thread_area, which reads it below 4 GiB when issued through int $0x80
@@ -84,7 +83,7 @@ _Static_assert(offsetof(struct emu_compat32_thread, self) == 0, "T_SELF");
 _Static_assert(offsetof(struct emu_compat32_thread, host_fs) == 8, "T_HOST_FS");
 _Static_assert(offsetof(struct emu_compat32_thread, host_rsp) == 16, "T_HOST_RSP");
 _Static_assert(offsetof(struct emu_compat32_thread, guest_esp) == 24, "T_GUEST_ESP");
-_Static_assert(offsetof(struct emu_compat32_thread, guest_fs) == 28, "T_GUEST_FS");
+_Static_assert(offsetof(struct emu_compat32_thread, block_sel) == 28, "T_BLOCK_SEL");
 _Static_assert(offsetof(struct emu_compat32_thread, ret_eax) == 32, "T_RET_EAX");
 _Static_assert(offsetof(struct emu_compat32_thread, ret_edx) == 36, "T_RET_EDX");
 _Static_assert(offsetof(struct emu_compat32_thread, ret_x87) == 40, "T_RET_X87");
@@ -111,7 +110,7 @@ extern const uint8_t emu_compat32_gates32[], emu_compat32_gates32_call[], emu_co
 // through int $0x80 gets an i386 frame, which the kernel would build on the host's stack and return from in 32-bit
 // code; such signals wait until the thread is back in guest code. Signals 32 and 33, which the C library keeps for
 // itself (cancellation, set*id), are blocked in guest code as well: their 64-bit handlers would run with the
-// guest's %fs. Nothing in mldr cancels threads or calls set*id.
+// backend's %fs instead of the C library's. Nothing in mldr cancels threads or calls set*id.
 #define SIGBIT(n) (1ULL << ((n) - 1))
 #define HOST_BLOCKED (~(SIGBIT(SIGSEGV) | SIGBIT(SIGBUS) | SIGBIT(SIGILL) | SIGBIT(SIGFPE) | SIGBIT(SIGTRAP) | \
 	SIGBIT(SIGSYS) | SIGBIT(SIGKILL) | SIGBIT(SIGSTOP)))
@@ -139,7 +138,7 @@ static pthread_once_t g_init_once = PTHREAD_ONCE_INIT;
 static uint32_t g_gate_page;
 static uint32_t g_gate_return;
 static uint16_t g_code64_sel;
-static int g_gs_entry = -1;
+static int g_block_entry = -1;
 static pthread_key_t g_thread_key;
 static __thread struct emu_compat32_thread* t_block;
 
@@ -240,8 +239,8 @@ static long set_thread_area_64(struct user_desc* desc)
 }
 
 // The block of the calling thread, made the first time the thread enters guest code. A thread a guest thread
-// created starts with its creator's %gs (the GDT TLS entries are copied at clone), so this goes by the C library's
-// thread-local pointer and not by %gs.
+// created starts with its creator's TLS descriptors (the GDT TLS entries are copied at clone), so this goes by the C
+// library's thread-local pointer and not by the descriptor.
 static struct emu_compat32_thread* current_thread(void)
 {
 	if (t_block)
@@ -277,7 +276,7 @@ static struct emu_compat32_thread* current_thread(void)
 		abort();
 	}
 
-	t->desc.entry_number = (unsigned)__atomic_load_n(&g_gs_entry, __ATOMIC_ACQUIRE);
+	t->desc.entry_number = (unsigned)__atomic_load_n(&g_block_entry, __ATOMIC_ACQUIRE);
 	t->desc.base_addr = (unsigned)(uintptr_t)t;
 	t->desc.limit = 0xfffff;
 	t->desc.seg_32bit = 1;
@@ -285,14 +284,14 @@ static struct emu_compat32_thread* current_thread(void)
 	t->desc.useable = 1;
 	long ret = set_thread_area_64(&t->desc);
 	if (ret != 0) {
-		fprintf(stderr, "mldr: cannot set the %%gs descriptor of an i386 thread: %s\n", strerror((int)-ret));
+		fprintf(stderr, "mldr: cannot set the %%fs descriptor of an i386 thread: %s\n", strerror((int)-ret));
 		abort();
 	}
 	int expected = -1;
-	__atomic_compare_exchange_n(&g_gs_entry, &expected, (int)t->desc.entry_number, false, __ATOMIC_RELEASE,
+	__atomic_compare_exchange_n(&g_block_entry, &expected, (int)t->desc.entry_number, false, __ATOMIC_RELEASE,
 		__ATOMIC_RELAXED);
-	t->gs_sel = (uint16_t)((t->desc.entry_number << 3) | 3);
-	__asm__ volatile("movw %0, %%gs" :: "r"(t->gs_sel));
+	// loaded into %fs on the way into guest code (emu_compat32_x86_64.S): here it would take the C library's FS base
+	t->block_sel = (uint16_t)((t->desc.entry_number << 3) | 3);
 
 	t_block = t;
 	pthread_setspecific(g_thread_key, t);
