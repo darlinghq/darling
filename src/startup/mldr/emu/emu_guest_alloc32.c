@@ -314,13 +314,20 @@ long emu_guest32_munmap(struct emu_guest_space32* space, uint32_t addr, uint32_t
 	if ((uint64_t)addr + size > EMU_GUEST32_TOP)
 		return -EINVAL;
 	pthread_mutex_lock(&space->lock);
-	long ret = refuse_host_range(space, "munmap", addr, (uint64_t)addr + size, -EINVAL);
+	long ret = space->guest_maps_directly ? 0 : refuse_host_range(space, "munmap", addr, (uint64_t)addr + size, -EINVAL);
 	if (ret == 0)
 		ret = munmap((void*)(uintptr_t)addr, size) == 0 ? 0 : -errno;
 	if (ret == 0)
 		range_remove(space, addr, (uint64_t)addr + size);
 	pthread_mutex_unlock(&space->lock);
 	return ret;
+}
+
+void emu_guest32_set_guest_maps_directly(struct emu_guest_space32* space, bool directly)
+{
+	pthread_mutex_lock(&space->lock);
+	space->guest_maps_directly = directly;
+	pthread_mutex_unlock(&space->lock);
 }
 
 long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint32_t old_len, uint32_t new_len,

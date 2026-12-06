@@ -351,42 +351,6 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 	}
 }
 
-static int copy_guest_memory(void* local, void* guest, size_t len, bool to_guest)
-{
-	if (len == 0)
-		return 0;
-	if (!local || !guest)
-		return -EFAULT;
-
-	struct iovec local_iov = {
-		.iov_base = local,
-		.iov_len = len,
-	};
-	struct iovec remote_iov = {
-		.iov_base = guest,
-		.iov_len = len,
-	};
-
-	ssize_t n = to_guest
-		? process_vm_writev(getpid(), &local_iov, 1, &remote_iov, 1, 0)
-		: process_vm_readv(getpid(), &local_iov, 1, &remote_iov, 1, 0);
-
-	if (n < 0 || (size_t)n != len) {
-		return (n >= 0 || errno == EFAULT) ? -EFAULT : -errno;
-	}
-	return 0;
-}
-
-int emu_copy_to_guest(void* guest, const void* src, size_t len)
-{
-	return copy_guest_memory((void*)src, guest, len, true);
-}
-
-int emu_copy_from_guest(void* dst, const void* guest, size_t len)
-{
-	return copy_guest_memory(dst, (void*)guest, len, false);
-}
-
 static long copy_host_stat_to_guest(const struct arm64_kernel_stat* host_st, uintptr_t guest_addr)
 {
 	struct x86_64_linux_stat guest_st;

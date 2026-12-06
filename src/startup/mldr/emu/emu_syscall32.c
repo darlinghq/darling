@@ -2113,11 +2113,10 @@ static void report_unsupported(uint32_t nr)
 static long dispatch_syscall32(struct emu_i386_state* state)
 {
 	const uint32_t nr = state->eax;
-	// the stubs of the guest's elf_calls table (emu_elfcalls32.h) enter here with a number no kernel has
-	if (nr >= DARLING_EMU_ELFCALL_SYSCALL_BASE && nr - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT)
-		return emu_elfcalls32_dispatch(nr - DARLING_EMU_ELFCALL_SYSCALL_BASE, state);
-	if (nr >= DARLING_EMU_DLSYM_SYSCALL_BASE && nr - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS)
-		return emu_dlsym32_dispatch(nr - DARLING_EMU_DLSYM_SYSCALL_BASE, state);
+	// the stubs of the guest's elf_calls table and dlsym'd functions (emu_stub32.h) enter here with a number no kernel has
+	long stub_ret;
+	if (emu_stub32_dispatch(state, &stub_ret))
+		return stub_ret;
 	const uint32_t a[6] = { state->ebx, state->ecx, state->edx, state->esi, state->edi, state->ebp };
 	const struct sys32_entry* entry = nr < EMU_SYSCALL32_MAX ? &g_table[nr] : NULL;
 	long ret;

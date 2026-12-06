@@ -32,48 +32,6 @@ static darling_thread_create_callbacks_t g_guest_thread_cbs = NULL;
 static emu_fork_lock_fn_t g_fork_lock_hook = NULL;
 static emu_fork_unlock_fn_t g_fork_unlock_hook = NULL;
 
-struct emu_deferred_terminate {
-	bool pending;
-	emu_thread_terminate_fn_t fn;
-	void* stackaddr;
-	unsigned long freesize;
-	unsigned long pthobj_size;
-};
-static __thread struct emu_deferred_terminate t_deferred_terminate = { false, NULL, NULL, 0, 0 };
-
-bool emu_elfcalls_has_pending_terminate(void)
-{
-	return t_deferred_terminate.pending;
-}
-
-void emu_elfcalls_defer_terminate_fn(emu_thread_terminate_fn_t fn, void* stackaddr,
-	unsigned long freesize, unsigned long pthobj_size)
-{
-	t_deferred_terminate.pending = true;
-	t_deferred_terminate.fn = fn;
-	t_deferred_terminate.stackaddr = stackaddr;
-	t_deferred_terminate.freesize = freesize;
-	t_deferred_terminate.pthobj_size = pthobj_size;
-}
-
-int emu_elfcalls_flush_deferred_terminate(void)
-{
-	if (!t_deferred_terminate.pending)
-		return 0;
-
-	emu_thread_terminate_fn_t fn = t_deferred_terminate.fn ? t_deferred_terminate.fn : g_host_elfcalls.darling_thread_terminate;
-	void* stackaddr = t_deferred_terminate.stackaddr;
-	unsigned long freesize = t_deferred_terminate.freesize;
-	unsigned long pthobj_size = t_deferred_terminate.pthobj_size;
-	t_deferred_terminate.pending = false;
-	t_deferred_terminate.fn = NULL;
-
-	if (fn) {
-		return fn(stackaddr, freesize, pthobj_size);
-	}
-	return 0;
-}
-
 void emu_elfcalls_set_fork_hooks(emu_fork_lock_fn_t lock_hook, emu_fork_unlock_fn_t unlock_hook)
 {
 	g_fork_lock_hook = lock_hook;
@@ -1411,7 +1369,7 @@ long emu_dlsym_dispatch(uint32_t slot, struct emu_x86_64_state* state)
 	long ret = (long)ret_val;
 #endif
 
-	if (t_deferred_terminate.pending) {
+	if (emu_elfcalls_has_pending_terminate()) {
 		state->unwind_thread = 1;
 	}
 	return ret;
@@ -1570,7 +1528,7 @@ long emu_elfcalls_dispatch(uint32_t index, struct emu_x86_64_state* state)
 	}
 
 	state->rax = ret;
-	if (t_deferred_terminate.pending) {
+	if (emu_elfcalls_has_pending_terminate()) {
 		state->unwind_thread = 1;
 	}
 	return (long)ret;

@@ -35,6 +35,20 @@ typedef uint32_t (*emu_dlsym32_wrap_fn_t)(void* host_sym, const char* sym_name, 
 
 struct emu_aapcs64_ret emu_aapcs64_invoke(const void* fn, const uint64_t gp_regs[8], const uint64_t fp_regs[8],
 	const uint64_t* stack_args, size_t n_stack);
+// The same call under the SysV x86_64 convention, which has 6 integer argument registers (gp_regs[6] and [7] are
+// not used) and returns %rax and %xmm0 in x0 and d0_bits.
+struct emu_aapcs64_ret emu_sysv64_invoke(const void* fn, const uint64_t gp_regs[8], const uint64_t fp_regs[8],
+	const uint64_t* stack_args, size_t n_stack);
+
+// The host's calling convention for the marshaller: how many integer and floating-point arguments go in registers.
+#if defined(__x86_64__)
+#define emu_host_invoke emu_sysv64_invoke
+#define EMU_HOST_GP_ARG_REGS 6U
+#else
+#define emu_host_invoke emu_aapcs64_invoke
+#define EMU_HOST_GP_ARG_REGS 8U
+#endif
+#define EMU_HOST_FP_ARG_REGS 8U
 const char* emu_dlsym32_lookup_sig(const char* name);
 const char* emu_dlsym32_gl_lookup_sig(const char* name);
 const struct emu_dlsym32_sig* emu_dlsym32_base_sigs(size_t* count);
@@ -44,7 +58,7 @@ int emu_dlsym32_marshal_call(const void* fn, const char* sym_name, const char* s
 	emu_dlsym32_wrap_fn_t wrap_proc);
 
 // Wraps a resolved host symbol for an i386 guest: returns < 4 GiB data addresses directly (refusing >= 4 GiB
-// STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX int $0x80 stubs.
+// STT_OBJECT/STT_COMMON/STT_TLS symbols with 0 and err_out), and wraps functions in < 4 GiB RX stubs (emu_stub32.h).
 // A thunk name wins by name alone and gets sym_addr as host_target; a needs_host thunk with none is refused (0, err_out).
 uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, size_t err_cap);
 

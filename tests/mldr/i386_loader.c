@@ -2,7 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
-// Host-side test of mldr's i386 path on an aarch64 host: the real 32-bit loader (loader.c) and stack builder (stack.c),
+// Host-side test of mldr's i386 path on a 64-bit host: the real 32-bit loader (loader.c) and stack builder (stack.c),
 // with emu_space32_setup() and the guest allocator, on a small Mach-O image the test writes. Nothing is run: it checks
 // what the guest would find, in memory below 4 GiB: the image where its segments say, the commpage at 0xffff0000, and the
 // entry stack with copies of the argument and environment strings (the originals are on the host's stack, above 4 GiB).
@@ -12,12 +12,27 @@
 #include <sys/wait.h>
 #include "emu/emu_bridge.h"
 #include "emu/emu_guest_alloc32.h"
+#include "emu/emu_stub32.h"
 #include "i386_loader_stubs.h"
 
 #define GEN_32BIT
 #include "loader.c"
 #include "stack.c"
 #undef GEN_32BIT
+
+#if defined(__x86_64__)
+// An x86_64 host gives the guest the host's own x86 commpage (commpage.c), the one mldr32 makes.
+#define PRIVATE
+#include <i386/cpu_capabilities.h>
+#define COMMPAGE_VERSION      _COMM_PAGE_THIS_VERSION
+#define COMMPAGE_KERNEL_SHIFT (_COMM_PAGE_KERNEL_PAGE_SHIFT - _COMM_PAGE_START_ADDRESS)
+#define COMMPAGE_USER_SHIFT   (_COMM_PAGE_USER_PAGE_SHIFT_32 - _COMM_PAGE_START_ADDRESS)
+#else
+// Another host gives an x86 guest the x86_64 layout, version 14, also for i386.
+#define COMMPAGE_VERSION      14
+#define COMMPAGE_KERNEL_SHIFT 0x4d
+#define COMMPAGE_USER_SHIFT   0x4e
+#endif
 
 #define SKIP_STATUS 77
 #define HEADER_ADDRESS 0x300000u
@@ -48,6 +63,7 @@ uint32_t emu_dlsym32_wrap(void* sym, const char* name, char* err, size_t cap) { 
 void emu_dlsym32_fork_lock(void) {}
 void emu_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
 void emu_dlsym32_fork_reset(void) {}
+long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state) { (void)slot; (void)state; return -ENOSYS; }
 
 static int failures;
 
@@ -228,11 +244,12 @@ static int whole_path(uintptr_t unused)
 		return 5;
 	if (strcmp((const char*)0xffff0000u, "commpage 32-bit") != 0)
 		return 6;
-	// the commpage of the x86 layout: version 14 (also for i386), ncpus, the page shifts of the host
-	if (*(const uint16_t*)(0xffff0000u + 0x1e) != 14 || *(const uint8_t*)(0xffff0000u + 0x22) == 0)
+	// the commpage of the x86 layout: its version, ncpus, the page shifts of the host
+	if (*(const uint16_t*)(0xffff0000u + 0x1e) != COMMPAGE_VERSION || *(const uint8_t*)(0xffff0000u + 0x22) == 0)
 		return 20;
 	const uint8_t shift = (uint8_t)__builtin_ctzl((unsigned long)sysconf(_SC_PAGESIZE));
-	if (*(const uint8_t*)(0xffff0000u + 0x4d) != shift || *(const uint8_t*)(0xffff0000u + 0x4e) != shift)
+	if (*(const uint8_t*)(0xffff0000u + COMMPAGE_KERNEL_SHIFT) != shift ||
+			*(const uint8_t*)(0xffff0000u + COMMPAGE_USER_SHIFT) != shift)
 		return 21;
 	// the page below the stack mapping is its guard: no access
 	if (!perms_are(lr.stack_top - lr.stack_map_size - (unsigned long)sysconf(_SC_PAGESIZE), "---p"))
@@ -289,8 +306,9 @@ static int whole_path(uintptr_t unused)
 		return 18;
 	const uint32_t* table = (const uint32_t*)elfcalls;
 	for (unsigned i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
-		const uint8_t* stub = (const uint8_t*)(uintptr_t)table[i];
-		if (table[i] == 0 || stub[0] != 0xb8 || stub[5] != 0xcd || stub[6] != 0x80)
+		uint8_t expected[EMU_STUB32_SIZE];
+		emu_write_stub32(expected, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
+		if (table[i] == 0 || memcmp((const void*)(uintptr_t)table[i], expected, sizeof(expected)) != 0)
 			return 19;
 	}
 	return 0;

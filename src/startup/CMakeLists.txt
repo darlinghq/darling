@@ -21,17 +21,23 @@ if (DARLING_ANDROID_HOST)
 endif()
 
 # The emulation layer (mldr/emu/): the Mach-O architectures mldr runs through an emulator backend on
-# this host, besides the host's own. Its host side exists for aarch64 hosts so far, with x86_64 and
-# i386 guests; the backend is a library mldr loads at run time (FEX's libdarling-fexcore.so).
+# this host, besides the host's own. On aarch64 hosts the guests are x86_64 and i386, and the
+# backend is a library mldr loads at run time (FEX's libdarling-fexcore.so). On x86_64 hosts the
+# guest is i386, run natively in the processor's compatibility mode inside the 64-bit mldr
+# (mldr/emu/emu_compat32.h). mldr32 is still built: it runs i386 programs where the kernel runs no
+# 32-bit code, and when DARLING_I386_IN_PROCESS=0 is in the environment.
 # Other guest architectures (and these, when left out of the list) can be run by the external
 # emulator backend instead, which is configured at run time (mldr/emu/emu_external.h).
 if (NOT DEFINED DARLING_EMU_GUESTS)
 	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 		set(DARLING_EMU_GUESTS x86_64 i386)
+	elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "x86[-_]64|AMD64|amd64")
+		set(DARLING_EMU_GUESTS i386)
 	else()
 		set(DARLING_EMU_GUESTS "")
 	endif()
 endif()
+set(DARLING_EMU_COMPAT32 OFF)
 set(DARLING_EMU_BACKEND_LIB "libdarling-fexcore.so" CACHE STRING
 	"File name of the emulator backend library mldr loads for guest architectures")
 set(DARLING_EMU_BACKEND_PAGE_SIZE 4096 CACHE STRING
@@ -39,8 +45,14 @@ set(DARLING_EMU_BACKEND_PAGE_SIZE 4096 CACHE STRING
 
 set(DARLING_EMU_DEFINITIONS "")
 if (DARLING_EMU_GUESTS)
-	if (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-		message(FATAL_ERROR "DARLING_EMU_GUESTS: the emulation layer's host side is implemented for aarch64 hosts only")
+	if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86[-_]64|AMD64|amd64")
+		if (NOT DARLING_EMU_GUESTS STREQUAL "i386")
+			message(FATAL_ERROR "DARLING_EMU_GUESTS: x86_64 hosts run i386 guests only (x86_64 is their own architecture)")
+		endif()
+		set(DARLING_EMU_COMPAT32 ON)
+		list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU_COMPAT32=1)
+	elseif (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+		message(FATAL_ERROR "DARLING_EMU_GUESTS: the emulation layer's host side is implemented for aarch64 and x86_64 hosts only")
 	endif()
 	list(APPEND DARLING_EMU_DEFINITIONS DARLING_EMU=1
 		DARLING_EMU_BACKEND_LIB="${DARLING_EMU_BACKEND_LIB}"
@@ -57,7 +69,11 @@ if (DARLING_EMU_GUESTS)
 endif()
 
 add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
-target_compile_definitions(darling PRIVATE ${DARLING_EMU_DEFINITIONS})
+# The launcher hands emulated programs to muvm on hosts whose pages are too large for the backend; the
+# compatibility-mode backend runs on the host's own pages and needs none of it.
+if (NOT DARLING_EMU_COMPAT32)
+	target_compile_definitions(darling PRIVATE ${DARLING_EMU_DEFINITIONS})
+endif()
 
 # Bionic has forkpty() and openpty() in libc and no libutil
 if (NOT DARLING_ANDROID_HOST)

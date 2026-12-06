@@ -1,6 +1,7 @@
 #ifndef _MLDR_EMU_ELFCALLS32_H_
 #define _MLDR_EMU_ELFCALLS32_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "emu_bridge.h"
 
@@ -9,10 +10,9 @@ extern "C" {
 #endif
 
 // The elf_calls table of an i386 guest: what Darwin's i386 libsystem_kernel calls back into mldr for. struct elf_calls
-// holds 64-bit host function pointers, so the guest gets a table of 32-bit pointers to guest code instead: one 8-byte
-// stub per entry (`mov $nr, %eax; int $0x80; ret`), which the i386 syscall dispatcher answers with the same host
-// function, on arguments it reads from the guest's stack (cdecl). `nr` is DARLING_EMU_ELFCALL_SYSCALL_BASE plus the
-// entry's index in struct elf_calls.
+// holds 64-bit host function pointers, so the guest gets a table of 32-bit pointers to guest code instead: one stub per
+// entry (emu_stub32.h), which the i386 dispatcher answers with the same host function, on arguments it reads from the
+// guest's stack (cdecl). `nr` is DARLING_EMU_ELFCALL_SYSCALL_BASE plus the entry's index in struct elf_calls.
 //
 // Implemented: dlopen, dlclose, dlsym, dlerror and dl*_fatal (32-bit refcounted handles, < 4 GiB dlsym stubs and
 // per-thread guest dlerror buffers), exit, get_errno, sysconf, darling_thread_create, darling_thread_terminate,
@@ -27,6 +27,11 @@ uint32_t emu_elfcalls32_table(const struct elf_calls* host);
 // Answers the call of entry `index` (a syscall number minus DARLING_EMU_ELFCALL_SYSCALL_BASE) made by the guest in
 // `state`: reads its arguments from the guest stack, stores the result in state->eax and returns it.
 long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state);
+
+// The calls of the guest's stubs into mldr (emu_stub32.h), whatever CPU backend took them: the elf_calls entries and
+// the dlsym'd host functions (emu_dlsym32.h), by the number in state->eax. Returns false for a number no stub has;
+// otherwise answers the call, with its result in `state` and in *ret, and returns true.
+bool emu_stub32_dispatch(struct emu_i386_state* state, long* ret);
 
 void emu_elfcalls32_fork_lock(void);
 void emu_elfcalls32_fork_unlock_parent(void);
