@@ -5,7 +5,9 @@
 // - kFSEventStreamCreateFlagWatchRoot reports kFSEventStreamEventFlagRootChanged, with the path as it
 //   was given and the event ID 0, when the root or a directory above it is renamed, and a stream
 //   without the flag reports nothing of the kind;
-// - after such a rename, a directory created at the watched path again is watched.
+// - after such a rename, a directory created at the watched path again is watched, and with WatchRoot
+//   that is reported as RootChanged as well, as is the creation of a root that did not exist yet.
+// macOS 10.14.4 and 26.7.3 pass this test (black-box observation, x86_64).
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>
 #include <ftw.h>
@@ -128,7 +130,11 @@ static bool has_event(struct sink* sink, const char* path, FSEventStreamEventFla
 	pthread_mutex_lock(&sink->lock);
 	for (size_t i = 0; i < sink->count; i++)
 	{
-		if (strcmp(sink->events[i].path, path) == 0 && (sink->events[i].flags & flags) == flags)
+		// Without FileEvents, macOS gives a directory's path with a trailing slash.
+		const char* p = sink->events[i].path;
+		size_t len = strlen(path);
+		bool same = strcmp(p, path) == 0 || (strncmp(p, path, len) == 0 && strcmp(p + len, "/") == 0);
+		if (same && (sink->events[i].flags & flags) == flags)
 			found = true;
 	}
 	pthread_mutex_unlock(&sink->lock);
@@ -164,6 +170,24 @@ static bool any_root_changed(struct sink* sink)
 	}
 	pthread_mutex_unlock(&sink->lock);
 	return any;
+}
+
+// The RootChanged events for `path`, each of which must have the ID 0 (else *idIsZero is false).
+static size_t count_root_changed(struct sink* sink, const char* path, bool* idIsZero)
+{
+	size_t n = 0;
+	pthread_mutex_lock(&sink->lock);
+	for (size_t i = 0; i < sink->count; i++)
+	{
+		if (strcmp(sink->events[i].path, path) == 0 && (sink->events[i].flags & kFSEventStreamEventFlagRootChanged))
+		{
+			n++;
+			if (sink->events[i].id != 0)
+				*idIsZero = false;
+		}
+	}
+	pthread_mutex_unlock(&sink->lock);
+	return n;
 }
 
 static size_t event_count(struct sink* sink)
@@ -328,11 +352,44 @@ static void check_ancestor_renamed(void)
 	CHECK(has_root_changed(&sink, root, &idIsZero));
 	CHECK(idIsZero);
 
+	idIsZero = true;
+	size_t gone = count_root_changed(&sink, root, &idIsZero);
 	make_dir(a);
 	make_dir(ab);
 	make_dir(root);
 	make_file(file);
 	run_for(1.0);
+	CHECK(has_event(&sink, file, kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemIsFile));
+	// The path leads to a directory again: that is a change along it too.
+	CHECK(count_root_changed(&sink, root, &idIsZero) > gone);
+	CHECK(idIsZero);
+
+	stop_stream(stream);
+}
+
+// A root that does not exist yet, with WatchRoot: RootChanged (path as given, ID 0) when it is created,
+// then what is created in it.
+static void check_missing_root_appears(void)
+{
+	char top[PATH_MAX], root[PATH_MAX], file[PATH_MAX];
+	join(top, g_dir, "appear");
+	join(root, top, "root");
+	join(file, root, "a.txt");
+
+	struct sink sink;
+	sink_init(&sink, NULL);
+	FSEventStreamRef stream = start_stream(root,
+		kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagFileEvents, &sink);
+	run_for(0.3);
+	CHECK(!any_root_changed(&sink));
+
+	make_dir(top);
+	make_dir(root);
+	make_file(file);
+	run_for(1.0);
+	bool idIsZero = true;
+	CHECK(count_root_changed(&sink, root, &idIsZero) > 0);
+	CHECK(idIsZero);
 	CHECK(has_event(&sink, file, kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemIsFile));
 
 	stop_stream(stream);
@@ -352,7 +409,8 @@ int main(void)
 	signal(SIGALRM, on_alarm);
 	alarm((unsigned) WAIT_SECONDS * 6);
 
-	snprintf(g_dir, sizeof(g_dir), "/tmp/fsevents-root-changes-%d", (int) getpid());
+	// Not /tmp, a symbolic link: macOS reports the resolved path.
+	snprintf(g_dir, sizeof(g_dir), "/private/tmp/fsevents-root-changes-%d", (int) getpid());
 	if (mkdir(g_dir, 0777) != 0)
 	{
 		printf("FAIL: mkdir %s\n", g_dir);
@@ -364,6 +422,7 @@ int main(void)
 	check_missing_path("missing-runloop-dirs", false, 0);
 	check_root_renamed();
 	check_ancestor_renamed();
+	check_missing_root_appears();
 
 	nftw(g_dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 

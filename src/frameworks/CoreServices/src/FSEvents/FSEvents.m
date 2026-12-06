@@ -67,9 +67,9 @@ FSEventStreamRef FSEventStreamCreateRelativeToDevice(
 		CFTimeInterval latency,
 		FSEventStreamCreateFlags flags)
 {
+	// A device that is not listed as mounted still gets a stream, which reports nothing, as on macOS
+	// (black-box observation, 10.14.4 and 26.7.3).
 	NSString* mountPath = mountPathForDevice(deviceToWatch);
-	if (mountPath == nil)
-		return NULL;
 
 	return (FSEventStreamRef) [[FSEventsImpl alloc] initWithPaths: (NSArray*)pathsToWatchRelativeToDevice
 									device: deviceToWatch

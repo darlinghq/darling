@@ -1,11 +1,15 @@
 // FSEventStreamCreateRelativeToDevice creates a stream on the volume mounted at a device. Its paths
 // are relative to the root of the volume, and so are the paths of its events.
 // - A stream on a device and a path below the volume's root reports a file created there, with a path
-//   relative to the volume's root.
+//   relative to the volume's root and without a leading slash.
 // - FSEventStreamGetDeviceBeingWatched returns the device for such a stream and 0 for any other.
-// - FSEventStreamCopyPathsBeingWatched returns the paths as they were given.
-// The test needs a scratch directory on a device with one mount point; where there is none (bind mounts,
-// or mounts that the system does not list), it prints SKIP and exits 0 without checking.
+// - FSEventStreamCopyPathsBeingWatched returns the paths without a leading slash, also when they were
+//   given with one.
+// - A device that is not mounted still gets a stream, which starts and watches that device.
+// macOS 10.14.4 and 26.7.3 behave like this (black-box observation, x86_64).
+// The test needs a scratch directory on a device listed as mounted; where there is none (mounts that the
+// system does not list), it prints SKIP for that part. With several mount points, the first one listed
+// is the volume's root.
 #include <CoreServices/CoreServices.h>
 #include <ftw.h>
 #include <limits.h>
@@ -95,39 +99,67 @@ int main(void)
 	signal(SIGALRM, on_alarm);
 	alarm((unsigned) WAIT_SECONDS * 2);
 
-	// A scratch directory on a device with exactly one mount point.
+	// A device that is not mounted: a stream all the same.
+	{
+		const dev_t unmounted = (dev_t) 0x7fff1234;
+		CFStringRef root = CFSTR("/");
+		CFArrayRef rootPaths = CFArrayCreate(NULL, (const void**) &root, 1, &kCFTypeArrayCallBacks);
+		FSEventStreamRef none = FSEventStreamCreateRelativeToDevice(NULL, callback, NULL, unmounted, rootPaths,
+			kFSEventStreamEventIdSinceNow, 0.05, 0);
+		CHECK(none != NULL);
+		if (none != NULL)
+		{
+			CHECK(FSEventStreamGetDeviceBeingWatched(none) == unmounted);
+			FSEventStreamScheduleWithRunLoop(none, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
+			CHECK(FSEventStreamStart(none));
+			run_for(0.2);
+			FSEventStreamStop(none);
+			FSEventStreamInvalidate(none);
+			FSEventStreamRelease(none);
+		}
+		CFRelease(rootPaths);
+	}
+
+	// A scratch directory on a device listed as mounted.
 	static const char* const bases[] = { "/private/var/tmp", "/var/tmp", "/tmp" };
 	struct stat st;
 	char mount[PATH_MAX] = "";
 	int mounts = 0;
-	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && mounts != 1; i++)
+	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && mounts == 0; i++)
 	{
 		snprintf(g_dir, sizeof(g_dir), "%s/fsevents-device-%d", bases[i], (int) getpid());
 		if (mkdir(g_dir, 0777) != 0)
 			continue;
 		CHECK(stat(g_dir, &st) == 0);
 		mounts = mount_points_of(st.st_dev, mount, sizeof(mount));
-		if (mounts != 1)
+		if (mounts == 0)
 			rmdir(g_dir);
 	}
-	if (mounts != 1)
+	if (mounts == 0)
 	{
-		printf("SKIP: no scratch directory is on a device with one mount point\n");
+		printf("SKIP: no scratch directory is on a device listed as mounted\n");
+		if (g_failures == 0)
+			printf("ALL PASS\n");
 		return g_failures == 0 ? 0 : 1;
 	}
 
 	printf("scratch directory %s on the volume mounted at %s\n", g_dir, mount);
 
-	// The directory's path relative to the volume's root, with a leading slash.
+	// The directory's path relative to the volume's root; it is given with a leading slash, and the
+	// stream's paths and event paths have none.
 	const char* relative = g_dir;
 	if (strcmp(mount, "/") != 0)
 	{
 		CHECK(strncmp(g_dir, mount, strlen(mount)) == 0);
 		relative = g_dir + strlen(mount);
 	}
-	snprintf(g_expectedPath, sizeof(g_expectedPath), "%s/relative-to-device-file", relative);
+	const char* unslashed = relative;
+	while (*unslashed == '/')
+		unslashed++;
+	snprintf(g_expectedPath, sizeof(g_expectedPath), "%s/relative-to-device-file", unslashed);
 
 	CFStringRef cfRelative = CFStringCreateWithCString(NULL, relative, kCFStringEncodingUTF8);
+	CFStringRef cfUnslashed = CFStringCreateWithCString(NULL, unslashed, kCFStringEncodingUTF8);
 	CFArrayRef paths = CFArrayCreate(NULL, (const void**) &cfRelative, 1, &kCFTypeArrayCallBacks);
 
 	FSEventStreamRef stream = FSEventStreamCreateRelativeToDevice(NULL, callback, NULL, st.st_dev, paths,
@@ -139,7 +171,7 @@ int main(void)
 	CHECK(FSEventStreamGetDeviceBeingWatched(stream) == st.st_dev);
 
 	CFArrayRef watched = FSEventStreamCopyPathsBeingWatched(stream);
-	CHECK(watched != NULL && CFArrayGetCount(watched) == 1 && CFEqual(CFArrayGetValueAtIndex(watched, 0), cfRelative));
+	CHECK(watched != NULL && CFArrayGetCount(watched) == 1 && CFEqual(CFArrayGetValueAtIndex(watched, 0), cfUnslashed));
 	if (watched != NULL)
 		CFRelease(watched);
 
@@ -177,6 +209,7 @@ int main(void)
 
 	CFRelease(paths);
 	CFRelease(cfRelative);
+	CFRelease(cfUnslashed);
 	nftw(g_dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 
 	if (g_failures == 0)

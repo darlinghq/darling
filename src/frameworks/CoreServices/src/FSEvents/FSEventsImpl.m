@@ -93,7 +93,22 @@ static void closeFdHandler(void* context)
 					context:(FSEventStreamContext*)context
 					callback:(FSEventStreamCallback)callback
 {
-	_pathsToWatch = [[NSArray alloc] initWithArray:pathsToWatch];
+	if (device != 0)
+	{
+		// The paths of a stream on a device are relative to the volume's root: a leading slash is dropped,
+		// and they are kept (and returned by FSEventStreamCopyPathsBeingWatched) without one.
+		NSMutableArray* relative = [[NSMutableArray alloc] initWithCapacity: [pathsToWatch count]];
+		for (NSString* path in pathsToWatch)
+		{
+			NSUInteger start = 0;
+			while (start < [path length] && [path characterAtIndex: start] == '/')
+				start++;
+			[relative addObject: [path substringFromIndex: start]];
+		}
+		_pathsToWatch = relative;
+	}
+	else
+		_pathsToWatch = [[NSArray alloc] initWithArray:pathsToWatch];
 	_device = device;
 	_mountPath = [mountPath copy];
 	// kFSEventStreamCreateFlagIgnoreSelf and MarkSelf are not handled: inotify does not say which process
@@ -127,7 +142,8 @@ static void closeFdHandler(void* context)
 	_pathArray = [[NSMutableArray alloc] init];
 	_roots = [[NSMutableArray alloc] initWithCapacity: [_pathsToWatch count]];
 
-	for (NSString* path in _pathsToWatch)
+	// A stream on a device that is not mounted (or not listed as mounted) watches nothing.
+	for (NSString* path in (device != 0 && mountPath == nil) ? [NSArray array] : _pathsToWatch)
 	{
 		FSEventsRoot* root = [[FSEventsRoot alloc] init];
 		root->reported = [path copy];
@@ -235,7 +251,8 @@ static void closeFdHandler(void* context)
 	return [NSString stringWithFormat: @"%@/%@", _mountPath, relative];
 }
 
-// The inverse: the path of an event as the client is told it, relative to the root of the volume.
+// The inverse: the path of an event as the client is told it, relative to the root of the volume and
+// without a leading slash, as macOS reports it (black-box observation, 10.14.4 and 26.7.3).
 -(NSString*)_pathRelativeToMount:(NSString*)path
 {
 	if (_mountPath == nil)
@@ -245,7 +262,7 @@ static void closeFdHandler(void* context)
 
 	NSString* prefix = [_mountPath hasSuffix: @"/"] ? _mountPath : [_mountPath stringByAppendingString: @"/"];
 	if ([path hasPrefix: prefix])
-		return [@"/" stringByAppendingString: [path substringFromIndex: [prefix length]]];
+		return [path substringFromIndex: [prefix length]];
 	return path;
 }
 
@@ -654,6 +671,15 @@ static void closeFdHandler(void* context)
 	const BOOL report = !initial;
 	if (report)
 	{
+		// The path leads to the root again (or for the first time): with WatchRoot this is a change along
+		// the path as well, reported before the creation, as macOS does (black-box observation, 10.14.4
+		// and 26.7.3).
+		if (_flags & kFSEventStreamCreateFlagWatchRoot)
+		{
+			[self _queueEventForPath: root->reported
+							flags: kFSEventStreamEventFlagRootChanged
+							eventID: 0];
+		}
 		[self _queueEventForPath: root->path
 						flags: (_flags & kFSEventStreamCreateFlagFileEvents)
 							? (kFSEventStreamEventFlagItemCreated

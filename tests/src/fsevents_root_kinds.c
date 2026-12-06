@@ -123,7 +123,7 @@ int main(void)
 	signal(SIGALRM, on_alarm);
 	alarm(60);
 
-	snprintf(g_dir, sizeof(g_dir), "/tmp/fsevents-root-kinds-%d", (int) getpid());
+	snprintf(g_dir, sizeof(g_dir), "/private/tmp/fsevents-root-kinds-%d", (int) getpid());
 	CHECK(mkdir(g_dir, 0777) == 0);
 
 	// A file as the root.
