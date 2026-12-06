@@ -48,6 +48,8 @@ static char* g_userEnv[] = {
 	"DSERVER_INIT=/sbin/launchd",
 	"DSERVER_LOG_LEVEL=debug",
 	"DSERVER_LOG_STDERR=1",
+	"DSERVER_SPIN_US=20",
+	"DSERVER_SPIN_US_EXTRA=999",
 	"DTAPE_LOG_SAFE_STUBS=1",
 	"WSLENV=",
 	"WSL_INTEROP=/run/WSL/1_interop",
@@ -108,26 +110,28 @@ static void test_restricted(void)
 	CHECK(indexOf(env, "DSERVER_INIT=/sbin/launchd") == 4);
 	CHECK(indexOf(env, "DSERVER_LOG_LEVEL=debug") == 5);
 	CHECK(indexOf(env, "DSERVER_LOG_STDERR=1") == 6);
-	CHECK(indexOf(env, "DTAPE_LOG_SAFE_STUBS=1") == 7);
-	CHECK(indexOf(env, "WSLENV=") == 8);
-	CHECK(indexOf(env, "WSL_INTEROP=/run/WSL/1_interop") == 9);
-	CHECK(indexOf(env, "DISPLAY=:99") == 10);
-	CHECK(indexOf(env, "WAYLAND_DISPLAY=wayland-0") == 11);
-	CHECK(indexOf(env, "XAUTHORITY=/home/user/.Xauthority") == 12);
-	CHECK(indexOf(env, "XDG_RUNTIME_DIR=/run/user/1000") == 13);
-	CHECK(indexOf(env, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus") == 14);
+	CHECK(indexOf(env, "DSERVER_SPIN_US=20") == 7);
+	CHECK(indexOf(env, "DTAPE_LOG_SAFE_STUBS=1") == 8);
+	CHECK(indexOf(env, "WSLENV=") == 9);
+	CHECK(indexOf(env, "WSL_INTEROP=/run/WSL/1_interop") == 10);
+	CHECK(indexOf(env, "DISPLAY=:99") == 11);
+	CHECK(indexOf(env, "WAYLAND_DISPLAY=wayland-0") == 12);
+	CHECK(indexOf(env, "XAUTHORITY=/home/user/.Xauthority") == 13);
+	CHECK(indexOf(env, "XDG_RUNTIME_DIR=/run/user/1000") == 14);
+	CHECK(indexOf(env, "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus") == 15);
 	CHECK(!hasName(env, "DBUS_SESSION_BUS_PID"));
-	CHECK(indexOf(env, "PULSE_SERVER=unix:/run/user/1000/pulse/native") == 15);
-	CHECK(indexOf(env, "PULSE_RUNTIME_PATH=/tmp/pulse-abc") == 16);
-	CHECK(indexOf(env, "PULSE_COOKIE=/home/user/.config/pulse/cookie") == 17);
-	CHECK(indexOf(env, "KRB5_CONFIG=/home/user/krb5.conf") == 18);
+	CHECK(indexOf(env, "PULSE_SERVER=unix:/run/user/1000/pulse/native") == 16);
+	CHECK(indexOf(env, "PULSE_RUNTIME_PATH=/tmp/pulse-abc") == 17);
+	CHECK(indexOf(env, "PULSE_COOKIE=/home/user/.config/pulse/cookie") == 18);
+	CHECK(indexOf(env, "KRB5_CONFIG=/home/user/krb5.conf") == 19);
 	CHECK(!hasName(env, "PULSE_SINK"));
-	CHECK(countOf(env) == 19);
+	CHECK(countOf(env) == 20);
 	CHECK(!hasName(env, "DISPLAYS"));
 
 	// In particular, none of these.
 	CHECK(indexOf(env, "PATH=/home/user/bin:/usr/bin") < 0);
 	CHECK(!hasName(env, "DSERVER_WAIT4DEBUGGER"));
+	CHECK(!hasName(env, "DSERVER_SPIN_US_EXTRA"));
 	CHECK(!hasName(env, "SHELL"));
 	CHECK(!hasName(env, "IFS"));
 	CHECK(!hasName(env, "ENV"));

@@ -37,6 +37,8 @@ static const char* const serverEnvAllowlist[] = {
 	// Logging switches; the log goes to the prefix or to standard error.
 	"DSERVER_LOG_LEVEL",
 	"DSERVER_LOG_STDERR",
+	// A bounded microsecond polling interval used by darlingserver.
+	"DSERVER_SPIN_US",
 	"DTAPE_LOG_SAFE_STUBS",
 	// WSL 1 detection, which selects workarounds for its kernel.
 	"WSLENV",
