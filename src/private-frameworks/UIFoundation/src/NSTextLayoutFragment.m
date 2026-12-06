@@ -311,9 +311,11 @@ static void fillDecorationLine(CGContextRef context, NSInteger style, CGFloat x0
             return;
         CGFloat x0 = origin.x + [line locationForCharacterAtIndex: (NSInteger) run.location].x;
         CGFloat x1 = origin.x + [line locationForCharacterAtIndex: (NSInteger) NSMaxRange(run)].x;
-        // A font without the metrics reports 0: its line is then a fourteenth of the size thick, and its x-height half the size.
+        // A font without the metrics reports 0: its line is then a fourteenth of the size thick, 1.5 times that below the baseline,
+        // and its x-height half the size.
         CGFloat size = CTFontGetSize(font);
         CGFloat thickness = CTFontGetUnderlineThickness(font) > 0 ? CTFontGetUnderlineThickness(font) : size / 14;
+        CGFloat underlinePosition = CTFontGetUnderlinePosition(font) != 0 ? CTFontGetUnderlinePosition(font) : -1.5 * thickness;
         CGFloat xHeight = CTFontGetXHeight(font) > 0 ? CTFontGetXHeight(font) : size / 2;
         id foreground = [attributes objectForKey: (NSString *) kCTForegroundColorAttributeName];
         if (foreground == nil)
@@ -329,7 +331,7 @@ static void fillDecorationLine(CGContextRef context, NSInteger style, CGFloat x0
                 CGContextSetFillColorWithColor(context, (CGColorRef) color);
             // The font's underline position is negative below the baseline; the strikethrough crosses the middle of the lower
             // case letters.
-            CGFloat y = pass == 0 ? baseline - down * CTFontGetUnderlinePosition(font)
+            CGFloat y = pass == 0 ? baseline - down * underlinePosition
                                   : baseline - down * xHeight / 2;
             fillDecorationLine(context, style, x0, x1, y, thickness);
             if (decorationIsDouble(style))
