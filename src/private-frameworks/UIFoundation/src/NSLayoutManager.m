@@ -2028,13 +2028,30 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         selectedColor = _UIFoundationTextColorForRole(
                 _UIFoundationTextColorRoleSelectedTextBackground);
 
-    [selectedColor setFill];
+    if (rectCount == 0)
+        return;
+
+    NSMutableData *fillData = [NSMutableData dataWithLength: sizeof(NSRect) * rectCount];
+    NSRect *fills = [fillData mutableBytes];
+
     for (i = 0; i < rectCount; i++) {
-        NSRect fill = rectArray[i];
-        fill.origin.x += origin.x;
-        fill.origin.y += origin.y;
-        _fillRect(fill);
+        fills[i] = rectArray[i];
+        fills[i].origin.x += origin.x;
+        fills[i].origin.y += origin.y;
     }
+    [selectedColor setFill];
+    [self fillBackgroundRectArray: fills count: rectCount forCharacterRange: range color: selectedColor];
+}
+
+- (void) fillBackgroundRectArray: (const NSRect *) rectArray
+                          count: (NSUInteger) rectCount
+              forCharacterRange: (NSRange) charRange
+                          color: (NSColor *) color
+{
+    // The colour is already the fill colour of the graphics state: drawing sets it before the call, and a subclass
+    // may set another one before calling super.
+    for (NSUInteger i = 0; i < rectCount; i++)
+        _fillRect(rectArray[i]);
 }
 
 - (void) drawBackgroundForGlyphRange: (NSRange) glyphRange
@@ -2150,7 +2167,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                      inTextContainer: container
                                            rectCount: &rectCount];
 
-                [color setFill];
+                NSMutableData *fillData = [NSMutableData dataWithLength: sizeof(NSRect) * rectCount];
+                NSRect *fills = [fillData mutableBytes];
 
                 for (i = 0; i < rectCount; i++) {
                     NSRect fill = rects[i];
@@ -2162,7 +2180,14 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                     fill.origin.x += origin.x;
                     fill.origin.y += origin.y;
 
-                    _fillRect(fill);
+                    fills[i] = fill;
+                }
+                if (rectCount > 0) {
+                    [color setFill];
+                    [self fillBackgroundRectArray: fills
+                                            count: rectCount
+                                forCharacterRange: effectiveRange
+                                            color: color];
                 }
             }
 
