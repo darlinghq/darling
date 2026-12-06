@@ -11,6 +11,7 @@
 #define PEF_LOADER_HEADER_SIZE 56   /* Listing 8-3 */
 #define PEF_IMPORTED_LIBRARY_SIZE 24  /* Listing 8-4 */
 #define PEF_IMPORTED_SYMBOL_SIZE 4    /* Figure 8-7 */
+#define PEF_RELOC_HEADER_SIZE 12    /* Listing 8-5 */
 #define PEF_NO_SECTION (-1)         /* Listing 8-3: no main, init or term */
 
 enum pef_status {
@@ -50,6 +51,8 @@ enum pef_status {
 	PEF_ERR_RELOC_REPEAT_RANGE,
 	PEF_ERR_RELOC_REPEAT_NESTED,
 	PEF_ERR_RELOC_REPEAT_STALL,
+	PEF_ERR_RELOC_HEADER_SECTION,
+	PEF_ERR_RELOC_HEADER_DUPLICATE,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -192,5 +195,12 @@ struct pef_reloc_ctx {
  * big-endian. On failure the section may be partly relocated and must be discarded. */
 enum pef_status pef_relocate(uint8_t *section, uint32_t section_len, const uint8_t *relocs,
 	uint32_t reloc_blocks, const struct pef_reloc_ctx *ctx);
+
+/* Listing 8-5, for the section it was found for. */
+struct pef_reloc_header {
+	uint8_t present;  /* 1 if the loader has a relocation header for this section */
+	uint32_t reloc_count;  /* 16-bit relocation blocks */
+	uint32_t first_reloc_offset;  /* bytes from the start of the relocation area */
+};
 
 #endif

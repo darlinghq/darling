@@ -24,4 +24,12 @@ static inline int pef_is_instantiated(uint8_t kind)
 		|| kind == PEF_SECTION_CONSTANT || kind == PEF_SECTION_EXECUTABLE_DATA;
 }
 
+/* Decodes the relocation headers table of l into headers, which has one entry per section of c and
+   is indexed by section number. Fails with PEF_ERR_LOADER_BOUNDS if the table or a header's blocks
+   do not fit the loader section (GUESS G32, G33), PEF_ERR_RESERVED_NONZERO for a nonzero reservedA,
+   PEF_ERR_RELOC_HEADER_SECTION if the header's section is not an instantiated one and
+   PEF_ERR_RELOC_HEADER_DUPLICATE if two headers name the same section (GUESS G34). */
+enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pef_loader *l,
+	struct pef_reloc_header *headers);
+
 #endif
