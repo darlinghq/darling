@@ -21,8 +21,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // libxkbfile, src/native) through the in-process bridge (src/startup/mldr/emu/emu_hostlib32.c). It
 // covers Display and Screen through the Xlib.h macros, events (core, ClientMessage data, XKB and SHAPE extension
 // events), the error handler, XImage and its function table, 32-bit property data, out arrays (XQueryTree,
-// XGetWMProtocols, XGetVisualInfo), RandR and XInput 2 queries, Xcursor images, XKB keyboard descriptions and the
-// variadic input method functions. Built against the host's headers, as Darling's own i386 code is:
+// XGetWMProtocols, XGetVisualInfo), an array with its length (XFillRectangles), RandR and XInput 2 queries, Xcursor
+// images, XKB keyboard descriptions and the variadic input method functions. Built against the host's headers, as
+// Darling's own i386 code is (tests/ppc-hostlibs/build.sh builds it for ppc):
 //
 //   mkdir inc; ln -s /usr/include/X11 inc/X11
 //   N=$DESTDIR/usr/libexec/darling/usr/lib/native   # the installed wrappers
@@ -270,6 +271,14 @@ static void test_image(void)
 		pixels[i] = 0x00102030u * (unsigned)(i + 1) & 0x00ffffffu;
 	XImage* img = XCreateImage(dpy, DefaultVisual(dpy, s), 24, ZPixmap, 0, (char*)pixels, 4, 4, 32, 16);
 	CHECK(img != NULL && img->width == 4 && img->bytes_per_line == 16 && img->data == (char*)pixels, "XCreateImage");
+#ifdef __BIG_ENDIAN__
+	// the image has the server's byte order (ImageByteOrder), little-endian here: the pixels are written in this
+	// program's order, so it says that, and Xlib converts them as it sends the image
+	if (img->byte_order != MSBFirst) {
+		img->byte_order = MSBFirst;
+		CHECK(XInitImage(img) != 0, "XInitImage for the program's byte order");
+	}
+#endif
 	CHECK(XGetPixel(img, 2, 1) == pixels[6], "XGetPixel through the image's functions");
 	XPutPixel(img, 0, 0, 0x00abcdef);
 	CHECK(pixels[0] == 0x00abcdef, "XPutPixel through the image's functions");
@@ -280,6 +289,15 @@ static void test_image(void)
 	XImage* back = XGetImage(dpy, pm, 0, 0, 4, 4, AllPlanes, ZPixmap);
 	CHECK(back != NULL && XGetPixel(back, 0, 0) == 0x00abcdef && XGetPixel(back, 3, 3) == pixels[15],
 		"XGetImage reads back what XPutImage wrote");
+	if (back != NULL)
+		XDestroyImage(back);
+	// an array of structs with its length: both rectangles are drawn
+	XSetForeground(dpy, gc, WhitePixel(dpy, s));
+	XRectangle rects[2] = { { 0, 0, 1, 1 }, { 3, 3, 1, 1 } };
+	XFillRectangles(dpy, pm, gc, rects, 2);
+	back = XGetImage(dpy, pm, 0, 0, 4, 4, AllPlanes, ZPixmap);
+	CHECK(back != NULL && XGetPixel(back, 0, 0) == WhitePixel(dpy, s) && XGetPixel(back, 3, 3) == WhitePixel(dpy, s) &&
+		XGetPixel(back, 1, 1) == pixels[5], "XFillRectangles: 2 rectangles");
 	if (back != NULL)
 		XDestroyImage(back);
 	img->data = NULL;

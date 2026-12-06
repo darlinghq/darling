@@ -30,6 +30,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //     -o i386_dbus tests/mldr/i386_dbus.c $N/libdbus.dylib
 //
 // Run it in Darling with the address of a bus it may use (a private dbus-daemon's): i386_dbus <address>.
+// tests/ppc-hostlibs/build.sh builds it for ppc.
 
 #include <stdio.h>
 #include <stdlib.h>
