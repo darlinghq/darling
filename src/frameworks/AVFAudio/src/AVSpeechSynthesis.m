@@ -124,7 +124,9 @@ NSNotificationName AVSpeechSynthesisAvailableVoicesDidChangeNotification = @"AVS
 
 - (instancetype)initWithString:(NSString *)string
 {
-	NSAttributedString *attributed = [[NSAttributedString alloc] initWithString:string];
+	// NSAttributedString initWithString: dereferences nil. Callers that build the text from an
+	// import that can fail (HTML to plain text, for one) pass nil, so speak nothing instead of crashing.
+	NSAttributedString *attributed = [[NSAttributedString alloc] initWithString:string ?: @""];
 	self = [self initWithAttributedString:attributed];
 	[attributed release];
 	return self;
