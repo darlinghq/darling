@@ -754,3 +754,234 @@ int bundle_seal(const struct bundle* bundle, struct adhoc_buffer* out, uint8_t r
 	return result;
 }
 
+/* ---- verifying ---- */
+
+/* the rules of a "rules2" dictionary: patterns are kept in @p patterns for as long as the rules are used */
+static struct cs_rule* parse_rules(CFDictionaryRef rules, char*** patterns, size_t* count, char error[BUNDLE_ERROR_SIZE]) {
+	CFIndex n = CFDictionaryGetCount(rules);
+	const void** keys = calloc((size_t)n + 1, sizeof(*keys));
+	const void** values = calloc((size_t)n + 1, sizeof(*values));
+	struct cs_rule* parsed = calloc((size_t)n + 1, sizeof(*parsed));
+	*patterns = calloc((size_t)n + 1, sizeof(**patterns));
+
+	if (!keys || !values || !parsed || !*patterns) {
+		fail(error, "out of memory");
+		goto bad;
+	}
+	CFDictionaryGetKeysAndValues(rules, keys, values);
+	for (CFIndex i = 0; i < n; ++i) {
+		char text[1024];
+		if (CFGetTypeID(keys[i]) != CFStringGetTypeID() || !CFStringGetCString(keys[i], text, sizeof(text), kCFStringEncodingUTF8)) {
+			fail(error, "a rule has a bad pattern");
+			goto bad;
+		}
+		(*patterns)[i] = strdup(text);
+		if (!(*patterns)[i]) {
+			fail(error, "out of memory");
+			goto bad;
+		}
+		parsed[i].pattern = (*patterns)[i];
+		parsed[i].weight = 1;
+		if (CFGetTypeID(values[i]) == CFDictionaryGetTypeID()) {
+			CFDictionaryRef flags = values[i];
+			struct { const char* name; bool* flag; } booleans[] = { { "omit", &parsed[i].omit }, { "optional", &parsed[i].optional }, { "nested", &parsed[i].nested } };
+			for (size_t f = 0; f < 3; ++f) {
+				CFStringRef name = cf_string(booleans[f].name);
+				CFTypeRef flag = CFDictionaryGetValue(flags, name);
+				*booleans[f].flag = flag && CFGetTypeID(flag) == CFBooleanGetTypeID() && CFBooleanGetValue(flag);
+				CFRelease(name);
+			}
+			CFStringRef weight_key = cf_string("weight");
+			CFTypeRef weight = CFDictionaryGetValue(flags, weight_key);
+			if (weight && CFGetTypeID(weight) == CFNumberGetTypeID()) {
+				CFNumberGetValue(weight, kCFNumberDoubleType, &parsed[i].weight);
+			}
+			CFRelease(weight_key);
+		} else if (CFGetTypeID(values[i]) == CFBooleanGetTypeID() && !CFBooleanGetValue(values[i])) {
+			/* "false" turns the pattern off */
+			parsed[i].omit = true;
+			parsed[i].weight = 0;
+		}
+	}
+	*count = (size_t)n;
+	free(keys);
+	free(values);
+	return parsed;
+
+bad:
+	for (CFIndex i = 0; *patterns && i < n; ++i) {
+		free((*patterns)[i]);
+	}
+	free(keys);
+	free(values);
+	free(parsed);
+	free(*patterns);
+	*patterns = NULL;
+	return NULL;
+}
+
+static CFDictionaryRef dictionary_in(CFDictionaryRef dictionary, const char* key) {
+	CFStringRef cf_key = cf_string(key);
+	CFTypeRef value = CFDictionaryGetValue(dictionary, cf_key);
+
+	CFRelease(cf_key);
+	return value && CFGetTypeID(value) == CFDictionaryGetTypeID() ? value : NULL;
+}
+
+static bool data_equals(CFTypeRef value, const uint8_t* bytes, size_t length) {
+	return value && CFGetTypeID(value) == CFDataGetTypeID() && (size_t)CFDataGetLength(value) == length && memcmp(CFDataGetBytePtr(value), bytes, length) == 0;
+}
+
+static CFTypeRef value_of(CFDictionaryRef dictionary, const char* key) {
+	CFStringRef cf_key = cf_string(key);
+	CFTypeRef value = CFDictionaryGetValue(dictionary, cf_key);
+
+	CFRelease(cf_key);
+	return value;
+}
+
+/* one sealed entry against what the bundle holds now */
+static bool entry_matches(CFDictionaryRef stored, const struct seal_entry* now) {
+	switch (now->kind) {
+		case SEAL_FILE:
+			return data_equals(value_of(stored, "hash2"), now->sha256, sizeof(now->sha256));
+		case SEAL_SYMLINK: {
+			char target[PATH_MAX];
+			CFTypeRef link = value_of(stored, "symlink");
+			return link && CFGetTypeID(link) == CFStringGetTypeID() && CFStringGetCString(link, target, sizeof(target), kCFStringEncodingUTF8) && strcmp(target, now->target) == 0;
+		}
+		case SEAL_NESTED: {
+			CFTypeRef all = value_of(stored, "cdhashes");
+
+			if (!data_equals(value_of(stored, "cdhash"), now->code.cdhash[0], 20)) {
+				return false;
+			}
+			if (!all) {
+				return now->code.count <= 1;
+			}
+			if (CFGetTypeID(all) != CFArrayGetTypeID() || (size_t)CFArrayGetCount(all) != now->code.count) {
+				return false;
+			}
+			for (size_t slice = 0; slice < now->code.count; ++slice) {
+				if (!data_equals(CFArrayGetValueAtIndex(all, (CFIndex)slice), now->code.cdhash[slice], 20)) {
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+int bundle_verify(const struct bundle* bundle, const uint8_t resources_hash[32], char error[BUNDLE_ERROR_SIZE]) {
+	struct adhoc_buffer file = { 0 };
+	struct stat st;
+	uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+	CFDictionaryRef resources, stored_files, stored_rules;
+	char** patterns = NULL;
+	struct cs_rule* rules = NULL;
+	size_t rule_count = 0;
+	struct cs_ruleset set;
+	struct seal seal = { 0 };
+	bool have_set = false;
+	int result = -1;
+
+	if (check_root(bundle, error) != 0) {
+		return -1;
+	}
+	if (adhoc_read_file(bundle->resources_file, &file, &st) != 0) {
+		return fail(error, "the resources of %s are not sealed (no CodeResources)", bundle->root);
+	}
+	CC_SHA256(file.data, (CC_LONG)file.length, digest);
+	if (memcmp(digest, resources_hash, sizeof(digest)) != 0) {
+		free(file.data);
+		return fail(error, "CodeResources was modified");
+	}
+	CFDataRef data = CFDataCreate(kCFAllocatorDefault, file.data, (CFIndex)file.length);
+	free(file.data);
+	resources = CFPropertyListCreateWithData(kCFAllocatorDefault, data, kCFPropertyListImmutable, NULL, NULL);
+	CFRelease(data);
+	if (!resources || CFGetTypeID(resources) != CFDictionaryGetTypeID() || !(stored_files = dictionary_in(resources, "files2")) ||
+	    !(stored_rules = dictionary_in(resources, "rules2"))) {
+		if (resources) {
+			CFRelease(resources);
+		}
+		return fail(error, "CodeResources has no files2 and rules2");
+	}
+
+	rules = parse_rules(stored_rules, &patterns, &rule_count, error);
+	if (!rules) {
+		goto done;
+	}
+	if (cs_ruleset_open(&set, rules, rule_count) != 0) {
+		fail(error, "a resource rule of CodeResources does not compile");
+		goto done;
+	}
+	have_set = true;
+
+	struct collect c = { bundle, &set, NULL, executable_relative(bundle), &seal, error };
+	if (collect_directory(&c, "") != 0) {
+		goto done;
+	}
+
+	/* every file that is there is sealed and unchanged ... */
+	for (size_t i = 0; i < seal.count; ++i) {
+		CFStringRef key = cf_string(seal.entries[i].path);
+		CFTypeRef entry = CFDictionaryGetValue(stored_files, key);
+
+		CFRelease(key);
+		if (!entry || CFGetTypeID(entry) != CFDictionaryGetTypeID()) {
+			fail(error, "file added: %s", seal.entries[i].path);
+			goto done;
+		}
+		if (!entry_matches(entry, &seal.entries[i])) {
+			fail(error, "file modified: %s", seal.entries[i].path);
+			goto done;
+		}
+	}
+	/* ... and every sealed file is there, unless it is optional */
+	CFIndex count = CFDictionaryGetCount(stored_files);
+	const void** keys = calloc((size_t)count + 1, sizeof(*keys));
+	const void** values = calloc((size_t)count + 1, sizeof(*values));
+	if (!keys || !values) {
+		free(keys);
+		free(values);
+		fail(error, "out of memory");
+		goto done;
+	}
+	CFDictionaryGetKeysAndValues(stored_files, keys, values);
+	result = 0;
+	for (CFIndex i = 0; i < count && result == 0; ++i) {
+		char path[PATH_MAX];
+		bool found = false;
+
+		if (!CFStringGetCString(keys[i], path, sizeof(path), kCFStringEncodingUTF8)) {
+			fail(error, "CodeResources has a bad path");
+			result = -1;
+			break;
+		}
+		for (size_t s = 0; s < seal.count && !found; ++s) {
+			found = strcmp(seal.entries[s].path, path) == 0;
+		}
+		CFTypeRef optional = CFGetTypeID(values[i]) == CFDictionaryGetTypeID() ? value_of(values[i], "optional") : NULL;
+		if (!found && !(optional && CFGetTypeID(optional) == CFBooleanGetTypeID() && CFBooleanGetValue(optional))) {
+			fail(error, "file missing: %s", path);
+			result = -1;
+		}
+	}
+	free(keys);
+	free(values);
+
+done:
+	seal_free(&seal);
+	if (have_set) {
+		cs_ruleset_close(&set);
+	}
+	for (size_t i = 0; patterns && i < rule_count; ++i) {
+		free(patterns[i]);
+	}
+	free(patterns);
+	free(rules);
+	CFRelease(resources);
+	return result;
+}
