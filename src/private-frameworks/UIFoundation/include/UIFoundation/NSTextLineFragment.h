@@ -18,7 +18,33 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 
-@interface NSTextLineFragment : NSObject
+// One line of text from TextKit 2. Public API (NSTextLineFragment, macOS 12). Coordinates are those of the line
+// fragment: the origin is the top left corner of its typographic bounds, y grows downwards, and character indexes are
+// indexes into attributedString (characterRange is the part of it that this line shows).
+@interface NSTextLineFragment : NSObject {
+    NSAttributedString *_attributedString;
+    NSRange _characterRange;
+    void *_line;
+    CGFloat _ascent;
+    CGFloat _descent;
+    CGFloat _leading;
+    CGFloat _width;
+}
+
+- (instancetype) initWithAttributedString: (NSAttributedString *) attributedString range: (NSRange) range;
+- (instancetype) initWithString: (NSString *) string attributes: (NSDictionary *) attributes range: (NSRange) range;
+
+@property(readonly) NSAttributedString *attributedString;
+@property(readonly) NSRange characterRange;
+@property(readonly) CGRect typographicBounds;
+@property(readonly) CGPoint glyphOrigin;
+
+- (CGPoint) locationForCharacterAtIndex: (NSInteger) index;
+- (NSInteger) characterIndexForPoint: (CGPoint) point;
+- (CGFloat) fractionOfDistanceThroughGlyphForPoint: (CGPoint) point;
+// The point is the top left corner of the line; the line hangs below it, whichever way the context's y axis points.
+- (void) drawAtPoint: (CGPoint) point inContext: (CGContextRef) context;
 
 @end
