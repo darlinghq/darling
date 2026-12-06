@@ -173,9 +173,14 @@ static bool copyUTF8String(CFTypeRef value, std::string& out)
 
 // The environment of the new process: the caller's, with the requested variables set on top of it.
 // The documentation describes the dictionary as the variables to set in the launched process; it does
-// not say what the rest of the environment is. A Darling prefix has no launchd environment to start
-// from, so the caller's stays (display, runtime directory, PATH). Like a bad argument, an entry that
-// cannot be an environment variable is a parameter error.
+// not say what the rest of the environment is. macOS 10.14.4 and 26.7.3 keep the caller's variables
+// and replace the ones the dictionary names (black-box observation).
+//
+// QUIRK: an entry whose name or value is not a string is skipped and the application is launched; an
+// empty name is a paramErr; a name that contains '=' is passed on as it is. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 (tier 2). macOS 26.7.3 differs (kLSUnknownErr for an entry
+// that is not a string, an empty name skipped); the older behaviour is followed.
+// Test: tests/launchservices-open-application.c, tests/launchservices-environment.rb
 static OSStatus mergeEnvironment(CFDictionaryRef requested, std::vector<std::string>& merged)
 {
 	// a library reads the process environment through _NSGetEnviron(), not the environ variable
@@ -189,8 +194,9 @@ static OSStatus mergeEnvironment(CFDictionaryRef requested, std::vector<std::str
 	for (CFIndex i = 0; i < count; i++)
 	{
 		std::string key, value;
-		if (!copyUTF8String((CFTypeRef) keys[i], key) || !copyUTF8String((CFTypeRef) values[i], value)
-			|| key.empty() || key.find('=') != std::string::npos)
+		if (!copyUTF8String((CFTypeRef) keys[i], key) || !copyUTF8String((CFTypeRef) values[i], value))
+			continue;
+		if (key.empty())
 			return paramErr;
 
 		std::string prefix = key + "=";
@@ -301,11 +307,11 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 			break;
 		case 0:
 			close(pipefds[0]);
-			// QUIRK: the launched application leads a session and process group of its own instead of
-			// staying in the caller's. Not documented. Evidence: inference (the weakest tier, needs
-			// maintainer approval): an application started through LaunchServices is expected not to
-			// share its caller's session on macOS (not yet observed), and LaunchServices.c starts
-			// applications as launchd jobs, which are separate from the caller too. OS versions: unknown.
+			// QUIRK: the launched application is not in the caller's session and leads a process group of
+			// its own. Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3
+			// (tier 2): an application started with LSOpenApplication has launchd as its parent, is in
+			// launchd's session and leads its own process group. This path has no launchd parent, so the
+			// new process starts a session of its own, which gives the same two properties.
 			// Test: tests/launchservices-open-application.c, tests/launchservices-process-output.rb
 			if (setsid() == -1)
 			{

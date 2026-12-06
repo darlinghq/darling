@@ -1,7 +1,8 @@
-// Guest test: LSOpenApplication() starts the application with the requested arguments and environment, in a
-// session of its own. The public documentation of LSApplicationParameters says argv holds the arguments passed to
-// main() and environment holds variables to set in the launched process. The session is not documented (see the
-// QUIRK note in LaunchServices.cpp).
+// Guest test: LSOpenApplication() starts the application with the requested arguments and environment, outside the
+// caller's session and leading a process group of its own. The public documentation of LSApplicationParameters says
+// argv holds the arguments passed to main() and environment holds variables to set in the launched process. The
+// session, the process group and the handling of unusual entries are not documented; they were observed on macOS
+// 10.14.4 and 26.7.3 (see the QUIRK notes in LaunchServices.cpp).
 //
 // The test is its own application: it copies its executable into a bundle and launches the bundle. The launched
 // copy (recognised by LS_TEST_REPORT in its environment) writes what it sees into the report file and exits.
@@ -195,11 +196,44 @@ int main(int argc, char **argv)
 		snprintf(line, sizeof(line), "env=PATH=%s", getenv("PATH") ? getenv("PATH") : "");
 		CHECK(getenv("PATH") && has_line(text, line), "PATH of the caller is kept");
 		CHECK(number(text, "pid=") == (int) pid, "the reported process is the launched one");
-		CHECK(number(text, "sid=") == (int) pid, "the application leads a session of its own");
 		CHECK(number(text, "sid=") != (int) getsid(0), "the application is not in the caller's session");
 		CHECK(number(text, "pgid=") == (int) pid, "the application leads a process group of its own");
 	}
 	unlink(report);
+
+	// An entry whose value is not a string is skipped, an empty name is a paramErr, and a name with '=' is
+	// passed on as it is (macOS 10.14.4; see the QUIRK note at mergeEnvironment in LaunchServices.cpp).
+	{
+		int one = 1;
+		CFNumberRef number_value = CFNumberCreate(NULL, kCFNumberIntType, &one);
+		CFStringRef bad_keys[] = { CFSTR("LS_TEST_REPORT"), CFSTR("LS_TEST_NUMBER"), CFSTR("LS_TEST_A=B") };
+		const void *bad_values[] = { values[0], number_value, CFSTR("x") };
+		CFDictionaryRef bad = CFDictionaryCreate(NULL, (const void **) bad_keys, bad_values, 3,
+			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		text = launch(&ref, NULL, bad, report, &pid);
+		if (text) {
+			CHECK(!strstr(text, "env=LS_TEST_NUMBER="), "a variable whose value is not a string is skipped");
+			CHECK(has_line(text, "env=LS_TEST_A=B=x"), "a name with '=' is passed on as it is");
+		}
+		unlink(report);
+
+		CFStringRef empty_keys[] = { CFSTR("LS_TEST_REPORT"), CFSTR("") };
+		const void *empty_values[] = { values[0], CFSTR("x") };
+		CFDictionaryRef empty = CFDictionaryCreate(NULL, (const void **) empty_keys, empty_values, 2,
+			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		LSApplicationParameters params = {
+			.version = 0, .flags = kLSLaunchNewInstance, .application = &ref, .argv = NULL, .environment = empty };
+		ProcessSerialNumber psn = { 0, 0 };
+		OSStatus status = LSOpenApplication(&params, &psn);
+		CHECK(status == paramErr, "an empty variable name is a paramErr");
+		if (status == noErr) {
+			waitpid((pid_t) psn.lowLongOfPSN, NULL, 0);
+			unlink(report);
+		}
+		CFRelease(empty);
+		CFRelease(bad);
+		CFRelease(number_value);
+	}
 
 	// no environment dictionary: the application gets the caller's environment
 	setenv("LS_TEST_REPORT", report, 1);
@@ -207,7 +241,8 @@ int main(int argc, char **argv)
 	if (text) {
 		CHECK(has_line(text, "env=LS_TEST_OVERRIDE=old"), "without an environment dictionary the caller's environment is passed");
 		CHECK(has_line(text, "env=LS_TEST_CALLER_ONLY=kept"), "without an environment dictionary the caller's variables are kept");
-		CHECK(number(text, "sid=") == (int) pid, "the application leads a session of its own without an environment dictionary");
+		CHECK(number(text, "sid=") != (int) getsid(0), "the application is not in the caller's session without an environment dictionary");
+		CHECK(number(text, "pgid=") == (int) pid, "the application leads a process group of its own without an environment dictionary");
 	}
 	unlink(report);
 

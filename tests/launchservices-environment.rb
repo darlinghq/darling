@@ -1,5 +1,5 @@
 # Execute the production environment merge with controlled CF adapters: the requested variables are set on
-# top of the caller's environment, and entries that cannot be environment variables are a parameter error.
+# top of the caller's environment, entries that are not strings are skipped and an empty name is a parameter error.
 require 'tmpdir'
 source = File.read(File.expand_path('../src/frameworks/CoreServices/src/LaunchServices/LaunchServices.cpp', __dir__))
 block = source[/static bool copyUTF8String.*?(?=\nOSStatus LSOpenApplication\()/m]
@@ -59,22 +59,28 @@ Dir.mktmpdir('ls-environment') do |dir|
       dict = { {text("猫"), text("é 🐈")}, {text("EMPTY"), text("")} };
       expected = {"PATH=/usr/bin", "WAYLAND_DISPLAY=wayland-1", "OVERRIDE=old", "猫=é 🐈", "EMPTY="};
       assert(merge(dict) == expected);
-      // entries that cannot be variables are a parameter error
-      for (int failure = 0; failure < 6; ++failure) {
+      // an entry whose name or value is not a string (or does not convert) is skipped, as on macOS 10.14.4
+      for (int skipped = 0; skipped < 4; ++skipped) {
         String key = text("KEY"), value = text("value");
-        if (failure == 0) key.converts = false;
-        if (failure == 1) value.converts = false;
-        if (failure == 2) key.type = 2;
-        if (failure == 3) value.type = 2;
-        if (failure == 4) key = text("");
-        if (failure == 5) key = text("A=B");
+        if (skipped == 0) key.converts = false;
+        if (skipped == 1) value.converts = false;
+        if (skipped == 2) key.type = 2;
+        if (skipped == 3) value.type = 2;
         dict = { {text("GOOD"), text("1")}, {key, value} };
-        assert(status(dict) == paramErr);
+        expected = {"PATH=/usr/bin", "WAYLAND_DISPLAY=wayland-1", "OVERRIDE=old", "GOOD=1"};
+        assert(merge(dict) == expected);
       }
+      // an empty name is a parameter error
+      dict = { {text("GOOD"), text("1")}, {text(""), text("value")} };
+      assert(status(dict) == paramErr);
+      // a name with '=' is passed on as it is
+      dict = { {text("A=B"), text("value")} };
+      expected = {"PATH=/usr/bin", "WAYLAND_DISPLAY=wayland-1", "OVERRIDE=old", "A=B=value"};
+      assert(merge(dict) == expected);
     }
   CPP
   File.write("#{dir}/probe.cpp",code)
   system('clang++','-std=c++11','-fsanitize=address,undefined',"#{dir}/probe.cpp",'-o',"#{dir}/probe",exception:true)
   system("#{dir}/probe",exception:true)
 end
-puts 'PASS: environment merge over the caller, in-place replacement, multibyte text and rejected entries'
+puts 'PASS: environment merge over the caller, in-place replacement, multibyte text, skipped and rejected entries'
