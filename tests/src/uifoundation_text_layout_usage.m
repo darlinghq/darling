@@ -51,7 +51,7 @@ int main(void)
         NSRect used = [manager usageBoundsForTextContainer];
         expect(near(used.origin.x, 5) && near(used.origin.y, 0) && near(used.size.width, 2 * cw) && near(used.size.height, lh),
                "the usage bounds are the first line");
-        [manager ensureLayoutForRange:testRange(storage, 0, 10)];
+        [manager ensureLayoutForRange:testRange(storage, 0, 8)];
         expect(laidOut == 2, "ensuring through the second paragraph makes two");
         [manager ensureLayoutForRange:nil];
         expect(laidOut == 4, "a nil range ensures the whole text");
@@ -84,7 +84,7 @@ int main(void)
         [emptyManager setTextContainer:container];
         [emptyManager ensureLayoutForRange:nil];
         used = [emptyManager usageBoundsForTextContainer];
-        expect(near(used.size.height, 12) || used.size.height > 5, "an empty text uses the room of its one empty line");
+        expect(used.size.height > 5 && used.size.height < 30, "an empty text uses the room of its one empty line");
         // The empty last line after a final newline counts once everything is laid out.
         NSTextContentStorage *endStorage = [[[NSTextContentStorage alloc] init] autorelease];
         [endStorage setAttributedString:[[[NSAttributedString alloc] initWithString:@"ab\n" attributes:@{ NSFontAttributeName: font }] autorelease]];

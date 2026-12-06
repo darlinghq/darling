@@ -172,7 +172,7 @@ int main(void)
         [indented setFirstLineHeadIndent:3 * cw];
         [indented setHeadIndent:1 * cw];
         NSTextContentStorage *indentStorage = makeStorage(@"aaaa bbbb cccc dddd eeee", @{ NSParagraphStyleAttributeName: indented });
-        NSTextLayoutManager *indentManager = makeManager(indentStorage, 14.5, NULL);
+        NSTextLayoutManager *indentManager = makeManager(indentStorage, 20.5, NULL);
         NSArray *indentLines = [[fragmentsFrom(indentManager, nil, 0) objectAtIndex:0] textLineFragments];
         expect([indentLines count] == 2 && near([[indentLines objectAtIndex:0] typographicBounds].origin.x, 5 + 3 * cw) &&
                near([[indentLines objectAtIndex:1] typographicBounds].origin.x, 5 + 1 * cw), "the first line and the others use their head indents");
@@ -238,18 +238,29 @@ int main(void)
         }];
         expect(editVisits >= 1, "editing in a reverse block is survived too");
 
+        // A block that deletes text before the walk's position does not make the walk skip a paragraph.
+        NSTextContentStorage *delStorage = makeStorage(@"a\nb\nc", nil);
+        NSTextLayoutManager *delManager = makeManager(delStorage, 20.5, NULL);
+        NSMutableArray *seen = [NSMutableArray array];
+        [delManager enumerateTextLayoutFragmentsFromLocation:nil options:0 usingBlock:^BOOL(NSTextLayoutFragment *f) {
+            [seen addObject:[[[(NSTextParagraph *)[f textElement] attributedString] string] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"]];
+            if ([seen count] == 1) [[delStorage textStorage] replaceCharactersInRange:NSMakeRange(0, 1) withString:@""];
+            return YES;
+        }];
+        expect([seen isEqual:(@[ @"a|", @"b|", @"c" ])], "deleting in the block, the walk goes on at the same text");
+
         // A fragment a client keeps outlives its layout manager without pointing at it.
         NSTextLayoutFragment *kept;
-        {
+        @autoreleasepool {
             NSTextContentStorage *tempStorage = makeStorage(@"kept", nil);
             NSTextLayoutManager *temp = [[NSTextLayoutManager alloc] init];
             [tempStorage addTextLayoutManager:temp];
             [temp setTextContainer:[[[NSTextContainer alloc] initWithSize:NSMakeSize(200, 1e6)] autorelease]];
             kept = [[fragmentsFrom(temp, nil, 0) objectAtIndex:0] retain];
             [temp release];
-            expect([kept textLayoutManager] == nil, "a kept fragment does not point at a freed layout manager");
-            [kept release];
         }
+        expect([kept textLayoutManager] == nil, "a kept fragment does not point at a freed layout manager");
+        [kept release];
 
         // Text without a font is laid out in the default font; the extra line takes the style of its paragraph.
         NSTextContentStorage *plainStorage = [[[NSTextContentStorage alloc] init] autorelease];
