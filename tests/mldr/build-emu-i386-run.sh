@@ -27,7 +27,7 @@ for src in "$root/tests/mldr/emu_i386_run.c" "$emu/emu_syscall.c" "$emu/emu_elfc
 	"$emu/emu_abi32.c" "$emu/emu_guest_alloc32.c" "$emu/emu_aapcs64_invoke.S" "$emu/emu_dlsym32.c" "$emu/emu_dlsym32_sigs.c" \
 	"$emu/emu_dlsym32_gl_sigs.c" "$emu/emu_x11_thunks.c" "$emu/emu_x11_layout.c" "$emu/emu_elfcalls32.c" "$emu/emu_hostobj32.c" \
 	"$emu/emu_guest_common.c" "$emu/emu_hostlib.c" "$emu/emu_hostlib_x11.c" "$emu"/hostlib/gen/*.c "$emu/emu_hostlib32.c" \
-	"$emu/emu_hostlib32_thunks.c" "$emu/emu_hostlib32_x11.c" "$emu/emu_lowheap32.c"; do
+	"$emu/emu_hostlib32_thunks.c" "$emu/emu_hostlib32_x11.c" "$emu/emu_hostlib32_dbus.c" "$emu/emu_hostlib32_wayland.c" "$emu/emu_hostlib32_pulse.c" "$emu/emu_hostlib32_ffmpeg.c" "$emu/emu_lowheap32.c"; do
 	obj=$out/obj/$(basename "$src").o
 	"$cc" -std=gnu11 -g -O2 -fPIC "${defs[@]}" -pthread "${inc[@]}" -c "$src" -o "$obj"
 	objs+=("$obj")

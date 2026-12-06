@@ -30,7 +30,8 @@ gnu/stubs-32.h stands in for it) and gives long double Darwin's 16 bytes. The pp
 The .hostlib file has one directive per line ("#" starts a comment):
 
     library <name>                 the name the tables are known by (emu_hl_lib_<name>)
-    soname <file>                  the host library, whose exported functions are described
+    soname <file>...               the host library, whose exported functions are described; several, for libraries
+                                   that pass each other's data and are described as one
     import <file>                  the directives of another file (include, cflags, type, asis, field, view), relative
                                    to this one: for libraries that share headers
     include <header>               a header to parse, as #include takes it
@@ -165,15 +166,16 @@ class Types:
         self.params = []
         self.by_key = {}
 
-    def key(self, t64):
+    def key(self, t64, t32):
         c = t64.get_canonical()
         if c.kind == K.RECORD:
             return ("rec", c.get_declaration().get_usr() or c.spelling)
-        return ("t", c.spelling)
+        # with the i386 type: one x86_64 type can be two i386 ones (unsigned long is uint64_t, and also uintptr_t)
+        return ("t", c.spelling, t32.get_canonical().spelling)
 
     def intern(self, t64, t32):
         c64, c32 = t64.get_canonical(), t32.get_canonical()
-        k = self.key(t64)
+        k = self.key(t64, t32)
         if k in self.by_key:
             return self.by_key[k]
         idx = len(self.types)
@@ -367,7 +369,7 @@ def main():
         return out
 
     f64, f32 = functions(tu64), functions(tu32)
-    exported = exported_functions(cfg["soname"])
+    exported = sorted({f for soname in cfg["soname"].split() for f in exported_functions(soname)})
     names = [n for n in exported if n in f64 and n in f32]
     for n in cfg["fn"]:
         if n not in names:

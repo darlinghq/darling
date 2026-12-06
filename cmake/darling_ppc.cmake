@@ -254,7 +254,8 @@ endfunction()
 #     [OUTPUT_NAME <file>]           default lib<name>.dylib
 #     [INSTALL_NAME <path>] [COMPATIBILITY_VERSION <v>] [CURRENT_VERSION <v>]
 #     [REEXPORT <ppc library>...]    the names of other darling_ppc_library() libraries (re-exported)
-#     [LIBRARIES <ppc library>...]   other libraries to link (and to load at run time)
+#     [LIBRARIES <ppc library>...]   other libraries to link (and to load at run time), with the libraries they
+#                                    re-export
 #     [FIRSTPASS_SIBLINGS <ppc library>...]
 #                                    libraries that are linked circularly with this one, as with
 #                                    add_circular(): linked in their first pass form
@@ -310,15 +311,19 @@ function(darling_ppc_library name)
 	# The other libraries are named by their targets: they may be defined after this call, so their
 	# files are read from the PPC_FILE target property when the build files are generated.
 	set(extra_file_deps "")
+	# The libraries a library re-exports are linked with it: ld64 does not find them by their install names
+	# (/usr/lib/system/...) in the build tree. They are the PPC_REEXPORTED_FILES of its target.
 	foreach (lib IN LISTS PPCLIB_LIBRARIES)
-		list(APPEND extra_inputs "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
-		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND extra_inputs "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
 		list(APPEND extra_deps ${lib}_ppc)
 	endforeach ()
+	set(reexported_files "")
 	foreach (lib IN LISTS PPCLIB_REEXPORT)
 		list(APPEND extra_inputs -reexport_library "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
 		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
 		list(APPEND extra_deps ${lib}_ppc)
+		list(APPEND reexported_files "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
 	endforeach ()
 	set(sibling_inputs "")
 	set(sibling_deps "")
@@ -350,7 +355,7 @@ function(darling_ppc_library name)
 			-o "${output}" ${objects} ${libgcc} ${sibling_inputs} ${extra_inputs}
 		DEPENDS ${objects} "${DARLING_PPC_LD}" ${extra_file_deps}
 		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME}"
-		VERBATIM)
+		VERBATIM COMMAND_EXPAND_LISTS)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
 	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${extra_deps} ${sibling_deps})
 	foreach (objlib IN LISTS PPCLIB_OBJECT_LIBRARIES)
@@ -358,7 +363,7 @@ function(darling_ppc_library name)
 		add_dependencies(${name}_ppc_firstpass ${objlib}_ppc_objects)
 	endforeach ()
 
-	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_REEXPORTED_FILES "${reexported_files}")
 	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
 endfunction()
 

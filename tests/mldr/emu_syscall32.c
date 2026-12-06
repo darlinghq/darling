@@ -2165,7 +2165,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 180 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 185 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2179,7 +2179,7 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 934 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 939 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",

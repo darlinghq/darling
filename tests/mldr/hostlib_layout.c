@@ -40,6 +40,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <X11/extensions/XInput2.h>
 #include <X11/Xcursor/Xcursor.h>
 #endif
+#if MLDR_TEST_DBUS
+#include <dbus/dbus.h>
+#endif
 #include "emu/emu_hostlib.h"
 
 static int failures;
@@ -94,6 +97,19 @@ static void check_i386_size(const struct emu_hl_library* lib, const char* name, 
 
 extern const struct emu_hl_library emu_hl_lib_FreeType, emu_hl_lib_fontconfig, emu_hl_lib_png, emu_hl_lib_jpeg,
 	emu_hl_lib_gif, emu_hl_lib_tiff;
+#if MLDR_TEST_DBUS
+extern const struct emu_hl_library emu_hl_lib_dbus;
+
+static void check_dbus(void)
+{
+	TYPE(dbus, "struct DBusError", DBusError);
+	FIELD(dbus, "struct DBusError", DBusError, message);
+	check_i386_size(&emu_hl_lib_dbus, "struct DBusError", 16);
+	// the thunks keep the host's iterators: what the guest has is only a place for them
+	check_i386_size(&emu_hl_lib_dbus, "struct DBusMessageIter", 56);
+}
+#endif
+
 #if MLDR_TEST_X11
 extern const struct emu_hl_library emu_hl_lib_X11, emu_hl_lib_XRandR, emu_hl_lib_Xi, emu_hl_lib_Xcursor;
 
@@ -154,6 +170,9 @@ int main(void)
 	FIELD(fontconfig, "struct _FcFontSet", FcFontSet, fonts);
 #if MLDR_TEST_X11
 	check_x11();
+#endif
+#if MLDR_TEST_DBUS
+	check_dbus();
 #endif
 
 	static const char* const names[] = { "FT_Load_Glyph", "FcFontMatch", "png_read_png", "jpeg_read_scanlines",
