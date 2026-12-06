@@ -147,13 +147,10 @@ int __dserver_process_lifetime_pipe_fd = -1;
 #if defined(__x86_64__) || defined(__aarch64__)
 static void load64(int fd, bool expect_dylinker, struct load_results* lr);
 #endif
-#ifdef __x86_64__
-static void reexec32(char** argv);
-#endif
 static void maybe_exec_external_emulator(uint32_t cputype, char** argv);
 static void load32(int fd, bool expect_dylinker, struct load_results* lr);
 #if defined(__x86_64__)
-static bool i386_in_process(void);
+static void require_i386_in_process(void);
 #endif
 static void load_fat(int fd, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
@@ -466,13 +463,9 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 		lseek(fd, 0, SEEK_SET);
 		load32(fd, expect_dylinker, lr);
 #else
-		if (i386_in_process()) {
-			lseek(fd, 0, SEEK_SET);
-			load32(fd, expect_dylinker, lr);
-		} else {
-			// Re-run self as mldr32
-			reexec32(argv);
-		}
+		require_i386_in_process();
+		lseek(fd, 0, SEEK_SET);
+		load32(fd, expect_dylinker, lr);
 #endif
 	}
 	else if (mldr_fat_is_magic((const uint8_t*) &magic))
@@ -585,11 +578,8 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #if !__x86_64__
 		load32(fd, expect_dylinker, lr);
 #else
-		if (i386_in_process())
-			load32(fd, expect_dylinker, lr);
-		else
-			// Re-run self as mldr32
-			reexec32(argv);
+		require_i386_in_process();
+		load32(fd, expect_dylinker, lr);
 #endif
 	}
 };
@@ -621,9 +611,6 @@ int native_prot(int prot)
 }
 
 #if defined(__x86_64__)
-// Whether this mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h), instead of
-// executing mldr32 for it: it does where the build has the backend and the kernel runs 32-bit code, unless
-// DARLING_I386_IN_PROCESS=0 is in the environment.
 #if __x86_64__
 // The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h). darlingserver takes the task's
 // from the exec check-in, and lays out the Mach messages it delivers (out-of-line memory and port descriptors) and
@@ -639,47 +626,24 @@ int mldr_rpc_architecture(void)
 }
 #endif
 
-static bool i386_in_process(void)
+// This mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h). Exits when it
+// cannot: the build has no i386 backend, or the kernel runs no 32-bit code.
+static void require_i386_in_process(void)
 {
 #if DARLING_EMU_COMPAT32
-	const char* setting = getenv("DARLING_I386_IN_PROCESS");
-	if (setting != NULL && strcmp(setting, "0") == 0)
-		return false;
 	char why[160];
-	if (!emu_compat32_supported(why, sizeof(why))) {
-		fprintf(stderr, "mldr: running i386 code through mldr32: %s\n", why);
-		return false;
-	}
-	return true;
+	if (emu_compat32_supported(why, sizeof(why)))
+		return;
+	fprintf(stderr, "mldr: cannot run the i386 program %s: %s\n", exec_path ? exec_path : "(unknown)", why);
 #else
-	return false;
+	fprintf(stderr, "mldr: cannot run the i386 program %s: this build has no i386 backend (DARLING_EMU_GUESTS)\n",
+		exec_path ? exec_path : "(unknown)");
 #endif
+	exit(1);
 }
 #endif
 
-static void reexec32(char** argv)
-{
-	char selfpath[1024];
-	ssize_t len;
-
-	len = readlink("/proc/self/exe", selfpath, sizeof(selfpath)-3);
-	if (len == -1)
-	{
-		perror("Cannot readlink /proc/self/exe");
-		abort();
-	}
-
-	selfpath[len] = '\0';
-	strcat(selfpath, "32");
-
-	execv(selfpath, argv);
-
-	perror("Cannot re-execute as 32-bit process");
-	abort();
-}
-
-// The architecture this mldr is built for, and whether it runs `cputype` itself: its own architecture, and
-// i386 on x86_64 hosts (through mldr32, see reexec32())
+// The architecture this mldr is built for, and whether it runs `cputype` itself, as the host's own code
 #if defined(__x86_64__)
 #define MLDR_SELF_CPU_TYPE CPU_TYPE_X86_64
 #elif defined(__i386__)
@@ -692,10 +656,6 @@ static void reexec32(char** argv)
 
 static bool host_runs_cputype(uint32_t cputype)
 {
-#if defined(__x86_64__)
-	if (cputype == CPU_TYPE_X86)
-		return true;
-#endif
 	return cputype == MLDR_SELF_CPU_TYPE;
 }
 
@@ -735,6 +695,14 @@ static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
 
 	in_process = (cputype & CPU_ARCH_ABI64) ? mldr_emulated_cputype64((int32_t) cputype)
 		: mldr_emulated_cputype32((int32_t) cputype);
+#if DARLING_EMU_COMPAT32
+	// i386 runs here only where the kernel runs 32-bit code
+	if (in_process && cputype == CPU_TYPE_X86)
+	{
+		char why[160];
+		in_process = emu_compat32_supported(why, sizeof(why));
+	}
+#endif
 	if (!emu_external_wanted(host_runs_cputype(cputype), in_process, result != EMU_EXTERNAL_NOT_CONFIGURED,
 			config.replace_native, external_guest_cputype != 0))
 		return;

@@ -21,7 +21,7 @@
 #undef GEN_32BIT
 
 #if defined(__x86_64__)
-// An x86_64 host gives the guest the host's own x86 commpage (commpage.c), the one mldr32 makes.
+// An x86_64 host gives the guest the host's own x86 commpage (commpage.c).
 #define PRIVATE
 #include <i386/cpu_capabilities.h>
 #define COMMPAGE_VERSION      _COMM_PAGE_THIS_VERSION

@@ -18,7 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // An i386 program that calls the wrapped host libraries FreeType, libpng, libjpeg, giflib, libtiff and fontconfig
-// (src/native), through the in-process bridge (src/startup/mldr/emu/emu_hostlib32.c) or through mldr32. It covers
+// (src/native), through the in-process bridge (src/startup/mldr/emu/emu_hostlib32.c). It covers
 // structs whose layout differs (FT_FaceRec, FT_GlyphSlotRec, jpeg_compress_struct, GifFileType, FcFontSet), pointers
 // into them, callbacks (outline decomposition, png and gif I/O, the TIFF client procedures), a png row array whose
 // length only libpng knows, and TIFFGetField. Built against the host's headers, as Darling's own i386 code is:
@@ -254,13 +254,7 @@ static void test_jpeg(void)
 	jpeg_destroy_decompress(&dc);
 	CHECK(maxdiff < 16, "jpeg decoded: largest difference %d", maxdiff);
 	// out came from the host's malloc, and the caller releases it with free(): Darwin's free() hands a block no zone
-	// owns to the host (one it does not take aborts the program). mldr32 (DARLING_I386_IN_PROCESS=0) has no such path:
-	// there the block cannot be released.
-	const char* mode = getenv("DARLING_I386_IN_PROCESS");
-	if (mode != NULL && strcmp(mode, "0") == 0) {
-		printf("skip: freeing the jpeg_mem_dest buffer (mldr32)\n");
-		return;
-	}
+	// owns to the host (one it does not take aborts the program).
 	free(out);
 	CHECK(1, "the guest freed the buffer jpeg_mem_dest allocated");
 }

@@ -163,7 +163,7 @@ static void reset(const char* value)
 
 static void invoke(void)
 {
-	char* argv[] = { "mldr32", "guest", NULL };
+	char* argv[] = { "mldr", "guest", NULL };
 	struct load_results lr = { .argv = argv };
 	expected_argv = argv;
 	ensure_top_range_free(&lr, sizeof(void*) == 8, 0x10000);

@@ -1,7 +1,6 @@
 // Host-side test of mldr's commpage_setup(): the commpage is mapped at its
 // fixed address without replacing anything already there (setup exits with
 // status 1 instead), it is filled in, and it is read-only afterwards.
-// Built as a 64-bit program, and as a 32-bit one where mldr32 is built.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -197,8 +196,8 @@ int main(void)
 	uintptr_t base = area_base();
 	size_t length = area_length();
 
-	// A 32-bit process may find its own stack in the range; mldr32 then
-	// executes itself again (ensure_top_range_free()). Nothing to test then.
+	// The process may find its own stack in the range; mldr then executes
+	// itself again (ensure_top_range_free()). Nothing to test then.
 	void* probe = mmap((void*) base, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (probe != (void*) base) {
 		printf("SKIP: the commpage range is not free in this process\n");

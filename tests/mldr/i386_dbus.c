@@ -19,7 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // An i386 program that uses the host's libdbus-1 through Darling's wrapper (libdbus.dylib, src/native), as AppKit's
 // D-Bus integrations do: in process through the bridge (src/startup/mldr/emu/emu_hostlib32.c and the iterator thunks
-// of emu_hostlib32_dbus.c), or through mldr32. It covers DBusError (its bitfields and strings), a private connection
+// of emu_hostlib32_dbus.c). It covers DBusError (its bitfields and strings), a private connection
 // to a bus, a method call with a reply (ListNames: an array of strings read with a recursing iterator), and a signal
 // the program sends itself with arguments of every basic type, an array of int32 (fixed array), a variant and a
 // dictionary, which it reads back. Built against the host's headers, as Darling's own i386 code is (their

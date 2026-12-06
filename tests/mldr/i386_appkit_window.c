@@ -19,7 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // An i386 Cocoa program that opens a window, draws into it (a filled rectangle and a line of text) and quits after
 // two seconds: Darling's i386 AppKit and CoreGraphics on the host's display libraries (and libdbus, which AppKit binds
-// when it loads), in process through the host-library bridge (src/startup/mldr/emu/emu_hostlib32.c) or through mldr32.
+// when it loads), in process through the host-library bridge (src/startup/mldr/emu/emu_hostlib32.c).
 // It loads AppKit and the Objective-C runtime with dlopen and calls them through the runtime, as the SDK of the source
 // tree can neither compile AppKit's headers for i386 (they need Carbon headers it lacks) nor link against it. It
 // prints how often the view was drawn and whether the window is visible, then PASS (exit status 0) or FAIL (1); the
@@ -28,8 +28,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //   clang -target i386-apple-macos10.13 -isysroot $SDK -o i386_appkit_window tests/mldr/i386_appkit_window.c
 //
 // Run it in Darling with DISPLAY set to an X server of your own (Xvfb), or with WAYLAND_DISPLAY set to the full host
-// path of a headless compositor's socket and DARLING_APPKIT_BACKEND=wayland, and again with DARLING_I386_IN_PROCESS=0
-// for mldr32; DBUS_SESSION_BUS_ADDRESS may name a private bus (dbus-daemon --session) or be "disabled:".
+// path of a headless compositor's socket and DARLING_APPKIT_BACKEND=wayland; DBUS_SESSION_BUS_ADDRESS may name a
+// private bus (dbus-daemon --session) or be "disabled:".
 
 typedef struct { float x, y, width, height; } Rect32; // NSRect: CGFloat is float on i386
 typedef struct { float x, y; } Point32;
