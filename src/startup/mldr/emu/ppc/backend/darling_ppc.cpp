@@ -22,6 +22,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "../emu_ppc_backend.h"
 
+#include <csignal>
+#include <mutex>
+
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Host.h"
 #include "Core/PowerPC/Interpreter/ExceptionUtils.h"
@@ -103,6 +106,12 @@ public:
 			kind = EMU_PPC_EXCEPTION_ALIGNMENT;
 			address = state.spr[SPR_DAR];
 		}
+		else if (state.Exceptions & EXCEPTION_ISI)
+		{
+			// an instruction fetch from memory that is not there: the address is the instruction's
+			kind = EMU_PPC_EXCEPTION_DATA;
+			address = state.pc;
+		}
 		else
 		{
 			kind = EMU_PPC_EXCEPTION_DATA;
@@ -125,6 +134,44 @@ private:
 	const emu_ppc_host_ops* m_ops;
 	Interpreter* m_interpreter = nullptr;
 };
+struct sigaction g_previous_segv;
+struct sigaction g_previous_bus;
+
+// A guest load, store or fetch of memory that is not mapped (or not with that access) faults on the host. The
+// interpreter turns it into the guest's DSI or ISI exception, which reaches mldr as EMU_PPC_EXCEPTION_DATA. Any
+// other fault is mldr's own, and goes to the handler that was there before.
+void HostFaultHandler(int sig, siginfo_t* info, void* context)
+{
+	Interpreter::HandleHostFault(info->si_addr);
+	const struct sigaction& previous = sig == SIGBUS ? g_previous_bus : g_previous_segv;
+	if (previous.sa_flags & SA_SIGINFO)
+	{
+		previous.sa_sigaction(sig, info, context);
+	}
+	else if (previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN)
+	{
+		previous.sa_handler(sig);
+	}
+	else
+	{
+		// the default action: the fault happens again when the handler returns
+		signal(sig, SIG_DFL);
+	}
+}
+
+void InstallHostFaultHandler()
+{
+	static std::once_flag once;
+	std::call_once(once, [] {
+		struct sigaction action = {};
+		action.sa_sigaction = HostFaultHandler;
+		// SA_NODEFER: HandleHostFault leaves the handler with a longjmp, which keeps the signal mask
+		action.sa_flags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK;
+		sigemptyset(&action.sa_mask);
+		sigaction(SIGSEGV, &action, &g_previous_segv);
+		sigaction(SIGBUS, &action, &g_previous_bus);
+	});
+}
 }  // namespace
 
 extern "C" __attribute__((visibility("default"))) uint32_t darling_ppc_abi_version(void)
@@ -147,5 +194,6 @@ extern "C" __attribute__((visibility("default"))) void darling_ppc_run(emu_ppc_c
 	DarlingHost host(cpu, ops);
 	Interpreter interpreter(state, mmu, host);
 	host.SetInterpreter(&interpreter);
+	InstallHostFaultHandler();
 	interpreter.Run();
 }
