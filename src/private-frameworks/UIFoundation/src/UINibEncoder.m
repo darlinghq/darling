@@ -166,6 +166,11 @@ static uint8_t integerType(int64_t value)
     return YES;
 }
 
+- (BOOL) isUnorderedCollectionSortingEnabled
+{
+    return NO;
+}
+
 #pragma mark - Tables
 
 // Adds an object of the class and returns its index; objects are numbered in the order added.
@@ -510,6 +515,72 @@ static BOOL isBuiltinClassName(NSString *name)
         if ([object->values[i].key isEqualToString: key])
             return YES;
     return NO;
+}
+
+// An object that encodes values without a key (NSMapTable and NSHashTable do) has them archived
+// under the keys "$0", "$1" and so on, in the order they were encoded, which is what
+// UINibDecoder reads them back by.
+- (void) encodeValueOfObjCType: (const char *) type at: (const void *) address
+{
+    // Counted before anything is checked, as UINibDecoder counts.
+    NSString *key = [NSString stringWithFormat: @"$%u", (unsigned) _s->objects[_s->current].sequence++];
+    if (type == NULL || address == NULL)
+        return;
+    switch (*type) {
+    case '@':
+        [self _appendObject: *(const id *) address forKey: key conditional: NO];
+        break;
+    case 'B':
+        [self _appendBool: *(const BOOL *) address forKey: key];
+        break;
+    case 'c':
+        [self _appendInteger: *(const signed char *) address forKey: key];
+        break;
+    case 'C':
+        [self _appendInteger: *(const unsigned char *) address forKey: key];
+        break;
+    case 's':
+        [self _appendInteger: *(const short *) address forKey: key];
+        break;
+    case 'S':
+        [self _appendInteger: *(const unsigned short *) address forKey: key];
+        break;
+    case 'i':
+        [self _appendInteger: *(const int *) address forKey: key];
+        break;
+    case 'I':
+        [self _appendInteger: *(const unsigned int *) address forKey: key];
+        break;
+    case 'l':
+        [self _appendInteger: *(const long *) address forKey: key];
+        break;
+    case 'q':
+        [self _appendInteger: *(const long long *) address forKey: key];
+        break;
+    case 'L':
+    case 'Q': {
+        unsigned long long value = *type == 'L' ? *(const unsigned long *) address : *(const unsigned long long *) address;
+        if (value > INT64_MAX)
+            [NSException raise: NSInvalidArchiveOperationException format: @"the value %llu does not fit a signed 64-bit integer", value];
+        [self _appendInteger: (int64_t) value forKey: key];
+        break;
+    }
+    case 'f':
+        [self _appendFloat: *(const float *) address forKey: key];
+        break;
+    case 'd':
+        [self _appendDouble: *(const double *) address forKey: key];
+        break;
+    default:
+        [NSException raise: NSInvalidArchiveOperationException
+                    format: @"UINibEncoder cannot encode a value of type %s without a key", type];
+    }
+}
+
+- (void) encodeDataObject: (NSData *) data
+{
+    [NSException raise: NSInvalidArchiveOperationException
+                format: @"UINibEncoder supports keyed coding only (encodeDataObject:)"];
 }
 
 #pragma mark - Collections
