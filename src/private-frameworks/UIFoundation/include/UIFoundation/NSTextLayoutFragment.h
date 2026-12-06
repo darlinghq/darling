@@ -47,6 +47,7 @@ typedef NS_ENUM(NSInteger, NSTextLayoutFragmentState) {
     CGFloat _topMargin;
     CGFloat _bottomMargin;
     NSTextLayoutFragmentState _state;
+    NSAttributedString *_displayText; // the element's text with the default font where it has none
 }
 
 // A nil range is the whole element.

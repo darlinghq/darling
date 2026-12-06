@@ -17,8 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// NSTextLayoutManager's text segments, written from the public TextKit 2 documentation: the rectangles of a range of text,
-// one per line, from the NSTextLineFragments of the layout fragments the range touches.
+
 
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSTextStorage.h>
@@ -48,10 +47,20 @@ static NSAttributedString *placeholder(NSUInteger length) {
 
 - (NSMutableAttributedString *) _renderingStore {
     NSUInteger length = [self _textLength];
-    if (_renderingAttributes == nil || [_renderingAttributes length] != length) {
-        [_renderingAttributes release];
-        _renderingAttributes = [[NSMutableAttributedString alloc] initWithAttributedString: placeholder(length)];
+    if (_renderingAttributes != nil && [_renderingAttributes length] != length) {
+        // A text storage delegate runs before the edit notification: an edit that is being processed is applied now, and the
+        // notification then skips it. Anything else that leaves the lengths different cannot be followed and starts over.
+        if (!_renderingAdjustedForEdit && ([_observedStorage editedMask] & NSTextStorageEditedCharacters) != 0) {
+            [self _adjustRenderingAttributesForEditedRange: [_observedStorage editedRange] changeInLength: [_observedStorage changeInLength]];
+            _renderingAdjustedForEdit = YES;
+        }
+        if ([_renderingAttributes length] != length) {
+            [_renderingAttributes release];
+            _renderingAttributes = nil;
+        }
     }
+    if (_renderingAttributes == nil)
+        _renderingAttributes = [[NSMutableAttributedString alloc] initWithAttributedString: placeholder(length)];
     return _renderingAttributes;
 }
 

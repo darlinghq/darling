@@ -54,6 +54,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     NSTextStorage *_observedStorage;
     NSMutableAttributedString *_renderingAttributes; // one character per document character; rendering attributes only
     id _renderingAttributesValidator;
+    BOOL _renderingAdjustedForEdit;  // the edit being processed is already applied to _renderingAttributes
     id _viewportLayoutController;
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
 }

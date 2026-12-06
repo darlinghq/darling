@@ -49,6 +49,7 @@
     [_rangeInElement release];
     [_textLineFragments release];
     [_layoutQueue release];
+    [_displayText release];
     [super dealloc];
 }
 
@@ -103,6 +104,8 @@
 - (void) invalidateLayout {
     [_textLineFragments release];
     _textLineFragments = [[NSArray alloc] init];
+    [_displayText release];
+    _displayText = nil;
     _state = NSTextLayoutFragmentStateNone;
     // The fragments after this one move with it, so the manager lays them out again.
     NSUInteger start = _NSTextOffsetOfLocation([_rangeInElement location]);
@@ -115,6 +118,20 @@
     NSAttributedString *text = [_textElement isKindOfClass: [NSTextParagraph class]]
                                        ? [(NSTextParagraph *) _textElement attributedString]
                                        : nil;
+    if (text != nil && _displayText == nil) {
+        // Text without a font is shown in the default font, as in the text system, so that it has lines to measure.
+        NSMutableAttributedString *completed = [[text mutableCopy] autorelease];
+        id defaultFont = [(id) CTFontCreateWithName(CFSTR("Helvetica"), 12, NULL) autorelease];
+        [text enumerateAttribute: NSFontAttributeName
+                         inRange: NSMakeRange(0, [text length])
+                         options: 0
+                      usingBlock: ^(id font, NSRange run, BOOL *stop) {
+            if (font == nil)
+                [completed addAttribute: NSFontAttributeName value: defaultFont range: run];
+        }];
+        _displayText = [completed copy];
+    }
+    text = _displayText ?: text;
     if (text == nil) {
         *range = NSMakeRange(0, 0);
         return [[[NSAttributedString alloc] initWithString: @""] autorelease];
@@ -156,8 +173,10 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
     NSRange range;
     NSAttributedString *text = [self _text: &range];
     NSString *string = [text string];
-    NSParagraphStyle *style = range.length > 0
-            ? [text attribute: NSParagraphStyleAttributeName atIndex: range.location effectiveRange: NULL]
+    // An empty line at the end of a paragraph has that paragraph's style.
+    NSUInteger styleIndex = range.length > 0 ? range.location : (range.location > 0 ? range.location - 1 : NSNotFound);
+    NSParagraphStyle *style = styleIndex != NSNotFound && styleIndex < [text length]
+            ? [text attribute: NSParagraphStyleAttributeName atIndex: styleIndex effectiveRange: NULL]
             : nil;
 
     // Lines are measured from the text's left edge: the padding and the indents come first.
@@ -177,14 +196,19 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
         CGFloat available = MAX(0, rightEdge - left);
         NSUInteger end = NSMaxRange(range);
         if (wraps && start < end) {
-            // One measure of the whole rest settles the common case of a line that fits.
-            NSTextLineFragment *rest = [[[NSTextLineFragment alloc] initWithAttributedString: text
-                                                                                       range: NSMakeRange(start, end - start)]
-                    autorelease];
-            if ([rest typographicBounds].size.width > available ||
-                [string rangeOfCharacterFromSet: lineBreakCharacters()
-                                        options: 0
-                                          range: NSMakeRange(start, end - start)].location != NSNotFound)
+            // One measure of the whole paragraph settles the common case of a line that fits; later lines only exist because
+            // it did not, so they go straight to the typesetter (measuring the rest for each line would be quadratic).
+            BOOL fits = NO;
+            if (lines.count == 0) {
+                NSTextLineFragment *rest = [[[NSTextLineFragment alloc] initWithAttributedString: text
+                                                                                           range: NSMakeRange(start, end - start)]
+                        autorelease];
+                fits = [rest typographicBounds].size.width <= available &&
+                       [string rangeOfCharacterFromSet: lineBreakCharacters()
+                                               options: 0
+                                                 range: NSMakeRange(start, end - start)].location == NSNotFound;
+            }
+            if (!fits)
                 end = lineEnd(typesetter, string, range, start, available, mode == NSLineBreakByCharWrapping);
         }
         NSTextLineFragment *line = [[[NSTextLineFragment alloc] initWithAttributedString: text

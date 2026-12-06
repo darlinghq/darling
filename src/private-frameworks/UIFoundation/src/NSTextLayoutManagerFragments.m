@@ -39,13 +39,17 @@
 }
 
 // Drops the fragments from the first one that an edit at `offset` can change: the one that holds the offset or comes after it,
-// and the last one when the offset is its end and it has no separator to end it (typing there extends it). With 0 all of them.
+// and the one that ends at the offset when nothing closes it for good (no separator, or a lone CR that a new LF extends).
+// With 0 all of them.
 - (void) _invalidateFragmentsFromOffset: (NSUInteger) offset {
     NSUInteger keep = 0;
     while (keep < [_laidOutFragments count]) {
         NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: keep];
         NSUInteger end = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
-        if (end > offset || (end == offset && [(NSTextParagraph *) [fragment textElement] paragraphSeparatorRange] == nil))
+        // A fragment that ends at the offset is kept when a separator ends it, unless that separator is a lone CR, which a
+        // new LF at the offset would turn into a CRLF.
+        NSTextRange *separator = [(NSTextParagraph *) [fragment textElement] paragraphSeparatorRange];
+        if (end > offset || (end == offset && (separator == nil || [[[[self _contentStorage] textStorage] string] characterAtIndex: end - 1] == '\r')))
             break;
         keep++;
     }
@@ -190,20 +194,22 @@
     if (offset == NSNotFound || offset > length)
         return location;
 
+    // The next fragment is looked up by offset after every block call, since the block may edit the text, which drops
+    // fragments.
     id<NSTextLocation> stopped = location;
     if (!reverse) {
-        NSUInteger index = offset < length ? [self _fragmentIndexForOffset: offset] : NSNotFound;
-        while (index != NSNotFound) {
-            if (index >= [_laidOutFragments count] && ![self _layOutNextFragment])
-                break;
+        for (NSUInteger next = offset; next < [self _textLength];) {
+            NSUInteger index = [self _prepareLayout] ? [self _fragmentIndexForOffset: next] : NSNotFound;
+            if (index == NSNotFound)
+                return stopped;
             NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: index];
             stopped = [[fragment rangeInElement] endLocation];
+            next = _NSTextOffsetOfLocation(stopped);
             if (!block(fragment))
                 return stopped;
-            index++;
         }
-        NSTextLayoutFragment *extra = wantsExtra ? [self _extraLineFragmentCreating] : nil;
-        if (extra != nil && (offset <= length)) {
+        NSTextLayoutFragment *extra = wantsExtra && [self _prepareLayout] ? [self _extraLineFragmentCreating] : nil;
+        if (extra != nil) {
             stopped = [[extra rangeInElement] endLocation];
             block(extra);
         }
@@ -217,15 +223,15 @@
         if (!block(extra))
             return stopped;
     }
-    if (offset == 0)
-        return stopped;
-    NSUInteger index = [self _fragmentIndexForOffset: offset - 1];
-    while (index != NSNotFound) {
+    for (NSUInteger next = offset; next > 0 && next <= [self _textLength];) {
+        NSUInteger index = [self _prepareLayout] ? [self _fragmentIndexForOffset: next - 1] : NSNotFound;
+        if (index == NSNotFound)
+            return stopped;
         NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: index];
         stopped = [[fragment rangeInElement] location];
-        if (!block(fragment) || index == 0)
+        next = _NSTextOffsetOfLocation(stopped);
+        if (!block(fragment))
             break;
-        index--;
     }
     return stopped;
 }
@@ -253,10 +259,18 @@
         if (![self _layOutNextFragment])
             break;
     }
-    for (NSTextLayoutFragment *fragment in _laidOutFragments) {
+    // The frames stack downwards, so the first fragment whose bottom (with its margin) is below the point is found by bisection.
+    NSUInteger low = 0, high = [_laidOutFragments count];
+    while (low < high) {
+        NSUInteger middle = (low + high) / 2;
+        NSTextLayoutFragment *fragment = [_laidOutFragments objectAtIndex: middle];
         if (position.y < CGRectGetMaxY([fragment layoutFragmentFrame]) + [fragment bottomMargin])
-            return fragment;
+            high = middle;
+        else
+            low = middle + 1;
     }
+    if (low < [_laidOutFragments count])
+        return [_laidOutFragments objectAtIndex: low];
     NSTextLayoutFragment *extra = [self _extraLineFragmentCreating];
     if (extra != nil && position.y < CGRectGetMaxY([extra layoutFragmentFrame]))
         return extra;
