@@ -41,6 +41,9 @@ enum pef_status {
 	PEF_ERR_LOADER_SECTION,
 	PEF_ERR_LOADER_STRING,
 	PEF_ERR_LOADER_SYMBOL_RANGE,
+	PEF_ERR_RELOC_BAD_OPCODE,
+	PEF_ERR_RELOC_THIRD_PARTY,
+	PEF_ERR_RELOC_BOUNDS,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -162,5 +165,26 @@ enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader
    whose symbols are not all inside the symbol table. */
 enum pef_status pef_loader_library(const struct pef_loader *l, uint32_t index, struct pef_import_library *out);
 enum pef_status pef_loader_symbol(const struct pef_loader *l, uint32_t index, struct pef_import_symbol *out);
+
+/* One section as the relocations see it: where it was instantiated (guest address) and its
+ * defaultAddress from the section header. */
+struct pef_reloc_section {
+	uint32_t address;
+	uint32_t default_address;
+	uint8_t instantiated;
+};
+
+struct pef_reloc_ctx {
+	const struct pef_reloc_section *sections;  /* indexed by section number */
+	uint32_t section_count;
+	const uint32_t *imports;  /* guest address of each imported symbol, by import index */
+	uint32_t import_count;
+};
+
+/* Runs reloc_blocks 16-bit big-endian relocation blocks (Listing 8-6) over section, which is
+ * section_len bytes. relocAddress starts at offset 0. All values are guest uint32 and stored
+ * big-endian. On failure the section may be partly relocated and must be discarded. */
+enum pef_status pef_relocate(uint8_t *section, uint32_t section_len, const uint8_t *relocs,
+	uint32_t reloc_blocks, const struct pef_reloc_ctx *ctx);
 
 #endif

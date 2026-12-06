@@ -35,6 +35,9 @@ const char *pef_status_string(enum pef_status status)
 	case PEF_ERR_LOADER_SECTION: return "main, init or term does not name a position in an instantiated section";
 	case PEF_ERR_LOADER_STRING: return "name is not NUL-terminated inside the loader string table";
 	case PEF_ERR_LOADER_SYMBOL_RANGE: return "imported library symbols exceed the imported symbol table";
+	case PEF_ERR_RELOC_BAD_OPCODE: return "undefined relocation opcode";
+	case PEF_ERR_RELOC_THIRD_PARTY: return "third-party relocation opcode";
+	case PEF_ERR_RELOC_BOUNDS: return "relocation outside the section";
 	}
 	return "unknown status";
 }
