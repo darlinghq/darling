@@ -27,6 +27,12 @@ static int compare_ints(const void* a, const void* b)
 
 int main(int argc, char** argv, char** envp)
 {
+	// `fault`: a load from an address that is not mapped, which ends the program with SIGSEGV
+	if (argc > 1 && strcmp(argv[1], "fault") == 0) {
+		volatile int* nowhere = (volatile int*)16;
+		return *nowhere;
+	}
+
 	printf("hello from ppc, through dyld and libSystem\n");
 
 	check(argc >= 1 && argv[0] != NULL && argv[argc] == NULL, "argv");
