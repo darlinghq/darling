@@ -53,6 +53,8 @@ enum pef_status {
 	PEF_ERR_RELOC_REPEAT_STALL,
 	PEF_ERR_RELOC_HEADER_SECTION,
 	PEF_ERR_RELOC_HEADER_DUPLICATE,
+	PEF_ERR_PREPARE_BUFFER,
+	PEF_ERR_PREPARE_ADDRESS,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -202,5 +204,20 @@ struct pef_reloc_header {
 	uint32_t reloc_count;  /* 16-bit relocation blocks */
 	uint32_t first_reloc_offset;  /* bytes from the start of the relocation area */
 };
+
+/* Main, init or term of a loader, as the guest address of the transition vector (Listing 8-3). */
+struct pef_entry {
+	uint8_t present;
+	uint32_t address;
+};
+
+struct pef_entry_points {
+	struct pef_entry main, init, term;
+};
+
+/* Computes the entry points of l from the section addresses set by pef_instantiate. An absent entry
+   (section -1) has present 0. PEF_ERR_PREPARE_ADDRESS if an address does not fit 32 bits. */
+enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_reloc_section *sections,
+	struct pef_entry_points *out);
 
 #endif

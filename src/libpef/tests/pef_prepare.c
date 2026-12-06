@@ -4,6 +4,7 @@
 #include <pef/pef.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "pef_internal.h"
@@ -95,6 +96,8 @@ static void set_symbol(uint8_t *b, unsigned i, uint8_t class_byte, uint32_t name
 /* The pattern description of section 1 (24 bytes): blockCopy of 6 bytes, repeatedBlock of "AB" four
    times, zero for 10 bytes. */
 static const uint8_t pidata[12] = { 0x26, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x42, 0x03, 'A', 'B', 0x0A };
+static const uint8_t pidata_bytes[24] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 'A', 'B', 'A', 'B', 'A', 'B',
+	'A', 'B', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 /* AlphaLib (not weak) supplies symbols 0 and 1, of which 1 is weak; BetaLib (weak) supplies 2 and 3,
    of which 3 is weak. Main is the transition vector at offset 8 of the code, init the one at the
@@ -148,6 +151,153 @@ static enum pef_status headers_of(const uint8_t *b, struct pef_reloc_header *h)
 	enum pef_status st = open_all(b, &c, &l);
 
 	return st != PEF_OK ? st : pef_reloc_headers(&c, &l, h);
+}
+
+#define GUARD 8
+#define CODE_ADDR 0x10000u
+#define PIDATA_ADDR 0x20000u
+#define DATA_ADDR 0x30000u
+
+/* Host buffers for sections 0 to 2, each followed by a guard that must stay intact. */
+struct bufs {
+	uint8_t code[16 + GUARD], pidata[32 + GUARD], data[16 + GUARD];
+};
+
+static void bufs_init(struct bufs *x, uint8_t *hosts[NSEC])
+{
+	memset(x, 0xAA, sizeof *x);
+	memset(x->code + 16, 0xEE, GUARD);
+	memset(x->pidata + 32, 0xEE, GUARD);
+	memset(x->data + 16, 0xEE, GUARD);
+	hosts[0] = x->code; hosts[1] = x->pidata; hosts[2] = x->data; hosts[3] = NULL;
+}
+
+static int guards_intact(const struct bufs *x)
+{
+	unsigned i;
+
+	for (i = 0; i < GUARD; i++)
+		if (x->code[16 + i] != 0xEE || x->pidata[32 + i] != 0xEE || x->data[16 + i] != 0xEE)
+			return 0;
+	return 1;
+}
+
+static void set_addresses(struct pef_reloc_section *s)
+{
+	memset(s, 0, NSEC * sizeof *s);
+	s[0].address = CODE_ADDR; s[1].address = PIDATA_ADDR; s[2].address = DATA_ADDR;
+}
+
+static enum pef_status instantiate(const uint8_t *b, uint8_t *hosts[NSEC], struct pef_reloc_section *s)
+{
+	struct pef_container c;
+	enum pef_status st = pef_open(b, LEN, &c);
+
+	return st != PEF_OK ? st : pef_instantiate(&c, hosts, s);
+}
+
+static void test_instantiate(void)
+{
+	uint8_t b[LEN];
+	struct bufs x;
+	uint8_t *hosts[NSEC];
+	struct pef_reloc_section s[NSEC];
+	uint8_t want_code[16];
+	uint8_t want_data[16] = { 0, 0, 1, 0, 0, 0, 0, 0x10 };
+
+	memset(want_code, 0xC0, sizeof want_code);
+	build(b); bufs_init(&x, hosts); set_addresses(s);
+	put32(sec(b, 2) + 4, 0x500);  /* defaultAddress of section 2 */
+	CHECK_STATUS("instantiate ok", instantiate(b, hosts, s), PEF_OK);
+	CHECK("code copied", memcmp(x.code, want_code, 16) == 0);
+	CHECK("pattern data expanded, zero-filled to totalSize", memcmp(x.pidata, pidata_bytes, 24) == 0
+		&& memcmp(x.pidata + 24, "\0\0\0\0\0\0\0\0", 8) == 0);
+	CHECK("data copied then zero-filled over 0xAA", memcmp(x.data, want_data, 16) == 0);
+	CHECK("nothing written past totalSize", guards_intact(&x));
+	CHECK("flags and defaultAddress set", s[0].instantiated && s[1].instantiated && s[2].instantiated
+		&& !s[3].instantiated && s[2].default_address == 0x500 && s[0].default_address == 0);
+	CHECK("caller's addresses kept", s[0].address == CODE_ADDR && s[2].address == DATA_ADDR);
+
+	/* only unpackedSize bytes are read from the container: a section whose contents end the
+	   container, in a buffer of exactly that size (this is for ASan to catch) */
+	{
+		uint8_t *exact = malloc(LEN);
+
+		CHECK("allocation", exact != NULL);
+		if (exact != NULL) {
+			build(exact); bufs_init(&x, hosts); set_addresses(s);
+			put32(sec(exact, 2) + 20, LEN - 8);
+			CHECK_STATUS("contents at the end of the container", instantiate(exact, hosts, s), PEF_OK);
+			CHECK("bytes from the end of the container", memcmp(x.data, exact + LEN - 8, 8) == 0
+				&& memcmp(x.data + 8, "\0\0\0\0\0\0\0\0", 8) == 0);
+			free(exact);
+		}
+	}
+
+	/* a buffer is only needed when the section has bytes (GUESS G35) */
+	build(b); bufs_init(&x, hosts); set_addresses(s);
+	set_section(b, 2, 0, 0, 0, DATA_AT, PEF_SECTION_UNPACKED_DATA);
+	hosts[2] = NULL;
+	CHECK_STATUS("empty section without a buffer", instantiate(b, hosts, s), PEF_OK);
+	build(b); bufs_init(&x, hosts); set_addresses(s); hosts[1] = NULL;
+	CHECK_STATUS("missing buffer", instantiate(b, hosts, s), PEF_ERR_PREPARE_BUFFER);
+	build(b); bufs_init(&x, hosts); set_addresses(s); hosts[0] = NULL;
+	CHECK_STATUS("missing code buffer", instantiate(b, hosts, s), PEF_ERR_PREPARE_BUFFER);
+
+	/* the guest range of a section must fit 32 bits (GUESS G35) */
+	build(b); bufs_init(&x, hosts); set_addresses(s); s[0].address = 0xFFFFFFF0u;
+	CHECK_STATUS("section ends exactly at 2^32", instantiate(b, hosts, s), PEF_OK);
+	build(b); bufs_init(&x, hosts); set_addresses(s); s[0].address = 0xFFFFFFF1u;
+	CHECK_STATUS("section runs one byte past 2^32", instantiate(b, hosts, s), PEF_ERR_PREPARE_ADDRESS);
+	build(b); bufs_init(&x, hosts); set_addresses(s); s[2].address = 0xFFFFFFFFu;
+	CHECK_STATUS("last section wraps", instantiate(b, hosts, s), PEF_ERR_PREPARE_ADDRESS);
+	CHECK("nothing copied after a failed check", x.code[0] == 0xAA);
+
+	/* pattern data errors come through */
+	build(b); bufs_init(&x, hosts); set_addresses(s); b[PIDATA_AT + 7] = 0xA0;
+	CHECK_STATUS("reserved pattern opcode", instantiate(b, hosts, s), PEF_ERR_PIDATA_OPCODE);
+	build(b); bufs_init(&x, hosts); set_addresses(s); put32(sec(b, 1) + 12, 25);
+	CHECK_STATUS("pattern short of unpackedSize", instantiate(b, hosts, s), PEF_ERR_PIDATA_SHORT);
+	build(b); bufs_init(&x, hosts); set_addresses(s); put32(sec(b, 1) + 12, 23);
+	CHECK_STATUS("pattern past unpackedSize", instantiate(b, hosts, s), PEF_ERR_PIDATA_OVERRUN);
+	CHECK("guard intact after a pattern error", guards_intact(&x));
+}
+
+static void test_entry_points(void)
+{
+	uint8_t b[LEN];
+	struct pef_container c;
+	struct pef_loader l;
+	struct pef_reloc_section s[NSEC];
+	struct pef_entry_points e;
+
+	build(b); set_addresses(s);
+	CHECK_STATUS("open", open_all(b, &c, &l), PEF_OK);
+	CHECK_STATUS("entry points", pef_entry_points(&l, s, &e), PEF_OK);
+	CHECK("main is section 0 + 8", e.main.present && e.main.address == CODE_ADDR + 8);
+	CHECK("init is section 2 + 0", e.init.present && e.init.address == DATA_ADDR);
+	CHECK("no term", !e.term.present && e.term.address == 0);
+
+	build(b); put32(ld(b) + MAIN_SECTION, (uint32_t)PEF_NO_SECTION); put32(ld(b) + TERM_SECTION, 1);
+	put32(ld(b) + TERM_OFFSET, 0x1F);
+	CHECK_STATUS("open 2", open_all(b, &c, &l), PEF_OK);
+	CHECK_STATUS("entry points 2", pef_entry_points(&l, s, &e), PEF_OK);
+	CHECK("no main", !e.main.present && e.main.address == 0);
+	CHECK("term is section 1 + 0x1F", e.term.present && e.term.address == PIDATA_ADDR + 0x1F);
+
+	/* each entry's guest address must fit 32 bits (GUESS G35) */
+	s[0].address = 0xFFFFFFF7u;
+	build(b); CHECK_STATUS("open 3", open_all(b, &c, &l), PEF_OK);
+	CHECK_STATUS("main at the last byte", pef_entry_points(&l, s, &e), PEF_OK);
+	CHECK("main address 2^32-1", e.main.address == 0xFFFFFFFFu);
+	s[0].address = 0xFFFFFFF8u;
+	CHECK_STATUS("main past 2^32", pef_entry_points(&l, s, &e), PEF_ERR_PREPARE_ADDRESS);
+	set_addresses(s); s[2].address = 0xFFFFFFFFu; put32(ld(b) + INIT_OFFSET, 1);
+	CHECK_STATUS("open 4", open_all(b, &c, &l), PEF_OK);
+	CHECK_STATUS("init past 2^32", pef_entry_points(&l, s, &e), PEF_ERR_PREPARE_ADDRESS);
+	build(b); set_addresses(s); s[1].address = 0xFFFFFFF0u; put32(ld(b) + TERM_SECTION, 1); put32(ld(b) + TERM_OFFSET, 0x10);
+	CHECK_STATUS("open 5", open_all(b, &c, &l), PEF_OK);
+	CHECK_STATUS("term past 2^32", pef_entry_points(&l, s, &e), PEF_ERR_PREPARE_ADDRESS);
 }
 
 static void test_reloc_headers(void)
@@ -214,6 +364,8 @@ static void test_reloc_headers(void)
 int main(void)
 {
 	test_reloc_headers();
+	test_instantiate();
+	test_entry_points();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

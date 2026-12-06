@@ -32,4 +32,17 @@ static inline int pef_is_instantiated(uint8_t kind)
 enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pef_loader *l,
 	struct pef_reloc_header *headers);
 
+/* Copies, unpacks and zero-fills every instantiated section of c into its host buffer: hosts has
+   one entry per section, each at least totalSize bytes for an instantiated section (NULL is fine
+   for a size of 0 and for sections that are not instantiated). sections has one entry per section,
+   in which the caller sets address, the guest address of host[0]; the call sets default_address
+   and instantiated from the section headers. The bytes of an instantiated section end up as
+   unpackedSize bytes of its contents followed by zeros up to totalSize. Fails with
+   PEF_ERR_PREPARE_BUFFER for a missing buffer, PEF_ERR_PREPARE_ADDRESS if a section would run past
+   the 32-bit guest address space (GUESS G35) and with the pattern data statuses of
+   pef_unpack_pidata. Overlap between sections is the caller's business. On failure the buffers are
+   unspecified. */
+enum pef_status pef_instantiate(const struct pef_container *c, uint8_t *const *hosts,
+	struct pef_reloc_section *sections);
+
 #endif

@@ -41,3 +41,71 @@ enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pe
 	}
 	return PEF_OK;
 }
+
+enum pef_status pef_instantiate(const struct pef_container *c, uint8_t *const *hosts,
+	struct pef_reloc_section *sections)
+{
+	uint32_t i;
+
+	for (i = 0; i < c->section_count; i++) {
+		struct pef_section s;
+
+		pef_section(c, i, &s);
+		sections[i].default_address = s.default_address;
+		sections[i].instantiated = (uint8_t)pef_is_instantiated(s.kind);
+		if (!sections[i].instantiated)
+			continue;
+		if (s.total_size != 0 && hosts[i] == NULL)
+			return PEF_ERR_PREPARE_BUFFER;
+		if ((uint64_t)sections[i].address + s.total_size > (uint64_t)UINT32_MAX + 1)
+			return PEF_ERR_PREPARE_ADDRESS;
+	}
+	for (i = 0; i < c->section_count; i++) {
+		struct pef_section s;
+		const uint8_t *src;
+		enum pef_status st = PEF_OK;
+
+		pef_section(c, i, &s);
+		if (!sections[i].instantiated)
+			continue;
+		src = c->buf + s.container_offset;
+		if (s.kind == PEF_SECTION_PATTERN_DATA)
+			st = pef_unpack_pidata(src, s.packed_size, hosts[i], s.unpacked_size);
+		else if (s.unpacked_size != 0)
+			memcpy(hosts[i], src, s.unpacked_size);
+		if (st != PEF_OK)
+			return st;
+		if (s.total_size > s.unpacked_size)
+			memset(hosts[i] + s.unpacked_size, 0, s.total_size - s.unpacked_size);
+	}
+	return PEF_OK;
+}
+
+static enum pef_status entry(const struct pef_reloc_section *sections, int32_t section, uint32_t offset,
+	struct pef_entry *out)
+{
+	uint64_t address;
+
+	out->present = 0;
+	out->address = 0;
+	if (section == PEF_NO_SECTION)
+		return PEF_OK;
+	address = (uint64_t)sections[section].address + offset;
+	if (address > UINT32_MAX)
+		return PEF_ERR_PREPARE_ADDRESS;
+	out->present = 1;
+	out->address = (uint32_t)address;
+	return PEF_OK;
+}
+
+enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_reloc_section *sections,
+	struct pef_entry_points *out)
+{
+	enum pef_status st = entry(sections, l->main_section, l->main_offset, &out->main);
+
+	if (st == PEF_OK)
+		st = entry(sections, l->init_section, l->init_offset, &out->init);
+	if (st == PEF_OK)
+		st = entry(sections, l->term_section, l->term_offset, &out->term);
+	return st;
+}
