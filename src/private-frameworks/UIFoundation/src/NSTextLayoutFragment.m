@@ -252,8 +252,99 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
     _layoutFragmentFrame.origin = CGPointMake(0, originY);
 }
 
+// Underline and strikethrough: the style is the attribute's value as AppKit defines it (low bits the kind, 0x100 and up the
+// pattern); the line is as thick as the font's underline and takes the underline or strikethrough colour, else the text's colour.
+enum { DecorationKindMask = 0x0F, DecorationKindThick = 0x02, DecorationPatternMask = 0x700 };
+
+static BOOL decorationIsDouble(NSInteger style) {
+    // AppKit's NSUnderlineStyleDouble is 0x09; the header this framework is built with counts the styles from 0 and has 3.
+    NSInteger kind = style & DecorationKindMask;
+    return kind == 0x09 || kind == 0x03;
+}
+
+// Fills one decoration line from x0 to x1, centred on y, in the pattern of the style.
+static void fillDecorationLine(CGContextRef context, NSInteger style, CGFloat x0, CGFloat x1, CGFloat y, CGFloat thickness) {
+    CGFloat t = (style & DecorationKindMask) == DecorationKindThick ? 2 * thickness : thickness;
+    if (!(t > 0))
+        return;
+    CGFloat dot[] = { 1, 2 }, dash[] = { 3, 2 }, dashDot[] = { 3, 2, 1, 2 }, dashDotDot[] = { 3, 2, 1, 2, 1, 2 };
+    const CGFloat *cycle = NULL;
+    size_t count = 0;
+    switch (style & DecorationPatternMask) {
+        case NSUnderlinePatternDot: cycle = dot; count = 2; break;
+        case NSUnderlinePatternDash: cycle = dash; count = 2; break;
+        case NSUnderlinePatternDashDot: cycle = dashDot; count = 4; break;
+        case NSUnderlinePatternDashDotDot: cycle = dashDotDot; count = 6; break;
+        default: break;
+    }
+    if (cycle == NULL) {
+        CGContextFillRect(context, CGRectMake(x0, y - t / 2, x1 - x0, t));
+        return;
+    }
+    size_t i = 0;
+    for (CGFloat x = x0; x < x1; x += cycle[i++ % count] * t) {
+        if (i % 2 == 0)
+            CGContextFillRect(context, CGRectMake(x, y - t / 2, MIN(cycle[i % count] * t, x1 - x), t));
+    }
+}
+
+// Draws the underlines and strikethroughs of the characters of `line`, whose text (the paragraph's, with any rendering
+// attributes applied) is `text`. `origin` is where the line's top left corner goes.
+- (void) _drawDecorationsOfLine: (NSTextLineFragment *) line
+                           text: (NSAttributedString *) text
+                         origin: (CGPoint) origin
+                      inContext: (CGContextRef) context
+{
+    NSRange lineRange = [line characterRange];
+    BOOL flipped = CGContextGetCTM(context).d < 0;
+    // The baseline, and the direction away from the text towards the line's bottom.
+    CGFloat down = flipped ? 1 : -1;
+    CGFloat baseline = origin.y + down * [line glyphOrigin].y;
+    [text enumerateAttributesInRange: lineRange
+                             options: 0
+                          usingBlock: ^(NSDictionary *attributes, NSRange run, BOOL *stop) {
+        NSInteger underline = [[attributes objectForKey: NSUnderlineStyleAttributeName] integerValue];
+        NSInteger strikethrough = [[attributes objectForKey: NSStrikethroughStyleAttributeName] integerValue];
+        CTFontRef font = (CTFontRef) [attributes objectForKey: NSFontAttributeName];
+        if ((underline & DecorationKindMask) == 0 && (strikethrough & DecorationKindMask) == 0)
+            return;
+        if (font == nil)
+            return;
+        CGFloat x0 = origin.x + [line locationForCharacterAtIndex: (NSInteger) run.location].x;
+        CGFloat x1 = origin.x + [line locationForCharacterAtIndex: (NSInteger) NSMaxRange(run)].x;
+        CGFloat thickness = CTFontGetUnderlineThickness(font);
+        id foreground = [attributes objectForKey: (NSString *) kCTForegroundColorAttributeName];
+        if (foreground == nil)
+            foreground = (id) [[attributes objectForKey: NSForegroundColorAttributeName] CGColor];
+        CGContextSaveGState(context);
+        for (int pass = 0; pass < 2; pass++) {
+            NSInteger style = pass == 0 ? underline : strikethrough;
+            if ((style & DecorationKindMask) == 0)
+                continue;
+            NSColor *own = [attributes objectForKey: pass == 0 ? NSUnderlineColorAttributeName : NSStrikethroughColorAttributeName];
+            id color = own != nil ? (id) [own CGColor] : foreground;
+            if (color != nil)
+                CGContextSetFillColorWithColor(context, (CGColorRef) color);
+            // The font's underline position is negative below the baseline; the strikethrough crosses the middle of the lower
+            // case letters.
+            CGFloat y = pass == 0 ? baseline - down * CTFontGetUnderlinePosition(font)
+                                  : baseline - down * CTFontGetXHeight(font) / 2;
+            fillDecorationLine(context, style, x0, x1, y, thickness);
+            if (decorationIsDouble(style))
+                fillDecorationLine(context, style, x0, x1, y + down * 2 * thickness, thickness);
+        }
+        CGContextRestoreGState(context);
+    }];
+}
+
+static BOOL isDecorationKey(NSString *key) {
+    return [key isEqualToString: NSUnderlineStyleAttributeName] || [key isEqualToString: NSUnderlineColorAttributeName] ||
+           [key isEqualToString: NSStrikethroughStyleAttributeName] || [key isEqualToString: NSStrikethroughColorAttributeName];
+}
+
 // Draws the lines. The layout manager's rendering attributes are applied on top of the text's own: a background colour is
-// filled under its characters, and a foreground colour is drawn instead of the text's.
+// filled under its characters, a foreground colour is drawn instead of the text's, and underlines and strikethroughs, the
+// text's or the rendering attributes', are drawn over the characters.
 - (void) drawAtPoint: (CGPoint) point inContext: (CGContextRef) context {
     NSRange paragraphRange;
     NSAttributedString *text = [self _text: &paragraphRange];
@@ -263,7 +354,8 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
         CGRect bounds = [line typographicBounds];
         CGPoint origin = CGPointMake(point.x + bounds.origin.x, point.y + bounds.origin.y);
         NSRange lineRange = [line characterRange];
-        __block NSMutableArray *foregrounds = nil;
+        // The rendering attributes that change how the characters are drawn, as (local range, attributes) pairs.
+        __block NSMutableArray *overrides = nil;
         if (_textLayoutManager != nil && elementStart != NSNotFound) {
             [_textLayoutManager _enumerateRenderingRunsInRange: NSMakeRange(elementStart + lineRange.location, lineRange.length)
                                                     usingBlock: ^(NSRange run, NSDictionary *attributes) {
@@ -278,25 +370,44 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
                                                           right - left, bounds.size.height));
                     CGContextRestoreGState(context);
                 }
-                NSColor *foreground = [attributes objectForKey: NSForegroundColorAttributeName];
-                if (foreground != nil) {
-                    if (foregrounds == nil)
-                        foregrounds = [NSMutableArray array];
-                    [foregrounds addObject: [NSArray arrayWithObjects: [NSValue valueWithRange: local], foreground, nil]];
+                NSMutableDictionary *changes = nil;
+                for (NSString *key in attributes) {
+                    if (![key isEqualToString: NSForegroundColorAttributeName] && !isDecorationKey(key))
+                        continue;
+                    if (changes == nil)
+                        changes = [NSMutableDictionary dictionary];
+                    [changes setObject: [attributes objectForKey: key] forKey: key];
+                }
+                if (changes != nil) {
+                    if (overrides == nil)
+                        overrides = [NSMutableArray array];
+                    [overrides addObject: [NSArray arrayWithObjects: [NSValue valueWithRange: local], changes, nil]];
                 }
             }];
         }
         NSTextLineFragment *drawn = line;
-        if (foregrounds != nil) {
-            // The same line with the rendering foreground colours in the text's own attributes.
+        NSAttributedString *shown = text;
+        if (overrides != nil) {
+            // The same line with the rendering attributes in the text's own: the foreground colours go where the typesetter
+            // reads them.
             NSMutableAttributedString *coloured = [[text mutableCopy] autorelease];
-            for (NSArray *entry in foregrounds)
-                [coloured addAttribute: (NSString *) kCTForegroundColorAttributeName
-                                 value: (id) [[entry objectAtIndex: 1] CGColor]
-                                 range: [[entry objectAtIndex: 0] rangeValue]];
+            for (NSArray *entry in overrides) {
+                NSRange range = [[entry objectAtIndex: 0] rangeValue];
+                NSDictionary *changes = [entry objectAtIndex: 1];
+                for (NSString *key in changes) {
+                    id value = [changes objectForKey: key];
+                    if ([key isEqualToString: NSForegroundColorAttributeName]) {
+                        key = (NSString *) kCTForegroundColorAttributeName;
+                        value = (id) [value CGColor];
+                    }
+                    [coloured addAttribute: key value: value range: range];
+                }
+            }
+            shown = coloured;
             drawn = [[[NSTextLineFragment alloc] initWithAttributedString: coloured range: lineRange] autorelease];
         }
         [drawn drawAtPoint: origin inContext: context];
+        [self _drawDecorationsOfLine: drawn text: shown origin: origin inContext: context];
     }
 }
 
