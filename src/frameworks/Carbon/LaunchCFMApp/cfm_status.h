@@ -18,6 +18,25 @@ enum cfm_status {
 	CFM_ERR_PROTECT,    /* the host could not set a region's protection */
 };
 
+/* Why an import was not resolved: what the resolver last failed to find that was not weak. library and symbol
+   point into the PEF file's buffer; symbol is NULL for CFM_MISS_LIBRARY. */
+enum cfm_miss_reason {
+	CFM_MISS_NONE = 0,
+	CFM_MISS_LIBRARY,  /* no Mach-O library behind the CFM library */
+	CFM_MISS_SYMBOL,   /* the library does not have the symbol */
+};
+
+struct cfm_miss {
+	enum cfm_miss_reason reason;
+	const char *library;
+	const char *symbol;
+	unsigned symbol_class;
+};
+
+/* Writes the one-line description of m (empty for CFM_MISS_NONE) into buf, at most cap bytes with the NUL,
+   and returns its length as snprintf does. */
+int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap);
+
 /* section is the section the failure is about, value the number that the message quotes (the alignment
    exponent, or the page-rounded length). */
 struct cfm_error {
