@@ -1176,6 +1176,36 @@ static const struct callback* callback_of(const void* host_fn)
 
 // --- calls ---
 
+static bool has_float(const struct emu_hl_library* lib, uint16_t type)
+{
+	const struct emu_hl_type* t = ty(lib, type);
+	switch (t->kind) {
+	case EMU_HL_FLOAT:
+		return true;
+	case EMU_HL_ARRAY:
+		return has_float(lib, t->ref);
+	case EMU_HL_STRUCT:
+	case EMU_HL_UNION:
+		for (uint32_t i = 0; i < t->count; i++)
+			if (has_float(lib, lib->fields[t->first + i].type))
+				return true;
+		return false;
+	default:
+		return false;
+	}
+}
+
+// A struct or union passed or returned by value as an integer would be: one of 1, 2, 4 or 8 bytes with the same
+// layout on both sides and no floating-point member. The i386 caller passes its bytes on the stack and Darwin i386
+// returns them in %eax and %edx; the x86_64 and AAPCS64 hosts pass and return them in one integer register.
+static bool aggregate_as_integer(const struct emu_hl_library* lib, uint16_t type)
+{
+	const struct emu_hl_type* t = ty(lib, type);
+	const uint32_t size = t->size[HOST];
+	return (t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION) && (t->flags & EMU_HL_F_SAME) &&
+		t->size[I386] == size && (size == 1 || size == 2 || size == 4 || size == 8) && !has_float(lib, type);
+}
+
 const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t fn_type)
 {
 	const struct emu_hl_type* f = ty(lib, fn_type);
@@ -1204,6 +1234,8 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 				return "a long double";
 			break;
 		default:
+			if (aggregate_as_integer(lib, ti))
+				break;
 			return i < f->count ? "a struct or union passed by value" : "a struct or union returned by value";
 		}
 	}
@@ -1370,6 +1402,16 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 			v = t->size[I386] > 4 ? (w[0] | (uint64_t)w[1] << 32) : w[0];
 			is_fp = true;
 			break;
+		case EMU_HL_STRUCT:
+		case EMU_HL_UNION:
+			if (!aggregate_as_integer(lib, ti)) {
+				v = 0;
+				conv_fail(&c, "cannot pass", t->name);
+				break;
+			}
+			v = 0;
+			memcpy(&v, w, t->size[HOST]);
+			break;
 		case EMU_HL_POINTER: {
 			uint32_t count = 1;
 			const struct emu_hl_ann* a;
@@ -1452,6 +1494,17 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 				st->eax = (uint32_t)load_int(&st->eax, rt->size[I386], rt->kind == EMU_HL_SINT);
 		}
 		break;
+	case EMU_HL_STRUCT:
+	case EMU_HL_UNION: {
+		uint64_t bits = 0;
+		memcpy(&bits, &ret.x0, rt->size[HOST]);
+		st->eax = (uint32_t)bits;
+		if (rt->size[HOST] > 4) {
+			st->edx = (uint32_t)(bits >> 32);
+			st->ret_flags |= EMU_I386_RET_EDX;
+		}
+		break;
+	}
 	case EMU_HL_FLOAT: {
 		double dv;
 		if (rt->size[HOST] == 4) {
