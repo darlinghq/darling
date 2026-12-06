@@ -82,6 +82,7 @@ if (DARLING_EMU_GUESTS)
 		emu/emu_dlsym32.c
 		emu/emu_dlsym32_sigs.c
 		emu/emu_dlsym32_gl_sigs.c
+		emu/emu_dlsym32_gl_map.c
 		emu/emu_x11_thunks.c
 		emu/emu_elfcalls32.c
 		emu/emu_hostobj32.c
