@@ -63,6 +63,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/un.h>
 #include <darlingserver/rpc.h>
 #include <darlingserver/rpc-supplement.h>
+#include "rpc_arch.h"
 #include <sys/ptrace.h>
 #include <pthread.h>
 #include <sys/utsname.h>
@@ -609,6 +610,12 @@ int native_prot(int prot)
 	return protOut;
 }
 
+// The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h); rpc_arch.h has the rule.
+int mldr_rpc_architecture(void)
+{
+	return mldr_rpc_architecture_of(&mldr_load_results);
+}
+
 #if defined(__x86_64__)
 // Whether this mldr runs a 32-bit big-endian image (`big_endian`) itself: a PowerPC image, through the emulator
 // backend (emu/ppc/emu_ppc.h), when the build has it.
@@ -621,25 +628,6 @@ static bool big_endian_guest_in_process(bool big_endian)
 	return false;
 #endif
 }
-
-#if __x86_64__
-// The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h). darlingserver takes the task's
-// from the exec check-in, and lays out the Mach messages it delivers (out-of-line memory and port descriptors) and
-// the thread states it hands over to match; an i386 program this mldr runs makes those calls from its own i386
-// libsystem_kernel, so the task has to be an i386 one. A PowerPC program's task is a ppc one, for the same reason.
-int mldr_rpc_architecture(void)
-{
-#if DARLING_EMU_GUEST_I386
-	if (mldr_load_results.emulated_i386)
-		return dserver_rpc_architecture_i386;
-#endif
-#if DARLING_EMU_GUEST_PPC
-	if (mldr_load_results.emulated_ppc)
-		return dserver_rpc_architecture_ppc;
-#endif
-	return dserver_rpc_architecture_x86_64;
-}
-#endif
 
 // This mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h). Exits when it
 // cannot: the build has no i386 backend, or the kernel runs no 32-bit code.

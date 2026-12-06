@@ -178,6 +178,10 @@ add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)
 
+add_executable(mldr_rpc_arch_test ${CMAKE_SOURCE_DIR}/tests/mldr/rpc_arch.c)
+target_include_directories(mldr_rpc_arch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_rpc_arch COMMAND mldr_rpc_arch_test)
+
 add_executable(mldr_emu_external_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_external.c emu/emu_external.c)
 target_include_directories(mldr_emu_external_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_emu_external COMMAND mldr_emu_external_test)

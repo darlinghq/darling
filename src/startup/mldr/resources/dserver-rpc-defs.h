@@ -27,17 +27,9 @@
 
 #define dserver_rpc_hooks_get_tid() ((pid_t)syscall(SYS_gettid))
 
-#if __x86_64__
-	// an i386 program this mldr runs checks in as an i386 task (mldr.c)
-	int mldr_rpc_architecture(void);
-	#define dserver_rpc_hooks_get_architecture() mldr_rpc_architecture()
-#elif __aarch64__
-	#define dserver_rpc_hooks_get_architecture() dserver_rpc_architecture_arm64
-#elif __arm__
-	#define dserver_rpc_hooks_get_architecture() dserver_rpc_architecture_arm32
-#else
-	#define dserver_rpc_hooks_get_architecture() dserver_rpc_architecture_invalid
-#endif
+// the architecture of the guest this mldr runs, not of the host (mldr.c, rpc_arch.h)
+int mldr_rpc_architecture(void);
+#define dserver_rpc_hooks_get_architecture() mldr_rpc_architecture()
 
 extern struct sockaddr_un __dserver_socket_address_data;
 
