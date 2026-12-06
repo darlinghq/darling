@@ -18,7 +18,7 @@ static const struct emu_hl_type types[] = {
 	/* 11 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display" },
 	/* 12 */ { EMU_HL_FUNCTION, 0, 10, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display *(const char *)" },
 	/* 13 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
-	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
+	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
 	/* 15 */ { EMU_HL_FUNCTION, 0, 10, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_display *(int)" },
 	/* 16 */ { EMU_HL_FUNCTION, 0, 17, 8, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_event_queue *(struct wl_display *)" },
 	/* 17 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_event_queue *" },

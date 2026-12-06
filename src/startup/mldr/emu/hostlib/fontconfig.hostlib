@@ -21,3 +21,9 @@ fn FcPatternGetDouble 4:out
 fn FcPatternGetMatrix 4:out
 fn FcPatternGetFTFace 4:out
 fn FcObjectSetDestroy 1:release
+
+# arrays of the given length (an argument): all of them are converted
+fn FcNameRegisterObjectTypes 1:in 1:count=2
+fn FcNameUnregisterObjectTypes 1:in 1:count=2
+fn FcNameRegisterConstants 1:in 1:count=2
+fn FcNameUnregisterConstants 1:in 1:count=2

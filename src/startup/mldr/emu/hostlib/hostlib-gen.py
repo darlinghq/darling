@@ -25,7 +25,7 @@ Every function the host library exports that has a prototype in its headers is d
 type the size, alignment and field offsets in the i386, x86_64 and ppc32 ABIs. clang computes the i386 and x86_64
 layouts: the headers are parsed once for each target. The i386 parse needs no 32-bit C library (an empty
 gnu/stubs-32.h stands in for it) and gives long double Darwin's 16 bytes. The ppc32 layout follows the Darwin ppc32
-"power" alignment rule and is computed here; structs with bitfields get none.
+"power" alignment rule and is computed here (hostlib-ppc-check.py checks it against the PowerPC compiler).
 
 The .hostlib file has one directive per line ("#" starts a comment):
 
@@ -48,7 +48,8 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    function uses is ignored)
     fn <function> <arg>:<ann>...   <arg> is 1-based, or "ret". <ann> is one of in, out, inout (what the function does
                                    with the data a pointer points to; by default what the pointer's constness says),
-                                   count=<arg> or n=<n> (it points to an array that long), string, keep (the function
+                                   count=<arg> or n=<n> (it points to an array that long; count=<arg>*<arg>: as long
+                                   as the product of the two, such as the pixels of an image), string, keep (the function
                                    keeps the pointer), release (it frees what the pointer points to), sizeof=<arg> (the
                                    integer is the size of what the argument points to), asis (pass the pointer as it
                                    is) and upto=<n> (it points to an array whose length only the library knows: as
@@ -261,8 +262,11 @@ class Types:
             entry["size"][1], entry["align"][1] = max(c64.get_size(), 0), max(c64.get_align(), 0)
         return idx
 
-    # Darwin ppc32: ILP32, _Bool and enums 4 bytes, long double 16; in a struct, a member after the first is aligned to
-    # at most 4, and a struct whose first member wants 8 is 8-aligned ("power" alignment).
+    # Darwin ppc32: ILP32, big-endian, _Bool and enums 4 bytes, long double 16; in a struct, a member after the first
+    # is aligned to at most 4, and a struct whose first member wants 8 is 8-aligned ("power" alignment). Bitfields are
+    # allocated from the most significant bit: a field does not straddle a unit as large as its type's alignment, and
+    # its offset is counted in bits from the most significant bit of the struct's first byte. hostlib-ppc-check.py
+    # checks the result against the compiler.
     def ppc32(self):
         done = {}
 
@@ -285,29 +289,37 @@ class Types:
                 s, a = natural(t["ref"])
                 r = (s * t["count"], a)
             elif k in ("STRUCT", "UNION"):
-                if "EMU_HL_F_BITFIELDS" in t["flags"]:
-                    r = (0, 0)
-                else:
-                    off = size = 0
-                    align = 1
-                    ok = True
-                    for n in range(t["count"]):
-                        f = self.fields[t["first"] + n]
-                        s, a = natural(f["type"])
-                        if s == 0 and self.types[f["type"]]["kind"] != "ARRAY":
-                            ok = False
-                            break
-                        emb = a if n == 0 else min(a, 4)
+                pos = size = 0      # in bits
+                align = 1
+                ok = True
+                for n in range(t["count"]):
+                    f = self.fields[t["first"] + n]
+                    s, a = natural(f["type"])
+                    if s == 0 and self.types[f["type"]]["kind"] != "ARRAY":
+                        ok = False
+                        break
+                    emb = a if n == 0 else min(a, 4)
+                    if k == "UNION":
+                        f["off"][2] = 0
+                        size = max(size, f["bits"] or s * 8)
                         align = max(align, emb)
-                        if k == "STRUCT":
-                            off = (off + emb - 1) // emb * emb
-                            f["off"][2] = off * 8
-                            off += s
-                            size = off
-                        else:
-                            f["off"][2] = 0
-                            size = max(size, s)
-                    r = ((size + align - 1) // align * align, align) if ok else (0, 0)
+                        continue
+                    if f["bits"]:
+                        unit = emb * 8
+                        if pos // unit != (pos + f["bits"] - 1) // unit:
+                            pos = (pos + unit - 1) // unit * unit
+                        f["off"][2] = pos
+                        pos += f["bits"]
+                        if f["name"]:
+                            align = max(align, emb)
+                    else:
+                        pos = (pos + emb * 8 - 1) // (emb * 8) * (emb * 8)
+                        f["off"][2] = pos
+                        pos += s * 8
+                        align = max(align, emb)
+                    size = pos
+                nbytes = (size + 7) // 8
+                r = ((nbytes + align - 1) // align * align, align) if ok else (0, 0)
             else:
                 r = (0, 0)
             done[i] = r
@@ -343,6 +355,34 @@ class Types:
         for i, t in enumerate(self.types):
             if same(i):
                 t["flags"].append("EMU_HL_F_SAME")
+
+        # the same bytes in the ppc32 and x86_64 ABIs: only data made of bytes, as ppc32 is big-endian
+        memo_be = {}
+
+        def same_be(i):
+            if i in memo_be:
+                return memo_be[i]
+            memo_be[i] = True
+            t = self.types[i]
+            k = t["kind"]
+            if t["size"][2] != t["size"][1] or t["size"][2] == 0:
+                r = False
+            elif k in ("SINT", "UINT"):
+                r = t["size"][2] == 1
+            elif k == "ARRAY":
+                r = same_be(t["ref"])
+            elif k in ("STRUCT", "UNION"):
+                r = all(self.fields[t["first"] + n]["bits"] == 0 and
+                        self.fields[t["first"] + n]["off"][2] == self.fields[t["first"] + n]["off"][1] and
+                        same_be(self.fields[t["first"] + n]["type"]) for n in range(t["count"]))
+            else:
+                r = False
+            memo_be[i] = r
+            return r
+
+        for i, t in enumerate(self.types):
+            if same_be(i):
+                t["flags"].append("EMU_HL_F_SAME_PPC32")
 
 
 def c_str(s):
@@ -417,8 +457,9 @@ def main():
         if not hits:
             die("asis type %s is not used by any function" % name)
         for t in hits:
-            if "EMU_HL_F_SAME" not in t["flags"]:
-                t["flags"].append("EMU_HL_F_SAME")
+            for flag in ("EMU_HL_F_SAME", "EMU_HL_F_SAME_PPC32"):
+                if flag not in t["flags"]:
+                    t["flags"].append(flag)
 
     anns = []
     func_rows = []
@@ -426,13 +467,16 @@ def main():
         first = len(anns)
         nparams = types.types[tid]["count"]
         for a in cfg["fn"].get(n, []):
-            m = re.fullmatch(r"(ret|\d+):([a-z]+)(?:=(\d+))?", a)
-            if not m or m.group(2) not in ANN_WORDS:
+            m = re.fullmatch(r"(ret|\d+):([a-z]+)(?:=(\d+)(?:\*(\d+))?)?", a)
+            if not m or m.group(2) not in ANN_WORDS or (m.group(4) and m.group(2) != "count"):
                 die("%s: bad annotation %r" % (n, a))
             arg = 0 if m.group(1) == "ret" else int(m.group(1))
             if arg > nparams:
                 die("%s: annotation %r names argument %d of %d" % (n, a, arg, nparams))
             anns.append((arg, ANN_WORDS[m.group(2)], int(m.group(3) or 0)))
+            if m.group(4):
+                # a product: one count annotation for each factor
+                anns.append((arg, ANN_WORDS[m.group(2)], int(m.group(4))))
         func_rows.append((n, tid, first, len(anns) - first))
 
     lib = cfg["library"]
