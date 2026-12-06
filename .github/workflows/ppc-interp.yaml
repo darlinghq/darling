@@ -10,6 +10,7 @@ name: PowerPC interpreter tests
 on:
   pull_request:
     paths:
+    - 'src/startup/CMakeLists.txt'
     - 'src/startup/mldr/**'
     - 'tests/mldr/ppc_*.c'
     - 'src/external/dolphin-ppc'
@@ -23,6 +24,7 @@ on:
   push:
     branches: [master]
     paths:
+    - 'src/startup/CMakeLists.txt'
     - 'src/startup/mldr/**'
     - 'tests/mldr/ppc_*.c'
     - 'src/external/dolphin-ppc'
