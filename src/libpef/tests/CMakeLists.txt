@@ -57,3 +57,11 @@ target_link_libraries(test_pef_cfm_fixture PRIVATE pef_host)
 add_test(NAME pef_cfm_fixture COMMAND test_pef_cfm_fixture)
 add_executable(make_pef_cfm_fixture ${CFM_DIR}/make_fixture.c)
 target_compile_options(make_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+
+# Checks libpef against real PEF files, one file per run; not built unless asked for, not a ctest
+option(PEF_BUILD_PEFCHECK "Build tools/pefcheck, the host tool that runs libpef over real PEF files" OFF)
+if(PEF_BUILD_PEFCHECK)
+	add_executable(pefcheck ${PEF_DIR}/tools/pefcheck.c)
+	target_compile_options(pefcheck PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+	target_link_libraries(pefcheck PRIVATE pef_host)
+endif()
