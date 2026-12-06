@@ -249,4 +249,30 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
                  range: NSMakeRange(0, [self length])];
 }
 
+// The scripting property: each attribute run, the longest stretch of text with equal attributes, as a text storage of
+// its own, holding a copy of the run's text and attributes.
+- (NSArray *) attributeRuns {
+    NSMutableArray *runs = [NSMutableArray array];
+    NSUInteger length = [self length], location = 0;
+
+    while (location < length) {
+        NSRange run;
+        [self attributesAtIndex: location longestEffectiveRange: &run inRange: NSMakeRange(location, length - location)];
+        NSTextStorage *piece = [[NSTextStorage alloc] initWithAttributedString: [self attributedSubstringFromRange: run]];
+        [runs addObject: piece];
+        [piece release];
+        location = NSMaxRange(run);
+    }
+    return runs;
+}
+
+// Replaces the whole contents with the text and attributes of the runs, in order.
+- (void) setAttributeRuns: (NSArray *) runs {
+    NSMutableAttributedString *joined = [[[NSMutableAttributedString alloc] init] autorelease];
+
+    for (id run in runs)
+        [joined appendAttributedString: run];
+    [self setAttributedString: joined];
+}
+
 @end
