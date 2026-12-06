@@ -37,7 +37,7 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(free), EC_NAME(realloc), EC_NAME(sysconf), EC_NAME(dserver_socket_address), EC_NAME(dserver_per_thread_socket),
 	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
 	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
-	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child),
+	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block),
 };
 
 #define STUB_SIZE EMU_STUB32_SIZE
@@ -102,7 +102,7 @@ static long failure_value(uint32_t index)
 	case EC_INDEX(dlopen): case EC_INDEX(dlsym): case EC_INDEX(dlerror): case EC_INDEX(darling_thread_create):
 	case EC_INDEX(darling_thread_get_stack): case EC_INDEX(dlopen_fatal): case EC_INDEX(dlsym_fatal):
 	case EC_INDEX(sem_open): case EC_INDEX(malloc): case EC_INDEX(realloc): case EC_INDEX(dserver_socket_address):
-	case EC_INDEX(free): case EC_INDEX(postfork_child): case EC_INDEX(exit):
+	case EC_INDEX(free): case EC_INDEX(postfork_child): case EC_INDEX(exit): case EC_INDEX(free_host_block):
 		return 0;
 	case EC_INDEX(dlclose): case EC_INDEX(dlclose_fatal): case EC_INDEX(darling_thread_terminate):
 	case EC_INDEX(sem_wait): case EC_INDEX(sem_trywait): case EC_INDEX(sem_post): case EC_INDEX(sem_close):
@@ -907,6 +907,9 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 	case EC_INDEX(postfork_child):
 		emu_elfcalls32_fork_reset_child();
 		ret = CALL_VOID(postfork_child);
+		break;
+	case EC_INDEX(free_host_block): // a guest address is the host's
+		ret = CALL(free_host_block, (void*)(uintptr_t)arg[0]);
 		break;
 	default:
 		ret = unsupported(index, NOT_YET);

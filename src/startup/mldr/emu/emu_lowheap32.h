@@ -42,9 +42,9 @@ extern "C" {
 //
 // Not covered: memory a host library maps itself (a font file FreeType maps, X11 or PulseAudio shared-memory buffers,
 // libav frame pools, Mesa's mappings) can lie above 4 GiB. Where the guest has to see it, the bridge copies it
-// (emu_hostlib32.h); a pointer field into it reads as NULL in the guest. And the guest's own malloc does not know the
-// low heap's blocks: a block a host library hands over for the caller to release with free() (jpeg_mem_dest's buffer)
-// cannot be released by the guest's free().
+// (emu_hostlib32.h); a pointer field into it reads as NULL in the guest. The guest's own malloc does not know the low
+// heap's blocks: a block a host library hands over for the caller to release with free() (jpeg_mem_dest's buffer)
+// reaches the low heap through the free_host_block elf call, which Darwin's free() makes for a pointer no zone owns.
 void emu_lowheap32_enable(void);
 bool emu_lowheap32_enabled(void);
 // Whether `p` is a block of the low heap.

@@ -68,6 +68,19 @@ static int on_line(const FT_Vector* to, void* u) { (void)to; ((struct counts*)u)
 static int on_conic(const FT_Vector* c, const FT_Vector* to, void* u) { (void)c; (void)to; ((struct counts*)u)->conic++; return 0; }
 static int on_cubic(const FT_Vector* a, const FT_Vector* b, const FT_Vector* to, void* u) { (void)a; (void)b; (void)to; ((struct counts*)u)->cubic++; return 0; }
 
+// FT_Generic: client data with a finalizer that FreeType calls as it destroys the object
+static int finalizer_calls;
+static void* finalized_object;
+static int finalizer_data;
+static void face_finalizer(void* object)
+{
+	finalizer_calls++;
+	finalized_object = object;
+	// the object is still whole while its finalizer runs
+	if (((FT_Face)object)->generic.data != &finalizer_data)
+		finalizer_calls = -100;
+}
+
 static void test_freetype(void)
 {
 	FT_Library lib = NULL;
@@ -134,7 +147,12 @@ static void test_freetype(void)
 	CHECK(out.n_points == (short)np && out.points[np - 1].x != 0x7fffffff, "FT_Stroker_Export: %d points", out.n_points);
 	FT_Outline_Done(lib, &out);
 	FT_Stroker_Done(stroker);
+	face->generic.data = &finalizer_data;
+	face->generic.finalizer = face_finalizer;
+	FT_Face done = face;
 	CHECK(FT_Done_Face(face) == 0, "FT_Done_Face");
+	CHECK(finalizer_calls == 1 && finalized_object == done, "FT_Generic finalizer called once with the face (%d calls)",
+		finalizer_calls);
 	CHECK(FT_Done_FreeType(lib) == 0, "FT_Done_FreeType");
 	free(font);
 }
@@ -235,7 +253,16 @@ static void test_jpeg(void)
 	jpeg_finish_decompress(&dc);
 	jpeg_destroy_decompress(&dc);
 	CHECK(maxdiff < 16, "jpeg decoded: largest difference %d", maxdiff);
-	// out came from the host's malloc: the guest's free() does not know it (see the bridge's limits)
+	// out came from the host's malloc, and the caller releases it with free(): Darwin's free() hands a block no zone
+	// owns to the host (one it does not take aborts the program). mldr32 (DARLING_I386_IN_PROCESS=0) has no such path:
+	// there the block cannot be released.
+	const char* mode = getenv("DARLING_I386_IN_PROCESS");
+	if (mode != NULL && strcmp(mode, "0") == 0) {
+		printf("skip: freeing the jpeg_mem_dest buffer (mldr32)\n");
+		return;
+	}
+	free(out);
+	CHECK(1, "the guest freed the buffer jpeg_mem_dest allocated");
 }
 
 // a 2x2 GIF with a four-color palette: pixels 0 1 / 1 0
