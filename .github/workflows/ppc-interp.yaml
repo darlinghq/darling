@@ -45,8 +45,20 @@ permissions:
 
 jobs:
   ppc-interp:
-    runs-on: ubuntu-24.04
+    name: ppc-interp (${{ matrix.arch }})
+    runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        # x86_64 hosts run i386 natively and ppc through the interpreter; aarch64 hosts also run x86_64 guests.
+        - arch: x86_64
+          runs-on: ubuntu-24.04
+          guests: 'i386;ppc'
+        - arch: aarch64
+          runs-on: ubuntu-24.04-arm
+          guests: 'x86_64;i386;ppc'
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -64,19 +76,28 @@ jobs:
         src/external/bootstrap_cmds
         src/external/dolphin-ppc
 
-    # dolphin-ppc is C++23 (std::byteswap, libstdc++ 12 or later) and includes <fmt/format.h>. The image already
-    # ships g++ 14, whose libstdc++ clang uses.
+    # dolphin-ppc is C++23 (std::byteswap, libstdc++ 12 or later) and includes <fmt/format.h>. g++-14 is installed
+    # explicitly so the standalone interpreter tests use the compiler the interpreter's own CI uses on both hosts;
+    # clang uses its libstdc++.
     - name: Install build dependencies
       run: >-
         sudo apt-get update && sudo apt-get install --no-install-recommends -y
-        clang cmake make bison flex pkg-config libfmt-dev
+        clang cmake make bison flex pkg-config libfmt-dev g++-14
         libbsd-dev libssl-dev libxml2-dev libdbus-1-dev libcap2-bin
 
     - name: Configure
-      run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
+      run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="${{ matrix.guests }}"
 
     - name: Build the PowerPC tests
       run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_commpage_test
 
     - name: Run the PowerPC tests
       run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
+
+    # The interpreter's own tests (the rounding modes and the isync acquire fence among them), built standalone with the
+    # Release flags and compiler the interpreter's repository uses, on the host architecture of this job.
+    - name: Run the interpreter's own tests
+      run: |
+        cmake -S src/external/dolphin-ppc -B build-dolphin -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14
+        cmake --build build-dolphin --parallel "$(nproc)"
+        ctest --test-dir build-dolphin --no-tests=error --output-on-failure
