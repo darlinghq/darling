@@ -1,13 +1,9 @@
-name: Emulation layer and launcher tests
+name: Emulation layer and launcher tests (arm64)
 
 # The Darling CI job builds on amd64 only, so the emulation layer tests (registered on
-# hosts with emulated guest architectures, aarch64 so far) and the sources they cover never get compiled there. The
-# emu-unit-tests job builds and runs them with plain clang on an arm64 runner; no submodules, no
+# hosts with emulated guest architectures, aarch64 so far) and the sources they cover never get compiled there. This
+# builds and runs them with plain clang on an arm64 runner; no submodules, no
 # FEX, no Darling build. tests/mldr/run-emu-unit-tests.sh holds the commands.
-#
-# The ppc-interp job covers the PowerPC guest, which runs on x86_64 hosts: it configures the Linux part of
-# Darling (DARLING_BUILD_MACHO=OFF) with the ppc guest and builds and runs the two interpreter tests. They need
-# no PowerPC toolchain, but the configure reads the four submodules it checks out below.
 
 on:
   pull_request:
@@ -28,14 +24,6 @@ on:
     - 'src/startup/*.h'
     - 'src/startup/CMakeLists.txt'
     - 'CMakeLists.txt'
-    - 'src/startup/**'
-    - 'src/CMakeLists.txt'
-    - 'cmake/**'
-    - 'src/external/dolphin-ppc'
-    - 'src/external/darlingserver'
-    - 'src/external/cctools-port'
-    - 'src/external/bootstrap_cmds'
-    - 'tests/mldr/ppc_*.c'
     - 'tests/mldr/emu_bridge.c'
     - 'tests/mldr/emu_backend_paths.c'
     - 'tests/mldr/emu_syscall32.c'
@@ -77,14 +65,6 @@ on:
     - 'src/startup/*.h'
     - 'src/startup/CMakeLists.txt'
     - 'CMakeLists.txt'
-    - 'src/startup/**'
-    - 'src/CMakeLists.txt'
-    - 'cmake/**'
-    - 'src/external/dolphin-ppc'
-    - 'src/external/darlingserver'
-    - 'src/external/cctools-port'
-    - 'src/external/bootstrap_cmds'
-    - 'tests/mldr/ppc_*.c'
     - 'tests/mldr/emu_bridge.c'
     - 'tests/mldr/emu_backend_paths.c'
     - 'tests/mldr/emu_syscall32.c'
@@ -131,40 +111,3 @@ jobs:
 
     - name: Build and run the tests
       run: tests/mldr/run-emu-unit-tests.sh
-
-  # The Linux part of Darling configured natively with the ppc guest (the DEB job's debbuild-native pass,
-  # without the rest). Only the submodules the configure reads are checked out: darlingserver and the mig
-  # (bootstrap_cmds) and ld64/ar/lipo (cctools-port) sources that src/CMakeLists.txt adds, and the interpreter
-  # (dolphin-ppc). The SDK header check of the top-level CMakeLists.txt is skipped without the Mach-O part.
-  ppc-interp:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-    - name: Checkout Darling
-      uses: actions/checkout@v4
-      with:
-        submodules: false
-
-    - name: Checkout the submodules the configure reads
-      run: >-
-        git submodule update --init --depth 1
-        src/external/darlingserver
-        src/external/cctools-port
-        src/external/bootstrap_cmds
-        src/external/dolphin-ppc
-
-    # dolphin-ppc is C++23 (std::print), which needs libstdc++ 14; clang uses the newest libstdc++ installed.
-    - name: Install build dependencies
-      run: >-
-        sudo apt-get update && sudo apt-get install --no-install-recommends -y
-        clang libstdc++-14-dev cmake make bison flex pkg-config
-        libbsd-dev libssl-dev libxml2-dev libdbus-1-dev libcap2-bin
-
-    - name: Configure
-      run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
-
-    - name: Build the PowerPC tests
-      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_commpage_test
-
-    - name: Run the PowerPC tests
-      run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure

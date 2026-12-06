@@ -1,0 +1,80 @@
+name: PowerPC interpreter tests
+
+# The mldr_ppc_* tests are registered only when DARLING_EMU_GUESTS has ppc, which no other job configures.
+# This configures the Linux part of Darling natively (DARLING_BUILD_MACHO=OFF) with the ppc guest, builds the two
+# interpreter tests and runs them. They need no PowerPC toolchain.
+#
+# The path filters list what these tests and their configure read, not everything that can break the configure:
+# the DEB job's native pass (debbuild-native) catches a configure break elsewhere.
+
+on:
+  pull_request:
+    paths:
+    - 'src/startup/mldr/**'
+    - 'tests/mldr/ppc_*.c'
+    - 'src/external/dolphin-ppc'
+    - 'src/external/darlingserver'
+    - 'src/external/cctools-port'
+    - 'src/external/bootstrap_cmds'
+    - 'src/CMakeLists.txt'
+    - 'CMakeLists.txt'
+    - 'cmake/**'
+    - '.github/workflows/ppc-interp.yaml'
+  push:
+    branches: [master]
+    paths:
+    - 'src/startup/mldr/**'
+    - 'tests/mldr/ppc_*.c'
+    - 'src/external/dolphin-ppc'
+    - 'src/external/darlingserver'
+    - 'src/external/cctools-port'
+    - 'src/external/bootstrap_cmds'
+    - 'src/CMakeLists.txt'
+    - 'CMakeLists.txt'
+    - 'cmake/**'
+    - '.github/workflows/ppc-interp.yaml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+permissions:
+  contents: read
+
+jobs:
+  ppc-interp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+      with:
+        submodules: false
+
+    # Only the submodules the configure reads: darlingserver, and the mig (bootstrap_cmds) and ld64/ar/lipo
+    # (cctools-port) sources that src/CMakeLists.txt adds before its Mach-O return, and the interpreter (dolphin-ppc).
+    # The top-level SDK header check is skipped without the Mach-O part.
+    - name: Checkout the submodules the configure reads
+      run: >-
+        git submodule update --init --depth 1
+        src/external/darlingserver
+        src/external/cctools-port
+        src/external/bootstrap_cmds
+        src/external/dolphin-ppc
+
+    # dolphin-ppc is C++23 (std::byteswap, libstdc++ 12 or later) and includes <fmt/format.h>. The image already
+    # ships g++ 14, whose libstdc++ clang uses.
+    - name: Install build dependencies
+      run: >-
+        sudo apt-get update && sudo apt-get install --no-install-recommends -y
+        clang cmake make bison flex pkg-config libfmt-dev
+        libbsd-dev libssl-dev libxml2-dev libdbus-1-dev libcap2-bin
+
+    - name: Configure
+      run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
+
+    - name: Build the PowerPC tests
+      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_commpage_test
+
+    - name: Run the PowerPC tests
+      run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
