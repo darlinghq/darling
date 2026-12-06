@@ -257,6 +257,27 @@ static void test_client_message(void)
 	}
 	CHECK(found && hit.xclient.format == 8 && memcmp(hit.xclient.data.b, "twenty bytes of text", 20) == 0 &&
 		predicate_calls > 0, "XCheckIfEvent: ClientMessage of bytes, %d predicate calls", predicate_calls);
+
+	// XSendEvent only reads the event, which may be one of the event structs cast to XEvent* (smaller than XEvent):
+	// the memory after it stays as it was, and so does the event.
+	struct { XClientMessageEvent ev; unsigned char after[sizeof(XEvent)]; } small;
+	memset(&small, 0xa5, sizeof(small));
+	memset(&small.ev, 0, sizeof(small.ev));
+	small.ev.type = ClientMessage;
+	small.ev.window = win;
+	small.ev.message_type = kind;
+	small.ev.format = 32;
+	small.ev.data.l[0] = 0x7007;
+	XClientMessageEvent before = small.ev;
+	CHECK(XSendEvent(dpy, win, False, NoEventMask, (XEvent*)&small.ev), "XSendEvent of an XClientMessageEvent");
+	int untouched = 0;
+	while (untouched < (int)sizeof(small.after) && small.after[untouched] == 0xa5)
+		untouched++;
+	CHECK(untouched == (int)sizeof(small.after) && memcmp(&before, &small.ev, sizeof(before)) == 0,
+		"XSendEvent leaves the event and the memory after it alone (%d of %d bytes after it intact)", untouched,
+		(int)sizeof(small.after));
+	CHECK(wait_event(ClientMessage, &got) && got.xclient.message_type == kind && got.xclient.data.l[0] == 0x7007,
+		"the XClientMessageEvent arrives: %lx", got.xclient.data.l[0]);
 }
 
 static void test_image(void)
