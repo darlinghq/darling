@@ -13,7 +13,7 @@ static int section_ref_ok(const struct pef_container *c, int32_t section, uint32
 	/* a negative index other than -1 becomes a huge unsigned one and fails pef_section */
 	if (pef_section(c, (unsigned)section, &s) != PEF_OK)
 		return 0;
-	return pef_is_instantiated(s.kind) && offset < s.total_size;
+	return pef_section_is_instantiated(&s) && offset < s.total_size;
 }
 
 enum pef_status pef_loader_open(const struct pef_container *c, struct pef_loader *out)

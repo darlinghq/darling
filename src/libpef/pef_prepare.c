@@ -29,7 +29,7 @@ enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pe
 
 		if (pef_be16(e + 2) != 0)
 			return PEF_ERR_RESERVED_NONZERO;
-		if (pef_section(c, index, &s) != PEF_OK || !pef_is_instantiated(s.kind))
+		if (pef_section(c, index, &s) != PEF_OK || !pef_section_is_instantiated(&s))
 			return PEF_ERR_RELOC_HEADER_SECTION;
 		if (headers[index].present)
 			return PEF_ERR_RELOC_HEADER_DUPLICATE;
@@ -52,7 +52,7 @@ enum pef_status pef_instantiate(const struct pef_container *c, uint8_t *const *h
 
 		pef_section(c, i, &s);
 		sections[i].default_address = s.default_address;
-		sections[i].instantiated = (uint8_t)pef_is_instantiated(s.kind);
+		sections[i].instantiated = (uint8_t)pef_section_is_instantiated(&s);
 		if (!sections[i].instantiated)
 			continue;
 		if (s.total_size != 0 && hosts[i] == NULL)

@@ -202,6 +202,34 @@ static void test_status_strings(void)
 			CHECK("status strings distinct", strcmp(pef_status_string((enum pef_status)i), pef_status_string((enum pef_status)j)) != 0);
 }
 
+/* Table 8-1: only code, unpacked data, pattern data, constant and executable data are instantiated. */
+static void test_section_instantiated(void)
+{
+	static const struct { uint8_t kind; int want; } kinds[] = {
+		{ PEF_SECTION_CODE, 1 }, { PEF_SECTION_UNPACKED_DATA, 1 }, { PEF_SECTION_PATTERN_DATA, 1 },
+		{ PEF_SECTION_CONSTANT, 1 }, { PEF_SECTION_LOADER, 0 }, { PEF_SECTION_DEBUG, 0 },
+		{ PEF_SECTION_EXECUTABLE_DATA, 1 }, { PEF_SECTION_EXCEPTION, 0 }, { PEF_SECTION_TRACEBACK, 0 },
+		{ 9, 0 }, { 10, 0 }, { 127, 0 }, { 255, 0 },  /* not in Table 8-1: pef_open rejects them */
+	};
+	uint8_t b[LEN];
+	struct pef_container c;
+	struct pef_section s;
+	unsigned i;
+
+	for (i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+		memset(&s, 0, sizeof s);
+		s.kind = kinds[i].kind;
+		CHECK("kind is instantiated or not", pef_section_is_instantiated(&s) == kinds[i].want);
+	}
+
+	/* sections as pef_section parses them */
+	build(b);
+	CHECK_STATUS("open for instantiated", pef_open(b, LEN, &c), PEF_OK);
+	CHECK("code section", pef_section(&c, 0, &s) == PEF_OK && pef_section_is_instantiated(&s));
+	CHECK("data section", pef_section(&c, 1, &s) == PEF_OK && pef_section_is_instantiated(&s));
+	CHECK("loader section", pef_section(&c, 2, &s) == PEF_OK && !pef_section_is_instantiated(&s));
+}
+
 int main(void)
 {
 	test_valid();
@@ -209,6 +237,7 @@ int main(void)
 	test_errors();
 	test_layout_errors();
 	test_status_strings();
+	test_section_instantiated();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

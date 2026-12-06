@@ -17,13 +17,6 @@ static inline uint32_t pef_be32(const uint8_t *p)
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-/* Table 8-1: the loader and the reserved kinds are not instantiated. */
-static inline int pef_is_instantiated(uint8_t kind)
-{
-	return kind == PEF_SECTION_CODE || kind == PEF_SECTION_UNPACKED_DATA || kind == PEF_SECTION_PATTERN_DATA
-		|| kind == PEF_SECTION_CONSTANT || kind == PEF_SECTION_EXECUTABLE_DATA;
-}
-
 /* Decodes the relocation headers table of l into headers, which has one entry per section of c and
    is indexed by section number. Fails with PEF_ERR_LOADER_BOUNDS if the table or a header's blocks
    do not fit the loader section (GUESS G32, G33), PEF_ERR_RESERVED_NONZERO for a nonzero reservedA,

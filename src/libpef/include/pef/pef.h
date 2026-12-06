@@ -170,6 +170,11 @@ enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *o
 
 enum pef_status pef_section(const struct pef_container *c, unsigned index, struct pef_section *out);
 
+/* Whether the loader allocates and fills a section of this kind (Table 8-1): code, unpacked data,
+   pattern data, constant and executable data are instantiated; the loader, debug, exception and
+   traceback kinds, and any kind not in the table, are not. s must not be NULL; only s->kind is read. */
+int pef_section_is_instantiated(const struct pef_section *s);
+
 /*
  * Expands the pattern-initialized data in src (the packedSize bytes of a kind 2 section) into dst.
  * dst_len must be the section's unpackedSize and the pattern must fill it exactly (GUESS G9).
@@ -234,7 +239,10 @@ enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_re
 
 /* How the caller supplies imports. Both callbacks return nonzero if found. find_library says whether
    the library is available; find_symbol is only called for an available library and stores the
-   symbol's guest address (for a code or tvector symbol, that of its transition vector). */
+   address the importer's pointer must receive: a plain code address for a code symbol (class 0), the
+   data address for a data symbol (class 1), and the address of the transition vector only for a
+   tvector symbol (class 2). For TOC (3), glue (4) and other classes the text gives no rule; the
+   caller stores the symbol's address. */
 struct pef_resolver {
 	void *ctx;
 	int (*find_library)(void *ctx, const struct pef_import_library *lib);
