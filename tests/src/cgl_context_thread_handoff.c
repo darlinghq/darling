@@ -21,6 +21,9 @@
 // error. Last, the main thread locks, draws and unlocks the context over and
 // over while another thread repeatedly makes it current without locking:
 // every attempt of that thread must succeed, whichever way the two interleave.
+// And: a render thread holds the context's lock and asks for the binding the
+// main thread has, while the main thread calls a CGL function that reads the
+// context's drawables (CGLGetPBuffer): neither may wait for the other.
 // Needs an offscreen OpenGL context (a host EGL driver).
 #include <CoreFoundation/CoreFoundation.h>
 #include <OpenGL/OpenGL.h>
@@ -164,6 +167,25 @@ static void* churn_thread(void* arg)
 	return NULL;
 }
 
+// Render thread that asks for the context's binding, which the main thread
+// has, while it holds the context's lock.
+static volatile double g_lock_holder_wait = -1;
+
+static void* lock_holding_render_thread(void* arg)
+{
+	(void) arg;
+	CHECK(CGLLockContext(g_context) == kCGLNoError);
+	CHECK(CGLSetCurrentContext(g_context) == kCGLNoError);
+	g_stage = 3;
+	double start = now_seconds();
+	CHECK(glGetString(GL_VERSION) != NULL);
+	g_lock_holder_wait = now_seconds() - start;
+	CHECK(CGLUnlockContext(g_context) == kCGLNoError);
+	CGLSetCurrentContext(NULL);
+	g_done = 1;
+	return NULL;
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -180,7 +202,7 @@ int main(void)
 	// Main thread: set-up, then (1) only the run loop, (2) a long stretch of
 	// GL work before the run loop, (3) a CGLLockContext while the render
 	// thread already holds the lock and waits for the main thread.
-	for (int mode = 0; mode < 6; mode++) {
+	for (int mode = 0; mode < 7; mode++) {
 		g_done = 0;
 		CHECK(CGLCreateContext(format, NULL, &g_context) == kCGLNoError);
 		if (!g_context) {
@@ -251,6 +273,36 @@ int main(void)
 			CHECK(CGLLockContext(g_context) == kCGLNoError);
 			CHECK(glGetString(GL_VERSION) != NULL);
 			CHECK(CGLUnlockContext(g_context) == kCGLNoError);
+			CGLSetCurrentContext(NULL);
+			CGLDestroyContext(g_context);
+			continue;
+		}
+		if (mode == 6) {
+			g_stage = 0;
+			// The main thread has drawn with the context, so it holds the
+			// binding, when the render thread starts.
+			pthread_create(&thread, NULL, lock_holding_render_thread, NULL);
+			while (g_stage < 3)
+				usleep(1000);
+			// The render thread holds the lock and asks for the binding.
+			usleep(100000);
+			double start = now_seconds();
+			CGLPBufferObj pbuffer = (CGLPBufferObj) 1;
+			CHECK(CGLGetPBuffer(g_context, &pbuffer, NULL, NULL, NULL) == kCGLNoError);
+			double waited = now_seconds() - start;
+			if (waited > 3.0)
+				printf("CGLGetPBuffer on the main thread took %.2f s\n", waited);
+			CHECK(waited < 3.0);
+			CHECK(pbuffer == NULL);
+			while (!g_done)
+				CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+			pthread_join(thread, NULL);
+			if (g_lock_holder_wait > 3.0)
+				printf("the render thread waited %.2f s for the binding\n", g_lock_holder_wait);
+			CHECK(g_lock_holder_wait >= 0 && g_lock_holder_wait < 3.0);
+			// The main thread draws with the context again.
+			CHECK(CGLSetCurrentContext(g_context) == kCGLNoError);
+			CHECK(glGetString(GL_VERSION) != NULL);
 			CGLSetCurrentContext(NULL);
 			CGLDestroyContext(g_context);
 			continue;
