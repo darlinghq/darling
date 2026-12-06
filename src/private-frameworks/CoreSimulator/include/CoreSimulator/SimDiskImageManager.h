@@ -19,8 +19,15 @@
 
 #import <Foundation/Foundation.h>
 
-@interface SimDiskImageManager : NSObject
+@interface SimDiskImageManager : NSObject {
+    NSString *_developerDirectory;
+}
 
 + (instancetype)sharedManager;
+
+@property (copy) NSString *developerDirectory;
+
+// There are no simulator disk images: the handler runs on the queue (a global queue when nil) with no images and no error.
+- (void)listDiskImagesOnCompletionQueue:(dispatch_queue_t)queue completionHandler:(id)completionHandler;
 
 @end
