@@ -7,6 +7,8 @@ const char *cfm_status_string(enum cfm_status status)
 {
 	switch (status) {
 	case CFM_OK: return "ok";
+	case CFM_ERR_PEF: return "pef";
+	case CFM_ERR_MEMORY: return "memory";
 	case CFM_ERR_ALIGNMENT: return "alignment";
 	case CFM_ERR_TOO_BIG: return "too-big";
 	case CFM_ERR_MAP: return "map";
@@ -38,9 +40,24 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	return snprintf(buf, cap, "%s", "");
 }
 
+/* base, then ": " and the import that was not found, if one is recorded */
+static int with_miss(const struct cfm_error *e, const char *base, char *buf, size_t cap)
+{
+	char miss[200];
+
+	if (e->miss.reason == CFM_MISS_NONE)
+		return snprintf(buf, cap, "%s", base);
+	cfm_miss_message(&e->miss, miss, sizeof miss);
+	return snprintf(buf, cap, "%s: %s", base, miss);
+}
+
 int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 {
 	switch (e->status) {
+	case CFM_ERR_PEF:
+		return with_miss(e, pef_status_string(e->pef), buf, cap);
+	case CFM_ERR_MEMORY:
+		return snprintf(buf, cap, "out of memory");
 	case CFM_ERR_ALIGNMENT:
 		return snprintf(buf, cap, "section %u asks for 2^%llu alignment, more than a page",
 			(unsigned)e->section, (unsigned long long)e->value);

@@ -9,3 +9,5 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
   chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
   Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+- `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
+  symbol); the 68K refusal follows from "no 68K emulator", not from a document.
