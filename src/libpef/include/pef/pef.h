@@ -13,6 +13,11 @@
 #define PEF_IMPORTED_SYMBOL_SIZE 4    /* Figure 8-7 */
 #define PEF_RELOC_HEADER_SIZE 12    /* Listing 8-5 */
 #define PEF_NO_SECTION (-1)         /* Listing 8-3: no main, init or term */
+#define PEF_EXPORT_HASH_ENTRY_SIZE 4  /* Figure 8-23 */
+#define PEF_EXPORT_KEY_SIZE 4         /* Figure 8-24 */
+#define PEF_EXPORTED_SYMBOL_SIZE 10   /* Listing 8-7 */
+#define PEF_EXPORT_SECTION_ABSOLUTE (-2)  /* Listing 8-7: symbolValue is an absolute address */
+#define PEF_EXPORT_SECTION_REEXPORT (-3)  /* Listing 8-7: symbolValue is an imported symbol index */
 
 enum pef_status {
 	PEF_OK = 0,
@@ -57,6 +62,8 @@ enum pef_status {
 	PEF_ERR_PREPARE_ADDRESS,
 	PEF_ERR_IMPORT_LIBRARY,
 	PEF_ERR_IMPORT_SYMBOL,
+	PEF_ERR_EXPORT_BOUNDS,
+	PEF_ERR_EXPORT_CHAIN,
 };
 
 enum pef_arch { PEF_ARCH_PPC, PEF_ARCH_M68K };
@@ -104,7 +111,8 @@ struct pef_section {
 
 /* The decoded loader header (Listing 8-3). Offsets are in bytes; the main, init and term offsets are
    from the start of their section, every other offset from the start of the loader section. Only
-   the import tables are validated; the relocation and export fields are recorded for later users. */
+   the import tables are validated by pef_loader_open; the export fields are checked by the
+   functions below and the relocation fields are recorded for later users. */
 struct pef_loader {
 	const uint8_t *buf;  /* the loader section contents, inside the container's buffer */
 	size_t len;
@@ -252,7 +260,9 @@ struct pef_prepare_io {
    not run: that is the caller's job. Fails like the functions it calls, and with PEF_ERR_NO_LOADER
    if c has no loader section. Relocations may touch any byte below the section's totalSize (GUESS G38). */
 enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io *io);
-/* Hashing of exported names (Figure 8-24, "Hashing Functions"). */
+
+/* Exported symbols (Listing 8-7, Figures 8-22 to 8-24). The export key table follows the hash table and the
+   exported symbol table follows the key table, in the order of Figure 8-22. */
 
 /* The hash word of a name (Figure 8-24): its length in the upper 16 bits and an encoding of its bytes in
    the lower 16. Stops at len bytes or at the first NUL, whichever comes first. */
@@ -260,5 +270,11 @@ uint32_t pef_hash_word(const char *name, uint16_t len);
 
 /* The hash table slot of a hash word for a table of 1 << power entries; power must not exceed 30. */
 uint32_t pef_hash_index(uint32_t hash_word, uint32_t power);
+
+/* Checks that the export hash table, export key table and exported symbol table fit in the loader
+   section and that every hash chain lies inside the tables. PEF_ERR_EXPORT_BOUNDS: more exports than the 18-bit chain index can reach, a hash
+   table power above 30, or a table that leaves the section. PEF_ERR_EXPORT_CHAIN: a hash chain that
+   leaves the exported symbol table. */
+enum pef_status pef_exports_check(const struct pef_loader *l);
 
 #endif
