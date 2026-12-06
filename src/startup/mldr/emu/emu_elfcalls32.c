@@ -37,11 +37,11 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(free), EC_NAME(realloc), EC_NAME(sysconf), EC_NAME(dserver_socket_address), EC_NAME(dserver_per_thread_socket),
 	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
 	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
-	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block),
+	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block), EC_NAME(linux_signal_syscall),
 };
 
 #define STUB_SIZE EMU_STUB32_SIZE
-#define TABLE_OFFSET 1024 // after the stubs (34 * 16 bytes), in the same page
+#define TABLE_OFFSET 1024 // after the stubs (36 * 16 bytes), in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -101,6 +101,10 @@ static uint32_t build_table(const struct elf_calls* host, bool ppc)
 				table[i] = stub;
 			}
 		}
+#if !DARLING_EMU_COMPAT32
+		// the guest's signal syscalls go to mldr's syscall emulation (emu_syscall32.c) as they are
+		table[EC_INDEX(linux_signal_syscall)] = 0;
+#endif
 		if (mprotect(base, page, PROT_READ | PROT_EXEC) != 0) {
 			fprintf(stderr, "[mldr/emu32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
 			abort();

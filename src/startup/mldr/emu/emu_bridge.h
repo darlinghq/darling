@@ -12,7 +12,7 @@ struct load_results;
 extern "C" {
 #endif
 
-#define DARLING_EMU_ELFCALL_COUNT            35U
+#define DARLING_EMU_ELFCALL_COUNT            36U
 #define DARLING_EMU_ELFCALL_SYSCALL_BASE     0x44415200U
 #define DARLING_EMU_DLSYM_SYSCALL_BASE       0x44420000U
 #define DARLING_EMU_DLSYM_MAX_SLOTS          2048U

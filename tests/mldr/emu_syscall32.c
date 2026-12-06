@@ -914,11 +914,16 @@ static void test_elfcalls32(void)
 	const uint32_t* slots = (const uint32_t*)(uintptr_t)table;
 	int stubs_ok = 1;
 	for (uint32_t i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
+		if (i == EC(linux_signal_syscall)) {
+			// the guest's signal syscalls stay syscalls under this backend
+			stubs_ok &= slots[i] == 0;
+			continue;
+		}
 		const uint8_t* stub = (const uint8_t*)(uintptr_t)slots[i];
 		const uint32_t nr = DARLING_EMU_ELFCALL_SYSCALL_BASE + i;
 		stubs_ok &= stub[0] == 0xb8 && memcmp(stub + 1, &nr, 4) == 0 && stub[5] == 0xcd && stub[6] == 0x80 && stub[7] == 0xc3;
 	}
-	check(stubs_ok, "every entry points to `mov $nr, %eax; int $0x80; ret` with the number of its index");
+	check(stubs_ok, "every entry but linux_signal_syscall (NULL) points to `mov $nr, %eax; int $0x80; ret` with the number of its index");
 	FILE* maps = fopen("/proc/self/maps", "r");
 	char line[256];
 	int executable = 0;

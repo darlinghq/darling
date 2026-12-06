@@ -93,6 +93,16 @@ struct elf_calls
 	// library allocated for its caller to release, such as jpeg_mem_dest's
 	// buffer. NULL when this mldr runs no such guest.
 	int (*free_host_block)(void* ptr);
+
+	// For a 32-bit x86 guest whose code runs in the processor's compatibility
+	// mode inside this 64-bit mldr (emu/emu_compat32.h): makes the guest's
+	// Linux syscall `nr` (its i386 number) that changes how signals are
+	// handled, rt_sigaction, rt_sigprocmask or sigaltstack, with that syscall's
+	// arguments. mldr keeps the guest's handlers and alternate signal stack, so
+	// these must not reach the kernel. Returns what the syscall would: a
+	// negative errno on failure. NULL when the guest's syscalls go to the
+	// kernel as they are.
+	long (*linux_signal_syscall)(int nr, long a1, long a2, long a3, long a4);
 };
 
 /* Table entries and dlsym results are raw host addresses, but arm64e
