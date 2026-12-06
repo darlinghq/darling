@@ -39,4 +39,11 @@ uint32_t emu_ppc_commpage_setup(void);
 // Runs the main thread of a PowerPC image from its entry point; does not return.
 void emu_ppc_start_main_thread(struct load_results* lr) __attribute__((noreturn));
 
+// Runs a thread that darling_thread_create made (elfcalls/threads.c), on the calling host thread: libpthread's entry
+// point `entry_point` with the thread `pth`, its port `port`, the start routine `real_entry` and `arg1` to `arg3`, on
+// the stack below `stack_ptr`, with `tsd_base` as SPR 259. Does not return: the thread ends through
+// darling_thread_terminate.
+void emu_ppc_start_darling_thread(void* pth, int port, uintptr_t real_entry, uintptr_t arg1, uintptr_t arg2,
+	uintptr_t arg3, uintptr_t entry_point, uintptr_t stack_ptr, uintptr_t tsd_base) __attribute__((noreturn));
+
 #endif // _MLDR_EMU_PPC_H_

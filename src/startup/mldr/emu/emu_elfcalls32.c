@@ -296,6 +296,13 @@ static const struct darling_thread_create_callbacks g_wrapped_cbs32[MAX_CBS32_SL
 	CBS32_ENTRY(4), CBS32_ENTRY(5), CBS32_ENTRY(6), CBS32_ENTRY(7),
 };
 
+static emu_elfcalls32_wrap_callbacks_fn g_wrap_callbacks;
+
+void emu_elfcalls32_set_thread_callbacks_wrapper(emu_elfcalls32_wrap_callbacks_fn wrap)
+{
+	g_wrap_callbacks = wrap;
+}
+
 static darling_thread_create_callbacks_t wrap_cbs32(const uint32_t raw[4])
 {
 	pthread_mutex_lock(&g_thread_create32_lock);
@@ -801,7 +808,13 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 			break;
 		}
 		darling_thread_create_callbacks_t wrapped = NULL;
-		if (targs[7] != 0) {
+		if (targs[7] != 0 && g_wrap_callbacks != NULL) {
+			wrapped = g_wrap_callbacks(targs[7]);
+			if (!wrapped) {
+				ret = 0;
+				break;
+			}
+		} else if (targs[7] != 0) {
 			uint32_t raw_cbs[4];
 			if ((uint64_t)targs[7] + sizeof(raw_cbs) > EMU_GUEST32_TOP ||
 			    emu_copy_from_guest(raw_cbs, (const void*)(uintptr_t)targs[7], sizeof(raw_cbs)) != 0) {
