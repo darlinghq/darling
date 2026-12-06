@@ -170,3 +170,348 @@ int bundle_info_plist_hash(const struct bundle* bundle, uint8_t hash[32], char e
 	return hash_file(bundle->info_plist, sha1, hash, error);
 }
 
+/* ---- the sealed files ---- */
+
+enum seal_kind {
+	SEAL_FILE,
+	SEAL_SYMLINK,
+	SEAL_NESTED,
+};
+
+struct seal_entry {
+	char* path;                         /* relative to the contents directory */
+	enum seal_kind kind;
+	uint8_t sha1[CC_SHA1_DIGEST_LENGTH];
+	uint8_t sha256[CC_SHA256_DIGEST_LENGTH];
+	bool optional;
+	char* target;                       /* SEAL_SYMLINK */
+	struct code_hashes code;            /* SEAL_NESTED */
+	bool in_v1;                         /* also listed in "files" */
+	bool optional_v1;
+};
+
+struct seal {
+	struct seal_entry* entries;
+	size_t count, capacity;
+};
+
+static void seal_free(struct seal* seal) {
+	for (size_t i = 0; i < seal->count; ++i) {
+		free(seal->entries[i].path);
+		free(seal->entries[i].target);
+	}
+	free(seal->entries);
+	memset(seal, 0, sizeof(*seal));
+}
+
+static struct seal_entry* seal_add(struct seal* seal, const char* path, enum seal_kind kind) {
+	if (seal->count == seal->capacity) {
+		size_t capacity = seal->capacity ? seal->capacity * 2 : 32;
+		struct seal_entry* grown = realloc(seal->entries, capacity * sizeof(*grown));
+		if (!grown) {
+			return NULL;
+		}
+		seal->entries = grown;
+		seal->capacity = capacity;
+	}
+	struct seal_entry* entry = &seal->entries[seal->count];
+	memset(entry, 0, sizeof(*entry));
+	entry->path = strdup(path);
+	entry->kind = kind;
+	if (!entry->path) {
+		return NULL;
+	}
+	++seal->count;
+	return entry;
+}
+
+/*
+ * Checks the code at @p path (a Mach-O file, or a bundle with its Info.plist and sealed resources, nested bundles
+ * included) in full: every slice has an intact signature, and for a bundle the Info.plist and the resources are those
+ * the signature seals. Gives the CDHash of every slice. Nested code is checked with this too when a bundle is
+ * sealed and when it is verified, so that its own seal cannot be bypassed from the outside.
+ */
+int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_ERROR_SIZE]) {
+	struct bundle nested;
+	char message[BUNDLE_ERROR_SIZE];
+	int opened = bundle_open(path, &nested, message);
+
+	if (opened < 0) {
+		return fail(error, "%s", message);
+	}
+	const char* file = opened == 0 ? nested.executable : path;
+	struct adhoc_buffer data = { 0 };
+	struct stat st;
+	struct cs_slice slices[CS_MAX_SLICES];
+	char cs_error[CS_ERROR_SIZE];
+	uint8_t info_hash[32], resources_hash[32];
+	bool has_info = false, has_resources = false;
+	int result = -1;
+
+	if (adhoc_read_file(file, &data, &st) != 0) {
+		return fail(error, "cannot read %s", file);
+	}
+	int count = cs_slices(data.data, data.length, slices, cs_error);
+	if (count < 0) {
+		fail(error, "%s: %s", file, cs_error);
+		goto done;
+	}
+	if (count == 0) {
+		fail(error, "%s: not a Mach-O image", file);
+		goto done;
+	}
+	hashes->count = (size_t)count;
+	for (int i = 0; i < count; ++i) {
+		struct cs_signature signature;
+		int read_result = cs_read_signature(slices[i].data, slices[i].length, &signature, cs_error);
+
+		if (read_result == 1) {
+			fail(error, "%s: code object is not signed at all", path);
+			goto done;
+		}
+		if (read_result != 0 || cs_verify_signature(slices[i].data, slices[i].length, &signature, cs_error) != 0) {
+			fail(error, "%s: %s", path, cs_error);
+			goto done;
+		}
+		if (!cs_cdhash(&signature, hashes->cdhash[i])) {
+			fail(error, "%s: SHA-256 failed", path);
+			goto done;
+		}
+		const uint8_t* info = cs_info_hash(&signature);
+		const uint8_t* resources = cs_resources_hash(&signature);
+
+		/* each slice binds the same Info.plist and resources */
+		if (i == 0) {
+			has_info = info != NULL;
+			has_resources = resources != NULL;
+			if (info) {
+				memcpy(info_hash, info, sizeof(info_hash));
+			}
+			if (resources) {
+				memcpy(resources_hash, resources, sizeof(resources_hash));
+			}
+		} else if ((info != NULL) != has_info || (resources != NULL) != has_resources || (info && memcmp(info, info_hash, sizeof(info_hash)) != 0) ||
+		           (resources && memcmp(resources, resources_hash, sizeof(resources_hash)) != 0)) {
+			fail(error, "%s: the slices seal different resources", path);
+			goto done;
+		}
+	}
+
+	/* the Info.plist slot of a bare executable can seal a plist embedded in it; the resources slot cannot be met without a bundle */
+	if (opened == 1 && has_resources) {
+		fail(error, "%s: code has no resources but the signature indicates they must be present", path);
+	} else if (opened == 0) {
+		uint8_t current[32];
+
+		if (!has_info || !has_resources) {
+			fail(error, "%s: the signature does not seal the Info.plist and the resources of the bundle", path);
+		} else if (bundle_info_plist_hash(&nested, current, message) != 0 || memcmp(current, info_hash, sizeof(current)) != 0) {
+			fail(error, "%s: the Info.plist was modified", path);
+		} else if (bundle_verify(&nested, resources_hash, message) != 0) {
+			fail(error, "%s: a sealed resource is missing or invalid\n%s", path, message);
+		} else {
+			result = 0;
+		}
+	} else {
+		result = 0;
+	}
+
+done:
+	free(data.data);
+	return result;
+}
+
+static bool is_macho(const char* path) {
+	uint8_t bytes[8] = { 0 };
+	FILE* file = fopen(path, "rb");
+	size_t count = file ? fread(bytes, 1, sizeof(bytes), file) : 0;
+	uint32_t magic;
+
+	if (file) {
+		fclose(file);
+	}
+	if (count < sizeof(bytes)) {
+		return false;
+	}
+	memcpy(&magic, bytes, sizeof(magic));
+	/* little-endian Mach-O, or a universal file (whose count field tells it from a Java class file) */
+	return magic == 0xfeedface || magic == 0xfeedfacf ||
+	       (bytes[0] == 0xca && bytes[1] == 0xfe && bytes[2] == 0xba && (bytes[3] == 0xbe || bytes[3] == 0xbf) && bytes[4] == 0 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] > 0 && bytes[7] < 0x20);
+}
+
+struct collect {
+	const struct bundle* bundle;
+	const struct cs_ruleset* rules2;
+	const struct cs_ruleset* rules1;
+	const char* executable;              /* relative path of the main executable: not sealed */
+	struct seal* seal;
+	char* error;
+};
+
+static int collect_directory(struct collect* c, const char* relative);
+
+/* names go into a property list as strings */
+static bool valid_utf8(const char* text) {
+	CFStringRef string = CFStringCreateWithCString(kCFAllocatorDefault, text, kCFStringEncodingUTF8);
+
+	if (string) {
+		CFRelease(string);
+	}
+	return string != NULL;
+}
+
+static int compare_names(const void* a, const void* b) {
+	return strcmp(*(char* const*)a, *(char* const*)b);
+}
+
+static int collect_entry(struct collect* c, const char* relative) {
+	char full[PATH_MAX];
+	struct stat st;
+	const struct cs_rule* rule = cs_ruleset_match(c->rules2, relative);
+
+	if (!join(full, c->bundle->contents, relative)) {
+		return fail(c->error, "%s: the path is too long", relative);
+	}
+	if (!valid_utf8(relative)) {
+		return fail(c->error, "%s: the file name is not valid UTF-8", full);
+	}
+	if (lstat(full, &st) != 0) {
+		return fail(c->error, "cannot look at %s: %s", full, strerror(errno));
+	}
+	if (rule && rule->omit) {
+		return 0;
+	}
+
+	if (S_ISLNK(st.st_mode)) {
+		char target[PATH_MAX];
+		ssize_t length = readlink(full, target, sizeof(target) - 1);
+		struct seal_entry* entry;
+
+		if (length < 0) {
+			return fail(c->error, "cannot read the link %s: %s", full, strerror(errno));
+		}
+		target[length] = '\0';
+		if (!valid_utf8(target)) {
+			return fail(c->error, "%s: the link target is not valid UTF-8", full);
+		}
+		entry = seal_add(c->seal, relative, SEAL_SYMLINK);
+		if (!entry || !(entry->target = strdup(target))) {
+			return fail(c->error, "out of memory");
+		}
+		entry->optional = rule && rule->optional;
+		return 0;
+	}
+
+	if (S_ISDIR(st.st_mode)) {
+		if (rule && rule->nested) {
+			struct bundle nested;
+			char message[BUNDLE_ERROR_SIZE];
+			int opened = bundle_open(full, &nested, message);
+
+			if (opened < 0) {
+				return fail(c->error, "%s", message);
+			}
+			if (opened == 0) {
+				struct seal_entry* entry = seal_add(c->seal, relative, SEAL_NESTED);
+				if (!entry) {
+					return fail(c->error, "out of memory");
+				}
+				entry->optional = rule->optional;
+				return code_verify(full, &entry->code, c->error);
+			}
+		}
+		return collect_directory(c, relative);
+	}
+
+	if (!S_ISREG(st.st_mode)) {
+		return fail(c->error, "%s is not a regular file, a directory or a link", full);
+	}
+
+	if (rule && rule->nested && is_macho(full)) {
+		struct seal_entry* entry = seal_add(c->seal, relative, SEAL_NESTED);
+		if (!entry) {
+			return fail(c->error, "out of memory");
+		}
+		entry->optional = rule->optional;
+		return code_verify(full, &entry->code, c->error);
+	}
+
+	struct seal_entry* entry = seal_add(c->seal, relative, SEAL_FILE);
+	if (!entry) {
+		return fail(c->error, "out of memory");
+	}
+	if (hash_file(full, entry->sha1, entry->sha256, c->error) != 0) {
+		return -1;
+	}
+	entry->optional = rule && rule->optional;
+	if (c->rules1) {
+		const struct cs_rule* v1 = cs_ruleset_match(c->rules1, relative);
+		entry->in_v1 = v1 && !v1->omit;
+		entry->optional_v1 = v1 && v1->optional;
+	}
+	return 0;
+}
+
+static int collect_directory(struct collect* c, const char* relative) {
+	char full[PATH_MAX];
+	DIR* directory;
+	struct dirent* item;
+	char** names = NULL;
+	size_t count = 0, capacity = 0;
+	int result = -1;
+
+	if (!join(full, c->bundle->contents, relative)) {
+		return fail(c->error, "%s: the path is too long", relative);
+	}
+	directory = opendir(full);
+	if (!directory) {
+		return fail(c->error, "cannot read %s: %s", full, strerror(errno));
+	}
+	while ((item = readdir(directory)) != NULL) {
+		if (strcmp(item->d_name, ".") == 0 || strcmp(item->d_name, "..") == 0) {
+			continue;
+		}
+		if (count == capacity) {
+			char** grown = realloc(names, (capacity ? capacity * 2 : 16) * sizeof(*names));
+			if (!grown) {
+				fail(c->error, "out of memory");
+				goto done;
+			}
+			names = grown;
+			capacity = capacity ? capacity * 2 : 16;
+		}
+		if (!(names[count] = strdup(item->d_name))) {
+			fail(c->error, "out of memory");
+			goto done;
+		}
+		++count;
+	}
+	/* a fixed order, so that the same bundle seals to the same bytes */
+	qsort(names, count, sizeof(*names), compare_names);
+
+	for (size_t i = 0; i < count; ++i) {
+		char child[PATH_MAX];
+
+		if (!(relative[0] ? join(child, relative, names[i]) : join(child, names[i], ""))) {
+			fail(c->error, "%s: the path is too long", names[i]);
+			goto done;
+		}
+		/* what is written by signing, and the executable that is signed last */
+		if (strcmp(child, RESOURCES_DIRECTORY) == 0 || strcmp(child, c->executable) == 0) {
+			continue;
+		}
+		if (collect_entry(c, child) != 0) {
+			goto done;
+		}
+	}
+	result = 0;
+
+done:
+	for (size_t i = 0; i < count; ++i) {
+		free(names[i]);
+	}
+	free(names);
+	closedir(directory);
+	return result;
+}
+
