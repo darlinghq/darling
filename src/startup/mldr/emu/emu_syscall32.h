@@ -11,7 +11,7 @@ extern "C" {
 // The syscall dispatcher of an i386 guest: Linux i386 `int $0x80` calls translated to the aarch64 host kernel's,
 // through a table keyed by the i386 syscall number. A call the table does not translate fails with -ENOSYS and
 // a message on stderr that names it (once per number); it never succeeds silently.
-#define EMU_SYSCALL32_MAX 400
+#define EMU_SYSCALL32_MAX 448
 
 // Handles the call in state->eax (arguments in ebx, ecx, edx, esi, edi, ebp), stores the result in eax (a
 // negative errno as the kernel returns it) and returns it.

@@ -129,6 +129,39 @@ static long sys_openat(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_guest_host_syscall(SYS_openat, (int32_t)a[0], a[1], emu_open_flags_x86_to_host(a[2]), a[3], 0, 0);
 }
 
+#ifndef SYS_openat2
+#define SYS_openat2 437
+#endif
+
+// struct open_how has the same layout on every ABI. Its open flags are the guest's; a larger structure than this one
+// is taken when the fields it adds are 0, as the kernel does.
+static long sys_openat2(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct {
+		uint64_t flags;
+		uint64_t mode;
+		uint64_t resolve;
+	} how;
+	const uint32_t size = a[3];
+	if (size < sizeof(how))
+		return -EINVAL;
+	if (size > 4096)
+		return -E2BIG;
+	long rc = copy_in(&how, a[2], sizeof(how));
+	if (rc != 0)
+		return rc;
+	for (uint32_t off = sizeof(how); off < size; off++) {
+		uint8_t byte;
+		if ((rc = copy_in(&byte, a[2] + off, 1)) != 0)
+			return rc;
+		if (byte != 0)
+			return -E2BIG;
+	}
+	how.flags = (uint64_t)emu_open_flags_x86_to_host((long)how.flags);
+	return emu_guest_host_syscall(SYS_openat2, (int32_t)a[0], a[1], (long)(uintptr_t)&how, sizeof(how), 0, 0);
+}
+
 // Memory comes from the guest allocator, which keeps every address below 4 GiB.
 static long sys_mmap2(struct emu_i386_state* st, const uint32_t a[6])
 {
@@ -2038,6 +2071,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(334, "pwritev", sys_pwritev),
 	CUSTOM(340, "prlimit64", sys_prlimit64),
 	CUSTOM(353, "renameat2", sys_renameat),
+	CUSTOM(437, "openat2", sys_openat2),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
 
 	CUSTOM(45, "brk", sys_brk),
