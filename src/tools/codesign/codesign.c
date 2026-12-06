@@ -210,6 +210,125 @@ static int sign_path(const char* path, const struct options* options, const stru
 	return result;
 }
 
+/* ---- verifying ---- */
+
+static int verify_path(const char* path, const struct options* options) {
+	struct code_hashes hashes;
+	char error[BUNDLE_ERROR_SIZE];
+	struct stat st;
+
+	if (stat(path, &st) != 0) {
+		fprintf(stderr, "%s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	if (code_verify(path, &hashes, error) != 0) {
+		fprintf(stderr, "%s\n", error);
+		return -1;
+	}
+	if (options->verbosity > 0) {
+		fprintf(stderr, "%s: valid on disk\n%s: satisfies its Designated Requirement\n", path, path);
+	}
+	return 0;
+}
+
+/* ---- display ---- */
+
+static const char* architecture(uint32_t cputype) {
+	switch (cputype) {
+		case 0x0100000c:
+			return "arm64";
+		case 0x01000007:
+			return "x86_64";
+		case 7:
+			return "i386";
+		case 12:
+			return "arm";
+		default:
+			return "unknown";
+	}
+}
+
+static void print_flags(uint32_t flags) {
+	static const struct { uint32_t bit; const char* name; } names[] = { { 0x2, "adhoc" }, { 0x10000, "runtime" }, { 0x20000, "linker-signed" } };
+	bool first = true;
+
+	fprintf(stderr, "0x%x(", flags);
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (flags & names[i].bit) {
+			fprintf(stderr, "%s%s", first ? "" : ",", names[i].name);
+			first = false;
+		}
+	}
+	fprintf(stderr, ")");
+}
+
+static int display_path(const char* path, const struct options* options) {
+	struct bundle bundle;
+	char error[BUNDLE_ERROR_SIZE];
+	int opened = bundle_open(path, &bundle, error);
+	const char* executable = opened == 0 ? bundle.executable : path;
+	struct adhoc_buffer data = { 0 };
+	struct stat st;
+	struct cs_slice slices[CS_MAX_SLICES];
+	char cs_error[CS_ERROR_SIZE];
+	int result = -1;
+
+	if (opened < 0) {
+		fprintf(stderr, "codesign: %s\n", error);
+		return -1;
+	}
+	if (adhoc_read_file(executable, &data, &st) != 0) {
+		return -1;
+	}
+	int count = cs_slices(data.data, data.length, slices, cs_error);
+	if (count <= 0) {
+		fprintf(stderr, "%s: %s\n", path, count < 0 ? cs_error : "not a Mach-O image or a bundle");
+		goto done;
+	}
+	for (int i = 0; i < count; ++i) {
+		struct cs_signature signature;
+		uint8_t cdhash[20];
+		int read = cs_read_signature(slices[i].data, slices[i].length, &signature, cs_error);
+
+		if (read == 1) {
+			fprintf(stderr, "%s: code object is not signed at all\n", path);
+			goto done;
+		}
+		if (read != 0) {
+			fprintf(stderr, "%s: %s\n", path, cs_error);
+			goto done;
+		}
+		if (options->entitlements) {
+			/* `--entitlements :-` writes the XML entitlements to standard output, as they are in the file */
+			if (signature.entitlements) {
+				fwrite(signature.entitlements + 8, 1, signature.entitlements_length - 8, stdout);
+			}
+			continue;
+		}
+		cs_cdhash(&signature, cdhash);
+		fprintf(stderr, "Executable=%s\nIdentifier=%s\nFormat=%sMach-O %s (%s)\n", executable, signature.identifier, opened == 0 ? "app bundle with " : "", count > 1 ? "slice of a universal file" : "thin", architecture(slices[i].cputype));
+		fprintf(stderr, "CodeDirectory v=%x size=%zu flags=", signature.cd_version, signature.cd_length);
+		print_flags(signature.cd_flags);
+		fprintf(stderr, " hashes=%u+%u location=embedded\nHash type=sha256 size=32\nCDHash=", signature.code_slots, signature.special_slots);
+		for (int b = 0; b < 20; ++b) {
+			fprintf(stderr, "%02x", cdhash[b]);
+		}
+		fprintf(stderr, "\nSignature=%s\n", signature.has_cms ? "certificate" : "adhoc");
+		fprintf(stderr, "Info.plist=%s\n", cs_info_hash(&signature) ? "bound" : "not bound");
+		fprintf(stderr, "Sealed Resources=%s\n", cs_resources_hash(&signature) ? "version=2" : "none");
+		if (signature.requirements) {
+			const uint8_t* blob = signature.requirements;
+			uint32_t requirement_count = ((uint32_t)blob[8] << 24) | ((uint32_t)blob[9] << 16) | ((uint32_t)blob[10] << 8) | blob[11];
+			fprintf(stderr, "Internal requirements count=%u size=%zu\n", requirement_count, signature.requirements_length);
+		}
+	}
+	result = 0;
+
+done:
+	free(data.data);
+	return result;
+}
+
 /* ---- the command line ---- */
 
 static const char* option_value(int argc, char** argv, int* i, const char* option) {
@@ -313,6 +432,9 @@ int main(int argc, char** argv) {
 		fprintf(stderr, "codesign: only the ad-hoc identity \"-\" can sign\n");
 		return 1;
 	}
+	if (options.mode == MODE_DISPLAY && options.entitlements && strcmp(options.entitlements, ":-") != 0) {
+		unsupported("--entitlements with a value other than :-");
+	}
 
 	struct entitlements entitlements;
 	bool have_entitlements = false;
@@ -331,9 +453,11 @@ int main(int argc, char** argv) {
 			case MODE_SIGN:
 				result = sign_path(argv[i], &options, have_entitlements ? &entitlements : NULL);
 				break;
+			case MODE_VERIFY:
+				result = verify_path(argv[i], &options);
+				break;
 			default:
-				unsupported(options.mode == MODE_VERIFY ? "--verify" : "--display");
-				result = 1;
+				result = display_path(argv[i], &options);
 				break;
 		}
 		if (result != 0) {
