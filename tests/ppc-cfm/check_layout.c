@@ -1,8 +1,56 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The section layout of LaunchCFMApp (cfm_layout.c): page rounding in 64 bits, the alignment limit (GUESS L7)
-   and the protection by kind (GUESS L10). */
+/* The section layout of LaunchCFMApp (cfm_layout.c) against a fake host: page rounding in 64 bits, the
+   alignment limit (GUESS L7), one region per section and the protection by kind after relocation (GUESS L10). */
 #include "cfm_layout.h"
 #include "cfm_test.h"
+
+#define MAXCALLS 8
+
+/* a host that hands out regions at consecutive guest addresses from next, and records what it was asked */
+struct fake {
+	uint32_t next;
+	unsigned map_calls;
+	int fail_map_at;  /* call index (0-based) that fails, -1 for none */
+	int null_host;    /* succeed but hand back no host pointer */
+	int force_address;                 /* from call index force_from on, return forced instead of the next address */
+	unsigned force_from;
+	uint32_t forced;
+	uint32_t map_len[MAXCALLS], map_addr[MAXCALLS];
+};
+
+static void fake_init(struct fake *f)
+{
+	memset(f, 0, sizeof *f);
+	f->next = 0x10000000u;
+	f->fail_map_at = -1;
+}
+
+static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct fake *f = ctx;
+	unsigned n = f->map_calls++;
+
+	if ((int)n == f->fail_map_at)
+		return 0;
+	*address = f->force_address && n >= f->force_from ? f->forced : f->next;
+	if (f->null_host) {
+		*host = NULL;
+		return 1;
+	}
+	f->next += length + CFM_PAGE_SIZE;  /* a guard page between regions */
+	*host = (uint8_t *)(uintptr_t)(0x100000u * (n + 1));  /* only compared, never dereferenced */
+	if (n < MAXCALLS) {
+		f->map_len[n] = length; f->map_addr[n] = *address;
+	}
+	return 1;
+}
+
+static struct cfm_host host_of(struct fake *f)
+{
+	struct cfm_host h = { f, fake_map };
+
+	return h;
+}
 
 static struct pef_section sec(uint8_t kind, uint32_t total, uint8_t alignment)
 {
@@ -71,6 +119,144 @@ static void test_prot(void)
 	CHECK("an unknown kind is not touched", cfm_section_prot(9) == 0 && cfm_section_prot(255) == 0);
 }
 
+/* hosts and sections for up to 8 sections, prefilled with junk that a correct map overwrites */
+struct out {
+	uint8_t *hosts[8];
+	struct pef_reloc_section sections[8];
+};
+
+static void out_junk(struct out *o)
+{
+	unsigned i;
+
+	for (i = 0; i < 8; i++) {
+		o->hosts[i] = (uint8_t *)(uintptr_t)0xDEAD0000u;
+		memset(&o->sections[i], 0, sizeof o->sections[i]);
+		o->sections[i].address = 0xDEADBEEFu;
+	}
+}
+
+static void test_map(void)
+{
+	/* code 100, data 5000 (two pages), empty data, pattern data 1, constant 8200 (three pages),
+	   executable data 4096, then a loader that claims a size and an alignment no mapped section could
+	   have and a traceback section of a sane size: neither is instantiated, so neither is mapped or checked */
+	static const struct spec specs[] = {
+		{ PEF_SECTION_CODE, 100, 100, 2 }, { PEF_SECTION_UNPACKED_DATA, 5000, 40, 12 },
+		{ PEF_SECTION_UNPACKED_DATA, 0, 0, 2 }, { PEF_SECTION_PATTERN_DATA, 1, 0, 2 },
+		{ PEF_SECTION_CONSTANT, 8200, 8200, 2 }, { PEF_SECTION_EXECUTABLE_DATA, 4096, 4096, 2 },
+		{ PEF_SECTION_LOADER, 0xFFFFFFFFu, 0, 13 }, { PEF_SECTION_TRACEBACK, 100, 0, 2 },
+	};
+	uint8_t b[32768];
+	struct pef_container c;
+	struct fake f;
+	struct cfm_host h;
+	struct out o;
+	struct cfm_error e;
+	unsigned i;
+
+	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 8), &c) == PEF_OK);
+	fake_init(&f);
+	h = host_of(&f);
+	out_junk(&o);
+	memset(&e, 0xAA, sizeof e);
+	CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+	CHECK("one region per section that has a size: 5", f.map_calls == 5);
+	CHECK("lengths are whole pages", f.map_len[0] == 4096 && f.map_len[1] == 8192 && f.map_len[2] == 4096
+		&& f.map_len[3] == 12288 && f.map_len[4] == 4096);
+	CHECK("sections 0, 1, 3, 4, 5 got the regions in order", o.sections[0].address == f.map_addr[0]
+		&& o.sections[1].address == f.map_addr[1] && o.sections[3].address == f.map_addr[2]
+		&& o.sections[4].address == f.map_addr[3] && o.sections[5].address == f.map_addr[4]);
+	CHECK("their hosts are the host's", o.hosts[0] == (uint8_t *)(uintptr_t)0x100000u
+		&& o.hosts[1] == (uint8_t *)(uintptr_t)0x200000u && o.hosts[3] == (uint8_t *)(uintptr_t)0x300000u
+		&& o.hosts[4] == (uint8_t *)(uintptr_t)0x400000u && o.hosts[5] == (uint8_t *)(uintptr_t)0x500000u);
+	CHECK("the empty section got no region and no address", o.hosts[2] == NULL && o.sections[2].address == 0);
+	CHECK("the loader and traceback sections got none either", o.hosts[6] == NULL && o.hosts[7] == NULL
+		&& o.sections[6].address == 0 && o.sections[7].address == 0);
+	for (i = 0; i + 1 < 5; i++)
+		if (f.map_addr[i + 1] < f.map_addr[i] + f.map_len[i])
+			break;
+	CHECK("regions do not overlap", i == 4);
+	for (i = 0; i < 8; i++)
+		if (o.sections[i].address % CFM_PAGE_SIZE != 0)
+			break;
+	CHECK("addresses are page aligned", i == 8);
+}
+
+/* the checks run over every section before the first map: a bad third section means no map call at all */
+static void test_map_validates_first(void)
+{
+	static const struct spec bad_align[] = { { PEF_SECTION_UNPACKED_DATA, 10, 0, 2 },
+		{ PEF_SECTION_UNPACKED_DATA, 10, 0, 2 }, { PEF_SECTION_UNPACKED_DATA, 10, 0, 13 } };
+	static const struct spec too_big[] = { { PEF_SECTION_UNPACKED_DATA, 10, 0, 2 },
+		{ PEF_SECTION_UNPACKED_DATA, 0xFFFFFFFFu, 0, 2 } };
+	static const struct spec edge[] = { { PEF_SECTION_UNPACKED_DATA, 0xFFFFF000u, 0, 2 } };
+	uint8_t b[1024];
+	struct pef_container c;
+	struct fake f;
+	struct cfm_host h;
+	struct out o;
+	struct cfm_error e;
+
+	CHECK("container", pef_open(b, build_container(b, sizeof b, bad_align, 3), &c) == PEF_OK);
+	fake_init(&f); h = host_of(&f); out_junk(&o);
+	CHECK("alignment 13 is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_ALIGNMENT);
+	CHECK("the error names section 2 and the exponent", e.status == CFM_ERR_ALIGNMENT && e.section == 2
+		&& e.value == 13);
+	CHECK("nothing was mapped", f.map_calls == 0);
+
+	CHECK("container", pef_open(b, build_container(b, sizeof b, too_big, 2), &c) == PEF_OK);
+	fake_init(&f); h = host_of(&f); out_junk(&o);
+	CHECK("total_size 0xFFFFFFFF is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_TOO_BIG);
+	CHECK("the error names section 1 and 2^32", e.status == CFM_ERR_TOO_BIG && e.section == 1
+		&& e.value == 0x100000000ull);
+	CHECK("nothing was mapped", f.map_calls == 0);
+
+	CHECK("container", pef_open(b, build_container(b, sizeof b, edge, 1), &c) == PEF_OK);
+	fake_init(&f); f.force_address = 1; f.forced = 0x1000u; h = host_of(&f); out_junk(&o);
+	CHECK("a 0xFFFFF000 section is mapped whole, at 0x1000 it ends exactly at 2^32",
+		cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK && f.map_calls == 1
+		&& f.map_len[0] == 0xFFFFF000u);
+}
+
+static void test_map_failures(void)
+{
+	static const struct spec specs[] = { { PEF_SECTION_UNPACKED_DATA, 10, 0, 2 }, { PEF_SECTION_UNPACKED_DATA, 10, 0, 2 } };
+	uint8_t b[1024];
+	struct pef_container c;
+	struct fake f;
+	struct cfm_host h;
+	struct out o;
+	struct cfm_error e;
+
+	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 2), &c) == PEF_OK);
+
+	fake_init(&f); f.fail_map_at = 1; h = host_of(&f); out_junk(&o);
+	CHECK("a failing map is CFM_ERR_MAP", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_MAP);
+	CHECK("the error names the section and the length", e.status == CFM_ERR_MAP && e.section == 1 && e.value == 4096
+		&& f.map_calls == 2);
+
+	fake_init(&f); f.null_host = 1; h = host_of(&f); out_junk(&o);
+	CHECK("a map that succeeds without a host pointer is a failed map", cfm_map_sections(&c, &h, o.hosts, o.sections, &e)
+		== CFM_ERR_MAP && e.section == 0);
+
+	fake_init(&f); f.force_address = 1; f.force_from = 1; f.forced = 0x10000800u; h = host_of(&f); out_junk(&o);
+	CHECK("an unaligned region is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_ADDRESS
+		&& e.section == 1 && e.value == 0x10000800u);
+
+	fake_init(&f); f.force_address = 1; f.forced = 0xFFFFF000u; h = host_of(&f); out_junk(&o);
+	CHECK("a one-page region that ends at 2^32 is fine", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+
+	fake_init(&f); f.force_address = 1; f.forced = 0xFFFFF000u; h = host_of(&f); out_junk(&o);
+	{
+		static const struct spec two_pages[] = { { PEF_SECTION_UNPACKED_DATA, 4097, 0, 2 } };
+
+		CHECK("container", pef_open(b, build_container(b, sizeof b, two_pages, 1), &c) == PEF_OK);
+		CHECK("a two-page region that runs past 2^32 is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e)
+			== CFM_ERR_ADDRESS && e.section == 0);
+	}
+}
+
 static void test_messages(void)
 {
 	char buf[200];
@@ -83,10 +269,18 @@ static void test_messages(void)
 	e.status = CFM_ERR_TOO_BIG; e.section = 1; e.value = 0x100000000ull;
 	CHECK("cannot-fit message", strcmp((cfm_error_message(&e, buf, sizeof buf), buf),
 		"section 1 needs 4294967296 bytes of pages, which cannot fit the 32-bit guest") == 0);
+	e.status = CFM_ERR_MAP; e.section = 3; e.value = 8192;
+	CHECK("map message", (cfm_error_message(&e, buf, sizeof buf), strcmp(buf, "cannot map 8192 bytes for section 3") == 0));
+	e.status = CFM_ERR_ADDRESS; e.value = 0x1000a800u;
+	CHECK("address message", (cfm_error_message(&e, buf, sizeof buf), strcmp(buf,
+		"section 3 was mapped at 0x1000a800, unaligned or not wholly below 4 GiB") == 0));
+	e.status = CFM_ERR_TOO_BIG;
 	CHECK("a short buffer is cut, not overrun", (cfm_error_message(&e, buf, 5), strlen(buf) == 4));
 	CHECK("every status has a name", strcmp(cfm_status_string(CFM_OK), "ok") == 0
 		&& strcmp(cfm_status_string(CFM_ERR_ALIGNMENT), "alignment") == 0
 		&& strcmp(cfm_status_string(CFM_ERR_TOO_BIG), "too-big") == 0
+		&& strcmp(cfm_status_string(CFM_ERR_MAP), "map") == 0
+		&& strcmp(cfm_status_string(CFM_ERR_ADDRESS), "address") == 0
 		&& strcmp(cfm_status_string((enum cfm_status)99), "unknown") == 0);
 }
 
@@ -94,6 +288,9 @@ int main(void)
 {
 	test_region_length();
 	test_prot();
+	test_map();
+	test_map_validates_first();
+	test_map_failures();
 	test_messages();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

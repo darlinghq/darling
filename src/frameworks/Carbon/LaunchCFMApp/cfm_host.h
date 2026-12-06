@@ -12,4 +12,11 @@
 
 enum cfm_prot { CFM_PROT_READ = 1, CFM_PROT_WRITE = 2, CFM_PROT_EXEC = 4 };
 
+struct cfm_host {
+	void *ctx;
+	/* A zeroed, readable and writable region of length bytes (a nonzero multiple of CFM_PAGE_SIZE),
+	   page aligned, wholly below 4 GiB. Nonzero on success. */
+	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
+};
+
 #endif

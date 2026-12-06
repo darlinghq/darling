@@ -32,3 +32,51 @@ unsigned cfm_section_prot(uint8_t kind)
 	default: return 0;
 	}
 }
+
+static enum cfm_status fail(struct cfm_error *err, enum cfm_status status, uint32_t section, uint64_t value)
+{
+	err->status = status;
+	err->section = section;
+	err->value = value;
+	return status;
+}
+
+enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, uint8_t **hosts,
+	struct pef_reloc_section *sections, struct cfm_error *err)
+{
+	uint32_t i;
+
+	for (i = 0; i < c->section_count; i++) {
+		struct pef_section s;
+		uint32_t length;
+		uint64_t detail = 0;
+		enum cfm_status st;
+
+		pef_section(c, i, &s);  /* i is below section_count, which pef_open checked */
+		hosts[i] = NULL;
+		sections[i].address = 0;
+		if (!pef_section_is_instantiated(&s))
+			continue;
+		st = cfm_region_length(&s, &length, &detail);
+		if (st != CFM_OK)
+			return fail(err, st, i, detail);
+	}
+	for (i = 0; i < c->section_count; i++) {
+		struct pef_section s;
+		uint32_t length, address;
+		uint64_t detail;
+
+		pef_section(c, i, &s);
+		if (!pef_section_is_instantiated(&s))
+			continue;
+		cfm_region_length(&s, &length, &detail);
+		if (length == 0)
+			continue;
+		if (!host->map(host->ctx, length, &hosts[i], &address) || hosts[i] == NULL)
+			return fail(err, CFM_ERR_MAP, i, length);
+		if (address % CFM_PAGE_SIZE != 0 || (uint64_t)address + length > (uint64_t)UINT32_MAX + 1)
+			return fail(err, CFM_ERR_ADDRESS, i, address);
+		sections[i].address = address;
+	}
+	return CFM_OK;
+}

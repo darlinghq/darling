@@ -9,6 +9,8 @@ const char *cfm_status_string(enum cfm_status status)
 	case CFM_OK: return "ok";
 	case CFM_ERR_ALIGNMENT: return "alignment";
 	case CFM_ERR_TOO_BIG: return "too-big";
+	case CFM_ERR_MAP: return "map";
+	case CFM_ERR_ADDRESS: return "address";
 	}
 	return "unknown";
 }
@@ -21,6 +23,12 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 			(unsigned)e->section, (unsigned long long)e->value);
 	case CFM_ERR_TOO_BIG:
 		return snprintf(buf, cap, "section %u needs %llu bytes of pages, which cannot fit the 32-bit guest",
+			(unsigned)e->section, (unsigned long long)e->value);
+	case CFM_ERR_MAP:
+		return snprintf(buf, cap, "cannot map %llu bytes for section %u", (unsigned long long)e->value,
+			(unsigned)e->section);
+	case CFM_ERR_ADDRESS:
+		return snprintf(buf, cap, "section %u was mapped at 0x%llx, unaligned or not wholly below 4 GiB",
 			(unsigned)e->section, (unsigned long long)e->value);
 	default:
 		break;

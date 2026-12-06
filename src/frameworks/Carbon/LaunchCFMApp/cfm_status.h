@@ -13,6 +13,8 @@ enum cfm_status {
 	CFM_OK = 0,
 	CFM_ERR_ALIGNMENT,  /* a section asks for more alignment than a page (GUESS L7) */
 	CFM_ERR_TOO_BIG,    /* a section's pages cannot fit the 32-bit guest */
+	CFM_ERR_MAP,        /* the host could not map a region */
+	CFM_ERR_ADDRESS,    /* the host mapped a region that is unaligned or not wholly below 4 GiB */
 };
 
 /* section is the section the failure is about, value the number that the message quotes (the alignment

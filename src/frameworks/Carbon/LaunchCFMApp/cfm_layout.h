@@ -17,4 +17,13 @@ enum cfm_status cfm_region_length(const struct pef_section *s, uint32_t *length,
    that are not instantiated: 0 means leave it. */
 unsigned cfm_section_prot(uint8_t kind);
 
+/* Maps a region for every instantiated section of c with a total_size, after checking every section
+   (nothing is mapped if one fails the checks). hosts and sections have one entry per section: for each
+   mapped section hosts[i] and sections[i].address are the region, for every other one NULL and 0.
+   Fails with CFM_ERR_ADDRESS if the host returns a region that is not page aligned or does not end at or
+   below 4 GiB, and with CFM_ERR_MAP if it fails or hands back no host pointer. A failure leaves the regions
+   mapped so far in place and hosts and sections unspecified from the failing section on; the caller exits. */
+enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, uint8_t **hosts,
+	struct pef_reloc_section *sections, struct cfm_error *err);
+
 #endif
