@@ -52,7 +52,9 @@ set(libraries
 	src/external/cfnetwork/src/CFNetwork
 	src/frameworks/ColorSync/ColorSync
 	src/external/cocotron/Onyx2D/Onyx2D
-	src/external/cocotron/CoreGraphics/CoreGraphics)
+	src/external/IOKitUser/IOKit
+	src/external/cocotron/CoreGraphics/CoreGraphics
+	src/external/cocotron/CoreGraphics/X11.backend/X11)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
