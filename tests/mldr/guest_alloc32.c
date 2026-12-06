@@ -198,6 +198,27 @@ static void test_host_mappings(void)
 	fclose(fixture);
 }
 
+// A guest with its own syscalls (compatibility mode) maps memory the allocator never sees: freeing it on the guest's
+// behalf works once the space knows that.
+static void test_guest_maps_directly(void)
+{
+#ifdef MAP_32BIT
+	struct emu_guest_space32 sp;
+	window(&sp, 16);
+	void* direct = mmap(NULL, unit, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	if (direct == MAP_FAILED || (uintptr_t)direct >= 0x100000000ULL) {
+		printf("SKIP: no mapping below 4 GiB for the direct-mapping check\n");
+		return;
+	}
+	check(emu_guest32_munmap(&sp, (uint32_t)(uintptr_t)direct, (uint32_t)unit) == -EINVAL,
+		"memory mapped past the allocator is refused by default");
+	emu_guest32_set_guest_maps_directly(&sp, true);
+	check(emu_guest32_munmap(&sp, (uint32_t)(uintptr_t)direct, (uint32_t)unit) == 0,
+		"with a guest that maps directly, its memory unmaps");
+	check(msync(direct, unit, MS_ASYNC) == -1 && errno == ENOMEM, "and is gone");
+#endif
+}
+
 // Fail closed: when the maps file cannot be read nothing outside the guest's own memory may be touched.
 static void test_unreadable_maps(void)
 {
@@ -303,6 +324,7 @@ int main(void)
 	test_mremap();
 	test_brk();
 	test_host_mappings();
+	test_guest_maps_directly();
 	test_unreadable_maps();
 	test_partly_own_range();
 	test_unusable_hint();

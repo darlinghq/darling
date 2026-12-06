@@ -40,6 +40,10 @@ void emu_space32_setup(struct load_results* lr, unsigned long min_stack_size)
 	// The space comes first, so that its report of the host's mappings below 4 GiB (made when it is created) does not
 	// name the commpage, which is the host's own page by design.
 	emu_guest32_default();
+#if DARLING_EMU_COMPAT32
+	// the guest's int $0x80 mmap goes to the kernel, past the allocator
+	emu_guest32_set_guest_maps_directly(emu_guest32_default(), true);
+#endif
 	commpage_setup_arch(false, true);
 	lr->stack_top = commpage_address_arch(false, true);
 
