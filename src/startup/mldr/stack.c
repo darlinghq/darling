@@ -239,11 +239,10 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 	unsigned long elfcalls_value;
 #if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-	// _elfcalls holds 64-bit host function pointers, which a 32-bit guest cannot call: an i386 guest gets a table
-	// of 32-bit pointers to guest stubs that reach the same functions (emu_elfcalls32.h). A PowerPC guest has no
-	// such table yet, so its libsystem_kernel cannot call into mldr.
+	// _elfcalls holds 64-bit host function pointers, which a 32-bit guest cannot call: the guest gets a table of
+	// 32-bit pointers to guest stubs that reach the same functions (emu_elfcalls32.h).
 	if (lr->cputype == CPU_TYPE_POWERPC)
-		elfcalls_value = 0;
+		elfcalls_value = emu_elfcalls32_ppc_table(&_elfcalls);
 	else
 		elfcalls_value = emu_elfcalls32_table(&_elfcalls);
 #else

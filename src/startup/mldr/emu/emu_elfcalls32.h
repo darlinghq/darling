@@ -23,6 +23,10 @@ extern "C" {
 // Builds the table, in guest memory, on the first call and returns its guest address; later calls return the same one
 // (updating the host table if `host` is non-NULL). Aborts, with a message, if the guest space cannot give it a page.
 uint32_t emu_elfcalls32_table(const struct elf_calls* host);
+// The same for a PowerPC guest: big-endian pointers to PowerPC stubs, which the ppc backend hands to
+// emu_elfcalls32_dispatch with the arguments of r3 and up in an i386 frame (emu/ppc/emu_ppc.c). A process has one
+// guest architecture: only one of the two is called.
+uint32_t emu_elfcalls32_ppc_table(const struct elf_calls* host);
 
 // Answers the call of entry `index` (a syscall number minus DARLING_EMU_ELFCALL_SYSCALL_BASE) made by the guest in
 // `state`: reads its arguments from the guest stack, stores the result in state->eax and returns it.

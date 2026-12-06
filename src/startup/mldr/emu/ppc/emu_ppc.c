@@ -24,9 +24,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_ppc.h"
 #include "emu_ppc_backend.h"
 #include "../emu_bridge.h"
+#include "../emu_elfcalls32.h"
+#include "../emu_guest_alloc32.h"
 #include "../emu_syscall32.h"
+#include "../../elfcalls/elfcalls.h"
 #include "../../loader.h"
 #include <dlfcn.h>
+#include <stddef.h>
+#include <sys/mman.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -108,9 +113,78 @@ static void __attribute__((noreturn)) die_with_signal(int sig)
 	_exit(128 + sig);
 }
 
+#define ELF_CALL_INDEX(field) (offsetof(struct elf_calls, field) / sizeof(void*))
+// the most arguments an elf_calls entry takes (darling_thread_create)
+#define ELF_CALL_MAX_ARGS 9
+
+// The frame an elf_calls entry reads its arguments from, as an i386 function would (emu_elfcalls32_dispatch): the
+// return address, then the arguments, little-endian. One per thread, in guest memory.
+static __thread uint32_t t_elf_call_frame;
+
+static void elf_call_unsupported(struct emu_ppc_cpu* cpu, uint32_t index, const char* why)
+{
+	fprintf(stderr, "mldr: elf_calls entry %u of the PowerPC program is not supported yet (%s)\n", index, why);
+	cpu->gpr[3] = 0;
+}
+
+// A stub of the ppc elf_calls table (emu_elfcalls32_ppc_table): the arguments are in r3 and up, as the C calling
+// convention puts them
+static enum emu_ppc_next ppc_elf_call(struct emu_ppc_cpu* cpu, uint32_t index)
+{
+	switch (index) {
+	case ELF_CALL_INDEX(darling_thread_create):
+		// its callbacks are guest code, which the i386 dispatcher calls as i386 code
+		elf_call_unsupported(cpu, index, "PowerPC threads");
+		return EMU_PPC_CONTINUE;
+	case ELF_CALL_INDEX(dlsym):
+	case ELF_CALL_INDEX(dlsym_fatal):
+		// the i386 dispatcher returns i386 stubs of the host function
+		elf_call_unsupported(cpu, index, "calls into host libraries");
+		return EMU_PPC_CONTINUE;
+	}
+
+	if (t_elf_call_frame == 0) {
+		void* frame = emu_guest32_host_mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (frame == MAP_FAILED) {
+			fprintf(stderr, "mldr: no memory below 4 GiB for the elf_calls frame of a PowerPC thread\n");
+			die_with_signal(SIGKILL);
+		}
+		t_elf_call_frame = (uint32_t)(uintptr_t)frame;
+	}
+	uint32_t* frame = (uint32_t*)(uintptr_t)t_elf_call_frame;
+	frame[0] = 0;
+	for (int i = 0; i < ELF_CALL_MAX_ARGS && 3 + i <= 10; i++)
+		frame[1 + i] = cpu->gpr[3 + i];
+
+	struct emu_i386_state state;
+	memset(&state, 0, sizeof(state));
+	state.eax = DARLING_EMU_ELFCALL_SYSCALL_BASE + index;
+	state.esp = t_elf_call_frame;
+	emu_elfcalls32_dispatch(index, &state);
+	cpu->gpr[3] = state.eax;
+
+	// what the call wrote through a pointer argument, in the host's byte order
+	if (index == ELF_CALL_INDEX(inherited_nofile_limit) && (int32_t)cpu->gpr[3] == 0 && frame[1] != 0) {
+		uint32_t limits[2];
+		if (emu_copy_from_guest(limits, (const void*)(uintptr_t)frame[1], sizeof(limits)) == 0) {
+			limits[0] = __builtin_bswap32(limits[0]);
+			limits[1] = __builtin_bswap32(limits[1]);
+			emu_copy_to_guest((void*)(uintptr_t)frame[1], limits, sizeof(limits));
+		}
+	}
+	return state.unwind_thread ? EMU_PPC_STOP : EMU_PPC_CONTINUE;
+}
+
 static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
 {
 	const uint32_t lev = (inst >> 5) & 0x7f;
+	if (lev == 2) {
+		// libsystem_kernel sets the thread's TSD base, which the guest reads as SPR 259 but cannot write
+		cpu->tsd_base = cpu->gpr[3];
+		return EMU_PPC_CONTINUE;
+	}
+	if (lev == 1 && cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT)
+		return ppc_elf_call(cpu, cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE);
 	if (lev != 1) {
 		fprintf(stderr, "mldr: the PowerPC program made a Darwin system call itself (sc at 0x%08x, r0 = %d), "
 			"which Darling does not support\n", cpu->pc - 4, (int32_t)cpu->gpr[0]);
