@@ -19,6 +19,38 @@
 
 #include <Foundation/Foundation.h>
 
-@interface UINibEncoder : NSObject
+struct UINibEncoderState;
+
+// Writes the binary "NIBArchive" format that UINibDecoder reads (the format of the nibs and
+// storyboards ibtool compiles). Keyed coding only: object graphs are encoded with
+// -encodeObject:forKey: and friends, the way an NSKeyedArchiver would encode them. Every object is
+// archived once, however many keys, collections and objects refer to it. The archive is complete
+// after -finishEncoding.
+//
+// An encode message this class does not implement raises NSInvalidArchiveOperationException; any
+// other selector it does not implement goes to the stub handler (it does nothing and answers zero).
+@interface UINibEncoder : NSCoder {
+@private
+    // Private state; declared here because the i386 legacy ABI has no @implementation ivars.
+    struct UINibEncoderState *_s;
+}
+
+// The archive is appended to data by -finishEncoding.
+- (instancetype) initForWritingWithMutableData: (NSMutableData *) data;
+
+// Resolves the conditional references, writes the archive to the data and ends encoding: later
+// encoding raises NSInvalidArchiveOperationException. Raises it too if an object failed to encode.
+- (void) finishEncoding;
+
+// Whether the members of an NSSet and the keys of an NSDictionary are archived sorted (YES on a
+// new encoder): in -compare: order when they are all strings or all numbers, else in the
+// collection's own order. With NO, every collection is archived in its own order.
+- (BOOL) isUnorderedCollectionSortingEnabled;
+- (void) setUnorderedCollectionSortingEnabled: (BOOL) enabled;
+
+// Writes the entries of dictionary into the object being encoded as an inlined dictionary: the
+// NSInlinedValue marker, then each key followed by its value. -encodeObject:forKey: of an
+// NSDictionary archives it by sending this message to the encoder.
+- (void) serializeDictionary: (NSDictionary *) dictionary;
 
 @end
