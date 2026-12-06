@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // auditon(2) A_GETSINFO_ADDR: the audit session information for a session id. A process can
-// ask for its own session (the one getaudit_addr reports); an id that names no session, a
-// wrong length and a NULL buffer are errors.
+// ask for its own session (the one getaudit_addr reports) and for the session id in its task's
+// audit token, which on macOS is the same session; an id that names no session, a wrong length
+// and a NULL buffer are errors.
 //
-// Expected results were observed with the same calls on macOS 26.7.3 and 10.14.4 (identical), except the
-// token-session checks, which have not been observed on macOS (UNVERIFIED).
+// Expected results were observed with the same calls on macOS 26.7.3 and 10.14.4 (identical, x86_64).
 #include <bsm/audit.h>
 #include <bsm/libbsm.h>
 #include <errno.h>
