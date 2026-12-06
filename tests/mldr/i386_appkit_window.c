@@ -27,8 +27,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 //   clang -target i386-apple-macos10.13 -isysroot $SDK -o i386_appkit_window tests/mldr/i386_appkit_window.c
 //
-// Run it in Darling with DISPLAY set to an X server of your own (Xvfb), and again with DARLING_I386_IN_PROCESS=0 for
-// mldr32; DBUS_SESSION_BUS_ADDRESS may name a private bus (dbus-daemon --session) or be "disabled:".
+// Run it in Darling with DISPLAY set to an X server of your own (Xvfb), or with WAYLAND_DISPLAY set to the full host
+// path of a headless compositor's socket and DARLING_APPKIT_BACKEND=wayland, and again with DARLING_I386_IN_PROCESS=0
+// for mldr32; DBUS_SESSION_BUS_ADDRESS may name a private bus (dbus-daemon --session) or be "disabled:".
 
 typedef struct { float x, y, width, height; } Rect32; // NSRect: CGFloat is float on i386
 typedef struct { float x, y; } Point32;
