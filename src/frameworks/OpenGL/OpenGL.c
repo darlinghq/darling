@@ -1241,6 +1241,8 @@ CGLError CGLGetSurface(CGLContextObj gl, CGSConnectionID *cid, CGSWindowID *wid,
     return kCGLNoError;
 }
 
+static void lockContextState(CGLContextObj context);
+
 CGL_EXPORT CGLError CGLContextMakeCurrentAndAttachToWindow(CGLContextObj context, CGLWindowRef window) {
     if (!context)
         return kCGLBadContext;
@@ -1259,7 +1261,7 @@ CGL_EXPORT CGLError CGLContextMakeCurrentAndAttachToWindow(CGLContextObj context
     }
     struct alternate_drawables replaced;
     struct fullscreen_drawable fullscreen;
-    pthread_mutex_lock(&context->lock);
+    lockContextState(context);
     takeAlternateDrawables(context, &replaced);
     takeFullScreen(context, &fullscreen);
     pthread_mutex_unlock(&context->lock);
@@ -1515,6 +1517,23 @@ static void answerPendingRelease(CGLContextObj context) {
     pthread_mutex_unlock(&g_bindingMutex);
     if (pending)
         releaseRequestedBinding(context);
+}
+
+// Takes the context's lock, which CGLLockContext and the framework's own
+// changes of the context's drawables share. On the main thread it keeps
+// answering a request to release the binding while it waits: the thread that
+// holds the lock may be waiting for the main thread's binding (its first GL
+// call after CGLLockContext), and would otherwise wait for the main thread
+// while the main thread waits for it.
+static void lockContextState(CGLContextObj context) {
+    if (!pthread_main_np()) {
+        pthread_mutex_lock(&context->lock);
+        return;
+    }
+    while (pthread_mutex_trylock(&context->lock) != 0) {
+        answerPendingRelease(context);
+        usleep(1000);
+    }
 }
 
 static CGLError bindCurrentContext(CGLContextObj context);
@@ -1833,7 +1852,7 @@ static CGLError set_enabled(CGLContextObj ctx, CGLContextEnable pname, int on) {
     int bit = enable_bit(pname);
     if (bit < 0)
         return kCGLBadEnumeration;
-    pthread_mutex_lock(&ctx->lock);
+    lockContextState(ctx);
     if (on)
         ctx->enables |= 1u << bit;
     else
@@ -1859,7 +1878,7 @@ CGLError CGLIsEnabled(CGLContextObj ctx, CGLContextEnable pname, GLint *enable) 
     int bit = enable_bit(pname);
     if (bit < 0)
         return kCGLBadEnumeration;
-    pthread_mutex_lock(&ctx->lock);
+    lockContextState(ctx);
     *enable = (ctx->enables >> bit) & 1;
     pthread_mutex_unlock(&ctx->lock);
     return kCGLNoError;
@@ -1968,7 +1987,7 @@ static CGLError setFullScreen(CGLContextObj ctx, int use_format_mask, GLuint mas
         return kCGLBadState;
     }
 
-    pthread_mutex_lock(&ctx->lock);
+    lockContextState(ctx);
     CGSConnectionID old_connection = ctx->fullscreen_connection;
     CGSWindowID old_window = ctx->fullscreen_window;
     EGLSurface old_surface = ctx->fullscreen_surface;
@@ -2093,7 +2112,7 @@ CGLError CGLClearDrawable(CGLContextObj ctx)
     if (!ctx)
         return kCGLBadContext;
 
-    pthread_mutex_lock(&ctx->lock);
+    lockContextState(ctx);
     EGLSurface old_fallback = ctx->fallback_pbuffer;
     ctx->fallback_pbuffer = EGL_NO_SURFACE;
     struct alternate_drawables replaced;
@@ -2135,7 +2154,7 @@ CGLError CGLClearDrawable(CGLContextObj ctx)
             EGLSurface pbuf = p_eglCreatePbufferSurface(ctx->egl_display, ctx->egl_config, pbufferAttribs);
             if (pbuf != EGL_NO_SURFACE
                 && (!held || p_eglMakeCurrent(ctx->egl_display, pbuf, pbuf, ctx->egl_context))) {
-                pthread_mutex_lock(&ctx->lock);
+                lockContextState(ctx);
                 ctx->fallback_pbuffer = pbuf;
                 atomic_store_explicit(&ctx->egl_surface, pbuf, memory_order_release);
                 pthread_mutex_unlock(&ctx->lock);
@@ -2485,16 +2504,7 @@ CGLError CGLLockContext(CGLContextObj context) {
         if (main_bound)
             noteMultiThread(context);
     }
-    if (pthread_main_np()) {
-        // The thread that holds the lock may ask the main thread to release
-        // the binding while this thread waits for the lock: keep answering.
-        while (pthread_mutex_trylock(&(context->lock)) != 0) {
-            answerPendingRelease(context);
-            usleep(1000);
-        }
-    } else {
-        pthread_mutex_lock(&(context->lock));
-    }
+    lockContextState(context);
     if (context->lock_depth++ == 0) {
         pthread_mutex_lock(&g_bindingMutex);
         context->lock_owner = pthread_self();
@@ -6101,7 +6111,7 @@ static void releaseAlternateDrawables(CGLContextObj ctx, struct alternate_drawab
 }
 
 static int isBufferSurface(CGLContextObj context, EGLSurface surface) {
-    pthread_mutex_lock(&context->lock);
+    lockContextState(context);
     int buffer = surface != EGL_NO_SURFACE && (surface == context->pbuffer_surface || surface == context->offscreen_surface);
     pthread_mutex_unlock(&context->lock);
     return buffer;
@@ -6126,7 +6136,7 @@ struct buffer_drawable {
 // window, another buffer). A context that is current draws into it from now on.
 static void installBufferDrawable(CGLContextObj ctx, const struct buffer_drawable *buffer) {
     struct alternate_drawables replaced;
-    pthread_mutex_lock(&ctx->lock);
+    lockContextState(ctx);
     takeAlternateDrawables(ctx, &replaced);
     EGLSurface old_fallback = ctx->fallback_pbuffer;
     CGSConnectionID old_connection = ctx->fullscreen_connection;
@@ -6192,7 +6202,7 @@ CGLError CGLSetPBuffer(CGLContextObj context, CGLPBufferObj pbuffer, GLenum face
 CGLError CGLGetPBuffer(CGLContextObj context, CGLPBufferObj *pbuffer, GLenum *face, GLint *level, GLint *screen) {
     if (context == NULL)
         return kCGLBadContext;
-    pthread_mutex_lock(&context->lock);
+    lockContextState(context);
     if (pbuffer)
         *pbuffer = context->pbuffer;
     if (face)
@@ -6391,7 +6401,7 @@ CGLError CGLSetOffScreen(CGLContextObj ctx, GLsizei width, GLsizei height, GLint
 CGLError CGLGetOffScreen(CGLContextObj ctx, GLsizei *width, GLsizei *height, GLint *rowbytes, void **baseaddr) {
     if (ctx == NULL)
         return kCGLBadContext;
-    pthread_mutex_lock(&ctx->lock);
+    lockContextState(ctx);
     if (width)
         *width = ctx->offscreen_width;
     if (height)
@@ -6411,7 +6421,7 @@ CGLError CGLGetOffScreen(CGLContextObj ctx, GLsizei *width, GLsizei *height, GLi
 // available for comparison): it is that of the 32-bit QuickDraw pixel maps and of the CoreGraphics bitmaps (alpha
 // first, in the order of a big-endian word) which off-screen buffers were made to share memory with.
 static void readBackOffScreen(CGLContextObj context) {
-    pthread_mutex_lock(&context->lock);
+    lockContextState(context);
     EGLSurface surface = context->offscreen_surface;
     GLsizei width = context->offscreen_width, height = context->offscreen_height;
     GLint rowbytes = context->offscreen_rowbytes;
