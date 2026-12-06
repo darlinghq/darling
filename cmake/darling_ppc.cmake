@@ -471,6 +471,35 @@ function(darling_ppc_executable name)
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
 endfunction()
 
+# darling_ppc_object_file(<name>
+#     SOURCES <file>...              C and assembly sources (relative to the calling directory)
+#     OUTPUT_NAME <file>             the object file (crt1.10.5.o, ...)
+#     [DEFINITIONS <-DX>...] [INCLUDE_DIRECTORIES <dir>...] [COMPILE_OPTIONS <opt>...])
+#
+# Compiles the sources with the ppc compiler and joins them into one relocatable object file,
+# ${CMAKE_CURRENT_BINARY_DIR}/ppc/<OUTPUT_NAME>, in the target <name>_ppc: the start files that the C runtime links
+# into every image (Csu's crt1.o and dylib1.o).
+function(darling_ppc_object_file name)
+	cmake_parse_arguments(PPCOBJ "" "OUTPUT_NAME" "SOURCES;DEFINITIONS;INCLUDE_DIRECTORIES;COMPILE_OPTIONS" ${ARGN})
+	if (NOT PPCOBJ_SOURCES OR NOT PPCOBJ_OUTPUT_NAME)
+		message(FATAL_ERROR "darling_ppc_object_file(${name}): SOURCES and OUTPUT_NAME are required")
+	endif ()
+	set(PPCLIB_COMPILE_DEPENDS "")
+	_darling_ppc_compile(objects ${name} "${PPCOBJ_SOURCES}"
+		"${PPCOBJ_DEFINITIONS}" "${PPCOBJ_INCLUDE_DIRECTORIES}" "${PPCOBJ_COMPILE_OPTIONS}")
+	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCOBJ_OUTPUT_NAME}")
+	# -keep_private_externs: the symbols the image needs from it (dyld_stub_binding_helper) stay visible to the link
+	add_custom_command(OUTPUT "${output}"
+		COMMAND "${DARLING_PPC_LD}" -arch ppc -r -keep_private_externs -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET} -o "${output}" ${objects}
+		DEPENDS ${objects} "${DARLING_PPC_LD}"
+		COMMENT "Linking ppc ${PPCOBJ_OUTPUT_NAME}"
+		VERBATIM)
+	# part of `all`: the start files of programs are not used by the build itself
+	add_custom_target(${name}_ppc ALL DEPENDS "${output}")
+	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld)
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+endfunction()
+
 # darling_ppc_prebuilt_library(<name> <file in the toolchain's target lib directory> INSTALL_NAME <path>
 #                              [CHANGE <old> <new>]...)
 #
