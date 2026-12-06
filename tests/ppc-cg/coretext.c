@@ -137,6 +137,31 @@ int main(void)
 	CHECK(visible.location == 0 && visible.length == 7, "CTFrameGetVisibleStringRange (%ld, %ld)",
 	      (long) visible.location, (long) visible.length);
 
+	// Line breaking (ICU's line break iterator): a line that does not fit is broken after a space, and a frame
+	// narrower than the text has more than one line
+	CFStringRef sentence = CFSTR("alpha beta gamma delta");
+	CFAttributedStringRef words = CFAttributedStringCreate(NULL, sentence, attributes);
+	CTLineRef whole = CTLineCreateWithAttributedString(words);
+	double wholeWidth = whole ? CTLineGetTypographicBounds(whole, NULL, NULL, NULL) : 0;
+	CTTypesetterRef typesetter = CTTypesetterCreateWithAttributedString(words);
+	CFIndex lineBreak = typesetter ? CTTypesetterSuggestLineBreak(typesetter, 0, wholeWidth * 0.6) : 0;
+	CHECK(lineBreak > 0 && lineBreak < CFStringGetLength(sentence) &&
+	      CFStringGetCharacterAtIndex(sentence, lineBreak - 1) == ' ',
+	      "CTTypesetterSuggestLineBreak at %g of %g points: after a space (%ld)", wholeWidth * 0.6, wholeWidth,
+	      (long) lineBreak);
+	CTFramesetterRef wrapper = CTFramesetterCreateWithAttributedString(words);
+	CGMutablePathRef narrow = CGPathCreateMutable();
+	CGPathAddRect(narrow, NULL, CGRectMake(0, 0, wholeWidth * 0.6, 4 * H));
+	CTFrameRef wrapped = wrapper ? CTFramesetterCreateFrame(wrapper, CFRangeMake(0, 0), narrow, NULL) : NULL;
+	CFArrayRef wrappedLines = wrapped ? CTFrameGetLines(wrapped) : NULL;
+	CFIndex wrappedCount = wrappedLines ? CFArrayGetCount(wrappedLines) : 0;
+	int atSpaces = wrappedCount > 1;
+	for (CFIndex i = 0; atSpaces && i + 1 < wrappedCount; i++) {
+		CFRange r = CTLineGetStringRange(CFArrayGetValueAtIndex(wrappedLines, i));
+		atSpaces = r.length > 0 && CFStringGetCharacterAtIndex(sentence, r.location + r.length - 1) == ' ';
+	}
+	CHECK(atSpaces, "CTFramesetterCreateFrame in a narrow rectangle: %ld lines, broken after spaces", (long) wrappedCount);
+
 	// The descriptors of a collection, sorted with a callback
 	CTFontCollectionRef collection = CTFontCollectionCreateFromAvailableFonts(NULL);
 	struct sortContext sort = { 0, 0 };
