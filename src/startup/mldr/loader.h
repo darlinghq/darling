@@ -373,9 +373,6 @@ static inline void mldr_consider_fat_arch(
 				*best_arch = *arch;
 			else if (best_arch->cputype == CPU_TYPE_ANY && arch->cputype == CPU_TYPE_X86)
 				*best_arch = *arch;
-#elif defined(__i386__)
-			if (arch->cputype == CPU_TYPE_X86)
-				*best_arch = *arch;
 #elif defined(__aarch64__)
 			if (arch->cputype == CPU_TYPE_ARM64)
 				*best_arch = *arch;

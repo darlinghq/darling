@@ -150,14 +150,11 @@ int __dserver_process_lifetime_pipe_fd = -1;
 #if defined(__x86_64__) || defined(__aarch64__)
 static void load64(int fd, bool expect_dylinker, struct load_results* lr);
 #endif
-#ifdef __x86_64__
-static void reexec32(char** argv);
-#endif
 static void maybe_exec_external_emulator(uint32_t cputype, char** argv);
 static void load32(int fd, bool expect_dylinker, struct load_results* lr);
 #if defined(__x86_64__)
-static bool i386_in_process(void);
 static bool big_endian_guest_in_process(bool big_endian);
+static void require_i386_in_process(void);
 #endif
 static void load_fat(int fd, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
@@ -276,17 +273,8 @@ int main(int argc, char** argv, char** envp)
 
 	exec_path = filename;
 
-#ifdef __i386__
-	forced_arch = CPU_TYPE_X86; // accept i386 only
-	if (external_guest_cputype != 0 && external_guest_cputype != CPU_TYPE_X86)
-	{
-		fprintf(stderr, "mldr32 runs i386 programs only, not %s ones\n", external_guest);
-		return 1;
-	}
-#else
 	// under an external emulator, the slice the outer mldr chose
 	forced_arch = (cpu_type_t) external_guest_cputype;
-#endif
 	load(filename, forced_arch, false, argv, &mldr_load_results);
 
 	// this was previously necessary when we were loading the binary from the LKM
@@ -470,14 +458,11 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 		lseek(fd, 0, SEEK_SET);
 		load32(fd, expect_dylinker, lr);
 #else
-		// a big-endian image (PowerPC) is not i386: mldr32 does not run it
-		if (big_endian_guest_in_process(magic == MH_CIGAM) || i386_in_process()) {
-			lseek(fd, 0, SEEK_SET);
-			load32(fd, expect_dylinker, lr);
-		} else {
-			// Re-run self as mldr32
-			reexec32(argv);
-		}
+		// a big-endian image (PowerPC) is not i386
+		if (!big_endian_guest_in_process(magic == MH_CIGAM))
+			require_i386_in_process();
+		lseek(fd, 0, SEEK_SET);
+		load32(fd, expect_dylinker, lr);
 #endif
 	}
 	else if (mldr_fat_is_magic((const uint8_t*) &magic))
@@ -520,8 +505,6 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 
 #if defined(__x86_64__)
 	native = CPU_TYPE_X86_64;
-#elif defined(__i386__)
-	native = CPU_TYPE_X86;
 #elif defined(__aarch64__)
 	native = CPU_TYPE_ARM64;
 #else
@@ -593,11 +576,9 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #if !__x86_64__
 		load32(fd, expect_dylinker, lr);
 #else
-		if (big_endian_guest_in_process(slice.cputype == CPU_TYPE_POWERPC) || i386_in_process())
-			load32(fd, expect_dylinker, lr);
-		else
-			// Re-run self as mldr32
-			reexec32(argv);
+		if (!big_endian_guest_in_process(slice.cputype == CPU_TYPE_POWERPC))
+			require_i386_in_process();
+		load32(fd, expect_dylinker, lr);
 #endif
 	}
 };
@@ -641,9 +622,6 @@ static bool big_endian_guest_in_process(bool big_endian)
 #endif
 }
 
-// Whether this mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h), instead of
-// executing mldr32 for it: it does where the build has the backend and the kernel runs 32-bit code, unless
-// DARLING_I386_IN_PROCESS=0 is in the environment.
 #if __x86_64__
 // The architecture the calls to darlingserver name (resources/dserver-rpc-defs.h). darlingserver takes the task's
 // from the exec check-in, and lays out the Mach messages it delivers (out-of-line memory and port descriptors) and
@@ -663,51 +641,26 @@ int mldr_rpc_architecture(void)
 }
 #endif
 
-static bool i386_in_process(void)
+// This mldr runs an i386 image itself, in the processor's compatibility mode (emu/emu_compat32.h). Exits when it
+// cannot: the build has no i386 backend, or the kernel runs no 32-bit code.
+static void require_i386_in_process(void)
 {
 #if DARLING_EMU_COMPAT32
-	const char* setting = getenv("DARLING_I386_IN_PROCESS");
-	if (setting != NULL && strcmp(setting, "0") == 0)
-		return false;
 	char why[160];
-	if (!emu_compat32_supported(why, sizeof(why))) {
-		fprintf(stderr, "mldr: running i386 code through mldr32: %s\n", why);
-		return false;
-	}
-	return true;
+	if (emu_compat32_supported(why, sizeof(why)))
+		return;
+	fprintf(stderr, "mldr: cannot run the i386 program %s: %s\n", exec_path ? exec_path : "(unknown)", why);
 #else
-	return false;
+	fprintf(stderr, "mldr: cannot run the i386 program %s: this build has no i386 backend (DARLING_EMU_GUESTS)\n",
+		exec_path ? exec_path : "(unknown)");
 #endif
+	exit(1);
 }
 #endif
 
-static void reexec32(char** argv)
-{
-	char selfpath[1024];
-	ssize_t len;
-
-	len = readlink("/proc/self/exe", selfpath, sizeof(selfpath)-3);
-	if (len == -1)
-	{
-		perror("Cannot readlink /proc/self/exe");
-		abort();
-	}
-
-	selfpath[len] = '\0';
-	strcat(selfpath, "32");
-
-	execv(selfpath, argv);
-
-	perror("Cannot re-execute as 32-bit process");
-	abort();
-}
-
-// The architecture this mldr is built for, and whether it runs `cputype` itself: its own architecture, and
-// i386 on x86_64 hosts (through mldr32, see reexec32())
+// The architecture this mldr is built for, and whether it runs `cputype` itself, as the host's own code
 #if defined(__x86_64__)
 #define MLDR_SELF_CPU_TYPE CPU_TYPE_X86_64
-#elif defined(__i386__)
-#define MLDR_SELF_CPU_TYPE CPU_TYPE_X86
 #elif defined(__aarch64__)
 #define MLDR_SELF_CPU_TYPE CPU_TYPE_ARM64
 #else
@@ -716,10 +669,6 @@ static void reexec32(char** argv)
 
 static bool host_runs_cputype(uint32_t cputype)
 {
-#if defined(__x86_64__)
-	if (cputype == CPU_TYPE_X86)
-		return true;
-#endif
 	return cputype == MLDR_SELF_CPU_TYPE;
 }
 
@@ -759,6 +708,14 @@ static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
 
 	in_process = (cputype & CPU_ARCH_ABI64) ? mldr_emulated_cputype64((int32_t) cputype)
 		: mldr_emulated_cputype32((int32_t) cputype);
+#if DARLING_EMU_COMPAT32
+	// i386 runs here only where the kernel runs 32-bit code
+	if (in_process && cputype == CPU_TYPE_X86)
+	{
+		char why[160];
+		in_process = emu_compat32_supported(why, sizeof(why));
+	}
+#endif
 	if (!emu_external_wanted(host_runs_cputype(cputype), in_process, result != EMU_EXTERNAL_NOT_CONFIGURED,
 			config.replace_native, external_guest_cputype != 0))
 		return;
@@ -1065,49 +1022,6 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 	unsetenv(LAYOUT_RETRY_ENV);
 }
 
-#ifdef __i386__
-// How much stack the main thread gets: the stack limit, like the main thread
-// of a macOS process (8 MB by default), but at most 8 MB and at least the
-// initial size.
-#define MAIN_STACK_RESERVE_MAX (8UL * 1024 * 1024)
-
-static unsigned long main_stack_reserve(const struct rlimit* limit, unsigned long initial_size) {
-	unsigned long reserve = MAIN_STACK_RESERVE_MAX;
-	if (limit->rlim_cur != RLIM_INFINITY && limit->rlim_cur < reserve)
-		reserve = limit->rlim_cur;
-	if (reserve < initial_size)
-		reserve = initial_size;
-	return reserve & ~((unsigned long) PAGE_SIZE - 1);
-}
-
-// Maps the main thread stack in full, with a guard page at its low end. It goes
-// right below the commpage when that range is free, otherwise wherever the
-// kernel finds room; lr->stack_top is the end of the mapping either way.
-static bool map_main_stack_i386(struct load_results* lr, unsigned long reserve) {
-	const int prot = PROT_READ | PROT_WRITE;
-	const int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
-
-	void* wanted = (void*)(lr->stack_top - reserve);
-	void* stack = compatible_mmap(wanted, reserve, prot, flags | MAP_FIXED_NOREPLACE, -1, 0);
-	if (stack == MAP_FAILED && errno == EEXIST) {
-		stack = compatible_mmap(NULL, reserve, prot, flags, -1, 0);
-		if (stack != MAP_FAILED)
-			lr->stack_top = (unsigned long) stack + reserve;
-	}
-	if (stack == MAP_FAILED)
-		return false;
-
-	// The lowest page is a guard, so that a stack overflow faults instead of
-	// running into the mapping below. It is not part of the usable stack, which
-	// the exec policy may make executable.
-	if (mprotect(stack, PAGE_SIZE, PROT_NONE) != 0)
-		return false;
-
-	lr->stack_map_size = reserve - PAGE_SIZE;
-	return true;
-}
-#endif
-
 static void setup_space(struct load_results* lr, bool is_64_bit) {
 	struct rlimit limit;
 	getrlimit(RLIMIT_STACK, &limit);
@@ -1137,8 +1051,6 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 	// Instead, we manually allocate a new stack below the commpage.
 #if __x86_64__ || __aarch64__
 	lr->stack_top = commpage_address_arch(true, lr->emulated_x86_64);
-#elif __i386__
-	lr->stack_top = commpage_address(false);
 #else
 	#error Unsupported architecture
 #endif
@@ -1148,25 +1060,11 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 	// again in mldr_apply_exec_policy().
 	mldr_apply_exec_policy(lr, false, 0);
 
-#ifdef __i386__
-	// A 32-bit process has the host's initial stack (with argv, envp and the
-	// auxiliary vector) at a random place close to the top of the address
-	// space, possibly right below the commpage. A main-thread stack that only
-	// grows on demand then runs into that mapping without any fault and
-	// overwrites those strings and the auxiliary vector (the C library reads
-	// the page size from it). So the whole stack is mapped up front, and if
-	// the space below the commpage is not free it is put elsewhere.
-	if (!map_main_stack_i386(lr, main_stack_reserve(&limit, size))) {
-		fprintf(stderr, "Failed to allocate the main thread stack: %d (%s)\n", errno, strerror(errno));
-		exit(1);
-	}
-#else
 	lr->stack_map_size = size;
 	if (compatible_mmap((void*)(lr->stack_top - size), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_GROWSDOWN, -1, 0) == MAP_FAILED) {
 		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
 		exit(1);
 	}
-#endif
 #if DARLING_EMU_GUEST32
 	}
 #endif
@@ -1350,16 +1248,12 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 		}
 	}
 
-#ifndef __i386__
 	// the configuration is read only for a program the setting could apply to
 	if (code == 0 && (flags & (CS_VALID | CS_RUNTIME | CS_GET_TASK_ALLOW)) == (CS_VALID | CS_RUNTIME)) {
 		dserver_system_config_t config;
 		if (dserver_rpc_get_system_config(&config, sizeof(config)) == 0 && config.seal_images)
 			lr->seal_images = true;
 	}
-#else
-	(void) lr;
-#endif
 
 	return fd;
 }
@@ -1395,15 +1289,6 @@ static void start_thread(struct load_results* lr) {
 	__asm__ volatile(
 		"mov %1, %%rsp\n"
 		"jmpq *%0"
-		::
-		"m"(lr->entry_point),
-		"r"(lr->stack_top)
-		:
-	);
-#elif defined(__i386__)
-	__asm__ volatile(
-		"mov %1, %%esp\n"
-		"jmp *%0"
 		::
 		"m"(lr->entry_point),
 		"r"(lr->stack_top)

@@ -1,7 +1,6 @@
 // Host-side test of mldr's commpage_setup(): the commpage is mapped at its
 // fixed address without replacing anything already there (setup exits with
 // status 1 instead), it is filled in, and it is read-only afterwards.
-// Built as a 64-bit program, and as a 32-bit one where mldr32 is built.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -132,7 +131,7 @@ static int protections(uintptr_t unused)
 		return 10;
 	if (*(volatile uint16_t*) _COMM_PAGE_VERSION != _COMM_PAGE_THIS_VERSION)
 		return 11;
-#if defined(__i386__) || defined(__x86_64__)
+#if defined(__x86_64__)
 	// the CPU count: a field of the capabilities, which the byte at _COMM_PAGE_NCPUS is part of
 	if ((*(volatile uint32_t*) _COMM_PAGE_CPU_CAPABILITIES & kNumCPUs) == 0 || *(volatile uint8_t*) _COMM_PAGE_NCPUS == 0)
 		return 15;
@@ -150,7 +149,7 @@ static int protections(uintptr_t unused)
 }
 
 // x86 guests of the emulator backend on a host of another architecture (commpage.c).
-#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__) && !defined(__i386__)
+#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__)
 #define TEST_EMU_X86_GUEST 1
 #else
 #define TEST_EMU_X86_GUEST 0
@@ -197,8 +196,8 @@ int main(void)
 	uintptr_t base = area_base();
 	size_t length = area_length();
 
-	// A 32-bit process may find its own stack in the range; mldr32 then
-	// executes itself again (ensure_top_range_free()). Nothing to test then.
+	// The process may find its own stack in the range; mldr then executes
+	// itself again (ensure_top_range_free()). Nothing to test then.
 	void* probe = mmap((void*) base, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (probe != (void*) base) {
 		printf("SKIP: the commpage range is not free in this process\n");

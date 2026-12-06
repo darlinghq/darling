@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // An i386 program that uses the host's libwayland-client through Darling's wrapper (libwayland-client.dylib,
 // src/native) the way the CoreGraphics and AppKit Wayland backends do: protocol tables of its own, requests through
 // wl_proxy_marshal_array_flags and events through wl_proxy_add_dispatcher. In process, these go through the thunks of
-// src/startup/mldr/emu/emu_hostlib32_wayland.c; with DARLING_I386_IN_PROCESS=0, through mldr32. It lists the globals
+// src/startup/mldr/emu/emu_hostlib32_wayland.c. It lists the globals
 // (string arguments), waits for a wl_callback (uint), binds wl_compositor, wl_shm (its format events) and xdg_wm_base
 // (answering pings), makes an xdg_toplevel with a title, reads its configure event (an array argument), attaches a
 // wl_shm buffer (an fd argument) and destroys everything with WL_MARSHAL_FLAG_DESTROY. Built against the host's

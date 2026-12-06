@@ -31,8 +31,6 @@
 	// an i386 program this mldr runs checks in as an i386 task (mldr.c)
 	int mldr_rpc_architecture(void);
 	#define dserver_rpc_hooks_get_architecture() mldr_rpc_architecture()
-#elif __i386__
-	#define dserver_rpc_hooks_get_architecture() dserver_rpc_architecture_i386
 #elif __aarch64__
 	#define dserver_rpc_hooks_get_architecture() dserver_rpc_architecture_arm64
 #elif __arm__

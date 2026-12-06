@@ -84,18 +84,18 @@ int main(void)
 	// configuration
 	{
 		const char* env[] = { NULL };
-		check(config(env, X86, "/x/mldr32", &c, err, sizeof err) == EMU_EXTERNAL_NOT_CONFIGURED && err[0] == '\0',
+		check(config(env, X86, "/x/loader32", &c, err, sizeof err) == EMU_EXTERNAL_NOT_CONFIGURED && err[0] == '\0',
 				"nothing set: not configured");
 	}
 	{
 		const char* env[] = { "DARLING_EMULATOR_I386=  ", NULL };
-		check(config(env, X86, "/x/mldr32", &c, err, sizeof err) == EMU_EXTERNAL_NOT_CONFIGURED,
+		check(config(env, X86, "/x/loader32", &c, err, sizeof err) == EMU_EXTERNAL_NOT_CONFIGURED,
 				"blank value: not configured");
 	}
 	{
 		const char* env[] = { "DARLING_EMULATOR_I386=/usr/bin/qemu-i386 -L /i386", NULL };
-		check(config(env, X86, "/x/mldr32", &c, err, sizeof err) == EMU_EXTERNAL_CONFIGURED &&
-				!strcmp(c.command, "/usr/bin/qemu-i386 -L /i386") && !strcmp(c.loader, "/x/mldr32") &&
+		check(config(env, X86, "/x/loader32", &c, err, sizeof err) == EMU_EXTERNAL_CONFIGURED &&
+				!strcmp(c.command, "/usr/bin/qemu-i386 -L /i386") && !strcmp(c.loader, "/x/loader32") &&
 				!c.replace_native, "emulator with arguments, default loader, host route kept");
 		check(config(env, X86_64, "/x/mldr", &c, err, sizeof err) == EMU_EXTERNAL_NOT_CONFIGURED,
 				"another architecture's variable does not apply");
@@ -110,7 +110,7 @@ int main(void)
 	}
 	{
 		const char* env[] = { "DARLING_EMULATOR_I386=/e", "DARLING_EMULATOR_I386_REPLACE_NATIVE=yes", NULL };
-		check(config(env, X86, "/x/mldr32", &c, err, sizeof err) == EMU_EXTERNAL_CONFIGURED && !c.replace_native,
+		check(config(env, X86, "/x/loader32", &c, err, sizeof err) == EMU_EXTERNAL_CONFIGURED && !c.replace_native,
 				"replace-native only for the value 1");
 	}
 	{
@@ -141,26 +141,26 @@ int main(void)
 		int n = snprintf(longv, sizeof longv, "DARLING_EMULATOR_I386=/");
 		memset(longv + n, 'a', sizeof longv - n - 1);
 		longv[sizeof longv - 1] = '\0';
-		check(config(env, X86, "/x/mldr32", &c, err, sizeof err) == EMU_EXTERNAL_INVALID && strstr(err, "too long"),
+		check(config(env, X86, "/x/loader32", &c, err, sizeof err) == EMU_EXTERNAL_INVALID && strstr(err, "too long"),
 				"overlong value: invalid, not truncated");
 	}
 
 	// default loader
-	check(emu_external_default_loader("/l/bin/mldr", X86_64, X86, path, sizeof path) && !strcmp(path, "/l/bin/mldr32"),
-			"i386 next to a 64-bit mldr: mldr32");
-	check(emu_external_default_loader("/l/bin/mldr", ARM64, X86, path, sizeof path) && !strcmp(path, "/l/bin/mldr32"),
-			"i386 next to an arm64 mldr: mldr32");
+	check(!emu_external_default_loader("/l/bin/mldr", X86_64, X86, path, sizeof path) && path[0] == '\0',
+			"i386 guest on an x86_64 host: no default");
+	check(!emu_external_default_loader("/l/bin/mldr", ARM64, X86, path, sizeof path) && path[0] == '\0',
+			"i386 guest on an arm64 host: no default");
 	check(emu_external_default_loader("/l/bin/mldr", X86_64, X86_64, path, sizeof path) && !strcmp(path, "/l/bin/mldr"),
 			"the loader's own architecture: itself");
-	check(emu_external_default_loader("/l/bin/mldr32", X86, X86, path, sizeof path) && !strcmp(path, "/l/bin/mldr32"),
-			"mldr32 for i386: itself");
+	check(emu_external_default_loader("/l/bin/mldr-i386", X86, X86, path, sizeof path) &&
+			!strcmp(path, "/l/bin/mldr-i386"), "an i386 loader for i386: itself");
 	check(!emu_external_default_loader("/l/bin/mldr", X86_64, ARM64, path, sizeof path) && path[0] == '\0',
 			"arm64 guest on an x86_64 host: no default");
 	check(!emu_external_default_loader("/l/bin/mldr", X86_64, PPC, path, sizeof path) && path[0] == '\0',
 			"ppc guest: no default");
-	check(!emu_external_default_loader("/l/bin/mldr32", X86, X86_64, path, sizeof path) && path[0] == '\0',
-			"x86_64 guest next to mldr32: no default");
-	check(!emu_external_default_loader("/a/very/long/path/to/mldr", X86_64, X86, path, 10) && path[0] == '\0',
+	check(!emu_external_default_loader("/l/bin/mldr-i386", X86, X86_64, path, sizeof path) && path[0] == '\0',
+			"x86_64 guest next to an i386 loader: no default");
+	check(!emu_external_default_loader("/a/very/long/path/to/mldr", X86_64, X86_64, path, 10) && path[0] == '\0',
 			"default that does not fit: none");
 
 	// selection: in-process wins, then the host's own route unless replaced, then the external backend
@@ -177,11 +177,11 @@ int main(void)
 		char* argv[] = { "mldr!/host/App", "/App", "-x", "y z", NULL };
 		char* out[16];
 		int n;
-		config(env, X86, "/x/mldr32", &c, err, sizeof err);
+		config(env, X86, "/x/loader32", &c, err, sizeof err);
 		memset(out, 0xff, sizeof out);
 		n = emu_external_argv(&c, 4, argv, out, 16);
 		check(n == 9 && !strcmp(out[0], "/usr/bin/qemu-i386") && !strcmp(out[1], "-L") && !strcmp(out[2], "/i386") &&
-				!strcmp(out[3], "-E") && !strcmp(out[4], "X=1") && !strcmp(out[5], "/x/mldr32") &&
+				!strcmp(out[3], "-E") && !strcmp(out[4], "X=1") && !strcmp(out[5], "/x/loader32") &&
 				!strcmp(out[6], "/App") && !strcmp(out[7], "-x") && !strcmp(out[8], "y z") && out[9] == NULL,
 				"emulator words split on blanks, then the loader, then argv[1..]; mldr's argv[0] dropped");
 	}
@@ -189,10 +189,10 @@ int main(void)
 		const char* env[] = { "DARLING_EMULATOR_I386=/e", NULL };
 		char* argv[] = { "mldr!/host/App", NULL };
 		char* out[4];
-		config(env, X86, "/x/mldr32", &c, err, sizeof err);
-		check(emu_external_argv(&c, 1, argv, out, 4) == 2 && !strcmp(out[0], "/e") && !strcmp(out[1], "/x/mldr32") &&
+		config(env, X86, "/x/loader32", &c, err, sizeof err);
+		check(emu_external_argv(&c, 1, argv, out, 4) == 2 && !strcmp(out[0], "/e") && !strcmp(out[1], "/x/loader32") &&
 				out[2] == NULL, "only argv[0]: emulator and loader");
-		config(env, X86, "/x/mldr32", &c, err, sizeof err);
+		config(env, X86, "/x/loader32", &c, err, sizeof err);
 		check(emu_external_argv(&c, 1, argv, out, 2) == -1, "output too small: refused");
 	}
 	{
@@ -203,7 +203,7 @@ int main(void)
 		int n = snprintf(many, sizeof many, "DARLING_EMULATOR_I386=/e");
 		for (int i = 0; i < EMU_EXTERNAL_MAX_WORDS; i++)
 			n += snprintf(many + n, sizeof many - n, " a");
-		config(env, X86, "/x/mldr32", &c, err, sizeof err);
+		config(env, X86, "/x/loader32", &c, err, sizeof err);
 		check(emu_external_argv(&c, 2, argv, out, EMU_EXTERNAL_MAX_WORDS + 8) == -1, "too many emulator words: refused");
 	}
 
