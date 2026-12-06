@@ -181,3 +181,37 @@ enum pef_status pef_resolve_imports(const struct pef_loader *l, const struct pef
 	}
 	return PEF_OK;
 }
+
+enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io *io)
+{
+	struct pef_loader l;
+	struct pef_reloc_ctx ctx;
+	enum pef_status st;
+	uint32_t i;
+
+	st = pef_loader_open(c, &l);
+	if (st == PEF_OK)
+		st = pef_reloc_headers(c, &l, io->headers);
+	if (st == PEF_OK)
+		st = pef_instantiate(c, io->hosts, io->sections);
+	if (st == PEF_OK)
+		st = pef_resolve_imports(&l, &io->resolver, io->imports, io->import_capacity);
+	if (st != PEF_OK)
+		return st;
+	ctx.sections = io->sections;
+	ctx.section_count = c->section_count;
+	ctx.imports = io->imports;
+	ctx.import_count = l.symbol_count;
+	for (i = 0; i < c->section_count; i++) {
+		struct pef_section s;
+
+		if (!io->headers[i].present || io->headers[i].reloc_count == 0)
+			continue;
+		pef_section(c, i, &s);
+		st = pef_relocate(io->hosts[i], s.total_size,
+			l.buf + l.reloc_instr_offset + io->headers[i].first_reloc_offset, io->headers[i].reloc_count, &ctx);
+		if (st != PEF_OK)
+			return st;
+	}
+	return pef_entry_points(&l, io->sections, &io->entries);
+}

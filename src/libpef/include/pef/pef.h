@@ -232,4 +232,25 @@ struct pef_resolver {
 		uint32_t *address);
 };
 
+/* Everything pef_prepare needs and returns. All arrays have one entry per section of the container,
+   except imports. */
+struct pef_prepare_io {
+	uint8_t *const *hosts;  /* in: host buffers, as for pef_instantiate */
+	struct pef_reloc_section *sections;  /* in: address of each section; out: the rest (pef_instantiate) */
+	struct pef_reloc_header *headers;  /* scratch, filled by pef_reloc_headers */
+	uint32_t *imports;  /* out: guest address of each imported symbol, as for pef_resolve_imports */
+	uint32_t import_capacity;
+	struct pef_resolver resolver;  /* in */
+	struct pef_entry_points entries;  /* out: main, init and term as guest addresses */
+};
+
+/* Prepares the fragment c (chapter 1, "Preparing a Closure", steps 2 to 4 and the entry points):
+   validates the loader and the relocation headers, instantiates the sections, resolves the imports and
+   runs every section's relocations over its host buffer, in that order, then computes main, init and
+   term. Nothing is written before the loader, the relocation headers and every buffer and address have
+   been checked. Any failure leaves the buffers unspecified and must discard them. The init routine is
+   not run: that is the caller's job. Fails like the functions it calls, and with PEF_ERR_NO_LOADER
+   if c has no loader section. Relocations may touch any byte below the section's totalSize (GUESS G38). */
+enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io *io);
+
 #endif

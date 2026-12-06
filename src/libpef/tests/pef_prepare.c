@@ -448,6 +448,111 @@ static void test_imports(void)
 	}
 }
 
+static uint32_t get32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static enum pef_status prepare(const uint8_t *b, struct fake *f, struct bufs *x, uint32_t *imports, uint32_t capacity,
+	struct pef_prepare_io *io)
+{
+	static uint8_t *hosts[NSEC];
+	static struct pef_reloc_section sections[NSEC];
+	static struct pef_reloc_header headers[NSEC];
+	struct pef_container c;
+	enum pef_status st = pef_open(b, LEN, &c);
+
+	bufs_init(x, hosts);
+	set_addresses(sections);
+	memset(io, 0, sizeof *io);
+	io->hosts = hosts; io->sections = sections; io->headers = headers;
+	io->imports = imports; io->import_capacity = capacity;
+	io->resolver.ctx = f; io->resolver.find_library = fake_library; io->resolver.find_symbol = fake_symbol;
+	return st != PEF_OK ? st : pef_prepare(&c, io);
+}
+
+static void test_prepare(void)
+{
+	uint8_t b[LEN];
+	struct bufs x;
+	struct fake f;
+	struct pef_prepare_io io;
+	uint32_t imp[4];
+
+	/* the whole path: AlphaLib and BetaLib are both found, and the data section's two words are
+	   relocated, the first to import 1 (0x2000), the second to section 0 (0x10000) */
+	build(b); memset(&f, 0, sizeof f);
+	CHECK_STATUS("prepare", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("code copied", x.code[0] == 0xC0 && x.code[15] == 0xC0);
+	CHECK("pattern data expanded and zero-filled", memcmp(x.pidata, pidata_bytes, 24) == 0 && x.pidata[31] == 0);
+	CHECK("data word relocated to an import", get32(x.data) == 0x100 + 0x2000);
+	CHECK("data word relocated to a section", get32(x.data + 4) == 0x10 + CODE_ADDR);
+	CHECK("zero-filled tail untouched", get32(x.data + 8) == 0 && get32(x.data + 12) == 0);
+	CHECK("guards intact", guards_intact(&x));
+	CHECK("imports", imp[0] == 0x1000 && imp[1] == 0x2000 && imp[2] == 0x3000 && imp[3] == 0x4000);
+	CHECK("main and init", io.entries.main.address == CODE_ADDR + 8 && io.entries.init.address == DATA_ADDR
+		&& io.entries.main.present && io.entries.init.present && !io.entries.term.present);
+
+	/* with the weak library gone its imports are 0; a relocation to import 1 is unaffected */
+	build(b); memset(&f, 0, sizeof f); f.missing_lib = "BetaLib";
+	CHECK_STATUS("weak library missing", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("import 2 and 3 are 0", imp[2] == 0 && imp[3] == 0);
+	build(b); memset(&f, 0, sizeof f); f.missing_sym = "alpha_two";
+	CHECK_STATUS("weak symbol missing", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("a relocation to a missing weak symbol adds 0", get32(x.data) == 0x100);
+
+	/* each section has its own stream: a second header relocates the first word of the code to section 0 */
+	build(b); memset(&f, 0, sizeof f);
+	put32(ld(b) + RELOC_SECTIONS, 2); set_reloc_header(b, 1, 0, 1, 2);
+	CHECK_STATUS("two sections relocated", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("code word 0 relocated", get32(x.code) == 0xC0C0C0C0u + CODE_ADDR && get32(x.code + 4) == 0xC0C0C0C0u);
+	CHECK("data still relocated", get32(x.data) == 0x100 + 0x2000);
+
+	/* relocations reach the zero-filled tail (GUESS G38): add sectionC to four words */
+	build(b); memset(&f, 0, sizeof f); put16(ld(b) + RELOC_AREA, 0x4003); set_reloc_header(b, 0, 2, 1, 0);
+	CHECK_STATUS("relocate the whole totalSize", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("initialized words", get32(x.data) == 0x100 + CODE_ADDR && get32(x.data + 4) == 0x10 + CODE_ADDR);
+	CHECK("zero-filled words", get32(x.data + 8) == CODE_ADDR && get32(x.data + 12) == CODE_ADDR);
+	CHECK("guards intact after the tail", guards_intact(&x));
+	build(b); memset(&f, 0, sizeof f); put16(ld(b) + RELOC_AREA, 0x4004); set_reloc_header(b, 0, 2, 1, 0);
+	CHECK_STATUS("five words in a four-word section", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_RELOC_BOUNDS);
+	CHECK("guards intact after the failure", guards_intact(&x));
+	build(b); memset(&f, 0, sizeof f); put16(ld(b) + RELOC_AREA, 0x6007);
+	CHECK_STATUS("import index past the array", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_RELOC_BAD_IMPORT);
+
+	/* the relocations see the symbols the loader has, not the array's capacity */
+	{
+		uint32_t big[5] = { 0, 0, 0, 0, 0xAAAA };
+
+		build(b); memset(&f, 0, sizeof f); put16(ld(b) + RELOC_AREA, 0x6004);
+		CHECK_STATUS("import 4 of 4 symbols, capacity 5", prepare(b, &f, &x, big, 5, &io), PEF_ERR_RELOC_BAD_IMPORT);
+		CHECK("array not written past the symbols", big[4] == 0xAAAA);
+	}
+	build(b); memset(&f, 0, sizeof f); put16(ld(b) + RELOC_AREA + 2, 0x6601);
+	CHECK_STATUS("relocate to section 1", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("word relocated to section 1", get32(x.data + 4) == 0x10 + PIDATA_ADDR);
+	build(b); memset(&f, 0, sizeof f); put16(ld(b) + RELOC_AREA + 2, 0x6603);
+	CHECK_STATUS("relocate to the loader section", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_RELOC_BAD_SECTION);
+
+	/* a header with no blocks is not run, wherever the area is */
+	build(b); memset(&f, 0, sizeof f); set_reloc_header(b, 0, 2, 0, 0); put32(ld(b) + RELOC_OFFSET, 0xFFFFFFFFu);
+	CHECK_STATUS("header without blocks", prepare(b, &f, &x, imp, 4, &io), PEF_OK);
+	CHECK("nothing relocated", get32(x.data) == 0x100 && get32(x.data + 4) == 0x10);
+
+	/* errors of each step come out, and nothing is written before the checks of the first two */
+	build(b); memset(&f, 0, sizeof f); put32(ld(b) + RELOC_SECTIONS, 2); set_reloc_header(b, 1, 2, 0, 0);
+	CHECK_STATUS("duplicate relocation header", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_RELOC_HEADER_DUPLICATE);
+	CHECK("no byte written", x.code[0] == 0xAA && x.pidata[0] == 0xAA && x.data[0] == 0xAA);
+	build(b); sec(b, 3)[24] = PEF_SECTION_DEBUG;
+	CHECK_STATUS("no loader section", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_NO_LOADER);
+	build(b); b[PIDATA_AT + 7] = 0xA0;
+	CHECK_STATUS("pattern data error", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_PIDATA_OPCODE);
+	build(b); memset(&f, 0, sizeof f); f.missing_sym = "alpha_one";
+	CHECK_STATUS("missing import", prepare(b, &f, &x, imp, 4, &io), PEF_ERR_IMPORT_SYMBOL);
+	build(b); memset(&f, 0, sizeof f);
+	CHECK_STATUS("import array too small", prepare(b, &f, &x, imp, 3, &io), PEF_ERR_PREPARE_BUFFER);
+}
+
 static void test_reloc_headers(void)
 {
 	uint8_t b[LEN];
@@ -515,6 +620,7 @@ int main(void)
 	test_instantiate();
 	test_entry_points();
 	test_imports();
+	test_prepare();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }
