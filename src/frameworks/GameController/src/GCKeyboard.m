@@ -103,6 +103,7 @@ NSString *const GCKeyboardDidDisconnectNotification = @"GCKeyboardDidDisconnectN
 - (void)dealloc
 {
 	[_keyboardInput release];
+	dispatch_release(_handlerQueue);
 	[super dealloc];
 }
 
@@ -141,7 +142,7 @@ NSString *const GCKeyboardDidDisconnectNotification = @"GCKeyboardDidDisconnectN
 - (void)setHandlerQueue:(dispatch_queue_t)queue
 {
 	@synchronized (self) {
-		_handlerQueue = queue ? queue : dispatch_get_main_queue();
+		_GCSetHandlerQueue(&_handlerQueue, queue);
 	}
 }
 
