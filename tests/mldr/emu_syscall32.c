@@ -2217,10 +2217,23 @@ static void* h_p_hi(void) { static int obj = 7; return &obj; }
 static uint64_t h_q_mix(uint64_t x, int32_t d) { return (x ^ 0x1122334455667788ULL) + (uint64_t)(int64_t)d; }
 static const char* h_get_str(uint32_t k) { return k == 0 ? NULL : (k == 1 ? "OpenGL 3.3 Core" : g_dlsym_dyn_str); }
 static uint64_t h_fake_is_enabled(uint32_t cap) { return cap == 0x0be2U ? 0xabcd0101ULL : 0xabcd0100ULL; }
+static uint32_t g_ss_shader;
+static int32_t g_ss_count;
+static const char* g_ss_strings[2];
+static const int32_t* g_ss_lengths;
+static void h_fake_shader_source(uint32_t shader, int32_t count, const char* const* strings, const int32_t* lengths)
+{
+	g_ss_shader = shader;
+	g_ss_count = count;
+	for (int32_t i = 0; i < count && i < 2; i++)
+		g_ss_strings[i] = strings[i];
+	g_ss_lengths = lengths;
+}
 static void* h_fake_get_proc(const char* name)
 {
 	if (!name || strcmp(name, "glMissingExt") == 0) return NULL;
 	if (strcmp(name, "glIsEnabled") == 0) return (void*)h_fake_is_enabled;
+	if (strcmp(name, "glShaderSource") == 0) return (void*)h_fake_shader_source;
 	return (void*)h_void0;
 }
 static void* dlsym_proc_lookup(void* handle, const char* name)
@@ -2388,9 +2401,23 @@ static void test_dlsym32_marshaller(void)
 	sp[1] = 0x0be2U;
 	st = (struct emu_i386_state){ .eax = gl_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 1 && st.eax == 1U;
-	strcpy(g_cstr, "glShaderSource"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
+	strcpy(g_cstr, "glDebugMessageCallback"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
 	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
+	// a GL function with an array of pointers: its thunk widens the array
+	strcpy(g_cstr, "glShaderSource"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
+	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	int ss_ok = emu_linux_syscall32_dispatch(&st) > 0 && st.eax != 0U;
+	uint32_t ss_nr = 0;
+	if (ss_ok) memcpy(&ss_nr, (const uint8_t*)(uintptr_t)st.eax + 1, 4);
+	const uint32_t s0 = gstr("void main() "), s1 = gstr("{}");
+	sp[64] = s0; sp[65] = s1;
+	sp[1] = 7U; sp[2] = 2U; sp[3] = (uint32_t)(uintptr_t)&sp[64]; sp[4] = 0U;
+	st = (struct emu_i386_state){ .eax = ss_nr, .esp = (uint32_t)(uintptr_t)sp };
+	ss_ok &= ss_nr != 0 && emu_linux_syscall32_dispatch(&st) >= 0 && g_ss_shader == 7U && g_ss_count == 2 &&
+		g_ss_strings[0] == (const char*)(uintptr_t)s0 && g_ss_strings[1] == (const char*)(uintptr_t)s1 &&
+		g_ss_lengths == NULL;
+	check(ss_ok, "glXGetProcAddress(glShaderSource) gives its thunk, which passes the string array widened");
 	strcpy(g_cstr, "glMissingExt");
 	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
