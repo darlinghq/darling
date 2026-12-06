@@ -89,3 +89,31 @@ target_compile_options(test_cfm_run PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_run PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_run PRIVATE cfm_core)
 add_test(NAME cfm_run COMMAND test_cfm_run)
+
+# The PowerPC run harness: the fixtures of tests/ppc-cfm prepared and started by the core of LaunchCFMApp (cfm_core) on a
+# guest that is Dolphin's PowerPC interpreter (tests/ppc-cfm/pefrun.c). Off unless a darling-dolphin-ppc source dir is
+# given, so default builds and CI need neither it nor a C++ toolchain. Configure this directory on its own
+# (cmake -S src/libpef/tests -DPEF_RUN_DOLPHIN_DIR=<darling-dolphin-ppc>), not together with DARLING_EMU_GUESTS=ppc, which
+# builds the same dolphin-ppc target. The backend is mldr's own darling_ppc.cpp. An aarch64 host needs the aarch64
+# support of darlinghq/darling-dolphin-ppc#1.
+# CI later: a job on ubuntu-24.04 and ubuntu-24.04-arm that installs cmake, ninja-build, g++-14 and libfmt-dev, checks out
+# darling-dolphin-ppc beside this repository, then runs
+#   cmake -S src/libpef/tests -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DPEF_RUN_DOLPHIN_DIR=<that checkout>
+#   cmake --build build && ctest --test-dir build --output-on-failure --no-tests=error
+set(PEF_RUN_DOLPHIN_DIR "" CACHE PATH "darling-dolphin-ppc source tree; enables the PowerPC run tests")
+if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
+	enable_language(CXX)
+	set(MLDR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../startup/mldr)
+	add_subdirectory(${PEF_RUN_DOLPHIN_DIR} ${CMAKE_CURRENT_BINARY_DIR}/dolphin-ppc EXCLUDE_FROM_ALL)
+	add_library(pefrun_backend SHARED ${MLDR_DIR}/emu/ppc/backend/darling_ppc.cpp)
+	set_target_properties(pefrun_backend PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON
+		CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+	target_link_libraries(pefrun_backend PRIVATE dolphin-ppc)
+	target_link_options(pefrun_backend PRIVATE -Wl,--no-undefined)
+
+	# the cfm_host of the harness
+	add_library(pefrun STATIC ${CFM_DIR}/pefrun.c)
+	target_compile_options(pefrun PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_include_directories(pefrun PUBLIC ${CFM_DIR} ${MLDR_DIR})
+	target_link_libraries(pefrun PUBLIC cfm_core pefrun_backend)
+endif()
