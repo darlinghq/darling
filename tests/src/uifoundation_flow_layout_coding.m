@@ -354,6 +354,84 @@ static void test_core_hands_over_the_layout(void)
            "core: the layout kept its item size and spacings");
 }
 
+@interface Item : NSCollectionViewItem
+@end
+@implementation Item
+- (void) loadView {
+    self.view = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 1, 1)] autorelease];
+}
+@end
+
+@interface Source : NSObject <NSCollectionViewDataSource> {
+@public
+    NSInteger count;
+}
+@end
+@implementation Source
+- (NSInteger) collectionView: (NSCollectionView *) view numberOfItemsInSection: (NSInteger) section {
+    return count;
+}
+- (NSCollectionViewItem *) collectionView: (NSCollectionView *) view itemForRepresentedObjectAtIndexPath: (NSIndexPath *) path {
+    return [view makeItemWithIdentifier: @"item" forIndexPath: path];
+}
+@end
+
+// A collection view of the given size holding `count` items laid out by `layout`; the frames are those of the layout
+// attributes, as in uifoundation_flow_layout.m
+static void checkLaidOut(const char *name, NSCollectionViewFlowLayout *layout, NSSize size, NSInteger count,
+                         const double (*expected)[2], NSSize content)
+{
+    Source *source = [[[Source alloc] init] autorelease];
+    source->count = count;
+    NSCollectionView *view = [[[NSCollectionView alloc] initWithFrame: NSMakeRect(0, 0, size.width, size.height)] autorelease];
+    view.collectionViewLayout = layout;
+    [view registerClass: [Item class] forItemWithIdentifier: @"item"];
+    view.dataSource = source;
+    [view reloadData];
+    [view layoutSubtreeIfNeeded];
+    [layout prepareLayout];
+    NSSize got = layout.collectionViewContentSize;
+    expect(sameSize(got, content), "%s: content %g x %g (want %g x %g)", name, got.width, got.height, content.width, content.height);
+    for (NSInteger i = 0; i < count; i++) {
+        NSIndexPath *path = [NSIndexPath indexPathForItem: i inSection: 0];
+        NSRect frame = [layout layoutAttributesForItemAtIndexPath: path].frame;
+        NSRect want = NSMakeRect(expected[i][0], expected[i][1], layout.itemSize.width, layout.itemSize.height);
+        expect(NSEqualRects(frame, want), "%s: item %ld at {%g, %g, %g, %g} (want {%g, %g, %g, %g})", name, (long) i,
+               frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, want.origin.x, want.origin.y,
+               want.size.width, want.size.height);
+    }
+}
+
+// The frames are those macOS gave the same settings (tests/collection-view.md); the settings come from an archive. The
+// collection view here has no window and no scroll view, which the layout does not need
+static void test_view_lays_out_a_decoded_layout(void)
+{
+    FakeFlow *fake = [[[FakeFlow alloc] init] autorelease];
+    fake->itemSize = [[NSValue valueWithSize: NSMakeSize(80, 30)] retain];
+    fake->interitem = 20;
+    fake->line = 5;
+    static const double spaced[5][2] = {{0, 0}, {110, 0}, {220, 0}, {0, 35}, {110, 35}};
+    checkLaidOut("decoded spacings", decodeFake(fake), NSMakeSize(300, 200), 5, spaced, NSMakeSize(300, 65));
+
+    fake = [[[FakeFlow alloc] init] autorelease];
+    fake->itemSize = [[NSValue valueWithSize: NSMakeSize(80, 30)] retain];
+    fake->inset = [[NSValue valueWithEdgeInsets: NSEdgeInsetsMake(5, 10, 5, 10)] retain];
+    static const double inset[3][2] = {{10, 5}, {110, 5}, {10, 45}};
+    checkLaidOut("decoded insets", decodeFake(fake), NSMakeSize(200, 200), 3, inset, NSMakeSize(200, 80));
+
+    fake = [[[FakeFlow alloc] init] autorelease];
+    fake->itemSize = [[NSValue valueWithSize: NSMakeSize(80, 30)] retain];
+    fake->direction = 1;
+    static const double horizontal[5][2] = {{0, 0}, {0, 70}, {90, 0}, {90, 70}, {180, 0}};
+    checkLaidOut("decoded horizontal", decodeFake(fake), NSMakeSize(300, 100), 5, horizontal, NSMakeSize(260, 100));
+
+    NSCollectionViewFlowLayout *own = [[[NSCollectionViewFlowLayout alloc] init] autorelease];
+    own.itemSize = NSMakeSize(80, 30);
+    own.minimumInteritemSpacing = 20;
+    own.minimumLineSpacing = 5;
+    checkLaidOut("round trip spacings", roundTrip(own, nil, Nil, nil, Nil), NSMakeSize(300, 200), 5, spaced, NSMakeSize(300, 65));
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -366,6 +444,7 @@ int main(void)
         test_round_trip_of_our_own_layout();
         test_default_layout_archives_no_keys();
         test_core_hands_over_the_layout();
+        test_view_lays_out_a_decoded_layout();
     }
     printf(failures == 0 ? "ALL PASSED\n" : "FAILED %d\n", failures);
     return failures != 0;
