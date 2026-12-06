@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Builds a PEF container with a loader section byte by byte from Listings 8-1 to 8-4 and Figure 8-7
-   and checks pef_loader_open and the import accessors. */
+   and checks pef_loader_open and the import accessors. With a file name as argument it also writes
+   the fixture there and lists its imports in the format of tools/pef_imports.py. */
 #include <pef/pef.h>
 
 #include <stdio.h>
@@ -463,7 +464,46 @@ static void test_status_strings(void)
 			CHECK("status strings distinct", strcmp(pef_status_string((enum pef_status)i), pef_status_string((enum pef_status)j)) != 0);
 }
 
-int main(void)
+/* The listing of tools/pef_imports.py, from the C accessors, for a one-off comparison. */
+static int write_and_list(const char *path)
+{
+	static const char *const class_names[] = { "code", "data", "tvector", "toc", "glue" };
+	uint8_t b[LEN];
+	struct pef_container c;
+	struct pef_loader l;
+	uint32_t i, j;
+	FILE *f;
+
+	build(b);
+	f = fopen(path, "wb");
+	if (f == NULL || fwrite(b, 1, LEN, f) != LEN || fclose(f) != 0)
+		return 1;
+	if (pef_open(b, LEN, &c) != PEF_OK || pef_loader_open(&c, &l) != PEF_OK)
+		return 1;
+	printf("architecture: %s  sections: %u\n", c.arch == PEF_ARCH_PPC ? "pwpc" : "m68k", (unsigned)c.section_count);
+	for (i = 0; i < l.library_count; i++) {
+		struct pef_import_library lib;
+
+		if (pef_loader_library(&l, i, &lib) != PEF_OK)
+			return 1;
+		printf("\n%s  (%u symbols%s%s%s%s)\n", lib.name, (unsigned)lib.symbol_count, lib.weak || lib.init_before ? ", " : "",
+			lib.weak ? "weak" : "", lib.weak && lib.init_before ? ", " : "", lib.init_before ? "init-before" : "");
+		for (j = lib.first_symbol; j < lib.first_symbol + lib.symbol_count; j++) {
+			struct pef_import_symbol sym;
+
+			if (pef_loader_symbol(&l, j, &sym) != PEF_OK)
+				return 1;
+			if (sym.symbol_class < sizeof class_names / sizeof class_names[0])
+				printf("  %-8s %s%s\n", class_names[sym.symbol_class], sym.name, sym.weak ? " [weak]" : "");
+			else
+				printf("  %-8u %s%s\n", (unsigned)sym.symbol_class, sym.name, sym.weak ? " [weak]" : "");
+		}
+	}
+	printf("\ntotal imported symbols: %u   exported symbols: %u\n", (unsigned)l.symbol_count, (unsigned)l.exported_symbol_count);
+	return 0;
+}
+
+int main(int argc, char **argv)
 {
 	test_header();
 	test_locate();
@@ -475,5 +515,7 @@ int main(void)
 	test_many_names();
 	test_status_strings();
 	printf("%d checks, %d failed\n", checks, failures);
+	if (argc == 2 && write_and_list(argv[1]) != 0)
+		return 1;
 	return failures != 0;
 }
