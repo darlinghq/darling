@@ -22,6 +22,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
 #include "pulse/AudioHardwareImplPAInput.h"
+// i386 code runs in a 64-bit process, where it reaches PipeWire only through the i386 bridge, which does not cover
+// PipeWire yet: its clients call method tables in the librarys own objects and get callbacks on the librarys
+// threads. The i386 slice is built without the PipeWire backend: it uses the PulseAudio one, which PipeWire servers also offer (pipewire-pulse).
+#if defined(__i386__) && defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
+#undef HAVE_PIPEWIRE
+#define HAVE_PIPEWIRE 0
+#endif
+
 #if HAVE_PIPEWIRE
 #include "pipewire/AudioHardwareImplPW.h"
 #include "pipewire/PWConfig.h"
