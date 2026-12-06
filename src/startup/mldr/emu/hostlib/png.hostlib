@@ -1,0 +1,13 @@
+# libpng, through libpng.dylib (src/native)
+library png
+soname libpng16.so.16
+include <png.h>
+
+# libpng allocates the jmp_buf the guest's setjmp fills and its longjmp function reads: only the guest looks into it
+asis struct __jmp_buf_tag
+
+# arrays of row pointers as long as the image is high, which only libpng knows here
+fn png_write_image 2:upto=1048576
+fn png_read_image 2:upto=1048576
+fn png_write_rows 2:count=3
+fn png_read_rows 2:count=4 3:count=4

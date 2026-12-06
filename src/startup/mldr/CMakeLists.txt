@@ -41,6 +41,16 @@ add_executable(mldr ${mldr_sources})
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
 	enable_language(ASM)
+	# the host-library descriptions (emu/emu_hostlib.h, generated into emu/hostlib/gen)
+	set(MLDR_EMU_HOSTLIB_SOURCES
+		emu/emu_hostlib.c
+		emu/hostlib/gen/FreeType.c
+		emu/hostlib/gen/fontconfig.c
+		emu/hostlib/gen/png.c
+		emu/hostlib/gen/jpeg.c
+		emu/hostlib/gen/gif.c
+		emu/hostlib/gen/tiff.c
+	)
 	# what every backend uses, and the i386 guest's loader, elf_calls table, dlsym bridge and memory
 	target_sources(mldr PRIVATE
 		emu/emu_guest_common.c
@@ -55,6 +65,7 @@ if (DARLING_EMU_GUESTS)
 		emu/emu_x11_layout.c
 		emu/emu_space32.c
 		emu/emu_main32.c
+		${MLDR_EMU_HOSTLIB_SOURCES}
 	)
 	# mldr's malloc family replaces the C library's for every host library (emu/emu_lowheap32.h)
 	target_link_options(mldr PRIVATE -Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
@@ -290,6 +301,19 @@ if (DARLING_EMU_GUESTS)
 		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_lowheap32_test PRIVATE -ldl)
 	add_test(NAME mldr_emu_lowheap32 COMMAND mldr_emu_lowheap32_test)
+
+	# the generated host-library descriptions against the host's headers
+	find_package(Freetype)
+	find_package(PkgConfig)
+	pkg_check_modules(MLDR_TEST_FONTCONFIG fontconfig)
+	if (FREETYPE_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
+		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
+			emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c emu/hostlib/gen/jpeg.c
+			emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c)
+		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+			${FREETYPE_INCLUDE_DIRS} ${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
+		add_test(NAME mldr_emu_hostlib_layout COMMAND mldr_emu_hostlib_layout_test)
+	endif()
 
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
