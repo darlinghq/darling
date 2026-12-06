@@ -1,0 +1,41 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <AppKit/NSTextContentManager.h>
+#import <AppKit/NSTextLayoutManager.h>
+#import <AppKit/NSTextRange.h>
+#import <UIFoundation/NSTextElement.h>
+
+// A character offset into an NSTextContentStorage.
+@interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
+    NSUInteger _offset;
+}
++ (instancetype) locationWithOffset: (NSUInteger) offset;
+- (NSUInteger) offset;
+@end
+
+// The text range of a character range of a content storage.
+NSTextRange *_NSTextRangeForCharacterRange(NSRange range);
+// The character offset of a location, or NSNotFound when it is not one of ours.
+NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
+
+@interface NSTextContentStorage (UIFoundationPrivate)
+// The paragraph that starts at or contains the character offset (a new element each call); nil at the end of the text.
+- (NSTextParagraph *) _paragraphElementAtOffset: (NSUInteger) offset;
+@end
