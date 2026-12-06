@@ -68,7 +68,7 @@ typedef struct TextLayoutFragmentWalk {
 } TextLayoutFragmentWalk;
 
 @interface NSTextLayoutManager (UIFoundationFragmentsPrivate)
-- (void) _shiftWalksForEditAt: (NSUInteger) location changeInLength: (NSInteger) delta;
+- (void) _shiftWalksForEditAt: (NSUInteger) location editedLength: (NSUInteger) editedLength changeInLength: (NSInteger) delta;
 // Drops the laid out fragments from the one that reaches the character offset on (all of them for 0).
 - (void) _invalidateFragmentsFromOffset: (NSUInteger) offset;
 @end
