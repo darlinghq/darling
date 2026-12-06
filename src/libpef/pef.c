@@ -77,6 +77,13 @@ enum pef_status pef_section(const struct pef_container *c, unsigned index, struc
 	return PEF_OK;
 }
 
+int pef_section_is_instantiated(const struct pef_section *s)
+{
+	return s->kind == PEF_SECTION_CODE || s->kind == PEF_SECTION_UNPACKED_DATA
+		|| s->kind == PEF_SECTION_PATTERN_DATA || s->kind == PEF_SECTION_CONSTANT
+		|| s->kind == PEF_SECTION_EXECUTABLE_DATA;
+}
+
 enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *out)
 {
 	struct pef_container c;
@@ -126,7 +133,7 @@ enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *o
 			return PEF_ERR_SECTION_CONTENTS_BOUNDS;
 		if (s.kind == PEF_SECTION_LOADER)
 			loaders++;
-		if (!pef_is_instantiated(s.kind)) {
+		if (!pef_section_is_instantiated(&s)) {
 			seen_non_instantiated = 1;
 			continue;
 		}
