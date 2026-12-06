@@ -30,8 +30,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 extern "C" {
 #endif
 
-// The i386 side of the host-library bridge: an i386 guest calls a function of a wrapped host library whose description
-// (emu_hostlib.h) mldr has, and the arguments and the result are converted between the i386 and the host's ABI.
+// The host-library bridge of the 32-bit guests: a guest calls a function of a wrapped host library whose description
+// (emu_hostlib.h) mldr has, and the arguments and the result are converted between the guest's and the host's ABI. The
+// guest is i386, or 32-bit PowerPC (emu_hostlib32_set_guest): a ppc guest's data is converted between the ppc32 layouts
+// and the host's, with every multi-byte value byte-swapped. Its backend turns the ppc calling convention into the i386
+// one for the call (emu/ppc/emu_ppc_hostlib.c), so the arguments arrive as an i386 caller pushes them.
 //
 // - Integers and floating-point values are widened or narrowed; long double and structs passed or returned by value
 //   are not supported, nor are variadic functions (they need a thunk of their own).
@@ -51,9 +54,46 @@ extern "C" {
 //   buffer on the host stack) is lent to the guest as a copy.
 //
 // Not supported yet: a callback that leaves through longjmp (libpng and libjpeg error handlers do, on bad data) does not
-// unwind the host frames it skips; a callback cannot return a floating-point value.
+// unwind the host frames it skips; a callback into i386 code cannot return a floating-point value; a ppc guest cannot
+// pass or get a struct by value.
 
-// Why a function cannot be called from i386 code; NULL when it can.
+// A call of a guest function by the bridge (a callback the guest passed to a host library). The arguments are as an
+// i386 caller pushes them: a word each, two (the low one first) for a 64-bit integer or a double; arg_words says how
+// many words each argument takes, and bit i of fp_args that argument i is floating-point (a float's bits in one word).
+struct emu_hl_guest_call {
+	uint32_t fn;
+	const uint32_t* words;
+	size_t nwords;
+	const uint8_t* arg_words;
+	size_t nargs;
+	uint64_t fp_args;
+	bool wide_result;   // the result is a 64-bit integer
+	bool fp_result;     // the result is floating-point
+};
+
+struct emu_hl_guest_result {
+	uint64_t integer;   // the integer or pointer result (all 64 bits of a wide one)
+	double fp;          // a floating-point result, if has_fp
+	bool has_fp;
+};
+
+typedef struct emu_hl_guest_result (*emu_hl_guest_invoke_fn)(const struct emu_hl_guest_call* call);
+
+// The guest's ABI (EMU_HL_ABI_I386, the default, or EMU_HL_ABI_PPC32), and how its functions are called. The backend
+// sets it before the guest runs.
+void emu_hostlib32_set_guest(int abi, emu_hl_guest_invoke_fn invoke);
+int emu_hostlib32_guest_abi(void);
+
+// A 32-bit or 16-bit value in guest memory, in the guest's byte order (for thunks)
+uint32_t emu_hostlib32_load32(const void* guest);
+void emu_hostlib32_store32(void* guest, uint32_t value);
+uint16_t emu_hostlib32_load16(const void* guest);
+void emu_hostlib32_store16(void* guest, uint16_t value);
+
+// Calls guest function `fn` with `nargs` integer or pointer arguments (for thunks); returns its integer result
+uint32_t emu_hostlib32_invoke_guest(uint32_t fn, const uint32_t* args, size_t nargs);
+
+// Why a function cannot be called from the guest's code; NULL when it can.
 const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t fn_type);
 
 // Calls host function `fn` of type `fn_type` (a FUNCTION of lib) with the guest's arguments on its stack, as

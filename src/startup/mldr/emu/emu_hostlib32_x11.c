@@ -21,7 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - XOpenDisplay and XCloseDisplay: the event bases of the display's extensions are asked for (emu_hostlib_x11.c) when
 //   it is opened, outside any call into the guest, and forgotten when it is closed;
 // - XGetWindowProperty, XRRGetOutputProperty and XChangeProperty: Xlib's 32-bit property data is an array of longs,
-//   which are 4 bytes for the guest;
+//   which are 4 bytes for the guest; and the items of 16 and 32 bits are in the guest's byte order;
+// - XIGetProperty and XIChangeProperty: their items of 16 and 32 bits (ints, not longs) in the guest's byte order;
 // - the variadic input method functions (XCreateIC, XSetICValues, XGetICValues, XSetIMValues, XGetIMValues,
 //   XVaCreateNestedList): their arguments are pairs of a name and a value whose type the name says.
 
@@ -49,9 +50,14 @@ static int guest_args(const struct emu_i386_state* st, uint32_t* w, size_t n)
 	return at + 4u * n > EMU_GUEST32_TOP || emu_copy_from_guest(w, (const void*)(uintptr_t)at, 4u * n) ? -EFAULT : 0;
 }
 
+// A 32-bit value into guest memory, in the guest's byte order
 static int put32(uint32_t guest, uint32_t v)
 {
-	return guest == 0 ? 0 : emu_copy_to_guest((void*)(uintptr_t)guest, &v, 4);
+	if (guest == 0)
+		return 0;
+	uint32_t g;
+	emu_hostlib32_store32(&g, v);
+	return emu_copy_to_guest((void*)(uintptr_t)guest, &g, 4);
 }
 
 // Another function of the library `fn` is in
@@ -104,14 +110,20 @@ static int thunk_close_display(struct emu_i386_state* st, void* host_fn)
 	return emu_hostlib32_call(lib, fn->type, &lib->anns[fn->ann_first], fn->ann_count, "XCloseDisplay", host_fn, st);
 }
 
-// Property data of format 32 as the guest has it: 4-byte items, in place of the host's longs
-static void narrow_longs(unsigned char* data, unsigned long n)
+// Property data of format 32 as the guest has it: 4-byte items, in place of the host's longs, in the guest's byte
+// order; and of format 16 in the guest's byte order
+static void guest_items(unsigned char* data, int format, unsigned long n)
 {
 	for (unsigned long i = 0; i < n; i++) {
-		long v;
-		memcpy(&v, data + i * sizeof(long), sizeof(v));
-		const uint32_t w = (uint32_t)v;
-		memcpy(data + i * 4, &w, 4);
+		if (format == 32) {
+			long v;
+			memcpy(&v, data + i * sizeof(long), sizeof(v));
+			emu_hostlib32_store32(data + i * 4, (uint32_t)v);
+		} else if (format == 16) {
+			uint16_t v;
+			memcpy(&v, data + i * 2, 2);
+			emu_hostlib32_store16(data + i * 2, v);
+		}
 	}
 }
 
@@ -123,8 +135,8 @@ static int property_out(const uint32_t* a, unsigned long type, int format, unsig
 		dprintf(2, "[mldr/emu32] property data above 4 GiB\n");
 		return -EFAULT;
 	}
-	if (data != NULL && format == 32)
-		narrow_longs(data, n);
+	if (data != NULL && (format == 32 || format == 16))
+		guest_items(data, format, n);
 	if (put32(a[0], (uint32_t)type) || put32(a[1], (uint32_t)format) || put32(a[2], (uint32_t)n) ||
 	    put32(a[3], (uint32_t)after) || put32(a[4], (uint32_t)(uintptr_t)data))
 		return -EFAULT;
@@ -181,21 +193,98 @@ static int thunk_change_property(struct emu_i386_state* st, void* host_fn)
 	const int format = (int)a[4], n = (int)a[7];
 	const unsigned char* data = (const unsigned char*)(uintptr_t)a[6];
 	long* wide = NULL;
+	uint16_t* shorts = NULL;
 	if (format == 32 && n > 0 && data != NULL) {
 		wide = malloc((size_t)n * sizeof(long));
 		if (wide == NULL)
 			return -ENOMEM;
-		for (int i = 0; i < n; i++) {
-			int32_t v;
-			memcpy(&v, data + 4 * (size_t)i, 4);
-			wide[i] = v;
-		}
+		for (int i = 0; i < n; i++)
+			wide[i] = (int32_t)emu_hostlib32_load32(data + 4 * (size_t)i);
 		data = (const unsigned char*)wide;
+	} else if (format == 16 && n > 0 && data != NULL && emu_hostlib32_guest_abi() != EMU_HL_ABI_I386) {
+		shorts = malloc((size_t)n * sizeof(uint16_t));
+		if (shorts == NULL)
+			return -ENOMEM;
+		for (int i = 0; i < n; i++)
+			shorts[i] = emu_hostlib32_load16(data + 2 * (size_t)i);
+		data = (const unsigned char*)shorts;
 	}
 	st->eax = (uint32_t)((change_property_fn)host_fn)(display, a[1], a[2], a[3], format, (int)a[5], data, n);
 	free(wide);
+	free(shorts);
 	refresh_display(display);
 	return 0;
+}
+
+// Items of `format` bits in the guest's byte order, in place, if it is not the host's
+static void swap_items(unsigned char* data, int format, unsigned long n)
+{
+	if (emu_hostlib32_guest_abi() == EMU_HL_ABI_I386 || data == NULL)
+		return;
+	for (unsigned long i = 0; i < n; i++) {
+		if (format == 32) {
+			uint32_t v;
+			memcpy(&v, data + 4 * i, 4);
+			v = __builtin_bswap32(v);
+			memcpy(data + 4 * i, &v, 4);
+		} else if (format == 16) {
+			uint16_t v;
+			memcpy(&v, data + 2 * i, 2);
+			v = __builtin_bswap16(v);
+			memcpy(data + 2 * i, &v, 2);
+		}
+	}
+}
+
+// Calls the function of the description `name`, with the guest's arguments
+static int described_call(struct emu_i386_state* st, void* host_fn, const char* name)
+{
+	const struct emu_hl_library* lib = NULL;
+	const struct emu_hl_func* fn = emu_hl_find(name, &lib);
+	if (fn == NULL)
+		return -ENOSYS;
+	return emu_hostlib32_call(lib, fn->type, &lib->anns[fn->ann_first], fn->ann_count, name, host_fn, st);
+}
+
+static int thunk_xi_get_property(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[12];
+	if (guest_args(st, a, 12) != 0)
+		return -EFAULT;
+	const int r = described_call(st, host_fn, "XIGetProperty");
+	if (r < 0 || st->eax != 0 || emu_hostlib32_guest_abi() == EMU_HL_ABI_I386)
+		return r;
+	// the out values: the format (a[8]), the number of items (a[9]) and the data (a[11])
+	const uint32_t format = a[8] ? emu_hostlib32_load32((const void*)(uintptr_t)a[8]) : 0;
+	const uint32_t n = a[9] ? emu_hostlib32_load32((const void*)(uintptr_t)a[9]) : 0;
+	const uint32_t data = a[11] ? emu_hostlib32_load32((const void*)(uintptr_t)a[11]) : 0;
+	swap_items((unsigned char*)(uintptr_t)data, (int)format, n);
+	return r;
+}
+
+static int thunk_xi_change_property(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[8];
+	if (guest_args(st, a, 8) != 0)
+		return -EFAULT;
+	const int format = (int)a[4], n = (int)a[7];
+	if (emu_hostlib32_guest_abi() == EMU_HL_ABI_I386 || (format != 16 && format != 32) || n <= 0 || a[6] == 0)
+		return described_call(st, host_fn, "XIChangeProperty");
+	// the items in the host's order, in a copy (the guest's may be read-only), which the call is given in place of them
+	const size_t size = (size_t)n * (size_t)format / 8;
+	unsigned char* copy = malloc(size);
+	if (copy == NULL)
+		return -ENOMEM;
+	if ((uintptr_t)copy >= EMU_GUEST32_TOP || emu_copy_from_guest(copy, (const void*)(uintptr_t)a[6], size) != 0) {
+		free(copy);
+		return -EFAULT;
+	}
+	swap_items(copy, format, (unsigned long)n);
+	const uint32_t at = st->esp + 4u + 6u * 4u, word = (uint32_t)(uintptr_t)copy;
+	int r = emu_copy_to_guest((void*)(uintptr_t)at, &word, 4) != 0 ? -EFAULT : described_call(st, host_fn, "XIChangeProperty");
+	(void)emu_copy_to_guest((void*)(uintptr_t)at, &a[6], 4);
+	free(copy);
+	return r;
 }
 
 // --- the variadic input method functions ---
@@ -242,8 +331,9 @@ static void* im_callback(uint32_t guest, const char* type)
 	struct host_im_callback* h = malloc(sizeof(*h));
 	if (h == NULL)
 		return NULL;
-	h->client_data = (void*)(uintptr_t)g[0];
-	h->callback = g[1] ? emu_hostlib32_host_callback(&emu_hl_lib_X11, type, g[1]) : NULL;
+	h->client_data = (void*)(uintptr_t)emu_hostlib32_load32(&g[0]);
+	const uint32_t callback = emu_hostlib32_load32(&g[1]);
+	h->callback = callback ? emu_hostlib32_host_callback(&emu_hl_lib_X11, type, callback) : NULL;
 	return h;
 }
 
@@ -330,6 +420,8 @@ const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[] = {
 	{ "XGetICValues", thunk_get_values, true },
 	{ "XGetIMValues", thunk_get_values, true },
 	{ "XGetWindowProperty", thunk_get_window_property, true },
+	{ "XIChangeProperty", thunk_xi_change_property, true },
+	{ "XIGetProperty", thunk_xi_get_property, true },
 	{ "XOpenDisplay", thunk_open_display, true },
 	{ "XRRGetOutputProperty", thunk_rr_get_output_property, true },
 	{ "XSetICValues", thunk_set_values, true },

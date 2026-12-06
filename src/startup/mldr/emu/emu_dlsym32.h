@@ -70,6 +70,16 @@ uint32_t emu_dlsym32_wrap_typed(void* fn, const char* name, const struct emu_hl_
 	const struct emu_hl_ann* anns, size_t nanns);
 // The host function an i386 stub address calls; NULL if addr is not a stub.
 void* emu_dlsym32_stub_target(uint32_t addr);
+
+// What a stub slot calls, for a backend that converts its guest's calling convention into the i386 one the dispatcher
+// reads (emu/ppc/emu_ppc_hostlib.c): a described function (hl_lib, hl_type), a function with a signature string
+// (sig), or neither (a thunk, whose arguments are integers or pointers). false for a slot not in use.
+struct emu_dlsym32_slot_info {
+	const struct emu_hl_library* hl_lib;
+	uint16_t hl_type;
+	const char* sig;
+};
+bool emu_dlsym32_slot_info(uint32_t slot, struct emu_dlsym32_slot_info* out);
 // A guest copy of a host string, below 4 GiB; the same copy for the same contents. 0 or a negative errno.
 int emu_dlsym32_intern_string(const char* s, uint32_t* out_addr);
 

@@ -64,22 +64,6 @@ static pthread_key_t g_dlerror_key;
 static pthread_once_t g_dlerror_once = PTHREAD_ONCE_INIT;
 static __thread unsigned char t_dlerror_pending;
 
-// A PowerPC guest stub: the number in r0, then the Darling-private system call, which the ppc backend answers with the
-// same dispatcher (emu/ppc/emu_ppc.c); in the guest's byte order, big-endian
-static void write_ppc_stub(uint8_t* dst, uint32_t nr)
-{
-	const uint32_t code[] = {
-		0x3c000000U | (nr >> 16), // lis r0, nr@h
-		0x60000000U | (nr & 0xffffU), // ori r0, r0, nr@l
-		0x44000022U, // sc 1
-		0x4e800020U, // blr
-	};
-	for (size_t i = 0; i < sizeof(code) / sizeof(code[0]); i++) {
-		const uint32_t word = __builtin_bswap32(code[i]);
-		memcpy(dst + i * 4, &word, 4);
-	}
-}
-
 static uint32_t build_table(const struct elf_calls* host, bool ppc)
 {
 	pthread_mutex_lock(&g_table_lock);
@@ -94,7 +78,7 @@ static uint32_t build_table(const struct elf_calls* host, bool ppc)
 		for (uint32_t i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
 			const uint32_t stub = (uint32_t)((uintptr_t)base + i * STUB_SIZE);
 			if (ppc) {
-				write_ppc_stub((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
+				emu_write_stub_ppc((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
 				table[i] = __builtin_bswap32(stub);
 			} else {
 				emu_write_stub32((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
