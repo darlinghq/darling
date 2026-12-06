@@ -2418,7 +2418,7 @@ static void test_dlsym32_marshaller(void)
 		g_ss_strings[0] == (const char*)(uintptr_t)s0 && g_ss_strings[1] == (const char*)(uintptr_t)s1 &&
 		g_ss_lengths == NULL;
 	check(ss_ok, "glXGetProcAddress(glShaderSource) gives its thunk, which passes the string array widened");
-	strcpy(g_cstr, "glMissingExt");
+	strcpy(g_cstr, "glMissingExt"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
 	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
 	sp[1] = 0U;
