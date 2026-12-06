@@ -1015,6 +1015,20 @@ struct callback {
 static void* callback_for(struct conv* c, uint32_t guest_fn, uint16_t fn_type);
 static const struct callback* callback_of(const void* host_fn);
 
+// Whether the `len` bytes at guest address `addr` can be read
+static bool guest_readable(uint32_t addr, uint32_t len)
+{
+	const uint64_t end = (uint64_t)addr + (len ? len : 1);
+	if (end > EMU_GUEST32_TOP)
+		return false;
+	char probe;
+	for (uint64_t at = addr; at < end; at = (at | 4095u) + 1) {
+		if (emu_copy_from_guest(&probe, (const void*)(uintptr_t)at, 1) != 0)
+			return false;
+	}
+	return emu_copy_from_guest(&probe, (const void*)(uintptr_t)(end - 1), 1) == 0;
+}
+
 static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t count, bool keep)
 {
 	return g2h_ptr_to(c, ty(c->lib, ptr_type)->ref, (ty(c->lib, ptr_type)->flags & EMU_HL_F_CONST) != 0, gv, count,
@@ -1047,6 +1061,11 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 			return t->host;
 	}
 	if (passes_as_is(lib, pointee))
+		return (void*)(uintptr_t)gv;
+	// Nothing to read at the address: a field the caller left unset because the function does not use it, as the
+	// display of an event given to XSendEvent. The value is passed on as it is (guest addresses are host addresses),
+	// so it faults only if the library does read it, as it would natively.
+	if (find_containing(gv, false) == NULL && !guest_readable(gv, pt->size[GABI]))
 		return (void*)(uintptr_t)gv;
 	const struct emu_hl_selector* sel = pt->kind == EMU_HL_STRUCT ? sel_self(lib, pointee) : NULL;
 	if (sel != NULL) {
