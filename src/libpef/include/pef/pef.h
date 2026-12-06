@@ -252,5 +252,13 @@ struct pef_prepare_io {
    not run: that is the caller's job. Fails like the functions it calls, and with PEF_ERR_NO_LOADER
    if c has no loader section. Relocations may touch any byte below the section's totalSize (GUESS G38). */
 enum pef_status pef_prepare(const struct pef_container *c, struct pef_prepare_io *io);
+/* Hashing of exported names (Figure 8-24, "Hashing Functions"). */
+
+/* The hash word of a name (Figure 8-24): its length in the upper 16 bits and an encoding of its bytes in
+   the lower 16. Stops at len bytes or at the first NUL, whichever comes first. */
+uint32_t pef_hash_word(const char *name, uint16_t len);
+
+/* The hash table slot of a hash word for a table of 1 << power entries; power must not exceed 30. */
+uint32_t pef_hash_index(uint32_t hash_word, uint32_t power);
 
 #endif

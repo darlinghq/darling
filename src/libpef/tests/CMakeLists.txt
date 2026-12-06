@@ -11,7 +11,7 @@ endif()
 
 set(PEF_DIR ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
-add_library(pef_host STATIC ${PEF_DIR}/pef.c ${PEF_DIR}/pef_pidata.c ${PEF_DIR}/pef_loader.c ${PEF_DIR}/pef_reloc.c ${PEF_DIR}/pef_prepare.c)
+add_library(pef_host STATIC ${PEF_DIR}/pef.c ${PEF_DIR}/pef_pidata.c ${PEF_DIR}/pef_loader.c ${PEF_DIR}/pef_reloc.c ${PEF_DIR}/pef_prepare.c ${PEF_DIR}/pef_exports.c)
 target_include_directories(pef_host PUBLIC ${PEF_DIR}/include)
 target_compile_options(pef_host PRIVATE -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
@@ -40,3 +40,8 @@ target_compile_options(test_pef_prepare PRIVATE -std=c99 -Wall -Wextra -Wpedanti
 target_include_directories(test_pef_prepare PRIVATE ${PEF_DIR})
 target_link_libraries(test_pef_prepare PRIVATE pef_host)
 add_test(NAME pef_prepare COMMAND test_pef_prepare)
+
+add_executable(test_pef_exports ${CMAKE_CURRENT_SOURCE_DIR}/pef_exports.c)
+target_compile_options(test_pef_exports PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_link_libraries(test_pef_exports PRIVATE pef_host)
+add_test(NAME pef_exports COMMAND test_pef_exports)
