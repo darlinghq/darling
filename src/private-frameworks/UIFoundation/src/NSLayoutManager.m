@@ -37,6 +37,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSRangeEntries.h>
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 
+#import <objc/runtime.h>
+
 #import "NSBidiHelper.h"
 #import "NSLayoutManager-Private.h"
 
@@ -63,6 +65,10 @@ typedef struct {
 @end
 
 @implementation NSLayoutManager
+
+// The sizes given by -setAttachmentSize:forGlyphRange:, as NSValues by glyph index. They hang off the instance because
+// the legacy ivar layout of NSLayoutManager has no room for them.
+static const char attachmentSizesKey;
 
 static inline NSGlyphFragment *fragmentForGlyphRange(NSLayoutManager *self,
                                                      NSRange range)
@@ -245,6 +251,9 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
                        NSMakeRange(0, [_textStorage length]),
                        [NSDictionary dictionary]);
 
+    // The sizes belong to the glyphs of the old text.
+    objc_setAssociatedObject(self, &attachmentSizesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
     _layoutInvalid = YES;
 }
 
@@ -416,7 +425,48 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 {
 }
 
+static NSMutableDictionary *attachmentSizes(NSLayoutManager *self, BOOL create) {
+    NSMutableDictionary *sizes = objc_getAssociatedObject(self, &attachmentSizesKey);
+    if (sizes == nil && create) {
+        sizes = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(self, &attachmentSizesKey, sizes, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return sizes;
+}
+
+// After an edit that replaced `oldRange` (in the string as it was) with text `delta` longer: the sizes of glyphs the
+// edit replaced are dropped, because layout sets them again, and the glyphs after it move along.
+static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInteger delta) {
+    NSMutableDictionary *sizes = attachmentSizes(self, NO);
+    if ([sizes count] == 0)
+        return;
+    NSMutableDictionary *adjusted = [NSMutableDictionary dictionary];
+    for (NSNumber *key in sizes) {
+        NSUInteger glyphIndex = [key unsignedIntegerValue];
+        if (glyphIndex < oldRange.location)
+            adjusted[key] = sizes[key];
+        else if (glyphIndex >= NSMaxRange(oldRange))
+            adjusted[@(glyphIndex + delta)] = sizes[key];
+    }
+    objc_setAssociatedObject(self, &attachmentSizesKey, adjusted, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 - (void) setAttachmentSize: (NSSize) size forGlyphRange: (NSRange) glyphRange {
+    if (NSMaxRange(glyphRange) > [self numberOfGlyphs])
+        [NSException raise: NSRangeException
+                    format: @"-[NSLayoutManager setAttachmentSize:forGlyphRange:]: range %@ beyond the %lu glyphs",
+                            NSStringFromRange(glyphRange), (unsigned long) [self numberOfGlyphs]];
+    if (glyphRange.length == 0)
+        return;
+    NSMutableDictionary *sizes = attachmentSizes(self, YES);
+    NSValue *value = [NSValue valueWithSize: size];
+    for (NSUInteger i = glyphRange.location; i < NSMaxRange(glyphRange); i++)
+        sizes[@(i)] = value;
+}
+
+- (NSSize) attachmentSizeForGlyphAtIndex: (NSUInteger) glyphIndex {
+    NSValue *value = [attachmentSizes(self, NO) objectForKey: @(glyphIndex)];
+    return value != nil ? [value sizeValue] : NSMakeSize(-1, -1);
 }
 
 - (void) setDrawsOutsideLineFragment: (BOOL) drawsOutside
@@ -1198,6 +1248,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     [self invalidateDisplayForCharacterRange: actualRange];
 
     [self fixupSelectionInRange: range changeInLength: changeInLength];
+
+    // `range` is the edited range after the edit; the old one is as long as it was before. Glyph indexes are
+    // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters.
+    adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
 
     // We also have to fix the temporary attributes on that range
     if (editedMask & NSTextStorageEditedCharacters) {

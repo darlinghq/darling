@@ -273,6 +273,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
             NSSize size = [cell cellSize];
 
+            [self setAttachmentSize: size forGlyphRange: NSMakeRange(glyphIndex, 1)];
             fragmentHeight = size.height;
             /* An attachment has no glyph, so it must reserve its own width. Taking the font's
              * null-glyph advance here left the run a few points wide while the attachment cell
