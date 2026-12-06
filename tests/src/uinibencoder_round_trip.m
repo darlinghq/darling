@@ -7,7 +7,7 @@
 // follows the compiled nibs ibtool writes (macOS 26.7.3). The encoder and decoder are
 // UIFoundation's, which macOS does not have, so this test is for Darling only.
 //
-// Also pins the two selectors an Interface Builder tool sends to the encoder, as far as their
+// Also pins the two selectors a nib tool sends to the encoder, as far as their
 // meaning is evident: -isUnorderedCollectionSortingEnabled (a flag, NO) and -serializeDictionary:
 // (the writer of an inlined dictionary, which NSDictionary encoding goes through).
 #import <Foundation/Foundation.h>
@@ -165,6 +165,43 @@ static NSUInteger countObjectsOfClass(NSArray *objects, NSString *name)
 @end
 
 // An object that encodes values without a key.
+@interface Sequential : NSObject <NSCoding> @end
+@implementation Sequential
+- (void)encodeWithCoder:(NSCoder *)c {
+    int i = 517; double d = 2.5; id o = @"payload"; BOOL b = YES;
+    [c encodeValueOfObjCType:@encode(int) at:&i];
+    [c encodeValueOfObjCType:@encode(double) at:&d];
+    [c encodeValueOfObjCType:@encode(id) at:&o];
+    [c encodeValueOfObjCType:@encode(BOOL) at:&b];
+}
+- (id)initWithCoder:(NSCoder *)c {
+    self = [super init];
+    int i = 0; double d = 0; id o = nil; BOOL b = NO;
+    [c decodeValueOfObjCType:@encode(int) at:&i];
+    [c decodeValueOfObjCType:@encode(double) at:&d];
+    [c decodeValueOfObjCType:@encode(id) at:&o];
+    [c decodeValueOfObjCType:@encode(BOOL) at:&b];
+    CHECK(i == 517 && d == 2.5 && [o isEqual:@"payload"] && b, "values without a key come back in order (%d %g)", i, d);
+    return self;
+}
+@end
+
+// An object that archives a fresh Node in its place, asked once however often it is met (a negative
+// number: a Node all such objects share).
+static int replacementRequests;
+static Node *sharedReplacement;
+@interface Replaced : NSObject { int number; } - (instancetype)initWithNumber:(int)n; @end
+@implementation Replaced
+- (instancetype)initWithNumber:(int)n { self = [super init]; number = n; return self; }
+- (id)replacementObjectForCoder:(NSCoder *)c {
+    replacementRequests++;
+    if (number < 0) return sharedReplacement;
+    Node *node = [Node new]; node->name = @"replaced"; node->count = number;
+    return [node autorelease];
+}
+- (void)encodeWithCoder:(NSCoder *)c { }
+@end
+
 @interface NotCoding : NSObject @end
 @implementation NotCoding @end
 
@@ -191,6 +228,14 @@ static BOOL raises(void (^block)(void))
 {
     @try { block(); } @catch (NSException *e) { return [[e name] isEqualToString:NSInvalidArchiveOperationException] || [[e name] isEqualToString:NSInvalidArgumentException]; }
     return NO;
+}
+
+static int serializeCalls;
+static IMP originalSerialize;
+static void countingSerialize(id self, SEL _cmd, NSDictionary *d)
+{
+    serializeCalls++;
+    ((void (*)(id, SEL, NSDictionary *))originalSerialize)(self, _cmd, d);
 }
 
 int main(void)
@@ -392,10 +437,42 @@ int main(void)
               "an object that is only conditional is archived as nil and nothing else");
         CHECK(rawObjects(archive(^(id e) { [e encodeConditionalObject:a forKey:@"a"]; }), header) != nil && header[2] == 1, "and is not archived");
 
+        // a replacement object archives in place of the original, once per object
+        {
+            replacementRequests = 0;
+            Replaced *twice = [[Replaced alloc] initWithNumber:99];
+            sharedReplacement = [Node new];
+            sharedReplacement->name = @"shared";
+            NSData *replaced = archive(^(id e) {
+                [e encodeObject:twice forKey:@"t1"];
+                [e encodeObject:twice forKey:@"t2"];
+                [e encodeObject:[[[Replaced alloc] initWithNumber:-1] autorelease] forKey:@"s1"];
+                [e encodeObject:[[[Replaced alloc] initWithNumber:-1] autorelease] forKey:@"s2"];
+                for (int i = 0; i < 50; i++) {
+                    @autoreleasepool { [e encodeObject:[[[Replaced alloc] initWithNumber:i] autorelease] forKey:[NSString stringWithFormat:@"r%d", i]]; }
+                }
+            });
+            d = decoderFor(replaced);
+            BOOL ok = YES;
+            for (int i = 0; i < 50; i++) {
+                Node *n = [d decodeObjectForKey:[NSString stringWithFormat:@"r%d", i]];
+                ok = ok && [n isKindOfClass:[Node class]] && n->count == i;
+            }
+            CHECK(ok, "each replacement is archived under its own key");
+            CHECK([d decodeObjectForKey:@"t1"] == [d decodeObjectForKey:@"t2"], "an object met twice has one replacement");
+            CHECK([d decodeObjectForKey:@"s1"] == [d decodeObjectForKey:@"s2"] && [[d decodeObjectForKey:@"s1"] isKindOfClass:[Node class]],
+                  "objects with one replacement share its archived object");
+            CHECK(countObjectsOfClass(rawObjects(replaced, header), @"Node") == 52 && replacementRequests == 53,
+                  "asked once per object (%d requests)", replacementRequests);
+        }
         DictionaryStandIn *emptyStandIn = [DictionaryStandIn new];
         emptyStandIn->entries = @{};
         d = decoderFor(archive(^(id e) { [e encodeObject:emptyStandIn forKey:@"x"]; }));
         CHECK([[d decodeObjectForKey:@"x"] isKindOfClass:[NSDictionary class]], "classForCoder names the archived class");
+
+        // ---- values without a key ----
+        d = decoderFor(archive(^(id e) { [e encodeObject:[Sequential new] forKey:@"s"]; }));
+        CHECK([[d decodeObjectForKey:@"s"] isKindOfClass:[Sequential class]], "an object that encodes values without a key decodes");
 
         // ---- failures are loud ----
         d = decoderFor(archive(^(id e) { [e encodeInt:1 forKey:@"k"]; [e encodeObject:@"x" forKey:@"k"]; [e encodeInt:3 forKey:@"k"]; }));
@@ -418,6 +495,50 @@ int main(void)
             CHECK(data.length == 0, "nothing is written before finishEncoding");
             @try { [e encodeObject:[NotCoding new] forKey:@"x"]; } @catch (NSException *x) {}
             CHECK(raises(^{ [e finishEncoding]; }) && [data length] == 0, "an archive after a failed object is not written");
+        }
+        {
+            NSMutableArray *deep = [NSMutableArray array];
+            for (int i = 0; i < 600; i++) deep = [NSMutableArray arrayWithObject:deep];
+            CHECK(raises(^{ archive(^(id e) { [e encodeObject:deep forKey:@"deep"]; }); }), "nesting beyond what the decoder reads");
+            deep = [NSMutableArray array];
+            for (int i = 0; i < 400; i++) deep = [NSMutableArray arrayWithObject:deep];
+            NSData *ok = archive(^(id e) { [e encodeObject:deep forKey:@"deep"]; });
+            CHECK([decoderFor(ok) decodeObjectForKey:@"deep"] != nil, "nesting the decoder reads is written and read");
+        }
+
+        // ---- isUnorderedCollectionSortingEnabled ----
+        CHECK(![newEncoder([NSMutableData data]) isUnorderedCollectionSortingEnabled], "unordered collections are not sorted");
+
+        // ---- serializeDictionary: ----
+        {
+            id e = newEncoder([NSMutableData data]);
+            CHECK([e respondsToSelector:@selector(serializeDictionary:)], "the encoder implements serializeDictionary:");
+            CHECK([e respondsToSelector:@selector(isUnorderedCollectionSortingEnabled)], "and isUnorderedCollectionSortingEnabled");
+        }
+        DictionaryStandIn *standIn = [DictionaryStandIn new];
+        standIn->entries = @{ @"alpha": @1, @"beta": @[ @"x", @"y" ], @"gamma": @{ @"deep": @YES } };
+        NSData *serialized = archive(^(id e) { [e encodeObject:standIn forKey:@"d"]; });
+        d = decoderFor(serialized);
+        CHECK([[d decodeObjectForKey:@"d"] isEqual:standIn->entries], "serializeDictionary: writes the entries of a dictionary");
+        objects = rawObjects(serialized, header);
+        RawObject *serializedObject = firstObjectOfClass(objects, @"NSDictionary");
+        CHECK(serializedObject && ((RawValue *)serializedObject->values[0])->type == tTrue &&
+              [((RawValue *)serializedObject->values[0])->key isEqualToString:@"NSInlinedValue"] && [serializedObject->values count] == 1 + 2 * 3,
+              "as an inlined dictionary: the marker, then a key and a value per entry");
+        d = decoderFor(archive(^(id e) { [e encodeObject:standIn forKey:@"d"]; [e encodeObject:standIn forKey:@"same"]; }));
+        CHECK([d decodeObjectForKey:@"d"] == [d decodeObjectForKey:@"same"], "and a dictionary is archived once");
+        CHECK(raises(^{ archive(^(id e) { [e serializeDictionary:(id)@"not a dictionary"]; }); }), "a non-dictionary is refused");
+        // NSDictionary encoding goes through serializeDictionary:, so a replacement that calls the original sees every dictionary.
+        {
+            Method method = class_getInstanceMethod(encoderClass, @selector(serializeDictionary:));
+            originalSerialize = method_getImplementation(method);
+            method_setImplementation(method, (IMP)countingSerialize);
+            serializeCalls = 0;
+            NSData *viaSwizzle = archive(^(id e) { [e encodeObject:@{ @"a": @1 } forKey:@"d"]; [e encodeObject:@[ @{ @"b": @2 } ] forKey:@"inArray"]; });
+            method_setImplementation(method, originalSerialize);
+            CHECK(serializeCalls == 2, "this encoder writes every NSDictionary through serializeDictionary: (%d calls)", serializeCalls);
+            d = decoderFor(viaSwizzle);
+            CHECK([[d decodeObjectForKey:@"d"] isEqual:@{ @"a": @1 }] && [[d decodeObjectForKey:@"inArray"] isEqual:@[ @{ @"b": @2 } ]], "and the archive is intact");
         }
     }
     if (failures) {
