@@ -205,6 +205,28 @@ static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
 	return state.unwind_thread ? EMU_PPC_STOP : EMU_PPC_CONTINUE;
 }
 
+// The return addresses on the guest's stack, for the report of a fault: LR, then the LR save word (8 bytes into the
+// caller's frame) of each frame of the back chain that r1 starts. Reading stops at memory the guest cannot read.
+static void print_guest_callers(const struct emu_ppc_cpu* cpu)
+{
+	fprintf(stderr, "mldr: called from 0x%08x", cpu->lr);
+	uint32_t frame = cpu->gpr[1];
+	for (int depth = 0; depth < 16 && frame != 0 && (frame & 3) == 0; depth++) {
+		uint32_t back_chain;
+		if (emu_copy_from_guest(&back_chain, (const void*)(uintptr_t)frame, sizeof(back_chain)) != 0)
+			break;
+		const uint32_t caller = __builtin_bswap32(back_chain);
+		if (caller <= frame)
+			break;
+		uint32_t saved_lr;
+		if (emu_copy_from_guest(&saved_lr, (const void*)(uintptr_t)(caller + 8), sizeof(saved_lr)) != 0)
+			break;
+		fprintf(stderr, ", 0x%08x", __builtin_bswap32(saved_lr));
+		frame = caller;
+	}
+	fprintf(stderr, "\n");
+}
+
 static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exception kind, uint32_t cause,
 	uint32_t address)
 {
@@ -234,6 +256,7 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 	}
 	// The guest's signal handlers are not run yet: the process ends with the signal, as one without a handler for it.
 	fprintf(stderr, "mldr: the PowerPC program stopped on %s at 0x%08x (address 0x%08x)\n", what, cpu->pc, address);
+	print_guest_callers(cpu);
 	die_with_signal(sig);
 }
 
