@@ -1,0 +1,53 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The PEF run harness: a struct cfm_host (the seam of LaunchCFMApp's core, src/frameworks/Carbon/LaunchCFMApp/
+   cfm_host.h) whose guest is Dolphin's PowerPC interpreter, driven through the backend interface mldr uses
+   (src/startup/mldr/emu/ppc/emu_ppc_backend.h, darling_ppc_run). The core therefore prepares and starts the
+   fixtures for real; only the machine under it is the harness's. The scenarios are in run_fixture.c. */
+#ifndef PEFRUN_H
+#define PEFRUN_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cfm_host.h"
+
+enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8 };
+
+/* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
+   ran at all (a register it may change did change) and came back to the return trap. */
+struct pefrun_call {
+	uint32_t tvect, r1_in, r2_in, r3, r2, r1;
+	int returned, ran;
+};
+
+/* Everything the guest did since pefrun_reset */
+struct pefrun {
+	uint8_t out[256];  /* the bytes of its write() calls */
+	size_t out_len;
+	struct pefrun_call calls[PEFRUN_MAX_CALLS];
+	unsigned call_count;
+	uint32_t exit_handlers[PEFRUN_MAX_CALLS];  /* at_exit vectors, in the order registered */
+	unsigned exit_handler_count;
+	struct { uint8_t *host; uint32_t length; unsigned prot; } regions[PEFRUN_MAX_REGIONS];
+	unsigned region_count;
+};
+
+extern struct pefrun pefrun;
+
+/* Maps the guest memory; 0 if that or the backend fails. */
+int pefrun_init(void);
+/* Clears the guest memory and the record above, ready for the next fragment. */
+void pefrun_reset(void);
+/* The host that maps from the arena, resolves libSystem's write to a trap stub and calls through the interpreter. */
+const struct cfm_host *pefrun_cfm_host(void);
+/* Calls the vectors registered with at_exit, in the order registered (cfm_host.h says no more) */
+void pefrun_run_exit_handlers(void);
+
+uint32_t pefrun_be32(const uint8_t *p);
+void pefrun_put32(uint8_t *p, uint32_t v);
+/* The host address of a guest address in the arena */
+uint8_t *pefrun_host(uint32_t guest);
+/* Writes one instruction into a region the core has protected: a mutant patches the code it prepared */
+void pefrun_patch(uint32_t guest, uint32_t word);
+
+#endif
