@@ -159,7 +159,7 @@ class UnitsMatchCmake(unittest.TestCase):
 
     def test_every_unit_of_directories_has_exactly_its_directories_added_under_its_name(self):
         for name, u in self.cfg["units"].items():
-            if u.get("mode") == "unit":
+            if u.get("mode") == "unit" or u.get("leaf"):
                 with self.subTest(unit=name):
                     self.assertEqual(sorted(self.added.get(u["cmake_unit"], ())), sorted(u["dirs"]))
 
@@ -470,8 +470,12 @@ class I386Executables(unittest.TestCase):
         out = ("[1/9] Building C object x.o\n[2/9] Linking C executable src/a/prog\n"
                "[3/9] Linking CXX shared library src/b/libb.dylib\n[4/9] Linking C static library src/c/libc.a\n"
                "[5/9] Linking C shared module src/d/bundle\n")
-        with unittest.mock.patch.object(ci.subprocess, "run", return_value=type("R", (), {"stdout": out})):
-            self.assertEqual(ci.unbuilt_libraries("b"), ["src/b/libb.dylib", "src/c/libc.a", "src/d/bundle"])
+        with unittest.mock.patch.object(ci.subprocess, "run", return_value=type("R", (), {"returncode": 0, "stdout": out, "stderr": ""})) as mock_run:
+            self.assertEqual(ci.unbuilt_libraries("b", ["src/b/all"]), ["src/b/libb.dylib", "src/c/libc.a", "src/d/bundle"])
+        self.assertEqual(mock_run.call_args.args[0], ["ninja", "-C", "b", "-n", "src/b/all"])
+        with unittest.mock.patch.object(ci.subprocess, "run", return_value=type("R", (), {"returncode": 1, "stdout": "", "stderr": "ninja: error: unknown target"})):
+            with self.assertRaises(SystemExit):
+                ci.unbuilt_libraries("b", ["src/missing/all"])
 
     def test_the_install_of_an_executable_is_made_optional(self):
         import unittest.mock
@@ -835,6 +839,74 @@ class NativeSplit(unittest.TestCase):
             self.assertEqual(unpacked, ["amd64_out/fw-A/x86_64", "amd64_out/fw-A/arm64",
                                         "amd64_out/native/amd64", "arm64_out/native/arm64"])
             self.assertEqual(fetched, [("ci--native-arm64", "nb")])
+
+
+class LeafUnits(unittest.TestCase):
+    def test_expand_unit_sets_leaf_defaults_for_single_and_multi_dir(self):
+        jsc = ci.expand_unit("jsc", {"leaf": True, "dir": "src/external/WebKit/darling", "path": "src/external/WebKit",
+                                     "group": "jsc", "arches": ["x86_64", "arm64", "i386"], "hard": ["foundation"]})
+        self.assertEqual(jsc["mode"], "install")
+        self.assertEqual(jsc["cmake_unit"], "jsc")
+        self.assertEqual(jsc["dirs"], ["src/external/WebKit/darling"])
+        self.assertEqual(jsc["install_dirs"], ["src/external/WebKit/darling"])
+        self.assertEqual(jsc["ninja_targets"], ["src/external/WebKit/darling/all"])
+        self.assertEqual(jsc["paths"], ["src/external/WebKit"])
+        self.assertTrue(jsc["imports_all"])
+        self.assertEqual(jsc["group"], "jsc")
+        self.assertEqual(jsc["hard"], ["foundation", "sysroot", "toolchain"])
+
+        pyobjc = ci.expand_unit("pyobjc", {"leaf": True, "dirs": ["src/external/python_modules", "src/external/pyobjc"],
+                                           "extra_paths": ["src/external/python"]})
+        self.assertEqual(pyobjc["group"], "runtime")
+        self.assertEqual(pyobjc["arches"], ["x86_64", "arm64"])
+        self.assertEqual(pyobjc["paths"], ["src/external/python_modules", "src/external/pyobjc", "src/external/python"])
+        self.assertEqual(pyobjc["ninja_targets"], ["src/external/python_modules/all", "src/external/pyobjc/all"])
+
+    def test_leaf_units_sit_at_last_layer_and_skip_each_other_and_in_rest(self):
+        import contextlib
+        import io
+        import unittest.mock
+        cfg = {
+            "schema": 1, "cmake_args": ["-G", "Ninja"],
+            "units": {
+                "toolchain": {"arches": ["a"], "mode": "host-tools", "paths": ["t"]},
+                "sysroot": {"arches": ["a"], "mode": "buildtree", "cmake_unit": "core", "hard": ["toolchain"], "paths": ["c"]},
+                "mid": ci.expand_unit("mid", {"dir": "src/mid", "arches": ["a"]}),
+                "jsc": ci.expand_unit("jsc", {"leaf": True, "dir": "src/jsc", "group": "jsc", "arches": ["a"]}),
+                "ruby": ci.expand_unit("ruby", {"leaf": True, "dir": "src/ruby", "arches": ["a"]}),
+                "rest": {"arches": ["a"], "hard": ["sysroot", "toolchain", "mid"], "paths": ["r"], "rest": True,
+                         "imports_all": True, "ninja_all": True},
+            },
+        }
+        self.assertEqual(ci.layer_of(cfg, "jsc"), ci.MAX_LAYERS - 1)
+        self.assertEqual(ci.layer_of(cfg, "ruby"), ci.MAX_LAYERS - 1)
+        self.assertEqual(ci.layer_of(cfg, "rest"), ci.MAX_LAYERS - 1)
+        self.assertIn("mid", ci.imported_closure(cfg, ["jsc"], "a"))
+
+        def args_for(job_units):
+            out = io.StringIO()
+            with unittest.mock.patch.object(ci, "load_units", return_value=cfg), contextlib.redirect_stdout(out):
+                ci.cmd_configure_args(type("A", (), {"units": None, "job_units": json.dumps(job_units),
+                                                     "arch": "a", "tools_dir": "/t"}))
+            return out.getvalue().splitlines()
+
+        self.assertIn("-DDARLING_SKIP_UNITS=jsc;ruby", args_for(["rest"]))
+        self.assertIn("-DDARLING_SKIP_UNITS=ruby", args_for(["jsc"]))
+        self.assertNotIn("-DDARLING_SKIP_UNITS=jsc", args_for(["jsc"]))
+        self.assertFalse(any(x.startswith("-DDARLING_SKIP_UNITS=") for x in args_for(["mid"])))
+
+        # A Layer-5 leaf unit must not depend on another Layer-5 unit, even when the leaf is a store hit.
+        bad = dict(cfg, units=dict(cfg["units"], ruby=dict(cfg["units"]["ruby"], hard=["sysroot", "toolchain", "jsc"])))
+        for jsc_hit in (False, True):
+            entries = [
+                {"unit": "toolchain", "arch": "a", "layer": 0, "hit": True},
+                {"unit": "sysroot", "arch": "a", "layer": 1, "hit": True},
+                {"unit": "mid", "arch": "a", "layer": 2, "hit": True},
+                {"unit": "jsc", "arch": "a", "layer": ci.MAX_LAYERS - 1, "hit": jsc_hit},
+                {"unit": "ruby", "arch": "a", "layer": ci.MAX_LAYERS - 1, "hit": False},
+            ]
+            with self.assertRaises(SystemExit):
+                ci.check_plan(bad, entries, [])
 
 
 if __name__ == "__main__":
