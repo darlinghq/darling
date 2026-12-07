@@ -18,6 +18,10 @@ cov = importlib.util.module_from_spec(spec)
 sys.modules["coverage_under_test"] = cov
 spec.loader.exec_module(cov)
 
+# coverage.py finds cfm_adapters.inc beside the tree it is in; a mutant is a copy elsewhere, so the tests name it
+TREE_ADAPTERS = os.path.join(HERE, "..", "..", "..", "src", "frameworks", "Carbon", "LaunchCFMApp", "cfm_adapters.inc")
+
+
 def write_file(path, text):
     with open(path, "w") as fh:
         fh.write(text)
@@ -364,7 +368,7 @@ int AtsFn(int a); int OutsideFn(int a); int Twice(int a); int WeakGone(int a);
 """
 
 
-def make_cov():
+def make_cov(adapters=None):
     images = {
         "TB": image("TB", ["Foo", "OwnedByTb", "Twice", "qsort", "NewEventHandlerUPP"], deps=["DEP", "Gone"]),
         "DEP": image("DEP", ["DepFn", "Twice"], ppc=1),
@@ -372,7 +376,7 @@ def make_cov():
         "OTHER": image("OTHER", ["OutsideFn"], ppc=1),
     }
     groups = {"LibTB": ["TB"], "LibATS": ["ATS"]}
-    return cov.Coverage(images, index(UPP_HEADERS), groups)
+    return cov.Coverage(images, index(UPP_HEADERS), groups, adapters)
 
 
 def classify(c, lib, sym, **kw):
@@ -440,6 +444,34 @@ class Join(unittest.TestCase):
         c = make_cov()
         r = classify(c, "LibTB", "qsort")
         self.assertEqual((r.status, r.needs), ("PRESENT_PPC", {("bridge", "C4")}))
+
+    def test_an_adapted_parameter_counts_as_covered(self):
+        r = classify(make_cov({("LibTB", "qsort"): 3}), "LibTB", "qsort")
+        self.assertEqual((r.status, r.needs), ("PRESENT_PPC", set()))
+        imports = cov.read_imports(tsv(row("s.pef", "LibTB", "qsort")))
+        c = make_cov({("LibTB", "qsort"): 3})
+        self.assertEqual(cov.verdict(cov.analyse(c, imports)["s.pef"]), "IN")
+
+    def test_an_adapter_covers_its_own_library_and_parameter_only(self):
+        for adapters in ({("LibATS", "qsort"): 3}, {("LibTB", "qsort"): 2}, {("LibTB", "atexit"): 0}, {}):
+            r = classify(make_cov(adapters), "LibTB", "qsort")
+            self.assertEqual((r.status, r.needs), ("PRESENT_PPC", {("bridge", "C4")}), adapters)
+
+    def test_an_adapter_does_not_cover_the_other_callback_of_a_function(self):
+        c = make_cov({("LibTB", "TwoCallbacks"): 1})
+        c.index.add("TwoCallbacks", "func", "Test", [(1, "raw"), (3, "raw")])
+        c.images["TB"].exports["TwoCallbacks"] = "code"
+        r = classify(c, "LibTB", "TwoCallbacks")
+        self.assertEqual(r.needs, {("bridge", "C4")})
+        c.adapters[("LibTB", "TwoCallbacks")] = 3
+        self.assertEqual(classify(c, "LibTB", "TwoCallbacks").needs, {("bridge", "C4")})
+
+    def test_an_adapter_does_not_make_an_i386_only_image_ready(self):
+        for adapters, need in (({("LibATS", "qsort"): 3}, set()), ({}, {("bridge", "C4")})):
+            c = make_cov(adapters)
+            c.images["ATS"].exports["qsort"] = "code"
+            r = classify(c, "LibATS", "qsort")
+            self.assertEqual((r.status, r.needs), ("PRESENT_I386_ONLY(ATS)", {("F", "ATS")} | need), adapters)
 
     def test_weak_imports_are_tolerated_unless_they_are_present(self):
         c = make_cov()
@@ -518,12 +550,72 @@ class Join(unittest.TestCase):
             cov.emit_upp_names(index("int Plain(int a);\n"))
 
 
+class CallbackTable(unittest.TestCase):
+    def test_emit_callback_params(self):
+        text = cov.emit_callback_params(index())
+        rows = [l for l in text.splitlines() if l.startswith("{")]
+        self.assertEqual(rows, ['{ "InlineOne", 0x1u },', '{ "NamelessProto", 0x1u },', '{ "ObserverCreate", 0x2u },',
+                                '{ "atexit", 0x1u },', '{ "qsort", 0x8u },'])
+        self.assertTrue(text.startswith("/* SPDX-License-Identifier: GPL-3.0-only */"))
+
+    def test_the_rows_are_in_byte_order_for_the_search_in_c(self):
+        ix = index("void Zeta(void (*f)(void));\nvoid alpha(void (*f)(void));\nvoid Alpha(void (*f)(void));\n")
+        self.assertEqual(re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M), ["Alpha", "Zeta", "alpha"])
+
+    def test_every_callback_parameter_of_a_function_is_one_bit(self):
+        ix = index("void Two(void (*a)(void), int b, void (*c)(void));\nvoid High(int a0, int a1, int a2, int a3, int a4, int a5, "
+                   "int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17, "
+                   "int a18, int a19, int a20, int a21, int a22, int a23, int a24, int a25, int a26, int a27, int a28, int a29, "
+                   "int a30, void (*a31)(void));\n")
+        self.assertIn('{ "Two", 0x5u },', cov.emit_callback_params(ix))
+        self.assertIn('{ "High", 0x80000000u },', cov.emit_callback_params(ix))
+        with self.assertRaises(ValueError):
+            cov.emit_callback_params(index("void Far(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, "
+                "int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17, int a18, int a19, int a20, "
+                "int a21, int a22, int a23, int a24, int a25, int a26, int a27, int a28, int a29, int a30, int a31, "
+                "void (*a32)(void));\n"))
+
+    def test_the_new_upp_functions_are_left_to_their_bridge(self):
+        self.assertNotIn("NewEventHandlerUPP", cov.emit_callback_params(index()))
+
+    def test_the_launchers_own_headers_are_not_an_import_library(self):
+        ix = index("void Plain(void (*f)(void));\n", owner="LaunchCFMApp")
+        ix.scan("void Both(void (*f)(void));\n", "LaunchCFMApp")
+        ix.scan("void Both(void (*f)(void));\n", "Carbon")
+        rows = re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M)
+        self.assertEqual(rows, ["Both"])
+
+    def test_no_callback_at_all_is_an_error(self):
+        with self.assertRaises(ValueError):
+            cov.emit_callback_params(index("int Plain(int a);\n"))
+
+    def test_load_adapters(self):
+        text = "/* comment: CFM_ADAPT(Not, aRow, 1, X) */\nCFM_ADAPT(StdCLib, qsort, 3, CFM_ADAPT_PLAIN)\n" \
+               "CFM_ADAPT(ThreadsLib, NewThread, 1, CFM_ADAPT_PLAIN)\n"
+        self.assertEqual(cov.load_adapters(text), {("StdCLib", "qsort"): 3, ("ThreadsLib", "NewThread"): 1})
+        with self.assertRaises(ValueError):
+            cov.load_adapters("CFM_ADAPT(StdCLib, qsort, 3, A)\nCFM_ADAPT(StdCLib, qsort, 2, A)\n")
+        with self.assertRaises(ValueError):
+            cov.load_adapters("/* nothing */\n")
+
+    @unittest.skipIf("COVERAGE_PY" in os.environ, "a mutant is a copy, and finds nothing beside it")
+    def test_coverage_py_reads_the_adapters_of_its_tree_by_default(self):
+        self.assertEqual(os.path.realpath(cov.ADAPTERS_INC), os.path.realpath(TREE_ADAPTERS))
+
+    def test_the_adapters_of_the_tree_are_the_ones_check_adapt_expects(self):
+        with open(TREE_ADAPTERS) as fh:
+            self.assertEqual(cov.load_adapters(fh.read()), {
+                ("StdCLib", "qsort"): 3, ("StdCLib", "bsearch"): 4, ("StdCLib", "atexit"): 0, ("StdCLib", "signal"): 1,
+                ("CarbonLib", "MPCreateTask"): 0, ("ThreadsLib", "NewThread"): 1})
+
+
 class CommandLine(unittest.TestCase):
     def run_main(self, *args):
         out, err = io.StringIO(), io.StringIO()
+        args = list(args) if "--adapters" in args else list(args) + ["--adapters", TREE_ADAPTERS]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
-                rc = cov.main(list(args))
+                rc = cov.main(args)
             except SystemExit as e:
                 rc = e.code
         return rc, out.getvalue(), err.getvalue()
@@ -552,6 +644,46 @@ class CommandLine(unittest.TestCase):
                                      "--headers", self.path("hdr"))
         self.assertEqual((rc, err), (0, ""))
         self.assertIn("a.pef\t2\t2\t0\t1\t0\t0\t0\t1\t0\t0\t0\tIN-pending-gap(Foo)", out)
+
+    def test_the_report_counts_an_adapted_parameter_as_covered(self):
+        write_file(os.path.join(self.dir.name, "hdr", "Foo", "include", "Foo", "Foo.h"), "int Foo(int a);\n"
+                   "int Bar(int a, void (*cb)(void));\n")
+        write_file(self.path("a.inc"), "CFM_ADAPT(CarbonLib, Bar, 1, CFM_ADAPT_PLAIN)\n")
+        write_file(self.path("none.inc"), "CFM_ADAPT(CarbonLib, Baz, 1, CFM_ADAPT_PLAIN)\n")
+        write_file(self.path("imports.tsv"), tsv(row("a.pef", "CarbonLib", "Bar")))
+        write_file(self.path("HIToolbox.nm"), "T _Bar\n")
+        args = ["--manifest", self.path("m.tsv"), "--imports", self.path("imports.tsv"), "--headers", self.path("hdr")]
+        rc, out, err = self.run_main(*args, "--adapters", self.path("none.inc"))
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("IN-pending-bridge(C4)", out)
+        self.assertIn("a.pef: Bar", out)
+        rc, out, err = self.run_main(*args, "--adapters", self.path("a.inc"))
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("\tIN\n", out)
+        self.assertIn("a.pef: none", out)
+
+    def test_a_missing_or_empty_adapters_file_is_an_error(self):
+        args = ["--manifest", self.path("m.tsv"), "--imports", self.path("imports.tsv"), "--headers", self.path("hdr")]
+        rc, out, err = self.run_main(*args, "--adapters", self.path("absent.inc"))
+        self.assertEqual((rc, out), (2, ""))
+        write_file(self.path("empty.inc"), "")
+        rc, out, err = self.run_main(*args, "--adapters", self.path("empty.inc"))
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("no CFM_ADAPT rows", err)
+
+    def test_emit_callback_params(self):
+        write_file(os.path.join(self.dir.name, "hdr", "Foo", "include", "Foo", "Foo.h"), "int Bar(int a, void (*cb)(void));\n")
+        rc, out, err = self.run_main("--emit-callback-params", self.path("cb.inc"), "--headers", self.path("hdr"))
+        self.assertEqual((rc, out, err), (0, "", ""))
+        with open(self.path("cb.inc")) as fh:
+            self.assertIn('{ "Bar", 0x2u },\n', fh.read())
+
+    def test_a_header_file_is_a_root(self):
+        write_file(self.path("one.h"), "int Bar(int a, void (*cb)(void));\n")
+        rc, out, err = self.run_main("--emit-callback-params", self.path("cb.inc"), "--headers", self.path("one.h"))
+        self.assertEqual((rc, out, err), (0, "", ""))
+        rc, out, err = self.run_main("--emit-callback-params", self.path("cb.inc"), "--headers", self.path("one.c"))
+        self.assertEqual(rc, 2)
 
     def test_emit_upp_names(self):
         rc, out, err = self.run_main("--emit-upp-names", self.path("upp.inc"), "--headers", self.path("hdr"))
