@@ -861,9 +861,38 @@ static void test_title_dialog_control(void)
 		&& strstr(m, "SetControlData") != NULL);
 }
 
+static void test_desktop_manager(void)
+{
+	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown" };
+	enum { BLOCK = GUEST_BASE + 0x1300 };
+	struct rig g;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < 4; i++) {
+		rig_init(&g);
+		fill(&g, BLOCK, 0xEE, 40);
+		CHECK(names[i], call(&g, names[i], BLOCK, 0, 0, 0, &result) == NULL && result == 0xFFFFFFCDu && g.f.call_count == 0
+			&& g.f.mem[BLOCK - GUEST_BASE + 16] == 0xFF && g.f.mem[BLOCK - GUEST_BASE + 17] == 0xCD);
+		CHECK("answers rfNumErr in ioResult only, and the rest of the block is as it was", all_bytes(&g, BLOCK, 0xEE, 16)
+			&& all_bytes(&g, BLOCK + 18, 0xEE, 22));
+		rig_init(&g);
+		fill(&g, BLOCK, 0xEE, 40);
+		CHECK("a NIL block is paramErr and nothing is written", call(&g, names[i], 0, 0, 0, 0, &result) == NULL && result == 0xFFFFFFCEu
+			&& all_bytes(&g, BLOCK, 0xEE, 40));
+		rig_init(&g);
+		m = call(&g, names[i], GUEST_BASE + GUEST_SIZE - 17, 0, 0, 0, &result);
+		CHECK("a block that does not hold ioResult is refused by name", m != NULL && strstr(m, names[i]) != NULL);
+		rig_init(&g);
+		CHECK("one that ends right after ioResult is served", call(&g, names[i], GUEST_BASE + GUEST_SIZE - 18, 0, 0, 0, &result) == NULL
+			&& result == 0xFFFFFFCDu);
+	}
+}
+
 static void test_table(void)
 {
-	static const char *const names[] = { "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
+	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText" };
 	unsigned i;
@@ -886,6 +915,7 @@ int main(void)
 	test_scrap();
 	test_desk_and_delay();
 	test_title_dialog_control();
+	test_desktop_manager();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

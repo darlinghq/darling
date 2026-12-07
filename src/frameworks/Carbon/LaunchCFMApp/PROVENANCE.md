@@ -78,3 +78,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   Manager's GetWTitle, the Dialog Manager's UpdateDialog and DrawDialog) and More Macintosh Toolbox (the Appearance Manager's
   SetControlFontStyle and the ControlFontStyleRec), with the Carbon references for CopyWindowTitleAsCFString and SetControlData.
   Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Desktop Manager calls (PBDTAddAPPLSync, PBDTAddIconSync, PBDTFlushSync, PBDTCloseDown): Inside Macintosh: Files,
+  Desktop Manager (the four calls on a desktop database that PBDTGetPath opens), with the answers of Darling's own CarbonCore for a
+  database that is not open (FileManagerHFS.cpp) and the 24-byte parameter block header of its Files.h. Apple's public archive; no
+  binary was read.

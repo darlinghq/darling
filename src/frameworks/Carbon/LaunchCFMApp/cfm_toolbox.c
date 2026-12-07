@@ -284,6 +284,50 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum)
 	return NULL;
 }
 
+/* PBDTAddAPPLSync, PBDTAddIconSync, PBDTFlushSync and PBDTCloseDown(paramBlock): the Desktop Manager's calls that change
+   a desktop database. Darling's volumes have none: its PBDTGetPath and PBDTOpenInform answer extFSErr, so no database is
+   ever open, and its Get and Set calls on a database that is not open answer rfNumErr (CarbonCore's FileManagerHFS.cpp). These
+   answer the same, in ioResult (offset 16 of the parameter block header) and as the result, so an application that did not
+   check PBDTGetPath is told that the database it names is not open; a NIL block is paramErr and nothing is written
+   (GUESS T21). */
+enum { IORESULT_AT = 16, IORESULT_END = 18, RF_NUM_ERR = -51 };
+
+static const char *no_desktop_database(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine,
+	uint32_t *result)
+{
+	int16_t err = RF_NUM_ERR;
+	uint8_t *block;
+
+	if (args[0] == 0)
+		err = PARAM_ERR;
+	else if ((block = env->guest(env->ctx, args[0], IORESULT_END)) == NULL)
+		return refusal(routine, "the parameter block is not in guest memory", "");
+	else
+		put16(block + IORESULT_AT, (uint16_t)err);
+	*result = (uint32_t)(int32_t)err;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_appl)
+{
+	return no_desktop_database(env, args, "PBDTAddAPPLSync", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon)
+{
+	return no_desktop_database(env, args, "PBDTAddIconSync", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush)
+{
+	return no_desktop_database(env, args, "PBDTFlushSync", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down)
+{
+	return no_desktop_database(env, args, "PBDTCloseDown", result);
+}
+
 /* OpenDeskAcc(deskAccName): opens nothing, because Darling has no desk accessories and no Apple menu items that are
    desk accessories. Inside Macintosh: Devices says the result is a driver reference number only if the item opens
    as a desk accessory and is undefined in every other case, so it is 0, which no driver has (GUESS T5). */

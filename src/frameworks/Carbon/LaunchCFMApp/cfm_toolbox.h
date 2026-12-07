@@ -52,8 +52,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog);
 /* Control Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style);
 
-/* File Manager, Standard File Package, Desk Manager */
+/* File Manager (the Desktop Manager too), Standard File Package, Desk Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_appl);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
