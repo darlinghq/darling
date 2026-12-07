@@ -1,5 +1,7 @@
 project(darling-src)
 
+# Kept for the targets that build against the host's C++ library (see src/startup/mldr/emu/ppc/backend/CMakeLists.txt).
+set(DARLING_CXX_IMPLICIT_INCLUDE_DIRECTORIES ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
 unset(CMAKE_C_IMPLICIT_INCLUDE_DIRECTORIES)
 unset(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
 
