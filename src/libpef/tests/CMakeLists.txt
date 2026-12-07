@@ -226,6 +226,27 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the procedure information does not describe a stack-based routine")
 	set_tests_properties(pef_mixedmode PROPERTIES TIMEOUT 60)
 
+	# A classic application's Menu, Window, File, Desk and Standard File manager calls, resolved to the bridge routines of
+	# cfm_toolbox.c and run against a fake of Darling's Carbon. Each mutant breaks one thing, and its entry passes only if
+	# the named check then fails.
+	add_executable(test_pef_toolbox ${CFM_DIR}/run_toolbox.c)
+	target_compile_options(test_pef_toolbox PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_toolbox PRIVATE pefrun)
+	add_test(NAME pef_toolbox COMMAND test_pef_toolbox)
+	set_tests_properties(pef_toolbox PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_toolbox_mutant_skip_inval COMMAND test_pef_toolbox --mutate=skip-inval)
+	set_tests_properties(pef_toolbox_mutant_skip_inval PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: ten bridge routines were called")
+	add_test(NAME pef_toolbox_mutant_shift_rect COMMAND test_pef_toolbox --mutate=shift-rect)
+	set_tests_properties(pef_toolbox_mutant_shift_rect PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: InvalWindowRect got the window of the current port")
+	add_test(NAME pef_toolbox_mutant_skip_get_file COMMAND test_pef_toolbox --mutate=skip-get-file)
+	set_tests_properties(pef_toolbox_mutant_skip_get_file PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
+	add_test(NAME pef_toolbox_mutant_vref_out COMMAND test_pef_toolbox --mutate=vref-out)
+	set_tests_properties(pef_toolbox_mutant_vref_out PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
+
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
 	# message relocation at the code section.
