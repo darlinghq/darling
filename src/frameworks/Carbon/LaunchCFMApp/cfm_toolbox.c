@@ -30,6 +30,9 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 	return NULL;
 }
 
+/* The Toolbox's paramErr, for a call that is given nothing to work with */
+enum { PARAM_ERR = -50 };
+
 /* A short is a whole word in a register (GUESS M2, M3, T1): only the low 16 bits are the value */
 static uint32_t low16(uint32_t word)
 {
@@ -45,6 +48,30 @@ static void put16(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 8);
 	p[1] = (uint8_t)v;
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	put16(p, v >> 16);
+	put16(p + 2, v & 0xFFFFu);
+}
+
+/* length bytes of guest scratch memory for the parameters of Carbon calls (struct cfm_toolbox_source, scratch): its guest
+   address and its host address, or the reason there is none. Its contents are the Carbon routine's to write before they are read. */
+static const char *scratch_block(const struct cfm_bridge_env *env, const char *routine, uint32_t length,
+	uint32_t *address, uint8_t **block)
+{
+	if (env->tb == NULL || env->tb->scratch == NULL)
+		return refusal(routine, "this environment has no guest memory for ", "the parameters of Darling's Carbon");
+	*address = env->tb->scratch(env->tb->ctx, length);
+	if (*address == 0 || (*block = env->guest(env->ctx, *address, length)) == NULL)
+		return refusal(routine, "there is no guest memory for ", "the parameters of Darling's Carbon");
+	return NULL;
 }
 
 /* ---- Menu Manager ---- */
@@ -317,4 +344,114 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 		put16(locs + 2 * i, low16(width));
 	}
 	return NULL;
+}
+
+/* ---- Scrap Manager ---- */
+
+/* The scratch block of the scrap routines: the ScrapRef of the current scrap at 0 and a Size at 4 */
+enum { SCRAP_AT_REF = 0, SCRAP_AT_SIZE = 4, SCRAP_BLOCK = 8 };
+
+/* GetCurrentScrap into the block. NULL with *status the OSStatus that Carbon answered, and the ScrapRef in the block
+   if that is 0. */
+static const char *current_scrap(const struct cfm_bridge_env *env, const char *routine, uint32_t block_at,
+	uint32_t *status)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { block_at + SCRAP_AT_REF };
+
+	return carbon(env, routine, "GetCurrentScrap", a, status);
+}
+
+/* GetScrap(hDest, theType, *offset): the data of flavor theType of the scrap, and its length or a negative error
+   (Inside Macintosh: More Macintosh Toolbox, Scrap Manager). hDest is resized to the length and filled, or, if it is NIL,
+   only the length is answered. noTypeErr and the other Scrap Manager errors, and the Memory Manager's error for the handle,
+   are the result as Carbon gives them. The scrap has no layout of a scrap file, so *offset is 0 on success, and a NIL
+   offset is not written (GUESS T13). The handle is resized to exactly the length (GUESS T14). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, block_at, status, ref, size, master, err;
+	uint8_t *block, *offset = NULL, *handle = NULL;
+	const char *m;
+
+	if (args[2] != 0 && (offset = env->guest(env->ctx, args[2], 4)) == NULL)
+		return refusal("GetScrap", "offset does not point into guest memory", "");
+	if (args[0] != 0 && (handle = env->guest(env->ctx, args[0], 4)) == NULL)
+		return refusal("GetScrap", "hDest is not a handle in guest memory", "");
+	if ((m = scratch_block(env, "GetScrap", SCRAP_BLOCK, &block_at, &block)) != NULL)
+		return m;
+	if ((m = current_scrap(env, "GetScrap", block_at, &status)) != NULL)
+		return m;
+	if (status != 0) {
+		*result = status;
+		return NULL;
+	}
+	ref = get32(block + SCRAP_AT_REF);
+	a[0] = ref; a[1] = args[1]; a[2] = block_at + SCRAP_AT_SIZE;
+	if ((m = carbon(env, "GetScrap", "GetScrapFlavorSize", a, &status)) != NULL)
+		return m;
+	if (status != 0) {
+		*result = status;
+		return NULL;
+	}
+	size = get32(block + SCRAP_AT_SIZE);
+	if (args[0] != 0) {
+		a[0] = args[0]; a[1] = size; a[2] = 0;
+		if ((m = carbon(env, "GetScrap", "SetHandleSize", a, &status)) != NULL)
+			return m;
+		a[0] = 0; a[1] = 0;
+		if ((m = carbon(env, "GetScrap", "MemError", a, &err)) != NULL)
+			return m;
+		if (low16(err) != 0) {
+			*result = (uint32_t)(int32_t)(int16_t)low16(err);
+			return NULL;
+		}
+		if (size != 0) {
+			master = get32(handle);
+			a[0] = ref; a[1] = args[1]; a[2] = block_at + SCRAP_AT_SIZE; a[3] = master;
+			if ((m = carbon(env, "GetScrap", "GetScrapFlavorData", a, &status)) != NULL)
+				return m;
+			if (status != 0) {
+				*result = status;
+				return NULL;
+			}
+		}
+	}
+	if (offset != NULL)
+		put32(offset, 0);
+	*result = size;
+	return NULL;
+}
+
+/* PutScrap(length, theType, *source): adds the data to the scrap as flavor theType, PutScrapFlavor of the current scrap,
+   and answers its status. The scrap has to have been cleared first, as for the classic call (ZeroScrap), and Carbon
+   answers needClearScrapErr if it was not. A negative length is paramErr, with no Carbon call: -1 would be Carbon's
+   kScrapFlavorSizeUnknown, a promise that Darling cannot keep (GUESS T15). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, block_at, status;
+	uint8_t *block;
+	const char *m;
+
+	if ((int32_t)args[0] < 0) {
+		*result = (uint32_t)(int32_t)PARAM_ERR;
+		return NULL;
+	}
+	if ((m = scratch_block(env, "PutScrap", SCRAP_BLOCK, &block_at, &block)) != NULL)
+		return m;
+	if ((m = current_scrap(env, "PutScrap", block_at, &status)) != NULL)
+		return m;
+	if (status != 0) {
+		*result = status;
+		return NULL;
+	}
+	a[0] = get32(block + SCRAP_AT_REF); a[1] = args[1]; a[2] = 0; a[3] = args[0]; a[4] = args[2];
+	return carbon(env, "PutScrap", "PutScrapFlavor", a, result);
+}
+
+/* ZeroScrap(): ClearCurrentScrap, which empties the scrap and makes the program its owner */
+CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 };
+
+	(void)args;
+	return carbon(env, "ZeroScrap", "ClearCurrentScrap", a, result);
 }

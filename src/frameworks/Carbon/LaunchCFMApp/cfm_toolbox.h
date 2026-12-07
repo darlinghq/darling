@@ -60,4 +60,9 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size);
 CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
 
+/* Scrap Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
+
 #endif

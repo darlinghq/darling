@@ -8,8 +8,13 @@ enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 0x20000, MAX_CALLS = 32, SCRATCH_AT =
 
 /* The Carbon routines the fake knows; a name not in the list does not exist. The code address is CODE_BASE + 16 * index. */
 static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
-	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth" };
-enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH };
+	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
+	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
+	"MemError" };
+enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR };
+enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
+#define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
 
 struct fake {
@@ -27,7 +32,16 @@ struct fake {
 	int16_t pb_vref;
 	uint8_t pb_seen[FCB_SIZE];
 	uint32_t zone, app_name;
+	uint32_t cur_scrap_err, flavor_err;  /* what GetCurrentScrap and GetScrapFlavorData answer (OSStatus, all 32 bits) */
+	int16_t mem_err;                     /* what MemError answers */
+	uint32_t scrap_length;               /* the flavor 'TEXT' of the scrap: this many bytes of scrap_data */
+	uint8_t scrap_data[16];
 };
+
+static uint32_t get32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
 
 static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
 {
@@ -89,6 +103,28 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_R
 			sum += text[i];
 		return 0x12340000u | sum;
 	}
+	if (code == CODE_BASE + 16 * I_CUR_SCRAP) {
+		if (f->cur_scrap_err == 0)
+			put32(fake_guest(ctx, args[0], 4), SCRAP_REF);
+		return f->cur_scrap_err;
+	}
+	if (code == CODE_BASE + 16 * I_SCRAP_SIZE) {
+		if (args[0] != SCRAP_REF || args[1] != SCRAP_TYPE)
+			return NO_TYPE_ERR;
+		put32(fake_guest(ctx, args[2], 4), f->scrap_length);
+		return 0;
+	}
+	if (code == CODE_BASE + 16 * I_SCRAP_DATA) {
+		uint32_t room = get32(fake_guest(ctx, args[2], 4));
+
+		if (f->flavor_err == 0 && args[3] != 0 && room >= f->scrap_length)  /* *byteCount is the room, as for Carbon */
+			memcpy(fake_guest(ctx, args[3], f->scrap_length), f->scrap_data, f->scrap_length);
+		else if (f->flavor_err == 0)
+			return 0xFFFFF01Du;
+		return f->flavor_err;
+	}
+	if (code == CODE_BASE + 16 * I_MEM_ERROR)
+		return 0xABCD0000u | (uint16_t)f->mem_err;
 	return f->returns;
 }
 
@@ -511,9 +547,159 @@ static void test_measure_text_largest(void)
 	CHECK("with charLocs[i] = i and nothing past the 32768th integer", right && locs[2 * (COUNT + 1)] == 0xEE);
 }
 
+static uint32_t be32(const struct rig *g, uint32_t at)
+{
+	return get32(g->f.mem + (at - GUEST_BASE));
+}
+
+/* The Scrap Manager: a handle at HANDLE whose master pointer is DATA; OFFSET is the guest's offset variable. The
+   scratch block (SCRATCH_AT) holds the ScrapRef at 0 and the Size at 4. */
+static void test_scrap(void)
+{
+	enum { HANDLE = GUEST_BASE + 0x1000, DATA = GUEST_BASE + 0x1400, OFFSET = GUEST_BASE + 0x1100 };
+	struct rig g;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	rig_init(&g);
+	memcpy(g.f.scrap_data, "hello world", 11);
+	g.f.scrap_length = 11;
+	put32(g.f.mem + (HANDLE - GUEST_BASE), DATA);
+	fill(&g, DATA, 0xEE, 16);
+	fill(&g, OFFSET, 0xEE, 4);
+	CHECK("GetScrap fills the handle and answers the length", call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0, &result) == NULL
+		&& result == 11 && memcmp(g.f.mem + (DATA - GUEST_BASE), "hello world", 11) == 0 && g.f.mem[DATA - GUEST_BASE + 11] == 0xEE);
+	CHECK("by the current scrap's flavor, in this order", g.f.call_count == 5 && g.f.calls[0].code == CODE_BASE + 16 * I_CUR_SCRAP
+		&& g.f.calls[0].args[0] == SCRATCH_AT && call_n(&g, 1, I_SCRAP_SIZE, SCRAP_REF, SCRAP_TYPE, SCRATCH_AT + 4)
+		&& call_n(&g, 2, I_SET_HSIZE, HANDLE, 11, 0) && g.f.calls[3].code == CODE_BASE + 16 * I_MEM_ERROR
+		&& g.f.calls[4].code == CODE_BASE + 16 * I_SCRAP_DATA && g.f.calls[4].args[0] == SCRAP_REF
+		&& g.f.calls[4].args[1] == SCRAP_TYPE && g.f.calls[4].args[2] == SCRATCH_AT + 4 && g.f.calls[4].args[3] == DATA);
+	CHECK("*offset is 0 (GUESS T13)", be32(&g, OFFSET) == 0);
+	CHECK("one scratch block of 8 bytes", g.f.scratch_asked == 1 && g.f.scratch_length == 8);
+
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	fill(&g, OFFSET, 0xEE, 4);
+	CHECK("a NIL handle asks only for the length", call(&g, "GetScrap", 0, SCRAP_TYPE, OFFSET, 0, &result) == NULL
+		&& result == 11 && g.f.call_count == 2 && be32(&g, OFFSET) == 0);
+	rig_init(&g);
+	g.f.scrap_length = 0x10005;
+	CHECK("a NIL handle answers a length of more than 16 bits whole", call(&g, "GetScrap", 0, SCRAP_TYPE, OFFSET, 0, &result) == NULL
+		&& result == 0x10005);
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	fill(&g, GUEST_BASE + GUEST_SIZE - 4, 0xEE, 4);
+	CHECK("an offset in the last 4 bytes of guest memory is served", call(&g, "GetScrap", 0, SCRAP_TYPE, GUEST_BASE + GUEST_SIZE - 4, 0, &result)
+		== NULL && result == 11 && be32(&g, GUEST_BASE + GUEST_SIZE - 4) == 0);
+	m = call(&g, "GetScrap", 0, SCRAP_TYPE, GUEST_BASE + GUEST_SIZE - 3, 0, &result);
+	CHECK("and one that ends past it is refused by name", m != NULL && strstr(m, "GetScrap") != NULL);
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	memcpy(g.f.scrap_data, "hello world", 11);
+	put32(g.f.mem + (HANDLE - GUEST_BASE), DATA);
+	CHECK("a NIL offset is not written", call(&g, "GetScrap", HANDLE, SCRAP_TYPE, 0, 0, &result) == NULL && result == 11
+		&& memcmp(g.f.mem + (DATA - GUEST_BASE), "hello world", 11) == 0);
+
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	put32(g.f.mem + (HANDLE - GUEST_BASE), DATA);
+	fill(&g, DATA, 0xEE, 16);
+	fill(&g, OFFSET, 0xEE, 4);
+	CHECK("a type the scrap does not have is noTypeErr, and nothing is touched", call(&g, "GetScrap", HANDLE, 0x50494354u, OFFSET, 0,
+		&result) == NULL && result == NO_TYPE_ERR && g.f.call_count == 2 && all_bytes(&g, DATA, 0xEE, 16) && all_bytes(&g, OFFSET, 0xEE, 4));
+	rig_init(&g);
+	g.f.cur_scrap_err = 0xFFFFF01Cu;  /* -4068: an error that does not fit a short */
+	CHECK("an error of GetCurrentScrap is the result, as 32 bits", call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0, &result) == NULL
+		&& result == 0xFFFFF01Cu && g.f.call_count == 1);
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	g.f.mem_err = -108;
+	put32(g.f.mem + (HANDLE - GUEST_BASE), DATA);
+	fill(&g, OFFSET, 0xEE, 4);
+	CHECK("a handle that cannot grow is memFullErr, sign extended, and no data is copied", call(&g, "GetScrap", HANDLE, SCRAP_TYPE,
+		OFFSET, 0, &result) == NULL && result == 0xFFFFFF94u && g.f.call_count == 4 && all_bytes(&g, OFFSET, 0xEE, 4));
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	g.f.flavor_err = 0xFFFFF01Cu;
+	put32(g.f.mem + (HANDLE - GUEST_BASE), DATA);
+	fill(&g, OFFSET, 0xEE, 4);
+	CHECK("an error of GetScrapFlavorData is the result and *offset stays", call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0, &result)
+		== NULL && result == 0xFFFFF01Cu && all_bytes(&g, OFFSET, 0xEE, 4));
+	rig_init(&g);
+	CHECK("a scrap flavor of no bytes resizes the handle to 0 and copies nothing", call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0,
+		&result) == NULL && result == 0 && g.f.call_count == 4 && call_n(&g, 2, I_SET_HSIZE, HANDLE, 0, 0));
+
+	rig_init(&g);
+	g.f.scrap_length = 11;
+	m = call(&g, "GetScrap", 0x10, SCRAP_TYPE, OFFSET, 0, &result);
+	CHECK("a handle that is not guest memory is refused by name before any Carbon call", m != NULL && strstr(m, "GetScrap") != NULL
+		&& g.f.call_count == 0);
+	rig_init(&g);
+	m = call(&g, "GetScrap", HANDLE, SCRAP_TYPE, 0x10, 0, &result);
+	CHECK("an offset that is not guest memory is refused before any Carbon call", m != NULL && strstr(m, "GetScrap") != NULL
+		&& g.f.call_count == 0);
+	for (i = I_CUR_SCRAP; i <= I_MEM_ERROR; i++) {
+		if (i == I_PUT_FLAVOR || i == I_CLEAR_SCRAP)
+			continue;
+		rig_init(&g);
+		g.f.scrap_length = 11;
+		put32(g.f.mem + (HANDLE - GUEST_BASE), DATA);
+		g.f.hidden = i;
+		m = call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0, &result);
+		CHECK("GetScrap without one of its Carbon routines is refused by name", m != NULL && strstr(m, "GetScrap") != NULL
+			&& strstr(m, known[i]) != NULL);
+	}
+	rig_init(&g);
+	g.f.scratch_fails = 1;
+	m = call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0, &result);
+	CHECK("no scratch memory is refused by name", m != NULL && strstr(m, "GetScrap") != NULL && g.f.call_count == 0);
+	rig_init(&g);
+	g.env.tb = NULL;
+	m = call(&g, "GetScrap", HANDLE, SCRAP_TYPE, OFFSET, 0, &result);
+	CHECK("an environment without Carbon is refused by name", m != NULL && strstr(m, "GetScrap") != NULL);
+
+	rig_init(&g);
+	g.f.returns = 0xFFFFF01Du;  /* PutScrapFlavor's status, all 32 bits */
+	CHECK("PutScrap is PutScrapFlavor of the current scrap, no flags, with the length and the data", call(&g, "PutScrap", 5,
+		SCRAP_TYPE, DATA, 0, &result) == NULL && g.f.call_count == 2 && g.f.calls[0].code == CODE_BASE + 16 * I_CUR_SCRAP
+		&& g.f.calls[1].code == CODE_BASE + 16 * I_PUT_FLAVOR && g.f.calls[1].args[0] == SCRAP_REF
+		&& g.f.calls[1].args[1] == SCRAP_TYPE && g.f.calls[1].args[2] == 0 && g.f.calls[1].args[3] == 5
+		&& g.f.calls[1].args[4] == DATA && g.f.calls[1].args[5] == 0 && result == 0xFFFFF01Du);
+	rig_init(&g);
+	CHECK("a negative length is paramErr and nothing reaches Carbon", call(&g, "PutScrap", 0xFFFFFFFFu, SCRAP_TYPE, DATA, 0, &result) == NULL
+		&& result == 0xFFFFFFCEu && g.f.call_count == 0 && g.f.scratch_asked == 0);
+	rig_init(&g);
+	CHECK("a length of 0 goes through", call(&g, "PutScrap", 0, SCRAP_TYPE, DATA, 0, &result) == NULL && g.f.call_count == 2);
+	rig_init(&g);
+	g.f.cur_scrap_err = 0xFFFFF01Cu;
+	CHECK("PutScrap stops at an error of GetCurrentScrap", call(&g, "PutScrap", 5, SCRAP_TYPE, DATA, 0, &result) == NULL
+		&& g.f.call_count == 1 && result == 0xFFFFF01Cu);
+	for (i = 0; i < 2; i++) {
+		rig_init(&g);
+		g.f.hidden = i ? I_PUT_FLAVOR : I_CUR_SCRAP;
+		m = call(&g, "PutScrap", 5, SCRAP_TYPE, DATA, 0, &result);
+		CHECK("PutScrap without one of its Carbon routines is refused by name", m != NULL && strstr(m, "PutScrap") != NULL
+			&& strstr(m, known[g.f.hidden]) != NULL);
+	}
+	rig_init(&g);
+	g.f.scratch_fails = 1;
+	CHECK("PutScrap without scratch memory is refused", call(&g, "PutScrap", 5, SCRAP_TYPE, DATA, 0, &result) != NULL);
+
+	rig_init(&g);
+	g.f.returns = 0xFFFFF01Cu;
+	CHECK("ZeroScrap is ClearCurrentScrap, with its status as 32 bits", call(&g, "ZeroScrap", 0, 0, 0, 0, &result) == NULL
+		&& one_call(&g, I_CLEAR_SCRAP, 0, 0, 0) && result == 0xFFFFF01Cu);
+	rig_init(&g);
+	g.f.hidden = I_CLEAR_SCRAP;
+	m = call(&g, "ZeroScrap", 0, 0, 0, 0, &result);
+	CHECK("ZeroScrap without ClearCurrentScrap is refused by name", m != NULL && strstr(m, "ClearCurrentScrap") != NULL
+		&& strstr(m, "ZeroScrap") != NULL);
+}
+
 static void test_table(void)
 {
-	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
+	static const char *const names[] = { "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText" };
 	unsigned i;
@@ -533,6 +719,7 @@ int main(void)
 	test_memory_and_text();
 	test_measure_text_largest();
 	test_menus();
+	test_scrap();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
