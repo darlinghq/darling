@@ -20,6 +20,11 @@ target_compile_options(test_pef_container PRIVATE -std=c99 -Wall -Wextra -Wpedan
 target_link_libraries(test_pef_container PRIVATE pef_host)
 add_test(NAME pef_container COMMAND test_pef_container)
 
+add_executable(test_pef_macbinary ${CMAKE_CURRENT_SOURCE_DIR}/macbinary.c)
+target_compile_options(test_pef_macbinary PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_link_libraries(test_pef_macbinary PRIVATE pef_host)
+add_test(NAME pef_macbinary COMMAND test_pef_macbinary)
+
 add_executable(test_pef_pidata ${CMAKE_CURRENT_SOURCE_DIR}/pef_pidata.c)
 target_compile_options(test_pef_pidata PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
 target_link_libraries(test_pef_pidata PRIVATE pef_host)
