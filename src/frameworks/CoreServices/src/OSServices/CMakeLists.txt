@@ -24,3 +24,7 @@ add_framework(OSServices
 		CoreFoundation
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(OSServices PARENT CoreServices SOURCES Power.c OTUtils.c OTEngine.c OTEndpoint.c OTInet.c OTOptions.c LIBRARIES CoreFoundation)
+endif ()
