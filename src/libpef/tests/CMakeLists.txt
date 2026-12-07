@@ -369,6 +369,17 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_toolbox_mutant_vref_out COMMAND test_pef_toolbox --mutate=vref-out)
 	set_tests_properties(pef_toolbox_mutant_vref_out PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
+	# The same run through the real call thunk and the gate (SKIP without the ppc toolchain's assembler): PowerPC code reaches the
+	# bridge routines of cfm_toolbox.c through a thunk of the gate, against a fake of Carbon (the native environment itself is
+	# check_native.c's).
+	add_test(NAME pef_toolbox_gate COMMAND test_pef_toolbox --gate ${CFM_LAUNCHER_DIR}/cfm_call.s)
+	set_tests_properties(pef_toolbox_gate PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+	add_test(NAME pef_toolbox_gate_mutant_skip_inval COMMAND test_pef_toolbox --gate ${CFM_LAUNCHER_DIR}/cfm_call.s --mutate=skip-inval)
+	set_tests_properties(pef_toolbox_gate_mutant_skip_inval PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: ten bridge routines were called")
+	add_test(NAME pef_toolbox_gate_mutant_vref_out COMMAND test_pef_toolbox --gate ${CFM_LAUNCHER_DIR}/cfm_call.s --mutate=vref-out)
+	set_tests_properties(pef_toolbox_gate_mutant_vref_out PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
 	# The Scrap Manager, Desk Manager and Delay names of the same kind (run_scrap.c): the data goes through a handle in the
 	# application's own memory.
 	add_executable(test_pef_scrap ${CFM_DIR}/run_scrap.c)

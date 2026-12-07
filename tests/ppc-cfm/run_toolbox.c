@@ -4,7 +4,9 @@
    resolve to the bridge routines of cfm_bridge.c and cfm_toolbox.c. A fake of Darling's Carbon records every call a
    routine makes to it, from guest memory as the guest left it, and answers with values of its own, so that the results the
    application reads back are the ones the Inside Macintosh contracts give. Usage:
-   test_pef_toolbox [--mutate=skip-inval|shift-rect|skip-get-file|vref-out]
+   test_pef_toolbox [--gate <cfm_call.s>] [--mutate=skip-inval|shift-rect|skip-get-file|vref-out]
+   With --gate the same run goes through the launcher's real call thunk (cfm_call.s) and the gate of cfm_gate.c, whose entry and
+   thunks are PowerPC code in guest memory, as the bridge routines of the real process are reached (SKIP without the ppc toolchain's as).
    A mutant breaks one thing a run must notice; its ctest entry passes only if the named check then fails. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,7 @@
 #pragma GCC diagnostic ignored "-Wunused-function"  /* fixture.h's fixture_build, which this driver does not use */
 #include "fixture_toolbox.h"
 #include "pefrun.h"
+#include "pefthunk.h"
 
 enum {
 	INSN_NOP = 0x60000000,
@@ -112,13 +115,18 @@ static void expected_results(uint8_t out[FXT_OUT_LEN])
 	memset(out + FXT_AT_REPLY2 + FXT_REPLY_LEN, 0xEE, FXT_OUT_LEN - FXT_AT_REPLY2 - FXT_REPLY_LEN);
 }
 
-static void run(void)
+static void run(const char *call_s)
 {
 	static const char *const order[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetVRefNum" };
 	static const struct cfm_qd_source qd = { NULL, fake_port, NULL, NULL, NULL };
 	static const struct cfm_toolbox_source tb = { NULL, fake_carbon, fake_scratch, NULL, NULL };
 	struct cfm_bridge_env env;
+	struct cfm_host th;
+	struct cfm_gate gate;
+	const struct cfm_host *host = pefrun_cfm_host();
+	uint32_t dispatch;
+	int rc;
 	uint8_t b[FXT_MAX], want[FXT_OUT_LEN];
 	struct cfm_fragment f;
 	struct cfm_error err;
@@ -137,10 +145,25 @@ static void run(void)
 	env.qd = &qd;
 	env.tb = &tb;
 	env.call = fake_call;
+	if (call_s != NULL && (rc = pefthunk_assemble(call_s, -1)) != 1) {
+		if (rc == 0) {
+			printf("SKIP: no powerpc-apple-darwin8-as (set DARLING_PPC_TOOLCHAIN to the toolchain directory)\n");
+			exit(77);
+		}
+		printf("the assembler failed on %s or its text is not %d words\n", call_s, PEFTHUNK_WORDS);
+		exit(2);
+	}
 	pefrun_reset();
-	pefrun_set_bridge_env(&env);
+	if (call_s != NULL) {
+		if (!pefthunk_host(&th) || !pefrun_use_gate(&th, &gate, &env, &dispatch)) {
+			printf("cannot set up the guest\n");
+			exit(2);
+		}
+		host = &th;
+	} else
+		pefrun_set_bridge_env(&env);
 	calls_logged = 0;
-	st = cfm_prepare(b, len, pefrun_cfm_host(), &f, &err);
+	st = cfm_prepare(b, len, host, &f, &err);
 	if (st != CFM_OK) {
 		cfm_error_message(&err, msg, sizeof msg);
 		printf("  cfm_prepare: %s\n", msg);
@@ -158,11 +181,14 @@ static void run(void)
 		pefrun_patch(code + 4 * fxt_bctrl[7], INSN_NOP);
 	if (mutate_vref_out)  /* GetVRefNum is given the two bytes after the short */
 		pefrun_patch(code + 4 * fxt_arg_vref_out, INSN_ADDI_R4_R2_VREF_PAD);
-	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	CHECK("cfm_run succeeds", cfm_run(&f, host, 0, &result, &err) == CFM_OK);
 	CHECK("main returned 0: write returned 208 and r2 came back", result == 0);
 	CHECK("one guest call, which ran and came back", pefrun.call_count == 1 && pefrun.calls[0].returned);
 	CHECK("r2 and r1 as they were", pefrun.calls[0].r2 == pefrun.calls[0].r2_in && pefrun.calls[0].r1 == pefrun.calls[0].r1_in);
 
+	if (call_s != NULL)
+		CHECK("the gate's entry was written first, so the routines were reached through its thunks", gate.entry != 0
+			&& pefrun.flush_count > 0 && gate.entry == pefrun.flushes[0].address);
 	CHECK("ten bridge routines were called", pefrun.bridge_call_count == 10);
 	for (i = 0; i < pefrun.bridge_call_count && i < 10; i++)
 		in_order = in_order && strcmp(pefrun.bridge_calls[i]->name, order[i]) == 0;
@@ -192,10 +218,13 @@ static void run(void)
 int main(int argc, char **argv)
 {
 	int i;
+	const char *call_s = NULL;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (i = 1; i < argc; i++) {
-		if (strcmp(argv[i], "--mutate=skip-inval") == 0)
+		if (strcmp(argv[i], "--gate") == 0 && i + 1 < argc)
+			call_s = argv[++i];
+		else if (strcmp(argv[i], "--mutate=skip-inval") == 0)
 			mutate_skip_inval = 1;
 		else if (strcmp(argv[i], "--mutate=shift-rect") == 0)
 			mutate_shift_rect = 1;
@@ -204,7 +233,7 @@ int main(int argc, char **argv)
 		else if (strcmp(argv[i], "--mutate=vref-out") == 0)
 			mutate_vref_out = 1;
 		else {
-			fprintf(stderr, "usage: test_pef_toolbox [--mutate=skip-inval|shift-rect|skip-get-file|vref-out]\n");
+			fprintf(stderr, "usage: test_pef_toolbox [--gate <cfm_call.s>] [--mutate=skip-inval|shift-rect|skip-get-file|vref-out]\n");
 			return 2;
 		}
 	}
@@ -213,7 +242,7 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	alarm(20);
-	run();
+	run(call_s);
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
