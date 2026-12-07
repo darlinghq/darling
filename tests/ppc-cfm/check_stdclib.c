@@ -16,6 +16,7 @@ struct fake {
 	int fail_map_at, fail_protect;  /* the number of the map call (1-based) that fails, 0 for none */
 	unsigned maps, protects, flushes, lookups;
 	uint32_t flushed_at, flushed_length;
+	int flushed_after_stores;  /* the words in the flushed range were already the code's when flush was called */
 	uint8_t *region[4];
 	uint32_t length[4], address[4];
 	uint8_t *protected_host;
@@ -55,12 +56,22 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	return f->region[n] != NULL;
 }
 
+static uint32_t be32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
 static void fake_flush(void *ctx, uint32_t address, uint32_t length)
 {
 	struct fake *f = ctx;
+	unsigned i;
 
 	f->flushes++;
 	f->flushed_at = address; f->flushed_length = length;
+	f->flushed_after_stores = f->region[0] != NULL && address == f->address[0] && length == 4 * cfm_stdclib_code_words;
+	for (i = 0; f->flushed_after_stores && i < cfm_stdclib_code_words; i++)  /* the last word is the table's address */
+		if (be32(f->region[0] + 4 * i) != (i + 1 < cfm_stdclib_code_words ? cfm_stdclib_code[i] : f->address[1] + 4096))
+			f->flushed_after_stores = 0;
 }
 
 static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
@@ -79,11 +90,6 @@ static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	*host = f->tvect[f->tvects];
 	*address = TVECT_BASE + 8 * f->tvects++;
 	return 1;
-}
-
-static uint32_t be32(const uint8_t *p)
-{
-	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
 struct rig {
@@ -145,6 +151,7 @@ static void test_install(void)
 		&& g.f.length[1] == 4096 + 4 * 4096);
 	CHECK("the code, and only the code, was flushed once", g.f.flushes == 1 && g.f.flushed_at == g.f.address[0]
 		&& g.f.flushed_length == 4 * cfm_stdclib_code_words);
+	CHECK("the flush came after the words were stored: a guest told to run them must see them", g.f.flushed_after_stores);
 	CHECK("only the code page is protected, read and execute", g.f.protects == 1 && g.f.protected_host == g.f.region[0]
 		&& g.f.protected_length == 4096 && g.f.protected_prot == (CFM_PROT_READ | CFM_PROT_EXEC));
 	vec = sj;
