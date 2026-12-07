@@ -93,7 +93,7 @@ add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
-	${CFM_LAUNCHER_DIR}/cfm_resource.c)
+	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
@@ -116,6 +116,12 @@ target_compile_options(test_cfm_file PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_file PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_file PRIVATE cfm_core)
 add_test(NAME cfm_file COMMAND test_cfm_file)
+
+add_executable(test_cfm_resfork ${CFM_DIR}/check_resfork.c)
+target_compile_options(test_cfm_resfork PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_resfork PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_resfork PRIVATE cfm_core)
+add_test(NAME cfm_resfork COMMAND test_cfm_resfork)
 
 add_executable(test_cfm_resource ${CFM_DIR}/check_resource.c)
 target_compile_options(test_cfm_resource PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
