@@ -20,7 +20,6 @@
 #include <DictionaryServices/DictionaryServices.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <dirent.h>
-#include <dispatch/dispatch.h>
 #include <limits.h>
 #include <pthread.h>
 #include <pwd.h>
@@ -70,12 +69,15 @@ static const CFRuntimeClass dictionaryClass = {
 	NULL, dictionaryCopyDescription,
 };
 
+static void registerDictionaryClass(void)
+{
+	dictionaryTypeID = _CFRuntimeRegisterClass(&dictionaryClass);
+}
+
 static CFTypeID getDictionaryTypeID(void)
 {
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		dictionaryTypeID = _CFRuntimeRegisterClass(&dictionaryClass);
-	});
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, registerDictionaryClass);
 	return dictionaryTypeID;
 }
 

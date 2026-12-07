@@ -23,3 +23,7 @@ add_framework(SpeechRecognition
 	DEPENDENCIES
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(SpeechRecognition PARENT Carbon SOURCES src/SpeechRecognition.c)
+endif ()

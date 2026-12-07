@@ -23,3 +23,7 @@ add_framework(DictionaryServices
 		CoreFoundation
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(DictionaryServices PARENT CoreServices SOURCES Dictionaries.c DictionaryServices.c LIBRARIES CoreFoundation)
+endif ()
