@@ -680,4 +680,43 @@ function(darling_ppc_merge target ppc_name)
 	add_custom_target(${target}_ppc_merge ALL DEPENDS "${stamp}")
 endfunction()
 
+# darling_ppc_framework(<name>
+#     [PARENT <umbrella>]            the umbrella framework it is under (add_framework()'s PARENT)
+#     SOURCES <file>...              relative to the calling directory
+#     [LIBRARIES <ppc library>...]   besides libSystem
+#     [INCLUDE_DIRECTORIES <dir>...] [COMPILE_OPTIONS <opt>...])
+#
+# The ppc slice of a framework that add_framework() builds: a darling_ppc_library() with the framework's install name
+# (in the umbrella's Frameworks directory with PARENT), the DYLIB_COMPAT_VERSION and DYLIB_CURRENT_VERSION of the
+# calling directory, and CoreFoundation's ppc headers, merged into the framework's fat file.
+function(darling_ppc_framework name)
+	cmake_parse_arguments(PPCFW "" "PARENT" "SOURCES;LIBRARIES;INCLUDE_DIRECTORIES;COMPILE_OPTIONS" ${ARGN})
+	if (PPCFW_PARENT)
+		set(install_name
+			"/System/Library/Frameworks/${PPCFW_PARENT}.framework/Versions/A/Frameworks/${name}.framework/Versions/A/${name}")
+	else ()
+		set(install_name "/System/Library/Frameworks/${name}.framework/Versions/A/${name}")
+	endif ()
+	set(versions "")
+	if (DYLIB_COMPAT_VERSION)
+		list(APPEND versions COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION})
+	endif ()
+	if (DYLIB_CURRENT_VERSION)
+		list(APPEND versions CURRENT_VERSION ${DYLIB_CURRENT_VERSION})
+	endif ()
+	set(cf "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(${name}
+		SOURCES ${PPCFW_SOURCES}
+		COMPILE_DEPENDS "${cf}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES ${PPCFW_INCLUDE_DIRECTORIES} "${cf}/corefoundation" "${cf}/corefoundation/include"
+		COMPILE_OPTIONS -fconstant-cfstrings ${PPCFW_COMPILE_OPTIONS}
+		OUTPUT_NAME ${name}
+		INSTALL_NAME "${install_name}"
+		${versions}
+		LIBRARIES system ${PPCFW_LIBRARIES}
+		STATIC_LIBGCC)
+	add_dependencies(${name}_ppc cf_ppc_mirror)
+	darling_ppc_merge(${name} ${name})
+endfunction()
+
 cmake_policy(POP)

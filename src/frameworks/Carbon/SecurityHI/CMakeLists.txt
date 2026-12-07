@@ -23,3 +23,7 @@ add_framework(SecurityHI
 	DEPENDENCIES
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c)
+endif ()
