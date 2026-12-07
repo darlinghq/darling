@@ -9,16 +9,16 @@
  *                          SecKeychainItemCreateFromContent, and <service>-gp, with an account, with
  *                          SecKeychainAddGenericPassword; adding the second again is errSecDuplicateItem; then
  *                          finds them as "find" does, and reads their data
- *   kc find <service>      finds the first by its service and by its creator code and reads its class and
- *                          attributes with SecKeychainItemCopyContent, and finds the second with
+ *   kc find <service>      finds the first by its service and by its creator code and reads its class, attributes
+ *                          and data with SecKeychainItemCopyContent, and finds the second and its password with
  *                          SecKeychainFindGenericPassword; a search for something that is not there finds nothing
  *   kc_x86 <reader>        adds the items, runs "<reader> find <service>", then deletes them
  *   kc_x86 -r <writer>     runs "<writer> add <service>", finds the items, then deletes them
  *                          (the last two x86_64 only: the ppc slice has no SecKeychainItemDelete)
  *
- * The data of an item is read only by the process that added it: the access of an item trusts the application that
- * created it, and another one needs the user's confirmation (Keychain Services Reference, "Access Control"), which
- * Darling has no agent to ask for yet.
+ * The reader is another application than the writer. The access of an item trusts the application that created it,
+ * and another one needs the user's confirmation for the data (Keychain Services Reference, "Access Control"), which
+ * Darling gives without asking.
  *
  * Built for ppc as ppc_keychain and for x86_64 as x86_64_keychain. Prints a line for each check (the other process's
  * prefixed with "reader" or "writer") and a PASS line at the end. Contract: Keychain Services Reference.
@@ -238,7 +238,7 @@ int main(int argc, char** argv)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	if (argc == 3 && strcmp(argv[1], "find") == 0) {
 		g_who = "reader ";
-		return find(argv[2], 0);
+		return find(argv[2], 1);
 	}
 	if (argc == 3 && strcmp(argv[1], "add") == 0) {
 		g_who = "writer ";
@@ -258,7 +258,7 @@ int main(int argc, char** argv)
 	if (argc == 3 && strcmp(argv[1], "-r") == 0) {
 		// the other process writes, this one reads
 		run(argv[2], "add", service);
-		find(service, 0);
+		find(service, 1);
 		deleteItems(service);
 		printf("%s\n", g_failures ? "FAIL" : "PASS");
 		return g_failures ? 1 : 0;
