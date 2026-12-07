@@ -31,7 +31,7 @@ CFLAGS=(-O1 -mcpu=G3 -mmacosx-version-min=10.5 -std=gnu11 -nostdinc
 	-I"$S/framework-include" -idirafter /usr/include -idirafter /usr/include/freetype2
 	# libdbus's architecture header: a 32-bit one where the host has it (its dbus_int64_t is a long long)
 	-idirafter /usr/include/dbus-1.0 -idirafter /usr/lib32/dbus-1.0/include -idirafter /usr/lib/i386-linux-gnu/dbus-1.0/include
-	-idirafter /usr/lib/dbus-1.0/include -idirafter /usr/lib/x86_64-linux-gnu/dbus-1.0/include)
+	-idirafter /usr/lib/dbus-1.0/include -idirafter /usr/lib/x86_64-linux-gnu/dbus-1.0/include -idirafter /usr/lib/aarch64-linux-gnu/dbus-1.0/include)
 HELPERS=""
 for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
