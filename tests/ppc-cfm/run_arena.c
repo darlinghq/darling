@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The sizes of the PowerPC harness (pefrun.c): the arena that the guest's file, sections and stack share, and the tables
-   of bridge entries, vectors and recorded bridge calls. A real application (230 to 750 KB, about 30 bridge routines, hundreds of
+   of bridge entries, vectors and recorded bridge calls. A real application (230 to 750 KB, about 30 bridge routines, many
    imports) did not fit the first sizes, 1 MB and 16 entries. Usage: test_pef_arena default | small | env | badenv | tiny
    default  the default arena maps 2 MB three times, hands out PEFRUN_MAX_BRIDGES bridge entries and not one more, 300
             vectors, and records more bridge calls than the 16 it first held
@@ -63,6 +63,7 @@ static void scenario_default(void)
 
 	memset(&env, 0, sizeof env);
 	pefrun_set_bridge_env(&env);
+	CHECK("InitFonts is a routine of the bridge table", routine() != NULL);
 	CHECK("a map of 2 MB, three times", h->map(h->ctx, 0x200000, &host, &address) && h->map(h->ctx, 0x200000, &host, &address)
 		&& h->map(h->ctx, 0x200000, &host, &address));
 	host[0x1FFFFF] = 1;
@@ -143,7 +144,7 @@ int main(int argc, char **argv)
 	} else if (strcmp(which, "tiny") == 0) {
 		CHECK("an arena of 16 KB (whole pages on any host) is refused as too small", !pefrun_init_size(0x4000));
 		CHECK("one that is not whole pages is refused", !pefrun_init_size(PEFRUN_MIN_ARENA + 1));
-		CHECK("one of 4 GiB less a page is refused", !pefrun_init_size(0xFFFFF000u));
+		CHECK("one of 2 GiB (whole pages on any host) is refused as too large", !pefrun_init_size(0x80000000u));
 		CHECK("one of PEFRUN_MIN_ARENA is made", pefrun_init_size(PEFRUN_MIN_ARENA));
 	} else {
 		fprintf(stderr, "usage: test_pef_arena default|small|env|badenv|tiny\n");
