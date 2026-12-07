@@ -72,10 +72,10 @@ static void native_init_cursor(void *ctx)
 	((void (*)(void))n->qd_fn[CFM_NATIVE_INITCURSOR])();
 }
 
-uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
-	const uint32_t args[CFM_MM_REG_PARAMS])
+uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
+	const uint32_t args[CFM_INVOKE_ARGS])
 {
-	return code(args[0], args[1], args[2], args[3], args[4], args[5]);
+	return code(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
 }
 
 /* The pointers of the arguments are guest addresses, which are pointers in this process */
@@ -100,11 +100,12 @@ static void native_change_port(void *ctx, enum cfm_port_change how, uint32_t a, 
 	}
 }
 
-/* A cfm_invoke: the guest address is a pointer, and the parameters are r3 to r8 of a Mach-O call */
-static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+/* A cfm_invoke: the guest address is a pointer, and the parameters are r3 to r10 of a Mach-O call */
+static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
-	return cfm_native_call((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)code, args);
+	return cfm_native_call((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+		uint32_t))(uintptr_t)code, args);
 }
 
 const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx)

@@ -246,7 +246,7 @@ static void test_routines(void)
 /* ---- what the entry's call does ---- */
 
 static unsigned cursor_calls;
-static uint32_t invoked_code, invoked_args[CFM_MM_REG_PARAMS];
+static uint32_t invoked_code, invoked_args[CFM_INVOKE_ARGS];
 
 static void count_cursor(void *ctx)
 {
@@ -254,7 +254,7 @@ static void count_cursor(void *ctx)
 	cursor_calls++;
 }
 
-static uint32_t record_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+static uint32_t record_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
 	invoked_code = code;

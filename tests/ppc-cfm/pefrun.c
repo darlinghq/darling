@@ -463,6 +463,7 @@ static uint32_t run_guest(uint32_t address, int macho, const uint32_t *args, uns
 {
 	struct emu_ppc_cpu cpu;
 	struct pefrun_call *c;
+	uint32_t start[12];
 	int i, touched = 0, came_back, outer_returned = returned;  /* a nested run must not leave the outer one's flag set */
 
 	if (pefrun.call_count == PEFRUN_MAX_CALLS)
@@ -481,6 +482,7 @@ static uint32_t run_guest(uint32_t address, int macho, const uint32_t *args, uns
 	for (i = 0; i < (int)nargs; i++)
 		cpu.gpr[3 + i] = args[i];
 	cpu.gpr[1] = r1;
+	memcpy(start, cpu.gpr, sizeof start);
 	cpu.lr = RETURN_TRAP;
 	memset(pefrun_host(r1), 0, 8);  /* back chain */
 	c->r1_in = cpu.gpr[1];
@@ -495,7 +497,7 @@ static uint32_t run_guest(uint32_t address, int macho, const uint32_t *args, uns
 		return 0xFFFFFFFFu;
 	}
 	for (i = 4; i < 12; i++)
-		touched |= cpu.gpr[i] != SENTINEL;
+		touched |= cpu.gpr[i] != start[i];
 	c->returned = 1;
 	c->ran = touched || cpu.gpr[12] != (macho ? MACHO_R12 : address) || cpu.gpr[3] != args[0];
 	c->r3 = cpu.gpr[3];
@@ -522,10 +524,10 @@ uint32_t pefrun_call_macho_n(uint32_t entry, const uint32_t *args, unsigned narg
 
 /* From a bridge routine, which runs inside a guest call: the stack of the nested call starts below the red zone of
    that guest's r1. A nested darling_ppc_run runs on the outer one's context, which reloads its registers from its own cpu when the call returns. */
-uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
-	return run_guest(code, 1, args, CFM_MM_REG_PARAMS, (bridge_r1 - 256) & ~15u);
+	return run_guest(code, 1, args, CFM_INVOKE_ARGS, (bridge_r1 - 256) & ~15u);
 }
 
 uint32_t pefrun_checksum(uint32_t address, uint32_t length)
