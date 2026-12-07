@@ -2,7 +2,7 @@
 # Host tests of the PEF container parser, run with ctest. They are built with the build machine's
 # compiler and need no Darling build.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	cmake_minimum_required(VERSION 3.13)
+	cmake_minimum_required(VERSION 3.16)  # SKIP_RETURN_CODE
 endif()
 project(pef-tests C)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -61,10 +61,11 @@ target_compile_options(make_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wped
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c)
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(cfm_core PUBLIC pef_host)
+find_package(Threads REQUIRED)
+target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads)
 
 add_executable(test_cfm_layout ${CFM_DIR}/check_layout.c)
 target_compile_options(test_cfm_layout PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -83,6 +84,16 @@ target_compile_options(test_cfm_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_cfm_launch PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_launch PRIVATE cfm_core)
 add_test(NAME cfm_launch COMMAND test_cfm_launch)
+
+# The thunk words are compared with the bytes of the ppc toolchain's assembler (tools/ppc-toolchain), found through the
+# DARLING_PPC_TOOLCHAIN directory in the environment of ctest or else on PATH; without it the test reports SKIP (exit 77)
+# after its other checks pass, it does not pass silently.
+add_executable(test_cfm_upp ${CFM_DIR}/check_upp.c)
+target_compile_options(test_cfm_upp PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_upp PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_upp PRIVATE cfm_core)
+add_test(NAME cfm_upp COMMAND test_cfm_upp)
+set_tests_properties(cfm_upp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
 add_executable(test_cfm_run ${CFM_DIR}/check_run.c)
 target_compile_options(test_cfm_run PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
