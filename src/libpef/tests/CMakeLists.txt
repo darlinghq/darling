@@ -410,6 +410,19 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the procedure information does not describe a stack-based routine")
 	set_tests_properties(pef_mixedmode PROPERTIES TIMEOUT 60)
 
+	# A PEF program that sorts with qsort and a comparator of its own: the import is the qsort adapter of cfm_adapt.c, which gives
+	# the comparator to libSystem's qsort as a thunk. lfind, which has a procedure pointer and no adapter, is refused when it is
+	# resolved; no thunk pool makes the adapter refuse the call.
+	add_executable(test_pef_adapt ${CFM_DIR}/run_adapt.c)
+	target_compile_options(test_pef_adapt PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_adapt PRIVATE pefrun)
+	add_test(NAME pef_adapt COMMAND test_pef_adapt sort)
+	add_test(NAME pef_adapt_unadapted COMMAND test_pef_adapt unadapted)
+	add_test(NAME pef_adapt_mutant_no_pool COMMAND test_pef_adapt --mutate=no-pool)
+	set_tests_properties(pef_adapt pef_adapt_unadapted PROPERTIES TIMEOUT 60)
+	set_tests_properties(pef_adapt_mutant_no_pool PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: qsort: this environment has no thunk pool")
+
 	# qd.thePort read after InitGraf and after each call that changes the current port (cfm_bridge_call's refresh)
 	add_executable(test_pef_port ${CFM_DIR}/run_port.c)
 	target_compile_options(test_pef_port PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)

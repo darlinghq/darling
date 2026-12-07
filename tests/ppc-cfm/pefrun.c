@@ -35,7 +35,7 @@ enum {
 	ARENA_BASE = 0x30000000u, STACK_SIZE = 0x10000u,
 	RETURN_TRAP = ARENA_BASE, STUBS_AT = ARENA_BASE + 0x100, TVECTS_AT = ARENA_BASE + 0x4000,  /* 1008 stubs, 2048 vectors */
 	SECTIONS_AT = ARENA_BASE + 0x8000,
-	TRAP_WRITE = 1, TRAP_RETURN = 0x100,  /* the r0 of the harness's sc; unrelated to Darwin's numbers */
+	TRAP_WRITE = 1, TRAP_QSORT = 2, TRAP_NOWHERE = 3, TRAP_RETURN = 0x100,  /* the r0 of the harness's sc; unrelated to Darwin's numbers */
 	TRAP_BRIDGE = 0x200,  /* + the index of the bridge routine in bridges */
 	TRAP_NATIVE = 0x300,  /* + the index of the entry in natives */
 	INSN_LI_R0 = 0x38000000, INSN_LI_R2_0 = 0x38400000, INSN_SC = 0x44000002, INSN_BLR = 0x4E800020,
@@ -219,6 +219,42 @@ static enum emu_ppc_next on_native_call(struct emu_ppc_cpu *cpu, unsigned index)
 	return EMU_PPC_CONTINUE;
 }
 
+static uint32_t run_guest(uint32_t address, int macho, const uint32_t *args, unsigned nargs, uint32_t r1);
+
+/* qsort(base, n, size, compar) of libSystem, as an insertion sort that calls compar as a Mach-O caller would: the pointer is
+   code. Each comparison is a nested guest call below this one's stack. A range outside the arena stops the guest. */
+static enum emu_ppc_next on_qsort(struct emu_ppc_cpu *cpu)
+{
+	uint32_t base = cpu->gpr[3], n = cpu->gpr[4], size = cpu->gpr[5], compar = cpu->gpr[6], r1 = (cpu->gpr[1] - 256) & ~15u;
+	uint32_t i, j, k, args[2], result;
+	unsigned call;
+	uint8_t tmp[64];
+
+	if (size == 0 || size > sizeof tmp || n > 0x10000 || !in_arena(base, n * size)) {
+		snprintf(fault, sizeof fault, "qsort of %u elements of %u bytes at 0x%08x is not in the arena", n, size, base);
+		return EMU_PPC_STOP;
+	}
+	for (i = 1; i < n; i++)
+		for (j = i; j > 0; j--) {
+			args[0] = base + (j - 1) * size;
+			args[1] = base + j * size;
+			call = pefrun.call_count;
+			result = run_guest(compar, 1, args, 2, r1);
+			if (!pefrun.calls[call].returned) {  /* run_guest has said why */
+				snprintf(fault, sizeof fault, "the comparator of qsort did not return");
+				return EMU_PPC_STOP;
+			}
+			if ((int32_t)result <= 0)
+				break;
+			for (k = 0; k < size; k++) {
+				tmp[k] = pefrun_host(args[0])[k];
+				pefrun_host(args[0])[k] = pefrun_host(args[1])[k];
+				pefrun_host(args[1])[k] = tmp[k];
+			}
+		}
+	return EMU_PPC_CONTINUE;
+}
+
 static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
 {
 	uint32_t fd = cpu->gpr[3], buf = cpu->gpr[4], len = cpu->gpr[5];
@@ -232,6 +268,8 @@ static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return on_bridge_call(cpu, cpu->gpr[0] - TRAP_BRIDGE);
 	if (cpu->gpr[0] >= TRAP_NATIVE && cpu->gpr[0] - TRAP_NATIVE < native_count)
 		return on_native_call(cpu, cpu->gpr[0] - TRAP_NATIVE);
+	if (cpu->gpr[0] == TRAP_QSORT)
+		return on_qsort(cpu);
 	if (cpu->gpr[0] != TRAP_WRITE) {
 		snprintf(fault, sizeof fault, "sc with unknown trap number %u at pc 0x%08x", cpu->gpr[0], cpu->pc);
 		return EMU_PPC_STOP;
@@ -351,18 +389,28 @@ static int host_open_library(void *ctx, const char *path)
 	return strcmp(path, LIBSYSTEM) == 0;
 }
 
-/* write is a stub: code `li r0,id; sc; li r2,0; blr`. Like any Darwin callee it may use r2 as a scratch register
-   (ABI Table 6, "available for general use"), so r2 is 0 on return whatever the vector said. The core makes the
-   transition vector. */
+/* The functions of libSystem that the fixtures import, each a stub: code `li r0,id; sc; li r2,0; blr`. write goes into a
+   buffer and qsort is sorted by the harness, which calls its comparator as a Mach-O caller does. lfind and pthread_create are
+   there to be found and never run, so that a fixture can import a function that has no adapter (TRAP_NOWHERE stops a call).
+   Like any Darwin callee a stub may use r2 as a scratch register (ABI Table 6, "available for general use"), so r2 is 0 on
+   return whatever the vector said. The core makes the transition vector. */
 static int host_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
+	static const struct { const char *name; unsigned trap; } known[] = { { "write", TRAP_WRITE }, { "qsort", TRAP_QSORT },
+		{ "lfind", TRAP_NOWHERE }, { "pthread_create", TRAP_NOWHERE } };
+	unsigned i;
 	uint8_t *p;
 
 	(void)ctx;
-	if (path == NULL || strcmp(path, LIBSYSTEM) != 0 || strcmp(name, "write") != 0 || stub_next + 16 > TVECTS_AT)
+	if (path == NULL || strcmp(path, LIBSYSTEM) != 0 || stub_next + 16 > TVECTS_AT)
+		return 0;
+	for (i = 0; i < sizeof known / sizeof known[0]; i++)
+		if (strcmp(name, known[i].name) == 0)
+			break;
+	if (i == sizeof known / sizeof known[0])
 		return 0;
 	p = pefrun_host(stub_next);
-	pefrun_put32(p, INSN_LI_R0 | TRAP_WRITE);
+	pefrun_put32(p, INSN_LI_R0 | known[i].trap);
 	pefrun_put32(p + 4, INSN_SC);
 	pefrun_put32(p + 8, INSN_LI_R2_0);
 	pefrun_put32(p + 12, INSN_BLR);
