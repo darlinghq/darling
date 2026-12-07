@@ -1,14 +1,17 @@
 name: PPC toolchain recipe
 
-# Proves tools/ppc-toolchain/build.sh from scratch: it downloads GCC, builds the pinned cctools-port
-# and a stage 1 GCC, then checks the result. Kept out of actions.yaml on purpose: that workflow's
-# jobs sit behind the approval gate and a single 5 hour DEB build, while this one is paths-filtered
-# to the recipe and finishes in under an hour. Nothing is uploaded: the toolchain is not an artifact.
+# Proves tools/ppc-toolchain/build.sh from scratch: it downloads GCC, builds the pinned cctools-port,
+# and checks the result. `recipe` stops at the stage 1 GCC; `toolchain` builds the final one (the sysroot
+# from the in-tree SDK headers, GCC with the shared libgcc and libstdc++, normalised install names) and
+# runs smoke.sh on it. Kept out of actions.yaml on purpose: that workflow's jobs sit behind the approval
+# gate and a single 5 hour DEB build. Nothing is uploaded but the logs of a failure: the toolchain is not
+# an artifact.
 
 on:
   pull_request:
     paths:
     - 'tools/ppc-toolchain/**'
+    - 'cmake/ppc/**'
     - 'src/external/cctools-port'
     - '.github/workflows/ppc-toolchain.yaml'
   workflow_dispatch:
@@ -45,4 +48,48 @@ jobs:
       run: tools/ppc-toolchain/build.sh fetch cctools gcc-stage1
 
     - name: Check the toolchain
+      run: tools/ppc-toolchain/smoke.sh stage1
+
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+      with:
+        submodules: false
+        persist-credentials: false
+
+    # The SDK headers are symlinks into submodules; build.sh prints which ones, from the links themselves.
+    - name: Checkout the submodules the SDK headers link into
+      run: |
+        tools/ppc-toolchain/build.sh sysroot-submodules >"$RUNNER_TEMP/submodules.txt"
+        test -s "$RUNNER_TEMP/submodules.txt"
+        xargs -r git submodule update --init --depth 1 --jobs 8 -- <"$RUNNER_TEMP/submodules.txt"
+
+    - name: Install host packages
+      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev xz-utils curl
+
+    - name: Test the guards and the checksum check
+      run: tools/ppc-toolchain/test-guards.sh
+
+    - name: Build the toolchain
+      run: tools/ppc-toolchain/build.sh fetch cctools sysroot gcc-final normalise
+
+    - name: Check the toolchain
       run: tools/ppc-toolchain/smoke.sh
+
+    - name: Collect the configure logs of a failure
+      if: failure()
+      run: |
+        mkdir -p "$RUNNER_TEMP/ppc-logs"
+        cd "$HOME/ppc-toolchain-work"
+        find . -name config.log -print0 | tar --null -czf "$RUNNER_TEMP/ppc-logs/config-logs.tar.gz" -T -
+
+    - name: Upload the configure logs of a failure
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ppc-toolchain-config-logs
+        path: ${{ runner.temp }}/ppc-logs/config-logs.tar.gz
+        if-no-files-found: ignore
