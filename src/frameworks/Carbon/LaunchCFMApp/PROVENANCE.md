@@ -34,3 +34,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (Figure 2-6, "Procedure Information"), the ISA constants, and the descriptions of NewRoutineDescriptor,
   DisposeRoutineDescriptor and CallUniversalProc. A routine descriptor is the reverse thunk of `cfm_upp.c`. No binary
   was read or disassembled.
+- `cfm_toolbox.c`, the Menu Manager calls (EnableItem, DisableItem, CheckItem, CountMItems): Inside Macintosh, "Macintosh
+  Toolbox Essentials", Menu Manager, and the Carbon Menu Manager reference for the routines that replaced them
+  (EnableMenuItem, DisableMenuItem, CheckMenuItem, CountMenuItems). Apple's public archive; no binary was read.

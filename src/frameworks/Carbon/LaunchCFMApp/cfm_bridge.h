@@ -11,6 +11,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_qd.h"
+#include "cfm_toolbox.h"
 
 enum { CFM_BRIDGE_ARGS = 8 };
 
@@ -27,6 +28,8 @@ struct cfm_bridge_env {
 	   CallUniversalProc (cfm_mixedmode.h). Both NULL in an environment that has no Mixed Mode routines. */
 	struct cfm_upp *upp;
 	cfm_invoke call;
+	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
+	const struct cfm_toolbox_source *tb;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine

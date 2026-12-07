@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_toolbox.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -80,6 +81,10 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "NewRoutineDescriptor", new_routine_descriptor },
 	{ "InterfaceLib", "DisposeRoutineDescriptor", nothing_to_do },  /* every descriptor lives to the end (GUESS U2) */
 	{ "InterfaceLib", "CallUniversalProc", call_universal_proc },
+	{ "InterfaceLib", "EnableItem", cfm_tb_enable_item },
+	{ "InterfaceLib", "DisableItem", cfm_tb_disable_item },
+	{ "InterfaceLib", "CheckItem", cfm_tb_check_item },
+	{ "InterfaceLib", "CountMItems", cfm_tb_count_mitems },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

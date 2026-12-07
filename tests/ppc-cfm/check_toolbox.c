@@ -1,0 +1,191 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The classic Toolbox bridge routines of cfm_toolbox.c, run with a fake of Darling's Carbon: a recorder of the
+   Carbon calls (which routine, which r3 to r8) and a guest memory of 512 bytes at a fixed address. */
+#include "cfm_bridge.h"
+#include "cfm_test.h"
+
+enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 512, MAX_CALLS = 32, SCRATCH_AT = GUEST_BASE + 256 };
+
+/* The Carbon routines the fake knows; a name not in the list does not exist. The code address is CODE_BASE + 16 * index. */
+static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
+	 };
+enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT };
+
+struct fake {
+	uint8_t mem[GUEST_SIZE];
+	struct { uint32_t code; uint32_t args[CFM_MM_REG_PARAMS]; } calls[MAX_CALLS];
+	unsigned call_count;
+	uint32_t returns;        /* what every Carbon routine returns in r3 */
+	unsigned hidden;         /* the index of a routine that Carbon does not have, or 99 */
+};
+
+static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
+{
+	struct fake *f = ctx;
+
+	if (address < GUEST_BASE || length > GUEST_SIZE || address - GUEST_BASE > GUEST_SIZE - length)
+		return NULL;
+	return f->mem + (address - GUEST_BASE);
+}
+
+static int fake_carbon(void *ctx, const char *name, uint32_t *address)
+{
+	struct fake *f = ctx;
+	unsigned i;
+
+	for (i = 0; i < sizeof known / sizeof known[0]; i++)
+		if (strcmp(known[i], name) == 0 && i != f->hidden) {
+			*address = CODE_BASE + 16 * i;
+			return 1;
+		}
+	return 0;
+}
+
+static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+{
+	struct fake *f = ctx;
+
+	if (f->call_count < MAX_CALLS) {
+		f->calls[f->call_count].code = code;
+		memcpy(f->calls[f->call_count].args, args, sizeof f->calls[0].args);
+	}
+	f->call_count++;
+	return f->returns;
+}
+
+struct rig {
+	struct fake f;
+	struct cfm_toolbox_source tb;
+	struct cfm_bridge_env env;
+};
+
+static void rig_init(struct rig *g)
+{
+	memset(g, 0, sizeof *g);
+	g->f.hidden = 99;
+	g->tb.ctx = &g->f;
+	g->tb.carbon = fake_carbon;
+	g->env.ctx = &g->f;
+	g->env.guest = fake_guest;
+	g->env.call = fake_call;
+	g->env.tb = &g->tb;
+}
+
+/* The routine called name from InterfaceLib with r3 to r6 = a0 to a3; *result starts as a0, as the host sets it */
+static const char *call(struct rig *g, const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t *result)
+{
+	const struct cfm_bridge_routine *r = cfm_bridge_find("InterfaceLib", name);
+	uint32_t args[CFM_BRIDGE_ARGS] = { a0, a1, a2, a3 };
+
+	*result = a0;
+	if (r == NULL)
+		return "no such routine";
+	return r->fn(&g->env, args, result);
+}
+
+/* Whether the fake saw exactly one Carbon call: to routine index i, with these r3 to r5 and nothing after */
+static int one_call(const struct rig *g, unsigned i, uint32_t a0, uint32_t a1, uint32_t a2)
+{
+	const uint32_t *a;
+	unsigned k;
+
+	if (g->f.call_count != 1 || g->f.calls[0].code != CODE_BASE + 16 * i)
+		return 0;
+	a = g->f.calls[0].args;
+	for (k = 3; k < CFM_MM_REG_PARAMS; k++)
+		if (a[k] != 0)
+			return 0;
+	return a[0] == a0 && a[1] == a1 && a[2] == a2;
+}
+
+static void test_menus(void)
+{
+	static const struct { const char *name; unsigned carbon; } both[] = { { "EnableItem", 0 }, { "DisableItem", 1 } };
+	struct rig g;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < 2; i++) {
+		rig_init(&g);
+		/* the item is a short: the upper half of its register is not part of it (GUESS M2) */
+		CHECK(both[i].name, call(&g, both[i].name, 0xA0, 0x00030003u, 0, 0, &result) == NULL
+			&& one_call(&g, both[i].carbon, 0xA0, 3, 0) && result == 0xA0);
+		rig_init(&g);
+		CHECK("item 0 is the whole menu and is passed as it is", call(&g, both[i].name, 0xA0, 0, 0, 0, &result) == NULL
+			&& one_call(&g, both[i].carbon, 0xA0, 0, 0));
+		rig_init(&g);
+		g.f.hidden = both[i].carbon;
+		m = call(&g, both[i].name, 0xA0, 1, 0, 0, &result);
+		CHECK("a Carbon without the routine is refused by name", m != NULL && strstr(m, both[i].name) != NULL
+			&& strstr(m, i ? "DisableMenuItem" : "EnableMenuItem") != NULL && g.f.call_count == 0);
+		rig_init(&g);
+		g.env.tb = NULL;
+		m = call(&g, both[i].name, 0xA0, 1, 0, 0, &result);
+		CHECK("an environment without Carbon is refused by name", m != NULL && strstr(m, both[i].name) != NULL);
+		rig_init(&g);
+		g.tb.carbon = NULL;
+		m = call(&g, both[i].name, 0xA0, 1, 0, 0, &result);
+		CHECK("so is a seam with no lookup", m != NULL && strstr(m, both[i].name) != NULL && g.f.call_count == 0);
+		rig_init(&g);
+		g.env.call = NULL;
+		m = call(&g, both[i].name, 0xA0, 1, 0, 0, &result);
+		CHECK("and an environment that cannot call code", m != NULL && strstr(m, both[i].name) != NULL);
+		rig_init(&g);
+		CHECK("an item above 31 goes through as it is (GUESS T2)", call(&g, both[i].name, 0xA0, 40, 0, 0, &result) == NULL
+			&& one_call(&g, both[i].carbon, 0xA0, 40, 0));
+	}
+
+	rig_init(&g);
+	CHECK("CheckItem checks", call(&g, "CheckItem", 0xA0, 2, 1, 0, &result) == NULL && one_call(&g, 2, 0xA0, 2, 1));
+	rig_init(&g);
+	CHECK("CheckItem unchecks", call(&g, "CheckItem", 0xA0, 2, 0, 0, &result) == NULL && one_call(&g, 2, 0xA0, 2, 0));
+	rig_init(&g);
+	/* checked is a Boolean, a byte: 0x100 is false and 0x101 is true */
+	CHECK("a Boolean is one byte", call(&g, "CheckItem", 0xA0, 0xFFFF0002u, 0x100, 0, &result) == NULL
+		&& one_call(&g, 2, 0xA0, 2, 0));
+	rig_init(&g);
+	CHECK("whatever sits above it", call(&g, "CheckItem", 0xA0, 2, 0x101, 0, &result) == NULL && one_call(&g, 2, 0xA0, 2, 1));
+	rig_init(&g);
+	g.f.hidden = 2;
+	m = call(&g, "CheckItem", 0xA0, 2, 1, 0, &result);
+	CHECK("CheckItem without CheckMenuItem is refused by name", m != NULL && strstr(m, "CheckItem") != NULL
+		&& strstr(m, "CheckMenuItem") != NULL);
+
+	rig_init(&g);
+	g.f.returns = 5;
+	CHECK("CountMItems is CountMenuItems", call(&g, "CountMItems", 0xA0, 0, 0, 0, &result) == NULL
+		&& one_call(&g, 3, 0xA0, 0, 0) && result == 5);
+	rig_init(&g);
+	g.f.returns = 0xABCD0007u;
+	CHECK("as a short: the upper half of r3 is not the count", call(&g, "CountMItems", 0xA0, 0, 0, 0, &result) == NULL
+		&& result == 7);
+	rig_init(&g);
+	g.f.returns = 0x0001FFFFu;
+	CHECK("zero extended, not sign extended (GUESS M3)", call(&g, "CountMItems", 0xA0, 0, 0, 0, &result) == NULL
+		&& result == 0xFFFF);
+	rig_init(&g);
+	g.f.hidden = 3;
+	m = call(&g, "CountMItems", 0xA0, 0, 0, 0, &result);
+	CHECK("CountMItems without CountMenuItems is refused by name", m != NULL && strstr(m, "CountMenuItems") != NULL
+		&& result == 0xA0);
+}
+
+static void test_table(void)
+{
+	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems" };
+	unsigned i;
+
+	for (i = 0; i < sizeof names / sizeof names[0]; i++)
+		CHECK(names[i], cfm_bridge_find("InterfaceLib", names[i]) != NULL
+			&& cfm_bridge_find("InterfaceLib", names[i])->fn != NULL
+			&& cfm_bridge_find("CarbonLib", names[i]) == NULL);
+}
+
+int main(void)
+{
+	test_table();
+	test_menus();
+	printf("%d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}
