@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
-// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat, pipe
-// and socketpair among them), darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
+// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat, pipe,
+// socketpair and the socket calls that pass addresses, lengths and option values through pointers among them),
+// darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
 #include <stdint.h>
 #include <string.h>
 #include <mach/message.h>
@@ -15,6 +16,17 @@ long ppc_kernel_bsd(long nr, long a1, long a2, long a3);
 long ppc_kernel_mach(long nr, long a1, long a2, long a3);
 extern long sys_pipe(int fd[2]);
 extern long sys_socketpair(int domain, int type, int protocol, int sv[2]);
+extern long sys_socket(int domain, int type, int protocol);
+extern long sys_bind(int fd, const void* name, int socklen);
+extern long sys_listen(int fd, int backlog);
+extern long sys_connect_nocancel(int fd, const void* name, int socklen);
+extern long sys_accept_nocancel(int fd, void* from, int* socklen);
+extern long sys_getsockname(int fd, void* asa, int* socklen);
+extern long sys_getpeername(int fd, void* asa, int* socklen);
+extern long sys_getsockopt(int fd, int level, int optname, void* optval, int* optlen);
+extern long sys_setsockopt(int fd, int level, int optname, const void* optval, int optlen);
+extern long sys_sendto_nocancel(int fd, const void* buffer, unsigned long length, int flags, const void* to, int tolen);
+extern long sys_recvfrom_nocancel(int fd, void* buf, unsigned long len, int flags, void* from, int* socklen);
 extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
 extern long sys_exit(int);
@@ -31,6 +43,23 @@ extern kern_return_t mach_port_names(mach_port_name_t, mach_port_name_t**, mach_
 	mach_msg_type_number_t*);
 
 static int fails;
+
+// Darwin's struct sockaddr_in
+struct darwin_sockaddr_in
+{
+	uint8_t sin_len, sin_family;
+	uint16_t sin_port;
+	uint32_t sin_addr;
+	uint8_t sin_zero[8];
+};
+#define DARWIN_AF_INET 2
+#define DARWIN_SOL_SOCKET 0xffff
+#define DARWIN_SO_RCVBUF 0x1002
+#define DARWIN_SO_TYPE 0x1008
+#define DARWIN_SO_ERROR 0x1007
+#define LOOPBACK 0x7f000001 // network byte order is the ppc's
+
+static void socket_calls(void);
 // the thread's TSD, which libpthread sets up in a program with libSystem
 static void* tsd[256];
 extern void sys_thread_set_tsd_base(void* base, int unk);
@@ -70,6 +99,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(sys_socketpair(1 /* AF_UNIX */, 1 /* SOCK_STREAM */, 0, sv) == 0 && sv[0] >= 0 && sv[0] < 4096 && sv[1] >= 0 && sv[1] < 4096);
 	CHECK(ppc_kernel_bsd(4, sv[1], (long) "ef", 2) == 2);
 	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
+	socket_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
@@ -154,4 +184,87 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 
 	__simple_printf("ppc-kernel: %s, %d failures\n", fails ? "FAIL" : "PASS", fails);
 	sys_exit(fails ? 1 : 0);
+}
+
+// The socket calls whose addresses (with a 16-bit family in the kernel's byte order), lengths and option values pass
+// through pointers: each length and value has to read back as it does on Darwin
+static void socket_calls(void)
+{
+	struct darwin_sockaddr_in sin, peer, local;
+	int len, plen, value, vlen;
+	char buf[4];
+
+	// bind and getsockname: the family the kernel reads and the length it reads and writes
+	long s = sys_socket(DARWIN_AF_INET, 1 /* SOCK_STREAM */, 0);
+	CHECK(s >= 0 && s < 4096);
+	memset(&sin, 0, sizeof(sin));
+	sin.sin_len = sizeof(sin);
+	sin.sin_family = DARWIN_AF_INET;
+	sin.sin_addr = LOOPBACK;
+	CHECK(sys_bind(s, &sin, sizeof(sin)) == 0);
+	memset(&local, 0xff, sizeof(local));
+	len = sizeof(local);
+	CHECK(sys_getsockname(s, &local, &len) == 0);
+	CHECK(len == sizeof(local) && local.sin_len == sizeof(local) && local.sin_family == DARWIN_AF_INET);
+	CHECK(local.sin_addr == LOOPBACK && local.sin_port != 0);
+	CHECK(sys_listen(s, 1) == 0);
+
+	// connect, accept and getpeername
+	long c = sys_socket(DARWIN_AF_INET, 1, 0);
+	CHECK(c >= 0 && sys_connect_nocancel(c, &local, sizeof(local)) == 0);
+	memset(&peer, 0xff, sizeof(peer));
+	plen = sizeof(peer);
+	long a = sys_accept_nocancel(s, &peer, &plen);
+	CHECK(a >= 0 && a < 4096);
+	CHECK(plen == sizeof(peer) && peer.sin_family == DARWIN_AF_INET && peer.sin_addr == LOOPBACK && peer.sin_port != 0);
+	memset(&sin, 0xff, sizeof(sin));
+	len = sizeof(sin);
+	CHECK(sys_getpeername(c, &sin, &len) == 0);
+	CHECK(len == sizeof(sin) && sin.sin_family == DARWIN_AF_INET && sin.sin_port == local.sin_port);
+	// a shorter buffer: the full length is reported, as on Darwin
+	len = 4;
+	CHECK(sys_getpeername(c, &sin, &len) == 0 && len == sizeof(sin));
+	// the accepted socket's peer is the connecting one
+	memset(&sin, 0xff, sizeof(sin));
+	len = sizeof(sin);
+	CHECK(sys_getpeername(a, &sin, &len) == 0 && len == sizeof(sin) && sin.sin_port == peer.sin_port);
+	CHECK(ppc_kernel_bsd(4, c, (long) "ij", 2) == 2);
+	CHECK(sys_read(a, buf, 2) == 2 && buf[0] == 'i' && buf[1] == 'j');
+
+	// getsockopt and setsockopt: integer values and their lengths
+	value = -1;
+	vlen = sizeof(value);
+	CHECK(sys_getsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_TYPE, &value, &vlen) == 0 && value == 1 && vlen == sizeof(value));
+	value = -1;
+	vlen = sizeof(value);
+	CHECK(sys_getsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_ERROR, &value, &vlen) == 0 && value == 0 && vlen == sizeof(value));
+	value = 65536;
+	CHECK(sys_setsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_RCVBUF, &value, sizeof(value)) == 0 && value == 65536);
+	value = 0;
+	vlen = sizeof(value);
+	// Linux reports twice the size that was set
+	CHECK(sys_getsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_RCVBUF, &value, &vlen) == 0 && value >= 65536 && value <= 4 * 65536);
+	static const int nodelay = 1; // read-only memory: the value is converted in a copy
+	CHECK(sys_setsockopt(c, 6 /* IPPROTO_TCP */, 1 /* TCP_NODELAY */, &nodelay, sizeof(nodelay)) == 0);
+	value = 0;
+	vlen = sizeof(value);
+	CHECK(sys_getsockopt(c, 6, 1, &value, &vlen) == 0 && value != 0 && vlen == sizeof(value));
+
+	// sendto and recvfrom: the sender's address and its length
+	long u1 = sys_socket(DARWIN_AF_INET, 2 /* SOCK_DGRAM */, 0), u2 = sys_socket(DARWIN_AF_INET, 2, 0);
+	CHECK(u1 >= 0 && u2 >= 0);
+	memset(&sin, 0, sizeof(sin));
+	sin.sin_len = sizeof(sin);
+	sin.sin_family = DARWIN_AF_INET;
+	sin.sin_addr = LOOPBACK;
+	CHECK(sys_bind(u1, &sin, sizeof(sin)) == 0 && sys_bind(u2, &sin, sizeof(sin)) == 0);
+	len = sizeof(local);
+	CHECK(sys_getsockname(u1, &local, &len) == 0 && len == sizeof(local));
+	len = sizeof(sin);
+	CHECK(sys_getsockname(u2, &sin, &len) == 0 && len == sizeof(sin));
+	CHECK(sys_sendto_nocancel(u2, "kl", 2, 0, &local, sizeof(local)) == 2);
+	memset(&peer, 0xff, sizeof(peer));
+	plen = sizeof(peer);
+	CHECK(sys_recvfrom_nocancel(u1, buf, sizeof(buf), 0, &peer, &plen) == 2 && buf[0] == 'k' && buf[1] == 'l');
+	CHECK(plen == sizeof(peer) && peer.sin_family == DARWIN_AF_INET && peer.sin_port == sin.sin_port && peer.sin_addr == LOOPBACK);
 }
