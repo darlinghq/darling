@@ -109,13 +109,18 @@ static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	return 1;
 }
 
+static void fake_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx; (void)address; (void)length;
+}
+
 static struct cfm_host host_of(struct fake *f)
 {
 	struct cfm_host h;
 
 	memset(&h, 0, sizeof h);
 	h.ctx = f; h.map = fake_map; h.protect = fake_protect; h.open_library = fake_open;
-	h.lookup = fake_lookup; h.alloc_tvect = fake_tvect;
+	h.lookup = fake_lookup; h.alloc_tvect = fake_tvect; h.flush = fake_flush;
 	return h;
 }
 
