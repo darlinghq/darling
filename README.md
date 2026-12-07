@@ -66,6 +66,10 @@ For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-in
 - Initialise the `src/external/swift-foundation` and `src/external/swift-cmark` submodules, which the Foundation overlay needs.
 - `-DSWIFT_TOOLCHAIN_REQUIRED=ON` turns the warning into a configure error, for scripted and CI builds. `-DSWIFT_TOOLCHAIN=OFF` skips the overlays on purpose, without a warning.
 
+### PowerPC programs
+
+On x86_64 hosts, Darling can also run 32-bit PowerPC programs. Configure with `-DDARLING_PPC=ON -DDARLING_PPC_TOOLCHAIN=<toolchain directory> "-DDARLING_EMU_GUESTS=i386;ppc"`; both options are needed. The ppc slice of the libraries is compiled with a GCC cross toolchain: a prebuilt GCC 16.2 `powerpc-apple-darwin8` toolchain for x86_64 Linux (a vanilla GCC build, no extra patches) can be downloaded [here](https://drive.google.com/file/d/1ZdFJiaKQojiN4alG930mXuwp7lJQrL31/view?usp=drivesdk). See [PowerPC (ppc) Programs](https://docs.darlinghq.org/build-instructions.html#powerpc-ppc-programs) in the build instructions for details.
+
 ## Usage
 
 ### Prefixes

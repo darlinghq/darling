@@ -19,7 +19,7 @@
 
 #include <SearchKit/SKSummary.h>
 #include <CoreFoundation/CFRuntime.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <stdlib.h>
 
 // A summarization object analyzes its text once, when it is created. The sentence and
@@ -59,12 +59,15 @@ static const CFRuntimeClass summaryClass = {
 	NULL, summaryCopyDescription,
 };
 
+static void registerSummaryClass(void)
+{
+	summaryTypeID = _CFRuntimeRegisterClass(&summaryClass);
+}
+
 CFTypeID SKSummaryGetTypeID(void)
 {
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		summaryTypeID = _CFRuntimeRegisterClass(&summaryClass);
-	});
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, registerSummaryClass);
 	return summaryTypeID;
 }
 

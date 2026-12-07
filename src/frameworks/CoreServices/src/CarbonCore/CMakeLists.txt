@@ -67,3 +67,27 @@ add_framework(CarbonCore
 		icucore
 		iconv
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, built with the GCC cross toolchain
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(CarbonCore
+		SOURCES ${CarbonCore_SRCS}
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		DEFINITIONS -DU_SHOW_CPLUSPLUS_API=1
+		# as the other slices: C++ exceptions (the resource file parser) and run-time type information
+		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti
+		OUTPUT_NAME CarbonCore
+		INSTALL_NAME /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system launch system_notify system_asl system_dnssd system_kernel system_c system_malloc
+			system_pthread platform system_dyld compiler_rt macho keymgr unwind system_m system_blocks system_info
+			system_coreservices CoreFoundation cxx icucore iconv
+			# the unwinder of Mac OS X 10.5's link (_Unwind_Resume)
+			gcc_s_1
+		STATIC_LIBGCC)
+	add_dependencies(CarbonCore_ppc cf_ppc_mirror)
+	darling_ppc_merge(CarbonCore CarbonCore)
+endif ()

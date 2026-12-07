@@ -24,14 +24,19 @@ set(launch_sources
 )
 
 if (DARLING_PPC)
-	# The ppc slice has the bootstrap interface (the lookups and registrations of the bootstrap server),
-	# not the launchd job management, which needs libdispatch and Blocks
+	# The ppc slice has the bootstrap interface (the lookups and registrations of the bootstrap server) and the
+	# launch and vproc interfaces of Mac OS X 10.4 and 10.5 (launch_msg, spawn_via_launchd), without the vproc
+	# transactions of 10.6, which need libdispatch
 	set(MIG_MULTIARCH ppc)
 	mig(job.defs)
+	mig(helper.defs)
 	unset(MIG_MULTIARCH)
 	set(launch_ppc_sources
 		libbootstrap.c
+		liblaunch.c
+		libvproc.c
 		${CMAKE_CURRENT_BINARY_DIR}/job-ppc-User.c
+		${CMAKE_CURRENT_BINARY_DIR}/helper-ppc-Server.c
 	)
 endif ()
 

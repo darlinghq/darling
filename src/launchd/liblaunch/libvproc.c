@@ -23,7 +23,9 @@
 #include "vproc_priv.h"
 #include "vproc_internal.h"
 
+#ifndef DARLING_NO_LIBDISPATCH
 #include <dispatch/dispatch.h>
+#endif
 #include <libproc.h>
 #include <mach/mach.h>
 #include <mach/vm_map.h>
@@ -119,6 +121,8 @@ vproc_release(vproc_t vp)
 }
 
 #pragma mark Transactions
+// (they run on a dispatch queue: not where there is no libdispatch, as on Mac OS X 10.5, which had none of them)
+#ifndef DARLING_NO_LIBDISPATCH
 static void
 _vproc_transaction_init_once(void *arg __unused)
 {
@@ -257,6 +261,7 @@ vproc_transaction_end(vproc_t vp __unused, vproc_transaction_t vpt __unused)
 {
 	_vproc_transaction_end();
 }
+#endif
 
 size_t
 _vproc_transaction_count(void)
@@ -352,6 +357,7 @@ _vproc_standby_end(void)
 
 }
 
+#ifndef DARLING_NO_LIBDISPATCH
 void
 _vproc_transaction_set_clean_callback(dispatch_queue_t targetq, void *ctx, dispatch_function_t func)
 {
@@ -363,6 +369,7 @@ _vproc_transaction_set_clean_callback(dispatch_queue_t targetq, void *ctx, dispa
 	globals->_vproc_gone2zero_callout = func;
 	globals->_vproc_gone2zero_ctx = ctx;
 }
+#endif
 
 void
 vproc_standby_end(vproc_t vp __unused, vproc_standby_t vpt __unused)

@@ -54,6 +54,9 @@
 #define weak assign
 #define unsafe_unretained assign
 #define instancetype id
+#define __bridge /* the ARC casts are plain casts without ARC */
+#define __bridge_transfer
+#define __bridge_retained
 #define __block /* no Blocks: the variable is an ordinary one of the code that was a block body */
 #define ObjectType id
 #define KeyType id
@@ -118,6 +121,8 @@ typedef volatile int atomic_int;
 typedef volatile unsigned int atomic_uint;
 typedef volatile long atomic_long;
 typedef volatile unsigned long atomic_ulong;
+/* the C11 type specifier, for structures that C sources share (same size and alignment as the plain type) */
+#define _Atomic(T) volatile T
 #define atomic_load(p) __atomic_load_n(p, __ATOMIC_SEQ_CST)
 #define atomic_store(p, v) __atomic_store_n(p, v, __ATOMIC_SEQ_CST)
 #define atomic_exchange(p, v) __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST)

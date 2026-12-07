@@ -124,21 +124,17 @@ set(DARLING_PPC_C_FLAGS
 	-include "${DARLING_PPC_COMPAT_HEADER}")
 
 # The same for C++ (no exceptions or run-time type information: the sources that are built this way
-# are the ones of the low-level libraries)
+# are the ones of the low-level libraries). The C++ library is the tree's libc++ (src/external/libcxx), whose ppc slice
+# is /usr/lib/libc++.1.dylib: its headers come before the C headers, which it wraps.
 set(DARLING_PPC_CXX_FLAGS ${DARLING_PPC_C_FLAGS})
 list(TRANSFORM DARLING_PPC_CXX_FLAGS REPLACE "^-std=gnu11$" "-std=gnu++14")
-# For the one library that is a C++ runtime of its own (DARLING_PPC_OWN_CXX_RUNTIME set in its directory): the
-# C++ dialect of the other slices of Apple libstdc++ 4.2.1 (C++14, as its CMakeLists), with exceptions and run-time type
-# information, and no headers of the toolchain's libstdc++
+list(APPEND DARLING_PPC_CXX_FLAGS -fno-rtti -fno-exceptions -nostdinc++ "-I${CMAKE_SOURCE_DIR}/src/external/libcxx/include")
+# For the one library that is a C++ library of its own (DARLING_PPC_OWN_CXX_RUNTIME set in its directory), Apple
+# libstdc++ 4.2.1: the C++ dialect of its other slices (C++14, as its CMakeLists), with exceptions and run-time type
+# information, and only its own headers
 set(DARLING_PPC_CXX_OWN_RUNTIME_FLAGS ${DARLING_PPC_C_FLAGS})
 list(TRANSFORM DARLING_PPC_CXX_OWN_RUNTIME_FLAGS REPLACE "^-std=gnu11$" "-std=gnu++14")
 list(APPEND DARLING_PPC_CXX_OWN_RUNTIME_FLAGS -fexceptions -frtti -nostdinc++)
-# the toolchain's C++ library headers (libstdc++), as the sources are compiled with its g++
-set(_darling_ppc_cxx_dir "${DARLING_PPC_TOOLCHAIN}/${DARLING_PPC_TRIPLE}/include/c++")
-file(GLOB _darling_ppc_cxx_versions LIST_DIRECTORIES true "${_darling_ppc_cxx_dir}/*")
-list(GET _darling_ppc_cxx_versions 0 _darling_ppc_cxx_version_dir)
-list(APPEND DARLING_PPC_CXX_FLAGS -fno-rtti -fno-exceptions -nostdinc++
-	"-I${_darling_ppc_cxx_version_dir}" "-I${_darling_ppc_cxx_version_dir}/${DARLING_PPC_TRIPLE}")
 
 # _darling_ppc_filter_flags(<out-var> <flags>)
 #
@@ -324,6 +320,8 @@ function(darling_ppc_library name)
 		list(APPEND objects ${objlib_objects})
 	endforeach ()
 
+	_darling_ppc_object_list(object_list ${name} "${objects}")
+
 	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCLIB_OUTPUT_NAME}")
 	set(firstpass_output "${CMAKE_CURRENT_BINARY_DIR}/ppc/firstpass/${PPCLIB_OUTPUT_NAME}")
 
@@ -354,6 +352,10 @@ function(darling_ppc_library name)
 		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
 		list(APPEND extra_deps ${lib}_ppc)
 		list(APPEND reexported_files "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		# what that library re-exports in turn is re-exported through it, and found the same way
+		list(APPEND extra_inputs "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND extra_file_deps "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND reexported_files "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
 	endforeach ()
 	set(sibling_inputs "")
 	set(sibling_deps "")
@@ -369,7 +371,7 @@ function(darling_ppc_library name)
 	add_custom_command(OUTPUT "${firstpass_output}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc/firstpass"
 		COMMAND "${DARLING_PPC_LD}" ${link_common} -flat_namespace -undefined suppress
-			${PPCLIB_LINK_OPTIONS} -o "${firstpass_output}" ${start_file} ${objects} ${libgcc}
+			${PPCLIB_LINK_OPTIONS} -o "${firstpass_output}" ${start_file} -filelist "${object_list}" ${libgcc}
 		DEPENDS ${objects} "${DARLING_PPC_LD}" ${start_file}
 		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME} (first pass)"
 		VERBATIM)
@@ -382,7 +384,7 @@ function(darling_ppc_library name)
 	endif ()
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${DARLING_PPC_LD}" ${link_common} ${undefined_option} ${PPCLIB_LINK_OPTIONS}
-			-o "${output}" ${start_file} ${objects} ${libgcc} ${sibling_inputs} ${extra_inputs}
+			-o "${output}" ${start_file} -filelist "${object_list}" ${libgcc} ${sibling_inputs} ${extra_inputs}
 		DEPENDS ${objects} "${DARLING_PPC_LD}" ${start_file} ${extra_file_deps}
 		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME}"
 		VERBATIM COMMAND_EXPAND_LISTS)
@@ -395,6 +397,16 @@ function(darling_ppc_library name)
 
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_REEXPORTED_FILES "${reexported_files}")
 	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
+endfunction()
+
+# Writes the objects to ${CMAKE_CURRENT_BINARY_DIR}/ppc/<name>.objects, one per line, and sets <var> to that file.
+# A library can have more objects than fit in the one argument the shell gets a build command in (128 KiB on
+# Linux, which a deep build directory reaches), so the link and archive commands read them from this file.
+function(_darling_ppc_object_list var name objects)
+	set(list_file "${CMAKE_CURRENT_BINARY_DIR}/ppc/${name}.objects")
+	list(JOIN objects "\n" content)
+	file(GENERATE OUTPUT "${list_file}" CONTENT "${content}\n")
+	set(${var} "${list_file}" PARENT_SCOPE)
 endfunction()
 
 # darling_ppc_static_library(<name>
@@ -435,12 +447,14 @@ function(_darling_ppc_static_library_deferred name)
 		list(APPEND objlib_deps ${objlib}_ppc_objects)
 	endforeach ()
 
+	_darling_ppc_object_list(object_list ${name} "${objects}")
 	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCLIB_OUTPUT_NAME}")
 	# q, not r: objects of different directories can have the same name, and r would keep only the last of them
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
 		COMMAND "${CMAKE_COMMAND}" -E rm -f "${output}"
-		COMMAND "${DARLING_PPC_AR}" qc "${output}" ${objects}
+		# ar reads no list file: xargs runs it as many times as the arguments need, each appending its part
+		COMMAND xargs -d "\\n" -a "${object_list}" "${DARLING_PPC_AR}" qc "${output}"
 		COMMAND "${DARLING_PPC_RANLIB}" "${output}"
 		DEPENDS ${objects}
 		COMMENT "Archiving ppc ${PPCLIB_OUTPUT_NAME}"
@@ -493,11 +507,12 @@ function(darling_ppc_executable name)
 		list(APPEND archive_deps ${lib}_ppc)
 	endforeach ()
 
+	_darling_ppc_object_list(object_list ${name} "${objects}")
 	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCEXE_OUTPUT_NAME}")
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
 		COMMAND "${DARLING_PPC_LD}" -arch ppc -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET} ${PPCEXE_LINK_OPTIONS}
-			-o "${output}" ${objects} ${archives} ${PPCEXE_LINK_INPUTS} "${DARLING_PPC_LIBGCC}"
+			-o "${output}" -filelist "${object_list}" ${archives} ${PPCEXE_LINK_INPUTS} "${DARLING_PPC_LIBGCC}"
 		DEPENDS ${objects} "${DARLING_PPC_LD}" ${archives} ${PPCEXE_LINK_INPUTS}
 		COMMENT "Linking ppc ${PPCEXE_OUTPUT_NAME}"
 		VERBATIM)
@@ -522,10 +537,11 @@ function(darling_ppc_object_file name)
 	set(PPCLIB_COMPILE_DEPENDS "")
 	_darling_ppc_compile(objects ${name} "${PPCOBJ_SOURCES}"
 		"${PPCOBJ_DEFINITIONS}" "${PPCOBJ_INCLUDE_DIRECTORIES}" "${PPCOBJ_COMPILE_OPTIONS}")
+	_darling_ppc_object_list(object_list ${name} "${objects}")
 	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCOBJ_OUTPUT_NAME}")
 	# -keep_private_externs: the symbols the image needs from it (dyld_stub_binding_helper) stay visible to the link
 	add_custom_command(OUTPUT "${output}"
-		COMMAND "${DARLING_PPC_LD}" -arch ppc -r -keep_private_externs -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET} -o "${output}" ${objects}
+		COMMAND "${DARLING_PPC_LD}" -arch ppc -r -keep_private_externs -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET} -o "${output}" -filelist "${object_list}"
 		DEPENDS ${objects} "${DARLING_PPC_LD}"
 		COMMENT "Linking ppc ${PPCOBJ_OUTPUT_NAME}"
 		VERBATIM)
@@ -662,6 +678,45 @@ function(darling_ppc_merge target ppc_name)
 		COMMENT "Adding the ppc slice to $<TARGET_FILE_NAME:${target}>"
 		VERBATIM)
 	add_custom_target(${target}_ppc_merge ALL DEPENDS "${stamp}")
+endfunction()
+
+# darling_ppc_framework(<name>
+#     [PARENT <umbrella>]            the umbrella framework it is under (add_framework()'s PARENT)
+#     SOURCES <file>...              relative to the calling directory
+#     [LIBRARIES <ppc library>...]   besides libSystem
+#     [INCLUDE_DIRECTORIES <dir>...] [COMPILE_OPTIONS <opt>...])
+#
+# The ppc slice of a framework that add_framework() builds: a darling_ppc_library() with the framework's install name
+# (in the umbrella's Frameworks directory with PARENT), the DYLIB_COMPAT_VERSION and DYLIB_CURRENT_VERSION of the
+# calling directory, and CoreFoundation's ppc headers, merged into the framework's fat file.
+function(darling_ppc_framework name)
+	cmake_parse_arguments(PPCFW "" "PARENT" "SOURCES;LIBRARIES;INCLUDE_DIRECTORIES;COMPILE_OPTIONS" ${ARGN})
+	if (PPCFW_PARENT)
+		set(install_name
+			"/System/Library/Frameworks/${PPCFW_PARENT}.framework/Versions/A/Frameworks/${name}.framework/Versions/A/${name}")
+	else ()
+		set(install_name "/System/Library/Frameworks/${name}.framework/Versions/A/${name}")
+	endif ()
+	set(versions "")
+	if (DYLIB_COMPAT_VERSION)
+		list(APPEND versions COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION})
+	endif ()
+	if (DYLIB_CURRENT_VERSION)
+		list(APPEND versions CURRENT_VERSION ${DYLIB_CURRENT_VERSION})
+	endif ()
+	set(cf "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(${name}
+		SOURCES ${PPCFW_SOURCES}
+		COMPILE_DEPENDS "${cf}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES ${PPCFW_INCLUDE_DIRECTORIES} "${cf}/corefoundation" "${cf}/corefoundation/include"
+		COMPILE_OPTIONS -fconstant-cfstrings ${PPCFW_COMPILE_OPTIONS}
+		OUTPUT_NAME ${name}
+		INSTALL_NAME "${install_name}"
+		${versions}
+		LIBRARIES system ${PPCFW_LIBRARIES}
+		STATIC_LIBGCC)
+	add_dependencies(${name}_ppc cf_ppc_mirror)
+	darling_ppc_merge(${name} ${name})
 endfunction()
 
 cmake_policy(POP)

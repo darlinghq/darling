@@ -496,6 +496,9 @@ static void* injector(void* arg)
 		// Opening the menu can take a while: its tracking ends with the release
 		for (int i = 0; i < 100 && !g_menuEnded; i++)
 			usleep(100000);
+		// the button takes the choice, draws itself and then sends the item's command, after the tracking
+		for (int i = 0; i < 50 && g_commandCount == 0; i++)
+			usleep(100000);
 		g_menuChosen = 0;
 		GetControlData(g_controls[kMenuButton], kControlEntireControl, kControlBevelButtonMenuValueTag, sizeof(SInt16), &g_menuChosen, NULL);
 		g_menuCommands = g_commandCount;
