@@ -23,11 +23,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @implementation NSGlyphGenerator
 
 + sharedGlyphGenerator {
-    NSGlyphGenerator *shared = nil;
-
-    if (shared == nil)
-        shared = [self new];
-
+    static NSGlyphGenerator *shared = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        shared = [NSGlyphGenerator new];
+    });
     return shared;
 }
 
