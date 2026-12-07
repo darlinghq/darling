@@ -1,6 +1,9 @@
 # Host test of src/tools/codesign/signature.c (the reader behind `codesign -v` and `-d`): Apple's
 # signatures in darlingserver's fixtures must read and verify, and adhoc-sign's must too
 
+# OpenSSL::Crypto from src/buildtools is not visible here: imported targets belong to their directory
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+
 add_executable(codesign-signature-check check_signature.c
 	${CMAKE_CURRENT_SOURCE_DIR}/../signature.c
 	${CMAKE_SOURCE_DIR}/src/buildtools/adhoc-sign.c)
