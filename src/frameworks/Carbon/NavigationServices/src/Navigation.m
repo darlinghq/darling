@@ -33,6 +33,7 @@
 #include <CoreServices/CoreServices.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sys/xattr.h>
 #include <stdlib.h>
 #include <string.h>
@@ -166,15 +167,18 @@ static BOOL makeSaveReply(NavDialogRef dialog, NSURL* url)
 }
 
 // The panel class, once the application framework is loaded (it is not linked: see the top of the file)
+static BOOL appKitLoaded;
+static pthread_once_t appKitOnce = PTHREAD_ONCE_INIT;
+
+static void loadAppKit(void)
+{
+	appKitLoaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
+}
+
 static Class appKitClass(NSString* name)
 {
-	static BOOL loaded;
-	static dispatch_once_t once;
-
-	dispatch_once(&once, ^{
-		loaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
-	});
-	return loaded ? NSClassFromString(name) : Nil;
+	pthread_once(&appKitOnce, loadAppKit);
+	return appKitLoaded ? NSClassFromString(name) : Nil;
 }
 
 static Class filePanelClass(void)
@@ -189,7 +193,7 @@ static void runDialog(NavDialogRef dialog)
 
 	dialog->userAction = kNavUserActionCancel;
 	sendEvent(dialog, kNavCBStart);
-	@autoreleasepool
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
 	{
 		if (panelClass)
 		{
@@ -208,12 +212,20 @@ static void runDialog(NavDialogRef dialog)
 				saved = YES;
 		}
 	}
+	[pool drain];
 	if (saved)
 		dialog->userAction = kNavUserActionSaveAs;
 	dialog->running = false;
 	sendEvent(dialog, kNavCBUserAction);
 	sendEvent(dialog, kNavCBTerminate);
 }
+
+#if !__BLOCKS__
+static void runDialogTimer(CFRunLoopTimerRef timer, void* info)
+{
+	runDialog((NavDialogRef) info);
+}
+#endif /* __BLOCKS__ */
 
 OSStatus NavDialogRun(NavDialogRef inDialog)
 {
@@ -222,10 +234,19 @@ OSStatus NavDialogRun(NavDialogRef inDialog)
 	if (inDialog->running)
 		return kNavWrongDialogStateErr;
 	inDialog->running = true;
+#if __BLOCKS__
 	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
 		runDialog(inDialog);
 	});
 	CFRunLoopWakeUp(CFRunLoopGetMain());
+#else
+	// without Blocks: a timer that fires at once, on the main run loop in the common modes
+	CFRunLoopTimerContext context = { 0, inDialog, NULL, NULL, NULL };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, runDialogTimer, &context);
+	CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+	CFRunLoopWakeUp(CFRunLoopGetMain());
+#endif /* __BLOCKS__ */
 	return noErr;
 }
 
@@ -506,7 +527,7 @@ static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord*
 	AECreateDesc(typeNull, NULL, 0, &reply->selection);
 	dialog.userAction = kNavUserActionCancel;
 	sendEvent(&dialog, kNavCBStart);
-	@autoreleasepool
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
 	{
 		Class panelClass = appKitClass(kind == kNavChooseSave ? @"NSSavePanel" : @"NSOpenPanel");
 
@@ -573,6 +594,7 @@ static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord*
 			}
 		}
 	}
+	[pool drain];
 	sendEvent(&dialog, kNavCBUserAction);
 	sendEvent(&dialog, kNavCBTerminate);
 	return result;
