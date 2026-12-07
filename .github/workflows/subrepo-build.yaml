@@ -1,0 +1,128 @@
+name: Darling subrepo build
+
+# Builds the cache units of tools/ci/units.json that the caller found missing in the store,
+# for one slice, and packs each one's install tree. Reusable, so that a subrepo can call it
+# from its own repository later: set `units` to the unit it owns and check it out in place
+# of the Darling submodule.
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: The Mach-O slice to build (x86_64, arm64 or i386)
+        type: string
+        required: true
+      units:
+        description: JSON list of the units to build
+        type: string
+        required: true
+      layer:
+        description: The layer of the units (a unit comes after the units it depends on)
+        type: string
+        required: true
+      publish:
+        description: Upload the packed units to the store
+        type: boolean
+        default: false
+      store-repo:
+        description: Repository whose releases hold the store
+        type: string
+        required: true
+
+jobs:
+  build:
+    name: Build ${{ inputs.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions:
+      contents: write
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    # SUBREPO_SUBMODULE_BASE is for repositories whose submodule repositories do not all
+    # exist next to them, such as a fork: it maps this owner's URLs to another owner's.
+    - name: Checkout submodules
+      env:
+        SUBMODULE_BASE: ${{ vars.SUBREPO_SUBMODULE_BASE }}
+      run: |
+        if [ -n "$SUBMODULE_BASE" ]; then
+          git config --global url."$SUBMODULE_BASE".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
+        fi
+        git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper ninja-build zstd jq
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
+    # What this job's units depend on, as built by an earlier layer of this run (artifacts) or
+    # found in the store, goes back where the configure expects it: the tools in prebuilt/, the
+    # build tree overlay in build/.
+    - uses: actions/download-artifact@v4
+      with:
+        name: subrepo-plan
+        path: plan
+
+    - name: Download the units built in earlier layers
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: subrepo-built-*
+        path: built
+        merge-multiple: true
+
+    - name: Restore the units this one depends on
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        mkdir -p built build
+        python3 tools/ci/subrepo_ci.py restore-deps --job-units "$UNITS" --arch "${{ inputs.arch }}" \
+          --store-repo "${{ inputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Configure
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        start=$(date +%s)
+        python3 tools/ci/subrepo_ci.py configure-args --job-units "$UNITS" --arch "${{ inputs.arch }}" \
+          | CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" xargs -d '\n' cmake -S . -B build
+        echo "$(( $(date +%s) - start ))" > configure-seconds
+
+    - name: Build
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        targets=$(python3 tools/ci/subrepo_ci.py ninja-targets --job-units "$UNITS")
+        start=$(date +%s)
+        if [ -n "$targets" ]; then
+          CFLAGS="" CXXFLAGS="" OBJCFLAGS="" OBJCXXFLAGS="" CPPFLAGS="" LDFLAGS="" ninja -C build $targets
+        fi
+        echo "$(( $(date +%s) - start ))" > build-seconds
+        echo "Built $UNITS for ${{ inputs.arch }}: configure $(cat configure-seconds) s, build $(cat build-seconds) s" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Pack
+      env:
+        UNITS: ${{ inputs.units }}
+      run: |
+        for u in $(echo "$UNITS" | jq -r '.[]'); do
+          python3 tools/ci/subrepo_ci.py build --unit "$u" --arch "${{ inputs.arch }}" \
+            --build build --out out --seconds "$(( $(cat configure-seconds) + $(cat build-seconds) ))"
+        done
+
+    - name: Upload packed units
+      uses: actions/upload-artifact@v4
+      with:
+        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}
+        overwrite: true
+        path: out/assets
+
+    - name: Publish to the store
+      if: ${{ inputs.publish }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        for d in out/assets/*/; do
+          python3 tools/ci/subrepo_ci.py publish --unit "$(basename "$d")" --dir "$d" --store-repo "${{ inputs.store-repo }}"
+        done
