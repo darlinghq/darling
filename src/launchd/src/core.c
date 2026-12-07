@@ -18,6 +18,9 @@
 
 #include "config.h"
 #include "core.h"
+#ifdef DARLING
+#include "darling_session_user.h"
+#endif
 #include "internal.h"
 #include "helper.h"
 
@@ -3280,6 +3283,28 @@ jobmgr_import2(jobmgr_t jm, launch_data_t pload)
 		job_apply_defaults(j);
 #endif
 		launch_data_dict_iterate(pload, job_import_keys, j);
+#ifdef DARLING
+		/* The agents of the user's Aqua and Background sessions run as the
+		 * session's user, with its HOME, USER, LOGNAME, SHELL and TMPDIR, as
+		 * the user's own launchd runs them on macOS; this launchd hosts those
+		 * sessions as root (see jobmgr_find_by_name). A job that names its
+		 * UserName keeps it. */
+		if (session && launch_data_get_type(session) == LAUNCH_DATA_STRING
+				&& darling_session_is_user_session(launch_data_get_string(session))
+				&& !j->username && !j->groupname && !j->mach_uid) {
+			struct passwd user;
+			/* without opendirectoryd, as job_getpwnam() looks up the users of
+			 * system daemons */
+			si_search_module_set_flags("ds", 1);
+			bool found = darling_session_user(&user);
+			si_search_module_set_flags("ds", 0);
+			if (found) {
+				j->mach_uid = user.pw_uid;
+			} else {
+				job_log(j, LOG_WARNING, "No user for the %s session: the job runs as root", launch_data_get_string(session));
+			}
+		}
+#endif
 		if (!uuid_is_null(j->expected_audit_uuid)) {
 			uuid_string_t uuid_str;
 			uuid_unparse(j->expected_audit_uuid, uuid_str);
