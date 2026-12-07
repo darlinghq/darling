@@ -25,6 +25,7 @@
 #import <objc/runtime.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 NSString *const NSCollectionElementKindSectionHeader =
         @"UICollectionElementKindSectionHeader";
@@ -155,6 +156,7 @@ static NSCollectionViewLayoutAttributes *adjustedSupplementaryCopy(
 }
 
 @interface NSCollectionViewFlowLayout ()
+- (void) _setDefaults;
 - (NSCollectionViewLayoutAttributes *) _gapInEmptySection: (NSInteger) section;
 @end
 
@@ -165,17 +167,106 @@ static NSCollectionViewLayoutAttributes *adjustedSupplementaryCopy(
 }
 
 - (instancetype) init {
-    if ((self = [super init]) != nil) {
-        _itemSize = NSMakeSize(50, 50);
-        _minimumLineSpacing = 10;
-        _minimumInteritemSpacing = 10;
-    }
+    if ((self = [super init]) != nil)
+        [self _setDefaults];
     return self;
 }
 
-// The archived properties are not restored yet; a flow layout from a nib has the defaults of -init
+- (void) _setDefaults {
+    _itemSize = NSMakeSize(50, 50);
+    _minimumLineSpacing = 10;
+    _minimumInteritemSpacing = 10;
+}
+
+// A flow layout archives only the settings that differ from the defaults of -init, under these keys: sizes and
+// insets are NSValue objects (NS.special 2 and 12), spacings and flags plain numbers, the scroll direction its enum
+// value. Not documented. Evidence: black-box observation, archiving layouts with the public API on macOS 26.1 (tier 2;
+// darling's tests/collection-view.md). The estimated item size was not archived, so it is neither written nor read.
+// Test: uifoundation_flow_layout_coding.m
+static NSString *const kItemSizeKey = @"NSItemSize";
+static NSString *const kInteritemSpacingKey = @"NSInteritemSpacing";
+static NSString *const kLineSpacingKey = @"NSLineSpacing";
+static NSString *const kScrollDirectionKey = @"NSScrollDirection";
+static NSString *const kSectionInsetKey = @"NSSectionInset";
+static NSString *const kHeaderReferenceSizeKey = @"NSHeaderReferenceSize";
+static NSString *const kFooterReferenceSizeKey = @"NSFooterReferenceSize";
+static NSString *const kHeadersPinKey = @"NSSectionHeadersPinToVisibleBounds";
+static NSString *const kFootersPinKey = @"NSSectionFootersPinToVisibleBounds";
+
+// Reads the structure (a size or edge insets) archived under `key` into `out`, which holds `size` bytes.
+// QUIRK: a value of another kind does not make decoding fail. A value that is not an NSValue is ignored
+// (the field keeps its default); an NSValue whose contents have the field's size is read as the field,
+// whatever its type; any other NSValue (an NSNumber, say) sets the field to zero. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 and 26.7.3, x86_64 (tier 2).
+// Test: uifoundation_flow_layout_coding.m, test_unusual_values_do_not_raise
+static void decodeStructure(NSCoder *coder, NSString *key, void *out, NSUInteger size) {
+    id value = [coder decodeObjectForKey: key];
+    if (![value isKindOfClass: [NSValue class]])
+        return;
+    NSUInteger valueSize = 0;
+    NSGetSizeAndAlignment([value objCType], &valueSize, NULL);
+    if (valueSize == size)
+        [value getValue: out];
+    else
+        memset(out, 0, size);
+}
+
 - (instancetype) initWithCoder: (NSCoder *) coder {
-    return [self init];
+    // Not -init: a subclass's -init would run and its settings would survive wherever the archive holds a default
+    if ((self = [super init]) == nil)
+        return nil;
+    [self _setDefaults];
+    if (![coder allowsKeyedCoding]) {
+        Class cls = [self class];
+        [self release];
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %s] is not implemented for coder %@", cls, sel_getName(_cmd), coder];
+    }
+    if ([coder containsValueForKey: kItemSizeKey])
+        decodeStructure(coder, kItemSizeKey, &_itemSize, sizeof(_itemSize));
+    if ([coder containsValueForKey: kInteritemSpacingKey])
+        _minimumInteritemSpacing = [coder decodeDoubleForKey: kInteritemSpacingKey];
+    if ([coder containsValueForKey: kLineSpacingKey])
+        _minimumLineSpacing = [coder decodeDoubleForKey: kLineSpacingKey];
+    // The archived value is taken as it is, also when it is neither direction (macOS 10.14.4 and 26.7.3).
+    if ([coder containsValueForKey: kScrollDirectionKey])
+        _scrollDirection = (NSCollectionViewScrollDirection) [coder decodeIntegerForKey: kScrollDirectionKey];
+    if ([coder containsValueForKey: kSectionInsetKey])
+        decodeStructure(coder, kSectionInsetKey, &_sectionInset, sizeof(_sectionInset));
+    if ([coder containsValueForKey: kHeaderReferenceSizeKey])
+        decodeStructure(coder, kHeaderReferenceSizeKey, &_headerReferenceSize, sizeof(_headerReferenceSize));
+    if ([coder containsValueForKey: kFooterReferenceSizeKey])
+        decodeStructure(coder, kFooterReferenceSizeKey, &_footerReferenceSize, sizeof(_footerReferenceSize));
+    if ([coder containsValueForKey: kHeadersPinKey])
+        [self setSectionHeadersPinToVisibleBounds: [coder decodeBoolForKey: kHeadersPinKey]];
+    if ([coder containsValueForKey: kFootersPinKey])
+        [self setSectionFootersPinToVisibleBounds: [coder decodeBoolForKey: kFootersPinKey]];
+    return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [super encodeWithCoder: coder];
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %s] is not implemented for coder %@", [self class], sel_getName(_cmd), coder];
+    if (_itemSize.width != 50 || _itemSize.height != 50)
+        [coder encodeObject: [NSValue valueWithSize: _itemSize] forKey: kItemSizeKey];
+    if (_minimumInteritemSpacing != 10)
+        [coder encodeDouble: _minimumInteritemSpacing forKey: kInteritemSpacingKey];
+    if (_minimumLineSpacing != 10)
+        [coder encodeDouble: _minimumLineSpacing forKey: kLineSpacingKey];
+    if (_scrollDirection != NSCollectionViewScrollDirectionVertical)
+        [coder encodeInteger: _scrollDirection forKey: kScrollDirectionKey];
+    if (!NSEdgeInsetsEqual(_sectionInset, NSEdgeInsetsZero))
+        [coder encodeObject: [NSValue valueWithEdgeInsets: _sectionInset] forKey: kSectionInsetKey];
+    if (!NSEqualSizes(_headerReferenceSize, NSZeroSize))
+        [coder encodeObject: [NSValue valueWithSize: _headerReferenceSize] forKey: kHeaderReferenceSizeKey];
+    if (!NSEqualSizes(_footerReferenceSize, NSZeroSize))
+        [coder encodeObject: [NSValue valueWithSize: _footerReferenceSize] forKey: kFooterReferenceSizeKey];
+    if ([self sectionHeadersPinToVisibleBounds])
+        [coder encodeBool: YES forKey: kHeadersPinKey];
+    if ([self sectionFootersPinToVisibleBounds])
+        [coder encodeBool: YES forKey: kFootersPinKey];
 }
 
 - (void) dealloc {
