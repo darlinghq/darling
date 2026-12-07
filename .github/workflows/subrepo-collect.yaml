@@ -53,7 +53,10 @@ jobs:
       x86_64: ${{ steps.plan.outputs.x86_64 }}
       arm64: ${{ steps.plan.outputs.arm64 }}
       i386: ${{ steps.plan.outputs.i386 }}
+      native: ${{ steps.plan.outputs.native }}
       store-repo: ${{ steps.plan.outputs.store-repo }}
+      deb-date: ${{ steps.plan.outputs.deb-date }}
+      deb-distro: ${{ steps.plan.outputs.deb-distro }}
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -69,7 +72,10 @@ jobs:
         store="${{ vars.SUBREPO_STORE_REPO || github.event.pull_request.base.repo.full_name || github.repository }}"
         python3 tools/ci/subrepo_ci.py plan --store-repo "$store" > plan.json
         echo "store-repo=$store" >> "$GITHUB_OUTPUT"
+        echo "deb-date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+        echo "deb-distro=$(lsb_release -cs)" >> "$GITHUB_OUTPUT"
         for a in x86_64 arm64 i386; do echo "$a=$(jq -c ".pipelines[\"$a\"]" plan.json)" >> "$GITHUB_OUTPUT"; done
+        echo "native=$(jq -c '.native' plan.json)" >> "$GITHUB_OUTPUT"
         jq -r '.entries[] | "\(.unit) \(.arch) \(.base) \(if .hit then "store hit" else "miss" end)"' plan.json | tee -a "$GITHUB_STEP_SUMMARY"
 
     - uses: actions/upload-artifact@v4
@@ -126,9 +132,87 @@ jobs:
       store-repo: ${{ needs.plan.outputs.store-repo }}
       container: ${{ needs.image.outputs.container }}
 
+  native:
+    name: Native ${{ matrix.arch }}
+    needs: [plan, image]
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.native != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.native) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/subrepo-build.yaml
+    with:
+      arch: ${{ matrix.arch }}
+      units: ${{ matrix.units }}
+      layer: ${{ matrix.layer }}
+      group: ${{ matrix.group }}
+      shard: ${{ matrix.shard }}
+      runs-on: ${{ matrix.runs_on }}
+      publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+      store-repo: ${{ needs.plan.outputs.store-repo }}
+      container: ${{ matrix.arch == 'arm64' && needs.image.outputs.container-arm64 || needs.image.outputs.container }}
+
+  collect-native-arm64:
+    name: Package darling-core-native (arm64)
+    needs: [plan, image, native]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04-arm
+    container: ${{ fromJSON(needs.image.outputs.container-arm64) }}
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    - name: Install dependencies
+      if: ${{ needs.image.outputs.container-arm64 == 'null' }}
+      run: |
+        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper zstd jq
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: subrepo-plan
+        path: plan
+
+    - name: Download native arm64 unit built in this run
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        name: subrepo-built-native-arm64-0-native-0
+        path: built
+
+    - name: Restore native arm64 unit
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p built
+        python3 tools/ci/subrepo_ci.py restore --plan plan/plan.json --built built --work work \
+          --out trees --only-unit native --only-arch arm64 --store-repo "${{ needs.plan.outputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Assemble darling-core-native (arm64)
+      env:
+        DEB_DATE: ${{ needs.plan.outputs.deb-date }}
+        DEB_DISTRO: ${{ needs.plan.outputs.deb-distro }}
+      run: |
+        mkdir -p components/core_native
+        cp -a trees/native/arm64/core_native/. components/core_native/
+        ./tools/debian/make-deb --prebuilt components --arch-only
+        mkdir dist-arm64 && mv ../*_arm64.deb dist-arm64/
+        ls -l dist-arm64
+
+    - name: Upload native arm64 deb
+      uses: actions/upload-artifact@v4
+      with:
+        name: deb-native-arm64
+        overwrite: true
+        path: dist-arm64/
+
   collect:
     name: Collect subrepo artifacts
-    needs: [plan, x86_64, arm64, i386]
+    needs: [plan, x86_64, arm64, i386, native, collect-native-arm64]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
@@ -155,13 +239,19 @@ jobs:
         path: built
         merge-multiple: true
 
+    - name: Download darling-core-native (arm64)
+      uses: actions/download-artifact@v4
+      with:
+        name: deb-native-arm64
+        path: dist-arm64
+
     - name: Restore every unit
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         mkdir -p built
         python3 tools/ci/subrepo_ci.py restore --plan plan/plan.json --built built --work work \
-          --out trees --store-repo "${{ needs.plan.outputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          --out trees --native-arch amd64 --store-repo "${{ needs.plan.outputs.store-repo }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
     # Mach-O files of a unit are joined with lipo from the toolchain unit; the merge checks
     # that every slice, with its ad-hoc signature, comes out of the universal file unchanged.
@@ -187,13 +277,17 @@ jobs:
 
     # The packages are made by debian/rules from these trees, as from a build, then checked.
     - name: Assemble the packages
+      env:
+        DEB_DATE: ${{ needs.plan.outputs.deb-date }}
+        DEB_DISTRO: ${{ needs.plan.outputs.deb-distro }}
       run: |
         # copies debian/ into scratch trees, which has to be before the staged packages are in it
         python3 tests/debian-packaging.py
         ./tools/debian/make-deb --prebuilt components
-        mkdir dist && mv ../*.deb dist
+        mkdir dist && mv ../*.deb dist/ && cp dist-arm64/*.deb dist/
         ls -l dist
-        python3 tests/deb-file-overlaps.py dist/*.deb
+        python3 tests/deb-file-overlaps.py dist/*_all.deb dist/*_amd64.deb
+        python3 tests/deb-file-overlaps.py dist/*_all.deb dist/*_arm64.deb
         for d in dist/*.deb; do echo "== $d"; dpkg-deb -I "$d" | grep -E 'Package:|Architecture:|Depends:' ; done > dist/package-list.txt
         for d in dist/*.deb; do dpkg-deb --fsys-tarfile "$d" | tar -t | sort > "dist/$(basename "$d" .deb).files"; done
         cp plan/plan.json dist/
@@ -204,8 +298,8 @@ jobs:
       continue-on-error: true
       run: |
         sudo apt-get update
-        # darling-cli-devenv conflicts with the GUI packages
-        debs=$(ls "$PWD"/dist/*.deb | grep -v -E '/darling-cli-devenv_')
+        # darling-cli-devenv conflicts with the GUI packages; _arm64.deb is for arm64 hosts
+        debs=$(ls "$PWD"/dist/*.deb | grep -v -E '/darling-cli-devenv_|_arm64\.deb$')
         sudo apt-get install -y $debs 2>&1 | tail -15
         dpkg -l 'darling*' | tail -30
         darling --version || true
