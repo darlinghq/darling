@@ -13,7 +13,7 @@
 #define REGION_AT 0x10000000u
 #define TVECT_AT 0x30000000u
 #define WRITE_AT 0x5000u
-#define CAP 640
+#define CAP FX_MAX
 
 struct fake {
 	uint32_t next;
