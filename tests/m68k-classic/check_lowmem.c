@@ -19,9 +19,12 @@ int main(void)
 	CHECK("past the block is nothing", classic_image_at(&img, 0xFFFD, 4) == NULL);
 	CHECK("CurApName is a Pascal string", lm[0x910] == 11 && !memcmp(lm + 0x911, "Fixture App", 11));
 	CHECK("CurApRefNum", classic_get16(lm + 0x900) == 2);
+	CHECK("CurrentA5", classic_get32(lm + 0x904) == img.a5);
+	CHECK("CurStackBase", classic_get32(lm + 0x908) == img.stack_base);
+	CHECK("ApplLimit", classic_get32(lm + 0x130) == img.appl_limit);
+	CHECK("CurJTOffset", classic_get16(lm + 0x934) == img.jt_offset);
 	CHECK("ROM85", classic_get16(lm + 0x28E) == 0x7FFF);
 	CHECK("ROMBase", classic_get32(lm + 0x2AE) == img.identity);
-	CHECK("the globals the later steps own start at 0", classic_get32(lm + 0x904) == 0 && classic_get32(lm + 0x908) == 0 && classic_get32(lm + 0x130) == 0 && classic_get16(lm + 0x934) == 0);
 	CHECK("Ticks starts at 0", classic_get32(lm + 0x16A) == 0);
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
 	CHECK("WindowList is empty", classic_get32(lm + 0x9D6) == 0);

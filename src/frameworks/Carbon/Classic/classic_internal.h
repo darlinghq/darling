@@ -29,6 +29,21 @@ uint32_t classic_support_length(uint32_t nstubs);
 enum classic_status classic_build_traps(const struct classic_host *host, struct classic_image *img,
 	struct classic_error *err);
 
+/* CODE 0 (Segment Manager, Figure 7-2), validated: header fields and the jump table that follows the header. */
+struct classic_code0 {
+	const uint8_t *jt;
+	uint32_t above, below, jt_length, jt_offset;
+};
+
+/* Reads SIZE (warning through the host, filling the SIZE fields of img) and CODE 0, before anything is mapped. */
+enum classic_status classic_read_size(const struct classic_host *host, const struct classic_res *res, struct classic_image *img,
+	struct classic_error *err);
+enum classic_status classic_read_code0(const struct classic_res *res, struct classic_code0 *c, struct classic_error *err);
+
+/* Maps the A5 world and the stack and sets a5, jt_offset, jt_length, pc, a7, sr, stack_base and appl_limit. */
+enum classic_status classic_build_world(const struct classic_host *host, const struct classic_options *opt,
+	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err);
+
 /* The CFM-68K path (plan task C3 builds it): until then it only refuses, with the model or the unsupported message. */
 enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err);
 

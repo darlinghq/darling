@@ -54,7 +54,7 @@ static uint8_t *region_at(const struct classic_region *r, uint32_t address, uint
 
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length)
 {
-	const struct classic_region *regions[] = { &img->support };
+	const struct classic_region *regions[] = { &img->support, &img->world, &img->stack };
 	uint8_t *p;
 	size_t i;
 
@@ -75,6 +75,7 @@ void classic_image_free(struct classic_image *img)
 enum classic_status classic_build_image(const struct classic_host *host, const struct classic_options *opt,
 	struct classic_image *out, struct classic_error *err)
 {
+	struct classic_code0 code0;
 	enum classic_kind kind;
 
 	memset(out, 0, sizeof *out);
@@ -90,7 +91,10 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return classic_fail(err, CLASSIC_ERR_PPC, "%s has a PowerPC fragment: run it with LaunchCFMApp", opt->app_name);
 	if (kind == CLASSIC_KIND_CFM68K)
 		return classic_cfm68k_build(out, opt, err);
-	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, out, err))
+	if (classic_read_size(host, opt->res, out, err) || classic_read_code0(opt->res, &code0, err))
+		return err->status;
+	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, out, err)
+		|| classic_build_world(host, opt, &code0, out, err))
 		return err->status;
 	return classic_lowmem_init(out, opt, err);
 }

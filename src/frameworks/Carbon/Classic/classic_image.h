@@ -30,6 +30,7 @@ enum classic_status {
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
 	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
+	CLASSIC_ERR_NO_CODE,  /* no CODE 0 and no cfrg 0: not a classic application */
 	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
 	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
 	CLASSIC_ERR_UNSUPPORTED,  /* a CFM-68K application, whose loader is not built yet (plan task C3) */
@@ -56,12 +57,17 @@ struct classic_res {
 	int (*get)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length);
 };
 
+/* 512 KB: the partition of an application with no SIZE resource (Toolbox Essentials p. 2-30; GUESS C13). */
+#define CLASSIC_DEFAULT_PARTITION (512u * 1024)
+#define CLASSIC_DEFAULT_STACK (1024u * 1024)  /* GUESS C14 */
+
 struct classic_options {
 	enum classic_model model;
 	/* The file name as Mac OS Roman bytes, at most 31 of them: CurApName. The caller converts from the host's
 	   encoding (Launch68kApp); the builder counts bytes and guesses nothing. */
 	const char *app_name;
 	int16_t refnum;        /* the application's resource file reference number: CurApRefNum */
+	uint32_t stack_size;   /* 0 for CLASSIC_DEFAULT_STACK */
 	const struct classic_res *res;
 };
 
@@ -120,7 +126,16 @@ struct classic_image {
 	struct classic_region support;
 	uint32_t dispatcher, native_base, nstubs;
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
-	uint32_t a5, stack_base, appl_limit, jt_offset, identity;  /* what the low-memory globals are set from */
+	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
+	struct classic_region stack;
+	uint32_t a5, stack_base, appl_limit, jt_offset, jt_length, identity;  /* what the low-memory globals are set from */
+	/* The registers the 68k starts with: the first jump table entry, the top of the stack, supervisor mode with the
+	   interrupt mask clear (plan section 3); A5 is in a5 and every other register is 0. */
+	uint32_t pc, a7;
+	uint16_t sr;
+	/* From the SIZE resource (or the defaults): flags as in the Rez template (Toolbox Essentials p. 2-116), sizes in bytes. */
+	uint16_t size_flags;
+	uint32_t partition_size, partition_min;
 };
 
 static inline uint32_t classic_stub_address(const struct classic_image *img, uint32_t id)
