@@ -20,6 +20,10 @@ on:
         description: The group of the units, to tell the jobs of one layer and slice apart
         type: string
         required: true
+      shard:
+        description: The shard of the group, to tell the jobs of one layer apart
+        type: string
+        required: true
       layer:
         description: The layer of the units (a unit comes after the units it depends on)
         type: string
@@ -95,7 +99,7 @@ jobs:
       uses: actions/download-artifact@v4
       continue-on-error: true
       with:
-        pattern: subrepo-built-*
+        pattern: subrepo-built-${{ inputs.arch }}-*
         path: built
         merge-multiple: true
 
@@ -139,7 +143,7 @@ jobs:
     - name: Upload packed units
       uses: actions/upload-artifact@v4
       with:
-        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}
+        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}
         overwrite: true
         path: out/assets
 
@@ -148,6 +152,4 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        for d in out/assets/*/; do
-          python3 tools/ci/subrepo_ci.py publish --unit "$(basename "$d")" --dir "$d" --store-repo "${{ inputs.store-repo }}"
-        done
+        python3 tools/ci/subrepo_ci.py publish --assets out/assets --plan plan/plan.json --store-repo "${{ inputs.store-repo }}"

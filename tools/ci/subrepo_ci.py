@@ -29,11 +29,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 import urllib.error
 import urllib.request
 
 SCHEMA = 1
-MAX_LAYERS = 5
+MAX_LAYERS = 6
+DEFAULT_COST = 0.2  # minutes of a unit that the costs file does not know
 FIXED_SLICES = ("host", "native")  # slices of units that do not depend on the slice a job builds
 TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20", "i386": "i386-apple-darwin20"}
 # the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
@@ -46,35 +48,66 @@ MACHO_MAGICS = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b
 
 
 def git_id(path):
-    return subprocess.check_output(["git", "rev-parse", "HEAD:" + path], text=True).strip()
+    """The git id of a path of the superproject: of the tree or the file, or, for a directory inside a submodule, of the
+    submodule's commit (which stands for everything under it)."""
+    while True:
+        r = subprocess.run(["git", "rev-parse", "HEAD:" + path], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r.stdout.strip()
+        if "/" not in path:
+            sys.exit("git_id: %s is not in HEAD: %s" % (path, r.stderr.strip()))
+        path = path.rsplit("/", 1)[0]
 
 
 def sha256(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def expand_unit(u):
-    """A unit that names its directory ("dir") gets the usual fields: the program directories of the
-    cli component (the components it installs to are read from its install scripts), built for the 64-bit slices against the core unit and the toolchain. "path" is the
-    submodule the directory belongs to when it is not the directory itself (file/file)."""
+def expand_unit(name, u):
+    """A unit that names its directory ("dir") is a unit of that one directory, added with darling_add_unit(<name> <dir>):
+    the program and library directories, built for the 64-bit slices against the core unit and the toolchain unless
+    "arches" says otherwise. "path" is the submodule the directory belongs to when it is not the directory itself
+    (file/file), "extra_paths" more of what its key covers (what it links against that is not a unit)."""
     d = u.get("dir")
     if not d:
         return u
     u = dict(u)
+    u["mode"] = "unit"
+    u["cmake_unit"] = name
+    u["dirs"] = [d]
     u["paths"] = [u.get("path", d)] + u.get("extra_paths", [])
     u.setdefault("arches", ["x86_64", "arm64"])
     u.setdefault("hard", ["sysroot", "toolchain"])
     u.setdefault("group", "cli")
-    u.setdefault("ninja_targets", [d + "/all"])
-    u["install_dirs"] = [d]
     return u
+
+
+def expand_dirs_unit(name, e):
+    """A unit of directories added with darling_add_unit(<name> <dir>): its build tree and its install are packed, so
+    that later units import it instead of building it. e: dirs, and deps (the units that its dirs link against)."""
+    return {"mode": "unit", "cmake_unit": name, "dirs": e["dirs"], "paths": e["dirs"], "group": e.get("group", "fw"),
+            "arches": e.get("arches", ["x86_64", "arm64", "i386"]),
+            "hard": ["sysroot", "toolchain"] + e.get("deps", [])}
 
 
 def load_units(path):
     cfg = json.load(open(path))
     if cfg.get("schema") != SCHEMA:
         sys.exit("units.json: unsupported schema")
-    cfg["units"] = {n: expand_unit(u) for n, u in cfg["units"].items()}
+    units = {n: expand_unit(n, u) for n, u in cfg["units"].items()}
+    extra = os.path.join(os.path.dirname(os.path.abspath(path)), "frameworks.json")
+    if os.path.exists(extra):
+        for n, e in json.load(open(extra)).items():
+            if n == "rest":
+                units["rest"]["hard"] = sorted(set(units["rest"].get("hard", [])) | set(e["deps"]))
+                units["rest"]["paths"] = e["paths"]
+                units["rest"]["imports_all"] = True
+            elif n in units:  # a unit of a directory of units.json: what it links against
+                units[n]["hard"] = sorted(set(units[n]["hard"]) | set(e["deps"]))
+            else:
+                units[n] = expand_dirs_unit(n, e)
+    cfg["units"] = units
+    cfg.setdefault("pipeline_arches", ["x86_64", "arm64", "i386"])
     return cfg
 
 
@@ -88,6 +121,13 @@ def slice_of(cfg, unit, arch):
     return arches[0] if len(arches) == 1 and arches[0] in FIXED_SLICES else arch
 
 
+def has_slice(cfg, unit, arch):
+    """Whether a unit is built for a slice: the programs of the cli part have the 64-bit slices, and a dependency
+    that a slice does not have is not one of that slice."""
+    arches = cfg["units"][unit]["arches"]
+    return arch in arches or (len(arches) == 1 and arches[0] in FIXED_SLICES)
+
+
 def unit_key(cfg, unit, arch, env, memo=None):
     memo = {} if memo is None else memo
     arch = slice_of(cfg, unit, arch)
@@ -99,7 +139,7 @@ def unit_key(cfg, unit, arch, env, memo=None):
     inputs = {
         "schema": SCHEMA, "unit": unit, "arch": arch, "env": env, "salt": cfg.get("salt", ""),
         "paths": {p: git_id(p) for p in u["paths"]},
-        "hard": {d: unit_key(cfg, d, arch, env, memo)["key"] for d in u.get("hard", [])},
+        "hard": {d: unit_key(cfg, d, arch, env, memo)["key"] for d in u.get("hard", []) if has_slice(cfg, d, arch)},
         "flags": cfg["cmake_args"] if u.get("darwin", True) else "host",
         "global": {p: git_id(p) for p in cfg["global_paths"]} if u.get("darwin", True) else {},
         # how the unit is built; pack_version, bumped when the packing changes, covers how it is packed
@@ -113,11 +153,22 @@ def unit_key(cfg, unit, arch, env, memo=None):
 
 
 def asset_base(entry):
-    return "%s.%s.%s" % (entry["sha12"], entry["arch"], entry["key"][:12])
+    return "%s.%s.%s" % (entry["unit"], entry["arch"], entry["key"][:12])
 
 
-def asset_url(repo, unit, name):
-    return "https://github.com/%s/releases/download/ci--%s/%s" % (repo, unit, name)
+def pack_arch(name):
+    """The slice in the name of a pack, <unit>.<arch>.<key12>.tar.zst (the name of a unit can have dots)."""
+    return name[:-len(".tar.zst")].split(".")[-2]
+
+
+def store_tag(cfg, unit, arch):
+    """The release that holds a unit: one per group and slice, so that a job publishes with a few calls, the plan lists
+    what is stored with a few more, and a release stays under the 1000 assets that GitHub allows."""
+    return "ci--%s-%s" % (cfg["units"][unit].get("group", unit), arch)
+
+
+def asset_url(repo, tag, name):
+    return "https://github.com/%s/releases/download/%s/%s" % (repo, tag, name)
 
 
 def probe(url, attempts=4):
@@ -139,15 +190,12 @@ def probe(url, attempts=4):
         time.sleep(2 ** attempt)
 
 
-def release_assets(repo, unit, attempts=4):
-    """The names of the assets of the release of a unit: one authenticated API call per unit, instead of
-    one probe per slice, which GitHub answers with 5xx when there are many. None: the release is not there."""
-    req = urllib.request.Request("https://api.github.com/repos/%s/releases/tags/ci--%s" % (repo, unit),
-                                 headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+def api_get(url, attempts=4):
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
-                return {x["name"] for x in json.load(r)["assets"]}
+                return json.load(r)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
@@ -159,14 +207,62 @@ def release_assets(repo, unit, attempts=4):
         time.sleep(2 ** (attempt + 1))
 
 
-def layer_of(cfg, unit):
-    deps = cfg["units"][unit].get("hard", [])
-    return 1 + max((layer_of(cfg, d) for d in deps if not cfg["units"][d].get("pseudo")), default=-1)
+def release_listing(repo, tag):
+    """The assets of a release (a few calls, whatever their number), as the API gives them; None: the release is
+    not there."""
+    release = api_get("https://api.github.com/repos/%s/releases/tags/%s" % (repo, tag))
+    if release is None:
+        return None
+    assets, page = [], 1
+    while True:
+        batch = api_get("https://api.github.com/repos/%s/releases/%d/assets?per_page=100&page=%d" % (repo, release["id"], page)) or []
+        assets += batch
+        if len(batch) < 100:
+            return assets
+        page += 1
+
+
+def release_assets(repo, tag):
+    """The names of the assets of a release; None: the release is not there."""
+    assets = release_listing(repo, tag)
+    return None if assets is None else {x["name"] for x in assets}
+
+
+def layer_of(cfg, unit, memo=None):
+    """The job layer of a unit: after its dependencies, at most MAX_LAYERS - 2 (the units deeper than that build
+    what they link against that is not restored, as every unit that it depends on may be at the same layer); the
+    rest of the tree is last."""
+    memo = {} if memo is None else memo
+    if unit not in memo:
+        deps = [d for d in cfg["units"][unit].get("hard", []) if not cfg["units"][d].get("pseudo")]
+        natural = 1 + max((layer_of(cfg, d, memo) for d in deps), default=-1)
+        memo[unit] = MAX_LAYERS - 1 if unit == "rest" else min(natural, MAX_LAYERS - 2)
+    return memo[unit]
+
+
+def imported_closure(cfg, units, arch=None):
+    """Every unit that the jobs of these units restore: all that they depend on, directly or through others, that is at
+    an earlier layer (those at the layer of the unit, which only the cap makes, are built in the job)."""
+    memo, out = {}, set()
+    for u in units:
+        mine, seen, todo = layer_of(cfg, u, memo), set(), list(cfg["units"][u].get("hard", []))
+        if cfg["units"][u].get("imports_all"):
+            # the rest of the tree builds and installs what is not a unit, so every unit is imported, though its key
+            # depends on the ones it links against only
+            todo += [n for n, x in cfg["units"].items() if x.get("mode") in IMPORTED_MODES]
+        while todo:
+            d = todo.pop()
+            if d in seen or cfg["units"][d].get("pseudo") or (arch and not has_slice(cfg, d, arch)):
+                continue
+            seen.add(d)
+            todo += cfg["units"][d].get("hard", [])
+        out |= {d for d in seen if layer_of(cfg, d, memo) < mine}
+    return out
 
 
 def check_plan(cfg, entries, layers):
     """What the jobs rely on: every dependency of a unit that has to be built is in the store or built by a job of
-    an earlier layer, and no two jobs name their artifact alike (the second would replace the first)."""
+    an earlier layer, every unit it restores has an entry for its slice, and no two jobs name their artifact alike (the second would replace the first)."""
     by = {(e["unit"], e["arch"]): e for e in entries}
     problems = []
     for e in entries:
@@ -176,13 +272,19 @@ def check_plan(cfg, entries, layers):
         for d in u.get("hard", []):
             if cfg["units"][d].get("pseudo"):
                 continue
+            if not has_slice(cfg, d, e["arch"]):
+                continue
             dep = by.get((d, slice_of(cfg, d, e["arch"])))
             if dep is None:
                 problems.append("%s %s needs %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
-            elif not dep["hit"] and dep["layer"] >= e["layer"]:
+            elif not dep["hit"] and (dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] < MAX_LAYERS - 2)):
                 problems.append("%s %s (layer %d) needs %s (layer %d), which is not in the store and not built before it"
                                 % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
-    names = collections.Counter((j["arch"], j["layer"], j["group"]) for layer in layers for j in layer)
+        # what the job restores (cmd_restore_deps), which for `rest` is every unit that has the slice
+        for d in sorted(imported_closure(cfg, [e["unit"]], e["arch"])):
+            if cfg["units"][d].get("mode", "install") != "install" and (d, slice_of(cfg, d, e["arch"])) not in by:
+                problems.append("%s %s restores %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
+    names = collections.Counter((j["arch"], j["layer"], j["group"], j["shard"]) for layer in layers for j in layer)
     problems += ["two jobs would upload the artifact %s" % (k,) for k, n in names.items() if n > 1]
     if problems:
         sys.exit("the plan is inconsistent:\n  " + "\n  ".join(problems))
@@ -191,34 +293,102 @@ def check_plan(cfg, entries, layers):
 def cmd_plan(a):
     cfg = load_units(a.units)
     env = env_id()
-    memo, entries, groups = {}, [], {}
+    memo, entries, groups, listed = {}, [], {}, {}
     for unit, u in cfg["units"].items():
         if u.get("pseudo"):
             continue
-        assets = release_assets(a.store_repo, unit) if os.environ.get("GH_TOKEN") and not a.no_store else None
         for arch in u["arches"]:
             e = unit_key(cfg, unit, "x86_64" if arch in FIXED_SLICES else arch, env, memo)
             name = asset_base(e) + ".tar.zst"
+            tag = store_tag(cfg, unit, arch)
             if a.no_store:
                 hit = False
             elif os.environ.get("GH_TOKEN"):
-                hit = name in (assets or ())
+                if tag not in listed:
+                    listed[tag] = release_assets(a.store_repo, tag)
+                hit = name in (listed[tag] or ())
             else:
-                hit = probe(asset_url(a.store_repo, unit, name))
+                hit = probe(asset_url(a.store_repo, tag, name))
             layer = layer_of(cfg, unit)
-            entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "hit": hit,
+            entries.append({"unit": unit, "arch": arch, "key": e["key"], "base": asset_base(e), "tag": tag, "hit": hit,
                             "layer": layer, "mode": u.get("mode", "install")})
             if not hit:
                 build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
                 groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
-    # A unit is built after the units it depends on: one list of jobs per layer, the workflow runs
-    # the layers in turn.
-    layers = [[{"group": g, "arch": ar, "layer": ly, "units": json.dumps(sorted(set(us)))}
-               for (ly, g, ar), us in sorted(groups.items()) if ly == n] for n in range(MAX_LAYERS)]
-    if any(ly >= MAX_LAYERS for (ly, _, _) in groups):
-        sys.exit("more than %d layers of units" % MAX_LAYERS)
-    check_plan(cfg, entries, layers)
-    print(json.dumps({"env": env, "entries": entries, "layers": layers}, indent=1))
+    # A unit is built after the units it depends on: one list of jobs per layer, and one such list of layers per
+    # slice, which are separate pipelines (no unit imports a unit of another slice). A group of units of one layer
+    # is cut into shards of about the same cost, one job each.
+    table = load_table(a.units)
+    pipelines = {}
+    for (ly, g, ar), us in sorted(groups.items()):
+        if ly >= MAX_LAYERS:
+            sys.exit("more than %d layers of units" % MAX_LAYERS)
+        pipeline = pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
+        for k, shard in shards_of(cfg, g, sorted(set(us)), table):
+            pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "shard": k, "units": json.dumps(shard)})
+    for ar in cfg["pipeline_arches"]:
+        pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
+    check_plan(cfg, entries, [layer for p in pipelines.values() for layer in p])
+    print(json.dumps({"env": env, "entries": entries, "pipelines": pipelines}, indent=1))
+
+
+def load_costs(units_path):
+    path = os.path.join(os.path.dirname(os.path.abspath(units_path)), "costs.json")
+    return json.load(open(path)) if os.path.exists(path) else {}
+
+
+def lpt(units, costs, n):
+    """Cut the units into n lists of about the same cost: the dearest first, each into the lightest list."""
+    bins = [[0.0, []] for _ in range(n)]
+    for u in sorted(units, key=lambda x: (-costs.get(x, DEFAULT_COST), x)):
+        lightest = min(bins, key=lambda b: b[0])
+        lightest[0] += costs.get(u, DEFAULT_COST)
+        lightest[1].append(u)
+    return [sorted(b[1]) for b in bins]
+
+
+def make_shard_table(cfg, costs):
+    """The shard of every unit, from all the units of its group and layer (not from the ones that happen to be
+    missing): written to shards.json and committed, so that the shard of a unit does not change when others are
+    added, removed or rebuilt. A unit that is not in the table has a shard from a hash of its name."""
+    table = {}
+    for group, n in sorted(cfg.get("shards", {}).items()):
+        by_layer = collections.defaultdict(list)
+        for name, u in cfg["units"].items():
+            if u.get("group", name) == group and not u.get("pseudo"):
+                by_layer[layer_of(cfg, name)].append(name)
+        for layer, units in sorted(by_layer.items()):
+            for k, shard in enumerate(lpt(units, costs, n)):
+                table.update({u: k for u in shard})
+    return table
+
+
+def shard_of(cfg, group, unit, table):
+    n = max(1, cfg.get("shards", {}).get(group, 1))
+    return table.get(unit, zlib.crc32(unit.encode()) % n) % n
+
+
+def shards_of(cfg, group, units, table):
+    """The jobs of the units that have to be built: the units of one shard make one job. A shard with no unit to
+    build makes no job, and the shard of a unit is its own (shards.json), whatever else is built."""
+    by_shard = collections.defaultdict(list)
+    for u in units:
+        by_shard[shard_of(cfg, group, u, table)].append(u)
+    return sorted(by_shard.items())
+
+
+def load_table(units_path):
+    path = os.path.join(os.path.dirname(os.path.abspath(units_path)), "shards.json")
+    return json.load(open(path)) if os.path.exists(path) else {}
+
+
+def cmd_shards(a):
+    cfg = load_units(a.units)
+    table = make_shard_table(cfg, load_costs(a.units))
+    path = os.path.join(os.path.dirname(os.path.abspath(a.units)), "shards.json")
+    with open(path, "w") as f:
+        f.write("{\n" + ",\n".join("  %s: %d" % (json.dumps(u), table[u]) for u in sorted(table)) + "\n}\n")
+    print("%d units in %d shards" % (len(table), len(set(table.values()))))
 
 
 def run(cmd, **kw):
@@ -241,6 +411,8 @@ def cmd_build(a):
     u = cfg["units"][a.unit]
     e = key_of_plan(unit_key(cfg, a.unit, a.arch, env_id()), a.plan)
     mode = u.get("mode", "install")
+    if mode == "unit":
+        return build_unit(a, cfg, u, e)
     if mode != "install":
         return build_tree_unit(a, cfg, u, e, mode)
     stage = os.path.join(a.out, "stage", a.unit)
@@ -426,14 +598,70 @@ def pack_files(root, names, pack):
         run(["tar", "-I", "zstd -T0 -3", "-cf", pack, "-C", root, "--files-from", listing.name])
 
 
-def buildtree_names(build, exclude, keep):
+def buildtree_names(build, exclude, keep, root=None):
+    """The files under root (the whole build tree by default), relative to the build tree, but the excluded ones."""
     names = []
-    for d, dirs, fs in os.walk(build):
+    for d, dirs, fs in os.walk(root or build):
         for f in fs + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
             rel = os.path.relpath(os.path.join(d, f), build)
             if any(fnmatch.fnmatch(rel, k) for k in keep) or not any(fnmatch.fnmatch(rel, x) for x in exclude):
                 names.append(rel)
     return sorted(names)
+
+
+PACK_EXCLUDE = ["*.o", "*.d", "*.dSYM", "*.dSYM/*", "*/CMakeFiles/*", "*/cmake_install.cmake", "*/CTestTestfile.cmake"]
+
+
+def unit_buildtree_names(build, description, dirs, u):
+    """What a unit puts in its pack of the build tree: its description, the files of its directories, and the
+    "build_paths" of its definition, which its targets write outside their directories (the certificate bundle
+    of openssl_certificates is made in <build>/certs and installed by the hostcerts directory of `rest`)."""
+    names = [description]
+    for d in dirs:
+        names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
+    for p in u.get("build_paths", []):
+        names += buildtree_names(build, [], [], os.path.join(build, p))
+    return names
+
+
+def build_unit(a, cfg, u, e):
+    """A unit of directories: its files in the build tree (what the units that link against it import, and the
+    description of its targets) under buildtree/, its install trees under install/<component>/."""
+    build = os.path.abspath(a.build)
+    stage = os.path.join(a.out, "stage", a.unit)
+    shutil.rmtree(stage, ignore_errors=True)
+    description = os.path.join("units", u["cmake_unit"] + ".cmake")
+    if not os.path.exists(os.path.join(build, description)):
+        sys.exit("%s: %s was not written" % (a.unit, description))
+    dirs = unit_dirs_from_file(build, os.path.join("units", u["cmake_unit"] + ".targets"))
+    names = unit_buildtree_names(build, description, dirs, u)
+    for n in names:
+        dst = os.path.join(stage, "buildtree", n)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.islink(os.path.join(build, n)):
+            os.symlink(os.readlink(os.path.join(build, n)), dst)
+        else:
+            shutil.copy2(os.path.join(build, n), dst)
+    installs = [(d, c) for d in dirs for c in install_components(build, d)]
+    if e["arch"] == "i386":
+        optional_executables(a.build)
+    for d, c in installs:
+        install_component(build, d, c, os.path.join(stage, "install", c))
+    if e["arch"] == "i386":
+        keep = fat_executables(build)
+        drop_executables(os.path.join(stage, "install"), keep)
+    os.makedirs(os.path.join(stage, "install"), exist_ok=True)
+    base = asset_base(e)
+    os.makedirs(os.path.join(a.out, "assets", a.unit), exist_ok=True)
+    pack = os.path.join(a.out, "assets", a.unit, base + ".tar.zst")
+    # members named buildtree/... and install/... (not ./buildtree), which restore and collect extract by name
+    run(["tar", "-I", "zstd -T0 -3", "-cf", pack, "-C", stage, "buildtree", "install"])
+    manifest = {"schema": SCHEMA, "unit": a.unit, "arch": e["arch"], "key": e["key"], "inputs": e["inputs"], "mode": "unit",
+                "build_files": len(names), "dirs": dirs, "size": os.path.getsize(pack), "build_seconds": a.seconds,
+                "run": os.environ.get("GITHUB_RUN_ID", ""), "image": os.environ.get("ImageVersion", "")}
+    json.dump(manifest, open(os.path.join(a.out, "assets", a.unit, base + ".json"), "w"), indent=1)
+    shutil.rmtree(stage, ignore_errors=True)
+    print("%s %s: %d build files, %d install trees, %d bytes, key %s" % (a.unit, e["arch"], len(names), len(installs), manifest["size"], e["key"][:12]))
 
 
 def build_tree_unit(a, cfg, u, e, mode):
@@ -468,29 +696,31 @@ def job_units(cfg, units):
     return [(n, cfg["units"][n]) for n in json.loads(units)]
 
 
+IMPORTED_MODES = ("buildtree", "unit")
+
+
 def cmd_configure_args(a):
     """One argument per line, for `xargs -d '\\n' cmake -S . -B build`."""
     cfg = load_units(a.units)
     jobs = job_units(cfg, a.job_units)
-    deps = {d for _, u in jobs for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")}
-    modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
-    modes.update({n: u.get("mode", "install") for n, u in jobs})
     if any(u.get("native") for _, u in jobs):
         # the Linux part: built for the host architecture, no slices (debian/rules: debbuild-native)
         print("\n".join(list(cfg["cmake_args"]) + ["-DDARLING_BUILD_MACHO=OFF"]))
         return
+    deps = imported_closure(cfg, [n for n, _ in jobs], a.arch)
     args = list(cfg["cmake_args"]) + ["-DDARLING_ARCHS=" + a.arch]
     if a.arch == "i386":
         args.append("-DDARLING_SKIP_EMPTY_SLICES=ON")  # the libraries of 64-bit code only have no i386 slice
-    tools = [n for n, m in modes.items() if m == "host-tools"]
-    if tools:
+    modes = {n: cfg["units"][n].get("mode", "install") for n in deps}
+    modes.update({n: u.get("mode", "install") for n, u in jobs})
+    if any(m == "host-tools" for m in modes.values()):
         args.append("-DDARLING_CROSS_BUILD=ON")
     if any(cfg["units"][d].get("mode") == "host-tools" for d in deps):
         args.append("-DDARLING_PREBUILT_TOOLS_DIR=" + os.path.abspath(a.tools_dir))
-    prebuilt = sorted({cfg["units"][d]["cmake_unit"] for d in deps if cfg["units"][d].get("mode") == "buildtree"})
+    prebuilt = sorted({cfg["units"][d]["cmake_unit"] for d in deps if cfg["units"][d].get("mode") in IMPORTED_MODES})
     if prebuilt:
         args.append("-DDARLING_PREBUILT_UNITS=" + ";".join(prebuilt))
-    exported = sorted({u["cmake_unit"] for _, u in jobs if u.get("mode") == "buildtree"})
+    exported = sorted({u["cmake_unit"] for _, u in jobs if u.get("mode") in IMPORTED_MODES})
     if exported:
         args.append("-DDARLING_EXPORT_UNITS=" + ";".join(exported))
     print("\n".join(args))
@@ -503,7 +733,7 @@ def cmd_ninja_targets(a):
         targets += u.get("ninja_targets", [])
         if u.get("ninja_all"):
             targets.append("all")
-        if u.get("mode") == "buildtree":
+        if u.get("mode") in IMPORTED_MODES:
             targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
     print("\n".join(targets))
 
@@ -549,7 +779,7 @@ def cmd_ninja_run(a):
         targets += u.get("ninja_targets", [])
         if u.get("ninja_all"):
             targets.append("all")
-        if u.get("mode") == "buildtree":
+        if u.get("mode") in IMPORTED_MODES:
             targets += open(os.path.join(a.build, "units", u["cmake_unit"] + ".targets")).read().split()
     if not targets:
         return
@@ -557,12 +787,13 @@ def cmd_ninja_run(a):
     if rc == 0:
         return
     if a.arch != "i386":
-        print("ninja failed (%d outputs): %s; running it once more" % (len(failed), " ".join(failed[:6])))
-        rc, failed = run_ninja(a.build, targets)
-        if rc != 0:
-            sys.exit(rc)
-        print("the second run succeeded: the failed outputs of the first lack a dependency")
-        return
+        for attempt in (2, 3):
+            print("ninja failed (%d outputs): %s; running it again (attempt %d of 3)" % (len(failed), " ".join(failed[:6]), attempt))
+            rc, failed = run_ninja(a.build, targets)
+            if rc == 0:
+                print("it succeeded: the failed outputs of the first run lack a dependency")
+                return
+        sys.exit(rc)
     missing = unbuilt_libraries(a.build)
     print("i386: %d failed outputs; libraries not built: %d" % (len(failed), len(missing)))
     if missing:
@@ -591,66 +822,145 @@ def optional_executables(build):
             open(p, "w").write("\n".join(new))
 
 
+def fetch_pack(a, plan, cfg, d):
+    """The pack of a unit: built earlier in this run, or from the store."""
+    e = plan[d, slice_of(cfg, d, a.arch)]
+    pack = os.path.join(a.built, d, e["base"] + ".tar.zst")
+    if not os.path.exists(pack):
+        if not e["hit"]:
+            sys.exit("%s %s: neither built before this job nor in the store" % (d, a.arch))
+        cmd_fetch(argparse.Namespace(tag=e["tag"], base=e["base"], out=os.path.join(a.work, "store", d), store_repo=a.store_repo))
+        pack = os.path.join(a.work, "store", d, e["base"] + ".tar.zst")
+    return pack
+
+
 def cmd_restore_deps(a):
     cfg = load_units(a.units)
     plan = {(e["unit"], e["arch"]): e for e in json.load(open(a.plan))["entries"]}
     build = os.path.abspath(a.build)
-    deps = sorted({d for _, u in job_units(cfg, a.job_units) for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")})
+    deps = sorted(imported_closure(cfg, [n for n, _ in job_units(cfg, a.job_units)], a.arch))
     for d in deps:
         mode = cfg["units"][d].get("mode", "install")
         if mode == "install":
             continue
-        e = plan[d, slice_of(cfg, d, a.arch)]
-        pack = os.path.join(a.built, d, e["base"] + ".tar.zst")
-        if not os.path.exists(pack):
-            if not e["hit"]:
-                sys.exit("%s %s: neither built before this job nor in the store" % (d, a.arch))
-            cmd_fetch(argparse.Namespace(unit=d, base=e["base"], out=os.path.join(a.work, "store", d), store_repo=a.store_repo))
-            pack = os.path.join(a.work, "store", d, e["base"] + ".tar.zst")
+        pack = fetch_pack(a, plan, cfg, d)
         dest = a.tools_dir if mode == "host-tools" else build
         os.makedirs(dest, exist_ok=True)
-        run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest])
+        if mode == "unit":
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest, "--strip-components=1", "buildtree"])
+        else:
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dest])
         print("%s %s: unpacked into %s" % (d, a.arch, dest))
 
 
-def gh(*args):
-    return subprocess.run(["gh", *args], check=False, capture_output=True, text=True)
+def gh(*args, timeout=120):
+    try:
+        return subprocess.run(["gh", *args], check=False, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(["gh", *args], 124, "", "timed out after %ds" % timeout)
+
+
+def retry_gh(args, attempts=6, what="", stop_on=(), timeout=120):
+    """gh with an answer: the API refuses now and then (5xx) and, when many assets are published, with its rate limit
+    (1000 requests an hour for the token of a job): then wait for the limit to be reset."""
+    for attempt in range(attempts):
+        r = gh(*args, timeout=timeout)
+        if r.returncode == 0 or any(s in r.stderr for s in stop_on):
+            return r
+        print("%s failed (%s), attempt %d of %d" % (what or args[0], r.stderr.strip()[:200] or ("exit %d" % r.returncode), attempt + 1, attempts), flush=True)
+        if attempt == attempts - 1:
+            break
+        err = r.stderr.lower()
+        if "secondary rate limit" in err:
+            time.sleep(min(60 * (attempt + 1), 300))
+        elif "rate limit" in err:
+            limit = gh("api", "rate_limit", "--jq", ".resources.core.reset")
+            wait = int(limit.stdout.strip() or 0) - int(time.time()) if limit.returncode == 0 else 60
+            time.sleep(min(max(wait, 30) + 5, 3700))
+        else:
+            time.sleep(min(5 * 2 ** attempt, 60))
+    return r
+
+
+MAX_ASSETS = 1000  # what GitHub allows a release
+HEADROOM = 300  # the jobs of a group publish to one release at the same time and delete the same oldest packs: room for all
+
+
+def stale_assets(assets, keep, need):
+    """The assets to delete so that `need` more fit in a release, and a headroom besides: the oldest ones that the plan
+    of this run does not name (the packs of earlier keys). None when the stale ones are too few for `need`."""
+    free = MAX_ASSETS - len(assets)
+    if free >= need + HEADROOM:
+        return []
+    stale = sorted((x for x in assets if x["name"] not in keep), key=lambda x: x["updated_at"])
+    if free + len(stale) < need:
+        return None
+    return stale[:need + HEADROOM - free]
+
+
+def make_room(repo, tag, need, keep):
+    assets = release_listing(repo, tag) or []
+    victims = stale_assets(assets, keep, need)
+    if victims is None:
+        sys.exit("%s holds %d assets, too many of them the packs of this plan, for %d more" % (tag, len(assets), need))
+    gone = ("Not Found", "HTTP 404")
+    for x in victims:
+        r = retry_gh(["api", "-X", "DELETE", "repos/%s/releases/assets/%d" % (repo, x["id"])],
+                     what="delete " + x["name"], stop_on=gone)
+        if r.returncode != 0 and not any(s in r.stderr for s in gone):  # another job of the group deleted it first
+            sys.exit("could not delete %s from %s: %s" % (x["name"], tag, r.stderr))
+    if victims:
+        print("%s: %d packs of earlier keys deleted to make room" % (tag, len(victims)), flush=True)
 
 
 def cmd_publish(a):
-    tag = "ci--" + a.unit
-    if gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
-        gh("release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
-           "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content.")
-    files = [os.path.join(a.dir, f) for f in sorted(os.listdir(a.dir))]
-    r = gh("release", "upload", tag, "-R", a.store_repo, "--clobber", *files)
-    if r.returncode != 0:
-        sys.exit("upload to %s failed: %s" % (tag, r.stderr))
+    """Upload the packs under a.assets/<unit>/, one release per group and slice: one call to find or make it, one to
+    upload what goes to it."""
+    cfg = load_units(a.units)
+    by_tag = collections.defaultdict(list)
+    for unit in sorted(os.listdir(a.assets)):
+        for f in sorted(os.listdir(os.path.join(a.assets, unit))):
+            if f.endswith(".tar.zst"):
+                by_tag[store_tag(cfg, unit, pack_arch(f))].append(os.path.join(a.assets, unit, f))
+    for tag, files in sorted(by_tag.items()):
+        if gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
+            r = retry_gh(["release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
+                          "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content."],
+                         what="create " + tag)
+            if r.returncode != 0 and gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
+                sys.exit("could not create the release %s: %s" % (tag, r.stderr))
+        keep = {e["base"] + ".tar.zst" for e in json.load(open(a.plan))["entries"]}
+        make_room(a.store_repo, tag, len(files), keep)
+        for i in range(0, len(files), 25):
+            r = retry_gh(["release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25]],
+                         what="upload to " + tag, timeout=300)
+            if r.returncode != 0:
+                sys.exit("upload to %s failed: %s" % (tag, r.stderr))
+        print("%s: %d packs published" % (tag, len(files)), flush=True)
 
 
 def cmd_fetch(a, attempts=6):
+    """A pack of the store. The public download does not count against the API limit of the token; the token is for when
+    it keeps failing."""
     name = a.base + ".tar.zst"
-    url = asset_url(a.store_repo, a.unit, name)
+    url = asset_url(a.store_repo, a.tag, name)
     os.makedirs(a.out, exist_ok=True)
     for attempt in range(attempts):
-        # With a token, the authenticated download: the anonymous one answers 5xx when many assets are fetched
-        # in a row. Without one, or when it fails, the public URL.
-        if os.environ.get("GH_TOKEN") and shutil.which("gh"):
-            r = gh("release", "download", "ci--" + a.unit, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber")
-            if r.returncode == 0:
-                return
         try:
             urllib.request.urlretrieve(url, os.path.join(a.out, name))
             return
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 sys.exit(3)
-            if e.code < 500 and e.code != 429 or attempt == attempts - 1:
+            if e.code < 500 and e.code != 429:
                 raise
         except (urllib.error.URLError, ConnectionError, TimeoutError):
-            if attempt == attempts - 1:
-                raise
+            pass
+        if attempt >= attempts - 3 and os.environ.get("GH_TOKEN") and shutil.which("gh"):
+            if gh("release", "download", a.tag, "-R", a.store_repo, "-p", name, "-D", a.out, "--clobber", timeout=300).returncode == 0:
+                return
         time.sleep(min(2 ** (attempt + 1), 30))
+    sys.exit("could not download %s from %s" % (name, a.tag))
 
 
 def cmd_restore(a):
@@ -661,13 +971,16 @@ def cmd_restore(a):
         pack = os.path.join(a.built, e["unit"], e["base"] + ".tar.zst")
         if not os.path.exists(pack):
             if e["hit"]:
-                cmd_fetch(argparse.Namespace(unit=e["unit"], base=e["base"], out=os.path.join(a.work, "store"), store_repo=a.store_repo))
+                cmd_fetch(argparse.Namespace(tag=e["tag"], base=e["base"], out=os.path.join(a.work, "store"), store_repo=a.store_repo))
                 pack = os.path.join(a.work, "store", e["base"] + ".tar.zst")
             else:
                 sys.exit("%s %s: not built and not in the store" % (e["unit"], e["arch"]))
         dst = os.path.join(a.out, e["unit"], e["arch"])
         os.makedirs(dst)
-        run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst])
+        if e["mode"] == "unit":  # the install trees are the part of the pack under install/
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst, "--strip-components=1", "install"])
+        else:
+            run(["tar", "-I", "zstd -d", "-xf", pack, "-C", dst])
         print("%s %s: %s" % (e["unit"], e["arch"], "store" if e["hit"] else "built in this run"))
 
 
@@ -701,7 +1014,9 @@ def cmd_merge(a):
             # script of several directories, as in a build of everything), but only the same thing.
             same = (os.path.islink(dst) and os.path.islink(srcs[0]) and os.readlink(dst) == os.readlink(srcs[0])) or \
                    (not os.path.islink(dst) and not os.path.islink(srcs[0]) and os.path.isfile(dst) and file_hash(dst) == file_hash(srcs[0]))
-            if not same:
+            # generated data (take-first) may differ too: the i386 slice of `rest` builds the certificate bundle that the
+            # units of the other slices make, in another order; the one written first stays
+            if not same and not any(fnmatch.fnmatch(rel, pat) for pat in a.take_first):
                 sys.exit("%s: another unit installs it too, as something else" % rel)
             return
         if os.path.islink(srcs[0]):
@@ -764,12 +1079,12 @@ def main():
     s.add_argument("--plan", default="")
     s.set_defaults(fn=cmd_build)
     s = sub.add_parser("publish")
-    s.add_argument("--unit", required=True)
-    s.add_argument("--dir", required=True)
+    s.add_argument("--assets", required=True)
+    s.add_argument("--plan", required=True, help="plan.json: its packs are never deleted to make room")
     s.add_argument("--store-repo", required=True)
     s.set_defaults(fn=cmd_publish)
     s = sub.add_parser("fetch")
-    s.add_argument("--unit", required=True)
+    s.add_argument("--tag", required=True)
     s.add_argument("--base", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--store-repo", required=True)
@@ -785,6 +1100,8 @@ def main():
         s.add_argument("--work", default="work")
         s.add_argument("--store-repo", default="")
         s.set_defaults(fn=fn)
+    s = sub.add_parser("shards", help="write shards.json, the shard of every unit")
+    s.set_defaults(fn=cmd_shards)
     s = sub.add_parser("restore")
     s.add_argument("--plan", required=True)
     s.add_argument("--built", required=True)

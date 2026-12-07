@@ -217,14 +217,6 @@
         "i386"
       ]
     },
-    "Heimdal": {
-      "dir": "src/external/Heimdal",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
     "IOKitUser": {
       "dir": "src/external/IOKitUser",
       "arches": [
@@ -246,22 +238,6 @@
     },
     "OpenLDAP": {
       "dir": "src/external/OpenLDAP",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
-    "SecurityTokend": {
-      "dir": "src/external/SecurityTokend",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
-    "SmartCardServices": {
-      "dir": "src/external/SmartCardServices",
       "arches": [
         "x86_64",
         "arm64",
@@ -603,14 +579,6 @@
         "i386"
       ]
     },
-    "openpam": {
-      "dir": "src/external/openpam",
-      "arches": [
-        "x86_64",
-        "arm64",
-        "i386"
-      ]
-    },
     "openssl": {
       "dir": "src/external/openssl/src",
       "path": "src/external/openssl",
@@ -621,7 +589,10 @@
       ]
     },
     "openssl_certificates": {
-      "dir": "src/external/openssl_certificates"
+      "dir": "src/external/openssl_certificates",
+      "build_paths": [
+        "certs"
+      ]
     },
     "passwordserver_sasl": {
       "dir": "src/external/passwordserver_sasl",
@@ -754,5 +725,9 @@
       "ninja_all": true
     }
   },
-  "pack_version": "1"
+  "pack_version": "2",
+  "shards": {
+    "fw": 4,
+    "cli": 2
+  }
 }
