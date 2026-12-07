@@ -365,8 +365,19 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 		}
 		break;
 	case EMU_PPC_EXCEPTION_ALIGNMENT:
-		sig = SIGBUS;
-		what = "a misaligned access";
+		// the misaligned accesses that the system carries out for the program (emu_ppc_align.c)
+		switch (emu_ppc_emulate_misaligned(cpu, &address)) {
+		case EMU_PPC_ALIGN_DONE:
+			return EMU_PPC_CONTINUE;
+		case EMU_PPC_ALIGN_FAULT:
+			sig = SIGSEGV;
+			what = "an invalid access";
+			break;
+		case EMU_PPC_ALIGN_NOT_EMULATED:
+			sig = SIGBUS;
+			what = "a misaligned access";
+			break;
+		}
 		break;
 	default:
 		sig = SIGSEGV;
