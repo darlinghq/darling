@@ -91,11 +91,17 @@ endif()
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
-  ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c)
+  ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
-target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads)
+target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads ${CMAKE_DL_LIBS})
+
+add_executable(test_cfm_host_posix ${CFM_DIR}/check_host_posix.c)
+target_compile_options(test_cfm_host_posix PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_host_posix PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_host_posix PRIVATE cfm_core)
+add_test(NAME cfm_host_posix COMMAND test_cfm_host_posix)
 
 add_executable(test_cfm_qd ${CFM_DIR}/check_qd.c)
 target_compile_options(test_cfm_qd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

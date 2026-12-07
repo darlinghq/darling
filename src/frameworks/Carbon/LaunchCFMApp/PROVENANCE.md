@@ -38,3 +38,5 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (Figure 2-6, "Procedure Information"), the ISA constants, and the descriptions of NewRoutineDescriptor,
   DisposeRoutineDescriptor and CallUniversalProc. A routine descriptor is the reverse thunk of `cfm_upp.c`. No binary
   was read or disassembled.
+- `cfm_host_posix.c`: the POSIX manual pages of mmap, mprotect, dlopen, dlsym and atexit, and, for the cache flush,
+  "PowerPC Microprocessor Family: The Programming Environments" (dcbst, icbi, sync, isync). No binary was read.
