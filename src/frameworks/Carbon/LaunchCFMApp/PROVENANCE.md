@@ -19,3 +19,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_bridge.c` (the other classic initialization calls): Inside Macintosh, "Macintosh Toolbox Essentials"
   chapters 3, 4 and 6 (InitMenus, InitWindows, InitDialogs), "Text" chapter 4 (InitFonts), "Memory" chapter 2
   (MaxApplZone), "Imaging With QuickDraw" chapter 8 (InitCursor). Apple's public archive PDFs; no binary was read.
+- `cfm_upp.c`: chapter 2, "Transition Vectors" (the `{code, TOC}` pair the thunk loads) and the Mac OS X ABI Function Call
+  Guide, 32-bit PowerPC (r0, r2 and r12 are volatile, so the thunk may use them and need not save r2). The six words are
+  our own encodings from the D, XL and XFX instruction formats of "PowerPC Microprocessor Family: The Programming
+  Environments"; `tests/ppc-cfm/check_upp.c` compares them with the output of the toolchain's assembler. No binary was
+  read or disassembled.
