@@ -248,6 +248,16 @@ static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 	return 0;
 }
 
+const char *pefrun_fault(void)
+{
+	return fault;
+}
+
+uint32_t pefrun_guest(const uint8_t *host)
+{
+	return ARENA_BASE + (uint32_t)(host - arena);
+}
+
 void pefrun_patch(uint32_t guest, uint32_t word)
 {
 	unsigned i;
@@ -415,8 +425,9 @@ void pefrun_run_exit_handlers(void)
 
 const struct cfm_host *pefrun_cfm_host(void)
 {
-	static const struct cfm_host host = { NULL, host_map, host_protect, host_open_library, host_lookup,
-		host_alloc_tvect, host_call, host_at_exit, host_bridge, host_flush };
+	static const struct cfm_host host = { .map = host_map, .protect = host_protect, .open_library = host_open_library,
+		.lookup = host_lookup, .alloc_tvect = host_alloc_tvect, .call = host_call, .at_exit = host_at_exit,
+		.bridge = host_bridge, .flush = host_flush };
 
 	return &host;
 }

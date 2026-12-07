@@ -83,7 +83,8 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 		io.imports = s.imports; io.import_capacity = l.symbol_count;
 		cfm_resolver(&r, &io.resolver);
 		pst = pef_prepare(&c, &io);
-		if (r.miss.reason == CFM_MISS_MEMORY)  /* a weak symbol would have hidden this as a 0 */
+		/* a weak symbol would have hidden these two as a 0 */
+		if (r.miss.reason == CFM_MISS_MEMORY || r.miss.reason == CFM_MISS_RUNTIME)
 			st = fail(err, CFM_ERR_MEMORY);
 		else if (pst != PEF_OK)
 			st = fail_pef(err, pst);

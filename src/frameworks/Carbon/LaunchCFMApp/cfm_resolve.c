@@ -46,17 +46,42 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 	return 0;
 }
 
+/* The address of a name of cfm_stdclib.h: code is a class 0 or 2 import and data class 1 (GUESS S6), and the first
+   one installs the code and the data. A failed install is CFM_MISS_RUNTIME, which cfm_prepare treats as fatal even
+   for a weak symbol. */
+static int runtime_address(struct cfm_resolve *r, const struct pef_import_library *lib,
+	const struct pef_import_symbol *sym, enum cfm_stdclib_kind kind, uint32_t *p)
+{
+	if ((sym->symbol_class == PEF_SYMBOL_DATA) != (kind == CFM_STDCLIB_DATA)) {
+		if (!sym->weak)
+			miss(r, CFM_MISS_CLASS, lib, sym);
+		return 0;
+	}
+	if (!r->stdclib.installed && !cfm_stdclib_install(r->host, &r->stdclib)) {
+		miss(r, CFM_MISS_RUNTIME, lib, sym);
+		return 0;
+	}
+	*p = cfm_stdclib_address(&r->stdclib, sym->name);
+	return 1;
+}
+
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
 	struct cfm_resolve *r = ctx;
+	enum cfm_stdclib_kind kind = strcmp(lib->name, "StdCLib") == 0 ? cfm_stdclib_kind(sym->name) : CFM_STDCLIB_NONE;
 	const struct cfm_bridge_routine *routine = cfm_bridge_find(lib->name, sym->name);
 	const char *path = cfm_library_path(lib->name);
 	uint32_t p;
 	uint8_t *vector;
 	int found;
 
-	if (routine != NULL)
+	if (kind != CFM_STDCLIB_NONE) {
+		/* runtime_address has recorded its own miss */
+		if (!runtime_address(r, lib, sym, kind, &p))
+			return 0;
+		found = 1;
+	} else if (routine != NULL)
 		found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 	else
 		found = path != NULL && r->host->lookup(r->host->ctx, path, sym->name, &p);
