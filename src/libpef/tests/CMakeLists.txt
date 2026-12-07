@@ -193,6 +193,24 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	set_tests_properties(pef_classic_mutant_nil_thePort PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "guest did not return: InitGraf: the pointer to thePort")
 
+	# A classic application's Mixed Mode calls: NewRoutineDescriptor makes a reverse thunk, CallUniversalProc calls it. The
+	# refusals (a 68K ISA, a pointer that no descriptor made, procedure information of a register based routine) stop the
+	# guest with the routine's message, which the ctest entry matches.
+	add_executable(test_pef_mixedmode ${CFM_DIR}/run_mixedmode.c)
+	target_compile_options(test_pef_mixedmode PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_mixedmode PRIVATE pefrun)
+	add_test(NAME pef_mixedmode COMMAND test_pef_mixedmode)
+	add_test(NAME pef_mixedmode_m68k COMMAND test_pef_mixedmode m68k)
+	set_tests_properties(pef_mixedmode_m68k PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: NewRoutineDescriptor: this is a 68K routine")
+	add_test(NAME pef_mixedmode_mutant_plain_pointer COMMAND test_pef_mixedmode --mutate=plain-pointer)
+	set_tests_properties(pef_mixedmode_mutant_plain_pointer PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the pointer is not a routine descriptor")
+	add_test(NAME pef_mixedmode_mutant_register_procinfo COMMAND test_pef_mixedmode --mutate=register-procinfo)
+	set_tests_properties(pef_mixedmode_mutant_register_procinfo PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the procedure information does not describe a stack-based routine")
+	set_tests_properties(pef_mixedmode PROPERTIES TIMEOUT 60)
+
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
 	# message relocation at the code section.
