@@ -87,6 +87,10 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CountMItems", cfm_tb_count_mitems },
 	{ "InterfaceLib", "InvalRect", cfm_tb_inval_rect },
 	{ "InterfaceLib", "ValidRect", cfm_tb_valid_rect },
+	{ "InterfaceLib", "GetVRefNum", cfm_tb_get_vrefnum },
+	{ "InterfaceLib", "OpenDeskAcc", cfm_tb_open_desk_acc },
+	{ "InterfaceLib", "StandardGetFile", cfm_tb_standard_get_file },
+	{ "InterfaceLib", "StandardPutFile", cfm_tb_standard_put_file },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

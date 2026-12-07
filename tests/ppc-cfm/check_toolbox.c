@@ -8,8 +8,9 @@ enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 512, MAX_CALLS = 32, SCRATCH_AT = GUE
 
 /* The Carbon routines the fake knows; a name not in the list does not exist. The code address is CODE_BASE + 16 * index. */
 static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
-	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect" };
-enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID };
+	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync" };
+enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB };
+enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
 
 struct fake {
 	uint8_t mem[GUEST_SIZE];
@@ -17,8 +18,14 @@ struct fake {
 	unsigned call_count;
 	uint32_t returns;        /* what every Carbon routine returns in r3 */
 	unsigned hidden;         /* the index of a routine that Carbon does not have, or 99 */
+	unsigned scratch_asked;
+	uint32_t scratch_length;
+	unsigned scratch_fails;
 	uint32_t port, window;   /* GetPort's answer and what GetWindowFromPort makes of it */
 	uint32_t windowref;      /* the one WindowRef that GetWindowPort answers for (a port that is a window itself) */
+	int16_t pb_err;          /* what PBGetFCBInfoSync answers, and the volume it reports when that is 0 */
+	int16_t pb_vref;
+	uint8_t pb_seen[FCB_SIZE];
 };
 
 static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
@@ -43,6 +50,15 @@ static int fake_carbon(void *ctx, const char *name, uint32_t *address)
 	return 0;
 }
 
+static uint32_t fake_scratch(void *ctx, uint32_t length)
+{
+	struct fake *f = ctx;
+
+	f->scratch_asked++;
+	f->scratch_length = length;
+	return f->scratch_fails ? 0 : SCRATCH_AT;
+}
+
 static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
 {
 	struct fake *f = ctx;
@@ -56,6 +72,14 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_R
 		return f->window;
 	if (code == CODE_BASE + 16 * I_WINDOW_PORT)
 		return f->windowref != 0 && args[0] == f->windowref ? 0xD0 : 0;
+	if (code == CODE_BASE + 16 * I_PB_FCB) {
+		uint8_t *pb = fake_guest(ctx, args[0], FCB_SIZE);
+
+		memcpy(f->pb_seen, pb, FCB_SIZE);
+		if (f->pb_err == 0)
+			put16(pb + FCB_AT_IOFCBVREFNUM, (uint16_t)f->pb_vref);
+		return 0xABCD0000u | (uint16_t)f->pb_err;  /* an OSErr is a short: the upper half of r3 is not part of it */
+	}
 	return f->returns;
 }
 
@@ -77,6 +101,7 @@ static void rig_init(struct rig *g)
 	g->f.hidden = 99;
 	g->tb.ctx = &g->f;
 	g->tb.carbon = fake_carbon;
+	g->tb.scratch = fake_scratch;
 	g->qd.ctx = &g->f;
 	g->qd.the_port = fake_port;
 	g->env.qd = &g->qd;
@@ -197,6 +222,21 @@ static void test_menus(void)
 		&& result == 0xA0);
 }
 
+static void fill(struct rig *g, uint32_t at, uint8_t byte, uint32_t length)
+{
+	memset(g->f.mem + (at - GUEST_BASE), byte, length);
+}
+
+static int all_bytes(const struct rig *g, uint32_t at, uint8_t byte, uint32_t length)
+{
+	uint32_t i;
+
+	for (i = 0; i < length; i++)
+		if (g->f.mem[at - GUEST_BASE + i] != byte)
+			return 0;
+	return 1;
+}
+
 static void test_windows(void)
 {
 	static const struct { const char *name; unsigned carbon; } both[] = { { "InvalRect", I_INVAL }, { "ValidRect", I_VALID } };
@@ -265,9 +305,83 @@ static void test_windows(void)
 	}
 }
 
+static void test_files(void)
+{
+	enum { OUT = GUEST_BASE + 100, REPLY = GUEST_BASE + 120, TYPES = GUEST_BASE + 110 };
+	struct rig g;
+	uint32_t result, i;
+	const char *m;
+	int clean;
+
+	rig_init(&g);
+	g.f.pb_vref = -2;
+	fill(&g, SCRATCH_AT, 0xEE, FCB_SIZE);
+	fill(&g, OUT, 0x77, 8);
+	CHECK("GetVRefNum succeeds", call(&g, "GetVRefNum", 0x00050007u, OUT, 0, 0, &result) == NULL && result == 0);
+	CHECK("through PBGetFCBInfoSync on a block of 62 bytes", g.f.scratch_asked == 1 && g.f.scratch_length == FCB_SIZE
+		&& g.f.call_count == 1 && call_n(&g, 0, I_PB_FCB, SCRATCH_AT, 0, 0));
+	clean = g.f.pb_seen[FCB_AT_IOREFNUM] == 0 && g.f.pb_seen[FCB_AT_IOREFNUM + 1] == 7;
+	for (i = 0; i < FCB_SIZE; i++)
+		clean = clean && (i == FCB_AT_IOREFNUM + 1 || g.f.pb_seen[i] == 0);
+	CHECK("whose only field is ioRefNum, a short, with ioFCBIndx 0 (the block is cleared)", clean);
+	CHECK("the volume of ioFCBVRefNum is stored big endian in *vRefNum", g.f.mem[OUT - GUEST_BASE] == 0xFF
+		&& g.f.mem[OUT - GUEST_BASE + 1] == 0xFE);
+	CHECK("and nothing else is written", all_bytes(&g, OUT + 2, 0x77, 6) && g.f.mem[OUT - GUEST_BASE - 1] == 0);
+
+	rig_init(&g);
+	g.f.pb_err = -51;
+	g.f.pb_vref = 9;
+	fill(&g, OUT, 0x77, 2);
+	CHECK("an error is the result, sign extended (rfNumErr)", call(&g, "GetVRefNum", 3, OUT, 0, 0, &result) == NULL
+		&& result == 0xFFFFFFCDu);
+	CHECK("and *vRefNum is left alone", g.f.mem[OUT - GUEST_BASE] == 0x77 && g.f.mem[OUT - GUEST_BASE + 1] == 0x77);
+	rig_init(&g);
+	g.f.pb_err = -51;
+	CHECK("an error needs no valid *vRefNum", call(&g, "GetVRefNum", 3, 0, 0, 0, &result) == NULL && result == 0xFFFFFFCDu);
+	rig_init(&g);
+	m = call(&g, "GetVRefNum", 3, 0, 0, 0, &result);
+	CHECK("but a success with no place to store the volume is refused by name", m != NULL && strstr(m, "GetVRefNum") != NULL);
+	rig_init(&g);
+	g.f.scratch_fails = 1;
+	m = call(&g, "GetVRefNum", 3, OUT, 0, 0, &result);
+	CHECK("no scratch memory is refused by name", m != NULL && strstr(m, "GetVRefNum") != NULL && g.f.call_count == 0);
+	rig_init(&g);
+	g.env.tb = NULL;
+	m = call(&g, "GetVRefNum", 3, OUT, 0, 0, &result);
+	CHECK("so is an environment without Carbon", m != NULL && strstr(m, "GetVRefNum") != NULL);
+	rig_init(&g);
+	g.f.hidden = I_PB_FCB;
+	m = call(&g, "GetVRefNum", 3, OUT, 0, 0, &result);
+	CHECK("a Carbon without PBGetFCBInfoSync is refused by name", m != NULL && strstr(m, "PBGetFCBInfoSync") != NULL);
+
+	rig_init(&g);
+	CHECK("OpenDeskAcc opens nothing and answers 0", call(&g, "OpenDeskAcc", GUEST_BASE, 0, 0, 0, &result) == NULL
+		&& result == 0 && g.f.call_count == 0);
+
+	rig_init(&g);
+	fill(&g, GUEST_BASE, 0xEE, 256);
+	CHECK("StandardGetFile cancels", call(&g, "StandardGetFile", 0xF1, 2, TYPES, REPLY, &result) == NULL && result == 0xF1);
+	CHECK("by zeroing the 88 bytes of the reply, sfGood first", all_bytes(&g, REPLY, 0, 88)
+		&& g.f.mem[REPLY - GUEST_BASE + 87] == 0);
+	CHECK("and no more than that", g.f.mem[REPLY - GUEST_BASE - 1] == 0xEE && g.f.mem[REPLY - GUEST_BASE + 88] == 0xEE
+		&& all_bytes(&g, TYPES, 0xEE, 4) && g.f.call_count == 0);
+	rig_init(&g);
+	fill(&g, GUEST_BASE, 0xEE, 256);
+	CHECK("StandardPutFile cancels", call(&g, "StandardPutFile", 0xF2, 0xF3, REPLY, 0, &result) == NULL
+		&& all_bytes(&g, REPLY, 0, 88) && g.f.mem[REPLY - GUEST_BASE - 1] == 0xEE && g.f.mem[REPLY - GUEST_BASE + 88] == 0xEE
+		&& g.f.call_count == 0);
+	rig_init(&g);
+	m = call(&g, "StandardGetFile", 0xF1, 2, TYPES, 0, &result);
+	CHECK("a reply that is not in guest memory is refused by name", m != NULL && strstr(m, "StandardGetFile") != NULL);
+	rig_init(&g);
+	m = call(&g, "StandardPutFile", 0xF2, 0xF3, GUEST_BASE + GUEST_SIZE - 87, 0, &result);
+	CHECK("so is one that runs past its end", m != NULL && strstr(m, "StandardPutFile") != NULL);
+}
+
 static void test_table(void)
 {
-	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect" };
+	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
+		"OpenDeskAcc", "StandardGetFile", "StandardPutFile" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -280,6 +394,7 @@ int main(void)
 {
 	test_table();
 	test_windows();
+	test_files();
 	test_menus();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

@@ -2,6 +2,7 @@
 #include "cfm_toolbox.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "cfm_bridge.h"
 
@@ -33,6 +34,17 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 static uint32_t low16(uint32_t word)
 {
 	return word & 0xFFFFu;
+}
+
+static uint32_t get16(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 8 | p[1];
+}
+
+static void put16(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 8);
+	p[1] = (uint8_t)v;
 }
 
 /* ---- Menu Manager ---- */
@@ -131,4 +143,85 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect)
 {
 	(void)result;
 	return update_rect(env, args, "ValidRect", "ValidWindowRect");
+}
+
+/* ---- File Manager, Standard File Package, Desk Manager ---- */
+
+/* The FCBPBRec that PBGetFCBInfo takes, in the 2-byte packing of Darling's Files.h (and of the Universal Interfaces
+   the guest was built with): the 24-byte header of every parameter block (qLink, qType, ioTrap, ioCmdAddr,
+   ioCompletion, ioResult, ioNamePtr, ioVRefNum), then ioRefNum, filler, ioFCBIndx, filler1, ioFCBFlNm, ioFCBFlags,
+   ioFCBStBlk, ioFCBEOF, ioFCBPLen, ioFCBCrPs, ioFCBVRefNum, ioFCBClpSiz, ioFCBParID. */
+enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
+
+/* GetVRefNum(refNum, *vRefNum): the volume that holds the open file, as Inside Macintosh: Files gives the way to
+   get it besides this call: PBGetFCBInfo with ioFCBIndx 0, the file named by ioRefNum, and ioFCBVRefNum read back.
+   The result is the OSErr of that call (rfNumErr for a reference number that is not open), and *vRefNum is written
+   only when it is noErr. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, r3, fcb;
+	uint8_t *block, *out;
+	const char *m;
+	int16_t err;
+
+	if (env->tb == NULL || env->tb->scratch == NULL)
+		return refusal("GetVRefNum", "this environment cannot call Darling's Carbon for ", "PBGetFCBInfoSync");
+	fcb = env->tb->scratch(env->tb->ctx, FCB_SIZE);
+	if (fcb == 0 || (block = env->guest(env->ctx, fcb, FCB_SIZE)) == NULL)
+		return refusal("GetVRefNum", "there is no guest memory for the parameter block of ", "PBGetFCBInfoSync");
+	memset(block, 0, FCB_SIZE);
+	put16(block + FCB_AT_IOREFNUM, low16(args[0]));
+	a[0] = fcb;
+	if ((m = carbon(env, "GetVRefNum", "PBGetFCBInfoSync", a, &r3)) != NULL)
+		return m;
+	err = (int16_t)low16(r3);
+	if (err == 0) {
+		if ((out = env->guest(env->ctx, args[1], 2)) == NULL)
+			return refusal("GetVRefNum", "vRefNum does not point into guest memory", "");
+		put16(out, get16(block + FCB_AT_IOFCBVREFNUM));
+	}
+	*result = (uint32_t)(int32_t)err;
+	return NULL;
+}
+
+/* OpenDeskAcc(deskAccName): opens nothing, because Darling has no desk accessories and no Apple menu items that are
+   desk accessories. Inside Macintosh: Devices says the result is a driver reference number only if the item opens
+   as a desk accessory and is undefined in every other case, so it is 0, which no driver has (GUESS T5). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+/* StandardGetFile and StandardPutFile answer that the user cancelled: Darling has no Standard File dialog and the
+   Navigation Services that replaced it has no PowerPC slice. Inside Macintosh: Files says the other fields of
+   the reply are valid only if sfGood is TRUE, so the record is all zero (GUESS T6). The record of the book
+   (Pascal TYPE StandardFileReply) with the 2-byte packing of a 68K record: sfGood 0, sfReplacing 1, sfType 2,
+   sfFile 6 (an FSSpec: vRefNum, parID, a Str63, 70 bytes), sfScript 76, sfFlags 78, sfIsFolder 80, sfIsVolume 81,
+   sfReserved1 82, sfReserved2 86, 88 bytes in all. */
+enum { SF_REPLY_SIZE = 88 };
+
+static const char *cancel_reply(const struct cfm_bridge_env *env, const char *routine, uint32_t reply)
+{
+	uint8_t *p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
+
+	if (p == NULL)
+		return refusal(routine, "the reply record is not in guest memory", "");
+	memset(p, 0, SF_REPLY_SIZE);
+	return NULL;
+}
+
+/* StandardGetFile(fileFilter, numTypes, typeList, *reply) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file)
+{
+	(void)result;
+	return cancel_reply(env, "StandardGetFile", args[3]);
+}
+
+/* StandardPutFile(prompt, defaultName, *reply) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file)
+{
+	(void)result;
+	return cancel_reply(env, "StandardPutFile", args[2]);
 }
