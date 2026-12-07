@@ -51,6 +51,12 @@ target_compile_options(test_pef_exports PRIVATE -std=c99 -Wall -Wextra -Wpedanti
 target_link_libraries(test_pef_exports PRIVATE pef_host)
 add_test(NAME pef_exports COMMAND test_pef_exports)
 
+add_executable(test_pef_m68k ${CMAKE_CURRENT_SOURCE_DIR}/pef_m68k.c)
+target_compile_options(test_pef_m68k PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_include_directories(test_pef_m68k PRIVATE ${PEF_DIR})
+target_link_libraries(test_pef_m68k PRIVATE pef_host)
+add_test(NAME pef_m68k COMMAND test_pef_m68k)
+
 # The hello fixture of LaunchCFMApp (tests/ppc-cfm) through libpef; -std=c11 and the launcher include path are
 # for B1b's cfm_initblock.h checks
 set(CFM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm)
