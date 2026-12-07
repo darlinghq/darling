@@ -43,3 +43,5 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_initblock.h` and `cfm_initblock.c`: "Inside Macintosh: PowerPC System Software", chapter 3 (Fragment Initialization Block, Fragment
   Location Record, Memory Location Record, Disk Location Record), a page Apple marks obsolete; the offsets are our arithmetic
   from it, pinned by the static assertions of the header. The values are GUESS L1. No binary was read.
+- `cfm_file.c`, `cfm_main.c`, `launchcfmapp.c`: our own program flow; the MacBinary unwrap is `src/libpef/include/pef/macbinary.h`
+  (shared with the host tools). Choices are GUESS L1, L3, L11, L13.

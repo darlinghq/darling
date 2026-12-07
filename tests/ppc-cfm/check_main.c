@@ -1,0 +1,240 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* cfm_main (cfm_main.c) as the launcher runs it, on files in the temporary directory: the command line, how a file that
+   cannot be used is reported (cfm_file_load's own refusals are in check_file.c), then the fixtures through the real POSIX host (mmap below 4 GiB, mprotect) with the library lookups
+   and the call faked. The fake call returns what the test says per call and records the vector and r3; the fragment
+   initialization block is read back from the memory the launcher gave it. */
+#define _GNU_SOURCE
+#include "cfm_host_posix.h"
+#include "cfm_initblock.h"
+#include "cfm_main.h"
+#include "cfm_test.h"
+#include "cfm_tmp.h"
+
+#include "fixture.h"
+
+enum { HINT = 0x50000000u, HINT_STEP = 0x01000000u, RECORD_MAX = 8 };
+
+static struct cfm_posix posix_state;
+static struct { uint32_t tvect, arg; } calls[RECORD_MAX];
+static uint32_t results[RECORD_MAX];  /* what the fake call returns, per call */
+static unsigned call_count;
+
+static uint32_t fake_call(uint32_t tvect, uint32_t arg)
+{
+	unsigned n = call_count++;
+
+	if (n < RECORD_MAX) {
+		calls[n].tvect = tvect;
+		calls[n].arg = arg;
+	}
+	return n < RECORD_MAX ? results[n] : 0;
+}
+
+static int fake_open(void *ctx, const char *path)
+{
+	(void)ctx;
+	return strcmp(path, "/usr/lib/libSystem.B.dylib") == 0;
+}
+
+static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	(void)ctx; (void)path;
+	*address = 0x5000;
+	return strcmp(name, "write") == 0;
+}
+
+/* Each run maps in a range of its own: the ones before it are still mapped */
+static void new_host(struct cfm_host *h)
+{
+	static uintptr_t hint = HINT;
+
+	cfm_posix_init(&posix_state, hint, fake_call, h);
+	hint += HINT_STEP;
+	h->open_library = fake_open;
+	h->lookup = fake_lookup;
+	memset(calls, 0, sizeof calls);
+	memset(results, 0, sizeof results);
+	call_count = 0;
+}
+
+/* cfm_main on a command line: its exit status; what it printed is in output */
+static char output[1024];
+
+static int run_args(int argc, char **argv, const struct cfm_host *h)
+{
+	FILE *f = tmpfile();
+	int status = cfm_main(argc, argv, h, f);
+	size_t n;
+
+	rewind(f);
+	n = fread(output, 1, sizeof output - 1, f);
+	output[n] = 0;
+	fclose(f);
+	return status;
+}
+
+static int run(const char *path, const struct cfm_host *h)
+{
+	char *argv[3] = { "LaunchCFMApp", (char *)(uintptr_t)path, NULL };
+
+	return run_args(path != NULL ? 2 : 1, argv, h);
+}
+
+static int said(const char *needle)
+{
+	return strstr(output, needle) != NULL;
+}
+
+static void test_command_line(void)
+{
+	struct cfm_host h;
+	char *argv[4] = { "LaunchCFMApp", "a", "b", NULL };
+
+	new_host(&h);
+	CHECK("no file: exit 2 and the usage line", run(NULL, &h) == 2 && said("usage: LaunchCFMApp <file.pef>"));
+	CHECK("two files: exit 2 and the usage line", run_args(3, argv, &h) == 2 && said("usage: LaunchCFMApp <file.pef>"));
+	CHECK("nothing ran", call_count == 0);
+}
+
+/* What cfm_main says of a file it cannot use: the file name and the reason, on one line, and exit status 1 */
+static void test_bad_files(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX];
+	char path[TMP_PATH], want[400];
+	size_t len = fixture_build("hello", pef, sizeof pef);
+
+	new_host(&h);
+	snprintf(path, sizeof path, "%s/missing", tmp_dir);
+	CHECK("a file that does not exist: exit 1, with its name and the reason",
+		run(path, &h) == 1 && said(path) && said("cannot open: No such file or directory") && said("LaunchCFMApp: "));
+	tmp_write("cut", pef, 20, path);
+	snprintf(want, sizeof want, "LaunchCFMApp: %s: ", path);
+	CHECK("a container cut after its tag is refused by libpef, with the file name",
+		run(path, &h) == 1 && said(want) && !said("neither"));
+	pef[33] = 200;  /* 200 sections: the table runs past the end of the file */
+	tmp_write("badsections", pef, len, path);
+	snprintf(want, sizeof want, "LaunchCFMApp: %s: ", path);
+	CHECK("a container libpef refuses is refused with the file name, not as a wrong kind of file",
+		run(path, &h) == 1 && said(want) && !said("neither"));
+	CHECK("none of them ran anything", call_count == 0);
+}
+
+static void test_run(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX], wrapped[MACBINARY_HEADER + FX_MAX + MACBINARY_TRAILER];
+	char path[TMP_PATH];
+	size_t len = fixture_build("hello", pef, sizeof pef);
+
+	new_host(&h);
+	results[0] = 0;
+	tmp_write("hello.pef", pef, len, path);
+	CHECK("hello: main's result 0 is exit 0", run(path, &h) == 0 && call_count == 1 && calls[0].arg == 0);
+	CHECK("and the output is empty", output[0] == 0);
+
+	new_host(&h);
+	results[0] = 7;
+	CHECK("main's result is the exit status", run(path, &h) == 7);
+
+	tmp_write("hello.bin", wrapped, tmp_macbinary(wrapped, pef, len), path);
+	new_host(&h);
+	results[0] = 9;
+	CHECK("the data fork of a MacBinary file runs the same", run(path, &h) == 9 && call_count == 1);
+}
+
+/* The Pascal string at a guest address, read from the memory the launcher mapped: the guest address is the host address */
+static const uint8_t *guest(uint32_t address)
+{
+	return (const uint8_t *)(uintptr_t)address;
+}
+
+static uint32_t be32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void test_lifecycle(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX];
+	char path[TMP_PATH];
+	size_t len = fixture_build("lifecycle", pef, sizeof pef);
+	const uint8_t *block;
+
+	tmp_write("lifecycle.pef", pef, len, path);
+	new_host(&h);
+	results[0] = 0x00010000u;  /* init: nonzero in the word, zero in the low 16 bits: success (GUESS L2) */
+	results[1] = 3;            /* main */
+	CHECK("lifecycle: exit status is main's", run(path, &h) == 3 && call_count == 2);
+	CHECK("init was called before main, with a block, and main with 0", calls[0].arg != 0 && calls[1].arg == 0
+		&& calls[0].tvect == calls[1].tvect + 8);
+	block = guest(calls[0].arg);
+	CHECK("the block says: context, closure and connection ids 1", be32(block) == 1 && be32(block + 4) == 1 && be32(block + 8) == 1);
+	CHECK("in memory", be32(block + 12) == CFM_WHERE_IN_MEMORY);
+	CHECK("the container is the file's bytes, where the block says", be32(block + 20) == len && memcmp(guest(be32(block + 16)), pef, len) == 0);
+	CHECK("in place is false", block[24] == 0);
+	CHECK("the name is the file's base name, a Pascal string",
+		be32(block + 28) == calls[0].arg + 48 && guest(be32(block + 28))[0] == 13 && memcmp(guest(be32(block + 28)) + 1, "lifecycle.pef", 13) == 0);
+	CHECK("the reserved words are 0", be32(block + 32) == 0 && be32(block + 36) == 0 && be32(block + 40) == 0 && be32(block + 44) == 0);
+	cfm_posix_run_term();
+	CHECK("term runs at exit, last, with 0", call_count == 3 && calls[2].tvect == calls[1].tvect + 16 && calls[2].arg == 0);
+
+	/* the same file as the data fork of a MacBinary file: the block gives the guest address of the fork, not of the file */
+	{
+		uint8_t wrapped[MACBINARY_HEADER + FX_MAX + MACBINARY_TRAILER];
+
+		tmp_write("lifecycle.bin", wrapped, tmp_macbinary(wrapped, pef, len), path);
+		new_host(&h);
+		CHECK("lifecycle in a MacBinary file runs", run(path, &h) == 0 && call_count == 2);
+		block = guest(calls[0].arg);
+		CHECK("its block says where the data fork is, and how long", be32(block + 20) == len
+			&& memcmp(guest(be32(block + 16)), pef, len) == 0);
+		CHECK("and the file name is the MacBinary file's", guest(be32(block + 28))[0] == 13
+			&& memcmp(guest(be32(block + 28)) + 1, "lifecycle.bin", 13) == 0);
+		cfm_posix_run_term();
+	}
+
+	new_host(&h);
+	results[0] = 1;  /* init fails */
+	results[1] = 5;
+	CHECK("a failed init is exit 1 with its error and the file name", run(path, &h) == 1 && said(path)
+		&& said("initialization routine failed (error 1)"));
+	CHECK("main did not run", call_count == 1);
+	cfm_posix_run_term();
+	CHECK("and term is not registered", call_count == 1);
+
+	new_host(&h);
+	results[0] = 0xFFFFu;  /* -1 in the low 16 bits */
+	CHECK("an init error of -1 is reported as -1", run(path, &h) == 1 && said("(error -1)"));
+	cfm_posix_run_term();
+}
+
+static void test_fragment_refusals(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX];
+	char path[TMP_PATH];
+	size_t len = fixture_build("missing-lib", pef, sizeof pef);
+
+	new_host(&h);
+	tmp_write("missing-lib.pef", pef, len, path);
+	CHECK("a library with no Mach-O mapping: exit 1, named", run(path, &h) == 1 && said("NoSuchLib") && said(path));
+	CHECK("nothing ran", call_count == 0);
+	memcpy(pef + 8, "m68k", 4);  /* the architecture field: a CFM-68K container */
+	tmp_write("m68k.pef", pef, len, path);
+	CHECK("a CFM-68K container", run(path, &h) == 1 && said("CFM-68K"));
+}
+
+int main(void)
+{
+	tmp_init("cfm_main");
+	test_command_line();
+	test_bad_files();
+	test_run();
+	test_lifecycle();
+	test_fragment_refusals();
+	tmp_cleanup();
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures != 0;
+}
