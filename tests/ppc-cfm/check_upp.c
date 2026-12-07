@@ -4,19 +4,15 @@
    threads (GUESS U2).
    Exits 77 (ctest SKIP_RETURN_CODE) if every check passed but the assembler was not found. */
 #define _POSIX_C_SOURCE 200809L
-#include <limits.h>
 #include <pthread.h>
 #include <sched.h>
-#include <spawn.h>
 #include <stdatomic.h>
 #include <stdlib.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include "cfm_test.h"
 #include "cfm_upp.h"
-
-extern char **environ;
+#include "ppc_as.h"
 
 enum { ARENA_PAGES = 16, FLUSH_MAX = 4096, THREADS = 8, SHARED_VECTORS = 100 };
 
@@ -145,103 +141,21 @@ static int same_words(uint32_t guest, uint32_t tvect)
 static const uint32_t oracle_vectors[] = { 0x30001234u, 0x80012345u, 0x0000ABCDu, 0xFFFF8000u, 0x00010000u, 0x7FFF0008u };
 enum { ORACLE_N = sizeof oracle_vectors / sizeof oracle_vectors[0] };
 
-/* The assembler of the ppc toolchain: $DARLING_PPC_TOOLCHAIN/bin/powerpc-apple-darwin8-as, else the one on PATH */
-static const char *find_as(char *buf, size_t cap)
-{
-	const char *tc = getenv("DARLING_PPC_TOOLCHAIN");
-
-	if (tc != NULL && *tc != 0) {
-		snprintf(buf, cap, "%s/bin/powerpc-apple-darwin8-as", tc);
-		return access(buf, X_OK) == 0 ? buf : NULL;
-	}
-	return "powerpc-apple-darwin8-as";
-}
-
-/* The bytes of the __text section of a 32-bit big-endian Mach-O object: its section table is the only part read */
-static int text_of(const uint8_t *o, size_t len, const uint8_t **text, uint32_t *size)
-{
-	uint32_t ncmds, off = 28, c;
-
-	if (len < 28 || be32(o) != 0xFEEDFACEu)
-		return 0;
-	ncmds = be32(o + 16);
-	for (c = 0; c < ncmds && off + 8 <= len; c++) {
-		uint32_t cmd = be32(o + off), cmdsize = be32(o + off + 4), n, s;
-
-		if (cmd == 1 && off + 56 <= len) {  /* LC_SEGMENT */
-			n = be32(o + off + 48);
-			for (s = 0; s < n && off + 56 + (s + 1) * 68 <= len; s++) {
-				const uint8_t *sec = o + off + 56 + s * 68;
-
-				if (strncmp((const char *)sec, "__text", 16) == 0 && be32(sec + 40) + (size_t)be32(sec + 36) <= len) {
-					*text = o + be32(sec + 40);
-					*size = be32(sec + 36);
-					return 1;
-				}
-			}
-		}
-		if (cmdsize < 8)
-			return 0;
-		off += cmdsize;
-	}
-	return 0;
-}
-
 /* Assembles the thunk text of every oracle vector; 1 and the bytes in out (ORACLE_N * 24) on success, 0 if there is
    no assembler, -1 if it failed */
 static int assemble(uint8_t *out)
 {
-	char as[PATH_MAX], dir[PATH_MAX], src[PATH_MAX + 8], obj[PATH_MAX + 8];
-	uint8_t object[4096];
-	const uint8_t *text;
-	uint32_t size;
-	FILE *f;
-	size_t n, i;
-	pid_t pid;
-	int status = 0, rc = -1;
-	const char *tmp = getenv("TMPDIR");
-	char *argv[5];
+	char source[ORACLE_N * 160 + 16] = "\t.text\n";
+	size_t i, size = 0;
+	int rc;
 
-	if (snprintf(dir, sizeof dir, "%s/cfm_upp_XXXXXX", tmp != NULL && *tmp != 0 ? tmp : "/tmp") >= (int)sizeof dir
-		|| mkdtemp(dir) == NULL)
-		return -1;
-	snprintf(src, sizeof src, "%s/t.s", dir);
-	snprintf(obj, sizeof obj, "%s/t.o", dir);
-	f = fopen(src, "w");
-	if (f == NULL)
-		goto out;
-	fputs("\t.text\n", f);
 	for (i = 0; i < ORACLE_N; i++)
-		fprintf(f, "\tlis r12,hi16(0x%08x)\n\tori r12,r12,lo16(0x%08x)\n\tlwz r0,0(r12)\n\tlwz r2,4(r12)\n\tmtctr r0\n\tbctr\n",
+		snprintf(source + strlen(source), sizeof source - strlen(source),
+			"\tlis r12,hi16(0x%08x)\n\tori r12,r12,lo16(0x%08x)\n\tlwz r0,0(r12)\n\tlwz r2,4(r12)\n\tmtctr r0\n\tbctr\n",
 			oracle_vectors[i], oracle_vectors[i]);
-	if (fclose(f) != 0)
-		goto out;
-	argv[0] = (char *)(uintptr_t)find_as(as, sizeof as);
-	if (argv[0] == NULL) {
-		rc = 0;
-		goto out;
-	}
-	argv[1] = "-o"; argv[2] = obj; argv[3] = src; argv[4] = NULL;
-	if (posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) != 0) {
-		rc = 0;  /* not on PATH */
-		goto out;
-	}
-	if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
-		goto out;
-	f = fopen(obj, "rb");
-	if (f == NULL)
-		goto out;
-	n = fread(object, 1, sizeof object, f);
-	fclose(f);
-	if (text_of(object, n, &text, &size) && size == ORACLE_N * CFM_THUNK_SIZE) {
-		memcpy(out, text, size);
-		rc = 1;
-	}
-out:
-	unlink(src);
-	unlink(obj);
-	rmdir(dir);
-	return rc;
+	rc = ppc_assemble_text(source, out, ORACLE_N * CFM_THUNK_SIZE, &size);
+
+	return rc == 1 && size != ORACLE_N * CFM_THUNK_SIZE ? -1 : rc;
 }
 
 static int skipped;
