@@ -8,7 +8,9 @@
 // time base is the host's. A run nested in a callback (mldr calling a guest function, which returns to a stub that
 // stops it) gives the outer run its registers back; a fault reaches the callback as a data exception; every thread has
 // its own context; a core that does not exist is a failure. The core is the one DARLING_PPC_CORE names, so ctest runs
-// the whole test once for each.
+// the whole test once for each. Code that is rewritten is seen through darling_ppc_protect and darling_ppc_invalidate,
+// as mldr reports it: a page reported read-only runs without a check that its code changed, so a core that translates
+// keeps the old code until the range is invalidated.
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -22,6 +24,8 @@
 
 uint32_t darling_ppc_abi_version(void);
 void darling_ppc_run(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops);
+void darling_ppc_invalidate(uint64_t start, uint64_t length);
+void darling_ppc_protect(uint64_t start, uint64_t length, int prot);
 
 #define CODE 0x30000000u
 
@@ -89,6 +93,7 @@ static const struct emu_ppc_host_ops ops = { on_sc, on_exception, time_base };
 static void run(uint32_t* code, const uint32_t* insns, size_t n, struct emu_ppc_cpu* cpu)
 {
 	put(code, insns, n);
+	darling_ppc_invalidate(CODE, 4096);
 	memset(cpu, 0, sizeof(*cpu));
 	cpu->pc = CODE;
 	calls = 0;
@@ -102,6 +107,7 @@ static void run(uint32_t* code, const uint32_t* insns, size_t n, struct emu_ppc_
 #define OUTER_PROGRAM (CODE + 0x300)
 #define STUB 0x30010000u
 #define UNREADABLE 0x50000000u
+#define REWRITTEN 0x30020000u
 #define CALL_GUEST 7
 
 static const struct emu_ppc_host_ops ops_nested;
@@ -144,6 +150,41 @@ static void* thread_main(void* result)
 	darling_ppc_run(&cpu, &ops_nested);
 	*(uint32_t*) result = cpu.gpr[3];
 	return NULL;
+}
+
+// Makes the guest code at REWRITTEN "li r3, value; stop", as mldr sees it done: the page becomes writable, is written,
+// and becomes read-only again, each reported to the backend. The old code stays in translated blocks.
+static void rewrite(uint32_t* page, uint32_t value)
+{
+	mprotect(page, 4096, PROT_READ | PROT_WRITE);
+	darling_ppc_protect(REWRITTEN, 4096, PROT_READ | PROT_WRITE);
+	put(page, (const uint32_t[]) { LI(3, value), LI(0, 252), SC1 }, 3);
+	mprotect(page, 4096, PROT_READ | PROT_EXEC);
+	darling_ppc_protect(REWRITTEN, 4096, PROT_READ | PROT_EXEC);
+}
+
+static uint32_t run_rewritten(void)
+{
+	struct emu_ppc_cpu cpu;
+	memset(&cpu, 0, sizeof(cpu));
+	cpu.pc = REWRITTEN;
+	darling_ppc_run(&cpu, &ops_nested);
+	return cpu.gpr[3];
+}
+
+// a thread that never ran guest code, as mldr's reports of mappings can come from
+static void* invalidate_main(void* range)
+{
+	darling_ppc_invalidate(((uint64_t*) range)[0], ((uint64_t*) range)[1]);
+	return NULL;
+}
+
+static void invalidate_on_other_thread(uint64_t start, uint64_t length)
+{
+	uint64_t range[2] = { start, length };
+	pthread_t thread;
+	pthread_create(&thread, NULL, invalidate_main, range);
+	pthread_join(thread, NULL);
 }
 
 static int run_guest_thread(uint32_t* result)
@@ -289,6 +330,34 @@ int main(void)
 	check(baseline_kb > 0 && growth_kb < 64 * 1024, "the contexts of threads that exited are gone");
 	if (growth_kb >= 64 * 1024)
 		printf("      the address space grew by %ld KiB\n", growth_kb);
+
+	// a core that translates runs the code it has until the range is invalidated; the interpreter always sees the new
+	const char* core = getenv("DARLING_PPC_CORE");
+	const int translates = core != NULL && (strcmp(core, "cached") == 0 || strcmp(core, "jit") == 0);
+	uint32_t* rewritten = mmap((void*) (uintptr_t) REWRITTEN, 4096, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (rewritten != (void*) (uintptr_t) REWRITTEN)
+	{
+		printf("FAIL: cannot map the page that is rewritten\n");
+		return 1;
+	}
+	rewrite(rewritten, 1);
+	check(run_rewritten() == 1, "the code of a read-only page runs");
+	rewrite(rewritten, 2);
+	if (translates)
+		check(run_rewritten() == 1, "translated code of a read-only page stays until it is invalidated");
+	darling_ppc_invalidate(REWRITTEN, 4);
+	check(run_rewritten() == 2, "the rewritten code runs after darling_ppc_invalidate");
+	rewrite(rewritten, 3);
+	invalidate_on_other_thread(REWRITTEN, 4096);
+	check(run_rewritten() == 3, "a thread that never ran guest code can invalidate for the others");
+	rewrite(rewritten, 4);
+	invalidate_on_other_thread((uint64_t) 1 << 32 | REWRITTEN, 4096);
+	invalidate_on_other_thread(REWRITTEN, 0);
+	if (translates)
+		check(run_rewritten() == 3, "a range past 4 GiB, or an empty one, invalidates nothing");
+	darling_ppc_invalidate(0, (uint64_t) 1 << 32);
+	check(run_rewritten() == 4, "a range of the whole 4 GiB invalidates the page");
 
 	munmap(code, 4096);
 	return failures ? 1 : 0;

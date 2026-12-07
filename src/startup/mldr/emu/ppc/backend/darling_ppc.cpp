@@ -23,11 +23,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "../emu_ppc_backend.h"
 
+#include <algorithm>
 #include <csignal>
 #include <memory>
 #include <mutex>
 
 #include "Core/PowerPC/CPUContext.h"
+#include "Core/PowerPC/CodeInvalidation.h"
+#include "Core/PowerPC/CodeProtection.h"
 #include "Core/PowerPC/CoreType.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Host.h"
@@ -148,6 +151,16 @@ PowerPC::CPUContext& ThisThreadContext()
 	return *t_context;
 }
 
+// The part of [start, start + length) that is guest memory, which is the low 4 GiB; false if there is none
+bool GuestRange(uint64_t start, uint64_t length, u32* address, u32* clamped)
+{
+	if (length == 0 || start > UINT32_MAX)
+		return false;
+	*address = static_cast<u32>(start);
+	*clamped = static_cast<u32>(std::min<uint64_t>(length, UINT32_MAX));
+	return true;
+}
+
 struct sigaction g_previous_segv;
 struct sigaction g_previous_bus;
 
@@ -207,4 +220,25 @@ extern "C" __attribute__((visibility("default"))) void darling_ppc_run(emu_ppc_c
 	DarlingHost host(cpu, ops, &ctx);
 	InstallHostFaultHandler();
 	ctx.Run(host);
+}
+
+extern "C" __attribute__((visibility("default"))) void darling_ppc_invalidate(uint64_t start, uint64_t length)
+{
+	u32 address, clamped;
+	if (!GuestRange(start, length, &address, &clamped))
+		return;
+	if (t_context)
+	{
+		t_context->InvalidateCode(address, clamped);
+		return;
+	}
+	// a thread that never ran guest code has no cache of its own to drop
+	PowerPC::InvalidationQueue::QueueForAll(address, clamped);
+}
+
+extern "C" __attribute__((visibility("default"))) void darling_ppc_protect(uint64_t start, uint64_t length, int prot)
+{
+	u32 address, clamped;
+	if (GuestRange(start, length, &address, &clamped))
+		PowerPC::ProtectCode(address, clamped, prot);
 }
