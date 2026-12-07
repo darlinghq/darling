@@ -47,9 +47,10 @@ set(_swift_release "swift-${SWIFT_TOOLCHAIN_DOWNLOAD_VERSION}-RELEASE")
 set(_swift_name "${_swift_release}-${_swift_platform}")
 set(SWIFT_TOOLCHAIN_DOWNLOADED_ROOT "${SWIFT_TOOLCHAIN_DOWNLOAD_DIR}/${_swift_name}")
 
-# Build directories that share SWIFT_TOOLCHAIN_DOWNLOAD_DIR must not download and unpack at the same time
+# Build directories that share SWIFT_TOOLCHAIN_DOWNLOAD_DIR must not download and unpack at the same time. No GUARD FILE:
+# CMake 4.2 crashes on it in a `cmake -P` script (no file lock scope), so the lock is process-wide and released below.
 file(MAKE_DIRECTORY "${SWIFT_TOOLCHAIN_DOWNLOAD_DIR}")
-file(LOCK "${SWIFT_TOOLCHAIN_DOWNLOAD_DIR}/.lock" GUARD FILE TIMEOUT 3600)
+file(LOCK "${SWIFT_TOOLCHAIN_DOWNLOAD_DIR}/.lock" TIMEOUT 3600)
 
 if (EXISTS "${SWIFT_TOOLCHAIN_DOWNLOADED_ROOT}/usr/bin/swiftc")
 	message(STATUS "Swift toolchain: reusing ${SWIFT_TOOLCHAIN_DOWNLOADED_ROOT}")
@@ -84,6 +85,7 @@ else()
 	file(REMOVE_RECURSE "${_swift_partial}")
 	file(REMOVE "${_swift_archive}")
 endif()
+file(LOCK "${SWIFT_TOOLCHAIN_DOWNLOAD_DIR}/.lock" RELEASE)
 unset(_swift_host_arch)
 unset(_swift_platform)
 unset(_swift_pinned_sha256)

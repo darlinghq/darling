@@ -317,6 +317,13 @@ class SwiftToolchainDownloadTests(unittest.TestCase):
         self.assertIsNone(values)
         self.assertFalse((self.download / self.name).exists())
 
+    def test_lock_does_not_depend_on_a_file_scope(self):
+        # CMake 4.2 (Ubuntu 26.04's) pushes a file lock scope only for CMakeLists.txt, not for a `cmake -P` script, so
+        # `file(LOCK ... GUARD FILE)` there dereferences an empty scope stack and the configure dies with SIGSEGV.
+        text = DOWNLOAD_MODULE.read_text()
+        self.assertNotRegex(text, r'(?i)file\(LOCK[^)]*GUARD\s+(FILE|FUNCTION)')
+        self.assertRegex(text, r'(?i)file\(LOCK[^)]*\bRELEASE\b')
+
     def test_pinned_checksums_are_sha256_digests(self):
         pinned = re.findall(r'_swift_pinned_sha256 "([^"]*)"', DOWNLOAD_MODULE.read_text())
         self.assertEqual(len(pinned), 2)
