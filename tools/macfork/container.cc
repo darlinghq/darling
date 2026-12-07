@@ -59,7 +59,12 @@ bool looksLikeMacBinary(const std::string& s, std::string& why)
     bool mbin = std::memcmp(&s[102], "mBIN", 4) == 0;
     bool declaresII = uint8_t(s[122]) == 129 || uint8_t(s[122]) == 130;
     if (be16(s, 124) == macBinaryCrc(s))
+    {
+        // byte 123 is the oldest reader that understands the file: II and III both need 129
+        if (uint8_t(s[123]) > 130)
+            throw Reject("MacBinary: the file needs a MacBinary reader of version " + std::to_string(uint8_t(s[123])));
         return true;
+    }
     if (mbin || declaresII)
     {
         char msg[96];
@@ -67,10 +72,27 @@ bool looksLikeMacBinary(const std::string& s, std::string& why)
                       be16(s, 124), macBinaryCrc(s));
         throw Reject(msg);
     }
-    // MacBinary I has no CRC and zero fill in bytes 99 to 127
-    if (macBinaryTailZero(s))
-        return true;
-    return why = "the header CRC does not match and bytes 99 to 127 are not zero", false;
+    // MacBinary I has no CRC and zero fill in bytes 99 to 127. Nothing else vouches for the header, so a file is
+    // taken for MacBinary I only if what the specification fixes holds as well: fork lengths of at most 0x7FFFFF,
+    // a file name without NUL or colon and zero fill after it, and a size of the header and the forks, each
+    // padded to 128 bytes (the last one need not be, and without a resource fork the data fork need not be).
+    if (!macBinaryTailZero(s))
+        return why = "the header CRC does not match and bytes 99 to 127 are not zero", false;
+    uint64_t dataLen = be32(s, 83);
+    uint64_t rsrcLen = be32(s, 87);
+    if (dataLen > 0x7FFFFF || rsrcLen > 0x7FFFFF)
+        return why = "a fork is longer than 0x7FFFFF bytes", false;
+    size_t nameLen = uint8_t(s[1]);
+    for (size_t i = 2; i < 65; i++)
+        if (i < 2 + nameLen ? (s[i] == 0 || s[i] == ':') : s[i] != 0)
+            return why = "the file name has a NUL or a colon, or is not zero filled", false;
+    uint64_t least = 128 + (rsrcLen ? pad128(dataLen) + rsrcLen : dataLen);
+    if (s.size() < least)
+        return why = "the file is shorter than the header and the forks", false;
+    if (s.size() > 128 + pad128(dataLen) + pad128(rsrcLen))
+        return why = "the file is longer than the header and the forks padded to 128 bytes (a transfer that pads more, XMODEM-1K "
+                     "for one, has to be trimmed first)", false;
+    return true;
 }
 
 Forks parseMacBinary(const std::string& s)
@@ -81,11 +103,13 @@ Forks parseMacBinary(const std::string& s)
     uint64_t dataStart = 128 + pad128(secondary);
     uint64_t rsrcStart = dataStart + pad128(dataLen);
     need(s, dataStart + dataLen, "the data fork");
-    need(s, rsrcStart + rsrcLen, "the resource fork");
+    if (rsrcLen)  // the padding of a data fork that nothing follows need not be there
+        need(s, rsrcStart + rsrcLen, "the resource fork");
 
     Forks f;
     f.data = s.substr(dataStart, dataLen);
-    f.rsrc = s.substr(rsrcStart, rsrcLen);
+    if (rsrcLen)
+        f.rsrc = s.substr(rsrcStart, rsrcLen);
     f.hasFinder = true;
     // FInfo: type, creator, flags (high byte at 73, low at 101), location (v, h), folder
     std::memcpy(&f.finder[0], &s[65], 8);

@@ -80,27 +80,53 @@ static Forks load(const std::string& input)
         f.data = readFile(dataPath);
         return f;
     }
-    if (isAppleSingle(bytes))
-        return parseAppleSingle(bytes);
-    if (looksLikeMacBinary(bytes, macBinaryWhy))
-        return parseMacBinary(bytes);
-
-    // a plain data fork file whose AppleDouble header is next to it
-    std::string dir, base;
+    // An AppleDouble header ._name or %name beside INPUT makes INPUT its data fork, whatever its bytes look like (a document
+    // can start like a MacBinary I header), unless INPUT is a container that validates on its own: macOS leaves ._name files
+    // with Finder info and no resource fork beside downloads, and taking such a container for a data fork would drop its
+    // resource fork without a word. Then the two disagree and the user decides.
+    std::string dir, base, header;
     split(input, dir, base);
+    std::string headerBytes;
     for (const char* prefix : {"._", "%"})
     {
-        std::string header = dir + prefix + base;
-        if (!exists(header))
+        std::string candidate = dir + prefix + base;
+        if (!exists(candidate))
             continue;
-        std::string headerBytes = readFile(header);
-        if (!isAppleDouble(headerBytes))
+        std::string candidateBytes = readFile(candidate);
+        if (!isAppleDouble(candidateBytes))
             continue;
-        Forks f = parseAppleDouble(headerBytes);
-        f.data = bytes;
-        return f;
+        header = candidate;
+        headerBytes = candidateBytes;
+        break;
     }
-    throw Reject("not a MacBinary, AppleSingle or AppleDouble file (as MacBinary: " + macBinaryWhy + ")");
+
+    const char* kind = nullptr;
+    Forks forks;
+    if (isAppleSingle(bytes))
+    {
+        kind = "AppleSingle";
+        forks = parseAppleSingle(bytes);
+    }
+    else if (looksLikeMacBinary(bytes, macBinaryWhy))
+    {
+        kind = "MacBinary";
+        forks = parseMacBinary(bytes);
+    }
+
+    if (header.empty())
+    {
+        if (!kind)
+            throw Reject("not a MacBinary, AppleSingle or AppleDouble file (as MacBinary: " + macBinaryWhy + ")");
+        return forks;
+    }
+    if (kind)
+        throw Reject("this is a " + std::string(kind) + " file and " + header + " is an AppleDouble header beside it, so it is not clear "
+                     "which one describes the file; move " + header + " away to unpack the " + kind + " file, or name " + header +
+                     " as INPUT to take this file as its data fork");
+    forks = parseAppleDouble(headerBytes);
+    forks.data = bytes;
+    std::printf("macfork: %s: data fork of the AppleDouble header %s\n", input.c_str(), header.c_str());
+    return forks;
 }
 
 static void setAttr(int fd, const char* name, const void* value, size_t size, const std::string& output)
@@ -151,6 +177,9 @@ int main(int argc, char** argv)
         std::fprintf(stderr,
                      "usage: macfork INPUT OUTPUT\n"
                      "  INPUT   a MacBinary, AppleSingle, AppleDouble (._name or %%name, or the data fork file next to it)\n"
+                     "          With a ._name or %%name AppleDouble header beside INPUT, INPUT is its data\n"
+                     "          fork, whatever its bytes look like; unless INPUT is a container itself, which is an error: name\n"
+                     "          the header as INPUT, or move it away.\n"
                      "  OUTPUT  the data fork file to create; it must not exist. Its extended attributes\n"
                      "          com.apple.ResourceFork and com.apple.FinderInfo (as Darling sees them) are set.\n");
         return 2;
