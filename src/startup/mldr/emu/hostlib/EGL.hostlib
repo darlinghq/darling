@@ -1,0 +1,22 @@
+# libEGL, through libEGL.dylib (src/native)
+library EGL
+soname libEGL.so.1
+# the native types as the X11 platform has them, without Xlib's declarations: a Display pointer and an XID
+cflags -DEGL_NO_X11
+include <EGL/egl.h>
+include <EGL/eglext.h>
+fn eglChooseConfig 2:upto=64 3:out 3:count=4 5:out
+fn eglGetConfigs 2:out 2:count=3 4:out
+# attribute lists of EGLAttrib (as wide as a pointer), which end at EGL_NONE
+fn eglGetPlatformDisplay 3:upto=64
+fn eglCreatePlatformWindowSurface 4:upto=64
+fn eglCreatePlatformPixmapSurface 4:upto=64
+fn eglCreateSync 3:upto=64
+fn eglCreateImage 5:upto=64
+# EGL_NONE-terminated lists of EGLint pairs: the same bytes for i386 code, but not for ppc code, whose byte order
+# differs, so as much of them as is readable, at most 64 values, is converted
+fn eglCreateContext 4:upto=64
+fn eglCreatePbufferSurface 3:upto=64
+fn eglCreatePixmapSurface 4:upto=64
+fn eglCreateWindowSurface 4:upto=64
+fn eglCreatePbufferFromClientBuffer 5:upto=64

@@ -1,0 +1,6 @@
+# libwayland-cursor, through libwayland-cursor.dylib (src/native)
+library wayland_cursor
+soname libwayland-cursor.so.0
+include <wayland-client-core.h>
+include <wayland-cursor.h>
+field struct wl_cursor images count=image_count

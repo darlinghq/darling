@@ -29,6 +29,7 @@ static MenuCommand g_commands[16];
 static int g_commandCount;
 static volatile int g_phase;
 static int g_opening, g_closed, g_begin, g_end, g_target;
+static int g_trackingDataChecked, g_trackingDataWrong;
 
 static OSStatus commandHandler(EventHandlerCallRef call, EventRef event, void* userData)
 {
@@ -57,7 +58,22 @@ static OSStatus menuHandler(EventHandlerCallRef call, EventRef event, void* user
 		case kEventMenuClosed: g_closed++; break;
 		case kEventMenuBeginTracking: g_begin++; break;
 		case kEventMenuEndTracking: g_end++; break;
-		case kEventMenuTargetItem: g_target++; break;
+		case kEventMenuTargetItem:
+		{
+			// GetMenuTrackingData answers for the menu that is open: the target item is the highlighted one, the
+			// window of the menu has a size, and the item rectangle lies inside the window's extent
+			MenuTrackingData data;
+			MenuItemIndex item = 0;
+
+			g_target++;
+			GetEventParameter(event, kEventParamMenuItemIndex, typeMenuItemIndex, NULL, sizeof(item), NULL, &item);
+			g_trackingDataChecked++;
+			if (GetMenuTrackingData(NULL, &data) != noErr || data.menu == NULL || data.itemSelected != item ||
+				data.virtualMenuBottom <= data.virtualMenuTop ||
+				(item != 0 && (data.itemRect.top < data.virtualMenuTop || data.itemRect.bottom > data.virtualMenuBottom || data.itemRect.bottom <= data.itemRect.top)))
+				g_trackingDataWrong++;
+			break;
+		}
 		default: break;
 	}
 	return eventNotHandledErr;
@@ -213,6 +229,7 @@ int main(int argc, char** argv)
 	CHECK(g_opening >= 1);
 	CHECK(g_closed >= 1);
 	CHECK(g_target >= 1);
+	CHECK(g_trackingDataChecked >= 1 && g_trackingDataWrong == 0);
 	if (g_failures)
 	{
 		printf("commands:");

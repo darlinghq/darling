@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "cfm_status.h"
+
+#include <stdio.h>
+
+const char *cfm_status_string(enum cfm_status status)
+{
+	switch (status) {
+	case CFM_OK: return "ok";
+	case CFM_ERR_PEF: return "pef";
+	case CFM_ERR_ARCH: return "arch";
+	case CFM_ERR_NO_MAIN: return "no-main";
+	case CFM_ERR_INIT: return "init";
+	case CFM_ERR_MEMORY: return "memory";
+	case CFM_ERR_ALIGNMENT: return "alignment";
+	case CFM_ERR_TOO_BIG: return "too-big";
+	case CFM_ERR_MAP: return "map";
+	case CFM_ERR_ADDRESS: return "address";
+	case CFM_ERR_PROTECT: return "protect";
+	}
+	return "unknown";
+}
+
+int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
+{
+	switch (m->reason) {
+	case CFM_MISS_LIBRARY:
+		return snprintf(buf, cap, "library \"%s\" has no Mach-O mapping", m->library);
+	case CFM_MISS_LOAD:
+		return snprintf(buf, cap, "library \"%s\" could not be loaded", m->library);
+	case CFM_MISS_SYMBOL:
+		return snprintf(buf, cap, "symbol \"%s\" not found in \"%s\" (class %u)", m->symbol, m->library,
+			m->symbol_class);
+	case CFM_MISS_CLASS:
+		return snprintf(buf, cap, "unsupported import class %u for symbol \"%s\" in \"%s\"", m->symbol_class,
+			m->symbol, m->library);
+	case CFM_MISS_MEMORY:
+		return snprintf(buf, cap, "no memory for the transition vector of symbol \"%s\" in \"%s\"", m->symbol,
+			m->library);
+	case CFM_MISS_NONE:
+		break;
+	}
+	return snprintf(buf, cap, "%s", "");
+}
+
+/* base, then ": " and the import that was not found, if one is recorded */
+static int with_miss(const struct cfm_error *e, const char *base, char *buf, size_t cap)
+{
+	char miss[200];
+
+	if (e->miss.reason == CFM_MISS_NONE)
+		return snprintf(buf, cap, "%s", base);
+	cfm_miss_message(&e->miss, miss, sizeof miss);
+	return snprintf(buf, cap, "%s: %s", base, miss);
+}
+
+int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
+{
+	switch (e->status) {
+	case CFM_ERR_PEF:
+		return with_miss(e, pef_status_string(e->pef), buf, cap);
+	case CFM_ERR_ARCH:
+		return snprintf(buf, cap, "CFM-68K fragments are not supported (no 68K emulator)");
+	case CFM_ERR_NO_MAIN:
+		return snprintf(buf, cap, "the fragment has no main symbol");
+	case CFM_ERR_INIT:
+		return snprintf(buf, cap, "initialization routine failed (error %lld)", (long long)e->value);
+	case CFM_ERR_MEMORY:
+		return with_miss(e, "out of memory", buf, cap);
+	case CFM_ERR_ALIGNMENT:
+		return snprintf(buf, cap, "section %u asks for 2^%llu alignment, more than a page",
+			(unsigned)e->section, (unsigned long long)e->value);
+	case CFM_ERR_TOO_BIG:
+		return snprintf(buf, cap, "section %u needs %llu bytes of pages, which cannot fit the 32-bit guest",
+			(unsigned)e->section, (unsigned long long)e->value);
+	case CFM_ERR_MAP:
+		return snprintf(buf, cap, "cannot map %llu bytes for section %u", (unsigned long long)e->value,
+			(unsigned)e->section);
+	case CFM_ERR_ADDRESS:
+		return snprintf(buf, cap, "section %u was mapped at 0x%llx, unaligned or not wholly below 4 GiB",
+			(unsigned)e->section, (unsigned long long)e->value);
+	case CFM_ERR_PROTECT:
+		return snprintf(buf, cap, "cannot set the protection of section %u", (unsigned)e->section);
+	default:
+		break;
+	}
+	return snprintf(buf, cap, "%s", cfm_status_string(e->status));
+}

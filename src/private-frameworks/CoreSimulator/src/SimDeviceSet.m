@@ -22,6 +22,37 @@
 
 @implementation SimDeviceSet
 
+- (NSArray *)devices
+{
+    return @[];
+}
+
+- (NSDictionary *)devicesByUDID
+{
+    return @{};
+}
+
+- (NSArray *)availableDevices
+{
+    return @[];
+}
+
+- (NSArray *)devicePairs
+{
+    return @[];
+}
+
+- (NSDictionary *)devicePairsByUUID
+{
+    return @{};
+}
+
+- (NSString *)setPath
+{
+    NSString *path = [@"~/Library/Developer/CoreSimulator/Devices" stringByExpandingTildeInPath];
+    return [path length] > 0 ? path : @"/Library/Developer/CoreSimulator/Devices";
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

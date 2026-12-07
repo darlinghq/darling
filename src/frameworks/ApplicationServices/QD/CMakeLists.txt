@@ -22,17 +22,23 @@ add_framework(QD
     	src/QD.c
     	src/QDRects.c
     	src/QDRegions.c
+    	src/QDLines.c
     	src/QDPorts.c
     	src/QDPortState.c
     	src/QDRgnDef.c
+    	src/QDPolygons.c
     	src/QDDevices.c
     	src/QDColor.c
     	src/QDCursor.c
     	src/QDProcs.c
     	src/QDPictures.c
+    	src/QDShapes.c
     	src/QDDrawing.c
     	src/QDBridge.c
     	src/QDText.c
+    	src/QDFonts.c
+    	src/QDUtils.c
+    	src/QDPixPat.c
 
     DEPENDENCIES
 	CarbonCore
@@ -42,3 +48,30 @@ add_framework(QD
 	ImageIO
         system
 )
+
+if (DARLING_PPC)
+	set(qd_ppc_sources "")
+	foreach (source IN ITEMS QD.c QDRects.c QDRegions.c QDLines.c QDPorts.c QDPortState.c QDRgnDef.c QDPolygons.c QDDevices.c
+			QDColor.c QDCursor.c QDProcs.c QDPictures.c QDShapes.c QDDrawing.c QDBridge.c QDText.c QDFonts.c QDUtils.c
+			QDPixPat.c)
+		list(APPEND qd_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
+	endforeach ()
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
+	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
+	darling_ppc_library(QD
+		SOURCES ${qd_ppc_sources}
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
+		INCLUDE_DIRECTORIES
+			"${CMAKE_CURRENT_SOURCE_DIR}/src"
+			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		OUTPUT_NAME QD
+		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText ImageIO
+		STATIC_LIBGCC)
+	add_dependencies(QD_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
+	darling_ppc_merge(QD QD)
+endif ()

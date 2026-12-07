@@ -57,6 +57,19 @@ For a list of community packages, see the [Community Packages](https://docs.darl
 
 For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-instructions.html).
 
+### Swift toolchain (Combine.framework and the other Swift overlays)
+
+`Combine.framework` and the other Swift SDK overlays (`libswiftFoundation`, `libswiftDispatch`, CryptoKit and more) are built from the `src/external/swift` submodule with a Linux Swift toolchain. Without one, CMake configures with a warning, skips all of them, and the install has no `/System/Library/Frameworks/Combine.framework`: applications that link Combine then fail to start with `Library not loaded: /System/Library/Frameworks/Combine.framework/Versions/A/Combine`.
+
+- Install the Linux Swift release named in `src/external/swift/version.txt` (6.3 or newer is accepted), for example `swift-6.3.3-RELEASE-debian12.tar.gz` (`-debian12-aarch64` on aarch64) from [download.swift.org](https://download.swift.org), unpack it and configure with `-DSWIFT_TOOLCHAIN=<unpacked directory>`. Without that option, `$SWIFT_TOOLCHAIN`, `/opt/swift-*`, `/usr/local/swift*` and `PATH` are searched.
+- Or configure with `-DSWIFT_TOOLCHAIN_DOWNLOAD=ON` to download that release for the host architecture (x86_64 or aarch64, about 1 GB) into `<build directory>/swift-toolchain`, check its SHA-256 and reuse it on later configures. Set `-DSWIFT_TOOLCHAIN_DOWNLOAD_DIR=<directory>` to share one copy between build directories. It is off by default; nothing is downloaded unless you ask.
+- Initialise the `src/external/swift-foundation` and `src/external/swift-cmark` submodules, which the Foundation overlay needs.
+- `-DSWIFT_TOOLCHAIN_REQUIRED=ON` turns the warning into a configure error, for scripted and CI builds. `-DSWIFT_TOOLCHAIN=OFF` skips the overlays on purpose, without a warning.
+
+### PowerPC programs
+
+On x86_64 hosts, Darling can also run 32-bit PowerPC programs. Configure with `-DDARLING_PPC=ON -DDARLING_PPC_TOOLCHAIN=<toolchain directory> "-DDARLING_EMU_GUESTS=i386;ppc"`; both options are needed. The ppc slice of the libraries is compiled with a GCC cross toolchain: a prebuilt GCC 16.2 `powerpc-apple-darwin8` toolchain for x86_64 Linux (a vanilla GCC build, no extra patches) can be downloaded [here](https://drive.google.com/file/d/1ZdFJiaKQojiN4alG930mXuwp7lJQrL31/view?usp=drivesdk). See [PowerPC (ppc) Programs](https://docs.darlinghq.org/build-instructions.html#powerpc-ppc-programs) in the build instructions for details.
+
 ## Usage
 
 ### Prefixes

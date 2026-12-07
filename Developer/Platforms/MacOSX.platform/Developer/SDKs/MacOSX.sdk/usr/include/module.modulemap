@@ -547,6 +547,7 @@ module Darwin [system] [extern_c] {
   exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/iopolicysys.h"
   exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/kdebug_trace.h"
   exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/mac_syscall.h"
+  exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/os_fault_with_payload.h"
   exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/mremap_encrypted.h"
   exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/proc_info.h"
   exclude header "darling/emulation/xnu_syscall/bsd/impl/misc/ptrace.h"

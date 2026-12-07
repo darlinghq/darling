@@ -23,8 +23,28 @@ set(launch_sources
 	${CMAKE_CURRENT_BINARY_DIR}/helperServer.c
 )
 
+if (DARLING_PPC)
+	# The ppc slice has the bootstrap interface (the lookups and registrations of the bootstrap server) and the
+	# launch and vproc interfaces of Mac OS X 10.4 and 10.5 (launch_msg, spawn_via_launchd), without the vproc
+	# transactions of 10.6, which need libdispatch
+	set(MIG_MULTIARCH ppc)
+	mig(job.defs)
+	mig(helper.defs)
+	unset(MIG_MULTIARCH)
+	set(launch_ppc_sources
+		libbootstrap.c
+		liblaunch.c
+		libvproc.c
+		${CMAKE_CURRENT_BINARY_DIR}/job-ppc-User.c
+		${CMAKE_CURRENT_BINARY_DIR}/helper-ppc-Server.c
+	)
+endif ()
+
 set(DYLIB_INSTALL_NAME "/usr/lib/system/liblaunch.dylib")
-add_circular(launch FAT
+add_circular(launch FAT PPC
+	PPC_SOURCES ${launch_ppc_sources}
+	PPC_SIBLINGS system_c system_kernel platform system_malloc system_pthread system_dyld
+	PPC_STRICT
 	SOURCES
 		${launch_sources}
 	SIBLINGS

@@ -150,6 +150,153 @@ CTabHandle GetCTable(short ctID)
 	return t ? t : standardTable(ctID);
 }
 
+// ---------------------------------------------------------------- color and index on the current device
+//
+// Color2Index, Index2Color, SetEntries and SaveEntries work on the current graphics device (GetGDevice). The pixel value
+// of a direct device is its "index": 8 bits of each component for a device of 32 bits (the top 8 bits are not used), 5 bits
+// for one of 16 bits (the top bit is not used). A device with a color table is indexed: the index is the position in the
+// table. The screens here are direct, and so are the devices of offscreen worlds; the tables are for a device that an
+// application makes itself. Reference: the QuickDraw Reference (Carbon, deprecated functions Color2Index, Index2Color,
+// SetEntries and SaveEntries) and black-box observation on Mac OS X 10.14.4 (i386, tier 2), see tests/src/qd_device_colors.c.
+
+enum { kQDRGBDirectType = 16 };
+
+// The color table of the device when the device is indexed (has a table and is not direct), NULL otherwise.
+static CTabHandle indexedTable(GDHandle gd, PixMapPtr *pixMapOut)
+{
+	if (!gd || !*gd || !(*gd)->gdPMap || !*(*gd)->gdPMap)
+		return NULL;
+	PixMapPtr pm = *(*gd)->gdPMap;
+	if (pixMapOut)
+		*pixMapOut = pm;
+	if (pm->pixelType == kQDRGBDirectType || !pm->pmTable || !*pm->pmTable)
+		return NULL;
+	return pm->pmTable;
+}
+
+static UInt16 widen8(unsigned v) { return (UInt16) (v << 8 | v); }
+static UInt16 widen5(unsigned v) { v &= 31; return (UInt16) ((v << 11) | (v << 6) | (v << 1) | (v >> 4)); }
+
+// The entry of the table that is nearest to the color. The distance is the sum of the squares of the differences, the
+// green one weighing most. The documentation says "the best approximation" without a measure, so which of two entries is
+// nearer to a color that is not in the table is not pinned; an entry that is in the table is always found.
+static long nearestEntry(CTabHandle table, const RGBColor *c)
+{
+	long best = 0;
+	long long bestDistance = -1;
+	for (long i = 0; i <= (*table)->ctSize; i++) {
+		RGBColor e = (*table)->ctTable[i].rgb;
+		long long dr = (long long) e.red - c->red, dg = (long long) e.green - c->green, db = (long long) e.blue - c->blue;
+		long long d = 4 * dr * dr + 7 * dg * dg + 2 * db * db;
+		if (bestDistance < 0 || d < bestDistance) {
+			bestDistance = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+long Color2Index(const RGBColor *myColor)
+{
+	GDHandle gd = GetGDevice();
+	PixMapPtr pm = NULL;
+	CTabHandle table = indexedTable(gd, &pm);
+	if (!myColor || !pm)
+		return 0;
+	if (table)
+		return nearestEntry(table, myColor);
+	if (pm->pixelSize == 16)
+		return (long) (((myColor->red >> 11) << 10) | ((myColor->green >> 11) << 5) | (myColor->blue >> 11));
+	return (long) (((unsigned long) (myColor->red >> 8) << 16) | ((unsigned long) (myColor->green >> 8) << 8) | (myColor->blue >> 8));
+}
+
+// QUIRK: an index that the device has no entry for (more than the table holds, or negative) gives black, not an error.
+// Not documented. Observed black-box on Mac OS X 10.14.4 (i386, tier 2) on the devices of 1, 2, 4 and 8 bit offscreen
+// worlds. Test: tests/src/qd_device_colors.c (quirk_index_beyond_the_table_is_black)
+void Index2Color(long index, RGBColor *aColor)
+{
+	if (!aColor)
+		return;
+	*aColor = (RGBColor) {0, 0, 0};
+	GDHandle gd = GetGDevice();
+	PixMapPtr pm = NULL;
+	CTabHandle table = indexedTable(gd, &pm);
+	if (!pm)
+		return;
+	if (table) {
+		if (index >= 0 && index <= (*table)->ctSize)
+			*aColor = (*table)->ctTable[index].rgb;
+	} else if (pm->pixelSize == 16) {
+		*aColor = (RGBColor) {widen5((unsigned) index >> 10), widen5((unsigned) index >> 5), widen5((unsigned) index)};
+	} else {
+		*aColor = (RGBColor) {widen8((unsigned) (index >> 16) & 0xFF), widen8((unsigned) (index >> 8) & 0xFF), widen8((unsigned) index & 0xFF)};
+	}
+}
+
+// Sets count + 1 entries (count is one less than their number) of the color table of the current device. With start
+// -1 the value field of each given entry says which entry of the table it is for, and entries whose value is not in the
+// table are left out; otherwise the entries go to the positions start, start + 1 ... and the value fields are not used.
+// A range that goes past the end of the table or starts below it sets nothing and gives cRangeErr, a device that is
+// not indexed gives cDevErr. The seed of the table is not changed (observed, tier 2): QuickDraw does not recompute its
+// inverse table for the new colors either, so Color2Index here looks at the new entries at once, where Mac OS X 10.14.4 did not.
+void SetEntries(short start, short count, ColorSpec *aTable)
+{
+	CTabHandle table = indexedTable(GetGDevice(), NULL);
+	if (!table) {
+		gQDError = cDevErr;
+		return;
+	}
+	gQDError = noErr;
+	if (count < 0 || !aTable)
+		return;
+	if (start == -1) {
+		for (int i = 0; i <= count; i++) {
+			short index = aTable[i].value;
+			if (index >= 0 && index <= (*table)->ctSize)
+				(*table)->ctTable[index].rgb = aTable[i].rgb;
+		}
+		return;
+	}
+	// QUIRK: a start below -1 sets nothing and reports no error. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
+	// Test: tests/src/qd_device_colors.c (quirk_set_entries_below_minus_one_does_nothing)
+	if (start < -1)
+		return;
+	if (start + count > (*table)->ctSize) {
+		gQDError = cRangeErr;
+		return;
+	}
+	for (int i = 0; i <= count; i++)
+		(*table)->ctTable[start + i].rgb = aTable[i].rgb;
+}
+
+// Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
+// srcTable, or from the table of the current device when that is NULL, into resultTable, in the order of the list. The
+// request that names an entry that the table does not have is set to colReqErr, and QDError says colReqErr when any is.
+// A device that is not indexed gives cDevErr (observed, tier 2: also when a table is given).
+void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection)
+{
+	CTabHandle deviceTable = indexedTable(GetGDevice(), NULL);
+	if (!deviceTable) {
+		gQDError = cDevErr;
+		return;
+	}
+	CTabHandle src = srcTable ? srcTable : deviceTable;
+	if (!resultTable || !*resultTable || !selection || !src || !*src) {
+		gQDError = paramErr;
+		return;
+	}
+	gQDError = noErr;
+	for (int k = 0; k <= selection->reqLSize; k++) {
+		short index = selection->reqLData[k];
+		if (index < 0 || index > (*src)->ctSize || k > (*resultTable)->ctSize) {
+			selection->reqLData[k] = colReqErr;
+			gQDError = colReqErr;
+			continue;
+		}
+		(*resultTable)->ctTable[k] = (*src)->ctTable[index];
+	}
+}
+
 // ---------------------------------------------------------------- pixel maps
 
 // A pixel map made by NewPixMap: a PixMap that is zero, with a resolution of 72 dpi, and one byte after it that

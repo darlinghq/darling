@@ -1,0 +1,21 @@
+# libpng, through libpng.dylib (src/native)
+library png
+soname libpng16.so.16
+include <png.h>
+
+# libpng allocates the jmp_buf the guest's setjmp fills and its longjmp function reads: only the guest looks into it
+asis struct __jmp_buf_tag
+
+# arrays of row pointers as long as the image is high, which only libpng knows here. libpng only reads the arrays (it
+# reads or writes the rows they point to), so they are not written back: the readable memory after an array, which is
+# converted with it, may meanwhile be changed by the program's callbacks.
+fn png_write_image 2:in 2:upto=1048576
+fn png_read_image 2:in 2:upto=1048576
+fn png_write_rows 2:in 2:count=3
+fn png_read_rows 2:in 2:count=4 3:in 3:count=4
+
+# arrays of the given length (an argument): all of them are converted
+fn png_set_text 3:in 3:count=4
+fn png_set_quantize 5:in 5:count=3
+fn png_set_unknown_chunks 3:in 3:count=4
+fn png_set_sPLT 3:in 3:count=4

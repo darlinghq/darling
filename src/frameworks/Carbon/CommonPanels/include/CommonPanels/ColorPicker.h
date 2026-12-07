@@ -127,6 +127,9 @@ struct NColorPickerInfo {
 typedef struct NColorPickerInfo NColorPickerInfo;
 
 // Shows the colour picker (the colour panel) and returns what the user chose
+void HSV2RGB(const HSVColor *hColor, RGBColor *rColor);
+void RGB2HSV(const RGBColor *rColor, HSVColor *hColor);
+
 OSErr NPickColor(NColorPickerInfo* theColorInfo);
 
 #pragma pack(pop)

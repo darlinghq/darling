@@ -46,6 +46,11 @@ add_framework(UIFoundation
         src/NSTextContainer.m
         src/NSLayoutManager.m
         src/NSTextKit2.m
+        src/NSTextElement.m
+        src/NSTextLayoutManagerFragments.m
+        src/NSTextLayoutManagerSegments.m
+        src/NSTextLayoutManagerRenderingAttributes.m
+        src/NSTextViewportLayoutController.m
         src/NSFontAssetRequest.m
         src/NSCollectionViewData.m
         src/NSCoreTypesetter.m
@@ -147,6 +152,7 @@ add_framework(UIFoundation
         Foundation
         CoreFoundation
         CoreGraphics
+        CoreText
         # as on macOS, where UIFoundation links it (so every AppKit process has its NSLocale
         # extensions, which WebKit uses)
         InternationalSupport
