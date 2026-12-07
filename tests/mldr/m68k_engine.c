@@ -131,6 +131,15 @@ static void test_vector_4(uint32_t model, uint32_t frame)
 int main(void)
 {
 	page = (uint32_t) sysconf(_SC_PAGESIZE);
+	// Something else holds the first 4 MiB the engine would use above 4 GiB, after the guard page: its blocks go elsewhere
+	// above the guard page. This has to be first, before the engine allocates anything.
+	const uint64_t taken = (1ull << 32) + 65536;
+	int skipped = 0;
+	if (mmap((void*) taken, 4 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void*) taken)
+	{
+		printf("SKIP: cannot map the range above 4 GiB where the engine's blocks go\n");
+		skipped = 1;
+	}
 	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
 		if (map(bases[i], GUEST_SIZE) == (void*) (uintptr_t) bases[i])
 			base = bases[i];
@@ -145,6 +154,7 @@ int main(void)
 		return 1;
 	check((uintptr_t) ctx >= (1ull << 32), "the context is above 4 GiB");
 	check(m68k_alloc_count() >= 2, "Moira allocated through the engine's operator new");
+	check(skipped || m68k_alloc_lowest() >= taken + (4 << 20), "no block of the engine is in the range that something else holds");
 	check(m68k_alloc_lowest() >= (1ull << 32) + 65536, "every allocation of the engine is above 4 GiB, and the first 64 KiB there are left alone");
 
 	// unknown models and bad addresses fail
@@ -155,6 +165,16 @@ int main(void)
 	check(m68k_create(M68K_MODEL_68030, LOWMEM, STUBS + 1, NSTUBS) == NULL, "an odd stub page fails");
 	check(m68k_create(M68K_MODEL_68030, LOWMEM, STUBS, 0) == NULL, "an empty stub page fails");
 	check(m68k_create(M68K_MODEL_68030, LOWMEM, 0xFFFFFFFEu, 2) == NULL, "a stub page past 4 GiB fails");
+	check(m68k_create(M68K_MODEL_68030, 0xFFFF8000u, STUBS, NSTUBS) == NULL, "low memory that ends past 4 GiB fails");
+	check(m68k_create(M68K_MODEL_68000, LOWMEM, 0x01000000u, NSTUBS) == NULL, "a stub page above 16 MiB fails on a 68000");
+	check(m68k_create(M68K_MODEL_68010, LOWMEM, 0x00FFFFFEu, 2) == NULL, "a stub page across 16 MiB fails on a 68010");
+
+	// the reset sequence does not read the guest's vector 1 (here a pc that is not mapped)
+	wr32(LOWMEM + 4, 0x50000000u);
+	m68k_ctx* reset_ctx = create(M68K_MODEL_68030);
+	m68k_destroy(reset_ctx);
+	wr32(LOWMEM + 4, 0);
+
 	uint64_t allocs = m68k_alloc_count();
 
 	// MOVEQ, ADD, BSR, RTS; the final RTS pops the address of stub 0
@@ -201,6 +221,24 @@ int main(void)
 	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 5) == 0xFFFFFFFFu,
 		"an ILLEGAL after the stub page takes vector 4");
 	wr16(STUB(NSTUBS), 0);
+
+	// the last stub of a page that has nothing mapped after it. Fetching the instruction reads the word after it, which
+	// is the last word of the page here; nothing is fetched beyond it, as the engine sends the CPU on at address 0.
+	const uint32_t end_stubs = page / 2 - 1;
+	m68k_ctx* end_ctx = m68k_create(M68K_MODEL_68030, LOWMEM, STUBS_END, end_stubs);
+	check(end_ctx != NULL, "a stub page that ends one word before the end of the host page");
+	if (end_ctx)
+	{
+		for (uint32_t i = 0; i < page / 2; i++)
+			wr16(STUBS_END + 2 * i, ILLEGAL);
+		check(mprotect((void*) (uintptr_t) (STUBS_END + page), page, PROT_NONE) == 0, "unmapping the page after the stubs");
+		PUT(CODE, JMPL, HI(STUBS_END + 2 * (end_stubs - 1)), LO(STUBS_END + 2 * (end_stubs - 1)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		check(m68k_run(end_ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, end_stubs - 1), "the last stub of the page is native");
+		check(pc(REGS_A) == STUBS_END + 2 * end_stubs, "its pc is the word after it");
+		m68k_destroy(end_ctx);
+		mprotect((void*) (uintptr_t) (STUBS_END + page), page, PROT_READ | PROT_WRITE);
+	}
 
 	// the low-memory block: a write to 0x16A lands in it, byte for byte big-endian, and page 0 of the host stays unmapped
 	unsigned char vec;
@@ -310,7 +348,77 @@ int main(void)
 	ev = m68k_run(ctx, REGS_A, 0);
 	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 9, "new registers end a STOP");
 
+	// wrap around 4 GiB: the access at 0xFFFFFFFF goes on at 0, in the low-memory block, and never to the host's 4 GiB
+	if (map(-page, page) == (void*) (uintptr_t) -page)
+	{
+		memset((void*) (uintptr_t) LOWMEM, 0, 4);
+		PUT(CODE, 0x33FC, 0xABCD, 0xFFFF, 0xFFFF,            // MOVE.W #$ABCD,($FFFFFFFF).L
+			0x3639, 0xFFFF, 0xFFFF,                          // MOVE.W ($FFFFFFFF).L,D3
+			0x23FC, 0x1122, 0x3344, 0xFFFF, 0xFFFE,          // MOVE.L #$11223344,($FFFFFFFE).L
+			0x2839, 0xFFFF, 0xFFFE,                          // MOVE.L ($FFFFFFFE).L,D4
+			JMPL, HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		ev = m68k_run(ctx, REGS_A, 0);
+		check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the program at the top of memory ended");
+		check(((uint8_t*) 0xFFFFFFFEu)[0] == 0x11 && ((uint8_t*) 0xFFFFFFFEu)[1] == 0x22, "the bytes before the wrap are the guest's");
+		check(low[0] == 0x33 && low[1] == 0x44, "the bytes after the wrap are the first of the block");
+		check((d(REGS_A, 3) & 0xFFFF) == 0xABCD, "a word read at 0xFFFFFFFF: its high byte from the top, its low byte from 0");
+		check(d(REGS_A, 4) == 0x11223344u, "a long word read at 0xFFFFFFFE");
+		munmap((void*) (uintptr_t) -page, page);
+	}
+	else
+	{
+		printf("SKIP: cannot map the top page of the address space\n");
+		skipped = 1;
+	}
+
+	// an access across the end of the block: the bytes below 0x10000 are the block's, the others the guest memory's
+	if (map(0x10000, page) == (void*) 0x10000)
+	{
+		memcpy((void*) (uintptr_t) (LOWMEM + 0xFFFE), "\x11\x22", 2);
+		memcpy((void*) 0x10000, "\x33\x44", 2);
+		PUT(CODE, 0x2039, 0x0000, 0xFFFE,                    // MOVE.L ($0000FFFE).L,D0
+			0x23FC, 0xAABB, 0xCCDD, 0x0000, 0xFFFE,          // MOVE.L #$AABBCCDD,($0000FFFE).L
+			0x3239, 0x0000, 0xFFFF,                          // MOVE.W ($0000FFFF).L,D1
+			0x7400, 0x343C, 0x5566,                          // MOVEQ #0,D2; MOVE.W #$5566,D2
+			0x33C2, 0x0000, 0xFFFF,                          // MOVE.W D2,($0000FFFF).L
+			JMPL, HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		m68k_run(ctx, REGS_A, 0);
+		check(d(REGS_A, 0) == 0x11223344u, "a long word read across 0x10000");
+		check(d(REGS_A, 1) == 0xBBCC, "an odd word read across 0x10000");
+		check(low[0xFFFE] == 0xAA && low[0xFFFF] == 0x55 && ((uint8_t*) 0x10000)[0] == 0x66 && ((uint8_t*) 0x10000)[1] == 0xDD,
+			"long word and odd word writes across 0x10000");
+		munmap((void*) 0x10000, page);
+	}
+	else
+	{
+		printf("SKIP: cannot map 0x10000 (vm.mmap_min_addr)\n");
+		skipped = 1;
+	}
+
+	// a trace exception that is pending when a run ends at a stub belongs to that run: the next block does not take it
+	wr32(LOWMEM + 0x24, HANDLER);   // vector 9, to the handler that sets D5
+	regs_init(REGS_A, STUB(3), STACK_A, 0);
+	wr16(REGS_A + 68, 0xA000);      // supervisor, T1
+	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, 3), "a traced run ends at a stub");
+	PUT(CODE, 0x7001, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #1,D0; JMP stub 0
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 1 && d(REGS_A, 5) == 0,
+		"the next block does not take the pending trace exception");
+
 	m68k_destroy(ctx);
+
+	// a 68000 reaches its stubs through 24-bit addresses: the high byte of a dirty address is ignored
+	m68k_ctx* m000 = create(M68K_MODEL_68000);
+	if (m000)
+	{
+		PUT(CODE, JMPL, 0x8000 | HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		check(m68k_run(m000, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "a 68000 jump to a dirty stub address is RETURN");
+		m68k_destroy(m000);
+	}
 
 	// the exception frame of each model, and the same program on all of them
 	test_vector_4(M68K_MODEL_68000, 6);
@@ -322,5 +430,5 @@ int main(void)
 
 	if (failures)
 		printf("%d checks failed\n", failures);
-	return failures != 0;
+	return failures ? 1 : skipped ? 77 : 0;
 }
