@@ -389,6 +389,191 @@ def itl1_checks(res):
     check("itl1 0: the long date of December 3, 1946 (IM: Text p. B-28)", got == "Tuesday, December 3, 1946", got)
 
 
+# --- 'itl2' -------------------------------------------------------------------------------------------------------
+class NBreak:
+    """An NBreakTable (IM: Text pp. B-44 to B-47): a 16-byte header, the class table, the auxiliary class table, the
+    backward and forward state tables."""
+
+    def __init__(self, d):
+        (self.flags1, self.flags2, self.version, self.class_off, self.aux_off, self.back_off, self.fwd_off,
+         self.do_backup, self.length) = struct.unpack(">BBHHHHHHH", d[:16])
+        self.d = d
+        self.classes = d[self.class_off:self.class_off + 256]
+        self.aux = d[self.aux_off:self.back_off]
+        self.back = self.state_table(d[self.back_off:self.fwd_off])
+        self.fwd = self.state_table(d[self.fwd_off:self.length])
+
+    @staticmethod
+    def state_table(t):
+        """Figure B-9: a reserved word, one offset per state, then 12 action bytes per state (one per class)."""
+        first = struct.unpack(">H", t[2:4])[0]
+        n = first // 2 - 1
+        offs = struct.unpack(">%dH" % n, t[2:2 + 2 * n])
+        rows = [t[o:o + 12] for o in offs]
+        assert struct.unpack(">H", t[:2])[0] == 0 and offs[-1] + 12 == len(t) and \
+            all(offs[i + 1] - offs[i] == 12 for i in range(n - 1)), "state table layout"
+        return rows
+
+    def run(self, states, text, start, step):
+        """The state machine of IM: Text p. B-49: returns the last marked offset when it exits (or the text ends).
+        An action byte is the mark bit (bit 7) and the next state in bits 1 to 6 (Figure B-10); state 0 exits."""
+        state, pos, mark = 1, start, start
+        while 0 <= pos < len(text) if step > 0 else pos > 0:
+            ch = text[pos if step > 0 else pos - 1]
+            act = states[state - 1][self.classes[ch]]
+            state = (act >> 1) & 0x3F
+            pos += step
+            if act & 0x80:
+                mark = pos
+            if state == 0:
+                break
+        return mark
+
+# The Standard Roman letters (Table A-3 names containing LETTER, ligatures included) but for micro, pi and the
+# modifier-letter accents $F6 and $FF, which are listed apart where they matter.
+LETTERS = (list(range(0x41, 0x5B)) + list(range(0x61, 0x7B)) + list(range(0x80, 0xA0)) +
+           [0xA7, 0xAE, 0xAF, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC4, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF, 0xD8, 0xD9, 0xDE, 0xDF] +
+           list(range(0xE5, 0xF0)) + list(range(0xF1, 0xF6)))
+BRK, NB, LET, NUM, MIDL, MIDLN, PRE, POST, MIDN, PREM, BLANK, CR = range(12)    # IM: Text Table B-6 (p. B-48)
+
+
+def expected_classes():
+    cl = [BRK] * 256
+    for c in LETTERS + [0xB5, 0xB9, 0xAB, 0xAC] + list(range(0xF6, 0x100)):        # letters, ligatures, accents
+        cl[c] = LET
+    cl[0xCA] = NB
+    for c in range(0x30, 0x3A):
+        cl[c] = NUM
+    cl[0x2D] = MIDL
+    cl[0x27] = cl[0xD5] = MIDLN
+    for c in (0x24, 0xA3, 0xB4, 0xDB):
+        cl[c] = PRE
+    for c in (0x25, 0xE4, 0xA2):
+        cl[c] = POST
+    cl[0x2C] = cl[0xDA] = MIDN
+    cl[0x2E] = PREM
+    cl[0x20] = cl[0x09] = cl[0x00] = BLANK
+    cl[0x0D] = CR
+    return bytes(cl)
+
+
+def act(rows):
+    """Rows {state: {class: (next state, mark)}} to action bytes, one 12-byte row per state (Figure B-10)."""
+    return [bytes(((rows.get(s, {}).get(c, (0, 0))[1] << 7) | (rows.get(s, {}).get(c, (0, 0))[0] << 1)) for c in range(12))
+            for s in range(1, max(rows) + 1)]
+
+
+# The transitions of Darling's tables (PROVENANCE.md ITL-2). Word selection, forward: states are Table B-7 (p. B-48).
+WS_FWD = {
+    1: {BRK: (4, 1), NB: (1, 1), LET: (2, 1), NUM: (3, 1), MIDL: (4, 1), MIDLN: (4, 1), PRE: (5, 1), POST: (4, 1),
+        MIDN: (4, 1), PREM: (5, 1), BLANK: (6, 1), CR: (10, 1)},
+    2: {NB: (8, 1), LET: (2, 1), NUM: (2, 1), MIDL: (7, 0), MIDLN: (7, 0), PREM: (7, 0)},
+    3: {NB: (8, 1), LET: (2, 1), NUM: (3, 1), MIDLN: (9, 0), POST: (4, 1), MIDN: (9, 0), PREM: (9, 0)},
+    4: {NB: (8, 1)},
+    5: {NB: (8, 1), NUM: (3, 1)},
+    6: {NB: (11, 1), BLANK: (6, 1)},
+    7: {LET: (2, 1)},
+    8: {NB: (8, 1), LET: (2, 1), NUM: (3, 1)},
+    9: {NUM: (3, 1)},
+    10: {},
+    11: {NB: (11, 1), BLANK: (6, 1)},
+}
+WS_BACK = {
+    1: {BRK: (0, 1), NB: (1, 1), LET: (2, 1), NUM: (3, 1), MIDL: (0, 1), MIDLN: (0, 1), PRE: (0, 1), POST: (0, 1),
+        MIDN: (0, 1), PREM: (0, 1), BLANK: (6, 1), CR: (0, 1)},
+    2: {LET: (2, 1), NUM: (2, 1), MIDL: (7, 0), MIDLN: (7, 0), PREM: (7, 0)},
+    3: {LET: (2, 1), NUM: (3, 1), MIDLN: (9, 0), PRE: (0, 1), MIDN: (9, 0), PREM: (9, 0)},
+    4: {}, 5: {},
+    6: {BLANK: (6, 1)},
+    7: {LET: (2, 1)},
+    8: {},
+    9: {NUM: (3, 1)},
+    10: {}, 11: {},
+}
+_word = {c: (2, 1) for c in range(12)}
+_word.update({MIDL: (3, 1), BLANK: (4, 1), CR: (5, 1)})
+LB_FWD = {1: dict(_word), 2: dict(_word), 3: {MIDL: (3, 1), BLANK: (4, 1), CR: (5, 1)}, 4: {BLANK: (4, 1)}, 5: {}}
+_back = {c: (2, 1) for c in range(12)}
+_back.update({BLANK: (4, 1), CR: (0, 1)})
+_back2 = {c: (2, 1) for c in range(12)}
+_back2.update({MIDL: (0, 0), BLANK: (0, 0), CR: (0, 0)})
+_back4 = {c: (2, 1) for c in range(12)}
+_back4.update({BLANK: (4, 1), CR: (0, 0)})
+LB_BACK = {1: _back, 2: _back2, 3: {}, 4: _back4, 5: {}}
+
+
+def itl2_checks(res):
+    name, attrs, d = res[("itl2", 0)]
+    w = struct.unpack(">32H", d[:64])
+    (init, fetch, vernier, project, flag, exit_) = w[:6]
+    check("itl2 0: the 6.0.4 or newer version flag is -1 (IM: Text p. B-37)", flag == 0xFFFF, flag)
+    check("itl2 0: header format code 1 (the 7.0 header, p. B-37)", w[15] == 1, w[15])
+    hooks = [init, fetch, vernier, project, exit_]
+    lengths = [w[16], w[17], w[18], w[19], w[21]]
+    # Technical Note 178: the default hook is CMP.W D0,D0; RTS ($B040 $4E75), which returns condition code EQ, "normal
+    # processing" (IM: Text p. B-43 says a hook must set the codes).
+    check("itl2 0: five 4-byte hooks after the header, each CMP.W D0,D0; RTS",
+          hooks == [64, 68, 72, 76, 80] and lengths == [4] * 5 and all(d[h:h + 4] == b"\xb0\x40\x4e\x75" for h in hooks),
+          (hooks, lengths))
+    check("itl2 0: no character-type, case or strip tables, no script run table: offsets and lengths 0",
+          w[6:11] == (0,) * 5 and w[13] == 0 and w[22:27] == (0,) * 5 and w[29:32] == (0, 0, 0), w)
+    ws_off, lb_off, ws_len, lb_len = w[11], w[12], w[27], w[28]
+    check("itl2 0: the word-selection and line-break tables follow the hooks and end the resource",
+          (ws_off, lb_off, lb_off + lb_len) == (84, 84 + ws_len, len(d)), (ws_off, lb_off, ws_len, lb_len, len(d)))
+    for what, off, ln in (("word-selection", ws_off, ws_len), ("line-break", lb_off, lb_len)):
+        t = NBreak(d[off:off + ln])
+        check("itl2 0: %s table: flags1 bit 7 set, a 1-byte script, length" % what,
+              (t.flags1, t.flags2, t.length) == (0x80, 0, ln), (t.flags1, t.flags2, t.length))
+        check("itl2 0: %s table: class table follows the header, the auxiliary class table is one zero word" % what,
+              t.class_off == 16 and t.aux_off == 272 and t.aux == b"\0\0" and t.do_backup == 0)
+        want_classes = expected_classes()
+        for c in range(256):
+            check("itl2 0: %s table: class of character $%02X" % (what, c), t.classes[c] == want_classes[c],
+                  (t.classes[c], want_classes[c]))
+        for nm, got, rows in (("backward", t.back, WS_BACK if what == "word-selection" else LB_BACK),
+                              ("forward", t.fwd, WS_FWD if what == "word-selection" else LB_FWD)):
+            want_rows = act(rows)
+            check("itl2 0: %s table, %s: %d states" % (what, nm, len(want_rows)), len(got) == len(want_rows), len(got))
+            for si, (g, e) in enumerate(zip(got, want_rows), 1):
+                check("itl2 0: %s table, %s, state %d: action bytes" % (what, nm, si), g == e, (g.hex(), e.hex()))
+        cls = t.classes
+        # IM: Text Table B-6 (p. B-48): the classes of the U.S. word-selection table
+        check("itl2 0: %s table: class numbers of Table B-6 (p. B-48)" % what,
+              [cls[ord(c)] for c in "aZ7-'$%,. \r"] == [2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] and cls[0xCA] == 1 and
+              cls[0x09] == 10 and cls[0x00] == 10 and cls[0x8E] == 2 and cls[0xD5] == 5 and cls[0xA3] == 6 and
+              cls[0xB4] == 6 and cls[0xDB] == 6 and cls[0xE4] == 7 and cls[0xA2] == 7 and cls[0xDA] == 8 and
+              cls[0xAB] == 2 and cls[ord("#")] == 0 and cls[ord("!")] == 0)
+        for st in (t.back, t.fwd):
+            check("itl2 0: %s table: action bytes use bit 7 and bits 1 to 6 only, states exist" % what,
+                  all(a & 1 == 0 and (a >> 1 & 0x3F) <= len(st) for row in st for a in row))
+        if what == "word-selection":
+            check("itl2 0: word selection has the 11 states of Table B-7 (p. B-48)", len(t.fwd) == 11 and len(t.back) == 11)
+            word = lambda s, i: s[i:t.run(t.fwd, s, i, 1)]
+            # IM: Text Figure B-11 (p. B-50): "UH-327" selects "UH", "UH-oh." selects "UH-oh"
+            check("itl2 0: word selection: UH-327 gives UH (Figure B-11)", word(b"UH-327", 0) == b"UH")
+            check("itl2 0: word selection: UH-oh. gives UH-oh (Figure B-11)", word(b"UH-oh.", 0) == b"UH-oh")
+            check("itl2 0: word selection: letters and digits, a number with a thousands separator, a currency amount",
+                  [word(s, 0) for s in (b"abc123 x", b"12,345.67 x", b"$12.50 x", b"it's x", b"14% x")] ==
+                  [b"abc123", b"12,345.67", b"$12.50", b"it's", b"14%"])
+            check("itl2 0: word selection: blanks and a return are words of their own",
+                  [word(s, 0) for s in (b"   x", b"\r\rx", b"(x")] == [b"   ", b"\r", b"("])
+            check("itl2 0: word selection: a non-breaking space keeps the word going",
+                  word(b"ab\xcacd ef", 0) == b"ab\xcacd")
+            # backward: the start of the word that holds offset 5 of "UH-oh x"
+            check("itl2 0: word selection, backward: the start of UH-oh is 0",
+                  t.run(t.back, b"UH-oh x", 5, -1) == 0)
+            check("itl2 0: word selection, backward: the start of the word 'ab' in 'x ab' is 2",
+                  t.run(t.back, b"x ab", 4, -1) == 2)
+        else:
+            check("itl2 0: line breaking has 5 states" , len(t.fwd) == 5 and len(t.back) == 5)
+            unit = lambda s: s[:t.run(t.fwd, s, 0, 1)]
+            check("itl2 0: line break: a word with its trailing blanks; a break after a hyphen; a return ends a line",
+                  [unit(s) for s in (b"hello  world", b"well-known", b"ab\rcd", b"a b")] ==
+                  [b"hello  ", b"well-", b"ab\r", b"a "])
+            check("itl2 0: line break, backward: the start of the unit holding offset 9 of 'hello  world' is 7",
+                  t.run(t.back, b"hello  world", 9, -1) == 7)
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -396,6 +581,7 @@ EXPECTED = {
     "KCHR": ([0], kchr_checks),
     "itl0": ([0], itl0_checks),
     "itl1": ([0], itl1_checks),
+    "itl2": ([0], itl2_checks),
 }
 
 

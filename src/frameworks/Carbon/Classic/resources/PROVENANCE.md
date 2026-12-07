@@ -28,6 +28,7 @@ protected bits. The launcher must not rely on any of them.
 | `ICON` 0 to 2 | Icons.r | IM Toolbox Essentials, Finder Interface, Figure 7-23, p. 7-65 (128 bytes) | IDs: IM Toolbox Essentials, Dialog Manager, pp. 6-109, 6-111. Images: own (ICON-1) |
 | `KCHR` 0 | Keyboard.r | IM Text, App. C, pp. C-18 to C-21 (Figure C-6) | Key codes: IM Text Figures C-1 and C-2 (p. C-5). Characters: IM Text Tables A-1 to A-3 (pp. A-6 to A-16), TextEdit Listing 2-6 (p. 2-38). Rules: IM Text pp. A-19, C-24. The rest is own (KCHR-1 to KCHR-5) |
 | `itl0` 0, `itl1` 0 | NumberAndDate.r | IM Text, App. B, pp. B-22 to B-32 (Intl0Rec, Intl1Rec) | U.S. conventions IM states (pp. B-22, B-24 to B-28, B-31); region code IM Script Manager p. 6-57; the rest own (ITL-1) |
+| `itl2` 0 | StringManipulation.r | IM Text, App. B, pp. B-34 to B-47 (header Figure B-4, NBreakTable) | Hooks: Technical Note 178. Classes and states: IM Text Tables B-6, B-7, Figure B-11 (pp. B-48 to B-50). The rest own (ITL-2) |
 
 ## Own choices and GUESS rows
 
@@ -88,6 +89,25 @@ protected bits. The launcher must not rely on any of them.
   program that formats a number or a date through `IUDateString`, `IUTimeString` or `NumToString` and compares the
   text with a real System file's may differ in these details. `itl1` has no extension (no abbreviated or extra day
   and month tables, IM Text p. B-32), so abbreviations truncate the names to `abbrLen`.
+- **ITL-2 (GUESS)**: the U.S. `itl2` has the built-in sorting behaviour and empty hooks (IM Text pp. B-37, B-43). An empty
+  hook must set the condition codes; Technical Note 178 shows the default hook returning EQ ("normal processing"),
+  `CMP.W D0,D0; RTS` = $B040 $4E75, which is what the five 4-byte hooks are. The word-selection and line-break tables
+  are required (p. B-35) and are NBreakTables. The 12 classes are Table B-6 and the forward word-selection table has
+  the 11 states of Table B-7, with Figure B-11's two examples true ("UH-327" selects "UH", "UH-oh." selects
+  "UH-oh"). IM gives neither the class table's byte values beyond Table B-6's descriptions nor the transitions, so
+  those are Darling's: letters, ligatures and the spacing accents are `letter`, hyphen `midLetter`, apostrophe and
+  right single quote `midLetNum`, `$`, pound, yen and currency signs `preNum`, `%`, per mille and cent `postNum`,
+  comma and fraction slash `midNum`, period `preMidNum`, space, tab and NUL `blank`, return `cr`, the non-breaking
+  space `nonBreak`; every other character is `break`. The backward tables (which IM does not describe state by
+  state) and both line-break tables (a word with its trailing blanks, a break after a hyphen, a break after a return)
+  are Darling's design. The header fields are `flags1` $80 (the FindWordBreaks format), `flags2` 0 (a 1-byte
+  script), version 1, `doBackup` 0 (always process backward) and an auxiliary class table of one zero word. The
+  header's version words are 1. IM Text p. B-49 says an action "marks the current offset"; this is read as the
+  offset after the current character, the only reading under which Figure B-11's "UH-327" selects "UH", and
+  FindWordBreaks (T6e) must use the same reading. The optional type list, class array, case and strip tables (p. B-35) are not written,
+  so `CharacterType`, `LowercaseText`, `UppercaseText`, `StripDiacritics` and `UppercaseStripDiacritics` get their
+  data from the Pack 6 implementation (T6e) and IM Text Appendix A pp. A-20 to A-23, not from this resource, and
+  there is no script run table, so `FindScriptRun` has no data.
 
 ## Not provided
 
