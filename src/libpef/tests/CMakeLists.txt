@@ -247,6 +247,16 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	pef_thunk_mutant(thunk-no-arg args "FAIL: args: r3 in the callee is the argument")
 	pef_thunk_mutant(thunk-no-restore-r2 hello "FAIL: hello: r2 restored by the thunk")
 
+	# The sizes of the harness: the arena, the bridge entries, the vectors and the recorded bridge calls (run_arena.c), each
+	# scenario in a process of its own because the arena is mapped once.
+	add_executable(test_pef_arena ${CFM_DIR}/run_arena.c)
+	target_compile_options(test_pef_arena PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_arena PRIVATE pefrun)
+	foreach(scenario default small env badenv tiny)
+		add_test(NAME pef_arena_${scenario} COMMAND test_pef_arena ${scenario})
+		set_tests_properties(pef_arena_${scenario} PROPERTIES TIMEOUT 60)
+	endforeach()
+
 	# A classic application's first calls (InitGraf and its siblings) resolved to the bridge routines of cfm_bridge.c
 	add_executable(test_pef_classic ${CFM_DIR}/run_classic.c)
 	target_compile_options(test_pef_classic PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
