@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Host test of macfork: every container it unpacks, and every damaged input it must reject.
 
-usage: macfork_test.py MACFORK containers
+usage: macfork_test.py MACFORK containers XATTR_SHIM
        macfork_test.py MACFORK rez REZ
 
-`containers` unpacks containers built here from their public specifications. `rez` unpacks the containers that
+`containers` unpacks containers built here from their public specifications; XATTR_SHIM is the LD_PRELOAD library of
+xattr_shim.c, which makes fsetxattr fail the way a filesystem with small or no attributes does. `rez` unpacks the containers that
 Rez (src/buildtools/Rez) writes from one .r file and compares them with the fork files Rez writes beside them.
 
 Exit 77 (ctest SKIP, never a pass) when the filesystem of the working directory has no user extended attributes,
@@ -26,6 +27,7 @@ FINF = "user.com.apple.FinderInfo"
 failures = []
 macfork = None
 work = None
+shim_path = None
 
 
 def check(name, ok, detail=""):
@@ -84,9 +86,9 @@ def appledouble(rsrc, finf, **kw):
     return apple(0x00051607, [(2, rsrc), (9, finf)], **kw)
 
 
-def run(inp, out):
-    p = subprocess.run([macfork, inp, out], capture_output=True, text=True)
-    return p.returncode, p.stderr
+def run(inp, out, args=(), env=None):
+    p = subprocess.run([macfork, *args, inp, out], capture_output=True, text=True, env=None if env is None else {**os.environ, **env})
+    return p.returncode, p.stdout, p.stderr
 
 
 def case_dir(name):
@@ -104,41 +106,80 @@ def attr(path, name):
         raise
 
 
-def expect_unpack(name, files, input_name, data, rsrc, finf):
+def expect_unpack(name, files, input_name, data, rsrc, finf, args=(), where="xattr", env=None):
     """files: {name: bytes} written to a fresh directory; macfork INPUT out must make out == data, with exactly the
-    attributes rsrc and finf (None: no such attribute)."""
+    attribute finf (None: none) and the resource fork rsrc (None: none) in the place `where` says, "xattr" or "sidecar"
+    (out.rsrc), and must say which it used."""
     d = case_dir(name)
     for n, b in files.items():
         with open(os.path.join(d, n), "wb") as f:
             f.write(b)
     out = os.path.join(d, "out")
-    rc, err = run(os.path.join(d, input_name), out)
+    rc, said, err = run(os.path.join(d, input_name), out, args, env)
     check(name + ": exit status", rc == 0, err)
     if rc != 0:
         return
+    side = os.path.exists(out + ".rsrc")
     check(name + ": data fork", open(out, "rb").read() == data)
-    check(name + ": resource fork attribute", attr(out, RSRC) == rsrc, repr(attr(out, RSRC)))
+    check(name + ": resource fork attribute", attr(out, RSRC) == (rsrc if where == "xattr" else None), repr(attr(out, RSRC)))
+    check(name + ": sidecar file", side == (rsrc is not None and where == "sidecar"))
+    if side:
+        check(name + ": sidecar bytes", open(out + ".rsrc", "rb").read() == rsrc)
+    use = "none" if rsrc is None else "xattr" if where == "xattr" else "sidecar file " + out + ".rsrc"
+    check(name + ": says what it used", "stored as " + use in said, said)
     check(name + ": Finder info attribute", attr(out, FINF) == finf, repr(attr(out, FINF)))
     # the input is left alone
     for n, b in files.items():
         check(name + ": input " + n + " unchanged", open(os.path.join(d, n), "rb").read() == b)
 
 
-def expect_reject(name, files, input_name, message):
+def expect_reject(name, files, input_name, message, args=(), env=None):
     d = case_dir(name)
     for n, b in files.items():
         with open(os.path.join(d, n), "wb") as f:
             f.write(b)
     out = os.path.join(d, "out")
-    rc, err = run(os.path.join(d, input_name), out)
+    rc, said, err = run(os.path.join(d, input_name), out, args, env)
     check(name + ": nonzero exit", rc == 1, "exit %d" % rc)
     check(name + ": message", re.search(message, err) is not None, "stderr: %r, wanted %r" % (err, message))
-    check(name + ": no output file", not os.path.exists(out))
+    check(name + ": no output file", not os.path.exists(out) and not os.path.exists(out + ".rsrc"))
 
 
 DATA = b"data fork \x00\x90\xff of the file\n"
 RSRC_FORK = bytes(range(256)) * 3
 TYPE, CREATOR = b"APPL", b"ABCD"
+
+
+def failing_xattrs():
+    """filesystems that refuse big or all attributes, by a shim over fsetxattr: it fails with MF_ERRNO above MF_MAX bytes"""
+    def shim(errno_, limit):
+        return {"LD_PRELOAD": shim_path, "MF_ERRNO": str(errno_), "MF_MAX": str(limit)}
+
+    rsrc = bytes(i % 251 for i in range(600))
+    mb = macbinary("m", TYPE, CREATOR, DATA, rsrc)
+    fi = finder(TYPE, CREATOR)
+    for e in (errno.E2BIG, errno.ENOSPC, errno.ERANGE):
+        name = errno.errorcode[e]
+        expect_unpack("auto, " + name, {"x": mb}, "x", DATA, rsrc, fi, env=shim(e, 100), where="sidecar")
+        expect_reject("xattr only, " + name, {"x": mb}, "x", "cannot set user.com.apple.ResourceFork", ("--rsrc=xattr",), shim(e, 100))
+    # no attributes at all is not "too big": an error that says what to do, never a quiet fallback
+    # a sidecar would not help there: the Finder info needs attributes anyway, so the message must not suggest one
+    expect_reject("auto, EOPNOTSUPP", {"x": mb}, "x", "^(?!.*sidecar).*cannot set user.com.apple.ResourceFork.*Finder info",
+                  env=shim(errno.EOPNOTSUPP, 100))
+    expect_reject("xattr only, E2BIG suggests the sidecar", {"x": mb}, "x", "cannot set user.com.apple.ResourceFork.*--rsrc=sidecar",
+                  ("--rsrc=xattr",), shim(errno.E2BIG, 100))
+    expect_unpack("sidecar, attributes up to the Finder info", {"x": mb}, "x", DATA, rsrc, fi, ("--rsrc=sidecar",), "sidecar",
+                  shim(errno.EOPNOTSUPP, 100))
+    # the Finder info is always an attribute: its failure is not answered with a sidecar, and leaves nothing behind
+    small = macbinary("s", TYPE, CREATOR, DATA, b"12345678")  # below the limit, so that only the Finder info fails
+    for mode, source in (("auto", small), ("sidecar", mb)):
+        expect_reject("Finder info refused, " + mode, {"x": source}, "x", "cannot set user.com.apple.FinderInfo.*whatever --rsrc says",
+                      ("--rsrc=" + mode,), shim(errno.EOPNOTSUPP, 10))
+
+    # a close that fails (a write error the filesystem reports late) leaves nothing behind, for either file
+    for mode, suffix in (("xattr", "/out"), ("sidecar", "/out"), ("sidecar", "/out.rsrc")):
+        expect_reject("close of %s fails, %s" % (suffix, mode), {"x": mb}, "x", "cannot close .*" + re.escape(suffix),
+                      ("--rsrc=" + mode,), {"LD_PRELOAD": shim_path, "MF_CLOSE_FAIL": suffix})
 
 
 def unpacks():
@@ -184,9 +225,16 @@ def unpacks():
     expect_unpack("data fork that looks like MacBinary I, with an AppleDouble header", {"x": doc, "._x": appledouble(RSRC_FORK, fi)},
                   "x", doc, RSRC_FORK, fi)
 
-    # Linux attributes hold 64 KiB at most: say so, and leave no half-written output
-    big = macbinary("big", TYPE, CREATOR, DATA, bytes(70000))
-    expect_reject("resource fork larger than an attribute", {"x": big}, "x", "cannot set user.com.apple.ResourceFork")
+    # Linux attributes hold 64 KiB at most: auto puts such a fork in OUTPUT.rsrc and says so, xattr refuses it and leaves nothing
+    rsrc = bytes(i % 251 for i in range(70000))
+    big = macbinary("big", TYPE, CREATOR, DATA, rsrc)
+    expect_unpack("resource fork larger than an attribute, auto", {"x": big}, "x", DATA, rsrc, finder(TYPE, CREATOR), where="sidecar")
+    expect_reject("resource fork larger than an attribute, xattr", {"x": big}, "x", "cannot set user.com.apple.ResourceFork",
+                  ("--rsrc=xattr",))
+    expect_unpack("sidecar forced", {"x": mb2}, "x", DATA, RSRC_FORK, fi, ("--rsrc=sidecar",), "sidecar")
+    expect_unpack("auto, small fork", {"x": mb2}, "x", DATA, RSRC_FORK, fi, ("--rsrc=auto",))
+    expect_unpack("sidecar forced, no resource fork", {"x": macbinary("d", TYPE, CREATOR, DATA, b"")}, "x", DATA, None,
+                  finder(TYPE, CREATOR), ("--rsrc=sidecar",), "sidecar")
 
 
 def macbinary_one_rejects():
@@ -269,9 +317,22 @@ def rejects():
         f.write(mb2)
     with open(os.path.join(d, "out"), "wb") as f:
         f.write(b"precious")
-    rc, err = run(os.path.join(d, "x"), os.path.join(d, "out"))
+    rc, said, err = run(os.path.join(d, "x"), os.path.join(d, "out"))
     check("existing output: refused", rc == 1 and "File exists" in err, err)
     check("existing output: kept", open(os.path.join(d, "out"), "rb").read() == b"precious")
+
+    # an existing sidecar is not replaced either, and the run leaves no output behind
+    d = case_dir("existing sidecar")
+    with open(os.path.join(d, "x"), "wb") as f:
+        f.write(mb2)
+    with open(os.path.join(d, "out.rsrc"), "wb") as f:
+        f.write(b"precious")
+    rc, said, err = run(os.path.join(d, "x"), os.path.join(d, "out"), ("--rsrc=sidecar",))
+    check("existing sidecar: refused", rc == 1 and "File exists" in err, err)
+    check("existing sidecar: kept, no output", open(os.path.join(d, "out.rsrc"), "rb").read() == b"precious" and
+          not os.path.exists(os.path.join(d, "out")))
+    rc, said, err = run(os.path.join(d, "x"), os.path.join(d, "o2"), ("--rsrc=bogus",))
+    check("unknown --rsrc value", rc == 2 and "xattr, sidecar or auto" in err, err)
 
 
 # --- binhex ---
@@ -400,6 +461,8 @@ def rez_cases(rez):
     check("rez: Finder info is type and creator", finf == finder(TYPE, CREATOR) and len(rsrc) > 1500)
     build("one.bin")
     expect_unpack("rez MacBinary", {"x": open(os.path.join(d, "one.bin"), "rb").read()}, "x", DATA, rsrc, finf)
+    expect_unpack("rez MacBinary, sidecar", {"x": open(os.path.join(d, "one.bin"), "rb").read()}, "x", DATA, rsrc, finf,
+                  ("--rsrc=sidecar",), "sidecar")
     build("one.as")
     expect_unpack("rez AppleSingle", {"x": open(os.path.join(d, "one.as"), "rb").read()}, "x", DATA, rsrc, finf)
     for header, name in (("._one", "one"), ("%one", "one")):
@@ -431,10 +494,11 @@ def xattrs_supported():
 
 
 def main():
-    global macfork, work
+    global macfork, work, shim_path
     macfork = os.path.abspath(sys.argv[1])
     suite = sys.argv[2]
-    rez = sys.argv[3] if len(sys.argv) > 3 else ""
+    rez = sys.argv[3] if suite == "rez" else ""
+    shim_path = os.path.abspath(sys.argv[3]) if suite == "containers" else ""
     if suite == "rez" and not os.access(rez, os.X_OK):
         print("SKIP: Rez was not built (%r); configure with -DMACFORK_BUILD_REZ=ON, which needs Boost.Wave and bison" % rez,
               file=sys.stderr)
@@ -446,6 +510,7 @@ def main():
     if supported:
         if suite == "containers":
             unpacks()
+            failing_xattrs()
             binhex_cases()
         else:
             rez_cases(os.path.abspath(rez))

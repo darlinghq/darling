@@ -5,7 +5,7 @@
 #   cmake -S tools/macfork -B build && cmake --build build && ctest --test-dir build --output-on-failure
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)  # SKIP_RETURN_CODE
-	project(macfork CXX)
+	project(macfork C CXX)
 	enable_testing()
 endif()
 
@@ -21,9 +21,14 @@ if(NOT Python3_EXECUTABLE)
 	find_package(Python3 QUIET COMPONENTS Interpreter)
 endif()
 if(Python3_EXECUTABLE)
+	# fails fsetxattr on demand, for the filesystems that refuse big or all attributes
+	add_library(macfork_xattr_shim SHARED tests/xattr_shim.c)
+	target_link_libraries(macfork_xattr_shim PRIVATE ${CMAKE_DL_LIBS})
+
 	# Unpacking needs a filesystem with user extended attributes; the test exits 77 (SKIP) without one.
 	add_test(NAME macfork
-		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/macfork_test.py $<TARGET_FILE:macfork> containers)
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/macfork_test.py $<TARGET_FILE:macfork> containers
+			$<TARGET_FILE:macfork_xattr_shim>)
 	set_tests_properties(macfork PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
 	# The containers that Rez writes are the fixtures of the macfork_rez test. Rez is not part of the Darling build

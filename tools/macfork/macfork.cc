@@ -143,68 +143,152 @@ static Forks load(const std::string& input)
     return forks;
 }
 
-static void setAttr(int fd, const char* name, const void* value, size_t size, const std::string& output)
+enum class RsrcMode { Auto, Xattr, Sidecar };
+
+// A value the filesystem finds too big can go to a sidecar; no support for attributes at all cannot, since the Finder
+// info is an attribute in every mode.
+static std::string xattrError(const char* name, size_t size, const std::string& output, bool tooBig)
 {
-    if (fsetxattr(fd, name, value, size, XATTR_CREATE) == 0)
-        return;
-    throw std::runtime_error("cannot set " + std::string(name) + " (" + std::to_string(size) + " bytes) on " + output + ": " +
-                             std::strerror(errno) +
-                             " (the filesystem has to support user extended attributes of this size; Linux allows up to 64 KiB, ext4 "
-                             "without ea_inode about 4 KiB)");
+    std::string why = tooBig ? " (Linux allows up to 64 KiB, ext4 without ea_inode about 4 KiB, btrfs one node; --rsrc=sidecar writes "
+                               "OUTPUT.rsrc instead)"
+                             : " (the filesystem has to support user extended attributes, which macfork needs for the Finder info "
+                               "in every mode)";
+    return "cannot set " + std::string(name) + " (" + std::to_string(size) + " bytes) on " + output + ": " + std::strerror(errno) + why;
 }
 
-static void store(const Forks& f, const std::string& output)
+// the Finder info is always an attribute, so there is no sidecar to offer
+static std::string finderInfoError(const std::string& output)
+{
+    return "cannot set " + std::string(kFinderInfo) + " on " + output + ": " + std::strerror(errno) +
+           " (macfork stores the Finder info as a user extended attribute whatever --rsrc says, so the filesystem has to support them)";
+}
+
+static void writeAll(int fd, const std::string& bytes, const std::string& path)
+{
+    size_t done = 0;
+    while (done < bytes.size())
+    {
+        ssize_t n = write(fd, bytes.data() + done, bytes.size() - done);
+        if (n < 0)
+            throw std::runtime_error("cannot write " + path + ": " + std::strerror(errno));
+        done += size_t(n);
+    }
+}
+
+// The resource fork as OUTPUT.rsrc, its raw bytes: the Resource Manager opens a data fork resource file
+// (ResourcesImpl.cpp:70-98), and nothing limits its size.
+static void writeSidecar(const std::string& rsrc, const std::string& path)
+{
+    int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0)
+        throw std::runtime_error("cannot create " + path + ": " + std::strerror(errno));
+    try
+    {
+        writeAll(fd, rsrc, path);
+        int rc = close(fd);
+        fd = -1;
+        if (rc != 0)
+            throw std::runtime_error("cannot close " + path + ": " + std::strerror(errno));
+    }
+    catch (...)
+    {
+        if (fd >= 0)
+            close(fd);
+        unlink(path.c_str()); // the file this run created
+        throw;
+    }
+}
+
+static void store(const Forks& f, const std::string& output, RsrcMode mode)
 {
     int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
     if (fd < 0)
         throw std::runtime_error("cannot create " + output + ": " + std::strerror(errno));
+    std::string sidecar = output + ".rsrc";
+    bool sidecarWritten = false;
+    const char* used = "none (no resource fork)";
     try
     {
-        size_t done = 0;
-        while (done < f.data.size())
-        {
-            ssize_t n = write(fd, f.data.data() + done, f.data.size() - done);
-            if (n < 0)
-                throw std::runtime_error("cannot write " + output + ": " + std::strerror(errno));
-            done += size_t(n);
-        }
-        // an empty resource fork is no attribute: the Resource Manager treats a zero-length one as an error
+        writeAll(fd, f.data, output);
+        // an empty resource fork is neither: the Resource Manager treats a zero-length one as an error
         if (!f.rsrc.empty())
-            setAttr(fd, kResourceFork, f.rsrc.data(), f.rsrc.size(), output);
-        if (f.hasFinder)
-            setAttr(fd, kFinderInfo, f.finder.data(), f.finder.size(), output);
+        {
+            bool xattr = mode != RsrcMode::Sidecar;
+            if (xattr && fsetxattr(fd, kResourceFork, f.rsrc.data(), f.rsrc.size(), XATTR_CREATE) != 0)
+            {
+                // too big for the filesystem's attributes, which --rsrc=auto answers with a sidecar; no support at all stays an error
+                bool tooBig = errno == E2BIG || errno == ENOSPC || errno == ERANGE;
+                if (mode != RsrcMode::Auto || !tooBig)
+                    throw std::runtime_error(xattrError(kResourceFork, f.rsrc.size(), output, tooBig));
+                xattr = false;
+            }
+            if (!xattr)
+            {
+                writeSidecar(f.rsrc, sidecar);
+                sidecarWritten = true;
+            }
+            used = xattr ? "xattr user.com.apple.ResourceFork" : "sidecar file";
+        }
+        if (f.hasFinder && fsetxattr(fd, kFinderInfo, f.finder.data(), f.finder.size(), XATTR_CREATE) != 0)
+            throw std::runtime_error(finderInfoError(output));
+        int rc = close(fd);
+        fd = -1;
+        if (rc != 0)
+            throw std::runtime_error("cannot close " + output + ": " + std::strerror(errno));
     }
     catch (...)
     {
-        close(fd);
-        unlink(output.c_str()); // the file this run created
+        if (fd >= 0)
+            close(fd);
+        unlink(output.c_str()); // the files this run created
+        if (sidecarWritten)
+            unlink(sidecar.c_str());
         throw;
     }
-    if (close(fd) != 0)
-        throw std::runtime_error("cannot close " + output + ": " + std::strerror(errno));
+    std::printf("macfork: %s: resource fork stored as %s%s\n", output.c_str(), used, sidecarWritten ? (" " + sidecar).c_str() : "");
 }
 
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    RsrcMode mode = RsrcMode::Auto;
+    int first = 1;
+    if (argc > 1 && std::strncmp(argv[1], "--rsrc=", 7) == 0)
+    {
+        std::string v = argv[1] + 7;
+        if (v == "xattr")
+            mode = RsrcMode::Xattr;
+        else if (v == "sidecar")
+            mode = RsrcMode::Sidecar;
+        else if (v != "auto")
+        {
+            std::fprintf(stderr, "macfork: --rsrc takes xattr, sidecar or auto, not '%s'\n", v.c_str());
+            return 2;
+        }
+        first = 2;
+    }
+    if (argc - first != 2)
     {
         std::fprintf(stderr,
-                     "usage: macfork INPUT OUTPUT\n"
+                     "usage: macfork [--rsrc=xattr|sidecar|auto] INPUT OUTPUT\n"
                      "  INPUT   a MacBinary, AppleSingle, AppleDouble (._name or %%name, or the data fork file next to it)\n"
                      "          or BinHex 4.0 file. With a ._name or %%name AppleDouble header beside INPUT, INPUT is its data\n"
                      "          fork, whatever its bytes look like; unless INPUT is a container itself, which is an error: name\n"
                      "          the header as INPUT, or move it away.\n"
-                     "  OUTPUT  the data fork file to create; it must not exist. Its extended attributes\n"
-                     "          com.apple.ResourceFork and com.apple.FinderInfo (as Darling sees them) are set.\n");
+                     "  OUTPUT  the data fork file to create; it must not exist. Its extended attribute\n"
+                     "          com.apple.FinderInfo (as Darling sees it) is set, whatever --rsrc says: the filesystem has to\n"
+                     "          support user extended attributes.\n"
+                     "  --rsrc  where the resource fork goes: the attribute com.apple.ResourceFork (xattr), the raw bytes in\n"
+                     "          OUTPUT.rsrc, which the Resource Manager opens as a data fork resource file (sidecar), or the\n"
+                     "          attribute unless the filesystem refuses its size (auto, the default). What was used is printed.\n");
         return 2;
     }
     try
     {
-        store(load(argv[1]), argv[2]);
+        store(load(argv[first]), argv[first + 1], mode);
     }
     catch (const std::exception& e)
     {
-        std::fprintf(stderr, "macfork: %s: %s\n", argv[1], e.what());
+        std::fprintf(stderr, "macfork: %s: %s\n", argv[first], e.what());
         return 1;
     }
     return 0;
