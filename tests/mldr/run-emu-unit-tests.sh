@@ -131,6 +131,12 @@ run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/low
 	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_lowheap32)
 
+# the same for a ppc guest: enabled for it and not for i386 under FEX, and the free_host_block elf call (elfcalls.c is
+# included by the test; the darlingserver header it includes comes from a stub, as the submodule is not needed here)
+run_test mldr_emu_lowheap32_ppc_test "$cc" "${mldr_cflags[@]}" "-I$root/tests/mldr/stub-include" \
+	"$root/tests/mldr/lowheap32_ppc.c" "$emu_dir/emu_lowheap32.c" "$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
+covered_ctest+=(mldr_emu_lowheap32_ppc)
+
 # the generated host-library descriptions against the host's headers, when they are installed (as in CMake)
 covered_ctest+=(mldr_emu_hostlib_layout)
 if pkg_cflags=$(pkg-config --cflags freetype2 fontconfig libpng libtiff-4 2> /dev/null) &&

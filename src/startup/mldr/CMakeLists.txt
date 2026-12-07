@@ -333,6 +333,17 @@ if (DARLING_EMU_GUESTS)
 	target_link_libraries(mldr_emu_lowheap32_test PRIVATE -ldl)
 	add_test(NAME mldr_emu_lowheap32 COMMAND mldr_emu_lowheap32_test)
 
+	# the same for a ppc guest, with the free_host_block elf call of elfcalls.c (which the test includes)
+	add_executable(mldr_emu_lowheap32_ppc_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_ppc.c emu/emu_lowheap32.c
+		emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_lowheap32_ppc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread)
+	target_link_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_lowheap32_ppc_test PRIVATE -ldl)
+	add_dependencies(mldr_emu_lowheap32_ppc_test generate_dserver_rpc_wrappers rtsig_h)
+	add_test(NAME mldr_emu_lowheap32_ppc COMMAND mldr_emu_lowheap32_ppc_test)
+
 	# the generated host-library descriptions against the host's headers
 	find_package(Freetype)
 	find_package(PNG)

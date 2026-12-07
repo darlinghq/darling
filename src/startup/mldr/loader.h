@@ -344,6 +344,19 @@ static inline bool mldr_emulated32(const struct load_results* lr)
 	return lr->emulated_i386 || lr->emulated_ppc;
 }
 
+// Whether the host libraries this 32-bit guest calls allocate below 4 GiB (emu/emu_lowheap32.h): every guest where the
+// i386 code runs in the processor's compatibility mode, and ppc guests on every host, as their backend runs in this
+// process too. An i386 guest under FEX on aarch64 keeps the C library's heap: its X11 libraries are reached through
+// the thunks of emu/emu_x11_thunks.c, which need no host heap below 4 GiB.
+static inline bool mldr_lowheap32_wanted(const struct load_results* lr)
+{
+#if DARLING_EMU_COMPAT32
+	return mldr_emulated32(lr);
+#else
+	return lr->emulated_ppc;
+#endif
+}
+
 static inline void mldr_consider_fat_arch(
 	const struct fat_arch* arch,
 	cpu_type_t forced_arch,

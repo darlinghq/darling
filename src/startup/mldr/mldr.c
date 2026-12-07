@@ -41,13 +41,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #if DARLING_EMU
 #include "emu/emu_bridge.h"
 #include "emu/emu_space32.h"
+#include "emu/emu_lowheap32.h"
 #endif
 #if DARLING_EMU_GUEST_PPC
 #include "emu/ppc/emu_ppc.h"
 #endif
 #if DARLING_EMU_COMPAT32
 #include "emu/emu_compat32.h"
-#include "emu/emu_lowheap32.h"
 #endif
 #include "socket_bitmap.h"
 #include "image_protection.h"
@@ -1025,11 +1025,10 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 	if (mldr_emulated32(lr)) {
 		// guest memory: the commpage and the stack below it are placed by the guest's allocator
 		emu_space32_setup(lr, size);
-#if DARLING_EMU_COMPAT32
 		// the host libraries the guest calls allocate below 4 GiB from now on, so that the guest can hold what they
 		// return (emu/emu_lowheap32.h)
-		emu_lowheap32_enable();
-#endif
+		if (mldr_lowheap32_wanted(lr))
+			emu_lowheap32_enable();
 	} else {
 #endif
 	commpage_setup_arch(is_64_bit, lr->emulated_x86_64);

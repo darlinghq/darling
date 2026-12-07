@@ -9,6 +9,7 @@
 #include "elfcalls.h"
 #include "threads.h"
 #include "native_fork.h"
+#include "../loader.h"
 #include <sys/un.h>
 #include <sys/socket.h>
 #include <fcntl.h>
@@ -89,7 +90,7 @@ static int __dserver_process_lifetime_pipe_refresh() {
 
 extern void __mldr_socket_bitmap_postfork_child(void);
 
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST32
 #include "../emu/emu_lowheap32.h"
 
 static int free_host_block(void* ptr)
@@ -182,7 +183,7 @@ void elfcalls_make(struct elf_calls* calls)
 
 	calls->inherited_nofile_limit = __mldr_inherited_nofile_limit;
 	calls->postfork_child = __mldr_socket_bitmap_postfork_child;
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST32
 	calls->free_host_block = free_host_block;
 #endif
 }
