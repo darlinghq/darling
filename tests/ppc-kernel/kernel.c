@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat, pipe,
-// socketpair and the socket calls that pass addresses, lengths and option values through pointers among them),
+// socketpair, the socket calls that pass addresses, lengths and option values through pointers, and the calls that
+// take I/O vectors among them),
 // darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
 #include <stdint.h>
 #include <string.h>
@@ -60,6 +61,41 @@ struct darwin_sockaddr_in
 #define LOOPBACK 0x7f000001 // network byte order is the ppc's
 
 static void socket_calls(void);
+
+extern long sys_readv_nocancel(int fd, void* iov, unsigned int count);
+extern long sys_writev_nocancel(int fd, const void* iov, unsigned int count);
+extern long sys_preadv_nocancel(int fd, void* iov, unsigned int count, long long offset);
+extern long sys_pwritev_nocancel(int fd, const void* iov, unsigned int count, long long offset);
+extern long sys_sendmsg_nocancel(int fd, const void* msg, int flags);
+extern long sys_recvmsg_nocancel(int fd, void* msg, int flags);
+extern long sys_open_nocancel(const char* path, int flags, unsigned int mode);
+extern long sys_unlink(const char* path);
+extern long sys_close_nocancel(int fd);
+
+// Darwin's struct iovec and struct msghdr
+struct darwin_iovec
+{
+	void* iov_base;
+	unsigned long iov_len;
+};
+struct darwin_msghdr
+{
+	void* msg_name;
+	uint32_t msg_namelen;
+	struct darwin_iovec* msg_iov;
+	int msg_iovlen;
+	void* msg_control;
+	uint32_t msg_controllen;
+	int msg_flags;
+};
+#define DARWIN_EINVAL 22
+#define DARWIN_O_RDWR 0x2
+#define DARWIN_O_CREAT 0x200
+#define DARWIN_O_TRUNC 0x400
+// more vectors than are converted on the stack
+#define MANY_VECTORS 40
+
+static void iovec_calls(void);
 // the thread's TSD, which libpthread sets up in a program with libSystem
 static void* tsd[256];
 extern void sys_thread_set_tsd_base(void* base, int unk);
@@ -100,6 +136,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(ppc_kernel_bsd(4, sv[1], (long) "ef", 2) == 2);
 	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
 	socket_calls();
+	iovec_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
@@ -267,4 +304,99 @@ static void socket_calls(void)
 	plen = sizeof(peer);
 	CHECK(sys_recvfrom_nocancel(u1, buf, sizeof(buf), 0, &peer, &plen) == 2 && buf[0] == 'k' && buf[1] == 'l');
 	CHECK(plen == sizeof(peer) && peer.sin_family == DARWIN_AF_INET && peer.sin_port == sin.sin_port && peer.sin_addr == LOOPBACK);
+}
+
+// The calls that take I/O vectors (readv, writev, preadv, pwritev and the msg_iov of sendmsg and recvmsg): the data
+// has to land where each vector points, in the order of the vectors, as on Darwin
+static void iovec_calls(void)
+{
+	char a[4], b[4], c[8], big[MANY_VECTORS];
+	struct darwin_iovec iov[MANY_VECTORS];
+	int fds[2] = { -1, -1 };
+
+	// writev and readv on a pipe, with vectors of different lengths
+	CHECK(__pipe(fds) == 0 && fds[0] >= 0 && fds[1] >= 0);
+	iov[0] = (struct darwin_iovec) { "ab", 2 };
+	iov[1] = (struct darwin_iovec) { "cde", 3 };
+	iov[2] = (struct darwin_iovec) { "f", 1 };
+	CHECK(sys_writev_nocancel(fds[1], iov, 3) == 6);
+	memset(a, 0, sizeof(a));
+	memset(b, 0, sizeof(b));
+	iov[0] = (struct darwin_iovec) { a, 4 };
+	iov[1] = (struct darwin_iovec) { b, 2 };
+	CHECK(sys_readv_nocancel(fds[0], iov, 2) == 6);
+	CHECK(memcmp(a, "abcd", 4) == 0 && memcmp(b, "ef", 2) == 0);
+
+	// more vectors, one byte each
+	for (int i = 0; i < MANY_VECTORS; i++)
+	{
+		big[i] = 'A' + i;
+		iov[i] = (struct darwin_iovec) { &big[i], 1 };
+	}
+	CHECK(sys_writev_nocancel(fds[1], iov, MANY_VECTORS) == MANY_VECTORS);
+	char back[MANY_VECTORS];
+	memset(back, 0, sizeof(back));
+	for (int i = 0; i < MANY_VECTORS; i++)
+		iov[i] = (struct darwin_iovec) { &back[MANY_VECTORS - 1 - i], 1 };
+	CHECK(sys_readv_nocancel(fds[0], iov, MANY_VECTORS) == MANY_VECTORS);
+	CHECK(back[MANY_VECTORS - 1] == 'A' && back[0] == 'A' + MANY_VECTORS - 1);
+
+	// no vectors, and more than IOV_MAX (1024)
+	CHECK(sys_writev_nocancel(fds[1], iov, 0) == 0);
+	CHECK(sys_writev_nocancel(fds[1], iov, 1025) == -DARWIN_EINVAL);
+	CHECK(sys_readv_nocancel(fds[0], iov, 1025) == -DARWIN_EINVAL);
+	sys_close_nocancel(fds[0]);
+	sys_close_nocancel(fds[1]);
+
+	// pwritev and preadv on a file, at an offset
+	static const char path[] = "/tmp/ppc-kernel-iovec";
+	long f = sys_open_nocancel(path, DARWIN_O_RDWR | DARWIN_O_CREAT | DARWIN_O_TRUNC, 0600);
+	CHECK(f >= 0);
+	iov[0] = (struct darwin_iovec) { "mn", 2 };
+	iov[1] = (struct darwin_iovec) { "op", 2 };
+	CHECK(sys_pwritev_nocancel(f, iov, 2, 4) == 4);
+	memset(c, 'x', sizeof(c));
+	iov[0] = (struct darwin_iovec) { c, 5 };
+	iov[1] = (struct darwin_iovec) { b, 3 };
+	CHECK(sys_preadv_nocancel(f, iov, 2, 0) == 8);
+	CHECK(c[0] == 0 && c[3] == 0 && c[4] == 'm' && memcmp(b, "nop", 3) == 0);
+	sys_close_nocancel(f);
+	sys_unlink(path);
+
+	// sendmsg and recvmsg on a datagram socket pair: the vectors of the message
+	int sv[2] = { -1, -1 };
+	CHECK(sys_socketpair(1 /* AF_UNIX */, 2 /* SOCK_DGRAM */, 0, sv) == 0);
+	struct darwin_msghdr msg;
+	memset(&msg, 0, sizeof(msg));
+	iov[0] = (struct darwin_iovec) { "qr", 2 };
+	iov[1] = (struct darwin_iovec) { "stu", 3 };
+	msg.msg_iov = iov;
+	msg.msg_iovlen = 2;
+	CHECK(sys_sendmsg_nocancel(sv[1], &msg, 0) == 5);
+	memset(a, 0, sizeof(a));
+	memset(b, 0, sizeof(b));
+	memset(&msg, 0xff, sizeof(msg));
+	msg.msg_name = 0;
+	msg.msg_control = 0;
+	iov[0] = (struct darwin_iovec) { a, 1 };
+	iov[1] = (struct darwin_iovec) { b, 4 };
+	msg.msg_iov = iov;
+	msg.msg_iovlen = 2;
+	CHECK(sys_recvmsg_nocancel(sv[0], &msg, 0) == 5);
+	CHECK(a[0] == 'q' && memcmp(b, "rstu", 4) == 0 && msg.msg_flags == 0);
+
+	// a message with more vectors
+	for (int i = 0; i < MANY_VECTORS; i++)
+		iov[i] = (struct darwin_iovec) { &big[i], 1 };
+	memset(&msg, 0, sizeof(msg));
+	msg.msg_iov = iov;
+	msg.msg_iovlen = MANY_VECTORS;
+	CHECK(sys_sendmsg_nocancel(sv[1], &msg, 0) == MANY_VECTORS);
+	memset(back, 0, sizeof(back));
+	for (int i = 0; i < MANY_VECTORS; i++)
+		iov[i] = (struct darwin_iovec) { &back[i], 1 };
+	CHECK(sys_recvmsg_nocancel(sv[0], &msg, 0) == MANY_VECTORS);
+	CHECK(memcmp(back, big, MANY_VECTORS) == 0);
+	sys_close_nocancel(sv[0]);
+	sys_close_nocancel(sv[1]);
 }
