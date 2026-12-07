@@ -89,7 +89,7 @@ if(PEF_PYTHON3)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
@@ -133,6 +133,12 @@ target_compile_options(test_cfm_bridge PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_cfm_bridge PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_bridge PRIVATE cfm_core)
 add_test(NAME cfm_bridge COMMAND test_cfm_bridge)
+
+add_executable(test_cfm_toolbox ${CFM_DIR}/check_toolbox.c)
+target_compile_options(test_cfm_toolbox PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_toolbox PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_toolbox PRIVATE cfm_core)
+add_test(NAME cfm_toolbox COMMAND test_cfm_toolbox)
 
 add_executable(test_cfm_layout ${CFM_DIR}/check_layout.c)
 target_compile_options(test_cfm_layout PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -343,6 +349,42 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_port_mutant_no_refresh COMMAND test_pef_port --mutate=no-refresh)
 	set_tests_properties(pef_port_mutant_no_refresh PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: port: and after SetPort")
+	# A classic application's Menu, Window, File, Desk and Standard File manager calls, resolved to the bridge routines of
+	# cfm_toolbox.c and run against a fake of Darling's Carbon. Each mutant breaks one thing, and its entry passes only if
+	# the named check then fails.
+	add_executable(test_pef_toolbox ${CFM_DIR}/run_toolbox.c)
+	target_compile_options(test_pef_toolbox PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_toolbox PRIVATE pefrun)
+	add_test(NAME pef_toolbox COMMAND test_pef_toolbox)
+	set_tests_properties(pef_toolbox PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_toolbox_mutant_skip_inval COMMAND test_pef_toolbox --mutate=skip-inval)
+	set_tests_properties(pef_toolbox_mutant_skip_inval PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: ten bridge routines were called")
+	add_test(NAME pef_toolbox_mutant_shift_rect COMMAND test_pef_toolbox --mutate=shift-rect)
+	set_tests_properties(pef_toolbox_mutant_shift_rect PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: InvalWindowRect got the window of the current port")
+	add_test(NAME pef_toolbox_mutant_skip_get_file COMMAND test_pef_toolbox --mutate=skip-get-file)
+	set_tests_properties(pef_toolbox_mutant_skip_get_file PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
+	add_test(NAME pef_toolbox_mutant_vref_out COMMAND test_pef_toolbox --mutate=vref-out)
+	set_tests_properties(pef_toolbox_mutant_vref_out PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
+	# The Scrap Manager, Desk Manager and Delay names of the same kind (run_scrap.c): the data goes through a handle in the
+	# application's own memory.
+	add_executable(test_pef_scrap ${CFM_DIR}/run_scrap.c)
+	target_compile_options(test_pef_scrap PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_scrap PRIVATE pefrun)
+	add_test(NAME pef_scrap COMMAND test_pef_scrap)
+	set_tests_properties(pef_scrap PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_scrap_mutant_skip_put COMMAND test_pef_scrap --mutate=skip-put)
+	set_tests_properties(pef_scrap_mutant_skip_put PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: scrap: six bridge routines were called")
+	add_test(NAME pef_scrap_mutant_offset_out COMMAND test_pef_scrap --mutate=offset-out)
+	set_tests_properties(pef_scrap_mutant_offset_out PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: scrap: the results the application read back")
+	add_test(NAME pef_scrap_mutant_skip_delay COMMAND test_pef_scrap --mutate=skip-delay)
+	set_tests_properties(pef_scrap_mutant_skip_delay PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: scrap: six bridge routines were called")
 
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the

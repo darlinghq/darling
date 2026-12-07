@@ -61,3 +61,36 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (`MacWindows.h`, `Dialogs.h`) and the dlsym(3) manual page. No binary was read.
 - `tests/ppc-cfm/run_classic.c --gate` and `run_mixedmode.c --gate` run the words of `cfm_gate.c` (and the real `cfm_call.s` thunk) on the PowerPC
   interpreter of the harness, with the dispatch in the test's own process.
+- `cfm_toolbox.c`, the Menu Manager calls (EnableItem, DisableItem, CheckItem, CountMItems): Inside Macintosh, "Macintosh
+  Toolbox Essentials", Menu Manager, and the Carbon Menu Manager reference for the routines that replaced them
+  (EnableMenuItem, DisableMenuItem, CheckMenuItem, CountMenuItems). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, InvalRect and ValidRect: Inside Macintosh, "Macintosh Toolbox Essentials", Window Manager (both act on the
+  update region of the window whose port is the current port), and the Carbon Window Manager reference for InvalWindowRect,
+  ValidWindowRect and GetWindowFromPort. Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the File, Desk and Standard File calls (GetVRefNum, OpenDeskAcc, StandardGetFile, StandardPutFile):
+  Inside Macintosh: Files (GetVRefNum and the PBGetFCBInfo that it points to for more than the volume; the Standard File
+  Package, its StandardFileReply record and "the other fields are valid only if sfGood is TRUE") and Inside Macintosh:
+  Devices (the Desk Manager's OpenDeskAcc). The parameter block of PBGetFCBInfo is read off Darling's own Files.h. Apple's
+  public archive; no binary was read.
+- `cfm_toolbox.c`, the menu color, memory, font and text calls (GetMCInfo, SetMCInfo, DisposeMCInfo, ApplicationZone,
+  LMGetApplLimit, LMGetCurApName, GetDefFontSize, MeasureText): Inside Macintosh, "Macintosh Toolbox Essentials" (the menu color
+  information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
+  longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
+  and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
+- `cfm_bridge.c`, SysBeep: Inside Macintosh: Sound (the Sound Manager's SysBeep). A silent stand-in until CarbonSound has a
+  PowerPC slice (GUESS T12). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Scrap Manager calls (GetScrap, PutScrap, ZeroScrap): Inside Macintosh: More Macintosh Toolbox, Scrap Manager
+  (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for
+  GetCurrentScrap, ClearCurrentScrap, GetScrapFlavorSize, GetScrapFlavorData and PutScrapFlavor, read off Darling's own
+  Scrap.h and ScrapManager.c (including the new reference that a clear gives). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Desk Manager and Delay (SystemTask, SystemClick, SystemEdit, CloseDeskAcc, Delay): Inside Macintosh: Devices, Desk
+  Manager (the four routines act on desk accessories, which Darling does not have), and Operating System Utilities (Delay and
+  TickCount, a tick being 1/60 second). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, GetWTitle, UpdateDialog and SetControlFontStyle: Inside Macintosh: Macintosh Toolbox Essentials (the Window
+  Manager's GetWTitle, the Dialog Manager's UpdateDialog and DrawDialog) and More Macintosh Toolbox (the Appearance Manager's
+  SetControlFontStyle and the ControlFontStyleRec), with the Carbon references for CopyWindowTitleAsCFString and SetControlData.
+  Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Desktop Manager calls (PBDTAddAPPLSync, PBDTAddIconSync, PBDTFlushSync, PBDTCloseDown): Inside Macintosh: Files,
+  Desktop Manager (the four calls on a desktop database that PBDTGetPath opens), with the answers of Darling's own CarbonCore for a
+  database that is not open (FileManagerHFS.cpp) and the 24-byte parameter block header of its Files.h. Apple's public archive; no
+  binary was read.

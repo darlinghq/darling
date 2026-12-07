@@ -192,7 +192,8 @@ static void test_init_graf_failures(void)
 
 static void test_others(void)
 {
-	static const char *const nothing[] = { "InitFonts", "InitWindows", "InitMenus", "InitDialogs", "MaxApplZone" };
+	static const char *const nothing[] = { "InitFonts", "InitWindows", "InitMenus", "InitDialogs", "MaxApplZone",
+		"SysBeep" };
 	struct rig g;
 	uint32_t result;
 	unsigned i;

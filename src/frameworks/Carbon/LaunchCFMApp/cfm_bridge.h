@@ -11,6 +11,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_qd.h"
+#include "cfm_toolbox.h"
 
 enum { CFM_BRIDGE_ARGS = 8 };
 
@@ -36,6 +37,8 @@ struct cfm_bridge_env {
 	/* The host's storage for the guest address of the application's thePort, which InitGraf records and which stays
 	   0 until it runs (cfm_bridge_call keeps the value at that address current) */
 	uint32_t *the_port_at;
+	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
+	const struct cfm_toolbox_source *tb;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
