@@ -175,10 +175,173 @@ def icon_checks(res):
     check("ICON 1: the three icons differ", len({tuple(r) for r in rows.values()}) == 3)
 
 
+# --- 'KCHR' -------------------------------------------------------------------------------------------------------
+# Virtual key codes of the U.S. Apple Keyboard II (IM: Text, Appendix C, Figures C-1 and C-2, p. C-5), with the
+# unshifted and shifted legends of the printing keys.
+LETTER_VK = dict(zip("asdfhgzxcvbqweryt", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17]))
+LETTER_VK.update(o=31, u=32, i=34, p=35, l=37, j=38, k=40, n=45, m=46)
+SYMBOL_KEYS = [(50, "`", "~"), (18, "1", "!"), (19, "2", "@"), (20, "3", "#"), (21, "4", "$"), (23, "5", "%"),
+               (22, "6", "^"), (26, "7", "&"), (28, "8", "*"), (25, "9", "("), (29, "0", ")"), (27, "-", "_"),
+               (24, "=", "+"), (33, "[", "{"), (30, "]", "}"), (42, "\\", "|"), (41, ";", ":"), (39, "'", '"'),
+               (43, ",", "<"), (47, ".", ">"), (44, "/", "?")]
+KEYPAD = {82: "0", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5", 88: "6", 89: "7", 91: "8", 92: "9", 65: ".", 67: "*",
+          69: "+", 78: "-", 75: "/", 81: "="}
+# Non-text keys: IM: Text Appendix A Tables A-1 and A-2 (pp. A-6 to A-8) and TextEdit Listing 2-6 (p. 2-38).
+SPECIAL = {36: 0x0D, 48: 0x09, 49: 0x20, 51: 0x08, 53: 0x1B, 117: 0x7F, 76: 0x03, 71: 0x1B, 123: 0x1C, 124: 0x1D,
+           125: 0x1F, 126: 0x1E, 114: 0x05, 115: 0x01, 116: 0x0B, 119: 0x04, 121: 0x0C}
+SPECIAL.update({vk: 0x10 for vk in (122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113)})
+CMD, SHIFT, CAPS, OPT, CTRL, RSHIFT = 0x0100, 0x0200, 0x0400, 0x0800, 0x1000, 0x2000
+# The five dead keys: the key code, the accent they give alone (Standard Roman, Table A-3) and the completions, from
+# the character names of Table A-3 (IM: Text pp. A-9 to A-16): LATIN SMALL LETTER A ACUTE is $87 and so on.
+DEAD = {
+    "acute": (14, 0xAB, {"a": 0x87, "e": 0x8E, "i": 0x92, "o": 0x97, "u": 0x9C, "A": 0xE7, "E": 0x83, "I": 0xEA,
+                         "O": 0xEE, "U": 0xF2}),
+    "circumflex": (34, 0xF6, {"a": 0x89, "e": 0x90, "i": 0x94, "o": 0x99, "u": 0x9E, "A": 0xE5, "E": 0xE6, "I": 0xEB,
+                              "O": 0xEF, "U": 0xF3}),
+    "grave": (50, 0x60, {"a": 0x88, "e": 0x8F, "i": 0x93, "o": 0x98, "u": 0x9D, "A": 0xCB, "E": 0xE9, "I": 0xED,
+                         "O": 0xF1, "U": 0xF4}),
+    "diaeresis": (32, 0xAC, {"a": 0x8A, "e": 0x91, "i": 0x95, "o": 0x9A, "u": 0x9F, "y": 0xD8, "A": 0x80, "E": 0xE8,
+                             "I": 0xEC, "O": 0x85, "U": 0x86, "Y": 0xD9}),
+    "tilde": (45, 0xF7, {"a": 0x8B, "n": 0x96, "o": 0x9B, "A": 0xCC, "N": 0x84, "O": 0xCD}),
+}
+
+
+def expected_tables():
+    """The six tables of Keyboard.r, from the rules in its comments and in IM: Text p. A-19."""
+    kinds = ("base", "shift", "caps", "opt", "optshift", "ctrl")
+    t = {k: [0] * 128 for k in kinds}
+    for k in kinds:
+        for vk, c in SPECIAL.items():
+            t[k][vk] = c
+        for vk, c in KEYPAD.items():
+            t[k][vk] = ord(c)
+    for ch, vk in LETTER_VK.items():
+        t["base"][vk], t["shift"][vk], t["caps"][vk] = ord(ch), ord(ch.upper()), ord(ch.upper())
+        t["opt"][vk], t["optshift"][vk], t["ctrl"][vk] = ord(ch), ord(ch.upper()), ord(ch) - 0x60
+    for vk, plain, shifted in SYMBOL_KEYS:
+        t["base"][vk], t["shift"][vk], t["caps"][vk] = ord(plain), ord(shifted), ord(plain)
+        t["opt"][vk], t["optshift"][vk], t["ctrl"][vk] = ord(plain), ord(shifted), ord(plain)
+    for k in ("opt", "optshift"):
+        t[k][49] = 0xCA                               # option-space: the non-breaking space
+    t["opt"][35] = 0xB9                               # option-p: pi (IM: Text p. C-24)
+    for vk, accent, _ in DEAD.values():
+        t["opt"][vk] = 0                              # a dead key
+        t["optshift"][vk] = accent                    # option-shift gives the accent itself (IM: Text p. A-19)
+    return [t[k] for k in kinds]
+
+
+def expected_index():
+    """Modifier byte to table number: command first, then control, option, shift, caps lock (Keyboard.r, KCHR-1)."""
+    out = []
+    for m in range(256):
+        cmd, caps = m & 1, m >> 2 & 1
+        shift, opt, ctrl = (m >> 1 | m >> 5) & 1, (m >> 3 | m >> 6) & 1, (m >> 4 | m >> 7) & 1
+        out.append(0 if cmd else 5 if ctrl else (4 if shift else 3) if opt else 1 if shift else 2 if caps else 0)
+    return bytes(out)
+
+
+class Kchr:
+    """The key-layout resource, parsed as IM: Text, Appendix C, Figure C-6, p. C-19."""
+
+    def __init__(self, d):
+        self.version = struct.unpack(">H", d[:2])[0]
+        self.index = d[2:258]
+        n = struct.unpack(">H", d[258:260])[0]
+        self.tables = [d[260 + 128 * i:388 + 128 * i] for i in range(n)]
+        p = 260 + 128 * n
+        nd = struct.unpack(">H", d[p:p + 2])[0]
+        p += 2
+        self.dead = []
+        for _ in range(nd):
+            tn, vk, nc = struct.unpack(">BBH", d[p:p + 4])
+            comp = [(d[p + 4 + 2 * i], d[p + 5 + 2 * i]) for i in range(nc)]
+            q = p + 4 + 2 * nc
+            self.dead.append((tn, vk, comp, d[q:q + 2]))
+            p = q + 2
+        self.end = p
+
+    def translate(self, keycode, state):
+        """KeyTranslate (IM: Text, pp. C-19 to C-21): returns (result, new state)."""
+        mods, vk = keycode >> 8, keycode & 0x7F
+        tn = self.index[mods]
+        ch = self.tables[tn][vk]
+        if state:
+            _, _, comp, nomatch = self.dead[state - 1]
+            for c, sub in comp:
+                if c == ch:
+                    return sub, 0
+            return (nomatch[1] << 16) | ch, 0
+        if ch:
+            return ch, 0
+        for i, (dt, dvk, _, _) in enumerate(self.dead):
+            if dt == tn and dvk == vk:
+                return 0, i + 1
+        return 0, 0
+
+
+def kchr_checks(res):
+    name, attrs, d = res[("KCHR", 0)]
+    k = Kchr(d)
+    check("KCHR 0: size", len(d) == 1166, len(d))
+    check("KCHR 0: version word 0", k.version == 0, k.version)
+    check("KCHR 0: the dead-key table ends the resource", k.end == len(d), (k.end, len(d)))
+    check("KCHR 0: six 128-byte tables", [len(t) for t in k.tables] == [128] * 6)
+    want = expected_index()
+    for m in range(256):
+        check("KCHR 0: table-selection index for modifier byte $%02X" % m, k.index[m] == want[m],
+              (k.index[m], want[m]))
+    for n, (got, exp) in enumerate(zip(k.tables, expected_tables())):
+        for vk in range(128):
+            check("KCHR 0: table %d, key code %d" % (n, vk), got[vk] == exp[vk], (hex(got[vk]), hex(exp[vk])))
+    check("KCHR 0: five dead-key records in the order acute, circumflex, grave, diaeresis, tilde",
+          [(tn, vk) for tn, vk, _, _ in k.dead] == [(3, DEAD[a][0]) for a in ("acute", "circumflex", "grave",
+                                                                                "diaeresis", "tilde")])
+    for (tn, vk, comp, nomatch), acc in zip(k.dead, ("acute", "circumflex", "grave", "diaeresis", "tilde")):
+        _, accent, comps = DEAD[acc]
+        # a space completes to the accent (IM: Text p. A-19); then the completions in Table A-3
+        check("KCHR 0: dead %s completions" % acc,
+              comp[:1] == [(0x20, accent)] and sorted(comp[1:]) == sorted((ord(c), v) for c, v in comps.items()), comp)
+        check("KCHR 0: dead %s no-match character is the accent, in the low byte" % acc,
+              nomatch == bytes([0, accent]), nomatch.hex())
+        check("KCHR 0: dead %s is a dead key in the option table (IM: Text p. C-20 step 3)" % acc,
+              k.tables[tn][vk] == 0)
+
+    def kt(mods, vk, state=0):
+        return k.translate(mods | vk, state)
+    # IM: Toolbox Essentials p. 2-40: the U.S. KCHR gives $6E for virtual key $2D, $4E with Shift.
+    check("KCHR 0: key $2D is n", kt(0, 0x2D) == (0x6E, 0), kt(0, 0x2D))
+    check("KCHR 0: key $2D with Shift is N", kt(SHIFT, 0x2D) == (0x4E, 0))
+    check("KCHR 0: the right-hand Shift counts as Shift", kt(RSHIFT, 0x2D) == (0x4E, 0))
+    # IM: Text p. A-19: Shift and Caps Lock are ignored when Command is held (and so is Option, KCHR-1).
+    for mods in (CMD, CMD | SHIFT, CMD | CAPS, CMD | OPT, CMD | OPT | SHIFT):
+        check("KCHR 0: Command with modifiers $%04X gives the plain letter" % mods, kt(mods, 0x2D) == (0x6E, 0))
+    check("KCHR 0: Command-Option-E is not a dead key", kt(CMD | OPT, 14) == (0x65, 0))
+    check("KCHR 0: Command-Option-P is p (IM: Text p. C-24)", kt(CMD | OPT, 35) == (0x70, 0))
+    # dead keys: IM: Text pp. C-20 and A-19; Toolbox Essentials p. 2-111 (Option-E, then n, gives acute and n).
+    check("KCHR 0: Option-E is a dead key", kt(OPT, 14) == (0, 1), kt(OPT, 14))
+    check("KCHR 0: Option-E, e is e acute ($8E)", kt(0, 14, 1) == (0x8E, 0))
+    check("KCHR 0: Option-E, E is E acute ($83)", kt(SHIFT, 14, 1) == (0x83, 0))
+    check("KCHR 0: Option-E, n is the acute accent and n", kt(0, 0x2D, 1) == ((0xAB << 16) | 0x6E, 0), kt(0, 0x2D, 1))
+    check("KCHR 0: Option-Caps Lock is the same as Option (IM p. A-19)", kt(OPT | CAPS, 14) == (0, 1))
+    check("KCHR 0: Option-Shift-E is the accent itself (IM p. A-19)", kt(OPT | SHIFT, 14) == (0xAB, 0))
+    for acc, (vk, accent, comps) in DEAD.items():
+        st = kt(OPT, vk)[1]
+        check("KCHR 0: dead %s: no character, a state" % acc, kt(OPT, vk)[0] == 0 and st != 0)
+        check("KCHR 0: dead %s, space is the accent %02X" % (acc, accent), kt(0, 49, st) == (accent, 0))
+        check("KCHR 0: Option-Shift-%s is the accent %02X" % (acc, accent), kt(OPT | SHIFT, vk) == (accent, 0))
+        for c, v in comps.items():
+            cvk, mods = LETTER_VK[c.lower()], SHIFT if c.isupper() else 0
+            check("KCHR 0: dead %s, %s is %02X" % (acc, c, v), kt(mods, cvk, st) == (v, 0), kt(mods, cvk, st))
+    check("KCHR 0: Option-space is the non-breaking space ($CA)", kt(OPT, 49) == (0xCA, 0))
+    check("KCHR 0: Option-P is pi ($B9, IM: Text p. C-24)", kt(OPT, 35) == (0xB9, 0))
+    check("KCHR 0: Option-Caps Lock-P is pi too (IM: Text p. A-19)", kt(OPT | CAPS, 35) == (0xB9, 0))
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
     "ICON": ([0, 1, 2], icon_checks),
+    "KCHR": ([0], kchr_checks),
 }
 
 

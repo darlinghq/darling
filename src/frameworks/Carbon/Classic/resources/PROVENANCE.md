@@ -26,6 +26,7 @@ protected bits. The launcher must not rely on any of them.
 | `PAT#` 0 | Patterns.r | IM I, p. I-476 (list = 2-byte count + 8 bytes each); ID 0 = `sysPatListID`, p. I-473 | Own (PAT-1) |
 | `CURS` 1 to 4 | Cursors.r | IM I, p. I-476 (32 + 32 + 4 bytes); data, mask and hot spot semantics pp. I-146 to I-147 | IDs: IM Toolbox Essentials, Event Manager, p. 2-63. Images and hot spots: own (CURS-1) |
 | `ICON` 0 to 2 | Icons.r | IM Toolbox Essentials, Finder Interface, Figure 7-23, p. 7-65 (128 bytes) | IDs: IM Toolbox Essentials, Dialog Manager, pp. 6-109, 6-111. Images: own (ICON-1) |
+| `KCHR` 0 | Keyboard.r | IM Text, App. C, pp. C-18 to C-21 (Figure C-6) | Key codes: IM Text Figures C-1 and C-2 (p. C-5). Characters: IM Text Tables A-1 to A-3 (pp. A-6 to A-16), TextEdit Listing 2-6 (p. 2-38). Rules: IM Text pp. A-19, C-24. The rest is own (KCHR-1 to KCHR-5) |
 
 ## Own choices and GUESS rows
 
@@ -49,6 +50,35 @@ protected bits. The launcher must not rely on any of them.
   alert role to `SICN`). The three 32 by 32 images are Darling's drawings: a no-entry sign (an octagon with a white
   bar), a speech balloon with an "i", and a warning triangle with an exclamation mark. They share no pixels with
   Apple's icons by design; an application that compares them with Apple's pictures would notice.
+- **KCHR-1 (own)**: the six tables (plain, Shift, Caps Lock, Option, Option-Shift, Control) and the mapping from
+  the modifier byte to a table are Darling's. The precedence is: Command (with any other modifier) uses the plain
+  table; else Control; else Option with Shift (table 4) or without (table 3); else Shift; else Caps Lock; else plain.
+  IM fixes that Shift and Caps Lock are ignored with Command and that Option-Caps Lock equals Option (p. A-19). That
+  Command-Option and Command-Control also give the plain character is a GUESS. The trade-off: the dead keys stay dead keys
+  only on Option without Command, and Command-Option-P gives `p`, not the pi character. IM Text p. C-24 only advises
+  an application that shows Command-Option-P in a menu to use the virtual key code from the event, and says nothing
+  about which table Command-Option selects, so an application with pi as a menu key must check the virtual key code, as
+  C-24 advises. The right-hand Shift, Option and Control bits (Table C-2) act as the left-hand ones. Control, with
+  or without Shift, gives a letter's ASCII control code ($01 to $1A) and every other key its plain character.
+- **KCHR-2 (GUESS)**: the Option layer is a fallback, not Apple's. IM names one Option character in text, Option-P
+  giving the pi character (p. C-24), which is included, and the dead keys and Option-space (the non-breaking space,
+  $CA, Table A-3). The documents used here give no other Option assignment by key (Figure A-1 shows the character set,
+  not which key makes which character), so every other key gives its plain character with Option and its shifted
+  character with Option-Shift (an application that lets the user type the section sign or the degree sign gets a
+  letter instead). Keys that are not text (arrows, Return, Tab, Delete, Escape, Function keys) give their normal code.
+- **KCHR-3 (own, partly IM)**: the five dead keys are Option-E (acute) and Option-I (circumflex), which IM names
+  (pp. C-20, C-21, A-19), plus Option-` (grave), Option-U (diaeresis) and Option-N (tilde), which are Darling's
+  choice: IM says only that every accented form in the Standard Roman set can be typed with dead keys (p. A-19).
+  Completions are the Standard Roman letters that carry the accent (Table A-3, names such as LATIN SMALL LETTER A
+  ACUTE: 10 for acute, circumflex and grave, 12 for diaeresis, 6 for tilde, each plus a space); the no-match and
+  space result is the spacing accent from Table A-3 ($AB, $F6, $60, $AC, $F7), which is what IM says (p. A-19:
+  "real" accent characters).
+- **KCHR-4 (GUESS)**: Figure C-6 shows the no-match character as two 1-byte cells and the KeyTranslate result as
+  two character bytes (Toolbox Essentials Figure 2-17, p. 2-111). The record stores a 0 byte and then the character,
+  the same one-byte-in-the-low-byte convention IM uses for a wide character (Text, p. B-57). The version word is 0
+  (IM does not give a value).
+- **KCHR-5 (not provided)**: only `KCHR` 0, no other keyboards or `KMAP`, `KCAP`, `itlk`, `kcs#`, `kcs4`, `kcs8`
+  resources. The Script Manager reads the layout through `itlb` (not provided in this batch).
 
 ## Not provided
 
