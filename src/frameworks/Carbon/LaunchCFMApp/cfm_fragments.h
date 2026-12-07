@@ -23,6 +23,8 @@
 enum {
 	CFM_FRAG_OK = 0,
 	CFM_FRAG_PARAM = -50,           /* paramErr */
+	CFM_FRAG_CONNECTION = -2801,    /* fragConnectionIDNotFound: not a connection of this table */
+	CFM_FRAG_NO_SYMBOL = -2802,     /* fragSymbolNotFound */
 	CFM_FRAG_NO_LIBRARY = -2804,    /* fragLibNotFound */
 	CFM_FRAG_NO_MEMORY = -2809,     /* fragNoMem: bookkeeping memory */
 	CFM_FRAG_LIB_CONN = -2817,      /* fragLibConnErr: found, but the host cannot load it */
@@ -35,8 +37,18 @@ enum {
 	CFM_ARCH_ANY = 0x3F3F3F3F,
 };
 
+/* The class FindSymbol reports: a transition vector (the reference says kCodeSymbol is never returned on PowerPC) */
+enum { CFM_SYMBOL_TVECT = 2 };
+
+struct cfm_symbol_cache {
+	char *name;
+	uint32_t address;
+};
+
 struct cfm_connection {
 	char *library;
+	struct cfm_symbol_cache *symbols;
+	size_t symbol_count, symbol_capacity;
 };
 
 /* All connections of the process. */
@@ -60,5 +72,12 @@ void cfm_fragments_destroy(struct cfm_fragments *f);
    set, on any other result it is not. */
 int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32_t arch, uint32_t options,
 	struct cfm_connection **connection);
+
+/* FindSymbol: the guest address of a new or earlier transition vector for the symbol called name of the connection,
+   with its class. A symbol of the library behind the connection that the resolver finds (a Mach-O export, a bridge
+   routine) is reported as CFM_SYMBOL_TVECT, whatever it is in Mach-O (GUESS G2). The four names of cfm_stdclib.h
+   of StdCLib are CFM_FRAG_NO_SYMBOL (GUESS G3). On any result but CFM_FRAG_OK the outputs are not written. */
+int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, const char *name,
+	uint32_t *address, uint8_t *symbol_class);
 
 #endif
