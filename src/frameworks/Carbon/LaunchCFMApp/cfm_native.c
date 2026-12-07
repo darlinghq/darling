@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cfm_libmap.h"
 
 static const char *const qd_names[CFM_NATIVE_COUNT] = {
 	[CFM_NATIVE_GETPORT] = "GetPort",
@@ -15,6 +16,10 @@ static const char *const qd_names[CFM_NATIVE_COUNT] = {
 	[CFM_NATIVE_ARROW] = "GetQDGlobalsArrow",
 	[CFM_NATIVE_SCREENBITS] = "GetQDGlobalsScreenBits",
 	[CFM_NATIVE_INITCURSOR] = "InitCursor",
+	[CFM_NATIVE_SETPORT] = "SetPort",
+	[CFM_NATIVE_SETGWORLD] = "SetGWorld",
+	[CFM_NATIVE_SETPORTWINDOWPORT] = "SetPortWindowPort",
+	[CFM_NATIVE_SETPORTDIALOGPORT] = "SetPortDialogPort",
 };
 
 typedef void *(*fill_fn)(void *record);
@@ -73,6 +78,28 @@ uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t
 	return code(args[0], args[1], args[2], args[3], args[4], args[5]);
 }
 
+/* The pointers of the arguments are guest addresses, which are pointers in this process */
+static void native_change_port(void *ctx, enum cfm_port_change how, uint32_t a, uint32_t b)
+{
+	struct cfm_native *n = ctx;
+	void *pa = (void *)(uintptr_t)a, *pb = (void *)(uintptr_t)b;
+
+	switch (how) {
+	case CFM_PORT_SET_PORT:
+		((void (*)(void *))n->qd_fn[CFM_NATIVE_SETPORT])(pa);
+		break;
+	case CFM_PORT_SET_GWORLD:
+		((void (*)(void *, void *))n->qd_fn[CFM_NATIVE_SETGWORLD])(pa, pb);
+		break;
+	case CFM_PORT_SET_WINDOW_PORT:
+		((void (*)(void *))n->qd_fn[CFM_NATIVE_SETPORTWINDOWPORT])(pa);
+		break;
+	case CFM_PORT_SET_DIALOG_PORT:
+		((void (*)(void *))n->qd_fn[CFM_NATIVE_SETPORTDIALOGPORT])(pa);
+		break;
+	}
+}
+
 /* A cfm_invoke: the guest address is a pointer, and the parameters are r3 to r8 of a Mach-O call */
 static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
 {
@@ -82,8 +109,14 @@ static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_
 
 const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx)
 {
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
 	unsigned i;
 
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (!host->open_library(host->ctx, group->images[i])) {
+			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group", group->images[i]);
+			return n->message;
+		}
 	for (i = 0; i < CFM_NATIVE_COUNT; i++) {
 		n->qd_fn[i] = find(find_ctx, qd_names[i]);
 		if (n->qd_fn[i] == NULL) {
@@ -99,6 +132,20 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
-		.upp = &n->upp, .call = native_invoke };
+		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at };
+	n->the_port_at = 0;
+	return NULL;
+}
+
+cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name)
+{
+	const struct cfm_host *host = ctx;
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+	uint32_t address;
+
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, &address))
+			return (cfm_native_fn)(uintptr_t)address;
 	return NULL;
 }

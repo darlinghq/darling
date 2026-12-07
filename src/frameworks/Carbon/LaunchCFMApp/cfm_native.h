@@ -21,6 +21,10 @@ enum cfm_native_qd {
 	CFM_NATIVE_ARROW,         /* Cursor *GetQDGlobalsArrow(Cursor *) */
 	CFM_NATIVE_SCREENBITS,    /* BitMap *GetQDGlobalsScreenBits(BitMap *) */
 	CFM_NATIVE_INITCURSOR,    /* void InitCursor(void) */
+	CFM_NATIVE_SETPORT,       /* void SetPort(GrafPtr) */
+	CFM_NATIVE_SETGWORLD,     /* void SetGWorld(CGrafPtr, GDHandle) */
+	CFM_NATIVE_SETPORTWINDOWPORT,  /* void SetPortWindowPort(WindowRef), HIToolbox */
+	CFM_NATIVE_SETPORTDIALOGPORT,  /* void SetPortDialogPort(DialogRef), HIToolbox */
 	CFM_NATIVE_COUNT
 };
 
@@ -35,14 +39,15 @@ struct cfm_native {
 	struct cfm_qd_source qd;
 	cfm_native_fn qd_fn[CFM_NATIVE_COUNT];
 	struct cfm_upp upp;
+	uint32_t the_port_at;  /* where InitGraf recorded the application's thePort (cfm_bridge.h): the env's the_port_at */
 	char message[400];
 };
 
 /* Fills n->env for the bridge routines: the guest memory of this process (an address below the first page, or a range that does not fit 32 bits, is no guest
    memory), the QuickDraw source and InitCursor from the routines that find returns, the descriptor pool over host (it lives
    as long as n, which must last until the process ends: a termination routine can still call CallUniversalProc) and the
-   call of guest code. Returns NULL, or a
-   message that names what is missing (a routine find does not have, or a host that has no
+   call of guest code. Opens the images of InterfaceLib's group first, so a message can name the one that does not load. Returns NULL, or a
+   message that names what is missing (an image that does not open, a routine find does not have, or a host that has no
    flush); n is then not usable. */
 const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx);
 
@@ -50,5 +55,9 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
    (cfm_invoke). Public so that a test can give it a function of the build machine. */
 uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
 	const uint32_t args[CFM_MM_REG_PARAMS]);
+
+/* The find of the launcher: the images of InterfaceLib's group in order (cfm_libmap.h), through host->lookup of the
+   cfm_host that ctx points to */
+cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name);
 
 #endif
