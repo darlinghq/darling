@@ -41,6 +41,8 @@ Module.symvers
 !/tests/launcher/**
 !/tests/libm/
 !/tests/libm/**
+!/tests/m68k-classic/
+!/tests/m68k-classic/**
 !/tests/mldr/
 !/tests/mldr/**
 !/tests/opencl/

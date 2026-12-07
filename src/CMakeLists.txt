@@ -292,6 +292,9 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR
 # with the resource fork and Finder info attributes, and its host tests: plain C++17, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/tools/macfork ${CMAKE_CURRENT_BINARY_DIR}/macfork)
 
+# host tests of the classic 68k image builder (src/frameworks/Carbon/Classic): plain C, they need no Darling build
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRENT_BINARY_DIR}/classic-image-tests)
+
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
 
