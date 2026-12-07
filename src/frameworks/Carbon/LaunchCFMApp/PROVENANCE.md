@@ -24,3 +24,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   our own encodings from the D, XL and XFX instruction formats of "PowerPC Microprocessor Family: The Programming
   Environments"; `tests/ppc-cfm/check_upp.c` compares them with the output of the toolchain's assembler. No binary was
   read or disassembled.
+- `cfm_mixedmode.c`: "Inside Macintosh: PowerPC System Software", chapter 2 (Mixed Mode Manager): the ProcInfoType layout
+  (Figure 2-6, "Procedure Information"), the ISA constants, and the descriptions of NewRoutineDescriptor,
+  DisposeRoutineDescriptor and CallUniversalProc. A routine descriptor is the reverse thunk of `cfm_upp.c`. No binary
+  was read or disassembled.

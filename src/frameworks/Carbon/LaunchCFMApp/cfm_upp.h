@@ -37,4 +37,7 @@ void cfm_upp_destroy(struct cfm_upp *u);
    callback). Nonzero on success; 0 if the host cannot give memory, with nothing changed. */
 int cfm_upp_thunk(struct cfm_upp *u, uint32_t tvect, uint32_t *thunk);
 
+/* Whether address is a thunk this u made (a descriptor, to CallUniversalProc); NULL is not. */
+int cfm_upp_is_thunk(struct cfm_upp *u, uint32_t address);
+
 #endif
