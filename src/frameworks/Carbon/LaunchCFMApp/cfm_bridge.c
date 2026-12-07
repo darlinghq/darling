@@ -85,6 +85,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DisableItem", cfm_tb_disable_item },
 	{ "InterfaceLib", "CheckItem", cfm_tb_check_item },
 	{ "InterfaceLib", "CountMItems", cfm_tb_count_mitems },
+	{ "InterfaceLib", "InvalRect", cfm_tb_inval_rect },
+	{ "InterfaceLib", "ValidRect", cfm_tb_valid_rect },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

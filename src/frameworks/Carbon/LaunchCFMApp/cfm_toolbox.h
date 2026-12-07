@@ -29,4 +29,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_disable_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_check_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems);
 
+/* Window Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect);
+CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect);
+
 #endif

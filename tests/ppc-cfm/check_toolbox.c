@@ -8,8 +8,8 @@ enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 512, MAX_CALLS = 32, SCRATCH_AT = GUE
 
 /* The Carbon routines the fake knows; a name not in the list does not exist. The code address is CODE_BASE + 16 * index. */
 static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
-	 };
-enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT };
+	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect" };
+enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID };
 
 struct fake {
 	uint8_t mem[GUEST_SIZE];
@@ -17,6 +17,8 @@ struct fake {
 	unsigned call_count;
 	uint32_t returns;        /* what every Carbon routine returns in r3 */
 	unsigned hidden;         /* the index of a routine that Carbon does not have, or 99 */
+	uint32_t port, window;   /* GetPort's answer and what GetWindowFromPort makes of it */
+	uint32_t windowref;      /* the one WindowRef that GetWindowPort answers for (a port that is a window itself) */
 };
 
 static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
@@ -50,11 +52,21 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_R
 		memcpy(f->calls[f->call_count].args, args, sizeof f->calls[0].args);
 	}
 	f->call_count++;
+	if (code == CODE_BASE + 16 * I_WINDOW_OF_PORT)
+		return f->window;
+	if (code == CODE_BASE + 16 * I_WINDOW_PORT)
+		return f->windowref != 0 && args[0] == f->windowref ? 0xD0 : 0;
 	return f->returns;
+}
+
+static uint32_t fake_port(void *ctx)
+{
+	return ((struct fake *)ctx)->port;
 }
 
 struct rig {
 	struct fake f;
+	struct cfm_qd_source qd;
 	struct cfm_toolbox_source tb;
 	struct cfm_bridge_env env;
 };
@@ -65,6 +77,9 @@ static void rig_init(struct rig *g)
 	g->f.hidden = 99;
 	g->tb.ctx = &g->f;
 	g->tb.carbon = fake_carbon;
+	g->qd.ctx = &g->f;
+	g->qd.the_port = fake_port;
+	g->env.qd = &g->qd;
 	g->env.ctx = &g->f;
 	g->env.guest = fake_guest;
 	g->env.call = fake_call;
@@ -81,6 +96,17 @@ static const char *call(struct rig *g, const char *name, uint32_t a0, uint32_t a
 	if (r == NULL)
 		return "no such routine";
 	return r->fn(&g->env, args, result);
+}
+
+/* Whether the fake saw exactly the Carbon call number n (from 0) to routine i, with these r3 to r5 */
+static int call_n(const struct rig *g, unsigned n, unsigned i, uint32_t a0, uint32_t a1, uint32_t a2)
+{
+	const uint32_t *a;
+
+	if (n >= g->f.call_count || n >= MAX_CALLS || g->f.calls[n].code != CODE_BASE + 16 * i)
+		return 0;
+	a = g->f.calls[n].args;
+	return a[0] == a0 && a[1] == a1 && a[2] == a2 && a[3] == 0 && a[4] == 0 && a[5] == 0;
 }
 
 /* Whether the fake saw exactly one Carbon call: to routine index i, with these r3 to r5 and nothing after */
@@ -171,9 +197,77 @@ static void test_menus(void)
 		&& result == 0xA0);
 }
 
+static void test_windows(void)
+{
+	static const struct { const char *name; unsigned carbon; } both[] = { { "InvalRect", I_INVAL }, { "ValidRect", I_VALID } };
+	enum { RECT = GUEST_BASE + 40 };
+	struct rig g;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < 2; i++) {
+		rig_init(&g);
+		g.f.port = 0xB0;
+		g.f.window = 0xC0;
+		CHECK(both[i].name, call(&g, both[i].name, RECT, 0, 0, 0, &result) == NULL && g.f.call_count == 2
+			&& call_n(&g, 0, I_WINDOW_OF_PORT, 0xB0, 0, 0) && call_n(&g, 1, both[i].carbon, 0xC0, RECT, 0)
+			&& result == RECT);
+		rig_init(&g);
+		g.f.port = 0xB0;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("a port that is no window's port is refused by name", m != NULL && strstr(m, both[i].name) != NULL
+			&& strstr(m, "not a window") != NULL && g.f.call_count == 2
+			&& call_n(&g, 1, I_WINDOW_PORT, 0xB0, 0, 0));
+		rig_init(&g);
+		g.f.port = 0xB0;
+		g.f.windowref = 0xB0;
+		CHECK("a current port that is a window itself (SetPort(theWindow)) is that window",
+			call(&g, both[i].name, RECT, 0, 0, 0, &result) == NULL && g.f.call_count == 3
+			&& call_n(&g, 0, I_WINDOW_OF_PORT, 0xB0, 0, 0) && call_n(&g, 1, I_WINDOW_PORT, 0xB0, 0, 0)
+			&& call_n(&g, 2, both[i].carbon, 0xB0, RECT, 0));
+		rig_init(&g);
+		g.f.port = 0xB0;
+		g.f.windowref = 0xB1;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("but another window's ref is not the current port", m != NULL && strstr(m, "not a window") != NULL);
+		rig_init(&g);
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("no current port is refused before Carbon is asked", m != NULL && strstr(m, both[i].name) != NULL
+			&& g.f.call_count == 0);
+		rig_init(&g);
+		g.env.qd = NULL;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("so is an environment with no QuickDraw source", m != NULL && strstr(m, both[i].name) != NULL
+			&& g.f.call_count == 0);
+		rig_init(&g);
+		g.qd.the_port = NULL;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("and a source with no GetPort", m != NULL && strstr(m, both[i].name) != NULL && g.f.call_count == 0);
+		rig_init(&g);
+		g.f.port = 0xB0;
+		g.f.window = 0xC0;
+		g.f.hidden = i ? I_VALID : I_INVAL;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("a Carbon without the window routine is refused by name", m != NULL
+			&& strstr(m, i ? "ValidWindowRect" : "InvalWindowRect") != NULL);
+		rig_init(&g);
+		g.f.port = 0xB0;
+		g.f.hidden = I_WINDOW_OF_PORT;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("and without GetWindowFromPort", m != NULL && strstr(m, "GetWindowFromPort") != NULL);
+		rig_init(&g);
+		g.f.port = 0xB0;
+		g.f.hidden = I_WINDOW_PORT;
+		m = call(&g, both[i].name, RECT, 0, 0, 0, &result);
+		CHECK("and without GetWindowPort, once GetWindowFromPort found nothing", m != NULL
+			&& strstr(m, "GetWindowPort") != NULL);
+	}
+}
+
 static void test_table(void)
 {
-	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems" };
+	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -185,6 +279,7 @@ static void test_table(void)
 int main(void)
 {
 	test_table();
+	test_windows();
 	test_menus();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

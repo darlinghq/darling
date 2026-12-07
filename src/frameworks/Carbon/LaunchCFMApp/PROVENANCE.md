@@ -37,3 +37,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_toolbox.c`, the Menu Manager calls (EnableItem, DisableItem, CheckItem, CountMItems): Inside Macintosh, "Macintosh
   Toolbox Essentials", Menu Manager, and the Carbon Menu Manager reference for the routines that replaced them
   (EnableMenuItem, DisableMenuItem, CheckMenuItem, CountMenuItems). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, InvalRect and ValidRect: Inside Macintosh, "Macintosh Toolbox Essentials", Window Manager (both act on the
+  update region of the window whose port is the current port), and the Carbon Window Manager reference for InvalWindowRect,
+  ValidWindowRect and GetWindowFromPort. Apple's public archive; no binary was read.

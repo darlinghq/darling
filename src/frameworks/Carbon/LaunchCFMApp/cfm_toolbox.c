@@ -82,3 +82,53 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems)
 		*result = low16(count);
 	return m;
 }
+
+/* ---- Window Manager ---- */
+
+/* InvalRect(badRect) and ValidRect(goodRect): InvalWindowRect and ValidWindowRect on the window of the current port,
+   which is what the classic calls act on (Macintosh Toolbox Essentials, Window Manager: "the window whose graphics
+   port is the current port"). The rectangle is in the port's local coordinates, as it is for Carbon, and stays in
+   guest memory. The current port is Darling's GetPort (the QuickDraw source of the environment) and the window is
+   GetWindowFromPort of it. A classic WindowPtr is a GrafPtr and SetPort(theWindow) is the usual way to make a window
+   current, but a WindowRef here is not the window's port, so a current port that GetWindowPort says is a window is
+   the window itself. A call with no window to act on (no port, or one that is not a window's) is refused: the book
+   makes the current port being a window's port the caller's duty, and does nothing to say what the call does
+   otherwise (GUESS T3). */
+static const char *update_rect(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine,
+	const char *carbon_name)
+{
+	uint32_t port, window, window_port, ignored;
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 };
+	const char *m;
+
+	if (env->qd == NULL || env->qd->the_port == NULL)
+		return refusal(routine, "this environment has no current port", "");
+	port = env->qd->the_port(env->qd->ctx);
+	if (port == 0)
+		return refusal(routine, "there is no current port", "");
+	a[0] = port;
+	if ((m = carbon(env, routine, "GetWindowFromPort", a, &window)) != NULL)
+		return m;
+	if (window == 0) {
+		if ((m = carbon(env, routine, "GetWindowPort", a, &window_port)) != NULL)
+			return m;
+		if (window_port == 0)
+			return refusal(routine, "the current port is not a window's port", "");
+		window = port;
+	}
+	a[0] = window;
+	a[1] = args[0];
+	return carbon(env, routine, carbon_name, a, &ignored);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect)
+{
+	(void)result;
+	return update_rect(env, args, "InvalRect", "InvalWindowRect");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect)
+{
+	(void)result;
+	return update_rect(env, args, "ValidRect", "ValidWindowRect");
+}
