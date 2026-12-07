@@ -159,6 +159,22 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_run COMMAND test_pef_run)
 	set_tests_properties(pef_run PROPERTIES TIMEOUT 60)
 
+	# A classic application's first calls (InitGraf and its siblings) resolved to the bridge routines of cfm_bridge.c
+	add_executable(test_pef_classic ${CFM_DIR}/run_classic.c)
+	target_compile_options(test_pef_classic PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_classic PRIVATE pefrun)
+	add_test(NAME pef_classic COMMAND test_pef_classic)
+	set_tests_properties(pef_classic PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_classic_mutant_shift_thePort COMMAND test_pef_classic --mutate=shift-thePort)
+	set_tests_properties(pef_classic_mutant_shift_thePort PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: classic-init: whose fields are those of Table 2-1")
+	add_test(NAME pef_classic_mutant_skip_init_cursor COMMAND test_pef_classic --mutate=skip-init-cursor)
+	set_tests_properties(pef_classic_mutant_skip_init_cursor PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: classic-init: seven bridge routines")
+	add_test(NAME pef_classic_mutant_nil_thePort COMMAND test_pef_classic --mutate=nil-thePort)
+	set_tests_properties(pef_classic_mutant_nil_thePort PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: InitGraf: the pointer to thePort")
+
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
 	# message relocation at the code section.
