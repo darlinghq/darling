@@ -106,7 +106,8 @@ static void run(void)
 	static const char *const order[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs",
 		"MaxApplZone", "InitCursor" };
 	static const struct cfm_qd_source qd = { NULL, fake_port, fake_pattern, fake_arrow, fake_bits };
-	struct cfm_bridge_env env = { NULL, NULL, &qd, fake_init_cursor, NULL, NULL };
+	uint32_t the_port_at = 0;
+	struct cfm_bridge_env env = { NULL, NULL, &qd, fake_init_cursor, NULL, NULL, NULL, &the_port_at };
 	uint8_t b[FXC_MAX], want[FXC_QD_LEN];
 	struct cfm_fragment f;
 	struct cfm_error err;

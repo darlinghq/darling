@@ -660,6 +660,7 @@ if (COMPONENT_gui)
 	# /Applications
 	add_subdirectory(external/TextEdit)
 	add_subdirectory(external/Console)
+	add_subdirectory(external/iterm)
 	add_subdirectory(SystemPreferences)
 	add_subdirectory(prefpanes)
 

@@ -213,7 +213,7 @@ stage_sysroot() {
 	[[ -x $t-as && -x $t-ld ]] || die "run the cctools stage first: $t-{as,ld} missing"
 	[[ -d $inc ]] || die "$inc does not exist"
 	broken=$(find -L "$inc" -type l -printf '%P\n')
-	[[ -z $broken ]] || die "$(wc -l <<<"$broken") SDK headers link into submodules that are not checked out, for example $(head -3 <<<"$broken" | tr '\n' ' '): run git submodule update --init \$($0 sysroot-submodules)"
+	[[ -z $broken ]] || die "$(wc -l <<<"$broken") SDK headers link into submodules that are not checked out, for example $(head -3 <<<"$broken" | tr '\n' ' '): run git submodule update --init --recursive \$($0 sysroot-submodules)"
 	mkdir -p "$SYSROOT/usr/include" "$SYSROOT/usr/lib" "$stub"
 	cp -rL --no-preserve=mode,ownership "$inc/." "$SYSROOT/usr/include/"
 	cp -r --no-preserve=mode,ownership "$repo/cmake/ppc/include/." "$SYSROOT/usr/include/"

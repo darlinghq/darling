@@ -14,6 +14,10 @@
 
 enum { CFM_BRIDGE_ARGS = 8 };
 
+/* The calls that make a port current: SetPort(port), SetGWorld(port, gdh), SetPortWindowPort(window) and
+   SetPortDialogPort(dialog) */
+enum cfm_port_change { CFM_PORT_SET_PORT, CFM_PORT_SET_GWORLD, CFM_PORT_SET_WINDOW_PORT, CFM_PORT_SET_DIALOG_PORT };
+
 /* What a routine reaches: guest memory and the Darling state it maps onto. */
 struct cfm_bridge_env {
 	void *ctx;
@@ -27,6 +31,11 @@ struct cfm_bridge_env {
 	   CallUniversalProc (cfm_mixedmode.h). Both NULL in an environment that has no Mixed Mode routines. */
 	struct cfm_upp *upp;
 	cfm_invoke call;
+	/* Darling's call for how, with the first argument in a and, for SetGWorld, the device in b (else 0) */
+	void (*change_port)(void *ctx, enum cfm_port_change how, uint32_t a, uint32_t b);
+	/* The host's storage for the guest address of the application's thePort, which InitGraf records and which stays
+	   0 until it runs (cfm_bridge_call keeps the value at that address current) */
+	uint32_t *the_port_at;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
@@ -40,6 +49,15 @@ struct cfm_bridge_routine {
 	const char *name;
 	cfm_bridge_fn fn;
 };
+
+/* Runs routine as above, and then stores Darling's current port in the application's thePort, if InitGraf has said
+   where that is: any routine can change the current port (Darling's own code calls SetPort), and the application
+   reads thePort directly. A host calls this and not routine->fn for every bridged call, so that the guest sees the
+   current port when a bridged call returns. (A call from the host into the guest, such as a callback, is not covered.)
+   env->the_port_at must point at storage that starts as 0. Returns what fn does, or a message if
+   thePort is no longer guest memory. */
+const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_bridge_routine *routine,
+	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result);
 
 /* The routine for the import called name from library, or NULL if there is none */
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);

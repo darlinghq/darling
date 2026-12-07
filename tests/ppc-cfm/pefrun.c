@@ -153,7 +153,7 @@ static enum emu_ppc_next on_bridge_call(struct emu_ppc_cpu *cpu, unsigned index)
 	pefrun.bridge_args[pefrun.bridge_call_count++] = args[0];
 	result = args[0];
 	bridge_r1 = cpu->gpr[1];
-	message = bridges[index]->fn(bridge_env, args, &result);
+	message = cfm_bridge_call(bridge_env, bridges[index], args, &result);
 	if (message != NULL) {
 		snprintf(fault, sizeof fault, "%s", message);
 		return EMU_PPC_STOP;

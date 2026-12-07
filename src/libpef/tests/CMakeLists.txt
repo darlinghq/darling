@@ -281,6 +281,19 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the procedure information does not describe a stack-based routine")
 	set_tests_properties(pef_mixedmode PROPERTIES TIMEOUT 60)
 
+	# qd.thePort read after InitGraf and after each call that changes the current port (cfm_bridge_call's refresh)
+	add_executable(test_pef_port ${CFM_DIR}/run_port.c)
+	target_compile_options(test_pef_port PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_port PRIVATE pefrun)
+	add_test(NAME pef_port COMMAND test_pef_port)
+	set_tests_properties(pef_port PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_port_mutant_skip_init_cursor COMMAND test_pef_port --mutate=skip-init-cursor)
+	set_tests_properties(pef_port_mutant_skip_init_cursor PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: port: and after InitCursor changed the port by itself")
+	add_test(NAME pef_port_mutant_no_refresh COMMAND test_pef_port --mutate=no-refresh)
+	set_tests_properties(pef_port_mutant_no_refresh PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: port: and after SetPort")
+
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
 	# message relocation at the code section.

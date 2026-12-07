@@ -24,7 +24,8 @@ tools/ppc-toolchain/smoke.sh
 | `normalise`  | sets the install names to `@executable_path/<name>`, strips the host binaries, writes `$PREFIX/manifest.txt` |
 
 `build.sh sysroot-submodules` prints the submodules that the sysroot stage needs checked out (the SDK headers are
-symlinks into them: xnu, libc, icu, objc4, libpthread and about 80 more, found from the links themselves).
+symlinks into them: xnu, libc, icu, objc4, libpthread and about 65 more, found from the links themselves; check them
+out with `--recursive`, as some of their files are links into submodules of their own).
 `test-guards.sh` runs the negative tests of the guards, the stage prerequisites and the checksum. `smoke.sh` checks
 the final toolchain (`smoke.sh stage1` the stage 1 output): C, C++ (`<vector>`), Objective-C and Objective-C++
 hello files compile, an executable and dylibs link, `otool` shows the install names, the layout has exactly one

@@ -35,8 +35,8 @@ struct cfm_host {
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
 	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
-	   routine->fn with the call's r3 to r10 and return its result in r3. Nonzero if the host has it. May be NULL
-	   in a host that has no routines. */
+	   cfm_bridge_call (which runs routine->fn) with the call's r3 to r10 and return its result in r3. Nonzero if the
+	   host has it. May be NULL in a host that has no routines. */
 	int (*bridge)(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address);
 	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
 	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
