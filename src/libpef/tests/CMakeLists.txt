@@ -55,6 +55,7 @@ add_test(NAME pef_exports COMMAND test_pef_exports)
 # for B1b's cfm_initblock.h checks
 set(CFM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm)
 set(CFM_LAUNCHER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/Carbon/LaunchCFMApp)
+set(CARBONCORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/CoreServices/src/CarbonCore)
 add_executable(test_pef_cfm_fixture ${CFM_DIR}/check_fixture.c)
 target_compile_options(test_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_pef_cfm_fixture PRIVATE ${CFM_DIR} ${CFM_LAUNCHER_DIR})
@@ -157,6 +158,12 @@ target_compile_options(test_cfm_fragments PRIVATE -std=c11 -Wall -Wextra -Wpedan
 target_include_directories(test_cfm_fragments PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_fragments PRIVATE cfm_core)
 add_test(NAME cfm_fragments COMMAND test_cfm_fragments)
+
+# The registration hook of CarbonCore's ppc slice (GetSharedLibrary and FindSymbol); its dispatch is plain C
+add_executable(test_cfm_hook ${CFM_DIR}/check_hook.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
+target_compile_options(test_cfm_hook PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_hook PRIVATE ${CARBONCORE_DIR})
+add_test(NAME cfm_hook COMMAND test_cfm_hook)
 
 add_executable(test_cfm_stdclib ${CFM_DIR}/check_stdclib.c)
 target_compile_options(test_cfm_stdclib PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
