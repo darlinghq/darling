@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat, pipe,
-// socketpair, the socket calls that pass addresses, lengths and option values through pointers, and the calls that
-// take I/O vectors among them),
-// darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
+// socketpair, the socket calls that pass addresses, lengths and option values through pointers, the calls that take
+// I/O vectors, and poll and the ioctls with an int argument among them), darlingserver RPC and Mach messages through
+// it, and a MIG reply with out-of-line memory.
 #include <stdint.h>
 #include <string.h>
 #include <mach/message.h>
@@ -28,6 +28,8 @@ extern long sys_getsockopt(int fd, int level, int optname, void* optval, int* op
 extern long sys_setsockopt(int fd, int level, int optname, const void* optval, int optlen);
 extern long sys_sendto_nocancel(int fd, const void* buffer, unsigned long length, int flags, const void* to, int tolen);
 extern long sys_recvfrom_nocancel(int fd, void* buf, unsigned long len, int flags, void* from, int* socklen);
+extern long sys_poll(void* fds, unsigned int nfds, int timeout);
+extern long sys_ioctl(int fd, int cmd, void* arg);
 extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
 extern long sys_exit(int);
@@ -61,6 +63,19 @@ struct darwin_sockaddr_in
 #define LOOPBACK 0x7f000001 // network byte order is the ppc's
 
 static void socket_calls(void);
+static void poll_and_ioctl(void);
+
+// Darwin's struct pollfd and the ioctls with an int argument
+struct darwin_pollfd
+{
+	int fd;
+	short events, revents;
+};
+#define DARWIN_POLLIN 0x0001
+#define DARWIN_POLLOUT 0x0004
+#define DARWIN_POLLNVAL 0x0020
+#define DARWIN_FIONREAD 0x4004667f
+#define DARWIN_FIONBIO 0x8004667e
 
 extern long sys_readv_nocancel(int fd, void* iov, unsigned int count);
 extern long sys_writev_nocancel(int fd, const void* iov, unsigned int count);
@@ -136,6 +151,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(ppc_kernel_bsd(4, sv[1], (long) "ef", 2) == 2);
 	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
 	socket_calls();
+	poll_and_ioctl();
 	iovec_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
@@ -399,4 +415,35 @@ static void iovec_calls(void)
 	CHECK(memcmp(back, big, MANY_VECTORS) == 0);
 	sys_close_nocancel(sv[0]);
 	sys_close_nocancel(sv[1]);
+}
+
+// poll() with an array of struct pollfd and the ioctls whose argument is an int: the kernel reads the descriptors and
+// events and writes the returned events and the count, and each has to read back as it does on Darwin
+static void poll_and_ioctl(void)
+{
+	int fds[2];
+	CHECK(__pipe(fds) == 0);
+	CHECK(ppc_kernel_bsd(4, fds[1], (long) "xyz", 3) == 3);
+
+	struct darwin_pollfd p[3] = {
+		{ fds[0], DARWIN_POLLIN, 0x5555 },
+		{ fds[1], DARWIN_POLLOUT, 0x5555 },
+		{ 4000, DARWIN_POLLIN, 0x5555 }, // not open
+	};
+	CHECK(sys_poll(p, 3, 1000) == 3);
+	CHECK(p[0].fd == fds[0] && p[0].events == DARWIN_POLLIN && p[0].revents == DARWIN_POLLIN);
+	CHECK(p[1].fd == fds[1] && p[1].events == DARWIN_POLLOUT && p[1].revents == DARWIN_POLLOUT);
+	CHECK(p[2].fd == 4000 && p[2].revents == DARWIN_POLLNVAL);
+	// nothing to read on the write end: a timeout, with no events
+	struct darwin_pollfd w = { fds[1], DARWIN_POLLIN, 0x5555 };
+	CHECK(sys_poll(&w, 1, 10) == 0 && w.fd == fds[1] && w.events == DARWIN_POLLIN && w.revents == 0);
+
+	int count = -1;
+	CHECK(sys_ioctl(fds[0], DARWIN_FIONREAD, &count) == 0 && count == 3);
+	// non-blocking reads: an empty pipe fails with EAGAIN instead of blocking
+	int on = 1;
+	char buf[4];
+	CHECK(sys_ioctl(fds[0], DARWIN_FIONBIO, &on) == 0 && on == 1);
+	CHECK(sys_read(fds[0], buf, 4) == 3);
+	CHECK(sys_read(fds[0], buf, 4) == -35 /* EAGAIN */);
 }

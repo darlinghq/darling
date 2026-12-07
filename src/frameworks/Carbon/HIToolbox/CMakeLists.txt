@@ -33,7 +33,7 @@ add_framework(HIToolbox
 		src/CarbonApplicationEvents.c
 		src/MacApplication.cpp
 		src/MacWindows.c
-		src/TextInputSources.mm
+		src/TextInputSources.c
 		src/TextServices.c
 		src/IBCarbonRuntime.c
 		src/IBCarbonNib.c
@@ -61,3 +61,47 @@ add_framework(HIToolbox
 		system
 		cxx
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, from a copy without the annotations GCC does
+# not know (the Objective-C ones)
+if (DARLING_PPC)
+	set(hit_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/src")
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
+	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
+	set(hit_ppc_sources "")
+	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c ListManager.c ScrapManager.c CarbonEventsCore.c
+			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
+			CarbonApplicationEvents.c MacWindows.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
+			IBCarbonWindows.c Controls.c Dialogs.c TextEdit.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
+			MouseTracking.c HITheme.c constants.c)
+		list(APPEND hit_ppc_sources "${hit_ppc_mirror}/${source}")
+	endforeach ()
+	darling_ppc_mirror(hitoolbox_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}/src" "${hit_ppc_mirror}"
+		BYPRODUCTS ${hit_ppc_sources})
+	# (the C++ sources are not Objective-C and are compiled as they are)
+	foreach (source IN ITEMS Keyboards.cpp Events.cpp MacApplication.cpp)
+		list(APPEND hit_ppc_sources src/${source})
+		set_source_files_properties(src/${source} PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
+	endforeach ()
+	darling_ppc_library(HIToolbox
+		SOURCES ${hit_ppc_sources}
+		COMPILE_DEPENDS "${hit_ppc_mirror}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp" "${fnd_ppc_mirror}.stamp"
+			"${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
+		INCLUDE_DIRECTORIES "${hit_ppc_mirror}"
+			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
+		COMPILE_OPTIONS -fconstant-cfstrings
+		OUTPUT_NAME HIToolbox
+		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system objc cxx CoreFoundation Foundation CoreGraphics CoreText HIServices CarbonCore LaunchServices AE
+			QD OpenGL
+		STATIC_LIBGCC)
+	add_dependencies(HIToolbox_ppc hitoolbox_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target
+		coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
+	darling_ppc_merge(HIToolbox HIToolbox)
+endif ()
