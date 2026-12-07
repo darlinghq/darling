@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The reverse thunks of LaunchCFMApp (cfm_upp.c) against a fake host: the six words,
-   one thunk per vector, NULL, the pool, the cache flush and creation from several threads (GUESS U2). */
+/* The reverse thunks of LaunchCFMApp (cfm_upp.c) against a fake host: the six words, checked against the
+   toolchain's assembler (GUESS U1), one thunk per vector, NULL, the pool, the cache flush and creation from several
+   threads (GUESS U2).
+   Exits 77 (ctest SKIP_RETURN_CODE) if every check passed but the assembler was not found. */
 #define _POSIX_C_SOURCE 200809L
 #include <limits.h>
 #include <pthread.h>
@@ -136,6 +138,143 @@ static int same_words(uint32_t guest, uint32_t tvect)
 		if (be32_at(guest, i) != w[i])
 			return 0;
 	return 1;
+}
+
+/* ---- the assembler, the oracle ---- */
+
+static const uint32_t oracle_vectors[] = { 0x30001234u, 0x80012345u, 0x0000ABCDu, 0xFFFF8000u, 0x00010000u, 0x7FFF0008u };
+enum { ORACLE_N = sizeof oracle_vectors / sizeof oracle_vectors[0] };
+
+/* The assembler of the ppc toolchain: $DARLING_PPC_TOOLCHAIN/bin/powerpc-apple-darwin8-as, else the one on PATH */
+static const char *find_as(char *buf, size_t cap)
+{
+	const char *tc = getenv("DARLING_PPC_TOOLCHAIN");
+
+	if (tc != NULL && *tc != 0) {
+		snprintf(buf, cap, "%s/bin/powerpc-apple-darwin8-as", tc);
+		return access(buf, X_OK) == 0 ? buf : NULL;
+	}
+	return "powerpc-apple-darwin8-as";
+}
+
+/* The bytes of the __text section of a 32-bit big-endian Mach-O object: its section table is the only part read */
+static int text_of(const uint8_t *o, size_t len, const uint8_t **text, uint32_t *size)
+{
+	uint32_t ncmds, off = 28, c;
+
+	if (len < 28 || be32(o) != 0xFEEDFACEu)
+		return 0;
+	ncmds = be32(o + 16);
+	for (c = 0; c < ncmds && off + 8 <= len; c++) {
+		uint32_t cmd = be32(o + off), cmdsize = be32(o + off + 4), n, s;
+
+		if (cmd == 1 && off + 56 <= len) {  /* LC_SEGMENT */
+			n = be32(o + off + 48);
+			for (s = 0; s < n && off + 56 + (s + 1) * 68 <= len; s++) {
+				const uint8_t *sec = o + off + 56 + s * 68;
+
+				if (strncmp((const char *)sec, "__text", 16) == 0 && be32(sec + 40) + (size_t)be32(sec + 36) <= len) {
+					*text = o + be32(sec + 40);
+					*size = be32(sec + 36);
+					return 1;
+				}
+			}
+		}
+		if (cmdsize < 8)
+			return 0;
+		off += cmdsize;
+	}
+	return 0;
+}
+
+/* Assembles the thunk text of every oracle vector; 1 and the bytes in out (ORACLE_N * 24) on success, 0 if there is
+   no assembler, -1 if it failed */
+static int assemble(uint8_t *out)
+{
+	char as[PATH_MAX], dir[PATH_MAX], src[PATH_MAX + 8], obj[PATH_MAX + 8];
+	uint8_t object[4096];
+	const uint8_t *text;
+	uint32_t size;
+	FILE *f;
+	size_t n, i;
+	pid_t pid;
+	int status = 0, rc = -1;
+	const char *tmp = getenv("TMPDIR");
+	char *argv[5];
+
+	if (snprintf(dir, sizeof dir, "%s/cfm_upp_XXXXXX", tmp != NULL && *tmp != 0 ? tmp : "/tmp") >= (int)sizeof dir
+		|| mkdtemp(dir) == NULL)
+		return -1;
+	snprintf(src, sizeof src, "%s/t.s", dir);
+	snprintf(obj, sizeof obj, "%s/t.o", dir);
+	f = fopen(src, "w");
+	if (f == NULL)
+		goto out;
+	fputs("\t.text\n", f);
+	for (i = 0; i < ORACLE_N; i++)
+		fprintf(f, "\tlis r12,hi16(0x%08x)\n\tori r12,r12,lo16(0x%08x)\n\tlwz r0,0(r12)\n\tlwz r2,4(r12)\n\tmtctr r0\n\tbctr\n",
+			oracle_vectors[i], oracle_vectors[i]);
+	if (fclose(f) != 0)
+		goto out;
+	argv[0] = (char *)(uintptr_t)find_as(as, sizeof as);
+	if (argv[0] == NULL) {
+		rc = 0;
+		goto out;
+	}
+	argv[1] = "-o"; argv[2] = obj; argv[3] = src; argv[4] = NULL;
+	if (posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) != 0) {
+		rc = 0;  /* not on PATH */
+		goto out;
+	}
+	if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		goto out;
+	f = fopen(obj, "rb");
+	if (f == NULL)
+		goto out;
+	n = fread(object, 1, sizeof object, f);
+	fclose(f);
+	if (text_of(object, n, &text, &size) && size == ORACLE_N * CFM_THUNK_SIZE) {
+		memcpy(out, text, size);
+		rc = 1;
+	}
+out:
+	unlink(src);
+	unlink(obj);
+	rmdir(dir);
+	return rc;
+}
+
+static int skipped;
+
+static void test_oracle(void)
+{
+	uint8_t asm_bytes[ORACLE_N * CFM_THUNK_SIZE];
+	struct fake f;
+	struct cfm_host h;
+	struct cfm_upp u;
+	unsigned i;
+	int got = assemble(asm_bytes);
+
+	if (got == 0) {
+		printf("SKIP: no powerpc-apple-darwin8-as (set DARLING_PPC_TOOLCHAIN to the toolchain directory); thunk words not checked against the assembler\n");
+		skipped = 1;
+		return;
+	}
+	CHECK("the assembler ran and produced six thunks", got == 1);
+	if (got != 1)
+		return;
+	memset(&f, 0, sizeof f);
+	memset(arena, 0, sizeof arena);
+	h = host_of(&f);
+	CHECK("init", cfm_upp_init(&u, &h));
+	for (i = 0; i < ORACLE_N; i++) {
+		uint32_t thunk = 0;
+
+		CHECK("thunk made", cfm_upp_thunk(&u, oracle_vectors[i], &thunk) && thunk != 0);
+		CHECK("the guest bytes are what as produced", thunk != 0
+			&& memcmp(at(thunk), asm_bytes + i * CFM_THUNK_SIZE, CFM_THUNK_SIZE) == 0);
+	}
+	cfm_upp_destroy(&u);
 }
 
 /* ---- the thunk ---- */
@@ -360,6 +499,7 @@ static void test_threads(void)
 int main(void)
 {
 	test_words();
+	test_oracle();
 	test_identity_and_pool();
 	test_init();
 	test_null();
@@ -368,5 +508,7 @@ int main(void)
 	test_full_page_failure();
 	test_threads();
 	printf("%d checks, %d failed\n", checks, failures);
-	return failures != 0;
+	if (failures)
+		return 1;
+	return skipped ? 77 : 0;
 }
