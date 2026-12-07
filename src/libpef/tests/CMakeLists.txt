@@ -20,6 +20,11 @@ target_compile_options(test_pef_container PRIVATE -std=c99 -Wall -Wextra -Wpedan
 target_link_libraries(test_pef_container PRIVATE pef_host)
 add_test(NAME pef_container COMMAND test_pef_container)
 
+add_executable(test_pef_macbinary ${CMAKE_CURRENT_SOURCE_DIR}/macbinary.c)
+target_compile_options(test_pef_macbinary PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_link_libraries(test_pef_macbinary PRIVATE pef_host)
+add_test(NAME pef_macbinary COMMAND test_pef_macbinary)
+
 add_executable(test_pef_pidata ${CMAKE_CURRENT_SOURCE_DIR}/pef_pidata.c)
 target_compile_options(test_pef_pidata PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
 target_link_libraries(test_pef_pidata PRIVATE pef_host)
@@ -86,11 +91,36 @@ endif()
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
-  ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c)
+  ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
+	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
-target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads)
+target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads ${CMAKE_DL_LIBS})
+
+add_executable(test_cfm_host_posix ${CFM_DIR}/check_host_posix.c)
+target_compile_options(test_cfm_host_posix PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_host_posix PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_host_posix PRIVATE cfm_core)
+add_test(NAME cfm_host_posix COMMAND test_cfm_host_posix)
+
+add_executable(test_cfm_initblock ${CFM_DIR}/check_initblock.c)
+target_compile_options(test_cfm_initblock PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_initblock PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_initblock PRIVATE cfm_core)
+add_test(NAME cfm_initblock COMMAND test_cfm_initblock)
+
+add_executable(test_cfm_file ${CFM_DIR}/check_file.c)
+target_compile_options(test_cfm_file PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_file PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_file PRIVATE cfm_core)
+add_test(NAME cfm_file COMMAND test_cfm_file)
+
+add_executable(test_cfm_main ${CFM_DIR}/check_main.c)
+target_compile_options(test_cfm_main PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_main PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_main PRIVATE cfm_core)
+add_test(NAME cfm_main COMMAND test_cfm_main)
 
 add_executable(test_cfm_qd ${CFM_DIR}/check_qd.c)
 target_compile_options(test_cfm_qd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -147,6 +177,14 @@ target_link_libraries(test_cfm_upp PRIVATE cfm_core)
 add_test(NAME cfm_upp COMMAND test_cfm_upp)
 set_tests_properties(cfm_upp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
+# The words of cfm_call.s, the thunk through which the launcher calls CFM code, against the toolchain's assembler (SKIP, as above, without it)
+add_executable(test_cfm_call ${CFM_DIR}/check_call.c)
+target_compile_options(test_cfm_call PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_call PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_call PRIVATE cfm_core)
+add_test(NAME cfm_call COMMAND test_cfm_call ${CFM_LAUNCHER_DIR}/cfm_call.s)
+set_tests_properties(cfm_call PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
 add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
 target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_mixedmode PRIVATE ${CFM_DIR})
@@ -191,6 +229,23 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	target_link_libraries(test_pef_run PRIVATE pefrun)
 	add_test(NAME pef_run COMMAND test_pef_run)
 	set_tests_properties(pef_run PROPERTIES TIMEOUT 60)
+
+	# The launcher's own flow (cfm_main) through the real call thunk, assembled from cfm_call.s by the ppc toolchain's as (SKIP
+	# without it). Each mutant replaces one word of the thunk by a nop and passes only if the named check then fails.
+	add_executable(test_pef_thunk ${CFM_DIR}/run_thunk.c)
+	target_compile_options(test_pef_thunk PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_thunk PRIVATE pefrun)
+	add_test(NAME pef_thunk COMMAND test_pef_thunk ${CFM_LAUNCHER_DIR}/cfm_call.s)
+	set_tests_properties(pef_thunk PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+	function(pef_thunk_mutant mutant scenario expect)
+		add_test(NAME pef_thunk_mutant_${mutant} COMMAND test_pef_thunk ${CFM_LAUNCHER_DIR}/cfm_call.s --mutate=${mutant} ${scenario})
+		set_tests_properties(pef_thunk_mutant_${mutant} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION "${expect}")
+	endfunction()
+	pef_thunk_mutant(thunk-no-lr-save hello "guest did not return")
+	pef_thunk_mutant(thunk-no-save-r2 args "FAIL: args: the caller's r2 was saved at 20\\(SP\\)")
+	pef_thunk_mutant(thunk-no-r2-load hello "FAIL: hello: output is hello's message")
+	pef_thunk_mutant(thunk-no-arg args "FAIL: args: r3 in the callee is the argument")
+	pef_thunk_mutant(thunk-no-restore-r2 hello "FAIL: hello: r2 restored by the thunk")
 
 	# A classic application's first calls (InitGraf and its siblings) resolved to the bridge routines of cfm_bridge.c
 	add_executable(test_pef_classic ${CFM_DIR}/run_classic.c)

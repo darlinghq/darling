@@ -1,0 +1,186 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The POSIX cfm_host (cfm_host_posix.c) on this machine: real mmap, mprotect, dlopen and dlsym, with the maps put below 4 GiB
+   by a hint and the call replaced by a recording fake. Without a 32-bit build, what dlsym returns here is above 4 GiB, so a
+   lookup that succeeds is checked only where a pointer is 32 bits. */
+#define _GNU_SOURCE
+#include "cfm_host_posix.h"
+#include "cfm_test.h"
+
+#include <dlfcn.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+enum { HINT = 0x50000000u, HINT_2 = 0x60000000u, RECORD_MAX = 8 };
+
+static struct cfm_posix posix_state;  /* static: the atexit handler outlives main's frame */
+static struct { uint32_t tvect, arg; } calls[RECORD_MAX];
+static unsigned call_count;
+
+static uint32_t fake_call(uint32_t tvect, uint32_t arg)
+{
+	if (call_count < RECORD_MAX) {
+		calls[call_count].tvect = tvect;
+		calls[call_count].arg = arg;
+	}
+	return 0x1000u + call_count++;
+}
+
+/* The permissions of the mapping that starts at address, from /proc/self/maps ("rw-p"), or "" if there is none */
+static const char *perms_at(uintptr_t address, char out[8])
+{
+	FILE *f = fopen("/proc/self/maps", "r");
+	char line[512];
+
+	out[0] = 0;
+	while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+		unsigned long lo, hi;
+		char perms[8];
+
+		if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3 && lo == address) {
+			snprintf(out, 8, "%s", perms);
+			break;
+		}
+	}
+	if (f != NULL)
+		fclose(f);
+	return out;
+}
+
+/* A map takes whole pages of the machine, which may be larger than the guest's 4 KiB (16 KiB on some arm64 hosts) */
+static uint32_t host_pages(uint32_t length)
+{
+	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+
+	return (length + page - 1) / page * page;
+}
+
+static void test_map(struct cfm_host *h)
+{
+	uint8_t *a, *b, *c;
+	uint32_t aa, ba, ca;
+	char perms[8];
+
+	CHECK("a map succeeds", h->map(h->ctx, CFM_PAGE_SIZE, &a, &aa));
+	CHECK("it is at the hint, and the guest address is the host address", aa == HINT && (uintptr_t)a == aa);
+	CHECK("the next map follows it", h->map(h->ctx, 2 * CFM_PAGE_SIZE, &b, &ba) && ba == HINT + host_pages(CFM_PAGE_SIZE));
+	CHECK("a region is zeroed", a[0] == 0 && a[CFM_PAGE_SIZE - 1] == 0 && b[2 * CFM_PAGE_SIZE - 1] == 0);
+	a[0] = 7;
+	CHECK("and writable", a[0] == 7);
+	CHECK("the one after that follows the two pages", h->map(h->ctx, CFM_PAGE_SIZE, &c, &ca) && ca == ba + host_pages(2 * CFM_PAGE_SIZE));
+
+	CHECK("protect read only", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ));
+	CHECK("the system says r--p", strcmp(perms_at(aa, perms), "r--p") == 0);
+	CHECK("protect read and execute", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_EXEC));
+	CHECK("the system says r-xp", strcmp(perms_at(aa, perms), "r-xp") == 0);
+	CHECK("protect all three", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC));
+	CHECK("the system says rwxp", strcmp(perms_at(aa, perms), "rwxp") == 0);
+	CHECK("protect read and write", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_WRITE));
+	CHECK("the system says rw-p", strcmp(perms_at(aa, perms), "rw-p") == 0);
+	CHECK("protect refuses what the system refuses", !h->protect(h->ctx, (uint8_t *)1, CFM_PAGE_SIZE, CFM_PROT_READ));
+}
+
+/* A map that cannot be guest memory is undone and fails, whatever the system did with it. Last in the run: it moves the
+   process's atexit owner to its own state. */
+static void test_map_refusals(void)
+{
+	static struct cfm_posix p;
+	struct cfm_host h;
+	uint8_t *host;
+	uint32_t address;
+	char perms[8];
+
+	if (sizeof(void *) < 8) {
+		printf("skip: map refusals need a 64-bit pointer\n");
+		return;
+	}
+	cfm_posix_init(&p, 0xFFFFE000u, fake_call, &h);
+	CHECK("a region that crosses 4 GiB fails", !h.map(h.ctx, 4 * CFM_PAGE_SIZE, &host, &address));
+	CHECK("and is unmapped again", strcmp(perms_at(0xFFFFE000u, perms), "") == 0);
+	cfm_posix_init(&p, (uintptr_t)1 << 32, fake_call, &h);
+	CHECK("a region above 4 GiB fails", !h.map(h.ctx, CFM_PAGE_SIZE, &host, &address));
+	CHECK("and is unmapped again too", strcmp(perms_at((uintptr_t)1 << 32, perms), "") == 0);
+	cfm_posix_init(&p, HINT_2, fake_call, &h);
+	CHECK("a map at a free hint works", h.map(h.ctx, CFM_PAGE_SIZE, &host, &address) && address == HINT_2);
+	p.next = HINT_2;
+	CHECK("a hint that is in use fails: the system puts the map elsewhere", !h.map(h.ctx, CFM_PAGE_SIZE, &host, &address));
+}
+
+static void test_libraries(struct cfm_host *h)
+{
+	uint32_t address, want;
+	void *self = dlopen("libc.so.6", RTLD_NOW), *sym = dlsym(self, "getpid");
+
+	CHECK("a library that exists opens", h->open_library(h->ctx, "libc.so.6"));
+	CHECK("a path that does not exist does not", !h->open_library(h->ctx, "/nonexistent/libnothing.dylib"));
+	CHECK("a symbol of a library that did not open is not found", !h->lookup(h->ctx, "/nonexistent/libnothing.dylib", "getpid", &address));
+	CHECK("a symbol the library lacks is not found", !h->lookup(h->ctx, "libc.so.6", "no_such_symbol_in_libc", &address));
+	if (cfm_posix_guest_address(sym, &want))
+		CHECK("a symbol is found at its address", h->lookup(h->ctx, "libc.so.6", "getpid", &address) && address == want);
+	else
+		CHECK("a symbol above 4 GiB is not a guest address", !h->lookup(h->ctx, "libc.so.6", "getpid", &address));
+	CHECK("an address that fits is taken", cfm_posix_guest_address((void *)(uintptr_t)0xFFFFFFFFu, &address) && address == 0xFFFFFFFFu);
+	if (sizeof(void *) >= 8)
+		CHECK("one that does not is refused", !cfm_posix_guest_address((void *)((uintptr_t)1 << 32), &address));
+}
+
+static void test_tvects(struct cfm_host *h)
+{
+	uint8_t *host;
+	uint32_t address, previous = 0, i;
+	int ok = 1;
+
+	for (i = 0; i < 600; i++) {
+		ok &= h->alloc_tvect(h->ctx, &host, &address) && address % 8 == 0 && (uintptr_t)host == address;
+		if (i % (CFM_PAGE_SIZE / 8) != 0)
+			ok &= address == previous + 8;  /* a page holds 512 vectors, one after the other */
+		else
+			ok &= address % CFM_PAGE_SIZE == 0;  /* the next vector is the start of a new page */
+		memset(host, 0xAB, 8);  /* every vector is writable memory of its own */
+		previous = address;
+	}
+	CHECK("600 transition vectors are 8 bytes each, in guest memory, over two pages", ok);
+}
+
+static void test_exit(struct cfm_host *h)
+{
+	call_count = 0;
+	h->at_exit(h->ctx, 0x11110000u);
+	h->at_exit(h->ctx, 0x22220000u);
+	cfm_posix_run_term();
+	CHECK("the last term routine registered runs first, with no argument",
+		call_count == 1 && calls[0].tvect == 0x22220000u && calls[0].arg == 0);
+	cfm_posix_run_term();
+	CHECK("then the first", call_count == 2 && calls[1].tvect == 0x11110000u && calls[1].arg == 0);
+	cfm_posix_run_term();  /* the exit handlers that atexit still holds run at the end of this process, on nothing */
+	CHECK("a handler with nothing left does nothing", call_count == 2);
+}
+
+static void test_call_and_flush(struct cfm_host *h)
+{
+	uint8_t *host;
+	uint32_t address;
+
+	call_count = 0;
+	CHECK("call goes to the thunk with the vector and the argument and returns r3",
+		h->call(h->ctx, 0x30003000u, 5) == 0x1000u && calls[0].tvect == 0x30003000u && calls[0].arg == 5);
+	CHECK("a host has a flush", h->flush != NULL);
+	h->map(h->ctx, CFM_PAGE_SIZE, &host, &address);
+	h->flush(h->ctx, address + 3, CFM_PAGE_SIZE - 3);  /* nothing to do here; it must not touch the region */
+	CHECK("a flush leaves the region as it was", host[0] == 0);
+	CHECK("this host has no bridge routines", h->bridge == NULL);
+}
+
+int main(void)
+{
+	struct cfm_host h;
+
+	cfm_posix_init(&posix_state, HINT, fake_call, &h);
+	test_map(&h);
+	test_libraries(&h);
+	test_tvects(&h);
+	test_exit(&h);
+	test_call_and_flush(&h);
+	test_map_refusals();
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures != 0;
+}

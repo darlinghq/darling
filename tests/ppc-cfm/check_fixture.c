@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "fixture.h"
+#include "cfm_initblock.h"  /* its static assertions pin the layout of the fragment initialization block in this build */
 
 #define CAP FX_MAX
 #define CODE_MAX 288

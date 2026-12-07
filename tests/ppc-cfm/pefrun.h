@@ -56,6 +56,8 @@ const struct cfm_host *pefrun_cfm_host(void);
    vector's, LR at the return trap. Recorded in pefrun.calls like host.call, with entry in the tvect field, but r2 is
    not expected back as it was. Returns r3. */
 uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg);
+/* The same with args as r3 up (nargs of them, at least 1): a Mach-O function with several parameters, such as cfm_call.s */
+uint32_t pefrun_call_macho_n(uint32_t entry, const uint32_t *args, unsigned nargs);
 /* The same for a bridge routine to call a guest routine with r3 to r8 = args (a cfm_invoke, cfm_mixedmode.h): runs the
    guest nested inside the call that reached the routine. Returns r3. */
 uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS]);

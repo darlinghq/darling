@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The MacBinary unwrap shared by the host tools of this directory (pefcheck, pefimports). */
+/* The MacBinary unwrap shared by the host tools (pefcheck, pefimports) and LaunchCFMApp. */
 #ifndef PEF_TOOLS_MACBINARY_H
 #define PEF_TOOLS_MACBINARY_H
 
@@ -9,7 +9,7 @@
 
 /* A MacBinary file wraps the data fork after a 128-byte header; anything starting with the PEF tag is
    taken as it is. Returns 0 if buf is neither; otherwise narrows buf and len to the PEF container. */
-static int macbinary_unwrap(const uint8_t **buf, size_t *len)
+static inline int macbinary_unwrap(const uint8_t **buf, size_t *len)
 {
 	const uint8_t *b = *buf;
 	size_t data;
