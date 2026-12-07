@@ -2,6 +2,7 @@
 /* The Mixed Mode Manager of LaunchCFMApp (cfm_mixedmode.c): the decoding of a ProcInfoType, NewRoutineDescriptor for
    either ISA, CallUniversalProc's arguments and result, and the refusals. The expected values are written out from
    "Inside Macintosh: PowerPC System Software", chapter 2, not taken from the code. Plain C11 on the host (GUESS M1 to M3). */
+#include "cfm_bridge.h"
 #include "cfm_mixedmode.h"
 #include "cfm_test.h"
 
@@ -166,12 +167,69 @@ static void test_messages(void)
 		&& cfm_mm_message(CFM_MM_ERR_NOT_DESCRIPTOR)[0] && cfm_mm_message(CFM_MM_ERR_MEMORY)[0]);
 }
 
+/* The three routines of InterfaceLib as the guest calls them: r3 to r10 in, r3 out, a message when the routine refuses */
+static void test_bridge(void)
+{
+	struct cfm_host h = host();
+	struct cfm_upp u;
+	struct cfm_bridge_env env;
+	const struct cfm_bridge_routine *nrd = cfm_bridge_find("InterfaceLib", "NewRoutineDescriptor");
+	const struct cfm_bridge_routine *drd = cfm_bridge_find("InterfaceLib", "DisposeRoutineDescriptor");
+	const struct cfm_bridge_routine *cup = cfm_bridge_find("InterfaceLib", "CallUniversalProc");
+	const uint32_t info = C_STACK | RESULT_4 | PARAM(1, 3) | PARAM(2, 3);
+	uint32_t args[CFM_BRIDGE_ARGS] = { 0x30008000u, info, CFM_ISA_POWERPC }, r = 0xDEADBEEFu, d;
+	const char *msg;
+
+	CHECK("the three routines are InterfaceLib's", nrd != NULL && drd != NULL && cup != NULL);
+	CHECK("CarbonLib has none: Carbon does not support Mixed Mode", cfm_bridge_find("CarbonLib", "NewRoutineDescriptor")
+		== NULL && cfm_bridge_find("CarbonLib", "CallUniversalProc") == NULL);
+	if (nrd == NULL || drd == NULL || cup == NULL)
+		return;
+	pages = 0;
+	cfm_upp_init(&u, &h);
+	memset(&env, 0, sizeof env);
+	env.upp = &u;
+	env.call = fake_invoke;
+	CHECK("NewRoutineDescriptor returns the descriptor in r3", nrd->fn(&env, args, &r) == NULL && cfm_upp_is_thunk(&u, r));
+	d = r;
+	args[2] = 0x0101;
+	CHECK("the ISA is a byte: junk above it is ignored", nrd->fn(&env, args, &r) == NULL && r == d);
+	args[2] = CFM_ISA_M68K;
+	msg = nrd->fn(&env, args, &r);
+	CHECK("a 68K descriptor is refused with the routine's name and the reason", msg != NULL && strstr(msg, "NewRoutineDescriptor")
+		&& strstr(msg, "68K"));
+	args[2] = CFM_ISA_POWERPC;
+	args[0] = 0;
+	r = 0xDEADBEEFu;
+	CHECK("a NULL procedure gives NULL", nrd->fn(&env, args, &r) == NULL && r == 0);
+	args[0] = d;
+	r = 0x1234;
+	CHECK("DisposeRoutineDescriptor does nothing and the descriptor stays good", drd->fn(&env, args, &r) == NULL
+		&& r == 0x1234 && cfm_upp_is_thunk(&u, d));
+	args[0] = d; args[1] = info; args[2] = 30; args[3] = 12;
+	args[4] = args[5] = args[6] = args[7] = 0;
+	memset(&invoked, 0, sizeof invoked);
+	invoked.r3 = 1018;
+	CHECK("CallUniversalProc calls the descriptor with r5 and r6 as its first two parameters", cup->fn(&env, args, &r) == NULL
+		&& invoked.calls == 1 && invoked.code == d && invoked.args[0] == 30 && invoked.args[1] == 12 && r == 1018);
+	args[0] = 0x30008000u;
+	msg = cup->fn(&env, args, &r);
+	CHECK("a pointer that is no descriptor is refused by name", msg != NULL && strstr(msg, "CallUniversalProc")
+		&& strstr(msg, "not a routine descriptor"));
+	memset(&env, 0, sizeof env);
+	args[0] = 0x30008000u; args[1] = info; args[2] = CFM_ISA_POWERPC;
+	CHECK("an environment without a pool or a caller refuses by name instead of crashing", (msg = nrd->fn(&env, args, &r)) != NULL
+		&& strstr(msg, "NewRoutineDescriptor") && (msg = cup->fn(&env, args, &r)) != NULL && strstr(msg, "CallUniversalProc"));
+	cfm_upp_destroy(&u);
+}
+
 int main(void)
 {
 	test_decode();
 	test_new();
 	test_call();
 	test_messages();
+	test_bridge();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
