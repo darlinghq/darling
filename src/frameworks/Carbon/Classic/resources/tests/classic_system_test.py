@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Checks ClassicSystem.rsrc, the resource file Rez builds from the .r sources next to this directory.
+
+usage: classic_system_test.py CLASSICSYSTEM.RSRC
+
+The file is read with the reader below, which follows IM Volume I, The Resource Manager, "Format of a Resource File",
+pp. I-128 to I-130 and shares no code with Rez, so a bug in Rez's writer shows up here. Every expected value is
+written out again here from the Inside Macintosh passage named in the .r file that defines the resource, or from the
+formulas in that file's comments, and compared byte for byte, so a change to a source file that does not match
+fails the test. The test prints only failures.
+"""
+import struct
+import sys
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        failures.append(name)
+        print("FAIL: %s %s" % (name, detail))
+
+
+def popcount(bs):
+    return sum(bin(b).count("1") for b in bs)
+
+
+def read_fork(data):
+    """Returns {(type, id): (name, attributes, bytes)} and checks the header, map and offsets on the way."""
+    check("fork: size", len(data) >= 256, len(data))
+    data_off, map_off, data_len, map_len = struct.unpack(">IIII", data[:16])
+    check("fork: data starts after the 256-byte header", data_off == 256, data_off)
+    check("fork: map follows the data", map_off == data_off + data_len, (map_off, data_off, data_len))
+    check("fork: map ends the file", map_off + map_len == len(data), (map_off, map_len, len(data)))
+    check("fork: the map starts with 16 reserved bytes, zero or a copy of the header",
+          data[map_off:map_off + 16] in (bytes(16), data[:16]))
+    type_list_off, name_list_off, n_types = struct.unpack(">HHH", data[map_off + 24:map_off + 30])
+    n_types = (n_types + 1) & 0xFFFF
+    check("fork: type list follows the map header", type_list_off == 28, type_list_off)
+    out = {}
+    types_at = map_off + type_list_off
+    n_check = struct.unpack(">H", data[types_at:types_at + 2])[0]
+    check("fork: type count is stored twice", (n_check + 1) & 0xFFFF == n_types)
+    for i in range(n_types):
+        t, count, ref_off = struct.unpack(">4sHH", data[types_at + 2 + i * 8:types_at + 10 + i * 8])
+        for j in range(count + 1):
+            r = types_at + ref_off + j * 12
+            rid, name_off, attr_and_off, _handle = struct.unpack(">hHII", data[r:r + 12])
+            attrs, off = attr_and_off >> 24, attr_and_off & 0xFFFFFF
+            n = struct.unpack(">I", data[data_off + off:data_off + off + 4])[0]
+            body = data[data_off + off + 4:data_off + off + 4 + n]
+            check("fork: %r %d lies in the data area" % (t, rid), off + 4 + n <= data_len)
+            name = None
+            if name_off != 0xFFFF:
+                p = map_off + name_list_off + name_off
+                name = data[p + 1:p + 1 + data[p]].decode("mac_roman")
+            check("fork: %r %d is listed once" % (t, rid), (t, rid) not in out)
+            check("fork: %r %d has no attributes (not purgeable, not in the system heap)" % (t, rid), attrs == 0, attrs)
+            out[(t.decode("ascii"), rid)] = (name, attrs, body)
+    return out
+
+
+# --- 'PAT#' -------------------------------------------------------------------------------------------------------
+def pattern(fn):
+    """8 bytes, top row first, the leftmost pixel in the high bit; x is the column and y the row."""
+    return bytes(sum(0x80 >> x for x in range(8) if fn(x, y)) for y in range(8))
+
+
+def expected_patterns():
+    bayer4 = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+    out = [pattern(lambda x, y, k=k: bayer4[y % 4][x % 4] < k) for k in range(17)]
+    out += [pattern(lambda x, y, p=p, t=t: y % p < t) for p, t in ((2, 1), (4, 1), (4, 2), (8, 2))]
+    out += [pattern(lambda x, y, p=p, t=t: x % p < t) for p, t in ((2, 1), (4, 1), (4, 2), (8, 2))]
+    out += [pattern(lambda x, y, p=p, t=t: (x - y) % p < t) for p, t in ((4, 1), (4, 2), (8, 1), (8, 3))]
+    out += [pattern(lambda x, y, p=p, t=t: (x + y) % p < t) for p, t in ((4, 1), (4, 2), (8, 1), (8, 3))]
+    out.append(pattern(lambda x, y: x % 4 == 0 or y % 4 == 0))
+    out.append(pattern(lambda x, y: x % 8 == 0 or y % 8 == 0))
+    out.append(pattern(lambda x, y: x % 4 < 2 and y % 4 < 2))
+    out.append(pattern(lambda x, y: x % 2 == 0 and y % 4 == 0))
+    out.append(pattern(lambda x, y: y % 4 == 0 or x % 8 == (0 if (y // 4) % 2 == 0 else 4)))
+    return out
+
+
+def pat_checks(res):
+    name, attrs, d = res[("PAT#", 0)]
+    check("PAT# 0: name", name == "Darling standard patterns", name)
+    count = struct.unpack(">H", d[:2])[0]
+    check("PAT# 0: count", count == 38, count)
+    check("PAT# 0: size is 2 + 8 * count (IM I p. I-476)", len(d) == 2 + 8 * count, len(d))
+    pats = [d[2 + 8 * i:10 + 8 * i] for i in range(count)]
+    want = expected_patterns()
+    check("PAT# 0: 38 patterns in the formulas' order", len(want) == 38)
+    for i, (got, exp) in enumerate(zip(pats, want), 1):
+        check("PAT# 0: pattern %d from its formula" % i, got == exp, "%s != %s" % (got.hex(), exp.hex()))
+    check("PAT# 0: pattern 1 is white and 17 is black", pats[0] == bytes(8) and pats[16] == b"\xff" * 8)
+    check("PAT# 0: pattern 9 is the 50% checkerboard", pats[8] == bytes.fromhex("aa55aa55aa55aa55"), pats[8].hex())
+    check("PAT# 0: dither levels have 4 * level black pixels", [popcount(p) for p in pats[:17]] == [4 * k for k in range(17)])
+    check("PAT# 0: no pattern is listed twice", len(set(pats)) == len(pats))
+
+
+EXPECTED = {
+    "PAT#": ([0], pat_checks),
+}
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(__doc__)
+        return 2
+    with open(sys.argv[1], "rb") as f:
+        res = read_fork(f.read())
+    ids = {}
+    for (t, i) in res:
+        ids.setdefault(t, []).append(i)
+    check("resource types", sorted(ids) == sorted(EXPECTED), sorted(ids))
+    for t, (want, fn) in EXPECTED.items():
+        check("%s ids" % t, sorted(ids.get(t, [])) == want, ids.get(t))
+        if sorted(ids.get(t, [])) == want:
+            fn(res)
+    if failures:
+        print("%d check(s) failed" % len(failures))
+        return 1
+    return 0
+
+
+sys.exit(main())
