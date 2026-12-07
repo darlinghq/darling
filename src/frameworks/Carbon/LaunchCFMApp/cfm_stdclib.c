@@ -71,10 +71,13 @@ int cfm_stdclib_install(const struct cfm_host *host, struct cfm_stdclib *s)
 	uint32_t code_at, data_at;
 	unsigned i;
 
+	if (host->flush == NULL)  /* code written at run time needs it (cfm_host.h) */
+		return 0;
 	if (!host->map(host->ctx, CODE_BYTES, &code, &code_at) || !host->map(host->ctx, DATA_BYTES, &data, &data_at))
 		return 0;
 	for (i = 0; i < cfm_stdclib_code_words; i++)
 		put32(code + 4 * i, i == TABLE_WORD ? data_at + TABLE_AT : cfm_stdclib_code[i]);
+	host->flush(host->ctx, code_at, 4 * cfm_stdclib_code_words);
 	if (!host->protect(host->ctx, code, CODE_BYTES, CFM_PROT_READ | CFM_PROT_EXEC))
 		return 0;
 	s->setjmp_code = code_at;

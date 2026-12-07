@@ -14,7 +14,8 @@
 
 struct fake {
 	int fail_map_at, fail_protect;  /* the number of the map call (1-based) that fails, 0 for none */
-	unsigned maps, protects, lookups;
+	unsigned maps, protects, flushes, lookups;
+	uint32_t flushed_at, flushed_length;
 	uint8_t *region[4];
 	uint32_t length[4], address[4];
 	uint8_t *protected_host;
@@ -54,6 +55,14 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	return f->region[n] != NULL;
 }
 
+static void fake_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	struct fake *f = ctx;
+
+	f->flushes++;
+	f->flushed_at = address; f->flushed_length = length;
+}
+
 static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
 	struct fake *f = ctx;
@@ -90,6 +99,7 @@ static void rig_init(struct rig *g)
 	g->host.ctx = &g->f;
 	g->host.map = fake_map;
 	g->host.protect = fake_protect;
+	g->host.flush = fake_flush;
 	g->host.open_library = fake_open;
 	g->host.lookup = fake_lookup;
 	g->host.alloc_tvect = fake_tvect;
@@ -133,6 +143,8 @@ static void test_install(void)
 	CHECK("libSystem was not asked", g.f.lookups == 0);
 	CHECK("the code page and the data region were mapped, once", g.f.maps == 2 && g.f.length[0] == 4096
 		&& g.f.length[1] == 4096 + 4 * 4096);
+	CHECK("the code, and only the code, was flushed once", g.f.flushes == 1 && g.f.flushed_at == g.f.address[0]
+		&& g.f.flushed_length == 4 * cfm_stdclib_code_words);
 	CHECK("only the code page is protected, read and execute", g.f.protects == 1 && g.f.protected_host == g.f.region[0]
 		&& g.f.protected_length == 4096 && g.f.protected_prot == (CFM_PROT_READ | CFM_PROT_EXEC));
 	vec = sj;
@@ -201,6 +213,10 @@ static void test_failures(void)
 	rig_init(&g); g.f.fail_map_at = 2;
 	CHECK("none for the data region too, even for a weak symbol (cfm_prepare makes it fatal)",
 		find_sym(&g, "StdCLib", "__C_phase", PEF_SYMBOL_DATA, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_RUNTIME);
+	rig_init(&g); g.host.flush = NULL;
+	CHECK("a host with no flush cannot take code written at run time: a runtime miss, nothing mapped",
+		find_sym(&g, "StdCLib", "__setjmp", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_RUNTIME
+		&& g.f.maps == 0);
 	rig_init(&g); g.f.fail_protect = 1;
 	CHECK("a code page that cannot be protected is a runtime miss, and nothing is installed", find_sym(&g, "StdCLib", "longjmp",
 		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_RUNTIME && !g.r.stdclib.installed);
