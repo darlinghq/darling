@@ -309,6 +309,11 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rpm-packaging.py)
 	# rpm-packaging.py exits with 77 when rpmspec is not installed
 	set_tests_properties(rpm_packaging PROPERTIES SKIP_RETURN_CODE 77)
+	# classic-gen self-test; exits with 77 when PyYAML or the Multiversal submodule is missing
+	add_test(NAME classic_gen
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/test_gen.py
+			${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
+	set_tests_properties(classic_gen PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME target_conditionals
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/target-conditionals.sh ${CMAKE_SOURCE_DIR})
 	add_test(NAME carboncore_folders_header
