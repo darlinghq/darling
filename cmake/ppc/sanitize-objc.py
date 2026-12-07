@@ -5,8 +5,8 @@
 #
 # Copies the headers and sources of a directory tree, rewriting the two Objective-C constructs that clang
 # accepts, GCC does not, and no macro can stand for: the lightweight generics of the collection classes
-# and class properties. (The other annotations are macros of cmake/ppc/darling-gcc-compat.h.) What is
-# removed is only a type annotation or an accessor declared as a method as well. Files whose text is
+# and class properties, which become the declarations of their accessors. (The other annotations are
+# macros of cmake/ppc/darling-gcc-compat.h.) What is removed is only a type annotation. Files whose text is
 # unchanged are not rewritten, so the build only redoes what changed.
 
 import os, re, sys
@@ -49,11 +49,35 @@ def fix_property(m):
     words = [w.strip() for w in m.group(1).split(",")]
     return "@property (" + ", ".join(PROPERTY_ATTRIBUTES.get(w, w) for w in words) + ")"
 
+class_property_re = re.compile(r"@property\s*\(([^)]*\bclass\b[^)]*)\)([^;]*);")
+
+def class_property_accessors(m):
+    attributes = [a.strip() for a in m.group(1).split(",")]
+    declaration = m.group(2).strip()
+    # trailing annotations: API_AVAILABLE(...), NS_SWIFT_NAME(...) and the like
+    while True:
+        stripped = re.sub(r"\s+[A-Z][A-Z0-9_]*(\s*\([^;]*\))?\s*$", "", declaration)
+        if stripped == declaration: break
+        declaration = stripped
+    name = re.search(r"(\w+)\s*$", declaration)
+    if name is None or "^" in declaration or "(" in declaration:
+        return ""  # a Block or function type: left out, as it was
+    kind = declaration[:name.start()].strip()
+    name = name.group(1)
+    getter, setter = name, "set" + name[0].upper() + name[1:] + ":"
+    for a in attributes:
+        if a.startswith("getter="): getter = a[len("getter="):].strip()
+        if a.startswith("setter="): setter = a[len("setter="):].strip()
+    out = "+ (%s) %s;" % (kind, getter)
+    if "readonly" not in attributes:
+        out += " + (void) %s(%s) %s;" % (setter, kind, name)
+    return out
+
 def sanitize(text):
     # The lightweight generics of the collection classes cannot be a macro: <ObjectType> after a class name.
     text = strip_generics(text)
-    # Class properties are not known to GCC (their accessors are declared as methods as well)
-    text = re.sub(r"@property\s*\([^)]*\bclass\b[^)]*\)[^;]*;", "", text)
+    # Class properties are not known to GCC: they become the declarations of their accessors
+    text = class_property_re.sub(class_property_accessors, text)
     # the type parameters named K and V of a category on a generic class
     text = re.sub(r"(?m)^([-+]\s*\(.*)$", lambda m: re.sub(r"\b[KV]\b", "id", m.group(1)), text)
     return text
