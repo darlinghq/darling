@@ -80,6 +80,8 @@ typedef struct {
     BOOL needsResize;
     // -textStorage:edited:... brings the layout up to date itself, so the invalidation it sends does not drop it.
     BOOL suppressInvalidation;
+    // Some range got the spelling state temporary attribute: until one does, removing it removes nothing.
+    BOOL spellingStateSet;
     // Where the line fragment most recently set for a glyph range starts, for -_rollbackLatestFragment.
     NSUInteger lastInserted;
 }
@@ -3513,6 +3515,9 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         attrs = [[attrs copy] autorelease];
     }
 
+    if ([attrs objectForKey: NSSpellingStateAttributeName] != nil)
+        layoutState(self)->spellingStateSet = YES;
+
     if ([_textStorage length] == 0) {
         NSResetRangeEntries(_rangeToTemporaryAttributes);
     } else if (charRange.length > 0) {
@@ -3576,6 +3581,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     }
 
     NSUInteger limit = MIN(NSMaxRange(charRange), [_textStorage length]);
+
+    // NSTextView removes the spelling state of its whole text whenever its selection changes and spelling is not checked
+    // continuously: that must not walk every run of temporary attributes of a text coloured by syntax.
+    if ([attrName isEqualToString: NSSpellingStateAttributeName] && !layoutState(self)->spellingStateSet)
+        return;
 
     while (location < limit) {
         NSRange effectiveRange;
