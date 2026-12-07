@@ -38,6 +38,8 @@ enum {
 	TRAP_BRIDGE = 0x200,  /* + the index of the bridge routine in bridges */
 	INSN_LI_R0 = 0x38000000, INSN_LI_R2_0 = 0x38400000, INSN_SC = 0x44000002, INSN_BLR = 0x4E800020,
 	SENTINEL = 0x5E5E5E5Eu,  /* what r4 to r11 hold on entry, to see that the guest ran */
+	MACHO_R2 = ARENA_BASE + 0x400, MACHO_R12 = 0xBAD0C012u,  /* what a Mach-O caller leaves in r2 (an address, in no
+		section) and r12: nobody's vector */
 };
 
 struct pefrun pefrun;
@@ -319,28 +321,28 @@ static int host_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	return 1;
 }
 
-/* The thunk: r2 and the entry from the vector, r1 16-byte aligned, LR at the return trap. A guest that does not
-   come back is recorded and gives 0xFFFFFFFF. */
-static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
+/* Runs the guest and records the call, with LR at the return trap and r1 16-byte aligned. Through a vector (host.call)
+   the entry is the vector's first word, r2 its second and r12 its address; as a Mach-O caller (pefrun_call_macho) the
+   entry is the address and r2 and r12 are junk. A guest that does not come back is recorded and gives 0xFFFFFFFF. */
+static uint32_t run_guest(uint32_t address, int macho, uint32_t arg)
 {
 	struct emu_ppc_cpu cpu;
 	struct pefrun_call *c;
 	int i, touched = 0;
 
-	(void)ctx;
 	if (pefrun.call_count == PEFRUN_MAX_CALLS)
 		full("calls");
 	c = &pefrun.calls[pefrun.call_count++];
 	memset(c, 0, sizeof *c);
-	c->tvect = tvect;
-	if (!in_arena(tvect, 8))
+	c->tvect = address;
+	if (!macho && !in_arena(address, 8))
 		return 0xFFFFFFFFu;
 	memset(&cpu, 0, sizeof cpu);
-	cpu.pc = pefrun_be32(pefrun_host(tvect));
-	cpu.gpr[2] = pefrun_be32(pefrun_host(tvect + 4));
+	cpu.pc = macho ? address : pefrun_be32(pefrun_host(address));
+	cpu.gpr[2] = macho ? MACHO_R2 : pefrun_be32(pefrun_host(address + 4));
 	for (i = 4; i < 12; i++)
 		cpu.gpr[i] = SENTINEL;
-	cpu.gpr[12] = tvect;
+	cpu.gpr[12] = macho ? MACHO_R12 : address;
 	cpu.gpr[3] = arg;
 	cpu.gpr[1] = STACK_TOP;
 	cpu.lr = RETURN_TRAP;
@@ -357,11 +359,28 @@ static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 	for (i = 4; i < 12; i++)
 		touched |= cpu.gpr[i] != SENTINEL;
 	c->returned = 1;
-	c->ran = touched || cpu.gpr[12] != tvect || cpu.gpr[3] != arg;
+	c->ran = touched || cpu.gpr[12] != (macho ? MACHO_R12 : address) || cpu.gpr[3] != arg;
 	c->r3 = cpu.gpr[3];
 	c->r2 = cpu.gpr[2];
 	c->r1 = cpu.gpr[1];
 	return c->r3;
+}
+
+static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	(void)ctx;
+	return run_guest(tvect, 0, arg);
+}
+
+uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg)
+{
+	return run_guest(entry, 1, arg);
+}
+
+/* Nothing to flush on an interpreter */
+static void host_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx; (void)address; (void)length;
 }
 
 static void host_at_exit(void *ctx, uint32_t tvect)
@@ -383,7 +402,7 @@ void pefrun_run_exit_handlers(void)
 const struct cfm_host *pefrun_cfm_host(void)
 {
 	static const struct cfm_host host = { NULL, host_map, host_protect, host_open_library, host_lookup,
-		host_alloc_tvect, host_call, host_at_exit, host_bridge };
+		host_alloc_tvect, host_call, host_at_exit, host_bridge, host_flush };
 
 	return &host;
 }

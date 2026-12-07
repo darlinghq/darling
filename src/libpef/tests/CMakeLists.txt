@@ -199,4 +199,9 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_run_mutant_swap_init_main COMMAND test_pef_run --mutate=swap-init-main lifecycle)
 	set_tests_properties(pef_run_mutant_swap_init_main PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: lifecycle: output, init then main")
+
+	# thunk-no-toc makes the reverse thunk skip its load of r2
+	add_test(NAME pef_run_mutant_thunk_no_toc COMMAND test_pef_run --mutate=thunk-no-toc thunk)
+	set_tests_properties(pef_run_mutant_thunk_no_toc PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: thunk: inside the procedure r2 was the vector's TOC base")
 endif()
