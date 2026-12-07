@@ -556,10 +556,20 @@ static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles,
 	}
 }
 
-// The strips of the windows that carry the menu bar: the same drawing, in the width of each window
-static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selected)
+struct StripDrawing
 {
-	_HIWindowsForEachStrip(^(WindowRef window, CGRect strip) {
+	struct BarTitle* titles;
+	ItemCount count;
+	MenuRef selected;
+};
+
+static void drawStrip(WindowRef window, CGRect strip, void* context)
+{
+	const struct StripDrawing* drawing = context;
+	struct BarTitle* titles = drawing->titles;
+	ItemCount count = drawing->count;
+	MenuRef selected = drawing->selected;
+	{
 		size_t width = (size_t) ceil(strip.size.width), height = (size_t) ceil(strip.size.height);
 
 		if (width == 0 || height == 0)
@@ -585,7 +595,15 @@ static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selecte
 			CGImageRelease(image);
 		}
 		CGContextRelease(ctx);
-	});
+	}
+}
+
+// The strips of the windows that carry the menu bar: the same drawing, in the width of each window
+static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selected)
+{
+	struct StripDrawing drawing = { titles, count, selected };
+
+	_HIWindowsForEachStrip(drawStrip, &drawing);
 }
 
 // Draws what is on screen of the menu bar: the menu bar window if there is one, and the strips
@@ -605,15 +623,19 @@ static void redrawBar(MenuRef selected)
 
 // Where the menu bar is shown. The strips are wanted by the policy of AppKit (see the comment at the top of
 // the file), fixed at first use because the frames of the windows depend on it.
+static bool g_stripsPolicy;
+
+static void readStripsPolicy(void)
+{
+	g_stripsPolicy = _CGSMenuBarUsesWindows();
+}
+
 static bool stripsPolicy(void)
 {
-	static bool value;
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		value = _CGSMenuBarUsesWindows();
-	});
-	return value;
+	pthread_once(&once, readStripsPolicy);
+	return g_stripsPolicy;
 }
 
 static bool g_barRequested;        // DrawMenuBar() was called: the application has a menu bar to show
@@ -651,6 +673,13 @@ static bool ownedByOther(void)
 }
 
 static void refreshMenuBars(void);
+static void cancelHideTimer(void);
+
+static void hideTimerFired(CFRunLoopTimerRef timer, void* info)
+{
+	cancelHideTimer();
+	refreshMenuBars();
+}
 
 static void cancelHideTimer(void)
 {
@@ -683,10 +712,7 @@ static bool barWanted(void)
 			g_notOwnedSince = now;
 		if (!g_hideTimer && g_barWindow)
 		{
-			g_hideTimer = CFRunLoopTimerCreateWithHandler(NULL, now + kBarHideDelay, 0, 0, 0, ^(CFRunLoopTimerRef timer) {
-				cancelHideTimer();
-				refreshMenuBars();
-			});
+			g_hideTimer = CFRunLoopTimerCreate(NULL, now + kBarHideDelay, 0, 0, 0, hideTimerFired, NULL);
 			CFRunLoopAddTimer(CFRunLoopGetMain(), g_hideTimer, kCFRunLoopCommonModes);
 		}
 		return g_barWindow && now - g_notOwnedSince < kBarHideDelay;
