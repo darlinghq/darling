@@ -159,8 +159,8 @@ enum {
 
 typedef UInt16 EventModifiers;
 
-// Apple's Events.h lays this out with 2-byte packing (message at 2, modifiers at 18, size 20);
-// apps pass EventRecords built with that layout.
+// Apple's Events.h lays this out with 2-byte packing; apps pass EventRecords built with that layout. 32-bit: message
+// at 2, when at 6, where at 10, modifiers at 14, size 16. LP64: unsigned long is 8 bytes (modifiers at 18, size 20).
 #pragma pack(push, 2)
 typedef struct EventRecord {
   EventKind what;
