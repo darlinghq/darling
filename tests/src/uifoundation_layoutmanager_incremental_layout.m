@@ -194,6 +194,23 @@ static NSUInteger offsetOfLine(NSString *text, int line)
 }
 @end
 
+// A delegate that colours the paragraph that was edited when the layout is complete again, as an editor colours the line
+// it has just changed from this callback.
+@interface Colorer : NSObject <NSLayoutManagerDelegate> {
+@public
+    NSRange paragraph;
+    int calls;
+}
+@end
+@implementation Colorer
+- (void) layoutManager: (NSLayoutManager *) manager didCompleteLayoutForTextContainer: (NSTextContainer *) container atEnd: (BOOL) atEnd
+{
+    calls++;
+    if (paragraph.length > 0)
+        [manager addTemporaryAttribute: NSForegroundColorAttributeName value: [NSColor redColor] forCharacterRange: paragraph];
+}
+@end
+
 int main(void)
 {
     @autoreleasepool {
@@ -404,6 +421,28 @@ int main(void)
             [layout release];
         }
 
+        // The delegate hears of the completed layout after the edit has moved the temporary attributes.
+        {
+            Layout *layout = [[Layout alloc] initWithText: documentText(300) width: 300];
+            [layout->manager ensureLayoutForTextContainer: layout->container];
+            Colorer *colorer = [[Colorer alloc] init];
+            [layout->manager setDelegate: colorer];
+            NSUInteger at = offsetOfLine([layout->storage string], 100);
+            NSUInteger end = NSMaxRange([[layout->storage string] paragraphRangeForRange: NSMakeRange(at, 0)]);
+            colorer->paragraph = NSMakeRange(at, end + 1 - at);
+            [layout->storage replaceCharactersInRange: NSMakeRange(at + 3, 0) withString: @"x"];
+            expect(colorer->calls == 1, "the delegate hears of the layout once after an edit that leaves it complete");
+            expect([[layout->manager temporaryAttribute: NSForegroundColorAttributeName atCharacterIndex: at + 3 effectiveRange: NULL] isEqual: [NSColor redColor]],
+                   "what the delegate colours is coloured, the typed character too");
+            expect([[layout->manager temporaryAttribute: NSForegroundColorAttributeName atCharacterIndex: end effectiveRange: NULL] isEqual: [NSColor redColor]],
+                   "up to the end of the paragraph it was given");
+            expect([layout->manager temporaryAttribute: NSForegroundColorAttributeName atCharacterIndex: end + 2 effectiveRange: NULL] == nil,
+                   "and no further");
+            [layout->manager setDelegate: nil];
+            [colorer release];
+            [layout release];
+        }
+
         // Temporary attributes colour text without touching the layout.
         {
             Layout *layout = [[Layout alloc] initWithText: documentText(300) width: 300];
@@ -414,6 +453,19 @@ int main(void)
             expect([layout->manager firstUnlaidGlyphIndex] == [layout->storage length], "temporary attributes keep the layout");
             expect([snapshot(layout->manager, layout->container) isEqualToString: before], "temporary attributes change no line");
 
+            // Removing the spelling state of the whole text, which a text view does whenever its selection changes while
+            // spelling is not checked, removes it where it is and costs nothing where it is not.
+            NSString *spelling = NSSpellingStateAttributeName;
+            NSUInteger length = [layout->storage length];
+            for (NSUInteger i = 0; i + 4 < length; i += 8)
+                [layout->manager addTemporaryAttribute: NSBackgroundColorAttributeName value: [NSColor yellowColor] forCharacterRange: NSMakeRange(i, 4)];
+            [layout->manager removeTemporaryAttribute: spelling forCharacterRange: NSMakeRange(0, length)];
+            expect([layout->manager temporaryAttribute: NSBackgroundColorAttributeName atCharacterIndex: 8 effectiveRange: NULL] != nil,
+                   "removing the spelling state keeps the other temporary attributes");
+            [layout->manager addTemporaryAttribute: spelling value: @2 forCharacterRange: NSMakeRange(10, 5)];
+            expect([[layout->manager temporaryAttribute: spelling atCharacterIndex: 12 effectiveRange: NULL] isEqual: @2], "the spelling state is set");
+            [layout->manager removeTemporaryAttribute: spelling forCharacterRange: NSMakeRange(0, length)];
+            expect([layout->manager temporaryAttribute: spelling atCharacterIndex: 12 effectiveRange: NULL] == nil, "and removed with the whole text");
             [layout release];
         }
     }
