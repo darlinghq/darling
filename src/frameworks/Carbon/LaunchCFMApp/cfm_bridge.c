@@ -53,13 +53,3 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 			return &routines[i];
 	return NULL;
 }
-
-int cfm_bridge_has_library(const char *library)
-{
-	size_t i;
-
-	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
-		if (strcmp(library, routines[i].library) == 0)
-			return 1;
-	return 0;
-}

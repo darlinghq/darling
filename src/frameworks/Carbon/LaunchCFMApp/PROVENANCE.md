@@ -9,6 +9,10 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
   chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
   Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+- `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
+  ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
+  classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
+  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
