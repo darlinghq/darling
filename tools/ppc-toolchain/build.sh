@@ -19,6 +19,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=${PPC_TC_REPO:-$(cd "$here/../.." && pwd)}
 # shellcheck source=versions.env
 . "$here/versions.env"
+# shellcheck source=../lib/fetch-verify.sh
+. "$here/../lib/fetch-verify.sh"
 
 PREFIX=${PPC_TC_PREFIX:-$HOME/ppc-toolchain}
 WORK=${PPC_TC_WORK:-$HOME/ppc-toolchain-work}
@@ -31,30 +33,9 @@ SDK_INCLUDE=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/in
 HOST_FLAGS="-O2 -g0"
 MIN_MEM_MB=4096
 
-die() { echo "build.sh: $*" >&2; exit 1; }
-
-# df and free are called by name, so a test can shadow them with exported shell functions.
-avail_disk_mb() { LC_ALL=C df -Pm "$1" | awk 'NR == 2 { print $4 }'; }
-avail_mem_mb() { LC_ALL=C free -m | awk '/^Mem:/ { print $7 }'; }
-
 need_resources() { # stage min_disk_mb [min_mem_mb]
-	local stage=$1 min_disk=$2 min_mem=${3:-$MIN_MEM_MB} dir avail
 	mkdir -p "$WORK" "$PREFIX"
-	for dir in "$WORK" "$PREFIX"; do
-		avail=$(avail_disk_mb "$dir")
-		[[ $avail =~ ^[0-9]+$ ]] || die "cannot read the free disk space of $dir"
-		((avail >= min_disk)) || die "$stage needs $min_disk MB free on $dir, only $avail MB is"
-	done
-	avail=$(avail_mem_mb)
-	[[ $avail =~ ^[0-9]+$ ]] || die "cannot read the available memory"
-	((avail >= min_mem)) || die "$stage needs $min_mem MB of available memory, only $avail MB is"
-}
-
-need_tools() {
-	local tool
-	for tool in "$@"; do
-		command -v "$tool" >/dev/null || die "missing host tool: $tool"
-	done
+	require_resources "$1" "$2" "${3:-$MIN_MEM_MB}" "$WORK" "$PREFIX"
 }
 
 check_settings() {
@@ -63,45 +44,15 @@ check_settings() {
 	[[ $JOBS =~ ^[1-9][0-9]*$ ]] || die "PPC_TC_JOBS must be a positive integer, got '$JOBS'"
 }
 
-file_hash() { # algorithm file
-	"$1sum" <"$2" | cut -d' ' -f1
-}
-
-verify_gcc_tarball() {
-	[[ $(file_hash sha256 "$1") == "$GCC_SHA256" ]] || return 1
-	[[ $(file_hash sha512 "$1") == "$GCC_SHA512" ]] || return 1
-}
+verify_gcc_tarball() { verify_tarball "$1" "$GCC_SHA256" "$GCC_SHA512"; }
 
 gcc_tarball() { echo "$WORK/dl/gcc-$GCC_VERSION.tar.xz"; }
 
 stage_fetch() {
 	need_tools curl sha256sum sha512sum
 	need_resources fetch 500 0
-	local tar url part
-	tar=$(gcc_tarball)
-	mkdir -p "$WORK/dl"
-	if [[ -e $tar ]]; then
-		verify_gcc_tarball "$tar" || die "checksum mismatch for the existing $tar; inspect it and remove it yourself"
-		echo "fetch: $tar already present and verified"
-		return
-	fi
-	part=$tar.part
-	for url in $GCC_URLS; do
-		echo "fetch: $url"
-		if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-			--retry 3 --connect-timeout 30 --max-time 900 --max-filesize 200000000 --output "$part" "$url"; then
-			rm -f "$part"
-			continue
-		fi
-		if verify_gcc_tarball "$part"; then
-			mv "$part" "$tar"
-			echo "fetch: verified sha256 and sha512 of $tar"
-			return
-		fi
-		rm -f "$part"
-		echo "fetch: checksum mismatch for $url" >&2
-	done
-	die "no mirror served a gcc-$GCC_VERSION.tar.xz with the pinned checksums"
+	# shellcheck disable=SC2086 # GCC_URLS is a space-separated list
+	fetch_verified "$(gcc_tarball)" "$GCC_SHA256" "$GCC_SHA512" 200000000 $GCC_URLS
 }
 
 # The superproject gitlink is the only pin: the checkout must be exactly that commit.
