@@ -455,6 +455,24 @@ if (DARLING_EMU_PPC)
 	target_link_libraries(mldr_ppc_backend_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
 	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+	# the same test on each core DARLING_PPC_CORE can name (the one above runs the default); the JIT is the host's, if
+	# the dolphin-ppc checkout has it
+	add_test(NAME mldr_ppc_backend_interpreter COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend_interpreter PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=interpreter")
+	add_test(NAME mldr_ppc_backend_cached COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend_cached PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=cached")
+	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+		set(PPC_JIT_SOURCE JitArm64/Jit.cpp)
+	else()
+		set(PPC_JIT_SOURCE Jit64/Jit.cpp)
+	endif()
+	if (EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+		add_test(NAME mldr_ppc_backend_jit COMMAND mldr_ppc_backend_test)
+		set_tests_properties(mldr_ppc_backend_jit PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit")
+	endif()
 
 	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's
 	# emu_ppc_align.c carries the access out
