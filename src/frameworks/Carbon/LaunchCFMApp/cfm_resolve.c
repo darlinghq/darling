@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "cfm_adapt.h"
 #include "cfm_bridge.h"
 #include "cfm_libmap.h"
 
@@ -19,6 +20,7 @@ static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struc
 	r->miss.symbol = sym != NULL ? sym->name : NULL;
 	r->miss.image = NULL;
 	r->miss.symbol_class = sym != NULL ? sym->symbol_class : 0;
+	r->miss.param = 0;
 }
 
 /* A library is found if every image of its group opens; the first that does not is the miss. A weak library that is
@@ -64,6 +66,35 @@ static int runtime_address(struct cfm_resolve *r, const struct pef_import_librar
 	return 1;
 }
 
+/* An import of a Mach-O function that takes a procedure pointer, found at *p: its adapter's entry replaces *p (and *routine says
+   so), or the import is refused, naming the parameter, when a parameter has no adapter or the host cannot place one. A weak
+   import is left 0 without a record, as any other miss is. */
+static int adapt_import(struct cfm_resolve *r, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+	uint32_t *p, const struct cfm_bridge_routine **routine)
+{
+	const struct cfm_adapter *a = cfm_adapter_find(lib->name, sym->name);
+	unsigned param;
+
+	if (cfm_unadapted_callback(lib->name, sym->name, &param)) {
+		if (!sym->weak) {
+			miss(r, CFM_MISS_CALLBACK, lib, sym);
+			r->miss.param = param;
+		}
+		return 0;
+	}
+	if (a == NULL)
+		return 1;
+	if (r->host->bridge == NULL || !r->host->bridge(r->host->ctx, &a->routine, p)) {
+		if (!sym->weak) {
+			miss(r, CFM_MISS_ADAPTER, lib, sym);
+			r->miss.param = a->param;
+		}
+		return 0;
+	}
+	*routine = &a->routine;
+	return 1;
+}
+
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
@@ -82,8 +113,11 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		found = 1;
 	} else if (routine != NULL)
 		found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
-	else
+	else {
 		found = group != NULL && cfm_lookup_in_group(r->host, group, sym->name, &p);
+		if (found && sym->symbol_class != PEF_SYMBOL_DATA && !adapt_import(r, lib, sym, &p, &routine))
+			return 0;
+	}
 	if (!found) {
 		if (!sym->weak)
 			miss(r, CFM_MISS_SYMBOL, lib, sym);
