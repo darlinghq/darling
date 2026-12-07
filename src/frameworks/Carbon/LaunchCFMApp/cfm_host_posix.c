@@ -161,11 +161,24 @@ static void posix_flush(void *ctx, uint32_t address, uint32_t length)
 #endif
 }
 
+/* 0 until cfm_posix_set_bridge: the resolver then records a miss for a routine, as it does for a host with no bridge */
+static int posix_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address)
+{
+	struct cfm_posix *p = ctx;
+
+	return cfm_gate_routine(&p->gate, routine, address);
+}
+
+void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env, uint32_t dispatch)
+{
+	cfm_gate_init(&p->gate, p->host, env, dispatch);
+}
+
 void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
 {
-	*p = (struct cfm_posix){ .next = hint, .call = call };
+	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
-		.flush = posix_flush, .open_resource_file = posix_open_resource_file };
+		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file };
 }

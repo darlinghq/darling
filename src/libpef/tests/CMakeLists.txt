@@ -97,7 +97,7 @@ endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
   ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
@@ -239,6 +239,26 @@ target_link_libraries(test_cfm_call PRIVATE cfm_core)
 add_test(NAME cfm_call COMMAND test_cfm_call ${CFM_LAUNCHER_DIR}/cfm_call.s)
 set_tests_properties(cfm_call PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
+add_executable(test_cfm_codepool ${CFM_DIR}/check_codepool.c)
+target_compile_options(test_cfm_codepool PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_codepool PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_codepool PRIVATE cfm_core)
+add_test(NAME cfm_codepool COMMAND test_cfm_codepool)
+
+# The words of the gate (cfm_gate.c) against the toolchain's assembler (SKIP without it), and what its entry calls
+add_executable(test_cfm_gate ${CFM_DIR}/check_gate.c)
+target_compile_options(test_cfm_gate PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_gate PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_gate PRIVATE cfm_core)
+add_test(NAME cfm_gate COMMAND test_cfm_gate)
+set_tests_properties(cfm_gate PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
+add_executable(test_cfm_native ${CFM_DIR}/check_native.c)
+target_compile_options(test_cfm_native PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_native PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_native PRIVATE cfm_core)
+add_test(NAME cfm_native COMMAND test_cfm_native)
+
 add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
 target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_mixedmode PRIVATE ${CFM_DIR})
@@ -317,6 +337,23 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	set_tests_properties(pef_classic_mutant_nil_thePort PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "guest did not return: InitGraf: the pointer to thePort")
 
+	# The same fixture through cfm_main, as the PowerPC LaunchCFMApp runs it: the call thunk of cfm_call.s and the gate of
+	# cfm_gate.c, whose entry and thunks are guest code and whose dispatch is a function of the test's process (SKIP without the
+	# ppc toolchain's assembler). Each mutant replaces one word of the entry or of a thunk by a nop.
+	add_test(NAME pef_classic_gate COMMAND test_pef_classic --gate ${CFM_LAUNCHER_DIR}/cfm_call.s)
+	set_tests_properties(pef_classic_gate PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+	function(pef_classic_gate_mutant mutant expect)
+		add_test(NAME pef_classic_${mutant} COMMAND test_pef_classic --gate ${CFM_LAUNCHER_DIR}/cfm_call.s --mutate=${mutant})
+		set_tests_properties(pef_classic_${mutant} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION "${expect}")
+	endfunction()
+	pef_classic_gate_mutant(gate-no-r11 "guest did not return: no bridge routine has the number")
+	pef_classic_gate_mutant(gate-no-index "guest did not return: no bridge routine has the number")
+	pef_classic_gate_mutant(gate-no-store-r3 "guest did not return: InitGraf: the pointer to thePort")
+	pef_classic_gate_mutant(gate-no-lr-save "guest did not return: exception")
+	pef_classic_gate_mutant(gate-no-pop "guest did not return: exception")
+	# the launcher as it was before the gate: a host with no bridge cannot resolve InterfaceLib's Toolbox names
+	pef_classic_gate_mutant(gate-no-bridge "imported symbol not found: symbol \"InitGraf\" not found in \"InterfaceLib\"")
+
 	# A classic application's Mixed Mode calls: NewRoutineDescriptor makes a reverse thunk, CallUniversalProc calls it. The
 	# refusals (a 68K ISA, a pointer that no descriptor made, procedure information of a register based routine) stop the
 	# guest with the routine's message, which the ctest entry matches.
@@ -324,6 +361,19 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	target_compile_options(test_pef_mixedmode PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(test_pef_mixedmode PRIVATE pefrun)
 	add_test(NAME pef_mixedmode COMMAND test_pef_mixedmode)
+	# the same through the gate: the routines read r3 to r8 from the words of the entry's frame, and CallUniversalProc's nested
+	# call runs inside that entry
+	add_test(NAME pef_mixedmode_gate COMMAND test_pef_mixedmode --gate)
+	set_tests_properties(pef_mixedmode_gate PROPERTIES TIMEOUT 60)
+	function(pef_mixedmode_gate_mutant n expect)
+		add_test(NAME pef_mixedmode_gate_no_store_r${n} COMMAND test_pef_mixedmode --gate --mutate=gate-no-store-r${n})
+		set_tests_properties(pef_mixedmode_gate_no_store_r${n} PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "${expect}")
+	endfunction()
+	# r7 to r10 are not used by the fixture's procedure; the words that store them are pinned by tests/ppc-cfm/check_gate.c
+	pef_mixedmode_gate_mutant(3 "guest did not return: CallUniversalProc: the pointer is not a routine descriptor")
+	pef_mixedmode_gate_mutant(4 "FAIL: mixedmode: and returned proc's result")
+	pef_mixedmode_gate_mutant(5 "guest did not return: NewRoutineDescriptor: this is a 68K routine")
+	pef_mixedmode_gate_mutant(6 "FAIL: mixedmode: and returned proc's result")
 	add_test(NAME pef_mixedmode_m68k COMMAND test_pef_mixedmode m68k)
 	set_tests_properties(pef_mixedmode_m68k PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "guest did not return: NewRoutineDescriptor: this is a 68K routine")

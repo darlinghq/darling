@@ -54,6 +54,18 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   to r10, 16-byte alignment) of Mac OS Runtime Architectures, and the frame of the Mac OS X ABI Function Call Guide, 32-bit PowerPC.
   Its words are checked against the toolchain's assembler by `tests/ppc-cfm/check_call.c`, which holds our own encodings. No binary was
   read or disassembled.
+- `cfm_codepool.c`: the pool of run-time code pages that `cfm_upp.c` had, moved out unchanged in behavior so that `cfm_gate.c` can
+  share it. No binary was read.
+- `cfm_gate.c` (the entry and the thunks of the bridge routines): the Mac OS X ABI Function Call Guide, 32-bit PowerPC (the frame: LR
+  saved at 8(SP) of the caller, 24 bytes of linkage, room for 8 parameter words, 16-byte alignment; r3 to r10 carry the first eight
+  words; r0, r11 and r12 are volatile). The words are our own encodings from the D, XL and XFX forms of "PowerPC Microprocessor
+  Family: The Programming Environments"; `tests/ppc-cfm/check_gate.c` compares them with the output of the toolchain's assembler. No binary
+  was read or disassembled.
+- `cfm_native.c`: Darling's own QD framework (`src/frameworks/ApplicationServices/QD/include/QD/QD.h`: GetPort, GetQDGlobals*,
+  InitCursor, SetPort, SetGWorld and the 2-byte packing of BitMap and Cursor), HIToolbox's SetPortWindowPort and SetPortDialogPort
+  (`MacWindows.h`, `Dialogs.h`) and the dlsym(3) manual page. No binary was read.
+- `tests/ppc-cfm/run_classic.c --gate` and `run_mixedmode.c --gate` run the words of `cfm_gate.c` (and the real `cfm_call.s` thunk) on the PowerPC
+  interpreter of the harness, with the dispatch in the test's own process.
 - `cfm_fragments.c` (GetSharedLibrary and FindSymbol on the library table, GUESS G1 to G3, G5, G6): Mac OS Runtime
   Architectures chapter 1 ("Closures", pp. 1-10 and 1-11; "Searching for Import Libraries", pp. 1-16 to 1-18) and chapter 3 ("Calling the Code Fragment
   Manager", "Releasing Fragments", "Getting Information About Exported Symbols", pp. 3-3 to 3-7); Inside Macintosh:

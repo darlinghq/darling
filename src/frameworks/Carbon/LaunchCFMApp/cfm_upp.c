@@ -21,8 +21,7 @@ int cfm_upp_init(struct cfm_upp *u, const struct cfm_host *host)
 	if (host->flush == NULL || pthread_mutex_init(&u->lock, NULL) != 0)
 		return 0;
 	u->host = host;
-	u->pool = NULL;
-	u->pool_address = u->pool_used = 0;
+	cfm_codepool_init(&u->pool, host);
 	u->entries = NULL;
 	u->count = u->capacity = 0;
 	return 1;
@@ -50,29 +49,6 @@ static int grow_entries(struct cfm_upp *u)
 	return 1;
 }
 
-/* Room for one thunk in the pool: a fresh page, executable and writable, when the current one is full */
-static int grow_pool(struct cfm_upp *u)
-{
-	uint8_t *page;
-	uint32_t address;
-
-	if (u->pool != NULL && u->pool_used + CFM_THUNK_SIZE <= CFM_PAGE_SIZE)
-		return 1;
-	if (!u->host->map(u->host->ctx, CFM_PAGE_SIZE, &page, &address))
-		return 0;
-	if (!u->host->protect(u->host->ctx, page, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC))
-		return 0;  /* the page stays mapped and unused: the seam has no unmap */
-	u->pool = page;
-	u->pool_address = address;
-	u->pool_used = 0;
-	return 1;
-}
-
-static void put32(uint8_t *p, uint32_t v)
-{
-	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
-}
-
 int cfm_upp_thunk(struct cfm_upp *u, uint32_t tvect, uint32_t *thunk)
 {
 	uint32_t words[CFM_THUNK_WORDS], at;
@@ -90,14 +66,11 @@ int cfm_upp_thunk(struct cfm_upp *u, uint32_t tvect, uint32_t *thunk)
 			ok = 1;
 			goto done;
 		}
-	if (!grow_entries(u) || !grow_pool(u))
+	if (!grow_entries(u))
 		goto done;
 	cfm_thunk_words(tvect, words);
-	for (i = 0; i < CFM_THUNK_WORDS; i++)
-		put32(u->pool + u->pool_used + 4 * i, words[i]);
-	at = u->pool_address + u->pool_used;
-	u->host->flush(u->host->ctx, at, CFM_THUNK_SIZE);
-	u->pool_used += CFM_THUNK_SIZE;
+	if (!cfm_codepool_put(&u->pool, words, CFM_THUNK_WORDS, &at))
+		goto done;
 	u->entries[u->count].tvect = tvect;
 	u->entries[u->count++].thunk = at;
 	*thunk = at;

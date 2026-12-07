@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "cfm_bridge.h"
+#include "cfm_gate.h"
 #include "cfm_libmap.h"
 #include "emu/ppc/emu_ppc_backend.h"
 
@@ -37,11 +38,14 @@ enum {
 	STACK_TOP = ARENA_BASE + ARENA_SIZE - 64,  /* 16-byte aligned, with a 64 byte frame above it */
 	TRAP_WRITE = 1, TRAP_RETURN = 0x100,  /* the r0 of the harness's sc; unrelated to Darwin's numbers */
 	TRAP_BRIDGE = 0x200,  /* + the index of the bridge routine in bridges */
+	TRAP_NATIVE = 0x300,  /* + the index of the entry in natives */
 	INSN_LI_R0 = 0x38000000, INSN_LI_R2_0 = 0x38400000, INSN_SC = 0x44000002, INSN_BLR = 0x4E800020,
 	SENTINEL = 0x5E5E5E5Eu,  /* what r4 to r11 hold on entry, to see that the guest ran */
 	MACHO_R2 = ARENA_BASE + 0x400, MACHO_R12 = 0x3AD0C012u,  /* what a Mach-O caller leaves in r2 (an address, in no
 		section) and r12: nobody's vector */
 };
+
+#define NATIVE_JUNK 0xDEADC0DEu  /* what a native function leaves in the volatile registers */
 
 struct pefrun pefrun;
 static uint8_t *arena;
@@ -52,6 +56,8 @@ static const struct cfm_bridge_routine *bridges[PEFRUN_MAX_BRIDGES];
 static unsigned bridge_count;
 static struct cfm_bridge_env *bridge_env;
 static uint32_t bridge_r1;  /* r1 of the guest call that is inside a bridge routine */
+static struct { pefrun_native fn; void *ctx; } natives[PEFRUN_MAX_BRIDGES];
+static unsigned native_count;
 
 uint32_t pefrun_be32(const uint8_t *p)
 {
@@ -102,6 +108,7 @@ void pefrun_reset(void)
 	memset(arena, 0, ARENA_SIZE);
 	memset(&pefrun, 0, sizeof pefrun);
 	bridge_count = 0;
+	native_count = 0;
 	bridge_env = NULL;
 	stub_next = STUBS_AT;
 	tvect_next = TVECTS_AT;
@@ -162,6 +169,30 @@ static enum emu_ppc_next on_bridge_call(struct emu_ppc_cpu *cpu, unsigned index)
 	return EMU_PPC_CONTINUE;
 }
 
+/* A native entry: the guest's r3 to r10 and r1 go to its function, and r3 comes back */
+static enum emu_ppc_next on_native_call(struct emu_ppc_cpu *cpu, unsigned index)
+{
+	uint32_t regs[CFM_BRIDGE_ARGS], result;
+	const char *message;
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		regs[i] = cpu->gpr[3 + i];
+	result = regs[0];
+	bridge_r1 = cpu->gpr[1];
+	message = natives[index].fn(natives[index].ctx, regs, &result);
+	/* a Mach-O callee may use r0, r2 and r4 to r12 as it likes (ABI, volatile registers): the caller must not rely on them */
+	cpu->gpr[0] = cpu->gpr[2] = NATIVE_JUNK;
+	for (i = 4; i < 13; i++)
+		cpu->gpr[i] = NATIVE_JUNK;
+	if (message != NULL) {
+		snprintf(fault, sizeof fault, "%s", message);
+		return EMU_PPC_STOP;
+	}
+	cpu->gpr[3] = result;
+	return EMU_PPC_CONTINUE;
+}
+
 static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
 {
 	uint32_t fd = cpu->gpr[3], buf = cpu->gpr[4], len = cpu->gpr[5];
@@ -173,6 +204,8 @@ static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	if (cpu->gpr[0] >= TRAP_BRIDGE && cpu->gpr[0] - TRAP_BRIDGE < bridge_count)
 		return on_bridge_call(cpu, cpu->gpr[0] - TRAP_BRIDGE);
+	if (cpu->gpr[0] >= TRAP_NATIVE && cpu->gpr[0] - TRAP_NATIVE < native_count)
+		return on_native_call(cpu, cpu->gpr[0] - TRAP_NATIVE);
 	if (cpu->gpr[0] != TRAP_WRITE) {
 		snprintf(fault, sizeof fault, "sc with unknown trap number %u at pc 0x%08x", cpu->gpr[0], cpu->pc);
 		return EMU_PPC_STOP;
@@ -329,6 +362,59 @@ static int host_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint
 	bridges[bridge_count++] = routine;
 	*address = stub_next;
 	stub_next += 16;
+	return 1;
+}
+
+int pefrun_native_entry(pefrun_native fn, void *ctx, uint32_t *address)
+{
+	uint8_t *p;
+
+	if (native_count == PEFRUN_MAX_BRIDGES || stub_next + 16 > TVECTS_AT)
+		return 0;
+	p = pefrun_host(stub_next);
+	pefrun_put32(p, INSN_LI_R0 | (TRAP_NATIVE + native_count));
+	pefrun_put32(p + 4, INSN_SC);
+	pefrun_put32(p + 8, INSN_BLR);
+	natives[native_count].fn = fn;
+	natives[native_count++].ctx = ctx;
+	*address = stub_next;
+	stub_next += 16;
+	return 1;
+}
+
+/* What the entry of the gate calls: the eight words it stored are in guest memory at r4 */
+static const char *gate_dispatch(void *ctx, const uint32_t regs[CFM_BRIDGE_ARGS], uint32_t *r3)
+{
+	uint32_t args[CFM_BRIDGE_ARGS];
+	unsigned i;
+
+	(void)ctx;
+	if (!in_arena(regs[1], 4 * CFM_BRIDGE_ARGS))
+		return "the entry of the gate gave the dispatch an array outside guest memory";
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		args[i] = pefrun_be32(pefrun_host(regs[1]) + 4 * i);
+	if (cfm_bridge_at(regs[0]) != NULL) {
+		if (pefrun.bridge_call_count == PEFRUN_MAX_BRIDGES)
+			full("bridge calls");
+		pefrun.bridge_calls[pefrun.bridge_call_count] = cfm_bridge_at(regs[0]);
+		pefrun.bridge_args[pefrun.bridge_call_count++] = args[0];
+	}
+	return cfm_gate_run(regs[0], args, r3);
+}
+
+static int gate_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address)
+{
+	return cfm_gate_routine(ctx, routine, address);
+}
+
+int pefrun_use_gate(struct cfm_host *host, struct cfm_gate *gate, struct cfm_bridge_env *env, uint32_t *dispatch)
+{
+	if (!pefrun_native_entry(gate_dispatch, NULL, dispatch))
+		return 0;
+	pefrun_set_bridge_env(env);
+	cfm_gate_init(gate, host, env, *dispatch);
+	host->ctx = gate;
+	host->bridge = gate_bridge;
 	return 1;
 }
 

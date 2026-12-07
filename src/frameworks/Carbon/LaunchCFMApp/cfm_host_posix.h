@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cfm_gate.h"
 #include "cfm_host.h"
 
 struct cfm_posix_term;
@@ -22,11 +23,19 @@ struct cfm_posix {
 	uint8_t *tvect_page;  /* the page the transition vectors are cut from */
 	uint32_t tvect_address, tvect_used;
 	struct cfm_posix_term *terms;  /* termination routines still to run, the last registered first */
+	const struct cfm_host *host;   /* the host that cfm_posix_init made: the gate's code goes through it */
+	struct cfm_gate gate;          /* the bridge routines, once cfm_posix_set_bridge has run */
 };
 
-/* Sets up p and out, the host over it: p->next is hint, p->call is call. p must outlive the process: the atexit handler
-   keeps a pointer to it. One p per process. */
+/* Sets up p and out, the host over it: p->next is hint, p->call is call. p and out must outlive the process: the atexit
+   handler keeps a pointer to p, and the gate and the descriptor pool a pointer to out. One p per process. The host has no
+   bridge routines until cfm_posix_set_bridge. */
 void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out);
+
+/* Gives p's host the bridge routines of cfm_bridge.h through the gate of cfm_gate.h: env is where they run, and dispatch the
+   guest address of cfm_gate_dispatch, which the entry of every routine calls. In the PowerPC process that is the address of
+   the function itself (cfm_posix_guest_address). env must outlive the process. */
+void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env, uint32_t dispatch);
 
 /* Stores the guest address of host address p in *address. 0 if it does not fit 32 bits. */
 int cfm_posix_guest_address(const void *p, uint32_t *address);
