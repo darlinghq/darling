@@ -81,3 +81,20 @@ reexport(Carbon SpeechRecognition ${SpeechRecognition_BUILD})
 set(ApplicationServices_BUILD ${CMAKE_CURRENT_BINARY_DIR}/../ApplicationServices/ApplicationServices)
 
 reexport(Carbon ApplicationServices ${ApplicationServices_BUILD})
+
+# The umbrella's ppc slice re-exports the frameworks under it that have a ppc slice
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(Carbon
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Carbon.c"
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		OUTPUT_NAME Carbon
+		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		REEXPORT HIToolbox ApplicationServices
+		LIBRARIES system)
+	add_dependencies(Carbon_ppc cf_ppc_mirror)
+	darling_ppc_merge(Carbon Carbon)
+endif ()
