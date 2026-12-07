@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <string.h>
 
+static void put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+
 /* InitGraf(globalPtr): fills the application's QuickDraw globals through the pointer to thePort (cfm_qd.h) */
 static const char *init_graf(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
 {
@@ -14,7 +19,10 @@ static const char *init_graf(const struct cfm_bridge_env *env, const uint32_t ar
 	if (the_port < CFM_QD_BELOW_THEPORT || (block = env->guest(env->ctx, the_port - CFM_QD_BELOW_THEPORT,
 		CFM_QD_SPAN)) == NULL)
 		return "InitGraf: the pointer to thePort does not have the QuickDraw globals below it in guest memory";
+	if (env->the_port_at == NULL)
+		return "InitGraf: the host has no place to keep the address of thePort";
 	cfm_qd_init(block, env->qd);
+	*env->the_port_at = the_port;
 	return NULL;
 }
 
@@ -69,6 +77,36 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
 
+static const char *set_port(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	(void)result;
+	env->change_port(env->ctx, CFM_PORT_SET_PORT, args[0], 0);
+	return NULL;
+}
+
+static const char *set_gworld(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	(void)result;
+	env->change_port(env->ctx, CFM_PORT_SET_GWORLD, args[0], args[1]);
+	return NULL;
+}
+
+static const char *set_port_window_port(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	(void)result;
+	env->change_port(env->ctx, CFM_PORT_SET_WINDOW_PORT, args[0], 0);
+	return NULL;
+}
+
+static const char *set_port_dialog_port(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	(void)result;
+	env->change_port(env->ctx, CFM_PORT_SET_DIALOG_PORT, args[0], 0);
+	return NULL;
+}
+
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
 	{ "InterfaceLib", "InitFonts", nothing_to_do },
@@ -80,6 +118,14 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "NewRoutineDescriptor", new_routine_descriptor },
 	{ "InterfaceLib", "DisposeRoutineDescriptor", nothing_to_do },  /* every descriptor lives to the end (GUESS U2) */
 	{ "InterfaceLib", "CallUniversalProc", call_universal_proc },
+	/* The calls that change the port, so that cfm_bridge_call sees the change. SetPortWindowPort and
+	   SetPortDialogPort are Carbon calls, from CarbonLib. */
+	{ "InterfaceLib", "SetPort", set_port },
+	{ "InterfaceLib", "SetGWorld", set_gworld },
+	{ "CarbonLib", "SetPort", set_port },
+	{ "CarbonLib", "SetGWorld", set_gworld },
+	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
+	{ "CarbonLib", "SetPortDialogPort", set_port_dialog_port },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
@@ -89,5 +135,20 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
 		if (strcmp(library, routines[i].library) == 0 && strcmp(name, routines[i].name) == 0)
 			return &routines[i];
+	return NULL;
+}
+
+const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_bridge_routine *routine,
+	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	const char *message = routine->fn(env, args, result);
+	uint8_t *the_port;
+
+	if (message != NULL || env->the_port_at == NULL || *env->the_port_at == 0)
+		return message;
+	the_port = env->guest(env->ctx, *env->the_port_at, 4);
+	if (the_port == NULL)
+		return "thePort is no longer guest memory, after a bridged call";
+	put32(the_port, env->qd->the_port(env->qd->ctx));
 	return NULL;
 }

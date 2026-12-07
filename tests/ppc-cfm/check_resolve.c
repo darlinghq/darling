@@ -360,6 +360,14 @@ static void test_bridge(void)
 		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 7);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
+	CHECK("SetPortWindowPort in CarbonLib is bridged, ahead of the images", find_sym(&g, "CarbonLib", "SetPortWindowPort",
+		PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.bridge_calls == 1 && g.f.lookup_calls == 0
+		&& g.f.bridged == cfm_bridge_find("CarbonLib", "SetPortWindowPort") && g.f.bridged != NULL);
+	rig_init(&g); a = 0xFFFFFFFFu;
+	CHECK("but not in InterfaceLib, which has no such call: the images answer", find_sym(&g, "InterfaceLib",
+		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 7);
+
+	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("the same name in another library is not bridged", find_sym(&g, "StdCLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a)
 		== 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 1);
 	rig_init(&g);
