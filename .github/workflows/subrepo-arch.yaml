@@ -20,6 +20,9 @@ on:
       store-repo:
         type: string
         required: true
+      container:
+        type: string
+        default: "null"
 
 permissions:
   contents: read
@@ -45,6 +48,7 @@ jobs:
       shard: ${{ matrix.shard }}
       publish: ${{ inputs.publish }}
       store-repo: ${{ inputs.store-repo }}
+      container: ${{ inputs.container }}
 
   # Layer 1 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
@@ -67,6 +71,7 @@ jobs:
       shard: ${{ matrix.shard }}
       publish: ${{ inputs.publish }}
       store-repo: ${{ inputs.store-repo }}
+      container: ${{ inputs.container }}
 
   # Layer 2 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
@@ -89,6 +94,7 @@ jobs:
       shard: ${{ matrix.shard }}
       publish: ${{ inputs.publish }}
       store-repo: ${{ inputs.store-repo }}
+      container: ${{ inputs.container }}
 
   # Layer 3 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
@@ -111,6 +117,7 @@ jobs:
       shard: ${{ matrix.shard }}
       publish: ${{ inputs.publish }}
       store-repo: ${{ inputs.store-repo }}
+      container: ${{ inputs.container }}
 
   # Layer 4 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
@@ -133,6 +140,7 @@ jobs:
       shard: ${{ matrix.shard }}
       publish: ${{ inputs.publish }}
       store-repo: ${{ inputs.store-repo }}
+      container: ${{ inputs.container }}
 
   # Layer 5 of this slice: a job per shard of each group that has a unit to build. It waits for the layers
   # before it of this slice only, and none of them failed.
@@ -155,3 +163,4 @@ jobs:
       shard: ${{ matrix.shard }}
       publish: ${{ inputs.publish }}
       store-repo: ${{ inputs.store-repo }}
+      container: ${{ inputs.container }}
