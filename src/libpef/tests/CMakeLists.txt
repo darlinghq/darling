@@ -84,7 +84,7 @@ if(PEF_PYTHON3)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
@@ -109,6 +109,12 @@ target_compile_options(test_cfm_layout PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_cfm_layout PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_layout PRIVATE cfm_core)
 add_test(NAME cfm_layout COMMAND test_cfm_layout)
+
+add_executable(test_cfm_libmap ${CFM_DIR}/check_libmap.c)
+target_compile_options(test_cfm_libmap PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_libmap PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_libmap PRIVATE cfm_core)
+add_test(NAME cfm_libmap COMMAND test_cfm_libmap)
 
 add_executable(test_cfm_resolve ${CFM_DIR}/check_resolve.c)
 target_compile_options(test_cfm_resolve PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

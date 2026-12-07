@@ -202,8 +202,8 @@ static void test_refusals(void)
 		&& g.r.miss.reason == CFM_MISS_CLASS && g.r.miss.symbol_class == 3);
 
 	rig_init(&g);
-	CHECK("MathLib's __setjmp is not ours: libSystem is asked, and misses", find_sym(&g, "MathLib", "__setjmp",
-		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.lookups == 1 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.maps == 0);
+	CHECK("MathLib's __setjmp is not ours: its two images are asked, and miss", find_sym(&g, "MathLib", "__setjmp",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.lookups == 2 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.maps == 0);
 	rig_init(&g);
 	CHECK("so is any other name of StdCLib", find_sym(&g, "StdCLib", "setjmp", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.f.lookups == 1 && g.f.maps == 0);

@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "cfm_bridge.h"
+#include "cfm_libmap.h"
 #include "emu/ppc/emu_ppc_backend.h"
 
 uint32_t darling_ppc_abi_version(void);
@@ -276,9 +277,18 @@ void pefrun_patch(uint32_t guest, uint32_t word)
 	exit(2);
 }
 
+/* Opens libSystem and the images of InterfaceLib's group, the libraries that the fixtures import from. Only
+   libSystem's write is served by host_lookup: the toolbox images are there to be opened, as the core's library
+   table requires, and have no symbols (the classic fixtures' Toolbox calls are bridge routines). */
 static int host_open_library(void *ctx, const char *path)
 {
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+
 	(void)ctx;
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (strcmp(path, group->images[i]) == 0)
+			return 1;
 	return strcmp(path, LIBSYSTEM) == 0;
 }
 

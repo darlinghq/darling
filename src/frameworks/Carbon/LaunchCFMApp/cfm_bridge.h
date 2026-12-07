@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Routines that LaunchCFMApp provides itself for a CFM library's names, in front of whatever Mach-O library
-   backs it: the classic-only calls that Darling's Carbon has no symbol for. The core decides which names are
+/* Routines that LaunchCFMApp provides itself for a CFM library's names, in front of whatever Mach-O images back it
+   (cfm_libmap.h): the classic-only calls that Darling's Carbon has no symbol for. The core decides which names are
    bridged (cfm_bridge_find); the host supplies the guest address of a routine (struct cfm_host, bridge) and runs
    its function when the guest calls it, with the arguments of the PowerPC calling convention (Mac OS X ABI
    Function Call Guide, 32-bit PowerPC: r3 to r10). */
@@ -43,8 +43,5 @@ struct cfm_bridge_routine {
 
 /* The routine for the import called name from library, or NULL if there is none */
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);
-
-/* Whether any routine belongs to library: such a library is found without a Mach-O image behind it */
-int cfm_bridge_has_library(const char *library);
 
 #endif

@@ -10,6 +10,8 @@
 #include "fixture.h"
 
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
+#define CARBONCORE \
+	"/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore"
 #define REGION_AT 0x10000000u
 #define TVECT_AT 0x30000000u
 #define WRITE_AT 0x5000u
@@ -18,6 +20,9 @@
 struct fake {
 	uint32_t next;
 	unsigned map_calls, protect_calls, open_calls, lookup_calls, tvect_calls;
+	const char *write_in;  /* the image that has write (libSystem by default) */
+	const char *also_write_in;  /* a second image that has a write of its own, at WRITE_AT + 4 */
+	const char *fail_open;  /* the one image that cannot be opened */
 	int fail_map_at, fail_protect_at, fail_tvect;  /* call index (0-based) that fails, -1 for none */
 	uint8_t *mem[8];
 	uint32_t map_len[8], map_addr[8];
@@ -36,6 +41,7 @@ static void fake_init(struct fake *f)
 
 	memset(f, 0, sizeof *f);
 	f->next = REGION_AT;
+	f->write_in = LIBSYSTEM;
 	f->fail_map_at = f->fail_protect_at = -1;
 	for (i = 0; i < 8; i++)
 		f->mem[i] = (uint8_t *)zeros;
@@ -82,7 +88,8 @@ static int fake_open(void *ctx, const char *path)
 	struct fake *f = ctx;
 
 	f->open_calls++;
-	return strcmp(path, LIBSYSTEM) == 0;
+	return (strcmp(path, LIBSYSTEM) == 0 || strcmp(path, CARBONCORE) == 0)
+		&& (f->fail_open == NULL || strcmp(path, f->fail_open) != 0);
 }
 
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
@@ -93,7 +100,12 @@ static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *
 	f->lookup_path = path; f->lookup_name = name;
 	if (strcmp(name, "write") != 0)
 		return 0;
-	*address = WRITE_AT;
+	if (strcmp(path, f->write_in) == 0)
+		*address = WRITE_AT;
+	else if (f->also_write_in != NULL && strcmp(path, f->also_write_in) == 0)
+		*address = WRITE_AT + 4;
+	else
+		return 0;
 	return 1;
 }
 
@@ -280,6 +292,45 @@ static void test_import_failures(void)
 	fake_release(&r.f);
 }
 
+/* hello imports write from a library of the table that has several images: cfm_prepare takes the first image's
+   write, falls through to the next, and fails with the image named when one does not open. MathLib's name fits the
+   fixture's string room. */
+static void test_library_groups(void)
+{
+	struct run r;
+	char msg[200];
+
+	fake_init(&r.f); r.f.write_in = CARBONCORE; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.len = fx_hello(r.file, "MathLib", "write", 0);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a symbol that only MathLib's second image has resolves", r.st == CFM_OK && r.f.open_calls == 2
+		&& r.f.lookup_calls == 2 && strcmp(r.f.lookup_path, CARBONCORE) == 0 && be32(r.f.tvect[0]) == WRITE_AT);
+	fake_release(&r.f);
+
+	fake_init(&r.f); r.f.also_write_in = CARBONCORE; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a symbol in both images is taken from the first", r.st == CFM_OK && r.f.lookup_calls == 1
+		&& be32(r.f.tvect[0]) == WRITE_AT);
+	fake_release(&r.f);
+
+	fake_init(&r.f); r.f.fail_open = CARBONCORE; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("an image that does not open is an unfound library", r.st == CFM_ERR_PEF && r.e.pef == PEF_ERR_IMPORT_LIBRARY
+		&& r.e.miss.reason == CFM_MISS_LOAD && r.f.lookup_calls == 0 && r.f.protect_calls == 0
+		&& r.fr.entries.main.address == 0xDEADBEEFu);
+	CHECK("whose message names the image and the library", (cfm_error_message(&r.e, msg, sizeof msg), strstr(msg,
+		"image \"" CARBONCORE "\" of library \"MathLib\" could not be loaded") != NULL));
+	fake_release(&r.f);
+
+	fake_init(&r.f); r.f.fail_open = CARBONCORE; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.len = fx_hello(r.file, "MathLib", "write", FX_LIB_WEAK);
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a weak library whose second image does not open prepares", r.st == CFM_OK && r.f.lookup_calls == 0
+		&& r.f.tvect_calls == 0);
+	CHECK("and its TOC slot is 0", be32(r.f.mem[1] + 8) == 0);
+	fake_release(&r.f);
+}
+
 /* hello with bytes of its container replaced, to reach the refusals that come before any region is mapped:
    the container's architecture tag is at 8; section 1 (data) has its header at 68, totalSize at 76 and
    alignment at 94; the loader starts at 256 and its first word is mainSection */
@@ -349,6 +400,7 @@ int main(void)
 	test_lifecycle("lifecycle");
 	test_lifecycle("init-fails");
 	test_import_failures();
+	test_library_groups();
 	test_host_failures();
 	test_refusals();
 	printf("%d checks, %d failures\n", checks, failures);

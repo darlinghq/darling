@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "cfm_libmap.h"
+
+#include <stddef.h>
+#include <string.h>
+
+#define FRAMEWORKS "/System/Library/Frameworks/"
+#define NESTED(umbrella, name) \
+	FRAMEWORKS umbrella ".framework/Versions/A/Frameworks/" name ".framework/Versions/A/" name
+
+#define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
+#define HITOOLBOX NESTED("Carbon", "HIToolbox")
+#define QD NESTED("ApplicationServices", "QD")
+#define HISERVICES NESTED("ApplicationServices", "HIServices")
+#define ATS NESTED("ApplicationServices", "ATS")
+#define CARBONCORE NESTED("CoreServices", "CarbonCore")
+#define AE NESTED("CoreServices", "AE")
+#define LAUNCHSERVICES NESTED("CoreServices", "LaunchServices")
+#define OSSERVICES NESTED("CoreServices", "OSServices")
+#define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
+
+#define GROUP(images) { images, sizeof images / sizeof images[0] }
+
+/* The C library of MPW and CodeWarrior: libSystem */
+static const char *const libc_images[] = { LIBSYSTEM };
+/* MathLib's fp.h routines (num2dec and the other decimal conversions) are in CarbonCore, the rest is libm in
+   libSystem */
+static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
+/* The classic Toolbox and Carbon under one namespace of C symbol names. The order puts the managers a classic or Carbon
+   application calls most first; dlsym of an image also reaches the images it depends on, so the order is only the order
+   in which the handles are tried (GUESS L13). */
+static const char *const toolbox_images[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES,
+	COREFOUNDATION };
+static const char *const carboncore_images[] = { CARBONCORE };
+static const char *const hiservices_images[] = { HISERVICES };
+static const char *const ats_images[] = { ATS };
+static const char *const opentransport_images[] = { OSSERVICES };
+
+static const struct cfm_library_group libc = GROUP(libc_images);
+static const struct cfm_library_group math = GROUP(math_images);
+static const struct cfm_library_group toolbox = GROUP(toolbox_images);
+static const struct cfm_library_group carboncore = GROUP(carboncore_images);
+static const struct cfm_library_group hiservices = GROUP(hiservices_images);
+static const struct cfm_library_group ats = GROUP(ats_images);
+static const struct cfm_library_group opentransport = GROUP(opentransport_images);
+
+/* NavigationLib, QuickTimeLib, NameRegistryLib, InputSprocketLib, DisplayLib and the Internet Config library have no
+   row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
+static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
+	{ "StdCLib", &libc },
+	{ "MathLib", &math },
+	{ "CarbonLib", &toolbox },
+	{ "InterfaceLib", &toolbox },
+	{ "AppearanceLib", &toolbox },
+	{ "ControlsLib", &toolbox },
+	{ "WindowsLib", &toolbox },
+	{ "DragLib", &toolbox },
+	{ "ContextualMenu", &toolbox },
+	{ "UnicodeConverter", &carboncore },
+	{ "TextCommon", &carboncore },
+	{ "UnicodeUtilitiesLib", &carboncore },
+	{ "ThreadsLib", &carboncore },
+	{ "IconServicesLib", &hiservices },
+	{ "ATSUnicodeLib", &ats },
+	{ "OTClientLib", &opentransport },
+	{ "OTClientUtilLib", &opentransport },
+	{ "OTInetClientLib", &opentransport },
+	{ "OTUtilityLib", &opentransport },
+};
+
+const struct cfm_library_group *cfm_library_group(const char *name)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		if (strcmp(name, rows[i].name) == 0)
+			return rows[i].group;
+	return NULL;
+}
