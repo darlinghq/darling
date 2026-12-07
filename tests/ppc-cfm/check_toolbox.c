@@ -4,12 +4,12 @@
 #include "cfm_bridge.h"
 #include "cfm_test.h"
 
-enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 512, MAX_CALLS = 32, SCRATCH_AT = GUEST_BASE + 256 };
+enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 0x20000, MAX_CALLS = 32, SCRATCH_AT = GUEST_BASE + 256 };
 
 /* The Carbon routines the fake knows; a name not in the list does not exist. The code address is CODE_BASE + 16 * index. */
 static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
-	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync" };
-enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB };
+	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth" };
+enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH };
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
 
 struct fake {
@@ -26,6 +26,7 @@ struct fake {
 	int16_t pb_err;          /* what PBGetFCBInfoSync answers, and the volume it reports when that is 0 */
 	int16_t pb_vref;
 	uint8_t pb_seen[FCB_SIZE];
+	uint32_t zone, app_name;
 };
 
 static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
@@ -80,7 +81,25 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_R
 			put16(pb + FCB_AT_IOFCBVREFNUM, (uint16_t)f->pb_vref);
 		return 0xABCD0000u | (uint16_t)f->pb_err;  /* an OSErr is a short: the upper half of r3 is not part of it */
 	}
+	if (code == CODE_BASE + 16 * I_TEXTWIDTH) {  /* the width of the bytes is their sum */
+		uint8_t *text = fake_guest(ctx, args[0] + args[1], args[2]);
+		uint32_t i, sum = 0;
+
+		for (i = 0; text != NULL && i < args[2]; i++)
+			sum += text[i];
+		return 0x12340000u | sum;
+	}
 	return f->returns;
+}
+
+static uint32_t fake_zone(void *ctx)
+{
+	return ((struct fake *)ctx)->zone;
+}
+
+static uint32_t fake_app_name(void *ctx)
+{
+	return ((struct fake *)ctx)->app_name;
 }
 
 static uint32_t fake_port(void *ctx)
@@ -102,6 +121,8 @@ static void rig_init(struct rig *g)
 	g->tb.ctx = &g->f;
 	g->tb.carbon = fake_carbon;
 	g->tb.scratch = fake_scratch;
+	g->tb.application_zone = fake_zone;
+	g->tb.application_name = fake_app_name;
 	g->qd.ctx = &g->f;
 	g->qd.the_port = fake_port;
 	g->env.qd = &g->qd;
@@ -235,6 +256,21 @@ static int all_bytes(const struct rig *g, uint32_t at, uint8_t byte, uint32_t le
 		if (g->f.mem[at - GUEST_BASE + i] != byte)
 			return 0;
 	return 1;
+}
+
+static void test_menu_colors(void)
+{
+	struct rig g;
+	uint32_t result;
+
+	rig_init(&g);
+	fill(&g, GUEST_BASE, 0xEE, 64);
+	CHECK("GetMCInfo has no table to copy: NIL", call(&g, "GetMCInfo", 0x1234, 0, 0, 0, &result) == NULL && result == 0
+		&& g.f.call_count == 0);
+	CHECK("SetMCInfo has nothing to do", call(&g, "SetMCInfo", GUEST_BASE, 0, 0, 0, &result) == NULL
+		&& result == GUEST_BASE && g.f.call_count == 0 && all_bytes(&g, GUEST_BASE, 0xEE, 64));
+	CHECK("nor has DisposeMCInfo", call(&g, "DisposeMCInfo", GUEST_BASE, 0, 0, 0, &result) == NULL
+		&& result == GUEST_BASE && g.f.call_count == 0 && all_bytes(&g, GUEST_BASE, 0xEE, 64));
 }
 
 static void test_windows(void)
@@ -378,10 +414,108 @@ static void test_files(void)
 	CHECK("so is one that runs past its end", m != NULL && strstr(m, "StandardPutFile") != NULL);
 }
 
+static void test_memory_and_text(void)
+{
+	enum { TEXT = GUEST_BASE + 64, LOCS = GUEST_BASE + 200 };
+	static const uint8_t expect[] = { 0, 0, 0, 1, 0, 3, 0, 6, 0, 10 };
+	struct rig g;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	rig_init(&g);
+	g.f.zone = 0x00ABC000u;
+	CHECK("ApplicationZone is the host's zone", call(&g, "ApplicationZone", 0, 0, 0, 0, &result) == NULL
+		&& result == 0x00ABC000u);
+	g.f.zone = 0;
+	m = call(&g, "ApplicationZone", 0, 0, 0, 0, &result);
+	CHECK("a host with no zone is refused by name", m != NULL && strstr(m, "ApplicationZone") != NULL);
+	g.env.tb = NULL;
+	CHECK("so is an environment without one", call(&g, "ApplicationZone", 0, 0, 0, 0, &result) != NULL);
+
+	rig_init(&g);
+	CHECK("the application heap has no limit to grow to: NIL", call(&g, "LMGetApplLimit", 0x1234, 0, 0, 0, &result) == NULL
+		&& result == 0 && g.f.call_count == 0);
+
+	rig_init(&g);
+	g.f.app_name = 0x00ABD000u;
+	CHECK("LMGetCurApName is the host's name", call(&g, "LMGetCurApName", 0, 0, 0, 0, &result) == NULL
+		&& result == 0x00ABD000u);
+	g.f.app_name = 0;
+	m = call(&g, "LMGetCurApName", 0, 0, 0, 0, &result);
+	CHECK("a host that does not know it is refused by name", m != NULL && strstr(m, "LMGetCurApName") != NULL);
+
+	rig_init(&g);
+	CHECK("GetDefFontSize is 12", call(&g, "GetDefFontSize", 0x1234, 0, 0, 0, &result) == NULL && result == 12);
+
+	rig_init(&g);
+	fill(&g, GUEST_BASE, 0xEE, 256);
+	for (i = 0; i < 4; i++)
+		g.f.mem[TEXT - GUEST_BASE + i] = (uint8_t)(i + 1);
+	CHECK("MeasureText", call(&g, "MeasureText", 0x00070004u, TEXT, LOCS, 0, &result) == NULL);
+	CHECK("takes the count as a short and asks TextWidth for the first i bytes, i = 1 to count", g.f.call_count == 4
+		&& call_n(&g, 0, I_TEXTWIDTH, TEXT, 0, 1) && call_n(&g, 1, I_TEXTWIDTH, TEXT, 0, 2)
+		&& call_n(&g, 2, I_TEXTWIDTH, TEXT, 0, 3) && call_n(&g, 3, I_TEXTWIDTH, TEXT, 0, 4));
+	CHECK("charLocs is 0 and then the widths, count + 1 big endian integers (TextWidth's upper half of r3 is not one)",
+		memcmp(g.f.mem + (LOCS - GUEST_BASE), expect, sizeof expect) == 0);
+	CHECK("and ends there", g.f.mem[LOCS - GUEST_BASE - 1] == 0xEE && g.f.mem[LOCS - GUEST_BASE + 10] == 0xEE);
+	rig_init(&g);
+	fill(&g, GUEST_BASE, 0xEE, 256);
+	CHECK("a count of 0 gives the single 0 and asks nobody", call(&g, "MeasureText", 0, TEXT, LOCS, 0, &result) == NULL
+		&& g.f.call_count == 0 && g.f.mem[LOCS - GUEST_BASE] == 0 && g.f.mem[LOCS - GUEST_BASE + 1] == 0
+		&& g.f.mem[LOCS - GUEST_BASE + 2] == 0xEE);
+	rig_init(&g);
+	m = call(&g, "MeasureText", 0xFFFF, TEXT, LOCS, 0, &result);
+	CHECK("a negative count is refused by name", m != NULL && strstr(m, "MeasureText") != NULL && g.f.call_count == 0);
+	rig_init(&g);
+	m = call(&g, "MeasureText", 4, TEXT, GUEST_BASE + GUEST_SIZE - 9, 0, &result);
+	CHECK("a charLocs that does not hold count + 1 integers is refused", m != NULL && g.f.call_count == 0);
+	rig_init(&g);
+	g.f.hidden = I_TEXTWIDTH;
+	m = call(&g, "MeasureText", 2, TEXT, LOCS, 0, &result);
+	CHECK("a Carbon without TextWidth is refused by name", m != NULL && strstr(m, "TextWidth") != NULL);
+	rig_init(&g);
+	m = call(&g, "MeasureText", 4, GUEST_BASE + GUEST_SIZE - 3, LOCS, 0, &result);
+	CHECK("a text that does not lie in guest memory is refused", m != NULL && strstr(m, "MeasureText") != NULL
+		&& g.f.call_count == 0);
+	rig_init(&g);
+	CHECK("a text that ends exactly where guest memory ends is served", call(&g, "MeasureText", 4,
+		GUEST_BASE + GUEST_SIZE - 4, LOCS, 0, &result) == NULL && g.f.call_count == 4);
+	rig_init(&g);
+	CHECK("a count of 0 needs no text at all", call(&g, "MeasureText", 0, 0, LOCS, 0, &result) == NULL
+		&& g.f.call_count == 0);
+	rig_init(&g);
+	CHECK("a charLocs that ends exactly where guest memory ends is served", call(&g, "MeasureText", 4, TEXT,
+		GUEST_BASE + GUEST_SIZE - 10, 0, &result) == NULL && g.f.call_count == 4);
+}
+
+/* The largest count a short holds: the loop must end, and the array of 32768 integers is written exactly */
+static void test_measure_text_largest(void)
+{
+	enum { COUNT = 32767, BIG_TEXT = GUEST_BASE + 256, BIG_LOCS = GUEST_BASE + 0x8200 };
+	struct rig g;
+	uint32_t result;
+	const uint8_t *locs = NULL;
+	static const unsigned at[] = { 0, 1, 2, 100, 32766, 32767 };
+	unsigned i;
+	int right = 1;
+
+	rig_init(&g);
+	memset(g.f.mem + (BIG_TEXT - GUEST_BASE), 1, COUNT);  /* every byte is 1 wide, so a prefix of i bytes is i wide */
+	g.f.mem[BIG_LOCS - GUEST_BASE + 2 * (COUNT + 1)] = 0xEE;
+	CHECK("MeasureText of 32767 bytes ends", call(&g, "MeasureText", COUNT, BIG_TEXT, BIG_LOCS, 0, &result) == NULL
+		&& g.f.call_count == COUNT);
+	locs = g.f.mem + (BIG_LOCS - GUEST_BASE);
+	for (i = 0; i < sizeof at / sizeof at[0]; i++)
+		right = right && locs[2 * at[i]] == (uint8_t)(at[i] >> 8) && locs[2 * at[i] + 1] == (uint8_t)at[i];
+	CHECK("with charLocs[i] = i and nothing past the 32768th integer", right && locs[2 * (COUNT + 1)] == 0xEE);
+}
+
 static void test_table(void)
 {
 	static const char *const names[] = { "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
-		"OpenDeskAcc", "StandardGetFile", "StandardPutFile" };
+		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
+		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -393,8 +527,11 @@ static void test_table(void)
 int main(void)
 {
 	test_table();
+	test_menu_colors();
 	test_windows();
 	test_files();
+	test_memory_and_text();
+	test_measure_text_largest();
 	test_menus();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

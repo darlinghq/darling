@@ -45,3 +45,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   Package, its StandardFileReply record and "the other fields are valid only if sfGood is TRUE") and Inside Macintosh:
   Devices (the Desk Manager's OpenDeskAcc). The parameter block of PBGetFCBInfo is read off Darling's own Files.h. Apple's
   public archive; no binary was read.
+- `cfm_toolbox.c`, the menu color, memory, font and text calls (GetMCInfo, SetMCInfo, DisposeMCInfo, ApplicationZone,
+  LMGetApplLimit, LMGetCurApName, GetDefFontSize, MeasureText): Inside Macintosh, "Macintosh Toolbox Essentials" (the menu color
+  information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
+  longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
+  and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.

@@ -22,6 +22,14 @@ struct cfm_toolbox_source {
 	   or anything the Carbon routine uses while env->call runs it, and must not be handed out again before the routine
 	   returns. */
 	uint32_t (*scratch)(void *ctx, uint32_t length);
+	/* The guest address of the application's heap Zone record, the same on every call and valid until the process
+	   ends: Darling has no heap zones, so the host keeps one zeroed record, long enough for the whole of the
+	   book's record (bkLim to heapData), as the address that stands for the application's zone. The routines never
+	   read or write it. 0 if the host has none. */
+	uint32_t (*application_zone)(void *ctx);
+	/* The guest address of the name of the running application as a pascal string (CurApName, GUESS T9), the same on
+	   every call and valid until the process ends; 32 bytes cover a Str31. 0 if the host does not know it. */
+	uint32_t (*application_name)(void *ctx);
 };
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -33,6 +41,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_enable_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_disable_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_check_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo);
 
 /* Window Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect);
@@ -43,5 +52,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
+
+/* Memory Manager, low-memory globals, Font Manager, QuickDraw text */
+CFM_TOOLBOX_ROUTINE(cfm_tb_application_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_appl_limit);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size);
+CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
 
 #endif

@@ -91,6 +91,14 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "OpenDeskAcc", cfm_tb_open_desk_acc },
 	{ "InterfaceLib", "StandardGetFile", cfm_tb_standard_get_file },
 	{ "InterfaceLib", "StandardPutFile", cfm_tb_standard_put_file },
+	{ "InterfaceLib", "GetMCInfo", cfm_tb_get_mcinfo },
+	{ "InterfaceLib", "SetMCInfo", nothing_to_do },  /* the menu color table does not exist (GUESS T7) */
+	{ "InterfaceLib", "DisposeMCInfo", nothing_to_do },
+	{ "InterfaceLib", "ApplicationZone", cfm_tb_application_zone },
+	{ "InterfaceLib", "LMGetApplLimit", cfm_tb_get_appl_limit },
+	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
+	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
+	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

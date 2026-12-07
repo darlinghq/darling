@@ -95,6 +95,18 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems)
 	return m;
 }
 
+/* GetMCInfo(): the Menu Manager's copy of the menu color table, or NIL "if the copy fails" (Inside Macintosh:
+   Macintosh Toolbox Essentials, Menu Manager). Darling's menus take their colors from the Appearance Manager and keep
+   no table, which the Carbon Menu Manager reference also says of these calls (GetMCInfo, SetMCInfo and DisposeMCInfo no
+   longer have an effect), so there is nothing to copy: NIL. SetMCInfo and DisposeMCInfo of such a handle or of
+   NIL then have nothing to do (GUESS T7). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
 /* ---- Window Manager ---- */
 
 /* InvalRect(badRect) and ValidRect(goodRect): InvalWindowRect and ValidWindowRect on the window of the current port,
@@ -224,4 +236,85 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file)
 {
 	(void)result;
 	return cancel_reply(env, "StandardPutFile", args[2]);
+}
+
+/* ---- Memory Manager, low-memory globals, Font Manager, QuickDraw text ---- */
+
+static const char *host_address(const char *routine, uint32_t (*get)(void *), void *ctx, const char *what,
+	uint32_t *result)
+{
+	if (get == NULL || (*result = get(ctx)) == 0)
+		return refusal(routine, "this environment has no ", what);
+	return NULL;
+}
+
+/* ApplicationZone(): the pointer to the application's heap zone (Inside Macintosh: Memory, "Zone" and
+   ApplicationZone). The host's record stands for it: Darling's Memory Manager has no zones (GUESS T8). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_application_zone)
+{
+	const struct cfm_toolbox_source *tb = env->tb;
+
+	(void)args;
+	return host_address("ApplicationZone", tb ? tb->application_zone : NULL, tb ? tb->ctx : NULL,
+		"application heap zone", result);
+}
+
+/* LMGetApplLimit(): the limit the application heap may grow to. The heap has no zone to grow and MaxApplZone does
+   nothing (GUESS I4), so there is no limit: NIL (GUESS T8). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_appl_limit)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+/* LMGetCurApName(): a pointer to CurApName, the pascal string with the name of the running application (Inside
+   Macintosh: Files names the global), which the host keeps (GUESS T9). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name)
+{
+	const struct cfm_toolbox_source *tb = env->tb;
+
+	(void)args;
+	return host_address("LMGetCurApName", tb ? tb->application_name : NULL, tb ? tb->ctx : NULL,
+		"application name", result);
+}
+
+/* GetDefFontSize(): "the value of the global variable SysFontSize unless that value is 0, in which case 12"
+   (Inside Macintosh: Text, Font Manager). Darling has no SysFontSize, which is 0 until a script sets it, so 12
+   (GUESS T10). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size)
+{
+	(void)env; (void)args;
+	*result = 12;
+	return NULL;
+}
+
+/* MeasureText(count, textAddr, charLocs): charLocs gets count + 1 integers, the first 0 and each next the width
+   of the text up to that byte, for a left-to-right script (Inside Macintosh: Text, "MeasureText"). The widths are
+   TextWidth's of the first i bytes. For a two-byte character the book gives both bytes the same width; this gives
+   the first byte its own prefix width, as TextWidth does for a half character (GUESS T11). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
+{
+	int16_t count = (int16_t)low16(args[0]);
+	uint32_t a[CFM_MM_REG_PARAMS] = { args[1], 0 }, width;
+	uint8_t *locs;
+	const char *m;
+	uint32_t i;
+
+	(void)result;
+	if (count < 0)
+		return refusal("MeasureText", "count is negative", "");
+	locs = env->guest(env->ctx, args[2], 2u * ((uint32_t)count + 1u));
+	if (locs == NULL)
+		return refusal("MeasureText", "charLocs does not point to count + 1 integers of guest memory", "");
+	if (count > 0 && env->guest(env->ctx, args[1], (uint32_t)count) == NULL)
+		return refusal("MeasureText", "textAddr does not point to count bytes of guest memory", "");
+	put16(locs, 0);
+	for (i = 1; i <= (uint32_t)count; i++) {
+		a[2] = i;
+		if ((m = carbon(env, "MeasureText", "TextWidth", a, &width)) != NULL)
+			return m;
+		put16(locs + 2 * i, low16(width));
+	}
+	return NULL;
 }
