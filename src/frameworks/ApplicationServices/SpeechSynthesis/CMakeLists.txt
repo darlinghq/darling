@@ -24,3 +24,7 @@ add_framework(SpeechSynthesis
     DEPENDENCIES
         system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(SpeechSynthesis PARENT ApplicationServices SOURCES src/SpeechSynthesis.c)
+endif ()
