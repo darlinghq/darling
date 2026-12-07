@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The reverse thunks of LaunchCFMApp (cfm_upp.c) against a fake host: the six words,
-   one thunk per vector, NULL, the pool and the cache flush (GUESS U2). */
+   one thunk per vector, NULL, the pool, the cache flush and creation from several threads (GUESS U2). */
 #define _POSIX_C_SOURCE 200809L
 #include <limits.h>
 #include <pthread.h>
@@ -206,12 +206,167 @@ static void test_null(void)
 	cfm_upp_destroy(&u);
 }
 
+static void test_many(void)
+{
+	enum { N = 1000 };
+	static uint32_t thunks[N];
+	struct fake f;
+	struct cfm_host h;
+	struct cfm_upp u;
+	unsigned i, j, distinct = 1, same = 0, words_ok = 1, in_pages = 1;
+
+	memset(&f, 0, sizeof f);
+	memset(arena, 0, sizeof arena);
+	h = host_of(&f);
+	CHECK("init", cfm_upp_init(&u, &h));
+	for (i = 0; i < N; i++) {
+		uint32_t v = 0x30000000u + 8 * i;
+
+		if (!cfm_upp_thunk(&u, v, &thunks[i]))
+			distinct = 0;
+		else if (!same_words(thunks[i], v))
+			words_ok = 0;
+		else if (thunks[i] < GUEST_BASE || thunks[i] + CFM_THUNK_SIZE > GUEST_BASE + f.pages_mapped * CFM_PAGE_SIZE
+			|| thunks[i] / CFM_PAGE_SIZE != (thunks[i] + CFM_THUNK_SIZE - 1) / CFM_PAGE_SIZE)
+			in_pages = 0;
+	}
+	CHECK("1000 vectors made", distinct);
+	for (i = 0; i < N; i += 7)
+		for (j = i + 1; j < N; j++)
+			if (thunks[i] == thunks[j])
+				distinct = 0;
+	CHECK("their thunks are distinct", distinct);
+	CHECK("every thunk holds its own vector's words", words_ok);
+	CHECK("no thunk straddles a page, none outside the mapped pages", in_pages);
+	CHECK("more than one page was needed and used", f.pages_mapped >= 5 && f.pages_mapped <= 7);
+	CHECK("a flush per thunk", f.flushes == N);
+	for (i = 0; i < N; i++) {
+		uint32_t again = 0;
+
+		same += cfm_upp_thunk(&u, 0x30000000u + 8 * i, &again) && again == thunks[i];
+	}
+	CHECK("asking again gives the same thunks and flushes nothing", same == N && f.flushes == N);
+	cfm_upp_destroy(&u);
+}
+
+static void test_host_failure(void)
+{
+	struct fake f;
+	struct cfm_host h;
+	struct cfm_upp u;
+	uint32_t t = 0xDEADBEEFu, again = 0;
+
+	memset(&f, 0, sizeof f);
+	memset(arena, 0, sizeof arena);
+	h = host_of(&f);
+	CHECK("init", cfm_upp_init(&u, &h));
+	f.fail_map = 1;
+	CHECK("no memory: failure", !cfm_upp_thunk(&u, 0x30001000u, &t));
+	CHECK("no memory: nothing cached, nothing flushed", u.count == 0 && f.flushes == 0);
+	f.fail_map = 0;
+	f.fail_protect = 1;
+	CHECK("protect fails: failure", !cfm_upp_thunk(&u, 0x30001000u, &t));
+	CHECK("protect fails: nothing cached, nothing flushed", u.count == 0 && f.flushes == 0);
+	f.fail_protect = 0;
+	CHECK("the host recovers", cfm_upp_thunk(&u, 0x30001000u, &t) && t != 0 && same_words(t, 0x30001000u));
+	CHECK("and the vector is cached once", cfm_upp_thunk(&u, 0x30001000u, &again) && again == t && u.count == 1);
+	CHECK("the page that protect failed on is not the one in use", f.prot_of_page[0] == 0
+		&& f.prot_of_page[1] == (CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC) && t >= GUEST_BASE + CFM_PAGE_SIZE);
+	cfm_upp_destroy(&u);
+}
+
+/* a page that is full and a host that cannot give another: the thunks already made must stay as they are */
+static void test_full_page_failure(void)
+{
+	struct fake f;
+	struct cfm_host h;
+	struct cfm_upp u;
+	uint32_t t = 0, per_page = CFM_PAGE_SIZE / CFM_THUNK_SIZE, i, first = 0, again = 0;
+
+	memset(&f, 0, sizeof f);
+	memset(arena, 0, sizeof arena);
+	h = host_of(&f);
+	CHECK("init", cfm_upp_init(&u, &h));
+	for (i = 0; i < per_page; i++)
+		cfm_upp_thunk(&u, 0x30003000u + 8 * i, i == 0 ? &first : &t);
+	f.fail_map = 1;
+	CHECK("the page is full and map fails: failure", !cfm_upp_thunk(&u, 0x30004000u, &t));
+	CHECK("nothing was cached for it", u.count == per_page);
+	CHECK("the thunks already made are untouched", same_words(first, 0x30003000u)
+		&& cfm_upp_thunk(&u, 0x30003000u, &again) && again == first);
+	f.fail_map = 0;
+	f.fail_protect = 1;
+	CHECK("the page is full and protect fails: failure", !cfm_upp_thunk(&u, 0x30004000u, &t));
+	CHECK("the thunks already made are still untouched", same_words(first, 0x30003000u) && u.count == per_page);
+	f.fail_protect = 0;
+	CHECK("recovery lands on a fresh page", cfm_upp_thunk(&u, 0x30004000u, &t) && t >= GUEST_BASE + 2 * CFM_PAGE_SIZE
+		&& same_words(t, 0x30004000u) && same_words(first, 0x30003000u));
+	cfm_upp_destroy(&u);
+}
+
+/* ---- threads ---- */
+
+static struct { struct cfm_upp *u; uint32_t results[THREADS][SHARED_VECTORS]; atomic_int go; int failed[THREADS]; } shared;
+
+static void *worker(void *arg)
+{
+	size_t me = (size_t)(uintptr_t)arg;
+	unsigned i;
+
+	while (!atomic_load(&shared.go))
+		sched_yield();
+	for (i = 0; i < SHARED_VECTORS; i++) {  /* every thread asks for every vector, from a different start */
+		unsigned v = (i + 13 * (unsigned)me) % SHARED_VECTORS;
+
+		if (!cfm_upp_thunk(shared.u, 0x30002000u + 8 * v, &shared.results[me][v]))
+			shared.failed[me] = 1;
+	}
+	return NULL;
+}
+
+static void test_threads(void)
+{
+	struct fake f;
+	struct cfm_host h;
+	struct cfm_upp u;
+	pthread_t t[THREADS];
+	unsigned i, v, agree = 1, failed = 0;
+
+	memset(&f, 0, sizeof f);
+	memset(arena, 0, sizeof arena);
+	memset(&shared, 0, sizeof shared);
+	h = host_of(&f);
+	CHECK("init", cfm_upp_init(&u, &h));
+	shared.u = &u;
+	for (i = 0; i < THREADS; i++)
+		pthread_create(&t[i], NULL, worker, (void *)(uintptr_t)i);
+	atomic_store(&shared.go, 1);
+	for (i = 0; i < THREADS; i++)
+		pthread_join(t[i], NULL);
+	for (i = 0; i < THREADS; i++)
+		failed |= shared.failed[i];
+	for (v = 0; v < SHARED_VECTORS; v++)
+		for (i = 1; i < THREADS; i++)
+			agree &= shared.results[i][v] == shared.results[0][v];
+	CHECK("no thread failed", !failed);
+	CHECK("threads creating the same vectors got one thunk each", agree);
+	CHECK("one thunk and one flush per vector", u.count == SHARED_VECTORS && f.flushes == SHARED_VECTORS);
+	CHECK("the host was never entered by two threads at once", !f.overlap);
+	for (v = 0; v < SHARED_VECTORS; v++)
+		CHECK("a thunk holds its vector's words", same_words(shared.results[0][v], 0x30002000u + 8 * v));
+	cfm_upp_destroy(&u);
+}
+
 int main(void)
 {
 	test_words();
 	test_identity_and_pool();
 	test_init();
 	test_null();
+	test_many();
+	test_host_failure();
+	test_full_page_failure();
+	test_threads();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }
