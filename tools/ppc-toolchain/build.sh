@@ -263,12 +263,13 @@ stage_gcc_final() {
 	# The stub libSystem has no symbols, so every link of the GCC build must accept undefined ones (and the install names
 	# must be able to grow back to a longer path, see the normalise stage).
 	ldflags="-Wl,-undefined,dynamic_lookup -Wl,-headerpad_max_install_names"
+	# libcody stays on: cc1plus links it (the C-only stage 1 GCC disables it)
 	args=(--target="$TARGET" --prefix="$PREFIX" --with-sysroot="$SYSROOT" --with-native-system-header-dir=/usr/include
 		--with-as="$t-as" --with-ld="$t-ld" --with-gxx-include-dir="$PREFIX/$TARGET/include/c++/$GCC_VERSION"
 		--enable-languages=c,c++,objc,obj-c++ --enable-shared --disable-bootstrap --disable-multilib --disable-nls
 		--disable-lto --disable-werror --disable-libstdcxx-pch --disable-libsanitizer --disable-libssp
 		--disable-libgomp --disable-libatomic --disable-libquadmath --disable-libitm --disable-libvtv
-		--disable-libcc1 --disable-libcody --disable-fixincludes)
+		--disable-libcc1 --disable-fixincludes)
 	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
 	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
 	bld=$WORK/gcc-final-build-$id

@@ -54,3 +54,12 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   to r10, 16-byte alignment) of Mac OS Runtime Architectures, and the frame of the Mac OS X ABI Function Call Guide, 32-bit PowerPC.
   Its words are checked against the toolchain's assembler by `tests/ppc-cfm/check_call.c`, which holds our own encodings. No binary was
   read or disassembled.
+- `cfm_fragments.c` (GetSharedLibrary and FindSymbol on the library table, GUESS G1 to G3, G5, G6): Mac OS Runtime
+  Architectures chapter 1 ("Closures", pp. 1-10 and 1-11; "Searching for Import Libraries", pp. 1-16 to 1-18) and chapter 3 ("Calling the Code Fragment
+  Manager", "Releasing Fragments", "Getting Information About Exported Symbols", pp. 3-3 to 3-7); Inside Macintosh:
+  PowerPC System Software, chapter 3, "Code Fragment Manager Reference" (GetSharedLibrary, FindSymbol, CloseConnection
+  and their result codes, pp. 3-19 to 3-26). Both are Apple's public archive PDFs. No binary was read.
+- CarbonCore's `CFMLoaderHook.c` and the PowerPC branch of `CodeFragments.cpp` (GUESS G4): the same two documents (the
+  result codes and errName of GetSharedLibrary and FindSymbol, Str63 and Str255 names). No binary was read.
+- `cfm_fragments_carbon.c` and the registration in `launchcfmapp.c`: glue between the table and CarbonCore's hook, no
+  specification; `tests/ppc-cfm/check_constants.c` compares our constants with Darling's MacErrors.h and CodeFragments.h.
