@@ -46,6 +46,8 @@ def param_info(p):
     return stars, const, base, name, int(bracket.group(1)) if bracket else 0
 
 def rule_for(fn, params, i):
+    # an ARB or EXT function follows the rules of the function it became
+    fn = re.sub(r"(ARB|EXT)$", "", fn)
     stars, const, base, name, _ = param_info(params[i])
     names = [param_info(p)[3] for p in params]
     dim = param_info(params[i])[4]
@@ -56,6 +58,9 @@ def rule_for(fn, params, i):
         return ("UNKNOWN", 0, 0, base)
     d = "IN" if const else "OUT"
     if size == 0:
+        # ARB_vertex_program and ARB_fragment_program: the program is ASCII text
+        if fn in ("glProgramString", "glGetProgramString"):
+            return ("PASS", 0, d, 0)
         if PIXELS.search(fn) or UNTYPED.search(fn) or re.match(r"^glu(Build|Scale)", fn):
             return ("PASS", 0, d, 0)
         return ("SPECIAL", 0, d, 0)
@@ -82,6 +87,8 @@ def rule_for(fn, params, i):
         return ("ARG", size, d, (names.index("count"), r * c))
     if re.match(r"^gl(Load|Mult)(Transpose)?Matrix[fd]", fn):
         return ("CONST", size, d, 16)
+    if re.match(r"^glGetProgram(Env|Local)Parameter[fd]v$", fn):
+        return ("CONST", size, d, 4)
     if fn in ("glClipPlane", "glGetClipPlane"):
         return ("CONST", size, d, 4)
     if re.match(r"^gl(Clear)?Buffer|^glClearBuffer", fn) or fn.startswith("glClearBuffer"):

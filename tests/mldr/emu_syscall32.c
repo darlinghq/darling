@@ -2170,7 +2170,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 185 && n_gl == 795, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 185 && n_gl == 1035, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2184,7 +2184,7 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 980 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 1220 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
 	// ARB_shader_objects and ARB_vertex_shader: called as the GL 2.0 functions they became (a GLhandleARB is 32 bits)
 	static const char* const arb_pairs[][2] = {
 		{ "glCreateProgramObjectARB", "glCreateProgram" }, { "glCreateShaderObjectARB", "glCreateShader" },
@@ -2200,6 +2200,34 @@ static void test_dlsym32_sig_tables(void)
 		arb_ok &= arb != NULL && core != NULL && strcmp(arb, core) == 0;
 	}
 	check(arb_ok, "the ARB shader object functions have the signatures of their GL 2.0 counterparts");
+	// ARB and EXT functions that became core functions with the same prototype are called as those
+	static const char* const alias_pairs[][2] = {
+		{ "glMultiTexCoord2fARB", "glMultiTexCoord2f" }, { "glGenQueriesARB", "glGenQueries" },
+		{ "glVertexAttribPointerARB", "glVertexAttribPointer" }, { "glVertexAttrib4fARB", "glVertexAttrib4f" },
+		{ "glEnableVertexAttribArrayARB", "glEnableVertexAttribArray" }, { "glIsProgramARB", "glIsProgram" },
+		{ "glSecondaryColor3fEXT", "glSecondaryColor3f" }, { "glPointParameterfvARB", "glPointParameterfv" },
+		{ "glLoadTransposeMatrixdARB", "glLoadTransposeMatrixd" }, { "glDrawArraysInstancedEXT", "glDrawArraysInstanced" },
+	};
+	int alias_ok = 1;
+	for (size_t i = 0; i < sizeof(alias_pairs) / sizeof(alias_pairs[0]); i++) {
+		const char* ext = emu_dlsym32_lookup_sig(alias_pairs[i][0]);
+		const char* core = emu_dlsym32_lookup_sig(alias_pairs[i][1]);
+		alias_ok &= ext != NULL && core != NULL && strcmp(ext, core) == 0;
+	}
+	check(alias_ok, "ARB and EXT aliases have the signatures of their core functions");
+	// ARB_vertex_program and ARB_fragment_program, which have no core counterparts
+	static const char* const program_sigs[][2] = {
+		{ "glGenProgramsARB", "v:ip" }, { "glDeleteProgramsARB", "v:ip" }, { "glBindProgramARB", "v:uu" },
+		{ "glProgramStringARB", "v:uuip" }, { "glProgramEnvParameter4fARB", "v:uuffff" },
+		{ "glProgramLocalParameter4dARB", "v:uudddd" }, { "glProgramLocalParameter4fvARB", "v:uup" },
+		{ "glGetProgramivARB", "v:uup" }, { "glGetProgramStringARB", "v:uup" },
+	};
+	int program_ok = 1;
+	for (size_t i = 0; i < sizeof(program_sigs) / sizeof(program_sigs[0]); i++) {
+		const char* sig = emu_dlsym32_lookup_sig(program_sigs[i][0]);
+		program_ok &= sig != NULL && strcmp(sig, program_sigs[i][1]) == 0;
+	}
+	check(program_ok, "the ARB_vertex_program functions are bridged");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",
