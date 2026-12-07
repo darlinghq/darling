@@ -13,3 +13,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
   and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).
+- `cfm_qd.c` (InitGraf's fill of the QuickDraw globals): Inside Macintosh, "Imaging With QuickDraw" chapter 2
+  (InitGraf, Table 2-1, Listing 2-1; the BitMap record), chapter 3 (the Pattern record), chapter 8 (the Cursor
+  record). Apple's public archive PDF; no binary was read and the values come from Darling's own QuickDraw.
