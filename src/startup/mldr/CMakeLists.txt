@@ -426,9 +426,8 @@ if (DARLING_EMU_PPC)
 	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
 	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
 
-	# the commpage of a PowerPC process: where it is, and its big-endian fields. The ppc tests are registered here, not
-	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
-	# runs every test of that block.
+	# the commpage of a PowerPC process: where it is, and its big-endian fields. tests/mldr/run-emu-unit-tests.sh
+	# (aarch64) runs every test of this block, as it does those of the DARLING_EMU_GUESTS block.
 	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
 		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
