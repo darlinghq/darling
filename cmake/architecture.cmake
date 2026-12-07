@@ -136,65 +136,6 @@ macro(darling_return_if_skipped target)
     endif ()
 endmacro()
 
-# install() leaves out what a skipped target (DARLING_NO_SLICE) would give it: the target in
-# install(TARGETS ...), and the file given as $<TARGET_FILE:target> in install(PROGRAMS|FILES ...).
-# What they stand for is not built, so the install step would fail. The many install() calls that
-# follow a library or an executable with no slice to build need no change this way, in the sources
-# of the submodules too. The other forms of install() reach the built-in command unchanged. This is
-# defined once, however often this file is included: the original command is reached as _install(),
-# which a second override would turn into a recursion.
-get_property(_darling_install_wrapped GLOBAL PROPERTY DARLING_INSTALL_WRAPPED)
-if (NOT _darling_install_wrapped AND NOT CMAKE_VERSION VERSION_LESS 3.18)
-    set_property(GLOBAL PROPERTY DARLING_INSTALL_WRAPPED TRUE)
-    function(install)
-        # The arguments are passed on as bracket arguments, which keep a ';' or a quote of
-        # one (install(CODE ...) has them) in a single argument.
-        set(call "")
-        set(mode "")
-        set(in_items FALSE)
-        set(kept_items 0)
-        set(dropped_items 0)
-        math(EXPR last "${ARGC} - 1")
-        foreach (i RANGE ${last})
-            set(arg "${ARGV${i}}")
-            if (i EQUAL 0)
-                set(mode "${arg}")
-                if (mode STREQUAL "TARGETS" OR mode STREQUAL "PROGRAMS" OR mode STREQUAL "FILES")
-                    set(in_items TRUE)
-                endif ()
-            elseif (in_items)
-                set(no_slice FALSE)
-                if (mode STREQUAL "TARGETS")
-                    if (TARGET "${arg}")
-                        get_target_property(no_slice "${arg}" DARLING_NO_SLICE)
-                    else ()
-                        set(in_items FALSE)
-                    endif ()
-                elseif (arg MATCHES "^(DESTINATION|TYPE|PERMISSIONS|CONFIGURATIONS|COMPONENT|RENAME|OPTIONAL|EXCLUDE_FROM_ALL)$")
-                    set(in_items FALSE)
-                elseif (arg MATCHES "^\\$<TARGET_FILE:([^<>$]+)>$")
-                    set(file_target "${CMAKE_MATCH_1}")
-                    if (TARGET "${file_target}")
-                        get_target_property(no_slice "${file_target}" DARLING_NO_SLICE)
-                    endif ()
-                endif ()
-                if (in_items)
-                    if (no_slice)
-                        math(EXPR dropped_items "${dropped_items} + 1")
-                        continue()
-                    endif ()
-                    math(EXPR kept_items "${kept_items} + 1")
-                endif ()
-            endif ()
-            string(APPEND call " [==[${arg}]==]")
-        endforeach ()
-        if (dropped_items AND NOT kept_items)
-            return()
-        endif ()
-        cmake_language(EVAL CODE "_install(${call})")
-    endfunction()
-endif ()
-
 # darling_arch_flags(<out-var> <arch>...): "-arch <a> -arch <b> ...", as one string for the
 # COMPILE_FLAGS and LINK_FLAGS properties.
 function(darling_arch_flags out)
