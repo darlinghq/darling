@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# macfork unpacks MacBinary, AppleSingle and AppleDouble files into a data fork file with the
+# com.apple.ResourceFork and com.apple.FinderInfo extended attributes that Darling's Resource Manager reads.
+# It is a host tool: plain C++17, no Darling build needed. Configure this directory on its own with
+#   cmake -S tools/macfork -B build && cmake --build build && ctest --test-dir build --output-on-failure
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	cmake_minimum_required(VERSION 3.16)  # SKIP_RETURN_CODE
+	project(macfork CXX)
+	enable_testing()
+endif()
+
+# the CRC-16 of MacBinary, shared with Rez
+set(REZ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../src/buildtools/Rez)
+
+add_executable(macfork macfork.cc container.cc)
+target_include_directories(macfork PRIVATE ${REZ_DIR}/ResourceFiles)
+target_compile_features(macfork PRIVATE cxx_std_17)
+target_compile_options(macfork PRIVATE -Wall -Wextra -Wpedantic)
