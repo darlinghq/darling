@@ -401,8 +401,9 @@ void pefrun_run_exit_handlers(void)
 
 const struct cfm_host *pefrun_cfm_host(void)
 {
-	static const struct cfm_host host = { NULL, host_map, host_protect, host_open_library, host_lookup,
-		host_alloc_tvect, host_call, host_at_exit, host_flush, host_bridge };
+	static const struct cfm_host host = { .map = host_map, .protect = host_protect, .open_library = host_open_library,
+		.lookup = host_lookup, .alloc_tvect = host_alloc_tvect, .call = host_call, .at_exit = host_at_exit,
+		.bridge = host_bridge, .flush = host_flush };
 
 	return &host;
 }
