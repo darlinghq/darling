@@ -17,10 +17,14 @@ set_target_properties(moira PROPERTIES
 	CXX_VISIBILITY_PRESET hidden
 	VISIBILITY_INLINES_HIDDEN ON
 )
+# The guest's memory changes behind the CPU (the host side stores results into it), so Moira's emulation of the 68020 and
+# 68030 instruction and data caches, which would serve stale words, is off. The library and the engine share the setting.
+# Nothing in the engine disassembles, which saves about 1 MB of tables.
+target_compile_definitions(moira PUBLIC MOIRA_EMULATE_ICACHE=false MOIRA_EMULATE_DCACHE=false MOIRA_ENABLE_DASM=false)
 
 # libdarling-m68k.so: the C interface of emu_m68k.h. Only that interface is exported (emu_m68k.map), so that the
 # engine's operator new, whose blocks are above 4 GiB, never replaces the process's own.
-add_library(darling-m68k SHARED emu_m68k_alloc.cpp)
+add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp)
 set_target_properties(darling-m68k PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON
@@ -28,4 +32,5 @@ set_target_properties(darling-m68k PROPERTIES
 	VISIBILITY_INLINES_HIDDEN ON
 	LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map
 )
+target_link_libraries(darling-m68k PRIVATE moira)
 target_link_options(darling-m68k PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)

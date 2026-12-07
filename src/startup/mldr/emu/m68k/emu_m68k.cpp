@@ -1,0 +1,281 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Darling contributors
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// libdarling-m68k.so: the 68k engine of the classic Mac OS layer (emu_m68k.h), Moira behind a C interface. The 68k
+// programs' instruction set, FPU included, comes from Moira (MIT, Dirk W. Hoffmann); this file connects its memory
+// accesses and its ILLEGAL instruction to the guest.
+//
+// Moira's own heap allocations go through the operator new of emu_m68k_alloc.cpp, so anything Moira returns by value
+// that owns heap memory, such as the std::string of disassemble() and version(), is created by libstdc++ with its own
+// allocator and must not be used here. Nothing in the engine throws: no C++ exception crosses the C interface.
+
+#include "emu_m68k.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "Moira.h"
+
+namespace
+{
+constexpr uint64_t kFourGiB = 1ull << 32;
+constexpr uint16_t kIllegal = 0x4AFC;
+
+uint32_t Load32(const uint8_t* p)
+{
+	uint32_t v;
+	std::memcpy(&v, p, 4);
+	return __builtin_bswap32(v);
+}
+
+uint16_t Load16(const uint8_t* p)
+{
+	uint16_t v;
+	std::memcpy(&v, p, 2);
+	return __builtin_bswap16(v);
+}
+
+void Store32(uint8_t* p, uint32_t v)
+{
+	v = __builtin_bswap32(v);
+	std::memcpy(p, &v, 4);
+}
+
+void Store16(uint8_t* p, uint16_t v)
+{
+	v = __builtin_bswap16(v);
+	std::memcpy(p, &v, 2);
+}
+}
+
+struct m68k_ctx final : moira::Moira
+{
+	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs) : m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs) {}
+
+	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+
+	// The guest address a to its host address. The addresses below 0x10000 are the block of low memory.
+	uint8_t* Host(uint32_t a) const
+	{
+		return a < M68K_LOWMEM_SIZE ? m_lowmem + a : reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(a));
+	}
+
+	// An access that crosses the end of the low-memory block, or wraps around 4 GiB, goes byte by byte: the address of
+	// each byte is computed in 32 bits, so the byte after 0xFFFFFFFF is at 0, in the low-memory block, as on the CPU
+	static bool Split(uint32_t a, size_t n)
+	{
+		return (a < M68K_LOWMEM_SIZE && a + n > M68K_LOWMEM_SIZE) || a > 0xFFFFFFFFu - (n - 1);
+	}
+
+	template <typename T> T Read(uint32_t a) const
+	{
+		if (!Split(a, sizeof(T)))
+		{
+			T v;
+			std::memcpy(&v, Host(a), sizeof(T));
+			if constexpr (sizeof(T) == 2)
+				return __builtin_bswap16(v);
+			else if constexpr (sizeof(T) == 4)
+				return __builtin_bswap32(v);
+			return v;
+		}
+		T v = 0;
+		for (size_t i = 0; i < sizeof(T); i++)
+			v = static_cast<T>(v << 8 | *Host(a + static_cast<uint32_t>(i)));
+		return v;
+	}
+
+	template <typename T> void Write(uint32_t a, T v) const
+	{
+		if (!Split(a, sizeof(T)))
+		{
+			if constexpr (sizeof(T) == 2)
+				v = __builtin_bswap16(v);
+			else if constexpr (sizeof(T) == 4)
+				v = __builtin_bswap32(v);
+			std::memcpy(Host(a), &v, sizeof(T));
+			return;
+		}
+		for (size_t i = sizeof(T); i-- > 0; v = static_cast<T>(v >> 8))
+			*Host(a + static_cast<uint32_t>(i)) = static_cast<uint8_t>(v);
+	}
+
+	uint8_t read8(uint32_t a) const override { return Read<uint8_t>(a); }
+	uint16_t read16(uint32_t a) const override { return Read<uint16_t>(a); }
+	uint32_t read32(uint32_t a) const override { return Read<uint32_t>(a); }
+	void write8(uint32_t a, uint8_t v) const override { Write<uint8_t>(a, v); }
+	void write16(uint32_t a, uint16_t v) const override { Write<uint16_t>(a, v); }
+	void write32(uint32_t a, uint32_t v) const override { Write<uint32_t>(a, v); }
+
+	// The memory has a 32-bit port: Moira makes one access of a long word instead of two words
+	uint8_t dsack(uint32_t) const override { return moira::DSACK_32; }
+
+	// The reset sequence reads the initial stack pointer and pc from address 0; the guest's low memory is not set up
+	// yet, and its contents are not the engine's reset vector. Both are 0 and the first fetch is from the block.
+	uint16_t read16OnReset(uint32_t) const override { return 0; }
+
+	// An ILLEGAL instruction in the stubs ends the run; any other goes to the guest's vector 4. Moira goes on at the
+	// pc it is given and fetches two words from there, so that is address 0, the low-memory block: the words after
+	// the last stub may be unmapped. The registers get the address after the ILLEGAL word instead (Store).
+	bool handleIllegal(uint16_t opcode, uint32_t& pc) override
+	{
+		const uint32_t at = getPC0() & getAddrMask();
+		if (opcode != kIllegal || at < m_stubs || at - m_stubs >= 2 * m_nstubs)
+			return false;
+		const uint32_t stub = (at - m_stubs) / 2;
+		m_event = stub == 0 ? M68K_EVENT(M68K_EVENT_RETURN, 0) : M68K_EVENT(M68K_EVENT_NATIVE, stub);
+		m_after_stub = pc;
+		pc = 0;
+		return true;
+	}
+
+private:
+	void Load(const uint8_t* r);
+	void Store(uint8_t* r) const;
+	bool HasFpu() const { return hasFPU(); }
+
+	uint8_t* const m_lowmem;
+	const uint32_t m_stubs;
+	const uint32_t m_nstubs;
+	uint32_t m_event = 0;
+	// the address after the ILLEGAL word of the stub that ended the run
+	uint32_t m_after_stub = 0;
+};
+
+void m68k_ctx::Load(const uint8_t* r)
+{
+	for (int i = 0; i < 8; i++)
+	{
+		setD(i, Load32(r + 4 * i));
+		setA(i, Load32(r + 32 + 4 * i));
+	}
+	// the mode first: it switches the stack pointer in use. a7 then sets the one in use, usp and ssp the other one
+	setSR(Load16(r + 68));
+	setUSP(Load32(r + 72));
+	setISP(Load32(r + 76));
+	setSP(Load32(r + 60));
+	setVBR(Load32(r + 80));
+	if (HasFpu())
+	{
+		for (int i = 0; i < 8; i++)
+			fpu.fpr[i] = moira::MFloat80::fromBits(Load16(r + 84 + 12 * i), (static_cast<uint64_t>(Load32(r + 88 + 12 * i)) << 32)
+				| Load32(r + 92 + 12 * i));
+		fpu.setFPCR(Load32(r + 180));
+		fpu.setFPSR(Load32(r + 184));
+		fpu.setFPIAR(Load32(r + 188));
+	}
+	// new registers end a STOP, a loop mode and a trace exception that the last instruction of the previous run left
+	// pending: it belongs to the old registers
+	flags &= ~(moira::State::STOPPED | moira::State::LOOPING | moira::State::TRACE_EXC);
+	jump(Load32(r + 64));
+}
+
+void m68k_ctx::Store(uint8_t* r) const
+{
+	for (int i = 0; i < 8; i++)
+	{
+		Store32(r + 4 * i, getD(i));
+		Store32(r + 32 + 4 * i, getA(i));
+	}
+	Store32(r + 64, M68K_EVENT_KIND(m_event) == M68K_EVENT_NATIVE || M68K_EVENT_KIND(m_event) == M68K_EVENT_RETURN
+		? m_after_stub : getPC());
+	Store16(r + 68, getSR());
+	Store16(r + 70, 0);
+	Store32(r + 72, getUSP());
+	Store32(r + 76, getISP());
+	Store32(r + 80, getVBR());
+	if (HasFpu())
+	{
+		for (int i = 0; i < 8; i++)
+		{
+			const moira::MFloat80& f = fpu.fpr[i];
+			Store16(r + 84 + 12 * i, f.signExp());
+			Store16(r + 86 + 12 * i, 0);
+			Store32(r + 88 + 12 * i, static_cast<uint32_t>(f.mantissa() >> 32));
+			Store32(r + 92 + 12 * i, static_cast<uint32_t>(f.mantissa()));
+		}
+		Store32(r + 180, fpu.getFPCR());
+		Store32(r + 184, fpu.getFPSR());
+		Store32(r + 188, fpu.getFPIAR());
+	}
+}
+
+uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
+{
+	uint8_t* const r = Host(regs_addr);
+	Load(r);
+	m_event = 0;
+	for (uint32_t n = 0; !m_event; n++)
+	{
+		if (budget && n == budget)
+			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+		else if (isStopped())
+			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
+		else
+			execute();
+	}
+	Store(r);
+	return m_event;
+}
+
+extern "C"
+{
+__attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
+{
+	moira::CPUModel cpu;
+	moira::CPModel fpu = moira::CPModel::NONE;
+	switch (model)
+	{
+		case M68K_MODEL_68000: cpu = moira::CPUModel::M68000; break;
+		case M68K_MODEL_68010: cpu = moira::CPUModel::M68010; break;
+		case M68K_MODEL_68020: cpu = moira::CPUModel::M68020; fpu = moira::CPModel::M68881; break;
+		case M68K_MODEL_68030: cpu = moira::CPUModel::M68030; fpu = moira::CPModel::M68882; break;
+		case M68K_MODEL_68LC040: cpu = moira::CPUModel::M68LC040; break;
+		case M68K_MODEL_68040: cpu = moira::CPUModel::M68040; break;
+		default:
+			std::fprintf(stderr, "libdarling-m68k: unknown CPU model %u\n", model);
+			return nullptr;
+	}
+	// the 68000 and 68010 have 24-bit addresses: the stubs must be where their instruction fetches find them
+	const uint64_t limit = model <= M68K_MODEL_68010 ? 1ull << 24 : kFourGiB;
+	if (lowmem < M68K_LOWMEM_SIZE || (lowmem & 3) || static_cast<uint64_t>(lowmem) + M68K_LOWMEM_SIZE > kFourGiB
+		|| stubs < M68K_LOWMEM_SIZE || (stubs & 1) || nstubs == 0 || static_cast<uint64_t>(stubs) + 2ull * nstubs > limit)
+	{
+		std::fprintf(stderr, "libdarling-m68k: bad low memory at 0x%x or stub page at 0x%x with %u stubs\n", lowmem, stubs, nstubs);
+		return nullptr;
+	}
+
+	auto* ctx = new m68k_ctx(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(lowmem)), stubs, nstubs);
+	ctx->setModel(cpu);
+	ctx->setCPModel(fpu);
+	ctx->reset();
+	return ctx;
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget)
+{
+	return ctx->Run(regs, budget);
+}
+
+__attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)
+{
+	delete ctx;
+}
+}
