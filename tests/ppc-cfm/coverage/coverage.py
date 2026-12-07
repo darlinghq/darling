@@ -507,12 +507,13 @@ class Coverage:
             self._reach[ident] = reach_set(self.images, ident)
         return self._reach[ident]
 
-    def bridge(self, imp):
-        """The bridge task that answers this import by itself, or None."""
+    def bridge(self, imp, uses_qd=False):
+        """The bridge task that answers this import by itself, or None. The port wrappers exist to keep
+        qd.thePort current (plan, Revision 2, N1), so only an application that imports qd gets them."""
         name = imp.symbol
         if imp.cls == 1 and name in DATA_BRIDGES:
             return DATA_BRIDGES[name]
-        if name in PORT_WRAPPERS:
+        if uses_qd and name in PORT_WRAPPERS:
             return BRIDGE_PORT
         m = re.fullmatch(r"(New|Dispose)(\w+)UPP", name)
         if m and "New%sUPP" % m.group(2) in self._upp:
@@ -535,8 +536,8 @@ class Coverage:
             return PRESENT_PPC, defs
         return I386_ONLY, defs
 
-    def classify(self, imp):
-        task = self.bridge(imp)
+    def classify(self, imp, uses_qd=False):
+        task = self.bridge(imp, uses_qd)
         if task is not None:
             res = Result("%s(%s)" % (BRIDGE, task), [("bridge", task)])
         else:
@@ -580,8 +581,9 @@ def verdict(results):
 def analyse(cov, imports):
     """{file: [(Import, Result)]}, in file order."""
     out = {}
+    qd_files = {imp.file for imp in imports if imp.cls == 1 and imp.symbol in DATA_BRIDGES}
     for imp in imports:
-        out.setdefault(imp.file, []).append((imp, cov.classify(imp)))
+        out.setdefault(imp.file, []).append((imp, cov.classify(imp, imp.file in qd_files)))
     return out
 
 
@@ -687,10 +689,15 @@ def main(argv):
             return 0
         if not a.manifest or not a.imports:
             ap.error("--manifest and --imports are required")
-        imports = []
+        imports, seen = [], set()
         for p in a.imports:
             with open(p) as fh:
-                imports.extend(read_imports(fh.read()))
+                more = read_imports(fh.read())
+            again = sorted(seen & {imp.file for imp in more})
+            if again:
+                raise ValueError("%s lists %s again: sample names must be unique across --imports" % (p, again[0]))
+            seen.update(imp.file for imp in more)
+            imports.extend(more)
         cov = Coverage(load_images(a.manifest), index)
         sys.stdout.write(report(cov, analyse(cov, imports), a.top))
     except (OSError, ValueError) as e:

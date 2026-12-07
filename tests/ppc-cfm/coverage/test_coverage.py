@@ -422,7 +422,19 @@ class Join(unittest.TestCase):
         self.assertEqual(classify(c, "LibTB", "NewHandle").status, "NOT_DECLARED")
         self.assertEqual(classify(c, "LibTB", "qd", cls="1").status, "BRIDGE(E1)")
         self.assertEqual(classify(c, "LibTB", "qd", cls="2").status, "NOT_DECLARED")
-        self.assertEqual(classify(c, "LibTB", "SetPort").status, "BRIDGE(E3)")
+        for name in ("SetPort", "GetPort", "SetGWorld", "SetPortWindowPort", "QDSwapPort"):
+            r = c.classify(cov.Import(row("s", "LibTB", name)), uses_qd=True)
+            self.assertEqual((r.status, r.needs), ("BRIDGE(E3)", {("bridge", "E3")}), name)
+            self.assertEqual(c.classify(cov.Import(row("s", "LibTB", name))).status, "NOT_DECLARED", name)
+
+    def test_the_port_wrappers_go_with_an_application_that_imports_qd(self):
+        c = make_cov()
+        imports = cov.read_imports(tsv(row("with.pef", "LibTB", "qd", cls="1"), row("with.pef", "LibTB", "SetPort"),
+                                       row("without.pef", "LibTB", "SetPort")))
+        got = {f: [r.status for _, r in res] for f, res in cov.analyse(c, imports).items()}
+        self.assertEqual(got, {"with.pef": ["BRIDGE(E1)", "BRIDGE(E3)"], "without.pef": ["NOT_DECLARED"]})
+        as_code = cov.read_imports(tsv(row("code.pef", "LibTB", "qd", cls="2"), row("code.pef", "LibTB", "SetPort")))
+        self.assertEqual([r.status for _, r in cov.analyse(c, as_code)["code.pef"]], ["NOT_DECLARED", "NOT_DECLARED"])
 
     def test_a_present_function_that_takes_a_raw_callback_needs_the_adapter(self):
         c = make_cov()
@@ -564,6 +576,9 @@ class CommandLine(unittest.TestCase):
         self.run_main("--emit-upp-names", self.path("keep.inc"), "--headers", self.path("plain"))
         with open(self.path("keep.inc")) as fh:
             self.assertEqual(fh.read(), '"Old",\n')
+        write_file(self.path("again.tsv"), tsv(row("a.pef", "CarbonLib", "Foo")))
+        rc, out, err = self.run_main(*base, "--imports", self.path("again.tsv"), "--headers", self.path("hdr"))
+        self.assertEqual((rc, out, "a.pef" in err), (2, "", True))
         for top in ("0", "-1", "x"):
             self.assertEqual(self.run_main(*base, "--headers", self.path("hdr"), "--top", top)[0], 2, top)
 

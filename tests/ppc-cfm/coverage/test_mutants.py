@@ -11,6 +11,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # (what is broken, text in coverage.py, replacement, a test that must fail)
 MUTANTS = [
+    ('qd as code counted', 'if imp.cls == 1 and imp.symbol in DATA_BRIDGES}', 'if imp.symbol in DATA_BRIDGES}', 'test_the_port_wrappers_go_with_an_application_that_imports_qd'),
+    ('sample names repeated across --imports accepted', 'if again:', 'if False:', 'test_bad_inputs_fail_loudly'),
+    ('port wrappers for every application', 'if uses_qd and name in PORT_WRAPPERS:', 'if name in PORT_WRAPPERS:', 'test_bridges'),
+    ('qd not noticed per application', 'qd_files = {imp.file for imp in imports if imp.cls == 1 and imp.symbol in DATA_BRIDGES}', 'qd_files = set()', 'test_the_port_wrappers_go_with_an_application_that_imports_qd'),
     ('other identifiers counted as true only', 'results = {evaluate("0"), evaluate("1")}', 'results = {evaluate("1")}', 'test_thirty_two_bit_view_of_the_conditions'),
     ('elif verdict not recorded', 'top[1], here, top[2] = True, v, v', 'top[1], here, top[2] = True, v, False', 'test_thirty_two_bit_view_of_the_conditions'),
     ('output file opened before the table is built', 'names = emit_upp_names(index)\n            with open(a.emit_upp_names, "w") as fh:\n                fh.write(names)', 'with open(a.emit_upp_names, "w") as fh:\n                fh.write(emit_upp_names(index))', 'test_bad_inputs_fail_loudly'),
@@ -74,7 +78,7 @@ MUTANTS = [
      'test_weak_imports_are_tolerated_unless_they_are_present'),
     ('UPP bridge off', '            return BRIDGE_UPP\n', '            return None\n',
      'test_bridges'),
-    ('port wrappers not bridged', 'if name in PORT_WRAPPERS:', 'if False:',
+    ('port wrappers not bridged', 'if uses_qd and name in PORT_WRAPPERS:', 'if False:',
      'test_bridges'),
     ('qd bridged whatever the class', 'if imp.cls == 1 and name in DATA_BRIDGES:', 'if name in DATA_BRIDGES:',
      'test_bridges'),
