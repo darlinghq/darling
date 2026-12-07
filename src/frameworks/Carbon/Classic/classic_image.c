@@ -3,6 +3,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "classic_internal.h"
@@ -44,11 +45,24 @@ enum classic_status classic_map(const struct classic_host *host, uint64_t limit,
 	return CLASSIC_OK;
 }
 
+static uint8_t *region_at(const struct classic_region *r, uint32_t address, uint32_t length)
+{
+	if (r->host && address >= r->address && length <= r->length && address - r->address <= r->length - length)
+		return r->host + (address - r->address);
+	return NULL;
+}
+
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length)
 {
 	if (address < CLASSIC_LOWMEM_SIZE)
 		return length <= CLASSIC_LOWMEM_SIZE - address && img->lowmem.host ? img->lowmem.host + address : NULL;
-	return NULL;
+	return region_at(&img->support, address, length);
+}
+
+void classic_image_free(struct classic_image *img)
+{
+	free(img->stubs);
+	img->stubs = NULL;
 }
 
 enum classic_status classic_build_image(const struct classic_host *host, const struct classic_options *opt,
@@ -62,6 +76,8 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return classic_fail(err, CLASSIC_ERR_ARG, "%d is not a 68k model the engine runs", (int)opt->model);
 	out->address_limit = opt->model < CLASSIC_MODEL_68020 ? 1ull << 24 : 1ull << 32;  /* 24 address bits before the 68020 */
 	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err))
+		return err->status;
+	if (classic_build_traps(host, out, err))
 		return err->status;
 	return classic_lowmem_init(out, opt, err);
 }

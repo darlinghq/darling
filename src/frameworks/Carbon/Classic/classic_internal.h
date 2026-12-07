@@ -13,6 +13,22 @@ enum classic_status classic_fail(struct classic_error *err, enum classic_status 
 enum classic_status classic_map(const struct classic_host *host, uint64_t limit, uint32_t length, struct classic_region *r,
 	struct classic_error *err);
 
+/* Layout of img->support. */
+#define CLASSIC_DISPATCH_OFFSET 0
+#define CLASSIC_DISPATCH_SIZE 0x400u
+#define CLASSIC_IDENT_OFFSET 0x400u
+#define CLASSIC_IDENT_SIZE 0x100u
+#define CLASSIC_NATIVE_OFFSET 0x500u
+
+/* The bytes the stub page needs for nstubs stubs: the dispatcher region, the identity block, the stubs and one readable
+   word after the last stub. */
+uint32_t classic_support_length(uint32_t nstubs);
+
+/* Maps the stub page and fills in the stubs, the vectors and both trap tables (in img->lowmem, which must be
+   mapped). Sets img->support, dispatcher, identity, native_base, nstubs and stubs. */
+enum classic_status classic_build_traps(const struct classic_host *host, struct classic_image *img,
+	struct classic_error *err);
+
 /* Writes the documented initial values of the low-memory globals the builder owns (generated address list). */
 enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
 	struct classic_error *err);

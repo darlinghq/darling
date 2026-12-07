@@ -57,8 +57,8 @@ int main(void)
 	CHECK("a 68000 refuses a region above 16 MiB", classic_build_image(&h, &opt, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "cannot reach"));
 	f.next = 0x100000u;
 	CHECK("a 68000 takes regions below 16 MiB", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK);
-	f.next = 0xFF0000u;
-	CHECK("a 68000 takes a region that ends exactly at 16 MiB", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK);
+	f.next = 0xFF0000u;  /* the block ends exactly at 16 MiB, so the stub page after it does not fit */
+	CHECK("a 68000 takes a region that ends exactly at 16 MiB, not the next", classic_build_image(&h, &opt, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "0x01000000"));
 	opt.model = CLASSIC_MODEL_68020;
 	f.next = 0x20000000u;
 	CHECK("a 68020 takes regions above 16 MiB", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK);

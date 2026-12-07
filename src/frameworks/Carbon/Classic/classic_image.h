@@ -47,20 +47,65 @@ struct classic_options {
 	int16_t refnum;        /* the application's resource file reference number: CurApRefNum */
 };
 
+/* The exception vectors are at address 0 (VBR = 0); vector 10 is the A-line exception, which every trap goes through.
+   Vectors 64 and up are the user interrupt vectors, which classic Mac OS uses for its low-memory globals from 0x100. */
+#define CLASSIC_VECTORS 64
+#define CLASSIC_LINE_A_VECTOR 10
+#define CLASSIC_OS_TABLE 0x400u        /* 256 longs, indexed by the low 8 bits of an OS trap word */
+#define CLASSIC_OS_SLOTS 256u
+#define CLASSIC_TOOLBOX_TABLE 0xE00u   /* 1024 longs, indexed by the low 10 bits of a Toolbox trap word */
+#define CLASSIC_TOOLBOX_SLOTS 1024u
+
 struct classic_region {
 	uint8_t *host;
 	uint32_t address, length;
 };
 
+/* What a native stub stands for. Stub 0 is the return stub that ends a nested run, stubs 1 to 64 are the exception
+   vectors (stub 1 + n for vector n, a report that the app took an exception nobody handles), and one stub follows
+   for every OS and Toolbox trap slot that exists, in table order. */
+enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX };
+
+/* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
+enum classic_trap_status {
+	CLASSIC_STATUS_UNMAPPED,  /* no line in the file: served like todo */
+	CLASSIC_STATUS_ABSENT,    /* not on the reported System: the slot shares _Unimplemented's stub */
+	CLASSIC_STATUS_CLASSIC,   /* served by the classic layer */
+	CLASSIC_STATUS_DARLING,   /* served by a Darling call */
+	CLASSIC_STATUS_TODO,      /* exists, not served yet: the stub reports its name */
+};
+
+struct classic_stub {
+	uint8_t kind;    /* enum classic_stub_kind */
+	uint8_t status;  /* enum classic_trap_status of a trap stub */
+	uint16_t index;  /* the vector number, or the slot in its trap table */
+	uint16_t word;   /* the trap word of the slot's base entry */
+	const char *name;  /* the trap name, or the dispatcher's, for a trap stub; NULL otherwise */
+};
+
 struct classic_image {
 	struct classic_region lowmem;  /* address is where the host put the block, not 0 */
 	uint64_t address_limit;        /* the end no region may pass: 16 MiB for a 68000 or 68010, else 4 GiB */
+	/* The stub page: the 68k dispatcher's reserved region (vector 10 points at its start, task L4a fills it),
+	   the Darling identity block ROMBase points at, then nstubs stubs of one ILLEGAL word each, stub n at
+	   native_base + 2 * n. The engine is created with native_base and nstubs. */
+	struct classic_region support;
+	uint32_t dispatcher, native_base, nstubs;
+	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
 	uint32_t a5, stack_base, appl_limit, jt_offset, identity;  /* what the low-memory globals are set from */
 };
+
+static inline uint32_t classic_stub_address(const struct classic_image *img, uint32_t id)
+{
+	return img->native_base + 2 * id;
+}
 
 /* Builds the image. out is zeroed first; on failure it holds whatever was mapped (the caller exits). */
 enum classic_status classic_build_image(const struct classic_host *host, const struct classic_options *opt,
 	struct classic_image *out, struct classic_error *err);
+
+/* Frees what the builder allocated on the host (the stub list); the guest regions belong to the host seam. */
+void classic_image_free(struct classic_image *img);
 
 /* The host pointer for [address, address + length) of the guest as the 68k sees it: addresses below 64 KiB
    are the low-memory block, as in the engine. NULL if the range is not inside one region of img. */
