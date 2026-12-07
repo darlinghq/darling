@@ -29,4 +29,31 @@ static inline int macbinary_unwrap(const uint8_t **buf, size_t *len)
 	return 1;
 }
 
+/* The resource fork of a MacBinary file: it follows the data fork, which is padded to a multiple of 128 bytes, and its length is
+   the four bytes at offset 87 (MacBinary II Standard). The start of the data fork is the one macbinary_unwrap found, so the
+   offset follows whatever that skips. Returns 1 with *fork and *fork_len set; 0 if there is no fork (a bare container, a file
+   that is not MacBinary, or a fork of length 0); -1 if the file ends inside the fork or its padding. */
+static inline int macbinary_resource_fork(const uint8_t *buf, size_t len, const uint8_t **fork, size_t *fork_len)
+{
+	const uint8_t *data = buf;
+	size_t data_len = len, size, padded, at;
+
+	if (len >= 8 && memcmp(buf, "Joy!peff", 8) == 0)
+		return 0;
+	if (!macbinary_unwrap(&data, &data_len))
+		return 0;
+	size = ((size_t)buf[87] << 24) | ((size_t)buf[88] << 16) | ((size_t)buf[89] << 8) | buf[90];
+	if (size == 0)
+		return 0;
+	padded = (data_len + 127) & ~(size_t)127;
+	if (padded > len - (size_t)(data - buf))
+		return -1;
+	at = (size_t)(data - buf) + padded;
+	if (size > len - at)
+		return -1;
+	*fork = buf + at;
+	*fork_len = size;
+	return 1;
+}
+
 #endif

@@ -93,7 +93,8 @@ add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
-	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
+	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
+  ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
@@ -116,6 +117,33 @@ target_compile_options(test_cfm_file PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_file PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_file PRIVATE cfm_core)
 add_test(NAME cfm_file COMMAND test_cfm_file)
+
+add_executable(test_cfm_resfork ${CFM_DIR}/check_resfork.c)
+target_compile_options(test_cfm_resfork PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_resfork PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_resfork PRIVATE cfm_core)
+add_test(NAME cfm_resfork COMMAND test_cfm_resfork)
+
+add_executable(test_cfm_resource ${CFM_DIR}/check_resource.c)
+target_compile_options(test_cfm_resource PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_resource PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_resource PRIVATE cfm_core)
+add_test(NAME cfm_resource COMMAND test_cfm_resource)
+
+# The same launch setup over Darling's own reader of resource files (ResourcesImpl.cpp, built as it is against the stand-in headers
+# of tests/ppc-cfm/rm_shim); needs a C++ compiler, and is left out without one
+include(CheckLanguage)
+check_language(CXX)
+if(CMAKE_CXX_COMPILER)
+	enable_language(CXX)
+	set(RM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/CoreServices/src/CarbonCore)
+	add_executable(test_cfm_rm_real ${CFM_DIR}/check_rm_real.cpp ${RM_DIR}/ResourcesImpl.cpp)
+	set_target_properties(test_cfm_rm_real PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	target_compile_options(test_cfm_rm_real PRIVATE -Wall -Wextra -Wno-multichar -Wno-missing-field-initializers)
+	target_include_directories(test_cfm_rm_real PRIVATE ${CFM_DIR}/rm_shim ${CFM_DIR} ${RM_DIR})
+	target_link_libraries(test_cfm_rm_real PRIVATE cfm_core)
+	add_test(NAME cfm_rm_real COMMAND test_cfm_rm_real)
+endif()
 
 add_executable(test_cfm_main ${CFM_DIR}/check_main.c)
 target_compile_options(test_cfm_main PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
