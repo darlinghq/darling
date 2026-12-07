@@ -46,6 +46,50 @@ static void test_length_bytes(void)
 	CHECK("a length of 2^24 is not read as a smaller one", !unwrap(big, sizeof big, &len, &out));
 }
 
+/* Bytes 120-121 give the length of a secondary header that sits between the main header and the data fork, padded to a
+   multiple of 128 (MacBinary II Standard, offset 120). The skipped bytes are 0xEE so a fork read at the wrong offset is not a container. */
+static void test_secondary_header(void)
+{
+	static uint8_t f[HEADER + 0x10000 + 2 * HEADER + DATA];
+	const uint8_t *out;
+	size_t len, total;
+	unsigned sec, skip;
+	static const struct { unsigned sec, skip; const char *name; } ok[] = {
+		{ 0, 0, "a secondary length of 0 leaves the fork at 128" },
+		{ 1, 128, "a secondary length of 1 is padded to 128" },
+		{ 128, 128, "a secondary length of 128 is not padded further" },
+		{ 129, 256, "a secondary length of 129 is padded to 256" },
+		{ 0x0100, 256, "the secondary length is big-endian: 0x0100 is 256, not 1" },
+	};
+
+	for (size_t i = 0; i < sizeof ok / sizeof ok[0]; i++) {
+		sec = ok[i].sec;
+		skip = ok[i].skip;
+		total = HEADER + skip + DATA;
+		make(f, DATA);
+		memset(f + HEADER, 0xEE, skip);
+		memcpy(f + HEADER + skip, "Joy!peffpwpc", 12);
+		f[120] = (uint8_t)(sec >> 8); f[121] = (uint8_t)sec;
+		CHECK(ok[i].name, unwrap(f, total, &len, &out) && out == f + HEADER + skip && len == DATA);
+	}
+
+	memset(f, 0xEE, sizeof f);
+	make(f, 0);
+	f[121] = 129;
+	CHECK("an empty fork right after the padded secondary header is accepted", unwrap(f, HEADER + 256, &len, &out) && out == f + HEADER + 256 && len == 0);
+	CHECK("a file that ends inside the padded secondary header is refused", !unwrap(f, HEADER + 255, &len, &out));
+	CHECK("a file that ends inside the unpadded secondary header is refused", !unwrap(f, HEADER + 129, &len, &out));
+
+	make(f, DATA);
+	f[121] = 129;
+	CHECK("a fork that runs past the end after a secondary header is refused", !unwrap(f, HEADER + 256 + DATA - 1, &len, &out));
+	make(f, DATA);
+	f[120] = 0xff; f[121] = 0xff;
+	CHECK("a secondary length of 65535 past the end is refused", !unwrap(f, HEADER + DATA, &len, &out));
+	CHECK("a secondary length of 65535 is padded to 65536, which a file holding it accepts", (memcpy(f + HEADER + 0x10000, "Joy!peffpwpc", 12),
+		unwrap(f, HEADER + 0x10000 + DATA, &len, &out) && out == f + HEADER + 0x10000 && len == DATA));
+}
+
 int main(void)
 {
 	uint8_t f[HEADER + DATA];
@@ -91,6 +135,7 @@ int main(void)
 	CHECK("a file name of 63 bytes is accepted", unwrap(f, sizeof f, &len, &out) && len == DATA);
 
 	test_length_bytes();
+	test_secondary_header();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
