@@ -2,9 +2,10 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # Builds the Carbon tests of tests/src (HIToolbox: events, windows, menus, controls, the Classic Event Manager) for
-# 32-bit PowerPC (Mac OS X 10.5), linked with the ppc slice of HIToolbox, as ppc_<name> in the output directory: the same
-# programs that run on the other slices. Not built here: carbon_cgevent_stream_bench (a time limit per event that the
-# interpreter does not meet) and carbon_controls_picture (it reads the window back with CGWindowListCreateImage).
+# 32-bit PowerPC (Mac OS X 10.5), linked with the ppc slice of the Carbon umbrella, as ppc_<name> in the output
+# directory: the same programs that run on the other slices. Not built here: carbon_cgevent_stream_bench (a time limit
+# per event that the interpreter does not meet) and carbon_controls_picture (it reads the window back with
+# CGWindowListCreateImage).
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
@@ -29,12 +30,9 @@ for f in saveFP restFP saveGPR restGPR; do
 done
 LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
 F=$ROOT/System/Library/Frameworks
-LIBS="$F/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
-	$F/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
-	$F/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
-	$F/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
-	$F/CoreGraphics.framework/Versions/A/CoreGraphics
-	$F/CoreFoundation.framework/Versions/A/CoreFoundation"
+# Only the Carbon umbrella, as -framework Carbon links a program built against the 10.5 SDK: the program's imports
+# name Carbon, and reach HIToolbox, ApplicationServices, CoreServices and CoreFoundation through its re-exports
+LIBS="$F/Carbon.framework/Versions/A/Carbon"
 
 TESTS="carbon_application_event_loop carbon_cgevent_stream carbon_command_focus_window carbon_controls
 	carbon_event_additions carbon_event_legacy_names carbon_event_queue carbon_hotkeys carbon_hotkeys_stream
