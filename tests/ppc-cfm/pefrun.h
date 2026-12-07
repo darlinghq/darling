@@ -48,6 +48,10 @@ void pefrun_reset(void);
 void pefrun_set_bridge_env(struct cfm_bridge_env *env);
 /* The host that maps from the arena, resolves libSystem's write to a trap stub and calls through the interpreter. */
 const struct cfm_host *pefrun_cfm_host(void);
+/* Calls the code at entry the way a Mach-O caller does: pc = entry, r3 = arg, r2 and r12 hold values that are no
+   vector's, LR at the return trap. Recorded in pefrun.calls like host.call, with entry in the tvect field, but r2 is
+   not expected back as it was. Returns r3. */
+uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg);
 /* Calls the vectors registered with at_exit, in the order registered (cfm_host.h says no more) */
 void pefrun_run_exit_handlers(void);
 

@@ -37,6 +37,10 @@ struct cfm_host {
 	   routine->fn with the call's r3 to r10 and return its result in r3. Nonzero if the host has it. May be NULL
 	   in a host that has no routines. */
 	int (*bridge)(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address);
+	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
+	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
+	   run time (cfm_upp.h). */
+	void (*flush)(void *ctx, uint32_t address, uint32_t length);
 };
 
 #endif
