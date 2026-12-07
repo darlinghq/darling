@@ -13,3 +13,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
   and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).
+- `cfm_upp.c`: chapter 2, "Transition Vectors" (the `{code, TOC}` pair the thunk loads) and the Mac OS X ABI Function Call
+  Guide, 32-bit PowerPC (r0, r2 and r12 are volatile, so the thunk may use them and need not save r2). The six words are
+  our own encodings from the D, XL and XFX instruction formats of "PowerPC Microprocessor Family: The Programming
+  Environments"; `tests/ppc-cfm/check_upp.c` compares them with the output of the toolchain's assembler. No binary was
+  read or disassembled.

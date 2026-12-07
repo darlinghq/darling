@@ -31,6 +31,10 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
+	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
+	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
+	   run time (cfm_upp.h). */
+	void (*flush)(void *ctx, uint32_t address, uint32_t length);
 };
 
 #endif
