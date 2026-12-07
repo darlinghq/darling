@@ -274,6 +274,99 @@ def rejects():
     check("existing output: kept", open(os.path.join(d, "out"), "rb").read() == b"precious")
 
 
+# --- binhex ---
+ALPHABET = "!\"#$%&'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ[`abcdefhijklmpqr"
+
+
+def rle(b):
+    out = bytearray()
+    i = 0
+    while i < len(b):
+        x = b[i]
+        r = 1
+        while i + r < len(b) and b[i + r] == x and r < 255:
+            r += 1
+        i += r
+        if x == 0x90:  # a literal 0x90 is 0x90 0x00, and the rest of a run repeats it
+            out += b"\x90\x00"
+            if r > 1:
+                out += bytes([0x90, r])
+        elif r > 3:
+            out += bytes([x, 0x90, r])
+        else:
+            out += bytes([x]) * r
+    return bytes(out)
+
+
+def hqx(packed, eol="\r"):
+    """the BinHex text of run length coded bytes"""
+    bits = "".join(format(b, "08b") for b in packed)
+    bits += "0" * (-len(bits) % 6)
+    text = "".join(ALPHABET[int(bits[i:i + 6], 2)] for i in range(0, len(bits), 6))
+    lines = [text[i:i + 64] for i in range(0, len(text), 64)]
+    return ("(This file must be converted with BinHex 4.0)" + eol * 2 + ":" + eol.join(lines) + ":" + eol).encode()
+
+
+def binhex(name, type_, creator, flags, data, rsrc, bad=None, eol="\r", version=0):
+    """bad: "header", "data" or "rsrc" writes that CRC wrong.
+    The CRC is that of the bytes alone, as CPython's binhex module and every other BinHex tool write it."""
+    n = name.encode()
+    hdr = bytes([len(n)]) + n + bytes([version]) + type_ + creator + struct.pack(">HII", flags, len(data), len(rsrc))
+
+    def c(b, which):
+        return struct.pack(">H", crc(b) ^ (1 if bad == which else 0))
+
+    return hqx(rle(hdr + c(hdr, "header") + data + c(data, "data") + rsrc + c(rsrc, "rsrc")), eol)
+
+
+def binhex_independent_crc():
+    """CRCs that do not come from our encoder: the check value of CRC-16/XMODEM, "123456789" is 0x31C3 and the CRC of
+    nothing is 0, written as literals; and a header and forks as binascii.crc_hqx makes them for CPython's binhex."""
+    check("crc check value", crc(b"123456789") == 0x31C3)
+    hdr = b"\x01x\0APPLABCD" + struct.pack(">HII", 0, 9, 0)
+    raw = hdr + struct.pack(">H", crc(hdr)) + b"123456789" + b"\x31\xc3" + b"\0\0"
+    expect_unpack("binhex, check value CRC", {"x.hqx": hqx(rle(raw))}, "x.hqx", b"123456789", None, finder(TYPE, CREATOR)[:10] + bytes(22))
+    data, rsrc = b"hello data", bytes(x for x in range(200) if x != 0x90)
+    hdr = b"\x01x\0APPLABCD" + struct.pack(">HII", 0, len(data), len(rsrc))
+    c = lambda b: struct.pack(">H", binascii.crc_hqx(b, 0))
+    expect_unpack("binhex as CPython's binhex writes it", {"x.hqx": hqx(hdr + c(hdr) + data + c(data) + rsrc + c(rsrc))}, "x.hqx",
+                  data, rsrc, finder(TYPE, CREATOR)[:10] + bytes(22))
+
+
+def binhex_cases():
+    # runs of a byte, a literal 0x90 and a run of them all go through the run length coding
+    data = DATA + b"\0" * 300 + b"\x90" + b"\x90" * 7 + b"end"
+    rsrc = RSRC_FORK + b"\xff" * 5
+    # only the top five flag bits of a BinHex file are kept
+    fi = finder(TYPE, CREATOR, flags=0x2000)[:10] + bytes(22)
+    binhex_independent_crc()
+    for eol in ("\r", "\n", "\r\n"):
+        expect_unpack("binhex, line ends %r" % eol, {"x.hqx": binhex("x", TYPE, CREATOR, 0x2101, data, rsrc, eol=eol)}, "x.hqx",
+                      data, rsrc, fi)
+    expect_unpack("binhex without a resource fork", {"x.hqx": binhex("x", TYPE, CREATOR, 0x2101, data, b"")}, "x.hqx", data, None, fi)
+    expect_unpack("binhex without a data fork", {"x.hqx": binhex("x", TYPE, CREATOR, 0x2101, b"", rsrc)}, "x.hqx", b"", rsrc, fi)
+
+    good = binhex("x", TYPE, CREATOR, 0, data, rsrc)
+    for which, what in (("header", "header"), ("data", "data fork"), ("rsrc", "resource fork")):
+        expect_reject("binhex %s CRC" % which, {"x.hqx": binhex("x", TYPE, CREATOR, 0, data, rsrc, bad=which)}, "x.hqx",
+                      "CRC error in the %s" % what)
+    expect_reject("binhex without the closing colon", {"x.hqx": good.rstrip(b"\r\n:") + b"\r"}, "x.hqx", "truncated.*colon")
+    expect_reject("binhex cut in the resource fork", {"x.hqx": good[:len(good) // 2] + b":\r"}, "x.hqx", "truncated")
+    expect_reject("binhex invalid character", {"x.hqx": good.replace(b":", b":!7", 1)}, "x.hqx", "invalid character 0x37")
+    expect_reject("binhex name of 0 bytes", {"x.hqx": binhex("", TYPE, CREATOR, 0, data, rsrc)}, "x.hqx", "name length")
+    expect_reject("binhex version 1", {"x.hqx": binhex("x", TYPE, CREATOR, 0, data, rsrc, version=1)}, "x.hqx", "unsupported version 1")
+    expect_reject("binhex with an AppleDouble header beside it", {"x.hqx": good, "._x.hqx": stray_header()}, "x.hqx",
+                  "BinHex file and .*\\._x\\.hqx is an AppleDouble header beside it")
+    # a text that only mentions BinHex is not a container: with a header beside it, it is the data fork
+    text = b"(This file must be converted with BinHex 4.0) is the first line of a BinHex file\n"
+    expect_unpack("text that mentions BinHex, with an AppleDouble header", {"x.txt": text, "._x.txt": stray_header(finder(TYPE, CREATOR))},
+                  "x.txt", text, None, finder(TYPE, CREATOR))
+    expect_reject("binhex without data", {"x.hqx": b"(This file must be converted with BinHex 4.0)\r\r"}, "x.hqx", "colon")
+
+
+# --- end binhex ---
+
+
 # --- rez ---
 REZ_SOURCE = """
 data 'TEST' (128, "first") { $"0102 0304 0506 0708 090A" };
@@ -348,6 +441,7 @@ def main():
     if supported:
         if suite == "containers":
             unpacks()
+            binhex_cases()
         else:
             rez_cases(os.path.abspath(rez))
     if failures:

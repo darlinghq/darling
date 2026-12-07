@@ -112,11 +112,25 @@ static Forks load(const std::string& input)
         kind = "MacBinary";
         forks = parseMacBinary(bytes);
     }
+    else if (looksLikeBinHex(bytes))
+    {
+        // a text that merely mentions BinHex is a data fork when it has a header; without one it is an error
+        try
+        {
+            forks = parseBinHex(bytes);
+            kind = "BinHex";
+        }
+        catch (const Reject&)
+        {
+            if (header.empty())
+                throw;
+        }
+    }
 
     if (header.empty())
     {
         if (!kind)
-            throw Reject("not a MacBinary, AppleSingle or AppleDouble file (as MacBinary: " + macBinaryWhy + ")");
+            throw Reject("not a MacBinary, AppleSingle, AppleDouble or BinHex file (as MacBinary: " + macBinaryWhy + ")");
         return forks;
     }
     if (kind)
@@ -177,7 +191,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr,
                      "usage: macfork INPUT OUTPUT\n"
                      "  INPUT   a MacBinary, AppleSingle, AppleDouble (._name or %%name, or the data fork file next to it)\n"
-                     "          With a ._name or %%name AppleDouble header beside INPUT, INPUT is its data\n"
+                     "          or BinHex 4.0 file. With a ._name or %%name AppleDouble header beside INPUT, INPUT is its data\n"
                      "          fork, whatever its bytes look like; unless INPUT is a container itself, which is an error: name\n"
                      "          the header as INPUT, or move it away.\n"
                      "  OUTPUT  the data fork file to create; it must not exist. Its extended attributes\n"
