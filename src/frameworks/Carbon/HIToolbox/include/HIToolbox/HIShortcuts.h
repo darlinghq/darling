@@ -19,6 +19,19 @@ extern const CFStringRef kHISymbolicHotKeyEnabled;
    system itself handles, such as Spotlight search or screenshots. */
 extern OSStatus CopySymbolicHotKeys(CFArrayRef *outHotKeyArray);
 
+/* Parameters to PushSymbolicHotKeyMode (CarbonEvents.h in the macOS SDK, Mac OS X 10.4 and later). */
+enum {
+	kHIHotKeyModeAllEnabled = 0,
+	kHIHotKeyModeAllDisabled = (1 << 0),
+	kHIHotKeyModeAllDisabledExceptUniversalAccess = (1 << 1)
+};
+
+/* The stack of symbolic hotkey mode requests: push a mode (returns the token to pop it with), pop a request, and the mode at
+   the top of the stack (0, all enabled, when it is empty). */
+extern void *PushSymbolicHotKeyMode(OptionBits inOptions);
+extern void PopSymbolicHotKeyMode(void *inToken);
+extern OptionBits GetSymbolicHotKeyMode(void);
+
 #ifdef __cplusplus
 }
 #endif

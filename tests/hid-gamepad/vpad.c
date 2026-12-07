@@ -32,8 +32,6 @@ int main(int argc,char**argv){
  if(!strcmp(kind,"xboxff")){strcpy(base,"xbox");ff=1;} else if(!strcmp(kind,"ds4ff")){strcpy(base,"ds4");ff=1;} else if(!strcmp(kind,"ds4usbff")){strcpy(base,"ds4");ff=1;usb=1;}
  kind=base;
  struct uinput_setup us; memset(&us,0,sizeof us); us.id.bustype=BUS_USB;
- ioctl(fd,UI_SET_EVBIT,EV_KEY); ioctl(fd,UI_SET_EVBIT,EV_ABS);
- if(!strcmp(kind,"xbox")||!strcmp(kind,"xboxbt")){
  ioctl(fd,UI_SET_EVBIT,EV_KEY);
  if(strcmp(kind,"kbd")&&strcmp(kind,"mouse")) ioctl(fd,UI_SET_EVBIT,EV_ABS);
  if(ff){ ioctl(fd,UI_SET_EVBIT,EV_FF); ioctl(fd,UI_SET_FFBIT,FF_RUMBLE); us.ff_effects_max=8; }
@@ -50,7 +48,7 @@ int main(int argc,char**argv){
   int rel[]={REL_X,REL_Y,REL_WHEEL,REL_HWHEEL};
   for(unsigned i=0;i<4;i++) ioctl(fd,UI_SET_RELBIT,rel[i]);
   ioctl(fd,UI_DEV_SETUP,&us);
- } else if(!strcmp(kind,"xbox")){
+ } else if(!strcmp(kind,"xbox")||!strcmp(kind,"xboxbt")){
   strcpy(us.name,"Vpad Xbox One Controller"); us.id.vendor=0x045e; us.id.product=0x02ea; us.id.version=0x0408;
   if(!strcmp(kind,"xboxbt")){ strcpy(us.name,"Xbox Wireless Controller"); us.id.product=0x02fd; us.id.version=0x0903; us.id.bustype=BUS_BLUETOOTH; }
   int keys[]={BTN_A,BTN_B,BTN_X,BTN_Y,BTN_TL,BTN_TR,BTN_SELECT,BTN_START,BTN_MODE,BTN_THUMBL,BTN_THUMBR};

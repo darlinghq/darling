@@ -25,6 +25,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include "../FFmpegAvailability.h"
 #include <libavutil/channel_layout.h>
+#include <libavutil/intreadwrite.h>
 #include <libavutil/mem.h>
 }
 
@@ -288,6 +289,7 @@ OSStatus AudioFileAVFormat::OpenFromDataSource()
 		if (formatForCodec(stream->codecpar, &format))
 		{
 			const AVRational frameBase = { 1, stream->codecpar->sample_rate };
+			SInt64 padding = stream->codecpar->initial_padding;
 			AVPacket* packet = av_packet_alloc();
 
 			// The demuxer knows where the audio is and how it is framed, but going through
@@ -297,7 +299,17 @@ OSStatus AudioFileAVFormat::OpenFromDataSource()
 				if (packet->stream_index == streamIndex && packet->pos >= 0)
 				{
 					if (dataOffset < 0)
+					{
 						dataOffset = packet->pos;
+						// MOV demuxers can expose an edit list as leading skip samples on the first packet.
+						if (padding <= 0 && format.mFormatID == kAudioFormatMPEG4AAC)
+						{
+							decltype(AVPacketSideData::size) size = 0;
+							const uint8_t* skip = av_packet_get_side_data(packet, AV_PKT_DATA_SKIP_SAMPLES, &size);
+							if (skip && size >= 10)
+								padding = AV_RL32(skip);
+						}
+					}
 
 					UInt32 frames = 0;
 					if (packet->duration > 0)
@@ -353,10 +365,9 @@ OSStatus AudioFileAVFormat::OpenFromDataSource()
 				if (format.mFormatID == kAudioFormatMPEG4AAC && format.mFramesPerPacket && strstr(m_demuxer, "mov"))
 				{
 					const SInt64 total = SInt64(packets.size()) * format.mFramesPerPacket;
-					const SInt64 padding = stream->codecpar->initial_padding;
 					const SInt64 valid = stream->duration != AV_NOPTS_VALUE ? av_rescale_q(stream->duration, stream->time_base, frameBase) : 0;
 
-					if (padding > 0 && valid > 0 && padding + valid <= total)
+					if (padding > 0 && padding <= INT32_MAX && valid > 0 && valid <= total - padding)
 					{
 						// The file says (an edit list)
 						m_tableInfo.mPrimingFrames = SInt32(padding);

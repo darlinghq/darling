@@ -587,6 +587,7 @@ OSStatus AudioConverter::fillComplex(AudioConverterComplexInputDataProc dataProc
 	UInt32* ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription* outPacketDescription)
 {
 	AVFrame* srcaudio;
+	OSStatus inputStatus = noErr;
 
 	if (m_pcm)
 		return m_pcm->fillComplex(AudioConverterRef(this), dataProc, opaque, ioOutputDataPacketSize, outOutputData, outPacketDescription);
@@ -648,11 +649,13 @@ OSStatus AudioConverter::fillComplex(AudioConverterComplexInputDataProc dataProc
 							if (m_encoderDraining)
 								goto end;
 						}
-						else if (!feedDecoder(dataProc, opaque, srcaudio))
+						else
 						{
-							if (!m_inputEnded)
+							inputStatus = feedDecoder(dataProc, opaque, srcaudio);
+							if (inputStatus != noErr)
 								goto end;
-							drainDecoder();
+							if (m_inputEnded)
+								drainDecoder();
 						}
 					}
 				}
@@ -689,10 +692,10 @@ end:
 		return err;
 	}
 	
-	return noErr;
+	return inputStatus;
 }
 
-bool AudioConverter::feedDecoder(AudioConverterComplexInputDataProc dataProc, void* opaque, AVFrame* srcaudio)
+OSStatus AudioConverter::feedDecoder(AudioConverterComplexInputDataProc dataProc, void* opaque, AVFrame* srcaudio)
 {
 	int gotFrame, err;
 	
@@ -706,13 +709,13 @@ bool AudioConverter::feedDecoder(AudioConverterComplexInputDataProc dataProc, vo
 
 			// The documentation says that this may be a temporary condition
 			if (err != noErr)
-				return false;
+				return err;
 
 			if (!m_avpkt.size) // numDataPackets cannot be trusted
 			{
 				// A successful call without any data is the end of the stream
 				m_inputEnded = true;
-				return false;
+				return noErr;
 			}
 		}
 
@@ -774,7 +777,7 @@ bool AudioConverter::feedDecoder(AudioConverterComplexInputDataProc dataProc, vo
 	}
 	while (!gotFrame);
 
-	return true;
+	return noErr;
 }
 
 // Gets whatever the decoder was still holding back into the resampler

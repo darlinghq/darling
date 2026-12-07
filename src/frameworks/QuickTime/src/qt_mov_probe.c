@@ -222,17 +222,62 @@ static void describe_handler(struct span hdlr, struct qt_mov_track_info *info)
         memcpy(info->handler_name, hdlr.p + 24, (size_t)hdlr.p[24] + 1);
 }
 
+/* Edit list of a track (QTFF, Edit Atoms and Edit List Atoms): one edts
+ * holding one elst. A version 0 elst has a version and flags word, an entry
+ * count, then 12-byte entries. */
+static int edit_list_of(struct span trak, struct span *elst, uint32_t *count)
+{
+    struct span edts;
+    unsigned n;
+
+    if (find_children(trak, "edts", &edts, &n) != QT_MOV_LIST_OK)
+        return QT_MOV_EDITS_BAD;
+    if (n == 0)
+        return QT_MOV_EDITS_NONE;
+    if (n > 1)
+        return QT_MOV_EDITS_UNSUPPORTED;
+    if (find_children(edts, "elst", elst, &n) != QT_MOV_LIST_OK)
+        return QT_MOV_EDITS_BAD;
+    if (n == 0)
+        return QT_MOV_EDITS_NONE;
+    if (n > 1)
+        return QT_MOV_EDITS_UNSUPPORTED;
+    if (elst->n < 8)
+        return QT_MOV_EDITS_BAD;
+    if (elst->p[0] != 0)
+        return QT_MOV_EDITS_UNSUPPORTED;
+    if (read_be32(elst->p) != 0)
+        return QT_MOV_EDITS_BAD;
+    *count = read_be32(elst->p + 4);
+    if ((elst->n - 8) % 12 != 0 || (elst->n - 8) / 12 != *count)
+        return QT_MOV_EDITS_BAD;
+    return QT_MOV_EDITS_PRESENT;
+}
+
 static void describe_track(struct span trak, struct qt_mov_track_info *info)
 {
-    struct span tkhd, mdia, mdhd, hdlr, minf, stbl, stsz;
-    uint32_t scale, size, samples;
+    struct span tkhd, mdia, mdhd, hdlr, minf, stbl, stsz, elst;
+    uint32_t scale, size, samples, edits = 0;
+    uint64_t duration;
     size_t table;
 
     memset(info, 0, sizeof(*info));
     /* tkhd starts with a version byte and 24 bits of flags; flag 0x1
-     * enables the track (QTFF, Track Header Atoms). */
-    if (one_child(trak, "tkhd", &tkhd) == QT_MOV_LIST_OK && tkhd.n >= 4)
+     * enables the track (QTFF, Track Header Atoms). The duration follows
+     * the times, the track ID and a reserved word. */
+    if (one_child(trak, "tkhd", &tkhd) == QT_MOV_LIST_OK && tkhd.n >= 4) {
         info->enabled = (read_be32(tkhd.p) & 0x1) != 0;
+        if (tkhd.p[0] == 0 && tkhd.n >= 24) {
+            info->track_duration = read_be32(tkhd.p + 20);
+            info->has_track_duration = 1;
+        } else if (tkhd.p[0] == 1 && tkhd.n >= 36) {
+            info->track_duration = read_be64(tkhd.p + 28);
+            info->has_track_duration = 1;
+        }
+    }
+    info->edit_list = edit_list_of(trak, &elst, &edits);
+    if (info->edit_list == QT_MOV_EDITS_PRESENT)
+        info->edit_count = edits;
     if (one_child(trak, "mdia", &mdia) != QT_MOV_LIST_OK ||
         one_child(mdia, "hdlr", &hdlr) != QT_MOV_LIST_OK || hdlr.n < 12)
         return;
@@ -240,12 +285,15 @@ static void describe_track(struct span trak, struct qt_mov_track_info *info)
     describe_handler(hdlr, info);
     if (one_child(mdia, "mdhd", &mdhd) != QT_MOV_LIST_OK)
         return;
-    if (mdhd.n >= 20 && read_be32(mdhd.p) == 0)
+    if (mdhd.n >= 20 && read_be32(mdhd.p) == 0) {
         scale = read_be32(mdhd.p + 12);
-    else if (mdhd.n >= 36 && read_be32(mdhd.p) == 0x01000000U)
+        duration = read_be32(mdhd.p + 16);
+    } else if (mdhd.n >= 36 && read_be32(mdhd.p) == 0x01000000U) {
         scale = read_be32(mdhd.p + 20);
-    else
+        duration = read_be64(mdhd.p + 24);
+    } else {
         return;
+    }
     if (scale == 0 || scale > INT32_MAX ||
         one_child(mdia, "minf", &minf) != QT_MOV_LIST_OK ||
         one_child(minf, "stbl", &stbl) != QT_MOV_LIST_OK ||
@@ -265,6 +313,7 @@ static void describe_track(struct span trak, struct qt_mov_track_info *info)
         return;
     info->media_time_scale = scale;
     info->sample_count = samples;
+    info->media_duration = duration;
     info->has_media = 1;
 }
 
@@ -311,6 +360,45 @@ int qt_mov_list_tracks(const void *data, size_t length,
     return QT_MOV_LIST_OK;
 }
 
+int qt_mov_track_edits(const void *data, size_t length, size_t index,
+                       struct qt_mov_edit_entry *entries, size_t capacity,
+                       size_t *count)
+{
+    struct span file = { data, length }, moov;
+    struct qt_mov_header header;
+    size_t off = 0, n = 0;
+
+    if (!data || !count || (!entries && capacity))
+        return QT_MOV_LIST_INVALID_ARGUMENT;
+    if (qt_mov_probe(data, length, &header) != QT_MOV_OK)
+        return QT_MOV_LIST_BAD_MOVIE;
+    TRY(one_child(file, "moov", &moov));
+    while (off < moov.n) {
+        const uint8_t *t;
+        struct span body, elst;
+        size_t total;
+        uint32_t edits;
+
+        TRY(read_atom(moov, off, &t, &body, &total));
+        off += total;
+        if (memcmp(t, "trak", 4) != 0 || n++ != index)
+            continue;
+        if (edit_list_of(body, &elst, &edits) != QT_MOV_EDITS_PRESENT)
+            return QT_MOV_LIST_UNSUPPORTED;
+        if (capacity < edits)
+            return QT_MOV_LIST_BUFFER_TOO_SMALL;
+        for (uint32_t i = 0; i < edits; ++i) {
+            const uint8_t *p = elst.p + 8 + (size_t)i * 12;
+
+            entries[i].duration = read_be32(p);
+            entries[i].media_time = (int32_t)read_be32(p + 4);
+            entries[i].rate = (int32_t)read_be32(p + 8);
+        }
+        *count = edits;
+        return QT_MOV_LIST_OK;
+    }
+    return QT_MOV_LIST_INVALID_ARGUMENT;
+}
 
 
 /* Translate track-list parser errors into PCM parser errors. */

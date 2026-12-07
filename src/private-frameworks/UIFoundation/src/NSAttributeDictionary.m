@@ -42,10 +42,43 @@
     return [[self alloc] initWithDictionary:dictionary];
 }
 
+// QUIRK: -newWithKey:object: answers a +1 retained NSAttributeDictionary holding the receiver's entries with key set to
+// object, without changing the receiver. There is no class method of this name. Not documented. Evidence: black-box
+// observation on macOS 26.7.3 and 10.14.4 (tier 2): the class has the instance method and no +newWithKey:object:; calling
+// it on the shared empty instance gives a one-entry dictionary, on a populated one adds or replaces the key, and a
+// non-NSCopying key raises NSInvalidArgumentException. The system class leaves a nil key and a nil object undefined (they
+// are stored as garbage and as an empty value); here a nil key answers the receiver retained, and a nil object removes the
+// key (an empty result is the shared empty instance, as for +newWithDictionary:), the conservative reading.
+// Test: tests/src/uifoundation_attribute_dictionary.m ("newWithKey:object:" cases).
+- (id)newWithKey:(id)key object:(id)object
+{
+    if (key == nil) {
+        return [self retain];
+    }
+    NSMutableDictionary *copy = _attributes ? [_attributes mutableCopy] : [self mutableCopy];
+    id result = nil;
+    @try {
+        if (object != nil) {
+            [copy setObject:object forKey:key];
+        } else {
+            [copy removeObjectForKey:key];
+        }
+        result = [[self class] newWithDictionary:copy];
+    } @finally {
+        [copy release];
+    }
+    return result;
+}
+
 // The NSDictionary primitive that -initWithDictionary:, +dictionaryWithObject:forKey: and keyed decoding all funnel into.
 - (id)initWithObjects:(const id [])objects forKeys:(const id <NSCopying> [])keys count:(NSUInteger)count
 {
-    _attributes = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+    @try {
+        _attributes = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+    } @catch (id exc) {
+        [self release];
+        @throw;
+    }
     return self;
 }
 

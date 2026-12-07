@@ -11,6 +11,16 @@
 /* Largest movie image: the bound of the PCM reader. */
 #define QT_MOV_WRITE_MAX_BYTES (64u * 1024u * 1024u)
 
+/* Largest edit list of a track. */
+#define QT_MOV_WRITE_MAX_EDITS 65536u
+
+/* Edit list entry (QTFF, Edit List Atoms, version 0). */
+struct qt_mov_write_edit {
+    uint32_t duration;   /* movie time units, > 0 */
+    int32_t media_time;  /* media time units, -1 for an empty edit */
+    int32_t rate;        /* 16.16; only 0x10000 is written */
+};
+
 struct qt_mov_write_track {
     const void *pcm;   /* frames * channels * 2 bytes, in the byte order of format */
     uint32_t frames;   /* media samples, one media time unit each */
@@ -18,6 +28,10 @@ struct qt_mov_write_track {
     uint32_t format;   /* 'twos' (big-endian) or 'sowt' (little-endian) */
     uint16_t channels; /* 1 or 2 */
     uint16_t volume;   /* track volume, 8.8 fixed point */
+    /* Without edits the track maps its whole media from time zero at normal
+     * rate and no edit list is written. */
+    const struct qt_mov_write_edit *edits;
+    uint32_t edit_count;
 };
 
 enum qt_mov_write_status {
@@ -30,12 +44,15 @@ enum qt_mov_write_status {
 
 /* Serialize a complete single-fork movie: a file type atom, one movie data
  * atom with the samples of each track in track order, then the movie atom.
- * Every track maps its whole media from time zero at normal rate, so no
- * edit list is written. A track lasts frames * movie_scale / rate movie
- * time units, rounded down, which must not be zero. Each track has one
- * version 0 sound description, one chunk and a constant sample size. On
- * success *out is a malloc'd buffer that the caller frees; the outputs are
- * unchanged on failure. */
+ * A track without edits maps its whole media from time zero at normal rate
+ * and lasts frames * movie_scale / rate movie time units, rounded down,
+ * which must not be zero. A track with edits gets an edit list and lasts
+ * the sum of their durations; each media edit must stay within the media,
+ * and the last edit must not be empty. Each track has one version 0 sound
+ * description, one chunk and a constant sample size; its samples are
+ * written once, however often the edits refer to them. On success *out is
+ * a malloc'd buffer that the caller frees; the outputs are unchanged on
+ * failure. */
 __attribute__((visibility("hidden")))
 int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
                  int32_t movie_scale, uint8_t **out, size_t *length);
