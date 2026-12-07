@@ -54,9 +54,16 @@ static uint8_t *region_at(const struct classic_region *r, uint32_t address, uint
 
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length)
 {
+	const struct classic_region *regions[] = { &img->support };
+	uint8_t *p;
+	size_t i;
+
 	if (address < CLASSIC_LOWMEM_SIZE)
 		return length <= CLASSIC_LOWMEM_SIZE - address && img->lowmem.host ? img->lowmem.host + address : NULL;
-	return region_at(&img->support, address, length);
+	for (i = 0; i < sizeof regions / sizeof regions[0]; i++)
+		if ((p = region_at(regions[i], address, length)))
+			return p;
+	return NULL;
 }
 
 void classic_image_free(struct classic_image *img)
@@ -68,16 +75,22 @@ void classic_image_free(struct classic_image *img)
 enum classic_status classic_build_image(const struct classic_host *host, const struct classic_options *opt,
 	struct classic_image *out, struct classic_error *err)
 {
+	enum classic_kind kind;
+
 	memset(out, 0, sizeof *out);
 	memset(err, 0, sizeof *err);
-	if (!host || !host->map || !host->warn || !opt || !opt->app_name)
+	if (!host || !host->map || !host->warn || !opt || !opt->app_name || !opt->res || !opt->res->get)
 		return classic_fail(err, CLASSIC_ERR_ARG, "the host seam and the options must be complete");
 	if (opt->model < CLASSIC_MODEL_68000 || opt->model > CLASSIC_MODEL_68040 || opt->model % 10)
 		return classic_fail(err, CLASSIC_ERR_ARG, "%d is not a 68k model the engine runs", (int)opt->model);
 	out->address_limit = opt->model < CLASSIC_MODEL_68020 ? 1ull << 24 : 1ull << 32;  /* 24 address bits before the 68020 */
-	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err))
+	if (classic_kind(opt->res, &kind, err))
 		return err->status;
-	if (classic_build_traps(host, out, err))
+	if (kind == CLASSIC_KIND_PPC)
+		return classic_fail(err, CLASSIC_ERR_PPC, "%s has a PowerPC fragment: run it with LaunchCFMApp", opt->app_name);
+	if (kind == CLASSIC_KIND_CFM68K)
+		return classic_cfm68k_build(out, opt, err);
+	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, out, err))
 		return err->status;
 	return classic_lowmem_init(out, opt, err);
 }

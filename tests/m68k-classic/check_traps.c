@@ -4,8 +4,6 @@
 #include "classic_internal.h"
 #include "classic_test.h"
 
-static const struct classic_options OPT = { CLASSIC_MODEL_68030, "Fixture App", 1 };
-
 static uint32_t os_entry(const struct classic_image *img, unsigned index)
 {
 	return classic_get32(classic_image_at(img, CLASSIC_OS_TABLE + 4 * index, 4));
@@ -31,15 +29,14 @@ static int is_stub(const struct classic_stub *s, int kind, const char *name, uns
 
 int main(void)
 {
-	struct fake_host f = { 0 };
-	struct classic_host h = fake_host_seam(&f);
+	static struct fx x;
 	struct classic_image img;
 	struct classic_error err;
-	struct classic_options opt = OPT;
 	unsigned i, bad = 0, unimplemented_entries = 0;
 	uint32_t unimpl;
 
-	CHECK("build", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK);
+	fx_init(&x);
+	CHECK("build", build(&x, &img, &err) == CLASSIC_OK);
 	unimpl = tb_entry(&img, 0xA89F & 0x3FF);
 
 	CHECK("vector 0x28 is the dispatcher region", classic_get32(classic_image_at(&img, 0x28, 4)) == img.dispatcher);
@@ -93,8 +90,9 @@ int main(void)
 		&& !memcmp(classic_image_at(&img, img.identity, 7), "Darling", 7));
 	classic_image_free(&img);
 
-	f.maps = 0; f.fail_map = 2;
-	CHECK("a host that cannot map the stub page is reported", classic_build_image(&h, &opt, &img, &err) == CLASSIC_ERR_HOST);
+	fx_init(&x);
+	x.host.fail_map = 2;
+	CHECK("a host that cannot map the stub page is reported", build(&x, &img, &err) == CLASSIC_ERR_HOST);
 	classic_image_free(&img);
 
 	if (failures)

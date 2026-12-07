@@ -29,6 +29,10 @@ enum classic_status {
 	CLASSIC_ERR_ARG,      /* a bad option: an application name over 31 characters, an unknown model */
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
+	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
+	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
+	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
+	CLASSIC_ERR_UNSUPPORTED,  /* a CFM-68K application, whose loader is not built yet (plan task C3) */
 };
 
 #define CLASSIC_ERROR_MESSAGE 200
@@ -39,13 +43,37 @@ struct classic_error {
 	char message[CLASSIC_ERROR_MESSAGE];
 };
 
+#define CLASSIC_FOURCC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
+#define CLASSIC_RES_CODE CLASSIC_FOURCC('C', 'O', 'D', 'E')
+#define CLASSIC_RES_SIZE CLASSIC_FOURCC('S', 'I', 'Z', 'E')
+#define CLASSIC_RES_CFRG CLASSIC_FOURCC('c', 'f', 'r', 'g')
+
+/* How the builder reads the application's resource fork: Launch68kApp answers from the Resource Manager, the
+   tests from a fixture map. */
+struct classic_res {
+	void *ctx;
+	/* The bytes of the resource of this type and ID, valid until classic_build_image returns. Nonzero if it exists. */
+	int (*get)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length);
+};
+
 struct classic_options {
 	enum classic_model model;
 	/* The file name as Mac OS Roman bytes, at most 31 of them: CurApName. The caller converts from the host's
 	   encoding (Launch68kApp); the builder counts bytes and guesses nothing. */
 	const char *app_name;
 	int16_t refnum;        /* the application's resource file reference number: CurApRefNum */
+	const struct classic_res *res;
 };
+
+/* The runtime an application is for, from its cfrg 0 (Mac OS Runtime Architectures, chapter 1) and CODE resources. */
+enum classic_kind {
+	CLASSIC_KIND_PPC,     /* a cfrg with a PowerPC fragment, fat ones included: LaunchCFMApp */
+	CLASSIC_KIND_CFM68K,  /* a cfrg with only 68k fragments */
+	CLASSIC_KIND_CODE,    /* no cfrg member of either architecture: CODE 0 and the jump table */
+};
+
+/* Reads only the kind of the application; CLASSIC_ERR_RESOURCE if its cfrg 0 is malformed. */
+enum classic_status classic_kind(const struct classic_res *res, enum classic_kind *kind, struct classic_error *err);
 
 /* The exception vectors are at address 0 (VBR = 0); vector 10 is the A-line exception, which every trap goes through.
    Vectors 64 and up are the user interrupt vectors, which classic Mac OS uses for its low-memory globals from 0x100. */

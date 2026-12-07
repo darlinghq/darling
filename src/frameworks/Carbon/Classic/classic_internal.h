@@ -29,6 +29,9 @@ uint32_t classic_support_length(uint32_t nstubs);
 enum classic_status classic_build_traps(const struct classic_host *host, struct classic_image *img,
 	struct classic_error *err);
 
+/* The CFM-68K path (plan task C3 builds it): until then it only refuses, with the model or the unsupported message. */
+enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err);
+
 /* Writes the documented initial values of the low-memory globals the builder owns (generated address list). */
 enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
 	struct classic_error *err);
