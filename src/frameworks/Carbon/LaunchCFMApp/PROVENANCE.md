@@ -9,6 +9,10 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
   chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
   Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+- `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
+  ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
+  classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
+  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
@@ -34,6 +38,17 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (Figure 2-6, "Procedure Information"), the ISA constants, and the descriptions of NewRoutineDescriptor,
   DisposeRoutineDescriptor and CallUniversalProc. A routine descriptor is the reverse thunk of `cfm_upp.c`. No binary
   was read or disassembled.
+- `cfm_host_posix.c`: the POSIX manual pages of mmap, mprotect, dlopen, dlsym and atexit, and, for the cache flush,
+  "PowerPC Microprocessor Family: The Programming Environments" (dcbst, icbi, sync, isync). No binary was read.
+- `cfm_initblock.h` and `cfm_initblock.c`: "Inside Macintosh: PowerPC System Software", chapter 3 (Fragment Initialization Block, Fragment
+  Location Record, Memory Location Record, Disk Location Record), a page Apple marks obsolete; the offsets are our arithmetic
+  from it, pinned by the static assertions of the header. The values are GUESS L1. No binary was read.
+- `cfm_file.c`, `cfm_main.c`, `launchcfmapp.c`: our own program flow; the MacBinary unwrap is `src/libpef/include/pef/macbinary.h`
+  (shared with the host tools). Choices are GUESS L1, L3, L11, L13.
+- `cfm_call.s`: chapter 2 (Transition Vectors) and chapter 4 (calling conventions: r2 saved at 20(SP) by the caller, parameters in r3
+  to r10, 16-byte alignment) of Mac OS Runtime Architectures, and the frame of the Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+  Its words are checked against the toolchain's assembler by `tests/ppc-cfm/check_call.c`, which holds our own encodings. No binary was
+  read or disassembled.
 - `cfm_toolbox.c`, the Menu Manager calls (EnableItem, DisableItem, CheckItem, CountMItems): Inside Macintosh, "Macintosh
   Toolbox Essentials", Menu Manager, and the Carbon Menu Manager reference for the routines that replaced them
   (EnableMenuItem, DisableMenuItem, CheckMenuItem, CountMenuItems). Apple's public archive; no binary was read.

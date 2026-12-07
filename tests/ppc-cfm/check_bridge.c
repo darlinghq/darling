@@ -99,7 +99,6 @@ static void test_table(void)
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
 		CHECK(names[i], cfm_bridge_find("InterfaceLib", names[i]) != NULL
 			&& cfm_bridge_find("InterfaceLib", names[i])->fn != NULL);
-	CHECK("InterfaceLib has routines", cfm_bridge_has_library("InterfaceLib"));
 }
 
 static void test_init_graf(void)

@@ -9,7 +9,7 @@
 /* a host that hands out regions at consecutive guest addresses from next, and records what it was asked */
 struct fake {
 	uint32_t next;
-	unsigned map_calls, protect_calls;
+	unsigned map_calls, protect_calls, flush_calls;
 	int fail_map_at, fail_protect_at;  /* call index (0-based) that fails, -1 for none */
 	int null_host;    /* succeed but hand back no host pointer */
 	int force_address;                 /* from call index force_from on, return forced instead of the next address */
@@ -19,6 +19,8 @@ struct fake {
 	uint8_t *prot_host[MAXCALLS];
 	uint32_t prot_len[MAXCALLS];
 	unsigned prot_val[MAXCALLS];
+	uint32_t flush_addr[MAXCALLS], flush_len[MAXCALLS];
+	unsigned protects_before_flush[MAXCALLS];  /* protect calls made when the flush came */
 };
 
 static void fake_init(struct fake *f)
@@ -61,12 +63,22 @@ static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 	return 1;
 }
 
+static void fake_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	struct fake *f = ctx;
+	unsigned n = f->flush_calls++;
+
+	if (n < MAXCALLS) {
+		f->flush_addr[n] = address; f->flush_len[n] = length; f->protects_before_flush[n] = f->protect_calls;
+	}
+}
+
 static struct cfm_host host_of(struct fake *f)
 {
 	struct cfm_host h;
 
 	memset(&h, 0, sizeof h);
-	h.ctx = f; h.map = fake_map; h.protect = fake_protect;
+	h.ctx = f; h.map = fake_map; h.protect = fake_protect; h.flush = fake_flush;
 
 	return h;
 }
@@ -295,7 +307,7 @@ static void test_protect(void)
 	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 7), &c) == PEF_OK);
 	fake_init(&f); h = host_of(&f); out_junk(&o);
 	CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
-	CHECK("protects", cfm_protect_sections(&c, &h, o.hosts, &e) == CFM_OK);
+	CHECK("protects", cfm_protect_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
 	CHECK("three regions were protected: code, constant, executable data", f.protect_calls == 3);
 	CHECK("code: whole page, read and execute", f.prot_host[0] == o.hosts[0] && f.prot_len[0] == 4096
 		&& f.prot_val[0] == (CFM_PROT_READ | CFM_PROT_EXEC));
@@ -303,10 +315,29 @@ static void test_protect(void)
 		&& f.prot_val[1] == CFM_PROT_READ);
 	CHECK("executable data: one page, read, write and execute", f.prot_host[2] == o.hosts[6]
 		&& f.prot_len[2] == 4096 && f.prot_val[2] == (CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC));
+	CHECK("the two executable regions were flushed over their whole length, the constant one was not",
+		f.flush_calls == 2 && f.flush_addr[0] == o.sections[0].address && f.flush_len[0] == 4096
+		&& f.flush_addr[1] == o.sections[6].address && f.flush_len[1] == 4096);
+	CHECK("each flush came right before the protect of its own region, never after it",
+		f.protects_before_flush[0] == 0 && f.protects_before_flush[1] == 2);
 
 	fake_init(&f); f.fail_protect_at = 1; h = host_of(&f);
-	CHECK("a failing protect is CFM_ERR_PROTECT", cfm_protect_sections(&c, &h, o.hosts, &e) == CFM_ERR_PROTECT);
+	CHECK("a failing protect is CFM_ERR_PROTECT", cfm_protect_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_PROTECT);
 	CHECK("naming the section (4, the constant)", e.status == CFM_ERR_PROTECT && e.section == 4);
+
+	fake_init(&f); h = host_of(&f); h.flush = NULL;
+	CHECK("a host with no flush cannot make code executable: CFM_ERR_PROTECT for the first code section, nothing protected",
+		cfm_protect_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_PROTECT && e.section == 0 && f.protect_calls == 0);
+
+	{
+		static const struct spec data_only[] = { { PEF_SECTION_UNPACKED_DATA, 100, 40, 2 }, { PEF_SECTION_CONSTANT, 8200, 8200, 2 } };
+
+		CHECK("container", pef_open(b, build_container(b, sizeof b, data_only, 2), &c) == PEF_OK);
+		fake_init(&f); h = host_of(&f); h.flush = NULL; out_junk(&o);
+		CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+		CHECK("a fragment with no executable section needs no flush", cfm_protect_sections(&c, &h, o.hosts, o.sections, &e)
+			== CFM_OK && f.protect_calls == 1 && f.flush_calls == 0);
+	}
 }
 
 static void test_messages(void)

@@ -4,21 +4,7 @@
 #include <string.h>
 
 #include "cfm_bridge.h"
-
-static const struct { const char *name; const char *path; } libraries[] = {
-	{ "StdCLib", "/usr/lib/libSystem.B.dylib" },  /* the C library of MPW and CodeWarrior */
-	{ "MathLib", "/usr/lib/libSystem.B.dylib" },  /* libm is part of libSystem */
-};
-
-const char *cfm_library_path(const char *name)
-{
-	size_t i;
-
-	for (i = 0; i < sizeof libraries / sizeof libraries[0]; i++)
-		if (strcmp(name, libraries[i].name) == 0)
-			return libraries[i].path;
-	return NULL;
-}
+#include "cfm_libmap.h"
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -31,18 +17,43 @@ static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struc
 	r->miss.reason = reason;
 	r->miss.library = lib->name;
 	r->miss.symbol = sym != NULL ? sym->name : NULL;
+	r->miss.image = NULL;
 	r->miss.symbol_class = sym != NULL ? sym->symbol_class : 0;
 }
 
+/* A library is found if every image of its group opens; the first that does not is the miss. A weak library that is
+   not found records nothing. */
 static int find_library(void *ctx, const struct pef_import_library *lib)
 {
 	struct cfm_resolve *r = ctx;
-	const char *path = cfm_library_path(lib->name);
+	const struct cfm_library_group *group = cfm_library_group(lib->name);
+	unsigned i;
 
-	if (path != NULL ? r->host->open_library(r->host->ctx, path) : cfm_bridge_has_library(lib->name))
-		return 1;
-	if (!lib->weak)
-		miss(r, path == NULL ? CFM_MISS_LIBRARY : CFM_MISS_LOAD, lib, NULL);
+	if (group == NULL) {
+		if (!lib->weak)
+			miss(r, CFM_MISS_LIBRARY, lib, NULL);
+		return 0;
+	}
+	for (i = 0; i < group->image_count; i++)
+		if (!r->host->open_library(r->host->ctx, group->images[i])) {
+			if (!lib->weak) {
+				miss(r, CFM_MISS_LOAD, lib, NULL);
+				r->miss.image = group->images[i];
+			}
+			return 0;
+		}
+	return 1;
+}
+
+/* The first image of the group that has name; the walk order is the table's (GUESS L13) */
+static int lookup_in_group(const struct cfm_resolve *r, const struct cfm_library_group *group, const char *name,
+	uint32_t *address)
+{
+	unsigned i;
+
+	for (i = 0; i < group->image_count; i++)
+		if (r->host->lookup(r->host->ctx, group->images[i], name, address))
+			return 1;
 	return 0;
 }
 
@@ -71,7 +82,7 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	struct cfm_resolve *r = ctx;
 	enum cfm_stdclib_kind kind = strcmp(lib->name, "StdCLib") == 0 ? cfm_stdclib_kind(sym->name) : CFM_STDCLIB_NONE;
 	const struct cfm_bridge_routine *routine = cfm_bridge_find(lib->name, sym->name);
-	const char *path = cfm_library_path(lib->name);
+	const struct cfm_library_group *group = cfm_library_group(lib->name);
 	uint32_t p;
 	uint8_t *vector;
 	int found;
@@ -84,7 +95,7 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	} else if (routine != NULL)
 		found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 	else
-		found = path != NULL && r->host->lookup(r->host->ctx, path, sym->name, &p);
+		found = group != NULL && lookup_in_group(r, group, sym->name, &p);
 	if (!found) {
 		if (!sym->weak)
 			miss(r, CFM_MISS_SYMBOL, lib, sym);

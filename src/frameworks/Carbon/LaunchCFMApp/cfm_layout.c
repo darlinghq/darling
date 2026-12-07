@@ -82,7 +82,7 @@ enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm
 }
 
 enum cfm_status cfm_protect_sections(const struct pef_container *c, const struct cfm_host *host,
-	uint8_t *const *hosts, struct cfm_error *err)
+	uint8_t *const *hosts, const struct pef_reloc_section *sections, struct cfm_error *err)
 {
 	uint32_t i;
 
@@ -97,6 +97,11 @@ enum cfm_status cfm_protect_sections(const struct pef_container *c, const struct
 		if (prot == 0 || hosts[i] == NULL)
 			continue;
 		cfm_region_length(&s, &length, &detail);
+		if (prot & CFM_PROT_EXEC) {  /* the stores of loading and relocation must reach the guest's fetches first */
+			if (host->flush == NULL)
+				return fail(err, CFM_ERR_PROTECT, i, 0);
+			host->flush(host->ctx, sections[i].address, length);
+		}
 		if (!host->protect(host->ctx, hosts[i], length, prot))
 			return fail(err, CFM_ERR_PROTECT, i, 0);
 	}

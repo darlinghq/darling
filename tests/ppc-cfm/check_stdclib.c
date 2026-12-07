@@ -14,7 +14,10 @@
 
 struct fake {
 	int fail_map_at, fail_protect;  /* the number of the map call (1-based) that fails, 0 for none */
-	unsigned maps, protects, lookups;
+	unsigned maps, protects, flushes, lookups;
+	uint32_t flushed_at, flushed_length;
+	int flushed_after_stores;  /* the words in the flushed range were already the code's when flush was called */
+	int protected_after_flush;  /* the code was flushed before it was made executable */
 	uint8_t *region[4];
 	uint32_t length[4], address[4];
 	uint8_t *protected_host;
@@ -54,11 +57,30 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	return f->region[n] != NULL;
 }
 
+static uint32_t be32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void fake_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	struct fake *f = ctx;
+	unsigned i;
+
+	f->flushes++;
+	f->flushed_at = address; f->flushed_length = length;
+	f->flushed_after_stores = f->region[0] != NULL && address == f->address[0] && length == 4 * cfm_stdclib_code_words;
+	for (i = 0; f->flushed_after_stores && i < cfm_stdclib_code_words; i++)  /* the last word is the table's address */
+		if (be32(f->region[0] + 4 * i) != (i + 1 < cfm_stdclib_code_words ? cfm_stdclib_code[i] : f->address[1] + 4096))
+			f->flushed_after_stores = 0;
+}
+
 static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
 	struct fake *f = ctx;
 
 	f->protects++;
+	f->protected_after_flush = f->flushes == 1;
 	f->protected_host = host; f->protected_length = length; f->protected_prot = prot;
 	return !f->fail_protect;
 }
@@ -70,11 +92,6 @@ static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	*host = f->tvect[f->tvects];
 	*address = TVECT_BASE + 8 * f->tvects++;
 	return 1;
-}
-
-static uint32_t be32(const uint8_t *p)
-{
-	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
 struct rig {
@@ -90,6 +107,7 @@ static void rig_init(struct rig *g)
 	g->host.ctx = &g->f;
 	g->host.map = fake_map;
 	g->host.protect = fake_protect;
+	g->host.flush = fake_flush;
 	g->host.open_library = fake_open;
 	g->host.lookup = fake_lookup;
 	g->host.alloc_tvect = fake_tvect;
@@ -133,6 +151,10 @@ static void test_install(void)
 	CHECK("libSystem was not asked", g.f.lookups == 0);
 	CHECK("the code page and the data region were mapped, once", g.f.maps == 2 && g.f.length[0] == 4096
 		&& g.f.length[1] == 4096 + 4 * 4096);
+	CHECK("the code, and only the code, was flushed once", g.f.flushes == 1 && g.f.flushed_at == g.f.address[0]
+		&& g.f.flushed_length == 4 * cfm_stdclib_code_words);
+	CHECK("the flush came after the words were stored: a guest told to run them must see them", g.f.flushed_after_stores);
+	CHECK("the code was flushed before it was made executable", g.f.protected_after_flush);
 	CHECK("only the code page is protected, read and execute", g.f.protects == 1 && g.f.protected_host == g.f.region[0]
 		&& g.f.protected_length == 4096 && g.f.protected_prot == (CFM_PROT_READ | CFM_PROT_EXEC));
 	vec = sj;
@@ -180,8 +202,8 @@ static void test_refusals(void)
 		&& g.r.miss.reason == CFM_MISS_CLASS && g.r.miss.symbol_class == 3);
 
 	rig_init(&g);
-	CHECK("MathLib's __setjmp is not ours: libSystem is asked, and misses", find_sym(&g, "MathLib", "__setjmp",
-		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.lookups == 1 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.maps == 0);
+	CHECK("MathLib's __setjmp is not ours: its two images are asked, and miss", find_sym(&g, "MathLib", "__setjmp",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.lookups == 2 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.maps == 0);
 	rig_init(&g);
 	CHECK("so is any other name of StdCLib", find_sym(&g, "StdCLib", "setjmp", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.f.lookups == 1 && g.f.maps == 0);
@@ -201,6 +223,10 @@ static void test_failures(void)
 	rig_init(&g); g.f.fail_map_at = 2;
 	CHECK("none for the data region too, even for a weak symbol (cfm_prepare makes it fatal)",
 		find_sym(&g, "StdCLib", "__C_phase", PEF_SYMBOL_DATA, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_RUNTIME);
+	rig_init(&g); g.host.flush = NULL;
+	CHECK("a host with no flush cannot take code written at run time: a runtime miss, nothing mapped",
+		find_sym(&g, "StdCLib", "__setjmp", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_RUNTIME
+		&& g.f.maps == 0);
 	rig_init(&g); g.f.fail_protect = 1;
 	CHECK("a code page that cannot be protected is a runtime miss, and nothing is installed", find_sym(&g, "StdCLib", "longjmp",
 		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_RUNTIME && !g.r.stdclib.installed);

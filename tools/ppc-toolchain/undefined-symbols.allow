@@ -1,0 +1,4 @@
+# Symbols that libgcc_s.1.1.dylib and libstdc++.6.dylib import without a library that defines them: the build links
+# against libSystem and libgcc_s stubs with no symbols (build.sh sysroot), so the dynamic linker looks them up at load
+# time (libc, pthread, dyld and the unwinder among them).
+# Format: <dylib file name> <symbol>. smoke.sh fails on an import that is not listed here.

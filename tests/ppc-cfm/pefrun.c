@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "cfm_bridge.h"
+#include "cfm_libmap.h"
 #include "emu/ppc/emu_ppc_backend.h"
 
 uint32_t darling_ppc_abi_version(void);
@@ -276,9 +277,18 @@ void pefrun_patch(uint32_t guest, uint32_t word)
 	exit(2);
 }
 
+/* Opens libSystem and the images of InterfaceLib's group, the libraries that the fixtures import from. Only
+   libSystem's write is served by host_lookup: the toolbox images are there to be opened, as the core's library
+   table requires, and have no symbols (the classic fixtures' Toolbox calls are bridge routines). */
 static int host_open_library(void *ctx, const char *path)
 {
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+
 	(void)ctx;
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (strcmp(path, group->images[i]) == 0)
+			return 1;
 	return strcmp(path, LIBSYSTEM) == 0;
 }
 
@@ -393,6 +403,11 @@ uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg)
 	return run_guest(entry, 1, &arg, 1, STACK_TOP);
 }
 
+uint32_t pefrun_call_macho_n(uint32_t entry, const uint32_t *args, unsigned nargs)
+{
+	return run_guest(entry, 1, args, nargs, STACK_TOP);
+}
+
 /* From a bridge routine, which runs inside a guest call: the stack of the nested call starts below the red zone of
    that guest's r1. A nested darling_ppc_run is a fresh interpreter, and the outer one's state is its own. */
 uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
@@ -401,10 +416,35 @@ uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_
 	return run_guest(code, 1, args, CFM_MM_REG_PARAMS, (bridge_r1 - 256) & ~15u);
 }
 
-/* Nothing to flush on an interpreter */
+uint32_t pefrun_checksum(uint32_t address, uint32_t length)
+{
+	uint32_t sum = 2166136261u, i;  /* FNV-1a */
+
+	for (i = 0; i < length; i++)
+		sum = (sum ^ pefrun_host(address)[i]) * 16777619u;
+	return sum;
+}
+
+/* Nothing to do on an interpreter, which fetches what was stored; the core's calls are recorded instead */
 static void host_flush(void *ctx, uint32_t address, uint32_t length)
 {
-	(void)ctx; (void)address; (void)length;
+	unsigned i, k = pefrun.flush_count;
+
+	(void)ctx;
+	if (k == PEFRUN_MAX_FLUSHES)
+		full("flushes");
+	if (!in_arena(address, length)) {
+		fprintf(stderr, "pefrun: flush of 0x%08x + %u is outside the arena\n", address, length);
+		exit(2);
+	}
+	pefrun.flushes[k].address = address;
+	pefrun.flushes[k].length = length;
+	pefrun.flushes[k].checksum = pefrun_checksum(address, length);
+	for (i = 0; i < pefrun.region_count; i++)
+		if (pefrun_host(address) >= pefrun.regions[i].host
+			&& pefrun_host(address) < pefrun.regions[i].host + pefrun.regions[i].length)
+			pefrun.flushes[k].prot = pefrun.regions[i].prot;
+	pefrun.flush_count++;
 }
 
 static void host_at_exit(void *ctx, uint32_t tvect)

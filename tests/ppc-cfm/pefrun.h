@@ -12,7 +12,7 @@
 #include "cfm_bridge.h"
 #include "cfm_host.h"
 
-enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16 };
+enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16, PEFRUN_MAX_FLUSHES = 16 };
 
 /* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
    ran at all (a register it may change did change) and came back to the return trap. */
@@ -31,6 +31,10 @@ struct pefrun {
 	unsigned exit_handler_count;
 	struct { uint8_t *host; uint32_t length; unsigned prot; } regions[PEFRUN_MAX_REGIONS];
 	unsigned region_count;
+	/* each flush the core asked for, in order: the range, the protection of the region that holds its first byte when
+	   asked (0 if none does) and a checksum of the range's bytes at that moment (pefrun_checksum) */
+	struct { uint32_t address, length; unsigned prot; uint32_t checksum; } flushes[PEFRUN_MAX_FLUSHES];
+	unsigned flush_count;
 	/* the bridge routines the guest called, in order, and the r3 each was called with */
 	const struct cfm_bridge_routine *bridge_calls[PEFRUN_MAX_BRIDGES];
 	uint32_t bridge_args[PEFRUN_MAX_BRIDGES];
@@ -52,6 +56,8 @@ const struct cfm_host *pefrun_cfm_host(void);
    vector's, LR at the return trap. Recorded in pefrun.calls like host.call, with entry in the tvect field, but r2 is
    not expected back as it was. Returns r3. */
 uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg);
+/* The same with args as r3 up (nargs of them, at least 1): a Mach-O function with several parameters, such as cfm_call.s */
+uint32_t pefrun_call_macho_n(uint32_t entry, const uint32_t *args, unsigned nargs);
 /* The same for a bridge routine to call a guest routine with r3 to r8 = args (a cfm_invoke, cfm_mixedmode.h): runs the
    guest nested inside the call that reached the routine. Returns r3. */
 uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS]);
@@ -60,6 +66,8 @@ void pefrun_run_exit_handlers(void);
 
 uint32_t pefrun_be32(const uint8_t *p);
 void pefrun_put32(uint8_t *p, uint32_t v);
+/* A checksum of the length bytes at a guest address in the arena (what a flush recorded, for comparison) */
+uint32_t pefrun_checksum(uint32_t address, uint32_t length);
 /* The host address of a guest address in the arena */
 uint8_t *pefrun_host(uint32_t guest);
 /* Why the last guest call that did not come back stopped (empty if it did) */

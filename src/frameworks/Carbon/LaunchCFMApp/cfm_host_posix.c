@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#define _DEFAULT_SOURCE  /* MAP_ANON, under -std=c11 */
+#include "cfm_host_posix.h"
+
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+struct cfm_posix_term {
+	uint32_t tvect;
+	struct cfm_posix_term *next;
+};
+
+static struct cfm_posix *term_owner;  /* atexit handlers take no argument */
+
+int cfm_posix_guest_address(const void *p, uint32_t *address)
+{
+	if ((uint64_t)(uintptr_t)p > UINT32_MAX)
+		return 0;
+	*address = (uint32_t)(uintptr_t)p;
+	return 1;
+}
+
+static uintptr_t round_up(uintptr_t n, uintptr_t to)
+{
+	return (n + to - 1) / to * to;
+}
+
+static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct cfm_posix *p = ctx;
+	void *at = (void *)p->next, *m;
+
+	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	if (m == MAP_FAILED)
+		return 0;
+	/* the whole region must be guest memory, and where it was asked for */
+	if ((at != NULL && m != at) || (uint64_t)(uintptr_t)m + length > (uint64_t)UINT32_MAX + 1) {
+		munmap(m, length);
+		return 0;
+	}
+	if (p->next != 0)
+		p->next += round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
+	*host = m;
+	return cfm_posix_guest_address(m, address);
+}
+
+static int posix_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
+{
+	(void)ctx;
+	return mprotect(host, length, (prot & CFM_PROT_READ ? PROT_READ : 0) | (prot & CFM_PROT_WRITE ? PROT_WRITE : 0)
+		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0)) == 0;
+}
+
+/* dlopen of a library that is already loaded gives the same handle, so nothing is kept between the two calls */
+static int posix_open_library(void *ctx, const char *path)
+{
+	(void)ctx;
+	return dlopen(path, RTLD_NOW) != NULL;
+}
+
+static int posix_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	void *h, *sym;
+
+	(void)ctx;
+	h = dlopen(path, RTLD_NOW);
+	sym = h != NULL ? dlsym(h, name) : NULL;
+	return sym != NULL && cfm_posix_guest_address(sym, address);
+}
+
+static int posix_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
+{
+	struct cfm_posix *p = ctx;
+
+	if (p->tvect_page == NULL || p->tvect_used + 8 > CFM_PAGE_SIZE) {
+		if (!posix_map(p, CFM_PAGE_SIZE, &p->tvect_page, &p->tvect_address))
+			return 0;
+		p->tvect_used = 0;
+	}
+	*host = p->tvect_page + p->tvect_used;
+	*address = p->tvect_address + p->tvect_used;
+	p->tvect_used += 8;
+	return 1;
+}
+
+static uint32_t posix_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct cfm_posix *p = ctx;
+
+	return p->call(tvect, arg);
+}
+
+void cfm_posix_run_term(void)
+{
+	struct cfm_posix_term *t = term_owner->terms;
+
+	if (t == NULL)
+		return;
+	term_owner->terms = t->next;
+	term_owner->call(t->tvect, 0);
+	free(t);
+}
+
+/* A term that cannot be registered would be a quiet leak of whatever the fragment holds, so the process ends instead */
+static void posix_at_exit(void *ctx, uint32_t tvect)
+{
+	struct cfm_posix *p = ctx;
+	struct cfm_posix_term *t = malloc(sizeof *t);
+
+	if (t == NULL || atexit(cfm_posix_run_term) != 0) {
+		fprintf(stderr, "LaunchCFMApp: cannot register the termination routine\n");
+		exit(1);
+	}
+	t->tvect = tvect;
+	t->next = p->terms;
+	p->terms = t;
+}
+
+/* The caches of a PowerPC core (32 bytes a line on every one before the G5, whose 128-byte lines this also covers): store the
+   data lines, then drop the instruction lines and the pipeline. Anything else has nothing to do. */
+static void posix_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx; (void)address; (void)length;
+#if defined(__ppc__) || defined(__powerpc__)
+	uint32_t at = address & ~31u, lines = (length + (address & 31u) + 31u) / 32u, i;
+
+	for (i = 0; i < lines; i++)
+		__asm__ volatile("dcbst 0,%0" : : "r"(at + 32u * i) : "memory");
+	__asm__ volatile("sync" : : : "memory");
+	for (i = 0; i < lines; i++)
+		__asm__ volatile("icbi 0,%0" : : "r"(at + 32u * i) : "memory");
+	__asm__ volatile("sync\n\tisync" : : : "memory");
+#endif
+}
+
+void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
+{
+	*p = (struct cfm_posix){ .next = hint, .call = call };
+	term_owner = p;
+	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
+		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
+		.flush = posix_flush };
+}

@@ -21,9 +21,10 @@ struct cfm_host {
 	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
 	/* Sets the protection (an or of enum cfm_prot) of a region that map returned. Nonzero on success. */
 	int (*protect)(void *ctx, uint8_t *host, uint32_t length, unsigned prot);
-	/* Whether the Mach-O library at path (absolute, as cfm_library_path gives it) can be loaded. Nonzero if so. */
+	/* Whether the Mach-O image at path (absolute, one of the images of a cfm_library_group) can be loaded. Nonzero if
+	   so. */
 	int (*open_library)(void *ctx, const char *path);
-	/* The guest address of the symbol called name (its C name, with no leading underscore) in the library at
+	/* The guest address of the symbol called name (its C name, with no leading underscore) in the image at
 	   path, which open_library accepted. Nonzero if it exists. */
 	int (*lookup)(void *ctx, const char *path, const char *name, uint32_t *address);
 	/* Eight bytes of guest memory that stay valid until the process ends, for a transition vector. */
@@ -39,7 +40,7 @@ struct cfm_host {
 	int (*bridge)(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address);
 	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
 	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
-	   run time (cfm_upp.h). */
+	   run time (cfm_upp.h, cfm_stdclib.h). */
 	void (*flush)(void *ctx, uint32_t address, uint32_t length);
 };
 

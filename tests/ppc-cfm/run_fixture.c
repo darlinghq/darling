@@ -141,6 +141,20 @@ static enum cfm_status prepare(const char *name, uint8_t *b, struct cfm_fragment
 	return st;
 }
 
+/* How many times the core flushed exactly the region number r (its address and length), and the last such flush */
+static unsigned flushes_of_region(unsigned r, unsigned *last)
+{
+	unsigned i, n = 0;
+
+	for (i = 0; i < pefrun.flush_count; i++)
+		if (pefrun.flushes[i].address == pefrun_guest(pefrun.regions[r].host)
+			&& pefrun.flushes[i].length == pefrun.regions[r].length) {
+			n++;
+			*last = i;
+		}
+	return n;
+}
+
 /* cfm_prepare of a fixture that must succeed; exits otherwise, as nothing can be run */
 static void prepare_ok(const char *name, uint8_t *b, struct cfm_fragment *f)
 {
@@ -168,6 +182,15 @@ static void run_hello(void)
 	CHECK("code is read and execute, data stays read and write", pefrun.region_count == 2
 		&& pefrun.regions[0].prot == (CFM_PROT_READ | CFM_PROT_EXEC)
 		&& pefrun.regions[1].prot == (CFM_PROT_READ | CFM_PROT_WRITE));
+	{
+		unsigned flush = 0, n = flushes_of_region(0, &flush);
+
+		CHECK("the application's code section was flushed once, over its whole region", n == 1);
+		CHECK("the flush came while the region was still writable: before it was made executable",
+			n == 1 && pefrun.flushes[flush].prot == (CFM_PROT_READ | CFM_PROT_WRITE));
+		CHECK("the flush saw the code loaded, the bytes the guest will fetch", n == 1
+			&& pefrun.flushes[flush].checksum == pefrun_checksum(pefrun_guest(pefrun.regions[0].host), pefrun.regions[0].length));
+	}
 	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
 	check_calls(1);
 	show_output();

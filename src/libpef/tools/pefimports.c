@@ -23,7 +23,7 @@
  */
 #include <pef/pef.h>
 
-#include "macbinary.h"
+#include <pef/macbinary.h>
 
 #include <inttypes.h>
 #include <stdio.h>

@@ -7,6 +7,12 @@
 # fat files with a ppc slice next to the slices clang builds, that libSystem's ppc slice re-exports
 # the libraries that have one, that the system call stubs are the entries the contract names, and that
 # adding the slice again (the merge step is rerun whenever either side is rebuilt) changes nothing.
+#
+# With -DTHIN=ON -DMANIFEST=<build directory>/ppc-slices.manifest it checks a build of the target ppc-slices instead,
+# which has the thin ppc files and not the fat ones: cmake/darling_ppc.cmake writes the manifest, a line
+# "<fat file>|<ppc file>|<install name>" for each slice, and every check that reads a library reads its ppc file.
+# Left out: that the slice is next to the clang slices, and that adding it again changes nothing. The install name is
+# checked against the name the ppc link was given; that it is the name of the other slices is the fat mode's check.
 
 set(lipo "${TOOLCHAIN_BIN}/${TRIPLE}-lipo")
 set(otool "${TOOLCHAIN_BIN}/${TRIPLE}-otool")
@@ -22,6 +28,43 @@ function(run out)
 		fail("${ARGN} failed: ${error}")
 	endif ()
 	set(${out} "${output}" PARENT_SCOPE)
+endfunction()
+
+# In THIN mode: the fat files of the manifest, and the ppc file and install name of each
+set(manifest_fat "")
+set(manifest_ppc "")
+set(manifest_id "")
+if (THIN)
+	if (NOT EXISTS "${MANIFEST}")
+		fail("${MANIFEST} does not exist")
+	endif ()
+	file(STRINGS "${MANIFEST}" manifest_lines)
+	foreach (line IN LISTS manifest_lines)
+		if (NOT line MATCHES "^([^|]+)\\|([^|]+)\\|([^|]*)$")
+			fail("malformed line in ${MANIFEST}: ${line}")
+		endif ()
+		if (CMAKE_MATCH_1 IN_LIST manifest_fat)
+			fail("${CMAKE_MATCH_1} is twice in ${MANIFEST}")
+		endif ()
+		list(APPEND manifest_fat "${CMAKE_MATCH_1}")
+		list(APPEND manifest_ppc "${CMAKE_MATCH_2}")
+		# prefixed: a list does not keep an empty element
+		list(APPEND manifest_id "id:${CMAKE_MATCH_3}")
+	endforeach ()
+endif ()
+
+# slice_file(<out> <library>): the file the ppc slice of a library (a path in the build directory) is read from
+function(slice_file out library)
+	if (NOT THIN)
+		set(${out} "${BUILD_DIR}/${library}" PARENT_SCOPE)
+		return()
+	endif ()
+	list(FIND manifest_fat "${BUILD_DIR}/${library}" index)
+	if (index EQUAL -1)
+		fail("${library} is not in ${MANIFEST}")
+	endif ()
+	list(GET manifest_ppc ${index} ppc_file)
+	set(${out} "${ppc_file}" PARENT_SCOPE)
 endfunction()
 
 set(libraries
@@ -74,12 +117,18 @@ set(libraries
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
-	set(file "${BUILD_DIR}/${library}")
+	slice_file(file ${library})
 	if (NOT EXISTS "${file}")
 		fail("${file} was not built")
 	endif ()
 	run(archs "${lipo}" -archs "${file}")
 	string(STRIP "${archs}" archs)
+	if (THIN)
+		if (NOT archs STREQUAL "ppc")
+			fail("${library}: ${file} has the slices '${archs}', not ppc alone")
+		endif ()
+		continue()
+	endif ()
 	separate_arguments(archs)
 	if (NOT "ppc" IN_LIST archs)
 		fail("${library} has no ppc slice (${archs})")
@@ -93,21 +142,32 @@ endforeach ()
 # 1b. The ppc slice has the install name of the other slices: the name that the libraries and programs linked with it
 # record, and so the name dyld looks for
 foreach (library IN LISTS libraries)
-	set(file "${BUILD_DIR}/${library}")
+	slice_file(file ${library})
 	# otool prints the file name, then the install name
 	run(ppc_id "${otool}" -D -arch ppc "${file}")
 	string(REGEX MATCH "\n([^\n]+)" ppc_id "${ppc_id}")
 	set(ppc_id "${CMAKE_MATCH_1}")
-	run(i386_id "${otool}" -D -arch i386 "${file}")
-	string(REGEX MATCH "\n([^\n]+)" i386_id "${i386_id}")
-	set(i386_id "${CMAKE_MATCH_1}")
+	if (THIN)
+		# there is no i386 slice to compare with: this is the name the ppc link was given, which shows the linker
+		# applied it, and the fat mode shows it is the name of the other slices
+		list(FIND manifest_fat "${BUILD_DIR}/${library}" index)
+		list(GET manifest_id ${index} i386_id)
+		string(REGEX REPLACE "^id:" "" i386_id "${i386_id}")
+		if (i386_id STREQUAL "")
+			fail("${library}: ${MANIFEST} has no install name for it")
+		endif ()
+	else ()
+		run(i386_id "${otool}" -D -arch i386 "${file}")
+		string(REGEX MATCH "\n([^\n]+)" i386_id "${i386_id}")
+		set(i386_id "${CMAKE_MATCH_1}")
+	endif ()
 	if (ppc_id STREQUAL "" OR NOT ppc_id STREQUAL i386_id)
-		fail("${library}: the install name of the ppc slice is ${ppc_id}, that of the i386 slice ${i386_id}")
+		fail("${library}: the install name of the ppc slice is ${ppc_id}, that of the other slices ${i386_id}")
 	endif ()
 endforeach ()
 
 # 2. libSystem's ppc slice is a ppc dylib that re-exports the libraries that have a ppc build
-set(libsystem "${BUILD_DIR}/src/external/libsystem/libSystem.B.dylib")
+slice_file(libsystem src/external/libsystem/libSystem.B.dylib)
 run(loads "${otool}" -L -arch ppc "${libsystem}")
 foreach (reexported IN ITEMS libsystem_kernel libsystem_platform libcompiler_rt libmacho libkeymgr libsystem_c libsystem_m libsystem_malloc libsystem_pthread libunwind liblaunch libsystem_notify libsystem_asl libsystem_dnssd)
 	if (NOT loads MATCHES "/usr/lib/system/${reexported}.dylib")
@@ -119,7 +179,7 @@ if (NOT loads MATCHES "/usr/lib/libSystem.B.dylib")
 endif ()
 
 # 3. The system call stubs, and the emulation layer they call into (its entries are private, as in the other slices)
-set(kernel "${BUILD_DIR}/src/external/xnu/darling/src/libsystem_kernel/libsystem_kernel.dylib")
+slice_file(kernel src/external/xnu/darling/src/libsystem_kernel/libsystem_kernel.dylib)
 run(symbols "${nm}" -m -arch ppc "${kernel}")
 foreach (symbol IN ITEMS _access _read _write ___linux_syscall)
 	if (NOT symbols MATCHES "external ${symbol}\n")
@@ -133,7 +193,7 @@ foreach (symbol IN ITEMS __darling_bsd_syscall __darling_machdep_syscall __darli
 endforeach ()
 
 # 4. libplatform's ppc slice has the OSAtomic functions, the setjmp family, and the locks
-set(platform "${BUILD_DIR}/src/external/libplatform/libsystem_platform.dylib")
+slice_file(platform src/external/libplatform/libsystem_platform.dylib)
 run(symbols "${nm}" -m -arch ppc "${platform}")
 foreach (symbol IN ITEMS _OSAtomicAdd32 _OSAtomicCompareAndSwap32Barrier _OSAtomicTestAndSet _OSAtomicEnqueue _setjmp _longjmp _sigsetjmp _os_unfair_lock_lock)
 	if (NOT symbols MATCHES "external ${symbol}\n")
@@ -172,7 +232,8 @@ foreach (entry IN LISTS contract)
 	list(GET entry 0 library)
 	list(GET entry 1 names)
 	separate_arguments(names)
-	run(symbols "${nm}" -m -arch ppc "${BUILD_DIR}/${library}")
+	slice_file(file ${library})
+	run(symbols "${nm}" -m -arch ppc "${file}")
 	foreach (symbol IN LISTS names)
 		if (NOT symbols MATCHES "external ${symbol}\n")
 			fail("${library} (ppc) does not define ${symbol}")
@@ -182,7 +243,8 @@ endforeach ()
 
 # 5a. The float functions of libm that call their double counterpart do not call themselves (GCC can turn the
 # double function rounded to float into a call of the float function)
-run(text "${otool}" -arch ppc -tV "${BUILD_DIR}/src/libm/libsystem_m.dylib")
+slice_file(libm src/libm/libsystem_m.dylib)
+run(text "${otool}" -arch ppc -tV "${libm}")
 foreach (function IN ITEMS _sqrtf _cbrtf _powf _erff _erfcf _lgammaf _tgammaf)
 	if (text MATCHES "\n${function}:\n[0-9a-f]+\tb\t${function}\n")
 		fail("libsystem_m (ppc): ${function} branches to itself")
@@ -204,7 +266,7 @@ endif ()
 # 5b. OpenGL's ppc slice has the API of Mac OS X 10.5: CGL without the later functions (IOSurface is 10.6), and
 # only the gl* functions that 10.5 exported (src/frameworks/OpenGL/gen/gl-exports-10.5.txt). It reaches the host's
 # libGL at run time, and does not re-export its wrapper, which has every gl* name of the host.
-set(opengl "${BUILD_DIR}/src/frameworks/OpenGL/OpenGL")
+slice_file(opengl src/frameworks/OpenGL/OpenGL)
 run(symbols "${nm}" -m -arch ppc "${opengl}")
 foreach (symbol IN ITEMS _CGLChoosePixelFormat _CGLCreateContext _CGLSetCurrentContext _CGLFlushDrawable _CGLSetFullScreen
 		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE)
@@ -236,7 +298,8 @@ if (loads MATCHES "/usr/lib/native/libGL.dylib")
 endif ()
 
 # 5c. CoreText's ppc slice leaves out the functions that take a Block (no PPC Mac had Blocks)
-run(symbols "${nm}" -m -arch ppc "${BUILD_DIR}/src/external/cocotron/CoreText/CoreText")
+slice_file(coretext src/external/cocotron/CoreText/CoreText)
+run(symbols "${nm}" -m -arch ppc "${coretext}")
 foreach (symbol IN ITEMS _CTFontManagerRegisterFontURLs _CTFontManagerRegisterFontDescriptors _CTLineEnumerateCaretOffsets
 		_CTFontShapeGlyphs _CTLineDecorationApplyWithBlock)
 	if (symbols MATCHES "external ${symbol}\n")
@@ -259,7 +322,8 @@ run(cxx "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/libcxx/ppc/libc++.1.d
 if (NOT cxx MATCHES "/usr/lib/libc\\+\\+abi.dylib")
 	fail("libc++ (ppc) does not re-export libc++abi")
 endif ()
-run(icu "${otool}" -L -arch ppc "${BUILD_DIR}/src/external/icu/darling/libicucore.A.dylib")
+slice_file(icucore src/external/icu/darling/libicucore.A.dylib)
+run(icu "${otool}" -L -arch ppc "${icucore}")
 if (NOT icu MATCHES "/usr/lib/libc\\+\\+.1.dylib" OR icu MATCHES "libdarling_(stdcxx|gcc_s)")
 	fail("ICU (ppc) does not run on libc++ alone")
 endif ()
@@ -270,7 +334,11 @@ foreach (library libcxx/ppc/libc++.1.dylib libcxxabi/ppc/libc++abi.dylib icu/dar
 	endif ()
 endforeach ()
 
-# 6. Adding the slice again leaves the file as it was
+# 6. Adding the slice again leaves the file as it was (there is no fat file to add it to in THIN mode)
+if (THIN)
+	message(STATUS "ppc-slice: ok (thin)")
+	return()
+endif ()
 set(scratch "${BUILD_DIR}/ppc-slice-test")
 file(REMOVE_RECURSE "${scratch}")
 file(MAKE_DIRECTORY "${scratch}")
