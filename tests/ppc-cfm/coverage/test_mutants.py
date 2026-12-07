@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Mutation test of coverage.py: each mutant is a copy of the script with one rule broken, and
+test_coverage.py must fail on it, naming the tests that catch it."""
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# (what is broken, text in coverage.py, replacement, a test that must fail)
+MUTANTS = [
+    ('indirect marker not checked', 'parts[2] == "(indirect"', 'True', 'test_nm'),
+    ('indirect line length not checked', 'len(parts) >= 4 and parts[0] == "I"', 'parts[0] == "I"', 'test_nm'),
+    ('empty deps file raises IndexError', 'if not deps or image_id', 'if image_id', 'test_manifest_and_reach'),
+    ('manifest line numbers start at 0', 'enumerate(fh, 1)', 'enumerate(fh, 0)', 'test_manifest_and_reach'),
+    ('manifest comments not skipped', 'if not line.strip() or line.startswith("#"):', 'if not line.strip():', 'test_manifest_and_reach'),
+    ('reach set without a cycle guard', 'if cur in seen or cur not in images:', 'if cur not in images:', 'test_manifest_and_reach'),
+    ('fat nm text accepted', 'if "(for architecture" in text:', 'if False:', 'test_nm'),
+    ('first line of a deps file not checked', 'if not deps or image_id(deps[0]) != f[0]:', 'if False:', 'test_manifest_and_reach'),
+    ('duplicate manifest id accepted', 'if f[0] in images:', 'if False:', 'test_manifest_and_reach'),
+    ('unlisted dependencies not reported', 'out.update(d for d in images[i].deps if d not in images)', 'pass', 'test_manifest_and_reach'),
+    ('non-hex first field accepted', 're.fullmatch(r"[0-9a-fA-F]+", parts[0])', 'True', 'test_nm'),
+    ('kind that is not a letter accepted', 'not kind.isalpha() or ', '', 'test_nm'),
+    ('empty name accepted', '        if name:\n            syms[name]', '        if True:\n            syms[name]', 'test_nm'),
+    ('deps regex not anchored', 'r"^\\s+(\\S+) \\("', 'r"(\\S+) \\("', 'test_deps'),
+    ('indirect symbols (re-exports) ignored', 'parts[0] == "I" and parts[2] == "(indirect"', 'False', 'test_nm'),
+    ("reach set without dependencies", "stack.extend(images[cur].deps)", "pass", "test_manifest_and_reach"),
+    ("reach set follows dependents", "stack.extend(images[cur].deps)",
+     "stack.extend(i for i, im in images.items() if cur in im.deps)", "test_reach_follows_dependencies_only_as_far_as_they_go"),
+    ("undefined symbols counted as exports", 'kind in "Uu"', 'kind in ""', "test_nm"),
+]
+
+
+def main():
+    src = open(os.path.join(HERE, "coverage.py")).read()
+    bad = 0
+    for what, old, new, must_fail in MUTANTS:
+        if src.count(old) != 1:
+            print("FAIL mutant %r: the text to replace occurs %d times" % (what, src.count(old)))
+            bad += 1
+            continue
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "coverage.py")
+            with open(path, "w") as fh:
+                fh.write(src.replace(old, new))
+            env = dict(os.environ, COVERAGE_PY=path)
+            try:
+                r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "test_coverage.py")], env=env,
+                                   capture_output=True, text=True, timeout=10)
+            except subprocess.TimeoutExpired:  # a mutant that hangs is caught as well
+                print("ok   mutant %r hangs the tests" % what)
+                continue
+        if r.returncode == 0 or ("FAIL: " + must_fail) not in r.stderr and ("ERROR: " + must_fail) not in r.stderr:
+            print("FAIL mutant %r survived or was caught by the wrong test (want %s)" % (what, must_fail))
+            bad += 1
+        else:
+            print("ok   mutant %r is caught by %s" % (what, must_fail))
+    return 1 if bad else 0
+
+
+sys.exit(main())
