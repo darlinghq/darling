@@ -90,11 +90,11 @@ if(PEF_PYTHON3)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
-target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
+target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
 target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads ${CMAKE_DL_LIBS})
@@ -164,6 +164,13 @@ add_executable(test_cfm_hook ${CFM_DIR}/check_hook.c ${CARBONCORE_DIR}/CFMLoader
 target_compile_options(test_cfm_hook PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_hook PRIVATE ${CARBONCORE_DIR})
 add_test(NAME cfm_hook COMMAND test_cfm_hook)
+
+# the same hook driven through LaunchCFMApp's adapter and the connection table
+add_executable(test_cfm_carbon ${CFM_DIR}/check_carbon.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
+target_compile_options(test_cfm_carbon PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_carbon PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_carbon PRIVATE cfm_core)
+add_test(NAME cfm_carbon COMMAND test_cfm_carbon)
 
 add_executable(test_cfm_stdclib ${CFM_DIR}/check_stdclib.c)
 target_compile_options(test_cfm_stdclib PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

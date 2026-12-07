@@ -56,3 +56,5 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   and their result codes, pp. 3-19 to 3-26). Both are Apple's public archive PDFs. No binary was read.
 - CarbonCore's `CFMLoaderHook.c` and the PowerPC branch of `CodeFragments.cpp` (GUESS G4): the same two documents (the
   result codes and errName of GetSharedLibrary and FindSymbol, Str63 and Str255 names). No binary was read.
+- `cfm_fragments_carbon.c` and the registration in `launchcfmapp.c`: glue between the table and CarbonCore's hook, no
+  specification; `tests/ppc-cfm/check_constants.c` compares our constants with Darling's MacErrors.h and CodeFragments.h.
