@@ -13,4 +13,8 @@ enum classic_status classic_fail(struct classic_error *err, enum classic_status 
 enum classic_status classic_map(const struct classic_host *host, uint64_t limit, uint32_t length, struct classic_region *r,
 	struct classic_error *err);
 
+/* Writes the documented initial values of the low-memory globals the builder owns (generated address list). */
+enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
+	struct classic_error *err);
+
 #endif

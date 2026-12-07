@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The low-memory block and the host seam: where the block is mapped, and what the builder does when the host misbehaves. */
+/* The low-memory block: the documented initial values, at the addresses of the generated list. */
+#include "classic_be.h"
 #include "classic_internal.h"
 #include "classic_test.h"
 
@@ -20,6 +21,27 @@ int main(void)
 	CHECK("address 0 is the block", lm == img.lowmem.host);
 	CHECK("the end of the block is the block", classic_image_at(&img, 0xFFFC, 4) == img.lowmem.host + 0xFFFC);
 	CHECK("past the block is nothing", classic_image_at(&img, 0xFFFD, 4) == NULL);
+	CHECK("CurApName is a Pascal string", lm[0x910] == 11 && !memcmp(lm + 0x911, "Fixture App", 11));
+	CHECK("CurApRefNum", classic_get16(lm + 0x900) == 0xFFFD);
+	CHECK("ROM85", classic_get16(lm + 0x28E) == 0x7FFF);
+	CHECK("Ticks starts at 0", classic_get32(lm + 0x16A) == 0);
+	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
+	CHECK("WindowList is empty", classic_get32(lm + 0x9D6) == 0);
+	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
+
+	img.a5 = 0x30001000u; img.stack_base = 0x30100000u; img.appl_limit = 0x30000000u;
+	img.jt_offset = 32; img.identity = 0x31000400u;
+	CHECK("init", classic_lowmem_init(&img, &opt, &err) == CLASSIC_OK);
+	CHECK("CurrentA5", classic_get32(lm + 0x904) == 0x30001000u);
+	CHECK("CurStackBase", classic_get32(lm + 0x908) == 0x30100000u);
+	CHECK("ApplLimit", classic_get32(lm + 0x130) == 0x30000000u);
+	CHECK("CurJTOffset", classic_get16(lm + 0x934) == 32);
+	CHECK("ROMBase", classic_get32(lm + 0x2AE) == 0x31000400u);
+
+	opt.app_name = "0123456789012345678901234567890";  /* 31 characters: the longest Mac file name */
+	CHECK("a 31-character name is kept", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK && img.lowmem.host[0x910] == 31);
+	opt.app_name = "01234567890123456789012345678901";
+	CHECK("a 32-character name is refused", classic_build_image(&h, &opt, &img, &err) == CLASSIC_ERR_ARG && strstr(err.message, "31"));
 	opt = OPT; opt.model = (enum classic_model)68025;
 	CHECK("an unknown model is refused", classic_build_image(&h, &opt, &img, &err) == CLASSIC_ERR_ARG);
 	opt = OPT; f.maps = 0; f.fail_map = 1;

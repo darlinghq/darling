@@ -63,5 +63,5 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 	out->address_limit = opt->model < CLASSIC_MODEL_68020 ? 1ull << 24 : 1ull << 32;  /* 24 address bits before the 68020 */
 	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err))
 		return err->status;
-	return CLASSIC_OK;
+	return classic_lowmem_init(out, opt, err);
 }

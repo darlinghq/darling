@@ -1,1 +1,4 @@
 id	area	what was open	chosen behaviour	basis	status
+C1	ROM85	the value of ROM85 for a machine with no ROM	0x7FFF, the Mac Plus value in Multiversal's LowMem.yaml comment: bit 15 clear says the ROM is newer than the 64K ROM; no ROM content is involved	Multiversal LowMem.yaml (MIT); Inside Macintosh does not give the value	inference
+C2	ROMBase	what ROMBase points at	a Darling-authored identity block (placeholder, no ROM content)	plan 4.4	policy
+C3	CurStackBase	Inside Macintosh: Memory defines CurStackBase as the base of the stack and the start of the application globals (the stack lies right below the A5 world in a partition), which a separate stack allocation cannot satisfy	CurStackBase is the top of our stack allocation, the initial A7, so SP compared with CurStackBase and StackSpace behave; it is not the lower end of the A5 world (CurrentA5 minus the below-A5 size)	Memory Manager, Global Variables (CurStackBase, ApplLimit); plan 4.8	inference
