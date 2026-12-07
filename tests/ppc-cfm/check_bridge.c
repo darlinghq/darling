@@ -10,6 +10,11 @@ struct fake {
 	uint8_t mem[GUEST_SIZE];
 	unsigned guest_calls, cursor_calls, source_calls;
 	uint32_t asked_address, asked_length;
+	uint32_t port;  /* Darling's current port, as the fake keeps it */
+	unsigned change_calls;
+	enum cfm_port_change change_how;
+	uint32_t change_a, change_b;
+	int cursor_changes_port;
 };
 
 static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
@@ -24,15 +29,34 @@ static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
 	return f->mem + (address - GUEST_BASE);
 }
 
+enum { CURSOR_PORT = 0x00C0FFEEu };
+
 static void fake_init_cursor(void *ctx)
 {
-	((struct fake *)ctx)->cursor_calls++;
+	struct fake *f = ctx;
+
+	f->cursor_calls++;
+	if (f->cursor_changes_port)
+		f->port = CURSOR_PORT;
+}
+
+static void fake_change_port(void *ctx, enum cfm_port_change how, uint32_t a, uint32_t b)
+{
+	struct fake *f = ctx;
+
+	f->change_calls++;
+	f->change_how = how;
+	f->change_a = a;
+	f->change_b = b;
+	f->port = a;
 }
 
 static uint32_t fake_port(void *ctx)
 {
-	((struct fake *)ctx)->source_calls++;
-	return 0x00BEEF00u;
+	struct fake *f = ctx;
+
+	f->source_calls++;
+	return f->port;
 }
 
 static void fake_pattern(void *ctx, enum cfm_qd_pattern which, uint8_t out[CFM_QD_PATTERN_SIZE])
@@ -57,11 +81,13 @@ struct rig {
 	struct fake f;
 	struct cfm_qd_source qd;
 	struct cfm_bridge_env env;
+	uint32_t the_port_at;
 };
 
 static void rig_init(struct rig *g)
 {
 	memset(g, 0, sizeof *g);
+	g->f.port = 0x00BEEF00u;
 	g->qd.ctx = &g->f;
 	g->qd.the_port = fake_port;
 	g->qd.pattern = fake_pattern;
@@ -71,6 +97,8 @@ static void rig_init(struct rig *g)
 	g->env.guest = fake_guest;
 	g->env.qd = &g->qd;
 	g->env.init_cursor = fake_init_cursor;
+	g->env.change_port = fake_change_port;
+	g->env.the_port_at = &g->the_port_at;
 }
 
 /* Calls the routine for name with r3 = arg0 and returns its message; *result starts as arg0 as a host sets it */
@@ -83,6 +111,16 @@ static const char *call(struct rig *g, const char *name, uint32_t arg0, uint32_t
 	if (r == NULL)
 		return "no such routine";
 	return r->fn(&g->env, args, result);
+}
+
+/* Like call, through cfm_bridge_call: the routine and then the refresh of thePort */
+static const char *call_through(struct rig *g, const char *library, const char *name, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	const struct cfm_bridge_routine *r = cfm_bridge_find(library, name);
+
+	*result = args[0];
+	return r == NULL ? "no such routine" : cfm_bridge_call(&g->env, r, args, result);
 }
 
 static uint32_t be32(const uint8_t *p)
@@ -171,8 +209,143 @@ static void test_others(void)
 		&& g.f.guest_calls == 0 && g.f.source_calls == 0);
 }
 
+static void test_port_table(void)
+{
+	static const struct { const char *library, *name; } rows[] = { { "InterfaceLib", "SetPort" },
+		{ "InterfaceLib", "SetGWorld" }, { "CarbonLib", "SetPort" }, { "CarbonLib", "SetGWorld" },
+		{ "CarbonLib", "SetPortWindowPort" }, { "CarbonLib", "SetPortDialogPort" } };
+	unsigned i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		CHECK(rows[i].name, cfm_bridge_find(rows[i].library, rows[i].name) != NULL);
+	CHECK("SetPortWindowPort is a Carbon call: not in InterfaceLib", cfm_bridge_find("InterfaceLib", "SetPortWindowPort")
+		== NULL && cfm_bridge_find("InterfaceLib", "SetPortDialogPort") == NULL);
+}
+
+/* Each routine passes its arguments to Darling's call for it and nothing else */
+static void test_port_wrappers(void)
+{
+	static const struct { const char *library, *name; enum cfm_port_change how; uint32_t b; } rows[] = {
+		{ "InterfaceLib", "SetPort", CFM_PORT_SET_PORT, 0 }, { "CarbonLib", "SetPort", CFM_PORT_SET_PORT, 0 },
+		{ "InterfaceLib", "SetGWorld", CFM_PORT_SET_GWORLD, 0x5555 }, { "CarbonLib", "SetGWorld", CFM_PORT_SET_GWORLD, 0x5555 },
+		{ "CarbonLib", "SetPortWindowPort", CFM_PORT_SET_WINDOW_PORT, 0 },
+		{ "CarbonLib", "SetPortDialogPort", CFM_PORT_SET_DIALOG_PORT, 0 } };
+	unsigned i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		struct rig g;
+		uint32_t args[CFM_BRIDGE_ARGS] = { 0x1111, 0x5555, 0x9999 }, result;
+		const struct cfm_bridge_routine *r = cfm_bridge_find(rows[i].library, rows[i].name);
+
+		rig_init(&g);
+		result = args[0];
+		CHECK(rows[i].name, r != NULL && r->fn(&g.env, args, &result) == NULL && g.f.change_calls == 1
+			&& g.f.change_how == rows[i].how && g.f.change_a == 0x1111 && g.f.change_b == rows[i].b
+			&& result == 0x1111 && g.f.source_calls == 0 && g.f.guest_calls == 0);
+	}
+}
+
+/* InitGraf records where thePort is, and every call through cfm_bridge_call then writes Darling's current port there */
+static void test_the_port_refresh(void)
+{
+	struct rig g;
+	uint32_t args[CFM_BRIDGE_ARGS] = { 0 }, result;
+	uint32_t the_port = GUEST_BASE + 200;
+	const uint8_t *p;
+
+	rig_init(&g);
+	args[0] = the_port;
+	CHECK("InitGraf records the address it was given", call_through(&g, "InterfaceLib", "InitGraf", args, &result) == NULL
+		&& g.the_port_at == the_port);
+	p = g.f.mem + 200;
+	CHECK("thePort holds the current port", be32(p) == 0x00BEEF00u);
+
+	memset(g.f.mem + 204, 0xEE, sizeof g.f.mem - 204);
+	g.f.cursor_changes_port = 1;
+	args[0] = 0;
+	CHECK("a call that does not name the port...", call_through(&g, "InterfaceLib", "InitCursor", args, &result) == NULL
+		&& g.f.cursor_calls == 1 && g.f.change_calls == 0);
+	CHECK("...still leaves thePort at the port it changed to", be32(p) == CURSOR_PORT);
+
+	args[0] = 0x1234;
+	CHECK("SetPort", call_through(&g, "InterfaceLib", "SetPort", args, &result) == NULL && be32(p) == 0x1234);
+	args[0] = 0x2345; args[1] = 0x7777;
+	CHECK("SetGWorld", call_through(&g, "CarbonLib", "SetGWorld", args, &result) == NULL && be32(p) == 0x2345
+		&& g.f.change_b == 0x7777);
+	args[0] = 0x3456;
+	CHECK("SetPortWindowPort", call_through(&g, "CarbonLib", "SetPortWindowPort", args, &result) == NULL
+		&& be32(p) == 0x3456);
+	args[0] = 0x4567;
+	CHECK("SetPortDialogPort", call_through(&g, "CarbonLib", "SetPortDialogPort", args, &result) == NULL
+		&& be32(p) == 0x4567);
+	CHECK("a routine that returns nothing leaves r3 alone", result == 0x4567);
+
+	g.f.port = 0;
+	args[0] = 0;
+	CHECK("the refresh wrote the 4 bytes of thePort and no more", g.f.mem[204] == 0xEE && g.f.mem[255] == 0xEE);
+	CHECK("a NIL current port is stored too", call_through(&g, "InterfaceLib", "InitFonts", args, &result) == NULL
+		&& be32(p) == 0);
+}
+
+/* A second InitGraf moves thePort: the old one is not written again */
+static void test_second_init_graf(void)
+{
+	struct rig g;
+	uint32_t args[CFM_BRIDGE_ARGS] = { GUEST_BASE + 252 }, result;
+
+	rig_init(&g);
+	call_through(&g, "InterfaceLib", "InitGraf", args, &result);
+	args[0] = GUEST_BASE + 130;
+	call_through(&g, "InterfaceLib", "InitGraf", args, &result);
+	args[0] = 0x7777;
+	call_through(&g, "InterfaceLib", "SetPort", args, &result);
+	CHECK("thePort is where the last InitGraf said", g.the_port_at == GUEST_BASE + 130
+		&& be32(g.f.mem + 130) == 0x7777 && be32(g.f.mem + 252) == 0x00BEEF00u);
+}
+
+static void test_the_port_refresh_limits(void)
+{
+	struct rig g;
+	uint32_t args[CFM_BRIDGE_ARGS] = { 0x1234 }, result;
+	const uint8_t *p;
+
+	rig_init(&g);
+	memset(g.f.mem, 0xEE, sizeof g.f.mem);
+	CHECK("before InitGraf nothing knows where thePort is: no write, no ask", call_through(&g, "InterfaceLib", "SetPort",
+		args, &result) == NULL && g.f.guest_calls == 0 && g.f.source_calls == 0 && g.f.mem[0] == 0xEE);
+
+	rig_init(&g);
+	args[0] = GUEST_BASE + 200;
+	call_through(&g, "InterfaceLib", "InitGraf", args, &result);
+	g.the_port_at = GUEST_BASE + 5000;  /* gone from guest memory */
+	CHECK("a thePort that is no longer guest memory is an error", call_through(&g, "InterfaceLib", "InitFonts", args,
+		&result) != NULL);
+
+	rig_init(&g);
+	args[0] = GUEST_BASE + 200;
+	call_through(&g, "InterfaceLib", "InitGraf", args, &result);
+	g.f.port = 0x4242;
+	p = g.f.mem + 200;
+	args[0] = 0;
+	CHECK("a routine that fails does not refresh", call_through(&g, "InterfaceLib", "InitGraf", args, &result) != NULL
+		&& be32(p) == 0x00BEEF00u);
+
+	rig_init(&g);
+	g.env.the_port_at = NULL;
+	args[0] = GUEST_BASE + 200;
+	CHECK("a host with no place for the address is refused by InitGraf", call(&g, "InitGraf", args[0], &result) != NULL
+		&& g.f.source_calls == 0);
+	CHECK("and calls through the others without a refresh", call_through(&g, "InterfaceLib", "SetPort", args, &result)
+		== NULL);
+}
+
 int main(void)
 {
+	test_port_table();
+	test_port_wrappers();
+	test_the_port_refresh();
+	test_second_init_graf();
+	test_the_port_refresh_limits();
 	test_table();
 	test_init_graf();
 	test_init_graf_failures();

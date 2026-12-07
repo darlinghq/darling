@@ -489,3 +489,6 @@
 [submodule "src/external/iterm"]
 	path = src/external/iterm
 	url = ../darling-iterm.git
+[submodule "src/external/multiversal"]
+	path = src/external/multiversal
+	url = https://github.com/autc04/multiversal

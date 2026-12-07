@@ -23,6 +23,7 @@ enum {
 	FXC_INITGRAF_ADDI = 5,
 	FXC_INITCURSOR_BCTRL = 54,
 	FXC_CALL_WORDS = 7,
+	FXC_LOADER_HEADER = 56,  /* the loader header's size, which fixture_port.h shares */
 };
 
 /* the imports, in the order of the symbol table: the first seven from InterfaceLib, then StdCLib's write */
