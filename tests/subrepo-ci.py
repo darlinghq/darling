@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import subrepo_ci as ci  # noqa: E402
 
 CFG = {
-    "schema": 1, "salt": "1", "global_paths": ["cmake"], "cmake_args": ["-DX=1"],
+    "schema": 1, "salt": "1", "pack_version": "1", "global_paths": ["cmake"], "cmake_args": ["-DX=1"],
     "units": {
         "sys": {"pseudo": True, "arches": ["a", "b"], "paths": ["core"]},
         "tool": {"arches": ["host"], "darwin": False, "paths": ["host"]},
@@ -94,12 +94,13 @@ class Keys(unittest.TestCase):
         finally:
             CFG["cmake_args"] = old
 
-    def test_tool_and_unit_definition_are_inputs(self):
+    def test_pack_version_and_unit_definition_are_inputs(self):
         before = self.key("leaf", "a")
-        open("tools/ci/subrepo_ci.py", "w").write("2")
-        self.commit()
-        self.assertNotEqual(before, self.key("leaf", "a"))
-        before = self.key("leaf", "a")
+        CFG["pack_version"] = "2"
+        try:
+            self.assertNotEqual(before, self.key("leaf", "a"))
+        finally:
+            CFG["pack_version"] = "1"
         CFG["units"]["leaf"]["ninja_targets"] = ["x"]
         try:
             self.assertNotEqual(before, self.key("leaf", "a"))
@@ -112,6 +113,137 @@ class Keys(unittest.TestCase):
         self.commit()
         self.assertNotEqual(before[0], self.key("leaf", "a"))
         self.assertEqual(before[1], self.key("tool", "a"))
+
+
+class Expand(unittest.TestCase):
+    def test_a_unit_with_a_dir_gets_the_usual_fields(self):
+        u = ci.expand_unit({"dir": "src/external/less", "extra_paths": ["src/external/pcre"]})
+        self.assertEqual(u["paths"], ["src/external/less", "src/external/pcre"])
+        self.assertEqual(u["ninja_targets"], ["src/external/less/all"])
+        self.assertEqual(u["install_dirs"], ["src/external/less"])
+        self.assertEqual((u["arches"], u["hard"]), (["x86_64", "arm64"], ["sysroot", "toolchain"]))
+
+    def test_a_directory_inside_a_submodule_is_keyed_by_the_submodule(self):
+        u = ci.expand_unit({"dir": "src/external/file/file", "path": "src/external/file"})
+        self.assertEqual((u["paths"], u["ninja_targets"]), (["src/external/file"], ["src/external/file/file/all"]))
+
+    def test_explicit_fields_win(self):
+        u = ci.expand_unit({"dir": "d", "arches": ["arm64"]})
+        self.assertEqual(u["arches"], ["arm64"])
+
+
+class CheckPlan(unittest.TestCase):
+    CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},
+                     "u": {"arches": ["a"], "hard": ["t"], "paths": []}}}
+
+    def entry(self, unit, arch, layer, hit):
+        return {"unit": unit, "arch": arch, "layer": layer, "hit": hit}
+
+    def test_a_dependency_built_in_an_earlier_layer_or_stored_is_fine(self):
+        ci.check_plan(self.CFG, [self.entry("t", "a", 0, False), self.entry("u", "a", 1, False)], [])
+        ci.check_plan(self.CFG, [self.entry("t", "a", 0, True), self.entry("u", "a", 1, False)], [])
+
+    def test_a_dependency_not_built_before_is_refused(self):
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [self.entry("t", "a", 1, False), self.entry("u", "a", 1, False)], [])
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [self.entry("u", "a", 1, False)], [])
+
+    def test_two_jobs_with_one_artifact_name_are_refused(self):
+        job = {"arch": "x86_64", "layer": 0, "group": "g"}
+        with self.assertRaises(SystemExit):
+            ci.check_plan(self.CFG, [], [[job, dict(job)]])
+        ci.check_plan(self.CFG, [], [[job, dict(job, group="h")]])
+
+
+class Probe(unittest.TestCase):
+    def test_a_server_error_is_asked_again_and_a_missing_asset_is_a_miss(self):
+        import urllib.error
+        import urllib.request
+        answers = [500, 502, None]
+
+        class Ok:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake(req, timeout=0):
+            code = answers.pop(0)
+            if code:
+                raise urllib.error.HTTPError("u", code, "x", {}, None)
+            return Ok()
+        orig, sleep = urllib.request.urlopen, ci.time.sleep
+        urllib.request.urlopen, ci.time.sleep = fake, lambda s: None
+        try:
+            self.assertTrue(ci.probe("http://example.invalid/a"))
+            answers[:] = [404]
+            self.assertFalse(ci.probe("http://example.invalid/a"))
+        finally:
+            urllib.request.urlopen, ci.time.sleep = orig, sleep
+
+
+class ReleaseAssets(unittest.TestCase):
+    def test_the_names_of_a_release_and_none_for_a_missing_one(self):
+        import io
+        import urllib.error
+        import urllib.request
+        os.environ["GH_TOKEN"] = "t"
+        answers = [io.BytesIO(json.dumps({"assets": [{"name": "a.tar.zst"}, {"name": "a.json"}]}).encode()), 404]
+
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def fake(req, timeout=0):
+            r = answers.pop(0)
+            if r == 404:
+                raise urllib.error.HTTPError("u", 404, "x", {}, None)
+            return Resp(r.getvalue())
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = fake
+        try:
+            self.assertEqual(ci.release_assets("o/r", "u"), {"a.tar.zst", "a.json"})
+            self.assertIsNone(ci.release_assets("o/r", "v"))
+        finally:
+            urllib.request.urlopen = orig
+            del os.environ["GH_TOKEN"]
+
+
+class PlanKey(unittest.TestCase):
+    def test_the_key_of_the_plan_wins_over_one_computed_on_another_image(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as plan:
+            json.dump({"entries": [{"unit": "u", "arch": "a", "key": "planned"}]}, plan)
+            plan.flush()
+            self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, plan.name)["key"], "planned")
+            with self.assertRaises(SystemExit):
+                ci.key_of_plan({"unit": "v", "arch": "a", "key": "x"}, plan.name)
+        self.assertEqual(ci.key_of_plan({"unit": "u", "arch": "a", "key": "computed"}, "")["key"], "computed")
+
+
+class Install(unittest.TestCase):
+    def test_components_are_read_from_the_install_scripts_below_a_directory(self):
+        with tempfile.TemporaryDirectory() as build:
+            os.makedirs(build + "/d/sub")
+            open(build + "/d/cmake_install.cmake", "w").write(
+                'if(CMAKE_INSTALL_COMPONENT STREQUAL "cli" OR NOT CMAKE_INSTALL_COMPONENT)\nendif()\n'
+                'include("%s/d/sub/cmake_install.cmake")\n' % build)
+            open(build + "/d/sub/cmake_install.cmake", "w").write(
+                'if(CMAKE_INSTALL_COMPONENT STREQUAL "system" OR NOT CMAKE_INSTALL_COMPONENT)\nendif()\n')
+            self.assertEqual(ci.install_components(build, "d"), ["cli", "system"])
+
+    def test_the_i386_slice_leaves_out_executables_their_dsyms_and_links(self):
+        def macho(path, filetype):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"\xce\xfa\xed\xfe" + bytes(8) + filetype.to_bytes(4, "little") + bytes(16))
+        with tempfile.TemporaryDirectory() as stage:
+            macho(stage + "/cli/bin/prog", 2)
+            macho(stage + "/cli/lib/libx.dylib", 6)
+            macho(stage + "/cli/dsym/files/prog.dSYM", 10)
+            macho(stage + "/cli/dsym/files/libx.dSYM", 10)
+            os.makedirs(stage + "/cli/dsym/uuid")
+            os.symlink("../files/prog.dSYM", stage + "/cli/dsym/uuid/aaaa")
+            os.symlink("../files/libx.dSYM", stage + "/cli/dsym/uuid/bbbb")
+            ci.drop_executables(stage)
+            self.assertEqual(sorted(ci.tree_files(stage)), ["cli/dsym/files/libx.dSYM", "cli/dsym/uuid/bbbb", "cli/lib/libx.dylib"])
 
 
 class Modes(unittest.TestCase):

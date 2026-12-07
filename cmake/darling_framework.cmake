@@ -79,9 +79,11 @@ function(add_framework name)
 			OBJECTS ${FRAMEWORK_OBJECTS}
 			STRONG_DEPENDENCIES ${FRAMEWORK_STRONG_DEPENDENCIES}
 		)
+		darling_return_if_skipped(${my_name})
 
 	else (FRAMEWORK_CIRCULAR OR FRAMEWORK_CIRCULAR_DEPENDENCIES OR FRAMEWORK_UPWARD_DEPENDENCIES)
 		add_darling_library(${my_name} SHARED ${FRAMEWORK_SOURCES} ${FRAMEWORK_OBJECTS})
+		darling_return_if_skipped(${my_name})
 		target_link_libraries(${my_name} PRIVATE ${FRAMEWORK_STRONG_DEPENDENCIES})
 
 		if (FRAMEWORK_FAT)

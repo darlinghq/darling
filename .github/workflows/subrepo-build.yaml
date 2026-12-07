@@ -16,6 +16,10 @@ on:
         description: JSON list of the units to build
         type: string
         required: true
+      group:
+        description: The group of the units, to tell the jobs of one layer and slice apart
+        type: string
+        required: true
       layer:
         description: The layer of the units (a unit comes after the units it depends on)
         type: string
@@ -28,6 +32,11 @@ on:
         description: Repository whose releases hold the store
         type: string
         required: true
+
+# bash -e -o pipefail: a failing command in front of tee fails the step
+defaults:
+  run:
+    shell: bash
 
 jobs:
   build:
@@ -76,6 +85,7 @@ jobs:
     - name: Restore the units this one depends on
       env:
         UNITS: ${{ inputs.units }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         mkdir -p built build
         python3 tools/ci/subrepo_ci.py restore-deps --job-units "$UNITS" --arch "${{ inputs.arch }}" \
@@ -108,13 +118,13 @@ jobs:
       run: |
         for u in $(echo "$UNITS" | jq -r '.[]'); do
           python3 tools/ci/subrepo_ci.py build --unit "$u" --arch "${{ inputs.arch }}" \
-            --build build --out out --seconds "$(( $(cat configure-seconds) + $(cat build-seconds) ))"
+            --build build --out out --plan plan/plan.json --seconds "$(( $(cat configure-seconds) + $(cat build-seconds) ))"
         done
 
     - name: Upload packed units
       uses: actions/upload-artifact@v4
       with:
-        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}
+        name: subrepo-built-${{ inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}
         overwrite: true
         path: out/assets
 
