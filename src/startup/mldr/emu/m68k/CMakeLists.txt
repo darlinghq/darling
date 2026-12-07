@@ -1,0 +1,19 @@
+# The 68k engine of the classic Mac OS layer: Moira (MIT, https://github.com/dirkwhoffmann/Moira), a 68000 to 68040
+# interpreter, from the submodule src/external/moira (darlinghq/darling-moira, upstream's Moira/ directory), built as a
+# static library. Without the submodule checked out the 68k parts are skipped.
+set(MOIRA_DIR ${CMAKE_SOURCE_DIR}/src/external/moira/Moira)
+if (NOT EXISTS ${MOIRA_DIR}/Moira.h)
+	message(STATUS "src/external/moira is not checked out (git submodule update --init src/external/moira): "
+		"the 68k engine is not built")
+	return()
+endif()
+
+add_subdirectory(${MOIRA_DIR} ${CMAKE_BINARY_DIR}/src/external/moira EXCLUDE_FROM_ALL)
+# Moira needs C++20. It ends up in a shared library, whose users must not see its symbols.
+set_target_properties(moira PROPERTIES
+	CXX_STANDARD 20
+	CXX_STANDARD_REQUIRED ON
+	POSITION_INDEPENDENT_CODE ON
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON
+)

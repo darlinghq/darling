@@ -473,6 +473,9 @@ if (DARLING_EMU_PPC)
 	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+
+	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
+	add_subdirectory(emu/m68k)
 endif()
 
 if (WITH_FEXCORE)
