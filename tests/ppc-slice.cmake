@@ -68,7 +68,9 @@ set(libraries
 	src/external/fmdb/FMDB
 	src/frameworks/CoreServices/src/LaunchServices/LaunchServices
 	src/frameworks/ApplicationServices/QD/QD
-	src/frameworks/ApplicationServices/HIServices/HIServices)
+	src/frameworks/ApplicationServices/HIServices/HIServices
+	src/external/security/OSX/Security
+	src/external/configd/SystemConfiguration.fproj/SystemConfiguration)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -162,7 +164,9 @@ set(contract
 	"src/frameworks/CoreServices/src/LaunchServices/LaunchServices|_LSOpenCFURLRef _LSOpenFromURLSpec _LSFindApplicationForInfo _LSGetApplicationForURL _LSRegisterURL _LSCopyItemInfoForURL _UTTypeCreatePreferredIdentifierForTag _UTTypeConformsTo _UTTypeCopyDeclaration"
 	"src/frameworks/ApplicationServices/HIServices/HIServices|_GetNextProcess _GetProcessInformation _GetFrontProcess _GetProcessForPID _GetCurrentProcess _SameProcess _PasteboardCreate _PasteboardCopyItemFlavorData _PasteboardPutItemFlavor"
 	"src/external/corefoundation/CoreFoundation|_CFPasteboardCreate _CFPasteboardCopyData _CFPasteboardSetData _CFPasteboardPromiseData"
-	"src/frameworks/ApplicationServices/QD/QD|_NewGWorld _SetRect _NewRgn _CopyBits")
+	"src/frameworks/ApplicationServices/QD/QD|_NewGWorld _SetRect _NewRgn _CopyBits"
+	"src/external/security/OSX/Security|_AuthorizationCreate _AuthorizationCopyRights _AuthorizationExecuteWithPrivileges _AuthorizationFree _AuthorizationMakeExternalForm _AuthorizationCreateFromExternalForm"
+	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)

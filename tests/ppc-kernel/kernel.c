@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
-// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat and pipe
-// among them), darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
+// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat, pipe
+// and socketpair among them), darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
 #include <stdint.h>
 #include <string.h>
 #include <mach/message.h>
@@ -14,6 +14,7 @@ extern int __simple_printf(const char*, ...);
 long ppc_kernel_bsd(long nr, long a1, long a2, long a3);
 long ppc_kernel_mach(long nr, long a1, long a2, long a3);
 extern long sys_pipe(int fd[2]);
+extern long sys_socketpair(int domain, int type, int protocol, int sv[2]);
 extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
 extern long sys_exit(int);
@@ -64,6 +65,11 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(__pipe(sfds) == 0 && sfds[0] >= 0 && sfds[1] >= 0 && sfds[0] != sfds[1]);
 	CHECK(ppc_kernel_bsd(4, sfds[1], (long) "cd", 2) == 2);
 	CHECK(sys_read(sfds[0], buf, 2) == 2 && buf[0] == 'c' && buf[1] == 'd');
+	// socketpair: the two descriptors the kernel stores through the pointer
+	int sv[2] = { -1, -1 };
+	CHECK(sys_socketpair(1 /* AF_UNIX */, 1 /* SOCK_STREAM */, 0, sv) == 0 && sv[0] >= 0 && sv[0] < 4096 && sv[1] >= 0 && sv[1] < 4096);
+	CHECK(ppc_kernel_bsd(4, sv[1], (long) "ef", 2) == 2);
+	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
