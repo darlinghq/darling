@@ -63,6 +63,12 @@ extern const CFStringRef _kLSPIDKey;
 // Key of the options dictionary of the private open calls: a true value opens
 // the item without bringing the application to the front.
 extern const CFStringRef _kLSOpenOptionBackgroundLaunchKey;
+
+// Declared as in WebKit's LaunchServicesSPI.h.
+extern const CFStringRef _kLSOpenOptionActivateKey;
+extern const CFStringRef _kLSOpenOptionPreferRunningInstanceKey;
+extern const CFStringRef _kLSAuditTokenKey;
+
 extern const CFStringRef _kLSExecutablePathKey;
 extern const CFStringRef _kLSCheckInTimeKey;
 extern const CFStringRef _kLSDisplayNameKey;

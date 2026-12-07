@@ -60,6 +60,10 @@ const CFStringRef kCVPixelBufferCGBitmapContextCompatibilityKey = CFSTR("CGBitma
 const CFStringRef kCVPixelBufferCGImageCompatibilityKey = CFSTR("CGImageCompatibility");
 const CFStringRef kCVPixelBufferMetalCompatibilityKey = CFSTR("MetalCompatibility");
 const CFStringRef kCVPixelBufferBytesPerRowAlignmentKey = CFSTR("BytesPerRowAlignment");
+// The attribute that names the alignment of the planes of a planar buffer. The value of the string follows the
+// neighbouring alignment key (inference: the public header documents only the constant's name); the attribute is
+// accepted in pixel buffer attributes and does not change how the planes are laid out.
+const CFStringRef kCVPixelBufferPlaneAlignmentKey = CFSTR("PlaneAlignment");
 const CFStringRef kCVPixelBufferHeightKey = CFSTR("Height");
 const CFStringRef kCVPixelBufferWidthKey = CFSTR("Width");
 const CFStringRef kCVPixelBufferExtendedPixelsRightKey = CFSTR("ExtendedPixelsRight");

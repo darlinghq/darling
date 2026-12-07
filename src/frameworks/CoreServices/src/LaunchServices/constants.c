@@ -14,6 +14,27 @@ const CFStringRef _kLSPersistenceSuppressRelaunchAtLoginKey = CFSTR("LSPersisten
 
 const CFStringRef _kLSOpenOptionBackgroundLaunchKey = CFSTR("_kLSOpenOptionBackgroundLaunchKey");
 
+// Keys of the options dictionary of the private open calls, and the key of the audit token of the caller. Other
+// frameworks bind them as data imports; the importing framework does not load while one is undefined.
+// QUIRK: the names and the CFStringRef type of _kLSAuditTokenKey, _kLSOpenOptionActivateKey and
+// _kLSOpenOptionPreferRunningInstanceKey come from open source (WebKit Source/WebCore/PAL/pal/spi/cocoa/LaunchServicesSPI.h,
+// lines 153, 155 and 159, which declares them without a value). The other nine have no open-source declaration; their only
+// evidence is the export name that dyld's collect-missing mode logged (inference tier, owner decision 2026-12-05).
+// Every string is the constant's own name, not a claim about Apple's value, and no behaviour is claimed.
+// Test: tests/launchservices-open-option-constants.c
+const CFStringRef _kLSAuditTokenKey = CFSTR("_kLSAuditTokenKey");
+const CFStringRef _kLSOpenOptionActivateKey = CFSTR("_kLSOpenOptionActivateKey");
+const CFStringRef _kLSOpenOptionPreferRunningInstanceKey = CFSTR("_kLSOpenOptionPreferRunningInstanceKey");
+const CFStringRef _kLSOpenOptionArchitectureKey = CFSTR("_kLSOpenOptionArchitectureKey");
+const CFStringRef _kLSOpenOptionArgumentsKey = CFSTR("_kLSOpenOptionArgumentsKey");
+const CFStringRef _kLSOpenOptionEnvironmentVariablesKey = CFSTR("_kLSOpenOptionEnvironmentVariablesKey");
+const CFStringRef _kLSOpenOptionIncludeCurrentEnvironmentValuesKey = CFSTR("_kLSOpenOptionIncludeCurrentEnvironmentValuesKey");
+const CFStringRef _kLSOpenOptionLaunchStdErrPathKey = CFSTR("_kLSOpenOptionLaunchStdErrPathKey");
+const CFStringRef _kLSOpenOptionLaunchStdInPathKey = CFSTR("_kLSOpenOptionLaunchStdInPathKey");
+const CFStringRef _kLSOpenOptionLaunchStdOutPathKey = CFSTR("_kLSOpenOptionLaunchStdOutPathKey");
+const CFStringRef _kLSOpenOptionStopProcessKey = CFSTR("_kLSOpenOptionStopProcessKey");
+const CFStringRef _kLSOpenOptionWaitForApplicationToCheckInKey = CFSTR("_kLSOpenOptionWaitForApplicationToCheckInKey");
+
 const CFStringRef _kLSPIDKey = CFSTR("LSPID");
 const CFStringRef _kLSExecutablePathKey = CFSTR("LSExecutablePath");
 const CFStringRef _kLSCheckInTimeKey = CFSTR("LSCheckInTime");
