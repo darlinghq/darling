@@ -106,7 +106,7 @@ endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
   ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
@@ -223,6 +223,12 @@ add_test(NAME cfm_stdclib COMMAND test_cfm_stdclib)
 # the words of cfm_stdclib.c are the assembly of cfm_setjmp.s (skipped without llvm-mc)
 add_test(NAME cfm_stdclib_asm COMMAND sh ${CFM_DIR}/check_stdclib_asm.sh $<TARGET_FILE:test_cfm_stdclib> ${CFM_LAUNCHER_DIR}/cfm_setjmp.s)
 set_tests_properties(cfm_stdclib_asm PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(test_cfm_adapt ${CFM_DIR}/check_adapt.c)
+target_compile_options(test_cfm_adapt PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_adapt PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_adapt PRIVATE cfm_core)
+add_test(NAME cfm_adapt COMMAND test_cfm_adapt)
 
 add_executable(test_cfm_launch ${CFM_DIR}/check_launch.c)
 target_compile_options(test_cfm_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

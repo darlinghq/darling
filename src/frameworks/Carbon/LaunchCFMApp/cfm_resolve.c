@@ -45,18 +45,6 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 	return 1;
 }
 
-/* The first image of the group that has name; the walk order is the table's (GUESS L13) */
-static int lookup_in_group(const struct cfm_resolve *r, const struct cfm_library_group *group, const char *name,
-	uint32_t *address)
-{
-	unsigned i;
-
-	for (i = 0; i < group->image_count; i++)
-		if (r->host->lookup(r->host->ctx, group->images[i], name, address))
-			return 1;
-	return 0;
-}
-
 /* The address of a name of cfm_stdclib.h: code is a class 0 or 2 import and data class 1 (GUESS S6), and the first
    one installs the code and the data. A failed install is CFM_MISS_RUNTIME, which cfm_prepare treats as fatal even
    for a weak symbol. */
@@ -95,7 +83,7 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	} else if (routine != NULL)
 		found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 	else
-		found = group != NULL && lookup_in_group(r, group, sym->name, &p);
+		found = group != NULL && cfm_lookup_in_group(r->host, group, sym->name, &p);
 	if (!found) {
 		if (!sym->weak)
 			miss(r, CFM_MISS_SYMBOL, lib, sym);
