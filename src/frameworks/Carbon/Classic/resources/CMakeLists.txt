@@ -33,6 +33,7 @@ set(CLASSIC_SYSTEM_SOURCES
 	Cursors.r
 	Icons.r
 	Keyboard.r
+	NumberAndDate.r
 )
 
 set(_fork_dir ${CMAKE_CURRENT_BINARY_DIR}/rez-out)

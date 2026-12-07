@@ -337,11 +337,65 @@ def kchr_checks(res):
     check("KCHR 0: Option-Caps Lock-P is pi too (IM: Text p. A-19)", kt(OPT | CAPS, 35) == (0xB9, 0))
 
 
+# --- 'itl0' and 'itl1' --------------------------------------------------------------------------------------------
+def itl0_checks(res):
+    name, attrs, d = res[("itl0", 0)]
+    check("itl0 0: size is the 32 bytes of an Intl0Rec (IM: Text p. B-23)", len(d) == 32, len(d))
+    (dec, thou, lst, c1, c2, c3, curr_fmt, order, short_fmt, sep, cycle, tfmt, morn, eve, tsep, suff, metric,
+     vers) = struct.unpack(">cccccc BBB c BB 4s4s c 8s B H", d)
+    check("itl0 0: decimal point, thousands and list separators (IM: Text p. B-24)",
+          (dec, thou, lst) == (b".", b",", b";"), (dec, thou, lst))
+    check("itl0 0: currency symbol is $", (c1, c2, c3) == (b"$", b"\0", b"\0"))
+    check("itl0 0: currency format: symbol leads, minus sign, trailing and leading zero (p. B-25)",
+          curr_fmt == 16 + 32 + 64 + 128, curr_fmt)
+    check("itl0 0: dates are month-day-year (p. B-25), no century, no leading zeros, separator / (p. B-26)",
+          (order, short_fmt, sep) == (0, 0, b"/"), (order, short_fmt, sep))
+    check("itl0 0: 12-hour cycle with midnight as 12:00 (timeCycle12 = 255, p. B-26)", cycle == 255, cycle)
+    check("itl0 0: leading zeros in minutes and seconds but not in hours (p. B-27)", tfmt == 0x60, tfmt)
+    check("itl0 0: ' AM', ' PM' and the colon (p. B-27)",
+          (morn, eve, tsep) == (b" AM\0", b" PM\0", b":"), (morn, eve, tsep))
+    check("itl0 0: no 24-hour suffixes, not metric", suff == bytes(8) and metric == 0)
+    check("itl0 0: region verUS (0), version 1 (p. B-27)", vers == 1, vers)
+    # IM: Text p. B-22: in the U.S. the short date for Tuesday, December 3, 1946 is 12/3/46
+    parts = {"m": 12, "d": 3, "y": 1946}
+    fmt = {"m": "%02d" if short_fmt & 64 else "%d", "d": "%02d" if short_fmt & 32 else "%d",
+           "y": "%d" if short_fmt & 128 else "%02d"}
+    parts["y"] = parts["y"] if short_fmt & 128 else parts["y"] % 100
+    got = sep.decode().join(fmt[c] % parts[c] for c in "mdy") if order == 0 else None
+    check("itl0 0: the short date of December 3, 1946 is 12/3/46 (IM: Text p. B-22)", got == "12/3/46", got)
+
+
+def itl1_checks(res):
+    name, attrs, d = res[("itl1", 0)]
+    check("itl1 0: size is 7 + 12 Str15, 4 bytes, 5 separators, the version and an RTS (IM: Text pp. B-29, B-32)",
+          len(d) == 7 * 16 + 12 * 16 + 4 + 20 + 2 + 2, len(d))
+    days = [d[16 * i + 1:16 * i + 1 + d[16 * i]].decode() for i in range(7)]
+    months = [d[112 + 16 * i + 1:112 + 16 * i + 1 + d[112 + 16 * i]].decode() for i in range(12)]
+    check("itl1 0: days run Sunday to Saturday (p. B-29)",
+          days == "Sunday Monday Tuesday Wednesday Thursday Friday Saturday".split(), days)
+    check("itl1 0: months run January to December (p. B-29)", months == (
+        "January February March April May June July August September October November December").split(), months)
+    check("itl1 0: every Str15 is padded with zeros to 16 bytes",
+          all(d[16 * i + 1 + d[16 * i]:16 * i + 16] == bytes(15 - d[16 * i]) for i in range(19)))
+    sup, fmt, lead0, abbr = d[304:308]
+    seps = [d[308 + 4 * i:312 + 4 * i].split(b"\0")[0].decode() for i in range(5)]
+    vers, rtn = struct.unpack(">HH", d[328:332])
+    check("itl1 0: nothing suppressed, month-day-year (255), no leading zero, abbreviations of 3 (pp. B-29, B-30)",
+          (sup, fmt, lead0, abbr) == (0, 255, 0, 3), (sup, fmt, lead0, abbr))
+    check("itl1 0: region verUS (0), version 1; localRtn is RTS (p. B-32)", (vers, rtn) == (1, 0x4E75), (vers, rtn))
+    # Table B-5, p. B-31: lngDateFmt 255 is st0 weekday st1 month st2 day st3 year st4. IM: Text p. B-28 gives the
+    # U.S. long date of December 3, 1946 as "Tuesday, December 3, 1946".
+    got = seps[0] + days[2] + seps[1] + months[11] + seps[2] + "3" + seps[3] + "1946" + seps[4]
+    check("itl1 0: the long date of December 3, 1946 (IM: Text p. B-28)", got == "Tuesday, December 3, 1946", got)
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
     "ICON": ([0, 1, 2], icon_checks),
     "KCHR": ([0], kchr_checks),
+    "itl0": ([0], itl0_checks),
+    "itl1": ([0], itl1_checks),
 }
 
 

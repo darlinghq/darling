@@ -27,6 +27,7 @@ protected bits. The launcher must not rely on any of them.
 | `CURS` 1 to 4 | Cursors.r | IM I, p. I-476 (32 + 32 + 4 bytes); data, mask and hot spot semantics pp. I-146 to I-147 | IDs: IM Toolbox Essentials, Event Manager, p. 2-63. Images and hot spots: own (CURS-1) |
 | `ICON` 0 to 2 | Icons.r | IM Toolbox Essentials, Finder Interface, Figure 7-23, p. 7-65 (128 bytes) | IDs: IM Toolbox Essentials, Dialog Manager, pp. 6-109, 6-111. Images: own (ICON-1) |
 | `KCHR` 0 | Keyboard.r | IM Text, App. C, pp. C-18 to C-21 (Figure C-6) | Key codes: IM Text Figures C-1 and C-2 (p. C-5). Characters: IM Text Tables A-1 to A-3 (pp. A-6 to A-16), TextEdit Listing 2-6 (p. 2-38). Rules: IM Text pp. A-19, C-24. The rest is own (KCHR-1 to KCHR-5) |
+| `itl0` 0, `itl1` 0 | NumberAndDate.r | IM Text, App. B, pp. B-22 to B-32 (Intl0Rec, Intl1Rec) | U.S. conventions IM states (pp. B-22, B-24 to B-28, B-31); region code IM Script Manager p. 6-57; the rest own (ITL-1) |
 
 ## Own choices and GUESS rows
 
@@ -79,6 +80,14 @@ protected bits. The launcher must not rely on any of them.
   (IM does not give a value).
 - **KCHR-5 (not provided)**: only `KCHR` 0, no other keyboards or `KMAP`, `KCAP`, `itlk`, `kcs#`, `kcs4`, `kcs8`
   resources. The Script Manager reads the layout through `itlb` (not provided in this batch).
+- **ITL-1 (GUESS)**: `itl0` and `itl1` carry the U.S. conventions IM states (separators, short date 12/3/46, long date
+  "Tuesday, December 3, 1946" with `lngDateFmt` 255, minutes and seconds with leading zeros and hours without,
+  region verUS). IM does not say which of the flag bits the System file sets for these, so: `currFmt` has all four
+  bits (symbol leads, minus sign, trailing zeros, leading integer zero), `timeCycle` is `timeCycle12`, ` AM` and ` PM`
+  are padded with a zero byte to 4 bytes, `abbrLen` is 3, `dayLeading0` is 0, and both version words are 1. A
+  program that formats a number or a date through `IUDateString`, `IUTimeString` or `NumToString` and compares the
+  text with a real System file's may differ in these details. `itl1` has no extension (no abbreviated or extra day
+  and month tables, IM Text p. B-32), so abbreviations truncate the names to `abbrLen`.
 
 ## Not provided
 
