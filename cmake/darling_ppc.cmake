@@ -84,6 +84,11 @@ add_test(NAME ppc_slice
 		"-DBUILD_DIR=${CMAKE_BINARY_DIR}" "-DMERGE_SCRIPT=${DARLING_PPC_MERGE_SCRIPT}"
 		-P "${CMAKE_SOURCE_DIR}/tests/ppc-slice.cmake")
 
+# Configures a project of stand-in targets and checks the aggregate targets (ppc-slices, ppc-slices-merged)
+add_test(NAME ppc_aggregate_targets
+	COMMAND "${CMAKE_COMMAND}" "-DDARLING_SOURCE=${CMAKE_SOURCE_DIR}" "-DWORK=${CMAKE_BINARY_DIR}/ppc-aggregate-test"
+		-P "${CMAKE_SOURCE_DIR}/tests/ppc-aggregate.cmake")
+
 # The ppc32 layouts of the host-library descriptions (src/startup/mldr/emu/hostlib), which the bridge of mldr converts
 # the data of PowerPC programs with, checked against this compiler and the guest's headers (skipped for a library
 # whose development headers the host does not have)
@@ -264,6 +269,16 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 	set(${out} "${objects}" PARENT_SCOPE)
 endfunction()
 
+# _darling_ppc_track(<list> <target>...)
+#
+# Records targets of the slice in the global list DARLING_PPC_<list>, for _darling_ppc_finalize():
+#   SLICE_TARGETS     <name>_ppc, the thin slice: what ppc-slices builds
+#   COMPILE_TARGETS   the targets that run the ppc compiler (<name>_ppc, <name>_ppc_firstpass, <name>_ppc_objects)
+#   MERGE_TARGETS     <name>_ppc_merge: what ppc-slices-merged builds
+function(_darling_ppc_track list)
+	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_${list} ${ARGN})
+endfunction()
+
 # darling_ppc_library(<name>
 #     SOURCES <file>...              C and assembly sources (relative to the calling directory)
 #     [COMPILE_DEPENDS <file>...]    files every compile waits for (the stamps of darling_ppc_mirror())
@@ -397,6 +412,8 @@ function(darling_ppc_library name)
 
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_REEXPORTED_FILES "${reexported_files}")
 	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
+	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
+	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc ${name}_ppc_firstpass)
 endfunction()
 
 # Writes the objects to ${CMAKE_CURRENT_BINARY_DIR}/ppc/<name>.objects, one per line, and sets <var> to that file.
@@ -464,6 +481,8 @@ function(_darling_ppc_static_library_deferred name)
 		add_dependencies(${name}_ppc ${objlib_deps} ${PPCLIB_DEPENDS})
 	endif ()
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
+	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc)
 endfunction()
 
 function(darling_ppc_static_library name)
@@ -519,6 +538,8 @@ function(darling_ppc_executable name)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
 	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${archive_deps})
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
+	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc)
 endfunction()
 
 # darling_ppc_object_file(<name>
@@ -549,6 +570,8 @@ function(darling_ppc_object_file name)
 	add_custom_target(${name}_ppc ALL DEPENDS "${output}")
 	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld)
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
+	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc)
 endfunction()
 
 # darling_ppc_prebuilt_library(<name> <file in the toolchain's target lib directory> INSTALL_NAME <path>
@@ -577,6 +600,7 @@ function(darling_ppc_prebuilt_library name file)
 		VERBATIM)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
 endfunction()
 
 # darling_ppc_mirror(<target> <source dir> <destination dir> [BYPRODUCTS <file>...])
@@ -655,6 +679,7 @@ function(_darling_ppc_object_library_deferred name)
 	_darling_ppc_compile(objects ${name} "${sources}" "" "" "${options}")
 	set_property(GLOBAL PROPERTY PPC_OBJECTS_${name} "${objects}")
 	add_custom_target(${name}_ppc_objects DEPENDS ${objects})
+	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc_objects)
 endfunction()
 
 function(darling_ppc_object_library name)
@@ -678,6 +703,7 @@ function(darling_ppc_merge target ppc_name)
 		COMMENT "Adding the ppc slice to $<TARGET_FILE_NAME:${target}>"
 		VERBATIM)
 	add_custom_target(${target}_ppc_merge ALL DEPENDS "${stamp}")
+	_darling_ppc_track(MERGE_TARGETS ${target}_ppc_merge)
 endfunction()
 
 # darling_ppc_framework(<name>
@@ -718,5 +744,62 @@ function(darling_ppc_framework name)
 	add_dependencies(${name}_ppc cf_ppc_mirror)
 	darling_ppc_merge(${name} ${name})
 endfunction()
+
+# The headers the ppc compiles read that the build generates: the MIG interfaces of Mach (libsyscall) and of
+# asl, which the SDK's usr/include has symlinks to (create_symlink() in xnu/libsyscall and syslog). The clang
+# slices get them from the order the units are built in; a build of the ppc slices alone has no such order, so
+# every target that compiles waits for these.
+set(DARLING_PPC_HEADER_GENERATORS
+	libsyscall_generate_mig_headers libsyscall_generate_mig_internal_headers syslog_generate_mig_headers)
+
+# Defines ppc-slices and ppc-slices-merged once every directory has defined its libraries, and orders the compiles
+# after the generated headers.
+#
+#   ppc-slices          every <name>_ppc: the thin slices, which need ld64 and the ppc toolchain, and none of the
+#                       clang slices (beyond the tools and headers they use)
+#   ppc-slices-merged   every <name>_ppc_merge: the slices added to the fat files, with the clang slices they go in
+function(_darling_ppc_finalize)
+	# the Linux part alone defines no ppc slice (src/CMakeLists.txt returns before the Mach-O part)
+	if (NOT DARLING_BUILD_MACHO)
+		return()
+	endif ()
+	get_property(slices GLOBAL PROPERTY DARLING_PPC_SLICE_TARGETS)
+	get_property(compiling GLOBAL PROPERTY DARLING_PPC_COMPILE_TARGETS)
+	get_property(merges GLOBAL PROPERTY DARLING_PPC_MERGE_TARGETS)
+	# a build that takes units from another job (DARLING_SKIP_UNITS) has the libraries of those units there
+	if (NOT slices OR NOT merges)
+		if (DARLING_SKIP_UNITS AND NOT slices AND NOT merges)
+			return()
+		endif ()
+		message(FATAL_ERROR "DARLING_PPC is ON but the build defines no ppc slice to merge "
+			"(slices: '${slices}', merges: '${merges}')")
+	endif ()
+	# the generators are in the core unit, which a build may take from another job
+	set(generators "")
+	foreach (generator IN LISTS DARLING_PPC_HEADER_GENERATORS)
+		if (TARGET ${generator})
+			list(APPEND generators ${generator})
+		elseif (NOT "core" IN_LIST DARLING_SKIP_UNITS)
+			message(FATAL_ERROR "ppc slice: the target ${generator}, which generates headers the ppc compiles read, is not defined")
+		endif ()
+	endforeach ()
+	if (generators)
+		foreach (target IN LISTS compiling)
+			add_dependencies(${target} ${generators})
+		endforeach ()
+	endif ()
+	add_custom_target(ppc-slices COMMENT "The ppc slices")
+	add_dependencies(ppc-slices ${slices})
+	add_custom_target(ppc-slices-merged COMMENT "The ppc slices, in the fat files")
+	add_dependencies(ppc-slices-merged ${merges})
+	list(LENGTH slices slice_count)
+	list(LENGTH merges merge_count)
+	string(REPLACE ";" " " slice_list "${slices}")
+	string(REPLACE ";" " " merge_list "${merges}")
+	message(STATUS "ppc-slices: ${slice_count} targets: ${slice_list}")
+	message(STATUS "ppc-slices-merged: ${merge_count} targets: ${merge_list}")
+endfunction()
+
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _darling_ppc_finalize)
 
 cmake_policy(POP)

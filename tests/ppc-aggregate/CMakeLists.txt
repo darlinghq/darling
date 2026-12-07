@@ -1,0 +1,103 @@
+# A project of stand-in targets that loads cmake/darling_ppc.cmake the way the top-level CMakeLists.txt does, for
+# tests/ppc-aggregate.cmake: no compiler, no toolchain, only the configure step
+cmake_minimum_required(VERSION 3.19)
+project(ppc_aggregate NONE)
+
+set(DARLING_PPC ON)
+if (NOT DEFINED DARLING_BUILD_MACHO)
+	set(DARLING_BUILD_MACHO ON)
+endif ()
+set(APPLE_TARGET_TRIPLET_PRIMARY x86_64-apple-darwin)
+include("${DARLING_SOURCE}/cmake/darling_ppc.cmake")
+
+# the targets that the units of the real build define
+add_custom_target(${APPLE_TARGET_TRIPLET_PRIMARY}-ld)
+set(generators libsyscall_generate_mig_headers libsyscall_generate_mig_internal_headers syslog_generate_mig_headers)
+foreach (generator IN LISTS generators)
+	if (NOT generator STREQUAL OMIT_GENERATOR AND NOT OMIT_GENERATOR STREQUAL ALL)
+		add_custom_target(${generator})
+	endif ()
+endforeach ()
+
+foreach (source IN ITEMS crt core stat prog objs)
+	file(WRITE "${CMAKE_BINARY_DIR}/${source}.c" "")
+endforeach ()
+
+if (NOT NO_LIBRARIES)
+	darling_ppc_object_file(dylib1.10.5 SOURCES ${CMAKE_BINARY_DIR}/crt.c OUTPUT_NAME dylib1.10.5.o)
+	darling_ppc_library(core SOURCES ${CMAKE_BINARY_DIR}/core.c INSTALL_NAME /usr/lib/libcore.dylib)
+	darling_ppc_executable(prog SOURCES ${CMAKE_BINARY_DIR}/prog.c)
+	darling_ppc_mirror(mirror "${CMAKE_BINARY_DIR}/mirror-src" "${CMAKE_BINARY_DIR}/mirror-dst")
+	darling_ppc_prebuilt_library(runtime libruntime.dylib INSTALL_NAME /usr/lib/libruntime.dylib)
+	# defined in a directory, as the units of the real build are: a library defined by a deferred call of the top-level
+	# directory itself comes after the aggregate targets
+	add_subdirectory(units)
+	if (NOT NO_MERGE)
+		add_library(core SHARED IMPORTED)
+		set_target_properties(core PROPERTIES IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/libcore.dylib")
+		darling_ppc_merge(core core)
+	endif ()
+endif ()
+
+# the dependencies of a target that were added with add_dependencies(), as a sorted list
+function(manual_dependencies out target)
+	get_target_property(dependencies ${target} MANUALLY_ADDED_DEPENDENCIES)
+	if (NOT dependencies)
+		set(dependencies "")
+	endif ()
+	list(REMOVE_DUPLICATES dependencies)
+	list(SORT dependencies)
+	set(${out} "${dependencies}" PARENT_SCOPE)
+endfunction()
+
+function(expect_equal what actual expected)
+	if (NOT actual STREQUAL expected)
+		message(FATAL_ERROR "${what}: expected '${expected}', got '${actual}'")
+	endif ()
+endfunction()
+
+# runs after the deferred call of darling_ppc.cmake that defines the aggregate targets
+function(check_aggregates)
+	if (NO_LIBRARIES)
+		if (TARGET ppc-slices OR TARGET ppc-slices-merged)
+			message(FATAL_ERROR "the aggregate targets are defined without a library")
+		endif ()
+		return()
+	endif ()
+	# the Linux part alone defines no aggregate targets
+	if (NOT DARLING_BUILD_MACHO)
+		if (TARGET ppc-slices OR TARGET ppc-slices-merged)
+			message(FATAL_ERROR "the aggregate targets are defined")
+		endif ()
+		return()
+	endif ()
+	# a build without the units that have the generators has the aggregates, and the compiles wait for nothing
+	if (OMIT_GENERATOR STREQUAL ALL)
+		manual_dependencies(dependencies core_ppc)
+		expect_equal("core_ppc" "${dependencies}" "dylib1.10.5_ppc;${APPLE_TARGET_TRIPLET_PRIMARY}-ld")
+		if (NOT TARGET ppc-slices)
+			message(FATAL_ERROR "ppc-slices is not defined")
+		endif ()
+		return()
+	endif ()
+	manual_dependencies(slices ppc-slices)
+	expect_equal("ppc-slices" "${slices}" "core_ppc;dylib1.10.5_ppc;prog_ppc;runtime_ppc;stat_ppc")
+	manual_dependencies(merges ppc-slices-merged)
+	expect_equal("ppc-slices-merged" "${merges}" "core_ppc_merge")
+	# what compiles waits for the generated headers; the targets that only copy or merge do not
+	foreach (target IN ITEMS core_ppc core_ppc_firstpass stat_ppc prog_ppc objs_ppc_objects dylib1.10.5_ppc)
+		manual_dependencies(dependencies ${target})
+		foreach (generator IN LISTS generators)
+			if (NOT generator IN_LIST dependencies)
+				message(FATAL_ERROR "${target} does not wait for ${generator} (${dependencies})")
+			endif ()
+		endforeach ()
+	endforeach ()
+	# the targets that copy files, or prepare sources, wait for nothing
+	foreach (target IN ITEMS runtime_ppc mirror)
+		manual_dependencies(dependencies ${target})
+		expect_equal("${target}" "${dependencies}" "")
+	endforeach ()
+endfunction()
+
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL check_aggregates)
