@@ -145,6 +145,11 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
+	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
+	{ "InterfaceLib", "SystemClick", nothing_to_do },
+	{ "InterfaceLib", "CloseDeskAcc", nothing_to_do },
+	{ "InterfaceLib", "SystemEdit", cfm_tb_system_edit },
+	{ "InterfaceLib", "Delay", cfm_tb_delay },
 	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
 	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
 	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },

@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#define _POSIX_C_SOURCE 200809L
 #include "cfm_toolbox.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "cfm_bridge.h"
 
@@ -454,4 +457,42 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
 
 	(void)args;
 	return carbon(env, "ZeroScrap", "ClearCurrentScrap", a, result);
+}
+
+/* ---- Desk Manager, Operating System Utilities ---- */
+
+/* SystemTask(), SystemClick(theEvent, theWindow) and CloseDeskAcc(refNum) are do-nothing rows (cfm_bridge.c): Darling has
+   no desk accessories (OpenDeskAcc opens none, GUESS T5), so there is no system window to give time to, to click in or to
+   close. SystemEdit(editCmd) says the command was not handled (FALSE), so that the application does the editing itself
+   (GUESS T16). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+enum { TICKS_PER_SECOND = 60, NANOSECONDS = 1000000000 };
+
+/* Delay(numTicks, *finalTicks): waits numTicks ticks, a tick being 1/60 second, and stores TickCount in *finalTicks
+   (Inside Macintosh: Operating System Utilities). A NIL finalTicks is not written (GUESS T17). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_delay)
+{
+	uint64_t ns = (uint64_t)args[0] * NANOSECONDS / TICKS_PER_SECOND;
+	struct timespec left = { (time_t)(ns / NANOSECONDS), (long)(ns % NANOSECONDS) };
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, ticks;
+	uint8_t *final = NULL;
+	const char *m;
+
+	(void)result;
+	if (args[1] != 0 && (final = env->guest(env->ctx, args[1], 4)) == NULL)
+		return refusal("Delay", "finalTicks does not point into guest memory", "");
+	while (nanosleep(&left, &left) != 0 && errno == EINTR)
+		;
+	if (final == NULL)
+		return NULL;
+	if ((m = carbon(env, "Delay", "TickCount", a, &ticks)) != NULL)
+		return m;
+	put32(final, ticks);
+	return NULL;
 }

@@ -71,3 +71,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for
   GetCurrentScrap, ClearCurrentScrap, GetScrapFlavorSize, GetScrapFlavorData and PutScrapFlavor, read off Darling's own
   Scrap.h and ScrapManager.c (including the new reference that a clear gives). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Desk Manager and Delay (SystemTask, SystemClick, SystemEdit, CloseDeskAcc, Delay): Inside Macintosh: Devices, Desk
+  Manager (the four routines act on desk accessories, which Darling does not have), and Operating System Utilities (Delay and
+  TickCount, a tick being 1/60 second). Apple's public archive; no binary was read.

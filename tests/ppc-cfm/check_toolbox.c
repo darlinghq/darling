@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#define _POSIX_C_SOURCE 200809L  /* clock_gettime, under -std=c11 */
 /* The classic Toolbox bridge routines of cfm_toolbox.c, run with a fake of Darling's Carbon: a recorder of the
    Carbon calls (which routine, which r3 to r8) and a guest memory of 512 bytes at a fixed address. */
 #include "cfm_bridge.h"
 #include "cfm_test.h"
+
+#include <time.h>
 
 enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 0x20000, MAX_CALLS = 32, SCRATCH_AT = GUEST_BASE + 256 };
 
@@ -10,9 +13,9 @@ enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 0x20000, MAX_CALLS = 32, SCRATCH_AT =
 static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
-	"MemError" };
+	"MemError", "TickCount" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -697,9 +700,73 @@ static void test_scrap(void)
 		&& strstr(m, "ZeroScrap") != NULL);
 }
 
+static double seconds_since(const struct timespec *start)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (double)(now.tv_sec - start->tv_sec) + (double)(now.tv_nsec - start->tv_nsec) / 1e9;
+}
+
+/* The Desk Manager's do-nothing rows and SystemEdit, and Delay with the clock */
+static void test_desk_and_delay(void)
+{
+	static const char *const nothing[] = { "SystemTask", "SystemClick", "CloseDeskAcc" };
+	enum { FINAL = GUEST_BASE + 0x1100 };
+	struct rig g;
+	struct timespec start;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < 3; i++) {
+		rig_init(&g);
+		CHECK(nothing[i], call(&g, nothing[i], 0x1234, 0x5678, 0, 0, &result) == NULL && g.f.call_count == 0
+			&& g.f.scratch_asked == 0 && result == 0x1234);
+	}
+	rig_init(&g);
+	CHECK("SystemEdit says the command was not handled", call(&g, "SystemEdit", 3, 0, 0, 0, &result) == NULL && result == 0
+		&& g.f.call_count == 0);
+
+	rig_init(&g);
+	g.f.returns = 0xABCD1234u;
+	fill(&g, FINAL, 0xEE, 8);
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	CHECK("Delay waits and stores TickCount", call(&g, "Delay", 10, FINAL, 0, 0, &result) == NULL
+		&& one_call(&g, I_TICKCOUNT, 0, 0, 0) && be32(&g, FINAL) == 0xABCD1234u && g.f.mem[FINAL - GUEST_BASE + 4] == 0xEE);
+	CHECK("for 10 ticks, 167 milliseconds, and no more than 250", seconds_since(&start) >= 0.165 && seconds_since(&start) < 0.25);
+	rig_init(&g);
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	CHECK("a Delay of no ticks does not wait", call(&g, "Delay", 0, FINAL, 0, 0, &result) == NULL && one_call(&g, I_TICKCOUNT, 0, 0, 0)
+		&& seconds_since(&start) < 0.1);
+	rig_init(&g);
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	CHECK("a NIL finalTicks is served and Carbon is not asked for the time", call(&g, "Delay", 10, 0, 0, 0, &result) == NULL
+		&& g.f.call_count == 0 && seconds_since(&start) >= 0.165);
+	rig_init(&g);
+	g.f.returns = 0xABCD1234u;
+	CHECK("a finalTicks in the last 4 bytes of guest memory is served", call(&g, "Delay", 0, GUEST_BASE + GUEST_SIZE - 4, 0, 0, &result)
+		== NULL && be32(&g, GUEST_BASE + GUEST_SIZE - 4) == g.f.returns);
+	m = call(&g, "Delay", 0, GUEST_BASE + GUEST_SIZE - 3, 0, 0, &result);
+	CHECK("and one that ends past it is refused by name", m != NULL && strstr(m, "Delay") != NULL);
+	rig_init(&g);
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	m = call(&g, "Delay", 10, 0x10, 0, 0, &result);
+	CHECK("a finalTicks outside guest memory is refused by name before the wait", m != NULL && strstr(m, "Delay") != NULL
+		&& seconds_since(&start) < 0.1 && g.f.call_count == 0);
+	rig_init(&g);
+	g.f.hidden = I_TICKCOUNT;
+	m = call(&g, "Delay", 0, FINAL, 0, 0, &result);
+	CHECK("Delay without TickCount is refused by name", m != NULL && strstr(m, "Delay") != NULL && strstr(m, "TickCount") != NULL);
+	rig_init(&g);
+	g.env.tb = NULL;
+	m = call(&g, "Delay", 0, FINAL, 0, 0, &result);
+	CHECK("Delay in an environment without Carbon is refused by name", m != NULL && strstr(m, "Delay") != NULL);
+}
+
 static void test_table(void)
 {
-	static const char *const names[] = { "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
+	static const char *const names[] = { "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText" };
 	unsigned i;
@@ -720,6 +787,7 @@ int main(void)
 	test_measure_text_largest();
 	test_menus();
 	test_scrap();
+	test_desk_and_delay();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
