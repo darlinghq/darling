@@ -65,3 +65,13 @@ if(PEF_BUILD_PEFCHECK)
 	target_compile_options(pefcheck PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
 	target_link_libraries(pefcheck PRIVATE pef_host)
 endif()
+
+# Lists the imports of PEF files (input of tests/ppc-cfm/coverage/coverage.py); small and checked by ctest
+add_executable(pefimports ${PEF_DIR}/tools/pefimports.c)
+target_compile_options(pefimports PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_link_libraries(pefimports PRIVATE pef_host)
+find_program(PEF_PYTHON3 python3)
+if(PEF_PYTHON3)
+	add_test(NAME pefimports_fixture COMMAND ${PEF_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/pefimports_test.py
+		$<TARGET_FILE:pefimports> $<TARGET_FILE:make_pef_cfm_fixture>)
+endif()
