@@ -17,6 +17,7 @@ struct fake {
 	unsigned maps, protects, flushes, lookups;
 	uint32_t flushed_at, flushed_length;
 	int flushed_after_stores;  /* the words in the flushed range were already the code's when flush was called */
+	int protected_after_flush;  /* the code was flushed before it was made executable */
 	uint8_t *region[4];
 	uint32_t length[4], address[4];
 	uint8_t *protected_host;
@@ -79,6 +80,7 @@ static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 	struct fake *f = ctx;
 
 	f->protects++;
+	f->protected_after_flush = f->flushes == 1;
 	f->protected_host = host; f->protected_length = length; f->protected_prot = prot;
 	return !f->fail_protect;
 }
@@ -152,6 +154,7 @@ static void test_install(void)
 	CHECK("the code, and only the code, was flushed once", g.f.flushes == 1 && g.f.flushed_at == g.f.address[0]
 		&& g.f.flushed_length == 4 * cfm_stdclib_code_words);
 	CHECK("the flush came after the words were stored: a guest told to run them must see them", g.f.flushed_after_stores);
+	CHECK("the code was flushed before it was made executable", g.f.protected_after_flush);
 	CHECK("only the code page is protected, read and execute", g.f.protects == 1 && g.f.protected_host == g.f.region[0]
 		&& g.f.protected_length == 4096 && g.f.protected_prot == (CFM_PROT_READ | CFM_PROT_EXEC));
 	vec = sj;
