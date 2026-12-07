@@ -92,7 +92,7 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 			err->miss = r.miss;
 	}
 	if (st == CFM_OK)
-		st = cfm_protect_sections(&c, host, s.hosts, err);
+		st = cfm_protect_sections(&c, host, s.hosts, s.sections, err);
 	if (st == CFM_OK)
 		out->entries = io.entries;
 	scratch_free(&s);
