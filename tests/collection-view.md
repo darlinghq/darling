@@ -225,3 +225,28 @@ directory.
   `public.movie` keeps neither). `canReadObjectForClasses:options:` answers as `readObjectsForClasses:options:` reads.
 - On a pasteboard that holds only a list of file names, `availableTypeFromArray:` finds `public.file-url`, and
   `stringForType:` / `dataForType:` of it give the first file's URL string.
+
+## Archiving a flow layout
+
+Observed by archiving layouts and a collection view with `NSKeyedArchiver` and the public API on macOS 26.1 (a third
+host, not host A or B; the keys below are what its archive holds). Pinned by `tests/src/uifoundation_flow_layout_coding.m`,
+which writes these keys itself and checks what the decoder makes of them.
+
+- A collection view archives its layout inside a private core object under `NSCollectionViewCore`. The core holds the
+  layout under `UICollectionLayout`, `UIAllowsMultipleSelection` (a number, present when YES) and `UIAllowsSelection`
+  (the number 0, present when the view isn't selectable).
+- A flow layout holding the defaults (item size 50×50, spacings 10, no insets, no header or footer size, vertical, nothing
+  pinned) archives no keys. One with every public setting changed archives: `NSItemSize`, `NSHeaderReferenceSize` and
+  `NSFooterReferenceSize` (NSValue sizes), `NSSectionInset` (an NSValue of edge insets), `NSInteritemSpacing`,
+  `NSLineSpacing` (numbers), `NSScrollDirection` (1 for horizontal) and `NSSectionHeadersPinToVisibleBounds`,
+  `NSSectionFootersPinToVisibleBounds` (1).
+- The estimated item size was not among the archived keys (the probe left it at its default, so whether it is archived
+  once set is not known).
+- `uifoundation_flow_layout_coding` was also run on macOS 10.14.4 and 26.7.3 (x86_64). Every decoding, encoding and
+  `_NSCollectionViewCore` check passes on both. Its last part (frames of a collection view's items) puts the view in
+  a scroll view: a collection view in none gives the layout a content size of 0 × 0 on macOS 26.7.3. With the scroll
+  view the frames are those of the layout tests above, and the whole test passes on 10.14.4 and 26.7.3.
+- Decoding never raises for a value of an unexpected kind, on either version: a value that is not an NSValue (a string)
+  is ignored and the field keeps its default; an NSValue whose contents are as large as the field is read as the field
+  (a point as an item size, a rectangle as section insets); any other NSValue (insets as a size, an NSNumber) sets the
+  field to zero; a scroll direction of 7 or -1 is kept as it is.

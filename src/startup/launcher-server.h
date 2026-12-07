@@ -84,6 +84,11 @@ enum launcher_server_check launcherOpenRootlessNamespaces(int procfd, const stru
 int launcherFindPrefixServer(const char* procPath, const char* prefix, uid_t uid,
 	const char* serverPath, pid_t* pid);
 
+// Like launcherFindPrefixServer(), for a darlingserver whose prefix, however it was spelt, has the
+// work directory ("<prefix>.workdir", not followed if a link) that workdir describes.
+int launcherFindWorkdirServer(const char* procPath, const struct stat* workdir, uid_t uid,
+	const char* serverPath, pid_t* pid);
+
 // Whether a Linux status file describes a process that is the first process
 // (pid 1) of a pid namespace below the one the status was read in, that is,
 // its NSpid line has more than one entry and the last is 1.
@@ -104,6 +109,10 @@ int launcherFindOrphanedInit(const char* procPath, const char* prefix, uid_t uid
 // Parses the first two NUL-terminated arguments from Linux /proc/PID/cmdline.
 bool launcherServerCommandLineMatchesPrefix(const char* cmdline, size_t length,
 	const char* prefix);
+
+// Whether the prefix argument of a darlingserver command line names the work directory that workdir describes.
+bool launcherServerCommandLineMatchesWorkdir(const char* cmdline, size_t length,
+	const struct stat* workdir);
 
 // Extract the real uid from the Linux Uid status line. The real uid remains
 // the invoking user even while darlingserver temporarily has effective uid 0.

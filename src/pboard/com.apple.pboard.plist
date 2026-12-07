@@ -12,6 +12,8 @@
 	<dict>
 		<key>com.apple.pasteboard.1</key>
 		<true/>
+		<key>com.apple.pasteboard.1.mach</key>
+		<true/>
 	</dict>
 	<key>POSIXSpawnType</key>
 	<string>Interactive</string>

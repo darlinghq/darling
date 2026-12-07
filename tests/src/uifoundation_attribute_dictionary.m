@@ -1,7 +1,7 @@
-// UIFoundation's NSAttributeDictionary must answer the two class methods that frameworks outside UIFoundation send it
-// (+emptyAttributeDictionary, +newWithDictionary:) and behave as an NSDictionary, including the primitive initializer.
-// Before this test, both class methods were "unrecognized selector" exceptions. The expectations marked QUIRK are
-// undocumented behaviour of the system class, observed black-box on macOS 26.7.3 and 10.14.4.
+// UIFoundation's NSAttributeDictionary must answer the methods that frameworks outside UIFoundation send it
+// (+emptyAttributeDictionary, +newWithDictionary:, -newWithKey:object:) and behave as an
+// NSDictionary, including the primitive initializer. The +emptyAttributeDictionary/+newWithDictionary: QUIRK cases
+// were observed black-box on macOS 26.7.3 and 10.14.4; -newWithKey:object: was observed on the same systems (it has no class method).
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -76,6 +76,55 @@ int main(void)
         NSDictionary *decoded = [NSKeyedUnarchiver unarchiveObjectWithData:archived];
         expect([decoded isEqualToDictionary:source], "a keyed archive round trip keeps the entries");
         [attrs release];
+
+        // QUIRK: -newWithKey:object: exists as an instance method only (macOS 26.7.3 and 10.14.4, black-box observation).
+        expect(![c respondsToSelector:@selector(newWithKey:object:)], "there is no +newWithKey:object:");
+        expect([empty respondsToSelector:@selector(newWithKey:object:)], "-newWithKey:object: is implemented");
+        NSDictionary *single = [empty performSelector:@selector(newWithKey:object:) withObject:@"NSFont" withObject:@"f1"];
+        expect([single isKindOfClass:c] && [single count] == 1 && [[single objectForKey:@"NSFont"] isEqual:@"f1"],
+               "-newWithKey:object: on emptyAttributeDictionary creates a single-entry dictionary");
+        expect([empty count] == 0, "-newWithKey:object: leaves the shared empty instance empty");
+        NSDictionary *added = [single performSelector:@selector(newWithKey:object:) withObject:@"NSColor" withObject:@"c1"];
+        expect([added count] == 2 && [[added objectForKey:@"NSFont"] isEqual:@"f1"] && [[added objectForKey:@"NSColor"] isEqual:@"c1"],
+               "-newWithKey:object: adds a key without mutating the receiver");
+        expect([single count] == 1, "-newWithKey:object: leaves receiver unchanged");
+        NSDictionary *updated = [added performSelector:@selector(newWithKey:object:) withObject:@"NSFont" withObject:@"f2"];
+        expect([updated count] == 2 && [[updated objectForKey:@"NSFont"] isEqual:@"f2"],
+               "-newWithKey:object: replaces an existing key");
+        expect([[added objectForKey:@"NSFont"] isEqual:@"f1"], "-newWithKey:object: leaves the receiver's values unchanged");
+        // Not observed on the system class (it leaves a nil object undefined): this implementation removes the key.
+        NSDictionary *removedAbsent = [updated performSelector:@selector(newWithKey:object:) withObject:@"MissingKey" withObject:nil];
+        expect([removedAbsent count] == 2 && [removedAbsent isEqualToDictionary:updated],
+               "-newWithKey:object:nil for an absent key keeps existing entries");
+        [removedAbsent release];
+        NSDictionary *removed = [updated performSelector:@selector(newWithKey:object:) withObject:@"NSColor" withObject:nil];
+        expect([removed count] == 1 && [removed objectForKey:@"NSColor"] == nil && [[removed objectForKey:@"NSFont"] isEqual:@"f2"],
+               "-newWithKey:object:nil removes the key");
+        NSDictionary *emptied = [removed performSelector:@selector(newWithKey:object:) withObject:@"NSFont" withObject:nil];
+        expect(emptied == empty, "-newWithKey:object:nil removing the last key returns the shared empty instance");
+        NSUInteger rcBefore = [single retainCount];
+        NSDictionary *nilKeyInst = [single performSelector:@selector(newWithKey:object:) withObject:nil withObject:@"x"];
+        expect(nilKeyInst == single && [single retainCount] == rcBefore + 1,
+               "-newWithKey:nil object: returns +1 retained self");
+        [nilKeyInst release];
+
+        // A non-NSCopying key raises NSInvalidArgumentException, without leaking the result under MRC.
+        NSObject *nonCopying = [[NSObject alloc] init];
+        BOOL threwInst = NO;
+        @try {
+            id bad = [single performSelector:@selector(newWithKey:object:) withObject:nonCopying withObject:@"v"];
+            [bad release];
+        } @catch (NSException *e) {
+            threwInst = [[e name] isEqualToString:NSInvalidArgumentException];
+        }
+        expect(threwInst, "-newWithKey:object: with non-NSCopying key raises NSInvalidArgumentException");
+        [nonCopying release];
+
+        [emptied release];
+        [removed release];
+        [updated release];
+        [added release];
+        [single release];
     }
     if (failures) return 1;
     printf("PASS\n");

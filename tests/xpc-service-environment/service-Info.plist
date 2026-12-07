@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>service</string>
+	<key>CFBundleIdentifier</key>
+	<string>org.example.xpcenv.service</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>XPCService</key>
+	<dict>
+		<key>ServiceType</key>
+		<string>Application</string>
+		<key>EnvironmentVariables</key>
+		<dict>
+			<key>XPCENV_FIRST</key>
+			<string>value one</string>
+			<key>XPCENV_SECOND</key>
+			<string>two=2</string>
+			<key>XPCENV_NUMBER</key>
+			<integer>5</integer>
+		</dict>
+	</dict>
+</dict>
+</plist>

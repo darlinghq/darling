@@ -1,0 +1,97 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _MLDR_EMU_PPC_BACKEND_H_
+#define _MLDR_EMU_PPC_BACKEND_H_
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// What mldr and the PowerPC CPU backend (libdarling-ppc.so, emu/ppc/backend/) share. The backend runs 32-bit
+// PowerPC code in user mode; the guest's memory is the low 4 GiB of the process (a guest address is the host
+// address), in big-endian byte order. Everything else is mldr's: the guest's system calls, its faults and the
+// time base.
+//
+// The backend exports darling_ppc_abi_version, which returns this number; mldr refuses a backend with another.
+// Bump it on any change below.
+#define EMU_PPC_BACKEND_ABI_VERSION 1U
+
+// The registers of a guest thread, as the backend hands them to mldr and takes them back.
+struct emu_ppc_cpu {
+	uint32_t gpr[32];
+	// the address of the next instruction to run
+	uint32_t pc;
+	uint32_t lr;
+	uint32_t ctr;
+	uint32_t cr;
+	uint32_t xer;
+	uint32_t fpscr;
+	uint32_t vrsave;
+	// what the guest reads as SPR 259 (SPRG3): the thread's TSD base
+	uint32_t tsd_base;
+	// the floating-point registers, as the IEEE double bits
+	uint64_t fpr[32];
+};
+
+// What stopped the guest besides a system call.
+enum emu_ppc_exception {
+	// an illegal or privileged instruction, or a trap (tw, twi); cause: EMU_PPC_CAUSE_*
+	EMU_PPC_EXCEPTION_PROGRAM = 1,
+	// a misaligned lwarx, stwcx. or other access that has to be aligned; address: the address accessed
+	EMU_PPC_EXCEPTION_ALIGNMENT = 2,
+	// an access that the backend found to be invalid (eciwx, ecowx); address: the address accessed
+	EMU_PPC_EXCEPTION_DATA = 3,
+};
+
+// The cause of EMU_PPC_EXCEPTION_PROGRAM (the bits of SRR1 the architecture defines for it)
+#define EMU_PPC_CAUSE_FLOATING_POINT (1U << 20)
+#define EMU_PPC_CAUSE_ILLEGAL (1U << 19)
+#define EMU_PPC_CAUSE_PRIVILEGED (1U << 18)
+#define EMU_PPC_CAUSE_TRAP (1U << 17)
+
+// What a callback tells the backend to do next
+enum emu_ppc_next {
+	EMU_PPC_CONTINUE = 0,
+	// darling_ppc_run returns: the guest thread is over
+	EMU_PPC_STOP = 1,
+};
+
+struct emu_ppc_host_ops {
+	// An sc instruction, `inst`; cpu->pc is the instruction after it. The registers in `cpu` may be changed.
+	enum emu_ppc_next (*system_call)(struct emu_ppc_cpu* cpu, uint32_t inst);
+	// cpu->pc is the instruction that raised the exception; it runs again unless cpu->pc is changed.
+	enum emu_ppc_next (*exception)(struct emu_ppc_cpu* cpu, enum emu_ppc_exception kind, uint32_t cause,
+		uint32_t address);
+	// The 64-bit time base, which mftb reads.
+	uint64_t (*time_base)(void);
+};
+
+typedef uint32_t (*emu_ppc_abi_version_fn)(void);
+// Runs a guest thread from the registers in `cpu` on the calling host thread, until a callback returns
+// EMU_PPC_STOP. `cpu` then holds the thread's registers.
+typedef void (*emu_ppc_run_fn)(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // _MLDR_EMU_PPC_BACKEND_H_

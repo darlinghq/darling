@@ -1,0 +1,27 @@
+# libXi (XInput 2), through libXi.dylib (src/native)
+library Xi
+soname libXi.so.6
+import X11-common.hostinc
+fn XIQueryDevice ret:countp=3
+fn XISelectEvents 3:in 3:count=4
+fn XIGetSelectedEvents ret:countp=3
+fn XIListProperties ret:countp=3
+
+# arrays of the given length (an argument): their elements are the same bytes for i386 code, but not for ppc code,
+# whose byte order differs, so all of them are converted
+fn XIGrabButton 9:in 11:inout 11:count=10
+fn XIGrabKeycode 8:in 10:inout 10:count=9
+fn XIGrabEnter 8:in 10:inout 10:count=9
+fn XIGrabFocusIn 7:in 9:inout 9:count=8
+fn XIGrabTouchBegin 5:in 7:inout 7:count=6
+fn XIGrabPinchGestureBegin 7:in 9:inout 9:count=8
+fn XIGrabSwipeGestureBegin 7:in 9:inout 9:count=8
+fn XIUngrabButton 6:in 6:count=5
+fn XIUngrabKeycode 6:in 6:count=5
+fn XIUngrabEnter 5:in 5:count=4
+fn XIUngrabFocusIn 5:in 5:count=4
+fn XIUngrabTouchBegin 5:in 5:count=4
+fn XIUngrabPinchGestureBegin 5:in 5:count=4
+fn XIUngrabSwipeGestureBegin 5:in 5:count=4
+fn XIChangeHierarchy 2:in 2:count=3
+fn XIBarrierReleasePointers 2:in 2:count=3

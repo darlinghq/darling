@@ -10,10 +10,17 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef __LP64__
+int main(void)
+{
+	printf("PASSED (QuickDraw is 32-bit only)\n");
+	return 0;
+}
+#else
+
 void RGBBackColor(const RGBColor *);
 void EraseRect(const Rect *);
 void GetCPixel(short, short, RGBColor *);
-void DrawPicture(Handle, const Rect *);
 
 static int g_failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %d: %s\n", __LINE__, #c); g_failures++; } } while (0)
@@ -108,14 +115,14 @@ int main(void)
 
 		EraseRect(&b);
 		SetRect(&r, 20, 20, 22, 21);
-		DrawPicture(h, &r);
+		DrawPicture((PicHandle) h, &r);
 		CHECK(QDError() == noErr);
 		CHECK(same(20, 20, red) && same(21, 20, blue));
 		CHECK(same(19, 20, white) && same(22, 20, white) && same(20, 21, white));
 		// the picture is scaled to the destination rectangle
 		EraseRect(&b);
 		SetRect(&r, 10, 10, 14, 12);
-		DrawPicture(h, &r);
+		DrawPicture((PicHandle) h, &r);
 		CHECK(QDError() == noErr);
 		CHECK(same(10, 10, red) && same(11, 11, red) && same(12, 10, blue) && same(13, 11, blue));
 		DisposeHandle(h);
@@ -124,7 +131,7 @@ int main(void)
 		h = makePicture(CFDataGetBytePtr(image), (size_t) CFDataGetLength(image), codecs[i], 40);
 		EraseRect(&b);
 		SetRect(&r, 20, 20, 22, 21);
-		DrawPicture(h, &r);
+		DrawPicture((PicHandle) h, &r);
 		CHECK(QDError() == -11005);
 		CHECK(same(20, 20, white));
 		DisposeHandle(h);
@@ -137,7 +144,7 @@ int main(void)
 
 		EraseRect(&b);
 		SetRect(&r, 20, 20, 22, 21);
-		DrawPicture(h, &r);
+		DrawPicture((PicHandle) h, &r);
 		CHECK(QDError() == -11005);
 		CHECK(same(20, 20, white));
 		DisposeHandle(h);
@@ -146,3 +153,5 @@ int main(void)
 	printf("%s\n", g_failures ? "FAILED" : "PASSED");
 	return g_failures != 0;
 }
+
+#endif

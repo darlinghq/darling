@@ -19,8 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
-// The two class methods are not public API; their semantics (a shared empty instance, and a +1 copy of the given
-// dictionary) were established by black-box observation of the system class, see NSAttributeDictionary.m.
+// These methods are not public API; their semantics were established by black-box observation of the system class,
+// see NSAttributeDictionary.m.
 // The storage is declared here, not in the @implementation: the i386 slice uses the fragile ABI.
 @interface NSAttributeDictionary : NSDictionary {
 @private
@@ -29,5 +29,6 @@
 
 + (id)emptyAttributeDictionary;
 + (id)newWithDictionary:(NSDictionary *)dictionary;
+- (id)newWithKey:(id)key object:(id)object;
 
 @end

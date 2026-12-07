@@ -99,3 +99,83 @@ darling-swift.
 - Use: installed as `/System/Library/Sounds/<Name>.aiff` in the prefix, where `+[NSSound
   soundNamed:]` finds them, with the licence text and `SOURCES.txt` under
   `usr/share/licenses/darling-system-sounds`.
+
+## 32-bit PowerPC slice (`DARLING_PPC`), several repositories
+
+Material of the opt-in ppc slice that is not Darling's own work. Everything else in the slice was written for Darling or
+is Darling's own sources built for ppc.
+
+- **GCC runtime libraries**: the ppc `libstdc++.6.dylib` and `libgcc_s.1.1.dylib` shipped by `src/external/libstdcxx` are the
+  libraries of the GCC 16.2.0 powerpc-apple-darwin8 cross toolchain, unmodified except for install names and dependency
+  paths. Licence: GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (source:
+  <https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/>; see `GCC-RUNTIME-LICENSE.md` in that repository). They are installed with the
+  slice and not linked into other code.
+- **Apple Public Source License 2.0 releases used as material** (apple-oss-distributions, the Mac OS X 10.5 era), files
+  copied with their licence headers kept:
+  - `Libc-498.1.7`: `ppc/sys/{setjmp,_setjmp,longjmp,_longjmp}.s` and `_setjmp.h`, in `src/external/libplatform/src/setjmp/ppc/`
+    (the includes changed).
+  - `xnu-1228.15.4`: `osfmk/mach/ppc/{boolean,exception,kern_return,ndr_def,processor_info,rpc,thread_state}.h` and
+    `osfmk/ppc/cpu_capabilities.h`, in `src/external/xnu`; the macro vocabulary of `libsyscall/custom/SYS.h` was read
+    and rewritten for Darling's entry points.
+  - `architecture-229`: `ppc/{alignment,ansi,asm_help,basic_regs,byte_order,cframe,fp_regs,limits,macro_help,pseudo_inst,reg_help}.h`,
+    in `src/external/architecture` (and the SDK headers under `Developer/`).
+- Releases that were only read, from which nothing was copied: `Libsystem-111.1.4` (the shape of the 10.5 libSystem),
+  `objc4-371.2` (the ppc register use and `marg_list` layout, for the newly written `objc-msg-ppc.s`), `CF-476.18` (which
+  functions existed on 10.5) and `dyld-96.2`.
+
+## FEX, `src/startup/mldr/emu/fex/darling_fexcore_*` and the `libdarling-fexcore.so` shim
+
+- Copyright (c) 2019 Ryan Houdek <Sonicadvance1@gmail.com>.
+- Source: <https://github.com/FEX-Emu/FEX>, commit 8e95a994a.
+- Adapted into this repository: `darling_fexcore_signals.cpp` and `darling_fexcore_sigframe.cpp` (from
+  `Source/Tools/LinuxEmulation/LinuxSyscalls/SignalDelegator.cpp` and
+  `SignalDelegator/GuestFramesManagement.cpp`: guest signal frame setup and restore, the host context
+  saved around a guest handler, signal deferral), `darling_fexcore_sigstack.cpp` (the per-thread host
+  signal stack that a handler finds its thread from, after `SignalDelegator::RegisterTLSState`) and
+  `darling_fexcore_adapter.cpp` (the call-return stack and GDT setup of a new thread, after
+  `Source/Tools/LinuxEmulation/LinuxSyscalls/ThreadManager.cpp`). The reset of the call-return stack
+  pointer when it faults on a guard page, in `darling_fexcore_signals.cpp` and `emu_signal_checks.h`, is
+  after `SyscallHandler::HandleSegfault` in `Source/Tools/LinuxEmulation/LinuxSyscalls/SyscallsSMCTracking.cpp`.
+- Compiled into the shim from the FEX tree it is built against, unmodified: FEXCore's static libraries,
+  `FEXCore/Source/Utils/AllocatorHooks.cpp`, `Source/Common/HostFeatures.cpp`, `Source/Common/CPUInfo.cpp`,
+  `Source/Common/Linux/LinuxVersion.cpp`, and the headers `Source/Tools/LinuxEmulation/ArchHelpers/MContext.h`
+  and `UContext.h`. FEXCore links FEX's bundled cephes (BSD, `External/cephes/LICENSE`) and Berkeley
+  SoftFloat 3e (BSD 3-clause, notice in its source files).
+- Shipped: a build with `-DWITH_FEXCORE=ON` installs this file, FEX's `LICENSE` and cephes' `LICENSE`
+  under `usr/share/licenses/darling-fexcore` in the Darling prefix, next to the shim's package contents.
+- Licence: MIT:
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+  > associated documentation files (the "Software"), to deal in the Software without restriction,
+  > including without limitation the rights to use, copy, modify, merge, publish, distribute,
+  > sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or
+  > substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+  > NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  > NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+  > OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+  > CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## dlmalloc, `src/startup/mldr/emu/dlmalloc/malloc.c`
+
+- What: Doug Lea's malloc, version 2.8.6, unmodified. mldr compiles it into `emu/emu_lowheap32.c`, which configures it
+  to take its memory from the i386 guest allocator below 4 GiB.
+- Upstream: <https://gee.cs.oswego.edu/pub/misc/malloc.c> (SHA-256 of the imported file:
+  `be7be56b40b4b31417e74e77687f9b96127ea6cae534cf236aee40a4c739508d`).
+- Licence: MIT No Attribution (MIT-0). It was public domain (CC0) before Doug Lea re-licensed it in 2023.
+  Copyright 2023 Doug Lea.
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  > documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  > the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+  > permit persons to whom the Software is furnished to do so.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+  > THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  > SOFTWARE.
