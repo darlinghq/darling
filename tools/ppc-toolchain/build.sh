@@ -191,7 +191,8 @@ sysroot_submodules() {
 	need_tools find git awk realpath xargs sort
 	[[ -d $inc ]] || die "$inc does not exist"
 	gitlinks=$(git -C "$repo" ls-files -s | awk '$1 == "160000" { print $4 }')
-	find "$inc" -type l -printf '%h/%l\0' | xargs -0 -r realpath -m -s --relative-to="$repo" |
+	# realpath without -s follows chains of links (IOKit -> System/.../Headers -> a submodule) as far as they exist
+	find "$inc" -type l -print0 | xargs -0 -r realpath -m --relative-to="$repo" |
 		awk -v gitlinks="$gitlinks" 'BEGIN { n = split(gitlinks, g, "\n") }
 			{ for (i = 1; i <= n; i++) if (index($0 "/", g[i] "/") == 1) { print g[i]; next } }' | sort -u
 }
