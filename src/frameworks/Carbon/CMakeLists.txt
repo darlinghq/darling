@@ -93,7 +93,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Carbon
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		REEXPORT CarbonSound HIToolbox Help Ink NavigationServices SecurityHI SpeechRecognition OpenScripting ApplicationServices
+		REEXPORT CarbonSound HIToolbox Help Ink NavigationServices SecurityHI SpeechRecognition OpenScripting Print ApplicationServices
 		LIBRARIES system)
 	add_dependencies(Carbon_ppc cf_ppc_mirror)
 	darling_ppc_merge(Carbon Carbon)
