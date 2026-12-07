@@ -25,8 +25,6 @@ class DefaultOutputAU : public AUHAL
 {
 public:
 	DefaultOutputAU(AudioComponentInstance inInstance);
-	OSStatus GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement, UInt32& outDataSize, Boolean& outWritable) override;
-	OSStatus SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement, const void* inData, UInt32 inDataSize) override;
 };
 
 #endif
