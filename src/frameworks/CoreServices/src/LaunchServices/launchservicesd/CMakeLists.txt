@@ -3,6 +3,8 @@ project(launchservicesd)
 set(sources
 	launchservicesd.m
 	LSBundle.m
+	LSDMachListener.m
+	../LSDMach.c
 )
 
 add_darling_executable(launchservicesd ${sources})

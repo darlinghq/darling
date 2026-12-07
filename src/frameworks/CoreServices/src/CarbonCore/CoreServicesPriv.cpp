@@ -26,6 +26,8 @@ int _CSGetProcessorArchitecture(void)
 	return CPU_TYPE_I386;
 #elif defined(__arm64__) || defined(__aarch64__)
 	return CPU_TYPE_ARM64;
+#elif defined(__ppc__)
+	return CPU_TYPE_POWERPC;
 #else
 #error Unsupported architecture
 #endif

@@ -1,0 +1,29 @@
+# fontconfig, through libfontconfig.dylib (src/native)
+library fontconfig
+soname libfontconfig.so.1
+cflags -I/usr/include/freetype2
+include <fontconfig/fontconfig.h>
+include <fontconfig/fcfreetype.h>
+
+field struct _FcFontSet fonts count=nfont
+field struct _FcObjectSet objects count=nobject
+
+fn FcFontList ret:n=1
+fn FcFontSetDestroy 1:release
+fn FcFontSort 4:out 5:out
+fn FcFontMatch 3:out
+fn FcPatternGetString 4:out
+fn FcPatternGetCharSet 4:out
+fn FcPatternGetLangSet 4:out
+fn FcPatternGetInteger 4:out
+fn FcPatternGetBool 4:out
+fn FcPatternGetDouble 4:out
+fn FcPatternGetMatrix 4:out
+fn FcPatternGetFTFace 4:out
+fn FcObjectSetDestroy 1:release
+
+# arrays of the given length (an argument): all of them are converted
+fn FcNameRegisterObjectTypes 1:in 1:count=2
+fn FcNameUnregisterObjectTypes 1:in 1:count=2
+fn FcNameRegisterConstants 1:in 1:count=2
+fn FcNameUnregisterConstants 1:in 1:count=2

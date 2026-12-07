@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* What can go wrong in the host-testable core of LaunchCFMApp, and the sentence for each. Plain C on
+   uint32 guest addresses: it builds for the host (ctest) and for the PowerPC guest alike. */
+#ifndef CFM_STATUS_H
+#define CFM_STATUS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <pef/pef.h>
+
+enum cfm_status {
+	CFM_OK = 0,
+	CFM_ERR_PEF,        /* libpef refused the container or a step of preparing it; cfm_error.pef says why */
+	CFM_ERR_ARCH,       /* a CFM-68K container: there is no 68K emulator */
+	CFM_ERR_NO_MAIN,    /* an application must define a main symbol (Mac OS Runtime Architectures, p. 1-34) */
+	CFM_ERR_INIT,       /* an initialization routine returned an error; cfm_error.value is the code (GUESS L2) */
+	CFM_ERR_MEMORY,     /* no memory for the working arrays or for a transition vector */
+	CFM_ERR_ALIGNMENT,  /* a section asks for more alignment than a page (GUESS L7) */
+	CFM_ERR_TOO_BIG,    /* a section's pages cannot fit the 32-bit guest */
+	CFM_ERR_MAP,        /* the host could not map a region */
+	CFM_ERR_ADDRESS,    /* the host mapped a region that is unaligned or not wholly below 4 GiB */
+	CFM_ERR_PROTECT,    /* the host could not set a region's protection */
+};
+
+/* Why an import was not resolved: what the resolver last failed to find that was not weak. library and symbol
+   point into the PEF file's buffer; symbol is NULL for CFM_MISS_LIBRARY. */
+enum cfm_miss_reason {
+	CFM_MISS_NONE = 0,
+	CFM_MISS_LIBRARY,  /* no Mach-O library behind the CFM library */
+	CFM_MISS_LOAD,     /* there is one and the host cannot load it */
+	CFM_MISS_SYMBOL,   /* the library does not have the symbol */
+	CFM_MISS_CLASS,    /* the import class is not supported (GUESS L9) */
+	CFM_MISS_MEMORY,   /* no memory for a transition vector */
+};
+
+struct cfm_miss {
+	enum cfm_miss_reason reason;
+	const char *library;
+	const char *symbol;
+	unsigned symbol_class;
+};
+
+/* Writes the one-line description of m (empty for CFM_MISS_NONE) into buf, at most cap bytes with the NUL,
+   and returns its length as snprintf does. */
+int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap);
+
+/* section is the section the failure is about, value the number that the message quotes (the alignment
+   exponent, the page-rounded length, or an init error code). */
+struct cfm_error {
+	enum cfm_status status;
+	enum pef_status pef;  /* CFM_ERR_PEF only */
+	uint32_t section;
+	uint64_t value;
+	struct cfm_miss miss;  /* the last import that was not found, when preparing failed in or after resolution */
+};
+
+const char *cfm_status_string(enum cfm_status status);
+
+/* Writes the one-line message for e into buf (at most cap bytes, NUL included) and returns its length
+   as snprintf does. */
+int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap);
+
+#endif

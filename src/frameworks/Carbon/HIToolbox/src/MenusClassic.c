@@ -258,39 +258,35 @@ void InsertMenuItem(MenuRef theMenu, ConstStr255Param itemString, MenuItemIndex 
 OSStatus AppendMenuItemText(MenuRef menu, ConstStr255Param inString)
 {
 	CFStringRef text = copyString(inString);
-	OSStatus status = AppendMenuItemTextWithCFString(menu, text, 0, 0, NULL);
+	MenuItemIndex index = 0;
+	OSStatus status = AppendMenuItemTextWithCFString(menu, text, 0, 0, &index);
 
 	CFRelease(text);
+	if (status == noErr)
+		_HIMenuItemSetPascalText(menu, index, inString);
 	return status;
 }
 
 OSStatus InsertMenuItemText(MenuRef menu, ConstStr255Param inString, MenuItemIndex afterItem)
 {
 	CFStringRef text = copyString(inString);
+	ItemCount after = afterItem > CountMenuItems(menu) ? CountMenuItems(menu) : afterItem;
 	OSStatus status = InsertMenuItemTextWithCFString(menu, text, afterItem, 0, 0);
 
 	CFRelease(text);
+	if (status == noErr)
+		_HIMenuItemSetPascalText(menu, (MenuItemIndex) (after + 1), inString);
 	return status;
 }
 
 void SetMenuItemText(MenuRef theMenu, MenuItemIndex item, ConstStr255Param itemString)
 {
-	CFStringRef text = copyString(itemString);
-
-	SetMenuItemTextWithCFString(theMenu, item, text);
-	CFRelease(text);
+	_HIMenuItemSetPascalText(theMenu, item, itemString);
 }
 
 void GetMenuItemText(MenuRef theMenu, MenuItemIndex item, Str255 itemString)
 {
-	CFStringRef text = NULL;
-
-	itemString[0] = 0;
-	if (CopyMenuItemTextAsCFString(theMenu, item, &text) == noErr && text)
-	{
-		pascalFromString(text, itemString);
-		CFRelease(text);
-	}
+	_HIMenuItemGetPascalText(theMenu, item, itemString);
 }
 
 void SetItemCmd(MenuRef theMenu, MenuItemIndex item, CharParameter cmdChar)

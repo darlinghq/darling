@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CoreServices/FileManager.h>
 #include <CarbonCore/Folders.h>
+#include <CarbonCore/Files.h>
 #include <cstdlib>
 #include <string>
 #include <cstring>
@@ -330,6 +331,20 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 				infoOut->userPrivileges |= 0x4; // kioACUserNoMakeChangesMask
 			if (getuid() != st.st_uid)
 				infoOut->userPrivileges |= 0x80; // kioACUserNotOwnerMask
+		}
+		if (infoBits & (kFSCatInfoFinderInfo | kFSCatInfoFinderXInfo))
+		{
+			// The Finder information is kept in the extended attribute macOS keeps it in: the first 16 bytes
+			// are the Finder information and the others the extended Finder information. An item without
+			// the attribute has zeros.
+			uint8_t raw[32];
+			memset(raw, 0, sizeof(raw));
+			if (getxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) < 0)
+				memset(raw, 0, sizeof(raw));
+			if (infoBits & kFSCatInfoFinderInfo)
+				memcpy(infoOut->finderInfo, raw, 16);
+			if (infoBits & kFSCatInfoFinderXInfo)
+				memcpy(infoOut->extFinderInfo, raw + 16, 16);
 		}
 		if (infoBits & kFSCatInfoCreateDate)
 			infoOut->createDate = Darling::time_tToUTC(st.st_ctime);
@@ -1143,35 +1158,56 @@ struct OpaqueFSIterator
 	std::string path;
 	std::vector<std::string> names;
 	size_t next = 0;
+	bool subtree = false; // kFSIterateSubtree: only opened on a volume root, see FSOpenIterator
 };
 
 static std::set<FSIterator> g_iterators;
 static std::mutex g_iteratorsLock;
 
-// QUIRK: only kFSIterateFlat (0) and kFSIterateDelete (2) are accepted; kFSIterateSubtree and every
-// other flag fail with errFSBadIteratorFlags. Not documented (the header says that for now only
-// kFSIterateFlat works with FSGetCatalogInfoBulk). Evidence: black-box observation on macOS 10.14.4,
-// i386 and x86_64 (tier 2), vd-upstream/mac-probes/v665-fs1.c.
-// Test: tests/src/file_manager_iterators.c (iterator flag tests)
+// A directory is a volume root when it is the file system root or the mount point of another file system.
+static bool isVolumeRootDirectory(const std::string& path, const struct stat& st)
+{
+	if (path == "/")
+		return true;
+	struct stat parent;
+	return ::stat((path + "/..").c_str(), &parent) == 0 && parent.st_dev != st.st_dev;
+}
+
+// QUIRK: only kFSIterateFlat (0) and kFSIterateDelete (2) are accepted on an ordinary directory;
+// kFSIterateSubtree (1), any combination with it and every other flag fail with errFSBadIteratorFlags,
+// and that check comes before the container is looked at (a file or a deleted item fails with
+// errFSBadIteratorFlags too, not errFSNotAFolder or fnfErr). The root directory of a volume is the one
+// container that also accepts kFSIterateSubtree on its own: the iterator opens, and every
+// FSGetCatalogInfoBulk call on it then fails with errFSIteratorNotSupported, returns no items and sets
+// *containerChanged to true (whatever the maximum count and info arguments). Not documented (the header
+// says that for now only kFSIterateFlat works with FSGetCatalogInfoBulk). Evidence: black-box observation
+// on macOS 10.14.4, i386 and x86_64, on the APFS startup volume and on a mounted HFS+ disk image (tier 2),
+// vd-upstream/mac-probes/v665-fs1.c, vd-upstream/mac-probes/rl1207-host6/it1.c and it2.c.
+// Test: tests/src/file_manager_open_iterator.c
 OSErr FSOpenIterator(const FSRef* container, FSIteratorFlags iteratorFlags, FSIterator* iterator)
 {
 	if (!container || !iterator)
 		return paramErr;
-	if (iteratorFlags & ~(OptionBits) kFSIterateDelete)
+	const bool wantSubtree = (iteratorFlags == (OptionBits) kFSIterateSubtree);
+	if (!wantSubtree && (iteratorFlags & ~(OptionBits) kFSIterateDelete))
 		return errFSBadIteratorFlags;
 
+	// a removed item: the flags are what fails for kFSIterateSubtree, fnfErr otherwise (as FSGetCatalogInfo)
 	std::string path;
 	if (!FSRefMakePath(container, path))
-		return errFSBadFSRef;
+		return wantSubtree ? errFSBadIteratorFlags : fnfErr;
 
 	struct stat st;
 	if (::stat(path.c_str(), &st) != 0)
-		return (errno == ENOENT) ? fnfErr : makeOSStatus(errno);
+		return wantSubtree ? errFSBadIteratorFlags : (errno == ENOENT) ? fnfErr : makeOSStatus(errno);
+	if (wantSubtree && (!S_ISDIR(st.st_mode) || !isVolumeRootDirectory(path, st)))
+		return errFSBadIteratorFlags;
 	if (!S_ISDIR(st.st_mode))
 		return errFSNotAFolder;
 
 	std::unique_ptr<OpaqueFSIterator> it(new OpaqueFSIterator);
 	it->path = path;
+	it->subtree = wantSubtree;
 
 	DIR* dir = ::opendir(path.c_str());
 	if (!dir)
@@ -1218,11 +1254,19 @@ OSErr FSGetCatalogInfoBulk(FSIterator iterator, ItemCount maximumObjects, ItemCo
 		*containerChanged = false;
 	if (!iterator || !actualObjects)
 		return paramErr;
-	if (whichInfo != kFSCatInfoNone && !catalogInfos)
-		return errFSMissingCatInfo;
 
 	std::lock_guard<std::mutex> lock(g_iteratorsLock);
-	if (g_iterators.find(iterator) == g_iterators.end())
+	const bool known = g_iterators.find(iterator) != g_iterators.end();
+	if (known && iterator->subtree)
+	{
+		// see the QUIRK at FSOpenIterator
+		if (containerChanged)
+			*containerChanged = true;
+		return errFSIteratorNotSupported;
+	}
+	if (whichInfo != kFSCatInfoNone && !catalogInfos)
+		return errFSMissingCatInfo;
+	if (!known)
 		return errFSIteratorNotFound;
 
 	ItemCount count = 0;
@@ -1247,6 +1291,109 @@ OSErr FSGetCatalogInfoBulk(FSIterator iterator, ItemCount maximumObjects, ItemCo
 
 	*actualObjects = count;
 	return (count < maximumObjects) ? errFSNoMoreItems : noErr;
+}
+
+// QUIRK: catalog search is not available on the volume: every call fails with errFSOperationNotSupported,
+// whatever the iterator (flat or subtree, one that was closed too) and the criteria. The volume is presented as
+// an APFS one (FSGetVolumeInfo, the volume parameters), which does not have the catalog search of HFS+: the
+// volume parameters have no bHasCatSearch bit and no bSupportsFSCatalogSearch bit, and macOS 10.14.4 answers
+// errFSOperationNotSupported on its APFS startup volume; on an HFS+ volume the same calls find the items
+// (partial and full name searches, directories included, errFSNoMoreItems at the end). The outputs are zeroed:
+// macOS leaves them with unspecified values. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+// vd-upstream/mac-probes/rl1206-host6/cs4.c (APFS volume and a scratch HFS+ disk image). Darling has no HFS+
+// volume, so there is nothing to search.
+// Test: tests/src/file_manager_catalog_search.c
+OSErr FSCatalogSearch(FSIterator iterator, const FSSearchParams* searchCriteria, ItemCount maximumObjects, ItemCount* actualObjects, Boolean* containerChanged, FSCatalogInfoBitmap whichInfo, FSCatalogInfo* catalogInfos, FSRef* refs, FSSpecPtr specs, HFSUniStr255* names)
+{
+	if (actualObjects)
+		*actualObjects = 0;
+	if (containerChanged)
+		*containerChanged = false;
+	return errFSOperationNotSupported;
+}
+
+// The parameter block forms of the iterator calls. The Async forms do the work before they return (the
+// File Manager's Async calls here complete at once) and run the completion routine.
+static void finishBulk(FSCatalogBulkParam* paramBlock, OSErr err)
+{
+	paramBlock->ioResult = err;
+}
+
+static void completeBulk(FSCatalogBulkParam* paramBlock)
+{
+	if (paramBlock->ioCompletion)
+		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+}
+
+OSErr PBOpenIteratorSync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSOpenIterator(paramBlock->container, paramBlock->iteratorFlags, &paramBlock->iterator);
+	finishBulk(paramBlock, err);
+	return err;
+}
+
+void PBOpenIteratorAsync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return;
+	PBOpenIteratorSync(paramBlock);
+	completeBulk(paramBlock);
+}
+
+OSErr PBCloseIteratorSync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSCloseIterator(paramBlock->iterator);
+	finishBulk(paramBlock, err);
+	return err;
+}
+
+void PBCloseIteratorAsync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return;
+	PBCloseIteratorSync(paramBlock);
+	completeBulk(paramBlock);
+}
+
+OSErr PBGetCatalogInfoBulkSync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSGetCatalogInfoBulk(paramBlock->iterator, paramBlock->maximumItems, &paramBlock->actualItems, &paramBlock->containerChanged,
+		paramBlock->whichInfo, paramBlock->catalogInfo, paramBlock->refs, paramBlock->specs, paramBlock->names);
+	finishBulk(paramBlock, err);
+	return err;
+}
+
+void PBGetCatalogInfoBulkAsync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return;
+	PBGetCatalogInfoBulkSync(paramBlock);
+	completeBulk(paramBlock);
+}
+
+// The search of the parameter block form: see FSCatalogSearch for what the volume answers.
+OSErr PBCatalogSearchSync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSCatalogSearch(paramBlock->iterator, paramBlock->searchParams, paramBlock->maximumItems, &paramBlock->actualItems, &paramBlock->containerChanged,
+		paramBlock->whichInfo, paramBlock->catalogInfo, paramBlock->refs, paramBlock->specs, paramBlock->names);
+	finishBulk(paramBlock, err);
+	return err;
+}
+
+void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock)
+{
+	if (!paramBlock)
+		return;
+	PBCatalogSearchSync(paramBlock);
+	completeBulk(paramBlock);
 }
 
 // ---- Volumes ---------------------------------------------------------------------------------
@@ -2131,8 +2278,23 @@ OSStatus FSpMakeFSRef(const FSSpec* source, FSRef* newRef)
 {
 	std::string path;
 
-	if (!newRef)
+	if (!newRef || !source)
 		return paramErr;
+	if (source->name[0] == 0)
+	{
+		// QUIRK: an FSSpec without a name designates the directory whose ID it carries (fsRtDirID is the root); FSpMakeFSRef gives a reference to that directory. An unknown directory
+		// is fnfErr, and the ID of the parent of the root, fsRtParID, nsvErr. Not documented (the Files
+		// documentation describes a name for every FSSpec). Evidence: black-box observation on macOS 10.14.4 i386
+		// (tier 2): folders from FindFolder, the root, an unknown ID and fsRtParID.
+		// Test: tests/src/fsspec_nameless_folder.c
+		bool ok;
+		if (source->parID == fsRtParID)
+			return nsvErr;
+		path = fsSpecDirectory(source->vRefNum, source->parID, &ok);
+		if (!ok)
+			return fnfErr;
+		return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	}
 	if (!fsSpecPath(source, path))
 		return fnfErr;
 	return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);

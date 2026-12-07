@@ -22,8 +22,10 @@
 #import <AppKit/NSCollectionViewLayoutAttributes.h>
 #import <Foundation/NSIndexPath.h>
 #import <Foundation/NSValue.h>
+#import <objc/runtime.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 NSString *const NSCollectionElementKindSectionHeader =
         @"UICollectionElementKindSectionHeader";
@@ -106,7 +108,55 @@ static void placeLine(const CGFloat *lengths, NSInteger count, BOOL uniform, NSI
     }
 }
 
+static char kFlowHeadersPinKey;
+static char kFlowFootersPinKey;
+static char kFlowSuppEntriesKey;
+
+// The z index of a header or a footer: above the items, whether it is pinned or not (observed on macOS 26.7.3 and 10.14.4)
+static const NSInteger kFlowSupplementaryZIndex = 10;
+
+@interface _NSFlowLayoutSupplementaryEntry : NSObject {
+@public
+    NSCollectionViewLayoutAttributes *attributes;
+    BOOL isHeader;
+    CGFloat sectionMinAlong;
+    CGFloat bodyMinAlong;
+    CGFloat bodyMaxAlong;
+    CGFloat sectionMaxAlong;
+}
+@end
+
+@implementation _NSFlowLayoutSupplementaryEntry
+- (void) dealloc {
+    [attributes release];
+    [super dealloc];
+}
+@end
+
+static NSCollectionViewLayoutAttributes *adjustedSupplementaryCopy(
+    _NSFlowLayoutSupplementaryEntry *entry, BOOL horizontal, NSRect visibleRect, BOOL pinHeader, BOOL pinFooter)
+{
+    NSCollectionViewLayoutAttributes *copy = [[entry->attributes copy] autorelease];
+    BOOL pin = entry->isHeader ? pinHeader : pinFooter;
+    if (!pin || NSIsEmptyRect(visibleRect))
+        return copy;
+    FlowRect f = flowFromRect(copy.frame, horizontal);
+    FlowRect vis = flowFromRect(visibleRect, horizontal);
+    if (entry->isHeader) {
+        CGFloat minAlong = entry->sectionMinAlong;
+        CGFloat maxAlong = MAX(minAlong, entry->bodyMaxAlong - f.alongLength);
+        f.along = MIN(MAX(vis.along, minAlong), maxAlong);
+    } else {
+        CGFloat maxAlong = entry->sectionMaxAlong - f.alongLength;
+        CGFloat minAlong = MIN(maxAlong, entry->bodyMinAlong);
+        f.along = MIN(MAX(vis.along + vis.alongLength - f.alongLength, minAlong), maxAlong);
+    }
+    copy.frame = rectFromFlow(f, horizontal);
+    return copy;
+}
+
 @interface NSCollectionViewFlowLayout ()
+- (void) _setDefaults;
 - (NSCollectionViewLayoutAttributes *) _gapInEmptySection: (NSInteger) section;
 @end
 
@@ -117,22 +167,113 @@ static void placeLine(const CGFloat *lengths, NSInteger count, BOOL uniform, NSI
 }
 
 - (instancetype) init {
-    if ((self = [super init]) != nil) {
-        _itemSize = NSMakeSize(50, 50);
-        _minimumLineSpacing = 10;
-        _minimumInteritemSpacing = 10;
-    }
+    if ((self = [super init]) != nil)
+        [self _setDefaults];
     return self;
 }
 
-// The archived properties are not restored yet; a flow layout from a nib has the defaults of -init
+- (void) _setDefaults {
+    _itemSize = NSMakeSize(50, 50);
+    _minimumLineSpacing = 10;
+    _minimumInteritemSpacing = 10;
+}
+
+// A flow layout archives only the settings that differ from the defaults of -init, under these keys: sizes and
+// insets are NSValue objects (NS.special 2 and 12), spacings and flags plain numbers, the scroll direction its enum
+// value. Not documented. Evidence: black-box observation, archiving layouts with the public API on macOS 26.1 (tier 2;
+// darling's tests/collection-view.md). The estimated item size was not archived, so it is neither written nor read.
+// Test: uifoundation_flow_layout_coding.m
+static NSString *const kItemSizeKey = @"NSItemSize";
+static NSString *const kInteritemSpacingKey = @"NSInteritemSpacing";
+static NSString *const kLineSpacingKey = @"NSLineSpacing";
+static NSString *const kScrollDirectionKey = @"NSScrollDirection";
+static NSString *const kSectionInsetKey = @"NSSectionInset";
+static NSString *const kHeaderReferenceSizeKey = @"NSHeaderReferenceSize";
+static NSString *const kFooterReferenceSizeKey = @"NSFooterReferenceSize";
+static NSString *const kHeadersPinKey = @"NSSectionHeadersPinToVisibleBounds";
+static NSString *const kFootersPinKey = @"NSSectionFootersPinToVisibleBounds";
+
+// Reads the structure (a size or edge insets) archived under `key` into `out`, which holds `size` bytes.
+// QUIRK: a value of another kind does not make decoding fail. A value that is not an NSValue is ignored
+// (the field keeps its default); an NSValue whose contents have the field's size is read as the field,
+// whatever its type; any other NSValue (an NSNumber, say) sets the field to zero. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 and 26.7.3, x86_64 (tier 2).
+// Test: uifoundation_flow_layout_coding.m, test_unusual_values_do_not_raise
+static void decodeStructure(NSCoder *coder, NSString *key, void *out, NSUInteger size) {
+    id value = [coder decodeObjectForKey: key];
+    if (![value isKindOfClass: [NSValue class]])
+        return;
+    NSUInteger valueSize = 0;
+    NSGetSizeAndAlignment([value objCType], &valueSize, NULL);
+    if (valueSize == size)
+        [value getValue: out];
+    else
+        memset(out, 0, size);
+}
+
 - (instancetype) initWithCoder: (NSCoder *) coder {
-    return [self init];
+    // Not -init: a subclass's -init would run and its settings would survive wherever the archive holds a default
+    if ((self = [super init]) == nil)
+        return nil;
+    [self _setDefaults];
+    if (![coder allowsKeyedCoding]) {
+        Class cls = [self class];
+        [self release];
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %s] is not implemented for coder %@", cls, sel_getName(_cmd), coder];
+    }
+    if ([coder containsValueForKey: kItemSizeKey])
+        decodeStructure(coder, kItemSizeKey, &_itemSize, sizeof(_itemSize));
+    if ([coder containsValueForKey: kInteritemSpacingKey])
+        _minimumInteritemSpacing = [coder decodeDoubleForKey: kInteritemSpacingKey];
+    if ([coder containsValueForKey: kLineSpacingKey])
+        _minimumLineSpacing = [coder decodeDoubleForKey: kLineSpacingKey];
+    // The archived value is taken as it is, also when it is neither direction (macOS 10.14.4 and 26.7.3).
+    if ([coder containsValueForKey: kScrollDirectionKey])
+        _scrollDirection = (NSCollectionViewScrollDirection) [coder decodeIntegerForKey: kScrollDirectionKey];
+    if ([coder containsValueForKey: kSectionInsetKey])
+        decodeStructure(coder, kSectionInsetKey, &_sectionInset, sizeof(_sectionInset));
+    if ([coder containsValueForKey: kHeaderReferenceSizeKey])
+        decodeStructure(coder, kHeaderReferenceSizeKey, &_headerReferenceSize, sizeof(_headerReferenceSize));
+    if ([coder containsValueForKey: kFooterReferenceSizeKey])
+        decodeStructure(coder, kFooterReferenceSizeKey, &_footerReferenceSize, sizeof(_footerReferenceSize));
+    if ([coder containsValueForKey: kHeadersPinKey])
+        [self setSectionHeadersPinToVisibleBounds: [coder decodeBoolForKey: kHeadersPinKey]];
+    if ([coder containsValueForKey: kFootersPinKey])
+        [self setSectionFootersPinToVisibleBounds: [coder decodeBoolForKey: kFootersPinKey]];
+    return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [super encodeWithCoder: coder];
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %s] is not implemented for coder %@", [self class], sel_getName(_cmd), coder];
+    if (_itemSize.width != 50 || _itemSize.height != 50)
+        [coder encodeObject: [NSValue valueWithSize: _itemSize] forKey: kItemSizeKey];
+    if (_minimumInteritemSpacing != 10)
+        [coder encodeDouble: _minimumInteritemSpacing forKey: kInteritemSpacingKey];
+    if (_minimumLineSpacing != 10)
+        [coder encodeDouble: _minimumLineSpacing forKey: kLineSpacingKey];
+    if (_scrollDirection != NSCollectionViewScrollDirectionVertical)
+        [coder encodeInteger: _scrollDirection forKey: kScrollDirectionKey];
+    if (!NSEdgeInsetsEqual(_sectionInset, NSEdgeInsetsZero))
+        [coder encodeObject: [NSValue valueWithEdgeInsets: _sectionInset] forKey: kSectionInsetKey];
+    if (!NSEqualSizes(_headerReferenceSize, NSZeroSize))
+        [coder encodeObject: [NSValue valueWithSize: _headerReferenceSize] forKey: kHeaderReferenceSizeKey];
+    if (!NSEqualSizes(_footerReferenceSize, NSZeroSize))
+        [coder encodeObject: [NSValue valueWithSize: _footerReferenceSize] forKey: kFooterReferenceSizeKey];
+    if ([self sectionHeadersPinToVisibleBounds])
+        [coder encodeBool: YES forKey: kHeadersPinKey];
+    if ([self sectionFootersPinToVisibleBounds])
+        [coder encodeBool: YES forKey: kFootersPinKey];
 }
 
 - (void) dealloc {
     [_sectionItems release];
     [_sectionLines release];
+    [_sectionStarts release];
+    objc_setAssociatedObject(self, &kFlowSuppEntriesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [super dealloc];
 }
 
@@ -154,6 +295,43 @@ FLOW_PROPERTY(NSCollectionViewScrollDirection, scrollDirection, setScrollDirecti
 FLOW_PROPERTY(NSSize, headerReferenceSize, setHeaderReferenceSize, _headerReferenceSize)
 FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerReferenceSize)
 
+// Associated objects store pinning flags and supplementary entries without altering i386 fragile-ABI ivars.
+- (BOOL) sectionHeadersPinToVisibleBounds {
+    NSNumber *v = objc_getAssociatedObject(self, &kFlowHeadersPinKey);
+    return v != nil ? [v boolValue] : NO;
+}
+
+- (void) setSectionHeadersPinToVisibleBounds: (BOOL) pin {
+    objc_setAssociatedObject(self, &kFlowHeadersPinKey,
+                             [NSNumber numberWithBool: pin],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self invalidateLayout];
+}
+
+- (BOOL) sectionFootersPinToVisibleBounds {
+    NSNumber *v = objc_getAssociatedObject(self, &kFlowFootersPinKey);
+    return v != nil ? [v boolValue] : NO;
+}
+
+- (void) setSectionFootersPinToVisibleBounds: (BOOL) pin {
+    objc_setAssociatedObject(self, &kFlowFootersPinKey,
+                             [NSNumber numberWithBool: pin],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self invalidateLayout];
+}
+
+- (NSSize) _headerSizeForSection: (NSInteger) section delegate: (id) delegate {
+    if ([delegate respondsToSelector: @selector(collectionView:layout:referenceSizeForHeaderInSection:)])
+        return [delegate collectionView: self.collectionView layout: self referenceSizeForHeaderInSection: section];
+    return _headerReferenceSize;
+}
+
+- (NSSize) _footerSizeForSection: (NSInteger) section delegate: (id) delegate {
+    if ([delegate respondsToSelector: @selector(collectionView:layout:referenceSizeForFooterInSection:)])
+        return [delegate collectionView: self.collectionView layout: self referenceSizeForFooterInSection: section];
+    return _footerReferenceSize;
+}
+
 - (BOOL) _isHorizontal {
     return _scrollDirection == NSCollectionViewScrollDirectionHorizontal;
 }
@@ -165,6 +343,7 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
     _sectionLines = nil;
     [_sectionStarts release];
     _sectionStarts = nil;
+    objc_setAssociatedObject(self, &kFlowSuppEntriesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     _contentSize = NSZeroSize;
 }
 
@@ -203,6 +382,8 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
     _sectionItems = [[NSMutableArray alloc] init];
     _sectionLines = [[NSMutableArray alloc] init];
     _sectionStarts = [[NSMutableArray alloc] init];
+    NSMutableArray *suppEntries = [NSMutableArray array];
+    objc_setAssociatedObject(self, &kFlowSuppEntriesKey, suppEntries, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     NSCollectionView *view = self.collectionView;
     BOOL horizontal = [self _isHorizontal];
@@ -214,6 +395,26 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
     CGFloat along = 0;
 
     for (NSInteger section = 0; section < sections; section++) {
+        CGFloat sectionMinAlong = along;
+        _NSFlowLayoutSupplementaryEntry *headerEntry = nil;
+        NSSize headerSize = [self _headerSizeForSection: section delegate: delegate];
+        CGFloat headerLen = horizontal ? headerSize.width : headerSize.height;
+        if (headerLen > 0) {
+            NSIndexPath *hPath = [NSIndexPath indexPathForItem: 0 inSection: section];
+            NSCollectionViewLayoutAttributes *hAttr =
+                [attributesClass layoutAttributesForSupplementaryViewOfKind: NSCollectionElementKindSectionHeader
+                                                              withIndexPath: hPath];
+            FlowRect hf = {0, along, extent, headerLen};
+            hAttr.frame = rectFromFlow(hf, horizontal);
+            hAttr.zIndex = kFlowSupplementaryZIndex;
+            headerEntry = [[[_NSFlowLayoutSupplementaryEntry alloc] init] autorelease];
+            headerEntry->attributes = [hAttr retain];
+            headerEntry->isHeader = YES;
+            headerEntry->sectionMinAlong = sectionMinAlong;
+            [suppEntries addObject: headerEntry];
+            along += headerLen;
+        }
+        CGFloat bodyMinAlong = along;
         NSEdgeInsets inset = [self _insetForSection: section delegate: delegate];
         CGFloat lineSpacing = [self _lineSpacingForSection: section delegate: delegate];
         CGFloat spacing = [self _interitemSpacingForSection: section delegate: delegate];
@@ -283,6 +484,32 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
         }
         free(acrossLengths);
         along += horizontal ? inset.right : inset.bottom;
+        CGFloat bodyMaxAlong = along;
+        if (headerEntry != nil)
+            headerEntry->bodyMaxAlong = bodyMaxAlong;
+        NSSize footerSize = [self _footerSizeForSection: section delegate: delegate];
+        CGFloat footerLen = horizontal ? footerSize.width : footerSize.height;
+        _NSFlowLayoutSupplementaryEntry *footerEntry = nil;
+        if (footerLen > 0) {
+            NSIndexPath *fPath = [NSIndexPath indexPathForItem: 0 inSection: section];
+            NSCollectionViewLayoutAttributes *fAttr =
+                [attributesClass layoutAttributesForSupplementaryViewOfKind: NSCollectionElementKindSectionFooter
+                                                              withIndexPath: fPath];
+            FlowRect ff = {0, along, extent, footerLen};
+            fAttr.frame = rectFromFlow(ff, horizontal);
+            fAttr.zIndex = kFlowSupplementaryZIndex;
+            footerEntry = [[[_NSFlowLayoutSupplementaryEntry alloc] init] autorelease];
+            footerEntry->attributes = [fAttr retain];
+            footerEntry->isHeader = NO;
+            footerEntry->bodyMinAlong = bodyMinAlong;
+            footerEntry->bodyMaxAlong = bodyMaxAlong;
+            [suppEntries addObject: footerEntry];
+            along += footerLen;
+        }
+        if (headerEntry != nil)
+            headerEntry->sectionMaxAlong = along;
+        if (footerEntry != nil)
+            footerEntry->sectionMaxAlong = along;
     }
     _contentSize = horizontal ? NSMakeSize(along, extent) : NSMakeSize(extent, along);
 }
@@ -300,11 +527,44 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
 - (NSArray *) layoutAttributesForElementsInRect: (NSRect) rect {
     [self _prepareIfNeeded];
     NSMutableArray *result = [NSMutableArray array];
+    NSArray *suppEntries = objc_getAssociatedObject(self, &kFlowSuppEntriesKey);
+    BOOL horizontal = [self _isHorizontal];
+    BOOL pinHeader = [self sectionHeadersPinToVisibleBounds];
+    BOOL pinFooter = [self sectionFootersPinToVisibleBounds];
+    NSCollectionView *view = self.collectionView;
+    NSRect visibleRect = (view != nil && (pinHeader || pinFooter)) ? [view visibleRect] : NSZeroRect;
+    for (_NSFlowLayoutSupplementaryEntry *entry in suppEntries) {
+        NSCollectionViewLayoutAttributes *attrs =
+            adjustedSupplementaryCopy(entry, horizontal, visibleRect, pinHeader, pinFooter);
+        if (NSIntersectsRect(attrs.frame, rect))
+            [result addObject: attrs];
+    }
     for (NSArray *items in _sectionItems)
         for (NSCollectionViewLayoutAttributes *attributes in items)
             if (NSIntersectsRect(attributes.frame, rect))
                 [result addObject: [[attributes copy] autorelease]];
     return result;
+}
+
+- (NSCollectionViewLayoutAttributes *) layoutAttributesForSupplementaryViewOfKind: (NSString *) kind
+                                                                      atIndexPath: (NSIndexPath *) indexPath
+{
+    [self _prepareIfNeeded];
+    if (kind == nil || indexPath == nil)
+        return nil;
+    NSArray *suppEntries = objc_getAssociatedObject(self, &kFlowSuppEntriesKey);
+    BOOL horizontal = [self _isHorizontal];
+    BOOL pinHeader = [self sectionHeadersPinToVisibleBounds];
+    BOOL pinFooter = [self sectionFootersPinToVisibleBounds];
+    NSCollectionView *view = self.collectionView;
+    NSRect visibleRect = (view != nil && (pinHeader || pinFooter)) ? [view visibleRect] : NSZeroRect;
+    for (_NSFlowLayoutSupplementaryEntry *entry in suppEntries) {
+        // Only the section of the index path counts: the item of the path is ignored (observed on macOS 26.7.3 and 10.14.4)
+        if ([entry->attributes.representedElementKind isEqualToString: kind] &&
+            entry->attributes.indexPath.section == indexPath.section)
+            return adjustedSupplementaryCopy(entry, horizontal, visibleRect, pinHeader, pinFooter);
+    }
+    return nil;
 }
 
 - (NSCollectionViewLayoutAttributes *) _attributesAtIndexPath: (NSIndexPath *) path {
@@ -435,6 +695,8 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
 // Test: uifoundation_flow_layout.m test_cross_axis_change_invalidates
 - (BOOL) shouldInvalidateLayoutForBoundsChange: (NSRect) newBounds {
     NSRect bounds = [self.collectionView bounds];
+    if ([self sectionHeadersPinToVisibleBounds] || [self sectionFootersPinToVisibleBounds])
+        return YES;
     if ([self _isHorizontal])
         return NSHeight(newBounds) != NSHeight(bounds) || NSMinY(newBounds) != NSMinY(bounds);
     return NSWidth(newBounds) != NSWidth(bounds) || NSMinX(newBounds) != NSMinX(bounds);

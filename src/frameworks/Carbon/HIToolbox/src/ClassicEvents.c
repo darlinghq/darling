@@ -359,6 +359,20 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 
 		if (recordOf(event, theEvent))
 		{
+			// QUIRK: a key down is sent to the handlers of the application before it is handed out: the
+			// Command-key equivalents of the menu bar run their commands, and a handler of the raw key event
+			// can take the key; a key that nobody handled (a menu command that no handler took included) is
+			// returned as a key down record. Not documented. Evidence: black-box observation on macOS 10.14.4
+			// i386 (tier 2, mac-probes/rl1210-host5/cmdkey.c: a Command-key equivalent of a menu item, with a
+			// command handler that handled the command or did not, without one, and a raw key handler, in a
+			// program with a classic window and in one with a Carbon window).
+			// Test: test_menu_key_equivalents in tests/src/classic_event_manager_menu_keys.c
+			if ((theEvent->what == keyDown || theEvent->what == autoKey) && GetEventClass(event) == kEventClassKeyboard &&
+				SendEventToEventTarget(event, GetEventDispatcherTarget()) == noErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
 			// The program is told, and so are the handlers of the application, of the changes of the front process
 			if (theEvent->what == osEvt)
 				SendEventToEventTarget(event, GetApplicationEventTarget());

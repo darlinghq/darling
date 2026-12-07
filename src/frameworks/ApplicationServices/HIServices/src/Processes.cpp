@@ -186,6 +186,14 @@ OSErr GetNextProcess(ProcessSerialNumber* psn)
 		}
 	}
 	CFRelease(list);
+	// QUIRK: at the end of the list the serial number becomes kNoProcess ({ 0, 0 }) as well as the result being
+	// procNotFound. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+	// Test: tests/ppc-appservices/pm.c (the end of the list is kNoProcess).
+	if (result == procNotFound)
+	{
+		psn->highLongOfPSN = 0;
+		psn->lowLongOfPSN = kNoProcess;
+	}
 	return result;
 }
 

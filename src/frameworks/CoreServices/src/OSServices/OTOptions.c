@@ -264,15 +264,41 @@ OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret)
 		pthread_mutex_unlock(&gOTLock);
 		return kOTBadReferenceErr;
 	}
-	if (!req || !ret || (req->opt.len && !req->opt.buf) || (ret->opt.maxlen && !ret->opt.buf))
+	if (!req || (req->opt.len && !req->opt.buf) || (ret && ret->opt.maxlen && !ret->opt.buf))
 	{
 		pthread_mutex_unlock(&gOTLock);
 		return kOTBadOptionErr;
+	}
+	// QUIRK: a request without a place for the result (ret NULL) is carried out and its result is dropped, as a
+	// negotiation whose outcome the program does not look at. Not documented: the header of the 10.4 SDK only
+	// declares the parameter. Evidence: inference (tier 4, approved by the maintainer): OTBind accepts a NULL
+	// result address, and programs of the Open Transport era (written for macOS 10.4 and later, where Open Transport
+	// runs) pass NULL here and need the endpoint to be configured; macOS 10.14 has no working Open Transport to
+	// observe (OTCreateConfiguration returns NULL there).
+	// Test: tests/src/ot_option_management_null_result.c
+	TOptMgmt* callerRet = ret;
+	TOptMgmt dropped;
+	UInt8* droppedBuffer = NULL;
+	if (!ret)
+	{
+		UInt32 size = req->opt.len * 2 + 256;
+		droppedBuffer = (UInt8*) calloc(1, size);
+		if (!droppedBuffer)
+		{
+			pthread_mutex_unlock(&gOTLock);
+			return kOTOutOfMemoryErr;
+		}
+		dropped.opt.maxlen = size;
+		dropped.opt.len = 0;
+		dropped.opt.buf = droppedBuffer;
+		dropped.flags = 0;
+		ret = &dropped;
 	}
 	OTFlags action = req->flags;
 	if (action != T_NEGOTIATE && action != T_CHECK && action != T_DEFAULT && action != T_CURRENT)
 	{
 		pthread_mutex_unlock(&gOTLock);
+		free(droppedBuffer);
 		return kOTBadFlagErr;
 	}
 	UInt32 outLen = 0;
@@ -404,10 +430,11 @@ OSStatus OTOptionManagement(EndpointRef ref, TOptMgmt* req, TOptMgmt* ret)
 	}
 	if (p->async)
 	{
-		OTPostEvent(p, T_OPTMGMTCOMPLETE, result, ret);
+		OTPostEvent(p, T_OPTMGMTCOMPLETE, result, callerRet);
 		result = kOTNoError;
 	}
 	pthread_mutex_unlock(&gOTLock);
+	free(droppedBuffer);
 	return result;
 }
 

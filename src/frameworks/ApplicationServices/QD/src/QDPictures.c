@@ -3,8 +3,8 @@
  */
 // Playback of version 2 pictures ('PICT' resources) into the current port (32-bit only).
 //
-// Supported opcodes: the header and no-op records, comments, clip, colors, pen and pattern
-// state, rectangle and line drawing, and the pixel opcodes PackBitsRect, PackBitsRgn,
+// Supported opcodes: the header and no-op records, comments (given to the comment procedure of the port), clip, colors, pen and
+// pattern state, rectangle, oval, round rectangle, arc and line drawing, and the pixel opcodes PackBitsRect, PackBitsRgn,
 // DirectBitsRect and DirectBitsRgn (1-8 bit indexed with a color table, 16 and 32 bit direct;
 // the region of the *Rgn forms is skipped), and the QuickTime opcodes CompressedQuickTime and
 // UncompressedQuickTime for images that ImageIO decodes (TIFF, JPEG, PNG, GIF, BMP; the matrix
@@ -45,6 +45,42 @@ void TextSize(short);
 void TextMode(short);
 void TextFace(StyleParameter);
 
+// The picture that DrawPicture plays, for StdGetPic (the standard procedure of the picture input) to read from.
+static __thread struct { const uint8_t *data; size_t size, pos; } gPicInput;
+
+// Reads the next bytes of the picture that is being drawn; what lies past its end reads as zeros.
+void StdGetPic(void *dataPtr, short byteCount)
+{
+	if (!dataPtr || byteCount <= 0) return;
+	size_t want = (size_t) byteCount, have = gPicInput.pos < gPicInput.size ? gPicInput.size - gPicInput.pos : 0;
+	size_t n = want < have ? want : have;
+	if (n) memcpy(dataPtr, gPicInput.data + gPicInput.pos, n);
+	if (n < want) memset((uint8_t *) dataPtr + n, 0, want - n);
+	gPicInput.pos += want;
+}
+
+// The opcode procedure sees the header opcode of the picture; the standard one has nothing to do.
+void StdOpcode(const Rect *fromRect, const Rect *toRect, UInt16 opcode, SInt16 version)
+{
+	(void) fromRect; (void) toRect; (void) opcode; (void) version;
+}
+
+// The comment goes to the comment procedure of the port; the standard one records it into the picture that is being defined
+// (playing a comment has no effect of its own).
+void StdComment(short kind, short dataSize, Handle dataHandle)
+{
+	QDRecordComment(PORT_FROM(gCurrentPort), kind, dataSize, dataHandle && *dataHandle ? *dataHandle : NULL);
+}
+
+void PicComment(short kind, short dataSize, Handle dataHandle)
+{
+	struct QDPort *p = PORT_FROM(gCurrentPort);
+	if (!p || !QDPortIsLive(p)) return;
+	CQDProcsPtr procs = p->grafProcs;
+	if (procs && procs->commentProc) procs->commentProc(kind, dataSize, dataHandle);
+	else StdComment(kind, dataSize, dataHandle);
+}
+
 // While a picture is measured (_QDPictureGetPixelDepth) the deepest pixel map that it holds is noted
 static __thread short gMeasuredDepth;
 
@@ -69,6 +105,14 @@ static short my(const struct mapping *m, int v)
 {
 	int fh = m->frame.bottom - m->frame.top, dh = m->dst.bottom - m->dst.top;
 	return (short) (m->dst.top + (fh ? (int64_t) (v - m->frame.top) * dh / fh : 0));
+}
+
+// An oval size (the diameters of the corners of a round rectangle) in the destination.
+static short scaled_size(const struct mapping *m, short size, Boolean horizontal)
+{
+	int from = horizontal ? m->frame.right - m->frame.left : m->frame.bottom - m->frame.top;
+	int to = horizontal ? m->dst.right - m->dst.left : m->dst.bottom - m->dst.top;
+	return (short) (from ? (int64_t) size * to / from : size);
 }
 
 static Rect map_rect(const struct mapping *m, Rect r)
@@ -269,6 +313,8 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 	struct mapping m = {rect(&r), *dstRect};
 	if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode; // version 2 only
 	Point pen = {0, 0};
+	CQDProcsPtr procs = port->grafProcs;
+	short ovalH = 0, ovalW = 0;   // OvSize, for the round rectangles
 	QDPattern fill;
 	memset(&fill, 0xFF, sizeof(fill));
 	while (!r.bad) {
@@ -279,9 +325,14 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x0000: case 0x001E: break;                        // NOP, DefHilite
 			case 0x001F: skip(&r, 6); break;                        // OpColor: the color of the blend modes
 			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of the text, which is skipped
-			case 0x0006: case 0x000B: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
+			case 0x000B: ovalH = (short) u16(&r); ovalW = (short) u16(&r); break;   // OvSize
+			case 0x0006: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
 			case 0x00FF: return noErr;                              // OpEndPic
-			case 0x0C00: skip(&r, 24); break;                      // HeaderOp
+			case 0x0C00:                                            // HeaderOp
+				skip(&r, 24);
+				if (procs && procs->opcodeProc) procs->opcodeProc(&m.frame, &m.dst, 0x0C00, 0x02FF);
+				else StdOpcode(&m.frame, &m.dst, 0x0C00, 0x02FF);
+				break;
 			case 0x0001: { unsigned n = u16(&r); skip(&r, n - 2); break; } // Clip: the frame clips
 			case 0x0003: TextFont((short) u16(&r)); break;
 			case 0x0004: TextFace((StyleParameter) u8(&r)); break;
@@ -302,12 +353,65 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x0032: { Rect x = map_rect(&m, rect(&r)); EraseRect(&x); break; }
 			case 0x0033: { Rect x = map_rect(&m, rect(&r)); InvertRect(&x); break; }
 			case 0x0034: { Rect x = map_rect(&m, rect(&r)); FillRect(&x, &fill); break; }
+			case 0x0040: case 0x0041: case 0x0042: case 0x0043: case 0x0044: {   // round rectangles
+				Rect x = map_rect(&m, rect(&r));
+				short ow = scaled_size(&m, ovalW, true), oh = scaled_size(&m, ovalH, false);
+				switch (op) {
+					case 0x0040: FrameRoundRect(&x, ow, oh); break;
+					case 0x0041: PaintRoundRect(&x, ow, oh); break;
+					case 0x0042: EraseRoundRect(&x, ow, oh); break;
+					case 0x0043: InvertRoundRect(&x, ow, oh); break;
+					default: FillRoundRect(&x, ow, oh, &fill);
+				}
+				break;
+			}
+			case 0x0050: case 0x0051: case 0x0052: case 0x0053: case 0x0054: {   // ovals
+				Rect x = map_rect(&m, rect(&r));
+				switch (op) {
+					case 0x0050: FrameOval(&x); break;
+					case 0x0051: PaintOval(&x); break;
+					case 0x0052: EraseOval(&x); break;
+					case 0x0053: InvertOval(&x); break;
+					default: FillOval(&x, &fill);
+				}
+				break;
+			}
+			case 0x0060: case 0x0061: case 0x0062: case 0x0063: case 0x0064: {   // arcs
+				Rect x = map_rect(&m, rect(&r));
+				short start = (short) u16(&r), arc = (short) u16(&r);
+				switch (op) {
+					case 0x0060: FrameArc(&x, start, arc); break;
+					case 0x0061: PaintArc(&x, start, arc); break;
+					case 0x0062: EraseArc(&x, start, arc); break;
+					case 0x0063: InvertArc(&x, start, arc); break;
+					default: FillArc(&x, start, arc, &fill);
+				}
+				break;
+			}
 			case 0x0028: skip(&r, 4); skip(&r, u8(&r)); break;  // LongText
 			case 0x0029: case 0x002A: skip(&r, 1); skip(&r, u8(&r)); break; // DHText, DVText
 			case 0x002B: skip(&r, 2); skip(&r, u8(&r)); break;  // DHDVText
 			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }        // fontName
-			case 0x00A0: skip(&r, 2); break;                                  // ShortComment
-			case 0x00A1: { skip(&r, 2); unsigned n = u16(&r); skip(&r, n); break; } // LongComment
+			case 0x00A0: {                                                    // ShortComment
+				short kind = (short) u16(&r);
+				if (procs && procs->commentProc) procs->commentProc(kind, 0, NULL);
+				else StdComment(kind, 0, NULL);
+				break;
+			}
+			case 0x00A1: {                                                    // LongComment
+				short kind = (short) u16(&r);
+				unsigned n = u16(&r);
+				const uint8_t *bytes = r.p;
+				skip(&r, n);
+				if (r.bad) break;
+				Handle h = NewHandle((Size) n);
+				if (!h) return cNoMemErr;
+				if (n) memcpy(*h, bytes, n);
+				if (procs && procs->commentProc) procs->commentProc(kind, (short) n, h);
+				else StdComment(kind, (short) n, h);
+				DisposeHandle(h);
+				break;
+			}
 			case 0x0098: case 0x0099: case 0x009A: case 0x009B:
 				if (!pixels(&r, op, port, &m)) return kQDPictUnsupportedOpcode;
 				break;
@@ -330,7 +434,29 @@ void DrawPicture(PicHandle pic, const Rect *dstRect)
 {
 	if (!pic || !*pic || !dstRect) { gQDError = paramErr; return; }
 	Size size = GetHandleSize((Handle) pic);
-	gQDError = play((const uint8_t *) *pic, (size_t) size, dstRect);
+	struct QDPort *port = PORT_FROM(gCurrentPort);
+	CQDProcsPtr procs = port && QDPortIsLive(port) ? (CQDProcsPtr) port->grafProcs : NULL;
+	const uint8_t *data = (const uint8_t *) *pic;
+	uint8_t *own = NULL;
+	gPicInput.data = data;
+	gPicInput.size = (size_t) size;
+	gPicInput.pos = 0;
+	if (procs && procs->getPicProc && size > 0) {
+		// The picture is read through the procedure of the port (pieces of up to 32767 bytes), which gets it from the picture
+		// with StdGetPic or from somewhere else; it is read before it is played, not while.
+		own = malloc((size_t) size);
+		if (!own) { gQDError = cNoMemErr; return; }
+		for (size_t done = 0; done < (size_t) size; ) {
+			short n = size - done > 32767 ? 32767 : (short) (size - done);
+			procs->getPicProc(own + done, n);
+			done += (size_t) n;
+		}
+		data = own;
+	}
+	gQDError = play(data, (size_t) size, dstRect);
+	free(own);
+	gPicInput.data = NULL;
+	gPicInput.size = gPicInput.pos = 0;
 }
 
 // OpenCPicture / ClosePicture: recording of the drawing done in the current port (QDRecord.inc in QDDrawing.c).
@@ -344,6 +470,25 @@ PicHandle OpenCPicture(const OpenCPicParams *params)
 void ClosePicture(void)
 {
 	QDRecordClose();
+}
+
+// OpenPicture records a picture of 72 dpi, as OpenCPicture with that resolution does (the bytes of the empty picture
+// match those the system makes, probe pd1.c). KillPicture releases the picture.
+PicHandle OpenPicture(const Rect *picFrame)
+{
+	if (!picFrame) { gQDError = paramErr; return NULL; }
+	OpenCPicParams params;
+	memset(&params, 0, sizeof(params));
+	params.srcRect = *picFrame;
+	params.hRes = params.vRes = 72 << 16;
+	params.version = -2;
+	return OpenCPicture(&params);
+}
+
+void KillPicture(PicHandle myPicture)
+{
+	if (myPicture)
+		DisposeHandle((Handle) myPicture);
 }
 
 
