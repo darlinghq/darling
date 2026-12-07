@@ -28,6 +28,7 @@
 #include <CarbonCore/DriverSynchronization.h>
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/FixMath.h>
+#include <CarbonCore/fp.h>
 #include <CarbonCore/Gestalt.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
@@ -37,10 +38,12 @@
 #include <CarbonCore/Script.h>
 #include <CarbonCore/TextCommon.h>
 #include <CarbonCore/TextEncodingConverter.h>
+#include <CarbonCore/UnicodeConverter.h>
 #include <CarbonCore/TextUtils.h>
 #include <CarbonCore/StringCompare.h>
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/OSUtils.h>
+#include <CarbonCore/Threads.h>
 #include <CarbonCore/Timer.h>
 #include <CarbonCore/ToolUtils.h>
 #include <CarbonCore/UnicodeUtilities.h>

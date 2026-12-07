@@ -136,6 +136,14 @@ Boolean SMJobSubmit(CFStringRef domain, CFDictionaryRef job, AuthorizationRef au
 {
 	if (outError)
 		*outError = NULL;
+	// A job of the user's domain is an agent of the user's session, which Darling's launchd runs as the user
+	// (the same as a job a user loads with launchctl); one of the system domain is a daemon.
+	if (domain && CFEqual(domain, kSMDomainUserLaunchd) && [(NSDictionary *) job isKindOfClass: [NSDictionary class]] &&
+			![(NSDictionary *) job objectForKey: @LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE]) {
+		NSMutableDictionary *agent = [[(NSDictionary *) job mutableCopy] autorelease];
+		[agent setObject: @"Aqua" forKey: @LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE];
+		return SMSubmitJob(agent, outError);
+	}
 	return SMSubmitJob((NSDictionary *) job, outError);
 }
 

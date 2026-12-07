@@ -1,0 +1,20 @@
+# libjpeg, through libjpeg.dylib (src/native)
+library jpeg
+soname libjpeg.so.8
+include <stdio.h>
+include <jpeglib.h>
+
+field struct jpeg_decompress_struct comp_info count=num_components
+field struct jpeg_compress_struct comp_info count=num_components
+field struct jpeg_decompress_struct cur_comp_info count=comps_in_scan
+
+# the structs live in guest memory and the library keeps working on them from one call to the next
+fn jpeg_std_error 1:out
+fn jpeg_CreateDecompress 1:keep 3:sizeof=1
+fn jpeg_CreateCompress 1:keep 3:sizeof=1
+fn jpeg_destroy_decompress 1:release
+fn jpeg_destroy_compress 1:release
+fn jpeg_destroy 1:release
+fn jpeg_mem_dest 2:keep 3:keep
+fn jpeg_read_scanlines 2:count=3
+fn jpeg_write_scanlines 2:count=3

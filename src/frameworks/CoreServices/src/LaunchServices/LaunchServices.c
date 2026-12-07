@@ -20,20 +20,22 @@
 #include <LaunchServices/LaunchServices.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include "LSHostOpen.h"
-#include "LSLaunch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <limits.h>
 #include <launch_priv.h>
 #include <errno.h>
-#include <os/log.h>
-#include <xpc/xpc.h>
-#include <dispatch/dispatch.h>
+#include "LSLog.h"
 #include <string.h>
 #include <sys/stat.h>
 #include <uuid/uuid.h>
 #include "LSDProtocol.h"
+#include "LSDMachProtocol.h"
+#if !LSD_USE_MACH_TRANSPORT
+#include <xpc/xpc.h>
+#include <dispatch/dispatch.h>
+#endif
 #include "LSDeliver.h"
 
 static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName);
@@ -47,8 +49,55 @@ struct launch_parameters
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
 
+// The requests to launchservicesd: an operation dictionary of LSDProtocol.h, over XPC, or as a Mach message
+// (LSDMachProtocol.h) where there is no XPC.
+#if LSD_USE_MACH_TRANSPORT
+
+typedef CFMutableDictionaryRef lsd_message_t;
+typedef CFDictionaryRef lsd_reply_t;
+
+static lsd_message_t lsd_message_create(const char *op)
+{
+	CFMutableDictionaryRef message = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+
+	lsdMachSetString(message, LSD_KEY_OP, op);
+	return message;
+}
+
+#define lsd_set_string lsdMachSetString
+#define lsd_set_int64 lsdMachSetInt64
+#define lsd_set_data lsdMachSetData
+#define lsd_get_int64 lsdMachGetInt64
+#define lsd_release CFRelease
+
 // One request to launchservicesd and its reply, or NULL when it cannot be reached in time.
-static xpc_object_t lsd_request(xpc_object_t request, int64_t timeoutMs)
+static lsd_reply_t lsd_request(lsd_message_t request, int64_t timeoutMs)
+{
+	return lsdMachCall(lsdMachServicePort(), LSD_MACH_MSGID_REQUEST, request, MACH_PORT_NULL, 0, timeoutMs, NULL);
+}
+
+#else
+
+typedef xpc_object_t lsd_message_t;
+typedef xpc_object_t lsd_reply_t;
+
+static lsd_message_t lsd_message_create(const char *op)
+{
+	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
+
+	xpc_dictionary_set_string(message, LSD_KEY_OP, op);
+	return message;
+}
+
+#define lsd_set_string xpc_dictionary_set_string
+#define lsd_set_int64 xpc_dictionary_set_int64
+#define lsd_set_data xpc_dictionary_set_data
+#define lsd_get_int64 xpc_dictionary_get_int64
+#define lsd_release xpc_release
+
+// One request to launchservicesd and its reply, or NULL when it cannot be reached in time.
+static lsd_reply_t lsd_request(lsd_message_t request, int64_t timeoutMs)
 {
 	static dispatch_once_t once;
 	static xpc_connection_t connection;
@@ -83,6 +132,8 @@ static xpc_object_t lsd_request(xpc_object_t request, int64_t timeoutMs)
 	return answer;
 }
 
+#endif
+
 /*
  * Applications are registered in launchservicesd's database, which reads the bundle's Info.plist
  * (document types, URL schemes, ...). Registering is also how an application outside the monitored
@@ -95,16 +146,15 @@ OSStatus LSRegisterURL(CFURLRef inURL, Boolean inUpdate)
 	if (inURL == NULL || !is_file_url(inURL) || !CFURLGetFileSystemRepresentation(inURL, true, (UInt8 *) path, sizeof(path)))
 		return paramErr;
 
-	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
-	xpc_dictionary_set_string(request, LSD_KEY_OP, LSD_OP_REGISTER);
-	xpc_dictionary_set_string(request, LSD_KEY_PATH, path);
-	xpc_object_t reply = lsd_request(request, 30000);
-	xpc_release(request);
+	lsd_message_t request = lsd_message_create(LSD_OP_REGISTER);
+	lsd_set_string(request, LSD_KEY_PATH, path);
+	lsd_reply_t reply = lsd_request(request, 30000);
+	lsd_release(request);
 	if (reply == NULL)
 		return kLSServerCommunicationErr;
 
-	OSStatus status = (OSStatus) xpc_dictionary_get_int64(reply, LSD_KEY_ERR);
-	xpc_release(reply);
+	OSStatus status = (OSStatus) lsd_get_int64(reply, LSD_KEY_ERR);
+	lsd_release(reply);
 	return status;
 }
 
@@ -157,18 +207,17 @@ pid_t _LSFindRunningApplication(CFURLRef appURL)
 static pid_t find_running_instance(const char *bundleID)
 {
 	pid_t pid = 0;
-	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	lsd_message_t request = lsd_message_create(LSD_OP_AE_LOOKUP);
 
-	xpc_dictionary_set_string(request, LSD_KEY_OP, LSD_OP_AE_LOOKUP);
-	xpc_dictionary_set_string(request, LSD_KEY_BUNDLE_ID, bundleID);
-	xpc_object_t reply = lsd_request(request, 5000);
-	xpc_release(request);
+	lsd_set_string(request, LSD_KEY_BUNDLE_ID, bundleID);
+	lsd_reply_t reply = lsd_request(request, 5000);
+	lsd_release(request);
 
 	if (reply != NULL)
 	{
-		if (xpc_dictionary_get_int64(reply, LSD_KEY_ERR) == 0)
-			pid = (pid_t) xpc_dictionary_get_int64(reply, LSD_KEY_PID);
-		xpc_release(reply);
+		if (lsd_get_int64(reply, LSD_KEY_ERR) == 0)
+			pid = (pid_t) lsd_get_int64(reply, LSD_KEY_PID);
+		lsd_release(reply);
 	}
 	return pid;
 }
@@ -194,22 +243,21 @@ static OSStatus send_event(AppleEvent *event, pid_t pid, AEEventID eventID, Bool
 	status = AEFlattenDesc(event, flat, size, &size);
 	if (status == noErr)
 	{
-		xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+		lsd_message_t request = lsd_message_create(LSD_OP_AE_QUEUE);
 
-		xpc_dictionary_set_string(request, LSD_KEY_OP, LSD_OP_AE_QUEUE);
-		xpc_dictionary_set_int64(request, LSD_KEY_PID, pid);
-		xpc_dictionary_set_int64(request, LSD_KEY_EVENT_ID, eventID);
-		xpc_dictionary_set_data(request, LSD_KEY_EVENT, flat, size);
+		lsd_set_int64(request, LSD_KEY_PID, pid);
+		lsd_set_int64(request, LSD_KEY_EVENT_ID, eventID);
+		lsd_set_data(request, LSD_KEY_EVENT, flat, size);
 
-		xpc_object_t reply = lsd_request(request, 10000);
+		lsd_reply_t reply = lsd_request(request, 10000);
 
-		xpc_release(request);
+		lsd_release(request);
 		if (reply == NULL)
 			status = kLSServerCommunicationErr;
 		else
 		{
-			status = (OSStatus) xpc_dictionary_get_int64(reply, LSD_KEY_ERR);
-			xpc_release(reply);
+			status = (OSStatus) lsd_get_int64(reply, LSD_KEY_ERR);
+			lsd_release(reply);
 		}
 	}
 	free(flat);
@@ -384,7 +432,7 @@ static OSStatus send_documents_event(pid_t pid, CFArrayRef urls, Boolean print, 
  * when it checks in, and a process that never does is simply launched.
  */
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL);
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
 /* Whether two file URLs name the same path (a trailing slash does not matter). */
 static Boolean same_file_path(CFURLRef a, CFURLRef b)
@@ -405,7 +453,7 @@ static Boolean same_file_path(CFURLRef a, CFURLRef b)
 }
 
 static OSStatus deliver_urls(CFURLRef appURL, CFArrayRef itemURLs, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL)
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	/* The application among its own items (how open -a asks for just the application) is not a document. */
 	CFMutableArrayRef urls = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
@@ -418,13 +466,13 @@ static OSStatus deliver_urls(CFURLRef appURL, CFArrayRef itemURLs, Boolean newIn
 		if (!(is_file_url(item) && same_file_path(item, appURL)))
 			CFArrayAppendValue(urls, item);
 	}
-	result = deliver_items(appURL, urls, newInstance, print, params, outLaunchedURL);
+	result = deliver_items(appURL, urls, newInstance, print, params, outLaunchedURL, outApplicationPID);
 	CFRelease(urls);
 	return result;
 }
 
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL)
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, appURL);
 	CFStringRef identifier = bundle != NULL ? CFBundleGetIdentifier(bundle) : NULL;
@@ -466,13 +514,13 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 		}
 		status = string != NULL ? send_get_url_event(pid, string, started) : paramErr;
 		if (status != noErr)
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: could not deliver a URL to process %d: %d", (int) pid, (int) status);
+			LS_LOG_ERROR("LaunchServices: could not deliver a URL to process %d: %d", (int) pid, (int) status);
 	}
 	if (CFArrayGetCount(files) > 0)
 	{
 		status = send_documents_event(pid, files, print, started);
 		if (status != noErr)
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: could not deliver documents to process %d: %d", (int) pid, (int) status);
+			LS_LOG_ERROR("LaunchServices: could not deliver documents to process %d: %d", (int) pid, (int) status);
 	}
 	CFRelease(files);
 
@@ -482,6 +530,8 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 			CFRelease(*outLaunchedURL);
 		*outLaunchedURL = CFRetain(appURL);
 	}
+	if (outApplicationPID != NULL)
+		*outApplicationPID = pid;
 	return noErr;
 }
 
@@ -526,7 +576,7 @@ static CFURLRef copy_handler_app(CFURLRef url)
 
 /* Items that are documents or URLs for a scheme (not links the host desktop opens), grouped by handling application. */
 static OSStatus open_items_with_handlers(CFArrayRef urls, Boolean newInstance, Boolean print,
-	const struct launch_parameters *params, CFURLRef *outLaunchedURL)
+	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	CFMutableDictionaryRef groups = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	OSStatus ret = noErr;
@@ -563,7 +613,7 @@ static OSStatus open_items_with_handlers(CFArrayRef urls, Boolean newInstance, B
 			CFDictionaryGetKeysAndValues(groups, apps, lists);
 			for (CFIndex i = 0; i < n; i++)
 			{
-				OSStatus temp = deliver_urls(apps[i], lists[i], newInstance, print, params, outLaunchedURL);
+				OSStatus temp = deliver_urls(apps[i], lists[i], newInstance, print, params, outLaunchedURL, outApplicationPID);
 				if (temp != noErr)
 					ret = temp;
 			}
@@ -602,11 +652,11 @@ static Boolean is_folder_without_handler(CFURLRef url)
 
 OSStatus LSOpenFromURLSpec(const LSLaunchURLSpec *inLaunchSpec, CFURLRef *outLaunchedURL)
 {
-	return _LSOpenFromURLSpecWithParameters(inLaunchSpec, NULL, NULL, outLaunchedURL);
+	return _LSOpenFromURLSpecWithParameters(inLaunchSpec, NULL, NULL, outLaunchedURL, NULL);
 }
 
 OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
-	CFDictionaryRef environment, CFURLRef *outLaunchedURL)
+	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
 	const struct launch_parameters params = { argv, environment };
 	CFIndex count, i;
@@ -617,6 +667,8 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 
 	if (outLaunchedURL != NULL)
 		*outLaunchedURL = NULL;
+	if (outApplicationPID != NULL)
+		*outApplicationPID = 0;
 
 	if (inLaunchSpec == NULL)
 		return paramErr;
@@ -628,7 +680,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 	if (inLaunchSpec->appURL != NULL)
 	{
 		/* The application opens all items, so it is launched once and handed the items as events. */
-		return deliver_urls(inLaunchSpec->appURL, inLaunchSpec->itemURLs, newInstance, print, &params, outLaunchedURL);
+		return deliver_urls(inLaunchSpec->appURL, inLaunchSpec->itemURLs, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 	}
 
 	if (count == 0)
@@ -646,7 +698,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 			 * is reopened unless a new one is asked for. Any other file is opened by its handler.
 			 */
 			if (is_application_url(url))
-				temp = deliver_items(url, NULL, newInstance, print, &params, outLaunchedURL);
+				temp = deliver_items(url, NULL, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
 				/* There is no Finder in the prefix, so a folder is shown by the host's file manager. */
 				temp = _LSOpenFileOnHost(url, FALSE);
@@ -672,7 +724,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 
 	if (CFArrayGetCount(items) > 0)
 	{
-		temp = open_items_with_handlers(items, newInstance, print, &params, outLaunchedURL);
+		temp = open_items_with_handlers(items, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 		if (temp != noErr)
 			ret = temp;
 	}
@@ -934,7 +986,11 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	pid = spawn_via_launchd(label, (const char *const *) argv, &attr);
 	if (pid < 0)
 	{
-		os_log_error(OS_LOG_DEFAULT, "LaunchServices: launchd could not spawn %{public}s: %{darwin.errno}d", exec, errno);
+#ifndef DARLING_NO_OS_LOG
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn %{public}s: %{darwin.errno}d", exec, errno);
+#else
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn %s: %m", exec);
+#endif
 		status = kLSApplicationNotFoundErr;
 		goto cleanup;
 	}

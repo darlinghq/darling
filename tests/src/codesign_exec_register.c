@@ -22,7 +22,7 @@
 // with CS_ENFORCEMENT and CS_KILL, this unsigned program without CS_VALID.
 // Nothing is refused here: refusing invalid images is a separate change.
 //
-// Built for i386, the checks on this program cover what mldr32 records.
+// Built for i386, the checks on this program cover what mldr records for an i386 program.
 // Exits by itself.
 #include <CommonCrypto/CommonDigest.h>
 #include <dlfcn.h>

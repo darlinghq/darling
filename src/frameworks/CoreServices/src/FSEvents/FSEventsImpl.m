@@ -19,6 +19,7 @@
 
 #import "FSEventsImpl.h"
 #import <Foundation/NSDictionary.h>
+#import <Foundation/NSPathUtilities.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -29,6 +30,35 @@
 #include <darling/emulation/linux_premigration/ext/sys/inotify.h>
 
 static dispatch_queue_t g_fsEventsQueue = NULL;
+
+// What a watch on a directory reports. IN_MOVE_SELF is for the watched root of a stream; for any other
+// directory it is dropped, because the move is reported by the watch on the parent.
+#define FSEVENTS_ENTRY_MASK (IN_ATTRIB | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MODIFY | IN_MOVE | IN_MOVE_SELF)
+
+// A directory that a stream was asked to watch. Until it exists, wd is -1.
+@interface FSEventsRoot : NSObject
+{
+@public
+	NSString* path;
+	// The path as the client gave it, which is what the client is told about it.
+	NSString* reported;
+	int wd;
+	dev_t dev;
+	ino_t ino;
+	// The directory above this one that is watched for entries appearing, while this one does not exist.
+	NSString* anchor;
+}
+@end
+
+@implementation FSEventsRoot
+-(void)dealloc
+{
+	[path release];
+	[reported release];
+	[anchor release];
+	[super dealloc];
+}
+@end
 
 // Neither the run loop source nor the dispatch source holds a reference
 // to the stream; otherwise the stream would own a source that owns the
@@ -56,12 +86,33 @@ static void closeFdHandler(void* context)
 @implementation FSEventsImpl
 
 -(instancetype)initWithPaths:(NSArray*)pathsToWatch
+					device:(dev_t)device
+					mountPath:(NSString*)mountPath
 					latency:(CFTimeInterval)latency
 					flags:(FSEventStreamCreateFlags)flags
 					context:(FSEventStreamContext*)context
 					callback:(FSEventStreamCallback)callback
 {
-	_pathsToWatch = [[NSArray alloc] initWithArray:pathsToWatch];
+	if (device != 0)
+	{
+		// The paths of a stream on a device are relative to the volume's root: a leading slash is dropped,
+		// and they are kept (and returned by FSEventStreamCopyPathsBeingWatched) without one.
+		NSMutableArray* relative = [[NSMutableArray alloc] initWithCapacity: [pathsToWatch count]];
+		for (NSString* path in pathsToWatch)
+		{
+			NSUInteger start = 0;
+			while (start < [path length] && [path characterAtIndex: start] == '/')
+				start++;
+			[relative addObject: [path substringFromIndex: start]];
+		}
+		_pathsToWatch = relative;
+	}
+	else
+		_pathsToWatch = [[NSArray alloc] initWithArray:pathsToWatch];
+	_device = device;
+	_mountPath = [mountPath copy];
+	// kFSEventStreamCreateFlagIgnoreSelf and MarkSelf are not handled: inotify does not say which process
+	// caused an event, so every event is delivered, unmarked.
 	_flags = flags;
 	_latency = latency;
 	_callback = callback;
@@ -85,26 +136,31 @@ static void closeFdHandler(void* context)
 	rlcontext.perform = rlPerform;
 
 	_rlSource = CFRunLoopSourceCreate(NULL, 0, &rlcontext);
-	NSMutableDictionary* wdmap = [[NSMutableDictionary alloc] initWithCapacity: [_pathsToWatch count]];
+	_wdMap = [[NSMutableDictionary alloc] init];
+	_rootWds = [[NSMutableSet alloc] init];
+	_chainWds = [[NSMutableSet alloc] init];
+	_pathArray = [[NSMutableArray alloc] init];
+	_roots = [[NSMutableArray alloc] initWithCapacity: [_pathsToWatch count]];
 
-	for (NSString* path in _pathsToWatch)
+	// A stream on a device that is not mounted (or not listed as mounted) watches nothing.
+	for (NSString* path in (device != 0 && mountPath == nil) ? [NSArray array] : _pathsToWatch)
 	{
-		int wd = inotify_add_watch(_fd, [path UTF8String], IN_ATTRIB | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MODIFY | IN_MOVE);
-		/* Skipped: events for a path that appears later are not reported. */
-		if (wd < 0)
-			continue;
-		[wdmap setObject: path
-				forKey: [NSNumber numberWithInt: wd]];
+		FSEventsRoot* root = [[FSEventsRoot alloc] init];
+		root->reported = [path copy];
+		NSString* actual = [self _pathUnderMount: path];
+		while ([actual length] > 1 && [actual hasSuffix: @"/"])
+			actual = [actual substringToIndex: [actual length] - 1];
+		root->path = [actual retain];
+		root->wd = -1;
+		[_roots addObject: root];
+		[root release];
 	}
-	_wdMap = wdmap;
-	_rootWds = [[NSSet alloc] initWithArray: [_wdMap allKeys]];
 
 	// inotify watches are not recursive, but a stream covers the whole
 	// hierarchy below each path.
 	@autoreleasepool
 	{
-		for (NSString* path in [_wdMap allValues])
-			[self _watchSubdirectoriesOf: path reportContents: NO];
+		[self _syncRoots: YES];
 	}
 
 	static dispatch_once_t once;
@@ -116,7 +172,6 @@ static void closeFdHandler(void* context)
 	dispatch_set_context(_source, self);
 	dispatch_source_set_event_handler_f(_source, readHandler);
 
-	_pathArray = [[NSMutableArray alloc] init];
 	_runloops = CFBagCreateMutable(NULL, 0, &kCFTypeBagCallBacks);
 
 	return self;
@@ -156,6 +211,9 @@ static void closeFdHandler(void* context)
 	[_pathArray release];
 	[_wdMap release];
 	[_rootWds release];
+	[_chainWds release];
+	[_roots release];
+	[_mountPath release];
 	free(_flagArray);
 	free(_idArray);
 
@@ -168,6 +226,44 @@ static void closeFdHandler(void* context)
 -(NSArray*)copyPathsToWatch
 {
 	return [_pathsToWatch retain];
+}
+
+-(dev_t)deviceBeingWatched
+{
+	return _device;
+}
+
+// A path relative to the root of the volume, as a path in the file system tree.
+-(NSString*)_pathUnderMount:(NSString*)path
+{
+	if (_mountPath == nil)
+		return path;
+
+	NSUInteger start = 0;
+	while (start < [path length] && [path characterAtIndex: start] == '/')
+		start++;
+
+	NSString* relative = [path substringFromIndex: start];
+	if ([relative length] == 0)
+		return _mountPath;
+	if ([_mountPath hasSuffix: @"/"])
+		return [_mountPath stringByAppendingString: relative];
+	return [NSString stringWithFormat: @"%@/%@", _mountPath, relative];
+}
+
+// The inverse: the path of an event as the client is told it, relative to the root of the volume and
+// without a leading slash, as macOS reports it (black-box observation, 10.14.4 and 26.7.3).
+-(NSString*)_pathRelativeToMount:(NSString*)path
+{
+	if (_mountPath == nil)
+		return path;
+	if ([path isEqualToString: _mountPath])
+		return @"/";
+
+	NSString* prefix = [_mountPath hasSuffix: @"/"] ? _mountPath : [_mountPath stringByAppendingString: @"/"];
+	if ([path hasPrefix: prefix])
+		return [path substringFromIndex: [prefix length]];
+	return path;
 }
 
 -(void)setDispatchQueue:(dispatch_queue_t)queue
@@ -288,7 +384,9 @@ static void closeFdHandler(void* context)
 		const NSUInteger count = [_pathArray count];
 		if (count > 0)
 		{
-			highest = _idArray[count - 1];
+			// A RootChanged event has the ID 0, so the last event is not necessarily the one with the highest ID.
+			for (NSUInteger i = 0; i < count; i++)
+				highest = MAX(highest, _idArray[i]);
 			// _dispatchEvents reads _queue, which is only set on this queue.
 			[self _dispatchEvents];
 		}
@@ -378,6 +476,16 @@ static void closeFdHandler(void* context)
 -(void)_queueEventForPath:(NSString*)path
 					flags:(FSEventStreamEventFlags)flags
 {
+	[self _queueEventForPath: [self _pathRelativeToMount: path]
+					flags: flags
+					eventID: _FSEventsAllocateEventID()];
+	_lastEventID = _idArray[[_pathArray count] - 1];
+}
+
+-(void)_queueEventForPath:(NSString*)path
+					flags:(FSEventStreamEventFlags)flags
+					eventID:(FSEventStreamEventId)eventID
+{
 	[_pathArray addObject: path];
 	const int newCount = [_pathArray count];
 
@@ -385,11 +493,32 @@ static void closeFdHandler(void* context)
 	_flagArray[newCount-1] = flags;
 
 	_idArray = (FSEventStreamEventId*) realloc(_idArray, sizeof(*_idArray) * newCount);
-	_lastEventID = _FSEventsAllocateEventID();
-	_idArray[newCount-1] = _lastEventID;
+	_idArray[newCount-1] = eventID;
 }
 
 -(void)_processSingleEvent:(struct inotify_event*)evt
+{
+	if (evt->mask & IN_Q_OVERFLOW)
+	{
+		[self _processWatchedEvent: evt];
+		// A directory that a stream waits for may have appeared in the events that were lost.
+		[self _revalidateRoots];
+		return;
+	}
+
+	NSNumber* wdKey = [NSNumber numberWithInt: evt->wd];
+	const BOOL isChain = [_chainWds containsObject: wdKey];
+	const BOOL isRoot = [_rootWds containsObject: wdKey];
+
+	[self _processWatchedEvent: evt];
+
+	// The path to a root changes when the root or a directory above it is moved or removed, and a root
+	// that does not exist yet may now be there.
+	if (isChain || (isRoot && (evt->mask & (IN_MOVE_SELF | IN_DELETE_SELF | IN_IGNORED))))
+		[self _revalidateRoots];
+}
+
+-(void)_processWatchedEvent:(struct inotify_event*)evt
 {
 	FSEventStreamEventFlags flags = 0;
 	NSString* fullPath;
@@ -483,9 +612,216 @@ static void closeFdHandler(void* context)
 	}
 }
 
+// Starts watching the roots that exist but are not watched yet, and the directories above the ones
+// that matter for the path to a root. Repeats until nothing changes, because a directory can appear
+// while the watch for it is being added.
+-(void)_syncRoots:(BOOL)initial
+{
+	for (int round = 0; round < 8; round++)
+	{
+		BOOL dirty = NO;
+
+		for (FSEventsRoot* root in _roots)
+		{
+			if (root->wd >= 0)
+				continue;
+			if ([self _armRoot: root initial: initial])
+				dirty = YES;
+			else if (![self _isString: [self _nearestExistingDirectoryAbove: root->path] equalTo: root->anchor])
+				dirty = YES;
+		}
+
+		if (!dirty)
+			break;
+		[self _rebuildChainWatches];
+	}
+}
+
+-(BOOL)_isString:(NSString*)a
+		equalTo:(NSString*)b
+{
+	return a == b || [a isEqualToString: b];
+}
+
+// Watches the root if it exists as a directory. A root that appears later is reported as created, with
+// what is in it already (unless this is the stream's own start).
+-(BOOL)_armRoot:(FSEventsRoot*)root
+		initial:(BOOL)initial
+{
+	const char* cpath = [root->path UTF8String];
+	struct stat st;
+
+	if (stat(cpath, &st) != 0)
+		return NO;
+
+	// Not watchable (for example, not readable): skipped, as a path that does not exist.
+	int wd = inotify_add_watch(_fd, cpath, FSEVENTS_ENTRY_MASK);
+	if (wd < 0)
+		return NO;
+
+	root->wd = wd;
+	root->dev = st.st_dev;
+	root->ino = st.st_ino;
+	[root->anchor release];
+	root->anchor = nil;
+	[_wdMap setObject: root->path
+			forKey: [NSNumber numberWithInt: wd]];
+	[_rootWds addObject: [NSNumber numberWithInt: wd]];
+
+	const BOOL report = !initial;
+	if (report)
+	{
+		// The path leads to the root again (or for the first time): with WatchRoot this is a change along
+		// the path as well, reported before the creation, as macOS does (black-box observation, 10.14.4
+		// and 26.7.3).
+		if (_flags & kFSEventStreamCreateFlagWatchRoot)
+		{
+			[self _queueEventForPath: root->reported
+							flags: kFSEventStreamEventFlagRootChanged
+							eventID: 0];
+		}
+		[self _queueEventForPath: root->path
+						flags: (_flags & kFSEventStreamCreateFlagFileEvents)
+							? (kFSEventStreamEventFlagItemCreated
+								| (S_ISDIR(st.st_mode) ? kFSEventStreamEventFlagItemIsDir : kFSEventStreamEventFlagItemIsFile)) : 0];
+	}
+	[self _watchSubdirectoriesOf: root->path reportContents: report];
+	return YES;
+}
+
+// The root is no longer where it was watched: drop the watches on it and below it. It stays a root,
+// which is watched again once the path leads to a directory.
+-(void)_disarmRoot:(FSEventsRoot*)root
+{
+	NSNumber* wdKey = [NSNumber numberWithInt: root->wd];
+	BOOL shared = NO;
+
+	for (FSEventsRoot* other in _roots)
+	{
+		if (other != root && other->wd == root->wd)
+			shared = YES;
+	}
+
+	root->wd = -1;
+	if (shared)
+		return;
+
+	[_rootWds removeObject: wdKey];
+	// A directory that moved to another place inside a root that is watched too is watched there now,
+	// under its new path (the same watch).
+	NSString* mapped = [_wdMap objectForKey: wdKey];
+	if (mapped != nil && ![mapped isEqualToString: root->path])
+		return;
+
+	[_wdMap removeObjectForKey: wdKey];
+	inotify_rm_watch(_fd, [wdKey intValue]);
+	[self _removeWatchesUnder: root->path];
+}
+
+-(void)_revalidateRoots
+{
+	for (FSEventsRoot* root in _roots)
+	{
+		if (root->wd < 0)
+			continue;
+
+		struct stat st;
+		const BOOL same = [_wdMap objectForKey: [NSNumber numberWithInt: root->wd]] != nil
+			&& stat([root->path UTF8String], &st) == 0
+			&& st.st_dev == root->dev && st.st_ino == root->ino;
+
+		if (same)
+			continue;
+
+		[self _disarmRoot: root];
+
+		// Both a rename and a removal change what the path leads to. The event carries the path as it
+		// was given and the ID 0; it asks the client to rescan the whole hierarchy.
+		const BOOL watchRoot = (_flags & kFSEventStreamCreateFlagWatchRoot) != 0;
+		if (watchRoot)
+		{
+			[self _queueEventForPath: root->reported
+							flags: kFSEventStreamEventFlagRootChanged
+							eventID: 0];
+		}
+	}
+
+	[self _syncRoots: NO];
+}
+
+// The directory above `path` (that exists), or nil at the top.
+-(NSString*)_parentDirectoryOf:(NSString*)path
+{
+	NSString* parent = [path stringByDeletingLastPathComponent];
+
+	if ([parent length] == 0)
+		return ([path hasPrefix: @"/"] || [path isEqualToString: @"."]) ? nil : @".";
+	if ([parent isEqualToString: path])
+		return nil;
+	return parent;
+}
+
+-(NSString*)_nearestExistingDirectoryAbove:(NSString*)path
+{
+	struct stat st;
+
+	for (NSString* dir = [self _parentDirectoryOf: path]; dir != nil; dir = [self _parentDirectoryOf: dir])
+	{
+		if (stat([dir UTF8String], &st) == 0 && S_ISDIR(st.st_mode))
+			return dir;
+	}
+	return nil;
+}
+
+-(void)_addChainWatch:(NSString*)dir
+				mask:(uint32_t)mask
+{
+	// IN_MASK_ADD: the directory may also be watched for its entries.
+	int wd = inotify_add_watch(_fd, [dir UTF8String], mask | IN_ONLYDIR | IN_MASK_ADD);
+	if (wd >= 0)
+		[_chainWds addObject: [NSNumber numberWithInt: wd]];
+}
+
+// Watches what decides whether a root can be reached by its path (see _chainWds), again from scratch,
+// so that the ones that no longer matter are dropped.
+-(void)_rebuildChainWatches
+{
+	const BOOL watchRoot = (_flags & kFSEventStreamCreateFlagWatchRoot) != 0;
+
+	for (NSNumber* wd in _chainWds)
+	{
+		if (![_wdMap objectForKey: wd])
+			inotify_rm_watch(_fd, [wd intValue]);
+	}
+	[_chainWds removeAllObjects];
+
+	for (FSEventsRoot* root in _roots)
+	{
+		NSString* dir = root->path;
+
+		if (root->wd < 0)
+		{
+			[root->anchor release];
+			root->anchor = [[self _nearestExistingDirectoryAbove: root->path] retain];
+			if (root->anchor == nil)
+				continue;
+			// A directory that appears under the anchor may be on the way to the root.
+			[self _addChainWatch: root->anchor
+							mask: IN_CREATE | IN_MOVED_TO | IN_MOVE_SELF | IN_DELETE_SELF];
+			dir = root->anchor;
+		}
+
+		if (!watchRoot)
+			continue;
+
+		for (dir = [self _parentDirectoryOf: dir]; dir != nil; dir = [self _parentDirectoryOf: dir])
+			[self _addChainWatch: dir mask: IN_MOVE_SELF | IN_DELETE_SELF];
+	}
+}
+
 -(BOOL)_addSubdirectoryWatch:(NSString*)path
 {
-	int wd = inotify_add_watch(_fd, [path UTF8String], IN_ATTRIB | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MODIFY | IN_MOVE | IN_ONLYDIR | IN_DONT_FOLLOW);
+	int wd = inotify_add_watch(_fd, [path UTF8String], FSEVENTS_ENTRY_MASK | IN_ONLYDIR | IN_DONT_FOLLOW);
 	if (wd < 0)
 		return NO;
 	[_wdMap setObject: path

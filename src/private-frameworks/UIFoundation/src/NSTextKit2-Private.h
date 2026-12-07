@@ -1,0 +1,117 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <AppKit/NSTextContentManager.h>
+#import <AppKit/NSTextLayoutManager.h>
+#import <AppKit/NSTextRange.h>
+#import <UIFoundation/NSTextElement.h>
+#import <UIFoundation/NSTextLayoutFragment.h>
+
+// A character offset into an NSTextContentStorage.
+@interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
+    NSUInteger _offset;
+}
++ (instancetype) locationWithOffset: (NSUInteger) offset;
+- (NSUInteger) offset;
+@end
+
+// The text range of a character range of a content storage.
+NSTextRange *_NSTextRangeForCharacterRange(NSRange range);
+// The character offset of a location, or NSNotFound when it is not one of ours.
+NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
+
+@interface NSTextContentStorage (UIFoundationPrivate)
+// The paragraph that starts at or contains the character offset (a new element each call); nil at the end of the text.
+- (NSTextParagraph *) _paragraphElementAtOffset: (NSUInteger) offset;
+@end
+
+// The layout of the layout manager's content: one fragment per paragraph element, made in order and kept until an edit or a
+// change of the container invalidates them. It is an object of its own, reached with TLM_LAYOUT(manager), rather than
+// instance variables in a class extension: UIFoundation is built for i386 too, whose Objective-C ABI does not allow those,
+// and the class's own variables are declared in AppKit's header. The layout manager's -dealloc releases the objects.
+@interface _NSTextLayoutManagerLayout : NSObject {
+@public
+    NSMutableArray *_laidOutFragments;
+    NSUInteger _laidOutLength;       // characters covered by _laidOutFragments
+    CGFloat _laidOutBottom;          // bottom of the last fragment's frame
+    CGFloat _laidOutBottomMargin;    // its bottom margin
+    NSTextLayoutFragment *_extraLineFragment;
+    CGFloat _layoutWidth;            // container width and padding the fragments were laid out for
+    CGFloat _layoutPadding;
+    NSTextStorage *_observedStorage;
+    NSMutableAttributedString *_renderingAttributes; // one character per document character; rendering attributes only
+    id _renderingAttributesValidator;
+    BOOL _renderingAdjustedForEdit;  // the edit being processed is already applied to _renderingAttributes
+    id _viewportLayoutController;
+    void *_activeWalks;              // innermost running fragment enumeration (TextLayoutFragmentWalk)
+    BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
+}
+@end
+
+// The layout state of a layout manager, made on first use.
+_NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *manager);
+#define TLM_LAYOUT(manager) (_NSTextLayoutManagerLayoutOf(manager))
+
+// A running fragment enumeration's position in the text, kept in step with edits its block makes.
+typedef struct TextLayoutFragmentWalk {
+    NSUInteger position;
+    struct TextLayoutFragmentWalk *outer;
+} TextLayoutFragmentWalk;
+
+@interface NSTextLayoutManager (UIFoundationFragmentsPrivate)
+- (void) _shiftWalksForEditAt: (NSUInteger) location editedLength: (NSUInteger) editedLength changeInLength: (NSInteger) delta;
+// Drops the laid out fragments from the one that reaches the character offset on (all of them for 0).
+- (void) _invalidateFragmentsFromOffset: (NSUInteger) offset;
+@end
+
+@interface NSTextLayoutFragment (UIFoundationPrivate)
+- (void) _setTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
+// Typesets the element for a container of the given width and line fragment padding, and places the fragment's frame at
+// (0, originY). The fragment's margins and lines are valid afterwards.
+- (void) _layoutForContainerWidth: (CGFloat) width padding: (CGFloat) padding originY: (CGFloat) originY;
+@end
+
+@interface NSTextLayoutFragment (UIFoundationPrivate2)
+// Moves the fragment's frame to (0, originY) without laying it out again.
+- (void) _setOriginY: (CGFloat) originY;
+@end
+
+@interface NSTextLayoutManager (UIFoundationFragmentsPrivate2)
+- (NSTextContentStorage *) _contentStorage;
+- (NSUInteger) _textLength;
+@end
+
+@interface NSTextLayoutManager (UIFoundationRenderingPrivate)
+// The rendering attributes the characters [from, to) of the document have, as runs: dictionaries and document ranges.
+- (void) _enumerateRenderingRunsInRange: (NSRange) range
+                             usingBlock: (void (^)(NSRange runRange, NSDictionary *attributes)) block;
+- (void) _validateRenderingAttributesForFragment: (NSTextLayoutFragment *) fragment;
+- (void) _adjustRenderingAttributesForEditedRange: (NSRange) editedRange changeInLength: (NSInteger) delta;
+@end
+
+@interface NSTextLayoutManager (UIFoundationAdoption)
+- (void) _adoptLayoutManager: (NSLayoutManager *) layoutManager textContainer: (NSTextContainer *) container;
+@end
+
+@interface NSTextLayoutManager (UIFoundationUsagePrivate)
+// Lays the fragments out through the end of the range; the whole text for nil.
+- (void) _ensureFragmentsForRange: (NSTextRange *) range;
+// The union of the lines of the fragments laid out so far, in container coordinates; zero when there are none.
+- (NSRect) _usageBoundsOfLaidOutFragments;
+@end

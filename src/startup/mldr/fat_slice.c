@@ -52,9 +52,9 @@ int mldr_fat_is_magic(const uint8_t* bytes4)
 	return classify(bytes4, &big, &wide);
 }
 
-enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t file_size,
-		const uint32_t prefs[4], uint32_t forced, uint32_t native, uint32_t fallback,
-		struct mldr_fat_slice* out)
+enum mldr_fat_result mldr_fat_select_chain(const uint8_t* data, size_t len, uint64_t file_size,
+		const uint32_t prefs[4], uint32_t forced, uint32_t native,
+		const uint32_t* fallbacks, size_t nfallbacks, struct mldr_fat_slice* out)
 {
 	int big, wide;
 
@@ -75,6 +75,7 @@ enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t f
 	struct mldr_fat_slice pref_best = {0}, native_best = {0}, fallback_best = {0}, forced_best = {0};
 	int have_pref = 0, have_native = 0, have_fallback = 0, have_forced = 0;
 	unsigned pref_index = 4;
+	size_t fallback_index = nfallbacks;
 
 	for (uint32_t i = 0; i < count; i++)
 	{
@@ -119,10 +120,21 @@ enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t f
 			native_best = s;
 			have_native = 1;
 		}
-		else if (fallback != 0 && s.cputype == fallback && !have_fallback)
+		else if (fallbacks != NULL)
 		{
-			fallback_best = s;
-			have_fallback = 1;
+			for (size_t k = 0; k < nfallbacks; k++)
+			{
+				if (fallbacks[k] != 0 && s.cputype == fallbacks[k])
+				{
+					if (k < fallback_index)
+					{
+						fallback_best = s;
+						fallback_index = k;
+						have_fallback = 1;
+					}
+					break;
+				}
+			}
 		}
 	}
 
@@ -142,4 +154,12 @@ enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t f
 		return MLDR_FAT_NO_MATCH;
 
 	return MLDR_FAT_OK;
+}
+
+enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t file_size,
+		const uint32_t prefs[4], uint32_t forced, uint32_t native, uint32_t fallback,
+		struct mldr_fat_slice* out)
+{
+	return mldr_fat_select_chain(data, len, file_size, prefs, forced, native,
+			fallback ? &fallback : NULL, fallback ? 1 : 0, out);
 }

@@ -128,7 +128,7 @@ static int _fesetexceptflag ( const fexcept_t *flagp, int excepts )
 	return 0;
 }
 
-#if defined(BUILDING_FOR_CARBONCORE_LEGACY)
+#if defined(BUILDING_FOR_CARBONCORE_LEGACY) || defined(__ppc__) /* the ppc slice has no assembly fenv: these are its functions */
 
 /* default environment object        */
 const fenv_t _FE_DFL_ENV = (const fenv_t) 0L;
@@ -326,7 +326,9 @@ void fesetexcept ( fexcept_t *flagp, int excepts )
     _fesetexceptflag ( flagp, excepts );
 }
 
-#else /* !BUILDING_FOR_CARBONCORE_LEGACY */
+#endif
+
+#if !defined(BUILDING_FOR_CARBONCORE_LEGACY)
 
 /****************************************************************************
    "fegetexceptflag" stores a representation of the exception flags indicated by
