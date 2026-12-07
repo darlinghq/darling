@@ -19,11 +19,15 @@ add_framework(CarbonSound
 
 	SOURCES
 		src/SoundManager.cpp
+		src/SoundHeaders.cpp
+		src/SoundConverter.cpp
+		src/SoundInput.cpp
 
 	DEPENDENCIES
 		CoreAudio
 		AudioToolbox
 		CoreFoundation
+		CoreServices
 		system
 		cxx
 )

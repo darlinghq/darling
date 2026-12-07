@@ -551,6 +551,31 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 	return paramBlock->hFileInfo.ioResult = err;
 }
 
+// QUIRK: the old catalog search fails with paramErr on the volume, whatever the search bits, the match buffer
+// and the volume reference (a volume number that does not exist included), and finds nothing. The volume has no
+// catalog search (it is presented as an APFS one, whose volume parameters lack the bHasCatSearch bit); on an
+// HFS+ volume macOS 10.14.4 finds the items whose names contain the search string, directories included, and
+// answers eofErr when the search reaches the end of the volume. Evidence: black-box observation on macOS 10.14.4
+// i386 (tier 2), vd-upstream/mac-probes/rl1205-host5/cs1.c (APFS volume and a scratch HFS+ disk image).
+// Test: tests/src/file_manager_catalog_search.c
+OSErr PBCatSearchSync(CSParamPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	paramBlock->ioActMatchCount = 0;
+	return paramBlock->ioResult = paramErr;
+}
+
+OSErr PBCatSearchAsync(CSParamPtr paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = PBCatSearchSync(paramBlock);
+	if (paramBlock->ioCompletion)
+		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+	return err;
+}
+
 static OSErr applyDates(const std::string& path, uint32_t modified)
 {
 	struct timeval tv[2];
@@ -2161,6 +2186,7 @@ OSStatus FNGetDirectoryForSubscription(FNSubscriptionRef subscription, FSRef* re
 	return FSPathMakeRef((const uint8_t*) ((FNSubscription*) subscription)->directory.c_str(), ref, nullptr);
 }
 
+#ifdef __BLOCKS__
 static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 {
 	FNSubscriptionUPP callback = sub->callback;
@@ -2175,6 +2201,43 @@ static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 	});
 	CFRunLoopWakeUp(sub->runLoop);
 }
+#else
+// Without Blocks (the ppc slice), the notification is a timer of the subscription's run loop that fires once, now
+struct FNDelivery
+{
+	FNSubscription* sub;
+	FNSubscriptionUPP callback;
+	void* refcon;
+	FNMessage message;
+	OptionBits flags;
+};
+
+static void deliverNow(CFRunLoopTimerRef timer, void* info)
+{
+	FNDelivery* d = (FNDelivery*) info;
+	{
+		std::lock_guard<std::mutex> lock(g_fnLock);
+		if (!g_subscriptions.count(d->sub))
+			return;
+	}
+	d->callback(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
+}
+
+static void releaseDelivery(const void* info)
+{
+	delete (FNDelivery*) info;
+}
+
+static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
+{
+	FNDelivery* d = new FNDelivery { sub, sub->callback, sub->refcon, message, flags };
+	CFRunLoopTimerContext context = { 0, d, nullptr, releaseDelivery, nullptr };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(nullptr, CFAbsoluteTimeGetCurrent(), 0, 0, 0, deliverNow, &context);
+	CFRunLoopAddTimer(sub->runLoop, timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+	CFRunLoopWakeUp(sub->runLoop);
+}
+#endif
 
 static OSStatus fnNotifyPath(const std::string& directory, FNMessage message, OptionBits flags)
 {

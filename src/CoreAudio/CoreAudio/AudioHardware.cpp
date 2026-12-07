@@ -22,6 +22,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
 #include "pulse/AudioHardwareImplPAInput.h"
+// i386 code runs in a 64-bit process, where it reaches PipeWire only through the i386 bridge, which does not cover
+// PipeWire yet: its clients call method tables in the librarys own objects and get callbacks on the librarys
+// threads. The i386 slice is built without the PipeWire backend: it uses the PulseAudio one, which PipeWire servers also offer (pipewire-pulse).
+#if defined(__i386__) && defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
+#undef HAVE_PIPEWIRE
+#define HAVE_PIPEWIRE 0
+#endif
+
 #if HAVE_PIPEWIRE
 #include "pipewire/AudioHardwareImplPW.h"
 #include "pipewire/PWConfig.h"
@@ -78,6 +86,16 @@ static void initObjects()
 		if (usePipeWire())
 		{
 			g_objects.insert(std::make_pair(kAudioObjectSystemObject, std::make_unique<AudioHardwareImplPW>(kAudioObjectSystemObject)));
+			// Expose every sink and source the server publishes, with the node's
+			// real channel count. The role placeholders stay available for
+			// clients that remember them, but follow the current default node.
+			PWRefreshAudioDevices();
+			for (const auto& device : PWAudioDevices())
+			{
+				g_objects.insert(std::make_pair(device.id,
+					std::make_unique<AudioHardwareImplPWDevice>(device.id, device,
+						device.input ? "capture" : "playback")));
+			}
 			g_objects.insert(std::make_pair(kPWDefaultOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWDefaultOutputObject)));
 			g_objects.insert(std::make_pair(kPWDefaultInputObject, std::make_unique<AudioHardwareImplPWInput>(kPWDefaultInputObject)));
 			g_objects.insert(std::make_pair(kPWSystemOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWSystemOutputObject, "event")));

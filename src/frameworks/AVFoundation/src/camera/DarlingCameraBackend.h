@@ -26,6 +26,14 @@
 
 #include "DarlingCameraFrame.h"
 
+// i386 code runs in a 64-bit process, where it reaches PipeWire only through the i386 bridge, which does not cover
+// PipeWire yet: its clients call method tables in the librarys own objects and get callbacks on the librarys
+// threads. The i386 slice is built without the PipeWire backend and has no camera.
+#if defined(__i386__) && defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
+#undef HAVE_PIPEWIRE
+#define HAVE_PIPEWIRE 0
+#endif
+
 #if defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
 #include <darling_dbus.h>
 #include <camera_portal.h>

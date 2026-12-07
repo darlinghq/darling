@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Import resolution for LaunchCFMApp: the CFM library names a fragment imports from, mapped to the Mach-O
+   libraries that provide them, and the address each imported symbol gets (Mac OS Runtime Architectures,
+   chapter 8, Table 8-3, and chapter 2, "Transition Vectors"). */
+#ifndef CFM_RESOLVE_H
+#define CFM_RESOLVE_H
+
+#include "cfm_host.h"
+#include "cfm_status.h"
+
+/* The Mach-O library behind the CFM library called name, or NULL if there is none. Exact, case-sensitive
+   match (GUESS L6): StdCLib and MathLib are libSystem. */
+const char *cfm_library_path(const char *name);
+
+/* The state of one resolution. miss records the last failure that was not weak, for the message
+   (pef_prepare returns a status only). */
+struct cfm_resolve {
+	const struct cfm_host *host;
+	struct cfm_miss miss;
+};
+
+/* Fills out with the callbacks for pef_prepare, with r as their context. Both callbacks write to r->miss
+   when a library or symbol that is not weak is missing, and not otherwise. find_symbol stores, by class
+   (GUESS L5, L8, L9): 0 the address of the symbol, 1 its address, 2 the address of a new 8-byte transition
+   vector {symbol, 0}; other classes are a miss.
+   One miss is recorded even for a weak symbol: CFM_MISS_MEMORY, when no vector can be allocated.
+   pef_prepare takes any 0 from a weak symbol as "unresolved" and goes on, so the caller must treat
+   r->miss.reason == CFM_MISS_MEMORY as fatal even when pef_prepare returns PEF_OK. */
+void cfm_resolver(struct cfm_resolve *r, struct pef_resolver *out);
+
+#endif

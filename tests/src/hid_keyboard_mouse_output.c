@@ -103,30 +103,44 @@ static IOHIDManagerRef make_manager(int page, int usage)
 	return mgr;
 }
 
-static IOHIDDeviceRef first_device(IOHIDManagerRef mgr)
+/*
+ * The devices of the host that a manager has matched. The keyboard and the pointer that iokitd publishes while the host
+ * has no real one of the kind (Built-In property) are not the device under test and come and go with the real devices.
+ */
+static int host_devices(IOHIDManagerRef mgr, IOHIDDeviceRef *out, int max)
 {
 	CFSetRef devs = IOHIDManagerCopyDevices(mgr);
-	IOHIDDeviceRef dev = NULL;
+	int n = 0;
 
-	if (devs && CFSetGetCount(devs) == 1)
-	{
-		IOHIDDeviceRef one;
-		CFSetGetValues(devs, (const void **) &one);
-		dev = one;
-	}
 	if (devs)
+	{
+		CFIndex count = CFSetGetCount(devs);
+		const void *values[64];
+
+		if (count > 64)
+			count = 64;
+		CFSetGetValues(devs, values);
+		for (CFIndex i = 0; i < count && n < max; i++)
+			if (IOHIDDeviceGetProperty((IOHIDDeviceRef) values[i], CFSTR("Built-In")) != kCFBooleanTrue)
+				out[n++] = (IOHIDDeviceRef) values[i];
+		/* the devices stay alive with the manager */
 		CFRelease(devs);
-	return dev;
+	}
+	return n;
+}
+
+static IOHIDDeviceRef first_device(IOHIDManagerRef mgr)
+{
+	IOHIDDeviceRef devs[64];
+
+	return host_devices(mgr, devs, 64) == 1 ? devs[0] : NULL;
 }
 
 static int device_count(IOHIDManagerRef mgr)
 {
-	CFSetRef devs = IOHIDManagerCopyDevices(mgr);
-	int n = devs ? (int) CFSetGetCount(devs) : 0;
+	IOHIDDeviceRef devs[64];
 
-	if (devs)
-		CFRelease(devs);
-	return n;
+	return host_devices(mgr, devs, 64);
 }
 
 /* The elements with a usage, in cookie order */

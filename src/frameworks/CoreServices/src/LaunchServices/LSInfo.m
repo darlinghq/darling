@@ -29,18 +29,60 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/stat.h>
 #include <sqlite3.h>
 #import <Foundation/Foundation.h>
-#import <fmdb/FMDatabaseQueue.h>
+#import "LSDatabase.h"
+#include <pthread.h>
 
-__attribute__((visibility("hidden")))
-FMDatabaseQueue* getDatabaseQueue(void)
+#define LS_DATABASE_PATH @"/private/var/db/launchservices.db"
+
+#if defined(__BLOCKS__)
+
+LSDatabaseRef getDatabaseQueue(void)
 {
 	static dispatch_once_t pred;
 	static FMDatabaseQueue* db;
 	dispatch_once(&pred, ^{
-		db = [[FMDatabaseQueue databaseQueueWithPath: @"/private/var/db/launchservices.db" flags:SQLITE_OPEN_READONLY] retain];
+		db = [[FMDatabaseQueue databaseQueueWithPath: LS_DATABASE_PATH flags:SQLITE_OPEN_READONLY] retain];
 	});
 	return db;
 }
+
+#else
+
+// One connection, used under a lock, as FMDatabaseQueue runs its blocks one at a time
+static FMDatabase* g_database;
+static pthread_mutex_t g_databaseLock = PTHREAD_MUTEX_INITIALIZER;
+
+static void openDatabase(void)
+{
+	FMDatabase* db = [[FMDatabase alloc] initWithPath: LS_DATABASE_PATH];
+	if ([db openWithFlags: SQLITE_OPEN_READONLY])
+		g_database = db;
+	else
+		[db release];
+}
+
+LSDatabaseRef getDatabaseQueue(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, openDatabase);
+	return g_database;
+}
+
+FMDatabase* _LSDatabaseEnter(LSDatabaseRef handle)
+{
+	if (handle == nil)
+		return nil;
+	pthread_mutex_lock(&g_databaseLock);
+	return handle;
+}
+
+FMDatabase* _LSDatabaseLeave(LSDatabaseRef handle)
+{
+	pthread_mutex_unlock(&g_databaseLock);
+	return nil;
+}
+
+#endif
 
 __attribute__((visibility("hidden")))
 NSString* escape(NSString* str)
@@ -95,12 +137,12 @@ LSFindApplicationForInfo(
 		return paramErr;
 
 	__block OSStatus retval;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 		return fnfErr;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path from bundle where package_type='APPL'";
 
 		if (inCreator != kLSUnknownCreator)
@@ -126,7 +168,7 @@ LSFindApplicationForInfo(
 			break;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -141,7 +183,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	}
 
 	__block CFArrayRef retval;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 	{
@@ -150,7 +192,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 		return NULL;
 	}
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id = ?", inBundleIdentifier];
 
 		NSMutableArray* mut = [[NSMutableArray alloc] init];
@@ -173,7 +215,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 			retval = NULL;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -219,11 +261,11 @@ LSGetApplicationForInfo(
 		return paramErr;
 	}
 
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 	if (dq == nil)
 		return fnfErr;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'";
 
 		if (inExtension != NULL)
@@ -264,7 +306,7 @@ LSGetApplicationForInfo(
 			break;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -272,7 +314,7 @@ LSGetApplicationForInfo(
 CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LSRolesMask inRoleMask, CFErrorRef  _Nullable *outError)
 {
 	__block CFURLRef retval;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 	{
@@ -281,7 +323,7 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 		return NULL;
 	}
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id LEFT JOIN app_doc_uti AU on AU.doc=AD.id WHERE bundle.package_type='APPL' AND uti=?";
 
 		if (inRoleMask != kLSRolesAll)
@@ -315,7 +357,7 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 			retval = NULL;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -366,7 +408,7 @@ static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle
 // candidate for a folder, and one claiming public.folder none for a volume (tests/volumes.md).
 static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inRoleMask)
 {
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 	if (dq == nil)
 		return nil;
 
@@ -375,7 +417,7 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
 	__block NSString* found = nil;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery: query, type, type, type];
 		// Registrations of bundles that were removed stay in the database; skip them.
 		while (found == nil && [rs next])
@@ -385,7 +427,7 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 				found = [path copy];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 	return found;
 }
 
@@ -631,12 +673,12 @@ static CFIndex roleKeysForMask(LSRolesMask inRole, CFStringRef* keys)
 static CFStringRef copyDeclaredHandler(NSString* query, CFStringRef value)
 {
 	__block CFStringRef retval = NULL;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 		return NULL;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery:query, value];
 		while ([rs next])
 		{
@@ -647,7 +689,7 @@ static CFStringRef copyDeclaredHandler(NSString* query, CFStringRef value)
 			}
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -674,12 +716,12 @@ CFStringRef LSCopyDefaultHandlerForURLScheme(CFStringRef inURLScheme)
 static NSArray<NSString*>* copyDeclaredHandlersForScheme(CFStringRef inURLScheme)
 {
 	NSMutableArray<NSString*>* result = [NSMutableArray array];
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 		return result;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery:@"select distinct bundle.bundle_id, bundle.path from bundle"
 			@" INNER JOIN bundle_url_type T on T.bundle=bundle.id"
 			@" INNER JOIN bundle_url_type_scheme S on S.type=T.id"
@@ -691,7 +733,7 @@ static NSArray<NSString*>* copyDeclaredHandlersForScheme(CFStringRef inURLScheme
 				[result addObject:bundleID];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 	return result;
 }
 
@@ -740,7 +782,7 @@ OSStatus LSSetDefaultHandlerForURLScheme(CFStringRef inURLScheme, CFStringRef in
 
 static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMask inRole)
 {
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 	NSString* roles = inRole != kLSRolesAll
 		? [NSString stringWithFormat: @" and AD.role IN (%@)", roleSQLArray(inRole)] : @"";
 	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
@@ -748,7 +790,7 @@ static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMas
 
 	if (dq == nil)
 		return NULL;
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery: query, (NSString*) inContentType, (NSString*) inContentType, (NSString*) inContentType];
 		while (found == NULL && [rs next])
 		{
@@ -756,7 +798,7 @@ static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMas
 				found = (CFStringRef) [[rs stringForColumn: @"bundle_id"] copy];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 	return found;
 }
 
@@ -923,12 +965,12 @@ OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
 static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesMask inRoleMask)
 {
 	__block NSMutableArray* urls = nil;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil || [extension length] == 0)
 		return NULL;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* escaped = escape(extension);
 		NSString* query = [NSString stringWithFormat:@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
 			@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
@@ -953,7 +995,7 @@ static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesM
 				[urls addObject:app];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return urls != nil ? (CFArrayRef) [urls retain] : NULL;
 }

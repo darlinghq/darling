@@ -37,6 +37,7 @@
 #include <dispatch/dispatch.h>
 #include <unistd.h>
 #include "HIToolboxInternal.h"
+#include "MenusInternal.h"
 
 static void sendApplicationEvent(UInt32 kind, pid_t front)
 {
@@ -71,7 +72,10 @@ static void frontProcessChanged(pid_t previous, pid_t current, void* info)
 	if (current > 0)
 		sendApplicationEvent(kEventAppFrontSwitched, current);
 	if (current == self)
+	{
+		_HIMenuBarActivated();
 		sendApplicationEvent(kEventAppActivated, 0);
+	}
 	else if (previous == self)
 		sendApplicationEvent(kEventAppDeactivated, 0);
 }

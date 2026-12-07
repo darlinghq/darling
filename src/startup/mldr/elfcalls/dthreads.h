@@ -4,6 +4,8 @@
 // Darwin + pthreads = dthreads ;)
 // also: "dwq" stands for "Darwin workqueue"
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define DARWIN_TAILQ_ENTRY(type)      \
@@ -126,5 +128,41 @@ typedef struct _dthread {
 	__attribute__((aligned(16)))
 	void* tsd[DARWIN_EXTERNAL_POSIX_THREAD_KEYS_MAX + DARWIN_INTERNAL_POSIX_THREAD_KEYS_MAX];
 }* dthread_t;
+
+typedef struct _dthread32 {
+	uint32_t sig;
+	uint32_t __cleanup_stack;
+	struct { uint32_t tqe_next; uint32_t tqe_prev; } tl_plist;
+	uint32_t tl_join_ctx;
+	uint32_t tl_exit_value;
+	uint32_t tl_policy:8, tl_joinable:1, tl_joiner_cleans_up:1, tl_has_custom_stack:1, __tl_pad:21;
+	uint32_t tl_exit_gate;
+	struct darwin_sched_param tl_param;
+	uint32_t __unused_padding;
+	dthread_lock lock;
+	uint16_t max_tsd_key;
+	uint16_t inherit:8, kernalloc:1, schedset:1, wqthread:1, wqkillset:1, __flags_pad:4;
+	char pthread_name[DARWIN_MAXTHREADNAMESIZE];
+	uint32_t fun;
+	uint32_t arg;
+	int32_t wq_nevents;
+	uint8_t wq_outsideqos; // a bool of the i386 ABI (one byte; the ppc ABI gives bool four)
+	uint8_t canceled;
+	uint16_t cancel_state;
+	darwin_errno_t cancel_error;
+	darwin_errno_t err_no;
+	uint32_t stackaddr;
+	uint32_t stackbottom;
+	uint32_t freeaddr;
+	uint32_t freesize;
+	uint32_t guardsize;
+	__attribute__((aligned(8))) uint64_t thread_id;
+	__attribute__((aligned(16))) uint32_t tsd[DARWIN_EXTERNAL_POSIX_THREAD_KEYS_MAX + DARWIN_INTERNAL_POSIX_THREAD_KEYS_MAX];
+}* dthread32_t;
+
+_Static_assert(offsetof(struct _dthread32, stackaddr) == 140, "ILP32 _dthread32 stackaddr offset");
+_Static_assert(offsetof(struct _dthread32, stackbottom) == 144, "ILP32 _dthread32 stackbottom offset");
+_Static_assert(offsetof(struct _dthread32, tsd) == 176, "ILP32 _dthread32 tsd offset");
+_Static_assert(sizeof(struct _dthread32) == 3248, "ILP32 _dthread32 size");
 
 #endif // _ELFLOADER_DTHREADS_H_

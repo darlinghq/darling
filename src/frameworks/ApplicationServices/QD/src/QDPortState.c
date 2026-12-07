@@ -293,7 +293,60 @@ Boolean IsPortRegionBeingDefined(CGrafPtr port)
 
 Boolean IsPortPolyBeingDefined(CGrafPtr port)
 {
-	return false; // QuickDraw polygons are not provided
+	struct QDPort *p = live(port);
+	return p != NULL && p->polyDef != NULL;
+}
+
+// The pen visibility is the level HidePen and ShowPen keep: the pen draws when it is zero or more
+short GetPortPenVisibility(CGrafPtr port)
+{
+	struct QDPort *p = live(port);
+	return p ? p->penVis : 0;
+}
+
+void SetPortOpColor(CGrafPtr port, const RGBColor *opColor)
+{
+	struct QDPort *p = live(port);
+	if (p && opColor) p->opColor = *opColor;
+}
+
+void SetPortTextMode(CGrafPtr port, short mode)
+{
+	struct QDPort *p = live(port);
+	if (p) p->txMode = mode;
+}
+
+// Whether the pointer is a port that is alive (not disposed of)
+Boolean IsValidPort(CGrafPtr port)
+{
+	return live(port) != NULL;
+}
+
+// A port without a clip region has a clip of the widest region: it is not empty and does not limit a region
+Boolean IsPortClipRegionEmpty(CGrafPtr port)
+{
+	struct QDPort *p = live(port);
+	return p != NULL && p->clipRgn != NULL && EmptyRgn(p->clipRgn);
+}
+
+Boolean IsPortVisibleRegionEmpty(CGrafPtr port)
+{
+	struct QDPort *p = live(port);
+	return p != NULL && p->visRgn != NULL && EmptyRgn(p->visRgn);
+}
+
+void SectRegionWithPortClipRegion(CGrafPtr port, RgnHandle ioRegion)
+{
+	struct QDPort *p = live(port);
+	if (p && ioRegion && p->clipRgn)
+		SectRgn(ioRegion, p->clipRgn, ioRegion);
+}
+
+void SectRegionWithPortVisibleRegion(CGrafPtr port, RgnHandle ioRegion)
+{
+	struct QDPort *p = live(port);
+	if (p && ioRegion && p->visRgn)
+		SectRgn(ioRegion, p->visRgn, ioRegion);
 }
 
 // ---------------------------------------------------------------- buffering
