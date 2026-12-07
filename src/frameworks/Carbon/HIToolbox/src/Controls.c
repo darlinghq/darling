@@ -255,23 +255,35 @@ static void setWindowOf(ControlRef c, WindowRef window)
 		setWindowOf(child, window);
 }
 
-static void sendNotification(ControlRef c, UInt32 kind, void (^addParameters)(EventRef event))
+// A notification of the control (with the control as its direct object) for the caller's parameters, or NULL
+static EventRef createNotification(ControlRef c, UInt32 kind)
 {
 	EventRef event;
 
 	if (CreateEvent(NULL, kEventClassControl, kind, _HICurrentTime(), kEventAttributeNone, &event) != noErr)
-		return;
+		return NULL;
 	SetEventParameter(event, kEventParamDirectObject, typeControlRef, sizeof(c), &c);
-	if (addParameters)
-		addParameters(event);
+	return event;
+}
+
+// Sends a notification of createNotification() to the control, and releases it
+static void sendNotificationEvent(ControlRef c, EventRef event)
+{
+	if (!event)
+		return;
 	SendEventToEventTarget(event, c->target);
 	ReleaseEvent(event);
+}
+
+static void sendNotification(ControlRef c, UInt32 kind)
+{
+	sendNotificationEvent(c, createNotification(c, kind));
 }
 
 static void windowChangedFor(ControlRef c)
 {
 	if (c->window)
-		sendNotification(c, kEventControlOwningWindowChanged, NULL);
+		sendNotification(c, kEventControlOwningWindowChanged);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -339,10 +351,13 @@ OSStatus HIViewAddSubview(HIViewRef inParent, HIViewRef inNewChild)
 	}
 	linkControl(inParent, inNewChild, NULL);
 	setWindowOf(inNewChild, inParent->window);
-	sendNotification(inParent, kEventControlAddedSubControl, ^(EventRef event) {
+	EventRef added = createNotification(inParent, kEventControlAddedSubControl);
+	if (added)
+	{
 		ControlRef sub = inNewChild;
-		SetEventParameter(event, kEventParamControlSubControl, typeControlRef, sizeof(sub), &sub);
-	});
+		SetEventParameter(added, kEventParamControlSubControl, typeControlRef, sizeof(sub), &sub);
+	}
+	sendNotificationEvent(inParent, added);
 	windowChangedFor(inNewChild);
 	invalidateControl(inNewChild);
 	return noErr;
@@ -357,10 +372,13 @@ OSStatus HIViewRemoveFromSuperview(HIViewRef inView)
 
 	ControlRef parent = inView->parent;
 
-	sendNotification(parent, kEventControlRemovingSubControl, ^(EventRef event) {
+	EventRef removing = createNotification(parent, kEventControlRemovingSubControl);
+	if (removing)
+	{
 		ControlRef sub = inView;
-		SetEventParameter(event, kEventParamControlSubControl, typeControlRef, sizeof(sub), &sub);
-	});
+		SetEventParameter(removing, kEventParamControlSubControl, typeControlRef, sizeof(sub), &sub);
+	}
+	sendNotificationEvent(parent, removing);
 	invalidateControl(inView);
 	unlinkControl(inView);
 	setWindowOf(inView, NULL);
@@ -499,7 +517,7 @@ static void disposeTree(ControlRef c)
 {
 	while (c->lastChild)
 		disposeTree(c->lastChild);
-	sendNotification(c, kEventControlDispose, NULL);
+	sendNotification(c, kEventControlDispose);
 	unlinkControl(c);
 	while (c->properties)
 	{
@@ -674,7 +692,9 @@ OSStatus HIViewSetFrame(HIViewRef inView, const HIRect* inRect)
 	invalidateControl(inView);
 	inView->frame = *inRect;
 	invalidateControl(inView);
-	sendNotification(inView, kEventControlBoundsChanged, ^(EventRef event) {
+	EventRef event = createNotification(inView, kEventControlBoundsChanged);
+	if (event)
+	{
 		HIRect original = CGRectMake(inView->boundsOrigin.x, inView->boundsOrigin.y, previous.size.width, previous.size.height);
 		HIRect current = CGRectMake(inView->boundsOrigin.x, inView->boundsOrigin.y, inRect->size.width, inRect->size.height);
 		UInt32 attributes = 0;
@@ -687,7 +707,8 @@ OSStatus HIViewSetFrame(HIViewRef inView, const HIRect* inRect)
 		SetEventParameter(event, kEventParamOriginalBounds, typeHIRect, sizeof(original), &original);
 		SetEventParameter(event, kEventParamPreviousBounds, typeHIRect, sizeof(original), &original);
 		SetEventParameter(event, kEventParamCurrentBounds, typeHIRect, sizeof(current), &current);
-	});
+	}
+	sendNotificationEvent(inView, event);
 	if (inView->window)
 		_HIWindowRenderNow(inView->window);
 	return noErr;
@@ -836,7 +857,7 @@ OSStatus HIViewSetVisible(HIViewRef inView, Boolean inVisible)
 	inView->visible = inVisible != 0;
 	if (inVisible)
 		invalidateControl(inView);
-	sendNotification(inView, kEventControlVisibilityChanged, NULL);
+	sendNotification(inView, kEventControlVisibilityChanged);
 	if (inView->window)
 		_HIWindowRenderNow(inView->window);
 	return noErr;
@@ -872,7 +893,7 @@ OSStatus HIViewSetEnabled(HIViewRef inView, Boolean inEnabled)
 	if (inView->enabled == (inEnabled != 0))
 		return noErr;
 	inView->enabled = inEnabled != 0;
-	sendNotification(inView, kEventControlEnabledStateChanged, NULL);
+	sendNotification(inView, kEventControlEnabledStateChanged);
 	changed(inView);
 	return noErr;
 }
@@ -906,7 +927,7 @@ OSStatus HIViewSetActivated(HIViewRef inView, Boolean inSetActivated)
 	if (inView->activated != (inSetActivated != 0))
 	{
 		inView->activated = inSetActivated != 0;
-		sendNotification(inView, inSetActivated ? kEventControlActivate : kEventControlDeactivate, NULL);
+		sendNotification(inView, inSetActivated ? kEventControlActivate : kEventControlDeactivate);
 		changed(inView);
 	}
 	return noErr;
@@ -959,7 +980,7 @@ OSStatus HIViewSetHilite(HIViewRef inView, HIViewPartCode inHilitePart)
 	if (inView->hilite != inHilitePart)
 	{
 		inView->hilite = inHilitePart;
-		sendNotification(inView, kEventControlHiliteChanged, NULL);
+		sendNotification(inView, kEventControlHiliteChanged);
 		changed(inView);
 	}
 	return noErr;
@@ -1021,7 +1042,7 @@ OSStatus HIViewRender(HIViewRef inView)
 
 static void valueChanged(ControlRef c)
 {
-	sendNotification(c, kEventControlValueFieldChanged, NULL);
+	sendNotification(c, kEventControlValueFieldChanged);
 	changed(c);
 }
 
@@ -1191,7 +1212,7 @@ OSStatus SetControlTitleWithCFString(ControlRef inControl, CFStringRef inString)
 	if (inControl->title)
 		CFRelease(inControl->title);
 	inControl->title = copy;
-	sendNotification(inControl, kEventControlTitleChanged, NULL);
+	sendNotification(inControl, kEventControlTitleChanged);
 	changed(inControl);
 	return noErr;
 }
