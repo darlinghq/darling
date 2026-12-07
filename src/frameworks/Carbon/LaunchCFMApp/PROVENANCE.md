@@ -45,3 +45,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   from it, pinned by the static assertions of the header. The values are GUESS L1. No binary was read.
 - `cfm_file.c`, `cfm_main.c`, `launchcfmapp.c`: our own program flow; the MacBinary unwrap is `src/libpef/include/pef/macbinary.h`
   (shared with the host tools). Choices are GUESS L1, L3, L11, L13.
+- `cfm_call.s`: chapter 2 (Transition Vectors) and chapter 4 (calling conventions: r2 saved at 20(SP) by the caller, parameters in r3
+  to r10, 16-byte alignment) of Mac OS Runtime Architectures, and the frame of the Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+  Its words are checked against the toolchain's assembler by `tests/ppc-cfm/check_call.c`, which holds our own encodings. No binary was
+  read or disassembled.
