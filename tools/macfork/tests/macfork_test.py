@@ -3,9 +3,13 @@
 """Host test of macfork: every container it unpacks, and every damaged input it must reject.
 
 usage: macfork_test.py MACFORK containers
+       macfork_test.py MACFORK rez REZ
 
-The containers are built here from their public specifications. Exit 77 (ctest SKIP, never a pass) when the filesystem
-of the working directory has no user extended attributes, which the unpacking needs (the rejection checks run first).
+`containers` unpacks containers built here from their public specifications. `rez` unpacks the containers that
+Rez (src/buildtools/Rez) writes from one .r file and compares them with the fork files Rez writes beside them.
+
+Exit 77 (ctest SKIP, never a pass) when the filesystem of the working directory has no user extended attributes,
+which the unpacking needs (the rejection checks still run first), and when REZ is empty or does not exist.
 """
 import binascii
 import errno
@@ -270,6 +274,50 @@ def rejects():
     check("existing output: kept", open(os.path.join(d, "out"), "rb").read() == b"precious")
 
 
+# --- rez ---
+REZ_SOURCE = """
+data 'TEST' (128, "first") { $"0102 0304 0506 0708 090A" };
+data 'TEST' (129) { $"FFEE" };
+data 'DATA' (1000) { $"%s" };
+""" % ("5A" * 1500)
+
+
+def rez_cases(rez):
+    d = case_dir("rez")
+    src = os.path.join(d, "t.r")
+    with open(src, "w") as f:
+        f.write(REZ_SOURCE)
+    with open(os.path.join(d, "d.dat"), "wb") as f:
+        f.write(DATA)
+
+    def build(out):
+        p = subprocess.run([rez, "-t", "APPL", "-c", "ABCD", "--data", os.path.join(d, "d.dat"), "-o", os.path.join(d, out), src],
+                           capture_output=True, text=True)
+        check("rez -o " + out, p.returncode == 0, p.stderr)
+
+    # what Rez itself says the forks are: its Basilisk layout is the data file plus raw fork files
+    build("truth")
+    rsrc = open(os.path.join(d, ".rsrc", "truth"), "rb").read()
+    finf = open(os.path.join(d, ".finf", "truth"), "rb").read()
+    check("rez: Finder info is type and creator", finf == finder(TYPE, CREATOR) and len(rsrc) > 1500)
+    build("one.bin")
+    expect_unpack("rez MacBinary", {"x": open(os.path.join(d, "one.bin"), "rb").read()}, "x", DATA, rsrc, finf)
+    build("one.as")
+    expect_unpack("rez AppleSingle", {"x": open(os.path.join(d, "one.as"), "rb").read()}, "x", DATA, rsrc, finf)
+    for header, name in (("._one", "one"), ("%one", "one")):
+        build(header)
+        files = {header: open(os.path.join(d, header), "rb").read(), name: open(os.path.join(d, name), "rb").read()}
+        expect_unpack("rez AppleDouble " + header, files, header, DATA, rsrc, finf)
+        expect_unpack("rez AppleDouble " + header + " next to the data fork", files, name, DATA, rsrc, finf)
+        os.remove(os.path.join(d, header))
+    mb = open(os.path.join(d, "one.bin"), "rb").read()
+    expect_reject("rez MacBinary truncated in the resource fork", {"x": mb[:-100]}, "x", "truncated.*resource fork")
+    expect_reject("rez MacBinary cut after the header", {"x": mb[:128]}, "x", "truncated")
+
+
+# --- end rez ---
+
+
 def xattrs_supported():
     probe = os.path.join(work, "probe")
     open(probe, "w").close()
@@ -287,11 +335,21 @@ def xattrs_supported():
 def main():
     global macfork, work
     macfork = os.path.abspath(sys.argv[1])
+    suite = sys.argv[2]
+    rez = sys.argv[3] if len(sys.argv) > 3 else ""
+    if suite == "rez" and not os.access(rez, os.X_OK):
+        print("SKIP: Rez was not built (%r); configure with -DMACFORK_BUILD_REZ=ON, which needs Boost.Wave and bison" % rez,
+              file=sys.stderr)
+        return 77
     work = tempfile.mkdtemp(prefix="macfork-test-", dir=os.getcwd())
-    rejects()
+    if suite == "containers":
+        rejects()
     supported = xattrs_supported()
     if supported:
-        unpacks()
+        if suite == "containers":
+            unpacks()
+        else:
+            rez_cases(os.path.abspath(rez))
     if failures:
         print("%d checks failed; the files are in %s" % (len(failures), work), file=sys.stderr)
         return 1

@@ -25,4 +25,17 @@ if(Python3_EXECUTABLE)
 	add_test(NAME macfork
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/macfork_test.py $<TARGET_FILE:macfork> containers)
 	set_tests_properties(macfork PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+	# The containers that Rez writes are the fixtures of the macfork_rez test. Rez is not part of the Darling build
+	# (src/buildtools/CMakeLists.txt), so it is built here on request; it needs Boost.Wave and bison.
+	option(MACFORK_BUILD_REZ "Build Rez for the macfork_rez test" OFF)
+	set(MACFORK_REZ "")
+	if(MACFORK_BUILD_REZ)
+		add_subdirectory(${REZ_DIR} rez)
+		set(MACFORK_REZ $<TARGET_FILE:Rez>)
+	endif()
+	# exits 77 (SKIP) without Rez
+	add_test(NAME macfork_rez
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/macfork_test.py $<TARGET_FILE:macfork> rez "${MACFORK_REZ}")
+	set_tests_properties(macfork_rez PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endif()
