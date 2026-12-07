@@ -92,6 +92,15 @@ if(PEF_PYTHON3)
 	add_test(NAME coverage_mutants COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/test_mutants.py)
 	# a mutant of the reach set that never ends must fail, not wait for the default timeout
 	set_tests_properties(coverage_py PROPERTIES TIMEOUT 30)
+	# cfm_callbacks.inc is what coverage.py writes from the headers of the tree, libc, libpthread and xnu's sys/signal.h; skipped
+	# (77) without those submodules, in which case the checked-in file is not compared with anything
+	set(ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
+	set(SDK_INCLUDE ${ROOT_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include)
+	add_test(NAME cfm_callbacks_fresh COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/check_callbacks_fresh.py
+		${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp/cfm_callbacks.inc ${ROOT_DIR}/src/frameworks ${ROOT_DIR}/basic-headers
+		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
+		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
+	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	set_tests_properties(coverage_mutants PROPERTIES TIMEOUT 120)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
