@@ -14,7 +14,9 @@ import os, re, sys
 GENERIC_CLASSES = ("NSArray", "NSMutableArray", "NSDictionary", "NSMutableDictionary", "NSSet", "NSMutableSet",
                    "NSCountedSet", "NSOrderedSet", "NSMutableOrderedSet", "NSEnumerator", "NSMapTable",
                    "NSHashTable", "NSOrderedCollectionDifference", "NSOrderedCollectionChange", "NSCache",
-                   "NSPointerArray", "NSFastEnumeration", "NSMeasurement")
+                   "NSPointerArray", "NSFastEnumeration", "NSMeasurement",
+                   # AppKit's and Core Data's
+                   "NSCandidateListTouchBarItem", "NSFetchRequest")
 class_re = re.compile(r"\b(?:%s)\s*<" % "|".join(GENERIC_CLASSES))
 
 def strip_generics(text):
