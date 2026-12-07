@@ -5,6 +5,7 @@
 #ifndef CFM_HOST_H
 #define CFM_HOST_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 struct cfm_bridge_routine;
@@ -13,6 +14,10 @@ struct cfm_bridge_routine;
 #define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
 
 enum cfm_prot { CFM_PROT_READ = 1, CFM_PROT_WRITE = 2, CFM_PROT_EXEC = 4 };
+
+/* What open_resource_file did: made the file the current resource file, found that it has no such fork (no fork, an empty one,
+   or one that is not a resource file: the Resource Manager reports all three as the same error), or failed */
+enum cfm_resfork_status { CFM_RESFORK_OPENED, CFM_RESFORK_NONE, CFM_RESFORK_FAILED };
 
 struct cfm_host {
 	void *ctx;
@@ -42,6 +47,11 @@ struct cfm_host {
 	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
 	   run time (cfm_upp.h, cfm_stdclib.h). */
 	void (*flush)(void *ctx, uint32_t address, uint32_t length);
+	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork; or, with data_fork
+	   set, FSOpenResourceFile with the data fork name) and makes it the current resource file, so that the application's
+	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
+	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
+	enum cfm_resfork_status (*open_resource_file)(void *ctx, const char *path, int data_fork, char *err, size_t cap);
 };
 
 #endif
