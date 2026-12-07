@@ -16,3 +16,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_qd.c` (InitGraf's fill of the QuickDraw globals): Inside Macintosh, "Imaging With QuickDraw" chapter 2
   (InitGraf, Table 2-1, Listing 2-1; the BitMap record), chapter 3 (the Pattern record), chapter 8 (the Cursor
   record). Apple's public archive PDF; no binary was read and the values come from Darling's own QuickDraw.
+- `cfm_bridge.c` (the other classic initialization calls): Inside Macintosh, "Macintosh Toolbox Essentials"
+  chapters 3, 4 and 6 (InitMenus, InitWindows, InitDialogs), "Text" chapter 4 (InitFonts), "Memory" chapter 2
+  (MaxApplZone), "Imaging With QuickDraw" chapter 8 (InitCursor). Apple's public archive PDFs; no binary was read.

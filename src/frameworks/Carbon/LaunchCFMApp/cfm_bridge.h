@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Routines that LaunchCFMApp provides itself for a CFM library's names, in front of whatever Mach-O library
+   backs it: the classic-only calls that Darling's Carbon has no symbol for. The core decides which names are
+   bridged (cfm_bridge_find); the host supplies the guest address of a routine (struct cfm_host, bridge) and runs
+   its function when the guest calls it, with the arguments of the PowerPC calling convention (Mac OS X ABI
+   Function Call Guide, 32-bit PowerPC: r3 to r10). */
+#ifndef CFM_BRIDGE_H
+#define CFM_BRIDGE_H
+
+#include <stdint.h>
+
+#include "cfm_qd.h"
+
+enum { CFM_BRIDGE_ARGS = 8 };
+
+/* What a routine reaches: guest memory and the Darling state it maps onto. */
+struct cfm_bridge_env {
+	void *ctx;
+	/* The host address of the length bytes at the guest address, or NULL if they are not all guest memory (a range
+	   that wraps past 4 GiB is not) */
+	uint8_t *(*guest)(void *ctx, uint32_t address, uint32_t length);
+	const struct cfm_qd_source *qd;
+	/* Darling's InitCursor */
+	void (*init_cursor)(void *ctx);
+};
+
+/* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
+   that returns nothing leaves r3 alone. Returns NULL, or a message that says why the routine cannot go on, which
+   the host reports and then ends the process. */
+typedef const char *(*cfm_bridge_fn)(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result);
+
+struct cfm_bridge_routine {
+	const char *library;  /* the CFM library name that the import names, matched exactly */
+	const char *name;
+	cfm_bridge_fn fn;
+};
+
+/* The routine for the import called name from library, or NULL if there is none */
+const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);
+
+/* Whether any routine belongs to library: such a library is found without a Mach-O image behind it */
+int cfm_bridge_has_library(const char *library);
+
+#endif
