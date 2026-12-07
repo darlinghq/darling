@@ -63,6 +63,20 @@
 #define ValueType id
 #define UnitType id
 #define ResultType id
+#define CandidateType id
+#endif
+
+/* Interface Builder markers: clang has IBOutlet, IBAction and IBOutletCollection as built-in macros, GCC does not */
+#if defined(__OBJC__) && !defined(__clang__)
+#ifndef IBOutlet
+#define IBOutlet
+#endif
+#ifndef IBAction
+#define IBAction void
+#endif
+#ifndef IBOutletCollection
+#define IBOutletCollection(ClassName)
+#endif
 #endif
 
 /* The ppc slice has no libdispatch; code that can do without it tests this macro (and __BLOCKS__ for Blocks) */
