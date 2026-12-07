@@ -405,18 +405,21 @@ static void test_core_hands_over_the_layout(void)
 }
 @end
 
-// A collection view of the given size holding `count` items laid out by `layout`; the frames are those of the layout
-// attributes, as in uifoundation_flow_layout.m
+// A collection view of the given size, in a scroll view of that size, holding `count` items laid out by `layout`; the
+// frames are those of the layout attributes, as in uifoundation_flow_layout.m
 static void checkLaidOut(const char *name, NSCollectionViewFlowLayout *layout, NSSize size, NSInteger count,
                          const double (*expected)[2], NSSize content)
 {
     Source *source = [[[Source alloc] init] autorelease];
     source->count = count;
+    NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame: NSMakeRect(0, 0, size.width, size.height)] autorelease];
     NSCollectionView *view = [[[NSCollectionView alloc] initWithFrame: NSMakeRect(0, 0, size.width, size.height)] autorelease];
+    scroll.documentView = view;
     view.collectionViewLayout = layout;
     [view registerClass: [Item class] forItemWithIdentifier: @"item"];
     view.dataSource = source;
     [view reloadData];
+    [scroll layoutSubtreeIfNeeded];
     [view layoutSubtreeIfNeeded];
     [layout prepareLayout];
     NSSize got = layout.collectionViewContentSize;
@@ -432,7 +435,8 @@ static void checkLaidOut(const char *name, NSCollectionViewFlowLayout *layout, N
 }
 
 // The frames are those macOS gave the same settings (tests/collection-view.md); the settings come from an archive. The
-// collection view here has no window and no scroll view, which the layout does not need
+// collection view is the document view of a scroll view and in no window: macOS 26.7.3 gives the layout no content
+// size (0 x 0) for a collection view that is in no scroll view (the whole test passes on 10.14.4 and 26.7.3)
 static void test_view_lays_out_a_decoded_layout(void)
 {
     FakeFlow *fake = [[[FakeFlow alloc] init] autorelease];
