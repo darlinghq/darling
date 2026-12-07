@@ -12,7 +12,7 @@
 #include "cfm_bridge.h"
 #include "cfm_host.h"
 
-enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16 };
+enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16, PEFRUN_MAX_FLUSHES = 16 };
 
 /* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
    ran at all (a register it may change did change) and came back to the return trap. */
@@ -31,6 +31,10 @@ struct pefrun {
 	unsigned exit_handler_count;
 	struct { uint8_t *host; uint32_t length; unsigned prot; } regions[PEFRUN_MAX_REGIONS];
 	unsigned region_count;
+	/* each flush the core asked for, in order: the range, the protection of the region that holds its first byte when
+	   asked (0 if none does) and a checksum of the range's bytes at that moment (pefrun_checksum) */
+	struct { uint32_t address, length; unsigned prot; uint32_t checksum; } flushes[PEFRUN_MAX_FLUSHES];
+	unsigned flush_count;
 	/* the bridge routines the guest called, in order, and the r3 each was called with */
 	const struct cfm_bridge_routine *bridge_calls[PEFRUN_MAX_BRIDGES];
 	uint32_t bridge_args[PEFRUN_MAX_BRIDGES];
@@ -60,6 +64,8 @@ void pefrun_run_exit_handlers(void);
 
 uint32_t pefrun_be32(const uint8_t *p);
 void pefrun_put32(uint8_t *p, uint32_t v);
+/* A checksum of the length bytes at a guest address in the arena (what a flush recorded, for comparison) */
+uint32_t pefrun_checksum(uint32_t address, uint32_t length);
 /* The host address of a guest address in the arena */
 uint8_t *pefrun_host(uint32_t guest);
 /* Why the last guest call that did not come back stopped (empty if it did) */
