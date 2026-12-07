@@ -188,6 +188,18 @@ foreach (function IN ITEMS _sqrtf _cbrtf _powf _erff _erfcf _lgammaf _tgammaf)
 		fail("libsystem_m (ppc): ${function} branches to itself")
 	endif ()
 endforeach ()
+# and sincos, a sin and a cos of the same argument (which GCC can turn into a call of sincos), does not call itself
+string(FIND "${text}" "\n_sincos:\n" sincos_at)
+if (sincos_at EQUAL -1)
+	fail("libsystem_m (ppc) has no sincos")
+endif ()
+math(EXPR sincos_at "${sincos_at} + 10")
+string(SUBSTRING "${text}" ${sincos_at} 800 sincos_text)
+# up to the next function
+string(REGEX REPLACE "\n_[A-Za-z0-9_$]+:\n.*" "" sincos_text "${sincos_text}")
+if (sincos_text MATCHES "\tbl?\t_sincos\n")
+	fail("libsystem_m (ppc): sincos calls itself")
+endif ()
 
 # 5b. OpenGL's ppc slice has the API of Mac OS X 10.5: CGL without the later functions (IOSurface is 10.6), and
 # only the gl* functions that 10.5 exported (src/frameworks/OpenGL/gen/gl-exports-10.5.txt). It reaches the host's
