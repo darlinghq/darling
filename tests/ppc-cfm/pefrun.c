@@ -495,7 +495,7 @@ uint32_t pefrun_call_macho_n(uint32_t entry, const uint32_t *args, unsigned narg
 }
 
 /* From a bridge routine, which runs inside a guest call: the stack of the nested call starts below the red zone of
-   that guest's r1. A nested darling_ppc_run is a fresh interpreter, and the outer one's state is its own. */
+   that guest's r1. A nested darling_ppc_run runs on the outer one's context, which reloads its registers from its own cpu when the call returns. */
 uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
 {
 	(void)ctx;
