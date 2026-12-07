@@ -40,10 +40,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #if DARLING_EMU
 #include "../emu/emu_bridge.h"
 #include "../emu/emu_guest_alloc32.h"
+// Which guest the program is (emulated_i386, emulated_ppc); every guest architecture uses it
+extern struct load_results mldr_load_results;
 #endif
 #if DARLING_EMU_COMPAT32
 #include "../emu/emu_compat32.h"
-extern struct load_results mldr_load_results;
 #endif
 #include "thread_stack.h"
 #if DARLING_EMU_GUEST_PPC
