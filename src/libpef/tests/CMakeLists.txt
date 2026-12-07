@@ -85,7 +85,8 @@ endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c)
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
+  ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
@@ -146,6 +147,12 @@ target_link_libraries(test_cfm_upp PRIVATE cfm_core)
 add_test(NAME cfm_upp COMMAND test_cfm_upp)
 set_tests_properties(cfm_upp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 
+add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
+target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_mixedmode PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_mixedmode PRIVATE cfm_core)
+add_test(NAME cfm_mixedmode COMMAND test_cfm_mixedmode)
+
 add_executable(test_cfm_run ${CFM_DIR}/check_run.c)
 target_compile_options(test_cfm_run PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_run PRIVATE ${CFM_DIR})
@@ -200,6 +207,24 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_classic_mutant_nil_thePort COMMAND test_pef_classic --mutate=nil-thePort)
 	set_tests_properties(pef_classic_mutant_nil_thePort PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "guest did not return: InitGraf: the pointer to thePort")
+
+	# A classic application's Mixed Mode calls: NewRoutineDescriptor makes a reverse thunk, CallUniversalProc calls it. The
+	# refusals (a 68K ISA, a pointer that no descriptor made, procedure information of a register based routine) stop the
+	# guest with the routine's message, which the ctest entry matches.
+	add_executable(test_pef_mixedmode ${CFM_DIR}/run_mixedmode.c)
+	target_compile_options(test_pef_mixedmode PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_mixedmode PRIVATE pefrun)
+	add_test(NAME pef_mixedmode COMMAND test_pef_mixedmode)
+	add_test(NAME pef_mixedmode_m68k COMMAND test_pef_mixedmode m68k)
+	set_tests_properties(pef_mixedmode_m68k PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: NewRoutineDescriptor: this is a 68K routine")
+	add_test(NAME pef_mixedmode_mutant_plain_pointer COMMAND test_pef_mixedmode --mutate=plain-pointer)
+	set_tests_properties(pef_mixedmode_mutant_plain_pointer PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the pointer is not a routine descriptor")
+	add_test(NAME pef_mixedmode_mutant_register_procinfo COMMAND test_pef_mixedmode --mutate=register-procinfo)
+	set_tests_properties(pef_mixedmode_mutant_register_procinfo PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the procedure information does not describe a stack-based routine")
+	set_tests_properties(pef_mixedmode PROPERTIES TIMEOUT 60)
 
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the

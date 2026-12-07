@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 
+#include "cfm_mixedmode.h"
 #include "cfm_qd.h"
 
 enum { CFM_BRIDGE_ARGS = 8 };
@@ -22,6 +23,10 @@ struct cfm_bridge_env {
 	const struct cfm_qd_source *qd;
 	/* Darling's InitCursor */
 	void (*init_cursor)(void *ctx);
+	/* The routine descriptors of NewRoutineDescriptor and the way to call code as a Mach-O caller does, for
+	   CallUniversalProc (cfm_mixedmode.h). Both NULL in an environment that has no Mixed Mode routines. */
+	struct cfm_upp *upp;
+	cfm_invoke call;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine

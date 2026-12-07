@@ -39,7 +39,7 @@ enum {
 	TRAP_BRIDGE = 0x200,  /* + the index of the bridge routine in bridges */
 	INSN_LI_R0 = 0x38000000, INSN_LI_R2_0 = 0x38400000, INSN_SC = 0x44000002, INSN_BLR = 0x4E800020,
 	SENTINEL = 0x5E5E5E5Eu,  /* what r4 to r11 hold on entry, to see that the guest ran */
-	MACHO_R2 = ARENA_BASE + 0x400, MACHO_R12 = 0xBAD0C012u,  /* what a Mach-O caller leaves in r2 (an address, in no
+	MACHO_R2 = ARENA_BASE + 0x400, MACHO_R12 = 0x3AD0C012u,  /* what a Mach-O caller leaves in r2 (an address, in no
 		section) and r12: nobody's vector */
 };
 
@@ -51,6 +51,7 @@ static char fault[160];
 static const struct cfm_bridge_routine *bridges[PEFRUN_MAX_BRIDGES];
 static unsigned bridge_count;
 static struct cfm_bridge_env *bridge_env;
+static uint32_t bridge_r1;  /* r1 of the guest call that is inside a bridge routine */
 
 uint32_t pefrun_be32(const uint8_t *p)
 {
@@ -151,6 +152,7 @@ static enum emu_ppc_next on_bridge_call(struct emu_ppc_cpu *cpu, unsigned index)
 	pefrun.bridge_calls[pefrun.bridge_call_count] = bridges[index];
 	pefrun.bridge_args[pefrun.bridge_call_count++] = args[0];
 	result = args[0];
+	bridge_r1 = cpu->gpr[1];
 	message = bridges[index]->fn(bridge_env, args, &result);
 	if (message != NULL) {
 		snprintf(fault, sizeof fault, "%s", message);
@@ -342,13 +344,14 @@ static int host_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 }
 
 /* Runs the guest and records the call, with LR at the return trap and r1 16-byte aligned. Through a vector (host.call)
-   the entry is the vector's first word, r2 its second and r12 its address; as a Mach-O caller (pefrun_call_macho) the
-   entry is the address and r2 and r12 are junk. A guest that does not come back is recorded and gives 0xFFFFFFFF. */
-static uint32_t run_guest(uint32_t address, int macho, uint32_t arg)
+   the entry is the vector's first word, r2 its second and r12 its address; as a Mach-O caller (pefrun_call_macho,
+   pefrun_invoke) the entry is the address and r2 and r12 are junk. r3 up are the nargs words of args. A guest that does
+   not come back is recorded and gives 0xFFFFFFFF. */
+static uint32_t run_guest(uint32_t address, int macho, const uint32_t *args, unsigned nargs, uint32_t r1)
 {
 	struct emu_ppc_cpu cpu;
 	struct pefrun_call *c;
-	int i, touched = 0;
+	int i, touched = 0, came_back, outer_returned = returned;  /* a nested run must not leave the outer one's flag set */
 
 	if (pefrun.call_count == PEFRUN_MAX_CALLS)
 		full("calls");
@@ -363,23 +366,26 @@ static uint32_t run_guest(uint32_t address, int macho, uint32_t arg)
 	for (i = 4; i < 12; i++)
 		cpu.gpr[i] = SENTINEL;
 	cpu.gpr[12] = macho ? MACHO_R12 : address;
-	cpu.gpr[3] = arg;
-	cpu.gpr[1] = STACK_TOP;
+	for (i = 0; i < (int)nargs; i++)
+		cpu.gpr[3 + i] = args[i];
+	cpu.gpr[1] = r1;
 	cpu.lr = RETURN_TRAP;
-	memset(pefrun_host(STACK_TOP), 0, 8);  /* back chain */
+	memset(pefrun_host(r1), 0, 8);  /* back chain */
 	c->r1_in = cpu.gpr[1];
 	c->r2_in = cpu.gpr[2];
 	returned = 0;
 	fault[0] = 0;
 	darling_ppc_run(&cpu, &ops);
-	if (!returned) {
+	came_back = returned;
+	returned = outer_returned;
+	if (!came_back) {
 		printf("  guest did not return: %s\n", fault[0] ? fault : "stopped for no reason");
 		return 0xFFFFFFFFu;
 	}
 	for (i = 4; i < 12; i++)
 		touched |= cpu.gpr[i] != SENTINEL;
 	c->returned = 1;
-	c->ran = touched || cpu.gpr[12] != (macho ? MACHO_R12 : address) || cpu.gpr[3] != arg;
+	c->ran = touched || cpu.gpr[12] != (macho ? MACHO_R12 : address) || cpu.gpr[3] != args[0];
 	c->r3 = cpu.gpr[3];
 	c->r2 = cpu.gpr[2];
 	c->r1 = cpu.gpr[1];
@@ -389,12 +395,20 @@ static uint32_t run_guest(uint32_t address, int macho, uint32_t arg)
 static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 {
 	(void)ctx;
-	return run_guest(tvect, 0, arg);
+	return run_guest(tvect, 0, &arg, 1, STACK_TOP);
 }
 
 uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg)
 {
-	return run_guest(entry, 1, arg);
+	return run_guest(entry, 1, &arg, 1, STACK_TOP);
+}
+
+/* From a bridge routine, which runs inside a guest call: the stack of the nested call starts below the red zone of
+   that guest's r1. A nested darling_ppc_run is a fresh interpreter, and the outer one's state is its own. */
+uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+{
+	(void)ctx;
+	return run_guest(code, 1, args, CFM_MM_REG_PARAMS, (bridge_r1 - 256) & ~15u);
 }
 
 /* Nothing to flush on an interpreter */

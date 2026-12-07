@@ -106,3 +106,15 @@ done:
 	pthread_mutex_unlock(&u->lock);
 	return ok;
 }
+
+int cfm_upp_is_thunk(struct cfm_upp *u, uint32_t address)
+{
+	size_t i;
+	int found = 0;
+
+	pthread_mutex_lock(&u->lock);
+	for (i = 0; i < u->count && !found; i++)
+		found = u->entries[i].thunk == address;
+	pthread_mutex_unlock(&u->lock);
+	return found;
+}

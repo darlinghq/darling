@@ -30,8 +30,8 @@ struct cfm_stdclib {
 	uint32_t setjmp_code, longjmp_code, c_phase, target_for_exit;
 };
 
-/* Maps and fills the code page and the data region and protects the code read and execute. Nonzero on success;
-   on failure s->installed stays 0 (what was mapped stays mapped, as cfm_host has no unmap). */
+/* Maps and fills the code page and the data region, flushes the code and protects it read and execute. Nonzero on
+   success, 0 at once if the host has no flush; on failure s->installed stays 0 (what was mapped stays mapped, as cfm_host has no unmap). */
 int cfm_stdclib_install(const struct cfm_host *host, struct cfm_stdclib *s);
 
 /* The address of name in an installed s: the entry point of the code, or the data object; 0 if name is not one of

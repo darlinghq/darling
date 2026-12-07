@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* InitGraf(globalPtr): fills the application's QuickDraw globals through the pointer to thePort (cfm_qd.h) */
@@ -34,6 +35,40 @@ static const char *init_cursor(const struct cfm_bridge_env *env, const uint32_t 
 	return NULL;
 }
 
+/* The message of a refused Mixed Mode call, with the name of the routine */
+static const char *mm_refusal(const char *routine, enum cfm_mm_status status)
+{
+	static _Thread_local char message[200];
+
+	snprintf(message, sizeof message, "%s: %s", routine, cfm_mm_message(status));
+	return message;
+}
+
+/* NewRoutineDescriptor(proc, procInfo, isa): the descriptor is the reverse thunk of proc (cfm_mixedmode.h). The ISA is
+   a byte, and a byte parameter arrives as a whole word (GUESS M2). */
+static const char *new_routine_descriptor(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	enum cfm_mm_status st;
+
+	if (env->upp == NULL)
+		return "NewRoutineDescriptor: this environment has no routine descriptor pool";
+	st = cfm_new_routine_descriptor(env->upp, args[0], args[1], args[2] & 0xFFu, result);
+	return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
+}
+
+/* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
+static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	enum cfm_mm_status st;
+
+	if (env->upp == NULL || env->call == NULL)
+		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
+	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
+	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
+}
+
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
 	{ "InterfaceLib", "InitFonts", nothing_to_do },
@@ -42,6 +77,9 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitDialogs", nothing_to_do },
 	{ "InterfaceLib", "InitCursor", init_cursor },
 	{ "InterfaceLib", "MaxApplZone", nothing_to_do },
+	{ "InterfaceLib", "NewRoutineDescriptor", new_routine_descriptor },
+	{ "InterfaceLib", "DisposeRoutineDescriptor", nothing_to_do },  /* every descriptor lives to the end (GUESS U2) */
+	{ "InterfaceLib", "CallUniversalProc", call_universal_proc },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
