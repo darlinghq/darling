@@ -56,3 +56,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   words; r0, r11 and r12 are volatile). The words are our own encodings from the D, XL and XFX forms of "PowerPC Microprocessor
   Family: The Programming Environments"; `tests/ppc-cfm/check_gate.c` compares them with the output of the toolchain's assembler. No binary
   was read or disassembled.
+- `cfm_native.c`: Darling's own QD framework (`src/frameworks/ApplicationServices/QD/include/QD/QD.h`: GetPort, GetQDGlobals*,
+  InitCursor, SetPort, SetGWorld and the 2-byte packing of BitMap and Cursor), HIToolbox's SetPortWindowPort and SetPortDialogPort
+  (`MacWindows.h`, `Dialogs.h`) and the dlsym(3) manual page. No binary was read.

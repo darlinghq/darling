@@ -90,7 +90,7 @@ endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
@@ -198,6 +198,12 @@ target_include_directories(test_cfm_gate PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_gate PRIVATE cfm_core)
 add_test(NAME cfm_gate COMMAND test_cfm_gate)
 set_tests_properties(cfm_gate PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
+add_executable(test_cfm_native ${CFM_DIR}/check_native.c)
+target_compile_options(test_cfm_native PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_native PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_native PRIVATE cfm_core)
+add_test(NAME cfm_native COMMAND test_cfm_native)
 
 add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
 target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
