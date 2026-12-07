@@ -14,7 +14,7 @@ set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
 		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c
-		cfm_status.c cfm_run.c cfm_qd.c cfm_bridge.c cfm_stdclib.c cfm_upp.c cfm_codepool.c cfm_mixedmode.c cfm_call.s
+		cfm_status.c cfm_run.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_stdclib.c cfm_upp.c cfm_codepool.c cfm_mixedmode.c cfm_call.s
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}

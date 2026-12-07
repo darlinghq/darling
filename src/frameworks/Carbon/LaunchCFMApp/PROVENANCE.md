@@ -51,3 +51,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   read or disassembled.
 - `cfm_codepool.c`: the pool of run-time code pages that `cfm_upp.c` had, moved out unchanged in behavior so that `cfm_gate.c` can
   share it. No binary was read.
+- `cfm_gate.c` (the entry and the thunks of the bridge routines): the Mac OS X ABI Function Call Guide, 32-bit PowerPC (the frame: LR
+  saved at 8(SP) of the caller, 24 bytes of linkage, room for 8 parameter words, 16-byte alignment; r3 to r10 carry the first eight
+  words; r0, r11 and r12 are volatile). The words are our own encodings from the D, XL and XFX forms of "PowerPC Microprocessor
+  Family: The Programming Environments"; `tests/ppc-cfm/check_gate.c` compares them with the output of the toolchain's assembler. No binary
+  was read or disassembled.
