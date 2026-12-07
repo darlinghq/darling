@@ -230,6 +230,23 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_run COMMAND test_pef_run)
 	set_tests_properties(pef_run PROPERTIES TIMEOUT 60)
 
+	# The launcher's own flow (cfm_main) through the real call thunk, assembled from cfm_call.s by the ppc toolchain's as (SKIP
+	# without it). Each mutant replaces one word of the thunk by a nop and passes only if the named check then fails.
+	add_executable(test_pef_thunk ${CFM_DIR}/run_thunk.c)
+	target_compile_options(test_pef_thunk PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_thunk PRIVATE pefrun)
+	add_test(NAME pef_thunk COMMAND test_pef_thunk ${CFM_LAUNCHER_DIR}/cfm_call.s)
+	set_tests_properties(pef_thunk PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+	function(pef_thunk_mutant mutant scenario expect)
+		add_test(NAME pef_thunk_mutant_${mutant} COMMAND test_pef_thunk ${CFM_LAUNCHER_DIR}/cfm_call.s --mutate=${mutant} ${scenario})
+		set_tests_properties(pef_thunk_mutant_${mutant} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION "${expect}")
+	endfunction()
+	pef_thunk_mutant(thunk-no-lr-save hello "guest did not return")
+	pef_thunk_mutant(thunk-no-save-r2 args "FAIL: args: the caller's r2 was saved at 20\\(SP\\)")
+	pef_thunk_mutant(thunk-no-r2-load hello "FAIL: hello: output is hello's message")
+	pef_thunk_mutant(thunk-no-arg args "FAIL: args: r3 in the callee is the argument")
+	pef_thunk_mutant(thunk-no-restore-r2 hello "FAIL: hello: r2 restored by the thunk")
+
 	# A classic application's first calls (InitGraf and its siblings) resolved to the bridge routines of cfm_bridge.c
 	add_executable(test_pef_classic ${CFM_DIR}/run_classic.c)
 	target_compile_options(test_pef_classic PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
