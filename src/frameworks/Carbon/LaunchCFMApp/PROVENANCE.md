@@ -59,3 +59,5 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_native.c`: Darling's own QD framework (`src/frameworks/ApplicationServices/QD/include/QD/QD.h`: GetPort, GetQDGlobals*,
   InitCursor, SetPort, SetGWorld and the 2-byte packing of BitMap and Cursor), HIToolbox's SetPortWindowPort and SetPortDialogPort
   (`MacWindows.h`, `Dialogs.h`) and the dlsym(3) manual page. No binary was read.
+- `tests/ppc-cfm/run_classic.c --gate` and `run_mixedmode.c --gate` run the words of `cfm_gate.c` (and the real `cfm_call.s` thunk) on the PowerPC
+  interpreter of the harness, with the dispatch in the test's own process.

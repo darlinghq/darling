@@ -4,17 +4,25 @@
    routines of cfm_bridge.c. A fake of Darling's QuickDraw state supplies the values, so that every field of the
    QuickDraw globals the application reads back is distinct. Usage:
    test_pef_classic [--mutate=shift-thePort|skip-init-cursor|nil-thePort]
+   test_pef_classic --gate <cfm_call.s> [--mutate=gate-no-bridge|gate-no-r11|gate-no-store-r3|gate-no-lr-save|gate-no-pop|gate-no-index]
+   The first runs the core on the harness host, whose bridge routines are trap stubs. The second runs cfm_main as the real
+   launcher does, with the call thunk of cfm_call.s and the gate of cfm_gate.c, whose entry and thunks are PowerPC code in guest
+   memory and whose dispatch is a function of this process that the guest calls (the routine runs in the guest's own
+   process, as it does in the PowerPC LaunchCFMApp); it needs the toolchain's assembler for the thunk (exit 77 without it).
    A mutant breaks one thing a run must notice; its ctest entry passes only if the named check then fails. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "cfm_gate.h"
+#include "cfm_main.h"
 #include "cfm_run.h"
 
 #pragma GCC diagnostic ignored "-Wunused-function"  /* fixture.h's fixture_build, which this driver does not use */
 #include "fixture_classic.h"
 #include "pefrun.h"
+#include "pefthunk.h"
 
 enum { INSN_ADDI_R3_R2_SHIFTED = 0x38620000u | (FXC_THEPORT_AT - 4), INSN_NOP = 0x60000000, INSN_LI_R3_0 = 0x38600000 };
 
@@ -101,11 +109,12 @@ static void show_output(void)
 	printf(" ...\n");
 }
 
+static const char *const order[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs", "MaxApplZone",
+	"InitCursor" };
+static const struct cfm_qd_source qd = { NULL, fake_port, fake_pattern, fake_arrow, fake_bits };
+
 static void run(void)
 {
-	static const char *const order[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs",
-		"MaxApplZone", "InitCursor" };
-	static const struct cfm_qd_source qd = { NULL, fake_port, fake_pattern, fake_arrow, fake_bits };
 	uint32_t the_port_at = 0;
 	struct cfm_bridge_env env = { NULL, NULL, &qd, fake_init_cursor, NULL, NULL, NULL, &the_port_at };
 	uint8_t b[FXC_MAX], want[FXC_QD_LEN];
@@ -160,20 +169,141 @@ static void run(void)
 		pefrun.out_len == FXC_QD_LEN && memcmp(pefrun.out, want, FXC_QD_LEN) == 0);
 }
 
+/* ---- the gate: the entry and the thunks are guest code, the dispatch is this process ---- */
+
+static const struct { const char *name; unsigned word; int in_thunk; } gate_mutants[] = {
+	{ "gate-no-r11", 11, 0 },      /* mr r3,r11: the dispatch would get the first argument as the routine number */
+	{ "gate-no-store-r3", 3, 0 },  /* stw r3,56(r1): the first argument would be what the stack held */
+	{ "gate-no-lr-save", 1, 0 },   /* stw r0,8(r1): the entry would return to what was in the frame */
+	{ "gate-no-pop", 17, 0 },      /* addi r1,r1,96: the entry would reload LR from its own, empty frame */
+	{ "gate-no-index", 0, 1 },     /* the thunk's li r11,index: r11 would be what the caller left */
+};
+static int gate_mutant = -1, gate_no_bridge;
+
+/* A host flush that also applies the mutant: a word of the entry (the flush of CFM_GATE_ENTRY_WORDS words) or of a thunk (the
+   flush of CFM_GATE_THUNK_WORDS) becomes a nop in guest memory, as a real flush has just made visible to the guest */
+static void gate_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	pefrun_cfm_host()->flush(ctx, address, length);
+	if (gate_mutant >= 0 && length == 4u * (gate_mutants[gate_mutant].in_thunk ? CFM_GATE_THUNK_WORDS : CFM_GATE_ENTRY_WORDS))
+		pefrun_put32(pefrun_host(address) + 4 * gate_mutants[gate_mutant].word, INSN_NOP);
+}
+
+static void run_gate(const char *call_s)
+{
+	uint32_t the_port_at = 0;
+	struct cfm_bridge_env env = { NULL, NULL, &qd, fake_init_cursor, NULL, NULL, NULL, &the_port_at };
+	struct cfm_host th;
+	struct cfm_gate gate;
+	uint8_t b[FXC_MAX], want[FXC_QD_LEN];
+	char path[300], msg[400] = "", *argv[3] = { "LaunchCFMApp", path, NULL };
+	const char *tmp = getenv("TMPDIR");
+	uint32_t dispatch;
+	size_t len = fx_classic_init(b), n;
+	unsigned i;
+	int status, in_order = 1, rc;
+	FILE *f;
+
+	rc = pefthunk_assemble(call_s, -1);
+	if (rc == 0) {
+		printf("SKIP: no powerpc-apple-darwin8-as (set DARLING_PPC_TOOLCHAIN to the toolchain directory)\n");
+		exit(77);
+	}
+	if (rc != 1) {
+		printf("the assembler failed on %s or its text is not %d words\n", call_s, PEFTHUNK_WORDS);
+		exit(2);
+	}
+	pefrun_reset();
+	cursor_calls = 0;
+	if (!pefthunk_host(&th) || !pefrun_use_gate(&th, &gate, &env, &dispatch)) {
+		printf("cannot set up the guest\n");
+		exit(2);
+	}
+	th.flush = gate_flush;
+	if (gate_no_bridge)  /* the launcher as it was before the gate: a host with no bridge */
+		th.bridge = NULL;
+
+	snprintf(path, sizeof path, "%s/classic_gate_%d.pef", tmp != NULL && *tmp != 0 ? tmp : "/tmp", (int)getpid());
+	f = fopen(path, "wb");
+	if (f == NULL || fwrite(b, 1, len, f) != len || fclose(f) != 0) {
+		printf("cannot write %s\n", path);
+		unlink(path);
+		exit(2);
+	}
+	f = tmpfile();
+	if (f == NULL) {
+		unlink(path);
+		printf("cannot make a temporary file for cfm_main's messages\n");
+		exit(2);
+	}
+	status = cfm_main(2, argv, &th, f);
+	rewind(f);
+	n = fread(msg, 1, sizeof msg - 1, f);
+	msg[n] = 0;
+	fclose(f);
+	unlink(path);
+	if (msg[0] != 0)
+		printf("  cfm_main: %s", msg);
+
+	CHECK("cfm_main said nothing", msg[0] == 0);
+	CHECK("main returned 0: write returned 206 and r2 came back", status == 0);
+	show_output();
+	CHECK("one guest call, through the thunk, which ran and came back", pefrun.call_count == 1 && pefrun.calls[0].returned
+		&& pefrun.calls[0].ran);
+	CHECK("r2 and r1 as they were", pefrun.calls[0].r2 == pefrun.calls[0].r2_in && pefrun.calls[0].r1 == pefrun.calls[0].r1_in);
+	CHECK("seven bridge routines were called", pefrun.bridge_call_count == 7);
+	for (i = 0; i < pefrun.bridge_call_count && i < 7; i++)
+		in_order = in_order && strcmp(pefrun.bridge_calls[i]->name, order[i]) == 0;
+	CHECK("in the order of the initialization sequence", in_order);
+	CHECK("InitDialogs got a NIL resume procedure", pefrun.bridge_call_count == 7 && pefrun.bridge_args[4] == 0);
+	CHECK("InitCursor reached Darling's InitCursor once", cursor_calls == 1);
+	CHECK("InitGraf recorded, through the gate, where the application's thePort is", pefrun.bridge_call_count > 0
+		&& the_port_at == pefrun.bridge_args[0] && the_port_at != 0);
+	expected_record(want);
+	CHECK("the application read back 206 bytes", pefrun.out_len == FXC_QD_LEN);
+	CHECK("whose fields are those of Table 2-1 at their documented distances below thePort",
+		pefrun.out_len == FXC_QD_LEN && memcmp(pefrun.out, want, FXC_QD_LEN) == 0);
+
+	/* the code the gate wrote comes first: the entry once, then a thunk per import, each in a page that the guest may execute and
+	   each flushed whole (cfm_prepare flushes the application's own code section after them) */
+	CHECK("the entry and seven thunks were flushed first", pefrun.flush_count >= 8);
+	for (i = 0; i < pefrun.flush_count && i < 8; i++)
+		if (pefrun.flushes[i].prot != (CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC)
+			|| pefrun.flushes[i].length != (i == 0 ? 4u * CFM_GATE_ENTRY_WORDS : 4u * CFM_GATE_THUNK_WORDS))
+			break;
+	CHECK("each of them in a read, write and execute page, whole", i == 8);
+	CHECK("the entry is the gate's and calls the dispatch the harness gave", gate.entry != 0 && pefrun.flush_count > 0
+		&& gate.entry == pefrun.flushes[0].address
+		&& (pefrun_be32(pefrun_host(gate.entry) + 4 * 13) & 0xFFFFu) == (dispatch >> 16));
+}
+
 int main(int argc, char **argv)
 {
-	int i;
+	int i, k;
+	const char *call_s = NULL;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (i = 1; i < argc; i++) {
-		if (strcmp(argv[i], "--mutate=shift-thePort") == 0)
+		if (strcmp(argv[i], "--gate") == 0 && i + 1 < argc)
+			call_s = argv[++i];
+		else if (strcmp(argv[i], "--mutate=gate-no-bridge") == 0)
+			gate_no_bridge = 1;
+		else if (strncmp(argv[i], "--mutate=gate-", 14) == 0) {
+			for (k = 0; k < (int)(sizeof gate_mutants / sizeof gate_mutants[0]); k++)
+				if (strcmp(argv[i] + 9, gate_mutants[k].name) == 0)
+					gate_mutant = k;
+			if (gate_mutant < 0) {
+				fprintf(stderr, "test_pef_classic: unknown mutant %s\n", argv[i] + 9);
+				return 2;
+			}
+		} else if (strcmp(argv[i], "--mutate=shift-thePort") == 0)
 			mutate_shift = 1;
 		else if (strcmp(argv[i], "--mutate=skip-init-cursor") == 0)
 			mutate_skip_cursor = 1;
 		else if (strcmp(argv[i], "--mutate=nil-thePort") == 0)
 			mutate_nil = 1;
 		else {
-			fprintf(stderr, "usage: test_pef_classic [--mutate=shift-thePort|skip-init-cursor|nil-thePort]\n");
+			fprintf(stderr, "usage: test_pef_classic [--gate <cfm_call.s>] [--mutate=<mutant>]\n");
 			return 2;
 		}
 	}
@@ -182,7 +312,10 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	alarm(20);
-	run();
+	if (call_s != NULL)
+		run_gate(call_s);
+	else
+		run();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

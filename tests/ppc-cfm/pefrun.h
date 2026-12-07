@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "cfm_bridge.h"
+#include "cfm_gate.h"
 #include "cfm_host.h"
 
 enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16, PEFRUN_MAX_FLUSHES = 16 };
@@ -52,6 +53,18 @@ void pefrun_reset(void);
 void pefrun_set_bridge_env(struct cfm_bridge_env *env);
 /* The host that maps from the arena, resolves libSystem's write to a trap stub and calls through the interpreter. */
 const struct cfm_host *pefrun_cfm_host(void);
+/* A function of this process that the guest can call as a Mach-O function: *address is guest code (`li r0,n; sc; blr`) that
+   runs fn with the guest's r3 to r10 and gives back the r3 that fn stores in *r3, which is regs[0] first. A message from fn
+   stops the guest, as a bridge routine's does. Inside fn, pefrun_invoke runs guest code nested in this call. Cleared by
+   pefrun_reset. Nonzero on success. */
+typedef const char *(*pefrun_native)(void *ctx, const uint32_t regs[CFM_BRIDGE_ARGS], uint32_t *r3);
+int pefrun_native_entry(pefrun_native fn, void *ctx, uint32_t *address);
+/* Makes *host serve the bridge routines through the gate of cfm_gate.h, as the PowerPC LaunchCFMApp does: *gate is made over
+   host and env (which gets its guest accessor, as pefrun_set_bridge_env gives it), its entries and thunks are guest code,
+   and its dispatch, stored in *dispatch, is a native entry that runs cfm_gate_run on the words the entry stored and records
+   each call in pefrun.bridge_calls and bridge_args. host->ctx becomes gate; everything else of *host is kept, so *host
+   keeps its call (a thunk, for one) and its flush (which a mutant may wrap). Call after pefrun_reset. Nonzero on success. */
+int pefrun_use_gate(struct cfm_host *host, struct cfm_gate *gate, struct cfm_bridge_env *env, uint32_t *dispatch);
 /* Calls the code at entry the way a Mach-O caller does: pc = entry, r3 = arg, r2 and r12 hold values that are no
    vector's, LR at the return trap. Recorded in pefrun.calls like host.call, with entry in the tvect field, but r2 is
    not expected back as it was. Returns r3. */
