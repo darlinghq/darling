@@ -2185,6 +2185,21 @@ static void test_dlsym32_sig_tables(void)
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
 	check(base_ok && gl_ok, "all 980 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	// ARB_shader_objects and ARB_vertex_shader: called as the GL 2.0 functions they became (a GLhandleARB is 32 bits)
+	static const char* const arb_pairs[][2] = {
+		{ "glCreateProgramObjectARB", "glCreateProgram" }, { "glCreateShaderObjectARB", "glCreateShader" },
+		{ "glAttachObjectARB", "glAttachShader" }, { "glUseProgramObjectARB", "glUseProgram" },
+		{ "glGetObjectParameterivARB", "glGetShaderiv" }, { "glGetInfoLogARB", "glGetShaderInfoLog" },
+		{ "glGetUniformLocationARB", "glGetUniformLocation" }, { "glUniform4fARB", "glUniform4f" },
+		{ "glUniformMatrix4fvARB", "glUniformMatrix4fv" }, { "glBindAttribLocationARB", "glBindAttribLocation" },
+	};
+	int arb_ok = 1;
+	for (size_t i = 0; i < sizeof(arb_pairs) / sizeof(arb_pairs[0]); i++) {
+		const char* arb = emu_dlsym32_lookup_sig(arb_pairs[i][0]);
+		const char* core = emu_dlsym32_lookup_sig(arb_pairs[i][1]);
+		arb_ok &= arb != NULL && core != NULL && strcmp(arb, core) == 0;
+	}
+	check(arb_ok, "the ARB shader object functions have the signatures of their GL 2.0 counterparts");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",
