@@ -91,6 +91,13 @@ add_test(NAME ppc_slice_thin
 		"-DBUILD_DIR=${CMAKE_BINARY_DIR}" -DTHIN=ON "-DMANIFEST=${CMAKE_BINARY_DIR}/ppc-slices.manifest"
 		-P "${CMAKE_SOURCE_DIR}/tests/ppc-slice.cmake")
 
+# That mode, on a tree of files written by tests/ppc-slice-thin/fixture.py, good and broken
+add_test(NAME ppc_slice_thin_fixture
+	COMMAND "${CMAKE_COMMAND}" "-DDARLING_SOURCE=${CMAKE_SOURCE_DIR}"
+		"-DTOOLCHAIN_BIN=${DARLING_PPC_TOOLCHAIN}/bin" "-DTRIPLE=${DARLING_PPC_TRIPLE}"
+		"-DWORK=${CMAKE_BINARY_DIR}/ppc-slice-thin-test" -P "${CMAKE_SOURCE_DIR}/tests/ppc-slice-thin.cmake")
+set_tests_properties(ppc_slice_thin_fixture PROPERTIES SKIP_REGULAR_EXPRESSION "ppc-slice-thin: skipped")
+
 # Configures a project of stand-in targets and checks the aggregate targets (ppc-slices, ppc-slices-merged)
 add_test(NAME ppc_aggregate_targets
 	COMMAND "${CMAKE_COMMAND}" "-DDARLING_SOURCE=${CMAKE_SOURCE_DIR}" "-DWORK=${CMAKE_BINARY_DIR}/ppc-aggregate-test"
