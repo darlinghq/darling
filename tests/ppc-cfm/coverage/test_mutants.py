@@ -13,6 +13,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MUTANTS = [
     ('other identifiers counted as true only', 'results = {evaluate("0"), evaluate("1")}', 'results = {evaluate("1")}', 'test_thirty_two_bit_view_of_the_conditions'),
     ('elif verdict not recorded', 'top[1], here, top[2] = True, v, v', 'top[1], here, top[2] = True, v, False', 'test_thirty_two_bit_view_of_the_conditions'),
+    ('output file opened before the table is built', 'names = emit_upp_names(index)\n            with open(a.emit_upp_names, "w") as fh:\n                fh.write(names)', 'with open(a.emit_upp_names, "w") as fh:\n                fh.write(emit_upp_names(index))', 'test_bad_inputs_fail_loudly'),
+    ('report cuts by framework before ranking', 'ranked = sorted(missing.items(), key=lambda kv: (-len(kv[1]), kv[0][0], kv[0][1]))', 'ranked = sorted(missing.items(), key=lambda kv: (kv[0][0], -len(kv[1]), kv[0][1]))', 'test_the_report_ranks_by_the_number_of_samples_before_it_cuts'),
+    ('weak present list dropped', 'imp.weak and r.kind in (PRESENT_PPC, BRIDGE)', 'False', 'test_report'),
+    ('libraries without a group not listed', 'NO_LIBRARY in (r.kind, r.inner)', 'False', 'test_report'),
+    ('empty header index accepted', 'if not index.decls:', 'if False:', 'test_bad_inputs_fail_loudly'),
+    ('empty UPP table accepted', 'if not index.upp_names():', 'if False:', 'test_emit_upp_names'),
+    ('errors of the inputs not reported', 'except (OSError, ValueError) as e:', 'except KeyError as e:', 'test_bad_inputs_fail_loudly'),
+    ('--top accepts anything', 'type=positive', 'type=int', 'test_bad_inputs_fail_loudly'),
     ('group image missing from the manifest accepted', 'if ident not in images:', 'if False:', 'test_group_images_must_be_in_the_manifest'),
     ('one ppc image among the definitions is not enough', 'if any(self.images[i].ppc_slice for i in defs):', 'if all(self.images[i].ppc_slice for i in defs):', 'test_presence_prefers_a_ppc_slice'),
     ('outside images taken alphabetically', 'return (OUTSIDE_GROUP, ppc) if ppc else (I386_ONLY, outside)', 'return (OUTSIDE_GROUP if self.images[outside[0]].ppc_slice else I386_ONLY), outside', 'test_presence_prefers_a_ppc_slice'),
@@ -28,6 +36,7 @@ MUTANTS = [
     ('empty deps file raises IndexError', 'if not deps or image_id', 'if image_id', 'test_manifest_and_reach'),
     ('manifest line numbers start at 0', 'enumerate(fh, 1)', 'enumerate(fh, 0)', 'test_manifest_and_reach'),
     ('manifest comments not skipped', 'if not line.strip() or line.startswith("#"):', 'if not line.strip():', 'test_manifest_and_reach'),
+    ('unlisted dependencies not shown', 'gone = missing_deps(cov.images, used)', 'gone = []', 'test_report'),
     ('reach set without a cycle guard', 'if cur in seen or cur not in images:', 'if cur not in images:', 'test_manifest_and_reach'),
     ('fat nm text accepted', 'if "(for architecture" in text:', 'if False:', 'test_nm'),
     ('first line of a deps file not checked', 'if not deps or image_id(deps[0]) != f[0]:', 'if False:', 'test_manifest_and_reach'),
@@ -79,6 +88,8 @@ MUTANTS = [
      'test_statuses'),
     ('i386-only image without ppc slice counts as ppc', 'if any(self.images[i].ppc_slice for i in defs):', 'if defs:',
      'test_statuses'),
+    ('verdict column dropped', '+ [verdict(res)]))', '+ ["?"]))',
+     'test_report'),
 ]
 
 

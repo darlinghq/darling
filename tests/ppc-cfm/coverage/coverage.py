@@ -583,3 +583,121 @@ def analyse(cov, imports):
     for imp in imports:
         out.setdefault(imp.file, []).append((imp, cov.classify(imp)))
     return out
+
+
+def emit_upp_names(index):
+    if not index.upp_names():
+        raise ValueError("no New<X>UPP declaration found in the headers")
+    return "".join('"%s",\n' % n for n in index.upp_names())
+
+
+def report(cov, analysed, top=40):
+    lines = []
+    bases = {}
+    for im in cov.images.values():
+        bases.setdefault(im.basis, []).append(im.ident)
+    lines.append("Presence, not behaviour: a function that returns an error code counts as present.")
+    lines.append("Export basis: " + "; ".join("%s: %d images" % (b, len(v)) for b, v in sorted(bases.items())))
+    if "i386-proxy" in bases:
+        lines.append("i386-proxy: the framework has a ppc slice, its i386 build of the same sources stands in for it.")
+    lines.append("")
+    cols = ["PRESENT_PPC", "BRIDGE", "I386_ONLY", "OUTSIDE", "NOT_EXPORTED", "NOT_DECLARED", "NO_LIBRARY", "WEAK_OK"]
+    lines.append("\t".join(["sample", "total", "strong", "weak"] + cols + ["verdict"]))
+    for f, res in analysed.items():
+        counts = [sum(1 for _, r in res if r.kind == s) for s in STATUSES]
+        weak = sum(1 for imp, _ in res if imp.weak)
+        lines.append("\t".join([f, str(len(res)), str(len(res) - weak), str(weak)] + [str(c) for c in counts]
+                               + [verdict(res)]))
+    lines.append("")
+    lines.append("Class 1 (data) imports per sample, with status:")
+    for f, res in analysed.items():
+        data = ["%s %s" % (imp.symbol, r.status) for imp, r in res if imp.cls == 1]
+        lines.append("  %s: %s" % (f, ", ".join(data) if data else "none"))
+    lines.append("")
+    lines.append("Weak imports that are present, so a weak feature switches on (plan 4.3):")
+    for f, res in analysed.items():
+        names = sorted(imp.symbol for imp, r in res if imp.weak and r.kind in (PRESENT_PPC, BRIDGE))
+        lines.append("  %s: %s" % (f, ", ".join(names) if names else "none"))
+    lines.append("")
+    lines.append("CFM libraries with no group in the table (strong ones put a sample out):")
+    for f, res in analysed.items():
+        libs = sorted({imp.library for imp, r in res if NO_LIBRARY in (r.kind, r.inner)})
+        lines.append("  %s: %s" % (f, ", ".join(libs) if libs else "none"))
+    lines.append("")
+    lines.append("Callback-taking strong imports per sample (adapters, task C4):")
+    for f, res in analysed.items():
+        names = sorted({imp.symbol for imp, r in res if not imp.weak and ("bridge", BRIDGE_ADAPTER) in r.needs})
+        lines.append("  %s: %s" % (f, ", ".join(names) if names else "none"))
+    lines.append("")
+    used = sorted({i for g in cov.groups.values() for i in g if i in cov.images})
+    gone = missing_deps(cov.images, used)
+    lines.append("Dependencies of the group images with no manifest entry (their exports are not counted): "
+                 + (", ".join(gone) if gone else "none"))
+    lines.append("")
+    amb = sorted({(imp.symbol, r.ambiguous) for res in analysed.values() for imp, r in res if r.ambiguous})
+    lines.append("Symbols reached through more than one image (the report does not say which one wins): "
+                 + (", ".join("%s in %s" % (s, "/".join(a)) for s, a in amb) if amb else "none"))
+    lines.append("")
+    missing = {}
+    for f, res in analysed.items():
+        for imp, r in res:
+            if r.kind not in (I386_ONLY, OUTSIDE_GROUP, NOT_EXPORTED, NOT_DECLARED, NO_LIBRARY):
+                continue
+            if r.kind in (I386_ONLY, OUTSIDE_GROUP):
+                where = r.status[r.status.index("(") + 1:-1]
+            else:
+                where = r.owner or "(undeclared)"
+            missing.setdefault((where, imp.symbol, r.kind), set()).add(f)
+    lines.append("Missing strong symbols, by framework then number of samples importing them (top %d):" % top)
+    lines.append("\t".join(["framework", "symbol", "status", "samples"]))
+    ranked = sorted(missing.items(), key=lambda kv: (-len(kv[1]), kv[0][0], kv[0][1]))
+    for (where, sym, kind), files in sorted(ranked[:top], key=lambda kv: (kv[0][0], -len(kv[1]), kv[0][1])):
+        lines.append("\t".join([where, sym, kind, str(len(files))]))
+    if len(ranked) > top:
+        lines.append("(%d more)" % (len(ranked) - top))
+    return "\n".join(lines) + "\n"
+
+
+def positive(text):
+    import argparse
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError("%r is not a positive number" % text)
+    return int(text)
+
+
+def main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--manifest", help="image manifest TSV (see load_images)")
+    ap.add_argument("--headers", action="append", default=[], help="directory of headers to index (repeatable)")
+    ap.add_argument("--imports", action="append", default=[], help="pefimports output (repeatable)")
+    ap.add_argument("--top", type=positive, default=40)
+    ap.add_argument("--emit-upp-names", metavar="FILE", help="write the declared New<X>UPP names and stop")
+    a = ap.parse_args(argv)
+    try:
+        index = HeaderIndex()
+        for h in a.headers:
+            index.scan_tree(h, owner_of_header)
+        if not index.decls:
+            raise ValueError("no declarations found: give --headers")
+        if a.emit_upp_names:
+            names = emit_upp_names(index)
+            with open(a.emit_upp_names, "w") as fh:
+                fh.write(names)
+            return 0
+        if not a.manifest or not a.imports:
+            ap.error("--manifest and --imports are required")
+        imports = []
+        for p in a.imports:
+            with open(p) as fh:
+                imports.extend(read_imports(fh.read()))
+        cov = Coverage(load_images(a.manifest), index)
+        sys.stdout.write(report(cov, analyse(cov, imports), a.top))
+    except (OSError, ValueError) as e:
+        sys.stderr.write("coverage.py: %s\n" % e)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

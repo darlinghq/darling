@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Tests of coverage.py on synthetic inputs. COVERAGE_PY names the copy of coverage.py to test
 (test_mutants.py points it at a mutated one)."""
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import sys
@@ -364,7 +366,7 @@ int AtsFn(int a); int OutsideFn(int a); int Twice(int a); int WeakGone(int a);
 
 def make_cov():
     images = {
-        "TB": image("TB", ["Foo", "OwnedByTb", "Twice", "qsort", "NewEventHandlerUPP"], deps=["DEP"]),
+        "TB": image("TB", ["Foo", "OwnedByTb", "Twice", "qsort", "NewEventHandlerUPP"], deps=["DEP", "Gone"]),
         "DEP": image("DEP", ["DepFn", "Twice"], ppc=1),
         "ATS": image("ATS", ["AtsFn", "AtsFn2"], ppc=0),
         "OTHER": image("OTHER", ["OutsideFn"], ppc=1),
@@ -459,6 +461,111 @@ class Join(unittest.TestCase):
         for bad in ("nonsense\n", tsv(row("a", "L", "S", cls="9")), tsv(row("a", "L", "S", cls="12")), tsv(row("a", "L", "S", lib_weak="01")), "\t".join(cov.Import.FIELDS) + "\nshort\tline\n"):
             with self.assertRaises(ValueError):
                 cov.read_imports(bad)
+
+    def test_report(self):
+        c = make_cov()
+        imports = cov.read_imports(tsv(
+            row("a.pef", "LibTB", "Foo"), row("a.pef", "LibATS", "AtsFn"), row("a.pef", "LibTB", "qd", cls="1"),
+            row("b.pef", "LibATS", "AtsFn"), row("b.pef", "LibATS", "AtsFn2"), row("b.pef", "LibTB", "Nowhere"),
+            row("b.pef", "LibTB", "qsort"),
+            row("c.pef", "LibTB", "Foo"), row("c.pef", "LibTB", "WeakGone", sym_weak="1"),
+            row("c.pef", "LibTB", "Foo", sym_weak="1"), row("c.pef", "NoSuchLib", "Foo", lib_weak="1")))
+        text = cov.report(c, cov.analyse(c, imports), top=10)
+        lines = text.splitlines()
+        table = {l.split("\t")[0]: l.split("\t") for l in lines if l.startswith(("a.pef\t", "b.pef\t", "c.pef\t"))}
+        self.assertEqual(table["a.pef"][1:4], ["3", "3", "0"])
+        self.assertEqual(table["a.pef"][-1], "IN-pending-F(ATS)+bridge(E1)")
+        self.assertEqual(table["b.pef"][-1], "OUT")
+        self.assertEqual(table["c.pef"][1:4], ["4", "1", "3"])
+        self.assertEqual(table["c.pef"][-1], "IN")
+        self.assertIn("  a.pef: qd BRIDGE(E1)", lines)
+        self.assertIn("  b.pef: qsort", lines)
+        self.assertIn("  c.pef: Foo", lines)  # the weak import that is present
+        self.assertIn("  c.pef: NoSuchLib", lines)
+        self.assertIn("  a.pef: none", lines)
+        # by framework, then by the number of samples; the weak miss is not listed
+        miss = lines[lines.index("framework\tsymbol\tstatus\tsamples") + 1:]
+        self.assertEqual(miss, ["(undeclared)\tNowhere\tNOT_DECLARED\t1", "ATS\tAtsFn\tPRESENT_I386_ONLY\t2",
+                                "ATS\tAtsFn2\tPRESENT_I386_ONLY\t1"])
+        self.assertIn("with no manifest entry (their exports are not counted): Gone", text)
+        self.assertIn("Presence, not behaviour", text)
+        self.assertIn("i386-proxy", text)
+
+    def test_the_report_ranks_by_the_number_of_samples_before_it_cuts(self):
+        c = make_cov()
+        imports = cov.read_imports(tsv(row("a.pef", "LibATS", "AtsFn"), row("b.pef", "LibATS", "AtsFn"),
+                                       row("b.pef", "LibATS", "AtsFn2"), row("b.pef", "LibTB", "Nowhere")))
+        text = cov.report(c, cov.analyse(c, imports), top=1)
+        self.assertIn("ATS\tAtsFn\tPRESENT_I386_ONLY\t2", text)
+        self.assertNotIn("Nowhere", text)
+        self.assertIn("(2 more)", text)
+
+    def test_emit_upp_names(self):
+        self.assertEqual(cov.emit_upp_names(index()), '"NewEventHandlerUPP",\n"NewNavEventUPP",\n')
+        with self.assertRaises(ValueError):
+            cov.emit_upp_names(index("int Plain(int a);\n"))
+
+
+class CommandLine(unittest.TestCase):
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = cov.main(list(args))
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), err.getvalue()
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        d = self.dir.name
+        ids = sorted({i for g in cov.GROUPS.values() for i in g})
+        write_file(os.path.join(d, "m.tsv"), "".join("%s\t%s.nm\t%s.deps\ti386\t1\n" % (i, i, i) for i in ids))
+        for i in ids:
+            write_file(os.path.join(d, i + ".nm"), "T _Foo\n" if i == "HIToolbox" else "")
+            write_file(os.path.join(d, i + ".deps"), "%s:\n\t/x/%s (compatibility version 1.0.0)\n" % (i, i))
+        write_file(os.path.join(d, "imports.tsv"), tsv(row("a.pef", "CarbonLib", "Foo"), row("a.pef", "CarbonLib", "Bar")))
+        os.makedirs(os.path.join(d, "hdr", "Foo", "include", "Foo"))
+        write_file(os.path.join(d, "hdr", "Foo", "include", "Foo", "Foo.h"), "int Foo(int a);\nint Bar(int a);\n"
+                   "extern void *NewFooUPP(void *proc);\n")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def path(self, *p):
+        return os.path.join(self.dir.name, *p)
+
+    def test_report(self):
+        rc, out, err = self.run_main("--manifest", self.path("m.tsv"), "--imports", self.path("imports.tsv"),
+                                     "--headers", self.path("hdr"))
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("a.pef\t2\t2\t0\t1\t0\t0\t0\t1\t0\t0\t0\tIN-pending-gap(Foo)", out)
+
+    def test_emit_upp_names(self):
+        rc, out, err = self.run_main("--emit-upp-names", self.path("upp.inc"), "--headers", self.path("hdr"))
+        self.assertEqual((rc, out), (0, ""))
+        with open(self.path("upp.inc")) as fh:
+            self.assertEqual(fh.read(), '"NewFooUPP",\n')
+
+    def test_bad_inputs_fail_loudly(self):
+        base = ["--manifest", self.path("m.tsv"), "--imports", self.path("imports.tsv")]
+        os.makedirs(self.path("empty"))
+        os.makedirs(self.path("plain", "include", "P"))
+        write_file(self.path("plain", "include", "P", "P.h"), "int Plain(int a);\n")
+        for what, args in (("missing header root", base + ["--headers", self.path("nowhere")]),
+                           ("no headers", base), ("empty header root", base + ["--headers", self.path("empty")]),
+                           ("missing manifest", ["--manifest", self.path("nowhere"), "--imports", self.path("imports.tsv"),
+                                                 "--headers", self.path("hdr")]),
+                           ("no upp names", ["--emit-upp-names", self.path("x.inc"), "--headers", self.path("plain")])):
+            rc, out, err = self.run_main(*args)
+            self.assertEqual((rc, out, "coverage.py:" in err), (2, "", True), what)
+        self.assertFalse(os.path.exists(self.path("x.inc")))
+        write_file(self.path("keep.inc"), '"Old",\n')
+        self.run_main("--emit-upp-names", self.path("keep.inc"), "--headers", self.path("plain"))
+        with open(self.path("keep.inc")) as fh:
+            self.assertEqual(fh.read(), '"Old",\n')
+        for top in ("0", "-1", "x"):
+            self.assertEqual(self.run_main(*base, "--headers", self.path("hdr"), "--top", top)[0], 2, top)
 
 
 if __name__ == "__main__":
