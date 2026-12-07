@@ -1321,8 +1321,9 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 
 // --- callbacks: host function pointers that call guest functions ---
 
-#if defined(__x86_64__)
-struct cb_ret { uint64_t rax, xmm0; };
+#if defined(__x86_64__) || defined(__aarch64__)
+// the two registers the entry returns: rax and xmm0 on x86_64, x0 and d0 on aarch64
+struct cb_ret { uint64_t ret, fp; };
 struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const uint64_t* fp, const uint64_t* stack)
 	__attribute__((visibility("hidden")));
 extern const char emu_hostlib32_callback_entry[] __attribute__((visibility("hidden")));
@@ -1338,6 +1339,35 @@ static uint32_t g_ncallbacks;
 static uint8_t* cb_stub(uint32_t index)
 {
 	return g_cb_pages[index / CB_PER_PAGE] + (index % CB_PER_PAGE) * CB_STUB_SIZE;
+}
+
+// Fills a fresh page with the stubs of callbacks first_index and on: each loads its index into the register the entry
+// reads (r10d on x86_64, w17 on aarch64) and jumps to emu_hostlib32_callback_entry.
+static void cb_write_stubs(uint8_t* page, uint32_t first_index)
+{
+	const uint64_t entry = (uint64_t)(uintptr_t)emu_hostlib32_callback_entry;
+	for (uint32_t i = 0; i < CB_PER_PAGE; i++) {
+		uint8_t* p = page + i * CB_STUB_SIZE;
+		const uint32_t idx = first_index + i;
+#if defined(__x86_64__)
+		p[0] = 0x41; p[1] = 0xba; memcpy(&p[2], &idx, 4);      // mov $idx, %r10d
+		p[6] = 0x49; p[7] = 0xbb; memcpy(&p[8], &entry, 8);    // movabs $entry, %r11
+		p[16] = 0x41; p[17] = 0xff; p[18] = 0xe3;              // jmp *%r11
+		memset(&p[19], 0xcc, CB_STUB_SIZE - 19);
+#else
+		_Static_assert(CB_MAX <= 0x10000, "the index is a 16-bit immediate");
+		const uint32_t code[CB_STUB_SIZE / 4] = {
+			0x52800000u | idx << 5 | 17,                             // movz w17, #idx
+			0xd2800000u | (uint32_t)(entry & 0xffff) << 5 | 16,      // movz x16, #entry[15:0]
+			0xf2a00000u | (uint32_t)(entry >> 16 & 0xffff) << 5 | 16, // movk x16, #entry[31:16], lsl 16
+			0xf2c00000u | (uint32_t)(entry >> 32 & 0xffff) << 5 | 16, // movk x16, #entry[47:32], lsl 32
+			0xf2e00000u | (uint32_t)(entry >> 48) << 5 | 16,         // movk x16, #entry[63:48], lsl 48
+			0xd61f0200u,                                             // br x16
+			0xd4200000u, 0xd4200000u,                                // brk #0
+		};
+		memcpy(p, code, sizeof(code));
+#endif
+	}
 }
 
 static void* callback_for(struct conv* c, uint32_t guest_fn, uint16_t fn_type)
@@ -1361,15 +1391,8 @@ static void* callback_for(struct conv* c, uint32_t guest_fn, uint16_t fn_type)
 			conv_fail(c, "cannot map callback stubs", NULL);
 			return NULL;
 		}
-		const uint64_t entry = (uint64_t)(uintptr_t)emu_hostlib32_callback_entry;
-		for (uint32_t i = 0; i < CB_PER_PAGE; i++) {
-			uint8_t* p = page + i * CB_STUB_SIZE;
-			const uint32_t idx = index + i;
-			p[0] = 0x41; p[1] = 0xba; memcpy(&p[2], &idx, 4);      // mov $idx, %r10d
-			p[6] = 0x49; p[7] = 0xbb; memcpy(&p[8], &entry, 8);    // movabs $entry, %r11
-			p[16] = 0x41; p[17] = 0xff; p[18] = 0xe3;              // jmp *%r11
-			memset(&p[19], 0xcc, CB_STUB_SIZE - 19);
-		}
+		cb_write_stubs(page, index);
+		__builtin___clear_cache((char*)page, (char*)page + 4096);
 		if (mprotect(page, 4096, PROT_READ | PROT_EXEC) != 0) {
 			munmap(page, 4096);
 			conv_fail(c, "cannot map callback stubs", NULL);
@@ -1864,7 +1887,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 	return c.err;
 }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
 struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const uint64_t* fp, const uint64_t* stack)
 {
 	const struct callback cb = g_callbacks[index];
@@ -1920,16 +1943,16 @@ struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const u
 		sync_g2h(&c, c.list[i]);
 	if (rt->kind == EMU_HL_SINT || rt->kind == EMU_HL_UINT) {
 		// (the i386 backend returns eax alone)
-		r.rax = rt->size[GABI] > 4 && GABI != EMU_HL_ABI_I386 ? res.integer :
+		r.ret = rt->size[GABI] > 4 && GABI != EMU_HL_ABI_I386 ? res.integer :
 			(uint64_t)load_int(&res.integer, rt->size[GABI] > 4 ? 4 : rt->size[GABI], rt->kind == EMU_HL_SINT);
 	} else if (rt->kind == EMU_HL_POINTER) {
-		r.rax = (uint64_t)(uintptr_t)g2h_ptr(&c, f->ref, (uint32_t)res.integer, 1, false);
+		r.ret = (uint64_t)(uintptr_t)g2h_ptr(&c, f->ref, (uint32_t)res.integer, 1, false);
 	} else if (rt->kind == EMU_HL_FLOAT && res.has_fp && rt->size[HOST] <= 8) {
 		if (rt->size[HOST] == 4) {
 			const float fv = (float)res.fp;
-			memcpy(&r.xmm0, &fv, sizeof(fv));
+			memcpy(&r.fp, &fv, sizeof(fv));
 		} else {
-			memcpy(&r.xmm0, &res.fp, sizeof(res.fp));
+			memcpy(&r.fp, &res.fp, sizeof(res.fp));
 		}
 	} else if (rt->kind == EMU_HL_FLOAT) {
 		dprintf(2, "[mldr/emu32] a guest callback returning a floating-point value: returning 0\n");

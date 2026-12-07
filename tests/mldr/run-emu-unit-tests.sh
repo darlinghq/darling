@@ -48,7 +48,7 @@ emu_dir=$root/src/startup/mldr/emu
 # the host-library descriptions and the i386 calls through them (MLDR_EMU_HOSTLIB_SOURCES), with the host heap below
 # 4 GiB they use; the dynamic list makes the heap's malloc family the one every library calls, as in mldr
 hostlib_srcs=("$emu_dir/emu_hostlib.c" "$emu_dir/emu_hostlib_x11.c" "$emu_dir"/hostlib/gen/*.c "$emu_dir/emu_hostlib32.c"
-	"$emu_dir/emu_hostlib32_thunks.c" "$emu_dir/emu_hostlib32_x11.c" "$emu_dir/emu_hostlib32_dbus.c" "$emu_dir/emu_hostlib32_wayland.c" "$emu_dir/emu_hostlib32_pulse.c" "$emu_dir/emu_hostlib32_ffmpeg.c" "$emu_dir/emu_lowheap32.c")
+	"$emu_dir/emu_hostlib32_thunks.c" "$emu_dir/emu_hostlib32_x11.c" "$emu_dir/emu_hostlib32_dbus.c" "$emu_dir/emu_hostlib32_wayland.c" "$emu_dir/emu_hostlib32_pulse.c" "$emu_dir/emu_hostlib32_ffmpeg.c" "$emu_dir/emu_hostlib32_aarch64.S" "$emu_dir/emu_lowheap32.c")
 lowheap_ldflags=("-Wl,--dynamic-list=$emu_dir/lowheap.dynlist")
 failed=()
 passed=0
@@ -118,6 +118,13 @@ run_test mldr_emu_x11_thunks_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/em
 	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
 	"${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_x11_thunks)
+
+# the callbacks of the host-library bridge: host function pointers that call guest code, called from C as a library would
+run_test mldr_emu_hostlib32_callbacks_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_callbacks.c" \
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
+	"$emu_dir/emu_aapcs64_invoke.S" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl
+covered_ctest+=(mldr_emu_hostlib32_callbacks)
 
 # the host heap below 4 GiB: replaces the C library's allocation functions
 run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32.c" "$emu_dir/emu_lowheap32.c" \
