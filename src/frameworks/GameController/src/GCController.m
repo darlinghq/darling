@@ -153,9 +153,19 @@ static BOOL gShouldMonitorBackgroundEvents;
 {
 }
 
-- (instancetype)initWithHIDDevice:(IOHIDDeviceRef)device
+- (instancetype)init
 {
 	self = [super init];
+	if (!self)
+		return nil;
+	_handlerQueue = dispatch_get_main_queue();
+	dispatch_retain(_handlerQueue);
+	return self;
+}
+
+- (instancetype)initWithHIDDevice:(IOHIDDeviceRef)device
+{
+	self = [self init];
 	if (!self)
 		return nil;
 
@@ -163,7 +173,6 @@ static BOOL gShouldMonitorBackgroundEvents;
 		_hidDevice = (IOHIDDeviceRef)CFRetain(device);
 
 	_playerIndex = GCControllerPlayerIndexUnset;
-	_handlerQueue = dispatch_get_main_queue();
 
 	int vendorID = 0;
 	int productID = 0;
@@ -212,7 +221,7 @@ static BOOL gShouldMonitorBackgroundEvents;
 
 - (instancetype)_initSnapshotWithExtendedGamepad:(BOOL)extended
 {
-	self = [super init];
+	self = [self init];
 	if (!self)
 		return nil;
 	_isSnapshot = YES;
@@ -220,7 +229,6 @@ static BOOL gShouldMonitorBackgroundEvents;
 	// (0), not Unset like the controllers of devices; observed on macOS 26.7.3 (tier 2). Test:
 	// gamecontroller_public_api, "snapshot: no battery, light, haptics; has motion; player index 0".
 	_playerIndex = GCControllerPlayerIndex1;
-	_handlerQueue = dispatch_get_main_queue();
 	if (extended) {
 		_vendorName = [@"ExtendedGamepad" copy];
 		_productCategory = [GCProductCategoryMFi retain];
@@ -251,6 +259,8 @@ static BOOL gShouldMonitorBackgroundEvents;
 	[_battery release];
 	[_light release];
 	[_haptics release];
+	if (_handlerQueue)
+		dispatch_release(_handlerQueue);
 	[super dealloc];
 }
 
@@ -260,10 +270,22 @@ static BOOL gShouldMonitorBackgroundEvents;
 - (GCControllerPlayerIndex)playerIndex { return _playerIndex; }
 - (void)setPlayerIndex:(GCControllerPlayerIndex)playerIndex { _playerIndex = playerIndex; }
 
-- (dispatch_queue_t)handlerQueue { return _handlerQueue; }
+// The property is strong: the queue is retained for as long as it is set, and a caller gets it
+// autoreleased, so that a setHandlerQueue: on another thread cannot free it under the caller.
+- (dispatch_queue_t)handlerQueue
+{
+	@synchronized (self) {
+		dispatch_queue_t queue = _handlerQueue ? _handlerQueue : dispatch_get_main_queue();
+		dispatch_retain(queue);
+		return [(id)queue autorelease];
+	}
+}
+
 - (void)setHandlerQueue:(dispatch_queue_t)queue
 {
-	_handlerQueue = queue ? queue : dispatch_get_main_queue();
+	@synchronized (self) {
+		_GCSetHandlerQueue(&_handlerQueue, queue);
+	}
 }
 
 - (GCExtendedGamepad *)extendedGamepad { return _extendedGamepad; }
@@ -313,7 +335,7 @@ static BOOL gShouldMonitorBackgroundEvents;
 	CFIndex min = IOHIDElementGetLogicalMin(element);
 	CFIndex max = IOHIDElementGetLogicalMax(element);
 
-	dispatch_queue_t queue = _handlerQueue;
+	dispatch_queue_t queue = [self handlerQueue];
 
 	void (^extProfileHandler)(GCControllerElement *) = ^(GCControllerElement *elem) {
 		if (_extendedGamepad.valueChangedHandler)

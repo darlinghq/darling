@@ -1,0 +1,4 @@
+{
+	malloc; free; calloc; realloc; reallocarray; memalign; aligned_alloc; posix_memalign; valloc; pvalloc;
+	malloc_usable_size;
+};

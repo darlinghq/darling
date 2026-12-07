@@ -1,0 +1,18 @@
+# libtiff, through libtiff.dylib (src/native)
+library tiff
+soname libtiff.so.6
+include <tiffio.h>
+
+fn TIFFClose 1:release
+
+# images of width (2) by height (3) pixels, which the function writes
+fn TIFFReadRGBAImage 4:count=2*3 4:out
+fn TIFFReadRGBAImageOriented 4:count=2*3 4:out
+fn TIFFRGBAImageGet 2:count=3*4 2:out
+
+# arrays of the given length, which the function changes in place
+fn TIFFSwabArrayOfShort 1:inout 1:count=2
+fn TIFFSwabArrayOfLong 1:inout 1:count=2
+fn TIFFSwabArrayOfLong8 1:inout 1:count=2
+fn TIFFSwabArrayOfFloat 1:inout 1:count=2
+fn TIFFSwabArrayOfDouble 1:inout 1:count=2

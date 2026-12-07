@@ -1,0 +1,4 @@
+# libXcursor, through libXcursor.dylib (src/native)
+library Xcursor
+soname libXcursor.so.1
+import X11-common.hostinc

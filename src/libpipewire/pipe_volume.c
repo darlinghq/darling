@@ -73,6 +73,8 @@ struct darling_pw_volume
 	uint32_t node_count;
 	char default_name[256];
 	uint32_t bound_id;
+	/* Non-zero binds one node directly instead of following default metadata. */
+	uint32_t fixed_id;
 	int done;
 
 	/* Values as last published by the server (guarded by lock). */
@@ -183,12 +185,19 @@ static void reselect(struct darling_pw_volume* volume)
 {
 	uint32_t wanted = 0;
 
-	for (uint32_t i = 0; i < volume->node_count; i++)
+	if (volume->fixed_id)
 	{
-		if (volume->default_name[0] && strcmp(volume->nodes[i].name, volume->default_name) == 0)
+		wanted = volume->fixed_id;
+	}
+	else
+	{
+		for (uint32_t i = 0; i < volume->node_count; i++)
 		{
-			wanted = volume->nodes[i].id;
-			break;
+			if (volume->default_name[0] && strcmp(volume->nodes[i].name, volume->default_name) == 0)
+			{
+				wanted = volume->nodes[i].id;
+				break;
+			}
 		}
 	}
 	if (!wanted && !volume->default_name[0] && volume->node_count > 0)
@@ -340,8 +349,9 @@ static void roundtrip(struct darling_pw_volume* volume)
 		pw_thread_loop_timed_wait(volume->loop, 1);
 }
 
-int darling_pw_volume_open(int output, const struct darling_pw_volume_events* events,
-	void* user_data, struct darling_pw_volume** out)
+static int open_volume(uint32_t fixed_id, int input,
+	const struct darling_pw_volume_events* events, void* user_data,
+	struct darling_pw_volume** out)
 {
 	struct darling_pw_volume* volume;
 
@@ -353,8 +363,9 @@ int darling_pw_volume_open(int output, const struct darling_pw_volume_events* ev
 	if (!volume)
 		return -ENOMEM;
 	pthread_mutex_init(&volume->lock, NULL);
-	volume->media_class = output ? "Audio/Sink" : "Audio/Source";
-	volume->default_key = output ? "default.audio.sink" : "default.audio.source";
+	volume->media_class = input ? "Audio/Source" : "Audio/Sink";
+	volume->default_key = input ? "default.audio.source" : "default.audio.sink";
+	volume->fixed_id = fixed_id;
 	volume->channels = 2;
 	if (events)
 		volume->events = *events;
@@ -400,6 +411,21 @@ fail:
 	pthread_mutex_destroy(&volume->lock);
 	free(volume);
 	return -ECONNREFUSED;
+}
+
+int darling_pw_volume_open(int output, const struct darling_pw_volume_events* events,
+	void* user_data, struct darling_pw_volume** out)
+{
+	return open_volume(0, output ? 0 : 1, events, user_data, out);
+}
+
+int darling_pw_volume_open_node(uint32_t node_id, int input,
+	const struct darling_pw_volume_events* events, void* user_data,
+	struct darling_pw_volume** out)
+{
+	if (!node_id)
+		return -EINVAL;
+	return open_volume(node_id, input, events, user_data, out);
 }
 
 void darling_pw_volume_close(struct darling_pw_volume* volume)

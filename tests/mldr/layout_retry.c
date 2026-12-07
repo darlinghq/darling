@@ -16,11 +16,8 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
-// Built as an i386 program (the 32-bit commpage at the top of 4 GB) and as an
-// x86_64/aarch64 one (the 64-bit commpage).
-#if defined(__i386__)
-#define TOP_COMMPAGE 0xffff0000UL
-#elif defined(__x86_64__)
+// The 64-bit commpage of the host architecture.
+#if defined(__x86_64__)
 #define TOP_COMMPAGE 0x7fffffe00000UL
 #elif defined(__aarch64__)
 #define TOP_COMMPAGE 0xffffc000UL
@@ -163,7 +160,7 @@ static void reset(const char* value)
 
 static void invoke(void)
 {
-	char* argv[] = { "mldr32", "guest", NULL };
+	char* argv[] = { "mldr", "guest", NULL };
 	struct load_results lr = { .argv = argv };
 	expected_argv = argv;
 	ensure_top_range_free(&lr, sizeof(void*) == 8, 0x10000);

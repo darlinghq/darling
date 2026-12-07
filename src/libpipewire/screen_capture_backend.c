@@ -307,7 +307,13 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	config.capture = 1;
 	config.name = "darling-screen-capture";
 	config.role = "capture";
-	config.target_object = stream->target_object;
+	/* ScreenCast v6 gives an object.serial for PW_KEY_TARGET_OBJECT. Older
+	 * portals (including version 5) only announce a node id; that id is valid
+	 * as pw_stream_connect()'s target in the PipeWire remote from the portal. */
+	if (stream->serial != 0)
+		config.target_object = stream->target_object;
+	else
+		config.target_id = stream->node_id;
 	config.width = stream->width > 0 ? (uint32_t) stream->width : 0;
 	config.height = stream->height > 0 ? (uint32_t) stream->height : 0;
 	config.framerate = 30;

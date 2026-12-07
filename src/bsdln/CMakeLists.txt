@@ -5,5 +5,7 @@ add_executable(bsdln
 )
 # Bionic has strlcpy() in libc and no libbsd
 if (NOT DARLING_ANDROID_HOST)
-	target_link_libraries(bsdln bsd)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(BSDLN_LIBBSD REQUIRED IMPORTED_TARGET libbsd)
+	target_link_libraries(bsdln PRIVATE PkgConfig::BSDLN_LIBBSD)
 endif()

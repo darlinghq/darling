@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/HIObject.h>
+#include <HIToolbox/HIGeometry.h>
 #include <QD/QD.h>
 
 #ifdef __cplusplus
@@ -288,6 +289,15 @@ enum {
 OSStatus TrackMouseLocation(GrafPtr inPort, Point* outPt, MouseTrackingResult* outResult);
 OSStatus TrackMouseLocationWithOptions(GrafPtr inPort, OptionBits inOptions, EventTimeout inTimeout, Point* outPt, UInt32* outModifiers, MouseTrackingResult* outResult);
 #endif
+
+// The selectors of HIMouseTrackingGetParameters
+enum {
+	kMouseParamsSticky = 'stic',
+	kMouseParamsProxyIcon = 'prox',
+	kMouseParamsClickAndHold = 'clho',
+	kMouseParamsDragInitiation = 'drag'
+};
+OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HISize* outDistance);
 
 OSStatus EnableSecureEventInput(void);
 OSStatus DisableSecureEventInput(void);
