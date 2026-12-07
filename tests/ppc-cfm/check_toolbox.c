@@ -13,9 +13,10 @@ enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 0x20000, MAX_CALLS = 32, SCRATCH_AT =
 static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
-	"MemError", "TickCount" };
+	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
+	"SetControlData" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -39,6 +40,9 @@ struct fake {
 	int16_t mem_err;                     /* what MemError answers */
 	uint32_t scrap_length;               /* the flavor 'TEXT' of the scrap: this many bytes of scrap_data */
 	uint8_t scrap_data[16];
+	uint32_t title_err;                  /* what CopyWindowTitleAsCFString answers; its string is TITLE_STRING unless it is 0 */
+	uint32_t title_string;
+	uint32_t pascal_ok;                  /* what CFStringGetPascalString answers */
 };
 
 static uint32_t get32(const uint8_t *p)
@@ -128,6 +132,14 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_R
 	}
 	if (code == CODE_BASE + 16 * I_MEM_ERROR)
 		return 0xABCD0000u | (uint16_t)f->mem_err;
+	if (code == CODE_BASE + 16 * I_COPY_TITLE) {
+		put32(fake_guest(ctx, args[1], 4), f->title_string);
+		return f->title_err;
+	}
+	if (code == CODE_BASE + 16 * I_PASCAL_STRING) {
+		memcpy(fake_guest(ctx, args[1], 6), (f->pascal_ok & 0xFFu) ? "\x05Hello" : "\x04Junk", 6);  /* a failed conversion leaves bytes */
+		return f->pascal_ok;
+	}
 	return f->returns;
 }
 
@@ -764,9 +776,94 @@ static void test_desk_and_delay(void)
 	CHECK("Delay in an environment without Carbon is refused by name", m != NULL && strstr(m, "Delay") != NULL);
 }
 
+static void test_title_dialog_control(void)
+{
+	enum { TITLE = GUEST_BASE + 0x1200, STRING = 0x4F000001u, CONTROL = 0xC0C0, STYLE = GUEST_BASE + 0x1500 };
+	struct rig g;
+	uint32_t result;
+	const struct cfm_bridge_routine *sc;
+	const char *m;
+	unsigned i;
+
+	rig_init(&g);
+	g.f.title_string = STRING;
+	g.f.pascal_ok = 0xABCD0001u;  /* a Boolean is a byte */
+	fill(&g, TITLE, 0xEE, 258);
+	CHECK("GetWTitle gives the application's Str255 to CFStringGetPascalString in MacRoman and releases the string",
+		call(&g, "GetWTitle", 0xA0, TITLE, 0, 0, &result) == NULL && g.f.call_count == 3 && g.f.calls[0].code == CODE_BASE + 16 * I_COPY_TITLE
+		&& g.f.calls[0].args[0] == 0xA0 && g.f.calls[0].args[1] == SCRATCH_AT && g.f.calls[1].code == CODE_BASE + 16 * I_PASCAL_STRING
+		&& g.f.calls[1].args[0] == STRING && g.f.calls[1].args[1] == TITLE && g.f.calls[1].args[2] == 256 && g.f.calls[1].args[3] == 0
+		&& g.f.calls[2].code == CODE_BASE + 16 * I_CF_RELEASE && g.f.calls[2].args[0] == STRING);
+	CHECK("the title is the pascal string, and nothing after the 256 bytes was touched", memcmp(g.f.mem + (TITLE - GUEST_BASE),
+		"\x05Hello", 6) == 0 && g.f.mem[TITLE - GUEST_BASE + 256] == 0xEE && g.f.mem[TITLE - GUEST_BASE + 257] == 0xEE);
+	rig_init(&g);
+	g.f.title_string = STRING;
+	g.f.pascal_ok = 0xABCD0100u;  /* the Boolean's byte is 0 whatever is above it */
+	fill(&g, TITLE, 0xEE, 8);
+	CHECK("a title that does not convert is the empty string, and the string is released", call(&g, "GetWTitle", 0xA0, TITLE, 0, 0, &result)
+		== NULL && g.f.mem[TITLE - GUEST_BASE] == 0 && g.f.call_count == 3 && g.f.calls[2].code == CODE_BASE + 16 * I_CF_RELEASE);
+	rig_init(&g);
+	g.f.title_string = STRING;
+	g.f.title_err = 0xFFFFFFCEu;
+	fill(&g, TITLE, 0xEE, 8);
+	CHECK("an error of Carbon is the empty string and nothing is converted", call(&g, "GetWTitle", 0xA0, TITLE, 0, 0, &result) == NULL
+		&& g.f.mem[TITLE - GUEST_BASE] == 0 && g.f.call_count == 1);
+	rig_init(&g);
+	fill(&g, TITLE, 0xEE, 8);
+	CHECK("a window with no title string is the empty string", call(&g, "GetWTitle", 0xA0, TITLE, 0, 0, &result) == NULL
+		&& g.f.mem[TITLE - GUEST_BASE] == 0 && g.f.call_count == 1);
+	rig_init(&g);
+	m = call(&g, "GetWTitle", 0xA0, GUEST_BASE + GUEST_SIZE - 255, 0, 0, &result);
+	CHECK("a title that is not 256 bytes of guest memory is refused by name, with no Carbon call", m != NULL && strstr(m, "GetWTitle") != NULL
+		&& g.f.call_count == 0);
+	rig_init(&g);
+	CHECK("a title that ends exactly where guest memory ends is served", call(&g, "GetWTitle", 0xA0, GUEST_BASE + GUEST_SIZE - 256, 0, 0, &result)
+		== NULL);
+	for (i = I_COPY_TITLE; i <= I_CF_RELEASE; i++) {
+		rig_init(&g);
+		g.f.title_string = STRING;
+		g.f.pascal_ok = 1;
+		g.f.hidden = i;
+		m = call(&g, "GetWTitle", 0xA0, TITLE, 0, 0, &result);
+		CHECK("GetWTitle without one of its Carbon routines is refused by name", m != NULL && strstr(m, "GetWTitle") != NULL
+			&& strstr(m, known[i]) != NULL);
+	}
+	rig_init(&g);
+	g.f.scratch_fails = 1;
+	CHECK("GetWTitle without scratch memory is refused", call(&g, "GetWTitle", 0xA0, TITLE, 0, 0, &result) != NULL);
+
+	rig_init(&g);
+	CHECK("UpdateDialog is DrawDialog of the dialog", call(&g, "UpdateDialog", 0xD1, 0x1234, 0, 0, &result) == NULL
+		&& one_call(&g, I_DRAW_DIALOG, 0xD1, 0, 0));
+	rig_init(&g);
+	g.f.hidden = I_DRAW_DIALOG;
+	m = call(&g, "UpdateDialog", 0xD1, 0, 0, 0, &result);
+	CHECK("UpdateDialog without DrawDialog is refused by name", m != NULL && strstr(m, "UpdateDialog") != NULL && strstr(m, "DrawDialog") != NULL);
+
+	sc = cfm_bridge_find("AppearanceLib", "SetControlFontStyle");
+	CHECK("SetControlFontStyle is AppearanceLib's and not InterfaceLib's", sc != NULL && cfm_bridge_find("InterfaceLib", "SetControlFontStyle") == NULL);
+	if (sc == NULL)
+		return;
+	rig_init(&g);
+	g.f.returns = 0xFFFF8A7Bu;  /* -30597 */
+	CHECK("SetControlFontStyle is SetControlData of the whole control with the 'font' tag, 24 bytes and the guest's record",
+		sc->fn(&g.env, (uint32_t[CFM_BRIDGE_ARGS]){ CONTROL, STYLE }, &result) == NULL && g.f.call_count == 1
+		&& g.f.calls[0].code == CODE_BASE + 16 * I_SET_CTL_DATA && g.f.calls[0].args[0] == CONTROL && g.f.calls[0].args[1] == 0
+		&& g.f.calls[0].args[2] == 0x666F6E74u && g.f.calls[0].args[3] == 24 && g.f.calls[0].args[4] == STYLE && g.f.calls[0].args[5] == 0);
+	CHECK("and the OSErr is the short of the status, sign extended", result == 0xFFFF8A7Bu);
+	rig_init(&g);
+	g.f.returns = 0xABCD0000u;
+	CHECK("a status whose short is 0 is noErr", sc->fn(&g.env, (uint32_t[CFM_BRIDGE_ARGS]){ CONTROL, STYLE }, &result) == NULL && result == 0);
+	rig_init(&g);
+	g.f.hidden = I_SET_CTL_DATA;
+	m = sc->fn(&g.env, (uint32_t[CFM_BRIDGE_ARGS]){ CONTROL, STYLE }, &result);
+	CHECK("SetControlFontStyle without SetControlData is refused by name", m != NULL && strstr(m, "SetControlFontStyle") != NULL
+		&& strstr(m, "SetControlData") != NULL);
+}
+
 static void test_table(void)
 {
-	static const char *const names[] = { "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
+	static const char *const names[] = { "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText" };
 	unsigned i;
@@ -788,6 +885,7 @@ int main(void)
 	test_menus();
 	test_scrap();
 	test_desk_and_delay();
+	test_title_dialog_control();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

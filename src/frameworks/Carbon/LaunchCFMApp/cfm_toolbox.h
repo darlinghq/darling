@@ -46,6 +46,11 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo);
 /* Window Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect);
 CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog);
+
+/* Control Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style);
 
 /* File Manager, Standard File Package, Desk Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum);

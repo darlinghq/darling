@@ -187,6 +187,64 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect)
 	return update_rect(env, args, "ValidRect", "ValidWindowRect");
 }
 
+/* GetWTitle(theWindow, title): the window's title as a Str255. The Carbon routine copies it as a CFString, which is
+   converted to MacRoman into the application's own 256 bytes and released. A title that does not convert (too long for a
+   Str255 or with a character MacRoman lacks) and a window that has none is the empty string, which is what a window
+   with no title has (GUESS T18). */
+enum { STR255_SIZE = 256, MAC_ROMAN = 0 };
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, block_at, status, string, converted;
+	uint8_t *block, *title;
+	const char *m;
+
+	(void)result;
+	if ((title = env->guest(env->ctx, args[1], STR255_SIZE)) == NULL)
+		return refusal("GetWTitle", "title does not point to 256 bytes of guest memory", "");
+	if ((m = scratch_block(env, "GetWTitle", 4, &block_at, &block)) != NULL)
+		return m;
+	a[0] = args[0]; a[1] = block_at;
+	if ((m = carbon(env, "GetWTitle", "CopyWindowTitleAsCFString", a, &status)) != NULL)
+		return m;
+	string = get32(block);
+	title[0] = 0;
+	if (status != 0 || string == 0)
+		return NULL;
+	a[0] = string; a[1] = args[1]; a[2] = STR255_SIZE; a[3] = MAC_ROMAN;
+	if ((m = carbon(env, "GetWTitle", "CFStringGetPascalString", a, &converted)) != NULL)
+		return m;
+	if ((converted & 0xFFu) == 0)
+		title[0] = 0;
+	a[0] = string; a[1] = 0; a[2] = 0; a[3] = 0;
+	return carbon(env, "GetWTitle", "CFRelease", a, &converted);
+}
+
+/* UpdateDialog(theDialog, updateRgn): DrawDialog, which draws all the items of the dialog, the ones in the region
+   too (GUESS T19) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { args[0] }, ignored;
+
+	(void)result;
+	return carbon(env, "UpdateDialog", "DrawDialog", a, &ignored);
+}
+
+/* SetControlFontStyle(control, style): SetControlData of the whole control with the font style tag and the 24 bytes of
+   the ControlFontStyleRec, as the Appearance Manager's call became (GUESS T20). The OSErr is the short of the status. */
+enum { CONTROL_ENTIRE = 0, CONTROL_FONT_STYLE_TAG = 0x666F6E74u /* 'font' */, CONTROL_FONT_STYLE_SIZE = 24 };
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style)
+{
+	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], CONTROL_ENTIRE, CONTROL_FONT_STYLE_TAG, CONTROL_FONT_STYLE_SIZE, args[1] };
+	uint32_t status;
+	const char *m = carbon(env, "SetControlFontStyle", "SetControlData", a, &status);
+
+	if (m == NULL)
+		*result = (uint32_t)(int32_t)(int16_t)low16(status);
+	return m;
+}
+
 /* ---- File Manager, Standard File Package, Desk Manager ---- */
 
 /* The FCBPBRec that PBGetFCBInfo takes, in the 2-byte packing of Darling's Files.h (and of the Universal Interfaces
