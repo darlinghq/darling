@@ -28,10 +28,12 @@ import sys
 # the opaque download paths; never hardcode swcdn.apple.com URLs here.
 DARLINGHQ_API = "https://swdistcache.darlinghq.org/api/v1/products/by-tag?tag=DTCommandLineTools"
 
-# Product key of the Command Line Tools release we install: CLT 13.4, the newest
-# one that still supports Darwin 20.x / macOS 11 Big Sur. The API returns matching
+# Product key of the Command Line Tools release we install: CLT 26.6, the release
+# for the macOS version Darling reports (26.x, see SystemVersion.plist), whose SDK and
+# tools are the ones software built on that version expects. The API returns matching
 # products in unspecified order, so pick by key rather than by position.
-CLT_PRODUCT_KEY = "002-83793"
+CLT_PRODUCT_KEY = "140-17812"
+CLT_VERSION = "26.6"
 
 def download_file(url, dest):
 	"""Download a file with progress indication."""
@@ -67,7 +69,8 @@ def get_cache_dir():
 def install_from_urls(package_urls):
 	"""Download and install a list of .pkg URLs."""
 	tempdir = tempfile.mkdtemp()
-	cache_dir = get_cache_dir()
+	# Every release names its packages alike, so each one is cached in a directory of its own
+	cache_dir = os.path.join(get_cache_dir(), "clt-" + CLT_PRODUCT_KEY)
 
 	if not os.path.exists(cache_dir):
 		try:
@@ -122,7 +125,7 @@ def get_package_urls():
 
 # ---- main ----
 
-print("You are about to download and install Apple Command Line Tools (Xcode 13.4)")
+print("You are about to download and install Apple Command Line Tools " + CLT_VERSION)
 print("covered by the following license:")
 print("https://www.apple.com/legal/sla/docs/xcode.pdf\n")
 
@@ -136,7 +139,7 @@ else:
 		elif resp == "n":
 			exit(1)
 
-print("\nLooking up Command Line Tools for Xcode 13.4...")
+print("\nLooking up Command Line Tools " + CLT_VERSION + "...")
 
 try:
 	package_urls = get_package_urls()
