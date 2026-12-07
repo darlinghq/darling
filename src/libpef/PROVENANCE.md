@@ -23,3 +23,9 @@ container data only: the container, section and loader headers, the import and e
 key and string tables and the relocation instructions. It never decodes or prints the bytes of a
 code section (libpef copies them to scratch buffers to relocate them), and it prints counts and statuses, no names. The files are not in the tree and
 nothing in the library was taken from them.
+
+CFM-68K (`m68k` containers): the code needed no architecture-specific path, because chapter 8 gives one format
+and one relocation instruction set for both architectures (G47 to G49). `tests/pef_m68k.c` builds a flattened
+CFM-68K shared library byte by byte from RT 8-24 to 8-27 and 9-11 to 9-13 as condensed in `CFM68K.md`; its 68k
+instruction words are our own, written from the instruction-set encoding for the test, and are never run there.
+No CFM-68K binary was read.
