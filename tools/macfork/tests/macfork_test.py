@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Host test of macfork: every container it unpacks, and every damaged input it must reject.
+
+usage: macfork_test.py MACFORK containers
+
+The containers are built here from their public specifications. Exit 77 (ctest SKIP, never a pass) when the filesystem
+of the working directory has no user extended attributes, which the unpacking needs (the rejection checks run first).
+"""
+import binascii
+import errno
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+RSRC = "user.com.apple.ResourceFork"
+FINF = "user.com.apple.FinderInfo"
+failures = []
+macfork = None
+work = None
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        failures.append(name)
+        print("FAIL: %s %s" % (name, detail), file=sys.stderr)
+
+
+def crc(data):
+    return binascii.crc_hqx(data, 0)
+
+
+def finder(type_, creator, flags=0, v=0, h=0, folder=0, tail=b""):
+    return (type_ + creator + struct.pack(">Hhhh", flags, v, h, folder) + tail).ljust(32, b"\0")
+
+
+def macbinary(name, type_, creator, data, rsrc, version=2, flags=0, v=0, h=0, folder=0, script=0, xflags=0, secondary=0):
+    pad = lambda b: b + b"\0" * (-len(b) % 128)
+    n = name.encode()
+    hdr = bytearray(128)
+    hdr[1] = len(n)
+    hdr[2:2 + len(n)] = n
+    hdr[65:73] = type_ + creator
+    hdr[73] = flags >> 8
+    hdr[75:81] = struct.pack(">hhh", v, h, folder)
+    hdr[83:91] = struct.pack(">II", len(data), len(rsrc))
+    if version >= 2:
+        hdr[101] = flags & 0xFF
+        hdr[120:122] = struct.pack(">H", secondary)
+        hdr[122:124] = bytes([129 if version == 2 else 130, 129])
+    if version == 3:
+        hdr[102:106] = b"mBIN"
+        hdr[106] = script
+        hdr[107] = xflags
+    if version >= 2:
+        hdr[124:126] = struct.pack(">H", crc(bytes(hdr[:124])))
+    return bytes(hdr) + pad(b"\0" * secondary) + pad(data) + pad(rsrc)
+
+
+def apple(magic, entries, version=0x00020000):
+    """entries: (id, bytes) pairs"""
+    off = 26 + 12 * len(entries)
+    out = struct.pack(">II16sH", magic, version, b"", len(entries))
+    body = b""
+    for id_, b in entries:
+        out += struct.pack(">III", id_, off + len(body), len(b))
+        body += b
+    return out + body
+
+
+def applesingle(data, rsrc, finf, **kw):
+    return apple(0x00051600, [(1, data), (2, rsrc), (9, finf)], **kw)
+
+
+def appledouble(rsrc, finf, **kw):
+    return apple(0x00051607, [(2, rsrc), (9, finf)], **kw)
+
+
+def run(inp, out):
+    p = subprocess.run([macfork, inp, out], capture_output=True, text=True)
+    return p.returncode, p.stderr
+
+
+def case_dir(name):
+    d = os.path.join(work, re.sub(r"\W", "_", name))
+    os.mkdir(d)
+    return d
+
+
+def attr(path, name):
+    try:
+        return os.getxattr(path, name)
+    except OSError as e:
+        if e.errno == errno.ENODATA:
+            return None
+        raise
+
+
+def expect_unpack(name, files, input_name, data, rsrc, finf):
+    """files: {name: bytes} written to a fresh directory; macfork INPUT out must make out == data, with exactly the
+    attributes rsrc and finf (None: no such attribute)."""
+    d = case_dir(name)
+    for n, b in files.items():
+        with open(os.path.join(d, n), "wb") as f:
+            f.write(b)
+    out = os.path.join(d, "out")
+    rc, err = run(os.path.join(d, input_name), out)
+    check(name + ": exit status", rc == 0, err)
+    if rc != 0:
+        return
+    check(name + ": data fork", open(out, "rb").read() == data)
+    check(name + ": resource fork attribute", attr(out, RSRC) == rsrc, repr(attr(out, RSRC)))
+    check(name + ": Finder info attribute", attr(out, FINF) == finf, repr(attr(out, FINF)))
+    # the input is left alone
+    for n, b in files.items():
+        check(name + ": input " + n + " unchanged", open(os.path.join(d, n), "rb").read() == b)
+
+
+def expect_reject(name, files, input_name, message):
+    d = case_dir(name)
+    for n, b in files.items():
+        with open(os.path.join(d, n), "wb") as f:
+            f.write(b)
+    out = os.path.join(d, "out")
+    rc, err = run(os.path.join(d, input_name), out)
+    check(name + ": nonzero exit", rc == 1, "exit %d" % rc)
+    check(name + ": message", re.search(message, err) is not None, "stderr: %r, wanted %r" % (err, message))
+    check(name + ": no output file", not os.path.exists(out))
+
+
+DATA = b"data fork \x00\x90\xff of the file\n"
+RSRC_FORK = bytes(range(256)) * 3
+TYPE, CREATOR = b"APPL", b"ABCD"
+
+
+def unpacks():
+    fi = finder(TYPE, CREATOR, flags=0x2101, v=7, h=-9, folder=-3)
+    # MacBinary I carries no low flag byte, and II and III do
+    mb1 = macbinary("one", TYPE, CREATOR, DATA, RSRC_FORK, version=1, flags=0x2100, v=7, h=-9, folder=-3)
+    expect_unpack("macbinary I", {"x": mb1}, "x", DATA, RSRC_FORK, finder(TYPE, CREATOR, 0x2100, 7, -9, -3))
+    mb2 = macbinary("two", TYPE, CREATOR, DATA, RSRC_FORK, flags=0x2101, v=7, h=-9, folder=-3)
+    expect_unpack("macbinary II", {"x": mb2}, "x", DATA, RSRC_FORK, fi)
+    mb3 = macbinary("three", TYPE, CREATOR, DATA, RSRC_FORK, version=3, flags=0x2101, v=7, h=-9, folder=-3, script=4, xflags=0x80)
+    expect_unpack("macbinary III", {"x": mb3}, "x", DATA, RSRC_FORK, fi[:24] + bytes([4, 0x80]) + fi[26:])
+    expect_unpack("macbinary secondary header", {"x": macbinary("s", TYPE, CREATOR, DATA, RSRC_FORK, secondary=130)}, "x",
+                  DATA, RSRC_FORK, finder(TYPE, CREATOR))
+    expect_unpack("macbinary resource fork only", {"x": macbinary("r", TYPE, CREATOR, b"", RSRC_FORK)}, "x", b"", RSRC_FORK,
+                  finder(TYPE, CREATOR))
+    # an empty resource fork is not an attribute
+    expect_unpack("macbinary data fork only", {"x": macbinary("d", TYPE, CREATOR, DATA, b"")}, "x", DATA, None,
+                  finder(TYPE, CREATOR))
+    # the last fork need not be padded to 128 bytes
+    odd = RSRC_FORK[:700]
+    full = macbinary("p", TYPE, CREATOR, DATA, odd)
+    expect_unpack("macbinary unpadded", {"x": full[:128 + 128 + len(odd)]}, "x", DATA, odd, finder(TYPE, CREATOR))
+
+    expect_unpack("applesingle", {"x": applesingle(DATA, RSRC_FORK, fi)}, "x", DATA, RSRC_FORK, fi)
+    expect_unpack("applesingle version 1, 16 byte Finder info",
+                  {"x": applesingle(DATA, RSRC_FORK, fi[:16], version=0x00010000)}, "x", DATA, RSRC_FORK, fi[:16] + bytes(16))
+    for header in ("._x", "%x"):
+        ad = appledouble(RSRC_FORK, fi + b"ATTR extended attributes follow")
+        expect_unpack("appledouble " + header + " as input", {header: ad, "x": DATA}, header, DATA, RSRC_FORK, fi)
+        expect_unpack("appledouble " + header + " next to the data fork file", {header: ad, "x": DATA}, "x", DATA, RSRC_FORK, fi)
+
+    # MacBinary I without a resource fork needs no padding of the data fork
+    mb1d = macbinary("d", TYPE, CREATOR, DATA, b"", version=1)
+    expect_unpack("macbinary I, data fork only, unpadded", {"x": mb1d[:128 + len(DATA)]}, "x", DATA, None, finder(TYPE, CREATOR))
+    expect_unpack("macbinary I, data fork only, padded", {"x": mb1d}, "x", DATA, None, finder(TYPE, CREATOR))
+
+    # the way out of the ambiguity: the header as INPUT takes the container's bytes as the data fork
+    container = macbinary("m", TYPE, CREATOR, DATA, RSRC_FORK)
+    expect_unpack("header as INPUT beside a container", {"x.bin": container, "._x.bin": stray_header(fi)}, "._x.bin", container, None, fi)
+
+    # a document that starts like a MacBinary I header, with its AppleDouble header beside it, is a data fork
+    doc = bytes([0, 5]) + bytes(300)
+    expect_unpack("data fork that looks like MacBinary I, with an AppleDouble header", {"x": doc, "._x": appledouble(RSRC_FORK, fi)},
+                  "x", doc, RSRC_FORK, fi)
+
+    # Linux attributes hold 64 KiB at most: say so, and leave no half-written output
+    big = macbinary("big", TYPE, CREATOR, DATA, bytes(70000))
+    expect_reject("resource fork larger than an attribute", {"x": big}, "x", "cannot set user.com.apple.ResourceFork")
+
+
+def macbinary_one_rejects():
+    """MacBinary I has no CRC: every fixed field has to hold, or the file is not taken for MacBinary"""
+    mb1 = macbinary("one", TYPE, CREATOR, DATA, RSRC_FORK, version=1)
+    not_mb = "not a MacBinary|header CRC error"
+    for pos in range(99, 128):
+        bad = bytearray(mb1)
+        bad[pos] = 1
+        expect_reject("macbinary I, byte %d is not zero" % pos, {"x": bytes(bad)}, "x", not_mb)
+    for what, edit in (("data fork over 0x7FFFFF", lambda b: b.__setitem__(slice(83, 87), struct.pack(">I", 0x800000))),
+                       ("resource fork over 0x7FFFFF", lambda b: b.__setitem__(slice(87, 91), struct.pack(">I", 0x800000))),
+                       ("a NUL in the name", lambda b: b.__setitem__(2, 0)),
+                       ("a colon in the name", lambda b: b.__setitem__(3, ord(":"))),
+                       ("a name that is not zero filled", lambda b: b.__setitem__(40, 1))):
+        bad = bytearray(mb1)
+        edit(bad)
+        expect_reject("macbinary I with " + what, {"x": bytes(bad)}, "x", not_mb)
+    # the length check itself, with forks that are really that long (the size check alone would not see it)
+    huge = macbinary("one", TYPE, CREATOR, bytes(0x800000), b"", version=1)
+    expect_reject("macbinary I with a data fork of 0x800000 bytes", {"x": huge}, "x", not_mb)
+    expect_reject("macbinary I with bytes after the forks", {"x": mb1 + bytes(128)}, "x", "XMODEM-1K")
+    expect_reject("macbinary I cut short", {"x": mb1[:-300]}, "x", "shorter than the header and the forks")
+    mb2 = bytearray(macbinary("two", TYPE, CREATOR, DATA, RSRC_FORK))
+    mb2[123] = 131  # the oldest reader that understands it
+    mb2[124:126] = struct.pack(">H", crc(bytes(mb2[:124])))
+    expect_reject("macbinary needing a newer reader", {"x": bytes(mb2)}, "x", "reader of version 131")
+
+
+def stray_header(fi=None):
+    """what macOS writes beside a downloaded file on a volume without forks: Finder info and an ATTR block, no resource fork"""
+    return apple(0x00051607, [(9, (fi or bytes(32)) + b"ATTR" + bytes(46))])
+
+
+def companion_rejects():
+    """a container that validates on its own, with an AppleDouble header beside it: which one describes the file is unclear"""
+    stray = stray_header()
+    unclear = "is an AppleDouble header beside it, so it is not clear which one"
+    for what, kind, container in (("MacBinary II", "MacBinary", macbinary("m", TYPE, CREATOR, DATA, RSRC_FORK)),
+                                  ("MacBinary III", "MacBinary", macbinary("m", TYPE, CREATOR, DATA, RSRC_FORK, version=3)),
+                                  ("MacBinary I", "MacBinary", macbinary("m", TYPE, CREATOR, DATA, RSRC_FORK, version=1)),
+                                  ("AppleSingle", "AppleSingle", applesingle(DATA, RSRC_FORK, finder(TYPE, CREATOR)))):
+        for header in ("._x.bin", "%x.bin"):
+            expect_reject(what + " with " + header, {"x.bin": container, header: stray}, "x.bin",
+                          kind + " file and .*" + re.escape(header) + " " + unclear)
+        expect_reject(what + ", the message names the way out", {"x.bin": container, "._x.bin": stray}, "x.bin",
+                      "move .*\\._x\\.bin away to unpack the " + kind + " file, or name .*\\._x\\.bin as INPUT")
+
+
+def rejects():
+    macbinary_one_rejects()
+    companion_rejects()
+    fi = finder(TYPE, CREATOR, flags=0x2101)
+    mb2 = macbinary("two", TYPE, CREATOR, DATA, RSRC_FORK)
+    mb3 = macbinary("three", TYPE, CREATOR, DATA, RSRC_FORK, version=3)
+    expect_reject("macbinary truncated in the data fork", {"x": mb2[:128 + 10]}, "x", "truncated.*data fork")
+    expect_reject("macbinary truncated in the resource fork", {"x": mb2[:128 + 128 + 100]}, "x", "truncated.*resource fork")
+    expect_reject("macbinary truncated header", {"x": mb2[:100]}, "x", "not a MacBinary")
+    bad = bytearray(mb2)
+    bad[70] ^= 1
+    expect_reject("macbinary II header CRC", {"x": bytes(bad)}, "x", "MacBinary header CRC error")
+    bad = bytearray(mb3)
+    bad[65] ^= 1
+    expect_reject("macbinary III header CRC", {"x": bytes(bad)}, "x", "MacBinary header CRC error")
+    as_ = applesingle(DATA, RSRC_FORK, fi)
+    expect_reject("applesingle truncated", {"x": as_[:-40]}, "x", "truncated")
+    twice = apple(0x00051600, [(1, DATA), (2, RSRC_FORK), (2, RSRC_FORK)])
+    expect_reject("applesingle two resource forks", {"x": twice}, "x", "two entries with id 2")
+    expect_reject("applesingle version", {"x": applesingle(DATA, RSRC_FORK, fi, version=3)}, "x", "unsupported version")
+    expect_reject("appledouble missing data fork file", {"._x": appledouble(RSRC_FORK, fi)}, "._x", "does not exist")
+    with_data = apple(0x00051607, [(1, DATA), (2, RSRC_FORK)])
+    expect_reject("appledouble header with a data fork entry", {"._x": with_data, "x": DATA}, "._x", "data fork entry")
+    expect_reject("appledouble header with another name", {"hdr": appledouble(RSRC_FORK, fi), "x": DATA}, "hdr",
+                  "named \\._name or %name")
+    expect_reject("not a container", {"x": b"just some text\n" * 20}, "x", "not a MacBinary")
+
+    # an existing output is not replaced
+    d = case_dir("existing output")
+    with open(os.path.join(d, "x"), "wb") as f:
+        f.write(mb2)
+    with open(os.path.join(d, "out"), "wb") as f:
+        f.write(b"precious")
+    rc, err = run(os.path.join(d, "x"), os.path.join(d, "out"))
+    check("existing output: refused", rc == 1 and "File exists" in err, err)
+    check("existing output: kept", open(os.path.join(d, "out"), "rb").read() == b"precious")
+
+
+def xattrs_supported():
+    probe = os.path.join(work, "probe")
+    open(probe, "w").close()
+    try:
+        os.setxattr(probe, RSRC, b"x")
+    except OSError as e:
+        print("SKIP: the filesystem of %s has no user extended attributes (%s), so nothing can be unpacked here; "
+              "the rejection checks, if any, ran" % (work, os.strerror(e.errno)), file=sys.stderr)
+        return False
+    finally:
+        os.remove(probe)
+    return True
+
+
+def main():
+    global macfork, work
+    macfork = os.path.abspath(sys.argv[1])
+    work = tempfile.mkdtemp(prefix="macfork-test-", dir=os.getcwd())
+    rejects()
+    supported = xattrs_supported()
+    if supported:
+        unpacks()
+    if failures:
+        print("%d checks failed; the files are in %s" % (len(failures), work), file=sys.stderr)
+        return 1
+    shutil.rmtree(work)
+    return 0 if supported else 77
+
+
+sys.exit(main())

@@ -16,3 +16,13 @@ add_executable(macfork macfork.cc container.cc)
 target_include_directories(macfork PRIVATE ${REZ_DIR}/ResourceFiles)
 target_compile_features(macfork PRIVATE cxx_std_17)
 target_compile_options(macfork PRIVATE -Wall -Wextra -Wpedantic)
+
+if(NOT Python3_EXECUTABLE)
+	find_package(Python3 QUIET COMPONENTS Interpreter)
+endif()
+if(Python3_EXECUTABLE)
+	# Unpacking needs a filesystem with user extended attributes; the test exits 77 (SKIP) without one.
+	add_test(NAME macfork
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/macfork_test.py $<TARGET_FILE:macfork> containers)
+	set_tests_properties(macfork PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
