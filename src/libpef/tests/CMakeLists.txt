@@ -129,6 +129,21 @@ target_include_directories(test_cfm_resource PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_resource PRIVATE cfm_core)
 add_test(NAME cfm_resource COMMAND test_cfm_resource)
 
+# The same launch setup over Darling's own reader of resource files (ResourcesImpl.cpp, built as it is against the stand-in headers
+# of tests/ppc-cfm/rm_shim); needs a C++ compiler, and is left out without one
+include(CheckLanguage)
+check_language(CXX)
+if(CMAKE_CXX_COMPILER)
+	enable_language(CXX)
+	set(RM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/CoreServices/src/CarbonCore)
+	add_executable(test_cfm_rm_real ${CFM_DIR}/check_rm_real.cpp ${RM_DIR}/ResourcesImpl.cpp)
+	set_target_properties(test_cfm_rm_real PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	target_compile_options(test_cfm_rm_real PRIVATE -Wall -Wextra -Wno-multichar -Wno-missing-field-initializers)
+	target_include_directories(test_cfm_rm_real PRIVATE ${CFM_DIR}/rm_shim ${CFM_DIR} ${RM_DIR})
+	target_link_libraries(test_cfm_rm_real PRIVATE cfm_core)
+	add_test(NAME cfm_rm_real COMMAND test_cfm_rm_real)
+endif()
+
 add_executable(test_cfm_main ${CFM_DIR}/check_main.c)
 target_compile_options(test_cfm_main PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_main PRIVATE ${CFM_DIR})
