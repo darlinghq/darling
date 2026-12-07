@@ -17,6 +17,8 @@ view struct _XDisplay _XPrivDisplay
 field struct _XDisplay screens count=nscreens
 field Screen depths count=ndepths
 field Depth visuals count=nvisuals
+# and they are Xlib's: programs only read the Display and what hangs off it (the screens, their depths and visuals)
+hostowned struct _XDisplay
 
 # the events a client receives: XEvent and, cast from it, the extension events
 type XEvent

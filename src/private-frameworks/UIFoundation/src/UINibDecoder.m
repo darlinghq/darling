@@ -19,6 +19,7 @@
 
 #import <UIFoundation/UINibDecoder.h>
 #import <UIFoundation/UIFoundation.h>
+#import "UINibArchiveFormat.h"
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,23 +39,6 @@
 // elements as repeated "UINibEncoderEmptyKey" values (dictionaries alternate key and value).
 // The file is untrusted input, so every count, offset, length and index is range-checked
 // before it is used.
-
-enum UINibValueType {
-    UINibValueInt8 = 0,
-    UINibValueInt16 = 1,
-    UINibValueInt32 = 2,
-    UINibValueInt64 = 3,
-    // Read off ibtool output (macOS 26.7.3): the boolean keys that are YES by default
-    // (NSAllowsKeyEquivalentLocalization, NSIsSeparator on a separator item) carry type 5,
-    // those that are NO by default (NSHiddenInRepresentation) type 4.
-    UINibValueFalse = 4,
-    UINibValueTrue = 5,
-    UINibValueFloat = 6,
-    UINibValueDouble = 7,
-    UINibValueData = 8,
-    UINibValueNil = 9,
-    UINibValueObject = 10,
-};
 
 typedef struct {
     uint32_t classIndex;
@@ -77,11 +61,6 @@ typedef struct {
 } UINibValueRecord;
 
 enum { UINibStateNone = 0, UINibStateDecoding = 1, UINibStateDone = 2 };
-
-// Objects nest through references; refuse archives that nest deeper than any real nib.
-static const unsigned UINibMaximumDepth = 512;
-
-static NSString *const UINibEmptyKey = @"UINibEncoderEmptyKey";
 
 typedef struct {
     const uint8_t *bytes;
@@ -166,7 +145,7 @@ struct UINibDecoderState {
 
 - (BOOL) _parseWithReader: (const UINibReader *) r
 {
-    if (r->length < 50 || memcmp(r->bytes, UIArchiveHeaderIdentifier, strlen(UIArchiveHeaderIdentifier)) != 0)
+    if (r->length < UINibArchiveHeaderSize || memcmp(r->bytes, UIArchiveHeaderIdentifier, strlen(UIArchiveHeaderIdentifier)) != 0)
         return NO;
 
     uint32_t header[10];
@@ -607,7 +586,7 @@ struct UINibDecoderState {
             return _s->decoded[index];
         [NSException raise: NSInvalidArchiveOperationException format: @"circular reference between collections"];
     }
-    if (_s->depth >= UINibMaximumDepth)
+    if (_s->depth >= UINibArchiveMaximumDepth)
         [NSException raise: NSInvalidArchiveOperationException format: @"objects nested too deeply"];
 
     _s->state[index] = UINibStateDecoding;
@@ -707,7 +686,7 @@ static BOOL classNameIsOneOf(NSString *className, const char *const names[])
     NSMutableArray *elements = [NSMutableArray array];
     for (uint32_t i = 0; i < object->valueCount; i++) {
         const UINibValueRecord *value = &_s->values[object->firstValue + i];
-        if (![_s->keys[value->keyIndex] isEqualToString: UINibEmptyKey])
+        if (![_s->keys[value->keyIndex] isEqualToString: UINibEncoderEmptyKeyName])
             continue;
         id element = [self _objectForValue: value];
         if (element == nil)

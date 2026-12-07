@@ -20,6 +20,8 @@
 #include <FSEvents/FSEvents.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 #import "FSEventsImpl.h"
 
 FSEventStreamRef FSEventStreamCreate(
@@ -32,13 +34,30 @@ FSEventStreamRef FSEventStreamCreate(
 		FSEventStreamCreateFlags flags)
 {
 	return (FSEventStreamRef) [[FSEventsImpl alloc] initWithPaths: (NSArray*)pathsToWatch
+									device: 0
+									mountPath: nil
 									latency: latency
 									flags: flags
 									context: context
 									callback: callback];
 }
 
-extern FSEventStreamRef FSEventStreamCreateRelativeToDevice(
+// The mount point of the file system on the device, or nil if there is none.
+static NSString* mountPathForDevice(dev_t device)
+{
+	struct statfs* mounts = NULL;
+	const int count = getmntinfo(&mounts, MNT_NOWAIT);
+
+	for (int i = 0; i < count; i++)
+	{
+		struct stat st;
+		if (stat(mounts[i].f_mntonname, &st) == 0 && st.st_dev == device)
+			return [NSString stringWithUTF8String: mounts[i].f_mntonname];
+	}
+	return nil;
+}
+
+FSEventStreamRef FSEventStreamCreateRelativeToDevice(
 		CFAllocatorRef allocator,
 		FSEventStreamCallback callback,
 		FSEventStreamContext *context,
@@ -48,8 +67,22 @@ extern FSEventStreamRef FSEventStreamCreateRelativeToDevice(
 		CFTimeInterval latency,
 		FSEventStreamCreateFlags flags)
 {
-	printf("STUB %s\n", __PRETTY_FUNCTION__);
-    return nil;
+	// A device that is not listed as mounted still gets a stream, which reports nothing, as on macOS
+	// (black-box observation, 10.14.4 and 26.7.3).
+	NSString* mountPath = mountPathForDevice(deviceToWatch);
+
+	return (FSEventStreamRef) [[FSEventsImpl alloc] initWithPaths: (NSArray*)pathsToWatchRelativeToDevice
+									device: deviceToWatch
+									mountPath: mountPath
+									latency: latency
+									flags: flags
+									context: context
+									callback: callback];
+}
+
+dev_t FSEventStreamGetDeviceBeingWatched(ConstFSEventStreamRef streamRef)
+{
+	return [((FSEventsImpl*) streamRef) deviceBeingWatched];
 }
 
 CFArrayRef FSEventStreamCopyPathsBeingWatched(ConstFSEventStreamRef streamRef)

@@ -65,6 +65,8 @@ enum emu_hl_kind {
 #define EMU_HL_F_SAME_PPC32 0x08u // the same bytes in the ppc32 and x86_64 ABIs (data made of bytes, or an "asis" type)
 #define EMU_HL_F_BITFIELDS 0x10u
 #define EMU_HL_F_CONST     0x20u // a POINTER to const
+#define EMU_HL_F_HOSTOWNED 0x40u // data the host library hands out and the guest only reads (a "hostowned" type of the
+                                 // .hostlib file): its copy, and that of what hangs off it, is brought up to date one way
 
 struct emu_hl_type {
 	uint8_t kind;

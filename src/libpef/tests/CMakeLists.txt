@@ -57,3 +57,83 @@ target_link_libraries(test_pef_cfm_fixture PRIVATE pef_host)
 add_test(NAME pef_cfm_fixture COMMAND test_pef_cfm_fixture)
 add_executable(make_pef_cfm_fixture ${CFM_DIR}/make_fixture.c)
 target_compile_options(make_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+
+# The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
+add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c)
+target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
+target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(cfm_core PUBLIC pef_host)
+
+add_executable(test_cfm_layout ${CFM_DIR}/check_layout.c)
+target_compile_options(test_cfm_layout PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_layout PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_layout PRIVATE cfm_core)
+add_test(NAME cfm_layout COMMAND test_cfm_layout)
+
+add_executable(test_cfm_resolve ${CFM_DIR}/check_resolve.c)
+target_compile_options(test_cfm_resolve PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_resolve PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_resolve PRIVATE cfm_core)
+add_test(NAME cfm_resolve COMMAND test_cfm_resolve)
+
+add_executable(test_cfm_launch ${CFM_DIR}/check_launch.c)
+target_compile_options(test_cfm_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_launch PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_launch PRIVATE cfm_core)
+add_test(NAME cfm_launch COMMAND test_cfm_launch)
+
+add_executable(test_cfm_run ${CFM_DIR}/check_run.c)
+target_compile_options(test_cfm_run PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_run PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_run PRIVATE cfm_core)
+add_test(NAME cfm_run COMMAND test_cfm_run)
+
+# The PowerPC run harness: the fixtures of tests/ppc-cfm prepared and started by the core of LaunchCFMApp (cfm_core) on a
+# guest that is Dolphin's PowerPC interpreter (tests/ppc-cfm/pefrun.c). Off unless a darling-dolphin-ppc source dir is
+# given, so default builds and CI need neither it nor a C++ toolchain. Configure this directory on its own
+# (cmake -S src/libpef/tests -DPEF_RUN_DOLPHIN_DIR=<darling-dolphin-ppc>), not together with DARLING_EMU_GUESTS=ppc, which
+# builds the same dolphin-ppc target. The backend is mldr's own darling_ppc.cpp. An aarch64 host needs the aarch64
+# support of darlinghq/darling-dolphin-ppc#1.
+# CI later: a job on ubuntu-24.04 and ubuntu-24.04-arm that installs cmake, ninja-build, g++-14 and libfmt-dev, checks out
+# darling-dolphin-ppc beside this repository, then runs
+#   cmake -S src/libpef/tests -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-14 -DPEF_RUN_DOLPHIN_DIR=<that checkout>
+#   cmake --build build && ctest --test-dir build --output-on-failure --no-tests=error
+set(PEF_RUN_DOLPHIN_DIR "" CACHE PATH "darling-dolphin-ppc source tree; enables the PowerPC run tests")
+if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
+	enable_language(CXX)
+	set(MLDR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../startup/mldr)
+	add_subdirectory(${PEF_RUN_DOLPHIN_DIR} ${CMAKE_CURRENT_BINARY_DIR}/dolphin-ppc EXCLUDE_FROM_ALL)
+	add_library(pefrun_backend SHARED ${MLDR_DIR}/emu/ppc/backend/darling_ppc.cpp)
+	set_target_properties(pefrun_backend PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON
+		CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+	target_link_libraries(pefrun_backend PRIVATE dolphin-ppc)
+	target_link_options(pefrun_backend PRIVATE -Wl,--no-undefined)
+
+	# the cfm_host of the harness
+	add_library(pefrun STATIC ${CFM_DIR}/pefrun.c)
+	target_compile_options(pefrun PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_include_directories(pefrun PUBLIC ${CFM_DIR} ${MLDR_DIR})
+	target_link_libraries(pefrun PUBLIC cfm_core pefrun_backend)
+
+	add_executable(test_pef_run ${CFM_DIR}/run_fixture.c)
+	target_compile_options(test_pef_run PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_run PRIVATE pefrun)
+	add_test(NAME pef_run COMMAND test_pef_run)
+	set_tests_properties(pef_run PROPERTIES TIMEOUT 60)
+
+	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
+	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
+	# message relocation at the code section.
+	add_test(NAME pef_run_mutant_skip_r2_restore COMMAND test_pef_run --mutate=skip-r2-restore hello)
+	set_tests_properties(pef_run_mutant_skip_r2_restore PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: hello: r2 restored by the fixture")
+	add_test(NAME pef_run_mutant_break_reloc COMMAND test_pef_run --mutate=break-reloc hello)
+	set_tests_properties(pef_run_mutant_break_reloc PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "FAIL: hello: output")
+
+	# swap-init-main calls main before init
+	add_test(NAME pef_run_mutant_swap_init_main COMMAND test_pef_run --mutate=swap-init-main lifecycle)
+	set_tests_properties(pef_run_mutant_swap_init_main PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: lifecycle: output, init then main")
+endif()

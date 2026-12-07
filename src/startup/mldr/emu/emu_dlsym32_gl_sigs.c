@@ -449,6 +449,10 @@ const struct emu_dlsym32_thunk* emu_dlsym32_gl_thunk_find(const char* name)
 	const struct emu_dlsym32_thunk* map = emu_dlsym32_gl_map_thunk_find(name);
 	if (map)
 		return map;
+	// a big-endian guest's own (emu_dlsym32_gl_be.c), which convert what the pointer arguments point to
+	const struct emu_dlsym32_thunk* be = emu_dlsym32_gl_be_thunk_find(name);
+	if (be)
+		return be;
 	if (!name || !name[0])
 		return NULL;
 	return bsearch(name, g_gl_thunks, sizeof(g_gl_thunks) / sizeof(g_gl_thunks[0]), sizeof(g_gl_thunks[0]),

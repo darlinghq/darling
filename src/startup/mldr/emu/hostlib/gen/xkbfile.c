@@ -36,7 +36,7 @@ static const struct emu_hl_type types[] = {
 	/* 29 */ { EMU_HL_STRUCT, 0, 0, 44, 6, { 24, 48, 24 }, { 4, 8, 4 }, "struct _XkbComponentNames" },
 	/* 30 */ { EMU_HL_FUNCTION, 0, 3, 19, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _XDisplay *, char **, struct _XkbRF_VarDefs *)" },
 	/* 31 */ { EMU_HL_POINTER, 0, 32, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _XDisplay *" },
-	/* 32 */ { EMU_HL_STRUCT, 0, 0, 89, 44, { 176, 296, 176 }, { 4, 8, 4 }, "struct _XDisplay" },
+	/* 32 */ { EMU_HL_STRUCT, EMU_HL_F_HOSTOWNED, 0, 89, 44, { 176, 296, 176 }, { 4, 8, 4 }, "struct _XDisplay" },
 	/* 33 */ { EMU_HL_POINTER, 0, 34, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _XExtData *" },
 	/* 34 */ { EMU_HL_STRUCT, 0, 0, 50, 4, { 16, 32, 16 }, { 4, 8, 4 }, "struct _XExtData" },
 	/* 35 */ { EMU_HL_POINTER, 0, 36, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int (*)(struct _XExtData *)" },
