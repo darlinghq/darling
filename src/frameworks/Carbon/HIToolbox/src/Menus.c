@@ -42,7 +42,7 @@
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/UnicodeUtilities.h>
 #include <AE/AEDataModel.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -190,13 +190,16 @@ static const CFRuntimeClass g_menuClass = {
 	.copyDebugDesc = menuCopyDescription,
 };
 
+static void registerMenuClass(void)
+{
+	g_menuTypeID = _CFRuntimeRegisterClass(&g_menuClass);
+}
+
 CFTypeID _HIMenuGetTypeID(void)
 {
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		g_menuTypeID = _CFRuntimeRegisterClass(&g_menuClass);
-	});
+	pthread_once(&once, registerMenuClass);
 	return g_menuTypeID;
 }
 
@@ -1679,51 +1682,63 @@ static const struct SystemItem kSystemItems[] = {
 #define kSystemItemTotal (sizeof(kSystemItems) / sizeof(kSystemItems[0]))
 #define kAppleMenuID 128
 
+static CFStringRef g_applicationName;
+
+static void findApplicationName(void)
+{
+	CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleNameKey);
+
+	if (value && CFGetTypeID(value) == CFStringGetTypeID())
+		g_applicationName = CFRetain(value);
+	else
+		g_applicationName = CFStringCreateWithCString(NULL, getprogname(), kCFStringEncodingUTF8);
+}
+
 static CFStringRef applicationName(void)
 {
-	static CFStringRef name;
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), kCFBundleNameKey);
+	pthread_once(&once, findApplicationName);
+	return g_applicationName;
+}
 
-		if (value && CFGetTypeID(value) == CFStringGetTypeID())
-			name = CFRetain(value);
+static CFStringRef g_systemItemTitles[kSystemItemTotal];
+
+static void makeSystemItemTitles(void)
+{
+	for (size_t i = 0; i < kSystemItemTotal; i++)
+	{
+		if (!kSystemItems[i].title)
+			g_systemItemTitles[i] = CFSTR("-");
+		else if (kSystemItems[i].appName)
+			g_systemItemTitles[i] = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s %@"), kSystemItems[i].title, applicationName());
 		else
-			name = CFStringCreateWithCString(NULL, getprogname(), kCFStringEncodingUTF8);
-	});
-	return name;
+			g_systemItemTitles[i] = CFStringCreateWithCString(NULL, kSystemItems[i].title, kCFStringEncodingUTF8);
+	}
 }
 
 static CFStringRef systemItemTitle(const struct SystemItem* item)
 {
-	static CFStringRef titles[kSystemItemTotal];
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		for (size_t i = 0; i < kSystemItemTotal; i++)
-		{
-			if (!kSystemItems[i].title)
-				titles[i] = CFSTR("-");
-			else if (kSystemItems[i].appName)
-				titles[i] = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s %@"), kSystemItems[i].title, applicationName());
-			else
-				titles[i] = CFStringCreateWithCString(NULL, kSystemItems[i].title, kCFStringEncodingUTF8);
-		}
-	});
-	return titles[item - kSystemItems];
+	pthread_once(&once, makeSystemItemTitles);
+	return g_systemItemTitles[item - kSystemItems];
+}
+
+static MenuRef g_servicesMenu;
+
+static void makeServicesMenu(void)
+{
+	if (CreateNewMenu(0, 0, &g_servicesMenu) == noErr)
+		AppendMenuItemTextWithCFString(g_servicesMenu, CFSTR("No Services Apply"), kMenuItemAttrDisabled, 0, NULL);
 }
 
 static MenuRef servicesMenu(void)
 {
-	static MenuRef menu;
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		if (CreateNewMenu(0, 0, &menu) == noErr)
-			AppendMenuItemTextWithCFString(menu, CFSTR("No Services Apply"), kMenuItemAttrDisabled, 0, NULL);
-	});
-	return menu;
+	pthread_once(&once, makeServicesMenu);
+	return g_servicesMenu;
 }
 
 // The application menu is the one with the Apple menu's ID, or else the first of the menu bar

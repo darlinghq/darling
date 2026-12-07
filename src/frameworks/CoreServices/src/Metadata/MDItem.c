@@ -1,5 +1,5 @@
 #include <CoreServices/MDItem.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <CoreFoundation/CFRuntime.h>
 
 struct __MDItem {
@@ -213,11 +213,13 @@ static const CFRuntimeClass __MDItemClass = {
 	NULL,                     // debug description
 };
 
+static void _MDItemRegisterClass(void) {
+	__kMDItemTypeID = _CFRuntimeRegisterClass(&__MDItemClass);
+}
+
 CFTypeID MDItemGetTypeID() {
-	static dispatch_once_t initOnce;
-	dispatch_once(&initOnce, ^{
-		__kMDItemTypeID = _CFRuntimeRegisterClass(&__MDItemClass);
-	});
+	static pthread_once_t initOnce = PTHREAD_ONCE_INIT;
+	pthread_once(&initOnce, _MDItemRegisterClass);
 	return __kMDItemTypeID;
 };
 

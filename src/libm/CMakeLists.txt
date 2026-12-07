@@ -440,6 +440,8 @@ set_source_files_properties(Source/PowerPC/ld64.c Source/PowerPC/complexld64.c S
 # sqrtf is the double sqrt rounded to float. GCC turns that expression into a call of sqrtf when it knows sqrt as a
 # built-in (the result is the same), which makes sqrtf call itself
 set_source_files_properties(Source/PowerPC/floating.c PROPERTIES COMPILE_FLAGS "-fno-builtin-sqrt")
+# The same for sincos, made of a sin and a cos of the same argument: GCC turns the pair into a call of sincos
+set_source_files_properties(Source/PowerPC/sincos.c PROPERTIES COMPILE_FLAGS "-fno-builtin-sin -fno-builtin-cos")
 # the simd functions use vector extensions of clang
 list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c)
 
