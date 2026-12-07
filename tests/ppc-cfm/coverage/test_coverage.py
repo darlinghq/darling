@@ -21,6 +21,65 @@ def write_file(path, text):
         fh.write(text)
 
 
+HEADER = """
+#include <stdlib.h>
+typedef void (*CFRunLoopObserverCallBack)(void *observer, int activity, void *info);
+typedef CFRunLoopObserverCallBack MyObserverCallBack;
+typedef MyObserverCallBack MyOtherCallBack;
+typedef CALLBACK_API( void , NavEventProcPtr )(int a, void *b);
+typedef STACK_UPP_TYPE(NavEventProcPtr) NavEventUPP;
+typedef struct OpaqueThing *ThingRef;
+typedef OSErr (*EventHandlerProcPtr)(void *call, void *event, void *data);
+typedef EventHandlerProcPtr EventHandlerUPP;
+
+/* qsort takes a raw comparator */
+extern void qsort(void *base, size_t n, size_t w, int (*compar)(const void *, const void *));
+extern int atexit(void (*func)(void));
+EXTERN_API( OSStatus ) InstallEventHandler(void *target, EventHandlerUPP handler, int n) AVAILABLE_MAC_OS_X_VERSION_10_0_AND_LATER;
+void ObserverCreate(int flags, MyOtherCallBack callout, int order);
+void ObserverPointer(MyOtherCallBack *outCallout, int order);
+void NamelessProto(MyObserverCallBack);
+int Plain(int a, const char *b);
+/* a function pointer typedef used before it is declared is not known to this reader: it is declared first here */
+extern EventHandlerUPP NewEventHandlerUPP(EventHandlerProcPtr userRoutine);
+extern void DisposeEventHandlerUPP(EventHandlerUPP userUPP);
+#define NewNavEventUPP(userRoutine) (NavEventUPP)(userRoutine)
+#define DisposeNavEventUPP(userUPP)
+static inline int InlineOne(MyObserverCallBack cb) { return cb != 0; }
+int AfterInline(int x);
+extern const int kSomeConstant;
+CF_EXPORT const void *kCFSomethingCallBacks;
+extern int gCounter[4];
+#ifndef __LP64__
+int Only32Bit(int a);
+#else
+int Only64Bit(int a);
+#endif
+#ifdef __LP64__
+int Also64Bit(int a);
+#endif
+#if !defined(__LP64__)
+int AlsoOnly32(int a);
+#endif
+#if defined(__LP64__) && __LP64__
+int ThirdSixtyFour(int a);
+#elif defined(__ppc__)
+int ElseIfBranch(int a);
+#endif
+#if SOMETHING_UNKNOWN
+int UnknownBranch(int a);
+#else
+int UnknownElse(int a);
+#endif
+"""
+
+
+def index(text=HEADER, owner="Test"):
+    ix = cov.HeaderIndex()
+    ix.scan(text, owner)
+    return ix
+
+
 class NmAndDeps(unittest.TestCase):
     def test_nm(self):
         got = cov.parse_nm("00003180 T _AEProcessAppleEvent\n0000aaa0 S _kData\n         U _undefined\nT _bare\n"
@@ -180,6 +239,105 @@ int AfterObjC(void)
         self.assertEqual(got, ["int Declared(int a)", "static inline int Inline(int a)", "typedef struct {} Pair",
                                "enum {}", "int AfterBodies(void)", "@interface Foo : NSObject\n- (void)method",
                                "int AfterObjC(void)"])
+
+
+class Headers(unittest.TestCase):
+    def test_raw_function_pointer_parameters_are_flagged(self):
+        ix = index()
+        self.assertEqual(ix.callback_params("qsort"), [(3, "raw")])
+        self.assertEqual(ix.callback_params("atexit"), [(0, "raw")])
+
+    def test_typedef_chains_resolve_to_a_function_pointer(self):
+        ix = index()
+        self.assertTrue(ix.is_fp("MyOtherCallBack"))
+        self.assertEqual(ix.callback_params("ObserverCreate"), [(1, "MyOtherCallBack")])
+        self.assertEqual(ix.callback_params("NamelessProto"), [(0, "MyObserverCallBack")])
+        self.assertEqual(ix.callback_params("InlineOne"), [(0, "MyObserverCallBack")])
+
+    def test_upp_typedef_parameters_are_left_to_the_upp_bridge(self):
+        ix = index()
+        self.assertTrue(ix.is_fp("EventHandlerUPP"))  # the typedef is a function pointer ...
+        self.assertEqual(ix.callback_params("InstallEventHandler"), [])  # ... but New<X>UPP covers it
+        self.assertEqual(ix.callback_params("NewEventHandlerUPP"), [(0, "EventHandlerProcPtr")])
+
+    def test_pointer_to_a_function_pointer_typedef_and_plain_parameters_are_not_flagged(self):
+        ix = index()
+        self.assertEqual(ix.callback_params("ObserverPointer"), [])
+        self.assertEqual(ix.callback_params("Plain"), [])
+        self.assertEqual(ix.callback_params("missing"), [])
+
+    def test_declared_upp_names_include_macros(self):
+        ix = index()
+        self.assertEqual(ix.upp_names(), ["NewEventHandlerUPP", "NewNavEventUPP"])
+        self.assertEqual(ix.decls["NewNavEventUPP"].kind, "macro")
+        self.assertIn("DisposeNavEventUPP", ix.decls)
+        self.assertEqual(ix.decls["NewEventHandlerUPP"].kind, "func")
+
+    def test_functions_data_and_attribute_macros(self):
+        ix = index()
+        for name in ("qsort", "InstallEventHandler", "ObserverCreate", "Plain", "InlineOne", "AfterInline"):
+            self.assertEqual(ix.decls[name].kind, "func", name)
+        for name in ("kSomeConstant", "kCFSomethingCallBacks", "gCounter"):
+            self.assertEqual(ix.decls[name].kind, "data", name)
+        self.assertNotIn("EXTERN_API", ix.decls)
+        self.assertNotIn("AVAILABLE_MAC_OS_X_VERSION_10_0_AND_LATER", ix.decls)
+
+    def test_thirty_two_bit_view(self):
+        ix = index()
+        for name in ("Only32Bit", "AlsoOnly32", "ElseIfBranch", "UnknownBranch", "UnknownElse"):
+            self.assertIn(name, ix.decls, name)
+        for name in ("Only64Bit", "Also64Bit", "ThirdSixtyFour"):
+            self.assertNotIn(name, ix.decls, name)
+
+    def test_owner(self):
+        o = cov.owner_of_header
+        self.assertEqual(o("/r/src/frameworks/Carbon/HIToolbox/include/HIToolbox/Menus.h"), "HIToolbox")
+        self.assertEqual(o("/r/src/frameworks/ApplicationServices/QD/include/QD/QD.h"), "QD")
+        self.assertEqual(o("/r/framework-include/AE/AE.h"), "AE")
+        self.assertEqual(o("/r/basic-headers/MacTypes.h"), "basic-headers")
+        self.assertEqual(o("/r/Developer/MacOSX.sdk/usr/include/stdlib.h"), "sdk-usr-include")
+        self.assertEqual(o("/r/MacOSX.sdk/System/Library/Frameworks/ATS.framework/Headers/ATS.h"), "ATS")
+        self.assertEqual(o("/r/MacOSX.sdk/System/Library/Frameworks/QD.framework/Versions/A/Headers/QD.h"), "QD")
+
+    def test_attribute_macros_and_functions_that_return_function_pointers(self):
+        ix = index("""
+extern OSStatus API_AVAILABLE(macos(10.0)) WithAvailability(int a);
+extern void __attribute__((noreturn)) WithAttribute(int a);
+CF_EXPORT CFTypeRef CF_RETURNS_RETAINED Retained(int a) CF_AVAILABLE(10_0);
+void (*signal(int sig, void (*handler)(int)))(int);
+int PointerToPointer(int (**out)(void));
+""")
+        for name in ("WithAvailability", "WithAttribute", "Retained", "signal", "PointerToPointer"):
+            self.assertEqual(ix.decls[name].kind, "func", name)
+        for name in ("API_AVAILABLE", "__attribute__", "CF_AVAILABLE"):
+            self.assertNotIn(name, ix.decls)
+        self.assertEqual(ix.callback_params("signal"), [(1, "raw")])
+        self.assertEqual(ix.callback_params("PointerToPointer"), [])
+
+    def test_scan_tree_follows_links_and_stops_at_loops(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "real", "include", "Real"))
+            write_file(os.path.join(d, "real", "include", "Real", "Real.h"), "int RealFunc(int a);\n")
+            os.symlink("..", os.path.join(d, "real", "include", "Real", "loop"))
+            os.makedirs(os.path.join(d, "framework-include"))
+            os.symlink("../real/include/Real", os.path.join(d, "framework-include", "Linked"))
+            os.symlink("nowhere.h", os.path.join(d, "framework-include", "broken.h"))
+            ix, calls = cov.HeaderIndex(), []
+            scan = ix.scan
+            ix.scan = lambda text, owner: (calls.append(owner), scan(text, owner))
+            ix.scan_tree(os.path.join(d, "framework-include"), cov.owner_of_header)
+            self.assertEqual(calls, ["Linked"])  # once, not once more for every turn of the loop link
+            self.assertEqual(ix.decls["RealFunc"].owners, {"Linked"})
+            with self.assertRaises(FileNotFoundError):
+                ix.scan_tree(os.path.join(d, "missing"), cov.owner_of_header)
+
+    def test_scan_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "Foo", "include", "Foo"))
+            write_file(os.path.join(d, "Foo", "include", "Foo", "Foo.h"), "int FooFunc(int a);\n")
+            ix = cov.HeaderIndex()
+            ix.scan_tree(d, cov.owner_of_header)
+            self.assertEqual(ix.decls["FooFunc"].owners, {"Foo"})
 
 
 if __name__ == "__main__":

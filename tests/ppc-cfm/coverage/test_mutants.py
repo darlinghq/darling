@@ -13,6 +13,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MUTANTS = [
     ('other identifiers counted as true only', 'results = {evaluate("0"), evaluate("1")}', 'results = {evaluate("1")}', 'test_thirty_two_bit_view_of_the_conditions'),
     ('elif verdict not recorded', 'top[1], here, top[2] = True, v, v', 'top[1], here, top[2] = True, v, False', 'test_thirty_two_bit_view_of_the_conditions'),
+    ('symbolic links not followed', 'os.walk(root, followlinks=True)', 'os.walk(root)', 'test_scan_tree_follows_links_and_stops_at_loops'),
+    ('links to ancestors entered', 'dirs[:] = sorted(d for d in dirs if not (here + os.sep).startswith(os.path.realpath(os.path.join(dirpath, d)) + os.sep))', 'dirs[:] = sorted(dirs)', 'test_scan_tree_follows_links_and_stops_at_loops'),
+    ('missing header root accepted', 'if not os.path.isdir(root):', 'if False:', 'test_scan_tree_follows_links_and_stops_at_loops'),
+    ('attribute macros taken for names', 'if before and not ATTRIBUTE.fullmatch(it[1]):', 'if before:', 'test_attribute_macros_and_functions_that_return_function_pointers'),
+    ('functions returning function pointers missed', 'if it[2][:1] == ["*"]:  # void', 'if False:  # void', 'test_attribute_macros_and_functions_that_return_function_pointers'),
+    ('pointer to pointer to function flagged', 'and p[k + 2:k + 3] != ["*"]', '', 'test_attribute_macros_and_functions_that_return_function_pointers'),
     ('indirect marker not checked', 'parts[2] == "(indirect"', 'True', 'test_nm'),
     ('indirect line length not checked', 'len(parts) >= 4 and parts[0] == "I"', 'parts[0] == "I"', 'test_nm'),
     ('empty deps file raises IndexError', 'if not deps or image_id', 'if image_id', 'test_manifest_and_reach'),
@@ -40,6 +46,15 @@ MUTANTS = [
     ("#if 0 kept", 'if cond.strip() == "0":', "if False:", "test_thirty_two_bit_view_of_the_conditions"),
     ("function bodies not skipped", 'if "(" in head and re.search', 'if False and "(" in head and re.search',
      "test_chunks"),
+    ("UPP typedef parameters flagged as callbacks", 'return [(i, t) for i, t in d.callbacks if t == "raw" or not t.endswith("UPP")]',
+     "return list(d.callbacks)", "test_upp_typedef_parameters_are_left_to_the_upp_bridge"),
+    ("raw function pointer parameters not flagged", 'found.append((i, "raw"))', "pass",
+     "test_raw_function_pointer_parameters_are_flagged"),
+    ("typedef chains not followed", "name = self.aliases.get(name)", "name = None",
+     "test_typedef_chains_resolve_to_a_function_pointer"),
+    ("pointer to a function pointer typedef flagged", '            if "*" in p:\n                continue\n', "",
+     "test_pointer_to_a_function_pointer_typedef_and_plain_parameters_are_not_flagged"),
+    ("macro-only New<X>UPP not indexed", 'self.add(m, "macro", owner)', "pass", "test_declared_upp_names_include_macros"),
 ]
 
 

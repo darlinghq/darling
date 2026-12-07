@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Import coverage of PEF applications against Darling's Carbon (plan pef-tier2-carbon, section 3).
 
-Readers: what an image exports (nm text), which images it depends on (otool -L style text), the
-reach set of an image (itself and its transitive dependencies, because dlsym on a handle searches those
-too), and the header text reader (32-bit view of the preprocessor conditions, top-level declarations).
+Readers (this part): what an image exports (nm text), which images it depends on (otool -L style
+text), the reach set of an image (itself and its transitive dependencies, because dlsym on a handle
+searches those too), and an index of what Darling's headers declare, with the parameters that take a
+function pointer.
 
 Inputs are text only: nm output and dependency lists of Darling's own build outputs, the header text of
 this repository, and the TSV that src/libpef/tools/pefimports prints. This script never opens a Mach-O
@@ -109,7 +110,15 @@ def missing_deps(images, idents):
     return sorted(out)
 
 
-# -------------------------------------------------------------------------------- header text
+# -------------------------------------------------------------------------------- header index
+
+QUALIFIERS = {"const", "volatile", "struct", "union", "enum", "unsigned", "signed", "register", "restrict",
+              "__restrict", "static", "extern", "inline", "__inline__", "CF_EXPORT", "OS_ENUM"}
+NEW_UPP = re.compile(r"New\w+UPP$")
+# attribute and availability macros that take arguments: never the name of the declared function
+ATTRIBUTE = re.compile(r"__attribute__|__declspec|API_\w+|NS_\w+|CF_\w+|AVAILABLE_\w+|DEPRECATED\w*|UNAVAILABLE\w*"
+                       r"|__API_\w+|__OSX_\w+|__DARWIN_\w+|__AVAILABILITY\w*|__SWIFT\w*|EXTERN_API\w*")
+
 
 def strip_comments(text):
     return re.sub(r'"(?:\\.|[^"\\\n])*"|/\*.*?\*/|//[^\n]*',
@@ -224,3 +233,193 @@ def chunks(text):
         i += 1
     out.append("".join(cur))
     return [c.strip() for c in out if c.strip()]
+
+
+def tokens(s):
+    return re.findall(r"[A-Za-z_]\w*|\d+|\S", s)
+
+
+def top_level(toks):
+    """Split tokens into top-level items: ('id', text), ('group', name, inner tokens) for an identifier
+    followed by a parenthesised group, ('tok', text) for anything else."""
+    items, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        if t == "(":
+            depth, j = 1, i + 1
+            while j < len(toks) and depth:
+                depth += toks[j] == "("
+                depth -= toks[j] == ")"
+                j += 1
+            inner = toks[i + 1:j - 1]
+            if items and items[-1][0] == "id":
+                items[-1] = ("group", items[-1][1], inner)
+            else:
+                items.append(("paren", inner))
+            i = j
+        else:
+            items.append(("id", t) if re.match(r"[A-Za-z_]", t) else ("tok", t))
+            i += 1
+    return items
+
+
+def split_params(inner):
+    params, cur, depth = [], [], 0
+    for t in inner:
+        depth += t == "("
+        depth -= t == ")"
+        if t == "," and depth == 0:
+            params.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    params.append(cur)
+    return [p for p in params if p]
+
+
+class Decl:
+    def __init__(self, name, kind, owner):
+        self.name = name
+        self.kind = kind  # 'func', 'macro', 'data'
+        self.owners = {owner}
+        self.callbacks = []  # (parameter index, 'raw' | typedef name)
+
+
+class HeaderIndex:
+    def __init__(self):
+        self.decls = {}
+        self.fp_typedefs = set()
+        self.aliases = {}
+
+    def is_fp(self, name):
+        seen = set()
+        while name not in seen:
+            if name in self.fp_typedefs:
+                return True
+            seen.add(name)
+            name = self.aliases.get(name)
+            if name is None:
+                return False
+        return False
+
+    def add(self, name, kind, owner, callbacks=()):
+        d = self.decls.get(name)
+        if d is None:
+            d = self.decls[name] = Decl(name, kind, owner)
+        d.owners.add(owner)
+        if kind == "func" and d.kind == "macro":
+            d.kind = "func"
+        for c in callbacks:
+            if c not in d.callbacks:
+                d.callbacks.append(c)
+
+    def upp_names(self):
+        """Every declared New<X>UPP function or macro."""
+        return sorted(n for n in self.decls if NEW_UPP.match(n) and self.decls[n].kind != "data")
+
+    def callback_params(self, name):
+        """Parameters of a declared function that take a function pointer: raw (written (*name)(...))
+        or a typedef that resolves to one. UPP typedefs are left to the New<X>UPP bridge."""
+        d = self.decls.get(name)
+        if d is None:
+            return []
+        return [(i, t) for i, t in d.callbacks if t == "raw" or not t.endswith("UPP")]
+
+    def _typedef(self, toks):
+        s = " ".join(toks)
+        m = re.search(r"CALLBACK_API\w*\s*\(\s*[^,]*,\s*(\w+)\s*\)", s)
+        if m:
+            self.fp_typedefs.add(m.group(1))
+            return
+        m = re.search(r"\(\s*\*+\s*(\w+)\s*\)\s*\(", s)
+        if m:
+            self.fp_typedefs.add(m.group(1))
+            return
+        if "(" in toks:
+            return
+        ids = [t for t in toks[1:] if re.match(r"[A-Za-z_]", t)]
+        if "*" in toks or len(ids) < 2 or toks[-1] != ids[-1]:
+            return
+        target = [t for t in ids[:-1] if t not in QUALIFIERS]
+        if target:
+            self.aliases[ids[-1]] = target[-1]
+
+    def _params(self, inner):
+        found = []
+        for i, p in enumerate(split_params(inner)):
+            if any(t == "(" and p[k + 1:k + 2] == ["*"] and p[k + 2:k + 3] != ["*"] for k, t in enumerate(p)):
+                found.append((i, "raw"))  # (*name)(...), not a pointer to one
+                continue
+            if "*" in p:
+                continue
+            ids = [t for t in p if re.match(r"[A-Za-z_]", t) and t not in QUALIFIERS]
+            for t in (ids[:-1] if len(ids) > 1 else ids):
+                if self.is_fp(t):
+                    found.append((i, t))
+                    break
+        return found
+
+    def scan(self, text, owner):
+        text, macros = preprocess(text)
+        for m in macros:
+            self.add(m, "macro", owner)
+        decls = []
+        for c in chunks(text):
+            toks = tokens(c)
+            if not toks or toks[0] in "-+@":
+                continue
+            if toks[0] == "typedef":
+                self._typedef(toks)
+                continue
+            decls.append(toks)
+        for toks in decls:  # after every typedef of this file is known
+            items = top_level(toks)
+            groups = [(k, it) for k, it in enumerate(items) if it[0] == "group"]
+            decl = None
+            for k, it in groups:
+                if it[2][:1] == ["*"]:  # void (*signal(int, void (*)(int)))(int): returns a function pointer
+                    decl = next((x for x in top_level(it[2]) if x[0] == "group"), None)
+                    break
+                before = [x for x in items[:k] if x[0] != "tok" or x[1] not in "*"]
+                if before and not ATTRIBUTE.fullmatch(it[1]):
+                    decl = it
+                    break
+            if decl is not None:
+                self.add(decl[1], "func", owner, self._params(decl[2]))
+            elif not groups and any(x == ("id", "extern") or (x[0] == "id" and x[1].endswith(("EXPORT", "EXTERN"))) for x in items):
+                ids = [x[1] for x in items if x[0] == "id" and x[1] not in QUALIFIERS]
+                if len(ids) >= 2:
+                    self.add(ids[-1], "data", owner)
+
+    def scan_tree(self, root, owner_of):
+        """Every .h under root, symbolic links followed (framework-include/ is made of them; owner_of sees
+        the path through the link). A link back to the directory it is in or to an ancestor is not entered."""
+        if not os.path.isdir(root):
+            raise FileNotFoundError("header root %s is not a directory" % root)
+        for dirpath, dirs, files in os.walk(root, followlinks=True):
+            here = os.path.realpath(dirpath)
+            dirs[:] = sorted(d for d in dirs if not (here + os.sep).startswith(os.path.realpath(os.path.join(dirpath, d)) + os.sep))
+            for f in sorted(files):
+                if f.endswith(".h") and os.path.isfile(os.path.join(dirpath, f)):
+                    p = os.path.join(dirpath, f)
+                    with open(p, errors="replace") as fh:
+                        self.scan(fh.read(), owner_of(p))
+
+
+def owner_of_header(path):
+    """The framework a header belongs to: the directory that holds the nearest 'include' ancestor, or the
+    first directory under framework-include/, the framework of a .framework/.../Headers path, or
+    sdk-usr-include for the SDK's usr/include."""
+    parts = os.path.normpath(path).split(os.sep)
+    for k, part in enumerate(parts):
+        if part.endswith(".framework") and {"Headers", "PrivateHeaders"} & set(parts[k + 1:-1]):
+            return part[:-len(".framework")]
+        if part.endswith(".sdk") and parts[k + 1:k + 3] == ["usr", "include"]:
+            return "sdk-usr-include"
+    if "framework-include" in parts:
+        k = parts.index("framework-include")
+        return parts[k + 1] if k + 2 < len(parts) else "framework-include"
+    for k in range(len(parts) - 2, 0, -1):
+        if parts[k] == "include":
+            return parts[k - 1]
+    return os.path.basename(os.path.dirname(path))
