@@ -319,6 +319,22 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_toolbox_mutant_vref_out COMMAND test_pef_toolbox --mutate=vref-out)
 	set_tests_properties(pef_toolbox_mutant_vref_out PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: toolbox: the results the application read back")
+	# The Scrap Manager, Desk Manager and Delay names of the same kind (run_scrap.c): the data goes through a handle in the
+	# application's own memory.
+	add_executable(test_pef_scrap ${CFM_DIR}/run_scrap.c)
+	target_compile_options(test_pef_scrap PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_scrap PRIVATE pefrun)
+	add_test(NAME pef_scrap COMMAND test_pef_scrap)
+	set_tests_properties(pef_scrap PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_scrap_mutant_skip_put COMMAND test_pef_scrap --mutate=skip-put)
+	set_tests_properties(pef_scrap_mutant_skip_put PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: scrap: six bridge routines were called")
+	add_test(NAME pef_scrap_mutant_offset_out COMMAND test_pef_scrap --mutate=offset-out)
+	set_tests_properties(pef_scrap_mutant_offset_out PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: scrap: the results the application read back")
+	add_test(NAME pef_scrap_mutant_skip_delay COMMAND test_pef_scrap --mutate=skip-delay)
+	set_tests_properties(pef_scrap_mutant_skip_delay PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: scrap: six bridge routines were called")
 
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
