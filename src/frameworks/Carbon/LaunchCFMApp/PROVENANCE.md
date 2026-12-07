@@ -40,3 +40,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   was read or disassembled.
 - `cfm_host_posix.c`: the POSIX manual pages of mmap, mprotect, dlopen, dlsym and atexit, and, for the cache flush,
   "PowerPC Microprocessor Family: The Programming Environments" (dcbst, icbi, sync, isync). No binary was read.
+- `cfm_initblock.h` and `cfm_initblock.c`: "Inside Macintosh: PowerPC System Software", chapter 3 (Fragment Initialization Block, Fragment
+  Location Record, Memory Location Record, Disk Location Record), a page Apple marks obsolete; the offsets are our arithmetic
+  from it, pinned by the static assertions of the header. The values are GUESS L1. No binary was read.
