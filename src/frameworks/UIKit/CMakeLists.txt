@@ -18,13 +18,19 @@ add_framework(UIKit
         src/UIGraphicsImageContext.m
         src/UISceneConfiguration.m
         src/UIResponder.m
+        src/UIKeyboardNotifications.m
+        src/UIDevice.m
         src/UIApplication.m
         src/UIScreen.m
         src/UIColor.m
         src/UIFont.m
         src/UIView.m
+        src/UIAlertController.m
+        src/UIControl.m
+        src/UIButton.m
         src/UIViewController.m
         src/UIWindow.m
+        src/UIWindowScene.m
         src/UILabel.m
     DEPENDENCIES
         Foundation

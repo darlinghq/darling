@@ -91,6 +91,38 @@ FUNCTION(add_darling_library name)
 	endif ((NOT NO_DSYM) AND (NOT ${name}_NO_DSYM))
 ENDFUNCTION(add_darling_library)
 
+# _darling_fat_header_dependencies(<target>): makes the objects of a fat target depend on the headers that sit next to their sources.
+#
+# A compile with several -arch options makes the compiler write the header dependencies of every slice into the same depfile, and the
+# slice that is compiled last keeps its list. A source that includes a header for some slices only (a 32-bit-only file includes its
+# private headers under #ifndef __LP64__) then loses it from the depfile when the 64-bit slice is last, and ninja does not rebuild the
+# object when that header changes (QD objects stayed stale after a change of QDPortPrivate.h and mixed two struct layouts). The headers
+# found in the directory of each source are therefore listed as dependencies of its object file as well. The list is made when cmake
+# runs, so a header that is added later is tracked from the next configure.
+function(_darling_fat_header_dependencies target)
+	get_target_property(sources ${target} SOURCES)
+	get_target_property(source_dir ${target} SOURCE_DIR)
+	if (NOT sources OR NOT source_dir)
+		return()
+	endif ()
+	foreach (source IN LISTS sources)
+		if (source MATCHES "^\\$<" OR NOT source MATCHES "\\.(c|cc|cpp|cxx|m|mm)$")
+			continue()
+		endif ()
+		get_filename_component(abs_source "${source}" ABSOLUTE BASE_DIR "${source_dir}")
+		get_filename_component(dir "${abs_source}" DIRECTORY)
+		get_property(headers GLOBAL PROPERTY _DARLING_FAT_HEADERS_${dir} SET)
+		if (NOT headers)
+			file(GLOB dir_headers LIST_DIRECTORIES false "${dir}/*.h" "${dir}/*.hpp" "${dir}/*.inc")
+			set_property(GLOBAL PROPERTY _DARLING_FAT_HEADERS_${dir} "${dir_headers}")
+		endif ()
+		get_property(headers GLOBAL PROPERTY _DARLING_FAT_HEADERS_${dir})
+		if (headers)
+			set_property(SOURCE "${abs_source}" TARGET_DIRECTORY ${target} APPEND PROPERTY OBJECT_DEPENDS ${headers})
+		endif ()
+	endforeach ()
+endfunction()
+
 # make_fat(<target>...): builds the targets for every enabled slice.
 FUNCTION(make_fat)
 	darling_arch_flags(fat_arch_flags ${DARLING_ARCHS})
@@ -100,6 +132,7 @@ FUNCTION(make_fat)
 		LINK_FLAGS " ${fat_arch_flags}")
 	foreach(tgt ${ARGV})
 		add_dependencies(${tgt} lipo)
+		_darling_fat_header_dependencies(${tgt})
 	endforeach(tgt)
 ENDFUNCTION(make_fat)
 
@@ -123,13 +156,23 @@ ENDFUNCTION(make_fat)
 #             loaded and initialized after the current library is fully loaded. This is needed to break
 #             certain dependency issues, esp. if a libSystem sublibrary depends on a library that depends on libSystem
 #             and has initializers. dyld bails out unless this dependency is upward.
+# * PPC: Also build the ppc slice of the library with the GCC toolchain (only when DARLING_PPC is ON) and
+#             add it to the fat file; see cmake/darling_ppc.cmake. This is the whitelist: a library without
+#             PPC has no ppc slice. The ppc slice is built from PPC_SOURCES when given, otherwise from SOURCES
+#             (OBJECTS are clang's and cannot be used), and linked to the ppc builds of PPC_SIBLINGS (the
+#             ppc libraries it is circular with) and of PPC_REEXPORT (re-exported). Undefined symbols are
+#             left to be looked up at run time, as not every sibling has a ppc build.
+#             PPC_LINK_OPTIONS are options for ld64 (not -Wl,). PPC_STRICT links the ppc slice without ALLOW_UNDEFINED.
+#             PPC_OBJECT_LIBRARIES names object libraries (DARLING_PPC_OBJECT_TARGETS) whose ppc objects are linked too.
+#             PPC_DEFINITIONS and PPC_OPTIONS are extra -D definitions and compiler options for the ppc slice.
+#             PPC_INCLUDE_DIRECTORIES are searched before the directory's include directories in the ppc slice.
 # * STRONG_DEPENDENCIES: Which regular dependencies we should link against in the firstpass.
 #             Just like STRONG_SIBLINGS, this should only be used in special cases. The intended use case is when
 #             another sibling depends on symbols linked into this sibling from dependencies (usually static libraries).
 #             Current use case is for Security to link to its static libraries in the firstpass,
 #             because coretls_cfhelpers depends on them.
 FUNCTION(add_circular name)
-	cmake_parse_arguments(CIRCULAR "FAT" "LINK_FLAGS" "SOURCES;OBJECTS;SIBLINGS;STRONG_SIBLINGS;DEPENDENCIES;UPWARD;STRONG_DEPENDENCIES" ${ARGN})
+	cmake_parse_arguments(CIRCULAR "FAT;PPC;PPC_STRICT" "LINK_FLAGS" "SOURCES;OBJECTS;SIBLINGS;STRONG_SIBLINGS;DEPENDENCIES;UPWARD;STRONG_DEPENDENCIES;PPC_SOURCES;PPC_OBJECT_LIBRARIES;PPC_SIBLINGS;PPC_REEXPORT;PPC_DEFINITIONS;PPC_INCLUDE_DIRECTORIES;PPC_OPTIONS;PPC_LINK_OPTIONS" ${ARGN})
 	#message(STATUS "${name} sources: ${CIRCULAR_SOURCES}")
 	#message(STATUS "${name} siblings ${CIRCULAR_SIBLINGS}")
 	#message(STATUS "${name} deps: ${CIRCULAR_DEPENDENCIES}")
@@ -184,6 +227,40 @@ FUNCTION(add_circular name)
 	if (CIRCULAR_FAT)
 		make_fat(${name})
 	endif (CIRCULAR_FAT)
+
+	if (CIRCULAR_PPC AND DARLING_PPC)
+		if (CIRCULAR_PPC_SOURCES)
+			set(ppc_sources ${CIRCULAR_PPC_SOURCES})
+		else ()
+			set(ppc_sources ${CIRCULAR_SOURCES})
+		endif ()
+		set(ppc_version_args "")
+		if (DYLIB_CURRENT_VERSION)
+			list(APPEND ppc_version_args CURRENT_VERSION ${DYLIB_CURRENT_VERSION})
+		endif ()
+		if (DYLIB_COMPAT_VERSION)
+			list(APPEND ppc_version_args COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION})
+		endif ()
+		# a library whose symbols are all found in its siblings is linked without ALLOW_UNDEFINED: a regression shows up as a link error
+		set(ppc_allow_undefined ALLOW_UNDEFINED)
+		if (CIRCULAR_PPC_STRICT)
+			set(ppc_allow_undefined)
+		endif ()
+		darling_ppc_library(${name}
+			SOURCES ${ppc_sources}
+			OBJECT_LIBRARIES ${CIRCULAR_PPC_OBJECT_LIBRARIES}
+			DEFINITIONS ${CIRCULAR_PPC_DEFINITIONS}
+			INCLUDE_DIRECTORIES ${CIRCULAR_PPC_INCLUDE_DIRECTORIES}
+			COMPILE_OPTIONS ${CIRCULAR_PPC_OPTIONS}
+			LINK_OPTIONS ${CIRCULAR_PPC_LINK_OPTIONS}
+			INSTALL_NAME ${DYLIB_INSTALL_NAME}
+			STATIC_LIBGCC
+			${ppc_version_args}
+			FIRSTPASS_SIBLINGS ${CIRCULAR_PPC_SIBLINGS}
+			REEXPORT ${CIRCULAR_PPC_REEXPORT}
+			${ppc_allow_undefined})
+		darling_ppc_merge(${name} ${name})
+	endif ()
 ENDFUNCTION(add_circular)
 
 # add_darling_object_library(<name> [32BIT_ONLY | 64BIT_ONLY] <sources>...)
@@ -203,6 +280,9 @@ function(add_darling_object_library name)
 	endif ()
 
 	add_library(${name} OBJECT ${files})
+	if (DARLING_PPC AND name IN_LIST DARLING_PPC_OBJECT_TARGETS)
+		darling_ppc_object_library(${name})
+	endif ()
 	add_dependencies(${name} lipo)
 	# Set through COMPILE_OPTIONS rather than COMPILE_FLAGS: a caller that sets COMPILE_FLAGS on the
 	# library afterwards (for a -D, say) replaces that property, which would silently drop the

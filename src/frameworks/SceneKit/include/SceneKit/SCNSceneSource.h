@@ -19,6 +19,15 @@
 
 #include <Foundation/Foundation.h>
 
+// https://developer.apple.com/documentation/scenekit/scnscenesourcestatus
+typedef NS_ENUM(NSInteger, SCNSceneSourceStatus) {
+    SCNSceneSourceStatusError = -1,
+    SCNSceneSourceStatusParsing = 4,
+    SCNSceneSourceStatusValidating = 8,
+    SCNSceneSourceStatusProcessing = 12,
+    SCNSceneSourceStatusComplete = 16,
+};
+
 @interface SCNSceneSource : NSObject
 
 @end

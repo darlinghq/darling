@@ -48,5 +48,7 @@ extern NSString *const CIDetectorAccuracyHigh;
 extern NSString *const CIDetectorTracking;
 extern NSString *const CIDetectorMinFeatureSize;
 extern NSString *const CIDetectorImageOrientation;
+extern NSString *const CIDetectorAspectRatio;
+extern NSString *const CIDetectorFocalLength;
 
 NS_ASSUME_NONNULL_END

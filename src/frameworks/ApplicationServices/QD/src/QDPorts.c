@@ -165,25 +165,74 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 	QDPortDisposeState(port);
 	if (port->ownsPixels)
 		free(port->pixels);
+	free(port->heldPixels);
 	free(port);
 }
 
 PixMapHandle GetPortPixMap(CGrafPtr port) {
 	if (port == NULL)
 		return NULL;
-	return &PORT_FROM(port)->pixMapPtr;
+	struct QDPort *p = PORT_FROM(port);
+	return p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr;
+}
+
+// The port draws into the pixel map from now on: its pixels, depth and color table. The handle stays the caller's, and
+// GetPortPixMap returns it; the port's rectangle does not change. The fields of the pixel map are read now, so a
+// later change to them takes effect with another call. Pixels the port owned are kept until the port is disposed of.
+//
+// QUIRK: the port keeps the pixel map handle it was given as its port pixel map (GetPortPixMap returns the same
+// handle) and its port rectangle does not follow the bounds of the new pixel map. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2, mac-probes/rl1206-host6/qd1.c). Test: qd_copymask_portpix.
+void SetPortPix(PixMapHandle pm) {
+	struct QDPort *p = PORT_FROM(gCurrentPort);
+	if (p == NULL || !QDPortIsLive(p) || pm == NULL || *pm == NULL || (*pm)->baseAddr == NULL) {
+		gQDError = paramErr;
+		return;
+	}
+	const PixMap *src = *pm;
+	switch (src->pixelSize) {
+		case 1: case 2: case 4: case 8: case 16: case 32: break;
+		default: gQDError = cDepthErr; return;
+	}
+	if (p->ownsPixels) {
+		free(p->heldPixels);
+		p->heldPixels = p->pixels;
+		p->ownsPixels = false;
+	}
+	p->pixMap = *src;
+	p->pixels = src->baseAddr;
+	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
+	p->length = p->rowBytes * (size_t) (src->bounds.bottom - src->bounds.top);
+	p->pixMapOverride = pm;
+	p->pixMapPtr = &p->pixMap;
+	gQDError = noErr;
 }
 
 PixMapHandle GetGWorldPixMap(GWorldPtr offscreenGWorld) {
 	return GetPortPixMap(offscreenGWorld);
 }
 
-// The pixels never move or get purged, so locking always succeeds.
+// The port that a pixel map handle belongs to (the handle is the address of a field of the port), or NULL for the handle
+// of any other pixel map.
+struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
+	if (pm == NULL)
+		return NULL;
+	struct QDPort *port = (struct QDPort *) ((char *) pm - offsetof(struct QDPort, pixMapPtr));
+	return QDPortIsLive(port) ? port : NULL;
+}
+
+// The pixels never move or get purged, so locking always succeeds; the lock state is kept for GetPixelsState.
 Boolean LockPixels(PixMapHandle pm) {
+	struct QDPort *port = QDPortFromPixMapHandle(pm);
+	if (port)
+		port->pixelsState = (SInt8) (port->pixelsState | 0x80);
 	return pm != NULL;
 }
 
 void UnlockPixels(PixMapHandle pm) {
+	struct QDPort *port = QDPortFromPixMapHandle(pm);
+	if (port)
+		port->pixelsState = (SInt8) (port->pixelsState & ~0x80);
 }
 
 Ptr GetPixBaseAddr(PixMapHandle pm) {
@@ -192,12 +241,12 @@ Ptr GetPixBaseAddr(PixMapHandle pm) {
 	return (*pm)->baseAddr;
 }
 
-// Pixel maps here are only ever those of ports, which carry the full row size.
+// A port's pixel map carries the full row size; any other pixel map has the 14 bits of its rowBytes.
 long GetPixRowBytes(PixMapHandle pm) {
 	if (pm == NULL || *pm == NULL)
 		return 0;
-	struct QDPort *port = (struct QDPort *) ((char *) pm - offsetof(struct QDPort, pixMapPtr));
-	return (long) port->rowBytes;
+	struct QDPort *port = QDPortFromPixMapHandle(pm);
+	return port ? (long) port->rowBytes : (long) ((*pm)->rowBytes & 0x3FFF);
 }
 
 short GetPixDepth(PixMapHandle pm) {
@@ -264,6 +313,14 @@ void QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
 				&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 		for (int i = 0; i < 4; i++)
 			CFRelease(numbers[i]);
+	}
+	// What was flushed is no longer waiting to be.
+	struct QDPort *p = PORT_FROM(port);
+	if (QDPortIsLive(p) && p->dirtyRgn) {
+		if (region)
+			DiffRgn(p->dirtyRgn, region, p->dirtyRgn);
+		else
+			SetEmptyRgn(p->dirtyRgn);
 	}
 	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
 			CFSTR(kQDFlushNotificationName), port, info, true);

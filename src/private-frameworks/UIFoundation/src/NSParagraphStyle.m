@@ -114,6 +114,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         UIF_EXTRA_NSParagraphStyle(self)->_headIndent = [coder decodeFloatForKey: @"HeadIndent"];
         UIF_EXTRA_NSParagraphStyle(self)->_tailIndent = [coder decodeFloatForKey: @"TailIndent"];
         UIF_EXTRA_NSParagraphStyle(self)->_alignment = [coder decodeIntForKey: @"Alignment"];
+        UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment =
+                UIFHorizontalAlignmentForAlignment(UIF_EXTRA_NSParagraphStyle(self)->_alignment);
         UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = [coder decodeIntForKey: @"LineBreakMode"];
         UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight = [coder decodeFloatForKey: @"MinimumLineHeight"];
         UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight = [coder decodeFloatForKey: @"MaximumLineHeight"];
@@ -173,6 +175,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 fields[bit] = values[next++];
         [self _initWithDefaults];
         UIF_EXTRA_NSParagraphStyle(self)->_alignment = alignment;
+        UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment = UIFHorizontalAlignmentForAlignment(alignment);
         UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode = lineBreakMode;
         UIF_EXTRA_NSParagraphStyle(self)->_lineSpacing = fields[0];
         UIF_EXTRA_NSParagraphStyle(self)->_paragraphSpacing = fields[1];
@@ -392,6 +395,7 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
             UIF_EXTRA_NSParagraphStyle(self)->_headIndent == UIF_EXTRA_NSParagraphStyle(other)->_headIndent &&
             UIF_EXTRA_NSParagraphStyle(self)->_tailIndent == UIF_EXTRA_NSParagraphStyle(other)->_tailIndent &&
             UIF_EXTRA_NSParagraphStyle(self)->_alignment == UIF_EXTRA_NSParagraphStyle(other)->_alignment &&
+            UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment == UIF_EXTRA_NSParagraphStyle(other)->_horizontalAlignment &&
             UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode == UIF_EXTRA_NSParagraphStyle(other)->_lineBreakMode &&
             UIF_EXTRA_NSParagraphStyle(self)->_minimumLineHeight == UIF_EXTRA_NSParagraphStyle(other)->_minimumLineHeight &&
             UIF_EXTRA_NSParagraphStyle(self)->_maximumLineHeight == UIF_EXTRA_NSParagraphStyle(other)->_maximumLineHeight &&
@@ -411,6 +415,19 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
              [UIF_EXTRA_NSParagraphStyle(self)->_textBlocks isEqual: UIF_EXTRA_NSParagraphStyle(other)->_textBlocks]) &&
             (UIF_EXTRA_NSParagraphStyle(self)->_textLists == UIF_EXTRA_NSParagraphStyle(other)->_textLists ||
              [UIF_EXTRA_NSParagraphStyle(self)->_textLists isEqual: UIF_EXTRA_NSParagraphStyle(other)->_textLists]));
+}
+
+// Equal styles hash equal: only the integer fields and counts that isEqual: compares (not the floats: 0.0 and -0.0
+// are equal but hash apart).
+- (NSUInteger) hash {
+    NSUInteger hash = (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_alignment;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_horizontalAlignment;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_writingDirection;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_lineBreakMode;
+    hash = hash * 31 + (NSUInteger) UIF_EXTRA_NSParagraphStyle(self)->_headerLevel;
+    hash = hash * 31 + [UIF_EXTRA_NSParagraphStyle(self)->_tabStops count];
+    hash = hash * 31 + [UIF_EXTRA_NSParagraphStyle(self)->_textLists count];
+    return hash;
 }
 
 - (NSString *) description {

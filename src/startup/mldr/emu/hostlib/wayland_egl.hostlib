@@ -1,0 +1,4 @@
+# libwayland-egl, which the CoreGraphics and AppKit Wayland backends load themselves
+library wayland_egl
+soname libwayland-egl.so.1
+include <wayland-egl-core.h>

@@ -2,15 +2,13 @@
  * Copyright (C) 2026 fr4nck
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-// QuickDraw text (32-bit only): DrawText, DrawString, DrawChar, TextWidth, StringWidth, CharWidth, GetFontInfo and
-// GetFNum, drawn with Core Text through a Quartz context over the port's pixels (QDBridge.c).
+// QuickDraw text (32-bit only): DrawText, DrawString, DrawChar, TextWidth, StringWidth, CharWidth and GetFontInfo, drawn with Core Text through a Quartz context over the port's pixels (QDBridge.c).
 // The text of the current port's font family (txFont), size (txSize, 0: 12 points) and style (bold and italic of
 // txFace) is drawn from the pen location, on the baseline, in the foreground color, and the pen moves by the text's
 // width. Transfer modes: srcCopy and patCopy fill the text's box with the background color first; the other modes
 // draw over what is there (srcOr). The clip rectangle of the port applies; non-rectangular clip regions clip to their
-// bounding box. The bytes are Mac OS Roman. Family numbers map to the fonts of this system: 0 (system font) and 1
-// (application font) to the user interface fonts, 4 (Monaco) and 22 (Courier) to a monospaced font, 20 (Times) to
-// Times, 21 (Helvetica) to Helvetica; other families use the application font.
+// bounding box. The bytes are Mac OS Roman. The family numbers are those of the Font Manager (QDFonts.c): 0 is the
+// system font, 1 and numbers that are no family the application font.
 // Reference: Inside Macintosh: Text, chapter 3 (QuickDraw Text).
 #ifndef __LP64__
 
@@ -19,48 +17,11 @@
 #include <string.h>
 #include "QDPortPrivate.h"
 
-enum { kQDSystemFont = 0, kQDApplFont = 1, kQDNewYork = 2, kQDGeneva = 3, kQDMonaco = 4, kQDTimes = 20,
-	kQDHelvetica = 21, kQDCourier = 22 };
+enum { kQDSystemFont = 0, kQDApplFont = 1 };
 enum { kQDBold = 1, kQDItalic = 2 };
 enum { kQDSrcCopy = 0, kQDPatCopy = 8 };
 
-static const struct { const char *name; short id; } kFamilies[] = {
-	{"Chicago", kQDSystemFont}, {"Geneva", kQDGeneva}, {"New York", kQDNewYork}, {"Monaco", kQDMonaco},
-	{"Times", kQDTimes}, {"Helvetica", kQDHelvetica}, {"Courier", kQDCourier},
-};
-
-void GetFNum(ConstStr255Param name, short *familyID)
-{
-	if (!familyID)
-		return;
-	*familyID = 0;
-	if (!name)
-		return;
-	for (size_t i = 0; i < sizeof(kFamilies) / sizeof(kFamilies[0]); i++) {
-		size_t n = strlen(kFamilies[i].name);
-		if (name[0] == n && !strncasecmp((const char *) name + 1, kFamilies[i].name, n)) {
-			*familyID = kFamilies[i].id;
-			return;
-		}
-	}
-}
-
-// The name of a font family: the inverse of GetFNum. A family number that is not one of the known ones has no name:
-// the result is the empty string.
-void GetFontName(short familyID, Str255 name)
-{
-	if (!name)
-		return;
-	name[0] = 0;
-	for (size_t i = 0; i < sizeof(kFamilies) / sizeof(kFamilies[0]); i++) {
-		if (kFamilies[i].id == familyID) {
-			size_t n = strlen(kFamilies[i].name);
-			name[0] = (unsigned char) n;
-			memcpy(name + 1, kFamilies[i].name, n);
-			return;
-		}
-	}
-}
+extern bool _QDFamilyName(short familyID, Str255 name);
 
 static struct QDPort *text_port(void)
 {
@@ -72,13 +33,20 @@ static CTFontRef create_font(const struct QDPort *p)
 {
 	CGFloat size = p->txSize > 0 ? p->txSize : 12;
 	CTFontRef font = NULL;
-	switch (p->txFont) {
-		case kQDSystemFont: font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, NULL); break;
-		case kQDMonaco: case kQDCourier: font = CTFontCreateUIFontForLanguage(kCTFontUIFontUserFixedPitch, size, NULL); break;
-		case kQDTimes: font = CTFontCreateWithName(CFSTR("Times"), size, NULL); break;
-		case kQDHelvetica: font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL); break;
-		default: font = CTFontCreateUIFontForLanguage(kCTFontUIFontApplication, size, NULL); break;
+	// the family number names a family of the Font Manager; 0 is the system font, 1 and numbers that are no family the
+	// application font
+	if (p->txFont == kQDSystemFont) {
+		font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, NULL);
+	} else if (p->txFont != kQDApplFont) {
+		Str255 name;
+		CFStringRef family = _QDFamilyName(p->txFont, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
+		if (family) {
+			font = CTFontCreateWithName(family, size, NULL);
+			CFRelease(family);
+		}
 	}
+	if (!font)
+		font = CTFontCreateUIFontForLanguage(kCTFontUIFontApplication, size, NULL);
 	if (!font)
 		font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
 	CTFontSymbolicTraits traits = 0;
@@ -109,11 +77,9 @@ static CTLineRef create_line(const struct QDPort *p, const void *text, short fir
 	return line;
 }
 
-short TextWidth(const void *text, short firstByte, short byteCount)
+// The width of the text in points, rounded.
+static short ct_width(const struct QDPort *p, const void *text, short firstByte, short byteCount)
 {
-	struct QDPort *p = text_port();
-	if (!p || !text || byteCount <= 0)
-		return 0;
 	CTLineRef line = create_line(p, text, firstByte, byteCount, NULL);
 	if (!line)
 		return 0;
@@ -122,14 +88,35 @@ short TextWidth(const void *text, short firstByte, short byteCount)
 	return (short) (width + 0.5);
 }
 
+void StdText(short byteCount, const void *textAddr, Point numer, Point denom);
+short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *denom, FontInfo *info);
+
+// Every measurement goes through the measuring procedure of the port (txMeasProc, the standard one is StdTxMeas): TextWidth and
+// its variations, GetFontInfo (with no text) and the drawing of text, which advances the pen by the width it measured.
+static short measure(struct QDPort *p, const void *text, short firstByte, short byteCount, FontInfo *info)
+{
+	Point numer = {1, 1}, denom = {1, 1};
+	FontInfo scratch;
+	CQDProcsPtr procs = p->grafProcs;
+	const void *bytes = text ? (const char *) text + firstByte : NULL;
+	if (procs && procs->txMeasProc)
+		return procs->txMeasProc(byteCount, bytes, &numer, &denom, info ? info : &scratch);
+	return StdTxMeas(byteCount, bytes, &numer, &denom, info ? info : &scratch);
+}
+
+short TextWidth(const void *text, short firstByte, short byteCount)
+{
+	struct QDPort *p = text_port();
+	if (!p || !text || byteCount <= 0)
+		return 0;
+	return measure(p, text, firstByte, byteCount, NULL);
+}
+
 short StringWidth(ConstStr255Param s) { return s ? TextWidth(s, 1, s[0]) : 0; }
 short CharWidth(CharParameter ch) { unsigned char c = (unsigned char) ch; return TextWidth(&c, 0, 1); }
 
-void GetFontInfo(FontInfo *info)
+static void fill_info(const struct QDPort *p, FontInfo *info)
 {
-	struct QDPort *p = text_port();
-	if (!info)
-		return;
 	memset(info, 0, sizeof(*info));
 	if (!p)
 		return;
@@ -144,13 +131,57 @@ void GetFontInfo(FontInfo *info)
 	CFRelease(font);
 }
 
-void DrawText(const void *text, short firstByte, short byteCount)
+// The metrics of the current port's font and size: ascent, descent, leading and the widest character, in Fixed points. The
+// width table handle of the record is NULL (there is no width table).
+void FontMetrics(FMetricRecPtr theMetrics)
 {
 	struct QDPort *p = text_port();
-	if (!p || !text || byteCount <= 0)
+	if (!theMetrics)
 		return;
-	if (p->penVis < 0)
+	memset(theMetrics, 0, sizeof(*theMetrics));
+	if (!p)
 		return;
+	CTFontRef font = create_font(p);
+	if (!font)
+		return;
+	CGRect box = CTFontGetBoundingBox(font);
+	theMetrics->ascent = (Fixed) (CTFontGetAscent(font) * 65536.0 + 0.5);
+	theMetrics->descent = (Fixed) (CTFontGetDescent(font) * 65536.0 + 0.5);
+	theMetrics->leading = (Fixed) (CTFontGetLeading(font) * 65536.0 + 0.5);
+	theMetrics->widMax = (Fixed) (box.size.width * 65536.0 + 0.5);
+	CFRelease(font);
+}
+
+void GetFontInfo(FontInfo *info)
+{
+	struct QDPort *p = text_port();
+	if (!info)
+		return;
+	if (!p) {
+		memset(info, 0, sizeof(*info));
+		return;
+	}
+	measure(p, NULL, 0, 0, info);
+}
+
+// The standard measuring procedure: the metrics of the port's font into *info (also for no text) and the width of the text,
+// scaled by numer over denom (the horizontal parts, when both are not zero).
+short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *denom, FontInfo *info)
+{
+	struct QDPort *p = text_port();
+	if (info)
+		fill_info(p, info);
+	if (!p || !textAddr || byteCount <= 0)
+		return 0;
+	short width = ct_width(p, textAddr, 0, byteCount);
+	if (numer && denom && numer->h > 0 && denom->h > 0)
+		width = (short) ((long) width * numer->h / denom->h);
+	return width;
+}
+
+static void draw_text(struct QDPort *p, const void *text, short byteCount)
+{
+	const short firstByte = 0;
 	CGContextRef ctx = NULL;
 	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
 		return;
@@ -178,12 +209,44 @@ void DrawText(const void *text, short firstByte, short byteCount)
 		CGContextSetTextPosition(ctx, p->penLoc.h, p->penLoc.v);
 		CTLineDraw(line, ctx);
 		CGContextRestoreGState(ctx);
-		p->penLoc.h = (short) (p->penLoc.h + (short) (width + 0.5));
 		CFRelease(line);
 	}
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
+}
+
+// The standard text procedure: draws the text at the pen location and moves the pen by the width that the measuring procedure of
+// the port gives. numer and denom, the scaling of the text, are not used.
+// QUIRK: the pen moves by the width when the pen is hidden, and while a picture is recorded (which hides the pen), although
+// nothing is drawn. Observed black-box on Mac OS X 10.14.4 (i386, tier 2): a hidden DrawString moved the pen as far as a visible one,
+// and the pen advanced by the widths of three text calls while a picture was open. Test: tests/src/qd_std_procs.c (testText,
+// quirk_hidden_pen_text_moves_the_pen) and tests/src/qd_picture_text.c.
+void StdText(short byteCount, const void *textAddr, Point numer, Point denom)
+{
+	struct QDPort *p = text_port();
+	(void) numer;
+	(void) denom;
+	if (!p || !textAddr || byteCount <= 0)
+		return;
+	short advance = measure(p, textAddr, 0, byteCount, NULL);
+	if (!QDStdDrawingHidden(p))
+		draw_text(p, textAddr, byteCount);
+	p->penLoc.h = (short) (p->penLoc.h + advance);
+}
+
+void DrawText(const void *text, short firstByte, short byteCount)
+{
+	struct QDPort *p = text_port();
+	if (!p || !text || byteCount <= 0)
+		return;
+	Point one = {1, 1};
+	const void *bytes = (const char *) text + firstByte;
+	CQDProcsPtr procs = p->grafProcs;
+	if (procs && procs->textProc)
+		procs->textProc(byteCount, bytes, one, one);
+	else
+		StdText(byteCount, bytes, one, one);
 }
 
 void DrawString(ConstStr255Param s) { if (s) DrawText(s, 1, s[0]); }

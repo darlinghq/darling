@@ -1,0 +1,40 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _CS_STRINGCOMPARE_H
+#define _CS_STRINGCOMPARE_H
+#include <CoreServices/MacTypes.h>
+#include <CarbonCore/TextCommon.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if !__LP64__
+short ScriptOrder(ScriptCode script1, ScriptCode script2);
+short LanguageOrder(LangCode language1, LangCode language2);
+short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
+Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

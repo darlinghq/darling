@@ -13,18 +13,45 @@
 DARLING_DEB_ARCHS ?= i386;x86_64;arm64
 
 # With DEBIAN_PACKAGING the components default to "all", which pulls in webkit
-# (WebCore, WebKitLegacy and WebKit). Nothing here packages it -- there is no
-# darling-webkit in debian/control and no webkit in DARLING_COMPONENTS below --
-# so it was some four hours of a build that is thrown away, and it is what put
-# the CI job over the 6h limit of a GitHub-hosted runner. This is "all" minus
-# webkit; jsc stays, so darling-jsc and darling-extra are unaffected, and
-# webkit's own dependencies (gui_frameworks, dev_gui_stubs_common) come with
-# stock anyway. WebKit is built by .github/workflows/webkit.yaml instead.
-DARLING_BUILD_COMPONENTS = stock,jsc,cli_extra,cli_dev_gui_stubs
+# (WebCore, WebKitLegacy and WebKit). That is some four hours of the build, and
+# it is what put the CI job over the 6h limit of a GitHub-hosted runner, so the
+# default here is "all" minus webkit: jsc stays, so darling-jsc and
+# darling-extra are unaffected, and webkit's own dependencies (gui_frameworks,
+# dev_gui_stubs_common) come with stock anyway.
+#
+# Add webkit back to build the darling-webkit package -- see the DH_PACKAGES
+# comment below -- as .github/workflows/webkit.yaml does. A build with webkit
+# wants DARLING_BUILD_TYPE=Release too: 96% of the object bytes of a
+# RelWithDebInfo WebKit are DWARF, which neither fits a 10GB ccache quota nor
+# belongs in a shipped package.
+DARLING_BUILD_COMPONENTS ?= stock,jsc,cli_extra,cli_dev_gui_stubs
 
-CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)"
+# Left at CMakeLists.txt's own default rather than unset, so that overriding it
+# cannot silently change which of the two it was.
+DARLING_BUILD_TYPE ?= RelWithDebInfo
 
-INDICES = 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+# CMake's Release is -O3, and the Darling tree does not survive it: libnetwork
+# aliases file-scope statics to exported names with inline asm .set directives
+# that reference them by assembly symbol name, and at -O3 clang renames them, so
+# the link fails on an undefined _default_message_context and friends. Only
+# WebKit wants Release here, for the debug info rather than the optimiser, so
+# pin this tree to the -O2 that RelWithDebInfo already uses and leave the build
+# type alone: WebKit's per-slice external projects are configured fresh and
+# inherit only CMAKE_BUILD_TYPE, never these flags, so they still get -O3 and
+# no -g.
+ifeq ($(DARLING_BUILD_TYPE),Release)
+CMAKE_RELEASE_FLAGS = $(foreach lang,C CXX OBJC OBJCXX,"-DCMAKE_$(lang)_FLAGS_RELEASE=-O2 -DNDEBUG")
+endif
+
+CMAKE_COMMON = -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDEBIAN_PACKAGING=ON "-DCOMPONENTS=$(DARLING_BUILD_COMPONENTS)" "-DCMAKE_BUILD_TYPE=$(DARLING_BUILD_TYPE)" $(CMAKE_RELEASE_FLAGS)
+
+# Derived from the list rather than written out: the two were allowed to drift
+# apart, and the twentieth index against nineteen components expanded to an
+# empty component installed into debian/tmp/ with an empty DESTDIR suffix. That
+# went unnoticed because the CI build was killed at the 6h ceiling before the
+# packaging tests ever ran. Lazily assigned, so the order of definitions here
+# does not matter.
+INDICES = $(shell seq 1 $(words $(DARLING_COMPONENTS)))
 
 DARLING_COMPONENTS = \
 	core \
@@ -68,8 +95,37 @@ PACKAGE_SUFFIXES = \
 	cli-devenv-gui-stubs-common \
 	gui-stubs
 
+# The install and shlibdeps loops below walk both lists by the same index, so a
+# component without a package suffix (or the reverse) installs into the wrong
+# place or into nothing at all. Fail the build rather than let that happen.
+ifneq ($(words $(DARLING_COMPONENTS)),$(words $(PACKAGE_SUFFIXES)))
+$(error DARLING_COMPONENTS has $(words $(DARLING_COMPONENTS)) entries but \
+        PACKAGE_SUFFIXES has $(words $(PACKAGE_SUFFIXES)); they must correspond)
+endif
+
+# darling-webkit is installed out of the same jsc component as darling-jsc, split
+# by path: the component stages JavaScriptCore.framework and, when the webkit
+# component is built, WebKit.framework beside it (WebCore and WebKitLegacy nest
+# inside the latter, as do the three XPC services). So the package exists only
+# when webkit is in the build; without it dh_install would fail on a
+# WebKit.framework that was never staged.
+ifeq ($(findstring webkit,$(DARLING_BUILD_COMPONENTS)),)
+DH_PACKAGES = -Ndarling-webkit
+endif
+
+# Optional x86_64 emulation on arm64 (the FEXCore shim, built from a FEX checkout that is
+# not part of this repository). Off by default, so default package contents are unchanged.
+# To enable it, export DARLING_WITH_FEXCORE=1 and FEXCORE_SOURCE_DIR (and FEXCORE_BUILD_DIR if
+# it is not <source>/build); tools/debian/make-deb passes these through debuild. The build
+# then also needs libfmt-dev and libxxhash-dev. The shim is installed next to mldr, by the darling-core-native package.
+# muvm is recommended there because 16 KB-page hosts run x86_64 programs inside it.
+ifeq ($(DARLING_WITH_FEXCORE),1)
+FEXCORE_CMAKE_ARGS = -DWITH_FEXCORE=ON
+DARLING_RECOMMENDS = muvm
+endif
+
 %:
-	dh $@ --builddirectory=debbuild
+	dh $@ --builddirectory=debbuild $(DH_PACKAGES)
 
 override_dh_auto_configure-indep:
 	mkdir debbuild -p
@@ -77,7 +133,7 @@ override_dh_auto_configure-indep:
 
 override_dh_auto_configure-arch:
 	mkdir debbuild-native -p
-	cd debbuild-native && CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" cmake .. $(CMAKE_COMMON) -DDARLING_BUILD_MACHO=OFF
+	cd debbuild-native && CFLAGS="" CXXFLAGS="" CPPFLAGS="" LDFLAGS="" cmake .. $(CMAKE_COMMON) -DDARLING_BUILD_MACHO=OFF $(FEXCORE_CMAKE_ARGS)
 
 # The build flags of dpkg-buildflags are for Linux binaries: they are cleared for the configure step
 # above and, because subprojects such as WebKit configure their own builds while Darling builds,
@@ -109,12 +165,15 @@ override_dh_makeshlibs-indep:
 override_dh_makeshlibs-arch:
 	dh_makeshlibs
 
+override_dh_gencontrol:
+	dh_gencontrol -- -Vdarling:Recommends="$(DARLING_RECOMMENDS)"
+
 override_dh_clean:
 	dh_clean -X.orig -X.bak -X~
 	rm -rf debbuild debbuild-native
 
 override_dh_fixperms:
-	dh_fixperms -Xusr/bin/darling -Xusr/bin/darlingserver -Xusr/libexec/darling/usr/libexec/darling/mldr -Xusr/libexec/darling/usr/libexec/darling/mldr32
+	dh_fixperms -Xusr/bin/darling -Xusr/bin/darlingserver -Xusr/libexec/darling/usr/libexec/darling/mldr
 
 # The guest's share directory holds no ELF objects. file(1) describes the
 # file(1) magic source for ELF ("magic for ELF executables"), which dh_strip

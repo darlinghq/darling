@@ -468,11 +468,9 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 	config.capture = 1;
 	config.name = "DarlingCamera";
 	config.role = "Camera";
-	{
-		AVCaptureInputPort *port = [[m_connection videoPorts] firstObject];
-		AVCaptureDevice *device = associated(port, &kDarlingCameraDeviceInputDeviceKey);
-		config.target_id = [associated(device, &kDarlingCameraNodeIDKey) unsignedIntValue];
-	}
+	/* No target_id: the stream connects through the Camera portal's remote, whose
+	 * graph chooses its stream. The registry id of the enumerated device, which
+	 * is what kDarlingCameraNodeIDKey holds, is not a target in that remote. */
 	config.width = [m_format darling_width];
 	config.height = [m_format darling_height];
 	config.framerate = [m_format darling_framerate];

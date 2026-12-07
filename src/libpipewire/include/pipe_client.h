@@ -66,6 +66,25 @@ struct darling_pw_video_source
 	char name[128];
 };
 
+/* An audio sink or source currently published by PipeWire. */
+struct darling_pw_audio_node
+{
+	/* PipeWire global id, usable as darling_pw_stream_config.target_id. */
+	uint32_t id;
+	/* node.name: stable identity, also used by the default.* metadata. */
+	char name[128];
+	/* node.description when present, otherwise node.name. */
+	char description[128];
+	/* audio.channels (or the number of audio.position entries). */
+	uint32_t channels;
+	/* audio.rate when present, otherwise 48000. */
+	uint32_t rate;
+	/* 1 for Audio/Source, 0 for Audio/Sink. */
+	int input;
+	/* 1 for the server's configured default of this direction. */
+	int is_default;
+};
+
 struct darling_pw_stream_config
 {
 	enum darling_pw_media media;
@@ -73,9 +92,8 @@ struct darling_pw_stream_config
 	int capture;
 	const char* name;
 	const char* role;
-	/* Node id from darling_pw_enumerate_video_sources for a direct PipeWire
-	 * connection; 0 means "any". A portal fd selects its own source, so this
-	 * value is ignored when remote_fd >= 0. */
+	/* Node id from darling_pw_enumerate_video_sources, or from a ScreenCast
+	 * stream when using a portal fd; 0 means "any". */
 	uint32_t target_id;
 	/* Portal stream target (PW_KEY_TARGET_OBJECT), for example the serial
 	 * from a ScreenCast stream. A portal fd may expose several streams. */
@@ -180,6 +198,11 @@ int darling_pw_can_connect(void);
 /* Lists video capture nodes currently published by PipeWire. Returns the
  * number of sources found, or a negative errno on failure. */
 int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint32_t max);
+
+/* Lists audio sinks and sources currently published by PipeWire, including
+ * their channel counts and the server's default nodes. Returns the number of
+ * nodes found, or a negative errno on failure. */
+int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t max);
 
 /* remote_fd >= 0 is a Camera portal fd; on success the stream owns it. */
 int darling_pw_stream_create(const struct darling_pw_stream_config* config,

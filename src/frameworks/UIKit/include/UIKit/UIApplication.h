@@ -24,11 +24,16 @@ typedef NS_ENUM(NSInteger, UIApplicationState) {
 	UIApplicationStateBackground,
 };
 
-@interface UIApplication : UIResponder
+@interface UIApplication : UIResponder {
+@package
+	UIApplicationState _uiApplicationState;
+}
 
 + (UIApplication *)sharedApplication;
 
 @property (nonatomic, assign) id<UIApplicationDelegate> delegate;
+/* Starts Inactive, as on a Mac Catalyst process during launch, becomes Active when AppKit
+ * reports the application active and Inactive again when it resigns.  Background is never reported. */
 @property (nonatomic, readonly) UIApplicationState applicationState;
 
 /* Drain the main run loop, as -[NSApplication run] does. */

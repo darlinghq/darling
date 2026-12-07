@@ -47,6 +47,14 @@ Module.symvers
 !/tests/opencl/**
 !/tests/opendirectory/
 !/tests/opendirectory/**
+!/tests/ppc-kernel/
+!/tests/ppc-kernel/**
+!/tests/ppc-hello/
+!/tests/ppc-hello/**
+!/tests/ppc-objc/
+!/tests/ppc-objc/**
+!/tests/ppc-cfm/
+!/tests/ppc-cfm/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
@@ -59,6 +67,7 @@ Module.symvers
 !/tests/binfmt-stub.c
 !/tests/darling-desktop.py
 !/tests/subrepo-ci.py
+!/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
 
 # The suggested build folder

@@ -18,6 +18,9 @@
 
 #include "config.h"
 #include "core.h"
+#ifdef DARLING
+#include "darling_session_user.h"
+#endif
 #include "internal.h"
 #include "helper.h"
 
@@ -3280,6 +3283,28 @@ jobmgr_import2(jobmgr_t jm, launch_data_t pload)
 		job_apply_defaults(j);
 #endif
 		launch_data_dict_iterate(pload, job_import_keys, j);
+#ifdef DARLING
+		/* The agents of the user's Aqua and Background sessions run as the
+		 * session's user, with its HOME, USER, LOGNAME, SHELL and TMPDIR, as
+		 * the user's own launchd runs them on macOS; this launchd hosts those
+		 * sessions as root (see jobmgr_find_by_name). A job that names its
+		 * UserName keeps it. */
+		if (session && launch_data_get_type(session) == LAUNCH_DATA_STRING
+				&& darling_session_is_user_session(launch_data_get_string(session))
+				&& !j->username && !j->groupname && !j->mach_uid) {
+			struct passwd user;
+			/* without opendirectoryd, as job_getpwnam() looks up the users of
+			 * system daemons */
+			si_search_module_set_flags("ds", 1);
+			bool found = darling_session_user(&user);
+			si_search_module_set_flags("ds", 0);
+			if (found) {
+				j->mach_uid = user.pw_uid;
+			} else {
+				job_log(j, LOG_WARNING, "No user for the %s session: the job runs as root", launch_data_get_string(session));
+			}
+		}
+#endif
 		if (!uuid_is_null(j->expected_audit_uuid)) {
 			uuid_string_t uuid_str;
 			uuid_unparse(j->expected_audit_uuid, uuid_str);
@@ -10763,6 +10788,20 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	// Declared by the bundle, like a MachServices entry of a job plist; a
 	// new instance of the job gets its own port for it.
 	ms->upfront = true;
+
+	/* The bundle's XPCService dictionary may give the service environment
+	 * variables (EnvironmentVariables); only string values are used, as on
+	 * macOS 26.7.3 (tests/xpc-service-environment/).
+	 */
+	xpc_object_t environment = xpc_dictionary_get_value(svc, "EnvironmentVariables");
+	if (environment && xpc_get_type(environment) == XPC_TYPE_DICTIONARY) {
+		xpc_dictionary_apply(environment, ^bool(const char *key, xpc_object_t value) {
+			if (xpc_get_type(value) == XPC_TYPE_STRING) {
+				(void)envitem_new(sj, key, xpc_string_get_string_ptr(value), false);
+			}
+			return true;
+		});
+	}
 
 	/* A service that declares multiple instances runs a process for each
 	 * instance UUID that clients look it up with (BOOTSTRAP_SPECIFIC_INSTANCE),

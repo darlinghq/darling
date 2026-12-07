@@ -275,6 +275,8 @@ add_framework(SceneKit
 		src/NSString+SCNExtensions.m
 		src/SceneKit.m
 		src/SceneKitTypes.m
+		src/SCNSceneArchive.m
+		src/SCNSceneArchive+Objects.m
 
 	DEPENDENCIES
 		system

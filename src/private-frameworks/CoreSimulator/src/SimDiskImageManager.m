@@ -19,8 +19,55 @@
 
 #import <CoreSimulator/SimDiskImageManager.h>
 #import <darling-stub-forwarding.h>
+#import <Block.h>
+
+// The Clang block ABI (public: Block-ABI-Apple) puts the invoke function after the isa, the flags and a reserved word.
+// The handler's parameter types are not declared anywhere we may read, so it is called with all-zero arguments (no
+// images, no error): an arm64, x86_64 or i386 callee that takes up to four integer or pointer parameters gets zeros, and one
+// that takes fewer ignores the rest. A handler with floating-point parameters or a structure result is not supported.
+struct SimBlockLayout {
+    void *isa;
+    int flags;
+    int reserved;
+    void (*invoke)(void *block, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+};
+
+static void SimCallCompletionHandlerWithNothing(id handler)
+{
+    ((struct SimBlockLayout *)handler)->invoke(handler, 0, 0, 0, 0);
+}
 
 @implementation SimDiskImageManager
+
+@synthesize developerDirectory = _developerDirectory;
+
+- (void)dealloc
+{
+    [_developerDirectory release];
+    [super dealloc];
+}
+
+- (void)listDiskImagesOnCompletionQueue:(dispatch_queue_t)queue completionHandler:(id)completionHandler
+{
+    if (completionHandler == nil) {
+        return;
+    }
+    id handler = Block_copy(completionHandler);
+    dispatch_async(queue ?: dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        SimCallCompletionHandlerWithNothing(handler);
+        Block_release(handler);
+    });
+}
+
++ (instancetype)sharedManager
+{
+    static SimDiskImageManager *shared = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [[SimDiskImageManager alloc] init];
+    });
+    return shared;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

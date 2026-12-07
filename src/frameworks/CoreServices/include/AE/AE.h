@@ -61,6 +61,22 @@ OSErr AEInstallSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler
 OSErr AERemoveSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);
 OSErr AEGetSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP *handler, Boolean isSysHandler);
 
+// Universal procedure pointers: the procedure pointer itself.
+AEEventHandlerUPP NewAEEventHandlerUPP(AEEventHandlerProcPtr userRoutine);
+void DisposeAEEventHandlerUPP(AEEventHandlerUPP userUPP);
+OSErr InvokeAEEventHandlerUPP(const AppleEvent *theAppleEvent, AppleEvent *reply, SRefCon handlerRefcon, AEEventHandlerUPP userUPP);
+// The idle and filter procedures take an EventRecord, which the Event Manager defines: these two and
+// AEProcessAppleEvent() belong to HIToolbox.
+AEIdleUPP NewAEIdleUPP(AEIdleProcPtr userRoutine);
+void DisposeAEIdleUPP(AEIdleUPP userUPP);
+Boolean InvokeAEIdleUPP(struct EventRecord *theEvent, SInt32 *sleepTime, void *mouseRgn, AEIdleUPP userUPP);
+AEFilterUPP NewAEFilterUPP(AEFilterProcPtr userRoutine);
+void DisposeAEFilterUPP(AEFilterUPP userUPP);
+Boolean InvokeAEFilterUPP(struct EventRecord *theEvent, SInt32 returnID, AETransactionID transactionID, const AEAddressDesc *sender, AEFilterUPP userUPP);
+
+// Calls the handler for the Apple event of a high-level event record that WaitNextEvent returned.
+OSErr AEProcessAppleEvent(const struct EventRecord *theEventRecord);
+
 OSStatus AEPrintDescToHandle(const AEDesc *desc, Handle *result);
 
 // Why parsing a format string failed.

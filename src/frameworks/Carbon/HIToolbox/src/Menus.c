@@ -56,6 +56,9 @@
 // The objects
 // ---------------------------------------------------------------------------------------
 
+// The text encoding of an item that was never given one (GetMenuItemTextEncoding returns it)
+enum { kMenuItemTextEncodingDefault = 0xFFFFFFFE };
+
 struct MenuItemProperty
 {
 	OSType creator;
@@ -79,6 +82,8 @@ struct MenuItem
 	UInt32 indent;
 	SInt16 fontID;
 	UInt8 style;
+	UInt32 textEncoding;    // how Pascal strings are read and written (SetMenuItemTextEncoding)
+	CFDataRef pascalText;   // the bytes the item text was set from with a Pascal string, or NULL
 	struct MenuItemProperty* properties;
 	ItemCount propertyCount;
 };
@@ -96,6 +101,8 @@ struct OpaqueMenuRef
 	SInt16 width;
 	SInt16 height;
 	EventTargetRef target;
+	SInt16 fontID;          // SetMenuFont
+	UInt16 fontSize;
 	// The menu is part of the menu bar list
 	bool inBar;
 	// The standard Window menu (CreateStandardWindowMenu()): the window list is kept up to date when it opens
@@ -149,6 +156,8 @@ static void freeItem(struct MenuItem* item)
 		CFRelease(item->title);
 	if (item->submenu)
 		CFRelease(item->submenu);
+	if (item->pascalText)
+		CFRelease(item->pascalText);
 	for (ItemCount i = 0; i < item->propertyCount; i++)
 		free(item->properties[i].data);
 	free(item->properties);
@@ -660,6 +669,7 @@ static OSStatus insertItem(MenuRef menu, ItemCount position, CFStringRef title, 
 	struct MenuItem* item = &menu->items[position];
 
 	memset(item, 0, sizeof(*item));
+	item->textEncoding = kMenuItemTextEncodingDefault;
 	item->title = copy;
 	item->attributes = attributes;
 	item->command = command;
@@ -704,6 +714,11 @@ OSStatus SetMenuItemTextWithCFString(MenuRef inMenu, MenuItemIndex inItem, CFStr
 
 	CFRelease(item->title);
 	item->title = copy;
+	if (item->pascalText)
+	{
+		CFRelease(item->pascalText);
+		item->pascalText = NULL;
+	}
 	unlockMenus();
 	_HIMenuChanged(inMenu);
 	return noErr;
@@ -1330,6 +1345,161 @@ void GetItemStyle(MenuRef menu, MenuItemIndex item, Style* chStyle)
 	if (isItem(menu, item) && chStyle)
 		*chStyle = itemAt(menu, item)->style;
 }
+
+// ---------------------------------------------------------------------------------------
+// Text encodings of the items and the font of the menu (32-bit Menu Manager only)
+// ---------------------------------------------------------------------------------------
+
+// The text encoding values are those of Core Foundation's string encodings, which share the numbering of the
+// Text Encoding Converter for the Mac script encodings (0 Mac Roman, 1 Mac Japanese, ...) and the base
+// Unicode encoding (0x100).
+static CFStringEncoding stringEncodingOf(const struct MenuItem* item)
+{
+	if (item->textEncoding != kMenuItemTextEncodingDefault)
+		return (CFStringEncoding) item->textEncoding;
+
+	// QUIRK: an item that has no encoding of its own writes its text to a Pascal string in the first Mac script
+	// encoding that can hold all of it (Mac Roman first, then the scripts in the order of their numbers): "e acute"
+	// gives Mac Roman, a Cyrillic letter the Mac Cyrillic byte, a hiragana letter the Mac Japanese bytes, a kanji
+	// Mac Japanese, a simplified Chinese character Mac Chinese Simplified. A text no script can hold is written
+	// in Mac Roman with a question mark for the characters it cannot hold. Not documented. Evidence: black-box
+	// observation on macOS 10.14.4 i386 (tier 2) with one character after an "x" for 13 scripts.
+	// Test: test_quirk_default_item_encoding_fits_text in tests/src/carbon_menu_text_encoding.c
+	CFRange all = CFRangeMake(0, CFStringGetLength(item->title));
+
+	for (CFStringEncoding candidate = 0; candidate <= 40; candidate++)
+	{
+		if (CFStringIsEncodingAvailable(candidate) && CFStringGetBytes(item->title, all, candidate, 0, false, NULL, 0, NULL) == all.length)
+			return candidate;
+	}
+	return kCFStringEncodingMacRoman;
+}
+
+OSStatus SetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding inScriptID)
+{
+	if (!isItem(inMenu, inItem))
+		return itemFailure(inMenu);
+	lockMenus();
+	struct MenuItem* item = itemAt(inMenu, inItem);
+	// Any value is stored, an encoding that does not exist included
+	item->textEncoding = inScriptID;
+	// A text that was set from a Pascal string is read again in the new encoding
+	if (item->pascalText)
+	{
+		CFStringRef text = CFStringCreateWithBytes(NULL, CFDataGetBytePtr(item->pascalText), CFDataGetLength(item->pascalText), (CFStringEncoding) inScriptID, false);
+
+		if (text)
+		{
+			CFRelease(item->title);
+			item->title = text;
+		}
+	}
+	unlockMenus();
+	_HIMenuChanged(inMenu);
+	return noErr;
+}
+
+OSStatus GetMenuItemTextEncoding(MenuRef inMenu, MenuItemIndex inItem, TextEncoding* outScriptID)
+{
+	if (!isItem(inMenu, inItem) || !outScriptID)
+		return itemFailure(inMenu);
+	lockMenus();
+	*outScriptID = itemAt(inMenu, inItem)->textEncoding;
+	unlockMenus();
+	return noErr;
+}
+
+void _HIMenuItemSetPascalText(MenuRef menu, MenuItemIndex index, ConstStr255Param text)
+{
+	if (!isItem(menu, index) || !text)
+		return;
+	lockMenus();
+	struct MenuItem* item = itemAt(menu, index);
+	CFStringEncoding encoding = item->textEncoding == kMenuItemTextEncodingDefault ? kCFStringEncodingMacRoman : (CFStringEncoding) item->textEncoding;
+	CFStringRef string = CFStringCreateWithBytes(NULL, text + 1, text[0], encoding, false);
+
+	if (string)
+	{
+		CFRelease(item->title);
+		item->title = string;
+		if (item->pascalText)
+			CFRelease(item->pascalText);
+		item->pascalText = CFDataCreate(NULL, text + 1, text[0]);
+	}
+	unlockMenus();
+	_HIMenuChanged(menu);
+}
+
+void _HIMenuItemGetPascalText(MenuRef menu, MenuItemIndex index, Str255 text)
+{
+	text[0] = 0;
+	if (!isItem(menu, index))
+		return;
+	lockMenus();
+	struct MenuItem* item = itemAt(menu, index);
+
+	// QUIRK: a text that cannot be written in the item's encoding gives an empty Pascal string
+	// (no error, no partial text). Not documented. Evidence: black-box observation on macOS 10.14.4 i386
+	// (tier 2). Test: test_quirk_unencodable_text_is_empty in tests/src/carbon_menu_text_encoding.c
+	if (item->textEncoding == kMenuItemTextEncodingDefault)
+	{
+		// the characters of the text that no script holds are question marks
+		CFIndex used = 0;
+
+		CFStringGetBytes(item->title, CFRangeMake(0, CFStringGetLength(item->title)), stringEncodingOf(item), '?', false, text + 1, 255, &used);
+		text[0] = (unsigned char) used;
+	}
+	else if (!CFStringGetPascalString(item->title, text, 256, item->textEncoding))
+		text[0] = 0;
+	unlockMenus();
+}
+
+extern void GetFontName(short familyID, Str255 name);
+
+// Whether the font family number names a font family: 0 (the system font) and 1 (the application font) do, and
+// so do the families of the font manager
+static bool isFontFamily(SInt16 fontID)
+{
+	Str255 name;
+
+	if (fontID == 0 || fontID == 1)
+		return true;
+	GetFontName(fontID, name);
+	return name[0] != 0;
+}
+
+OSStatus SetMenuFont(MenuRef menu, SInt16 inFontID, UInt16 inFontSize)
+{
+	if (!isMenu(menu))
+		return menuInvalidErr;
+
+	// QUIRK: the font must be the system font (0) or an existing font family number, and the size is 0 to 24
+	// points; anything else is paramErr and leaves the menu's font as it was. Not documented. Evidence:
+	// black-box observation on macOS 10.14.4 i386 (tier 2): of the numbers -40 to 3999 only the numbers of
+	// installed families were accepted; sizes 0 to 24 were accepted and 25 to 65535 refused.
+	// Test: test_quirk_menu_font_limits in tests/src/carbon_menu_text_encoding.c
+	if (!isFontFamily(inFontID) || inFontSize > 24)
+		return paramErr;
+	lockMenus();
+	menu->fontID = inFontID;
+	menu->fontSize = inFontSize;
+	unlockMenus();
+	_HIMenuChanged(menu);
+	return noErr;
+}
+
+OSStatus GetMenuFont(MenuRef menu, SInt16* outFontID, UInt16* outFontSize)
+{
+	if (!isMenu(menu))
+		return menuInvalidErr;
+	lockMenus();
+	if (outFontID)
+		*outFontID = menu->fontID;
+	if (outFontSize)
+		*outFontSize = menu->fontSize;
+	unlockMenus();
+	return noErr;
+}
 #endif
 
 // ---------------------------------------------------------------------------------------
@@ -1723,7 +1893,7 @@ static void populateWindowMenu(MenuRef menu)
 
 // The character a virtual key produces without Command in the current ASCII-capable layout, with and
 // without Shift: 0 when it produces none
-static UniChar characterOfKey(UInt32 keyCode, bool shift)
+UniChar _HICharacterOfKey(UInt32 keyCode, bool shift)
 {
 	UniChar result = 0;
 	TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
@@ -1938,8 +2108,8 @@ static bool makeKeyQuery(EventRef inEvent, struct KeyEquivalentQuery* outQuery)
 		query.characters[0] = macChar;
 	else
 	{
-		query.characters[0] = characterOfKey(query.keyCode, false);
-		query.characters[1] = characterOfKey(query.keyCode, true);
+		query.characters[0] = _HICharacterOfKey(query.keyCode, false);
+		query.characters[1] = _HICharacterOfKey(query.keyCode, true);
 	}
 	*outQuery = query;
 	return true;
@@ -1983,13 +2153,21 @@ UInt32 MenuEvent(const struct EventRecord* inEvent)
 	return ((UInt32) (UInt16) menu->menuID << 16) | item;
 }
 
+// Private event parameter: the menu bar's key equivalent was run for the event
+#define kHIParamKeyEquivalentDone 'hkqd'
+
 // The Command-key handling of a raw key event nobody else handled: the menu bar's key equivalent, if
 // any, is chosen as if the user had picked the item.
 OSStatus _HIHandleKeyEquivalent(EventRef event)
 {
 	MenuRef menu = NULL;
 	MenuItemIndex item = 0;
+	Boolean done;
 
+	// The key event reaches this on more than one way (the window's, then the application's); an item that
+	// was chosen for it once is not chosen again when its command was not handled
+	if (GetEventParameter(event, kHIParamKeyEquivalentDone, typeBoolean, NULL, sizeof(done), NULL, &done) == noErr)
+		return eventNotHandledErr;
 	if (!IsMenuKeyEvent(NULL, event, 0, &menu, &item))
 	{
 		// The program's items come first, then the system's of the application menu
@@ -1999,6 +2177,8 @@ OSStatus _HIHandleKeyEquivalent(EventRef event)
 			return eventNotHandledErr;
 	}
 
+	done = true;
+	SetEventParameter(event, kHIParamKeyEquivalentDone, typeBoolean, sizeof(done), &done);
 	CFRetain((CFTypeRef) menu);
 	MenuID hilited = menu->menuID;
 	MenuRef top = menu;
@@ -2020,7 +2200,7 @@ OSStatus _HIHandleKeyEquivalent(EventRef event)
 
 	HiliteMenu(0);
 	CFRelease((CFTypeRef) menu);
-	return result == eventNotHandledErr ? noErr : result;
+	return result;
 }
 
 static bool menuContains(MenuRef menu, MenuRef inner, int depth)

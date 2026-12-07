@@ -50,11 +50,11 @@ Component FindNextComponent(Component prev, ComponentDescription* desc)
 OSErr OpenADefaultComponent(OSType componentType, OSType componentSubType, ComponentInstance *ci)
 {
 	ComponentDescription desc = {
-		.componentFlags = 0,
-		.componentFlagsMask = 0,
-		.componentManufacturer = 0,
 		.componentType = componentType,
 		.componentSubType = componentSubType,
+		.componentManufacturer = 0,
+		.componentFlags = 0,
+		.componentFlagsMask = 0,
 	};
 	Component c = FindNextComponent(nullptr, &desc);
 
@@ -136,7 +136,7 @@ OSErr OpenAComponentResFile(Component aComponent, ResFileRefNum* resRef)
 
 static void stringToHandle(const std::string& str, Handle h)
 {
-	SetHandleSize(h, str.length() + 1);
+	ReallocateHandle(h, str.length() + 1);
 	Ptr p = *h;
 
 	p[0] = str.length();

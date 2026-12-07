@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <SceneKit/SCNGeometry.h>
+#import <SceneKit/SCNGeometry.h>
 
 @interface SCNPlane : SCNGeometry
 {

@@ -1,0 +1,92 @@
+# The headers and types the X11 libraries share: each of their .hostlib files imports this, so that Display, XEvent and
+# the extension event structs have the same description in all of them (emu_hostlib_x11.c tells the event types apart).
+include <stdio.h>
+include <X11/Xlib.h>
+include <X11/Xutil.h>
+include <X11/Xresource.h>
+include <X11/XKBlib.h>
+include <X11/extensions/XKBstr.h>
+include <X11/extensions/XKBrules.h>
+include <X11/extensions/Xrandr.h>
+include <X11/extensions/XInput2.h>
+include <X11/extensions/shape.h>
+include <X11/Xcursor/Xcursor.h>
+
+# Display is opaque to programs, but the macros of Xlib.h read it through _XPrivDisplay
+view struct _XDisplay _XPrivDisplay
+field struct _XDisplay screens count=nscreens
+field Screen depths count=ndepths
+field Depth visuals count=nvisuals
+# and they are Xlib's: programs only read the Display and what hangs off it (the screens, their depths and visuals)
+hostowned struct _XDisplay
+
+# the events a client receives: XEvent and, cast from it, the extension events
+type XEvent
+type XkbEvent
+type XkbAnyEvent
+type XkbNewKeyboardNotifyEvent
+type XkbMapNotifyEvent
+type XkbStateNotifyEvent
+type XkbControlsNotifyEvent
+type XkbIndicatorNotifyEvent
+type XkbNamesNotifyEvent
+type XkbCompatMapNotifyEvent
+type XkbBellNotifyEvent
+type XkbActionMessageEvent
+type XkbAccessXNotifyEvent
+type XkbExtensionDeviceNotifyEvent
+type XRRScreenChangeNotifyEvent
+type XRRNotifyEvent
+type XRROutputChangeNotifyEvent
+type XRRCrtcChangeNotifyEvent
+type XRROutputPropertyNotifyEvent
+type XRRProviderChangeNotifyEvent
+type XRRProviderPropertyNotifyEvent
+type XRRResourceChangeNotifyEvent
+type XShapeEvent
+# what XGetEventData puts in an XInput 2 event's cookie, by its evtype
+type XIDeviceChangedEvent
+type XIDeviceEvent
+type XIEnterEvent
+type XIHierarchyEvent
+type XIPropertyEvent
+type XIRawEvent
+type XITouchOwnershipEvent
+type XIBarrierEvent
+type XIGesturePinchEvent
+type XIGestureSwipeEvent
+# the device classes of XIQueryDevice, by their type
+type XIAnyClassInfo
+type XIButtonClassInfo
+type XIKeyClassInfo
+type XIValuatorClassInfo
+type XIScrollClassInfo
+type XITouchClassInfo
+type XIGestureClassInfo
+
+# arrays in structs the libraries return
+field XIDeviceInfo classes count=num_classes
+field XIDeviceChangedEvent classes count=num_classes
+field XIHierarchyEvent info count=num_info
+field XIButtonClassInfo labels count=num_buttons
+field XIButtonState mask count=mask_len
+field XIValuatorState mask count=mask_len
+field XIEventMask mask count=mask_len
+field XIMStyles supported_styles count=count_styles
+field XRRScreenResources crtcs count=ncrtc
+field XRRScreenResources outputs count=noutput
+field XRRScreenResources modes count=nmode
+field XRROutputInfo crtcs count=ncrtc
+field XRROutputInfo clones count=nclone
+field XRROutputInfo modes count=nmode
+field XRRCrtcInfo outputs count=noutput
+field XRRCrtcInfo possible count=npossible
+field XcursorImages images count=nimage
+field struct _XkbClientMapRec types count=num_types
+field struct _XkbClientMapRec syms count=num_syms
+field struct _XkbKeyType map count=map_count
+field struct _XkbKeyType preserve count=map_count
+field struct _XkbServerMapRec acts count=num_acts
+field struct _XkbNamesRec key_aliases count=num_key_aliases
+field struct _XkbNamesRec radio_groups count=num_rg
+field struct _XkbCompatMapRec sym_interpret count=num_si

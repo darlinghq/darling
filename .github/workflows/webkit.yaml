@@ -53,24 +53,45 @@ jobs:
   build-webkit:
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
-    name: Build WebKit (${{ matrix.arch }})
+    name: Build WebKit packages
     runs-on: ubuntu-latest
-    # One slice per job. WebKit is roughly four of the six hours the old combined
-    # build took, and that was all three slices at once; a slice at a time keeps
-    # each job well inside the 6h ceiling and the three run in parallel, so the
-    # total work is about the same as before but the wall clock is a third of it.
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [i386, x86_64, arm64]
+    # A single job, not a matrix over the slices. Packaging lipos the slices
+    # together, so they have to be built in one tree; and WebKit itself is
+    # 64BIT_ONLY (DARLING_WEBKIT_WEBKIT_ARCHS), so a per-slice matrix would have
+    # had an i386 job building no WebKit at all.
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
-    # actions/checkout fetches submodules one at a time, which is slow with the
-    # number of submodules this repo has. Fetch them ourselves in parallel.
+    # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
+    # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
+    # git-lfs.darlinghq.org, whose egress is metered. Smudging them on every job
+    # of every run came to ~200GB a month. Skip the smudge here and restore the
+    # objects from the cache below, keyed on the two gitlinks, so the server is
+    # only hit when one of those submodules actually moves.
     - name: Checkout submodules
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
       run: git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
 
     # The cache is keyed on the WebKit submodule's commit, so the weekly run over
     # an unchanged submodule is a near-total hit and only a real bump pays.
@@ -92,67 +113,78 @@ jobs:
     # CCACHE_* environment would be enough -- but /etc/ccache.conf keeps the two
     # workflows configured the same way, and the mtime sloppiness is needed here
     # for the same reason: a fresh checkout gives every file a current timestamp.
-    # max_size is only a cap; a Release WebKit slice is expected to come to well
-    # under a gigabyte, because 96% of the object bytes in a RelWithDebInfo build
-    # are DWARF.
+    # max_size covers this build's whole object set: the components the DEB build
+    # already compiles, plus WebKit on top. Measured: 5.5G at 86% of the build,
+    # so the first 6G cap was already evicting before the end. 8G is a cap, not a
+    # reservation -- the entry uploaded is whatever the build actually produced --
+    # but together with the DEB job's 4.5G it does overrun the 10GB repository
+    # quota, so GitHub will evict the least recently used of the two. The DEB job
+    # runs constantly and this one rarely, so the loser will usually be this one.
     - name: Configure ccache
       run: |
         sudo tee /etc/ccache.conf > /dev/null <<EOF
         cache_dir = ${HOME}/.ccache
-        max_size = 2G
+        max_size = 8G
         compiler_check = content
         sloppiness = time_macros,include_file_mtime,include_file_ctime
         EOF
 
-    # No pruning step here, unlike the DEB job: three Release slices come to a
-    # couple of gigabytes between them, so there is no pressure on the 10GB
-    # repository quota, and GitHub evicts entries untouched for a week on its own.
+    # Falls back to this WebKit revision, then to any earlier run of this job.
+    #
+    # It deliberately does NOT fall back to the DEB job's cache any more. That was
+    # measured and does not work: ccache hashes the compiler command line, and
+    # this job builds Release where the DEB job builds RelWithDebInfo, so seeding
+    # from a 4.5G DEB cache returned a 1.48% hit rate. Sharing that cache would
+    # need identical flags, and the whole point of Release here is different ones.
+    #
+    # No pruning step, unlike the DEB job once had. Not because the quota is
+    # roomy -- see above, it is not -- but because pruning before a save is what
+    # destroyed the DEB cache once already: on a cancellation the prune lands and
+    # the upload does not. GitHub's own eviction is the safer mechanism.
     - name: Restore ccache
       uses: actions/cache/restore@v4
       with:
         path: ~/.ccache
-        key: ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
-          ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-
-          ccache-webkit-${{ matrix.arch }}-
+          ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-
+          ccache-webkit-pkg-
 
     # Release rather than the default RelWithDebInfo. A job that only has to prove
     # WebKit still compiles has no use for debug info, and dropping it is what
     # makes the cache fit: WebKit's objects are 48GB in a RelWithDebInfo build of
     # all three slices, 96% of it DWARF, against a 10GB cache quota.
     #
-    # gui_stubs is listed because "webkit" alone does not configure: it brings in
-    # gui_frameworks for AppKit, and AppKit re-exports UIFoundation, which lives
-    # under COMPONENT_gui_stubs in src/private-frameworks/CMakeLists.txt. The
-    # component graph is missing that edge -- gui_frameworks should depend on
-    # gui_stubs -- but nothing noticed because "stock" happens to contain both.
-    # Named here rather than fixed in cmake/darling_parse_components.cmake so this
-    # change does not alter what every other build of gui_frameworks pulls in.
+    # The same component set debian/rules builds by default, plus webkit, which is
+    # what makes the darling-webkit package exist. The whole set is built rather
+    # than webkit's dependency closure alone so that every debian/*.install still
+    # finds its files; only the WebKit package is published below.
     #
-    # It has to be done with the build type: WebKit is configured as one external
-    # project per slice, and that CMAKE_ARGS block forwards CMAKE_BUILD_TYPE but
-    # no CMAKE_*_FLAGS, so an outer -g0 would never reach it. The generated
-    # toolchain sets only CMAKE_<LANG>_FLAGS_INIT and never adds -g, so the build
-    # type is the whole of where debug info comes from.
-    - name: Configure
-      run: |
-        mkdir -p build
-        cd build && cmake .. \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DCOMPONENTS=webkit,gui_stubs \
-          "-DDARLING_ARCHS=${{ matrix.arch }}"
-
-    # The webkit component pulls in jsc, gui_frameworks and dev_gui_stubs_common,
-    # so this builds WebKit's dependencies too and a cold run may still run long.
-    # Stop it ourselves with time to spare rather than letting the 6h ceiling kill
-    # it: a kill leaves no time to upload the cache, so the objects are lost and
-    # the next run starts cold again. Stopping cleanly banks the progress, and a
-    # re-run picks up where this one left off.
-    - name: Build WebKit
+    # Release, not the RelWithDebInfo the other packages use: 96% of the object
+    # bytes of a RelWithDebInfo WebKit are DWARF -- 48GB across the slices --
+    # which fits neither the cache quota nor a package anyone wants to download.
+    # It has to be the build type rather than -g0, because WebKit is configured as
+    # one external project per slice and that CMAKE_ARGS block forwards
+    # CMAKE_BUILD_TYPE but no CMAKE_*_FLAGS.
+    #
+    # gui_stubs is explicit because webkit alone does not configure: it brings in
+    # gui_frameworks for AppKit, AppKit re-exports UIFoundation, and that lives
+    # under COMPONENT_gui_stubs in src/private-frameworks/CMakeLists.txt. The
+    # component graph is missing a gui_frameworks -> gui_stubs edge, unnoticed
+    # because stock contains both. Named here rather than fixed in
+    # cmake/darling_parse_components.cmake, so other builds are unaffected.
+    #
+    # Stopped at 320 minutes rather than left to the 6h ceiling: a kill leaves no
+    # time to upload the cache, so the objects are lost and the next run starts
+    # cold again. Stopping cleanly banks the progress for the next run.
+    - name: Build DEBs with WebKit
       timeout-minutes: 320
+      env:
+        DARLING_BUILD_COMPONENTS: stock,jsc,webkit,gui_stubs,cli_extra,cli_dev_gui_stubs
+        DARLING_BUILD_TYPE: Release
       run: |
         ccache --zero-stats
-        cd build && make -j$(nproc)
+        ./tools/debian/make-deb
 
     - name: ccache statistics
       if: always()
@@ -172,4 +204,18 @@ jobs:
       uses: actions/cache/save@v4
       with:
         path: ~/.ccache
-        key: ccache-webkit-${{ matrix.arch }}-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ccache-webkit-pkg-${{ steps.webkit.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # Only darling-webkit. Everything else this build produced is a Release-built
+    # duplicate of what the DEB workflow publishes as RelWithDebInfo, and must not
+    # be mistaken for it.
+    - name: Collect the WebKit package
+      run: |
+        mkdir dist
+        mv ../darling-webkit_*.deb dist
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4.1.0
+      with:
+        name: webkit-debs
+        path: dist/

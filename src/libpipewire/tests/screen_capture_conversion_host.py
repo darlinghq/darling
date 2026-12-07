@@ -124,6 +124,7 @@ with tempfile.TemporaryDirectory(prefix="screen-capture-conversion-") as tmp:
         os.path.join(root, "src/libpipewire/screencast_portal.c"),
         os.path.join(root, "src/libpipewire/portal_common.c"),
         os.path.join(root, "src/libpipewire/pipe_client.c"),
+        os.path.join(root, "src/libpipewire/pipe_audio_info.c"),
         os.path.join(root, "src/libdarlingdbus/darling_dbus.c"),
         *flags.stdout.split(), "-ldl", "-lpthread",
         "-o", os.path.join(tmp, "probe"),

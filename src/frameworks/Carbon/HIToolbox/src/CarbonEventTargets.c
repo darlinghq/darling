@@ -38,6 +38,7 @@
 #include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <AE/AEPrivate.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -95,15 +96,16 @@ static struct EventHandlerEntry g_standardRawEventHandler = {
 
 // The standard handler of the application target: the quit command ends the application event loop, and
 // the menu bar's key equivalents and mouse clicks are handled
-static EventTypeSpec g_standardApplicationTypes[5] = {
+static EventTypeSpec g_standardApplicationTypes[6] = {
 	{ kEventClassCommand, kEventCommandProcess },
 	{ kEventClassCommand, kEventCommandUpdateStatus },
 	{ kEventClassKeyboard, kEventRawKeyDown },
 	{ kEventClassKeyboard, kEventRawKeyRepeat },
 	{ kEventClassMouse, kEventMouseDown },
+	{ kEventClassAppleEvent, kEventAppleEvent },
 };
 static struct EventHandlerEntry g_standardApplicationHandler = {
-	NULL, NULL, _HIStandardApplicationHandler, NULL, g_standardApplicationTypes, 5, false
+	NULL, NULL, _HIStandardApplicationHandler, NULL, g_standardApplicationTypes, 6, false
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -360,9 +362,8 @@ OSStatus AEProcessEvent(EventRef inEvent)
 	if (status != noErr)
 		return status;
 
-	// A Carbon event carries no Apple event data here, so there is nothing to hand to the
-	// Apple event handlers
-	return errAEEventNotHandled;
+	// The Apple event itself waits in the Apple Event Manager, which runs its handler
+	return _AEProcessQueuedEvent(eventClass, eventID);
 }
 
 OSType GetEventClass(EventRef inEvent)

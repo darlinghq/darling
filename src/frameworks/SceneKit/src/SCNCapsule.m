@@ -22,6 +22,17 @@
 
 @implementation SCNCapsule
 
+@synthesize capRadius = _capRadius;
+@synthesize height = _height;
+
++ (instancetype)capsuleWithCapRadius:(CGFloat)capRadius height:(CGFloat)height
+{
+    SCNCapsule *capsule = [[[self alloc] init] autorelease];
+    capsule.capRadius = capRadius;
+    capsule.height = height;
+    return capsule;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

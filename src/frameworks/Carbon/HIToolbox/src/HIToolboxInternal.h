@@ -133,9 +133,35 @@ void _HIObserveFrontProcess(void);
 // their own start).
 EventTargetRef _HIApplicationEventTarget(void);
 
+// The classic Event Manager (ClassicEvents.c, MacWindows.c)
+Boolean _HIClassicEventsEnabled(void);
+Boolean _HIWindowIsClassic(WindowRef window);
+void _HIWindowUpdateReported(WindowRef window);
+Boolean _HIEventIsForClassicWindow(EventRef event);
+
+// The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none
+// (Menus.c)
+UniChar _HICharacterOfKey(UInt32 keyCode, bool shift);
+
 // The event types of the standard handler of the windows (MacWindows.c)
 #define kHIStandardWindowEventTypeCount 21
 // The CoreGraphics window of a Carbon window (MacWindows.c)
 CGSWindowID _HIWindowGetCGSWindowID(WindowRef window);
+
+// The menu strips of windows. A window that can carry the menu bar (a document window that is in the window
+// menu, see kWindowInWindowMenuAttribute, with a title bar) has a strip along the top of its content when
+// _HIMenuStripsWanted(): the strip is part of the structure region (the frame), not of the content region.
+// Takes the strips the windows should have and gives up those they should not; returns whether any
+// window changed.
+bool _HIWindowsUpdateStrips(void);
+// Whether a visible window has a strip
+bool _HIWindowsAnyStripVisible(void);
+// Calls the block with every visible window that has a strip, and the rectangle of the strip in global coordinates
+void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip));
+// The visible window that has a strip at the global point, and the rectangle of the strip. The windows are
+// searched from the front, and one that covers the point with something else does not have the strip there.
+bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
+// Puts the image (as wide as the content) in the strip of the window
+void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
 #endif

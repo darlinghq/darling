@@ -20,10 +20,185 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CarbonCore/TextUtils.h>
 #include <CarbonCore/NumberFormatting.h>
+#include <CarbonCore/Resources.h>
+#include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacErrors.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <mutex>
+#include "TextUtilsInternal.h"
 #include <stdint.h>
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
+
+// The Mac Roman forms of the bytes 0x80...0xFF without a diacritical mark and in upper case, from the
+// Unicode decomposition and case mapping of what the byte stands for.
+static unsigned char g_stripTable[256], g_upperTable[256];
+static std::once_flag g_tablesOnce;
+
+static void buildTables()
+{
+	for (int b = 0; b < 256; b++)
+	{
+		g_stripTable[b] = (unsigned char) b;
+		g_upperTable[b] = (unsigned char) ((b >= 'a' && b <= 'z') ? b - 32 : b);
+	}
+	for (int b = 0x80; b < 256; b++)
+	{
+		UInt8 byte = (UInt8) b;
+		CFStringRef s = CFStringCreateWithBytes(nullptr, &byte, 1, kCFStringEncodingMacRoman, false);
+		if (!s)
+			continue;
+
+		CFMutableStringRef decomposed = CFStringCreateMutableCopy(nullptr, 0, s);
+		CFStringNormalize(decomposed, kCFStringNormalizationFormD);
+		if (CFStringGetLength(decomposed) > 1 && CFStringGetCharacterAtIndex(decomposed, 0) < 0x80)
+			g_stripTable[b] = (unsigned char) CFStringGetCharacterAtIndex(decomposed, 0);
+		CFRelease(decomposed);
+
+		CFMutableStringRef upper = CFStringCreateMutableCopy(nullptr, 0, s);
+		CFStringUppercase(upper, nullptr);
+		if (CFStringGetLength(upper) == 1)
+		{
+			UInt8 out;
+			CFIndex used = 0;
+			if (CFStringGetBytes(upper, CFRangeMake(0, 1), kCFStringEncodingMacRoman, 0, false, &out, 1, &used) == 1 && used == 1)
+				g_upperTable[b] = out;
+		}
+		CFRelease(upper);
+		CFRelease(s);
+	}
+}
+
+unsigned char macRomanStripDiacritic(unsigned char c)
+{
+	std::call_once(g_tablesOnce, buildTables);
+	return g_stripTable[c];
+}
+
+unsigned char macRomanUpper(unsigned char c)
+{
+	std::call_once(g_tablesOnce, buildTables);
+	return g_upperTable[c];
+}
+
+#if !__LP64__
+// The 'STR ' resource with the ID (nil if there is none)
+StringHandle GetString(short stringID)
+{
+	return (StringHandle) GetResource('STR ', stringID);
+}
+
+// An item of the 'STR#' resource with the ID: a 16 bit count followed by that many Pascal strings.
+// An item that is not there gives the empty string.
+void GetIndString(Str255 theString, short strListID, short itemIndex)
+{
+	theString[0] = 0;
+	Handle list = GetResource('STR#', strListID);
+	if (!list || !*list)
+		return;
+
+	long size = GetHandleSize(list);
+	const unsigned char* data = (const unsigned char*) *list;
+	if (size < 2)
+		return;
+	int count = (data[0] << 8) | data[1];
+	if (itemIndex < 1 || itemIndex > count)
+		return;
+
+	long pos = 2;
+	for (int i = 1; i <= count && pos < size; i++)
+	{
+		long len = data[pos];
+		if (pos + 1 + len > size)
+			return;
+		if (i == itemIndex)
+		{
+			memcpy(theString, data + pos, len + 1);
+			return;
+		}
+		pos += 1 + len;
+	}
+}
+
+// Removes the diacritical marks from Mac Roman text in place. Other scripts are left as they are.
+void StripDiacritics(Ptr textPtr, short len, ScriptCode script)
+{
+	if (!textPtr || script != 0)
+		return;
+	for (short i = 0; i < len; i++)
+		textPtr[i] = (char) macRomanStripDiacritic((unsigned char) textPtr[i]);
+}
+
+void UppercaseStripDiacritics(Ptr textPtr, short len, ScriptCode script)
+{
+	if (!textPtr || script != 0)
+		return;
+	for (short i = 0; i < len; i++)
+		textPtr[i] = (char) macRomanUpper(macRomanStripDiacritic((unsigned char) textPtr[i]));
+}
+#endif
+
+// Finds ptr1 (len1 bytes) from offset on, or with ptr1 nil takes len1 bytes at offset (len1 < 0: up to
+// the end), and replaces what was found with ptr2 (len2 bytes). Nothing is replaced if ptr2 is nil.
+// Returns the offset of the end of the replacement, or the start of what was found when there is no
+// replacement, or -1 when ptr1 is not found.
+// QUIRK: with ptr2 nil nothing is removed (a replacement of zero length is made with a non-nil ptr2),
+// and the result is the offset of the match; an offset outside the data, or a negative len1 together
+// with a ptr1, gives -1. Not documented. Evidence: black-box observation on macOS 10.14.4 i386
+// (tier 2), vd-upstream/mac-probes/rl1202-script-probe.c.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_munger_nil_replacement)
+long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2, long len2)
+{
+	if (!h || !*h)
+		return -1;
+	long size = GetHandleSize(h);
+	if (offset < 0 || offset > size)
+		return -1;
+
+	long start = offset, matchLen;
+	if (!ptr1)
+	{
+		matchLen = len1 < 0 ? size - offset : len1;
+		if (matchLen > size - offset)
+			matchLen = size - offset;
+	}
+	else
+	{
+		if (len1 < 0)
+			return -1;
+		matchLen = len1;
+		if (len1 > 0)
+		{
+			const char* base = *h;
+			const void* found = memmem(base + offset, size - offset, ptr1, len1);
+			if (!found)
+				return -1;
+			start = (const char*) found - base;
+		}
+	}
+	if (!ptr2)
+		return start;
+
+	if (len2 < 0)
+		len2 = 0;
+	long newSize = size - matchLen + len2;
+	if (len2 > matchLen)
+	{
+		SetHandleSize(h, newSize);
+		if (GetHandleSize(h) != newSize)
+			return -1;
+		memmove(*h + start + len2, *h + start + matchLen, size - start - matchLen);
+	}
+	else if (len2 < matchLen)
+	{
+		memmove(*h + start + len2, *h + start + matchLen, size - start - matchLen);
+		SetHandleSize(h, newSize);
+	}
+	if (len2 > 0)
+		memmove(*h + start, ptr2, len2);
+	return start + len2;
+}
 
 #if !__LP64__
 // Signed decimal Pascal string, no terminator; LONG_MIN is formatted through its magnitude.

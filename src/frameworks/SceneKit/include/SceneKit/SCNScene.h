@@ -26,7 +26,15 @@
     SCNNode *_rootNode;
 }
 
+// Loads a .scn scene archive and restores its scene graph as data: nothing in the scene is rendered or
+// simulated. The name is relative to the resources of the main bundle and may include a directory such as
+// "art.scnassets/ship.scn". These return nil if the scene cannot be loaded.
 + (instancetype)sceneNamed:(NSString *)name;
++ (instancetype)sceneNamed:(NSString *)name inDirectory:(NSString *)directory options:(NSDictionary *)options;
+// The error is set when the file cannot be read or is not a scene archive (domain SCNErrorDomain, code
+// SCNSceneSourceStatusError; the error of a failed read is its underlying error).
++ (instancetype)sceneWithURL:(NSURL *)url options:(NSDictionary *)options error:(NSError **)error;
+
 @property (nonatomic, readonly, retain) SCNNode *rootNode;
 
 @end

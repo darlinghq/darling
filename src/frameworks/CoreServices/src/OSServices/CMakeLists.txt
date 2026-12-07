@@ -14,6 +14,11 @@ add_framework(OSServices
 
 	SOURCES
 		Power.c
+		OTUtils.c
+		OTEngine.c
+		OTEndpoint.c
+		OTInet.c
+		OTOptions.c
 
 	DEPENDENCIES
 		CoreFoundation

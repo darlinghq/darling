@@ -22,6 +22,78 @@
 
 @implementation NSAttributeDictionary
 
+// QUIRK: +newWithDictionary: of nil or of an empty dictionary answers the shared empty instance, retained, and not a new
+// object. Not documented. Evidence: black-box observation on macOS 26.7.3 and 10.14.4 (tier 2): the pointers returned by
+// +emptyAttributeDictionary, +newWithDictionary:nil and +newWithDictionary:@{} (also an empty NSMutableDictionary) are
+// identical. Test: tests/src/uifoundation_attribute_dictionary.m ("QUIRK" cases).
++ (id)emptyAttributeDictionary
+{
+    static NSAttributeDictionary *empty;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ empty = [[self alloc] initWithDictionary:@{}]; });
+    return empty;
+}
+
++ (id)newWithDictionary:(NSDictionary *)dictionary
+{
+    if ([dictionary count] == 0) {
+        return [[self emptyAttributeDictionary] retain];
+    }
+    return [[self alloc] initWithDictionary:dictionary];
+}
+
+// QUIRK: -newWithKey:object: answers a +1 retained NSAttributeDictionary holding the receiver's entries with key set to
+// object, without changing the receiver. There is no class method of this name. Not documented. Evidence: black-box
+// observation on macOS 26.7.3 and 10.14.4 (tier 2): the class has the instance method and no +newWithKey:object:; calling
+// it on the shared empty instance gives a one-entry dictionary, on a populated one adds or replaces the key, and a
+// non-NSCopying key raises NSInvalidArgumentException. The system class leaves a nil key and a nil object undefined (they
+// are stored as garbage and as an empty value); here a nil key answers the receiver retained, and a nil object removes the
+// key (an empty result is the shared empty instance, as for +newWithDictionary:), the conservative reading.
+// Test: tests/src/uifoundation_attribute_dictionary.m ("newWithKey:object:" cases).
+- (id)newWithKey:(id)key object:(id)object
+{
+    if (key == nil) {
+        return [self retain];
+    }
+    NSMutableDictionary *copy = _attributes ? [_attributes mutableCopy] : [self mutableCopy];
+    id result = nil;
+    @try {
+        if (object != nil) {
+            [copy setObject:object forKey:key];
+        } else {
+            [copy removeObjectForKey:key];
+        }
+        result = [[self class] newWithDictionary:copy];
+    } @finally {
+        [copy release];
+    }
+    return result;
+}
+
+// The NSDictionary primitive that -initWithDictionary:, +dictionaryWithObject:forKey: and keyed decoding all funnel into.
+- (id)initWithObjects:(const id [])objects forKeys:(const id <NSCopying> [])keys count:(NSUInteger)count
+{
+    @try {
+        _attributes = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+    } @catch (id exc) {
+        [self release];
+        @throw;
+    }
+    return self;
+}
+
+- (NSUInteger)count { return [_attributes count]; }
+- (id)objectForKey:(id)key { return [_attributes objectForKey:key]; }
+- (NSEnumerator *)keyEnumerator { return [_attributes keyEnumerator]; }
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+
+- (void)dealloc
+{
+    [_attributes release];
+    [super dealloc];
+}
+
+// Selectors this class does not implement keep going through the stub forwarding, as before.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

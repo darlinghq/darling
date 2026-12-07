@@ -1,0 +1,68 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#ifndef _CS_CODEFRAGMENTS_H
+#define _CS_CODEFRAGMENTS_H
+#include <CoreServices/MacTypes.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if !__LP64__
+typedef OSType CFragArchitecture;
+enum {
+	kPowerPCCFragArch = 'pwpc',
+	kMotorola68KCFragArch = 'm68k',
+	kAnyCFragArch = 0x3F3F3F3F
+};
+
+typedef struct OpaqueCFragConnectionID* CFragConnectionID;
+typedef OptionBits CFragLoadOptions;
+enum {
+	kReferenceCFrag = 0x0001,
+	kFindCFrag = 0x0002,
+	kPrivateCFragCopy = 0x0005
+};
+
+enum {
+	kUnresolvedCFragSymbolAddress = 0
+};
+
+typedef UInt8 CFragSymbolClass;
+enum {
+	kCodeCFragSymbol = 0,
+	kDataCFragSymbol = 1,
+	kTVectorCFragSymbol = 2,
+	kTOCCFragSymbol = 3,
+	kGlueCFragSymbol = 4
+};
+
+// The Code Fragment Manager loads PEF fragments; this system has no PEF loader, so both calls report
+// that the service is not implemented, as the Mac OS X releases that still ship the symbols do.
+OSErr GetSharedLibrary(ConstStr63Param libName, CFragArchitecture archType, CFragLoadOptions options,
+	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage);
+OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAddr, CFragSymbolClass* symClass);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

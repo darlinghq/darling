@@ -20,9 +20,16 @@
 #ifndef UTCUTILS_H
 #define UTCUTILS_H
 
+#include <stdint.h>
+#include <CoreServices/MacTypes.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+enum {
+	kUTCDefaultOptions = 0
+};
 
 #pragma pack(2)
 typedef struct UTCDateTime
@@ -38,6 +45,17 @@ typedef UTCDateTime** UTCDateTimeHandle;
 typedef UTCDateTime LocalDateTime;
 typedef LocalDateTime* LocalDateTimePtr;
 typedef LocalDateTime** LocalDateTimeHandle;
+
+#if !__LP64__
+OSStatus ConvertLocalTimeToUTC(UInt32 localSeconds, UInt32* utcSeconds);
+OSStatus ConvertUTCToLocalTime(UInt32 utcSeconds, UInt32* localSeconds);
+OSStatus ConvertUTCToLocalDateTime(const UTCDateTime* utcDateTime, LocalDateTime* localDateTime);
+OSStatus ConvertLocalToUTCDateTime(const LocalDateTime* localDateTime, UTCDateTime* utcDateTime);
+OSStatus GetUTCDateTime(UTCDateTime* utcDateTime, OptionBits options);
+OSStatus SetUTCDateTime(const UTCDateTime* utcDateTime, OptionBits options);
+OSStatus GetLocalDateTime(LocalDateTime* localDateTime, OptionBits options);
+OSStatus SetLocalDateTime(const LocalDateTime* localDateTime, OptionBits options);
+#endif
 
 #ifdef __cplusplus
 }

@@ -234,6 +234,9 @@ ControlPartCode GetControlHilite(ControlRef inControl);
 #ifndef __LP64__
 void HiliteControl(ControlRef theControl, ControlPartCode hiliteState);
 void Draw1Control(ControlRef theControl);
+void DrawControlInCurrentPort(ControlRef inControl);
+OSErr SetControlVisibility(ControlRef inControl, Boolean inIsVisible, Boolean inDoDraw);
+MenuHandle GetControlPopupMenuHandle(ControlRef inControl);
 void DrawControls(WindowRef theWindow);
 void UpdateControls(WindowRef inWindow, RgnHandle inRegion);
 #endif

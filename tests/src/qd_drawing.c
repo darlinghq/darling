@@ -1,32 +1,18 @@
 // QuickDraw drawing on GWorld pixel memory (32-bit only). Every check reads back real pixels
 // or state. Build for i386 against QD and run with `darling shell`. Exits non-zero on failure.
 #include <QD/QD.h>
+#include <CommonPanels/ColorPicker.h>
 #include <CarbonCore/MacMemory.h>
 #include <stdio.h>
 #include <string.h>
 
-#pragma pack(push, 2)
-typedef struct { UInt8 pat[8]; } Pat;
-typedef struct { Point pnLoc; Point pnSize; short pnMode; Pat pnPat; } PenState;
-typedef struct { SInt16 data[16]; SInt16 mask[16]; Point hotSpot; } Cursor;
-typedef struct { UInt16 hue, saturation, value; } HSV;
-#pragma pack(pop)
-
-void RGBForeColor(const RGBColor *); void RGBBackColor(const RGBColor *);
-void PaintRect(const Rect *); void EraseRect(const Rect *); void FrameRect(const Rect *);
-void InvertRect(const Rect *); void FillRect(const Rect *, const Pat *);
-void PenSize(short, short); void PenNormal(void); void MoveTo(short, short); void LineTo(short, short);
-void ClipRect(const Rect *); void GetCPixel(short, short, RGBColor *);
-void GetPenState(PenState *); void HidePen(void); void ShowPen(void);
-Pat *GetQDGlobalsGray(Pat *); Cursor *GetQDGlobalsArrow(Cursor *);
-void HSV2RGB(const HSV *, RGBColor *);
-const BitMap *GetPortBitMapForCopyBits(CGrafPtr);
-void CopyBits(const BitMap *, const BitMap *, const Rect *, const Rect *, short, RgnHandle);
-void ScrollRect(const Rect *, short, short, RgnHandle);
-GWorldFlags UpdateGWorld(GWorldPtr *, short, const Rect *, CTabHandle, GDHandle, GWorldFlags);
-void GetGWorld(CGrafPtr *, GDHandle *); void SetGWorld(CGrafPtr, GDHandle);
-void ForeColor(long); void GetForeColor(RGBColor *);
-void TextFont(short); short GetPortTextFont(CGrafPtr);
+#ifdef __LP64__
+int main(void)
+{
+	printf("PASSED (QuickDraw is 32-bit only)\n");
+	return 0;
+}
+#else
 
 static int g_failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %d: %s\n", __LINE__, #c); g_failures++; } } while (0)
@@ -88,7 +74,7 @@ int main(void)
 	ClipRect(&r);
 
 	// Patterns: gray alternates fore and back colors.
-	Pat gray; GetQDGlobalsGray(&gray);
+	Pattern gray; GetQDGlobalsGray(&gray);
 	SetRect(&r, 24, 0, 32, 8); FillRect(&r, &gray);
 	CHECK(same(24, 0, blue) && same(25, 0, white) && same(24, 1, white) && same(25, 1, blue));
 
@@ -130,7 +116,7 @@ int main(void)
 	TextFont(4); CHECK(GetPortTextFont(g) == 4);
 
 	// HSV and the arrow cursor.
-	HSV hsv = {0, 65535, 65535}; RGBColor out; HSV2RGB(&hsv, &out);
+	HSVColor hsv = {0, 65535, 65535}; RGBColor out; HSV2RGB(&hsv, &out);
 	CHECK(out.red == 0xFFFF && out.green == 0 && out.blue == 0);
 	Cursor arrow; GetQDGlobalsArrow(&arrow); CHECK(arrow.hotSpot.h == 1 && arrow.hotSpot.v == 1 && arrow.data[1] == 0x4000);
 
@@ -139,3 +125,5 @@ int main(void)
 	printf("%s\n", g_failures ? "FAILED" : "PASSED");
 	return g_failures != 0;
 }
+
+#endif

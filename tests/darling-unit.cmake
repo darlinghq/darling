@@ -147,7 +147,8 @@ endif()
 execute_process(COMMAND ${CMAKE_COMMAND} -S "${work}/src" -B "${work}/missing" -G "Unix Makefiles"
 	-DDARLING_PREBUILT_UNITS=base -DDARLING_UNITS_DIR=${work}/nowhere
 	RESULT_VARIABLE result ERROR_VARIABLE error OUTPUT_QUIET)
-if (result EQUAL 0 OR NOT error MATCHES "does not exist")
+# CMake wraps the message to its line width, so a line may break between any of the words
+if (result EQUAL 0 OR NOT error MATCHES "does[ \t\r\n]+not[ \t\r\n]+exist")
 	message(SEND_ERROR "a missing unit description must fail (exit ${result}): ${error}")
 endif()
 if (NOT DEFINED ENV{KEEP_UNIT_TEST})

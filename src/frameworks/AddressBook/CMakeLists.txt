@@ -311,6 +311,7 @@ add_framework(AddressBook
         src/ABTemplatePreferencesSaving.m
         src/ABRectObject.m
         src/ABRecord.m
+        src/ABMultiValue.m
         src/ABPackedImage.m
         src/ABMutablePackedImage.m
         src/ABImportRecordFactory.m

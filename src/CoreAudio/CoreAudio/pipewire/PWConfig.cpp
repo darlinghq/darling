@@ -14,6 +14,115 @@ the Free Software Foundation, either version 3 of the License, or
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
+
+namespace {
+std::vector<PWDeviceInfo> g_devices;
+
+const PWDeviceInfo* findDefault(bool input)
+{
+	for (const auto& device : g_devices)
+	{
+		if (device.input == input && device.isDefault)
+			return &device;
+	}
+	return nullptr;
+}
+
+const PWDeviceInfo* findByID(AudioObjectID deviceID)
+{
+	for (const auto& device : g_devices)
+	{
+		if (device.id == deviceID)
+			return &device;
+	}
+	return nullptr;
+}
+}
+
+bool PWRefreshAudioDevices()
+{
+	constexpr uint32_t kMaxNodes = 128;
+	darling_pw_audio_node nodes[kMaxNodes];
+	const int count = darling_pw_enumerate_audio_nodes(nodes, kMaxNodes);
+	if (count <= 0)
+		return false;
+
+	std::vector<PWDeviceInfo> devices;
+	devices.reserve(static_cast<size_t>(count));
+	for (int i = 0; i < count; i++)
+	{
+		const auto& node = nodes[i];
+		PWDeviceInfo device;
+		device.nodeId = node.id;
+		device.name = node.description[0] ? node.description : node.name;
+		if (node.name[0] && device.name != node.name)
+			device.name += " (" + std::string(node.name) + ")";
+		// The node name is what the server keeps stable for a device, so the UID
+		// that applications store for a preferred device survives restarts. The
+		// global id (different on every server start) only disambiguates nodes
+		// that publish no name or the same one.
+		device.uid = "PipeWire:" + std::string(node.name);
+		if (!node.name[0])
+			device.uid += std::to_string(node.id);
+		for (const auto& other : devices)
+		{
+			if (other.uid == device.uid)
+			{
+				device.uid += ":" + std::to_string(node.id);
+				break;
+			}
+		}
+		device.input = node.input != 0;
+		device.isDefault = node.is_default != 0;
+		device.channels = node.channels ? node.channels : 2;
+		device.rate = node.rate ? node.rate : 48000;
+		devices.push_back(std::move(device));
+	}
+
+	// Enumeration order is the registry's, which is not stable across server
+	// restarts. Sorting by identity keeps the HAL IDs and UIDs of a given node
+	// the same as long as the node exists.
+	std::sort(devices.begin(), devices.end(), [](const PWDeviceInfo& a, const PWDeviceInfo& b) {
+		if (a.input != b.input)
+			return !a.input;
+		return a.uid < b.uid;
+	});
+	std::vector<std::pair<std::string, AudioObjectID>> previousIds;
+	for (const auto& device : g_devices)
+		previousIds.emplace_back(device.uid, device.id);
+	for (size_t i = 0; i < devices.size(); i++)
+	{
+		AudioObjectID id = kPWDeviceObjectBase + static_cast<AudioObjectID>(i);
+		for (const auto& previous : previousIds)
+		{
+			if (previous.first == devices[i].uid)
+			{
+				id = previous.second;
+				break;
+			}
+		}
+		devices[i].id = id;
+	}
+	g_devices = std::move(devices);
+	return true;
+}
+
+const std::vector<PWDeviceInfo>& PWAudioDevices()
+{
+	return g_devices;
+}
+
+const PWDeviceInfo* PWDeviceInfoForID(AudioObjectID deviceID)
+{
+	if (const auto* device = findByID(deviceID))
+		return device;
+	if (deviceID == kPWDefaultOutputObject || deviceID == kPWSystemOutputObject)
+		return findDefault(false);
+	if (deviceID == kPWDefaultInputObject)
+		return findDefault(true);
+	return nullptr;
+}
 
 bool PWIsStreamObject(AudioObjectID objectID, AudioObjectID* deviceID)
 {
@@ -31,8 +140,10 @@ const char* PWUIDForDevice(AudioObjectID deviceID)
 		case kPWDefaultOutputObject: return "PipeWire:Output";
 		case kPWDefaultInputObject: return "PipeWire:Input";
 		case kPWSystemOutputObject: return "PipeWire:SystemOutput";
-		default: return nullptr;
+		default: break;
 	}
+	const auto* device = findByID(deviceID);
+	return device ? device->uid.c_str() : nullptr;
 }
 
 AudioObjectID PWDeviceForUID(const char* uid)
@@ -40,16 +151,38 @@ AudioObjectID PWDeviceForUID(const char* uid)
 	if (!uid)
 		return kAudioObjectUnknown;
 	if (!std::strcmp(uid, "PipeWire:Output"))
-		return kPWDefaultOutputObject;
+		return PWDefaultOutputDevice();
 	if (!std::strcmp(uid, "PipeWire:Input"))
-		return kPWDefaultInputObject;
+		return PWDefaultInputDevice();
 	if (!std::strcmp(uid, "PipeWire:SystemOutput"))
-		return kPWSystemOutputObject;
+		return PWSystemOutputDevice();
+	for (const auto& device : g_devices)
+	{
+		if (device.uid == uid)
+			return device.id;
+	}
 	return kAudioObjectUnknown;
 }
 
+AudioObjectID PWDefaultOutputDevice()
+{
+	const auto* device = findDefault(false);
+	return device ? device->id : kPWDefaultOutputObject;
+}
+
+AudioObjectID PWDefaultInputDevice()
+{
+	const auto* device = findDefault(true);
+	return device ? device->id : kPWDefaultInputObject;
+}
+
+AudioObjectID PWSystemOutputDevice()
+{
+	return PWDefaultOutputDevice();
+}
+
 bool PWStreamConfigForASBD(const AudioStreamBasicDescription& asbd, bool capture,
-	const char* role, darling_pw_stream_config* out)
+	uint32_t targetId, const char* role, darling_pw_stream_config* out)
 {
 	if (!out || !asbd.mChannelsPerFrame || asbd.mSampleRate <= 0
 		|| asbd.mSampleRate > 0xffffffffULL)
@@ -60,6 +193,7 @@ bool PWStreamConfigForASBD(const AudioStreamBasicDescription& asbd, bool capture
 	out->capture = capture ? 1 : 0;
 	out->name = "CoreAudio";
 	out->role = role ? role : (capture ? "capture" : "playback");
+	out->target_id = targetId;
 	out->rate = static_cast<uint32_t>(asbd.mSampleRate);
 	out->channels = asbd.mChannelsPerFrame;
 	return true;

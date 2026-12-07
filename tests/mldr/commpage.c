@@ -1,7 +1,6 @@
 // Host-side test of mldr's commpage_setup(): the commpage is mapped at its
 // fixed address without replacing anything already there (setup exits with
 // status 1 instead), it is filled in, and it is read-only afterwards.
-// Built as a 64-bit program, and as a 32-bit one where mldr32 is built.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -132,6 +131,11 @@ static int protections(uintptr_t unused)
 		return 10;
 	if (*(volatile uint16_t*) _COMM_PAGE_VERSION != _COMM_PAGE_THIS_VERSION)
 		return 11;
+#if defined(__x86_64__)
+	// the CPU count: a field of the capabilities, which the byte at _COMM_PAGE_NCPUS is part of
+	if ((*(volatile uint32_t*) _COMM_PAGE_CPU_CAPABILITIES & kNumCPUs) == 0 || *(volatile uint8_t*) _COMM_PAGE_NCPUS == 0)
+		return 15;
+#endif
 
 	perms_at(base, p);
 	if (strcmp(p, "r--p") != 0)
@@ -144,13 +148,56 @@ static int protections(uintptr_t unused)
 	return 0;
 }
 
+// x86 guests of the emulator backend on a host of another architecture (commpage.c).
+#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__)
+#define TEST_EMU_X86_GUEST 1
+#else
+#define TEST_EMU_X86_GUEST 0
+#endif
+
+#if TEST_EMU_X86_GUEST
+// The commpage of an emulated x86 guest: x86_64 when is64, i386 otherwise.
+static int protections_x86_guest(uintptr_t is64)
+{
+	char p[8];
+	uintptr_t base = commpage_address_arch(is64, true);
+	size_t length = commpage_length_arch(is64, true);
+
+	if (base != (is64 ? 0x00007fffffe00000ULL : 0xffff0000UL) || length != 4096)
+		return 20;
+
+	commpage_setup_arch(is64, true);
+
+	if (strcmp((const char*) base, is64 ? "commpage 64-bit" : "commpage 32-bit") != 0)
+		return 21;
+	if (*(volatile uint16_t*)(base + 0x01E) != 14)
+		return 22;
+	uint64_t caps64 = *(volatile uint64_t*)(base + 0x010);
+	if ((caps64 & 0x4000000000000000ULL) == 0 || (caps64 & 0x00000200ULL) == 0)
+		return 23;
+	uint8_t expected_shift = (uint8_t)__builtin_ctzl(sysconf(_SC_PAGESIZE));
+	if (*(volatile uint8_t*)(base + 0x04D) != expected_shift ||
+	    *(volatile uint8_t*)(base + 0x04E) != expected_shift)
+		return 24;
+	if (*(volatile uint8_t*)(base + 0x022) == 0)
+		return 27;
+
+	perms_at(base, p);
+	if (strcmp(p, "r--p") != 0)
+		return 25;
+	if (!write_faults((volatile uint8_t*) base))
+		return 26;
+	return 0;
+}
+#endif
+
 int main(void)
 {
 	uintptr_t base = area_base();
 	size_t length = area_length();
 
-	// A 32-bit process may find its own stack in the range; mldr32 then
-	// executes itself again (ensure_top_range_free()). Nothing to test then.
+	// The process may find its own stack in the range; mldr then executes
+	// itself again (ensure_top_range_free()). Nothing to test then.
 	void* probe = mmap((void*) base, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (probe != (void*) base) {
 		printf("SKIP: the commpage range is not free in this process\n");
@@ -161,6 +208,14 @@ int main(void)
 	check(in_child(protections, 0) == 0, "free range: filled in, every page r--p, writes fault");
 	check(in_child(occupied, base) == 1, "a mapping at the start of the range is not replaced");
 	check(in_child(occupied, base + length - 4096) == 1, "a mapping at the end of the range is not replaced");
+#if TEST_EMU_X86_GUEST && DARLING_EMU_GUEST_X86_64
+	check(in_child(protections_x86_guest, 1) == 0,
+		"x86_64 guest commpage: mapped at 0x7fffffe00000, version 14, kIsTranslated, r--p");
+#endif
+#if TEST_EMU_X86_GUEST && DARLING_EMU_GUEST_I386
+	check(in_child(protections_x86_guest, 0) == 0,
+		"i386 guest commpage: mapped at 0xffff0000, signature 32-bit, the same x86 offsets (version 14, page shifts at 0x4d and 0x4e), r--p");
+#endif
 
 	return failures ? 1 : 0;
 }

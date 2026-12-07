@@ -18,6 +18,8 @@
 */
 
 #import <SceneKit/SCNView.h>
+#import <AppKit/NSColor.h>
+#import <AppKit/NSGraphics.h>
 #import <darling-stub-forwarding.h>
 
 @implementation SCNView
@@ -26,6 +28,11 @@
 @synthesize backgroundColor = _backgroundColor;
 @synthesize delegate = _delegate;
 @synthesize rendersContinuously = _rendersContinuously;
+@synthesize allowsCameraControl = _allowsCameraControl;
+@synthesize autoenablesDefaultLighting = _autoenablesDefaultLighting;
+@synthesize loops = _loops;
+@synthesize playing = _playing;
+@synthesize jitteringEnabled = _jitteringEnabled;
 
 - (void)prepareObjects:(NSArray *)objects withCompletionHandler:(void (^)(BOOL))completionHandler
 {
@@ -36,13 +43,50 @@
 
 - (void)play:(id)sender
 {
+    _playing = YES;
+}
+
+- (void)pause:(id)sender
+{
+    _playing = NO;
+}
+
+- (void)stop:(id)sender
+{
+    _playing = NO;
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    // NSView restores the frame, subviews, autoresizing mask, and constraints
-    // recorded by Interface Builder. SceneKit rendering state is not decoded yet.
-    return [super initWithCoder:coder];
+    // NSView restores the frame, subviews, autoresizing mask, and constraints recorded by Interface Builder.
+    // The scene itself is not stored in the nib: only the presentation settings are.
+    if ((self = [super initWithCoder:coder])) {
+        if ([coder containsValueForKey:@"allowsCameraControl"])
+            _allowsCameraControl = [coder decodeBoolForKey:@"allowsCameraControl"];
+        if ([coder containsValueForKey:@"autoenablesDefaultLighting"])
+            _autoenablesDefaultLighting = [coder decodeBoolForKey:@"autoenablesDefaultLighting"];
+        if ([coder containsValueForKey:@"loops"])
+            _loops = [coder decodeBoolForKey:@"loops"];
+        if ([coder containsValueForKey:@"playing"])
+            _playing = [coder decodeBoolForKey:@"playing"];
+        if ([coder containsValueForKey:@"jitteringEnabled"])
+            _jitteringEnabled = [coder decodeBoolForKey:@"jitteringEnabled"];
+        if ([coder containsValueForKey:@"backgroundColor"])
+            _backgroundColor = [[coder decodeObjectForKey:@"backgroundColor"] retain];
+    }
+    return self;
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSLog(@"SCNView: SceneKit rendering is not implemented; views only draw their background color");
+    });
+    if (!_backgroundColor)
+        return;
+    [_backgroundColor set];
+    NSRectFillUsingOperation(dirtyRect, NSCompositingOperationSourceOver);
 }
 
 - (void)dealloc

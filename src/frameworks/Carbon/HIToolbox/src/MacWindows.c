@@ -82,9 +82,12 @@ struct OpaqueWindowPtr
 	bool visible;
 	bool active;
 	bool collapsed;          // minimized: not on screen, still a window of the application
-	bool zoomed;             // in the standard state of ZoomWindow
+	bool hilited;            // IsWindowHilited(): follows the activation, HiliteWindow() sets it on its own
 	bool appHidden;          // taken off the screen by Hide of the application
-	Rect userContent;        // the content area before the window was zoomed
+	Rect userContent;        // the content area of the user state, which ZoomWindow() goes back to
+	bool zoomedOut;          // ZoomWindow() put the window in its standard state, and it was not resized since
+	Rect appContent;         // the content area that the program (or this framework) put the window in last; what the
+	                         // content area differs from it by, the window system changed: the user moved the window
 	bool updatePending;      // a kEventWindowUpdate is queued
 	bool inUpdate;
 	RgnHandle updateRegion;
@@ -94,9 +97,22 @@ struct OpaqueWindowPtr
 	bool hasBrush;           // the background is a theme brush
 	SInt16 brush;
 	CGRect controlsDirty;    // classic windows: what the controls changed in (window coordinates)
+	int stripHeight;         // the menu strip above the content (part of the window system's window), 0 for none
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
+	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
+	SInt16 kind;             // GetWindowKind()
+	RGBColor contentColor;
+	bool hasContentColor;
+	WindowGroupRef group;    // NULL: the default group of the window's class
 	struct OpaqueWindowPtr* next;   // behind this one
+};
+
+struct OpaqueWindowGroupRef
+{
+	atomic_int retainCount;
+	SInt32 level;
+	WindowGroupAttributes attributes;
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -110,6 +126,7 @@ static bool g_focusCheckQueued;
 
 // The default handler of every window: what a window does when its handlers did not handle an event
 static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, void* userData);
+static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags);
 
 
 static CGSConnectionID connection(void)
@@ -283,7 +300,16 @@ static void setActive(WindowRef window, bool active)
 	if (window->active == active)
 		return;
 	window->active = active;
+	window->hilited = active;
 	_HIControlsWindowActivationChanged(window);
+#ifndef __LP64__
+	if (window->classic)
+	{
+		// The program gets an activate event from the Event Manager
+		postWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated, NULL);
+		return;
+	}
+#endif
 	// QUIRK: kEventWindowActivated and kEventWindowDeactivated are followed by kEventWindowHandleActivate
 	// and kEventWindowHandleDeactivate for the window. Not documented in this order. Evidence: black-box
 	// observation on macOS 26.7.3 x86_64 (tier 2, mac-probes/carbon-windows/probe-windows64.c); Mojave
@@ -356,7 +382,11 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	}
 #endif
 	if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
+	{
 		flags |= kWindowBoundsChangeSizeChanged;
+		if (!(flags & kWindowBoundsChangeZoom))
+			window->zoomedOut = false;
+	}
 	if (now->left != previous.left || now->top != previous.top)
 		flags |= kWindowBoundsChangeOriginChanged;
 
@@ -438,7 +468,7 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			break;
 		case kCGSWindowEventBounds:
 		{
-			Rect now = { (short) rect.origin.y, (short) rect.origin.x,
+			Rect now = { (short) rect.origin.y + window->stripHeight, (short) rect.origin.x,
 				(short) (rect.origin.y + rect.size.height), (short) (rect.origin.x + rect.size.width) };
 
 			windowBoundsChanged(window, &now, 0);
@@ -526,6 +556,7 @@ static void portFlushed(CFNotificationCenterRef center, void* observer, CFNotifi
 	}
 	if (image)
 	{
+		origin.y += window->stripHeight;
 		_CGSWindowDrawImage(connection(), window->cgsWindow, image, origin);
 		CGImageRelease(image);
 	}
@@ -691,6 +722,9 @@ static Rect frameOfClass(WindowClass cls, WindowAttributes attributes)
 			return (Rect) { (attributes & kWindowNoTitleBarAttribute) ? 0 : 22, 0, 0, 0 };
 		case kFloatingWindowClass:
 		case kUtilityWindowClass:
+			// A side title bar is 16 points wide, on the left (Mojave 10.14.4 i386, tier 2, wprobe.c)
+			if (attributes & kWindowSideTitlebarAttribute)
+				return (Rect) { 0, 16, 0, 0 };
 			return (Rect) { (attributes & kWindowNoTitleBarAttribute) ? 0 : 12, 0, 0, 0 };
 		case kDrawerWindowClass:
 			return (Rect) { 11, 11, 11, 11 };
@@ -701,6 +735,17 @@ static Rect frameOfClass(WindowClass cls, WindowAttributes attributes)
 		default:
 			return (Rect) { 0, 0, 0, 0 };
 	}
+}
+
+// The frame the window has now: that of its class, with the menu strip between the title bar and the content.
+// The content region does not change with the strip (its place is where the program put it); the strip is part
+// of the structure region, as the strip of an AppKit window is part of its frame.
+static Rect frameOfWindow(WindowRef window)
+{
+	Rect frame = frameOfClass(window->windowClass, window->attributes);
+
+	frame.top += window->stripHeight;
+	return frame;
 }
 
 static const EventTypeSpec kDefaultHandlerTypes[] = {
@@ -772,6 +817,15 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	window->target = _HICreateEventTarget(GetApplicationEventTarget());
 	window->compositing = (attr & kWindowCompositingAttribute) != 0;
 	window->controlsDirty = CGRectNull;
+	window->kind = 8;   // userKind
+	// QUIRK: the user state of a new window is its content rectangle moved up by the height of the frame above
+	// the content (the title bar), so that the window is where its structure was after a zoom to the user
+	// state, 22 points higher than it was made. Not documented. Evidence: black-box observation on Mojave 10.14.4
+	// i386 (tier 2, probe-wm.c: GetWindowUserState() of documents made at two places).
+	// Test: test_classic_zoom_window in tests/src/classic_window_manager.c
+	window->userContent = *rect;
+	OffsetRect(&window->userContent, 0, -frameOfClass(cls, attr).top);
+	window->appContent = *rect;
 
 	_CGSWindowSetStyle(connection(), wid, style);
 	CGSSetWindowLevel(connection(), wid, levelOfClass(cls));
@@ -803,6 +857,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 
 	_HIControlsWindowCreated(window);
 	*newWindow = window;
+	_HIMenuStripsChanged();
 	return noErr;
 }
 
@@ -842,6 +897,7 @@ static void destroyWindow(WindowRef window)
 	_HIDestroyEventTarget(window->target);
 	window->magic = 0;
 	free(window);
+	_HIMenuStripsChanged();
 }
 
 void DisposeWindow(WindowRef window)
@@ -921,6 +977,7 @@ void ShowWindow(WindowRef window)
 #else
 	scheduleUpdate(window);
 #endif
+	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowShown, NULL);
 
 	// With no active window the window that appears is it
@@ -936,6 +993,7 @@ void HideWindow(WindowRef window)
 	sendWindowEvent(window, kEventWindowHiding, NULL);
 	window->visible = false;
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
+	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowHidden, NULL);
 
 	if (window == g_activeWindow)
@@ -1109,12 +1167,14 @@ OSStatus ActivateWindow(WindowRef window, Boolean inActivate)
 		if (!isFloating(window))
 			g_activeWindow = window;
 		setActive(window, true);
+		window->hilited = true;
 	}
 	else
 	{
 		if (g_activeWindow == window)
 			g_activeWindow = NULL;
 		setActive(window, false);
+		window->hilited = false;
 	}
 	return noErr;
 }
@@ -1191,26 +1251,79 @@ OSStatus CollapseAllWindows(Boolean collapse)
 	return noErr;
 }
 
-// The standard state of a zoomed window is as much of the main display as the menu bar and the window frame
-// leave
+// The standard state of a zoomed window: the structure of the window fills the main display less the menu bar,
+// inset by 3 points on every side. QUIRK: observed on Mojave 10.14.4 i386 (tier 2, probe-wm.c): the structure of a
+// window zoomed out is the rectangle that GetAvailableWindowPositioningBounds() gives (there the Dock took the
+// bottom of the screen and the menu bar and the line under it the top), less 3 points on each side, and the
+// content is what the frame leaves of it. The Window Manager documents only that the standard state is in the
+// window state structure. There is no Dock to leave room for here.
+// Test: test_classic_zoom_window in tests/src/classic_window_manager.c
+static Rect standardContentOf(WindowRef window)
+{
+	enum { kZoomInset = 3 };
+	CGRect screen = CGDisplayBounds(CGMainDisplayID());
+	Rect frame = frameOfWindow(window);
+	short bar = GetMBarHeight();
+	short top = (bar ? bar + 1 : 0) + kZoomInset;
+
+	return (Rect) { top + frame.top, (short) screen.origin.x + kZoomInset + frame.left,
+		(short) (screen.origin.y + screen.size.height) - kZoomInset - frame.bottom,
+		(short) (screen.origin.x + screen.size.width) - kZoomInset - frame.right };
+}
+
+// A window system that does not let a program place a window (Wayland) keeps the origin it gave: then the window is
+// in the standard state when it has the size of it, after ZoomWindow() asked for it
+static bool inStandardState(WindowRef window)
+{
+	Rect standard = standardContentOf(window);
+
+	if (EqualRect(&window->content, &standard))
+		return true;
+	return window->zoomedOut && window->content.right - window->content.left == standard.right - standard.left &&
+		window->content.bottom - window->content.top == standard.bottom - standard.top;
+}
+
+static bool canZoom(WindowRef window)
+{
+	return window && (window->attributes & (kWindowFullZoomAttribute | kWindowHorizontalZoomAttribute | kWindowVerticalZoomAttribute));
+}
+
+// Puts the window in its standard state or in its user state, and tells the program (the zoom of the standard
+// window handler and ZoomWindow()). Nothing happens when the window is where it is to go.
+static void zoomWindowTo(WindowRef window, bool standard)
+{
+	Rect bounds = standard ? standardContentOf(window) : window->userContent;
+	Rect before = window->content;
+
+	if (EqualRect(&bounds, &before))
+		return;
+	// A window that the user moved or resized in the window system goes back there; one that the program put where
+	// it is (MoveWindow, SizeWindow) does not: the user state is what the program set (QUIRK: see ZoomWindow)
+	if (standard && !inStandardState(window) && !EqualRect(&window->content, &window->appContent))
+		window->userContent = window->content;
+	window->zoomedOut = standard;
+	applyBounds(window, &bounds, kWindowBoundsChangeZoom);
+	// The window system kept the window as it was
+	if (EqualRect(&before, &window->content))
+		return;
+	sendWindowEvent(window, kEventWindowZoomed, NULL);
+#ifndef __LP64__
+	// The whole content is drawn again, also when its size is the same
+	InvalWindowRect(window, &(Rect) { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left });
+#endif
+}
+
+// The zoom that the standard window handler does for the command or the zoom box: to the standard state, or back
+// to the user state of the window; what the window was before is that user state
 static void zoomWindow(WindowRef window)
 {
-	Rect bounds;
-
-	if (window->zoomed)
-		bounds = window->userContent;
+	if (inStandardState(window))
+		zoomWindowTo(window, false);
 	else
 	{
-		CGRect screen = CGDisplayBounds(CGMainDisplayID());
-
 		window->userContent = window->content;
-		bounds.top = (short) (GetMBarHeight() + _HIWindowStructureTop(window) + 2);
-		bounds.left = 2;
-		bounds.bottom = (short) (screen.size.height - 2);
-		bounds.right = (short) (screen.size.width - 2);
+		zoomWindowTo(window, true);
 	}
-	window->zoomed = !window->zoomed;
-	SetWindowBounds(window, kWindowContentRgn, &bounds);
 }
 
 static bool canCollapse(WindowRef window)
@@ -1635,7 +1748,7 @@ OSStatus RemoveWindowProperty(WindowRef window, OSType propertyCreator, OSType p
 #pragma mark Position and size
 
 // The structure region is the content with the frame the window system adds (frameOfClass()); the title
-// bar is its top part
+// bar is its top part (the left part of a window with a side title bar)
 static bool hasTitleBar(WindowRef window)
 {
 	switch (window->windowClass)
@@ -1651,6 +1764,34 @@ static bool hasTitleBar(WindowRef window)
 	}
 }
 
+static Rect structureOf(WindowRef window)
+{
+	Rect frame = frameOfWindow(window);
+
+	return (Rect) { window->content.top - frame.top, window->content.left - frame.left,
+		window->content.bottom + frame.bottom, window->content.right + frame.right };
+}
+
+static Rect titleBarOf(WindowRef window)
+{
+	Rect structure = structureOf(window);
+
+	if (window->attributes & kWindowSideTitlebarAttribute)
+		return (Rect) { window->content.top, structure.left, window->content.bottom, window->content.left };
+	return (Rect) { structure.top, window->content.left, window->content.top - window->stripHeight, window->content.right };
+}
+
+static bool pointInRect(const Rect* r, Point p)
+{
+	return p.h >= r->left && p.h < r->right && p.v >= r->top && p.v < r->bottom;
+}
+
+// The strip is in the frame between the title bar and the content
+static Rect stripOf(WindowRef window)
+{
+	return (Rect) { window->content.top - window->stripHeight, window->content.left, window->content.top, window->content.right };
+}
+
 OSStatus GetWindowBounds(WindowRef window, WindowRegionCode regionCode, Rect* globalBounds)
 {
 	// QUIRK: a NULL window is paramErr here, not errInvalidWindowPtr. Evidence: black-box observation on
@@ -1663,8 +1804,6 @@ OSStatus GetWindowBounds(WindowRef window, WindowRegionCode regionCode, Rect* gl
 	if (!globalBounds)
 		return paramErr;
 
-	Rect frame = frameOfClass(window->windowClass, window->attributes);
-
 	switch (regionCode)
 	{
 		case kWindowContentRgn:
@@ -1672,8 +1811,7 @@ OSStatus GetWindowBounds(WindowRef window, WindowRegionCode regionCode, Rect* gl
 			*globalBounds = window->content;
 			return noErr;
 		case kWindowStructureRgn:
-			*globalBounds = (Rect) { window->content.top - frame.top, window->content.left - frame.left,
-				window->content.bottom + frame.bottom, window->content.right + frame.right };
+			*globalBounds = structureOf(window);
 			return noErr;
 		case kWindowTitleBarRgn:
 			if (!hasTitleBar(window))
@@ -1692,19 +1830,21 @@ OSStatus GetWindowBounds(WindowRef window, WindowRegionCode regionCode, Rect* gl
 #endif
 				return errWindowRegionCodeInvalid;
 			}
-			*globalBounds = (Rect) { window->content.top - frame.top, window->content.left, window->content.top, window->content.right };
+			*globalBounds = titleBarOf(window);
 			return noErr;
 		default:
 			return errWindowRegionCodeInvalid;
 	}
 }
 
-static OSStatus applyBounds(WindowRef window, const Rect* content)
+static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 {
 	if (content->right <= content->left || content->bottom <= content->top)
 		return paramErr;
 
-	CGRect frame = CGRectMake(content->left, content->top, content->right - content->left, content->bottom - content->top);
+	// The window system's window holds the strip above the content
+	CGRect frame = CGRectMake(content->left, content->top - window->stripHeight, content->right - content->left,
+		content->bottom - content->top + window->stripHeight);
 	CGSRegionRef region = NULL;
 
 	if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
@@ -1728,14 +1868,15 @@ static OSStatus applyBounds(WindowRef window, const Rect* content)
 				CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
 				CGSRegionRelease(region);
 			}
-			now = (Rect) { (short) frame.origin.y, (short) frame.origin.x,
+			now = (Rect) { (short) frame.origin.y + window->stripHeight, (short) frame.origin.x,
 				(short) (frame.origin.y + frame.size.height), (short) (frame.origin.x + frame.size.width) };
 		}
 	}
 
 	// Programmatic changes are reported at once, as the Window Manager does; the window system's own
 	// report of the same change is then not a change any more
-	windowBoundsChanged(window, &now, 0);
+	window->appContent = now;
+	windowBoundsChanged(window, &now, flags);
 	return noErr;
 }
 
@@ -1755,7 +1896,7 @@ OSStatus SetWindowBounds(WindowRef window, WindowRegionCode regionCode, const Re
 			break;
 		case kWindowStructureRgn:
 		{
-			Rect frame = frameOfClass(window->windowClass, window->attributes);
+			Rect frame = frameOfWindow(window);
 
 			content = (Rect) { content.top + frame.top, content.left + frame.left, content.bottom - frame.bottom, content.right - frame.right };
 			break;
@@ -1763,7 +1904,7 @@ OSStatus SetWindowBounds(WindowRef window, WindowRegionCode regionCode, const Re
 		default:
 			return errWindowRegionCodeInvalid;
 	}
-	return applyBounds(window, &content);
+	return applyBounds(window, &content, 0);
 }
 
 OSStatus MoveWindowStructure(WindowRef window, SInt16 hGlobal, SInt16 vGlobal)
@@ -1773,8 +1914,8 @@ OSStatus MoveWindowStructure(WindowRef window, SInt16 hGlobal, SInt16 vGlobal)
 
 	Rect content = window->content;
 
-	OffsetRect(&content, hGlobal - content.left, vGlobal + frameOfClass(window->windowClass, window->attributes).top - content.top);
-	return applyBounds(window, &content);
+	OffsetRect(&content, hGlobal - content.left, vGlobal + frameOfWindow(window).top - content.top);
+	return applyBounds(window, &content, 0);
 }
 
 void MoveWindow(WindowRef window, short hGlobal, short vGlobal, Boolean front)
@@ -1785,7 +1926,7 @@ void MoveWindow(WindowRef window, short hGlobal, short vGlobal, Boolean front)
 	Rect content = window->content;
 
 	OffsetRect(&content, hGlobal - content.left, vGlobal - content.top);
-	applyBounds(window, &content);
+	applyBounds(window, &content, 0);
 	if (front)
 		SelectWindow(window);
 }
@@ -1799,7 +1940,7 @@ void SizeWindow(WindowRef window, short w, short h, Boolean fUpdate)
 
 	content.right = content.left + w;
 	content.bottom = content.top + h;
-	applyBounds(window, &content);
+	applyBounds(window, &content, 0);
 }
 
 OSStatus RepositionWindow(WindowRef window, WindowRef parentWindow, WindowPositionMethod method)
@@ -1838,7 +1979,7 @@ OSStatus RepositionWindow(WindowRef window, WindowRef parentWindow, WindowPositi
 			return paramErr;
 	}
 	OffsetRect(&content, left - content.left, top - content.top);
-	return applyBounds(window, &content);
+	return applyBounds(window, &content, 0);
 }
 
 Rect* GetWindowPortBounds(WindowRef window, Rect* bounds)
@@ -2010,7 +2151,7 @@ void _HIWindowEndDrawing(WindowRef window, CGContextRef context, CGRect drawn)
 
 				if (piece)
 				{
-					_CGSWindowDrawImage(connection(), window->cgsWindow, piece, part.origin);
+					_CGSWindowDrawImage(connection(), window->cgsWindow, piece, CGPointMake(part.origin.x, part.origin.y + window->stripHeight));
 					CGImageRelease(piece);
 				}
 			}
@@ -2424,9 +2565,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 	if (kind == kEventMouseDown)
 	{
-		g_mouseGrab = window;
 		if (!window->active && canActivate(window) && !(window->attributes & kWindowIgnoreClicksAttribute))
 			SelectWindow(window);
+
+		// A click in the menu strip is not for the window: the application's handlers come next, and the
+		// standard one tracks the menus (see _HIHandleMenuBarMouseDown())
+		Rect strip = stripOf(window);
+
+		if (window->stripHeight && pointInRect(&strip, (Point) { (short) location.y, (short) location.x }))
+			return eventNotHandledErr;
+		g_mouseGrab = window;
 	}
 	else if (kind == kEventMouseUp)
 		g_mouseGrab = NULL;
@@ -2463,47 +2611,162 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 	return result;
 }
 
+#pragma mark Menu strips
+
+// Whether the window carries the menu bar as a strip: a document window with the in-window menu attribute and
+// a title bar on top (as AppKit's +hasMainMenuForStyleMask: asks for a titled window, with no side title bar), while
+// the strips are wanted.
+static bool windowCanCarryStrip(WindowRef window)
+{
+	return (window->attributes & kWindowInWindowMenuAttribute) && hasTitleBar(window) &&
+		!(window->attributes & kWindowSideTitlebarAttribute);
+}
+
+enum { kStripHeight = 22 };
+
+// The number of windows of the application, with the lock held
+static int windowCountLocked(void)
+{
+	int count = 0;
+
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		count++;
+	return count;
+}
+
+bool _HIWindowsUpdateStrips(void)
+{
+	bool wanted = _HIMenuStripsWanted();
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	WindowRef* change = calloc(windowCountLocked() + 1, sizeof(WindowRef));
+
+	for (struct OpaqueWindowPtr* w = g_windows; change && w; w = w->next)
+	{
+		bool carries = wanted && windowCanCarryStrip(w);
+
+		if (carries != (w->stripHeight != 0))
+			change[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+
+	for (int i = 0; i < count; i++)
+	{
+		WindowRef window = change[i];
+
+		if (!IsValidWindowPtr(window))
+			continue;
+		window->stripHeight = (wanted && windowCanCarryStrip(window)) ? kStripHeight : 0;
+
+		// The window system's window changes with the strip, not the content: it is put where it
+		// was, and everything in the content is drawn again (it moved in the window system's window)
+		Rect content = window->content;
+
+		applyBounds(window, &content, 0);
+
+		Rect all = { 0, 0, content.bottom - content.top, content.right - content.left };
+		RgnHandle rect = NewRgn();
+
+		RectRgn(rect, &all);
+		UnionRgn(window->updateRegion, rect, window->updateRegion);
+		DisposeRgn(rect);
+		if (window->visible)
+			scheduleUpdate(window);
+	}
+	free(change);
+	return count > 0;
+}
+
+bool _HIWindowsAnyStripVisible(void)
+{
+	bool any = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->stripHeight && w->visible && !w->collapsed)
+		{
+			any = true;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return any;
+}
+
+void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip))
+{
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+
+	int capacity = windowCountLocked() + 1;
+	WindowRef* windows = calloc(capacity, sizeof(WindowRef));
+	CGRect* strips = calloc(capacity, sizeof(CGRect));
+
+	for (struct OpaqueWindowPtr* w = g_windows; windows && strips && w; w = w->next)
+	{
+		if (w->stripHeight && w->visible && !w->collapsed)
+		{
+			Rect strip = stripOf(w);
+
+			windows[count] = w;
+			strips[count++] = CGRectMake(strip.left, strip.top, strip.right - strip.left, strip.bottom - strip.top);
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+	{
+		if (IsValidWindowPtr(windows[i]))
+			block(windows[i], strips[i]);
+	}
+	free(windows);
+	free(strips);
+}
+
+bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip)
+{
+	Point where = { (short) point.y, (short) point.x };
+	bool found = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (!w->visible || w->collapsed)
+			continue;
+
+		Rect structure = structureOf(w);
+
+		if (!pointInRect(&structure, where))
+			continue;
+
+		// The window that has the point in its frame is the one that decides
+		Rect rect = stripOf(w);
+
+		if (w->stripHeight && pointInRect(&rect, where))
+		{
+			found = true;
+			if (strip)
+				*strip = CGRectMake(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+		}
+		break;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return found;
+}
+
+void _HIWindowDrawStrip(WindowRef window, CGImageRef image)
+{
+	if (IsValidWindowPtr(window) && window->stripHeight && window->visible)
+		_CGSWindowDrawImage(connection(), window->cgsWindow, image, CGPointZero);
+}
+
 #pragma mark Other
-
-OSStatus SetWindowContentColor(WindowRef window, const RGBColor* color)
-{
-	if (!IsValidWindowPtr(window))
-		return errInvalidWindowPtr;
-	return noErr;
-}
-
-OSStatus SetWindowGroup(WindowRef a, WindowGroupRef b)
-{
-	return noErr;
-}
-
-OSStatus SetWindowGroupLevel(WindowGroupRef a, SInt32 b)
-{
-	return noErr;
-}
 
 OSStatus TransitionWindowWithOptions(WindowRef a, WindowTransitionEffect b, WindowTransitionAction c, const HIRect* d, Boolean e, TransitionWindowOptions* f)
 {
 	return noErr;
-}
-
-OSStatus CreateWindowGroup(WindowGroupAttributes a, WindowGroupRef* b)
-{
-	if (b)
-		*b = NULL;
-	return noErr;
-}
-
-OSStatus GetWindowGroupLevel(WindowGroupRef a, SInt32* b)
-{
-	if (b)
-		*b = 0;
-	return noErr;
-}
-
-WindowGroupRef GetWindowGroupOfClass(WindowClass a)
-{
-	return NULL;
 }
 
 // For the code that needs the CoreGraphics window of a Carbon window
@@ -2511,3 +2774,970 @@ CGSWindowID _HIWindowGetCGSWindowID(WindowRef window)
 {
 	return IsValidWindowPtr(window) ? window->cgsWindow : 0;
 }
+
+#pragma mark Window groups
+
+// The windows of a class are in the default group of that class until they are put in another group. A
+// group keeps the level of its windows: the window system stacks windows by their level.
+#define kClassGroupCount 32
+static WindowGroupRef g_classGroups[kClassGroupCount];
+
+static WindowGroupRef newGroup(WindowGroupAttributes attributes)
+{
+	WindowGroupRef group = calloc(1, sizeof(*group));
+
+	if (group)
+	{
+		atomic_init(&group->retainCount, 1);
+		group->attributes = attributes;
+	}
+	return group;
+}
+
+WindowGroupRef GetWindowGroupOfClass(WindowClass windowClass)
+{
+	if (windowClass >= kClassGroupCount)
+		return NULL;
+
+	pthread_mutex_lock(&g_lock);
+	if (!g_classGroups[windowClass])
+	{
+		g_classGroups[windowClass] = newGroup(0);
+		if (g_classGroups[windowClass])
+		{
+			// The class groups are the system's: they live as long as the process
+			atomic_fetch_add(&g_classGroups[windowClass]->retainCount, 1);
+			g_classGroups[windowClass]->level = levelOfClass(windowClass);
+		}
+	}
+	WindowGroupRef group = g_classGroups[windowClass];
+	pthread_mutex_unlock(&g_lock);
+	return group;
+}
+
+OSStatus CreateWindowGroup(WindowGroupAttributes attributes, WindowGroupRef* outGroup)
+{
+	if (!outGroup)
+		return paramErr;
+	*outGroup = newGroup(attributes);
+	if (!*outGroup)
+		return memFullErr;
+	(*outGroup)->level = kCGNormalWindowLevel;
+	return noErr;
+}
+
+WindowGroupRef GetWindowGroup(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return NULL;
+	return window->group ? window->group : GetWindowGroupOfClass(window->windowClass);
+}
+
+OSStatus SetWindowGroup(WindowRef window, WindowGroupRef group)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+
+	// QUIRK: no group is windowGroupInvalidErr, and the window stays in its group (it does not go back to the
+	// default group of its class; to do that a program passes that group). Not documented. Evidence: black-box
+	// observation on Mojave 10.14.4 i386 (tier 2). Test: test_classic_window_groups in
+	// tests/src/classic_window_manager.c
+	if (!group)
+		return windowGroupInvalidErr;
+	if (window->group)
+		ReleaseWindowGroup(window->group);
+	atomic_fetch_add(&group->retainCount, 1);
+	window->group = group;
+	CGSSetWindowLevel(connection(), window->cgsWindow, group->level);
+	return noErr;
+}
+
+OSStatus SetWindowGroupLevel(WindowGroupRef group, SInt32 level)
+{
+	if (!group)
+		return windowGroupInvalidErr;
+	group->level = level;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		WindowGroupRef of = w->group ? w->group : (w->windowClass < kClassGroupCount ? g_classGroups[w->windowClass] : NULL);
+
+		if (of == group)
+			CGSSetWindowLevel(connection(), w->cgsWindow, level);
+	}
+	pthread_mutex_unlock(&g_lock);
+	return noErr;
+}
+
+OSStatus GetWindowGroupLevel(WindowGroupRef group, SInt32* level)
+{
+	if (!group)
+		return windowGroupInvalidErr;
+	if (!level)
+		return paramErr;
+	*level = group->level;
+	return noErr;
+}
+
+OSStatus RetainWindowGroup(WindowGroupRef group)
+{
+	if (!group)
+		return windowGroupInvalidErr;
+	atomic_fetch_add(&group->retainCount, 1);
+	return noErr;
+}
+
+OSStatus ReleaseWindowGroup(WindowGroupRef group)
+{
+	if (!group)
+		return windowGroupInvalidErr;
+	if (atomic_fetch_sub(&group->retainCount, 1) == 1)
+		free(group);
+	return noErr;
+}
+
+#pragma mark Content color
+
+OSStatus SetWindowContentColor(WindowRef window, const RGBColor* color)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!color)
+		return paramErr;
+	window->contentColor = *color;
+	window->hasContentColor = true;
+	return noErr;
+}
+
+OSStatus GetWindowContentColor(WindowRef window, RGBColor* color)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!color)
+		return paramErr;
+	// White, until the program sets one
+	*color = window->hasContentColor ? window->contentColor : (RGBColor) { 0xFFFF, 0xFFFF, 0xFFFF };
+	return noErr;
+}
+
+#pragma mark Classic Window Manager (32-bit)
+
+// The position words of the resources of dialogs, alerts and windows: where the Window Manager puts the window
+// (the window is shown after it was put there)
+void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position)
+{
+	static const struct { UInt16 position; WindowPositionMethod method; bool needsParent; } kPositions[] = {
+		{ 0x280A, kWindowCenterOnMainScreen, false }, { 0x300A, kWindowAlertPositionOnMainScreen, false },
+		{ 0x380A, kWindowCascadeOnMainScreen, false }, { 0xA80A, kWindowCenterOnParentWindow, true },
+		{ 0xB00A, kWindowAlertPositionOnParentWindow, true }, { 0xB80A, kWindowCascadeOnParentWindow, true },
+		{ 0x680A, kWindowCenterOnParentWindowScreen, true }, { 0x700A, kWindowAlertPositionOnParentWindowScreen, true },
+		{ 0x780A, kWindowCascadeOnParentWindowScreen, true },
+	};
+
+	for (size_t i = 0; i < sizeof(kPositions) / sizeof(kPositions[0]); i++)
+	{
+		if (kPositions[i].position != position)
+			continue;
+		if (kPositions[i].needsParent && !parent)
+			RepositionWindow(window, NULL, kPositions[i].method == kWindowAlertPositionOnParentWindow || kPositions[i].method == kWindowAlertPositionOnParentWindowScreen
+				? kWindowAlertPositionOnMainScreen : kWindowCenterOnMainScreen);
+		else
+			RepositionWindow(window, parent, kPositions[i].method);
+		return;
+	}
+}
+
+#ifndef __LP64__
+
+SInt16 GetWindowKind(WindowRef window)
+{
+	return IsValidWindowPtr(window) ? window->kind : 0;
+}
+
+void SetWindowKind(WindowRef window, SInt16 kind)
+{
+	if (IsValidWindowPtr(window))
+		window->kind = kind;
+}
+
+Boolean _HIWindowIsClassic(WindowRef window)
+{
+	return window && window->classic;
+}
+
+void _HIWindowUpdateReported(WindowRef window)
+{
+	if (IsValidWindowPtr(window))
+		window->updatePending = false;
+}
+
+// For the classic Event Manager: whether an event is one for a window of the program that is classic, or for no
+// window of the program that has handlers of its own. A mouse event goes to the window under the pointer (or the one
+// that had the mouse down), a key event to the user focus window.
+Boolean _HIEventIsForClassicWindow(EventRef event)
+{
+	WindowRef window = NULL;
+
+	if (GetEventClass(event) == kEventClassKeyboard)
+		window = GetUserFocusWindow();
+	else
+	{
+		CGEventRef cgEvent = CopyEventCGEvent(event);
+
+		if (cgEvent)
+		{
+			window = windowForCGSWindow((CGSWindowID) CGEventGetIntegerValueField(cgEvent, kCGMouseEventWindowUnderMousePointer));
+			CFRelease(cgEvent);
+		}
+		if (g_mouseGrab && IsValidWindowPtr(g_mouseGrab) && GetEventKind(event) != kEventMouseDown)
+			window = g_mouseGrab;
+	}
+	return window == NULL || window->classic;
+}
+
+// The window definition IDs of NewWindow(): the pre-Appearance ones (documentProc, ...) and the Appearance ones
+// (kWindowDocumentProc, ...), as the class and the attributes of the window they stand for. QUIRK: the
+// attributes are those that GetWindowAttributes() reports on Mojave 10.14.4 i386 for a window made by each ID
+// (tier 2, wprobe.c): a document window always has the collapse box, the grow variants are resizable, the zoom
+// variants have the zoom boxes, and a window definition that the system does not have (rDocProc) makes no window.
+// Test: test_classic_window_definitions in tests/src/classic_window_manager.c
+static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes)
+{
+	*attributes = 0;
+	switch (procID)
+	{
+		case 0: // documentProc
+			*cls = kDocumentWindowClass;
+			*attributes = kWindowCollapseBoxAttribute | kWindowResizableAttribute;
+			return true;
+		case 1: // dBoxProc
+			*cls = kModalWindowClass;
+			return true;
+		case 2: // plainDBox
+			*cls = kPlainWindowClass;
+			return true;
+		case 3: // altDBoxProc
+			*cls = kAltPlainWindowClass;
+			return true;
+		case 4: // noGrowDocProc
+			*cls = kDocumentWindowClass;
+			*attributes = kWindowCollapseBoxAttribute;
+			return true;
+		case 5: // movableDBoxProc
+			*cls = kMovableModalWindowClass;
+			return true;
+		case 8: // zoomDocProc
+			*cls = kDocumentWindowClass;
+			*attributes = kWindowCollapseBoxAttribute | kWindowResizableAttribute | kWindowFullZoomAttribute;
+			return true;
+		case 12: // zoomNoGrow
+			*cls = kDocumentWindowClass;
+			*attributes = kWindowCollapseBoxAttribute | kWindowFullZoomAttribute;
+			return true;
+	}
+	// The floating windows: the variant (grow, zoom, side title bar) is in the low bits
+	if (procID >= 1985 && procID <= 1999 && (procID & 1))
+	{
+		int variant = procID - 1985;
+
+		*cls = kFloatingWindowClass;
+		if (variant & 2)
+			*attributes |= kWindowResizableAttribute;
+		if (variant & 4)
+			*attributes |= kWindowFullZoomAttribute;
+		if (variant & 8)
+			*attributes |= kWindowSideTitlebarAttribute;
+		return true;
+	}
+	// The Appearance document windows: 1024 + grow (1), vertical zoom (2), horizontal zoom (4)
+	if (procID >= 1024 && procID <= 1031)
+	{
+		int variant = procID - 1024;
+
+		*cls = kDocumentWindowClass;
+		*attributes = kWindowCollapseBoxAttribute;
+		if (variant & 1)
+			*attributes |= kWindowResizableAttribute;
+		if (variant & 2)
+			*attributes |= kWindowVerticalZoomAttribute;
+		if (variant & 4)
+			*attributes |= kWindowHorizontalZoomAttribute;
+		return true;
+	}
+	// The Appearance floating windows: 1057 + grow (2), vertical zoom (4), horizontal zoom (8), side title bar (16)
+	if (procID >= 1057 && procID <= 1087 && (procID & 1))
+	{
+		int variant = procID - 1057;
+
+		*cls = kFloatingWindowClass;
+		if (variant & 2)
+			*attributes |= kWindowResizableAttribute;
+		if (variant & 4)
+			*attributes |= kWindowVerticalZoomAttribute;
+		if (variant & 8)
+			*attributes |= kWindowHorizontalZoomAttribute;
+		if (variant & 16)
+			*attributes |= kWindowSideTitlebarAttribute;
+		return true;
+	}
+	switch (procID)
+	{
+		case 1040: *cls = kPlainWindowClass; return true;           // kWindowPlainDialogProc
+		case 1041: *cls = kAltPlainWindowClass; return true;        // kWindowShadowDialogProc
+		case 1042: *cls = kModalWindowClass; return true;           // kWindowModalDialogProc
+		case 1043: *cls = kMovableModalWindowClass; return true;    // kWindowMovableModalDialogProc
+		case 1044: *cls = kAlertWindowClass; return true;           // kWindowAlertProc
+		case 1045: *cls = kMovableAlertWindowClass; return true;    // kWindowMovableAlertProc
+		case 1046:                                                  // kWindowMovableModalGrowProc
+			*cls = kMovableModalWindowClass;
+			*attributes = kWindowResizableAttribute;
+			return true;
+		case 1088: *cls = kSheetWindowClass; return true;           // kWindowSheetProc
+		case 1120: *cls = kSheetAlertWindowClass; return true;      // kWindowSheetAlertProc
+	}
+	return false;
+}
+
+// NewCWindow() with the position word of a window resource (0: none), which moves the window before it is shown
+static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
+	WindowRef behind, Boolean goAwayFlag, SRefCon refCon, UInt16 position)
+{
+	WindowClass cls;
+	WindowAttributes attributes;
+	WindowRef window = NULL;
+	WindowRef parent = FrontNonFloatingWindow();
+
+	if (!boundsRect || !classicWindowOfProc(procID, &cls, &attributes))
+		return NULL;
+	// Only a window with a title bar has a close box to ask for
+	if (goAwayFlag && (cls == kDocumentWindowClass || cls == kFloatingWindowClass))
+		attributes |= kWindowCloseBoxAttribute;
+	if (CreateNewWindow(cls, attributes, boundsRect, &window) != noErr)
+		return NULL;
+
+	// The program owns the storage it passes, which the window does not use: the window is a Window Manager object
+	window->classic = true;
+	window->refCon = (long) refCon;
+	if (title && title[0])
+	{
+		CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
+
+		if (string)
+		{
+			SetWindowTitleWithCFString(window, string);
+			CFRelease(string);
+		}
+	}
+	if (position)
+		_HIWindowPositionByWord(window, parent, position);
+
+	// (WindowRef) -1 is in front of all the windows, which CreateNewWindow() did; NULL is behind them all
+	if (behind == NULL)
+		SendBehind(window, NULL);
+	else if (behind != (WindowRef) -1)
+		SendBehind(window, behind);
+	if (visible)
+	{
+		ShowWindow(window);
+		if (behind == (WindowRef) -1)
+			SelectWindow(window);
+	}
+	return window;
+}
+
+WindowRef NewCWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
+	WindowRef behind, Boolean goAwayFlag, SRefCon refCon)
+{
+	return newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0);
+}
+
+WindowRef NewWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
+	WindowRef behind, Boolean goAwayFlag, SRefCon refCon)
+{
+	return newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0);
+}
+
+static unsigned be16(const unsigned char* p)
+{
+	return (unsigned) p[0] << 8 | p[1];
+}
+
+// A window from a 'WIND' resource: bounds, procID, visibility, close box, reference constant and title, and
+// the position word that may end it (Macintosh Toolbox Essentials, 'WIND' resource), then the window as
+// NewWindow() makes it. The 'wctb' resource of the same ID gives the color of the content (entry 0). The storage
+// is not used. QUIRK: GetNewWindow() uses the 'wctb' resource as GetNewCWindow() does (documented as unused by
+// GetNewWindow); a color window and a monochrome one are the same here. Evidence: black-box observation on Mojave
+// 10.14.4 i386 (tier 2, probe-wm.c: GetWindowContentColor() of the window of each call; without the resource the
+// color is white).
+// Test: test_classic_get_new_window in tests/src/classic_window_manager.c
+static WindowRef windowFromResource(short windowID, WindowRef behind)
+{
+	Handle resource = GetResource('WIND', windowID);
+
+	if (!resource || !*resource)
+		return NULL;
+
+	Size size = GetHandleSize(resource);
+
+	if (size < 19)
+		return NULL;
+
+	unsigned char* raw = malloc(size);
+	WindowRef window = NULL;
+
+	if (!raw)
+		return NULL;
+	memcpy(raw, *resource, size);
+	if (raw[18] <= size - 19)
+	{
+		Rect bounds = { (short) be16(raw), (short) be16(raw + 2), (short) be16(raw + 4), (short) be16(raw + 6) };
+		Size tail = 19 + raw[18];
+		UInt16 position = 0;
+
+		if (tail & 1)
+			tail++;
+		if (tail + 2 <= size)
+			position = (UInt16) be16(raw + tail);
+
+		SRefCon refCon = (SRefCon) (uintptr_t) ((UInt32) be16(raw + 14) << 16 | be16(raw + 16));
+
+		window = newClassicWindow(&bounds, raw + 18, raw[10] != 0, (short) be16(raw + 8), behind, raw[12] != 0, refCon, position);
+	}
+	free(raw);
+	if (!window)
+		return NULL;
+
+	// The color table: its header is the seed (4), flags (2) and the number of entries less one (2), then the
+	// entries of a part code and a color each; the part 0 is the content
+	Handle colors = GetResource('wctb', windowID);
+
+	if (colors && *colors && GetHandleSize(colors) >= 8)
+	{
+		Size n = GetHandleSize(colors);
+		unsigned char* table = malloc(n);
+
+		if (table)
+		{
+			memcpy(table, *colors, n);
+			unsigned count = be16(table + 6) + 1;
+
+			for (unsigned i = 0; i < count && 8 + (i + 1) * 8 <= (unsigned) n; i++)
+			{
+				const unsigned char* entry = table + 8 + i * 8;
+
+				if (be16(entry) == 0)
+				{
+					RGBColor color = { be16(entry + 2), be16(entry + 4), be16(entry + 6) };
+
+					SetWindowContentColor(window, &color);
+					break;
+				}
+			}
+			free(table);
+		}
+	}
+	return window;
+}
+
+WindowRef GetNewWindow(short windowID, void* wStorage, WindowRef behind)
+{
+	return windowFromResource(windowID, behind);
+}
+
+WindowRef GetNewCWindow(short windowID, void* wStorage, WindowRef behind)
+{
+	return windowFromResource(windowID, behind);
+}
+
+void SetWTitle(WindowRef window, ConstStr255Param title)
+{
+	if (!IsValidWindowPtr(window) || !title)
+		return;
+
+	CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
+
+	if (string)
+	{
+		SetWindowTitleWithCFString(window, string);
+		CFRelease(string);
+	}
+}
+
+#pragma mark Geometry of the frame
+
+// The parts of the frame, in global coordinates. The window system draws the frame, so only its geometry is
+// known here: the title bar is the top of the structure region (the left side of it for a window with a side
+// title bar), the boxes sit in it at fixed places and the grow box is the bottom right corner of the content.
+// QUIRK: the places of the boxes are those observed on Mojave 10.14.4 i386 (tier 2, wprobe.c: GetWindowRegion() of
+// each region and FindWindow() along a row of the title bar of a document window): the close box 14 wide at 7
+// from the left of the title bar, the collapse box at 27, the zoom box at 47, all 16 high at 4 below the top of
+// the title bar; the grow box 15 by 15.
+// Test: test_classic_window_regions in tests/src/classic_window_manager.c
+enum { kBoxWidth = 14, kBoxHeight = 16, kCloseBoxLeft = 7, kCollapseBoxLeft = 27, kZoomBoxLeft = 47, kBoxTop = 4, kGrowSize = 15 };
+
+static Rect boxOf(WindowRef window, int left)
+{
+	Rect bar = titleBarOf(window);
+
+	if (window->attributes & kWindowSideTitlebarAttribute)
+		return (Rect) { bar.top + left, bar.left + 1, bar.top + left + kBoxWidth, bar.left + kBoxHeight - 1 };
+	return (Rect) { bar.top + kBoxTop, bar.left + left, bar.top + kBoxTop + kBoxHeight, bar.left + left + kBoxWidth };
+}
+
+static Rect growBoxOf(WindowRef window)
+{
+	return (Rect) { window->content.bottom - kGrowSize, window->content.right - kGrowSize, window->content.bottom, window->content.right };
+}
+
+static bool inRect(const Rect* r, Point p)
+{
+	return p.h >= r->left && p.h < r->right && p.v >= r->top && p.v < r->bottom;
+}
+
+OSStatus GetWindowRegion(WindowRef window, WindowRegionCode code, RgnHandle region)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!region)
+		return paramErr;
+
+	Rect box = { 0, 0, 0, 0 };
+	bool resizable = (window->attributes & kWindowResizableAttribute) != 0;
+
+	switch (code)
+	{
+		case kWindowTitleBarRgn:
+		case kWindowDragRgn:
+			if (hasTitleBar(window))
+				box = titleBarOf(window);
+			break;
+		case kWindowTitleTextRgn:
+		{
+			// QUIRK: the title text region is centred in the title bar, 16 high; its width is only an
+			// estimate here (the window system draws the text): 5 points a character. Observed on Mojave
+			// 10.14.4 i386 for a one-character title (wprobe.c, tier 2).
+			// Test: test_classic_window_regions in tests/src/classic_window_manager.c
+			if (hasTitleBar(window))
+			{
+				Rect bar = titleBarOf(window);
+				CFIndex length = window->title ? CFStringGetLength(window->title) : 0;
+				short width = (short) (length * 5);
+
+				box = (Rect) { bar.top + 3, (bar.left + bar.right - width) / 2, bar.top + 3 + kBoxHeight, (bar.left + bar.right + width) / 2 };
+			}
+			break;
+		}
+		case kWindowCloseBoxRgn:
+			if (hasTitleBar(window))
+				box = boxOf(window, kCloseBoxLeft);
+			break;
+		case kWindowCollapseBoxRgn:
+			if (hasTitleBar(window))
+				box = boxOf(window, kCollapseBoxLeft);
+			break;
+		case kWindowZoomBoxRgn:
+			if (hasTitleBar(window))
+				box = boxOf(window, kZoomBoxLeft);
+			break;
+		case kWindowGrowRgn:
+			if (!resizable)
+				return errWindowRegionCodeInvalid;
+			box = growBoxOf(window);
+			break;
+		case kWindowTitleProxyIconRgn:
+			break;
+		case kWindowStructureRgn:
+			box = structureOf(window);
+			break;
+		case kWindowContentRgn:
+		case kWindowOpaqueRgn:
+		case kWindowGlobalPortRgn:
+			box = window->content;
+			break;
+		case kWindowUpdateRgn:
+			CopyRgn(window->updateRegion, region);
+			OffsetRgn(region, window->content.left, window->content.top);
+			return noErr;
+		default:
+			return errWindowRegionCodeInvalid;
+	}
+	RectRgn(region, &box);
+	return noErr;
+}
+
+// What part of the screen or of a window a point is in. The windows are searched from the front; a window that is
+// not on the screen has no part. A window without a title bar (a plain or modal window) is all content.
+// QUIRK: the two top rows of a title bar are cut in at the corners (2 and 1 points), and what is cut off is
+// inDesk, and no window; a box that its window has no attribute for is part of the frame (inStructure), and
+// the zoom box is inZoomOut (inZoomIn when the window is in its standard state). Observed on Mojave 10.14.4 i386
+// (tier 2, wprobe.c: FindWindow() along the rows of the title bar of a zoomable document window).
+// Test: test_classic_find_window in tests/src/classic_window_manager.c
+WindowPartCode FindWindow(Point thePoint, WindowRef* window)
+{
+	if (window)
+		*window = NULL;
+
+	WindowRef found = NULL;
+	WindowPartCode part = inDesk;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (!w->visible || w->collapsed)
+			continue;
+
+		Rect structure = structureOf(w);
+
+		if (!inRect(&structure, thePoint))
+			continue;
+		found = w;
+		if (inRect(&w->content, thePoint))
+		{
+			part = (w->attributes & kWindowResizableAttribute) && w->windowClass != kSheetWindowClass &&
+				hasTitleBar(w) && inRect(&(Rect) { w->content.bottom - kGrowSize, w->content.right - kGrowSize, w->content.bottom, w->content.right }, thePoint)
+				? inGrow : inContent;
+			break;
+		}
+		if (!hasTitleBar(w))
+		{
+			part = inContent;
+			break;
+		}
+
+		// A click in the menu strip is a click in the menu bar, as in the menu bar along the top of the screen
+		Rect strip = stripOf(w);
+
+		if (w->stripHeight && inRect(&strip, thePoint))
+		{
+			part = inMenuBar;
+			break;
+		}
+
+		Rect bar = titleBarOf(w);
+
+		if (!inRect(&bar, thePoint))
+		{
+			part = inStructure;
+			break;
+		}
+		if (!(w->attributes & kWindowSideTitlebarAttribute))
+		{
+			int inset = thePoint.v == bar.top ? 2 : (thePoint.v == bar.top + 1 ? 1 : 0);
+
+			if (thePoint.h < bar.left + inset || thePoint.h >= bar.right - inset)
+			{
+				// what is cut off belongs to no window
+				found = NULL;
+				part = inDesk;
+				break;
+			}
+		}
+
+		Rect close = boxOf(w, kCloseBoxLeft), collapse = boxOf(w, kCollapseBoxLeft), zoom = boxOf(w, kZoomBoxLeft);
+
+		if (inRect(&close, thePoint))
+			part = (w->attributes & kWindowCloseBoxAttribute) ? inGoAway : inStructure;
+		else if (inRect(&collapse, thePoint))
+			part = (w->attributes & kWindowCollapseBoxAttribute) ? inCollapseBox : inStructure;
+		else if (inRect(&zoom, thePoint))
+			part = (w->attributes & kWindowFullZoomAttribute) ? (inStandardState(w) ? inZoomIn : inZoomOut) : inStructure;
+		else
+			part = inDrag;
+		break;
+	}
+	pthread_mutex_unlock(&g_lock);
+
+	if (window)
+		*window = found;
+	return part;
+}
+
+#pragma mark Tracking
+
+// Follows the mouse until the button is up; the point the button went up at is the result
+static Point trackUntilMouseUp(Point start, void (^moved)(Point where))
+{
+	Point where = start;
+
+	for (;;)
+	{
+		MouseTrackingResult result = 0;
+		Point at;
+
+		if (TrackMouseLocation(NULL, &at, &result) != noErr)
+			break;
+		where = at;
+		if (result == kMouseTrackingMouseUp || result == kMouseTrackingUserCancelled)
+			break;
+		if (moved)
+			moved(where);
+	}
+	return where;
+}
+
+void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect)
+{
+	if (!IsValidWindowPtr(window))
+		return;
+
+	// A click with Command held moves the window without making it the active one
+	if (!(GetCurrentKeyModifiers() & cmdKey))
+		SelectWindow(window);
+
+	Rect origin = window->content;
+	Point end = trackUntilMouseUp(startPt, ^(Point where) {
+		MoveWindow(window, origin.left + (where.h - startPt.h), origin.top + (where.v - startPt.v), false);
+	});
+
+	// Let go outside the limits: the window stays where it was
+	if (boundsRect && !PtInRect(end, boundsRect))
+		MoveWindow(window, origin.left, origin.top, false);
+}
+
+static Boolean trackBox(WindowRef window, Point start, int left)
+{
+	if (!IsValidWindowPtr(window) || !hasTitleBar(window))
+		return false;
+
+	Rect box = boxOf(window, left);
+
+	// The window system draws the frame, so the box is not highlighted while the button is down
+	Point end = trackUntilMouseUp(start, NULL);
+
+	return inRect(&box, end);
+}
+
+Boolean TrackGoAway(WindowRef window, Point thePt)
+{
+	return trackBox(window, thePt, kCloseBoxLeft);
+}
+
+Boolean TrackBox(WindowRef window, Point thePt, WindowPartCode partCode)
+{
+	if (partCode == inCollapseBox)
+		return trackBox(window, thePt, kCollapseBoxLeft);
+	if (partCode == inZoomIn || partCode == inZoomOut)
+		return trackBox(window, thePt, kZoomBoxLeft);
+	return false;
+}
+
+// The window goes to its user state (inZoomIn) or its standard state (any other part code). The user state is
+// that of SetWindowUserState(), the place the window was made at (see CreateNewWindow), or the place the user put
+// the window at in the window system.
+// QUIRK: a move or resize by the program is not a new user state. Evidence: black-box observation on Mojave 10.14.4
+// i386 (tier 2, probe-wm.c: MoveWindow() and SizeWindow() before a zoom out, the window comes back to the state
+// it was made with).
+// QUIRK: front is not honored: the window does not come to the front when it is true (documented as making it the
+// frontmost and active window), and a window without a zoom attribute is not zoomed. Evidence: black-box
+// observation on Mojave 10.14.4 i386 (tier 2, probe-wm.c: a window behind another zoomed out with front true; a
+// document window made without zoom box).
+// Test: test_classic_zoom_window in tests/src/classic_window_manager.c
+void ZoomWindow(WindowRef window, WindowPartCode partCode, Boolean front)
+{
+	if (!IsValidWindowPtr(window) || !canZoom(window))
+		return;
+	zoomWindowTo(window, partCode != inZoomIn);
+}
+
+// The size that the user makes the window, as a long: the height in the high word and the width in the low
+// one, kept in the limits of bBox (the smallest height and width in top and left, the largest in bottom and
+// right); 0 when it is the size the window has. The window system draws no outline of the new size while
+// the mouse button is down: the window is resized by the program (SizeWindow) when the call returns.
+long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
+{
+	if (!IsValidWindowPtr(window))
+		return 0;
+
+	long width = window->content.right - window->content.left, height = window->content.bottom - window->content.top;
+	Point end = trackUntilMouseUp(startPt, NULL);
+	long newWidth = width + (end.h - startPt.h), newHeight = height + (end.v - startPt.v);
+
+	if (bBox)
+	{
+		if (newWidth > bBox->right)
+			newWidth = bBox->right;
+		if (newWidth < bBox->left)
+			newWidth = bBox->left;
+		if (newHeight > bBox->bottom)
+			newHeight = bBox->bottom;
+		if (newHeight < bBox->top)
+			newHeight = bBox->top;
+	}
+	if (newWidth < 1)
+		newWidth = 1;
+	if (newHeight < 1)
+		newHeight = 1;
+	if (newWidth > 0xFFFF)
+		newWidth = 0xFFFF;
+	if (newHeight > 0xFFFF)
+		newHeight = 0xFFFF;
+	if (newWidth == width && newHeight == height)
+		return 0;
+	return (newHeight << 16) | newWidth;
+}
+
+// The grow icon: the 15 by 15 pixels in the bottom right corner of the port, gray, with a line along the top and
+// the left side and four diagonal strokes. Observed on Mojave 10.14.4 i386 (tier 2, probe-wm.c: the pixels of the
+// corner of a document window with the grow box after DrawGrowIcon()): the same whether the window is active or
+// highlighted or not, opaque (the white inside replaces what was there), not cut by the clip region of the port, and
+// nothing for a window without the grow box.
+// Test: test_classic_draw_grow_icon in tests/src/classic_window_manager.c
+void DrawGrowIcon(WindowRef window)
+{
+	static const unsigned char kIcon[kGrowSize][kGrowSize] = {
+		{ 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0 },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xE3, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xE3, 0x99, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xE2, 0x99, 0xED, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xE2, 0x99, 0xED, 0xFF, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xE0, 0x99, 0xED, 0xFF, 0xE3, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xDF, 0x99, 0xED, 0xFF, 0xE3, 0x99, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xDF, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xED, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xDF, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xED, 0xFF, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xDD, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xED, 0xFF, 0xE1, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xE1, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xE1, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xED, 0xFF, 0xE1, 0x99, 0xED, 0xFF },
+		{ 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+	};
+
+	if (!IsValidWindowPtr(window) || !window->port || !(window->attributes & kWindowResizableAttribute) ||
+		window->windowClass == kSheetWindowClass || !hasTitleBar(window))
+		return;
+
+	// The pixels of the port are written directly, which is what leaves out its clip region. A pixel is gray, opaque,
+	// so the order of the channels does not matter.
+	PixMapHandle pixMap = GetPortPixMap(window->port);
+	int width = window->content.right - window->content.left, height = window->content.bottom - window->content.top;
+
+	if (!pixMap || width < kGrowSize || height < kGrowSize || !LockPixels(pixMap))
+		return;
+
+	unsigned char* base = (unsigned char*) GetPixBaseAddr(pixMap);
+	long rowBytes = GetPixRowBytes(pixMap);
+
+	for (int y = 0; y < kGrowSize; y++)
+	{
+		unsigned char* row = base + (long) (height - kGrowSize + y) * rowBytes + (width - kGrowSize) * 4;
+
+		for (int x = 0; x < kGrowSize; x++)
+		{
+			row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = kIcon[y][x];
+			row[x * 4 + 3] = 0xFF;
+		}
+	}
+	UnlockPixels(pixMap);
+}
+
+#pragma mark Other
+
+WindowRef GetFrontWindowOfClass(WindowClass windowClass, Boolean mustBeVisible)
+{
+	WindowRef found = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if ((windowClass == kAllWindowClasses || w->windowClass == windowClass) && (w->visible || !mustBeVisible))
+		{
+			found = w;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return found;
+}
+
+Boolean IsWindowUpdatePending(WindowRef window)
+{
+	return IsValidWindowPtr(window) && !EmptyRgn(window->updateRegion);
+}
+
+OSStatus HIWindowFlush(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (window->port)
+		QDFlushPortBuffer(window->port, NULL);
+	return noErr;
+}
+
+Boolean IsWindowHilited(WindowRef window)
+{
+	return IsValidWindowPtr(window) && window->hilited;
+}
+
+// Sets the highlighting of the window on its own: no activate event, and the window system draws the frame
+// by the state of the window system's window, which this does not change. The highlighting of a window that is
+// activated or deactivated follows the activation (see setActive).
+// QUIRK: highlighting the frontmost window also makes it the active one (IsWindowActive()), without an event,
+// where it was not active; a window behind the frontmost one is only highlighted. Not documented. Evidence:
+// black-box observation on Mojave 10.14.4 i386 (tier 2, probe-wm.c: a deactivated frontmost window, then a window
+// behind it, a hidden one and the frontmost one highlighted).
+// Test: test_classic_hilite_window in tests/src/classic_window_manager.c
+void HiliteWindow(WindowRef window, Boolean fHilite)
+{
+	if (!IsValidWindowPtr(window))
+		return;
+
+	window->hilited = fHilite != 0;
+	if (fHilite && !window->active && window == FrontWindow() && canActivate(window))
+	{
+		window->active = true;
+		if (!isFloating(window) && !g_activeWindow)
+			g_activeWindow = window;
+		_HIControlsWindowActivationChanged(window);
+	}
+}
+
+// The part of the desktop that is not the menu bar: the union of the screens, less the menu bar of the main one
+RgnHandle GetGrayRgn(void)
+{
+	static RgnHandle gray;
+	CGDirectDisplayID displays[16];
+	uint32_t count = 0;
+
+	if (!gray)
+		gray = NewRgn();
+	if (!gray)
+		return NULL;
+	SetEmptyRgn(gray);
+	if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess)
+		return gray;
+
+	RgnHandle one = NewRgn();
+
+	for (uint32_t i = 0; i < count; i++)
+	{
+		CGRect bounds = CGDisplayBounds(displays[i]);
+		Rect r = { (short) bounds.origin.y, (short) bounds.origin.x, (short) (bounds.origin.y + bounds.size.height), (short) (bounds.origin.x + bounds.size.width) };
+
+		if (CGDisplayIsMain(displays[i]))
+			r.top += GetMBarHeight();
+		RectRgn(one, &r);
+		UnionRgn(gray, one, gray);
+	}
+	DisposeRgn(one);
+	return gray;
+}
+
+long PinRect(const Rect* theRect, Point thePt)
+{
+	if (!theRect)
+		return 0;
+
+	short h = thePt.h, v = thePt.v;
+
+	if (h < theRect->left)
+		h = theRect->left;
+	if (h > theRect->right - 1)
+		h = theRect->right - 1;
+	if (v < theRect->top)
+		v = theRect->top;
+	if (v > theRect->bottom - 1)
+		v = theRect->bottom - 1;
+	return ((long) v << 16) | (unsigned short) h;
+}
+
+#endif

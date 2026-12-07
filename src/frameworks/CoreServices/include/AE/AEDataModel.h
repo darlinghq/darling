@@ -113,6 +113,11 @@ enum : AEKeyword {
 	keyDirectObject = '----',
 	keyErrorNumber = 'errn',
 	keyErrorString = 'errs',
+	keyProcessSerialNumber = 'psn ',
+	keyPreDispatch = 'phac',
+	keySelectProc = 'selh',
+	keyAERecorderCount = 'recr',
+	keyAEVersion = 'vers',
 };
 
 enum {

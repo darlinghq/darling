@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "ResourcesImpl.h"
+#include <CarbonCore/Endian.h>
 #include <stdexcept>
 #include <sys/mman.h>
 #include <fcntl.h>
@@ -141,7 +142,10 @@ Handle Resources::ResourceData::getHandle()
 		// With SetResLoad(false) the handle is handed out empty; LoadResource() or a later Get...Resource() with loading
 		// on fills it.
 		if (m_createHandles)
+		{
 			PtrToHand(dataBacking.data(), &data, dataBacking.size());
+			flipLoadedData();
+		}
 		else
 			data = NewEmptyHandle();
 		parent->m_handleMap.insert({ data, this });
@@ -156,10 +160,20 @@ void Resources::ResourceData::load()
 	if (data && !*data)
 	{
 		// (also gives a zero-length resource its non-NULL block)
-		SetHandleSize(data, dataBacking.size());
+		ReallocateHandle(data, dataBacking.size());
 		if (!dataBacking.empty())
 			memcpy(*data, dataBacking.data(), dataBacking.size());
+		flipLoadedData();
 	}
+}
+
+// The data of a resource file is in big endian order. A type whose data holds numbers has a flipper installed with
+// CoreEndianInstallFlipper() for the resource manager domain, which turns the data just read into the byte order of
+// the machine; the types without a flipper are handed out as they are in the file.
+void Resources::ResourceData::flipLoadedData()
+{
+	if (data && *data && !dataBacking.empty())
+		CoreEndianFlipData('rsrc', type, id, *data, dataBacking.size(), false);
 }
 
 void Resources::ResourceData::releaseHandle(bool freeMemory)

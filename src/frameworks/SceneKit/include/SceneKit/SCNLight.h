@@ -19,11 +19,23 @@
 
 #include <Foundation/Foundation.h>
 
+@class NSColor;
+
 @interface SCNLight : NSObject
 {
-    double _intensity;
+    NSString *_type;
+    NSString *_name;
+    NSColor *_color;
+    CGFloat _intensity;
+    CGFloat _temperature;
+    BOOL _castsShadow;
 }
 
-@property (nonatomic) double intensity;
+@property (nonatomic, copy) NSString *type;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, retain) NSColor *color;
+@property (nonatomic) CGFloat intensity;
+@property (nonatomic) CGFloat temperature;
+@property (nonatomic) BOOL castsShadow;
 
 @end

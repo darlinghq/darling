@@ -447,9 +447,18 @@ Boolean CVPixelBufferIsPlanar(CVPixelBufferRef buffer)
 	return buffer && buffer->planeCount > 0;
 }
 
+// QUIRK: for a buffer without planes, plane index 0 is the whole buffer (width, height, bytes per row and base address
+// of the buffer) and index 1 and up give 0 or NULL. The public header says the plane queries give zero for a buffer
+// without planes. Evidence: black-box observation on macOS 10.14.4, 26.7.3 and 27.0.1 (tier 2), a BGRA buffer with and
+// without an IOSurface. Test: the plane queries of tests/src/corevideo_pixel_buffer.c.
+static size_t planeLimit(CVPixelBufferRef buffer)
+{
+	return buffer->planeCount > 0 ? buffer->planeCount : 1;
+}
+
 void* CVPixelBufferGetBaseAddressOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return NULL;
 	uint8_t* base = lockedBase(buffer);
 	return base ? base + buffer->planes[planeIndex].offset : NULL;
@@ -457,21 +466,21 @@ void* CVPixelBufferGetBaseAddressOfPlane(CVPixelBufferRef buffer, size_t planeIn
 
 size_t CVPixelBufferGetBytesPerRowOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return 0;
 	return buffer->planes[planeIndex].bytesPerRow;
 }
 
 size_t CVPixelBufferGetWidthOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return 0;
 	return buffer->planes[planeIndex].width;
 }
 
 size_t CVPixelBufferGetHeightOfPlane(CVPixelBufferRef buffer, size_t planeIndex)
 {
-	if (!buffer || planeIndex >= buffer->planeCount)
+	if (!buffer || planeIndex >= planeLimit(buffer))
 		return 0;
 	return buffer->planes[planeIndex].height;
 }

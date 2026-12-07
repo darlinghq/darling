@@ -49,6 +49,7 @@ IMAGEIO_EXTERN CGImageSourceRef CGImageSourceCreateWithDataProvider(CGDataProvid
 
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeDepth;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeDisparity;
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeAlpha;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeHDRGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeISOGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoData;

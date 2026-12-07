@@ -26,6 +26,8 @@
 @property CGFloat actualScaleFactor;
 @property CGFloat actualTrackingAdjustment;
 @property NSRect totalBounds;
+@property NSInteger numberOfLineFragments;
+@property BOOL hasTruncatedRanges;
 @end
 
 @implementation NSStringDrawingContext
@@ -35,6 +37,11 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, minimumTrackingAdjustment, _m
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, actualScaleFactor, _actualScaleFactor, CGFloat, actualScaleFactor, setActualScaleFactor:)
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, actualTrackingAdjustment, _actualTrackingAdjustment, CGFloat, actualTrackingAdjustment, setActualTrackingAdjustment:)
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, totalBounds, _totalBounds, NSRect, totalBounds, setTotalBounds:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, maximumNumberOfLines, _maximumNumberOfLines, NSInteger, maximumNumberOfLines, setMaximumNumberOfLines:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wrapsForTruncationMode, _wrapsForTruncationMode, BOOL, wrapsForTruncationMode, setWrapsForTruncationMode:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wantsNumberOfLineFragments, _wantsNumberOfLineFragments, BOOL, wantsNumberOfLineFragments, setWantsNumberOfLineFragments:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, numberOfLineFragments, _numberOfLineFragments, NSInteger, numberOfLineFragments, setNumberOfLineFragments:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, hasTruncatedRanges, _hasTruncatedRanges, BOOL, hasTruncatedRanges, setHasTruncatedRanges:)
 NS_EXTRA_DEALLOC(NSStringDrawingContext)
 
 // Scaling and tracking adjustment are never applied by our string drawing, so

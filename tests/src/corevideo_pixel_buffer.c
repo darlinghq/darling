@@ -44,10 +44,18 @@ int main(void)
 	CHECK(CVPixelBufferGetDataSize(buffer) >= CVPixelBufferGetBytesPerRow(buffer) * 4);
 	CHECK(!CVPixelBufferIsPlanar(buffer));
 	CHECK(CVPixelBufferGetPlaneCount(buffer) == 0);
+	// Plane 0 of a buffer without planes is the whole buffer, and there is no plane 1 (black-box observation of
+	// macOS 10.14.4, 26.7.3 and 27.0.1, where it differs from the header text "zero for a non-planar buffer").
+	// Test: the plane queries of this block.
+	CHECK(CVPixelBufferGetWidthOfPlane(buffer, 0) == 10 && CVPixelBufferGetHeightOfPlane(buffer, 0) == 4);
+	CHECK(CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) == CVPixelBufferGetBytesPerRow(buffer));
+	CHECK(CVPixelBufferGetWidthOfPlane(buffer, 1) == 0 && CVPixelBufferGetHeightOfPlane(buffer, 1) == 0);
+	CHECK(CVPixelBufferGetBytesPerRowOfPlane(buffer, 1) == 0 && CVPixelBufferGetBaseAddressOfPlane(buffer, 1) == NULL);
 
 	CHECK(CVPixelBufferLockBaseAddress(buffer, 0) == kCVReturnSuccess);
 	uint8_t* base = CVPixelBufferGetBaseAddress(buffer);
 	CHECK(base != NULL);
+	CHECK(CVPixelBufferGetBaseAddressOfPlane(buffer, 0) == (void*) base);
 	CHECK(((uintptr_t) base & 15) == 0);
 	memset(base, 0xAB, CVPixelBufferGetDataSize(buffer));
 	CHECK(CVPixelBufferUnlockBaseAddress(buffer, 0) == kCVReturnSuccess);

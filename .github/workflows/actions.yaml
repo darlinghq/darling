@@ -33,10 +33,35 @@ jobs:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
-    # actions/checkout fetches submodules one at a time, which is slow with the
-    # number of submodules this repo has. Fetch them ourselves in parallel.
+    # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
+    # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
+    # git-lfs.darlinghq.org, whose egress is metered. Smudging them on every job
+    # of every run came to ~200GB a month. Skip the smudge here and restore the
+    # objects from the cache below, keyed on the two gitlinks, so the server is
+    # only hit when one of those submodules actually moves.
     - name: Checkout submodules
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
       run: git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
 
     - name: Install dependencies
       run: |
@@ -124,10 +149,35 @@ jobs:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
-    # actions/checkout fetches submodules one at a time, which is slow with the
-    # number of submodules this repo has. Fetch them ourselves in parallel.
+    # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
+    # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
+    # git-lfs.darlinghq.org, whose egress is metered. Smudging them on every job
+    # of every run came to ~200GB a month. Skip the smudge here and restore the
+    # objects from the cache below, keyed on the two gitlinks, so the server is
+    # only hit when one of those submodules actually moves.
     - name: Checkout submodules
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
       run: git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
 
     - name: Install dependencies
       run: |
@@ -155,9 +205,38 @@ jobs:
       with:
         path: source/darling
 
+    # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
+    # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
+    # git-lfs.darlinghq.org, whose egress is metered. Smudging them on every job
+    # of every run came to ~200GB a month. Skip the smudge here and restore the
+    # objects from the cache below, keyed on the two gitlinks, so the server is
+    # only hit when one of those submodules actually moves.
     - name: Checkout submodules
       working-directory: source/darling
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
       run: git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      working-directory: source/darling
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          source/darling/.git/modules/src/external/icu/lfs
+          source/darling/.git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+
+    - name: Materialise LFS files
+      working-directory: source/darling
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
 
     - name: Compress source
       run: |

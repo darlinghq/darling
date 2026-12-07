@@ -456,6 +456,14 @@ OSStatus _HIStandardApplicationHandler(EventHandlerCallRef call, EventRef event,
 {
 	HICommand command;
 
+	// An Apple event that a classic event loop (or this one) got: its handler is run, and whatever the handler
+	// answers goes to the sender of the event, not to the dispatch
+	if (event->eventClass == kEventClassAppleEvent && event->kind == kEventAppleEvent)
+	{
+		AEProcessEvent(event);
+		return noErr;
+	}
+
 	// Command-key equivalents of the menu bar and a click in the menu bar window, which no
 	// handler of the application took
 	if (event->eventClass == kEventClassKeyboard && (event->kind == kEventRawKeyDown || event->kind == kEventRawKeyRepeat))
