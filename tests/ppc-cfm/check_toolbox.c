@@ -14,9 +14,10 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
-	"SetControlData" };
+	"SetControlData", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"OTAllocMemInContext" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -890,6 +891,51 @@ static void test_desktop_manager(void)
 	}
 }
 
+/* The Open Transport names: the library each is imported from, the Carbon routine it runs, and what that takes in r3 to r8 */
+static void test_open_transport(void)
+{
+	static const struct { const char *library, *name; unsigned carbon; uint32_t want[CFM_MM_REG_PARAMS], result; } rows[] = {
+		{ "OTClientUtilLib", "InitOpenTransportPriv", I_OT_INIT, { 1 }, 0xFFFFF01Cu },
+		{ "OTClientUtilLib", "CloseOpenTransportPriv", I_OT_CLOSE, { 0 }, 0 }  /* a void routine leaves r3 alone */,
+		{ "OTClientUtilLib", "OTAllocMemPriv", I_OT_ALLOC, { 0xC1 }, 0xFFFFF01Cu },
+		{ "OTClientLib", "OTOpenEndpointPriv", I_OT_OPEN, { 0xC1, 0xC2, 0xC3, 0xC4 }, 0xFFFFF01Cu },
+		{ "OTClientLib", "OTCloseProviderPriv", I_OT_CLOSE_PROV, { 0xC1 }, 0xFFFFF01Cu },
+	};
+	struct rig g;
+	uint32_t result, args[CFM_BRIDGE_ARGS] = { 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8 };
+	const struct cfm_bridge_routine *r;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		r = cfm_bridge_find(rows[i].library, rows[i].name);
+		CHECK(rows[i].name, r != NULL && cfm_bridge_find("InterfaceLib", rows[i].name) == NULL);
+		if (r == NULL)
+			continue;
+		rig_init(&g);
+		g.f.returns = 0xFFFFF01Cu;  /* a status, or a pointer, as 32 bits */
+		result = 0;
+		m = r->fn(&g.env, args, &result);
+		CHECK("runs the Carbon form once and answers its r3 as 32 bits, if it has one", m == NULL && g.f.call_count == 1
+			&& g.f.calls[0].code == CODE_BASE + 16 * rows[i].carbon && result == rows[i].result);
+		CHECK("with the arguments of the public call and the NIL context, and no register past them", memcmp(g.f.calls[0].args, rows[i].want,
+			sizeof rows[i].want) == 0);
+		rig_init(&g);
+		g.f.hidden = rows[i].carbon;
+		m = r->fn(&g.env, args, &result);
+		CHECK("without the Carbon routine it is refused by name", m != NULL && strstr(m, rows[i].name) != NULL
+			&& strstr(m, known[rows[i].carbon]) != NULL);
+		rig_init(&g);
+		g.env.tb = NULL;
+		m = r->fn(&g.env, args, &result);
+		CHECK("and without Carbon at all", m != NULL && strstr(m, rows[i].name) != NULL);
+	}
+	r = cfm_bridge_find("OTClientUtilLib", "OTExitPatchPriv");
+	rig_init(&g);
+	result = 5;
+	CHECK("OTExitPatchPriv does nothing", r != NULL && r->fn(&g.env, args, &result) == NULL && g.f.call_count == 0 && result == 5);
+}
+
 static void test_table(void)
 {
 	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
@@ -916,6 +962,7 @@ int main(void)
 	test_desk_and_delay();
 	test_title_dialog_control();
 	test_desktop_manager();
+	test_open_transport();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

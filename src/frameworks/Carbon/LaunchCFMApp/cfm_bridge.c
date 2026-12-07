@@ -160,6 +160,12 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
 	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
 	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },
+	{ "OTClientUtilLib", "InitOpenTransportPriv", cfm_tb_init_open_transport },
+	{ "OTClientUtilLib", "CloseOpenTransportPriv", cfm_tb_close_open_transport },
+	{ "OTClientUtilLib", "OTAllocMemPriv", cfm_tb_alloc_mem },
+	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
+	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
+	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
 	{ "InterfaceLib", "SysBeep", nothing_to_do },  /* silent until CarbonSound has a ppc slice (GUESS T12) */
 };
 
