@@ -263,7 +263,7 @@ dolphin_ppc_srcs=(Source/Core/Common/FloatUtils.cpp Source/Core/Common/Arm64FPUR
 	Source/Core/Core/PowerPC/Interpreter/Interpreter_LoadStore.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_SystemRegisters.cpp
 	Source/Core/Core/PowerPC/Interpreter/Interpreter_Tables.cpp)
 dolphin_ppc_other_host_srcs=(Source/Core/Common/x64FPURoundMode.cpp)
-covered_ctest+=(mldr_ppc_backend)
+covered_ctest+=(mldr_ppc_backend mldr_ppc_align)
 if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	echo "== building dolphin-ppc from $dolphin_ppc_dir"
 	ppc_obj=$out/ppc_backend_obj
@@ -279,6 +279,9 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	done
 	if [ $ppc_ok = 1 ] && "$cxx" -shared -Wl,--no-undefined -o "$out/libdarling-ppc.so" "${ppc_objs[@]}" > "$ppc_obj.log" 2>&1; then
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_backend_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
+		# misaligned floating-point and multiple-word accesses: the test links emu_ppc_align.c against the same backend
+		LD_LIBRARY_PATH=$out run_test mldr_ppc_align_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_align.c" \
+			"$emu_dir/ppc/emu_ppc_align.c" "-L$out" -ldarling-ppc -lm
 	else
 		cat "$ppc_obj.log"
 		echo "FAIL mldr_ppc_backend_test (build)"
