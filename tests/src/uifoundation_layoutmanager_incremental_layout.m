@@ -322,6 +322,64 @@ int main(void)
             (void) length;
         }
 
+        // Lines of several fragments (a bold start, a tab), narrow and wide, with and without right-to-left text, and a
+        // container that cannot hold the whole text.
+        for (int variant = 0; variant < 4; variant++) {
+            gMixed = YES;
+            gRightToLeft = variant == 1;
+            gHeight = variant == 2 ? 600 : 1e7;
+            CGFloat width = variant == 3 ? 140 : 300;
+            printf("-- variant %d: several fragments per line%s%s width %g\n", variant, gRightToLeft ? ", right to left text" : "",
+                   gHeight < 1e6 ? ", limited container height" : "", width);
+            BOOL kept = variant == 0 || variant == 3;
+            NSString *mixedText = documentText(300);
+            NSUInteger at = offsetOfLine(mixedText, 100);
+            NSUInteger tab = at + [@"bold100:" length];
+            editMatchesScratch("the last character deleted", 300, width, YES, ^(NSTextStorage *s) {
+                [s deleteCharactersInRange: NSMakeRange([s length] - 2, 1)];
+            }, NO);
+            editMatchesScratch("the text ended after a deletion at the end", 300, width, YES, ^(NSTextStorage *s) {
+                [s deleteCharactersInRange: NSMakeRange([s length] - 1, 1)];
+                [s deleteCharactersInRange: NSMakeRange([s length] - 1, 1)];
+            }, NO);
+            editMatchesScratch("a line break typed after a tab", 300, width, YES, ^(NSTextStorage *s) {
+                [s replaceCharactersInRange: NSMakeRange(tab + 1, 0) withString: @"\n"];
+            }, kept);
+            editMatchesScratch("a line break typed between two fragments", 300, width, YES, ^(NSTextStorage *s) {
+                [s replaceCharactersInRange: NSMakeRange(at + 4, 0) withString: @"\n"];
+            }, kept);
+            editMatchesScratch("a line break typed in the middle of a line", 300, width, YES, ^(NSTextStorage *s) {
+                [s replaceCharactersInRange: NSMakeRange(tab + 12, 0) withString: @"\n"];
+            }, kept);
+            editMatchesScratch("a word typed that wraps across the fragments", 300, width, YES, ^(NSTextStorage *s) {
+                [s replaceCharactersInRange: NSMakeRange(at + 2, 0) withString: @"wordwithoutspaces"];
+            }, kept);
+            editMatchesScratch("a character deleted in a paragraph with several fragments", 300, width, YES, ^(NSTextStorage *s) {
+                [s deleteCharactersInRange: NSMakeRange(at + 1, 1)];
+            }, kept);
+            editMatchesScratch("a line break typed at the top of a limited container", 300, width, YES, ^(NSTextStorage *s) {
+                [s replaceCharactersInRange: NSMakeRange(0, 0) withString: @"top\ntop\ntop\n"];
+            }, NO);
+            editMatchesScratch("editing that changes nothing", 300, width, YES, ^(NSTextStorage *s) {
+                [s beginEditing];
+                [s endEditing];
+            }, variant != 2);
+        }
+        gMixed = NO;
+        gRightToLeft = NO;
+        gHeight = 1e7;
+
+        // A word split over two fonts that is wrapped inside: the fragments of the line set so far are taken back, while
+        // lines after the paragraph are in the layout. Widths from narrow to wide put the wrap at every place of the line.
+        gRollback = YES;
+        for (int w = 20; w <= 140; w += 8) {
+            char name[100];
+            snprintf(name, sizeof name, "a character typed before a wrapped split word (width %d)", w);
+            editMatchesScratch(name, 300, w, YES, ^(NSTextStorage *s) {
+                [s replaceCharactersInRange: NSMakeRange(19 * 100, 0) withString: @"x"];
+            }, YES);
+        }
+        gRollback = NO;
 
         // A typesetter of the system's kind lays out in parts too, an application's own typesetter lays out the whole text.
         {
