@@ -56,7 +56,8 @@ struct emu_ppc_cpu {
 enum emu_ppc_exception {
 	// an illegal or privileged instruction, or a trap (tw, twi); cause: EMU_PPC_CAUSE_*
 	EMU_PPC_EXCEPTION_PROGRAM = 1,
-	// a misaligned lwarx, stwcx. or other access that has to be aligned; address: the address accessed
+	// a misaligned access that the CPU leaves to the system (a floating-point load or store, lmw, stmw) or that cannot
+	// be done (lwarx, stwcx.); address: the address accessed
 	EMU_PPC_EXCEPTION_ALIGNMENT = 2,
 	// an access that the backend found to be invalid (eciwx, ecowx); address: the address accessed
 	EMU_PPC_EXCEPTION_DATA = 3,

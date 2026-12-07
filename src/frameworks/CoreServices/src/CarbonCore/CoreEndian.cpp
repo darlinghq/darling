@@ -62,7 +62,7 @@ template <> int64_t bswap(int64_t value)
 	return __builtin_bswap64(value);
 }
 
-#ifdef __i386__
+#if defined(__i386__) || defined(__ppc__)
 template <> long bswap(long value)
 {
 	return __builtin_bswap32(value);

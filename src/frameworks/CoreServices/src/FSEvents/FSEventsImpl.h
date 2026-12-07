@@ -32,8 +32,15 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 @interface FSEventsImpl : NSObject
 {
 	NSArray<NSString*>* _pathsToWatch;
+	NSMutableArray* _roots;
 	NSMutableDictionary<NSNumber*, NSString*>* _wdMap;
-	NSSet<NSNumber*>* _rootWds;
+	NSMutableSet<NSNumber*>* _rootWds;
+	// Watches on directories above a root, kept for the events that change the path to it: for a root
+	// that does not exist yet, the nearest existing directory above it; with
+	// kFSEventStreamCreateFlagWatchRoot, every directory above it.
+	NSMutableSet<NSNumber*>* _chainWds;
+	dev_t _device;
+	NSString* _mountPath;
 
 	FSEventStreamCreateFlags _flags;
 	FSEventStreamContext _context;
@@ -56,12 +63,17 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 	FSEventStreamEventId* _idArray;
 }
 
+// With a device, pathsToWatch are relative to the root of the volume mounted at mountPath, and so are
+// the paths of the events.
 -(instancetype)initWithPaths:(NSArray*)pathsToWatch
+					device:(dev_t)device
+					mountPath:(NSString*)mountPath
 					latency:(CFTimeInterval)latency
 						flags:(FSEventStreamCreateFlags)flags
 					context:(FSEventStreamContext*)context
 					callback:(FSEventStreamCallback)callback;
 -(NSArray*)copyPathsToWatch;
+-(dev_t)deviceBeingWatched;
 
 -(void)setDispatchQueue:(dispatch_queue_t)queue;
 -(void)scheduleWithRunLoop:(CFRunLoopRef)rl

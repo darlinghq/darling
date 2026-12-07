@@ -2170,7 +2170,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 185 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 185 && n_gl == 795, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2184,7 +2184,22 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 939 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 980 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	// ARB_shader_objects and ARB_vertex_shader: called as the GL 2.0 functions they became (a GLhandleARB is 32 bits)
+	static const char* const arb_pairs[][2] = {
+		{ "glCreateProgramObjectARB", "glCreateProgram" }, { "glCreateShaderObjectARB", "glCreateShader" },
+		{ "glAttachObjectARB", "glAttachShader" }, { "glUseProgramObjectARB", "glUseProgram" },
+		{ "glGetObjectParameterivARB", "glGetShaderiv" }, { "glGetInfoLogARB", "glGetShaderInfoLog" },
+		{ "glGetUniformLocationARB", "glGetUniformLocation" }, { "glUniform4fARB", "glUniform4f" },
+		{ "glUniformMatrix4fvARB", "glUniformMatrix4fv" }, { "glBindAttribLocationARB", "glBindAttribLocation" },
+	};
+	int arb_ok = 1;
+	for (size_t i = 0; i < sizeof(arb_pairs) / sizeof(arb_pairs[0]); i++) {
+		const char* arb = emu_dlsym32_lookup_sig(arb_pairs[i][0]);
+		const char* core = emu_dlsym32_lookup_sig(arb_pairs[i][1]);
+		arb_ok &= arb != NULL && core != NULL && strcmp(arb, core) == 0;
+	}
+	check(arb_ok, "the ARB shader object functions have the signatures of their GL 2.0 counterparts");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",

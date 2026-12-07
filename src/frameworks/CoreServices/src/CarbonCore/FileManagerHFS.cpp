@@ -2186,6 +2186,7 @@ OSStatus FNGetDirectoryForSubscription(FNSubscriptionRef subscription, FSRef* re
 	return FSPathMakeRef((const uint8_t*) ((FNSubscription*) subscription)->directory.c_str(), ref, nullptr);
 }
 
+#ifdef __BLOCKS__
 static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 {
 	FNSubscriptionUPP callback = sub->callback;
@@ -2200,6 +2201,43 @@ static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 	});
 	CFRunLoopWakeUp(sub->runLoop);
 }
+#else
+// Without Blocks (the ppc slice), the notification is a timer of the subscription's run loop that fires once, now
+struct FNDelivery
+{
+	FNSubscription* sub;
+	FNSubscriptionUPP callback;
+	void* refcon;
+	FNMessage message;
+	OptionBits flags;
+};
+
+static void deliverNow(CFRunLoopTimerRef timer, void* info)
+{
+	FNDelivery* d = (FNDelivery*) info;
+	{
+		std::lock_guard<std::mutex> lock(g_fnLock);
+		if (!g_subscriptions.count(d->sub))
+			return;
+	}
+	d->callback(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
+}
+
+static void releaseDelivery(const void* info)
+{
+	delete (FNDelivery*) info;
+}
+
+static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
+{
+	FNDelivery* d = new FNDelivery { sub, sub->callback, sub->refcon, message, flags };
+	CFRunLoopTimerContext context = { 0, d, nullptr, releaseDelivery, nullptr };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(nullptr, CFAbsoluteTimeGetCurrent(), 0, 0, 0, deliverNow, &context);
+	CFRunLoopAddTimer(sub->runLoop, timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+	CFRunLoopWakeUp(sub->runLoop);
+}
+#endif
 
 static OSStatus fnNotifyPath(const std::string& directory, FNMessage message, OptionBits flags)
 {

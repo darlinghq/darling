@@ -22,33 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 AUDIOCOMPONENT_ENTRY(AUOutputBaseFactory, DefaultOutputAU);
 #pragma GCC visibility pop
 
-enum {
-	kOutputBus = 0,
-	kInputBus
-};
-
 DefaultOutputAU::DefaultOutputAU(AudioComponentInstance inInstance)
 : AUHAL(inInstance)
 {
-}
-
-OSStatus DefaultOutputAU::GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScope, AudioUnitElement inElement, UInt32& outDataSize, Boolean& outWritable)
-{
-	OSStatus status = AUHAL::GetPropertyInfo(inID, inScope, inElement, outDataSize, outWritable);
-
-	if (inID == kAudioOutputUnitProperty_CurrentDevice)
-		outWritable = false;
-
-	return status;
-}
-
-OSStatus DefaultOutputAU::SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope,
-	AudioUnitElement inElement, const void* inData, UInt32 inDataSize)
-{
-	switch (inID)
-	{
-		case kAudioOutputUnitProperty_CurrentDevice:
-			return kAudioUnitErr_InvalidProperty;
-	}
-	return AUHAL::SetProperty(inID, inScope, inElement, inData, inDataSize);
 }

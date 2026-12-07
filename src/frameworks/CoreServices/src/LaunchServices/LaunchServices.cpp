@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 #include <algorithm>
+#include <crt_externs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -15,7 +16,7 @@
 #include <unicode/unistr.h>
 #include <CoreServices/UniChar.h>
 #include "LSDeliver.h"
-#include <os/log.h>
+#include "LSLog.h"
 
 using namespace icu;
 
@@ -153,6 +154,63 @@ static OSStatus resolveApplicationExecutable(std::string& exePath)
 	return noErr;
 }
 
+static bool copyUTF8String(CFTypeRef value, std::string& out)
+{
+	if (!value || CFGetTypeID(value) != CFStringGetTypeID())
+		return false;
+
+	CFStringRef string = (CFStringRef) value;
+	CFIndex capacity = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string), kCFStringEncodingUTF8) + 1;
+	if (capacity <= 0)
+		return false;
+
+	std::vector<char> buffer(capacity);
+	if (!CFStringGetCString(string, buffer.data(), buffer.size(), kCFStringEncodingUTF8))
+		return false;
+	out = buffer.data();
+	return true;
+}
+
+// The environment of the new process: the caller's, with the requested variables set on top of it.
+// The documentation describes the dictionary as the variables to set in the launched process; it does
+// not say what the rest of the environment is. macOS 10.14.4 and 26.7.3 keep the caller's variables
+// and replace the ones the dictionary names (black-box observation).
+//
+// QUIRK: an entry whose name or value is not a string is skipped and the application is launched; an
+// empty name is a paramErr; a name that contains '=' is passed on as it is. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 (tier 2). macOS 26.7.3 differs (kLSUnknownErr for an entry
+// that is not a string, an empty name skipped); the older behaviour is followed.
+// Test: tests/launchservices-open-application.c, tests/launchservices-environment.rb
+static OSStatus mergeEnvironment(CFDictionaryRef requested, std::vector<std::string>& merged)
+{
+	// a library reads the process environment through _NSGetEnviron(), not the environ variable
+	for (char** entry = *_NSGetEnviron(); entry && *entry; entry++)
+		merged.emplace_back(*entry);
+
+	CFIndex count = CFDictionaryGetCount(requested);
+	std::vector<const void*> keys(count), values(count);
+	CFDictionaryGetKeysAndValues(requested, keys.data(), values.data());
+
+	for (CFIndex i = 0; i < count; i++)
+	{
+		std::string key, value;
+		if (!copyUTF8String((CFTypeRef) keys[i], key) || !copyUTF8String((CFTypeRef) values[i], value))
+			continue;
+		if (key.empty())
+			return paramErr;
+
+		std::string prefix = key + "=";
+		auto existing = std::find_if(merged.begin(), merged.end(), [&](const std::string& e) {
+			return e.compare(0, prefix.size(), prefix) == 0;
+		});
+		if (existing != merged.end())
+			*existing = prefix + value;
+		else
+			merged.push_back(prefix + value);
+	}
+	return noErr;
+}
+
 OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSerialNumber *outPSN)
 {
 	if (!appParams || !appParams->application)
@@ -161,7 +219,8 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 	std::string exePath, bundlePath;
 	std::vector<std::string> argumentStorage;
 	std::vector<char*> argv;
-	std::unique_ptr<std::vector<char*>> envp;
+	std::vector<std::string> environmentStorage;
+	std::vector<char*> envp;
 	int pipefds[2];
 	pid_t pid;
 	OSStatus rv = noErr;
@@ -226,47 +285,18 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 
 	if (appParams->environment != nullptr)
 	{
-		CFIndex count = CFDictionaryGetCount(appParams->environment);
-		envp.reset(new std::vector<char*>);
-		
-		CFDictionaryApplyFunction(appParams->environment, [](const void* key, const void* value, void* context) {
-					CFStringRef skey = (CFStringRef) key;
-					CFStringRef svalue = (CFStringRef) value;
-					std::vector<char*>* envp = (std::vector<char*>*) context;
-
-					if (CFGetTypeID(skey) == CFStringGetTypeID() && CFGetTypeID(svalue) == CFStringGetTypeID())
-					{
-						CFIndex keyCapacity = CFStringGetMaximumSizeForEncoding(
-							CFStringGetLength(skey), kCFStringEncodingUTF8) + 1;
-						CFIndex valueCapacity = CFStringGetMaximumSizeForEncoding(
-							CFStringGetLength(svalue), kCFStringEncodingUTF8) + 1;
-						char* str = new char[keyCapacity + valueCapacity + 1];
-						if (CFStringGetCString(skey, str, keyCapacity, kCFStringEncodingUTF8))
-						{
-							size_t keyLength = strlen(str);
-							str[keyLength] = '=';
-							if (CFStringGetCString(svalue, str + keyLength + 1,
-								valueCapacity, kCFStringEncodingUTF8))
-								envp->push_back(str);
-							else
-								delete [] str;
-						}
-						else
-							delete [] str;
-					}
-				}, envp.get());
-		envp->push_back(nullptr);
+		rv = mergeEnvironment(appParams->environment, environmentStorage);
+		if (rv != noErr)
+			return rv;
+		for (std::string& entry : environmentStorage)
+			envp.push_back((char*) entry.c_str());
+		envp.push_back(nullptr);
 	}
 
 	// https://stackoverflow.com/questions/1584956/how-to-handle-execvp-errors-after-fork
 	
 	if (pipe(pipefds))
-	{
-		if (envp)
-			std::for_each(envp->begin(), envp->end(), [](char* p) { delete [] p; });
-
 		return makeOSStatus(errno);
-	}
 
 	fcntl(pipefds[1], F_SETFD, fcntl(pipefds[1], F_GETFD) | FD_CLOEXEC);
 
@@ -277,7 +307,18 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 			break;
 		case 0:
 			close(pipefds[0]);
-			execvpe(exePath.c_str(), &argv[0], envp ? &(*envp)[0] : nullptr);
+			// QUIRK: the launched application is not in the caller's session and leads a process group of
+			// its own. Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3
+			// (tier 2): an application started with LSOpenApplication has launchd as its parent, is in
+			// launchd's session and leads its own process group. This path has no launchd parent, so the
+			// new process starts a session of its own, which gives the same two properties.
+			// Test: tests/launchservices-open-application.c, tests/launchservices-process-output.rb
+			if (setsid() == -1)
+			{
+				write(pipefds[1], &errno, sizeof(int));
+				_exit(1);
+			}
+			execvpe(exePath.c_str(), &argv[0], envp.empty() ? nullptr : envp.data());
 			write(pipefds[1], &errno, sizeof(int));
 			_exit(1);
 			break;
@@ -305,7 +346,7 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 				{
 					OSStatus delivered = _LSDeliverEvent(appParams->initialEvent, pid, true);
 					if (delivered != noErr)
-						os_log_error(OS_LOG_DEFAULT, "LaunchServices: could not deliver the initial event to process %d: %d",
+						LS_LOG_ERROR("LaunchServices: could not deliver the initial event to process %d: %d",
 							(int) pid, (int) delivered);
 				}
 				if (outPSN)
@@ -320,9 +361,6 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 		}
 	}
 	
-	if (envp)
-		std::for_each(envp->begin(), envp->end(), [](char* p) { delete [] p; });
-
 	return rv;
 }
 

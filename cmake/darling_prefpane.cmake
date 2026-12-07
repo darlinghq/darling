@@ -33,6 +33,7 @@ function(add_darling_prefpane target)
 	# System Preferences is a 64-bit application, so is every pane it loads
 	set(DARLING_LIB_64BIT_ONLY TRUE)
 	add_darling_bundle(${target} "" ${PANE_SOURCES})
+	darling_return_if_skipped(${target})
 	target_link_libraries(${target} ${PANE_LIBRARIES})
 	set_target_properties(${target} PROPERTIES OUTPUT_NAME "${PANE_BUNDLE_NAME}" PREFIX "" SUFFIX "")
 

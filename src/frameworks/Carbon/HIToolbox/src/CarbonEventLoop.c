@@ -366,20 +366,22 @@ void _HIQuitApplication(void)
 		QuitApplicationEventLoop();
 }
 
-// The processes other than this one that can be hidden and shown: the applications of the Process Manager
-static void forEachOtherProcess(void (^action)(const ProcessSerialNumber* psn))
+// The processes other than this one that can be hidden and shown, the applications of the Process Manager: moves
+// psn (kNoProcess to start) on to the next one, false when there is none
+static bool nextOtherProcess(ProcessSerialNumber* psn)
 {
-	ProcessSerialNumber self, psn = { 0, kNoProcess };
+	ProcessSerialNumber self;
 
 	GetCurrentProcess(&self);
-	while (GetNextProcess(&psn) == noErr)
+	while (GetNextProcess(psn) == noErr)
 	{
 		Boolean same = false;
 
-		SameProcess(&psn, &self, &same);
+		SameProcess(psn, &self, &same);
 		if (!same)
-			action(&psn);
+			return true;
 	}
+	return false;
 }
 
 // What the standard application handler does with the system's commands of the menus. Returns whether it
@@ -440,11 +442,13 @@ static OSStatus standardCommand(const HICommand* command, bool update)
 			else
 			{
 				Boolean show = command->commandID == kHICommandShowAll;
+				ProcessSerialNumber psn = { 0, kNoProcess };
 
-				forEachOtherProcess(^(const ProcessSerialNumber* psn) {
-					if (show != IsProcessVisible(psn))
-						ShowHideProcess(psn, show);
-				});
+				while (nextOtherProcess(&psn))
+				{
+					if (show != IsProcessVisible(&psn))
+						ShowHideProcess(&psn, show);
+				}
 			}
 			return noErr;
 		}
