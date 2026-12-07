@@ -207,6 +207,22 @@ static void test_bridge(struct cfm_host *h)
 	CHECK("and the page is readable, writable and executable", strcmp(perms_at(entry, perms), "rwxp") == 0);
 }
 
+/* The host's Resource Manager is the one in the CarbonCore image: a build machine has none of Darling's images, so it
+   says which routine it cannot find and does not report a file with no fork */
+static void test_resources(const struct cfm_host *h)
+{
+	char err[200] = "";
+
+	CHECK("the host opens resource files", h->open_resource_file != NULL);
+	if (access("/System/Library/Frameworks/CoreServices.framework", F_OK) == 0) {
+		printf("SKIP: this machine has Darling's frameworks, so the lookup would succeed\n");
+		return;
+	}
+	CHECK("on a machine without Darling's images the failure names the first routine it needs",
+		h->open_resource_file(h->ctx, "/the/app", 0, err, sizeof err) == CFM_RESFORK_FAILED
+		&& strcmp(err, "FSPathMakeRef is not in CarbonCore") == 0);
+}
+
 int main(void)
 {
 	struct cfm_host h;
@@ -218,6 +234,7 @@ int main(void)
 	test_exit(&h);
 	test_call_and_flush(&h);
 	test_bridge(&h);
+	test_resources(&h);
 	test_map_refusals();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

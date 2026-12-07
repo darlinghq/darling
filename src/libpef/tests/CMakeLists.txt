@@ -51,10 +51,17 @@ target_compile_options(test_pef_exports PRIVATE -std=c99 -Wall -Wextra -Wpedanti
 target_link_libraries(test_pef_exports PRIVATE pef_host)
 add_test(NAME pef_exports COMMAND test_pef_exports)
 
+add_executable(test_pef_m68k ${CMAKE_CURRENT_SOURCE_DIR}/pef_m68k.c)
+target_compile_options(test_pef_m68k PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_include_directories(test_pef_m68k PRIVATE ${PEF_DIR})
+target_link_libraries(test_pef_m68k PRIVATE pef_host)
+add_test(NAME pef_m68k COMMAND test_pef_m68k)
+
 # The hello fixture of LaunchCFMApp (tests/ppc-cfm) through libpef; -std=c11 and the launcher include path are
 # for B1b's cfm_initblock.h checks
 set(CFM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm)
 set(CFM_LAUNCHER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/Carbon/LaunchCFMApp)
+set(CARBONCORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/CoreServices/src/CarbonCore)
 add_executable(test_pef_cfm_fixture ${CFM_DIR}/check_fixture.c)
 target_compile_options(test_pef_cfm_fixture PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_pef_cfm_fixture PRIVATE ${CFM_DIR} ${CFM_LAUNCHER_DIR})
@@ -89,11 +96,12 @@ if(PEF_PYTHON3)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
-	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
-target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
+	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
+  ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
+target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 find_package(Threads REQUIRED)
 target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads ${CMAKE_DL_LIBS})
@@ -115,6 +123,33 @@ target_compile_options(test_cfm_file PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_file PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_file PRIVATE cfm_core)
 add_test(NAME cfm_file COMMAND test_cfm_file)
+
+add_executable(test_cfm_resfork ${CFM_DIR}/check_resfork.c)
+target_compile_options(test_cfm_resfork PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_resfork PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_resfork PRIVATE cfm_core)
+add_test(NAME cfm_resfork COMMAND test_cfm_resfork)
+
+add_executable(test_cfm_resource ${CFM_DIR}/check_resource.c)
+target_compile_options(test_cfm_resource PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_resource PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_resource PRIVATE cfm_core)
+add_test(NAME cfm_resource COMMAND test_cfm_resource)
+
+# The same launch setup over Darling's own reader of resource files (ResourcesImpl.cpp, built as it is against the stand-in headers
+# of tests/ppc-cfm/rm_shim); needs a C++ compiler, and is left out without one
+include(CheckLanguage)
+check_language(CXX)
+if(CMAKE_CXX_COMPILER)
+	enable_language(CXX)
+	set(RM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/CoreServices/src/CarbonCore)
+	add_executable(test_cfm_rm_real ${CFM_DIR}/check_rm_real.cpp ${RM_DIR}/ResourcesImpl.cpp)
+	set_target_properties(test_cfm_rm_real PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	target_compile_options(test_cfm_rm_real PRIVATE -Wall -Wextra -Wno-multichar -Wno-missing-field-initializers)
+	target_include_directories(test_cfm_rm_real PRIVATE ${CFM_DIR}/rm_shim ${CFM_DIR} ${RM_DIR})
+	target_link_libraries(test_cfm_rm_real PRIVATE cfm_core)
+	add_test(NAME cfm_rm_real COMMAND test_cfm_rm_real)
+endif()
 
 add_executable(test_cfm_main ${CFM_DIR}/check_main.c)
 target_compile_options(test_cfm_main PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -151,6 +186,25 @@ target_compile_options(test_cfm_resolve PRIVATE -std=c11 -Wall -Wextra -Wpedanti
 target_include_directories(test_cfm_resolve PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_resolve PRIVATE cfm_core)
 add_test(NAME cfm_resolve COMMAND test_cfm_resolve)
+
+add_executable(test_cfm_fragments ${CFM_DIR}/check_fragments.c)
+target_compile_options(test_cfm_fragments PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_fragments PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_fragments PRIVATE cfm_core)
+add_test(NAME cfm_fragments COMMAND test_cfm_fragments)
+
+# The registration hook of CarbonCore's ppc slice (GetSharedLibrary and FindSymbol); its dispatch is plain C
+add_executable(test_cfm_hook ${CFM_DIR}/check_hook.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
+target_compile_options(test_cfm_hook PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_hook PRIVATE ${CARBONCORE_DIR})
+add_test(NAME cfm_hook COMMAND test_cfm_hook)
+
+# the same hook driven through LaunchCFMApp's adapter and the connection table
+add_executable(test_cfm_carbon ${CFM_DIR}/check_carbon.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
+target_compile_options(test_cfm_carbon PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_carbon PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_carbon PRIVATE cfm_core)
+add_test(NAME cfm_carbon COMMAND test_cfm_carbon)
 
 add_executable(test_cfm_stdclib ${CFM_DIR}/check_stdclib.c)
 target_compile_options(test_cfm_stdclib PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -343,6 +397,21 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_port_mutant_no_refresh COMMAND test_pef_port --mutate=no-refresh)
 	set_tests_properties(pef_port_mutant_no_refresh PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: port: and after SetPort")
+
+	# GetSharedLibrary and FindSymbol through CarbonCore's hook, LaunchCFMApp's adapter and its connection table; the
+	# transition vectors they return are called on the interpreter. skip-trap makes a vector enter its stub two
+	# instructions late, bad-toc gives it a TOC base of 0x1234.
+	add_executable(test_pef_fragments ${CFM_DIR}/run_fragments.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
+	target_compile_options(test_pef_fragments PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_fragments PRIVATE pefrun)
+	add_test(NAME pef_fragments COMMAND test_pef_fragments)
+	set_tests_properties(pef_fragments PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_fragments_mutant_skip_trap COMMAND test_pef_fragments --mutate=skip-trap)
+	set_tests_properties(pef_fragments_mutant_skip_trap PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: fragments: it reached the bridge routine InitCursor once")
+	add_test(NAME pef_fragments_mutant_bad_toc COMMAND test_pef_fragments --mutate=bad-toc)
+	set_tests_properties(pef_fragments_mutant_bad_toc PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: fragments: the vector's TOC word is 0")
 
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the

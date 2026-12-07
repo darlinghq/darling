@@ -1,0 +1,156 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* cfm_resfork_open (cfm_resfork.c, GUESS R1) on a fake host that records what it was asked to open: where the resource fork is for a bare
+   file (the file's own, found by the Resource Manager) and for a MacBinary file (written to a temporary file that is a data-fork
+   resource file and is gone again afterwards), and what happens when the host or the temporary directory refuses. */
+#define _GNU_SOURCE
+#include "cfm_resfork.h"
+#include "cfm_test.h"
+#include "cfm_tmp.h"
+
+#include <dirent.h>
+
+static struct {
+	unsigned calls;
+	char path[TMP_PATH];
+	int data_fork;
+	uint8_t seen[256];  /* the first bytes of the file at path when the host was called (data_fork only) */
+	size_t seen_length;
+	enum cfm_resfork_status answer;
+} fake;
+
+static enum cfm_resfork_status fake_open(void *ctx, const char *path, int data_fork, char *err, size_t cap)
+{
+	FILE *f;
+
+	(void)ctx;
+	fake.calls++;
+	snprintf(fake.path, sizeof fake.path, "%s", path);
+	fake.data_fork = data_fork;
+	fake.seen_length = 0;
+	f = fopen(path, "rb");
+	if (f != NULL) {
+		fake.seen_length = fread(fake.seen, 1, sizeof fake.seen, f);
+		fclose(f);
+	}
+	if (fake.answer == CFM_RESFORK_FAILED)
+		snprintf(err, cap, "the fake refuses");
+	return fake.answer;
+}
+
+static void new_host(struct cfm_host *h, enum cfm_resfork_status answer)
+{
+	memset(h, 0, sizeof *h);
+	memset(&fake, 0, sizeof fake);
+	h->open_resource_file = fake_open;
+	fake.answer = answer;
+}
+
+static unsigned files_in(const char *dir)
+{
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	unsigned n = 0;
+
+	while (d != NULL && (e = readdir(d)) != NULL)
+		n += e->d_name[0] != '.';
+	if (d != NULL)
+		closedir(d);
+	return n;
+}
+
+static void test_bare(void)
+{
+	struct cfm_host h;
+	struct cfm_file file = { 0 };
+	char err[100] = "";
+
+	new_host(&h, CFM_RESFORK_OPENED);
+	CHECK("a bare file's fork is opened as the resource fork of the file itself, by its path",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 1
+		&& strcmp(fake.path, "/the/app") == 0 && fake.data_fork == 0);
+	new_host(&h, CFM_RESFORK_NONE);
+	CHECK("a file with no fork is none, and not an error",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 1);
+	new_host(&h, CFM_RESFORK_FAILED);
+	CHECK("a host that fails is a failure, with its sentence",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED && strcmp(err, "the fake refuses") == 0);
+	file.wrapped = 1;
+	new_host(&h, CFM_RESFORK_OPENED);
+	CHECK("a MacBinary file with no fork is none, and its own attributes are not asked for",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 0);
+	file.wrapped = 0;
+	h.open_resource_file = NULL;
+	CHECK("a host with no Resource Manager is none", cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_NONE);
+}
+
+static void test_carried(void)
+{
+	struct cfm_host h;
+	struct cfm_file file = { 0 };
+	uint8_t fork[200];
+	char err[100] = "", prefix[TMP_PATH];
+	unsigned i;
+
+	for (i = 0; i < sizeof fork; i++)
+		fork[i] = (uint8_t)(i + 1);
+	file.fork = fork;
+	file.fork_length = sizeof fork;
+	snprintf(prefix, sizeof prefix, "%s/LaunchCFMApp-", tmp_dir);
+	setenv("TMPDIR", tmp_dir, 1);
+
+	new_host(&h, CFM_RESFORK_OPENED);
+	CHECK("a carried fork is opened, as a data fork, from a file in $TMPDIR and not the application's",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 1
+		&& fake.data_fork == 1 && strncmp(fake.path, prefix, strlen(prefix)) == 0);
+	CHECK("the file held exactly the fork's bytes when the host looked", fake.seen_length == sizeof fork
+		&& memcmp(fake.seen, fork, fake.seen_length) == 0);
+	CHECK("and is gone afterwards", access(fake.path, F_OK) != 0 && files_in(tmp_dir) == 0);
+
+	new_host(&h, CFM_RESFORK_FAILED);
+	CHECK("a host that fails is a failure, with its sentence, and the file is gone too",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED && strcmp(err, "the fake refuses") == 0
+		&& files_in(tmp_dir) == 0);
+	new_host(&h, CFM_RESFORK_NONE);
+	CHECK("a carried fork that is not a resource file is a failure, because the file said it had one",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED
+		&& strcmp(err, "the resource fork in the file is not a resource file") == 0 && files_in(tmp_dir) == 0);
+
+	new_host(&h, CFM_RESFORK_OPENED);
+	h.open_resource_file = NULL;
+	CHECK("a host with no Resource Manager is none, and writes nothing",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_NONE && files_in(tmp_dir) == 0);
+
+	new_host(&h, CFM_RESFORK_OPENED);
+	setenv("TMPDIR", "/no/such/directory", 1);
+	CHECK("a temporary directory that does not exist is a failure, and the host is not asked",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED && fake.calls == 0
+		&& strstr(err, "cannot make a temporary file for the resource fork: ") == err);
+	setenv("TMPDIR", "", 1);
+	CHECK("an empty $TMPDIR is /tmp",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0
+		&& access(fake.path, F_OK) != 0);
+	{
+		char longdir[1100];
+
+		memset(longdir, 'd', sizeof longdir - 1);
+		longdir[sizeof longdir - 1] = 0;
+		setenv("TMPDIR", longdir, 1);
+		new_host(&h, CFM_RESFORK_OPENED);
+		CHECK("a directory name too long for the path is a failure", cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED
+			&& strcmp(err, "the temporary directory name is too long") == 0);
+	}
+	unsetenv("TMPDIR");
+	new_host(&h, CFM_RESFORK_OPENED);
+	CHECK("with no $TMPDIR it is /tmp too",
+		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0);
+}
+
+int main(void)
+{
+	tmp_init("cfm_resfork");
+	test_bare();
+	test_carried();
+	tmp_cleanup();
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures != 0;
+}

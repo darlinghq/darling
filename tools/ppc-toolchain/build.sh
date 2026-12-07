@@ -191,8 +191,10 @@ sysroot_submodules() {
 	need_tools find git awk realpath xargs sort
 	[[ -d $inc ]] || die "$inc does not exist"
 	gitlinks=$(git -C "$repo" ls-files -s | awk '$1 == "160000" { print $4 }')
-	# realpath without -s follows chains of links (IOKit -> System/.../Headers -> a submodule) as far as they exist
-	find "$inc" -type l -print0 | xargs -0 -r realpath -m --relative-to="$repo" |
+	# realpath without -s follows chains of links (IOKit -> System/.../Headers -> a submodule) as far as they exist. The
+	# links of the SDK are listed, and then the broken ones among all the links reached through its directory links
+	# (find -L): the files of a checked-out submodule that are links into another one.
+	{ find "$inc" -type l -print0; find -L "$inc" -type l -print0; } | xargs -0 -r realpath -m --relative-to="$repo" |
 		awk -v gitlinks="$gitlinks" 'BEGIN { n = split(gitlinks, g, "\n") }
 			{ for (i = 1; i <= n; i++) if (index($0 "/", g[i] "/") == 1) { print g[i]; next } }' | sort -u
 }
@@ -261,12 +263,13 @@ stage_gcc_final() {
 	# The stub libSystem has no symbols, so every link of the GCC build must accept undefined ones (and the install names
 	# must be able to grow back to a longer path, see the normalise stage).
 	ldflags="-Wl,-undefined,dynamic_lookup -Wl,-headerpad_max_install_names"
+	# libcody stays on: cc1plus links it (the C-only stage 1 GCC disables it)
 	args=(--target="$TARGET" --prefix="$PREFIX" --with-sysroot="$SYSROOT" --with-native-system-header-dir=/usr/include
 		--with-as="$t-as" --with-ld="$t-ld" --with-gxx-include-dir="$PREFIX/$TARGET/include/c++/$GCC_VERSION"
 		--enable-languages=c,c++,objc,obj-c++ --enable-shared --disable-bootstrap --disable-multilib --disable-nls
 		--disable-lto --disable-werror --disable-libstdcxx-pch --disable-libsanitizer --disable-libssp
 		--disable-libgomp --disable-libatomic --disable-libquadmath --disable-libitm --disable-libvtv
-		--disable-libcc1 --disable-libcody --disable-fixincludes)
+		--disable-libcc1 --disable-fixincludes)
 	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
 	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
 	bld=$WORK/gcc-final-build-$id
