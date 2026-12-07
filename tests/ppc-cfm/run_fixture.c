@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Runs the PEF fixtures of tests/ppc-cfm through LaunchCFMApp's core (cfm_prepare, cfm_run) on a host whose guest
    is Dolphin's PowerPC interpreter (pefrun.c); no Darling build is needed. Usage:
-   test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|thunk-no-toc] [scenario...]
-   Scenarios: hello, lifecycle, init-high, init-fails, missing-lib, missing-sym, weak-lib, thunk (all by default).
+   test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|thunk-no-toc|<a runtime mutant>] [scenario...]
+   Scenarios: hello, lifecycle, init-high, init-fails, missing-lib, missing-sym, weak-lib, thunk, setjmp, foreign-range, foreign-key, slots (all by default).
    A mutant breaks one thing a run must notice; its ctest entry passes only if the named check then fails.
    The expected outputs are written out here, not taken from fixture.h. */
 #include <stdio.h>
@@ -20,6 +20,30 @@ enum {
 	INSN_ORIS_R3 = 0x64630001,  /* oris r3,r3,1 */
 	MAIN_R2_RESTORE = 56,       /* byte offset of "lwz r2,20(r1)" in hello's main: the caller's restore after the call */
 };
+
+/* Mutants of the StdCLib runtime that cfm_prepare installed (cfm_setjmp.s): the word is the index in the code
+   page, the instruction replaces it. Each breaks one thing a scenario that imports the runtime must notice. */
+static const struct { const char *name; unsigned word; uint32_t insn; } runtime_mutants[] = {
+	{ "setjmp-toc", 51, INSN_NOP },        /* __setjmp no longer returns with the caller's TOC in r2 */
+	{ "longjmp-toc", 88, INSN_NOP },       /* nor does the second return */
+	{ "longjmp-gprs", 64, INSN_NOP },      /* longjmp restores no r13 to r31 */
+	{ "longjmp-sp", 87, INSN_NOP },        /* nor r1 */
+	{ "longjmp-low-gprs", 64, 0xBAA90034 },/* lmw 21,52(9): longjmp restores r21 to r31 but not r13 to r20 */
+	{ "longjmp-f14", 65, INSN_NOP },       /* nor f14 */
+	{ "longjmp-f22", 73, INSN_NOP },       /* nor f22 */
+	{ "longjmp-f30", 81, INSN_NOP },       /* nor f30 */
+	{ "longjmp-f31", 82, INSN_NOP },       /* nor f31 */
+	{ "setjmp-cr", 30, INSN_NOP },         /* __setjmp saves no CR */
+	{ "longjmp-cr", 84, INSN_NOP },        /* longjmp restores none */
+	{ "longjmp-cr2-only", 84, 0x7D820120 },/* mtcrf 0x20: only CR2 */
+	{ "setjmp-cap", 14, 0x39800002 },      /* li 12,2: the claim loop sees 2 slots, so the third distinct jmp_buf traps */
+	{ "longjmp-zero", 92, INSN_NOP },      /* longjmp(buf, 0) makes setjmp return 0 again */
+	{ "setjmp-no-reuse", 11, INSN_NOP },   /* every __setjmp takes a new slot, so the 65th on one jmp_buf traps */
+	{ "setjmp-overflow", 41, 0x91230008 }, /* the save of f23 (never checked) becomes a store 8 bytes into the jmp_buf */
+	{ "longjmp-no-range", 60, INSN_NOP },  /* longjmp reads the key of any address */
+	{ "longjmp-no-key", 63, INSN_NOP },    /* and jumps through a slot that is not for this jmp_buf */
+};
+static int runtime_mutant = -1;
 
 static int checks, failures;
 static const char *scenario;
@@ -199,6 +223,78 @@ static void run_lifecycle(const char *name, int high_init, int init_must_fail)
 		&& pefrun.calls[2].tvect == term);
 }
 
+/* After cfm_prepare of a fragment that imports the runtime: its code is read and execute and its data read and
+   write; the mutant, if any, is applied to the code */
+static void runtime_installed(void)
+{
+	CHECK("the runtime's code is read and execute, its data read and write", pefrun.region_count == 4
+		&& pefrun.regions[2].prot == (CFM_PROT_READ | CFM_PROT_EXEC)
+		&& pefrun.regions[3].prot == (CFM_PROT_READ | CFM_PROT_WRITE));
+	if (runtime_mutant >= 0 && pefrun.region_count == 4)
+		pefrun_patch(pefrun_guest(pefrun.regions[2].host) + 4 * runtime_mutants[runtime_mutant].word,
+			runtime_mutants[runtime_mutant].insn);
+}
+
+/* setjmp and longjmp, __C_phase and __target_for_exit of StdCLib, from the code and data cfm_prepare installs;
+   the fixture (fixture.h, fx_setjmp_main) checks r1, r2, r13, r20, r30, f14, f22, f30, f31, CR2 to CR4, a canary after a 4-byte jmp_buf and the values, and
+   returns what went wrong */
+static void run_setjmp(void)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_error err;
+	uint32_t result = 0xFFFFFFFFu;
+
+	scenario = "setjmp";
+	prepare_ok("setjmp", b, &f);
+	runtime_installed();
+	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	check_calls(1);
+	show_output();
+	CHECK("output", output_is("A\nB\nC\nD\n"));
+	if (pefrun.calls[0].returned)
+		printf("  main returned 0x%08x\n", result);
+	CHECK("exit value 0 (both setjmp returns and both longjmps right, r2 the TOC, no overflow)", result == 0);
+}
+
+/* longjmp on a jmp_buf that __setjmp never filled traps: the guest stops on the trap instruction and writes nothing */
+static void run_foreign(const char *name)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_error err;
+	uint32_t result = 0;
+
+	scenario = name;
+	prepare_ok(name, b, &f);
+	runtime_installed();
+	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	printf("  guest call: returned %d, fault \"%s\"\n", pefrun.calls[0].returned, pefrun_fault());
+	CHECK("the guest stopped on a trap instruction, in the runtime", pefrun.call_count == 1 && !pefrun.calls[0].returned
+		&& strstr(pefrun_fault(), "(cause 0x20000,") != NULL);
+	CHECK("longjmp did not return: nothing written", output_is(""));
+}
+
+/* 65 distinct jmp_bufs: 64 setjmps return (64 times "A\n"), the 65th traps */
+static void run_slots(void)
+{
+	static const char sixty_four[] = "A\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\n"
+		"A\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\nA\n";
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_error err;
+	uint32_t result = 0;
+
+	scenario = "slots";
+	prepare_ok("slots", b, &f);
+	runtime_installed();
+	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	printf("  guest call: returned %d, fault \"%s\"; %zu bytes written\n", pefrun.calls[0].returned, pefrun_fault(),
+		pefrun.out_len);
+	CHECK("64 setjmps returned, one for each slot", output_is(sixty_four));
+	CHECK("the 65th distinct jmp_buf trapped", !pefrun.calls[0].returned && strstr(pefrun_fault(), "(cause 0x20000,") != NULL);
+}
+
 static void run_import_failure(const char *name, enum pef_status want, enum cfm_miss_reason reason,
 	const char *library, const char *symbol)
 {
@@ -283,6 +379,12 @@ static void scenario_run(const char *name)
 		run_weak();
 	else if (strcmp(name, "thunk") == 0)
 		run_thunk();
+	else if (strcmp(name, "setjmp") == 0)
+		run_setjmp();
+	else if (strcmp(name, "foreign-range") == 0 || strcmp(name, "foreign-key") == 0)
+		run_foreign(name);
+	else if (strcmp(name, "slots") == 0)
+		run_slots();
 	else {
 		printf("unknown scenario \"%s\"\n", name);
 		exit(2);
@@ -291,7 +393,7 @@ static void scenario_run(const char *name)
 
 int main(int argc, char **argv)
 {
-	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib", "thunk" };
+	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib", "thunk", "setjmp", "foreign-range", "foreign-key", "slots" };
 	int i, from = 1;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);  /* a crash must not lose the lines before it */
@@ -307,8 +409,15 @@ int main(int argc, char **argv)
 		else if (strcmp(m, "thunk-no-toc") == 0)
 			mutate_thunk_no_toc = 1;
 		else {
-			fprintf(stderr, "usage: test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|thunk-no-toc] [scenario...]\n");
-			return 2;
+			unsigned which;
+
+			for (which = 0; which < sizeof runtime_mutants / sizeof runtime_mutants[0]; which++)
+				if (strcmp(m, runtime_mutants[which].name) == 0)
+					runtime_mutant = (int)which;
+			if (runtime_mutant < 0) {
+				fprintf(stderr, "usage: test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|thunk-no-toc|<runtime mutant: see runtime_mutants>] [scenario...]\n");
+				return 2;
+			}
 		}
 	}
 	if (!pefrun_init()) {

@@ -37,6 +37,9 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_MEMORY:
 		return snprintf(buf, cap, "no memory for the transition vector of symbol \"%s\" in \"%s\"", m->symbol,
 			m->library);
+	case CFM_MISS_RUNTIME:
+		return snprintf(buf, cap, "could not set up the runtime for symbol \"%s\" in \"%s\"", m->symbol,
+			m->library);
 	case CFM_MISS_NONE:
 		break;
 	}

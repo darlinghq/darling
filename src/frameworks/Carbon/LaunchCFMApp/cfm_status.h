@@ -32,6 +32,7 @@ enum cfm_miss_reason {
 	CFM_MISS_SYMBOL,   /* the library does not have the symbol */
 	CFM_MISS_CLASS,    /* the import class is not supported (GUESS L9) */
 	CFM_MISS_MEMORY,   /* no memory for a transition vector */
+	CFM_MISS_RUNTIME,  /* the code and data behind a symbol of cfm_stdclib.h could not be placed */
 };
 
 struct cfm_miss {

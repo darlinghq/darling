@@ -10,7 +10,7 @@
 
 #include "fixture.h"
 
-#define CAP 640
+#define CAP FX_MAX
 #define CODE_MAX 288
 #define DATA_MAX 48
 #define GUARD 8
@@ -61,7 +61,8 @@ static void test_build(void)
 
 	CHECK("hello is 376 bytes", fixture_build("hello", b, CAP) == 376);
 	CHECK("an unknown fixture is refused", fixture_build("no-such-fixture", b, CAP) == 0);
-	CHECK("a buffer under 640 bytes is refused", fixture_build("hello", b, 639) == 0);
+	CHECK("a buffer under FX_MAX bytes is refused", fixture_build("hello", b, FX_MAX - 1) == 0
+		&& fixture_build("hello", b, FX_MAX) == 376);
 }
 
 static void test_container(const uint8_t *b, size_t len)
