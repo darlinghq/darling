@@ -54,8 +54,10 @@ typedef struct {
     int _xxxNeedSomething;
 } NSInvalidFragment;
 
-// Forward declaration
-@interface NSLayoutManager ()
+// The conformance is declared here so that it is registered with the class at
+// run time; the public header does not name it yet. Redundant once the
+// header declaring it (darling-cocotron) is in the submodule.
+@interface NSLayoutManager () <NSGlyphStorage>
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange;
 - (NSRange) _currentGlyphRangeForTextContainer: (NSTextContainer *) container;
 @end
@@ -471,6 +473,70 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
 
 - (void) setDrawsOutsideLineFragment: (BOOL) drawsOutside
                      forGlyphAtIndex: (NSUInteger) glyphIndex
+{
+}
+
+#pragma mark NSGlyphStorage
+
+// The layout options NSGlyphStorage documents as a bit mask (NSGlyphGenerator.h):
+// NSShowControlGlyphs (1 << 0), NSShowInvisibleGlyphs (1 << 1) and
+// NSWantsBidiLevels (1 << 2). They are named here because our
+// NSGlyphGenerator.h does not declare them yet; replace them with the public
+// names once the header declaring them is in the submodule.
+enum {
+    UIFLayoutOptionShowControlGlyphs = (1 << 0),
+    UIFLayoutOptionShowInvisibleGlyphs = (1 << 1),
+};
+
+- (NSAttributedString *) attributedString {
+    return [self textStorage];
+}
+
+// QUIRK: NSWantsBidiLevels is never part of the answer. The documentation only
+// says the bit asks for directional formatting codes; it does not say when a
+// layout manager sets it. Our typesetter derives bidi levels from the text
+// itself and our glyph generator ignores the layout options, so the bit has no
+// consumer here. This is a choice without an evidence tier, not an observed
+// behaviour of the original.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs on
+// layoutOptions ("default layoutOptions", "control only", "both",
+// "invisible only", "back to 0") expect no bit 2.
+- (NSUInteger) layoutOptions {
+    NSUInteger options = 0;
+
+    if ([self showsControlCharacters])
+        options |= UIFLayoutOptionShowControlGlyphs;
+    if ([self showsInvisibleCharacters])
+        options |= UIFLayoutOptionShowInvisibleGlyphs;
+    return options;
+}
+
+// QUIRK: -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: is
+// documented as a bulk insert into the glyph cache. This layout manager has no
+// glyph cache (glyph i is always character i, produced from the font on
+// demand), so the glyphs are accepted and dropped, like
+// -insertGlyph:atGlyphIndex:characterIndex:. This is a deliberate gap in the
+// documented contract with no evidence tier, not an observed behaviour of the
+// original; it can go once a glyph cache exists.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs "glyphs
+// unchanged by the no-op members" and "numberOfGlyphs unchanged" (in-range
+// calls only).
+- (void) insertGlyphs: (const NSGlyph *) glyphs
+                         length: (NSUInteger) length
+        forStartingGlyphAtIndex: (NSUInteger) glyphIndex
+                 characterIndex: (NSUInteger) characterIndex
+{
+}
+
+// QUIRK: -setIntAttribute:value:forGlyphAtIndex: is documented as setting a
+// per-glyph attribute (inscription, subclass-defined tags). There is no
+// per-glyph storage here, so the call is accepted and has no effect, like
+// -setNotShownAttribute:forGlyphAtIndex:. Deliberate gap, no evidence tier,
+// as for -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:.
+// Test: the same CHECKs (in-range calls only).
+- (void) setIntAttribute: (NSInteger) intAttribute
+                   value: (NSInteger) value
+         forGlyphAtIndex: (NSUInteger) glyphIndex
 {
 }
 
