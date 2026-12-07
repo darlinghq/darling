@@ -49,7 +49,27 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 - (void) encodeWithCoder: (NSCoder *) coder {
 }
 
+// The initializers a subclass reaches through super. The storage is the subclass's own: these only set up what
+// NSTextStorage keeps, and the subclass puts the text and attributes it was given into its storage. None of them calls
+// another initializer of the receiver, so a subclass that overrides several of them sees exactly the one that was
+// called.
+- init {
+    if ((self = [super init]) != nil)
+        _layoutManagers = [NSMutableArray new];
+    return self;
+}
+
 - initWithString: (NSString *) string {
+    _layoutManagers = [NSMutableArray new];
+    return self;
+}
+
+- initWithString: (NSString *) string attributes: (NSDictionary *) attributes {
+    _layoutManagers = [NSMutableArray new];
+    return self;
+}
+
+- initWithAttributedString: (NSAttributedString *) attributedString {
     _layoutManagers = [NSMutableArray new];
     return self;
 }
