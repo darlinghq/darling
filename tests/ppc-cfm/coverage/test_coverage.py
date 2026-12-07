@@ -78,5 +78,109 @@ class NmAndDeps(unittest.TestCase):
         self.assertEqual(cov.reach_set(images, "Z"), {"X", "Y", "Z"})
 
 
+class HeaderText(unittest.TestCase):
+    def test_thirty_two_bit_view_of_the_conditions(self):
+        text, macros = cov.preprocess("""
+#ifndef __LP64__
+int a32;
+#else
+int a64;
+#endif
+#ifdef __LP64__
+int b64;
+#else
+int b32;
+#endif
+#if !defined(__LP64__)
+int c32;
+#endif
+#if defined(__LP64__) && __LP64__
+int d64;
+#elif defined(__ppc__)
+int e_elif;
+#endif
+#if SOMETHING_UNKNOWN
+int f_unknown;
+#else
+int f_unknown_else;
+#endif
+#if defined(__LP64__) && (
+int g_unevaluable;
+#endif
+#if !defined(__LP64__)
+int h32;
+#elif SOMETHING
+int h_elif_after_taken;
+#else
+int h_else_after_taken;
+#endif
+#if SOMETHING
+int l_x;
+#elif !defined(__LP64__)
+int l_elif32;
+#else
+int l_else;
+#endif
+#if defined(__LP64__) || SOMETHING
+int m_depends;
+#else
+int m_else;
+#endif
+#if __has_feature(x) && !defined(__LP64__)
+int n_function_like;
+#endif
+#if 0
+int i_dead;
+#else
+int i_alive;
+#endif
+#ifdef __LP64__
+int j64;
+#elif SOMETHING
+int j_elif;
+#else
+int j_else;
+#endif
+#ifdef SOMETHING_ELSE
+#if defined(__LP64__)
+int k_nested64;
+#endif
+int k_outer;
+#endif
+""")
+        got = set(re.findall(r"int (\w+);", text))
+        self.assertEqual(got, {"a32", "b32", "c32", "e_elif", "f_unknown", "f_unknown_else", "g_unevaluable", "h32",
+                               "i_alive", "j_elif", "j_else", "k_outer", "l_x", "l_elif32",
+                               "m_depends", "m_else", "n_function_like"})
+
+    def test_macros_comments_and_continuations(self):
+        text, macros = cov.preprocess("#define Fn(a, b) \\\n   ((a) + (b))\n#define Plain 1\n/* int hidden; */ int shown; // int gone;\n"
+                                      'char *s = "http://x"; int after;\n')
+        self.assertEqual(macros, ["Fn"])
+        self.assertIn("int shown;", text)
+        self.assertIn("int after;", text)
+        self.assertNotIn("hidden", text)
+        self.assertNotIn("gone", text)
+        self.assertIn("http://x", text)
+
+    def test_chunks(self):
+        got = cov.chunks("""
+extern "C" {
+int Declared(int a);
+static inline int Inline(int a) { if (a) { return 1; } return 0; }
+typedef struct { int x; int y; } Pair;
+enum { kOne = 1, kTwo };
+int AfterBodies(void);
+}
+@interface Foo : NSObject
+- (void)method;
+@end
+int AfterObjC(void)
+""")
+        self.assertEqual(got, ["int Declared(int a)", "static inline int Inline(int a)", "typedef struct {} Pair",
+                               "enum {}", "int AfterBodies(void)", "@interface Foo : NSObject\n- (void)method",
+                               "int AfterObjC(void)"])
+
+
 if __name__ == "__main__":
     unittest.main()

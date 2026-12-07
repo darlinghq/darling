@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # (what is broken, text in coverage.py, replacement, a test that must fail)
 MUTANTS = [
+    ('other identifiers counted as true only', 'results = {evaluate("0"), evaluate("1")}', 'results = {evaluate("1")}', 'test_thirty_two_bit_view_of_the_conditions'),
+    ('elif verdict not recorded', 'top[1], here, top[2] = True, v, v', 'top[1], here, top[2] = True, v, False', 'test_thirty_two_bit_view_of_the_conditions'),
     ('indirect marker not checked', 'parts[2] == "(indirect"', 'True', 'test_nm'),
     ('indirect line length not checked', 'len(parts) >= 4 and parts[0] == "I"', 'parts[0] == "I"', 'test_nm'),
     ('empty deps file raises IndexError', 'if not deps or image_id', 'if image_id', 'test_manifest_and_reach'),
@@ -30,6 +32,14 @@ MUTANTS = [
     ("reach set follows dependents", "stack.extend(images[cur].deps)",
      "stack.extend(i for i, im in images.items() if cur in im.deps)", "test_reach_follows_dependencies_only_as_far_as_they_go"),
     ("undefined symbols counted as exports", 'kind in "Uu"', 'kind in ""', "test_nm"),
+    ("__LP64__ blocks kept", "active = active and v is not False", "active = active",
+     "test_thirty_two_bit_view_of_the_conditions"),
+    ("elif after a taken branch kept", "if top[1] and top[2]:", "if False:", "test_thirty_two_bit_view_of_the_conditions"),
+    ("else after a taken branch kept", "active = top[0] and not (top[1] and top[2])", "active = top[0]",
+     "test_thirty_two_bit_view_of_the_conditions"),
+    ("#if 0 kept", 'if cond.strip() == "0":', "if False:", "test_thirty_two_bit_view_of_the_conditions"),
+    ("function bodies not skipped", 'if "(" in head and re.search', 'if False and "(" in head and re.search',
+     "test_chunks"),
 ]
 
 

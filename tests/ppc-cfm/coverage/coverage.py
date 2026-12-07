@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Import coverage of PEF applications against Darling's Carbon (plan pef-tier2-carbon, section 3).
 
-Readers: what an image exports (nm text), which images it depends on (otool -L style text) and the
+Readers: what an image exports (nm text), which images it depends on (otool -L style text), the
 reach set of an image (itself and its transitive dependencies, because dlsym on a handle searches those
-too).
+too), and the header text reader (32-bit view of the preprocessor conditions, top-level declarations).
 
 Inputs are text only: nm output and dependency lists of Darling's own build outputs, the header text of
 this repository, and the TSV that src/libpef/tools/pefimports prints. This script never opens a Mach-O
@@ -107,3 +107,120 @@ def missing_deps(images, idents):
         for i in reach_set(images, ident):
             out.update(d for d in images[i].deps if d not in images)
     return sorted(out)
+
+
+# -------------------------------------------------------------------------------- header text
+
+def strip_comments(text):
+    return re.sub(r'"(?:\\.|[^"\\\n])*"|/\*.*?\*/|//[^\n]*',
+                  lambda m: m.group(0) if m.group(0).startswith('"') else " ", text, flags=re.S)
+
+
+def lp64_value(expr):
+    """Truth of a preprocessor condition that mentions __LP64__ on a 32-bit target, or None if it is not
+    something this reader evaluates or it depends on another identifier: every other identifier is tried
+    as false and as true, and the two results must agree."""
+    def evaluate(other):
+        e = re.sub(r"defined\s*\(\s*__LP64__\s*\)|defined\s+__LP64__", "0", expr)
+        e = re.sub(r"defined\s*\(\s*\w+\s*\)|defined\s+\w+", other, e)
+        e = re.sub(r"\b__LP64__\b", "0", e)
+        e = re.sub(r"\b[A-Za-z_]\w*\b", other, e)
+        e = e.replace("&&", " and ").replace("||", " or ")
+        e = re.sub(r"!(?!=)", " not ", e)
+        if not re.fullmatch(r"[\s01()andort]*", e) or re.search(r"[01]\s*\(", e):
+            return None
+        try:
+            return bool(eval(e, {"__builtins__": {}}, {}))  # only 0, 1, and, or, not, parentheses
+        except Exception:
+            return None
+
+    results = {evaluate("0"), evaluate("1")}
+    return results.pop() if len(results) == 1 else None
+
+
+def preprocess(text):
+    """Comments and directives removed, #if branches that need __LP64__ dropped (the 32-bit view), and
+    #if 0 blocks. Conditions that say nothing about __LP64__ keep every branch. Returns (text,
+    function-like macro names)."""
+    text = strip_comments(text).replace("\\\n", " ")
+    out, macros = [], []
+    stack = []  # per open #if: [parent active, decided by __LP64__ so far, a decided branch was taken]
+    active = True
+
+    def value(cond):
+        if cond.strip() == "0":
+            return False
+        return lp64_value(cond) if "__LP64__" in cond else None
+
+    for line in text.split("\n"):
+        m = re.match(r"\s*#\s*(\w+)\s*(.*)", line)
+        if not m:
+            if active:
+                out.append(line)
+            continue
+        d, rest = m.groups()
+        if d in ("if", "ifdef", "ifndef"):
+            name = rest.split()[0] if rest.split() else "1"
+            v = value({"ifdef": "defined(%s)" % name, "ifndef": "!defined(%s)" % name}.get(d, rest))
+            stack.append([active, v is not None, v is True])
+            active = active and v is not False
+        elif d == "elif" and stack:
+            top = stack[-1]
+            v = value(rest)
+            if top[1] and top[2]:
+                top[1], here = True, False  # an earlier branch was taken
+            elif v is None:
+                top[1], here = False, True
+            else:
+                top[1], here, top[2] = True, v, v
+            active = top[0] and here
+        elif d == "else" and stack:
+            top = stack[-1]
+            active = top[0] and not (top[1] and top[2])
+        elif d == "endif" and stack:
+            active = stack.pop()[0]
+        elif d == "define" and active:
+            dm = re.match(r"(\w+)\(", rest)
+            if dm:
+                macros.append(dm.group(1))
+    return "\n".join(out), macros
+
+
+def chunks(text):
+    """Top-level declarations: text up to ';', with function bodies and braces dropped."""
+    text = re.sub(r'extern\s+"C(?:\+\+)?"\s*\{', " ", text)
+    text = text.replace("@end", ";")
+    out, cur, depth = [], [], 0
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if depth == 0:
+            if c == ";":
+                out.append("".join(cur))
+                cur = []
+            elif c == "{":
+                head = "".join(cur).rstrip()
+                if "(" in head and re.search(r"[)\w]$", head) and not re.match(r"(typedef|enum|struct|union)\b", head):
+                    j, d = i, 0  # a function body: skip it, end the chunk
+                    while j < n:
+                        d += text[j] == "{"
+                        d -= text[j] == "}"
+                        j += 1
+                        if d == 0:
+                            break
+                    out.append(head)
+                    cur = []
+                    i = j
+                    continue
+                cur.append("{}")
+                depth = 1
+            elif c == "}":
+                pass  # the end of an extern "C" block
+            else:
+                cur.append(c)
+        else:
+            depth += c == "{"
+            depth -= c == "}"
+        i += 1
+    out.append("".join(cur))
+    return [c.strip() for c in out if c.strip()]
