@@ -533,8 +533,9 @@ def fat_executables(build):
 
 
 def drop_executables(stage, keep=()):
-    """A build of the i386 slice alone makes i386 executables of all programs, and the build of all slices has
-    that slice only for the ones made with make_fat: leave out the others, their dSYM files and their uuid links."""
+    """Programs are 64-bit only (add_darling_executable skips them in a build of the i386 slice alone), and the
+    executables with an i386 slice are the ones in fat-executables.txt (make_fat): leave out any other
+    executable, its dSYM files and its uuid links."""
     removed = set()
     for d, _, fs in os.walk(stage):
         for f in fs:
@@ -803,10 +804,10 @@ def run_ninja(build, targets):
 
 
 def cmd_ninja_run(a):
-    """ninja for the targets of a job. Executables are built for the 64-bit slices only in the build of all
-    slices, so the job of the i386 slice tolerates what fails to build as long as every library came out (an
-    AppKit program does not build for i386). Any other slice that fails is run once more: some targets lack a
-    dependency on one another (a Swift overlay and the libraries it auto-links), and the second run has them."""
+    """ninja for the targets of a job. The job of the i386 slice tolerates what fails to build as long as every
+    library came out (its executables are the few fat ones). Any other slice that fails is run once more: some
+    targets lack a dependency on one another (a Swift overlay and the libraries it auto-links), and the second run
+    has them."""
     cfg = load_units(a.units)
     targets = []
     for _, u in job_units(cfg, a.job_units):
@@ -838,7 +839,8 @@ def cmd_ninja_run(a):
 
 
 def optional_executables(build):
-    """Make the installs of executables (and their dSYM files) of an i386 build optional: it has none."""
+    """Make the installs of executables (and their dSYM files) of an i386 build optional: programs are 64-bit only,
+    and an executable that is not built for i386 has nothing to install."""
     exes = executable_names(build)
     for d, _, fs in os.walk(build):
         if "cmake_install.cmake" not in fs:

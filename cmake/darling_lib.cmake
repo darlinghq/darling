@@ -125,9 +125,17 @@ function(_darling_fat_header_dependencies target)
 	endforeach ()
 endfunction()
 
-# make_fat(<target>...): builds the targets for every enabled slice.
+# make_fat(<target>...): builds the targets for every enabled slice. An executable of add_darling_executable() that was
+# skipped for lack of a 64-bit slice (DARLING_NO_SLICE) is built then, for the slices that are enabled.
 FUNCTION(make_fat)
 	darling_arch_flags(fat_arch_flags ${DARLING_ARCHS})
+	foreach(tgt ${ARGV})
+		get_target_property(no_slice ${tgt} DARLING_NO_SLICE)
+		get_target_property(tgt_type ${tgt} TYPE)
+		if (no_slice AND tgt_type STREQUAL "EXECUTABLE")
+			set_target_properties(${tgt} PROPERTIES EXCLUDE_FROM_ALL FALSE DARLING_NO_SLICE FALSE)
+		endif ()
+	endforeach(tgt)
 	set_property(TARGET ${ARGV} APPEND_STRING PROPERTY
 		COMPILE_FLAGS " -B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/ ${fat_arch_flags}")
 	set_property(TARGET ${ARGV} APPEND_STRING PROPERTY
@@ -139,10 +147,9 @@ FUNCTION(make_fat)
 	darling_note_fat_targets(${ARGV})
 ENDFUNCTION(make_fat)
 
-# The executables that make_fat() gives every enabled slice, 32-bit ones included, unlike the executables of
-# add_darling_executable(), which have the 64-bit slices only when there are any. A build of one slice (the units
-# of the CI) has all of them as that slice's executables and has to tell the two kinds apart: their file names
-# are written to fat-executables.txt in the build directory.
+# The executables that have every enabled slice, 32-bit ones included (make_fat()), unlike the other executables of
+# add_darling_executable(), which have the 64-bit slices only. A build of one slice (the units of the CI) has to tell
+# them apart: their file names are written to fat-executables.txt in the build directory.
 function(darling_note_fat_targets)
 	set_property(GLOBAL APPEND PROPERTY DARLING_FAT_TARGETS ${ARGN})
 	get_property(deferred GLOBAL PROPERTY DARLING_FAT_TARGETS_DEFERRED)
