@@ -9,9 +9,11 @@
 #ifdef __APPLE__
 #include <sys/xattr.h>
 #endif
+#ifndef DARLING
 extern "C" {
 #include "hfs.h"
 }
+#endif
 
 namespace fs = boost::filesystem;
 
