@@ -60,12 +60,19 @@ jobs:
         submodules: false
         persist-credentials: false
 
-    # The SDK headers are symlinks into submodules; build.sh prints which ones, from the links themselves.
+    # The SDK headers are symlinks into submodules, and some files of those are links into further submodules of the
+    # superproject (libnetwork -> network_cmds), which show only once the first ones are checked out: repeat until the
+    # list from build.sh stops growing. The sysroot stage then fails on any link still broken.
     - name: Checkout the submodules the SDK headers link into
       run: |
-        tools/ppc-toolchain/build.sh sysroot-submodules >"$RUNNER_TEMP/submodules.txt"
-        test -s "$RUNNER_TEMP/submodules.txt"
-        xargs -r git submodule update --init --recursive --depth 1 --jobs 8 -- <"$RUNNER_TEMP/submodules.txt"
+        : >"$RUNNER_TEMP/submodules.done"
+        for round in 1 2 3 4 5; do
+          tools/ppc-toolchain/build.sh sysroot-submodules >"$RUNNER_TEMP/submodules.txt"
+          test -s "$RUNNER_TEMP/submodules.txt"
+          if cmp -s "$RUNNER_TEMP/submodules.txt" "$RUNNER_TEMP/submodules.done"; then break; fi
+          xargs -r git submodule update --init --recursive --depth 1 --jobs 8 -- <"$RUNNER_TEMP/submodules.txt"
+          cp "$RUNNER_TEMP/submodules.txt" "$RUNNER_TEMP/submodules.done"
+        done
 
     - name: Install host packages
       run: sudo apt-get update && sudo apt-get install --no-install-recommends -y build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev xz-utils curl
