@@ -74,6 +74,10 @@ if (DARLING_EMU_GUESTS)
 		emu/emu_hostlib32_pulse.c
 		emu/emu_hostlib32_ffmpeg.c
 	)
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		# the entry of the guest callbacks (the x86_64 hosts' is in the DARLING_EMU_COMPAT32 sources below)
+		list(APPEND MLDR_EMU_HOSTLIB_SOURCES emu/emu_hostlib32_aarch64.S)
+	endif()
 	# what every backend uses, and the i386 guest's loader, elf_calls table, dlsym bridge and memory
 	target_sources(mldr PRIVATE
 		emu/emu_guest_common.c
@@ -277,6 +281,16 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_DL_LIBS})
 	add_test(NAME mldr_emu_x11_thunks COMMAND mldr_emu_x11_thunks_test)
+
+	add_executable(mldr_emu_hostlib32_callbacks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_callbacks.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S
+		emu/emu_guest_alloc32.c emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	target_include_directories(mldr_emu_hostlib32_callbacks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_callbacks_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_callbacks_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_callbacks_test PRIVATE ${CMAKE_DL_LIBS})
+	add_test(NAME mldr_emu_hostlib32_callbacks COMMAND mldr_emu_hostlib32_callbacks_test)
 
 	add_executable(mldr_emu_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_abi32.c emu/emu_abi32.c)
 	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
