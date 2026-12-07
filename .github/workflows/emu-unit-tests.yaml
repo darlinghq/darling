@@ -2,8 +2,8 @@ name: Emulation layer and launcher tests (arm64)
 
 # The Darling CI job builds on amd64 only, so the emulation layer tests (registered on
 # hosts with emulated guest architectures, aarch64 so far) and the sources they cover never get compiled there. This
-# builds and runs them with plain clang on an arm64 runner; no submodules, no
-# FEX, no Darling build. tests/mldr/run-emu-unit-tests.sh holds the commands.
+# builds and runs them with plain clang on an arm64 runner; no FEX, no Darling build, and
+# one submodule, dolphin-ppc, for the PowerPC backend test. tests/mldr/run-emu-unit-tests.sh holds the commands.
 
 on:
   pull_request:
@@ -40,6 +40,9 @@ on:
     - 'tests/mldr/i386_loader.c'
     - 'tests/mldr/i386_loader_stubs.h'
     - 'tests/mldr/emu_run32.c'
+    - 'tests/mldr/ppc_backend.c'
+    - 'tests/mldr/ppc_commpage.c'
+    - 'src/external/dolphin-ppc'
     - 'tests/mldr/emu_fake_backend.c'
     - 'tests/mldr/run-emu-unit-tests.sh'
     - 'tests/mldr/test-build-fexcore-shim.sh'
@@ -83,6 +86,9 @@ on:
     - 'tests/mldr/i386_loader.c'
     - 'tests/mldr/i386_loader_stubs.h'
     - 'tests/mldr/emu_run32.c'
+    - 'tests/mldr/ppc_backend.c'
+    - 'tests/mldr/ppc_commpage.c'
+    - 'src/external/dolphin-ppc'
     - 'tests/mldr/emu_fake_backend.c'
     - 'tests/mldr/run-emu-unit-tests.sh'
     - 'tests/mldr/test-build-fexcore-shim.sh'
@@ -104,14 +110,21 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
-    # No submodules: the tests need only files of this repository.
+    # The tests need only files of this repository, and the dolphin-ppc interpreter.
     - name: Checkout Darling
       uses: actions/checkout@v4
       with:
         submodules: false
 
-    - name: Install clang and the X11 headers
-      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libx11-dev
+    - name: Checkout dolphin-ppc
+      run: git submodule update --init --depth 1 src/external/dolphin-ppc
 
+    # dolphin-ppc is C++23 and includes <fmt/format.h>; the image's libstdc++ is recent enough.
+    - name: Install clang, the X11 headers and libfmt
+      run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libx11-dev libfmt-dev
+
+    # DOLPHIN_PPC_DIR makes a missing checkout fail the job, where the script's default skips the PowerPC backend test.
     - name: Build and run the tests
+      env:
+        DOLPHIN_PPC_DIR: ${{ github.workspace }}/src/external/dolphin-ppc
       run: tests/mldr/run-emu-unit-tests.sh

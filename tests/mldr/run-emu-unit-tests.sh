@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Builds and runs, with plain clang and no CMake, the host unit tests that the amd64 CI job never
 # compiles: the emulation layer tests (registered in src/startup/mldr/CMakeLists.txt when the host has
-# emulated guest architectures, aarch64 so far) and the launcher tests (src/startup/CMakeLists.txt). Neither needs FEX, the submodules or
-# a Darling build, so this runs on any aarch64 machine with clang, clang++ and python3.
+# emulated guest architectures, aarch64 so far) and the launcher tests (src/startup/CMakeLists.txt). Neither needs FEX or
+# a Darling build, so this runs on any aarch64 machine with clang, clang++ and python3. The one exception is the PowerPC
+# backend test (mldr_ppc_backend): it builds the dolphin-ppc sources (src/external/dolphin-ppc, or DOLPHIN_PPC_DIR), which
+# need the libfmt headers and libstdc++ 12 or later. Without that checkout it is skipped, loudly, and counted as skipped.
 #
 #   tests/mldr/run-emu-unit-tests.sh [BUILD_DIR]
 #
 # BUILD_DIR (default: a temporary directory, removed on exit) receives the test binaries.
-# CC and CXX override the compilers. Prints "FAIL <test> (build|run)" for every failing test and
+# CC and CXX override the compilers. DOLPHIN_PPC_DIR names the dolphin-ppc checkout; when set, a directory without
+# CMakeLists.txt fails the run instead of skipping the test. Prints "FAIL <test> (build|run)" for every failing test and
 # exits 1 if there was one. The source lists below mirror the CMake targets; the last check
 # fails when a launcher test, or an emulation layer mldr test, registered in CMake is missing here.
 #
@@ -37,8 +40,8 @@ else
 	trap 'rm -rf "$out"' EXIT
 fi
 
-# the emulation layer's definitions, as src/startup/CMakeLists.txt sets them for aarch64 hosts
-emu_defs=(-DDARLING_EMU=1 -DDARLING_EMU_GUEST_X86_64=1 -DDARLING_EMU_GUEST_I386=1)
+# the emulation layer's definitions, as src/startup/CMakeLists.txt sets them for aarch64 hosts with ppc in DARLING_EMU_GUESTS
+emu_defs=(-DDARLING_EMU=1 -DDARLING_EMU_GUEST_X86_64=1 -DDARLING_EMU_GUEST_I386=1 -DDARLING_EMU_GUEST_PPC=1)
 cflags=(-std=gnu11 -g -O2 -fPIC -D_GNU_SOURCE -DMLDR_BUILD -DINSTALL_PREFIX='"/usr"' "${emu_defs[@]}" -Wall "-I$root/src/startup")
 mldr_cflags=("${cflags[@]}" -pthread "-I$root/src/startup/mldr" "-I$root/src/startup/mldr/include")
 emu_dir=$root/src/startup/mldr/emu
@@ -51,6 +54,11 @@ failed=()
 passed=0
 skipped=0
 covered_ctest=()
+
+guard_fail() {
+	echo "FAIL $1"
+	failed+=("$1")
+}
 
 # run_test NAME BUILD_COMMAND...: builds, then runs "$out/NAME" from a scratch directory
 run_test() {
@@ -161,7 +169,7 @@ printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-con
 run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
 	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c" \
-	"$root/src/startup/mldr/macho_swap.c"
+	"$root/src/startup/mldr/macho_swap.c" "$emu_dir/ppc/emu_ppc_commpage.c"
 covered_ctest+=(mldr_i386_loader)
 
 # emu_engine.cpp is C++; the C sources are compiled by the C compiler first
@@ -225,6 +233,50 @@ if [ $syscall32_ok = 1 ]; then
 else
 	echo "FAIL mldr_emu_syscall32_test (build)"
 	failed+=(mldr_emu_syscall32_test)
+fi
+
+# the commpage of a PowerPC process: plain C, needs no backend
+run_test mldr_ppc_commpage_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_commpage.c" \
+	"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/emu_guest_alloc32.c"
+covered_ctest+=(mldr_ppc_commpage)
+
+# the PowerPC backend, libdarling-ppc.so: the dolphin-ppc interpreter and emu/ppc/backend/darling_ppc.cpp. The sources
+# below mirror DOLPHIN_PPC_SOURCES in dolphin-ppc's CMakeLists.txt for aarch64; the drift guard at the end compares them.
+dolphin_ppc_dir=${DOLPHIN_PPC_DIR:-$root/src/external/dolphin-ppc}
+dolphin_ppc_srcs=(Source/Core/Common/FloatUtils.cpp Source/Core/Common/Arm64FPURoundMode.cpp
+	Source/Core/Core/PowerPC/ConditionRegister.cpp Source/Core/Core/PowerPC/PowerPC.cpp
+	Source/Core/Core/PowerPC/Interpreter/Interpreter.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_Branch.cpp
+	Source/Core/Core/PowerPC/Interpreter/Interpreter_FloatingPoint.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_Integer.cpp
+	Source/Core/Core/PowerPC/Interpreter/Interpreter_LoadStore.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_SystemRegisters.cpp
+	Source/Core/Core/PowerPC/Interpreter/Interpreter_Tables.cpp)
+dolphin_ppc_other_host_srcs=(Source/Core/Common/x64FPURoundMode.cpp)
+covered_ctest+=(mldr_ppc_backend)
+if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
+	echo "== building dolphin-ppc from $dolphin_ppc_dir"
+	ppc_obj=$out/ppc_backend_obj
+	mkdir -p "$ppc_obj"
+	ppc_ok=1
+	ppc_objs=()
+	# -ffp-contract=off: a guest fmul and fadd each round, so the compiler must not fuse them
+	for src in "${dolphin_ppc_srcs[@]/#/$dolphin_ppc_dir/}" "$emu_dir/ppc/backend/darling_ppc.cpp"; do
+		obj=$ppc_obj/$(echo "${src#"$dolphin_ppc_dir"/}" | tr / _).o
+		"$cxx" -std=c++23 -g -O2 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -ffp-contract=off \
+			"-I$dolphin_ppc_dir/Source/Core" -c -o "$obj" "$src" > "$ppc_obj.log" 2>&1 || { cat "$ppc_obj.log"; ppc_ok=0; }
+		ppc_objs+=("$obj")
+	done
+	if [ $ppc_ok = 1 ] && "$cxx" -shared -Wl,--no-undefined -o "$out/libdarling-ppc.so" "${ppc_objs[@]}" > "$ppc_obj.log" 2>&1; then
+		LD_LIBRARY_PATH=$out run_test mldr_ppc_backend_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
+	else
+		cat "$ppc_obj.log"
+		echo "FAIL mldr_ppc_backend_test (build)"
+		failed+=(mldr_ppc_backend_test)
+	fi
+elif [ -n "${DOLPHIN_PPC_DIR:-}" ]; then
+	echo "== mldr_ppc_backend_test"
+	guard_fail "DOLPHIN_PPC_DIR=$DOLPHIN_PPC_DIR has no CMakeLists.txt"
+else
+	echo "== mldr_ppc_backend_test: SKIP ($dolphin_ppc_dir is empty: git submodule update --init src/external/dolphin-ppc, or set DOLPHIN_PPC_DIR)"
+	skipped=$((skipped + 1))
 fi
 
 # the x86_64 signal frame layout of the FEXCore shim: needs FEX's source tree (headers only)
@@ -294,17 +346,13 @@ covered+=(tests/launcher/path.c)
 # A test added to CMake must be added here too, or it would silently go unrun on arm64. The lists
 # are read from CMake and an empty result is an error, so a moved or reworded file cannot make
 # the guard pass vacuously. Not guarded: the compile flags and the mldr source lists.
-guard_fail() {
-	echo "FAIL $1"
-	failed+=("$1")
-}
 launcher_cmake=$root/src/startup/CMakeLists.txt
 mldr_cmake=$root/src/startup/mldr/CMakeLists.txt
 registered_launcher=$(grep -o 'tests/launcher/[A-Za-z0-9_-]*\.c' "$launcher_cmake" 2> /dev/null | sort -u)
-# add_test names inside the DARLING_EMU_GUESTS blocks of the mldr CMake file. Limits: the block must open
-# with a column-0 `if (DARLING_EMU_GUESTS)` and close with a column-0
+# add_test names inside the DARLING_EMU_GUESTS and DARLING_EMU_PPC blocks of the mldr CMake file. Limits: a block must open
+# with a column-0 `if (DARLING_EMU_GUESTS)` or `if (DARLING_EMU_PPC)` and close with a column-0
 # `endif()`, and each add_test(NAME x ...) must start on one line. POSIX awk only (gawk --posix).
-registered_mldr=$(awk '/^if \(DARLING_EMU_GUESTS\)/ {in_block = 1; next}
+registered_mldr=$(awk '/^if \(DARLING_EMU_(GUESTS|PPC)\)/ {in_block = 1; next}
 	/^endif\(\)/ {in_block = 0}
 	in_block && match($0, /add_test\(NAME [A-Za-z0-9_]+/) {print substr($0, RSTART + 14, RLENGTH - 14)}' \
 	"$mldr_cmake" 2> /dev/null | sort -u)
@@ -323,9 +371,28 @@ for registered in $registered_mldr; do
 	esac
 done
 
+# the dolphin-ppc sources this script compiles are the ones its CMakeLists.txt names (the round mode file of
+# the other host architecture aside); a source added there and missing here would fail to link, or worse, be missing
+if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
+	registered_dolphin=$(grep -o 'Source/[A-Za-z0-9_/]*\.cpp' "$dolphin_ppc_dir/CMakeLists.txt" | sort -u)
+	[ -n "$registered_dolphin" ] || guard_fail "drift guard: no sources found in $dolphin_ppc_dir/CMakeLists.txt"
+	for registered in $registered_dolphin; do
+		case " ${dolphin_ppc_srcs[*]} ${dolphin_ppc_other_host_srcs[*]} " in
+		*" $registered "*) ;;
+		*) guard_fail "drift guard: $registered is built by dolphin-ppc's CMakeLists.txt but not by this script" ;;
+		esac
+	done
+	for built in "${dolphin_ppc_srcs[@]}"; do
+		case " $registered_dolphin " in
+		*[[:space:]]"$built"[[:space:]]*) ;;
+		*) guard_fail "drift guard: $built is built by this script but not named in dolphin-ppc's CMakeLists.txt" ;;
+		esac
+	done
+fi
+
 echo
 if [ ${#failed[@]} -gt 0 ]; then
-	echo "${#failed[@]} failed, $passed passed. Failed:"
+	echo "${#failed[@]} failed, $passed passed, $skipped skipped. Failed:"
 	printf '  %s\n' "${failed[@]}"
 	exit 1
 fi
