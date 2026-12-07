@@ -47,6 +47,10 @@ uint32_t pefrun_be32(const uint8_t *p);
 void pefrun_put32(uint8_t *p, uint32_t v);
 /* The host address of a guest address in the arena */
 uint8_t *pefrun_host(uint32_t guest);
+/* Why the last guest call that did not come back stopped (empty if it did) */
+const char *pefrun_fault(void);
+/* The guest address of a host address in the arena */
+uint32_t pefrun_guest(const uint8_t *host);
 /* Writes one instruction into a region the core has protected: a mutant patches the code it prepared */
 void pefrun_patch(uint32_t guest, uint32_t word);
 

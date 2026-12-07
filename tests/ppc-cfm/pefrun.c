@@ -194,6 +194,16 @@ static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 	return 0;
 }
 
+const char *pefrun_fault(void)
+{
+	return fault;
+}
+
+uint32_t pefrun_guest(const uint8_t *host)
+{
+	return ARENA_BASE + (uint32_t)(host - arena);
+}
+
 void pefrun_patch(uint32_t guest, uint32_t word)
 {
 	unsigned i;

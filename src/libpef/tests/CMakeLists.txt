@@ -169,4 +169,32 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_run_mutant_swap_init_main COMMAND test_pef_run --mutate=swap-init-main lifecycle)
 	set_tests_properties(pef_run_mutant_swap_init_main PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: lifecycle: output, init then main")
+
+	# The scenarios of the StdCLib runtime (setjmp, foreign-range, foreign-key, slots). Each runtime mutant patches one word of
+	# the code page that cfm_prepare installed (cfm_setjmp.s) and passes only if its scenario then fails in the way
+	# named by the regular expression: a main that returned a nonzero value, a trap, or a guest that did not return.
+	function(pef_run_mutant mutant scenario expect)
+		add_test(NAME pef_run_mutant_${mutant} COMMAND test_pef_run --mutate=${mutant} ${scenario})
+		set_tests_properties(pef_run_mutant_${mutant} PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "${expect}")
+	endfunction()
+	set(returned "main returned 0x[0-9a-f]+.*FAIL: setjmp: exit value 0")
+	foreach(mutant setjmp-toc longjmp-toc longjmp-gprs setjmp-overflow)
+		pef_run_mutant(${mutant} setjmp "${returned}")
+	endforeach()
+	# what main returns names the register that went wrong: 0x5e5e5e5e a floating point register, 0x00a5c000 and
+	# 0x0005c000 the condition register, 0x3332 r13 and r20 (their values xor the clobbers), 1 the value of longjmp(buf, 0)
+	foreach(mutant longjmp-f14 longjmp-f22 longjmp-f30 longjmp-f31)
+		pef_run_mutant(${mutant} setjmp "main returned 0x5e5e5e5e")
+	endforeach()
+	foreach(mutant setjmp-cr longjmp-cr)
+		pef_run_mutant(${mutant} setjmp "main returned 0x00a5c000")
+	endforeach()
+	pef_run_mutant(longjmp-cr2-only setjmp "main returned 0x0005c000")
+	pef_run_mutant(longjmp-low-gprs setjmp "main returned 0x00003332")
+	pef_run_mutant(longjmp-zero setjmp "main returned 0x00000001")
+	pef_run_mutant(longjmp-sp setjmp "guest did not return: exception.*FAIL: setjmp: the guest ran and came back")
+	pef_run_mutant(setjmp-no-reuse setjmp "guest did not return: exception 1 .cause 0x20000,")
+	pef_run_mutant(longjmp-no-range foreign-range "FAIL: foreign-range: the guest stopped on a trap")
+	pef_run_mutant(longjmp-no-key foreign-key "FAIL: foreign-key: the guest stopped on a trap")
+	pef_run_mutant(setjmp-cap slots "FAIL: slots: 64 setjmps returned")
 endif()
