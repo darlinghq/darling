@@ -266,7 +266,11 @@ def cmd_build(a):
         if installs:
             check_components(a.build, u, stage, installs, dirs)
     if e["arch"] == "i386":
-        drop_executables(stage)
+        keep = fat_executables(a.build)
+        drop_executables(stage, keep)
+        if u.get("rest"):
+            present = {f for _, _, fs in os.walk(stage) for f in fs}
+            print("fat executables without an i386 file in the tree: %s" % (" ".join(sorted(keep - present)) or "none"))
     names = sorted(os.path.relpath(os.path.join(d, f), stage) for d, _, fs in os.walk(stage) for f in fs)
     if not names:
         # a library that is only linked into others installs nothing; the empty file keeps the pack and the
@@ -323,15 +327,20 @@ def macho_filetype(path):
     return int.from_bytes(head[12:16], "little")
 
 
-def drop_executables(stage):
-    """A build of the i386 slice alone makes i386 executables, which the build of all slices does not
-    (executables have the 64-bit slices when there is one): leave them, their dSYM files and the uuid links of
-    those out."""
+def fat_executables(build):
+    """File names of the executables that the build of all slices gives the 32-bit slice too (make_fat)."""
+    path = os.path.join(build, "fat-executables.txt")
+    return set(open(path).read().split()) if os.path.exists(path) else set()
+
+
+def drop_executables(stage, keep=()):
+    """A build of the i386 slice alone makes i386 executables of all programs, and the build of all slices has
+    that slice only for the ones made with make_fat: leave out the others, their dSYM files and their uuid links."""
     removed = set()
     for d, _, fs in os.walk(stage):
         for f in fs:
             p = os.path.join(d, f)
-            if not os.path.islink(p) and macho_filetype(p) == MH_EXECUTE:
+            if f not in keep and not os.path.islink(p) and macho_filetype(p) == MH_EXECUTE:
                 os.remove(p)
                 removed.add(f)
     for d, ds, fs in os.walk(stage):

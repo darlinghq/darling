@@ -139,6 +139,17 @@ class Expand(unittest.TestCase):
         self.assertEqual(u["arches"], ["arm64"])
 
 
+class CompareDebs(unittest.TestCase):
+    def test_the_slices_of_thin_and_fat_files_and_the_name_of_a_package(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "ci"))
+        import compare_debs
+        fat = b"\xca\xfe\xba\xbe" + (2).to_bytes(4, "big") + (0x1000007).to_bytes(4, "big") + bytes(16) + (7).to_bytes(4, "big") + bytes(16)
+        self.assertEqual(compare_debs.slices(fat), (7, 0x1000007))
+        self.assertEqual(compare_debs.slices(b"\xcf\xfa\xed\xfe" + (0x100000c).to_bytes(4, "little") + bytes(8)), (0x100000c,))
+        self.assertIsNone(compare_debs.slices(b"#!/bin/sh\n"))
+        self.assertEqual(compare_debs.package("/d/darling-cli_0.1.20261202~resolute-1_all.deb"), "darling-cli_all.deb")
+
+
 class CheckPlan(unittest.TestCase):
     CFG = {"units": {"t": {"arches": ["a"], "paths": []}, "n": {"arches": ["native"], "paths": []},
                      "u": {"arches": ["a"], "hard": ["t"], "paths": []}}}
@@ -276,6 +287,16 @@ class Install(unittest.TestCase):
             os.symlink("../files/libx.dSYM", stage + "/cli/dsym/uuid/bbbb")
             ci.drop_executables(stage)
             self.assertEqual(sorted(ci.tree_files(stage)), ["cli/dsym/files/libx.dSYM", "cli/dsym/uuid/bbbb", "cli/lib/libx.dylib"])
+
+    def test_the_executables_made_fat_are_kept_for_the_i386_slice(self):
+        def macho(path, filetype):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "wb").write(b"\xce\xfa\xed\xfe" + bytes(8) + filetype.to_bytes(4, "little") + bytes(16))
+        with tempfile.TemporaryDirectory() as stage:
+            macho(stage + "/cli/bin/perl", 2)
+            macho(stage + "/cli/bin/less", 2)
+            ci.drop_executables(stage, {"perl"})
+            self.assertEqual(sorted(ci.tree_files(stage)), ["cli/bin/perl"])
 
 
 class Modes(unittest.TestCase):
