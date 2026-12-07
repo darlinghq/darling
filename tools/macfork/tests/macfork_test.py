@@ -307,8 +307,8 @@ def hqx(packed, eol="\r"):
     return ("(This file must be converted with BinHex 4.0)" + eol * 2 + ":" + eol.join(lines) + ":" + eol).encode()
 
 
-def binhex(name, type_, creator, flags, data, rsrc, bad=None, eol="\r", version=0):
-    """bad: "header", "data" or "rsrc" writes that CRC wrong.
+def binhex(name, type_, creator, flags, data, rsrc, bad=None, eol="\r", lead=b"", trailer=b"", version=0):
+    """bad: "header", "data" or "rsrc" writes that CRC wrong; lead and trailer are run length coded bytes put around the file.
     The CRC is that of the bytes alone, as CPython's binhex module and every other BinHex tool write it."""
     n = name.encode()
     hdr = bytes([len(n)]) + n + bytes([version]) + type_ + creator + struct.pack(">HII", flags, len(data), len(rsrc))
@@ -316,7 +316,7 @@ def binhex(name, type_, creator, flags, data, rsrc, bad=None, eol="\r", version=
     def c(b, which):
         return struct.pack(">H", crc(b) ^ (1 if bad == which else 0))
 
-    return hqx(rle(hdr + c(hdr, "header") + data + c(data, "data") + rsrc + c(rsrc, "rsrc")), eol)
+    return hqx(lead + rle(hdr + c(hdr, "header") + data + c(data, "data") + rsrc + c(rsrc, "rsrc")) + trailer, eol)
 
 
 def binhex_independent_crc():
@@ -353,6 +353,11 @@ def binhex_cases():
     expect_reject("binhex without the closing colon", {"x.hqx": good.rstrip(b"\r\n:") + b"\r"}, "x.hqx", "truncated.*colon")
     expect_reject("binhex cut in the resource fork", {"x.hqx": good[:len(good) // 2] + b":\r"}, "x.hqx", "truncated")
     expect_reject("binhex invalid character", {"x.hqx": good.replace(b":", b":!7", 1)}, "x.hqx", "invalid character 0x37")
+    expect_reject("binhex run marker at the end", {"x.hqx": binhex("x", TYPE, CREATOR, 0, data, rsrc, trailer=b"\x90")}, "x.hqx",
+                  "ends in a run length marker")
+    expect_reject("binhex run marker with nothing to repeat", {"x.hqx": binhex("x", TYPE, CREATOR, 0, data, rsrc, lead=b"\x90\x05")},
+                  "x.hqx", "nothing to repeat")
+    expect_reject("binhex name of 64 bytes", {"x.hqx": binhex("n" * 64, TYPE, CREATOR, 0, data, rsrc)}, "x.hqx", "name length")
     expect_reject("binhex name of 0 bytes", {"x.hqx": binhex("", TYPE, CREATOR, 0, data, rsrc)}, "x.hqx", "name length")
     expect_reject("binhex version 1", {"x.hqx": binhex("x", TYPE, CREATOR, 0, data, rsrc, version=1)}, "x.hqx", "unsupported version 1")
     expect_reject("binhex with an AppleDouble header beside it", {"x.hqx": good, "._x.hqx": stray_header()}, "x.hqx",
