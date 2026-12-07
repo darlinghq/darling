@@ -1,0 +1,319 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The PEF run harness's cfm_host; see pefrun.h.
+
+   Calls follow "Mac OS Runtime Architectures" ch. 2 and 4: a routine is reached through its transition vector
+   {entry, TOC base}; the caller loads r2 from the vector's second word, enters at the first, and LR returns to a
+   trap. An import is a stub, `li r0,id; sc; blr`, whose sc the harness handles (write goes into a buffer); the
+   core gives it the vector {stub, 0}, so r2 is 0 after the call and only the fixture's own restore from 20(SP),
+   the CFM caller's duty, puts it back.
+
+   The real LaunchCFMApp differs from this host in three places: dlsym of libSystem instead of the stub, mmap
+   instead of the arena, and cfm_call.s (which also builds the fragment initialization block) instead of
+   host_call. */
+#define _GNU_SOURCE
+#include "pefrun.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "emu/ppc/emu_ppc_backend.h"
+
+uint32_t darling_ppc_abi_version(void);
+void darling_ppc_run(struct emu_ppc_cpu *cpu, const struct emu_ppc_host_ops *ops);
+
+/* One flat arena at a fixed guest address (a guest address is a host address): the return trap, the stubs and
+   vectors, the sections, and the stack at the top. */
+#define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
+
+enum {
+	ARENA_BASE = 0x30000000u, ARENA_SIZE = 0x100000u, STACK_SIZE = 0x10000u,
+	RETURN_TRAP = ARENA_BASE, STUBS_AT = ARENA_BASE + 0x100, TVECTS_AT = ARENA_BASE + 0x800,
+	SECTIONS_AT = ARENA_BASE + 0x1000,
+	STACK_TOP = ARENA_BASE + ARENA_SIZE - 64,  /* 16-byte aligned, with a 64 byte frame above it */
+	TRAP_WRITE = 1, TRAP_RETURN = 0x100,  /* the r0 of the harness's sc; unrelated to Darwin's numbers */
+	INSN_LI_R0 = 0x38000000, INSN_LI_R2_0 = 0x38400000, INSN_SC = 0x44000002, INSN_BLR = 0x4E800020,
+	SENTINEL = 0x5E5E5E5Eu,  /* what r4 to r11 hold on entry, to see that the guest ran */
+};
+
+struct pefrun pefrun;
+static uint8_t *arena;
+static uint32_t stub_next, tvect_next, section_next, host_page, resets;
+static int returned;
+static char fault[128];
+
+uint32_t pefrun_be32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+void pefrun_put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+
+static uint32_t round_up(uint32_t n, uint32_t to)
+{
+	return (n + to - 1) / to * to;
+}
+
+static int in_arena(uint32_t guest, uint32_t len)
+{
+	return guest >= ARENA_BASE && len <= ARENA_SIZE && guest - ARENA_BASE <= ARENA_SIZE - len;
+}
+
+uint8_t *pefrun_host(uint32_t guest)
+{
+	return arena + (guest - ARENA_BASE);
+}
+
+int pefrun_init(void)
+{
+	void *mem;
+
+	if (darling_ppc_abi_version() != EMU_PPC_BACKEND_ABI_VERSION)
+		return 0;
+	mem = mmap((void *)(uintptr_t)ARENA_BASE, ARENA_SIZE, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	arena = mem == (void *)(uintptr_t)ARENA_BASE ? mem : NULL;
+	host_page = (uint32_t)sysconf(_SC_PAGESIZE);
+	if (arena != NULL)
+		pefrun_reset();
+	return arena != NULL;
+}
+
+void pefrun_reset(void)
+{
+	unsigned i;
+
+	for (i = 0; i < pefrun.region_count; i++)  /* the last fragment's regions were protected */
+		mprotect(pefrun.regions[i].host, round_up(pefrun.regions[i].length, host_page), PROT_READ | PROT_WRITE);
+	memset(arena, 0, ARENA_SIZE);
+	memset(&pefrun, 0, sizeof pefrun);
+	stub_next = STUBS_AT;
+	tvect_next = TVECTS_AT;
+	/* each fragment starts its sections elsewhere, so that no check can pass on a constant r2 */
+	section_next = SECTIONS_AT + (resets++ % 16) * 0x2000;
+	pefrun_put32(pefrun_host(RETURN_TRAP), INSN_LI_R0 | TRAP_RETURN);
+	pefrun_put32(pefrun_host(RETURN_TRAP + 4), INSN_SC);
+}
+
+/* The record has room for the fixtures; running out is the harness's bug, not a result */
+static void full(const char *what)
+{
+	fprintf(stderr, "pefrun: too many %s\n", what);
+	exit(2);
+}
+
+/* ---- the backend's callbacks ---- */
+
+static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
+{
+	uint32_t fd = cpu->gpr[3], buf = cpu->gpr[4], len = cpu->gpr[5];
+
+	(void)inst;
+	if (cpu->gpr[0] == TRAP_RETURN) {
+		returned = 1;
+		return EMU_PPC_STOP;
+	}
+	if (cpu->gpr[0] != TRAP_WRITE) {
+		snprintf(fault, sizeof fault, "sc with unknown trap number %u at pc 0x%08x", cpu->gpr[0], cpu->pc);
+		return EMU_PPC_STOP;
+	}
+	/* write(fd, buf, len): the bytes go into pefrun.out; anything else is -1 */
+	if ((fd == 1 || fd == 2) && in_arena(buf, len) && len <= sizeof pefrun.out - pefrun.out_len) {
+		memcpy(pefrun.out + pefrun.out_len, pefrun_host(buf), len);
+		pefrun.out_len += len;
+		cpu->gpr[3] = len;
+	} else {
+		cpu->gpr[3] = 0xFFFFFFFFu;
+	}
+	return EMU_PPC_CONTINUE;
+}
+
+static enum emu_ppc_next on_exception(struct emu_ppc_cpu *cpu, enum emu_ppc_exception kind, uint32_t cause,
+	uint32_t address)
+{
+	snprintf(fault, sizeof fault, "exception %d (cause 0x%x, address 0x%08x) at pc 0x%08x", (int)kind, cause,
+		address, cpu->pc);
+	return EMU_PPC_STOP;
+}
+
+static uint64_t time_base(void)
+{
+	return 0;
+}
+
+static const struct emu_ppc_host_ops ops = { on_system_call, on_exception, time_base };
+
+/* ---- the host ---- */
+
+/* Every region gets host pages of its own, so that protecting one never touches another. The guest page of
+   cfm_host.h is 4 KiB and a host's can be 16 KiB. */
+static int host_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	uint32_t at = round_up(section_next, host_page), size = round_up(length, host_page);
+
+	(void)ctx;
+	if (length == 0 || length % CFM_PAGE_SIZE != 0) {
+		fprintf(stderr, "pefrun: map of %u bytes is not a nonzero multiple of the guest page\n", length);
+		exit(2);
+	}
+	if (pefrun.region_count == PEFRUN_MAX_REGIONS)
+		full("regions");
+	if (!in_arena(at, size) || at + size > ARENA_BASE + ARENA_SIZE - STACK_SIZE)
+		return 0;
+	*host = pefrun_host(at);
+	*address = at;
+	pefrun.regions[pefrun.region_count].host = *host;
+	pefrun.regions[pefrun.region_count].length = length;
+	pefrun.regions[pefrun.region_count++].prot = CFM_PROT_READ | CFM_PROT_WRITE;
+	section_next = at + size;
+	return 1;
+}
+
+static int to_host_prot(unsigned prot)
+{
+	return (prot & CFM_PROT_READ ? PROT_READ : 0) | (prot & CFM_PROT_WRITE ? PROT_WRITE : 0)
+		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0);
+}
+
+/* A real mprotect, so that a core that protects a section before relocating it dies writing the relocations */
+static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
+{
+	unsigned i;
+
+	(void)ctx;
+	for (i = 0; i < pefrun.region_count; i++)
+		if (pefrun.regions[i].host == host && pefrun.regions[i].length == length) {
+			pefrun.regions[i].prot = prot;
+			return mprotect(host, round_up(length, host_page), to_host_prot(prot)) == 0;
+		}
+	return 0;
+}
+
+void pefrun_patch(uint32_t guest, uint32_t word)
+{
+	unsigned i;
+
+	for (i = 0; i < pefrun.region_count; i++) {
+		uint8_t *r = pefrun.regions[i].host;
+
+		if (pefrun_host(guest) >= r && pefrun_host(guest) + 4 <= r + pefrun.regions[i].length) {
+			mprotect(r, round_up(pefrun.regions[i].length, host_page), PROT_READ | PROT_WRITE);
+			pefrun_put32(pefrun_host(guest), word);
+			mprotect(r, round_up(pefrun.regions[i].length, host_page), to_host_prot(pefrun.regions[i].prot));
+			return;
+		}
+	}
+	fprintf(stderr, "pefrun: 0x%08x is in no region\n", guest);
+	exit(2);
+}
+
+static int host_open_library(void *ctx, const char *path)
+{
+	(void)ctx;
+	return strcmp(path, LIBSYSTEM) == 0;
+}
+
+/* write is a stub: code `li r0,id; sc; li r2,0; blr`. Like any Darwin callee it may use r2 as a scratch register
+   (ABI Table 6, "available for general use"), so r2 is 0 on return whatever the vector said. The core makes the
+   transition vector. */
+static int host_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	uint8_t *p;
+
+	(void)ctx;
+	if (path == NULL || strcmp(path, LIBSYSTEM) != 0 || strcmp(name, "write") != 0 || stub_next + 16 > TVECTS_AT)
+		return 0;
+	p = pefrun_host(stub_next);
+	pefrun_put32(p, INSN_LI_R0 | TRAP_WRITE);
+	pefrun_put32(p + 4, INSN_SC);
+	pefrun_put32(p + 8, INSN_LI_R2_0);
+	pefrun_put32(p + 12, INSN_BLR);
+	*address = stub_next;
+	stub_next += 16;
+	return 1;
+}
+
+static int host_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
+{
+	(void)ctx;
+	if (tvect_next + 8 > SECTIONS_AT)
+		return 0;
+	*host = pefrun_host(tvect_next);
+	*address = tvect_next;
+	tvect_next += 8;
+	return 1;
+}
+
+/* The thunk: r2 and the entry from the vector, r1 16-byte aligned, LR at the return trap. A guest that does not
+   come back is recorded and gives 0xFFFFFFFF. */
+static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct emu_ppc_cpu cpu;
+	struct pefrun_call *c;
+	int i, touched = 0;
+
+	(void)ctx;
+	if (pefrun.call_count == PEFRUN_MAX_CALLS)
+		full("calls");
+	c = &pefrun.calls[pefrun.call_count++];
+	memset(c, 0, sizeof *c);
+	c->tvect = tvect;
+	if (!in_arena(tvect, 8))
+		return 0xFFFFFFFFu;
+	memset(&cpu, 0, sizeof cpu);
+	cpu.pc = pefrun_be32(pefrun_host(tvect));
+	cpu.gpr[2] = pefrun_be32(pefrun_host(tvect + 4));
+	for (i = 4; i < 12; i++)
+		cpu.gpr[i] = SENTINEL;
+	cpu.gpr[12] = tvect;
+	cpu.gpr[3] = arg;
+	cpu.gpr[1] = STACK_TOP;
+	cpu.lr = RETURN_TRAP;
+	memset(pefrun_host(STACK_TOP), 0, 8);  /* back chain */
+	c->r1_in = cpu.gpr[1];
+	c->r2_in = cpu.gpr[2];
+	returned = 0;
+	fault[0] = 0;
+	darling_ppc_run(&cpu, &ops);
+	if (!returned) {
+		printf("  guest did not return: %s\n", fault[0] ? fault : "stopped for no reason");
+		return 0xFFFFFFFFu;
+	}
+	for (i = 4; i < 12; i++)
+		touched |= cpu.gpr[i] != SENTINEL;
+	c->returned = 1;
+	c->ran = touched || cpu.gpr[12] != tvect || cpu.gpr[3] != arg;
+	c->r3 = cpu.gpr[3];
+	c->r2 = cpu.gpr[2];
+	c->r1 = cpu.gpr[1];
+	return c->r3;
+}
+
+static void host_at_exit(void *ctx, uint32_t tvect)
+{
+	(void)ctx;
+	if (pefrun.exit_handler_count == PEFRUN_MAX_CALLS)
+		full("exit handlers");
+	pefrun.exit_handlers[pefrun.exit_handler_count++] = tvect;
+}
+
+void pefrun_run_exit_handlers(void)
+{
+	unsigned i;
+
+	for (i = 0; i < pefrun.exit_handler_count; i++)
+		host_call(NULL, pefrun.exit_handlers[i], 0);
+}
+
+const struct cfm_host *pefrun_cfm_host(void)
+{
+	static const struct cfm_host host = { NULL, host_map, host_protect, host_open_library, host_lookup,
+		host_alloc_tvect, host_call, host_at_exit };
+
+	return &host;
+}

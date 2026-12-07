@@ -64,4 +64,19 @@ void emu_ppc_host_call(struct emu_ppc_cpu* cpu, uint32_t slot, uint32_t frame);
 // How the bridge calls a guest function (emu_hostlib32_set_guest)
 struct emu_hl_guest_result emu_ppc_invoke_guest(const struct emu_hl_guest_call* call);
 
+// Misaligned accesses (emu_ppc_align.c). For an EMU_PPC_EXCEPTION_ALIGNMENT at cpu->pc: carries out a misaligned
+// floating-point load or store, lmw or stmw, as the system does for the program, and moves cpu->pc past it. An access
+// of guest memory that is not there is EMU_PPC_ALIGN_FAULT, with its address in *fault_address; any other instruction
+// (lwarx, stwcx.) is not emulated. Nothing in cpu changes unless the result is EMU_PPC_ALIGN_DONE.
+enum emu_ppc_align_result {
+	EMU_PPC_ALIGN_DONE,
+	EMU_PPC_ALIGN_FAULT,
+	EMU_PPC_ALIGN_NOT_EMULATED,
+};
+enum emu_ppc_align_result emu_ppc_emulate_misaligned(struct emu_ppc_cpu* cpu, uint32_t* fault_address);
+// The conversions of a floating-point load single and store single between a single-precision word and the bits of a
+// floating-point register (a double)
+uint64_t emu_ppc_single_to_double(uint32_t word);
+uint32_t emu_ppc_double_to_single(uint64_t bits);
+
 #endif // _MLDR_EMU_PPC_H_

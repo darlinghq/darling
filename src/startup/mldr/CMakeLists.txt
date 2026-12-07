@@ -119,7 +119,8 @@ if (DARLING_EMU_GUESTS)
 	endif()
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
-		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_commpage.c emu/ppc/emu_ppc_hostlib.c)
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_commpage.c
+			emu/ppc/emu_ppc_hostlib.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
 				emu/emu_syscall.c
@@ -177,6 +178,10 @@ add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)
+
+add_executable(mldr_rpc_arch_test ${CMAKE_SOURCE_DIR}/tests/mldr/rpc_arch.c)
+target_include_directories(mldr_rpc_arch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_rpc_arch COMMAND mldr_rpc_arch_test)
 
 add_executable(mldr_emu_external_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_external.c emu/emu_external.c)
 target_include_directories(mldr_emu_external_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -426,8 +431,17 @@ if (DARLING_EMU_PPC)
 	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
 	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
 
-	# the commpage of a PowerPC process: where it is, and its big-endian fields. tests/mldr/run-emu-unit-tests.sh
-	# (aarch64) runs every test of this block, as it does those of the DARLING_EMU_GUESTS block.
+	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's
+	# emu_ppc_align.c carries the access out
+	add_executable(mldr_ppc_align_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_align.c emu/ppc/emu_ppc_align.c)
+	target_include_directories(mldr_ppc_align_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_align_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_align COMMAND mldr_ppc_align_test)
+	set_tests_properties(mldr_ppc_align PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the commpage of a PowerPC process: where it is, and its big-endian fields. The ppc tests are registered here, not
+	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
+	# runs every test of that block.
 	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
 		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

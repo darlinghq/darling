@@ -37,6 +37,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSRangeEntries.h>
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 
+#import <objc/runtime.h>
+
 #import "NSBidiHelper.h"
 #import "NSLayoutManager-Private.h"
 
@@ -63,6 +65,10 @@ typedef struct {
 @end
 
 @implementation NSLayoutManager
+
+// The sizes given by -setAttachmentSize:forGlyphRange:, as NSValues by glyph index. They hang off the instance because
+// the legacy ivar layout of NSLayoutManager has no room for them.
+static const char attachmentSizesKey;
 
 static inline NSGlyphFragment *fragmentForGlyphRange(NSLayoutManager *self,
                                                      NSRange range)
@@ -245,6 +251,9 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
                        NSMakeRange(0, [_textStorage length]),
                        [NSDictionary dictionary]);
 
+    // The sizes belong to the glyphs of the old text.
+    objc_setAssociatedObject(self, &attachmentSizesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
     _layoutInvalid = YES;
 }
 
@@ -416,7 +425,48 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
 {
 }
 
+static NSMutableDictionary *attachmentSizes(NSLayoutManager *self, BOOL create) {
+    NSMutableDictionary *sizes = objc_getAssociatedObject(self, &attachmentSizesKey);
+    if (sizes == nil && create) {
+        sizes = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(self, &attachmentSizesKey, sizes, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return sizes;
+}
+
+// After an edit that replaced `oldRange` (in the string as it was) with text `delta` longer: the sizes of glyphs the
+// edit replaced are dropped, because layout sets them again, and the glyphs after it move along.
+static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInteger delta) {
+    NSMutableDictionary *sizes = attachmentSizes(self, NO);
+    if ([sizes count] == 0)
+        return;
+    NSMutableDictionary *adjusted = [NSMutableDictionary dictionary];
+    for (NSNumber *key in sizes) {
+        NSUInteger glyphIndex = [key unsignedIntegerValue];
+        if (glyphIndex < oldRange.location)
+            adjusted[key] = sizes[key];
+        else if (glyphIndex >= NSMaxRange(oldRange))
+            adjusted[@(glyphIndex + delta)] = sizes[key];
+    }
+    objc_setAssociatedObject(self, &attachmentSizesKey, adjusted, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 - (void) setAttachmentSize: (NSSize) size forGlyphRange: (NSRange) glyphRange {
+    if (NSMaxRange(glyphRange) > [self numberOfGlyphs])
+        [NSException raise: NSRangeException
+                    format: @"-[NSLayoutManager setAttachmentSize:forGlyphRange:]: range %@ beyond the %lu glyphs",
+                            NSStringFromRange(glyphRange), (unsigned long) [self numberOfGlyphs]];
+    if (glyphRange.length == 0)
+        return;
+    NSMutableDictionary *sizes = attachmentSizes(self, YES);
+    NSValue *value = [NSValue valueWithSize: size];
+    for (NSUInteger i = glyphRange.location; i < NSMaxRange(glyphRange); i++)
+        sizes[@(i)] = value;
+}
+
+- (NSSize) attachmentSizeForGlyphAtIndex: (NSUInteger) glyphIndex {
+    NSValue *value = [attachmentSizes(self, NO) objectForKey: @(glyphIndex)];
+    return value != nil ? [value sizeValue] : NSMakeSize(-1, -1);
 }
 
 - (void) setDrawsOutsideLineFragment: (BOOL) drawsOutside
@@ -1199,6 +1249,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
     [self fixupSelectionInRange: range changeInLength: changeInLength];
 
+    // `range` is the edited range after the edit; the old one is as long as it was before. Glyph indexes are
+    // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters.
+    adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
+
     // We also have to fix the temporary attributes on that range
     if (editedMask & NSTextStorageEditedCharacters) {
 #if DEBUG_textStorage_edited_range_changeInLength_invalidatedRange
@@ -1447,6 +1501,28 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             fractionOfDistanceThroughGlyph: &fraction];
 
     return fraction;
+}
+
+// A glyph is one character here, so the character under the point is the glyph under it and the distance between the
+// insertion points around the character is the distance through the glyph.
+- (NSUInteger) characterIndexForPoint: (NSPoint) point
+                       inTextContainer: (NSTextContainer *) container
+        fractionOfDistanceBetweenInsertionPoints: (CGFloat *) partialFraction
+{
+    CGFloat fraction = 0;
+    NSUInteger glyphIndex = [self glyphIndexForPoint: point
+                                     inTextContainer: container
+                      fractionOfDistanceThroughGlyph: &fraction];
+
+    // A point after the last line gives the glyph count; the character nearest to it is the last one.
+    NSUInteger count = [self numberOfGlyphs];
+    if (glyphIndex >= count && count > 0) {
+        glyphIndex = count - 1;
+        fraction = 1;
+    }
+    if (partialFraction != NULL)
+        *partialFraction = fraction;
+    return [self characterIndexForGlyphAtIndex: glyphIndex];
 }
 
 // Returns the current glyph range for the given container
@@ -1974,13 +2050,30 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         selectedColor = _UIFoundationTextColorForRole(
                 _UIFoundationTextColorRoleSelectedTextBackground);
 
-    [selectedColor setFill];
+    if (rectCount == 0)
+        return;
+
+    NSMutableData *fillData = [NSMutableData dataWithLength: sizeof(NSRect) * rectCount];
+    NSRect *fills = [fillData mutableBytes];
+
     for (i = 0; i < rectCount; i++) {
-        NSRect fill = rectArray[i];
-        fill.origin.x += origin.x;
-        fill.origin.y += origin.y;
-        _fillRect(fill);
+        fills[i] = rectArray[i];
+        fills[i].origin.x += origin.x;
+        fills[i].origin.y += origin.y;
     }
+    [selectedColor setFill];
+    [self fillBackgroundRectArray: fills count: rectCount forCharacterRange: range color: selectedColor];
+}
+
+- (void) fillBackgroundRectArray: (const NSRect *) rectArray
+                          count: (NSUInteger) rectCount
+              forCharacterRange: (NSRange) charRange
+                          color: (NSColor *) color
+{
+    // The colour is already the fill colour of the graphics state: drawing sets it before the call, and a subclass
+    // may set another one before calling super.
+    for (NSUInteger i = 0; i < rectCount; i++)
+        _fillRect(rectArray[i]);
 }
 
 - (void) drawBackgroundForGlyphRange: (NSRange) glyphRange
@@ -2096,7 +2189,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                      inTextContainer: container
                                            rectCount: &rectCount];
 
-                [color setFill];
+                NSMutableData *fillData = [NSMutableData dataWithLength: sizeof(NSRect) * rectCount];
+                NSRect *fills = [fillData mutableBytes];
 
                 for (i = 0; i < rectCount; i++) {
                     NSRect fill = rects[i];
@@ -2108,7 +2202,14 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                     fill.origin.x += origin.x;
                     fill.origin.y += origin.y;
 
-                    _fillRect(fill);
+                    fills[i] = fill;
+                }
+                if (rectCount > 0) {
+                    [color setFill];
+                    [self fillBackgroundRectArray: fills
+                                            count: rectCount
+                                forCharacterRange: effectiveRange
+                                            color: color];
                 }
             }
 
@@ -2466,10 +2567,22 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     else
         frame.origin.y = point.y + baselineOffset.y;
 
-    [cell drawWithFrame: frame
-                    inView: textView
-            characterIndex: index
-             layoutManager: self];
+    [self showAttachmentCell: (NSCell *) cell inRect: frame characterIndex: index];
+}
+
+- (void) showAttachmentCell: (NSCell *) cell
+                     inRect: (NSRect) rect
+             characterIndex: (NSUInteger) attachmentIndex
+{
+    NSTextView *textView = [self textViewForBeginningOfSelection];
+
+    if ([cell respondsToSelector: @selector(drawWithFrame:inView:characterIndex:layoutManager:)])
+        [(id<NSTextAttachmentCell>) cell drawWithFrame: rect
+                                                inView: textView
+                                        characterIndex: attachmentIndex
+                                         layoutManager: self];
+    else
+        [cell drawWithFrame: rect inView: textView];
 }
 
 - (CGFloat) _drawGlyphsForSubGlyphRange: (NSRange) range

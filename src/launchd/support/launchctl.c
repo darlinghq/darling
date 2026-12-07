@@ -1039,6 +1039,8 @@ limitloadtohardware_iterator(launch_data_t val, const char *key, void *ctx)
 }
 
 #ifdef DARLING
+#include "../src/darling_session_user.h"
+
 /* The session types the container's launchd stands in for: it is the System
  * session itself, and there is no separate loginwindow, Aqua or Background
  * session below it. LoginWindow and StandardIO stay unhosted. */
@@ -1048,13 +1050,9 @@ darling_session_is_hosted(const char *name)
 	return strcasecmp(name, "System") == 0 || strcasecmp(name, "Aqua") == 0 || strcasecmp(name, "Background") == 0;
 }
 
-/* The home directory of the user the container runs as. Jobs started by
- * launchd report uid 0 and have no HOME, so they cannot tell from themselves
- * whose agents to load. The prefix's account database holds root and the one
- * account of the host user that started the container (created by the
- * launcher, a uid of 500 or more like any login account, unlike the
- * service accounts below it); a caller that is not root is that user itself. NULL when there
- * is none. */
+/* The home directory of the user whose agents are loaded: a caller that is
+ * not root is that user itself, otherwise it is the container session's user
+ * (darling_session_user.h). NULL when there is none. */
 static const char *
 darling_container_user_home(void)
 {
@@ -1063,26 +1061,14 @@ darling_container_user_home(void)
 
 	if (state == 0) {
 		state = -1;
+		struct passwd user, *pw;
 		const char *dir = NULL;
-		struct passwd *pw;
 		if (getuid() != 0 && (pw = getpwuid(getuid())) != NULL) {
 			dir = pw->pw_dir;
-		} else {
-			uid_t lowest = (uid_t)-1;
-			setpwent();
-			while ((pw = getpwent()) != NULL) {
-				if (pw->pw_uid >= 500 && pw->pw_uid < lowest && pw->pw_dir && pw->pw_dir[0] == '/') {
-					lowest = pw->pw_uid;
-					if (strlcpy(home, pw->pw_dir, sizeof(home)) < sizeof(home)) {
-						dir = home;
-					}
-				}
-			}
-			endpwent();
+		} else if (darling_session_user(&user)) {
+			dir = user.pw_dir;
 		}
-		if (dir == home) {
-			state = 1;
-		} else if (dir && dir[0] == '/' && strlcpy(home, dir, sizeof(home)) < sizeof(home)) {
+		if (dir && dir[0] == '/' && strlcpy(home, dir, sizeof(home)) < sizeof(home)) {
 			state = 1;
 		}
 	}
@@ -1195,6 +1181,15 @@ readfile(const char *what, struct load_unload_state *lus)
 		if (strcmp(_launchctl_managername, "Aqua") == 0) {
 			lus->session_type = "Aqua";
 		}
+#ifdef DARLING
+		/* A user's launchctl talks to the launchd of the user's session on
+		 * macOS, so what the user loads is an agent of that session. Here the
+		 * one launchd is the System session too, so the user's jobs are
+		 * marked as agents of the Aqua session, which run as the user. */
+		else if (getuid() != 0) {
+			lus->session_type = "Aqua";
+		}
+#endif
 	}
 
 	if (lus->session_type && !(tmpa = launch_data_dict_lookup(thejob, LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE))) {
@@ -3645,6 +3640,13 @@ submit_cmd(int argc, char *const argv[])
 	}
 
 	launch_data_dict_insert(job, largv, LAUNCH_JOBKEY_PROGRAMARGUMENTS);
+
+#ifdef DARLING
+	/* As with load: what a user submits is an agent of the user's session. */
+	if (getuid() != 0) {
+		launch_data_dict_insert(job, launch_data_new_string("Aqua"), LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE);
+	}
+#endif
 
 	launch_data_dict_insert(msg, job, LAUNCH_KEY_SUBMITJOB);
 

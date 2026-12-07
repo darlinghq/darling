@@ -66,7 +66,11 @@ set(libraries
 	src/frameworks/CoreServices/src/AE/AE
 	src/external/sqlite/libsqlite3.0.dylib
 	src/external/fmdb/FMDB
-	src/frameworks/CoreServices/src/LaunchServices/LaunchServices)
+	src/frameworks/CoreServices/src/LaunchServices/LaunchServices
+	src/frameworks/ApplicationServices/QD/QD
+	src/frameworks/ApplicationServices/HIServices/HIServices
+	src/external/security/OSX/Security
+	src/external/configd/SystemConfiguration.fproj/SystemConfiguration)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -157,7 +161,12 @@ set(contract
 	"src/external/cocotron/CoreText/CoreText|_CTFontCreateWithName _CTFontGetAscent _CTLineCreateWithAttributedString _CTLineDraw _CTFramesetterCreateWithAttributedString _CTFramesetterCreateFrame _CTFrameDraw _CTFontCollectionCreateMatchingFontDescriptorsSortedWithCallback _CTFontManagerIsSupportedFont"
 	"src/frameworks/ImageIO/ImageIO|_CGImageSourceCreateWithData _CGImageSourceCreateImageAtIndex _CGImageSourceCopyPropertiesAtIndex _CGImageDestinationCreateWithData _CGImageDestinationAddImage _CGImageDestinationFinalize"
 	"src/external/sqlite/libsqlite3.0.dylib|_sqlite3_open_v2 _sqlite3_prepare_v2 _sqlite3_step _sqlite3_finalize _sqlite3_close"
-	"src/frameworks/CoreServices/src/LaunchServices/LaunchServices|_LSOpenCFURLRef _LSOpenFromURLSpec _LSFindApplicationForInfo _LSGetApplicationForURL _LSRegisterURL _LSCopyItemInfoForURL _UTTypeCreatePreferredIdentifierForTag _UTTypeConformsTo _UTTypeCopyDeclaration")
+	"src/frameworks/CoreServices/src/LaunchServices/LaunchServices|_LSOpenCFURLRef _LSOpenFromURLSpec _LSFindApplicationForInfo _LSGetApplicationForURL _LSRegisterURL _LSCopyItemInfoForURL _UTTypeCreatePreferredIdentifierForTag _UTTypeConformsTo _UTTypeCopyDeclaration"
+	"src/frameworks/ApplicationServices/HIServices/HIServices|_GetNextProcess _GetProcessInformation _GetFrontProcess _GetProcessForPID _GetCurrentProcess _SameProcess _PasteboardCreate _PasteboardCopyItemFlavorData _PasteboardPutItemFlavor"
+	"src/external/corefoundation/CoreFoundation|_CFPasteboardCreate _CFPasteboardCopyData _CFPasteboardSetData _CFPasteboardPromiseData"
+	"src/frameworks/ApplicationServices/QD/QD|_NewGWorld _SetRect _NewRgn _CopyBits"
+	"src/external/security/OSX/Security|_AuthorizationCreate _AuthorizationCopyRights _AuthorizationExecuteWithPrivileges _AuthorizationFree _AuthorizationMakeExternalForm _AuthorizationCreateFromExternalForm"
+	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)
@@ -179,6 +188,18 @@ foreach (function IN ITEMS _sqrtf _cbrtf _powf _erff _erfcf _lgammaf _tgammaf)
 		fail("libsystem_m (ppc): ${function} branches to itself")
 	endif ()
 endforeach ()
+# and sincos, a sin and a cos of the same argument (which GCC can turn into a call of sincos), does not call itself
+string(FIND "${text}" "\n_sincos:\n" sincos_at)
+if (sincos_at EQUAL -1)
+	fail("libsystem_m (ppc) has no sincos")
+endif ()
+math(EXPR sincos_at "${sincos_at} + 10")
+string(SUBSTRING "${text}" ${sincos_at} 800 sincos_text)
+# up to the next function
+string(REGEX REPLACE "\n_[A-Za-z0-9_$]+:\n.*" "" sincos_text "${sincos_text}")
+if (sincos_text MATCHES "\tbl?\t_sincos\n")
+	fail("libsystem_m (ppc): sincos calls itself")
+endif ()
 
 # 5b. OpenGL's ppc slice has the API of Mac OS X 10.5: CGL without the later functions (IOSurface is 10.6), and
 # only the gl* functions that 10.5 exported (src/frameworks/OpenGL/gen/gl-exports-10.5.txt). It reaches the host's

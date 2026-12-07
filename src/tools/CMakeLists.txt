@@ -6,17 +6,29 @@ if (COMPONENT_cli)
 	add_darling_executable(sw_vers sw_vers.c)
 	add_darling_executable(system_profiler system_profiler.c)
 	add_darling_executable(sudo sudo.c)
-	add_darling_executable(codesign codesign.c)
+	# the signature layout is written by the host tool's source: compiled in as a library with CommonCrypto for SHA-256
+	add_darling_executable(codesign
+		codesign/codesign.c
+		codesign/signature.c
+		codesign/bundle.c
+		codesign/rules.c
+		../buildtools/adhoc-sign.c
+		entitlements/entitlements-der.c
+		entitlements/entitlements-plist.c)
+	target_compile_definitions(codesign PRIVATE ADHOC_SIGN_LIBRARY)
 	add_darling_executable(dsmemberutil dsmemberutil.c)
 	add_darling_executable(softwareupdate softwareupdate.c)
 	add_darling_executable(spctl spctl.c)
 	add_darling_executable(darpath darpath.c)
+	add_darling_executable(derq derq.c entitlements/entitlements-der.c entitlements/entitlements-plist.c)
 
-	install(TARGETS sw_vers sudo codesign dsmemberutil darpath DESTINATION libexec/darling/usr/bin)
+	install(TARGETS sw_vers sudo codesign dsmemberutil darpath derq DESTINATION libexec/darling/usr/bin)
 	install(TARGETS softwareupdate spctl system_profiler DESTINATION libexec/darling/usr/sbin)
 
 	target_link_libraries(sw_vers CoreFoundation)
 	target_link_libraries(system_profiler CoreFoundation)
+	target_link_libraries(derq CoreFoundation)
+	target_link_libraries(codesign CoreFoundation)
 endif()
 
 if (COMPONENT_gui)

@@ -2060,7 +2060,7 @@ static void test_unsupported_callback(void)
 	void* stub = emu_dlsym_wrap_if_func((void*)host_glDebugMessageCallback, "glDebugMessageCallback");
 	call_stub(stub, 0, 0x1234, 0, 0);
 	check(g_debug_callback_seen == 0, "removing an unsupported callback (NULL) still reaches the host");
-	check(aborts_with(set_guest_debug_callback, "glDebugMessageCallback was given a guest callback, which the FEX "
+	check(aborts_with(set_guest_debug_callback, "glDebugMessageCallback was given a guest callback, which the emulator "
 		"bridge cannot run: its callback takes seven arguments"),
 		"a guest callback the bridge cannot run stops the process and says why");
 }

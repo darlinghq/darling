@@ -384,7 +384,6 @@ CFArrayRef _LSCopyApplicationArray(int sessionID)
 	return array;
 }
 
-#ifdef __BLOCKS__
 void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSServerConnectionAllowedBlock block)
 {
 	// TODO
@@ -394,15 +393,16 @@ void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSSer
 		g_applicationType = _kLSApplicationBackgroundOnlyTypeKey;
 		pthread_mutex_unlock(&g_typeLock);
 	}
-	
+
+#ifdef __BLOCKS__
 	if (g_connectionAllowedBlock)
 		Block_release(g_connectionAllowedBlock);
 	
 	g_connectionAllowedBlock = NULL;
 	if (block)
 		g_connectionAllowedBlock = Block_copy(block);
-}
 #endif
+}
 
 LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid)
 {

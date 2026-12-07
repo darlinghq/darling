@@ -99,8 +99,11 @@ LSASNRef _LSCopyFrontApplication(LSSessionID sessionID);
 
 #ifdef __BLOCKS__
 typedef bool (^LSServerConnectionAllowedBlock) ( CFDictionaryRef optionsRef );
-void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSServerConnectionAllowedBlock block);
+#else
+// (a block pointer, of which code built without Blocks can only pass NULL)
+typedef const void* LSServerConnectionAllowedBlock;
 #endif
+void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSServerConnectionAllowedBlock block);
 
 CFTypeRef _LSCopyApplicationInformationItem(LSSessionID sessionID, CFTypeRef asn, CFStringRef what);
 
