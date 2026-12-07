@@ -1,18 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The import resolution of LaunchCFMApp (cfm_resolve.c) against a fake host: the library table, the five
    symbol classes of Table 8-3 and what a failed import records for the message. */
+#include "cfm_bridge.h"
 #include "cfm_resolve.h"
 #include "cfm_test.h"
 
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define TVECT_BASE 0x30000000u
+#define BRIDGE_ENTRY 0x40001000u
 
 /* a host that knows the symbols write (0x12345678u), puts (0x0A0B0C0Du) and counts and records every call */
 struct fake {
 	int library_ok;  /* what open_library answers */
-	int fail_tvect;
-	unsigned open_calls, lookup_calls, tvect_calls;
+	int fail_tvect, bridge_refuses;
+	unsigned open_calls, lookup_calls, tvect_calls, bridge_calls;
 	const char *open_path, *lookup_path, *lookup_name;
+	const struct cfm_bridge_routine *bridged;
 	uint8_t tvect[4][8];
 };
 
@@ -39,6 +42,16 @@ static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *
 	else
 		return 0;
 	return 1;
+}
+
+static int fake_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address)
+{
+	struct fake *f = ctx;
+
+	f->bridge_calls++;
+	f->bridged = routine;
+	*address = BRIDGE_ENTRY;
+	return !f->bridge_refuses;
 }
 
 static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
@@ -80,6 +93,7 @@ static void rig_init(struct rig *g)
 	g->host.open_library = fake_open;
 	g->host.lookup = fake_lookup;
 	g->host.alloc_tvect = fake_tvect;
+	g->host.bridge = fake_bridge;
 	g->r.host = &g->host;
 	cfm_resolver(&g->r, &g->res);
 }
@@ -143,9 +157,9 @@ static void test_find_library(void)
 		&& g.r.miss.symbol == NULL);
 
 	rig_init(&g);
-	CHECK("a library with no mapping is not found without asking the host", find_lib(&g, "InterfaceLib", 0) == 0
+	CHECK("a library with no mapping is not found without asking the host", find_lib(&g, "NameRegistryLib", 0) == 0
 		&& g.f.open_calls == 0);
-	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "InterfaceLib"));
+	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NameRegistryLib"));
 
 	rig_init(&g);
 	CHECK("a weak library with no mapping is not found", find_lib(&g, "NoSuchLib", 1) == 0);
@@ -220,6 +234,53 @@ static void test_symbol_failures(void)
 		find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_MEMORY);
 }
 
+/* InterfaceLib has bridge routines and no Mach-O image: it is found without the host, its bridged names come from
+   the host's bridge, and any other name is a miss that does not reach the host's lookup */
+static void test_bridge(void)
+{
+	struct rig g;
+	uint32_t a = 0xFFFFFFFFu;
+
+	rig_init(&g);
+	CHECK("a library that only has bridge routines is found", find_lib(&g, "InterfaceLib", 0) == 1
+		&& g.r.miss.reason == CFM_MISS_NONE);
+	CHECK("without loading anything", g.f.open_calls == 0);
+	CHECK("a bridged name resolves", find_sym(&g, "InterfaceLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a) == 1);
+	CHECK("through the host's bridge, with the core's routine for that name", g.f.bridge_calls == 1
+		&& g.f.bridged == cfm_bridge_find("InterfaceLib", "InitGraf") && g.f.bridged != NULL);
+	CHECK("not through lookup", g.f.lookup_calls == 0);
+	CHECK("its vector is {the bridge entry, 0}", a == TVECT_BASE && be32(g.f.tvect[0]) == BRIDGE_ENTRY
+		&& be32(g.f.tvect[0] + 4) == 0);
+
+	rig_init(&g); a = 0xFFFFFFFFu;
+	CHECK("an InterfaceLib name with no routine is a miss", find_sym(&g, "InterfaceLib", "NewPtr", PEF_SYMBOL_TVECT, 0, &a)
+		== 0 && g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "InterfaceLib")
+		&& streq(g.r.miss.symbol, "NewPtr"));
+	CHECK("that never asks the host: there is no image to look in", g.f.lookup_calls == 0 && g.f.bridge_calls == 0);
+
+	rig_init(&g); a = 0xFFFFFFFFu;
+	CHECK("the same name in another library is not bridged", find_sym(&g, "StdCLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a)
+		== 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 1);
+	rig_init(&g);
+	CHECK("the match is exact: no other case, no prefix", cfm_bridge_find("InterfaceLib", "initgraf") == NULL
+		&& cfm_bridge_find("InterfaceLib", "InitGra") == NULL && cfm_bridge_find("interfacelib", "InitGraf") == NULL
+		&& !cfm_bridge_has_library("CarbonLib") && !cfm_bridge_has_library("StdCLib"));
+
+	rig_init(&g); g.f.bridge_refuses = 1;
+	CHECK("a host that refuses the routine does not have the name", find_sym(&g, "InterfaceLib", "InitGraf",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.tvect_calls == 0);
+	rig_init(&g);
+	CHECK("a bridged routine imported as data is a class miss", find_sym(&g, "InterfaceLib", "InitGraf",
+		PEF_SYMBOL_DATA, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CLASS);
+	rig_init(&g); g.host.bridge = NULL;
+	CHECK("a host without bridge routines does not have the name", find_sym(&g, "InterfaceLib", "InitGraf",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.symbol, "InitGraf"));
+
+	rig_init(&g); g.f.fail_tvect = 1;
+	CHECK("no memory for the vector of a bridged name is a miss", find_sym(&g, "InterfaceLib", "InitGraf",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_MEMORY);
+}
+
 static void test_messages(void)
 {
 	char buf[200];
@@ -253,6 +314,7 @@ int main(void)
 	test_find_library();
 	test_symbol_classes();
 	test_symbol_failures();
+	test_bridge();
 	test_messages();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
