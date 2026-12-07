@@ -23,3 +23,7 @@ add_framework(Help
 	DEPENDENCIES
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(Help PARENT Carbon SOURCES src/Help.c)
+endif ()
