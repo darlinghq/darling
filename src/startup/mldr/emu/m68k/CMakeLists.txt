@@ -34,3 +34,9 @@ set_target_properties(darling-m68k PROPERTIES
 )
 target_link_libraries(darling-m68k PRIVATE moira)
 target_link_options(darling-m68k PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
+
+add_executable(mldr_m68k_engine_test ${CMAKE_SOURCE_DIR}/tests/mldr/m68k_engine.c)
+target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k)
+add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
+set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
