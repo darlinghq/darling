@@ -25,6 +25,7 @@ protected bits. The launcher must not rely on any of them.
 |---|---|---|---|
 | `PAT#` 0 | Patterns.r | IM I, p. I-476 (list = 2-byte count + 8 bytes each); ID 0 = `sysPatListID`, p. I-473 | Own (PAT-1) |
 | `CURS` 1 to 4 | Cursors.r | IM I, p. I-476 (32 + 32 + 4 bytes); data, mask and hot spot semantics pp. I-146 to I-147 | IDs: IM Toolbox Essentials, Event Manager, p. 2-63. Images and hot spots: own (CURS-1) |
+| `ICON` 0 to 2 | Icons.r | IM Toolbox Essentials, Finder Interface, Figure 7-23, p. 7-65 (128 bytes) | IDs: IM Toolbox Essentials, Dialog Manager, pp. 6-109, 6-111. Images: own (ICON-1) |
 
 ## Own choices and GUESS rows
 
@@ -42,6 +43,12 @@ protected bits. The launcher must not rely on any of them.
   grown by one pixel (the watch mask is also filled), which gives a white outline.
 - **CURS-2 (not provided)**: the `arrow` cursor is the QuickDraw global `arrow`, not a resource; no `CURS` 0 or
   other IDs (the Finder's and Mac OS 8's `acur`/`crsr` cursors) are defined.
+- **ICON-1 (own)**: IM says the Dialog Manager draws the standard stop, note and caution icons from the System file
+  as `ICON` resources with IDs 0, 1 and 2 (pp. 6-109, 6-111), so those are the resources provided, not `ICN#` or `SICN`
+  (the task text named `ICN#`; IM uses `ICN#` only for Finder icon families, Figure 7-17 p. 7-65, and gives no
+  alert role to `SICN`). The three 32 by 32 images are Darling's drawings: a no-entry sign (an octagon with a white
+  bar), a speech balloon with an "i", and a warning triangle with an exclamation mark. They share no pixels with
+  Apple's icons by design; an application that compares them with Apple's pictures would notice.
 
 ## Not provided
 

@@ -149,9 +149,36 @@ def curs_checks(res):
           sum(bin(w).count("1") for w in mask) > sum(bin(w).count("1") for w in data) + 20)
 
 
+# --- 'ICON' -------------------------------------------------------------------------------------------------------
+def icon_checks(res):
+    # IM: Toolbox Essentials, Dialog Manager, pp. 6-109 and 6-111: stopIcon 0, noteIcon 1, cautionIcon 2 are 'ICON'
+    # resources; 'ICON' is 32 rows of 4 bytes (Figure 7-23, p. 7-65).
+    rows = {}
+    for rid, name, black in ((0, "stopIcon", 600), (1, "noteIcon", 238), (2, "cautionIcon", 282)):
+        got, attrs, d = res[("ICON", rid)]
+        check("ICON %d: name is IM's constant" % rid, got == name, got)
+        check("ICON %d: 32 by 32 pixels, 128 bytes" % rid, len(d) == 128, len(d))
+        check("ICON %d: %d black pixels" % (rid, black), popcount(d) == black, popcount(d))
+        rows[rid] = [int.from_bytes(d[4 * y:4 * y + 4], "big") for y in range(32)]
+        check("ICON %d: the border rows and columns are white (it fits the 32 by 32 box)" % rid,
+              rows[rid][0] == 0 and rows[rid][31] == 0 and all(r & 0x80000001 == 0 for r in rows[rid]))
+
+    def mirror(w):
+        return int("{:032b}".format(w)[::-1], 2)
+    check("ICON 0: the stop sign is symmetric left to right and top to bottom",
+          all(mirror(r) == r for r in rows[0]) and rows[0] == rows[0][::-1])
+    check("ICON 0: the white bar (rows 13 to 18) is inside a black frame",
+          all(rows[0][y] == int("0" + "1" * 5 + "0" * 20 + "1" * 5 + "0", 2) for y in range(13, 19)))
+    check("ICON 2: the caution triangle is symmetric left to right", all(mirror(r) == r for r in rows[2]))
+    check("ICON 2: the triangle's base is three solid rows of 26, 28 and 30 pixels",
+          [bin(rows[2][y]).count("1") for y in (27, 28, 29)] == [26, 28, 30])
+    check("ICON 1: the three icons differ", len({tuple(r) for r in rows.values()}) == 3)
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
+    "ICON": ([0, 1, 2], icon_checks),
 }
 
 
