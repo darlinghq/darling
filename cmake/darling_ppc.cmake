@@ -84,6 +84,13 @@ add_test(NAME ppc_slice
 		"-DBUILD_DIR=${CMAKE_BINARY_DIR}" "-DMERGE_SCRIPT=${DARLING_PPC_MERGE_SCRIPT}"
 		-P "${CMAKE_SOURCE_DIR}/tests/ppc-slice.cmake")
 
+# The same checks on the thin ppc files of a build of ppc-slices, which has no fat files (see ppc-slices.manifest)
+add_test(NAME ppc_slice_thin
+	COMMAND "${CMAKE_COMMAND}"
+		"-DTOOLCHAIN_BIN=${DARLING_PPC_TOOLCHAIN}/bin" "-DTRIPLE=${DARLING_PPC_TRIPLE}"
+		"-DBUILD_DIR=${CMAKE_BINARY_DIR}" -DTHIN=ON "-DMANIFEST=${CMAKE_BINARY_DIR}/ppc-slices.manifest"
+		-P "${CMAKE_SOURCE_DIR}/tests/ppc-slice.cmake")
+
 # Configures a project of stand-in targets and checks the aggregate targets (ppc-slices, ppc-slices-merged)
 add_test(NAME ppc_aggregate_targets
 	COMMAND "${CMAKE_COMMAND}" "-DDARLING_SOURCE=${CMAKE_SOURCE_DIR}" "-DWORK=${CMAKE_BINARY_DIR}/ppc-aggregate-test"
@@ -275,6 +282,7 @@ endfunction()
 #   SLICE_TARGETS     <name>_ppc, the thin slice: what ppc-slices builds
 #   COMPILE_TARGETS   the targets that run the ppc compiler (<name>_ppc, <name>_ppc_firstpass, <name>_ppc_objects)
 #   MERGE_TARGETS     <name>_ppc_merge: what ppc-slices-merged builds
+#   MANIFEST_ENTRIES  a line of ppc-slices.manifest for each merge (see _darling_ppc_finalize)
 function(_darling_ppc_track list)
 	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_${list} ${ARGN})
 endfunction()
@@ -410,7 +418,8 @@ function(darling_ppc_library name)
 		add_dependencies(${name}_ppc_firstpass ${objlib}_ppc_objects)
 	endforeach ()
 
-	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_REEXPORTED_FILES "${reexported_files}")
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_REEXPORTED_FILES "${reexported_files}"
+		PPC_INSTALL_NAME "${PPCLIB_INSTALL_NAME}")
 	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
 	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
 	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc ${name}_ppc_firstpass)
@@ -599,7 +608,7 @@ function(darling_ppc_prebuilt_library name file)
 		COMMENT "Preparing the ppc ${file}"
 		VERBATIM)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
-	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}")
+	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_INSTALL_NAME "${PREBUILT_INSTALL_NAME}")
 	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
 endfunction()
 
@@ -704,6 +713,8 @@ function(darling_ppc_merge target ppc_name)
 		VERBATIM)
 	add_custom_target(${target}_ppc_merge ALL DEPENDS "${stamp}")
 	_darling_ppc_track(MERGE_TARGETS ${target}_ppc_merge)
+	_darling_ppc_track(MANIFEST_ENTRIES
+		"${fat}|${ppc_file}|$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_INSTALL_NAME>")
 endfunction()
 
 # darling_ppc_framework(<name>
@@ -758,6 +769,9 @@ set(DARLING_PPC_HEADER_GENERATORS
 #   ppc-slices          every <name>_ppc: the thin slices, which need ld64 and the ppc toolchain, and none of the
 #                       clang slices (beyond the tools and headers they use)
 #   ppc-slices-merged   every <name>_ppc_merge: the slices added to the fat files, with the clang slices they go in
+#
+# It also writes ppc-slices.manifest to the build directory, a line "<fat file>|<ppc file>|<install name>" for each
+# merge, which tests/ppc-slice.cmake reads in THIN mode to find the thin files of a build of ppc-slices.
 function(_darling_ppc_finalize)
 	# the Linux part alone defines no ppc slice (src/CMakeLists.txt returns before the Mach-O part)
 	if (NOT DARLING_BUILD_MACHO)
@@ -792,6 +806,9 @@ function(_darling_ppc_finalize)
 	add_dependencies(ppc-slices ${slices})
 	add_custom_target(ppc-slices-merged COMMENT "The ppc slices, in the fat files")
 	add_dependencies(ppc-slices-merged ${merges})
+	get_property(manifest GLOBAL PROPERTY DARLING_PPC_MANIFEST_ENTRIES)
+	list(JOIN manifest "\n" manifest)
+	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-slices.manifest" CONTENT "${manifest}\n")
 	list(LENGTH slices slice_count)
 	list(LENGTH merges merge_count)
 	string(REPLACE ";" " " slice_list "${slices}")

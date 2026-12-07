@@ -48,6 +48,13 @@ foreach (line IN ITEMS "ppc-slices: 5 targets:" "ppc-slices-merged: 1 targets: c
 	endif ()
 endforeach ()
 
+# the manifest of tests/ppc-slice.cmake: the fat file, the ppc file, the install name
+file(READ "${WORK}/complete/ppc-slices.manifest" manifest)
+set(expected "${WORK}/complete/libcore.dylib|${WORK}/complete/ppc/libcore.dylib|/usr/lib/libcore.dylib\n")
+if (NOT manifest STREQUAL expected)
+	message(FATAL_ERROR "ppc-aggregate: the manifest is '${manifest}', not '${expected}'")
+endif ()
+
 expect_failure(no-generator "syslog_generate_mig_headers, which generates headers" -DOMIT_GENERATOR=syslog_generate_mig_headers)
 # a build that takes the core unit from another job has no generators, or no ppc library, and the Linux part alone has
 # no aggregate targets
