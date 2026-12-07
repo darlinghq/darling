@@ -65,6 +65,23 @@ if(PEF_BUILD_PEFCHECK)
 	target_compile_options(pefcheck PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
 	target_link_libraries(pefcheck PRIVATE pef_host)
 endif()
+
+# Lists the imports of PEF files (input of tests/ppc-cfm/coverage/coverage.py); small and checked by ctest
+add_executable(pefimports ${PEF_DIR}/tools/pefimports.c)
+target_compile_options(pefimports PRIVATE -std=c99 -Wall -Wextra -Wpedantic)
+target_link_libraries(pefimports PRIVATE pef_host)
+find_program(PEF_PYTHON3 python3)
+if(PEF_PYTHON3)
+	add_test(NAME pefimports_fixture COMMAND ${PEF_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/pefimports_test.py
+		$<TARGET_FILE:pefimports> $<TARGET_FILE:make_pef_cfm_fixture>)
+	# the import-coverage report (tests/ppc-cfm/coverage) on synthetic inputs, and a mutation test of it
+	set(COVERAGE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm/coverage)
+	add_test(NAME coverage_py COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/test_coverage.py)
+	add_test(NAME coverage_mutants COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/test_mutants.py)
+	# a mutant of the reach set that never ends must fail, not wait for the default timeout
+	set_tests_properties(coverage_py PROPERTIES TIMEOUT 30)
+	set_tests_properties(coverage_mutants PROPERTIES TIMEOUT 120)
+endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c

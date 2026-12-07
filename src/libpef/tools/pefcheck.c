@@ -23,6 +23,8 @@
  */
 #include <pef/pef.h>
 
+#include "macbinary.h"
+
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,25 +44,6 @@ static void report(const char *pass, enum pef_status st, const char *detail)
 static uint32_t be32(const uint8_t *p)
 {
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-/* A MacBinary file wraps the data fork after a 128-byte header; anything starting with the PEF tag is
-   taken as it is. */
-static int unwrap(const uint8_t **buf, size_t *len)
-{
-	const uint8_t *b = *buf;
-	size_t data;
-
-	if (*len >= 8 && memcmp(b, "Joy!peff", 8) == 0)
-		return 1;
-	if (*len < 128 || b[0] != 0 || b[74] != 0 || b[82] != 0 || b[1] == 0 || b[1] > 63)
-		return 0;
-	data = be32(b + 83);
-	if (data > *len - 128)
-		return 0;
-	*buf = b + 128;
-	*len = data;
-	return 1;
 }
 
 /* The hash word of Listing 8-8 written on a signed accumulator, so it shares no code with libpef.
@@ -325,7 +308,7 @@ int main(int argc, char **argv)
 	fclose(fp);
 	buf = file;
 	len = (size_t)size;
-	if (!unwrap(&buf, &len)) {
+	if (!macbinary_unwrap(&buf, &len)) {
 		fprintf(stderr, "pefcheck: %s is neither a PEF container nor a MacBinary file\n", argv[1]);
 		return 2;
 	}
