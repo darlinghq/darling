@@ -23,3 +23,7 @@ add_framework(Ink
 	DEPENDENCIES
 		system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(Ink PARENT Carbon SOURCES src/Ink.c)
+endif ()

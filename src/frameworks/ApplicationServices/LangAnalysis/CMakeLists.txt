@@ -24,3 +24,7 @@ add_framework(LangAnalysis
     DEPENDENCIES
         system
 )
+
+if (DARLING_PPC)
+	darling_ppc_framework(LangAnalysis PARENT ApplicationServices SOURCES src/LangAnalysis.c)
+endif ()

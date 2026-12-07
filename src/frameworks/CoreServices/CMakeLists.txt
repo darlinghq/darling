@@ -95,7 +95,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices
+		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices OSServices DictionaryServices Metadata SearchKit
 		LIBRARIES system)
 	add_dependencies(CoreServices_ppc cf_ppc_mirror)
 	darling_ppc_merge(CoreServices CoreServices)

@@ -75,7 +75,8 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		REEXPORT CoreServices CoreGraphics CoreText ImageIO ColorSync HIServices QD
+		REEXPORT CoreServices CoreGraphics CoreText ImageIO ColorSync HIServices QD ATS ColorSyncLegacy LangAnalysis
+			SpeechSynthesis
 		LIBRARIES system)
 	darling_ppc_merge(ApplicationServices ApplicationServices)
 endif ()
