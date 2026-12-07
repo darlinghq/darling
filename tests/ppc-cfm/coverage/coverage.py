@@ -423,3 +423,163 @@ def owner_of_header(path):
         if parts[k] == "include":
             return parts[k - 1]
     return os.path.basename(os.path.dirname(path))
+
+
+# ------------------------------------------------------------------------------ join and report
+# Section 4.1 of the plan: the CFM library names that map to a group of Mach-O images, in walk order.
+# Image ids are the base names of the install names. A name not in the table has no counterpart.
+TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "CoreFoundation"]
+GROUPS = {
+    "StdCLib": ["libSystem.B.dylib"],
+    "MathLib": ["libSystem.B.dylib", "CarbonCore"],
+    "UnicodeConverter": ["CarbonCore"], "TextCommon": ["CarbonCore"], "UnicodeUtilitiesLib": ["CarbonCore"],
+    "ThreadsLib": ["CarbonCore"],
+    "IconServicesLib": ["HIServices"],
+    "ATSUnicodeLib": ["ATS"], "NavigationLib": ["NavigationServices"], "QuickTimeLib": ["QuickTime"],
+    "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTInetClientLib": ["OSServices"],
+    "OTUtilityLib": ["OSServices"],
+}
+for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
+    GROUPS[_name] = TOOLBOX
+
+# Names the bridge inside LaunchCFMApp answers itself (plan tasks C2, E1, E3 and C4); none is built yet.
+PORT_WRAPPERS = ("SetPort", "GetPort", "SetGWorld", "SetPortWindowPort", "QDSwapPort")
+DATA_BRIDGES = {"qd": "E1"}
+BRIDGE_UPP, BRIDGE_PORT, BRIDGE_ADAPTER = "C2", "E3", "C4"
+
+PRESENT_PPC, I386_ONLY, OUTSIDE_GROUP = "PRESENT_PPC", "PRESENT_I386_ONLY", "PRESENT_OUTSIDE_GROUP"
+NOT_EXPORTED, NOT_DECLARED, NO_LIBRARY = "DECLARED_NOT_EXPORTED", "NOT_DECLARED", "NO_LIBRARY"
+BRIDGE, WEAK_OK = "BRIDGE", "WEAK_OK"
+STATUSES = [PRESENT_PPC, BRIDGE, I386_ONLY, OUTSIDE_GROUP, NOT_EXPORTED, NOT_DECLARED, NO_LIBRARY, WEAK_OK]
+FATAL = (NOT_DECLARED, NO_LIBRARY)  # a strong import of this kind puts the application out of scope
+
+
+class Import:
+    FIELDS = ["file", "library_index", "library", "library_weak", "library_old_imp", "library_current", "symbol",
+              "class", "symbol_weak"]
+
+    def __init__(self, row):
+        self.file, _, self.library, lw, _, _, self.symbol, cls, sw = row
+        self.cls = int(cls)
+        self.weak = lw == "1" or sw == "1"
+
+
+def read_imports(text):
+    """The TSV of pefimports -> [Import]. Fails on a wrong header or a line that is not nine fields."""
+    lines = text.splitlines()
+    if not lines or lines[0].split("\t") != Import.FIELDS:
+        raise ValueError("not pefimports output: the header line is wrong")
+    out = []
+    for n, line in enumerate(lines[1:], 2):
+        row = line.split("\t")
+        if len(row) != len(Import.FIELDS) or row[7] not in ("0", "1", "2", "3", "4") or row[3] not in ("0", "1") or row[8] not in ("0", "1"):
+            raise ValueError("line %d: not a pefimports row" % n)
+        out.append(Import(row))
+    return out
+
+
+class Result:
+    def __init__(self, status, needs=(), inner=None, owner=None, ambiguous=()):
+        self.status = status  # one of STATUSES, with the detail in text: BRIDGE(C2), PRESENT_I386_ONLY(ATS)
+        self.needs = set(needs)  # ('F', image), ('map', image), ('bridge', task), ('gap', owner)
+        self.inner = inner  # for WEAK_OK: the status it hides
+        self.owner = owner
+        self.ambiguous = tuple(ambiguous)
+
+    @property
+    def kind(self):
+        return self.status.split("(")[0]
+
+
+class Coverage:
+    def __init__(self, images, index, groups=None):
+        self.images, self.index = images, index
+        self.groups = GROUPS if groups is None else groups
+        for lib, group in self.groups.items():
+            for ident in group:
+                if ident not in images:
+                    raise ValueError("library %s maps to image %s, which the manifest does not list" % (lib, ident))
+        self._reach = {}
+        self._upp = set(index.upp_names())
+
+    def reach(self, ident):
+        if ident not in self._reach:
+            self._reach[ident] = reach_set(self.images, ident)
+        return self._reach[ident]
+
+    def bridge(self, imp):
+        """The bridge task that answers this import by itself, or None."""
+        name = imp.symbol
+        if imp.cls == 1 and name in DATA_BRIDGES:
+            return DATA_BRIDGES[name]
+        if name in PORT_WRAPPERS:
+            return BRIDGE_PORT
+        m = re.fullmatch(r"(New|Dispose)(\w+)UPP", name)
+        if m and "New%sUPP" % m.group(2) in self._upp:
+            return BRIDGE_UPP
+        return None
+
+    def presence(self, library, name):
+        """Where name is found for a library: (status, defining images)."""
+        group = self.groups.get(library)
+        if group is None:
+            return NO_LIBRARY, []
+        defs = sorted({i for g in group for i in self.reach(g) if name in self.images[i].exports})
+        if not defs:
+            outside = sorted(i for i, im in self.images.items() if name in im.exports)
+            if outside:
+                ppc = [i for i in outside if self.images[i].ppc_slice]
+                return (OUTSIDE_GROUP, ppc) if ppc else (I386_ONLY, outside)
+            return (NOT_EXPORTED if name in self.index.decls else NOT_DECLARED), []
+        if any(self.images[i].ppc_slice for i in defs):
+            return PRESENT_PPC, defs
+        return I386_ONLY, defs
+
+    def classify(self, imp):
+        task = self.bridge(imp)
+        if task is not None:
+            res = Result("%s(%s)" % (BRIDGE, task), [("bridge", task)])
+        else:
+            kind, defs = self.presence(imp.library, imp.symbol)
+            owner = ",".join(sorted(self.index.decls[imp.symbol].owners)) if imp.symbol in self.index.decls else None
+            if kind == PRESENT_PPC:
+                res = Result(kind)
+                if self.index.callback_params(imp.symbol):
+                    res.needs.add(("bridge", BRIDGE_ADAPTER))
+            elif kind in (I386_ONLY, OUTSIDE_GROUP):
+                res = Result("%s(%s)" % (kind, defs[0]), [("F" if kind == I386_ONLY else "map", defs[0])])
+                if self.index.callback_params(imp.symbol):
+                    res.needs.add(("bridge", BRIDGE_ADAPTER))
+            elif kind == NOT_EXPORTED:
+                res = Result(kind, [("gap", owner)], owner=owner)
+            else:
+                res = Result(kind)
+            if len(defs) > 1:
+                res.ambiguous = tuple(defs)
+        if imp.weak and res.kind not in (PRESENT_PPC, BRIDGE):
+            res = Result(WEAK_OK, inner=res.status, ambiguous=res.ambiguous)
+        return res
+
+
+def verdict(results):
+    """IN, IN-pending(detail) or OUT for the strong imports of one sample (plan, Revision 2, N3)."""
+    strong = [r for imp, r in results if not imp.weak]
+    if any(r.kind in FATAL for r in strong):
+        return "OUT"
+    needs = sorted({n for r in strong for n in r.needs})
+    if not needs:
+        return "IN"
+    parts = []
+    for tag in ("F", "map", "bridge", "gap"):
+        items = sorted({v for t, v in needs if t == tag})
+        if items:
+            parts.append("%s(%s)" % (tag, ",".join(items)))
+    return "IN-pending-" + "+".join(parts)
+
+
+def analyse(cov, imports):
+    """{file: [(Import, Result)]}, in file order."""
+    out = {}
+    for imp in imports:
+        out.setdefault(imp.file, []).append((imp, cov.classify(imp)))
+    return out

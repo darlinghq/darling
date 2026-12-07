@@ -340,5 +340,126 @@ int PointerToPointer(int (**out)(void));
             self.assertEqual(ix.decls["FooFunc"].owners, {"Foo"})
 
 
+# ---------------------------------------------------------------------------------- join and report
+def image(ident, names, deps=(), ppc=1, data=()):
+    ex = {n: "code" for n in names}
+    ex.update({n: "data" for n in data})
+    return cov.Image(ident, ex, ["/x/" + d for d in deps], "i386", ppc)
+
+
+def tsv(*rows):
+    head = "\t".join(cov.Import.FIELDS)
+    return head + "\n" + "".join("\t".join(r) + "\n" for r in rows)
+
+
+def row(f, lib, sym, cls="2", lib_weak="0", sym_weak="0"):
+    return [f, "0", lib, lib_weak, "0x00000000", "0x00000000", sym, cls, sym_weak]
+
+
+UPP_HEADERS = HEADER + """
+int Foo(int a); int OwnedByTb(int a); int GapFn(int a); int DepFn(int a);
+int AtsFn(int a); int OutsideFn(int a); int Twice(int a); int WeakGone(int a);
+"""
+
+
+def make_cov():
+    images = {
+        "TB": image("TB", ["Foo", "OwnedByTb", "Twice", "qsort", "NewEventHandlerUPP"], deps=["DEP"]),
+        "DEP": image("DEP", ["DepFn", "Twice"], ppc=1),
+        "ATS": image("ATS", ["AtsFn", "AtsFn2"], ppc=0),
+        "OTHER": image("OTHER", ["OutsideFn"], ppc=1),
+    }
+    groups = {"LibTB": ["TB"], "LibATS": ["ATS"]}
+    return cov.Coverage(images, index(UPP_HEADERS), groups)
+
+
+def classify(c, lib, sym, **kw):
+    return c.classify(cov.Import(row("s", lib, sym, **kw)))
+
+
+class Join(unittest.TestCase):
+    def test_statuses(self):
+        c = make_cov()
+        self.assertEqual(classify(c, "LibTB", "Foo").status, "PRESENT_PPC")
+        self.assertEqual(classify(c, "LibTB", "DepFn").status, "PRESENT_PPC")  # found through a dependency
+        r = classify(c, "LibATS", "AtsFn")
+        self.assertEqual((r.status, r.needs), ("PRESENT_I386_ONLY(ATS)", {("F", "ATS")}))
+        r = classify(c, "LibTB", "OutsideFn")  # defined, but not in the group's reach set
+        self.assertEqual((r.status, r.needs), ("PRESENT_OUTSIDE_GROUP(OTHER)", {("map", "OTHER")}))
+        r = classify(c, "LibTB", "GapFn")
+        self.assertEqual((r.status, r.needs, r.owner), ("DECLARED_NOT_EXPORTED", {("gap", "Test")}, "Test"))
+        self.assertEqual(classify(c, "LibTB", "Nowhere").status, "NOT_DECLARED")
+        self.assertEqual(classify(c, "NameRegistryLib", "Foo").status, "NO_LIBRARY")
+
+    def test_group_images_must_be_in_the_manifest(self):
+        c = make_cov()
+        with self.assertRaises(ValueError):
+            cov.Coverage(c.images, c.index, {"LibX": ["TB", "NoSuchImage"]})
+
+    def test_presence_prefers_a_ppc_slice(self):
+        images = {"P": image("P", ["Both"], ppc=1), "N": image("N", ["Both", "OnlyN"], ppc=0),
+                  "Z": image("Z", ["Out"], ppc=1), "A": image("A", ["Out", "OutN"], ppc=0), "G": image("G", [], deps=["P", "N"])}
+        c = cov.Coverage(images, index(), {"Lib": ["G"]})
+        self.assertEqual(c.presence("Lib", "Both")[0], "PRESENT_PPC")  # one defining image with a ppc slice is enough
+        self.assertEqual(c.presence("Lib", "OnlyN"), ("PRESENT_I386_ONLY", ["N"]))
+        self.assertEqual(c.presence("Lib", "Out"), ("PRESENT_OUTSIDE_GROUP", ["Z"]))  # not the alphabetically first image
+        self.assertEqual(c.presence("Lib", "OutN"), ("PRESENT_I386_ONLY", ["A"]))
+
+    def test_a_symbol_reached_through_two_images_is_listed_as_ambiguous(self):
+        c = make_cov()
+        self.assertEqual(classify(c, "LibTB", "Twice").ambiguous, ("DEP", "TB"))
+        self.assertEqual(classify(c, "LibTB", "Foo").ambiguous, ())
+
+    def test_bridges(self):
+        c = make_cov()
+        r = classify(c, "LibTB", "NewEventHandlerUPP")
+        self.assertEqual((r.status, r.needs), ("BRIDGE(C2)", {("bridge", "C2")}))
+        self.assertEqual(classify(c, "LibTB", "NewNavEventUPP").status, "BRIDGE(C2)")  # macro only, no export
+        self.assertEqual(classify(c, "LibTB", "DisposeNavEventUPP").status, "BRIDGE(C2)")
+        self.assertEqual(classify(c, "LibTB", "NewNotDeclaredUPP").status, "NOT_DECLARED")
+        self.assertEqual(classify(c, "LibTB", "NewHandle").status, "NOT_DECLARED")
+        self.assertEqual(classify(c, "LibTB", "qd", cls="1").status, "BRIDGE(E1)")
+        self.assertEqual(classify(c, "LibTB", "qd", cls="2").status, "NOT_DECLARED")
+        self.assertEqual(classify(c, "LibTB", "SetPort").status, "BRIDGE(E3)")
+
+    def test_a_present_function_that_takes_a_raw_callback_needs_the_adapter(self):
+        c = make_cov()
+        r = classify(c, "LibTB", "qsort")
+        self.assertEqual((r.status, r.needs), ("PRESENT_PPC", {("bridge", "C4")}))
+
+    def test_weak_imports_are_tolerated_unless_they_are_present(self):
+        c = make_cov()
+        for kw in ({"sym_weak": "1"}, {"lib_weak": "1"}):
+            r = classify(c, "LibTB", "Nowhere", **kw)
+            self.assertEqual((r.status, r.inner, r.needs), ("WEAK_OK", "NOT_DECLARED", set()), kw)
+            r = classify(c, "LibATS", "AtsFn", **kw)
+            self.assertEqual((r.status, r.inner, r.needs), ("WEAK_OK", "PRESENT_I386_ONLY(ATS)", set()), kw)
+        self.assertEqual(classify(c, "NoSuchLib", "Foo", lib_weak="1").status, "WEAK_OK")
+        self.assertEqual(classify(c, "LibTB", "Foo", sym_weak="1").status, "PRESENT_PPC")  # a weak feature that switches on
+
+    def test_verdicts(self):
+        c = make_cov()
+
+        def v(*rows):
+            res = [(i, c.classify(i)) for i in (cov.Import(r) for r in rows)]
+            return cov.verdict(res)
+
+        self.assertEqual(v(row("s", "LibTB", "Foo")), "IN")
+        self.assertEqual(v(row("s", "LibTB", "Foo"), row("s", "LibTB", "Nowhere", sym_weak="1")), "IN")
+        self.assertEqual(v(row("s", "LibTB", "Foo"), row("s", "LibATS", "AtsFn")), "IN-pending-F(ATS)")
+        self.assertEqual(v(row("s", "LibTB", "NewEventHandlerUPP"), row("s", "LibATS", "AtsFn"), row("s", "LibTB", "GapFn")),
+                         "IN-pending-F(ATS)+bridge(C2)+gap(Test)")
+        self.assertEqual(v(row("s", "LibTB", "Foo"), row("s", "LibTB", "Nowhere")), "OUT")
+        self.assertEqual(v(row("s", "NameRegistryLib", "Foo"), row("s", "LibATS", "AtsFn")), "OUT")
+        self.assertEqual(v(row("s", "NameRegistryLib", "Foo", lib_weak="1")), "IN")
+
+    def test_import_reader(self):
+        got = cov.read_imports(tsv(row("a.pef", "LibTB", "Foo"), row("a.pef", "LibTB", "Bar", lib_weak="1")))
+        self.assertEqual([(i.symbol, i.weak, i.cls) for i in got], [("Foo", False, 2), ("Bar", True, 2)])
+        for bad in ("nonsense\n", tsv(row("a", "L", "S", cls="9")), tsv(row("a", "L", "S", cls="12")), tsv(row("a", "L", "S", lib_weak="01")), "\t".join(cov.Import.FIELDS) + "\nshort\tline\n"):
+            with self.assertRaises(ValueError):
+                cov.read_imports(bad)
+
+
 if __name__ == "__main__":
     unittest.main()
