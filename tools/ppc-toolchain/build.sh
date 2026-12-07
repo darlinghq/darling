@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the powerpc-apple-darwin8 cross toolchain that DARLING_PPC needs (see README.md).
 #
-#   build.sh STAGE...      stages run in the order given: fetch cctools gcc-stage1 sysroot
+#   build.sh STAGE...      stages run in the order given: fetch cctools gcc-stage1 sysroot gcc-final normalise
 #   build.sh sysroot-submodules
 #                          prints the submodules the SDK headers link into, which the sysroot stage needs
 #
@@ -244,7 +244,86 @@ stage_sysroot() {
 	echo "sysroot: $SYSROOT ($(find "$SYSROOT/usr/include" -type f | wc -l) headers, digest $(sysroot_digest))"
 }
 
-stages=(fetch cctools gcc-stage1 sysroot)
+# The final GCC: C, C++, Objective-C and Objective-C++, with the shared libgcc and libstdc++ built against the
+# sysroot. No libobjc: Darling has objc4. The directory name carries a digest of every input, so a changed
+# configuration never reuses a stale build tree.
+stage_gcc_final() {
+	need_tools tar xz make gcc g++ sha256sum cut
+	need_resources gcc-final 6000
+	local t=$PREFIX/bin/$TARGET src=$WORK/src/gcc-$GCC_VERSION bld id tflags ldflags args digest
+	[[ -x $t-as && -x $t-ld ]] || die "run the cctools stage first: $t-{as,ld} missing"
+	[[ -f $SYSROOT/usr/include/stdio.h && -f $SYSROOT/usr/include/stdlib.h && -f $SYSROOT/usr/lib/libSystem.B.dylib && -f $SYSROOT/usr/lib/crt1.o ]] ||
+		die "run the sysroot stage first: $SYSROOT is incomplete"
+	extract_gcc
+	# The darling-gcc-compat.h force-include is what the ppc slice is compiled with: the SDK headers are written for clang.
+	tflags="-O2 -g0 -include $repo/cmake/ppc/darling-gcc-compat.h"
+	# The stub libSystem has no symbols, so every link of the GCC build must accept undefined ones (and the install names
+	# must be able to grow back to a longer path, see the normalise stage).
+	ldflags="-Wl,-undefined,dynamic_lookup -Wl,-headerpad_max_install_names"
+	args=(--target="$TARGET" --prefix="$PREFIX" --with-sysroot="$SYSROOT" --with-native-system-header-dir=/usr/include
+		--with-as="$t-as" --with-ld="$t-ld" --with-gxx-include-dir="$PREFIX/$TARGET/include/c++/$GCC_VERSION"
+		--enable-languages=c,c++,objc,obj-c++ --enable-shared --disable-bootstrap --disable-multilib --disable-nls
+		--disable-lto --disable-werror --disable-libstdcxx-pch --disable-libsanitizer --disable-libssp
+		--disable-libgomp --disable-libatomic --disable-libquadmath --disable-libitm --disable-libvtv
+		--disable-libcc1 --disable-libcody --disable-fixincludes)
+	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
+	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
+	bld=$WORK/gcc-final-build-$id
+	mkdir -p "$bld"
+	cd "$bld"
+	echo "gcc-final: build directory $bld"
+	export PATH=$PREFIX/bin:$PATH
+	if [[ ! -e Makefile ]]; then
+		CFLAGS=$HOST_FLAGS CXXFLAGS=$HOST_FLAGS CFLAGS_FOR_TARGET=$tflags CXXFLAGS_FOR_TARGET=$tflags LDFLAGS_FOR_TARGET=$ldflags \
+			"$src/configure" "${args[@]}"
+	fi
+	make -j"$JOBS" all-gcc all-target-libgcc all-target-libstdc++-v3
+	make install-gcc install-target-libgcc install-target-libstdc++-v3
+	local f
+	for f in "libexec/gcc/$TARGET/$GCC_VERSION/cc1" "libexec/gcc/$TARGET/$GCC_VERSION/cc1plus" "libexec/gcc/$TARGET/$GCC_VERSION/cc1obj" \
+		"libexec/gcc/$TARGET/$GCC_VERSION/cc1objplus" "bin/$TARGET-g++" "lib/gcc/$TARGET/$GCC_VERSION/libgcc.a" \
+		"lib/gcc/$TARGET/$GCC_VERSION/libgcc_eh.a" "lib/gcc/$TARGET/$GCC_VERSION/libgcov.a" "lib/gcc/$TARGET/$GCC_VERSION/include/unwind.h" \
+		"$TARGET/lib/libgcc_s.1.1.dylib" "$TARGET/lib/libstdc++.6.dylib" "$TARGET/include/c++/$GCC_VERSION/vector"; do
+		[[ -e $PREFIX/$f ]] || die "gcc-final did not install $PREFIX/$f"
+	done
+}
+
+# Sets the install names the libstdcxx CHANGE rules and the ppc slice expect (@executable_path/<name>; the build
+# names them after the install directory), strips the host binaries and writes the manifest.
+stage_normalise() {
+	need_tools find strip head sha256sum sort xargs awk
+	need_resources normalise 200 0
+	local lib=$PREFIX/$TARGET/lib t=$PREFIX/bin/$TARGET lib_file id dep deps f
+	[[ -x $t-install_name_tool && -x $t-otool && -f $lib/libgcc_s.1.1.dylib ]] || die "run the gcc-final stage first"
+	for lib_file in "$lib"/*.dylib; do
+		[[ -L $lib_file ]] && continue # the real file is visited under its own name
+		id=$("$t-otool" -D "$lib_file" | tail -n 1)
+		if [[ $id == "$PREFIX"/* ]]; then
+			"$t-install_name_tool" -id "@executable_path/${id##*/}" "$lib_file"
+		else
+			[[ $id == @executable_path/* ]] || die "$lib_file has the install name '$id', which is neither under $PREFIX nor normalised"
+		fi
+		# the dependencies, minus the first line of otool -L for a dylib, which is its own name
+		deps=$("$t-otool" -L "$lib_file" | awk 'NR > 1 { print $1 }') || die "otool -L failed on $lib_file"
+		while read -r dep; do
+			[[ $dep == "$PREFIX"/* ]] || continue
+			"$t-install_name_tool" -change "$dep" "@executable_path/${dep##*/}" "$lib_file"
+		done <<<"$deps"
+	done
+	# only the host's binaries: the target's archives and dylibs must not be touched by the host strip
+	while IFS= read -r -d '' f; do
+		if [[ $(head -c 4 "$f") == $'\x7fELF' ]]; then strip --strip-unneeded "$f"; fi
+	done < <(find "$PREFIX/bin" "$PREFIX/libexec" -type f -print0)
+	{
+		echo "# ppc-toolchain manifest: $TARGET, GCC $GCC_VERSION (tarball sha256 $GCC_SHA256)"
+		echo "# cctools-port $(git -C "$repo" ls-files -s -- src/external/cctools-port | awk '{ print $2 }')"
+		(cd "$PREFIX" && find . -type f ! -name manifest.txt -print0 | sort -z | xargs -0 sha256sum)
+		(cd "$PREFIX" && find . -type l -printf 'link %p -> %l\n' | sort)
+	} >"$PREFIX/manifest.txt"
+	echo "normalise: $(wc -l <"$PREFIX/manifest.txt") manifest lines"
+}
+
+stages=(fetch cctools gcc-stage1 sysroot gcc-final normalise)
 
 main() {
 	local stage known

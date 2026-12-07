@@ -37,7 +37,7 @@ mkdir -p "$PPC_TC_WORK/dl"
 printf 'not a tarball\n' >"$PPC_TC_WORK/dl/gcc-16.2.0.tar.xz"
 
 export FAKE_MEM_MB=16000
-for stage_min in fetch:500 cctools:1000 gcc-stage1:3000 sysroot:500; do
+for stage_min in fetch:500 cctools:1000 gcc-stage1:3000 sysroot:500 gcc-final:6000 normalise:200; do
 	stage=${stage_min%%:*}
 	min=${stage_min##*:}
 	FAKE_DISK_MB=$((min - 1)) expect_fail "$stage aborts at $((min - 1)) MB disk" "needs $min MB free" "$build" "$stage"
@@ -48,16 +48,20 @@ FAKE_DISK_MB=abc expect_fail "unreadable df output" "cannot read the free disk" 
 export FAKE_DISK_MB=100000
 FAKE_MEM_MB=4095 expect_fail "cctools aborts at 4095 MB RAM" "needs 4096 MB of available memory" "$build" cctools
 FAKE_DISK_MB=3000 FAKE_MEM_MB=4095 expect_fail "gcc-stage1 aborts at 4095 MB RAM" "needs 4096 MB of available memory" "$build" gcc-stage1
+FAKE_DISK_MB=6000 FAKE_MEM_MB=4095 expect_fail "gcc-final aborts at 4095 MB RAM" "needs 4096 MB of available memory" "$build" gcc-final
 FAKE_MEM_MB= expect_fail "unreadable free output" "cannot read the available memory" "$build" cctools
 
 # Exactly at the thresholds the guards pass, so these reach the next check.
 FAKE_DISK_MB=500 FAKE_MEM_MB=100 expect_fail "fetch needs no RAM, corrupt tarball fails the checksum" "checksum mismatch" "$build" fetch
 FAKE_DISK_MB=3000 expect_fail "gcc-stage1 needs cctools first" "run the cctools stage first" "$build" gcc-stage1
 FAKE_DISK_MB=500 FAKE_MEM_MB=100 expect_fail "sysroot needs cctools first" "run the cctools stage first" "$build" sysroot
+FAKE_DISK_MB=6000 expect_fail "gcc-final needs cctools first" "run the cctools stage first" "$build" gcc-final
+FAKE_DISK_MB=200 FAKE_MEM_MB=100 expect_fail "normalise needs gcc-final first" "run the gcc-final stage first" "$build" normalise
 
 # With the cctools tools present (empty stand-ins: nothing here runs them) the next checks are reached.
 mkdir -p "$PPC_TC_PREFIX/bin"
 for tool in as ld; do : >"$PPC_TC_PREFIX/bin/powerpc-apple-darwin8-$tool"; chmod +x "$PPC_TC_PREFIX/bin/powerpc-apple-darwin8-$tool"; done
+FAKE_DISK_MB=6000 expect_fail "gcc-final needs the sysroot first" "run the sysroot stage first" "$build" gcc-final
 
 # A stand-in superproject whose SDK headers link into a submodule that is not checked out, and into a plain directory.
 repo=$tmp/repo
