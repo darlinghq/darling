@@ -25,4 +25,31 @@ void cfm_gate_entry_words(uint32_t dispatch, uint32_t words[CFM_GATE_ENTRY_WORDS
 /* The words of the thunk of the routine number index (below 0x8000, the range of li: the table has a few dozen rows) for the entry at guest address entry */
 void cfm_gate_thunk_words(uint32_t entry, uint32_t index, uint32_t words[CFM_GATE_THUNK_WORDS]);
 
+struct cfm_gate {
+	struct cfm_codepool pool;
+	uint32_t dispatch;  /* 0 until cfm_gate_init */
+	uint32_t entry;     /* 0 until the first routine is asked for */
+};
+
+/* Makes a gate whose thunks call the function at guest address dispatch, which must behave as cfm_gate_dispatch, and
+   whose routines run in env (kept: it must outlive the process, because a termination routine can call a routine). host
+   needs map, protect and flush, and is kept too. One gate per process, made once: cfm_gate_run reads the environment from
+   here, and a second call would replace it. */
+void cfm_gate_init(struct cfm_gate *g, const struct cfm_host *host, const struct cfm_bridge_env *env, uint32_t dispatch);
+
+/* Stores in *address the guest address of a thunk for routine, made and flushed now; the entry is made with the first.
+   Nonzero on success; 0 if the gate was not initialized, routine is not a row of the table of cfm_bridge.c, or the host cannot
+   give memory. Not thread safe: the resolver calls it once per import, before any guest code runs. */
+int cfm_gate_routine(struct cfm_gate *g, const struct cfm_bridge_routine *routine, uint32_t *address);
+
+/* Runs routine number index (cfm_bridge_call) with the eight argument words: *result is r3 afterwards. Returns NULL, or the message of the
+   routine that cannot go on (an index of no routine, or a call before cfm_gate_init, is one too). Public so that a host that
+   is not this process (a test over an emulated guest) can serve the entry's call. */
+const char *cfm_gate_run(uint32_t index, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result);
+
+/* What the entry calls in the real process: cfm_gate_run, and if it gives a message, prints "LaunchCFMApp: <message>" on
+   stderr and ends the process with status 1 without running termination routines (the fragment is in a state that the
+   routine could not serve). Returns r3. */
+uint32_t cfm_gate_dispatch(uint32_t index, const uint32_t args[CFM_BRIDGE_ARGS]);
+
 #endif
