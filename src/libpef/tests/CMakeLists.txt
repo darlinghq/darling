@@ -90,7 +90,7 @@ endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR})
@@ -184,6 +184,12 @@ target_include_directories(test_cfm_call PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_call PRIVATE cfm_core)
 add_test(NAME cfm_call COMMAND test_cfm_call ${CFM_LAUNCHER_DIR}/cfm_call.s)
 set_tests_properties(cfm_call PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+
+add_executable(test_cfm_codepool ${CFM_DIR}/check_codepool.c)
+target_compile_options(test_cfm_codepool PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_codepool PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_codepool PRIVATE cfm_core)
+add_test(NAME cfm_codepool COMMAND test_cfm_codepool)
 
 add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
 target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

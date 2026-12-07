@@ -10,6 +10,7 @@
 #include <pthread.h>
 #include <stddef.h>
 
+#include "cfm_codepool.h"
 #include "cfm_host.h"
 
 enum { CFM_THUNK_WORDS = 6, CFM_THUNK_SIZE = 4 * CFM_THUNK_WORDS };
@@ -21,8 +22,7 @@ void cfm_thunk_words(uint32_t tvect, uint32_t words[CFM_THUNK_WORDS]);
 struct cfm_upp {
 	const struct cfm_host *host;
 	pthread_mutex_t lock;  /* guards everything below */
-	uint8_t *pool;         /* the page the next thunk goes into; NULL before the first */
-	uint32_t pool_address, pool_used;
+	struct cfm_codepool pool;
 	struct cfm_upp_entry { uint32_t tvect, thunk; } *entries;
 	size_t count, capacity;
 };
