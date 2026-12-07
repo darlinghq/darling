@@ -274,3 +274,42 @@ Boolean IsSecureEventInputEnabled(void)
 {
 	return __atomic_load_n(&g_secureEventInputCount, __ATOMIC_SEQ_CST) > 0;
 }
+
+// QUIRK: the numbers HIMouseTrackingGetParameters answers. The header documents which output each selector fills (the
+// distance is not applicable for kMouseParamsClickAndHold, the time not for kMouseParamsDragInitiation, and they are
+// set to 0 then) but not the values. Evidence: black-box observation on macOS 26.7.3 and 10.14.4 (tier 2): sticky
+// 1/3 s and 6 x 6, proxy icon 0.125 s and 3 x 3, click and hold 0.25 s, drag initiation 4 x 4; a selector it does not
+// know gives paramErr and leaves the outputs alone.
+// Test: tests/src/carbon_mouse_tracking_parameters.c
+OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HISize* outDistance)
+{
+	EventTime time;
+	HISize distance;
+
+	switch (inSelector)
+	{
+		case kMouseParamsSticky:
+			time = 1.0 / 3.0;
+			distance = (HISize) { 6, 6 };
+			break;
+		case kMouseParamsProxyIcon:
+			time = 0.125;
+			distance = (HISize) { 3, 3 };
+			break;
+		case kMouseParamsClickAndHold:
+			time = 0.25;
+			distance = (HISize) { 0, 0 };
+			break;
+		case kMouseParamsDragInitiation:
+			time = 0;
+			distance = (HISize) { 4, 4 };
+			break;
+		default:
+			return paramErr;
+	}
+	if (outTime)
+		*outTime = time;
+	if (outDistance)
+		*outDistance = distance;
+	return noErr;
+}

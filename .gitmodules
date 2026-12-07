@@ -483,3 +483,6 @@
 [submodule "src/external/brotli"]
 	path = src/external/brotli
 	url = ../brotli.git
+[submodule "src/external/dolphin-ppc"]
+	path = src/external/dolphin-ppc
+	url = ../darling-dolphin-ppc.git

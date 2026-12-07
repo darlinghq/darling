@@ -1,0 +1,13 @@
+# libXrandr, through libXRandR.dylib (src/native)
+library XRandR
+soname libXrandr.so.2
+import X11-common.hostinc
+fn XRRUpdateConfiguration 1:in
+fn XRRSetCrtcConfig 9:in 9:count=10
+fn XRRListOutputProperties ret:countp=3
+
+# arrays of the given length (an argument): their elements are the same bytes for i386 code, but not for ppc code,
+# whose byte order differs, so all of them are converted
+fn XRRConfigureOutputProperty 7:in 7:count=6
+fn XRRConfigureProviderProperty 7:in 7:count=6
+fn XRRSetCrtcTransform 3:in 5:in 5:count=6

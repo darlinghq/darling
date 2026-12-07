@@ -872,7 +872,19 @@ OSStatus AudioFileObject::ReadPacketDataVBR_InTable(
 			*ioNumPackets = 0;
 			return err;
 		}
+		const bool shortRead = bytesRead < *ioNumBytes;
 		*ioNumBytes = bytesRead;
+		if (shortRead) {
+			if (bytesRead < firstPacket.mDataByteSize) {
+				*ioNumBytes = 0;
+				*ioNumPackets = 0;
+				return kAudioFileEndOfFileError;
+			}
+			// Describe only the complete packets supplied by the data source.
+			OSStatus sizeErr = HowManyPacketsCanBeReadIntoBuffer(ioNumBytes, inStartingPacket, ioNumPackets);
+			if (sizeErr)
+				return sizeErr;
+		}
 	}
 	
 	// fill out packet descriptions

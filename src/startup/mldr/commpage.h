@@ -8,8 +8,13 @@ extern "C" {
 #endif
 
 void commpage_setup(bool _64bit);
+// emulated_x86: the guest is x86 code (x86_64, or i386 with !_64bit) run by the emulator backend on a host of
+// another architecture: it gets the x86 commpage layout and address, not the host's.
+void commpage_setup_arch(bool _64bit, bool emulated_x86);
 unsigned long commpage_address(bool _64bit);
+unsigned long commpage_address_arch(bool _64bit, bool emulated_x86);
 unsigned long commpage_length(bool _64bit);
+unsigned long commpage_length_arch(bool _64bit, bool emulated_x86);
 
 #ifdef __cplusplus
 }

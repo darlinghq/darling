@@ -263,6 +263,58 @@ static void test_prefix_server_scan(void)
 	CHECK(scanResult == 0);
 }
 
+// remove-workdir finds the container of a prefix by its work directory too, whatever the spelling of
+// the prefix the container was started with: here with a trailing slash, which the plain prefix misses.
+static void test_workdir_server_scan(void)
+{
+	char base[] = "/tmp/launcher-workdir-scan-XXXXXX";
+	char work[128], spelt[128], plain[128], alias[128], link[128], cmd[256];
+	struct stat workSt;
+	pid_t pid, found = 0;
+	size_t n;
+
+	if (!mkdtemp(base))
+	{
+		CHECK(false);
+		return;
+	}
+	snprintf(work, sizeof(work), "%s/p.workdir", base);
+	snprintf(plain, sizeof(plain), "%s/p", base);
+	snprintf(spelt, sizeof(spelt), "%s/p/", base);
+	CHECK(mkdir(work, 0700) == 0 && stat(work, &workSt) == 0);
+
+	// the matcher: trailing slashes and a linked parent name the same work directory; a link in its
+	// place is not followed
+	n = (size_t)snprintf(cmd, sizeof(cmd), "darlingserver%c%s//%c", 0, plain, 0);
+	CHECK(launcherServerCommandLineMatchesWorkdir(cmd, n, &workSt));
+	snprintf(alias, sizeof(alias), "%s/alias", base);
+	CHECK(symlink(base, alias) == 0);
+	n = (size_t)snprintf(cmd, sizeof(cmd), "darlingserver%c%s/p%c", 0, alias, 0);
+	CHECK(launcherServerCommandLineMatchesWorkdir(cmd, n, &workSt));
+	snprintf(link, sizeof(link), "%s/l.workdir", base);
+	CHECK(symlink("p.workdir", link) == 0);
+	n = (size_t)snprintf(cmd, sizeof(cmd), "darlingserver%c%s/l%c", 0, base, 0);
+	CHECK(!launcherServerCommandLineMatchesWorkdir(cmd, n, &workSt));
+	n = (size_t)snprintf(cmd, sizeof(cmd), "mldr%c%s%c", 0, plain, 0);
+	CHECK(!launcherServerCommandLineMatchesWorkdir(cmd, n, &workSt));
+
+	pid = spawnPrefixServer(spelt);
+	CHECK(pid > 0);
+	if (pid > 0)
+	{
+		CHECK(launcherFindPrefixServer("/proc", plain, getuid(), "/proc/self/exe", &found) == 0);
+		CHECK(launcherFindWorkdirServer("/proc", &workSt, getuid(), "/proc/self/exe", &found) == 1);
+		CHECK(found == pid);
+		kill(pid, SIGKILL);
+		waitpid(pid, NULL, 0);
+		CHECK(launcherFindWorkdirServer("/proc", &workSt, getuid(), "/proc/self/exe", &found) == 0);
+	}
+	unlink(link);
+	unlink(alias);
+	rmdir(work);
+	rmdir(base);
+}
+
 static void test_orphaned_init_parsers(void)
 {
 	static const char init[] = "Name:\tmldr\nNSpid:\t4321\t1\nUid:\t1000\t1000\t1000\t1000\n";
@@ -421,6 +473,7 @@ int main(int argc, char** argv)
 	test_same_namespace();
 	test_foreign_namespace();
 	test_prefix_server_scan();
+	test_workdir_server_scan();
 	test_root_effective_prefix_server();
 	test_orphaned_init_parsers();
 	test_orphaned_init_scan();

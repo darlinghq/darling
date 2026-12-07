@@ -49,7 +49,7 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 , m_rate(hw->asbd().mSampleRate > 0 ? hw->asbd().mSampleRate : 44100.0)
 {
 	darling_pw_stream_config config;
-	if (!PWStreamConfigForASBD(hw->asbd(), capture, role, &config))
+	if (!PWStreamConfigForASBD(hw->asbd(), capture, hw->nodeId(), role, &config))
 		return;
 
 	darling_pw_stream_events events{};

@@ -59,5 +59,23 @@ function(wrap_elf name elfname)
 	target_link_libraries(${name} PRIVATE system)
 	make_fat(${name})
 	install(TARGETS ${name} DESTINATION libexec/darling/${destination})
+
+	# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same generated wrapper, compiled for ppc. It
+	# resolves the host library through the same elfcalls interface; what the host function receives and returns
+	# is up to the execution layer (see the interface inventory of the ppc slice). The ppc code only loads the
+	# wrapper of a library it uses, so the wrappers of the libraries of the ppc slice are enough.
+	if (DARLING_PPC)
+		darling_ppc_library(${name}
+			SOURCES ${CMAKE_CURRENT_BINARY_DIR}/${name}.c
+			# the SDK too: wrap_elf() may be called before the directory has the SDK's include directories
+			# (PipeWire.cmake), which add_darling_library() gets from its compile flags
+			INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+				${CMAKE_SOURCE_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
+				${CMAKE_BINARY_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
+			INSTALL_NAME "/${destination}/lib${name}.dylib"
+			LIBRARIES system)
+		set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/${name}.c PROPERTIES GENERATED TRUE)
+		darling_ppc_merge(${name} ${name})
+	endif ()
 endfunction(wrap_elf)
 

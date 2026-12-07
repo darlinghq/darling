@@ -35,7 +35,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <os/log.h>
+#include "LSLog.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,7 +151,7 @@ OSStatus _LSOpenURLOnHost(CFURLRef url)
 	api = get_host_dbus();
 	if (api == NULL)
 	{
-		os_log_error(OS_LOG_DEFAULT, "LaunchServices: cannot open URL: the host D-Bus library is unavailable");
+		LS_LOG_ERROR("LaunchServices: cannot open URL: the host D-Bus library is unavailable");
 		free(string);
 		return kLSApplicationNotFoundErr;
 	}
@@ -165,10 +165,10 @@ OSStatus _LSOpenURLOnHost(CFURLRef url)
 		case LS_HOST_OPEN_INVALID_URL:
 			return paramErr;
 		case LS_HOST_OPEN_NO_PORTAL:
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: cannot open URL: no desktop portal on the session bus");
+			LS_LOG_ERROR("LaunchServices: cannot open URL: no desktop portal on the session bus");
 			return kLSApplicationNotFoundErr;
 		default:
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: the desktop portal did not accept the URL");
+			LS_LOG_ERROR("LaunchServices: the desktop portal did not accept the URL");
 			return kLSServerCommunicationErr;
 	}
 }
@@ -190,7 +190,7 @@ OSStatus _LSOpenFileOnHost(CFURLRef url, Boolean reveal)
 	api = get_host_dbus();
 	if (api == NULL)
 	{
-		os_log_error(OS_LOG_DEFAULT, "LaunchServices: cannot open the item: the host D-Bus library is unavailable");
+		LS_LOG_ERROR("LaunchServices: cannot open the item: the host D-Bus library is unavailable");
 		close(fd);
 		return kLSApplicationNotFoundErr;
 	}
@@ -204,10 +204,10 @@ OSStatus _LSOpenFileOnHost(CFURLRef url, Boolean reveal)
 		case LS_HOST_OPEN_INVALID_URL:
 			return paramErr;
 		case LS_HOST_OPEN_NO_PORTAL:
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: cannot open the item: no desktop portal on the session bus");
+			LS_LOG_ERROR("LaunchServices: cannot open the item: no desktop portal on the session bus");
 			return kLSApplicationNotFoundErr;
 		default:
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: the desktop portal did not accept the item");
+			LS_LOG_ERROR("LaunchServices: the desktop portal did not accept the item");
 			return kLSServerCommunicationErr;
 	}
 }
