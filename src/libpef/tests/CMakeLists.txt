@@ -314,6 +314,21 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	set_tests_properties(pef_port_mutant_no_refresh PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "FAIL: port: and after SetPort")
 
+	# GetSharedLibrary and FindSymbol through CarbonCore's hook, LaunchCFMApp's adapter and its connection table; the
+	# transition vectors they return are called on the interpreter. skip-trap makes a vector enter its stub two
+	# instructions late, bad-toc gives it a TOC base of 0x1234.
+	add_executable(test_pef_fragments ${CFM_DIR}/run_fragments.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
+	target_compile_options(test_pef_fragments PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_fragments PRIVATE pefrun)
+	add_test(NAME pef_fragments COMMAND test_pef_fragments)
+	set_tests_properties(pef_fragments PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_fragments_mutant_skip_trap COMMAND test_pef_fragments --mutate=skip-trap)
+	set_tests_properties(pef_fragments_mutant_skip_trap PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: fragments: it reached the bridge routine InitCursor once")
+	add_test(NAME pef_fragments_mutant_bad_toc COMMAND test_pef_fragments --mutate=bad-toc)
+	set_tests_properties(pef_fragments_mutant_bad_toc PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "FAIL: fragments: the vector's TOC word is 0")
+
 	# Mutants: each breaks one thing the run must notice, and passes only if that named check fails.
 	# skip-r2-restore turns the fixture's "lwz r2,20(r1)" after the call into a nop; break-reloc points the
 	# message relocation at the code section.
