@@ -7,6 +7,7 @@
 
 #include "cfm_host.h"
 #include "cfm_status.h"
+#include "cfm_stdclib.h"
 
 /* The Mach-O library behind the CFM library called name, or NULL if there is none. Exact, case-sensitive
    match (GUESS L6): StdCLib and MathLib are libSystem. */
@@ -17,15 +18,18 @@ const char *cfm_library_path(const char *name);
 struct cfm_resolve {
 	const struct cfm_host *host;
 	struct cfm_miss miss;
+	struct cfm_stdclib stdclib;  /* installed by the first StdCLib import that needs it */
 };
 
 /* Fills out with the callbacks for pef_prepare, with r as their context. Both callbacks write to r->miss
    when a library or symbol that is not weak is missing, and not otherwise. find_symbol stores, by class
    (GUESS L5, L8, L9): 0 the address of the symbol, 1 its address, 2 the address of a new 8-byte transition
-   vector {symbol, 0}; other classes are a miss.
-   One miss is recorded even for a weak symbol: CFM_MISS_MEMORY, when no vector can be allocated.
+   vector {symbol, 0}; other classes are a miss. The four names of cfm_stdclib.h, imported from StdCLib, are
+   not looked up in libSystem: they get the code and data of cfm_stdclib.c, by the same rule.
+   Two misses are recorded even for a weak symbol: CFM_MISS_MEMORY, when no vector can be allocated, and
+   CFM_MISS_RUNTIME, when cfm_stdclib_install fails.
    pef_prepare takes any 0 from a weak symbol as "unresolved" and goes on, so the caller must treat
-   r->miss.reason == CFM_MISS_MEMORY as fatal even when pef_prepare returns PEF_OK. */
+   r->miss.reason == CFM_MISS_MEMORY or CFM_MISS_RUNTIME as fatal even when pef_prepare returns PEF_OK. */
 void cfm_resolver(struct cfm_resolve *r, struct pef_resolver *out);
 
 #endif

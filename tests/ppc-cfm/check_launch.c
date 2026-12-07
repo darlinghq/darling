@@ -261,6 +261,18 @@ static void test_import_failures(void)
 	CHECK("and a weak symbol that is found prepares like any other", r.st == CFM_OK
 		&& be32(r.f.mem[1] + 8) == TVECT_AT);
 	fake_release(&r.f);
+
+	/* a symbol of the StdCLib runtime (cfm_stdclib.h) that cannot be installed is as fatal when it is weak: the third
+	   map of the run is the runtime's code page */
+	fake_init(&r.f); r.f.fail_map_at = 2; r.h = host_of(&r.f); frag_junk(&r.fr);
+	r.len = fx_hello(r.file, "StdCLib", "longjmp", 0);
+	r.file[256 + 80] |= 0x80;
+	r.st = cfm_prepare(r.file, r.len, &r.h, &r.fr, &r.e);
+	CHECK("a weak runtime symbol that cannot be installed still fails", r.st == CFM_ERR_MEMORY
+		&& r.e.miss.reason == CFM_MISS_RUNTIME && r.fr.entries.main.address == 0xDEADBEEFu && r.f.protect_calls == 0);
+	CHECK("the message names the symbol", (cfm_error_message(&r.e, msg, sizeof msg), strcmp(msg,
+		"out of memory: could not set up the runtime for symbol \"longjmp\" in \"StdCLib\"") == 0));
+	fake_release(&r.f);
 }
 
 /* hello with bytes of its container replaced, to reach the refusals that come before any region is mapped:

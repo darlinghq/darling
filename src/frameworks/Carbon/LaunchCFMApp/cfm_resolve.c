@@ -44,14 +44,37 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 	return 0;
 }
 
+/* The address of a name of cfm_stdclib.h: code is a class 0 or 2 import and data class 1 (GUESS S6), and the first
+   one installs the code and the data. A failed install is CFM_MISS_RUNTIME, which cfm_prepare treats as fatal even
+   for a weak symbol. */
+static int runtime_address(struct cfm_resolve *r, const struct pef_import_library *lib,
+	const struct pef_import_symbol *sym, enum cfm_stdclib_kind kind, uint32_t *p)
+{
+	if ((sym->symbol_class == PEF_SYMBOL_DATA) != (kind == CFM_STDCLIB_DATA)) {
+		if (!sym->weak)
+			miss(r, CFM_MISS_CLASS, lib, sym);
+		return 0;
+	}
+	if (!r->stdclib.installed && !cfm_stdclib_install(r->host, &r->stdclib)) {
+		miss(r, CFM_MISS_RUNTIME, lib, sym);
+		return 0;
+	}
+	*p = cfm_stdclib_address(&r->stdclib, sym->name);
+	return 1;
+}
+
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
 	struct cfm_resolve *r = ctx;
+	enum cfm_stdclib_kind kind = strcmp(lib->name, "StdCLib") == 0 ? cfm_stdclib_kind(sym->name) : CFM_STDCLIB_NONE;
 	uint32_t p;
 	uint8_t *vector;
 
-	if (!r->host->lookup(r->host->ctx, cfm_library_path(lib->name), sym->name, &p)) {
+	if (kind != CFM_STDCLIB_NONE) {
+		if (!runtime_address(r, lib, sym, kind, &p))
+			return 0;
+	} else if (!r->host->lookup(r->host->ctx, cfm_library_path(lib->name), sym->name, &p)) {
 		if (!sym->weak)
 			miss(r, CFM_MISS_SYMBOL, lib, sym);
 		return 0;

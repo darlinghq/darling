@@ -15,7 +15,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).
 - `cfm_stdclib.c` and `cfm_setjmp.s` (`__setjmp`, `longjmp`, `__C_phase`, `__target_for_exit`): I found no
   public document that describes these names, so beyond ISO C 7.13 (setjmp.h) and the register conventions of the Mac OS X
-  ABI Function Call Guide they are rung 6 (GUESS S1 to S5). Their existence and import class come from the
+  ABI Function Call Guide they are rung 6 (GUESS S1 to S7). Their existence and import class come from the
   container data of the QueryCSV PowerPC build (`pefimports`, #3204): `__setjmp` and `longjmp` are class 2,
   `__C_phase` and `__target_for_exit` class 1. No binary's code was read, StdCLib's included. Apple's open
   Libc (rung 1) has a PowerPC `setjmp` of its own, for Darwin's jmp_buf; it was not used here.

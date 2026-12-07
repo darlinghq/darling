@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The names of the CFM StdCLib that libSystem cannot supply: __setjmp, longjmp, __C_phase and
-   __target_for_exit. I found no public document that describes them (GUESS S1 to S5, rung 6); what is here is the least
+   __target_for_exit. I found no public document that describes them (GUESS S1 to S7, rung 6); what is here is the least
    that lets a fragment which imports them run, and every choice is a row of GUESS.tsv.
 
    They are provided by code and data that the core writes into guest memory (no Mach-O library is involved),
