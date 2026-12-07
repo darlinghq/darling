@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build the powerpc-apple-darwin8 cross toolchain that DARLING_PPC needs (see README.md).
 #
-#   build.sh STAGE...      stages run in the order given: fetch cctools gcc-stage1
+#   build.sh STAGE...      stages run in the order given: fetch cctools gcc-stage1 sysroot
+#   build.sh sysroot-submodules
+#                          prints the submodules the SDK headers link into, which the sysroot stage needs
 #
 # Environment (all optional):
 #   PPC_TC_PREFIX        install prefix, default $HOME/ppc-toolchain. GCC bakes it in, so a cached
@@ -9,10 +11,12 @@
 #   PPC_TC_WORK          source and build trees, default $HOME/ppc-toolchain-work
 #   PPC_TC_JOBS          make parallelism, default nproc
 #   PPC_TC_CCTOOLS_PORT  the cctools-port checkout, default <repo>/src/external/cctools-port
+#   PPC_TC_REPO          the Darling checkout that supplies the SDK headers, cmake/ppc and the cctools-port
+#                        pin, default the one this script is in
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-repo=$(cd "$here/../.." && pwd)
+repo=${PPC_TC_REPO:-$(cd "$here/../.." && pwd)}
 # shellcheck source=versions.env
 . "$here/versions.env"
 
@@ -20,6 +24,8 @@ PREFIX=${PPC_TC_PREFIX:-$HOME/ppc-toolchain}
 WORK=${PPC_TC_WORK:-$HOME/ppc-toolchain-work}
 JOBS=${PPC_TC_JOBS:-$(nproc)}
 CCTOOLS_PORT=${PPC_TC_CCTOOLS_PORT:-$repo/src/external/cctools-port}
+SYSROOT=$PREFIX/sysroot
+SDK_INCLUDE=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
 
 # Host objects stay small: the stage 1 GCC build tree is about 220 MB at -O2 -g0 and several GB at -g.
 HOST_FLAGS="-O2 -g0"
@@ -52,8 +58,8 @@ need_tools() {
 }
 
 check_settings() {
-	[[ $PREFIX == /* && $WORK == /* ]] || die "PPC_TC_PREFIX and PPC_TC_WORK must be absolute paths"
-	[[ $PREFIX != *[[:space:]]* && $WORK != *[[:space:]]* ]] || die "PPC_TC_PREFIX and PPC_TC_WORK must not contain whitespace"
+	[[ $PREFIX == /* && $WORK == /* && $repo == /* ]] || die "PPC_TC_PREFIX, PPC_TC_WORK and PPC_TC_REPO must be absolute paths"
+	[[ $PREFIX$WORK$repo != *[[:space:]]* ]] || die "PPC_TC_PREFIX, PPC_TC_WORK and the repository path must not contain whitespace"
 	[[ $JOBS =~ ^[1-9][0-9]*$ ]] || die "PPC_TC_JOBS must be a positive integer, got '$JOBS'"
 }
 
@@ -130,11 +136,9 @@ stage_cctools() {
 	done
 }
 
-stage_gcc_stage1() {
-	need_tools tar xz make gcc g++
-	need_resources gcc-stage1 3000
-	[[ -x $PREFIX/bin/$TARGET-as && -x $PREFIX/bin/$TARGET-ld ]] || die "run the cctools stage first: $PREFIX/bin/$TARGET-{as,ld} missing"
-	local tar libdir libgcc src=$WORK/src/gcc-$GCC_VERSION bld=$WORK/gcc-stage1-build
+# Unpacks the verified tarball once; the stages share the tree because none of them builds in it.
+extract_gcc() {
+	local tar src=$WORK/src/gcc-$GCC_VERSION
 	tar=$(gcc_tarball)
 	[[ -e $tar ]] || die "run the fetch stage first: $tar missing"
 	verify_gcc_tarball "$tar" || die "checksum mismatch for $tar"
@@ -143,6 +147,14 @@ stage_gcc_stage1() {
 		tar -xf "$tar" -C "$WORK/src"
 		touch "$src/.extracted"
 	fi
+}
+
+stage_gcc_stage1() {
+	need_tools tar xz make gcc g++
+	need_resources gcc-stage1 3000
+	[[ -x $PREFIX/bin/$TARGET-as && -x $PREFIX/bin/$TARGET-ld ]] || die "run the cctools stage first: $PREFIX/bin/$TARGET-{as,ld} missing"
+	local libdir libgcc src=$WORK/src/gcc-$GCC_VERSION bld=$WORK/gcc-stage1-build
+	extract_gcc
 	mkdir -p "$bld"
 	cd "$bld"
 	# The cross assembler must be on PATH for the target libgcc build.
@@ -172,11 +184,76 @@ stage_gcc_stage1() {
 	[[ $libgcc == "$libdir/libgcc.a" && -f $libgcc ]] || die "the driver reports libgcc at '$libgcc', not $libdir/libgcc.a"
 }
 
-stages=(fetch cctools gcc-stage1)
+# The submodules the SDK headers link into (about 90 of them, found from the links so the list cannot go
+# stale), one path per line. A link into a plain directory of the superproject needs nothing checked out.
+sysroot_submodules() {
+	local inc=$repo/$SDK_INCLUDE gitlinks
+	need_tools find git awk realpath xargs sort
+	[[ -d $inc ]] || die "$inc does not exist"
+	gitlinks=$(git -C "$repo" ls-files -s | awk '$1 == "160000" { print $4 }')
+	find "$inc" -type l -printf '%h/%l\0' | xargs -0 -r realpath -m -s --relative-to="$repo" |
+		awk -v gitlinks="$gitlinks" 'BEGIN { n = split(gitlinks, g, "\n") }
+			{ for (i = 1; i <= n; i++) if (index($0 "/", g[i] "/") == 1) { print g[i]; next } }' | sort -u
+}
+
+# Digest of everything in the sysroot, so that a changed header or stub gets its own GCC build directory.
+sysroot_digest() {
+	(cd "$SYSROOT" && { find . -type f -print0 | sort -z | xargs -0 sha256sum; find . -type l -printf '%p -> %l\n' | sort; } | sha256sum | cut -d' ' -f1)
+}
+
+# What GCC and its target libraries are built against: the SDK headers of the tree, dereferenced (most of them are
+# symlinks into submodules), and stubs for what the link needs from the system. Nothing from a Mac OS X install is used.
+# The stub libSystem and libgcc_s export nothing: the GCC stage links with -undefined dynamic_lookup, and the symbols that the
+# resulting libraries do import are checked against an allowlist by smoke.sh.
+stage_sysroot() {
+	need_tools cp find git awk realpath xargs sort
+	need_resources sysroot 500 0
+	local t=$PREFIX/bin/$TARGET inc=$repo/$SDK_INCLUDE broken stub=$WORK/sysroot-stubs name
+	[[ -x $t-as && -x $t-ld ]] || die "run the cctools stage first: $t-{as,ld} missing"
+	[[ -d $inc ]] || die "$inc does not exist"
+	broken=$(find -L "$inc" -type l -printf '%P\n')
+	[[ -z $broken ]] || die "$(wc -l <<<"$broken") SDK headers link into submodules that are not checked out, for example $(head -3 <<<"$broken" | tr '\n' ' '): run git submodule update --init \$($0 sysroot-submodules)"
+	mkdir -p "$SYSROOT/usr/include" "$SYSROOT/usr/lib" "$stub"
+	cp -rL --no-preserve=mode,ownership "$inc/." "$SYSROOT/usr/include/"
+	cp -r --no-preserve=mode,ownership "$repo/cmake/ppc/include/." "$SYSROOT/usr/include/"
+
+	printf '\t.text\n\t.globl _darling_ppc_toolchain_libsystem_stub\n_darling_ppc_toolchain_libsystem_stub:\n\tblr\n' >"$stub/libsystem.s"
+	printf '\t.text\n\t.globl start\nstart:\n\tbl _main\n\t.globl dyld_stub_binding_helper\ndyld_stub_binding_helper:\n\tblr\n' >"$stub/crt1.s"
+	printf '\t.text\n\t.globl dyld_stub_binding_helper\ndyld_stub_binding_helper:\n\tblr\n' >"$stub/dylib1.s"
+	for name in libsystem crt1 dylib1; do
+		"$t-as" -arch ppc -o "$stub/$name.o" "$stub/$name.s"
+	done
+	"$t-ld" -arch ppc -dylib -macosx_version_min 10.4 -install_name /usr/lib/libSystem.B.dylib \
+		-compatibility_version 1.0.0 -current_version 1.0.0 -o "$SYSROOT/usr/lib/libSystem.B.dylib" "$stub/libsystem.o"
+	# The driver links -lgcc_s.10.4 (10.5: .10.5) for the unwinder when a C++ link needs shared libgcc and the
+	# minimum version is below 10.6; on those systems that is /usr/lib/libgcc_s.1.dylib, which GCC does not build.
+	printf '\t.text\n\t.globl _darling_ppc_toolchain_libgcc_s_stub\n_darling_ppc_toolchain_libgcc_s_stub:\n\tblr\n' >"$stub/libgcc_s.s"
+	"$t-as" -arch ppc -o "$stub/libgcc_s.o" "$stub/libgcc_s.s"
+	"$t-ld" -arch ppc -dylib -macosx_version_min 10.4 -install_name /usr/lib/libgcc_s.1.dylib \
+		-compatibility_version 1.0.0 -current_version 1.0.0 -o "$SYSROOT/usr/lib/libgcc_s.1.dylib" "$stub/libgcc_s.o"
+	ln -sf libgcc_s.1.dylib "$SYSROOT/usr/lib/libgcc_s.10.4.dylib"
+	ln -sf libgcc_s.1.dylib "$SYSROOT/usr/lib/libgcc_s.10.5.dylib"
+	# the other libraries that Mac OS X 10.4 and 10.5 made links to libSystem
+	for name in libSystem libc libm libdl libpthread libinfo libpoll; do
+		ln -sf libSystem.B.dylib "$SYSROOT/usr/lib/$name.dylib"
+	done
+	cp "$stub/crt1.o" "$SYSROOT/usr/lib/crt1.o"
+	cp "$stub/dylib1.o" "$SYSROOT/usr/lib/dylib1.o"
+	cp "$stub/dylib1.o" "$SYSROOT/usr/lib/bundle1.o"
+	[[ -f $SYSROOT/usr/include/stdio.h && -f $SYSROOT/usr/include/ppc_intrinsics.h ]] || die "the sysroot has no stdio.h or ppc_intrinsics.h"
+	echo "sysroot: $SYSROOT ($(find "$SYSROOT/usr/include" -type f | wc -l) headers, digest $(sysroot_digest))"
+}
+
+stages=(fetch cctools gcc-stage1 sysroot)
 
 main() {
 	local stage known
-	[[ $# -gt 0 ]] || die "usage: build.sh STAGE... (stages: ${stages[*]})"
+	[[ $# -gt 0 ]] || die "usage: build.sh STAGE... (stages: ${stages[*]}) or build.sh sysroot-submodules"
+	if [[ $1 == sysroot-submodules ]]; then
+		[[ $# -eq 1 ]] || die "sysroot-submodules takes no other argument"
+		sysroot_submodules
+		return
+	fi
 	for stage in "$@"; do
 		known=0
 		for s in "${stages[@]}"; do [[ $s == "$stage" ]] && known=1; done
