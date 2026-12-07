@@ -43,6 +43,7 @@ add_framework(HIToolbox
 		src/TextEdit.c
 		src/Menus.c
 		src/MenusClassic.c
+		src/MenusFonts.c
 		src/MenuTracking.m
 		src/MouseTracking.c
 		src/HITheme.c

@@ -6,10 +6,10 @@
 #include <string.h>
 
 /* Atom layouts of the QuickTime File Format: file type, movie data, movie
- * header, track header, media header, handler reference, sound media
- * information header, data information and data reference, sample
- * description, time-to-sample, sample-to-chunk, sample size and chunk
- * offset atoms. All fields are big-endian.
+ * header, track header, edit and edit list, media header, handler
+ * reference, sound media information header, data information and data
+ * reference, sample description, time-to-sample, sample-to-chunk, sample
+ * size and chunk offset atoms. All fields are big-endian.
  * https://developer.apple.com/documentation/quicktime-file-format */
 
 #define FCC(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | \
@@ -33,8 +33,16 @@ enum {
                 STCO_SIZE,
     MINF_SIZE = 8 + SMHD_SIZE + DINF_SIZE + STBL_SIZE,
     MDIA_SIZE = 8 + MDHD_SIZE + HDLR_SIZE + MINF_SIZE,
-    TRAK_SIZE = 8 + TKHD_SIZE + MDIA_SIZE
+    TRAK_SIZE = 8 + TKHD_SIZE + MDIA_SIZE,
+    EDTS_SIZE = 8 + 16,         /* edts and elst headers, without entries */
+    ELST_ENTRY_SIZE = 12
 };
+
+static uint64_t edts_size(const struct qt_mov_write_track *t)
+{
+    return t->edit_count ?
+           EDTS_SIZE + (uint64_t)t->edit_count * ELST_ENTRY_SIZE : 0;
+}
 
 struct output {
     uint8_t *p;
@@ -79,8 +87,9 @@ static void sound_track(struct output *o, const struct qt_mov_write_track *t,
                         uint32_t id, uint32_t duration, uint32_t offset)
 {
     uint32_t stride = (uint32_t)t->channels * 2;
+    uint32_t edts = (uint32_t)edts_size(t);
 
-    header(o, TRAK_SIZE, FCC('t', 'r', 'a', 'k'));
+    header(o, TRAK_SIZE + edts, FCC('t', 'r', 'a', 'k'));
 
     /* Enabled, in movie and in preview; no creation or modification time. */
     header(o, TKHD_SIZE, FCC('t', 'k', 'h', 'd'));
@@ -94,6 +103,18 @@ static void sound_track(struct output *o, const struct qt_mov_write_track *t,
     put16(o, 0);
     matrix(o);
     zero(o, 8);                 /* no width or height: sound only */
+
+    if (edts) {
+        header(o, edts, FCC('e', 'd', 't', 's'));
+        header(o, edts - 8, FCC('e', 'l', 's', 't'));
+        put32(o, 0);            /* version 0, no flags */
+        put32(o, t->edit_count);
+        for (uint32_t i = 0; i < t->edit_count; ++i) {
+            put32(o, t->edits[i].duration);
+            put32(o, (uint32_t)t->edits[i].media_time);
+            put32(o, (uint32_t)t->edits[i].rate);
+        }
+    }
 
     header(o, MDIA_SIZE, FCC('m', 'd', 'i', 'a'));
 
@@ -162,10 +183,43 @@ static void sound_track(struct output *o, const struct qt_mov_write_track *t,
     put32(o, offset);
 }
 
+/* Duration of a track in movie time units, 0 when the track cannot be
+ * written. A media edit plays media [media_time, media_time + duration *
+ * rate / movie_scale), which must lie within the frames. */
+static uint64_t track_duration(const struct qt_mov_write_track *t,
+                               int32_t movie_scale, int *invalid)
+{
+    uint64_t total = 0;
+
+    if (!t->edit_count)
+        return (uint64_t)t->frames * (uint32_t)movie_scale / t->rate;
+    if (!t->edits) {
+        *invalid = 1;
+        return 0;
+    }
+    if (t->edit_count > QT_MOV_WRITE_MAX_EDITS ||
+        t->edits[t->edit_count - 1].media_time < 0)
+        return 0;
+    for (uint32_t i = 0; i < t->edit_count; ++i) {
+        const struct qt_mov_write_edit *e = &t->edits[i];
+
+        if (!e->duration || e->duration > INT32_MAX ||
+            e->rate != 0x00010000 || e->media_time < -1)
+            return 0;
+        if (e->media_time >= 0 &&
+            (uint64_t)e->media_time * (uint32_t)movie_scale +
+            (uint64_t)e->duration * t->rate >
+            (uint64_t)t->frames * (uint32_t)movie_scale)
+            return 0;
+        total += e->duration;
+    }
+    return total;
+}
+
 int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
                  int32_t movie_scale, uint8_t **out, size_t *length)
 {
-    uint64_t payload = 0, longest = 0;
+    uint64_t payload = 0, longest = 0, traks = 0;
 
     if (!out || !length || movie_scale <= 0 || (count && !tracks))
         return QT_MOV_WRITE_INVALID_ARGUMENT;
@@ -175,27 +229,32 @@ int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
     for (size_t i = 0; i < count; ++i) {
         const struct qt_mov_write_track *t = &tracks[i];
         uint64_t duration;
+        int invalid = 0;
 
         if (!t->pcm)
             return QT_MOV_WRITE_INVALID_ARGUMENT;
-        if (!t->frames || !t->rate || t->rate > 65535 ||
+        if (!t->frames || t->frames > INT32_MAX ||
+            !t->rate || t->rate > 65535 ||
             (t->channels != 1 && t->channels != 2) ||
             (t->format != FCC('t', 'w', 'o', 's') &&
              t->format != FCC('s', 'o', 'w', 't')))
             return QT_MOV_WRITE_UNSUPPORTED;
 
-        duration = (uint64_t)t->frames * (uint32_t)movie_scale / t->rate;
+        duration = track_duration(t, movie_scale, &invalid);
+        if (invalid)
+            return QT_MOV_WRITE_INVALID_ARGUMENT;
         if (!duration || duration > INT32_MAX)
             return QT_MOV_WRITE_UNSUPPORTED;
         if (duration > longest)
             longest = duration;
 
         payload += (uint64_t)t->frames * t->channels * 2;
-        if (payload > QT_MOV_WRITE_MAX_BYTES)
+        traks += TRAK_SIZE + edts_size(t);
+        if (payload > QT_MOV_WRITE_MAX_BYTES || traks > QT_MOV_WRITE_MAX_BYTES)
             return QT_MOV_WRITE_TOO_LARGE;
     }
 
-    uint64_t moov = 8 + MVHD_SIZE + (uint64_t)count * TRAK_SIZE;
+    uint64_t moov = 8 + MVHD_SIZE + traks;
     uint64_t total = FTYP_SIZE + (count ? 8 + payload : 0) + moov;
 
     if (total > QT_MOV_WRITE_MAX_BYTES)
@@ -237,8 +296,9 @@ int qt_mov_write(const struct qt_mov_write_track *tracks, size_t count,
 
     for (size_t i = 0; i < count; ++i) {
         const struct qt_mov_write_track *t = &tracks[i];
-        uint32_t duration = (uint32_t)((uint64_t)t->frames *
-                                       (uint32_t)movie_scale / t->rate);
+        int invalid = 0;
+        uint32_t duration = (uint32_t)track_duration(t, movie_scale,
+                                                     &invalid);
 
         sound_track(&o, t, (uint32_t)i + 1, duration, offset);
         offset += t->frames * (uint32_t)t->channels * 2;

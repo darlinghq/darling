@@ -273,6 +273,7 @@ option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)
 option(ADHOC_CODESIGN "Ad-hoc sign every Mach-O image Darling builds" ON)
+option(DARLING_PPC "Build a 32-bit PowerPC slice of a whitelist of libraries (needs the GCC toolchain in DARLING_PPC_TOOLCHAIN)" OFF)
 
 # Host-side unit tests, run with ctest from the build directory
 enable_testing()
@@ -288,6 +289,7 @@ add_test(NAME sudo_cli
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
+	add_subdirectory(tests/quicktime)
 	add_test(NAME swift_toolchain
 		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/swift-toolchain.py)
@@ -371,6 +373,9 @@ find_package(Setcap REQUIRED)
 cmake_policy(SET CMP0014 NEW)
 
 generate_architecture()
+
+# The ppc slice of the libraries that have one; nothing happens unless DARLING_PPC is ON
+include(darling_ppc)
 
 # Optional: builds the Swift SDK overlays in src/external/swift when a Swift toolchain is available
 include(swift_toolchain)

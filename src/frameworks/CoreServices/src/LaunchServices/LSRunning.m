@@ -17,16 +17,20 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "LSDMachProtocol.h"
+#if !LSD_USE_MACH_TRANSPORT
 #include <xpc/xpc.h>
 #include <xpc/private.h>
+#include <CoreFoundation/CFXPCBridge.h>
+#include <dispatch/dispatch.h>
+#include <Block.h>
+#endif
 #include <LaunchServices/LaunchServices.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include <CoreFoundation/CFPriv.h>
 #include <CoreFoundation/CFBundlePriv.h>
 #include <CoreFoundation/CFDate.h>
-#include <CoreFoundation/CFXPCBridge.h>
 #include <CarbonCore/MacErrors.h>
-#include <dispatch/dispatch.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,22 +41,30 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <signal.h>
 #include <pthread.h>
-#include <Block.h>
 #include <libproc.h>
 
+#if !LSD_USE_MACH_TRANSPORT
 static xpc_connection_t g_lsdConnection, g_endpointConnection;
 
 static xpc_connection_t getLSDConnection();
 static xpc_object_t createCommandDictionary(uint64_t command);
 static mach_port_name_t deathPort();
+#endif
 static CFTypeRef g_ourASN;
 
 static CFStringRef g_applicationType = NULL;
 static pthread_mutex_t g_typeLock = PTHREAD_MUTEX_INITIALIZER; // guards g_applicationType
+#ifdef __BLOCKS__
 static LSServerConnectionAllowedBlock g_connectionAllowedBlock = NULL;
+#endif
 
 CFDictionaryRef _LSApplicationCheckIn(int sessionID, CFDictionaryRef applicationInfo)
 {
+#if LSD_USE_MACH_TRANSPORT
+	// launchservicesd's Mach service (LSDMachProtocol.h) has no check-in operation, so there is no session to join:
+	// the answer is the one for a check-in that did not execute.
+	return NULL;
+#else
 	if (g_connectionAllowedBlock && !g_connectionAllowedBlock(applicationInfo))
 		return NULL;
 
@@ -145,6 +157,7 @@ CFDictionaryRef _LSApplicationCheckIn(int sessionID, CFDictionaryRef application
 	}
 
 	return NULL;
+#endif
 }
 
 CFTypeRef _LSGetCurrentApplicationASN(void)
@@ -380,13 +393,15 @@ void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSSer
 		g_applicationType = _kLSApplicationBackgroundOnlyTypeKey;
 		pthread_mutex_unlock(&g_typeLock);
 	}
-	
+
+#ifdef __BLOCKS__
 	if (g_connectionAllowedBlock)
 		Block_release(g_connectionAllowedBlock);
 	
 	g_connectionAllowedBlock = NULL;
 	if (block)
 		g_connectionAllowedBlock = Block_copy(block);
+#endif
 }
 
 LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid)
@@ -395,6 +410,7 @@ LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid)
 	return CFNumberCreate(NULL, kCFNumberLongType, &lpid);
 }
 
+#if !LSD_USE_MACH_TRANSPORT
 static mach_port_name_t deathPort()
 {
 	static dispatch_once_t onceDeathPort;
@@ -477,3 +493,4 @@ static xpc_object_t createCommandDictionary(uint64_t command)
 	xpc_dictionary_set_int64(dict, "command", command);
 	return dict;
 }
+#endif

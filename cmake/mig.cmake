@@ -51,6 +51,24 @@ function(mig defFileName)
 	set(MIG_TARGET_TRIPLET_PRIMARY "${APPLE_TARGET_TRIPLET_PRIMARY}")
 
 	foreach(MIG_ARCH ${MIG_MULTIARCH})
+		if (MIG_ARCH STREQUAL "ppc")
+			# The host clang has no PowerPC target and takes no -arch ppc: the 32-bit PowerPC interfaces are
+			# preprocessed by the GCC of the ppc toolchain, which needs no target option. The stubs convert the
+			# data of a message in the other byte order (-n; compiled with __NDR_convert__=1)
+			set(MIG_TARGET_ARGS -cc ${DARLING_PPC_GCC} -n)
+			set(MIG_CPP_COMPILER ${DARLING_PPC_GCC})
+			set(MIG_CPP_ARCH_ARGS)
+		else()
+			set(MIG_TARGET_TRIPLET_PRIMARY "${APPLE_TARGET_TRIPLET_PRIMARY}")
+			set(MIG_TARGET_ARGS -target ${MIG_TARGET_TRIPLET_PRIMARY})
+			# MIG_CHECK_NDR: the stubs convert the data of a message in the other byte order (when compiled
+			# with __NDR_convert__=1), for the servers that big-endian (ppc) tasks reach
+			if (MIG_CHECK_NDR)
+				list(APPEND MIG_TARGET_ARGS -n)
+			endif()
+			set(MIG_CPP_COMPILER ${CMAKE_C_COMPILER})
+			set(MIG_CPP_ARCH_ARGS -arch ${MIG_ARCH} -target ${MIG_TARGET_TRIPLET_PRIMARY})
+		endif()
 		if (MIG_MULTIARCH_NO_SUFFIX)
 			set(MIG_ARCH_SUFFIX "")
 		else()
@@ -78,7 +96,7 @@ function(mig defFileName)
 			COMMAND
 				${MIG_EXECUTABLE}
 				-arch ${MIG_ARCH}
-				-target ${MIG_TARGET_TRIPLET_PRIMARY}
+				${MIG_TARGET_ARGS}
 				-user ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_USER_SOURCE_SUFFIX}
 				-header ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_USER_HEADER_SUFFIX}
 				-server ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_SOURCE_SUFFIX}
@@ -87,8 +105,8 @@ function(mig defFileName)
 				${MIG_FLAGS}
 				${CMAKE_CURRENT_SOURCE_DIR}/${defFileName}
 			COMMAND
-				${CMAKE_C_COMPILER} -x c -M -MT ${MIG_USER_SOURCE} -MF ${MIG_USER_SOURCE}.d
-				-arch ${MIG_ARCH} -target ${MIG_TARGET_TRIPLET_PRIMARY} -D__MACH30__
+				${MIG_CPP_COMPILER} -x c -M -MT ${MIG_USER_SOURCE} -MF ${MIG_USER_SOURCE}.d
+				${MIG_CPP_ARCH_ARGS} -D__MACH30__
 				${MIG_FLAGS} -I ${MIG_SOURCE_DIR}
 				${CMAKE_CURRENT_SOURCE_DIR}/${defFileName}
 			COMMAND
@@ -99,6 +117,14 @@ function(mig defFileName)
 				migexe migcom ${CMAKE_CURRENT_SOURCE_DIR}/${defFileName} ${MIG_CMAKE_FILE}
 			${MIG_DEPFILE_ARGS}
 		)
+
+		# The stubs generated with NDR checks convert the data only when built with __NDR_convert__=1
+		set(MIG_NDR_SOURCES ${MIG_USER_SOURCE} ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_SOURCE_SUFFIX})
+		if (MIG_ARCH STREQUAL "ppc")
+			set_property(SOURCE ${MIG_NDR_SOURCES} APPEND_STRING PROPERTY PPC_COMPILE_FLAGS " -D__NDR_convert__=1")
+		elseif (MIG_CHECK_NDR)
+			set_property(SOURCE ${MIG_NDR_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS __NDR_convert__=1)
+		endif ()
 
 		if (NOT TARGET ${bareName}_xtrace_mig AND NOT MIG_NO_XTRACE)
 			add_darling_library(${bareName}_xtrace_mig ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_XTRACE_SUFFIX})

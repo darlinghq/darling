@@ -110,6 +110,8 @@ extern FSEventStreamRef FSEventStreamCreateRelativeToDevice(
 		CFTimeInterval latency,
 		FSEventStreamCreateFlags flags);
 
+extern dev_t FSEventStreamGetDeviceBeingWatched(ConstFSEventStreamRef streamRef);
+
 extern CF_RETURNS_RETAINED CFArrayRef FSEventStreamCopyPathsBeingWatched(ConstFSEventStreamRef streamRef);
 
 extern FSEventStreamEventId FSEventStreamGetLatestEventId(ConstFSEventStreamRef streamRef);

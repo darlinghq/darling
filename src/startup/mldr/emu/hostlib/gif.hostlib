@@ -1,0 +1,15 @@
+# giflib, through libgif.dylib (src/native)
+library gif
+soname libgif.so.7
+include <gif_lib.h>
+
+field struct GifFileType SavedImages count=ImageCount
+field struct GifFileType ExtensionBlocks count=ExtensionBlockCount
+field struct SavedImage ExtensionBlocks count=ExtensionBlockCount
+field struct ColorMapObject Colors count=ColorCount
+
+fn DGifCloseFile 1:release
+fn EGifCloseFile 1:release
+fn DGifOpen 3:out
+fn DGifOpenFileName 2:out
+fn DGifOpenFileHandle 2:out

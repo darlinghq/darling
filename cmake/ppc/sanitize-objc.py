@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Lubos Dolezel
+#
+# sanitize-objc.py <source dir> <destination dir>
+#
+# Copies the headers and sources of a directory tree, rewriting the two Objective-C constructs that clang
+# accepts, GCC does not, and no macro can stand for: the lightweight generics of the collection classes
+# and class properties. (The other annotations are macros of cmake/ppc/darling-gcc-compat.h.) What is
+# removed is only a type annotation or an accessor declared as a method as well. Files whose text is
+# unchanged are not rewritten, so the build only redoes what changed.
+
+import os, re, sys
+
+GENERIC_CLASSES = ("NSArray", "NSMutableArray", "NSDictionary", "NSMutableDictionary", "NSSet", "NSMutableSet",
+                   "NSCountedSet", "NSOrderedSet", "NSMutableOrderedSet", "NSEnumerator", "NSMapTable",
+                   "NSHashTable", "NSOrderedCollectionDifference", "NSOrderedCollectionChange", "NSCache",
+                   "NSPointerArray", "NSFastEnumeration", "NSMeasurement")
+class_re = re.compile(r"\b(?:%s)\s*<" % "|".join(GENERIC_CLASSES))
+
+def strip_generics(text):
+    out = []
+    pos = 0
+    for m in class_re.finditer(text):
+        if m.start() < pos:
+            continue
+        i = m.end()  # just after '<'
+        depth = 1
+        while i < len(text) and depth:
+            c = text[i]
+            if c == "<": depth += 1
+            elif c == ">": depth -= 1
+            elif c in ";{}": depth = -1; break
+            i += 1
+        if depth != 0:
+            continue
+        # keep the name, drop the <...>
+        out.append(text[pos:m.start()])
+        out.append(m.group(0)[:-1].rstrip())
+        pos = i
+    out.append(text[pos:])
+    return "".join(out)
+
+prop_re = re.compile(r"@property\s*\(([^)]*)\)")
+PROPERTY_ATTRIBUTES = {"strong": "retain", "weak": "assign", "unsafe_unretained": "assign"}
+
+def fix_property(m):
+    words = [w.strip() for w in m.group(1).split(",")]
+    return "@property (" + ", ".join(PROPERTY_ATTRIBUTES.get(w, w) for w in words) + ")"
+
+def sanitize(text):
+    # The lightweight generics of the collection classes cannot be a macro: <ObjectType> after a class name.
+    text = strip_generics(text)
+    # Class properties are not known to GCC (their accessors are declared as methods as well)
+    text = re.sub(r"@property\s*\([^)]*\bclass\b[^)]*\)[^;]*;", "", text)
+    # the type parameters named K and V of a category on a generic class
+    text = re.sub(r"(?m)^([-+]\s*\(.*)$", lambda m: re.sub(r"\b[KV]\b", "id", m.group(1)), text)
+    return text
+
+def main(src, dst):
+    for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in ("submodules", "Examples", "test", "tests", ".git")]
+        rel = os.path.relpath(root, src)
+        for f in files:
+            if not f.endswith((".h", ".m", ".mm", ".c", ".S", ".s", ".inc", ".def", ".gperf")):
+                continue
+            with open(os.path.join(root, f), "rb") as fh:
+                data = fh.read().decode("utf-8", "surrogateescape")
+            if f.endswith((".h", ".m", ".mm")):
+                data = sanitize(data)
+            out = os.path.normpath(os.path.join(dst, rel, f))
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            enc = data.encode("utf-8", "surrogateescape")
+            if os.path.exists(out):
+                with open(out, "rb") as fh:
+                    if fh.read() == enc:
+                        continue
+            with open(out, "wb") as fh:
+                fh.write(enc)
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

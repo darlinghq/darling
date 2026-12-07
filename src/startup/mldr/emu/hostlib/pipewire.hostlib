@@ -1,0 +1,7 @@
+# libpipewire, through libpipewire.dylib (src/libpipewire). Only its plain functions can be called this way: clients
+# also call the method tables in the library's objects (spa_interface) and get callbacks on the library's threads,
+# which the i386 bridge does not cover yet, so the i386 slices are built without the PipeWire backends.
+library pipewire
+soname libpipewire-0.3.so.0
+cflags -I/usr/include/pipewire-0.3 -I/usr/include/spa-0.2 -D_GNU_SOURCE
+include <pipewire/pipewire.h>

@@ -27,8 +27,7 @@ void SetCPixel(short, short, const RGBColor *); void GetCPixel(short, short, RGB
 void SetGWorld(CGrafPtr, GDHandle);
 const BitMap *GetPortBitMapForCopyBits(CGrafPtr);
 void CopyBits(const BitMap *, const BitMap *, const Rect *, const Rect *, short, RgnHandle);
-typedef struct { UInt8 pat[8]; } Pat;
-void ForeColor(long); void PenPat(const Pat *); Pat *GetQDGlobalsGray(Pat *);
+void ForeColor(long); Pattern *GetQDGlobalsGray(Pattern *);
 void ClipRect(const Rect *); void PaintRgn(RgnHandle);
 short QDError(void);
 
@@ -124,7 +123,7 @@ int main(void)
 	CHECK(pic2 != NULL);
 	ForeColor(205 /* redColor */);
 	Rect a; SetRect(&a, 0, 0, 8, 8); PaintRect(&a);
-	Pat gray; GetQDGlobalsGray(&gray);
+	Pattern gray; GetQDGlobalsGray(&gray);
 	ForeColor(33 /* blackColor */); PenPat(&gray);
 	Rect b2; SetRect(&b2, 8, 0, 16, 8); PaintRect(&b2);
 	ClipRect(&all);
