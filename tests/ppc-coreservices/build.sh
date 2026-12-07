@@ -5,6 +5,8 @@
 # - ppc_carboncore (carboncore.c), linked with CarbonCore and CoreFoundation;
 # - ppc_ae (ae.c), linked with AE, and its x86_64 peer ae_peer (ae_peer.c, built with the host's clang);
 # - x86_64_ae, ae.c built for x86_64: the same checks between two x86_64 processes (both over XPC);
+# - ppc_code_fragments (code_fragments.c), linked with CarbonCore: GetSharedLibrary and FindSymbol through the loader hook,
+#   and a compile check of ../ppc-cfm/check_constants.c (LaunchCFMApp's constants against Darling's headers);
 # - ppc_ls (ls.c), linked with LaunchServices, and the application it opens documents with, ls_app (ls_app.c), built
 #   for x86_64 as ls_app_x86_64 and for ppc as ls_app_ppc; x86_64_ls, ls.c built for x86_64.
 #
@@ -36,7 +38,8 @@ ppc_cc() {
 		-isystem "$2/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
 		-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
 		-I"$CF/include" -I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
-		-I"$S/framework-include" -c "$1" -o "$3"
+		-I"$S/framework-include" -I"$S/src/frameworks/CoreServices/src/CarbonCore" -I"$S/src/libpef/include" \
+		-I"$S/src/frameworks/Carbon/LaunchCFMApp" -c "$1" -o "$3"
 }
 CS=$ROOT/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks
 
@@ -68,6 +71,14 @@ clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX
 clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-o "$OUT/x86_64_ae" "$HERE/ae.c" "$CS/AE.framework/Versions/A/AE" \
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+# the numbers of LaunchCFMApp's connection table against MacErrors.h and CodeFragments.h: compiles or does not
+ppc_cc "$S/tests/ppc-cfm/check_constants.c" "$2" "$W/check_constants.o"
+ppc_cc "$HERE/code_fragments.c" "$2" "$W/code_fragments.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_code_fragments" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/code_fragments.o" $HELPERS "$CS/CarbonCore.framework/Versions/A/CarbonCore" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
 
 ppc_cc "$HERE/ls.c" "$2" "$W/ls.o"
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_ls" \

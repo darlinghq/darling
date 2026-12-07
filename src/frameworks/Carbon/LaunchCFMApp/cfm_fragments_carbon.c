@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "cfm_fragments_carbon.h"
+
+static int16_t get_shared_library(void *ctx, const char *name, uint32_t arch, uint32_t options, void **connection)
+{
+	struct cfm_connection *c;
+	int16_t err = cfm_get_shared_library(ctx, name, arch, options, &c);
+
+	if (err == 0)
+		*connection = c;
+	return err;
+}
+
+static int16_t find_symbol(void *ctx, void *connection, const char *name, void **address, uint8_t *symbol_class)
+{
+	uint32_t found;
+	int16_t err = cfm_find_symbol(ctx, connection, name, &found, symbol_class);
+
+	if (err == 0)
+		*address = (void *)(uintptr_t)found;
+	return err;
+}
+
+static struct cfm_fragment_loader loader = { NULL, get_shared_library, find_symbol };
+
+void cfm_fragments_register_with_carbon(struct cfm_fragments *f, cfm_register_loader_fn register_loader)
+{
+	loader.ctx = f;
+	register_loader(&loader);
+}
