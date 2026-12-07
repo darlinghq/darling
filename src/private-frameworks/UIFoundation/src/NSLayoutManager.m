@@ -74,6 +74,10 @@ typedef struct {
     BOOL laying;
     // The container had no room for the next line, laying out again would go nowhere. Cleared by an invalidation.
     BOOL containerFull;
+    // The last used rect of the container estimated the lines not laid out yet.
+    BOOL usedRectEstimated;
+    // The layout reached the end of the text after an estimate: the text views are as tall as the estimate said.
+    BOOL needsResize;
     // -textStorage:edited:... brings the layout up to date itself, so the invalidation it sends does not drop it.
     BOOL suppressInvalidation;
     // Where the line fragment most recently set for a glyph range starts, for -_rollbackLatestFragment.
@@ -1019,6 +1023,18 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
     {
         [_delegate layoutManager: self didCompleteLayoutForTextContainer: [_textContainers lastObject] atEnd: atEnd];
     }
+    if (atEnd && state->usedRectEstimated) {
+        // The text views are as tall as the estimate said, which the lines now laid out replace.
+        state->usedRectEstimated = NO;
+        state->needsResize = YES;
+        [self _resizeTextViewsLater];
+    }
+}
+
+- (void) _resizeTextViewsLater {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self _sizeTextViewsIfNeeded];
+    });
 }
 
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange {
@@ -1056,7 +1072,16 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 #define DEBUG_usedRectForTextContainer 0
 #endif
 
-    [self validateGlyphsAndLayoutForContainer: container];
+    UIFLayoutState *state = layoutState(self);
+    BOOL estimates = NO;
+    if (_allowsNonContiguousLayout) {
+        // The lines not laid out are estimated, from the ones that are, so the first look at a long text does not lay
+        // it all out. Enough of it is laid out for the estimate to rest on something.
+        [self _layoutThroughGlyphIndex: 4096 belowY: -CGFLOAT_MAX];
+        estimates = laidOutGlyphEnd(self) < [_textStorage length] && !state->containerFull;
+    } else {
+        [self validateGlyphsAndLayoutForContainer: container];
+    }
     {
 
 #if DEBUG_usedRectForTextContainer
@@ -1112,6 +1137,16 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
                 NSLog(@"container is no the _extraLineFragmentTextContainer");
 #endif
             }
+        }
+
+        layoutState(self)->usedRectEstimated = estimates;
+        if (estimates && !assignFirst) {
+            // The lines to come are as tall as the last one, and as long as the average of the laid out ones.
+            NSUInteger laidEnd = laidOutGlyphEnd(self);
+            CGFloat lineHeight = fragmentAtEntry(self, NSCountRangeEntries(_glyphFragments) - 1, NULL)->rect.size.height;
+            CGFloat laidLines = lineHeight > 0 ? MAX(1, laidOutMaxY(self) / lineHeight) : 1;
+            CGFloat remainingLines = ([_textStorage length] - laidEnd) / ((CGFloat) laidEnd / laidLines);
+            result.size.height += remainingLines * lineHeight;
         }
 
 #if DEBUG_usedRectForTextContainer
@@ -1369,7 +1404,16 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     }
 }
 
+- (void) _sizeTextViewsIfNeeded {
+    UIFLayoutState *state = layoutState(self);
+    if (!state->needsResize)
+        return;
+    state->needsResize = NO;
+    [self _sizeTextViews];
+}
+
 - (void) _sizeTextViews {
+    layoutState(self)->needsResize = NO;
     for (NSTextContainer *container in [NSArray arrayWithArray: _textContainers])
         [[container textView] sizeToFit];
 }
@@ -1577,6 +1621,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 #endif
 
     [self validateGlyphsAndLayoutForContainer: container];
+    // A caller that asks for the whole layout goes on to place things by the text: its views are as tall as the text.
+    // Not while a view draws: that goes through the main queue.
+    if (_UIFoundationCurrentCGContext() == NULL)
+        [self _sizeTextViewsIfNeeded];
 }
 
 - (void) ensureLayoutForGlyphRange: (NSRange) glyphRange {
