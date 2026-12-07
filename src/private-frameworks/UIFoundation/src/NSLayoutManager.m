@@ -74,6 +74,10 @@ typedef struct {
     BOOL laying;
     // The container had no room for the next line, laying out again would go nowhere. Cleared by an invalidation.
     BOOL containerFull;
+    // -textStorage:edited:... brings the layout up to date itself, so the invalidation it sends does not drop it.
+    BOOL suppressInvalidation;
+    // Where the line fragment most recently set for a glyph range starts, for -_rollbackLatestFragment.
+    NSUInteger lastInserted;
 }
 @end
 
@@ -125,6 +129,7 @@ static UIFLayoutState *layoutState(NSLayoutManager *self) {
     UIFLayoutState *state = objc_getAssociatedObject(self, &layoutStateKey);
     if (state == nil) {
         state = [[UIFLayoutState alloc] init];
+        state->lastInserted = NSNotFound;
         objc_setAssociatedObject(self, &layoutStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [state release];
     }
@@ -582,9 +587,29 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
     return [_textStorage length];
 }
 
+// The typesetter takes back the fragments of the line it is laying out when a word turns out to need the next line. They
+// are the ones it set last, which are not the last entries when it relays out paragraphs in the middle of the layout.
 - (void) _rollbackLatestFragment {
-    NSRangeEntriesRemoveEntryAtIndex(_glyphFragments,
-                                     NSCountRangeEntries(_glyphFragments) - 1);
+    UIFLayoutState *state = layoutState(self);
+    NSUInteger count = NSCountRangeEntries(_glyphFragments);
+    NSUInteger entry = NSNotFound;
+    NSRange range = NSMakeRange(0, 0);
+    if (state->lastInserted != NSNotFound) {
+        entry = firstEntryEndingAfterGlyph(self, state->lastInserted);
+        if (entry < count)
+            fragmentAtEntry(self, entry, &range);
+        if (entry >= count || range.location != state->lastInserted)
+            entry = NSNotFound;
+    }
+    if (entry == NSNotFound || count == 0)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"-[NSLayoutManager _rollbackLatestFragment]: no line fragment was set before"];
+    NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, entry);
+    state->lastInserted = NSNotFound;
+    if (entry > 0) {
+        fragmentAtEntry(self, entry - 1, &range);
+        state->lastInserted = range.location;
+    }
 }
 
 - (NSFont *) _fontForGlyphRange: (NSRange) glyphRange {
@@ -1146,6 +1171,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 
     insert->leftToRight = (bidiLevel & 1) == 0;
     NSRangeEntryInsert(_glyphFragments, glyphRange, insert);
+    layoutState(self)->lastInserted = glyphRange.location;
 }
 
 - (void) setLineFragmentRect: (NSRect) rect
@@ -1259,6 +1285,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
           NSStringFromRange(charRange), isSoft ? @"YES" : @"NO", actualRangep);
 #endif
 
+    if (layoutState(self)->suppressInvalidation)
+        return;
+
     // The lines after the paragraphs change place with them, so the layout goes from the first paragraph on, and comes
     // back when it is needed.
     NSUInteger length = [_textStorage length];
@@ -1345,6 +1374,118 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         [[container textView] sizeToFit];
 }
 
+// The largest range of text a edit relays out on the spot: a larger one is laid out when it is needed.
+#define MAX_EAGER_RELAYOUT_GLYPHS 8192
+
+// An edit replaced range (in the text as it is now) with text that is changeInLength longer than what it replaced.
+// Layout does not go from the paragraphs the edit touched on: the lines of those paragraphs are laid out again, and the
+// lines after them move by the glyphs the edit added and by the height it gave the paragraphs, which is cheaper than
+// laying them out and does not need them to be laid out at all.
+// Returns whether the layout is complete to the end of the text after the update, which the delegate is told of.
+- (BOOL) _updateLayoutForEditedRange: (NSRange) range changeInLength: (NSInteger) delta {
+    if (_layoutInvalid)
+        return NO;
+
+    // Editing that changed nothing sends no range: the text storage marks it with (-1, -1).
+    if (range.location == NSNotFound || range.location == NSUIntegerMax)
+        return NO;
+
+    UIFLayoutState *state = layoutState(self);
+    // The text may fit the container where it did not.
+    state->containerFull = NO;
+    NSString *string = [_textStorage string];
+    NSUInteger length = [string length];
+    NSUInteger laidEnd = laidOutGlyphEnd(self);
+    // An edit at the very end changes the last line: it, and the extra line fragment after it, are laid out again.
+    NSUInteger start = MIN(range.location, length > 0 ? length - 1 : 0);
+    if (start < length)
+        start = [string paragraphRangeForRange: NSMakeRange(start, 0)].location;
+    // Nothing is laid out from the edit on: only what the end of the text added to the last line has to go.
+    if (start >= laidEnd) {
+        truncateLayout(self, start);
+        return NO;
+    }
+
+    // The paragraphs the edit touched, in the text as it is now and as it was.
+    NSUInteger editEnd = MIN(NSMaxRange(range), length);
+    NSUInteger end = length;
+    if (editEnd < length)
+        end = NSMaxRange([string paragraphRangeForRange: NSMakeRange(editEnd, 0)]);
+    NSInteger oldEnd = (NSInteger) end - delta;
+
+    NSUInteger first = firstEntryEndingAfterGlyph(self, start);
+    NSUInteger last = oldEnd > (NSInteger) start ? firstEntryEndingAfterGlyph(self, oldEnd - 1) : first;
+    NSRange firstRange = NSMakeRange(NSNotFound, 0), lastRange = NSMakeRange(NSNotFound, 0);
+    NSTextContainer *container = [_textContainers count] > 0 ? [_textContainers objectAtIndex: 0] : nil;
+    BOOL patchable = oldEnd > (NSInteger) start && (NSUInteger) oldEnd < laidEnd && end - start <= MAX_EAGER_RELAYOUT_GLYPHS &&
+            last < NSCountRangeEntries(_glyphFragments) && typesetterLaysOutParts(_typesetter) &&
+            ![_typesetter _hasPerGlyphData] && container != nil && [container class] == [NSTextContainer class] &&
+            [container isSimpleRectangularTextContainer] && [container maximumNumberOfLines] == 0;
+    if (patchable) {
+        fragmentAtEntry(self, first, &firstRange);
+        fragmentAtEntry(self, last, &lastRange);
+        // The lines are laid out by paragraph, which the paragraphs before and after the edit then still are.
+        patchable = firstRange.location == start && NSMaxRange(lastRange) == (NSUInteger) oldEnd;
+    }
+    if (!patchable) {
+        truncateLayout(self, start);
+        return NO;
+    }
+
+    // Take the lines of the paragraphs away and move the glyph ranges of the lines after them.
+    NSUInteger removed = last - first + 1;
+    while (removed-- > 0)
+        NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, last--);
+    CGFloat oldBottom = first < NSCountRangeEntries(_glyphFragments) ? fragmentAtEntry(self, first, NULL)->rect.origin.y : 0;
+    if (delta != 0)
+        NSRangeEntriesExpandAndWipe(_glyphFragments, NSMakeRange((NSUInteger) oldEnd, 0), delta);
+
+    // Lay the paragraphs out again.
+    NSUInteger next = start;
+    state->laying = YES;
+    @try {
+        [_typesetter _layoutGlyphsInLayoutManager: self
+                             startingAtGlyphIndex: start
+                           endingBeforeGlyphIndex: end
+                         maxNumberOfLineFragments: 0
+                                   nextGlyphIndex: &next];
+    } @catch (id exception) {
+        state->laying = NO;
+        truncateLayout(self, start);
+        @throw;
+    }
+    state->laying = NO;
+    NSUInteger after = firstEntryEndingAfterGlyph(self, end);
+    NSRange afterRange = NSMakeRange(NSNotFound, 0);
+    if (after < NSCountRangeEntries(_glyphFragments))
+        fragmentAtEntry(self, after, &afterRange);
+    if (next != end || after == 0 || afterRange.location != end) {
+        // The lines did not come out as the paragraphs: what is after them is not where the layout says.
+        truncateLayout(self, start);
+        return NO;
+    }
+
+    // The lines after the paragraphs move down, or up, by what the paragraphs grew by.
+    CGFloat shift = NSMaxY(fragmentAtEntry(self, after - 1, NULL)->rect) - oldBottom;
+    if (shift != 0) {
+        NSUInteger count = NSCountRangeEntries(_glyphFragments);
+        for (NSUInteger entry = after; entry < count; entry++) {
+            NSGlyphFragment *fragment = fragmentAtEntry(self, entry, NULL);
+            fragment->rect.origin.y += shift;
+            fragment->usedRect.origin.y += shift;
+            fragment->location.y += shift;
+        }
+        if (!NSEqualRects(_extraLineFragmentRect, NSZeroRect)) {
+            _extraLineFragmentRect.origin.y += shift;
+            _extraLineFragmentUsedRect.origin.y += shift;
+        }
+        // Lines moved down past the end of the container are not lines of it.
+        if (laidOutMaxY(self) > [container containerSize].height)
+            truncateLayout(self, start);
+    }
+    return laidOutGlyphEnd(self) >= length;
+}
+
 - (void) textStorage: (NSTextStorage *) storage
                   edited: (NSUInteger) editedMask
                    range: (NSRange) range
@@ -1367,13 +1508,23 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     // comes before the layout is brought up to date, which sets the sizes of the attachments of the paragraphs it lays out.
     adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
 
-    [self invalidateGlyphsForCharacterRange: invalidateRange
-                             changeInLength: changeInLength
-                       actualCharacterRange: &actualRange];
+    // The invalidation reaches subclasses, but this method knows what the edit moved, so it keeps what the edit left
+    // alone (see -_updateLayoutForEditedRange:changeInLength:).
+    UIFLayoutState *state = layoutState(self);
+    state->suppressInvalidation = YES;
+    @try {
+        [self invalidateGlyphsForCharacterRange: invalidateRange
+                                 changeInLength: changeInLength
+                           actualCharacterRange: &actualRange];
 
-    [self invalidateLayoutForCharacterRange: actualRange
-                                     isSoft: NO
-                       actualCharacterRange: &actualRange];
+        [self invalidateLayoutForCharacterRange: actualRange
+                                         isSoft: NO
+                           actualCharacterRange: &actualRange];
+    } @finally {
+        state->suppressInvalidation = NO;
+    }
+    BOOL completed = [self _updateLayoutForEditedRange: invalidateRange.location == NSNotFound ? range : NSUnionRange(range, invalidateRange)
+                                        changeInLength: changeInLength];
 
     [self invalidateDisplayForCharacterRange: actualRange];
     [self _sizeTextViews];
@@ -1400,6 +1551,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         NSRangeEntriesVerify(_rangeToTemporaryAttributes,
                              [_textStorage length]);
     }
+
+    // Last, so that a delegate that colours the edited text finds the temporary attributes where the edit left them.
+    if (completed && [_delegate respondsToSelector: @selector(layoutManager:didCompleteLayoutForTextContainer:atEnd:)])
+        [_delegate layoutManager: self didCompleteLayoutForTextContainer: [_textContainers lastObject] atEnd: YES];
 }
 
 - (void) textContainerChangedGeometry: (NSTextContainer *) container {
