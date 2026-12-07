@@ -460,6 +460,9 @@ Stop and ask a maintainer instead of proceeding when:
 - [ ] Tests added from contract/standards/observation; vectors cited
 - [ ] Provenance note included
 - [ ] New dependencies' licenses checked
+- [ ] Required packages installed during this task are covered by the
+      installation/build documentation for the relevant OS; missing entries
+      and newly introduced dependencies are documented in this PR
 
 
 ## 12. Agent skills for working on Darling
@@ -476,3 +479,48 @@ install them for Claude Code and other agents.
 - The skills describe *how* to do things. This file describes *what* is
   allowed. Where they conflict, this file wins.
 - Improvements to the skills go to the darling-skills repository, not here.
+
+## 13. Keep installation and build documentation current
+
+Users must be able to build the current master branch by following the
+installation and build instructions for their operating system.
+
+- When you install an additional package to build, install, or run Darling,
+  check whether the instructions for that operating system already list it.
+  If it is required and missing, update those instructions.
+- This applies both to dependencies introduced by your change and to
+  existing dependencies whose omission you discover while working.
+- Include the documentation update in the same PR as your changes. Before
+  submitting the PR, review the packages installed during the task and
+  ensure every required dependency is documented.
+- Use the correct package names and installation commands for the relevant
+  operating system, distribution, and version. Do not assume package names
+  are identical across distributions.
+- Distinguish required dependencies from optional feature dependencies.
+  Document any additional repository setup or minimum version needed.
+- Packages used only for temporary debugging or agent tooling do not belong
+  in the general installation instructions.
+
+### What not to do
+
+- Do not install a required package locally and leave the corresponding
+  installation or build instructions unchanged.
+- Do not defer dependency documentation to a later PR or assume users will
+  discover missing packages from build errors.
+- Do not record required dependencies only in the PR description, commit
+  message, issue, or agent notes. Update the user-facing instructions.
+- Do not copy your entire local package list into the documentation.
+  Include only dependencies Darling actually needs, with optional ones
+  clearly identified.
+- Do not guess package names, supported versions, or installation commands
+  for operating systems you have not checked.
+- Do not remove dependencies from the instructions merely because your
+  own machine builds without explicitly installing them; they may already
+  be installed or provided transitively.
+- Do not change unrelated OS instructions without evidence that the same
+  dependency or correction applies there.
+
+### Verification
+
+- State which operating system and version you used to verify the updated
+  instructions. Do not claim verification on systems you did not test.

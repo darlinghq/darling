@@ -9,9 +9,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cfm_bridge.h"
 #include "cfm_host.h"
 
-enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8 };
+enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16 };
 
 /* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
    ran at all (a register it may change did change) and came back to the return trap. */
@@ -30,6 +31,10 @@ struct pefrun {
 	unsigned exit_handler_count;
 	struct { uint8_t *host; uint32_t length; unsigned prot; } regions[PEFRUN_MAX_REGIONS];
 	unsigned region_count;
+	/* the bridge routines the guest called, in order, and the r3 each was called with */
+	const struct cfm_bridge_routine *bridge_calls[PEFRUN_MAX_BRIDGES];
+	uint32_t bridge_args[PEFRUN_MAX_BRIDGES];
+	unsigned bridge_call_count;
 };
 
 extern struct pefrun pefrun;
@@ -38,8 +43,15 @@ extern struct pefrun pefrun;
 int pefrun_init(void);
 /* Clears the guest memory and the record above, ready for the next fragment. */
 void pefrun_reset(void);
+/* The environment the bridge routines run in. The harness fills in guest, so that a routine can reach the arena; the
+   caller supplies the rest and keeps it valid until the next call to this function. */
+void pefrun_set_bridge_env(struct cfm_bridge_env *env);
 /* The host that maps from the arena, resolves libSystem's write to a trap stub and calls through the interpreter. */
 const struct cfm_host *pefrun_cfm_host(void);
+/* Calls the code at entry the way a Mach-O caller does: pc = entry, r3 = arg, r2 and r12 hold values that are no
+   vector's, LR at the return trap. Recorded in pefrun.calls like host.call, with entry in the tvect field, but r2 is
+   not expected back as it was. Returns r3. */
+uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg);
 /* Calls the vectors registered with at_exit, in the order registered (cfm_host.h says no more) */
 void pefrun_run_exit_handlers(void);
 

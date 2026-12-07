@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Runs the PEF fixtures of tests/ppc-cfm through LaunchCFMApp's core (cfm_prepare, cfm_run) on a host whose guest
    is Dolphin's PowerPC interpreter (pefrun.c); no Darling build is needed. Usage:
-   test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|<a runtime mutant>] [scenario...]
-   Scenarios: hello, lifecycle, init-high, init-fails, missing-lib, missing-sym, weak-lib, setjmp, foreign-range, foreign-key, slots (all by default).
+   test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|thunk-no-toc|<a runtime mutant>] [scenario...]
+   Scenarios: hello, lifecycle, init-high, init-fails, missing-lib, missing-sym, weak-lib, thunk, setjmp, foreign-range, foreign-key, slots (all by default).
    A mutant breaks one thing a run must notice; its ctest entry passes only if the named check then fails.
    The expected outputs are written out here, not taken from fixture.h. */
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "cfm_run.h"
+#include "cfm_upp.h"
 #include "fixture.h"
 #include "pefrun.h"
 
@@ -46,7 +47,13 @@ static int runtime_mutant = -1;
 
 static int checks, failures;
 static const char *scenario;
-static int mutate_skip_r2, mutate_swap_init_main, mutate_break_reloc;
+static int mutate_skip_r2, mutate_swap_init_main, mutate_break_reloc, mutate_thunk_no_toc;
+
+/* The main of the thunk scenario, a PEF procedure that a Mach-O caller reaches through a reverse thunk, in the container
+   of hello: r3 += (the message address at 12(r2)) - r2, which is 16 only if r2 is the data section; then it stores r2
+   at 8(r2), so the test sees the r2 the procedure ran with. Our own encodings, checked against the toolchain's as:
+   lwz r4,12(r2); subf r4,r2,r4; add r3,r3,r4; stw r2,8(r2); blr. */
+static const uint32_t thunk_callee_code[5] = { 0x8082000C, 0x7C822050, 0x7C632214, 0x90420008, 0x4E800020 };
 
 #define CHECK(name, cond) do { \
 	checks++; \
@@ -100,11 +107,18 @@ static void check_calls(unsigned want)
    into one of section 0 */
 static size_t build(const char *name, uint8_t *b)
 {
-	size_t len = fixture_build(name, b, FX_MAX);
+	int thunk = strcmp(name, "thunk") == 0;
+	size_t len = fixture_build(thunk ? "hello" : name, b, FX_MAX);
 
 	if (len == 0) {
 		printf("%s: no such fixture\n", name);
 		exit(2);
+	}
+	if (thunk) {
+		unsigned i;
+
+		for (i = 0; i < 24; i++)
+			fx_put32(b + FX_CODE_AT + 4 * i, i < 5 ? thunk_callee_code[i] : INSN_NOP);
 	}
 	if (mutate_break_reloc)
 		b[pefrun_be32(b + 40 + 2 * 28 + 20) + FX_RELOC_AREA + 5] = 0x00;
@@ -313,6 +327,40 @@ static void run_weak(void)
 	CHECK("output is empty", output_is(""));
 }
 
+/* A Mach-O caller reaches a PEF procedure through its reverse thunk (cfm_upp.c): the thunk must make r2 the vector's
+   TOC base before the procedure reads it, hand the procedure the caller's arguments and let it return to the caller.
+   thunk-no-toc turns the thunk's load of r2 into a nop. */
+static void run_thunk(void)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_upp u;
+	uint32_t thunk = 0, again = 0, vector = 0, toc, result;
+	const struct pefrun_call *c;
+
+	scenario = "thunk";
+	prepare_ok("thunk", b, &f);
+	vector = f.entries.main.address;
+	toc = pefrun_be32(pefrun_host(vector) + 4);
+	CHECK("the thunk pool is set up", cfm_upp_init(&u, pefrun_cfm_host()));
+	CHECK("a thunk is made for main's vector", cfm_upp_thunk(&u, vector, &thunk) && thunk != 0 && thunk != vector);
+	CHECK("the thunk is in an executable page", pefrun.region_count == 3
+		&& pefrun.regions[2].prot == (CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC));
+	if (mutate_thunk_no_toc)
+		pefrun_patch(thunk + 12, INSN_NOP);  /* lwz r2,4(r12) */
+	result = pefrun_call_macho(thunk, 1000);
+	c = &pefrun.calls[0];
+	printf("  call: entry 0x%08x, r2 on entry 0x%08x, returned r3 0x%08x, r2 0x%08x, r1 0x%08x\n", c->tvect, c->r2_in, c->r3,
+		c->r2, c->r1);
+	CHECK("the guest came back to its caller", pefrun.call_count == 1 && c->returned);
+	CHECK("the caller's r2 was no vector's TOC base", c->r2_in != toc);
+	CHECK("inside the procedure r2 was the vector's TOC base", pefrun_be32(pefrun.regions[1].host + 8) == toc);
+	CHECK("the procedure got the caller's r3 and its TOC loads worked: 1000 + 16", result == 1016);
+	CHECK("r1 balanced", c->r1 == c->r1_in);
+	CHECK("the same vector gives the same thunk", cfm_upp_thunk(&u, vector, &again) && again == thunk);
+	cfm_upp_destroy(&u);
+}
+
 static void scenario_run(const char *name)
 {
 	if (strcmp(name, "hello") == 0)
@@ -329,6 +377,8 @@ static void scenario_run(const char *name)
 		run_import_failure("missing-sym", PEF_ERR_IMPORT_SYMBOL, CFM_MISS_SYMBOL, "StdCLib", "nosuch");
 	else if (strcmp(name, "weak-lib") == 0)
 		run_weak();
+	else if (strcmp(name, "thunk") == 0)
+		run_thunk();
 	else if (strcmp(name, "setjmp") == 0)
 		run_setjmp();
 	else if (strcmp(name, "foreign-range") == 0 || strcmp(name, "foreign-key") == 0)
@@ -343,7 +393,7 @@ static void scenario_run(const char *name)
 
 int main(int argc, char **argv)
 {
-	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib", "setjmp", "foreign-range", "foreign-key", "slots" };
+	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib", "thunk", "setjmp", "foreign-range", "foreign-key", "slots" };
 	int i, from = 1;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);  /* a crash must not lose the lines before it */
@@ -356,6 +406,8 @@ int main(int argc, char **argv)
 			mutate_swap_init_main = 1;
 		else if (strcmp(m, "break-reloc") == 0)
 			mutate_break_reloc = 1;
+		else if (strcmp(m, "thunk-no-toc") == 0)
+			mutate_thunk_no_toc = 1;
 		else {
 			unsigned which;
 
@@ -363,7 +415,7 @@ int main(int argc, char **argv)
 				if (strcmp(m, runtime_mutants[which].name) == 0)
 					runtime_mutant = (int)which;
 			if (runtime_mutant < 0) {
-				fprintf(stderr, "usage: test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|<runtime mutant: see runtime_mutants>] [scenario...]\n");
+				fprintf(stderr, "usage: test_pef_run [--mutate=skip-r2-restore|swap-init-main|break-reloc|thunk-no-toc|<runtime mutant: see runtime_mutants>] [scenario...]\n");
 				return 2;
 			}
 		}

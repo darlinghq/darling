@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "cfm_bridge.h"
 #include "emu/ppc/emu_ppc_backend.h"
 
 uint32_t darling_ppc_abi_version(void);
@@ -34,15 +35,21 @@ enum {
 	SECTIONS_AT = ARENA_BASE + 0x1000,
 	STACK_TOP = ARENA_BASE + ARENA_SIZE - 64,  /* 16-byte aligned, with a 64 byte frame above it */
 	TRAP_WRITE = 1, TRAP_RETURN = 0x100,  /* the r0 of the harness's sc; unrelated to Darwin's numbers */
+	TRAP_BRIDGE = 0x200,  /* + the index of the bridge routine in bridges */
 	INSN_LI_R0 = 0x38000000, INSN_LI_R2_0 = 0x38400000, INSN_SC = 0x44000002, INSN_BLR = 0x4E800020,
 	SENTINEL = 0x5E5E5E5Eu,  /* what r4 to r11 hold on entry, to see that the guest ran */
+	MACHO_R2 = ARENA_BASE + 0x400, MACHO_R12 = 0xBAD0C012u,  /* what a Mach-O caller leaves in r2 (an address, in no
+		section) and r12: nobody's vector */
 };
 
 struct pefrun pefrun;
 static uint8_t *arena;
 static uint32_t stub_next, tvect_next, section_next, host_page, resets;
 static int returned;
-static char fault[128];
+static char fault[160];
+static const struct cfm_bridge_routine *bridges[PEFRUN_MAX_BRIDGES];
+static unsigned bridge_count;
+static struct cfm_bridge_env *bridge_env;
 
 uint32_t pefrun_be32(const uint8_t *p)
 {
@@ -92,6 +99,8 @@ void pefrun_reset(void)
 		mprotect(pefrun.regions[i].host, round_up(pefrun.regions[i].length, host_page), PROT_READ | PROT_WRITE);
 	memset(arena, 0, ARENA_SIZE);
 	memset(&pefrun, 0, sizeof pefrun);
+	bridge_count = 0;
+	bridge_env = NULL;
 	stub_next = STUBS_AT;
 	tvect_next = TVECTS_AT;
 	/* each fragment starts its sections elsewhere, so that no check can pass on a constant r2 */
@@ -109,6 +118,47 @@ static void full(const char *what)
 
 /* ---- the backend's callbacks ---- */
 
+/* Any address in the arena, read-only regions included: a routine that writes into one dies of the host's fault, as
+   the real launcher would of the guest's */
+static uint8_t *bridge_guest(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx;
+	return in_arena(address, length) ? pefrun_host(address) : NULL;
+}
+
+void pefrun_set_bridge_env(struct cfm_bridge_env *env)
+{
+	bridge_env = env;
+	env->guest = bridge_guest;
+}
+
+/* A bridge routine is called as the PowerPC calling convention says: arguments in r3 to r10, the result in r3 */
+static enum emu_ppc_next on_bridge_call(struct emu_ppc_cpu *cpu, unsigned index)
+{
+	uint32_t args[CFM_BRIDGE_ARGS], result;
+	const char *message;
+	unsigned i;
+
+	if (bridge_env == NULL) {
+		snprintf(fault, sizeof fault, "bridge routine %s called with no environment", bridges[index]->name);
+		return EMU_PPC_STOP;
+	}
+	if (pefrun.bridge_call_count == PEFRUN_MAX_BRIDGES)
+		full("bridge calls");
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		args[i] = cpu->gpr[3 + i];
+	pefrun.bridge_calls[pefrun.bridge_call_count] = bridges[index];
+	pefrun.bridge_args[pefrun.bridge_call_count++] = args[0];
+	result = args[0];
+	message = bridges[index]->fn(bridge_env, args, &result);
+	if (message != NULL) {
+		snprintf(fault, sizeof fault, "%s", message);
+		return EMU_PPC_STOP;
+	}
+	cpu->gpr[3] = result;
+	return EMU_PPC_CONTINUE;
+}
+
 static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
 {
 	uint32_t fd = cpu->gpr[3], buf = cpu->gpr[4], len = cpu->gpr[5];
@@ -118,6 +168,8 @@ static enum emu_ppc_next on_system_call(struct emu_ppc_cpu *cpu, uint32_t inst)
 		returned = 1;
 		return EMU_PPC_STOP;
 	}
+	if (cpu->gpr[0] >= TRAP_BRIDGE && cpu->gpr[0] - TRAP_BRIDGE < bridge_count)
+		return on_bridge_call(cpu, cpu->gpr[0] - TRAP_BRIDGE);
 	if (cpu->gpr[0] != TRAP_WRITE) {
 		snprintf(fault, sizeof fault, "sc with unknown trap number %u at pc 0x%08x", cpu->gpr[0], cpu->pc);
 		return EMU_PPC_STOP;
@@ -248,6 +300,26 @@ static int host_lookup(void *ctx, const char *path, const char *name, uint32_t *
 	return 1;
 }
 
+/* Like write: `li r0,id; sc; li r2,0; blr` with an id of its own per routine. Asking again for a routine gives
+   another stub, as the core asks once per import. */
+static int host_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address)
+{
+	uint8_t *p;
+
+	(void)ctx;
+	if (bridge_count == PEFRUN_MAX_BRIDGES || stub_next + 16 > TVECTS_AT)
+		return 0;
+	p = pefrun_host(stub_next);
+	pefrun_put32(p, INSN_LI_R0 | (TRAP_BRIDGE + bridge_count));
+	pefrun_put32(p + 4, INSN_SC);
+	pefrun_put32(p + 8, INSN_LI_R2_0);
+	pefrun_put32(p + 12, INSN_BLR);
+	bridges[bridge_count++] = routine;
+	*address = stub_next;
+	stub_next += 16;
+	return 1;
+}
+
 static int host_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 {
 	(void)ctx;
@@ -259,28 +331,28 @@ static int host_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	return 1;
 }
 
-/* The thunk: r2 and the entry from the vector, r1 16-byte aligned, LR at the return trap. A guest that does not
-   come back is recorded and gives 0xFFFFFFFF. */
-static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
+/* Runs the guest and records the call, with LR at the return trap and r1 16-byte aligned. Through a vector (host.call)
+   the entry is the vector's first word, r2 its second and r12 its address; as a Mach-O caller (pefrun_call_macho) the
+   entry is the address and r2 and r12 are junk. A guest that does not come back is recorded and gives 0xFFFFFFFF. */
+static uint32_t run_guest(uint32_t address, int macho, uint32_t arg)
 {
 	struct emu_ppc_cpu cpu;
 	struct pefrun_call *c;
 	int i, touched = 0;
 
-	(void)ctx;
 	if (pefrun.call_count == PEFRUN_MAX_CALLS)
 		full("calls");
 	c = &pefrun.calls[pefrun.call_count++];
 	memset(c, 0, sizeof *c);
-	c->tvect = tvect;
-	if (!in_arena(tvect, 8))
+	c->tvect = address;
+	if (!macho && !in_arena(address, 8))
 		return 0xFFFFFFFFu;
 	memset(&cpu, 0, sizeof cpu);
-	cpu.pc = pefrun_be32(pefrun_host(tvect));
-	cpu.gpr[2] = pefrun_be32(pefrun_host(tvect + 4));
+	cpu.pc = macho ? address : pefrun_be32(pefrun_host(address));
+	cpu.gpr[2] = macho ? MACHO_R2 : pefrun_be32(pefrun_host(address + 4));
 	for (i = 4; i < 12; i++)
 		cpu.gpr[i] = SENTINEL;
-	cpu.gpr[12] = tvect;
+	cpu.gpr[12] = macho ? MACHO_R12 : address;
 	cpu.gpr[3] = arg;
 	cpu.gpr[1] = STACK_TOP;
 	cpu.lr = RETURN_TRAP;
@@ -297,11 +369,28 @@ static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 	for (i = 4; i < 12; i++)
 		touched |= cpu.gpr[i] != SENTINEL;
 	c->returned = 1;
-	c->ran = touched || cpu.gpr[12] != tvect || cpu.gpr[3] != arg;
+	c->ran = touched || cpu.gpr[12] != (macho ? MACHO_R12 : address) || cpu.gpr[3] != arg;
 	c->r3 = cpu.gpr[3];
 	c->r2 = cpu.gpr[2];
 	c->r1 = cpu.gpr[1];
 	return c->r3;
+}
+
+static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	(void)ctx;
+	return run_guest(tvect, 0, arg);
+}
+
+uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg)
+{
+	return run_guest(entry, 1, arg);
+}
+
+/* Nothing to flush on an interpreter */
+static void host_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx; (void)address; (void)length;
 }
 
 static void host_at_exit(void *ctx, uint32_t tvect)
@@ -322,8 +411,9 @@ void pefrun_run_exit_handlers(void)
 
 const struct cfm_host *pefrun_cfm_host(void)
 {
-	static const struct cfm_host host = { NULL, host_map, host_protect, host_open_library, host_lookup,
-		host_alloc_tvect, host_call, host_at_exit };
+	static const struct cfm_host host = { .map = host_map, .protect = host_protect, .open_library = host_open_library,
+		.lookup = host_lookup, .alloc_tvect = host_alloc_tvect, .call = host_call, .at_exit = host_at_exit,
+		.bridge = host_bridge, .flush = host_flush };
 
 	return &host;
 }

@@ -19,3 +19,14 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   container data of the QueryCSV PowerPC build (`pefimports`, #3204): `__setjmp` and `longjmp` are class 2,
   `__C_phase` and `__target_for_exit` class 1. No binary's code was read, StdCLib's included. Apple's open
   Libc (rung 1) has a PowerPC `setjmp` of its own, for Darwin's jmp_buf; it was not used here.
+- `cfm_qd.c` (InitGraf's fill of the QuickDraw globals): Inside Macintosh, "Imaging With QuickDraw" chapter 2
+  (InitGraf, Table 2-1, Listing 2-1; the BitMap record), chapter 3 (the Pattern record), chapter 8 (the Cursor
+  record). Apple's public archive PDF; no binary was read and the values come from Darling's own QuickDraw.
+- `cfm_bridge.c` (the other classic initialization calls): Inside Macintosh, "Macintosh Toolbox Essentials"
+  chapters 3, 4 and 6 (InitMenus, InitWindows, InitDialogs), "Text" chapter 4 (InitFonts), "Memory" chapter 2
+  (MaxApplZone), "Imaging With QuickDraw" chapter 8 (InitCursor). Apple's public archive PDFs; no binary was read.
+- `cfm_upp.c`: chapter 2, "Transition Vectors" (the `{code, TOC}` pair the thunk loads) and the Mac OS X ABI Function Call
+  Guide, 32-bit PowerPC (r0, r2 and r12 are volatile, so the thunk may use them and need not save r2). The six words are
+  our own encodings from the D, XL and XFX instruction formats of "PowerPC Microprocessor Family: The Programming
+  Environments"; `tests/ppc-cfm/check_upp.c` compares them with the output of the toolchain's assembler. No binary was
+  read or disassembled.

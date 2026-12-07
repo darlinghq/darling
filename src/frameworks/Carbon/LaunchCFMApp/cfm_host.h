@@ -7,6 +7,8 @@
 
 #include <stdint.h>
 
+struct cfm_bridge_routine;
+
 #define CFM_PAGE_SHIFT 12  /* the guest page, src/startup/mldr/emu/emu_guest_alloc32.h */
 #define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
 
@@ -31,6 +33,14 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
+	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
+	   routine->fn with the call's r3 to r10 and return its result in r3. Nonzero if the host has it. May be NULL
+	   in a host that has no routines. */
+	int (*bridge)(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address);
+	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
+	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
+	   run time (cfm_upp.h). */
+	void (*flush)(void *ctx, uint32_t address, uint32_t length);
 };
 
 #endif
