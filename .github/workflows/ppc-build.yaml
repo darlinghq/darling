@@ -11,7 +11,7 @@ name: PowerPC slice build
 # from the DEB job's.
 #
 # It runs on pushes to the default branch, nightly and on request. The pull_request trigger is only for a change to this
-# file, so that the job can prove itself on its own pull request.
+# file, the toolchain recipe or the ppc build rules, so that those prove themselves on their own pull request.
 
 on:
   push:
@@ -20,8 +20,12 @@ on:
   - cron: '37 2 * * *'
   workflow_dispatch:
   pull_request:
+    branches: [master]
     paths:
     - '.github/workflows/ppc-build.yaml'
+    - 'tools/ppc-toolchain/**'
+    - 'cmake/darling_ppc.cmake'
+    - 'cmake/ppc/**'
 
 # A run of the default branch is never cancelled: it is the nightly proof.
 concurrency:
