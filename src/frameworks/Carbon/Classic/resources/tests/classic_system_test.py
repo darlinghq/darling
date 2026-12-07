@@ -574,6 +574,99 @@ def itl2_checks(res):
                   t.run(t.back, b"hello  world", 9, -1) == 7)
 
 
+# --- 'itl4' -------------------------------------------------------------------------------------------------------
+# The token codes of IM: Text, Script Manager, "Token Codes", pp. 6-58 to 6-61, and the summary.
+TOKEN = dict(Unknown=0, White=1, Alpha=4, Numeric=5, NewLine=6, LeftParen=16, RightParen=17, LeftBracket=18,
+             RightBracket=19, LeftCurly=20, RightCurly=21, LeftEnclose=22, RightEnclose=23, Plus=24, Minus=25,
+             Asterisk=26, Divide=27, PlusMinus=28, Slash=29, BackSlash=30, Less=31, Great=32, Equal=33,
+             LessEqual1=35, GreatEqual1=37, NotEqual=40, Exclam=43, Tilde=44, Comma=45, Period=46, Left2Quote=47,
+             Right2Quote=48, Left1Quote=49, Right1Quote=50, Quote2=51, Quote1=52, Semicolon=53, Percent=54,
+             Caret=55, Underline=56, Ampersand=57, AtSign=58, Bar=59, Question=60, Pi=61, Root=62, Sigma=63,
+             Integral=64, Micro=65, CapPi=66, Infinity=67, Colon=68, Hash=69, Dollar=70, NoBreakSpace=71,
+             Fraction=72, IntlCurrency=73, LeftSingGuillemet=74, RightSingGuillemet=75, PerThousand=76, Ellipsis=77,
+             CenterDot=78)
+# Character code (Standard Roman, Table A-3) to token name, for everything that is a fixed token.
+FIXED = {0x28: "LeftParen", 0x29: "RightParen", 0x5B: "LeftBracket", 0x5D: "RightBracket", 0x7B: "LeftCurly",
+         0x7D: "RightCurly", 0xC7: "LeftEnclose", 0xC8: "RightEnclose", 0x2B: "Plus", 0x2D: "Minus", 0x2A: "Asterisk",
+         0xD6: "Divide", 0xB1: "PlusMinus", 0x2F: "Slash", 0x5C: "BackSlash", 0x3C: "Less", 0x3E: "Great",
+         0x3D: "Equal", 0xB2: "LessEqual1", 0xB3: "GreatEqual1", 0xAD: "NotEqual", 0x21: "Exclam", 0x7E: "Tilde",
+         0x2C: "Comma", 0x2E: "Period", 0xD2: "Left2Quote", 0xD3: "Right2Quote", 0xD4: "Left1Quote",
+         0xD5: "Right1Quote", 0x22: "Quote2", 0x27: "Quote1", 0x3B: "Semicolon", 0x25: "Percent", 0x5E: "Caret",
+         0x5F: "Underline", 0x26: "Ampersand", 0x40: "AtSign", 0x7C: "Bar", 0x3F: "Question", 0xB9: "Pi",
+         0xC3: "Root", 0xB7: "Sigma", 0xBA: "Integral", 0xB5: "Micro", 0xB8: "CapPi", 0xB0: "Infinity",
+         0x3A: "Colon", 0x23: "Hash", 0x24: "Dollar", 0xCA: "NoBreakSpace", 0xDA: "Fraction", 0xDB: "IntlCurrency",
+         0xDC: "LeftSingGuillemet", 0xDD: "RightSingGuillemet", 0xE4: "PerThousand", 0xC9: "Ellipsis",
+         0xE1: "CenterDot"}
+def expected_token_table():
+    tok = [TOKEN["Unknown"]] * 256
+    for c in LETTERS:
+        tok[c] = TOKEN["Alpha"]
+    for c in range(0x30, 0x3A):
+        tok[c] = TOKEN["Numeric"]
+    tok[0x20] = tok[0x09] = TOKEN["White"]
+    tok[0x0D] = TOKEN["NewLine"]
+    for c, n in FIXED.items():
+        tok[c] = TOKEN[n]
+    return bytes(tok)
+
+
+def itl4_checks(res):
+    name, attrs, d = res[("itl4", 0)]
+    (flags, rtype, rnum, version, fmt, _h1, _h2, ntables, map_off, str_off, fetch_off, untok_off, parts_off, ws_off,
+     _o7, _o8, _l1, _l2, _l3, untok_len, parts_len, ws_len, _l7, _l8) = struct.unpack(">H4sHHHHIH6I2I3H3H2H", d[:68])
+    check("itl4 0: header: type 'itl4', ID 0 (NItl4Rec, IM: Text p. B-51)", (rtype, rnum, flags) == (b"itl4", 0, 0))
+    check("itl4 0: version 1, format 0, six tables", (version, fmt, ntables) == (1, 0, 6), (version, fmt, ntables))
+    check("itl4 0: tables follow the 68-byte header in order, ending the resource (p. B-52)",
+          (map_off, untok_off, parts_off, ws_off) == (68, 68 + 256, 68 + 256 + untok_len, 68 + 256 + untok_len + parts_len)
+          and ws_off + ws_len == len(d), (map_off, untok_off, parts_off, ws_off, len(d)))
+    check("itl4 0: no token-string copy or extension-fetching routine (a 1-byte script)", (str_off, fetch_off) == (0, 0))
+    tok = d[map_off:map_off + 256]
+    want = expected_token_table()
+    # IM: Text Figure B-12 (p. B-53): $20 is tokenWhite, $30 tokenNumeric, $41 tokenAlpha
+    check("itl4 0: Figure B-12 positions", (tok[0x20], tok[0x30], tok[0x41]) == (1, 5, 4))
+    for c in range(256):
+        check("itl4 0: token of character $%02X" % c, tok[c] == want[c], (tok[c], want[c]))
+    # untoken table: length, lastToken, one offset per token code 0..lastToken, then Pascal strings (p. B-54)
+    u = d[untok_off:untok_off + untok_len]
+    ulen, last = struct.unpack(">HH", u[:4])
+    offs = struct.unpack(">%dH" % (last + 1), u[4:4 + 2 * (last + 1)])
+    ustr = lambda t: u[offs[t] + 1:offs[t] + 1 + u[offs[t]]]
+    check("itl4 0: untoken table: its length and the highest token code, tokenCenterDot = 78",
+          (ulen, last) == (untok_len, 78), (ulen, last))
+    check("itl4 0: untoken table: tokenColonEqual (39) is ':=' (IM: Text p. B-55)", ustr(39) == b":=", ustr(39))
+    check("itl4 0: untoken table: the 2-character forms", (ustr(34), ustr(36), ustr(38), ustr(41), ustr(42)) ==
+          (b"<=", b">=", b"==", b"<>", b"!="))
+    for c, n in FIXED.items():
+        if n not in ("NoBreakSpace",):
+            check("itl4 0: untoken string of token %s is the character $%02X" % (n, c), ustr(TOKEN[n]) == bytes([c]),
+                  ustr(TOKEN[n]))
+    check("itl4 0: untoken table: tokenNoBreakSpace is $CA", ustr(71) == b"\xca")
+    check("itl4 0: untoken table: not a fixed token (white, alpha, numeric, literals, unused) is the empty string",
+          all(ustr(t) == b"" for t in (0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)))
+    check("itl4 0: untoken table: every string lies inside the table",
+          all(4 + 2 * (last + 1) <= o and o + 1 + u[o] <= ulen for o in offs))
+    # number parts table (p. B-55 to B-57): version, 31 wide characters indexed from 1, then four wide character arrays
+    n = d[parts_off:parts_off + parts_len]
+    check("itl4 0: number parts table: 2 + 31 * 2 + 4 * 22 + 20 bytes", parts_len == 2 + 62 + 88 + 20, parts_len)
+    wide = lambda i: struct.unpack(">H", n[2 + 2 * (i - 1):4 + 2 * (i - 1)])[0]
+    check("itl4 0: number parts: version 1", struct.unpack(">H", n[:2])[0] == 1)
+    check("itl4 0: number parts: quotes, escape, separators, signs (IM: Text Tables 5-9 to 5-12, pp. 5-41 to 5-43)",
+          [wide(i) for i in (1, 2, 5, 6, 3, 7, 8, 9, 10, 12, 13, 14)] ==
+          [ord(c) for c in "''#0^%+-,;\\."], [hex(wide(i)) for i in (1, 2, 5, 6, 3, 7, 8, 9, 10, 12, 13, 14)])
+    check("itl4 0: number parts: the leader (padding) character is the non-breaking space $CA (IM: Text p. 5-41)",
+          wide(4) == 0xCA)
+    check("itl4 0: number parts: nothing else is set", all(wide(i) == 0 for i in (11, 15, 16, 31)))
+    arr = lambda k: struct.unpack(">11H", n[64 + 22 * k:86 + 22 * k])
+    check("itl4 0: number parts: E+ and E- exponents (Table 5-12), alternate digits 0-9",
+          arr(0)[:3] == (1, 0x45, 0x2B) and arr(1)[:3] == (1, 0x45, 0x2D) and arr(3) == (9,) + tuple(range(0x30, 0x3A)))
+    # whitespace table (Figure B-13, p. B-58): length, count, offsets, Pascal strings
+    w = d[ws_off:ws_off + ws_len]
+    wl, wc = struct.unpack(">HH", w[:4])
+    woffs = struct.unpack(">%dH" % wc, w[4:4 + 2 * wc])
+    ents = [w[o + 1:o + 1 + w[o]] for o in woffs]
+    check("itl4 0: whitespace table: blank and tab (IM: Text p. B-50)", (wl, ents) == (ws_len, [b" ", b"\t"]), (wl, ents))
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -582,6 +675,7 @@ EXPECTED = {
     "itl0": ([0], itl0_checks),
     "itl1": ([0], itl1_checks),
     "itl2": ([0], itl2_checks),
+    "itl4": ([0], itl4_checks),
 }
 
 

@@ -29,6 +29,7 @@ protected bits. The launcher must not rely on any of them.
 | `KCHR` 0 | Keyboard.r | IM Text, App. C, pp. C-18 to C-21 (Figure C-6) | Key codes: IM Text Figures C-1 and C-2 (p. C-5). Characters: IM Text Tables A-1 to A-3 (pp. A-6 to A-16), TextEdit Listing 2-6 (p. 2-38). Rules: IM Text pp. A-19, C-24. The rest is own (KCHR-1 to KCHR-5) |
 | `itl0` 0, `itl1` 0 | NumberAndDate.r | IM Text, App. B, pp. B-22 to B-32 (Intl0Rec, Intl1Rec) | U.S. conventions IM states (pp. B-22, B-24 to B-28, B-31); region code IM Script Manager p. 6-57; the rest own (ITL-1) |
 | `itl2` 0 | StringManipulation.r | IM Text, App. B, pp. B-34 to B-47 (header Figure B-4, NBreakTable) | Hooks: Technical Note 178. Classes and states: IM Text Tables B-6, B-7, Figure B-11 (pp. B-48 to B-50). The rest own (ITL-2) |
+| `itl4` 0 | Tokens.r | IM Text, App. B, pp. B-50 to B-58 | Token codes: IM Script Manager pp. 6-58 to 6-61; number parts: IM Text Utilities pp. 5-41 to 5-43; the rest own (ITL-3 to ITL-5) |
 
 ## Own choices and GUESS rows
 
@@ -108,6 +109,24 @@ protected bits. The launcher must not rely on any of them.
   so `CharacterType`, `LowercaseText`, `UppercaseText`, `StripDiacritics` and `UppercaseStripDiacritics` get their
   data from the Pack 6 implementation (T6e) and IM Text Appendix A pp. A-20 to A-23, not from this resource, and
   there is no script run table, so `FindScriptRun` has no data.
+- **ITL-3 (GUESS)**: the `itl4` header fields IM does not give values for: version 1, format 0, `numTables` 6 (the six
+  named offsets), no reserved data. The token-string copy routine and the extension-fetching routine are code
+  resources inside `itl4`; they are not written (offsets 0), so `IntlTokenize` cannot return the normalised strings
+  and nothing calls the fetch routine for a 1-byte script.
+- **ITL-4 (GUESS)**: the untoken table's index has `lastToken` + 1 = 79 entries, not the 256 of IM's record type, because
+  the text says entries run from 0 to `lastToken` and the strings follow the index directly (IM Text p. B-54). Tokens
+  that are not fixed (whitespace, alphabetic, numeric, literals, unused codes) point at one shared empty string. The
+  1-character forms of the comparison, quote, guillemet, pi, root, sigma, integral, infinity, micro, fraction and
+  currency tokens are the Standard Roman characters (Table A-3); `<=`, `>=`, `==`, `:=`, `<>`, `!=` are the 2-character
+  tokens.
+- **ITL-5 (GUESS)**: the token table (character code to token code): backslash is `tokenBackSlash`, not `tokenEscape`;
+  the backtick, line feed, control codes and DEL are `tokenUnknown`; only return ($0D) is `tokenNewLine`; the straight
+  quotes are `token2Quote` and `token1Quote`, the curly ones `tokenLeft2Quote` and so on; every Standard Roman letter,
+  accented or ligature, is `tokenAlpha`, but the spacing accents (the modifier letters $F6 and $FF, like $F7 to $FE
+  and $AB, $AC) are `tokenUnknown`. The number parts table is the U.S. one in IM Text Utilities Tables 5-9 to
+  5-12 (quotes `'`, `#` skipping, `0` zero and `^` padding digits, the non-breaking space as leader, `%`, `+`, `-`, `,`,
+  `;`, `\`, `.`, `E+` and `E-`); the positive-exponent array for a negative format exponent is `E+`; there are no
+  unquoted characters; the whitespace table is blank and tab (IM Text p. B-50).
 
 ## Not provided
 

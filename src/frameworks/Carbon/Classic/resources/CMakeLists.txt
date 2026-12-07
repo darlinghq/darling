@@ -35,6 +35,7 @@ set(CLASSIC_SYSTEM_SOURCES
 	Keyboard.r
 	NumberAndDate.r
 	StringManipulation.r
+	Tokens.r
 )
 
 set(_fork_dir ${CMAKE_CURRENT_BINARY_DIR}/rez-out)
