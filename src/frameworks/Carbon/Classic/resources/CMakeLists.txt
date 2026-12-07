@@ -30,6 +30,7 @@ endif()
 
 set(CLASSIC_SYSTEM_SOURCES
 	Patterns.r
+	Cursors.r
 )
 
 set(_fork_dir ${CMAKE_CURRENT_BINARY_DIR}/rez-out)

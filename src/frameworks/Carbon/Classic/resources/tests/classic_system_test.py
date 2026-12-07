@@ -99,8 +99,59 @@ def pat_checks(res):
     check("PAT# 0: no pattern is listed twice", len(set(pats)) == len(pats))
 
 
+# --- 'CURS' -------------------------------------------------------------------------------------------------------
+def cursor(res, rid):
+    name, attrs, d = res[("CURS", rid)]
+    check("CURS %d: size is 16 data words, 16 mask words and a Point" % rid, len(d) == 68, len(d))
+    words = struct.unpack(">34h", d[:68])
+    data = [w & 0xFFFF for w in words[:16]]
+    mask = [w & 0xFFFF for w in words[16:32]]
+    return name, data, mask, (words[32], words[33])  # (v, h)
+
+
+def grown(rows):
+    """The image grown by one pixel in every direction (the mask rule in Cursors.r)."""
+    out = []
+    for y in range(16):
+        w = 0
+        for dy in (-1, 0, 1):
+            if 0 <= y + dy < 16:
+                r = rows[y + dy]
+                w |= r | (r << 1) | (r >> 1)
+        out.append(w & 0xFFFF)
+    return out
+
+
+def curs_checks(res):
+    for rid, name in ((1, "iBeamCursor"), (2, "crossCursor"), (3, "plusCursor"), (4, "watchCursor")):
+        got, data, mask, hot = cursor(res, rid)
+        check("CURS %d: name is IM's constant (Toolbox Essentials p. 2-63)" % rid, got == name, got)
+        check("CURS %d: the image is not blank" % rid, any(data))
+        check("CURS %d: the mask covers the image (data 1, mask 0 would be 'inverse')" % rid,
+              all(d & ~m == 0 for d, m in zip(data, mask)))
+        check("CURS %d: the hot spot is inside the image" % rid, 0 <= hot[0] <= 16 and 0 <= hot[1] <= 16, hot)
+        if rid != 4:
+            check("CURS %d: the mask is the image grown by one pixel" % rid, mask == grown(data),
+                  [hex(w) for w in mask])
+    _, data, mask, hot = cursor(res, 1)
+    check("CURS 1: I-beam image", data == [0, 0, 0x0FF0] + [0x0180] * 10 + [0x0FF0, 0, 0], [hex(w) for w in data])
+    check("CURS 1: hot spot (v, h) is the centre", hot == (8, 8), hot)
+    _, data, mask, hot = cursor(res, 2)
+    check("CURS 2: crosshair image", data == [0, 0x0100, 0x0100, 0x0100, 0x0100, 0x0100, 0x0100, 0x7FFE] +
+          [0x0100] * 7 + [0], [hex(w) for w in data])
+    check("CURS 2: hot spot is the crossing", hot == (7, 7), hot)
+    _, data, mask, hot = cursor(res, 3)
+    check("CURS 3: the plus covers 80 pixels", sum(bin(w).count("1") for w in data) == 80)
+    check("CURS 3: hot spot is the centre (IM I, p. I-147: the plus sign's centre is (8,8))", hot == (8, 8), hot)
+    _, data, mask, hot = cursor(res, 4)
+    check("CURS 4: hot spot (v, h) is the centre", hot == (8, 8), hot)
+    check("CURS 4: the mask is filled where the image is not (the watch face is white)",
+          sum(bin(w).count("1") for w in mask) > sum(bin(w).count("1") for w in data) + 20)
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
+    "CURS": ([1, 2, 3, 4], curs_checks),
 }
 
 

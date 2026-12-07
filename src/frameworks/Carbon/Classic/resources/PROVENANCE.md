@@ -24,6 +24,7 @@ protected bits. The launcher must not rely on any of them.
 | Type, ID | File | Format from | Values from |
 |---|---|---|---|
 | `PAT#` 0 | Patterns.r | IM I, p. I-476 (list = 2-byte count + 8 bytes each); ID 0 = `sysPatListID`, p. I-473 | Own (PAT-1) |
+| `CURS` 1 to 4 | Cursors.r | IM I, p. I-476 (32 + 32 + 4 bytes); data, mask and hot spot semantics pp. I-146 to I-147 | IDs: IM Toolbox Essentials, Event Manager, p. 2-63. Images and hot spots: own (CURS-1) |
 
 ## Own choices and GUESS rows
 
@@ -34,6 +35,13 @@ protected bits. The launcher must not rely on any of them.
   gets a plausible pattern for every n from 1 to 38 but not Apple's picture. The five QuickDraw globals (`white`,
   `ltGray`, `gray`, `dkGray`, `black`, IM Imaging With QuickDraw, Basic QuickDraw, Table 2-1, p. 2-36) are not in this
   list; they are the Carbon QuickDraw's business.
+- **CURS-1 (own)**: the four images are Darling's drawings (IM shows the standard cursors only as pictures): a 2-pixel
+  I-beam with serifs, a 1-pixel crosshair, a thick plus, a wristwatch. IM p. I-147 gives hot spots only for the sample
+  cursors in its Figure 9 (the centre (8,8) for a plus sign), so the hot spots are the centre of each drawing: (8,8)
+  for the I-beam, plus and watch, (7,7) for the crosshair (the pixel where its lines cross). The masks are the images
+  grown by one pixel (the watch mask is also filled), which gives a white outline.
+- **CURS-2 (not provided)**: the `arrow` cursor is the QuickDraw global `arrow`, not a resource; no `CURS` 0 or
+  other IDs (the Finder's and Mac OS 8's `acur`/`crsr` cursors) are defined.
 
 ## Not provided
 
