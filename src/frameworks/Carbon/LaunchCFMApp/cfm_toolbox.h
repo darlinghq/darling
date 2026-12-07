@@ -19,8 +19,8 @@ struct cfm_toolbox_source {
 	int (*carbon)(void *ctx, const char *name, uint32_t *address);
 	/* length bytes of guest memory that a routine may use until it returns: the parameter block of a Carbon call.
 	   0 if there is none. The routine does not rely on their contents. The bytes must not overlap the guest's stack
-	   or anything the Carbon routine uses while env->call runs it, and must not be handed out again before the routine
-	   returns. */
+	   or anything the Carbon routine uses while env->call runs it. A host may give the same block every time: no
+	   routine holds it across a call that runs guest code, so two never share it at once. */
 	uint32_t (*scratch)(void *ctx, uint32_t length);
 	/* The guest address of the application's heap Zone record, the same on every call and valid until the process
 	   ends: Darling has no heap zones, so the host keeps one zeroed record, long enough for the whole of the
@@ -31,6 +31,11 @@ struct cfm_toolbox_source {
 	   every call and valid until the process ends; 32 bytes cover a Str31. 0 if the host does not know it. */
 	uint32_t (*application_name)(void *ctx);
 };
+
+/* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
+   start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
+enum { CFM_TOOLBOX_CARBON_COUNT = 23 };
+extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
 #define CFM_TOOLBOX_ROUTINE(fn) \

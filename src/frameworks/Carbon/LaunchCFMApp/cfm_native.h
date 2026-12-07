@@ -31,13 +31,19 @@ enum cfm_native_qd {
 /* Any function of the process: to be cast to its real type before a call */
 typedef void (*cfm_native_fn)(void);
 
-/* A routine of the process by its C name, or NULL if there is none */
+/* A routine of the process by its C name, or NULL if there is none. In the ppc process a routine is below 4 GiB, as
+   a guest address (the Carbon ones are passed to cfm_toolbox_source as such). */
 typedef cfm_native_fn (*cfm_native_find)(void *ctx, const char *name);
 
 struct cfm_native {
 	struct cfm_bridge_env env;
 	struct cfm_qd_source qd;
 	cfm_native_fn qd_fn[CFM_NATIVE_COUNT];
+	struct cfm_toolbox_source tb;
+	cfm_native_fn tb_fn[CFM_TOOLBOX_CARBON_COUNT];  /* the Carbon routines of cfm_toolbox_carbon_names, in its order */
+	uint8_t *block;      /* one page of guest memory: the Zone record, CurApName and the scratch of the Carbon calls */
+	uint32_t block_at;   /* its guest address */
+	int has_name;        /* whether CurApName was set from app_path */
 	struct cfm_upp upp;
 	uint32_t the_port_at;  /* where InitGraf recorded the application's thePort (cfm_bridge.h): the env's the_port_at */
 	char message[400];
@@ -46,10 +52,14 @@ struct cfm_native {
 /* Fills n->env for the bridge routines: the guest memory of this process (an address below the first page, or a range that does not fit 32 bits, is no guest
    memory), the QuickDraw source and InitCursor from the routines that find returns, the descriptor pool over host (it lives
    as long as n, which must last until the process ends: a termination routine can still call CallUniversalProc) and the
-   call of guest code. Opens the images of InterfaceLib's group first, so a message can name the one that does not load. Returns NULL, or a
-   message that names what is missing (an image that does not open, a routine find does not have, or a host that has no
-   flush); n is then not usable. */
-const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx);
+   call of guest code. Opens the images of InterfaceLib's group first, so a message can name the one that does not load. Binds
+   the Carbon routines of the classic Toolbox calls (cfm_toolbox.h: every name of cfm_toolbox_carbon_names) the same way, and
+   gives them one page of guest memory from host->map for the application's zone, CurApName (the base name of app_path, cut
+   at 31 bytes; NULL leaves it unset) and the scratch of the Carbon calls. Returns NULL, or a message that names what is
+   missing (an image that does not open, a routine find does not have, a page the host cannot
+   map, or a host that has no flush); n is then not usable. */
+const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx,
+	const char *app_path);
 
 /* Calls code as a function of six word parameters and returns its r3: the call of a guest routine as a Mach-O caller makes it
    (cfm_invoke). Public so that a test can give it a function of the build machine. */

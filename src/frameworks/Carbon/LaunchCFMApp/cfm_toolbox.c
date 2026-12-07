@@ -33,6 +33,16 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 	return NULL;
 }
 
+const char *const cfm_toolbox_carbon_names[] = {
+	"EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
+	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "CopyWindowTitleAsCFString",
+	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlData", "PBGetFCBInfoSync", "TextWidth",
+	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
+	"SetHandleSize", "MemError", "TickCount",
+};
+_Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
+	"CFM_TOOLBOX_CARBON_COUNT is the number of names");
+
 /* The Toolbox's paramErr, for a call that is given nothing to work with */
 enum { PARAM_ERR = -50 };
 

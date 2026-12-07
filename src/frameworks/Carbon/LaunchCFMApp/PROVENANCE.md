@@ -59,6 +59,10 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_native.c`: Darling's own QD framework (`src/frameworks/ApplicationServices/QD/include/QD/QD.h`: GetPort, GetQDGlobals*,
   InitCursor, SetPort, SetGWorld and the 2-byte packing of BitMap and Cursor), HIToolbox's SetPortWindowPort and SetPortDialogPort
   (`MacWindows.h`, `Dialogs.h`) and the dlsym(3) manual page. No binary was read.
+- `cfm_native.c`, the Toolbox source (cfm_toolbox_source: the Carbon routines, the zone, CurApName, the scratch): the names are those that
+  `cfm_toolbox.c` asks for, each documented in the Carbon references cited for its routine below; the images they are found in are the
+  group of `cfm_libmap.c`, and the page layout is our own (GUESS N2, N3). The Zone record is Inside Macintosh: Memory, "Zone". The
+  `dlsym(3)` and `mmap(2)` manual pages. No binary was read.
 - `tests/ppc-cfm/run_classic.c --gate` and `run_mixedmode.c --gate` run the words of `cfm_gate.c` (and the real `cfm_call.s` thunk) on the PowerPC
   interpreter of the harness, with the dispatch in the test's own process.
 - `cfm_toolbox.c`, the Menu Manager calls (EnableItem, DisableItem, CheckItem, CountMItems): Inside Macintosh, "Macintosh
