@@ -39,8 +39,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <objc/runtime.h>
 
+#import <AppKit/NSATSTypesetter.h>
+
 #import "NSBidiHelper.h"
 #import "NSLayoutManager-Private.h"
+#import "NSTypesetter_concrete.h"
 
 typedef struct {
     NSRect rect;
@@ -54,7 +57,9 @@ typedef struct {
     int _xxxNeedSomething;
 } NSInvalidFragment;
 
-// Forward declaration
+// The four NSGlyphStorage members below are answered without the class declaring the protocol: macOS 26.7.3 and
+// Mac OS X 10.14.4 answer them but report that NSLayoutManager does not conform to NSGlyphStorage at run time
+// (+conformsToProtocol: and -conformsToProtocol: both NO), although the public header lists the protocol on a category.
 @interface NSLayoutManager ()
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange;
 - (NSRange) _currentGlyphRangeForTextContainer: (NSTextContainer *) container;
@@ -62,6 +67,29 @@ typedef struct {
 
 @interface NSTextContainer (NSTextContainer_layoutManagerDetach)
 - (void) _darlingDetachFromLayoutManager: (NSLayoutManager *) layoutManager;
+@end
+
+// Layout state the legacy ivar layout of NSLayoutManager has no room for, kept on the instance.
+@interface UIFLayoutState : NSObject {
+@public
+    // A layout is in progress: the typesetter asks for the line fragments it has laid out itself.
+    BOOL laying;
+    // The container had no room for the next line, laying out again would go nowhere. Cleared by an invalidation.
+    BOOL containerFull;
+    // The last used rect of the container estimated the lines not laid out yet.
+    BOOL usedRectEstimated;
+    // The layout reached the end of the text after an estimate: the text views are as tall as the estimate said.
+    BOOL needsResize;
+    // -textStorage:edited:... brings the layout up to date itself, so the invalidation it sends does not drop it.
+    BOOL suppressInvalidation;
+    // Some range got the spelling state temporary attribute: until one does, removing it removes nothing.
+    BOOL spellingStateSet;
+    // Where the line fragment most recently set for a glyph range starts, for -_rollbackLatestFragment.
+    NSUInteger lastInserted;
+}
+@end
+
+@implementation UIFLayoutState
 @end
 
 @implementation NSLayoutManager
@@ -101,6 +129,94 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
         //  fragment is NULL for index %d",index];
     }
     return result;
+}
+
+static const char layoutStateKey;
+
+static UIFLayoutState *layoutState(NSLayoutManager *self) {
+    UIFLayoutState *state = objc_getAssociatedObject(self, &layoutStateKey);
+    if (state == nil) {
+        state = [[UIFLayoutState alloc] init];
+        state->lastInserted = NSNotFound;
+        objc_setAssociatedObject(self, &layoutStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [state release];
+    }
+    return state;
+}
+
+// The glyph fragments are sorted by glyph index, and by the position of their line, as the lines stack down. These
+// helpers search them by entry number, so that a query about one place does not walk all the lines before it.
+static inline NSGlyphFragment *fragmentAtEntry(NSLayoutManager *self, NSUInteger entry, NSRange *range) {
+    NSRangeEnumerator state = {self->_glyphFragments, entry};
+    NSGlyphFragment *fragment = NULL;
+    NSRange ignore;
+    if (!NSNextRangeEnumeratorEntry(&state, range != NULL ? range : &ignore, (void **) &fragment))
+        return NULL;
+    return fragment;
+}
+
+// The first entry whose glyph range ends after glyphIndex: the count when there is none.
+static NSUInteger firstEntryEndingAfterGlyph(NSLayoutManager *self, NSUInteger glyphIndex) {
+    NSUInteger low = 0, high = NSCountRangeEntries(self->_glyphFragments);
+    while (low < high) {
+        NSUInteger middle = low + (high - low) / 2;
+        NSRange range;
+        fragmentAtEntry(self, middle, &range);
+        if (NSMaxRange(range) <= glyphIndex)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// The first entry whose line fragment rect ends below y: the count when there is none.
+static NSUInteger firstEntryEndingBelowY(NSLayoutManager *self, CGFloat y) {
+    NSUInteger low = 0, high = NSCountRangeEntries(self->_glyphFragments);
+    while (low < high) {
+        NSUInteger middle = low + (high - low) / 2;
+        if (NSMaxY(fragmentAtEntry(self, middle, NULL)->rect) <= y)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// The glyphs from 0 to here have layout: layout is built from the start of the text on, line by line.
+static NSUInteger laidOutGlyphEnd(NSLayoutManager *self) {
+    NSUInteger count = NSCountRangeEntries(self->_glyphFragments);
+    NSRange range = NSMakeRange(0, 0);
+    if (count > 0)
+        fragmentAtEntry(self, count - 1, &range);
+    return NSMaxRange(range);
+}
+
+static CGFloat laidOutMaxY(NSLayoutManager *self) {
+    NSUInteger count = NSCountRangeEntries(self->_glyphFragments);
+    return count > 0 ? NSMaxY(fragmentAtEntry(self, count - 1, NULL)->rect) : 0;
+}
+
+// Drops the layout from the glyph at glyphIndex on, and the extra line fragment, which sits after the last line.
+static void truncateLayout(NSLayoutManager *self, NSUInteger glyphIndex) {
+    NSUInteger count = NSCountRangeEntries(self->_glyphFragments);
+    NSUInteger first = firstEntryEndingAfterGlyph(self, glyphIndex);
+    while (count > first)
+        NSRangeEntriesRemoveEntryAtIndex(self->_glyphFragments, --count);
+    self->_extraLineFragmentRect = NSZeroRect;
+    self->_extraLineFragmentUsedRect = NSZeroRect;
+    layoutState(self)->containerFull = NO;
+    if (glyphIndex == 0)
+        self->_layoutInvalid = YES;
+}
+
+// Whether the typesetter can lay out a part of the text, below what is laid out before it.
+static BOOL typesetterLaysOutParts(NSTypesetter *typesetter) {
+    SEL layout = @selector(layoutGlyphsInLayoutManager:startingAtGlyphIndex:maxNumberOfLineFragments:nextGlyphIndex:);
+    IMP imp = [typesetter methodForSelector: layout];
+    return imp == [NSTypesetter instanceMethodForSelector: layout] ||
+           imp == [NSATSTypesetter instanceMethodForSelector: layout] ||
+           imp == [NSTypesetter_concrete instanceMethodForSelector: layout];
 }
 
 - initWithCoder: (NSCoder *) coder {
@@ -287,6 +403,7 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
                 [textView setSelectedRange: NSMakeRange(MIN(selection.location, length), 0)];
         }
         [layoutManager invalidateDisplayForCharacterRange: NSMakeRange(0, length)];
+        [layoutManager _sizeTextViews];
     }
     [oldStorage release];
 }
@@ -475,13 +592,92 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
 {
 }
 
+#pragma mark NSGlyphStorage
+
+// The layout options NSGlyphStorage documents as a bit mask (NSGlyphGenerator.h):
+// NSShowControlGlyphs (1 << 0), NSShowInvisibleGlyphs (1 << 1) and
+// NSWantsBidiLevels (1 << 2). They are named here because our
+// NSGlyphGenerator.h does not declare them yet; replace them with the public
+// names once the header declaring them is in the submodule.
+enum {
+    UIFLayoutOptionShowControlGlyphs = (1 << 0),
+    UIFLayoutOptionShowInvisibleGlyphs = (1 << 1),
+};
+
+- (NSAttributedString *) attributedString {
+    return [self textStorage];
+}
+
+// QUIRK: NSWantsBidiLevels is never part of the answer. The documentation does not say when a layout manager sets it.
+// Evidence (tier 2): black-box observation on macOS 26.7.3 and Mac OS X 10.14.4 (x86_64): a layout manager with a text
+// storage answers 0 by default, 1 with showsControlCharacters, 2 with showsInvisibleCharacters and 3 with both, never 4.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs on layoutOptions.
+- (NSUInteger) layoutOptions {
+    NSUInteger options = 0;
+
+    if ([self showsControlCharacters])
+        options |= UIFLayoutOptionShowControlGlyphs;
+    if ([self showsInvisibleCharacters])
+        options |= UIFLayoutOptionShowInvisibleGlyphs;
+    return options;
+}
+
+// Known gap, not macOS behaviour (there the glyphs are inserted): -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: is
+// documented as a bulk insert into the glyph cache. This layout manager has no
+// glyph cache (glyph i is always character i, produced from the font on
+// demand), so the glyphs are accepted and dropped, like
+// -insertGlyph:atGlyphIndex:characterIndex:. This is a deliberate gap in the
+// documented contract with no evidence tier, not an observed behaviour of the
+// original; it can go once a glyph cache exists.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs "glyphs
+// unchanged by the no-op members" and "numberOfGlyphs unchanged" (in-range
+// calls only).
+- (void) insertGlyphs: (const NSGlyph *) glyphs
+                         length: (NSUInteger) length
+        forStartingGlyphAtIndex: (NSUInteger) glyphIndex
+                 characterIndex: (NSUInteger) characterIndex
+{
+}
+
+// Known gap, not macOS behaviour: -setIntAttribute:value:forGlyphAtIndex: is documented as setting a
+// per-glyph attribute (inscription, subclass-defined tags). There is no
+// per-glyph storage here, so the call is accepted and has no effect, like
+// -setNotShownAttribute:forGlyphAtIndex:. Deliberate gap, as for
+// -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:.
+// Test: the same CHECKs (in-range calls only).
+- (void) setIntAttribute: (NSInteger) intAttribute
+                   value: (NSInteger) value
+         forGlyphAtIndex: (NSUInteger) glyphIndex
+{
+}
+
 - (NSUInteger) numberOfGlyphs {
     return [_textStorage length];
 }
 
+// The typesetter takes back the fragments of the line it is laying out when a word turns out to need the next line. They
+// are the ones it set last, which are not the last entries when it relays out paragraphs in the middle of the layout.
 - (void) _rollbackLatestFragment {
-    NSRangeEntriesRemoveEntryAtIndex(_glyphFragments,
-                                     NSCountRangeEntries(_glyphFragments) - 1);
+    UIFLayoutState *state = layoutState(self);
+    NSUInteger count = NSCountRangeEntries(_glyphFragments);
+    NSUInteger entry = NSNotFound;
+    NSRange range = NSMakeRange(0, 0);
+    if (state->lastInserted != NSNotFound) {
+        entry = firstEntryEndingAfterGlyph(self, state->lastInserted);
+        if (entry < count)
+            fragmentAtEntry(self, entry, &range);
+        if (entry >= count || range.location != state->lastInserted)
+            entry = NSNotFound;
+    }
+    if (entry == NSNotFound || count == 0)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"-[NSLayoutManager _rollbackLatestFragment]: no line fragment was set before"];
+    NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, entry);
+    state->lastInserted = NSNotFound;
+    if (entry > 0) {
+        fragmentAtEntry(self, entry - 1, &range);
+        state->lastInserted = range.location;
+    }
 }
 
 - (NSFont *) _fontForGlyphRange: (NSRange) glyphRange {
@@ -781,8 +977,17 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
     [self validateGlyphsAndLayoutForGlyphRange: glyphRange];
 
     // Glyph fragments are runs sorted by glyph index; consecutive runs sharing a
-    // line fragment rect form one line.
+    // line fragment rect form one line. Start at the line of the first glyph.
     NSRangeEnumerator state = NSRangeEntryEnumerator(_glyphFragments);
+    NSUInteger startEntry = firstEntryEndingAfterGlyph(self, glyphRange.location);
+    while (startEntry > 0) {
+        NSGlyphFragment *previous = fragmentAtEntry(self, startEntry - 1, NULL);
+        NSGlyphFragment *current = fragmentAtEntry(self, startEntry, NULL);
+        if (current == NULL || !NSEqualRects(previous->rect, current->rect) || previous->container != current->container)
+            break;
+        startEntry--;
+    }
+    state.index = startEntry;
     NSRange range, lineRange = NSMakeRange(0, 0);
     NSGlyphFragment *fragment, *line = NULL;
     NSRect usedRect = NSZeroRect;
@@ -811,84 +1016,127 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 }
 #endif /* __BLOCKS__ */
 
+// Lays out, line by line from where the layout ends, until the glyph before target is laid out and the laid out lines
+// reach down to y (-CGFLOAT_MAX: any), or the text ends. Layout that is there is kept: an edit brings it up to date.
+- (void) _layoutThroughGlyphIndex: (NSUInteger) target belowY: (CGFloat) y {
+    UIFLayoutState *state = layoutState(self);
+
+    // The typesetter asks for line fragment rects and glyph locations while it lays out, and those queries validate the
+    // layout themselves.
+    if (state->laying || [_textContainers count] == 0)
+        return;
+
+    NSUInteger length = [_textStorage length];
+    BOOL fromScratch = _layoutInvalid;
+    if (fromScratch) {
+        _layoutInvalid = NO;
+        NSResetRangeEntries(_glyphFragments);
+        _extraLineFragmentRect = NSZeroRect;
+        _extraLineFragmentUsedRect = NSZeroRect;
+        state->containerFull = NO;
+    }
+    NSUInteger end = laidOutGlyphEnd(self);
+    BOOL advanced = NO;
+    BOOL usesParts = typesetterLaysOutParts(_typesetter);
+
+    state->laying = YES;
+    @try {
+        if (length == 0) {
+            // Empty text has no line, only the extra line fragment.
+            if (fromScratch) {
+                NSUInteger next = 0;
+                [_typesetter layoutGlyphsInLayoutManager: self startingAtGlyphIndex: 0 maxNumberOfLineFragments: 0 nextGlyphIndex: &next];
+                advanced = YES;
+            }
+        } else if (!usesParts) {
+            // A typesetter of the application lays out the whole text, from the start.
+            if (end < length && !state->containerFull) {
+                NSResetRangeEntries(_glyphFragments);
+                NSUInteger next = 0;
+                [_typesetter layoutGlyphsInLayoutManager: self startingAtGlyphIndex: 0 maxNumberOfLineFragments: 0 nextGlyphIndex: &next];
+                advanced = YES;
+                state->containerFull = laidOutGlyphEnd(self) < length;
+            }
+        } else {
+            while (end < length && !state->containerFull && (end < target || laidOutMaxY(self) < y)) {
+                NSUInteger next = end;
+                [_typesetter _layoutGlyphsInLayoutManager: self
+                                     startingAtGlyphIndex: end
+                                   endingBeforeGlyphIndex: MIN(length, end + 4096)
+                                 maxNumberOfLineFragments: 0
+                                           nextGlyphIndex: &next];
+                advanced = YES;
+                NSUInteger laidEnd = laidOutGlyphEnd(self);
+                // A typesetter that laid nothing out has no room for more.
+                if (next <= end || laidEnd <= end)
+                    state->containerFull = YES;
+                end = laidEnd;
+            }
+        }
+    } @catch (id exception) {
+        state->laying = NO;
+        _layoutInvalid = YES;
+        @throw;
+    }
+    state->laying = NO;
+
+    if (!advanced)
+        return;
+    end = laidOutGlyphEnd(self);
+    BOOL atEnd = end >= length;
+    if ([_delegate respondsToSelector: @selector(layoutManager:didCompleteLayoutForTextContainer:atEnd:)] &&
+        (atEnd || state->containerFull))
+    {
+        [_delegate layoutManager: self didCompleteLayoutForTextContainer: [_textContainers lastObject] atEnd: atEnd];
+    }
+    if (atEnd && state->usedRectEstimated) {
+        // The text views are as tall as the estimate said, which the lines now laid out replace.
+        state->usedRectEstimated = NO;
+        state->needsResize = YES;
+        [self _resizeTextViewsLater];
+    }
+}
+
+- (void) _resizeTextViewsLater {
+#if __BLOCKS__
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self _sizeTextViewsIfNeeded];
+    });
+#else
+    // The ppc slice has no Blocks or libdispatch.
+    [self performSelectorOnMainThread: @selector(_sizeTextViewsIfNeeded)
+                           withObject: nil
+                        waitUntilDone: NO
+                                modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+#endif
+}
+
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange {
 
 #if DEBUG_LM_LAYOUT
     NSLog(@"validateGlyphsAndLayoutForGlyphRange: %@",
           NSStringFromRange(glyphRange));
-#define DEBUG_validateGlyphsAndLayoutForGlyphRange 0
 #endif
 
-    // TODO: Validate glyphs in glyph cache for glyph range
-
-    if (_layoutInvalid) {
-
-#if DEBUG_validateGlyphsAndLayoutForGlyphRange
-        NSLog(@"layout is invalid");
-#endif
-
-        // Cleared first: the typesetter asks for line fragment rects and glyph locations while it lays out, and those
-        // queries validate the layout themselves.
-        _layoutInvalid = NO;
-        NSResetRangeEntries(_glyphFragments);
-        @try {
-            [_typesetter layoutGlyphsInLayoutManager: self
-                                startingAtGlyphIndex: 0
-                            maxNumberOfLineFragments: 0
-                                      nextGlyphIndex: NULL];
-        } @catch (id exception) {
-            _layoutInvalid = YES;
-            @throw;
-        }
-
-        if ([_delegate respondsToSelector: @selector
-                       (layoutManager:
-                               didCompleteLayoutForTextContainer:atEnd:)]) {
-
-            NSTextContainer *container = [_textContainers lastObject];
-            NSRange containerRange =
-                    [self _currentGlyphRangeForTextContainer: container];
-            BOOL finished =
-                    NSMaxRange(containerRange) >= NSMaxRange(glyphRange);
-            [_delegate layoutManager: self
-                    didCompleteLayoutForTextContainer: container
-                                                atEnd: finished];
-
-#if DEBUG_validateGlyphsAndLayoutForGlyphRange
-            NSLog(@"informed delegate with layoutManager: %p "
-                  @"didCompleteLayoutForTextContainer: %@ atEnd: %@",
-                  self, container, finished ? @"YES" : @"NO");
-#endif
-        }
-    } else {
-
-#if DEBUG_validateGlyphsAndLayoutForGlyphRange
-        NSLog(@"layout is still valid - glyphRange unchanged");
-#endif
-    }
-
+    [self _layoutThroughGlyphIndex: NSMaxRange(glyphRange) belowY: -CGFLOAT_MAX];
     return glyphRange;
-
-#if 0
-   NSUInteger glyphIndex=[self firstUnlaidGlyphIndex];
-
-   while(glyphIndex<NSMaxRange(glyphRange)){
-    [_typesetter layoutGlyphsInLayoutManager:self
-      startingAtGlyphIndex:glyphIndex maxNumberOfLineFragments:2
-            nextGlyphIndex:&glyphIndex];
-   }
-#endif
 }
 
 - (void) validateGlyphsAndLayoutForContainer: (NSTextContainer *) container {
 #if DEBUG_LM_LAYOUT
     NSLog(@"validateGlyphsAndLayoutForContainer: %@", container);
 #endif
-    // Validate everything - we should at least validate everything up to this
-    // container
-    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(
-                                                        0,
-                                                        [self numberOfGlyphs])];
+    // The whole text: the container is as long as the text.
+    [self _layoutThroughGlyphIndex: NSUIntegerMax belowY: -CGFLOAT_MAX];
+}
+
+// What text drawn to an unflipped context is placed by: the height of the whole text, exact. A flipped context places
+// text from the top and has no use for it, so a long text is not laid out for it.
+- (CGFloat) _usedHeightForContainer: (NSTextContainer *) container flipped: (BOOL) flipped {
+    if (flipped)
+        return 0;
+    [self validateGlyphsAndLayoutForContainer: container];
+    return [self usedRectForTextContainer: container].size.height;
 }
 
 - (NSRect) usedRectForTextContainer: (NSTextContainer *) container {
@@ -898,7 +1146,17 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 #define DEBUG_usedRectForTextContainer 0
 #endif
 
-    [self validateGlyphsAndLayoutForContainer: container]; {
+    UIFLayoutState *state = layoutState(self);
+    BOOL estimates = NO;
+    if (_allowsNonContiguousLayout) {
+        // The lines not laid out are estimated, from the ones that are, so the first look at a long text does not lay
+        // it all out. Enough of it is laid out for the estimate to rest on something.
+        [self _layoutThroughGlyphIndex: 4096 belowY: -CGFLOAT_MAX];
+        estimates = laidOutGlyphEnd(self) < [_textStorage length] && !state->containerFull;
+    } else {
+        [self validateGlyphsAndLayoutForContainer: container];
+    }
+    {
 
 #if DEBUG_usedRectForTextContainer
         NSLog(@"done validating, now calcing used rect");
@@ -906,11 +1164,11 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 
         NSRect result = NSZeroRect;
         BOOL assignFirst = YES;
-        NSRangeEnumerator state = NSRangeEntryEnumerator(_glyphFragments);
+        NSRangeEnumerator enumerator = NSRangeEntryEnumerator(_glyphFragments);
         NSRange range;
         NSGlyphFragment *fragment;
 
-        while (NSNextRangeEnumeratorEntry(&state, &range,
+        while (NSNextRangeEnumeratorEntry(&enumerator, &range,
                                           (void **) &fragment)) {
             if (fragment->container == container) {
                 NSRect rect = fragment->usedRect;
@@ -953,6 +1211,16 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
                 NSLog(@"container is no the _extraLineFragmentTextContainer");
 #endif
             }
+        }
+
+        layoutState(self)->usedRectEstimated = estimates;
+        if (estimates && !assignFirst) {
+            // The lines to come are as tall as the last one, and as long as the average of the laid out ones.
+            NSUInteger laidEnd = laidOutGlyphEnd(self);
+            CGFloat lineHeight = fragmentAtEntry(self, NSCountRangeEntries(_glyphFragments) - 1, NULL)->rect.size.height;
+            CGFloat laidLines = lineHeight > 0 ? MAX(1, laidOutMaxY(self) / lineHeight) : 1;
+            CGFloat remainingLines = ([_textStorage length] - laidEnd) / ((CGFloat) laidEnd / laidLines);
+            result.size.height += remainingLines * lineHeight;
         }
 
 #if DEBUG_usedRectForTextContainer
@@ -1012,6 +1280,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 
     insert->leftToRight = (bidiLevel & 1) == 0;
     NSRangeEntryInsert(_glyphFragments, glyphRange, insert);
+    layoutState(self)->lastInserted = glyphRange.location;
 }
 
 - (void) setLineFragmentRect: (NSRect) rect
@@ -1115,8 +1384,9 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                                     isSoft: (BOOL) isSoft
                       actualCharacterRange: (NSRangePointer) actualRangep
 {
+    NSRange actualRange = paragraphsForInvalidation(_textStorage, charRange);
     if (actualRangep != NULL)
-        *actualRangep = paragraphsForInvalidation(_textStorage, charRange);
+        *actualRangep = actualRange;
 
 #if DEBUG_LM_LAYOUT
     NSLog(@"invalidateLayoutForCharacterRange: %@ isSoft: %@ "
@@ -1124,30 +1394,16 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
           NSStringFromRange(charRange), isSoft ? @"YES" : @"NO", actualRangep);
 #endif
 
-#if 0
-   NSUInteger location=charRange.location;
-   NSUInteger limit=NSMaxRange(charRange);
-   NSRange  actualRange=NSMakeRange(NSNotFound,NSNotFound);
+    if (layoutState(self)->suppressInvalidation)
+        return;
 
-   while(location<limit){
-    NSRange            effectiveRange;
-    NSGlyphFragment   *fragment=fragmentAtGlyphIndex(self,location,&effectiveRange);
-
-    if(fragment!=NULL){
-     NSInvalidFragment *invalid=NSZoneMalloc(NULL,sizeof(NSInvalidFragment));
-
-     if(actualRange.location==NSNotFound)
-      actualRange=effectiveRange;
-     else
-      actualRange=NSUnionRange(actualRange,effectiveRange);
-
-     NSRangeEntryInsert(_invalidFragments,effectiveRange,invalid);
-    }
-   }
-#endif
-    // We could probably just invalidate paragraphs from the ones covering the
-    // charRange to the end of the dc
-    _layoutInvalid = YES;
+    // The lines after the paragraphs change place with them, so the layout goes from the first paragraph on, and comes
+    // back when it is needed.
+    NSUInteger length = [_textStorage length];
+    NSUInteger start = MIN(actualRange.location, length);
+    if (start < length)
+        start = [[_textStorage string] paragraphRangeForRange: NSMakeRange(start, 0)].location;
+    truncateLayout(self, start);
 }
 
 - (void) invalidateDisplayForGlyphRange: (NSRange) glyphRange {
@@ -1178,7 +1434,6 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         NSTextContainer *container = [_textContainers objectAtIndex: i];
         NSTextView *textView = [container textView];
 
-        [textView sizeToFit];
         [textView setNeedsDisplay: YES];
 
 #if DEBUG_invalidateDisplayForCharacterRange
@@ -1223,6 +1478,132 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     }
 }
 
+- (void) _sizeTextViewsIfNeeded {
+    UIFLayoutState *state = layoutState(self);
+    if (!state->needsResize)
+        return;
+    state->needsResize = NO;
+    [self _sizeTextViews];
+}
+
+- (void) _sizeTextViews {
+    layoutState(self)->needsResize = NO;
+    for (NSTextContainer *container in [NSArray arrayWithArray: _textContainers])
+        [[container textView] sizeToFit];
+}
+
+// The largest range of text a edit relays out on the spot: a larger one is laid out when it is needed.
+#define MAX_EAGER_RELAYOUT_GLYPHS 8192
+
+// An edit replaced range (in the text as it is now) with text that is changeInLength longer than what it replaced.
+// Layout does not go from the paragraphs the edit touched on: the lines of those paragraphs are laid out again, and the
+// lines after them move by the glyphs the edit added and by the height it gave the paragraphs, which is cheaper than
+// laying them out and does not need them to be laid out at all.
+// Returns whether the layout is complete to the end of the text after the update, which the delegate is told of.
+- (BOOL) _updateLayoutForEditedRange: (NSRange) range changeInLength: (NSInteger) delta {
+    if (_layoutInvalid)
+        return NO;
+
+    // Editing that changed nothing sends no range: the text storage marks it with (-1, -1).
+    if (range.location == NSNotFound || range.location == NSUIntegerMax)
+        return NO;
+
+    UIFLayoutState *state = layoutState(self);
+    // The text may fit the container where it did not.
+    state->containerFull = NO;
+    NSString *string = [_textStorage string];
+    NSUInteger length = [string length];
+    NSUInteger laidEnd = laidOutGlyphEnd(self);
+    // An edit at the very end changes the last line: it, and the extra line fragment after it, are laid out again.
+    NSUInteger start = MIN(range.location, length > 0 ? length - 1 : 0);
+    if (start < length)
+        start = [string paragraphRangeForRange: NSMakeRange(start, 0)].location;
+    // Nothing is laid out from the edit on: only what the end of the text added to the last line has to go.
+    if (start >= laidEnd) {
+        truncateLayout(self, start);
+        return NO;
+    }
+
+    // The paragraphs the edit touched, in the text as it is now and as it was.
+    NSUInteger editEnd = MIN(NSMaxRange(range), length);
+    NSUInteger end = length;
+    if (editEnd < length)
+        end = NSMaxRange([string paragraphRangeForRange: NSMakeRange(editEnd, 0)]);
+    NSInteger oldEnd = (NSInteger) end - delta;
+
+    NSUInteger first = firstEntryEndingAfterGlyph(self, start);
+    NSUInteger last = oldEnd > (NSInteger) start ? firstEntryEndingAfterGlyph(self, oldEnd - 1) : first;
+    NSRange firstRange = NSMakeRange(NSNotFound, 0), lastRange = NSMakeRange(NSNotFound, 0);
+    NSTextContainer *container = [_textContainers count] > 0 ? [_textContainers objectAtIndex: 0] : nil;
+    BOOL patchable = oldEnd > (NSInteger) start && (NSUInteger) oldEnd < laidEnd && end - start <= MAX_EAGER_RELAYOUT_GLYPHS &&
+            last < NSCountRangeEntries(_glyphFragments) && typesetterLaysOutParts(_typesetter) &&
+            ![_typesetter _hasPerGlyphData] && container != nil && [container class] == [NSTextContainer class] &&
+            [container isSimpleRectangularTextContainer] && [container maximumNumberOfLines] == 0;
+    if (patchable) {
+        fragmentAtEntry(self, first, &firstRange);
+        fragmentAtEntry(self, last, &lastRange);
+        // The lines are laid out by paragraph, which the paragraphs before and after the edit then still are.
+        patchable = firstRange.location == start && NSMaxRange(lastRange) == (NSUInteger) oldEnd;
+    }
+    if (!patchable) {
+        truncateLayout(self, start);
+        return NO;
+    }
+
+    // Take the lines of the paragraphs away and move the glyph ranges of the lines after them.
+    NSUInteger removed = last - first + 1;
+    while (removed-- > 0)
+        NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, last--);
+    CGFloat oldBottom = first < NSCountRangeEntries(_glyphFragments) ? fragmentAtEntry(self, first, NULL)->rect.origin.y : 0;
+    if (delta != 0)
+        NSRangeEntriesExpandAndWipe(_glyphFragments, NSMakeRange((NSUInteger) oldEnd, 0), delta);
+
+    // Lay the paragraphs out again.
+    NSUInteger next = start;
+    state->laying = YES;
+    @try {
+        [_typesetter _layoutGlyphsInLayoutManager: self
+                             startingAtGlyphIndex: start
+                           endingBeforeGlyphIndex: end
+                         maxNumberOfLineFragments: 0
+                                   nextGlyphIndex: &next];
+    } @catch (id exception) {
+        state->laying = NO;
+        truncateLayout(self, start);
+        @throw;
+    }
+    state->laying = NO;
+    NSUInteger after = firstEntryEndingAfterGlyph(self, end);
+    NSRange afterRange = NSMakeRange(NSNotFound, 0);
+    if (after < NSCountRangeEntries(_glyphFragments))
+        fragmentAtEntry(self, after, &afterRange);
+    if (next != end || after == 0 || afterRange.location != end) {
+        // The lines did not come out as the paragraphs: what is after them is not where the layout says.
+        truncateLayout(self, start);
+        return NO;
+    }
+
+    // The lines after the paragraphs move down, or up, by what the paragraphs grew by.
+    CGFloat shift = NSMaxY(fragmentAtEntry(self, after - 1, NULL)->rect) - oldBottom;
+    if (shift != 0) {
+        NSUInteger count = NSCountRangeEntries(_glyphFragments);
+        for (NSUInteger entry = after; entry < count; entry++) {
+            NSGlyphFragment *fragment = fragmentAtEntry(self, entry, NULL);
+            fragment->rect.origin.y += shift;
+            fragment->usedRect.origin.y += shift;
+            fragment->location.y += shift;
+        }
+        if (!NSEqualRects(_extraLineFragmentRect, NSZeroRect)) {
+            _extraLineFragmentRect.origin.y += shift;
+            _extraLineFragmentUsedRect.origin.y += shift;
+        }
+        // Lines moved down past the end of the container are not lines of it.
+        if (laidOutMaxY(self) > [container containerSize].height)
+            truncateLayout(self, start);
+    }
+    return laidOutGlyphEnd(self) >= length;
+}
+
 - (void) textStorage: (NSTextStorage *) storage
                   edited: (NSUInteger) editedMask
                    range: (NSRange) range
@@ -1240,21 +1621,33 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
     NSRange actualRange;
 
-    [self invalidateGlyphsForCharacterRange: invalidateRange
-                             changeInLength: changeInLength
-                       actualCharacterRange: &actualRange];
+    // `range` is the edited range after the edit; the old one is as long as it was before. Glyph indexes are
+    // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters. This
+    // comes before the layout is brought up to date, which sets the sizes of the attachments of the paragraphs it lays out.
+    adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
 
-    [self invalidateLayoutForCharacterRange: actualRange
-                                     isSoft: NO
-                       actualCharacterRange: &actualRange];
+    // The invalidation reaches subclasses, but this method knows what the edit moved, so it keeps what the edit left
+    // alone (see -_updateLayoutForEditedRange:changeInLength:).
+    UIFLayoutState *state = layoutState(self);
+    state->suppressInvalidation = YES;
+    @try {
+        [self invalidateGlyphsForCharacterRange: invalidateRange
+                                 changeInLength: changeInLength
+                           actualCharacterRange: &actualRange];
+
+        [self invalidateLayoutForCharacterRange: actualRange
+                                         isSoft: NO
+                           actualCharacterRange: &actualRange];
+    } @finally {
+        state->suppressInvalidation = NO;
+    }
+    BOOL completed = [self _updateLayoutForEditedRange: invalidateRange.location == NSNotFound ? range : NSUnionRange(range, invalidateRange)
+                                        changeInLength: changeInLength];
 
     [self invalidateDisplayForCharacterRange: actualRange];
+    [self _sizeTextViews];
 
     [self fixupSelectionInRange: range changeInLength: changeInLength];
-
-    // `range` is the edited range after the edit; the old one is as long as it was before. Glyph indexes are
-    // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters.
-    adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
 
     // We also have to fix the temporary attributes on that range
     if (editedMask & NSTextStorageEditedCharacters) {
@@ -1276,6 +1669,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         NSRangeEntriesVerify(_rangeToTemporaryAttributes,
                              [_textStorage length]);
     }
+
+    // Last, so that a delegate that colours the edited text finds the temporary attributes where the edit left them.
+    if (completed && [_delegate respondsToSelector: @selector(layoutManager:didCompleteLayoutForTextContainer:atEnd:)])
+        [_delegate layoutManager: self didCompleteLayoutForTextContainer: [_textContainers lastObject] atEnd: YES];
 }
 
 - (void) textContainerChangedGeometry: (NSTextContainer *) container {
@@ -1298,6 +1695,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 #endif
 
     [self validateGlyphsAndLayoutForContainer: container];
+    // A caller that asks for the whole layout goes on to place things by the text: its views are as tall as the text.
+    // Not while a view draws: that goes through the main queue.
+    if (_UIFoundationCurrentCGContext() == NULL)
+        [self _sizeTextViewsIfNeeded];
 }
 
 - (void) ensureLayoutForGlyphRange: (NSRange) glyphRange {
@@ -1322,9 +1723,15 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     0
 #endif
 
+    // The lines down to the point are laid out, and only the lines from the one holding it on are looked at.
+    [self _layoutThroughGlyphIndex: 0 belowY: point.y + 1];
+    if (laidOutGlyphEnd(self) < [_textStorage length] && NSCountRangeEntries(_glyphFragments) > 0) {
+        // The line holding the point is not the last one laid out, so that what is after its end is known.
+        [self _layoutThroughGlyphIndex: 0 belowY: point.y + 1 + fragmentAtEntry(self, NSCountRangeEntries(_glyphFragments) - 1, NULL)->rect.size.height];
+    }
     NSUInteger endOfFragment = 0;
     NSUInteger result =
-            NSMaxRange([self glyphRangeForTextContainer: container]);
+            NSMaxRange([self _currentGlyphRangeForTextContainer: container]);
     NSRange range;
     NSGlyphFragment *fragment;
     NSRangeEnumerator state;
@@ -1334,12 +1741,11 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     CGFloat lineMinX = CGFLOAT_MAX;
     NSUInteger lineStart = NSNotFound;
 
-    [self validateGlyphsAndLayoutForContainer: container];
-
     if (fraction != NULL)
         *fraction = 0;
 
     state = NSRangeEntryEnumerator(_glyphFragments);
+    state.index = firstEntryEndingBelowY(self, point.y);
 
     while (NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment)) {
         if (point.y < NSMinY(fragment->rect)) {
@@ -1536,6 +1942,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 #define DEBUG__currentGlyphRangeForTextContainer 0
 #endif
 
+    // The layout of the one container is the layout of the text from its start on.
+    if ([_textContainers count] == 1)
+        return container == [_textContainers objectAtIndex: 0] ? NSMakeRange(0, laidOutGlyphEnd(self)) : NSMakeRange(0, 0);
+
     NSRange result = NSMakeRange(0, 0);
     BOOL assignFirst = YES;
     NSRangeEnumerator state = NSRangeEntryEnumerator(_glyphFragments);
@@ -1594,14 +2004,17 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 #define DEBUG_glyphRangeForBoundingRect_inTextContainer 0
 #endif
 
-    [self validateGlyphsAndLayoutForContainer: container]; {
+    // Only the lines down to the rect are laid out, and only the ones that reach into it are looked at.
+    [self _layoutThroughGlyphIndex: 0 belowY: NSMaxY(bounds)]; {
         NSRange result = NSMakeRange(NSNotFound, 0);
-        NSRangeEnumerator state = NSRangeEntryEnumerator(_glyphFragments);
-        NSRange range;
-        NSGlyphFragment *fragment;
+        NSUInteger count = NSCountRangeEntries(_glyphFragments);
 
-        while (NSNextRangeEnumeratorEntry(&state, &range,
-                                          (void **) &fragment)) {
+        for (NSUInteger entry = firstEntryEndingBelowY(self, NSMinY(bounds)); entry < count; entry++) {
+            NSRange range;
+            NSGlyphFragment *fragment = fragmentAtEntry(self, entry, &range);
+
+            if (NSMinY(fragment->rect) >= NSMaxY(bounds))
+                break;
             if (fragment->container == container) {
                 NSRect check = fragment->rect;
 
@@ -1715,10 +2128,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
     0
 #endif
 
-    [self validateGlyphsAndLayoutForContainer: container];
-
     NSRange remainder =
             (selGlyphRange.location == NSNotFound) ? glyphRange : selGlyphRange;
+    // An empty range is asked about at the glyph that follows it, so that glyph has its line.
+    [self _layoutThroughGlyphIndex: MAX(NSMaxRange(glyphRange), glyphRange.location + 1) belowY: -CGFLOAT_MAX];
+    if (selGlyphRange.location != NSNotFound)
+        [self _layoutThroughGlyphIndex: MAX(NSMaxRange(selGlyphRange), selGlyphRange.location + 1) belowY: -CGFLOAT_MAX];
 
     _rectCacheCount = 0;
     do {
@@ -1921,12 +2336,13 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                               rectCount: rectCount];
 }
 
+// The glyphs are laid out from the start of the text on, up to the glyph before this one; the number of glyphs when all are.
 - (NSUInteger) firstUnlaidGlyphIndex {
-    return NSNotFound;
+    return laidOutGlyphEnd(self);
 }
 
 - (NSUInteger) firstUnlaidCharacterIndex {
-    return NSNotFound;
+    return [self characterIndexForGlyphAtIndex: [self firstUnlaidGlyphIndex]];
 }
 
 - (void) getFirstUnlaidCharacterIndex: (NSUInteger *) charIndex
@@ -2090,19 +2506,21 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 #endif
 
     glyphRange = [self validateGlyphsAndLayoutForGlyphRange: glyphRange]; {
+        // The effective range is all the glyphs of the container: only the ones asked for are drawn.
+        NSRange containerRange;
         NSTextContainer *container =
                 [self textContainerForGlyphAtIndex: glyphRange.location
-                                    effectiveRange: &glyphRange];
+                                    effectiveRange: &containerRange];
         if (container == nil) {
             return;
         }
+        glyphRange = NSIntersectionRange(glyphRange, containerRange);
         NSRange characterRange = [self characterRangeForGlyphRange: glyphRange
                                                   actualGlyphRange: NULL];
         NSUInteger location = characterRange.location;
         NSUInteger limit = NSMaxRange(characterRange);
         BOOL isFlipped = _UIFoundationCurrentContextIsFlipped();
-        CGFloat usedHeight =
-                [self usedRectForTextContainer: container].size.height;
+        CGFloat usedHeight = [self _usedHeightForContainer: container flipped: isFlipped];
 
         while (location < limit) {
             NSRange effectiveRange;
@@ -2432,7 +2850,7 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     NSRange characterRange = [self characterRangeForGlyphRange: glyphRange
                                               actualGlyphRange: NULL];
     BOOL isFlipped = _UIFoundationCurrentContextIsFlipped();
-    CGFloat usedHeight = [self usedRectForTextContainer: container].size.height;
+    CGFloat usedHeight = [self _usedHeightForContainer: container flipped: isFlipped];
     NSRect *rects = [self rectArrayForCharacterRange: characterRange
                         withinSelectedCharacterRange: NSMakeRange(NSNotFound, 0)
                                      inTextContainer: container
@@ -2880,9 +3298,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         // done.
         return;
     }
-    CGFloat usedHeight = [self usedRectForTextContainer: container].size.height;
+    CGFloat usedHeight = [self _usedHeightForContainer: container flipped: _UIFoundationCurrentContextIsFlipped()];
 
+    // The lines of the glyph range are the ones that matter, from the one holding its first glyph.
     NSRangeEnumerator state = NSRangeEntryEnumerator(_glyphFragments);
+    state.index = firstEntryEndingAfterGlyph(self, glyphRange.location);
     NSRange range;
     NSGlyphFragment *fragment;
 
@@ -2896,6 +3316,9 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     // Iterate over the glyph fragments (which identify runs of common
     // attributes)
     while (NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment)) {
+
+        if (range.location >= NSMaxRange(glyphRange))
+            break;
 
 #if DEBUG_LM_DRAWGLYPHSFORGLYPHRANGE
         NSLog(@"    looking at range: %@", NSStringFromRange(range));
@@ -3164,6 +3587,9 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         attrs = [[attrs copy] autorelease];
     }
 
+    if ([attrs objectForKey: NSSpellingStateAttributeName] != nil)
+        layoutState(self)->spellingStateSet = YES;
+
     if ([_textStorage length] == 0) {
         NSResetRangeEntries(_rangeToTemporaryAttributes);
     } else if (charRange.length > 0) {
@@ -3227,6 +3653,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     }
 
     NSUInteger limit = MIN(NSMaxRange(charRange), [_textStorage length]);
+
+    // NSTextView removes the spelling state of its whole text whenever its selection changes and spelling is not checked
+    // continuously: that must not walk every run of temporary attributes of a text coloured by syntax.
+    if ([attrName isEqualToString: NSSpellingStateAttributeName] && !layoutState(self)->spellingStateSet)
+        return;
 
     while (location < limit) {
         NSRange effectiveRange;
