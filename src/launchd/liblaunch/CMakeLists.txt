@@ -38,6 +38,11 @@ if (DARLING_PPC)
 		${CMAKE_CURRENT_BINARY_DIR}/job-ppc-User.c
 		${CMAKE_CURRENT_BINARY_DIR}/helper-ppc-Server.c
 	)
+	# libbootstrap.c and libvproc.c include job.h, helper.h and helperServer.h, which the plain mig() calls above write: a
+	# build of the ppc slices alone has nothing else that makes them (see _darling_ppc_finalize)
+	add_custom_target(launch_ppc_headers DEPENDS
+		${CMAKE_CURRENT_BINARY_DIR}/job.h ${CMAKE_CURRENT_BINARY_DIR}/helper.h ${CMAKE_CURRENT_BINARY_DIR}/helperServer.h)
+	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_GENERATOR_TARGETS launch_ppc_headers)
 endif ()
 
 set(DYLIB_INSTALL_NAME "/usr/lib/system/liblaunch.dylib")
