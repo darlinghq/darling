@@ -1035,9 +1035,17 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
 }
 
 - (void) _resizeTextViewsLater {
+#if __BLOCKS__
     dispatch_async(dispatch_get_main_queue(), ^{
         [self _sizeTextViewsIfNeeded];
     });
+#else
+    // The ppc slice has no Blocks or libdispatch.
+    [self performSelectorOnMainThread: @selector(_sizeTextViewsIfNeeded)
+                           withObject: nil
+                        waitUntilDone: NO
+                                modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+#endif
 }
 
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange {
