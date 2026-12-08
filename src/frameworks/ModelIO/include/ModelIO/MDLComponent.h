@@ -19,6 +19,6 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol MDLComponent
+@protocol MDLComponent <NSObject>
 
 @end
