@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+#include <pthread.h>
 #import <Foundation/NSRaise.h>
 #import <AppKit/NSTextList.h>
 #import "UIFoundation-ExtraIvars.h"
@@ -78,21 +79,24 @@ static NSString *romanMarker(int number, BOOL uppercase) {
 // roman numerals); other numbers are written in decimal, as CSS falls back.
 // The bullet characters are not documented and are inferred: the usual
 // Unicode characters for each shape.
+static NSDictionary *bullets;
+
+static void makeBullets(void) {
+    bullets = [[NSDictionary alloc] initWithObjectsAndKeys:
+            @"\u25AB", @"box",
+            @"\u2713", @"check",
+            @"\u25E6", @"circle",
+            @"\u25C6", @"diamond",
+            @"\u2022", @"disc",
+            @"\u2043", @"hyphen",
+            @"\u25AA", @"square",
+            nil];
+}
+
 static NSString *markerForKeyword(NSString *keyword, int number) {
-    static NSDictionary *bullets;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        bullets = [@{
-            @"box": @"\u25AB",
-            @"check": @"\u2713",
-            @"circle": @"\u25E6",
-            @"diamond": @"\u25C6",
-            @"disc": @"\u2022",
-            @"hyphen": @"\u2043",
-            @"square": @"\u25AA",
-        } retain];
-    });
-    NSString *bullet = bullets[keyword];
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, makeBullets);
+    NSString *bullet = [bullets objectForKey: keyword];
     if (bullet)
         return bullet;
     if ([keyword isEqualToString:@"decimal"])
