@@ -2170,7 +2170,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 185 && n_gl == 1035, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 189 && n_gl == 1035, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2184,7 +2184,7 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 1220 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 1224 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
 	// ARB_shader_objects and ARB_vertex_shader: called as the GL 2.0 functions they became (a GLhandleARB is 32 bits)
 	static const char* const arb_pairs[][2] = {
 		{ "glCreateProgramObjectARB", "glCreateProgram" }, { "glCreateShaderObjectARB", "glCreateShader" },
@@ -2475,6 +2475,24 @@ static void test_dlsym32_marshaller(void)
 	const uint32_t lrint_stub = (uint32_t)elfcall(EC(dlsym), 0, gstr("lrint"), NULL);
 	uint32_t lrint_nr = 0;
 	memcpy(&lrint_nr, (const uint8_t*)(uintptr_t)lrint_stub + 1, 4);
+	// the host allocator is reachable by name: a guest that is handed a block the host allocated (a library output
+	// buffer) releases it through dlsym of free
+	static const struct { const char* name; const char* sig; } alloc_sigs[] = {
+		{ "free", "v:p" }, { "malloc", "p:U" }, { "calloc", "p:UU" }, { "realloc", "p:pU" },
+	};
+	int alloc_ok = 1;
+	for (size_t i = 0; i < sizeof(alloc_sigs) / sizeof(alloc_sigs[0]); i++) {
+		const char* sig = emu_dlsym32_lookup_sig(alloc_sigs[i].name);
+		alloc_ok &= sig != NULL && strcmp(sig, alloc_sigs[i].sig) == 0;
+	}
+	const uint32_t free_stub = (uint32_t)elfcall(EC(dlsym), 0, gstr("free"), NULL);
+	uint32_t free_nr = 0;
+	if (free_stub != 0)
+		memcpy(&free_nr, (const uint8_t*)(uintptr_t)free_stub + 1, 4);
+	sp[1] = 0U; // free(NULL)
+	st = (struct emu_i386_state){ .eax = free_nr, .esp = (uint32_t)(uintptr_t)sp };
+	alloc_ok &= free_stub != 0 && emu_linux_syscall32_dispatch(&st) == 0;
+	check(alloc_ok, "dlsym of free, malloc, calloc and realloc gives callable stubs (a host buffer is released by the guest)");
 	for (int which = 0; which < 2; which++) {
 		pid_t pid = fork();
 		if (pid == 0) {
