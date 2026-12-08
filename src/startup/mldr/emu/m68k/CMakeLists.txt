@@ -53,4 +53,12 @@ if (TARGET classic_image)
 	target_link_libraries(classic_dispatch_test PRIVATE darling-m68k classic_image)
 	add_test(NAME classic_dispatch COMMAND classic_dispatch_test)
 	set_tests_properties(classic_dispatch PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
+
+	# The Segment Loader's routines (classic_segload.c) on this engine, through that dispatcher.
+	add_executable(classic_segload_test ${M68K_ROOT}/tests/m68k-classic/check_segload.c)
+	target_include_directories(classic_segload_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_segload_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_segload_test PRIVATE darling-m68k classic_image)
+	add_test(NAME classic_segload COMMAND classic_segload_test)
+	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
 endif()

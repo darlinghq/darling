@@ -13,7 +13,7 @@
 #define CLASSIC_ROM85 0x7FFF
 #define CLASSIC_APNAME_MAX 31
 
-static uint8_t *lowmem_at(struct classic_image *img, const char *name, uint32_t size, struct classic_error *err)
+uint8_t *classic_lowmem_at(struct classic_image *img, const char *name, uint32_t size, struct classic_error *err)
 {
 	size_t i;
 
@@ -42,12 +42,12 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	if (n > CLASSIC_APNAME_MAX)
 		return classic_fail(err, CLASSIC_ERR_ARG, "the application name %s is %zu bytes; a Mac file name has at most %d",
 			opt->app_name, n, CLASSIC_APNAME_MAX);
-	if (!(p = lowmem_at(img, "CurApName", 34, err)))
+	if (!(p = classic_lowmem_at(img, "CurApName", 34, err)))
 		return err->status;
 	p[0] = (uint8_t)n;
 	memcpy(p + 1, opt->app_name, n);
-#define LM32(name, v) do { if (!(p = lowmem_at(img, name, 4, err))) return err->status; classic_put32(p, v); } while (0)
-#define LM16(name, v) do { if (!(p = lowmem_at(img, name, 2, err))) return err->status; classic_put16(p, v); } while (0)
+#define LM32(name, v) do { if (!(p = classic_lowmem_at(img, name, 4, err))) return err->status; classic_put32(p, v); } while (0)
+#define LM16(name, v) do { if (!(p = classic_lowmem_at(img, name, 2, err))) return err->status; classic_put16(p, v); } while (0)
 	LM16("CurApRefNum", (uint16_t)opt->refnum);
 	LM32("CurStackBase", img->stack_base);
 	LM32("ApplLimit", img->appl_limit);

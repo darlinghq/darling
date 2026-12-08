@@ -56,7 +56,7 @@ static inline struct classic_host fake_host_seam(struct fake_host *f)
 
 /* ---- a fixture resource map: what an application's resource fork gives the builder ---- */
 
-#define MAX_RES 8
+#define MAX_RES 12
 struct fake_res {
 	struct { uint32_t type; int16_t id; const uint8_t *data; uint32_t length; } e[MAX_RES];
 	unsigned n;

@@ -54,7 +54,7 @@ static uint8_t *region_at(const struct classic_region *r, uint32_t address, uint
 
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length)
 {
-	const struct classic_region *regions[] = { &img->support, &img->world, &img->stack };
+	const struct classic_region *regions[] = { &img->support, &img->world, &img->stack, &img->app_files };
 	uint8_t *p;
 	size_t i;
 
