@@ -112,8 +112,12 @@ add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}
   ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR})
 target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-find_package(Threads REQUIRED)
-target_link_libraries(cfm_core PUBLIC pef_host Threads::Threads ${CMAKE_DL_LIBS})
+# -pthread, not find_package(Threads): these tests are always built for the Linux host, and in Darling's build
+# FindThreads keeps its results in the cache that the Mach-O directories share, where its checks fail under the
+# Darwin target flags; a build directory where they ran first could then never find threads here.
+target_compile_options(cfm_core PUBLIC -pthread)
+target_link_options(cfm_core PUBLIC -pthread)
+target_link_libraries(cfm_core PUBLIC pef_host ${CMAKE_DL_LIBS})
 
 add_executable(test_cfm_host_posix ${CFM_DIR}/check_host_posix.c)
 target_compile_options(test_cfm_host_posix PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
