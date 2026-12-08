@@ -22,3 +22,5 @@ add_library(ResourceFiles OBJECT
     ResourceFile.h ResourceFile.cc
     )
 
+
+target_link_libraries(ResourceFiles PUBLIC Boost::filesystem)

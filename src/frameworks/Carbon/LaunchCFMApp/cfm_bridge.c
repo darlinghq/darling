@@ -193,3 +193,13 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 	put32(the_port, env->qd->the_port(env->qd->ctx));
 	return NULL;
 }
+
+unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine)
+{
+	return (unsigned)(routine - routines);
+}
+
+const struct cfm_bridge_routine *cfm_bridge_at(unsigned index)
+{
+	return index < sizeof routines / sizeof routines[0] ? &routines[index] : NULL;
+}

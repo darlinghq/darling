@@ -68,4 +68,21 @@ static inline size_t tmp_macbinary(uint8_t *out, const uint8_t *fork, size_t len
 	return MACBINARY_HEADER + len + MACBINARY_TRAILER;
 }
 
+/* A MacBinary file of a data fork and a resource fork (MacBinary II Standard: the lengths are the words at 83 and 87, and the
+   data fork is padded to a multiple of 128 bytes), and MACBINARY_TRAILER bytes after the resource fork. The bytes between the
+   forks are 0xEE. Returns its length; out has room for all of it. */
+static inline size_t tmp_macbinary_forked(uint8_t *out, const uint8_t *data, size_t data_len, const uint8_t *rsrc, size_t rsrc_len)
+{
+	size_t padded = (data_len + 127) & ~(size_t)127;
+
+	memset(out, 0xEE, MACBINARY_HEADER + padded + rsrc_len + MACBINARY_TRAILER);
+	memset(out, 0, MACBINARY_HEADER);
+	out[1] = 5; memcpy(out + 2, "hello", 5);
+	out[83] = (uint8_t)(data_len >> 24); out[84] = (uint8_t)(data_len >> 16); out[85] = (uint8_t)(data_len >> 8); out[86] = (uint8_t)data_len;
+	out[87] = (uint8_t)(rsrc_len >> 24); out[88] = (uint8_t)(rsrc_len >> 16); out[89] = (uint8_t)(rsrc_len >> 8); out[90] = (uint8_t)rsrc_len;
+	memcpy(out + MACBINARY_HEADER, data, data_len);
+	memcpy(out + MACBINARY_HEADER + padded, rsrc, rsrc_len);
+	return MACBINARY_HEADER + padded + rsrc_len + MACBINARY_TRAILER;
+}
+
 #endif

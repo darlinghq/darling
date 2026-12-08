@@ -136,7 +136,8 @@ struct pef_loader {
 	uint32_t exported_symbol_count;
 };
 
-/* Table 8-3. Annotation only: values above PEF_SYMBOL_GLUE are passed through. */
+/* Table 8-3. Annotation only: values above PEF_SYMBOL_GLUE are passed through. PEF_SYMBOL_TOC is the
+   direct data area symbol: the TOC of a PowerPC fragment, the A5 world of a CFM-68K one (RT 8-21). */
 enum pef_symbol_class {
 	PEF_SYMBOL_CODE = 0,
 	PEF_SYMBOL_DATA = 1,
@@ -165,7 +166,9 @@ struct pef_import_symbol {
 
 const char *pef_status_string(enum pef_status status);
 
-/* Validates the header and section table of buf and keeps buf; the caller keeps it alive. */
+/* Validates the header and section table of buf and keeps buf; the caller keeps it alive. Accepts the
+   architectures 'pwpc' and 'm68k' (RT 8-5) and nothing else. A CFM-68K application's 'rseg' 0 descriptor
+   has 'rseg' in tag2 and is not a container: PEF_ERR_BAD_TAG2 (GUESS G49). */
 enum pef_status pef_open(const uint8_t *buf, size_t len, struct pef_container *out);
 
 enum pef_status pef_section(const struct pef_container *c, unsigned index, struct pef_section *out);
@@ -211,7 +214,9 @@ struct pef_reloc_ctx {
 
 /* Runs reloc_blocks 16-bit big-endian relocation blocks (Listing 8-6) over section, which is
  * section_len bytes. relocAddress starts at offset 0. All values are guest uint32 and stored
- * big-endian. On failure the section may be partly relocated and must be discarded. */
+ * big-endian. On failure the section may be partly relocated and must be discarded. The instructions mean
+ * the same for both architectures (GUESS G47). RelocTVector12 relocates 12-byte items (Table 8-5); whether a
+ * CFM-68K application's vectors are relocated that way is open (CFM68K.md CG22). */
 enum pef_status pef_relocate(uint8_t *section, uint32_t section_len, const uint8_t *relocs,
 	uint32_t reloc_blocks, const struct pef_reloc_ctx *ctx);
 
@@ -232,8 +237,11 @@ struct pef_entry_points {
 	struct pef_entry main, init, term;
 };
 
-/* Computes the entry points of l from the section addresses set by pef_instantiate. An absent entry
-   (section -1) has present 0. PEF_ERR_PREPARE_ADDRESS if an address does not fit 32 bits. */
+/* Computes the entry points of l from the section addresses set by pef_instantiate: the guest address of
+   the named position, the same for both architectures, and nothing is decoded. Init and term name
+   transition vectors (RT 8-17), 8 bytes in a library, {code, TOC} or {code, A5}. What main designates in an
+   m68k container is open (CFM68K.md CG20, GUESS G48). An absent entry (section -1) has present 0.
+   PEF_ERR_PREPARE_ADDRESS if an address does not fit 32 bits. */
 enum pef_status pef_entry_points(const struct pef_loader *l, const struct pef_reloc_section *sections,
 	struct pef_entry_points *out);
 

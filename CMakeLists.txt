@@ -379,6 +379,14 @@ cmake_policy(SET CMP0014 NEW)
 
 generate_architecture()
 
+# Programs are built for the 64-bit slices, so a build of the Mach-O part needs one of them. Only a build
+# of some slices to be joined with the others later (the per-slice CI) may go without.
+if (DARLING_BUILD_MACHO AND NOT DARLING_ARCHS_64BIT AND NOT DARLING_SKIP_EMPTY_SLICES)
+	message(FATAL_ERROR "DARLING_ARCHS (${DARLING_ARCHS}) has no 64-bit slice: Darling's programs are built "
+		"for x86_64 and/or arm64. Add one of them, or set DARLING_SKIP_EMPTY_SLICES=ON for a build of the "
+		"other slices that is joined with a 64-bit one later.")
+endif ()
+
 # The ppc slice of the libraries that have one; nothing happens unless DARLING_PPC is ON
 include(darling_ppc)
 
