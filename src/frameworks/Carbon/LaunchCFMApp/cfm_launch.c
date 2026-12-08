@@ -22,6 +22,21 @@ static enum cfm_status fail(struct cfm_error *err, enum cfm_status st)
 	return st;
 }
 
+/* Every entry point LaunchCFMApp calls is an 8-byte {code, TOC/A5} transition vector */
+static int vector_in_section(uint32_t offset, uint32_t total_size)
+{
+	return total_size >= 8u && offset <= total_size - 8u;
+}
+
+static int entry_vector_ok(const struct pef_container *c, int32_t section, uint32_t offset)
+{
+	struct pef_section s;
+
+	if (section == PEF_NO_SECTION)
+		return 1;
+	return pef_section(c, (unsigned)section, &s) == PEF_OK && vector_in_section(offset, s.total_size);
+}
+
 /* the arrays pef_prepare works in: one entry per section, and one per imported symbol */
 struct scratch {
 	uint8_t **hosts;
@@ -63,13 +78,22 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	pst = pef_open(file, len, &c);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
-	if (c.arch == PEF_ARCH_M68K)
+	/* a host runs one architecture (cfm_host.h); choosing per fragment is task C4's */
+	if (c.arch == PEF_ARCH_M68K && !host->runs_m68k)
 		return fail(err, CFM_ERR_ARCH);
+	if (c.arch != PEF_ARCH_M68K && host->runs_m68k)
+		return fail(err, CFM_ERR_NOT_M68K);
 	pst = pef_loader_open(&c, &l);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
+	/* the resolver hands out PowerPC transition vectors; the 68k ones, and the routines behind them, are task C4 */
+	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0)
+		return fail(err, CFM_ERR_M68K_IMPORTS);
 	if (l.main_section == PEF_NO_SECTION)
 		return fail(err, CFM_ERR_NO_MAIN);
+	if (!entry_vector_ok(&c, l.main_section, l.main_offset) || !entry_vector_ok(&c, l.init_section, l.init_offset)
+		|| !entry_vector_ok(&c, l.term_section, l.term_offset))
+		return fail_pef(err, PEF_ERR_LOADER_SECTION);
 	if (!scratch_alloc(&s, c.section_count, l.symbol_count)) {
 		scratch_free(&s);
 		return fail(err, CFM_ERR_MEMORY);

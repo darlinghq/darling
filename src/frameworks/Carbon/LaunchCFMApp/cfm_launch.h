@@ -14,7 +14,7 @@ struct cfm_fragment {
 };
 
 /* Takes the PEF file in file (len bytes, which must stay alive: the names the resolver keeps point into it)
-   to a fragment ready to run: libpef opens it, a CFM-68K or main-less one is refused, every section gets a
+   to a fragment ready to run: libpef opens it, a main-less one is refused, a container of the other architecture than the host runs is refused, every section gets a
    region, imports are resolved through the host, sections are relocated and then protected by kind. On any
    failure err says what and out is not written; regions mapped so far stay (the caller exits). */
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
