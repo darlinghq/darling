@@ -3,7 +3,7 @@
 #endif
 
 #include "emu_guest_alloc32.h"
-#include "emu_bridge.h"
+#include "emu_syscall_shared.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

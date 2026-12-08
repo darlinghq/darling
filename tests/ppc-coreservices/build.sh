@@ -3,6 +3,8 @@
 #
 # Builds the tests of the CoreServices frameworks of the ppc slice for 32-bit PowerPC (Mac OS X 10.5):
 # - ppc_carboncore (carboncore.c), linked with CarbonCore and CoreFoundation;
+# - ppc_mp_contention (../src/mp_contention.c, the Multiprocessing Services objects used by several tasks), linked with
+#   CarbonCore and CoreFoundation; the arguments "300 300" make it run a shorter round on the emulated processor;
 # - ppc_ae (ae.c), linked with AE, and its x86_64 peer ae_peer (ae_peer.c, built with the host's clang);
 # - x86_64_ae, ae.c built for x86_64: the same checks between two x86_64 processes (both over XPC);
 # - ppc_code_fragments (code_fragments.c), linked with CarbonCore: GetSharedLibrary and FindSymbol through the loader hook,
@@ -50,6 +52,16 @@ CS=$ROOT/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks
 	-I"$S/framework-include" -c "$HERE/carboncore.c" -o "$W/carboncore.o"
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_carboncore" \
 	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/carboncore.o" $HELPERS "$CS/CarbonCore.framework/Versions/A/CarbonCore" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
+
+"$T-gcc" -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
+	-isystem "$2/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
+	-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
+	-I"$CF/include" -I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
+	-I"$S/framework-include" -c "$S/tests/src/mp_contention.c" -o "$W/mp_contention.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_mp_contention" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/mp_contention.o" $HELPERS "$CS/CarbonCore.framework/Versions/A/CarbonCore" \
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
 	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
 

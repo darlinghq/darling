@@ -62,11 +62,6 @@ static void invalidate_code(uint64_t start, uint64_t length, bool restore_prot)
 	g_invalidate(start, length);
 }
 
-static void protect_code(uint64_t start, uint64_t length, int prot)
-{
-	g_protect(start, length, prot);
-}
-
 static bool try_backend(const char* path)
 {
 	void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -86,8 +81,8 @@ static bool try_backend(const char* path)
 	g_run = run;
 	g_invalidate = invalidate;
 	g_protect = protect;
+	emu_signals_set_protect_hook(g_protect);
 	emu_signals_set_invalidate_hook(invalidate_code);
-	emu_signals_set_protect_hook(protect_code);
 	return true;
 }
 
@@ -537,6 +532,9 @@ static const struct darling_thread_create_callbacks* wrap_thread_callbacks(uint3
 	return NULL;
 }
 
+// The mappings below 4 GiB that exist when the guest starts, with the protection the host gave them (the images mldr's
+// loader mapped, the stack, the pages mldr made for the guest). What the guest maps or changes later comes through the
+// system calls.
 static void report_initial_mappings(void)
 {
 	FILE* f = fopen("/proc/self/maps", "r");
@@ -571,6 +569,36 @@ static void report_initial_mappings(void)
 	fclose(f);
 }
 
+// The main executable is mapped by mldr's loader, which gives its segments the protection they may have at most, not
+// the one they start with. The backend takes the pages of the guest's code to be read-only only as far as it is told,
+// so tell it the initial protection of the executable's segments, which is what a Darwin process has, before the
+// executable runs (the images dyld maps later come through mmap and mprotect).
+#define MACH_LC_SEGMENT 1
+static void report_image_protection(uint32_t mh)
+{
+	const uint32_t* header = (const uint32_t*)(uintptr_t)mh;
+	// a big-endian Mach-O header: magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags
+	if (mh == 0 || __builtin_bswap32(header[0]) != 0xfeedface)
+		return;
+	uint32_t ncmds = __builtin_bswap32(header[4]);
+	const uint8_t* cmd = (const uint8_t*)header + 28;
+	for (uint32_t i = 0; i < ncmds; i++) {
+		const uint32_t* lc = (const uint32_t*)cmd;
+		const uint32_t size = __builtin_bswap32(lc[1]);
+		if (size < 8)
+			return;
+		// struct segment_command: cmd, cmdsize, segname[16], vmaddr, vmsize, fileoff, filesize, maxprot, initprot
+		if (__builtin_bswap32(lc[0]) == MACH_LC_SEGMENT && size >= 56) {
+			const uint32_t vmaddr = __builtin_bswap32(lc[6]), vmsize = __builtin_bswap32(lc[7]);
+			const int initprot = (int)__builtin_bswap32(lc[11]);
+			// the Mach-O protection bits (read 1, write 2, execute 4) are the mmap ones
+			if (vmsize != 0)
+				g_protect(vmaddr, vmsize, initprot & (PROT_READ | PROT_WRITE | PROT_EXEC));
+		}
+		cmd += size;
+	}
+}
+
 void emu_ppc_start_main_thread(struct load_results* lr)
 {
 	if (lr->entry_point > UINT32_MAX || lr->stack_top > UINT32_MAX) {
@@ -580,6 +608,8 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 	}
 	load_backend();
 	report_initial_mappings();
+	// after the scan: the executable's segments start with less than the most they may have
+	report_image_protection((uint32_t)lr->mh);
 
 	emu_elfcalls32_set_thread_callbacks_wrapper(wrap_thread_callbacks);
 	// the host-library bridge converts the guest's data as ppc32 data, and calls back through the interpreter

@@ -168,12 +168,10 @@ static long sys_mmap2(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	// The offset is in 4 KiB pages, so that a 32-bit register reaches 16 TiB of file.
 	long r = emu_guest32_mmap(emu_guest32_default(), a[0], a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (uint64_t)a[5] * 4096);
-	if (r >= 0) {
-		// Protect before invalidate so a page becoming writable is never re-translated as read-only.
+	if (r >= 0)
 		emu_protect_code_range((uint64_t)r, a[1], (int32_t)a[2]);
-		if ((a[3] & MAP_FIXED) || (a[2] & PROT_EXEC))
-			emu_invalidate_code_range((uint64_t)r, a[1]);
-	}
+	if (r >= 0 && ((a[3] & MAP_FIXED) || (a[2] & PROT_EXEC)))
+		emu_invalidate_code_range((uint64_t)r, a[1]);
 	return r;
 }
 
@@ -209,10 +207,9 @@ static long sys_mremap(struct emu_i386_state* st, const uint32_t a[6])
 		emu_prepare_mremap_code_range(a[0], a[1]);
 	long r = emu_guest32_mremap(emu_guest32_default(), a[0], a[1], a[2], (int32_t)a[3], a[4]);
 	if (r >= 0) {
+		// the old range is gone (or moved), and the protection of the new one is not known: take it as writable
 		emu_protect_code_range(a[0], a[1], PROT_NONE);
-		if ((uint64_t)r != a[0] || a[2] < a[1])
-			emu_invalidate_code_range(a[0], a[1]);
-		emu_protect_code_range((uint64_t)r, a[2], PROT_NONE);
+		emu_protect_code_range((uint64_t)r, a[2], PROT_READ | PROT_WRITE);
 		emu_invalidate_code_range((uint64_t)r, a[2]);
 	}
 	return r;
@@ -228,6 +225,7 @@ static long sys_brk(struct emu_i386_state* st, const uint32_t a[6])
 		const uint64_t new_end = ((uint64_t)r + page - 1) & ~(page - 1);
 		const uint64_t old_end = ((uint64_t)old_brk + page - 1) & ~(page - 1);
 		if (old_end > new_end) {
+			// pages given up here may have been reported read-only, and come back as fresh writable ones
 			emu_protect_code_range(new_end, old_end - new_end, PROT_NONE);
 			emu_invalidate_code_range(new_end, old_end - new_end);
 		}

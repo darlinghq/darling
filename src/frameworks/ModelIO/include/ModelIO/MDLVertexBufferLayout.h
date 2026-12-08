@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
-@interface MDLVertexBufferLayout : NSObject
+@interface MDLVertexBufferLayout : NSObject <NSCopying>
+
+@property (nonatomic) NSUInteger stride;
 
 @end

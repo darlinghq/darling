@@ -51,7 +51,6 @@ static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int
 // 4 GiB and are the allocator's to hand out (and to know), which a 64-bit host's mmap(NULL) does not do.
 // Everything else uses the host's calls as before.
 #if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-#include "emu/emu_bridge.h"
 #include "emu/emu_guest_alloc32.h"
 #include "macho_swap.h"
 #define LOADER_MMAP(...) emu_guest32_host_mmap(__VA_ARGS__)
@@ -704,9 +703,6 @@ no_slide:;
 									mprotect((void*)tail_pg, host_ps, useprot);
 							}
 						}
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-						emu_protect_code_range((uint64_t)seg_addr, mldr_page_roundup(seg->filesize, host_ps), useprot);
-#endif
 					}
 
 					// 2. Map the remaining BSS/anonymous pages (if any) beyond the file-backed pages.
@@ -725,9 +721,6 @@ no_slide:;
 							mldr_explain_mmap_failure(err, bss_addr);
 							exit(1);
 						}
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-						emu_protect_code_range((uint64_t)bss_addr, bss_size, useprot);
-#endif
 					}
 				}
 				else
@@ -772,9 +765,6 @@ no_slide:;
 							mldr_explain_mmap_failure(err, pg);
 							exit(1);
 						}
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-						emu_protect_code_range((uint64_t)pg, host_ps, PROT_READ | PROT_WRITE);
-#endif
 					}
 
 					if (seg->filesize > 0)
@@ -1028,9 +1018,6 @@ no_slide:;
 					(void*)pg, union_prot, strerror(errno));
 				exit(1);
 			}
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-			emu_protect_code_range((uint64_t)pg, host_ps, union_prot);
-#endif
 		}
 	}
 
