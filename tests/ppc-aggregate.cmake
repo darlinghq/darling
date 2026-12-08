@@ -4,6 +4,8 @@
 # ppc-slices-merged have the dependencies they are for, that the compiles wait for the generated headers, and that a
 # build missing what they need fails to configure instead of building a part of the slice.
 
+cmake_minimum_required(VERSION 3.19)
+
 if (NOT WORK OR NOT DARLING_SOURCE)
 	message(FATAL_ERROR "ppc-aggregate: -DDARLING_SOURCE and -DWORK are required")
 endif ()

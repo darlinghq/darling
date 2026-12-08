@@ -27,6 +27,11 @@ on:
     - 'tools/ppc-toolchain/**'
     - 'cmake/darling_ppc.cmake'
     - 'cmake/ppc/**'
+    - 'tests/ppc-slice.cmake'
+    - 'tests/ppc-slice-thin.cmake'
+    - 'tests/ppc-slice-thin/**'
+    - 'tests/ppc-aggregate.cmake'
+    - 'tests/ppc-aggregate/**'
 
 # A run of the default branch is never cancelled: it is the nightly proof.
 concurrency:
