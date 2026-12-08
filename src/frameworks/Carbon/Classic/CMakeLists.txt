@@ -132,12 +132,12 @@ target_include_directories(test_classic_blocks PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_blocks PRIVATE classic_image)  # the test includes classic_blocks.c itself
 add_test(NAME classic_blocks COMMAND test_classic_blocks)
 
-# The Memory Manager over the SIZE partition (plan task M3s), on a mock of the Carbon calls.
-add_library(classic_mem STATIC classic_mem.c)
+# The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
+add_library(classic_mem STATIC classic_mem.c classic_mirror.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue)
-foreach(check mem)
+foreach(check mem mirror)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)

@@ -136,7 +136,8 @@ extern const struct classic_glue classic_glue_table[];
 extern const size_t classic_glue_count;
 
 /* The glue for the trap word the 68k executed, or NULL when no Darling function serves that trap and flag combination
-   (the caller reports the trap by name: it exists but is not served). */
+   (the caller reports the trap by name: it exists but is not served). The trap dispatcher does not call this and the
+   glue function itself: it calls classic_mirror_call (classic_mirror.h), which syncs the low-memory globals around them. */
 const struct classic_glue *classic_glue_find(uint16_t trap_word);
 
 #endif
