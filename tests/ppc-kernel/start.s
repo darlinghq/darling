@@ -40,3 +40,24 @@ _ppc_kernel_mach:
 	mr r4, r5
 	mr r5, r6
 	b __darling_mach_syscall
+
+; long ppc_kernel_count(long n): n times eight additions (jit_protection in kernel.c copies it to another page, so it
+; has no references to its own text)
+	.globl _ppc_kernel_count_begin
+	.globl _ppc_kernel_count
+	.globl _ppc_kernel_count_end
+_ppc_kernel_count_begin:
+_ppc_kernel_count:
+	mtctr r3
+	li r3, 0
+1:	addi r3, r3, 1
+	addi r3, r3, 1
+	addi r3, r3, 1
+	addi r3, r3, 1
+	addi r3, r3, 1
+	addi r3, r3, 1
+	addi r3, r3, 1
+	addi r3, r3, 1
+	bdnz 1b
+	blr
+_ppc_kernel_count_end:

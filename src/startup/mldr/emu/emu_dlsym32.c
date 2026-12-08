@@ -3,6 +3,7 @@
 #endif
 
 #include "emu_dlsym32.h"
+#include "emu_syscall_shared.h"
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_hostlib32.h"
@@ -91,6 +92,7 @@ static bool ensure_stub_pool_locked(void)
 		return false;
 	}
 	__builtin___clear_cache((char*)base, (char*)base + area_sz);
+	emu_protect_code_range((uint64_t)(uintptr_t)base, area_sz, PROT_READ | PROT_EXEC);
 	g_dlsym32_stubs = base;
 	return true;
 }

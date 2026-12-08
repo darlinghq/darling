@@ -111,6 +111,11 @@ typedef void (*emu_invalidate_code_fn_t)(uint64_t start, uint64_t length, bool r
 void darling_emu_invalidate_code_range(uint64_t start, uint64_t length, bool restore_prot);
 void emu_signals_set_invalidate_hook(emu_invalidate_code_fn_t invalidate);
 
+// The protection (PROT_READ, PROT_WRITE, PROT_EXEC; PROT_NONE once unmapped) that the guest's pages [start, start +
+// length) have now, for a backend that runs code in pages known to be read-only without checking it for changes
+typedef void (*emu_protect_code_fn_t)(uint64_t start, uint64_t length, int prot);
+void emu_signals_set_protect_hook(emu_protect_code_fn_t protect);
+
 // Guest signal delivery. mldr keeps the guest's signal state (actions, alternate stack) and decides what a
 // signal does; the backend builds the x86_64 signal frame and moves the interrupted thread into the guest handler.
 

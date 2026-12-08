@@ -3,6 +3,7 @@
 #endif
 
 #include "emu_guest_alloc32.h"
+#include "emu_syscall_shared.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -450,4 +451,11 @@ int emu_guest32_host_munmap(void* addr, size_t len)
 		return -1;
 	}
 	return 0;
+}
+
+__attribute__((weak)) void emu_protect_code_range(uint64_t start, uint64_t length, int prot)
+{
+	(void)start;
+	(void)length;
+	(void)prot;
 }
