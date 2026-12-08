@@ -66,7 +66,8 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);
 
 /* The place of a routine in the table, and the routine at a place (NULL past the end): a host that runs the routines in
-   the guest's own process names one by its index (cfm_gate.h) */
+   the guest's own process names one by its index (cfm_gate.h). The adapters of cfm_adapt.h follow the table, so that they run
+   through the gate too; the index of a routine that is in neither is past the end. */
 unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine);
 const struct cfm_bridge_routine *cfm_bridge_at(unsigned index);
 

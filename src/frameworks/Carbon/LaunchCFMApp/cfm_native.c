@@ -133,7 +133,8 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
-		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at };
+		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
+		.host = host };
 	n->the_port_at = 0;
 	return NULL;
 }

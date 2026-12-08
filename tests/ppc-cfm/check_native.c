@@ -123,7 +123,7 @@ static void test_init(void)
 	if (why != NULL)
 		return;
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
-		&& n.env.call != NULL && n.env.guest != NULL && n.env.init_cursor != NULL);
+		&& n.env.call != NULL && n.env.guest != NULL && n.env.init_cursor != NULL && n.env.host == &h);
 	CHECK("the current port is what GetPort answers", n.qd.the_port(n.qd.ctx) == 0x0BADF00Du);
 	n.qd.pattern(n.qd.ctx, CFM_QD_WHITE, rec);
 	CHECK("white is GetQDGlobalsWhite's", bytes_are(rec, 8, 0x10));
