@@ -31,6 +31,9 @@ CFStringRef CSCopyUserName(Boolean useShortName);
 // The name the computer goes by on the network
 CFStringRef CSCopyMachineName(void);
 
+// Time since system startup in ticks of 1/60 second.
+UInt32 TickCount(void);
+
 // The Deferred Task Manager: a task runs once, soon after it is installed, on a thread of its own.
 typedef void (*DeferredTaskProcPtr)(long dtParam);
 typedef DeferredTaskProcPtr DeferredTaskUPP;
