@@ -39,6 +39,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <objc/runtime.h>
 
+#import <AppKit/NSATSTypesetter.h>
+
 #import "NSBidiHelper.h"
 #import "NSLayoutManager-Private.h"
 #import "NSTypesetter_concrete.h"
