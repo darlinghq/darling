@@ -438,17 +438,7 @@ if (DARLING_EMU_PPC)
 		message(FATAL_ERROR "DARLING_EMU_GUESTS has ppc, which needs src/external/dolphin-ppc "
 			"(git submodule update --init src/external/dolphin-ppc)")
 	endif()
-	add_subdirectory(${DOLPHIN_PPC_DIR} ${CMAKE_BINARY_DIR}/src/external/dolphin-ppc EXCLUDE_FROM_ALL)
-	add_library(darling-ppc SHARED emu/ppc/backend/darling_ppc.cpp)
-	set_target_properties(darling-ppc PROPERTIES
-		CXX_STANDARD 23
-		CXX_STANDARD_REQUIRED ON
-		CXX_VISIBILITY_PRESET hidden
-		VISIBILITY_INLINES_HIDDEN ON
-	)
-	target_link_libraries(darling-ppc PRIVATE dolphin-ppc)
-	target_link_options(darling-ppc PRIVATE -Wl,--no-undefined)
-	install(TARGETS darling-ppc DESTINATION libexec/darling/lib)
+	add_subdirectory(emu/ppc/backend)
 
 	add_executable(mldr_ppc_backend_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_backend.c)
 	target_include_directories(mldr_ppc_backend_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
