@@ -19,6 +19,7 @@ import sys
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from glue import Glue, GlueError  # noqa: E402
 import cfm68k  # noqa: E402
 from layout import PASCAL_BYTE1_OFFSET, PASCAL_ENUM1_OFFSET, Excluded, Types  # noqa: E402
 
@@ -137,7 +138,7 @@ def functions(entries):
             word, sel, dname = word | sel, -1, None
         reg = bool(f.get("returnreg") or f.get("executor_extras") or any(a.get("register") for a in args))
         row = dict(name=f["name"], word=word, reg=reg, disp=dname, sel=sel, ret=sig.get("return"),
-                   retreg=f.get("returnreg"), xonly=opaque, file=e["file"], set=0,
+                   retreg=f.get("returnreg"), xonly=opaque, file=e["file"], set=0, extras=f.get("executor_extras"),
                    mask=OPAQUE_FLAGS.get(f["name"], 0) if opaque else sum(trapbit(a.get("register")) for a in args),
                    args=[(a.get("name", ""), a["type"], None if opaque else a.get("register")) for a in args])
         names = f.get("variants") or []
@@ -296,22 +297,34 @@ def procinfo(f, ty):
     return info
 
 
+HINTS = ("fn", "ptrs")  # fn=<Darling function>: serve the trap with that function; ptrs=<field>,...: record fields to translate
+
+
 def read_mapping(path, traps):
-    """Hook for the committed mapping file (G2/L2): lines `trap-name<TAB>status[<TAB>detail]`."""
-    mapping = {}
+    """The committed mapping file: lines `trap-name<TAB>status[<TAB>note[<TAB>key=value ...]]`.
+
+    Returns (status by name, glue hints by name); see HINTS for the keys."""
+    mapping, hints = {}, {}
     for n, ln in enumerate(open(path) if path else [], 1):
         f = ln.rstrip("\n").split("\t")
         if not ln.strip() or ln.startswith("#"):
             continue
+        kv = [x.partition("=")[::2] for x in (f[3].split() if len(f) > 3 else [])]
+        bad_hint = next((k for k, _ in kv if k not in HINTS), None)
+        twice = next((k for k, _ in kv if [x for x, _ in kv].count(k) > 1), None)
         err = ("expected name<TAB>status" if len(f) < 2 else "status %r is not one of %s" % (f[1], "/".join(MAPPED))
-               if f[1] not in MAPPED else "%s is mapped twice" % f[0] if f[0] in mapping else None)
+               if f[1] not in MAPPED else "%s is mapped twice" % f[0] if f[0] in mapping else
+               "unknown hint %r (one of %s)" % (bad_hint, "/".join(HINTS)) if bad_hint else
+               "hint %r is given twice" % twice if twice else
+               "hints only go with the darling status" if kv and f[1] != "darling" else None)
         if err:
             sys.exit("%s:%d: %s" % (path, n, err))
         mapping[f[0]] = f[1]
+        hints[f[0]] = dict(kv)
     unknown = set(mapping) - {t["name"] for t in traps}
     if unknown:
         sys.exit("mapping names no trap: %s" % ", ".join(sorted(unknown)))
-    return mapping
+    return mapping, hints
 
 
 def main(argv=None):
@@ -319,6 +332,9 @@ def main(argv=None):
     ap.add_argument("--defs", required=True, help="Multiversal defs directory")
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--mapping", help="TSV: trap name, absent|classic|darling|todo (committed by G2/L2)")
+    ap.add_argument("--glue", help="write the C glue of the darling traps to this file (plan task G2)")
+    ap.add_argument("--check", help="with --glue: also write the ppc-slice check of the glue's assumptions to this file")
+    ap.add_argument("--check-header", action="append", default=[], help="a Darling header the check includes (repeatable)")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     entries, guessed = load(a.defs)
@@ -326,9 +342,21 @@ def main(argv=None):
     entries = drop_dependents(ty, entries, guessed)
     ty = Types(entries, {g[1] for g in guessed})
     traps, inl, disps = functions(entries)
-    mapping = read_mapping(a.mapping, traps)
+    mapping, hints = read_mapping(a.mapping, traps)
     for t in traps:
         t["status"] = mapping.get(t["name"], "unmapped")
+    if a.glue:
+        try:
+            glue = Glue(ty, hints)
+            text = glue.emit(traps)
+            check = glue.emit_check(a.check_header) if a.check else None
+        except (GlueError, ValueError) as ex:
+            sys.exit("classic-gen: glue: %s" % ex)
+        with open(a.glue, "w") as g:
+            g.write(text)
+        if check:
+            with open(a.check, "w") as g:
+                g.write(check)
     one = emit_traps(a.out, traps, inl, disps, ty)
     imps = cfm68k.imports(entries, ty, guessed)
     cfm68k.emit(a.out, imps)

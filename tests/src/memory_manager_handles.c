@@ -86,6 +86,13 @@ int main(void)
 	CHECK(MemError() == noErr);
 	SetHandleSize(NULL, 5);
 	CHECK(MemError() == nilHandleErr);
+	// Inside Macintosh: Memory, BlockMove: the result code is noErr (a classic 68k caller reads it from D0)
+	char from[4] = { 1, 2, 3, 4 }, to[4];
+	BlockMove(from, to, 4);
+	CHECK(MemError() == noErr && !memcmp(from, to, 4));
+	SetHandleSize(NULL, 5);
+	BlockMoveData(from, to, 4);
+	CHECK(MemError() == noErr);
 
 		printf(g_failures ? "FAILED %d checks\n" : "PASS memory_manager_handles\n", g_failures);
 	return g_failures != 0;

@@ -32,10 +32,21 @@ set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
 file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
-add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv
+set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
+	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
+# The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
+set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonCore/Gestalt.h
+	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h)
+set(CLASSIC_CHECK_HEADER_ARGS "")
+foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
+	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
+endforeach()
+add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+		${CLASSIC_GEN_DIR}/classic_glue_check.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
-	DEPENDS ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
+		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_CHECK_HEADER_ARGS}
+	DEPENDS ${CLASSIC_GEN_TOOL}
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
@@ -57,3 +68,46 @@ endforeach()
 # classic_dispatch.s (skipped, exit 77, without the m68k-elf binutils of tools/m68k-toolchain).
 add_test(NAME classic_dispatch_array COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-dispatch/regen.py --check)
 set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
+
+# The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
+# those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
+add_library(classic_glue STATIC classic_glue.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
+target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
+target_include_directories(test_classic_glue_m1 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_glue_m1 PRIVATE classic_glue)
+add_test(NAME classic_glue_m1 COMMAND test_classic_glue_m1)
+
+# The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
+set(CLASSIC_CLASSES_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-classes)
+add_custom_command(OUTPUT ${CLASSIC_CLASSES_DIR}/classic_glue_gen.c
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
+		--out ${CLASSIC_CLASSES_DIR} --mapping ${CLASSIC_TESTS}/glue-classes.tsv
+		--glue ${CLASSIC_CLASSES_DIR}/classic_glue_gen.c
+	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_TESTS}/glue-classes.tsv ${CLASSIC_DEFS_FILES}
+	COMMENT "classic-gen: glue of the stack-slot class traps"
+	VERBATIM)
+add_library(classic_glue_classes STATIC classic_glue.c ${CLASSIC_CLASSES_DIR}/classic_glue_gen.c)
+target_include_directories(classic_glue_classes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_glue_classes PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_glue_classes ${CLASSIC_TESTS}/check_glue_classes.c)
+target_include_directories(test_classic_glue_classes PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_glue_classes PRIVATE classic_glue_classes)
+add_test(NAME classic_glue_classes COMMAND test_classic_glue_classes)
+
+# The check of the glue against Darling's own headers (generated beside the glue): it holds _Static_asserts on the offsets
+# of the translated parameter block fields and on the size and signedness of every argument and result of the Darling
+# functions the glue calls, and compiles only if Darling's declarations are what the glue assumes. It needs the ppc
+# toolchain and the include path of the ppc slices, so it is a test only when CLASSIC_PPC_GCC and CLASSIC_PPC_FLAGS are set:
+#   -DCLASSIC_PPC_GCC=<toolchain>/bin/powerpc-apple-darwin8-gcc
+#   -DCLASSIC_PPC_FLAGS="-mcpu=G3;-nostdinc;-isystem;<gcc -print-file-name=include>;-isystem;<repo>/cmake/ppc/include;
+#     -include;<repo>/cmake/ppc/darling-gcc-compat.h;-I<repo>/framework-include;-I<repo>/src/frameworks/CoreServices/include;
+#     ...the include directories of the other frameworks the headers above come from, CoreFoundation's, the SDK's..."
+# (cmake/darling_ppc.cmake has the flags of a ppc slice; a full Darling configure has all the include directories.)
+set(CLASSIC_PPC_GCC "" CACHE FILEPATH "powerpc-apple-darwin8-gcc, to compile the check of the glue against Darling's headers")
+set(CLASSIC_PPC_FLAGS "" CACHE STRING "compile flags of a ppc slice, with the include paths of Darling's headers")
+if(CLASSIC_PPC_GCC)
+	add_test(NAME classic_glue_ppc_check
+		COMMAND ${CLASSIC_PPC_GCC} -fsyntax-only -std=gnu11 ${CLASSIC_PPC_FLAGS} ${CLASSIC_GEN_DIR}/classic_glue_check.c)
+endif()
