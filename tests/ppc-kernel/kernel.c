@@ -29,6 +29,8 @@ extern long sys_setsockopt(int fd, int level, int optname, const void* optval, i
 extern long sys_sendto_nocancel(int fd, const void* buffer, unsigned long length, int flags, const void* to, int tolen);
 extern long sys_recvfrom_nocancel(int fd, void* buf, unsigned long len, int flags, void* from, int* socklen);
 extern long sys_poll(void* fds, unsigned int nfds, int timeout);
+extern long sys_select(int nfds, void* rfds, void* wfds, void* efds, void* timeout);
+extern long sys_pselect(int nfds, void* rfds, void* wfds, void* efds, const void* timeout, const void* mask);
 extern long sys_ioctl(int fd, int cmd, void* arg);
 extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
@@ -64,6 +66,15 @@ struct darwin_sockaddr_in
 
 static void socket_calls(void);
 static void poll_and_ioctl(void);
+static void select_calls(void);
+
+// Darwin's fd_set (FD_SETSIZE 1024): 32-bit words, descriptor n being bit n % 32 of word n / 32
+struct darwin_fdset
+{
+	uint32_t bits[32];
+};
+#define FD_SET_BIT(set, n) ((set).bits[(n) / 32] |= 1u << ((n) % 32))
+#define FD_TEST_BIT(set, n) (((set).bits[(n) / 32] >> ((n) % 32)) & 1)
 
 // Darwin's struct pollfd and the ioctls with an int argument
 struct darwin_pollfd
@@ -152,6 +163,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
 	socket_calls();
 	poll_and_ioctl();
+	select_calls();
 	iovec_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
@@ -446,4 +458,57 @@ static void poll_and_ioctl(void)
 	CHECK(sys_ioctl(fds[0], DARWIN_FIONBIO, &on) == 0 && on == 1);
 	CHECK(sys_read(fds[0], buf, 4) == 3);
 	CHECK(sys_read(fds[0], buf, 4) == -35 /* EAGAIN */);
+}
+
+// select() and pselect() with fd_set words, a timeval and a timespec, and a signal mask: the kernel reads the sets and
+// writes the ready descriptors back, each word of which has to read as it does on Darwin (a descriptor of the second
+// and third word among them)
+static void select_calls(void)
+{
+	int fds[2];
+	CHECK(__pipe(fds) == 0);
+	CHECK(ppc_kernel_bsd(4, fds[1], (long) "xyz", 3) == 3);
+	int high = (int) ppc_kernel_bsd(90 /* SYS_dup2 */, fds[0], 70, 0);
+	CHECK(high == 70);
+
+	struct darwin_fdset r = { { 0 } }, w = { { 0 } };
+	struct { int32_t tv_sec; int32_t tv_usec; } tv = { 1, 0 };
+	FD_SET_BIT(r, fds[0]);
+	FD_SET_BIT(r, high);
+	FD_SET_BIT(w, fds[1]);
+	CHECK(sys_select(high + 1, &r, &w, NULL, &tv) == 3);
+	CHECK(FD_TEST_BIT(r, fds[0]) && FD_TEST_BIT(r, high) && FD_TEST_BIT(w, fds[1]));
+	CHECK(r.bits[0] == (1u << fds[0]) && r.bits[2] == (1u << (high - 64)) && r.bits[1] == 0);
+
+	// nothing to read on the write end: a timeout that clears the set
+	memset(&r, 0, sizeof(r));
+	FD_SET_BIT(r, fds[1]);
+	tv.tv_sec = 0;
+	tv.tv_usec = 10000;
+	CHECK(sys_select(fds[1] + 1, &r, NULL, NULL, &tv) == 0);
+	CHECK(!FD_TEST_BIT(r, fds[1]));
+
+	// a descriptor that is not open: EBADF
+	memset(&r, 0, sizeof(r));
+	FD_SET_BIT(r, 500);
+	tv.tv_usec = 0;
+	CHECK(sys_select(501, &r, NULL, NULL, &tv) == -9 /* EBADF */);
+
+	// pselect with a timespec and an empty signal mask
+	struct { int32_t tv_sec; int32_t tv_nsec; } ts = { 0, 10000000 };
+	uint32_t mask = 0;
+	memset(&r, 0, sizeof(r));
+	memset(&w, 0, sizeof(w));
+	FD_SET_BIT(r, fds[0]);
+	FD_SET_BIT(r, high);
+	FD_SET_BIT(w, fds[1]);
+	CHECK(sys_pselect(high + 1, &r, &w, NULL, &ts, &mask) == 3);
+	CHECK(r.bits[0] == (1u << fds[0]) && r.bits[2] == (1u << (high - 64)) && FD_TEST_BIT(w, fds[1]));
+	memset(&r, 0, sizeof(r));
+	FD_SET_BIT(r, fds[1]);
+	CHECK(sys_pselect(fds[1] + 1, &r, NULL, NULL, &ts, NULL) == 0 && !FD_TEST_BIT(r, fds[1]));
+
+	sys_close_nocancel(high);
+	sys_close_nocancel(fds[0]);
+	sys_close_nocancel(fds[1]);
 }
