@@ -10,7 +10,9 @@
    The real LaunchCFMApp differs from this host in three places: dlsym of libSystem instead of the stub, mmap
    instead of the arena, and cfm_call.s (which also builds the fragment initialization block) instead of
    host_call. */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "pefrun.h"
 
 #include <stdio.h>
@@ -338,11 +340,18 @@ static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 	unsigned i;
 
 	(void)ctx;
-	for (i = 0; i < pefrun.region_count; i++)
-		if (pefrun.regions[i].host == host && pefrun.regions[i].length == length) {
+	for (i = 0; i < pefrun.region_count; i++) {
+		uint8_t *r = pefrun.regions[i].host;
+
+		if (r == host && pefrun.regions[i].length == length) {
 			pefrun.regions[i].prot = prot;
 			return mprotect(host, round_up(length, host_page), to_host_prot(prot)) == 0;
 		}
+		/* some pages inside a region (cfm_m68k.c protects a guard page and its stub page that way); the record keeps the
+		   protection of the region as a whole */
+		if (host >= r && host + length <= r + round_up(pefrun.regions[i].length, host_page))
+			return mprotect(host, round_up(length, host_page), to_host_prot(prot)) == 0;
+	}
 	return 0;
 }
 
