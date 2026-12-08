@@ -161,7 +161,10 @@ static void run(struct sc *s)
 
 			s->e.stopped = M68K_EVENT_ARG(s->e.event);
 			if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "LoadSeg")) {
-				uint32_t id = rd16(s, reg32(s, R_A(7)) + 4);
+				uint32_t ret = rd32(s, reg32(s, R_A(7)));
+				uint32_t jt_base = s->e.img.a5 + s->e.img.jt_offset;
+				uint32_t id = (ret >= jt_base + 4 && ret < jt_base + s->e.img.jt_length && (ret - jt_base) % 8 == 4)
+					? rd16(s, ret - 4) : rd16(s, reg32(s, R_A(7)) + 4);
 
 				if (id < 16)
 					s->seg_loads[id]++;
@@ -345,7 +348,7 @@ static void refuse(struct sc *s, unsigned e, enum classic_status status, const c
 }
 
 static void refuse_cfm68k(struct sc *s) { refuse(s, E_CFM68K, CLASSIC_ERR_UNSUPPORTED, "CFM-68K segment (header 0xFFFD)"); }
-static void refuse_far(struct sc *s) { refuse(s, E_FAR, CLASSIC_ERR_UNSUPPORTED, "far-model header"); }
+static void refuse_far_short(struct sc *s) { refuse(s, E_FAR, CLASSIC_ERR_RESOURCE, "shorter than its 40-byte far header"); }
 static void refuse_missing(struct sc *s) { refuse(s, E_MISSING, CLASSIC_ERR_RESOURCE, "no CODE 9 resource"); }
 static void refuse_offset(struct sc *s) { refuse(s, E_BADOFF, CLASSIC_ERR_RESOURCE, "offset 0x100 is outside the 6 bytes of CODE 6"); }
 
@@ -462,7 +465,7 @@ static void hw_priv_refuses(struct sc *s)
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_atomic, unloadseg_from_inside,
-	refuse_cfm68k, refuse_far, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
+	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
 	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses,
 };
 
