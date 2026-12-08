@@ -5,7 +5,9 @@
 #ifndef MEM_TEST_H
 #define MEM_TEST_H
 
+#include "classic_events.h"
 #include "classic_mem.h"
+#include "events_mock.h"
 #include "glue_test.h"
 
 #define PARTITION 0x10000u
@@ -98,7 +100,6 @@ void HUnlock(void *h) { (void)h; }
 void BlockMove(void *s, void *d, int32_t n) { memmove(d, s, (size_t)n); }
 void BlockMoveData(void *s, void *d, int32_t n) { memmove(d, s, (size_t)n); }
 void SysBeep(int16_t n) { (void)n; }
-uint32_t TickCount(void) { return 0; }
 void DrawString(void *s) { (void)s; }
 int16_t Gestalt(int32_t sel, void *out) { (void)sel; (void)out; return 0; }
 int16_t PBHOpenSync(void *pb) { (void)pb; return 0; }
@@ -119,6 +120,7 @@ static void fixture(void)
 	memset(arena + LOWMEM_AT, 0, 0x10000);
 	classic_mem_free(&mem);
 	CHECK("the accessors bind", classic_lm_bind(&lm, arena + LOWMEM_AT, &err) == CLASSIC_OK);
+	CHECK("the events globals bind", classic_events_init(arena + LOWMEM_AT, &err) == CLASSIC_OK);
 	classic_LMSetApplLimit(&lm, APPL_LIMIT0);
 	CHECK("the heap initialises", classic_mem_init(&mem, &mock_carbon, &env, &lm, PARTITION, &err) == CLASSIC_OK);
 	classic_mem_install(&mem);

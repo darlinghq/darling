@@ -57,7 +57,7 @@ PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
 PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
 PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
-TickCount	darling
+TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
 NewHandleSys	darling	system zone: not charged to the partition	fn=classic_NewHandleSys
@@ -78,3 +78,19 @@ CompactMemSys	darling		fn=classic_CompactMemSys
 PurgeMem	darling		fn=classic_PurgeMem
 PurgeMemSys	darling		fn=classic_PurgeMemSys
 StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
+# The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
+# because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
+# line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C42).
+GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
+Button	darling		fn=ClassicButton
+StillDown	darling		fn=ClassicStillDown
+WaitMouseUp	darling		fn=ClassicWaitMouseUp
+GetMouse	darling		fn=ClassicGetMouse
+SystemTask	darling	no desk accessories: the run-loop pass is all there is to do	fn=ClassicSystemTask
+SystemClick	darling	no desk accessories: FindWindow never answers inSysWindow, and the function never reads the window	fn=ClassicSystemClick ptrs=none
+SystemEdit	darling	no desk accessories: no one takes the edit command	fn=ClassicSystemEdit
+KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
+PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
+GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
+OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
+FlushEvents	darling	Darling's FlushEvents	fn=ClassicFlushEvents
