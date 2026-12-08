@@ -9,6 +9,11 @@
      call chain (7-8, 7-9), "the last 6 bytes of an entry always execute", CurJTOffset (7-11).
    - Where a routine's offset counts from is GUESS C38: from the first byte after the header (Executor, MIT, src/segment.cpp:314,
      and Retro68's Elf2Mac/Object.cc, read as source).
+   - Inside Macintosh: Files, Introduction to File Management, GetAppParms (p. 1-58) and the Finder information (p. 1-58, 1-59);
+     Processes, Process Manager, ExitToShell; Memory, Memory Management Utilities, "Manipulating the Processor Caches"
+     (pp. 4-28 to 4-33) for _HWPriv; Multiversal's SegmentLdr.yaml (MIT) for the signatures. CountAppFiles, GetAppFiles and
+     ClrAppFiles have no trap word there: they are library glue over AppParmHandle, so they run in the application and need
+     only the empty list that GetAppParms hands out.
    Entries here are 8 bytes. Unloaded: offset word, MOVE.W #n,-(SP) (0x3F3C n), _LoadSeg (0xA9F0). Loaded: n, JMP abs.L (0x4EF9
    address). A call enters an entry 2 bytes in, so both forms run their last 6 bytes. */
 #include <stdlib.h>
@@ -25,6 +30,9 @@
 #define OP_PUSH_W 0x3F3Cu  /* MOVE.W #n,-(SP) */
 #define OP_JMP_L 0x4EF9u
 #define TRAP_LOADSEG 0xA9F0u
+#define APP_NAME_BYTES 34u    /* CurApName */
+#define APP_NAME_MAX 33u      /* the longest Pascal string it holds */
+#define APP_FILES_BYTES 8u    /* a master pointer, then the Finder information: message word, count word */
 
 static uint8_t *guest(const struct classic_segloader *sl, uint32_t address, uint32_t length, const char *what, struct classic_error *err)
 {
@@ -258,15 +266,77 @@ done:
 	return CLASSIC_NATIVE_DONE;
 }
 
-enum classic_status classic_segload_init(struct classic_segloader *sl, struct classic_image *img, const struct classic_segio *io,
-	struct classic_error *err)
+/* GetAppParms(VAR apName: Str255; VAR apRefNum: INTEGER; VAR apParam: Handle): stack, from the top, the return address and the
+   three pointers, apParam's first. Copies CurApName, CurApRefNum and AppParmHandle out (IM: Files 1-58). */
+static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
 {
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), n;
+	const uint8_t *stack, *name, *refnum, *handle;
+	uint8_t *p;
+
+	if (!(stack = guest(sl, sp, 16, "GetAppParms", err))
+		|| !(name = classic_lowmem_at(sl->img, "CurApName", APP_NAME_BYTES, err))
+		|| !(refnum = classic_lowmem_at(sl->img, "CurApRefNum", 2, err))
+		|| !(handle = classic_lowmem_at(sl->img, "AppParmHandle", 4, err)))
+		return CLASSIC_NATIVE_FAILED;
+	n = name[0] > APP_NAME_MAX ? APP_NAME_MAX : name[0];  /* the application can write the global; never copy past it */
+	if (!(p = guest(sl, classic_get32(stack + 12), 1 + n, "GetAppParms apName", err)))
+		return CLASSIC_NATIVE_FAILED;
+	p[0] = (uint8_t)n;
+	memcpy(p + 1, name + 1, n);
+	if (!(p = guest(sl, classic_get32(stack + 8), 2, "GetAppParms apRefNum", err)))
+		return CLASSIC_NATIVE_FAILED;
+	memcpy(p, refnum, 2);
+	if (!(p = guest(sl, classic_get32(stack + 4), 4, "GetAppParms apParam", err)))
+		return CLASSIC_NATIVE_FAILED;
+	memcpy(p, handle, 4);
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 16);
+	return CLASSIC_NATIVE_DONE;
+}
+
+/* _HWPriv (an OS trap, register-based; the selector is in D0.W, GUESS C46). The selectors IM: Memory documents are the
+   processor-cache calls: 0 SwapInstructionCache and 2 SwapDataCache return the previous state of the cache, FALSE, because
+   the interpreter's caches are off (the engine's contract); 1 FlushInstructionCache, 3 FlushDataCache and 9
+   FlushCodeCacheRange(A0 address, A1 count) have nothing to flush and succeed. Every result is D0 = 0, which is FALSE and noErr.
+   Any other selector is not ours to guess at. */
+static enum classic_native hw_priv(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), selector = classic_get32(regs + CLASSIC_REG_D0) & 0xFFFFu;
+	const uint8_t *stack = guest(sl, sp, 4, "_HWPriv", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	if (selector > 3 && selector != 9) {
+		classic_fail(err, CLASSIC_ERR_UNSUPPORTED, "_HWPriv selector %u is not one of the cache selectors 0 to 3 and 9 of IM: Memory 4-28 to 4-33",
+			selector);
+		return CLASSIC_NATIVE_FAILED;
+	}
+	classic_put32(regs + CLASSIC_REG_D0, 0);
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
+enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
+	const struct classic_segio *io, struct classic_error *err)
+{
+	uint8_t *handle;
+
 	memset(sl, 0, sizeof *sl);
 	memset(err, 0, sizeof *err);
 	if (!io || !io->at || !io->load || !io->release || !img->jt_length)
 		return classic_fail(err, CLASSIC_ERR_ARG, "the segment loader needs the machine's three calls and an image with a jump table");
-	if (!(sl->cur_jt_offset = classic_lowmem_at(img, "CurJTOffset", 2, err)))
+	if (classic_map(host, img->address_limit, APP_FILES_BYTES, &img->app_files, err)
+		|| !(handle = classic_lowmem_at(img, "AppParmHandle", 4, err))
+		|| !(sl->cur_jt_offset = classic_lowmem_at(img, "CurJTOffset", 2, err)))
 		return err->status;
+	/* a handle to Finder information with the message appOpen (0) and no files, in the page the image records as app_files; a
+	   master pointer here, a Memory Manager block once task M2 serves one (GUESS C39) */
+	classic_put32(img->app_files.host, img->app_files.address + 4);
+	classic_put16(img->app_files.host + 4, 0);
+	classic_put16(img->app_files.host + 6, 0);
+	classic_put32(handle, img->app_files.address);
 	sl->img = img;
 	sl->io = *io;
 	sl->segs = calloc(img->jt_length / JT_ENTRY, sizeof *sl->segs);
@@ -288,5 +358,11 @@ enum classic_native classic_segload_serve(struct classic_segloader *sl, const st
 		return load_seg(sl, regs, err);
 	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "UnloadSeg"))
 		return unload_seg(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "GetAppParms"))
+		return get_app_parms(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_TOOLBOX && !strcmp(stub->name, "ExitToShell"))
+		return CLASSIC_NATIVE_EXIT;
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "HWPriv"))
+		return hw_priv(sl, regs, err);
 	return CLASSIC_NATIVE_UNHANDLED;
 }

@@ -130,6 +130,7 @@ struct classic_image {
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
+	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
 	uint32_t a5, stack_base, appl_limit, jt_offset, jt_length, identity;  /* what the low-memory globals are set from */
 	/* The registers the 68k starts with: the first jump table entry, the top of the stack, supervisor mode with the
 	   interrupt mask clear (plan section 3); A5 is in a5 and every other register is 0. */

@@ -54,8 +54,11 @@ enum classic_native {
 #define CLASSIC_REG_A7 60u
 #define CLASSIC_REG_PC 64u
 
-enum classic_status classic_segload_init(struct classic_segloader *sl, struct classic_image *img, const struct classic_segio *io,
-	struct classic_error *err);
+/* Sets the loader up over an image built by classic_build_image. Maps one page through the host for the application's
+   Finder information (an empty list of files to open or print), records it as img->app_files, and points the low-memory global
+   AppParmHandle at it. */
+enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
+	const struct classic_segio *io, struct classic_error *err);
 void classic_segload_free(struct classic_segloader *sl);
 
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,

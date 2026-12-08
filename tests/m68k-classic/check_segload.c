@@ -5,7 +5,8 @@
    (8-byte frames).
 
    Mac OS Runtime Architectures chapter 10 (Figure 10-5) and Inside Macintosh: Processes, Segment Manager (chapter 7) are the
-   specification: the jump table entry forms, the segment header, _LoadSeg's stack, UnloadSeg. */
+   specification: the jump table entry forms, the segment header, _LoadSeg's stack, UnloadSeg; Inside Macintosh: Files
+   (GetAppParms) and Memory (_HWPriv) for the rest. */
 #define _GNU_SOURCE
 #include <stddef.h>
 
@@ -139,7 +140,7 @@ static int setup(struct sc *s, enum classic_model model)
 	s->f.x.opt.model = model;
 	s->f.x.opt.stack_size = 64 * KB;
 	if (classic_build_image(&h, &s->f.x.opt, &s->e.img, &s->err) != CLASSIC_OK
-		|| classic_segload_init(&s->sl, &s->e.img, &io, &s->err) != CLASSIC_OK) {
+		|| classic_segload_init(&s->sl, &h, &s->e.img, &io, &s->err) != CLASSIC_OK) {
 		printf("FAIL: build for %d: %s\n", (int)model, s->err.message);
 		failures++;
 		return 0;
@@ -366,10 +367,101 @@ static void refuse_keeps_loaded_segment(struct sc *s)
 		&& entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4) && s->sl.segs[0].loaded);
 }
 
+/* ---- GetAppParms, ExitToShell, _HWPriv ---- */
+
+#define NAME_BUF(s) (REGS(s) + 0x200)
+#define PEA(a) 0x4879, HI(a), LO(a)  /* PEA abs.L */
+#define CUR_AP_NAME 0x910u
+
+static void get_app_parms_call(struct sc *s)
+{
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), PEA(NAME_BUF(s)), PEA(CELL(s, 0)), PEA(CELL(s, 1)), 0xA9F5, RTS);
+	run(s);
+}
+
+/* GetAppParms(name, refnum, handle): the name is a Pascal string, the reference number is the one the image was built with, and
+   the handle is AppParmHandle's, which leads to the Finder information of an empty list: message appOpen (0), count 0. */
+static void getappparms(struct sc *s)
+{
+	uint8_t *name = at(s, NAME_BUF(s), 40), *apparm = at(s, 0x0AEC, 4);
+	uint32_t block;
+
+	memset(name, 0xEE, 40);
+	get_app_parms_call(s);
+	CHECK("GetAppParms returns to its caller with the stack popped", returned(s) && regs_kept(s));
+	CHECK("apName is CurApName, a Pascal string of the application's file name", name[0] == 11 && !memcmp(name + 1, "Fixture App", 11) && name[12] == 0xEE);
+	CHECK("apRefNum is the application's resource file reference number", rd16(s, CELL(s, 0)) == 2);
+	CHECK("apParam is AppParmHandle, which is set", rd32(s, CELL(s, 1)) == classic_get32(apparm) && classic_get32(apparm) != 0);
+	block = rd32(s, rd32(s, CELL(s, 1)));
+	CHECK("the handle leads to message appOpen and no files, which is what CountAppFiles reads", rd16(s, block) == 0 && rd16(s, block + 2) == 0);
+	CHECK("the Finder information is in the image's own page", classic_image_at(&s->e.img, block, 4) != NULL);
+}
+
+/* The application can write CurApName: a length over the 33 characters the global holds is cut, never read past it. */
+static void getappparms_clamps_the_name(struct sc *s)
+{
+	uint8_t *name = at(s, NAME_BUF(s), 40);
+
+	memset(name, 0xEE, 40);
+	at(s, CUR_AP_NAME, 1)[0] = 200;
+	get_app_parms_call(s);
+	CHECK("a CurApName length of 200 gives a name of 33 characters, and nothing beyond", returned(s) && name[0] == 33 && name[34] == 0xEE);
+}
+
+/* ExitToShell ends the run with its own result, before the next instruction. */
+static void exit_to_shell(struct sc *s)
+{
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0xA9F4, MOVEQ(7, 0), RTS);
+	run(s);
+	CHECK("ExitToShell ends the run with the exit result", s->last == CLASSIC_NATIVE_EXIT && !returned(s));
+	CHECK("no instruction of the application ran after it", reg32(s, R_D(0)) == s->e.init_d[0]);
+}
+
+static void hwpriv_call(struct sc *s, uint32_t selector)
+{
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x203C, HI(selector), LO(selector), 0xA198, 0x40F9, HI(CELL(s, 1)), LO(CELL(s, 1)),
+		0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);  /* move.l #sel,d0; _HWPriv; move sr,c1; move.l d0,c0 */
+	run(s);
+}
+
+/* _HWPriv with the documented cache selectors (the selector is the low word of D0) succeeds: D0 is 0 (FALSE for the two that
+   return the previous cache state, noErr for the rest), Z set, N V C clear, every other register and the stack as they were. */
+static void hw_priv(struct sc *s)
+{
+	static const uint32_t selectors[] = { 0, 1, 2, 3, 9, 0xFFFF0001u };
+	unsigned i, bad = 0;
+
+	for (i = 0; i < sizeof selectors / sizeof selectors[0]; i++) {
+		hwpriv_call(s, selectors[i]);
+		bad += !(returned(s) && rd32(s, CELL(s, 0)) == 0 && (rd16(s, CELL(s, 1)) & 0x0F) == 0x04 && regs_kept(s));
+	}
+	CHECK("_HWPriv returns D0 = 0 for selectors 0, 1, 2, 3 and 9 (and ignores D0's high word), Z set, registers and stack as they were", bad == 0);
+}
+
+/* Any other selector is refused, naming it. */
+static void hw_priv_refuses(struct sc *s)
+{
+	static const uint32_t selectors[] = { 4, 0x10, 0x8000 };
+	unsigned i, bad = 0;
+
+	for (i = 0; i < sizeof selectors / sizeof selectors[0]; i++) {
+		char want[40];
+
+		snprintf(want, sizeof want, "selector %u ", selectors[i]);
+		hwpriv_call(s, selectors[i]);
+		bad += !(s->last == CLASSIC_NATIVE_FAILED && !returned(s) && strstr(s->err.message, want));
+	}
+	CHECK("_HWPriv with a selector the manual does not document stops the run and names the selector", bad == 0);
+}
+
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
+	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses,
 };
 
 int main(void)

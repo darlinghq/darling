@@ -18,6 +18,9 @@ GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c); al
 SetTrapAddress	classic	likewise SetOSTrapAddress and SetToolTrapAddress
 LoadSeg	classic	segment loader, plan task L3
 UnloadSeg	classic	segment loader, plan task L3
+GetAppParms	classic	segment loader, plan task L3
+ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
+HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 NewHandle	darling	Memory Manager over Darling's MacMemory
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it
 DrawString	darling	QuickDraw over Darling's QD
