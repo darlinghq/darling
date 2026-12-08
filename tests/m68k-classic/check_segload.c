@@ -7,7 +7,9 @@
    Mac OS Runtime Architectures chapter 10 (Figure 10-5) and Inside Macintosh: Processes, Segment Manager (chapter 7) are the
    specification: the jump table entry forms, the segment header, _LoadSeg's stack, UnloadSeg; Inside Macintosh: Files
    (GetAppParms) and Memory (_HWPriv) for the rest. */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <stddef.h>
 
 #include "classic_engine_test.h"

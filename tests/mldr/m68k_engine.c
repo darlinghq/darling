@@ -4,7 +4,9 @@
 // memory at fixed low addresses, and ends at ILLEGAL words of the stub page, which come back as events; the registers
 // are a big-endian block in guest memory; the addresses below 0x10000 are the block of low-memory globals, never the
 // host's page 0; the engine's memory is above 4 GiB.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
