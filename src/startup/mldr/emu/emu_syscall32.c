@@ -224,8 +224,11 @@ static long sys_brk(struct emu_i386_state* st, const uint32_t a[6])
 		const uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
 		const uint64_t new_end = ((uint64_t)r + page - 1) & ~(page - 1);
 		const uint64_t old_end = ((uint64_t)old_brk + page - 1) & ~(page - 1);
-		if (old_end > new_end)
+		if (old_end > new_end) {
+			// pages given up here may have been reported read-only, and come back as fresh writable ones
+			emu_protect_code_range(new_end, old_end - new_end, PROT_NONE);
 			emu_invalidate_code_range(new_end, old_end - new_end);
+		}
 	}
 	return r;
 }

@@ -359,6 +359,26 @@ int main(void)
 	darling_ppc_invalidate(0, (uint64_t) 1 << 32);
 	check(run_rewritten() == 4, "a range of the whole 4 GiB invalidates the page");
 
+	// munmap resets the page to unknown (PROT_NONE) before invalidating; remapping at the same address runs the new
+	// code, and a writable mapping runs verified so a subsequent rewrite without invalidation is seen.
+	munmap(rewritten, 4096);
+	darling_ppc_protect(REWRITTEN, 4096, PROT_NONE);
+	darling_ppc_invalidate(REWRITTEN, 4096);
+	rewritten = mmap((void*) (uintptr_t) REWRITTEN, 4096, PROT_READ | PROT_WRITE | PROT_EXEC,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (rewritten != (void*) (uintptr_t) REWRITTEN)
+	{
+		printf("FAIL: cannot remap the page at REWRITTEN\n");
+		return 1;
+	}
+	darling_ppc_protect(REWRITTEN, 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
+	darling_ppc_invalidate(REWRITTEN, 4096);
+	put(rewritten, (const uint32_t[]) { LI(3, 5), LI(0, 252), SC1 }, 3);
+	check(run_rewritten() == 5, "remapped code at the same address runs");
+	put(rewritten, (const uint32_t[]) { LI(3, 6), LI(0, 252), SC1 }, 3);
+	check(run_rewritten() == 6, "writable page runs verified without invalidation");
+
+	munmap(rewritten, 4096);
 	munmap(code, 4096);
 	return failures ? 1 : 0;
 }

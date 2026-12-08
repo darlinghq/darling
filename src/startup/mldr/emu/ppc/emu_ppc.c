@@ -227,6 +227,7 @@ static void make_return_stub(void)
 	const uint32_t sc3 = __builtin_bswap32(0x44000062U);
 	memcpy(stub, &sc3, sizeof(sc3));
 	mprotect(stub, page, PROT_READ | PROT_EXEC);
+	emu_protect_code_range((uint64_t)(uintptr_t)stub, page, PROT_READ | PROT_EXEC);
 	g_return_stub = (uint32_t)(uintptr_t)stub;
 }
 
@@ -531,6 +532,43 @@ static const struct darling_thread_create_callbacks* wrap_thread_callbacks(uint3
 	return NULL;
 }
 
+// The mappings below 4 GiB that exist when the guest starts, with the protection the host gave them (the images mldr's
+// loader mapped, the stack, the pages mldr made for the guest). What the guest maps or changes later comes through the
+// system calls.
+static void report_initial_mappings(void)
+{
+	FILE* f = fopen("/proc/self/maps", "r");
+	if (f == NULL)
+		return;
+	char line[512];
+	while (fgets(line, sizeof(line), f) != NULL) {
+		if (strchr(line, '\n') == NULL) {
+			int c;
+			while ((c = fgetc(f)) != '\n' && c != EOF) {}
+		}
+		unsigned long long start = 0;
+		unsigned long long end = 0;
+		char perms[8] = { 0 };
+		if (sscanf(line, "%llx-%llx %7s", &start, &end, perms) != 3)
+			continue;
+		if (start >= 0x100000000ULL)
+			break;
+		if (end > 0x100000000ULL)
+			end = 0x100000000ULL;
+		if (end <= start)
+			continue;
+		int prot = PROT_NONE;
+		if (perms[0] == 'r')
+			prot |= PROT_READ;
+		if (perms[1] == 'w')
+			prot |= PROT_WRITE;
+		if (perms[2] == 'x')
+			prot |= PROT_EXEC;
+		emu_protect_code_range((uint64_t)start, (uint64_t)(end - start), prot);
+	}
+	fclose(f);
+}
+
 // The main executable is mapped by mldr's loader, which gives its segments the protection they may have at most, not
 // the one they start with. The backend takes the pages of the guest's code to be read-only only as far as it is told,
 // so tell it the initial protection of the executable's segments, which is what a Darwin process has, before the
@@ -569,6 +607,8 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 		_exit(1);
 	}
 	load_backend();
+	report_initial_mappings();
+	// after the scan: the executable's segments start with less than the most they may have
 	report_image_protection((uint32_t)lr->mh);
 
 	emu_elfcalls32_set_thread_callbacks_wrapper(wrap_thread_callbacks);

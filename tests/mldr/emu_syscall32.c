@@ -1668,6 +1668,16 @@ static void test_protect_hook(void)
 		(g_protected.prot & 2) != 0, "mremap reports the new range as writable");
 	SYS(91, (uint32_t)moved, 2 * page, 0, 0, 0, 0);
 
+	// brk: the pages given back may have been reported read-only and come back as fresh writable ones, so they are
+	// reported as unknown (PROT_NONE)
+	long cur_brk = SYS(45, 0, 0, 0, 0, 0, 0);
+	long big_brk = SYS(45, (uint32_t)(cur_brk + 2 * page), 0, 0, 0, 0, 0);
+	memset(&g_protected, 0, sizeof(g_protected));
+	long shrunk_brk = SYS(45, (uint32_t)cur_brk, 0, 0, 0, 0, 0);
+	check(big_brk > cur_brk && shrunk_brk == cur_brk && g_protected.calls == 1 && g_protected.length >= page &&
+		g_protected.start + g_protected.length >= (uint64_t)big_brk && g_protected.prot == 0,
+		"a brk that shrinks reports the pages it gave back as PROT_NONE");
+
 	emu_signals_set_protect_hook(NULL);
 }
 
