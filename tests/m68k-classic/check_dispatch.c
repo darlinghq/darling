@@ -492,8 +492,141 @@ static void os_patch_moves_return(struct sc *s)
 		os_results(s, 0xA121, CCR_ALL) && regs_kept(s, SKIP_D(0) | SKIP_A(0)));
 }
 
+/* ---- auto-pop, reports and the application's own vector ---- */
+
+#define MOVETO_AUTOPOP 0xAC93
+
+/* A glue routine executes the trap, and the application JSRs to it with the arguments pushed: the glue's return address sits
+   between the routine's return address and its arguments. With the auto-pop bit the dispatcher drops the trap's return
+   address, so the routine pops the arguments from the right place and returns to the glue's caller (IM-TM "The Auto-Pop
+   Bit"). The glue's own instructions after the trap never run. */
+static void autopop(struct sc *s)
+{
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0x3F3C, 3, 0x3F3C, 4, 0x44FC, CCR_X_Z_C, 0x4EB9, HI(GLUE(s)), LO(GLUE(s)),  /* move #ccr,ccr; jsr glue */
+		0x40F9, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x33FC, 1, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);  /* move.w sr,cell 2; move.w #1,cell 0; rts */
+	PUT(s, GLUE(s), MOVETO_AUTOPOP, 0x33FC, 0xBEEF, HI(CELL(s, 1)), LO(CELL(s, 1)), RTS);  /* the trap; move.w #$BEEF,cell 1; rts */
+	run(s);
+	CHECK("a trap with the auto-pop bit set pops the arguments from above the glue's return address", returned(s) && s->nlog == 1
+		&& !strcmp(s->log[0].name, "MoveTo") && s->log[0].w[0] == 4 && s->log[0].w[1] == 3);
+	CHECK("auto-pop: the routine returns to the glue's caller, and the glue's tail is skipped",
+		s->log[0].ret == APP(s) + 18 && rd16(s, CELL(s, 0)) == 1 && rd16(s, CELL(s, 1)) == 0);
+	CHECK("auto-pop: the status register, every register and the stack are as they were", rd16(s, CELL(s, 2)) == (0x2000 | CCR_X_Z_C)
+		&& regs_kept(s, 0));
+}
+
+/* A trap Darling does not serve yet ends the run at a stub that names it, with the stack as the routine would find it. */
+static void reporting(struct sc *s)
+{
+	const struct classic_stub *st;
+	uint32_t sp;
+
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0xA913, RTS);  /* _NewWindow: todo */
+	run(s);
+	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	sp = reg32(s, R_A(7));
+	CHECK("a todo Toolbox trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_TOOLBOX
+		&& st->status == CLASSIC_STATUS_TODO && !strcmp(st->name, "NewWindow"));
+	CHECK("the caller's return address is on the stack and no register changed", rd32(s, sp) == APP(s) + 2 && regs_kept(s, SKIP_A(7)));
+
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0xA023, RTS);  /* _DisposeHandle: no line in trap-status.tsv */
+	run(s);
+	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	sp = reg32(s, R_A(7));
+	CHECK("an unmapped OS trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_OS
+		&& st->status == CLASSIC_STATUS_UNMAPPED && !strcmp(st->name, "DisposeHandle"));
+	CHECK("its stack is IM-TM Figure 8-8: the dispatcher's return address, five registers, an unspecified long word (our SR) "
+		"and the caller's return address at 28(sp)",
+		in_dispatcher(s, rd32(s, sp)) && rd32(s, sp + 20) == s->init_a[0] && rd16(s, sp + 24) == 0x2000 + CCR_X_Z_C
+		&& rd32(s, sp + 28) == APP(s) + 2);
+
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0xAA5A, RTS);  /* absent from the reported System: shares _Unimplemented */
+	run(s);
+	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	CHECK("an absent trap ends at _Unimplemented's stub", st && !strcmp(st->name, "Unimplemented"));
+}
+
+/* An application that rewrites vector 10 takes over A-line dispatch; its handler can still jump to the original. */
+static void vector_takeover(struct sc *s)
+{
+	uint32_t original = rd32(s, 0x28);
+
+	CHECK("vector 10 starts at the image's dispatcher", original == s->img.dispatcher);
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0x21FC, HI(HANDLER(s)), LO(HANDLER(s)), 0x0028, MOVETO, RTS);  /* move.l #handler,(0x28).w; the trap; rts */
+	PUT(s, HANDLER(s), 0x54AF, 2, 0x33FC, 0xC0DE, HI(CELL(s, 0)), LO(CELL(s, 0)), 0x4E73);  /* addq.l #2,2(sp); move.w #$C0DE,cell 0; rte */
+	run(s);
+	CHECK("the application's handler gets the A-line exception, not the dispatcher", returned(s) && s->nlog == 0
+		&& rd16(s, CELL(s, 0)) == 0xC0DE && rd32(s, 0x28) == HANDLER(s) && regs_kept(s, 0));
+
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0x21FC, HI(HANDLER(s)), LO(HANDLER(s)), 0x0028, 0x3F3C, 3, 0x3F3C, 4, MOVETO, RTS);
+	PUT(s, HANDLER(s), 0x33FC, 0xC0DE, HI(CELL(s, 0)), LO(CELL(s, 0)), 0x4EF9, HI(original), LO(original));  /* ...; jmp original */
+	run(s);
+	CHECK("a handler that jumps to the original dispatcher gets the trap served as before", returned(s) && s->nlog == 1
+		&& rd16(s, CELL(s, 0)) == 0xC0DE && s->log[0].w[0] == 4 && s->log[0].w[1] == 3 && regs_kept(s, 0));
+}
+
+/* S = 0: the arguments are on the user stack and the frame on the supervisor stack, so the dispatcher ends with a report. */
+static void user_mode(struct sc *s)
+{
+	const struct classic_stub *st;
+	uint32_t sp;
+
+	start(s, APP(s), CCR_X_Z_C);
+	set32(s, R_A(7), SSP_TOP(s));
+	set32(s, R_SSP, SSP_TOP(s));
+	set32(s, R_USP, s->img.a7 - 4);
+	PUT(s, APP(s), 0x46FC, 0, MOVETO, RTS);  /* move.w #0,sr; the trap */
+	run(s);
+	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	sp = reg32(s, R_A(7));
+	CHECK("a trap in user mode ends the run at vector 10's stub, which no native routine serves", s->nlog == 0 && st
+		&& st->kind == CLASSIC_STUB_VECTOR && st->index == CLASSIC_LINE_A_VECTOR);
+	CHECK("the supervisor stack holds the frame, the same 8 bytes for every model: SR with S clear, a word, the address of the trap",
+		sp == SSP_TOP(s) - 8 && !(rd16(s, sp) & 0x2000) && rd32(s, sp + 4) == APP(s) + 4);
+}
+
+/* The dispatcher gives the status register back whole. The application runs with T set, an interrupt mask of 2 and some
+   condition codes; the trace exception after the first instruction that follows the dispatcher's restore (vector 9, a
+   handler that counts, records the stacked status register and pc and clears T) shows what was restored. Each of the three
+   paths ends with its own restore, and none of them may restore only the condition codes. */
+static void sr_restore(struct sc *s)
+{
+	const uint16_t sr = 0xA200 | CCR_X_Z_C;
+	unsigned i;
+
+	for (i = 0; i < 3; i++) {
+		uint32_t pc;
+
+		start(s, APP(s), 0);
+		s->os_d0 = 5;
+		wr32(s, 0x24, HANDLER(s));
+		PUT(s, HANDLER(s), 0x33D7, HI(CELL(s, 5)), LO(CELL(s, 5)), 0x23EF, 2, HI(CELL(s, 7)), LO(CELL(s, 7)),  /* move.w (sp),c5; move.l 2(sp),c7 */
+			0x0897, 7, 0x5279, HI(CELL(s, 6)), LO(CELL(s, 6)), 0x4E73);                                    /* bclr #7,(sp); addq.w #1,c6; rte */
+		if (i == 0)
+			PUT(s, APP(s), 0x3F3C, 3, 0x3F3C, 4, 0x46FC, sr, MOVETO, RTS);
+		else if (i == 1)
+			PUT(s, APP(s), 0x46FC, sr, GETPTRSIZE, RTS);
+		else {
+			PUT(s, APP(s), 0x3F3C, 3, 0x3F3C, 4, 0x4EB9, HI(GLUE(s)), LO(GLUE(s)), RTS);
+			PUT(s, GLUE(s), 0x46FC, sr, MOVETO_AUTOPOP, RTS);
+		}
+		run(s);
+		pc = rd32(s, CELL(s, 7));
+		CHECK("the traced run (Toolbox, OS and auto-pop paths in turn) finishes with exactly one trace exception", returned(s) && rd16(s, CELL(s, 6)) == 1);
+		CHECK("the one trace exception comes after the dispatcher's restore, not before the trap",
+			pc >= s->img.support.address && pc < s->img.native_base + 2 * s->img.nstubs);
+		CHECK("and shows T, S, the interrupt mask and the condition codes as the caller had them", rd16(s, CELL(s, 5)) == sr);
+	}
+}
+
 static void (*const scenarios[])(struct sc *) = {
 	toolbox_native, toolbox_head_patch_pops, toolbox_head_patch_chains, os_native, os_head_patch, os_tail_patch, os_nested, os_patch_moves_return,
+	autopop, sr_restore, reporting, vector_takeover, user_mode,
 };
 
 int main(void)
