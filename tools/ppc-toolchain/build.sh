@@ -221,8 +221,12 @@ stage_gcc_final() {
 		--disable-lto --disable-werror --disable-libstdcxx-pch --disable-libsanitizer --disable-libssp
 		--disable-libgomp --disable-libatomic --disable-libquadmath --disable-libitm --disable-libvtv
 		--disable-libcc1 --disable-fixincludes)
+	# The SDK has <sys/sdt.h> (DTrace probes), which only knows x86 and arm: gcc's configure takes it for usable and libgcc's
+	# unwinder includes it. This GCC has no probes on Darwin, so say there is no such header. The top-level configure does not
+	# run gcc's: the make that follows does, so the variable is exported for every make below.
+	export gcc_cv_sys_sdt_h=no
 	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
-	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
+	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" gcc_cv_sys_sdt_h=no "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
 	bld=$WORK/gcc-final-build-$id
 	mkdir -p "$bld"
 	cd "$bld"
