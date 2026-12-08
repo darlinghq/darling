@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Sources: Inside Macintosh: Memory, Memory Manager (zones, TheZone, the Zone record, FreeMem, MaxMem, CompactMem, PurgeMem,
    SetApplLimit, MaxApplZone, MoreMasters, memFullErr); Inside Macintosh: Operating System Utilities (StripAddress). */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,12 +53,20 @@ enum classic_status classic_mem_init(struct classic_mem *m, const struct classic
 
 	if (classic_LMGetApplLimit(lm) == 0)
 		return classic_fail(err, CLASSIC_ERR_ARG, "ApplLimit is 0: the low-memory globals are initialised first (classic_lowmem_init)");
+	if (partition > (uint32_t)INT32_MAX)
+		return classic_fail(err, CLASSIC_ERR_ARG, "a partition of %u bytes does not fit a signed 32-bit Size", partition);
 	app = carbon->new_ptr(carbon->ctx, CLASSIC_ZONE_SIZE, 1);
 	sys = app ? carbon->new_ptr(carbon->ctx, CLASSIC_ZONE_SIZE, 1) : NULL;
 	if (!sys) {
 		if (app)
 			carbon->dispose_ptr(carbon->ctx, app);
 		return classic_fail(err, CLASSIC_ERR_HOST, "could not allocate the zone records");
+	}
+	if ((uint64_t)cg_guest(env, app) + partition > UINT32_MAX || (uint64_t)cg_guest(env, sys) + CLASSIC_SYSHEAP_FREE > UINT32_MAX) {
+		carbon->dispose_ptr(carbon->ctx, app);
+		carbon->dispose_ptr(carbon->ctx, sys);
+		return classic_fail(err, CLASSIC_ERR_ARG, "a partition of %u bytes at 0x%08x wraps the 32-bit guest", partition,
+			cg_guest(env, app));
 	}
 	*m = (struct classic_mem){ .carbon = carbon, .env = env, .lm = lm, .partition = partition, .limit = partition,
 		.appl_limit0 = classic_LMGetApplLimit(lm), .app_zone = app, .sys_zone = sys };
@@ -237,7 +246,7 @@ void classic_SetApplLimit(void *limit)
 	struct classic_mem *m = heap();
 	int64_t cap = (int64_t)m->partition + ((int64_t)guest(m, limit) - (int64_t)m->appl_limit0);
 
-	if (cap < (int64_t)m->used || cap > (int64_t)UINT32_MAX) {
+	if (cap < (int64_t)m->used || cap > (int64_t)INT32_MAX || (uint64_t)guest(m, m->app_zone) + (uint64_t)cap > UINT32_MAX) {
 		set_err(m, CLASSIC_MEM_FULL);
 		return;
 	}
