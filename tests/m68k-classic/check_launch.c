@@ -320,12 +320,100 @@ static void check_m1_launch(const char *app_path)
 	classic_launch_free(&l);
 }
 
+static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
+{
+	char p1[TMP_PATH], p2[TMP_PATH];
+	uint8_t aux[512], code0[FCODE0_LENGTH], bad_size[10];
+	struct cfm_host h;
+	struct classic_launch l;
+	FILE *f;
+
+	build_code0(code0);
+	/* Finding 2: CLASSIC_LAUNCH_NOT_CLASSIC must close the opened fork and restore prior CurResFile and ResErr. */
+	tmp_write("doc", NULL, 0, p1);
+	tmp_write("doc.rsrc", aux, make_rsrc(aux, (const struct ritem[]){{ CLASSIC_FOURCC('S', 'T', 'R', ' '), 128, (const uint8_t *)"\x02hi", 3 }}, 1), p2);
+	new_host(&h);
+	cc.files[0] = (struct cc_rfile){ .open = 1, .ref = 7 }; cc.open_files = 1; cc.cur_res = 7; cc.res_err = -50;
+	f = tmpfile();
+	CHECK("CLASSIC_LAUNCH_NOT_CLASSIC closes the opened fork and preserves CurResFile and ResErr",
+		classic_launch_prepare(&l, p1, NULL, &h, f) == CLASSIC_LAUNCH_NOT_CLASSIC
+		&& cc_CurResFile() == 7 && cc_ResError() == -50 && cc.open_files == 1 && cc.files[0].open);
+	fclose(f);
+
+	/* Finding 3: CurApName >31-byte truncation and non-ASCII '?' replacement (GUESS C51). */
+	tmp_write("abcdefghijklmnopqrstuvwxyz0123456789", NULL, 0, p1);
+	tmp_write("abcdefghijklmnopqrstuvwxyz0123456789.rsrc", m1_rsrc, m1_len, p2);
+	new_host(&h); f = tmpfile();
+	CHECK("a >31-byte filename truncates CurApName to 31 bytes and warns",
+		classic_launch_prepare(&l, p1, NULL, &h, f) == 0 && l.img.lowmem.host[0x910] == 31
+		&& !memcmp(l.img.lowmem.host + 0x911, "abcdefghijklmnopqrstuvwxyz01234", 31));
+	rewind(f); output[fread(output, 1, sizeof output - 1, f)] = 0; fclose(f);
+	CHECK("the >31-byte filename emits the truncation warning", said("warning: the file name is over 31 bytes"));
+	classic_launch_free(&l);
+
+	tmp_write("caf\xC3\xA9", NULL, 0, p1);
+	tmp_write("caf\xC3\xA9.rsrc", m1_rsrc, m1_len, p2);
+	new_host(&h); f = tmpfile();
+	CHECK("non-ASCII bytes in filename become '?' in CurApName and warn",
+		classic_launch_prepare(&l, p1, NULL, &h, f) == 0 && l.img.lowmem.host[0x910] == 5
+		&& !memcmp(l.img.lowmem.host + 0x911, "caf??", 5));
+	rewind(f); output[fread(output, 1, sizeof output - 1, f)] = 0; fclose(f);
+	CHECK("non-ASCII filename emits the replacement warning", said("warning: the file name has non-ASCII characters"));
+	classic_launch_free(&l);
+
+	/* Finding 5: classic_carbon_host_load_code bounds (size == 0, below 64 KiB, past limit, 64-bit wrap). */
+	tmp_write("bounds", NULL, 0, p1);
+	tmp_write("bounds.rsrc", aux, make_rsrc(aux, (const struct ritem[]){
+		{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }, { CLASSIC_RES_CODE, 1, (const uint8_t *)"\0\0\0\1\x4E\x75", 6 },
+		{ CLASSIC_RES_CODE, 2, NULL, 0 },
+	}, 3), p2);
+	new_host(&h); f = tmpfile();
+	if (classic_launch_prepare(&l, p1, NULL, &h, f) == 0) {
+		uint8_t *hc = NULL; uint32_t ca = 0, cl = 0;
+		void **h1 = cc_Get1Resource(CLASSIC_RES_CODE, 1), *orig = *h1;
+		struct cc_block *b1 = find_block(h1);
+		CHECK("empty CODE resource (size 0) is rejected by load_code", !classic_carbon_host_load_code(&l.carbon, 2, l.img.address_limit, &hc, &ca, &cl));
+		CHECK("CODE past address limit is rejected and unlocked", !classic_carbon_host_load_code(&l.carbon, 1, (uintptr_t)orig + 3, &hc, &ca, &cl) && !b1->locked);
+		*h1 = (void *)(uintptr_t)0x8000u;
+		CHECK("CODE below 64 KiB is rejected and unlocked", !classic_carbon_host_load_code(&l.carbon, 1, l.img.address_limit, &hc, &ca, &cl) && !b1->locked);
+		*h1 = (void *)~(uintptr_t)2u;
+		CHECK("CODE wrapping 64-bit pointer addition is rejected and unlocked",
+			!classic_carbon_host_load_code(&l.carbon, 1, l.img.address_limit, &hc, &ca, &cl) && !b1->locked);
+		*h1 = orig;
+		l.carbon.address_limit = 0x01000000u;
+		cc.force_ptr = (void *)(uintptr_t)0x02000000u;
+		CHECK("NewPtr past address_limit is freed and refused with memFullErr",
+			classic_NewPtr(16) == NULL && cc_MemError() == -108);
+		classic_launch_free(&l);
+	}
+	fclose(f);
+
+	/* Finding 6: malformed SIZE preferred size wrapping 32-bit guest / signed Size is refused. */
+	build_size(bad_size, 0x0080, 0xFFFFFFFFu, 0x1000u);
+	overwrite_file(p2, aux, make_rsrc(aux, (const struct ritem[]){
+		{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }, { CLASSIC_RES_SIZE, -1, bad_size, sizeof bad_size },
+	}, 2));
+	new_host(&h);
+	CHECK("a SIZE preferred size of 0xFFFFFFFF fails loudly instead of wrapping HeapEnd",
+		run_main(p1, &h) == 1 && said("SIZE"));
+	build_size(bad_size, 0x0080, 0x70000000u, 0x1000u);
+	overwrite_file(p2, aux, make_rsrc(aux, (const struct ritem[]){
+		{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }, { CLASSIC_RES_SIZE, -1, bad_size, sizeof bad_size },
+	}, 2));
+	new_host_at(&h, 0xA0000000u);
+	CHECK("a SIZE preferred size that wraps ApplZone + partition past 4 GiB fails loudly",
+		run_main(p1, &h) == 1 && said("wraps the 32-bit guest"));
+	(void)app;
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t m1_rsrc[2048], pef[FX_MAX], wrapped[MACBINARY_HEADER + 2048 + 128 + MACBINARY_TRAILER], aux[512];
 	char app[TMP_PATH], sidecar[TMP_PATH], pef_path[TMP_PATH], bin_path[TMP_PATH], other[TMP_PATH];
 	size_t m1_len = build_m1_rsrc(m1_rsrc), pef_len = fixture_build("hello", pef, sizeof pef);
 	struct cfm_host h;
+	struct classic_launch l68030, l68000;
+	int32_t resp = 0;
 
 #ifdef CLASSIC_M1_DIR
 	check_m1_sources(CLASSIC_M1_DIR);
@@ -384,6 +472,36 @@ int main(int argc, char **argv)
 	CHECK("a missing file fails loudly", run_main(pef_path, &h) == 1 && said("cannot open"));
 	new_host(&h); cc.hide_routine = "NewHandle";
 	CHECK("a missing CarbonCore routine fails loudly naming it", run_main(app, &h) == 1 && said("NewHandle is not in CarbonCore"));
+
+	setenv(CLASSIC_MODEL_ENV, "68040", 1);
+	new_host(&h);
+	CHECK("DARLING_M68K_MODEL=68040 sets CPU model 68040 and Gestalt 'cput' 4",
+		run_main(app, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && said("CPU model 68040")
+		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 4);
+	unsetenv(CLASSIC_MODEL_ENV);
+	FILE *f = tmpfile();
+	new_host(&h); classic_launch_prepare(&l68030, app, NULL, &h, f); fclose(f);
+	setenv(CLASSIC_MODEL_ENV, "68000", 1);
+	new_host(&h);
+	CHECK("DARLING_M68K_MODEL=68000 refuses regions mapped above 16 MiB", run_main(app, &h) == 1 && said("0x1000000"));
+	new_host_at(&h, LOW_HINT); f = tmpfile();
+	CHECK("DARLING_M68K_MODEL=68000 prepares below 16 MiB with the 6-byte frame dispatcher and Gestalt 'cput' 0",
+		classic_launch_prepare(&l68000, app, NULL, &h, f) == 0 && l68000.model == CLASSIC_MODEL_68000
+		&& (l68000.img.dispatcher - l68000.img.support.address) != (l68030.img.dispatcher - l68030.img.support.address)
+		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 0);
+	fclose(f);
+	classic_launch_free(&l68000);
+	classic_launch_free(&l68030);
+
+	for (size_t i = 0; i < 4; i++) {
+		static const char *const bad[] = { "", "68060", "68030x", "ppc" };
+		setenv(CLASSIC_MODEL_ENV, bad[i], 1);
+		new_host(&h);
+		CHECK("an invalid DARLING_M68K_MODEL is refused loudly with exit status 1",
+			run_main(app, &h) == 1 && said("DARLING_M68K_MODEL=") && said("is not a CPU model"));
+	}
+	unsetenv(CLASSIC_MODEL_ENV);
+	check_edges(app, m1_rsrc, m1_len);
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
