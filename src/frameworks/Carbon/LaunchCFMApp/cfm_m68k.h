@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Calling a CFM-68K routine from the host seam of LaunchCFMApp on the 68k engine (libdarling-m68k.so, emu_m68k.h).
+   A routine is reached through its transition vector {code, A5} (Mac OS Runtime Architectures, pp. 9-7, 9-12) and takes
+   the C convention of pp. 5-4 to 5-7 (condensed in src/libpef/CFM68K.md section 3). Plain C on uint32 guest addresses. */
+#ifndef CFM_M68K_H
+#define CFM_M68K_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cfm_host.h"
+#include "emu_m68k.h"
+
+enum cfm_m68k_status {
+	CFM_M68K_OK = 0,
+	CFM_M68K_ERR_MODEL,   /* CFM-68K needs a 68020 or later (p. 3-10): the model is a 68000 or a 68010 */
+	CFM_M68K_ERR_MEMORY,  /* the host could not map the engine's region */
+	CFM_M68K_ERR_CREATE,  /* the engine would not be created; it says why on stderr */
+	CFM_M68K_ERR_ARGS,    /* more than CFM_M68K_MAX_ARGS arguments */
+	CFM_M68K_ERR_FAULT,   /* the routine, or the read of its vector, accessed memory that is not mapped or accessible */
+	CFM_M68K_ERR_NATIVE,  /* the routine called a native routine through a stub; none is served yet (imports, task C4) */
+	CFM_M68K_ERR_HALT,    /* the routine executed STOP and nothing can wake it */
+	CFM_M68K_ERR_EVENT,   /* an event that a run with no budget cannot give */
+};
+
+#define CFM_M68K_MAX_ARGS 16u
+
+/* What a failure was about. address is the faulting address (FAULT) or the pc of the STOP (HALT); value the size of the
+   access with M68K_FAULT_WRITE (FAULT), the stub number (NATIVE), the model (MODEL, CREATE) or the
+   event (EVENT); pc is where the routine was when the run ended. */
+struct cfm_m68k_error {
+	enum cfm_m68k_status status;
+	uint32_t pc, address, value;
+};
+
+/* One engine and the guest memory it works in, one region the host maps, from the lowest address: the stack, the low-memory
+   block, the stub page (all ILLEGAL, stub 0 the RETURN stub) and the page of the register block and entry trampoline. */
+struct cfm_m68k {
+	m68k_ctx *ctx;
+	const struct cfm_host *host;
+	uint32_t model;
+	uint8_t *region;
+	uint32_t region_address, region_length, stubs, entry, regs, stack_top;
+};
+
+/* Creates the engine for CPU model (M68K_MODEL_*) with a stack of stack_size bytes (a nonzero multiple of
+   CFM_PAGE_SIZE). A 68000 or 68010 is refused, before anything is mapped, with CFM_M68K_ERR_MODEL. */
+enum cfm_m68k_status cfm_m68k_open(struct cfm_m68k *m, const struct cfm_host *host, uint32_t model, uint32_t stack_size,
+	struct cfm_m68k_error *err);
+
+/* Destroys the engine and gives the region back to the host (if it can). Safe on an m that cfm_m68k_open failed on, and on one that is closed already. */
+void cfm_m68k_close(struct cfm_m68k *m);
+
+/* Runs the CFM-68K routine whose transition vector is at tvect, until it returns, and stores D0 in *d0.
+   - The frame is the C convention's: the arguments (nargs 32-bit words) pushed right to left, then result_ptr when nonzero,
+     then the RETURN stub's address. Every call starts from a fresh stack.
+   - SR is 0x2000 (supervisor mode).
+   - A1 is tvect + 4 (pp. 2-13, 5-8); the entry trampoline reads A5 and the routine address under the engine's fault guard.
+   - Not reentrant: a call from a native routine that this call serves is task C6's. */
+enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uint32_t *args, unsigned nargs,
+	uint32_t result_ptr, uint32_t *d0, struct cfm_m68k_error *err);
+
+#endif

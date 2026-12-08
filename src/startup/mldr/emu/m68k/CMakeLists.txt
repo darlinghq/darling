@@ -63,3 +63,24 @@ if (TARGET classic_image)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
 endif()
+
+# LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
+# fragment through cfm_core (src/libpef/tests, which src/CMakeLists.txt configures before this directory) and calls its routines;
+# the launcher itself does not link it yet (the engine reaches it through the hostlib bridge, task L5). A configure without
+# cfm_core is an error, so that the test cannot go missing from a job that asks for it.
+if (NOT TARGET cfm_core)
+	message(FATAL_ERROR "the cfm_m68k_call test needs the cfm_core target of src/libpef/tests, which is not configured")
+endif()
+set(CFM_LAUNCHER_DIR ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
+add_library(cfm_m68k STATIC ${CFM_LAUNCHER_DIR}/cfm_m68k.c)
+target_compile_options(cfm_m68k PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_include_directories(cfm_m68k PUBLIC ${CFM_LAUNCHER_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(cfm_m68k PUBLIC cfm_core darling-m68k)
+
+add_executable(test_cfm_m68k_call ${M68K_ROOT}/tests/ppc-cfm/check_m68k_call.c)
+target_compile_options(test_cfm_m68k_call PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_m68k_call PRIVATE ${M68K_ROOT}/tests/ppc-cfm)
+target_link_libraries(test_cfm_m68k_call PRIVATE cfm_m68k)
+add_test(NAME cfm_m68k_call COMMAND test_cfm_m68k_call)
+set_tests_properties(cfm_m68k_call PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>"
+	SKIP_RETURN_CODE 77 TIMEOUT 60)
