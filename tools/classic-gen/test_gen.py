@@ -495,6 +495,27 @@ class GenTest(unittest.TestCase):
         (rc, _, err), d = self.synth([fn("One"), fn("Two")], "--mapping", m, "--glue", os.path.join(self.tmp, "same.c"))
         self.assertIn("same trap word", str(rc) + err)
 
+    def test_check_asserts_what_the_glue_assumes_of_darlings_headers(self):
+        m = os.path.join(self.tmp, "ptrs.tsv")
+        write(m, "PBHCreateSync\tdarling\t\tptrs=ioNamePtr\nPBHOpenSync\tdarling\t\tptrs=ioNamePtr,ioBuffer\nBlockMoveData\tdarling\t\tfn=BlockMove\n"
+                 "SetItemIcon\tdarling\nGetResource\tdarling\nNewHandle\tdarling\n")
+        g, c = os.path.join(self.tmp, "ptrs.c"), os.path.join(self.tmp, "ptrs-check.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "ptrs-out"), "--mapping", m, "--glue", g, "--check", c,
+                         "--check-header", "CarbonCore/Files.h")
+        self.assertEqual(rc, 0, err)
+        with open(c) as k:
+            check = k.read()
+        self.assertIn("#include <CarbonCore/Files.h>", check)
+        self.assertIn('_Static_assert(__builtin_offsetof(HParamBlockRec, ioParam.ioBuffer) == 32,', check)
+        self.assertIn('_Static_assert(__builtin_offsetof(HParamBlockRec, ioParam.ioNamePtr) == 18,', check)
+        self.assertIn('_Static_assert(sizeof(HParamBlockRec) >= 122,', check)
+        self.assertIn("(void)GetResource(0, (int16_t)-1);", check)               # the id is a 2-byte INTEGER: signed
+        self.assertIn("(void)SetItemIcon(0, 0, (uint8_t)0xFF);", check)          # a Byte: unsigned
+        self.assertNotIn("(void)GetResource((int", check)                        # a 4-byte argument has no signedness check
+        self.assertIn("sizeof(NewHandle(arg0)) == sizeof(void *)", check)
+        self.assertIn('"-Wsign-conversion"', check)
+        self.assertIn("BlockMove(arg0, arg1, arg2);", check)                      # fn=: the check calls what the glue calls
+
     def test_ctype_and_pointer_fields(self):
         ty = layout.Types(gen.load(DEFS)[0])
         self.assertEqual([ty.ctype(t) for t in ("INTEGER", "Boolean", "Byte", "SignedByte", "Point", "Handle", "OSType", "ULONGINT")],

@@ -332,6 +332,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--mapping", help="TSV: trap name, absent|classic|darling|todo (committed by G2/L2)")
     ap.add_argument("--glue", help="write the C glue of the darling traps to this file (plan task G2)")
+    ap.add_argument("--check", help="with --glue: also write the ppc-slice check of the glue's assumptions to this file")
+    ap.add_argument("--check-header", action="append", default=[], help="a Darling header the check includes (repeatable)")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     entries, guessed = load(a.defs)
@@ -346,10 +348,14 @@ def main(argv=None):
         try:
             glue = Glue(ty, hints)
             text = glue.emit(traps)
+            check = glue.emit_check(a.check_header) if a.check else None
         except (GlueError, ValueError) as ex:
             sys.exit("classic-gen: glue: %s" % ex)
         with open(a.glue, "w") as g:
             g.write(text)
+        if check:
+            with open(a.check, "w") as g:
+                g.write(check)
     for name, (kind, f) in sorted(emit_traps(a.out, traps, inl, disps, ty).items()):
         guessed.append((kind, name, f, ONE_BYTE_REASON[kind]))
     lm, bad = lowmem_rows(entries, ty)
