@@ -67,7 +67,8 @@ class SwiftToolchainTests(unittest.TestCase):
             'file(WRITE [=[' + str(result) + ']=] '
             '"${SWIFT_TOOLCHAIN_FOUND}\n${SWIFT_COMPILER}\n'
             '${SWIFT_TOOLCHAIN_USR}\n${SWIFT_TOOLCHAIN_VERSION}\n")\n')
-        command = [CMAKE, '-DCMAKE_PROGRAM_PATH=' + str(search_path or self.bin)]
+        command = [CMAKE, '-DCMAKE_PROGRAM_PATH=' + str(search_path or self.bin),
+                   '-DSWIFT_TOOLCHAIN_DOWNLOAD=OFF']
         if override is not None:
             command.append('-DSWIFT_TOOLCHAIN=' + str(override))
         command += ['-D' + option for option in options]
@@ -229,7 +230,7 @@ class SwiftToolchainDownloadTests(unittest.TestCase):
         self.mirror = 'file://' + str(self.root / 'mirror')
         self.download = self.root / 'download'
 
-    def configure(self, base=None, sha256=None, extra=()):
+    def configure(self, base=None, sha256=None, extra=(), download_flag='-DSWIFT_TOOLCHAIN_DOWNLOAD=ON', env_path=None):
         result = self.root / 'result.txt'
         script = self.root / 'probe.cmake'
         script.write_text(
@@ -237,15 +238,62 @@ class SwiftToolchainDownloadTests(unittest.TestCase):
             'file(WRITE [=[' + str(result) + ']=] "${SWIFT_TOOLCHAIN_FOUND}\\n${SWIFT_COMPILER}\\n")\n')
         if result.exists():
             result.unlink()
-        command = [CMAKE, '-DSWIFT_TOOLCHAIN_DOWNLOAD=ON', '-DSWIFT_TOOLCHAIN_DOWNLOAD_DIR=' + str(self.download),
-                   '-DSWIFT_TOOLCHAIN_DOWNLOAD_URL_BASE=' + (base or self.mirror),
-                   '-DSWIFT_TOOLCHAIN_DOWNLOAD_SHA256=' + (sha256 or self.sha256), *extra, '-P', str(script)]
+        command = [CMAKE]
+        if download_flag:
+            command.append(download_flag)
+        command += ['-DSWIFT_TOOLCHAIN_SEARCH_SYSTEM=OFF',
+                    '-DSWIFT_TOOLCHAIN_DOWNLOAD_DIR=' + str(self.download),
+                    '-DSWIFT_TOOLCHAIN_DOWNLOAD_URL_BASE=' + (base or self.mirror),
+                    '-DSWIFT_TOOLCHAIN_DOWNLOAD_SHA256=' + (sha256 or self.sha256), *extra, '-P', str(script)]
         env = dict(os.environ)
         env.pop('SWIFT_TOOLCHAIN', None)
+        if env_path is not None:
+            env['PATH'] = str(env_path)
+            command.append('-DCMAKE_PROGRAM_PATH=' + str(env_path))
         run = subprocess.run(command, cwd=self.root, env=env, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         values = result.read_text().splitlines() if result.exists() else None
         return run, values
+
+    def test_download_defaults_to_on_when_no_local_toolchain(self):
+        compiler = str(self.download / self.name / 'usr' / 'bin' / 'swiftc')
+        run, values = self.configure(download_flag=None, env_path=self.root / 'empty-path')
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(values, ['TRUE', compiler])
+
+    def test_local_toolchain_is_used_before_downloading(self):
+        local_bin = self.root / 'tree' / self.name / 'usr' / 'bin'
+        run, values = self.configure(download_flag=None, base='file:///nonexistent', env_path=local_bin)
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(values, ['TRUE', str(local_bin / 'swiftc')])
+        self.assertFalse(self.download.exists())
+
+    def test_old_local_compiler_falls_back_to_download(self):
+        old_bin = self.root / 'old' / 'usr' / 'bin'
+        old_bin.mkdir(parents=True)
+        for resource in ('lib/swift/shims', 'lib/clang'):
+            (self.root / 'old' / 'usr' / resource).mkdir(parents=True)
+        old_compiler = old_bin / 'swiftc'
+        old_compiler.write_text('#!/bin/sh\nprintf "Swift version 6.2.3\\n"\n')
+        old_compiler.chmod(0o755)
+        compiler = str(self.download / self.name / 'usr' / 'bin' / 'swiftc')
+        run, values = self.configure(download_flag=None, env_path=old_bin)
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(values, ['TRUE', compiler])
+
+    def test_failed_download_warns_and_skips_unless_required(self):
+        run, values = self.configure(base='file:///nonexistent', env_path=self.root / 'empty-path')
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(values[0], 'FALSE')
+        self.assertIn('CMake Warning', run.stdout)
+        run_req, values_req = self.configure(
+            base='file:///nonexistent',
+            extra=['-DSWIFT_TOOLCHAIN_REQUIRED=ON'],
+            env_path=self.root / 'empty-path',
+        )
+        self.assertNotEqual(run_req.returncode, 0, run_req.stdout)
+        self.assertIn('CMake Error', run_req.stdout)
+        self.assertIsNone(values_req)
 
     def test_downloads_once_and_reuses_the_toolchain(self):
         compiler = str(self.download / self.name / 'usr' / 'bin' / 'swiftc')
@@ -269,11 +317,14 @@ class SwiftToolchainDownloadTests(unittest.TestCase):
         build = self.root / 'build'
         env = dict(os.environ)
         env.pop('SWIFT_TOOLCHAIN', None)
+        make = shutil.which('make')
+        make_arg = ['-DCMAKE_MAKE_PROGRAM=' + make] if make else []
         run = subprocess.run(
-            [CMAKE, '-S', str(source), '-B', str(build), '-DSWIFT_TOOLCHAIN_DOWNLOAD=ON',
+            [CMAKE, '-S', str(source), '-B', str(build), '-DSWIFT_TOOLCHAIN_SEARCH_SYSTEM=OFF',
+             *make_arg, '-DSWIFT_TOOLCHAIN_DOWNLOAD=ON',
              '-DSWIFT_TOOLCHAIN_DOWNLOAD_URL_BASE=' + self.mirror,
              '-DSWIFT_TOOLCHAIN_DOWNLOAD_SHA256=' + self.sha256],
-            cwd=self.root, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            cwd=self.root, env={**env, 'PATH': ''}, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.assertEqual(run.returncode, 0, run.stdout)
         self.assertTrue((build / 'swift-toolchain' / self.name / 'usr' / 'bin' / 'swiftc').exists())
         self.assertIn('the Swift SDK overlays will be built', run.stdout)
@@ -284,12 +335,6 @@ class SwiftToolchainDownloadTests(unittest.TestCase):
         self.assertIn('expected ' + '0' * 64, ' '.join(run.stdout.split()))
         self.assertIsNone(values)
         self.assertEqual([path.name for path in self.download.glob('*')], ['.lock'])
-
-    def test_failed_download_is_an_error(self):
-        run, values = self.configure(base='file:///nonexistent')
-        self.assertNotEqual(run.returncode, 0, run.stdout)
-        self.assertIn('failed', run.stdout)
-        self.assertIsNone(values)
 
     def test_explicit_toolchain_is_not_replaced_by_a_download(self):
         absent = self.root / 'absent'

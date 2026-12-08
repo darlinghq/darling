@@ -1,7 +1,8 @@
 # Copyright (C) 2026 Darling contributors
 #
 # Downloads the Linux Swift toolchain that builds the Swift SDK overlays (src/external/swift). Included by
-# swift_toolchain.cmake only when SWIFT_TOOLCHAIN_DOWNLOAD is ON and SWIFT_TOOLCHAIN is empty.
+# swift_toolchain.cmake when SWIFT_TOOLCHAIN_DOWNLOAD is ON, SWIFT_TOOLCHAIN is empty, and no usable local
+# toolchain was found.
 #
 # The release is the one named by darling-swift's version.txt (SWIFT_TOOLCHAIN_DOWNLOAD_VERSION), as the Debian 12
 # build for the host architecture (the host needs a glibc and libraries compatible with Debian 12, as for any
@@ -15,7 +16,8 @@
 #   SWIFT_TOOLCHAIN_DOWNLOAD_SHA256    expected SHA-256 of the archive (default: the value pinned below)
 #
 # Result:
-#   SWIFT_TOOLCHAIN_DOWNLOADED_ROOT    the unpacked toolchain, to be used as SWIFT_TOOLCHAIN
+#   SWIFT_TOOLCHAIN_DOWNLOADED_ROOT    the unpacked toolchain
+#   SWIFT_TOOLCHAIN_DOWNLOAD_ERROR     non-empty reason if download failed and SWIFT_TOOLCHAIN_REQUIRED is OFF
 
 set(SWIFT_TOOLCHAIN_DOWNLOAD_VERSION "6.3.3" CACHE INTERNAL "Swift release downloaded by SWIFT_TOOLCHAIN_DOWNLOAD (darling-swift's version.txt)")
 set(SWIFT_TOOLCHAIN_DOWNLOAD_DIR "${CMAKE_BINARY_DIR}/swift-toolchain" CACHE PATH "Where SWIFT_TOOLCHAIN_DOWNLOAD unpacks the Swift toolchain")
@@ -62,9 +64,13 @@ else()
 	list(GET _swift_status 0 _swift_status_code)
 	if (NOT _swift_status_code EQUAL 0)
 		file(REMOVE "${_swift_archive}")
-		message(FATAL_ERROR "Downloading ${_swift_url} failed: ${_swift_status}\n"
-			"Unpack a Swift ${SWIFT_TOOLCHAIN_DOWNLOAD_VERSION} toolchain yourself and pass -DSWIFT_TOOLCHAIN=<directory> instead.")
+		if (SWIFT_TOOLCHAIN_REQUIRED)
+			message(FATAL_ERROR "Downloading ${_swift_url} failed: ${_swift_status}\n"
+				"Unpack a Swift ${SWIFT_TOOLCHAIN_DOWNLOAD_VERSION} toolchain yourself and pass -DSWIFT_TOOLCHAIN=<directory> instead.")
+		endif()
+		set(SWIFT_TOOLCHAIN_DOWNLOAD_ERROR "downloading ${_swift_url} failed: ${_swift_status}")
 	endif()
+	if (NOT SWIFT_TOOLCHAIN_DOWNLOAD_ERROR)
 	file(SHA256 "${_swift_archive}" _swift_sha256)
 	string(TOLOWER "${SWIFT_TOOLCHAIN_DOWNLOAD_SHA256}" _swift_expected)
 	if (NOT _swift_sha256 STREQUAL _swift_expected)
@@ -84,6 +90,7 @@ else()
 	file(RENAME "${_swift_partial}/${_swift_name}" "${SWIFT_TOOLCHAIN_DOWNLOADED_ROOT}")
 	file(REMOVE_RECURSE "${_swift_partial}")
 	file(REMOVE "${_swift_archive}")
+	endif()
 endif()
 file(LOCK "${SWIFT_TOOLCHAIN_DOWNLOAD_DIR}/.lock" RELEASE)
 unset(_swift_host_arch)
