@@ -75,6 +75,23 @@ target_include_directories(test_classic_glue_m1 PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_glue_m1 PRIVATE classic_glue)
 add_test(NAME classic_glue_m1 COMMAND test_classic_glue_m1)
 
+# The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
+set(CLASSIC_CLASSES_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-classes)
+add_custom_command(OUTPUT ${CLASSIC_CLASSES_DIR}/classic_glue_gen.c
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
+		--out ${CLASSIC_CLASSES_DIR} --mapping ${CLASSIC_TESTS}/glue-classes.tsv
+		--glue ${CLASSIC_CLASSES_DIR}/classic_glue_gen.c
+	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_TESTS}/glue-classes.tsv ${CLASSIC_DEFS_FILES}
+	COMMENT "classic-gen: glue of the stack-slot class traps"
+	VERBATIM)
+add_library(classic_glue_classes STATIC classic_glue.c ${CLASSIC_CLASSES_DIR}/classic_glue_gen.c)
+target_include_directories(classic_glue_classes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_glue_classes PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_glue_classes ${CLASSIC_TESTS}/check_glue_classes.c)
+target_include_directories(test_classic_glue_classes PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_glue_classes PRIVATE classic_glue_classes)
+add_test(NAME classic_glue_classes COMMAND test_classic_glue_classes)
+
 # The check of the glue against Darling's own headers (generated beside the glue): it holds _Static_asserts on the offsets
 # of the translated parameter block fields and on the size and signedness of every argument and result of the Darling
 # functions the glue calls, and compiles only if Darling's declarations are what the glue assumes. It needs the ppc
