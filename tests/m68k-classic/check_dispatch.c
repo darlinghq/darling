@@ -534,8 +534,16 @@ static void autopop(struct sc *s)
 /* A trap Darling does not serve yet ends the run at a stub that names it, with the stack as the routine would find it. */
 static void reporting(struct sc *s)
 {
-	const struct classic_stub *st;
-	uint32_t sp;
+	const struct classic_stub *st, *unmapped = NULL;
+	uint32_t sp, i;
+
+	/* Whichever OS trap has no line in trap-status.tsv now: a trap named here would stop being one when it is mapped. */
+	for (i = 0; i < s->img.nstubs && !unmapped; i++)
+		if (s->img.stubs[i].kind == CLASSIC_STUB_OS && s->img.stubs[i].status == CLASSIC_STATUS_UNMAPPED)
+			unmapped = &s->img.stubs[i];
+	CHECK("trap-status.tsv leaves at least one OS trap unmapped, for the unmapped-trap check below", unmapped != NULL);
+	if (!unmapped)
+		return;
 
 	start(s, APP(s), CCR_X_Z_C);
 	PUT(s, APP(s), 0xA913, RTS);  /* _NewWindow: todo */
@@ -547,12 +555,12 @@ static void reporting(struct sc *s)
 	CHECK("the caller's return address is on the stack and no register changed", rd32(s, sp) == APP(s) + 2 && regs_kept(s, SKIP_A(7)));
 
 	start(s, APP(s), CCR_X_Z_C);
-	PUT(s, APP(s), 0xA023, RTS);  /* _DisposeHandle: no line in trap-status.tsv */
+	PUT(s, APP(s), unmapped->word, RTS);
 	run(s);
 	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
 	sp = reg32(s, R_A(7));
 	CHECK("an unmapped OS trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_OS
-		&& st->status == CLASSIC_STATUS_UNMAPPED && !strcmp(st->name, "DisposeHandle"));
+		&& st->status == CLASSIC_STATUS_UNMAPPED && st == unmapped);
 	CHECK("its stack is IM-TM Figure 8-8: the dispatcher's return address, five registers, an unspecified long word (our SR) "
 		"and the caller's return address at 28(sp)",
 		in_dispatcher(s, rd32(s, sp)) && rd32(s, sp + 20) == s->init_a[0] && rd16(s, sp + 24) == 0x2000 + CCR_X_Z_C
