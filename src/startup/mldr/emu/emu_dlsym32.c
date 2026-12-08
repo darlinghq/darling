@@ -99,11 +99,13 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 	char* err_out, size_t err_cap);
 static uint32_t wrap_slot(const struct dlsym32_slot* want, char* err_out, size_t err_cap);
 
-// Functions of the signature table whose pointer arguments all point to bytes (a name), which read the same in either
-// byte order
+// Functions of the signature table whose pointer arguments all point to bytes (a name) or are not dereferenced at all,
+// which read the same in either byte order
 static bool pointers_are_bytes(const char* name)
 {
-	static const char* const names[] = { "eglGetProcAddress", "glXGetProcAddress", "glXGetProcAddressARB" };
+	// free and realloc only hand back the address of a block the host allocator gave out; they never look into it
+	static const char* const names[] = { "eglGetProcAddress", "glXGetProcAddress", "glXGetProcAddressARB", "free",
+		"realloc" };
 	for (size_t i = 0; name && i < sizeof(names) / sizeof(names[0]); i++)
 		if (strcmp(name, names[i]) == 0)
 			return true;

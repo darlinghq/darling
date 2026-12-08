@@ -28,7 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //       jpeglib.h jconfig.h jmorecfg.h gif_lib.h tiffio.h tiff.h tiffconf.h tiffvers.h fontconfig; do
 //     ln -s /usr/include/${h#*:} inc/${h%%:*}; done
 //   N=$DESTDIR/usr/libexec/darling/usr/lib/native   # the installed wrappers
-//   clang -target i386-apple-macos10.13 -isysroot $SDK -Iinc -o i386_host_libs tests/mldr/i386_host_libs.c \
+//   clang -target i386-apple-macos10.13 -isysroot $SDK -Iinc -Isrc/startup/mldr/elfcalls -o i386_host_libs tests/mldr/i386_host_libs.c \
 //     $N/libFreeType.dylib $N/libpng.dylib $N/libjpeg.dylib $N/libgif.dylib $N/libtiff.dylib $N/libfontconfig.dylib
 //
 // Run it in Darling (it reads LiberationSans-Regular.ttf from the host's /usr/share/fonts/liberation), optionally
@@ -49,6 +49,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <gif_lib.h>
 #include <tiffio.h>
 #include <fontconfig/fontconfig.h>
+#ifdef __i386__
+#include <elfcalls.h>
+
+extern struct elf_calls* _elfcalls;
+#endif
 
 static int failures;
 #define CHECK(c, ...) do { int ok_ = !!(c); printf("%s: ", ok_ ? "ok" : "FAIL"); printf(__VA_ARGS__); printf("\n"); if (!ok_) failures++; } while (0)
@@ -285,7 +290,55 @@ static void test_jpeg(void)
 	// owns to the host (one it does not take aborts the program).
 	free(out);
 	CHECK(1, "the guest freed the buffer jpeg_mem_dest allocated");
+
+#ifdef __i386__
+	// a library that wants to release such a buffer with the host's own free looks it up in the host C library by
+	// name; the bridge must give that lookup a callable function (it used to refuse it and abort the program)
+	unsigned char* out2 = NULL;
+	unsigned long out2size = 0;
+	jpeg_create_compress(&cc);
+	jpeg_mem_dest(&cc, &out2, &out2size);
+	cc.image_width = W; cc.image_height = H; cc.input_components = 1; cc.in_color_space = JCS_GRAYSCALE;
+	jpeg_set_defaults(&cc);
+	jpeg_start_compress(&cc, TRUE);
+	while (cc.next_scanline < cc.image_height) {
+		JSAMPROW row = img[cc.next_scanline];
+		jpeg_write_scanlines(&cc, &row, 1);
+	}
+	jpeg_finish_compress(&cc);
+	jpeg_destroy_compress(&cc);
+	CHECK(out2 != NULL && out2size > 100, "jpeg compressed to memory again: %lu bytes", out2size);
+	void (*host_free)(void*) = ELFCALLS_SIGN(ELFCALL(_elfcalls, dlsym_fatal)(NULL, "free"));
+	if (out2) host_free(out2);
+	CHECK(host_free != NULL, "the guest freed the buffer through the host's free");
+#endif
 }
+
+#ifdef __i386__
+// the host's allocator functions, looked up by name as a library does: a block comes back zeroed or with its contents
+// kept, and is released again
+static void test_host_allocator(void)
+{
+	void* (*host_malloc)(size_t) = ELFCALLS_SIGN(ELFCALL(_elfcalls, dlsym_fatal)(NULL, "malloc"));
+	void* (*host_calloc)(size_t, size_t) = ELFCALLS_SIGN(ELFCALL(_elfcalls, dlsym_fatal)(NULL, "calloc"));
+	void* (*host_realloc)(void*, size_t) = ELFCALLS_SIGN(ELFCALL(_elfcalls, dlsym_fatal)(NULL, "realloc"));
+	void (*host_free)(void*) = ELFCALLS_SIGN(ELFCALL(_elfcalls, dlsym_fatal)(NULL, "free"));
+	unsigned char* a = host_malloc(16);
+	CHECK(a != NULL, "host malloc");
+	if (!a) return;
+	memset(a, 0x5a, 16);
+	unsigned char* b = host_realloc(a, 4096);
+	CHECK(b != NULL && b[0] == 0x5a && b[15] == 0x5a, "host realloc keeps the contents");
+	unsigned char* c = host_calloc(8, 8);
+	int zero = c != NULL;
+	for (int i = 0; zero && i < 64; i++) zero = c[i] == 0;
+	CHECK(zero, "host calloc zeroes the block");
+	host_free(b);
+	host_free(c);
+	host_free(NULL);
+	CHECK(1, "host free released the blocks");
+}
+#endif
 
 // a 2x2 GIF with a four-color palette: pixels 0 1 / 1 0
 static const unsigned char gif_bytes[] = {
@@ -419,6 +472,9 @@ int main(int argc, char** argv)
 	if (!only || !strcmp(only, "freetype")) test_freetype();
 	if (!only || !strcmp(only, "png")) test_png();
 	if (!only || !strcmp(only, "jpeg")) test_jpeg();
+#ifdef __i386__
+	if (!only || !strcmp(only, "allocator")) test_host_allocator();
+#endif
 	if (!only || !strcmp(only, "gif")) test_gif();
 	if (!only || !strcmp(only, "tiff")) test_tiff();
 	if (!only || !strcmp(only, "fontconfig")) test_fontconfig();
