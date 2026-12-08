@@ -761,6 +761,42 @@ OSStatus FMDisposeFontFamilyIterator(FMFontFamilyIterator *ioIterator);
 OSStatus FMResetFontFamilyIterator(const FMFilter *iFilter, void *iRefCon, OptionBits iOptions, FMFontFamilyIterator *ioIterator);
 OSStatus FMGetNextFontFamily(FMFontFamilyIterator *ioIterator, FMFontFamily *oFontFamily);
 FMFontFamily FMGetFontFamilyFromName(ConstStr255Param iName);
+
+/* The Font Manager: a font for a request (deprecated in Mac OS X 10.4) */
+#pragma pack(push, 2)
+struct FMInput {
+	short family;
+	short size;
+	Style face;
+	Boolean needBits;
+	short device;
+	Point numer;
+	Point denom;
+};
+typedef struct FMInput FMInput;
+struct FMOutput {
+	short errNum;
+	Handle fontHandle;
+	UInt8 boldPixels;
+	UInt8 italicPixels;
+	UInt8 ulOffset;
+	UInt8 ulShadow;
+	UInt8 ulThick;
+	UInt8 shadowPixels;
+	SInt8 extra;
+	UInt8 ascent;
+	UInt8 descent;
+	UInt8 widMax;
+	SInt8 leading;
+	SInt8 curStyle;
+	Point numer;
+	Point denom;
+};
+#pragma pack(pop)
+typedef struct FMOutput FMOutput;
+typedef FMOutput *FMOutputPtr;
+typedef FMOutputPtr FMOutPtr;
+FMOutPtr FMSwapFont(const FMInput *inRec);
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 
