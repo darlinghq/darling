@@ -35,8 +35,8 @@ file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
 set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
 	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
-set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonCore/Gestalt.h
-	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h)
+set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
+	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h)
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -71,13 +71,23 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
-add_library(classic_glue STATIC classic_glue.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
+add_library(classic_glue STATIC classic_glue.c classic_gestalt.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
 target_include_directories(test_classic_glue_m1 PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_glue_m1 PRIVATE classic_glue)
 add_test(NAME classic_glue_m1 COMMAND test_classic_glue_m1)
+add_executable(test_classic_gestalt ${CLASSIC_TESTS}/check_gestalt.c)
+target_include_directories(test_classic_gestalt PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_gestalt PRIVATE classic_glue)
+add_test(NAME classic_gestalt COMMAND test_classic_gestalt)
+# The same test against the front built as it will be when task A1 serves Appearance (CLASSIC_APPEARANCE_SERVED).
+add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c)
+target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(test_classic_gestalt_a1 PRIVATE CLASSIC_APPEARANCE_SERVED=1)
+target_compile_options(test_classic_gestalt_a1 PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_test(NAME classic_gestalt_a1 COMMAND test_classic_gestalt_a1)
 
 # The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
 set(CLASSIC_CLASSES_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-classes)
@@ -109,5 +119,5 @@ set(CLASSIC_PPC_GCC "" CACHE FILEPATH "powerpc-apple-darwin8-gcc, to compile the
 set(CLASSIC_PPC_FLAGS "" CACHE STRING "compile flags of a ppc slice, with the include paths of Darling's headers")
 if(CLASSIC_PPC_GCC)
 	add_test(NAME classic_glue_ppc_check
-		COMMAND ${CLASSIC_PPC_GCC} -fsyntax-only -std=gnu11 ${CLASSIC_PPC_FLAGS} ${CLASSIC_GEN_DIR}/classic_glue_check.c)
+		COMMAND ${CLASSIC_PPC_GCC} -fsyntax-only -std=gnu11 ${CLASSIC_PPC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR}/classic_glue_check.c)
 endif()

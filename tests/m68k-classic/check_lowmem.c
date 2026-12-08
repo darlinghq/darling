@@ -24,6 +24,9 @@ int main(void)
 	CHECK("ApplLimit", classic_get32(lm + 0x130) == img.appl_limit);
 	CHECK("CurJTOffset", classic_get16(lm + 0x934) == img.jt_offset);
 	CHECK("ROM85", classic_get16(lm + 0x28E) == 0x7FFF);
+	/* Technical Note OV04: apps test only the high bit; set means the 64K ROM, clear means the 128K ROM or later. */
+	CHECK("ROM85 high bit is clear: a 128K ROM or later", (classic_get16(lm + 0x28E) & 0x8000u) == 0);
+	CHECK("ROM85 as a signed word is not negative", (int16_t)classic_get16(lm + 0x28E) >= 0);
 	CHECK("ROMBase", classic_get32(lm + 0x2AE) == img.identity);
 	CHECK("Ticks starts at 0", classic_get32(lm + 0x16A) == 0);
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
