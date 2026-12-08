@@ -29,6 +29,7 @@
 #include "emu/emu_hostobj32.h"
 #include "emu/emu_x11_thunks.h"
 #include "emu/emu_syscall32.h"
+#include "emu/emu_bridge.h"
 
 // The i386 dispatcher called with guest registers, on guest memory below 4 GiB, against the real host kernel.
 
@@ -1624,6 +1625,52 @@ static void test_time(void)
 #define MAP_PRIVATE_ANON 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS, the values of the i386 ABI */
 #define MAP_FIXED_NOREPLACE_I386 0x100000
 
+// The protection the hook of a backend that skips the code check of read-only pages is told about
+static struct { uint64_t start, length; int prot; int calls; } g_protected;
+
+static void record_protect(uint64_t start, uint64_t length, int prot)
+{
+	g_protected.start = start;
+	g_protected.length = length;
+	g_protected.prot = prot;
+	g_protected.calls++;
+}
+
+// Every change of the guest's memory protection is reported to the backend: a page that is not read-only runs under a
+// check of its code, so a missed mprotect would leave stale code running
+static void test_protect_hook(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	emu_signals_set_protect_hook(record_protect);
+
+	memset(&g_protected, 0, sizeof(g_protected));
+	long m = SYS(192, 0, 2 * page, 5 /* PROT_READ | PROT_EXEC */, MAP_PRIVATE_ANON, (uint32_t)-1, 0);
+	check(m > 0 && g_protected.calls == 1 && g_protected.start == (uint64_t)m && g_protected.length == 2 * page &&
+		g_protected.prot == 5, "mmap2 reports the protection of the new mapping");
+
+	check(SYS(125, (uint32_t)m, page, PROT_RW_I386, 0, 0, 0) == 0 && g_protected.calls == 2 &&
+		g_protected.start == (uint64_t)m && g_protected.length == page && g_protected.prot == PROT_RW_I386,
+		"mprotect reports the new protection");
+
+	int before = g_protected.calls;
+	check(SYS(125, 0xfffff000u, 0x2000, 0, 0, 0, 0) == -ENOMEM && g_protected.calls == before,
+		"a failed mprotect reports nothing");
+
+	memset(&g_protected, 0, sizeof(g_protected));
+	check(SYS(91, (uint32_t)m, 2 * page, 0, 0, 0, 0) == 0 && g_protected.calls == 1 && g_protected.start == (uint64_t)m &&
+		g_protected.length == 2 * page && g_protected.prot == 0, "munmap reports PROT_NONE");
+
+	// mremap: the old range is gone, the new one is taken as writable (its protection is not known)
+	long a = SYS(192, 0, page, 5, MAP_PRIVATE_ANON, (uint32_t)-1, 0);
+	memset(&g_protected, 0, sizeof(g_protected));
+	long moved = SYS(163, (uint32_t)a, page, 2 * page, 1 /* MREMAP_MAYMOVE */, 0, 0);
+	check(moved > 0 && g_protected.calls == 2 && g_protected.start == (uint64_t)moved && g_protected.length == 2 * page &&
+		(g_protected.prot & 2) != 0, "mremap reports the new range as writable");
+	SYS(91, (uint32_t)moved, 2 * page, 0, 0, 0, 0);
+
+	emu_signals_set_protect_hook(NULL);
+}
+
 static void test_mem(void)
 {
 	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE); // the host maps in its own pages: 4 KiB on the supported host
@@ -2569,6 +2616,7 @@ int main(void)
 	test_time();
 	test_fds();
 	test_mem();
+	test_protect_hook();
 	test_misc();
 	test_fcntl();
 	test_socket();

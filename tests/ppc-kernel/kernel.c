@@ -29,6 +29,9 @@ extern long sys_setsockopt(int fd, int level, int optname, const void* optval, i
 extern long sys_sendto_nocancel(int fd, const void* buffer, unsigned long length, int flags, const void* to, int tolen);
 extern long sys_recvfrom_nocancel(int fd, void* buf, unsigned long len, int flags, void* from, int* socklen);
 extern long sys_poll(void* fds, unsigned int nfds, int timeout);
+extern long sys_munmap(void* addr, unsigned long len);
+extern long sys_mprotect(void* addr, unsigned long len, int prot);
+extern void* sys_mmap(void* start, unsigned long len, int prot, int flags, int fd, long long pos);
 extern long sys_select(int nfds, void* rfds, void* wfds, void* efds, void* timeout);
 extern long sys_pselect(int nfds, void* rfds, void* wfds, void* efds, const void* timeout, const void* mask);
 extern long sys_ioctl(int fd, int cmd, void* arg);
@@ -67,6 +70,7 @@ struct darwin_sockaddr_in
 static void socket_calls(void);
 static void poll_and_ioctl(void);
 static void select_calls(void);
+static void jit_protection(const char** envp);
 
 // Darwin's fd_set (FD_SETSIZE 1024): 32-bit words, descriptor n being bit n % 32 of word n / 32
 struct darwin_fdset
@@ -164,6 +168,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	socket_calls();
 	poll_and_ioctl();
 	select_calls();
+	jit_protection(envp);
 	iovec_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
@@ -511,4 +516,66 @@ static void select_calls(void)
 	sys_close_nocancel(high);
 	sys_close_nocancel(fds[0]);
 	sys_close_nocancel(fds[1]);
+}
+
+// ppc_kernel_count (start.s): a loop of n times eight additions, in this program's read-only text, and between
+// ppc_kernel_count_begin and ppc_kernel_count_end
+extern long ppc_kernel_count(long n);
+extern char ppc_kernel_count_begin[], ppc_kernel_count_end[];
+
+static long long count_time_ns(long (*loop)(long), long n)
+{
+	struct { long s, ns; } t0, t1;
+	long long best = -1;
+	for (int run = 0; run < 3; run++) {
+		clock_gettime(1, &t0);
+		CHECK(loop(n) == n * 8);
+		clock_gettime(1, &t1);
+		long long ns = (t1.s - t0.s) * 1000000000LL + (t1.ns - t0.ns);
+		if (best < 0 || ns < best)
+			best = ns;
+	}
+	return best;
+}
+
+// The core that runs the program skips the check that a block of code did not change for the code of pages it is told
+// are read-only: the text of this program (its protection comes from the loader) and a page the program maps and then
+// makes read-only. The same loop in a page that stays writable is checked each time it runs, which takes it about twice
+// as long or more on the JIT core, so it must not run as fast as the loop in the text. The other cores do not check
+// anything, and the loops take the same time.
+static void jit_protection(const char** envp)
+{
+	int jit = 0;
+	for (int i = 0; envp[i]; i++)
+		if (strcmp(envp[i], "DARLING_PPC_CORE=jit") == 0)
+			jit = 1;
+
+	const unsigned long size = ppc_kernel_count_end - ppc_kernel_count_begin;
+	// PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON
+	char* page = sys_mmap(NULL, 4096, 7, 0x1002, -1, 0);
+	if ((unsigned long) page > (unsigned long) -4096)
+		__simple_printf("ppc-kernel: mmap failed with %d\n", (int) (long) page);
+	CHECK((unsigned long) page < (unsigned long) -4096 && size <= 4096);
+	if ((unsigned long) page >= (unsigned long) -4096)
+		return;
+	memcpy(page, ppc_kernel_count_begin, size);
+	// the instruction cache of the program's own writes: dcbst, sync, icbi, isync for each cache line
+	for (unsigned long off = 0; off < size; off += 32) {
+		__asm__ volatile ("dcbst 0, %0; sync; icbi 0, %0; sync; isync" : : "r" (page + off) : "memory");
+	}
+	const long n = 3000000;
+	long (*writable)(long) = (long (*)(long)) page;
+	CHECK(writable(4) == 32);
+	long long in_text = count_time_ns(ppc_kernel_count, n);
+	long long in_writable = count_time_ns(writable, n);
+	// the same page made read-only is as fast as the text
+	CHECK(sys_mprotect(page, 4096, 5) == 0);
+	long long in_read_only = count_time_ns(writable, n);
+	__simple_printf("ppc-kernel: loop in text %d us, in a writable page %d us, in a read-only page %d us\n",
+		(int) (in_text / 1000), (int) (in_writable / 1000), (int) (in_read_only / 1000));
+	if (jit) {
+		CHECK(in_writable * 2 > in_text * 3);
+		CHECK(in_read_only * 3 < in_writable * 2);
+	}
+	sys_munmap(page, 4096);
 }
