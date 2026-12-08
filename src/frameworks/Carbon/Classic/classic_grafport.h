@@ -149,5 +149,18 @@ void classic_grafport_set_the_port_slot(struct classic_grafport *gp, uint8_t *sl
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host);
 uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *carbon_port);
 uint32_t classic_grafport_current(struct classic_grafport *gp);
+uint32_t classic_grafport_wrap(struct classic_grafport *gp, void *carbon_port, void *caller_storage,
+	int is_color, int owns_carbon);
+void classic_grafport_unwrap(struct classic_grafport *gp, uint32_t shadow_guest);
+
+/* Trap entry points called by the generated glue (trap-status.tsv fn= hints). */
+void classic_OpenPort(void *port);
+void classic_InitPort(void *port);
+void classic_ClosePort(void *port);
+void classic_OpenCPort(void *port);
+void classic_InitCPort(void *port);
+void classic_CloseCPort(void *port);
+void classic_SetPort(void *port);
+void classic_GetPort(void *port);
 
 #endif

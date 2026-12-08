@@ -5,19 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "classic_grafport.h"
+#include "classic_grafport_internal.h"
 #include "classic_internal.h"
 
 #define AUX_GRAF_BYTES 28u
 #define AUX_CGRAF_BYTES 82u
-
-static void put_rect(uint8_t *p, struct classic_qd_rect r)
-{
-	classic_put16(p, (uint16_t)r.top);
-	classic_put16(p + 2, (uint16_t)r.left);
-	classic_put16(p + 4, (uint16_t)r.bottom);
-	classic_put16(p + 6, (uint16_t)r.right);
-}
 
 static struct classic_grafport *installed;
 
@@ -82,16 +74,16 @@ static void write_aux(const struct classic_grafport *gp, struct classic_grafport
 	classic_put32(e->aux, ag + 8u);
 	classic_put32(e->aux + 4, ag + 18u);
 	classic_put16(e->aux + 8, CLASSIC_RGN_SIZE);
-	put_rect(e->aux + 10, bounds);
+	classic_gp_put_rect(e->aux + 10, bounds);
 	classic_put16(e->aux + 18, CLASSIC_RGN_SIZE);
-	put_rect(e->aux + 20, (struct classic_qd_rect){ -32767, -32767, 32767, 32767 });
+	classic_gp_put_rect(e->aux + 20, (struct classic_qd_rect){ -32767, -32767, 32767, 32767 });
 	if (e->is_color) {
 		uint8_t *pm = e->aux + 32;
 
 		classic_put32(e->aux + 28, ag + 32u);
 		memset(pm, 0, CLASSIC_PIXMAP_SIZE);
 		classic_put16(pm + CLASSIC_PM_ROWBYTES, (uint16_t)(0x8000u | graf_rowbytes(bounds, 1)));
-		put_rect(pm + CLASSIC_PM_BOUNDS, bounds);
+		classic_gp_put_rect(pm + CLASSIC_PM_BOUNDS, bounds);
 		classic_put32(pm + CLASSIC_PM_HRES, 0x00480000u);
 		classic_put32(pm + CLASSIC_PM_VRES, 0x00480000u);
 		classic_put16(pm + CLASSIC_PM_PIXELTYPE, 16u);
@@ -109,7 +101,7 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 
 	memset(s, 0, CLASSIC_GRAFPORT_SIZE);
 	write_aux(gp, e, bounds);
-	put_rect(s + CLASSIC_GP_PORTRECT, bounds);
+	classic_gp_put_rect(s + CLASSIC_GP_PORTRECT, bounds);
 	if (ag) {
 		classic_put32(s + CLASSIC_GP_VISRGN, ag);
 		classic_put32(s + CLASSIC_GP_CLIPRGN, ag + 4u);
@@ -130,7 +122,7 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 		classic_put16(s + CLASSIC_CGP_RGBBKCOLOR + 4, 0xFFFFu);
 	} else {
 		classic_put16(s + CLASSIC_GP_PORTBITS_ROWBYTES, graf_rowbytes(bounds, 0));
-		put_rect(s + CLASSIC_GP_PORTBITS_BOUNDS, bounds);
+		classic_gp_put_rect(s + CLASSIC_GP_PORTBITS_BOUNDS, bounds);
 		memset(s + CLASSIC_GP_FILLPAT, 0xFF, 8);
 		memset(s + CLASSIC_GP_PNPAT, 0xFF, 8);
 	}

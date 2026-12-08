@@ -139,7 +139,7 @@ target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wc
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue)
 
 # Shadow GrafPort and CGrafPort manager (plan task T1a).
-add_library(classic_grafport STATIC classic_grafport.c)
+add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c)
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image classic_glue)
