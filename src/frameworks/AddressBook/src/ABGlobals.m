@@ -31,6 +31,8 @@ NSString *const kABBirthdayProperty=@"ABBirthdayProperty";
 NSString *const kABDepartmentProperty=@"ABDepartmentProperty";
 NSString *const kABEmailProperty=@"ABEmailProperty";
 NSString *const kABFirstNameProperty=@"ABFirstNameProperty";
+// GUESS: Rung 6 undocumented string value inferred from constant name; unverified on macOS
+NSString *const kABHomePageProperty=@"HomePage";
 NSString *const kABInstantMessageProperty=@"ABInstantMessageProperty";
 NSString *const kABJobTitleProperty=@"ABJobTitleProperty";
 NSString *const kABLastNameProperty=@"ABLastNameProperty";
