@@ -33,10 +33,13 @@ set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
 file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
-add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv
+set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
+	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
+add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
-	DEPENDS ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
+		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+	DEPENDS ${CLASSIC_GEN_TOOL}
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
@@ -53,3 +56,9 @@ foreach(check lowmem traps kind world)
 	target_link_libraries(test_classic_${check} PRIVATE classic_image)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
+# those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
+add_library(classic_glue STATIC classic_glue.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
+target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
