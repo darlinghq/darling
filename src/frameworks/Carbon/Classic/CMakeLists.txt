@@ -7,10 +7,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)
 	project(classic-image C)
 	enable_testing()
-	set(CLASSIC_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../..)
-else()
-	set(CLASSIC_ROOT ${CMAKE_SOURCE_DIR})
 endif()
+# The repository root is found from this file, so that a small project can include this directory (the 68k engine's tests do).
+get_filename_component(CLASSIC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../.. ABSOLUTE)
 
 set(CLASSIC_DEFS ${CLASSIC_ROOT}/src/external/multiversal/defs)
 if(NOT EXISTS ${CLASSIC_DEFS})

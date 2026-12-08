@@ -1,7 +1,9 @@
 # The 68k engine of the classic Mac OS layer: Moira (MIT, https://github.com/dirkwhoffmann/Moira), a 68000 to 68040
 # interpreter, from the submodule src/external/moira (darlinghq/darling-moira, upstream's Moira/ directory), built as a
 # static library. Without the submodule checked out the 68k parts are skipped.
-set(MOIRA_DIR ${CMAKE_SOURCE_DIR}/src/external/moira/Moira)
+# Paths are from this file, not from CMAKE_SOURCE_DIR, so that a small project can build the engine and its tests alone.
+get_filename_component(M68K_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../../.. ABSOLUTE)
+set(MOIRA_DIR ${M68K_ROOT}/src/external/moira/Moira)
 if (NOT EXISTS ${MOIRA_DIR}/Moira.h)
 	message(STATUS "src/external/moira is not checked out (git submodule update --init src/external/moira): "
 		"the 68k engine is not built")
@@ -35,7 +37,7 @@ set_target_properties(darling-m68k PROPERTIES
 target_link_libraries(darling-m68k PRIVATE moira)
 target_link_options(darling-m68k PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
 
-add_executable(mldr_m68k_engine_test ${CMAKE_SOURCE_DIR}/tests/mldr/m68k_engine.c)
+add_executable(mldr_m68k_engine_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
 target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k)
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
