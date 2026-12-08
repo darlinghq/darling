@@ -30,6 +30,7 @@
  *   simd_bitselect(x, y, mask)  for each bit, the bit of y where the mask bit is 1, else the bit of x
  *   simd_select(x, y, mask)     for each lane of a float or double vector, the lane of y where the high
  *                               bit of the integer mask lane is set, else the lane of x
+ *   simd_equal(x, y)            true if every lane of x equals the lane of y (a NaN lane is never equal)
  */
 
 #define SIMD_LOGIC_ALL_ANY(V, S, N)                                           \
@@ -66,6 +67,26 @@ SIMD_LOGIC_UNSIGNED(ulong, long, 8)
 #undef SIMD_LOGIC_UNSIGNED
 #undef SIMD_LOGIC_SIGNED
 #undef SIMD_LOGIC_ALL_ANY
+
+#define SIMD_EQUAL(V) \
+SIMD_FN simd_bool simd_equal(V x, V y) { return __builtin_reduce_and(x == y) != 0; }
+
+#define SIMD_EQUAL_SIZES(NAME) \
+    SIMD_EQUAL(simd_##NAME##2) SIMD_EQUAL(simd_##NAME##3) SIMD_EQUAL(simd_##NAME##4) SIMD_EQUAL(simd_##NAME##8)
+
+SIMD_EQUAL_SIZES(char) SIMD_EQUAL(simd_char16) SIMD_EQUAL(simd_char32) SIMD_EQUAL(simd_char64)
+SIMD_EQUAL_SIZES(uchar) SIMD_EQUAL(simd_uchar16) SIMD_EQUAL(simd_uchar32) SIMD_EQUAL(simd_uchar64)
+SIMD_EQUAL_SIZES(short) SIMD_EQUAL(simd_short16) SIMD_EQUAL(simd_short32)
+SIMD_EQUAL_SIZES(ushort) SIMD_EQUAL(simd_ushort16) SIMD_EQUAL(simd_ushort32)
+SIMD_EQUAL_SIZES(int) SIMD_EQUAL(simd_int16)
+SIMD_EQUAL_SIZES(uint) SIMD_EQUAL(simd_uint16)
+SIMD_EQUAL_SIZES(long)
+SIMD_EQUAL_SIZES(ulong)
+SIMD_EQUAL_SIZES(float) SIMD_EQUAL(simd_float16)
+SIMD_EQUAL_SIZES(double)
+
+#undef SIMD_EQUAL_SIZES
+#undef SIMD_EQUAL
 
 /* Integer vectors: x and y are the operands, mask picks bits of y. */
 #define SIMD_BITSELECT(V) \
