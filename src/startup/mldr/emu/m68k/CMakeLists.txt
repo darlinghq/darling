@@ -10,6 +10,20 @@ if (NOT EXISTS ${MOIRA_DIR}/Moira.h)
 	return()
 endif()
 
+if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.19")
+	add_custom_target(mldr_m68k_tests)
+	function(_m68k_collect_tests)
+		get_property(_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+		foreach(_t IN LISTS _targets)
+			get_target_property(_type ${_t} TYPE)
+			if (_type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|STATIC_LIBRARY)$")
+				add_dependencies(mldr_m68k_tests ${_t})
+			endif()
+		endforeach()
+	endfunction()
+	cmake_language(DEFER CALL _m68k_collect_tests)
+endif()
+
 add_subdirectory(${MOIRA_DIR} ${CMAKE_BINARY_DIR}/src/external/moira EXCLUDE_FROM_ALL)
 # Moira needs C++20. It ends up in a shared library, whose users must not see its symbols.
 set_target_properties(moira PROPERTIES

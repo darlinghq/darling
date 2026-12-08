@@ -28,6 +28,20 @@ if(CLASSIC_NO_YAML)
 	message(FATAL_ERROR "classic image builder: PyYAML is needed to run tools/classic-gen (pip install pyyaml, or the python3-yaml package)")
 endif()
 
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.19")
+	add_custom_target(classic_host_tests)
+	function(_classic_collect_host_tests)
+		get_property(_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+		foreach(_t IN LISTS _targets)
+			get_target_property(_type ${_t} TYPE)
+			if(_type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|STATIC_LIBRARY)$")
+				add_dependencies(classic_host_tests ${_t})
+			endif()
+		endforeach()
+	endfunction()
+	cmake_language(DEFER CALL _classic_collect_host_tests)
+endif()
+
 set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
@@ -51,8 +65,12 @@ add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
+add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv
+	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c)
+set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c PROPERTIES GENERATED TRUE)
 
-add_library(classic_image STATIC classic_image.c classic_lowmem.c classic_traps.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
+add_library(classic_image STATIC classic_image.c classic_lowmem.c classic_traps.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c)
+add_dependencies(classic_image classic_gen_tables)
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
@@ -73,6 +91,7 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 add_library(classic_glue STATIC classic_glue.c classic_gestalt.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
+add_dependencies(classic_glue classic_gen_tables)
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
