@@ -32,8 +32,7 @@ add_framework(CarbonSound
 		cxx
 )
 
-# The ppc slice (opt-in, see cmake/darling_ppc.cmake). AudioToolbox and CoreAudio have no ppc slices yet: there the
-# Sound Manager has no output device (see SoundManager.cpp)
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(carbonsound_ppc_sources src/SoundManager.cpp src/SoundHeaders.cpp src/SoundConverter.cpp src/SoundInput.cpp)
@@ -48,7 +47,7 @@ if (DARLING_PPC)
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
 		# libgcc_s.1: the unwinder of C++ code for Mac OS X 10.5 (_Unwind_Resume)
-		LIBRARIES system cxx CoreFoundation CoreServices gcc_s_1
+		LIBRARIES system cxx CoreFoundation CoreServices AudioToolbox CoreAudio gcc_s_1
 		STATIC_LIBGCC)
 	add_dependencies(CarbonSound_ppc cf_ppc_mirror)
 	darling_ppc_merge(CarbonSound CarbonSound)

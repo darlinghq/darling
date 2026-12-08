@@ -15,9 +15,10 @@ static const UInt32 kOutputBus = 0;
 
 AudioQueueInput::AudioQueueInput(const AudioStreamBasicDescription *inFormat, AudioQueueInputCallback inCallbackProc,
 		void *inUserData, CFRunLoopRef inCallbackRunLoop, CFStringRef inCallbackRunLoopMode,
-		dispatch_queue_t inCallbackQueue, AudioQueueInputCallbackBlock inCallbackBlock)
+		dispatch_queue_t inCallbackQueue, AudioQueueInputBlock inCallbackBlock)
 : OpaqueAudioQueue(inFormat, inUserData, inCallbackRunLoop, inCallbackRunLoopMode, 0), m_callback(inCallbackProc)
 {
+#if __BLOCKS__
 	if (inCallbackBlock)
 		m_block = Block_copy(inCallbackBlock);
 	if (inCallbackQueue)
@@ -25,6 +26,7 @@ AudioQueueInput::AudioQueueInput(const AudioStreamBasicDescription *inFormat, Au
 		m_dispatchQueue = inCallbackQueue;
 		dispatch_retain(m_dispatchQueue);
 	}
+#endif
 	m_levels.assign(inFormat->mChannelsPerFrame, AudioQueueLevelMeterState { 0, 0 });
 	m_cbThread = std::thread(&AudioQueueInput::callbackThread, this);
 }
@@ -56,10 +58,12 @@ AudioQueueInput::~AudioQueueInput()
 	}
 	if (m_deviceUID)
 		CFRelease(m_deviceUID);
+#if __BLOCKS__
 	if (m_block)
 		Block_release(m_block);
 	if (m_dispatchQueue)
 		dispatch_release(m_dispatchQueue);
+#endif
 }
 
 void AudioQueueInput::callbackThread()
@@ -119,13 +123,13 @@ void AudioQueueInput::runOnClient(std::function<void()> job)
 	if (m_runloop)
 	{
 		std::shared_ptr<CallbackGate> gate = m_gate;
-		CFRunLoopPerformBlock(m_runloop, m_runloopMode ? m_runloopMode : kCFRunLoopCommonModes, ^{
+		performOnRunLoop([gate, job] {
 			std::lock_guard<std::recursive_mutex> lock(gate->mutex);
 			if (gate->open)
 				job();
 		});
-		CFRunLoopWakeUp(m_runloop);
 	}
+#if __BLOCKS__
 	else if (m_dispatchQueue)
 	{
 		std::shared_ptr<CallbackGate> gate = m_gate;
@@ -135,13 +139,14 @@ void AudioQueueInput::runOnClient(std::function<void()> job)
 				job();
 		});
 	}
+#endif
 	else
 		post(std::move(job));
 }
 
 OSStatus AudioQueueInput::create(const AudioStreamBasicDescription *inFormat, AudioQueueInputCallback inCallbackProc,
 		void *inUserData, CFRunLoopRef inCallbackRunLoop, CFStringRef inCallbackRunLoopMode,
-		dispatch_queue_t inCallbackQueue, AudioQueueInputCallbackBlock inCallbackBlock,
+		dispatch_queue_t inCallbackQueue, AudioQueueInputBlock inCallbackBlock,
 		AudioQueueInput** newQueue)
 {
 	// QUIRK: argument checks the header leaves open, as observed:
@@ -545,7 +550,7 @@ void AudioQueueInput::returnBuffers(const std::vector<Filled>& buffers)
 	for (const Filled& filled : buffers)
 	{
 		AudioQueueInputCallback callback = m_callback;
-		AudioQueueInputCallbackBlock block = m_block;
+		AudioQueueInputBlock block = m_block;
 		void* userData = m_userData;
 		AudioQueueRef queue = this;
 		Filled f = filled;
@@ -557,9 +562,11 @@ void AudioQueueInput::returnBuffers(const std::vector<Filled>& buffers)
 			// packet count out from the byte size" (tier 1, no macOS recording device was
 			// available for black-box observation). Test: test_basic_recording()
 			// in tests/src/audioqueue_input.c
+#if __BLOCKS__
 			if (block)
 				block(queue, f.buffer, &f.start, 0, nullptr);
 			else
+#endif
 				callback(userData, queue, f.buffer, &f.start, 0, nullptr);
 		});
 	}

@@ -111,7 +111,7 @@ if (DARLING_PPC_PYTHON3)
 	set(_darling_ppc_hostlib "${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/hostlib")
 	# the SDK of the source tree and its generated headers (DARLING_SDK_RELATIVE_PATH, which src/ sets after this)
 	set(_darling_ppc_sdk "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
-	foreach (_lib IN ITEMS FreeType fontconfig png jpeg gif tiff X11 XRandR Xi Xcursor Xext xkbfile EGL dbus)
+	foreach (_lib IN ITEMS FreeType fontconfig png jpeg gif tiff X11 XRandR Xi Xcursor Xext xkbfile EGL dbus pulse ffmpeg)
 		add_test(NAME ppc_hostlib_layout_${_lib}
 			COMMAND "${DARLING_PPC_PYTHON3}" "${_darling_ppc_hostlib}/hostlib-ppc-check.py"
 				"${_darling_ppc_hostlib}/${_lib}.hostlib" "${_darling_ppc_hostlib}/gen/${_lib}.c" --
@@ -335,6 +335,8 @@ endfunction()
 #                                    libraries that are linked circularly with this one, as with
 #                                    add_circular(): linked in their first pass form
 #     [STATIC_LIBGCC]                link the toolchain's libgcc.a (64-bit arithmetic helpers) into the image
+#     [BUNDLE]                       a loadable bundle (MH_BUNDLE, with the start file bundle1.o) instead of a dylib: it has
+#                                    no install name or versions
 #     [ALLOW_UNDEFINED])             leave symbols of libraries that have no ppc build yet unresolved
 #                                    (looked up at run time) instead of failing the link
 #
@@ -343,7 +345,7 @@ endfunction()
 # library's siblings link to it, so that libraries that need each other can be linked at all. The
 # final link resolves everything against the real libraries and fails on what is missing.
 function(darling_ppc_library name)
-	cmake_parse_arguments(PPCLIB "ALLOW_UNDEFINED;STATIC_LIBGCC"
+	cmake_parse_arguments(PPCLIB "ALLOW_UNDEFINED;STATIC_LIBGCC;BUNDLE"
 		"OUTPUT_NAME;INSTALL_NAME;COMPATIBILITY_VERSION;CURRENT_VERSION"
 		"SOURCES;OBJECT_LIBRARIES;COMPILE_DEPENDS;DEFINITIONS;INCLUDE_DIRECTORIES;COMPILE_OPTIONS;LINK_OPTIONS;REEXPORT;LIBRARIES;FIRSTPASS_SIBLINGS"
 		${ARGN})
@@ -360,6 +362,10 @@ function(darling_ppc_library name)
 	set(all_sources ${PPCLIB_SOURCES} ${DARLING_PPC_PRIVATE_HELPERS})
 	set(start_file "${DARLING_PPC_DYLIB_START}")
 	set(start_target dylib1.10.5_ppc)
+	if (PPCLIB_BUNDLE)
+		set(start_file "$<TARGET_PROPERTY:bundle1_ppc,PPC_FILE>")
+		set(start_target bundle1_ppc)
+	endif ()
 	if (DARLING_PPC_NO_START_FILE)
 		set(start_file "")
 		set(start_target "")
@@ -380,13 +386,17 @@ function(darling_ppc_library name)
 	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCLIB_OUTPUT_NAME}")
 	set(firstpass_output "${CMAKE_CURRENT_BINARY_DIR}/ppc/firstpass/${PPCLIB_OUTPUT_NAME}")
 
-	set(link_common -arch ppc -dylib -bind_at_load -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET}
-		-compatibility_version ${PPCLIB_COMPATIBILITY_VERSION})
-	if (PPCLIB_INSTALL_NAME)
-		list(APPEND link_common -install_name "${PPCLIB_INSTALL_NAME}")
-	endif ()
-	if (PPCLIB_CURRENT_VERSION)
-		list(APPEND link_common -current_version ${PPCLIB_CURRENT_VERSION})
+	if (PPCLIB_BUNDLE)
+		set(link_common -arch ppc -bundle -bind_at_load -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET})
+	else ()
+		set(link_common -arch ppc -dylib -bind_at_load -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET}
+			-compatibility_version ${PPCLIB_COMPATIBILITY_VERSION})
+		if (PPCLIB_INSTALL_NAME)
+			list(APPEND link_common -install_name "${PPCLIB_INSTALL_NAME}")
+		endif ()
+		if (PPCLIB_CURRENT_VERSION)
+			list(APPEND link_common -current_version ${PPCLIB_CURRENT_VERSION})
+		endif ()
 	endif ()
 
 	set(extra_inputs "")
