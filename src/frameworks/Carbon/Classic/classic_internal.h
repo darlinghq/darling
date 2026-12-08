@@ -48,6 +48,10 @@ enum classic_status classic_build_world(const struct classic_host *host, const s
 /* The CFM-68K path (plan task C3 builds it): until then it only refuses, with the model or the unsupported message. */
 enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err);
 
+/* The host pointer of the low-memory global called name, which must be size bytes (the generated list); NULL with err set if the
+   list has no such global or defines it with another size. */
+uint8_t *classic_lowmem_at(struct classic_image *img, const char *name, uint32_t size, struct classic_error *err);
+
 /* Writes the documented initial values of the low-memory globals the builder owns (generated address list). */
 enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
 	struct classic_error *err);
