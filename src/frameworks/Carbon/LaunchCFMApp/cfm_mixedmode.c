@@ -81,7 +81,7 @@ enum cfm_mm_status cfm_call_universal(struct cfm_upp *u, cfm_invoke invoke, void
 	uint32_t proc_info, const uint32_t *args, uint32_t *result)
 {
 	struct cfm_procinfo info;
-	uint32_t slots[CFM_MM_REG_PARAMS] = { 0 }, r3;
+	uint32_t slots[CFM_INVOKE_ARGS] = { 0 }, r3;
 	enum cfm_mm_status st = cfm_procinfo_decode(proc_info, &info);
 
 	if (st != CFM_MM_OK)

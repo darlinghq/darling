@@ -4,7 +4,8 @@ name: PowerPC slice build
 #
 #   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with Darling's own ld64,
 #   - ppc_slice_thin, ppc_slice_thin_fixture and ppc_aggregate_targets, which check the files that produced,
-#   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS.
+#   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS,
+#   - the 68k engine (Moira, src/external/moira) and its mldr_m68k_engine test, configured by the same guest.
 #
 # The toolchain comes from the Actions cache, or is built here on a miss (tools/ppc-toolchain/build.sh) and cached once
 # its selftest (smoke.sh) has passed. It is never uploaded as an artifact. The job takes its own ccache entry, apart
@@ -26,6 +27,11 @@ on:
     - 'tools/ppc-toolchain/**'
     - 'cmake/darling_ppc.cmake'
     - 'cmake/ppc/**'
+    - 'tests/ppc-slice.cmake'
+    - 'tests/ppc-slice-thin.cmake'
+    - 'tests/ppc-slice-thin/**'
+    - 'tests/ppc-aggregate.cmake'
+    - 'tests/ppc-aggregate/**'
 
 # A run of the default branch is never cancelled: it is the nightly proof.
 concurrency:
@@ -172,29 +178,32 @@ jobs:
           ccache-ppc-${{ github.ref_name }}-
           ccache-ppc-${{ github.event.repository.default_branch }}-
 
-    # x86_64 only (the ppc slice is the same on every host) with the stock components; the i386 and ppc guests build
-    # the interpreter (darling-ppc) and register the mldr_ppc_* tests.
+    # The stock components. i386 is in DARLING_ARCHS because libc's CMake adds the legacy variants (the 10.4 and 10.5
+    # names such as _fdopen) to the ppc slice only when the i386 slice is built (src/external/libc/CMakeLists.txt, TARGET_i386):
+    # without them ld64 stops with "symbol _fdopen$UNIX2003 exported from both <internal> and <internal>". The i386 slices
+    # themselves are not built: the targets below only need their object libraries. The i386 and ppc guests build the
+    # interpreter (darling-ppc) and register the mldr_ppc_* tests.
     - name: Configure
       run: |
         mkdir -p "$LOGS"
         cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
           -DDARLING_PPC=ON "-DDARLING_PPC_TOOLCHAIN=$HOME/ppc-toolchain" \
-          -DDARLING_ARCHS=x86_64 -DCOMPONENTS=stock "-DDARLING_EMU_GUESTS=i386;ppc" 2>&1 | tee "$LOGS/configure.log"
+          "-DDARLING_ARCHS=i386;x86_64" -DCOMPONENTS=stock "-DDARLING_EMU_GUESTS=i386;ppc" 2>&1 | tee "$LOGS/configure.log"
         grep -E '^-- ppc-slices(-merged)?: [0-9]+ targets' "$LOGS/configure.log" | cut -c1-160
 
     - name: Build ld64
       run: ccache --zero-stats && cmake --build build --target x86_64-apple-darwin20-ld 2>&1 | tee "$LOGS/build-ld64.log"
 
     - name: Build the ppc slices and LaunchCFMApp
-      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc 2>&1 | tee "$LOGS/build-ppc-slices.log"
+      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc -- -k 0 2>&1 | tee "$LOGS/build-ppc-slices.log"
 
-    - name: Build the PowerPC interpreter tests
-      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test 2>&1 | tee "$LOGS/build-mldr-ppc.log"
+    - name: Build the PowerPC interpreter tests and the 68k engine test
+      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test 2>&1 | tee "$LOGS/build-mldr-ppc.log"
 
     # A first ninja run that regenerates the build graph exits with work left over, so check there is none.
     - name: Check that the build is complete
       run: |
-        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test)
+        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test)
         echo "$out"
         [[ $out == *"no work to do"* ]]
         "$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-lipo" -archs build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp | grep -qx ppc
@@ -214,6 +223,13 @@ jobs:
         grep -q "tests passed, 0 tests failed out of $n" "$LOGS/ctest-mldr-ppc.log"
         if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-ppc.log"; then echo "::error::an mldr ppc test did not run"; exit 1; fi
 
+    # The engine test skips (exit 77) when the host cannot run it, which ctest counts as passed: a skip fails the job.
+    - name: Run the 68k engine test
+      run: |
+        ctest --test-dir build -R '^mldr_m68k_engine$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 1' "$LOGS/ctest-mldr-m68k.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::the 68k engine test did not run"; exit 1; fi
+
     - name: ccache statistics
       if: always()
       run: ccache --show-stats --verbose || true
@@ -226,6 +242,28 @@ jobs:
       with:
         path: ~/.ccache
         key: ccache-ppc-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # The ppc link of libsystem_c names the aliases of libc's ppc-aliases.txt: show, for each name in it, which objects
+    # define or reference it, so a duplicate shows without another run.
+    - name: Show the libc alias symbols of a failure
+      if: failure()
+      run: |
+        objs=build/src/external/libc/ppc/system_c.objects
+        [[ -f $objs ]] || { echo "no $objs"; exit 0; }
+        nm=$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-nm
+        mkdir -p "$LOGS"
+        {
+          echo "objects: $(wc -l <"$objs")"
+          xargs -a "$objs" "$nm" -A 2>/dev/null >"$LOGS/libc-nm.txt" || true
+          while read -r orig alias; do
+            [[ -n $orig ]] || continue
+            for name in "$orig" "$alias"; do
+              echo "== $name"
+              grep -E " $(printf '%s' "$name" | sed 's/[$]/[$]/g')\$" "$LOGS/libc-nm.txt" || true
+            done
+          done < <(grep -v '^#' src/external/libc/ppc-aliases.txt)
+        } >"$LOGS/libc-aliases.log" 2>&1 || true
+        head -c 6000 "$LOGS/libc-aliases.log"
 
     - name: Collect the logs of a failure
       if: failure() || cancelled()

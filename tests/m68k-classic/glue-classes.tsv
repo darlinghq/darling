@@ -1,0 +1,7 @@
+# Traps that give the glue generator one of each stack-slot class, for check_glue_classes.c (not the product mapping).
+CheckItem	darling	a Boolean argument: the value is in the high byte of its word
+SetItemIcon	darling	a Byte argument: the value is in the low byte of its word
+GetPixel	darling	a Boolean result
+EqualPt	darling	Point arguments, a record of 4 bytes passed by value
+SetCursor	darling	a pointer to a record
+GetKeys	darling	a pointer into low memory (KeyMap at 0x174)

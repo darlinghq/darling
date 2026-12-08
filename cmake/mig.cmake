@@ -118,6 +118,14 @@ function(mig defFileName)
 			${MIG_DEPFILE_ARGS}
 		)
 
+		# The ppc sources of the directory include these headers, and a build of the ppc slices alone has nothing that makes them
+		# (_darling_ppc_compile makes a target of them)
+		if (DARLING_PPC AND NOT MIG_ARCH STREQUAL "ppc")
+			set_property(DIRECTORY APPEND PROPERTY DARLING_MIG_PLAIN_HEADERS
+				${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_USER_HEADER_SUFFIX}
+				${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_HEADER_SUFFIX})
+		endif ()
+
 		# The stubs generated with NDR checks convert the data only when built with __NDR_convert__=1
 		set(MIG_NDR_SOURCES ${MIG_USER_SOURCE} ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_SOURCE_SUFFIX})
 		if (MIG_ARCH STREQUAL "ppc")

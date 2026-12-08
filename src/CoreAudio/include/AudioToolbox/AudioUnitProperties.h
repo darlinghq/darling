@@ -3,6 +3,7 @@
 #include <CoreAudio/CoreAudioTypes.h>
 #include <AudioToolbox/AUComponent.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <os/availability.h>
 
 enum {
  kAudioUnitScope_Global = 0,
@@ -397,7 +398,7 @@ enum {
 enum {
 
  kAudioUnitProperty_DistanceAttenuationData = 3600
-} __attribute__((availability(macosx,introduced=10.5,deprecated=10.11)));
+} API_DEPRECATED("", macos(10.5, 10.11));
 
 
 
@@ -409,7 +410,7 @@ typedef struct AUDistanceAttenuationData
   Float32 inDistance;
   Float32 outGain;
  } pairs[1];
-} AUDistanceAttenuationData __attribute__((availability(macosx,introduced=10.5,deprecated=10.11)));
+} AUDistanceAttenuationData API_DEPRECATED("", macos(10.5, 10.11));
 enum {
 
   kAudioUnitMigrateProperty_FromPlugin = 4000,
@@ -506,7 +507,7 @@ enum {
 };
 enum {
  kAUVoiceIOProperty_VoiceProcessingQuality = 2103
-} __attribute__((availability(macosx,introduced=10.7,deprecated=10.9)));
+} API_DEPRECATED("", macos(10.7, 10.9));
 enum {
  kAUNBandEQProperty_NumberOfBands = 2200,
  kAUNBandEQProperty_MaxNumberOfBands = 2201,
@@ -609,7 +610,7 @@ enum {
  kAudioUnitProperty_3DMixerRenderingFlags = 3003,
  kAudioUnitProperty_3DMixerDistanceAtten = 3004,
  kAudioUnitProperty_ReverbPreset = 3012
-} __attribute__((availability(macosx,introduced=10.7,deprecated=10.11)));
+} API_DEPRECATED("", macos(10.7, 10.11));
 
 
 

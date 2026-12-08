@@ -278,6 +278,11 @@ void Resources::setCreateHandles(bool create)
 	m_createHandles = create;
 }
 
+bool Resources::createHandles()
+{
+	return m_createHandles;
+}
+
 void Resources::add(ResType type, ResID id, const char* name, Handle data)
 {
 	auto itType = m_resourceTypes.find(type);

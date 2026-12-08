@@ -25,3 +25,24 @@ add_framework(ImageCapture
 		objc
 		Foundation
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake)
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+	darling_ppc_library(ImageCapture
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/ImageCapture.m"
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${fnd_ppc_mirror}.stamp"
+		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
+		COMPILE_OPTIONS -fconstant-cfstrings
+		OUTPUT_NAME ImageCapture
+		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system objc CoreFoundation Foundation
+		STATIC_LIBGCC)
+	add_dependencies(ImageCapture_ppc cf_ppc_mirror foundation_ppc_mirror_target)
+	darling_ppc_merge(ImageCapture ImageCapture)
+endif ()

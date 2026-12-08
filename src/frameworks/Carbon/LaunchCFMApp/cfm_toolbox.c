@@ -18,10 +18,10 @@ static const char *refusal(const char *routine, const char *what, const char *na
 	return message;
 }
 
-/* Runs Darling's Carbon routine called name with args (r3 to r8, the rest 0) and stores its r3 in *r3. NULL, or the
+/* Runs Darling's Carbon routine called name with args (r3 to r10, the rest 0) and stores its r3 in *r3. NULL, or the
    reason the call could not be made: no way to reach Carbon, or no such routine. */
 static const char *carbon(const struct cfm_bridge_env *env, const char *routine, const char *name,
-	const uint32_t args[CFM_MM_REG_PARAMS], uint32_t *r3)
+	const uint32_t args[CFM_INVOKE_ARGS], uint32_t *r3)
 {
 	uint32_t code;
 
@@ -85,7 +85,7 @@ static const char *scratch_block(const struct cfm_bridge_env *env, const char *r
 static const char *set_item_enabled(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine,
 	const char *carbon_name)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], low16(args[1]) };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], low16(args[1]) };
 	uint32_t ignored;
 
 	return carbon(env, routine, carbon_name, a, &ignored);
@@ -106,7 +106,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_disable_item)
 /* CheckItem(theMenu, item, checked): CheckMenuItem. A Boolean is a byte. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_check_item)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], low16(args[1]), args[2] & 0xFFu };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], low16(args[1]), args[2] & 0xFFu };
 	uint32_t ignored;
 
 	(void)result;
@@ -116,7 +116,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_check_item)
 /* CountMItems(theMenu): CountMenuItems, the count as a short */
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0] };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
 	uint32_t count;
 	const char *m = carbon(env, "CountMItems", "CountMenuItems", a, &count);
 
@@ -152,7 +152,7 @@ static const char *update_rect(const struct cfm_bridge_env *env, const uint32_t 
 	const char *carbon_name)
 {
 	uint32_t port, window, window_port, ignored;
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 };
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 };
 	const char *m;
 
 	if (env->qd == NULL || env->qd->the_port == NULL)
@@ -195,7 +195,7 @@ enum { STR255_SIZE = 256, MAC_ROMAN = 0 };
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, block_at, status, string, converted;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, block_at, status, string, converted;
 	uint8_t *block, *title;
 	const char *m;
 
@@ -224,7 +224,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle)
    too (GUESS T19) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0] }, ignored;
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] }, ignored;
 
 	(void)result;
 	return carbon(env, "UpdateDialog", "DrawDialog", a, &ignored);
@@ -236,7 +236,7 @@ enum { CONTROL_ENTIRE = 0, CONTROL_FONT_STYLE_TAG = 0x666F6E74u /* 'font' */, CO
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], CONTROL_ENTIRE, CONTROL_FONT_STYLE_TAG, CONTROL_FONT_STYLE_SIZE, args[1] };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], CONTROL_ENTIRE, CONTROL_FONT_STYLE_TAG, CONTROL_FONT_STYLE_SIZE, args[1] };
 	uint32_t status;
 	const char *m = carbon(env, "SetControlFontStyle", "SetControlData", a, &status);
 
@@ -259,12 +259,12 @@ enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
    only when it is noErr. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, r3, fcb;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, r3, fcb;
 	uint8_t *block, *out;
 	const char *m;
 	int16_t err;
 
-	if (env->tb == NULL || env->tb->scratch == NULL)
+	if (env->tb == NULL || env->tb->scratch == NULL || env->guest == NULL)
 		return refusal("GetVRefNum", "this environment cannot call Darling's Carbon for ", "PBGetFCBInfoSync");
 	fcb = env->tb->scratch(env->tb->ctx, FCB_SIZE);
 	if (fcb == 0 || (block = env->guest(env->ctx, fcb, FCB_SIZE)) == NULL)
@@ -348,7 +348,11 @@ enum { SF_REPLY_SIZE = 88 };
 
 static const char *cancel_reply(const struct cfm_bridge_env *env, const char *routine, uint32_t reply)
 {
-	uint8_t *p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
+	uint8_t *p;
+
+	if (env->guest == NULL)
+		return refusal(routine, "this environment cannot write guest memory", "");
+	p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
 
 	if (p == NULL)
 		return refusal(routine, "the reply record is not in guest memory", "");
@@ -428,7 +432,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size)
 CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 {
 	int16_t count = (int16_t)low16(args[0]);
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[1], 0 }, width;
+	uint32_t a[CFM_INVOKE_ARGS] = { args[1], 0 }, width;
 	uint8_t *locs;
 	const char *m;
 	uint32_t i;
@@ -436,6 +440,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 	(void)result;
 	if (count < 0)
 		return refusal("MeasureText", "count is negative", "");
+	if (env->guest == NULL)
+		return refusal("MeasureText", "this environment cannot access guest memory", "");
 	locs = env->guest(env->ctx, args[2], 2u * ((uint32_t)count + 1u));
 	if (locs == NULL)
 		return refusal("MeasureText", "charLocs does not point to count + 1 integers of guest memory", "");
@@ -461,7 +467,7 @@ enum { SCRAP_AT_REF = 0, SCRAP_AT_SIZE = 4, SCRAP_BLOCK = 8 };
 static const char *current_scrap(const struct cfm_bridge_env *env, const char *routine, uint32_t block_at,
 	uint32_t *status)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { block_at + SCRAP_AT_REF };
+	uint32_t a[CFM_INVOKE_ARGS] = { block_at + SCRAP_AT_REF };
 
 	return carbon(env, routine, "GetCurrentScrap", a, status);
 }
@@ -473,7 +479,7 @@ static const char *current_scrap(const struct cfm_bridge_env *env, const char *r
    offset is not written (GUESS T13). The handle is resized to exactly the length (GUESS T14). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, block_at, status, ref, size, master, err;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, block_at, status, ref, size, master, err;
 	uint8_t *block, *offset = NULL, *handle = NULL;
 	const char *m;
 
@@ -532,7 +538,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
    kScrapFlavorSizeUnknown, a promise that Darling cannot keep (GUESS T15). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, block_at, status;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, block_at, status;
 	uint8_t *block;
 	const char *m;
 
@@ -555,7 +561,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap)
 /* ZeroScrap(): ClearCurrentScrap, which empties the scrap and makes the program its owner */
 CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 };
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 };
 
 	(void)args;
 	return carbon(env, "ZeroScrap", "ClearCurrentScrap", a, result);
@@ -582,7 +588,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_delay)
 {
 	uint64_t ns = (uint64_t)args[0] * NANOSECONDS / TICKS_PER_SECOND;
 	struct timespec left = { (time_t)(ns / NANOSECONDS), (long)(ns % NANOSECONDS) };
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, ticks;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, ticks;
 	uint8_t *final = NULL;
 	const char *m;
 
@@ -613,7 +619,7 @@ enum { INIT_OT_FOR_APPLICATION = 1 };
 /* InitOpenTransportPriv(): InitOpenTransportInContext(kInitOTForApplicationMask, NULL), its OSStatus */
 CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { INIT_OT_FOR_APPLICATION };
+	uint32_t a[CFM_INVOKE_ARGS] = { INIT_OT_FOR_APPLICATION };
 
 	(void)args;
 	return carbon(env, "InitOpenTransportPriv", "InitOpenTransportInContext", a, result);
@@ -622,7 +628,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport)
 /* CloseOpenTransportPriv(): CloseOpenTransportInContext(NULL) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_open_transport)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, ignored;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, ignored;
 
 	(void)args; (void)result;
 	return carbon(env, "CloseOpenTransportPriv", "CloseOpenTransportInContext", a, &ignored);
@@ -632,7 +638,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_close_open_transport)
    EndpointRef or NIL */
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], args[1], args[2], args[3], 0 };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1], args[2], args[3], 0 };
 
 	return carbon(env, "OTOpenEndpointPriv", "OTOpenEndpointInContext", a, result);
 }
@@ -640,7 +646,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint)
 /* OTCloseProviderPriv(ref): OTCloseProvider, its OSStatus */
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_provider)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0] };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
 
 	return carbon(env, "OTCloseProviderPriv", "OTCloseProvider", a, result);
 }
@@ -648,7 +654,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_close_provider)
 /* OTAllocMemPriv(size): OTAllocMemInContext of the size and the NIL context, the block or NIL */
 CFM_TOOLBOX_ROUTINE(cfm_tb_alloc_mem)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], 0 };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], 0 };
 
 	return carbon(env, "OTAllocMemPriv", "OTAllocMemInContext", a, result);
 }

@@ -1,0 +1,78 @@
+# The trap status mapping that tools/classic-gen reads (--mapping): which traps the classic layer serves.
+# One trap per line, fields separated by a TAB: trap-name, status, optional note. '#' starts a comment line.
+# A trap name is the Multiversal function name (a name of a selector-dispatched trap, such as FindSymbol, covers
+# its selector only; the table slot is shared by every name with the same trap number).
+# Status:
+#   classic  served by the classic layer itself (native stub in the stub page)
+#   darling  served by a Carbon or other Darling call behind a native stub
+#   todo     exists on the reported System but Darling does not serve it yet: a reporting stub that names it
+#   absent   does not exist on the reported System (Mac OS 7.6.1): the slot shares _Unimplemented's entry, so
+#            the availability check NGetTrapAddress(x) != NGetTrapAddress(_Unimplemented) answers "absent"
+# A fourth column carries hints for the glue generator (tools/classic-gen/glue.py), only with `darling`, as key=value pairs
+# separated by spaces: fn=<Darling function> serves the trap with a function of another name, ptrs=<field>,... names the
+# pointer fields of the record (a parameter block) an argument points at that are translated like the arguments: a
+# record with data pointers needs the hint, because a field such as ioMisc is sometimes an integer. ptrs=none says the
+# callee only uses the record's address and never reads through it, so nothing is translated.
+# A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
+Unimplemented	classic	the entry every absent slot shares; it must not be absent
+GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c); also the slot of GetOSTrapAddress and GetToolTrapAddress, whose trap words differ only in flag bits
+SetTrapAddress	classic	likewise SetOSTrapAddress and SetToolTrapAddress
+LoadSeg	classic	segment loader, plan task L3
+UnloadSeg	classic	segment loader, plan task L3
+GetAppParms	classic	segment loader, plan task L3
+ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
+HWPriv	classic	cache flushes succeed as no-ops, plan task L3
+NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
+NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
+DrawString	darling	QuickDraw over Darling's QD
+NewWindow	todo	needs the shadow window record (T1b)
+GetSharedLibrary	absent	CFM API for 68k code lands with C7
+FindSymbol	absent	C7
+CloseConnection	absent	C7
+GetDiskFragment	absent	C7
+GetMemFragment	absent	C7
+CountSymbols	absent	C7
+GetIndSymbol	absent	C7
+# The M1 set (plan task G2). Gaps: Create and Open (MFS parameter blocks) have no Darling function, so PBCreateSync and
+# PBOpenSync stay todo, and the Async variants wait for the completion machinery (F1). The Memory Manager traps that
+# allocate, resize, report or move zones are served by the classic layer over the SIZE partition (classic_mem.h, task M3s).
+NewPtr	darling	Memory Manager over Darling's MacMemory	fn=classic_NewPtr
+NewPtrClear	darling	flag variant	fn=classic_NewPtrClear
+DisposeHandle	darling		fn=classic_DisposeHandle
+DisposePtr	darling		fn=classic_DisposePtr
+HLock	darling
+HUnlock	darling
+GetHandleSize	darling
+SetHandleSize	darling		fn=classic_SetHandleSize
+BlockMove	darling
+BlockMoveData	darling
+GetResource	darling	Resource Manager over Darling's Resources.cpp
+Get1Resource	darling
+ReleaseResource	darling		fn=classic_ReleaseResource
+ResError	darling
+PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	ptrs=ioNamePtr
+PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
+PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
+PBCloseSync	darling		ptrs=ioNamePtr
+SysBeep	darling	over Darling's SoundManager
+TickCount	darling
+Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
+SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
+NewHandleSys	darling	system zone: not charged to the partition	fn=classic_NewHandleSys
+NewHandleSysClear	darling		fn=classic_NewHandleSysClear
+NewPtrSys	darling		fn=classic_NewPtrSys
+NewPtrSysClear	darling		fn=classic_NewPtrSysClear
+GetZone	darling	zone shims (classic_mem.h): Carbon has no zones	fn=classic_GetZone
+SetZone	darling		fn=classic_SetZone ptrs=none
+MaxApplZone	darling		fn=classic_MaxApplZone
+SetApplLimit	darling		fn=classic_SetApplLimit
+MoreMasters	darling		fn=classic_MoreMasters
+FreeMem	darling	room under the cap, or the system figure in the system zone (GUESS C24)	fn=classic_FreeMem
+FreeMemSys	darling		fn=classic_FreeMemSys
+MaxMem	darling		fn=classic_MaxMem
+MaxMemSys	darling		fn=classic_MaxMemSys
+CompactMem	darling		fn=classic_CompactMem
+CompactMemSys	darling		fn=classic_CompactMemSys
+PurgeMem	darling		fn=classic_PurgeMem
+PurgeMemSys	darling		fn=classic_PurgeMemSys
+StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress

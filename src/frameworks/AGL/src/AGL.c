@@ -950,7 +950,7 @@ AGL_EXPORT GLboolean aglSetFullScreen(AGLContext ctx, GLsizei width, GLsizei hei
 			CGDisplayModeRelease(previous);
 		CGDisplayModeRelease(wanted);
 	}
-	CGLError error = CGLSetFullScreenOnDisplay(ctx->cgl, CGDisplayIDToOpenGLDisplayMask(display));
+	CGLError error = _CGLSetFullScreenOnDisplay(ctx->cgl, CGDisplayIDToOpenGLDisplayMask(display));
 	if (error != kCGLNoError) {
 		releaseFullScreen(ctx);
 		failed((GLenum) error);

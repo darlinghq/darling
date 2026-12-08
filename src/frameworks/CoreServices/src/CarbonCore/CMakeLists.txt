@@ -35,6 +35,7 @@ set(CarbonCore_SRCS
 	Debugging.cpp
 	CoreServicesPriv.cpp
 	BackupCore.c
+	MachineExceptions.c
 )
 
 set(DYLIB_COMPAT_VERSION "1.0.0")

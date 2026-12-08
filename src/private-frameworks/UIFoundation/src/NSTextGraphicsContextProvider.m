@@ -61,6 +61,7 @@ static NSString *const _NSTextGraphicsContextCurrentKey = @"_NSTextGraphicsConte
     _textGraphicsContextClass = cls;
 }
 
+#if __BLOCKS__
 + (void)setCurrentTextGraphicsContext:(id)context duringBlock:(void (^)(void))block
 {
     if (block == nil)
@@ -85,5 +86,6 @@ static NSString *const _NSTextGraphicsContextCurrentKey = @"_NSTextGraphicsConte
         }
     }
 }
+#endif /* __BLOCKS__ */
 
 @end

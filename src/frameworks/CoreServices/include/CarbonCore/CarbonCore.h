@@ -32,6 +32,7 @@
 #include <CarbonCore/Gestalt.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MachineExceptions.h>
 #include <CarbonCore/Math64.h>
 #include <CarbonCore/Multiprocessing.h>
 #include <CarbonCore/MixedMode.h>

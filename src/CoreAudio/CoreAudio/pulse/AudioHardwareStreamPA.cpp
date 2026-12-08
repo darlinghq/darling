@@ -31,7 +31,7 @@ AudioHardwareStreamPA::AudioHardwareStreamPA(AudioHardwareImplPA* hw, AudioDevic
 void AudioHardwareStreamPA::initialize()
 {
 	AudioHardwareImplPA* hw = static_cast<AudioHardwareImplPA*>(m_hw);
-	hw->getPAContext(^(pa_context* context) {
+	hw->getPAContext([&](pa_context* context) {
 		if (!context)
 		{
 			std::cerr << "Failed to get PulseAudio context\n";
@@ -66,7 +66,7 @@ void AudioHardwareStreamPA::initialize()
 
 AudioHardwareStreamPA::~AudioHardwareStreamPA()
 {
-	static_cast<AudioHardwareImplPA*>(m_hw)->syncPA(^{
+	static_cast<AudioHardwareImplPA*>(m_hw)->syncPA([&]{
 		if (m_stream)
 		{
 			pa_stream_unref(m_stream);
@@ -99,7 +99,7 @@ static void disconnectWhenReadyCB(pa_stream* stream, void*)
 
 void AudioHardwareStreamPA::stop()
 {
-	static_cast<AudioHardwareImplPA*>(m_hw)->syncPA(^{
+	static_cast<AudioHardwareImplPA*>(m_hw)->syncPA([&]{
 		// All stream operations and callbacks are serialized by syncPA, and an IOProc may
 		// call stop() itself, so this must not take a lock the callbacks hold.
 		m_running = false;

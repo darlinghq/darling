@@ -192,7 +192,7 @@ static void gate_flush(void *ctx, uint32_t address, uint32_t length)
 static void run_gate(const char *call_s)
 {
 	uint32_t the_port_at = 0;
-	struct cfm_bridge_env env = { NULL, NULL, &qd, fake_init_cursor, NULL, NULL, NULL, &the_port_at };
+	struct cfm_bridge_env env = { NULL, NULL, &qd, fake_init_cursor, NULL, NULL, NULL, &the_port_at, NULL };
 	struct cfm_host th;
 	struct cfm_gate gate;
 	uint8_t b[FXC_MAX], want[FXC_QD_LEN];

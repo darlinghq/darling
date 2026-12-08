@@ -239,6 +239,13 @@ OSErr ResError(void)
 	return g_lastError;
 }
 
+// The ResErr low-memory global as a setter (Carbon's LowMem.h spelling, as LMSetMemErr is for MemErr): what ResError reports
+// next, for code that stores the global itself.
+void LMSetResErr(SInt16 value)
+{
+	g_lastError = value;
+}
+
 // Creates an empty file named `name` in `parentDir` (its resource fork starts out empty);
 // the result is reported through ResError().
 void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
@@ -1060,6 +1067,13 @@ void ReleaseResource(Handle res)
 void SetResLoad(Boolean load)
 {
 	Resources::setCreateHandles(load);
+}
+
+// The ResLoad low-memory global as a function (Carbon's LowMem.h spelling): true when GetResource reads the data, false
+// after SetResLoad(false), when it hands out an empty handle.
+Boolean LMGetResLoad(void)
+{
+	return Resources::createHandles();
 }
 
 void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
