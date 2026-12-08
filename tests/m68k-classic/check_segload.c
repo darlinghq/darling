@@ -203,6 +203,14 @@ static void call_entry(struct sc *s, unsigned e)
 	run(s);
 }
 
+/* UnloadSeg(routine) from the application's own code */
+static void unload_from_app(struct sc *s, uint32_t routine)
+{
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x2F3C, HI(routine), LO(routine), UNLOADSEG, RTS);
+	run(s);
+}
+
 static int entry_is_unloaded(struct sc *s, unsigned i)
 {
 	return rd16(s, entry(s, i)) == entries[i].offset && rd16(s, entry(s, i) + 2) == 0x3F3C
@@ -265,6 +273,60 @@ static void curjtoffset_is_read(struct sc *s)
 		&& strstr(s->err.message, "not a jump table entry") && s->loads == 0);
 }
 
+/* ---- UnloadSeg ---- */
+
+/* UnloadSeg puts all of the segment's entries back as the linker made them, the segment is released, and the next call loads it
+   again (the segment may land elsewhere, and the entries follow). Called with the address of the second entry's routine it unloads
+   the same segment. */
+static void unloadseg_restores(struct sc *s)
+{
+	call_entry(s, E_SEG3A);
+	unload_from_app(s, entry(s, E_SEG3B) + 2);
+	CHECK("UnloadSeg returns to its caller with the stack as it was", returned(s) && regs_kept(s));
+	CHECK("both entries of segment 3 are back in the unloaded form, byte for byte as the linker wrote them", table_is(s, s->f.code0 + 16));
+	CHECK("the segment was released once", s->releases == 1 && s->loads == 1);
+	call_entry(s, E_SEG3B);
+	CHECK("calling it again loads the segment again and runs the routine", returned(s) && rd32(s, CELL(s, 0)) == 4
+		&& s->seg_loads[3] == 2 && s->loads == 2);
+	CHECK("and the entry jumps to where it was put this time", entry_jumps_to(s, E_SEG3B, s->seg_at[3] + 4 + 4)
+		&& entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4));
+}
+
+/* UnloadSeg of a routine whose segment is not loaded changes nothing; of an address that is not in the jump table, it refuses. */
+static void unloadseg_edges(struct sc *s)
+{
+	unload_from_app(s, entry(s, E_SEG1) + 2);
+	CHECK("UnloadSeg of a segment that is not loaded is a no-op", returned(s) && regs_kept(s) && s->releases == 0 && entry_is_unloaded(s, E_SEG1));
+	unload_from_app(s, APP(s));
+	CHECK("UnloadSeg of an address outside the jump table is refused, saying so", s->last == CLASSIC_NATIVE_FAILED
+		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "not a jump table entry"));
+}
+
+/* A loaded entry that somebody changed to jump outside its segment: UnloadSeg cannot compute its offset, refuses, and the entries
+   before it, which are fine, stay loaded too (the table is checked before it is written). */
+static void unloadseg_atomic(struct sc *s)
+{
+	uint8_t before[8 * NENTRIES];
+
+	call_entry(s, E_SEG3A);
+	wr32(s, entry(s, E_SEG3B) + 4, s->seg_at[3] + 0x2000);  /* a hand-written loaded entry: JMP past the end of CODE 3 */
+	memcpy(before, at(s, jt(s), sizeof before), sizeof before);
+	unload_from_app(s, entry(s, E_SEG3A) + 2);
+	CHECK("UnloadSeg refuses a loaded entry that jumps outside its segment, saying where", s->last == CLASSIC_NATIVE_FAILED
+		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "outside its CODE"));
+	CHECK("the jump table is byte for byte as it was, the good entry too, and the segment is not released", table_is(s, before) && s->releases == 0);
+}
+
+/* UnloadSeg from the segment's own code: its return address is inside it. */
+static void unloadseg_from_inside(struct sc *s)
+{
+	classic_put32(s->f.seg[7] + CODE8_ENTRY_AT, entry(s, E_SELF) + 2);  /* the routine unloads its own segment */
+	call_entry(s, E_SELF);
+	CHECK("UnloadSeg called from inside the segment it unloads is refused, saying so", s->last == CLASSIC_NATIVE_FAILED
+		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "called from inside segment 8"));
+	CHECK("the segment stays loaded and locked", rd16(s, entry(s, E_SELF) + 2) == 0x4EF9 && s->loads == 1 && s->releases == 0);
+}
+
 /* ---- refusals: the jump table stays as it was and nothing stays locked ---- */
 
 static void refuse(struct sc *s, unsigned e, enum classic_status status, const char *needle)
@@ -306,6 +368,7 @@ static void refuse_keeps_loaded_segment(struct sc *s)
 
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
+	unloadseg_restores, unloadseg_edges, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
 };
 
