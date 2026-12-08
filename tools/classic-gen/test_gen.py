@@ -402,6 +402,29 @@ class GenTest(unittest.TestCase):
         write(m, "# comment\n\nNewHandle\tabsent\n")
         self.assertEqual(run(DEFS, os.path.join(self.tmp, "mapped"), "--mapping", m)[0], 0)
         self.assertRegex(self.read("classic_traps.h", os.path.join(self.tmp, "mapped")), r'\{"NewHandle", 0xA122, 34, 0, 1, 0, 1,')
+    def test_ctype_and_pointer_fields(self):
+        ty = layout.Types(gen.load(DEFS)[0])
+        self.assertEqual([ty.ctype(t) for t in ("INTEGER", "Boolean", "Byte", "SignedByte", "Point", "Handle", "OSType", "ULONGINT")],
+                         ["int16_t", "uint8_t", "uint8_t", "int8_t", "uint32_t", "void *", "int32_t", "uint32_t"])
+        for t in ("Rect", "ProcPtr", "double"):
+            with self.assertRaisesRegex(ValueError, "no glue"):
+                ty.ctype(t)
+        self.assertIn((18, "fileParam.ioNamePtr"), ty.pointer_fields("HParamBlockRec"))
+        self.assertIn((32, "ioParam.ioBuffer"), ty.pointer_fields("HParamBlockRec"))
+        self.assertEqual(ty.pointer_fields("Rect"), [])
+
+    def test_pointer_fields_refuse_arrays_with_pointers(self):
+        e = lambda n, members: {"struct": {"name": n, "members": members}}
+        ents = [e("P", [{"name": "p", "type": "Ptr"}]), e("A", [{"name": "ps", "type": "P[2]"}]),
+                e("B", [{"name": "ps", "type": "Ptr[2]"}]), e("C", [{"name": "ints", "type": "INTEGER[2]"}, {"name": "p", "type": "P"}]),
+                {"typedef": {"name": "Ptr", "type": "char*"}}, {"typedef": {"name": "INTEGER", "type": "int16_t"}}]
+        d = tempfile.mkdtemp(dir=self.tmp)
+        write(os.path.join(d, "T.yaml"), json.dumps(ents))
+        ty = layout.Types(gen.load(d)[0])
+        for rec in ("A", "B"):
+            with self.assertRaisesRegex(ValueError, "array of pointers or of records with pointers"):
+                ty.pointer_fields(rec)
+        self.assertEqual(ty.pointer_fields("C"), [(4, "p.p")])
 
     def test_per_module_counts_are_printed(self):
         self.assertRegex(self.stdout, r"MemoryMgr\.yaml +traps=\d+ +lowmem=\d+ +structs=\d+ +funptrs=\d+")
