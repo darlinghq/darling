@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// NSLayoutManager conforms to the public NSGlyphStorage protocol: it answers -attributedString with its text
+// NSLayoutManager answers the members of the public NSGlyphStorage protocol: it answers -attributedString with its text
 // storage and -layoutOptions from showsControlCharacters / showsInvisibleCharacters (NSShowControlGlyphs
 // 1 << 0, NSShowInvisibleGlyphs 1 << 1), and NSGlyphGenerator can generate glyphs into it.
-// QUIRK pins (deviations from the documented contract, see NSLayoutManager.m): the layout manager has no glyph
-// cache, so -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: and -setIntAttribute:value:forGlyphAtIndex:
-// are accepted and change nothing (in-range calls), and -layoutOptions never has NSWantsBidiLevels.
+// Pins: the layout manager has no glyph cache, so -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: and
+// -setIntAttribute:value:forGlyphAtIndex: are accepted and change nothing (in-range calls; a known gap, macOS inserts the
+// glyphs), and -layoutOptions never has NSWantsBidiLevels (the QUIRK documented in NSLayoutManager.m).
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -68,10 +68,11 @@ int main(void) {
         NSLayoutManager *lm = makeManager(storage, &tc);
         NSUInteger length = [str length];
 
-        // Conformance and the four documented members.
+        // The four documented members. At run time the class does not claim the protocol (observed on macOS 26.7.3 and
+        // Mac OS X 10.14.4, although the public header lists it on a category).
         Protocol *proto = @protocol(NSGlyphStorage);
-        CHECK([NSLayoutManager conformsToProtocol: proto], "class conforms to NSGlyphStorage");
-        CHECK([lm conformsToProtocol: proto], "instance conforms to NSGlyphStorage");
+        CHECK(![NSLayoutManager conformsToProtocol: proto], "class does not report conformance to NSGlyphStorage");
+        CHECK(![lm conformsToProtocol: proto], "instance does not report conformance to NSGlyphStorage");
         CHECK([lm respondsToSelector: @selector(attributedString)], "attributedString");
         CHECK([lm respondsToSelector: @selector(layoutOptions)], "layoutOptions");
         CHECK([lm respondsToSelector: @selector(insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:)], "insertGlyphs");

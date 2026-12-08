@@ -54,10 +54,10 @@ typedef struct {
     int _xxxNeedSomething;
 } NSInvalidFragment;
 
-// The conformance is declared here so that it is registered with the class at
-// run time; the public header does not name it yet. Redundant once the
-// header declaring it (darling-cocotron) is in the submodule.
-@interface NSLayoutManager () <NSGlyphStorage>
+// The four NSGlyphStorage members below are answered without the class declaring the protocol: macOS 26.7.3 and
+// Mac OS X 10.14.4 answer them but report that NSLayoutManager does not conform to NSGlyphStorage at run time
+// (+conformsToProtocol: and -conformsToProtocol: both NO), although the public header lists the protocol on a category.
+@interface NSLayoutManager ()
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange;
 - (NSRange) _currentGlyphRangeForTextContainer: (NSTextContainer *) container;
 @end
@@ -492,15 +492,10 @@ enum {
     return [self textStorage];
 }
 
-// QUIRK: NSWantsBidiLevels is never part of the answer. The documentation only
-// says the bit asks for directional formatting codes; it does not say when a
-// layout manager sets it. Our typesetter derives bidi levels from the text
-// itself and our glyph generator ignores the layout options, so the bit has no
-// consumer here. This is a choice without an evidence tier, not an observed
-// behaviour of the original.
-// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs on
-// layoutOptions ("default layoutOptions", "control only", "both",
-// "invisible only", "back to 0") expect no bit 2.
+// QUIRK: NSWantsBidiLevels is never part of the answer. The documentation does not say when a layout manager sets it.
+// Evidence (tier 2): black-box observation on macOS 26.7.3 and Mac OS X 10.14.4 (x86_64): a layout manager with a text
+// storage answers 0 by default, 1 with showsControlCharacters, 2 with showsInvisibleCharacters and 3 with both, never 4.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs on layoutOptions.
 - (NSUInteger) layoutOptions {
     NSUInteger options = 0;
 
@@ -511,7 +506,7 @@ enum {
     return options;
 }
 
-// QUIRK: -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: is
+// Known gap, not macOS behaviour (there the glyphs are inserted): -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: is
 // documented as a bulk insert into the glyph cache. This layout manager has no
 // glyph cache (glyph i is always character i, produced from the font on
 // demand), so the glyphs are accepted and dropped, like
@@ -528,11 +523,11 @@ enum {
 {
 }
 
-// QUIRK: -setIntAttribute:value:forGlyphAtIndex: is documented as setting a
+// Known gap, not macOS behaviour: -setIntAttribute:value:forGlyphAtIndex: is documented as setting a
 // per-glyph attribute (inscription, subclass-defined tags). There is no
 // per-glyph storage here, so the call is accepted and has no effect, like
-// -setNotShownAttribute:forGlyphAtIndex:. Deliberate gap, no evidence tier,
-// as for -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:.
+// -setNotShownAttribute:forGlyphAtIndex:. Deliberate gap, as for
+// -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:.
 // Test: the same CHECKs (in-range calls only).
 - (void) setIntAttribute: (NSInteger) intAttribute
                    value: (NSInteger) value
