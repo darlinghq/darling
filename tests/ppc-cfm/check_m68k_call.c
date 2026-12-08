@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* LaunchCFMApp's CFM-68K call (cfm_m68k.c): a byte-built CFM-68K fragment (fixture_m68k.h, routines of our own) is prepared
    through cfm_prepare on the posix host and run on the 68k engine (libdarling-m68k.so) through cfm_host.call, cfm_run,
-   cfm_find_export and cfm_m68k_call. Pins GUESS X1 to X3. Exits 77 if no low addresses are free. */
+   cfm_find_export and cfm_m68k_call. Pins GUESS X1 to X3 and X5. Exits 77 if no low addresses are free. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -30,6 +30,13 @@ static uint32_t read32(uint32_t guest)
 	const uint8_t *p = (const uint8_t *)(uintptr_t)guest;
 
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static uint32_t read16(uint32_t guest)
+{
+	const uint8_t *p = (const uint8_t *)(uintptr_t)guest;
+
+	return (uint32_t)p[0] << 8 | p[1];
 }
 
 /* A PROT_NONE page below 4 GiB preceded by a readable page, so hole is unmapped-equivalent and hole - 4 straddles into it */
@@ -119,9 +126,20 @@ static void test_open_cleanup(void)
 {
 	struct cfm_m68k m;
 	struct cfm_m68k_error e;
+	char msg[256];
 	struct wrap w;
 	struct cfm_host h;
 
+	/* a failure after the region is mapped gives the region back */
+	h = wrapped(&w, 1);
+	CHECK("a guard page that cannot be protected fails", cfm_m68k_open(&m, &h, M68K_MODEL_68020, STACK_SIZE, &e)
+		== CFM_M68K_ERR_PROTECT && e.status == CFM_M68K_ERR_PROTECT);
+	CHECK("and the region is unmapped", w.maps == 1 && w.unmaps == 1 && w.unmapped == w.mapped && m.ctx == NULL);
+	cfm_m68k_error_message(&e, msg, sizeof msg);
+	CHECK("with a message about the protection", strstr(msg, "cannot protect") != NULL);
+	h = wrapped(&w, 2);
+	CHECK("stubs that cannot be protected fail", cfm_m68k_open(&m, &h, M68K_MODEL_68020, STACK_SIZE, &e)
+		== CFM_M68K_ERR_PROTECT && w.unmaps == 1 && w.unmapped == w.mapped);
 	h = wrapped(&w, 0);
 	CHECK("an engine that opens", cfm_m68k_open(&m, &h, M68K_MODEL_68020, STACK_SIZE, &e) == CFM_M68K_OK && w.unmaps == 0);
 	cfm_m68k_close(&m);
@@ -162,6 +180,58 @@ static void host_call_in_child(const char *what, struct cfm_m68k *m, uint32_t ve
 static int call(struct cfm_m68k *m, uint32_t tvect, const uint32_t *args, unsigned nargs, uint32_t *d0, struct cfm_m68k_error *e)
 {
 	return cfm_m68k_call(m, tvect, args, nargs, 0, d0, e);
+}
+
+/* exceptions, the guard page below the stack, read-only stubs and the read-only VBR table */
+static void test_exceptions_and_guards(struct cfm_m68k *m, uint32_t data)
+{
+	struct cfm_m68k_error e;
+	uint32_t d0, args[3], stub, v5;
+	char msg[256];
+	unsigned i;
+
+	/* exceptions go to the stubs through VBR; the call ends, and the next one is as good as the first */
+	CHECK("a divide by zero is exception 5", call(m, data + FX68_V(FX68_DIVZERO), NULL, 0, &d0, &e) == CFM_M68K_ERR_EXCEPTION
+		&& e.value == 5 && e.pc >= read32(data + FX68_V(FX68_DIVZERO)) && e.pc < read32(data + FX68_V(FX68_DIVZERO)) + 10);
+	cfm_m68k_error_message(&e, msg, sizeof msg);
+	CHECK("the message names the vector", strstr(msg, "vector 5 (zero divide)") != NULL);
+	args[0] = 100; args[1] = 30; args[2] = 2;
+	CHECK("a call after the exception returns", call(m, data + FX68_V(FX68_SUB3), args, 3, &d0, &e) == CFM_M68K_OK
+		&& d0 == 0x00020046u);
+	CHECK("an A-line trap is exception 10", call(m, data + FX68_V(FX68_ALINE), NULL, 0, &d0, &e) == CFM_M68K_ERR_EXCEPTION
+		&& e.value == 10);
+	CHECK("and the next call returns too", call(m, data + FX68_V(FX68_GETA5), NULL, 0, &d0, &e) == CFM_M68K_OK
+		&& d0 == data + FX68_A5_OFF);
+
+	/* exception_pc checks [sp, sp + 6) against the stack, not the guard page or low memory above stack_top */
+	args[0] = m->region_address + 16u; args[1] = m->stubs + 2u * 5u;
+	CHECK("an exception stub reached with A7 in the guard page reports pc 0 without crashing",
+		call(m, data + FX68_V(FX68_JUMPSP), args, 2, &d0, &e) == CFM_M68K_ERR_EXCEPTION && e.value == 5 && e.pc == 0);
+	args[0] = m->stack_top - 4u; args[1] = m->stubs + 2u * 5u;
+	CHECK("an exception stub reached with fewer than 6 bytes on the stack reports pc 0",
+		call(m, data + FX68_V(FX68_JUMPSP), args, 2, &d0, &e) == CFM_M68K_ERR_EXCEPTION && e.value == 5 && e.pc == 0);
+
+	/* the stack ends at a guard page, and both the stubs and the VBR vector table are read-only */
+	CHECK("a stack that runs out is a write fault in the guard page", call(m, data + FX68_V(FX68_SPIN), NULL, 0, &d0, &e)
+		== CFM_M68K_ERR_FAULT && e.address >= m->region_address && e.address < m->region_address + PIECE
+		&& e.value == (4u | M68K_FAULT_WRITE));
+	stub = m->stubs + 2 * CFM_M68K_FIRST_NATIVE;
+	args[0] = stub; args[1] = 0;
+	CHECK("a store to a stub is a write fault", call(m, data + FX68_V(FX68_STORE), args, 2, &d0, &e) == CFM_M68K_ERR_FAULT
+		&& e.address == stub && e.value == (4u | M68K_FAULT_WRITE));
+	for (i = 0; i < PIECE / 2 && read16(m->stubs + 2 * i) == 0x4AFCu; i++)
+		;
+	CHECK("the stubs are all intact", i == PIECE / 2);
+	v5 = m->vectors + 4u * 5u;
+	args[0] = v5; args[1] = data;
+	CHECK("a supervisor store to the VBR vector table is a write fault",
+		call(m, data + FX68_V(FX68_STORE), args, 2, &d0, &e) == CFM_M68K_ERR_FAULT
+		&& e.address == v5 && e.value == (4u | M68K_FAULT_WRITE) && read32(v5) == m->stubs + 2u * 5u);
+	CHECK("vector 5 still catches divide by zero on the next call",
+		call(m, data + FX68_V(FX68_DIVZERO), NULL, 0, &d0, &e) == CFM_M68K_ERR_EXCEPTION && e.value == 5);
+	args[0] = 100; args[1] = 30; args[2] = 2;
+	CHECK("a call after the faults returns", call(m, data + FX68_V(FX68_SUB3), args, 3, &d0, &e) == CFM_M68K_OK
+		&& d0 == 0x00020046u);
 }
 
 static void test_calls(struct cfm_m68k *m, uint32_t hole)
@@ -211,6 +281,7 @@ static void test_calls(struct cfm_m68k *m, uint32_t hole)
 	CHECK("a result through the hidden pointer", cfm_m68k_call(m, data + FX68_V(FX68_BIGRET), args, 1, result_buf, &d0, &e)
 		== CFM_M68K_OK && d0 == result_buf && read32(result_buf) == 41 && read32(result_buf + 4) == 42);
 
+	test_exceptions_and_guards(m, data);
 	if (hole == 0) {
 		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
 		return;
