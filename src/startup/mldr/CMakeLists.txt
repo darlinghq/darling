@@ -65,6 +65,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/pulse.c
 		emu/hostlib/gen/pipewire.c
 		emu/hostlib/gen/ffmpeg.c
+		emu/hostlib/gen/m68k.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -360,7 +361,7 @@ if (DARLING_EMU_GUESTS)
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/m68k.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
