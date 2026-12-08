@@ -301,8 +301,199 @@ static void toolbox_native(struct sc *s)
 	toolbox_native_ccr(s, 0x0A);  /* X clear, N and V set */
 }
 
+/* The slot of a trap word in its table, as an address. */
+static uint32_t slot(uint16_t word)
+{
+	return word & 0x0800 ? CLASSIC_TOOLBOX_TABLE + 4 * (word & 0x3FFu) : CLASSIC_OS_TABLE + 4 * (word & 0xFFu);
+}
+
+static uint32_t table_get(struct sc *s, uint16_t word) { return rd32(s, slot(word)); }
+static void table_set(struct sc *s, uint16_t word, uint32_t routine) { wr32(s, slot(word), routine); }
+
+static const struct classic_stub *stub_at(struct sc *s, uint32_t address)
+{
+	if (address < s->img.native_base || (address - s->img.native_base) % 2 || (address - s->img.native_base) / 2 >= s->img.nstubs)
+		return NULL;
+	return &s->img.stubs[(address - s->img.native_base) / 2];
+}
+
+/* A head patch that pops the Pascal arguments itself and returns: the native MoveTo never runs. */
+static void toolbox_head_patch_pops(struct sc *s)
+{
+	table_set(s, MOVETO, PATCH(s));
+	PUT(s, PATCH(s), 0x33EF, 4, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x33EF, 6, HI(CELL(s, 3)), LO(CELL(s, 3)),  /* move.w 4(sp),v; 6(sp),h */
+		0x205F, 0x584F, 0x4ED0);                                                                         /* move.l (sp)+,a0; addq #4,sp; jmp (a0) */
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0x3F3C, 3, 0x3F3C, 4, MOVETO, RTS);
+	run(s);
+	CHECK("a Toolbox head patch pops its arguments and returns to the caller", returned(s) && s->nlog == 0);
+	CHECK("the patch saw the arguments, last one on top", rd16(s, CELL(s, 2)) == 4 && rd16(s, CELL(s, 3)) == 3);
+	CHECK("the patch's return left the stack as it was", regs_kept(s, SKIP_A(0)));
+}
+
+/* A head patch that looks at the arguments and jumps to the original entry, which is a native stub. */
+static void toolbox_head_patch_chains(struct sc *s)
+{
+	uint32_t original = table_get(s, MOVETO);
+
+	CHECK("MoveTo's entry is a native stub", stub_at(s, original) && stub_at(s, original)->kind == CLASSIC_STUB_TOOLBOX);
+	table_set(s, MOVETO, PATCH(s));
+	PUT(s, PATCH(s), 0x33EF, 4, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x33EF, 6, HI(CELL(s, 3)), LO(CELL(s, 3)),
+		0x2F3C, HI(original), LO(original), RTS);                                       /* move.l #original,-(sp); rts */
+	start(s, APP(s), CCR_X_Z_C);
+	PUT(s, APP(s), 0x3F3C, 3, 0x3F3C, 4, MOVETO, RTS);
+	run(s);
+	CHECK("a Toolbox head patch chains to the native stub, which returns to the caller", returned(s) && s->nlog == 1
+		&& !strcmp(s->log[0].name, "MoveTo") && s->log[0].ret == APP(s) + 10);
+	CHECK("both the patch and the native routine saw the arguments", rd16(s, CELL(s, 2)) == 4 && rd16(s, CELL(s, 3)) == 3
+		&& s->log[0].w[0] == 4 && s->log[0].w[1] == 3);
+	CHECK("a patch that changes nothing leaves every register", regs_kept(s, 0));
+}
+
+/* ---- Operating System traps ---- */
+
+#define GETPTRSIZE 0xA021
+#define CCR_ALL 0x1F
+#define CCR_X 0x10
+#define CCR_N 0x08
+#define CCR_Z 0x04
+
+/* The condition codes IM-TM says come out of an OS trap: X as it was, N and Z from D0.W, V and C clear. */
+static uint16_t ccr_after(uint32_t d0, uint16_t ccr_in)
+{
+	return (uint16_t)((ccr_in & CCR_X) | ((d0 & 0xFFFF) == 0 ? CCR_Z : 0) | (d0 & 0x8000 ? CCR_N : 0));
+}
+
+static int in_dispatcher(const struct sc *s, uint32_t address)
+{
+	return address >= s->img.support.address && address < s->img.support.address + CLASSIC_DISPATCH_SIZE;
+}
+
+/* The program that records what an OS trap left: the status register, A0, A1, A2, D0, D1 and D2, in cells 0 to 6.
+   With `skipped` set, a MOVEQ #1,D0 follows the trap word, which a patch that moves the return address on never lets run. */
+static void app_os(struct sc *s, uint16_t trap, int skipped)
+{
+	uint32_t at = APP(s) + (skipped ? 4 : 2);
+
+	wr16(s, APP(s), trap);
+	if (skipped)
+		wr16(s, APP(s) + 2, 0x7001);
+	PUT(s, at, 0x40F9, HI(CELL(s, 0)), LO(CELL(s, 0)), 0x23C8, HI(CELL(s, 1)), LO(CELL(s, 1)),
+		0x23C9, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x23CA, HI(CELL(s, 3)), LO(CELL(s, 3)), 0x23C0, HI(CELL(s, 4)), LO(CELL(s, 4)),
+		0x23C1, HI(CELL(s, 5)), LO(CELL(s, 5)), 0x23C2, HI(CELL(s, 6)), LO(CELL(s, 6)), RTS);
+}
+
+/* What the dispatcher must give back after the native routine, which clobbered D1, D2, A0 and A1 and set D0. */
+static int os_results(struct sc *s, uint16_t trap, uint16_t ccr_in)
+{
+	return rd32(s, CELL(s, 1)) == (trap & 0x100 ? 0xA0A0A0A0u : s->init_a[0]) && rd32(s, CELL(s, 2)) == s->init_a[1]
+		&& rd32(s, CELL(s, 3)) == s->init_a[2] && rd32(s, CELL(s, 4)) == s->os_d0 && rd32(s, CELL(s, 5)) == s->init_d[1]
+		&& rd32(s, CELL(s, 6)) == s->init_d[2] && rd16(s, CELL(s, 0)) == (0x2000 | ccr_after(s->os_d0, ccr_in));
+}
+
+static void os_native(struct sc *s)
+{
+	static const struct { uint16_t trap; uint32_t d0; } cases[] = {
+		{ GETPTRSIZE, 0 }, { GETPTRSIZE, 0x00010000 }, { GETPTRSIZE, 0xFFFF0000u }, { 0xA121, 0x00008000 },
+		{ 0xA621, 0x0000FFFE }, { GETPTRSIZE, 7 }, { 0xA121, 0xFFFF0007u },
+	};
+	static const uint16_t ccrs[] = { CCR_ALL, 0x0F };  /* X set, X clear */
+	const unsigned n = sizeof cases / sizeof cases[0];
+	unsigned i, bad_run = 0, bad_entry = 0, bad_after = 0, bad_regs = 0;
+
+	for (i = 0; i < 2 * n; i++) {
+		const uint16_t ccr = ccrs[i / n], trap = cases[i % n].trap;
+
+		s->os_d0 = cases[i % n].d0;
+		start(s, APP(s), ccr);
+		app_os(s, trap, 0);
+		run(s);
+		bad_run += !(returned(s) && s->nlog == 1 && !strcmp(s->log[0].name, "GetPtrSize"));
+		bad_entry += !(s->nlog == 1 && (s->log[0].d[1] & 0xFFFF) == trap && s->log[0].d[0] == s->init_d[0]
+			&& s->log[0].a[0] == s->init_a[0] && s->log[0].a[1] == s->init_a[1] && in_dispatcher(s, s->log[0].ret));
+		bad_after += !os_results(s, trap, ccr);
+		bad_regs += !regs_kept(s, SKIP_D(0) | (trap & 0x100 ? SKIP_A(0) : 0));
+	}
+	CHECK("an OS trap reaches the native routine and returns", bad_run == 0);
+	CHECK("the routine gets D0, A0 and A1 as the caller had them, D1 = the trap word with its flag bits, and RTS returns into the dispatcher", bad_entry == 0);
+	CHECK("after it: D1, D2, A1, A2 restored; A0 restored unless bit 8; D0 as returned; condition codes from D0.W, X unchanged either way, V and C clear", bad_after == 0);
+	CHECK("no other register changed, the stack is balanced", bad_regs == 0);
+}
+
+/* A head patch on an OS trap sees the registers the routine would, and chains by jumping to the original entry. */
+static void os_head_patch(struct sc *s)
+{
+	uint32_t original = table_get(s, GETPTRSIZE);
+
+	table_set(s, GETPTRSIZE, PATCH(s));
+	PUT(s, PATCH(s), 0x23C0, HI(CELL(s, 8)), LO(CELL(s, 8)), 0x23C1, HI(CELL(s, 9)), LO(CELL(s, 9)),
+		0x23C8, HI(CELL(s, 10)), LO(CELL(s, 10)), 0x23C9, HI(CELL(s, 11)), LO(CELL(s, 11)), 0x23D7, HI(CELL(s, 12)), LO(CELL(s, 12)),
+		0x2F3C, HI(original), LO(original), RTS);  /* D0, D1, A0, A1 and the top of the stack; then move.l #original,-(sp); rts */
+	s->os_d0 = 7;
+	start(s, APP(s), CCR_ALL);
+	app_os(s, 0xA621, 0);
+	run(s);
+	CHECK("an OS head patch is entered with D0, A0, A1 as the caller had them", rd32(s, CELL(s, 8)) == s->init_d[0]
+		&& rd32(s, CELL(s, 10)) == s->init_a[0] && rd32(s, CELL(s, 11)) == s->init_a[1]);
+	CHECK("an OS head patch gets the trap word, flag bits included, in D1", (rd32(s, CELL(s, 9)) & 0xFFFF) == 0xA621);
+	CHECK("an OS head patch returns into the dispatcher, and so does the native routine it chains to", in_dispatcher(s, rd32(s, CELL(s, 12)))
+		&& s->nlog == 1 && s->log[0].ret == rd32(s, CELL(s, 12)));
+	CHECK("the chained trap finishes as an unpatched one", returned(s) && os_results(s, 0xA621, CCR_ALL) && regs_kept(s, SKIP_D(0)));
+}
+
+/* A tail patch calls the original and changes D0 afterwards: the condition codes come from the final D0.W. */
+static void os_tail_patch(struct sc *s)
+{
+	uint32_t original = table_get(s, GETPTRSIZE);
+
+	table_set(s, GETPTRSIZE, PATCH(s));
+	PUT(s, PATCH(s), 0x4EB9, HI(original), LO(original), MOVEQ_D0_ZERO, RTS);  /* jsr original; moveq #0,d0; rts */
+	s->os_d0 = 5;
+	start(s, APP(s), CCR_ALL);
+	app_os(s, GETPTRSIZE, 0);
+	run(s);
+	CHECK("an OS tail patch regains control after the native routine, inside the patch", returned(s) && s->nlog == 1
+		&& s->log[0].ret >= PATCH(s) && s->log[0].ret < PATCH(s) + 16);
+	CHECK("the condition codes come from D0.W as the patch left it", rd32(s, CELL(s, 4)) == 0 && rd16(s, CELL(s, 0)) == (0x2000 | ccr_after(0, CCR_ALL)));
+	CHECK("and the registers are restored as for an unpatched trap", rd32(s, CELL(s, 5)) == s->init_d[1] && rd32(s, CELL(s, 1)) == s->init_a[0]);
+}
+
+/* An OS patch that executes a Toolbox trap itself: the dispatcher nests. */
+static void os_nested(struct sc *s)
+{
+	uint32_t original = table_get(s, GETPTRSIZE);
+
+	table_set(s, GETPTRSIZE, PATCH(s));
+	PUT(s, PATCH(s), 0x3F3C, 7, 0x3F3C, 8, MOVETO, 0x2F3C, HI(original), LO(original), RTS);
+	s->os_d0 = 0x8000;
+	start(s, APP(s), CCR_ALL);
+	app_os(s, GETPTRSIZE, 0);
+	run(s);
+	CHECK("a Toolbox trap inside an OS routine runs, then the OS routine", returned(s) && s->nlog == 2 && !strcmp(s->log[0].name, "MoveTo")
+		&& s->log[0].w[0] == 8 && s->log[0].w[1] == 7 && !strcmp(s->log[1].name, "GetPtrSize"));
+	CHECK("both traps finish as unpatched ones", os_results(s, GETPTRSIZE, CCR_ALL) && regs_kept(s, SKIP_D(0)));
+}
+
+/* A patch moves the caller's return address on, so that the instruction after the trap word is skipped. Whether A0 comes
+   back from the routine is still decided by the trap word as the caller wrote it (bit 8 set here), not by what is before the
+   moved return address. */
+static void os_patch_moves_return(struct sc *s)
+{
+	uint32_t original = table_get(s, GETPTRSIZE);
+
+	table_set(s, GETPTRSIZE, PATCH(s));
+	PUT(s, PATCH(s), 0x54AF, 28, 0x2F3C, HI(original), LO(original), RTS);  /* addq.l #2,28(sp); push original; rts */
+	s->os_d0 = 7;
+	start(s, APP(s), CCR_ALL);
+	app_os(s, 0xA121, 1);
+	run(s);
+	CHECK("an OS patch finds the caller's return address at 28(sp) (IM-TM Figure 8-8) and can move it", returned(s) && s->nlog == 1);
+	CHECK("the skipped instruction did not run, and A0 is the routine's: bit 8 is read from the trap word as called",
+		os_results(s, 0xA121, CCR_ALL) && regs_kept(s, SKIP_D(0) | SKIP_A(0)));
+}
+
 static void (*const scenarios[])(struct sc *) = {
-	toolbox_native,
+	toolbox_native, toolbox_head_patch_pops, toolbox_head_patch_chains, os_native, os_head_patch, os_tail_patch, os_nested, os_patch_moves_return,
 };
 
 int main(void)
