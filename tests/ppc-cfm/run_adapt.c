@@ -3,9 +3,10 @@
    sorts four numbers with qsort and a comparator of its own. The import resolves to the qsort adapter of cfm_adapt.c, which the
    guest reaches as a bridge routine; the adapter turns the comparator's transition vector into a reverse thunk and calls the
    harness's qsort, which jumps to what it is given, as libSystem's does. Sorted output needs the thunk.
-   Usage: test_pef_adapt [--mutate=no-pool] [sort|unadapted]
+   Usage: test_pef_adapt [--gate] [--mutate=no-pool] [sort|unadapted]
    sort (the default) is the run above. unadapted imports lfind instead, which takes a procedure pointer and has no adapter:
-   cfm_prepare must refuse it, naming the symbol and the parameter. A mutant breaks one thing the run must notice; its ctest
+   cfm_prepare must refuse it, naming the symbol and the parameter. --gate serves the adapter through the gate of cfm_gate.c, as
+   the PowerPC LaunchCFMApp does (the adapter's number comes after those of cfm_bridge.c). A mutant breaks one thing the run must notice; its ctest
    entry passes only if the message then appears. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,13 +14,14 @@
 #include <unistd.h>
 
 #include "cfm_adapt.h"
+#include "cfm_gate.h"
 #include "cfm_run.h"
 
 #pragma GCC diagnostic ignored "-Wunused-function"  /* fixture.h's fixture_build, which this driver does not use */
 #include "fixture_adapt.h"
 #include "pefrun.h"
 
-static int checks, failures, mutate_no_pool;
+static int checks, failures, mutate_no_pool, use_gate;
 
 #define CHECK(name, cond) do { \
 	checks++; \
@@ -31,10 +33,13 @@ static void run_sort(void)
 {
 	struct cfm_upp upp;
 	struct cfm_bridge_env env;
+	struct cfm_host gate_host;
+	struct cfm_gate gate;
+	const struct cfm_host *host = pefrun_cfm_host();
 	uint8_t b[FX_MAX];
 	struct cfm_fragment f;
 	struct cfm_error err;
-	uint32_t result = 0xFFFFFFFFu, vector, toc, thunk, words[CFM_THUNK_WORDS];
+	uint32_t dispatch, result = 0xFFFFFFFFu, vector, toc, thunk, words[CFM_THUNK_WORDS];
 	size_t len = fx_adapt(b, "qsort");
 	enum cfm_status st;
 	unsigned i, comparisons;
@@ -43,11 +48,19 @@ static void run_sort(void)
 	pefrun_reset();
 	CHECK("the thunk pool is set up", cfm_upp_init(&upp, pefrun_cfm_host()));
 	memset(&env, 0, sizeof env);
-	env.host = pefrun_cfm_host();
 	env.upp = mutate_no_pool ? NULL : &upp;
 	env.call = pefrun_invoke;
 	pefrun_set_bridge_env(&env);
-	st = cfm_prepare(b, len, pefrun_cfm_host(), &f, &err);
+	if (use_gate) {
+		gate_host = *host;
+		if (!pefrun_use_gate(&gate_host, &gate, &env, &dispatch)) {
+			printf("cannot set up the gate\n");
+			exit(2);
+		}
+		host = &gate_host;
+	}
+	env.host = host;
+	st = cfm_prepare(b, len, host, &f, &err);
 	if (st != CFM_OK) {
 		cfm_error_message(&err, msg, sizeof msg);
 		printf("  cfm_prepare: %s\n", msg);
@@ -57,7 +70,7 @@ static void run_sort(void)
 		exit(1);
 	vector = f.entries.main.address;
 	toc = pefrun_be32(pefrun_host(vector) + 4);
-	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	CHECK("cfm_run succeeds", cfm_run(&f, host, 0, &result, &err) == CFM_OK);
 	if (mutate_no_pool) {
 		CHECK("the guest stopped in the adapter and did not come back", pefrun.call_count == 1 && !pefrun.calls[0].returned);
 		cfm_upp_destroy(&upp);
@@ -122,10 +135,12 @@ int main(int argc, char **argv)
 	for (i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--mutate=no-pool") == 0)
 			mutate_no_pool = 1;
+		else if (strcmp(argv[i], "--gate") == 0)
+			use_gate = 1;
 		else if (strcmp(argv[i], "unadapted") == 0)
 			unadapted = 1;
 		else if (strcmp(argv[i], "sort") != 0) {
-			fprintf(stderr, "usage: test_pef_adapt [--mutate=no-pool] [sort|unadapted]\n");
+			fprintf(stderr, "usage: test_pef_adapt [--gate] [--mutate=no-pool] [sort|unadapted]\n");
 			return 2;
 		}
 	}

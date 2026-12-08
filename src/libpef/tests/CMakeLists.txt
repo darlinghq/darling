@@ -419,7 +419,11 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	add_test(NAME pef_adapt COMMAND test_pef_adapt sort)
 	add_test(NAME pef_adapt_unadapted COMMAND test_pef_adapt unadapted)
 	add_test(NAME pef_adapt_mutant_no_pool COMMAND test_pef_adapt --mutate=no-pool)
-	set_tests_properties(pef_adapt pef_adapt_unadapted PROPERTIES TIMEOUT 60)
+	add_test(NAME pef_adapt_gate COMMAND test_pef_adapt --gate sort)
+	add_test(NAME pef_adapt_gate_mutant_no_pool COMMAND test_pef_adapt --gate --mutate=no-pool)
+	set_tests_properties(pef_adapt pef_adapt_unadapted pef_adapt_gate PROPERTIES TIMEOUT 60)
+	set_tests_properties(pef_adapt_gate_mutant_no_pool PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: qsort: this environment has no thunk pool")
 	set_tests_properties(pef_adapt_mutant_no_pool PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "guest did not return: qsort: this environment has no thunk pool")
 
