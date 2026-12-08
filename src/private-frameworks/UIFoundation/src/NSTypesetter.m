@@ -6,6 +6,7 @@
 #import <Foundation/NSRaise.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTypesetter.h>
+#import <AppKit/NSATSTypesetter.h>
 
 @class NSAttributedString;
 
@@ -31,8 +32,10 @@
     return NSMakeSize(0, 0);
 }
 
+// The system typesetter is one NSATSTypesetter shared by every caller, whatever the receiving class and the requested
+// behavior (NSATSTypesetter owns the instance and keeps no layout state in it).
 + sharedSystemTypesetterForBehavior: (NSTypesetterBehavior) behavior {
-    return [[[self alloc] init] autorelease];
+    return [NSATSTypesetter sharedSystemTypesetter];
 }
 
 + sharedSystemTypesetter {
