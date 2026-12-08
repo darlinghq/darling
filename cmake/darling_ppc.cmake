@@ -142,12 +142,13 @@ set(DARLING_PPC_C_FLAGS
 	-nostdinc -isystem "${DARLING_PPC_GCC_INCLUDE}" -isystem "${CMAKE_SOURCE_DIR}/cmake/ppc/include"
 	-include "${DARLING_PPC_COMPAT_HEADER}")
 
-# The same for C++ (no exceptions or run-time type information: the sources that are built this way
-# are the ones of the low-level libraries). The C++ library is the tree's libc++ (src/external/libcxx), whose ppc slice
-# is /usr/lib/libc++.1.dylib: its headers come before the C headers, which it wraps.
+# The same for C++, with exceptions and run-time type information, as clang compiles the C++ code of the other slices
+# by default. A library whose other slices are built without them (-fno-exceptions, -fno-rtti) says so in its ppc
+# options too. The C++ library is the tree's libc++ (src/external/libcxx), whose ppc slice is /usr/lib/libc++.1.dylib:
+# its headers come before the C headers, which it wraps.
 set(DARLING_PPC_CXX_FLAGS ${DARLING_PPC_C_FLAGS})
 list(TRANSFORM DARLING_PPC_CXX_FLAGS REPLACE "^-std=gnu11$" "-std=gnu++14")
-list(APPEND DARLING_PPC_CXX_FLAGS -fno-rtti -fno-exceptions -nostdinc++ "-I${CMAKE_SOURCE_DIR}/src/external/libcxx/include")
+list(APPEND DARLING_PPC_CXX_FLAGS -fexceptions -frtti -nostdinc++ "-I${CMAKE_SOURCE_DIR}/src/external/libcxx/include")
 # For the one library that is a C++ library of its own (DARLING_PPC_OWN_CXX_RUNTIME set in its directory), Apple
 # libstdc++ 4.2.1: the C++ dialect of its other slices (C++14, as its CMakeLists), with exceptions and run-time type
 # information, and only its own headers
