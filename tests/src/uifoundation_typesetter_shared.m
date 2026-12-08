@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// +[NSTypesetter sharedSystemTypesetter] and +sharedSystemTypesetterForBehavior: answer one shared instance
-// (per behavior, and per receiving class), from any thread; the subclass that overrides the method keeps its own.
+// +[NSTypesetter sharedSystemTypesetter] and +sharedSystemTypesetterForBehavior: answer one shared NSATSTypesetter,
+// from any thread, whatever the receiver class and the behavior (observed on macOS 10.14.4 and 26.7.3), and an
+// NSLayoutManager that was made without a typesetter of its own uses a typesetter of the same class.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -12,9 +13,6 @@ static NSTypesetter *seen[kThreads];
 
 int main(void) {
     @autoreleasepool {
-        NSTypesetterBehavior latest = NSTypesetterLatestBehavior;
-        NSTypesetterBehavior other = (NSTypesetterBehavior) 2;
-
         dispatch_group_t group = dispatch_group_create();
         dispatch_queue_t queue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
         for (int i = 0; i < kThreads; i++)
@@ -24,39 +22,24 @@ int main(void) {
             CHECK(seen[i] == seen[0], "thread %d saw %p, thread 0 saw %p", i, seen[i], seen[0]);
 
         NSTypesetter *first = [NSTypesetter sharedSystemTypesetter];
-        NSTypesetter *second = [NSTypesetter sharedSystemTypesetter];
         CHECK(first != nil, "shared typesetter is nil");
-        CHECK(first == second, "two calls answered %p and %p", first, second);
+        CHECK(first == [NSTypesetter sharedSystemTypesetter], "two calls answered different objects");
         CHECK(first == seen[0], "main thread saw %p, other threads saw %p", first, seen[0]);
+        CHECK([first isKindOfClass: [NSATSTypesetter class]], "answered %s", object_getClassName(first));
 
-        NSTypesetter *forDefault = [NSTypesetter sharedSystemTypesetterForBehavior: [NSTypesetter defaultTypesetterBehavior]];
-        CHECK(forDefault == first, "sharedSystemTypesetter is %p, for the default behavior %p", first, forDefault);
+        // The behavior picks no other instance.
+        // (The numbers are the SDK's constants: latest -1, original 0, 10.2 1, 10.2 with compatibility 2, 10.3 3, 10.4 4.)
+        NSTypesetterBehavior behaviors[] = { (NSTypesetterBehavior) -1, (NSTypesetterBehavior) 0, (NSTypesetterBehavior) 1,
+                                             (NSTypesetterBehavior) 2, (NSTypesetterBehavior) 3, (NSTypesetterBehavior) 4,
+                                             [NSTypesetter defaultTypesetterBehavior] };
+        for (size_t i = 0; i < sizeof behaviors / sizeof behaviors[0]; i++)
+            CHECK([NSTypesetter sharedSystemTypesetterForBehavior: behaviors[i]] == first, "behavior %ld answered another object",
+                  (long) behaviors[i]);
 
-        NSTypesetter *forLatest = [NSTypesetter sharedSystemTypesetterForBehavior: latest];
-        CHECK(forLatest == [NSTypesetter sharedSystemTypesetterForBehavior: latest], "same behavior answered two objects");
-        NSTypesetter *forOther = [NSTypesetter sharedSystemTypesetterForBehavior: other];
-        CHECK(forOther != nil, "no typesetter for behavior %ld", (long) other);
-        CHECK(forOther == [NSTypesetter sharedSystemTypesetterForBehavior: other], "same behavior answered two objects");
-        CHECK([forOther typesetterBehavior] == other, "behavior %ld instance reports %ld", (long) other,
-              (long) [forOther typesetterBehavior]);
-        CHECK([forLatest typesetterBehavior] == latest, "behavior %ld instance reports %ld", (long) latest,
-              (long) [forLatest typesetterBehavior]);
-        CHECK(forOther != forLatest, "behaviors %ld and %ld share %p", (long) other, (long) latest, forOther);
-
-        // The subclass that overrides +sharedSystemTypesetter has its own shared instance, not the base class's.
-        NSATSTypesetter *ats = [NSATSTypesetter sharedSystemTypesetter];
-        CHECK([ats isKindOfClass: [NSATSTypesetter class]], "answered %s", object_getClassName(ats));
-        CHECK(ats == [NSATSTypesetter sharedSystemTypesetter], "two calls answered different NSATSTypesetters");
-        CHECK((NSTypesetter *) ats != first, "NSATSTypesetter shares the base class's instance %p", first);
-
-        // The subclass that inherits +sharedSystemTypesetterForBehavior: gets an instance of itself, shared per class.
-        NSTypesetter *atsForLatest = [NSATSTypesetter sharedSystemTypesetterForBehavior: latest];
-        CHECK([atsForLatest isKindOfClass: [NSATSTypesetter class]], "answered %s", object_getClassName(atsForLatest));
-        CHECK(atsForLatest == [NSATSTypesetter sharedSystemTypesetterForBehavior: latest],
-              "two calls answered different NSATSTypesetters");
-        CHECK(atsForLatest != forLatest, "NSATSTypesetter shares the base class's instance %p", forLatest);
-        CHECK(forLatest == [NSTypesetter sharedSystemTypesetterForBehavior: latest],
-              "the subclass call replaced the base class's instance");
+        // Neither does the receiver class.
+        CHECK((NSTypesetter *) [NSATSTypesetter sharedSystemTypesetter] == first, "NSATSTypesetter answered another object");
+        CHECK([NSATSTypesetter sharedSystemTypesetterForBehavior: (NSTypesetterBehavior) 3] == first,
+              "NSATSTypesetter for a behavior answered another object");
     }
     if (failures) {
         printf("%d check(s) failed\n", failures);

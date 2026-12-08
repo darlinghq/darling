@@ -6,6 +6,7 @@
 #import <Foundation/NSRaise.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTypesetter.h>
+#import <AppKit/NSATSTypesetter.h>
 
 @class NSAttributedString;
 
@@ -31,26 +32,10 @@
     return NSMakeSize(0, 0);
 }
 
-// One instance per receiving class and behavior, so a subclass that inherits this method gets an instance
-// of itself and never replaces the one the base class answers.
+// The system typesetter is one NSATSTypesetter shared by every caller, whatever the receiving class and the requested
+// behavior (NSATSTypesetter owns the instance and keeps no layout state in it).
 + sharedSystemTypesetterForBehavior: (NSTypesetterBehavior) behavior {
-    static NSMutableDictionary *shared = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        shared = [NSMutableDictionary new];
-    });
-
-    NSString *key = [NSString stringWithFormat: @"%p/%ld", self, (long) behavior];
-    @synchronized(shared) {
-        NSTypesetter *typesetter = [shared objectForKey: key];
-        if (typesetter == nil) {
-            typesetter = [[self alloc] init];
-            [typesetter setTypesetterBehavior: behavior];
-            [shared setObject: typesetter forKey: key];
-            [typesetter release];
-        }
-        return typesetter;
-    }
+    return [NSATSTypesetter sharedSystemTypesetter];
 }
 
 + sharedSystemTypesetter {
