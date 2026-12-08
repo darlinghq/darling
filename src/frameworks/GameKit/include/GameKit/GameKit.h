@@ -30,8 +30,8 @@
 // Scoped to the Game Center classes applications commonly bind against, not to
 // Apple's full API -- every entry point here fails, so an
 // unreferenced declaration adds no behaviour and only implies support that does
-// not exist. Protocols follow the same rule and none qualifies, since nothing is
-// presented and no event is delivered; delegates are plain `id`.
+// not exist. The delegate and listener protocols are declared only so that the
+// classes applications write to adopt them can compile; nothing is delivered.
 
 extern NSString *const GKErrorDomain;
 
@@ -41,10 +41,27 @@ typedef NS_ENUM(NSInteger, GKErrorCode) {
 	GKErrorNotSupported = 16,
 };
 
-// Declared as the type of the readonly `status` property; this stub never
-// reports anything but Unknown.
+// Applications read these to follow a match and set the outcome of a participant, so the full set of
+// the public values is kept. No match ever exists in this stub.
 typedef NS_ENUM(NSInteger, GKTurnBasedMatchStatus) {
 	GKTurnBasedMatchStatusUnknown = 0,
+	GKTurnBasedMatchStatusOpen = 1,
+	GKTurnBasedMatchStatusEnded = 2,
+	GKTurnBasedMatchStatusMatching = 3,
+};
+
+typedef NS_ENUM(NSInteger, GKTurnBasedMatchOutcome) {
+	GKTurnBasedMatchOutcomeNone = 0,
+	GKTurnBasedMatchOutcomeQuit = 1,
+	GKTurnBasedMatchOutcomeWon = 2,
+	GKTurnBasedMatchOutcomeLost = 3,
+	GKTurnBasedMatchOutcomeTied = 4,
+	GKTurnBasedMatchOutcomeTimeExpired = 5,
+	GKTurnBasedMatchOutcomeFirst = 6,
+	GKTurnBasedMatchOutcomeSecond = 7,
+	GKTurnBasedMatchOutcomeThird = 8,
+	GKTurnBasedMatchOutcomeFourth = 9,
+	GKTurnBasedMatchOutcomeCustomRange = 0x00FF0000,
 };
 
 // Received from callers via -setViewState:, so the case names are the vocabulary
@@ -59,6 +76,44 @@ typedef NS_ENUM(NSInteger, GKGameCenterViewControllerState) {
 };
 
 @class GKTurnBasedParticipant;
+@class GKTurnBasedMatch;
+@class GKTurnBasedMatchmakerViewController;
+@class GKGameCenterViewController;
+@class GKAchievementViewController;
+
+// The delegate and listener protocols are adopted by application classes. Nothing is ever delivered through
+// them (there is no Game Center service), but the classes have to be able to declare their conformance.
+@protocol GKGameCenterControllerDelegate <NSObject>
+- (void)gameCenterViewControllerDidFinish:(GKGameCenterViewController *)gameCenterViewController;
+@end
+
+@protocol GKAchievementViewControllerDelegate <NSObject>
+- (void)achievementViewControllerDidFinish:(GKAchievementViewController *)viewController;
+@end
+
+@protocol GKTurnBasedMatchmakerViewControllerDelegate <NSObject>
+- (void)turnBasedMatchmakerViewControllerWasCancelled:(GKTurnBasedMatchmakerViewController *)viewController;
+- (void)turnBasedMatchmakerViewController:(GKTurnBasedMatchmakerViewController *)viewController didFailWithError:(NSError *)error;
+@optional
+- (void)turnBasedMatchmakerViewController:(GKTurnBasedMatchmakerViewController *)viewController didFindMatch:(GKTurnBasedMatch *)match;
+- (void)turnBasedMatchmakerViewController:(GKTurnBasedMatchmakerViewController *)viewController playerQuitForMatch:(GKTurnBasedMatch *)match;
+@end
+
+@class GKPlayer;
+
+@protocol GKInviteEventListener <NSObject>
+@optional
+- (void)player:(GKPlayer *)player didRequestMatchWithPlayers:(NSArray<NSString *> *)playerIDsToInvite;
+@end
+
+@protocol GKTurnBasedEventListener <NSObject>
+@optional
+- (void)player:(GKPlayer *)player receivedTurnEventForMatch:(GKTurnBasedMatch *)match didBecomeActive:(BOOL)didBecomeActive;
+- (void)player:(GKPlayer *)player matchEnded:(GKTurnBasedMatch *)match;
+@end
+
+@protocol GKLocalPlayerListener <GKInviteEventListener, GKTurnBasedEventListener>
+@end
 
 @interface GKPlayer : NSObject {
 @package
@@ -81,7 +136,7 @@ typedef NS_ENUM(NSInteger, GKGameCenterViewControllerState) {
 @property (copy) void (^authenticateHandler)(NSViewController *viewController, NSError *error);
 + (GKLocalPlayer *)localPlayer;
 // Listeners are accepted and dropped: nothing in this stub ever delivers an event.
-- (void)registerListener:(id)listener;
+- (void)registerListener:(id<GKLocalPlayerListener>)listener;
 @end
 
 @interface GKAchievement : NSObject {
@@ -133,23 +188,42 @@ typedef NS_ENUM(NSInteger, GKGameCenterViewControllerState) {
 - (void)loadMatchDataWithCompletionHandler:(void (^)(NSData *matchData, NSError *error))completionHandler;
 - (void)endTurnWithNextParticipants:(NSArray<GKTurnBasedParticipant *> *)nextParticipants turnTimeout:(NSTimeInterval)timeout matchData:(NSData *)matchData completionHandler:(void (^)(NSError *error))completionHandler;
 - (void)endMatchInTurnWithMatchData:(NSData *)matchData completionHandler:(void (^)(NSError *error))completionHandler;
+- (void)participantQuitOutOfTurnWithOutcome:(GKTurnBasedMatchOutcome)matchOutcome withCompletionHandler:(void (^)(NSError *error))completionHandler;
+- (void)participantQuitInTurnWithOutcome:(GKTurnBasedMatchOutcome)matchOutcome nextParticipants:(NSArray<GKTurnBasedParticipant *> *)nextParticipants turnTimeout:(NSTimeInterval)timeout matchData:(NSData *)matchData completionHandler:(void (^)(NSError *error))completionHandler;
+@end
+
+@interface GKTurnBasedParticipant : NSObject {
+@package
+	GKPlayer *_player;
+	GKTurnBasedMatchOutcome _matchOutcome;
+}
+@property (readonly, retain) GKPlayer *player;
+@property (assign) GKTurnBasedMatchOutcome matchOutcome;
 @end
 
 @interface GKGameCenterViewController : NSViewController {
 @package
-	id _gameCenterDelegate;
+	id<GKGameCenterControllerDelegate> _gameCenterDelegate;
 	GKGameCenterViewControllerState _viewState;
 }
-@property (assign) id gameCenterDelegate;
+@property (assign) id<GKGameCenterControllerDelegate> gameCenterDelegate;
 @property (assign) GKGameCenterViewControllerState viewState;
+@end
+
+// Deprecated on macOS in favour of GKGameCenterViewController, but applications still declare it.
+@interface GKAchievementViewController : NSViewController {
+@package
+	id _achievementDelegate;
+}
+@property (assign) id<GKAchievementViewControllerDelegate> achievementDelegate;
 @end
 
 @interface GKTurnBasedMatchmakerViewController : NSViewController {
 @package
-	id _turnBasedMatchmakerDelegate;
+	id<GKTurnBasedMatchmakerViewControllerDelegate> _turnBasedMatchmakerDelegate;
 	BOOL _showExistingMatches;
 }
-@property (assign) id turnBasedMatchmakerDelegate;
+@property (assign) id<GKTurnBasedMatchmakerViewControllerDelegate> turnBasedMatchmakerDelegate;
 @property (assign) BOOL showExistingMatches;
 - (instancetype)initWithMatchRequest:(GKMatchRequest *)request;
 @end
