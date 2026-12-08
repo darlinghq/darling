@@ -66,5 +66,6 @@ P=$TOP/src/libpef
 ${CC:-cc} -std=c99 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion -I"$P/include" -I"$OUT" -o "$OUT/roundtrip" \
 	"$HERE/roundtrip.c" "$P/pef.c" "$P/pef_pidata.c" "$P/pef_loader.c" "$P/pef_reloc.c" "$P/pef_prepare.c" "$P/pef_exports.c"
 "$OUT/roundtrip" "$OUT/container.bin" "$OUT/rseg0.bin"
+python3 -B -I "$HERE/test_mutations.py" "$OUT"
 echo "fixture: $OUT/cfm68k (data fork), $OUT/cfm68k.rsrc (resource fork)"
 echo PASS
