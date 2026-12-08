@@ -25,7 +25,8 @@
 /*
  * Geometric functions on floating-point vectors: dot, length,
  * length_squared, distance, distance_squared, normalize, cross, project,
- * reflect and refract.
+ * reflect and refract. The older vector_ spellings of dot, length, distance,
+ * normalize and cross are provided as well.
  */
 
 #define SIMD_GEOMETRY(V, S, N)                                                \
@@ -35,6 +36,11 @@ SIMD_FN S simd_length(V x) { return __builtin_elementwise_sqrt(simd_dot(x, x)); 
 SIMD_FN S simd_distance_squared(V x, V y) { return simd_length_squared(x - y); }\
 SIMD_FN S simd_distance(V x, V y) { return simd_length(x - y); }              \
 SIMD_FN V simd_normalize(V x) { return x * ((S)1 / simd_length(x)); }         \
+SIMD_FN S vector_dot(V x, V y) { return simd_dot(x, y); }                     \
+SIMD_FN S vector_length(V x) { return simd_length(x); }                       \
+SIMD_FN S vector_length_squared(V x) { return simd_length_squared(x); }       \
+SIMD_FN S vector_distance(V x, V y) { return simd_distance(x, y); }           \
+SIMD_FN V vector_normalize(V x) { return simd_normalize(x); }                 \
 SIMD_FN V simd_project(V x, V y) { return y * (simd_dot(x, y) / simd_dot(y, y)); }\
 SIMD_FN V simd_reflect(V x, V n) { return x - (S)2 * simd_dot(x, n) * n; }    \
 SIMD_FN V simd_refract(V x, V n, S eta) {                                     \
@@ -61,5 +67,7 @@ SIMD_FN simd_float3 simd_cross(simd_float3 x, simd_float3 y) {
 SIMD_FN simd_double3 simd_cross(simd_double3 x, simd_double3 y) {
     return (simd_double3){x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x};
 }
+SIMD_FN simd_float3 vector_cross(simd_float3 x, simd_float3 y) { return simd_cross(x, y); }
+SIMD_FN simd_double3 vector_cross(simd_double3 x, simd_double3 y) { return simd_cross(x, y); }
 
 #endif

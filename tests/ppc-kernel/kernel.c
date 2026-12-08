@@ -29,6 +29,11 @@ extern long sys_setsockopt(int fd, int level, int optname, const void* optval, i
 extern long sys_sendto_nocancel(int fd, const void* buffer, unsigned long length, int flags, const void* to, int tolen);
 extern long sys_recvfrom_nocancel(int fd, void* buf, unsigned long len, int flags, void* from, int* socklen);
 extern long sys_poll(void* fds, unsigned int nfds, int timeout);
+extern long sys_munmap(void* addr, unsigned long len);
+extern long sys_mprotect(void* addr, unsigned long len, int prot);
+extern void* sys_mmap(void* start, unsigned long len, int prot, int flags, int fd, long long pos);
+extern long sys_select(int nfds, void* rfds, void* wfds, void* efds, void* timeout);
+extern long sys_pselect(int nfds, void* rfds, void* wfds, void* efds, const void* timeout, const void* mask);
 extern long sys_ioctl(int fd, int cmd, void* arg);
 extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
@@ -64,6 +69,16 @@ struct darwin_sockaddr_in
 
 static void socket_calls(void);
 static void poll_and_ioctl(void);
+static void select_calls(void);
+static void jit_protection(const char** envp);
+
+// Darwin's fd_set (FD_SETSIZE 1024): 32-bit words, descriptor n being bit n % 32 of word n / 32
+struct darwin_fdset
+{
+	uint32_t bits[32];
+};
+#define FD_SET_BIT(set, n) ((set).bits[(n) / 32] |= 1u << ((n) % 32))
+#define FD_TEST_BIT(set, n) (((set).bits[(n) / 32] >> ((n) % 32)) & 1)
 
 // Darwin's struct pollfd and the ioctls with an int argument
 struct darwin_pollfd
@@ -152,6 +167,8 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
 	socket_calls();
 	poll_and_ioctl();
+	select_calls();
+	jit_protection(envp);
 	iovec_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
@@ -446,4 +463,119 @@ static void poll_and_ioctl(void)
 	CHECK(sys_ioctl(fds[0], DARWIN_FIONBIO, &on) == 0 && on == 1);
 	CHECK(sys_read(fds[0], buf, 4) == 3);
 	CHECK(sys_read(fds[0], buf, 4) == -35 /* EAGAIN */);
+}
+
+// select() and pselect() with fd_set words, a timeval and a timespec, and a signal mask: the kernel reads the sets and
+// writes the ready descriptors back, each word of which has to read as it does on Darwin (a descriptor of the second
+// and third word among them)
+static void select_calls(void)
+{
+	int fds[2];
+	CHECK(__pipe(fds) == 0);
+	CHECK(ppc_kernel_bsd(4, fds[1], (long) "xyz", 3) == 3);
+	int high = (int) ppc_kernel_bsd(90 /* SYS_dup2 */, fds[0], 70, 0);
+	CHECK(high == 70);
+
+	struct darwin_fdset r = { { 0 } }, w = { { 0 } };
+	struct { int32_t tv_sec; int32_t tv_usec; } tv = { 1, 0 };
+	FD_SET_BIT(r, fds[0]);
+	FD_SET_BIT(r, high);
+	FD_SET_BIT(w, fds[1]);
+	CHECK(sys_select(high + 1, &r, &w, NULL, &tv) == 3);
+	CHECK(FD_TEST_BIT(r, fds[0]) && FD_TEST_BIT(r, high) && FD_TEST_BIT(w, fds[1]));
+	CHECK(r.bits[0] == (1u << fds[0]) && r.bits[2] == (1u << (high - 64)) && r.bits[1] == 0);
+
+	// nothing to read on the write end: a timeout that clears the set
+	memset(&r, 0, sizeof(r));
+	FD_SET_BIT(r, fds[1]);
+	tv.tv_sec = 0;
+	tv.tv_usec = 10000;
+	CHECK(sys_select(fds[1] + 1, &r, NULL, NULL, &tv) == 0);
+	CHECK(!FD_TEST_BIT(r, fds[1]));
+
+	// a descriptor that is not open: EBADF
+	memset(&r, 0, sizeof(r));
+	FD_SET_BIT(r, 500);
+	tv.tv_usec = 0;
+	CHECK(sys_select(501, &r, NULL, NULL, &tv) == -9 /* EBADF */);
+
+	// pselect with a timespec and an empty signal mask
+	struct { int32_t tv_sec; int32_t tv_nsec; } ts = { 0, 10000000 };
+	uint32_t mask = 0;
+	memset(&r, 0, sizeof(r));
+	memset(&w, 0, sizeof(w));
+	FD_SET_BIT(r, fds[0]);
+	FD_SET_BIT(r, high);
+	FD_SET_BIT(w, fds[1]);
+	CHECK(sys_pselect(high + 1, &r, &w, NULL, &ts, &mask) == 3);
+	CHECK(r.bits[0] == (1u << fds[0]) && r.bits[2] == (1u << (high - 64)) && FD_TEST_BIT(w, fds[1]));
+	memset(&r, 0, sizeof(r));
+	FD_SET_BIT(r, fds[1]);
+	CHECK(sys_pselect(fds[1] + 1, &r, NULL, NULL, &ts, NULL) == 0 && !FD_TEST_BIT(r, fds[1]));
+
+	sys_close_nocancel(high);
+	sys_close_nocancel(fds[0]);
+	sys_close_nocancel(fds[1]);
+}
+
+// ppc_kernel_count (start.s): a loop of n times eight additions, in this program's read-only text, and between
+// ppc_kernel_count_begin and ppc_kernel_count_end
+extern long ppc_kernel_count(long n);
+extern char ppc_kernel_count_begin[], ppc_kernel_count_end[];
+
+static long long count_time_ns(long (*loop)(long), long n)
+{
+	struct { long s, ns; } t0, t1;
+	long long best = -1;
+	for (int run = 0; run < 3; run++) {
+		clock_gettime(1, &t0);
+		CHECK(loop(n) == n * 8);
+		clock_gettime(1, &t1);
+		long long ns = (t1.s - t0.s) * 1000000000LL + (t1.ns - t0.ns);
+		if (best < 0 || ns < best)
+			best = ns;
+	}
+	return best;
+}
+
+// The core that runs the program skips the check that a block of code did not change for the code of pages it is told
+// are read-only: the text of this program (its protection comes from the loader) and a page the program maps and then
+// makes read-only. The same loop in a page that stays writable is checked each time it runs, which takes it about twice
+// as long or more on the JIT core, so it must not run as fast as the loop in the text. The other cores do not check
+// anything, and the loops take the same time.
+static void jit_protection(const char** envp)
+{
+	int jit = 0;
+	for (int i = 0; envp[i]; i++)
+		if (strcmp(envp[i], "DARLING_PPC_CORE=jit") == 0)
+			jit = 1;
+
+	const unsigned long size = ppc_kernel_count_end - ppc_kernel_count_begin;
+	// PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON
+	char* page = sys_mmap(NULL, 4096, 7, 0x1002, -1, 0);
+	if ((unsigned long) page > (unsigned long) -4096)
+		__simple_printf("ppc-kernel: mmap failed with %d\n", (int) (long) page);
+	CHECK((unsigned long) page < (unsigned long) -4096 && size <= 4096);
+	if ((unsigned long) page >= (unsigned long) -4096)
+		return;
+	memcpy(page, ppc_kernel_count_begin, size);
+	// the instruction cache of the program's own writes: dcbst, sync, icbi, isync for each cache line
+	for (unsigned long off = 0; off < size; off += 32) {
+		__asm__ volatile ("dcbst 0, %0; sync; icbi 0, %0; sync; isync" : : "r" (page + off) : "memory");
+	}
+	const long n = 3000000;
+	long (*writable)(long) = (long (*)(long)) page;
+	CHECK(writable(4) == 32);
+	long long in_text = count_time_ns(ppc_kernel_count, n);
+	long long in_writable = count_time_ns(writable, n);
+	// the same page made read-only is as fast as the text
+	CHECK(sys_mprotect(page, 4096, 5) == 0);
+	long long in_read_only = count_time_ns(writable, n);
+	__simple_printf("ppc-kernel: loop in text %d us, in a writable page %d us, in a read-only page %d us\n",
+		(int) (in_text / 1000), (int) (in_writable / 1000), (int) (in_read_only / 1000));
+	if (jit) {
+		CHECK(in_writable * 2 > in_text * 3);
+		CHECK(in_read_only * 3 < in_writable * 2);
+	}
+	sys_munmap(page, 4096);
 }

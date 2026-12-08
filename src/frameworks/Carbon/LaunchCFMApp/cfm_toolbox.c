@@ -79,7 +79,7 @@ static void put32(uint8_t *p, uint32_t v)
 static const char *scratch_block(const struct cfm_bridge_env *env, const char *routine, uint32_t length,
 	uint32_t *address, uint8_t **block)
 {
-	if (env->tb == NULL || env->tb->scratch == NULL)
+	if (env->tb == NULL || env->tb->scratch == NULL || env->guest == NULL)
 		return refusal(routine, "this environment has no guest memory for ", "the parameters of Darling's Carbon");
 	*address = env->tb->scratch(env->tb->ctx, length);
 	if (*address == 0 || (*block = env->guest(env->ctx, *address, length)) == NULL)
@@ -210,6 +210,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle)
 	const char *m;
 
 	(void)result;
+	if (env->guest == NULL)
+		return refusal("GetWTitle", "this environment cannot access guest memory", "");
 	if ((title = env->guest(env->ctx, args[1], STR255_SIZE)) == NULL)
 		return refusal("GetWTitle", "title does not point to 256 bytes of guest memory", "");
 	if ((m = scratch_block(env, "GetWTitle", 4, &block_at, &block)) != NULL)
@@ -310,6 +312,8 @@ static const char *no_desktop_database(const struct cfm_bridge_env *env, const u
 
 	if (args[0] == 0)
 		err = PARAM_ERR;
+	else if (env->guest == NULL)
+		return refusal(routine, "this environment cannot access guest memory", "");
 	else if ((block = env->guest(env->ctx, args[0], IORESULT_END)) == NULL)
 		return refusal(routine, "the parameter block is not in guest memory", "");
 	else
@@ -493,6 +497,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
 	uint8_t *block, *offset = NULL, *handle = NULL;
 	const char *m;
 
+	if ((args[2] != 0 || args[0] != 0) && env->guest == NULL)
+		return refusal("GetScrap", "this environment cannot access guest memory", "");
 	if (args[2] != 0 && (offset = env->guest(env->ctx, args[2], 4)) == NULL)
 		return refusal("GetScrap", "offset does not point into guest memory", "");
 	if (args[0] != 0 && (handle = env->guest(env->ctx, args[0], 4)) == NULL)
@@ -603,6 +609,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_delay)
 	const char *m;
 
 	(void)result;
+	if (args[1] != 0 && env->guest == NULL)
+		return refusal("Delay", "this environment cannot access guest memory", "");
 	if (args[1] != 0 && (final = env->guest(env->ctx, args[1], 4)) == NULL)
 		return refusal("Delay", "finalTicks does not point into guest memory", "");
 	while (nanosleep(&left, &left) != 0 && errno == EINTR)

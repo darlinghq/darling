@@ -15,6 +15,9 @@ on:
     - 'src/startup/mldr/**'
     - 'tests/mldr/ppc_*.c'
     - 'tests/mldr/m68k_*.c'
+    - 'src/libpef/**'
+    - 'src/frameworks/Carbon/LaunchCFMApp/**'
+    - 'tests/ppc-cfm/**'
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
     - 'src/external/moira'
@@ -36,6 +39,9 @@ on:
     - 'src/startup/mldr/**'
     - 'tests/mldr/ppc_*.c'
     - 'tests/mldr/m68k_*.c'
+    - 'src/libpef/**'
+    - 'src/frameworks/Carbon/LaunchCFMApp/**'
+    - 'tests/ppc-cfm/**'
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
     - 'src/external/moira'
@@ -117,14 +123,14 @@ jobs:
     # host cannot run it, and classic_gen and macfork when PyYAML, Multiversal or user xattrs are missing, all of
     # which this job provides. The two steps run even when a PowerPC step before them failed, as long as the configure
     # worked, so that the 68k and classic results are reported on their own.
-    - name: Build and run the 68k engine test
+    - name: Build and run the 68k engine tests
       if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
       run: |
         set -o pipefail
-        cmake --build build --parallel "$(nproc)" --target mldr_m68k_engine_test
-        ctest --test-dir build -R '^mldr_m68k_engine$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
-        grep -qE 'tests passed(, 0 tests failed)? out of 1' "$RUNNER_TEMP/ctest-m68k.log"
-        if grep -qE 'did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-m68k.log"; then echo "::error::the 68k engine test did not run"; exit 1; fi
+        cmake --build build --parallel "$(nproc)" --target mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call
+        ctest --test-dir build -R '^(mldr_m68k_engine|cfm_m68k_launch|cfm_m68k_call)$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 3' "$RUNNER_TEMP/ctest-m68k.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-m68k.log"; then echo "::error::a 68k engine test did not run"; exit 1; fi
 
     - name: Build and run the classic Mac OS host tests
       if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
