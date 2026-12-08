@@ -26,10 +26,13 @@ struct mock_port {
 	uint32_t graf_procs;
 };
 
+#define MOCK_PORT_CAP 32
+
 static struct {
-	struct mock_port ports[16];
+	struct mock_port ports[MOCK_PORT_CAP];
 	struct mock_port *cur;
-	unsigned live_count, new_calls, dispose_calls, ptr_disposes;
+	unsigned live_count, new_calls, dispose_calls, ptr_disposes, bad_access;
+	int fail_new_port;
 	size_t heap_used;
 	int16_t seen_font, seen_size;
 	uint8_t seen_face;
@@ -68,7 +71,7 @@ static const struct classic_carbon mock_carbon = {
 static struct mock_port *alloc_mock_port(struct classic_qd_rect r)
 {
 	size_t i;
-	for (i = 0; i < 16; i++) {
+	for (i = 0; i < MOCK_PORT_CAP; i++) {
 		if (!qd_state.ports[i].live) {
 			qd_state.ports[i] = (struct mock_port){
 				.live = 1, .port_rect = r, .pix_bounds = r, .pen_size = { 1, 1 },
@@ -82,46 +85,152 @@ static struct mock_port *alloc_mock_port(struct classic_qd_rect r)
 	return NULL;
 }
 
-static void *q_new_port(void *ctx, struct classic_qd_rect *b) { (void)ctx; qd_state.new_calls++; return alloc_mock_port(*b); }
+static struct mock_port *chk_live(void *p)
+{
+	struct mock_port *mp = p;
+	if (!mp || !mp->live) {
+		qd_state.bad_access++;
+		return NULL;
+	}
+	return mp;
+}
+
+static void *q_new_port(void *ctx, struct classic_qd_rect *b)
+{
+	(void)ctx;
+	qd_state.new_calls++;
+	return qd_state.fail_new_port ? NULL : alloc_mock_port(*b);
+}
 static void q_dispose_port(void *ctx, void *p)
 {
 	struct mock_port *mp = p;
 	(void)ctx;
 	if (mp && mp->live) { mp->live = 0; qd_state.live_count--; qd_state.dispose_calls++; }
+	else qd_state.bad_access++;
 }
 static void q_set_port(void *ctx, void *p) { (void)ctx; qd_state.cur = p; }
 static void *q_get_port(void *ctx) { (void)ctx; return qd_state.cur; }
 static int q_is_valid(void *ctx, void *p) { (void)ctx; return p && ((struct mock_port *)p)->live; }
-static void q_get_bounds(void *ctx, void *p, struct classic_qd_rect *o) { (void)ctx; *o = ((struct mock_port *)p)->port_rect; }
-static void q_set_bounds(void *ctx, void *p, const struct classic_qd_rect *r) { (void)ctx; ((struct mock_port *)p)->port_rect = *r; }
-static void q_get_pix_bounds(void *ctx, void *p, struct classic_qd_rect *o) { (void)ctx; *o = ((struct mock_port *)p)->pix_bounds; }
-static void q_get_pen_loc(void *ctx, void *p, struct classic_qd_point *o) { (void)ctx; *o = ((struct mock_port *)p)->pen_loc; }
-static void q_set_pen_loc(void *ctx, void *p, struct classic_qd_point pt) { (void)ctx; ((struct mock_port *)p)->pen_loc = pt; }
-static void q_get_pen_size(void *ctx, void *p, struct classic_qd_point *o) { (void)ctx; *o = ((struct mock_port *)p)->pen_size; }
-static void q_set_pen_size(void *ctx, void *p, struct classic_qd_point pt) { (void)ctx; ((struct mock_port *)p)->pen_size = pt; }
-static int16_t q_get_pen_mode(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->pen_mode; }
-static void q_set_pen_mode(void *ctx, void *p, int16_t m) { (void)ctx; ((struct mock_port *)p)->pen_mode = m; }
-static int16_t q_get_pen_vis(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->pen_vis; }
-static void q_set_pen_vis(void *ctx, void *p, int16_t v) { (void)ctx; ((struct mock_port *)p)->pen_vis = v; }
-static int16_t q_get_font(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->text_font; }
-static void q_set_font(void *ctx, void *p, int16_t f) { (void)ctx; ((struct mock_port *)p)->text_font = f; }
-static uint8_t q_get_face(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->text_face; }
-static void q_set_face(void *ctx, void *p, uint8_t f) { (void)ctx; ((struct mock_port *)p)->text_face = f; }
-static int16_t q_get_tmode(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->text_mode; }
-static void q_set_tmode(void *ctx, void *p, int16_t m) { (void)ctx; ((struct mock_port *)p)->text_mode = m; }
-static int16_t q_get_tsize(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->text_size; }
-static void q_set_tsize(void *ctx, void *p, int16_t s) { (void)ctx; ((struct mock_port *)p)->text_size = s; }
-static void q_get_fg(void *ctx, void *p, struct classic_qd_rgb *o) { (void)ctx; *o = ((struct mock_port *)p)->fg_rgb; }
-static void q_set_fg(void *ctx, void *p, const struct classic_qd_rgb *c) { (void)ctx; ((struct mock_port *)p)->fg_rgb = *c; }
-static void q_get_bg(void *ctx, void *p, struct classic_qd_rgb *o) { (void)ctx; *o = ((struct mock_port *)p)->bk_rgb; }
-static void q_set_bg(void *ctx, void *p, const struct classic_qd_rgb *c) { (void)ctx; ((struct mock_port *)p)->bk_rgb = *c; }
-static void q_set_fgi(void *ctx, void *p, int32_t c) { (void)ctx; ((struct mock_port *)p)->fg_index = c; }
-static void q_set_bgi(void *ctx, void *p, int32_t c) { (void)ctx; ((struct mock_port *)p)->bk_index = c; }
-static int16_t q_get_frac(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->frac_hpen; }
-static void q_set_frac(void *ctx, void *p, int16_t f) { (void)ctx; ((struct mock_port *)p)->frac_hpen = f; }
-static int16_t q_get_chex(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->ch_extra; }
-static uint32_t q_get_procs(void *ctx, void *p) { (void)ctx; return ((struct mock_port *)p)->graf_procs; }
-static void q_set_procs(void *ctx, void *p, uint32_t g) { (void)ctx; ((struct mock_port *)p)->graf_procs = g; }
+static void q_get_bounds(void *ctx, void *p, struct classic_qd_rect *o)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) *o = mp->port_rect;
+}
+static void q_set_bounds(void *ctx, void *p, const struct classic_qd_rect *r)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->port_rect = *r;
+}
+static void q_get_pix_bounds(void *ctx, void *p, struct classic_qd_rect *o)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) *o = mp->pix_bounds;
+}
+static void q_get_pen_loc(void *ctx, void *p, struct classic_qd_point *o)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) *o = mp->pen_loc;
+}
+static void q_set_pen_loc(void *ctx, void *p, struct classic_qd_point pt)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->pen_loc = pt;
+}
+static void q_get_pen_size(void *ctx, void *p, struct classic_qd_point *o)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) *o = mp->pen_size;
+}
+static void q_set_pen_size(void *ctx, void *p, struct classic_qd_point pt)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->pen_size = pt;
+}
+static int16_t q_get_pen_mode(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->pen_mode : 0;
+}
+static void q_set_pen_mode(void *ctx, void *p, int16_t m)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->pen_mode = m;
+}
+static int16_t q_get_pen_vis(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->pen_vis : 0;
+}
+static void q_set_pen_vis(void *ctx, void *p, int16_t v)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->pen_vis = v;
+}
+static int16_t q_get_font(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->text_font : 0;
+}
+static void q_set_font(void *ctx, void *p, int16_t f)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->text_font = f;
+}
+static uint8_t q_get_face(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->text_face : 0;
+}
+static void q_set_face(void *ctx, void *p, uint8_t f)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->text_face = f;
+}
+static int16_t q_get_tmode(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->text_mode : 0;
+}
+static void q_set_tmode(void *ctx, void *p, int16_t m)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->text_mode = m;
+}
+static int16_t q_get_tsize(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->text_size : 0;
+}
+static void q_set_tsize(void *ctx, void *p, int16_t s)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->text_size = s;
+}
+static void q_get_fg(void *ctx, void *p, struct classic_qd_rgb *o)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) *o = mp->fg_rgb;
+}
+static void q_set_fg(void *ctx, void *p, const struct classic_qd_rgb *c)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->fg_rgb = *c;
+}
+static void q_get_bg(void *ctx, void *p, struct classic_qd_rgb *o)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) *o = mp->bk_rgb;
+}
+static void q_set_bg(void *ctx, void *p, const struct classic_qd_rgb *c)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->bk_rgb = *c;
+}
+static void q_set_fgi(void *ctx, void *p, int32_t c)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->fg_index = c;
+}
+static void q_set_bgi(void *ctx, void *p, int32_t c)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->bk_index = c;
+}
+static int16_t q_get_frac(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->frac_hpen : 0;
+}
+static void q_set_frac(void *ctx, void *p, int16_t f)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->frac_hpen = f;
+}
+static int16_t q_get_chex(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->ch_extra : 0;
+}
+static uint32_t q_get_procs(void *ctx, void *p)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; return mp ? mp->graf_procs : 0;
+}
+static void q_set_procs(void *ctx, void *p, uint32_t g)
+{
+	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->graf_procs = g;
+}
 
 static const struct classic_qd_host mock_qd = {
 	NULL, q_new_port, q_dispose_port, q_set_port, q_get_port, q_is_valid,
@@ -384,7 +493,145 @@ int main(void)
 	classic_grafport_unwrap(&gp, gw_shadow);
 	CHECK("unwrap frees framework shadow and aux without disposing Carbon port",
 		qd_state.ptr_disposes == out + 2 && raw->live && call_get_port() == 0);
+	q_dispose_port(NULL, raw);
 	call_ptr(0xA873, 0);
+
+	/* 8. Regressions: PortSize -> InitPort preserves even rowBytes/bounds; OOM OpenPort keeps existing port. */
+	call_ptr(0xA86F, MY_PORT);
+	call_i16_i16(0xA876, 200, 120);
+	call_ptr(0xA86D, MY_PORT);  /* InitPort after PortSize(200, 120) */
+	CHECK("InitPort after PortSize keeps bitmap rowBytes 80 (even) and resets portRect",
+		classic_get16(gm(MY_PORT + CLASSIC_GP_PORTBITS_ROWBYTES)) == 80u
+		&& rect_is(MY_PORT + CLASSIC_GP_PORTBITS_BOUNDS, 0, 0, 480, 640)
+		&& rect_is(MY_PORT + CLASSIC_GP_PORTRECT, 0, 0, 480, 640));
+	raw = alloc_mock_port((struct classic_qd_rect){ 0, 0, 100, 200 });
+	gw_shadow = classic_grafport_wrap(&gp, raw, NULL, 0, 0);
+	CHECK("1-bit wrap rounds odd byte width 25 up to even rowBytes 26",
+		gw_shadow != 0 && (classic_get16(gm(gw_shadow + CLASSIC_GP_PORTBITS_ROWBYTES)) & 0x3FFFu) == 26u);
+	classic_grafport_unwrap(&gp, gw_shadow);
+	q_dispose_port(NULL, raw);
+
+	classic_put16(gm(MY_PORT + CLASSIC_GP_TXFONT), 55);
+	out = qd_state.dispose_calls;
+	qd_state.fail_new_port = 1;
+	call_ptr(0xA86F, MY_PORT);  /* OpenPort OOM on existing storage */
+	qd_state.fail_new_port = 0;
+	CHECK("OpenPort OOM leaves existing open port and current port intact",
+		qd_state.dispose_calls == out && call_get_port() == MY_PORT
+		&& classic_get16(gm(MY_PORT + CLASSIC_GP_TXFONT)) == 55);
+
+	/* 9. Active-port dirty fields preserved across SetPort switches and SetPort(NULL); extended field sync. */
+	call_ptr(0xAA00, MY_CPORT);
+	call_ptr(0xA873, MY_PORT);
+	classic_put16(gm(MY_PORT + CLASSIC_GP_TXFONT), 77);
+	classic_put16(gm(MY_PORT + CLASSIC_GP_PNMODE), 10);
+	classic_put16(gm(MY_PORT + CLASSIC_GP_PNVIS), (uint16_t)-2);
+	classic_put16(gm(MY_PORT + CLASSIC_GP_TXMODE), 3);
+	classic_put32(gm(MY_PORT + CLASSIC_GP_FGCOLOR), 409);
+	classic_put32(gm(MY_PORT + CLASSIC_GP_BKCOLOR), 273);
+	classic_put32(gm(MY_PORT + CLASSIC_GP_GRAFPROCS), 0x00040080u);
+	raw = classic_grafport_to_carbon(&gp, gm(MY_PORT));
+	call_ptr(0xA873, MY_CPORT);  /* SetPort(&myCPort) without DrawString */
+	CHECK("active port dirty fields sync to Carbon on SetPort switch",
+		raw && raw->text_font == 77 && raw->pen_mode == 10 && raw->pen_vis == -2
+		&& raw->text_mode == 3 && raw->fg_index == 409 && raw->bk_index == 273
+		&& raw->graf_procs == 0x00040080u);
+	classic_put16(gm(MY_CPORT + CLASSIC_CGP_PNLOCHFRAC), 0x4000u);
+	classic_put16(gm(MY_CPORT + CLASSIC_CGP_RGBBKCOLOR), 0xAAAAu);
+	classic_put16(gm(MY_CPORT + CLASSIC_CGP_RGBBKCOLOR + 2u), 0xBBBBu);
+	classic_put16(gm(MY_CPORT + CLASSIC_CGP_RGBBKCOLOR + 4u), 0xCCCCu);
+	call_ptr(0xA873, 0);         /* SetPort(NULL) syncs active CGrafPort */
+	raw = classic_grafport_to_carbon(&gp, gm(MY_CPORT));
+	CHECK("CGrafPort pnLocHFrac and rgbBkColor sync on SetPort(NULL)",
+		raw && raw->frac_hpen == 0x4000 && raw->bk_rgb.red == 0xAAAAu
+		&& raw->bk_rgb.green == 0xBBBBu && raw->bk_rgb.blue == 0xCCCCu);
+	call_ptr(0xA873, MY_PORT);
+	*gm(STR_AT) = 1; *gm(STR_AT + 1) = 'A';
+	call_ptr(0xA884, STR_AT);
+	CHECK("switching back to MY_PORT preserves dirty txFont 77 across DrawString",
+		qd_state.seen_font == 77 && classic_get16(gm(MY_PORT + CLASSIC_GP_TXFONT)) == 77);
+	classic_put16(gm(MY_PORT + CLASSIC_GP_TXFONT), 78);
+	classic_SetPort(gm(MY_CPORT));
+	raw = classic_grafport_to_carbon(&gp, gm(MY_PORT));
+	CHECK("direct classic_SetPort flushes active dirty txFont to Carbon", raw && raw->text_font == 78);
+	classic_SetPort(gm(MY_PORT));
+	classic_put16(gm(MY_PORT + CLASSIC_GP_TXFONT), 77);
+	classic_SetPort(gm(MY_CPORT));
+	classic_SetPort(gm(MY_PORT));
+
+	/* 10. Stale wrapped Carbon port safety in SetPort, InitPort, and before-trap qd.thePort update. */
+	raw = alloc_mock_port((struct classic_qd_rect){ 0, 0, 80, 120 });
+	q_set_port(NULL, raw);
+	gw_shadow = call_get_port();
+	raw->live = 0; qd_state.live_count--;  /* Externally disposed without unwrapping */
+	classic_grafport_before(&gp);
+	CHECK("classic_grafport_before clears stale current wrapped port and qd.thePort",
+		classic_get32(gm(THE_PORT_SLOT)) == 0 && classic_grafport_current(&gp) == 0 && qd_state.bad_access == 0);
+
+	raw = alloc_mock_port((struct classic_qd_rect){ 0, 0, 80, 120 });
+	q_set_port(NULL, raw);
+	gw_shadow = call_get_port();
+	raw->live = 0; qd_state.live_count--;
+	call_ptr(0xA873, 0);  /* SetPort(NULL) with stale current wrapped port */
+	CHECK("SetPort(NULL) removes stale current wrapped port cleanly",
+		classic_get32(gm(THE_PORT_SLOT)) == 0 && qd_state.bad_access == 0);
+
+	raw = alloc_mock_port((struct classic_qd_rect){ 0, 0, 80, 120 });
+	q_set_port(NULL, raw);
+	gw_shadow = call_get_port();
+	raw->live = 0; qd_state.live_count--;
+	call_ptr(0xAA01, gw_shadow);  /* InitCPort on stale current wrapped port */
+	call_ptr(0xA873, MY_PORT);    /* SetPort(&myPort) with stale current */
+	CHECK("InitCPort/SetPort reject stale current wrapped port and clear slot",
+		classic_get32(gm(THE_PORT_SLOT)) == MY_PORT && call_get_port() == MY_PORT && qd_state.bad_access == 0);
+
+	raw = alloc_mock_port((struct classic_qd_rect){ 0, 0, 80, 120 });
+	gw_shadow = classic_grafport_wrap(&gp, raw, NULL, 1, 0);
+	raw->live = 0; qd_state.live_count--;
+	call_ptr(0xA873, gw_shadow);  /* SetPort to stale non-current wrapped target */
+	call_ptr(0xAA01, gw_shadow);  /* InitCPort on stale non-current wrapped target */
+	CHECK("SetPort/InitCPort reject stale non-current wrapped target without UAF and keep MY_PORT",
+		call_get_port() == MY_PORT && qd_state.bad_access == 0);
+
+	/* 11. Kind mismatch InitPort/InitCPort, double CloseCPort, re-open, negative SetOrigin, >16 ports. */
+	call_ptr(0xA86D, MY_CPORT);  /* InitPort on CGrafPort */
+	call_ptr(0xAA01, MY_PORT);   /* InitCPort on GrafPort */
+	CHECK("mismatched InitPort/InitCPort keep txFont/pnLocHFrac intact",
+		classic_get16(gm(MY_PORT + CLASSIC_GP_TXFONT)) == 77
+		&& classic_get16(gm(MY_CPORT + CLASSIC_CGP_PNLOCHFRAC)) == 0x4000u);
+	call_i16_i16(0xA878, -30, -40);  /* SetOrigin(-30, -40) */
+	CHECK("negative SetOrigin updates portRect and portBits.bounds",
+		rect_is(MY_PORT + CLASSIC_GP_PORTRECT, -40, -30, 440, 610)
+		&& rect_is(MY_PORT + CLASSIC_GP_PORTBITS_BOUNDS, -40, -30, 440, 610));
+	out = qd_state.live_count;
+	call_ptr(0xA86F, MY_PORT);   /* re-open already-open MY_PORT */
+	CHECK("re-opening already-open MY_PORT replaces backing port cleanly",
+		qd_state.live_count == out && call_get_port() == MY_PORT);
+	call_ptr(0xA87D, MY_PORT);   /* ClosePort */
+	call_ptr(0xA86F, MY_PORT);   /* re-open closed MY_PORT */
+	CHECK("re-opening closed MY_PORT succeeds", call_get_port() == MY_PORT && qd_state.live_count == out);
+	call_ptr(0xA87D, MY_PORT);
+	call_ptr(0xAA02, MY_CPORT);
+	call_ptr(0xAA02, MY_CPORT);  /* double CloseCPort */
+	CHECK("double CloseCPort leaves 0 live ports", qd_state.live_count == 0 && call_get_port() == 0);
+
+	{
+		uint32_t multi[20];
+		size_t i;
+		for (i = 0; i < 20; i++) {
+			multi[i] = 0x40000u + (uint32_t)i * CLASSIC_GRAFPORT_SIZE;
+			call_ptr(0xA86F, multi[i]);
+		}
+		CHECK(">16 simultaneous OpenPort calls grow port map", qd_state.live_count == 20 && call_get_port() == multi[19]);
+		call_ptr(0xA87D, multi[3]);  /* non-LIFO swap-remove */
+		call_ptr(0xA873, multi[19]);
+		CHECK("non-LIFO ClosePort preserves lookup of swapped-down last port",
+			qd_state.live_count == 19 && call_get_port() == multi[19]);
+		for (i = 0; i < 20; i++)
+			if (i != 3) call_ptr(0xA87D, multi[i]);
+		CHECK("closing all multi-ports leaves 0 live and 0 bad accesses",
+			qd_state.live_count == 0 && qd_state.bad_access == 0);
+	}
 
 	classic_grafport_free(&gp);
 	classic_mem_free(&mem);
