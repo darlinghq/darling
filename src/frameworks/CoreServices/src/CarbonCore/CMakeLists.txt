@@ -72,7 +72,8 @@ add_framework(CarbonCore
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	darling_ppc_library(CarbonCore
-		SOURCES ${CarbonCore_SRCS}
+		# CFMLoaderHook.c: the registration hook of GetSharedLibrary and FindSymbol, in this slice only
+		SOURCES ${CarbonCore_SRCS} CFMLoaderHook.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 		DEFINITIONS -DU_SHOW_CPLUSPLUS_API=1

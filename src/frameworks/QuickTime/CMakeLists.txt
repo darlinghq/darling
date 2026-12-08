@@ -40,10 +40,9 @@ add_framework(QuickTime
 if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
     # Movie Toolbox tests require the 32-bit public API,
     # including when the regular build also enables x86_64.
+    # Programs are 64-bit only, so these name their slice.
     function(add_quicktime_i386_executable name)
-        set(DARLING_ARCHS_64BIT "")
-        set(DARLING_ARCHS_32BIT i386)
-        add_darling_executable(${name} ${ARGN})
+        add_darling_executable(${name} ARCHS i386 SOURCES ${ARGN})
     endfunction()
     set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
         "Command list used to execute Darwin regression programs")

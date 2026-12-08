@@ -4,6 +4,7 @@
    lookup that succeeds is checked only where a pointer is 32 bits. */
 #define _GNU_SOURCE
 #include "cfm_host_posix.h"
+#include "cfm_bridge.h"
 #include "cfm_test.h"
 
 #include <dlfcn.h>
@@ -167,7 +168,59 @@ static void test_call_and_flush(struct cfm_host *h)
 	h->map(h->ctx, CFM_PAGE_SIZE, &host, &address);
 	h->flush(h->ctx, address + 3, CFM_PAGE_SIZE - 3);  /* nothing to do here; it must not touch the region */
 	CHECK("a flush leaves the region as it was", host[0] == 0);
-	CHECK("this host has no bridge routines", h->bridge == NULL);
+}
+
+static uint32_t guest_word(uint32_t address, unsigned i)
+{
+	const uint8_t *p = (const uint8_t *)(uintptr_t)address + 4 * i;
+
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void test_bridge(struct cfm_host *h)
+{
+	static const struct cfm_bridge_env env = { 0 };
+	const struct cfm_bridge_routine *r = cfm_bridge_find("InterfaceLib", "InitGraf");
+	uint32_t thunk = 0, entry, w[CFM_GATE_THUNK_WORDS];
+	char perms[8];
+	unsigned i;
+
+	CHECK("the host has a bridge, which gives nothing until it is set up", h->bridge != NULL
+		&& !h->bridge(h->ctx, r, &thunk) && thunk == 0);
+	cfm_posix_set_bridge(&posix_state, &env, 0x00ABCDEFu);
+	CHECK("then it gives a thunk, in guest memory", h->bridge(h->ctx, r, &thunk) && thunk != 0);
+	if (thunk == 0)
+		return;
+	entry = ((guest_word(thunk, 1) & 0xFFFFu) << 16) | (guest_word(thunk, 2) & 0xFFFFu);
+	cfm_gate_thunk_words(entry, cfm_bridge_index(r), w);
+	for (i = 0; i < CFM_GATE_THUNK_WORDS; i++)
+		CHECK("whose words name the routine and the entry", guest_word(thunk, i) == w[i]);
+	CHECK("the entry is the gate's, and calls the dispatch address it was given", entry == posix_state.gate.entry
+		&& guest_word(entry, 13) == 0x3D8000ABu && guest_word(entry, 14) == 0x618CCDEFu);
+	{
+		const uint32_t args[CFM_BRIDGE_ARGS] = { 7 };
+		uint32_t result = 0;
+
+		CHECK("the gate runs routines in the environment it was given", cfm_gate_run(cfm_bridge_index(
+			cfm_bridge_find("InterfaceLib", "InitFonts")), args, &result) == NULL && result == 7);
+	}
+	CHECK("and the page is readable, writable and executable", strcmp(perms_at(entry, perms), "rwxp") == 0);
+}
+
+/* The host's Resource Manager is the one in the CarbonCore image: a build machine has none of Darling's images, so it
+   says which routine it cannot find and does not report a file with no fork */
+static void test_resources(const struct cfm_host *h)
+{
+	char err[200] = "";
+
+	CHECK("the host opens resource files", h->open_resource_file != NULL);
+	if (access("/System/Library/Frameworks/CoreServices.framework", F_OK) == 0) {
+		printf("SKIP: this machine has Darling's frameworks, so the lookup would succeed\n");
+		return;
+	}
+	CHECK("on a machine without Darling's images the failure names the first routine it needs",
+		h->open_resource_file(h->ctx, "/the/app", 0, err, sizeof err) == CFM_RESFORK_FAILED
+		&& strcmp(err, "FSPathMakeRef is not in CarbonCore") == 0);
 }
 
 int main(void)
@@ -180,6 +233,8 @@ int main(void)
 	test_tvects(&h);
 	test_exit(&h);
 	test_call_and_flush(&h);
+	test_bridge(&h);
+	test_resources(&h);
 	test_map_refusals();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
