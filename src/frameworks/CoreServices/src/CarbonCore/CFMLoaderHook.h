@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The private hook through which the PowerPC slice of CarbonCore answers the Code Fragment Manager calls it
+   declares (GetSharedLibrary, FindSymbol). CarbonCore has no PEF loader and sits below Carbon, so a program that has
+   one, LaunchCFMApp, registers it here at startup; with none registered the calls fail with the errors the
+   reference gives for a library or a connection that does not exist (Inside Macintosh: PowerPC System Software,
+   chapter 3, "Code Fragment Manager Reference").
+
+   Plain C types only, so that the dispatch (CFMLoaderHook.c) is tested on the build machine
+   (tests/ppc-cfm/check_hook.c). Names are NUL-terminated C strings: the Pascal strings of the calls are converted,
+   and checked, before the loader sees them. */
+#ifndef CARBONCORE_CFM_LOADER_HOOK_H
+#define CARBONCORE_CFM_LOADER_HOOK_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Each function returns an OSErr. The pointers it is given are never NULL; on a nonzero result it must leave
+   *connection, *address and *symbol_class alone. */
+struct cfm_fragment_loader {
+	void *ctx;
+	/* the connection to the library called name (at most 63 bytes), as GetSharedLibrary's archType and options say */
+	int16_t (*get_shared_library)(void *ctx, const char *name, uint32_t arch, uint32_t options, void **connection);
+	/* the address and class of the symbol called name (at most 255 bytes) of a connection this loader returned */
+	int16_t (*find_symbol)(void *ctx, void *connection, const char *name, void **address, uint8_t *symbol_class);
+};
+
+/* Registers loader, which must stay valid until it is replaced; NULL removes it. Not thread safe against calls in
+   flight: a program registers once, before it runs anything that uses the calls. */
+__attribute__((visibility("default")))
+void __cfm_register_fragment_loader(const struct cfm_fragment_loader *loader);
+
+/* The OSErr values the dispatch returns itself (CodeFragments.cpp asserts that they are MacErrors.h's) */
+enum {
+	CFM_HOOK_PARAM_ERR = -50,           /* paramErr: no name, or a library name that is not a Str63 of C-string bytes */
+	CFM_HOOK_CONNECTION_ID_ERR = -2801, /* cfragConnectionIDErr: no loader, so no connection can be valid */
+	CFM_HOOK_NO_SYMBOL_ERR = -2802,     /* cfragNoSymbolErr: a symbol name with a NUL in it, which no symbol has */
+	CFM_HOOK_NO_LIBRARY_ERR = -2804,    /* cfragNoLibraryErr: no loader, so no library can be found */
+};
+
+/* The calls of CodeFragments.cpp, with the arguments of GetSharedLibrary and FindSymbol as plain types: Pascal
+   strings as bytes, ConnectionIDs and addresses as pointers. Every pointer but err_message and symbol_class's
+   target may not be NULL; outputs are cleared first, err_message holds the library's name after a failure. */
+__attribute__((visibility("hidden")))
+int16_t __cfm_get_shared_library(const uint8_t *lib_name, uint32_t arch, uint32_t options, void **connection,
+	uint8_t *err_message);
+__attribute__((visibility("hidden")))
+int16_t __cfm_find_symbol(void *connection, const uint8_t *sym_name, void **address, uint8_t *symbol_class);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

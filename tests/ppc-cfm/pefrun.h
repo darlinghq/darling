@@ -10,9 +10,14 @@
 #include <stdint.h>
 
 #include "cfm_bridge.h"
+#include "cfm_gate.h"
 #include "cfm_host.h"
 
-enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 8, PEFRUN_MAX_BRIDGES = 16, PEFRUN_MAX_FLUSHES = 16 };
+/* PEFRUN_MAX_BRIDGES is the number of bridge routine entries the host hands out (a real application imports about 30; each
+   import is an entry), PEFRUN_MAX_BRIDGE_CALLS the number of calls to them that are recorded. The default arena fits files of a few
+   megabytes (the real samples are 230 to 750 KB, and the file, its sections and the stack share the arena). */
+enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 32, PEFRUN_MAX_BRIDGES = 64, PEFRUN_MAX_BRIDGE_CALLS = 4096,
+	PEFRUN_MAX_FLUSHES = 16, PEFRUN_DEFAULT_ARENA = 0x800000, PEFRUN_MIN_ARENA = 0x40000, PEFRUN_MAX_ARENA = 0x40000000 };
 
 /* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
    ran at all (a register it may change did change) and came back to the return trap. */
@@ -36,15 +41,18 @@ struct pefrun {
 	struct { uint32_t address, length; unsigned prot; uint32_t checksum; } flushes[PEFRUN_MAX_FLUSHES];
 	unsigned flush_count;
 	/* the bridge routines the guest called, in order, and the r3 each was called with */
-	const struct cfm_bridge_routine *bridge_calls[PEFRUN_MAX_BRIDGES];
-	uint32_t bridge_args[PEFRUN_MAX_BRIDGES];
+	const struct cfm_bridge_routine *bridge_calls[PEFRUN_MAX_BRIDGE_CALLS];
+	uint32_t bridge_args[PEFRUN_MAX_BRIDGE_CALLS];
 	unsigned bridge_call_count;
 };
 
 extern struct pefrun pefrun;
 
-/* Maps the guest memory; 0 if that or the backend fails. */
+/* Maps the guest memory, PEFRUN_DEFAULT_ARENA bytes or the decimal number in $PEFRUN_ARENA_BYTES; 0 if that is not a whole number
+   of pages between PEFRUN_MIN_ARENA and PEFRUN_MAX_ARENA, or the mapping or the backend fails. */
 int pefrun_init(void);
+/* The same with an arena of the given size, which has to be a whole number of pages in that range */
+int pefrun_init_size(uint32_t arena_bytes);
 /* Clears the guest memory and the record above, ready for the next fragment. */
 void pefrun_reset(void);
 /* The environment the bridge routines run in. The harness fills in guest, so that a routine can reach the arena; the
@@ -52,6 +60,18 @@ void pefrun_reset(void);
 void pefrun_set_bridge_env(struct cfm_bridge_env *env);
 /* The host that maps from the arena, resolves libSystem's write to a trap stub and calls through the interpreter. */
 const struct cfm_host *pefrun_cfm_host(void);
+/* A function of this process that the guest can call as a Mach-O function: *address is guest code (`li r0,n; sc; blr`) that
+   runs fn with the guest's r3 to r10 and gives back the r3 that fn stores in *r3, which is regs[0] first. A message from fn
+   stops the guest, as a bridge routine's does. Inside fn, pefrun_invoke runs guest code nested in this call. Cleared by
+   pefrun_reset. Nonzero on success. */
+typedef const char *(*pefrun_native)(void *ctx, const uint32_t regs[CFM_BRIDGE_ARGS], uint32_t *r3);
+int pefrun_native_entry(pefrun_native fn, void *ctx, uint32_t *address);
+/* Makes *host serve the bridge routines through the gate of cfm_gate.h, as the PowerPC LaunchCFMApp does: *gate is made over
+   host and env (which gets its guest accessor, as pefrun_set_bridge_env gives it), its entries and thunks are guest code,
+   and its dispatch, stored in *dispatch, is a native entry that runs cfm_gate_run on the words the entry stored and records
+   each call in pefrun.bridge_calls and bridge_args. host->ctx becomes gate; everything else of *host is kept, so *host
+   keeps its call (a thunk, for one) and its flush (which a mutant may wrap). Call after pefrun_reset. Nonzero on success. */
+int pefrun_use_gate(struct cfm_host *host, struct cfm_gate *gate, struct cfm_bridge_env *env, uint32_t *dispatch);
 /* Calls the code at entry the way a Mach-O caller does: pc = entry, r3 = arg, r2 and r12 hold values that are no
    vector's, LR at the return trap. Recorded in pefrun.calls like host.call, with entry in the tvect field, but r2 is
    not expected back as it was. Returns r3. */
