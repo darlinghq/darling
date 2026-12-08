@@ -37,6 +37,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <time.h>
 
 #include "Moira.h"
+#include "emu_m68k_sane.h"
 
 namespace
 {
@@ -314,22 +315,66 @@ struct m68k_ctx final : moira::Moira
 	// yet, and its contents are not the engine's reset vector. Both are 0 and the first fetch is from the block.
 	uint16_t read16OnReset(uint32_t) const override { return 0; }
 
-	// An ILLEGAL instruction in the stubs ends the run; any other goes to the guest's vector 4. Moira goes on at the
-	// pc it is given and fetches two words from there, so that is address 0, the low-memory block: the words after
-	// the last stub may be unmapped. The registers get the address after the ILLEGAL word instead (Store).
+	// An ILLEGAL instruction in the stubs ends the run (unless served engine-natively, like SANE Pack4);
+	// any other goes to the guest's vector 4. Moira goes on at the pc it is given and fetches two words
+	// from there, so that is address 0, the low-memory block: the words after the last stub may be unmapped.
+	// The registers get the address after the ILLEGAL word instead (Store).
 	bool handleIllegal(uint16_t opcode, uint32_t& pc) override
 	{
 		const uint32_t at = getPC0() & getAddrMask();
 		if (opcode != kIllegal || at < m_stubs || at - m_stubs >= 2 * m_nstubs)
 			return false;
 		const uint32_t stub = (at - m_stubs) / 2;
+		if (stub != 0 && stub == m_pack4_stub && HandleSanePack4(pc))
+			return true;
 		m_event = stub == 0 ? M68K_EVENT(M68K_EVENT_RETURN, 0) : M68K_EVENT(M68K_EVENT_NATIVE, stub);
 		m_after_stub = pc;
 		pc = 0;
 		return true;
 	}
 
+	bool SetStub(uint32_t stub, uint32_t kind)
+	{
+		if (stub == 0 || stub >= m_nstubs)
+			return false;
+		if (kind == M68K_STUB_NONE)
+		{
+			if (m_pack4_stub == stub)
+				m_pack4_stub = 0;
+			return true;
+		}
+		if (kind == M68K_STUB_PACK4)
+		{
+			m_pack4_stub = stub;
+			return true;
+		}
+		return false;
+	}
+
 private:
+	static uint8_t IoRead8(void* c, uint32_t a) { return static_cast<const m68k_ctx*>(c)->read8(a); }
+	static uint16_t IoRead16(void* c, uint32_t a) { return static_cast<const m68k_ctx*>(c)->read16(a); }
+	static uint32_t IoRead32(void* c, uint32_t a) { return static_cast<const m68k_ctx*>(c)->read32(a); }
+	static void IoWrite8(void* c, uint32_t a, uint8_t v) { static_cast<const m68k_ctx*>(c)->write8(a, v); }
+	static void IoWrite16(void* c, uint32_t a, uint16_t v) { static_cast<const m68k_ctx*>(c)->write16(a, v); }
+	static void IoWrite32(void* c, uint32_t a, uint32_t v) { static_cast<const m68k_ctx*>(c)->write32(a, v); }
+
+	bool HandleSanePack4(uint32_t& pc)
+	{
+		const M68kSaneIO io { IoRead8, IoRead16, IoRead32, IoWrite8, IoWrite16, IoWrite32, this };
+		uint32_t next_pc = pc;
+		uint32_t sp = getSP();
+		uint8_t ccr = getCCR();
+		uint32_t d0 = getD(0);
+		if (!m68k_sane_pack4(io, next_pc, sp, ccr, d0))
+			return false;
+		setSP(sp);
+		setCCR(ccr);
+		setD(0, d0);
+		pc = next_pc;
+		return true;
+	}
+
 	void Load(const uint8_t* r);
 	void Store(uint8_t* r) const;
 	bool HasFpu() const { return hasFPU(); }
@@ -337,6 +382,7 @@ private:
 	uint8_t* const m_lowmem;
 	const uint32_t m_stubs;
 	const uint32_t m_nstubs;
+	uint32_t m_pack4_stub = 0;
 	uint32_t m_event = 0;
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;
@@ -515,5 +561,10 @@ __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
 	ctx->StoreZone();
 	ctx->StoreTicks();
 	ctx->StoreTime();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_set_stub(m68k_ctx* ctx, uint32_t stub, uint32_t kind)
+{
+	return ctx && ctx->SetStub(stub, kind) ? 1U : 0U;
 }
 }

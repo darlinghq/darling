@@ -199,6 +199,15 @@ uint32_t m68k_fault_address(const m68k_ctx* ctx);
 // the PowerPC side, LMGetTicks and the like). The 68k code needs no call: its reads of the two are served the same way.
 void m68k_clock_sync(const m68k_ctx* ctx);
 
+// Engine-native stub kinds for m68k_set_stub.
+#define M68K_STUB_NONE 0U
+// SANE Pack4 (_FP68K, 0xA9EB): served inside the engine on Moira's portable extended FPU environment.
+#define M68K_STUB_PACK4 4U
+
+// Binds stub `stub` (1 <= stub < nstubs) to an engine-native handler (M68K_STUB_*).
+// Returns 1 on success, or 0 if ctx is NULL, stub is out of range, or kind is unknown.
+uint32_t m68k_set_stub(m68k_ctx* ctx, uint32_t stub, uint32_t kind);
+
 // The lowest address and the number of the blocks that the engine's operator new has returned since the library was
 // loaded, for tests; the lowest address is 0 when there were none. A block below 4 GiB is a fatal error.
 uint64_t m68k_alloc_lowest(void);
