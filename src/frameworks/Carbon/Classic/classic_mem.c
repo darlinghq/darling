@@ -1,0 +1,207 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Sources: Inside Macintosh: Memory, Memory Manager (zones, TheZone, the Zone record, FreeMem, MaxMem, CompactMem, PurgeMem,
+   SetApplLimit, MaxApplZone, MoreMasters, memFullErr); Inside Macintosh: Operating System Utilities (StripAddress). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "classic_blocks.h"
+#include "classic_internal.h"
+#include "classic_mem.h"
+
+static struct classic_mem *installed;
+
+void classic_mem_install(struct classic_mem *m)
+{
+	installed = m;
+}
+
+static struct classic_mem *heap(void)
+{
+	if (!installed) {
+		fputs("classic: a Memory Manager trap ran with no classic heap installed (classic_mem_install)\n", stderr);
+		abort();
+	}
+	return installed;
+}
+
+static uint32_t guest(const struct classic_mem *m, const void *host)
+{
+	return cg_guest(m->env, host);
+}
+
+static int in_sys_zone(const struct classic_mem *m)
+{
+	return m->the_zone == guest(m, m->sys_zone);
+}
+
+/* The application zone record follows the cap and the room; the system record is fixed at init. */
+static void sync_zone(struct classic_mem *m)
+{
+	uint32_t end = guest(m, m->app_zone) + m->limit;
+
+	classic_put32(m->app_zone + CLASSIC_ZONE_BKLIM, end);
+	classic_put32(m->app_zone + CLASSIC_ZONE_ZCBFREE, m->limit - m->used);
+	classic_LMSetHeapEnd(m->lm, end);
+}
+
+enum classic_status classic_mem_init(struct classic_mem *m, const struct classic_carbon *carbon, const struct classic_glue_env *env,
+	struct classic_lm *lm, uint32_t partition, struct classic_error *err)
+{
+	uint8_t *app, *sys;
+
+	if (classic_LMGetApplLimit(lm) == 0)
+		return classic_fail(err, CLASSIC_ERR_ARG, "ApplLimit is 0: the low-memory globals are initialised first (classic_lowmem_init)");
+	app = carbon->new_ptr(carbon->ctx, CLASSIC_ZONE_SIZE, 1);
+	sys = app ? carbon->new_ptr(carbon->ctx, CLASSIC_ZONE_SIZE, 1) : NULL;
+	if (!sys) {
+		if (app)
+			carbon->dispose_ptr(carbon->ctx, app);
+		return classic_fail(err, CLASSIC_ERR_HOST, "could not allocate the zone records");
+	}
+	*m = (struct classic_mem){ .carbon = carbon, .env = env, .lm = lm, .partition = partition, .limit = partition,
+		.appl_limit0 = classic_LMGetApplLimit(lm), .app_zone = app, .sys_zone = sys };
+	m->the_zone = guest(m, app);
+	classic_LMSetApplZone(lm, guest(m, app));
+	classic_LMSetSysZone(lm, guest(m, sys));
+	classic_LMSetTheZone(lm, m->the_zone);
+	classic_put32(sys + CLASSIC_ZONE_BKLIM, guest(m, sys) + CLASSIC_SYSHEAP_FREE);
+	classic_put32(sys + CLASSIC_ZONE_ZCBFREE, CLASSIC_SYSHEAP_FREE);
+	sync_zone(m);
+	return CLASSIC_OK;
+}
+
+void classic_mem_free(struct classic_mem *m)
+{
+	if (m->carbon) {
+		m->carbon->dispose_ptr(m->carbon->ctx, m->app_zone);
+		m->carbon->dispose_ptr(m->carbon->ctx, m->sys_zone);
+	}
+	classic_blocks_free(&m->blocks);
+	memset(m, 0, sizeof *m);
+}
+
+/* What a block holds against the cap: its size over base, nothing for the system zone. */
+static uint32_t charge(const struct classic_mem_block *b)
+{
+	return b->sys || (uint32_t)b->size <= (uint32_t)b->base ? 0 : (uint32_t)b->size - (uint32_t)b->base;
+}
+
+static void set_err(const struct classic_mem *m, int16_t err)
+{
+	m->carbon->set_mem_error(m->carbon->ctx, err);
+}
+
+/* ---- allocation ---- */
+
+static void unlink_block(struct classic_mem *m, struct classic_mem_block *b)
+{
+	m->used -= charge(b);
+	classic_blocks_erase(&m->blocks, b);
+}
+
+/* sys: the Sys trap variants, always the system zone; otherwise the current zone decides. A negative size is a huge
+   unsigned one, so it never fits the application zone. */
+static void *make(int32_t size, int clear, int handle, int sys)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block b = { .size = size, .sys = (uint8_t)(sys || in_sys_zone(m)) };
+
+	if (!b.sys && (uint32_t)size > m->limit - m->used) {
+		set_err(m, CLASSIC_MEM_FULL);
+		return NULL;
+	}
+	b.block = handle ? c->new_handle(c->ctx, size, clear) : c->new_ptr(c->ctx, size, clear);
+	if (b.block) {
+		struct classic_mem_block *stale = classic_blocks_find(&m->blocks, b.block);
+
+		if (stale)  /* Carbon freed that block without telling us, and handed its address out again */
+			unlink_block(m, stale);
+		classic_blocks_insert(&m->blocks, b);
+		m->used += charge(&b);
+		sync_zone(m);
+	}
+	return b.block;
+}
+
+void *classic_NewHandle(int32_t size) { return make(size, 0, 1, 0); }
+void *classic_NewHandleClear(int32_t size) { return make(size, 1, 1, 0); }
+void *classic_NewHandleSys(int32_t size) { return make(size, 0, 1, 1); }
+void *classic_NewHandleSysClear(int32_t size) { return make(size, 1, 1, 1); }
+void *classic_NewPtr(int32_t size) { return make(size, 0, 0, 0); }
+void *classic_NewPtrClear(int32_t size) { return make(size, 1, 0, 0); }
+void *classic_NewPtrSys(int32_t size) { return make(size, 0, 0, 1); }
+void *classic_NewPtrSysClear(int32_t size) { return make(size, 1, 0, 1); }
+
+static void release(struct classic_mem *m, void *block)
+{
+	struct classic_mem_block *b = classic_blocks_find(&m->blocks, block);
+
+	if (b) {
+		unlink_block(m, b);
+		sync_zone(m);
+	}
+}
+
+void classic_DisposeHandle(void *h)
+{
+	struct classic_mem *m = heap();
+
+	m->carbon->dispose_handle(m->carbon->ctx, h);
+	release(m, h);
+}
+
+void classic_DisposePtr(void *p)
+{
+	struct classic_mem *m = heap();
+
+	m->carbon->dispose_ptr(m->carbon->ctx, p);
+	release(m, p);
+}
+
+/* A resource handle the 68k grew is charged; releasing the resource frees it, so the charge goes with it. Carbon's
+   ReleaseResource does not clear ResError, and says resNotFound for a handle that is not a resource (a NewHandle one, which the
+   68k still owns and its charge stays), so the error is cleared first and read after. */
+void classic_ReleaseResource(void *h)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+
+	c->set_res_error(c->ctx, 0);
+	c->release_resource(c->ctx, h);
+	if (c->res_error(c->ctx) == 0)
+		release(m, h);
+}
+
+void classic_SetHandleSize(void *h, int32_t size)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block *b = classic_blocks_find(&m->blocks, h);
+	struct classic_mem_block cur;
+	struct classic_mem_block next;
+
+	if (b) {
+		cur = *b;
+	} else {  /* a handle Carbon made for itself: charged for what it grows past its size now */
+		int32_t old = c->handle_size(c->ctx, h);
+
+		cur = (struct classic_mem_block){ .block = h, .size = old < 0 ? 0 : old, .base = old < 0 ? 0 : old };
+	}
+	next = cur;
+	next.size = size;
+	if (charge(&next) > charge(&cur) && charge(&next) - charge(&cur) > m->limit - m->used) {
+		set_err(m, CLASSIC_MEM_FULL);
+		return;
+	}
+	c->set_handle_size(c->ctx, h, size);
+	if (c->mem_error(c->ctx) != 0)
+		return;
+	m->used = m->used - charge(&cur) + charge(&next);
+	if (b)
+		*b = next;
+	else if (charge(&next))
+		classic_blocks_insert(&m->blocks, next);
+	sync_zone(m);
+}

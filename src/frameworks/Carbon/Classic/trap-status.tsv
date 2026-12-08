@@ -22,8 +22,8 @@ UnloadSeg	classic	segment loader, plan task L3
 GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
-NewHandle	darling	Memory Manager over Darling's MacMemory
-NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it
+NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
+NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
 DrawString	darling	QuickDraw over Darling's QD
 NewWindow	todo	needs the shadow window record (T1b)
 GetSharedLibrary	absent	CFM API for 68k code lands with C7
@@ -34,21 +34,21 @@ GetMemFragment	absent	C7
 CountSymbols	absent	C7
 GetIndSymbol	absent	C7
 # The M1 set (plan task G2). Gaps: Create and Open (MFS parameter blocks) have no Darling function, so PBCreateSync and
-# PBOpenSync stay todo, and the Async variants wait for the completion machinery (F1). The Sys variants of the Memory
-# Manager calls wait for the zones (M3s).
-NewPtr	darling	Memory Manager over Darling's MacMemory
-NewPtrClear	darling	flag variant
-DisposeHandle	darling
-DisposePtr	darling
+# PBOpenSync stay todo, and the Async variants wait for the completion machinery (F1). The Memory Manager traps that
+# allocate, resize, report or move zones are served by the classic layer over the SIZE partition (classic_mem.h, task M3s).
+NewPtr	darling	Memory Manager over Darling's MacMemory	fn=classic_NewPtr
+NewPtrClear	darling	flag variant	fn=classic_NewPtrClear
+DisposeHandle	darling		fn=classic_DisposeHandle
+DisposePtr	darling		fn=classic_DisposePtr
 HLock	darling
 HUnlock	darling
 GetHandleSize	darling
-SetHandleSize	darling
+SetHandleSize	darling		fn=classic_SetHandleSize
 BlockMove	darling
 BlockMoveData	darling
 GetResource	darling	Resource Manager over Darling's Resources.cpp
 Get1Resource	darling
-ReleaseResource	darling
+ReleaseResource	darling		fn=classic_ReleaseResource
 ResError	darling
 PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	ptrs=ioNamePtr
 PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
@@ -58,3 +58,7 @@ SysBeep	darling	over Darling's SoundManager
 TickCount	darling
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
+NewHandleSys	darling	system zone: not charged to the partition	fn=classic_NewHandleSys
+NewHandleSysClear	darling		fn=classic_NewHandleSysClear
+NewPtrSys	darling		fn=classic_NewPtrSys
+NewPtrSysClear	darling		fn=classic_NewPtrSysClear

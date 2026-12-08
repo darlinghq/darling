@@ -36,7 +36,8 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
-	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h)
+	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
+	classic_mem.h)  # the functions the glue calls that the classic layer itself serves (task M3s)
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -130,3 +131,9 @@ add_executable(test_classic_blocks ${CLASSIC_TESTS}/check_blocks.c)
 target_include_directories(test_classic_blocks PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_blocks PRIVATE classic_image)  # the test includes classic_blocks.c itself
 add_test(NAME classic_blocks COMMAND test_classic_blocks)
+
+# The Memory Manager over the SIZE partition (plan task M3s) over a seam that the tests mock.
+add_library(classic_mem STATIC classic_mem.c)
+target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue)
