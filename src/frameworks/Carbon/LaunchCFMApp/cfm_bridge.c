@@ -147,7 +147,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
-	{ "InterfaceLib", "SysBeep", nothing_to_do },  /* silent until CarbonSound has a ppc slice (GUESS T12) */
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

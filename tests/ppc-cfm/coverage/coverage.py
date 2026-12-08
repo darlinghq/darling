@@ -432,7 +432,8 @@ def owner_of_header(path):
 # ------------------------------------------------------------------------------ join and report
 # Section 4.1 of the plan: the CFM library names that map to a group of Mach-O images, in walk order.
 # Image ids are the base names of the install names. A name not in the table has no counterpart.
-TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "CoreFoundation"]
+TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "OSServices", "CarbonSound",
+           "CoreFoundation"]
 GROUPS = {
     "StdCLib": ["libSystem.B.dylib"],
     "MathLib": ["libSystem.B.dylib", "CarbonCore"],
