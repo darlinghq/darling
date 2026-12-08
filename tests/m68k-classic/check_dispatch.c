@@ -7,53 +7,10 @@
    Inside Macintosh: Operating System Utilities, Trap Manager, is the specification: the OS trap's register rules, D1, the
    condition codes from D0.W; the Toolbox trap's stack; the auto-pop bit. */
 #define _GNU_SOURCE
-#include <errno.h>
-#include <sys/mman.h>
-#include <unistd.h>
 
+#include "classic_engine_test.h"
 #include "classic_internal.h"
-#include "classic_test.h"
 #include "classic_trapaddr.h"
-#include "emu_m68k.h"
-
-/* ---- the host: real memory at guest = host addresses ---- */
-
-struct rhost {
-	uint32_t next;
-	struct { void *p; size_t n; } maps[16];
-	unsigned nmaps;
-};
-
-static int real_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
-{
-	struct rhost *h = ctx;
-	size_t page = (size_t)sysconf(_SC_PAGESIZE), n = (length + page - 1) / page * page;
-
-	for (; h->next + n <= 0x00F00000u && h->nmaps < sizeof h->maps / sizeof h->maps[0]; h->next += (uint32_t)page) {
-		void *p = mmap((void *)(uintptr_t)h->next, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-
-		if (p == (void *)(uintptr_t)h->next) {
-			h->maps[h->nmaps].p = p;
-			h->maps[h->nmaps++].n = n;
-			*host = p;
-			*address = h->next;
-			h->next += (uint32_t)n;
-			return 1;
-		}
-		if (p != MAP_FAILED)
-			munmap(p, n);
-	}
-	return 0;
-}
-
-static void real_warn(void *ctx, const char *message)
-{
-	(void)ctx;
-	printf("warning from the builder: %s\n", message);
-	failures++;
-}
-
-/* ---- one scenario: a fresh image, engine and work region ---- */
 
 #define MAX_LOG 8
 struct nat {  /* a native routine as it was entered */
@@ -63,75 +20,22 @@ struct nat {  /* a native routine as it was entered */
 };
 
 struct sc {
-	struct rhost host;
-	struct classic_image img;
-	m68k_ctx *ctx;
-	enum classic_model model;
-	uint8_t *work;
-	uint32_t w;
+	struct eng e;
 	struct nat log[MAX_LOG];
 	unsigned nlog;
 	uint32_t os_d0;       /* what the native OS routine returns in D0 */
-	uint32_t stopped;     /* the stub a run ended at without a native routine for it */
-	uint32_t event;
-	uint32_t init_d[8], init_a[8];
 	enum classic_trapaddr_result ta;  /* what the last _GetTrapAddress or _SetTrapAddress got */
 };
 
-#define WORK_SIZE 0x10000u
-#define REGS(s) ((s)->w)
-#define CELL(s, i) ((s)->w + 0x100 + 4 * (i))
-#define APP(s) ((s)->w + 0x1000)
-#define PATCH(s) ((s)->w + 0x1200)
-#define GLUE(s) ((s)->w + 0x1400)
-#define HANDLER(s) ((s)->w + 0x1600)
-#define SSP_TOP(s) ((s)->w + 0x9000)
-
-static uint8_t *at(struct sc *s, uint32_t a, uint32_t n)
-{
-	if (a >= s->w && n <= WORK_SIZE && a - s->w <= WORK_SIZE - n)
-		return s->work + (a - s->w);
-	uint8_t *p = classic_image_at(&s->img, a, n);
-
-	if (!p) {
-		printf("FAIL: test bug, 0x%08x is not guest memory\n", a);
-		exit(2);
-	}
-	return p;
-}
-static uint16_t rd16(struct sc *s, uint32_t a) { return classic_get16(at(s, a, 2)); }
-static uint32_t rd32(struct sc *s, uint32_t a) { return classic_get32(at(s, a, 4)); }
-static void wr16(struct sc *s, uint32_t a, uint16_t v) { classic_put16(at(s, a, 2), v); }
-static void wr32(struct sc *s, uint32_t a, uint32_t v) { classic_put32(at(s, a, 4), v); }
-#define HI(a) ((uint16_t)((a) >> 16))
-#define LO(a) ((uint16_t)(a))
-#define PUT(s, where, ...) do { const uint16_t w_[] = { __VA_ARGS__ }; \
-	for (unsigned i_ = 0; i_ < sizeof w_ / 2; i_++) wr16(s, (where) + 2 * i_, w_[i_]); } while (0)
-
-/* the registers block of m68k_run */
-#define R_D(n) (4 * (n))
-#define R_A(n) (32 + 4 * (n))
-#define R_PC 64
-#define R_SR 68
-#define R_USP 72
-#define R_SSP 76
-static uint32_t reg32(struct sc *s, uint32_t off) { return rd32(s, REGS(s) + off); }
-static void set32(struct sc *s, uint32_t off, uint32_t v) { wr32(s, REGS(s) + off, v); }
-
-static uint32_t engine_model(enum classic_model m)
-{
-	return m == CLASSIC_MODEL_68000 ? M68K_MODEL_68000 : m == CLASSIC_MODEL_68010 ? M68K_MODEL_68010 : M68K_MODEL_68030;
-}
+#define APP(s) (REGS(s) + 0x1000)
+#define PATCH(s) (REGS(s) + 0x1200)
+#define GLUE(s) (REGS(s) + 0x1400)
+#define HANDLER(s) (REGS(s) + 0x1600)
+#define SSP_TOP(s) (REGS(s) + 0x9000)
 
 static void teardown(struct sc *s)
 {
-	unsigned i;
-
-	if (s->ctx)
-		m68k_destroy(s->ctx);
-	classic_image_free(&s->img);
-	for (i = 0; i < s->host.nmaps; i++)
-		munmap(s->host.maps[i].p, s->host.maps[i].n);
+	eng_release(s);
 	memset(s, 0, sizeof *s);
 }
 
@@ -139,51 +43,25 @@ static void teardown(struct sc *s)
 static int setup(struct sc *s, enum classic_model model)
 {
 	static struct fx x;
-	struct classic_host h = { &s->host, real_map, real_warn };
+	struct classic_host h = { &s->e.host, real_map, real_warn };
 	struct classic_error err;
-	uint32_t w;
 
 	memset(s, 0, sizeof *s);
-	s->host.next = 0x00800000u;
-	s->model = model;
+	s->e.host.next = 0x00800000u;
 	fx_init(&x);
 	x.opt.model = model;
 	x.opt.stack_size = 64 * KB;
-	if (classic_build_image(&h, &x.opt, &s->img, &err) != CLASSIC_OK) {
+	if (classic_build_image(&h, &x.opt, &s->e.img, &err) != CLASSIC_OK) {
 		printf("FAIL: build for %d: %s\n", (int)model, err.message);
 		failures++;
 		return 0;
 	}
-	if (!real_map(&s->host, WORK_SIZE, &s->work, &w)) {
-		printf("FAIL: no memory for the work region\n");
-		failures++;
-		return 0;
-	}
-	s->w = w;
-	s->ctx = m68k_create(engine_model(model), s->img.lowmem.address, s->img.native_base, s->img.nstubs);
-	CHECK("the engine is created over the image", s->ctx != NULL);
-	return s->ctx != NULL;
+	return eng_create(s, model);
 }
 
-/* Registers for a run: supervisor mode, the condition codes `ccr`, a distinct value in every data and address register but
-   A7, which is the top of the application's stack under a return address that ends the run. */
 static void start(struct sc *s, uint32_t pc, uint16_t ccr)
 {
-	unsigned i;
-	uint32_t sp = s->img.a7 - 4;
-
-	memset(at(s, REGS(s), sizeof(struct m68k_regs)), 0, sizeof(struct m68k_regs));
-	wr32(s, sp, classic_stub_address(&s->img, 0));
-	for (i = 0; i < 8; i++) {
-		s->init_d[i] = 0x01010101u * (i + 1);
-		s->init_a[i] = i == 7 ? sp : 0xA0000000u + 0x01010101u * i;
-		set32(s, R_D(i), s->init_d[i]);
-		set32(s, R_A(i), s->init_a[i]);
-	}
-	set32(s, R_PC, pc);
-	wr16(s, REGS(s) + R_SR, (uint16_t)(0x2000 | ccr));
-	set32(s, R_SSP, sp);
-	memset(at(s, CELL(s, 0), 4 * 32), 0, 4 * 32);
+	eng_start(s, pc, ccr);
 	s->nlog = 0;
 }
 
@@ -209,7 +87,7 @@ static void log_entry(struct sc *s, const char *name)
 /* Serves the native stub n if this file has a routine for its name; false if it is one of the reporting stubs. */
 static int serve(struct sc *s, uint32_t n)
 {
-	const struct classic_stub *st = &s->img.stubs[n];
+	const struct classic_stub *st = &s->e.img.stubs[n];
 	uint32_t sp = reg32(s, R_A(7));
 
 	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "MoveTo")) {  /* PROCEDURE MoveTo(h, v: INTEGER) */
@@ -241,7 +119,7 @@ static int serve(struct sc *s, uint32_t n)
 		struct classic_trapaddr_regs r = { reg32(s, R_D(0)), reg32(s, R_D(1)), reg32(s, R_A(0)) };
 
 		log_entry(s, st->name);
-		s->ta = classic_trapaddr(&s->img, &r);
+		s->ta = classic_trapaddr(&s->e.img, &r);
 		if (s->ta != CLASSIC_TRAPADDR_OK)
 			return 0;
 		set32(s, R_D(0), r.d0);
@@ -253,19 +131,17 @@ static int serve(struct sc *s, uint32_t n)
 	return 0;
 }
 
-/* Runs until the application returns to stub 0 or reaches a stub nobody serves; s->event and s->stopped say which. */
+/* Runs until the application returns to stub 0 or reaches a stub nobody serves; s->e.event and s->e.stopped say which. */
 static void run(struct sc *s)
 {
 	for (;;) {
-		s->event = m68k_run(s->ctx, REGS(s), 100000);
-		if (M68K_EVENT_KIND(s->event) == M68K_EVENT_NATIVE && serve(s, M68K_EVENT_ARG(s->event)))
+		s->e.event = m68k_run(s->e.ctx, REGS(s), 100000);
+		if (M68K_EVENT_KIND(s->e.event) == M68K_EVENT_NATIVE && serve(s, M68K_EVENT_ARG(s->e.event)))
 			continue;
-		s->stopped = M68K_EVENT_KIND(s->event) == M68K_EVENT_NATIVE ? M68K_EVENT_ARG(s->event) : 0;
+		s->e.stopped = M68K_EVENT_KIND(s->e.event) == M68K_EVENT_NATIVE ? M68K_EVENT_ARG(s->e.event) : 0;
 		return;
 	}
 }
-
-static int returned(const struct sc *s) { return s->event == M68K_EVENT(M68K_EVENT_RETURN, 0); }
 
 /* every register as start() set it, the stack balanced */
 static int regs_kept(struct sc *s, unsigned skip_mask)
@@ -273,9 +149,9 @@ static int regs_kept(struct sc *s, unsigned skip_mask)
 	unsigned i;
 
 	for (i = 0; i < 8; i++) {
-		if (!(skip_mask & 1u << i) && reg32(s, R_D(i)) != s->init_d[i])
+		if (!(skip_mask & 1u << i) && reg32(s, R_D(i)) != s->e.init_d[i])
 			return 0;
-		if (!(skip_mask & 1u << (8 + i)) && reg32(s, R_A(i)) != (i == 7 ? s->img.a7 : s->init_a[i]))
+		if (!(skip_mask & 1u << (8 + i)) && reg32(s, R_A(i)) != (i == 7 ? s->e.img.a7 : s->e.init_a[i]))
 			return 0;
 	}
 	return 1;
@@ -304,8 +180,8 @@ static void toolbox_native_ccr(struct sc *s, uint16_t ccr)
 	CHECK("Toolbox: MoveTo then Random were served", s->nlog == 2 && !strcmp(s->log[0].name, "MoveTo") && !strcmp(s->log[1].name, "Random"));
 	CHECK("Toolbox: the return address is the instruction after the trap word", s->log[0].ret == APP(s) + 14);
 	CHECK("Toolbox: the arguments are on the stack, last one on top", s->log[0].w[0] == 4 && s->log[0].w[1] == 3);
-	CHECK("Toolbox: every register is as the caller had it at the routine", s->log[0].d[0] == s->init_d[0] && s->log[0].d[1] == s->init_d[1]
-		&& s->log[0].d[2] == s->init_d[2] && s->log[0].a[0] == s->init_a[0] && s->log[0].a[1] == s->init_a[1] && s->log[0].a[2] == s->init_a[2]);
+	CHECK("Toolbox: every register is as the caller had it at the routine", s->log[0].d[0] == s->e.init_d[0] && s->log[0].d[1] == s->e.init_d[1]
+		&& s->log[0].d[2] == s->e.init_d[2] && s->log[0].a[0] == s->e.init_a[0] && s->log[0].a[1] == s->e.init_a[1] && s->log[0].a[2] == s->e.init_a[2]);
 	CHECK("Toolbox: the status register is as the caller had it", rd16(s, CELL(s, 0)) == (0x2000 | ccr));
 	CHECK("Toolbox: the function result is on the stack where the caller left room", rd16(s, CELL(s, 1)) == 0x1234);
 	CHECK("Toolbox: no register changed and the stack is balanced", regs_kept(s, 0));
@@ -328,9 +204,9 @@ static void table_set(struct sc *s, uint16_t word, uint32_t routine) { wr32(s, s
 
 static const struct classic_stub *stub_at(struct sc *s, uint32_t address)
 {
-	if (address < s->img.native_base || (address - s->img.native_base) % 2 || (address - s->img.native_base) / 2 >= s->img.nstubs)
+	if (address < s->e.img.native_base || (address - s->e.img.native_base) % 2 || (address - s->e.img.native_base) / 2 >= s->e.img.nstubs)
 		return NULL;
-	return &s->img.stubs[(address - s->img.native_base) / 2];
+	return &s->e.img.stubs[(address - s->e.img.native_base) / 2];
 }
 
 /* A head patch that pops the Pascal arguments itself and returns: the native MoveTo never runs. */
@@ -382,7 +258,7 @@ static uint16_t ccr_after(uint32_t d0, uint16_t ccr_in)
 
 static int in_dispatcher(const struct sc *s, uint32_t address)
 {
-	return address >= s->img.support.address && address < s->img.support.address + CLASSIC_DISPATCH_SIZE;
+	return address >= s->e.img.support.address && address < s->e.img.support.address + CLASSIC_DISPATCH_SIZE;
 }
 
 /* The program that records what an OS trap left: the status register, A0, A1, A2, D0, D1 and D2, in cells 0 to 6.
@@ -402,9 +278,9 @@ static void app_os(struct sc *s, uint16_t trap, int skipped)
 /* What the dispatcher must give back after the native routine, which clobbered D1, D2, A0 and A1 and set D0. */
 static int os_results(struct sc *s, uint16_t trap, uint16_t ccr_in)
 {
-	return rd32(s, CELL(s, 1)) == (trap & 0x100 ? 0xA0A0A0A0u : s->init_a[0]) && rd32(s, CELL(s, 2)) == s->init_a[1]
-		&& rd32(s, CELL(s, 3)) == s->init_a[2] && rd32(s, CELL(s, 4)) == s->os_d0 && rd32(s, CELL(s, 5)) == s->init_d[1]
-		&& rd32(s, CELL(s, 6)) == s->init_d[2] && rd16(s, CELL(s, 0)) == (0x2000 | ccr_after(s->os_d0, ccr_in));
+	return rd32(s, CELL(s, 1)) == (trap & 0x100 ? 0xA0A0A0A0u : s->e.init_a[0]) && rd32(s, CELL(s, 2)) == s->e.init_a[1]
+		&& rd32(s, CELL(s, 3)) == s->e.init_a[2] && rd32(s, CELL(s, 4)) == s->os_d0 && rd32(s, CELL(s, 5)) == s->e.init_d[1]
+		&& rd32(s, CELL(s, 6)) == s->e.init_d[2] && rd16(s, CELL(s, 0)) == (0x2000 | ccr_after(s->os_d0, ccr_in));
 }
 
 static void os_native(struct sc *s)
@@ -425,8 +301,8 @@ static void os_native(struct sc *s)
 		app_os(s, trap, 0);
 		run(s);
 		bad_run += !(returned(s) && s->nlog == 1 && !strcmp(s->log[0].name, "GetPtrSize"));
-		bad_entry += !(s->nlog == 1 && (s->log[0].d[1] & 0xFFFF) == trap && s->log[0].d[0] == s->init_d[0]
-			&& s->log[0].a[0] == s->init_a[0] && s->log[0].a[1] == s->init_a[1] && in_dispatcher(s, s->log[0].ret));
+		bad_entry += !(s->nlog == 1 && (s->log[0].d[1] & 0xFFFF) == trap && s->log[0].d[0] == s->e.init_d[0]
+			&& s->log[0].a[0] == s->e.init_a[0] && s->log[0].a[1] == s->e.init_a[1] && in_dispatcher(s, s->log[0].ret));
 		bad_after += !os_results(s, trap, ccr);
 		bad_regs += !regs_kept(s, SKIP_D(0) | (trap & 0x100 ? SKIP_A(0) : 0));
 	}
@@ -449,8 +325,8 @@ static void os_head_patch(struct sc *s)
 	start(s, APP(s), CCR_ALL);
 	app_os(s, 0xA621, 0);
 	run(s);
-	CHECK("an OS head patch is entered with D0, A0, A1 as the caller had them", rd32(s, CELL(s, 8)) == s->init_d[0]
-		&& rd32(s, CELL(s, 10)) == s->init_a[0] && rd32(s, CELL(s, 11)) == s->init_a[1]);
+	CHECK("an OS head patch is entered with D0, A0, A1 as the caller had them", rd32(s, CELL(s, 8)) == s->e.init_d[0]
+		&& rd32(s, CELL(s, 10)) == s->e.init_a[0] && rd32(s, CELL(s, 11)) == s->e.init_a[1]);
 	CHECK("an OS head patch gets the trap word, flag bits included, in D1", (rd32(s, CELL(s, 9)) & 0xFFFF) == 0xA621);
 	CHECK("an OS head patch returns into the dispatcher, and so does the native routine it chains to", in_dispatcher(s, rd32(s, CELL(s, 12)))
 		&& s->nlog == 1 && s->log[0].ret == rd32(s, CELL(s, 12)));
@@ -471,7 +347,7 @@ static void os_tail_patch(struct sc *s)
 	CHECK("an OS tail patch regains control after the native routine, inside the patch", returned(s) && s->nlog == 1
 		&& s->log[0].ret >= PATCH(s) && s->log[0].ret < PATCH(s) + 16);
 	CHECK("the condition codes come from D0.W as the patch left it", rd32(s, CELL(s, 4)) == 0 && rd16(s, CELL(s, 0)) == (0x2000 | ccr_after(0, CCR_ALL)));
-	CHECK("and the registers are restored as for an unpatched trap", rd32(s, CELL(s, 5)) == s->init_d[1] && rd32(s, CELL(s, 1)) == s->init_a[0]);
+	CHECK("and the registers are restored as for an unpatched trap", rd32(s, CELL(s, 5)) == s->e.init_d[1] && rd32(s, CELL(s, 1)) == s->e.init_a[0]);
 }
 
 /* An OS patch that executes a Toolbox trap itself: the dispatcher nests. */
@@ -540,7 +416,7 @@ static void reporting(struct sc *s)
 	start(s, APP(s), CCR_X_Z_C);
 	PUT(s, APP(s), 0xA913, RTS);  /* _NewWindow: todo */
 	run(s);
-	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 	sp = reg32(s, R_A(7));
 	CHECK("a todo Toolbox trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_TOOLBOX
 		&& st->status == CLASSIC_STATUS_TODO && !strcmp(st->name, "NewWindow"));
@@ -549,19 +425,19 @@ static void reporting(struct sc *s)
 	start(s, APP(s), CCR_X_Z_C);
 	PUT(s, APP(s), 0xA023, RTS);  /* _DisposeHandle: no line in trap-status.tsv */
 	run(s);
-	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 	sp = reg32(s, R_A(7));
 	CHECK("an unmapped OS trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_OS
 		&& st->status == CLASSIC_STATUS_UNMAPPED && !strcmp(st->name, "DisposeHandle"));
 	CHECK("its stack is IM-TM Figure 8-8: the dispatcher's return address, five registers, an unspecified long word (our SR) "
 		"and the caller's return address at 28(sp)",
-		in_dispatcher(s, rd32(s, sp)) && rd32(s, sp + 20) == s->init_a[0] && rd16(s, sp + 24) == 0x2000 + CCR_X_Z_C
+		in_dispatcher(s, rd32(s, sp)) && rd32(s, sp + 20) == s->e.init_a[0] && rd16(s, sp + 24) == 0x2000 + CCR_X_Z_C
 		&& rd32(s, sp + 28) == APP(s) + 2);
 
 	start(s, APP(s), CCR_X_Z_C);
 	PUT(s, APP(s), 0xAA5A, RTS);  /* absent from the reported System: shares _Unimplemented */
 	run(s);
-	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 	CHECK("an absent trap ends at _Unimplemented's stub", st && !strcmp(st->name, "Unimplemented"));
 }
 
@@ -570,7 +446,7 @@ static void vector_takeover(struct sc *s)
 {
 	uint32_t original = rd32(s, 0x28);
 
-	CHECK("vector 10 starts at the image's dispatcher", original == s->img.dispatcher);
+	CHECK("vector 10 starts at the image's dispatcher", original == s->e.img.dispatcher);
 	start(s, APP(s), CCR_X_Z_C);
 	PUT(s, APP(s), 0x21FC, HI(HANDLER(s)), LO(HANDLER(s)), 0x0028, MOVETO, RTS);  /* move.l #handler,(0x28).w; the trap; rts */
 	PUT(s, HANDLER(s), 0x54AF, 2, 0x33FC, 0xC0DE, HI(CELL(s, 0)), LO(CELL(s, 0)), 0x4E73);  /* addq.l #2,2(sp); move.w #$C0DE,cell 0; rte */
@@ -595,10 +471,10 @@ static void user_mode(struct sc *s)
 	start(s, APP(s), CCR_X_Z_C);
 	set32(s, R_A(7), SSP_TOP(s));
 	set32(s, R_SSP, SSP_TOP(s));
-	set32(s, R_USP, s->img.a7 - 4);
+	set32(s, R_USP, s->e.img.a7 - 4);
 	PUT(s, APP(s), 0x46FC, 0, MOVETO, RTS);  /* move.w #0,sr; the trap */
 	run(s);
-	st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 	sp = reg32(s, R_A(7));
 	CHECK("a trap in user mode ends the run at vector 10's stub, which no native routine serves", s->nlog == 0 && st
 		&& st->kind == CLASSIC_STUB_VECTOR && st->index == CLASSIC_LINE_A_VECTOR);
@@ -635,7 +511,7 @@ static void sr_restore(struct sc *s)
 		pc = rd32(s, CELL(s, 7));
 		CHECK("the traced run (Toolbox, OS and auto-pop paths in turn) finishes with exactly one trace exception", returned(s) && rd16(s, CELL(s, 6)) == 1);
 		CHECK("the one trace exception comes after the dispatcher's restore, not before the trap",
-			pc >= s->img.support.address && pc < s->img.native_base + 2 * s->img.nstubs);
+			pc >= s->e.img.support.address && pc < s->e.img.native_base + 2 * s->e.img.nstubs);
 		CHECK("and shows T, S, the interrupt mask and the condition codes as the caller had them", rd16(s, CELL(s, 5)) == sr);
 	}
 }
@@ -911,7 +787,7 @@ static void bad_variant(struct sc *s)
 
 		tag_tables(s);
 		run_one(s, cases[i].word, 0x21, 0x40000000u);
-		st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+		st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 		CHECK("bit 10 without bit 9 is refused: the run ends at the trap's stub", !returned(s) && s->ta == CLASSIC_TRAPADDR_BAD_VARIANT
 			&& st && st->kind == CLASSIC_STUB_OS && !strcmp(st->name, cases[i].stub));
 		CHECK("and the trap word is in D1 for the report, with nothing changed", (reg32(s, R_D(1)) & 0xFFFF) == cases[i].word && changed(s, &first) == 0);
@@ -936,7 +812,7 @@ static void not_mine(struct sc *s)
 		start(s, APP(s), CCR_ALL);
 		set32(s, R_A(0), 0x40000000u);
 		run(s);
-		st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+		st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 		CHECK("a trap word that is not a trap-address call is refused and ends the run at the stub", !returned(s) && s->ta == CLASSIC_TRAPADDR_NOT_MINE
 			&& st && !strcmp(st->name, "GetTrapAddress"));
 		CHECK("and nothing in either table changed, but the entry the application redirected", changed(s, &first) == 1 && first == (cases[i].word & 0x0800 ? 0x20000093u : 0x10000021u));
