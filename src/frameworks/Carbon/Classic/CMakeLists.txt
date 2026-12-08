@@ -143,7 +143,7 @@ add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c 
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image)
-foreach(check mem mirror)
+foreach(check mem mirror grafport)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
