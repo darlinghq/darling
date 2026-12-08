@@ -179,6 +179,20 @@ function(_darling_ppc_filter_flags out flags)
 	set(${out} "${kept}" PARENT_SCOPE)
 endfunction()
 
+# The headers that the plain mig() calls of a directory write (mig.cmake), which its ppc sources include (job.h,
+# notify_ipc.h): a build of the ppc slices alone builds none of the clang slices that would make them, so the directory
+# gets one target for them, which every ppc compile waits for (see _darling_ppc_finalize).
+function(_darling_ppc_mig_target)
+	get_directory_property(mig_headers DARLING_MIG_PLAIN_HEADERS)
+	if (NOT mig_headers)
+		return()
+	endif ()
+	file(RELATIVE_PATH mig_rel "${CMAKE_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+	string(MAKE_C_IDENTIFIER "ppc_mig_headers_${mig_rel}" mig_target)
+	add_custom_target(${mig_target} DEPENDS ${mig_headers})
+	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_GENERATOR_TARGETS ${mig_target})
+endfunction()
+
 # _darling_ppc_compile(<out-var> <name> <sources> <definitions> <include directories> <options>)
 #
 # Compiles the sources with the ppc compiler, in the object files that <out-var> gets. What the
@@ -186,6 +200,13 @@ endfunction()
 # definitions, minus the clang resource directory and the C++ library (C headers only), whose headers are clang's own, and what GCC
 # defines by itself. Per-file COMPILE_FLAGS of the sources are honoured.
 function(_darling_ppc_compile out name sources extra_defs extra_includes options)
+	# One target per directory for the headers that its plain mig() calls write (see _darling_ppc_mig_target), made at the end
+	# of the directory, when all the calls have been seen
+	get_directory_property(mig_scheduled DARLING_PPC_MIG_SCHEDULED)
+	if (NOT mig_scheduled)
+		set_property(DIRECTORY PROPERTY DARLING_PPC_MIG_SCHEDULED TRUE)
+		cmake_language(DEFER CALL _darling_ppc_mig_target)
+	endif ()
 	get_directory_property(dir_includes INCLUDE_DIRECTORIES)
 	get_directory_property(dir_defs COMPILE_DEFINITIONS)
 	set(includes "")
@@ -824,8 +845,8 @@ function(_darling_ppc_finalize)
 			message(FATAL_ERROR "ppc slice: the target ${generator}, which generates headers the ppc compiles read, is not defined")
 		endif ()
 	endforeach ()
-	# the targets that directories registered (a header the plain mig() of the directory writes, which a ppc compile
-	# of the directory includes): they wait for the generators above, and the compiles wait for them
+	# the targets of the directories with plain mig() headers (_darling_ppc_compile): they wait for the generators above,
+	# and the compiles wait for them
 	get_property(registered GLOBAL PROPERTY DARLING_PPC_GENERATOR_TARGETS)
 	foreach (generator IN LISTS registered)
 		if (NOT TARGET ${generator})
