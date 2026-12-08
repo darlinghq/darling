@@ -1,0 +1,390 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* End-to-end host check of LaunchCFMApp's classic 68k hand-off (plan task L5, first half): cfm_main linked with the real
+   classic_launch, over cfm_host_posix (mmap below 4 GiB) and a stand-in CarbonCore that parses real Macintosh resource files
+   (Inside Macintosh: More Macintosh Toolbox, "Format of a Resource File") into guest-address handles. Driven on the M1 fixture
+   (tests/m68k-classic/m1) and on tests/ppc-cfm's PEF fixtures. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_host_posix.h"
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_main.h"
+#include "../ppc-cfm/cfm_tmp.h"
+#include "classic_gestalt.h"
+#include "classic_launch.h"
+#include "classic_test.h"
+#include "../ppc-cfm/fixture.h"
+
+enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,
+	MAX_MAP_RES = 16, MAX_RES_FILES = 8 };
+
+static struct cfm_posix posix_state;
+static unsigned pef_calls;
+static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg) { (void)tvect; (void)arg; pef_calls++; return 0; }
+static int fake_open_lib(void *ctx, const char *p) { (void)ctx; return !strcmp(p, "/usr/lib/libSystem.B.dylib"); }
+static int fake_lookup(void *ctx, const char *p, const char *n, uint32_t *a) { (void)ctx; (void)p; *a = 0x5000; return !strcmp(n, "write"); }
+
+struct cc_block { void *key; int32_t size; int locked; };
+struct cc_res { uint32_t type; int16_t id; void **handle; };
+struct cc_rfile { int open; int16_t ref; unsigned nres; struct cc_res res[MAX_MAP_RES]; };
+
+/* Stand-in CarbonCore in 32-bit guest memory so host pointers equal guest addresses (classic_glue_env.base == NULL). */
+static struct {
+	uint8_t *arena, res_load;
+	uint32_t used;
+	int16_t mem_err, res_err, cur_res, next_ref;
+	struct cc_block blocks[MAX_BLOCKS];
+	struct cc_rfile files[MAX_RES_FILES];
+	unsigned nblocks, open_files;
+	char xattr_path[TMP_PATH];
+	const uint8_t *xattr_data;
+	size_t xattr_len;
+	const char *hide_routine;
+	void *force_ptr;
+} cc;
+
+static void *arena_take(uint32_t n)
+{
+	uint32_t aligned = (n + 7u) & ~7u;
+	void *p = cc.arena && aligned <= ARENA_BYTES - cc.used ? cc.arena + cc.used : NULL;
+	if (p) cc.used += aligned;
+	return p;
+}
+static struct cc_block *find_block(void *key)
+{
+	for (unsigned i = 0; i < cc.nblocks; i++) if (cc.blocks[i].key == key) return &cc.blocks[i];
+	return NULL;
+}
+static struct cc_rfile *find_rfile(int16_t ref)
+{
+	for (unsigned i = 0; i < MAX_RES_FILES; i++) if (cc.files[i].open && cc.files[i].ref == ref) return &cc.files[i];
+	return NULL;
+}
+static int16_t cc_MemError(void) { return cc.mem_err; }
+static void cc_LMSetMemErr(int16_t e) { cc.mem_err = e; }
+static int16_t cc_ResError(void) { return cc.res_err; }
+static void cc_LMSetResErr(int16_t e) { cc.res_err = e; }
+static int16_t cc_CurResFile(void) { return cc.cur_res; }
+static void cc_UseResFile(int16_t r)
+{
+	if (r == -1 || find_rfile(r)) { cc.cur_res = r; cc.res_err = 0; }
+	else cc.res_err = -193;
+}
+static void cc_CloseResFile(int16_t r)
+{
+	struct cc_rfile *rf = find_rfile(r);
+	if (cc.cur_res == r) cc.cur_res = -1;
+	if (rf) { rf->open = 0; cc.open_files--; cc.res_err = 0; }
+	else cc.res_err = -193;
+}
+static void cc_SetResLoad(uint8_t l) { cc.res_load = l != 0; }
+static uint8_t cc_LMGetResLoad(void) { return cc.res_load; }
+static void cc_Dispose(void *p) { (void)p; cc.mem_err = 0; }
+static void cc_ReleaseResource(void *h) { (void)h; }
+static int32_t cc_GetHandleSize(void *h) { struct cc_block *b = find_block(h); return b ? b->size : -1; }
+static void cc_SetHandleSize(void *h, int32_t n) { struct cc_block *b = find_block(h); if (b) { b->size = n; cc.mem_err = 0; } else cc.mem_err = -108; }
+static void cc_HLock(void *h) { struct cc_block *b = find_block(h); if (b) b->locked = 1; }
+static void cc_HUnlock(void *h) { struct cc_block *b = find_block(h); if (b) b->locked = 0; }
+static void *cc_alloc(int32_t n, int clear, int handle)
+{
+	if (cc.force_ptr) { void *p = cc.force_ptr; cc.force_ptr = NULL; cc.mem_err = 0; return p; }
+	uint32_t bytes = (uint32_t)(n > 0 ? n : 1);
+	void **mp = n >= 0 && cc.nblocks < MAX_BLOCKS && handle ? arena_take((uint32_t)sizeof(void *)) : NULL;
+	void *d = n >= 0 && cc.nblocks < MAX_BLOCKS && (!handle || mp) ? arena_take(bytes) : NULL;
+	if (!d) { cc.mem_err = -108; return NULL; }
+	if (clear) memset(d, 0, bytes);
+	if (handle) *mp = d;
+	cc.blocks[cc.nblocks++] = (struct cc_block){ handle ? (void *)mp : d, n, 0 };
+	cc.mem_err = 0;
+	return handle ? (void *)mp : d;
+}
+static void *cc_NewPtr(int32_t n) { return cc_alloc(n, 0, 0); }
+static void *cc_NewPtrClear(int32_t n) { return cc_alloc(n, 1, 0); }
+static void *cc_NewHandle(int32_t n) { return cc_alloc(n, 0, 1); }
+static void *cc_NewHandleClear(int32_t n) { return cc_alloc(n, 1, 1); }
+/* Mirrors Darling's Resources.cpp Get1Resource: sets resNotFound (-192) on miss, leaves g_lastError untouched on hit. */
+static void **cc_Get1Resource(uint32_t type, int16_t id)
+{
+	struct cc_rfile *rf = find_rfile(cc.cur_res);
+	if (!rf) { cc.res_err = -193; return NULL; }
+	for (unsigned i = 0; i < rf->nres; i++)
+		if (rf->res[i].type == type && rf->res[i].id == id) return rf->res[i].handle;
+	cc.res_err = -192;
+	return NULL;
+}
+
+static cfm_routine fake_find_routine(void *ctx, const char *name)
+{
+	static const struct { const char *n; cfm_routine fn; } tab[] = {
+		{ "MemError", (cfm_routine)cc_MemError }, { "LMSetMemErr", (cfm_routine)cc_LMSetMemErr }, { "ResError", (cfm_routine)cc_ResError },
+		{ "LMSetResErr", (cfm_routine)cc_LMSetResErr }, { "CurResFile", (cfm_routine)cc_CurResFile }, { "UseResFile", (cfm_routine)cc_UseResFile },
+		{ "CloseResFile", (cfm_routine)cc_CloseResFile }, { "SetResLoad", (cfm_routine)cc_SetResLoad }, { "LMGetResLoad", (cfm_routine)cc_LMGetResLoad },
+		{ "NewHandle", (cfm_routine)cc_NewHandle }, { "NewHandleClear", (cfm_routine)cc_NewHandleClear }, { "NewPtr", (cfm_routine)cc_NewPtr },
+		{ "NewPtrClear", (cfm_routine)cc_NewPtrClear }, { "DisposeHandle", (cfm_routine)cc_Dispose }, { "DisposePtr", (cfm_routine)cc_Dispose },
+		{ "SetHandleSize", (cfm_routine)cc_SetHandleSize }, { "GetHandleSize", (cfm_routine)cc_GetHandleSize },
+		{ "ReleaseResource", (cfm_routine)cc_ReleaseResource }, { "Get1Resource", (cfm_routine)cc_Get1Resource },
+		{ "HLock", (cfm_routine)cc_HLock }, { "HUnlock", (cfm_routine)cc_HUnlock },
+	};
+	(void)ctx;
+	if (cc.hide_routine && !strcmp(name, cc.hide_routine)) return NULL;
+	for (size_t i = 0; i < sizeof tab / sizeof tab[0]; i++) if (!strcmp(name, tab[i].n)) return tab[i].fn;
+	return NULL;
+}
+
+static int parse_rsrc_bytes(const uint8_t *m, size_t len)
+{
+	struct cc_rfile *slot = NULL;
+	for (unsigned i = 0; i < MAX_RES_FILES; i++) if (!cc.files[i].open) { slot = &cc.files[i]; break; }
+	if (!slot || len < 16) return 0;
+	uint32_t doff = classic_get32(m), moff = classic_get32(m + 4), dlen = classic_get32(m + 8), mlen = classic_get32(m + 12);
+	if (doff > len || dlen > len - doff || moff > len || mlen > len - moff || mlen < 30) return 0;
+	uint32_t toff = classic_get16(m + moff + 24), noff = classic_get16(m + moff + 26);
+	if (toff + 2 > mlen || noff > mlen) return 0;
+	uint32_t ntypes = classic_get16(m + moff + toff);
+	ntypes = ntypes == 0xFFFFu ? 0 : ntypes + 1;
+	if (ntypes > (mlen - toff - 2) / 8) return 0;
+	slot->nres = 0;
+	for (uint32_t t = 0; t < ntypes; t++) {
+		const uint8_t *tp = m + moff + toff + 2 + 8 * t;
+		uint32_t type = classic_get32(tp), cnt = (uint32_t)classic_get16(tp + 4) + 1, roff = classic_get16(tp + 6);
+		if (roff > mlen - toff || cnt > (mlen - toff - roff) / 12) return 0;
+		for (uint32_t j = 0; j < cnt; j++) {
+			const uint8_t *rp = m + moff + toff + roff + 12 * j;
+			uint32_t rdoff = ((uint32_t)rp[5] << 16) | ((uint32_t)rp[6] << 8) | rp[7], rlen;
+			void **h;
+			if (rdoff + 4 > dlen) return 0;
+			rlen = classic_get32(m + doff + rdoff);
+			if (rlen > dlen - rdoff - 4 || slot->nres == MAX_MAP_RES || !(h = cc_NewHandle((int32_t)rlen))) return 0;
+			memcpy(*h, m + doff + rdoff + 4, rlen);
+			slot->res[slot->nres++] = (struct cc_res){ type, (int16_t)classic_get16(rp), h };
+		}
+	}
+	slot->open = 1; slot->ref = cc.next_ref++; cc.open_files++;
+	cc.cur_res = slot->ref; cc.res_err = 0;
+	return 1;
+}
+
+static enum cfm_resfork_status fake_open_rsrc(void *ctx, const char *path, int data_fork, char *err, size_t cap)
+{
+	uint8_t buf[16384];
+	(void)ctx; (void)err; (void)cap;
+	if (!data_fork) {
+		if (cc.xattr_data && !strcmp(path, cc.xattr_path) && parse_rsrc_bytes(cc.xattr_data, cc.xattr_len))
+			return CFM_RESFORK_OPENED;
+		cc.res_err = -39;
+		return CFM_RESFORK_NONE;
+	}
+	FILE *f = fopen(path, "rb");
+	if (!f) { cc.res_err = -39; return CFM_RESFORK_NONE; }
+	size_t n = fread(buf, 1, sizeof buf, f);
+	fclose(f);
+	if (parse_rsrc_bytes(buf, n)) return CFM_RESFORK_OPENED;
+	cc.res_err = -39;
+	return CFM_RESFORK_NONE;
+}
+
+struct ritem { uint32_t type; int16_t id; const uint8_t *data; uint32_t len; };
+static size_t make_rsrc(uint8_t *out, const struct ritem *it, unsigned n)
+{
+	uint32_t types[16], offsets[16], ntypes = 0, dlen = 0, moff, mlen, roff, listed = 0;
+	for (unsigned i = 0; i < n; i++) {
+		offsets[i] = dlen; dlen += 4 + it[i].len;
+		if (!ntypes || types[ntypes - 1] != it[i].type) types[ntypes++] = it[i].type;
+	}
+	mlen = 30 + 8 * ntypes + 12 * n; moff = 256 + dlen;
+	memset(out, 0, moff + mlen);
+	classic_put32(out, 256); classic_put32(out + 4, moff); classic_put32(out + 8, dlen); classic_put32(out + 12, mlen);
+	for (unsigned i = 0; i < n; i++) { classic_put32(out + 256 + offsets[i], it[i].len); memcpy(out + 260 + offsets[i], it[i].data, it[i].len); }
+	memcpy(out + moff, out, 16);
+	classic_put16(out + moff + 24, 28); classic_put16(out + moff + 26, (uint16_t)mlen); classic_put16(out + moff + 28, (uint16_t)(ntypes - 1));
+	roff = 2 + 8 * ntypes;
+	for (uint32_t t = 0; t < ntypes; t++) {
+		uint32_t cnt = 0;
+		for (unsigned i = 0; i < n; i++) cnt += it[i].type == types[t];
+		classic_put32(out + moff + 30 + 8 * t, types[t]);
+		classic_put16(out + moff + 30 + 8 * t + 4, (uint16_t)(cnt - 1));
+		classic_put16(out + moff + 30 + 8 * t + 6, (uint16_t)(roff + 12 * listed));
+		for (uint32_t i = 0; i < cnt; i++, listed++) {
+			uint8_t *rp = out + moff + 28 + roff + 12 * listed;
+			classic_put16(rp, (uint16_t)it[listed].id); classic_put16(rp + 2, 0xFFFF);
+			rp[5] = (uint8_t)(offsets[listed] >> 16); rp[6] = (uint8_t)(offsets[listed] >> 8); rp[7] = (uint8_t)offsets[listed];
+		}
+	}
+	return moff + mlen;
+}
+
+static size_t build_m1_rsrc(uint8_t *out)
+{
+	uint8_t code0[40], code1[8] = { 0, 0, 0, 1, 0x41, 0xED, 0xFF, 0xD8 }, code2[8] = { 0, 8, 0, 1, 0x4E, 0xAD, 0, 50 },
+		code3[8] = { 0, 16, 0, 1, 0x30, 0x3C, 0x12, 0x34 }, str128[15] = "\x0D" "Darling M1 ok", size_m1[10];
+	classic_put32(code0, 56); classic_put32(code0 + 4, 168); classic_put32(code0 + 8, 24); classic_put32(code0 + 12, 32);
+	for (unsigned i = 0; i < 3; i++) {
+		classic_put16(code0 + 16 + 8 * i, 0); classic_put16(code0 + 18 + 8 * i, 0x3F3C);
+		classic_put16(code0 + 20 + 8 * i, (uint16_t)(i + 1)); classic_put16(code0 + 22 + 8 * i, 0xA9F0);
+	}
+	build_size(size_m1, 0x0080, 0x00020000u, 0x00018000u);
+	return make_rsrc(out, (const struct ritem[]){
+		{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }, { CLASSIC_RES_CODE, 1, code1, sizeof code1 },
+		{ CLASSIC_RES_CODE, 2, code2, sizeof code2 }, { CLASSIC_RES_CODE, 3, code3, sizeof code3 },
+		{ CLASSIC_FOURCC('S', 'T', 'R', ' '), 128, str128, 14 }, { CLASSIC_RES_SIZE, -1, size_m1, sizeof size_m1 },
+	}, 6);
+}
+
+static void check_m1_sources(const char *dir)
+{
+	char p[512], b[8192];
+	FILE *f;
+	size_t n;
+	snprintf(p, sizeof p, "%s/m1.inc", dir); f = fopen(p, "rb"); n = f ? fread(b, 1, sizeof b - 1, f) : 0; if (f) fclose(f); b[n] = 0;
+	CHECK("m1.inc matches M1 CODE 0 constants", strstr(b, ".set BELOW_A5, 168") && strstr(b, ".set JT_OFFSET, 32") && strstr(b, ".set JT_ENTRIES, 3"));
+	snprintf(p, sizeof p, "%s/m1.r", dir); f = fopen(p, "rb"); n = f ? fread(b, 1, sizeof b - 1, f) : 0; if (f) fclose(f); b[n] = 0;
+	CHECK("m1.r matches M1 SIZE -1 and STR 128", strstr(b, "$\"0080\"") && strstr(b, "$\"00020000\"") && strstr(b, "$\"00018000\"") && strstr(b, "Darling M1 ok"));
+}
+
+static void new_host_at(struct cfm_host *h, uintptr_t hint)
+{
+	uint32_t addr;
+	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0;
+	cfm_posix_init(&posix_state, hint, fake_pef_call, h);
+	h->open_library = fake_open_lib; h->lookup = fake_lookup;
+	h->open_resource_file = fake_open_rsrc; h->find_routine = fake_find_routine;
+	CHECK("arena maps in 32-bit guest memory", h->map(h->ctx, ARENA_BYTES, &cc.arena, &addr));
+}
+static void new_host(struct cfm_host *h) { static uintptr_t next = HIGH_HINT; new_host_at(h, next); next += HINT_STEP; }
+
+static void overwrite_file(const char *path, const void *data, size_t n)
+{
+	FILE *f = fopen(path, "wb");
+	if (!f || (n && fwrite(data, 1, n, f) != n) || fclose(f) != 0) { printf("cannot write %s\n", path); exit(2); }
+}
+
+static char output[2048];
+static int run_main(const char *path, const struct cfm_host *h)
+{
+	char *argv[3] = { "LaunchCFMApp", (char *)(uintptr_t)path, NULL };
+	FILE *f = tmpfile();
+	int s = cfm_main(2, argv, h, f);
+	rewind(f); output[fread(output, 1, sizeof output - 1, f)] = 0; fclose(f);
+	return s;
+}
+static int said(const char *s) { return strstr(output, s) != NULL; }
+
+static void check_m1_launch(const char *app_path)
+{
+	const char *base = strrchr(app_path, '/');
+	size_t blen = strlen(base ? base + 1 : app_path);
+	struct cfm_host h;
+	struct classic_launch l;
+	int32_t resp = 0;
+	uint8_t *host_code = NULL;
+	uint32_t code_addr = 0, code_len = 0;
+	unsetenv(CLASSIC_MODEL_ENV);
+	new_host(&h);
+	CHECK("cfm_main routes M1 to classic_launch and returns the pending run-loop status",
+		run_main(app_path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && pef_calls == 0);
+	CHECK("cfm_main prints the prepared summary and the L5b message without warnings",
+		said("classic 68k application, CPU model 68030") && said("168 bytes of globals below it, jump table of 24 bytes at 32(A5)")
+		&& said("partition 131072 bytes (minimum 98304), SIZE flags 0x0080") && said("68k run loop not built yet (task L5b)") && !said("warning:"));
+	new_host(&h);
+	FILE *f = tmpfile();
+	CHECK("classic_launch_prepare prepares M1", classic_launch_prepare(&l, app_path, NULL, &h, f) == 0);
+	fclose(f);
+	if (!l.img.lowmem.host) return;
+	CHECK("default model is 68030", l.model == CLASSIC_MODEL_68030);
+	CHECK("A5 world has 168 bytes below A5, jump table at 32(A5) of 24 bytes, start at 34(A5)",
+		l.img.a5 - l.img.world.address == 168 && l.img.jt_offset == 32 && l.img.jt_length == 24 && l.img.pc == l.img.a5 + 34
+		&& classic_get16(classic_image_at(&l.img, l.img.a5 + 34, 6)) == 0x3F3C && classic_get16(classic_image_at(&l.img, l.img.a5 + 38, 2)) == 0xA9F0);
+	CHECK("stack is 1 MiB with CurStackBase at top and ApplLimit at bottom",
+		l.img.stack.length == CLASSIC_DEFAULT_STACK && l.img.stack_base == l.img.stack.address + l.img.stack.length
+		&& l.img.appl_limit == l.img.stack.address && l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+	CHECK("SIZE -1 partition is 128 KB preferred, 96 KB minimum, flags 0x0080",
+		l.img.partition_size == 0x20000u && l.img.partition_min == 0x18000u && l.img.size_flags == 0x0080);
+	CHECK("low memory holds CurrentA5, CurJTOffset, AppParmHandle, CurApName, ResLoad=1, CurMap, TheZone=ApplZone and ResErr=MemErr=0",
+		classic_get32(l.img.lowmem.host + 0x904) == l.img.a5 && classic_get16(l.img.lowmem.host + 0x934) == 32
+		&& classic_get32(l.img.lowmem.host + 0xAEC) == l.img.app_files.address
+		&& l.img.lowmem.host[0x910] == blen && !memcmp(l.img.lowmem.host + 0x911, base ? base + 1 : app_path, blen)
+		&& classic_LMGetResLoad(&l.lm) == 1 && classic_LMGetCurMap(&l.lm) == 2
+		&& classic_LMGetTheZone(&l.lm) == classic_LMGetApplZone(&l.lm) && classic_LMGetApplZone(&l.lm) != 0
+		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
+	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
+		classic_FreeMem() == 0x20000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("segment loader locks and releases CODE 1 in guest memory",
+		l.seg.io.load(l.seg.io.ctx, 1, &host_code, &code_addr, &code_len) && code_len >= 8 && code_addr == (uintptr_t)host_code
+		&& (l.seg.io.release(l.seg.io.ctx, 1), 1));
+	CHECK("Gestalt reports System 7.6.1 and 68030", ClassicGestalt(CLASSIC_FOURCC('s', 'y', 's', 'v'), &resp) == 0 && resp == 0x0761
+		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 3);
+	classic_launch_free(&l);
+}
+
+int main(int argc, char **argv)
+{
+	uint8_t m1_rsrc[2048], pef[FX_MAX], wrapped[MACBINARY_HEADER + 2048 + 128 + MACBINARY_TRAILER], aux[512];
+	char app[TMP_PATH], sidecar[TMP_PATH], pef_path[TMP_PATH], bin_path[TMP_PATH], other[TMP_PATH];
+	size_t m1_len = build_m1_rsrc(m1_rsrc), pef_len = fixture_build("hello", pef, sizeof pef);
+	struct cfm_host h;
+
+#ifdef CLASSIC_M1_DIR
+	check_m1_sources(CLASSIC_M1_DIR);
+#endif
+	if (argc == 2) {
+		check_m1_launch(argv[1]);
+		printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+		return failures != 0;
+	}
+	tmp_init("classic_launch");
+	setenv("TMPDIR", tmp_dir, 1);
+	tmp_write("m1", NULL, 0, app); tmp_write("m1.rsrc", m1_rsrc, m1_len, sidecar);
+	check_m1_launch(app);
+	tmp_write("m1x", NULL, 0, other); new_host(&h);
+	snprintf(cc.xattr_path, sizeof cc.xattr_path, "%s", other); cc.xattr_data = m1_rsrc; cc.xattr_len = m1_len;
+	CHECK("M1 with its fork in com.apple.ResourceFork xattr prepares and returns pending status",
+		run_main(other, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && said("68k run loop not built yet (task L5b)"));
+	tmp_write("m1.bin", wrapped, tmp_macbinary_forked(wrapped, NULL, 0, m1_rsrc, m1_len), bin_path); new_host(&h);
+	CHECK("M1 wrapped in MacBinary prepares from its carried fork",
+		run_main(bin_path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && said("168 bytes of globals below it"));
+	tmp_write("hello.pef", pef, pef_len, pef_path); new_host(&h);
+	CHECK("a PEF container runs on the CFM path and never enters classic_launch",
+		run_main(pef_path, &h) == 0 && pef_calls == 1 && output[0] == 0);
+	tmp_write("hello.pef.rsrc", m1_rsrc, m1_len, other); new_host(&h);
+	CHECK("a fat PEF+CODE application runs its PowerPC PEF data fork, not CODE 0",
+		run_main(pef_path, &h) == 0 && pef_calls == 1 && output[0] == 0);
+	unlink(other);
+	memcpy(pef + 8, "m68k", 4); tmp_write("m68k.pef", pef, pef_len, pef_path); new_host(&h);
+	CHECK("a CFM-68K PEF container stays on the CFM path", run_main(pef_path, &h) == 1 && said("CFM-68K") && pef_calls == 0);
+
+	{
+		const char *ppc_arch[] = { "pwpc" }, *m68k_arch[] = { "m68k" };
+		uint8_t cfrg[128], code0[FCODE0_LENGTH];
+		uint32_t clen = build_cfrg(cfrg, ppc_arch, 1);
+		build_code0(code0);
+		tmp_write("cfrg_app", NULL, 0, other);
+		tmp_write("cfrg_app.rsrc", aux, make_rsrc(aux, (const struct ritem[]){{ CLASSIC_RES_CFRG, 0, cfrg, clen },
+			{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }}, 2), pef_path);
+		new_host(&h);
+		CHECK("a cfrg 0 with pwpc and CODE 0 is not taken by classic_launch", run_main(other, &h) == 1 && said("empty file"));
+		clen = build_cfrg(cfrg, m68k_arch, 1);
+		overwrite_file(pef_path, aux, make_rsrc(aux, (const struct ritem[]){{ CLASSIC_RES_CFRG, 0, cfrg, clen },
+			{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }}, 2));
+		new_host(&h);
+		CHECK("a cfrg 0 with m68k and CODE 0 is left to the CFM path", run_main(other, &h) == 1 && said("empty file"));
+		overwrite_file(pef_path, aux, make_rsrc(aux, (const struct ritem[]){{ CLASSIC_FOURCC('S', 'T', 'R', ' '), 128, (const uint8_t *)"\x02hi", 3 }}, 1));
+		new_host(&h);
+		CHECK("a resource file without CODE 0 is not an application and emits no SIZE warning",
+			run_main(other, &h) == 1 && said("empty file") && !said("warning:"));
+		overwrite_file(pef_path, "bad", 3);
+		new_host(&h);
+		CHECK("a corrupt .rsrc sidecar fails loudly", run_main(other, &h) == 1 && said("the .rsrc sidecar file is not a resource file"));
+	}
+	snprintf(pef_path, sizeof pef_path, "%s/no_such_app", tmp_dir);
+	new_host(&h);
+	CHECK("a missing file fails loudly", run_main(pef_path, &h) == 1 && said("cannot open"));
+	new_host(&h); cc.hide_routine = "NewHandle";
+	CHECK("a missing CarbonCore routine fails loudly naming it", run_main(app, &h) == 1 && said("NewHandle is not in CarbonCore"));
+	tmp_cleanup();
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures != 0;
+}
