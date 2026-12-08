@@ -12,7 +12,7 @@
 enum cfm_status {
 	CFM_OK = 0,
 	CFM_ERR_PEF,        /* libpef refused the container or a step of preparing it; cfm_error.pef says why */
-	CFM_ERR_ARCH,       /* a CFM-68K container: there is no 68K emulator */
+	CFM_ERR_ARCH,       /* a CFM-68K container, and the host has no 68K emulator */
 	CFM_ERR_NO_MAIN,    /* an application must define a main symbol (Mac OS Runtime Architectures, p. 1-34) */
 	CFM_ERR_INIT,       /* an initialization routine returned an error; cfm_error.value is the code (GUESS L2) */
 	CFM_ERR_MEMORY,     /* no memory for the working arrays or for a transition vector */
@@ -21,6 +21,8 @@ enum cfm_status {
 	CFM_ERR_MAP,        /* the host could not map a region */
 	CFM_ERR_ADDRESS,    /* the host mapped a region that is unaligned or not wholly below 4 GiB */
 	CFM_ERR_PROTECT,    /* the host could not set a region's protection */
+	CFM_ERR_NOT_M68K,   /* a PowerPC container, and the host runs CFM-68K (runs_m68k) */
+	CFM_ERR_M68K_IMPORTS,  /* a CFM-68K container that imports symbols: no 68k stubs for them yet */
 };
 
 /* Why an import was not resolved: what the resolver last failed to find that was not weak. library and symbol

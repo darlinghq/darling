@@ -18,7 +18,14 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLObjectContainerComponent.h>
 
 @interface MDLObject : NSObject
+
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, retain) id<MDLObjectContainerComponent> children;
+@property (nonatomic, assign) MDLObject *parent;
+
+- (void)addChild:(MDLObject *)child;
 
 @end

@@ -37,22 +37,20 @@
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CGEvent.h>
 #include <CoreGraphics/CGEventSource.h>
+#include <CoreGraphics/CoreGraphicsPrivate.h>
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
 #include <string.h>
 
 // The state of the keys: bit n of the map, counted from the lowest bit of the first byte, is set while the key
-// with the virtual key code n is down.
+// with the virtual key code n is down. The keyboard is read once for all the keys: programs poll this for every
+// frame, and on a slow processor (an emulated one) a question for each of the 128 keys is most of a frame.
 void GetKeys(KeyMap theKeys)
 {
-	UInt8* bytes = (UInt8*) theKeys;
+	uint8_t bitmap[32];
 
-	memset(bytes, 0, 16);
-	for (int code = 0; code < 128; code++)
-	{
-		if (CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, (CGKeyCode) code))
-			bytes[code >> 3] |= (UInt8) (1 << (code & 7));
-	}
+	_CGEventSourceGetKeyBitmap(kCGEventSourceStateCombinedSessionState, bitmap);
+	memcpy(theKeys, bitmap, 16);
 }
 
 #ifndef __LP64__

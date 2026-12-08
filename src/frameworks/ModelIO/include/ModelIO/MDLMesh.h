@@ -18,7 +18,23 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBuffer.h>
+#import <ModelIO/MDLObject.h>
+#import <ModelIO/MDLSubmesh.h>
+#import <ModelIO/MDLVertexDescriptor.h>
 
-@interface MDLMesh : NSObject
+@interface MDLMesh : MDLObject
+
+@property (nonatomic, readonly) NSUInteger vertexCount;
+@property (nonatomic, copy) MDLVertexDescriptor *vertexDescriptor;
+@property (nonatomic, retain) NSArray<id<MDLMeshBuffer>> *vertexBuffers;
+@property (nonatomic, retain) NSMutableArray<MDLSubmesh *> *submeshes;
+
+- (void)addTangentBasisForTextureCoordinateAttributeNamed:(NSString *)textureCoordinateAttributeName
+                                     normalAttributeNamed:(NSString *)normalAttributeName
+                                    tangentAttributeNamed:(NSString *)tangentAttributeName;
+- (void)addTangentBasisForTextureCoordinateAttributeNamed:(NSString *)textureCoordinateAttributeName
+                                    tangentAttributeNamed:(NSString *)tangentAttributeName
+                                  bitangentAttributeNamed:(NSString *)bitangentAttributeName;
 
 @end
