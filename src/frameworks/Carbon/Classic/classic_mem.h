@@ -69,5 +69,19 @@ void classic_DisposeHandle(void *h);
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
 void classic_ReleaseResource(void *h);
+void *classic_GetZone(void);
+void classic_SetZone(void *zone);
+void classic_MaxApplZone(void);
+void classic_SetApplLimit(void *limit);
+void classic_MoreMasters(void);
+int32_t classic_FreeMem(void);
+int32_t classic_FreeMemSys(void);
+int32_t classic_MaxMem(void *grow);  /* grow is the Size the trap returns in A0 */
+int32_t classic_MaxMemSys(void *grow);
+int32_t classic_CompactMem(int32_t needed);
+int32_t classic_CompactMemSys(int32_t needed);
+void classic_PurgeMem(int32_t needed);
+void classic_PurgeMemSys(int32_t needed);
+uint32_t classic_StripAddress(uint32_t address);
 
 #endif

@@ -62,3 +62,17 @@ NewHandleSys	darling	system zone: not charged to the partition	fn=classic_NewHan
 NewHandleSysClear	darling		fn=classic_NewHandleSysClear
 NewPtrSys	darling		fn=classic_NewPtrSys
 NewPtrSysClear	darling		fn=classic_NewPtrSysClear
+GetZone	darling	zone shims (classic_mem.h): Carbon has no zones	fn=classic_GetZone
+SetZone	darling		fn=classic_SetZone ptrs=none
+MaxApplZone	darling		fn=classic_MaxApplZone
+SetApplLimit	darling		fn=classic_SetApplLimit
+MoreMasters	darling		fn=classic_MoreMasters
+FreeMem	darling	room under the cap, or the system figure in the system zone (GUESS C24)	fn=classic_FreeMem
+FreeMemSys	darling		fn=classic_FreeMemSys
+MaxMem	darling		fn=classic_MaxMem
+MaxMemSys	darling		fn=classic_MaxMemSys
+CompactMem	darling		fn=classic_CompactMem
+CompactMemSys	darling		fn=classic_CompactMemSys
+PurgeMem	darling		fn=classic_PurgeMem
+PurgeMemSys	darling		fn=classic_PurgeMemSys
+StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress

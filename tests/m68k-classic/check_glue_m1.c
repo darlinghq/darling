@@ -31,6 +31,20 @@ void *classic_NewHandleSys(int32_t n) { rec("NewHandleSys", n, 0, 0); return ret
 void *classic_NewHandleSysClear(int32_t n) { rec("NewHandleSysClear", n, 0, 0); return ret_ptr; }
 void *classic_NewPtrSys(int32_t n) { rec("NewPtrSys", n, 0, 0); return ret_ptr; }
 void *classic_NewPtrSysClear(int32_t n) { rec("NewPtrSysClear", n, 0, 0); return ret_ptr; }
+void *classic_GetZone(void) { rec("GetZone", 0, 0, 0); return ret_ptr; }
+void classic_SetZone(void *z) { rec("SetZone", P(z), 0, 0); }
+void classic_MaxApplZone(void) { rec("MaxApplZone", 0, 0, 0); }
+void classic_SetApplLimit(void *p) { rec("SetApplLimit", P(p), 0, 0); }
+void classic_MoreMasters(void) { rec("MoreMasters", 0, 0, 0); }
+int32_t classic_FreeMem(void) { rec("FreeMem", 0, 0, 0); return ret_int; }
+int32_t classic_FreeMemSys(void) { rec("FreeMemSys", 0, 0, 0); return ret_int; }
+int32_t classic_MaxMem(void *grow) { rec("MaxMem", P(grow), 0, 0); return ret_int; }
+int32_t classic_MaxMemSys(void *grow) { rec("MaxMemSys", P(grow), 0, 0); return ret_int; }
+int32_t classic_CompactMem(int32_t n) { rec("CompactMem", n, 0, 0); return ret_int; }
+int32_t classic_CompactMemSys(int32_t n) { rec("CompactMemSys", n, 0, 0); return ret_int; }
+void classic_PurgeMem(int32_t n) { rec("PurgeMem", n, 0, 0); }
+void classic_PurgeMemSys(int32_t n) { rec("PurgeMemSys", n, 0, 0); }
+uint32_t classic_StripAddress(uint32_t a) { rec("StripAddress", a, 0, 0); return a; }
 void HLock(void *h) { rec("HLock", P(h), 0, 0); }
 void HUnlock(void *h) { rec("HUnlock", P(h), 0, 0); }
 int32_t GetHandleSize(void *h) { rec("GetHandleSize", P(h), 0, 0); return ret_int; }

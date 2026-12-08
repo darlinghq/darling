@@ -205,3 +205,87 @@ void classic_SetHandleSize(void *h, int32_t size)
 		classic_blocks_insert(&m->blocks, next);
 	sync_zone(m);
 }
+
+/* ---- zones and reports ---- */
+
+void *classic_GetZone(void)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, 0);
+	return m->the_zone ? cg_host(m->env, m->the_zone) : NULL;
+}
+
+void classic_SetZone(void *zone)
+{
+	struct classic_mem *m = heap();
+
+	m->the_zone = guest(m, zone);
+	set_err(m, 0);
+}
+
+/* The heap is Darling's: it grows on demand, up to the cap, so there is nothing to extend. */
+void classic_MaxApplZone(void)
+{
+	set_err(heap(), 0);
+}
+
+/* Moves the cap by the distance ApplLimit moved: the heap runs up to ApplLimit, so a higher one is a bigger heap. One
+   that would put the cap below what is in use is refused with memFullErr, as IM does for a limit below the heap end. */
+void classic_SetApplLimit(void *limit)
+{
+	struct classic_mem *m = heap();
+	int64_t cap = (int64_t)m->partition + ((int64_t)guest(m, limit) - (int64_t)m->appl_limit0);
+
+	if (cap < (int64_t)m->used || cap > (int64_t)UINT32_MAX) {
+		set_err(m, CLASSIC_MEM_FULL);
+		return;
+	}
+	m->limit = (uint32_t)cap;
+	classic_LMSetApplLimit(m->lm, guest(m, limit));
+	sync_zone(m);
+	set_err(m, 0);
+}
+
+void classic_MoreMasters(void)
+{
+	set_err(heap(), 0);
+}
+
+/* What the zone has: the system figure for the system zone, else the room under the cap. */
+static int32_t room(int sys)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, 0);
+	return sys || in_sys_zone(m) ? CLASSIC_SYSHEAP_FREE : (int32_t)(m->limit - m->used);
+}
+
+int32_t classic_FreeMem(void) { return room(0); }
+int32_t classic_FreeMemSys(void) { return room(1); }
+
+/* The largest block after a compaction, and how far the zone could grow (it cannot: the cap is its limit). */
+int32_t classic_MaxMem(void *grow)
+{
+	*(int32_t *)grow = 0;
+	return room(0);
+}
+
+int32_t classic_MaxMemSys(void *grow)
+{
+	*(int32_t *)grow = 0;
+	return room(1);
+}
+
+int32_t classic_CompactMem(int32_t needed) { (void)needed; return room(0); }
+int32_t classic_CompactMemSys(int32_t needed) { (void)needed; return room(1); }
+
+/* Nothing is purged: blocks are never purgeable here, and the heap does not fill before the cap. */
+void classic_PurgeMem(int32_t needed) { (void)needed; set_err(heap(), 0); }
+void classic_PurgeMemSys(int32_t needed) { (void)needed; set_err(heap(), 0); }
+
+/* 32-bit addressing: no flag bits to clear. */
+uint32_t classic_StripAddress(uint32_t address)
+{
+	return address;
+}
