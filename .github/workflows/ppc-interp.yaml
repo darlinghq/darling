@@ -17,6 +17,7 @@ on:
     - 'tests/mldr/m68k_*.c'
     - 'src/libpef/**'
     - 'src/frameworks/Carbon/LaunchCFMApp/**'
+    - 'src/frameworks/CoreServices/src/CarbonCore/**'
     - 'tests/ppc-cfm/**'
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
@@ -41,6 +42,7 @@ on:
     - 'tests/mldr/m68k_*.c'
     - 'src/libpef/**'
     - 'src/frameworks/Carbon/LaunchCFMApp/**'
+    - 'src/frameworks/CoreServices/src/CarbonCore/**'
     - 'tests/ppc-cfm/**'
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
@@ -104,6 +106,7 @@ jobs:
     # explicitly so the standalone interpreter tests use the compiler the interpreter's own CI uses on both hosts;
     # clang uses its libstdc++. python3-yaml is classic_gen's (its test skips without it).
     - name: Install build dependencies
+      id: deps
       run: >-
         sudo apt-get update && sudo apt-get install --no-install-recommends -y
         clang cmake make bison flex pkg-config libfmt-dev g++-14
@@ -148,3 +151,18 @@ jobs:
         cmake -S src/external/dolphin-ppc -B build-dolphin -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14
         cmake --build build-dolphin --parallel "$(nproc)"
         ctest --test-dir build-dolphin --no-tests=error --output-on-failure
+
+    # The PEF run harness (src/libpef/tests with PEF_RUN_DOLPHIN_DIR) built standalone against src/external/dolphin-ppc
+    # and run under each PowerPC core on both hosts.
+    - name: Build and run the PEF run tests
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: |
+        set -o pipefail
+        cmake -S src/libpef/tests -B build-pef-run -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++-14 "-DPEF_RUN_DOLPHIN_DIR=$PWD/src/external/dolphin-ppc"
+        cmake --build build-pef-run --parallel "$(nproc)"
+        for core in interpreter cached jit; do
+          echo "::group::ctest pef_ ($core)"
+          DARLING_PPC_CORE="$core" ctest --test-dir build-pef-run -R '^pef_' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-pef-$core.log"
+          grep -qE 'pef_run \.+ +Passed' "$RUNNER_TEMP/ctest-pef-$core.log"
+          echo "::endgroup::"
+        done
