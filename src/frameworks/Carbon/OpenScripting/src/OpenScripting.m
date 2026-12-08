@@ -401,11 +401,13 @@ void* OSAGetResumeDispatchProc(void)
     return NULL;
 }
 
+#ifndef __ppc__ // Mac OS X 10.6 and later API (OSA.h)
 void* OSAGetScriptDataFromURL(void)
 {
     if (verbose) puts("STUB: OSAGetScriptDataFromURL called");
     return NULL;
 }
+#endif
 
 void* OSAGetScriptInfo(void)
 {
@@ -551,11 +553,13 @@ void* OSALoadFile(void)
     return NULL;
 }
 
+#ifndef __ppc__ // Mac OS X 10.6 and later API (OSA.h)
 void* OSALoadScriptData(void)
 {
     if (verbose) puts("STUB: OSALoadScriptData called");
     return NULL;
 }
+#endif
 
 void* OSALoadScriptDataFromFile(void)
 {

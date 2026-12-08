@@ -41,7 +41,9 @@
 + (Class)__defaultColorClass;
 + (Class)textGraphicsContextClass;
 + (void)setTextGraphicsContextClass:(Class)cls;
+#if __BLOCKS__
 + (void)setCurrentTextGraphicsContext:(id)context duringBlock:(void (^)(void))block;
+#endif /* __BLOCKS__ */
 
 @end
 

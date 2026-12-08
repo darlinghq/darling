@@ -34,6 +34,8 @@ enum cfm_miss_reason {
 	CFM_MISS_CLASS,    /* the import class is not supported (GUESS L9) */
 	CFM_MISS_MEMORY,   /* no memory for a transition vector */
 	CFM_MISS_RUNTIME,  /* the code and data behind a symbol of cfm_stdclib.h could not be placed */
+	CFM_MISS_CALLBACK, /* a parameter takes a procedure pointer that no adapter converts (cfm_adapt.h): cfm_miss.param */
+	CFM_MISS_ADAPTER,  /* an adapter converts it, and the host cannot place the adapter's routine (no bridge, or it refuses): param */
 };
 
 struct cfm_miss {
@@ -42,6 +44,7 @@ struct cfm_miss {
 	const char *symbol;
 	const char *image;  /* CFM_MISS_LOAD only: the Mach-O image that did not load; NULL otherwise */
 	unsigned symbol_class;
+	unsigned param;  /* CFM_MISS_CALLBACK and CFM_MISS_ADAPTER only: the index of the parameter, from 0 */
 };
 
 /* Writes the one-line description of m (empty for CFM_MISS_NONE) into buf, at most cap bytes with the NUL,

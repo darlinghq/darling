@@ -68,7 +68,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 [NSException raise: NSInvalidArgumentException
                             format: @"-[%@ %s]: bad attribute run %d length %u at %lu of %lu", [self class],
                                     sel_getName(_cmd), number, runLength, (unsigned long) location, (unsigned long) length];
-            NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(location, runLength), dictionaries[number - 1]);
+            NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(location, runLength), [dictionaries objectAtIndex: number - 1]);
             location += runLength;
         }
     }

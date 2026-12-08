@@ -314,6 +314,10 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/test_gen.py
 			${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
 	set_tests_properties(classic_gen PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME classic_gen_cfm68k
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/test_cfm68k.py
+			${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
+	set_tests_properties(classic_gen_cfm68k PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME target_conditionals
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/target-conditionals.sh ${CMAKE_SOURCE_DIR})
 	add_test(NAME carboncore_folders_header

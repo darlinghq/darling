@@ -40,6 +40,12 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_RUNTIME:
 		return snprintf(buf, cap, "could not set up the runtime for symbol \"%s\" in \"%s\"", m->symbol,
 			m->library);
+	case CFM_MISS_CALLBACK:
+		return snprintf(buf, cap, "parameter %u of \"%s\" in \"%s\" is a procedure pointer, and nothing converts a PEF "
+			"transition vector for the Mach-O function", m->param, m->symbol, m->library);
+	case CFM_MISS_ADAPTER:
+		return snprintf(buf, cap, "parameter %u of \"%s\" in \"%s\" is a procedure pointer, and the host cannot place the adapter "
+			"that converts it", m->param, m->symbol, m->library);
 	case CFM_MISS_NONE:
 		break;
 	}

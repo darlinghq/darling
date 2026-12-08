@@ -61,10 +61,10 @@ struct cfm_native {
 const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx,
 	const char *app_path);
 
-/* Calls code as a function of six word parameters and returns its r3: the call of a guest routine as a Mach-O caller makes it
+/* Calls code as a function of eight word parameters and returns its r3: the call of a guest routine as a Mach-O caller makes it
    (cfm_invoke). Public so that a test can give it a function of the build machine. */
-uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
-	const uint32_t args[CFM_MM_REG_PARAMS]);
+uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
+	const uint32_t args[CFM_INVOKE_ARGS]);
 
 /* The find of the launcher: the images of InterfaceLib's group in order (cfm_libmap.h), through host->lookup of the
    cfm_host that ctx points to */

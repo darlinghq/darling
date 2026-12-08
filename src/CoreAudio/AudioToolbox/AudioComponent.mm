@@ -265,10 +265,12 @@ OSStatus AudioComponentInstanceNew(AudioComponent component, AudioComponentInsta
 	}
 }
 
+#if __BLOCKS__
 void AudioComponentInstantiate(AudioComponent component, AudioComponentInstantiationOptions opts, void(^handler)(AudioComponentInstance, OSStatus))
 {
 	std::cerr << "AudioComponentInstantiate(): NOT IMPLEMENTED\n";
 }
+#endif
 
 OSStatus AudioComponentInstanceDispose(AudioComponentInstance inst)
 {

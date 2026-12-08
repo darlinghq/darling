@@ -80,10 +80,10 @@ static void native_init_cursor(void *ctx)
 	((void (*)(void))n->qd_fn[CFM_NATIVE_INITCURSOR])();
 }
 
-uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
-	const uint32_t args[CFM_MM_REG_PARAMS])
+uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
+	const uint32_t args[CFM_INVOKE_ARGS])
 {
-	return code(args[0], args[1], args[2], args[3], args[4], args[5]);
+	return code(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
 }
 
 /* The pointers of the arguments are guest addresses, which are pointers in this process */
@@ -108,11 +108,12 @@ static void native_change_port(void *ctx, enum cfm_port_change how, uint32_t a, 
 	}
 }
 
-/* A cfm_invoke: the guest address is a pointer, and the parameters are r3 to r8 of a Mach-O call */
-static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+/* A cfm_invoke: the guest address is a pointer, and the parameters are r3 to r10 of a Mach-O call */
+static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
-	return cfm_native_call((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)code, args);
+	return cfm_native_call((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+		uint32_t))(uintptr_t)code, args);
 }
 
 static int native_carbon(void *ctx, const char *name, uint32_t *address)
@@ -205,7 +206,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		.application_zone = native_application_zone, .application_name = native_application_name };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
-		.tb = &n->tb };
+		.tb = &n->tb, .host = host };
 	n->the_port_at = 0;
 	return NULL;
 }

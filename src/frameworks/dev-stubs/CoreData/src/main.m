@@ -39,7 +39,7 @@ void __simple_kprintf(const char* format, ...) __attribute__((format(printf, 1, 
 NSString *const NSAffectedObjectsErrorKey = @"NSAffectedObjectsErrorKey";
 NSString *const NSAffectedStoresErrorKey = @"NSAffectedStoresErrorKey";
 NSString *const NSDeletedObjectsKey = @"NSDeletedObjectsKey";
-NSString *const NSDetailedErrorsKey = @"NSDetailedErrorsKey";
+NSString *const NSDetailedErrorsKey = @"NSDetailedErrors";
 NSString *const NSInferMappingModelAutomaticallyOption = @"NSInferMappingModelAutomaticallyOption";
 NSString *const NSInsertedObjectsKey = @"NSInsertedObjectsKey";
 NSString *const NSInvalidatedObjectsKey = @"NSInvalidatedObjectsKey";

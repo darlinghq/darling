@@ -80,3 +80,42 @@ set(AudioToolbox_BUILD ${CMAKE_CURRENT_BINARY_DIR}/AudioToolbox)
 
 reexport(AudioUnit AudioToolbox ${AudioToolbox_BUILD})
 
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake). What takes a Block, and the parameter trees of AUAudioUnit (Mac
+# OS X 10.11), did not exist on PowerPC. The decoders and the container formats are those of the host FFmpeg libraries
+# (wrapped as libavcodec.dylib and the others, reached through the host bridge of the ppc programs).
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(audiotoolbox_ppc_sources ${audiotoolbox_sources})
+	list(FILTER audiotoolbox_ppc_sources EXCLUDE REGEX "AUParameters")
+	list(TRANSFORM audiotoolbox_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+	# The GNU Objective-C++ compiler cannot parse the headers' os objects as Objective-C classes (@interface OS_xxx): its
+	# translation units see them as plain C types, as C++ ones do
+	set_source_files_properties(AudioComponent.mm AudioComponentManager.mm PROPERTIES PPC_COMPILE_FLAGS "-DOS_OBJECT_HAVE_OBJC_SUPPORT=0")
+	darling_ppc_library(AudioToolbox
+		SOURCES ${audiotoolbox_ppc_sources}
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			"${cf_ppc_mirror_dir}/foundation-include" "${cf_ppc_mirror_dir}/foundation-include/Foundation"
+		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti
+		OUTPUT_NAME AudioToolbox
+		INSTALL_NAME /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+		COMPATIBILITY_VERSION 1.0.0
+		CURRENT_VERSION 1.0.0
+		LIBRARIES system cxx CoreFoundation CoreAudio Foundation CarbonCore CoreServices objc
+			avformat swresample avcodec avutil gcc_s_1
+		STATIC_LIBGCC)
+	add_dependencies(AudioToolbox_ppc cf_ppc_mirror foundation_include_ppc_mirror)
+	darling_ppc_merge(AudioToolbox AudioToolbox)
+
+	darling_ppc_library(AudioUnit
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/empty.c"
+		OUTPUT_NAME AudioUnit
+		INSTALL_NAME /System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit
+		COMPATIBILITY_VERSION 1.0.0
+		CURRENT_VERSION 1.0.0
+		REEXPORT AudioToolbox
+		LIBRARIES system
+		STATIC_LIBGCC)
+	darling_ppc_merge(AudioUnit AudioUnit)
+endif ()

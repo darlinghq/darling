@@ -131,7 +131,7 @@ static size_t host_size(uint32_t n)
 static int thunk_begin_write(struct emu_i386_state* st, void* host_fn)
 {
 	uint32_t a[3], n = 0;
-	if (guest_args(st, a, 3) != 0 || (a[2] != 0 && emu_copy_from_guest(&n, (const void*)(uintptr_t)a[2], 4) != 0))
+	if (guest_args(st, a, 3) != 0 || (a[2] != 0 && emu_hostlib32_read_u32(a[2], &n) != 0))
 		return -EFAULT;
 	void* stream = stream_of(a[0]);
 	void* data = NULL;
@@ -151,9 +151,8 @@ static int thunk_begin_write(struct emu_i386_state* st, void* host_fn)
 	} else {
 		end_loan(take_loan(stream, LOAN_WRITE));
 	}
-	const uint32_t gn = (uint32_t)nbytes;
-	if ((a[1] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[1], &guest, 4) != 0) ||
-	    (a[2] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[2], &gn, 4) != 0))
+	if ((a[1] != 0 && emu_hostlib32_write_u32(a[1], guest) != 0) ||
+	    (a[2] != 0 && emu_hostlib32_write_u32(a[2], (uint32_t)nbytes) != 0))
 		return -EFAULT;
 	return 0;
 }
@@ -223,9 +222,8 @@ static int thunk_peek(struct emu_i386_state* st, void* host_fn)
 			return 0;
 		}
 	}
-	const uint32_t gn = (uint32_t)nbytes;
-	if ((a[1] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[1], &guest, 4) != 0) ||
-	    (a[2] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[2], &gn, 4) != 0))
+	if ((a[1] != 0 && emu_hostlib32_write_u32(a[1], guest) != 0) ||
+	    (a[2] != 0 && emu_hostlib32_write_u32(a[2], (uint32_t)nbytes) != 0))
 		return -EFAULT;
 	return 0;
 }

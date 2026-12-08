@@ -71,7 +71,7 @@ static uint32_t fake_scratch(void *ctx, uint32_t length)
 	return SCRATCH;
 }
 
-static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
 	if (calls_logged < MAX_CALLS) {

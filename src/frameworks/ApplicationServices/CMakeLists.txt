@@ -76,7 +76,7 @@ if (DARLING_PPC)
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
 		REEXPORT CoreServices CoreGraphics CoreText ImageIO ColorSync HIServices QD ATS ColorSyncLegacy LangAnalysis
-			SpeechSynthesis
+			SpeechSynthesis PrintCore
 		LIBRARIES system)
 	darling_ppc_merge(ApplicationServices ApplicationServices)
 endif ()

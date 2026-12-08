@@ -2,6 +2,7 @@
 #define	AUDIOQUEUEBASE_H
 #include "AudioQueue.h"
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -65,10 +66,16 @@ public:
 
 	virtual OSStatus setOfflineRenderFormat(const AudioStreamBasicDescription *inFormat, const AudioChannelLayout *inLayout) = 0;
 	virtual OSStatus offlineRender(const AudioTimeStamp *inTimestamp, AudioQueueBufferRef ioBuffer, UInt32 inNumberFrames) = 0;
+#if !__BLOCKS__
+	// CFRunLoopPerformBlock is Mac OS X 10.6: the jobs are performed by a run loop source of version 0 instead
+	struct RunLoopQueue;
+#endif
 protected:
 	// Runs the job where the queue's client callbacks run: on the run loop given at
 	// creation, or else on the queue's own callback thread (or dispatch queue).
 	virtual void runOnClient(std::function<void()> job) = 0;
+	// Runs the job on the run loop given at creation (in its mode, or in the common modes), in the order of the calls.
+	void performOnRunLoop(std::function<void()> job);
 	// Tells the listeners registered for a property that it changed, through runOnClient().
 	void notifyListeners(AudioQueuePropertyID id);
 
@@ -86,6 +93,10 @@ private:
 	};
 	std::mutex m_listenerMutex;
 	std::vector<Listener> m_listeners;
+#if !__BLOCKS__
+	std::shared_ptr<RunLoopQueue> m_runLoopQueue;
+	std::mutex m_runLoopQueueMutex;
+#endif
 };
 
 #endif	/* AUDIOQUEUEBASE_H */

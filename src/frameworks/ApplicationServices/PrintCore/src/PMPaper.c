@@ -22,7 +22,7 @@
 // PMPaperCreateCustom().
 
 #include "PMInternal.h"
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <string.h>
 #include <stddef.h>
 
@@ -95,27 +95,30 @@ static void printerFinalize(CFTypeRef cf)
 	releaseIf(printer->papers);
 }
 
+static void registerClasses(void)
+{
+	g_paperClass.className = "PMPaper";
+	g_paperClass.finalize = paperFinalize;
+	g_typeIDs[kPaperType] = _CFRuntimeRegisterClass(&g_paperClass);
+	g_pageFormatClass.className = "PMPageFormat";
+	g_pageFormatClass.finalize = pageFormatFinalize;
+	g_typeIDs[kPageFormatType] = _CFRuntimeRegisterClass(&g_pageFormatClass);
+	g_settingsClass.className = "PMPrintSettings";
+	g_settingsClass.finalize = settingsFinalize;
+	g_typeIDs[kSettingsType] = _CFRuntimeRegisterClass(&g_settingsClass);
+	g_sessionClass.className = "PMPrintSession";
+	g_sessionClass.finalize = sessionFinalize;
+	g_typeIDs[kSessionType] = _CFRuntimeRegisterClass(&g_sessionClass);
+	g_printerClass.className = "PMPrinter";
+	g_printerClass.finalize = printerFinalize;
+	g_typeIDs[kPrinterType] = _CFRuntimeRegisterClass(&g_printerClass);
+}
+
 void PMRegisterClasses(void)
 {
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		g_paperClass.className = "PMPaper";
-		g_paperClass.finalize = paperFinalize;
-		g_typeIDs[kPaperType] = _CFRuntimeRegisterClass(&g_paperClass);
-		g_pageFormatClass.className = "PMPageFormat";
-		g_pageFormatClass.finalize = pageFormatFinalize;
-		g_typeIDs[kPageFormatType] = _CFRuntimeRegisterClass(&g_pageFormatClass);
-		g_settingsClass.className = "PMPrintSettings";
-		g_settingsClass.finalize = settingsFinalize;
-		g_typeIDs[kSettingsType] = _CFRuntimeRegisterClass(&g_settingsClass);
-		g_sessionClass.className = "PMPrintSession";
-		g_sessionClass.finalize = sessionFinalize;
-		g_typeIDs[kSessionType] = _CFRuntimeRegisterClass(&g_sessionClass);
-		g_printerClass.className = "PMPrinter";
-		g_printerClass.finalize = printerFinalize;
-		g_typeIDs[kPrinterType] = _CFRuntimeRegisterClass(&g_printerClass);
-	});
+	pthread_once(&once, registerClasses);
 }
 
 void* PMNewObject(CFTypeID type, size_t size)
@@ -203,27 +206,31 @@ CFArrayRef PMGenericPaperList(void)
 	return ((struct __PMPrinter*) PMGenericPrinter())->papers;
 }
 
+static struct __PMPrinter* g_genericPrinter;
+
+static void makeGenericPrinter(void)
+{
+	CFMutableArrayRef papers = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+
+	for (size_t i = 0; i < sizeof(kStandardPapers) / sizeof(kStandardPapers[0]); i++)
+	{
+		struct __PMPaper* paper = newStandardPaper(i);
+
+		CFArrayAppendValue(papers, paper);
+		CFRelease(paper);
+	}
+	g_genericPrinter = PMNewObject(PMPrinterTypeID(), sizeof(struct __PMPrinter));
+	g_genericPrinter->id = CFSTR("");
+	g_genericPrinter->name = CFSTR("");
+	g_genericPrinter->papers = papers;
+}
+
 PMPrinter PMGenericPrinter(void)
 {
-	static struct __PMPrinter* printer;
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		CFMutableArrayRef papers = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
-
-		for (size_t i = 0; i < sizeof(kStandardPapers) / sizeof(kStandardPapers[0]); i++)
-		{
-			struct __PMPaper* paper = newStandardPaper(i);
-
-			CFArrayAppendValue(papers, paper);
-			CFRelease(paper);
-		}
-		printer = PMNewObject(PMPrinterTypeID(), sizeof(struct __PMPrinter));
-		printer->id = CFSTR("");
-		printer->name = CFSTR("");
-		printer->papers = papers;
-	});
-	return (PMPrinter) printer;
+	pthread_once(&once, makeGenericPrinter);
+	return (PMPrinter) g_genericPrinter;
 }
 
 OSStatus PMPaperCreateCustom(PMPrinter printer, CFStringRef customPaperID, CFStringRef customPaperName, double width, double height,

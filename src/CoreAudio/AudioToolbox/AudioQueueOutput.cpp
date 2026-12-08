@@ -851,12 +851,11 @@ void AudioQueueOutput::returnBuffers(const std::vector<AudioQueueBufferRef>& buf
 		{
 			std::shared_ptr<CallbackGate> gate = m_gate;
 			AudioQueueRef queue = this;
-			CFRunLoopPerformBlock(m_runloop, m_runloopMode ? m_runloopMode : kCFRunLoopCommonModes, ^{
+			performOnRunLoop([gate, callback, userData, queue, buffer] {
 				std::lock_guard<std::recursive_mutex> lock(gate->mutex);
 				if (gate->open)
 					callback(userData, queue, buffer);
 			});
-			CFRunLoopWakeUp(m_runloop);
 		}
 		else
 		{
@@ -1256,12 +1255,11 @@ void AudioQueueOutput::runOnClient(std::function<void()> job)
 	if (m_runloop)
 	{
 		std::shared_ptr<CallbackGate> gate = m_gate;
-		CFRunLoopPerformBlock(m_runloop, m_runloopMode ? m_runloopMode : kCFRunLoopCommonModes, ^{
+		performOnRunLoop([gate, job] {
 			std::lock_guard<std::recursive_mutex> lock(gate->mutex);
 			if (gate->open)
 				job();
 		});
-		CFRunLoopWakeUp(m_runloop);
 	}
 	else
 		post(std::move(job));

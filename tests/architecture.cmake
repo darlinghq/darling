@@ -1,6 +1,7 @@
 # Run with: cmake -P tests/architecture.cmake
 # Checks DARLING_ARCHS, the variables generate_architecture() derives from it and the per-architecture
 # helpers of cmake/architecture.cmake.
+cmake_minimum_required(VERSION 3.13)
 get_filename_component(here "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${here}/../cmake/architecture.cmake")
 
