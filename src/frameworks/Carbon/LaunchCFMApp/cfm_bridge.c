@@ -168,7 +168,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
-	{ "InterfaceLib", "SysBeep", nothing_to_do },  /* silent until CarbonSound has a ppc slice (GUESS T12) */
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

@@ -75,8 +75,6 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
   longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
   and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
-- `cfm_bridge.c`, SysBeep: Inside Macintosh: Sound (the Sound Manager's SysBeep). A silent stand-in until CarbonSound has a
-  PowerPC slice (GUESS T12). Apple's public archive; no binary was read.
 - `cfm_toolbox.c`, the Scrap Manager calls (GetScrap, PutScrap, ZeroScrap): Inside Macintosh: More Macintosh Toolbox, Scrap Manager
   (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for
   GetCurrentScrap, ClearCurrentScrap, GetScrapFlavorSize, GetScrapFlavorData and PutScrapFlavor, read off Darling's own
