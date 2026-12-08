@@ -27,9 +27,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "emu_m68k.h"
 
+#include <cerrno>
+#include <csetjmp>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <time.h>
 
 #include "Moira.h"
@@ -94,6 +98,104 @@ bool Touches(uint32_t a, size_t n, uint32_t at)
 	return a < at + 4 && a + n > at;
 }
 
+// The fault guard of a run: where the signal handler goes back to, and what it saw. One per m68k_run, on its stack.
+struct Guard
+{
+	sigjmp_buf jump;
+	uint64_t address;
+	int signal;
+	Guard* outer;
+};
+
+// Read by the signal handler, which must not allocate: the initial-exec model is a fixed offset in the thread's static
+// TLS block, which a thread that never ran the engine has too.
+thread_local Guard* t_guard __attribute__((tls_model("initial-exec")));
+
+std::mutex g_handler_lock;
+unsigned g_engines;
+bool g_handlers_installed;
+struct sigaction g_previous[2];
+
+struct sigaction* Previous(int sig)
+{
+	return &g_previous[sig == SIGBUS];
+}
+
+// A fault that is not the engine's: to the handler that was there before, or the default action
+void Chain(int sig, siginfo_t* info, void* context)
+{
+	const struct sigaction* prev = Previous(sig);
+	const bool fault = info->si_code > 0;
+	if (!(prev->sa_flags & SA_SIGINFO) && (prev->sa_handler == SIG_DFL || (prev->sa_handler == SIG_IGN && fault)))
+	{
+		// the default action: a fault happens again when the handler returns, any other signal is sent again
+		struct sigaction dfl;
+		std::memset(&dfl, 0, sizeof(dfl));
+		dfl.sa_handler = SIG_DFL;
+		sigaction(sig, &dfl, nullptr);
+		if (!fault)
+			raise(sig);
+		return;
+	}
+	if (!(prev->sa_flags & SA_SIGINFO) && prev->sa_handler == SIG_IGN)
+		return;
+	// the handler's own mask, and its signal unless it asked not to have it blocked, for as long as it runs
+	sigset_t blocked = prev->sa_mask;
+	if (!(prev->sa_flags & SA_NODEFER))
+		sigaddset(&blocked, sig);
+	sigprocmask(SIG_BLOCK, &blocked, nullptr);
+	if (prev->sa_flags & SA_SIGINFO)
+		prev->sa_sigaction(sig, info, context);
+	else
+		prev->sa_handler(sig);
+}
+
+// Async-signal-safe: reads thread-locals and the signal's information, then jumps
+void OnFault(int sig, siginfo_t* info, void* context)
+{
+	Guard* guard = t_guard;
+	const uint64_t address = reinterpret_cast<uintptr_t>(info->si_addr);
+	if (guard && info->si_code > 0 && address >= M68K_LOWMEM_SIZE && address < kFourGiB)
+	{
+		guard->address = address;
+		guard->signal = sig;
+		siglongjmp(guard->jump, 1);
+	}
+	Chain(sig, info, context);
+}
+
+// The first engine takes the handlers of SIGSEGV and SIGBUS, the last gives them back unless others went on top of them
+void InstallHandlers()
+{
+	std::lock_guard<std::mutex> lock(g_handler_lock);
+	if (g_engines++ == 0 && !g_handlers_installed)
+	{
+		struct sigaction act;
+		std::memset(&act, 0, sizeof(act));
+		act.sa_sigaction = OnFault;
+		act.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+		sigemptyset(&act.sa_mask);
+		sigaction(SIGSEGV, &act, Previous(SIGSEGV));
+		sigaction(SIGBUS, &act, Previous(SIGBUS));
+		g_handlers_installed = true;
+	}
+}
+
+void RemoveHandlers()
+{
+	std::lock_guard<std::mutex> lock(g_handler_lock);
+	if (--g_engines != 0)
+		return;
+	for (int sig : {SIGSEGV, SIGBUS})
+	{
+		struct sigaction current;
+		if (sigaction(sig, nullptr, &current) != 0 || !(current.sa_flags & SA_SIGINFO) || current.sa_sigaction != OnFault)
+			return;
+	}
+	for (int sig : {SIGSEGV, SIGBUS})
+		sigaction(sig, Previous(sig), nullptr);
+	g_handlers_installed = false;
+}
 }
 
 struct m68k_ctx final : moira::Moira
@@ -104,6 +206,7 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+	uint32_t FaultAddress() const { return m_fault_address; }
 
 	// The block's Ticks and Time bytes hold the current values
 	void StoreTicks() const { Store32(m_lowmem + M68K_LM_TICKS, HostTicks() + Load32(m_lowmem + M68K_LM_TICKS_OFFSET)); }
@@ -138,6 +241,7 @@ struct m68k_ctx final : moira::Moira
 
 	template <typename T> T Read(uint32_t a) const
 	{
+		m_access = sizeof(T);
 		if (a < M68K_LOWMEM_SIZE)
 		{
 			if (Touches(a, sizeof(T), M68K_LM_TICKS))
@@ -163,6 +267,7 @@ struct m68k_ctx final : moira::Moira
 
 	template <typename T> void Write(uint32_t a, T v) const
 	{
+		m_access = sizeof(T) | M68K_FAULT_WRITE;
 		if (a >= M68K_LOWMEM_SIZE)
 			return Poke<T>(a, v);
 		// the bytes of Ticks or Time that are not written keep the current value, and the offset makes the new one the
@@ -233,6 +338,13 @@ private:
 	const uint32_t m_stubs;
 	const uint32_t m_nstubs;
 	uint32_t m_event = 0;
+	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
+	mutable uint32_t m_access = 0;
+	uint32_t m_fault_address = 0;
+	// m_saved is valid
+	bool m_loaded = false;
+	// the registers before the instruction that runs now, for a fault
+	moira::Registers m_saved {};
 	// the address after the ILLEGAL word of the stub that ended the run
 	uint32_t m_after_stub = 0;
 };
@@ -272,6 +384,8 @@ void m68k_ctx::Store(uint8_t* r) const
 		Store32(r + 4 * i, getD(i));
 		Store32(r + 32 + 4 * i, getA(i));
 	}
+	// at an instruction boundary getPC() is the address of the next instruction; after a fault the registers are the saved
+	// ones, from before the instruction
 	Store32(r + 64, M68K_EVENT_KIND(m_event) == M68K_EVENT_NATIVE || M68K_EVENT_KIND(m_event) == M68K_EVENT_RETURN
 		? m_after_stub : getPC());
 	Store16(r + 68, getSR());
@@ -295,21 +409,51 @@ void m68k_ctx::Store(uint8_t* r) const
 	}
 }
 
+// The guard is armed from the load of the registers on (the first instruction is fetched there). A fault ends the run at
+// the instruction, with the registers it had before it (Moira's integer registers and SR; the FPU's are not saved);
+// one while the registers load leaves the block as it was. The registers are stored after the guard is off, so the block
+// has to be writable.
+//
+// Latent: siglongjmp skips the end of any catch block between here and the fault. Moira runs processException inside
+// a catch handler (Moira.cpp:305-313, e.g. an FPU IllegalInstruction), and the memory hooks run in it when it stacks the
+// exception frame: a fault there leaves the caught exception undestroyed (a small leak, nothing else).
 uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 {
 	uint8_t* const r = Host(regs_addr);
-	Load(r);
 	m_event = 0;
-	for (uint32_t n = 0; !m_event; n++)
+	m_loaded = false;
+	// the first access is the load of the register block, a read of a long word
+	m_access = 4;
+	Guard guard;
+	guard.outer = t_guard;
+	if (sigsetjmp(guard.jump, 0) == 0)
 	{
-		if (budget && n == budget)
-			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
-		else if (isStopped())
-			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
-		else
-			execute();
+		t_guard = &guard;
+		Load(r);
+		m_loaded = true;
+		for (uint32_t n = 0; !m_event; n++)
+		{
+			if (budget && n == budget)
+				m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+			else if (isStopped())
+				m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
+			else
+			{
+				m_saved = reg;
+				execute();
+			}
+		}
 	}
-	Store(r);
+	else
+	{
+		if (m_loaded)
+			reg = m_saved;
+		m_fault_address = static_cast<uint32_t>(guard.address);
+		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
+	}
+	t_guard = guard.outer;
+	if (m_loaded)
+		Store(r);
 	return m_event;
 }
 
@@ -344,6 +488,7 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 	ctx->setModel(cpu);
 	ctx->setCPModel(fpu);
 	ctx->reset();
+	InstallHandlers();
 	return ctx;
 }
 
@@ -354,7 +499,15 @@ __attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t
 
 __attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)
 {
+	if (!ctx)
+		return;
 	delete ctx;
+	RemoveHandlers();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_fault_address(const m68k_ctx* ctx)
+{
+	return ctx->FaultAddress();
 }
 
 __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)

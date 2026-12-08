@@ -141,6 +141,19 @@ M68K_STATIC_ASSERT(sizeof(struct m68k_regs) == 192);
 // The CPU executed STOP, and nothing can wake it: there is nothing to run until the caller changes the registers. The
 // argument is 1 (other values are reserved).
 #define M68K_EVENT_HALT 4U
+// A host fault in a memory access of the guest ended the run: an address that is not mapped, or not readable or writable
+// (a SIGSEGV or SIGBUS of the host). The argument is the size of the access (1, 2 or 4) with M68K_FAULT_WRITE for a
+// write and M68K_FAULT_BUS for a SIGBUS; the address is m68k_fault_address. The registers are those from before the
+// instruction that faulted, which an instruction that stored to memory may have partly carried out: all of D0 to D7,
+// A0 to A7 and SR as they were, and pc its address, so the caller can report where it happened, or repair the cause
+// (map the page) and run again. The floating-point registers, FPCR, FPSR and FPIAR are not rolled back: an FPU
+// instruction that faulted on its memory operand may have changed them. A pc that is not mapped is a fault of the run's
+// first fetch, or of the fetch that the jump to it makes: the former leaves the block as it was. So does an unreadable
+// register block, a fault of size 4 at its address (an unwritable one is the caller's: the registers are stored after the
+// guard is off, and a fault there kills the process).
+#define M68K_EVENT_FAULT 5U
+#define M68K_FAULT_WRITE 0x100U
+#define M68K_FAULT_BUS 0x200U
 
 typedef struct m68k_ctx m68k_ctx;
 
@@ -155,6 +168,18 @@ typedef struct m68k_ctx m68k_ctx;
 //   fills them with ILLEGAL; stub 0 is the RETURN stub and stub n the one of native routine n. Fetching the instruction
 //   of the last stub reads the word after it; the engine reads nothing beyond that.
 // The engine's own memory, Moira's included, is above 4 GiB, where no guest address reaches.
+//
+// The first engine installs a SIGSEGV and a SIGBUS handler (SA_SIGINFO | SA_ONSTACK | SA_NODEFER) and the last one to be
+// destroyed takes it away again, if it is still the handler. The handler is the engine's only while m68k_run executes
+// 68k code on the signalled thread, for a fault that the kernel raised at an address from M68K_LOWMEM_SIZE to 4 GiB
+// (below it no guest access goes: the block of low memory stands in, so a fault there is a bug of the engine's): it ends
+// that run with M68K_EVENT_FAULT. Everything else, a fault outside a run, in another thread, below 0x10000 or above 4 GiB, a signal sent by kill, goes
+// to the handler that was installed when the engine was created, which is called as the kernel would call it (with its
+// mask); where that is the default action the signal kills the process as without the engine. Handlers installed after
+// the engine are first in line and must pass faults that are not theirs to the engine's, in turn the handlers installed
+// before it (mldr's own, such as the i386 backend's). The PowerPC backend's handler (libdarling-ppc installs one when
+// it first runs a PowerPC program) must be installed before the engine's, or else pass the faults that are not its own
+// on to the handler that was there before it: the engine's handler does not see a fault that one in front of it takes.
 m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs);
 
 // Loads the registers at guest address `regs` (a struct m68k_regs), runs until an event, stores the registers back and
@@ -166,6 +191,9 @@ m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget);
 
 void m68k_destroy(m68k_ctx* ctx);
+
+// After M68K_EVENT_FAULT, until the next run of the context: the address of the byte that faulted
+uint32_t m68k_fault_address(const m68k_ctx* ctx);
 
 // Makes the block of low memory hold the current Ticks and Time, for the code that reads it by address (the accessors of
 // the PowerPC side, LMGetTicks and the like). The 68k code needs no call: its reads of the two are served the same way.
