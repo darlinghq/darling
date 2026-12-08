@@ -79,8 +79,11 @@ constexpr uint8_t kOpNeg     = 0x0Du;
 constexpr uint8_t kOpAbs     = 0x0Fu;
 constexpr uint8_t kOpCopySgn = 0x11u;
 constexpr uint8_t kOpSqrt    = 0x12u;
+constexpr uint8_t kOpNext    = 0x13u;
 constexpr uint8_t kOpRint    = 0x14u;
 constexpr uint8_t kOpTint    = 0x16u;
+constexpr uint8_t kOpScalb   = 0x18u;
+constexpr uint8_t kOpLogb    = 0x1Au;
 
 // SANE NaN codes (Apple Numerics Manual, Table 5-1).
 constexpr uint8_t kNanSqrt = 1u;
@@ -286,6 +289,119 @@ MFloat80 SaneRem(FpuEnv& env, const MFloat80& dst, const MFloat80& src, int16_t&
 		return MFloat80::zero(dst.sign());
 	return PackExact(rem_sign, rem_exp, static_cast<uint64_t>(rem_r));
 }
+
+MFloat80 SaneLogb(FpuEnv& env, const MFloat80& x)
+{
+	if (x.isNaN())
+		return env.add(x, x);
+	if (x.isInfinite())
+		return MFloat80::infinity(false);
+	if (IsZero(x))
+	{
+		env.raiseFlags(FloatFlags::DIV_BY_ZERO);
+		return MFloat80::infinity(true);
+	}
+	const int lz = std::countl_zero(x.mantissa());
+	const int32_t exp = static_cast<int32_t>(x.biasedExponent()) - lz - MFloat80::bias;
+	return MFloat80::fromInt(exp);
+}
+
+template <typename UInt, int Bits, UInt InfBits, UInt MinNormBits>
+UInt NextIeee(FpuEnv& env, UInt raw_x, UInt raw_y)
+{
+	constexpr UInt kSignBit = UInt(1) << (Bits - 1);
+	const UInt x_mag = raw_x & ~kSignBit;
+	const UInt y_mag = raw_y & ~kSignBit;
+
+	if (x_mag > InfBits || y_mag > InfBits)
+	{
+		auto decode = [&](UInt raw) {
+			if constexpr (Bits == 32)
+				return FpuFormats::fromSingle(env, raw);
+			else
+				return FpuFormats::fromDouble(env, raw);
+		};
+		const MFloat80 res = env.add(decode(raw_x), decode(raw_y));
+		if constexpr (Bits == 32)
+			return FpuFormats::toSingle(env, res);
+		else
+			return FpuFormats::toDouble(env, res);
+	}
+	if (raw_x == raw_y || (x_mag == 0 && y_mag == 0))
+		return raw_x;
+	if (x_mag == 0)
+	{
+		env.raiseFlags(FloatFlags::UNFL | FloatFlags::INEXACT);
+		return (raw_y & kSignBit) | UInt(1);
+	}
+
+	const bool x_neg = (raw_x & kSignBit) != 0;
+	const bool y_neg = (raw_y & kSignBit) != 0;
+	const bool y_gt_x = (x_neg != y_neg) ? x_neg : (x_neg ? (x_mag > y_mag) : (x_mag < y_mag));
+	const bool away = (y_gt_x != x_neg);
+
+	UInt next_mag = away ? (x_mag + 1) : (x_mag - 1);
+	if (away && next_mag == InfBits)
+		env.raiseFlags(FloatFlags::OVFL | FloatFlags::INEXACT);
+	else if (next_mag < MinNormBits)
+		env.raiseFlags(FloatFlags::UNFL | FloatFlags::INEXACT);
+	return (raw_x & kSignBit) | next_mag;
+}
+
+MFloat80 NextExtended(FpuEnv& env, const MFloat80& raw_x, const MFloat80& raw_y)
+{
+	if (raw_x.isNaN() || raw_y.isNaN())
+		return env.add(raw_x, raw_y);
+	if (env.eq(raw_x, raw_y))
+		return raw_x;
+	if (IsZero(raw_x))
+	{
+		env.raiseFlags(FloatFlags::UNFL | FloatFlags::INEXACT);
+		return MFloat80::fromBits(raw_y.sign() ? 0x8000u : 0u, 1ULL);
+	}
+	if (raw_x.isInfinite())
+		return MFloat80::fromBits((raw_x.sign() ? 0x8000u : 0u) | 0x7FFEu, 0xFFFFFFFFFFFFFFFFULL);
+
+	const MFloat80 x = CanonicalizeFinite(raw_x);
+	const bool away = (!x.sign() && env.lt(x, raw_y)) || (x.sign() && env.lt(raw_y, x));
+	uint16_t exp = x.biasedExponent();
+	uint64_t man = x.mantissa();
+	const uint16_t s = x.sign() ? 0x8000u : 0u;
+
+	if (away)
+	{
+		if (man < 0xFFFFFFFFFFFFFFFFULL)
+		{
+			man++;
+		}
+		else
+		{
+			exp++;
+			if (exp == 0x7FFFu)
+			{
+				man = 0;
+				env.raiseFlags(FloatFlags::OVFL | FloatFlags::INEXACT);
+			}
+			else
+			{
+				man = 0x8000000000000000ULL;
+			}
+		}
+	}
+	else if (exp == 0 || man > 0x8000000000000000ULL)
+	{
+		man--;
+	}
+	else
+	{
+		exp--;
+		man = 0xFFFFFFFFFFFFFFFFULL;
+	}
+
+	if (exp == 0 && (man >> 63) == 0)
+		env.raiseFlags(FloatFlags::UNFL | FloatFlags::INEXACT);
+	return MFloat80::fromBits(s | exp, man);
+}
 } // namespace
 
 bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& ccr, uint32_t& d0)
@@ -309,11 +425,15 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 	bool write_src = false;
 	bool update_ccr = false;
 	bool update_d0 = false;
+	bool write_sgl = false;
+	bool write_dbl = false;
 
 	uint32_t src_addr = 0;
 	MFloat80 res;
 	uint8_t next_ccr = ccr;
 	int16_t quo7 = 0;
+	uint32_t next_sgl = 0;
+	uint64_t next_dbl = 0;
 
 	switch (op)
 	{
@@ -406,6 +526,7 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 		case kOpSqrt:
 		case kOpRint:
 		case kOpTint:
+		case kOpLogb:
 		{
 			if (fmt != kFmtExt)
 				return false;
@@ -418,12 +539,54 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 				if (!dst.isNaN() && res.isNaN())
 					res = SaneNaN(kNanSqrt);
 			}
-			else
+			else if (op == kOpRint || op == kOpTint)
 			{
 				env.setPrecision(Precision::EXTENDED);
 				if (op == kOpTint)
 					env.setRoundingMode(RoundingMode::ZERO);
 				res = env.roundToInt(dst);
+			}
+			else
+			{
+				res = SaneLogb(env, dst);
+			}
+			break;
+		}
+		case kOpScalb:
+		{
+			if (fmt != kFmtExt)
+				return false;
+			src_addr = io.read32(io.ctx, sp + 10);
+			write_dst = true;
+			const MFloat80 dst = ReadExt(io, dst_addr);
+			const int16_t scale_n = static_cast<int16_t>(io.read16(io.ctx, src_addr));
+			env.setPrecision(Precision::EXTENDED);
+			res = env.scale(dst, MFloat80::fromInt(scale_n));
+			break;
+		}
+		case kOpNext:
+		{
+			src_addr = io.read32(io.ctx, sp + 10);
+			if (fmt == kFmtSgl)
+			{
+				next_sgl = NextIeee<uint32_t, 32, 0x7F800000u, 0x00800000u>(
+					env, io.read32(io.ctx, src_addr), io.read32(io.ctx, dst_addr));
+				write_sgl = true;
+			}
+			else if (fmt == kFmtDbl)
+			{
+				next_dbl = NextIeee<uint64_t, 64, 0x7FF0000000000000ULL, 0x0010000000000000ULL>(
+					env, Read64(io, src_addr), Read64(io, dst_addr));
+				write_dbl = true;
+			}
+			else if (fmt == kFmtExt)
+			{
+				res = NextExtended(env, ReadExt(io, src_addr), ReadExt(io, dst_addr));
+				write_src = true;
+			}
+			else
+			{
+				return false;
 			}
 			break;
 		}
@@ -439,6 +602,10 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 		WriteExt(io, dst_addr, res);
 	else if (write_src)
 		WriteExt(io, src_addr, res);
+	else if (write_sgl)
+		io.write32(io.ctx, src_addr, next_sgl);
+	else if (write_dbl)
+		Write64(io, src_addr, next_dbl);
 
 	if (raised != 0)
 		io.write16(io.ctx, kSaneEnvAddr, static_cast<uint16_t>(env_word | raised));
