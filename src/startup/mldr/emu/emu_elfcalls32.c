@@ -3,6 +3,7 @@
 #endif
 
 #include "emu_elfcalls32.h"
+#include "emu_bridge.h"
 #include "emu_dlsym32.h"
 #include "emu_hostlib32.h"
 #include "emu_guest_alloc32.h"
@@ -96,6 +97,7 @@ static uint32_t build_table(const struct elf_calls* host, bool ppc)
 			fprintf(stderr, "[mldr/emu32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
 			abort();
 		}
+		emu_protect_code_range((uint64_t)(uintptr_t)base, page, PROT_READ | PROT_EXEC);
 		g_table = (uint32_t)((uintptr_t)base + TABLE_OFFSET);
 	}
 	if (host)

@@ -108,8 +108,11 @@ void darling_emu_lock_before_fork(void);
 void darling_emu_unlock_after_fork(bool is_child);
 
 typedef void (*emu_invalidate_code_fn_t)(uint64_t start, uint64_t length, bool restore_prot);
+typedef void (*emu_protect_code_fn_t)(uint64_t start, uint64_t length, int prot);
 void darling_emu_invalidate_code_range(uint64_t start, uint64_t length, bool restore_prot);
 void emu_signals_set_invalidate_hook(emu_invalidate_code_fn_t invalidate);
+void emu_signals_set_protect_hook(emu_protect_code_fn_t protect);
+void emu_protect_code_range(uint64_t start, uint64_t length, int prot);
 
 // Guest signal delivery. mldr keeps the guest's signal state (actions, alternate stack) and decides what a
 // signal does; the backend builds the x86_64 signal frame and moves the interrupted thread into the guest handler.

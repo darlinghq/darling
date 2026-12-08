@@ -53,12 +53,18 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 static emu_ppc_run_fn g_run;
 static emu_ppc_invalidate_fn g_invalidate;
+static emu_ppc_protect_fn g_protect;
 
 // The hook of the guest's code changing (emu_syscall.c), which the backend's cores follow
 static void invalidate_code(uint64_t start, uint64_t length, bool restore_prot)
 {
 	(void)restore_prot;
 	g_invalidate(start, length);
+}
+
+static void protect_code(uint64_t start, uint64_t length, int prot)
+{
+	g_protect(start, length, prot);
 }
 
 static bool try_backend(const char* path)
@@ -69,7 +75,9 @@ static bool try_backend(const char* path)
 	emu_ppc_abi_version_fn version = (emu_ppc_abi_version_fn)dlsym(handle, "darling_ppc_abi_version");
 	emu_ppc_run_fn run = (emu_ppc_run_fn)dlsym(handle, "darling_ppc_run");
 	emu_ppc_invalidate_fn invalidate = (emu_ppc_invalidate_fn)dlsym(handle, "darling_ppc_invalidate");
-	if (version == NULL || run == NULL || invalidate == NULL || version() != EMU_PPC_BACKEND_ABI_VERSION) {
+	emu_ppc_protect_fn protect = (emu_ppc_protect_fn)dlsym(handle, "darling_ppc_protect");
+	if (version == NULL || run == NULL || invalidate == NULL || protect == NULL ||
+		version() != EMU_PPC_BACKEND_ABI_VERSION) {
 		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
 			EMU_PPC_BACKEND_ABI_VERSION);
 		dlclose(handle);
@@ -77,7 +85,9 @@ static bool try_backend(const char* path)
 	}
 	g_run = run;
 	g_invalidate = invalidate;
+	g_protect = protect;
 	emu_signals_set_invalidate_hook(invalidate_code);
+	emu_signals_set_protect_hook(protect_code);
 	return true;
 }
 
@@ -222,6 +232,7 @@ static void make_return_stub(void)
 	const uint32_t sc3 = __builtin_bswap32(0x44000062U);
 	memcpy(stub, &sc3, sizeof(sc3));
 	mprotect(stub, page, PROT_READ | PROT_EXEC);
+	emu_protect_code_range((uint64_t)(uintptr_t)stub, page, PROT_READ | PROT_EXEC);
 	g_return_stub = (uint32_t)(uintptr_t)stub;
 }
 
@@ -526,6 +537,40 @@ static const struct darling_thread_create_callbacks* wrap_thread_callbacks(uint3
 	return NULL;
 }
 
+static void report_initial_mappings(void)
+{
+	FILE* f = fopen("/proc/self/maps", "r");
+	if (f == NULL)
+		return;
+	char line[512];
+	while (fgets(line, sizeof(line), f) != NULL) {
+		if (strchr(line, '\n') == NULL) {
+			int c;
+			while ((c = fgetc(f)) != '\n' && c != EOF) {}
+		}
+		unsigned long long start = 0;
+		unsigned long long end = 0;
+		char perms[8] = { 0 };
+		if (sscanf(line, "%llx-%llx %7s", &start, &end, perms) != 3)
+			continue;
+		if (start >= 0x100000000ULL)
+			break;
+		if (end > 0x100000000ULL)
+			end = 0x100000000ULL;
+		if (end <= start)
+			continue;
+		int prot = PROT_NONE;
+		if (perms[0] == 'r')
+			prot |= PROT_READ;
+		if (perms[1] == 'w')
+			prot |= PROT_WRITE;
+		if (perms[2] == 'x')
+			prot |= PROT_EXEC;
+		emu_protect_code_range((uint64_t)start, (uint64_t)(end - start), prot);
+	}
+	fclose(f);
+}
+
 void emu_ppc_start_main_thread(struct load_results* lr)
 {
 	if (lr->entry_point > UINT32_MAX || lr->stack_top > UINT32_MAX) {
@@ -534,6 +579,7 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 		_exit(1);
 	}
 	load_backend();
+	report_initial_mappings();
 
 	emu_elfcalls32_set_thread_callbacks_wrapper(wrap_thread_callbacks);
 	// the host-library bridge converts the guest's data as ppc32 data, and calls back through the interpreter

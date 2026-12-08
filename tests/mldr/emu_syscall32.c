@@ -2548,6 +2548,129 @@ static void test_dlsym32_marshaller(void)
 	emu_guest32_munmap(emu_guest32_default(), (uint32_t)base, 3u * page);
 }
 
+struct code_hook_event {
+	int is_protect;
+	uint64_t start;
+	uint64_t length;
+	int prot;
+};
+
+static struct code_hook_event g_code_events[64];
+static size_t g_code_event_count;
+
+static void record_protect_hook(uint64_t start, uint64_t length, int prot)
+{
+	if (g_code_event_count < sizeof(g_code_events) / sizeof(g_code_events[0])) {
+		g_code_events[g_code_event_count++] = (struct code_hook_event){ 1, start, length, prot };
+	}
+}
+
+static void record_invalidate_hook(uint64_t start, uint64_t length, bool restore_prot)
+{
+	(void)restore_prot;
+	if (g_code_event_count < sizeof(g_code_events) / sizeof(g_code_events[0])) {
+		g_code_events[g_code_event_count++] = (struct code_hook_event){ 0, start, length, -1 };
+	}
+}
+
+static void test_code_protect_hooks(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	g_code_event_count = 0;
+	emu_signals_set_protect_hook(record_protect_hook);
+	emu_signals_set_invalidate_hook(record_invalidate_hook);
+
+	// mmap2 PROT_READ | PROT_EXEC: protect fires before invalidate
+	long addr = SYS(192, 0, page, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, (uint32_t)-1, 0);
+	check(addr > 0 && addr < (1L << 32), "mmap2 RX below 4 GiB succeeds");
+	check(g_code_event_count == 2 &&
+		g_code_events[0].is_protect == 1 && g_code_events[0].start == (uint64_t)addr &&
+		g_code_events[0].length == page && g_code_events[0].prot == (PROT_READ | PROT_EXEC) &&
+		g_code_events[1].is_protect == 0 && g_code_events[1].start == (uint64_t)addr &&
+		g_code_events[1].length == page,
+		"mmap2 RX fires protect before invalidate");
+
+	// mprotect RX -> RWX: protect fires before invalidate
+	g_code_event_count = 0;
+	check(SYS(125, (uint32_t)addr, page, PROT_READ | PROT_WRITE | PROT_EXEC, 0, 0, 0) == 0,
+		"mprotect RX->RWX succeeds");
+	check(g_code_event_count == 2 &&
+		g_code_events[0].is_protect == 1 && g_code_events[0].start == (uint64_t)addr &&
+		g_code_events[0].length == page && g_code_events[0].prot == (PROT_READ | PROT_WRITE | PROT_EXEC) &&
+		g_code_events[1].is_protect == 0 && g_code_events[1].start == (uint64_t)addr &&
+		g_code_events[1].length == page,
+		"mprotect fires protect before invalidate");
+
+	// mremap (shrink in-place or move): old range PROT_NONE + invalidate, new range PROT_NONE + invalidate
+	g_code_event_count = 0;
+	long remapped = SYS(163, (uint32_t)addr, page, 2u * page, MREMAP_MAYMOVE, 0, 0);
+	check(remapped > 0 && remapped < (1L << 32), "mremap succeeds");
+	size_t idx = 0;
+	check(g_code_event_count >= 4 &&
+		g_code_events[idx].is_protect == 0 && g_code_events[idx].start == (uint64_t)addr,
+		"mremap calls prepare_mremap first");
+	idx++;
+	check(g_code_event_count > idx &&
+		g_code_events[idx].is_protect == 1 && g_code_events[idx].start == (uint64_t)addr &&
+		g_code_events[idx].length == page && g_code_events[idx].prot == PROT_NONE,
+		"mremap reports PROT_NONE on old range");
+	idx++;
+	if ((uint64_t)remapped != (uint64_t)addr) {
+		check(g_code_event_count > idx &&
+			g_code_events[idx].is_protect == 0 && g_code_events[idx].start == (uint64_t)addr &&
+			g_code_events[idx].length == page,
+			"mremap move invalidates old range after PROT_NONE");
+		idx++;
+	}
+	check(g_code_event_count == idx + 2 &&
+		g_code_events[idx].is_protect == 1 && g_code_events[idx].start == (uint64_t)remapped &&
+		g_code_events[idx].length == 2u * page && g_code_events[idx].prot == PROT_NONE &&
+		g_code_events[idx + 1].is_protect == 0 && g_code_events[idx + 1].start == (uint64_t)remapped &&
+		g_code_events[idx + 1].length == 2u * page,
+		"mremap reports PROT_NONE on new range before invalidate");
+
+	// mremap shrink: invalidates old range (including shrunk tail) after PROT_NONE
+	g_code_event_count = 0;
+	long shrunk_map = SYS(163, (uint32_t)remapped, 2u * page, page, 0, 0, 0);
+	check(shrunk_map == remapped && g_code_event_count == 5 &&
+		g_code_events[0].is_protect == 0 && g_code_events[0].start == (uint64_t)remapped &&
+		g_code_events[1].is_protect == 1 && g_code_events[1].start == (uint64_t)remapped &&
+		g_code_events[1].length == 2u * page && g_code_events[1].prot == PROT_NONE &&
+		g_code_events[2].is_protect == 0 && g_code_events[2].start == (uint64_t)remapped &&
+		g_code_events[2].length == 2u * page &&
+		g_code_events[3].is_protect == 1 && g_code_events[3].start == (uint64_t)shrunk_map &&
+		g_code_events[3].length == page && g_code_events[3].prot == PROT_NONE &&
+		g_code_events[4].is_protect == 0 && g_code_events[4].start == (uint64_t)shrunk_map &&
+		g_code_events[4].length == page,
+		"mremap shrink invalidates old range after PROT_NONE");
+
+	// munmap: PROT_NONE before invalidate
+	g_code_event_count = 0;
+	check(SYS(91, (uint32_t)shrunk_map, page, 0, 0, 0, 0) == 0, "munmap succeeds");
+	check(g_code_event_count == 2 &&
+		g_code_events[0].is_protect == 1 && g_code_events[0].start == (uint64_t)shrunk_map &&
+		g_code_events[0].length == page && g_code_events[0].prot == PROT_NONE &&
+		g_code_events[1].is_protect == 0 && g_code_events[1].start == (uint64_t)shrunk_map &&
+		g_code_events[1].length == page,
+		"munmap reports PROT_NONE before invalidate");
+
+	// brk shrink: PROT_NONE before invalidate
+	long cur_brk = SYS(45, 0, 0, 0, 0, 0, 0);
+	long big_brk = SYS(45, (uint32_t)(cur_brk + 2u * page), 0, 0, 0, 0, 0);
+	g_code_event_count = 0;
+	long shrunk_brk = SYS(45, (uint32_t)cur_brk, 0, 0, 0, 0, 0);
+	check(big_brk > cur_brk && shrunk_brk == cur_brk &&
+		g_code_event_count == 2 &&
+		g_code_events[0].is_protect == 1 && g_code_events[0].prot == PROT_NONE &&
+		g_code_events[1].is_protect == 0 &&
+		g_code_events[0].start == g_code_events[1].start &&
+		g_code_events[0].length == g_code_events[1].length,
+		"brk shrink reports PROT_NONE before invalidate");
+
+	emu_signals_set_protect_hook(NULL);
+	emu_signals_set_invalidate_hook(NULL);
+}
+
 int main(void)
 {
 	struct emu_guest_space32* space = emu_guest32_default();
@@ -2588,6 +2711,7 @@ int main(void)
 	test_proc_timers_and_waitid();
 	test_dlsym32_sig_tables();
 	test_dlsym32_marshaller();
+	test_code_protect_hooks();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;
