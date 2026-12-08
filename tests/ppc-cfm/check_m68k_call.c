@@ -284,6 +284,7 @@ static void test_calls(struct cfm_m68k *m, uint32_t hole)
 	test_exceptions_and_guards(m, data);
 	if (hole == 0) {
 		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
+		cfm_fragment_free(&frag);
 		return;
 	}
 	/* out-of-bounds transition vectors fault under m68k_run's guard instead of crashing the host */
@@ -304,6 +305,7 @@ static void test_calls(struct cfm_m68k *m, uint32_t hole)
 	args[0] = 100; args[1] = 30; args[2] = 2;
 	CHECK("the engine runs after the fault", call(m, data + FX68_V(FX68_SUB3), args, 3, &d0, &e) == CFM_M68K_OK
 		&& d0 == 0x00020046u);
+	cfm_fragment_free(&frag);
 }
 
 /* cfm_host.call, which is cfm_m68k_host_call once an engine is attached: cfm_run on an application, and the failures that end
@@ -332,6 +334,7 @@ static void test_host_calls(struct cfm_m68k *m, uint32_t hole)
 	CHECK("cfm_host.call runs the routine", host.call(host.ctx, data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT) == FX68_MAGIC);
 	if (hole == 0) {
 		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
+		cfm_fragment_free(&frag);
 		return;
 	}
 	host_call_in_child("a fault in cfm_host.call ends the process with status 1 and the message", m,
@@ -339,6 +342,26 @@ static void test_host_calls(struct cfm_m68k *m, uint32_t hole)
 	host_call_in_child("a call after the engine is closed says there is none", m,
 		data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT, 1, "no 68k engine attached");
 	cfm_m68k_attach(m, &host);
+	cfm_fragment_free(&frag);
+}
+
+/* A library with no main (its preparing is check_m68k_launch.c's): an exported routine found by name is called */
+static void test_library(struct cfm_m68k *m)
+{
+	static uint8_t file[FX68_MAX];
+	struct cfm_fragment frag;
+	struct cfm_error err;
+	struct cfm_m68k_error e;
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	uint32_t vec, d0, args[3] = { 100, 30, 2 };
+
+	host.runs_m68k = 1;
+	CHECK("a CFM-68K library prepares", len != 0 && cfm_prepare(file, len, &host, &frag, &err) == CFM_OK);
+	CHECK("an exported routine, found by name, is called", cfm_find_export(&frag, "sub3", &vec)
+		&& call(m, vec, args, 3, &d0, &e) == CFM_M68K_OK && d0 == 0x00020046u);
+	CHECK("its A5 is the vector's", cfm_find_export(&frag, "geta5", &vec) && call(m, vec, NULL, 0, &d0, &e) == CFM_M68K_OK
+		&& d0 == read32(vec + 4));
+	cfm_fragment_free(&frag);
 }
 
 static int run_model(uint32_t model, uint32_t hole)
@@ -348,6 +371,7 @@ static int run_model(uint32_t model, uint32_t hole)
 
 	if (cfm_m68k_open(&m, &host, model, STACK_SIZE, &e) != CFM_M68K_OK)
 		return 0;
+	test_library(&m);
 	test_calls(&m, hole);
 	test_host_calls(&m, hole);
 	cfm_m68k_close(&m);

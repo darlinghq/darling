@@ -78,6 +78,7 @@ static void test_application(void)
 		read32(data + FX68_V(FX68_SUB3) + 4) == data + FX68_A5_OFF && read32(data + FX68_V(FX68_SUB3)) != 0
 		&& read32(data + FX68_V(FX68_SUB3)) != read32(data + FX68_V(FX68_GETA5)));
 	CHECK("the data word at A5 + 4 is as built", read32(data + FX68_MAGIC_AT) == FX68_MAGIC);
+	cfm_fragment_free(&frag);
 
 	/* main and init name 8-byte transition vectors: an offset with fewer than 8 bytes left in totalSize is refused */
 	loader_at = be32(file + 40 + 2 * 28 + 20);
@@ -91,6 +92,47 @@ static void test_application(void)
 	CHECK("an init vector at the last byte of totalSize is refused before mapping",
 		cfm_prepare(file, len, &host, &frag, &err) == CFM_ERR_PEF && err.pef == PEF_ERR_LOADER_SECTION
 		&& posix_state.next == before);
+}
+
+/* A library has no main: it prepares, cfm_run refuses it, and its exports are found by name as RT p. 8-22 hashes them */
+static void test_library(void)
+{
+	static uint8_t file[FX68_MAX];
+	struct cfm_fragment frag;
+	struct cfm_error err;
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	uint32_t vec, vec2, main_result, i, sub3_val_at;
+
+	host.runs_m68k = 1;
+	CHECK("a CFM-68K library with no main prepares", len != 0 && cfm_prepare(file, len, &host, &frag, &err) == CFM_OK
+		&& !frag.entries.main.present && !frag.entries.init.present);
+	CHECK("cfm_run does not run it", cfm_run(&frag, &host, 0, &main_result, &err) == CFM_ERR_NO_MAIN);
+	for (i = 0; i < FX68_COUNT; i++)
+		if (!cfm_find_export(&frag, fx68_routines[i].name, &vec) || read32(vec + 4) == 0)
+			break;
+	CHECK("every export is found by its name, at a vector", i == FX68_COUNT);
+	CHECK("the vectors are the fixture's, in order", cfm_find_export(&frag, "get_magic", &vec)
+		&& cfm_find_export(&frag, "getsr", &vec2) && vec2 - vec == FX68_V(FX68_GETSR) - FX68_V(FX68_MAIN));
+	CHECK("a data export is not a transition vector and is not found", !cfm_find_export(&frag, "magic_data", &vec));
+	CHECK("a name that is not exported is not found", !cfm_find_export(&frag, "nothing", &vec) && !cfm_find_export(&frag, "sub", &vec)
+		&& !cfm_find_export(&frag, "sub33", &vec) && !cfm_find_export(&frag, "", &vec));
+
+	/* f->loader points into file: patching sub3's symbolValue exercises cfm_find_export's 8-byte section bounds check */
+	sub3_val_at = be32(file + 40 + 2 * 28 + 20) + be32(file + 40 + 2 * 28 + 16) - 10u * (FX68_COUNT + 1u)
+		+ 10u * (unsigned)FX68_SUB3 + 4u;
+	CHECK("located sub3's export offset in the loader table", be32(file + sub3_val_at) == FX68_V(FX68_SUB3));
+	fx68_put32(file + sub3_val_at, FX68_DATA_LEN - 8u);
+	CHECK("an export at totalSize - 8 fits and is found", cfm_find_export(&frag, "sub3", &vec)
+		&& vec == frag.section_address[1] + FX68_DATA_LEN - 8u);
+	fx68_put32(file + sub3_val_at, FX68_DATA_LEN - 7u);
+	CHECK("an export at totalSize - 7 overruns by 1 byte and is refused", !cfm_find_export(&frag, "sub3", &vec));
+	fx68_put32(file + sub3_val_at, FX68_DATA_LEN);
+	CHECK("an export at totalSize is refused", !cfm_find_export(&frag, "sub3", &vec));
+	fx68_put32(file + sub3_val_at, 0xFFFFFFFFu);
+	CHECK("an export offset that would wrap uint32_t is refused", !cfm_find_export(&frag, "sub3", &vec));
+
+	cfm_fragment_free(&frag);
+	CHECK("a fragment is released", frag.section_address == NULL && !cfm_find_export(&frag, "geta5", &vec));
 }
 
 int main(void)
@@ -112,6 +154,7 @@ int main(void)
 	cfm_posix_init(&posix_state, hints[h] + 0x100000, unused_call, &host);
 	test_arch_rules();
 	test_application();
+	test_library();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
