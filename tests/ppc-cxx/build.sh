@@ -6,11 +6,14 @@
 # cross toolchain against the tree's libc++ headers as the ppc C++ code of the tree is; ppc_icu (icu.c) calls ICU,
 # C++ code that runs on that libc++, through its C interface; ppc_cxx_105 (cxx105.cpp) is a C++ program built the
 # way of Mac OS X 10.4 and 10.5, against libstdc++ 4.2.1's headers, linked with /usr/lib/libstdc++.6.dylib and binding
-# the unwinder to /usr/lib/libgcc_s.1.dylib (checked here).
+# the unwinder to /usr/lib/libgcc_s.1.dylib (checked here). ppc_eh and ppc_eh_105 (eh.cpp, with a library of their own,
+# libeh.dylib and libeh_105.dylib from ehlib.cpp) check exceptions and run-time type information against libc++ and
+# the way of Mac OS X 10.5; ppc_eh also has a library built against libstdc++ in the process (libehstd.dylib, ehstd.cpp).
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
-# Run them in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>/ppc_cxx` (and ppc_icu, ppc_cxx_105)
+# Run them in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>/ppc_cxx` (and ppc_icu, ppc_cxx_105, ppc_eh,
+# ppc_eh_105)
 # prints a line for each check and a PASS line at the end.
 #
 # ppc_cxx is linked with -undefined dynamic_lookup, as the slice's libc++ is: the unwinder it calls (_Unwind_Resume)
@@ -57,3 +60,25 @@ if ! "$T-nm" -m "$OUT/ppc_cxx_105" | grep -q "_Unwind_Resume (from libgcc_s)"; t
 	echo "ppc_cxx_105 does not bind _Unwind_Resume to libgcc_s.1" >&2
 	exit 1
 fi
+
+# Exceptions and run-time type information across images. A library links as its program does; it finds its
+# libraries next to the program.
+DYLIB=(-arch ppc -dylib -macosx_version_min 10.5 -syslibroot "$ROOT" "$B/src/external/csu/ppc/dylib1.10.5.o")
+CXX_LIBCXX=("${COMMON[@]}" -std=gnu++17 -nostdinc++ -I"$S/src/external/libcxx/include" "${INCLUDES[@]}")
+CXX_105=("${COMMON[@]}" -std=gnu++14 -nostdinc++ -I"$S/src/external/libstdcxx/include/c++/4.2.1" "${INCLUDES[@]}")
+"$T-g++" "${CXX_LIBCXX[@]}" -c "$HERE/ehlib.cpp" -o "$W/ehlib.o"
+"$LD" "${DYLIB[@]}" -install_name @executable_path/libeh.dylib -o "$OUT/libeh.dylib" "$W/ehlib.o" $HELPERS \
+	-lc++ -lSystem "$LIBGCC" -undefined dynamic_lookup
+"$T-g++" "${CXX_105[@]}" -c "$HERE/ehstd.cpp" -o "$W/ehstd.o"
+"$LD" "${DYLIB[@]}" -install_name @executable_path/libehstd.dylib -o "$OUT/libehstd.dylib" "$W/ehstd.o" $HELPERS \
+	-lstdc++.6 -lgcc_s.1 -lSystem "$LIBGCC"
+"$T-g++" "${CXX_LIBCXX[@]}" -DEH_WITH_STDCXX_IMAGE -c "$HERE/eh.cpp" -o "$W/eh.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_eh" "$B/src/external/csu/ppc/crt1.10.5.o" \
+	"$W/eh.o" $HELPERS "$OUT/libeh.dylib" "$OUT/libehstd.dylib" -lc++ -lSystem "$LIBGCC" -undefined dynamic_lookup
+
+"$T-g++" "${CXX_105[@]}" -c "$HERE/ehlib.cpp" -o "$W/ehlib_105.o"
+"$LD" "${DYLIB[@]}" -install_name @executable_path/libeh_105.dylib -o "$OUT/libeh_105.dylib" "$W/ehlib_105.o" $HELPERS \
+	-lstdc++.6 -lgcc_s.1 -lSystem "$LIBGCC"
+"$T-g++" "${CXX_105[@]}" -c "$HERE/eh.cpp" -o "$W/eh_105.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_eh_105" "$B/src/external/csu/ppc/crt1.10.5.o" \
+	"$W/eh_105.o" $HELPERS "$OUT/libeh_105.dylib" -lstdc++.6 -lgcc_s.1 -lSystem "$LIBGCC"
