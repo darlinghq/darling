@@ -193,6 +193,16 @@ static void completeErrorLater(void (^handler)(NSError *))
 	completeErrorLater(completionHandler);
 }
 
+- (void)participantQuitOutOfTurnWithOutcome:(GKTurnBasedMatchOutcome)matchOutcome withCompletionHandler:(void (^)(NSError *))completionHandler
+{
+	completeErrorLater(completionHandler);
+}
+
+- (void)participantQuitInTurnWithOutcome:(GKTurnBasedMatchOutcome)matchOutcome nextParticipants:(NSArray<GKTurnBasedParticipant *> *)nextParticipants turnTimeout:(NSTimeInterval)timeout matchData:(NSData *)matchData completionHandler:(void (^)(NSError *))completionHandler
+{
+	completeErrorLater(completionHandler);
+}
+
 - (void)dealloc
 {
 	[_matchID release];
@@ -201,6 +211,24 @@ static void completeErrorLater(void (^handler)(NSError *))
 	[_matchData release];
 	[super dealloc];
 }
+
+@end
+
+@implementation GKTurnBasedParticipant
+
+@synthesize player = _player, matchOutcome = _matchOutcome;
+
+- (void)dealloc
+{
+	[_player release];
+	[super dealloc];
+}
+
+@end
+
+@implementation GKAchievementViewController
+
+@synthesize achievementDelegate = _achievementDelegate;
 
 @end
 

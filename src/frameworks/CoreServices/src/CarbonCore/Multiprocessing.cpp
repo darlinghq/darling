@@ -223,8 +223,9 @@ bool currentTaskIsTerminating()
 }
 
 // Waits on the object's condition variable until pred() holds, the object is deleted or the
-// timeout passes. Returns noErr, kMPDeletedErr or kMPTimeoutErr. A task that is being terminated
-// leaves here, with no lock held. Thread cancellation is held off while waiting: a cancelled
+// timeout passes. Returns noErr, kMPDeletedErr or kMPTimeoutErr, with the lock of the object still held, so that
+// the caller takes what it waited for before anyone else can. A task that is being terminated leaves here, with no
+// lock held. Thread cancellation is held off while waiting: a cancelled
 // condition wait would leave the object's mutex locked.
 template <typename Pred>
 OSStatus waitFor(const std::shared_ptr<MPObject>& objRef, std::unique_lock<std::mutex>& lk, Duration timeout, Pred pred)
@@ -270,12 +271,11 @@ OSStatus waitFor(const std::shared_ptr<MPObject>& objRef, std::unique_lock<std::
 	}
 	if (self)
 	{
-		lk.unlock();
-		{
-			std::lock_guard<std::mutex> tl(self->lock);
-			self->blockedOn.reset();
-		}
-		lk.lock();
+		// The lock of the object stays held, as it was when the task registered itself above (task locks are leaves):
+		// the callers take what they waited for (the count of a semaphore, a critical region, the message of a queue,
+		// the flags of an event) in the same hold of that lock, so that no other task can take it in between.
+		std::lock_guard<std::mutex> tl(self->lock);
+		self->blockedOn.reset();
 	}
 	pthread_setcancelstate(oldState, nullptr);
 	return result;

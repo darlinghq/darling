@@ -18,7 +18,37 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBuffer.h>
+#import <ModelIO/MDLObject.h>
+
+@class MDLMaterial;
+
+typedef NS_ENUM(NSInteger, MDLGeometryType) {
+    MDLGeometryTypePoints = 0,
+    MDLGeometryTypeLines = 1,
+    MDLGeometryTypeTriangles = 2,
+    MDLGeometryTypeTriangleStrips = 3,
+    MDLGeometryTypeQuads = 4,
+    MDLGeometryTypeVariableTopology = 5,
+};
+
+typedef NS_ENUM(NSUInteger, MDLIndexBitDepth) {
+    MDLIndexBitDepthInvalid = 0,
+    MDLIndexBitDepthUInt8 = 8,
+    MDLIndexBitDepthUint8 = 8,
+    MDLIndexBitDepthUInt16 = 16,
+    MDLIndexBitDepthUint16 = 16,
+    MDLIndexBitDepthUInt32 = 32,
+    MDLIndexBitDepthUint32 = 32,
+};
 
 @interface MDLSubmesh : NSObject
+
+@property (nonatomic, readonly, retain) id<MDLMeshBuffer> indexBuffer;
+@property (nonatomic, readonly) NSUInteger indexCount;
+@property (nonatomic, readonly) MDLIndexBitDepth indexType;
+@property (nonatomic, readonly) MDLGeometryType geometryType;
+@property (nonatomic, retain) MDLMaterial *material;
+@property (nonatomic, copy) NSString *name;
 
 @end

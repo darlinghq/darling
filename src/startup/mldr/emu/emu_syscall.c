@@ -442,10 +442,23 @@ static emu_signal_preempt_fn_t g_signal_preempt;
 static emu_signal_deliver_fn_t g_signal_deliver;
 static emu_signal_return_fn_t g_signal_return;
 static emu_invalidate_code_fn_t g_invalidate_code;
+static emu_protect_code_fn_t g_protect_code;
 
 void emu_signals_set_invalidate_hook(emu_invalidate_code_fn_t invalidate)
 {
 	__atomic_store_n(&g_invalidate_code, invalidate, __ATOMIC_RELEASE);
+}
+
+void emu_signals_set_protect_hook(emu_protect_code_fn_t protect)
+{
+	__atomic_store_n(&g_protect_code, protect, __ATOMIC_RELEASE);
+}
+
+void emu_protect_code_range(uint64_t start, uint64_t length, int prot)
+{
+	emu_protect_code_fn_t fn = __atomic_load_n(&g_protect_code, __ATOMIC_ACQUIRE);
+	if (fn && length != 0)
+		fn(start, length, prot);
 }
 
 void emu_invalidate_code_range(uint64_t start, uint64_t length)

@@ -8,13 +8,27 @@
 #include "cfm_status.h"
 
 /* The entry points of a prepared fragment: the guest addresses of the transition vectors of main, init and
-   term (Listing 8-3). main is always present. */
+   term (Listing 8-3). main is always present, except in a CFM-68K shared library. */
 struct cfm_fragment {
 	struct pef_entry_points entries;
+	/* what cfm_find_export needs: the loader section (inside the file cfm_prepare was given) and the guest address and
+	   totalSize of every section, by section index. Released by cfm_fragment_free. */
+	struct pef_loader loader;
+	uint32_t *section_address;
+	uint32_t *section_size;
+	uint32_t section_count;
 };
 
+/* The guest address of the 8-byte transition vector that the fragment exports as name, found the way RT p. 8-23 describes.
+   Nonzero if the fragment has such an export; an export that is not an 8-byte transition vector wholly inside an instantiated
+   section's totalSize is not found. */
+int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect);
+
+void cfm_fragment_free(struct cfm_fragment *f);
+
 /* Takes the PEF file in file (len bytes, which must stay alive: the names the resolver keeps point into it)
-   to a fragment ready to run: libpef opens it, a CFM-68K or main-less one is refused, every section gets a
+   to a fragment ready to run: libpef opens it, a main-less one is refused (but for a CFM-68K library, which has no main
+   and is used through cfm_find_export), a container of the other architecture than the host runs is refused, every section gets a
    region, imports are resolved through the host, sections are relocated and then protected by kind. On any
    failure err says what and out is not written; regions mapped so far stay (the caller exits). */
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
