@@ -179,6 +179,12 @@ stage_sysroot() {
 	done
 	"$t-ld" -arch ppc -dylib -macosx_version_min 10.4 -install_name /usr/lib/libSystem.B.dylib \
 		-compatibility_version 1.0.0 -current_version 1.0.0 -o "$SYSROOT/usr/lib/libSystem.B.dylib" "$stub/libsystem.o"
+	# The driver adds -lSystemStubs (-lSystemStubs_profile with -pg) to every link for a deployment target from 10.3 to 10.6
+	# (gcc/config/rs6000/darwin.h); Mac OS X had legacy symbols there. The configure links of the GCC libraries go through the driver.
+	for name in libSystemStubs libSystemStubs_profile; do
+		"$t-ar" rc "$SYSROOT/usr/lib/$name.a" "$stub/libsystem.o"
+		"$t-ranlib" "$SYSROOT/usr/lib/$name.a"
+	done
 	# The driver links -lgcc_s.10.4 (10.5: .10.5) for the unwinder when a C++ link needs shared libgcc and the
 	# minimum version is below 10.6; on those systems that is /usr/lib/libgcc_s.1.dylib, which GCC does not build.
 	printf '\t.text\n\t.globl _darling_ppc_toolchain_libgcc_s_stub\n_darling_ppc_toolchain_libgcc_s_stub:\n\tblr\n' >"$stub/libgcc_s.s"
