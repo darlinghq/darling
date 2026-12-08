@@ -34,6 +34,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Run it in Darling (it reads LiberationSans-Regular.ttf from the host's /usr/share/fonts/liberation), optionally
 // with one of freetype, png, jpeg, gif, tiff or fontconfig to run that part alone.
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <setjmp.h>
@@ -81,6 +82,11 @@ static void face_finalizer(void* object)
 	if (((FT_Face)object)->generic.data != &finalizer_data)
 		finalizer_calls = -100;
 }
+
+// the same for the glyph slot and the size of a face, which hang off it
+static int slot_finalizer_calls, size_finalizer_calls;
+static void slot_finalizer(void* object) { (void)object; slot_finalizer_calls++; }
+static void size_finalizer(void* object) { (void)object; size_finalizer_calls++; }
 
 static void test_freetype(void)
 {
@@ -148,10 +154,31 @@ static void test_freetype(void)
 	CHECK(out.n_points == (short)np && out.points[np - 1].x != 0x7fffffff, "FT_Stroker_Export: %d points", out.n_points);
 	FT_Outline_Done(lib, &out);
 	FT_Stroker_Done(stroker);
+#ifdef __i386__
+	{
+		// a lookup of a character takes the face, with the glyph slot and the outline it leads to: it must not
+		// convert the whole of them on every call (500000 calls took more than two seconds when it did)
+		struct timespec t0, t1;
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		FT_UInt found = 0;
+		for (int i = 0; i < 500000; i++)
+			found += FT_Get_Char_Index(face, 'A' + i % 26) != 0;
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		const double ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+		CHECK(found == 500000 && ms < 2000, "500000 FT_Get_Char_Index calls: %.0f ms (budget 2000)", ms);
+	}
+#endif
 	face->generic.data = &finalizer_data;
 	face->generic.finalizer = face_finalizer;
+	face->glyph->generic.data = &finalizer_data;
+	face->glyph->generic.finalizer = slot_finalizer;
+	face->size->generic.data = &finalizer_data;
+	face->size->generic.finalizer = size_finalizer;
 	FT_Face done = face;
 	CHECK(FT_Done_Face(face) == 0, "FT_Done_Face");
+	CHECK(slot_finalizer_calls == 1 && size_finalizer_calls == 1,
+		"FT_Generic finalizers of the glyph slot and the size called once (%d, %d calls)", slot_finalizer_calls,
+		size_finalizer_calls);
 	CHECK(finalizer_calls == 1 && finalized_object == done, "FT_Generic finalizer called once with the face (%d calls)",
 		finalizer_calls);
 	CHECK(FT_Done_FreeType(lib) == 0, "FT_Done_FreeType");
