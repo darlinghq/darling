@@ -52,3 +52,8 @@ foreach(check lowmem traps kind world)
 	target_link_libraries(test_classic_${check} PRIVATE classic_image)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# The bytes of the 68k trap dispatcher embedded in classic_dispatch_code.h are what the assembler makes of
+# classic_dispatch.s (skipped, exit 77, without the m68k-elf binutils of tools/m68k-toolchain).
+add_test(NAME classic_dispatch_array COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-dispatch/regen.py --check)
+set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
