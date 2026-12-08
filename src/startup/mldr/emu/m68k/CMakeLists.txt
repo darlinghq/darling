@@ -1,7 +1,9 @@
 # The 68k engine of the classic Mac OS layer: Moira (MIT, https://github.com/dirkwhoffmann/Moira), a 68000 to 68040
 # interpreter, from the submodule src/external/moira (darlinghq/darling-moira, upstream's Moira/ directory), built as a
 # static library. Without the submodule checked out the 68k parts are skipped.
-set(MOIRA_DIR ${CMAKE_SOURCE_DIR}/src/external/moira/Moira)
+# Paths are from this file, not from CMAKE_SOURCE_DIR, so that a small project can build the engine and its tests alone.
+get_filename_component(M68K_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../../.. ABSOLUTE)
+set(MOIRA_DIR ${M68K_ROOT}/src/external/moira/Moira)
 if (NOT EXISTS ${MOIRA_DIR}/Moira.h)
 	message(STATUS "src/external/moira is not checked out (git submodule update --init src/external/moira): "
 		"the 68k engine is not built")
@@ -35,9 +37,20 @@ set_target_properties(darling-m68k PROPERTIES
 target_link_libraries(darling-m68k PRIVATE moira)
 target_link_options(darling-m68k PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
 
-add_executable(mldr_m68k_engine_test ${CMAKE_SOURCE_DIR}/tests/mldr/m68k_engine.c)
+add_executable(mldr_m68k_engine_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
 target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k)
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>"
 	SKIP_RETURN_CODE 77)
+
+# The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
+# from the classic image builder.
+if (TARGET classic_image)
+	add_executable(classic_dispatch_test ${M68K_ROOT}/tests/m68k-classic/check_dispatch.c)
+	target_include_directories(classic_dispatch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_dispatch_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_dispatch_test PRIVATE darling-m68k classic_image)
+	add_test(NAME classic_dispatch COMMAND classic_dispatch_test)
+	set_tests_properties(classic_dispatch PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
+endif()

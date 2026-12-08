@@ -93,7 +93,7 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return classic_cfm68k_build(out, opt, err);
 	if (classic_read_size(host, opt->res, out, err) || classic_read_code0(opt->res, &code0, err))
 		return err->status;
-	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, out, err)
+	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, opt->model, out, err)
 		|| classic_build_world(host, opt, &code0, out, err))
 		return err->status;
 	return classic_lowmem_init(out, opt, err);
