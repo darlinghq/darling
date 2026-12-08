@@ -210,7 +210,7 @@ stage_sysroot() {
 stage_gcc_final() {
 	need_tools tar xz make gcc g++ sha256sum cut
 	need_resources gcc-final 6000
-	local t=$PREFIX/bin/$TARGET src=$WORK/src/gcc-$GCC_VERSION bld id tflags ldflags args digest
+	local t=$PREFIX/bin/$TARGET src=$WORK/src/gcc-$GCC_VERSION bld id tflags ldflags args overrides digest
 	[[ -x $t-as && -x $t-ld ]] || die "run the cctools stage first: $t-{as,ld} missing"
 	[[ -f $SYSROOT/usr/include/stdio.h && -f $SYSROOT/usr/include/stdlib.h && -f $SYSROOT/usr/lib/libSystem.B.dylib && -f $SYSROOT/usr/lib/crt1.o ]] ||
 		die "run the sysroot stage first: $SYSROOT is incomplete"
@@ -227,12 +227,20 @@ stage_gcc_final() {
 		--disable-lto --disable-werror --disable-libstdcxx-pch --disable-libsanitizer --disable-libssp
 		--disable-libgomp --disable-libatomic --disable-libquadmath --disable-libitm --disable-libvtv
 		--disable-libcc1 --disable-fixincludes)
-	# The SDK has <sys/sdt.h> (DTrace probes), which only knows x86 and arm: gcc's configure takes it for usable and libgcc's
-	# unwinder includes it. This GCC has no probes on Darwin, so say there is no such header. The top-level configure does not
-	# run gcc's: the make that follows does, so the variable is exported for every make below.
-	export gcc_cv_sys_sdt_h=no
+	# Answers of the configure scripts of gcc, libgcc and libstdc++, exported because the top-level configure does not run
+	# them: the make that follows does. The stub libSystem exports nothing and links accept undefined symbols, so a check
+	# that only links finds every function; these are the ones that are no use here:
+	#   gcc_cv_sys_sdt_h                  the SDK has <sys/sdt.h> (DTrace probes), which only knows x86 and arm, and libgcc's
+	#                                     unwinder includes it when it is there
+	#   secure_getenv                     glibc only, not declared by the headers: libstdc++ does not compile with it
+	#   __cxa_thread_atexit[_impl]        not in the system library of Mac OS X 10.5: libstdc++ brings its own
+	#   _aligned_malloc, _wfopen          Windows only
+	#   finite                            not declared by the headers (c_locale.cc would use it if strtof were absent)
+	overrides=(gcc_cv_sys_sdt_h=no ac_cv_func_secure_getenv=no ac_cv_func___cxa_thread_atexit_impl=no
+		ac_cv_func___cxa_thread_atexit=no ac_cv_func__aligned_malloc=no ac_cv_func__wfopen=no ac_cv_func_finite=no)
+	export "${overrides[@]}"
 	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
-	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" gcc_cv_sys_sdt_h=no "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
+	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "${overrides[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
 	bld=$WORK/gcc-final-build-$id
 	mkdir -p "$bld"
 	cd "$bld"
