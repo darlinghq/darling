@@ -17,6 +17,7 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 	struct classic_qd_rect bounds);
 void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafport_entry *e);
 void classic_grafport_update_slot(struct classic_grafport *gp);
+void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull);
 
 static inline void classic_gp_put_rect(uint8_t *p, struct classic_qd_rect r)
 {

@@ -59,6 +59,17 @@ int16_t ResError(void) { rec("ResError", 0, 0, 0); return (int16_t)ret_int; }
 void SysBeep(int16_t n) { rec("SysBeep", n, 0, 0); }
 uint32_t TickCount(void) { rec("TickCount", 0, 0, 0); return (uint32_t)ret_int; }
 void DrawString(void *s) { rec("DrawString", P(s), 0, 0); }
+void classic_OpenPort(void *p) { rec("OpenPort", P(p), 0, 0); }
+void classic_InitPort(void *p) { rec("InitPort", P(p), 0, 0); }
+void classic_ClosePort(void *p) { rec("ClosePort", P(p), 0, 0); }
+void classic_OpenCPort(void *p) { rec("OpenCPort", P(p), 0, 0); }
+void classic_InitCPort(void *p) { rec("InitCPort", P(p), 0, 0); }
+void classic_CloseCPort(void *p) { rec("CloseCPort", P(p), 0, 0); }
+void classic_SetPort(void *p) { rec("SetPort", P(p), 0, 0); }
+void classic_GetPort(void *p) { rec("GetPort", P(p), 0, 0); }
+void PortSize(int16_t w, int16_t h) { rec("PortSize", w, h, 0); }
+void MovePortTo(int16_t lg, int16_t tg) { rec("MovePortTo", lg, tg, 0); }
+void SetOrigin(int16_t h, int16_t v) { rec("SetOrigin", h, v, 0); }
 static int16_t pb_call(const char *fn, void *pb)
 {
 	rec(fn, P(pb), 0, 0);

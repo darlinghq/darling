@@ -188,7 +188,9 @@ enum classic_status classic_grafport_init(struct classic_grafport *gp, const str
 {
 	if (!qd || !env)
 		return classic_fail(err, CLASSIC_ERR_ARG, "classic_grafport_init requires qd and env");
-	*gp = (struct classic_grafport){ .qd = qd, .carbon = carbon, .env = env };
+	*gp = (struct classic_grafport){
+		.qd = qd, .carbon = carbon, .env = env, .sync_entry = classic_grafport_sync_entry,
+	};
 	return CLASSIC_OK;
 }
 
