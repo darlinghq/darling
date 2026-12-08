@@ -122,7 +122,8 @@ class Glue:
             for s in slots:
                 off -= s[0]
                 offs.append(off)
-            body.append("uint8_t *sp = cg_stack(e, r);")
+            if t["args"] or t["ret"]:  # a procedure with no arguments has no frame to read (and the unused variable warns)
+                body.append("uint8_t *sp = cg_stack(e, r);")
         for i, (aname, typ, reg) in enumerate(t["args"]):
             c = ty.ctype(typ)
             v = "arg%d" % i

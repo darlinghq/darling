@@ -473,6 +473,14 @@ class GenTest(unittest.TestCase):
             rc, _, err = self.glue(text)
             self.assertIn(msg, str(rc) + err, text)
 
+    def test_glue_pascal_procedure_without_arguments_reads_no_frame(self):
+        rc, text, err = self.glue("SystemTask\tdarling\nButton\tdarling\n")  # a procedure with no arguments, a function with none
+        self.assertEqual(rc, 0, err)
+        fn = lambda n: text[text.index("static void cg_%s(" % n):].split("\n}\n")[0]
+        self.assertNotIn("cg_stack", fn("SystemTask"))  # no stack pointer, which nothing would use
+        self.assertIn("cg_rts(e, r, 0);", fn("SystemTask"))
+        self.assertIn("uint8_t *sp = cg_stack(e, r);", fn("Button"))  # the result slot is above the return address
+
     def test_glue_refuses_what_it_cannot_serve(self):
         PB = "PBWriteSync\tdarling\t\t"
         for text, msg in (("ModalDialog\tdarling\n", "no glue for a value of 4 bytes"),
