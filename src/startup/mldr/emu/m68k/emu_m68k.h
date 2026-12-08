@@ -204,7 +204,7 @@ void m68k_clock_sync(const m68k_ctx* ctx);
 uint64_t m68k_alloc_lowest(void);
 uint64_t m68k_alloc_count(void);
 
-// Runtime trap tracing (DARLING_M68K_TRACE=traps). Disabled with zero allocations when unset.
+// Runtime trap and low-memory tracing (DARLING_M68K_TRACE=traps). Disabled with zero allocations when unset.
 // Output goes to DARLING_M68K_TRACE_OUT if set and non-empty, otherwise stderr.
 #define M68K_TRACE_TRAPS 1U
 
@@ -223,11 +223,15 @@ uint64_t m68k_alloc_count(void);
 // Returns M68K_TRACE_* flags active on ctx, or parsed from DARLING_M68K_TRACE when ctx is NULL.
 uint32_t m68k_trace_enabled(const m68k_ctx* ctx);
 
+// Registers a M68K_LOWMEM_SIZE / 8 byte bitmap at guest address `bitmap_addr` where bit (a & 7) of byte (a >> 3) marks
+// byte address `a` as a known low-memory global or dispatch-table byte. No-op when tracing is disabled.
+void m68k_trace_set_lowmem_map(m68k_ctx* ctx, uint32_t bitmap_addr, uint32_t bitmap_bytes);
+
 // Registers `count` big-endian M68K_TRACE_TRAP_SIZE-byte trap descriptors at guest address `entries_addr`.
 // Copies names and statuses immediately. No-op when tracing is disabled.
 void m68k_trace_set_traps(m68k_ctx* ctx, uint32_t entries_addr, uint32_t count);
 
-// Emits accumulated trap counts (unimplemented/not-yet-done first) to DARLING_M68K_TRACE_OUT or stderr.
+// Emits accumulated trap counts (unimplemented/not-yet-done first) and unlisted low-memory read hits.
 // m68k_destroy also calls this if runs occurred since the last dump.
 void m68k_trace_dump(m68k_ctx* ctx);
 

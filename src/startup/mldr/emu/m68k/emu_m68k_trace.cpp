@@ -62,6 +62,15 @@ const char* StatusName(uint8_t status)
 	}
 }
 
+uint32_t HashKey(uint32_t addr, uint8_t size)
+{
+	uint32_t x = (addr << 4) | (size & 0xFu);
+	x ^= x >> 16;
+	x *= 0x7FEB352Du;
+	x ^= x >> 15;
+	return x;
+}
+
 struct TrapReportRow
 {
 	uint16_t opcode;
@@ -97,6 +106,31 @@ m68k_trace_state::m68k_trace_state()
 {
 	names.reserve(32768);
 	names.push_back('\0');
+	lowmem_buckets.assign(1024, -1);
+	// Standalone engine manages Ticks and Time; mark them known until a Classic lowmem map replaces this.
+	MarkLowmemRange(M68K_LM_TICKS, 4);
+	MarkLowmemRange(M68K_LM_TIME, 4);
+}
+
+void m68k_trace_state::MarkLowmemRange(uint32_t start, uint32_t size)
+{
+	for (uint32_t i = 0; i < size && start + i < M68K_LOWMEM_SIZE; i++)
+	{
+		const uint32_t a = start + i;
+		lowmem_known[a >> 3] |= static_cast<uint8_t>(1u << (a & 7));
+	}
+}
+
+void m68k_trace_state::SetLowmemMap(uint32_t bitmap_addr, uint32_t bitmap_bytes)
+{
+	if (bitmap_addr < M68K_LOWMEM_SIZE || bitmap_bytes != sizeof(lowmem_known)
+		|| static_cast<uint64_t>(bitmap_addr) + bitmap_bytes > kFourGiB)
+	{
+		std::fprintf(stderr, "libdarling-m68k: invalid trace lowmem bitmap 0x%x (%u bytes)\n", bitmap_addr, bitmap_bytes);
+		return;
+	}
+	const auto* src = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(bitmap_addr));
+	std::memcpy(lowmem_known, src, sizeof(lowmem_known));
 }
 
 uint32_t m68k_trace_state::InternGuestName(uint32_t name_addr)
@@ -182,6 +216,41 @@ void m68k_trace_state::Classify(uint16_t opcode, uint8_t* out_status, const char
 	*out_name = "-";
 }
 
+void m68k_trace_state::RehashLowmem(size_t new_cap)
+{
+	std::vector<int32_t> buckets(new_cap, -1);
+	const size_t mask = new_cap - 1;
+	for (size_t i = 0; i < lowmem_hits.size(); i++)
+	{
+		size_t pos = HashKey(lowmem_hits[i].addr, lowmem_hits[i].size) & mask;
+		while (buckets[pos] >= 0)
+			pos = (pos + 1) & mask;
+		buckets[pos] = static_cast<int32_t>(i);
+	}
+	lowmem_buckets.swap(buckets);
+}
+
+void m68k_trace_state::RecordLowmemRead(uint32_t addr, uint8_t size, uint32_t pc)
+{
+	if ((lowmem_hits.size() + 1) * 2 > lowmem_buckets.size())
+		RehashLowmem(lowmem_buckets.size() * 2);
+
+	const size_t mask = lowmem_buckets.size() - 1;
+	size_t pos = HashKey(addr, size) & mask;
+	while (lowmem_buckets[pos] >= 0)
+	{
+		m68k_lowmem_hit& hit = lowmem_hits[static_cast<size_t>(lowmem_buckets[pos])];
+		if (hit.addr == addr && hit.size == size)
+		{
+			hit.count++;
+			return;
+		}
+		pos = (pos + 1) & mask;
+	}
+	lowmem_buckets[pos] = static_cast<int32_t>(lowmem_hits.size());
+	lowmem_hits.push_back(m68k_lowmem_hit{ addr, pc, 1, size });
+}
+
 void m68k_trace_state::Dump()
 {
 	std::FILE* out = stderr;
@@ -231,6 +300,23 @@ void m68k_trace_state::Dump()
 		std::fprintf(out, "  0x%04X  %-8s  count=%llu  %s\n",
 			r.opcode, StatusName(r.status), static_cast<unsigned long long>(r.count), r.name);
 	}
+
+	std::vector<m68k_lowmem_hit> lm = lowmem_hits;
+	std::sort(lm.begin(), lm.end(), [](const m68k_lowmem_hit& a, const m68k_lowmem_hit& b) {
+		if (a.count != b.count)
+			return a.count > b.count;
+		if (a.addr != b.addr)
+			return a.addr < b.addr;
+		return a.size < b.size;
+	});
+
+	std::fprintf(out, "m68k-trace: unlisted-lowmem (unique=%zu)\n", lm.size());
+	for (const m68k_lowmem_hit& h : lm)
+	{
+		std::fprintf(out, "  0x%04X  size=%u  count=%llu  first_pc=0x%08X\n",
+			h.addr, static_cast<unsigned>(h.size), static_cast<unsigned long long>(h.count), h.first_pc);
+	}
+
 	std::fflush(out);
 	funlockfile(out);
 	if (close_out)

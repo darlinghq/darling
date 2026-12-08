@@ -246,12 +246,30 @@ struct m68k_ctx final : moira::Moira
 		return (a < M68K_LOWMEM_SIZE && a + n > M68K_LOWMEM_SIZE) || a > mask - (n - 1);
 	}
 
+	bool IsExceptionVectorFetch(uint32_t a, size_t n) const
+	{
+		if (!m_in_exception)
+			return false;
+		const uint32_t mask = getAddrMask();
+		const uint32_t vbr = getModel() == moira::CPUModel::M68000 ? 0u : (getVBR() & ~1u);
+		const uint32_t vec_addr = (vbr + 4u * m_exception_vector) & mask;
+		for (size_t i = 0; i < n; i++)
+		{
+			if ((((a + static_cast<uint32_t>(i)) - vec_addr) & mask) >= 4u)
+				return false;
+		}
+		return true;
+	}
+
 	template <typename T> T Read(uint32_t a) const
 	{
 		m_access = sizeof(T);
 		const uint32_t mask = getAddrMask();
 		if (a < M68K_LOWMEM_SIZE)
 		{
+			if (m_trace && m_loaded && !m_event && !IsExceptionVectorFetch(a, sizeof(T))
+				&& !m_trace->IsKnownLowmem(a, sizeof(T)))
+				m_trace->RecordLowmemRead(a, static_cast<uint8_t>(sizeof(T)), getPC0() & mask);
 			if (Touches(a, sizeof(T), M68K_LM_TICKS))
 				StoreTicks();
 			else if (Touches(a, sizeof(T), M68K_LM_TIME))
@@ -338,11 +356,18 @@ struct m68k_ctx final : moira::Moira
 		return true;
 	}
 
-	void willExecute(moira::M68kException exc, moira::u16) override
+	void willExecute(moira::M68kException exc, moira::u16 vector) override
 	{
-		if (m_trace && exc == moira::M68kException::LINEA)
+		if (!m_trace)
+			return;
+		m_in_exception = true;
+		m_exception_vector = vector;
+		if (exc == moira::M68kException::LINEA)
 			m_trace->RecordTrap(getIRD());
 	}
+
+	void didJumpToVector(int, moira::u32) override { m_in_exception = false; }
+	void didExecute(moira::M68kException, moira::u16) override { m_in_exception = false; }
 
 private:
 	void Load(const uint8_t* r);
@@ -354,6 +379,8 @@ private:
 	const uint32_t m_nstubs;
 	const uint32_t m_trace_flags;
 	std::unique_ptr<m68k_trace_state> m_trace;
+	mutable bool m_in_exception = false;
+	mutable uint16_t m_exception_vector = 0;
 	uint32_t m_event = 0;
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;
@@ -439,6 +466,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	uint8_t* const r = Host(regs_addr);
 	m_event = 0;
 	m_loaded = false;
+	m_in_exception = false;
 	if (m_trace)
 	{
 		m_trace->has_run = true;
@@ -461,6 +489,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 				m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
 			else
 			{
+				m_in_exception = false;
 				m_saved = reg;
 				execute();
 			}
@@ -468,6 +497,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	}
 	else
 	{
+		m_in_exception = false;
 		if (m_loaded)
 			reg = m_saved;
 		m_fault_address = static_cast<uint32_t>(guard.address);
@@ -545,6 +575,12 @@ __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
 __attribute__((visibility("default"))) uint32_t m68k_trace_enabled(const m68k_ctx* ctx)
 {
 	return ctx ? ctx->TraceFlags() : m68k_parse_trace_env();
+}
+
+__attribute__((visibility("default"))) void m68k_trace_set_lowmem_map(m68k_ctx* ctx, uint32_t bitmap_addr, uint32_t bitmap_bytes)
+{
+	if (ctx && ctx->Trace())
+		ctx->Trace()->SetLowmemMap(bitmap_addr, bitmap_bytes);
 }
 
 __attribute__((visibility("default"))) void m68k_trace_set_traps(m68k_ctx* ctx, uint32_t entries_addr, uint32_t count)
