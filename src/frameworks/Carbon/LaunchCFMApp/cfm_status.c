@@ -27,7 +27,7 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_LIBRARY:
 		return snprintf(buf, cap, "library \"%s\" has no Mach-O mapping", m->library);
 	case CFM_MISS_LOAD:
-		return snprintf(buf, cap, "library \"%s\" could not be loaded", m->library);
+		return snprintf(buf, cap, "image \"%s\" of library \"%s\" could not be loaded", m->image, m->library);
 	case CFM_MISS_SYMBOL:
 		return snprintf(buf, cap, "symbol \"%s\" not found in \"%s\" (class %u)", m->symbol, m->library,
 			m->symbol_class);
@@ -37,6 +37,15 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_MEMORY:
 		return snprintf(buf, cap, "no memory for the transition vector of symbol \"%s\" in \"%s\"", m->symbol,
 			m->library);
+	case CFM_MISS_RUNTIME:
+		return snprintf(buf, cap, "could not set up the runtime for symbol \"%s\" in \"%s\"", m->symbol,
+			m->library);
+	case CFM_MISS_CALLBACK:
+		return snprintf(buf, cap, "parameter %u of \"%s\" in \"%s\" is a procedure pointer, and nothing converts a PEF "
+			"transition vector for the Mach-O function", m->param, m->symbol, m->library);
+	case CFM_MISS_ADAPTER:
+		return snprintf(buf, cap, "parameter %u of \"%s\" in \"%s\" is a procedure pointer, and the host cannot place the adapter "
+			"that converts it", m->param, m->symbol, m->library);
 	case CFM_MISS_NONE:
 		break;
 	}
@@ -46,7 +55,7 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 /* base, then ": " and the import that was not found, if one is recorded */
 static int with_miss(const struct cfm_error *e, const char *base, char *buf, size_t cap)
 {
-	char miss[200];
+	char miss[256];
 
 	if (e->miss.reason == CFM_MISS_NONE)
 		return snprintf(buf, cap, "%s", base);

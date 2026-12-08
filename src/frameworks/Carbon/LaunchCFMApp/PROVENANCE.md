@@ -9,7 +9,75 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
   chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
   Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+- `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
+  ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
+  classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
+  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
   and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).
+- `cfm_stdclib.c` and `cfm_setjmp.s` (`__setjmp`, `longjmp`, `__C_phase`, `__target_for_exit`): I found no
+  public document that describes these names, so beyond ISO C 7.13 (setjmp.h) and the register conventions of the Mac OS X
+  ABI Function Call Guide they are rung 6 (GUESS S1 to S7). Their existence and import class come from the
+  container data of the QueryCSV PowerPC build (`pefimports`, #3204): `__setjmp` and `longjmp` are class 2,
+  `__C_phase` and `__target_for_exit` class 1. No binary's code was read, StdCLib's included. Apple's open
+  Libc (rung 1) has a PowerPC `setjmp` of its own, for Darwin's jmp_buf; it was not used here.
+- `cfm_qd.c` (InitGraf's fill of the QuickDraw globals): Inside Macintosh, "Imaging With QuickDraw" chapter 2
+  (InitGraf, Table 2-1, Listing 2-1; the BitMap record), chapter 3 (the Pattern record), chapter 8 (the Cursor
+  record). Apple's public archive PDF; no binary was read and the values come from Darling's own QuickDraw.
+- `cfm_bridge.c` (the other classic initialization calls): Inside Macintosh, "Macintosh Toolbox Essentials"
+  chapters 3, 4 and 6 (InitMenus, InitWindows, InitDialogs), "Text" chapter 4 (InitFonts), "Memory" chapter 2
+  (MaxApplZone), "Imaging With QuickDraw" chapter 8 (InitCursor). Apple's public archive PDFs; no binary was read.
+- `cfm_upp.c`: chapter 2, "Transition Vectors" (the `{code, TOC}` pair the thunk loads) and the Mac OS X ABI Function Call
+  Guide, 32-bit PowerPC (r0, r2 and r12 are volatile, so the thunk may use them and need not save r2). The six words are
+  our own encodings from the D, XL and XFX instruction formats of "PowerPC Microprocessor Family: The Programming
+  Environments"; `tests/ppc-cfm/check_upp.c` compares them with the output of the toolchain's assembler. No binary was
+  read or disassembled.
+- `cfm_mixedmode.c`: "Inside Macintosh: PowerPC System Software", chapter 2 (Mixed Mode Manager): the ProcInfoType layout
+  (Figure 2-6, "Procedure Information"), the ISA constants, and the descriptions of NewRoutineDescriptor,
+  DisposeRoutineDescriptor and CallUniversalProc. A routine descriptor is the reverse thunk of `cfm_upp.c`. No binary
+  was read or disassembled.
+- `cfm_host_posix.c`: the POSIX manual pages of mmap, mprotect, dlopen, dlsym and atexit, and, for the cache flush,
+  "PowerPC Microprocessor Family: The Programming Environments" (dcbst, icbi, sync, isync). No binary was read.
+- `cfm_initblock.h` and `cfm_initblock.c`: "Inside Macintosh: PowerPC System Software", chapter 3 (Fragment Initialization Block, Fragment
+  Location Record, Memory Location Record, Disk Location Record), a page Apple marks obsolete; the offsets are our arithmetic
+  from it, pinned by the static assertions of the header. The values are GUESS L1. No binary was read.
+- `cfm_file.c`, `cfm_main.c`, `launchcfmapp.c`: our own program flow; the MacBinary unwrap is `src/libpef/include/pef/macbinary.h`
+  (shared with the host tools). Choices are GUESS L1, L3, L11, L13.
+- `cfm_resfork.c` and `cfm_resource.c` (GUESS R1): the resource file format and the Resource Manager's calls from "Inside Macintosh: More
+  Macintosh Toolbox", Resource Manager; where a MacBinary file keeps its resource fork from the MacBinary II Standard (the length at
+  offset 87, the data fork padded to a multiple of 128 bytes, `src/libpef/include/pef/macbinary.h`); the routines are called as
+  Darling's own CarbonCore declares them (`CoreServices/FileManager.h`, `CarbonCore/Resources.h`). Nothing of a sample's resources
+  was read: the tests use forks made by hand. No binary was read.
+- `cfm_call.s`: chapter 2 (Transition Vectors) and chapter 4 (calling conventions: r2 saved at 20(SP) by the caller, parameters in r3
+  to r10, 16-byte alignment) of Mac OS Runtime Architectures, and the frame of the Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+  Its words are checked against the toolchain's assembler by `tests/ppc-cfm/check_call.c`, which holds our own encodings. No binary was
+  read or disassembled.
+- `cfm_codepool.c`: the pool of run-time code pages that `cfm_upp.c` had, moved out unchanged in behavior so that `cfm_gate.c` can
+  share it. No binary was read.
+- `cfm_gate.c` (the entry and the thunks of the bridge routines): the Mac OS X ABI Function Call Guide, 32-bit PowerPC (the frame: LR
+  saved at 8(SP) of the caller, 24 bytes of linkage, room for 8 parameter words, 16-byte alignment; r3 to r10 carry the first eight
+  words; r0, r11 and r12 are volatile). The words are our own encodings from the D, XL and XFX forms of "PowerPC Microprocessor
+  Family: The Programming Environments"; `tests/ppc-cfm/check_gate.c` compares them with the output of the toolchain's assembler. No binary
+  was read or disassembled.
+- `cfm_native.c`: Darling's own QD framework (`src/frameworks/ApplicationServices/QD/include/QD/QD.h`: GetPort, GetQDGlobals*,
+  InitCursor, SetPort, SetGWorld and the 2-byte packing of BitMap and Cursor), HIToolbox's SetPortWindowPort and SetPortDialogPort
+  (`MacWindows.h`, `Dialogs.h`) and the dlsym(3) manual page. No binary was read.
+- `tests/ppc-cfm/run_classic.c --gate` and `run_mixedmode.c --gate` run the words of `cfm_gate.c` (and the real `cfm_call.s` thunk) on the PowerPC
+  interpreter of the harness, with the dispatch in the test's own process.
+- `cfm_fragments.c` (GetSharedLibrary and FindSymbol on the library table, GUESS G1 to G3, G5, G6): Mac OS Runtime
+  Architectures chapter 1 ("Closures", pp. 1-10 and 1-11; "Searching for Import Libraries", pp. 1-16 to 1-18) and chapter 3 ("Calling the Code Fragment
+  Manager", "Releasing Fragments", "Getting Information About Exported Symbols", pp. 3-3 to 3-7); Inside Macintosh:
+  PowerPC System Software, chapter 3, "Code Fragment Manager Reference" (GetSharedLibrary, FindSymbol, CloseConnection
+  and their result codes, pp. 3-19 to 3-26). Both are Apple's public archive PDFs. No binary was read.
+- CarbonCore's `CFMLoaderHook.c` and the PowerPC branch of `CodeFragments.cpp` (GUESS G4): the same two documents (the
+  result codes and errName of GetSharedLibrary and FindSymbol, Str63 and Str255 names). No binary was read.
+- `cfm_fragments_carbon.c` and the registration in `launchcfmapp.c`: glue between the table and CarbonCore's hook, no
+  specification; `tests/ppc-cfm/check_constants.c` compares our constants with Darling's MacErrors.h and CodeFragments.h.
+- `cfm_adapt.c`, `cfm_adapters.inc` and `cfm_callbacks.inc` (procedure-pointer parameters): the transition vector and the
+  thunk are chapter 2 of Mac OS Runtime Architectures; which parameters take a procedure pointer is read by
+  `tests/ppc-cfm/coverage/coverage.py` from the declarations in Darling's own headers, libc, libpthread and xnu's `sys/signal.h`
+  (Apple's open sources, rung 1) and the SDK headers of the tree; the first adapted import comes from the container data of
+  ssheven (`pefimports`). The values of SIG_DFL, SIG_IGN and SIG_ERR are those of `signal(3)`. Choices are GUESS A1 to A5. No
+  binary was read or disassembled.

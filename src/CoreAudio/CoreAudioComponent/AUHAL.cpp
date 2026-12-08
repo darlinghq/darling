@@ -24,6 +24,21 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <mach/mach_time.h>
 #include <vector>
 
+// Whether id is a device of the HAL's device list
+static bool isAudioDevice(AudioDeviceID id)
+{
+	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	UInt32 size = 0;
+	if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, nullptr, &size) != noErr)
+		return false;
+
+	std::vector<AudioDeviceID> devices(size / sizeof(AudioDeviceID));
+	if (devices.empty() || AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, devices.data()) != noErr)
+		return false;
+	devices.resize(size / sizeof(AudioDeviceID));
+	return std::find(devices.begin(), devices.end(), id) != devices.end();
+}
+
 #pragma GCC visibility push(default)
 AUDIOCOMPONENT_ENTRY(AUOutputBaseFactory, AUHAL);
 #pragma GCC visibility pop
@@ -388,6 +403,9 @@ OSStatus AUHAL::SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, Au
 		{
 			ca_require(inDataSize == sizeof(AudioDeviceID), InvalidPropertyValue);
 			const AudioDeviceID* dev = static_cast<const AudioDeviceID*>(inData);
+			// An ID that names no device is refused; kAudioObjectUnknown is taken. Observed on macOS 10.14.4 and
+			// 26.7.3 for the HAL, default and system output units (tests/coreaudio/test_auhal.c, testCurrentDevice).
+			ca_require(*dev == kAudioObjectUnknown || isAudioDevice(*dev), InvalidPropertyValue);
 
 			// A unit has one current device, normally set on element 0.
 			// For an input-only unit that is the capture device.

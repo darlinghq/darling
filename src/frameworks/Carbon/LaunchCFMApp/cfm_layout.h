@@ -26,9 +26,12 @@ unsigned cfm_section_prot(uint8_t kind);
 enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, uint8_t **hosts,
 	struct pef_reloc_section *sections, struct cfm_error *err);
 
-/* Applies cfm_section_prot to every mapped section. Call it after relocation: relocations may write
-   anywhere below a section's total_size (GUESS L10 records that the spec does not demand this). */
+/* Applies cfm_section_prot to every mapped section; sections is what cfm_map_sections filled in. Call it after
+   relocation: relocations may write anywhere below a section's total_size (GUESS L10 records that the spec does
+   not demand this). Each region that becomes executable is flushed (host->flush, whole region) just before it is
+   protected, so that the guest fetches the stored instructions; CFM_ERR_PROTECT, naming the section, if the host
+   has no flush. */
 enum cfm_status cfm_protect_sections(const struct pef_container *c, const struct cfm_host *host,
-	uint8_t *const *hosts, struct cfm_error *err);
+	uint8_t *const *hosts, const struct pef_reloc_section *sections, struct cfm_error *err);
 
 #endif

@@ -1,0 +1,144 @@
+name: PowerPC interpreter tests
+
+# The mldr_ppc_* and mldr_m68k_* tests are registered only when DARLING_EMU_GUESTS has ppc, which no other job
+# configures. This configures the Linux part of Darling natively (DARLING_BUILD_MACHO=OFF) with the ppc guest, builds the
+# interpreter tests and the 68k engine test (Moira, from the src/external/moira submodule) and runs them, then the host
+# tests of the classic Mac OS tools (classic_gen, macfork). None of them need a PowerPC toolchain or a Darling build.
+#
+# The path filters list what these tests and their configure read, not everything that can break the configure:
+# the DEB job's native pass (debbuild-native) catches a configure break elsewhere.
+
+on:
+  pull_request:
+    paths:
+    - 'src/startup/CMakeLists.txt'
+    - 'src/startup/mldr/**'
+    - 'tests/mldr/ppc_*.c'
+    - 'tests/mldr/m68k_*.c'
+    - 'src/external/dolphin-ppc'
+    - '.gitmodules'
+    - 'src/external/moira'
+    - 'src/external/multiversal'
+    - 'tools/classic-gen/**'
+    - 'tools/macfork/**'
+    - 'src/buildtools/Rez/ResourceFiles/**'
+    - 'src/external/darlingserver'
+    - 'src/external/cctools-port'
+    - 'src/external/bootstrap_cmds'
+    - 'src/CMakeLists.txt'
+    - 'CMakeLists.txt'
+    - 'cmake/**'
+    - '.github/workflows/ppc-interp.yaml'
+  push:
+    branches: [master]
+    paths:
+    - 'src/startup/CMakeLists.txt'
+    - 'src/startup/mldr/**'
+    - 'tests/mldr/ppc_*.c'
+    - 'tests/mldr/m68k_*.c'
+    - 'src/external/dolphin-ppc'
+    - '.gitmodules'
+    - 'src/external/moira'
+    - 'src/external/multiversal'
+    - 'tools/classic-gen/**'
+    - 'tools/macfork/**'
+    - 'src/buildtools/Rez/ResourceFiles/**'
+    - 'src/external/darlingserver'
+    - 'src/external/cctools-port'
+    - 'src/external/bootstrap_cmds'
+    - 'src/CMakeLists.txt'
+    - 'CMakeLists.txt'
+    - 'cmake/**'
+    - '.github/workflows/ppc-interp.yaml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+permissions:
+  contents: read
+
+jobs:
+  ppc-interp:
+    name: ppc-interp (${{ matrix.arch }})
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        # x86_64 hosts run i386 natively and ppc through the interpreter; aarch64 hosts also run x86_64 guests.
+        - arch: x86_64
+          runs-on: ubuntu-24.04
+          guests: 'i386;ppc'
+        - arch: aarch64
+          runs-on: ubuntu-24.04-arm
+          guests: 'x86_64;i386;ppc'
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+      with:
+        submodules: false
+
+    # Only the submodules the configure reads: darlingserver, and the mig (bootstrap_cmds) and ld64/ar/lipo
+    # (cctools-port) sources that src/CMakeLists.txt adds before its Mach-O return, the interpreter (dolphin-ppc), the
+    # 68k interpreter (moira, served from darlinghq/darling-moira by its relative URL) and the Multiversal definitions
+    # that classic_gen reads. The top-level SDK header check is skipped without the Mach-O part.
+    - name: Checkout the submodules the configure reads
+      run: >-
+        git submodule update --init --depth 1
+        src/external/darlingserver
+        src/external/cctools-port
+        src/external/bootstrap_cmds
+        src/external/dolphin-ppc
+        src/external/moira
+        src/external/multiversal
+
+    # dolphin-ppc is C++23 (std::byteswap, libstdc++ 12 or later) and includes <fmt/format.h>. g++-14 is installed
+    # explicitly so the standalone interpreter tests use the compiler the interpreter's own CI uses on both hosts;
+    # clang uses its libstdc++. python3-yaml is classic_gen's (its test skips without it).
+    - name: Install build dependencies
+      run: >-
+        sudo apt-get update && sudo apt-get install --no-install-recommends -y
+        clang cmake make bison flex pkg-config libfmt-dev g++-14
+        libbsd-dev libssl-dev libxml2-dev libdbus-1-dev libcap2-bin python3-yaml
+
+    - name: Configure
+      id: configure
+      run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="${{ matrix.guests }}"
+
+    - name: Build the PowerPC tests
+      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test
+
+    - name: Run the PowerPC tests
+      run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
+
+    # A test that skips (exit 77) counts as passed to ctest, so a skip fails here: the engine test skips only when the
+    # host cannot run it, and classic_gen and macfork when PyYAML, Multiversal or user xattrs are missing, all of
+    # which this job provides. The two steps run even when a PowerPC step before them failed, as long as the configure
+    # worked, so that the 68k and classic results are reported on their own.
+    - name: Build and run the 68k engine test
+      if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+      run: |
+        set -o pipefail
+        cmake --build build --parallel "$(nproc)" --target mldr_m68k_engine_test
+        ctest --test-dir build -R '^mldr_m68k_engine$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 1' "$RUNNER_TEMP/ctest-m68k.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-m68k.log"; then echo "::error::the 68k engine test did not run"; exit 1; fi
+
+    - name: Build and run the classic Mac OS host tests
+      if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+      run: |
+        set -o pipefail
+        cmake --build build --parallel "$(nproc)" --target macfork macfork_xattr_shim
+        ctest --test-dir build -R '^(classic_gen|macfork)$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-classic.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 2' "$RUNNER_TEMP/ctest-classic.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-classic.log"; then echo "::error::a classic host test did not run"; exit 1; fi
+
+    # The interpreter's own tests (the rounding modes and the isync acquire fence among them), built standalone with the
+    # Release flags and compiler the interpreter's repository uses, on the host architecture of this job.
+    - name: Run the interpreter's own tests
+      run: |
+        cmake -S src/external/dolphin-ppc -B build-dolphin -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14
+        cmake --build build-dolphin --parallel "$(nproc)"
+        ctest --test-dir build-dolphin --no-tests=error --output-on-failure

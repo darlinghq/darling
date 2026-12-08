@@ -240,7 +240,7 @@ static void relaunchUnderMuvm(char** argv)
 		which = !isatty(STDIN_FILENO) ? "standard input"
 			: !isatty(STDOUT_FILENO) ? "standard output" : "standard error";
 		fprintf(stderr,
-			"An %s program needs muvm on this host, and muvm shows a program's output only on a terminal: %s is not one.\n",
+			"A program for %s needs muvm on this host, and muvm shows a program's output only on a terminal: %s is not one.\n",
 			arch, which);
 		exit(1);
 	}
@@ -255,7 +255,7 @@ static void relaunchUnderMuvm(char** argv)
 		darling_muvm_wayland_wanted(getenv("WAYLAND_DISPLAY"), getenv("PATH"), darling_muvm_wayland_capable));
 
 	fprintf(stderr,
-		"Cannot run muvm: %s\nAn %s program cannot be loaded on this host's %zu-byte pages; install muvm and put it on PATH.\n",
+		"Cannot run muvm: %s\nA program for %s cannot be loaded on this host's %zu-byte pages; install muvm and put it on PATH.\n",
 		strerror(errno), arch, pageSize);
 	exit(1);
 }

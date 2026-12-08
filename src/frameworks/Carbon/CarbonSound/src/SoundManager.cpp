@@ -27,6 +27,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonSound/Sound.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
+// SOUND_NO_OUTPUT_ON_PPC: AudioToolbox and CoreAudio have no ppc slices yet (they are to be ported for the ppc slice,
+// darlinghq/darling#3067). Until then the ppc slice behaves as a Mac with no sound output device: channels cannot be
+// made (kNoOutputDeviceErr), SysBeep is silent, and the output information has no device. Every use of the two
+// frameworks in this file is in an #ifndef __ppc__ block.
 #include <CoreServices/CoreServices.h>
 #include <unistd.h>
 
@@ -164,6 +168,9 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 // Creates the output unit, or changes its sample rate. Called with unitMutex held.
 bool prepareUnit(Channel* ch, Float64 rate)
 {
+#ifdef __ppc__ // SOUND_NO_OUTPUT_ON_PPC
+	return false;
+#else
 	if (ch->unit && ch->unitRate == rate)
 		return true;
 
@@ -208,6 +215,7 @@ bool prepareUnit(Channel* ch, Float64 rate)
 
 	ch->unitRate = rate;
 	return true;
+#endif /* __ppc__ */
 }
 
 bool startOutput(Channel* ch)
@@ -221,8 +229,12 @@ bool startOutput(Channel* ch)
 		std::lock_guard<std::mutex> lock(ch->mutex);
 		rate = ch->outputRate;
 	}
-	if (!prepareUnit(ch, rate) || AudioOutputUnitStart(ch->unit) != noErr)
+	if (!prepareUnit(ch, rate))
 		return false;
+#ifndef __ppc__ // CoreAudio/AudioToolbox, not in the ppc slice yet (see SOUND_NO_OUTPUT_ON_PPC above)
+	if (AudioOutputUnitStart(ch->unit) != noErr)
+		return false;
+#endif
 
 	ch->started = true;
 	return true;
@@ -240,7 +252,9 @@ void stopOutputIfIdle(Channel* ch)
 		if (!ch->items.empty())
 			return;
 	}
+#ifndef __ppc__ // CoreAudio/AudioToolbox, not in the ppc slice yet (see SOUND_NO_OUTPUT_ON_PPC above)
 	AudioOutputUnitStop(ch->unit);
+#endif
 	ch->started = false;
 }
 
@@ -574,11 +588,15 @@ void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { userUPP
 
 OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP userRoutine)
 {
+#ifdef __ppc__ // SOUND_NO_OUTPUT_ON_PPC
+	return kNoOutputDeviceErr;
+#else
 	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	AudioObjectID device = kAudioObjectUnknown;
 	UInt32 size = sizeof(device);
 	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) != noErr || device == kAudioObjectUnknown)
 		return kNoOutputDeviceErr;
+#endif
 
 	if (!chan)
 		return paramErr;
@@ -653,9 +671,11 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 		std::lock_guard<std::mutex> unitLock(ch->unitMutex);
 		if (ch->unit)
 		{
+#ifndef __ppc__ // CoreAudio/AudioToolbox, not in the ppc slice yet (see SOUND_NO_OUTPUT_ON_PPC above)
 			AudioOutputUnitStop(ch->unit);
 			AudioUnitUninitialize(ch->unit);
 			AudioComponentInstanceDispose(ch->unit);
+#endif
 			ch->unit = nullptr;
 			ch->started = false;
 		}
@@ -780,6 +800,9 @@ short g_hardwareMute = 0;
 
 bool haveOutputDevice(AudioObjectID* deviceOut = nullptr)
 {
+#ifdef __ppc__ // SOUND_NO_OUTPUT_ON_PPC
+	return false;
+#else
 	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	AudioObjectID device = kAudioObjectUnknown;
 	UInt32 size = sizeof(device);
@@ -788,14 +811,19 @@ bool haveOutputDevice(AudioObjectID* deviceOut = nullptr)
 	if (deviceOut)
 		*deviceOut = device;
 	return true;
+#endif
 }
 
 Float64 outputSampleRate(AudioObjectID device)
 {
-	AudioObjectPropertyAddress address = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	Float64 rate = 0;
+#ifndef __ppc__ // CoreAudio/AudioToolbox, not in the ppc slice yet (see SOUND_NO_OUTPUT_ON_PPC above)
+	AudioObjectPropertyAddress address = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	UInt32 size = sizeof(rate);
-	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr || rate <= 0)
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr)
+		rate = 0;
+#endif
+	if (rate <= 0)
 		return 44100;
 	return rate;
 }
@@ -937,6 +965,7 @@ OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void* infoPtr)
 			UInt32 size = sizeof(name);
 			unsigned char* name255 = (unsigned char*) infoPtr;
 			name255[0] = 0;
+#ifndef __ppc__ // CoreAudio/AudioToolbox, not in the ppc slice yet (see SOUND_NO_OUTPUT_ON_PPC above)
 			if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &name) == noErr && name)
 			{
 				CFIndex length = 0;
@@ -944,6 +973,7 @@ OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void* infoPtr)
 				name255[0] = (unsigned char) length;
 				CFRelease(name);
 			}
+#endif
 			return noErr;
 		}
 		case siSampleRateAvailable:

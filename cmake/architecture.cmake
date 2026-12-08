@@ -99,6 +99,43 @@ function(darling_archs out)
     set(${out} "${result}" PARENT_SCOPE)
 endfunction()
 
+# darling_skip_empty_slices(<out-var> <what>)
+#
+# What to do when none of the slices a target asks for is enabled (a 64-bit only library in a
+# DARLING_ARCHS=i386 build): by default a configure error. With DARLING_SKIP_EMPTY_SLICES the
+# target is skipped (see darling_make_skipped_target), and <out-var> is TRUE. Only a build of some slices of Darling, to be joined
+# with the others later, has a use for that.
+function(darling_skip_empty_slices out what)
+    if (DARLING_SKIP_EMPTY_SLICES)
+        message(STATUS "${what}: none of the requested slices is enabled, skipped (DARLING_ARCHS: ${DARLING_ARCHS})")
+        set(${out} TRUE PARENT_SCOPE)
+    else ()
+        message(FATAL_ERROR "${what}: none of the requested slices is enabled (DARLING_ARCHS: ${DARLING_ARCHS})")
+    endif ()
+endfunction()
+
+# darling_make_skipped_target(<name>): the target that stands for a skipped library. It is an
+# object library of an empty file that is never built unless something depends on it, so the
+# target_*() commands that follow the library's creation still work, and it has the property
+# DARLING_NO_SLICE.
+function(darling_make_skipped_target name)
+    set(empty "${CMAKE_BINARY_DIR}/darling-empty-slice.c")
+    if (NOT EXISTS "${empty}")
+        file(WRITE "${empty}" "")
+    endif ()
+    add_library(${name} OBJECT EXCLUDE_FROM_ALL "${empty}")
+    set_target_properties(${name} PROPERTIES DARLING_NO_SLICE TRUE)
+endfunction()
+
+# darling_return_if_skipped(<target>): in a function that has just created <target> with
+# add_darling_library() and friends, return when that was skipped.
+macro(darling_return_if_skipped target)
+    get_target_property(_darling_no_slice ${target} DARLING_NO_SLICE)
+    if (_darling_no_slice)
+        return()
+    endif ()
+endmacro()
+
 # darling_arch_flags(<out-var> <arch>...): "-arch <a> -arch <b> ...", as one string for the
 # COMPILE_FLAGS and LINK_FLAGS properties.
 function(darling_arch_flags out)

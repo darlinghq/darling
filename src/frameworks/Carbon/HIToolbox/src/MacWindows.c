@@ -42,6 +42,7 @@
 #include <CoreGraphics/CoreGraphicsPrivate.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <AE/AEDataModel.h>
+#include <mach/mach.h>
 #include <notify.h>
 #include <math.h>
 #include <pthread.h>
@@ -233,38 +234,119 @@ static WindowRef windowForCGSWindow(CGSWindowID wid)
 
 #pragma mark Events
 
-static OSStatus sendWindowEvent(WindowRef window, UInt32 kind, void (^addParameters)(EventRef event))
+// A window event (with the window as its direct object) for the caller's parameters, or NULL
+static EventRef createWindowEvent(WindowRef window, UInt32 kind)
 {
 	EventRef event;
 
 	if (CreateEvent(NULL, kEventClassWindow, kind, _HICurrentTime(), kEventAttributeNone, &event) != noErr)
-		return memFullErr;
+		return NULL;
 	SetEventParameter(event, kEventParamDirectObject, typeWindowRef, sizeof(window), &window);
-	if (addParameters)
-		addParameters(event);
+	return event;
+}
+
+// Sends an event of createWindowEvent() to the window, and releases it
+static OSStatus sendWindowEventRef(WindowRef window, EventRef event)
+{
+	if (!event)
+		return memFullErr;
 	OSStatus result = SendEventToEventTarget(event, window->target);
 	ReleaseEvent(event);
 	return result;
 }
 
-static void postWindowEvent(WindowRef window, UInt32 kind, void (^addParameters)(EventRef event))
+static OSStatus sendWindowEvent(WindowRef window, UInt32 kind)
 {
-	EventRef event;
+	return sendWindowEventRef(window, createWindowEvent(window, kind));
+}
 
-	if (CreateEvent(NULL, kEventClassWindow, kind, _HICurrentTime(), kEventAttributeNone, &event) != noErr)
+static void postWindowEvent(WindowRef window, UInt32 kind)
+{
+	EventRef event = createWindowEvent(window, kind);
+
+	if (!event)
 		return;
-	SetEventParameter(event, kEventParamDirectObject, typeWindowRef, sizeof(window), &window);
-	if (addParameters)
-		addParameters(event);
 	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
 	ReleaseEvent(event);
 }
+
+// Runs the function on the main run loop, in its common modes, once the work in hand there is done
+#ifdef __BLOCKS__
+static void performOnMainRunLoop(void (*function)(void* context), void* context)
+{
+	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+		function(context);
+	});
+}
+#else
+// Without Blocks (the ppc slice, Mac OS X 10.5 API): a timer that fires once, as soon as the run loop looks at its
+// timers
+struct MainRunLoopWork
+{
+	void (*function)(void* context);
+	void* context;
+};
+
+static void mainRunLoopWorkFired(CFRunLoopTimerRef timer, void* info)
+{
+	const struct MainRunLoopWork* work = info;
+
+	work->function(work->context);
+}
+
+static void mainRunLoopWorkRelease(const void* info)
+{
+	free((void*) info);
+}
+
+static void performOnMainRunLoop(void (*function)(void* context), void* context)
+{
+	struct MainRunLoopWork* work = malloc(sizeof(*work));
+
+	if (!work)
+		return;
+	work->function = function;
+	work->context = context;
+
+	CFRunLoopTimerContext timerContext = { 0, work, NULL, mainRunLoopWorkRelease, NULL };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, mainRunLoopWorkFired,
+		&timerContext);
+
+	if (!timer)
+	{
+		free(work);
+		return;
+	}
+	CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+}
+#endif
 
 // Asks for the window's content to be drawn: one kEventWindowUpdate is queued however many parts are invalidated
 static void renderCompositing(WindowRef window);
 #ifndef __LP64__
 static void eraseUpdateRegion(WindowRef window);
 #endif
+
+// The update of a window that gets no update events, on the main run loop
+static void drawUntrackedUpdate(void* context)
+{
+	WindowRef window = context;
+
+	if (!IsValidWindowPtr(window))
+		return;
+	window->updatePending = false;
+	if (window->compositing)
+	{
+		renderCompositing(window);
+		return;
+	}
+#ifndef __LP64__
+	eraseUpdateRegion(window);
+	DrawControls(window);
+	SetEmptyRgn(window->updateRegion);
+#endif
+}
 
 static void scheduleUpdate(WindowRef window)
 {
@@ -274,25 +356,11 @@ static void scheduleUpdate(WindowRef window)
 	if (window->attributes & kWindowNoUpdatesAttribute)
 	{
 		// A window that gets no update events is drawn by the toolbox: its background and its controls
-		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-			if (!IsValidWindowPtr(window))
-				return;
-			window->updatePending = false;
-			if (window->compositing)
-			{
-				renderCompositing(window);
-				return;
-			}
-#ifndef __LP64__
-			eraseUpdateRegion(window);
-			DrawControls(window);
-			SetEmptyRgn(window->updateRegion);
-#endif
-		});
+		performOnMainRunLoop(drawUntrackedUpdate, window);
 		CFRunLoopWakeUp(CFRunLoopGetMain());
 		return;
 	}
-	postWindowEvent(window, kEventWindowUpdate, NULL);
+	postWindowEvent(window, kEventWindowUpdate);
 }
 
 static void setActive(WindowRef window, bool active)
@@ -306,7 +374,7 @@ static void setActive(WindowRef window, bool active)
 	if (window->classic)
 	{
 		// The program gets an activate event from the Event Manager
-		postWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated, NULL);
+		postWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated);
 		return;
 	}
 #endif
@@ -315,7 +383,7 @@ static void setActive(WindowRef window, bool active)
 	// observation on macOS 26.7.3 x86_64 (tier 2, mac-probes/carbon-windows/probe-windows64.c); Mojave
 	// has not been observed (no login session on the Mac that could run it).
 	// Test: test_quirk_activation_events in tests/src/carbon_windows.c
-	sendWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated, NULL);
+	sendWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated);
 #ifndef __LP64__
 	// QUIRK: in the 32-bit API the event is sent only to a window that has the standard handler
 	// (kWindowStandardHandlerAttribute). Not documented. Evidence: black-box observation on Mojave 10.14.4
@@ -324,7 +392,7 @@ static void setActive(WindowRef window, bool active)
 	if (!(window->attributes & kWindowStandardHandlerAttribute))
 		return;
 #endif
-	sendWindowEvent(window, active ? kEventWindowHandleActivate : kEventWindowHandleDeactivate, NULL);
+	sendWindowEvent(window, active ? kEventWindowHandleActivate : kEventWindowHandleDeactivate);
 }
 
 static bool canActivate(WindowRef window)
@@ -397,18 +465,20 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	// documented for a program's own bounds change. Evidence: black-box observation on macOS 26.7.3 x86_64
 	// (tier 2, mac-probes/carbon-windows/probe-windows64.c); Mojave not observed.
 	// Test: test_quirk_bounds_changing_event in tests/src/carbon_windows.c
-	sendWindowEvent(window, kEventWindowBoundsChanging, ^(EventRef event) {
-		SetEventParameter(event, kEventParamAttributes, typeUInt32, sizeof(flags), &flags);
-		SetEventParameter(event, kEventParamOriginalBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamPreviousBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamCurrentBounds, typeQDRectangle, sizeof(newBounds), &newBounds);
-	});
-	sendWindowEvent(window, kEventWindowBoundsChanged, ^(EventRef event) {
-		SetEventParameter(event, kEventParamAttributes, typeUInt32, sizeof(flags), &flags);
-		SetEventParameter(event, kEventParamOriginalBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamPreviousBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamCurrentBounds, typeQDRectangle, sizeof(newBounds), &newBounds);
-	});
+	const UInt32 kinds[] = { kEventWindowBoundsChanging, kEventWindowBoundsChanged };
+	for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+	{
+		EventRef event = createWindowEvent(window, kinds[i]);
+
+		if (event)
+		{
+			SetEventParameter(event, kEventParamAttributes, typeUInt32, sizeof(flags), &flags);
+			SetEventParameter(event, kEventParamOriginalBounds, typeQDRectangle, sizeof(previous), &previous);
+			SetEventParameter(event, kEventParamPreviousBounds, typeQDRectangle, sizeof(previous), &previous);
+			SetEventParameter(event, kEventParamCurrentBounds, typeQDRectangle, sizeof(newBounds), &newBounds);
+		}
+		sendWindowEventRef(window, event);
+	}
 
 	// A new size needs the content drawn again
 	if (flags & kWindowBoundsChangeSizeChanged)
@@ -423,6 +493,15 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	}
 }
 
+// Once the events that came together are handled: a window system that gave the focus to no window of ours has
+// deactivated the active window
+static void checkFocus(void* context)
+{
+	g_focusCheckQueued = false;
+	if (g_keyWindow == 0 && g_activeWindow && IsValidWindowPtr(g_activeWindow))
+		setActive(g_activeWindow, false);
+}
+
 static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect, void* info)
 {
 	WindowRef window = windowForCGSWindow(wid);
@@ -434,7 +513,7 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 	{
 		case kCGSWindowEventCloseRequested:
 			// Like a click in the close box: the handlers decide (a window with the standard handler closes)
-			postWindowEvent(window, kEventWindowClose, NULL);
+			postWindowEvent(window, kEventWindowClose);
 			break;
 		case kCGSWindowEventActivated:
 			g_keyWindow = wid;
@@ -458,11 +537,7 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 				if (!g_focusCheckQueued)
 				{
 					g_focusCheckQueued = true;
-					CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-						g_focusCheckQueued = false;
-						if (g_keyWindow == 0 && g_activeWindow && IsValidWindowPtr(g_activeWindow))
-							setActive(g_activeWindow, false);
-					});
+					performOnMainRunLoop(checkFocus, NULL);
 				}
 			}
 			break;
@@ -910,7 +985,7 @@ void DisposeWindow(WindowRef window)
 	// QUIRK: disposing of a window sends it kEventWindowClosed. Not documented for DisposeWindow(). Evidence:
 	// black-box observation on macOS 26.7.3 x86_64 (tier 2, probe-windows64.c); Mojave not observed.
 	// Test: test_quirk_activation_events (the dispose check) in tests/src/carbon_windows.c
-	sendWindowEvent(window, kEventWindowClosed, NULL);
+	sendWindowEvent(window, kEventWindowClosed);
 
 	// With the window gone the one behind it is the active one
 	bool wasActive = window == g_activeWindow;
@@ -950,7 +1025,7 @@ void ShowWindow(WindowRef window)
 	if (!IsValidWindowPtr(window) || window->visible)
 		return;
 
-	sendWindowEvent(window, kEventWindowShowing, NULL);
+	sendWindowEvent(window, kEventWindowShowing);
 	window->visible = true;
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
 
@@ -972,13 +1047,13 @@ void ShowWindow(WindowRef window)
 	else if (!window->updatePending)
 	{
 		window->updatePending = true;
-		postWindowEvent(window, kEventWindowPaint, NULL);
+		postWindowEvent(window, kEventWindowPaint);
 	}
 #else
 	scheduleUpdate(window);
 #endif
 	_HIMenuStripsChanged();
-	sendWindowEvent(window, kEventWindowShown, NULL);
+	sendWindowEvent(window, kEventWindowShown);
 
 	// With no active window the window that appears is it
 	if (!g_activeWindow)
@@ -990,11 +1065,11 @@ void HideWindow(WindowRef window)
 	if (!IsValidWindowPtr(window) || !window->visible)
 		return;
 
-	sendWindowEvent(window, kEventWindowHiding, NULL);
+	sendWindowEvent(window, kEventWindowHiding);
 	window->visible = false;
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
 	_HIMenuStripsChanged();
-	sendWindowEvent(window, kEventWindowHidden, NULL);
+	sendWindowEvent(window, kEventWindowHidden);
 
 	if (window == g_activeWindow)
 	{
@@ -1306,7 +1381,7 @@ static void zoomWindowTo(WindowRef window, bool standard)
 	// The window system kept the window as it was
 	if (EqualRect(&before, &window->content))
 		return;
-	sendWindowEvent(window, kEventWindowZoomed, NULL);
+	sendWindowEvent(window, kEventWindowZoomed);
 #ifndef __LP64__
 	// The whole content is drawn again, also when its size is the same
 	InvalWindowRect(window, &(Rect) { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left });
@@ -1519,38 +1594,72 @@ void _HIHideApplicationWindows(Boolean hide)
 }
 
 // Another process (ShowHideProcess() of the Process Manager) asks this application to hide, show or quit with
-// a libnotify notification named after this process, see _CGSSendProcessCommand(). The requests run on the main
-// queue, which the event loop's run loop serves.
+// a libnotify notification named after this process, see _CGSSendProcessCommand(). The notifications come as
+// messages on a Mach port, which the main run loop serves.
+static const struct { const char* prefix; int command; } kProcessCommands[] = {
+	{ kCGSProcessHideNotificationPrefix, kCGSProcessCommandHide },
+	{ kCGSProcessUnhideNotificationPrefix, kCGSProcessCommandUnhide },
+	{ kCGSProcessQuitNotificationPrefix, kCGSProcessCommandQuit },
+};
+#define kProcessCommandCount (sizeof(kProcessCommands) / sizeof(kProcessCommands[0]))
+// The registration of each command (the tokens stay registered for the life of the process)
+static int g_processCommandTokens[kProcessCommandCount];
+
+static void processCommandReceived(CFMachPortRef port, void* msg, CFIndex size, void* info)
+{
+	// A notification's message has the registration's token as its ID
+	const mach_msg_header_t* header = msg;
+
+	for (size_t i = 0; i < kProcessCommandCount; i++)
+	{
+		if (header->msgh_id != g_processCommandTokens[i])
+			continue;
+		if (kProcessCommands[i].command == kCGSProcessCommandQuit)
+			_HIQuitApplication();
+		else
+		{
+			_HIHideApplicationWindows(kProcessCommands[i].command == kCGSProcessCommandHide);
+			_CGSSetProcessHidden(kProcessCommands[i].command == kCGSProcessCommandHide);
+		}
+		break;
+	}
+}
+
+static void observeProcessCommands(void)
+{
+	mach_port_t port = MACH_PORT_NULL;
+
+	for (size_t i = 0; i < kProcessCommandCount; i++)
+	{
+		char name[96];
+
+		snprintf(name, sizeof(name), "%s%d", kProcessCommands[i].prefix, (int) getpid());
+		// The first registration makes the port, the others share it
+		if (notify_register_mach_port(name, &port, i == 0 ? 0 : NOTIFY_REUSE, &g_processCommandTokens[i])
+				!= NOTIFY_STATUS_OK)
+			g_processCommandTokens[i] = -1;
+	}
+	if (port == MACH_PORT_NULL)
+		return;
+
+	CFMachPortRef machPort = CFMachPortCreateWithPort(NULL, port, processCommandReceived, NULL, NULL);
+	if (!machPort)
+		return;
+
+	CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, machPort, 0);
+	if (source)
+	{
+		CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+		CFRelease(source);
+	}
+	// The port is served for the life of the process: machPort is not released
+}
+
 void _HIObserveProcessCommands(void)
 {
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		const struct { const char* prefix; int command; } commands[] = {
-			{ kCGSProcessHideNotificationPrefix, kCGSProcessCommandHide },
-			{ kCGSProcessUnhideNotificationPrefix, kCGSProcessCommandUnhide },
-			{ kCGSProcessQuitNotificationPrefix, kCGSProcessCommandQuit },
-		};
-
-		for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-		{
-			char name[96];
-			int token;
-			int command = commands[i].command;
-
-			snprintf(name, sizeof(name), "%s%d", commands[i].prefix, (int) getpid());
-			// The token stays registered for the life of the process
-			notify_register_dispatch(name, &token, dispatch_get_main_queue(), ^(int ignored) {
-				if (command == kCGSProcessCommandQuit)
-					_HIQuitApplication();
-				else
-				{
-					_HIHideApplicationWindows(command == kCGSProcessCommandHide);
-					_CGSSetProcessHidden(command == kCGSProcessCommandHide);
-				}
-			});
-		}
-	});
+	pthread_once(&once, observeProcessCommands);
 }
 
 #pragma mark Class, attributes, title, refcon, properties
@@ -2324,7 +2433,7 @@ static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, v
 			eraseUpdateRegion(window);
 #endif
 			// The drawing is asked of the handlers
-			sendWindowEvent(window, kEventWindowDrawContent, NULL);
+			sendWindowEvent(window, kEventWindowDrawContent);
 #ifndef __LP64__
 			EndUpdate(window);
 #endif
@@ -2601,12 +2710,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		GetEventParameter(event, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
 		GetEventParameter(event, kEventParamClickCount, typeUInt32, NULL, sizeof(clicks), NULL, &clicks);
 
-		result = sendWindowEvent(window, kEventWindowClickContentRgn, ^(EventRef click) {
+		EventRef click = createWindowEvent(window, kEventWindowClickContentRgn);
+
+		if (click)
+		{
 			SetEventParameter(click, kEventParamMouseLocation, typeQDPoint, sizeof(global), &global);
 			SetEventParameter(click, kEventParamKeyModifiers, typeUInt32, sizeof(modifiers), &modifiers);
 			SetEventParameter(click, kEventParamMouseButton, typeMouseButton, sizeof(button), &button);
 			SetEventParameter(click, kEventParamClickCount, typeUInt32, sizeof(clicks), &clicks);
-		});
+		}
+		result = sendWindowEventRef(window, click);
 	}
 	return result;
 }
@@ -2695,7 +2808,7 @@ bool _HIWindowsAnyStripVisible(void)
 	return any;
 }
 
-void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip))
+void _HIWindowsForEachStrip(void (*callback)(WindowRef window, CGRect strip, void* context), void* context)
 {
 	int count = 0;
 
@@ -2719,7 +2832,7 @@ void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip))
 	for (int i = 0; i < count; i++)
 	{
 		if (IsValidWindowPtr(windows[i]))
-			block(windows[i], strips[i]);
+			callback(windows[i], strips[i], context);
 	}
 	free(windows);
 	free(strips);
@@ -3454,24 +3567,25 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 
 #pragma mark Tracking
 
+// Follows the mouse one step: *where is where it is now; false once the button is up (or tracking is over)
+static bool trackMouseStep(Point* where)
+{
+	MouseTrackingResult result = 0;
+	Point at;
+
+	if (TrackMouseLocation(NULL, &at, &result) != noErr)
+		return false;
+	*where = at;
+	return result != kMouseTrackingMouseUp && result != kMouseTrackingUserCancelled;
+}
+
 // Follows the mouse until the button is up; the point the button went up at is the result
-static Point trackUntilMouseUp(Point start, void (^moved)(Point where))
+static Point trackUntilMouseUp(Point start)
 {
 	Point where = start;
 
-	for (;;)
-	{
-		MouseTrackingResult result = 0;
-		Point at;
-
-		if (TrackMouseLocation(NULL, &at, &result) != noErr)
-			break;
-		where = at;
-		if (result == kMouseTrackingMouseUp || result == kMouseTrackingUserCancelled)
-			break;
-		if (moved)
-			moved(where);
-	}
+	while (trackMouseStep(&where))
+		;
 	return where;
 }
 
@@ -3485,9 +3599,10 @@ void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect)
 		SelectWindow(window);
 
 	Rect origin = window->content;
-	Point end = trackUntilMouseUp(startPt, ^(Point where) {
-		MoveWindow(window, origin.left + (where.h - startPt.h), origin.top + (where.v - startPt.v), false);
-	});
+	Point end = startPt;
+
+	while (trackMouseStep(&end))
+		MoveWindow(window, origin.left + (end.h - startPt.h), origin.top + (end.v - startPt.v), false);
 
 	// Let go outside the limits: the window stays where it was
 	if (boundsRect && !PtInRect(end, boundsRect))
@@ -3502,7 +3617,7 @@ static Boolean trackBox(WindowRef window, Point start, int left)
 	Rect box = boxOf(window, left);
 
 	// The window system draws the frame, so the box is not highlighted while the button is down
-	Point end = trackUntilMouseUp(start, NULL);
+	Point end = trackUntilMouseUp(start);
 
 	return inRect(&box, end);
 }
@@ -3549,7 +3664,7 @@ long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
 		return 0;
 
 	long width = window->content.right - window->content.left, height = window->content.bottom - window->content.top;
-	Point end = trackUntilMouseUp(startPt, NULL);
+	Point end = trackUntilMouseUp(startPt);
 	long newWidth = width + (end.h - startPt.h), newHeight = height + (end.v - startPt.v);
 
 	if (bBox)

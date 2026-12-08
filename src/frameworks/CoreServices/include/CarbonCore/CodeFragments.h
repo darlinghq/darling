@@ -54,8 +54,10 @@ enum {
 	kGlueCFragSymbol = 4
 };
 
-// The Code Fragment Manager loads PEF fragments; this system has no PEF loader, so both calls report
-// that the service is not implemented, as the Mac OS X releases that still ship the symbols do.
+// The Code Fragment Manager loads PEF fragments. The PowerPC slice answers through the loader that the program
+// registers (LaunchCFMApp's); without one the calls fail as for a library or a connection that does not exist
+// (cfragNoLibraryErr, cfragConnectionIDErr). The i386 slice has no PEF loader, so both calls report that the service
+// is not implemented, as the Mac OS X releases that still ship the symbols do.
 OSErr GetSharedLibrary(ConstStr63Param libName, CFragArchitecture archType, CFragLoadOptions options,
 	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage);
 OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAddr, CFragSymbolClass* symClass);

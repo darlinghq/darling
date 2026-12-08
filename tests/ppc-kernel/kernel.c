@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
-// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat and pipe
-// among them), darlingserver RPC and Mach messages through it, and a MIG reply with out-of-line memory.
+// A freestanding ppc program on the emulation layer of libsystem_kernel (no dyld): Darwin system calls (stat, pipe,
+// socketpair, the socket calls that pass addresses, lengths and option values through pointers, the calls that take
+// I/O vectors, and poll and the ioctls with an int argument among them), darlingserver RPC and Mach messages through
+// it, and a MIG reply with out-of-line memory.
 #include <stdint.h>
 #include <string.h>
 #include <mach/message.h>
@@ -14,6 +16,20 @@ extern int __simple_printf(const char*, ...);
 long ppc_kernel_bsd(long nr, long a1, long a2, long a3);
 long ppc_kernel_mach(long nr, long a1, long a2, long a3);
 extern long sys_pipe(int fd[2]);
+extern long sys_socketpair(int domain, int type, int protocol, int sv[2]);
+extern long sys_socket(int domain, int type, int protocol);
+extern long sys_bind(int fd, const void* name, int socklen);
+extern long sys_listen(int fd, int backlog);
+extern long sys_connect_nocancel(int fd, const void* name, int socklen);
+extern long sys_accept_nocancel(int fd, void* from, int* socklen);
+extern long sys_getsockname(int fd, void* asa, int* socklen);
+extern long sys_getpeername(int fd, void* asa, int* socklen);
+extern long sys_getsockopt(int fd, int level, int optname, void* optval, int* optlen);
+extern long sys_setsockopt(int fd, int level, int optname, const void* optval, int optlen);
+extern long sys_sendto_nocancel(int fd, const void* buffer, unsigned long length, int flags, const void* to, int tolen);
+extern long sys_recvfrom_nocancel(int fd, void* buf, unsigned long len, int flags, void* from, int* socklen);
+extern long sys_poll(void* fds, unsigned int nfds, int timeout);
+extern long sys_ioctl(int fd, int cmd, void* arg);
 extern int __pipe(int fd[2]);
 extern long sys_read(int, void*, int);
 extern long sys_exit(int);
@@ -30,6 +46,71 @@ extern kern_return_t mach_port_names(mach_port_name_t, mach_port_name_t**, mach_
 	mach_msg_type_number_t*);
 
 static int fails;
+
+// Darwin's struct sockaddr_in
+struct darwin_sockaddr_in
+{
+	uint8_t sin_len, sin_family;
+	uint16_t sin_port;
+	uint32_t sin_addr;
+	uint8_t sin_zero[8];
+};
+#define DARWIN_AF_INET 2
+#define DARWIN_SOL_SOCKET 0xffff
+#define DARWIN_SO_RCVBUF 0x1002
+#define DARWIN_SO_TYPE 0x1008
+#define DARWIN_SO_ERROR 0x1007
+#define LOOPBACK 0x7f000001 // network byte order is the ppc's
+
+static void socket_calls(void);
+static void poll_and_ioctl(void);
+
+// Darwin's struct pollfd and the ioctls with an int argument
+struct darwin_pollfd
+{
+	int fd;
+	short events, revents;
+};
+#define DARWIN_POLLIN 0x0001
+#define DARWIN_POLLOUT 0x0004
+#define DARWIN_POLLNVAL 0x0020
+#define DARWIN_FIONREAD 0x4004667f
+#define DARWIN_FIONBIO 0x8004667e
+
+extern long sys_readv_nocancel(int fd, void* iov, unsigned int count);
+extern long sys_writev_nocancel(int fd, const void* iov, unsigned int count);
+extern long sys_preadv_nocancel(int fd, void* iov, unsigned int count, long long offset);
+extern long sys_pwritev_nocancel(int fd, const void* iov, unsigned int count, long long offset);
+extern long sys_sendmsg_nocancel(int fd, const void* msg, int flags);
+extern long sys_recvmsg_nocancel(int fd, void* msg, int flags);
+extern long sys_open_nocancel(const char* path, int flags, unsigned int mode);
+extern long sys_unlink(const char* path);
+extern long sys_close_nocancel(int fd);
+
+// Darwin's struct iovec and struct msghdr
+struct darwin_iovec
+{
+	void* iov_base;
+	unsigned long iov_len;
+};
+struct darwin_msghdr
+{
+	void* msg_name;
+	uint32_t msg_namelen;
+	struct darwin_iovec* msg_iov;
+	int msg_iovlen;
+	void* msg_control;
+	uint32_t msg_controllen;
+	int msg_flags;
+};
+#define DARWIN_EINVAL 22
+#define DARWIN_O_RDWR 0x2
+#define DARWIN_O_CREAT 0x200
+#define DARWIN_O_TRUNC 0x400
+// more vectors than are converted on the stack
+#define MANY_VECTORS 40
+
+static void iovec_calls(void);
 // the thread's TSD, which libpthread sets up in a program with libSystem
 static void* tsd[256];
 extern void sys_thread_set_tsd_base(void* base, int unk);
@@ -64,6 +145,14 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	CHECK(__pipe(sfds) == 0 && sfds[0] >= 0 && sfds[1] >= 0 && sfds[0] != sfds[1]);
 	CHECK(ppc_kernel_bsd(4, sfds[1], (long) "cd", 2) == 2);
 	CHECK(sys_read(sfds[0], buf, 2) == 2 && buf[0] == 'c' && buf[1] == 'd');
+	// socketpair: the two descriptors the kernel stores through the pointer
+	int sv[2] = { -1, -1 };
+	CHECK(sys_socketpair(1 /* AF_UNIX */, 1 /* SOCK_STREAM */, 0, sv) == 0 && sv[0] >= 0 && sv[0] < 4096 && sv[1] >= 0 && sv[1] < 4096);
+	CHECK(ppc_kernel_bsd(4, sv[1], (long) "ef", 2) == 2);
+	CHECK(sys_read(sv[0], buf, 2) == 2 && buf[0] == 'e' && buf[1] == 'f');
+	socket_calls();
+	poll_and_ioctl();
+	iovec_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
@@ -148,4 +237,213 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 
 	__simple_printf("ppc-kernel: %s, %d failures\n", fails ? "FAIL" : "PASS", fails);
 	sys_exit(fails ? 1 : 0);
+}
+
+// The socket calls whose addresses (with a 16-bit family in the kernel's byte order), lengths and option values pass
+// through pointers: each length and value has to read back as it does on Darwin
+static void socket_calls(void)
+{
+	struct darwin_sockaddr_in sin, peer, local;
+	int len, plen, value, vlen;
+	char buf[4];
+
+	// bind and getsockname: the family the kernel reads and the length it reads and writes
+	long s = sys_socket(DARWIN_AF_INET, 1 /* SOCK_STREAM */, 0);
+	CHECK(s >= 0 && s < 4096);
+	memset(&sin, 0, sizeof(sin));
+	sin.sin_len = sizeof(sin);
+	sin.sin_family = DARWIN_AF_INET;
+	sin.sin_addr = LOOPBACK;
+	CHECK(sys_bind(s, &sin, sizeof(sin)) == 0);
+	memset(&local, 0xff, sizeof(local));
+	len = sizeof(local);
+	CHECK(sys_getsockname(s, &local, &len) == 0);
+	CHECK(len == sizeof(local) && local.sin_len == sizeof(local) && local.sin_family == DARWIN_AF_INET);
+	CHECK(local.sin_addr == LOOPBACK && local.sin_port != 0);
+	CHECK(sys_listen(s, 1) == 0);
+
+	// connect, accept and getpeername
+	long c = sys_socket(DARWIN_AF_INET, 1, 0);
+	CHECK(c >= 0 && sys_connect_nocancel(c, &local, sizeof(local)) == 0);
+	memset(&peer, 0xff, sizeof(peer));
+	plen = sizeof(peer);
+	long a = sys_accept_nocancel(s, &peer, &plen);
+	CHECK(a >= 0 && a < 4096);
+	CHECK(plen == sizeof(peer) && peer.sin_family == DARWIN_AF_INET && peer.sin_addr == LOOPBACK && peer.sin_port != 0);
+	memset(&sin, 0xff, sizeof(sin));
+	len = sizeof(sin);
+	CHECK(sys_getpeername(c, &sin, &len) == 0);
+	CHECK(len == sizeof(sin) && sin.sin_family == DARWIN_AF_INET && sin.sin_port == local.sin_port);
+	// a shorter buffer: the full length is reported, as on Darwin
+	len = 4;
+	CHECK(sys_getpeername(c, &sin, &len) == 0 && len == sizeof(sin));
+	// the accepted socket's peer is the connecting one
+	memset(&sin, 0xff, sizeof(sin));
+	len = sizeof(sin);
+	CHECK(sys_getpeername(a, &sin, &len) == 0 && len == sizeof(sin) && sin.sin_port == peer.sin_port);
+	CHECK(ppc_kernel_bsd(4, c, (long) "ij", 2) == 2);
+	CHECK(sys_read(a, buf, 2) == 2 && buf[0] == 'i' && buf[1] == 'j');
+
+	// getsockopt and setsockopt: integer values and their lengths
+	value = -1;
+	vlen = sizeof(value);
+	CHECK(sys_getsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_TYPE, &value, &vlen) == 0 && value == 1 && vlen == sizeof(value));
+	value = -1;
+	vlen = sizeof(value);
+	CHECK(sys_getsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_ERROR, &value, &vlen) == 0 && value == 0 && vlen == sizeof(value));
+	value = 65536;
+	CHECK(sys_setsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_RCVBUF, &value, sizeof(value)) == 0 && value == 65536);
+	value = 0;
+	vlen = sizeof(value);
+	// Linux reports twice the size that was set
+	CHECK(sys_getsockopt(c, DARWIN_SOL_SOCKET, DARWIN_SO_RCVBUF, &value, &vlen) == 0 && value >= 65536 && value <= 4 * 65536);
+	static const int nodelay = 1; // read-only memory: the value is converted in a copy
+	CHECK(sys_setsockopt(c, 6 /* IPPROTO_TCP */, 1 /* TCP_NODELAY */, &nodelay, sizeof(nodelay)) == 0);
+	value = 0;
+	vlen = sizeof(value);
+	CHECK(sys_getsockopt(c, 6, 1, &value, &vlen) == 0 && value != 0 && vlen == sizeof(value));
+
+	// sendto and recvfrom: the sender's address and its length
+	long u1 = sys_socket(DARWIN_AF_INET, 2 /* SOCK_DGRAM */, 0), u2 = sys_socket(DARWIN_AF_INET, 2, 0);
+	CHECK(u1 >= 0 && u2 >= 0);
+	memset(&sin, 0, sizeof(sin));
+	sin.sin_len = sizeof(sin);
+	sin.sin_family = DARWIN_AF_INET;
+	sin.sin_addr = LOOPBACK;
+	CHECK(sys_bind(u1, &sin, sizeof(sin)) == 0 && sys_bind(u2, &sin, sizeof(sin)) == 0);
+	len = sizeof(local);
+	CHECK(sys_getsockname(u1, &local, &len) == 0 && len == sizeof(local));
+	len = sizeof(sin);
+	CHECK(sys_getsockname(u2, &sin, &len) == 0 && len == sizeof(sin));
+	CHECK(sys_sendto_nocancel(u2, "kl", 2, 0, &local, sizeof(local)) == 2);
+	memset(&peer, 0xff, sizeof(peer));
+	plen = sizeof(peer);
+	CHECK(sys_recvfrom_nocancel(u1, buf, sizeof(buf), 0, &peer, &plen) == 2 && buf[0] == 'k' && buf[1] == 'l');
+	CHECK(plen == sizeof(peer) && peer.sin_family == DARWIN_AF_INET && peer.sin_port == sin.sin_port && peer.sin_addr == LOOPBACK);
+}
+
+// The calls that take I/O vectors (readv, writev, preadv, pwritev and the msg_iov of sendmsg and recvmsg): the data
+// has to land where each vector points, in the order of the vectors, as on Darwin
+static void iovec_calls(void)
+{
+	char a[4], b[4], c[8], big[MANY_VECTORS];
+	struct darwin_iovec iov[MANY_VECTORS];
+	int fds[2] = { -1, -1 };
+
+	// writev and readv on a pipe, with vectors of different lengths
+	CHECK(__pipe(fds) == 0 && fds[0] >= 0 && fds[1] >= 0);
+	iov[0] = (struct darwin_iovec) { "ab", 2 };
+	iov[1] = (struct darwin_iovec) { "cde", 3 };
+	iov[2] = (struct darwin_iovec) { "f", 1 };
+	CHECK(sys_writev_nocancel(fds[1], iov, 3) == 6);
+	memset(a, 0, sizeof(a));
+	memset(b, 0, sizeof(b));
+	iov[0] = (struct darwin_iovec) { a, 4 };
+	iov[1] = (struct darwin_iovec) { b, 2 };
+	CHECK(sys_readv_nocancel(fds[0], iov, 2) == 6);
+	CHECK(memcmp(a, "abcd", 4) == 0 && memcmp(b, "ef", 2) == 0);
+
+	// more vectors, one byte each
+	for (int i = 0; i < MANY_VECTORS; i++)
+	{
+		big[i] = 'A' + i;
+		iov[i] = (struct darwin_iovec) { &big[i], 1 };
+	}
+	CHECK(sys_writev_nocancel(fds[1], iov, MANY_VECTORS) == MANY_VECTORS);
+	char back[MANY_VECTORS];
+	memset(back, 0, sizeof(back));
+	for (int i = 0; i < MANY_VECTORS; i++)
+		iov[i] = (struct darwin_iovec) { &back[MANY_VECTORS - 1 - i], 1 };
+	CHECK(sys_readv_nocancel(fds[0], iov, MANY_VECTORS) == MANY_VECTORS);
+	CHECK(back[MANY_VECTORS - 1] == 'A' && back[0] == 'A' + MANY_VECTORS - 1);
+
+	// no vectors, and more than IOV_MAX (1024)
+	CHECK(sys_writev_nocancel(fds[1], iov, 0) == 0);
+	CHECK(sys_writev_nocancel(fds[1], iov, 1025) == -DARWIN_EINVAL);
+	CHECK(sys_readv_nocancel(fds[0], iov, 1025) == -DARWIN_EINVAL);
+	sys_close_nocancel(fds[0]);
+	sys_close_nocancel(fds[1]);
+
+	// pwritev and preadv on a file, at an offset
+	static const char path[] = "/tmp/ppc-kernel-iovec";
+	long f = sys_open_nocancel(path, DARWIN_O_RDWR | DARWIN_O_CREAT | DARWIN_O_TRUNC, 0600);
+	CHECK(f >= 0);
+	iov[0] = (struct darwin_iovec) { "mn", 2 };
+	iov[1] = (struct darwin_iovec) { "op", 2 };
+	CHECK(sys_pwritev_nocancel(f, iov, 2, 4) == 4);
+	memset(c, 'x', sizeof(c));
+	iov[0] = (struct darwin_iovec) { c, 5 };
+	iov[1] = (struct darwin_iovec) { b, 3 };
+	CHECK(sys_preadv_nocancel(f, iov, 2, 0) == 8);
+	CHECK(c[0] == 0 && c[3] == 0 && c[4] == 'm' && memcmp(b, "nop", 3) == 0);
+	sys_close_nocancel(f);
+	sys_unlink(path);
+
+	// sendmsg and recvmsg on a datagram socket pair: the vectors of the message
+	int sv[2] = { -1, -1 };
+	CHECK(sys_socketpair(1 /* AF_UNIX */, 2 /* SOCK_DGRAM */, 0, sv) == 0);
+	struct darwin_msghdr msg;
+	memset(&msg, 0, sizeof(msg));
+	iov[0] = (struct darwin_iovec) { "qr", 2 };
+	iov[1] = (struct darwin_iovec) { "stu", 3 };
+	msg.msg_iov = iov;
+	msg.msg_iovlen = 2;
+	CHECK(sys_sendmsg_nocancel(sv[1], &msg, 0) == 5);
+	memset(a, 0, sizeof(a));
+	memset(b, 0, sizeof(b));
+	memset(&msg, 0xff, sizeof(msg));
+	msg.msg_name = 0;
+	msg.msg_control = 0;
+	iov[0] = (struct darwin_iovec) { a, 1 };
+	iov[1] = (struct darwin_iovec) { b, 4 };
+	msg.msg_iov = iov;
+	msg.msg_iovlen = 2;
+	CHECK(sys_recvmsg_nocancel(sv[0], &msg, 0) == 5);
+	CHECK(a[0] == 'q' && memcmp(b, "rstu", 4) == 0 && msg.msg_flags == 0);
+
+	// a message with more vectors
+	for (int i = 0; i < MANY_VECTORS; i++)
+		iov[i] = (struct darwin_iovec) { &big[i], 1 };
+	memset(&msg, 0, sizeof(msg));
+	msg.msg_iov = iov;
+	msg.msg_iovlen = MANY_VECTORS;
+	CHECK(sys_sendmsg_nocancel(sv[1], &msg, 0) == MANY_VECTORS);
+	memset(back, 0, sizeof(back));
+	for (int i = 0; i < MANY_VECTORS; i++)
+		iov[i] = (struct darwin_iovec) { &back[i], 1 };
+	CHECK(sys_recvmsg_nocancel(sv[0], &msg, 0) == MANY_VECTORS);
+	CHECK(memcmp(back, big, MANY_VECTORS) == 0);
+	sys_close_nocancel(sv[0]);
+	sys_close_nocancel(sv[1]);
+}
+
+// poll() with an array of struct pollfd and the ioctls whose argument is an int: the kernel reads the descriptors and
+// events and writes the returned events and the count, and each has to read back as it does on Darwin
+static void poll_and_ioctl(void)
+{
+	int fds[2];
+	CHECK(__pipe(fds) == 0);
+	CHECK(ppc_kernel_bsd(4, fds[1], (long) "xyz", 3) == 3);
+
+	struct darwin_pollfd p[3] = {
+		{ fds[0], DARWIN_POLLIN, 0x5555 },
+		{ fds[1], DARWIN_POLLOUT, 0x5555 },
+		{ 4000, DARWIN_POLLIN, 0x5555 }, // not open
+	};
+	CHECK(sys_poll(p, 3, 1000) == 3);
+	CHECK(p[0].fd == fds[0] && p[0].events == DARWIN_POLLIN && p[0].revents == DARWIN_POLLIN);
+	CHECK(p[1].fd == fds[1] && p[1].events == DARWIN_POLLOUT && p[1].revents == DARWIN_POLLOUT);
+	CHECK(p[2].fd == 4000 && p[2].revents == DARWIN_POLLNVAL);
+	// nothing to read on the write end: a timeout, with no events
+	struct darwin_pollfd w = { fds[1], DARWIN_POLLIN, 0x5555 };
+	CHECK(sys_poll(&w, 1, 10) == 0 && w.fd == fds[1] && w.events == DARWIN_POLLIN && w.revents == 0);
+
+	int count = -1;
+	CHECK(sys_ioctl(fds[0], DARWIN_FIONREAD, &count) == 0 && count == 3);
+	// non-blocking reads: an empty pipe fails with EAGAIN instead of blocking
+	int on = 1;
+	char buf[4];
+	CHECK(sys_ioctl(fds[0], DARWIN_FIONBIO, &on) == 0 && on == 1);
+	CHECK(sys_read(fds[0], buf, 4) == 3);
+	CHECK(sys_read(fds[0], buf, 4) == -35 /* EAGAIN */);
 }

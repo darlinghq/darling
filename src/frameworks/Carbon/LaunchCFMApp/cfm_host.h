@@ -5,12 +5,19 @@
 #ifndef CFM_HOST_H
 #define CFM_HOST_H
 
+#include <stddef.h>
 #include <stdint.h>
+
+struct cfm_bridge_routine;
 
 #define CFM_PAGE_SHIFT 12  /* the guest page, src/startup/mldr/emu/emu_guest_alloc32.h */
 #define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
 
 enum cfm_prot { CFM_PROT_READ = 1, CFM_PROT_WRITE = 2, CFM_PROT_EXEC = 4 };
+
+/* What open_resource_file did: made the file the current resource file, found that it has no such fork (no fork, an empty one,
+   or one that is not a resource file: the Resource Manager reports all three as the same error), or failed */
+enum cfm_resfork_status { CFM_RESFORK_OPENED, CFM_RESFORK_NONE, CFM_RESFORK_FAILED };
 
 struct cfm_host {
 	void *ctx;
@@ -19,9 +26,10 @@ struct cfm_host {
 	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
 	/* Sets the protection (an or of enum cfm_prot) of a region that map returned. Nonzero on success. */
 	int (*protect)(void *ctx, uint8_t *host, uint32_t length, unsigned prot);
-	/* Whether the Mach-O library at path (absolute, as cfm_library_path gives it) can be loaded. Nonzero if so. */
+	/* Whether the Mach-O image at path (absolute, one of the images of a cfm_library_group) can be loaded. Nonzero if
+	   so. */
 	int (*open_library)(void *ctx, const char *path);
-	/* The guest address of the symbol called name (its C name, with no leading underscore) in the library at
+	/* The guest address of the symbol called name (its C name, with no leading underscore) in the image at
 	   path, which open_library accepted. Nonzero if it exists. */
 	int (*lookup)(void *ctx, const char *path, const char *name, uint32_t *address);
 	/* Eight bytes of guest memory that stay valid until the process ends, for a transition vector. */
@@ -31,6 +39,19 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
+	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
+	   cfm_bridge_call (which runs routine->fn) with the call's r3 to r10 and return its result in r3. Nonzero if the
+	   host has it. May be NULL in a host that has no routines. */
+	int (*bridge)(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address);
+	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
+	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
+	   run time (cfm_upp.h, cfm_stdclib.h). */
+	void (*flush)(void *ctx, uint32_t address, uint32_t length);
+	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork; or, with data_fork
+	   set, FSOpenResourceFile with the data fork name) and makes it the current resource file, so that the application's
+	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
+	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
+	enum cfm_resfork_status (*open_resource_file)(void *ctx, const char *path, int data_fork, char *err, size_t cap);
 };
 
 #endif

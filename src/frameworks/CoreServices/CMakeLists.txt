@@ -83,6 +83,24 @@ reexport(CoreServices SearchKit ${SearchKit_BUILD})
 reexport(CoreServices SharedFileList ${SharedFileList_BUILD})
 reexport(CoreServices OSServices ${OSServices_BUILD})
 
+# The umbrella's ppc slice re-exports the frameworks under it that have a ppc slice
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	darling_ppc_library(CoreServices
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/constants.m"
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		COMPILE_OPTIONS -fconstant-cfstrings
+		OUTPUT_NAME CoreServices
+		INSTALL_NAME /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices OSServices DictionaryServices Metadata SearchKit
+		LIBRARIES system)
+	add_dependencies(CoreServices_ppc cf_ppc_mirror)
+	darling_ppc_merge(CoreServices CoreServices)
+endif ()
+
 # The arm64 slice reexports its own list of symbols
 darling_archs(coreservices_intel_archs FAMILY x86)
 darling_archs(coreservices_arm_archs FAMILY arm)

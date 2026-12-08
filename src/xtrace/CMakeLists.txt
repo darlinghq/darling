@@ -23,7 +23,7 @@ set(xtrace_sources
 
 # The hooks are implemented for the Intel architectures only, so the library has those slices.
 darling_archs(xtrace_archs FAMILY x86)
-if (TARGET_x86_64)
+if (xtrace_archs)
 	set(DYLIB_INSTALL_NAME "/usr/lib/darling/libxtrace.dylib")
 	set(DARLING_LIB_ARCHS ${xtrace_archs})
 	add_darling_library(xtracelib SHARED ${xtrace_sources})
@@ -38,4 +38,4 @@ if (TARGET_x86_64)
 	    GROUP_READ GROUP_EXECUTE
 	    WORLD_READ WORLD_EXECUTE
 	)
-endif (TARGET_x86_64)
+endif (xtrace_archs)

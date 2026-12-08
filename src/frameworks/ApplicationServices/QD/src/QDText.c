@@ -29,17 +29,21 @@ static struct QDPort *text_port(void)
 	return p && QDPortIsLive(p) ? p : NULL;
 }
 
-static CTFontRef create_font(const struct QDPort *p)
+// The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
+// styles of the face that the font has (bold and italic: those whose font exists)
+static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
 {
-	CGFloat size = p->txSize > 0 ? p->txSize : 12;
+	CGFloat size = pointSize > 0 ? pointSize : 12;
 	CTFontRef font = NULL;
+	if (styleOut)
+		*styleOut = 0;
 	// the family number names a family of the Font Manager; 0 is the system font, 1 and numbers that are no family the
 	// application font
-	if (p->txFont == kQDSystemFont) {
+	if (familyID == kQDSystemFont) {
 		font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, size, NULL);
-	} else if (p->txFont != kQDApplFont) {
+	} else if (familyID != kQDApplFont) {
 		Str255 name;
-		CFStringRef family = _QDFamilyName(p->txFont, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
+		CFStringRef family = _QDFamilyName(familyID, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
 		if (family) {
 			font = CTFontCreateWithName(family, size, NULL);
 			CFRelease(family);
@@ -50,13 +54,23 @@ static CTFontRef create_font(const struct QDPort *p)
 	if (!font)
 		font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
 	CTFontSymbolicTraits traits = 0;
-	if (p->txFace & kQDBold) traits |= kCTFontBoldTrait;
-	if (p->txFace & kQDItalic) traits |= kCTFontItalicTrait;
+	if (face & kQDBold) traits |= kCTFontBoldTrait;
+	if (face & kQDItalic) traits |= kCTFontItalicTrait;
 	if (font && traits) {
 		CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(font, 0, NULL, traits, traits);
-		if (styled) { CFRelease(font); font = styled; }
+		if (styled) {
+			CFRelease(font);
+			font = styled;
+			if (styleOut)
+				*styleOut = face & (kQDBold | kQDItalic);
+		}
 	}
 	return font;
+}
+
+static CTFontRef create_font(const struct QDPort *p)
+{
+	return create_font_for(p->txFont, p->txSize, p->txFace, NULL);
 }
 
 static CTLineRef create_line(const struct QDPort *p, const void *text, short firstByte, short byteCount, CGColorRef color)
@@ -150,6 +164,49 @@ void FontMetrics(FMetricRecPtr theMetrics)
 	theMetrics->leading = (Fixed) (CTFontGetLeading(font) * 65536.0 + 0.5);
 	theMetrics->widMax = (Fixed) (box.size.width * 65536.0 + 0.5);
 	CFRelease(font);
+}
+
+static UInt8 metric_byte(CGFloat value)
+{
+	long rounded = (long) (value + 0.5);
+	return rounded < 0 ? 0 : rounded > 255 ? 255 : (UInt8) rounded;
+}
+
+// The font for a request, as QuickDraw asks for it before it draws or measures text: the record belongs to the Font
+// Manager and every call fills in the same one. The family, size and style are those of the request, resolved as for
+// drawing (an unknown family is the application font, size 0 is 12 points). The metrics (ascent, descent, widMax,
+// leading) are the font's at the requested size, unscaled and without the styles, in pixels up to 255. curStyle has
+// the styles of the request that the font provides itself (bold and italic, when the family has such a face); the
+// other styles are not drawn by Darling's QuickDraw. The values with which QuickDraw would draw styles of its own
+// (boldPixels to shadowPixels, extra) are 0, as it draws none. There is no font resource: fontHandle is NULL. The
+// scaling factors are those of the request (the font is scaled exactly).
+// Reference: Font Manager Reference, FMInput and FMOutput; Inside Macintosh: Text, "Font Manager".
+FMOutPtr FMSwapFont(const FMInput *inRec)
+{
+	static FMOutput output;
+	Style provided = 0;
+	CTFontRef font;
+	memset(&output, 0, sizeof(output));
+	if (!inRec) {
+		output.errNum = paramErr;
+		return &output;
+	}
+	output.numer = inRec->numer;
+	output.denom = inRec->denom;
+	font = create_font_for(inRec->family, inRec->size, inRec->face, &provided);
+	if (!font) {
+		output.errNum = fontNotDeclared;
+		return &output;
+	}
+	CGRect box = CTFontGetBoundingBox(font);
+	output.ascent = metric_byte(CTFontGetAscent(font));
+	output.descent = metric_byte(CTFontGetDescent(font));
+	output.widMax = metric_byte(box.size.width);
+	UInt8 leading = metric_byte(CTFontGetLeading(font));
+	output.leading = (SInt8) (leading > 127 ? 127 : leading);
+	output.curStyle = (SInt8) provided;
+	CFRelease(font);
+	return &output;
 }
 
 void GetFontInfo(FontInfo *info)

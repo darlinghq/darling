@@ -11,6 +11,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreAudio/HostTime.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,11 +54,61 @@ static AudioStreamBasicDescription format(double rate, UInt32 channels, UInt32 f
 	return asbd;
 }
 
-// The format is set before AudioUnitInitialize, and the unit must play again after a stop.
-static void testPlayback(AudioStreamBasicDescription asbd, const char* name)
+static AudioDeviceID defaultOutputDevice(void)
+{
+	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	AudioDeviceID device = kAudioObjectUnknown;
+	UInt32 size = sizeof(device);
+	CHECK(AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device));
+	REQUIRE(device != kAudioObjectUnknown);
+	return device;
+}
+
+// kAudioOutputUnitProperty_CurrentDevice can be set on the default output unit too, as on macOS 10.14.4 and 26.7.3:
+// to a device or to kAudioObjectUnknown, while an ID that names no device is refused with
+// kAudioUnitErr_InvalidPropertyValue. SDL 2.0 sets the default device on a default output unit before it plays.
+static void testCurrentDevice(OSType subType, const char* name)
+{
+	AudioUnit unit = newUnit(subType);
+	const AudioDeviceID device = defaultOutputDevice();
+
+	UInt32 size = 0;
+	Boolean writable = false;
+	CHECK(AudioUnitGetPropertyInfo(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &size, &writable));
+	REQUIRE(size == sizeof(AudioDeviceID) && writable);
+
+	AudioDeviceID current = kAudioObjectUnknown;
+	size = sizeof(current);
+	CHECK(AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &size));
+	REQUIRE(current == device);
+
+	CHECK(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device)));
+	current = kAudioObjectUnknown;
+	CHECK(AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &size));
+	REQUIRE(current == device);
+
+	const AudioDeviceID bogus = 0x7fff1234;
+	REQUIRE(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &bogus, sizeof(bogus))
+		== kAudioUnitErr_InvalidPropertyValue);
+	const AudioDeviceID unknown = kAudioObjectUnknown;
+	CHECK(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &unknown, sizeof(unknown)));
+
+	CHECK(AudioComponentInstanceDispose(unit));
+	printf("  %s: current device settable\n", name);
+}
+
+// The format is set before AudioUnitInitialize, and the unit must play again after a stop. With setDevice, the
+// default device is made the unit's current device first, as SDL does.
+static void testPlayback(AudioStreamBasicDescription asbd, const char* name, bool setDevice)
 {
 	AudioUnit unit = newUnit(kAudioUnitSubType_DefaultOutput);
 	AURenderCallbackStruct callback = { renderSilence, NULL };
+
+	if (setDevice)
+	{
+		const AudioDeviceID device = defaultOutputDevice();
+		CHECK(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device)));
+	}
 
 	CHECK(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &asbd, sizeof(asbd)));
 	CHECK(AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback)));
@@ -231,9 +282,14 @@ int main(void)
 	testDevices();
 
 	printf("playback\n");
-	testPlayback(format(44100, 2, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved, 32), "planar float");
-	testPlayback(format(48000, 2, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 32), "interleaved float");
-	testPlayback(format(22050, 1, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 16), "mono int16");
+	testPlayback(format(44100, 2, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved, 32), "planar float", false);
+	testPlayback(format(48000, 2, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 32), "interleaved float", false);
+	testPlayback(format(22050, 1, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 16), "mono int16", false);
+	testPlayback(format(44100, 2, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 32), "on the current device", true);
+
+	printf("current device\n");
+	testCurrentDevice(kAudioUnitSubType_DefaultOutput, "default output");
+	testCurrentDevice(kAudioUnitSubType_HALOutput, "HAL output");
 
 	printf("input\n");
 	testInput();

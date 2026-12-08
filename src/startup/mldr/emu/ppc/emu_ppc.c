@@ -52,6 +52,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define TIME_BASE_NS_PER_TICK 40
 
 static emu_ppc_run_fn g_run;
+static emu_ppc_invalidate_fn g_invalidate;
+
+// The hook of the guest's code changing (emu_syscall.c), which the backend's cores follow
+static void invalidate_code(uint64_t start, uint64_t length, bool restore_prot)
+{
+	(void)restore_prot;
+	g_invalidate(start, length);
+}
 
 static bool try_backend(const char* path)
 {
@@ -60,13 +68,16 @@ static bool try_backend(const char* path)
 		return false;
 	emu_ppc_abi_version_fn version = (emu_ppc_abi_version_fn)dlsym(handle, "darling_ppc_abi_version");
 	emu_ppc_run_fn run = (emu_ppc_run_fn)dlsym(handle, "darling_ppc_run");
-	if (version == NULL || run == NULL || version() != EMU_PPC_BACKEND_ABI_VERSION) {
+	emu_ppc_invalidate_fn invalidate = (emu_ppc_invalidate_fn)dlsym(handle, "darling_ppc_invalidate");
+	if (version == NULL || run == NULL || invalidate == NULL || version() != EMU_PPC_BACKEND_ABI_VERSION) {
 		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
 			EMU_PPC_BACKEND_ABI_VERSION);
 		dlclose(handle);
 		return false;
 	}
 	g_run = run;
+	g_invalidate = invalidate;
+	emu_signals_set_invalidate_hook(invalidate_code);
 	return true;
 }
 
@@ -365,8 +376,19 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 		}
 		break;
 	case EMU_PPC_EXCEPTION_ALIGNMENT:
-		sig = SIGBUS;
-		what = "a misaligned access";
+		// the misaligned accesses that the system carries out for the program (emu_ppc_align.c)
+		switch (emu_ppc_emulate_misaligned(cpu, &address)) {
+		case EMU_PPC_ALIGN_DONE:
+			return EMU_PPC_CONTINUE;
+		case EMU_PPC_ALIGN_FAULT:
+			sig = SIGSEGV;
+			what = "an invalid access";
+			break;
+		case EMU_PPC_ALIGN_NOT_EMULATED:
+			sig = SIGBUS;
+			what = "a misaligned access";
+			break;
+		}
 		break;
 	default:
 		sig = SIGSEGV;

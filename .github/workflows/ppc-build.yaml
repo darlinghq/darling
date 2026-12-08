@@ -1,0 +1,278 @@
+name: PowerPC slice build
+
+# Builds Darling's PowerPC slice (DARLING_PPC) with the toolchain of tools/ppc-toolchain and runs the PowerPC tests:
+#
+#   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with Darling's own ld64,
+#   - ppc_slice_thin, ppc_slice_thin_fixture and ppc_aggregate_targets, which check the files that produced,
+#   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS,
+#   - the 68k engine (Moira, src/external/moira) and its mldr_m68k_engine test, configured by the same guest.
+#
+# The toolchain comes from the Actions cache, or is built here on a miss (tools/ppc-toolchain/build.sh) and cached once
+# its selftest (smoke.sh) has passed. It is never uploaded as an artifact. The job takes its own ccache entry, apart
+# from the DEB job's.
+#
+# It runs on pushes to the default branch, nightly and on request. The pull_request trigger is only for a change to this
+# file, the toolchain recipe or the ppc build rules, so that those prove themselves on their own pull request.
+
+on:
+  push:
+    branches: [master]
+  schedule:
+  - cron: '37 2 * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+    - '.github/workflows/ppc-build.yaml'
+    - 'tools/ppc-toolchain/**'
+    - 'cmake/darling_ppc.cmake'
+    - 'cmake/ppc/**'
+
+# A run of the default branch is never cancelled: it is the nightly proof.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-ppc:
+    name: Build the ppc slice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+      with:
+        submodules: false
+        persist-credentials: false
+
+    - name: Set the log directory
+      run: echo "LOGS=$RUNNER_TEMP/ppc-logs" >> "$GITHUB_ENV"
+
+    # The same checkout as the DEB job: the SDK headers the toolchain's sysroot is made of are links into about 90
+    # submodules, and the configure reads most of the others. icu and swift are served from the metered LFS server, so
+    # their objects are cached (keyed on the two gitlinks) and the smudge is skipped.
+    - name: Checkout submodules
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
+      run: git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
+
+    # see https://github.com/actions/virtual-environments/issues/2606#issuecomment-772683150
+    - name: Free up space
+      run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+
+    # mk-build-deps installs the Build-Depends of the DEB build, which the Mach-O configure shares. The rest is what
+    # the toolchain recipe needs (clang and the GMP, MPFR and MPC development packages), ccache, and libfmt and a recent
+    # g++ for the interpreter (dolphin-ppc is C++23).
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y devscripts equivs debhelper
+        sudo apt-get install --no-install-recommends -y ccache ninja-build \
+          build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev xz-utils curl libfmt-dev g++-14
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+
+    # GCC bakes its install prefix in, so the toolchain is restored to the path it was built in. The key is what the
+    # build reads: the recipe, the cctools-port gitlink, the SDK headers and ppc headers as the sysroot stage copies them
+    # (dereferenced, most are links into submodules), and the host that compiles it (image, compilers, and the GMP, MPFR
+    # and MPC packages the host binaries link against). The selftest (smoke.sh) is not in it: it runs on every use.
+    - name: Identify the toolchain inputs
+      id: tc
+      run: |
+        sdk=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
+        # one file of hashes per tree, each checked: a failure inside a command substitution would not stop the step
+        hashes() { # directory find-option
+          (cd "$1" && find "$2" . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+        }
+        hashes "$sdk" -L >"$RUNNER_TEMP/sdk.sha"
+        hashes cmake/ppc/include -H >"$RUNNER_TEMP/ppc-include.sha"
+        sha256sum cmake/ppc/darling-gcc-compat.h >"$RUNNER_TEMP/compat.sha"
+        [[ $(wc -l <"$RUNNER_TEMP/sdk.sha") -gt 1000 && $(wc -l <"$RUNNER_TEMP/ppc-include.sha") -gt 0 ]]
+        headers=$(cat "$RUNNER_TEMP"/sdk.sha "$RUNNER_TEMP"/ppc-include.sha "$RUNNER_TEMP"/compat.sha | sha256sum | cut -c1-16)
+        # the compilers by major version and the libraries by the file names of their shared objects (the soname is part
+        # of the name), so that a security update of the host does not cost the two hours of a rebuild
+        gcc_major=$(gcc -dumpversion | cut -d. -f1)
+        clang_major=$(clang --version | sed -n '1s/.*version \([0-9][0-9]*\).*/\1/p')
+        libs=$(cd /usr/lib/x86_64-linux-gnu && ls libgmp.so.* libmpfr.so.* libmpc.so.* | grep -E '\.so\.[0-9]+$' | sort)
+        [[ -n $gcc_major && -n $clang_major && $(wc -l <<<"$libs") -ge 3 ]]
+        host=$(printf '%s\n' "$ImageOS" "gcc $gcc_major" "clang $clang_major" "$libs" | sha256sum | cut -c1-12)
+        cctools=$(git rev-parse HEAD:src/external/cctools-port)
+        echo "headers: $(wc -l <"$RUNNER_TEMP/sdk.sha") SDK files, digest $headers; host $host; cctools $cctools"
+        echo "inputs=$host-${cctools:0:12}-$headers" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the toolchain
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/ppc-toolchain
+        key: ppc-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.tc.outputs.inputs }}-${{ hashFiles('tools/ppc-toolchain/build.sh', 'tools/ppc-toolchain/versions.env') }}
+
+    - name: Build the toolchain
+      if: steps.cache.outputs.cache-hit != 'true'
+      timeout-minutes: 180
+      run: |
+        mkdir -p "$LOGS"
+        tools/ppc-toolchain/build.sh fetch cctools sysroot gcc-final normalise 2>&1 | tee "$LOGS/toolchain.log"
+
+    - name: Run the toolchain selftest
+      run: tools/ppc-toolchain/smoke.sh
+
+    # After the selftest, and before anything that uses the toolchain can fail: a later failure must not throw the
+    # hour of GCC away.
+    - name: Save the toolchain
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/ppc-toolchain
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    - name: Configure ccache
+      run: |
+        rm -rf "$HOME/ppc-toolchain-work"
+        mkdir -p "$HOME/.ccache"
+        df -h / "$HOME"
+        {
+          echo "CCACHE_DIR=$HOME/.ccache"
+          echo "CCACHE_MAXSIZE=3G"
+          echo "CCACHE_COMPILERCHECK=content"
+          echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime"
+        } >> "$GITHUB_ENV"
+
+    # The entry is this job's own (no restore from the DEB job's); a run restores the newest one of its own branch,
+    # else of the default branch.
+    - name: Restore ccache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.ccache
+        key: ccache-ppc-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ccache-ppc-${{ github.ref_name }}-
+          ccache-ppc-${{ github.event.repository.default_branch }}-
+
+    # The stock components. i386 is in DARLING_ARCHS because libc's CMake adds the legacy variants (the 10.4 and 10.5
+    # names such as _fdopen) to the ppc slice only when the i386 slice is built (src/external/libc/CMakeLists.txt, TARGET_i386):
+    # without them ld64 stops with "symbol _fdopen$UNIX2003 exported from both <internal> and <internal>". The i386 slices
+    # themselves are not built: the targets below only need their object libraries. The i386 and ppc guests build the
+    # interpreter (darling-ppc) and register the mldr_ppc_* tests.
+    - name: Configure
+      run: |
+        mkdir -p "$LOGS"
+        cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DDARLING_PPC=ON "-DDARLING_PPC_TOOLCHAIN=$HOME/ppc-toolchain" \
+          "-DDARLING_ARCHS=i386;x86_64" -DCOMPONENTS=stock "-DDARLING_EMU_GUESTS=i386;ppc" 2>&1 | tee "$LOGS/configure.log"
+        grep -E '^-- ppc-slices(-merged)?: [0-9]+ targets' "$LOGS/configure.log" | cut -c1-160
+
+    - name: Build ld64
+      run: ccache --zero-stats && cmake --build build --target x86_64-apple-darwin20-ld 2>&1 | tee "$LOGS/build-ld64.log"
+
+    - name: Build the ppc slices and LaunchCFMApp
+      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc -- -k 0 2>&1 | tee "$LOGS/build-ppc-slices.log"
+
+    - name: Build the PowerPC interpreter tests and the 68k engine test
+      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test 2>&1 | tee "$LOGS/build-mldr-ppc.log"
+
+    # A first ninja run that regenerates the build graph exits with work left over, so check there is none.
+    - name: Check that the build is complete
+      run: |
+        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test)
+        echo "$out"
+        [[ $out == *"no work to do"* ]]
+        "$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-lipo" -archs build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp | grep -qx ppc
+
+    - name: Run the ppc slice tests
+      run: |
+        ctest --test-dir build -R '^(ppc_slice_thin|ppc_slice_thin_fixture|ppc_aggregate_targets)$' --no-tests=error \
+          --output-on-failure 2>&1 | tee "$LOGS/ctest-ppc-slice.log"
+        grep -q 'tests passed, 0 tests failed out of 3' "$LOGS/ctest-ppc-slice.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-ppc-slice.log"; then echo "::error::a ppc slice test did not run"; exit 1; fi
+
+    - name: Run the PowerPC interpreter tests
+      run: |
+        n=$(ctest --test-dir build -N -R mldr_ppc | sed -n 's/^Total Tests: //p')
+        [[ $n -ge 3 ]]
+        ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-ppc.log"
+        grep -q "tests passed, 0 tests failed out of $n" "$LOGS/ctest-mldr-ppc.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-ppc.log"; then echo "::error::an mldr ppc test did not run"; exit 1; fi
+
+    # The engine test skips (exit 77) when the host cannot run it, which ctest counts as passed: a skip fails the job.
+    - name: Run the 68k engine test
+      run: |
+        ctest --test-dir build -R '^mldr_m68k_engine$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 1' "$LOGS/ctest-mldr-m68k.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::the 68k engine test did not run"; exit 1; fi
+
+    - name: ccache statistics
+      if: always()
+      run: ccache --show-stats --verbose || true
+
+    # Saved from the default branch (and from this file's own pull request), even when a test failed: the objects are
+    # still good. Other pull requests restore the default branch's entry and save nothing.
+    - name: Save ccache
+      if: always() && (github.ref_name == github.event.repository.default_branch || github.event_name == 'pull_request')
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.ccache
+        key: ccache-ppc-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # The ppc link of libsystem_c names the aliases of libc's ppc-aliases.txt: show, for each name in it, which objects
+    # define or reference it, so a duplicate shows without another run.
+    - name: Show the libc alias symbols of a failure
+      if: failure()
+      run: |
+        objs=build/src/external/libc/ppc/system_c.objects
+        [[ -f $objs ]] || { echo "no $objs"; exit 0; }
+        nm=$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-nm
+        mkdir -p "$LOGS"
+        {
+          echo "objects: $(wc -l <"$objs")"
+          xargs -a "$objs" "$nm" -A 2>/dev/null >"$LOGS/libc-nm.txt" || true
+          while read -r orig alias; do
+            [[ -n $orig ]] || continue
+            for name in "$orig" "$alias"; do
+              echo "== $name"
+              grep -E " $(printf '%s' "$name" | sed 's/[$]/[$]/g')\$" "$LOGS/libc-nm.txt" || true
+            done
+          done < <(grep -v '^#' src/external/libc/ppc-aliases.txt)
+        } >"$LOGS/libc-aliases.log" 2>&1 || true
+        head -c 6000 "$LOGS/libc-aliases.log"
+
+    - name: Collect the logs of a failure
+      if: failure() || cancelled()
+      run: |
+        mkdir -p "$LOGS/failure"
+        find build "$HOME/ppc-toolchain-work" -name 'config.log' -o -name 'CMakeError.log' -o -name 'CMakeOutput.log' \
+          -o -name 'LastTest.log' -o -name '.ninja_log' 2>/dev/null | tar -czf "$LOGS/failure/logs.tar.gz" -T - || true
+
+    - name: Upload the logs of a failure
+      if: failure() || cancelled()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ppc-build-logs
+        path: |
+          ${{ runner.temp }}/ppc-logs/*.log
+          ${{ runner.temp }}/ppc-logs/failure/logs.tar.gz
+        if-no-files-found: ignore

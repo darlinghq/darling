@@ -39,8 +39,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <objc/runtime.h>
 
-#import <AppKit/NSATSTypesetter.h>
-
 #import "NSBidiHelper.h"
 #import "NSLayoutManager-Private.h"
 #import "NSTypesetter_concrete.h"
@@ -559,9 +557,10 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
     for (NSNumber *key in sizes) {
         NSUInteger glyphIndex = [key unsignedIntegerValue];
         if (glyphIndex < oldRange.location)
-            adjusted[key] = sizes[key];
+            [adjusted setObject: [sizes objectForKey: key] forKey: key];
         else if (glyphIndex >= NSMaxRange(oldRange))
-            adjusted[@(glyphIndex + delta)] = sizes[key];
+            [adjusted setObject: [sizes objectForKey: key]
+                         forKey: [NSNumber numberWithUnsignedInteger: glyphIndex + delta]];
     }
     objc_setAssociatedObject(self, &attachmentSizesKey, adjusted, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -576,11 +575,11 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
     NSMutableDictionary *sizes = attachmentSizes(self, YES);
     NSValue *value = [NSValue valueWithSize: size];
     for (NSUInteger i = glyphRange.location; i < NSMaxRange(glyphRange); i++)
-        sizes[@(i)] = value;
+        [sizes setObject: value forKey: [NSNumber numberWithUnsignedInteger: i]];
 }
 
 - (NSSize) attachmentSizeForGlyphAtIndex: (NSUInteger) glyphIndex {
-    NSValue *value = [attachmentSizes(self, NO) objectForKey: @(glyphIndex)];
+    NSValue *value = [attachmentSizes(self, NO) objectForKey: [NSNumber numberWithUnsignedInteger: glyphIndex]];
     return value != nil ? [value sizeValue] : NSMakeSize(-1, -1);
 }
 
@@ -905,6 +904,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
     return fragment->usedRect;
 }
 
+#if __BLOCKS__
 - (void) enumerateLineFragmentsForGlyphRange: (NSRange) glyphRange
                                   usingBlock: (void (^)(NSRect lineRect, NSRect usedRect,
                                                         NSTextContainer *textContainer,
@@ -951,6 +951,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
         }
     } while (more && !stop);
 }
+#endif /* __BLOCKS__ */
 
 // Lays out, line by line from where the layout ends, until the glyph before target is laid out and the laid out lines
 // reach down to y (-CGFLOAT_MAX: any), or the text ends. Layout that is there is kept: an edit brings it up to date.
@@ -1576,6 +1577,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     [self _sizeTextViews];
 
     [self fixupSelectionInRange: range changeInLength: changeInLength];
+
+    // `range` is the edited range after the edit; the old one is as long as it was before. Glyph indexes are
+    // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters.
+    adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
 
     // We also have to fix the temporary attributes on that range
     if (editedMask & NSTextStorageEditedCharacters) {

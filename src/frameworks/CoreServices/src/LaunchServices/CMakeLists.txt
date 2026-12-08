@@ -102,3 +102,4 @@ if (DARLING_PPC)
 endif ()
 
 add_subdirectory(launchservicesd)
+add_subdirectory(lsregister)
