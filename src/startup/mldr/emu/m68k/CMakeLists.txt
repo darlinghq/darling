@@ -62,4 +62,12 @@ if (TARGET classic_image)
 	target_link_libraries(classic_segload_test PRIVATE darling-m68k classic_image)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
+
+	# R1 runtime trap and unlisted low-memory trace tests on this engine with Classic metadata.
+	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
+	target_include_directories(classic_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_trace_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_trace_test PRIVATE darling-m68k classic_image)
+	add_test(NAME classic_trace COMMAND classic_trace_test)
+	set_tests_properties(classic_trace PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
 endif()
