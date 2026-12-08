@@ -121,3 +121,12 @@ if(CLASSIC_PPC_GCC)
 	add_test(NAME classic_glue_ppc_check
 		COMMAND ${CLASSIC_PPC_GCC} -fsyntax-only -std=gnu11 ${CLASSIC_PPC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR}/classic_glue_check.c)
 endif()
+
+# The table of heap blocks of the classic Memory Manager (plan task M3s).
+add_library(classic_blocks STATIC classic_blocks.c)
+target_include_directories(classic_blocks PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_blocks PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_blocks ${CLASSIC_TESTS}/check_blocks.c)
+target_include_directories(test_classic_blocks PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_blocks PRIVATE classic_image)  # the test includes classic_blocks.c itself
+add_test(NAME classic_blocks COMMAND test_classic_blocks)
