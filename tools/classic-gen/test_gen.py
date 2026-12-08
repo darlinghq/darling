@@ -486,6 +486,18 @@ class GenTest(unittest.TestCase):
         self.assertIn("BlockMove(arg0, arg1, arg2);", glue[glue.index("cg_BlockMoveData"):])  # fn= calls the other function
         self.assertEqual(glue.count("extern void BlockMove("), 1)
 
+    def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
+        rc, text, err = self.glue("SetZone\tdarling\t\tptrs=none fn=classic_SetZone\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetZone("):].split("\n}\n")[0]
+        self.assertIn("classic_SetZone(arg0);", body)
+        self.assertNotIn("cg_pb_in", body)
+        rc, _, err = self.glue("SetZone\tdarling\n")
+        self.assertIn("Zone, which has data pointers: name the ones to translate in ptrs=", str(rc) + err)
+        # with two arguments that point at records with data pointers, none would hide which one is meant
+        rc, _, err = self.glue("SendBehind\tdarling\t\tptrs=none\n")
+        self.assertIn("SendBehind: ptrs=none is ambiguous, 2 arguments point at records with data pointers (GrafPort, GrafPort)", str(rc) + err)
+
     def test_two_traps_with_one_trap_word_are_an_error(self):
         rc, _, err = self.glue("NewHandle\tdarling\nNewPtr\tdarling\n")
         self.assertEqual(rc, 0, err)  # different slots

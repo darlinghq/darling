@@ -11,7 +11,8 @@
 # A fourth column carries hints for the glue generator (tools/classic-gen/glue.py), only with `darling`, as key=value pairs
 # separated by spaces: fn=<Darling function> serves the trap with a function of another name, ptrs=<field>,... names the
 # pointer fields of the record (a parameter block) an argument points at that are translated like the arguments: a
-# record with data pointers needs the hint, because a field such as ioMisc is sometimes an integer.
+# record with data pointers needs the hint, because a field such as ioMisc is sometimes an integer. ptrs=none says the
+# callee only uses the record's address and never reads through it, so nothing is translated.
 # A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
 Unimplemented	classic	the entry every absent slot shares; it must not be absent
 GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c); also the slot of GetOSTrapAddress and GetToolTrapAddress, whose trap words differ only in flag bits
