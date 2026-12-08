@@ -78,6 +78,7 @@ private:
 	void remove(Handle data);
 
 	static void setCreateHandles(bool create);
+	static bool createHandles();
 private:
 	void loadResources();
 	void loadResources(const uint8_t* mem, size_t length);

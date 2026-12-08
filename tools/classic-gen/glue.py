@@ -60,15 +60,19 @@ class Glue:
         if self.protos.setdefault(fn, proto) != proto:
             raise GlueError("%s is declared twice with different types" % fn)
 
-    def ptr_fields(self, trap, arg_type, names, used):
+    def ptr_fields(self, trap, arg_type, names, used, opaque=None):
         """(record, [(offset, path)]): the record arg_type points to and its pointer fields that `ptrs=` names.
 
         A record with data pointers needs the hint: translating the wrong field, or an integer that is sometimes a
-        pointer, corrupts it, so the generator does not guess. Names it finds are added to `used`."""
+        pointer, corrupts it, so the generator does not guess. Names it finds are added to `used`. opaque is a list when
+        the hint is ptrs=none (the callee only uses the record's address, never reads through it, so no field is
+        translated): the records it passed over are appended, and the caller refuses more than one."""
         base = self.ty.resolve(arg_type)[0]
         rec = self.ty.resolve(base[:-1])[0] if base.endswith("*") else ""
         avail = self.ty.pointer_fields(rec) if rec in self.ty.records else []
-        if avail and not names:
+        if avail and opaque is not None:
+            opaque.append(rec)
+        if avail and not names and opaque is None:
             raise GlueError("%s: the argument points at %s, which has data pointers: name the ones to translate in ptrs="
                             % (trap, rec))
         out = []
@@ -92,8 +96,9 @@ class Glue:
         fn = h.get("fn", name)
         if not IDENT.fullmatch(fn):
             raise GlueError("%s: fn=%r is not a C identifier" % (name, fn))
-        names = [n for n in h.get("ptrs", "").split(",") if n]
-        if h.get("ptrs") is not None and not names:
+        opaque = [] if h.get("ptrs") == "none" else None
+        names = [] if opaque is not None else [n for n in h.get("ptrs", "").split(",") if n]
+        if h.get("ptrs") is not None and not names and opaque is None:
             raise GlueError("%s: ptrs= names no field" % name)
         used = set()
         body, post, call, protos, offs, pop = [], [], [], [], [], 0
@@ -144,7 +149,7 @@ class Glue:
             chk["args"].append(v)
             if c == "void *":
                 body.append("void *%s = cg_ptr(e, %s);" % (v, value))
-                rec, fields = self.ptr_fields(name, typ, names, used)
+                rec, fields = self.ptr_fields(name, typ, names, used, opaque)
                 if fields:  # the pointer fields of the record it points at: translated in place for the call
                     body.append("static const uint8_t %s_off[] = {%s}; /* %s */" % (
                         v, ", ".join(str(o) for o, _ in fields), ", ".join(p for _, p in fields)))
@@ -155,6 +160,9 @@ class Glue:
             else:
                 body.append("%s %s = (%s)%s;" % (c, v, c, value))
             call.append(v)
+        if opaque is not None and len(opaque) > 1:
+            raise GlueError("%s: ptrs=none is ambiguous, %d arguments point at records with data pointers (%s): name the fields"
+                            % (name, len(opaque), ", ".join(opaque)))
         if set(names) - used:
             raise GlueError("%s: ptrs= names %s, which no pointer argument's record has" % (name, ", ".join(sorted(set(names) - used))))
         if t["ret"] and ty.resolve(t["ret"])[0] in ty.records:

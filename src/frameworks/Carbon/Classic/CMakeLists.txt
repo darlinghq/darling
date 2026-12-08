@@ -36,7 +36,8 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
-	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h)
+	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
+	classic_mem.h)  # the functions the glue calls that the classic layer itself serves (task M3s)
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -51,12 +52,12 @@ add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
 
-add_library(classic_image STATIC classic_image.c classic_lowmem.c classic_traps.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c ${CLASSIC_GEN_HEADERS})
+add_library(classic_image STATIC classic_image.c classic_lowmem.c classic_traps.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
 set(CLASSIC_TESTS ${CLASSIC_ROOT}/tests/m68k-classic)
-foreach(check lowmem traps kind world trapaddr)
+foreach(check lowmem traps kind world trapaddr lm)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_compile_options(test_classic_${check} PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
@@ -121,3 +122,24 @@ if(CLASSIC_PPC_GCC)
 	add_test(NAME classic_glue_ppc_check
 		COMMAND ${CLASSIC_PPC_GCC} -fsyntax-only -std=gnu11 ${CLASSIC_PPC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR}/classic_glue_check.c)
 endif()
+
+# The table of heap blocks of the classic Memory Manager (plan task M3s).
+add_library(classic_blocks STATIC classic_blocks.c)
+target_include_directories(classic_blocks PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_blocks PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_blocks ${CLASSIC_TESTS}/check_blocks.c)
+target_include_directories(test_classic_blocks PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_blocks PRIVATE classic_image)  # the test includes classic_blocks.c itself
+add_test(NAME classic_blocks COMMAND test_classic_blocks)
+
+# The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
+add_library(classic_mem STATIC classic_mem.c classic_mirror.c)
+target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue)
+foreach(check mem mirror)
+	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
+	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
+	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
+	add_test(NAME classic_${check} COMMAND test_classic_${check})
+endforeach()
