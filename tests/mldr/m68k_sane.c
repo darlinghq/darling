@@ -67,6 +67,7 @@ static uint32_t base;
 #define PRE_EXT  0x0000u
 #define PRE_DBL  0x0020u
 #define PRE_SGL  0x0040u
+#define PRE_RESV 0x0060u
 
 typedef struct { uint16_t se; uint64_t man; } x80;
 
@@ -297,6 +298,253 @@ static void test_arith_and_formats(m68k_ctx* ctx)
 	check(!eq_x80(r, X_ONE) && rd16(SANE_ENV) == PRE_DBL, "double rounding precision keeps 1+2^-24 exact");
 }
 
+static void test_cmp_rem_unary_aux(m68k_ctx* ctx)
+{
+	x80 r;
+	uint16_t sr = 0;
+	uint32_t d0 = 0;
+
+	// Table 20-1 comparisons
+	op_bin(ctx, 0, FX | OP_CMP, X_FIVE, X_TWO, NULL, &sr, NULL);
+	check((sr & 0x1Fu) == 0x00u, "FCMP 5 > 2 -> CCR 0x00");
+	op_bin(ctx, 0, FX | OP_CMP, X_TWO, X_FIVE, NULL, &sr, NULL);
+	check((sr & 0x1Fu) == 0x19u, "FCMP 2 < 5 -> CCR 0x19 (X,N,C)");
+	op_bin(ctx, 0, FX | OP_CMP, X_P0, X_M0, NULL, &sr, NULL);
+	check((sr & 0x1Fu) == 0x04u, "FCMP +0 == -0 -> CCR 0x04 (Z)");
+	op_bin(ctx, 0, FX | OP_CMP, X_QNAN, X_ONE, NULL, &sr, NULL);
+	check((sr & 0x1Fu) == 0x02u && rd16(SANE_ENV) == 0, "FCMP QNaN -> CCR 0x02 (V), no INV");
+	op_bin(ctx, 0, FX | OP_CPX, X_QNAN, X_ONE, NULL, &sr, NULL);
+	check((sr & 0x1Fu) == 0x02u && rd16(SANE_ENV) == EXC_INV, "FCPX QNaN -> CCR 0x02 (V) + INV");
+	op_bin(ctx, 0, FX | OP_CMP, X_SNAN, X_ONE, NULL, &sr, NULL);
+	check((sr & 0x1Fu) == 0x02u && rd16(SANE_ENV) == EXC_INV, "FCMP SNaN -> CCR 0x02 (V) + INV");
+
+	// FREM (Apple Numerics Manual examples & D0.W 7-bit signed quotient)
+	op_bin(ctx, 0, FX | OP_REM, X_FIVE, X_THREE, &r, NULL, &d0);
+	check(eq_x80(r, X_MONE) && (int16_t)(d0 & 0xFFFFu) == 2 && (d0 >> 16) == 0x1234u && rd16(SANE_ENV) == 0,
+		"5 rem 3 == -1, D0.W == 2, D0 high word kept");
+	op_bin(ctx, 0, FX | OP_REM, X_THREE, X_TWO, &r, NULL, &d0);
+	check(eq_x80(r, X_MONE) && (int16_t)(d0 & 0xFFFFu) == 2, "3 rem 2 == -1 (tie to even n=2)");
+	op_bin(ctx, 0, FX | OP_REM, X_ONE, X_TWO, &r, NULL, &d0);
+	check(eq_x80(r, X_ONE) && (int16_t)(d0 & 0xFFFFu) == 0, "1 rem 2 == 1 (tie to even n=0)");
+	op_bin(ctx, 0, FX | OP_REM, (x80){ 0xC001u, 0xA000000000000000ULL }, X_THREE, &r, NULL, &d0); // -5 rem 3
+	check(eq_x80(r, X_ONE) && (int16_t)(d0 & 0xFFFFu) == -2, "-5 rem 3 == +1, D0.W == -2");
+	op_bin(ctx, 0, FX | OP_REM, (x80){ 0xC001u, 0xC000000000000000ULL }, X_THREE, &r, NULL, &d0); // -6 rem 3
+	check(eq_x80(r, X_M0) && (int16_t)(d0 & 0xFFFFu) == -2, "-6 rem 3 == -0, D0.W == -2");
+	op_bin(ctx, 0, FX | OP_REM, (x80){ 0x4008u, 0xFA00000000000000ULL }, X_THREE, &r, NULL, &d0); // 1000 rem 3
+	check(eq_x80(r, X_ONE) && (int16_t)(d0 & 0xFFFFu) == 77, "1000 rem 3 == 1, D0.W == 77 (333 & 0x7F)");
+	op_bin(ctx, 0, FX | OP_REM, (x80){ 0x7E7Fu, 0x8000000000000000ULL }, X_THREE, &r, NULL, NULL); // 2^16000 rem 3 == 1
+	check(eq_x80(r, X_ONE) && rd16(SANE_ENV) == 0, "2^16000 rem 3 == 1 exact");
+	op_bin(ctx, 0, FX | OP_REM, X_PINF, X_ONE, &r, NULL, NULL);
+	check(r.se == 0x7FFFu && r.man == 0x4009000000000000ULL && rd16(SANE_ENV) == EXC_INV, "Inf rem 1 == NAN(9) + INV");
+
+	// FSQRT, FRINT, FTINT, FNEG, FABS, FCPYSGN, FSCALB, FLOGB, FNEXT
+	op_un(ctx, 0, FX | OP_SQRT, (x80){ 0x4001u, 0x8000000000000000ULL }, &r); // 4.0
+	check(eq_x80(r, X_TWO) && rd16(SANE_ENV) == 0, "sqrt(4) == 2");
+	check(rd32(REGS + 32 + 4 * 7) == STACK, "unary Pack4 pops 6 bytes of args plus return address");
+	op_un(ctx, 0, FX | OP_SQRT, X_M0, &r);
+	check(eq_x80(r, X_M0) && rd16(SANE_ENV) == 0, "sqrt(-0) == -0");
+	op_un(ctx, 0, FX | OP_SQRT, X_MONE, &r);
+	check(r.se == 0x7FFFu && r.man == 0x4001000000000000ULL && rd16(SANE_ENV) == EXC_INV, "sqrt(-1) == NAN(1) + INV");
+
+	op_un(ctx, RND_NEAR, FX | OP_RINT, (x80){ 0x4000u, 0xA000000000000000ULL }, &r); // 2.5
+	check(eq_x80(r, X_TWO) && rd16(SANE_ENV) == EXC_INEX, "rint(2.5) == 2 + INEX");
+	op_un(ctx, RND_DOWN, FX | OP_TINT, (x80){ 0xBFFEu, 0x8000000000000000ULL }, &r); // -0.5
+	check(eq_x80(r, X_M0) && rd16(SANE_ENV) == (RND_DOWN | EXC_INEX), "tint(-0.5) in downward == -0");
+
+	op_un(ctx, 0, FX | OP_NEG, X_SNAN, &r);
+	check(eq_x80(r, (x80){ 0xFFFFu, X_SNAN.man }) && rd16(SANE_ENV) == 0, "FNEG SNaN flips sign, raises no flags");
+	op_un(ctx, 0, FX | OP_ABS, (x80){ 0xFFFFu, X_SNAN.man }, &r);
+	check(eq_x80(r, X_SNAN) && rd16(SANE_ENV) == 0, "FABS -SNaN clears sign, raises no flags");
+
+	// FCPYSGN: copies sign of DST (6(sp)) onto SRC (10(sp))
+	wr_x80(DST_A, X_MONE);
+	wr_x80(SRC_A, X_FIVE);
+	run_bin(ctx, 0, FX | OP_CPYSGN, DST_A, SRC_A, NULL, NULL);
+	check(eq_x80(rd_x80(SRC_A), (x80){ 0xC001u, 0xA000000000000000ULL }) && eq_x80(rd_x80(DST_A), X_MONE),
+		"FCPYSGN copies DST sign onto SRC");
+
+	// FSCALB & FLOGB
+	wr_x80(DST_A, X_THREE);
+	wr16(SRC_A, (uint16_t)-2);
+	run_bin(ctx, 0, FX | OP_SCALB, DST_A, SRC_A, NULL, NULL);
+	check(eq_x80(rd_x80(DST_A), (x80){ 0x3FFEu, 0xC000000000000000ULL }) && rd16(SANE_ENV) == 0,
+		"scalb(-2, 3) == 0.75");
+	op_un(ctx, 0, FX | OP_LOGB, X_MINDEN, &r);
+	check(eq_x80(r, (x80){ 0xC00Du, 0x807C000000000000ULL }) && rd16(SANE_ENV) == 0,
+		"logb(2^-16446) == -16446");
+	op_un(ctx, 0, FX | OP_LOGB, X_P0, &r);
+	check(eq_x80(r, X_MINF) && rd16(SANE_ENV) == EXC_DIV0, "logb(0) == -Inf + DIV0");
+
+	// FNEXT (SRC modified toward DST)
+	wr32(SRC_A, 0x00000000u); // +0.0f
+	wr32(DST_A, 0xBF800000u); // -1.0f
+	run_bin(ctx, 0, FS | OP_NEXT, DST_A, SRC_A, NULL, NULL);
+	check(rd32(SRC_A) == 0x80000001u && rd16(SANE_ENV) == (EXC_UNFL | EXC_INEX), "nextSingle(+0, -1) == -subnormal + UNFL|INEX");
+
+	wr32(SRC_A, 0x7F7FFFFFu); // +FLT_MAX
+	wr32(DST_A, 0x7F800000u); // +Inf
+	run_bin(ctx, 0, FS | OP_NEXT, DST_A, SRC_A, NULL, NULL);
+	check(rd32(SRC_A) == 0x7F800000u && rd16(SANE_ENV) == (EXC_OVFL | EXC_INEX), "nextSingle(FLT_MAX, +Inf) == +Inf + OVFL|INEX");
+
+	wr_x80(SRC_A, X_MAXDEN);
+	wr_x80(DST_A, X_PINF);
+	run_bin(ctx, 0, FX | OP_NEXT, DST_A, SRC_A, NULL, NULL);
+	check(eq_x80(rd_x80(SRC_A), X_E0NORM) && rd16(SANE_ENV) == 0, "nextExt(maxDenorm, +Inf) == 0x0000:8000... (no UNFL)");
+	wr_x80(SRC_A, X_E0NORM);
+	wr_x80(DST_A, X_P0);
+	run_bin(ctx, 0, FX | OP_NEXT, DST_A, SRC_A, NULL, NULL);
+	check(eq_x80(rd_x80(SRC_A), X_MAXDEN) && rd16(SANE_ENV) == (EXC_UNFL | EXC_INEX),
+		"nextExt(0x0000:8000..., 0) == maxDenorm + UNFL|INEX");
+	wr64(SRC_A, 0x7FEFFFFFFFFFFFFFULL); // DBL_MAX
+	wr64(DST_A, 0x7FF0000000000000ULL); // +Inf
+	run_bin(ctx, 0, FD | OP_NEXT, DST_A, SRC_A, NULL, NULL);
+	check(rd64(SRC_A) == 0x7FF0000000000000ULL && rd16(SANE_ENV) == (EXC_OVFL | EXC_INEX),
+		"nextDouble(DBL_MAX, +Inf) == +Inf + OVFL|INEX");
+}
+
+static void test_fallbacks_models_and_faults(m68k_ctx* ctx)
+{
+	x80 r;
+	uint16_t sr = 0;
+
+	// Non-T6a opcodes, unsupported format/op pairs, reserved precision, and enabled halts fall through untouched
+	const uint16_t unimpl_ops[] = {
+		0x0001u, 0x0003u, 0x0009u, 0x000Bu, 0x000Eu, 0x0010u, 0x001Cu, 0x1800u, 0x4000u,
+		FS | OP_NEG, FD | OP_SQRT, FS | OP_CPYSGN, FI | OP_NEXT,
+	};
+	for (size_t i = 0; i < sizeof(unimpl_ops) / 2; i++)
+	{
+		wr_x80(DST_A, X_ONE);
+		wr_x80(SRC_A, X_TWO);
+		const uint32_t ev = run_bin(ctx, 0, unimpl_ops[i], DST_A, SRC_A, &sr, NULL);
+		check(ev == M68K_EVENT(M68K_EVENT_NATIVE, SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
+			&& eq_x80(rd_x80(DST_A), X_ONE) && eq_x80(rd_x80(SRC_A), X_TWO),
+			"non-T6a/unsupported-format opword returns M68K_EVENT_NATIVE untouched");
+	}
+	check(op_bin(ctx, PRE_RESV, FX | OP_ADD, X_ONE, X_TWO, &r, NULL, NULL) == M68K_EVENT(M68K_EVENT_NATIVE, SANE_STUB)
+		&& rd32(REGS + 32 + 4 * 7) == STACK - 14 && eq_x80(r, X_ONE) && rd16(SANE_ENV) == PRE_RESV,
+		"reserved precision 0x0060 falls through untouched");
+	check(op_bin(ctx, 0x0002u, FX | OP_DIV, X_ONE, X_P0, &r, NULL, NULL) == M68K_EVENT(M68K_EVENT_NATIVE, SANE_STUB)
+		&& eq_x80(r, X_ONE) && rd16(SANE_ENV) == 0x0002u, "enabled div0 halt falls through untouched");
+
+	// Guest fault on bad src pointer rolls back SP/PC and leaves dst and env untouched
+	wr_x80(DST_A, X_ONE);
+	const uint32_t bad = 0x50000000u;
+	const uint32_t fev = run_bin(ctx, RND_UP, FX | OP_ADD, DST_A, bad, NULL, NULL);
+	check(fev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) == bad
+		&& rd32(REGS + 64) == STUB(SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
+		&& eq_x80(rd_x80(DST_A), X_ONE) && rd16(SANE_ENV) == RND_UP,
+		"bad src pointer faults cleanly with rolled-back SP/PC and unchanged dst/env");
+
+	// Direct entry at stub PC also keeps original entry PC on bad src fault
+	wr_x80(DST_A, X_ONE);
+	wr16(SANE_ENV, RND_UP);
+	wr32(STACK - 14u, CODE);
+	wr16(STACK - 10u, FX | OP_ADD);
+	wr32(STACK - 8u, DST_A);
+	wr32(STACK - 4u, bad);
+	init_regs(STACK - 14u);
+	wr32(REGS + 64, STUB(SANE_STUB));
+	const uint32_t dev = m68k_run(ctx, REGS, 0);
+	check(dev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) == bad
+		&& rd32(REGS + 64) == STUB(SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
+		&& eq_x80(rd_x80(DST_A), X_ONE) && rd16(SANE_ENV) == RND_UP,
+		"direct stub fault preserves entry PC, SP, dst and env");
+
+	// Unmapped dst pointer read fault and read-only dst write fault
+	wr_x80(SRC_A, X_THREE);
+	const uint32_t dfev = run_bin(ctx, RND_DOWN, FX | OP_ADD, bad, SRC_A, NULL, NULL);
+	check(dfev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) == bad
+		&& rd32(REGS + 64) == STUB(SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
+		&& rd16(SANE_ENV) == RND_DOWN, "unmapped dst pointer faults cleanly with rolled-back state");
+
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	const uint32_t ro_dst = DATA + 0x20000u;
+	wr_x80(ro_dst, X_ONE);
+	wr_x80(SRC_A, X_THREE);
+	check(mprotect((void*)(uintptr_t)ro_dst, page, PROT_READ) == 0, "protecting dst page read-only");
+	const uint32_t wfev = run_bin(ctx, RND_UP, FX | OP_DIV, ro_dst, SRC_A, NULL, NULL);
+	check(wfev == M68K_EVENT(M68K_EVENT_FAULT, 2 | M68K_FAULT_WRITE) && m68k_fault_address(ctx) == ro_dst
+		&& rd32(REGS + 64) == STUB(SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
+		&& eq_x80(rd_x80(ro_dst), X_ONE) && rd16(SANE_ENV) == RND_UP,
+		"read-only dst write faults cleanly without mutating PC, SP, dst or env flags");
+	check(mprotect((void*)(uintptr_t)ro_dst, page, PROT_READ | PROT_WRITE) == 0, "restoring dst page permissions");
+
+	// Works on 68000 (no hardware FPU)
+	m68k_ctx* m000 = m68k_create(M68K_MODEL_68000, LOWMEM, STUBS, NSTUBS);
+	check(m000 != NULL && m68k_set_stub(m000, SANE_STUB, M68K_STUB_PACK4) == 1, "68000 binds Pack4 stub");
+	if (m000)
+	{
+		check(op_bin(m000, 0, FX | OP_ADD, X_TWO, X_THREE, &r, NULL, NULL) == M68K_EVENT(M68K_EVENT_RETURN, 0)
+			&& eq_x80(r, X_FIVE), "Pack4 works on 68000 without FPU");
+		op_bin(m000, 0, FX | OP_CMP, X_TWO, X_FIVE, NULL, &sr, NULL);
+		check((sr & 0x1Fu) == 0x19u, "Pack4 FCMP works on 68000");
+		m68k_destroy(m000);
+	}
+}
+
+static uint64_t fnv_u64(uint64_t h, uint64_t v)
+{
+	for (int i = 0; i < 8; i++)
+		h = (h ^ ((v >> (i * 8)) & 0xFFu)) * 1099511628211ULL;
+	return h;
+}
+
+static void test_checksum(m68k_ctx* ctx)
+{
+	const x80 vecs[] = {
+		X_P0, X_M0, X_ONE, X_MONE, X_HALF, X_THREE,
+		{ 0xC000u, 0xA000000000000000ULL }, // -2.5
+		{ 0x3FFDu, 0xAAAAAAAAAAAAAAABULL }, // ~1/3
+		X_MAXFIN, X_MINNORM, X_E0NORM, X_MAXDEN, X_MINDEN,
+		X_PINF, X_MINF, X_QNAN, X_SNAN,
+	};
+	const uint16_t rnds[] = { RND_NEAR, RND_UP, RND_DOWN, RND_ZERO };
+	const uint8_t bin_ops[] = { OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_REM, OP_CMP, OP_CPX, OP_CPYSGN, OP_NEXT };
+	const uint8_t un_ops[] = { OP_SQRT, OP_RINT, OP_TINT, OP_NEG, OP_ABS, OP_LOGB };
+	const size_t nv = sizeof(vecs) / sizeof(vecs[0]);
+
+	uint64_t h = 14695981039346656037ULL;
+	for (size_t ri = 0; ri < 4; ri++)
+	{
+		for (size_t i = 0; i < nv; i++)
+		{
+			for (size_t k = 0; k < sizeof(un_ops); k++)
+			{
+				x80 r;
+				check(op_un(ctx, rnds[ri], FX | un_ops[k], vecs[i], &r) == M68K_EVENT(M68K_EVENT_RETURN, 0),
+					"checksum unary op returns");
+				h = fnv_u64(fnv_u64(fnv_u64(h, r.se), r.man), rd16(SANE_ENV));
+			}
+			for (size_t j = 0; j < nv; j++)
+			{
+				for (size_t k = 0; k < sizeof(bin_ops); k++)
+				{
+					x80 r;
+					uint16_t sr = 0;
+					uint32_t d0 = 0;
+					check(op_bin(ctx, rnds[ri], FX | bin_ops[k], vecs[i], vecs[j], &r, &sr, &d0)
+						== M68K_EVENT(M68K_EVENT_RETURN, 0), "checksum binary op returns");
+					h = fnv_u64(fnv_u64(fnv_u64(h, r.se), r.man), rd16(SANE_ENV));
+					if (bin_ops[k] == OP_CPYSGN || bin_ops[k] == OP_NEXT)
+					{
+						const x80 s = rd_x80(SRC_A);
+						h = fnv_u64(fnv_u64(h, s.se), s.man);
+					}
+					if (bin_ops[k] == OP_CMP || bin_ops[k] == OP_CPX)
+						h = fnv_u64(h, sr & 0x1Fu);
+					if (bin_ops[k] == OP_REM)
+						h = fnv_u64(h, (int16_t)(d0 & 0xFFFFu));
+				}
+			}
+		}
+	}
+	const uint64_t expected = 0xc095f69154767219ULL;
+	if (h != expected)
+		printf("FAIL: checksum got 0x%016llxULL expected 0x%016llxULL\n", (unsigned long long)h, (unsigned long long)expected);
+	check(h == expected, "deterministic operand-set checksum");
+}
+
 int main(void)
 {
 	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++)
@@ -332,7 +580,10 @@ int main(void)
 
 	const uint64_t allocs = m68k_alloc_count();
 	test_arith_and_formats(ctx);
+	test_cmp_rem_unary_aux(ctx);
 	check(m68k_alloc_count() == allocs, "SANE Pack4 allocates nothing during runs");
+	test_fallbacks_models_and_faults(ctx);
+	test_checksum(ctx);
 
 	m68k_destroy(ctx);
 	return failures ? 1 : 0;
