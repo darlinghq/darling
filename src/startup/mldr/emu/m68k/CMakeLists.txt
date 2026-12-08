@@ -26,7 +26,7 @@ target_compile_definitions(moira PUBLIC MOIRA_EMULATE_ICACHE=false MOIRA_EMULATE
 
 # libdarling-m68k.so: the C interface of emu_m68k.h. Only that interface is exported (emu_m68k.map), so that the
 # engine's operator new, whose blocks are above 4 GiB, never replaces the process's own.
-add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp)
+add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp)
 set_target_properties(darling-m68k PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON

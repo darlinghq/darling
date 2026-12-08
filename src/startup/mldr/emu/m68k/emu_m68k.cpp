@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // allocator and must not be used here. Nothing in the engine throws: no C++ exception crosses the C interface.
 
 #include "emu_m68k.h"
+#include "emu_m68k_trace.h"
 
 #include <cerrno>
 #include <csetjmp>
@@ -33,6 +34,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <time.h>
 
@@ -200,13 +202,17 @@ void RemoveHandlers()
 
 struct m68k_ctx final : moira::Moira
 {
-	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs) : m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs)
+	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs, uint32_t trace_flags)
+		: m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs), m_trace_flags(trace_flags),
+		  m_trace(trace_flags & M68K_TRACE_TRAPS ? std::make_unique<m68k_trace_state>() : nullptr)
 	{
 		StoreZone();
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
 	uint32_t FaultAddress() const { return m_fault_address; }
+	uint32_t TraceFlags() const { return m_trace_flags; }
+	m68k_trace_state* Trace() const { return m_trace.get(); }
 
 	// The block's Ticks and Time bytes hold the current values
 	void StoreTicks() const { Store32(m_lowmem + M68K_LM_TICKS, HostTicks() + Load32(m_lowmem + M68K_LM_TICKS_OFFSET)); }
@@ -232,16 +238,18 @@ struct m68k_ctx final : moira::Moira
 		return a < M68K_LOWMEM_SIZE ? m_lowmem + a : reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(a));
 	}
 
-	// An access that crosses the end of the low-memory block, or wraps around 4 GiB, goes byte by byte: the address of
-	// each byte is computed in 32 bits, so the byte after 0xFFFFFFFF is at 0, in the low-memory block, as on the CPU
-	static bool Split(uint32_t a, size_t n)
+	// An access that crosses the end of the low-memory block, or wraps around the CPU's address space, goes byte by byte:
+	// the address of each byte is masked to 24 or 32 bits, so the byte after 0xFFFFFFFF (or 0x00FFFFFF on 24-bit models)
+	// lands at 0, in the low-memory block, as on the CPU.
+	static bool Split(uint32_t a, size_t n, uint32_t mask)
 	{
-		return (a < M68K_LOWMEM_SIZE && a + n > M68K_LOWMEM_SIZE) || a > 0xFFFFFFFFu - (n - 1);
+		return (a < M68K_LOWMEM_SIZE && a + n > M68K_LOWMEM_SIZE) || a > mask - (n - 1);
 	}
 
 	template <typename T> T Read(uint32_t a) const
 	{
 		m_access = sizeof(T);
+		const uint32_t mask = getAddrMask();
 		if (a < M68K_LOWMEM_SIZE)
 		{
 			if (Touches(a, sizeof(T), M68K_LM_TICKS))
@@ -249,7 +257,7 @@ struct m68k_ctx final : moira::Moira
 			else if (Touches(a, sizeof(T), M68K_LM_TIME))
 				StoreTime();
 		}
-		if (!Split(a, sizeof(T)))
+		if (!Split(a, sizeof(T), mask))
 		{
 			T v;
 			std::memcpy(&v, Host(a), sizeof(T));
@@ -261,7 +269,7 @@ struct m68k_ctx final : moira::Moira
 		}
 		T v = 0;
 		for (size_t i = 0; i < sizeof(T); i++)
-			v = static_cast<T>(v << 8 | *Host(a + static_cast<uint32_t>(i)));
+			v = static_cast<T>(v << 8 | *Host((a + static_cast<uint32_t>(i)) & mask));
 		return v;
 	}
 
@@ -287,7 +295,8 @@ struct m68k_ctx final : moira::Moira
 
 	template <typename T> void Poke(uint32_t a, T v) const
 	{
-		if (!Split(a, sizeof(T)))
+		const uint32_t mask = getAddrMask();
+		if (!Split(a, sizeof(T), mask))
 		{
 			if constexpr (sizeof(T) == 2)
 				v = __builtin_bswap16(v);
@@ -297,7 +306,7 @@ struct m68k_ctx final : moira::Moira
 			return;
 		}
 		for (size_t i = sizeof(T); i-- > 0; v = static_cast<T>(v >> 8))
-			*Host(a + static_cast<uint32_t>(i)) = static_cast<uint8_t>(v);
+			*Host((a + static_cast<uint32_t>(i)) & mask) = static_cast<uint8_t>(v);
 	}
 
 	uint8_t read8(uint32_t a) const override { return Read<uint8_t>(a); }
@@ -329,6 +338,12 @@ struct m68k_ctx final : moira::Moira
 		return true;
 	}
 
+	void willExecute(moira::M68kException exc, moira::u16) override
+	{
+		if (m_trace && exc == moira::M68kException::LINEA)
+			m_trace->RecordTrap(getIRD());
+	}
+
 private:
 	void Load(const uint8_t* r);
 	void Store(uint8_t* r) const;
@@ -337,6 +352,8 @@ private:
 	uint8_t* const m_lowmem;
 	const uint32_t m_stubs;
 	const uint32_t m_nstubs;
+	const uint32_t m_trace_flags;
+	std::unique_ptr<m68k_trace_state> m_trace;
 	uint32_t m_event = 0;
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;
@@ -422,6 +439,11 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	uint8_t* const r = Host(regs_addr);
 	m_event = 0;
 	m_loaded = false;
+	if (m_trace)
+	{
+		m_trace->has_run = true;
+		m_trace->dumped = false;
+	}
 	// the first access is the load of the register block, a read of a long word
 	m_access = 4;
 	Guard guard;
@@ -484,7 +506,8 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uin
 		return nullptr;
 	}
 
-	auto* ctx = new m68k_ctx(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(lowmem)), stubs, nstubs);
+	auto* ctx = new m68k_ctx(reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(lowmem)), stubs, nstubs,
+		m68k_parse_trace_env());
 	ctx->setModel(cpu);
 	ctx->setCPModel(fpu);
 	ctx->reset();
@@ -501,6 +524,8 @@ __attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)
 {
 	if (!ctx)
 		return;
+	if (ctx->Trace() && ctx->Trace()->has_run && !ctx->Trace()->dumped)
+		ctx->Trace()->Dump();
 	delete ctx;
 	RemoveHandlers();
 }
@@ -515,5 +540,22 @@ __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
 	ctx->StoreZone();
 	ctx->StoreTicks();
 	ctx->StoreTime();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_trace_enabled(const m68k_ctx* ctx)
+{
+	return ctx ? ctx->TraceFlags() : m68k_parse_trace_env();
+}
+
+__attribute__((visibility("default"))) void m68k_trace_set_traps(m68k_ctx* ctx, uint32_t entries_addr, uint32_t count)
+{
+	if (ctx && ctx->Trace())
+		ctx->Trace()->SetTraps(entries_addr, count);
+}
+
+__attribute__((visibility("default"))) void m68k_trace_dump(m68k_ctx* ctx)
+{
+	if (ctx && ctx->Trace())
+		ctx->Trace()->Dump();
 }
 }
