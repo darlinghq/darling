@@ -11,6 +11,8 @@
 #
 # Prints "ppc-slice-thin: skipped" when the toolchain has no lipo and nm, which read the files.
 
+cmake_minimum_required(VERSION 3.19)
+
 if (NOT WORK OR NOT DARLING_SOURCE OR NOT TOOLCHAIN_BIN OR NOT TRIPLE)
 	message(FATAL_ERROR "ppc-slice-thin: -DDARLING_SOURCE, -DTOOLCHAIN_BIN, -DTRIPLE and -DWORK are required")
 endif ()

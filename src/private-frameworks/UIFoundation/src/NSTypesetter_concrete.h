@@ -39,6 +39,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     uint8_t _currentParagraphBidiLevel;
 
     BOOL _paragraphBreak;
+    // Set when a line fragment layout ended the line (a break, a wrap or the end of the text).
+    BOOL _lineCompleted;
 
     NSTextContainer *_container;
     NSSize _containerSize;

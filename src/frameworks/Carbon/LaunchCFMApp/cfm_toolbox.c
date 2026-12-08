@@ -15,10 +15,10 @@ static const char *refusal(const char *routine, const char *what, const char *na
 	return message;
 }
 
-/* Runs Darling's Carbon routine called name with args (r3 to r8, the rest 0) and stores its r3 in *r3. NULL, or the
+/* Runs Darling's Carbon routine called name with args (r3 to r10, the rest 0) and stores its r3 in *r3. NULL, or the
    reason the call could not be made: no way to reach Carbon, or no such routine. */
 static const char *carbon(const struct cfm_bridge_env *env, const char *routine, const char *name,
-	const uint32_t args[CFM_MM_REG_PARAMS], uint32_t *r3)
+	const uint32_t args[CFM_INVOKE_ARGS], uint32_t *r3)
 {
 	uint32_t code;
 
@@ -55,7 +55,7 @@ static void put16(uint8_t *p, uint32_t v)
 static const char *set_item_enabled(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine,
 	const char *carbon_name)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], low16(args[1]) };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], low16(args[1]) };
 	uint32_t ignored;
 
 	return carbon(env, routine, carbon_name, a, &ignored);
@@ -76,7 +76,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_disable_item)
 /* CheckItem(theMenu, item, checked): CheckMenuItem. A Boolean is a byte. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_check_item)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0], low16(args[1]), args[2] & 0xFFu };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], low16(args[1]), args[2] & 0xFFu };
 	uint32_t ignored;
 
 	(void)result;
@@ -86,7 +86,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_check_item)
 /* CountMItems(theMenu): CountMenuItems, the count as a short */
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[0] };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
 	uint32_t count;
 	const char *m = carbon(env, "CountMItems", "CountMenuItems", a, &count);
 
@@ -122,7 +122,7 @@ static const char *update_rect(const struct cfm_bridge_env *env, const uint32_t 
 	const char *carbon_name)
 {
 	uint32_t port, window, window_port, ignored;
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 };
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 };
 	const char *m;
 
 	if (env->qd == NULL || env->qd->the_port == NULL)
@@ -171,12 +171,12 @@ enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
    only when it is noErr. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum)
 {
-	uint32_t a[CFM_MM_REG_PARAMS] = { 0 }, r3, fcb;
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, r3, fcb;
 	uint8_t *block, *out;
 	const char *m;
 	int16_t err;
 
-	if (env->tb == NULL || env->tb->scratch == NULL)
+	if (env->tb == NULL || env->tb->scratch == NULL || env->guest == NULL)
 		return refusal("GetVRefNum", "this environment cannot call Darling's Carbon for ", "PBGetFCBInfoSync");
 	fcb = env->tb->scratch(env->tb->ctx, FCB_SIZE);
 	if (fcb == 0 || (block = env->guest(env->ctx, fcb, FCB_SIZE)) == NULL)
@@ -216,7 +216,11 @@ enum { SF_REPLY_SIZE = 88 };
 
 static const char *cancel_reply(const struct cfm_bridge_env *env, const char *routine, uint32_t reply)
 {
-	uint8_t *p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
+	uint8_t *p;
+
+	if (env->guest == NULL)
+		return refusal(routine, "this environment cannot write guest memory", "");
+	p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
 
 	if (p == NULL)
 		return refusal(routine, "the reply record is not in guest memory", "");
@@ -296,7 +300,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size)
 CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 {
 	int16_t count = (int16_t)low16(args[0]);
-	uint32_t a[CFM_MM_REG_PARAMS] = { args[1], 0 }, width;
+	uint32_t a[CFM_INVOKE_ARGS] = { args[1], 0 }, width;
 	uint8_t *locs;
 	const char *m;
 	uint32_t i;
@@ -304,6 +308,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 	(void)result;
 	if (count < 0)
 		return refusal("MeasureText", "count is negative", "");
+	if (env->guest == NULL)
+		return refusal("MeasureText", "this environment cannot access guest memory", "");
 	locs = env->guest(env->ctx, args[2], 2u * ((uint32_t)count + 1u));
 	if (locs == NULL)
 		return refusal("MeasureText", "charLocs does not point to count + 1 integers of guest memory", "");

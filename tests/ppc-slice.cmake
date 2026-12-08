@@ -14,6 +14,8 @@
 # Left out: that the slice is next to the clang slices, and that adding it again changes nothing. The install name is
 # checked against the name the ppc link was given; that it is the name of the other slices is the fat mode's check.
 
+cmake_minimum_required(VERSION 3.13)
+
 set(lipo "${TOOLCHAIN_BIN}/${TRIPLE}-lipo")
 set(otool "${TOOLCHAIN_BIN}/${TRIPLE}-otool")
 set(nm "${TOOLCHAIN_BIN}/${TRIPLE}-nm")

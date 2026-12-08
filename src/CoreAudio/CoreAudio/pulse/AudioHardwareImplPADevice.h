@@ -67,7 +67,7 @@ private:
 	PADeviceSnapshot snapshot();
 	bool fetchSnapshot(PADeviceSnapshot& out);
 	// Runs an operation of the server on the device and waits until the server has done it.
-	bool paOperation(pa_operation* (^start)(pa_context*, pa_context_success_cb_t, void*));
+	bool paOperation(const std::function<pa_operation*(pa_context*, pa_context_success_cb_t, void*)>& start);
 	OSStatus setVolume(AudioObjectPropertySelector selector, UInt32 scope, UInt32 element, Float32 value);
 	OSStatus setMute(bool mute);
 	OSStatus setNominalRate(Float64 rate);

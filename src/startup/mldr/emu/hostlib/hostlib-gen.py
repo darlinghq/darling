@@ -47,8 +47,11 @@ The .hostlib file has one directive per line ("#" starts a comment):
     view <struct> <typedef>        describe <struct>, which the headers leave undefined, with the layout of <typedef>
                                    (or of what it points to): a struct a library exposes only through a cast
     field <struct> <field> <ann>   count=<sibling field> or count=<n>: a pointer to an array that long;
-                                   string: a char pointer to a string (in an imported file, a field of a struct no
-                                   function uses is ignored)
+                                   string: a char pointer to a string;
+                                   guestwrites: a field of a hostowned struct that the guest may set (client data,
+                                   such as FreeType's generic): carried over to the host before each call that takes
+                                   the struct, although the rest of the struct is only read
+                                   (in an imported file, a field of a struct no function uses is ignored)
     fn <function> <arg>:<ann>...   <arg> is 1-based, or "ret". <ann> is one of in, out, inout (what the function does
                                    with the data a pointer points to; by default what the pointer's constness says),
                                    count=<arg> or n=<n> (it points to an array that long; count=<arg>*<arg>: as long
@@ -239,6 +242,8 @@ class Types:
                     m = re.fullmatch(r"count=(\w+)", ann)
                     if ann == "string":
                         rows[-1]["ann"] = "EMU_HL_FA_STRING"
+                    elif ann == "guestwrites":
+                        rows[-1]["ann"] = "EMU_HL_FA_GUEST_WRITES"
                     elif m and m.group(1).isdigit():
                         rows[-1]["ann"], rows[-1]["count"] = "EMU_HL_FA_COUNT_CONST", m.group(1)
                     elif m and m.group(1) in names:
@@ -250,6 +255,8 @@ class Types:
                 self.fields += rows
                 if any(r["bits"] for r in rows):
                     entry["flags"].append("EMU_HL_F_BITFIELDS")
+                if any(r["ann"] == "EMU_HL_FA_GUEST_WRITES" for r in rows):
+                    entry["flags"].append("EMU_HL_F_GUEST_WRITES")
         elif kind in (K.FUNCTIONPROTO, K.FUNCTIONNOPROTO):
             entry["kind"] = "FUNCTION"
             entry["ref"] = self.intern(c64.get_result(), c32.get_result())

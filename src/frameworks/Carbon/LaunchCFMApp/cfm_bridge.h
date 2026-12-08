@@ -13,7 +13,7 @@
 #include "cfm_qd.h"
 #include "cfm_toolbox.h"
 
-enum { CFM_BRIDGE_ARGS = 8 };
+enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees what a cfm_invoke passes */
 
 /* The calls that make a port current: SetPort(port), SetGWorld(port, gdh), SetPortWindowPort(window) and
    SetPortDialogPort(dialog) */
@@ -37,6 +37,8 @@ struct cfm_bridge_env {
 	/* The host's storage for the guest address of the application's thePort, which InitGraf records and which stays
 	   0 until it runs (cfm_bridge_call keeps the value at that address current) */
 	uint32_t *the_port_at;
+	/* The host that resolved the imports: an adapter (cfm_adapt.h) looks up the Mach-O function it calls through it. */
+	const struct cfm_host *host;
 	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
 	const struct cfm_toolbox_source *tb;
 };
@@ -66,7 +68,8 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);
 
 /* The place of a routine in the table, and the routine at a place (NULL past the end): a host that runs the routines in
-   the guest's own process names one by its index (cfm_gate.h) */
+   the guest's own process names one by its index (cfm_gate.h). The adapters of cfm_adapt.h follow the table, so that they run
+   through the gate too; the index of a routine that is in neither is past the end. */
 unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine);
 const struct cfm_bridge_routine *cfm_bridge_at(unsigned index);
 

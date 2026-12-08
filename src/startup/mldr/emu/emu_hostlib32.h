@@ -90,6 +90,11 @@ void emu_hostlib32_store32(void* guest, uint32_t value);
 uint16_t emu_hostlib32_load16(const void* guest);
 void emu_hostlib32_store16(void* guest, uint16_t value);
 
+// Reads or writes a 32-bit value in guest memory in the guest's byte order, the access being checked (for thunks):
+// 0, or -EFAULT when the memory cannot be accessed
+int emu_hostlib32_read_u32(uint32_t guest, uint32_t* value);
+int emu_hostlib32_write_u32(uint32_t guest, uint32_t value);
+
 // Calls guest function `fn` with `nargs` integer or pointer arguments (for thunks); returns its integer result
 uint32_t emu_hostlib32_invoke_guest(uint32_t fn, const uint32_t* args, size_t nargs);
 

@@ -17,7 +17,10 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "PADispatchMainLoop.h"
+#include "PASupport.h"
 #include <iostream>
+
+#ifndef __ppc__
 
 PADispatchMainLoop::PADispatchMainLoop()
 {
@@ -40,21 +43,31 @@ PADispatchMainLoop::~PADispatchMainLoop()
 	dispatch_release(m_queue);
 }
 
-void PADispatchMainLoop::sync(void (^block)(void))
+bool PADispatchMainLoop::onQueue() const
+{
+	return dispatch_get_specific(this) == this;
+}
+
+void PADispatchMainLoop::sync(const std::function<void()>& block)
 {
 	if (onQueue())
 		block();
 	else
 	{
 		resume();
-		dispatch_sync(m_queue, block);
+		dispatch_sync(m_queue, ^{ block(); });
 	}
 }
 
-void PADispatchMainLoop::async(void (^block)(void))
+void PADispatchMainLoop::async(std::function<void()> block)
 {
 	resume();
-	dispatch_async(m_queue, block);
+	dispatch_async(m_queue, ^{ block(); });
+}
+
+void PARunDetached(std::function<void()> function)
+{
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ function(); });
 }
 
 void PADispatchMainLoop::suspend()
@@ -415,3 +428,5 @@ void PADispatchMainLoop::defer_free(pa_defer_event *e)
 		delete ev;
 	});
 }
+
+#endif /* !__ppc__ */

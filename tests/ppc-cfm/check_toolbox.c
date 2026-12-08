@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The classic Toolbox bridge routines of cfm_toolbox.c, run with a fake of Darling's Carbon: a recorder of the
-   Carbon calls (which routine, which r3 to r8) and a guest memory of 512 bytes at a fixed address. */
+   Carbon calls (which routine, which r3 to r10) and a guest memory of 512 bytes at a fixed address. */
 #include "cfm_bridge.h"
 #include "cfm_test.h"
 
@@ -14,7 +14,7 @@ enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
 
 struct fake {
 	uint8_t mem[GUEST_SIZE];
-	struct { uint32_t code; uint32_t args[CFM_MM_REG_PARAMS]; } calls[MAX_CALLS];
+	struct { uint32_t code; uint32_t args[CFM_INVOKE_ARGS]; } calls[MAX_CALLS];
 	unsigned call_count;
 	uint32_t returns;        /* what every Carbon routine returns in r3 */
 	unsigned hidden;         /* the index of a routine that Carbon does not have, or 99 */
@@ -60,7 +60,7 @@ static uint32_t fake_scratch(void *ctx, uint32_t length)
 	return f->scratch_fails ? 0 : SCRATCH_AT;
 }
 
-static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	struct fake *f = ctx;
 
@@ -148,11 +148,15 @@ static const char *call(struct rig *g, const char *name, uint32_t a0, uint32_t a
 static int call_n(const struct rig *g, unsigned n, unsigned i, uint32_t a0, uint32_t a1, uint32_t a2)
 {
 	const uint32_t *a;
+	unsigned k;
 
 	if (n >= g->f.call_count || n >= MAX_CALLS || g->f.calls[n].code != CODE_BASE + 16 * i)
 		return 0;
 	a = g->f.calls[n].args;
-	return a[0] == a0 && a[1] == a1 && a[2] == a2 && a[3] == 0 && a[4] == 0 && a[5] == 0;
+	for (k = 3; k < CFM_INVOKE_ARGS; k++)
+		if (a[k] != 0)
+			return 0;
+	return a[0] == a0 && a[1] == a1 && a[2] == a2;
 }
 
 /* Whether the fake saw exactly one Carbon call: to routine index i, with these r3 to r5 and nothing after */
@@ -164,7 +168,7 @@ static int one_call(const struct rig *g, unsigned i, uint32_t a0, uint32_t a1, u
 	if (g->f.call_count != 1 || g->f.calls[0].code != CODE_BASE + 16 * i)
 		return 0;
 	a = g->f.calls[0].args;
-	for (k = 3; k < CFM_MM_REG_PARAMS; k++)
+	for (k = 3; k < CFM_INVOKE_ARGS; k++)
 		if (a[k] != 0)
 			return 0;
 	return a[0] == a0 && a[1] == a1 && a[2] == a2;

@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "cfm_adapt.h"
 #include "cfm_gate.h"
 #include "cfm_test.h"
 #include "ppc_as.h"
@@ -241,12 +242,23 @@ static void test_routines(void)
 	CHECK("a host with no memory gives nothing", !cfm_gate_routine(&g, r0, &a0) && g.entry == 0);
 	f.fail_map = 0;
 	CHECK("and the next try works", cfm_gate_routine(&g, r0, &a0) && g.entry != 0);
+	{
+		const struct cfm_bridge_routine *adapter = &cfm_adapter_at(1)->routine;
+		const struct cfm_bridge_routine *foreign = &(struct cfm_bridge_routine){ "StdCLib", "qsort", adapter->fn };
+
+		CHECK("the routine of an adapter is served too, under a number after the table's", cfm_gate_routine(&g, adapter, &a1)
+			&& cfm_bridge_index(adapter) > cfm_bridge_index(r1) && cfm_bridge_at(cfm_bridge_index(adapter)) == adapter);
+		cfm_gate_thunk_words(g.entry, cfm_bridge_index(adapter), w);
+		for (i = 0; i < CFM_GATE_THUNK_WORDS; i++)
+			CHECK("whose thunk carries that number", word_at(a1, i) == w[i]);
+		CHECK("a copy of it is refused, as a copy of a row of the table is", !cfm_gate_routine(&g, foreign, &a2));
+	}
 }
 
 /* ---- what the entry's call does ---- */
 
 static unsigned cursor_calls;
-static uint32_t invoked_code, invoked_args[CFM_MM_REG_PARAMS];
+static uint32_t invoked_code, invoked_args[CFM_INVOKE_ARGS];
 
 static void count_cursor(void *ctx)
 {
@@ -254,7 +266,7 @@ static void count_cursor(void *ctx)
 	cursor_calls++;
 }
 
-static uint32_t record_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+static uint32_t record_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
 	invoked_code = code;

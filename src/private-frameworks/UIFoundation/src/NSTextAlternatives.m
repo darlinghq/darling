@@ -45,7 +45,7 @@ static NSString *const kAlternativeStringKey = @"NSAlternativeString";
 }
 
 - (instancetype) init {
-    return [self initWithPrimaryString: @"" alternativeStrings: @[]];
+    return [self initWithPrimaryString: @"" alternativeStrings: [NSArray array]];
 }
 
 - (void) dealloc {
@@ -63,7 +63,7 @@ static NSString *const kAlternativeStringKey = @"NSAlternativeString";
 }
 
 - (void) noteSelectedAlternativeString: (NSString *) alternativeString {
-    NSDictionary *userInfo = alternativeString ? @{ kAlternativeStringKey: alternativeString } : nil;
+    NSDictionary *userInfo = alternativeString ? [NSDictionary dictionaryWithObject: alternativeString forKey: kAlternativeStringKey] : nil;
     [[NSNotificationCenter defaultCenter] postNotificationName: NSTextAlternativesSelectedAlternativeStringNotification
                                                         object: self
                                                       userInfo: userInfo];

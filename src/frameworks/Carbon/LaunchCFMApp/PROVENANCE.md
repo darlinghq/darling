@@ -93,3 +93,9 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   result codes and errName of GetSharedLibrary and FindSymbol, Str63 and Str255 names). No binary was read.
 - `cfm_fragments_carbon.c` and the registration in `launchcfmapp.c`: glue between the table and CarbonCore's hook, no
   specification; `tests/ppc-cfm/check_constants.c` compares our constants with Darling's MacErrors.h and CodeFragments.h.
+- `cfm_adapt.c`, `cfm_adapters.inc` and `cfm_callbacks.inc` (procedure-pointer parameters): the transition vector and the
+  thunk are chapter 2 of Mac OS Runtime Architectures; which parameters take a procedure pointer is read by
+  `tests/ppc-cfm/coverage/coverage.py` from the declarations in Darling's own headers, libc, libpthread and xnu's `sys/signal.h`
+  (Apple's open sources, rung 1) and the SDK headers of the tree; the first adapted import comes from the container data of
+  ssheven (`pefimports`). The values of SIG_DFL, SIG_IGN and SIG_ERR are those of `signal(3)`. Choices are GUESS A1 to A5. No
+  binary was read or disassembled.

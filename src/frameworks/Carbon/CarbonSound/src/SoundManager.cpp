@@ -221,7 +221,9 @@ bool startOutput(Channel* ch)
 		std::lock_guard<std::mutex> lock(ch->mutex);
 		rate = ch->outputRate;
 	}
-	if (!prepareUnit(ch, rate) || AudioOutputUnitStart(ch->unit) != noErr)
+	if (!prepareUnit(ch, rate))
+		return false;
+	if (AudioOutputUnitStart(ch->unit) != noErr)
 		return false;
 
 	ch->started = true;
@@ -792,10 +794,12 @@ bool haveOutputDevice(AudioObjectID* deviceOut = nullptr)
 
 Float64 outputSampleRate(AudioObjectID device)
 {
-	AudioObjectPropertyAddress address = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	Float64 rate = 0;
+	AudioObjectPropertyAddress address = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	UInt32 size = sizeof(rate);
-	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr || rate <= 0)
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr)
+		rate = 0;
+	if (rate <= 0)
 		return 44100;
 	return rate;
 }
