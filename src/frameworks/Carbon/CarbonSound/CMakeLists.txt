@@ -47,7 +47,8 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system cxx CoreFoundation CoreServices
+		# libgcc_s.1: the unwinder of C++ code for Mac OS X 10.5 (_Unwind_Resume)
+		LIBRARIES system cxx CoreFoundation CoreServices gcc_s_1
 		STATIC_LIBGCC)
 	add_dependencies(CarbonSound_ppc cf_ppc_mirror)
 	darling_ppc_merge(CarbonSound CarbonSound)
