@@ -103,3 +103,24 @@ if (DARLING_PPC_TOOLCHAIN)
 	list(APPEND CFM_PPC_TO_M68K_ENV "DARLING_PPC_TOOLCHAIN=${DARLING_PPC_TOOLCHAIN}")
 endif()
 set_tests_properties(cfm_ppc_to_m68k PROPERTIES ENVIRONMENT "${CFM_PPC_TO_M68K_ENV}" SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+# The engine through the host-library bridge of a 32-bit guest (the description emu/hostlib/m68k.hostlib), with no guest,
+# like the X11 and callback tests of the bridge, which run where the bridge's host call is the aarch64 one.
+if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
+	set(MLDR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+	set(hostlib_sources ${MLDR_EMU_HOSTLIB_SOURCES})
+	list(TRANSFORM hostlib_sources PREPEND ${MLDR_DIR}/)
+	add_executable(mldr_m68k_hostlib_test ${M68K_ROOT}/tests/mldr/m68k_hostlib.c
+		${MLDR_DIR}/emu/emu_x11_thunks.c ${MLDR_DIR}/emu/emu_dlsym32.c ${MLDR_DIR}/emu/emu_dlsym32_sigs.c
+		${MLDR_DIR}/emu/emu_dlsym32_gl_sigs.c ${MLDR_DIR}/emu/emu_aapcs64_invoke.S ${MLDR_DIR}/emu/emu_guest_alloc32.c
+		${MLDR_DIR}/emu/emu_hostobj32.c ${MLDR_DIR}/emu/emu_x11_layout.c ${MLDR_DIR}/emu/emu_lowheap32.c
+		${hostlib_sources})
+	target_include_directories(mldr_m68k_hostlib_test PRIVATE ${MLDR_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_definitions(mldr_m68k_hostlib_test PRIVATE M68K_SO="$<TARGET_FILE:darling-m68k>")
+	target_compile_options(mldr_m68k_hostlib_test PRIVATE -pthread)
+	target_link_options(mldr_m68k_hostlib_test PRIVATE -pthread -Wl,--dynamic-list=${MLDR_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_m68k_hostlib_test PRIVATE ${CMAKE_DL_LIBS})
+	add_dependencies(mldr_m68k_hostlib_test darling-m68k)
+	add_test(NAME mldr_m68k_hostlib COMMAND mldr_m68k_hostlib_test)
+	set_tests_properties(mldr_m68k_hostlib PROPERTIES SKIP_RETURN_CODE 77)
+endif()
