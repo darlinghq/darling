@@ -16,11 +16,11 @@ darling_ppc_executable(LaunchCFMApp
 	SOURCES
 		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
 		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
-		cfm_mixedmode.c cfm_adapt.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
+		cfm_mixedmode.c cfm_adapt.c cfm_fragments.c cfm_fragments_carbon.c cfm_classic_stub.c cfm_call.s
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
-		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore
+		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${CMAKE_CURRENT_SOURCE_DIR}/../Classic
 	START_FILE crt1.10.5
 	LIBRARIES system)
 

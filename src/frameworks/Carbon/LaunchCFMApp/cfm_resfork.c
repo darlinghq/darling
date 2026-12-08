@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int write_all(int fd, const uint8_t *b, size_t length)
@@ -62,11 +63,31 @@ static enum cfm_resfork_status open_carried(const struct cfm_file *file, const s
 enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	char *err, size_t cap)
 {
+	char sidecar[4096];
+	struct stat st;
+	enum cfm_resfork_status status;
+	int n;
+
 	if (host->open_resource_file == NULL)
 		return CFM_RESFORK_NONE;
-	if (file->fork != NULL)
+	if (file != NULL && file->fork != NULL)
 		return open_carried(file, host, err, cap);
-	if (file->wrapped)
+	if (file != NULL && file->wrapped)
 		return CFM_RESFORK_NONE;
-	return host->open_resource_file(host->ctx, path, 0, err, cap);
+	status = host->open_resource_file(host->ctx, path, 0, err, cap);
+	if (status != CFM_RESFORK_NONE)
+		return status;
+	n = snprintf(sidecar, sizeof sidecar, "%s.rsrc", path);
+	if (n < 0 || n >= (int)sizeof sidecar) {
+		snprintf(err, cap, "the application path is too long for a .rsrc sidecar");
+		return CFM_RESFORK_FAILED;
+	}
+	if (stat(sidecar, &st) != 0 || !S_ISREG(st.st_mode))
+		return CFM_RESFORK_NONE;
+	status = host->open_resource_file(host->ctx, sidecar, 1, err, cap);
+	if (status == CFM_RESFORK_NONE) {
+		snprintf(err, cap, "the .rsrc sidecar file is not a resource file");
+		return CFM_RESFORK_FAILED;
+	}
+	return status;
 }

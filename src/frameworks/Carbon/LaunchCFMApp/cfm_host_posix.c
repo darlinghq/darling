@@ -52,8 +52,11 @@ static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addre
 
 static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 {
-	(void)ctx;
-	munmap(host, length);
+	struct cfm_posix *p = ctx;
+	uintptr_t span = round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
+
+	if (munmap(host, length) == 0 && p->next != 0 && (uintptr_t)host + span == p->next)
+		p->next = (uintptr_t)host;
 }
 
 static int posix_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
@@ -186,5 +189,6 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
-		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file, .unmap = posix_unmap };
+		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
+		.unmap = posix_unmap, .find_routine = posix_find_carboncore };
 }

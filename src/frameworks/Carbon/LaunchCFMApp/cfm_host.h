@@ -19,6 +19,9 @@ enum cfm_prot { CFM_PROT_READ = 1, CFM_PROT_WRITE = 2, CFM_PROT_EXEC = 4 };
    or one that is not a resource file: the Resource Manager reports all three as the same error), or failed */
 enum cfm_resfork_status { CFM_RESFORK_OPENED, CFM_RESFORK_NONE, CFM_RESFORK_FAILED };
 
+/* Any function of the process: to be cast to its real type before a call */
+typedef void (*cfm_routine)(void);
+
 struct cfm_host {
 	void *ctx;
 	/* A zeroed, readable and writable region of length bytes (a nonzero multiple of CFM_PAGE_SIZE),
@@ -58,6 +61,10 @@ struct cfm_host {
 	int runs_m68k;
 	/* Gives back a region that map returned. May be NULL in a host that never gives memory back. */
 	void (*unmap)(void *ctx, uint8_t *host, uint32_t length);
+	/* The routine of the process called name (its C name, no leading underscore) in CarbonCore, where the Resource Manager and the
+	   Memory Manager are; NULL if there is none. The classic 68k launch (classic_launch.h) reads its resources and allocates through
+	   it. May be NULL in a host that has no CarbonCore. */
+	cfm_routine (*find_routine)(void *ctx, const char *name);
 };
 
 #endif
