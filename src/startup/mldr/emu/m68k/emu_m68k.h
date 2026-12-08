@@ -190,6 +190,9 @@ m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 // table (vbr, at the guest's low memory with vbr 0).
 uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget);
 
+// Frees the context. The pointer is dead afterwards: using it again (a run, m68k_fault_address) is undefined, as for any
+// freed pointer in C. Across the host-library bridge a PowerPC program's handle for the context is dead too: the bridge
+// does not refuse it.
 void m68k_destroy(m68k_ctx* ctx);
 
 // After M68K_EVENT_FAULT, until the next run of the context: the address of the byte that faulted
@@ -198,11 +201,6 @@ uint32_t m68k_fault_address(const m68k_ctx* ctx);
 // Makes the block of low memory hold the current Ticks and Time, for the code that reads it by address (the accessors of
 // the PowerPC side, LMGetTicks and the like). The 68k code needs no call: its reads of the two are served the same way.
 void m68k_clock_sync(const m68k_ctx* ctx);
-
-// The lowest address and the number of the blocks that the engine's operator new has returned since the library was
-// loaded, for tests; the lowest address is 0 when there were none. A block below 4 GiB is a fatal error.
-uint64_t m68k_alloc_lowest(void);
-uint64_t m68k_alloc_count(void);
 
 #ifdef __cplusplus
 }

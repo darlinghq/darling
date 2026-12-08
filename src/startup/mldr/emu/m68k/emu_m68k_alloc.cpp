@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // exception may leave through the C interface.
 
 #include "emu_m68k.h"
+#include "emu_m68k_test.h"
 
 #include <atomic>
 #include <cerrno>
