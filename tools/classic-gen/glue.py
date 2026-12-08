@@ -46,6 +46,8 @@ def decl(ctype, name):
 
 def ret_assign(reg, ctype, value):
     """Statement putting a C result into a register."""
+    if reg == "D0Minus1Boolean":  # IM, Event Manager: 0 for TRUE, -1 for FALSE (GetOSEvent, OSEventAvail)
+        return "cg_set_d(r, 0, %s ? 0 : 0xFFFFFFFFu);" % value
     return "%s%s);" % (reg_setter(reg), "cg_guest(e, %s)" % value if ctype == "void *" else "(uint32_t)%s" % value)
 
 
@@ -88,6 +90,14 @@ class Glue:
     def trap(self, t):
         ty, h = self.ty, self.hints.get(t["name"], {})
         name = t["name"]
+        if "regs" in h and not t["xonly"]:
+            raise GlueError("%s: regs= is for a trap whose registers Multiversal does not give" % name)
+        if t["xonly"] and "regs" in h:  # the registers come from the mapping: one per argument, the result in D0
+            regs = h["regs"].split(",")
+            if len(regs) != len(t["args"]) or not all(REG.fullmatch(r) for r in regs):
+                raise GlueError("%s: regs= must name one register (D0-D7, A0-A7) for each of its %d arguments" % (name, len(t["args"])))
+            t = dict(t, xonly=0, reg=True, retreg="D0" if t["ret"] else None,
+                     args=[(n, typ, r) for (n, typ, _), r in zip(t["args"], regs)])
         if t["xonly"] or t["disp"]:
             raise GlueError("%s: no signature or a selector dispatcher, not supported" % name)
         pascal = not t["reg"]
@@ -132,6 +142,10 @@ class Glue:
                 chk["args"].append(v)
                 chk["zero"].append("0")
                 continue
+            elif reg in ("D0LowWord", "D0HighWord"):  # FlushEvents: two INTEGERs share D0
+                if ty.size(typ) != 2:
+                    raise GlueError("%s: %s is not a 2-byte argument" % (name, reg))
+                value = "(cg_d(r, 0) & 0xFFFFu)" if reg == "D0LowWord" else "(cg_d(r, 0) >> 16)"
             elif reg and REG.fullmatch(reg):
                 value = reg_getter(reg)
             else:

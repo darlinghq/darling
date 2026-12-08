@@ -297,7 +297,9 @@ def procinfo(f, ty):
     return info
 
 
-HINTS = ("fn", "ptrs")  # fn=<Darling function>: serve the trap with that function; ptrs=<field>,...: record fields to translate
+# fn=<Darling function>: serve the trap with that function; ptrs=<field>,...: record fields to translate; regs=<register>,...:
+# the argument registers of a trap that only an opaque Executor stub defines (the result is in D0)
+HINTS = ("fn", "ptrs", "regs")
 
 
 def read_mapping(path, traps):
