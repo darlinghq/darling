@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The classic Gestalt. The values are those of Inside Macintosh: Operating System Utilities, Gestalt Manager
-   (the selector list and its response values); every choice the book leaves open is a row of GUESS.tsv. */
+/* The classic Gestalt front and SysEnvirons. The values are those of Inside Macintosh: Operating System Utilities,
+   Gestalt Manager (the selector list and its response values, then SysEnvRec and SysEnvirons); every choice the book
+   leaves open is a row of GUESS.tsv. */
+#include "classic_be.h"
 #include "classic_gestalt.h"
 
 enum {
 	noErr = 0, paramErr = -50,
 	gestaltUnknownErr = -5550, gestaltUndefSelectorErr = -5551,
+	envNotPresent = -5500, envBadVers = -5501, envVersTooBig = -5502,
 };
 
 /* The response values: Inside Macintosh gives each as the number of an attribute bit or as a value. */
@@ -102,4 +105,42 @@ int16_t ClassicGestalt(int32_t selector, int32_t *response)
 		return gestaltUndefSelectorErr;
 	*response = v;
 	return noErr;
+}
+
+/* SysEnvRec (Gestalt Manager, The System Environment Record): INTEGER fields and BOOLEAN bytes, 16 bytes, the booleans
+   padded to a word each. */
+enum { ENV_VERSION_AT = 0, ENV_MACHINE_AT = 2, ENV_SYSTEM_VERSION_AT = 4, ENV_PROCESSOR_AT = 6, ENV_HAS_FPU_AT = 8,
+	ENV_HAS_COLOR_QD_AT = 9, ENV_KEYBOARD_AT = 10, ENV_APPLETALK_AT = 12, ENV_SYS_VREFNUM_AT = 14 };
+enum { CUR_SYS_ENV_VERS = 2, ENV_MACH_UNKNOWN = 0, DEFAULT_VOLUME_VREFNUM = 0 };
+
+/* Gestalt as a classic System answers it, 0 where the selector has no answer. */
+static int32_t gestalt_or_0(uint32_t selector)
+{
+	int32_t v;
+
+	return ClassicGestalt((int32_t)selector, &v) == noErr ? v : 0;
+}
+
+int16_t ClassicSysEnvirons(int16_t versionRequested, void *theWorld)
+{
+	uint8_t *w = theWorld;
+
+	if (!w)
+		return paramErr;
+	if (!env.ready)
+		return envNotPresent;
+	if (versionRequested <= 0)
+		return envBadVers;
+	/* A version above 2 is answered with the version 2 record and its own version, as the book says a later revision
+	   would (GUESS C37). */
+	classic_put16(w + ENV_VERSION_AT, (uint16_t)(versionRequested > CUR_SYS_ENV_VERS ? CUR_SYS_ENV_VERS : versionRequested));
+	classic_put16(w + ENV_MACHINE_AT, ENV_MACH_UNKNOWN);
+	classic_put16(w + ENV_SYSTEM_VERSION_AT, (uint16_t)gestalt_or_0(SEL('s', 'y', 's', 'v')));
+	classic_put16(w + ENV_PROCESSOR_AT, (uint16_t)gestalt_or_0(SEL('p', 'r', 'o', 'c')));
+	w[ENV_HAS_FPU_AT] = gestalt_or_0(SEL('f', 'p', 'u', ' ')) != NO_FPU;
+	w[ENV_HAS_COLOR_QD_AT] = (gestalt_or_0(SEL('q', 'd', ' ', ' ')) & 0xFF00) != 0;  /* a major revision of 1 or 2 is Color QuickDraw */
+	classic_put16(w + ENV_KEYBOARD_AT, (uint16_t)gestalt_or_0(SEL('k', 'b', 'd', ' ')));
+	classic_put16(w + ENV_APPLETALK_AT, 0);  /* AppleTalk is not loaded: no driver version */
+	classic_put16(w + ENV_SYS_VREFNUM_AT, (uint16_t)DEFAULT_VOLUME_VREFNUM);
+	return versionRequested > CUR_SYS_ENV_VERS ? envVersTooBig : noErr;
 }

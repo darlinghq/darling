@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The classic Gestalt environment (plan task T9): the answers per process kind and CPU model, and what is absent. The
-   expected values are typed in from Inside Macintosh: Operating System Utilities, Gestalt Manager, not taken from the
-   code under test. Built twice: with CLASSIC_APPEARANCE_SERVED 0 (today) and 1 (what task A1 will switch on). */
+/* The classic Gestalt environment (plan task T9): the answers per process kind and CPU model, what is absent, and
+   SysEnvirons. The expected values are typed in from Inside Macintosh: Operating System Utilities, Gestalt Manager, not
+   taken from the code under test. Built twice: with CLASSIC_APPEARANCE_SERVED 0 (today) and 1 (what task A1 will switch
+   on). */
 #include "classic_gestalt.h"
 #include "classic_test.h"
 
@@ -120,9 +121,56 @@ static void check_uninitialised(void)
 {
 	/* the environment is set once at launch (this runs first): a process that never set it gets errors, not Darling's macOS answers */
 	int32_t v = 7;
+	uint8_t rec[16] = { 0 };
 
 	CHECK("Gestalt before the environment is set is gestaltUnknownErr, response 0", ClassicGestalt((int32_t)FOURCC("sysv"), &v) == -5550
 		&& v == 0);
+	CHECK("SysEnvirons before the environment is set is envNotPresent", ClassicSysEnvirons(2, rec) == -5500 && rec[1] == 0);
+}
+
+static const uint8_t *world(int16_t version, int16_t *result, uint8_t *buf)
+{
+	memset(buf, 0xEE, 16);
+	*result = ClassicSysEnvirons(version, buf);
+	return buf;
+}
+
+static void check_sysenvirons(void)
+{
+	uint8_t b[16];
+	int16_t r;
+	const uint8_t *w;
+
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68030);
+	w = world(2, &r, b);
+	CHECK("SysEnvirons 2 succeeds", r == 0);
+	CHECK("environsVersion is the version requested", classic_get16(w) == 2);
+	CHECK("machineType is envMachUnknown", classic_get16(w + 2) == 0);
+	CHECK("systemVersion is $0761", classic_get16(w + 4) == 0x0761);
+	CHECK("processor is env68030", classic_get16(w + 6) == 4);
+	CHECK("hasFPU", w[8] == 1);
+	CHECK("hasColorQD", w[9] == 1);
+	CHECK("keyBoardType is envAExtendKbd, as 'kbd ' says", classic_get16(w + 10) == 4);
+	CHECK("atDrvrVersNum is 0: AppleTalk is not loaded", classic_get16(w + 12) == 0);
+	CHECK("sysVRefNum is the default volume", classic_get16(w + 14) == 0);
+	w = world(1, &r, b);
+	CHECK("version 1 gets the same fields", r == 0 && classic_get16(w) == 1 && classic_get16(w + 4) == 0x0761);
+
+	w = world(3, &r, b);
+	CHECK("a version above 2: envVersTooBig with the version 2 record", r == -5502 && classic_get16(w) == 2
+		&& classic_get16(w + 4) == 0x0761 && classic_get16(w + 6) == 4 && w[8] == 1 && w[9] == 1);
+	w = world(0, &r, b);
+	CHECK("version 0: envBadVers, the record untouched", r == -5501 && b[0] == 0xEE && b[15] == 0xEE);
+	w = world(-1, &r, b);
+	CHECK("a negative version: envBadVers", r == -5501);
+	CHECK("a NULL record is paramErr", ClassicSysEnvirons(2, NULL) == -50);
+
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);
+	w = world(2, &r, b);
+	CHECK("68000: processor env68000, no FPU", classic_get16(w + 6) == 1 && w[8] == 0);
+	configure(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030);
+	w = world(2, &r, b);
+	CHECK("CFM-68K: systemVersion follows 'sysv'", classic_get16(w + 4) == (CLASSIC_APPEARANCE_SERVED ? 0x0810 : 0x0761));
 }
 
 int main(void)
@@ -133,6 +181,7 @@ int main(void)
 	check_models();
 	check_cfm68k();
 	check_null_response();
+	check_sysenvirons();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

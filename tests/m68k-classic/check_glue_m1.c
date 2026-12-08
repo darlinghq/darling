@@ -228,6 +228,16 @@ int main(void)
 	CHECK("Gestalt: an unknown selector is gestaltUndefSelectorErr in D0 (sign extended), response 0 in A0",
 		cg_d(&t.r, 0) == 0xFFFFEA51u && cg_a(&t.r, 0) == 0);
 
+	/* SysEnvirons: D0 = the version requested, A0 = the record; D0 = the result code (the classic layer fills the record) */
+	reset();
+	memset(gm(PB_AT), 0xEE, 16);
+	t = reg_trap(0xA090, 0xFFFF0002u, PB_AT, 0);  /* the high word of D0 is not the version */
+	CHECK("SysEnvirons: the record is written big-endian", classic_get16(gm(PB_AT)) == 2 && classic_get16(gm(PB_AT) + 4) == 0x0761
+		&& classic_get16(gm(PB_AT) + 6) == 4 && gm(PB_AT)[8] == 1 && gm(PB_AT)[9] == 1);
+	CHECK("SysEnvirons: D0 is noErr", cg_d(&t.r, 0) == 0);
+	t = reg_trap(0xA090, 3, PB_AT, 0);
+	CHECK("SysEnvirons: a version above 2 gives envVersTooBig in D0, sign extended", cg_d(&t.r, 0) == 0xFFFFEA82u);
+
 	/* File Manager parameter blocks: A0 = the block, D0 = the result; its pointer fields are translated for the call */
 	reset();
 	memset(gm(PB_AT), 0, 0x60);
