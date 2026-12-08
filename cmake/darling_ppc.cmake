@@ -158,7 +158,10 @@ list(APPEND DARLING_PPC_CXX_OWN_RUNTIME_FLAGS -fexceptions -frtti -nostdinc++)
 # _darling_ppc_filter_flags(<out-var> <flags>)
 #
 # Per-file COMPILE_FLAGS are often a copy of the clang flags of the directory. Keeps what GCC
-# understands: drops the clang-only options and the ones that name the slice or the SDK.
+# understands: drops the clang-only options and the ones that name the slice or the SDK. That
+# includes the options of one clang slice (-Xarch_<arch> <option>) and the CPU of the slices
+# (-mcpu=, -mtune=, -march=; src/CMakeLists.txt adds -mcpu for arm64): GCC rejects them, and the
+# ppc slice's own CPU options are its PPC_COMPILE_FLAGS, which are not filtered.
 function(_darling_ppc_filter_flags out flags)
 	separate_arguments(flags UNIX_COMMAND "${flags}")
 	set(kept "")
@@ -166,9 +169,9 @@ function(_darling_ppc_filter_flags out flags)
 	foreach (flag IN LISTS flags)
 		if (skip_next)
 			set(skip_next FALSE)
-		elseif (flag MATCHES "^-(target|arch|B|isysroot|Xclang|mllvm|resource-dir)$")
+		elseif (flag MATCHES "^-(target|arch|B|isysroot|Xclang|mllvm|resource-dir|Xarch_.+)$")
 			set(skip_next TRUE)
-		elseif (flag MATCHES "^-W" OR flag MATCHES "^-(fblocks|fno-objc-constant-literals|fobjc-.*|fno-objc-.*|fmodules.*|fno-modules.*|ggdb|g[0-9]?|O[0-9s]?)$")
+		elseif (flag MATCHES "^-W" OR flag MATCHES "^-(fblocks|fno-objc-constant-literals|fobjc-.*|fno-objc-.*|fmodules.*|fno-modules.*|ggdb|g[0-9]?|O[0-9s]?|mcpu=.*|mtune=.*|march=.*)$")
 		else ()
 			list(APPEND kept "${flag}")
 		endif ()
