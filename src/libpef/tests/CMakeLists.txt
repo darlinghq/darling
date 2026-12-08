@@ -92,12 +92,21 @@ if(PEF_PYTHON3)
 	add_test(NAME coverage_mutants COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/test_mutants.py)
 	# a mutant of the reach set that never ends must fail, not wait for the default timeout
 	set_tests_properties(coverage_py PROPERTIES TIMEOUT 30)
+	# cfm_callbacks.inc is what coverage.py writes from the headers of the tree, libc, libpthread and xnu's sys/signal.h; skipped
+	# (77) without those submodules, in which case the checked-in file is not compared with anything
+	set(ROOT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
+	set(SDK_INCLUDE ${ROOT_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include)
+	add_test(NAME cfm_callbacks_fresh COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/check_callbacks_fresh.py
+		${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp/cfm_callbacks.inc ${ROOT_DIR}/src/frameworks ${ROOT_DIR}/basic-headers
+		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
+		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
+	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	set_tests_properties(coverage_mutants PROPERTIES TIMEOUT 120)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
 add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
   ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
   ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
@@ -214,6 +223,12 @@ add_test(NAME cfm_stdclib COMMAND test_cfm_stdclib)
 # the words of cfm_stdclib.c are the assembly of cfm_setjmp.s (skipped without llvm-mc)
 add_test(NAME cfm_stdclib_asm COMMAND sh ${CFM_DIR}/check_stdclib_asm.sh $<TARGET_FILE:test_cfm_stdclib> ${CFM_LAUNCHER_DIR}/cfm_setjmp.s)
 set_tests_properties(cfm_stdclib_asm PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(test_cfm_adapt ${CFM_DIR}/check_adapt.c)
+target_compile_options(test_cfm_adapt PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_adapt PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_adapt PRIVATE cfm_core)
+add_test(NAME cfm_adapt COMMAND test_cfm_adapt)
 
 add_executable(test_cfm_launch ${CFM_DIR}/check_launch.c)
 target_compile_options(test_cfm_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -394,6 +409,23 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 	set_tests_properties(pef_mixedmode_mutant_register_procinfo PROPERTIES TIMEOUT 60
 		PASS_REGULAR_EXPRESSION "guest did not return: CallUniversalProc: the procedure information does not describe a stack-based routine")
 	set_tests_properties(pef_mixedmode PROPERTIES TIMEOUT 60)
+
+	# A PEF program that sorts with qsort and a comparator of its own: the import is the qsort adapter of cfm_adapt.c, which gives
+	# the comparator to libSystem's qsort as a thunk. lfind, which has a procedure pointer and no adapter, is refused when it is
+	# resolved; no thunk pool makes the adapter refuse the call.
+	add_executable(test_pef_adapt ${CFM_DIR}/run_adapt.c)
+	target_compile_options(test_pef_adapt PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_adapt PRIVATE pefrun)
+	add_test(NAME pef_adapt COMMAND test_pef_adapt sort)
+	add_test(NAME pef_adapt_unadapted COMMAND test_pef_adapt unadapted)
+	add_test(NAME pef_adapt_mutant_no_pool COMMAND test_pef_adapt --mutate=no-pool)
+	add_test(NAME pef_adapt_gate COMMAND test_pef_adapt --gate sort)
+	add_test(NAME pef_adapt_gate_mutant_no_pool COMMAND test_pef_adapt --gate --mutate=no-pool)
+	set_tests_properties(pef_adapt pef_adapt_unadapted pef_adapt_gate PROPERTIES TIMEOUT 60)
+	set_tests_properties(pef_adapt_gate_mutant_no_pool PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: qsort: this environment has no thunk pool")
+	set_tests_properties(pef_adapt_mutant_no_pool PROPERTIES TIMEOUT 60
+		PASS_REGULAR_EXPRESSION "guest did not return: qsort: this environment has no thunk pool")
 
 	# qd.thePort read after InitGraf and after each call that changes the current port (cfm_bridge_call's refresh)
 	add_executable(test_pef_port ${CFM_DIR}/run_port.c)

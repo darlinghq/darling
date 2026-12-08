@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
     - 'tools/ppc-toolchain/**'
+    - 'tools/lib/**'
     - 'cmake/ppc/**'
     - 'src/external/cctools-port'
     - '.github/workflows/ppc-toolchain.yaml'

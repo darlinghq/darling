@@ -2082,9 +2082,13 @@ static CGLError setFullScreen(CGLContextObj ctx, int use_format_mask, GLuint mas
     return kCGLNoError;
 }
 
+CGLError _CGLSetFullScreenOnDisplay(CGLContextObj ctx, GLuint display_mask) {
+    return setFullScreen(ctx, 0, display_mask);
+}
+
 #ifndef __ppc__ // not API of Mac OS X 10.4 and 10.5, which the ppc slice has
 CGLError CGLSetFullScreenOnDisplay(CGLContextObj ctx, GLuint display_mask) {
-    return setFullScreen(ctx, 0, display_mask);
+    return _CGLSetFullScreenOnDisplay(ctx, display_mask);
 }
 #endif
 

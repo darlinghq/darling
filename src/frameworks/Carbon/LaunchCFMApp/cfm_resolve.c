@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "cfm_adapt.h"
 #include "cfm_bridge.h"
 #include "cfm_libmap.h"
 
@@ -19,6 +20,7 @@ static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struc
 	r->miss.symbol = sym != NULL ? sym->name : NULL;
 	r->miss.image = NULL;
 	r->miss.symbol_class = sym != NULL ? sym->symbol_class : 0;
+	r->miss.param = 0;
 }
 
 /* A library is found if every image of its group opens; the first that does not is the miss. A weak library that is
@@ -45,18 +47,6 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 	return 1;
 }
 
-/* The first image of the group that has name; the walk order is the table's (GUESS L13) */
-static int lookup_in_group(const struct cfm_resolve *r, const struct cfm_library_group *group, const char *name,
-	uint32_t *address)
-{
-	unsigned i;
-
-	for (i = 0; i < group->image_count; i++)
-		if (r->host->lookup(r->host->ctx, group->images[i], name, address))
-			return 1;
-	return 0;
-}
-
 /* The address of a name of cfm_stdclib.h: code is a class 0 or 2 import and data class 1 (GUESS S6), and the first
    one installs the code and the data. A failed install is CFM_MISS_RUNTIME, which cfm_prepare treats as fatal even
    for a weak symbol. */
@@ -73,6 +63,35 @@ static int runtime_address(struct cfm_resolve *r, const struct pef_import_librar
 		return 0;
 	}
 	*p = cfm_stdclib_address(&r->stdclib, sym->name);
+	return 1;
+}
+
+/* An import of a Mach-O function that takes a procedure pointer, found at *p: its adapter's entry replaces *p (and *routine says
+   so), or the import is refused, naming the parameter, when a parameter has no adapter or the host cannot place one. A weak
+   import is left 0 without a record, as any other miss is. */
+static int adapt_import(struct cfm_resolve *r, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+	uint32_t *p, const struct cfm_bridge_routine **routine)
+{
+	const struct cfm_adapter *a = cfm_adapter_find(lib->name, sym->name);
+	unsigned param;
+
+	if (cfm_unadapted_callback(lib->name, sym->name, &param)) {
+		if (!sym->weak) {
+			miss(r, CFM_MISS_CALLBACK, lib, sym);
+			r->miss.param = param;
+		}
+		return 0;
+	}
+	if (a == NULL)
+		return 1;
+	if (r->host->bridge == NULL || !r->host->bridge(r->host->ctx, &a->routine, p)) {
+		if (!sym->weak) {
+			miss(r, CFM_MISS_ADAPTER, lib, sym);
+			r->miss.param = a->param;
+		}
+		return 0;
+	}
+	*routine = &a->routine;
 	return 1;
 }
 
@@ -94,8 +113,11 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		found = 1;
 	} else if (routine != NULL)
 		found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
-	else
-		found = group != NULL && lookup_in_group(r, group, sym->name, &p);
+	else {
+		found = group != NULL && cfm_lookup_in_group(r->host, group, sym->name, &p);
+		if (found && sym->symbol_class != PEF_SYMBOL_DATA && !adapt_import(r, lib, sym, &p, &routine))
+			return 0;
+	}
 	if (!found) {
 		if (!sym->weak)
 			miss(r, CFM_MISS_SYMBOL, lib, sym);

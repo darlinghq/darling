@@ -17,19 +17,25 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// libdarling-ppc.so: the PowerPC CPU backend of mldr (emu/ppc/emu_ppc_backend.h), Dolphin's PowerPC interpreter
-// (src/external/dolphin-ppc) behind a C interface.
+// libdarling-ppc.so: the PowerPC CPU backend of mldr (emu/ppc/emu_ppc_backend.h), Dolphin's PowerPC cores
+// (src/external/dolphin-ppc) behind a C interface. Each host thread that runs guest code has one CPUContext, which
+// DARLING_PPC_CORE chooses the core of (interpreter, cached or jit).
 
 #include "../emu_ppc_backend.h"
 
+#include <algorithm>
 #include <csignal>
+#include <memory>
 #include <mutex>
 
+#include "Core/PowerPC/CPUContext.h"
+#include "Core/PowerPC/CodeInvalidation.h"
+#include "Core/PowerPC/CodeProtection.h"
+#include "Core/PowerPC/CoreType.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Host.h"
+#include "Core/PowerPC/HostFault.h"
 #include "Core/PowerPC/Interpreter/ExceptionUtils.h"
-#include "Core/PowerPC/Interpreter/Interpreter.h"
-#include "Core/PowerPC/MMU.h"
 #include "Core/PowerPC/PowerPC.h"
 
 namespace
@@ -76,9 +82,8 @@ u32 FromCpu(const emu_ppc_cpu& cpu, PowerPC::PowerPCState* state)
 class DarlingHost final : public PowerPC::Host
 {
 public:
-	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops) : m_cpu(cpu), m_ops(ops) {}
-
-	void SetInterpreter(Interpreter* interpreter) { m_interpreter = interpreter; }
+	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops, PowerPC::CPUContext* ctx)
+		: m_cpu(cpu), m_ops(ops), m_ctx(ctx) {}
 
 	void SystemCall(PowerPC::PowerPCState& state, u32 inst) override
 	{
@@ -88,7 +93,7 @@ public:
 		// A system call ends the reservation, as an interrupt does.
 		state.reserve = false;
 		if (next == EMU_PPC_STOP)
-			m_interpreter->Stop();
+			m_ctx->Stop();
 	}
 
 	void Exception(PowerPC::PowerPCState& state) override
@@ -124,7 +129,7 @@ public:
 		const emu_ppc_next next = m_ops->exception(m_cpu, kind, cause, address);
 		state.npc = FromCpu(*m_cpu, &state);
 		if (next == EMU_PPC_STOP)
-			m_interpreter->Stop();
+			m_ctx->Stop();
 	}
 
 	u64 TimeBase() override { return m_ops->time_base(); }
@@ -132,17 +137,41 @@ public:
 private:
 	emu_ppc_cpu* m_cpu;
 	const emu_ppc_host_ops* m_ops;
-	Interpreter* m_interpreter = nullptr;
+	PowerPC::CPUContext* m_ctx;
 };
+
+// The context of the calling thread, made by its first run and destroyed with the thread. The guest's memory is this
+// process's low 4 GiB. SelectCore aborts on a DARLING_PPC_CORE that names no core.
+thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
+
+PowerPC::CPUContext& ThisThreadContext()
+{
+	if (!t_context)
+		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, PowerPC::SelectCore());
+	return *t_context;
+}
+
+// The part of [start, start + length) that is guest memory, which is the low 4 GiB; false if there is none
+bool GuestRange(uint64_t start, uint64_t length, u32* address, u32* clamped)
+{
+	if (length == 0 || start > UINT32_MAX)
+		return false;
+	*address = static_cast<u32>(start);
+	*clamped = static_cast<u32>(std::min<uint64_t>(length, UINT32_MAX));
+	return true;
+}
+
 struct sigaction g_previous_segv;
 struct sigaction g_previous_bus;
 
-// A guest load, store or fetch of memory that is not mapped (or not with that access) faults on the host. The
-// interpreter turns it into the guest's DSI or ISI exception, which reaches mldr as EMU_PPC_EXCEPTION_DATA. Any
-// other fault is mldr's own, and goes to the handler that was there before.
+// A guest load, store or fetch of memory that is not mapped (or not with that access) faults on the host. The core
+// turns it into the guest's DSI or ISI exception, which reaches mldr as EMU_PPC_EXCEPTION_DATA. HandleHostFault does
+// not return for the interpreter's faults; for a JIT's it returns true once the context resumes the thread, and
+// nothing is chained then. Any other fault is mldr's own, and goes to the handler that was there before.
 void HostFaultHandler(int sig, siginfo_t* info, void* context)
 {
-	Interpreter::HandleHostFault(info->si_addr);
+	if (PowerPC::HandleHostFault(info->si_addr, context))
+		return;
 	const struct sigaction& previous = sig == SIGBUS ? g_previous_bus : g_previous_segv;
 	if (previous.sa_flags & SA_SIGINFO)
 	{
@@ -182,18 +211,34 @@ extern "C" __attribute__((visibility("default"))) uint32_t darling_ppc_abi_versi
 extern "C" __attribute__((visibility("default"))) void darling_ppc_run(emu_ppc_cpu* cpu,
 	const emu_ppc_host_ops* ops)
 {
-	PowerPC::PowerPCState state;
-	// user mode, with the floating-point unit available
-	state.msr.PR = 1;
-	state.msr.FP = 1;
+	PowerPC::CPUContext& ctx = ThisThreadContext();
+	PowerPC::PowerPCState& state = ctx.GetPPCState();
+	// A run nested in a callback of the outer one (mldr calling a guest function) shares the context: the outer run
+	// reloads its registers from its own emu_ppc_cpu when the callback returns.
 	state.pc = FromCpu(*cpu, &state);
-	state.fpscr.Hex = cpu->fpscr;
 
-	// the guest's memory is this process's low 4 GiB
-	PowerPC::MMU mmu(uintptr_t{0});
-	DarlingHost host(cpu, ops);
-	Interpreter interpreter(state, mmu, host);
-	host.SetInterpreter(&interpreter);
+	DarlingHost host(cpu, ops, &ctx);
 	InstallHostFaultHandler();
-	interpreter.Run();
+	ctx.Run(host);
+}
+
+extern "C" __attribute__((visibility("default"))) void darling_ppc_invalidate(uint64_t start, uint64_t length)
+{
+	u32 address, clamped;
+	if (!GuestRange(start, length, &address, &clamped))
+		return;
+	if (t_context)
+	{
+		t_context->InvalidateCode(address, clamped);
+		return;
+	}
+	// a thread that never ran guest code has no cache of its own to drop
+	PowerPC::InvalidationQueue::QueueForAll(address, clamped);
+}
+
+extern "C" __attribute__((visibility("default"))) void darling_ppc_protect(uint64_t start, uint64_t length, int prot)
+{
+	u32 address, clamped;
+	if (GuestRange(start, length, &address, &clamped))
+		PowerPC::ProtectCode(address, clamped, prot);
 }

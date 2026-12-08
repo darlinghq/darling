@@ -8,6 +8,8 @@
 #ifndef CFM_LIBMAP_H
 #define CFM_LIBMAP_H
 
+#include "cfm_host.h"
+
 struct cfm_library_group {
 	const char *const *images;  /* absolute install names, in walk order */
 	unsigned image_count;       /* at least 1 */
@@ -16,5 +18,9 @@ struct cfm_library_group {
 /* The images behind the CFM library called name, or NULL if there are none. Exact, case-sensitive match on the whole
    name (GUESS L6), punctuation included. */
 const struct cfm_library_group *cfm_library_group(const char *name);
+
+/* The address of name in the first image of the group that has it, in walk order (GUESS L13): nonzero if one does */
+int cfm_lookup_in_group(const struct cfm_host *host, const struct cfm_library_group *group, const char *name,
+	uint32_t *address);
 
 #endif

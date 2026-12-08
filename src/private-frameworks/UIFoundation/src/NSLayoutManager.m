@@ -444,9 +444,10 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
     for (NSNumber *key in sizes) {
         NSUInteger glyphIndex = [key unsignedIntegerValue];
         if (glyphIndex < oldRange.location)
-            adjusted[key] = sizes[key];
+            [adjusted setObject: [sizes objectForKey: key] forKey: key];
         else if (glyphIndex >= NSMaxRange(oldRange))
-            adjusted[@(glyphIndex + delta)] = sizes[key];
+            [adjusted setObject: [sizes objectForKey: key]
+                         forKey: [NSNumber numberWithUnsignedInteger: glyphIndex + delta]];
     }
     objc_setAssociatedObject(self, &attachmentSizesKey, adjusted, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -461,11 +462,11 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
     NSMutableDictionary *sizes = attachmentSizes(self, YES);
     NSValue *value = [NSValue valueWithSize: size];
     for (NSUInteger i = glyphRange.location; i < NSMaxRange(glyphRange); i++)
-        sizes[@(i)] = value;
+        [sizes setObject: value forKey: [NSNumber numberWithUnsignedInteger: i]];
 }
 
 - (NSSize) attachmentSizeForGlyphAtIndex: (NSUInteger) glyphIndex {
-    NSValue *value = [attachmentSizes(self, NO) objectForKey: @(glyphIndex)];
+    NSValue *value = [attachmentSizes(self, NO) objectForKey: [NSNumber numberWithUnsignedInteger: glyphIndex]];
     return value != nil ? [value sizeValue] : NSMakeSize(-1, -1);
 }
 
@@ -770,6 +771,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
     return fragment->usedRect;
 }
 
+#if __BLOCKS__
 - (void) enumerateLineFragmentsForGlyphRange: (NSRange) glyphRange
                                   usingBlock: (void (^)(NSRect lineRect, NSRect usedRect,
                                                         NSTextContainer *textContainer,
@@ -807,6 +809,7 @@ static CGFloat _glyphRunWidth(NSFont *font, const NSGlyph *glyphs, NSInteger len
         }
     } while (more && !stop);
 }
+#endif /* __BLOCKS__ */
 
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange {
 

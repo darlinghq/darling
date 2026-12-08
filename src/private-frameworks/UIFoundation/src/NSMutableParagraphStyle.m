@@ -146,11 +146,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 }
 
 - (void) addTabStop: (NSTextTab *) tabStop {
-    NSUInteger index = [UIF_EXTRA_NSParagraphStyle(self)->_tabStops
-            indexOfObjectPassingTest: ^BOOL(NSTextTab *other, NSUInteger id,
-                                            BOOL *stop) {
-              return [other compare: tabStop] == NSOrderedDescending;
-            }];
+    NSArray *tabStops = UIF_EXTRA_NSParagraphStyle(self)->_tabStops;
+    NSUInteger index = NSNotFound;
+
+    // the first tab stop after the new one
+    for (NSUInteger i = 0; i < [tabStops count]; i++) {
+        if ([[tabStops objectAtIndex: i] compare: tabStop] == NSOrderedDescending) {
+            index = i;
+            break;
+        }
+    }
 
     if (index == NSNotFound) {
         [UIF_EXTRA_NSParagraphStyle(self)->_tabStops addObject: tabStop];
