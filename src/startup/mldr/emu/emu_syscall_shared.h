@@ -39,6 +39,8 @@ bool emu_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_res
 	const struct emu_signal_request** out_req);
 // Invalidates cached JIT blocks and SMC write-protect entries for [start, start + length).
 void emu_invalidate_code_range(uint64_t start, uint64_t length);
+// Reports the protection of [start, start + length) to the backend, if it keeps track of it (emu_protect_code_fn_t).
+void emu_protect_code_range(uint64_t start, uint64_t length, int prot);
 // Restores original page protections on SMC-tracked pages and invalidates JIT blocks before mremap.
 void emu_prepare_mremap_code_range(uint64_t start, uint64_t length);
 // Runs execve while preserving pending blocked signals across the image replacement.
