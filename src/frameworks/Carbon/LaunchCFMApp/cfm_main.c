@@ -5,6 +5,7 @@
 
 #include "cfm_file.h"
 #include "cfm_initblock.h"
+#include "cfm_resfork.h"
 #include "cfm_run.h"
 
 static int fail(FILE *err, const char *path, const char *what)
@@ -40,6 +41,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, msg);
 	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	if (cfm_resfork_open(path, &file, host, msg, sizeof msg) == CFM_RESFORK_FAILED)
+		return fail(err, path, msg);
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');

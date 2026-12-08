@@ -20,7 +20,39 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/MacErrors.h>
 
-#if !__LP64__
+#if defined(__ppc__)
+// The PowerPC slice follows the Mac OS X 10.5 contract (Mac OS Runtime Architectures, chapter 3, "Calling the Code
+// Fragment Manager"; Inside Macintosh: PowerPC System Software, chapter 3): the calls go to the loader that the
+// program registered (CFMLoaderHook.h), and fail as a library or connection that does not exist if there is none.
+// Test: tests/ppc-cfm/check_hook.c (the dispatch), tests/ppc-coreservices/code_fragments.c (this file, on a ppc guest)
+#include "CFMLoaderHook.h"
+
+static_assert(CFM_HOOK_PARAM_ERR == paramErr && CFM_HOOK_CONNECTION_ID_ERR == cfragConnectionIDErr
+	&& CFM_HOOK_NO_SYMBOL_ERR == cfragNoSymbolErr && CFM_HOOK_NO_LIBRARY_ERR == cfragNoLibraryErr, "the hook's errors are MacErrors.h's");
+
+OSErr GetSharedLibrary(ConstStr63Param libName, CFragArchitecture archType, CFragLoadOptions options,
+	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage)
+{
+	void* connection;
+	OSErr err = __cfm_get_shared_library(libName, archType, options, &connection, errMessage);
+
+	if (connID)
+		*connID = static_cast<CFragConnectionID>(connection);
+	if (mainAddr)
+		*mainAddr = reinterpret_cast<Ptr>(kUnresolvedCFragSymbolAddress);
+	return err;
+}
+
+OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAddr, CFragSymbolClass* symClass)
+{
+	void* address;
+	OSErr err = __cfm_find_symbol(connID, symName, &address, symClass);
+
+	if (symAddr)
+		*symAddr = static_cast<Ptr>(address);
+	return err;
+}
+#elif !__LP64__
 // QUIRK: GetSharedLibrary and FindSymbol answer unimpErr for any library and connection, with the
 // error message string left empty and the connection ID, main address and symbol outputs not touched
 // beyond that. Not documented in this form. Evidence: black-box observation on macOS 10.14.4 i386

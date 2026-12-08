@@ -1,6 +1,7 @@
 #include "RezLexer.h"
 #include "RezLexerWaveToken.h"
 #include "RezParser.generated.hh"
+#include <sstream>
 #include <unordered_map>
 
 #include <boost/regex.hpp>

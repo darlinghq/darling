@@ -43,6 +43,38 @@ static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *
 	return strcmp(name, "write") == 0;
 }
 
+/* The resource file the launcher was asked to open: how often, which file, which fork, the first bytes of the file when asked
+   and how many guest calls had been made by then */
+static struct {
+	unsigned calls;
+	char path[TMP_PATH];
+	int data_fork;
+	uint8_t seen[64];
+	size_t seen_length;
+	unsigned guest_calls;
+	enum cfm_resfork_status answer;
+} rf;
+
+static enum cfm_resfork_status fake_open_resource_file(void *ctx, const char *path, int data_fork, char *err, size_t cap)
+{
+	FILE *f;
+
+	(void)ctx;
+	rf.calls++;
+	snprintf(rf.path, sizeof rf.path, "%s", path);
+	rf.data_fork = data_fork;
+	rf.guest_calls = call_count;
+	f = fopen(path, "rb");
+	rf.seen_length = 0;
+	if (f != NULL) {
+		rf.seen_length = fread(rf.seen, 1, sizeof rf.seen, f);
+		fclose(f);
+	}
+	if (rf.answer == CFM_RESFORK_FAILED)
+		snprintf(err, cap, "the fake cannot open it");
+	return rf.answer;
+}
+
 /* Each run maps in a range of its own: the ones before it are still mapped */
 static void new_host(struct cfm_host *h)
 {
@@ -52,6 +84,8 @@ static void new_host(struct cfm_host *h)
 	hint += HINT_STEP;
 	h->open_library = fake_open;
 	h->lookup = fake_lookup;
+	h->open_resource_file = fake_open_resource_file;
+	memset(&rf, 0, sizeof rf);
 	memset(calls, 0, sizeof calls);
 	memset(results, 0, sizeof results);
 	call_count = 0;
@@ -143,6 +177,57 @@ static void test_run(void)
 	CHECK("the data fork of a MacBinary file runs the same", run(path, &h) == 9 && call_count == 1);
 }
 
+/* The resource fork is made current before anything of the application runs, from the file itself or from the fork a MacBinary
+   file carries, and a fork that cannot be opened stops the launch */
+static void test_resource_fork(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX], rsrc[40], wrapped[MACBINARY_HEADER + FX_MAX + 128 + sizeof rsrc + MACBINARY_TRAILER];
+	char path[TMP_PATH], want[400];
+	size_t len = fixture_build("hello", pef, sizeof pef), wlen;
+	unsigned i;
+
+	new_host(&h);
+	tmp_write("rf.pef", pef, len, path);
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a bare file: its fork is opened, by its path, and the application runs", run(path, &h) == 0 && call_count == 1
+		&& rf.calls == 1 && strcmp(rf.path, path) == 0 && rf.data_fork == 0);
+	CHECK("before any guest code ran", rf.guest_calls == 0);
+	new_host(&h);
+	rf.answer = CFM_RESFORK_NONE;
+	CHECK("a file with no fork runs all the same", run(path, &h) == 0 && call_count == 1 && rf.calls == 1 && output[0] == 0);
+	new_host(&h);
+	rf.answer = CFM_RESFORK_FAILED;
+	snprintf(want, sizeof want, "LaunchCFMApp: %s: the fake cannot open it\n", path);
+	CHECK("a fork that cannot be opened is exit 1, with the file name and the reason, and nothing ran",
+		run(path, &h) == 1 && strcmp(output, want) == 0 && call_count == 0);
+
+	for (i = 0; i < sizeof rsrc; i++)
+		rsrc[i] = (uint8_t)(0xA0 + i);
+	wlen = tmp_macbinary_forked(wrapped, pef, len, rsrc, sizeof rsrc);
+	tmp_write("rf.bin", wrapped, wlen, path);
+	setenv("TMPDIR", tmp_dir, 1);
+	new_host(&h);
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a MacBinary file: the fork it carries is opened as a data fork from a temporary file, and the application runs",
+		run(path, &h) == 0 && call_count == 1 && rf.calls == 1 && rf.data_fork == 1 && strcmp(rf.path, path) != 0
+		&& rf.guest_calls == 0);
+	CHECK("which held the fork's bytes", rf.seen_length == sizeof rsrc && memcmp(rf.seen, rsrc, sizeof rsrc) == 0);
+	CHECK("and is gone", access(rf.path, F_OK) != 0);
+	unsetenv("TMPDIR");
+
+	new_host(&h);
+	tmp_write("cut.bin", wrapped, wlen - MACBINARY_TRAILER - 1, path);
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a MacBinary file cut inside its fork is refused before the fork is opened", run(path, &h) == 1
+		&& said("ends inside its resource fork") && rf.calls == 0 && call_count == 0);
+	pef[33] = 200;
+	tmp_write("badsections2.pef", pef, len, path);
+	new_host(&h);
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a container that cannot be prepared does not open the fork", run(path, &h) == 1 && rf.calls == 0);
+}
+
 /* The Pascal string at a guest address, read from the memory the launcher mapped: the guest address is the host address */
 static const uint8_t *guest(uint32_t address)
 {
@@ -232,6 +317,7 @@ int main(void)
 	test_command_line();
 	test_bad_files();
 	test_run();
+	test_resource_fork();
 	test_lifecycle();
 	test_fragment_refusals();
 	tmp_cleanup();

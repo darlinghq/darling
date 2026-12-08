@@ -18,13 +18,20 @@
 # Look for bison.
 find_package(BISON)
 
-find_package(Boost REQUIRED COMPONENTS wave filesystem system thread regex program_options)
+# Boost 1.89 no longer builds a Boost.System library, which the FindBoost module (removed in CMake 3.30) requires,
+# so find Boost through its own config files.
+if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 NEW)
+endif()
+find_package(Boost REQUIRED COMPONENTS wave filesystem thread regex program_options)
+
+# DARLING leaves out ResourceFile.cc's HFS disk image output, which needs libhfs (not in this tree)
+add_definitions(-DDARLING)
 
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/ResourceFiles
     ${CMAKE_CURRENT_BINARY_DIR}
-	${Boost_INCLUDE_DIR}
 )
 
 add_subdirectory(ResourceFiles)
@@ -48,5 +55,6 @@ add_executable(Rez
        Rez.cc
 )
 
-target_link_libraries(Rez $<TARGET_OBJECTS:ResourceFiles> ${Boost_LIBRARIES})
+target_link_libraries(Rez $<TARGET_OBJECTS:ResourceFiles>
+    Boost::wave Boost::filesystem Boost::thread Boost::regex Boost::program_options)
 

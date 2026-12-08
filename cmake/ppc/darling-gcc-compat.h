@@ -124,8 +124,6 @@
 #define __c11_atomic_fetch_xor(p, v, order)             __atomic_fetch_xor(p, v, order)
 #endif
 
-#endif
-
 /* <stdatomic.h> of GCC has no Objective-C: the few C11 atomic types and operations that Foundation uses (seq_cst), as plain
  * types with the GCC __atomic builtins (the Foundation sources include <stdatomic.h> only for clang) */
 #if defined(__OBJC__) && !defined(__cplusplus)
@@ -161,3 +159,5 @@ static inline int __darling_flt_rounds(void)
 }
 #define __builtin_flt_rounds() __darling_flt_rounds()
 #endif
+
+#endif /* DARLING_GCC_COMPAT_H */
