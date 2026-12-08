@@ -45,7 +45,7 @@ target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIV
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
 set(CLASSIC_TESTS ${CLASSIC_ROOT}/tests/m68k-classic)
-foreach(check lowmem traps kind world)
+foreach(check lowmem traps kind world trapaddr)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_compile_options(test_classic_${check} PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
