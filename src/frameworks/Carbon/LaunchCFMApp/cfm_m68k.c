@@ -14,6 +14,8 @@
 #define ENTRY_OFF 0x100u
 #define ENTRY_BYTES 8u
 
+static struct cfm_m68k *host_engine;
+
 static void put16(uint8_t *p, uint16_t v)
 {
 	p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v;
@@ -102,6 +104,8 @@ void cfm_m68k_close(struct cfm_m68k *m)
 		m68k_destroy(m->ctx);
 	if (m->region != NULL && m->host->unmap != NULL)
 		m->host->unmap(m->host->ctx, m->region, m->region_length);
+	if (host_engine == m)
+		host_engine = NULL;
 	memset(m, 0, sizeof *m);
 }
 
@@ -160,3 +164,55 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 	}
 }
 
+int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap)
+{
+	switch (e->status) {
+	case CFM_M68K_OK:
+		return snprintf(buf, cap, "no error");
+	case CFM_M68K_ERR_MODEL:
+		return snprintf(buf, cap, "CFM-68K fragments need a 68020 or later (Mac OS Runtime Architectures, p. 3-10), "
+			"and CPU model %u is a 68000 or a 68010", (unsigned)e->value);
+	case CFM_M68K_ERR_MEMORY:
+		return snprintf(buf, cap, "cannot map %u bytes for the 68k engine", (unsigned)e->value);
+	case CFM_M68K_ERR_CREATE:
+		return snprintf(buf, cap, "cannot create the 68k engine for CPU model %u", (unsigned)e->value);
+	case CFM_M68K_ERR_ARGS:
+		return snprintf(buf, cap, "%u arguments, more than the %u that a call takes", (unsigned)e->value, CFM_M68K_MAX_ARGS);
+	case CFM_M68K_ERR_FAULT:
+		return snprintf(buf, cap, "68k code at 0x%08x made a %u-byte %s at 0x%08x, which is not mapped or not accessible",
+			(unsigned)e->pc, (unsigned)(e->value & 0xFF), (e->value & M68K_FAULT_WRITE) ? "write" : "read",
+			(unsigned)e->address);
+	case CFM_M68K_ERR_NATIVE:
+		return snprintf(buf, cap, "68k code at 0x%08x called native routine %u, which is not served", (unsigned)e->pc,
+			(unsigned)e->value);
+	case CFM_M68K_ERR_HALT:
+		return snprintf(buf, cap, "68k code executed STOP at 0x%08x and nothing can wake it", (unsigned)e->address);
+	case CFM_M68K_ERR_EVENT:
+		return snprintf(buf, cap, "the 68k engine ended the run with the unexpected event 0x%08x", (unsigned)e->value);
+	}
+	return snprintf(buf, cap, "unknown error");
+}
+
+void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host)
+{
+	host_engine = m;
+	host->runs_m68k = 1;
+}
+
+uint32_t cfm_m68k_host_call(uint32_t tvect, uint32_t arg)
+{
+	struct cfm_m68k_error err;
+	char msg[256];
+	uint32_t d0 = 0;
+
+	if (host_engine == NULL) {
+		fprintf(stderr, "LaunchCFMApp: a CFM-68K routine was called with no 68k engine attached\n");
+		exit(1);
+	}
+	if (cfm_m68k_call(host_engine, tvect, &arg, 1, 0, &d0, &err) != CFM_M68K_OK) {
+		cfm_m68k_error_message(&err, msg, sizeof msg);
+		fprintf(stderr, "LaunchCFMApp: %s\n", msg);
+		exit(1);
+	}
+	return d0;
+}

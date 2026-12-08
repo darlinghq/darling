@@ -48,7 +48,8 @@ struct cfm_m68k {
 enum cfm_m68k_status cfm_m68k_open(struct cfm_m68k *m, const struct cfm_host *host, uint32_t model, uint32_t stack_size,
 	struct cfm_m68k_error *err);
 
-/* Destroys the engine and gives the region back to the host (if it can). Safe on an m that cfm_m68k_open failed on, and on one that is closed already. */
+/* Destroys the engine and gives the region back to the host (if it can), and detaches m from cfm_m68k_host_call if it was
+   the engine behind it. Safe on an m that cfm_m68k_open failed on, and on one that is closed already. */
 void cfm_m68k_close(struct cfm_m68k *m);
 
 /* Runs the CFM-68K routine whose transition vector is at tvect, until it returns, and stores D0 in *d0.
@@ -59,5 +60,17 @@ void cfm_m68k_close(struct cfm_m68k *m);
    - Not reentrant: a call from a native routine that this call serves is task C6's. */
 enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uint32_t *args, unsigned nargs,
 	uint32_t result_ptr, uint32_t *d0, struct cfm_m68k_error *err);
+
+/* The one-line description of e, written like snprintf. */
+int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap);
+
+/* Makes m the engine behind cfm_m68k_host_call (one per process) and marks host as able to run CFM-68K fragments, which
+   is what cfm_prepare asks for. */
+void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host);
+
+/* cfm_host.call for a CFM-68K fragment, in the form that cfm_posix_init takes: the routine at tvect gets arg as its one
+   argument, and its D0 comes back. A failure ends the process after a message on stderr, as the host seam has no way to
+   report one. */
+uint32_t cfm_m68k_host_call(uint32_t tvect, uint32_t arg);
 
 #endif
