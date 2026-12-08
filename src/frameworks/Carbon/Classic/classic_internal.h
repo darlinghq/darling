@@ -24,9 +24,10 @@ enum classic_status classic_map(const struct classic_host *host, uint64_t limit,
    word after the last stub. */
 uint32_t classic_support_length(uint32_t nstubs);
 
-/* Maps the stub page and fills in the stubs, the vectors and both trap tables (in img->lowmem, which must be
-   mapped). Sets img->support, dispatcher, identity, native_base, nstubs and stubs. */
-enum classic_status classic_build_traps(const struct classic_host *host, struct classic_image *img,
+/* Maps the stub page and fills in the dispatcher, the stubs, the vectors and both trap tables (in img->lowmem, which must be
+   mapped). The dispatcher's entry depends on the exception frame of the model. Sets img->support, dispatcher, identity,
+   native_base, nstubs and stubs. */
+enum classic_status classic_build_traps(const struct classic_host *host, enum classic_model model, struct classic_image *img,
 	struct classic_error *err);
 
 /* CODE 0 (Segment Manager, Figure 7-2), validated: header fields and the jump table that follows the header. */
