@@ -24,12 +24,19 @@
 // that has been filled is returned to the client, on the run loop or dispatch queue given
 // at creation, or on the queue's own callback thread when there is none.
 // Linear PCM (interleaved, or one channel) only.
+#if __BLOCKS__
+typedef AudioQueueInputCallbackBlock AudioQueueInputBlock;
+#else
+// Blocks are Mac OS X 10.6: a queue of this system never gets one
+typedef void* AudioQueueInputBlock;
+#endif
+
 class AudioQueueInput : public OpaqueAudioQueue
 {
 public:
 	AudioQueueInput(const AudioStreamBasicDescription *inFormat, AudioQueueInputCallback inCallbackProc,
 			void *inUserData, CFRunLoopRef inCallbackRunLoop, CFStringRef inCallbackRunLoopMode,
-			dispatch_queue_t inCallbackQueue, AudioQueueInputCallbackBlock inCallbackBlock);
+			dispatch_queue_t inCallbackQueue, AudioQueueInputBlock inCallbackBlock);
 	virtual ~AudioQueueInput();
 
 	virtual OSStatus start(const AudioTimeStamp *inStartTime) override;
@@ -56,7 +63,7 @@ public:
 	// Exactly one of inCallbackProc and inCallbackBlock is set; inCallbackQueue goes with the block.
 	static OSStatus create(const AudioStreamBasicDescription *inFormat, AudioQueueInputCallback inCallbackProc,
 			void *inUserData, CFRunLoopRef inCallbackRunLoop, CFStringRef inCallbackRunLoopMode,
-			dispatch_queue_t inCallbackQueue, AudioQueueInputCallbackBlock inCallbackBlock,
+			dispatch_queue_t inCallbackQueue, AudioQueueInputBlock inCallbackBlock,
 			AudioQueueInput** newQueue);
 
 private:
@@ -90,7 +97,7 @@ private:
 	Float32 meterValue(Float32 linear, bool inDB) const;
 private:
 	AudioQueueInputCallback m_callback;
-	AudioQueueInputCallbackBlock m_block = nullptr;
+	AudioQueueInputBlock m_block = nullptr;
 	dispatch_queue_t m_dispatchQueue = nullptr;
 
 	AudioComponentInstance m_unit = nullptr;

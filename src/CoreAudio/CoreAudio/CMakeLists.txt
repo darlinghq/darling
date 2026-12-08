@@ -64,3 +64,28 @@ if (HAVE_PIPEWIRE)
     )
     target_link_libraries(CoreAudio PRIVATE darling_pipewire_client)
 endif ()
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the PulseAudio backend, through the host bridge of the ppc
+# programs (libpulse.dylib). PipeWire is not part of it, as of the i386 slice. What takes a Block (a Mac OS X 10.6
+# interface, AudioObjectListenerBlocks.cpp) and the process taps (macOS 14.2) did not exist on PowerPC.
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(coreaudio_ppc_sources ${coreaudio_sources})
+	list(FILTER coreaudio_ppc_sources EXCLUDE REGEX "AudioObjectListenerBlocks|AudioHardwareTapping|CATapDescription|pipewire/")
+	list(APPEND coreaudio_ppc_sources pulse/PAThreadMainLoop.cpp)
+	list(TRANSFORM coreaudio_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+	darling_ppc_library(CoreAudio
+		SOURCES ${coreaudio_ppc_sources}
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			"${cf_ppc_mirror_dir}/foundation-include" "${cf_ppc_mirror_dir}/foundation-include/Foundation"
+		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti
+		OUTPUT_NAME CoreAudio
+		INSTALL_NAME /System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+		COMPATIBILITY_VERSION 1.0.0
+		CURRENT_VERSION 1.0.0
+		LIBRARIES system cxx CoreFoundation Foundation pulse gcc_s_1
+		STATIC_LIBGCC)
+	add_dependencies(CoreAudio_ppc cf_ppc_mirror foundation_include_ppc_mirror)
+	darling_ppc_merge(CoreAudio CoreAudio)
+endif ()

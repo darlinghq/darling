@@ -1585,6 +1585,23 @@ void emu_hostlib32_store32(void* guest, uint32_t value)
 	gstore_ptr(guest, value);
 }
 
+int emu_hostlib32_read_u32(uint32_t guest, uint32_t* value)
+{
+	uint32_t v;
+	if ((uint64_t)guest + 4u > EMU_GUEST32_TOP || emu_copy_from_guest(&v, (const void*)(uintptr_t)guest, 4) != 0)
+		return -EFAULT;
+	*value = GABI == EMU_HL_ABI_PPC32 ? __builtin_bswap32(v) : v;
+	return 0;
+}
+
+int emu_hostlib32_write_u32(uint32_t guest, uint32_t value)
+{
+	const uint32_t v = GABI == EMU_HL_ABI_PPC32 ? __builtin_bswap32(value) : value;
+	if ((uint64_t)guest + 4u > EMU_GUEST32_TOP || emu_copy_to_guest((void*)(uintptr_t)guest, &v, 4) != 0)
+		return -EFAULT;
+	return 0;
+}
+
 uint16_t emu_hostlib32_load16(const void* guest)
 {
 	return (uint16_t)load_int_abi(GABI, guest, 2, false);
@@ -1627,17 +1644,35 @@ static bool has_float(const struct emu_hl_library* lib, uint16_t type)
 	}
 }
 
+// Whether a struct is made of 32-bit integers only
+static bool only_words(const struct emu_hl_library* lib, uint16_t type)
+{
+	const struct emu_hl_type* t = ty(lib, type);
+	if (t->kind != EMU_HL_STRUCT)
+		return false;
+	for (uint32_t i = 0; i < t->count; i++) {
+		const struct emu_hl_type* f = ty(lib, lib->fields[t->first + i].type);
+		if ((f->kind != EMU_HL_SINT && f->kind != EMU_HL_UINT) || f->size[GABI] != 4 || f->size[HOST] != 4)
+			return false;
+	}
+	return true;
+}
+
 // A struct or union passed or returned by value as an integer would be: one of 1, 2, 4 or 8 bytes with the same
 // layout on both sides and no floating-point member. The i386 caller passes its bytes on the stack and Darwin i386
-// returns them in %eax and %edx; the x86_64 and AAPCS64 hosts pass and return them in one integer register. (Darwin
-// ppc32 returns every struct through memory: not supported.)
-static bool aggregate_as_integer(const struct emu_hl_library* lib, uint16_t type)
+// returns them in %eax and %edx; the x86_64 and AAPCS64 hosts pass and return them in one integer register. Darwin ppc32
+// passes a struct in the registers of the arguments, a word for each 4 bytes, so one made of 32-bit integers is passed
+// as the same words the i386 caller puts on the stack; it returns every struct through memory (not supported).
+static bool aggregate_as_integer(const struct emu_hl_library* lib, uint16_t type, bool result)
 {
 	const struct emu_hl_type* t = ty(lib, type);
 	const uint32_t size = t->size[HOST];
-	return GABI == EMU_HL_ABI_I386 && (t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION) &&
-		(t->flags & EMU_HL_F_SAME) &&
-		t->size[GABI] == size && (size == 1 || size == 2 || size == 4 || size == 8) && !has_float(lib, type);
+	if (!(t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION) || !(t->flags & EMU_HL_F_SAME) ||
+	    t->size[GABI] != size || !(size == 1 || size == 2 || size == 4 || size == 8) || has_float(lib, type))
+		return false;
+	if (GABI == EMU_HL_ABI_I386)
+		return true;
+	return GABI == EMU_HL_ABI_PPC32 && !result && size % 4 == 0 && only_words(lib, type);
 }
 
 const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t fn_type)
@@ -1645,10 +1680,9 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 	const struct emu_hl_type* f = ty(lib, fn_type);
 	if (f->kind != EMU_HL_FUNCTION)
 		return "not a function";
-	// the thunks of these libraries (emu_hostlib32_wayland.c, _pulse.c, _ffmpeg.c) and the data they exchange have not
-	// been made to work with a big-endian guest yet
-	static const char* const not_for_ppc[] = { "wayland_client", "wayland_cursor", "wayland_egl", "pulse",
-		"pipewire", "ffmpeg" };
+	// the thunks of these libraries (emu_hostlib32_wayland.c) and the data they exchange have not been made to work with
+	// a big-endian guest yet
+	static const char* const not_for_ppc[] = { "wayland_client", "wayland_cursor", "wayland_egl", "pipewire" };
 	for (size_t i = 0; GABI == EMU_HL_ABI_PPC32 && i < sizeof(not_for_ppc) / sizeof(not_for_ppc[0]); i++)
 		if (strcmp(lib->name, not_for_ppc[i]) == 0)
 			return "a library not yet bridged for ppc code";
@@ -1675,7 +1709,7 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 				return "a long double";
 			break;
 		default:
-			if (aggregate_as_integer(lib, ti))
+			if (aggregate_as_integer(lib, ti, i == f->count))
 				break;
 			return i < f->count ? "a struct or union passed by value" : "a struct or union returned by value";
 		}
@@ -1861,7 +1895,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 			break;
 		case EMU_HL_STRUCT:
 		case EMU_HL_UNION:
-			if (!aggregate_as_integer(lib, ti)) {
+			if (!aggregate_as_integer(lib, ti, false)) {
 				v = 0;
 				conv_fail(&c, "cannot pass", t->name);
 				break;

@@ -36,7 +36,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <pipe_client.h>
 #endif
 #include <CarbonCore/MacErrors.h>
-#include <dispatch/dispatch.h>
 #include <algorithm>
 #include <cstring>
 #include <memory>
@@ -67,9 +66,9 @@ std::mutex& PAGetObjectMapMutex()
 static bool usePipeWire()
 {
 #if HAVE_PIPEWIRE
-	static dispatch_once_t once;
+	static std::once_flag once;
 	static bool available = false;
-	dispatch_once(&once, ^{ available = darling_pw_can_connect() != 0; });
+	std::call_once(once, [&]{ available = darling_pw_can_connect() != 0; });
 	return available;
 #else
 	return false;
@@ -78,8 +77,8 @@ static bool usePipeWire()
 
 static void initObjects()
 {
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
+	static std::once_flag once;
+	std::call_once(once, []{
 		auto& g_objects = PAGetObjectMap();
 
 #if HAVE_PIPEWIRE

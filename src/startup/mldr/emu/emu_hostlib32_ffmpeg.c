@@ -61,13 +61,12 @@ static int thunk_freep(struct emu_i386_state* st, void* host_fn)
 		((void (*)(void*))host_fn)(field);
 	} else {
 		uint32_t p;
-		if (emu_copy_from_guest(&p, (const void*)(uintptr_t)a[0], 4) != 0)
+		if (emu_hostlib32_read_u32(a[0], &p) != 0)
 			return -EFAULT;
 		void* host = p ? emu_hostlib32_host_of(&emu_hl_lib_ffmpeg, p) : NULL;
 		((void (*)(void*))host_fn)(&host);
 	}
-	const uint32_t zero = 0;
-	return emu_copy_to_guest((void*)(uintptr_t)a[0], &zero, 4) != 0 ? -EFAULT : 0;
+	return emu_hostlib32_write_u32(a[0], 0) != 0 ? -EFAULT : 0;
 }
 
 // Another function of the library `fn` is in, or of one it loaded
@@ -107,14 +106,13 @@ static int thunk_samples_alloc(struct emu_i386_state* st, void* host_fn)
 	st->eax = (uint32_t)r;
 	if (r < 0)
 		return 0;
-	uint32_t guest[MAX_PLANES];
 	for (int i = 0; i < planes; i++) {
 		if ((uintptr_t)data[i] >= EMU_GUEST32_TOP)
 			return -EFAULT; // the host heap is below 4 GiB
-		guest[i] = (uint32_t)(uintptr_t)data[i];
+		if (a[0] != 0 && emu_hostlib32_write_u32(a[0] + 4u * (uint32_t)i, (uint32_t)(uintptr_t)data[i]) != 0)
+			return -EFAULT;
 	}
-	if ((a[0] != 0 && planes > 0 && emu_copy_to_guest((void*)(uintptr_t)a[0], guest, 4u * planes) != 0) ||
-	    (a[1] != 0 && emu_copy_to_guest((void*)(uintptr_t)a[1], &linesize, 4) != 0))
+	if (a[1] != 0 && emu_hostlib32_write_u32(a[1], (uint32_t)linesize) != 0)
 		return -EFAULT;
 	return 0;
 }

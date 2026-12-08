@@ -308,6 +308,22 @@ static void CSInitOnce(void* /*unused*/)
 
 #if TARGET_OS_MAC
 
+#ifdef DARLING_NO_LIBDISPATCH
+// Mac OS X 10.5 on PowerPC has no libdispatch
+#include <pthread.h>
+
+static pthread_once_t sCSInitOnce = PTHREAD_ONCE_INIT;
+
+static void CSInitOnceNoArgument ()
+{
+	CSInitOnce(NULL);
+}
+
+static void CSInit ()
+{
+	pthread_once(&sCSInitOnce, CSInitOnceNoArgument);
+}
+#else
 #include <dispatch/dispatch.h>
 
 static dispatch_once_t sCSInitOnce = 0;
@@ -316,6 +332,7 @@ static void CSInit ()
 {
 	dispatch_once_f(&sCSInitOnce, NULL, CSInitOnce);
 }
+#endif
 
 #else 
 
