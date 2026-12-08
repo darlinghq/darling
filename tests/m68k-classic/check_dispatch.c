@@ -13,6 +13,7 @@
 
 #include "classic_internal.h"
 #include "classic_test.h"
+#include "classic_trapaddr.h"
 #include "emu_m68k.h"
 
 /* ---- the host: real memory at guest = host addresses ---- */
@@ -74,6 +75,7 @@ struct sc {
 	uint32_t stopped;     /* the stub a run ended at without a native routine for it */
 	uint32_t event;
 	uint32_t init_d[8], init_a[8];
+	enum classic_trapaddr_result ta;  /* what the last _GetTrapAddress or _SetTrapAddress got */
 };
 
 #define WORK_SIZE 0x10000u
@@ -185,7 +187,7 @@ static void start(struct sc *s, uint32_t pc, uint16_t ccr)
 	s->nlog = 0;
 }
 
-/* ---- the native routines: what Launch68kApp's glue will be, for the three traps the tests call ---- */
+/* ---- the native routines: what Launch68kApp's glue will be, for the traps the tests call ---- */
 
 static void log_entry(struct sc *s, const char *name)
 {
@@ -230,6 +232,20 @@ static int serve(struct sc *s, uint32_t n)
 		set32(s, R_D(2), 0xD2D2D2D2u);
 		set32(s, R_A(0), 0xA0A0A0A0u);
 		set32(s, R_A(1), 0xA1A1A1A1u);
+		set32(s, R_PC, rd32(s, sp));
+		set32(s, R_A(7), sp + 4);
+		return 1;
+	}
+	if (st->kind == CLASSIC_STUB_OS && (!strcmp(st->name, "GetTrapAddress") || !strcmp(st->name, "SetTrapAddress"))) {
+		/* D1's high word is whatever the caller had: the handler must read only the low word, the trap word */
+		struct classic_trapaddr_regs r = { reg32(s, R_D(0)), reg32(s, R_D(1)), reg32(s, R_A(0)) };
+
+		log_entry(s, st->name);
+		s->ta = classic_trapaddr(&s->img, &r);
+		if (s->ta != CLASSIC_TRAPADDR_OK)
+			return 0;
+		set32(s, R_D(0), r.d0);
+		set32(s, R_A(0), r.a0);
 		set32(s, R_PC, rd32(s, sp));
 		set32(s, R_A(7), sp + 4);
 		return 1;
@@ -624,9 +640,313 @@ static void sr_restore(struct sc *s)
 	}
 }
 
+/* ---- the Trap Manager's address calls (plan task L4b) ---- */
+
+#define GETTRAP 0xA146      /* old style: bit 9 clear */
+#define GETTRAP_OS 0xA346   /* GetOSTrapAddress: newOS = bit 9 */
+#define GETTRAP_TOOL 0xA746 /* GetToolTrapAddress and NGetTrapAddress(.., ToolTrap): newTool = bits 10 and 9 */
+#define SETTRAP 0xA047
+#define SETTRAP_OS 0xA247
+#define SETTRAP_TOOL 0xA647
+#define UNIMPLEMENTED 0xA89F
+#define ABSENT_TOOLBOX 0xAA5A   /* CFM's _CodeFragmentDispatch slot: marked absent in trap-status.tsv */
+#define UNNAMED_TOOLBOX 0xA819  /* no generated name has Toolbox slot 0x19 */
+#define UNNAMED_OS 0xA037       /* nor OS slot 0x37 */
+#define NEWWINDOW 0xA913        /* todo */
+#define NEWHANDLE 0xA122        /* darling */
+
+static const char *stub_name(struct sc *s, uint32_t address)
+{
+	const struct classic_stub *st = stub_at(s, address);
+
+	return st && st->name ? st->name : "";
+}
+
+static int stub_kind(struct sc *s, uint32_t address)
+{
+	const struct classic_stub *st = stub_at(s, address);
+
+	return st ? st->kind : -1;
+}
+
+/* move.w #d0,d0; the trap; move.l a0,cell: _GetTrapAddress with a trap word in D0, the answer in a cell. */
+static uint32_t emit_get(struct sc *s, uint32_t at, uint16_t d0, uint16_t trap, unsigned cell)
+{
+	PUT(s, at, 0x303C, d0, trap, 0x23C8, HI(CELL(s, cell)), LO(CELL(s, cell)));
+	return at + 12;
+}
+
+/* lea address,a0; move.w #d0,d0; the trap: _SetTrapAddress. */
+static uint32_t emit_set(struct sc *s, uint32_t at, uint32_t address, uint16_t d0, uint16_t trap)
+{
+	PUT(s, at, 0x41F9, HI(address), LO(address), 0x303C, d0, trap);
+	return at + 12;
+}
+
+/* The availability check of IM-TM Listing 8-1: a routine is there when its address is not _Unimplemented's. */
+static void get_availability(struct sc *s)
+{
+	uint32_t unimpl, a = APP(s);
+
+	a = emit_get(s, a, UNIMPLEMENTED, GETTRAP_TOOL, 0);
+	a = emit_get(s, a, ABSENT_TOOLBOX, GETTRAP_TOOL, 1);
+	a = emit_get(s, a, UNNAMED_TOOLBOX, GETTRAP_TOOL, 2);
+	a = emit_get(s, a, NEWWINDOW, GETTRAP_TOOL, 3);
+	a = emit_get(s, a, MOVETO, GETTRAP_TOOL, 4);
+	a = emit_get(s, a, UNNAMED_OS, GETTRAP_OS, 5);
+	PUT(s, a, 0x303C, NEWHANDLE, GETTRAP_OS, 0x40F9, HI(CELL(s, 7)), LO(CELL(s, 7)), 0x23C8, HI(CELL(s, 6)), LO(CELL(s, 6)),
+		0x23C0, HI(CELL(s, 8)), LO(CELL(s, 8)), RTS);  /* the last get, with SR and D0 recorded right after the trap */
+	start(s, APP(s), CCR_ALL);
+	run(s);
+	unimpl = rd32(s, CELL(s, 0));
+	CHECK("the address calls run and return to the caller, every register but D0 and A0 as it was", returned(s) && s->ta == CLASSIC_TRAPADDR_OK
+		&& s->nlog == 7 && regs_kept(s, SKIP_D(0) | SKIP_A(0)));
+	CHECK("NGetTrapAddress(_Unimplemented) is _Unimplemented's own stub", !strcmp(stub_name(s, unimpl), "Unimplemented"));
+	CHECK("an absent Toolbox trap has _Unimplemented's address", rd32(s, CELL(s, 1)) == unimpl);
+	CHECK("so has a Toolbox slot nothing names", rd32(s, CELL(s, 2)) == unimpl);
+	CHECK("so has an OS slot nothing names, the check being the same for both tables", rd32(s, CELL(s, 5)) == unimpl);
+	CHECK("a trap that exists but is not served yet differs from _Unimplemented's address", rd32(s, CELL(s, 3)) != unimpl
+		&& !strcmp(stub_name(s, rd32(s, CELL(s, 3))), "NewWindow"));
+	CHECK("a served Toolbox trap and a served OS trap are each their own stub", !strcmp(stub_name(s, rd32(s, CELL(s, 4))), "MoveTo")
+		&& !strcmp(stub_name(s, rd32(s, CELL(s, 6))), "NewHandle"));
+	CHECK("D0 is 0 on exit and the condition codes come from it: Z set, N and V and C clear, X kept", rd32(s, CELL(s, 8)) == 0
+		&& rd16(s, CELL(s, 7)) == (0x2000 | ccr_after(0, CCR_ALL)));
+}
+
+/* GetOSTrapAddress and GetToolTrapAddress return the entry of their table, which is the native stub of the routine. */
+static void get_returns_native_stub(struct sc *s)
+{
+	uint32_t a = APP(s);
+
+	a = emit_get(s, a, GETPTRSIZE, GETTRAP_OS, 0);
+	PUT(s, a, 0x303C, MOVETO, GETTRAP_TOOL, 0x40F9, HI(CELL(s, 3)), LO(CELL(s, 3)), 0x23C8, HI(CELL(s, 1)), LO(CELL(s, 1)),
+		0x23C0, HI(CELL(s, 4)), LO(CELL(s, 4)), RTS);  /* the last get, with SR and D0 recorded right after the trap */
+	start(s, APP(s), CCR_ALL);
+	run(s);
+	CHECK("GetOSTrapAddress returns the OS table's entry, the native stub of the routine", returned(s)
+		&& rd32(s, CELL(s, 0)) == rd32(s, CLASSIC_OS_TABLE + 4 * 0x21) && stub_kind(s, rd32(s, CELL(s, 0))) == CLASSIC_STUB_OS
+		&& !strcmp(stub_name(s, rd32(s, CELL(s, 0))), "GetPtrSize"));
+	CHECK("GetToolTrapAddress returns the Toolbox table's entry, the native stub of the routine", rd32(s, CELL(s, 1)) == rd32(s, CLASSIC_TOOLBOX_TABLE + 4 * 0x93)
+		&& stub_kind(s, rd32(s, CELL(s, 1))) == CLASSIC_STUB_TOOLBOX && !strcmp(stub_name(s, rd32(s, CELL(s, 1))), "MoveTo"));
+	CHECK("the same OS trap number in the other table is a different stub", rd32(s, CLASSIC_TOOLBOX_TABLE + 4 * 0x21) != rd32(s, CELL(s, 0)));
+	CHECK("D0 is 0 on exit and the condition codes come from it", rd32(s, CELL(s, 4)) == 0 && rd16(s, CELL(s, 3)) == (0x2000 | ccr_after(0, CCR_ALL)));
+}
+
+/* SetToolTrapAddress puts a patch in the Toolbox table; calling the trap reaches it, and it chains to the address that
+   NGetTrapAddress returned before. */
+static void set_reaches_patch(struct sc *s)
+{
+	uint32_t a = APP(s), os_before = table_get(s, 0xA093);
+
+	PUT(s, PATCH(s), 0x33EF, 4, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x33EF, 6, HI(CELL(s, 3)), LO(CELL(s, 3)),
+		0x2F39, HI(CELL(s, 5)), LO(CELL(s, 5)), RTS);  /* record the arguments; move.l original,-(sp); rts */
+	a = emit_get(s, a, MOVETO, GETTRAP_TOOL, 5);
+	a = emit_set(s, a, PATCH(s), MOVETO, SETTRAP_TOOL);
+	PUT(s, a, 0x3F3C, 3, 0x3F3C, 4, MOVETO);
+	a = emit_get(s, a + 10, MOVETO, GETTRAP_TOOL, 6);
+	PUT(s, a, RTS);
+	start(s, APP(s), CCR_X_Z_C);
+	run(s);
+	CHECK("a Toolbox trap after SetToolTrapAddress runs the patch, which chains to the stub it replaced", returned(s) && s->nlog == 4
+		&& !strcmp(s->log[2].name, "MoveTo") && rd16(s, CELL(s, 2)) == 4 && rd16(s, CELL(s, 3)) == 3 && s->log[2].w[0] == 4 && s->log[2].w[1] == 3);
+	CHECK("the table holds the patch, and a later get returns it", table_get(s, MOVETO) == PATCH(s) && rd32(s, CELL(s, 6)) == PATCH(s)
+		&& !strcmp(stub_name(s, rd32(s, CELL(s, 5))), "MoveTo"));
+	CHECK("the OS table's slot of the same number is untouched", table_get(s, 0xA093) == os_before);
+	CHECK("every register is as it was", regs_kept(s, SKIP_D(0) | SKIP_A(0)));
+}
+
+/* A trap that does not exist on the reported System can be given a routine, and then the availability check says it exists. */
+static void set_patches_an_absent_trap(struct sc *s)
+{
+	uint32_t a = APP(s);
+
+	PUT(s, PATCH(s), 0x33EF, 4, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x33EF, 6, HI(CELL(s, 3)), LO(CELL(s, 3)),
+		0x205F, 0x584F, 0x4ED0);  /* record the arguments, pop them and return */
+	a = emit_set(s, a, PATCH(s), ABSENT_TOOLBOX, SETTRAP_TOOL);
+	PUT(s, a, 0x3F3C, 3, 0x3F3C, 4, ABSENT_TOOLBOX);
+	a = emit_get(s, a + 10, ABSENT_TOOLBOX, GETTRAP_TOOL, 5);
+	a = emit_get(s, a, UNIMPLEMENTED, GETTRAP_TOOL, 6);
+	PUT(s, a, RTS);
+	start(s, APP(s), CCR_X_Z_C);
+	run(s);
+	CHECK("a trap that was absent reaches the routine installed for it", returned(s) && s->nlog == 3 && rd16(s, CELL(s, 2)) == 4 && rd16(s, CELL(s, 3)) == 3);
+	CHECK("and is no longer _Unimplemented's address", rd32(s, CELL(s, 5)) == PATCH(s) && rd32(s, CELL(s, 6)) != PATCH(s));
+}
+
+/* SetOSTrapAddress patches the OS table: the trap reaches the patch with the registers an OS routine gets, and the
+   Toolbox slot of the same number is untouched. */
+static void set_os_patch(struct sc *s)
+{
+	uint32_t a = APP(s), tool_before = table_get(s, 0xA821);
+
+	PUT(s, PATCH(s), 0x33FC, 0xBEEF, HI(CELL(s, 9)), LO(CELL(s, 9)), 0x23C1, HI(CELL(s, 8)), LO(CELL(s, 8)),
+		0x2F39, HI(CELL(s, 10)), LO(CELL(s, 10)), RTS);  /* mark it, record D1; move.l original,-(sp); rts */
+	a = emit_get(s, a, GETPTRSIZE, GETTRAP_OS, 10);
+	a = emit_set(s, a, PATCH(s), GETPTRSIZE, SETTRAP_OS);
+	PUT(s, a, GETPTRSIZE, RTS);
+	s->os_d0 = 6;
+	start(s, APP(s), CCR_ALL);
+	run(s);
+	CHECK("an OS trap after SetOSTrapAddress runs the patch, then the routine it replaced", returned(s) && rd16(s, CELL(s, 9)) == 0xBEEF
+		&& !strcmp(s->log[s->nlog - 1].name, "GetPtrSize") && (rd32(s, CELL(s, 8)) & 0xFFFF) == GETPTRSIZE);
+	CHECK("the OS table holds the patch and the Toolbox slot of the same number is untouched", table_get(s, GETPTRSIZE) == PATCH(s)
+		&& table_get(s, 0xA821) == tool_before);
+}
+
+/* ---- which table, which entry, and what the bits of D0 and of the trap word decide ---- */
+
+/* The two OS slots the calls under test are dispatched through: they keep their routines. */
+#define OWN_SLOT(i) ((i) == 0x46 || (i) == 0x47)
+
+/* Tags every other entry so that each table and slot reads back as its own: OS entries 0x1000nnnn, Toolbox 0x2000nnnn. */
+static void tag_tables(struct sc *s)
+{
+	uint32_t i;
+
+	for (i = 0; i < CLASSIC_OS_SLOTS; i++)
+		if (!OWN_SLOT(i))
+			wr32(s, CLASSIC_OS_TABLE + 4 * i, 0x10000000u | i);
+	for (i = 0; i < CLASSIC_TOOLBOX_SLOTS; i++)
+		wr32(s, CLASSIC_TOOLBOX_TABLE + 4 * i, 0x20000000u | i);
+}
+
+/* The address of the table entry a tag stands for. */
+static uint32_t tag_address(uint32_t tag)
+{
+	return (tag >> 28) == 1 ? CLASSIC_OS_TABLE + 4 * (tag & 0xFFFF) : CLASSIC_TOOLBOX_TABLE + 4 * (tag & 0xFFFF);
+}
+
+/* How many table entries differ from the tags, and the tag of the first one that does. */
+static unsigned changed(struct sc *s, uint32_t *first)
+{
+	uint32_t i, tag;
+	unsigned n = 0;
+
+	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
+		tag = i < CLASSIC_OS_SLOTS ? 0x10000000u | i : 0x20000000u | (i - CLASSIC_OS_SLOTS);
+		if (i < CLASSIC_OS_SLOTS && OWN_SLOT(i))
+			continue;
+		if (rd32(s, tag_address(tag)) != tag && !n++)
+			*first = tag;
+	}
+	return n;
+}
+
+#define TOOL(n) (0x20000000u | (n))
+#define OSE(n) (0x10000000u | (n))
+
+/* One call: the trap word `get` with D0 = d0 must return `expect`; the trap word that sets, with the same D0, must change that entry only. */
+static const struct { uint16_t get, set; uint32_t d0, expect; const char *what; } slots_cases[] = {
+	/* old style, bit 9 clear: $00-$4F, $54 and $57 are OS, everything else Toolbox (IM-TM p. 8-33) */
+	{ GETTRAP, SETTRAP, 0x00, OSE(0x00), "old: number 0 is OS" },
+	{ GETTRAP, SETTRAP, 0x21, OSE(0x21), "old: GetPtrSize's number is OS" },
+	{ GETTRAP, SETTRAP, 0x4F, OSE(0x4F), "old: $4F is the last of the OS range" },
+	{ GETTRAP, SETTRAP, 0x50, TOOL(0x50), "old: $50 is Toolbox" },
+	{ GETTRAP, SETTRAP, 0x53, TOOL(0x53), "old: $53 is Toolbox" },
+	{ GETTRAP, SETTRAP, 0x54, OSE(0x54), "old: $54 is OS" },
+	{ GETTRAP, SETTRAP, 0x55, TOOL(0x55), "old: $55 is Toolbox" },
+	{ GETTRAP, SETTRAP, 0x56, TOOL(0x56), "old: $56 is Toolbox" },
+	{ GETTRAP, SETTRAP, 0x57, OSE(0x57), "old: $57 is OS" },
+	{ GETTRAP, SETTRAP, 0x58, TOOL(0x58), "old: $58 is Toolbox" },
+	{ GETTRAP, SETTRAP, 0x93, TOOL(0x93), "old: MoveTo's number is Toolbox" },
+	{ GETTRAP, SETTRAP, 0x1FF, TOOL(0x1FF), "old: the top of the combined table" },
+	{ GETTRAP, SETTRAP, 0xA021, OSE(0x21), "old: a trap word is cut to 9 bits (OS)" },
+	{ GETTRAP, SETTRAP, 0xA893, TOOL(0x93), "old: a Toolbox trap word is cut to 9 bits" },
+	{ GETTRAP, SETTRAP, 0xFFFF0021u, OSE(0x21), "old: the high word of D0 is ignored" },
+	{ GETTRAP, SETTRAP, 0x0293, TOOL(0x93), "old: a Toolbox number over 9 bits aliases (GUESS C20)" },
+	/* new style, newOS: bits 0-7 of an OS table, whatever the number */
+	{ GETTRAP_OS, SETTRAP_OS, 0x21, OSE(0x21), "newOS: number 0x21" },
+	{ GETTRAP_OS, SETTRAP_OS, 0x93, OSE(0x93), "newOS: a number above $4F is still OS" },
+	{ GETTRAP_OS, SETTRAP_OS, 0xA021, OSE(0x21), "newOS: an OS trap word is cut to 8 bits" },
+	{ GETTRAP_OS, SETTRAP_OS, 0xA921, OSE(0x21), "newOS: so is a Toolbox word" },
+	{ GETTRAP_OS, SETTRAP_OS, 0x0321, OSE(0x21), "newOS: bits 8 and 9 are cut" },
+	{ GETTRAP_OS, SETTRAP_OS, 0xFFFF00FFu, OSE(0xFF), "newOS: the last entry, the high word ignored" },
+	/* new style, newTool: bits 0-9 of the Toolbox table */
+	{ GETTRAP_TOOL, SETTRAP_TOOL, 0x21, TOOL(0x21), "newTool: number 0x21" },
+	{ GETTRAP_TOOL, SETTRAP_TOOL, 0xA893, TOOL(0x93), "newTool: a Toolbox trap word is cut to 10 bits" },
+	{ GETTRAP_TOOL, SETTRAP_TOOL, 0xAA5A, TOOL(0x25A), "newTool: bit 9 is a number bit here" },
+	{ GETTRAP_TOOL, SETTRAP_TOOL, 0x0693, TOOL(0x293), "newTool: bit 10 is cut" },
+	{ GETTRAP_TOOL, SETTRAP_TOOL, 0xA021, TOOL(0x21), "newTool: an OS trap word picks the Toolbox slot of its number" },
+	{ GETTRAP_TOOL, SETTRAP_TOOL, 0xFFFFFFFFu, TOOL(0x3FF), "newTool: the last entry" },
+};
+
+static void run_one(struct sc *s, uint16_t trap, uint32_t d0, uint32_t a0)
+{
+	PUT(s, APP(s), trap, 0x23C8, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);
+	start(s, APP(s), CCR_ALL);
+	set32(s, R_D(0), d0);
+	set32(s, R_A(0), a0);
+	run(s);
+}
+
+static void slots_and_masks(struct sc *s)
+{
+	unsigned i;
+	char what[160];
+
+	for (i = 0; i < sizeof slots_cases / sizeof slots_cases[0]; i++) {
+		uint32_t first = 0, a0 = 0x30000000u + i;
+
+		tag_tables(s);
+		run_one(s, slots_cases[i].get, slots_cases[i].d0, 0xDEADBEEFu);
+		snprintf(what, sizeof what, "get, %s", slots_cases[i].what);
+		CHECK(what, returned(s) && s->ta == CLASSIC_TRAPADDR_OK && rd32(s, CELL(s, 0)) == slots_cases[i].expect && changed(s, &first) == 0);
+		run_one(s, slots_cases[i].set, slots_cases[i].d0, a0);
+		snprintf(what, sizeof what, "set, %s", slots_cases[i].what);
+		CHECK(what, returned(s) && s->ta == CLASSIC_TRAPADDR_OK && changed(s, &first) == 1 && first == slots_cases[i].expect
+			&& rd32(s, tag_address(first)) == a0);
+	}
+}
+
+/* Bit 10 without bit 9 has no table: nothing changes and the run ends at the trap's stub, whose name and trap word are what
+   Launch68kApp reports. */
+static void bad_variant(struct sc *s)
+{
+	static const struct { uint16_t word; const char *stub; } cases[] = { { 0xA546, "GetTrapAddress" }, { 0xA447, "SetTrapAddress" } };
+	unsigned i;
+
+	for (i = 0; i < 2; i++) {
+		uint32_t first;
+		const struct classic_stub *st;
+
+		tag_tables(s);
+		run_one(s, cases[i].word, 0x21, 0x40000000u);
+		st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+		CHECK("bit 10 without bit 9 is refused: the run ends at the trap's stub", !returned(s) && s->ta == CLASSIC_TRAPADDR_BAD_VARIANT
+			&& st && st->kind == CLASSIC_STUB_OS && !strcmp(st->name, cases[i].stub));
+		CHECK("and the trap word is in D1 for the report, with nothing changed", (reg32(s, R_D(1)) & 0xFFFF) == cases[i].word && changed(s, &first) == 0);
+	}
+}
+
+/* A trap word that is not one of the six reaches the handler when the application points another slot at its stub: refused
+   with nothing changed, and the run ends at the stub. Once through the OS table and once through the Toolbox table. */
+static void not_mine(struct sc *s)
+{
+	static const struct { uint16_t word; } cases[] = { { 0xA021 }, { 0xA893 } };
+	uint32_t get_stub = table_get(s, GETTRAP);
+	unsigned i;
+
+	for (i = 0; i < 2; i++) {
+		uint32_t first;
+		const struct classic_stub *st;
+
+		tag_tables(s);
+		table_set(s, cases[i].word, get_stub);
+		PUT(s, APP(s), cases[i].word, RTS);
+		start(s, APP(s), CCR_ALL);
+		set32(s, R_A(0), 0x40000000u);
+		run(s);
+		st = s->stopped ? &s->img.stubs[s->stopped] : NULL;
+		CHECK("a trap word that is not a trap-address call is refused and ends the run at the stub", !returned(s) && s->ta == CLASSIC_TRAPADDR_NOT_MINE
+			&& st && !strcmp(st->name, "GetTrapAddress"));
+		CHECK("and nothing in either table changed, but the entry the application redirected", changed(s, &first) == 1 && first == (cases[i].word & 0x0800 ? 0x20000093u : 0x10000021u));
+	}
+}
+
 static void (*const scenarios[])(struct sc *) = {
 	toolbox_native, toolbox_head_patch_pops, toolbox_head_patch_chains, os_native, os_head_patch, os_tail_patch, os_nested, os_patch_moves_return,
 	autopop, sr_restore, reporting, vector_takeover, user_mode,
+	get_availability, get_returns_native_stub, set_reaches_patch, set_patches_an_absent_trap, set_os_patch, slots_and_masks, bad_variant, not_mine,
 };
 
 int main(void)
