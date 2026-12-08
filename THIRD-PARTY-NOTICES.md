@@ -179,3 +179,18 @@ is Darling's own sources built for ppc.
   > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
   > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   > SOFTWARE.
+
+## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
+
+Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
+(`src/external/swift/overlays/OpenSwiftUI/README.md`). Each is a repository of the darlinghq
+organisation: `main` is the upstream history, `master` is upstream plus Darling's changes as commits.
+
+- `OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`:
+  <https://github.com/OpenSwiftUIProject>, MIT licence (`LICENSE` in each; copyright Kyle-Ye).
+  OpenSwiftUI's `CREDITS.md` names the further sources it contains (Respring, MIT, and header
+  material from Apple Open Source projects under the APSL).
+- `swift-log`: <https://github.com/apple/swift-log>, Apache License 2.0 (`LICENSE.txt`, `NOTICE.txt`).
+- `swift-runtime-headers`: a subset of the headers of <https://github.com/swiftlang/swift>, tag
+  `swift-6.3.3-RELEASE`, unmodified; Apache License 2.0 with the Runtime Library Exception
+  (`LICENSE.txt`).

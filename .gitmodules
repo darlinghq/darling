@@ -498,3 +498,31 @@
 [submodule "src/external/moira"]
 	path = src/external/moira
 	url = ../darling-moira.git
+[submodule "src/external/OpenSwiftUI"]
+	path = src/external/OpenSwiftUI
+	url = ../OpenSwiftUI.git
+	branch = master
+[submodule "src/external/OpenAttributeGraph"]
+	path = src/external/OpenAttributeGraph
+	url = ../OpenAttributeGraph.git
+	branch = master
+[submodule "src/external/OpenRenderBox"]
+	path = src/external/OpenRenderBox
+	url = ../OpenRenderBox.git
+	branch = master
+[submodule "src/external/OpenObservation"]
+	path = src/external/OpenObservation
+	url = ../OpenObservation.git
+	branch = master
+[submodule "src/external/OpenCoreGraphics"]
+	path = src/external/OpenCoreGraphics
+	url = ../OpenCoreGraphics.git
+	branch = master
+[submodule "src/external/swift-log"]
+	path = src/external/swift-log
+	url = ../swift-log.git
+	branch = master
+[submodule "src/external/swift-runtime-headers"]
+	path = src/external/swift-runtime-headers
+	url = ../swift-runtime-headers.git
+	branch = master
