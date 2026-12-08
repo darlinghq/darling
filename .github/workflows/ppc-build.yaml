@@ -189,7 +189,7 @@ jobs:
       run: ccache --zero-stats && cmake --build build --target x86_64-apple-darwin20-ld 2>&1 | tee "$LOGS/build-ld64.log"
 
     - name: Build the ppc slices and LaunchCFMApp
-      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc 2>&1 | tee "$LOGS/build-ppc-slices.log"
+      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc -- -k 0 2>&1 | tee "$LOGS/build-ppc-slices.log"
 
     - name: Build the PowerPC interpreter tests
       run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test 2>&1 | tee "$LOGS/build-mldr-ppc.log"
