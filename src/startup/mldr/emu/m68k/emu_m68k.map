@@ -5,6 +5,7 @@
 		m68k_destroy;
 		m68k_alloc_lowest;
 		m68k_alloc_count;
+		m68k_clock_sync;
 	local:
 		*;
 };

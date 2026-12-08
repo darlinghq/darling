@@ -30,6 +30,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <time.h>
 
 #include "Moira.h"
 
@@ -63,13 +64,64 @@ void Store16(uint8_t* p, uint16_t v)
 	v = __builtin_bswap16(v);
 	std::memcpy(p, &v, 2);
 }
+
+// The host's ticks of 1/60 s, in the formula of TickCount in HIToolbox's Events.cpp, and the host's seconds since 1904, UTC
+uint32_t HostTicks()
+{
+	timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	const uint64_t ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
+	return static_cast<uint32_t>((ns / 1000) * 60 / 1000000);
+}
+
+uint32_t MonotonicSeconds()
+{
+	timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return static_cast<uint32_t>(ts.tv_sec);
+}
+
+uint32_t HostSeconds()
+{
+	timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	return static_cast<uint32_t>(ts.tv_sec) + M68K_TIME_EPOCH_DELTA;
+}
+
+// Whether the access of n bytes at a, below M68K_LOWMEM_SIZE, touches a byte of the long word at `at`
+bool Touches(uint32_t a, size_t n, uint32_t at)
+{
+	return a < at + 4 && a + n > at;
+}
+
 }
 
 struct m68k_ctx final : moira::Moira
 {
-	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs) : m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs) {}
+	m68k_ctx(uint8_t* lowmem, uint32_t stubs, uint32_t nstubs) : m_lowmem(lowmem), m_stubs(stubs), m_nstubs(nstubs)
+	{
+		StoreZone();
+	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
+
+	// The block's Ticks and Time bytes hold the current values
+	void StoreTicks() const { Store32(m_lowmem + M68K_LM_TICKS, HostTicks() + Load32(m_lowmem + M68K_LM_TICKS_OFFSET)); }
+	void StoreTime() const { Store32(m_lowmem + M68K_LM_TIME, LocalSeconds() + Load32(m_lowmem + M68K_LM_TIME_OFFSET)); }
+	void StoreZone() const
+	{
+		const time_t now = time(nullptr);
+		tm local;
+		Store32(m_lowmem + M68K_LM_TIME_ZONE, static_cast<uint32_t>(localtime_r(&now, &local) ? local.tm_gmtoff : 0));
+		Store32(m_lowmem + M68K_LM_TIME_ZONE_STAMP, MonotonicSeconds());
+	}
+	// the host's seconds since 1904 in the local time zone, which is read again when it is old
+	uint32_t LocalSeconds() const
+	{
+		if (MonotonicSeconds() - Load32(m_lowmem + M68K_LM_TIME_ZONE_STAMP) >= M68K_TIME_ZONE_MAX_AGE)
+			StoreZone();
+		return HostSeconds() + Load32(m_lowmem + M68K_LM_TIME_ZONE);
+	}
 
 	// The guest address a to its host address. The addresses below 0x10000 are the block of low memory.
 	uint8_t* Host(uint32_t a) const
@@ -86,6 +138,13 @@ struct m68k_ctx final : moira::Moira
 
 	template <typename T> T Read(uint32_t a) const
 	{
+		if (a < M68K_LOWMEM_SIZE)
+		{
+			if (Touches(a, sizeof(T), M68K_LM_TICKS))
+				StoreTicks();
+			else if (Touches(a, sizeof(T), M68K_LM_TIME))
+				StoreTime();
+		}
 		if (!Split(a, sizeof(T)))
 		{
 			T v;
@@ -103,6 +162,25 @@ struct m68k_ctx final : moira::Moira
 	}
 
 	template <typename T> void Write(uint32_t a, T v) const
+	{
+		if (a >= M68K_LOWMEM_SIZE)
+			return Poke<T>(a, v);
+		// the bytes of Ticks or Time that are not written keep the current value, and the offset makes the new one the
+		// current one
+		const bool ticks = Touches(a, sizeof(T), M68K_LM_TICKS);
+		const bool time = !ticks && Touches(a, sizeof(T), M68K_LM_TIME);
+		if (ticks)
+			StoreTicks();
+		else if (time)
+			StoreTime();
+		Poke<T>(a, v);
+		if (ticks)
+			Store32(m_lowmem + M68K_LM_TICKS_OFFSET, Load32(m_lowmem + M68K_LM_TICKS) - HostTicks());
+		else if (time)
+			Store32(m_lowmem + M68K_LM_TIME_OFFSET, Load32(m_lowmem + M68K_LM_TIME) - LocalSeconds());
+	}
+
+	template <typename T> void Poke(uint32_t a, T v) const
 	{
 		if (!Split(a, sizeof(T)))
 		{
@@ -277,5 +355,12 @@ __attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t
 __attribute__((visibility("default"))) void m68k_destroy(m68k_ctx* ctx)
 {
 	delete ctx;
+}
+
+__attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
+{
+	ctx->StoreZone();
+	ctx->StoreTicks();
+	ctx->StoreTime();
 }
 }

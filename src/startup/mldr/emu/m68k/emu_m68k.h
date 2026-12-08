@@ -47,6 +47,43 @@ extern "C" {
 // The size of the block of low-memory globals
 #define M68K_LOWMEM_SIZE 0x10000U
 
+// The clock. Ticks (0x16A, a long word, 1/60 s since startup; Inside Macintosh: Operating System Utilities, TickCount)
+// and Time (0x20C, a long word, seconds since 1 January 1904, in the local time zone as Inside Macintosh defines it) are
+// not stored: a read of any byte of either, by the 68k code or through m68k_clock_sync, makes the block hold the current
+// value first. They come from the host's clocks and an offset each, in the private tail of the block (big-endian):
+//   Ticks = (uint32_t) (CLOCK_MONOTONIC in ns / 1000 * 60 / 1000000) + the long word at M68K_LM_TICKS_OFFSET
+//   Time  = (uint32_t) (CLOCK_REALTIME in s + M68K_TIME_EPOCH_DELTA + the signed long word at M68K_LM_TIME_ZONE)
+//           + the long word at M68K_LM_TIME_OFFSET
+// all modulo 2^32. With the offsets 0, which a zeroed block has, Ticks is what TickCount of Darling's HIToolbox returns
+// and Time is what GetDateTime returns (DateTimeUtils.cpp adds tm_gmtoff). The sources, at the revisions that Darling
+// pins: TickCount (HIToolbox Events.cpp) counts clock_gettime_nsec_np(CLOCK_UPTIME_RAW) in the formula above; libc
+// (59f99371) gen/clock_gettime.c:117-118,131 turns CLOCK_UPTIME_RAW into mach_absolute_time() * numer / denom; xnu
+// (a3aa243f) darling/src/libsystem_kernel/emulation/src/other/mach/lkm.c:210-213 has mach_absolute_time() =
+// darling_ns_to_mach(darling_monotonic_ns()), and darling_monotonic_ns() is CLOCK_MONOTONIC in nanoseconds (lkm.c:196-205);
+// the timebase is chosen for the guest's architecture, 125/3 for arm64 and 1/1 elsewhere (emulation/include/xnu_syscall/
+// mach/impl/mach_time.h:13-19), and a PowerPC guest's is 1/1. So it is CLOCK_MONOTONIC in nanoseconds, unrounded.
+// The zone is tm_gmtoff, read when the engine is created and by m68k_clock_sync, and again by a read or write of Time
+// when it is older than M68K_TIME_ZONE_MAX_AGE seconds (CLOCK_MONOTONIC, stamped at M68K_LM_TIME_ZONE_STAMP), so that a
+// change of daylight saving time gets through. Never in the signal handler.
+// A write by the 68k code to any byte of Ticks or Time takes the current value, replaces those bytes and sets the
+// offset so that the clock goes on from the result, so `Ticks := 0` and a clock set by the program work, and a write of
+// another size (a byte, a word, an odd address that overlaps only some bytes) changes only the bytes it covers. A long
+// word written as two words is two writes, not atomic.
+// The PowerPC side sets the clock the same way, with no call: it writes the offsets, so that its value is the wanted one
+// at that moment (offset = wanted - the formula without the offset).
+#define M68K_LM_TICKS 0x16AU
+#define M68K_LM_TIME 0x20CU
+// The block's last 256 bytes, M68K_LM_PRIVATE to the end, belong to the engine; no Multiversal global is above 0x2000.
+// 0xFF00 is reserved.
+#define M68K_LM_PRIVATE 0xFF00U
+#define M68K_LM_TICKS_OFFSET 0xFF04U
+#define M68K_LM_TIME_OFFSET 0xFF08U
+#define M68K_LM_TIME_ZONE 0xFF0CU
+#define M68K_LM_TIME_ZONE_STAMP 0xFF10U
+#define M68K_TIME_ZONE_MAX_AGE 60U
+// the seconds from 1 January 1904 to 1 January 1970
+#define M68K_TIME_EPOCH_DELTA 2082844800U
+
 // The registers of a 68k thread, in guest memory in big-endian byte order, as m68k_run loads and stores them. The
 // block is at an address of 4-byte alignment, above M68K_LOWMEM_SIZE.
 struct m68k_regs {
@@ -110,8 +147,9 @@ typedef struct m68k_ctx m68k_ctx;
 // Creates an engine for CPU model `model` (M68K_MODEL_*), or returns NULL, after a message on stderr, for an unknown
 // model or an address that does not fit.
 // - `lowmem` is the address of the M68K_LOWMEM_SIZE bytes (at least M68K_LOWMEM_SIZE itself, 4-byte aligned, the whole
-//   block below 4 GiB) that stand for the guest addresses below M68K_LOWMEM_SIZE. It is read, not interpreted, while
-//   the engine is created.
+//   block below 4 GiB) that stand for the guest addresses below M68K_LOWMEM_SIZE. The engine reads the clock's offsets there
+//   and sets the time zone while it is created.
+// - The last 256 bytes of the block are the engine's (M68K_LM_PRIVATE), where the clock keeps its state (see M68K_LM_TICKS).
 // - The stub page: the nstubs 16-bit words at `stubs` (even, at least M68K_LOWMEM_SIZE, the page below 4 GiB, and below
 //   16 MiB for the 68000 and the 68010, whose addresses have 24 bits) are the entries of native routines. The caller
 //   fills them with ILLEGAL; stub 0 is the RETURN stub and stub n the one of native routine n. Fetching the instruction
@@ -128,6 +166,10 @@ m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget);
 
 void m68k_destroy(m68k_ctx* ctx);
+
+// Makes the block of low memory hold the current Ticks and Time, for the code that reads it by address (the accessors of
+// the PowerPC side, LMGetTicks and the like). The 68k code needs no call: its reads of the two are served the same way.
+void m68k_clock_sync(const m68k_ctx* ctx);
 
 // The lowest address and the number of the blocks that the engine's operator new has returned since the library was
 // loaded, for tests; the lowest address is 0 when there were none. A block below 4 GiB is a fatal error.
