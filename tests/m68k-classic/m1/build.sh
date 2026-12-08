@@ -20,10 +20,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TOP=$(cd "$HERE/../../.." && pwd)
 OUT=${1:-${M68K_BUILD_DIR:-$HOME/.cache/m68k-build}/m1}
 TC=${M68K_TC_PREFIX:-$HOME/opt/m68k-toolchain}/bin
-MIN_DISK_MB=2048 MIN_MEM_MB=2048
 
 die() { echo "m1/build.sh: $*" >&2; exit 1; }
-free_mb() { df -Pm "$1" | awk 'NR==2 {print $4}'; }
 
 for t in as ld objcopy; do [[ -x $TC/m68k-elf-$t ]] || die "$TC/m68k-elf-$t not found (run tools/m68k-toolchain/build.sh or set M68K_TC_PREFIX)"; done
 mkdir -p "$OUT"
@@ -50,27 +48,9 @@ for n in 0 1 2 3; do
 	rm -f "$OUT/code$n.all"
 done
 
-# Rez: the in-tree one.
-if [[ -n ${REZ:-} ]]; then
-	REZ=$(realpath -- "$REZ")
-else
-	REZ=$OUT/rez-build/rez/Rez
-	# Always let the build system decide whether Rez is up to date (any Rez source newer than the binary rebuilds it).
-	(( $(free_mb "$OUT") >= MIN_DISK_MB )) || die "less than $MIN_DISK_MB MB free for $OUT: not building Rez"
-	mem_mb=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
-	(( mem_mb >= MIN_MEM_MB )) || die "MemAvailable $mem_mb MB < $MIN_MEM_MB MB: not building Rez"
-	mkdir -p "$OUT/rez-wrap"
-	cat > "$OUT/rez-wrap/CMakeLists.txt" <<CMAKE
-cmake_minimum_required(VERSION 3.16)
-project(m1-rez CXX)
-add_subdirectory("$TOP/src/buildtools/Rez" rez)
-CMAKE
-	[[ -f $OUT/rez-build/build.ninja ]] || cmake -G Ninja -S "$OUT/rez-wrap" -B "$OUT/rez-build" -DCMAKE_BUILD_TYPE=Release \
-		${BOOST_PREFIX:+-DCMAKE_PREFIX_PATH="$BOOST_PREFIX"} > "$OUT/rez-configure.log" 2>&1 \
-		|| { tail -20 "$OUT/rez-configure.log" >&2; die "configuring Rez failed"; }
-	cmake --build "$OUT/rez-build" -j1 > "$OUT/rez-build.log" 2>&1 || { tail -20 "$OUT/rez-build.log" >&2; die "building Rez failed"; }
-fi
-[[ -x $REZ ]] || die "Rez not found at $REZ"
+# Rez: the in-tree one (tests/m68k-classic/common/rez.sh finds or builds it).
+source "$HERE/../common/rez.sh"
+ensure_rez "$TOP" "$OUT" || die "no Rez"
 
 # Rez writes a Basilisk II style pair: an empty data fork rez-out/m1 and the resource fork rez-out/.rsrc/m1.
 rm -rf "$OUT/rez-out"
