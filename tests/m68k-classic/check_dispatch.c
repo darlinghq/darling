@@ -414,9 +414,9 @@ static void reporting(struct sc *s)
 	uint32_t sp, i;
 
 	/* Whichever OS trap has no line in trap-status.tsv now: a trap named here would stop being one when it is mapped. */
-	for (i = 0; i < s->img.nstubs && !unmapped; i++)
-		if (s->img.stubs[i].kind == CLASSIC_STUB_OS && s->img.stubs[i].status == CLASSIC_STATUS_UNMAPPED)
-			unmapped = &s->img.stubs[i];
+	for (i = 0; i < s->e.img.nstubs && !unmapped; i++)
+		if (s->e.img.stubs[i].kind == CLASSIC_STUB_OS && s->e.img.stubs[i].status == CLASSIC_STATUS_UNMAPPED)
+			unmapped = &s->e.img.stubs[i];
 	CHECK("trap-status.tsv leaves at least one OS trap unmapped, for the unmapped-trap check below", unmapped != NULL);
 	if (!unmapped)
 		return;
