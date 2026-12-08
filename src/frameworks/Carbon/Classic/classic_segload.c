@@ -142,6 +142,105 @@ static int far_jt_range(const struct classic_segloader *sl, int16_t id, uint32_t
 	return 1;
 }
 
+struct far_reloc_span {
+	uint32_t start, end;
+};
+
+static int target_overlaps(uint64_t pos, const struct far_reloc_span *spans, unsigned nspans)
+{
+	unsigned i;
+
+	for (i = 0; i < nspans; i++)
+		if (spans[i].end > spans[i].start && pos < spans[i].end && pos + 4 > spans[i].start)
+			return 1;
+	return 0;
+}
+
+/* Decodes (apply == 0) or applies (apply != 0) a compressed far-model relocation stream (RT ch. 10, "Format of
+   Relocation Information"; C54). All targets must be 4-byte longwords inside [SEG_FAR_HEADER, length) and outside spans. */
+static int reloc_stream(uint8_t *host, uint32_t length, uint32_t table_off, uint32_t addend, int apply,
+	const struct far_reloc_span *spans, unsigned nspans, struct far_reloc_span *span_out,
+	int16_t id, const char *kind, struct classic_error *err)
+{
+	uint32_t off = table_off;
+	uint64_t pos = 0;
+
+	if (span_out)
+		*span_out = (struct far_reloc_span){ 0, 0 };
+	if (table_off == 0)
+		return 1;
+	if (table_off < SEG_FAR_HEADER || table_off >= length) {
+		classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation table at 0x%x is outside the %u-byte segment",
+			id, kind, table_off, length);
+		return 0;
+	}
+	for (;;) {
+		uint64_t delta;
+		uint8_t b0;
+
+		if (off >= length) {
+			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation table is unterminated", id, kind);
+			return 0;
+		}
+		b0 = host[off++];
+		if (b0 == 0) {
+			uint8_t b1;
+			uint32_t v;
+
+			if (off >= length) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation entry is truncated", id, kind);
+				return 0;
+			}
+			b1 = host[off++];
+			if (b1 == 0) {
+				if (span_out)
+					*span_out = (struct far_reloc_span){ table_off, off };
+				return 1;
+			}
+			if (!(b1 & 0x80u) || length - off < 3) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation has invalid extended entry", id, kind);
+				return 0;
+			}
+			v = ((uint32_t)(b1 & 0x7Fu) << 24) | ((uint32_t)host[off] << 16)
+				| ((uint32_t)host[off + 1] << 8) | host[off + 2];
+			off += 3;
+			if (v == 0) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation has zero delta", id, kind);
+				return 0;
+			}
+			delta = (uint64_t)v << 1;
+		} else if (b0 & 0x80u) {
+			uint32_t v;
+
+			if (off >= length) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation entry is truncated", id, kind);
+				return 0;
+			}
+			v = ((uint32_t)(b0 & 0x7Fu) << 8) | host[off++];
+			if (v == 0) {
+				classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation has zero delta", id, kind);
+				return 0;
+			}
+			delta = (uint64_t)v << 1;
+		} else {
+			delta = (uint64_t)b0 << 1;
+		}
+		if (delta > length - pos || pos + delta < SEG_FAR_HEADER || length - (pos + delta) < 4) {
+			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation target at 0x%llx is outside code",
+				id, kind, (unsigned long long)(pos + delta));
+			return 0;
+		}
+		pos += delta;
+		if (target_overlaps(pos, spans, nspans)) {
+			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d %s relocation target at 0x%llx overlaps relocation data",
+				id, kind, (unsigned long long)pos);
+			return 0;
+		}
+		if (apply && addend)
+			classic_put32(host + pos, classic_get32(host + pos) + addend);
+	}
+}
+
 /* Loads CODE id (locked), checks its header against the jump table and records it. On failure nothing stays locked. */
 static struct classic_seg *load_code(struct classic_segloader *sl, int16_t id, struct classic_error *err)
 {
@@ -175,6 +274,9 @@ static struct classic_seg *load_code(struct classic_segloader *sl, int16_t id, s
 		goto refuse;
 	}
 	if (header == SEG_FAR) {
+		uint32_t a5_off, pc_off, a5_delta, pc_delta;
+		struct far_reloc_span spans[2];
+
 		far_model = 1;
 		if (length < SEG_FAR_HEADER) {
 			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d is %u bytes, shorter than its %u-byte far header",
@@ -195,11 +297,21 @@ static struct classic_seg *load_code(struct classic_segloader *sl, int16_t id, s
 			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: CODE %d near and far jump table ranges overlap", id);
 			goto refuse;
 		}
-		if (classic_get32(host + FAR_A5_RELOC) || classic_get32(host + FAR_PC_RELOC)) {
-			classic_fail(err, CLASSIC_ERR_UNSUPPORTED,
-				"_LoadSeg: CODE %d has far-model relocation tables, which are not implemented yet", id);
+		a5_off = classic_get32(host + FAR_A5_RELOC);
+		pc_off = classic_get32(host + FAR_PC_RELOC);
+		a5_delta = sl->img->a5 - classic_get32(host + FAR_A5_VAL);
+		pc_delta = address - classic_get32(host + FAR_LOAD_ADDR);
+		if (!reloc_stream(host, length, a5_off, 0, 0, NULL, 0, &spans[0], id, "A5", err)
+			|| !reloc_stream(host, length, pc_off, 0, 0, NULL, 0, &spans[1], id, "segment", err)
+			|| !reloc_stream(host, length, a5_off, 0, 0, spans, 2, NULL, id, "A5", err)
+			|| !reloc_stream(host, length, pc_off, 0, 0, spans, 2, NULL, id, "segment", err)
+			|| !reloc_stream(host, length, a5_off, a5_delta, 1, spans, 2, NULL, id, "A5", err)
+			|| !reloc_stream(host, length, pc_off, pc_delta, 1, spans, 2, NULL, id, "segment", err))
 			goto refuse;
-		}
+		if (a5_off)
+			classic_put32(host + FAR_A5_VAL, sl->img->a5);
+		if (pc_off)
+			classic_put32(host + FAR_LOAD_ADDR, address);
 	} else {
 		first = header;
 		count = classic_get16(host + 2);
