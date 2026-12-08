@@ -35,6 +35,28 @@ add_framework(QuickTime
         ApplicationServices
 )
 
+if (DARLING_PPC)
+	# The ppc slice has the graphics importers (QTGraphicsImporter.c) so far; the Movie Toolbox is not in it yet.
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
+	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
+	darling_ppc_library(QuickTime
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/QTGraphicsImporter.c"
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
+		INCLUDE_DIRECTORIES
+			"${CMAKE_CURRENT_SOURCE_DIR}/include"
+			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		OUTPUT_NAME QuickTime
+		INSTALL_NAME /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics ImageIO QD
+		STATIC_LIBGCC)
+	add_dependencies(QuickTime_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
+	darling_ppc_merge(QuickTime QuickTime)
+endif ()
+
 # The public Movie Toolbox API is 32-bit only.
 # Keep these regression executables out of 64-bit configurations.
 if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
