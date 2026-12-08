@@ -28,6 +28,67 @@ NSString *const NSTextStorageWillProcessEditingNotification =
 NSString *const NSTextStorageDidProcessEditingNotification =
         @"NSTextStorageDidProcessEditingNotification";
 
+// One attribute run of a text storage: a text storage of its own whose text and attributes are those of a stretch of the
+// storage it came from. Reading and editing go through to that storage, so changing the run changes the storage; the run
+// follows its own edits (its range grows and shrinks with them). Edits of the storage made by others do not move it.
+@interface UIFTextStorageAttributeRun : NSTextStorage {
+    NSTextStorage *_parent;
+    NSRange _range;
+}
+- initWithTextStorage: (NSTextStorage *) parent range: (NSRange) range;
+@end
+
+@implementation UIFTextStorageAttributeRun
+
+- initWithTextStorage: (NSTextStorage *) parent range: (NSRange) range {
+    if ((self = [super init]) != nil) {
+        _parent = [parent retain];
+        _range = range;
+    }
+    return self;
+}
+
+- (void) dealloc {
+    [_parent release];
+    [super dealloc];
+}
+
+- (NSString *) string {
+    NSUInteger parentLength = [_parent length];
+    NSRange range = NSIntersectionRange(_range, NSMakeRange(0, parentLength));
+    return [[_parent string] substringWithRange: range];
+}
+
+- (NSDictionary *) attributesAtIndex: (NSUInteger) index effectiveRange: (NSRangePointer) effectiveRange {
+    if (index >= _range.length)
+        [NSException raise: NSRangeException format: @"-[%@ attributesAtIndex:effectiveRange:]: index %lu beyond the run of length %lu", [self class], (unsigned long)index, (unsigned long)_range.length];
+
+    NSRange parentRange;
+    NSDictionary *attributes = [_parent attributesAtIndex: _range.location + index effectiveRange: &parentRange];
+    if (effectiveRange != NULL) {
+        NSRange inRun = NSIntersectionRange(parentRange, _range);
+        *effectiveRange = NSMakeRange(inRun.location - _range.location, inRun.length);
+    }
+    return attributes;
+}
+
+- (void) replaceCharactersInRange: (NSRange) range withString: (NSString *) string {
+    if (NSMaxRange(range) > _range.length)
+        [NSException raise: NSRangeException format: @"-[%@ replaceCharactersInRange:withString:]: range {%lu, %lu} beyond the run of length %lu", [self class], (unsigned long)range.location, (unsigned long)range.length, (unsigned long)_range.length];
+
+    [_parent replaceCharactersInRange: NSMakeRange(_range.location + range.location, range.length) withString: string];
+    _range.length = _range.length - range.length + [string length];
+}
+
+- (void) setAttributes: (NSDictionary *) attributes range: (NSRange) range {
+    if (NSMaxRange(range) > _range.length)
+        [NSException raise: NSRangeException format: @"-[%@ setAttributes:range:]: range {%lu, %lu} beyond the run of length %lu", [self class], (unsigned long)range.location, (unsigned long)range.length, (unsigned long)_range.length];
+
+    [_parent setAttributes: attributes range: NSMakeRange(_range.location + range.location, range.length)];
+}
+
+@end
+
 @implementation NSTextStorage
 
 + (BOOL) supportsSecureCoding {
@@ -269,16 +330,20 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
                  range: NSMakeRange(0, [self length])];
 }
 
-// The scripting property: each attribute run, the longest stretch of text with equal attributes, as a text storage of
-// its own, holding a copy of the run's text and attributes.
+// The scripting property: the attribute runs, in order, each a text storage that is a window onto its stretch of this
+// storage (changing a run changes this storage). A run ends where -attributesAtIndex:effectiveRange: says the attributes
+// stop, so a storage that reports its attributes in pieces gives pieces. An empty storage has no runs.
 - (NSArray *) attributeRuns {
     NSMutableArray *runs = [NSMutableArray array];
     NSUInteger length = [self length], location = 0;
 
     while (location < length) {
         NSRange run;
-        [self attributesAtIndex: location longestEffectiveRange: &run inRange: NSMakeRange(location, length - location)];
-        NSTextStorage *piece = [[NSTextStorage alloc] initWithAttributedString: [self attributedSubstringFromRange: run]];
+        [self attributesAtIndex: location effectiveRange: &run];
+        run = NSIntersectionRange(run, NSMakeRange(location, length - location));
+        if (run.length == 0)
+            run = NSMakeRange(location, 1);
+        UIFTextStorageAttributeRun *piece = [[UIFTextStorageAttributeRun alloc] initWithTextStorage: self range: run];
         [runs addObject: piece];
         [piece release];
         location = NSMaxRange(run);
@@ -286,13 +351,12 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     return runs;
 }
 
-// Replaces the whole contents with the text and attributes of the runs, in order.
+// QUIRK: setting the attribute runs has no effect. Not documented. Evidence (tier 2): black-box observation on macOS 26.7.3
+// and Mac OS X 10.14.4 (x86_64): after -setAttributeRuns: (and after setValue:forKey: with the key attributeRuns) with the
+// runs of another storage, an attributed string, a plain string or an empty array, the storage kept its text and attributes
+// and nothing was raised.
+// Test: tests/src/uifoundation_text_storage_attribute_runs.m
 - (void) setAttributeRuns: (NSArray *) runs {
-    NSMutableAttributedString *joined = [[[NSMutableAttributedString alloc] init] autorelease];
-
-    for (id run in runs)
-        [joined appendAttributedString: run];
-    [self setAttributedString: joined];
 }
 
 @end

@@ -1,8 +1,9 @@
 // CFLAGS: -framework AppKit
 // Copyright (C) 2026 Lubos Dolezel
 //
-// NSTextStorage -attributeRuns (a scripting property): the runs of equal attributes as text storages, in order, and
-// -setAttributeRuns: replacing the contents with the runs' text and attributes.
+// NSTextStorage -attributeRuns (a scripting property): the runs of equal attributes as text storages, in order, each a window
+// onto its stretch of the storage; -setAttributeRuns: has no effect. Every expectation below was observed on macOS 26.7.3
+// and Mac OS X 10.14.4 (x86_64).
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -16,7 +17,7 @@ static int failures;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s: ", #cond); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 // A text storage whose -attributesAtIndex:effectiveRange: reports every character as a run of its own, which the
-// documentation allows (the range need not be the longest one); -attributeRuns must still give the longest runs.
+// documentation allows (the range need not be the longest one).
 @interface PieceStorage : NSTextStorage {
     NSMutableAttributedString *_backing;
 }
@@ -74,36 +75,63 @@ int main(void) {
                     CHECK([font isEqual:fonts[i]] && effective.length == [run length], "run %lu has font %s over %s", (unsigned long)i,
                           [[font description] UTF8String], [NSStringFromRange(effective) UTF8String]);
                 }
+
+                // A run is a window onto the storage: changing it changes the storage (observed on macOS 26.7.3 and 10.14.4).
+                NSTextStorage *first = runs[0];
+                [first replaceCharactersInRange:NSMakeRange(0, 1) withString:@"J"];
+                CHECK([[storage string] isEqual:@"Jello bold world!"], "editing a run did not change the storage: '%s'", [[storage string] UTF8String]);
+                CHECK([[first string] isEqual:@"Jello "], "the edited run reads '%s'", [[first string] UTF8String]);
+                [first replaceCharactersInRange:NSMakeRange(0, 6) withString:@"Hi "];
+                CHECK([[storage string] isEqual:@"Hi bold world!"] && [first length] == 3, "a run that shrank: storage '%s', run length %lu",
+                      [[storage string] UTF8String], (unsigned long)[first length]);
+                // A run does not follow edits made through another one; a fresh read gives the new runs.
+                NSArray *after = [storage attributeRuns];
+                CHECK([after count] == 3 && [[after[1] string] isEqual:@"bold"], "the runs after the edit: %lu", (unsigned long)[after count]);
+
+                [after[1] addAttribute:NSForegroundColorAttributeName value:[NSColor redColor] range:NSMakeRange(0, 2)];
+                CHECK([storage attribute:NSForegroundColorAttributeName atIndex:3 effectiveRange:NULL] != nil, "an attribute added to a run did not reach the storage");
+                CHECK([storage attribute:NSForegroundColorAttributeName atIndex:6 effectiveRange:NULL] == nil, "an attribute added to a run went past its range");
+
+                BOOL raised = NO;
+                @try {
+                    [after[1] replaceCharactersInRange:NSMakeRange(2, 10) withString:@"x"];
+                } @catch (NSException *e) {
+                    raised = [[e name] isEqual:NSRangeException];
+                }
+                CHECK(raised, "an edit beyond the run did not raise NSRangeException");
             }
 
-            // Runs the storage reports in pieces are still the longest runs.
+            // A run ends where -attributesAtIndex:effectiveRange: says the attributes stop (observed on macOS 26.7.3 and
+            // 10.14.4): a storage that reports one character per range gives one run per character.
             PieceStorage *pieces = [[PieceStorage alloc] initWithAttributedString:source];
             NSArray *pieceRuns = [pieces attributeRuns];
-            CHECK([pieceRuns count] == 3, "a storage reporting one character per range gave %lu runs, expected 3", (unsigned long)[pieceRuns count]);
-            CHECK([pieceRuns count] > 2 && [[pieceRuns[2] string] isEqual:@" world!"], "its last run is '%s'",
-                  [pieceRuns count] > 2 ? [[pieceRuns[2] string] UTF8String] : "(none)");
+            CHECK([pieceRuns count] == [source length], "a storage reporting one character per range gave %lu runs, expected %lu",
+                  (unsigned long)[pieceRuns count], (unsigned long)[source length]);
+            CHECK([pieceRuns count] > 0 && [[[pieceRuns lastObject] string] isEqual:@"!"], "its last run is '%s'",
+                  [pieceRuns count] > 0 ? [[[pieceRuns lastObject] string] UTF8String] : "(none)");
             [pieces release];
 
-            // Setting the runs replaces the contents with theirs.
-            NSArray *runs2 = [storage attributeRuns];
+            // An empty storage has no runs; a storage without attributes has one.
+            NSTextStorage *empty = [[NSTextStorage alloc] initWithString:@""];
+            CHECK([[empty attributeRuns] count] == 0, "an empty storage has %lu runs", (unsigned long)[[empty attributeRuns] count]);
+            [empty release];
+            NSTextStorage *bare = [[NSTextStorage alloc] initWithString:@"abc"];
+            CHECK([[bare attributeRuns] count] == 1 && [[[bare attributeRuns][0] string] isEqual:@"abc"], "a storage without attributes: %lu runs",
+                  (unsigned long)[[bare attributeRuns] count]);
+            [bare release];
+
+            // QUIRK pin: setting the runs has no effect, whatever is given (observed on macOS 26.7.3 and 10.14.4).
             NSTextStorage *target = [[NSTextStorage alloc] initWithString:@"old text"];
-            [target setAttributeRuns:@[runs2[1], runs2[0], [[[NSAttributedString alloc] initWithString:@"."] autorelease]]];
-            CHECK([[target string] isEqual:@"boldHello ."], "after setAttributeRuns: the text is '%s'", [[target string] UTF8String]);
-            CHECK([[target attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] isEqual:bold], "the first run lost its font");
-            CHECK([[target attribute:NSFontAttributeName atIndex:4 effectiveRange:NULL] isEqual:plain], "the second run lost its font");
-            CHECK([[target attributeRuns] count] == 3, "the target has %lu runs", (unsigned long)[[target attributeRuns] count]);
-
-            [target setAttributeRuns:@[]];
-            CHECK([target length] == 0, "setting no runs left %lu characters", (unsigned long)[target length]);
-            CHECK([[target attributeRuns] count] == 0, "an empty storage has %lu runs", (unsigned long)[[target attributeRuns] count]);
-
-            BOOL raised = NO;
-            @try {
-                [target setAttributeRuns:@[@"not an attributed string"]];
-            } @catch (NSException *e) {
-                raised = [[e name] isEqual:NSInvalidArgumentException];
+            NSArray *given[] = {
+                [storage attributeRuns],
+                @[[[[NSAttributedString alloc] initWithString:@"XY"] autorelease]],
+                @[@"a plain string"],
+                @[],
+            };
+            for (NSUInteger i = 0; i < sizeof given / sizeof given[0]; i++) {
+                [target setAttributeRuns:given[i]];
+                CHECK([[target string] isEqual:@"old text"], "after setAttributeRuns: (case %lu) the text is '%s'", (unsigned long)i, [[target string] UTF8String]);
             }
-            CHECK(raised, "a run that is not an attributed string did not raise NSInvalidArgumentException");
             [target release];
         }
         [storage release];
