@@ -32,9 +32,9 @@ static void fake_flush(void *ctx, uint32_t address, uint32_t length)
 	(void)ctx; (void)address; (void)length;
 }
 
-static struct { unsigned calls; uint32_t code, args[CFM_MM_REG_PARAMS], r3; } invoked;
+static struct { unsigned calls; uint32_t code, args[CFM_INVOKE_ARGS], r3; } invoked;
 
-static uint32_t fake_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS])
+static uint32_t fake_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS])
 {
 	(void)ctx;
 	invoked.calls++;
@@ -135,8 +135,8 @@ static void test_call(void)
 	CHECK("a call goes to the descriptor with the arguments and the result comes back", cfm_call_universal(&u,
 		fake_invoke, NULL, d, info2, args, &r) == CFM_MM_OK && invoked.calls == 1 && invoked.code == d
 		&& invoked.args[0] == 30 && invoked.args[1] == 12 && r == 0x1234ABCDu);
-	CHECK("only the declared parameters are passed, the other slots are 0", invoked.args[2] == 0 && invoked.args[3] == 0
-		&& invoked.args[4] == 0 && invoked.args[5] == 0);
+	CHECK("only the declared parameters are passed, the other slots are 0, r9 and r10 included", invoked.args[2] == 0
+		&& invoked.args[3] == 0 && invoked.args[4] == 0 && invoked.args[5] == 0 && invoked.args[6] == 0 && invoked.args[7] == 0);
 	CHECK("a one-byte result is narrowed, zero-extended (GUESS M3)", cfm_call_universal(&u, fake_invoke, NULL, d,
 		C_STACK | RESULT_1, args, &r) == CFM_MM_OK && r == 0xCDu);
 	CHECK("a two-byte result too", cfm_call_universal(&u, fake_invoke, NULL, d, C_STACK | RESULT_2, args, &r) == CFM_MM_OK
