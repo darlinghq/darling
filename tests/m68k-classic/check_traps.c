@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The stub page, the vectors and the two trap tables, read back through guest addresses as the 68k sees them. */
 #include "classic_be.h"
+#include "classic_dispatch_code.h"
 #include "classic_internal.h"
 #include "classic_test.h"
 
@@ -39,10 +40,16 @@ int main(void)
 	CHECK("build", build(&x, &img, &err) == CLASSIC_OK);
 	unimpl = tb_entry(&img, 0xA89F & 0x3FF);
 
-	CHECK("vector 0x28 is the dispatcher region", classic_get32(classic_image_at(&img, 0x28, 4)) == img.dispatcher);
-	CHECK("the dispatcher region is in the support region and is ILLEGAL until L4a", classic_image_at(&img, img.dispatcher, 2)
-		&& classic_get16(classic_image_at(&img, img.dispatcher, 2)) == 0x4AFC);
-	CHECK("the dispatcher region ends before the stubs", img.dispatcher + CLASSIC_DISPATCH_SIZE <= img.native_base);
+	CHECK("vector 0x28 is the dispatcher's entry for a 68030", classic_get32(classic_image_at(&img, 0x28, 4)) == img.dispatcher
+		&& img.dispatcher == img.support.address);
+	CHECK("the dispatcher region holds the dispatcher's words and is ILLEGAL after them", classic_image_at(&img, img.dispatcher, 2)
+		&& classic_get16(classic_image_at(&img, img.dispatcher, 2)) == classic_dispatch_words[0]
+		&& classic_get16(classic_image_at(&img, img.support.address + sizeof classic_dispatch_words - 2, 2))
+			== classic_dispatch_words[sizeof classic_dispatch_words / 2 - 1]
+		&& classic_get16(classic_image_at(&img, img.support.address + sizeof classic_dispatch_words, 2)) == 0x4AFC);
+	CHECK("the dispatcher region ends before the stubs", img.support.address + CLASSIC_DISPATCH_SIZE <= img.native_base);
+	CHECK("its S = 0 report is vector 10's stub", img.support.address + CLASSIC_DISPATCH_OFFSET + CLASSIC_DISPATCH_REPORT_AT == classic_stub_address(&img, 1 + CLASSIC_LINE_A_VECTOR)
+		&& img.stubs[1 + CLASSIC_LINE_A_VECTOR].kind == CLASSIC_STUB_VECTOR && img.stubs[1 + CLASSIC_LINE_A_VECTOR].index == CLASSIC_LINE_A_VECTOR);
 	CHECK("stub 0 returns", img.stubs[0].kind == CLASSIC_STUB_RETURN);
 	for (i = 0; i < CLASSIC_VECTORS; i++) {
 		const struct classic_stub *s = stub_of(&img, classic_get32(classic_image_at(&img, 4 * i, 4)));
@@ -88,6 +95,15 @@ int main(void)
 	}
 	CHECK("ROMBase points at the identity block", classic_get32(classic_image_at(&img, 0x2AE, 4)) == img.identity
 		&& !memcmp(classic_image_at(&img, img.identity, 7), "Darling", 7));
+	classic_image_free(&img);
+
+	fx_init(&x);
+	x.opt.model = CLASSIC_MODEL_68000;
+	x.host.start = 0x00800000u;  /* a 68000 reaches 24 bits */
+	CHECK("build for a 68000", build(&x, &img, &err) == CLASSIC_OK);
+	CHECK("a 68000 enters after the frame normalisation, which only the 8-byte frames of later models need",
+		classic_get32(classic_image_at(&img, 0x28, 4)) == img.support.address + CLASSIC_DISPATCH_68000_ENTRY
+		&& CLASSIC_DISPATCH_68000_ENTRY > 0);
 	classic_image_free(&img);
 
 	fx_init(&x);

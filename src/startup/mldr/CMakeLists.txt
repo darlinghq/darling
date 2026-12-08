@@ -438,23 +438,31 @@ if (DARLING_EMU_PPC)
 		message(FATAL_ERROR "DARLING_EMU_GUESTS has ppc, which needs src/external/dolphin-ppc "
 			"(git submodule update --init src/external/dolphin-ppc)")
 	endif()
-	add_subdirectory(${DOLPHIN_PPC_DIR} ${CMAKE_BINARY_DIR}/src/external/dolphin-ppc EXCLUDE_FROM_ALL)
-	add_library(darling-ppc SHARED emu/ppc/backend/darling_ppc.cpp)
-	set_target_properties(darling-ppc PROPERTIES
-		CXX_STANDARD 23
-		CXX_STANDARD_REQUIRED ON
-		CXX_VISIBILITY_PRESET hidden
-		VISIBILITY_INLINES_HIDDEN ON
-	)
-	target_link_libraries(darling-ppc PRIVATE dolphin-ppc)
-	target_link_options(darling-ppc PRIVATE -Wl,--no-undefined)
-	install(TARGETS darling-ppc DESTINATION libexec/darling/lib)
+	add_subdirectory(emu/ppc/backend)
 
 	add_executable(mldr_ppc_backend_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_backend.c)
 	target_include_directories(mldr_ppc_backend_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_link_libraries(mldr_ppc_backend_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
 	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+	# the same test on each core DARLING_PPC_CORE can name (the one above runs the default); the JIT is the host's, if
+	# the dolphin-ppc checkout has it
+	add_test(NAME mldr_ppc_backend_interpreter COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend_interpreter PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=interpreter")
+	add_test(NAME mldr_ppc_backend_cached COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend_cached PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=cached")
+	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+		set(PPC_JIT_SOURCE JitArm64/Jit.cpp)
+	else()
+		set(PPC_JIT_SOURCE Jit64/Jit.cpp)
+	endif()
+	if (EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+		add_test(NAME mldr_ppc_backend_jit COMMAND mldr_ppc_backend_test)
+		set_tests_properties(mldr_ppc_backend_jit PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit")
+	endif()
 
 	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's
 	# emu_ppc_align.c carries the access out
@@ -473,6 +481,9 @@ if (DARLING_EMU_PPC)
 	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
 	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+
+	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
+	add_subdirectory(emu/m68k)
 endif()
 
 if (WITH_FEXCORE)

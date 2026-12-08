@@ -20,6 +20,7 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from glue import Glue, GlueError  # noqa: E402
+import cfm68k  # noqa: E402
 from layout import PASCAL_BYTE1_OFFSET, PASCAL_ENUM1_OFFSET, Excluded, Types  # noqa: E402
 
 # Entries whose comment or name says the value was invented, guessed, read off a disassembly or
@@ -356,7 +357,11 @@ def main(argv=None):
         if check:
             with open(a.check, "w") as g:
                 g.write(check)
-    for name, (kind, f) in sorted(emit_traps(a.out, traps, inl, disps, ty).items()):
+    one = emit_traps(a.out, traps, inl, disps, ty)
+    imps = cfm68k.imports(entries, ty, guessed)
+    cfm68k.emit(a.out, imps)
+    one.update({t: (ONE_BYTE_GUESS[k], ty.files.get(t, "")) for r in imps for t, k in r["onebyte"] if k in ONE_BYTE_GUESS})
+    for name, (kind, f) in sorted(one.items()):
         guessed.append((kind, name, f, ONE_BYTE_REASON[kind]))
     lm, bad = lowmem_rows(entries, ty)
     lay, more = layout_rows(ty, guessed)
@@ -382,7 +387,7 @@ def main(argv=None):
     for f in sorted(count):
         print("classic-gen: %-22s traps=%-4d lowmem=%-4d structs=%-4d funptrs=%d" % (
             f, *(count[f][k] for k in ("traps", "lowmem", "struct", "funptr"))))
-    print("classic-gen: %d traps, %d lowmem, %d guessed" % (len(traps), len(lm), len(guessed)))
+    print("classic-gen: %d traps, %d lowmem, %d cfm68k imports, %d guessed" % (len(traps), len(lm), len(imps), len(guessed)))
     return 1 if bad else 0
 
 

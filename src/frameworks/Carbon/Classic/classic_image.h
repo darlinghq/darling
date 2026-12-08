@@ -96,7 +96,8 @@ struct classic_region {
 };
 
 /* What a native stub stands for. Stub 0 is the return stub that ends a nested run, stubs 1 to 64 are the exception
-   vectors (stub 1 + n for vector n, a report that the app took an exception nobody handles), and one stub follows
+   vectors (stub 1 + n for vector n, a report that the app took an exception nobody handles; vector 10's, stub 11, is also
+   where the dispatcher ends when the application runs in user mode), and one stub follows
    for every OS and Toolbox trap slot that exists, in table order. */
 enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX };
 
@@ -120,7 +121,8 @@ struct classic_stub {
 struct classic_image {
 	struct classic_region lowmem;  /* address is where the host put the block, not 0 */
 	uint64_t address_limit;        /* the end no region may pass: 16 MiB for a 68000 or 68010, else 4 GiB */
-	/* The stub page: the 68k dispatcher's reserved region (vector 10 points at its start, task L4a fills it),
+	/* The stub page: the 68k dispatcher's region (classic_dispatch.s; `dispatcher` is its entry for the model, the address
+	   vector 10 holds),
 	   the Darling identity block ROMBase points at, then nstubs stubs of one ILLEGAL word each, stub n at
 	   native_base + 2 * n. The engine is created with native_base and nstubs. */
 	struct classic_region support;

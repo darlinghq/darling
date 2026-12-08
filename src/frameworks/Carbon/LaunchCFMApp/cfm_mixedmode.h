@@ -16,6 +16,7 @@
 enum { CFM_ISA_M68K = 0, CFM_ISA_POWERPC = 1 };  /* kM68kISA, kPowerPCISA */
 enum { CFM_MM_MAX_PARAMS = 13 };                  /* the parameters a ProcInfoType can describe */
 enum { CFM_MM_REG_PARAMS = 6 };                   /* those CallUniversalProc takes: the ones in r5 to r10 (GUESS M4) */
+enum { CFM_INVOKE_ARGS = 8 };                     /* the registers of a Mach-O call, r3 to r10: what a cfm_invoke passes */
 
 enum cfm_mm_status {
 	CFM_MM_OK,
@@ -49,9 +50,9 @@ const char *cfm_mm_message(enum cfm_mm_status status);
 enum cfm_mm_status cfm_new_routine_descriptor(struct cfm_upp *u, uint32_t proc, uint32_t proc_info, uint32_t isa,
 	uint32_t *descriptor);
 
-/* Runs the code at code with args as the first parameters of a Mach-O call (r3 to r8) and returns r3. The launcher
+/* Runs the code at code with args as the parameters of a Mach-O call (r3 to r10) and returns r3. The launcher
    casts and calls; a test records. Every slot is passed, the unused ones 0. */
-typedef uint32_t (*cfm_invoke)(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS]);
+typedef uint32_t (*cfm_invoke)(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS]);
 
 /* CallUniversalProc(proc, procInfo, ...), with the parameters r5 to r10 held (args, CFM_MM_REG_PARAMS of them). proc must
    be a descriptor of u, and proc_info must describe at most CFM_MM_REG_PARAMS parameters: a bridge routine sees r3 to

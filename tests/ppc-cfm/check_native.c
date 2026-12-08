@@ -123,7 +123,7 @@ static void test_init(void)
 	if (why != NULL)
 		return;
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
-		&& n.env.call != NULL && n.env.guest != NULL && n.env.init_cursor != NULL);
+		&& n.env.call != NULL && n.env.guest != NULL && n.env.init_cursor != NULL && n.env.host == &h);
 	CHECK("the current port is what GetPort answers", n.qd.the_port(n.qd.ctx) == 0x0BADF00Du);
 	n.qd.pattern(n.qd.ctx, CFM_QD_WHITE, rec);
 	CHECK("white is GetQDGlobalsWhite's", bytes_are(rec, 8, 0x10));
@@ -201,16 +201,16 @@ static void test_guest(void)
 	cfm_upp_destroy(&n.upp);
 }
 
-static uint32_t sum6(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f)
+static uint32_t sum8(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h)
 {
-	return a + 10 * b + 100 * c + 1000 * d + 10000 * e + 100000 * f;
+	return a + 10 * b + 100 * c + 1000 * d + 10000 * e + 100000 * f + 1000000 * g + 10000000 * h;
 }
 
 static void test_call(void)
 {
-	static const uint32_t args[CFM_MM_REG_PARAMS] = { 1, 2, 3, 4, 5, 6 };
+	static const uint32_t args[CFM_INVOKE_ARGS] = { 1, 2, 3, 4, 5, 6, 7, 8 };
 
-	CHECK("a guest routine gets the six words as its first parameters", cfm_native_call(sum6, args) == 654321u);
+	CHECK("a guest routine gets the eight words as its parameters, r9 and r10 included", cfm_native_call(sum8, args) == 87654321u);
 }
 
 /* ---- the lookup walk ---- */

@@ -171,7 +171,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define CLASSIC_PASCAL_BYTE1_OFFSET 1", text)
         # IM enumerations (GrafVerb) and one-byte types IM does not describe (Verb) are listed once per type, only for
         # Pascal traps; a plain uint8_t, an IM-named byte (DateDelta is a char) and a register-only type are not
-        guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:]]
+        guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:] if not ln.startswith("cfm68k")]
         self.assertEqual(sorted(guess), [["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"], ["pascal-enum1", "GrafVerb"]])
 
     def test_selector_dispatcher(self):
@@ -233,12 +233,12 @@ class GenTest(unittest.TestCase):
             self.assertNotIn(real, guess)
         self.assertEqual((self.trap("AESizeOfParam")["dispatcher"], self.trap("AESizeOfParam")["selector"]), ("Pack8", 0x829))
         kinds = [ln.split("\t")[0] for ln in self.read("GUESS.tsv").splitlines()[1:]]
-        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (7, 1))  # used by Pascal traps
+        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (7, 2))  # used by Pascal traps (ISAType) and imports (UInt8)
         self.assertIn("GrafVerb", guess)
         self.assertIn("DateForm", guess)
         self.assertNotIn("DateDelta", guess)  # a char: IM's Byte rule applies
         self.assertIn("IM does not describe", guess["ISAType"])
-        self.assertEqual(len(kinds) - 7 - 1 - kinds.count("funptr"), 36)
+        self.assertEqual(len(kinds) - 7 - 2 - kinds.count("funptr") - kinds.count("cfm68k"), 36)
         self.assertEqual(sum("Private.a" in why for why in guess.values()), 14)
 
     def test_layouts_match_yaml_size(self):

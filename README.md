@@ -41,6 +41,8 @@ an AppKit implementation and an initial Metal backend powered by Vulkan translat
 
 The code of Darling is licensed under [GNU GPL 3.0](https://github.com/darlinghq/darling/blob/master/LICENSE). Individual submodules may be licensed differently, as indicated within each of them.
 
+The 68k engine that runs classic Mac OS applications builds on [Moira](https://github.com/dirkwhoffmann/Moira), a Motorola 68000 to 68040 emulator by Dirk W. Hoffmann, licensed under the MIT License (its floating-point code includes excerpts of SoftFloat, BSD-3-Clause).
+
 ## Install
 
 Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases).

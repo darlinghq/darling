@@ -7,10 +7,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)
 	project(classic-image C)
 	enable_testing()
-	set(CLASSIC_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../..)
-else()
-	set(CLASSIC_ROOT ${CMAKE_SOURCE_DIR})
 endif()
+# The repository root is found from this file, so that a small project can include this directory (the 68k engine's tests do).
+get_filename_component(CLASSIC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../.. ABSOLUTE)
 
 set(CLASSIC_DEFS ${CLASSIC_ROOT}/src/external/multiversal/defs)
 if(NOT EXISTS ${CLASSIC_DEFS})
@@ -64,6 +63,11 @@ foreach(check lowmem traps kind world)
 	target_link_libraries(test_classic_${check} PRIVATE classic_image)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# The bytes of the 68k trap dispatcher embedded in classic_dispatch_code.h are what the assembler makes of
+# classic_dispatch.s (skipped, exit 77, without the m68k-elf binutils of tools/m68k-toolchain).
+add_test(NAME classic_dispatch_array COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-dispatch/regen.py --check)
+set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.

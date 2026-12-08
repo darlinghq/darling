@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The import resolution of LaunchCFMApp (cfm_resolve.c) against a fake host: the library table, the five
    symbol classes of Table 8-3 and what a failed import records for the message. */
+#include "cfm_adapt.h"
 #include "cfm_bridge.h"
 #include "cfm_resolve.h"
 #include "cfm_test.h"
@@ -24,6 +25,9 @@ static const struct { const char *path, *name; uint32_t address; } symbols[] = {
 	{ CARBONCORE, "Gestalt", 0x11110001u },
 	{ CARBONCORE, "InitGraf", 0x33330001u },  /* a name that the bridge answers first */
 	{ COREFOUNDATION, "CFRetain", 0x44440001u },
+	{ LIBSYSTEM, "qsort", 0x50000010u },          /* takes a procedure pointer, and has an adapter */
+	{ LIBSYSTEM, "pthread_create", 0x50000020u },  /* takes one, and has none */
+	{ CARBONCORE, "MPCreateTask", 0x50000030u },
 };
 
 /* a host that has the images and symbols above and counts and records every call */
@@ -394,6 +398,65 @@ static void test_bridge(void)
 		find_lib(&g, "InterfaceLib", 0) == 0 && streq(g.r.miss.image, QD));
 }
 
+/* A function that takes a procedure pointer resolves to its adapter, or the import is refused naming the parameter */
+static void test_adapters(void)
+{
+	struct rig g;
+	uint32_t a = 0xFFFFFFFFu;
+	char msg[200];
+
+	rig_init(&g);
+	CHECK("an adapted function resolves", find_sym(&g, "StdCLib", "qsort", PEF_SYMBOL_TVECT, 0, &a) == 1);
+	CHECK("through the host's bridge, with the adapter's routine, after the images were asked", g.f.bridge_calls == 1
+		&& g.f.bridged == &cfm_adapter_find("StdCLib", "qsort")->routine && g.f.lookup_calls == 1);
+	CHECK("its vector is {the bridge entry, 0}", a == TVECT_BASE && be32(g.f.tvect[0]) == BRIDGE_ENTRY
+		&& be32(g.f.tvect[0] + 4) == 0);
+	CHECK("and nothing is recorded", g.r.miss.reason == CFM_MISS_NONE);
+
+	rig_init(&g);
+	CHECK("an adapter is for its CFM library: MPCreateTask from CarbonLib has one", find_sym(&g, "CarbonLib", "MPCreateTask",
+		PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.bridged == &cfm_adapter_find("CarbonLib", "MPCreateTask")->routine);
+	rig_init(&g);
+	CHECK("and from InterfaceLib, the same images without a row, is refused with its parameter", find_sym(&g, "InterfaceLib",
+		"MPCreateTask", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 0
+		&& streq(g.r.miss.symbol, "MPCreateTask") && g.f.bridge_calls == 0);
+	CHECK("the message names the parameter, the symbol and the library", (cfm_miss_message(&g.r.miss, msg, sizeof msg),
+		strstr(msg, "parameter 0 of \"MPCreateTask\" in \"InterfaceLib\"") != NULL));
+
+	rig_init(&g);
+	CHECK("a function with no adapter at all is refused, with the index of its procedure pointer", find_sym(&g, "StdCLib",
+		"pthread_create", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 2
+		&& streq(g.r.miss.symbol, "pthread_create") && streq(g.r.miss.library, "StdCLib") && g.f.bridge_calls == 0);
+	rig_init(&g);
+	CHECK("a weak one is left 0 and records nothing, like any weak miss", find_sym(&g, "StdCLib", "pthread_create",
+		PEF_SYMBOL_TVECT, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_NONE && g.f.bridge_calls == 0);
+
+	rig_init(&g); g.host.bridge = NULL;
+	CHECK("a host with no bridge cannot place the adapter: the import is refused with the parameter, and the reason says so",
+		find_sym(&g, "StdCLib", "qsort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_ADAPTER
+		&& g.r.miss.param == 3);
+	rig_init(&g); g.f.bridge_refuses = 1;
+	CHECK("so does one that refuses to", find_sym(&g, "StdCLib", "qsort", PEF_SYMBOL_TVECT, 0, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_ADAPTER && g.r.miss.param == 3);
+	rig_init(&g); g.host.bridge = NULL;
+	CHECK("a weak adapted import is left 0 quietly in such a host", find_sym(&g, "StdCLib", "qsort", PEF_SYMBOL_TVECT, 1, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_NONE);
+
+	rig_init(&g);
+	CHECK("a name that the images do not have is a missing symbol, whatever its parameters", find_sym(&g, "StdCLib", "bsearch",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL);
+	rig_init(&g);
+	CHECK("an adapted function imported as a routine address (class 0) is a class miss, as any bridged routine", find_sym(&g,
+		"StdCLib", "qsort", PEF_SYMBOL_CODE, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CLASS);
+	rig_init(&g);
+	CHECK("an import as data (class 1) is left alone: the address of the Mach-O function, no adapter, no miss", find_sym(&g,
+		"StdCLib", "qsort", PEF_SYMBOL_DATA, 0, &a) == 1 && a == 0x50000010u && g.f.bridge_calls == 0
+		&& g.r.miss.reason == CFM_MISS_NONE);
+	rig_init(&g);
+	CHECK("a name with no procedure pointer is not touched", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.bridge_calls == 0 && be32(g.f.tvect[0]) == 0x12345678u);
+}
+
 static void test_messages(void)
 {
 	char buf[200];
@@ -415,6 +478,14 @@ static void test_messages(void)
 	m.reason = CFM_MISS_MEMORY;
 	CHECK("a vector that could not be allocated is named", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
 		"no memory for the transition vector of symbol \"nosuch\" in \"StdCLib\"") == 0));
+	m.reason = CFM_MISS_CALLBACK; m.param = 3; m.symbol = "qsort";
+	CHECK("a procedure pointer with no adapter is named with its parameter", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
+		"parameter 3 of \"qsort\" in \"StdCLib\" is a procedure pointer, and nothing converts a PEF transition vector for the "
+		"Mach-O function") == 0));
+	m.reason = CFM_MISS_ADAPTER;
+	CHECK("an adapter that the host cannot place is named with its parameter", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
+		"parameter 3 of \"qsort\" in \"StdCLib\" is a procedure pointer, and the host cannot place the adapter that converts it")
+		== 0));
 	m.reason = CFM_MISS_NONE;
 	CHECK("no miss is an empty message", cfm_miss_message(&m, buf, sizeof buf) == 0 && buf[0] == 0);
 	m.reason = CFM_MISS_LIBRARY;
@@ -429,6 +500,7 @@ int main(void)
 	test_symbol_classes();
 	test_symbol_failures();
 	test_bridge();
+	test_adapters();
 	test_messages();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

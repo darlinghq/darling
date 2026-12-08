@@ -253,32 +253,46 @@ run_test mldr_ppc_commpage_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_
 	"$emu_dir/ppc/emu_ppc_commpage.c" "$emu_dir/emu_guest_alloc32.c"
 covered_ctest+=(mldr_ppc_commpage)
 
-# the PowerPC backend, libdarling-ppc.so: the dolphin-ppc interpreter and emu/ppc/backend/darling_ppc.cpp. The sources
-# below mirror DOLPHIN_PPC_SOURCES in dolphin-ppc's CMakeLists.txt for aarch64; the drift guard at the end compares them.
+# the PowerPC backend, libdarling-ppc.so: the dolphin-ppc cores and emu/ppc/backend/darling_ppc.cpp. The sources are the
+# ones dolphin-ppc's CMakeLists.txt builds for aarch64: DOLPHIN_PPC_SOURCES and the list its aarch64 branch adds (the JIT,
+# once the checkout has it), so a source added there cannot be missing here.
 dolphin_ppc_dir=${DOLPHIN_PPC_DIR:-$root/src/external/dolphin-ppc}
-dolphin_ppc_srcs=(Source/Core/Common/FloatUtils.cpp Source/Core/Common/Arm64FPURoundMode.cpp
-	Source/Core/Core/PowerPC/ConditionRegister.cpp Source/Core/Core/PowerPC/PowerPC.cpp
-	Source/Core/Core/PowerPC/Interpreter/Interpreter.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_Branch.cpp
-	Source/Core/Core/PowerPC/Interpreter/Interpreter_FloatingPoint.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_Integer.cpp
-	Source/Core/Core/PowerPC/Interpreter/Interpreter_LoadStore.cpp Source/Core/Core/PowerPC/Interpreter/Interpreter_SystemRegisters.cpp
-	Source/Core/Core/PowerPC/Interpreter/Interpreter_Tables.cpp)
-dolphin_ppc_other_host_srcs=(Source/Core/Common/x64FPURoundMode.cpp)
-covered_ctest+=(mldr_ppc_backend mldr_ppc_align)
+dolphin_ppc_srcs=()
+if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
+	mapfile -t dolphin_ppc_srcs < <(awk '
+		/set\(DOLPHIN_PPC_SOURCES/ {listed = 1}
+		/^\)/ {listed = 0}
+		/elseif.*CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64/ && !seen {listed = 1; seen = 1}
+		/^else\(\)/ {listed = 0}
+		listed && match($0, /Source\/[A-Za-z0-9_\/]*\.cpp/) {print substr($0, RSTART, RLENGTH)}' "$dolphin_ppc_dir/CMakeLists.txt")
+fi
+covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align)
 if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	echo "== building dolphin-ppc from $dolphin_ppc_dir"
 	ppc_obj=$out/ppc_backend_obj
 	mkdir -p "$ppc_obj"
 	ppc_ok=1
 	ppc_objs=()
-	# -ffp-contract=off: a guest fmul and fadd each round, so the compiler must not fuse them
+	# -ffp-contract=off: a guest fmul and fadd each round, so the compiler must not fuse them; _M_ARM_64 is dolphin-ppc's
+	# name for the host architecture
 	for src in "${dolphin_ppc_srcs[@]/#/$dolphin_ppc_dir/}" "$emu_dir/ppc/backend/darling_ppc.cpp"; do
 		obj=$ppc_obj/$(echo "${src#"$dolphin_ppc_dir"/}" | tr / _).o
 		"$cxx" -std=c++23 -g -O2 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -ffp-contract=off \
-			"-I$dolphin_ppc_dir/Source/Core" -c -o "$obj" "$src" > "$ppc_obj.log" 2>&1 || { cat "$ppc_obj.log"; ppc_ok=0; }
+			-D_M_ARM_64=1 "-I$dolphin_ppc_dir/Source/Core" -c -o "$obj" "$src" > "$ppc_obj.log" 2>&1 || { cat "$ppc_obj.log"; ppc_ok=0; }
 		ppc_objs+=("$obj")
 	done
-	if [ $ppc_ok = 1 ] && "$cxx" -shared -Wl,--no-undefined -o "$out/libdarling-ppc.so" "${ppc_objs[@]}" > "$ppc_obj.log" 2>&1; then
+	if [ $ppc_ok = 1 ] && "$cxx" -shared -Wl,--no-undefined -o "$out/libdarling-ppc.so" "${ppc_objs[@]}" -lfmt -pthread > "$ppc_obj.log" 2>&1; then
+		# the default core, then each one DARLING_PPC_CORE names; the JIT only when the checkout has it
+		ppc_cores=(interpreter cached)
+		case " ${dolphin_ppc_srcs[*]} " in
+		*/JitArm64/Jit.cpp\ *) ppc_cores+=(jit) ;;
+		*) echo "== mldr_ppc_backend_jit_test: SKIP (no JIT in $dolphin_ppc_dir)"; skipped=$((skipped + 1)) ;;
+		esac
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_backend_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
+		for core in "${ppc_cores[@]}"; do
+			DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
+				"$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
+		done
 		# misaligned floating-point and multiple-word accesses: the test links emu_ppc_align.c against the same backend
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_align_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_align.c" \
 			"$emu_dir/ppc/emu_ppc_align.c" "-L$out" -ldarling-ppc -lm
@@ -387,23 +401,9 @@ for registered in $registered_mldr; do
 	esac
 done
 
-# the dolphin-ppc sources this script compiles are the ones its CMakeLists.txt names (the round mode file of
-# the other host architecture aside); a source added there and missing here would fail to link, or worse, be missing
-if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
-	registered_dolphin=$(grep -o 'Source/[A-Za-z0-9_/]*\.cpp' "$dolphin_ppc_dir/CMakeLists.txt" | sort -u)
-	[ -n "$registered_dolphin" ] || guard_fail "drift guard: no sources found in $dolphin_ppc_dir/CMakeLists.txt"
-	for registered in $registered_dolphin; do
-		case " ${dolphin_ppc_srcs[*]} ${dolphin_ppc_other_host_srcs[*]} " in
-		*" $registered "*) ;;
-		*) guard_fail "drift guard: $registered is built by dolphin-ppc's CMakeLists.txt but not by this script" ;;
-		esac
-	done
-	for built in "${dolphin_ppc_srcs[@]}"; do
-		case " $registered_dolphin " in
-		*[[:space:]]"$built"[[:space:]]*) ;;
-		*) guard_fail "drift guard: $built is built by this script but not named in dolphin-ppc's CMakeLists.txt" ;;
-		esac
-	done
+# the dolphin-ppc sources are read from its CMakeLists.txt above; an empty list means the awk no longer matches it
+if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ] && [ ${#dolphin_ppc_srcs[@]} = 0 ]; then
+	guard_fail "drift guard: no sources found for aarch64 in $dolphin_ppc_dir/CMakeLists.txt"
 fi
 
 echo

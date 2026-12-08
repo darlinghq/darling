@@ -16,7 +16,7 @@
 /* PEFRUN_MAX_BRIDGES is the number of bridge routine entries the host hands out (a real application imports about 30; each
    import is an entry), PEFRUN_MAX_BRIDGE_CALLS the number of calls to them that are recorded. The default arena fits files of a few
    megabytes (the real samples are 230 to 750 KB, and the file, its sections and the stack share the arena). */
-enum { PEFRUN_MAX_CALLS = 8, PEFRUN_MAX_REGIONS = 32, PEFRUN_MAX_BRIDGES = 64, PEFRUN_MAX_BRIDGE_CALLS = 4096,
+enum { PEFRUN_MAX_CALLS = 16, PEFRUN_MAX_REGIONS = 32, PEFRUN_MAX_BRIDGES = 64, PEFRUN_MAX_BRIDGE_CALLS = 4096,
 	PEFRUN_MAX_FLUSHES = 16, PEFRUN_DEFAULT_ARENA = 0x800000, PEFRUN_MIN_ARENA = 0x40000, PEFRUN_MAX_ARENA = 0x40000000 };
 
 /* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
@@ -78,9 +78,9 @@ int pefrun_use_gate(struct cfm_host *host, struct cfm_gate *gate, struct cfm_bri
 uint32_t pefrun_call_macho(uint32_t entry, uint32_t arg);
 /* The same with args as r3 up (nargs of them, at least 1): a Mach-O function with several parameters, such as cfm_call.s */
 uint32_t pefrun_call_macho_n(uint32_t entry, const uint32_t *args, unsigned nargs);
-/* The same for a bridge routine to call a guest routine with r3 to r8 = args (a cfm_invoke, cfm_mixedmode.h): runs the
+/* The same for a bridge routine to call a guest routine with r3 to r10 = args (a cfm_invoke, cfm_mixedmode.h): runs the
    guest nested inside the call that reached the routine. Returns r3. */
-uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_MM_REG_PARAMS]);
+uint32_t pefrun_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_INVOKE_ARGS]);
 /* Calls the vectors registered with at_exit, in the order registered (cfm_host.h says no more) */
 void pefrun_run_exit_handlers(void);
 

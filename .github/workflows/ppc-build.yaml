@@ -4,7 +4,8 @@ name: PowerPC slice build
 #
 #   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with Darling's own ld64,
 #   - ppc_slice_thin, ppc_slice_thin_fixture and ppc_aggregate_targets, which check the files that produced,
-#   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS.
+#   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS,
+#   - the 68k engine (Moira, src/external/moira) and its mldr_m68k_engine test, configured by the same guest.
 #
 # The toolchain comes from the Actions cache, or is built here on a miss (tools/ppc-toolchain/build.sh) and cached once
 # its selftest (smoke.sh) has passed. It is never uploaded as an artifact. The job takes its own ccache entry, apart
@@ -188,13 +189,13 @@ jobs:
     - name: Build the ppc slices and LaunchCFMApp
       run: cmake --build build --target ppc-slices LaunchCFMApp_ppc 2>&1 | tee "$LOGS/build-ppc-slices.log"
 
-    - name: Build the PowerPC interpreter tests
-      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test 2>&1 | tee "$LOGS/build-mldr-ppc.log"
+    - name: Build the PowerPC interpreter tests and the 68k engine test
+      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test 2>&1 | tee "$LOGS/build-mldr-ppc.log"
 
     # A first ninja run that regenerates the build graph exits with work left over, so check there is none.
     - name: Check that the build is complete
       run: |
-        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test)
+        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test)
         echo "$out"
         [[ $out == *"no work to do"* ]]
         "$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-lipo" -archs build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp | grep -qx ppc
@@ -213,6 +214,13 @@ jobs:
         ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-ppc.log"
         grep -q "tests passed, 0 tests failed out of $n" "$LOGS/ctest-mldr-ppc.log"
         if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-ppc.log"; then echo "::error::an mldr ppc test did not run"; exit 1; fi
+
+    # The engine test skips (exit 77) when the host cannot run it, which ctest counts as passed: a skip fails the job.
+    - name: Run the 68k engine test
+      run: |
+        ctest --test-dir build -R '^mldr_m68k_engine$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 1' "$LOGS/ctest-mldr-m68k.log"
+        if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::the 68k engine test did not run"; exit 1; fi
 
     - name: ccache statistics
       if: always()
