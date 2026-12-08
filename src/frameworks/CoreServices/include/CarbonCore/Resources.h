@@ -68,6 +68,8 @@ void GetIndType(ResType* type, ResourceIndex index);
 void Get1IndType(ResType* type, ResourceIndex index);
 
 void SetResLoad(Boolean load);
+Boolean LMGetResLoad(void);
+void LMSetResErr(SInt16 value);
 
 ResourceCount CountResources(ResType type);
 ResourceCount Count1Resources(ResType type);
