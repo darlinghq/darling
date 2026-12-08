@@ -71,3 +71,28 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 #undef LM32
 	return CLASSIC_OK;
 }
+
+static void mark_bitmap(uint8_t *bitmap, uint32_t start, uint32_t length)
+{
+	uint32_t i;
+
+	for (i = 0; i < length && start + i < CLASSIC_LOWMEM_SIZE; i++) {
+		uint32_t a = start + i;
+
+		bitmap[a >> 3] |= (uint8_t)(1u << (a & 7));
+	}
+}
+
+void classic_lowmem_bitmap(uint8_t bitmap[CLASSIC_LOWMEM_SIZE / 8])
+{
+	size_t i;
+
+	memset(bitmap, 0, CLASSIC_LOWMEM_SIZE / 8);
+	mark_bitmap(bitmap, CLASSIC_OS_TABLE, 4u * CLASSIC_OS_SLOTS);
+	mark_bitmap(bitmap, CLASSIC_TOOLBOX_TABLE, 4u * CLASSIC_TOOLBOX_SLOTS);
+	for (i = 0; i < sizeof classic_lowmems / sizeof classic_lowmems[0]; i++) {
+		const struct classic_lowmem *g = &classic_lowmems[i];
+
+		mark_bitmap(bitmap, (uint32_t)g->address, g->size);
+	}
+}
