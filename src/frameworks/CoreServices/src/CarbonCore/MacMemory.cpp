@@ -57,24 +57,37 @@ static void forgetBlockSize(const void* p)
 	blockSizes().erase(p);
 }
 
+// The Memory Manager's result of the last call (MemError)
+static std::atomic<short> g_memErr(0);
+
+static OSErr setMemErr(OSErr err)
+{
+	g_memErr = err;
+	return err;
+}
+
 void BlockMove(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockMoveData(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockMoveUncached(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockMoveDataUncached(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockZero(void* dst, size_t count)
@@ -85,15 +98,6 @@ void BlockZero(void* dst, size_t count)
 void BlockZeroUncached(void* dst, size_t count)
 {
 	memset(dst, 0, count);
-}
-
-// The Memory Manager's result of the last call (MemError)
-static std::atomic<short> g_memErr(0);
-
-static OSErr setMemErr(OSErr err)
-{
-	g_memErr = err;
-	return err;
 }
 
 // What the Memory Manager keeps about a handle: its attribute flags (the locked and the resource bit;
