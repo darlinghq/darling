@@ -27,6 +27,7 @@ set(mldr_sources
 	exec_policy.c
 	commpage.c
 	elfcalls/elfcalls.c
+	elfcalls/dlopen_host.c
 	elfcalls/native_fork.c
 	elfcalls/threads.c
 	elfcalls/thread_stack.c
@@ -192,6 +193,21 @@ add_executable(mldr_emu_external_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_externa
 target_include_directories(mldr_emu_external_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_emu_external COMMAND mldr_emu_external_test)
 
+# dlopen_host: libraries of Darling's own are found next to mldr's. The probe libraries are in <root>/lib, and the test is
+# told two directories that mldr is installed in, <root>/bin and <root>/usr/libexec/darling.
+set(dlopen_probe_root ${CMAKE_CURRENT_BINARY_DIR}/dlopen_host_probe)
+file(MAKE_DIRECTORY ${dlopen_probe_root}/bin ${dlopen_probe_root}/usr/libexec/darling)
+foreach (probe darling-dlopen-probe other-dlopen-probe)
+	add_library(mldr_${probe} SHARED ${CMAKE_SOURCE_DIR}/tests/mldr/dlopen_host_probe.c)
+	set_target_properties(mldr_${probe} PROPERTIES OUTPUT_NAME ${probe} LIBRARY_OUTPUT_DIRECTORY ${dlopen_probe_root}/lib)
+endforeach ()
+add_executable(mldr_dlopen_host_test ${CMAKE_SOURCE_DIR}/tests/mldr/dlopen_host.c elfcalls/dlopen_host.c)
+target_include_directories(mldr_dlopen_host_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
+target_compile_definitions(mldr_dlopen_host_test PRIVATE PROBE_ROOT="${dlopen_probe_root}")
+target_link_libraries(mldr_dlopen_host_test PRIVATE ${CMAKE_DL_LIBS})
+add_dependencies(mldr_dlopen_host_test mldr_darling-dlopen-probe mldr_other-dlopen-probe)
+add_test(NAME mldr_dlopen_host COMMAND mldr_dlopen_host_test)
+
 add_executable(mldr_thread_stack_test ${CMAKE_SOURCE_DIR}/tests/mldr/thread_stack.c elfcalls/thread_stack.c)
 target_include_directories(mldr_thread_stack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
 if (DARLING_EMU_GUESTS)
@@ -336,7 +352,7 @@ if (DARLING_EMU_GUESTS)
 
 	# the same for a ppc guest, with the free_host_block elf call of elfcalls.c (which the test includes)
 	add_executable(mldr_emu_lowheap32_ppc_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_ppc.c emu/emu_lowheap32.c
-		emu/emu_guest_alloc32.c)
+		emu/emu_guest_alloc32.c elfcalls/dlopen_host.c)
 	target_include_directories(mldr_emu_lowheap32_ppc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread)
 	target_link_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread
