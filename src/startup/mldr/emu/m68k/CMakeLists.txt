@@ -43,3 +43,14 @@ target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k)
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>"
 	SKIP_RETURN_CODE 77)
+
+# The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
+# from the classic image builder.
+if (TARGET classic_image)
+	add_executable(classic_dispatch_test ${M68K_ROOT}/tests/m68k-classic/check_dispatch.c)
+	target_include_directories(classic_dispatch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_dispatch_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_dispatch_test PRIVATE darling-m68k classic_image)
+	add_test(NAME classic_dispatch COMMAND classic_dispatch_test)
+	set_tests_properties(classic_dispatch PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
+endif()
