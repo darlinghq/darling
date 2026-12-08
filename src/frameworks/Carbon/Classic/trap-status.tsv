@@ -51,4 +51,4 @@ PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
 PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
 TickCount	darling
-Gestalt	darling
+Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
