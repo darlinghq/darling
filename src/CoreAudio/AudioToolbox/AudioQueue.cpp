@@ -54,6 +54,7 @@ OSStatus AudioQueueNewInput(const AudioStreamBasicDescription *inFormat,
 			inCallbackRunLoopMode, nullptr, nullptr, (AudioQueueInput**) outAQ);
 }
 
+#if __BLOCKS__
 OSStatus AudioQueueNewInputWithDispatchQueue(AudioQueueRef *outAQ,
 		const AudioStreamBasicDescription *inFormat, UInt32 inFlags,
 		dispatch_queue_t inCallbackDispatchQueue,
@@ -64,6 +65,7 @@ OSStatus AudioQueueNewInputWithDispatchQueue(AudioQueueRef *outAQ,
 	return AudioQueueInput::create(inFormat, nullptr, nullptr, nullptr, nullptr,
 			inCallbackDispatchQueue, inCallbackBlock, (AudioQueueInput**) outAQ);
 }
+#endif
 
 OSStatus AudioQueueDispose(AudioQueueRef inAQ, Boolean inImmediate)
 {

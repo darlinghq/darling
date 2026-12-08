@@ -18,8 +18,22 @@
 */
 
 #import <AppKit/NSLayoutManager.h>
+#import <AppKit/NSTypesetter.h>
 
 @interface NSLayoutManager (UIFoundationScreenFonts)
 // The font that layout and drawing use in place of a font of the text: its screen variant when usesScreenFonts.
 - (NSFont *) _layoutFontForFont: (NSFont *) font;
+@end
+
+@interface NSTypesetter (UIFoundationPartialLayout)
+// Lays out whole lines from startGlyphIndex, below the line fragment of the glyph before it, until the line holding the glyph
+// before endGlyphIndex is done (NSNotFound: the end of the text), or maxNumLines lines are (0: no limit), or the container is
+// full. *nextGlyph is the first glyph not laid out. The extra line fragment is only set when the end of the text was reached.
+- (void) _layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
+                 startingAtGlyphIndex: (NSUInteger) startGlyphIndex
+               endingBeforeGlyphIndex: (NSUInteger) endGlyphIndex
+             maxNumberOfLineFragments: (NSUInteger) maxNumLines
+                       nextGlyphIndex: (NSUInteger *) nextGlyph;
+// Whether glyph indexes in the typesetter's own per glyph data (bidi levels) would be stale after an edit that moves text.
+- (BOOL) _hasPerGlyphData;
 @end

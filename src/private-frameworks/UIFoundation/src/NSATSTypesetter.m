@@ -17,18 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <pthread.h>
 #import <AppKit/NSATSTypesetter.h>
 #import "NSTypesetter_concrete.h"
 
 @implementation NSATSTypesetter
 
+static NSATSTypesetter *sharedTypesetter = nil;
+
+static void makeSharedTypesetter(void) {
+    sharedTypesetter = [NSATSTypesetter new];
+}
+
 + (NSATSTypesetter *) sharedSystemTypesetter {
-    static NSATSTypesetter *shared = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        shared = [NSATSTypesetter new];
-    });
-    return shared;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, makeSharedTypesetter);
+    return sharedTypesetter;
 }
 
 - (void) layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager

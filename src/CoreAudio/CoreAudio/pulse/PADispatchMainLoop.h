@@ -19,9 +19,16 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifndef PAGCDMAINLOOP_H
 #define PAGCDMAINLOOP_H
-#include <dispatch/dispatch.h>
+#include <functional>
 #include <pulse/pulseaudio.h>
+#ifndef __ppc__
+#include <dispatch/dispatch.h>
+#endif
 
+// The main loop that PulseAudio's client library runs on, as an event loop on a thread of its own that tasks are posted
+// to. PulseAudio expects a loop that is not running until the context has been set up (see resume()). With libdispatch
+// (every slice but ppc) it is a serial queue; Mac OS X 10.5 on PowerPC has none, so there it is a thread that polls
+// for the events (PAThreadMainLoop.cpp).
 class PADispatchMainLoop
 {
 public:
@@ -30,11 +37,12 @@ public:
 
 	void suspend();
 	void resume();
-	void sync(void (^block)(void));
-	void async(void (^block)(void));
+	// Runs the function on the loop and waits for it (directly, if already on the loop)
+	void sync(const std::function<void()>& block);
+	void async(std::function<void()> block);
 	
 	pa_mainloop_api* getAPI();
-	bool onQueue() const { return dispatch_get_specific(this) == this; }
+	bool onQueue() const;
 private:
 	static pa_io_event* io_new(pa_mainloop_api *a, int fd, pa_io_event_flags_t events, pa_io_event_cb_t cb, void *userdata);
 	static void io_enable(pa_io_event *e, pa_io_event_flags_t events);
@@ -50,10 +58,15 @@ private:
 	static void	defer_set_destroy(pa_defer_event *e, pa_defer_event_destroy_cb_t cb);
 	static void defer_enable(pa_defer_event *e, int b);
 	static void	defer_free(pa_defer_event *e);
-	static void defer_event_fire(void* context);
 private:
+#ifndef __ppc__
+	static void defer_event_fire(void* context);
 	dispatch_queue_t m_queue;
 	dispatch_group_t m_sources;
+#else
+	struct Thread;
+	Thread* m_thread;
+#endif
 	pa_mainloop_api m_api = {0};
 	bool m_suspended = true;
 };

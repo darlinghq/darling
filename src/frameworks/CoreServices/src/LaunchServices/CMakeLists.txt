@@ -94,7 +94,8 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system objc CoreFoundation Foundation cxx icucore CarbonCore AE FMDB sqlite3 darling_dbus_loader
+		# libgcc_s.1: the unwinder of C++ code for Mac OS X 10.5 (_Unwind_Resume)
+		LIBRARIES system objc CoreFoundation Foundation cxx icucore CarbonCore AE FMDB sqlite3 darling_dbus_loader gcc_s_1
 		STATIC_LIBGCC)
 	add_dependencies(LaunchServices_ppc launchservices_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target
 		fmdb_ppc_mirror_target)

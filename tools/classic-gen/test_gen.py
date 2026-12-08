@@ -171,7 +171,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define CLASSIC_PASCAL_BYTE1_OFFSET 1", text)
         # IM enumerations (GrafVerb) and one-byte types IM does not describe (Verb) are listed once per type, only for
         # Pascal traps; a plain uint8_t, an IM-named byte (DateDelta is a char) and a register-only type are not
-        guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:]]
+        guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:] if not ln.startswith("cfm68k")]
         self.assertEqual(sorted(guess), [["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"], ["pascal-enum1", "GrafVerb"]])
 
     def test_selector_dispatcher(self):
@@ -233,12 +233,12 @@ class GenTest(unittest.TestCase):
             self.assertNotIn(real, guess)
         self.assertEqual((self.trap("AESizeOfParam")["dispatcher"], self.trap("AESizeOfParam")["selector"]), ("Pack8", 0x829))
         kinds = [ln.split("\t")[0] for ln in self.read("GUESS.tsv").splitlines()[1:]]
-        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (7, 1))  # used by Pascal traps
+        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (7, 2))  # used by Pascal traps (ISAType) and imports (UInt8)
         self.assertIn("GrafVerb", guess)
         self.assertIn("DateForm", guess)
         self.assertNotIn("DateDelta", guess)  # a char: IM's Byte rule applies
         self.assertIn("IM does not describe", guess["ISAType"])
-        self.assertEqual(len(kinds) - 7 - 1 - kinds.count("funptr"), 36)
+        self.assertEqual(len(kinds) - 7 - 2 - kinds.count("funptr") - kinds.count("cfm68k"), 36)
         self.assertEqual(sum("Private.a" in why for why in guess.values()), 14)
 
     def test_layouts_match_yaml_size(self):
@@ -402,6 +402,155 @@ class GenTest(unittest.TestCase):
         write(m, "# comment\n\nNewHandle\tabsent\n")
         self.assertEqual(run(DEFS, os.path.join(self.tmp, "mapped"), "--mapping", m)[0], 0)
         self.assertRegex(self.read("classic_traps.h", os.path.join(self.tmp, "mapped")), r'\{"NewHandle", 0xA122, 34, 0, 1, 0, 1,')
+    def glue(self, mapping_text):
+        """Run the generator with a mapping and --glue; returns (rc, glue text or '', stderr)."""
+        m = os.path.join(self.tmp, "glue-map.tsv")
+        write(m, mapping_text)
+        g = os.path.join(self.tmp, "glue.c")
+        if os.path.exists(g):
+            os.remove(g)
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "glue-out"), "--mapping", m, "--glue", g)
+        if not os.path.exists(g):
+            return rc, "", err
+        with open(g) as f:
+            return rc, f.read(), err
+
+    def test_glue_offsets_follow_the_pascal_frame(self):
+        rc, text, err = self.glue("GetResource\tdarling\nCheckItem\tdarling\nSetItemIcon\tdarling\nGetPixel\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        fn = lambda n: text[text.index("static void cg_%s(" % n):].split("\n}\n")[0]
+        # GetResource(type: ResType, id: INTEGER) returns Handle: [return][id][type][result]
+        r = fn("GetResource")
+        self.assertIn("classic_get32(sp + 6)", r)
+        self.assertIn("classic_get16(sp + 4)", r)
+        self.assertIn("classic_put32(sp + 10,", r)
+        self.assertIn("cg_rts(e, r, 6);", r)
+        # CheckItem(menu, item, checked: Boolean): the Boolean is the high byte (offset 4), the item at 6, the menu at 8
+        c = fn("CheckItem")
+        self.assertIn("sp[4]", c)
+        self.assertIn("classic_get16(sp + 6)", c)
+        self.assertIn("classic_get32(sp + 8)", c)
+        self.assertIn("sp[5]", fn("SetItemIcon"))  # a Byte is the low byte of its word
+        self.assertIn("classic_put16(sp + 8, (uint16_t)((uint8_t)res << 8));", fn("GetPixel"))  # the result slot is above h and v
+
+    def test_glue_register_traps(self):
+        rc, text, err = self.glue("NewHandle\tdarling\nGetHandleSize\tdarling\nGestalt\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("cg_set_a(r, 0, cg_guest(e, res));", text)  # returnreg A0
+        self.assertIn("(uint32_t)(int32_t)MemError()", text)      # ReturnMemErr<D0>
+        self.assertIn("if (err) cg_set_d(r, 0,", text)            # ReturnMemErrConditional<D0>
+        self.assertIn("cg_set_a(r, 0, (uint32_t)out1);", text)    # Out<A0>
+        self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
+        self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
+
+    def test_glue_refuses_what_it_cannot_serve(self):
+        PB = "PBWriteSync\tdarling\t\t"
+        for text, msg in (("ModalDialog\tdarling\n", "no glue for a value of 4 bytes"),
+                          (PB[:-1] + "\n", "ParamBlockRec, which has data pointers: name the ones to translate in ptrs="),
+                          (PB + "ptrs=ioRefNum\n", "ptrs= names ioRefNum, which no pointer argument's record has"),
+                          (PB + "ptrs=ioNamePtr,nope\n", "names nope"),
+                          (PB + "ptrs=\n", "ptrs= names no field"),
+                          ("NewHandle\tdarling\t\tptrs=ioNamePtr\n", "which no pointer argument's record has"),
+                          ("PBWriteSync\ttodo\t\tptrs=ioNamePtr\n", "hints only go with the darling status"),
+                          (PB + "colour=red\n", "unknown hint 'colour'"),
+                          (PB + "ptrs=ioNamePtr ptrs=ioBuffer\n", "hint 'ptrs' is given twice"),
+                          (PB + "pb=ioParam\n", "unknown hint 'pb'"),
+                          ("BlockMoveData\tdarling\t\tfn=Block-Move\n", "fn='Block-Move' is not a C identifier"),
+                          ("FrameRect\tdarling\n", "")):
+            rc, _, err = self.glue(text)
+            if msg:
+                self.assertIn(msg, str(rc) + err, text)
+            else:
+                self.assertEqual(rc, 0, err)
+
+    def test_glue_refuses_a_record_result(self):
+        fn = {"function": {"name": "WhereIs", "trap": 0xA9F9, "return": "Point", "args": []}}
+        m = os.path.join(self.tmp, "rec-result.tsv")
+        write(m, "WhereIs\tdarling\n")
+        pt = {"struct": {"name": "Point", "members": [{"name": "v", "type": "int16_t"}, {"name": "h", "type": "int16_t"}], "size": 4}}
+        (rc, _, err), _ = self.synth([fn, pt], "--mapping", m, "--glue", os.path.join(self.tmp, "rec-result.c"))
+        self.assertIn("a record result is returned through a hidden pointer", str(rc) + err)
+
+    def test_glue_translates_only_the_named_fields(self):
+        m = os.path.join(self.tmp, "ptrs.tsv")
+        write(m, "PBHCreateSync\tdarling\t\tptrs=ioNamePtr\nPBHOpenSync\tdarling\t\tptrs=ioNamePtr,ioBuffer\nBlockMoveData\tdarling\t\tfn=BlockMove\n")
+        g = os.path.join(self.tmp, "ptrs.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "ptrs-out"), "--mapping", m, "--glue", g)
+        self.assertEqual(rc, 0, err)
+        with open(g) as f:
+            glue = f.read()
+        self.assertIn("{18}", glue)             # PBHCreateSync: ioNamePtr only
+        self.assertIn("{18, 32}", glue)         # PBHOpenSync: ioNamePtr and ioBuffer, not qLink, ioCmdAddr or ioMisc
+        for off in ("0, 8", "28"):
+            self.assertNotIn(off + ",", glue.replace("{18, 32}", ""))
+        self.assertIn("BlockMove(arg0, arg1, arg2);", glue[glue.index("cg_BlockMoveData"):])  # fn= calls the other function
+        self.assertEqual(glue.count("extern void BlockMove("), 1)
+
+    def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
+        rc, text, err = self.glue("SetZone\tdarling\t\tptrs=none fn=classic_SetZone\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetZone("):].split("\n}\n")[0]
+        self.assertIn("classic_SetZone(arg0);", body)
+        self.assertNotIn("cg_pb_in", body)
+        rc, _, err = self.glue("SetZone\tdarling\n")
+        self.assertIn("Zone, which has data pointers: name the ones to translate in ptrs=", str(rc) + err)
+        # with two arguments that point at records with data pointers, none would hide which one is meant
+        rc, _, err = self.glue("SendBehind\tdarling\t\tptrs=none\n")
+        self.assertIn("SendBehind: ptrs=none is ambiguous, 2 arguments point at records with data pointers (GrafPort, GrafPort)", str(rc) + err)
+
+    def test_two_traps_with_one_trap_word_are_an_error(self):
+        rc, _, err = self.glue("NewHandle\tdarling\nNewPtr\tdarling\n")
+        self.assertEqual(rc, 0, err)  # different slots
+        fn = lambda n: {"function": {"name": n, "trap": 0xA9F9, "args": []}}
+        m = os.path.join(self.tmp, "same-word.tsv")
+        write(m, "One\tdarling\nTwo\tdarling\n")
+        (rc, _, err), d = self.synth([fn("One"), fn("Two")], "--mapping", m, "--glue", os.path.join(self.tmp, "same.c"))
+        self.assertIn("same trap word", str(rc) + err)
+
+    def test_check_asserts_what_the_glue_assumes_of_darlings_headers(self):
+        m = os.path.join(self.tmp, "ptrs.tsv")
+        write(m, "PBHCreateSync\tdarling\t\tptrs=ioNamePtr\nPBHOpenSync\tdarling\t\tptrs=ioNamePtr,ioBuffer\nBlockMoveData\tdarling\t\tfn=BlockMove\n"
+                 "SetItemIcon\tdarling\nGetResource\tdarling\nNewHandle\tdarling\n")
+        g, c = os.path.join(self.tmp, "ptrs.c"), os.path.join(self.tmp, "ptrs-check.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "ptrs-out"), "--mapping", m, "--glue", g, "--check", c,
+                         "--check-header", "CarbonCore/Files.h")
+        self.assertEqual(rc, 0, err)
+        with open(c) as k:
+            check = k.read()
+        self.assertIn("#include <CarbonCore/Files.h>", check)
+        self.assertIn('_Static_assert(__builtin_offsetof(HParamBlockRec, ioParam.ioBuffer) == 32,', check)
+        self.assertIn('_Static_assert(__builtin_offsetof(HParamBlockRec, ioParam.ioNamePtr) == 18,', check)
+        self.assertIn('_Static_assert(sizeof(HParamBlockRec) >= 122,', check)
+        self.assertIn("(void)GetResource(0, (int16_t)-1);", check)               # the id is a 2-byte INTEGER: signed
+        self.assertIn("(void)SetItemIcon(0, 0, (uint8_t)0xFF);", check)          # a Byte: unsigned
+        self.assertNotIn("(void)GetResource((int", check)                        # a 4-byte argument has no signedness check
+        self.assertIn("sizeof(NewHandle(arg0)) == sizeof(void *)", check)
+        self.assertIn('"-Wsign-conversion"', check)
+        self.assertIn("BlockMove(arg0, arg1, arg2);", check)                      # fn=: the check calls what the glue calls
+
+    def test_ctype_and_pointer_fields(self):
+        ty = layout.Types(gen.load(DEFS)[0])
+        self.assertEqual([ty.ctype(t) for t in ("INTEGER", "Boolean", "Byte", "SignedByte", "Point", "Handle", "OSType", "ULONGINT")],
+                         ["int16_t", "uint8_t", "uint8_t", "int8_t", "uint32_t", "void *", "int32_t", "uint32_t"])
+        for t in ("Rect", "ProcPtr", "double"):
+            with self.assertRaisesRegex(ValueError, "no glue"):
+                ty.ctype(t)
+        self.assertIn((18, "fileParam.ioNamePtr"), ty.pointer_fields("HParamBlockRec"))
+        self.assertIn((32, "ioParam.ioBuffer"), ty.pointer_fields("HParamBlockRec"))
+        self.assertEqual(ty.pointer_fields("Rect"), [])
+
+    def test_pointer_fields_refuse_arrays_with_pointers(self):
+        e = lambda n, members: {"struct": {"name": n, "members": members}}
+        ents = [e("P", [{"name": "p", "type": "Ptr"}]), e("A", [{"name": "ps", "type": "P[2]"}]),
+                e("B", [{"name": "ps", "type": "Ptr[2]"}]), e("C", [{"name": "ints", "type": "INTEGER[2]"}, {"name": "p", "type": "P"}]),
+                {"typedef": {"name": "Ptr", "type": "char*"}}, {"typedef": {"name": "INTEGER", "type": "int16_t"}}]
+        d = tempfile.mkdtemp(dir=self.tmp)
+        write(os.path.join(d, "T.yaml"), json.dumps(ents))
+        ty = layout.Types(gen.load(d)[0])
+        for rec in ("A", "B"):
+            with self.assertRaisesRegex(ValueError, "array of pointers or of records with pointers"):
+                ty.pointer_fields(rec)
+        self.assertEqual(ty.pointer_fields("C"), [(4, "p.p")])
 
     def test_per_module_counts_are_printed(self):
         self.assertRegex(self.stdout, r"MemoryMgr\.yaml +traps=\d+ +lowmem=\d+ +structs=\d+ +funptrs=\d+")

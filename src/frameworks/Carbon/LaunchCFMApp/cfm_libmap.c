@@ -77,3 +77,14 @@ const struct cfm_library_group *cfm_library_group(const char *name)
 			return rows[i].group;
 	return NULL;
 }
+
+int cfm_lookup_in_group(const struct cfm_host *host, const struct cfm_library_group *group, const char *name,
+	uint32_t *address)
+{
+	unsigned i;
+
+	for (i = 0; i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, address))
+			return 1;
+	return 0;
+}

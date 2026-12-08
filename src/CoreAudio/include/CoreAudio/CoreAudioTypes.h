@@ -1,5 +1,6 @@
 #ifndef COREAUDIOTYPES_H
 #define COREAUDIOTYPES_H
+#include <TargetConditionals.h>
 #include <MacTypes.h>
 #include <CoreFoundation/CFAvailability.h>
 
@@ -152,7 +153,11 @@ enum
 
 
 
+#if TARGET_RT_BIG_ENDIAN
+    kAudioFormatFlagsNativeEndian = kAudioFormatFlagIsBigEndian,
+#else
     kAudioFormatFlagsNativeEndian = 0,
+#endif
 
 
     kAudioFormatFlagsCanonical  = kAudioFormatFlagIsFloat | kAudioFormatFlagsNativeEndian | kAudioFormatFlagIsPacked,

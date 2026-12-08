@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The Segment Loader: the native routines behind _LoadSeg and the other traps of Inside Macintosh: Processes, Segment
+   Manager (chapter 7), for near-model CODE segments (plan task L3). Plain C11 on uint32 guest addresses and the big-endian
+   accessors of classic_be.h, so it builds for the host (ctest) and for the ppc guest alike.
+
+   A routine here is a native stub of the image (classic_image.h). The run loop calls classic_segload_serve with the stub the
+   engine stopped at and the engine's register block; the routine reads its arguments from the guest stack, does its work and
+   leaves the registers as the trap returns them. */
+#ifndef CLASSIC_SEGLOAD_H
+#define CLASSIC_SEGLOAD_H
+
+#include <stdint.h>
+
+#include "classic_image.h"
+
+/* What the loader needs from the machine under it. Launch68kApp fills it from the Resource Manager and the Memory Manager;
+   the tests fill it with fakes. */
+struct classic_segio {
+	void *ctx;
+	/* The host pointer of [address, address + length) of the guest, as the 68k sees it; NULL if the range is not guest memory. */
+	uint8_t *(*at)(void *ctx, uint32_t address, uint32_t length);
+	/* Loads the resource CODE id and locks it: guest memory holding its bytes, which does not move or get purged until
+	   release. The block lies at or above 64 KiB and below the model's address limit (the image's). Nonzero on success. */
+	int (*load)(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length);
+	/* Makes CODE id relocatable and purgeable again (UnloadSeg). */
+	void (*release)(void *ctx, int16_t id);
+};
+
+/* A segment the loader has loaded: where it is, and which jump-table entries are its own (from its header). */
+struct classic_seg {
+	int16_t id;
+	uint8_t loaded;
+	uint32_t address, length, first, count;
+};
+
+struct classic_segloader {
+	struct classic_image *img;
+	struct classic_segio io;
+	const uint8_t *cur_jt_offset;  /* the low-memory global CurJTOffset (a big-endian word) */
+	struct classic_seg *segs;  /* one slot per jump-table entry: a segment owns at least one */
+	uint32_t nsegs;
+};
+
+/* What a native routine did; the run loop acts on it. */
+enum classic_native {
+	CLASSIC_NATIVE_UNHANDLED,  /* the stub is not one of this loader's: nothing was touched */
+	CLASSIC_NATIVE_DONE,       /* served: the registers hold the trap's results, run on */
+	CLASSIC_NATIVE_EXIT,       /* ExitToShell: the application is done, the registers are as they were */
+	CLASSIC_NATIVE_FAILED,     /* refused, with the reason in err (a sentence ready to print): the run loop reports it and exits */
+};
+
+/* Registers the loader reads and writes in the engine's register block (struct m68k_regs, big-endian in guest memory). */
+#define CLASSIC_REG_D0 0u
+#define CLASSIC_REG_A7 60u
+#define CLASSIC_REG_PC 64u
+
+/* Sets the loader up over an image built by classic_build_image. Maps one page through the host for the application's
+   Finder information (an empty list of files to open or print), records it as img->app_files, and points the low-memory global
+   AppParmHandle at it. */
+enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
+	const struct classic_segio *io, struct classic_error *err);
+void classic_segload_free(struct classic_segloader *sl);
+
+enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,
+	struct classic_error *err);
+
+#endif

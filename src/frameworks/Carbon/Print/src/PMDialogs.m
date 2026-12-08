@@ -28,7 +28,8 @@
 #include <Print/PMApplication.h>
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
-#include <dispatch/dispatch.h>
+#include <pthread.h>
+#include <stdlib.h>
 #include <dlfcn.h>
 
 // What the panels and the print info are asked (their classes are not known here)
@@ -77,15 +78,18 @@ static bool sheetInfo(PMPrintSession session, struct SheetInfo* info)
 }
 
 // The application framework, once it is loaded
+static bool appKitLoaded;
+static pthread_once_t appKitOnce = PTHREAD_ONCE_INIT;
+
+static void loadAppKitOnce(void)
+{
+	appKitLoaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
+}
+
 static bool loadAppKit(void)
 {
-	static bool loaded;
-	static dispatch_once_t once;
-
-	dispatch_once(&once, ^{
-		loaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
-	});
-	return loaded;
+	pthread_once(&appKitOnce, loadAppKitOnce);
+	return appKitLoaded;
 }
 
 // Runs the panel (what it is, and what runs it) on a print info that has the objects of the application
@@ -98,7 +102,7 @@ static bool runPanel(PMPrintSession session, PMPageFormat pageFormat, PMPrintSet
 
 	if (!loadAppKit())
 		return false;
-	@autoreleasepool
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
 	{
 		[NSClassFromString(@"NSApplication") sharedApplication];
 		id printInfo = [[NSClassFromString(@"NSPrintInfo") alloc] init];
@@ -146,8 +150,32 @@ static bool runPanel(PMPrintSession session, PMPageFormat pageFormat, PMPrintSet
 		}
 		[printInfo release];
 	}
+	[pool drain];
 	return accepted;
 }
+
+#if !__BLOCKS__
+struct SheetRun
+{
+	PMPrintSession session;
+	PMPageFormat pageFormat;
+	PMPrintSettings printSettings;
+	bool printPanel;
+	struct SheetInfo sheet;
+};
+
+static void runSheet(CFRunLoopTimerRef timer, void* info)
+{
+	struct SheetRun* run = (struct SheetRun*) info;
+	Boolean result = runPanel(run->session, run->pageFormat, run->printSettings, run->printPanel);
+
+	run->sheet.doneProc(run->session, run->sheet.window, result);
+	PMRelease(run->session);
+	PMRelease(run->pageFormat);
+	PMRelease(run->printSettings);
+	free(run);
+}
+#endif /* __BLOCKS__ */
 
 // Shows the dialog now, or as a sheet of the document window when the session uses sheets: the call
 // returns at once and the procedure of the application gets the result
@@ -160,6 +188,7 @@ static OSStatus showDialog(PMPrintSession session, PMPageFormat pageFormat, PMPr
 		PMRetain(session);
 		PMRetain(pageFormat);
 		PMRetain(printSettings);
+#if __BLOCKS__
 		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
 			Boolean result = runPanel(session, pageFormat, printSettings, printPanel);
 
@@ -168,6 +197,20 @@ static OSStatus showDialog(PMPrintSession session, PMPageFormat pageFormat, PMPr
 			PMRelease(pageFormat);
 			PMRelease(printSettings);
 		});
+#else
+		// without Blocks: a timer that fires at once, on the main run loop in the common modes
+		struct SheetRun* run = (struct SheetRun*) malloc(sizeof(*run));
+		CFRunLoopTimerContext context = { 0, run, NULL, NULL, NULL };
+
+		run->session = session;
+		run->pageFormat = pageFormat;
+		run->printSettings = printSettings;
+		run->printPanel = printPanel;
+		run->sheet = sheet;
+		CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, runSheet, &context);
+		CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+		CFRelease(timer);
+#endif /* __BLOCKS__ */
 		CFRunLoopWakeUp(CFRunLoopGetMain());
 		return noErr;
 	}

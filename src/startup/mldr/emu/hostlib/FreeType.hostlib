@@ -46,6 +46,14 @@ type TT_VertHeader
 type TT_Postscript
 type TT_PCLT
 
+# a face is the library's own data, which the guest only reads (the glyph slot, the size and the charmaps hang off it):
+# it is brought up to date from the host only where its bytes changed, instead of being converted both ways, with
+# everything it leads to (the outline of the loaded glyph), on every call that takes a face. What the guest may set in
+# them is the client data of the object (generic).
+hostowned struct FT_FaceRec_
+field struct FT_FaceRec_ generic guestwrites
+field struct FT_GlyphSlotRec_ generic guestwrites
+field struct FT_SizeRec_ generic guestwrites
 field struct FT_FaceRec_ charmaps count=num_charmaps
 field struct FT_FaceRec_ available_sizes count=num_fixed_sizes
 field struct FT_Outline_ points count=n_points

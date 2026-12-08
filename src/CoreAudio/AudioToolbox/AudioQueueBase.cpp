@@ -1,6 +1,16 @@
 #include "AudioQueueBase.h"
 #include "stub.h"
 #include <CarbonCore/MacErrors.h>
+#include <deque>
+
+#if !__BLOCKS__
+struct OpaqueAudioQueue::RunLoopQueue
+{
+	std::mutex mutex;
+	std::deque<std::function<void()>> jobs;
+	CFRunLoopSourceRef source = nullptr;
+};
+#endif
 
 OpaqueAudioQueue::OpaqueAudioQueue(const AudioStreamBasicDescription* format, void* userData,
 			CFRunLoopRef runloop, CFStringRef runloopMode, UInt32 flags)
@@ -13,11 +23,82 @@ OpaqueAudioQueue::OpaqueAudioQueue(const AudioStreamBasicDescription* format, vo
 
 OpaqueAudioQueue::~OpaqueAudioQueue()
 {
+#if !__BLOCKS__
+	if (m_runLoopQueue && m_runLoopQueue->source)
+	{
+		CFRunLoopSourceInvalidate(m_runLoopQueue->source);
+		CFRelease(m_runLoopQueue->source);
+	}
+#endif
 	if (m_runloop)
 		CFRelease(m_runloop);
 	if (m_runloopMode)
 		CFRelease(m_runloopMode);
 }
+
+#if __BLOCKS__
+void OpaqueAudioQueue::performOnRunLoop(std::function<void()> job)
+{
+	CFRunLoopPerformBlock(m_runloop, m_runloopMode ? m_runloopMode : kCFRunLoopCommonModes, ^{
+		job();
+	});
+	CFRunLoopWakeUp(m_runloop);
+}
+#else
+// The perform callback of the source: info is the queue (kept by the source)
+static void runLoopQueuePerform(void* info)
+{
+	auto* queue = static_cast<std::shared_ptr<OpaqueAudioQueue::RunLoopQueue>*>(info)->get();
+	for (;;)
+	{
+		std::function<void()> job;
+		{
+			std::lock_guard<std::mutex> lock(queue->mutex);
+			if (queue->jobs.empty())
+				return;
+			job = std::move(queue->jobs.front());
+			queue->jobs.pop_front();
+		}
+		job();
+	}
+}
+
+static const void* runLoopQueueRetain(const void* info)
+{
+	return new std::shared_ptr<OpaqueAudioQueue::RunLoopQueue>(*static_cast<const std::shared_ptr<OpaqueAudioQueue::RunLoopQueue>*>(info));
+}
+
+static void runLoopQueueRelease(const void* info)
+{
+	delete static_cast<const std::shared_ptr<OpaqueAudioQueue::RunLoopQueue>*>(info);
+}
+
+void OpaqueAudioQueue::performOnRunLoop(std::function<void()> job)
+{
+	std::shared_ptr<RunLoopQueue> queue;
+	{
+		std::lock_guard<std::mutex> lock(m_runLoopQueueMutex);
+		if (!m_runLoopQueue)
+		{
+			m_runLoopQueue = std::make_shared<RunLoopQueue>();
+			CFRunLoopSourceContext context = {};
+			context.info = &m_runLoopQueue;
+			context.retain = runLoopQueueRetain;
+			context.release = runLoopQueueRelease;
+			context.perform = runLoopQueuePerform;
+			m_runLoopQueue->source = CFRunLoopSourceCreate(nullptr, 0, &context);
+			CFRunLoopAddSource(m_runloop, m_runLoopQueue->source, m_runloopMode ? m_runloopMode : kCFRunLoopCommonModes);
+		}
+		queue = m_runLoopQueue;
+	}
+	{
+		std::lock_guard<std::mutex> lock(queue->mutex);
+		queue->jobs.push_back(std::move(job));
+	}
+	CFRunLoopSourceSignal(queue->source);
+	CFRunLoopWakeUp(m_runloop);
+}
+#endif
 
 OSStatus OpaqueAudioQueue::getParameter(AudioQueueParameterID inParamID, AudioQueueParameterValue *outValue)
 {

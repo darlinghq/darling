@@ -73,10 +73,8 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
         break;
     case NSDecimalTabStopType:
         alignment = NSTextAlignmentRight;
-        options = @{
-            NSTabColumnTerminatorsAttributeName :
-                    [NSTextTab columnTerminatorsForLocale: [NSLocale currentLocale]]
-        };
+        options = [NSDictionary dictionaryWithObject: [NSTextTab columnTerminatorsForLocale: [NSLocale currentLocale]]
+                                              forKey: NSTabColumnTerminatorsAttributeName];
         break;
     }
     return [self initWithTextAlignment: alignment location: location options: options];

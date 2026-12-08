@@ -67,6 +67,7 @@ struct twin {
 	uint32_t count;
 	uint8_t owner;
 	bool kept;                 // the library keeps it: lives until released
+	bool in_kept_list;         // on g_kept_guest (kept, and owned by the guest)
 	bool temp;                 // for one call: freed at its end
 	bool readonly;             // passed as a pointer to const: the side it was passed to does not write it back
 	bool raw;                  // plain bytes, the same on both sides (host memory above 4 GiB lent to a callback)
@@ -105,6 +106,14 @@ static void unlock(void)
 }
 static struct twin** g_by_guest; // sorted by guest address
 static struct twin** g_by_host;  // sorted by host address
+// Parallel to the two tables: how far the twins up to and including each entry reach (the largest end address of the
+// entries at or before it), so that a search for the twin around an address can stop as soon as nothing earlier reaches it
+static uintptr_t* g_reach_guest;
+static uintptr_t* g_reach_host;
+// The kept twins owned by the guest, in the order they were kept: the library may read or write them on any call, so
+// every call brings them up to date, without a look at the other twins. It has room for every twin (see table_grow).
+static struct twin** g_kept_guest;
+static size_t g_nkept_guest;
 static size_t g_ntwins, g_captwins;
 static uint64_t g_epoch;
 static uint64_t g_hostowned_gen; // a hostowned twin went: the lists of the twins hostowned ones lead to are stale
@@ -242,8 +251,42 @@ static bool table_grow(void)
 	if (b == NULL)
 		return false;
 	g_by_host = b;
+	uintptr_t* ra = realloc(g_reach_guest, ncap * sizeof(*ra));
+	if (ra == NULL)
+		return false;
+	g_reach_guest = ra;
+	uintptr_t* rb = realloc(g_reach_host, ncap * sizeof(*rb));
+	if (rb == NULL)
+		return false;
+	g_reach_host = rb;
+	struct twin** k = realloc(g_kept_guest, ncap * sizeof(*k));
+	if (k == NULL)
+		return false;
+	g_kept_guest = k;
 	g_captwins = ncap;
 	return true;
+}
+
+// The address after the last byte of an entry (an empty twin counts as one byte, the one it is found at)
+static uintptr_t twin_end(const struct twin* t, bool by_host)
+{
+	const size_t size = by_host ? t->hsize : t->gsize;
+	return (by_host ? (uintptr_t)t->host : t->guest) + (size ? size : 1);
+}
+
+// Brings the reach values from entry `from` on up to date after an entry was put in at `from` or taken out there: they
+// change only until one comes out as it was, as the values after it depend on nothing else
+static void reach_update(struct twin** arr, uintptr_t* reach, size_t from, bool by_host, bool inserted)
+{
+	uintptr_t prev = from ? reach[from - 1] : 0;
+	for (size_t j = from; j < g_ntwins; j++) {
+		const uintptr_t end = twin_end(arr[j], by_host);
+		const uintptr_t v = end > prev ? end : prev;
+		if (!(inserted && j == from) && reach[j] == v)
+			break;
+		reach[j] = v;
+		prev = v;
+	}
 }
 
 static size_t lower_bound(struct twin** arr, uintptr_t key, bool by_host)
@@ -272,33 +315,70 @@ static void table_insert(struct twin* t)
 	}
 	size_t i = lower_bound(g_by_guest, t->guest, false);
 	memmove(&g_by_guest[i + 1], &g_by_guest[i], (g_ntwins - i) * sizeof(*g_by_guest));
+	memmove(&g_reach_guest[i + 1], &g_reach_guest[i], (g_ntwins - i) * sizeof(*g_reach_guest));
 	g_by_guest[i] = t;
-	i = lower_bound(g_by_host, (uintptr_t)t->host, true);
-	memmove(&g_by_host[i + 1], &g_by_host[i], (g_ntwins - i) * sizeof(*g_by_host));
-	g_by_host[i] = t;
+	size_t k = lower_bound(g_by_host, (uintptr_t)t->host, true);
+	memmove(&g_by_host[k + 1], &g_by_host[k], (g_ntwins - k) * sizeof(*g_by_host));
+	memmove(&g_reach_host[k + 1], &g_reach_host[k], (g_ntwins - k) * sizeof(*g_reach_host));
+	g_by_host[k] = t;
 	g_ntwins++;
+	reach_update(g_by_guest, g_reach_guest, i, false, true);
+	reach_update(g_by_host, g_reach_host, k, true, true);
 }
 
 static void table_remove(struct twin* t)
 {
+	size_t at[2] = { g_ntwins, g_ntwins };
 	for (int pass = 0; pass < 2; pass++) {
 		struct twin** arr = pass ? g_by_host : g_by_guest;
+		uintptr_t* reach = pass ? g_reach_host : g_reach_guest;
 		for (size_t i = lower_bound(arr, pass ? (uintptr_t)t->host : t->guest, pass); i < g_ntwins; i++) {
 			if (arr[i] == t) {
 				memmove(&arr[i], &arr[i + 1], (g_ntwins - i - 1) * sizeof(*arr));
+				memmove(&reach[i], &reach[i + 1], (g_ntwins - i - 1) * sizeof(*reach));
+				at[pass] = i;
 				break;
 			}
 		}
 	}
 	g_ntwins--;
+	if (at[0] < g_ntwins + 1)
+		reach_update(g_by_guest, g_reach_guest, at[0], false, false);
+	if (at[1] < g_ntwins + 1)
+		reach_update(g_by_host, g_reach_host, at[1], true, false);
+}
+
+// The library keeps the twin. One owned by the guest goes on the list note_kept goes through.
+static void twin_keep(struct twin* t, bool keep)
+{
+	t->kept = keep;
+	if (keep && t->owner == TWIN_GUEST && !t->in_kept_list) {
+		g_kept_guest[g_nkept_guest++] = t; // room: there is one slot for each twin
+		t->in_kept_list = true;
+	}
+}
+
+static void kept_list_remove(struct twin* t)
+{
+	for (size_t i = g_nkept_guest; i-- > 0;) {
+		if (g_kept_guest[i] == t) {
+			memmove(&g_kept_guest[i], &g_kept_guest[i + 1], (g_nkept_guest - i - 1) * sizeof(*g_kept_guest));
+			g_nkept_guest--;
+			break;
+		}
+	}
+	t->in_kept_list = false;
 }
 
 // The twin whose guest (or host) bytes contain addr; the innermost-starting one if several do
 static struct twin* find_containing(uintptr_t addr, bool by_host)
 {
 	struct twin** arr = by_host ? g_by_host : g_by_guest;
+	const uintptr_t* reach = by_host ? g_reach_host : g_reach_guest;
 	size_t i = lower_bound(arr, addr + 1, by_host);
 	while (i-- > 0) {
+		if (reach[i] <= addr) // no entry up to here reaches it
+			break;
 		struct twin* t = arr[i];
 		const uintptr_t start = by_host ? (uintptr_t)t->host : t->guest;
 		const size_t size = by_host ? t->hsize : t->gsize;
@@ -319,6 +399,8 @@ static void twin_free(struct twin* t)
 	if (t->dead)
 		return;
 	table_remove(t);
+	if (t->in_kept_list)
+		kept_list_remove(t);
 	if (t->hostowned)
 		g_hostowned_gen++;
 	t->dead = true;
@@ -822,6 +904,44 @@ static struct twin* twin_new(struct conv* c, uint16_t elem, uint32_t count, enum
 	return t;
 }
 
+// A hostowned twin is never converted from the guest side to the host side, except the fields the guest may set
+// (guestwrites in the .hostlib file), and those of the hostowned twins it leads to
+static void carry_guest_fields(struct conv* c, struct twin* t)
+{
+	if (t->dead || t->raw)
+		return;
+	const struct emu_hl_type* e = ty(t->lib, t->type);
+	if (e->kind == EMU_HL_STRUCT && (e->flags & EMU_HL_F_GUEST_WRITES)) {
+		const bool keep = c->keep;
+		struct twin* const anchor = c->anchor;
+		const struct emu_hl_library* const lib = c->lib;
+		c->lib = t->lib;
+		c->keep = t->kept;
+		if (t->kept)
+			c->anchor = t->anchor ? t->anchor : t;
+		for (uint32_t n = 0; n < t->count && c->err == 0; n++) {
+			for (uint32_t i = 0; i < e->count; i++) {
+				const struct emu_hl_field* f = &t->lib->fields[e->first + i];
+				if (f->ann != EMU_HL_FA_GUEST_WRITES)
+					continue;
+				const uint32_t go = n * e->size[GABI] + f->offset_bits[GABI] / 8;
+				const uint32_t ho = n * e->size[HOST] + f->offset_bits[HOST] / 8;
+				g2h_value(c, f->type, (const uint8_t*)(uintptr_t)t->guest + go, t->host + ho, t->snap + go, 1, false);
+			}
+		}
+		c->keep = keep;
+		c->anchor = anchor;
+		c->lib = lib;
+	}
+	for (uint32_t i = 0; i < t->nkids && c->err == 0; i++) {
+		struct twin* k = t->kids[i];
+		if (k->epoch != g_epoch && !k->dead) {
+			k->epoch = g_epoch;
+			carry_guest_fields(c, k);
+		}
+	}
+}
+
 // The whole of a twin from the guest side to the host side (only what changed since the last update), then on through
 // the pointers in it
 static void sync_g2h(struct conv* c, struct twin* t)
@@ -830,8 +950,11 @@ static void sync_g2h(struct conv* c, struct twin* t)
 		return;
 	t->epoch = g_epoch;
 	conv_note(c, t);
-	if (t->owner == TWIN_HOST && (t->readonly || t->hostowned)) // the guest's changes to it are not carried over
+	if (t->owner == TWIN_HOST && (t->readonly || t->hostowned)) { // the guest's changes to it are not carried over
+		if (t->hostowned && !t->readonly)
+			carry_guest_fields(c, t);
 		return;
+	}
 	if (t->raw) {
 		const uint8_t* g = (const uint8_t*)(uintptr_t)t->guest;
 		for (uint32_t i = 0; i < t->gsize; i++)
@@ -1090,7 +1213,7 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 	t = twin_new(c, pointee, count ? count : 1, TWIN_GUEST, gv, NULL);
 	if (t == NULL)
 		return NULL;
-	t->kept = keep;
+	twin_keep(t, keep);
 	t->temp = !keep;
 	t->readonly = readonly;
 	memset(t->snap, 0, t->gsize);
@@ -1142,7 +1265,7 @@ static uint32_t handle_of(struct conv* c, uint16_t pointee, void* hv)
 	if (t == NULL)
 		return 0;
 	t->handle = true;
-	t->kept = true;
+	twin_keep(t, true);
 	t->anchor = NULL; // not released with what it came with
 	return t->guest;
 }
@@ -1309,7 +1432,7 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 	if (t == NULL)
 		return 0;
 	// stays until released, as the guest may keep it, unless it is only lent to a callback
-	t->kept = !c->host_temp;
+	twin_keep(t, !c->host_temp);
 	t->temp = c->host_temp;
 	t->readonly = readonly;
 	if (c->ro_parent != NULL)
@@ -1462,6 +1585,23 @@ void emu_hostlib32_store32(void* guest, uint32_t value)
 	gstore_ptr(guest, value);
 }
 
+int emu_hostlib32_read_u32(uint32_t guest, uint32_t* value)
+{
+	uint32_t v;
+	if ((uint64_t)guest + 4u > EMU_GUEST32_TOP || emu_copy_from_guest(&v, (const void*)(uintptr_t)guest, 4) != 0)
+		return -EFAULT;
+	*value = GABI == EMU_HL_ABI_PPC32 ? __builtin_bswap32(v) : v;
+	return 0;
+}
+
+int emu_hostlib32_write_u32(uint32_t guest, uint32_t value)
+{
+	const uint32_t v = GABI == EMU_HL_ABI_PPC32 ? __builtin_bswap32(value) : value;
+	if ((uint64_t)guest + 4u > EMU_GUEST32_TOP || emu_copy_to_guest((void*)(uintptr_t)guest, &v, 4) != 0)
+		return -EFAULT;
+	return 0;
+}
+
 uint16_t emu_hostlib32_load16(const void* guest)
 {
 	return (uint16_t)load_int_abi(GABI, guest, 2, false);
@@ -1504,17 +1644,35 @@ static bool has_float(const struct emu_hl_library* lib, uint16_t type)
 	}
 }
 
+// Whether a struct is made of 32-bit integers only
+static bool only_words(const struct emu_hl_library* lib, uint16_t type)
+{
+	const struct emu_hl_type* t = ty(lib, type);
+	if (t->kind != EMU_HL_STRUCT)
+		return false;
+	for (uint32_t i = 0; i < t->count; i++) {
+		const struct emu_hl_type* f = ty(lib, lib->fields[t->first + i].type);
+		if ((f->kind != EMU_HL_SINT && f->kind != EMU_HL_UINT) || f->size[GABI] != 4 || f->size[HOST] != 4)
+			return false;
+	}
+	return true;
+}
+
 // A struct or union passed or returned by value as an integer would be: one of 1, 2, 4 or 8 bytes with the same
 // layout on both sides and no floating-point member. The i386 caller passes its bytes on the stack and Darwin i386
-// returns them in %eax and %edx; the x86_64 and AAPCS64 hosts pass and return them in one integer register. (Darwin
-// ppc32 returns every struct through memory: not supported.)
-static bool aggregate_as_integer(const struct emu_hl_library* lib, uint16_t type)
+// returns them in %eax and %edx; the x86_64 and AAPCS64 hosts pass and return them in one integer register. Darwin ppc32
+// passes a struct in the registers of the arguments, a word for each 4 bytes, so one made of 32-bit integers is passed
+// as the same words the i386 caller puts on the stack; it returns every struct through memory (not supported).
+static bool aggregate_as_integer(const struct emu_hl_library* lib, uint16_t type, bool result)
 {
 	const struct emu_hl_type* t = ty(lib, type);
 	const uint32_t size = t->size[HOST];
-	return GABI == EMU_HL_ABI_I386 && (t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION) &&
-		(t->flags & EMU_HL_F_SAME) &&
-		t->size[GABI] == size && (size == 1 || size == 2 || size == 4 || size == 8) && !has_float(lib, type);
+	if (!(t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION) || !(t->flags & EMU_HL_F_SAME) ||
+	    t->size[GABI] != size || !(size == 1 || size == 2 || size == 4 || size == 8) || has_float(lib, type))
+		return false;
+	if (GABI == EMU_HL_ABI_I386)
+		return true;
+	return GABI == EMU_HL_ABI_PPC32 && !result && size % 4 == 0 && only_words(lib, type);
 }
 
 const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t fn_type)
@@ -1522,10 +1680,9 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 	const struct emu_hl_type* f = ty(lib, fn_type);
 	if (f->kind != EMU_HL_FUNCTION)
 		return "not a function";
-	// the thunks of these libraries (emu_hostlib32_wayland.c, _pulse.c, _ffmpeg.c) and the data they exchange have not
-	// been made to work with a big-endian guest yet
-	static const char* const not_for_ppc[] = { "wayland_client", "wayland_cursor", "wayland_egl", "pulse",
-		"pipewire", "ffmpeg" };
+	// the thunks of these libraries (emu_hostlib32_wayland.c) and the data they exchange have not been made to work with
+	// a big-endian guest yet
+	static const char* const not_for_ppc[] = { "wayland_client", "wayland_cursor", "wayland_egl", "pipewire" };
 	for (size_t i = 0; GABI == EMU_HL_ABI_PPC32 && i < sizeof(not_for_ppc) / sizeof(not_for_ppc[0]); i++)
 		if (strcmp(lib->name, not_for_ppc[i]) == 0)
 			return "a library not yet bridged for ppc code";
@@ -1552,7 +1709,7 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 				return "a long double";
 			break;
 		default:
-			if (aggregate_as_integer(lib, ti))
+			if (aggregate_as_integer(lib, ti, i == f->count))
 				break;
 			return i < f->count ? "a struct or union passed by value" : "a struct or union returned by value";
 		}
@@ -1634,9 +1791,10 @@ static void finish(struct conv* c)
 // Twins the guest owns that the library keeps: the library may read or write them on any call
 static void note_kept(struct conv* c)
 {
-	for (size_t i = 0; i < g_ntwins; i++) {
-		struct twin* t = g_by_guest[i];
-		if (t->lib == c->lib && t->owner == TWIN_GUEST && t->kept)
+	// Twins made while this goes on are kept at the end of the list and are up to date already
+	for (size_t i = 0; i < g_nkept_guest; i++) {
+		struct twin* t = g_kept_guest[i];
+		if (t->lib == c->lib)
 			sync_g2h(c, t);
 	}
 }
@@ -1737,7 +1895,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 			break;
 		case EMU_HL_STRUCT:
 		case EMU_HL_UNION:
-			if (!aggregate_as_integer(lib, ti)) {
+			if (!aggregate_as_integer(lib, ti, false)) {
 				v = 0;
 				conv_fail(&c, "cannot pass", t->name);
 				break;
@@ -1763,7 +1921,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 				// written only: a blank host copy
 				struct twin* tw = twin_new(&c, t->ref, count, TWIN_GUEST, w[0], NULL);
 				if (tw != NULL) {
-					tw->kept = keep;
+					twin_keep(tw, keep);
 					tw->temp = !keep;
 					tw->epoch = g_epoch;
 					conv_note(&c, tw);
@@ -1987,7 +2145,7 @@ uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char*
 	} else {
 		t = twin_new(&c, ti, 1, TWIN_HOST, 0, host);
 		if (t != NULL) {
-			t->kept = true;
+			twin_keep(t, true);
 			conv_note(&c, t);
 			addr = t->guest;
 		}

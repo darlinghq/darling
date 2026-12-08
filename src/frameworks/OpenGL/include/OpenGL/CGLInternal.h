@@ -58,6 +58,9 @@ CGL_EXPORT CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface);
 // the drawable. What glTexImage2D rejects is its GL error and nothing is textured. aglSurfaceTexture is built on it.
 // kCGLBadDrawable when source does not draw to a window or view (a pixel buffer, an off-screen buffer, full screen).
 CGL_EXPORT CGLError _CGLSetViewport(CGLContextObj context, GLsizei width, GLsizei height);
+// CGLSetFullScreenOnDisplay, also in the ppc slice, where that function is not API (it is Mac OS X 10.6's): AGL
+// attaches a context to the display it captured.
+CGL_EXPORT CGLError _CGLSetFullScreenOnDisplay(CGLContextObj context, GLuint displayMask);
 CGL_EXPORT CGLError _CGLTexImageDrawable(CGLContextObj context, GLenum target, GLenum internalFormat, CGLContextObj source);
 CGLContextObj CGWindowContextCreate(CGSConnectionID cid, CGSWindowID wid, CFDictionaryRef options);
 
