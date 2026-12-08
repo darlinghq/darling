@@ -2,6 +2,7 @@
 /* Host test of the generated trap glue for the M1 set (plan task G2): hand-built 68k stack frames and register
    blocks go through the glue, which calls the mock Darling functions below that record what they were given.
    The mocks stand in for Carbon: on the ppc slice the same glue calls the real MacMemory.cpp, Resources.cpp and so on. */
+#include "classic_gestalt.h"
 #include "glue_test.h"
 
 /* ---- the mocks: what the Darling function was called with, and what it returns ---- */
@@ -39,7 +40,6 @@ int16_t ResError(void) { rec("ResError", 0, 0, 0); return (int16_t)ret_int; }
 void SysBeep(int16_t n) { rec("SysBeep", n, 0, 0); }
 uint32_t TickCount(void) { rec("TickCount", 0, 0, 0); return (uint32_t)ret_int; }
 void DrawString(void *s) { rec("DrawString", P(s), 0, 0); }
-int16_t Gestalt(int32_t sel, void *out) { rec("Gestalt", sel, P(out), 0); *(int32_t *)out = 0x0761; return (int16_t)ret_int; }
 static int16_t pb_call(const char *fn, void *pb)
 {
 	rec(fn, P(pb), 0, 0);
@@ -221,15 +221,22 @@ int main(void)
 	CHECK("DrawString: a pointer below 64 KiB is moved to the low-memory block", last.a[0] == P(lowmem(0x910)));
 	CHECK("a Toolbox trap word with the auto-pop bit set finds the same glue", classic_glue_find(0xADA0) == classic_glue_find(0xA9A0)
 		&& classic_glue_find(0xADA0) != NULL && !strcmp(classic_glue_find(0xADA0)->name, "GetResource"));
+	CHECK("Gestalt: the classic environment is set", classic_gestalt_init(CLASSIC_KIND_CODE, CLASSIC_MODEL_68030) == CLASSIC_OK);
+	t = reg_trap(0xA1AD, 0x73797376, 0xCCCCCCCC, 0);  /* 'sysv', selector in D0 */
+	CHECK("Gestalt: the response comes back in A0 and D0 is noErr", cg_a(&t.r, 0) == 0x0761 && cg_d(&t.r, 0) == 0);
+	t = reg_trap(0xA1AD, 0x61626364, 0xCCCCCCCC, 0);  /* 'abcd': no System has it */
+	CHECK("Gestalt: an unknown selector is gestaltUndefSelectorErr in D0 (sign extended), response 0 in A0",
+		cg_d(&t.r, 0) == 0xFFFFEA51u && cg_a(&t.r, 0) == 0);
+
+	/* SysEnvirons: D0 = the version requested, A0 = the record; D0 = the result code (the classic layer fills the record) */
 	reset();
-	t = reg_trap(0xA1AD, 0x73797376, 0xCCCCCCCC, 0);
-	CHECK("Gestalt: the selector from D0", last.a[0] == 0x73797376);
-	CHECK("Gestalt: the response comes back in A0", cg_a(&t.r, 0) == 0x0761);
-	CHECK("Gestalt: D0 is the result code", cg_d(&t.r, 0) == 0);
-	reset();
-	ret_int = -5551;
-	t = reg_trap(0xA1AD, 0x6162636, 0, 0);
-	CHECK("Gestalt: a negative result code is sign extended", cg_d(&t.r, 0) == 0xFFFFEA51u);
+	memset(gm(PB_AT), 0xEE, 16);
+	t = reg_trap(0xA090, 0xFFFF0002u, PB_AT, 0);  /* the high word of D0 is not the version */
+	CHECK("SysEnvirons: the record is written big-endian", classic_get16(gm(PB_AT)) == 2 && classic_get16(gm(PB_AT) + 4) == 0x0761
+		&& classic_get16(gm(PB_AT) + 6) == 4 && gm(PB_AT)[8] == 1 && gm(PB_AT)[9] == 1);
+	CHECK("SysEnvirons: D0 is noErr", cg_d(&t.r, 0) == 0);
+	t = reg_trap(0xA090, 3, PB_AT, 0);
+	CHECK("SysEnvirons: a version above 2 gives envVersTooBig in D0, sign extended", cg_d(&t.r, 0) == 0xFFFFEA82u);
 
 	/* File Manager parameter blocks: A0 = the block, D0 = the result; its pointer fields are translated for the call */
 	reset();
