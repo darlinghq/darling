@@ -1649,10 +1649,6 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 
     [self fixupSelectionInRange: range changeInLength: changeInLength];
 
-    // `range` is the edited range after the edit; the old one is as long as it was before. Glyph indexes are
-    // character indexes (-characterIndexForGlyphAtIndex: is the identity), so the sizes move with the characters.
-    adjustAttachmentSizes(self, NSMakeRange(range.location, range.length - changeInLength), changeInLength);
-
     // We also have to fix the temporary attributes on that range
     if (editedMask & NSTextStorageEditedCharacters) {
 #if DEBUG_textStorage_edited_range_changeInLength_invalidatedRange
