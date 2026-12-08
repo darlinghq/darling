@@ -1,0 +1,24 @@
+# The trap status mapping that tools/classic-gen reads (--mapping): which traps the classic layer serves.
+# One trap per line, fields separated by a TAB: trap-name, status, optional note. '#' starts a comment line.
+# A trap name is the Multiversal function name (a name of a selector-dispatched trap, such as FindSymbol, covers
+# its selector only; the table slot is shared by every name with the same trap number).
+# Status:
+#   classic  served by the classic layer itself (native stub in the stub page)
+#   darling  served by a Carbon or other Darling call behind a native stub
+#   todo     exists on the reported System but Darling does not serve it yet: a reporting stub that names it
+#   absent   does not exist on the reported System (Mac OS 7.6.1): the slot shares _Unimplemented's entry, so
+#            the availability check NGetTrapAddress(x) != NGetTrapAddress(_Unimplemented) answers "absent"
+# A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
+Unimplemented	classic	the entry every absent slot shares; it must not be absent
+LoadSeg	classic	segment loader, plan task L3
+NewHandle	darling	Memory Manager over Darling's MacMemory
+NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it
+DrawString	darling	QuickDraw over Darling's QD
+NewWindow	todo	needs the shadow window record (T1b)
+GetSharedLibrary	absent	CFM API for 68k code lands with C7
+FindSymbol	absent	C7
+CloseConnection	absent	C7
+GetDiskFragment	absent	C7
+GetMemFragment	absent	C7
+CountSymbols	absent	C7
+GetIndSymbol	absent	C7
