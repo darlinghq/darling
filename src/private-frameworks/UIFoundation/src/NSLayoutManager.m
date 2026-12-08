@@ -55,7 +55,9 @@ typedef struct {
     int _xxxNeedSomething;
 } NSInvalidFragment;
 
-// Forward declaration
+// The four NSGlyphStorage members below are answered without the class declaring the protocol: macOS 26.7.3 and
+// Mac OS X 10.14.4 answer them but report that NSLayoutManager does not conform to NSGlyphStorage at run time
+// (+conformsToProtocol: and -conformsToProtocol: both NO), although the public header lists the protocol on a category.
 @interface NSLayoutManager ()
 - (NSRange) validateGlyphsAndLayoutForGlyphRange: (NSRange) glyphRange;
 - (NSRange) _currentGlyphRangeForTextContainer: (NSTextContainer *) container;
@@ -585,6 +587,65 @@ static void adjustAttachmentSizes(NSLayoutManager *self, NSRange oldRange, NSInt
 
 - (void) setDrawsOutsideLineFragment: (BOOL) drawsOutside
                      forGlyphAtIndex: (NSUInteger) glyphIndex
+{
+}
+
+#pragma mark NSGlyphStorage
+
+// The layout options NSGlyphStorage documents as a bit mask (NSGlyphGenerator.h):
+// NSShowControlGlyphs (1 << 0), NSShowInvisibleGlyphs (1 << 1) and
+// NSWantsBidiLevels (1 << 2). They are named here because our
+// NSGlyphGenerator.h does not declare them yet; replace them with the public
+// names once the header declaring them is in the submodule.
+enum {
+    UIFLayoutOptionShowControlGlyphs = (1 << 0),
+    UIFLayoutOptionShowInvisibleGlyphs = (1 << 1),
+};
+
+- (NSAttributedString *) attributedString {
+    return [self textStorage];
+}
+
+// QUIRK: NSWantsBidiLevels is never part of the answer. The documentation does not say when a layout manager sets it.
+// Evidence (tier 2): black-box observation on macOS 26.7.3 and Mac OS X 10.14.4 (x86_64): a layout manager with a text
+// storage answers 0 by default, 1 with showsControlCharacters, 2 with showsInvisibleCharacters and 3 with both, never 4.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs on layoutOptions.
+- (NSUInteger) layoutOptions {
+    NSUInteger options = 0;
+
+    if ([self showsControlCharacters])
+        options |= UIFLayoutOptionShowControlGlyphs;
+    if ([self showsInvisibleCharacters])
+        options |= UIFLayoutOptionShowInvisibleGlyphs;
+    return options;
+}
+
+// Known gap, not macOS behaviour (there the glyphs are inserted): -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex: is
+// documented as a bulk insert into the glyph cache. This layout manager has no
+// glyph cache (glyph i is always character i, produced from the font on
+// demand), so the glyphs are accepted and dropped, like
+// -insertGlyph:atGlyphIndex:characterIndex:. This is a deliberate gap in the
+// documented contract with no evidence tier, not an observed behaviour of the
+// original; it can go once a glyph cache exists.
+// Test: uifoundation_layoutmanager_glyph_storage.m, the CHECKs "glyphs
+// unchanged by the no-op members" and "numberOfGlyphs unchanged" (in-range
+// calls only).
+- (void) insertGlyphs: (const NSGlyph *) glyphs
+                         length: (NSUInteger) length
+        forStartingGlyphAtIndex: (NSUInteger) glyphIndex
+                 characterIndex: (NSUInteger) characterIndex
+{
+}
+
+// Known gap, not macOS behaviour: -setIntAttribute:value:forGlyphAtIndex: is documented as setting a
+// per-glyph attribute (inscription, subclass-defined tags). There is no
+// per-glyph storage here, so the call is accepted and has no effect, like
+// -setNotShownAttribute:forGlyphAtIndex:. Deliberate gap, as for
+// -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:.
+// Test: the same CHECKs (in-range calls only).
+- (void) setIntAttribute: (NSInteger) intAttribute
+                   value: (NSInteger) value
+         forGlyphAtIndex: (NSUInteger) glyphIndex
 {
 }
 
