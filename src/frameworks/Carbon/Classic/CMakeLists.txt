@@ -70,6 +70,10 @@ endforeach()
 add_library(classic_glue STATIC classic_glue.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
+target_include_directories(test_classic_glue_m1 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_glue_m1 PRIVATE classic_glue)
+add_test(NAME classic_glue_m1 COMMAND test_classic_glue_m1)
 
 # The check of the glue against Darling's own headers (generated beside the glue): it holds _Static_asserts on the offsets
 # of the translated parameter block fields and on the size and signedness of every argument and result of the Darling
