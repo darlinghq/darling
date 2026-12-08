@@ -168,6 +168,8 @@ static long sys_mmap2(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	// The offset is in 4 KiB pages, so that a 32-bit register reaches 16 TiB of file.
 	long r = emu_guest32_mmap(emu_guest32_default(), a[0], a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4], (uint64_t)a[5] * 4096);
+	if (r >= 0)
+		emu_protect_code_range((uint64_t)r, a[1], (int32_t)a[2]);
 	if (r >= 0 && ((a[3] & MAP_FIXED) || (a[2] & PROT_EXEC)))
 		emu_invalidate_code_range((uint64_t)r, a[1]);
 	return r;
@@ -177,8 +179,10 @@ static long sys_munmap(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	long r = emu_guest32_munmap(emu_guest32_default(), a[0], a[1]);
-	if (r == 0)
+	if (r == 0) {
+		emu_protect_code_range(a[0], a[1], PROT_NONE);
 		emu_invalidate_code_range(a[0], a[1]);
+	}
 	return r;
 }
 
@@ -189,8 +193,10 @@ static long sys_mprotect(struct emu_i386_state* st, const uint32_t a[6])
 	if (rc != 0)
 		return rc;
 	long r = emu_host_syscall(SYS_mprotect, a[0], a[1], (int32_t)a[2], 0, 0, 0);
-	if (r == 0)
+	if (r == 0) {
+		emu_protect_code_range(a[0], a[1], (int32_t)a[2]);
 		emu_invalidate_code_range(a[0], a[1]);
+	}
 	return r;
 }
 
@@ -200,8 +206,12 @@ static long sys_mremap(struct emu_i386_state* st, const uint32_t a[6])
 	if (guest_range_ok(a[0], a[1]))
 		emu_prepare_mremap_code_range(a[0], a[1]);
 	long r = emu_guest32_mremap(emu_guest32_default(), a[0], a[1], a[2], (int32_t)a[3], a[4]);
-	if (r >= 0)
+	if (r >= 0) {
+		// the old range is gone (or moved), and the protection of the new one is not known: take it as writable
+		emu_protect_code_range(a[0], a[1], PROT_NONE);
+		emu_protect_code_range((uint64_t)r, a[2], PROT_READ | PROT_WRITE);
 		emu_invalidate_code_range((uint64_t)r, a[2]);
+	}
 	return r;
 }
 

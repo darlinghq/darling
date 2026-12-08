@@ -16,9 +16,9 @@
 #include "cfm_main.h"
 #include "fixture.h"
 #include "pefrun.h"
-#include "ppc_as.h"
+#include "pefthunk.h"
 
-enum { THUNK_WORDS = 15, INSN_NOP = 0x60000000, INSN_ORIS_R3 = 0x64630001, INIT_CODE = FX_CODE_AT + 96 };
+enum { INSN_NOP = PEFTHUNK_NOP, INSN_ORIS_R3 = 0x64630001, INIT_CODE = FX_CODE_AT + 96 };
 
 static const struct { const char *name; unsigned word; } mutants[] = {
 	{ "thunk-no-lr-save", 1 },     /* stw r0,8(r1): the thunk would return to what was in the frame */
@@ -36,52 +36,12 @@ static const uint32_t args_callee[4] = { 0x90420008, 0x9062000C, 0x8063001C, 0x4
 
 static int checks, failures;
 static const char *scenario;
-static uint32_t thunk_at;
 
 #define CHECK(name, cond) do { \
 	checks++; \
 	if (cond) printf("PASS: %s: %s\n", scenario, name); \
 	else { printf("FAIL: %s: %s\n", scenario, name); failures++; } \
 } while (0)
-
-static uint32_t thunk_call(void *ctx, uint32_t tvect, uint32_t arg)
-{
-	uint32_t args[2] = { tvect, arg };
-
-	(void)ctx;
-	return pefrun_call_macho_n(thunk_at, args, 2);
-}
-
-/* The assembler's words, with the mutant applied */
-static uint8_t thunk_bytes[4 * THUNK_WORDS];
-
-static int assemble_thunk(const char *source)
-{
-	uint8_t text[512];
-	size_t size = 0;
-	int rc = ppc_assemble_file(source, text, sizeof text, &size);
-
-	if (rc != 1 || size != sizeof thunk_bytes)
-		return rc;
-	memcpy(thunk_bytes, text, size);
-	if (mutant >= 0)
-		pefrun_put32(thunk_bytes + 4 * mutants[mutant].word, INSN_NOP);
-	return 1;
-}
-
-/* A host over the harness whose call is the thunk, loaded into a page of guest memory that is read and execute */
-static int thunk_host(struct cfm_host *th)
-{
-	const struct cfm_host *h = pefrun_cfm_host();
-	uint8_t *page;
-
-	*th = *h;
-	th->call = thunk_call;
-	if (!h->map(h->ctx, CFM_PAGE_SIZE, &page, &thunk_at))
-		return 0;
-	memcpy(page, thunk_bytes, sizeof thunk_bytes);
-	return h->protect(h->ctx, page, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_EXEC);
-}
 
 static void show_output(void)
 {
@@ -259,7 +219,7 @@ static void run_scenario(const char *name)
 
 	scenario = name;
 	pefrun_reset();
-	if (!thunk_host(&th)) {
+	if (!pefthunk_host(&th)) {
 		printf("cannot load the thunk into guest memory\n");
 		exit(2);
 	}
@@ -299,13 +259,13 @@ int main(int argc, char **argv)
 			return 2;
 		}
 	}
-	rc = assemble_thunk(argv[1]);
+	rc = pefthunk_assemble(argv[1], mutant >= 0 ? (int)mutants[mutant].word : -1);
 	if (rc == 0) {
 		printf("SKIP: no powerpc-apple-darwin8-as (set DARLING_PPC_TOOLCHAIN to the toolchain directory)\n");
 		return 77;
 	}
 	if (rc != 1) {
-		printf("the assembler failed on %s or its text is not %d words\n", argv[1], THUNK_WORDS);
+		printf("the assembler failed on %s or its text is not %d words\n", argv[1], PEFTHUNK_WORDS);
 		return 2;
 	}
 	if (!pefrun_init()) {

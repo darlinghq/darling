@@ -4,7 +4,8 @@
 # and with the start file of programs that dyld runs. The core is the sources beside this file, the container is
 # src/libpef. The host tests of the same sources are in src/libpef/tests (cfm_core).
 #
-# The libraries a PEF program imports are found through the table of cfm_resolve.c; LaunchCFMApp itself links only libSystem.
+# The libraries a PEF program imports are found through the table of cfm_libmap.c; LaunchCFMApp itself links only libSystem.
+# It finds CarbonCore's loader hook at run time (launchcfmapp.c) and registers the connection table of cfm_fragments.c there.
 if (NOT DARLING_PPC)
 	return()
 endif ()
@@ -13,11 +14,13 @@ set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
 
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
-		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c
-		cfm_status.c cfm_run.c cfm_qd.c cfm_bridge.c cfm_stdclib.c cfm_upp.c cfm_mixedmode.c cfm_call.s
+		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
+		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
+		cfm_mixedmode.c cfm_adapt.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
+		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore
 	START_FILE crt1.10.5
 	LIBRARIES system)
 

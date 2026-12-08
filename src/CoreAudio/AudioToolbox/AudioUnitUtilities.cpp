@@ -67,8 +67,10 @@ struct AUListenerBase
 	AUEventListenerProc eventProc = nullptr;
 	AUParameterListenerProc parameterProc = nullptr;
 	void* userData = nullptr;
+#if __BLOCKS__
 	AUEventListenerBlock eventBlock = nullptr;
 	AUParameterListenerBlock parameterBlock = nullptr;
+#endif
 
 	// Where it is invoked: a run loop, a dispatch queue, or (synchronous)
 	// the thread that announced the change
@@ -311,16 +313,20 @@ void AUListenerBase::release()
 
 AUListenerBase::~AUListenerBase()
 {
+#if __BLOCKS__
 	if (eventBlock)
 		Block_release(eventBlock);
 	if (parameterBlock)
 		Block_release(parameterBlock);
+#endif
 	if (runLoop)
 		CFRelease(runLoop);
 	if (runLoopMode)
 		CFRelease(runLoopMode);
+#if __BLOCKS__
 	if (queue)
 		dispatch_release(queue);
+#endif
 }
 
 void AUListenerBase::deliver(const PendingEvent& e)
@@ -330,12 +336,16 @@ void AUListenerBase::deliver(const PendingEvent& e)
 
 	if (eventProc)
 		eventProc(userData, e.object, &e.event, e.hostTime, e.value);
+#if __BLOCKS__
 	else if (eventBlock)
 		eventBlock(e.object, &e.event, e.hostTime, e.value);
+#endif
 	else if (parameterProc)
 		parameterProc(userData, e.object, &e.event.mArgument.mParameter, e.value);
+#if __BLOCKS__
 	else if (parameterBlock)
 		parameterBlock(e.object, &e.event.mArgument.mParameter, e.value);
+#endif
 }
 
 void AUListenerBase::enqueue(const PendingEvent& e)
@@ -379,6 +389,7 @@ void AUListenerBase::enqueue(const PendingEvent& e)
 	}
 }
 
+#if __BLOCKS__
 void AUListenerBase::scheduleFlush(UInt64 delayNanos)
 {
 	retain();
@@ -408,6 +419,28 @@ void AUListenerBase::scheduleFlush(UInt64 delayNanos)
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNanos),
 			dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), post);
 }
+#else
+// Without Blocks and libdispatch (Mac OS X 10.5) the flush is a timer of the listener's run loop
+static void flushTimerFired(CFRunLoopTimerRef timer, void* info)
+{
+	AUListenerBase* listener = static_cast<AUListenerBase*>(info);
+	listener->flush();
+	listener->release();
+}
+
+void AUListenerBase::scheduleFlush(UInt64 delayNanos)
+{
+	retain();
+
+	CFRunLoopTimerContext context = {};
+	context.info = this;
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(nullptr, CFAbsoluteTimeGetCurrent() + double(delayNanos) / 1e9,
+		0, 0, 0, flushTimerFired, &context);
+	CFRunLoopAddTimer(runLoop, timer, runLoopMode);
+	CFRelease(timer);
+	CFRunLoopWakeUp(runLoop);
+}
+#endif
 
 void AUListenerBase::flush()
 {
@@ -469,6 +502,7 @@ OSStatus AUEventListenerCreate(AUEventListenerProc inProc, void* inUserData,
 	return publishListener(l, outListener);
 }
 
+#if __BLOCKS__
 OSStatus AUEventListenerCreateWithDispatchQueue(AUEventListenerRef* outListener,
 	Float32 inNotificationInterval, Float32 inValueChangeGranularity,
 	dispatch_queue_t inDispatchQueue, AUEventListenerBlock inBlock)
@@ -485,6 +519,7 @@ OSStatus AUEventListenerCreateWithDispatchQueue(AUEventListenerRef* outListener,
 	l->granularity = inValueChangeGranularity;
 	return publishListener(l, outListener);
 }
+#endif
 
 OSStatus AUListenerCreate(AUParameterListenerProc inProc, void* inUserData,
 	CFRunLoopRef inRunLoop, CFStringRef inRunLoopMode, Float32 inNotificationInterval,
@@ -507,6 +542,7 @@ OSStatus AUListenerCreate(AUParameterListenerProc inProc, void* inUserData,
 	return publishListener(l, outListener);
 }
 
+#if __BLOCKS__
 OSStatus AUListenerCreateWithDispatchQueue(AUParameterListenerRef* outListener,
 	Float32 inNotificationInterval, dispatch_queue_t inDispatchQueue,
 	AUParameterListenerBlock inBlock)
@@ -522,6 +558,7 @@ OSStatus AUListenerCreateWithDispatchQueue(AUParameterListenerRef* outListener,
 	l->interval = inNotificationInterval;
 	return publishListener(l, outListener);
 }
+#endif
 
 OSStatus AUListenerDispose(AUParameterListenerRef inListener)
 {

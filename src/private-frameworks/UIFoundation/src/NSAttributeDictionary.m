@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <pthread.h>
 #import <UIFoundation/NSAttributeDictionary.h>
 #import <darling-stub-forwarding.h>
 
@@ -26,12 +27,18 @@
 // object. Not documented. Evidence: black-box observation on macOS 26.7.3 and 10.14.4 (tier 2): the pointers returned by
 // +emptyAttributeDictionary, +newWithDictionary:nil and +newWithDictionary:@{} (also an empty NSMutableDictionary) are
 // identical. Test: tests/src/uifoundation_attribute_dictionary.m ("QUIRK" cases).
+static NSAttributeDictionary *emptyDictionary;
+
+static void makeEmptyDictionary(void)
+{
+    emptyDictionary = [[NSAttributeDictionary alloc] initWithDictionary:[NSDictionary dictionary]];
+}
+
 + (id)emptyAttributeDictionary
 {
-    static NSAttributeDictionary *empty;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ empty = [[self alloc] initWithDictionary:@{}]; });
-    return empty;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, makeEmptyDictionary);
+    return emptyDictionary;
 }
 
 + (id)newWithDictionary:(NSDictionary *)dictionary

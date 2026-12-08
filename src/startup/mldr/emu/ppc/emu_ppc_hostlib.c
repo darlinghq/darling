@@ -112,6 +112,10 @@ static int described_args(const struct emu_hl_library* lib, uint16_t fn_type, st
 			return -1;
 		if (t->kind == EMU_HL_FLOAT && (size == 4 || size == 8))
 			next_float(a, size, &words[n]);
+		else if (t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION)
+			// a struct of words (emu_hostlib32_unsupported): its words in order, not as a 64-bit integer's
+			for (uint32_t k = 0; k < w; k++, a->word++)
+				words[n + k] = param_word(a, a->word);
 		else if (t->kind == EMU_HL_SINT || t->kind == EMU_HL_UINT || t->kind == EMU_HL_POINTER || size <= 8)
 			next_int(a, w, &words[n]);
 		else

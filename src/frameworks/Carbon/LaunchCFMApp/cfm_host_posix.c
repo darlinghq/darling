@@ -2,6 +2,9 @@
 #define _DEFAULT_SOURCE  /* MAP_ANON, under -std=c11 */
 #include "cfm_host_posix.h"
 
+#include "cfm_libmap.h"
+#include "cfm_resource.h"
+
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,6 +122,28 @@ static void posix_at_exit(void *ctx, uint32_t tvect)
 	p->terms = t;
 }
 
+/* The routines of the CarbonCore image (the group of UnicodeConverter, cfm_libmap.h, is that image alone) as functions of this
+   process: the Resource Manager is there, and it is the one the application's own imports reach */
+static cfm_rm_fn posix_find_carboncore(void *ctx, const char *name)
+{
+	const struct cfm_library_group *group = cfm_library_group("UnicodeConverter");
+	unsigned i;
+
+	(void)ctx;
+	for (i = 0; group != NULL && i < group->image_count; i++) {
+		void *h = dlopen(group->images[i], RTLD_NOW), *sym = h != NULL ? dlsym(h, name) : NULL;
+
+		if (sym != NULL)
+			return (cfm_rm_fn)(uintptr_t)sym;
+	}
+	return NULL;
+}
+
+static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *path, int data_fork, char *err, size_t cap)
+{
+	return cfm_rm_open(posix_find_carboncore, ctx, path, data_fork, err, cap);
+}
+
 /* The caches of a PowerPC core (32 bytes a line on every one before the G5, whose 128-byte lines this also covers): store the
    data lines, then drop the instruction lines and the pipeline. Anything else has nothing to do. */
 static void posix_flush(void *ctx, uint32_t address, uint32_t length)
@@ -136,11 +161,24 @@ static void posix_flush(void *ctx, uint32_t address, uint32_t length)
 #endif
 }
 
+/* 0 until cfm_posix_set_bridge: the resolver then records a miss for a routine, as it does for a host with no bridge */
+static int posix_bridge(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address)
+{
+	struct cfm_posix *p = ctx;
+
+	return cfm_gate_routine(&p->gate, routine, address);
+}
+
+void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env, uint32_t dispatch)
+{
+	cfm_gate_init(&p->gate, p->host, env, dispatch);
+}
+
 void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
 {
-	*p = (struct cfm_posix){ .next = hint, .call = call };
+	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
-		.flush = posix_flush };
+		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file };
 }

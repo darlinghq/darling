@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The fragments a running program can ask the Code Fragment Manager for by name: GetSharedLibrary and FindSymbol
+   (Mac OS Runtime Architectures, chapter 3, "Calling the Code Fragment Manager"; Inside Macintosh: PowerPC System
+   Software, chapter 3, "Code Fragment Manager Reference"), on the library table of cfm_libmap.h. A fragment here is
+   a CFM library name that the resolver can find, which is one with a group of Mach-O images; its symbols are those of
+   the images and the bridge routines of cfm_bridge.h.
+   Nothing prepares a PEF file for a name: finding one would need the search of RT chapter 1, "Searching for Import
+   Libraries", which is not implemented, so a name outside the library table is not found.
+
+   Plain C on uint32 guest addresses, like the rest of the core. The calls take names as C strings that are not NULL.
+   A call holds the table's lock while the host loads a library, so a host's load must not call back in. */
+#ifndef CFM_FRAGMENTS_H
+#define CFM_FRAGMENTS_H
+
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cfm_resolve.h"
+
+/* The results, as OSErr values: the result codes of the reference (the same numbers as cfragConnectionIDErr and the
+   others of CarbonCore's MacErrors.h). */
+enum {
+	CFM_FRAG_OK = 0,
+	CFM_FRAG_PARAM = -50,           /* paramErr */
+	CFM_FRAG_CONNECTION = -2801,    /* fragConnectionIDNotFound: not a connection of this table */
+	CFM_FRAG_NO_SYMBOL = -2802,     /* fragSymbolNotFound */
+	CFM_FRAG_NO_LIBRARY = -2804,    /* fragLibNotFound */
+	CFM_FRAG_NO_MEMORY = -2809,     /* fragNoMem: bookkeeping memory */
+	CFM_FRAG_LIB_CONN = -2817,      /* fragLibConnErr: found, but the host cannot load it */
+};
+
+/* The loading options (the findFlags of the reference: kLoadLib, kFindLib, kLoadNewCopy) and the architectures */
+enum {
+	CFM_LOAD_REFERENCE = 1, CFM_LOAD_FIND = 2, CFM_LOAD_PRIVATE = 5,
+	CFM_ARCH_POWERPC = 0x70777063,  /* 'pwpc' */
+	CFM_ARCH_ANY = 0x3F3F3F3F,
+};
+
+/* The class FindSymbol reports: a transition vector (the reference says kCodeSymbol is never returned on PowerPC) */
+enum { CFM_SYMBOL_TVECT = 2 };
+
+struct cfm_symbol_cache {
+	char *name;
+	uint32_t address;
+};
+
+struct cfm_connection {
+	char *library;
+	struct cfm_symbol_cache *symbols;
+	size_t symbol_count, symbol_capacity;
+};
+
+/* All connections of the process. */
+struct cfm_fragments {
+	pthread_mutex_t lock;
+	struct cfm_resolve resolve;
+	struct pef_resolver resolver;
+	struct cfm_connection **connections;
+	size_t count, capacity;
+};
+
+/* Nonzero on success. host must stay valid until cfm_fragments_destroy. */
+int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host);
+void cfm_fragments_destroy(struct cfm_fragments *f);
+
+/* GetSharedLibrary: the connection to the library called name, by the rules of the reference (RT p. 1-17, step 1: a
+   connection to a library the process already has is used again, GUESS G1). options is CFM_LOAD_REFERENCE (use the
+   library's connection, make it if there is none), CFM_LOAD_FIND (the existing connection only; CFM_FRAG_NO_LIBRARY
+   if there is none) or CFM_LOAD_PRIVATE (always a connection of its own); any other value is CFM_FRAG_PARAM. arch
+   other than CFM_ARCH_POWERPC and CFM_ARCH_ANY finds nothing (there is no 68K emulator). On success *connection is
+   set, on any other result it is not. */
+int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32_t arch, uint32_t options,
+	struct cfm_connection **connection);
+
+/* FindSymbol: the guest address of a new or earlier transition vector for the symbol called name of the connection,
+   with its class. A symbol of the library behind the connection that the resolver finds (a Mach-O export, a bridge
+   routine) is reported as CFM_SYMBOL_TVECT, whatever it is in Mach-O (GUESS G2). The four names of cfm_stdclib.h
+   of StdCLib are CFM_FRAG_NO_SYMBOL (GUESS G3). On any result but CFM_FRAG_OK the outputs are not written. */
+int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, const char *name,
+	uint32_t *address, uint8_t *symbol_class);
+
+#endif

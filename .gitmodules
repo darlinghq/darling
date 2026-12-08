@@ -229,6 +229,9 @@
 [submodule "src/external/TextEdit"]
 	path = src/external/TextEdit
 	url = ../darling-TextEdit.git
+[submodule "src/external/Chess"]
+	path = src/external/Chess
+	url = ../darling-Chess.git
 [submodule "src/external/Console"]
 	path = src/external/Console
 	url = ../darling-Console.git
@@ -492,3 +495,6 @@
 [submodule "src/external/multiversal"]
 	path = src/external/multiversal
 	url = https://github.com/autc04/multiversal
+[submodule "src/external/moira"]
+	path = src/external/moira
+	url = ../darling-moira.git

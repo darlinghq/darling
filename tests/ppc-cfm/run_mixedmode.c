@@ -3,7 +3,9 @@
    application that makes a routine descriptor for one of its own procedures with NewRoutineDescriptor and calls it
    through CallUniversalProc. Both resolve to the bridge routines of cfm_bridge.c; the descriptor is the reverse thunk
    of cfm_upp.c, and CallUniversalProc enters it as a Mach-O caller would, from inside the guest call that reached it.
-   Usage: test_pef_mixedmode [--mutate=plain-pointer|register-procinfo] [m68k]
+   Usage: test_pef_mixedmode [--gate] [--mutate=plain-pointer|register-procinfo] [m68k]
+   --gate serves the two routines through the gate of cfm_gate.c, as the PowerPC LaunchCFMApp does: the routine reads r3 to r8 from
+   the words that the gate's entry stored, and the nested call of the descriptor runs inside that entry's frame.
    m68k runs the fixture with ISA 0, which must stop the guest with the routine's message. A mutant breaks one thing
    the run must notice; its ctest entry passes only if the named check or message then appears. */
 #include <stdio.h>
@@ -21,13 +23,21 @@ static const uint32_t INSN_LWZ_R3_24_R2 = 0x80620018;  /* lwz r3,24(r2): the add
 static const uint32_t INSN_LI_R4_REGISTER_BASED = 0x38800002;
 enum { MAIN_MR_R30_R3 = 16, MAIN_LI_R4_SECOND = 17 };  /* words of main: mr r30,r3 and the second li r4,0x3F1 */
 
-static int checks, failures, mutate_plain, mutate_register, m68k;
+static int checks, failures, mutate_plain, mutate_register, m68k, use_gate, nop_entry_word = -1;
 
 #define CHECK(name, cond) do { \
 	checks++; \
 	if (cond) printf("PASS: mixedmode: %s\n", name); \
 	else { printf("FAIL: mixedmode: %s\n", name); failures++; } \
 } while (0)
+
+/* The host's flush, which also replaces a word of the gate's entry by a nop once the entry is flushed (a mutant) */
+static void entry_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	pefrun_cfm_host()->flush(ctx, address, length);
+	if (nop_entry_word >= 0 && length == 4 * CFM_GATE_ENTRY_WORDS)
+		pefrun_put32(pefrun_host(address) + 4 * nop_entry_word, 0x60000000);
+}
 
 static int named(unsigned i, const char *name)
 {
@@ -41,7 +51,10 @@ static void run(void)
 	uint8_t b[FX_MAX];
 	struct cfm_fragment f;
 	struct cfm_error err;
-	uint32_t result = 0xFFFFFFFFu, vector, toc, code;
+	struct cfm_host gate_host;
+	struct cfm_gate gate;
+	const struct cfm_host *host = pefrun_cfm_host();
+	uint32_t dispatch, result = 0xFFFFFFFFu, vector, toc, code;
 	size_t len = fx_mixedmode(b, m68k ? CFM_ISA_M68K : CFM_ISA_POWERPC);
 	enum cfm_status st;
 	char msg[200];
@@ -52,7 +65,16 @@ static void run(void)
 	env.upp = &upp;
 	env.call = pefrun_invoke;
 	pefrun_set_bridge_env(&env);
-	st = cfm_prepare(b, len, pefrun_cfm_host(), &f, &err);
+	if (use_gate) {
+		gate_host = *host;
+		if (!pefrun_use_gate(&gate_host, &gate, &env, &dispatch)) {
+			printf("cannot set up the gate\n");
+			exit(2);
+		}
+		gate_host.flush = entry_flush;
+		host = &gate_host;
+	}
+	st = cfm_prepare(b, len, host, &f, &err);
 	if (st != CFM_OK) {
 		cfm_error_message(&err, msg, sizeof msg);
 		printf("  cfm_prepare: %s\n", msg);
@@ -67,7 +89,7 @@ static void run(void)
 		pefrun_patch(code + 4 * MAIN_MR_R30_R3, INSN_LWZ_R3_24_R2);
 	if (mutate_register)  /* and a register based procInfo */
 		pefrun_patch(code + 4 * MAIN_LI_R4_SECOND, INSN_LI_R4_REGISTER_BASED);
-	CHECK("cfm_run succeeds", cfm_run(&f, pefrun_cfm_host(), 0, &result, &err) == CFM_OK);
+	CHECK("cfm_run succeeds", cfm_run(&f, host, 0, &result, &err) == CFM_OK);
 	if (m68k || mutate_plain || mutate_register) {
 		CHECK("the guest stopped in the refusing routine and did not come back", pefrun.call_count >= 1
 			&& !pefrun.calls[0].returned);
@@ -98,16 +120,24 @@ int main(int argc, char **argv)
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (i = 1; i < argc; i++) {
-		if (strcmp(argv[i], "--mutate=plain-pointer") == 0)
+		if (strcmp(argv[i], "--gate") == 0)
+			use_gate = 1;
+		else if (strncmp(argv[i], "--mutate=gate-no-store-r", 24) == 0)  /* stw r(n),56+4(n-3)(r1): word n of the entry */
+			nop_entry_word = atoi(argv[i] + 24);
+		else if (strcmp(argv[i], "--mutate=plain-pointer") == 0)
 			mutate_plain = 1;
 		else if (strcmp(argv[i], "--mutate=register-procinfo") == 0)
 			mutate_register = 1;
 		else if (strcmp(argv[i], "m68k") == 0)
 			m68k = 1;
 		else {
-			fprintf(stderr, "usage: test_pef_mixedmode [--mutate=plain-pointer|register-procinfo] [m68k]\n");
+			fprintf(stderr, "usage: test_pef_mixedmode [--gate [--mutate=gate-no-store-rN]] [--mutate=plain-pointer|register-procinfo] [m68k]\n");
 			return 2;
 		}
+	}
+	if (nop_entry_word >= 0 && (!use_gate || nop_entry_word < 3 || nop_entry_word > 10)) {
+		fprintf(stderr, "test_pef_mixedmode: gate-no-store-rN needs --gate and N from 3 to 10\n");
+		return 2;
 	}
 	if (!pefrun_init()) {
 		fprintf(stderr, "test_pef_mixedmode: cannot map guest memory or the backend's ABI version differs\n");

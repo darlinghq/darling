@@ -19,6 +19,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=${PPC_TC_REPO:-$(cd "$here/../.." && pwd)}
 # shellcheck source=versions.env
 . "$here/versions.env"
+# shellcheck source=../lib/fetch-verify.sh
+. "$here/../lib/fetch-verify.sh"
 
 PREFIX=${PPC_TC_PREFIX:-$HOME/ppc-toolchain}
 WORK=${PPC_TC_WORK:-$HOME/ppc-toolchain-work}
@@ -31,30 +33,9 @@ SDK_INCLUDE=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/in
 HOST_FLAGS="-O2 -g0"
 MIN_MEM_MB=4096
 
-die() { echo "build.sh: $*" >&2; exit 1; }
-
-# df and free are called by name, so a test can shadow them with exported shell functions.
-avail_disk_mb() { LC_ALL=C df -Pm "$1" | awk 'NR == 2 { print $4 }'; }
-avail_mem_mb() { LC_ALL=C free -m | awk '/^Mem:/ { print $7 }'; }
-
 need_resources() { # stage min_disk_mb [min_mem_mb]
-	local stage=$1 min_disk=$2 min_mem=${3:-$MIN_MEM_MB} dir avail
 	mkdir -p "$WORK" "$PREFIX"
-	for dir in "$WORK" "$PREFIX"; do
-		avail=$(avail_disk_mb "$dir")
-		[[ $avail =~ ^[0-9]+$ ]] || die "cannot read the free disk space of $dir"
-		((avail >= min_disk)) || die "$stage needs $min_disk MB free on $dir, only $avail MB is"
-	done
-	avail=$(avail_mem_mb)
-	[[ $avail =~ ^[0-9]+$ ]] || die "cannot read the available memory"
-	((avail >= min_mem)) || die "$stage needs $min_mem MB of available memory, only $avail MB is"
-}
-
-need_tools() {
-	local tool
-	for tool in "$@"; do
-		command -v "$tool" >/dev/null || die "missing host tool: $tool"
-	done
+	require_resources "$1" "$2" "${3:-$MIN_MEM_MB}" "$WORK" "$PREFIX"
 }
 
 check_settings() {
@@ -63,45 +44,15 @@ check_settings() {
 	[[ $JOBS =~ ^[1-9][0-9]*$ ]] || die "PPC_TC_JOBS must be a positive integer, got '$JOBS'"
 }
 
-file_hash() { # algorithm file
-	"$1sum" <"$2" | cut -d' ' -f1
-}
-
-verify_gcc_tarball() {
-	[[ $(file_hash sha256 "$1") == "$GCC_SHA256" ]] || return 1
-	[[ $(file_hash sha512 "$1") == "$GCC_SHA512" ]] || return 1
-}
+verify_gcc_tarball() { verify_tarball "$1" "$GCC_SHA256" "$GCC_SHA512"; }
 
 gcc_tarball() { echo "$WORK/dl/gcc-$GCC_VERSION.tar.xz"; }
 
 stage_fetch() {
 	need_tools curl sha256sum sha512sum
 	need_resources fetch 500 0
-	local tar url part
-	tar=$(gcc_tarball)
-	mkdir -p "$WORK/dl"
-	if [[ -e $tar ]]; then
-		verify_gcc_tarball "$tar" || die "checksum mismatch for the existing $tar; inspect it and remove it yourself"
-		echo "fetch: $tar already present and verified"
-		return
-	fi
-	part=$tar.part
-	for url in $GCC_URLS; do
-		echo "fetch: $url"
-		if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-			--retry 3 --connect-timeout 30 --max-time 900 --max-filesize 200000000 --output "$part" "$url"; then
-			rm -f "$part"
-			continue
-		fi
-		if verify_gcc_tarball "$part"; then
-			mv "$part" "$tar"
-			echo "fetch: verified sha256 and sha512 of $tar"
-			return
-		fi
-		rm -f "$part"
-		echo "fetch: checksum mismatch for $url" >&2
-	done
-	die "no mirror served a gcc-$GCC_VERSION.tar.xz with the pinned checksums"
+	# shellcheck disable=SC2086 # GCC_URLS is a space-separated list
+	fetch_verified "$(gcc_tarball)" "$GCC_SHA256" "$GCC_SHA512" 200000000 $GCC_URLS
 }
 
 # The superproject gitlink is the only pin: the checkout must be exactly that commit.
@@ -228,6 +179,12 @@ stage_sysroot() {
 	done
 	"$t-ld" -arch ppc -dylib -macosx_version_min 10.4 -install_name /usr/lib/libSystem.B.dylib \
 		-compatibility_version 1.0.0 -current_version 1.0.0 -o "$SYSROOT/usr/lib/libSystem.B.dylib" "$stub/libsystem.o"
+	# The driver adds -lSystemStubs (-lSystemStubs_profile with -pg) to every link for a deployment target from 10.3 to 10.6
+	# (gcc/config/rs6000/darwin.h); Mac OS X had legacy symbols there. The configure links of the GCC libraries go through the driver.
+	for name in libSystemStubs libSystemStubs_profile; do
+		"$t-ar" rc "$SYSROOT/usr/lib/$name.a" "$stub/libsystem.o"
+		"$t-ranlib" "$SYSROOT/usr/lib/$name.a"
+	done
 	# The driver links -lgcc_s.10.4 (10.5: .10.5) for the unwinder when a C++ link needs shared libgcc and the
 	# minimum version is below 10.6; on those systems that is /usr/lib/libgcc_s.1.dylib, which GCC does not build.
 	printf '\t.text\n\t.globl _darling_ppc_toolchain_libgcc_s_stub\n_darling_ppc_toolchain_libgcc_s_stub:\n\tblr\n' >"$stub/libgcc_s.s"
@@ -253,7 +210,7 @@ stage_sysroot() {
 stage_gcc_final() {
 	need_tools tar xz make gcc g++ sha256sum cut
 	need_resources gcc-final 6000
-	local t=$PREFIX/bin/$TARGET src=$WORK/src/gcc-$GCC_VERSION bld id tflags ldflags args digest
+	local t=$PREFIX/bin/$TARGET src=$WORK/src/gcc-$GCC_VERSION bld id tflags ldflags args overrides digest
 	[[ -x $t-as && -x $t-ld ]] || die "run the cctools stage first: $t-{as,ld} missing"
 	[[ -f $SYSROOT/usr/include/stdio.h && -f $SYSROOT/usr/include/stdlib.h && -f $SYSROOT/usr/lib/libSystem.B.dylib && -f $SYSROOT/usr/lib/crt1.o ]] ||
 		die "run the sysroot stage first: $SYSROOT is incomplete"
@@ -263,14 +220,27 @@ stage_gcc_final() {
 	# The stub libSystem has no symbols, so every link of the GCC build must accept undefined ones (and the install names
 	# must be able to grow back to a longer path, see the normalise stage).
 	ldflags="-Wl,-undefined,dynamic_lookup -Wl,-headerpad_max_install_names"
+	# libcody stays on: cc1plus links it (the C-only stage 1 GCC disables it)
 	args=(--target="$TARGET" --prefix="$PREFIX" --with-sysroot="$SYSROOT" --with-native-system-header-dir=/usr/include
 		--with-as="$t-as" --with-ld="$t-ld" --with-gxx-include-dir="$PREFIX/$TARGET/include/c++/$GCC_VERSION"
 		--enable-languages=c,c++,objc,obj-c++ --enable-shared --disable-bootstrap --disable-multilib --disable-nls
 		--disable-lto --disable-werror --disable-libstdcxx-pch --disable-libsanitizer --disable-libssp
 		--disable-libgomp --disable-libatomic --disable-libquadmath --disable-libitm --disable-libvtv
-		--disable-libcc1 --disable-libcody --disable-fixincludes)
+		--disable-libcc1 --disable-fixincludes)
+	# Answers of the configure scripts of gcc, libgcc and libstdc++, exported because the top-level configure does not run
+	# them: the make that follows does. The stub libSystem exports nothing and links accept undefined symbols, so a check
+	# that only links finds every function; these are the ones that are no use here:
+	#   gcc_cv_sys_sdt_h                  the SDK has <sys/sdt.h> (DTrace probes), which only knows x86 and arm, and libgcc's
+	#                                     unwinder includes it when it is there
+	#   secure_getenv                     glibc only, not declared by the headers: libstdc++ does not compile with it
+	#   __cxa_thread_atexit[_impl]        not in the system library of Mac OS X 10.5: libstdc++ brings its own
+	#   _aligned_malloc, _wfopen          Windows only
+	#   finite                            not declared by the headers (c_locale.cc would use it if strtof were absent)
+	overrides=(gcc_cv_sys_sdt_h=no ac_cv_func_secure_getenv=no ac_cv_func___cxa_thread_atexit_impl=no
+		ac_cv_func___cxa_thread_atexit=no ac_cv_func__aligned_malloc=no ac_cv_func__wfopen=no ac_cv_func_finite=no)
+	export "${overrides[@]}"
 	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
-	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
+	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "${overrides[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
 	bld=$WORK/gcc-final-build-$id
 	mkdir -p "$bld"
 	cd "$bld"

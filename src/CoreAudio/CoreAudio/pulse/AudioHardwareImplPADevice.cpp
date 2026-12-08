@@ -18,6 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "AudioHardwareImplPADevice.h"
+#include "PASupport.h"
 #include "AudioHardwareStreamPAInput.h"
 #include "AudioHardwareStreamPAOutput.h"
 #include <algorithm>
@@ -124,7 +125,7 @@ static void fillSnapshot(PADeviceSnapshot& s, const Info* info, bool running)
 struct PASnapshotQuery
 {
 	PADeviceSnapshot snapshot;
-	dispatch_semaphore_t done;
+	PASemaphoreRef done;
 };
 
 static void paSinkSnapshotCB(pa_context*, const pa_sink_info* info, int eol, void* userdata)
@@ -133,7 +134,7 @@ static void paSinkSnapshotCB(pa_context*, const pa_sink_info* info, int eol, voi
 	if (info)
 		fillSnapshot<pa_sink_info, pa_sink_port_info>(query->snapshot, info, info->state == PA_SINK_RUNNING);
 	if (eol)
-		dispatch_semaphore_signal(query->done);
+		PASemaphoreSignal(query->done);
 }
 
 static void paSourceSnapshotCB(pa_context*, const pa_source_info* info, int eol, void* userdata)
@@ -142,7 +143,7 @@ static void paSourceSnapshotCB(pa_context*, const pa_source_info* info, int eol,
 	if (info)
 		fillSnapshot<pa_source_info, pa_source_port_info>(query->snapshot, info, info->state == PA_SOURCE_RUNNING);
 	if (eol)
-		dispatch_semaphore_signal(query->done);
+		PASemaphoreSignal(query->done);
 }
 
 // All the devices ask the server through the connection of the system object, instead of each opening one.
@@ -169,31 +170,31 @@ bool AudioHardwareImplPADevice::fetchSnapshot(PADeviceSnapshot& out)
 		return out.valid;
 	}
 
-	PASnapshotQuery query = { PADeviceSnapshot(), dispatch_semaphore_create(0) };
+	PASnapshotQuery query = { PADeviceSnapshot(), PASemaphoreCreate() };
 	PASnapshotQuery* queryPtr = &query;
-	__block pa_operation* op = nullptr;
+	pa_operation* op = nullptr;
 	const char* name = m_paName.c_str();
 	const bool isInput = m_isInput;
 
-	server->getPAContext(^(pa_context* ctx) {
+	server->getPAContext([&](pa_context* ctx) {
 		if (ctx)
 			op = isInput ? pa_context_get_source_info_by_name(ctx, name, paSourceSnapshotCB, queryPtr)
 			             : pa_context_get_sink_info_by_name(ctx, name, paSinkSnapshotCB, queryPtr);
 		if (!op)
-			dispatch_semaphore_signal(queryPtr->done);
+			PASemaphoreSignal(queryPtr->done);
 	});
 
 	// PulseAudio drops pending operations without calling back when the connection is lost.
-	dispatch_semaphore_wait(query.done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+	PASemaphoreWait(query.done, 2);
 	// Nothing can write to query once this has run.
-	server->syncPA(^{
+	server->syncPA([&]{
 		if (op)
 		{
 			pa_operation_cancel(op);
 			pa_operation_unref(op);
 		}
 	});
-	dispatch_release(query.done);
+	PASemaphoreRelease(query.done);
 
 	if (query.snapshot.valid)
 	{
@@ -212,7 +213,7 @@ PADeviceSnapshot AudioHardwareImplPADevice::snapshot()
 
 	// The server did not answer: describe the device by the format it has.
 	s = PADeviceSnapshot();
-	s.spec.format = PA_SAMPLE_FLOAT32LE;
+	s.spec.format = (m_asbd.mFormatFlags & kAudioFormatFlagIsBigEndian) ? PA_SAMPLE_FLOAT32BE : PA_SAMPLE_FLOAT32LE;
 	s.spec.rate = m_asbd.mSampleRate > 0 ? uint32_t(m_asbd.mSampleRate) : 44100;
 	s.spec.channels = uint8_t(m_asbd.mChannelsPerFrame ? m_asbd.mChannelsPerFrame : 2);
 	pa_channel_map_init_auto(&s.map, s.spec.channels, PA_CHANNEL_MAP_DEFAULT);
@@ -222,14 +223,14 @@ PADeviceSnapshot AudioHardwareImplPADevice::snapshot()
 
 // Runs an operation on the server and waits until it has been done. When called from the
 // PulseAudio queue, which can't wait for the server, the operation is only started.
-bool AudioHardwareImplPADevice::paOperation(pa_operation* (^start)(pa_context*, pa_context_success_cb_t, void*))
+bool AudioHardwareImplPADevice::paOperation(const std::function<pa_operation*(pa_context*, pa_context_success_cb_t, void*)>& start)
 {
 	AudioHardwareImplPA* server = serverConnection(this);
 
 	if (onPAQueue() || server->onPAQueue())
 	{
-		__block bool started = false;
-		server->getPAContext(^(pa_context* ctx) {
+		bool started = false;
+		server->getPAContext([&](pa_context* ctx) {
 			if (!ctx)
 				return;
 			if (pa_operation* op = start(ctx, nullptr, nullptr))
@@ -241,31 +242,31 @@ bool AudioHardwareImplPADevice::paOperation(pa_operation* (^start)(pa_context*, 
 		return started;
 	}
 
-	struct Result { bool ok; dispatch_semaphore_t done; };
-	Result result = { false, dispatch_semaphore_create(0) };
+	struct Result { bool ok; PASemaphoreRef done; };
+	Result result = { false, PASemaphoreCreate() };
 	Result* resultPtr = &result;
-	__block pa_operation* op = nullptr;
+	pa_operation* op = nullptr;
 
-	server->getPAContext(^(pa_context* ctx) {
+	server->getPAContext([&](pa_context* ctx) {
 		if (ctx)
 			op = start(ctx, [](pa_context*, int success, void* userdata) {
 				Result* r = static_cast<Result*>(userdata);
 				r->ok = success != 0;
-				dispatch_semaphore_signal(r->done);
+				PASemaphoreSignal(r->done);
 			}, resultPtr);
 		if (!op)
-			dispatch_semaphore_signal(resultPtr->done);
+			PASemaphoreSignal(resultPtr->done);
 	});
 
-	dispatch_semaphore_wait(result.done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-	server->syncPA(^{
+	PASemaphoreWait(result.done, 2);
+	server->syncPA([&]{
 		if (op)
 		{
 			pa_operation_cancel(op);
 			pa_operation_unref(op);
 		}
 	});
-	dispatch_release(result.done);
+	PASemaphoreRelease(result.done);
 	return result.ok;
 }
 
@@ -322,8 +323,8 @@ OSStatus AudioHardwareImplPADevice::setNominalRate(Float64 rate)
 
 bool AudioHardwareImplPADevice::isRunningHere()
 {
-	__block bool running = false;
-	syncPA(^{ running = !m_streams.empty(); });
+	bool running = false;
+	syncPA([&]{ running = !m_streams.empty(); });
 	return running;
 }
 
@@ -850,7 +851,7 @@ OSStatus AudioHardwareImplPADevice::setVolume(AudioObjectPropertySelector select
 
 	const std::string name = m_paName;
 	const bool isInput = m_isInput;
-	if (!paOperation(^pa_operation*(pa_context* ctx, pa_context_success_cb_t cb, void* userdata) {
+	if (!paOperation([&](pa_context* ctx, pa_context_success_cb_t cb, void* userdata) -> pa_operation* {
 			return isInput ? pa_context_set_source_volume_by_name(ctx, name.c_str(), &volume, cb, userdata)
 			               : pa_context_set_sink_volume_by_name(ctx, name.c_str(), &volume, cb, userdata);
 		}))
@@ -864,7 +865,7 @@ OSStatus AudioHardwareImplPADevice::setMute(bool mute)
 {
 	const std::string name = m_paName;
 	const bool isInput = m_isInput;
-	if (!paOperation(^pa_operation*(pa_context* ctx, pa_context_success_cb_t cb, void* userdata) {
+	if (!paOperation([&](pa_context* ctx, pa_context_success_cb_t cb, void* userdata) -> pa_operation* {
 			return isInput ? pa_context_set_source_mute_by_name(ctx, name.c_str(), mute, cb, userdata)
 			               : pa_context_set_sink_mute_by_name(ctx, name.c_str(), mute, cb, userdata);
 		}))
@@ -890,7 +891,7 @@ OSStatus AudioHardwareImplPADevice::setDataSource(UInt32 code)
 
 		const std::string name = m_paName, port = s.ports[i].name;
 		const bool isInput = m_isInput;
-		if (!paOperation(^pa_operation*(pa_context* ctx, pa_context_success_cb_t cb, void* userdata) {
+		if (!paOperation([&](pa_context* ctx, pa_context_success_cb_t cb, void* userdata) -> pa_operation* {
 				return isInput ? pa_context_set_source_port_by_name(ctx, name.c_str(), port.c_str(), cb, userdata)
 				               : pa_context_set_sink_port_by_name(ctx, name.c_str(), port.c_str(), cb, userdata);
 			}))
@@ -1008,7 +1009,7 @@ OSStatus AudioHardwareImplPADevice::addPropertyListener(const AudioObjectPropert
 void AudioHardwareImplPADevice::ioStateChanged()
 {
 	// Not from the thread that started or stopped the IO, which may be an IOProc.
-	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+	PARunDetached([=]{
 		notifyPropertyChanged(kAudioDevicePropertyDeviceIsRunning);
 		checkChanges();
 	});

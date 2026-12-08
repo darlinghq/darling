@@ -11,6 +11,34 @@ SCALARS = {"INTEGER": 2, "LONGINT": 4, "Byte": 1, "SignedByte": 1, "Boolean": 1,
            "char": 1, "uint8_t": 1, "int8_t": 1, "uint16_t": 2, "int16_t": 2, "uint32_t": 4,
            "int32_t": 4, "uint64_t": 8, "int64_t": 8, "short": 2, "long": 4, "int": 4,
            "double": 8, "float": 4, "void": 0, "ProcPtr": 4}
+CLEAN = re.compile(r"\b(const|unsigned|signed|struct)\b")
+UNSIGNED_BASES = {"Byte", "Boolean", "bool", "char", "uint8_t", "uint16_t", "uint32_t", "uint64_t"}
+BOOLEANS = {"Boolean", "bool"}
+IM_BYTES = {"Byte", "SignedByte", "char"}  # IM I-91: a one-byte value sits in the low-order byte of its word
+# EXTENDED is passed by a pointer to the value; SINGLE, DOUBLE and COMP by a pointer to the value converted to
+# EXTENDED (IM I-91).
+EXTENDED_NAMES = {"Extended", "Extended80", "extended80", "extended96"}
+CONVERTED_NAMES = {"float", "double", "comp", "comp_t"}
+# One-byte enumerations that IM documents as Pascal enumerated types; its stack-slot table does not cover
+# them. Multiversal spells them through SignedByte, uint8_t or char, so they are named here, before the
+# spelling rules. The value is the IM citation (volume page, or chapter page).
+IM_ENUMS = {
+    "GrafVerb": "IM I-153: (frame, paint, erase, invert, fill)",
+    "DateForm": "IM I-504: (shortDate, longDate, abbrevDate)",
+    "LongDateField": "IM: Operating System Utilities 4-29 and 4-51",
+    "StyledLineBreakCode": "IM: Text 5-27 and 5-81",
+    "EditionOpenerVerb": "IM: Interapplication Communication 2-111 (Summary of the Edition Manager)",
+    "FormatIOVerb": "IM: Interapplication Communication 2-111 (Summary of the Edition Manager)",
+    # IM spells it AEInteractAllowed; Multiversal uses the later name AEInteractionAllowed
+    "AEInteractionAllowed": "IM: Interapplication Communication 4-49 and 4-113 (AEInteractAllowed)",
+}
+# Pascal BOOLEAN is the predefined enumeration (false, true), one byte in storage (IM I-85), and its stack
+# slot holds the value in the high-order byte (IM I-91). The other one-byte ordinals are assumed to follow it:
+# a working assumption, listed in GUESS.tsv as pascal-enum1.
+PASCAL_ENUM1_OFFSET = 0
+# A one-byte type that is neither named by IM's table nor an IM enumeration (ISAType, ...): low-order byte, as
+# for Byte, listed in GUESS.tsv as pascal-byte1.
+PASCAL_BYTE1_OFFSET = 1
 
 
 BINARY = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.LShift: op.lshift, ast.RShift: op.rshift,
@@ -91,15 +119,53 @@ class Types:
     def size(self, t):
         return self.layout(t)[0]
 
-    def argsize(self, t):
-        """Size of a parameter or result: an array type decays to a pointer."""
+    def resolve(self, t):
+        """Follow typedefs to the underlying spelling: (spelling, typedef names passed through)."""
+        t, chain = CLEAN.sub("", t).strip(), []
         while t in self.typedef:
-            t = self.typedef[t]
-        return 4 if t.endswith("]") else self.size(t)
+            if t in chain:
+                raise ValueError("typedef cycle at %s" % t)
+            chain.append(t)
+            t = CLEAN.sub("", self.typedef[t]).strip()
+        return t, chain
+
+    def one_byte_kind(self, t):
+        """Class of a one-byte scalar: boolean, enum (IM-documented), byte (IM-named) or other; None if it is not one."""
+        base, chain = self.resolve(t)
+        if base not in SCALARS or SCALARS[base] != 1:
+            return None
+        names = {*chain, base}
+        if names & BOOLEANS:
+            return "boolean"
+        if names & IM_ENUMS.keys():
+            return "enum"
+        return "byte" if names & IM_BYTES or (not chain and base in ("uint8_t", "int8_t")) else "other"
+
+    def slot(self, t):
+        """Pascal stack slot of a parameter or result: (slot size, value offset, by pointer).
+
+        IM Vol. I, I-90 and I-91 "Using Assembly Language": Boolean is a word with the value in bit 0 of
+        the high-order byte (offset 0); CHAR, Byte and SignedByte are a word with the value in the
+        low-order byte (offset 1); INTEGER, LONGINT and pointers are themselves; a record or array of up
+        to 4 bytes is passed by value, padded to a word; a larger one by a 4-byte pointer to it (by
+        pointer 1); EXTENDED likewise; SINGLE, DOUBLE and COMP by a pointer to the value converted to
+        EXTENDED (by pointer 2). One-byte enumerations are covered by PASCAL_ENUM1_OFFSET."""
+        base, chain = self.resolve(t)
+        size, names = self.size(base), {*chain, base}
+        if size == 0:
+            return 0, 0, 0
+        if names & EXTENDED_NAMES:
+            return 4, 0, 1
+        if names & CONVERTED_NAMES:
+            return 4, 0, 2
+        kind = self.one_byte_kind(t)
+        if kind:
+            return 2, {"boolean": 0, "enum": PASCAL_ENUM1_OFFSET, "byte": 1, "other": PASCAL_BYTE1_OFFSET}[kind], 0
+        return (size + size % 2, 0, 0) if size <= 4 else (4, 0, 1)
 
     def layout(self, t, power=False):
         """(size, alignment) of type spelling t; power selects natural PowerPC alignment."""
-        t = re.sub(r"\b(const|unsigned|signed|struct)\b", "", t).strip()
+        t = self.resolve(t)[0]
         top = 4 if power else 2
         if t.endswith("*"):
             return 4, top
@@ -114,8 +180,6 @@ class Types:
             return SCALARS[t], min(SCALARS[t], top) or 1
         if t in self.ptrs:
             return 4, top
-        if t in self.typedef:
-            return self.layout(self.typedef[t], power)
         if t in self.records:
             if t not in self.cache:
                 self.cache[t] = self.record(*self.records[t])
@@ -131,15 +195,64 @@ class Types:
             else:
                 yield m
 
-    def record(self, kind, body, power=None):
-        """Lay out a struct or union; align: power selects natural PowerPC alignment."""
-        power = body.get("align") == "power" if power is None else power
-        size = align = 0
+    def ctype(self, t):
+        """The C type the glue declares for a value of type t: void *, a fixed-width integer, or void.
+
+        A record of 4 bytes (Point) is passed as the integer with its memory image, as the PowerPC ABI passes it.
+        Procedure pointers, other records and floating point have no glue yet and raise ValueError."""
+        base, chain = self.resolve(t)
+        size = self.size(base)
+        if size == 0:
+            return "void"
+        if self.is_data_pointer(base):
+            return "void *"
+        if base in self.ptrs or base == "ProcPtr" or size not in (1, 2, 4) or base in ("float", "double") \
+                or (base in self.records and size != 4):
+            raise ValueError("%s: no glue for a %s of %d bytes" % (t, "record" if base in self.records else "value", size))
+        raws = [t] + [self.typedef[c] for c in chain]
+        unsigned = re.search(r"\bunsigned\b", " ".join(raws)) or {t, base, *chain} & UNSIGNED_BASES or base in self.records
+        return "%sint%d_t" % ("u" if unsigned else "", size * 8)
+
+    def places(self, kind, body, power):
+        """The members of a struct or union as (member, size, alignment, offset)."""
+        size = 0
         for m in self.members(body.get("members") or []):
             s, a = self.layout(m["type"], power) if "type" in m else \
                 self.record("union" if "union" in m else "struct", {"members": m.get("union") or m["struct"]}, power)
             off = 0 if kind == "union" else -(-size // a) * a
             size = max(size, s) if kind == "union" else off + s
+            yield m, s, a, off
+
+    def record(self, kind, body, power=None):
+        """Lay out a struct or union; align: power selects natural PowerPC alignment."""
+        power = body.get("align") == "power" if power is None else power
+        size = 0
+        align = 1 if power else 2
+        for _, s, a, off in self.places(kind, body, power):
+            size = max(size, s) if kind == "union" else off + s
             align = max(align, a)
-        align = max(align, 1 if power else 2)
         return -(-size // align) * align, align
+
+    def is_data_pointer(self, t):
+        """True for a pointer to data. A procedure pointer (ProcPtr, a funptr) is not: it holds code."""
+        return self.resolve(t)[0].endswith("*")
+
+    def pointer_fields(self, t):
+        """The data pointers in record t, nested records and every member of a union included, as (offset, path).
+
+        The path is the C designator below t (`ioParam.ioNamePtr`). A pointer in an array, or an array of records that
+        hold pointers, has no single offset to translate and raises."""
+        kind, body = self.records[self.resolve(t)[0]]
+        found = []
+        for m, _, _, off in self.places(kind, body, body.get("align") == "power"):
+            if "type" not in m:
+                raise ValueError("%s has an anonymous member: not supported" % t)
+            base = self.resolve(m["type"])[0]
+            elem = self.resolve(re.sub(r"\s*\[.*\]$", "", base))[0]
+            if elem != base and (self.is_data_pointer(elem) or (elem in self.records and self.pointer_fields(elem))):
+                raise ValueError("%s.%s is an array of pointers or of records with pointers: not supported" % (t, m["name"]))
+            if self.is_data_pointer(base):
+                found.append((off, m["name"]))
+            elif base in self.records:
+                found += [(off + o, m["name"] + "." + n) for o, n in self.pointer_fields(base)]
+        return found

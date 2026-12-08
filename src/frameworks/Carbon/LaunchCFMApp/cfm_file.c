@@ -77,6 +77,13 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 		snprintf(err, cap, "neither a PEF container nor a MacBinary file");
 		return 0;
 	}
+	out->fork = NULL;
+	out->fork_length = 0;
+	out->wrapped = data != region;
+	if (macbinary_resource_fork(region, (size_t)size, &out->fork, &out->fork_length) < 0) {
+		snprintf(err, cap, "the MacBinary file ends inside its resource fork");
+		return 0;
+	}
 	out->data = data;
 	out->length = data_length;
 	out->address = address + (uint32_t)(data - region);

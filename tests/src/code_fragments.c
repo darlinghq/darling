@@ -23,10 +23,14 @@ static void onAlarm(int sig)
 }
 #define CHECK(cond) do { g_line = __LINE__; if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
-#ifdef __LP64__
+#if defined(__LP64__) || defined(__ppc__)
 int main(void)
 {
+#ifdef __ppc__
+	printf("SKIP code_fragments (answers unimpErr on i386; the ppc slice is tests/ppc-coreservices/code_fragments.c)\n");
+#else
 	printf("SKIP code_fragments (32-bit only)\n");
+#endif
 	return 0;
 }
 #else

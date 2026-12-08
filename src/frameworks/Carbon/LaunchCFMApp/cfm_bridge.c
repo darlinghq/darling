@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cfm_adapt.h"
+
 static void put32(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
@@ -151,4 +153,23 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 		return "thePort is no longer guest memory, after a bridged call";
 	put32(the_port, env->qd->the_port(env->qd->ctx));
 	return NULL;
+}
+
+#define ROUTINE_COUNT (sizeof routines / sizeof routines[0])
+
+unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine)
+{
+	size_t i;
+
+	for (i = 0; i < ROUTINE_COUNT; i++)
+		if (routine == &routines[i])
+			return (unsigned)i;
+	return (unsigned)ROUTINE_COUNT + cfm_adapter_index(routine);
+}
+
+const struct cfm_bridge_routine *cfm_bridge_at(unsigned index)
+{
+	if (index < ROUTINE_COUNT)
+		return &routines[index];
+	return index - ROUTINE_COUNT < cfm_adapter_count() ? &cfm_adapter_at(index - (unsigned)ROUTINE_COUNT)->routine : NULL;
 }

@@ -53,3 +53,22 @@ set_target_properties(CoreAudioComponent PROPERTIES OUTPUT_NAME "CoreAudio" PREF
 install(TARGETS CoreAudioComponent DESTINATION libexec/darling/System/Library/Components/CoreAudio.component/Contents/MacOS)
 install(FILES Info.plist DESTINATION libexec/darling/System/Library/Components/CoreAudio.component/Contents)
 install(FILES CoreAudio.rsrc DESTINATION libexec/darling/System/Library/Components/CoreAudio.component/Contents/Resources)
+
+# The ppc slice of the component (opt-in, see cmake/darling_ppc.cmake): a bundle, which the Component Manager of
+# the ppc programs loads (the resource file has the entry points of the PowerPC platform)
+if (DARLING_PPC)
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(component_ppc_sources ${component_sources})
+	list(TRANSFORM component_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+	darling_ppc_library(CoreAudioComponent
+		SOURCES ${component_ppc_sources}
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti -fvisibility=hidden
+		OUTPUT_NAME CoreAudio
+		BUNDLE
+		LIBRARIES system cxx CoreFoundation AudioToolbox CoreAudio gcc_s_1
+		STATIC_LIBGCC)
+	add_dependencies(CoreAudioComponent_ppc cf_ppc_mirror)
+	darling_ppc_merge(CoreAudioComponent CoreAudioComponent)
+endif ()
