@@ -1,0 +1,264 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "classic_launch.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "../LaunchCFMApp/cfm_resfork.h"
+#include "classic_gestalt.h"
+#include "classic_internal.h"
+
+#define NAME_MAX_BYTES 31  /* CurApName is a Str31 */
+
+struct launch_io {
+	const struct cfm_host *host;
+	FILE *err;
+	const char *path;
+};
+
+/* Snapshot of CarbonCore's current resource file and ResError taken before cfm_resfork_open, so CLASSIC_LAUNCH_NOT_CLASSIC
+   and early errors close any fork opened here and leave CurResFile and ResErr untouched. */
+struct res_guard {
+	int16_t (*cur)(void);
+	int16_t (*err)(void);
+	void (*set_err)(int16_t);
+	void (*use)(int16_t);
+	void (*close)(int16_t);
+	int16_t prev_ref, prev_err;
+};
+
+static void res_guard_save(struct res_guard *g, const struct cfm_host *host)
+{
+	memset(g, 0, sizeof *g);
+	g->prev_ref = -1;
+	if (!host->find_routine)
+		return;
+	g->cur = (int16_t (*)(void))host->find_routine(host->ctx, "CurResFile");
+	g->err = (int16_t (*)(void))host->find_routine(host->ctx, "ResError");
+	g->set_err = (void (*)(int16_t))host->find_routine(host->ctx, "LMSetResErr");
+	g->use = (void (*)(int16_t))host->find_routine(host->ctx, "UseResFile");
+	g->close = (void (*)(int16_t))host->find_routine(host->ctx, "CloseResFile");
+	if (g->cur)
+		g->prev_ref = g->cur();
+	if (g->err)
+		g->prev_err = g->err();
+}
+
+static void res_guard_restore(const struct res_guard *g, int close_opened)
+{
+	int16_t now = g->cur ? g->cur() : -1;
+
+	if (close_opened && g->close && now != -1 && now != g->prev_ref)
+		g->close(now);
+	if (g->use && g->cur && g->cur() != g->prev_ref)
+		g->use(g->prev_ref);
+	if (g->set_err)
+		g->set_err(g->prev_err);
+}
+
+static int io_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct launch_io *io = ctx;
+
+	return io->host->map(io->host->ctx, length, host, address);
+}
+
+static void io_warn(void *ctx, const char *message)
+{
+	struct launch_io *io = ctx;
+
+	fprintf(io->err, "LaunchCFMApp: %s: warning: %s\n", io->path, message);
+}
+
+static int fail(struct launch_io *io, const char *what)
+{
+	fprintf(io->err, "LaunchCFMApp: %s: %s\n", io->path, what);
+	return CLASSIC_EXIT_FAILURE;
+}
+
+static int res_get(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length)
+{
+	return classic_carbon_host_get_resource(ctx, type, id, data, length);
+}
+
+static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
+{
+	struct classic_launch *l = ctx;
+
+	return classic_image_at(&l->img, address, length);
+}
+
+static int seg_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
+{
+	struct classic_launch *l = ctx;
+
+	return classic_carbon_host_load_code(&l->carbon, id, l->img.address_limit, host, address, length);
+}
+
+static void seg_release(void *ctx, int16_t id)
+{
+	struct classic_launch *l = ctx;
+
+	classic_carbon_host_release_code(&l->carbon, id);
+}
+
+/* DARLING_M68K_MODEL: a number from enum classic_model, exactly. */
+static int model_from_env(enum classic_model *model, char *why, size_t cap)
+{
+	static const enum classic_model all[] = { CLASSIC_MODEL_68000, CLASSIC_MODEL_68010, CLASSIC_MODEL_68020, CLASSIC_MODEL_68030,
+		CLASSIC_MODEL_68040 };
+	const char *v = getenv(CLASSIC_MODEL_ENV);
+	char name[8];
+	size_t i;
+
+	if (!v) {
+		*model = CLASSIC_DEFAULT_MODEL;
+		return 1;
+	}
+	for (i = 0; i < sizeof all / sizeof all[0]; i++) {
+		snprintf(name, sizeof name, "%d", (int)all[i]);
+		if (!strcmp(v, name)) {
+			*model = all[i];
+			return 1;
+		}
+	}
+	snprintf(why, cap, "%s=\"%.40s\" is not a CPU model: use 68000, 68010, 68020, 68030 or 68040", CLASSIC_MODEL_ENV, v);
+	return 0;
+}
+
+/* CurApName: the file name as Mac OS Roman bytes. The host's UTF-8 is not converted: a byte over 0x7F is replaced by '?', and a name
+   over 31 bytes is cut (GUESS C51), both with a warning. */
+static void app_name(const char *path, char out[NAME_MAX_BYTES + 1], struct launch_io *io)
+{
+	const char *base = strrchr(path, '/'), *p;
+	size_t n = 0;
+	int replaced = 0;
+
+	base = base ? base + 1 : path;
+	for (p = base; *p && n < NAME_MAX_BYTES; p++, n++) {
+		replaced |= (unsigned char)*p > 0x7F;
+		out[n] = (unsigned char)*p > 0x7F ? '?' : *p;
+	}
+	out[n] = 0;
+	if (*p)
+		io_warn(io, "the file name is over 31 bytes: CurApName is cut to its first 31");
+	if (replaced)
+		io_warn(io, "the file name has non-ASCII characters: CurApName shows them as '?'");
+}
+
+void classic_launch_free(struct classic_launch *l)
+{
+	if (l->mem.carbon)
+		classic_mem_install(NULL);
+	classic_mem_free(&l->mem);
+	classic_segload_free(&l->seg);
+	classic_image_free(&l->img);
+	if (l->opened_res_ref > 0)
+		classic_carbon_host_close_res_file(&l->carbon, l->opened_res_ref);
+	memset(l, 0, sizeof *l);
+}
+
+int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
+	FILE *err)
+{
+	struct launch_io io = { host, err, path };
+	struct classic_host ch = { &io, io_map, io_warn };
+	struct classic_res res = { &l->carbon, res_get };
+	struct classic_segio segio = { l, seg_at, seg_load, seg_release };
+	struct classic_options opt = { 0 };
+	struct res_guard guard;
+	struct classic_error e;
+	enum cfm_resfork_status rfs;
+	enum classic_kind kind;
+	const uint8_t *code0;
+	uint32_t code0_length;
+	int16_t cur_ref;
+	char name[NAME_MAX_BYTES + 1], why[CLASSIC_ERROR_MESSAGE];
+
+	memset(l, 0, sizeof *l);
+	l->opened_res_ref = -1;
+	res_guard_save(&guard, host);
+	rfs = cfm_resfork_open(path, file, host, why, sizeof why);
+	if (rfs == CFM_RESFORK_NONE) {
+		res_guard_restore(&guard, 0);
+		return CLASSIC_LAUNCH_NOT_CLASSIC;
+	}
+	if (rfs == CFM_RESFORK_FAILED) {
+		res_guard_restore(&guard, 1);
+		return fail(&io, why);
+	}
+	if (classic_carbon_host_bind(&l->carbon, host, &e) || classic_kind(&res, &kind, &e)) {
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	/* a resource fork with no CODE 0 is a document, not an application: close it and restore CurResFile and ResErr */
+	if (kind != CLASSIC_KIND_CODE || !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)) {
+		res_guard_restore(&guard, 1);
+		return CLASSIC_LAUNCH_NOT_CLASSIC;
+	}
+	if (!model_from_env(&l->model, why, sizeof why)) {
+		res_guard_restore(&guard, 1);
+		return fail(&io, why);
+	}
+	cur_ref = l->carbon.carbon.cur_res_file(l->carbon.carbon.ctx);
+	app_name(path, name, &io);
+	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res };
+	if (classic_build_image(&ch, &opt, &l->img, &e)
+		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
+		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	if (classic_gestalt_init(kind, l->model)) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, "the Gestalt answers do not know the CPU model");
+	}
+	l->carbon.address_limit = l->img.address_limit;
+	l->env = (struct classic_glue_env){ .base = NULL, .lowmem = l->img.lowmem.address };  /* a guest address is a host address */
+	if (classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	l->opened_res_ref = cur_ref != guard.prev_ref ? cur_ref : -1;
+	classic_mem_install(&l->mem);
+	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
+	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
+	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
+	l->carbon.carbon.set_res_error(l->carbon.carbon.ctx, 0);
+	classic_mirror_init(&l->mirror, &l->carbon.carbon, &l->lm, &l->mem);
+	return 0;
+}
+
+static void report(const struct classic_launch *l, struct launch_io *io)
+{
+	const struct classic_image *img = &l->img;
+	uint32_t below = img->a5 - img->world.address;
+
+	fprintf(io->err, "LaunchCFMApp: %s: classic 68k application, CPU model %d\n", io->path, (int)l->model);
+	fprintf(io->err, "LaunchCFMApp: %s: A5 0x%08x, %u bytes of globals below it, jump table of %u bytes at %u(A5), start 0x%08x\n",
+		io->path, img->a5, below, img->jt_length, img->jt_offset, img->pc);
+	fprintf(io->err, "LaunchCFMApp: %s: stack 0x%08x to 0x%08x, ApplLimit 0x%08x\n", io->path, img->stack.address, img->stack_base,
+		img->appl_limit);
+	fprintf(io->err, "LaunchCFMApp: %s: partition %u bytes (minimum %u), SIZE flags 0x%04x\n", io->path, img->partition_size,
+		img->partition_min, img->size_flags);
+	fprintf(io->err, "LaunchCFMApp: %s: low memory at 0x%08x, dispatcher at 0x%08x, %u native stubs at 0x%08x\n", io->path,
+		img->lowmem.address, img->dispatcher, img->nstubs, img->native_base);
+}
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+{
+	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
+	struct launch_io io = { host, err, path };
+	int status;
+
+	classic_launch_free(&state);
+	status = classic_launch_prepare(&state, path, file, host, err);
+	if (status != 0)
+		return status;
+	report(&state, &io);
+	fprintf(err, "LaunchCFMApp: %s: 68k run loop not built yet (task L5b)\n", path);
+	return CLASSIC_EXIT_RUN_LOOP_PENDING;
+}

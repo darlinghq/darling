@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The classic 68k back end of the launcher (plan task L5, first half): what LaunchCFMApp does with a classic CODE application,
+   which it recognises as a regular file whose data fork is not a PEF container (plan 12, "launcher front end"). It opens the
+   application's resource fork through cfm_resfork_open, runs the kind check, builds the classic image, and initialises the
+   Gestalt answers, the Segment Loader, the Memory Manager and the low-memory mirror. The 68k run loop is the second half
+   (task L5b, after the engine's hostlib): until it exists the launch ends, after printing what it prepared, with
+   CLASSIC_EXIT_RUN_LOOP_PENDING.
+
+   Sources: Inside Macintosh: Processes, Segment Manager (CODE 0) and Macintosh Toolbox Essentials, Event Manager (SIZE), through the image
+   builder (classic_image.h); Mac OS Runtime Architectures, chapter 1 (cfrg), through classic_kind. */
+#ifndef CLASSIC_LAUNCH_H
+#define CLASSIC_LAUNCH_H
+
+#include <stdio.h>
+
+#include "../LaunchCFMApp/cfm_file.h"
+#include "../LaunchCFMApp/cfm_host.h"
+#include "classic_carbon_host.h"
+#include "classic_image.h"
+#include "classic_lm.h"
+#include "classic_mem.h"
+#include "classic_mirror.h"
+#include "classic_segload.h"
+
+/* The environment variable that picks the CPU model, as a number from enum classic_model ("68000" to "68040"); unset is the
+   68030 (plan 3, Q3). Any other value, an empty one included, is refused. */
+#define CLASSIC_MODEL_ENV "DARLING_M68K_MODEL"
+#define CLASSIC_DEFAULT_MODEL CLASSIC_MODEL_68030
+
+/* classic_launch's results besides an exit status of the application. */
+#define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application: nothing was printed or changed, the caller goes on as it did */
+#define CLASSIC_EXIT_FAILURE 1           /* a classic application that could not be prepared: the message is on err */
+#define CLASSIC_EXIT_RUN_LOOP_PENDING 69 /* prepared, and stopped because the run loop is not built (task L5b); EX_UNAVAILABLE of sysexits.h (GUESS C50) */
+
+/* Everything a launch prepares. The run loop (task L5b) takes it from classic_launch_prepare. It must stay where it is: the Memory
+   Manager, the mirror and the low-memory accessors point into it. */
+struct classic_launch {
+	enum classic_model model;
+	int16_t opened_res_ref;
+	struct classic_carbon_host carbon;
+	struct classic_image img;
+	struct classic_segloader seg;
+	struct classic_lm lm;
+	struct classic_glue_env env;
+	struct classic_mem mem;
+	struct classic_mirror mirror;
+};
+
+/* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
+   run, CLASSIC_LAUNCH_NOT_CLASSIC, or CLASSIC_EXIT_FAILURE after a message on err ("LaunchCFMApp: <path>: <what>"). Warnings of the
+   image builder (a SIZE without the 32-bit flag) go to err too. Only a file with a resource fork that has CODE 0 and no cfrg 0 of
+   PowerPC or 68k fragments is a classic application: a cfrg of either kind is the CFM path's (CFM-68K included, plan 12), a file with
+   neither is not an application. */
+int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
+	FILE *err);
+void classic_launch_free(struct classic_launch *l);
+
+/* The hand-off of the launcher's front end (cfm_main): prepares the application and, until task L5b, stops. Returns
+   CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
+
+#endif

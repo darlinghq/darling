@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The classic 68k back end for a build that does not have it (no Multiversal submodule, so no generated tables): no file is a classic
+   application, and cfm_main fails a file that is not a PEF container as it did before the back end existed. A test that
+   defines its own classic_launch does not pull this one from the archive. */
+#include "classic_launch.h"
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+{
+	(void)path; (void)file; (void)host; (void)err;
+	return CLASSIC_LAUNCH_NOT_CLASSIC;
+}

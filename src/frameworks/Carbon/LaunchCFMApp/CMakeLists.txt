@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# LaunchCFMApp, the helper that runs a PEF application: a thin ppc Mach-O program (cmake/darling_ppc.cmake), not a slice
-# of a fat file, so it is built and installed as it is. It is linked with libSystem, which it uses for mmap, dlopen and dlsym,
-# and with the start file of programs that dyld runs. The core is the sources beside this file, the container is
-# src/libpef. The host tests of the same sources are in src/libpef/tests (cfm_core).
+# LaunchCFMApp, the helper that runs a PEF or classic 68k application: a thin ppc Mach-O program (cmake/darling_ppc.cmake),
+# not a slice of a fat file, so it is built and installed as it is. It is linked with libSystem, which it uses for mmap,
+# dlopen and dlsym, and with the start file of programs that dyld runs. The PEF core is the sources beside this file, the
+# container is src/libpef, and the classic 68k back end is src/frameworks/Carbon/Classic. The host tests of the same
+# sources are in src/libpef/tests (cfm_core) and src/frameworks/Carbon/Classic (classic_launch).
 #
 # The libraries a PEF program imports are found through the table of cfm_libmap.c; LaunchCFMApp itself links only libSystem.
 # It finds CarbonCore's loader hook at run time (launchcfmapp.c) and registers the connection table of cfm_fragments.c there.
@@ -11,16 +12,51 @@ if (NOT DARLING_PPC)
 endif ()
 
 set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
+set(classic_dir ${CMAKE_CURRENT_SOURCE_DIR}/../Classic)
+set(classic_defs ${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
+set(classic_sources cfm_classic_stub.c)
+set(classic_includes ${classic_dir})
+set(classic_depends "")
+
+if (EXISTS ${classic_defs})
+	find_package(Python3 QUIET COMPONENTS Interpreter)
+	if (Python3_Interpreter_FOUND)
+		execute_process(COMMAND ${Python3_EXECUTABLE} -I -c "import yaml" RESULT_VARIABLE _no_yaml OUTPUT_QUIET ERROR_QUIET)
+		if (NOT _no_yaml)
+			set(classic_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/classic-gen)
+			set(classic_gen_headers ${classic_gen_dir}/classic_traps.h ${classic_gen_dir}/classic_lowmem.h
+				${classic_gen_dir}/classic_layouts.h ${classic_gen_dir}/classic_procinfo.h)
+			file(GLOB _classic_defs_files ${classic_defs}/*.yaml)
+			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv
+				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs}
+					--out ${classic_gen_dir} --mapping ${classic_dir}/trap-status.tsv
+				DEPENDS ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py ${CMAKE_SOURCE_DIR}/tools/classic-gen/layout.py
+					${CMAKE_SOURCE_DIR}/tools/classic-gen/glue.py ${classic_dir}/trap-status.tsv ${_classic_defs_files}
+				COMMENT "classic-gen: trap and low-memory tables for LaunchCFMApp"
+				VERBATIM)
+			set(classic_sources
+				${classic_dir}/classic_launch.c ${classic_dir}/classic_carbon_host.c
+				${classic_dir}/classic_image.c ${classic_dir}/classic_lowmem.c ${classic_dir}/classic_traps.c
+				${classic_dir}/classic_kind.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
+				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
+				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c)
+			list(APPEND classic_includes ${classic_gen_dir})
+			set(classic_depends ${classic_gen_headers})
+		endif ()
+	endif ()
+endif ()
 
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
 		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
 		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
 		cfm_mixedmode.c cfm_adapt.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
+		${classic_sources}
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
+	COMPILE_DEPENDS ${classic_depends}
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
-		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore
+		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
 	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
 	LINK_OPTIONS -pie
 	START_FILE crt1.10.5

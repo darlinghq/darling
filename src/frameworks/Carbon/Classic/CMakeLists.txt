@@ -184,3 +184,41 @@ foreach(check mem mirror grafport)
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
+# (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
+set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
+if(TARGET cfm_front)
+	set(CLASSIC_CFM_LIB cfm_front)
+else()
+	set(CLASSIC_PEF_DIR ${CLASSIC_ROOT}/src/libpef)
+	add_library(classic_cfm_core STATIC
+		${CLASSIC_PEF_DIR}/pef.c ${CLASSIC_PEF_DIR}/pef_pidata.c ${CLASSIC_PEF_DIR}/pef_loader.c
+		${CLASSIC_PEF_DIR}/pef_reloc.c ${CLASSIC_PEF_DIR}/pef_prepare.c ${CLASSIC_PEF_DIR}/pef_exports.c
+		${CLASSIC_CFM_DIR}/cfm_status.c ${CLASSIC_CFM_DIR}/cfm_layout.c ${CLASSIC_CFM_DIR}/cfm_resolve.c
+		${CLASSIC_CFM_DIR}/cfm_fragments.c ${CLASSIC_CFM_DIR}/cfm_fragments_carbon.c ${CLASSIC_CFM_DIR}/cfm_libmap.c
+		${CLASSIC_CFM_DIR}/cfm_qd.c ${CLASSIC_CFM_DIR}/cfm_bridge.c ${CLASSIC_CFM_DIR}/cfm_stdclib.c
+		${CLASSIC_CFM_DIR}/cfm_launch.c ${CLASSIC_CFM_DIR}/cfm_run.c ${CLASSIC_CFM_DIR}/cfm_upp.c
+		${CLASSIC_CFM_DIR}/cfm_codepool.c ${CLASSIC_CFM_DIR}/cfm_gate.c ${CLASSIC_CFM_DIR}/cfm_native.c
+		${CLASSIC_CFM_DIR}/cfm_adapt.c ${CLASSIC_CFM_DIR}/cfm_mixedmode.c ${CLASSIC_CFM_DIR}/cfm_host_posix.c
+		${CLASSIC_CFM_DIR}/cfm_initblock.c ${CLASSIC_CFM_DIR}/cfm_file.c ${CLASSIC_CFM_DIR}/cfm_main.c
+		${CLASSIC_CFM_DIR}/cfm_resfork.c ${CLASSIC_CFM_DIR}/cfm_resource.c)
+	target_include_directories(classic_cfm_core PUBLIC ${CLASSIC_PEF_DIR}/include ${CLASSIC_CFM_DIR}
+		${CLASSIC_ROOT}/src/frameworks/CoreServices/src/CarbonCore ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(classic_cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion -pthread)
+	target_link_options(classic_cfm_core PUBLIC -pthread)
+	target_link_libraries(classic_cfm_core PUBLIC ${CMAKE_DL_LIBS})
+	set(CLASSIC_CFM_LIB classic_cfm_core)
+endif()
+
+add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c)
+target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
+target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(classic_launch PUBLIC classic_mem ${CLASSIC_CFM_LIB})
+
+add_executable(test_classic_launch ${CLASSIC_TESTS}/check_launch.c)
+target_compile_options(test_classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_compile_definitions(test_classic_launch PRIVATE CLASSIC_M1_DIR="${CLASSIC_TESTS}/m1")
+target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSIC_ROOT}/tests/ppc-cfm)
+target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
+add_test(NAME classic_launch COMMAND test_classic_launch)

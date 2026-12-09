@@ -110,16 +110,3 @@ void classic_mirror_after(struct classic_mirror *m)
 	if (m->qd)
 		classic_grafport_after(m->qd);
 }
-
-const struct classic_glue *classic_mirror_call(struct classic_mirror *m, const struct classic_glue_env *env, uint16_t trap_word,
-	struct classic_regs *regs)
-{
-	const struct classic_glue *g = classic_glue_find(trap_word);
-
-	if (!g)
-		return NULL;
-	classic_mirror_before(m);
-	g->fn(env, regs);
-	classic_mirror_after(m);
-	return g;
-}

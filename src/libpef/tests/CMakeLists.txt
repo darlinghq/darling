@@ -103,21 +103,30 @@ if(PEF_PYTHON3)
 	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	set_tests_properties(coverage_mutants PROPERTIES TIMEOUT 120)
 endif()
-# The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam
-add_library(cfm_core STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
+# The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam.
+# cfm_front holds the launcher front end without a classic_launch definition so Classic's tests can link the real
+# classic_launch beside it with no stub archive in the link; cfm_core pairs cfm_front with cfm_classic_stub in order.
+add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
-  ${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
+	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
-  ${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
-target_include_directories(cfm_core PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR})
-target_compile_options(cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
+target_include_directories(cfm_front PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
+target_compile_options(cfm_front PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 # -pthread, not find_package(Threads): these tests are always built for the Linux host, and in Darling's build
 # FindThreads keeps its results in the cache that the Mach-O directories share, where its checks fail under the
 # Darwin target flags; a build directory where they ran first could then never find threads here.
-target_compile_options(cfm_core PUBLIC -pthread)
-target_link_options(cfm_core PUBLIC -pthread)
-target_link_libraries(cfm_core PUBLIC pef_host ${CMAKE_DL_LIBS})
+target_compile_options(cfm_front PUBLIC -pthread)
+target_link_options(cfm_front PUBLIC -pthread)
+target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS})
+
+add_library(cfm_classic_stub STATIC ${CFM_LAUNCHER_DIR}/cfm_classic_stub.c)
+target_include_directories(cfm_classic_stub PRIVATE ${CFM_LAUNCHER_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
+target_compile_options(cfm_classic_stub PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+
+add_library(cfm_core INTERFACE)
+target_link_libraries(cfm_core INTERFACE cfm_front cfm_classic_stub)
 
 add_executable(test_cfm_host_posix ${CFM_DIR}/check_host_posix.c)
 target_compile_options(test_cfm_host_posix PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

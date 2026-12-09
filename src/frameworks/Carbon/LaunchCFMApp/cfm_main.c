@@ -7,6 +7,7 @@
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
 #include "cfm_run.h"
+#include "classic_launch.h"
 
 static int fail(FILE *err, const char *path, const char *what)
 {
@@ -22,6 +23,11 @@ static int fail_error(FILE *err, const char *path, const struct cfm_error *e)
 	return fail(err, path, msg);
 }
 
+static int is_pef(const struct cfm_file *file)
+{
+	return file->length >= 8 && memcmp(file->data, "Joy!peff", 8) == 0;
+}
+
 int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 {
 	const char *path, *base;
@@ -31,14 +37,25 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	char msg[200];
 	uint8_t *block;
 	uint32_t block_address, result;
+	int loaded, status;
 
 	if (argc != 2) {
 		fprintf(err, "usage: LaunchCFMApp <file.pef>\n");
 		return 2;
 	}
 	path = argv[1];
-	if (!cfm_file_load(path, host, &file, msg, sizeof msg))
+	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
+	if (!loaded && !file.regular)
 		return fail(err, path, msg);
+	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
+	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
+	if (!loaded || !is_pef(&file)) {
+		status = classic_launch(path, loaded ? &file : NULL, host, err);
+		if (status != CLASSIC_LAUNCH_NOT_CLASSIC)
+			return status;
+		if (!loaded)
+			return fail(err, path, msg);
+	}
 	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	if (cfm_resfork_open(path, &file, host, msg, sizeof msg) == CFM_RESFORK_FAILED)

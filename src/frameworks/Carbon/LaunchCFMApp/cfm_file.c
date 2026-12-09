@@ -37,7 +37,10 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 	uint8_t *region;
 	const uint8_t *data;
 	size_t data_length;
-	int fd = open(path, O_RDONLY | O_NONBLOCK);  /* a FIFO is refused below, not waited for */
+	int fd;
+
+	memset(out, 0, sizeof *out);
+	fd = open(path, O_RDONLY | O_NONBLOCK);  /* a FIFO is refused below, not waited for */
 
 	if (fd < 0) {
 		snprintf(err, cap, "cannot open: %s", strerror(errno));
@@ -53,6 +56,7 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 	}
 	size = (uint64_t)st.st_size;
 	if (size == 0) {
+		out->regular = 1;
 		snprintf(err, cap, "empty file");
 		goto fail;
 	}
@@ -68,13 +72,18 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 	errno = 0;
 	if (!read_all(fd, region, (size_t)size)) {
 		snprintf(err, cap, "cannot read: %s", errno != 0 ? strerror(errno) : "the file is shorter than it was");
+		if (host->unmap != NULL)
+			host->unmap(host->ctx, region, length);
 		goto fail;
 	}
 	close(fd);
 	data = region;
 	data_length = (size_t)size;
 	if (!macbinary_unwrap(&data, &data_length)) {
+		out->regular = 1;
 		snprintf(err, cap, "neither a PEF container nor a MacBinary file");
+		if (host->unmap != NULL)
+			host->unmap(host->ctx, region, length);
 		return 0;
 	}
 	out->fork = NULL;
@@ -82,8 +91,11 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 	out->wrapped = data != region;
 	if (macbinary_resource_fork(region, (size_t)size, &out->fork, &out->fork_length) < 0) {
 		snprintf(err, cap, "the MacBinary file ends inside its resource fork");
+		if (host->unmap != NULL)
+			host->unmap(host->ctx, region, length);
 		return 0;
 	}
+	out->regular = 1;
 	out->data = data;
 	out->length = data_length;
 	out->address = address + (uint32_t)(data - region);

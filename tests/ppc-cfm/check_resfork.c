@@ -15,12 +15,13 @@ static struct {
 	int data_fork;
 	uint8_t seen[256];  /* the first bytes of the file at path when the host was called (data_fork only) */
 	size_t seen_length;
-	enum cfm_resfork_status answer;
+	enum cfm_resfork_status answer, sidecar_answer;
 } fake;
 
 static enum cfm_resfork_status fake_open(void *ctx, const char *path, int data_fork, char *err, size_t cap)
 {
 	FILE *f;
+	enum cfm_resfork_status ans;
 
 	(void)ctx;
 	fake.calls++;
@@ -32,9 +33,10 @@ static enum cfm_resfork_status fake_open(void *ctx, const char *path, int data_f
 		fake.seen_length = fread(fake.seen, 1, sizeof fake.seen, f);
 		fclose(f);
 	}
-	if (fake.answer == CFM_RESFORK_FAILED)
+	ans = data_fork && fake.calls > 1 ? fake.sidecar_answer : fake.answer;
+	if (ans == CFM_RESFORK_FAILED)
 		snprintf(err, cap, "the fake refuses");
-	return fake.answer;
+	return ans;
 }
 
 static void new_host(struct cfm_host *h, enum cfm_resfork_status answer)
@@ -81,6 +83,41 @@ static void test_bare(void)
 	file.wrapped = 0;
 	h.open_resource_file = NULL;
 	CHECK("a host with no Resource Manager is none", cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_NONE);
+
+	{
+		char app[TMP_PATH], sidecar[TMP_PATH];
+		uint8_t bytes[16] = { 1, 2, 3, 4 };
+
+		tmp_write("sideapp", NULL, 0, app);
+		tmp_write("sideapp.rsrc", bytes, sizeof bytes, sidecar);
+		new_host(&h, CFM_RESFORK_NONE);
+		fake.sidecar_answer = CFM_RESFORK_OPENED;
+		CHECK("a bare file with no attribute and a .rsrc sidecar opens the sidecar as a data-fork resource file",
+			cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 2
+			&& strcmp(fake.path, sidecar) == 0 && fake.data_fork == 1 && fake.seen_length == sizeof bytes);
+		new_host(&h, CFM_RESFORK_NONE);
+		fake.sidecar_answer = CFM_RESFORK_NONE;
+		CHECK("a .rsrc sidecar that is not a resource file is a failure",
+			cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED
+			&& strcmp(err, "the .rsrc sidecar file is not a resource file") == 0);
+		file.wrapped = 1;
+		new_host(&h, CFM_RESFORK_NONE);
+		CHECK("a MacBinary file with no fork ignores a .rsrc sidecar",
+			cfm_resfork_open(app, &file, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 0);
+		unlink(app);
+		unlink(sidecar);
+	}
+	{
+		char longpath[4100];
+
+		memset(longpath, 'a', 4092);
+		longpath[0] = '/';
+		longpath[4092] = 0;
+		new_host(&h, CFM_RESFORK_NONE);
+		CHECK("a path too long for a .rsrc sidecar fails explicitly",
+			cfm_resfork_open(longpath, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED
+			&& strcmp(err, "the application path is too long for a .rsrc sidecar") == 0);
+	}
 }
 
 static void test_carried(void)
