@@ -78,4 +78,11 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
 
+/* Open Transport */
+CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_open_transport);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_provider);
+CFM_TOOLBOX_ROUTINE(cfm_tb_alloc_mem);
+
 #endif

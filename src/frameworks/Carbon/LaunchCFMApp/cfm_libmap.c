@@ -65,8 +65,12 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "ATSUnicodeLib", &ats },
 	{ "OTClientLib", &opentransport },
 	{ "OTClientUtilLib", &opentransport },
+	{ "OTGlobalLib", &opentransport },
 	{ "OTInetClientLib", &opentransport },
+	{ "OTNativeClientLib", &opentransport },
+	{ "OTStreamUnixLib", &opentransport },
 	{ "OTUtilityLib", &opentransport },
+	{ "OTXTILib", &opentransport },
 };
 
 const struct cfm_library_group *cfm_library_group(const char *name)

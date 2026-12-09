@@ -90,6 +90,11 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   Desktop Manager (the four calls on a desktop database that PBDTGetPath opens), with the answers of Darling's own CarbonCore for a
   database that is not open (FileManagerHFS.cpp) and the 24-byte parameter block header of its Files.h. Apple's public archive; no
   binary was read.
+- `cfm_toolbox.c`, the Open Transport Priv names (InitOpenTransportPriv, CloseOpenTransportPriv, OTOpenEndpointPriv, OTCloseProviderPriv,
+  OTAllocMemPriv, OTExitPatchPriv): Inside Macintosh: Networking With Open Transport (the public calls they stand behind) and
+  Darling's own OSServices (OpenTransport.h, OTEndpoint.c, OTUtils.c) for the Carbon forms with a client context. The Priv names are
+  not documented; they are read from the applications' import tables only (names, no code), and what they take is GUESS T22.
+  No binary was disassembled.
 - `cfm_codepool.c`: the pool of run-time code pages that `cfm_upp.c` had, moved out unchanged in behavior so that `cfm_gate.c` can
   share it. No binary was read.
 - `cfm_gate.c` (the entry and the thunks of the bridge routines): the Mac OS X ABI Function Call Guide, 32-bit PowerPC (the frame: LR

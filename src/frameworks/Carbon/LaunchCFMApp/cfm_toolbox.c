@@ -612,3 +612,57 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_delay)
 	put32(final, ticks);
 	return NULL;
 }
+
+/* ---- Open Transport ---- */
+
+/* The names that the Open Transport client libraries of a classic application export for the calls of OpenTransport.h:
+   InitOpenTransportPriv, CloseOpenTransportPriv, OTOpenEndpointPriv, OTCloseProviderPriv, OTAllocMemPriv and
+   OTExitPatchPriv. Darling's OSServices has the Carbon forms of those calls, the ones with a client context, on BSD sockets
+   (OTEndpoint.c); each of these runs the Carbon form of the call it stands behind with the NIL context, which is the
+   application's, as Darling's own OpenTransport.h does for InitOpenTransport, CloseOpenTransport and OTOpenEndpoint. The names
+   and what they stand behind are the only things known of them: the arguments are those of the public call, and a further
+   argument that the classic library may take is not read (GUESS T22). */
+enum { INIT_OT_FOR_APPLICATION = 1 };
+
+/* InitOpenTransportPriv(): InitOpenTransportInContext(kInitOTForApplicationMask, NULL), its OSStatus */
+CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { INIT_OT_FOR_APPLICATION };
+
+	(void)args;
+	return carbon(env, "InitOpenTransportPriv", "InitOpenTransportInContext", a, result);
+}
+
+/* CloseOpenTransportPriv(): CloseOpenTransportInContext(NULL) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_open_transport)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, ignored;
+
+	(void)args; (void)result;
+	return carbon(env, "CloseOpenTransportPriv", "CloseOpenTransportInContext", a, &ignored);
+}
+
+/* OTOpenEndpointPriv(config, oflag, info, err): OTOpenEndpointInContext of the same four and the NIL context, the
+   EndpointRef or NIL */
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1], args[2], args[3], 0 };
+
+	return carbon(env, "OTOpenEndpointPriv", "OTOpenEndpointInContext", a, result);
+}
+
+/* OTCloseProviderPriv(ref): OTCloseProvider, its OSStatus */
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_provider)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
+
+	return carbon(env, "OTCloseProviderPriv", "OTCloseProvider", a, result);
+}
+
+/* OTAllocMemPriv(size): OTAllocMemInContext of the size and the NIL context, the block or NIL */
+CFM_TOOLBOX_ROUTINE(cfm_tb_alloc_mem)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], 0 };
+
+	return carbon(env, "OTAllocMemPriv", "OTAllocMemInContext", a, result);
+}

@@ -441,8 +441,9 @@ GROUPS = {
     "ThreadsLib": ["CarbonCore"],
     "IconServicesLib": ["HIServices"],
     "ATSUnicodeLib": ["ATS"], "NavigationLib": ["NavigationServices"], "QuickTimeLib": ["QuickTime"],
-    "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTInetClientLib": ["OSServices"],
-    "OTUtilityLib": ["OSServices"],
+    "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTGlobalLib": ["OSServices"],
+    "OTInetClientLib": ["OSServices"], "OTNativeClientLib": ["OSServices"], "OTStreamUnixLib": ["OSServices"],
+    "OTUtilityLib": ["OSServices"], "OTXTILib": ["OSServices"],
 }
 for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
     GROUPS[_name] = TOOLBOX
