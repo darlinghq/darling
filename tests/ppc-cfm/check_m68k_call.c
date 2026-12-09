@@ -166,7 +166,7 @@ static void host_call_in_child(const char *what, struct cfm_m68k *m, uint32_t ve
 		cfm_m68k_attach(m, &host);
 		if (close_first)
 			cfm_m68k_close(m);
-		host.call(host.ctx, vector, arg);
+		host.m68k_call(host.m68k_ctx, vector, arg);
 		_exit(99);  /* it came back */
 	}
 	close(fds[1]);
@@ -331,7 +331,7 @@ static void test_host_calls(struct cfm_m68k *m, uint32_t hole)
 	CHECK("main read the long at A5 + 4, so A5 was the vector's", main_result == FX68_MAGIC);
 	CHECK("init got its one argument on the stack", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
 	/* cfm_host.call is the call of the host seam: one argument, D0 back */
-	CHECK("cfm_host.call runs the routine", host.call(host.ctx, data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT) == FX68_MAGIC);
+	CHECK("cfm_host.m68k_call runs the routine", host.m68k_call(host.m68k_ctx, data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT) == FX68_MAGIC);
 	if (hole == 0) {
 		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
 		cfm_fragment_free(&frag);
@@ -386,7 +386,7 @@ int main(void)
 
 	for (h = 0; h < sizeof hints / sizeof hints[0] && !ran; h++) {
 		/* the maps of one host go one after the other from the hint, so every model gets its own */
-		cfm_posix_init(&posix_state, hints[h], cfm_m68k_host_call, &host);
+		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		test_open_refusals();
 		test_open_cleanup();
 		for (i = 0; i < sizeof models / sizeof models[0]; i++)

@@ -11,6 +11,8 @@
 #include "cfm_host.h"
 #include "emu_m68k.h"
 
+struct cfm_bridge_env;
+
 enum cfm_m68k_status {
 	CFM_M68K_OK = 0,
 	CFM_M68K_ERR_MODEL,   /* CFM-68K needs a 68020 or later (p. 3-10): the model is a 68000 or a 68010 */
@@ -20,23 +22,88 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_ARGS,    /* more than CFM_M68K_MAX_ARGS arguments */
 	CFM_M68K_ERR_FAULT,   /* the routine, or the read of its vector, accessed memory that is not mapped or accessible */
 	CFM_M68K_ERR_EXCEPTION,  /* the routine raised a 68k exception (a divide by zero, an A-line trap, ...): value is the vector */
-	CFM_M68K_ERR_NATIVE,  /* the routine called a native routine through a stub; none is served yet (imports, task C4) */
+	CFM_M68K_ERR_NATIVE,  /* the routine called an unregistered native stub */
 	CFM_M68K_ERR_HALT,    /* the routine executed STOP and nothing can wake it */
 	CFM_M68K_ERR_STOPPED, /* a serve hook ended the run: text says why */
 	CFM_M68K_ERR_EVENT,   /* an event that a run with no budget cannot give */
+	CFM_M68K_ERR_DISPATCH, /* an imported native stub failed to dispatch or returned an error (m68k-classic C4) */
 };
 
 #define CFM_M68K_MAX_ARGS 16u
 #define CFM_M68K_MAX_DEPTH 8u  /* nested runs: a 68k routine that calls PowerPC code that calls 68k code ... */
+#define CFM_M68K_MAX_RESULT_BYTES 32u
+
+enum cfm_m68k_kind {
+	CFM_M68K_KIND_INT = 0,
+	CFM_M68K_KIND_FLOAT = 1,
+	CFM_M68K_KIND_DOUBLE = 2,
+	CFM_M68K_KIND_AGGREGATE = 3,
+	CFM_M68K_KIND_EXTENDED = 4
+};
+
+enum cfm_m68k_convention { CFM_M68K_CONV_C = 0, CFM_M68K_CONV_PASCAL = 1 };
+
+enum cfm_m68k_result_kind {
+	CFM_M68K_RES_NONE = 0,
+	CFM_M68K_RES_D0 = 1,
+	CFM_M68K_RES_HIDDEN = 2,
+	CFM_M68K_RES_STACK = 3
+};
+
+struct cfm_m68k_slot_desc {
+	const char *name, *type;
+	uint8_t kind;
+	uint16_t offset, slot_size, value_offset, value_size, by_pointer;
+};
+
+struct cfm_m68k_import_desc {
+	const char *name;
+	uint16_t first_slot, nslots, arg_bytes, callee_pops;
+	uint8_t variadic, convention, result;
+	uint16_t result_size, result_offset, result_slot_size, result_value_offset, result_by_pointer;
+	uint32_t callback_mask;
+};
+
+struct cfm_m68k_import_table {
+	const struct cfm_m68k_slot_desc *slots;
+	size_t nslots;
+	const struct cfm_m68k_import_desc *imports;
+	size_t nimports;
+};
+
+struct cfm_m68k_arg {
+	uint8_t kind, by_pointer;
+	uint16_t size;
+	uint32_t scalar;
+	uint64_t f64;
+	uint8_t bytes[CFM_M68K_MAX_RESULT_BYTES];
+};
+
+struct cfm_m68k_result {
+	uint32_t scalar;
+	uint64_t f64;
+	uint8_t bytes[CFM_M68K_MAX_RESULT_BYTES];
+	uint16_t size;
+};
 
 /* What a failure was about. address is the faulting address (FAULT) or the pc of the STOP (HALT); value the size of the
-   access with M68K_FAULT_WRITE (FAULT), the vector (EXCEPTION), the stub number (NATIVE), the model (MODEL, CREATE) or the
-   event (EVENT); pc is where the routine was when the run ended, for an exception the pc that its frame holds. */
+   access with M68K_FAULT_WRITE (FAULT), the vector (EXCEPTION), the stub number (NATIVE, DISPATCH), the model (MODEL, CREATE)
+   or the event (EVENT); pc is where the routine was when the run ended, for an exception the pc that its frame holds. */
 struct cfm_m68k_error {
 	enum cfm_m68k_status status;
 	uint32_t pc, address, value;
 	char text[200];  /* for CFM_M68K_ERR_STOPPED: the sentence the serve hook gave */
+	const char *library, *symbol;
+	char library_buf[64], symbol_buf[64], detail[128];
 };
+
+typedef enum cfm_m68k_status (*cfm_m68k_dispatch_fn)(void *ctx,
+	const char *library, const char *symbol, uint32_t target,
+	const struct cfm_m68k_arg *args, unsigned nargs,
+	uint32_t sp_after_args, uint32_t hidden_ptr,
+	struct cfm_m68k_result *out, struct cfm_m68k_error *err);
+
+struct cfm_m68k_stub_entry;
 
 /* The stubs below this number are the exceptions: the vector table (VBR) sends vector n, 2 to 255, to stub n, which the engine
    reports as a native call of that number. Native routines are numbered from here. */
@@ -74,6 +141,14 @@ struct cfm_m68k {
 	struct cfm_m68k_hooks hooks;
 	unsigned depth;           /* the runs in progress: 0 outside cfm_m68k_exec and cfm_m68k_call */
 	uint32_t serving_sp[CFM_M68K_MAX_DEPTH];  /* A7 of each run, as of its last stop for a stub */
+	struct cfm_m68k_stub_entry *import_stubs;
+	size_t nimport_stubs, cap_import_stubs;
+	const struct cfm_m68k_import_table *extra_imports;
+	const struct cfm_bridge_env *bridge_env;
+	cfm_m68k_dispatch_fn dispatch;
+	void *dispatch_ctx;
+	int probe_pipe[2];
+	int probe_pipe_open;
 };
 
 /* Where the engine's memory comes from. lowmem is the guest address of the M68K_LOWMEM_SIZE bytes that stand for the addresses
@@ -123,13 +198,31 @@ uint32_t cfm_m68k_native_address(const struct cfm_m68k *m, uint32_t n);
 /* The one-line description of e, written like snprintf. */
 int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap);
 
-/* Makes m the engine behind cfm_m68k_host_call (one per process) and marks host as able to run CFM-68K fragments, which
-   is what cfm_prepare asks for. */
+/* Registers a dispatch callback, bridge env or supplemental import marshal table and allocates native stubs. */
+void cfm_m68k_set_dispatch(struct cfm_m68k *m, cfm_m68k_dispatch_fn fn, void *ctx);
+void cfm_m68k_set_bridge_env(struct cfm_m68k *m, const struct cfm_bridge_env *env);
+void cfm_m68k_set_imports(struct cfm_m68k *m, const struct cfm_m68k_import_table *table);
+enum cfm_m68k_stub_status cfm_m68k_alloc_stub(struct cfm_m68k *m, const char *library, const char *symbol,
+	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out);
+
+/* cfm_host.m68k_stub callback dispatching to the engine attached via cfm_m68k_attach. */
+enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, const char *symbol,
+	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out);
+
+/* Safely reads/writes [addr, addr + len) in guest address space, returning CFM_M68K_ERR_FAULT on bad addresses. */
+enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void *dst, uint32_t len,
+	struct cfm_m68k_error *err);
+enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,
+	struct cfm_m68k_error *err);
+
+/* Makes m the single-arch 68k engine (sets runs_m68k, m68k_ctx, m68k_call, m68k_stub). */
 void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host);
 
-/* cfm_host.call for a CFM-68K fragment, in the form that cfm_posix_init takes: the routine at tvect gets arg as its one
-   argument, and its D0 comes back. A failure ends the process after a message on stderr, as the host seam has no way to
-   report one. */
-uint32_t cfm_m68k_host_call(uint32_t tvect, uint32_t arg);
+/* Attaches m as the 68k execution side of a dual-architecture host (leaves runs_m68k == 0). */
+void cfm_m68k_attach_dual(struct cfm_host *host, struct cfm_m68k *m);
+
+/* cfm_host.m68k_call for a CFM-68K fragment: ctx is struct cfm_m68k *, tvect gets arg, and D0 comes back.
+   A failure or missing/closed engine prints to stderr and exits with status 1. */
+uint32_t cfm_m68k_host_call(void *ctx, uint32_t tvect, uint32_t arg);
 
 #endif

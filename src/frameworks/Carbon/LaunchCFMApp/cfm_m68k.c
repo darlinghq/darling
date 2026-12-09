@@ -1,13 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#include "cfm_m68k.h"
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "cfm_m68k_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* The region, from its lowest address. The pieces that need their own protection are multiples of 64 KiB, so that they
    are whole pages whatever the host's page size is (4, 16 or 64 KiB). */
-#define PIECE 0x10000u
+#define PIECE CFM_M68K_PIECE
 #define GUARD_AT 0u
 #define STACK_AT (GUARD_AT + PIECE)
 #define ILLEGAL 0x4AFCu
@@ -15,8 +19,6 @@
 #define VECTOR_COUNT 256u
 #define ENTRY_OFF 0x400u
 #define ENTRY_BYTES 8u
-
-static struct cfm_m68k *host_engine;
 
 static void put16(uint8_t *p, uint16_t v)
 {
@@ -45,6 +47,8 @@ static enum cfm_m68k_status fail(struct cfm_m68k_error *err, enum cfm_m68k_statu
 	err->status = st;
 	err->pc = pc; err->address = address; err->value = value;
 	err->text[0] = 0;
+	err->library = NULL; err->symbol = NULL;
+	err->library_buf[0] = '\0'; err->symbol_buf[0] = '\0'; err->detail[0] = '\0';
 	return st;
 }
 
@@ -70,6 +74,8 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs;
 
 	memset(m, 0, sizeof *m);
+	m->probe_pipe[0] = -1;
+	m->probe_pipe[1] = -1;
 	if (c->model == M68K_MODEL_68000 || c->model == M68K_MODEL_68010)
 		return fail(err, CFM_M68K_ERR_MODEL, 0, 0, c->model);
 	if (c->stack_size == 0 || c->stack_size % CFM_PAGE_SIZE != 0 || c->stack_size > 0x40000000u
@@ -137,11 +143,122 @@ void cfm_m68k_close(struct cfm_m68k *m)
 {
 	if (m->ctx != NULL)
 		m68k_destroy(m->ctx);
-	if (m->region != NULL && m->host->unmap != NULL)
+	if (m->region != NULL && m->host != NULL && m->host->unmap != NULL)
 		m->host->unmap(m->host->ctx, m->region, m->region_length);
-	if (host_engine == m)
-		host_engine = NULL;
+	if (m->probe_pipe_open) {
+		close(m->probe_pipe[0]);
+		close(m->probe_pipe[1]);
+	}
 	memset(m, 0, sizeof *m);
+}
+
+void cfm_m68k_set_dispatch(struct cfm_m68k *m, cfm_m68k_dispatch_fn fn, void *ctx)
+{
+	m->dispatch = fn;
+	m->dispatch_ctx = ctx;
+}
+
+void cfm_m68k_set_bridge_env(struct cfm_m68k *m, const struct cfm_bridge_env *env)
+{
+	m->bridge_env = env;
+}
+
+enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, const char *symbol,
+	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out)
+{
+	(void)ctx; (void)library; (void)symbol; (void)target; (void)routine; (void)stub_out;
+	return CFM_M68K_STUB_UNKNOWN;
+}
+
+/* Probes one guest byte per 4 KiB page via kernel copy_to_user/copy_from_user to reject unmapped or read-only pages safely. */
+static int probe_external_page(struct cfm_m68k *m, uint32_t addr, int want_write)
+{
+	uint8_t *p = (uint8_t *)(uintptr_t)addr;
+	uint8_t b;
+
+	if (!m->probe_pipe_open) {
+		if (pipe(m->probe_pipe) != 0)
+			return 0;
+		m->probe_pipe_open = 1;
+	}
+	if (write(m->probe_pipe[1], p, 1) != 1 || read(m->probe_pipe[0], &b, 1) != 1)
+		return 0;
+	if (want_write) {
+		if (write(m->probe_pipe[1], &b, 1) != 1)
+			return 0;
+		if (read(m->probe_pipe[0], p, 1) != 1) {
+			(void)read(m->probe_pipe[0], &b, 1);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static enum cfm_m68k_status check_guest_access(struct cfm_m68k *m, uint32_t addr, uint32_t len, int want_write,
+	void **host_ptr, struct cfm_m68k_error *err)
+{
+	uint32_t sz = len > 4u ? 4u : len;
+	uint32_t flags = want_write ? sz | M68K_FAULT_WRITE : sz;
+	uint32_t end, off, stack_base;
+
+	if (len == 0) {
+		*host_ptr = NULL;
+		return CFM_M68K_OK;
+	}
+	if (addr < M68K_LOWMEM_SIZE || addr > UINT32_MAX - (len - 1u))
+		return fail(err, CFM_M68K_ERR_FAULT, 0, addr, flags);
+	end = addr + (len - 1u);
+	stack_base = m->region_address + STACK_AT;
+	if (addr <= m->region_address + m->region_length - 1u && end >= m->region_address) {
+		if (addr < stack_base || end >= m->stack_top)
+			return fail(err, CFM_M68K_ERR_FAULT, 0, addr, flags);
+		*host_ptr = guest(m, addr);
+		return CFM_M68K_OK;
+	}
+	for (off = 0;; off = (off == 0 ? (CFM_PAGE_SIZE - (addr & (CFM_PAGE_SIZE - 1u))) : off + CFM_PAGE_SIZE)) {
+		if (off >= len)
+			break;
+		if (!probe_external_page(m, addr + off, want_write))
+			return fail(err, CFM_M68K_ERR_FAULT, 0, addr + off, flags);
+		if (off > len - 1u - CFM_PAGE_SIZE)
+			break;
+	}
+	if ((addr & ~(CFM_PAGE_SIZE - 1u)) != (end & ~(CFM_PAGE_SIZE - 1u)) && !probe_external_page(m, end, want_write))
+		return fail(err, CFM_M68K_ERR_FAULT, 0, end, flags);
+	*host_ptr = (void *)(uintptr_t)addr;
+	return CFM_M68K_OK;
+}
+
+enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void *dst, uint32_t len,
+	struct cfm_m68k_error *err)
+{
+	void *src = NULL;
+	enum cfm_m68k_status st;
+
+	if (len == 0)
+		return CFM_M68K_OK;
+	if (dst == NULL)
+		return fail(err, CFM_M68K_ERR_FAULT, 0, addr, len > 4u ? 4u : len);
+	st = check_guest_access(m, addr, len, 0, &src, err);
+	if (st == CFM_M68K_OK)
+		memcpy(dst, src, len);
+	return st;
+}
+
+enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,
+	struct cfm_m68k_error *err)
+{
+	void *dst = NULL;
+	enum cfm_m68k_status st;
+
+	if (len == 0)
+		return CFM_M68K_OK;
+	if (src == NULL)
+		return fail(err, CFM_M68K_ERR_FAULT, 0, addr, (len > 4u ? 4u : len) | M68K_FAULT_WRITE);
+	st = check_guest_access(m, addr, len, 1, &dst, err);
+	if (st == CFM_M68K_OK)
+		memcpy(dst, src, len);
+	return st;
 }
 
 /* the registers block of run number depth: 192 bytes each, in the register page */
@@ -368,27 +485,42 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 		return snprintf(buf, cap, "68k code at 0x%08x: %s", (unsigned)e->pc, e->text);
 	case CFM_M68K_ERR_EVENT:
 		return snprintf(buf, cap, "the 68k engine ended the run with the unexpected event 0x%08x", (unsigned)e->value);
+	case CFM_M68K_ERR_DISPATCH:
+		return snprintf(buf, cap, "68k code at 0x%08x failed calling \"%s\" in \"%s\"%s%s",
+			(unsigned)e->pc, e->symbol != NULL ? e->symbol : "?", e->library != NULL ? e->library : "?",
+			e->detail[0] ? ": " : "", e->detail);
 	}
 	return snprintf(buf, cap, "unknown error");
 }
 
 void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host)
 {
-	host_engine = m;
 	host->runs_m68k = 1;
+	host->m68k_ctx = m;
+	host->m68k_call = cfm_m68k_host_call;
+	host->m68k_stub = cfm_m68k_host_stub;
 }
 
-uint32_t cfm_m68k_host_call(uint32_t tvect, uint32_t arg)
+void cfm_m68k_attach_dual(struct cfm_host *host, struct cfm_m68k *m)
 {
+	host->runs_m68k = 0;
+	host->m68k_ctx = m;
+	host->m68k_call = cfm_m68k_host_call;
+	host->m68k_stub = cfm_m68k_host_stub;
+}
+
+uint32_t cfm_m68k_host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct cfm_m68k *m = ctx;
 	struct cfm_m68k_error err;
 	char msg[256];
 	uint32_t d0 = 0;
 
-	if (host_engine == NULL) {
+	if (m == NULL || m->ctx == NULL) {
 		fprintf(stderr, "LaunchCFMApp: a CFM-68K routine was called with no 68k engine attached\n");
 		exit(1);
 	}
-	if (cfm_m68k_call(host_engine, tvect, &arg, 1, 0, &d0, &err) != CFM_M68K_OK) {
+	if (cfm_m68k_call(m, tvect, &arg, 1, 0, &d0, &err) != CFM_M68K_OK) {
 		cfm_m68k_error_message(&err, msg, sizeof msg);
 		fprintf(stderr, "LaunchCFMApp: %s\n", msg);
 		exit(1);
