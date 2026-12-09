@@ -211,6 +211,8 @@ void classic_launch_free(struct classic_launch *l)
 	classic_grafport_free(&l->qd);
 	classic_grafport_install(NULL);
 #endif
+	if (l->set_record_heap)
+		l->set_record_heap(NULL);
 	if (l->mem.carbon)
 		classic_mem_install(NULL);
 	free(l->code);
@@ -303,6 +305,17 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_mem_seam(&l->mem, &l->seam);
 	l->opened_res_ref = cur_ref != guard.prev_ref ? cur_ref : -1;
 	classic_mem_install(&l->mem);
+	/* the records the frameworks make for the program (windows, ports, pixels, region handles) are in the zone as well */
+	if (l->mem.zone && host->find_routine) {
+		struct classic_record_heap heap;
+		void (*set_heap)(const struct classic_record_heap *) = (void (*)(const struct classic_record_heap *))
+			host->find_routine(host->ctx, "_MemorySetRecordHeap");
+
+		if (set_heap && classic_mem_record_heap(&l->mem, &heap)) {
+			set_heap(&heap);
+			l->set_record_heap = set_heap;
+		}
+	}
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);

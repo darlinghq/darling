@@ -52,6 +52,7 @@ struct classic_launch {
 	struct classic_carbon seam;  /* what the layers above the heap allocate through: classic_mem_seam (the zone's allocation for 24-bit addressing) */
 	struct classic_code_block { int16_t id; uint32_t at; } *code;  /* the CODE resources copied into the zone (24-bit addressing) */
 	size_t ncode, capcode;
+	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
 };
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to

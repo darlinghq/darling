@@ -3,6 +3,7 @@
    SetApplLimit, MaxApplZone, MoreMasters, memFullErr); Inside Macintosh: Operating System Utilities (StripAddress). */
 #include <limits.h>
 #include <stdio.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -672,6 +673,105 @@ void classic_mem_seam(struct classic_mem *m, struct classic_carbon *out)
 	out->handle_size = zs_handle_size;
 	out->h_get_state = zs_h_get_state;
 	out->h_set_state = zs_h_set_state;
+}
+
+/* ---- the record heap (classic_mem.h): the zone, for the records that Darling's frameworks make ---- */
+
+static pthread_mutex_t record_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* A record is 8-byte aligned (a window's record has an aligned member), the zone's blocks are 4-byte aligned: the record starts at the first
+   multiple of 8 that leaves 4 bytes before it, which hold the address of the zone's block. */
+static void *rh_new_ptr(void *ctx, long size)
+{
+	struct classic_mem *m = ctx;
+	uint32_t raw, p = 0;
+
+	pthread_mutex_lock(&record_lock);
+	raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	if (raw) {
+		p = (raw + 4u + 7u) & ~7u;
+		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
+	}
+	sync_zone(m);
+	pthread_mutex_unlock(&record_lock);
+	return p ? cg_host(m->env, p) : NULL;
+}
+
+static void rh_dispose_ptr(void *ctx, void *p)
+{
+	struct classic_mem *m = ctx;
+	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
+
+	pthread_mutex_lock(&record_lock);
+	classic_zone_dispose_ptr(m->zone, raw);
+	sync_zone(m);
+	pthread_mutex_unlock(&record_lock);
+}
+
+/* A handle of the records is locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it. */
+static void **rh_new_handle(void *ctx, long size)
+{
+	struct classic_mem *m = ctx;
+	uint32_t h;
+
+	pthread_mutex_lock(&record_lock);
+	h = classic_zone_new_handle(m->zone, (int32_t)size, 1);
+	if (h)
+		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	sync_zone(m);
+	pthread_mutex_unlock(&record_lock);
+	return h ? cg_host(m->env, h) : NULL;
+}
+
+static long rh_set_handle_size(void *ctx, void **h, long size)
+{
+	struct classic_mem *m = ctx;
+	uint32_t z = guest(m, h);
+	int32_t old;
+	long err;
+
+	pthread_mutex_lock(&record_lock);
+	old = classic_zone_handle_size(m->zone, z);
+	classic_zone_set_handle_size(m->zone, z, (int32_t)size);
+	err = m->zone->err;
+	if (!err && old >= 0 && size > old && classic_zone_deref(m->zone, z))
+		memset((uint8_t *)cg_host(m->env, classic_zone_deref(m->zone, z)) + old, 0, (size_t)(size - old));
+	sync_zone(m);
+	pthread_mutex_unlock(&record_lock);
+	return err;
+}
+
+static void rh_dispose_handle(void *ctx, void **h)
+{
+	struct classic_mem *m = ctx;
+	uint32_t z = guest(m, h);
+
+	pthread_mutex_lock(&record_lock);
+	classic_reshandles_forget(&m->rh, z);
+	classic_zone_dispose_handle(m->zone, z);
+	sync_zone(m);
+	pthread_mutex_unlock(&record_lock);
+}
+
+static int rh_owns(void *ctx, const void *p)
+{
+	struct classic_mem *m = ctx;
+
+	return classic_zone_owns(m->zone, guest(m, p));
+}
+
+static int rh_owns_handle(void *ctx, void **h)
+{
+	return rh_owns(ctx, h);
+}
+
+int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out)
+{
+	if (!m->zone)
+		return 0;
+	*out = (struct classic_record_heap){ .ctx = m, .new_ptr = rh_new_ptr, .dispose_ptr = rh_dispose_ptr, .new_handle = rh_new_handle,
+		.set_handle_size = rh_set_handle_size, .dispose_handle = rh_dispose_handle, .owns_ptr = rh_owns, .owns_handle = rh_owns_handle };
+	return 1;
 }
 
 void classic24_HLock(void *h)
