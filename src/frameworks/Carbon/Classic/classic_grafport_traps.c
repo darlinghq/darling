@@ -163,6 +163,14 @@ void classic_SetPort(void *port)
 		return;
 	}
 	next = classic_grafport_find_shadow(gp, port);
+	if (!next && classic_grafport_is_record(gp, port)) {
+		/* a window or an offscreen world: the port is its own record */
+		if (prev && gp->sync_entry)
+			gp->sync_entry(gp, prev, 0);
+		gp->qd->set_port(gp->qd->ctx, port);
+		classic_grafport_update_slot(gp);
+		return;
+	}
 	if (!next || drop_if_stale(gp, next))
 		return;
 	if (prev && prev != next && gp->sync_entry)
@@ -187,6 +195,8 @@ void classic_GetPort(void *port_out)
 		e = classic_grafport_find_carbon(gp, cur);
 		if (e && !drop_if_stale(gp, e))
 			guest = e->shadow_guest;
+		else if (!e && classic_grafport_is_record(gp, cur))
+			guest = cg_guest(gp->env, cur);
 		else if (!e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
 			guest = classic_grafport_wrap(gp, cur, NULL, 1, 0);
 	}

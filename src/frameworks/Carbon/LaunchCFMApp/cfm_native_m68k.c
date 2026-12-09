@@ -95,6 +95,11 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	uint32_t model = M68K_MODEL_68030;
 
 	import_host = n->env.host;
+	/* A 68000 or 68010 is a model for a classic 68k application, which the launcher runs on its own engine (Classic/classic_run.c); the
+	   68K routines of a PowerPC application need a 68020 or later (cfm_m68k.h), so such a model leaves Mixed Mode without a 68K side:
+	   a PowerPC program that calls 68K code is then told so by the bridge, and a classic application is not refused here. */
+	if (v != NULL && (strcmp(v, "68000") == 0 || strcmp(v, "68010") == 0))
+		return NULL;
 	if (v != NULL && !model_of(v, &model)) {
 		snprintf(model_message, sizeof model_message, "%s=\"%.40s\" is not a CPU model that 68K routines of a PowerPC application can run on: use 68020, 68030 or 68040",
 			MODEL_ENV, v);

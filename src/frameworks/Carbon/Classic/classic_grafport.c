@@ -51,6 +51,12 @@ struct classic_grafport_entry *classic_grafport_find_carbon(struct classic_grafp
 	return NULL;
 }
 
+int classic_grafport_is_record(struct classic_grafport *gp, void *port)
+{
+	return port != NULL && gp->qd->is_record != NULL && gp->qd->is_record(gp->qd->ctx, port)
+		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, port));
+}
+
 void classic_grafport_update_slot(struct classic_grafport *gp)
 {
 	if (gp->the_port_slot)
@@ -237,6 +243,10 @@ uint32_t classic_grafport_current(struct classic_grafport *gp)
 
 	if (!gp || !gp->qd)
 		return 0;
-	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
+	void *cur = gp->qd->get_port(gp->qd->ctx);
+
+	e = classic_grafport_find_carbon(gp, cur);
+	if (e == NULL && classic_grafport_is_record(gp, cur))
+		return cg_guest(gp->env, cur);
 	return e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) ? e->shadow_guest : 0;
 }

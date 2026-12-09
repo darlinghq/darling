@@ -8,6 +8,11 @@
 #include "../LaunchCFMApp/cfm_resfork.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
+#ifdef CLASSIC_RUN_LOOP
+#include "classic_run.h"
+#include "classic_init.h"
+#include "classic_qd_carbon.h"
+#endif
 
 #define NAME_MAX_BYTES 31  /* CurApName is a Str31 */
 
@@ -149,6 +154,10 @@ static void app_name(const char *path, char out[NAME_MAX_BYTES + 1], struct laun
 
 void classic_launch_free(struct classic_launch *l)
 {
+#ifdef CLASSIC_RUN_LOOP
+	classic_grafport_free(&l->qd);
+	classic_grafport_install(NULL);
+#endif
 	if (l->mem.carbon)
 		classic_mem_install(NULL);
 	classic_mem_free(&l->mem);
@@ -230,9 +239,21 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
 	l->carbon.carbon.set_res_error(l->carbon.carbon.ctx, 0);
 	classic_mirror_init(&l->mirror, &l->carbon.carbon, &l->lm, &l->mem);
+#ifdef CLASSIC_RUN_LOOP
+	/* the application's QuickDraw ports: shadow records over Darling's QuickDraw, which InitGraf points at the application's globals */
+	if (classic_grafport_init(&l->qd, classic_qd_carbon_host(), &l->carbon.carbon, &l->env, &e) != CLASSIC_OK) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	classic_grafport_install(&l->qd);
+	classic_mirror_attach_qd(&l->mirror, &l->qd);
+	classic_init_bind(&l->qd, l->img.a5);
+#endif
 	return 0;
 }
 
+#ifndef CLASSIC_RUN_LOOP
 static void report(const struct classic_launch *l, struct launch_io *io)
 {
 	const struct classic_image *img = &l->img;
@@ -248,6 +269,8 @@ static void report(const struct classic_launch *l, struct launch_io *io)
 	fprintf(io->err, "LaunchCFMApp: %s: low memory at 0x%08x, dispatcher at 0x%08x, %u native stubs at 0x%08x\n", io->path,
 		img->lowmem.address, img->dispatcher, img->nstubs, img->native_base);
 }
+
+#endif
 
 /* The generated list's address of a low-memory global, for the classic Toolbox state (classic_toolbox.h) */
 static int resolve_lowmem(const char *name, uint32_t size, uint32_t *address)
@@ -332,7 +355,12 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
+#ifdef CLASSIC_RUN_LOOP
+	/* the launcher's process is the application's: the run loop's status is the process's exit status */
+	return classic_run(&state, host, path, err);
+#else
 	report(&state, &io);
 	fprintf(err, "LaunchCFMApp: %s: 68k run loop not built yet (task L5b)\n", path);
 	return CLASSIC_EXIT_RUN_LOOP_PENDING;
+#endif
 }

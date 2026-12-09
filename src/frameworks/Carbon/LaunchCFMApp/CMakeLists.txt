@@ -31,7 +31,7 @@ if (EXISTS ${classic_defs})
 			set(classic_check_header_args "")
 			foreach (h CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h
 					classic_gestalt.h classic_mem.h classic_events.h classic_grafport.h CarbonCore/ToolUtils.h CarbonCore/FixMath.h
-					CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h)
+					CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h classic_init.h)
 				list(APPEND classic_check_header_args --check-header ${h})
 			endforeach ()
 			# The glue of the traps a Darling function serves is compiled into LaunchCFMApp, late bound: the Darling functions it calls are
@@ -54,6 +54,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c
 				${classic_dir}/classic_trapcall.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_events.c
+				${classic_dir}/classic_run.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c
 				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
 			set(classic_depends ${classic_gen_headers} ${classic_gen_dir}/classic_glue_gen.c ${classic_gen_dir}/classic_glue_check.c)
@@ -71,7 +72,7 @@ darling_ppc_executable(LaunchCFMApp
 		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
-	DEFINITIONS -DCLASSIC_LATE_BIND
+	DEFINITIONS -DCLASSIC_LATE_BIND -DCLASSIC_RUN_LOOP
 	COMPILE_DEPENDS ${classic_depends}
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
 		${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/m68k

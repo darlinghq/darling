@@ -4,6 +4,8 @@
    routines of cfm_bridge.h served by the gate of cfm_gate.h over the native environment of cfm_native.h. */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "cfm_gate.h"
 #include "cfm_fragments_carbon.h"
@@ -21,6 +23,17 @@ static uint32_t call(uint32_t tvect, uint32_t arg)
 	return cfm_call((const uint32_t *)(uintptr_t)tvect, arg);
 }
 
+/* A 68000 or 68010 reaches 24 address bits (Inside Macintosh: Memory, "The 24-bit memory model"): everything of a classic application
+   must lie in the first 16 MiB, so for those two models the maps are placed from 4 MiB up, after the process's own image and
+   below the top of that space (GUESS L8: the launcher's own pages sit below 4 MiB). Any other model, and every PowerPC
+   program, maps where the system chooses. */
+static uintptr_t map_hint(void)
+{
+	const char *model = getenv("DARLING_M68K_MODEL");
+
+	return model != NULL && (strcmp(model, "68000") == 0 || strcmp(model, "68010") == 0) ? 0x00400000u : 0;
+}
+
 int main(int argc, char **argv)
 {
 	/* static: a termination routine runs after main returns, and may call a bridge routine or GetSharedLibrary,
@@ -32,7 +45,7 @@ int main(int argc, char **argv)
 	const char *why;
 	uint32_t dispatch, hook;
 
-	cfm_posix_init(&posix_state, 0, call, &host);
+	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
 	if (why != NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
