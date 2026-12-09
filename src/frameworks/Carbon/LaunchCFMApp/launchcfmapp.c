@@ -44,6 +44,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
 		return 1;
 	}
+	/* the folder of the application is the default directory, as when the system launches an application; a launch goes on without it */
+	if (argc > 1)
+		(void)cfm_native_set_default_directory(&native, argv[1]);
 	if (!cfm_posix_guest_address((const void *)(uintptr_t)cfm_gate_dispatch, &dispatch)) {
 		fprintf(stderr, "LaunchCFMApp: the gate is not in 32-bit address space\n");
 		return 1;

@@ -74,6 +74,14 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
 	const uint32_t args[CFM_INVOKE_ARGS]);
 
+/* Makes the folder that app_path is in the default volume and directory of the process (HSetVol), as the system makes an application's
+   folder the default directory when it launches the application (Inside Macintosh: Files, "The Default Volume"), so that the calls that
+   name a file with no volume or directory (FSMakeFSSpec with vRefNum 0 and parentDirID 0, the names of the Standard C library of a
+   classic program, GetVol) find the files beside the application whatever the current directory of the process is. A relative app_path
+   is taken from the current directory. The name is given to HSetVol as a path of the file system (a name that starts with a slash is
+   one: FileManagerHFS.cpp, hfsPath). Returns NULL, or a message if there is no folder to name (the launch goes on without it). */
+const char *cfm_native_set_default_directory(struct cfm_native *n, const char *app_path);
+
 /* The find of the launcher: the images of InterfaceLib's group in order (cfm_libmap.h), through host->lookup of the
    cfm_host that ctx points to */
 cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name);

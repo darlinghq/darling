@@ -224,6 +224,14 @@ static int memory_dispatch(const struct classic_trapcall_env *env, uint32_t d[8]
 	return 1;
 }
 
+/* _SwapMMUMode (0xA05D): D0 (a byte) is the addressing mode wanted, 0 for 24 bits and 1 for 32 bits, and the mode that was in force is
+   returned in D0 ("Inside Macintosh: Memory", Address Mode: false32b and true32b). A process here has 32-bit addresses only, as a
+   PowerPC program on Mac OS has, so the mode in force is the 32-bit one and a request changes nothing (GUESS M13) */
+static void swap_mmu_mode(uint32_t d[8])
+{
+	d[0] = (d[0] & ~0xFFu) | 1u;
+}
+
 int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at,
 	uint32_t *popped, char *why, size_t cap)
 {
@@ -233,6 +241,10 @@ int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint
 	unsigned i, n;
 
 	*popped = 0;
+	if (word == 0xA05Du) {  /* _SwapMMUMode: its register parameter is an input and an output, which the generated list cannot map */
+		swap_mmu_mode(d);
+		return 1;
+	}
 	if ((word & 0xFFu) == 0x5C && (word & 0xF800u) == 0xA000u) {  /* _MemoryDispatch: not in the generated list */
 		if (memory_dispatch(env, d, a))
 			return 1;

@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_native.h"
 
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cfm_libmap.h"
@@ -211,6 +213,39 @@ static int native_vbl_timer(void *ctx, int on)
 		n->vbl_timer = NULL;
 	}
 	return 1;
+}
+
+const char *cfm_native_set_default_directory(struct cfm_native *n, const char *app_path)
+{
+	char absolute[PATH_MAX], *slash;
+	size_t length, i;
+	uint8_t *pascal = n->block + BLOCK_SCRATCH;
+
+	if (app_path == NULL || (app_path[0] != '/' && realpath(app_path, absolute) == NULL))
+		return "the application has no path to take its folder from";
+	if (app_path[0] == '/' && strlen(app_path) >= sizeof absolute)
+		return "the path of the application is too long";
+	if (app_path[0] == '/')
+		strcpy(absolute, app_path);
+	slash = strrchr(absolute, '/');
+	if (slash == NULL)
+		return "the application has no folder";
+	if (slash == absolute)
+		slash[1] = '\0';  /* the root */
+	else
+		*slash = '\0';
+	length = strlen(absolute);
+	if (length > 255)
+		return "the folder of the application has a name of more than 255 bytes";
+	pascal[0] = (uint8_t)length;
+	for (i = 0; i < length; i++)
+		pascal[1 + i] = (uint8_t)absolute[i];
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
+		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0) {
+			((int (*)(const uint8_t *, int, int))n->tb_fn[i])(pascal, 0, 0);
+			return NULL;
+		}
+	return "the Toolbox has no HSetVol";
 }
 
 static uint32_t native_application_name(void *ctx)
