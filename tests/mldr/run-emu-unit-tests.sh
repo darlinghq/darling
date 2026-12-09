@@ -297,6 +297,11 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		# misaligned floating-point and multiple-word accesses: the test links emu_ppc_align.c against the same backend
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_align_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_align.c" \
 			"$emu_dir/ppc/emu_ppc_align.c" "-L$out" -ldarling-ppc -lm
+		# the low-memory window of a classic process, on each core
+		for core in "${ppc_cores[@]}"; do
+			DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_lowmem_${core}_test" "$cc" "${mldr_cflags[@]}" \
+				"$root/tests/mldr/ppc_lowmem.c" "$emu_dir/ppc/emu_ppc_lowmem.c" "-L$out" -ldarling-ppc
+		done
 	else
 		cat "$ppc_obj.log"
 		echo "FAIL mldr_ppc_backend_test (build)"

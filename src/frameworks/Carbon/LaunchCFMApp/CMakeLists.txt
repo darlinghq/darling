@@ -14,7 +14,7 @@ endif ()
 set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
 set(classic_dir ${CMAKE_CURRENT_SOURCE_DIR}/../Classic)
 set(classic_defs ${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
-set(classic_sources cfm_classic_stub.c)
+set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c)
 set(classic_includes ${classic_dir})
 set(classic_depends "")
 

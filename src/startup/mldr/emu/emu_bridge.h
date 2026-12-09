@@ -16,6 +16,8 @@ extern "C" {
 #define DARLING_EMU_ELFCALL_SYSCALL_BASE     0x44415200U
 #define DARLING_EMU_DLSYM_SYSCALL_BASE       0x44420000U
 #define DARLING_EMU_DLSYM_MAX_SLOTS          2048U
+// PowerPC guests only: registers the low-memory window of a classic process (emu/ppc/emu_ppc_lowmem.c)
+#define DARLING_EMU_PPC_LOWMEM_SYSCALL       0x44430000U
 
 // mldr and the backend share the structs and calls below and are loaded from separate files: the backend exports
 // this number (darling_emu_abi_version) and mldr refuses a backend with another. Bump it on any change.

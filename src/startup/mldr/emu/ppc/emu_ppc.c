@@ -321,6 +321,12 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 		return ppc_elf_call(cpu, cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE);
 	if (lev == 1 && cpu->gpr[0] - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS)
 		return ppc_host_call(cpu, cpu->gpr[0] - DARLING_EMU_DLSYM_SYSCALL_BASE);
+	if (lev == 1 && cpu->gpr[0] == DARLING_EMU_PPC_LOWMEM_SYSCALL) {
+		// r3: the guest address of the backing store of the low-memory window, r4: the size of the window
+		emu_ppc_lowmem_register(cpu->gpr[3], cpu->gpr[4]);
+		cpu->gpr[3] = 0;
+		return EMU_PPC_CONTINUE;
+	}
 	if (lev != 1) {
 		fprintf(stderr, "mldr: the PowerPC program made a Darwin system call itself (sc at 0x%08x, r0 = %d), "
 			"which Darling does not support\n", cpu->pc - 4, (int32_t)cpu->gpr[0]);
@@ -395,6 +401,13 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 			what = "a misaligned access";
 			break;
 		}
+		break;
+	case EMU_PPC_EXCEPTION_DATA:
+		// an access of the low-memory window of a classic process (emu_ppc_lowmem.c)
+		if (emu_ppc_lowmem_access(cpu) == EMU_PPC_LOWMEM_DONE)
+			return EMU_PPC_CONTINUE;
+		sig = SIGSEGV;
+		what = "an invalid access";
 		break;
 	default:
 		sig = SIGSEGV;
