@@ -872,9 +872,76 @@ OSStatus LSCopyApplicationForMIMEType(CFStringRef inMIMEType, LSRolesMask inRole
 }
 
 // Attribute names of the item queries. The values are what macOS reports for these symbols.
+const CFStringRef kLSItemExtension = CFSTR("LSItemExtension");
+const CFStringRef kLSItemDisplayName = CFSTR("LSItemDisplayName");
 const CFStringRef kLSItemIsInvisible = CFSTR("LSItemIsInvisible");
 const CFStringRef kLSItemExtensionIsHidden = CFSTR("LSItemExtensionIsHidden");
 const CFStringRef kLSItemQuarantineProperties = CFSTR("LSItemQuarantineProperties");
+
+static OSStatus copyExistingURLFromFSRef(const FSRef *inItem, CFURLRef *outURL, struct stat *outStat, char *outPath, size_t outPathSize)
+{
+	if (FSRefMakePath(inItem, (UInt8 *) outPath, (UInt32) outPathSize) != noErr)
+		return fnfErr;
+
+	if (lstat(outPath, outStat) != 0)
+		return fnfErr;
+
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) outPath,
+	                                                       (CFIndex) strlen(outPath), S_ISDIR(outStat->st_mode));
+	if (!url)
+		return fnfErr;
+
+	*outURL = url;
+	return noErr;
+}
+
+static const char *extractPathExtension(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+	const char *base = slash ? slash + 1 : path;
+	const char *dot = strrchr(base, '.');
+	if (!dot || dot == base || dot[1] == '\0')
+		return NULL;
+	return dot + 1;
+}
+
+// The extension is the one of the item's own name (also for a directory, and for a symbolic link the one of the link).
+// An item without one has no such attribute: kLSAttributeNotFoundErr, as on macOS 10.14.4 and 26.7.3.
+static OSStatus copyItemExtensionAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	CFURLRef url = NULL;
+	struct stat st;
+	char path[4096];
+	OSStatus status = copyExistingURLFromFSRef(inItem, &url, &st, path, sizeof(path));
+	if (status != noErr)
+		return status;
+	CFRelease(url);
+
+	const char *ext = extractPathExtension(path);
+	if (!ext)
+		return kLSAttributeNotFoundErr;
+
+	CFStringRef cfExt = CFStringCreateWithCString(kCFAllocatorDefault, ext, kCFStringEncodingUTF8);
+	if (!cfExt)
+		return kLSAttributeNotFoundErr;
+
+	*outValue = cfExt;
+	return noErr;
+}
+
+static OSStatus copyItemDisplayNameAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	CFURLRef url = NULL;
+	struct stat st;
+	char path[4096];
+	OSStatus status = copyExistingURLFromFSRef(inItem, &url, &st, path, sizeof(path));
+	if (status != noErr)
+		return status;
+
+	status = LSCopyDisplayNameForURL(url, (CFStringRef *) outValue);
+	CFRelease(url);
+	return status;
+}
 
 // Answers a boolean attribute from the URL resource property it is documented to map to.
 static OSStatus copyItemBooleanAttribute(const FSRef *inItem, CFStringRef resourceKey, CFTypeRef *outValue)
@@ -969,10 +1036,15 @@ static OSStatus copyItemContentTypeAttribute(const FSRef *inItem, CFTypeRef *out
 
 OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringRef inAttributeName, CFTypeRef *outValue)
 {
+	if (outValue)
+		*outValue = NULL;
 	if (!inItem || !inAttributeName || !outValue)
 		return paramErr;
-	*outValue = NULL;
 
+	if (CFEqual(inAttributeName, kLSItemExtension))
+		return copyItemExtensionAttribute(inItem, outValue);
+	if (CFEqual(inAttributeName, kLSItemDisplayName))
+		return copyItemDisplayNameAttribute(inItem, outValue);
 	if (CFEqual(inAttributeName, kLSItemContentType))
 		return copyItemContentTypeAttribute(inItem, outValue);
 	if (CFEqual(inAttributeName, kLSItemIsInvisible))
@@ -989,12 +1061,14 @@ OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringR
 	return paramErr;
 }
 
-// Like macOS, the call fails without a result when any requested attribute cannot be answered.
+// Like macOS, the call fails without a result when a requested attribute cannot be answered, except for an attribute the
+// item does not have (kLSAttributeNotFoundErr): that one is left out of the dictionary.
 OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayRef inAttributeNames, CFDictionaryRef *outValues)
 {
+	if (outValues)
+		*outValues = NULL;
 	if (!inItem || !inAttributeNames || !outValues)
 		return paramErr;
-	*outValues = NULL;
 
 	CFIndex count = CFArrayGetCount(inAttributeNames);
 	CFMutableDictionaryRef dict = CFDictionaryCreateMutable(kCFAllocatorDefault, count, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -1003,6 +1077,8 @@ OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayR
 		CFStringRef name = (CFStringRef) CFArrayGetValueAtIndex(inAttributeNames, i);
 		CFTypeRef value = NULL;
 		OSStatus status = LSCopyItemAttribute(inItem, inRoles, name, &value);
+		if (status == kLSAttributeNotFoundErr)
+			continue;
 		if (status != noErr)
 		{
 			CFRelease(dict);
@@ -1017,18 +1093,83 @@ OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayR
 
 OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
 {
+	if (outDisplayName != NULL)
+		*outDisplayName = NULL;
+
 	if (!inURL || !outDisplayName)
 		return paramErr;
 
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+
+	// A URL that is not a file URL has no display name here: kLSUnknownErr on macOS 10.14.4 and 26.7.3.
+	if (![(NSURL *)inURL isFileURL])
+	{
+		[pool drain];
+		return kLSUnknownErr;
+	}
+
+	UInt8 fsPath[4096];
+	BOOL hasFSPath = CFURLGetFileSystemRepresentation(inURL, true, fsPath, sizeof(fsPath));
+	size_t fsLen = hasFSPath ? strlen((const char *) fsPath) : 0;
+	while (fsLen > 1 && fsPath[fsLen - 1] == '/')
+		fsPath[--fsLen] = '\0';
+
 	NSString* path = [(NSURL*)inURL path];
-	if (!path)
+	if (!path && !hasFSPath)
+	{
+		[pool drain];
 		return paramErr;
+	}
+
+	if ((hasFSPath && strcmp((const char *) fsPath, "/") == 0) || [path isEqualToString: @"/"])
+	{
+		CFTypeRef volName = NULL;
+		if (CFURLCopyResourcePropertyForKey(inURL, kCFURLVolumeLocalizedNameKey, &volName, NULL)
+		    && volName && CFGetTypeID(volName) == CFStringGetTypeID() && CFStringGetLength((CFStringRef) volName) > 0)
+		{
+			*outDisplayName = (CFStringRef) volName;
+			[pool drain];
+			return noErr;
+		}
+		if (volName)
+			CFRelease(volName);
+		*outDisplayName = (CFStringRef) CFRetain(CFSTR("/"));
+		[pool drain];
+		return noErr;
+	}
 
 	NSString* lastComp = [path lastPathComponent];
-	if (!lastComp)
-		lastComp = path;
+	if (!lastComp || [lastComp length] == 0)
+		lastComp = hasFSPath ? [[NSString stringWithUTF8String: (const char *) fsPath] lastPathComponent] : nil;
+	if (!lastComp || [lastComp length] == 0)
+	{
+		[pool drain];
+		return paramErr;
+	}
+
+	BOOL hideExt = NO;
+	CFTypeRef hiddenProp = NULL;
+	if (CFURLCopyResourcePropertyForKey(inURL, kCFURLHasHiddenExtensionKey, &hiddenProp, NULL)
+	    && hiddenProp && CFGetTypeID(hiddenProp) == CFBooleanGetTypeID() && CFBooleanGetValue(hiddenProp))
+		hideExt = YES;
+	if (hiddenProp)
+		CFRelease(hiddenProp);
+
+	const char *ext = hasFSPath ? extractPathExtension((const char *) fsPath) : NULL;
+	// The .app extension is left out of the name of an application and also of a regular file that has it (macOS 10.14.4
+	// and 26.7.3).
+	if (!hideExt && hasFSPath && ext && strcasecmp(ext, "app") == 0)
+		hideExt = YES;
+
+	if (hideExt)
+	{
+		NSRange dot = [lastComp rangeOfString: @"." options: NSBackwardsSearch];
+		if (dot.location != NSNotFound && dot.location > 0 && dot.location + 1 < [lastComp length])
+			lastComp = [lastComp substringToIndex: dot.location];
+	}
 
 	*outDisplayName = (CFStringRef)[lastComp copy];
+	[pool drain];
 	return noErr;
 }
 
