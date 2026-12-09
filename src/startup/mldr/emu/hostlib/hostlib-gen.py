@@ -63,7 +63,8 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    result, or the pointer an out argument receives, points to an array as long as the
                                    integer argument <arg> points to after the call)
 
-Needs python3 with the clang bindings (clang.cindex) and the library's development headers. It is run by hand when a
+Needs python3 with the clang bindings (clang.cindex) and the library's development headers. The library is looked for in
+the directories of HOSTLIB_GEN_LIBDIR (separated as PATH is), then the system's. The generator is run by hand when a
 library is added or its API changes, and its output is checked in: building Darling does not need it.
 """
 
@@ -147,7 +148,10 @@ def read_config(path, cfg=None, imported=False):
 
 def exported_functions(soname):
     path = None
-    for d in ("/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"):
+    # HOSTLIB_GEN_LIBDIR (directories, separated as PATH is) is searched first: a library that Darling builds itself, such as
+    # libdarling-m68k.so, is in no system directory
+    dirs = [d for d in os.environ.get("HOSTLIB_GEN_LIBDIR", "").split(os.pathsep) if d]
+    for d in dirs + ["/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"]:
         if os.path.exists(os.path.join(d, soname)):
             path = os.path.join(d, soname)
             break

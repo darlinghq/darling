@@ -16,6 +16,15 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common OR COMPONENT_iokitd)
 	wrap_elf(dbus libdbus-1.so OPTIONAL darling_dbus_available)
 endif()
 
+# The 68k engine of the classic Mac OS layer (src/startup/mldr/emu/m68k), for the PowerPC programs that run 68k code.
+# Its library is installed next to libdarling-ppc.so, where dlopen_host finds it by its soname
+# (src/startup/mldr/elfcalls/dlopen_host.c).
+if (TARGET darling-m68k-elf AND DARLING_PPC)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
+
+	wrap_elf(darling-m68k $<TARGET_FILE:darling-m68k-elf>)
+endif()
+
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
