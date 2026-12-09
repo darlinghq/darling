@@ -103,6 +103,7 @@ typedef struct PortState
 	GrafPtr port;
 	short font, size;
 	Style face;
+	RGBColor color;
 	RgnHandle clip;
 } PortState;
 
@@ -116,6 +117,7 @@ static void enter(TEHandle h, PortState* state)
 	state->font = GetPortTextFont((CGrafPtr) port);
 	state->size = GetPortTextSize((CGrafPtr) port);
 	state->face = GetPortTextFace((CGrafPtr) port);
+	GetForeColor(&state->color);
 	state->clip = NewRgn();
 	GetClip(state->clip);
 }
@@ -125,6 +127,7 @@ static void leave(PortState* state)
 	TextFont(state->font);
 	TextSize(state->size);
 	TextFace(state->face);
+	RGBForeColor(&state->color);
 	SetClip(state->clip);
 	DisposeRgn(state->clip);
 	SetPort(state->port);
@@ -518,7 +521,10 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 	TEPtr t = *h;
 	Rect clip;
 	short lineHeight = effectiveLineHeight(h), ascent = effectiveAscent(h);
+	RGBColor portColor;
 
+	// A record without styles draws in the foreground color of its port; one with styles, in the colors of its runs
+	GetForeColor(&portColor);
 	SectRect(area, &t->viewRect, &clip);
 	if (EmptyRect(&clip))
 		return;
@@ -542,6 +548,8 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 			int end = runEnd(h, offset);
 			TextStyle style = styleAt(h, offset);
 
+			if (!privateOf(h)->styled || privateOf(h)->nRuns == 0)
+				style.tsColor = portColor;
 			if (end > le)
 				end = le;
 			applyStyle(&style);
@@ -551,11 +559,7 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 			offset = end;
 		}
 	}
-	{
-		RGBColor black = { 0, 0, 0 };
-
-		RGBForeColor(&black);
-	}
+	RGBForeColor(&portColor);
 }
 
 static void redraw(TEHandle h, const Rect* area, bool erase)
