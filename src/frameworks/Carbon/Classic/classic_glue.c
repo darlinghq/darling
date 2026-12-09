@@ -8,8 +8,31 @@ const struct classic_glue *classic_glue_find(uint16_t trap_word)
 	size_t i;
 
 	for (i = 0; i < classic_glue_count; i++)
-		if (((trap_word ^ classic_glue_table[i].word) & classic_glue_table[i].mask) == 0)
+		if (classic_glue_table[i].sel_loc == 0 && ((trap_word ^ classic_glue_table[i].word) & classic_glue_table[i].mask) == 0)
 			return &classic_glue_table[i];
+	return NULL;
+}
+
+const struct classic_glue *classic_glue_find_selector(const struct classic_glue_env *env, uint16_t trap_word, uint32_t d0, uint32_t args_at,
+	int table24)
+{
+	const struct classic_glue *t = table24 ? classic_glue_table24 : classic_glue_table;
+	size_t i, n = table24 ? classic_glue_count24 : classic_glue_count;
+
+	for (i = 0; i < n; i++) {
+		uint32_t sel;
+
+		if (t[i].sel_loc == 0 || ((trap_word ^ t[i].word) & t[i].mask) != 0)
+			continue;
+		if (t[i].sel_loc <= 3)
+			sel = d0;
+		else if (t[i].sel_loc == 4)
+			sel = classic_get16(cg_host(env, args_at));
+		else
+			sel = classic_get32(cg_host(env, args_at));
+		if ((sel & t[i].sel_mask) == t[i].selector)
+			return &t[i];
+	}
 	return NULL;
 }
 
@@ -18,7 +41,7 @@ const struct classic_glue *classic_glue_find24(uint16_t trap_word)
 	size_t i;
 
 	for (i = 0; i < classic_glue_count24; i++)
-		if (((trap_word ^ classic_glue_table24[i].word) & classic_glue_table24[i].mask) == 0)
+		if (classic_glue_table24[i].sel_loc == 0 && ((trap_word ^ classic_glue_table24[i].word) & classic_glue_table24[i].mask) == 0)
 			return &classic_glue_table24[i];
 	return NULL;
 }

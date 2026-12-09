@@ -415,6 +415,26 @@ class GenTest(unittest.TestCase):
         with open(g) as f:
             return rc, f.read(), err
 
+    def test_glue_selector_dispatched_traps(self):
+        """A dispatched trap's row is the dispatcher's word plus where its selector is and what it is (Multiversal's selector-location): D0L
+        for QDExtensions, D0W, and StackW, where the selector word sits above the return address and the trap pops it with its arguments."""
+        rc, text, err = self.glue("LockPixels\tdarling\nSmallFract2Fix\tdarling\nGetGWorld\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"LockPixels", 0xAB1D, 0x0BFF, cg_LockPixels, 0, 2, 0, 0xFFFFFFFFU, 0x40001U},', text)
+        self.assertIn('{"GetGWorld", 0xAB1D, 0x0BFF, cg_GetGWorld, 0, 2, 0, 0xFFFFFFFFU, 0x80005U},', text)
+        self.assertIn('{"SmallFract2Fix", 0xA82E, 0x0BFF, cg_SmallFract2Fix, 0, 4, 2, 0xFFFFU, 0x2U},', text)
+        body = text.split("cg_SmallFract2Fix(")[1].split("}")[0]  # selector (2), argument (2), result (4) above the return address
+        self.assertIn("classic_get16(sp + 6)", body)
+        self.assertIn("classic_put32(sp + 8, ", body)
+        self.assertIn("cg_rts(e, r, 4);", body)
+        self.assertIn("cg_rts(e, r, 4);", text.split("cg_LockPixels(")[1].split("}")[0])  # D0L: the handle, 4 bytes, no selector on the stack
+        rc, _, err = self.glue("LockPixels\tdarling\nUnlockPixels\tdarling\nGetGWorld\tdarling\nSetGWorld\tdarling\t\tptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        for sel in ("0x40001U", "0x40002U"):  # one row for each selector of the same word
+            rc, text, err = self.glue("LockPixels\tdarling\nUnlockPixels\tdarling\n")
+            self.assertEqual(rc, 0, err)
+            self.assertIn(sel, text)
+
     def test_glue_offsets_follow_the_pascal_frame(self):
         rc, text, err = self.glue("GetResource\tdarling\nCheckItem\tdarling\nSetItemIcon\tdarling\nGetPixel\tdarling\n")
         self.assertEqual(rc, 0, err)
@@ -483,8 +503,8 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define GetResource classic_late_GetResource", glue)
         self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
         self.assertNotIn("classic_late_classic_NewHandle", glue)
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1},', glue)
-        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0},', glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U},', glue)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U},', glue)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if cc:
             r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-c",
@@ -514,7 +534,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("cg_set_d(r, 0, (uint32_t)res);", p)
 
     def test_glue_regs_hint_is_only_for_opaque_traps(self):
-        for text, msg in (("PostEvent\tdarling\n", "no signature or a selector dispatcher"),
+        for text, msg in (("PostEvent\tdarling\n", "no signature, not supported"),
                           ("PostEvent\tdarling\t\tregs=A0\n", "regs= must name one register"),
                           ("PostEvent\tdarling\t\tregs=A0,D8\n", "regs= must name one register"),
                           ("PostEvent\tdarling\t\tregs=A0,D0,D1\n", "regs= must name one register"),
@@ -646,11 +666,11 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
         self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
         table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
-        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1},', table24)
-        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1},', table24)
+        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U},', table24)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U},', table24)
         self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
         self.assertIn("const size_t classic_glue_count24 = 2;", table24)
-        self.assertIn('{"BitTst", 0xA85D, 0x0BFF, cg_BitTst, 0},', text)
+        self.assertIn('{"BitTst", 0xA85D, 0x0BFF, cg_BitTst, 0, 0, 0, 0x0U, 0x0U},', text)
         rc, text, err = self.glue("BitTst\tdarling\n")
         self.assertIn("const size_t classic_glue_count24 = 0;", text)  # none: an empty table
         rc, _, err = self.glue("HLock\tdarling\t\tfn24=Not-C\n")

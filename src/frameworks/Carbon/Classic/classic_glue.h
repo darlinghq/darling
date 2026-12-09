@@ -172,6 +172,11 @@ struct classic_glue {
 	   of a 68k launch (its Memory Manager, shadow ports, Event Manager): such a trap is served by the glue only in a 68k launch, not
 	   for 68k routines inside a PowerPC application, whose memory and ports are Carbon's. */
 	uint8_t own;
+	/* A selector-dispatched trap (QDExtensions, the packages): word and mask are the dispatcher's, and the row is the one whose
+	   selector matches. sel_loc: 0 not dispatched, 1 D0W, 2 D0L, 3 D0 under sel_mask, 4 the word and 5 the long on top of the stack
+	   (sel_bytes of them, popped by the trap with its arguments); selector is compared under sel_mask. */
+	uint8_t sel_loc, sel_bytes;
+	uint32_t sel_mask, selector;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */
@@ -195,6 +200,11 @@ const struct classic_glue *classic_glue_find24(uint16_t trap_word);
    (the caller reports the trap by name: it exists but is not served). The trap dispatcher does not call this and the
    glue function itself: it calls classic_mirror_call (classic_mirror.h), which syncs the low-memory globals around them. */
 const struct classic_glue *classic_glue_find(uint16_t trap_word);
+/* The same for a selector-dispatched trap: the row of the dispatcher's word whose selector D0 (d0) or the top of the stack, at the guest
+   address args_at just above the return address, holds. NULL when the word is not a dispatcher's or no served routine has that selector.
+   table24: look in the 24-bit table. */
+const struct classic_glue *classic_glue_find_selector(const struct classic_glue_env *env, uint16_t trap_word, uint32_t d0, uint32_t args_at,
+	int table24);
 
 /* Serves one trap with its glue for a caller that keeps the 68k registers as numbers (the engine's cpu state of Mixed Mode): d and a are
    the registers, args_at the guest address of the Pascal parameters (just above the trap's return address; for an OS trap the
