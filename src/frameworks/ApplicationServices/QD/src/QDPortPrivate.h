@@ -65,6 +65,7 @@ struct QDPort {
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
 	Ptr heldPixels;         // the pixels the port owned when SetPortPix replaced them, freed with the port
 	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
+	CTabHandle ownedTable;  // the color table of an indexed world that the world made (a copy), freed with it, or NULL
 };
 
 #define QD_HIDDEN __attribute__((visibility("hidden")))
@@ -111,6 +112,17 @@ QD_HIDDEN void QDPolyDefDispose(struct QDPort *port);
 QD_HIDDEN void QDPolyDefLine(struct QDPort *port, Point from, Point to);
 QD_HIDDEN extern const RGBColor kQDSystemHilite;
 QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
+// The display depth of the main screen when SetDepth changed it (QDDevices.c): fills the pixel description (type, size,
+// components, format and the table, which is the device's own) a port of the display depth has, and says whether it is
+// not the 32-bit default.
+QD_HIDDEN Boolean QDDisplayPixelFormat(PixMap *pm);
+// The color table of the main screen changed: what shows it is shown again (QDDevices.c).
+QD_HIDDEN void QDDeviceTableChanged(GDHandle gd);
+// Window ports (QDDrawing.c): the ports that are shown on the screen, converted to another pixel format and flushed.
+QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);
+QD_HIDDEN void QDWindowPortsConvert(const PixMap *format);
+QD_HIDDEN void QDWindowPortsFlush(void);
+QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 
 // The rule of a hidden pen (HidePen, pnVis below zero), shared by every standard drawing procedure of the port: StdRect,
 // StdRgn, StdPoly, StdLine, StdBits and the text. Whatever the verb (frame, paint, erase, invert, fill) and the shape, they

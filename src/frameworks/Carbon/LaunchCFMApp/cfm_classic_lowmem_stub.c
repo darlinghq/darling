@@ -9,3 +9,12 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 	(void)path; (void)host; (void)err;
 	return 1;
 }
+
+/* No generated list of traps: the trap tables are not built, and the address calls answer 0 */
+#include "classic_toolbox.h"
+
+const struct classic_tb_trap *classic_trap_list(size_t *count)
+{
+	*count = 0;
+	return NULL;
+}

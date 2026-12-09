@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h) to a file. */
 #include <stdio.h>
+#include <string.h>
 
 #include "fixture.h"
+#include "fixture_first.h"
 
 int main(int argc, char **argv)
 {
@@ -11,10 +13,10 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first> <out.pef>\n");
 		return 2;
 	}
-	len = fixture_build(argv[1], b, sizeof b);
+	len = strcmp(argv[1], "toolbox-first") == 0 ? fx_toolbox_first(b) : fixture_build(argv[1], b, sizeof b);
 	if (len == 0) {
 		fprintf(stderr, "make_fixture: unknown fixture \"%s\"\n", argv[1]);
 		return 1;

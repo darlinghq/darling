@@ -65,6 +65,12 @@ Module.symvers
 !/tests/ppc-m68k/**
 !/tests/ppc-signals/
 !/tests/ppc-signals/**
+!/tests/ppc-load/
+!/tests/ppc-load/**
+!/tests/ppc-commoncrypto/
+!/tests/ppc-commoncrypto/**
+!/tests/ppc-undefined-symbols/
+!/tests/ppc-undefined-symbols/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/

@@ -30,11 +30,20 @@ struct cfm_toolbox_source {
 	/* The guest address of the name of the running application as a pascal string (CurApName, GUESS T9), the same on
 	   every call and valid until the process ends; 32 bytes cover a Str31. 0 if the host does not know it. */
 	uint32_t (*application_name)(void *ctx);
+	/* The guest address of the system heap zone record, as application_zone gives the application's: another zeroed record that the
+	   routines never read or write (SystemZone, SysZone). 0 if the host has none. */
+	uint32_t (*system_zone)(void *ctx);
+	/* The guest address of CLASSIC_TB_STUB_AREA_BYTES (at most a page) bytes that nothing reads or writes, valid until the process ends: the trap
+	   addresses and the routine descriptors of traps are addresses in it (Classic/classic_toolbox.h). 0 if the host has none. */
+	uint32_t (*trap_area)(void *ctx);
+	/* Starts (on != 0) or stops the 60 Hz timer on the main event loop that runs the vertical retrace tasks. Returns 0 if the host
+	   cannot make one. */
+	int (*vbl_timer)(void *ctx, int on);
 };
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 28 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 53 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -82,6 +91,55 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_delay);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
+
+/* The classic layer's environment for the calls of one bridge environment */
+struct classic_tb_env;
+void cfm_tb_classic_env(const struct cfm_bridge_env *env, struct classic_tb_env *out);
+
+/* The classic-only calls over the classic layer (cfm_classic_calls.c): Memory Manager, low-memory accessors, File Manager, Standard
+   File, Device Manager, Vertical Retrace Manager, SysEnvirons, Trap Manager, Window Manager, MIDI Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lock_memory);
+CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_cur_dir_store);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sf_save_disk);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_rom85);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_wd);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_wd);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_vol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_driver);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_driver);
+CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall);
+CFM_TOOLBOX_ROUTINE(cfm_tb_vremove);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sys_environs);
+CFM_TOOLBOX_ROUTINE(cfm_tb_n_get_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_tool_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_tool_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_os_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_n_set_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_calc_vis);
+CFM_TOOLBOX_ROUTINE(cfm_tb_calc_vis_behind);
+CFM_TOOLBOX_ROUTINE(cfm_tb_paint_one);
+CFM_TOOLBOX_ROUTINE(cfm_tb_paint_behind);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wmgr_port);
+CFM_TOOLBOX_ROUTINE(cfm_tb_midi_sign_in);
+CFM_TOOLBOX_ROUTINE(cfm_tb_midi_add_port);
+CFM_TOOLBOX_ROUTINE(cfm_tb_midi_nothing);
 
 /* Open Transport */
 CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport);
