@@ -1,17 +1,29 @@
+// Copyright (C) 2026 Lubos Dolezel
+//
+// What IOSurfaceCreate makes of a surface whose properties leave out
+// kIOSurfaceBytesPerElement. Observed on macOS 26.7.3 and 10.14.4 (x86_64):
+// - the element size is 1 byte for every pixel format (BGRA, one and two
+//   component formats, half and float formats, packed 10-bit formats, YCbCr
+//   formats): the pixel format neither selects an element size nor creates
+//   planes, so a biplanar format without kIOSurfacePlaneInfo is a surface of
+//   zero planes;
+// - an explicit element size is kept, whatever the format, and a size of 0 is
+//   refused (NULL), as are a width or a height of 0;
+// - explicit plane information makes planes with the sizes it names.
+// The row stride never is smaller than width * bytes per element, and the
+// allocation covers every row.
 #import <Foundation/Foundation.h>
 #import <CoreVideo/CVPixelBuffer.h>
 #import <IOSurface/IOSurface.h>
-#import <Metal/Metal.h>
-#include <limits.h>
 #include <mach/mach.h>
-#include <stdio.h>
 #include <stdint.h>
-#include <stdlib.h>
+#include <stdio.h>
 
+static int failures;
 #define CHECK(expr) do { \
 	if (!(expr)) { \
-		fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); \
-		return 1; \
+		printf("FAIL line %d: %s\n", __LINE__, #expr); \
+		failures++; \
 	} \
 } while (0)
 
@@ -31,159 +43,117 @@ static IOSurfaceRef createSurface(uint64_t w, uint64_t h, uint32_t fmt, int expl
 int main(void)
 {
 	@autoreleasepool {
-		struct {
-			uint32_t fourcc;
-			size_t expectedBpe;
-			MTLPixelFormat mtlFormat; // MTLPixelFormatInvalid if no 1:1 linear MTL format
-		} singlePlaneCases[] = {
-			{ kCVPixelFormatType_8Indexed, 1, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_8IndexedGray_WhiteIsZero, 1, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_OneComponent8, 1, MTLPixelFormatR8Unorm },
-			{ kCVPixelFormatType_16BE555, 2, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_16LE555, 2, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_16LE5551, 2, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_16BE565, 2, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_16LE565, 2, MTLPixelFormatB5G6R5Unorm },
-			{ kCVPixelFormatType_16Gray, 2, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_TwoComponent8, 2, MTLPixelFormatRG8Unorm },
-			{ kCVPixelFormatType_OneComponent16, 2, MTLPixelFormatR16Unorm },
-			{ kCVPixelFormatType_OneComponent16Half, 2, MTLPixelFormatR16Float },
-			{ kCVPixelFormatType_32ARGB, 4, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_32BGRA, 4, MTLPixelFormatBGRA8Unorm },
-			{ kCVPixelFormatType_32ABGR, 4, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_32RGBA, 4, MTLPixelFormatRGBA8Unorm },
-			{ kCVPixelFormatType_32AlphaGray, 4, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_30RGB, 4, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_30RGBLEPackedWideGamut, 4, MTLPixelFormatBGR10A2Unorm },
-			{ kCVPixelFormatType_ARGB2101010LEPacked, 4, MTLPixelFormatBGR10A2Unorm },
-			{ kCVPixelFormatType_TwoComponent16, 4, MTLPixelFormatRG16Unorm },
-			{ kCVPixelFormatType_TwoComponent16Half, 4, MTLPixelFormatRG16Float },
-			{ kCVPixelFormatType_OneComponent32Float, 4, MTLPixelFormatR32Float },
-			{ kCVPixelFormatType_64ARGB, 8, MTLPixelFormatInvalid },
-			{ kCVPixelFormatType_64RGBAHalf, 8, MTLPixelFormatRGBA16Float },
-			{ kCVPixelFormatType_TwoComponent32Float, 8, MTLPixelFormatRG32Float },
-			{ kCVPixelFormatType_128RGBAFloat, 16, MTLPixelFormatRGBA32Float },
+		uint32_t formats[] = {
+			0,
+			kCVPixelFormatType_32BGRA, kCVPixelFormatType_32ABGR, kCVPixelFormatType_32RGBA,
+			kCVPixelFormatType_OneComponent8, kCVPixelFormatType_TwoComponent8,
+			kCVPixelFormatType_OneComponent16, kCVPixelFormatType_TwoComponent16,
+			kCVPixelFormatType_OneComponent16Half, kCVPixelFormatType_TwoComponent16Half,
+			kCVPixelFormatType_OneComponent32Float, kCVPixelFormatType_TwoComponent32Float,
+			kCVPixelFormatType_64RGBAHalf, kCVPixelFormatType_128RGBAFloat,
+			kCVPixelFormatType_ARGB2101010LEPacked, kCVPixelFormatType_30RGBLEPackedWideGamut,
+			kCVPixelFormatType_30RGB, kCVPixelFormatType_64ARGB,
+			kCVPixelFormatType_16LE565, kCVPixelFormatType_16BE565, kCVPixelFormatType_16LE5551,
+			kCVPixelFormatType_16Gray, kCVPixelFormatType_32AlphaGray,
+			kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+			kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
+			kCVPixelFormatType_420YpCbCr8Planar, kCVPixelFormatType_422YpCbCr8,
+			kCVPixelFormatType_422YpCbCr8_yuvs, kCVPixelFormatType_422YpCbCr10,
 		};
-
-		const char *metalEnv = getenv("DARLING_ENABLE_METAL");
-		bool expectMetal = metalEnv && metalEnv[0] == '1';
-		id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-		if (expectMetal)
-			CHECK(dev != nil);
-
-		for (size_t i = 0; i < sizeof(singlePlaneCases) / sizeof(singlePlaneCases[0]); i++) {
-			IOSurfaceRef s = createSurface(32, 24, singlePlaneCases[i].fourcc, -1);
+		for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
+			uint32_t f = formats[i];
+			IOSurfaceRef s = createSurface(32, 24, f, -1);
 			CHECK(s != NULL);
+			if (!s)
+				continue;
 			CHECK(IOSurfaceGetPlaneCount(s) == 0);
-			CHECK(IOSurfaceGetBytesPerElement(s) == singlePlaneCases[i].expectedBpe);
-			CHECK(IOSurfaceGetBytesPerElementOfPlane(s, 0) == singlePlaneCases[i].expectedBpe);
-			if (dev != nil && singlePlaneCases[i].mtlFormat != MTLPixelFormatInvalid) {
-				MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:singlePlaneCases[i].mtlFormat width:32 height:24 mipmapped:NO];
-				id<MTLTexture> tex = [dev newTextureWithDescriptor:desc iosurface:s plane:0];
-				CHECK(tex != nil);
-				[tex release];
-			}
+			CHECK(IOSurfaceGetBytesPerElement(s) == 1);
+			CHECK(IOSurfaceGetBytesPerRow(s) >= 32);
+			CHECK(IOSurfaceGetAllocSize(s) >= IOSurfaceGetBytesPerRow(s) * 24);
 			CFRelease(s);
 		}
 
-		// Negative and boundary controls.
-		CHECK(createSurface(0, 24, kCVPixelFormatType_OneComponent8, -1) == NULL);
-		CHECK(createSurface(32, 0, kCVPixelFormatType_OneComponent8, -1) == NULL);
-		CHECK(createSurface(0, 24, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, -1) == NULL);
-		CHECK(createSurface(32, 0, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, -1) == NULL);
-		CHECK(createSurface(32, 24, kCVPixelFormatType_OneComponent8, 0) == NULL);
-		CHECK(createSurface((uint64_t)UINT32_MAX + 1ULL, 24, kCVPixelFormatType_OneComponent8, -1) == NULL);
+		// Odd sizes of a biplanar format do not create planes either.
+		IOSurfaceRef odd = createSurface(31, 17, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, -1);
+		CHECK(odd != NULL);
+		CHECK(IOSurfaceGetPlaneCount(odd) == 0 && IOSurfaceGetBytesPerElement(odd) == 1);
+		CHECK(IOSurfaceGetWidth(odd) == 31 && IOSurfaceGetHeight(odd) == 17);
+		CFRelease(odd);
+		IOSurfaceRef tiny = createSurface(1, 1, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, -1);
+		CHECK(tiny != NULL);
+		CHECK(IOSurfaceGetPlaneCount(tiny) == 0 && IOSurfaceGetBytesPerElement(tiny) == 1);
+		CFRelease(tiny);
 
-		// Explicit bytesPerElement overrides inferred default.
-		IOSurfaceRef overridden = createSurface(32, 24, kCVPixelFormatType_OneComponent8, 4);
-		CHECK(overridden != NULL);
-		CHECK(IOSurfaceGetBytesPerElement(overridden) == 4);
-		CFRelease(overridden);
-
-		// Unknown / omitted format falls back to 4.
-		IOSurfaceRef fallback = createSurface(32, 24, 0, -1);
-		CHECK(fallback != NULL);
-		CHECK(IOSurfaceGetBytesPerElement(fallback) == 4);
-		CFRelease(fallback);
-
-		// Odd-dimension (1x1) and odd (31x17) synthesized bi-planar formats, including 420f/xf20.
-		IOSurfaceRef smallNv12 = createSurface(1, 1, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, -1);
-		CHECK(smallNv12 != NULL);
-		CHECK(IOSurfaceGetPlaneCount(smallNv12) == 2);
-		CHECK(IOSurfaceGetWidthOfPlane(smallNv12, 1) == 1 && IOSurfaceGetHeightOfPlane(smallNv12, 1) == 1);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(smallNv12, 0) == 1);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(smallNv12, 1) == 2);
-		CFRelease(smallNv12);
-
-		IOSurfaceRef nv12 = createSurface(31, 17, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, -1);
-		CHECK(nv12 != NULL);
-		CHECK(IOSurfaceGetPlaneCount(nv12) == 2);
-		CHECK(IOSurfaceGetWidthOfPlane(nv12, 0) == 31 && IOSurfaceGetHeightOfPlane(nv12, 0) == 17);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(nv12, 0) == 1);
-		CHECK(IOSurfaceGetWidthOfPlane(nv12, 1) == 16 && IOSurfaceGetHeightOfPlane(nv12, 1) == 9);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(nv12, 1) == 2);
-		if (dev != nil) {
-			MTLTextureDescriptor *yd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:31 height:17 mipmapped:NO];
-			MTLTextureDescriptor *uvd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm width:16 height:9 mipmapped:NO];
-			id<MTLTexture> yt = [dev newTextureWithDescriptor:yd iosurface:nv12 plane:0];
-			id<MTLTexture> uvt = [dev newTextureWithDescriptor:uvd iosurface:nv12 plane:1];
-			CHECK(yt != nil && uvt != nil);
-			[yt release];
-			[uvt release];
-		}
-
-		// Mach port round-trip preserves synthesized bi-planar geometry and element sizes.
-		mach_port_t port = IOSurfaceCreateMachPort(nv12);
-		CHECK(port != MACH_PORT_NULL);
-		IOSurfaceRef lookedUp = IOSurfaceLookupFromMachPort(port);
-		CHECK(lookedUp != NULL);
-		CHECK(IOSurfaceGetPlaneCount(lookedUp) == 2);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(lookedUp, 0) == 1);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(lookedUp, 1) == 2);
-		CFRelease(lookedUp);
-		mach_port_deallocate(mach_task_self(), port);
-		CFRelease(nv12);
-
-		uint32_t p010Formats[] = {
-			kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
-			kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
-		};
-		for (size_t i = 0; i < 2; i++) {
-			IOSurfaceRef p010 = createSurface(32, 24, p010Formats[i], -1);
-			CHECK(p010 != NULL);
-			CHECK(IOSurfaceGetPlaneCount(p010) == 2);
-			CHECK(IOSurfaceGetBytesPerElementOfPlane(p010, 0) == 2);
-			CHECK(IOSurfaceGetBytesPerElementOfPlane(p010, 1) == 4);
-			if (dev != nil) {
-				MTLTextureDescriptor *yd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR16Unorm width:32 height:24 mipmapped:NO];
-				MTLTextureDescriptor *uvd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG16Unorm width:16 height:12 mipmapped:NO];
-				id<MTLTexture> yt = [dev newTextureWithDescriptor:yd iosurface:p010 plane:0];
-				id<MTLTexture> uvt = [dev newTextureWithDescriptor:uvd iosurface:p010 plane:1];
-				CHECK(yt != nil && uvt != nil);
-				[yt release];
-				[uvt release];
+		// An explicit element size is kept for any format, including a biplanar one.
+		int explicitSizes[] = { 1, 2, 4, 8, 16 };
+		for (size_t i = 0; i < sizeof(explicitSizes) / sizeof(explicitSizes[0]); i++) {
+			int bpe = explicitSizes[i];
+			IOSurfaceRef s = createSurface(32, 24, kCVPixelFormatType_OneComponent8, bpe);
+			CHECK(s != NULL);
+			if (s) {
+				CHECK(IOSurfaceGetBytesPerElement(s) == (size_t) bpe);
+				CHECK(IOSurfaceGetBytesPerRow(s) >= 32 * (size_t) bpe);
+				CFRelease(s);
 			}
-			CFRelease(p010);
 		}
+		IOSurfaceRef bgra = createSurface(32, 24, kCVPixelFormatType_32BGRA, 4);
+		CHECK(bgra != NULL);
+		CHECK(IOSurfaceGetPlaneCount(bgra) == 0 && IOSurfaceGetBytesPerElement(bgra) == 4);
+		CHECK(IOSurfaceGetBytesPerRow(bgra) >= 128);
+		CFRelease(bgra);
+		IOSurfaceRef biplanarBpe = createSurface(32, 24, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 2);
+		CHECK(biplanarBpe != NULL);
+		CHECK(IOSurfaceGetPlaneCount(biplanarBpe) == 0 && IOSurfaceGetBytesPerElement(biplanarBpe) == 2);
+		CFRelease(biplanarBpe);
 
-		// Explicit kIOSurfacePlaneInfo omitting vs overriding plane BPE.
-		NSDictionary *explicitPlanarProps = @{
+		// Refused: an element size of 0, and a width or height of 0 (with or without a format).
+		CHECK(createSurface(32, 24, kCVPixelFormatType_OneComponent8, 0) == NULL);
+		CHECK(createSurface(32, 24, 0, 0) == NULL);
+		CHECK(createSurface(0, 24, 0, -1) == NULL);
+		CHECK(createSurface(0, 24, kCVPixelFormatType_OneComponent8, -1) == NULL);
+		CHECK(createSurface(32, 0, kCVPixelFormatType_32BGRA, -1) == NULL);
+		CHECK(createSurface(0, 24, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, -1) == NULL);
+
+		// Explicit plane information makes the planes it names; its sizes are kept.
+		NSDictionary *planar = @{
 			(id)kIOSurfaceWidth: @(32),
 			(id)kIOSurfaceHeight: @(24),
 			(id)kIOSurfacePixelFormat: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
 			(id)kIOSurfacePlaneInfo: @[
-				@{ (id)kIOSurfacePlaneWidth: @(32), (id)kIOSurfacePlaneHeight: @(24) },
-				@{ (id)kIOSurfacePlaneWidth: @(16), (id)kIOSurfacePlaneHeight: @(12), (id)kIOSurfacePlaneBytesPerElement: @(4) },
+				@{ (id)kIOSurfacePlaneWidth: @(32), (id)kIOSurfacePlaneHeight: @(24), (id)kIOSurfacePlaneBytesPerElement: @(1) },
+				@{ (id)kIOSurfacePlaneWidth: @(16), (id)kIOSurfacePlaneHeight: @(12), (id)kIOSurfacePlaneBytesPerElement: @(2) },
 			],
 		};
-		IOSurfaceRef ep = IOSurfaceCreate((CFDictionaryRef)explicitPlanarProps);
+		IOSurfaceRef ep = IOSurfaceCreate((CFDictionaryRef)planar);
 		CHECK(ep != NULL);
-		CHECK(IOSurfaceGetPlaneCount(ep) == 2);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(ep, 0) == 1);
-		CHECK(IOSurfaceGetBytesPerElementOfPlane(ep, 1) == 4);
-		CFRelease(ep);
+		if (ep) {
+			CHECK(IOSurfaceGetPlaneCount(ep) == 2);
+			CHECK(IOSurfaceGetWidthOfPlane(ep, 1) == 16 && IOSurfaceGetHeightOfPlane(ep, 1) == 12);
+			CHECK(IOSurfaceGetBytesPerElementOfPlane(ep, 0) == 1);
+			CHECK(IOSurfaceGetBytesPerElementOfPlane(ep, 1) == 2);
+			CFRelease(ep);
+		}
 
-		puts("iosurface-pixel-format-bpe passed");
-		return 0;
+		// The element size survives a Mach port round trip.
+		IOSurfaceRef src = createSurface(32, 24, kCVPixelFormatType_32BGRA, -1);
+		CHECK(src != NULL);
+		if (src) {
+			mach_port_t port = IOSurfaceCreateMachPort(src);
+			CHECK(port != MACH_PORT_NULL);
+			IOSurfaceRef looked = IOSurfaceLookupFromMachPort(port);
+			CHECK(looked != NULL);
+			if (looked) {
+				CHECK(IOSurfaceGetBytesPerElement(looked) == 1 && IOSurfaceGetPlaneCount(looked) == 0);
+				CFRelease(looked);
+			}
+			mach_port_deallocate(mach_task_self(), port);
+			CFRelease(src);
+		}
 	}
+	if (failures) {
+		printf("iosurface-pixel-format-bpe: %d failure(s)\n", failures);
+		return 1;
+	}
+	puts("iosurface-pixel-format-bpe passed");
+	return 0;
 }

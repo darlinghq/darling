@@ -185,10 +185,11 @@ static void initState(ImplData* idata)
 	idata->serviceID = 0;
 }
 
-// When the caller gives no element size, assume 4 bytes, the size of the
-// common 32-bit pixel formats, so that the allocation is never too small for
-// them.
-#define DEFAULT_BYTES_PER_ELEMENT 4
+// When the caller gives no element size, a surface has 1 byte per element,
+// whatever its pixel format: the pixel format does not select a size and does
+// not create planes. A caller that needs 4 bytes per element (BGRA, say) has
+// to pass kIOSurfaceBytesPerElement. This is what macOS 10.14 and 26 do.
+#define DEFAULT_BYTES_PER_ELEMENT 1
 
 // IDs of surfaces allocated in user space when the IOSurface service is not
 // available. They are unique only within this process.
@@ -221,68 +222,6 @@ static bool numberValue(id object, uint64_t* value)
 		return false;
 	*value = [object unsignedLongLongValue];
 	return true;
-}
-
-// Returns the element size in bytes for single-plane formats whose fourCC determines it,
-// falling back to DEFAULT_BYTES_PER_ELEMENT when omitted or unrecognized.
-static uint64_t defaultBytesPerElementForPixelFormat(uint32_t pixelFormat)
-{
-	switch (pixelFormat)
-	{
-	case 0x00000008: // 8-bit indexed
-	case 0x00000028: // 8-bit indexed gray (white is zero)
-	case 'L008':     // kCVPixelFormatType_OneComponent8
-		return 1;
-	case 0x00000010: // 16BE555
-	case 'L555':     // kCVPixelFormatType_16LE555
-	case '5551':     // kCVPixelFormatType_16LE5551
-	case 'B565':     // kCVPixelFormatType_16BE565
-	case 'L565':     // kCVPixelFormatType_16LE565
-	case 'b16g':     // kCVPixelFormatType_16Gray
-	case '2C08':     // kCVPixelFormatType_TwoComponent8
-	case 'L016':     // kCVPixelFormatType_OneComponent16
-	case 'L00h':     // kCVPixelFormatType_OneComponent16Half
-		return 2;
-	case 0x00000020: // 32ARGB
-	case 'BGRA':     // kCVPixelFormatType_32BGRA
-	case 'ABGR':     // kCVPixelFormatType_32ABGR
-	case 'RGBA':     // kCVPixelFormatType_32RGBA
-	case 'b32a':     // kCVPixelFormatType_32AlphaGray
-	case 'R10k':     // kCVPixelFormatType_30RGB
-	case 'w30r':     // kCVPixelFormatType_30RGBLEPackedWideGamut
-	case 'l10r':     // kCVPixelFormatType_ARGB2101010LEPacked
-	case '2C16':     // kCVPixelFormatType_TwoComponent16
-	case '2C0h':     // kCVPixelFormatType_TwoComponent16Half
-	case 'L00f':     // kCVPixelFormatType_OneComponent32Float
-		return 4;
-	case 'b64a':     // kCVPixelFormatType_64ARGB
-	case 'RGhA':     // kCVPixelFormatType_64RGBAHalf
-	case '2C0f':     // kCVPixelFormatType_TwoComponent32Float
-		return 8;
-	case 'RGfA':     // kCVPixelFormatType_128RGBAFloat
-		return 16;
-	default:
-		return DEFAULT_BYTES_PER_ELEMENT;
-	}
-}
-
-static bool biplanarPixelFormatElementSizes(uint32_t pixelFormat, uint64_t* yBpe, uint64_t* uvBpe)
-{
-	switch (pixelFormat)
-	{
-	case '420v': // kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-	case '420f': // kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-		*yBpe = 1;
-		*uvBpe = 2;
-		return true;
-	case 'x420': // kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-	case 'xf20': // kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-		*yBpe = 2;
-		*uvBpe = 4;
-		return true;
-	default:
-		return false;
-	}
 }
 
 // Reads one plane's layout. defaults holds the values to use for missing
@@ -1193,13 +1132,11 @@ static void recordIdentity(ImplData* idata)
 		return nil;
 	}
 
-	uint64_t width = 0, height = 0, bytesPerElement = 0, pixelFormat = 0;
+	uint64_t width = 0, height = 0, bytesPerElement = DEFAULT_BYTES_PER_ELEMENT, pixelFormat = 0;
 	numberValue(properties[(NSString*) kIOSurfaceWidth], &width);
 	numberValue(properties[(NSString*) kIOSurfaceHeight], &height);
+	numberValue(properties[(NSString*) kIOSurfaceBytesPerElement], &bytesPerElement);
 	numberValue(properties[(NSString*) kIOSurfacePixelFormat], &pixelFormat);
-	bool explicitBPE = numberValue(properties[(NSString*) kIOSurfaceBytesPerElement], &bytesPerElement);
-	if (!explicitBPE)
-		bytesPerElement = defaultBytesPerElementForPixelFormat((uint32_t) pixelFormat);
 
 	NSArray* planeInfo = properties[(NSString*) kIOSurfacePlaneInfo];
 	if (planeInfo && (![planeInfo isKindOfClass: [NSArray class]] || planeInfo.count > MAX_PLANES))
@@ -1208,30 +1145,11 @@ static void recordIdentity(ImplData* idata)
 		return nil;
 	}
 
-	uint64_t yBpe = 0, uvBpe = 0;
-	bool biplanarFormat = biplanarPixelFormatElementSizes((uint32_t) pixelFormat, &yBpe, &uvBpe);
-	bool synthesizedBiplanar = !planeInfo.count && biplanarFormat;
-
 	struct _IOSurfacePlane planes[MAX_PLANES];
-	uint32_t planeCount = planeInfo.count ? (uint32_t) planeInfo.count : (synthesizedBiplanar ? 2 : 1);
+	uint32_t planeCount = planeInfo.count ? (uint32_t) planeInfo.count : 1;
 	uint64_t end = 0;
 
-	if (synthesizedBiplanar)
-	{
-		uint64_t uvWidth = (width / 2) + (width & 1);
-		uint64_t uvHeight = (height / 2) + (height & 1);
-		if (!readPlane(nil, kIOSurfacePlaneWidth, kIOSurfacePlaneHeight, kIOSurfacePlaneBytesPerElement,
-				kIOSurfacePlaneBytesPerRow, kIOSurfacePlaneOffset, kIOSurfacePlaneSize,
-				width, height, yBpe, 0, &planes[0], &end)
-			|| !readPlane(nil, kIOSurfacePlaneWidth, kIOSurfacePlaneHeight, kIOSurfacePlaneBytesPerElement,
-				kIOSurfacePlaneBytesPerRow, kIOSurfacePlaneOffset, kIOSurfacePlaneSize,
-				uvWidth, uvHeight, uvBpe, end, &planes[1], &end))
-		{
-			[self release];
-			return nil;
-		}
-	}
-	else if (!planeInfo.count)
+	if (!planeInfo.count)
 	{
 		if (!readPlane(properties, kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement,
 				kIOSurfaceBytesPerRow, kIOSurfaceOffset, NULL, width, height, bytesPerElement, 0,
@@ -1246,13 +1164,10 @@ static void recordIdentity(ImplData* idata)
 		for (uint32_t i = 0; i < planeCount; i++)
 		{
 			NSDictionary* info = planeInfo[i];
-			uint64_t defaultPlaneBpe = bytesPerElement;
-			if (!explicitBPE && biplanarFormat && i < 2)
-				defaultPlaneBpe = (i == 0) ? yBpe : uvBpe;
 			if (![info isKindOfClass: [NSDictionary class]]
 				|| !readPlane(info, kIOSurfacePlaneWidth, kIOSurfacePlaneHeight, kIOSurfacePlaneBytesPerElement,
 					kIOSurfacePlaneBytesPerRow, kIOSurfacePlaneOffset, kIOSurfacePlaneSize,
-					width, height, defaultPlaneBpe, end, &planes[i], &end))
+					width, height, bytesPerElement, end, &planes[i], &end))
 			{
 				[self release];
 				return nil;
@@ -1336,7 +1251,7 @@ static void recordIdentity(ImplData* idata)
 	idata->surface = surface;
 	idata->allocSize = allocSize;
 	idata->userSpace = true;
-	idata->planar = planeInfo.count != 0 || synthesizedBiplanar;
+	idata->planar = planeInfo.count != 0;
 	id casting = properties[(NSString*) kIOSurfacePixelSizeCastingAllowed];
 	if ([casting respondsToSelector: @selector(boolValue)])
 		idata->allowsPixelSizeCasting = [casting boolValue];
