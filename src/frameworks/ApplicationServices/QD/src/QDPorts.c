@@ -46,12 +46,13 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 	PixMap display;
 	memset(&display, 0, sizeof(display));
 	Boolean onDisplay = PixelDepth == 0 && QDDisplayPixelFormat(&display);
-	short pixelSize = onDisplay ? display.pixelSize : (PixelDepth == 8 ? 8 : (PixelDepth == 16 ? 16 : 32));
+	short pixelSize = onDisplay ? display.pixelSize
+		: (PixelDepth == 1 || PixelDepth == 2 || PixelDepth == 4 || PixelDepth == 8 ? PixelDepth : (PixelDepth == 16 ? 16 : 32));
 
 	size_t width = (size_t) (boundsRect->right - boundsRect->left);
 	size_t height = (size_t) (boundsRect->bottom - boundsRect->top);
 	// A row whose size is already a multiple of 16 still grows by 16.
-	size_t rowBytes = (width * (pixelSize / 8) + 16) & ~(size_t) 15;
+	size_t rowBytes = QDPortRowBytes(width, pixelSize);
 	if (rowBytes > 0x7FFFFFFF / height)
 		return cNoMemErr;
 
@@ -73,10 +74,11 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 	pm->packSize = 0;
 	pm->hRes = 72 << 16;
 	pm->vRes = 72 << 16;
-	pm->pixelType = pixelSize == 8 ? 0 : kQDRGBDirect;
+	Boolean indexed = pixelSize <= 8;
+	pm->pixelType = indexed ? 0 : kQDRGBDirect;
 	pm->pixelSize = pixelSize;
-	pm->cmpCount = pixelSize == 8 ? 1 : ((PixelDepth == 24 || PixelDepth == 16 || pixelSize == 16) ? 3 : 4);
-	pm->cmpSize = pixelSize == 16 ? 5 : 8;
+	pm->cmpCount = indexed ? 1 : ((PixelDepth == 24 || PixelDepth == 16 || pixelSize == 16) ? 3 : 4);
+	pm->cmpSize = indexed ? pixelSize : (pixelSize == 16 ? 5 : 8);
 	// By default the pixels are big-endian (the first byte of a 32-bit one is the alpha); kNativeEndianPixMap gives the
 	// byte order of the system, which is little-endian: BGRA and 'L555'.
 	Boolean native = (flags & kNativeEndianPixMap) != 0;
@@ -84,9 +86,11 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 	if (onDisplay) {
 		pm->pixelFormat = display.pixelFormat;
 		pm->pmTable = display.pmTable;
-	} else if (pixelSize == 8) {
-		pm->pixelFormat = 8;
-		CTabHandle standard = cTable ? NULL : GetCTable(8);
+	} else if (indexed) {
+		pm->pixelFormat = pixelSize;
+		// the standard table of the depth: black and white at 1 bit, the 16 colors at 4 bits, 256 at 8; a world of 2 bits has
+		// the 4 grays (Imaging With QuickDraw, "Color Tables": the standard tables)
+		CTabHandle standard = cTable ? NULL : GetCTable(pixelSize == 2 ? 34 : pixelSize);
 		port->ownedTable = QDCopyColorTable(cTable ? cTable : standard);
 		if (standard)
 			DisposeCTable(standard);
@@ -121,15 +125,16 @@ static QDErr worldArguments(GWorldPtr *offscreenGWorld, short PixelDepth, const 
 	*offscreenGWorld = NULL;
 	if (boundsRect == NULL || EmptyRect(boundsRect))
 		return paramErr;
-	if (PixelDepth != 0 && PixelDepth != 8 && PixelDepth != 16 && PixelDepth != 24 && PixelDepth != 32)
+	if (PixelDepth != 0 && PixelDepth != 1 && PixelDepth != 2 && PixelDepth != 4 && PixelDepth != 8 && PixelDepth != 16
+			&& PixelDepth != 24 && PixelDepth != 32)
 		return cDepthErr;
 	return noErr;
 }
 
 // On failure *offscreenGWorld is NULL. Depth 0 is the depth of the display,
 // 32 bits unless SetDepth changed that; depth 24 is a 32-bit pixel with three components; a depth
-// other than 0, 8, 16, 24 and 32 is cDepthErr. A world of depth 8 has the color table cTable (copied; the standard
-// 8-bit table of GetCTable(8) when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
+// other than 0, 1, 2, 4, 8, 16, 24 and 32 is cDepthErr. A world of depth 1, 2, 4 or 8 has the color table cTable (copied; the standard
+// table of the depth, as GetCTable gives it, when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
 // of the display, so that the changes that SetEntries makes show in it.
 QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
 		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
