@@ -48,8 +48,12 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "ATSUnicodeLib", ats, N(ats) },
 	{ "OTClientLib", opentransport, N(opentransport) },
 	{ "OTClientUtilLib", opentransport, N(opentransport) },
+	{ "OTGlobalLib", opentransport, N(opentransport) },
 	{ "OTInetClientLib", opentransport, N(opentransport) },
+	{ "OTNativeClientLib", opentransport, N(opentransport) },
+	{ "OTStreamUnixLib", opentransport, N(opentransport) },
 	{ "OTUtilityLib", opentransport, N(opentransport) },
+	{ "OTXTILib", opentransport, N(opentransport) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)
