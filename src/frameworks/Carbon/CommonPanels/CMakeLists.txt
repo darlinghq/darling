@@ -19,6 +19,7 @@ add_framework(CommonPanels
 
 	SOURCES
 		src/CommonPanels.m
+		src/ColorConversion.c
 
 	DEPENDENCIES
 		system
@@ -31,7 +32,7 @@ if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
 	darling_ppc_library(CommonPanels
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CommonPanels.m"
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CommonPanels.m" "${CMAKE_CURRENT_SOURCE_DIR}/src/ColorConversion.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${fnd_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"

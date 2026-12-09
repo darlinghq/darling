@@ -34,6 +34,9 @@ CFStringRef CSCopyMachineName(void);
 // Time since system startup in ticks of 1/60 second.
 UInt32 TickCount(void);
 
+// Waits for numTicks ticks (1/60 s); *finalTicks, if given, is TickCount() when the call returns.
+void Delay(unsigned long numTicks, unsigned long* finalTicks);
+
 // The Deferred Task Manager: a task runs once, soon after it is installed, on a thread of its own.
 typedef void (*DeferredTaskProcPtr)(long dtParam);
 typedef DeferredTaskProcPtr DeferredTaskUPP;

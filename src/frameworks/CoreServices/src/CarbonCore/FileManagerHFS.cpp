@@ -2023,6 +2023,27 @@ OSErr FSIterateForks(const FSRef* ref, CatPositionRec* forkIterator, HFSUniStr25
 	return noErr;
 }
 
+// The volume of the file an open fork belongs to.
+OSErr GetVRefNum(FSIORefNum fileRefNum, FSVolumeRefNum* vRefNum)
+{
+	if (!vRefNum)
+		return paramErr;
+	// (0 would make FSGetForkCBInfo iterate over the open forks instead)
+	if (fileRefNum == 0)
+		return fnOpnErr;
+
+	FSRef ref;
+	OSErr err = FSGetForkCBInfo(fileRefNum, 0, nullptr, nullptr, nullptr, &ref, nullptr);
+	if (err != noErr)
+		return err;
+
+	FSCatalogInfo info;
+	err = FSGetCatalogInfo(&ref, kFSCatInfoVolume, &info, nullptr, nullptr, nullptr);
+	if (err == noErr)
+		*vRefNum = info.volume;
+	return err;
+}
+
 // Describes an open fork: the one that desiredRefNum names or, with 0, the next of the open forks after
 // the one the iterator remembers.
 OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* iterator, FSIORefNum* actualRefNum,
