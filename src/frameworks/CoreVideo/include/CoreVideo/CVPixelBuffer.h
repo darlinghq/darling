@@ -55,6 +55,8 @@ enum
 	kCVPixelFormatType_TwoComponent8  = '2C08',
 	kCVPixelFormatType_30RGBLEPackedWideGamut = 'w30r',
 	kCVPixelFormatType_ARGB2101010LEPacked = 'l10r',
+	kCVPixelFormatType_OneComponent16 = 'L016',
+	kCVPixelFormatType_TwoComponent16 = '2C16',
 	kCVPixelFormatType_OneComponent16Half  = 'L00h',
 	kCVPixelFormatType_OneComponent32Float = 'L00f',
 	kCVPixelFormatType_TwoComponent16Half  = '2C0h',

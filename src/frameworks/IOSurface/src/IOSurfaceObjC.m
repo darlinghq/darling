@@ -185,10 +185,11 @@ static void initState(ImplData* idata)
 	idata->serviceID = 0;
 }
 
-// When the caller gives no element size, assume 4 bytes, the size of the
-// common 32-bit pixel formats, so that the allocation is never too small for
-// them.
-#define DEFAULT_BYTES_PER_ELEMENT 4
+// When the caller gives no element size, a surface has 1 byte per element,
+// whatever its pixel format: the pixel format does not select a size and does
+// not create planes. A caller that needs 4 bytes per element (BGRA, say) has
+// to pass kIOSurfaceBytesPerElement. This is what macOS 10.14 and 26 do.
+#define DEFAULT_BYTES_PER_ELEMENT 1
 
 // IDs of surfaces allocated in user space when the IOSurface service is not
 // available. They are unique only within this process.
