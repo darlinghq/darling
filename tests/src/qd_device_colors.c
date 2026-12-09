@@ -228,6 +228,16 @@ static void testIndexedDevices(void)
 	DisposeCTable(other);
 	DisposeCTable(saved);
 
+	// a result table that has no room (the handle of NewHandle(0)) is made large enough for the request, and holds the entries
+	CTabHandle empty = (CTabHandle) NewHandle(0);
+	struct { short size; short list[8]; } pair = {1, {0, 7}};
+	SaveEntries(NULL, empty, (ReqListRec*) &pair);
+	expect("SaveEntries into a handle with no room is not an error", QDError() == noErr);
+	expect("the handle holds the header and the two entries", GetHandleSize((Handle) empty) == 8 + 2 * 8 && (*empty)->ctSize == 1);
+	expect("with the entries of the request, in order",
+			isColor((*empty)->ctTable[0].rgb, 0xFFFF, 0xFFFF, 0xFFFF) && isColor((*empty)->ctTable[1].rgb, 0xFFFF, 0xCCCC, 0xCCCC));
+	DisposeHandle((Handle) empty);
+
 	// a 4 bit device: 16 entries
 	SetGDevice(main);
 	GDHandle gd4 = makeIndexedDevice(4, 4);
