@@ -104,12 +104,14 @@ static void testDirectory(const char* self, const char* dir)
 	CHECK(FSPathMakeRef((const UInt8*) hard, &refHard, NULL) == noErr);
 	CHECK(FSCompareFSRefs(&refA, &refHard) == noErr);
 
-	// The link itself is not the file it points to, unless asked to follow it
+	// The link itself is not the file it points to, unless asked to follow it (FSPathMakeRef follows it, as on macOS)
 	Boolean isDirectory = true;
-	CHECK(FSPathMakeRef((const UInt8*) soft, &refLink, &isDirectory) == noErr);
+	CHECK(FSPathMakeRefWithOptions((const UInt8*) soft, kFSPathMakeRefDoNotFollowLeafSymlink, &refLink, &isDirectory) == noErr);
 	CHECK(!isDirectory);
 	CHECK(FSCompareFSRefs(&refA, &refLink) == errFSRefsDifferent);
 	CHECK(FSPathMakeRefWithOptions((const UInt8*) soft, 0, &refLinkTarget, NULL) == noErr);
+	CHECK(FSCompareFSRefs(&refA, &refLinkTarget) == noErr);
+	CHECK(FSPathMakeRef((const UInt8*) soft, &refLinkTarget, NULL) == noErr);
 	CHECK(FSCompareFSRefs(&refA, &refLinkTarget) == noErr);
 
 	CHECK(FSPathMakeRef((const UInt8*) dir, &refDir, &isDirectory) == noErr);
