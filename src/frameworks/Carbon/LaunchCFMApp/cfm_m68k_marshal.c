@@ -286,7 +286,7 @@ enum cfm_m68k_stub_status cfm_m68k_alloc_stub(struct cfm_m68k *m, const char *li
 {
 	struct cfm_m68k_marshal_view v;
 	uint32_t cb_param = 0;
-	size_t i;
+	size_t i, max_stubs;
 	char *lib_copy, *sym_copy;
 
 	if (m == NULL || library == NULL || symbol == NULL || stub_out == NULL)
@@ -306,14 +306,15 @@ enum cfm_m68k_stub_status cfm_m68k_alloc_stub(struct cfm_m68k *m, const char *li
 		*stub_out = cb_param;
 		return CFM_M68K_STUB_CALLBACK;
 	}
-	if (m->nimport_stubs >= CFM_M68K_MAX_IMPORT_STUBS)
+	max_stubs = (size_t)(m->nstubs - CFM_M68K_FIRST_NATIVE);
+	if (m->nimport_stubs >= max_stubs)
 		return CFM_M68K_STUB_MEMORY;
 	if (m->nimport_stubs == m->cap_import_stubs) {
 		size_t next = m->cap_import_stubs == 0 ? 16u : m->cap_import_stubs * 2u;
 		struct cfm_m68k_stub_entry *grown;
 
-		if (next > CFM_M68K_MAX_IMPORT_STUBS)
-			next = CFM_M68K_MAX_IMPORT_STUBS;
+		if (next > max_stubs)
+			next = max_stubs;
 		grown = realloc(m->import_stubs, next * sizeof grown[0]);
 		if (grown == NULL)
 			return CFM_M68K_STUB_MEMORY;

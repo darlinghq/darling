@@ -137,11 +137,11 @@ struct cfm_m68k {
 	const struct cfm_host *host;
 	uint32_t model;
 	uint8_t *region;
-	uint32_t region_address, region_length, stubs, vectors, entry, regs, stack_top;
+	uint32_t region_address, region_length, stubs, nstubs, vectors, entry, regs, stack_top;
 	struct cfm_m68k_hooks hooks;
 	unsigned depth;           /* the runs in progress: 0 outside cfm_m68k_exec and cfm_m68k_call */
 	uint32_t serving_sp[CFM_M68K_MAX_DEPTH];  /* A7 of each run, as of its last stop for a stub */
-	struct cfm_m68k_stub_entry *import_stubs;
+	struct cfm_m68k_stub_entry *import_stubs;  /* stubs of CFM-68K imports, from CFM_M68K_FIRST_NATIVE: not for an engine whose hooks.serve numbers its own */
 	size_t nimport_stubs, cap_import_stubs;
 	const struct cfm_m68k_import_table *extra_imports;
 	const struct cfm_bridge_env *bridge_env;

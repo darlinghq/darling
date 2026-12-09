@@ -5,7 +5,6 @@
 #include "cfm_m68k.h"
 
 #define CFM_M68K_PIECE 0x10000u
-#define CFM_M68K_MAX_IMPORT_STUBS ((size_t)(CFM_M68K_PIECE / 2u - CFM_M68K_FIRST_NATIVE))
 
 struct cfm_m68k_marshal_view {
 	struct cfm_m68k_import_desc imp;
