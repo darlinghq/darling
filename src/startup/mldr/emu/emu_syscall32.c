@@ -1431,6 +1431,10 @@ static long sys_get_thread_area(struct emu_i386_state* st, const uint32_t a[6])
 // the guest installs a signal handler without SA_RESTORER so rt_sigaction(oldact) keeps the guest's exact flags.
 static uint32_t ensure_default_restorer32(void)
 {
+	// a guest that is not i386 (PowerPC) has its own, set when it started
+	const uint32_t other = emu_guest_default_restorer32();
+	if (other)
+		return other;
 	static uint32_t stub;
 	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	uint32_t addr = __atomic_load_n(&stub, __ATOMIC_ACQUIRE);

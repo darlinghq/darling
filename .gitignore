@@ -61,6 +61,8 @@ Module.symvers
 !/tests/ppc-fat-slice/**
 !/tests/ppc-m68k/
 !/tests/ppc-m68k/**
+!/tests/ppc-signals/
+!/tests/ppc-signals/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/

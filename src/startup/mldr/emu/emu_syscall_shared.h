@@ -31,6 +31,11 @@ void emu_guest_set_wait_timeout_left(long timeout_ms);
 long emu_guest_take_wait_timeout_left(void);
 int emu_guest_take_kept_signal(uint64_t set, siginfo_t* info);
 void emu_guest_set_default_restorer32(uint32_t restorer);
+// The restorer set by emu_guest_set_default_restorer32, or 0
+uint32_t emu_guest_default_restorer32(void);
+// Makes the request for the guest's handler of a fault of its own code (see emu_syscall.c); false if the default
+// action applies.
+bool emu_guest_fault_request(int sig, const siginfo_t* info, const struct emu_signal_request** out_req);
 bool emu_guest_signals_has_hooks(void);
 void emu_guest_syscall_release_held(void);
 void emu_guest_syscall_reset(void);

@@ -52,6 +52,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define TIME_BASE_NS_PER_TICK 40
 
 static emu_ppc_run_fn g_run;
+static emu_ppc_interrupt_fn g_interrupt;
 static emu_ppc_invalidate_fn g_invalidate;
 static emu_ppc_protect_fn g_protect;
 
@@ -71,7 +72,8 @@ static bool try_backend(const char* path)
 	emu_ppc_run_fn run = (emu_ppc_run_fn)dlsym(handle, "darling_ppc_run");
 	emu_ppc_invalidate_fn invalidate = (emu_ppc_invalidate_fn)dlsym(handle, "darling_ppc_invalidate");
 	emu_ppc_protect_fn protect = (emu_ppc_protect_fn)dlsym(handle, "darling_ppc_protect");
-	if (version == NULL || run == NULL || invalidate == NULL || protect == NULL ||
+	emu_ppc_interrupt_fn interrupt = (emu_ppc_interrupt_fn)dlsym(handle, "darling_ppc_interrupt");
+	if (version == NULL || run == NULL || invalidate == NULL || protect == NULL || interrupt == NULL ||
 		version() != EMU_PPC_BACKEND_ABI_VERSION) {
 		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
 			EMU_PPC_BACKEND_ABI_VERSION);
@@ -81,6 +83,7 @@ static bool try_backend(const char* path)
 	g_run = run;
 	g_invalidate = invalidate;
 	g_protect = protect;
+	g_interrupt = interrupt;
 	emu_signals_set_protect_hook(g_protect);
 	emu_signals_set_invalidate_hook(invalidate_code);
 	return true;
@@ -212,8 +215,12 @@ static struct ppc_thread* current_thread(void)
 	return t;
 }
 
+#define SIGRETURN_STUB_OFFSET 16
+
 // Where a guest function that mldr calls returns to: an "sc 3", which ends the run of the backend that called it.
 static uint32_t g_return_stub;
+// The trampoline a signal handler returns to, which the signal layer uses for a handler without one of its own
+static uint32_t g_sigreturn_stub;
 static pthread_once_t g_return_stub_once = PTHREAD_ONCE_INIT;
 
 static void make_return_stub(void)
@@ -226,9 +233,13 @@ static void make_return_stub(void)
 	}
 	const uint32_t sc3 = __builtin_bswap32(0x44000062U);
 	memcpy(stub, &sc3, sizeof(sc3));
+	// li r0, 173 (rt_sigreturn of the i386 Linux ABI the guest's libsystem_kernel speaks); sc 1
+	const uint32_t sigreturn_code[2] = { __builtin_bswap32(0x380000adU), __builtin_bswap32(0x44000022U) };
+	memcpy((uint8_t*)stub + SIGRETURN_STUB_OFFSET, sigreturn_code, sizeof(sigreturn_code));
 	mprotect(stub, page, PROT_READ | PROT_EXEC);
 	emu_protect_code_range((uint64_t)(uintptr_t)stub, page, PROT_READ | PROT_EXEC);
 	g_return_stub = (uint32_t)(uintptr_t)stub;
+	g_sigreturn_stub = g_return_stub + SIGRETURN_STUB_OFFSET;
 }
 
 // A frame of `size` bytes (a multiple of 16, at least MIN_FRAME_SIZE) at the 16-byte aligned `top`, with a null back
@@ -280,6 +291,11 @@ static enum emu_ppc_next ppc_elf_call(struct emu_ppc_cpu* cpu, uint32_t index)
 }
 
 static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev);
+
+int emu_ppc_thread_runs_guest(void)
+{
+	return t_thread != NULL;
+}
 
 static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
 {
@@ -336,8 +352,21 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 	state.esi = cpu->gpr[6];
 	state.edi = cpu->gpr[7];
 	state.ebp = cpu->gpr[8];
-	emu_linux_syscall32_dispatch(&state);
-	cpu->gpr[3] = state.eax;
+	// the stack pointer, for sigaltstack to tell whether the caller runs on the alternate stack
+	state.esp = cpu->gpr[1];
+	struct emu_ppc_cpu* const outer_cpu = emu_ppc_signals_current();
+	emu_ppc_signals_set_current(cpu);
+	const long ret = emu_linux_syscall32_dispatch(&state);
+	emu_ppc_signals_set_current(outer_cpu);
+	if (state.signal_request != NULL) {
+		// a signal handler runs as the call returns
+		if (!emu_ppc_signals_syscall_return(cpu, state.signal_request, ret)) {
+			fprintf(stderr, "mldr: the PowerPC program has no stack for its signal handler\n");
+			die_with_signal(SIGSEGV);
+		}
+	} else if (!state.frame_restored) {
+		cpu->gpr[3] = state.eax;
+	}
 	return state.unwind_thread ? EMU_PPC_STOP : EMU_PPC_CONTINUE;
 }
 
@@ -363,21 +392,60 @@ static void print_guest_callers(const struct emu_ppc_cpu* cpu)
 	fprintf(stderr, "\n");
 }
 
+// The si_code of a SIGSEGV for the access of `address`: the memory is not mapped (SEGV_MAPERR) or does not allow it
+// (SEGV_ACCERR)
+static int segv_code(uint32_t address)
+{
+	const uintptr_t page_size = (uintptr_t)sysconf(_SC_PAGESIZE);
+	unsigned char vec;
+	if (mincore((void*)((uintptr_t)address & ~(page_size - 1)), page_size, &vec) != 0 && errno == ENOMEM)
+		return SEGV_MAPERR;
+	return SEGV_ACCERR;
+}
+
+// The si_code of a SIGFPE for the exceptions the FPSCR reports (the architecture's invalid operation, overflow,
+// underflow, zero divide and inexact bits)
+static int fpe_code(uint32_t fpscr)
+{
+	if (fpscr & 0x20000000U)
+		return FPE_FLTINV;
+	if (fpscr & 0x04000000U)
+		return FPE_FLTDIV;
+	if (fpscr & 0x10000000U)
+		return FPE_FLTOVF;
+	if (fpscr & 0x08000000U)
+		return FPE_FLTUND;
+	if (fpscr & 0x02000000U)
+		return FPE_FLTRES;
+	return FPE_FLTINV;
+}
+
+// The interrupt vectors of the PowerPC architecture that a fault is reported with in the exception state
+#define VECTOR_DSI 0x300
+#define VECTOR_ALIGNMENT 0x600
+#define VECTOR_PROGRAM 0x700
+
 static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exception kind, uint32_t cause,
 	uint32_t address)
 {
-	int sig;
+	struct emu_ppc_fault fault = { .exception = VECTOR_DSI, .dar = address, .addr = address };
 	const char* what;
 	switch (kind) {
 	case EMU_PPC_EXCEPTION_PROGRAM:
+		fault.exception = VECTOR_PROGRAM;
+		fault.dar = 0;
+		fault.addr = cpu->pc;
 		if (cause & EMU_PPC_CAUSE_TRAP) {
-			sig = SIGTRAP;
+			fault.sig = SIGTRAP;
+			fault.code = TRAP_BRKPT;
 			what = "a trap";
 		} else if (cause & EMU_PPC_CAUSE_FLOATING_POINT) {
-			sig = SIGFPE;
+			fault.sig = SIGFPE;
+			fault.code = fpe_code(cpu->fpscr);
 			what = "a floating-point exception";
 		} else {
-			sig = SIGILL;
+			fault.sig = SIGILL;
+			fault.code = (cause & EMU_PPC_CAUSE_PRIVILEGED) ? ILL_PRVOPC : ILL_ILLOPC;
 			what = (cause & EMU_PPC_CAUSE_PRIVILEGED) ? "a privileged instruction" : "an illegal instruction";
 		}
 		break;
@@ -387,21 +455,30 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 		case EMU_PPC_ALIGN_DONE:
 			return EMU_PPC_CONTINUE;
 		case EMU_PPC_ALIGN_FAULT:
-			sig = SIGSEGV;
+			fault.sig = SIGSEGV;
+			fault.code = segv_code(address);
 			what = "an invalid access";
 			break;
 		case EMU_PPC_ALIGN_NOT_EMULATED:
-			sig = SIGBUS;
+			fault.sig = SIGBUS;
+			fault.code = BUS_ADRALN;
+			fault.exception = VECTOR_ALIGNMENT;
 			what = "a misaligned access";
 			break;
 		}
+		fault.addr = fault.dar = address;
 		break;
 	default:
-		sig = SIGSEGV;
+		fault.sig = SIGSEGV;
+		fault.code = segv_code(address);
 		what = "an invalid access";
 		break;
 	}
-	// The guest's signal handlers are not run yet: the process ends with the signal, as one without a handler for it.
+	const int sig = fault.sig;
+	// The guest's handler for the signal, if it has one that is not blocked; it returns to run the instruction again,
+	// or wherever it moved the context. Otherwise the process ends with the signal, as one without a handler for it.
+	if (emu_ppc_signals_fault(cpu, &fault))
+		return EMU_PPC_CONTINUE;
 	fprintf(stderr, "mldr: the PowerPC program stopped on %s at 0x%08x (address 0x%08x)\n", what, cpu->pc, address);
 	print_guest_callers(cpu);
 	die_with_signal(sig);
@@ -414,10 +491,21 @@ static uint64_t ppc_time_base(void)
 	return ((uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec) / TIME_BASE_NS_PER_TICK;
 }
 
+// The backend's safe point after a host signal: the handlers of the signals that wait for the guest
+static enum emu_ppc_next ppc_interrupt(struct emu_ppc_cpu* cpu)
+{
+	if (!emu_ppc_signals_poll(cpu)) {
+		fprintf(stderr, "mldr: the PowerPC program has no stack for its signal handler\n");
+		die_with_signal(SIGSEGV);
+	}
+	return EMU_PPC_CONTINUE;
+}
+
 static const struct emu_ppc_host_ops g_ops = {
 	.system_call = ppc_system_call,
 	.exception = ppc_exception,
 	.time_base = ppc_time_base,
+	.interrupt = ppc_interrupt,
 };
 
 void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uint64_t* fpr, size_t nfpr,
@@ -607,6 +695,8 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 		_exit(1);
 	}
 	load_backend();
+	pthread_once(&g_return_stub_once, make_return_stub);
+	emu_ppc_signals_init(g_interrupt, g_sigreturn_stub);
 	report_initial_mappings();
 	// after the scan: the executable's segments start with less than the most they may have
 	report_image_protection((uint32_t)lr->mh);
