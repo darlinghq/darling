@@ -70,6 +70,9 @@ struct cfm_host {
 	   system's global variables do (no memory can be mapped at those addresses). Nonzero on success. May be NULL in a host
 	   that cannot serve such a window; the launch then goes on without one. */
 	int (*register_lowmem)(void *ctx, uint32_t backing, uint32_t length);
+	/* For DARLING_PPC_TRACE=calls (cfm_trace.h): the guest address of a thunk that traces the calls of the function at address, which
+	   PEF code imports as name from library, and calls it. Nonzero on success; 0 leaves the import untraced. May be NULL. */
+	int (*trace_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
 };
 
 #endif

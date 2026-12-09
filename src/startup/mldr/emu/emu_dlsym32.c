@@ -222,6 +222,7 @@ bool emu_dlsym32_slot_info(uint32_t slot, struct emu_dlsym32_slot_info* out)
 	pthread_mutex_lock(&g_dlsym32_mutex);
 	if (slot < g_dlsym32_count) {
 		const struct dlsym32_slot* s = &g_dlsym32_slots[slot];
+		out->name = s->name;
 		out->hl_lib = s->thunk ? NULL : s->hl_lib;
 		out->hl_type = s->hl_type;
 		out->sig = s->thunk ? NULL : s->sig;

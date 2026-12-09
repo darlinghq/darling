@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, or mace, of fixture_mace.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, or port, of fixture_port.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
 #include "fixture.h"
 #include "fixture_first.h"
 #include "fixture_mace.h"
+#include "fixture_port.h"
 
 int main(int argc, char **argv)
 {
@@ -14,13 +15,18 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|port> <out.pef>\n");
 		return 2;
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
 		len = fx_toolbox_first(b);
 	else if (strcmp(argv[1], "mace") == 0)
 		len = fx_mace(b);
+	else if (strcmp(argv[1], "port") == 0) {
+		unsigned bctrl[FXP_STEPS];
+
+		len = fx_port(b, bctrl);
+	}
 	else
 		len = fixture_build(argv[1], b, sizeof b);
 	if (len == 0) {

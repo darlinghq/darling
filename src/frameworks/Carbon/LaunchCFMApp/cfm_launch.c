@@ -6,6 +6,7 @@
 
 #include "cfm_layout.h"
 #include "cfm_resolve.h"
+#include "cfm_trace.h"
 
 static enum cfm_status fail_pef(struct cfm_error *err, enum pef_status st)
 {
@@ -131,6 +132,8 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 				pef_section(&c, i, &sec);
 				out->section_address[i] = s.sections[i].address;
 				out->section_size[i] = sec.total_size;
+				if (s.sections[i].address != 0 && sec.total_size != 0)
+					cfm_trace_section(i, sec.kind, s.sections[i].address, sec.total_size);
 			}
 			out->section_count = c.section_count;
 			out->loader = l;

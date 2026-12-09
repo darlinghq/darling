@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "cfm_bridge.h"
+#include "cfm_trace.h"
 #include "classic_toolbox.h"
 
 enum {
@@ -442,7 +443,31 @@ static void start_cpu(struct cfm_mm68k *mm, struct cfm_m68k_cpu *cpu)
 	cpu->sr = SR_SUPERVISOR;
 }
 
+/* The traced run (DARLING_PPC_TRACE=calls) of 68K code from PowerPC code: the routine, the parameter words and the result */
+static const char *run_untraced(struct cfm_mm68k *mm, uint32_t proc, const struct cfm_procinfo *info, const uint32_t *args, uint32_t *result);
+
 static const char *run(struct cfm_mm68k *mm, uint32_t proc, const struct cfm_procinfo *info, const uint32_t *args, uint32_t *result)
+{
+	const char *m;
+	char words[CFM_INVOKE_ARGS * 12];
+	unsigned i, n = 0;
+
+	if (!(cfm_trace_flags() & CFM_TRACE_CALLS))
+		return run_untraced(mm, proc, info, args, result);
+	words[0] = 0;
+	for (i = 0; i < info->count && i < CFM_INVOKE_ARGS; i++)
+		n += (unsigned)snprintf(words + n, sizeof words - n, "%s0x%x", i != 0 ? ", " : "", args[i]);
+	cfm_trace_log("mixedmode ppc->68k 0x%08x(%s)", proc, words);
+	*result = 0;
+	m = run_untraced(mm, proc, info, args, result);
+	if (m != NULL)
+		cfm_trace_log("mixedmode ppc->68k 0x%08x stopped: %s", proc, m);
+	else
+		cfm_trace_log("mixedmode ppc->68k 0x%08x = 0x%x", proc, *result);
+	return m;
+}
+
+static const char *run_untraced(struct cfm_mm68k *mm, uint32_t proc, const struct cfm_procinfo *info, const uint32_t *args, uint32_t *result)
 {
 	struct cfm_m68k_cpu cpu;
 	struct cfm_m68k_error e;
@@ -628,7 +653,12 @@ static int call_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t proc_info
 	default:
 		return fail(mm, "procedure information 0x%x is not a convention that the 68K side serves%.0u", info.convention, 0);
 	}
+	if (cfm_trace_flags() & CFM_TRACE_CALLS)
+		cfm_trace_log("mixedmode 68k->ppc 0x%08x(0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x) procInfo 0x%x", thunk, words[0], words[1],
+			words[2], words[3], words[4], words[5], words[6], words[7], proc_info);
 	r3 = mm->config.call(mm->config.call_ctx, thunk, words);
+	if (cfm_trace_flags() & CFM_TRACE_CALLS)
+		cfm_trace_log("mixedmode 68k->ppc 0x%08x = 0x%x", thunk, r3);
 	r3 = narrow(r3, info.result_size);
 	if (info.result_size == 0)
 		return 1;
@@ -675,6 +705,20 @@ static int is_unimplemented(struct cfm_mm68k *mm, uint32_t entry)
 	return mm->config.tb != NULL && mm->config.tb->traps_built && entry == mm->config.tb->trap_base;
 }
 
+/* The Multiversal name of a trap word, for the trace */
+static const char *trap_name(uint16_t word)
+{
+	size_t count = 0, i;
+	const struct classic_tb_trap *list = classic_trap_list(&count);
+	int toolbox = (word & 0x0800u) != 0;
+	unsigned index = toolbox ? (word & 0x3FFu) : (word & 0xFFu);
+
+	for (i = 0; list != NULL && i < count; i++)
+		if (list[i].toolbox == toolbox && list[i].index == index)
+			return list[i].name;
+	return "?";
+}
+
 /* A trap that the host serves natively. word is the trap word, args_at where the Pascal parameters start */
 static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68k_cpu *cpu, uint32_t args_at, uint32_t *popped)
 {
@@ -708,10 +752,17 @@ static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68
 		return fail(mm, "68K code executed the trap 0x%04x, and this host serves no traps%.0u", word, 0);
 	why[0] = 0;
 	task = cpu->a[0];
+	if (cfm_trace_flags() & CFM_TRACE_TRAPS)
+		cfm_trace_log("trap 0x%04x %s(d0=0x%x d1=0x%x d2=0x%x a0=0x%x a1=0x%x sp=0x%x pc=0x%x)", word, trap_name(word), cpu->d[0], cpu->d[1],
+			cpu->d[2], cpu->a[0], cpu->a[1], cpu->a[7], cpu->pc);
 	if (!mm->config.trap(mm->config.trap_ctx, word, cpu->d, cpu->a, args_at, popped, why, sizeof why)) {
 		snprintf(mm->message, sizeof mm->message, "%s", why[0] != 0 ? why : "a trap could not be served");
+		if (cfm_trace_flags() & CFM_TRACE_TRAPS)
+			cfm_trace_log("trap 0x%04x %s stopped: %s", word, trap_name(word), mm->message);
 		return 0;
 	}
+	if (cfm_trace_flags() & CFM_TRACE_TRAPS)
+		cfm_trace_log("trap 0x%04x %s = d0=0x%x a0=0x%x", word, trap_name(word), cpu->d[0], cpu->a[0]);
 	note_vbl_task(mm, word, task);
 	return 1;
 }

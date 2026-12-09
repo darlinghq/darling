@@ -88,6 +88,8 @@ void* emu_dlsym32_stub_target(uint32_t addr);
 // reads (emu/ppc/emu_ppc_hostlib.c): a described function (hl_lib, hl_type), a function with a signature string
 // (sig), or neither (a thunk, whose arguments are integers or pointers). false for a slot not in use.
 struct emu_dlsym32_slot_info {
+	// the function's name, which stays valid; empty for a function that has none
+	const char* name;
 	const struct emu_hl_library* hl_lib;
 	uint16_t hl_type;
 	const char* sig;

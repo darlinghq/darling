@@ -4,6 +4,7 @@
 
 #include "cfm_libmap.h"
 #include "cfm_resource.h"
+#include "cfm_trace.h"
 
 #include <dlfcn.h>
 #include <stdio.h>
@@ -194,6 +195,13 @@ static int posix_bridge(void *ctx, const struct cfm_bridge_routine *routine, uin
 	return cfm_gate_routine(&p->gate, routine, address);
 }
 
+static int posix_trace_wrap(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped)
+{
+	struct cfm_posix *p = ctx;
+
+	return cfm_trace_wrap(p->host, library, name, address, wrapped);
+}
+
 void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env, uint32_t dispatch)
 {
 	cfm_gate_init(&p->gate, p->host, env, dispatch);
@@ -206,7 +214,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
-		.unmap = posix_unmap, .find_routine = posix_find_carboncore,
+		.unmap = posix_unmap, .find_routine = posix_find_carboncore, .trace_wrap = posix_trace_wrap,
 #if defined(__ppc__)
 		.register_lowmem = posix_register_lowmem,
 #endif

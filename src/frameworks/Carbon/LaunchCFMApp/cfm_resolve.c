@@ -123,6 +123,13 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 			miss(r, CFM_MISS_SYMBOL, lib, sym);
 		return 0;
 	}
+	/* a function of the process that PEF code calls directly: traced calls go through a thunk (bridge routines are traced by the gate) */
+	if (routine == NULL && sym->symbol_class != PEF_SYMBOL_DATA && r->host->trace_wrap != NULL) {
+		uint32_t wrapped;
+
+		if (r->host->trace_wrap(r->host->ctx, lib->name, sym->name, p, &wrapped))
+			p = wrapped;
+	}
 	switch (sym->symbol_class) {
 	case PEF_SYMBOL_CODE:
 	case PEF_SYMBOL_DATA:
