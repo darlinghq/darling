@@ -112,6 +112,11 @@ struct classic_qd_host {
 	   world: the 32-bit QuickDraw keeps the port's state in that record), so that the application uses the port's own address and no
 	   shadow is made for it */
 	int (*is_record)(void *ctx, void *port);
+	/* optional: makes the port draw into the 1-bit image at base (rowBytes bytes a row, in the coordinates of bounds), which stays the
+	   caller's (SetPortBits of classic QuickDraw). *cookie is what the seam keeps for the port (NULL at the first call) and is passed
+	   to dispose_pixels when the port goes. Returns nonzero when the port took the image. */
+	int (*set_port_pixels)(void *ctx, void *port, void **cookie, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds);
+	void (*dispose_pixels)(void *ctx, void *cookie);
 };
 
 struct classic_qd_state {
@@ -129,6 +134,7 @@ struct classic_grafport_entry {
 	uint8_t *shadow_host, *aux;
 	void *carbon_port;
 	uint8_t is_color, owns_shadow, owns_carbon;
+	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;
 };
 
@@ -175,6 +181,9 @@ void classic_OpenCPort(void *port);
 void classic_InitCPort(void *port);
 void classic_CloseCPort(void *port);
 void classic_SetPort(void *port);
+/* SetPortBits(bm): the current GrafPort draws into the BitMap bm (guest address): its portBits becomes bm. The port rectangle does not change
+   (Imaging With QuickDraw, "SetPortBits"). A window or an offscreen world, which is a CGrafPort, keeps its own pixels (Darling's QuickDraw). */
+void classic_SetPortBits(void *bitmap);
 void classic_GetPort(void *port);
 
 #endif

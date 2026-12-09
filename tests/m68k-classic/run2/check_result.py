@@ -22,10 +22,11 @@ else:
         bad.append("bad magic %r" % magic)
     if flags != 0x0F:
         bad.append("flags 0x%04x, want 0x000f (0(A5) is thePort, randSeed is 1, the window exists, its pixels are readable)" % flags)
-    if pixsize not in (16, 32):
+    if pixsize not in (1, 16, 32):
         bad.append("pixelSize %d" % pixsize)
-    black = {16: (0x0000, 0x8000), 32: (0xFF000000, 0x00000000)}.get(pixsize, ())
-    white = {16: 0x7FFF, 32: 0xFFFFFFFF}.get(pixsize)
+    # a 68k application's screen is 1 bit (the window's pixels too): a set bit is black
+    black = {1: (1,), 16: (0x0000, 0x8000), 32: (0xFF000000, 0x00000000)}.get(pixsize, ())
+    white = {1: 0, 16: 0x7FFF, 32: 0xFFFFFFFF}.get(pixsize)
     if pixsize == 16:
         pin, pout = pin & 0xFFFF, pout & 0xFFFF
     if pin not in black:

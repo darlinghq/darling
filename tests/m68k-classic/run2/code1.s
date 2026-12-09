@@ -172,7 +172,20 @@ read_pixel:
 	and.w #0x3FFF,d3		| rowBytes
 	mulu.w d3,d4
 	lea (a2,d4.l),a4
-	cmp.w #32,32(a1)
+	cmp.w #1,32(a1)			| 1 bit: the pixel's bit, 0 or 1, in the low byte
+	bne 0f
+	move.w d5,d0
+	lsr.w #3,d5			| the byte of the pixel
+	move.b (a4,d5.w),d1
+	and.w #7,d0
+	not.w d0
+	and.w #7,d0			| the bit number: bit 7 is the leftmost pixel
+	btst d0,d1
+	sne d1
+	and.b #1,d1
+	move.b d1,3(a3)
+	rts
+0:	cmp.w #32,32(a1)
 	bne 1f
 	lsl.l #2,d5
 	move.l (a4,d5.l),(a3)

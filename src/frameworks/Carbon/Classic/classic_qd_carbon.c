@@ -19,6 +19,9 @@ CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
+CLASSIC_LATE(void **, NewPixMap, (void), ())
+CLASSIC_LATE_VOID(DisposePixMap, (void **pm), (pm))
+CLASSIC_LATE_VOID(SetPortPix, (void **pm), (pm))
 CLASSIC_LATE(long, GetQDGlobalsRandomSeed, (void), ())
 CLASSIC_LATE_VOID(SetQDGlobalsRandomSeed, (long seed), (seed))
 
@@ -199,6 +202,43 @@ static int q_is_record(void *ctx, void *port)
 	return 1;  /* every port of the 32-bit QuickDraw starts with the CGrafPort record */
 }
 
+/* The pixel map of a 1-bit image of the application: the fields of Imaging With QuickDraw, "The PixMap Record", written in the record.
+   The handle the port keeps is made once per port and refilled by each call (the port remembers the handle). */
+static int q_set_port_pixels(void *ctx, void *port, void **cookie, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds)
+{
+	void **pm = *cookie;
+	uint8_t *p;
+
+	(void)ctx;
+	if (pm == NULL && (pm = NewPixMap()) == NULL)
+		return 0;
+	if (pm != *cookie)
+		*cookie = pm;
+	p = (uint8_t *)*pm;
+	classic_put32(p, (uint32_t)(uintptr_t)base);
+	classic_put16(p + CLASSIC_PM_ROWBYTES, (uint16_t)(0x8000u | row_bytes));
+	classic_put16(p + CLASSIC_PM_BOUNDS, (uint16_t)bounds->top);
+	classic_put16(p + CLASSIC_PM_BOUNDS + 2, (uint16_t)bounds->left);
+	classic_put16(p + CLASSIC_PM_BOUNDS + 4, (uint16_t)bounds->bottom);
+	classic_put16(p + CLASSIC_PM_BOUNDS + 6, (uint16_t)bounds->right);
+	/* NewPixMap made a 1-bit indexed map of a component of 1 bit with the table of white and black (a clear bit is white) */
+	{
+		void *cur = NULL;
+
+		GetPort(&cur);
+		SetPort(port);
+		SetPortPix(pm);
+		SetPort(cur);
+	}
+	return 1;
+}
+
+static void q_dispose_pixels(void *ctx, void *cookie)
+{
+	(void)ctx;
+	DisposePixMap(cookie);
+}
+
 static const struct classic_qd_host carbon_qd = {
 	.new_port = q_new_port, .dispose_port = q_dispose_port, .set_port = q_set_port, .get_port = q_get_port,
 	.is_valid_port = q_is_valid_port, .get_port_bounds = q_get_port_bounds, .set_port_bounds = q_set_port_bounds,
@@ -210,6 +250,7 @@ static const struct classic_qd_host carbon_qd = {
 	.set_text_size = q_set_text_size, .get_fore_color = q_get_fore_color, .set_fore_color = q_set_fore_color,
 	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_rand_seed = q_get_rand_seed,
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
+	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)

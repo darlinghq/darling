@@ -347,7 +347,7 @@ static void quickdraw_rows(struct sc *s)
 		{ "ObscureCursor", 0xA856, 'n', "" }, { "ShieldCursor", 0xA855, 'n', "PQ" },
 		{ "OpenPicture", 0xA8F3, 'P', "P" }, { "ClosePicture", 0xA8F4, 'n', "" }, { "KillPicture", 0xA8F5, 'n', "P" },
 		{ "DrawPicture", 0xA8F6, 'n', "PP" }, { "PicComment", 0xA8F2, 'n', "WWP" }, { "ScrollRect", 0xA8EF, 'n', "PWWP" },
-		{ "CopyBits", 0xA8EC, 'n', "PPPPWP" }, { "CopyMask", 0xA817, 'n', "PPPPPP" }, { "SetPortBits", 0xA875, 'n', "P" },
+		{ "CopyBits", 0xA8EC, 'n', "PPPPWP" }, { "CopyMask", 0xA817, 'n', "PPPPPP" },
 		{ "CalcMask", 0xA838, 'n', "PPWWWW" }, { "SeedFill", 0xA839, 'n', "PPWWWWWW" },
 		{ "RGBForeColor", 0xAA14, 'n', "P" }, { "RGBBackColor", 0xAA15, 'n', "P" }, { "GetForeColor", 0xAA19, 'n', "P" },
 		{ "GetBackColor", 0xAA1A, 'n', "P" }, { "HiliteColor", 0xAA22, 'n', "P" }, { "OpColor", 0xAA21, 'n', "P" },
