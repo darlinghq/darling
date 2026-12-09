@@ -127,6 +127,8 @@ static uint32_t pascal(struct sc *s, uint16_t word, unsigned ret, const struct a
 #define A32(x) ((intptr_t)(int32_t)(x))
 #define A16(x) ((intptr_t)(int16_t)(x))
 
+static unsigned last_calls;
+
 static int saw(const char *fn, unsigned n, const intptr_t *a)
 {
 	unsigned i;
@@ -248,8 +250,114 @@ static void handles_and_strings(struct sc *s)
 	CHECK("control: GetResource still reaches the glue after the new traps", r == P2);
 }
 
+/* ---- signature tables: one row per trap, the signature as Inside Macintosh gives it ---- */
+
+/* ret: n none, W an INTEGER, L a LONGINT or Fixed, B a Boolean, P a pointer or handle. args: W an INTEGER (pushed in a word, which the
+   function must see sign-extended), L a LONGINT, Q a Point passed by value (a 4-byte record), P a pointer or handle. The row's args are
+   given distinctive values by position: the function must see them in the order given, at the width and sign of their type. */
+struct row { const char *name; uint16_t word; char ret; const char *args; };
+
+static uint32_t ptr_at(struct sc *s, unsigned i) { return REGS(s) + 0x2000 + 0x40 * i; }
+
+static void check_row(struct sc *s, const struct row *r, unsigned variant)
+{
+	struct arg a[10];
+	intptr_t want[10];
+	unsigned i, n = (unsigned)strlen(r->args), ret = r->ret == 'n' ? K_NONE : r->ret == 'W' ? K_W : r->ret == 'B' ? K_B : K_L;
+	uint32_t got, expect = 0;
+	char what[96];
+
+	for (i = 0; i < n; i++) {
+		switch (r->args[i]) {
+		case 'W': a[i] = (struct arg)W(0x8000u + 0x11 * i + variant); want[i] = A16(0x8000u + 0x11 * i + variant); break;
+		case 'L': a[i] = (struct arg)L(0x81000000u + 0x111 * i + variant); want[i] = A32(0x81000000u + 0x111 * i + variant); break;
+		case 'Q': a[i] = (struct arg)L(0x00120034u + i); want[i] = (intptr_t)(uint32_t)(0x00120034u + i); break;
+		default: a[i] = (struct arg)L(ptr_at(s, i)); want[i] = (intptr_t)ptr_at(s, i); break;
+		}
+	}
+	switch (r->ret) {
+	case 'B': classic_mock_ret = (intptr_t)(variant & 1); expect = variant & 1; break;
+	case 'W': classic_mock_ret = A16(0x8234u + variant); expect = 0x8234u + variant; break;
+	case 'P': classic_mock_ret = (intptr_t)ptr_at(s, 12); expect = ptr_at(s, 12); break;
+	case 'L': classic_mock_ret = A32(0x00123450u + variant); expect = 0x00123450u + variant; break;
+	default: classic_mock_ret = 0;
+	}
+	got = pascal(s, r->word, ret, a, n);
+	snprintf(what, sizeof what, "%s: arguments in order, width and sign", r->name);
+	CHECK(what, saw(r->name, n, want));
+	snprintf(what, sizeof what, "%s: the result is in the result slot", r->name);
+	CHECK(what, r->ret == 'n' || got == expect);
+	snprintf(what, sizeof what, "%s: the function was called once", r->name);
+	CHECK(what, classic_mock_last.calls == last_calls + 1);
+	last_calls = classic_mock_last.calls;
+}
+
+static void check_rows(struct sc *s, const struct row *rows, size_t count)
+{
+	size_t i;
+
+	last_calls = classic_mock_last.calls;
+	for (i = 0; i < count; i++) {
+		check_row(s, &rows[i], 0);
+		if (rows[i].ret == 'B')  /* both answers */
+			check_row(s, &rows[i], 1);
+	}
+}
+
+/* QuickDraw: points and rectangles, regions and polygons, the pen, text, drawing of every shape, cursors, pictures, copying, colours */
+static void quickdraw_rows(struct sc *s)
+{
+	static const struct row rows[] = {
+		{ "Random", 0xA861, 'W', "" },
+		{ "AddPt", 0xA87E, 'n', "QP" }, { "SubPt", 0xA87F, 'n', "QP" }, { "EqualPt", 0xA881, 'B', "QQ" },
+		{ "SetRect", 0xA8A7, 'n', "PWWWW" }, { "OffsetRect", 0xA8A8, 'n', "PWW" }, { "InsetRect", 0xA8A9, 'n', "PWW" },
+		{ "SectRect", 0xA8AA, 'B', "PPP" }, { "UnionRect", 0xA8AB, 'n', "PPP" }, { "EqualRect", 0xA8A6, 'B', "PP" },
+		{ "EmptyRect", 0xA8AE, 'B', "P" }, { "PtInRect", 0xA8AD, 'B', "QP" },
+		{ "NewRgn", 0xA8D8, 'P', "" }, { "OpenRgn", 0xA8DA, 'n', "" }, { "CloseRgn", 0xA8DB, 'n', "P" }, { "DisposeRgn", 0xA8D9, 'n', "P" },
+		{ "CopyRgn", 0xA8DC, 'n', "PP" }, { "SetEmptyRgn", 0xA8DD, 'n', "P" }, { "SetRectRgn", 0xA8DE, 'n', "PWWWW" },
+		{ "RectRgn", 0xA8DF, 'n', "PP" }, { "OffsetRgn", 0xA8E0, 'n', "PWW" }, { "InsetRgn", 0xA8E1, 'n', "PWW" },
+		{ "SectRgn", 0xA8E4, 'n', "PPP" }, { "UnionRgn", 0xA8E5, 'n', "PPP" }, { "DiffRgn", 0xA8E6, 'n', "PPP" }, { "XorRgn", 0xA8E7, 'n', "PPP" },
+		{ "PtInRgn", 0xA8E8, 'B', "QP" }, { "RectInRgn", 0xA8E9, 'B', "PP" }, { "EqualRgn", 0xA8E3, 'B', "PP" }, { "EmptyRgn", 0xA8E2, 'B', "P" },
+		{ "OpenPoly", 0xA8CB, 'P', "" }, { "ClosePoly", 0xA8CC, 'n', "" }, { "KillPoly", 0xA8CD, 'n', "P" }, { "OffsetPoly", 0xA8CE, 'n', "PWW" },
+		{ "MapPoly", 0xA8FC, 'n', "PPP" }, { "MapPt", 0xA8F9, 'n', "PPP" }, { "MapRect", 0xA8FA, 'n', "PPP" }, { "MapRgn", 0xA8FB, 'n', "PPP" },
+		{ "ScalePt", 0xA8F8, 'n', "PPP" }, { "LocalToGlobal", 0xA870, 'n', "P" }, { "GlobalToLocal", 0xA871, 'n', "P" },
+		{ "PenMode", 0xA89C, 'n', "W" }, { "PenPat", 0xA89D, 'n', "P" }, { "PenSize", 0xA89B, 'n', "WW" }, { "PenNormal", 0xA89E, 'n', "" },
+		{ "HidePen", 0xA896, 'n', "" }, { "ShowPen", 0xA897, 'n', "" }, { "GetPen", 0xA89A, 'n', "P" }, { "GetPenState", 0xA898, 'n', "P" },
+		{ "SetPenState", 0xA899, 'n', "P" }, { "MoveTo", 0xA893, 'n', "WW" }, { "Move", 0xA894, 'n', "WW" }, { "LineTo", 0xA891, 'n', "WW" },
+		{ "Line", 0xA892, 'n', "WW" },
+		{ "TextFont", 0xA887, 'n', "W" }, { "TextFace", 0xA888, 'n', "W" }, { "TextMode", 0xA889, 'n', "W" }, { "TextSize", 0xA88A, 'n', "W" },
+		{ "TextWidth", 0xA886, 'W', "PWW" }, { "StringWidth", 0xA88C, 'W', "P" }, { "CharWidth", 0xA88D, 'W', "W" },
+		{ "DrawChar", 0xA883, 'n', "W" }, { "DrawText", 0xA885, 'n', "PWW" }, { "GetFontInfo", 0xA88B, 'n', "P" },
+		{ "ForeColor", 0xA862, 'n', "L" }, { "BackColor", 0xA863, 'n', "L" }, { "BackPat", 0xA87C, 'n', "P" },
+		{ "ClipRect", 0xA87B, 'n', "P" }, { "GetClip", 0xA87A, 'n', "P" }, { "SetClip", 0xA879, 'n', "P" },
+		{ "FrameRect", 0xA8A1, 'n', "P" }, { "PaintRect", 0xA8A2, 'n', "P" }, { "EraseRect", 0xA8A3, 'n', "P" }, { "InvertRect", 0xA8A4, 'n', "P" },
+		{ "FillRect", 0xA8A5, 'n', "PP" },
+		{ "FrameOval", 0xA8B7, 'n', "P" }, { "PaintOval", 0xA8B8, 'n', "P" }, { "EraseOval", 0xA8B9, 'n', "P" }, { "InvertOval", 0xA8BA, 'n', "P" },
+		{ "FillOval", 0xA8BB, 'n', "PP" },
+		{ "FrameRoundRect", 0xA8B0, 'n', "PWW" }, { "PaintRoundRect", 0xA8B1, 'n', "PWW" }, { "EraseRoundRect", 0xA8B2, 'n', "PWW" },
+		{ "InvertRoundRect", 0xA8B3, 'n', "PWW" }, { "FillRoundRect", 0xA8B4, 'n', "PWWP" },
+		{ "FrameArc", 0xA8BE, 'n', "PWW" }, { "PaintArc", 0xA8BF, 'n', "PWW" }, { "EraseArc", 0xA8C0, 'n', "PWW" }, { "InvertArc", 0xA8C1, 'n', "PWW" },
+		{ "FillArc", 0xA8C2, 'n', "PWWP" },
+		{ "FramePoly", 0xA8C6, 'n', "P" }, { "PaintPoly", 0xA8C7, 'n', "P" }, { "ErasePoly", 0xA8C8, 'n', "P" }, { "InvertPoly", 0xA8C9, 'n', "P" },
+		{ "FillPoly", 0xA8CA, 'n', "PP" },
+		{ "FrameRgn", 0xA8D2, 'n', "P" }, { "PaintRgn", 0xA8D3, 'n', "P" }, { "EraseRgn", 0xA8D4, 'n', "P" }, { "InvertRgn", 0xA8D5, 'n', "P" },
+		{ "FillRgn", 0xA8D6, 'n', "PP" },
+		{ "InitCursor", 0xA850, 'n', "" }, { "SetCursor", 0xA851, 'n', "P" }, { "HideCursor", 0xA852, 'n', "" }, { "ShowCursor", 0xA853, 'n', "" },
+		{ "ObscureCursor", 0xA856, 'n', "" }, { "ShieldCursor", 0xA855, 'n', "PQ" },
+		{ "OpenPicture", 0xA8F3, 'P', "P" }, { "ClosePicture", 0xA8F4, 'n', "" }, { "KillPicture", 0xA8F5, 'n', "P" },
+		{ "DrawPicture", 0xA8F6, 'n', "PP" }, { "PicComment", 0xA8F2, 'n', "WWP" }, { "ScrollRect", 0xA8EF, 'n', "PWWP" },
+		{ "CopyBits", 0xA8EC, 'n', "PPPPWP" }, { "CopyMask", 0xA817, 'n', "PPPPPP" }, { "SetPortBits", 0xA875, 'n', "P" },
+		{ "CalcMask", 0xA838, 'n', "PPWWWW" }, { "SeedFill", 0xA839, 'n', "PPWWWWWW" },
+		{ "RGBForeColor", 0xAA14, 'n', "P" }, { "RGBBackColor", 0xAA15, 'n', "P" }, { "GetForeColor", 0xAA19, 'n', "P" },
+		{ "GetBackColor", 0xAA1A, 'n', "P" }, { "HiliteColor", 0xAA22, 'n', "P" }, { "OpColor", 0xAA21, 'n', "P" },
+		{ "GetCPixel", 0xAA17, 'n', "WWP" }, { "SetCPixel", 0xAA16, 'n', "WWP" }, { "FillCRect", 0xAA0E, 'n', "PP" }, { "FillCRgn", 0xAA12, 'n', "PP" },
+	};
+
+	check_rows(s, rows, sizeof rows / sizeof rows[0]);
+}
+
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { tool_utils, handles_and_strings };
+static const scenario scenarios[] = { tool_utils, handles_and_strings, quickdraw_rows };
 
 int main(void)
 {
