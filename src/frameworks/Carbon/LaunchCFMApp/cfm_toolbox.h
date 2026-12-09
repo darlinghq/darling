@@ -43,12 +43,16 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 53 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 55 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
 #define CFM_TOOLBOX_ROUTINE(fn) \
 	const char *fn(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result)
+
+/* Sound Manager, Sound Input Manager (results that are structures) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
+CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version);
 
 /* Menu Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_enable_item);

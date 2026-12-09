@@ -40,6 +40,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"SndSoundManagerVersion", "SPBVersion",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
 	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo", "NewPtrClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
@@ -90,6 +91,44 @@ static const char *scratch_block(const struct cfm_bridge_env *env, const char *r
 	if (*address == 0 || (*block = env->guest(env->ctx, *address, length)) == NULL)
 		return refusal(routine, "there is no guest memory for ", "the parameters of Darling's Carbon");
 	return NULL;
+}
+
+/* ---- Sound Manager: results that are structures ---- */
+
+/* A NumVersion is four bytes. A classic caller (the PEF calling convention of Mac OS 9) gets a result of four bytes or fewer in r3,
+   but Darling's Carbon is Mach-O code, which returns every structure in memory at the address its caller passes in r3 (Mac OS X
+   ABI Function Call Guide, "Returning Results": composite values are placed at the location pointed to by GPR3). The routine
+   gives Carbon a block of guest memory for the result and returns its four bytes in r3, as the version word: major revision
+   (BCD), minor and bug fix revisions (a nibble each), stage, and non-release revision, from the first byte on. */
+static const char *version_result(const struct cfm_bridge_env *env, const char *routine, uint32_t *result)
+{
+	uint32_t block_address, ignored;
+	uint8_t *block;
+	uint32_t a[CFM_INVOKE_ARGS];
+	const char *m = scratch_block(env, routine, 4, &block_address, &block);
+
+	if (m != NULL)
+		return m;
+	memset(a, 0, sizeof a);
+	a[0] = block_address;
+	m = carbon(env, routine, routine, a, &ignored);
+	if (m == NULL)
+		*result = get32(block);
+	return m;
+}
+
+/* SndSoundManagerVersion(): the version of the Sound Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version)
+{
+	(void)args;
+	return version_result(env, "SndSoundManagerVersion", result);
+}
+
+/* SPBVersion(): the version of the Sound Input Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version)
+{
+	(void)args;
+	return version_result(env, "SPBVersion", result);
 }
 
 /* ---- Menu Manager ---- */
