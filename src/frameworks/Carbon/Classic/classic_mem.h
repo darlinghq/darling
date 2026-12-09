@@ -45,6 +45,8 @@ struct classic_mem {
 	uint32_t the_zone;     /* a guest address */
 	uint8_t *app_zone, *sys_zone;  /* the zone records */
 	struct classic_blocks blocks;
+	void **purgeable;  /* the handles the 68k marked purgeable with HPurge (the purgeable bit of a handle), a set kept in a plain array */
+	size_t npurgeable, cappurgeable;
 };
 
 /* Allocates the two zone records, points ApplZone, SysZone and TheZone at them, takes ApplLimit as it stands in low memory
@@ -69,6 +71,14 @@ void classic_DisposeHandle(void *h);
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
 void classic_ReleaseResource(void *h);
+/* The handle's attribute flags of the 68k's Memory Manager (Inside Macintosh: Memory, Memory Manager, "Setting the Properties of Relocatable
+   Blocks"): bit 7 locked, bit 6 purgeable, bit 5 resource. HPurge and HNoPurge keep the purgeable bit here whatever the addressing mode (the
+   Carbon Memory Manager of this system does not keep it); the lock and resource bits are CarbonCore's. A nil handle or one with a NIL master
+   pointer gives nilHandleErr. GUESS MM1. */
+void classic_HPurge(void *h);
+void classic_HNoPurge(void *h);
+int8_t classic_HGetState(void *h);
+void classic_HSetState(void *h, int8_t state);
 void *classic_GetZone(void);
 void classic_SetZone(void *zone);
 void classic_MaxApplZone(void);

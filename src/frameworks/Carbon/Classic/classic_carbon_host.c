@@ -12,7 +12,7 @@
    Resources.h): Size is long, a handle or pointer is a guest address, OSErr and ResFileRefNum are 16 bits, Boolean is a byte. */
 enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES_FILE, CLOSE_RES_FILE, SET_RES_LOAD, NEW_HANDLE,
 	NEW_HANDLE_CLEAR, NEW_PTR, NEW_PTR_CLEAR, DISPOSE_HANDLE, DISPOSE_PTR, SET_HANDLE_SIZE, GET_HANDLE_SIZE, RELEASE_RESOURCE,
-	GET_1_RESOURCE, H_LOCK, H_UNLOCK, LM_GET_RES_LOAD, ROUTINE_COUNT };
+	GET_1_RESOURCE, H_LOCK, H_UNLOCK, LM_GET_RES_LOAD, H_GET_STATE, H_SET_STATE, ROUTINE_COUNT };
 
 #define OPTIONAL_FROM LM_GET_RES_LOAD
 
@@ -22,7 +22,8 @@ static const char *const names[] = {
 	[NEW_HANDLE] = "NewHandle", [NEW_HANDLE_CLEAR] = "NewHandleClear", [NEW_PTR] = "NewPtr", [NEW_PTR_CLEAR] = "NewPtrClear",
 	[DISPOSE_HANDLE] = "DisposeHandle", [DISPOSE_PTR] = "DisposePtr", [SET_HANDLE_SIZE] = "SetHandleSize",
 	[GET_HANDLE_SIZE] = "GetHandleSize", [RELEASE_RESOURCE] = "ReleaseResource", [GET_1_RESOURCE] = "Get1Resource",
-	[H_LOCK] = "HLock", [H_UNLOCK] = "HUnlock", [LM_GET_RES_LOAD] = "LMGetResLoad",
+	[H_LOCK] = "HLock", [H_UNLOCK] = "HUnlock", [LM_GET_RES_LOAD] = "LMGetResLoad", [H_GET_STATE] = "HGetState",
+	[H_SET_STATE] = "HSetState",
 };
 _Static_assert(sizeof names / sizeof names[0] == ROUTINE_COUNT, "a name for every routine");
 _Static_assert(ROUTINE_COUNT <= CLASSIC_CARBON_ROUTINES, "room for every routine");
@@ -52,6 +53,8 @@ static void c_dispose_ptr(void *ctx, void *p) { FN(self(ctx), DISPOSE_PTR, void 
 static void c_set_handle_size(void *ctx, void *h, int32_t size) { FN(self(ctx), SET_HANDLE_SIZE, void (*)(void *, int32_t))(h, size); }
 static int32_t c_handle_size(void *ctx, void *h) { return FN(self(ctx), GET_HANDLE_SIZE, int32_t (*)(void *))(h); }
 static void c_release_resource(void *ctx, void *h) { FN(self(ctx), RELEASE_RESOURCE, void (*)(void *))(h); }
+static int8_t c_h_get_state(void *ctx, void *h) { return FN(self(ctx), H_GET_STATE, int8_t (*)(void *))(h); }
+static void c_h_set_state(void *ctx, void *h, int8_t flags) { FN(self(ctx), H_SET_STATE, void (*)(void *, int8_t))(h, flags); }
 
 static void *c_new_handle(void *ctx, int32_t size, int clear)
 {
@@ -89,7 +92,7 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	*c = (struct classic_carbon_host){
 		.carbon = { .ctx = c, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file,
 			c_res_load, c_set_res_load, c_new_handle, c_new_ptr, c_dispose_handle, c_dispose_ptr, c_set_handle_size,
-			c_handle_size, c_release_resource },
+			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state },
 		.address_limit = DEFAULT_ADDRESS_LIMIT,
 	};
 	if (!host->find_routine)

@@ -10,7 +10,7 @@
 #include "classic_carbon.h"
 #include "classic_image.h"
 
-#define CLASSIC_CARBON_ROUTINES 21
+#define CLASSIC_CARBON_ROUTINES 23
 
 struct classic_carbon_host {
 	struct classic_carbon carbon;  /* ctx is this struct; every member but res_load is set once bound */

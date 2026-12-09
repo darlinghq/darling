@@ -252,6 +252,38 @@ int main(void)
 	t = trap(0xA122, 0x2000, 0);
 	CHECK("and the room", cg_a(&t.r, 0) != 0);
 
+	/* the purgeable bit of a handle (GUESS MM1): HPurge and HNoPurge keep it, HGetState reports it with CarbonCore's lock and resource
+	   bits, HSetState sets all three, a NIL master pointer is nilHandleErr, and disposing of the handle forgets it */
+	hs = 0x36000;  /* two handles of our own: a master pointer cell each, outside the mock heap */
+	hf = 0x36010;
+	classic_put32(gm(hf), 0);  /* the master pointer of a purged block is NIL */
+	classic_put32(gm(hs), HEAP_AT + 0x8000);  /* a handle has a master pointer that points at its block */
+	t = trap(0xA069, 0, hs);
+	CHECK("a new handle has no flags", (int8_t)cg_d(&t.r, 0) == 0);
+	t = trap(0xA049, 0, hs);
+	CHECK("HPurge succeeds", carbon_state.mem_err == 0);
+	t = trap(0xA069, 0, hs);
+	CHECK("HGetState reports the purgeable bit after HPurge", ((uint8_t)cg_d(&t.r, 0) & 0x40) != 0 && carbon_state.mem_err == 0);
+	t = trap(0xA04A, 0, hs);
+	t = trap(0xA069, 0, hs);
+	CHECK("HNoPurge clears it", ((uint8_t)cg_d(&t.r, 0) & 0x40) == 0);
+	t = trap(0xA06A, 0xC0, hs);  /* HSetState: locked and purgeable */
+	t = trap(0xA069, 0, hs);
+	CHECK("HSetState sets the lock bit (CarbonCore's) and the purgeable bit", ((uint8_t)cg_d(&t.r, 0) & 0xC0) == 0xC0
+		&& c_h_state_value == (int8_t)0x80);
+	t = trap(0xA06A, 0x20, hs);
+	t = trap(0xA069, 0, hs);
+	CHECK("HSetState with the resource bit alone clears the purgeable bit and the lock", ((uint8_t)cg_d(&t.r, 0) & 0xE0) == 0x20);
+	t = trap(0xA049, 0, 0);
+	CHECK("HPurge of a nil handle is nilHandleErr", carbon_state.mem_err == -109);
+	t = trap(0xA049, 0, hf);
+	CHECK("HPurge of a handle whose master pointer is NIL is nilHandleErr", carbon_state.mem_err == -109);
+	t = trap(0xA069, 0, 0);
+	CHECK("HGetState of a nil handle gives 0 and nilHandleErr", (int8_t)cg_d(&t.r, 0) == 0 && carbon_state.mem_err == -109);
+	t = trap(0xA049, 0, hs);
+	t = trap(0xA023, 0, hs);  /* DisposeHandle */
+	CHECK("disposing of a purgeable handle forgets the bit", mem.npurgeable == 0);
+
 	/* StripAddress is the identity */
 	t = trap(0xA055, 0x80123456u, 0);
 	CHECK("StripAddress is the identity, high byte and all", cg_d(&t.r, 0) == 0x80123456u);
