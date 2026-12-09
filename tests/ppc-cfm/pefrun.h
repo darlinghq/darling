@@ -16,7 +16,7 @@
 /* PEFRUN_MAX_BRIDGES is the number of bridge routine entries the host hands out (a real application imports about 30; each
    import is an entry), PEFRUN_MAX_BRIDGE_CALLS the number of calls to them that are recorded. The default arena fits files of a few
    megabytes (the real samples are 230 to 750 KB, and the file, its sections and the stack share the arena). */
-enum { PEFRUN_MAX_CALLS = 16, PEFRUN_MAX_REGIONS = 32, PEFRUN_MAX_BRIDGES = 64, PEFRUN_MAX_BRIDGE_CALLS = 4096,
+enum { PEFRUN_MAX_CALLS = 16, PEFRUN_MAX_REGIONS = 32, PEFRUN_MAX_BRIDGES = 160, PEFRUN_MAX_BRIDGE_CALLS = 4096,
 	PEFRUN_MAX_FLUSHES = 16, PEFRUN_DEFAULT_ARENA = 0x800000, PEFRUN_MIN_ARENA = 0x40000, PEFRUN_MAX_ARENA = 0x40000000 };
 
 /* One guest call, as the harness saw it: what the callee got in r1 and r2, what it left, and whether the guest
@@ -28,7 +28,7 @@ struct pefrun_call {
 
 /* Everything the guest did since pefrun_reset */
 struct pefrun {
-	uint8_t out[256];  /* the bytes of its write() calls */
+	uint8_t out[4096];  /* the bytes of its write() calls */
 	size_t out_len;
 	struct pefrun_call calls[PEFRUN_MAX_CALLS];
 	unsigned call_count;

@@ -6,6 +6,7 @@
 
 #include "cfm_libmap.h"
 #include "cfm_toolbox.h"
+#include "classic_toolbox.h"
 
 static const char *const qd_names[CFM_NATIVE_COUNT] = {
 	[CFM_NATIVE_GETPORT] = "GetPort",
@@ -29,7 +30,8 @@ typedef void *(*fill_fn)(void *record);
 enum {
 	BLOCK_ZONE = 0, ZONE_SIZE = 64,       /* the book's Zone record is 54 bytes, bkLim to heapData */
 	BLOCK_NAME = ZONE_SIZE, NAME_SIZE = 32,  /* a Str31 */
-	BLOCK_SCRATCH = BLOCK_NAME + NAME_SIZE, SCRATCH_SIZE = CFM_PAGE_SIZE - BLOCK_SCRATCH,
+	BLOCK_SYSZONE = BLOCK_NAME + NAME_SIZE,  /* the system zone record, as long as the application's */
+	BLOCK_SCRATCH = BLOCK_SYSZONE + ZONE_SIZE, SCRATCH_SIZE = CFM_PAGE_SIZE - BLOCK_SCRATCH,
 };
 
 static uint8_t *native_guest(void *ctx, uint32_t address, uint32_t length)
@@ -141,6 +143,64 @@ static uint32_t native_application_zone(void *ctx)
 	return ((const struct cfm_native *)ctx)->block_at + BLOCK_ZONE;
 }
 
+static uint32_t native_system_zone(void *ctx)
+{
+	return ((const struct cfm_native *)ctx)->block_at + BLOCK_SYSZONE;
+}
+
+static uint32_t native_trap_area(void *ctx)
+{
+	return ((const struct cfm_native *)ctx)->trap_at;
+}
+
+/* ---- the 60 Hz timer of the vertical retrace tasks: an event loop timer of the main loop (Carbon's InstallEventLoopTimer), so the tasks
+   run on the thread that runs the application's event loop, between its events ---- */
+
+/* A task's procedure is a routine descriptor (the thunk NewRoutineDescriptor made) or, in an application built for CarbonLib, the
+   transition vector itself; the thunk of a vector is made here. The task is the one argument (A0 on the 68k). */
+static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
+{
+	struct cfm_native *n = ctx;
+	uint32_t thunk = proc, args[CFM_INVOKE_ARGS] = { task };
+
+	if (proc == 0)
+		return 1;
+	if (!cfm_upp_is_thunk(&n->upp, proc) && !cfm_upp_thunk(&n->upp, proc, &thunk))
+		return 0;
+	native_invoke(n, thunk, args);
+	return 1;
+}
+
+static void native_vbl_fire(void *timer, void *user)
+{
+	struct cfm_native *n = user;
+	struct classic_tb_env ce;
+
+	(void)timer;
+	cfm_tb_classic_env(&n->env, &ce);
+	classic_tb_vbl_tick(n->env.classic, &ce, native_vbl_run, n);
+}
+
+static int native_vbl_timer(void *ctx, int on)
+{
+	struct cfm_native *n = ctx;
+	const double tick = 1.0 / 60.0;
+
+	if (n->loop_fn[0] == NULL || n->loop_fn[1] == NULL || n->loop_fn[2] == NULL)
+		return 0;
+	if (on) {
+		void *loop = ((void *(*)(void))n->loop_fn[0])();
+
+		return n->vbl_timer != NULL || (loop != NULL && ((int (*)(void *, double, double, void (*)(void *, void *), void *, void **))
+			n->loop_fn[1])(loop, tick, tick, native_vbl_fire, n, &n->vbl_timer) == 0);
+	}
+	if (n->vbl_timer != NULL) {
+		((int (*)(void *))n->loop_fn[2])(n->vbl_timer);
+		n->vbl_timer = NULL;
+	}
+	return 1;
+}
+
 static uint32_t native_application_name(void *ctx)
 {
 	const struct cfm_native *n = ctx;
@@ -198,17 +258,36 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		snprintf(n->message, sizeof n->message, "no guest memory for the zone, the application name and the scratch of the Toolbox calls");
 		return n->message;
 	}
+	_Static_assert(CLASSIC_TB_STUB_AREA_BYTES <= CFM_PAGE_SIZE, "the trap stub area fits a page");
+	if (!host->map(host->ctx, CFM_PAGE_SIZE, &n->trap_block, &n->trap_at)) {
+		cfm_upp_destroy(&n->upp);
+		snprintf(n->message, sizeof n->message, "no guest memory for the trap addresses");
+		return n->message;
+	}
+	n->system_zone_at = n->block_at + BLOCK_SYSZONE;
 	n->has_name = app_path != NULL;
 	if (n->has_name)
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,
-		.application_zone = native_application_zone, .application_name = native_application_name };
+		.application_zone = native_application_zone, .application_name = native_application_name,
+		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
-		.tb = &n->tb, .host = host };
+		.tb = &n->tb, .host = host, .classic = classic_tb_process() };
 	n->the_port_at = 0;
+	/* the event loop's functions are optional: without them the vertical retrace tasks are installed but never run */
+	n->loop_fn[0] = find(find_ctx, "GetMainEventLoop");
+	n->loop_fn[1] = find(find_ctx, "InstallEventLoopTimer");
+	n->loop_fn[2] = find(find_ctx, "RemoveEventLoopTimer");
+	classic_tb_set_zones(n->env.classic, n->block_at + BLOCK_ZONE, n->block_at + BLOCK_SYSZONE);
+	{
+		size_t count;
+		const struct classic_tb_trap *list = classic_trap_list(&count);
+
+		classic_tb_set_traps(n->env.classic, list, count, list != NULL ? n->trap_at : 0);
+	}
 	return NULL;
 }
 

@@ -19,6 +19,8 @@ enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees
    SetPortDialogPort(dialog) */
 enum cfm_port_change { CFM_PORT_SET_PORT, CFM_PORT_SET_GWORLD, CFM_PORT_SET_WINDOW_PORT, CFM_PORT_SET_DIALOG_PORT };
 
+struct classic_tb;
+
 /* What a routine reaches: guest memory and the Darling state it maps onto. */
 struct cfm_bridge_env {
 	void *ctx;
@@ -41,6 +43,9 @@ struct cfm_bridge_env {
 	const struct cfm_host *host;
 	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
 	const struct cfm_toolbox_source *tb;
+	/* The classic layer's state for the classic-only calls (Classic/classic_toolbox.h): the process's one, or a test's; NULL in an
+	   environment without it, where those calls refuse */
+	struct classic_tb *classic;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine

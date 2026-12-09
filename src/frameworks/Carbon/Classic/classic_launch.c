@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "classic_launch.h"
+#include "classic_toolbox.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -248,8 +249,18 @@ static void report(const struct classic_launch *l, struct launch_io *io)
 		img->lowmem.address, img->dispatcher, img->nstubs, img->native_base);
 }
 
+/* The generated list's address of a low-memory global, for the classic Toolbox state (classic_toolbox.h) */
+static int resolve_lowmem(const char *name, uint32_t size, uint32_t *address)
+{
+	struct classic_error e;
+
+	return classic_lowmem_address(name, size, address, &e) == CLASSIC_OK;
+}
+
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
 {
+	const char *why;
+
 	struct classic_error e;
 	uint8_t *block;
 	uint32_t address;
@@ -272,6 +283,11 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 			return 0;
 		}
+	}
+	/* the window is the one backing store of the globals the classic Toolbox state owns (CurDirStore, WindowList, TheZone ...) */
+	if ((why = classic_tb_bind_lowmem(classic_tb_process(), block, resolve_lowmem)) != NULL) {
+		fprintf(err, "LaunchCFMApp: %s: %s\n", path, why);
+		return 0;
 	}
 	if (!host->register_lowmem(host->ctx, address, CLASSIC_LOWMEM_SIZE)) {
 		fprintf(err, "LaunchCFMApp: %s: cannot register the low-memory window\n", path);

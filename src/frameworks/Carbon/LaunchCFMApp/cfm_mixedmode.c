@@ -4,8 +4,11 @@
 #include <string.h>
 
 enum {
-	CONV_MASK = 0xF, CONV_PASCAL = 0, CONV_C = 1, CONV_THINK_C = 5,
+	CONV_MASK = 0xF, CONV_PASCAL = 0, CONV_C = 1, CONV_REGISTER = 2, CONV_THINK_C = 5,
 	RESULT_PHASE = 4, PARAM_PHASE = 6, SIZE_MASK = 3,
+	/* a register-based procedure info: the result's size is the same two bits and the location of the result 5 bits after them;
+	   the parameters follow from bit 11, 5 bits each, the size in the low two and a 3-bit register (kRegisterParameterPhase) */
+	REG_PARAM_PHASE = 11, REG_PARAM_WIDTH = 5, REG_MAX_PARAMS = 5,
 };
 
 /* The size codes of Mixed Mode: 0 none, 1 one byte, 2 two bytes, 3 four bytes */
@@ -20,9 +23,23 @@ enum cfm_mm_status cfm_procinfo_decode(uint32_t proc_info, struct cfm_procinfo *
 	unsigned i;
 
 	memset(out, 0, sizeof *out);
-	if (conv != CONV_PASCAL && conv != CONV_C && conv != CONV_THINK_C)
+	if (conv != CONV_PASCAL && conv != CONV_C && conv != CONV_THINK_C && conv != CONV_REGISTER)
 		return CFM_MM_ERR_CONVENTION;
 	out->result_size = size_of_code((proc_info >> RESULT_PHASE) & SIZE_MASK);
+	if (conv == CONV_REGISTER) {
+		/* A PowerPC routine with a register-based procedure information (a VBL task, a Time Manager task) gets its parameters in
+		   r3 on, in the order of their numbers, as any PowerPC routine does; the registers the information names are the 68K
+		   registers the Mixed Mode Manager fills them from (GUESS M5) */
+		for (i = 0; i < REG_MAX_PARAMS; i++) {
+			uint32_t code = (proc_info >> (REG_PARAM_PHASE + REG_PARAM_WIDTH * i)) & SIZE_MASK;
+
+			if (code == 0)
+				break;
+			out->size[i] = (uint8_t)size_of_code(code);
+			out->count++;
+		}
+		return CFM_MM_OK;
+	}
 	for (i = 0; i < CFM_MM_MAX_PARAMS; i++) {
 		uint32_t code = (proc_info >> (PARAM_PHASE + 2 * i)) & SIZE_MASK;
 
