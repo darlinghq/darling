@@ -245,4 +245,33 @@ void SetPortBits(const BitMap *bm)
 	(void) bm;
 }
 
+
+// ---------------------------------------------------------------- Random
+
+// The seed of Random, qd.randSeed. It starts at 1, and the generator is the "minimal standard" one: the next seed is the
+// seed times 16807 modulo 2^31 - 1, taken as an unsigned number, and the result is the low 16 bits of that seed, with
+// -32768 given as 0. A seed of 0 or 2^31 - 1 stays where it is and gives 0.
+// Evidence: Inside Macintosh: Imaging With QuickDraw (Random); black-box observation on Mac OS X 10.14.4 (i386) (tier
+// 2) for the start value, the seeds that are not below 2^31 and the -32768 result. Test: tests/src/carbon_random_hsl_encoding.c
+static uint32_t g_randSeed = 1;
+
+short Random(void)
+{
+	g_randSeed = (uint32_t) (((uint64_t) g_randSeed * 16807u) % 2147483647u);
+
+	short r = (short) (g_randSeed & 0xFFFF);
+
+	return r == -32768 ? 0 : r;
+}
+
+long GetQDGlobalsRandomSeed(void)
+{
+	return (long) g_randSeed;
+}
+
+void SetQDGlobalsRandomSeed(long seed)
+{
+	g_randSeed = (uint32_t) seed;
+}
+
 #endif

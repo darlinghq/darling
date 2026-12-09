@@ -16,9 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#pragma pack(push, 2)
-typedef struct QDHSVColor { UInt16 hue, saturation, value; } QDHSVColor;
-#pragma pack(pop)
 
 // Transfer modes (Imaging With QuickDraw, 3-10 and 4-34).
 enum {
@@ -778,43 +775,6 @@ void SetCPixel(short h, short v, const RGBColor *c)
 	if (!p || !c) return;
 	uint8_t *a = pixel_at(p, h, v);
 	if (a && clipped_in(p, h, v)) store(p, a, *c);
-}
-
-// SmallFract components (0..65535); Color Picker Manager, HSV2RGB and RGB2HSV.
-void HSV2RGB(const QDHSVColor *hsv, RGBColor *rgb)
-{
-	if (!hsv || !rgb) return;
-	double hh = hsv->hue / 65536.0 * 6.0, s = hsv->saturation / 65535.0, v = hsv->value / 65535.0;
-	int i = (int) hh;
-	double f = hh - i, pp = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f)), r, g, b;
-	switch (i % 6) {
-		case 0: r = v; g = t; b = pp; break;
-		case 1: r = q; g = v; b = pp; break;
-		case 2: r = pp; g = v; b = t; break;
-		case 3: r = pp; g = q; b = v; break;
-		case 4: r = t; g = pp; b = v; break;
-		default: r = v; g = pp; b = q; break;
-	}
-	rgb->red = (UInt16) (r * 65535 + 0.5);
-	rgb->green = (UInt16) (g * 65535 + 0.5);
-	rgb->blue = (UInt16) (b * 65535 + 0.5);
-}
-
-void RGB2HSV(const RGBColor *rgb, QDHSVColor *hsv)
-{
-	if (!hsv || !rgb) return;
-	double r = rgb->red / 65535.0, g = rgb->green / 65535.0, b = rgb->blue / 65535.0;
-	double mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-	double d = mx - mn, h = 0;
-	if (d > 0) {
-		if (mx == r) h = (g - b) / d;
-		else if (mx == g) h = 2 + (b - r) / d;
-		else h = 4 + (r - g) / d;
-		if (h < 0) h += 6;
-	}
-	hsv->hue = (UInt16) (h / 6.0 * 65536.0 + 0.5);
-	hsv->saturation = (UInt16) (mx > 0 ? d / mx * 65535 + 0.5 : 0);
-	hsv->value = (UInt16) (mx * 65535 + 0.5);
 }
 
 // ---------------------------------------------------------------- globals

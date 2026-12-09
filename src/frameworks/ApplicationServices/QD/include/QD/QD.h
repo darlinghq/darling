@@ -629,6 +629,10 @@ typedef struct PenState PenState;
 void GetPenState(PenState *pnState);
 void SetPenState(const PenState *pnState);
 void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn);
+// The random number generator: Random returns the next number of the sequence the seed starts, in -32767...32767
+short Random(void);
+long GetQDGlobalsRandomSeed(void);
+void SetQDGlobalsRandomSeed(long seed);
 Pattern *GetQDGlobalsBlack(Pattern *black);
 Pattern *GetQDGlobalsWhite(Pattern *white);
 Pattern *GetQDGlobalsGray(Pattern *gray);
