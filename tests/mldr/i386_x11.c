@@ -371,6 +371,31 @@ static void test_randr(void)
 		}
 		XRRFreeOutputInfo(info);
 	}
+	// a property of an output with 32-bit and 16-bit items, set and read back
+	if (res && res->noutput > 0) {
+		Atom prop = XInternAtom(dpy, "_I386_OUTPUT_TEST", False);
+		long values[3] = { 7, 0x12345678, -1 };
+		XRRChangeOutputProperty(dpy, res->outputs[0], prop, XA_CARDINAL, 32, PropModeReplace, (unsigned char*)values, 3);
+		Atom type;
+		int format;
+		unsigned long count, after;
+		unsigned char* data = NULL;
+		int r = XRRGetOutputProperty(dpy, res->outputs[0], prop, 0, 16, False, False, AnyPropertyType, &type, &format, &count,
+			&after, &data);
+		const long* got = (const long*)data;
+		CHECK(r == Success && format == 32 && count == 3 && got && got[0] == 7 && got[1] == 0x12345678 &&
+			(unsigned long)got[2] == 0xffffffffUL, "XRRChangeOutputProperty with 32-bit items: %lu items", count);
+		XFree(data);
+		unsigned short shorts[2] = { 0x1234, 0xfedc };
+		XRRChangeOutputProperty(dpy, res->outputs[0], prop, XA_CARDINAL, 16, PropModeReplace, (unsigned char*)shorts, 2);
+		data = NULL;
+		r = XRRGetOutputProperty(dpy, res->outputs[0], prop, 0, 16, True, False, AnyPropertyType, &type, &format, &count,
+			&after, &data);
+		const unsigned short* sgot = (const unsigned short*)data;
+		CHECK(r == Success && format == 16 && count == 2 && sgot && sgot[0] == 0x1234 && sgot[1] == 0xfedc,
+			"XRRChangeOutputProperty with 16-bit items: %lu items", count);
+		XFree(data);
+	}
 	XRRFreeScreenResources(res);
 	int minw, minh, maxw, maxh;
 	CHECK(XRRGetScreenSizeRange(dpy, RootWindow(dpy, DefaultScreen(dpy)), &minw, &minh, &maxw, &maxh) && maxw >= minw,

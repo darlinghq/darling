@@ -20,7 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Thunks for the X11 functions their descriptions cannot cover:
 // - XOpenDisplay and XCloseDisplay: the event bases of the display's extensions are asked for (emu_hostlib_x11.c) when
 //   it is opened, outside any call into the guest, and forgotten when it is closed;
-// - XGetWindowProperty, XRRGetOutputProperty and XChangeProperty: Xlib's 32-bit property data is an array of longs,
+// - XGetWindowProperty, XRRGetOutputProperty, XRRGetProviderProperty, XChangeProperty, XRRChangeOutputProperty and
+//   XRRChangeProviderProperty (which take the same arguments as the window ones, after the display, with an output or a
+//   provider for the window): Xlib's 32-bit property data is an array of longs,
 //   which are 4 bytes for the guest; and the items of 16 and 32 bits are in the guest's byte order;
 // - XIGetProperty and XIChangeProperty: their items of 16 and 32 bits (ints, not longs) in the guest's byte order;
 // - the variadic input method functions (XCreateIC, XSetICValues, XGetICValues, XSetIMValues, XGetIMValues,
@@ -423,7 +425,10 @@ const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[] = {
 	{ "XIChangeProperty", thunk_xi_change_property, true },
 	{ "XIGetProperty", thunk_xi_get_property, true },
 	{ "XOpenDisplay", thunk_open_display, true },
+	{ "XRRChangeOutputProperty", thunk_change_property, true },
+	{ "XRRChangeProviderProperty", thunk_change_property, true },
 	{ "XRRGetOutputProperty", thunk_rr_get_output_property, true },
+	{ "XRRGetProviderProperty", thunk_rr_get_output_property, true },
 	{ "XSetICValues", thunk_set_values, true },
 	{ "XSetIMValues", thunk_set_values, true },
 	{ "XVaCreateNestedList", thunk_nested_list, true },
