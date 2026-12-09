@@ -9,6 +9,8 @@ const char *cfm_status_string(enum cfm_status status)
 	case CFM_OK: return "ok";
 	case CFM_ERR_PEF: return "pef";
 	case CFM_ERR_ARCH: return "arch";
+	case CFM_ERR_NOT_M68K: return "not-m68k";
+	case CFM_ERR_M68K_IMPORTS: return "m68k-imports";
 	case CFM_ERR_NO_MAIN: return "no-main";
 	case CFM_ERR_INIT: return "init";
 	case CFM_ERR_MEMORY: return "memory";
@@ -70,6 +72,10 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 		return with_miss(e, pef_status_string(e->pef), buf, cap);
 	case CFM_ERR_ARCH:
 		return snprintf(buf, cap, "CFM-68K fragments are not supported (no 68K emulator)");
+	case CFM_ERR_NOT_M68K:
+		return snprintf(buf, cap, "this host runs CFM-68K fragments, and the fragment is a PowerPC one");
+	case CFM_ERR_M68K_IMPORTS:
+		return snprintf(buf, cap, "CFM-68K fragments that import symbols are not supported yet");
 	case CFM_ERR_NO_MAIN:
 		return snprintf(buf, cap, "the fragment has no main symbol");
 	case CFM_ERR_INIT:

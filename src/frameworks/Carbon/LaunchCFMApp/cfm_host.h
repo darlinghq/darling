@@ -24,7 +24,8 @@ struct cfm_host {
 	/* A zeroed, readable and writable region of length bytes (a nonzero multiple of CFM_PAGE_SIZE),
 	   page aligned, wholly below 4 GiB. Nonzero on success. */
 	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
-	/* Sets the protection (an or of enum cfm_prot) of a region that map returned. Nonzero on success. */
+	/* Sets the protection (an or of enum cfm_prot) of a region that map returned, or of whole pages inside one (cfm_m68k.c's guard
+	   page). Nonzero on success. */
 	int (*protect)(void *ctx, uint8_t *host, uint32_t length, unsigned prot);
 	/* Whether the Mach-O image at path (absolute, one of the images of a cfm_library_group) can be loaded. Nonzero if
 	   so. */
@@ -52,6 +53,11 @@ struct cfm_host {
 	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
 	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
 	enum cfm_resfork_status (*open_resource_file)(void *ctx, const char *path, int data_fork, char *err, size_t cap);
+	/* Nonzero if call runs the routine on the 68k engine (cfm_m68k.h) instead of the PowerPC thunk, which is what a CFM-68K
+	   fragment needs: cfm_prepare refuses one for a host that has 0 here. One host runs one kind of fragment. */
+	int runs_m68k;
+	/* Gives back a region that map returned. May be NULL in a host that never gives memory back. */
+	void (*unmap)(void *ctx, uint8_t *host, uint32_t length);
 };
 
 #endif

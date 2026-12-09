@@ -20,6 +20,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
 #include <CarbonCore/OSUtils.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Timer.h>
+#include <stdint.h>
 #include <pthread.h>
 #include <condition_variable>
 #include <deque>
@@ -54,6 +56,15 @@ CFStringRef CSCopyMachineName(void)
 		return nullptr;
 	name[sizeof(name) - 1] = 0;
 	return CFStringCreateWithCString(nullptr, name, kCFStringEncodingUTF8);
+}
+
+// The ticks (1/60 s) since the system started, counted from the same uptime clock as Microseconds. The result
+// wraps around like the 32-bit value it is.
+UInt32 TickCount(void)
+{
+	UnsignedWide uptime;
+	Microseconds(&uptime);
+	return (UInt32) (*reinterpret_cast<uint64_t*>(&uptime) * 60 / 1000000);
 }
 
 // ---- The Deferred Task Manager ----------------------------------------------------------------------

@@ -16,6 +16,10 @@ enum cfm_status cfm_run(const struct cfm_fragment *f, const struct cfm_host *hos
 	const struct pef_entry_points *e = &f->entries;
 
 	memset(err, 0, sizeof *err);
+	if (!e->main.present) {  /* a CFM-68K library is not run, it is called through cfm_find_export */
+		err->status = CFM_ERR_NO_MAIN;
+		return CFM_ERR_NO_MAIN;
+	}
 	if (e->init.present) {
 		int code = cfm_init_error(host->call(host->ctx, e->init.address, init_block));
 

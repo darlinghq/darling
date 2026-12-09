@@ -26,6 +26,7 @@
 #import <ModelIO/MDLAssetResolver.h>
 #import <ModelIO/MDLComponent.h>
 #import <ModelIO/MDLJointAnimation.h>
+#import <ModelIO/MDLMeshBuffer.h>
 #import <ModelIO/MDLMeshBufferAllocator.h>
 #import <ModelIO/MDLMeshBufferZone.h>
 #import <ModelIO/MDLMorphDeformerComponent.h>

@@ -30,6 +30,9 @@
  * simd_add, simd_sub, simd_mul (scalar, vector and matrix products),
  * simd_equal, simd_transpose, and for square matrices simd_determinant and
  * simd_inverse. simd_diagonal_matrix and simd_matrix build square matrices.
+ * matrix_multiply, matrix_transpose and matrix_invert are the older spellings
+ * of simd_mul (for a matrix and a vector, or two matrices), simd_transpose and
+ * simd_inverse.
  */
 
 /* Per (type, columns, rows) functions. */
@@ -59,11 +62,17 @@ SIMD_FN simd_##T##C simd_mul(simd_##T##R v, simd_##T##C##x##R m) {             \
     for (int i = 0; i < C; i++) r[i] = simd_dot(v, m.columns[i]);             \
     return r;                                                                 \
 }                                                                             \
+SIMD_FN simd_##T##R matrix_multiply(simd_##T##C##x##R m, simd_##T##C v) {      \
+    return simd_mul(m, v);                                                    \
+}                                                                             \
 SIMD_FN simd_##T##R##x##C simd_transpose(simd_##T##C##x##R m) {                \
     simd_##T##R##x##C r;                                                      \
     for (int c = 0; c < C; c++)                                               \
         for (int rr = 0; rr < R; rr++) r.columns[rr][c] = m.columns[c][rr];   \
     return r;                                                                 \
+}                                                                             \
+SIMD_FN simd_##T##R##x##C matrix_transpose(simd_##T##C##x##R m) {             \
+    return simd_transpose(m);                                                 \
 }                                                                             \
 SIMD_FN bool simd_equal(simd_##T##C##x##R a, simd_##T##C##x##R b) {           \
     for (int c = 0; c < C; c++)                                               \
@@ -78,6 +87,9 @@ SIMD_FN simd_##T##K##x##R simd_mul(simd_##T##C##x##R a, simd_##T##K##x##C b) { \
     simd_##T##K##x##R r;                                                      \
     for (int i = 0; i < K; i++) r.columns[i] = simd_mul(a, b.columns[i]);     \
     return r;                                                                 \
+}                                                                             \
+SIMD_FN simd_##T##K##x##R matrix_multiply(simd_##T##C##x##R a, simd_##T##K##x##C b) { \
+    return simd_mul(a, b);                                                    \
 }
 
 #define SIMD_MATRIX_ALL_ROWS(T, C)                                            \
@@ -104,7 +116,8 @@ SIMD_MATRIX_ALL(double)
  */
 
 #define SIMD_SQUARE(T, N, SUFFIX)                                             \
-SIMD_FN simd_##T##N##x##N simd_inverse(simd_##T##N##x##N m) { return __invert_##SUFFIX(m); }
+SIMD_FN simd_##T##N##x##N simd_inverse(simd_##T##N##x##N m) { return __invert_##SUFFIX(m); }\
+SIMD_FN simd_##T##N##x##N matrix_invert(simd_##T##N##x##N m) { return simd_inverse(m); }
 
 SIMD_SQUARE(float, 2, f2)
 SIMD_SQUARE(float, 3, f3)

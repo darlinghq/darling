@@ -10,10 +10,6 @@
 #   SWIFT_TOOLCHAIN   Root of a Swift toolchain, i.e. the directory that contains usr/bin/swiftc (or the usr
 #                     directory itself). Leave empty to search $SWIFT_TOOLCHAIN in the environment,
 #                     /opt/swift-*, /usr/local/swift*, and then PATH. Set it to OFF to skip the overlays.
-#   SWIFT_TOOLCHAIN_DOWNLOAD
-#                     ON: when SWIFT_TOOLCHAIN is empty, use the Linux Swift release that darling-swift is built
-#                     with, downloaded (SHA-256 checked) into SWIFT_TOOLCHAIN_DOWNLOAD_DIR on the first configure
-#                     and reused afterwards. OFF (default): never download anything.
 #   SWIFT_TOOLCHAIN_REQUIRED
 #                     ON: stop configuring with an error when the overlays would be skipped, instead of a warning.
 #
@@ -23,6 +19,8 @@
 #   SWIFT_TOOLCHAIN_USR       the toolchain's usr directory (holds bin/, lib/swift, lib/clang)
 #   SWIFT_TOOLCHAIN_VERSION   version reported by swiftc
 #
+# Nothing is downloaded: the toolchain comes from swift.org (or a distribution) and is installed by hand.
+#
 # The compiler only needs to run on the build host: the overlays are cross-compiled for macOS from the
 # stdlib module interfaces kept next to the Swift runtime in the swift submodule, not from the toolchain's
 # own (Linux) stdlib.
@@ -31,7 +29,6 @@ set(SWIFT_TOOLCHAIN "" CACHE STRING
 	"Swift toolchain used to build the Swift SDK overlays (root directory, empty to auto-detect, OFF to skip)")
 # Explicit executable takes precedence over automatic root/PATH search; OFF still disables overlays.
 set(SWIFT_COMPILER_EXECUTABLE "" CACHE FILEPATH "Explicit host Swift compiler/legacy driver executable")
-option(SWIFT_TOOLCHAIN_DOWNLOAD "Download the Swift toolchain that builds the Swift SDK overlays (see cmake/swift_toolchain_download.cmake)" OFF)
 option(SWIFT_TOOLCHAIN_REQUIRED "Fail to configure, instead of warning, when the Swift SDK overlays (including Combine.framework) would be skipped" OFF)
 set(SWIFT_TOOLCHAIN_MIN_VERSION "6.3" CACHE INTERNAL "Oldest Swift compiler that can read the shipped stdlib interfaces")
 
@@ -51,9 +48,8 @@ macro(_swift_toolchain_skip reason)
 			"To build them, use the Linux Swift toolchain that darling-swift names in src/external/swift/version.txt "
 			"(Swift ${SWIFT_TOOLCHAIN_MIN_VERSION} or newer works), for example swift-6.3.3-RELEASE-debian12.tar.gz (x86_64) or "
 			"swift-6.3.3-RELEASE-debian12-aarch64.tar.gz from "
-			"https://download.swift.org, and either unpack it and pass -DSWIFT_TOOLCHAIN=<unpacked directory>, or pass "
-			"-DSWIFT_TOOLCHAIN_DOWNLOAD=ON to fetch it into the build directory. The Foundation overlay also needs the "
-			"submodules src/external/swift-foundation and src/external/swift-cmark.\n"
+			"https://download.swift.org, unpack it and pass -DSWIFT_TOOLCHAIN=<unpacked directory>. The Foundation overlay "
+			"also needs the submodules src/external/swift-foundation and src/external/swift-cmark.\n"
 			"Pass -DSWIFT_TOOLCHAIN=OFF to build without the overlays on purpose, or -DSWIFT_TOOLCHAIN_REQUIRED=ON to make "
 			"this an error.")
 		if (SWIFT_TOOLCHAIN_REQUIRED)
@@ -67,12 +63,6 @@ macro(_swift_toolchain_skip reason)
 	unset(SWIFT_TOOLCHAIN_USR)
 	unset(SWIFT_TOOLCHAIN_VERSION)
 endmacro()
-
-if (SWIFT_TOOLCHAIN_DOWNLOAD AND "${SWIFT_TOOLCHAIN}" STREQUAL "" AND NOT SWIFT_COMPILER_EXECUTABLE)
-	include("${CMAKE_CURRENT_LIST_DIR}/swift_toolchain_download.cmake")
-	# From here on, the downloaded toolchain is the one that SWIFT_TOOLCHAIN names
-	set(SWIFT_TOOLCHAIN "${SWIFT_TOOLCHAIN_DOWNLOADED_ROOT}")
-endif()
 
 if (SWIFT_TOOLCHAIN MATCHES "^(OFF|NO|FALSE|0|N)$")
 	_swift_toolchain_skip("disabled by SWIFT_TOOLCHAIN=${SWIFT_TOOLCHAIN}")

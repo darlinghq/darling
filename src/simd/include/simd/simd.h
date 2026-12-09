@@ -19,6 +19,7 @@
 #ifndef SIMD_H
 #define SIMD_H
 
+#include <math.h>
 #include <simd/vector.h>
 #include <simd/matrix_types.h>
 #include <simd/matrix.h>

@@ -240,6 +240,14 @@ target_include_directories(test_cfm_launch PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_launch PRIVATE cfm_core)
 add_test(NAME cfm_launch COMMAND test_cfm_launch)
 
+# CFM-68K containers (tests/ppc-cfm/fixture_m68k.h) through cfm_prepare on the posix host: no 68k code runs here
+add_executable(test_cfm_m68k_launch ${CFM_DIR}/check_m68k_launch.c)
+target_compile_options(test_cfm_m68k_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_m68k_launch PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_m68k_launch PRIVATE cfm_core)
+add_test(NAME cfm_m68k_launch COMMAND test_cfm_m68k_launch)
+set_tests_properties(cfm_m68k_launch PROPERTIES SKIP_RETURN_CODE 77)
+
 # The thunk words are compared with the bytes of the ppc toolchain's assembler (tools/ppc-toolchain), found through the
 # DARLING_PPC_TOOLCHAIN directory in the environment of ctest or else on PATH; without it the test reports SKIP (exit 77)
 # after its other checks pass, it does not pass silently.

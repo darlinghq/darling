@@ -10,7 +10,9 @@
    The real LaunchCFMApp differs from this host in three places: dlsym of libSystem instead of the stub, mmap
    instead of the arena, and cfm_call.s (which also builds the fragment initialization block) instead of
    host_call. */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "pefrun.h"
 
 #include <stdio.h>
@@ -26,6 +28,8 @@
 
 uint32_t darling_ppc_abi_version(void);
 void darling_ppc_run(struct emu_ppc_cpu *cpu, const struct emu_ppc_host_ops *ops);
+void darling_ppc_invalidate(uint64_t start, uint64_t length);
+void darling_ppc_protect(uint64_t start, uint64_t length, int prot);
 
 /* One flat arena at a fixed guest address (a guest address is a host address): the return trap, the stubs and
    vectors, the sections, and the stack at the top. */
@@ -131,6 +135,7 @@ void pefrun_reset(void)
 
 	for (i = 0; i < pefrun.region_count; i++)  /* the last fragment's regions were protected */
 		mprotect(pefrun.regions[i].host, round_up(pefrun.regions[i].length, host_page), PROT_READ | PROT_WRITE);
+	darling_ppc_protect(ARENA_BASE, arena_size, PROT_READ | PROT_WRITE);
 	memset(arena, 0, arena_size);
 	memset(&pefrun, 0, sizeof pefrun);
 	bridge_count = 0;
@@ -142,6 +147,7 @@ void pefrun_reset(void)
 	section_next = SECTIONS_AT + (resets++ % 16) * 0x2000;
 	pefrun_put32(pefrun_host(RETURN_TRAP), INSN_LI_R0 | TRAP_RETURN);
 	pefrun_put32(pefrun_host(RETURN_TRAP + 4), INSN_SC);
+	darling_ppc_invalidate(ARENA_BASE, arena_size);
 }
 
 /* The record has room for the fixtures; running out is the harness's bug, not a result */
@@ -336,13 +342,29 @@ static int to_host_prot(unsigned prot)
 static int host_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
 	unsigned i;
+	uint32_t aligned = round_up(length, host_page);
+	int host_prot = to_host_prot(prot);
 
 	(void)ctx;
-	for (i = 0; i < pefrun.region_count; i++)
-		if (pefrun.regions[i].host == host && pefrun.regions[i].length == length) {
+	for (i = 0; i < pefrun.region_count; i++) {
+		uint8_t *r = pefrun.regions[i].host;
+
+		if (r == host && pefrun.regions[i].length == length) {
+			if (mprotect(host, aligned, host_prot) != 0)
+				return 0;
 			pefrun.regions[i].prot = prot;
-			return mprotect(host, round_up(length, host_page), to_host_prot(prot)) == 0;
+			darling_ppc_protect((uint64_t)(uintptr_t)host, aligned, host_prot);
+			return 1;
 		}
+		/* some pages inside a region (cfm_m68k.c protects a guard page and its stub page that way); the record keeps the
+		   protection of the region as a whole */
+		if (host >= r && host + length <= r + round_up(pefrun.regions[i].length, host_page)) {
+			if (mprotect(host, aligned, host_prot) != 0)
+				return 0;
+			darling_ppc_protect((uint64_t)(uintptr_t)host, aligned, host_prot);
+			return 1;
+		}
+	}
 	return 0;
 }
 
@@ -364,9 +386,15 @@ void pefrun_patch(uint32_t guest, uint32_t word)
 		uint8_t *r = pefrun.regions[i].host;
 
 		if (pefrun_host(guest) >= r && pefrun_host(guest) + 4 <= r + pefrun.regions[i].length) {
-			mprotect(r, round_up(pefrun.regions[i].length, host_page), PROT_READ | PROT_WRITE);
+			uint32_t aligned = round_up(pefrun.regions[i].length, host_page);
+			int orig_prot = to_host_prot(pefrun.regions[i].prot);
+
+			mprotect(r, aligned, PROT_READ | PROT_WRITE);
+			darling_ppc_protect((uint64_t)(uintptr_t)r, aligned, PROT_READ | PROT_WRITE);
 			pefrun_put32(pefrun_host(guest), word);
-			mprotect(r, round_up(pefrun.regions[i].length, host_page), to_host_prot(pefrun.regions[i].prot));
+			darling_ppc_invalidate(guest, 4);
+			mprotect(r, aligned, orig_prot);
+			darling_ppc_protect((uint64_t)(uintptr_t)r, aligned, orig_prot);
 			return;
 		}
 	}
@@ -607,6 +635,7 @@ static void host_flush(void *ctx, uint32_t address, uint32_t length)
 			&& pefrun_host(address) < pefrun.regions[i].host + pefrun.regions[i].length)
 			pefrun.flushes[k].prot = pefrun.regions[i].prot;
 	pefrun.flush_count++;
+	darling_ppc_invalidate(address, length);
 }
 
 static void host_at_exit(void *ctx, uint32_t tvect)
