@@ -109,6 +109,41 @@ PostEvent	darling	IM's result codes and the system event mask, then Darling's Po
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
 OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
 FlushEvents	darling	Darling's FlushEvents	fn=ClassicFlushEvents
+# The Toolbox Utilities, the fixed-point maths and the string, cursor and picture helpers: CarbonCore, QuickDraw and HIServices calls that
+# already have the classic signatures. Tested on 68k programs by tests/m68k-classic/check_glue_68k.c.
+BitAnd	darling
+BitOr	darling
+BitXor	darling
+BitNot	darling
+BitShift	darling
+BitTst	darling
+BitSet	darling
+BitClr	darling
+HiWord	darling
+LoWord	darling
+FixRatio	darling
+FixMul	darling
+FixDiv	darling
+FixRound	darling
+Fix2Long	darling
+Long2Fix	darling
+Fix2Frac	darling
+Frac2Fix	darling
+FracMul	darling
+FracDiv	darling
+FracSqrt	darling
+FracSin	darling
+FracCos	darling
+FixATan2	darling
+NewString	darling
+SetString	darling
+GetString	darling
+Munger	darling
+GetCursor	darling
+GetPicture	darling
+GetIcon	darling
+PackBits	darling
+UnpackBits	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
