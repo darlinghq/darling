@@ -104,7 +104,9 @@ static void test_model(enum classic_model model)
 	wr32(&e, tb_slot, orig);
 
 	// Fault on bad src pointer through classic_dispatch.s rolls back SP/PC and leaves dst/env untouched
-	const uint32_t bad = 0x50000000u;
+	// the 68000 and 68010 have a 24-bit address bus, so the engine drops the top byte of a guest address for them: a pointer that
+	// is unmapped there has to lie within 24 bits
+	const uint32_t bad = model == CLASSIC_MODEL_68000 || model == CLASSIC_MODEL_68010 ? 0x00F00000u : 0x50000000u;
 	put_x80(&e, a, 0x3FFFu, 0x8000000000000000ULL); // 1.0
 	wr16(&e, 0x0A4Au, 0x2000u);
 	eng_start(&e, APP(&e), 0);
