@@ -36,6 +36,10 @@ static const char kBootVolumeName[] = "Macintosh HD";
 // a path. Only directories this process has looked at can be found.
 void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID);
 bool dirNodeIDToPath(uint32_t nodeID, std::string& path);
+
+// The default directory, which HSetVol sets and a directory ID of 0 names in the calls that take one: the working directory of the
+// process until HSetVol is called (FileManagerHFS.cpp).
+std::string hfsDefaultDirectory();
 OSErr fsSpecError(int err);
 
 // The path an FSRef stands for (FileManager.cpp)

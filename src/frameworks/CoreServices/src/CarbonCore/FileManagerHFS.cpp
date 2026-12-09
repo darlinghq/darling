@@ -57,7 +57,7 @@ static std::mutex g_hfsLock;
 static std::string g_defaultDirectoryPath;                   // set by HSetVol; the working directory until then
 static std::map<uint32_t, std::string> g_fileIDs;           // file IDs handed out, to find the files again
 
-static std::string defaultDirectory()
+std::string hfsDefaultDirectory()
 {
 	std::lock_guard<std::mutex> lock(g_hfsLock);
 	if (!g_defaultDirectoryPath.empty())
@@ -92,7 +92,7 @@ static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 {
 	if (dirID == 0)
 	{
-		path = defaultDirectory();
+		path = hfsDefaultDirectory();
 		return noErr;
 	}
 	if (dirID == fsRtDirID)
@@ -1154,7 +1154,7 @@ OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID)
 	if (vRefNum)
 		*vRefNum = kBootVolumeRefNum;
 	if (dirID)
-		*dirID = (SInt32) directoryNodeID(defaultDirectory());
+		*dirID = (SInt32) directoryNodeID(hfsDefaultDirectory());
 	return noErr;
 }
 
