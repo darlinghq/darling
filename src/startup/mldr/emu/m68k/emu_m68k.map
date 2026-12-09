@@ -7,6 +7,10 @@
 		m68k_alloc_count;
 		m68k_fault_address;
 		m68k_clock_sync;
+		m68k_trace_enabled;
+		m68k_trace_set_lowmem_map;
+		m68k_trace_set_traps;
+		m68k_trace_dump;
 	local:
 		*;
 };

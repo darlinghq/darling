@@ -26,7 +26,7 @@ target_compile_definitions(moira PUBLIC MOIRA_EMULATE_ICACHE=false MOIRA_EMULATE
 
 # libdarling-m68k.so: the C interface of emu_m68k.h. Only that interface is exported (emu_m68k.map), so that the
 # engine's operator new, whose blocks are above 4 GiB, never replaces the process's own.
-add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp)
+add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp)
 set_target_properties(darling-m68k PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON
@@ -62,6 +62,14 @@ if (TARGET classic_image)
 	target_link_libraries(classic_segload_test PRIVATE darling-m68k classic_image)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
+
+	# R1 runtime trap and unlisted low-memory trace tests on this engine with Classic metadata.
+	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
+	target_include_directories(classic_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_trace_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_trace_test PRIVATE darling-m68k classic_image)
+	add_test(NAME classic_trace COMMAND classic_trace_test)
+	set_tests_properties(classic_trace PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
