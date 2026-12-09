@@ -21,6 +21,7 @@
 #include <arm/cpu_capabilities.h>
 #else
 #include <i386/cpu_capabilities.h>
+#include <darling/commpage_caps.h>
 #endif
 
 static const char* SIGNATURE32 = "commpage 32-bit";
@@ -172,6 +173,10 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	if (*ncpus == 1)
 		my_caps |= kUP;
 
+#if DARLING_EMU_GUEST_PPC && defined(__x86_64__)
+	// the PowerPC programs this mldr runs: arch(1), Launch Services and posix_spawn ask the commpage
+	my_caps |= DARLING_COMMPAGE_CAP_PPC_GUEST;
+#endif
 	*cpu_caps = (uint32_t) my_caps;
 	*cpu_caps64 = my_caps;
 
