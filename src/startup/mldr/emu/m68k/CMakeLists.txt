@@ -96,6 +96,15 @@ if (TARGET classic_image)
 	add_test(NAME classic_trace COMMAND classic_trace_test)
 	set_tests_properties(classic_trace PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
+	# The generated trap glue on 68k programs: hand-encoded routines call the traps trap-status.tsv serves with Darling functions,
+	# through the dispatcher and classic_glue_find, over the weak stand-ins of those functions (classic_glue_mocks.c).
+	add_executable(classic_glue_68k_test ${M68K_ROOT}/tests/m68k-classic/check_glue_68k.c)
+	target_include_directories(classic_glue_68k_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_glue_68k_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_glue_68k_test PRIVATE darling-m68k-elf classic_glue classic_image)
+	add_test(NAME classic_glue_68k COMMAND classic_glue_68k_test)
+	set_tests_properties(classic_glue_68k PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
 	add_executable(classic_sane_test ${M68K_ROOT}/tests/m68k-classic/check_sane.c)
 	target_include_directories(classic_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_sane_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)

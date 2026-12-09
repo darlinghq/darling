@@ -62,71 +62,120 @@ float FractToFloat(Fract f)
 	return float(f) / Darling::FractRatio;
 }
 
+// The fixed-point operations are integer arithmetic on 64 bits: Fixed has 16 fraction bits and Fract 30, and a result that does not
+// fit saturates to $7FFFFFFF or $80000000 as Inside Macintosh's Toolbox Utilities documents for the conversions and for FracMul.
+
+static int32_t saturate(int64_t v)
+{
+	return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : int32_t(v);
+}
+
+// v / 2^bits rounded to the nearest integer, halves toward positive infinity (the arithmetic shift of v + half).
+static int64_t roundShift(int64_t v, int bits)
+{
+	return (v + (int64_t(1) << (bits - 1))) >> bits;
+}
+
+// (a * b) / 2^bits, rounded to the nearest; the choice of rounding is GUESS TU1 (src/frameworks/Carbon/Classic/GUESS.tsv): the documentation does not give it.
+static int32_t mulShift(int32_t a, int32_t b, int bits)
+{
+	return saturate(roundShift(int64_t(a) * int64_t(b), bits));
+}
+
+// (a * 2^bits) / b, rounded to the nearest, halves away from zero (GUESS TU1). A zero divisor gives the saturated value of the sign of a
+// (zero for 0 / 0: GUESS TU2).
+static int32_t divShift(int32_t a, int32_t b, int bits)
+{
+	if (b == 0)
+		return a > 0 ? INT32_MAX : a < 0 ? INT32_MIN : 0;
+	uint64_t num = (a < 0 ? uint64_t(-int64_t(a)) : uint64_t(a)) << bits;
+	uint64_t den = b < 0 ? uint64_t(-int64_t(b)) : uint64_t(b);
+	int64_t q = int64_t((num + den / 2) / den);
+	return saturate((a < 0) != (b < 0) ? -q : q);
+}
+
 Fixed FixRatio(short n, short denominator)
 {
-	float f = float(n) / float(denominator);
-	return FloatToFixed(f);
+	return divShift(n, denominator, 16);
 }
 
 Fixed FixMul(Fixed a, Fixed b)
 {
-	float f = FixedToFloat(a) * FixedToFloat(b);
-	return FloatToFixed(f);
+	return mulShift(a, b, 16);
 }
 
+// Rounded to the nearest, halves up (4.5 gives 5 and -3.5 gives -3); a result beyond an INTEGER saturates (GUESS TU3).
 short FixRound(Fixed f)
 {
-	return f >> 16;
+	int64_t v = roundShift(f, 16);
+	return v > INT16_MAX ? INT16_MAX : short(v);
 }
 
+// Fract has 30 fraction bits and Fixed 16, so the value is shifted by 14 (saturating on the way up, rounding on the way down).
 Fract Fix2Frac(Fixed f)
 {
-	return f << 14;
+	return saturate(int64_t(f) * (int64_t(1) << 14));
 }
 
+// The nearest LONGINT; halves go to the one with the higher absolute value.
 int32_t Fix2Long(Fixed f)
 {
-	return f >> 16;
+	int64_t v = f;
+	return int32_t(v < 0 ? -((-v + 0x8000) >> 16) : (v + 0x8000) >> 16);
 }
 
 Fixed Long2Fix(int32_t v)
-{ 
-	return Darling::checkNumberBounds(int64_t(v) * Darling::FixedRatio);
+{
+	return saturate(int64_t(v) * Darling::FixedRatio);
 }
 
 Fixed Frac2Fix(Fract f)
 {
-	return Darling::checkNumberBounds(f * 0x4000);
+	return saturate(roundShift(f, 14));
 }
 
 Fract FracMul(Fract x, Fract y)
 {
-	return FloatToFract(FractToFloat(x) * FractToFloat(y));
+	return mulShift(x, y, 30);
 }
 
 Fixed FixDiv(Fixed x, Fixed y)
 {
-	return FloatToFixed(FixedToFloat(x) / FixedToFloat(y));
+	return divShift(x, y, 16);
 }
 
 Fract FracDiv(Fract x, Fract y)
 {
-	return FloatToFract(FractToFloat(x) / FractToFloat(y));
+	return divShift(x, y, 30);
 }
 
+// The argument is read as unsigned, 0 up to 4 - 2^-30, and the root is unsigned, 0 up to 2: the integer square root of x * 2^30.
 Fract FracSqrt(Fract x)
 {
-	return FloatToFract(sqrtf(FractToFloat(x)));
+	uint64_t n = uint64_t(uint32_t(x)) << 30;
+	uint64_t root = 0, bit = uint64_t(1) << 62;
+
+	while (bit > n)
+		bit >>= 2;
+	for (; bit != 0; bit >>= 2) {
+		if (n >= root + bit) {
+			n -= root + bit;
+			root = (root >> 1) + bit;
+		} else
+			root >>= 1;
+	}
+	return int32_t(uint32_t(root));
 }
 
+// The angle is a Fixed number of radians; the result is the Fract sine or cosine.
 Fract FracSin(Fixed x)
 {
-	return FloatToFract(sinf(FractToFloat(x)));
+	return FloatToFract(sinf(FixedToFloat(x)));
 }
 
 Fract FracCos(Fixed x)
 {
-	return FloatToFract(cosf(FractToFloat(x)));
+	return FloatToFract(cosf(FixedToFloat(x)));
 }
 
 Fixed FixATan2(int32_t x, int32_t y)

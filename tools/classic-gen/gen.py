@@ -335,6 +335,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--mapping", help="TSV: trap name, absent|classic|darling|todo (committed by G2/L2)")
     ap.add_argument("--glue", help="write the C glue of the darling traps to this file (plan task G2)")
+    ap.add_argument("--mocks", help="with --glue: also write weak host-test stand-ins of the Darling functions the glue calls")
     ap.add_argument("--check", help="with --glue: also write the ppc-slice check of the glue's assumptions to this file")
     ap.add_argument("--check-header", action="append", default=[], help="a Darling header the check includes (repeatable)")
     a = ap.parse_args(argv)
@@ -352,6 +353,7 @@ def main(argv=None):
             glue = Glue(ty, hints)
             text = glue.emit(traps)
             check = glue.emit_check(a.check_header) if a.check else None
+            mocks = glue.emit_mocks() if a.mocks else None
         except (GlueError, ValueError) as ex:
             sys.exit("classic-gen: glue: %s" % ex)
         with open(a.glue, "w") as g:
@@ -359,6 +361,9 @@ def main(argv=None):
         if check:
             with open(a.check, "w") as g:
                 g.write(check)
+        if mocks:
+            with open(a.mocks, "w") as g:
+                g.write(mocks)
     one = emit_traps(a.out, traps, inl, disps, ty)
     imps = cfm68k.imports(entries, ty, guessed)
     cfm68k.emit(a.out, imps)
