@@ -31,6 +31,7 @@ int main(void)
 	CHECK("Ticks starts at 0", classic_get32(lm + 0x16A) == 0);
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
 	CHECK("WindowList is empty", classic_get32(lm + 0x9D6) == 0);
+	CHECK("SysEvtMask enables mouse, key down, auto key and disk events", classic_get16(lm + 0x144) == 0x00AE);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	classic_image_free(&img);
 

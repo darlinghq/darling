@@ -9,6 +9,7 @@
 #include "elfcalls.h"
 #include "threads.h"
 #include "native_fork.h"
+#include "dlopen_host.h"
 #include "../loader.h"
 #include <sys/un.h>
 #include <sys/socket.h>
@@ -19,7 +20,7 @@
 
 static void* dlopen_simple(const char* name)
 {
-	return dlopen(name, RTLD_LAZY);
+	return dlopen_host(name);
 }
 
 static void* dlopen_fatal(const char* name)

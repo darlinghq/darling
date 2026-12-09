@@ -1,0 +1,20 @@
+# The 68k engine of the classic Mac OS layer, libdarling-m68k.so (emu/m68k), through libdarling-m68k.dylib (src/native).
+# Run the generator from this directory, with the built library on HOSTLIB_GEN_LIBDIR:
+#   HOSTLIB_GEN_LIBDIR=<build>/src/startup/mldr/emu/m68k ./hostlib-gen.py m68k.hostlib gen/m68k.c
+library m68k
+soname libdarling-m68k.so
+cflags -I../m68k
+include <emu_m68k.h>
+
+# The header has the engine's interface only (its test counters are in emu_m68k_test.h).
+#
+# m68k_ctx is an incomplete type, so the context is an opaque handle. The addresses (the low-memory block, the stub
+# page, the register block) are uint32_t: a guest address is the host address, and the engine reads the guest's
+# big-endian memory itself, so nothing is converted. The engine allocates the context with mmap and operator new above
+# 4 GiB, where a guest pointer cannot be; the bridge keeps a stand-in for it until m68k_destroy releases it.
+#
+# This table is right on any host only because every argument and result is a uint32_t or the handle. The generator
+# parses the i386 layouts with the host's own C headers, and an aarch64 host's say 64 bits (so uint64_t and long are
+# 4 bytes in the i386 column there): a function that took a 64-bit integer or a struct would need the table generated on
+# an x86_64 host.
+fn m68k_destroy 1:release

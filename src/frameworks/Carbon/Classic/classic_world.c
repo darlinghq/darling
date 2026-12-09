@@ -4,6 +4,7 @@
    A5 world: Inside Macintosh: Processes, Segment Manager (chapter 7), "The Jump Table" and Figure 7-2:
    'CODE' 0 is four longs (size above A5, size of globals, length of the jump table, A5 offset of the jump
    table) followed by the jump table, which is copied to that offset from A5. */
+#include <limits.h>
 #include <string.h>
 
 #include "classic_be.h"
@@ -40,6 +41,9 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 	img->size_flags = classic_get16(d);
 	img->partition_size = classic_get32(d + 2);
 	img->partition_min = classic_get32(m + 6);
+	if (img->partition_size > (uint32_t)INT32_MAX || img->partition_min > (uint32_t)INT32_MAX)
+		return classic_fail(err, CLASSIC_ERR_RESOURCE, "the SIZE resource asks for a partition over 2 GiB (preferred %u, minimum %u), "
+			"which does not fit a signed 32-bit Size", img->partition_size, img->partition_min);
 	if (!(img->size_flags & SIZE_32BIT_COMPATIBLE))
 		host->warn(host->ctx, "the SIZE resource does not set is32BitCompatible: running it with a 32-bit address space anyway");
 	if (img->partition_size == 0 || img->partition_size < img->partition_min)

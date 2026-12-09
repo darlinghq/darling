@@ -18,6 +18,7 @@ void classic_mirror_init(struct classic_mirror *m, const struct classic_carbon *
 	m->carbon = carbon;
 	m->lm = lm;
 	m->mem = mem;
+	m->qd = NULL;
 	m->res_load = RES_LOAD_TRUE;  /* Carbon starts with resources loading */
 	m->cur_map = carbon->cur_res_file(carbon->ctx);
 	classic_LMSetCurMap(lm, m->cur_map);
@@ -28,6 +29,11 @@ void classic_mirror_init(struct classic_mirror *m, const struct classic_carbon *
 	m->res_err = carbon->res_error(carbon->ctx);
 	classic_LMSetMemErr(lm, m->mem_err);
 	classic_LMSetResErr(lm, m->res_err);
+}
+
+void classic_mirror_attach_qd(struct classic_mirror *m, struct classic_grafport *qd)
+{
+	m->qd = qd;
 }
 
 void classic_mirror_before(struct classic_mirror *m)
@@ -53,6 +59,8 @@ void classic_mirror_before(struct classic_mirror *m)
 	m->cur_map = map;
 	m->res_load = load;
 	m->the_zone = zone;
+	if (m->qd)
+		classic_grafport_before(m->qd);
 }
 
 /* A value low memory holds that differs from the baseline `before` left was stored by the 68k during the call (a callback
@@ -99,17 +107,6 @@ void classic_mirror_after(struct classic_mirror *m)
 		m->res_err = c->res_error(c->ctx);
 		classic_LMSetResErr(m->lm, m->res_err);
 	}
-}
-
-const struct classic_glue *classic_mirror_call(struct classic_mirror *m, const struct classic_glue_env *env, uint16_t trap_word,
-	struct classic_regs *regs)
-{
-	const struct classic_glue *g = classic_glue_find(trap_word);
-
-	if (!g)
-		return NULL;
-	classic_mirror_before(m);
-	g->fn(env, regs);
-	classic_mirror_after(m);
-	return g;
+	if (m->qd)
+		classic_grafport_after(m->qd);
 }

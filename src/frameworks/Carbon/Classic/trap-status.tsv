@@ -13,10 +13,16 @@
 # pointer fields of the record (a parameter block) an argument points at that are translated like the arguments: a
 # record with data pointers needs the hint, because a field such as ioMisc is sometimes an integer. ptrs=none says the
 # callee only uses the record's address and never reads through it, so nothing is translated.
+# regs=<register>,... gives the argument registers (one per argument, the result in D0) of a trap that Multiversal defines only as
+# an opaque Executor stub, such as PostEvent.
 # A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
 Unimplemented	classic	the entry every absent slot shares; it must not be absent
-GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c); also the slot of GetOSTrapAddress and GetToolTrapAddress, whose trap words differ only in flag bits
-SetTrapAddress	classic	likewise SetOSTrapAddress and SetToolTrapAddress
+GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c)
+GetOSTrapAddress	classic	Trap Manager variant served by classic_trapaddr.c
+GetToolTrapAddress	classic	Trap Manager variant served by classic_trapaddr.c
+SetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c)
+SetOSTrapAddress	classic	Trap Manager variant served by classic_trapaddr.c
+SetToolTrapAddress	classic	Trap Manager variant served by classic_trapaddr.c
 LoadSeg	classic	segment loader, plan task L3
 UnloadSeg	classic	segment loader, plan task L3
 GetAppParms	classic	segment loader, plan task L3
@@ -25,6 +31,17 @@ HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
 DrawString	darling	QuickDraw over Darling's QD
+OpenPort	darling	QuickDraw shadow GrafPort in caller storage (task T1a)	fn=classic_OpenPort ptrs=none
+InitPort	darling		fn=classic_InitPort ptrs=none
+ClosePort	darling		fn=classic_ClosePort ptrs=none
+OpenCPort	darling	QuickDraw shadow CGrafPort in caller storage (task T1a)	fn=classic_OpenCPort ptrs=none
+InitCPort	darling		fn=classic_InitCPort ptrs=none
+CloseCPort	darling		fn=classic_CloseCPort ptrs=none
+SetPort	darling		fn=classic_SetPort ptrs=none
+GetPort	darling		fn=classic_GetPort
+PortSize	darling	QuickDraw port geometry over Darling's QD
+MovePortTo	darling
+SetOrigin	darling
 NewWindow	todo	needs the shadow window record (T1b)
 GetSharedLibrary	absent	CFM API for 68k code lands with C7
 FindSymbol	absent	C7
@@ -55,7 +72,7 @@ PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
 PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
 PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
-TickCount	darling
+TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
 NewHandleSys	darling	system zone: not charged to the partition	fn=classic_NewHandleSys
@@ -76,3 +93,36 @@ CompactMemSys	darling		fn=classic_CompactMemSys
 PurgeMem	darling		fn=classic_PurgeMem
 PurgeMemSys	darling		fn=classic_PurgeMemSys
 StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
+# The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
+# because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
+# line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C42).
+GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
+Button	darling		fn=ClassicButton
+StillDown	darling		fn=ClassicStillDown
+WaitMouseUp	darling		fn=ClassicWaitMouseUp
+GetMouse	darling		fn=ClassicGetMouse
+SystemTask	darling	no desk accessories: the run-loop pass is all there is to do	fn=ClassicSystemTask
+SystemClick	darling	no desk accessories: FindWindow never answers inSysWindow, and the function never reads the window	fn=ClassicSystemClick ptrs=none
+SystemEdit	darling	no desk accessories: no one takes the edit command	fn=ClassicSystemEdit
+KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
+PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
+GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
+OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
+FlushEvents	darling	Darling's FlushEvents	fn=ClassicFlushEvents
+# SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
+ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
+ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
+ROMlib_Fmulx	classic	SANE Pack4 arithmetic, plan task T6a
+ROMlib_Fdivx	classic	SANE Pack4 arithmetic, plan task T6a
+ROMlib_Fcmpx	classic	SANE Pack4 comparison, plan task T6a
+ROMlib_FcpXx	classic	SANE Pack4 signaling comparison, plan task T6a
+ROMlib_Fremx	classic	SANE Pack4 remainder, plan task T6a
+ROMlib_FnegX	classic	SANE Pack4 negate, plan task T6a
+ROMlib_FabsX	classic	SANE Pack4 absolute value, plan task T6a
+ROMlib_Fcpysgnx	classic	SANE Pack4 copy sign, plan task T6a
+ROMlib_FsqrtX	classic	SANE Pack4 square root, plan task T6a
+ROMlib_FnextX	classic	SANE Pack4 nextafter, plan task T6a
+ROMlib_FrintX	classic	SANE Pack4 round to integer, plan task T6a
+ROMlib_FtintX	classic	SANE Pack4 truncate to integer, plan task T6a
+ROMlib_FscalbX	classic	SANE Pack4 binary scale, plan task T6a
+ROMlib_FlogbX	classic	SANE Pack4 binary exponent, plan task T6a

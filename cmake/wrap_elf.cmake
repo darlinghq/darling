@@ -31,7 +31,11 @@ function(wrap_elf name elfname)
 	endif ()
 
 	set(_wrap_elfname "${elfname}")
-	if (NOT IS_ABSOLUTE "${_wrap_elfname}" AND NOT EXISTS "${_wrap_elfname}")
+	# a library Darling builds itself, $<TARGET_FILE:target>: wrapgen runs after the target is linked
+	set(_wrap_elf_depends "")
+	if (_wrap_elfname MATCHES "^\\$<TARGET_FILE:([^>]+)>$")
+		set(_wrap_elf_depends ${CMAKE_MATCH_1})
+	elseif (NOT IS_ABSOLUTE "${_wrap_elfname}" AND NOT EXISTS "${_wrap_elfname}")
 		get_filename_component(_wrap_elf_base "${_wrap_elfname}" NAME_WE)
 		string(REGEX REPLACE "^lib" "" _wrap_elf_libname "${_wrap_elf_base}")
 		find_library(_WRAP_ELF_${name}_PATH NAMES ${_wrap_elf_libname} ${_wrap_elf_base} ${_wrap_elfname} NAMES_PER_DIR)
@@ -50,7 +54,7 @@ function(wrap_elf name elfname)
 				${CMAKE_CURRENT_BINARY_DIR}/${name}_vars.h
 				${availability}
 		DEPENDS
-			wrapgen
+			wrapgen ${_wrap_elf_depends}
 	)
 
 	set(DYLIB_INSTALL_NAME "/${destination}/lib${name}.dylib")

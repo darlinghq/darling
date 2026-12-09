@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The Segment Loader: the native routines behind _LoadSeg and the other traps of Inside Macintosh: Processes, Segment
-   Manager (chapter 7), for near-model CODE segments (plan task L3). Plain C11 on uint32 guest addresses and the big-endian
-   accessors of classic_be.h, so it builds for the host (ctest) and for the ppc guest alike.
+   Manager (chapter 7) and Mac OS Runtime Architectures (chapter 10, near and far models: plan tasks L3 and L3b). Plain C11
+   on uint32 guest addresses and the big-endian accessors of classic_be.h, so it builds for the host (ctest) and for the ppc
+   guest alike.
 
    A routine here is a native stub of the image (classic_image.h). The run loop calls classic_segload_serve with the stub the
    engine stopped at and the engine's register block; the routine reads its arguments from the guest stack, does its work and
@@ -26,11 +27,14 @@ struct classic_segio {
 	void (*release)(void *ctx, int16_t id);
 };
 
-/* A segment the loader has loaded: where it is, and which jump-table entries are its own (from its header). */
+/* A segment the loader has loaded: where it is, and which jump-table entries are its own (from its header).
+   Near-model segments have only near entries (first, count); far-model (0xFFFF) segments may have near and/or far ranges. */
 struct classic_seg {
 	int16_t id;
 	uint8_t loaded;
+	uint8_t far_model;
 	uint32_t address, length, first, count;
+	uint32_t far_first, far_count;
 };
 
 struct classic_segloader {

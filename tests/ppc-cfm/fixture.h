@@ -134,6 +134,63 @@ static int fx_names(uint8_t *ld, uint32_t strings_at, const char *lib, const cha
 	return 1;
 }
 
+/* A PEF application that calls imports through TOC slots: code of code_words words (padded to 8 bytes), a data section of
+   data_len bytes whose first 8 bytes are main's transition vector and whose slots from +8 take the imports, in the order
+   of names. All but the last name come from InterfaceLib, the last from StdCLib. The relocations make the vector
+   {code, data} (RelocTVector8) and each slot the next import (RelocSmByImport). Returns the length, 0 if it does not fit
+   cap bytes; *data is the data section, for the caller to fill beyond the vector and the slots. */
+static inline size_t fx_import_app(uint8_t *b, size_t cap, const uint32_t *code, unsigned code_words, uint32_t data_len,
+	const char *const *names, unsigned imports, uint8_t **data)
+{
+	enum { LOADER_HEADER = 56, LIBS = 2 };
+	uint32_t code_len = (4 * code_words + 7) & ~7u, data_at = FX_CODE_AT + code_len, loader_at = data_at + data_len;
+	uint32_t relocs = 1 + imports, strings_at = LOADER_HEADER + 24 * LIBS + 4 * imports + 12 + 2 * relocs;
+	uint32_t name_at, names_len = 0, loader_len;
+	uint8_t *ld, *rh;
+	unsigned i;
+
+	for (i = 0; i < imports; i++)
+		names_len += (uint32_t)strlen(names[i]) + 1;
+	loader_len = strings_at + 13 + 8 + names_len;
+	if (loader_at + loader_len > cap)
+		return 0;
+	memset(b, 0, loader_at + loader_len);
+	memcpy(b, "Joy!peffpwpc", 12);
+	fx_put32(b + 12, 1);
+	fx_put16(b + 32, 3); fx_put16(b + 34, 2);
+	fx_section(b, 0, code_len, code_len, FX_CODE_AT, 0, 1);
+	fx_section(b, 1, data_len, data_len, data_at, 1, 1);
+	fx_section(b, 2, 0, loader_len, loader_at, 4, 0);
+	for (i = 0; i < code_words; i++)
+		fx_put32(b + FX_CODE_AT + 4 * i, code[i]);
+	*data = b + data_at;
+	ld = b + loader_at;
+	fx_put32(ld, 1);  /* mainSection 1, mainOffset 0 */
+	fx_put32(ld + 8, (uint32_t)-1); fx_put32(ld + 16, (uint32_t)-1);  /* no init, no term */
+	fx_put32(ld + 24, LIBS); fx_put32(ld + 28, imports);
+	fx_put32(ld + 32, 1);
+	fx_put32(ld + 36, LOADER_HEADER + 24 * LIBS + 4 * imports + 12);
+	fx_put32(ld + 40, strings_at);
+	fx_put32(ld + LOADER_HEADER + 0, 0);  /* InterfaceLib at the start of the strings */
+	fx_put32(ld + LOADER_HEADER + 12, imports - 1);
+	fx_put32(ld + LOADER_HEADER + 24, 13);  /* StdCLib after it */
+	fx_put32(ld + LOADER_HEADER + 24 + 12, 1);
+	fx_put32(ld + LOADER_HEADER + 24 + 16, imports - 1);
+	memcpy(ld + strings_at, "InterfaceLib", 13);
+	memcpy(ld + strings_at + 13, "StdCLib", 8);
+	for (name_at = 21, i = 0; i < imports; i++) {
+		fx_put32(ld + LOADER_HEADER + 24 * LIBS + 4 * i, 0x02000000u | name_at);
+		memcpy(ld + strings_at + name_at, names[i], strlen(names[i]) + 1);
+		name_at += (uint32_t)strlen(names[i]) + 1;
+	}
+	rh = ld + LOADER_HEADER + 24 * LIBS + 4 * imports;
+	fx_put16(rh, 1); fx_put32(rh + 4, relocs);  /* section 1, first block at 0 */
+	fx_put16(rh + 12, 0x4600);  /* RelocTVector8, one vector */
+	for (i = 0; i < imports; i++)
+		fx_put16(rh + 14 + 2 * i, (uint16_t)(0x6000 + i));  /* RelocSmByImport i, the next TOC slot */
+	return loader_at + loader_len;
+}
+
 /* hello and its variants. Section 1 (data): +0 the transition vector of main {0, 0}, +8 a TOC slot for the
    import, +12 a TOC slot for the message, +16 the message. Its relocations (Tables 8-5 and 8-6) make the
    vector {code, data}, add the import to the first slot and the data address to the second. The loader imports

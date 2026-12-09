@@ -60,4 +60,11 @@ uint8_t *classic_lowmem_at(struct classic_image *img, const char *name, uint32_t
 enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
 	struct classic_error *err);
 
+/* Marks all generated low-memory globals and both trap tables in bitmap (CLASSIC_LOWMEM_SIZE / 8 bytes). */
+void classic_lowmem_bitmap(uint8_t bitmap[CLASSIC_LOWMEM_SIZE / 8]);
+
+/* Visits every trap slot and non-dispatcher exact-word variant for R1 trace metadata. */
+typedef void (*classic_trace_visit_fn)(void *ctx, uint16_t word, uint8_t status, uint8_t flags, const char *name);
+enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, struct classic_error *err);
+
 #endif

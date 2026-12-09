@@ -13,7 +13,7 @@
 enum {
 	FXC_MAX = 1024,
 	FXC_IMPORTS = 8,
-	FXC_CODE_WORDS = 75, FXC_CODE_LEN = 4 * FXC_CODE_WORDS + 4,  /* a whole number of 8-byte units */
+	FXC_CODE_WORDS = 75,
 	FXC_QD_AT = 48,       /* the record in the data section: 76 private bytes, then randSeed at 124 */
 	FXC_QD_LEN = 206,
 	FXC_THEPORT_AT = FXC_QD_AT + FXC_QD_LEN - 4,
@@ -23,7 +23,7 @@ enum {
 	FXC_INITGRAF_ADDI = 5,
 	FXC_INITCURSOR_BCTRL = 54,
 	FXC_CALL_WORDS = 7,
-	FXC_LOADER_HEADER = 56, FXC_LIBS = 2, FXC_RELOC_COUNT = 9,
+	FXC_LOADER_HEADER = 56,  /* the loader header's size, which fixture_port.h shares */
 };
 
 /* the imports, in the order of the symbol table: the first seven from InterfaceLib, then StdCLib's write */
@@ -52,11 +52,9 @@ static uint32_t fxc_call(uint32_t *code, unsigned at, unsigned slot)
 /* Returns the length of the fixture */
 static size_t fx_classic_init(uint8_t *b)
 {
-	uint32_t code[FXC_CODE_WORDS + 1] = { 0 }, data_at = FX_CODE_AT + FXC_CODE_LEN, loader_at = data_at + FXC_DATA_LEN;
-	uint32_t strings_at = FXC_LOADER_HEADER + 24 * FXC_LIBS + 4 * FXC_IMPORTS + 12 + 2 * FXC_RELOC_COUNT;
-	uint32_t name_at, at = 0, names_len = 0, loader_len;
-	uint8_t *ld, *data;
-	unsigned i, slot;
+	uint32_t code[FXC_CODE_WORDS] = { 0 }, at = 0;
+	uint8_t *data;
+	unsigned slot;
 
 	/* code: prologue as in the hello fixture (r31 keeps r2), the calls, the check of write's result and r2 */
 	code[at++] = 0x7C0802A6; /* mflr  r0 */
@@ -88,52 +86,7 @@ static size_t fx_classic_init(uint8_t *b)
 	if (at != FXC_CODE_WORDS)
 		return 0;
 
-	for (i = 0; i < FXC_IMPORTS; i++)
-		names_len += (uint32_t)strlen(fxc_names[i]) + 1;
-	loader_len = strings_at + 13 + 8 + names_len;
-	if (FX_CODE_AT + FXC_CODE_LEN + FXC_DATA_LEN + loader_len > FXC_MAX)
-		return 0;
-	memset(b, 0, FX_CODE_AT + FXC_CODE_LEN + FXC_DATA_LEN + loader_len);
-	memcpy(b, "Joy!peffpwpc", 12);
-	fx_put32(b + 12, 1);
-	fx_put16(b + 32, 3); fx_put16(b + 34, 2);
-	fx_section(b, 0, FXC_CODE_LEN, FXC_CODE_LEN, FX_CODE_AT, 0, 1);
-	fx_section(b, 1, FXC_DATA_LEN, FXC_DATA_LEN, data_at, 1, 1);
-	fx_section(b, 2, 0, loader_len, loader_at, 4, 0);
-	for (i = 0; i < FXC_CODE_WORDS; i++)
-		fx_put32(b + FX_CODE_AT + 4 * i, code[i]);
-
-	data = b + data_at;
-	fx_put32(data, 0);  /* main's vector {code 0, data 0}, relocated by RelocTVector8 */
-
-	ld = b + loader_at;
-	fx_put32(ld, 1);  /* mainSection 1, mainOffset 0 */
-	fx_put32(ld + 8, (uint32_t)-1); fx_put32(ld + 16, (uint32_t)-1);  /* no init, no term */
-	fx_put32(ld + 24, FXC_LIBS); fx_put32(ld + 28, FXC_IMPORTS);
-	fx_put32(ld + 32, 1);
-	fx_put32(ld + 36, FXC_LOADER_HEADER + 24 * FXC_LIBS + 4 * FXC_IMPORTS + 12);
-	fx_put32(ld + 40, strings_at);
-	fx_put32(ld + FXC_LOADER_HEADER + 0, 0);  /* InterfaceLib at the start of the strings */
-	fx_put32(ld + FXC_LOADER_HEADER + 12, FXC_IMPORTS - 1);
-	fx_put32(ld + FXC_LOADER_HEADER + 24, 13);  /* StdCLib after it */
-	fx_put32(ld + FXC_LOADER_HEADER + 24 + 12, 1);
-	fx_put32(ld + FXC_LOADER_HEADER + 24 + 16, FXC_IMPORTS - 1);
-	memcpy(ld + strings_at, "InterfaceLib", 13);
-	memcpy(ld + strings_at + 13, "StdCLib", 8);
-	for (name_at = 21, i = 0; i < FXC_IMPORTS; i++) {
-		fx_put32(ld + FXC_LOADER_HEADER + 24 * FXC_LIBS + 4 * i, 0x02000000u | name_at);
-		memcpy(ld + strings_at + name_at, fxc_names[i], strlen(fxc_names[i]) + 1);
-		name_at += (uint32_t)strlen(fxc_names[i]) + 1;
-	}
-	{
-		uint8_t *rh = ld + FXC_LOADER_HEADER + 24 * FXC_LIBS + 4 * FXC_IMPORTS;
-
-		fx_put16(rh, 1); fx_put32(rh + 4, FXC_RELOC_COUNT);  /* section 1, first block at 0 */
-		fx_put16(rh + 12, 0x4600);  /* RelocTVector8, one vector */
-		for (i = 0; i < FXC_IMPORTS; i++)
-			fx_put16(rh + 14 + 2 * i, (uint16_t)(0x6000 + i));  /* RelocSmByImport i, the next TOC slot */
-	}
-	return FX_CODE_AT + FXC_CODE_LEN + FXC_DATA_LEN + loader_len;
+	return fx_import_app(b, FXC_MAX, code, FXC_CODE_WORDS, FXC_DATA_LEN, fxc_names, FXC_IMPORTS, &data);
 }
 
 #endif

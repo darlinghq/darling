@@ -9,6 +9,7 @@
 #include "cfm_main.h"
 #include "cfm_test.h"
 #include "cfm_tmp.h"
+#include "classic_launch.h"
 
 #include "fixture.h"
 
@@ -75,6 +76,28 @@ static enum cfm_resfork_status fake_open_resource_file(void *ctx, const char *pa
 	return rf.answer;
 }
 
+/* The classic back end that cfm_main hands a file to when its data fork is not a PEF container: the real one is tested in
+   tests/m68k-classic (check_launch.c). This one records the call and answers what the test says; the archive's stub is not pulled
+   because this definition comes first. */
+static struct {
+	unsigned calls;
+	char path[TMP_PATH];
+	const struct cfm_file *file;
+	const struct cfm_host *host;
+	int result;
+} cl;
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+{
+	cl.calls++;
+	snprintf(cl.path, sizeof cl.path, "%s", path);
+	cl.file = file;
+	cl.host = host;
+	if (cl.result != CLASSIC_LAUNCH_NOT_CLASSIC)
+		fprintf(err, "classic: %s\n", path);
+	return cl.result;
+}
+
 /* Each run maps in a range of its own: the ones before it are still mapped */
 static void new_host(struct cfm_host *h)
 {
@@ -86,6 +109,8 @@ static void new_host(struct cfm_host *h)
 	h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_resource_file;
 	memset(&rf, 0, sizeof rf);
+	memset(&cl, 0, sizeof cl);
+	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;
 	memset(calls, 0, sizeof calls);
 	memset(results, 0, sizeof results);
 	call_count = 0;
@@ -311,6 +336,56 @@ static void test_fragment_refusals(void)
 	CHECK("a CFM-68K container", run(path, &h) == 1 && said("CFM-68K"));
 }
 
+/* A file whose data fork is not a PEF container is the classic back end's to take (a classic CODE application has an empty data
+   fork); a PEF container, CFM-68K ones included, never reaches it; and a file the back end does not take fails here as before */
+static void test_classic_handoff(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX], wrapped[MACBINARY_HEADER + FX_MAX + MACBINARY_TRAILER], text[] = "not a container";
+	char path[TMP_PATH];
+	size_t len = fixture_build("hello", pef, sizeof pef);
+
+	new_host(&h);
+	tmp_write("pef.pef", pef, len, path);
+	CHECK("a PEF container runs and the classic back end is not asked", run(path, &h) == 0 && call_count == 1 && cl.calls == 0);
+	new_host(&h);
+	tmp_write("pef.bin", wrapped, tmp_macbinary(wrapped, pef, len), path);
+	CHECK("so does a MacBinary file with one", run(path, &h) == 0 && call_count == 1 && cl.calls == 0);
+	memcpy(pef + 8, "m68k", 4);
+	new_host(&h);
+	tmp_write("m68k.pef", pef, len, path);
+	CHECK("a CFM-68K container stays on the CFM path, which refuses it for now", run(path, &h) == 1 && said("CFM-68K") && cl.calls == 0);
+
+	new_host(&h);
+	tmp_write("empty", NULL, 0, path);
+	cl.result = 7;
+	CHECK("an empty data fork goes to the classic back end, with the path and the host, and its status is the exit status",
+		run(path, &h) == 7 && cl.calls == 1 && strcmp(cl.path, path) == 0 && cl.file == NULL && cl.host == &h && said("classic: "));
+	CHECK("nothing of the PEF path ran", call_count == 0 && rf.calls == 0);
+	cl.result = CLASSIC_EXIT_RUN_LOOP_PENDING;
+	CHECK("a pending run loop's status passes through", run(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && cl.calls == 2);
+	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;
+	CHECK("an empty file the back end does not take fails as before, with the file name", run(path, &h) == 1 && cl.calls == 3
+		&& said(path) && said("empty file"));
+
+	tmp_write("text", text, sizeof text, path);
+	cl.result = 9;
+	CHECK("a file that is not a container goes to the back end too", run(path, &h) == 9 && cl.calls == 4
+		&& strcmp(cl.path, path) == 0 && cl.file == NULL);
+	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;
+	CHECK("and fails as before when the back end does not take it", run(path, &h) == 1 && cl.calls == 5
+		&& said("neither a PEF container nor a MacBinary file"));
+	snprintf(path, sizeof path, "%s/missing", tmp_dir);
+	cl.result = 9;
+	CHECK("a file that does not exist fails before the back end is asked", run(path, &h) == 1 && cl.calls == 5 && said("cannot open"));
+	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;
+
+	tmp_write("nopef.bin", wrapped, tmp_macbinary(wrapped, text, sizeof text), path);
+	CHECK("a MacBinary file whose data fork is not a container is offered to the back end with its unwrapped forks, then refused by libpef",
+		run(path, &h) == 1 && cl.calls == 6 && cl.file != NULL && cl.file->wrapped && said(path) && !said("classic:"));
+	CHECK("none of them ran anything", call_count == 0);
+}
+
 int main(void)
 {
 	tmp_init("cfm_main");
@@ -320,6 +395,7 @@ int main(void)
 	test_resource_fork();
 	test_lifecycle();
 	test_fragment_refusals();
+	test_classic_handoff();
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

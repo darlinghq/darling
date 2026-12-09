@@ -48,6 +48,25 @@ static int load(const char *path, const struct cfm_host *h, struct cfm_file *f, 
 	return cfm_file_load(path, h, f, err, cap);
 }
 
+static int mapped_at(uintptr_t address)
+{
+	FILE *f = fopen("/proc/self/maps", "r");
+	char line[512];
+	int found = 0;
+
+	while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+		unsigned long lo, hi;
+
+		if (sscanf(line, "%lx-%lx", &lo, &hi) == 2 && lo <= address && address < hi) {
+			found = 1;
+			break;
+		}
+	}
+	if (f != NULL)
+		fclose(f);
+	return found;
+}
+
 static void test_refusals(void)
 {
 	struct cfm_host h;
@@ -58,14 +77,15 @@ static void test_refusals(void)
 
 	new_host(&h);
 	snprintf(path, sizeof path, "%s/missing", tmp_dir);
-	CHECK("a file that does not exist", !load(path, &h, &f, err, sizeof err) && strcmp(err, "cannot open: No such file or directory") == 0);
-	CHECK("a directory", !load(tmp_dir, &h, &f, err, sizeof err) && strcmp(err, "not a regular file") == 0);
+	CHECK("a file that does not exist", !load(path, &h, &f, err, sizeof err) && !f.regular
+		&& strcmp(err, "cannot open: No such file or directory") == 0);
+	CHECK("a directory", !load(tmp_dir, &h, &f, err, sizeof err) && !f.regular && strcmp(err, "not a regular file") == 0);
 	snprintf(path, sizeof path, "%s/fifo", tmp_dir);
 	tmp_remember(path);
-	CHECK("a FIFO is refused, not waited for", mkfifo(path, 0600) == 0 && !load(path, &h, &f, err, sizeof err)
+	CHECK("a FIFO is refused, not waited for", mkfifo(path, 0600) == 0 && !load(path, &h, &f, err, sizeof err) && !f.regular
 		&& strcmp(err, "not a regular file") == 0);
 	tmp_write("empty", text, 0, path);
-	CHECK("an empty file", !load(path, &h, &f, err, sizeof err) && strcmp(err, "empty file") == 0);
+	CHECK("an empty file", !load(path, &h, &f, err, sizeof err) && f.regular && strcmp(err, "empty file") == 0);
 	snprintf(path, sizeof path, "%s/huge", tmp_dir);
 	tmp_remember(path);
 	fp = fopen(path, "wb");  /* a sparse file of 4 GiB, too large for a guest whose regions are below 4 GiB */
@@ -73,7 +93,11 @@ static void test_refusals(void)
 		&& !load(path, &h, &f, err, sizeof err) && strstr(err, "do not fit the 32-bit guest") != NULL);
 	CHECK("and nothing was mapped for any of them", map_calls == 0);
 	tmp_write("text", text, sizeof text, path);
-	CHECK("a text file", !load(path, &h, &f, err, sizeof err) && strcmp(err, "neither a PEF container nor a MacBinary file") == 0);
+	{
+		uintptr_t at = posix_state.next;
+		CHECK("a text file", !load(path, &h, &f, err, sizeof err) && strcmp(err, "neither a PEF container nor a MacBinary file") == 0);
+		CHECK("a non-PEF file unmaps its guest pages before returning", !mapped_at(at) && posix_state.next == at);
+	}
 	tmp_write("short", tag, 4, path);
 	CHECK("a file shorter than a tag", !load(path, &h, &f, err, sizeof err) && strstr(err, "neither") != NULL);
 	tmp_write("badtag", tag, 8, path);
@@ -81,7 +105,11 @@ static void test_refusals(void)
 	memset(big, 0, sizeof big);  /* a MacBinary header whose data fork runs past the end of the file */
 	big[1] = 1; big[2] = 'x'; big[86] = 200;
 	tmp_write("longfork", big, sizeof big, path);
-	CHECK("a MacBinary data fork past the end of the file", !load(path, &h, &f, err, sizeof err) && strstr(err, "neither") != NULL);
+	{
+		uintptr_t at = posix_state.next;
+		CHECK("a MacBinary data fork past the end of the file", !load(path, &h, &f, err, sizeof err) && strstr(err, "neither") != NULL);
+		CHECK("a rejected MacBinary data fork unmaps its guest pages", !mapped_at(at) && posix_state.next == at);
+	}
 	CHECK("an error that does not fit its buffer is cut, not overrun", !load(path, &h, &f, err, 8) && strlen(err) == 7);
 }
 
@@ -145,8 +173,12 @@ static void test_resource_fork(void)
 		f.fork != NULL && f.fork_length == sizeof rsrc && memcmp(f.fork, rsrc, sizeof rsrc) == 0 && f.fork == f.data + 5120 && f.wrapped);
 	tmp_write("cutfork", forked, len - MACBINARY_TRAILER - 1, path);
 	new_host(&h);
-	CHECK("a file cut inside the resource fork is refused", !load(path, &h, &f, err, sizeof err)
-		&& strcmp(err, "the MacBinary file ends inside its resource fork") == 0);
+	{
+		uintptr_t at = posix_state.next;
+		CHECK("a file cut inside the resource fork is refused", !load(path, &h, &f, err, sizeof err) && !f.regular
+			&& strcmp(err, "the MacBinary file ends inside its resource fork") == 0);
+		CHECK("a file cut inside the resource fork unmaps its guest pages", !mapped_at(at) && posix_state.next == at);
+	}
 	tmp_write("exactfork", forked, len - MACBINARY_TRAILER, path);
 	new_host(&h);
 	CHECK("a file that ends where the resource fork does is not", load(path, &h, &f, err, sizeof err) && f.fork_length == sizeof rsrc);

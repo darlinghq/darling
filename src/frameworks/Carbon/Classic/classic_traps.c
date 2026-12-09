@@ -149,3 +149,43 @@ done:
 	free(slots);
 	return err->status;
 }
+
+static uint8_t trace_status_of(unsigned status)
+{
+	switch (status) {
+	case CLASSIC_ABSENT: return 2;   /* CLASSIC_TRACE_ABSENT */
+	case CLASSIC_NATIVE: return 3;   /* CLASSIC_TRACE_CLASSIC */
+	case CLASSIC_DARLING: return 4;  /* CLASSIC_TRACE_DARLING */
+	default: return 1;               /* CLASSIC_TRACE_TODO (todo and unmapped) */
+	}
+}
+
+enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, struct classic_error *err)
+{
+	struct slot *slots = calloc(CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS, sizeof *slots);
+	size_t i;
+
+	if (!slots)
+		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the trap trace table");
+	if (scan_traps(slots, err)) {
+		free(slots);
+		return err->status;
+	}
+	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
+		if (slots[i].rank < 0)
+			continue;
+		fn(ctx, slots[i].desc.word, trace_status_of(slots[i].desc.status), 0, slots[i].desc.name);
+	}
+	for (i = 0; i < sizeof classic_traps / sizeof classic_traps[0]; i++) {
+		const struct classic_trap *t = &classic_traps[i];
+		const struct slot *s = &slots[slot_index(t)];
+
+		if (t->dispatcher)
+			continue;
+		if (t->word == s->desc.word && t->status == s->desc.status && !strcmp(t->name, s->desc.name))
+			continue;
+		fn(ctx, t->word, trace_status_of(t->status), 1, t->name);
+	}
+	free(slots);
+	return CLASSIC_OK;
+}

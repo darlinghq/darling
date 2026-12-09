@@ -144,6 +144,16 @@ int main(void)
 	build_size(x.size, SIZE_32BIT, 0, 0);
 	CHECK("a preferred size of 0 warns", build(&x, &img, &err) == CLASSIC_OK && x.host.warnings == 1);
 	classic_image_free(&img);
+	fx_init(&x);
+	build_size(x.size, SIZE_32BIT, 0xFFFFFFFFu, 100 * KB);
+	CHECK("a SIZE preferred size over signed 32-bit Size is refused",
+		build(&x, &img, &err) == CLASSIC_ERR_RESOURCE && strstr(err.message, "SIZE"));
+	classic_image_free(&img);
+	fx_init(&x);
+	build_size(x.size, SIZE_32BIT, 100 * KB, 0x80000000u);
+	CHECK("a SIZE minimum size over signed 32-bit Size is refused",
+		build(&x, &img, &err) == CLASSIC_ERR_RESOURCE && strstr(err.message, "SIZE"));
+	classic_image_free(&img);
 
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
