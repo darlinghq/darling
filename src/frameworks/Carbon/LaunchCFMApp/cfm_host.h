@@ -73,6 +73,10 @@ struct cfm_host {
 	/* For DARLING_PPC_TRACE=calls (cfm_trace.h): the guest address of a thunk that traces the calls of the function at address, which
 	   PEF code imports as name from library, and calls it. Nonzero on success; 0 leaves the import untraced. May be NULL. */
 	int (*trace_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
+	/* Has the Window Manager call observer with the front of its list of windows (a WindowPtr, 0 for none), now and each time the
+	   order or the set of windows changes, from whatever thread changed it; observer must not call the Window Manager. Nonzero on
+	   success. May be NULL in a host that has no Window Manager. */
+	int (*observe_windows)(void *ctx, void (*observer)(uint32_t front));
 };
 
 #endif
