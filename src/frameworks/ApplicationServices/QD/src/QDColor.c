@@ -241,7 +241,8 @@ void Index2Color(long index, RGBColor *aColor)
 // inverse table for the new colors either, so Color2Index here looks at the new entries at once, where Mac OS X 10.14.4 did not.
 void SetEntries(short start, short count, ColorSpec *aTable)
 {
-	CTabHandle table = indexedTable(GetGDevice(), NULL);
+	GDHandle device = GetGDevice();
+	CTabHandle table = indexedTable(device, NULL);
 	if (!table) {
 		gQDError = cDevErr;
 		return;
@@ -255,6 +256,7 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 			if (index >= 0 && index <= (*table)->ctSize)
 				(*table)->ctTable[index].rgb = aTable[i].rgb;
 		}
+		QDDeviceTableChanged(device);
 		return;
 	}
 	// QUIRK: a start below -1 sets nothing and reports no error. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
@@ -267,6 +269,7 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 	}
 	for (int i = 0; i <= count; i++)
 		(*table)->ctTable[start + i].rgb = aTable[i].rgb;
+	QDDeviceTableChanged(device);
 }
 
 // Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
