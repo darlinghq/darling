@@ -346,7 +346,7 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 - (NSInteger) offsetFromLocation: (id<NSTextLocation>) from
                       toLocation: (id<NSTextLocation>) to
 {
-    return 0;
+    return NSNotFound;
 }
 
 - (BOOL) hasEditingTransaction {
@@ -436,24 +436,62 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 - (id<NSTextLocation>) locationFromLocation: (id<NSTextLocation>) location
                                  withOffset: (NSInteger) offset
 {
-    if (![(id) location isKindOfClass: [_NSTextOffsetLocation class]])
-        return nil;
+    if (location == nil ||
+        ![(id) location isKindOfClass: [_NSTextOffsetLocation class]])
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %@]: invalid location %@",
+                            [self class], NSStringFromSelector(_cmd),
+                            location];
 
-    NSInteger target =
-            (NSInteger) ((_NSTextOffsetLocation *) location).offset + offset;
-    if (target < 0 || target > (NSInteger) [_textStorage length])
-        return nil;
-    return [_NSTextOffsetLocation locationWithOffset: (NSUInteger) target];
+    NSUInteger base = ((_NSTextOffsetLocation *) location).offset;
+    NSUInteger length = [_textStorage length];
+    NSUInteger target;
+
+    if (offset < 0) {
+        NSUInteger back = (NSUInteger) 0 - (NSUInteger) offset;
+        if (back > base)
+            return nil;
+        target = base - back;
+        if (target > length)
+            return nil;
+    } else {
+        NSUInteger delta = (NSUInteger) offset;
+        if (base > length || delta > length - base)
+            return nil;
+        target = base + delta;
+    }
+    return [_NSTextOffsetLocation locationWithOffset: target];
 }
 
 - (NSInteger) offsetFromLocation: (id<NSTextLocation>) from
                       toLocation: (id<NSTextLocation>) to
 {
-    if (![(id) from isKindOfClass: [_NSTextOffsetLocation class]] ||
+    if (from == nil || to == nil ||
+        ![(id) from isKindOfClass: [_NSTextOffsetLocation class]] ||
         ![(id) to isKindOfClass: [_NSTextOffsetLocation class]])
-        return 0;
-    return (NSInteger) ((_NSTextOffsetLocation *) to).offset -
-           (NSInteger) ((_NSTextOffsetLocation *) from).offset;
+        [NSException raise: NSInvalidArgumentException
+                    format: @"-[%@ %@]: invalid location (%@, %@)",
+                            [self class], NSStringFromSelector(_cmd),
+                            from, to];
+
+    NSUInteger fromOffset = ((_NSTextOffsetLocation *) from).offset;
+    NSUInteger toOffset = ((_NSTextOffsetLocation *) to).offset;
+    if (toOffset >= fromOffset) {
+        NSUInteger diff = toOffset - fromOffset;
+        if (diff > (NSUInteger) NSIntegerMax)
+            [NSException raise: NSRangeException
+                        format: @"-[%@ %@]: offset overflow",
+                                [self class], NSStringFromSelector(_cmd)];
+        return (NSInteger) diff;
+    }
+    NSUInteger diff = fromOffset - toOffset;
+    if (diff > (NSUInteger) NSIntegerMax + 1)
+        [NSException raise: NSRangeException
+                    format: @"-[%@ %@]: offset overflow",
+                            [self class], NSStringFromSelector(_cmd)];
+    if (diff == (NSUInteger) NSIntegerMax + 1)
+        return NSIntegerMin;
+    return -(NSInteger) diff;
 }
 
 @end

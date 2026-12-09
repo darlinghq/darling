@@ -223,7 +223,7 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
 
 - (void) endEditing {
     _beginEditing--;
-    if (_beginEditing == 0) {
+    if (_beginEditing == 0 && _editedMask != 0) {
         // Prevent any change to trigger more notification
         _beginEditing++;
         [self processEditing];
