@@ -162,7 +162,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
 	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
 	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },
-	{ "InterfaceLib", "SysBeep", nothing_to_do },  /* silent until CarbonSound has a ppc slice (GUESS T12) */
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

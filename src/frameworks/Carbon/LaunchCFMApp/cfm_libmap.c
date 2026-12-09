@@ -10,6 +10,7 @@
 
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define HITOOLBOX NESTED("Carbon", "HIToolbox")
+#define CARBONSOUND NESTED("Carbon", "CarbonSound")
 #define QD NESTED("ApplicationServices", "QD")
 #define HISERVICES NESTED("ApplicationServices", "HIServices")
 #define ATS NESTED("ApplicationServices", "ATS")
@@ -30,7 +31,7 @@ static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
    application calls most first; dlsym of an image also reaches the images it depends on, so the order is only the order
    in which the handles are tried (GUESS L13). */
 static const char *const toolbox_images[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES,
-	COREFOUNDATION };
+	OSSERVICES, CARBONSOUND, COREFOUNDATION };
 static const char *const carboncore_images[] = { CARBONCORE };
 static const char *const hiservices_images[] = { HISERVICES };
 static const char *const ats_images[] = { ATS };
