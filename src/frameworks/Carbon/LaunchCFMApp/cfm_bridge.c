@@ -214,6 +214,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "CarbonLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
 	{ "CarbonLib", "SetPortDialogPort", set_port_dialog_port },
+	{ "InterfaceLib", "SndSoundManagerVersion", cfm_tb_snd_sound_manager_version },
+	{ "InterfaceLib", "SPBVersion", cfm_tb_spb_version },
 	{ "InterfaceLib", "EnableItem", cfm_tb_enable_item },
 	{ "InterfaceLib", "DisableItem", cfm_tb_disable_item },
 	{ "InterfaceLib", "CheckItem", cfm_tb_check_item },
