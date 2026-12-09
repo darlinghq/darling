@@ -112,9 +112,9 @@ if (NOT TARGET cfm_core)
 	message(FATAL_ERROR "the cfm_m68k_call test needs the cfm_core target of src/libpef/tests, which is not configured")
 endif()
 set(CFM_LAUNCHER_DIR ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
-add_library(cfm_m68k STATIC ${CFM_LAUNCHER_DIR}/cfm_m68k.c)
+add_library(cfm_m68k STATIC ${CFM_LAUNCHER_DIR}/cfm_m68k.c ${CFM_LAUNCHER_DIR}/cfm_mm68k.c)
 target_compile_options(cfm_m68k PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_include_directories(cfm_m68k PUBLIC ${CFM_LAUNCHER_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(cfm_m68k PUBLIC ${CFM_LAUNCHER_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
 target_link_libraries(cfm_m68k PUBLIC cfm_core darling-m68k-elf)
 
 add_executable(test_cfm_m68k_call ${M68K_ROOT}/tests/ppc-cfm/check_m68k_call.c)
@@ -143,6 +143,25 @@ if (DARLING_PPC_TOOLCHAIN)
 	list(APPEND CFM_PPC_TO_M68K_ENV "DARLING_PPC_TOOLCHAIN=${DARLING_PPC_TOOLCHAIN}")
 endif()
 set_tests_properties(cfm_ppc_to_m68k PROPERTIES ENVIRONMENT "${CFM_PPC_TO_M68K_ENV}" SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+# Mixed Mode between PowerPC and 68K (task L5b): PowerPC code makes routine descriptors for 68K routines and calls them, and 68K code calls
+# PowerPC routines and Toolbox traps, through cfm_mm68k.c over this engine and the real bridge routines of cfm_bridge.c, on the PowerPC
+# harness. Run on both PowerPC cores of the harness: the interpreter and the translating one (DARLING_PPC_CORE, see below).
+if (TARGET classic_image)
+	add_library(classic_trapcall_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_trapcall.c)
+	target_include_directories(classic_trapcall_host PUBLIC ${M68K_ROOT}/src/frameworks/Carbon/Classic
+		PRIVATE $<TARGET_PROPERTY:classic_image,INCLUDE_DIRECTORIES>)
+	target_compile_options(classic_trapcall_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+	add_dependencies(classic_trapcall_host classic_gen_tables)
+	add_executable(test_cfm_mixedmode68k ${M68K_ROOT}/tests/ppc-cfm/run_mm68k.c)
+	target_compile_options(test_cfm_mixedmode68k PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_cfm_mixedmode68k PRIVATE classic_trapcall_host cfm_pefrun cfm_m68k)
+	foreach(core interpreter jit)
+		add_test(NAME cfm_mixedmode68k_${core} COMMAND test_cfm_mixedmode68k)
+		set_tests_properties(cfm_mixedmode68k_${core} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>:$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core}")
+	endforeach()
+endif()
 
 # The engine through the host-library bridge of a 32-bit guest (the description emu/hostlib/m68k.hostlib), with no guest,
 # like the X11 and callback tests of the bridge, which run where the bridge's host call is the aarch64 one.

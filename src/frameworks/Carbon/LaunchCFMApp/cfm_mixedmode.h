@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The Mixed Mode Manager of a PowerPC-only LaunchCFMApp: NewRoutineDescriptor, DisposeRoutineDescriptor and
    CallUniversalProc as "Inside Macintosh: PowerPC System Software", chapter 2 (Mixed Mode Manager), specifies their
-   contract. There is no 68K emulator, so a 68K routine, or a universal procedure pointer that is not a descriptor made
-   here (which on a real system means 68K code), fails with a status and a message instead of running.
+   contract. A 68K routine runs on the 68k engine (cfm_mm68k.h) when the host has one, through the table below; without one, or for a
+   universal procedure pointer that is not a descriptor made here or a RoutineDescriptor record, the call fails with a status and a message
+   instead of running.
 
    A routine descriptor here is the reverse thunk of cfm_upp.h: a Mach-O caller (Carbon, or CallUniversalProc below)
    can jump to it, and the PEF procedure behind it returns to that caller. The RoutineDescriptor record of
@@ -34,7 +35,14 @@ struct cfm_procinfo {
 	unsigned result_size;                 /* 0, 1, 2 or 4 */
 	unsigned count;                       /* parameters before the first with size 0 */
 	uint8_t size[CFM_MM_MAX_PARAMS];
+	unsigned convention;                  /* the 4 low bits: CFM_CONV_PASCAL, CFM_CONV_C, CFM_CONV_REGISTER or CFM_CONV_THINK_C */
+	uint8_t reg[CFM_MM_MAX_PARAMS];       /* register-based: the register of each parameter, as CFM_REG_* */
+	unsigned result_reg;                  /* register-based: the register that holds the result, as CFM_REG_* */
 };
+
+/* The conventions of the 4 low bits of a ProcInfoType, and the register codes of a register-based one (D0 to D3 are 0 to 3, A0 to A3 are 4 to 7) */
+enum { CFM_CONV_PASCAL = 0, CFM_CONV_C = 1, CFM_CONV_REGISTER = 2, CFM_CONV_THINK_C = 5 };
+enum { CFM_REG_D0 = 0, CFM_REG_D1, CFM_REG_D2, CFM_REG_D3, CFM_REG_A0, CFM_REG_A1, CFM_REG_A2, CFM_REG_A3 };
 
 /* Decodes procInfo. Only the stack-based conventions (Pascal 0, C 1, Think C 5) describe a PowerPC routine; any other
    is CFM_MM_ERR_CONVENTION (register-based and dispatched routines describe 68K registers, GUESS M2). */
@@ -42,6 +50,30 @@ enum cfm_mm_status cfm_procinfo_decode(uint32_t proc_info, struct cfm_procinfo *
 
 /* A one-line description of a failure, for the launcher to print before it exits */
 const char *cfm_mm_message(enum cfm_mm_status status);
+
+/* The 68K side of Mixed Mode, which the 68K engine serves (cfm_mm68k.h) and the bridge reaches through this table, so that the core
+   links with no engine. NULL in an environment that has no engine: a 68K routine is then refused as before. */
+struct cfm_mm68k_ops {
+	void *ctx;
+	/* Makes the descriptor of the 68K routine at proc (a routine descriptor a PowerPC caller can call directly or give to
+	   CallUniversalProc, and a 68K caller can call). Nonzero on success. */
+	int (*new_descriptor)(void *ctx, uint32_t proc, uint32_t proc_info, uint32_t *descriptor);
+	/* Whether upp is a descriptor of a 68K routine, one this table made or a RoutineDescriptor record of a 68K routine */
+	int (*is_68k)(void *ctx, uint32_t upp);
+	/* Records the procedure information of the thunk of a PowerPC routine (NewRoutineDescriptor with kPowerPCISA), which 68K code that calls
+	   the thunk needs to find the parameters. Nonzero on success. */
+	int (*note_powerpc)(void *ctx, uint32_t thunk, uint32_t vector, uint32_t proc_info);
+	/* Runs the 68K routine upp stands for with the parameters args (as CallUniversalProc passes them, r5 to r10) described by
+	   proc_info; stores the result in *result. Returns NULL, or the message that says why it could not. */
+	const char *(*call)(void *ctx, uint32_t upp, uint32_t proc_info, const uint32_t *args, uint32_t *result);
+	/* Whether the vertical retrace task at task was installed by 68K code (VInstall or SlotVInstall as a trap): its routine is 68K code, as
+	   the book has every procedure pointer that no descriptor stands for. */
+	int (*is_68k_task)(void *ctx, uint32_t task);
+	/* Runs the 68K code at proc (not a descriptor: a bare address) with the parameters of proc_info, as call does */
+	const char *(*call_code)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, uint32_t *result);
+	/* The direct call of a thunk that made: r3 to r9 are the parameters and r10 the number of the descriptor (cfm_mm68k.h) */
+	const char *(*call_direct)(void *ctx, const uint32_t regs[CFM_INVOKE_ARGS], uint32_t *result);
+};
 
 /* NewRoutineDescriptor(proc, procInfo, isa): a NULL proc gives NULL (before anything else is checked, as the book orders it). Otherwise stores the descriptor, a reverse thunk
    for the transition vector at proc, in *descriptor; one per vector, so nothing is allocated twice and

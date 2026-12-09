@@ -44,6 +44,8 @@ int main(void)
 		CHECK("its ROM85 and SysEvtMask are those of an image", classic_get16(block + 0x28E) == 0x7FFF
 			&& classic_get16(block + 0x144) == 0x00AE);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
+		CHECK("SoundBase of a PEF process is set to the main sound buffer", classic_lowmem_set_sound_base(block, 0x00A00000u, &err) == CLASSIC_OK
+			&& classic_get32(block + 0x266) == 0x00A00000u);
 		CHECK("a 32-character name of a PEF process is refused", classic_lowmem_fill_process(block,
 			"01234567890123456789012345678901", &err) == CLASSIC_ERR_ARG);
 	}

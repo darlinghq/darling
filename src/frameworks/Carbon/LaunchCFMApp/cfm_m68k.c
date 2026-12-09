@@ -44,6 +44,7 @@ static enum cfm_m68k_status fail(struct cfm_m68k_error *err, enum cfm_m68k_statu
 {
 	err->status = st;
 	err->pc = pc; err->address = address; err->value = value;
+	err->text[0] = 0;
 	return st;
 }
 
@@ -58,20 +59,26 @@ static void write_entry(uint8_t *p)
 	put16(p, 0x2A51u); put16(p + 2, 0x4EF1u); put16(p + 4, 0x0161u); put16(p + 6, 0xFFFCu);
 }
 
-enum cfm_m68k_status cfm_m68k_open(struct cfm_m68k *m, const struct cfm_host *host, uint32_t model, uint32_t stack_size,
+static uint16_t get16(const uint8_t *p)
+{
+	return (uint16_t)((uint16_t)p[0] << 8 | p[1]);
+}
+
+enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *c,
 	struct cfm_m68k_error *err)
 {
-	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i;
+	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs;
 
 	memset(m, 0, sizeof *m);
-	if (model == M68K_MODEL_68000 || model == M68K_MODEL_68010)
-		return fail(err, CFM_M68K_ERR_MODEL, 0, 0, model);
-	if (stack_size == 0 || stack_size % CFM_PAGE_SIZE != 0 || stack_size > 0x40000000u)
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, stack_size);
-	stack_len = round_up(stack_size, PIECE);
+	if (c->model == M68K_MODEL_68000 || c->model == M68K_MODEL_68010)
+		return fail(err, CFM_M68K_ERR_MODEL, 0, 0, c->model);
+	if (c->stack_size == 0 || c->stack_size % CFM_PAGE_SIZE != 0 || c->stack_size > 0x40000000u
+		|| (c->stubs != 0 && (c->nstubs <= CFM_M68K_FIRST_NATIVE || (c->stubs & 1u) != 0)))
+		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->stack_size);
+	stack_len = round_up(c->stack_size, PIECE);
 	lowmem_at = STACK_AT + stack_len;
-	stubs_at = lowmem_at + PIECE;
-	ro_at = stubs_at + PIECE;
+	stubs_at = lowmem_at + (c->lowmem != 0 ? 0 : PIECE);
+	ro_at = stubs_at + (c->stubs != 0 ? 0 : PIECE);
 	regs_at = ro_at + PIECE;
 	m->host = host;
 	length = regs_at + CFM_PAGE_SIZE;
@@ -84,30 +91,46 @@ enum cfm_m68k_status cfm_m68k_open(struct cfm_m68k *m, const struct cfm_host *ho
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
 	}
-	m->model = model;
+	m->model = c->model;
 	m->stack_top = m->region_address + lowmem_at;
-	m->stubs = m->region_address + stubs_at;
+	m->stubs = c->stubs != 0 ? c->stubs : m->region_address + stubs_at;
+	nstubs = c->stubs != 0 ? c->nstubs : PIECE / 2;
+	lowmem = c->lowmem != 0 ? c->lowmem : m->region_address + lowmem_at;
 	m->vectors = m->region_address + ro_at;
 	m->entry = m->vectors + ENTRY_OFF;
 	m->regs = m->region_address + regs_at;
 	/* every stub is a native routine's entry, stub 0 the return; vector n of the read-only table goes to stub n */
-	for (i = 0; i < PIECE / 2; i++)
-		put16(m->region + stubs_at + 2 * i, ILLEGAL);
+	{
+		uint8_t *stub_host = c->stubs == 0 ? m->region + stubs_at : c->stubs_host != NULL ? c->stubs_host : (uint8_t *)(uintptr_t)c->stubs;
+
+		for (i = 0; i < nstubs; i++)
+			put16(stub_host + 2 * i, ILLEGAL);
+		put16(stub_host + 2 * nstubs, ILLEGAL);  /* the word the engine's prefetch reads past the last stub */
+	}
 	for (i = 2; i < VECTOR_COUNT; i++)
 		put32(m->region + ro_at + 4 * i, m->stubs + 2 * i);
 	write_entry(guest(m, m->entry));
 	/* the guard page faults on stack underflow; the stubs, VBR table and entry trampoline are read-only even to supervisor code */
 	if (!host->protect(host->ctx, m->region + GUARD_AT, PIECE, 0)
-		|| !host->protect(host->ctx, m->region + stubs_at, 2 * PIECE, CFM_PROT_READ)) {
+		|| !host->protect(host->ctx, m->region + ro_at, PIECE, CFM_PROT_READ)
+		|| (c->stubs == 0 && !host->protect(host->ctx, m->region + stubs_at, PIECE, CFM_PROT_READ))) {
 		cfm_m68k_close(m);
 		return fail(err, CFM_M68K_ERR_PROTECT, 0, 0, length);
 	}
-	m->ctx = m68k_create(model, m->region_address + lowmem_at, m->stubs, PIECE / 2);
+	m->ctx = m68k_create(c->model, lowmem, m->stubs, nstubs);
 	if (m->ctx == NULL) {
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, model);
+		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
 	}
 	return CFM_M68K_OK;
+}
+
+enum cfm_m68k_status cfm_m68k_open(struct cfm_m68k *m, const struct cfm_host *host, uint32_t model, uint32_t stack_size,
+	struct cfm_m68k_error *err)
+{
+	struct cfm_m68k_config c = { .model = model, .stack_size = stack_size };
+
+	return cfm_m68k_open_config(m, host, &c, err);
 }
 
 void cfm_m68k_close(struct cfm_m68k *m)
@@ -121,24 +144,58 @@ void cfm_m68k_close(struct cfm_m68k *m)
 	memset(m, 0, sizeof *m);
 }
 
-/* the registers of a fresh routine call: all zero but SR, A7, A1 (tvect + 4), VBR and pc (the entry trampoline) */
-static void load_registers(struct cfm_m68k *m, uint32_t sp, uint32_t tvect)
+/* the registers block of run number depth: 192 bytes each, in the register page */
+static uint32_t regs_at(const struct cfm_m68k *m, unsigned depth)
 {
-	uint8_t *r = guest(m, m->regs);
+	return m->regs + depth * (uint32_t)sizeof(struct m68k_regs);
+}
+
+static void store_cpu(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_cpu *cpu)
+{
+	uint8_t *r = guest(m, regs_at(m, depth));
+	unsigned i;
 
 	memset(r, 0, sizeof(struct m68k_regs));
-	put32(r + offsetof(struct m68k_regs, a) + 4 * 1, tvect + 4);
-	put32(r + offsetof(struct m68k_regs, a) + 4 * 7, sp);
-	put32(r + offsetof(struct m68k_regs, pc), m->entry);
-	put16(r + offsetof(struct m68k_regs, sr), SR_SUPERVISOR);
-	put32(r + offsetof(struct m68k_regs, ssp), sp);
+	for (i = 0; i < 8; i++) {
+		put32(r + offsetof(struct m68k_regs, d) + 4 * i, cpu->d[i]);
+		put32(r + offsetof(struct m68k_regs, a) + 4 * i, cpu->a[i]);
+	}
+	put32(r + offsetof(struct m68k_regs, pc), cpu->pc);
+	put16(r + offsetof(struct m68k_regs, sr), cpu->sr);
+	put32(r + offsetof(struct m68k_regs, ssp), cpu->a[7]);
 	put32(r + offsetof(struct m68k_regs, vbr), m->vectors);
 }
 
-/* The pc in the 6-byte exception frame on the stack (SR, then pc), or 0 if [sp, sp + 6) does not lie inside the stack */
-static uint32_t exception_pc(const struct cfm_m68k *m)
+static void load_cpu(const struct cfm_m68k *m, unsigned depth, struct cfm_m68k_cpu *cpu)
 {
-	uint32_t sp = get32(guest(m, m->regs) + offsetof(struct m68k_regs, a) + 4 * 7);
+	const uint8_t *r = guest(m, regs_at(m, depth));
+	unsigned i;
+
+	for (i = 0; i < 8; i++) {
+		cpu->d[i] = get32(r + offsetof(struct m68k_regs, d) + 4 * i);
+		cpu->a[i] = get32(r + offsetof(struct m68k_regs, a) + 4 * i);
+	}
+	cpu->pc = get32(r + offsetof(struct m68k_regs, pc));
+	cpu->sr = get16(r + offsetof(struct m68k_regs, sr));
+}
+
+/* the registers of a fresh routine call: all zero but SR, A7, A1 (tvect + 4), VBR and pc (the entry trampoline) */
+static void load_registers(struct cfm_m68k *m, uint32_t sp, uint32_t tvect)
+{
+	struct cfm_m68k_cpu cpu;
+
+	memset(&cpu, 0, sizeof cpu);
+	cpu.a[1] = tvect + 4;
+	cpu.a[7] = sp;
+	cpu.pc = m->entry;
+	cpu.sr = SR_SUPERVISOR;
+	store_cpu(m, m->depth, &cpu);
+}
+
+/* The pc in the 6-byte exception frame on the stack (SR, then pc), or 0 if [sp, sp + 6) does not lie inside the stack */
+static uint32_t exception_pc(const struct cfm_m68k *m, unsigned depth)
+{
+	uint32_t sp = get32(guest(m, regs_at(m, depth)) + offsetof(struct m68k_regs, a) + 4 * 7);
 	uint32_t stack_base = m->region_address + STACK_AT;
 
 	if (sp < stack_base || sp > m->stack_top - 6u)
@@ -146,17 +203,99 @@ static uint32_t exception_pc(const struct cfm_m68k *m)
 	return get32(guest(m, sp + 2));
 }
 
+uint32_t cfm_m68k_stack(const struct cfm_m68k *m)
+{
+	return m->depth == 0 ? m->stack_top : m->serving_sp[m->depth - 1];
+}
+
+uint32_t cfm_m68k_return_address(const struct cfm_m68k *m)
+{
+	return m->stubs;
+}
+
+uint32_t cfm_m68k_native_address(const struct cfm_m68k *m, uint32_t n)
+{
+	return m->stubs + 2 * n;
+}
+
+/* Runs the registers block of run number m->depth - 1 until the run returns; the registers are left in the block */
+static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error *err)
+{
+	unsigned depth = m->depth - 1;
+
+	for (;;) {
+		uint32_t event = m68k_run(m->ctx, regs_at(m, depth), 0);
+		uint32_t pc = get32(guest(m, regs_at(m, depth)) + offsetof(struct m68k_regs, pc));
+
+		if (pc >= m->entry && pc < m->entry + ENTRY_BYTES)
+			pc = 0;
+		switch (M68K_EVENT_KIND(event)) {
+		case M68K_EVENT_RETURN:
+			return CFM_M68K_OK;
+		case M68K_EVENT_FAULT:
+			return fail(err, CFM_M68K_ERR_FAULT, pc, m68k_fault_address(m->ctx), M68K_EVENT_ARG(event));
+		case M68K_EVENT_NATIVE: {
+			uint32_t stub = M68K_EVENT_ARG(event);
+
+			if (m->hooks.serve == NULL) {
+				if (stub < CFM_M68K_FIRST_NATIVE)
+					return fail(err, CFM_M68K_ERR_EXCEPTION, exception_pc(m, depth), 0, stub);
+				return fail(err, CFM_M68K_ERR_NATIVE, pc, 0, stub);
+			} else {
+				struct cfm_m68k_cpu cpu;
+				const char *why = NULL;
+				int r;
+
+				load_cpu(m, depth, &cpu);
+				m->serving_sp[depth] = cpu.a[7];
+				r = m->hooks.serve(m->hooks.ctx, m, stub, &cpu, &why);
+				if (r != CFM_M68K_SERVE_RESUME) {
+					fail(err, CFM_M68K_ERR_STOPPED, pc, 0, stub);
+					snprintf(err->text, sizeof err->text, "%s", why != NULL ? why : "stopped");
+					return CFM_M68K_ERR_STOPPED;
+				}
+				store_cpu(m, depth, &cpu);
+			}
+			break;
+		}
+		case M68K_EVENT_HALT:
+			return fail(err, CFM_M68K_ERR_HALT, pc, pc, 0);
+		default:
+			return fail(err, CFM_M68K_ERR_EVENT, pc, 0, event);
+		}
+	}
+}
+
+enum cfm_m68k_status cfm_m68k_exec(struct cfm_m68k *m, struct cfm_m68k_cpu *cpu, struct cfm_m68k_error *err)
+{
+	enum cfm_m68k_status st;
+
+	if (m->depth >= CFM_M68K_MAX_DEPTH)
+		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+	store_cpu(m, m->depth, cpu);
+	m->depth++;
+	st = run_block(m, err);
+	if (st == CFM_M68K_OK)
+		load_cpu(m, m->depth - 1, cpu);
+	m->depth--;
+	return st;
+}
+
 enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uint32_t *args, unsigned nargs,
 	uint32_t result_ptr, uint32_t *d0, struct cfm_m68k_error *err)
 {
-	uint32_t sp = m->stack_top, event, pc;
+	uint32_t sp = cfm_m68k_stack(m);
 	unsigned i;
+	enum cfm_m68k_status st;
+	struct cfm_m68k_cpu cpu;
 
 	if (nargs > CFM_M68K_MAX_ARGS)
 		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, nargs);
 	if (tvect < M68K_LOWMEM_SIZE || tvect > UINT32_MAX - 7u
 		|| (tvect < m->region_address + m->region_length && tvect + 8u > m->region_address))
 		return fail(err, CFM_M68K_ERR_FAULT, 0, tvect, 4);
+	if (m->depth >= CFM_M68K_MAX_DEPTH)
+		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
 	/* p. 5-5, 5-7: right to left, the hidden result pointer after every visible argument, the return address last */
 	for (i = nargs; i > 0; i--) {
 		sp -= 4;
@@ -169,25 +308,14 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 	sp -= 4;
 	put32(guest(m, sp), m->stubs);
 	load_registers(m, sp, tvect);
-	event = m68k_run(m->ctx, m->regs, 0);
-	pc = get32(guest(m, m->regs) + offsetof(struct m68k_regs, pc));
-	if (pc >= m->entry && pc < m->entry + ENTRY_BYTES)
-		pc = 0;
-	switch (M68K_EVENT_KIND(event)) {
-	case M68K_EVENT_RETURN:
-		*d0 = get32(guest(m, m->regs) + offsetof(struct m68k_regs, d));
-		return CFM_M68K_OK;
-	case M68K_EVENT_FAULT:
-		return fail(err, CFM_M68K_ERR_FAULT, pc, m68k_fault_address(m->ctx), M68K_EVENT_ARG(event));
-	case M68K_EVENT_NATIVE:
-		if (M68K_EVENT_ARG(event) < CFM_M68K_FIRST_NATIVE)
-			return fail(err, CFM_M68K_ERR_EXCEPTION, exception_pc(m), 0, M68K_EVENT_ARG(event));
-		return fail(err, CFM_M68K_ERR_NATIVE, pc, 0, M68K_EVENT_ARG(event));
-	case M68K_EVENT_HALT:
-		return fail(err, CFM_M68K_ERR_HALT, pc, pc, 0);
-	default:
-		return fail(err, CFM_M68K_ERR_EVENT, pc, 0, event);
+	m->depth++;
+	st = run_block(m, err);
+	if (st == CFM_M68K_OK) {
+		load_cpu(m, m->depth - 1, &cpu);
+		*d0 = cpu.d[0];
 	}
+	m->depth--;
+	return st;
 }
 
 static const char *vector_name(uint32_t v)
@@ -236,6 +364,8 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 			(unsigned)e->value);
 	case CFM_M68K_ERR_HALT:
 		return snprintf(buf, cap, "68k code executed STOP at 0x%08x and nothing can wake it", (unsigned)e->address);
+	case CFM_M68K_ERR_STOPPED:
+		return snprintf(buf, cap, "68k code at 0x%08x: %s", (unsigned)e->pc, e->text);
 	case CFM_M68K_ERR_EVENT:
 		return snprintf(buf, cap, "the 68k engine ended the run with the unexpected event 0x%08x", (unsigned)e->value);
 	}

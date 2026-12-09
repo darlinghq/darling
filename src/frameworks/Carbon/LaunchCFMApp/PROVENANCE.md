@@ -126,3 +126,14 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (Apple's open sources, rung 1) and the SDK headers of the tree; the first adapted import comes from the container data of
   ssheven (`pefimports`). The values of SIG_DFL, SIG_IGN and SIG_ERR are those of `signal(3)`. Choices are GUESS A1 to A5. No
   binary was read or disassembled.
+- `cfm_mm68k.c`, `cfm_m68k.c` (the run loop), `cfm_native_m68k.c`, `cfm_m68k_dyn.c`, `Classic/classic_trapcall.c` (task L5b, Mixed Mode from PowerPC to 68K
+  and back): "Inside Macintosh: PowerPC System Software" chapter 2 (NewRoutineDescriptor, CallUniversalProc, procedure information of
+  the Pascal, C, Think C and register-based conventions, the RoutineDescriptor record and the trap 0xAAFE), "Inside Macintosh: Operating
+  System Utilities", Trap Manager (the trap word, the two tables, the dispatcher's registers and stack, the auto-pop bit), "Inside
+  Macintosh" volume I for the Pascal stack slots, and the register and stack conventions of each trap from the generated trap list
+  (`tools/classic-gen`, from the public Multiversal definitions); the 68K words of the tests are encoded from the instruction formats of
+  the "M68000 Family Programmer's Reference Manual". GUESS M6 to M12. The register conventions of `_MemoryDispatch`
+  (selectors and registers) are from the public "Inside Macintosh: Memory" (Virtual Memory Manager). No binary was read or
+  disassembled; the PowerPC-side findings that fixed the main sound buffer and the structure-result convention came from running the
+  launcher and from the "Mac OS X ABI Function Call Guide" (aggregate returns), and a third-party application's own 68K code was
+  inspected only to find which trap and low-memory global it expected.

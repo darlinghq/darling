@@ -35,6 +35,10 @@ typedef void (*cfm_native_fn)(void);
    a guest address (the Carbon ones are passed to cfm_toolbox_source as such). */
 typedef cfm_native_fn (*cfm_native_find)(void *ctx, const char *name);
 
+/* Where the trap stubs start in the page at trap_at: the engine's native routines are those from CFM_M68K_FIRST_NATIVE (cfm_m68k.h),
+   so the trap stubs follow the 256 below it, which are its exception vectors (cfm_native_m68k.h) */
+#define CFM_NATIVE_TRAP_STUBS_AT 512u
+
 struct cfm_native {
 	struct cfm_bridge_env env;
 	struct cfm_qd_source qd;
