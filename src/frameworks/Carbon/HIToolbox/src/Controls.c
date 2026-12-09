@@ -3095,6 +3095,19 @@ ControlPartCode TrackControl(ControlRef theControl, Point startPoint, ControlAct
 {
 	if (!isControl(theControl) || !theControl->window)
 		return kControlNoPart;
+	// The tracking lasts while the mouse button is down, and ends with its release (Macintosh Toolbox Essentials, Control Manager:
+	// TrackControl). A button that is up already (the release came before the call) leaves nothing to wait for: the part under the mouse
+	// is the answer, and no action procedure runs.
+	if (!StillDown())
+	{
+		Point global;
+		CGRect content = _HIWindowGetContentRect(theControl->window);
+		ControlPartCode part = kControlNoPart;
+
+		GetGlobalMouse(&global);
+		hitTestControl(theControl, CGPointMake(global.h - content.origin.x, global.v - content.origin.y), &part);
+		return part;
+	}
 	return trackControlEvent(theControl, CGPointMake(startPoint.h, startPoint.v), 0, actionProc);
 }
 
@@ -3746,12 +3759,28 @@ static ControlRef newPopupControl(WindowRef owningWindow, const Rect* boundsRect
 	return c;
 }
 
+// The classic control definition IDs (Macintosh Toolbox Essentials, Control Manager: pushButProc 0, checkBoxProc 1, radioButProc 2 and
+// scrollBarProc 16, each with 8 added for "use the window's font") name the buttons and the scroll bar; with the Appearance Manager
+// present they are the Appearance ones, which every other ID here is. The window's font is what the Appearance controls use anyway.
+static SInt16 appearanceProcID(SInt16 procID)
+{
+	switch (procID & ~kControlUsesOwningWindowsFontVariant)
+	{
+		case 0: return kControlPushButtonProc;
+		case 1: return kControlCheckBoxProc;
+		case 2: return kControlRadioButtonProc;
+		case 16: return kControlScrollBarProc;
+	}
+	return procID;
+}
+
 ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr255Param controlTitle, Boolean initiallyVisible, SInt16 initialValue, SInt16 minimumValue, SInt16 maximumValue, SInt16 procID, SInt32 controlReference)
 {
 	ControlRef c = NULL;
 	CFStringRef title = controlTitle ? CFStringCreateWithPascalString(NULL, controlTitle, kCFStringEncodingMacRoman) : NULL;
 	OSStatus status = paramErr;
 
+	procID = appearanceProcID(procID);
 	if (!boundsRect)
 		return NULL;
 	// A window gets its root control with its first control: the classic calls do not ask for one
