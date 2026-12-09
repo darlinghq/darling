@@ -511,8 +511,18 @@ static void file_traps(struct sc *s)
 	CHECK("PBReadSync: the block keeps the guest address of its name", rd32(s, ptr_at(s, 2) + 18) == 0x174);
 }
 
+/* Event Manager: the event queries that Darling's classic Event Manager serves */
+static void event_rows(struct sc *s)
+{
+	static const struct row rows[] = {
+		{ "GetNextEvent", 0xA970, 'B', "WP" }, { "EventAvail", 0xA971, 'B', "WP" }, { "WaitNextEvent", 0xA860, 'B', "WPLP" },
+	};
+
+	check_rows(s, rows, sizeof rows / sizeof rows[0]);
+}
+
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows };
+static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows, event_rows };
 
 int main(void)
 {

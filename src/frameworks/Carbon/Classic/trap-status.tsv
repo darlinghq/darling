@@ -387,6 +387,12 @@ PBHSetFLockSync	darling		ptrs=ioNamePtr
 PBHGetVolSync	darling		ptrs=ioNamePtr
 PBHSetVolSync	darling		ptrs=ioNamePtr
 PBHRenameSync	darling		ptrs=ioNamePtr,ioMisc
+# The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
+# classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
+# see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
+GetNextEvent	darling		sign=ok
+EventAvail	darling		sign=ok
+WaitNextEvent	darling		sign=ok
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
