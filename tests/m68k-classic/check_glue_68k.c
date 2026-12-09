@@ -521,8 +521,25 @@ static void event_rows(struct sc *s)
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
 }
 
+/* Color QuickDraw: pixel patterns, colour tables, pixel maps and the colour index calls */
+static void colorqd_rows(struct sc *s)
+{
+	static const struct row rows[] = {
+		{ "BackPixPat", 0xAA0B, 'n', "P" }, { "PenPixPat", 0xAA0A, 'n', "P" }, { "GetPixPat", 0xAA0C, 'P', "W" },
+		{ "NewPixPat", 0xAA07, 'P', "" }, { "DisposePixPat", 0xAA08, 'n', "P" }, { "CopyPixPat", 0xAA09, 'n', "PP" },
+		{ "MakeRGBPat", 0xAA0D, 'n', "PP" }, { "Color2Index", 0xAA33, 'L', "P" }, { "Index2Color", 0xAA34, 'n', "LP" },
+		{ "GetCTable", 0xAA18, 'P', "W" }, { "DisposeCTable", 0xAA24, 'n', "P" }, { "NewPixMap", 0xAA03, 'P', "" },
+		{ "DisposePixMap", 0xAA04, 'n', "P" }, { "CopyPixMap", 0xAA05, 'n', "PP" }, { "GetCTSeed", 0xAA28, 'L', "" },
+		{ "PmForeColor", 0xAA97, 'n', "W" }, { "PmBackColor", 0xAA98, 'n', "W" }, { "SetEntries", 0xAA3F, 'n', "WWP" },
+		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "SetPortPix", 0xAA06, 'n', "P" },
+		{ "BitMapToRegion", 0xA8D7, 'W', "PP" }, { "CopyDeepMask", 0xAA51, 'n', "PPPPPPWP" }, { "GetMaskTable", 0xA836, 'P', "" },
+	};
+
+	check_rows(s, rows, sizeof rows / sizeof rows[0]);
+}
+
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows, event_rows };
+static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows, event_rows, colorqd_rows };
 
 int main(void)
 {

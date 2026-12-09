@@ -393,6 +393,33 @@ PBHRenameSync	darling		ptrs=ioNamePtr,ioMisc
 GetNextEvent	darling		sign=ok
 EventAvail	darling		sign=ok
 WaitNextEvent	darling		sign=ok
+# Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
+# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld and Palette Manager calls are selector-dispatched or take
+# palette handles and stay todo; CalcCMask and SeedCFill take a ProcPtr and stay todo.
+BackPixPat	darling
+PenPixPat	darling
+GetPixPat	darling
+NewPixPat	darling
+DisposePixPat	darling
+CopyPixPat	darling
+MakeRGBPat	darling
+Color2Index	darling
+Index2Color	darling
+GetCTable	darling
+DisposeCTable	darling
+NewPixMap	darling
+DisposePixMap	darling
+CopyPixMap	darling
+GetCTSeed	darling
+PmForeColor	darling
+PmBackColor	darling
+SetEntries	darling
+SaveEntries	darling
+OpenCPicture	darling
+SetPortPix	darling
+BitMapToRegion	darling		ptrs=baseAddr
+CopyDeepMask	darling		ptrs=baseAddr
+GetMaskTable	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
