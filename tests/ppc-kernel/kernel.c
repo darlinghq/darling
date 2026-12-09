@@ -292,7 +292,8 @@ static void byte_order_calls(void)
 		CHECK(sys_ioctl(masters[i], DARWIN_TIOCPTYGRANT, NULL) == 0);
 		CHECK(sys_ioctl(masters[i], DARWIN_TIOCPTYUNLK, NULL) == 0);
 		CHECK(sys_ioctl(masters[i], DARWIN_TIOCPTYGNAME, name) == 0 && strncmp(name, "/dev/pts/", 9) == 0);
-		int slave = (int) sys_open_nocancel(name, DARWIN_O_RDWR, 0);
+		// O_NOCTTY: the slave must not become the controlling terminal, or closing the master hangs the program up
+		int slave = (int) sys_open_nocancel(name, DARWIN_O_RDWR | 0x20000 /* O_NOCTTY */, 0);
 		CHECK(slave >= 0);
 		if (slave >= 0)
 			sys_close_nocancel(slave);

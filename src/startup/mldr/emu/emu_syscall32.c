@@ -292,6 +292,49 @@ static long sys_pwrite64(struct emu_i386_state* st, const uint32_t a[6])
 	return preadwrite64_call(SYS_pwrite64, a);
 }
 
+// sendfile (a 32-bit file offset) and sendfile64 (a 64-bit one): the offset is read from guest memory, advanced by the
+// kernel, and stored back
+static long sendfile_call(const uint32_t a[6], int is64)
+{
+	const size_t size = is64 ? sizeof(int64_t) : sizeof(int32_t);
+	int64_t offset = 0;
+	if (a[2]) {
+		uint8_t raw[8] = { 0 };
+		long rc = copy_in(raw, a[2], size);
+		if (rc != 0)
+			return rc;
+		if (is64) {
+			__builtin_memcpy(&offset, raw, 8);
+		} else {
+			int32_t o32;
+			__builtin_memcpy(&o32, raw, 4);
+			offset = o32;
+		}
+	}
+	long r = emu_guest_host_syscall(SYS_sendfile, (int32_t)a[0], (int32_t)a[1], a[2] ? HPTR(&offset) : 0, a[3], 0, 0);
+	if (r >= 0 && a[2]) {
+		uint8_t raw[8];
+		int32_t o32 = (int32_t)offset;
+		__builtin_memcpy(raw, is64 ? (const void*)&offset : (const void*)&o32, size);
+		long rc = copy_out(a[2], raw, size);
+		if (rc != 0)
+			return rc;
+	}
+	return r;
+}
+
+static long sys_sendfile(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return sendfile_call(a, 0);
+}
+
+static long sys_sendfile64(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return sendfile_call(a, 1);
+}
+
 static long sys_truncate64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -2035,6 +2078,8 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
+	CUSTOM(187, "sendfile", sys_sendfile),
+	CUSTOM(239, "sendfile64", sys_sendfile64),
 	CUSTOM(193, "truncate64", sys_truncate64),
 	CUSTOM(194, "ftruncate64", sys_ftruncate64),
 	CUSTOM(195, "stat64", sys_stat64),
@@ -2158,7 +2203,6 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	UNSUPPORTED(123, "modify_ldt"),
 	UNSUPPORTED(131, "quotactl"),
 	UNSUPPORTED(141, "getdents"),
-	UNSUPPORTED(187, "sendfile"),
 	UNSUPPORTED(190, "vfork"),
 	UNSUPPORTED(383, "statx"),
 };
