@@ -443,6 +443,32 @@ class GenTest(unittest.TestCase):
         self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
         self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
 
+    def test_mocks_stand_in_for_every_function_the_glue_calls(self):
+        """--mocks writes a weak host-test definition, with the glue's own prototype, of each Darling function the glue declares."""
+        m = os.path.join(self.tmp, "mock-map.tsv")
+        write(m, "NewHandle\tdarling\nBitTst\tdarling\nBitSet\tdarling\nHiWord\tdarling\nGetResource\tdarling\n")
+        g, k = os.path.join(self.tmp, "mock-glue.c"), os.path.join(self.tmp, "mock-mocks.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "mock-out"), "--mapping", m, "--glue", g, "--mocks", k)
+        self.assertEqual(rc, 0, err)
+        glue, mocks = self.read("mock-glue.c", self.tmp), self.read("mock-mocks.c", self.tmp)
+        protos = re.findall(r"^extern (.*?)\((.*)\);$", glue, re.M)
+        self.assertGreaterEqual(len(protos), 5)
+        for head, params in protos:  # every function the glue declares has a weak definition of the same result and parameter types
+            self.assertIn("__attribute__((weak)) " + head + "(", mocks)
+            self.assertEqual(len(re.findall(r"\b" + re.escape(head.split()[-1].lstrip("*")) + r"\(", mocks)), 1, head)
+        self.assertIn("__attribute__((weak)) uint8_t BitTst(void *a0, int32_t a1)", mocks)
+        self.assertIn('mock_rec("BitTst", 2, v);', mocks)
+        self.assertIn("return (uint8_t)classic_mock_ret;", mocks)
+        self.assertIn("return (void *)classic_mock_ret;", mocks)  # a pointer result
+        self.assertIn("__attribute__((weak)) int16_t MemError(void)", mocks)
+        self.assertIn("void BitSet(void *a0, int32_t a1)", mocks)
+        self.assertNotIn("return", mocks.split("void BitSet(void *a0, int32_t a1)")[1].split("}")[0])  # no result from a procedure
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if cc:  # the stand-ins compile warning-free
+            r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-c",
+                                os.path.join(self.tmp, "mock-mocks.c"), "-o", os.path.join(self.tmp, "mock-mocks.o")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_glue_event_manager_register_conventions(self):
         # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
         # OSEventAvail D0 = mask, A0 = record, D0 out = 0 for an event and -1 for a null event; PostEvent A0 = code, D0 = message
@@ -523,6 +549,28 @@ class GenTest(unittest.TestCase):
             self.assertNotIn(off + ",", glue.replace("{18, 32}", ""))
         self.assertIn("BlockMove(arg0, arg1, arg2);", glue[glue.index("cg_BlockMoveData"):])  # fn= calls the other function
         self.assertEqual(glue.count("extern void BlockMove("), 1)
+
+    def test_sign_hint_drops_only_the_signedness_assertions_of_the_check(self):
+        """sign=ok: a Darling function that spells a 2-byte integer or the result with the other signedness keeps the glue's bits; the check
+        then asserts the sizes and kinds but not the signedness (and does not pass -1, which a UInt16 parameter would turn into 65535)."""
+        def check(mapping):
+            m = os.path.join(self.tmp, "sign-map.tsv")
+            write(m, mapping)
+            g, k = os.path.join(self.tmp, "sign-glue.c"), os.path.join(self.tmp, "sign-check.c")
+            rc, _, err = run(DEFS, os.path.join(self.tmp, "sign-out"), "--mapping", m, "--glue", g, "--check", k)
+            return rc, err, (self.read("sign-check.c", self.tmp) if os.path.exists(k) else "")
+        rc, err, plain = check("DeleteMenuItem\tdarling\nMenuKey\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("signedness of the result", plain)
+        self.assertIn("(int16_t)-1", plain)
+        rc, err, relaxed = check("DeleteMenuItem\tdarling\t\tsign=ok\nMenuKey\tdarling\t\tsign=ok\n")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("signedness", relaxed)
+        self.assertNotIn("(int16_t)-1", relaxed)
+        self.assertIn("kind of the result", relaxed)  # the rest of the check stays
+        self.assertIn("size of the result", relaxed)
+        rc, _, _ = check("MenuKey\tdarling\t\tsign=never\n")
+        self.assertIn("sign=never", str(rc))
 
     def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
         rc, text, err = self.glue("SetZone\tdarling\t\tptrs=none fn=classic_SetZone\n")

@@ -163,12 +163,36 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 	}
 }
 
+/* qd.randSeed against Carbon's seed. Before a trap, a value the 68k stored in the slot goes to Carbon; after it, Carbon's seed (Random
+   advanced it) goes to the slot. */
+static void rand_seed_before(struct classic_grafport *gp)
+{
+	int32_t v;
+
+	if (!gp->rand_seed_slot || !gp->qd->set_rand_seed)
+		return;
+	v = (int32_t)classic_get32(gp->rand_seed_slot);
+	if (v != gp->rand_seed_base) {
+		gp->qd->set_rand_seed(gp->qd->ctx, v);
+		gp->rand_seed_base = v;
+	}
+}
+
+static void rand_seed_after(struct classic_grafport *gp)
+{
+	if (!gp->rand_seed_slot || !gp->qd->get_rand_seed)
+		return;
+	gp->rand_seed_base = gp->qd->get_rand_seed(gp->qd->ctx);
+	classic_put32(gp->rand_seed_slot, (uint32_t)gp->rand_seed_base);
+}
+
 void classic_grafport_before(struct classic_grafport *gp)
 {
 	struct classic_grafport_entry *e;
 
 	if (!gp || !gp->qd)
 		return;
+	rand_seed_before(gp);
 	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
 	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) {
 		e->owns_carbon = 0;
@@ -187,6 +211,7 @@ void classic_grafport_after(struct classic_grafport *gp)
 
 	if (!gp || !gp->qd)
 		return;
+	rand_seed_after(gp);
 	cur = gp->qd->get_port(gp->qd->ctx);
 	e = classic_grafport_find_carbon(gp, cur);
 	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, cur)) {
