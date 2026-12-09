@@ -363,6 +363,30 @@ SetMenuItemText	darling		sign=ok
 GetFNum	darling
 GetFontName	darling
 RealFont	darling
+# The File Manager's low-level OS traps that Darling's FileManagerHFS.cpp has on a parameter block (A0 the block, D0 the result). ptrs= names the
+# pointer fields of the record the call uses: the name, the buffer, and for Rename the new name in ioMisc. The old-style traps without the HFS
+# flag (PBOpen, PBCreate, PBDelete, PBGetFInfo, PBSetFInfo, PBRename, PBGetVol, PBSetVol) have no Darling function: Darling's HFS calls read
+# ioDirID, which the old blocks do not have. The HFSDispatch selector calls, the asynchronous forms, PBEject, PBOffLine and PBMountVol are todo.
+PBReadSync	darling		ptrs=ioNamePtr,ioBuffer
+PBHOpenRFSync	darling		ptrs=ioNamePtr,ioBuffer
+PBSetEOFSync	darling		ptrs=ioNamePtr
+PBGetEOFSync	darling		ptrs=ioNamePtr
+PBSetFPosSync	darling		ptrs=ioNamePtr
+PBGetFPosSync	darling		ptrs=ioNamePtr
+PBAllocateSync	darling		ptrs=ioNamePtr
+PBFlushFileSync	darling		ptrs=ioNamePtr
+PBFlushVolSync	darling		ptrs=ioNamePtr
+PBGetVInfoSync	darling		ptrs=ioNamePtr
+PBUnmountVol	darling		ptrs=ioNamePtr
+PBHGetVInfoSync	darling		ptrs=ioNamePtr
+PBHDeleteSync	darling		ptrs=ioNamePtr
+PBHGetFInfoSync	darling		ptrs=ioNamePtr
+PBHSetFInfoSync	darling		ptrs=ioNamePtr
+PBHRstFLockSync	darling		ptrs=ioNamePtr
+PBHSetFLockSync	darling		ptrs=ioNamePtr
+PBHGetVolSync	darling		ptrs=ioNamePtr
+PBHSetVolSync	darling		ptrs=ioNamePtr
+PBHRenameSync	darling		ptrs=ioNamePtr,ioMisc
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
