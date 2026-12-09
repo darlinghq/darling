@@ -99,6 +99,36 @@ main:
 	clr.w -(sp)
 	clr.l -(sp)
 	.word _CopyBits
+	| TextBox draws "Hello" into the lower right quarter of the image, (16,32)-(32,64) (SetFontLock has nothing to do and returns)
+	move.w #0x0100,-(sp)
+	.word _SetFontLock
+	pea hello_text(pc)
+	move.l #5,-(sp)
+	pea text_rect(pc)
+	clr.w -(sp)			| teJustLeft
+	.word _TETextBox
+	lea G_BUF(a5),a0
+	lea 16 * BUF_ROWBYTES + 4(a0),a0	| row 16, byte 4
+	moveq #0,d2
+	moveq #15,d1
+8:	moveq #3,d0
+9:	tst.b (a0)+
+	beq 11f
+	addq.l #1,d2
+11:	dbra d0,9b
+	lea BUF_ROWBYTES - 4(a0),a0
+	dbra d1,8b
+	move.l d2,G_RECORD + R_TEXT(a5)
+	| GetPattern(128): the handle's pattern
+	clr.l -(sp)
+	move.w #128,-(sp)
+	.word _GetPattern
+	move.l (sp)+,d0
+	beq 12f
+	move.l d0,a0
+	move.l (a0),a0
+	move.l (a0),G_RECORD + R_PAT(a5)
+12:
 	| the screen's bytes where the black rows and the white rows went: byte 38, rows 200 and 216
 	move.l #200,d4
 	mulu.w d3,d4
@@ -166,5 +196,8 @@ set_name:
 fill_rect:	.word 0, 0, 16, 32		| top, left, bottom, right
 src_rect:	.word 0, 0, 32, 64
 dst_rect:	.word 200, 304, 232, 368
+text_rect:	.word 16, 32, 32, 64
+hello_text:	.ascii "Hello"
+	.even
 result_name:	.byte 12
 	.ascii "SCRN1.result"

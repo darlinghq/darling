@@ -32,6 +32,8 @@ int main(void)
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
 	CHECK("WindowList is empty", classic_get32(lm + 0x9D6) == 0);
 	CHECK("SysEvtMask enables mouse, key down, auto key and disk events", classic_get16(lm + 0x144) == 0x00AE);
+	CHECK("DoubleTime and CaretTime start at 32 ticks (GUESS C42, C43)", classic_get32(lm + 0x2F0) == 32 && classic_get32(lm + 0x2F4) == 32);
+	CHECK("AppParmHandle and PaintWhite start at 0 (GUESS C44)", classic_get32(lm + 0xAEC) == 0 && classic_get16(lm + 0x9DC) == 0);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	classic_image_free(&img);
 

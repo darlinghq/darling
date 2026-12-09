@@ -17,6 +17,6 @@ for n in 0 1; do
 done
 # SIZE -1: the 32-bit-compatible flag, a 512 KB preferred and a 384 KB minimum partition
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/screen1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
-	"SIZE:-1=hex:00800008000000060000"
+	"SIZE:-1=hex:00800008000000060000" "PAT :128=hex:AA55AA55AA55AA55"
 : > "$OUT/screen1"
 echo "fixture: $OUT/screen1, $OUT/screen1.rsrc"

@@ -476,3 +476,11 @@ ZoomWindow	darling		ptrs=none
 HiliteWindow	darling		ptrs=none
 BringToFront	darling		ptrs=none
 NewControl	todo	the Control Manager needs callbacks (ProcPtr arguments): a later step
+# The old print driver (PrDrvrOpen, PrDrvrClose, PrCtlCall, PrPurge, PrNoPurge, the Printing Manager of System 6 and 7 on a driver) stays todo:
+# it is a device driver with its own control calls and the Printing Manager above it, and Darling has no printer driver to put under it; a later
+# step would serve the Printing Manager (PrOpen, PrintDefault, PrOpenDoc, ...) over PMCore/PrintCore, not the driver (Inside Macintosh: Imaging With
+# QuickDraw, Printing; Devices). Rows with no line here are todo.
+TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
+SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
+GetPattern	darling	QuickDraw: the 'PAT ' resource
+# GetIndPattern is library code of the Pascal and C interfaces (a GetResource of 'PAT#' and a copy), not a trap: a 68k application carries it itself.

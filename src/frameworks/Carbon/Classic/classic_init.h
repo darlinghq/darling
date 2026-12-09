@@ -24,5 +24,8 @@ void classic_InitGraf(void *the_port_address);
 void classic_InitFonts(void);
 void classic_InitWindows(void);
 void classic_InitMenus(void);
+/* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
+   QuickDraw, Fonts: SetFontLock) */
+void classic_SetFontLock(uint8_t lock);
 
 #endif
