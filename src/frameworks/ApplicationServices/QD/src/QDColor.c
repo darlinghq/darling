@@ -426,17 +426,19 @@ static SInt8 *stateOf(PixMapHandle pm)
 }
 
 // The state of the memory of a pixel map's pixels: the lock (0x80) and the purge (0x40) flags.
-SInt8 GetPixelsState(PixMapHandle pm)
+// The result and the argument are GWorldFlags (Imaging With QuickDraw, "Offscreen Graphics Worlds"): the state is its pixelsLocked (1 << 7)
+// and pixelsPurgeable (1 << 6) bits, which a byte keeps unsigned, so that the lock bit is not sign-extended into the flags above it.
+GWorldFlags GetPixelsState(PixMapHandle pm)
 {
 	SInt8 *s = pm && *pm ? stateOf(pm) : NULL;
-	return s ? *s : 0;
+	return s ? (GWorldFlags) (UInt8) *s : 0;
 }
 
-void SetPixelsState(PixMapHandle pm, SInt8 state)
+void SetPixelsState(PixMapHandle pm, GWorldFlags state)
 {
 	SInt8 *s = pm && *pm ? stateOf(pm) : NULL;
 	if (s)
-		*s = state;
+		*s = (SInt8) (state & 0xC0);
 }
 
 #endif /* !__LP64__ */
