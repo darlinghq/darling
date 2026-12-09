@@ -206,6 +206,7 @@ static void test_others(void)
 	rig_init(&g);
 	CHECK("InitCursor is Darling's", call(&g, "InitCursor", 0, &result) == NULL && g.f.cursor_calls == 1
 		&& g.f.guest_calls == 0 && g.f.source_calls == 0);
+	CHECK("SysBeep is not bridged: CarbonSound provides it", cfm_bridge_find("InterfaceLib", "SysBeep") == NULL);
 }
 
 static void test_port_table(void)

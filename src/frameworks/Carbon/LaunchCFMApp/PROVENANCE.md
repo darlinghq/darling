@@ -59,6 +59,22 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   to r10, 16-byte alignment) of Mac OS Runtime Architectures, and the frame of the Mac OS X ABI Function Call Guide, 32-bit PowerPC.
   Its words are checked against the toolchain's assembler by `tests/ppc-cfm/check_call.c`, which holds our own encodings. No binary was
   read or disassembled.
+- `cfm_toolbox.c`, the Menu Manager calls (EnableItem, DisableItem, CheckItem, CountMItems): Inside Macintosh, "Macintosh
+  Toolbox Essentials", Menu Manager, and the Carbon Menu Manager reference for the routines that replaced them
+  (EnableMenuItem, DisableMenuItem, CheckMenuItem, CountMenuItems). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, InvalRect and ValidRect: Inside Macintosh, "Macintosh Toolbox Essentials", Window Manager (both act on the
+  update region of the window whose port is the current port), and the Carbon Window Manager reference for InvalWindowRect,
+  ValidWindowRect and GetWindowFromPort. Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the File, Desk and Standard File calls (GetVRefNum, OpenDeskAcc, StandardGetFile, StandardPutFile):
+  Inside Macintosh: Files (GetVRefNum and the PBGetFCBInfo that it points to for more than the volume; the Standard File
+  Package, its StandardFileReply record and "the other fields are valid only if sfGood is TRUE") and Inside Macintosh:
+  Devices (the Desk Manager's OpenDeskAcc). The parameter block of PBGetFCBInfo is read off Darling's own Files.h. Apple's
+  public archive; no binary was read.
+- `cfm_toolbox.c`, the menu color, memory, font and text calls (GetMCInfo, SetMCInfo, DisposeMCInfo, ApplicationZone,
+  LMGetApplLimit, LMGetCurApName, GetDefFontSize, MeasureText): Inside Macintosh, "Macintosh Toolbox Essentials" (the menu color
+  information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
+  longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
+  and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
 - `cfm_codepool.c`: the pool of run-time code pages that `cfm_upp.c` had, moved out unchanged in behavior so that `cfm_gate.c` can
   share it. No binary was read.
 - `cfm_gate.c` (the entry and the thunks of the bridge routines): the Mac OS X ABI Function Call Guide, 32-bit PowerPC (the frame: LR
