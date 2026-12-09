@@ -25,5 +25,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // no such form is returned as it is.
 unsigned char macRomanStripDiacritic(unsigned char c);
 unsigned char macRomanUpper(unsigned char c);
+unsigned char macRomanLower(unsigned char c);
 
 #endif

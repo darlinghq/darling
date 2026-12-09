@@ -1341,6 +1341,17 @@ static uint32_t copy_of_const(const void* hv, size_t size)
 	return k->guest;
 }
 
+// The guest's value for a pointer in the library's memory that points at nothing mapped. Such a pointer is not a bug of
+// the library: the memory it allocates holds whatever its last user left until the library sets a field (jpeg_set_defaults
+// leaves the quantization table pointer of every component it allocated unset), and a library may keep a sentinel such
+// as (void *)1 or (void *)-1 in a pointer. The library does not read these values as pointers, but converting its
+// structs follows every pointer field, so a pointer that cannot be read gets no twin: the guest gets its low 32 bits,
+// which is the sentinel itself and an arbitrary value, as natively, for an unset field.
+static uint32_t indeterminate_pointer(const void* hv)
+{
+	return (uint32_t)(uintptr_t)hv;
+}
+
 static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string)
 {
 	return h2g_ptr_to(c, ty(c->lib, ptr_type)->ref, (ty(c->lib, ptr_type)->flags & EMU_HL_F_CONST) != 0, hv, count,
@@ -1386,6 +1397,8 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			return (uint32_t)(uintptr_t)hv;
 		if (pt->kind == EMU_HL_OPAQUE)
 			return handle_of(c, pointee, hv);
+		if (!host_readable(hv, 1))
+			return indeterminate_pointer(hv);
 		if (c->host_temp)
 			return lend_raw(c, hv, readonly);
 		// most likely a string in a library's read-only data
@@ -1428,6 +1441,8 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			return t->guest + (uint32_t)off;
 		}
 	}
+	if (!host_readable(hv, 1))
+		return indeterminate_pointer(hv);
 	t = twin_new(c, pointee, count ? count : 1, TWIN_HOST, 0, hv);
 	if (t == NULL)
 		return 0;

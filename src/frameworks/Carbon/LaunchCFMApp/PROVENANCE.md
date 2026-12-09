@@ -137,3 +137,9 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   disassembled; the PowerPC-side findings that fixed the main sound buffer and the structure-result convention came from running the
   launcher and from the "Mac OS X ABI Function Call Guide" (aggregate returns), and a third-party application's own 68K code was
   inspected only to find which trap and low-memory global it expected.
+
+- Exp1to3 and Exp1to6 of the Sound Manager (CarbonSound, `src/SoundCompression.cpp`), which an InterfaceLib import reaches through the
+  CarbonSound image of the group (cfm_libmap.c, no bridge routine is needed: the arguments are words and pointers, and PowerPC code
+  calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and
+  the 128-byte state blocks), and the QuickTime developer documentation of the Sound Manager; the decoding is AudioToolbox's
+  AudioConverter. GUESS T23 and T24. No binary was read or disassembled.

@@ -827,6 +827,10 @@ OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr);
 OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr);
 OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async);
 OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset);
+// Expansion of MACE 3:1 and 6:1 packets to 8-bit offset binary samples (cnt packets of the chosen channel give cnt * 6 bytes);
+// the 128-byte state blocks are zeroed to start, may be NULL and inState may equal outState.
+void Exp1to3(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
+void Exp1to6(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
 OSErr GetCompressionInfo(short compressionID, OSType format, short numChannels, short sampleSize, CompressionInfoPtr cp);
 OSErr GetCompressionName(OSType compressionType, Str255 compressionName);
 OSErr SetSoundPreference(OSType theType, Str255 name, Handle settings);

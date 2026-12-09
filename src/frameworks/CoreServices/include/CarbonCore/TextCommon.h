@@ -450,6 +450,8 @@ TextEncodingFormat GetTextEncodingFormat(TextEncoding encoding);
 
 TextEncoding CreateTextEncoding(TextEncodingBase encodingBase, TextEncodingVariant encodingVariant, TextEncodingFormat encodingFormat);
 
+// The text encoding of the system script
+TextEncoding GetApplicationTextEncoding(void);
 OSStatus UpgradeScriptInfoToTextEncoding(ScriptCode iTextScriptID, LangCode iTextLanguageID, RegionCode iTextRegionID, ConstStr255Param iTextFontname, TextEncoding *oTextEncoding);
 
 #ifdef __cplusplus

@@ -27,6 +27,11 @@
 extern "C" {
 #endif
 
+// The 80-bit extended format (extended80 of MacTypes.h): the 68k and AIFF form of a number, the ten bytes of a sign and 15 bit
+// exponent and the 64 bit significand with its integer bit explicit, as big-endian 16 bit words in memory.
+void dtox80(const double* x, extended80* x80);
+double x80tod(const extended80* x80);
+
 // The binary to decimal conversions of MathLib. A decimal record holds a number as a string of significant digits
 // and a power of ten: the value is the digits times 10 to the exp. An infinity is the digit string "I" and a NaN
 // the string "N" followed by four hexadecimal digits that carry the NaN's code.

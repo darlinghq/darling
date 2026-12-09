@@ -48,6 +48,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 static std::unordered_map<ResFileRefNum, Resources*> g_resources;
 static std::mutex g_resourcesLock;
 
+// The resource chain: the open files the lookups search, topmost first. A file that is open but not in the chain
+// (after DetachResourceFile) stays in g_resources only.
+static std::vector<ResFileRefNum> g_chain;
+// The application's own resource file (see ensureAppResourceFile), the anchor of the application-relative locations of
+// InsertResourceFile.
+static ResFileRefNum g_appResFile = kResFileNotOpened;
+
 static Resources* g_currentResources = nullptr;
 static ResFileRefNum g_currentResFile = kResFileNotOpened;
 static ResFileRefNum g_nextRefNum = 1;
@@ -55,6 +62,21 @@ static ResFileRefNum g_nextRefNum = 1;
 static OSErr g_lastError = noErr;
 
 static void clearCaches();
+
+// The files of the chain in chain order, for the searches that cover the whole chain.
+static std::vector<std::pair<ResFileRefNum, Resources*>> chainSnapshot()
+{
+	std::vector<std::pair<ResFileRefNum, Resources*>> rv;
+
+	rv.reserve(g_chain.size());
+	for (ResFileRefNum refNum : g_chain)
+	{
+		auto it = g_resources.find(refNum);
+		if (it != g_resources.end())
+			rv.emplace_back(refNum, it->second);
+	}
+	return rv;
+}
 
 // The resource file of an application bundle: the Resource Manager has it open, and current, from the start (an
 // application does not open its own 'name.rsrc' of the Resources directory). It is named after the executable, or
@@ -98,6 +120,10 @@ static void openAppResourceFile()
 
 			if (FSOpenResourceFile(&ref, dataFork.length, dataFork.unicode, fsRdPerm, &refNum) == noErr)
 			{
+				{
+					std::unique_lock<std::mutex> l(g_resourcesLock);
+					g_appResFile = refNum;
+				}
 				UseResFile(refNum);
 				opened = true;
 			}
@@ -181,6 +207,8 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		}
 
 		g_resources.insert(std::make_pair(g_nextRefNum, r));
+		// A newly opened file goes on top of the chain
+		g_chain.insert(g_chain.begin(), g_nextRefNum);
 		*refNum = g_nextRefNum;
 		g_nextRefNum++;
 		clearCaches();
@@ -375,6 +403,153 @@ void UseResFile(ResFileRefNum ref)
 		g_lastError = resFNotFound;
 }
 
+// Resource chain management (Resource Manager reference: GetTopResourceFile, GetNextResourceFile, InsertResourceFile,
+// DetachResourceFile, FSResourceFileAlreadyOpen).
+
+OSErr GetTopResourceFile(ResFileRefNum* refNum)
+{
+	ensureAppResourceFile();
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+
+	if (!refNum)
+		return paramErr;
+	// The result is 0 ("no file") when there is none, which callers that do not look at the error rely on to end a
+	// walk of the chain.
+	if (g_chain.empty())
+	{
+		*refNum = 0;
+		return resFNotFound;
+	}
+	*refNum = g_chain.front();
+	return noErr;
+}
+
+OSErr GetNextResourceFile(ResFileRefNum curRefNum, ResFileRefNum* nextRefNum)
+{
+	ensureAppResourceFile();
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+
+	if (!nextRefNum)
+		return paramErr;
+
+	auto it = std::find(g_chain.begin(), g_chain.end(), curRefNum);
+
+	if (it == g_chain.end())
+	{
+		*nextRefNum = 0;
+		return resFNotFound;
+	}
+	// The end of the chain is a success that reports no file
+	*nextRefNum = (++it == g_chain.end()) ? 0 : *it;
+	return noErr;
+}
+
+OSErr InsertResourceFile(ResFileRefNum refNum, RsrcChainLocation where)
+{
+	ensureAppResourceFile();
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+
+	if (g_resources.find(refNum) == g_resources.end())
+		return resFNotFound;
+
+	// QUIRK: kRsrcChainBelowSystemMap is refused with paramErr, like any other unknown location (the constant is
+	// documented but not accepted). The file the call was made for stays where it was; the original also drops the
+	// file from the Resource Manager on this error, which is not reproduced.
+	// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386, x86_64) and macOS 26.7.3 (tier 2).
+	// Test: tests/src/carboncore_resource_chain.c (InsertResourceFile with kRsrcChainBelowSystemMap)
+	if (where != kRsrcChainBelowApplicationMap && where != kRsrcChainAboveApplicationMap && where != kRsrcChainAboveAllMaps)
+		return paramErr;
+
+	if (where != kRsrcChainAboveAllMaps)
+	{
+		if (refNum == g_appResFile)
+			return noErr;
+
+		// The locations relative to the application's resource map need that map in the chain
+		if (std::find(g_chain.begin(), g_chain.end(), g_appResFile) == g_chain.end())
+			return resFNotFound;
+	}
+
+	// Moving a file already in the chain removes it first
+	g_chain.erase(std::remove(g_chain.begin(), g_chain.end(), refNum), g_chain.end());
+
+	auto app = std::find(g_chain.begin(), g_chain.end(), g_appResFile);
+
+	switch (where)
+	{
+		case kRsrcChainAboveAllMaps:
+			g_chain.insert(g_chain.begin(), refNum);
+			break;
+		case kRsrcChainAboveApplicationMap:
+			g_chain.insert(app, refNum);
+			break;
+		case kRsrcChainBelowApplicationMap:
+			g_chain.insert(app + 1, refNum);
+			break;
+	}
+	clearCaches();
+	return noErr;
+}
+
+OSErr DetachResourceFile(ResFileRefNum refNum)
+{
+	ensureAppResourceFile();
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto it = std::find(g_chain.begin(), g_chain.end(), refNum);
+
+	// QUIRK: a file that is not in the chain (a detached one included) gives resFNotFound, not the resNotFound that
+	// the reference names.
+	// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386, x86_64) and macOS 26.7.3 (tier 2).
+	// Test: tests/src/carboncore_resource_chain.c (DetachResourceFile of a detached file)
+	if (it == g_chain.end())
+		return resFNotFound;
+
+	g_chain.erase(it);
+	clearCaches();
+	return noErr;
+}
+
+Boolean FSResourceFileAlreadyOpen(const FSRef* resourceFileRef, Boolean* inChain, ResFileRefNum* refNum)
+{
+	ensureAppResourceFile();
+
+	char path[4096];
+
+	if (inChain)
+		*inChain = false;
+	if (refNum)
+		*refNum = kResFileNotOpened;
+	if (!resourceFileRef || FSRefMakePath(resourceFileRef, (UInt8*) path, sizeof(path) - 1) != noErr)
+		return false;
+
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+
+	// A file in the chain wins over a detached instance of the same file
+	for (ResFileRefNum candidate : g_chain)
+	{
+		auto it = g_resources.find(candidate);
+
+		if (it != g_resources.end() && it->second->file() == path)
+		{
+			if (inChain)
+				*inChain = true;
+			if (refNum)
+				*refNum = candidate;
+			return true;
+		}
+	}
+	for (auto const& [candidate, resources] : g_resources)
+	{
+		if (resources->file() == path)
+		{
+			if (refNum)
+				*refNum = candidate;
+			return true;
+		}
+	}
+	return false;
+}
+
 void CloseResFile(ResFileRefNum refNum)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
@@ -390,6 +565,9 @@ void CloseResFile(ResFileRefNum refNum)
 	{
 		delete it->second;
 		g_resources.erase(it);
+		g_chain.erase(std::remove(g_chain.begin(), g_chain.end(), refNum), g_chain.end());
+		if (g_appResFile == refNum)
+			g_appResFile = kResFileNotOpened;
 		g_lastError = noErr;
 		clearCaches();
 	}
@@ -404,7 +582,7 @@ static std::set<ResType>& allTypes()
 
 	if (resTypes.empty())
 	{
-		for (auto const& [refNum, resources] : g_resources)
+		for (auto const& [refNum, resources] : chainSnapshot())
 		{
 			for (auto const& [type, data] : resources->data())
 				resTypes.insert(type);
@@ -697,7 +875,7 @@ static std::vector<Resources::ResourceData*>& resourcesOfType(ResType type)
 	if (resourcesOfTypeCacheType != type)
 	{
 		rv.clear();
-		for (auto const& [refNum, resources] : g_resources)
+		for (auto const& [refNum, resources] : chainSnapshot())
 		{
 			auto it = resources->data().find(type);
 			if (it == resources->data().end())
@@ -721,7 +899,7 @@ static std::unordered_map<ResID,Resources::ResourceData*>& resourcesOfTypeMap(Re
 	if (resourcesOfTypeMapCacheType != type)
 	{
 		rv.clear();
-		for (auto const& [refNum, resources] : g_resources)
+		for (auto const& [refNum, resources] : chainSnapshot())
 		{
 			auto it = resources->data().find(type);
 			if (it == resources->data().end())
@@ -745,7 +923,7 @@ static std::unordered_map<std::string,Resources::ResourceData*>& resourcesOfType
 	if (resourcesOfTypeNameMapCacheType != type)
 	{
 		rv.clear();
-		for (auto const& [refNum, resources] : g_resources)
+		for (auto const& [refNum, resources] : chainSnapshot())
 		{
 			auto it = resources->data().find(type);
 			if (it == resources->data().end())
@@ -1154,7 +1332,7 @@ ResID UniqueID(ResType type)
 	std::unique_lock<std::mutex> l(g_resourcesLock);
 	std::set<ResID> allIds;
 
-	for (auto const& [refNum, resources] : g_resources)
+	for (auto const& [refNum, resources] : chainSnapshot())
 	{
 		auto it = resources->data().find(type);
 		if (it == resources->data().end())

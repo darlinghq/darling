@@ -63,6 +63,33 @@ OSErr ReadDateTime(unsigned long* time);
 void GetTime(DateTimeRec* d);
 void DateToSeconds(const DateTimeRec* d, unsigned long* secs);
 void SecondsToDate(unsigned long secs, DateTimeRec* d);
+
+// A date with a 64-bit range. list holds era, year, month, day, hour, minute, second, day of week, day of year, week of year,
+// pm and three reserved fields.
+struct LongDateFields {
+	short era;
+	short year;
+	short month;
+	short day;
+	short hour;
+	short minute;
+	short second;
+	short dayOfWeek;
+	short dayOfYear;
+	short weekOfYear;
+	short pm;
+	short res1;
+	short res2;
+	short res3;
+};
+union LongDateRec {
+	struct LongDateFields ld;
+	short list[14];
+};
+typedef union LongDateRec LongDateRec;
+
+// Fields beyond their range carry into the next unit, like DateToSeconds; the era is not used.
+void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs);
 #endif
 
 #ifdef __cplusplus

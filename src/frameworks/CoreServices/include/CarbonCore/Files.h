@@ -994,6 +994,8 @@ typedef FSForkInfo* FSForkInfoPtr;
 #pragma pack(pop)
 
 OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* iterator, FSIORefNum* actualRefNum, FSForkInfo* forkInfo, FSRef* ref, HFSUniStr255* outForkName);
+// The volume of an open fork; fnOpnErr when the reference number is not open
+OSErr GetVRefNum(FSIORefNum fileRefNum, FSVolumeRefNum* vRefNum);
 
 OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock);
 OSErr PBDeleteObjectSync(FSRefParam* paramBlock);

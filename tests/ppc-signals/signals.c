@@ -789,6 +789,64 @@ static void test_siginfo_chld_fields(void)
 	signal(SIGCHLD, SIG_DFL);
 }
 
+// The low-memory window of a classic process (a Linux system call of the emulation layer, sc with the level 1, number in
+// r0, backing store in r3 and its size in r4; r3 is 0 afterwards): an access below the first page goes to the window,
+// and never to a SIGSEGV handler of the program; an access outside the window still raises the signal
+#define LOWMEM_SYSCALL 0x44430000u
+#define LOWMEM_WINDOW 0x800u // inside the first page, which no host maps
+
+static int lowmem_register(void* backing, uint32_t length)
+{
+	register uint32_t r0 __asm__("r0") = LOWMEM_SYSCALL;
+	register uint32_t r3 __asm__("r3") = (uint32_t) (uintptr_t) backing;
+	register uint32_t r4 __asm__("r4") = length;
+	__asm__ volatile(".long 0x44000022" : "+r"(r3) : "r"(r0), "r"(r4)
+		: "memory", "cr0", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "ctr", "lr");
+	return r3 == 0;
+}
+
+static uint32_t load_r10(uintptr_t address)
+{
+	register unsigned int value __asm__("r10") = 0;
+	__asm__ volatile("lwz r10, 0(%1)" : "=&r"(value) : "b"(address) : "memory");
+	return value;
+}
+
+static void test_lowmem_beside_handler(void)
+{
+	uint8_t* backing = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(backing != MAP_FAILED, "mmap failed");
+	memcpy(backing + 0x130, "\x00\xa0\x00\x00", 4); // big-endian 0x00a00000
+	on(SIGSEGV, code_handler, 0, NULL);
+	on(SIGBUS, code_handler, 0, NULL);
+	resume_stage = 0;
+	if (!lowmem_register(backing, LOWMEM_WINDOW)) {
+		CHECK(0, "the low-memory window was not registered");
+		return;
+	}
+	// loads and stores in the window are carried out, and the handler does not run
+	CHECK(load_r10(0x130) == 0x00a00000u, "a load in the window reads the backing store");
+	__asm__ volatile("stw %0, 0(%1)" : : "r"(0xcafe0001u), "b"(0x2a8) : "memory");
+	CHECK(memcmp(backing + 0x2a8, "\xca\xfe\x00\x01", 4) == 0, "a store in the window reaches the backing store");
+	CHECK(resume_stage == 0, "the SIGSEGV handler ran %u times for accesses of the window", resume_stage);
+	// the first address after the window is an invalid access: the handler gets it (and skips the load)
+	fault_signo = 0;
+	fault_addr = NULL;
+	load_r10(LOWMEM_WINDOW);
+	CHECK(resume_stage == 1, "the handler ran %u times for an access past the window", resume_stage);
+	CHECK(fault_signo == SIGSEGV && fault_addr == (void*) LOWMEM_WINDOW && fault_code == SEGV_MAPERR,
+		"signal %d, si_addr %p, si_code %d", fault_signo, fault_addr, fault_code);
+	// and the window still works after the handler ran
+	CHECK(load_r10(0x130) == 0x00a00000u && resume_stage == 1, "the window works after a handled fault");
+	// without the window the same access raises the signal
+	lowmem_register(NULL, 0);
+	load_r10(0x130);
+	CHECK(resume_stage == 2, "without a window the access of 0x130 ran the handler %u times", resume_stage - 1);
+	ignore_dfl(SIGSEGV);
+	ignore_dfl(SIGBUS);
+	munmap(backing, 4096);
+}
+
 static const struct {
 	const char* name;
 	void (*fn)(void);
@@ -798,6 +856,7 @@ static const struct {
 	{ "masks", test_masks },
 	{ "segv", test_segv },
 	{ "fault_codes", test_fault_codes },
+	{ "lowmem_beside_handler", test_lowmem_beside_handler },
 	{ "sent_fault_signals", test_sent_fault_signals },
 	{ "altstack", test_altstack },
 	{ "timers_and_restart", test_timers_and_restart },

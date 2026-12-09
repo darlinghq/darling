@@ -305,3 +305,11 @@ OSStatus TSMProcessRawKeyCode(EventRef event)
 {
 	return eventNotHandledErr;
 }
+
+// The encoding of the system script, whose number is the base of the Mac encoding of the same script.
+// Evidence: the symbol is in HIToolbox on Mac OS X 10.14.4 (tier 2, dladdr of a probe program), which gives MacRoman for a
+// program on a system whose script is Roman. Test: tests/src/carbon_random_hsl_encoding.c
+TextEncoding GetApplicationTextEncoding(void)
+{
+	return CreateTextEncoding((TextEncodingBase) GetScriptManagerVariable(smSysScript), 0, 0);
+}
