@@ -40,6 +40,10 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
+	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo", "NewPtrClear", "LMSetMemErr", "Gestalt",
+	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
+	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");

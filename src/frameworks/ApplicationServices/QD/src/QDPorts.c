@@ -8,8 +8,8 @@
 // Pixels are 32 bits (depth 32 or 24: ARGB, a big-endian value per pixel, so
 // the first byte in memory is the alpha or unused byte; depth 0, the display
 // depth: BGRA, the first byte in memory is blue), or 16 bits (big-endian
-// 1-5-5-5), and rows are padded to a multiple of 16 bytes, always by at least one byte. Indexed depths (1 to 8) need a
-// color table and are not supported. QDFlushPortBuffer announces the flushed part of
+// 1-5-5-5), or 8 bits (indexed, through a color table), and rows are padded to a multiple of 16 bytes, always by at
+// least one byte. The indexed depths below 8 are not supported. QDFlushPortBuffer announces the flushed part of
 // a port with a local CFNotificationCenter notification, so a higher layer
 // that shows a port on screen (AppKit's NSQuickDrawView) can observe its own
 // port without QuickDraw knowing about it.
@@ -40,8 +40,10 @@ QDErr gQDError;
 #define kQDFlushNotificationName "com.darlinghq.QD.PortFlushed"
 
 // On failure *offscreenGWorld is NULL. Depth 0 is the depth of the display,
-// 32 bits here; depth 24 is a 32-bit pixel with three components; a depth
-// other than 0, 16, 24 and 32 is cDepthErr.
+// 32 bits unless SetDepth changed that; depth 24 is a 32-bit pixel with three components; a depth
+// other than 0, 8, 16, 24 and 32 is cDepthErr. A world of depth 8 has the color table cTable (copied; the standard
+// 8-bit table of GetCTable(8) when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
+// of the display, so that the changes that SetEntries makes show in it.
 QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
 		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
 	if (offscreenGWorld == NULL)
@@ -49,9 +51,12 @@ QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *bounds
 	*offscreenGWorld = NULL;
 	if (boundsRect == NULL || EmptyRect(boundsRect))
 		return gQDError = paramErr;
-	if (PixelDepth != 0 && PixelDepth != 16 && PixelDepth != 24 && PixelDepth != 32)
+	if (PixelDepth != 0 && PixelDepth != 8 && PixelDepth != 16 && PixelDepth != 24 && PixelDepth != 32)
 		return gQDError = cDepthErr;
-	short pixelSize = PixelDepth == 16 ? 16 : 32;
+	PixMap display;
+	memset(&display, 0, sizeof(display));
+	Boolean onDisplay = PixelDepth == 0 && QDDisplayPixelFormat(&display);
+	short pixelSize = onDisplay ? display.pixelSize : (PixelDepth == 8 ? 8 : (PixelDepth == 16 ? 16 : 32));
 
 	size_t width = (size_t) (boundsRect->right - boundsRect->left);
 	size_t height = (size_t) (boundsRect->bottom - boundsRect->top);
@@ -83,14 +88,29 @@ QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *bounds
 	pm->packSize = 0;
 	pm->hRes = 72 << 16;
 	pm->vRes = 72 << 16;
-	pm->pixelType = kQDRGBDirect;
+	pm->pixelType = pixelSize == 8 ? 0 : kQDRGBDirect;
 	pm->pixelSize = pixelSize;
-	pm->cmpCount = (PixelDepth == 24 || PixelDepth == 16) ? 3 : 4;
+	pm->cmpCount = pixelSize == 8 ? 1 : ((PixelDepth == 24 || PixelDepth == 16 || pixelSize == 16) ? 3 : 4);
 	pm->cmpSize = pixelSize == 16 ? 5 : 8;
 	// By default the pixels are big-endian (the first byte of a 32-bit one is the alpha); kNativeEndianPixMap gives the
 	// byte order of the system, which is little-endian: BGRA and 'L555'.
 	Boolean native = (flags & kNativeEndianPixMap) != 0;
-	if (PixelDepth == 0 || (native && pixelSize == 32))
+	if (onDisplay) {
+		pm->pixelFormat = display.pixelFormat;
+		pm->pmTable = display.pmTable;
+	} else if (pixelSize == 8) {
+		pm->pixelFormat = 8;
+		CTabHandle standard = cTable ? NULL : GetCTable(8);
+		port->ownedTable = QDCopyColorTable(cTable ? cTable : standard);
+		if (standard)
+			DisposeCTable(standard);
+		if (port->ownedTable == NULL) {
+			free(port->pixels);
+			free(port);
+			return gQDError = cNoMemErr;
+		}
+		pm->pmTable = port->ownedTable;
+	} else if (PixelDepth == 0 || (native && pixelSize == 32))
 		pm->pixelFormat = kQDBGRAPixelFormat;
 	else if (native && pixelSize == 16)
 		pm->pixelFormat = k16LE555PixelFormat;
@@ -165,6 +185,8 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 	QDPortDisposeState(port);
 	if (port->ownsPixels)
 		free(port->pixels);
+	if (port->ownedTable)
+		DisposeCTable(port->ownedTable);
 	free(port->heldPixels);
 	free(port);
 }

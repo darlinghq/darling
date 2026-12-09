@@ -479,6 +479,7 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 		if (emu_ppc_lowmem_access(cpu) == EMU_PPC_LOWMEM_DONE)
 			return EMU_PPC_CONTINUE;
 		fault.sig = SIGSEGV;
+		fault.code = segv_code(address);
 		what = "an invalid access";
 		break;
 	default:

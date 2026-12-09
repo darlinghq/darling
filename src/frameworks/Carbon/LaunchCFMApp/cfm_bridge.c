@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "cfm_adapt.h"
+#include "cfm_libmap.h"
+#include "classic_toolbox.h"
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -61,11 +63,52 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 	uint32_t *result)
 {
 	enum cfm_mm_status st;
+	struct cfm_procinfo info;
 
 	if (env->upp == NULL)
 		return "NewRoutineDescriptor: this environment has no routine descriptor pool";
+	/* The address of an implemented trap (GetToolTrapAddress and its siblings) wrapped for the 68K instruction set: the descriptor
+	   stands for the trap, which CallUniversalProc runs natively (there is no 68K engine for any other 68K routine) */
+	if ((args[2] & 0xFFu) == CFM_ISA_M68K && env->classic != NULL && (*result = classic_tb_descriptor_of_trap(env->classic, args[0])) != 0) {
+		st = cfm_procinfo_decode(args[1], &info);
+		return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
+	}
 	st = cfm_new_routine_descriptor(env->upp, args[0], args[1], args[2] & 0xFFu, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
+}
+
+/* CallUniversalProc of the descriptor of a trap: the routine that serves the trap runs, with the parameters the procedure
+   information describes. The bridge routine of the same name is the one an import of it would get, else the routine of the Toolbox
+   images (Carbon's); a trap that neither has is reported by name. */
+static const char *call_trap(const struct cfm_bridge_env *env, const struct classic_tb_trap *trap, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	static _Thread_local char message[200];
+	const struct cfm_bridge_routine *routine = cfm_bridge_find("InterfaceLib", trap->name);
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	struct cfm_procinfo info;
+	uint32_t slots[CFM_BRIDGE_ARGS] = { 0 }, r3 = 0, code;
+	enum cfm_mm_status st = cfm_procinfo_decode(args[1], &info);
+	const char *m;
+
+	if (st != CFM_MM_OK)
+		return mm_refusal("CallUniversalProc", st);
+	if (info.count > CFM_MM_REG_PARAMS)
+		return mm_refusal("CallUniversalProc", CFM_MM_ERR_STACK_PARAMS);
+	memcpy(slots, args + 2, info.count * sizeof slots[0]);
+	if (routine != NULL) {
+		r3 = slots[0];
+		if ((m = cfm_bridge_call(env, routine, slots, &r3)) != NULL)
+			return m;
+	} else if (env->host != NULL && env->call != NULL && group != NULL && cfm_lookup_in_group(env->host, group, trap->name, &code)) {
+		r3 = env->call(env->ctx, code, slots);
+	} else {
+		snprintf(message, sizeof message, "CallUniversalProc: the trap %s has no native routine here (a 68K routine cannot run: there is no 68K engine)",
+			trap->name);
+		return message;
+	}
+	*result = info.result_size == 0 ? 0 : info.result_size == 4 ? r3 : r3 & ((1u << (8 * info.result_size)) - 1);
+	return NULL;
 }
 
 /* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
@@ -73,9 +116,12 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 	uint32_t *result)
 {
 	enum cfm_mm_status st;
+	const struct classic_tb_trap *trap;
 
 	if (env->upp == NULL || env->call == NULL)
 		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
+	if (env->classic != NULL && (trap = classic_tb_trap_of_descriptor(env->classic, args[0])) != NULL)
+		return call_trap(env, trap, args, result);
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
@@ -162,6 +208,50 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
 	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
 	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },
+	/* the classic-only calls of cfm_classic_calls.c */
+	{ "InterfaceLib", "NewPtrSysClear", cfm_tb_new_ptr_sys_clear },
+	{ "InterfaceLib", "LockMemory", cfm_tb_lock_memory },
+	{ "InterfaceLib", "UnlockMemory", cfm_tb_unlock_memory },
+	{ "InterfaceLib", "GetZone", cfm_tb_get_zone },
+	{ "InterfaceLib", "SetZone", cfm_tb_set_zone },
+	{ "InterfaceLib", "SystemZone", cfm_tb_system_zone },
+	{ "InterfaceLib", "LMGetCurDirStore", cfm_tb_lm_get_cur_dir_store },
+	{ "InterfaceLib", "LMGetSFSaveDisk", cfm_tb_lm_get_sf_save_disk },
+	{ "InterfaceLib", "LMGetROM85", cfm_tb_lm_get_rom85 },
+	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
+	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
+	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
+	{ "InterfaceLib", "PBControlSync", cfm_tb_pb_control },
+	{ "InterfaceLib", "OpenWD", cfm_tb_open_wd },
+	{ "InterfaceLib", "CloseWD", cfm_tb_close_wd },
+	{ "InterfaceLib", "GetVol", cfm_tb_get_vol },
+	{ "InterfaceLib", "SetVol", cfm_tb_set_vol },
+	{ "InterfaceLib", "FSOpen", cfm_tb_fs_open },
+	{ "InterfaceLib", "FSDelete", cfm_tb_fs_delete },
+	{ "InterfaceLib", "GetFInfo", cfm_tb_get_finfo },
+	{ "InterfaceLib", "SetFInfo", cfm_tb_set_finfo },
+	{ "InterfaceLib", "SFGetFile", cfm_tb_sf_get_file },
+	{ "InterfaceLib", "SFPutFile", cfm_tb_sf_put_file },
+	{ "InterfaceLib", "OpenDriver", cfm_tb_open_driver },
+	{ "InterfaceLib", "CloseDriver", cfm_tb_close_driver },
+	{ "InterfaceLib", "VInstall", cfm_tb_vinstall },
+	{ "InterfaceLib", "VRemove", cfm_tb_vremove },
+	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
+	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
+	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
+	{ "InterfaceLib", "GetOSTrapAddress", cfm_tb_get_os_trap_address },
+	{ "InterfaceLib", "SetToolTrapAddress", cfm_tb_set_tool_trap_address },
+	{ "InterfaceLib", "SetOSTrapAddress", cfm_tb_set_os_trap_address },
+	{ "InterfaceLib", "NSetTrapAddress", cfm_tb_n_set_trap_address },
+	{ "InterfaceLib", "CalcVis", cfm_tb_calc_vis },
+	{ "InterfaceLib", "CalcVisBehind", cfm_tb_calc_vis_behind },
+	{ "InterfaceLib", "PaintOne", cfm_tb_paint_one },
+	{ "InterfaceLib", "PaintBehind", cfm_tb_paint_behind },
+	{ "InterfaceLib", "GetWMgrPort", cfm_tb_get_wmgr_port },
+	{ "InterfaceLib", "MIDISignIn", cfm_tb_midi_sign_in },
+	{ "InterfaceLib", "MIDIAddPort", cfm_tb_midi_add_port },
+	{ "InterfaceLib", "MIDISignOut", cfm_tb_midi_nothing },
+	{ "InterfaceLib", "MIDIRemovePort", cfm_tb_midi_nothing },
 	{ "OTClientUtilLib", "InitOpenTransportPriv", cfm_tb_init_open_transport },
 	{ "OTClientUtilLib", "CloseOpenTransportPriv", cfm_tb_close_open_transport },
 	{ "OTClientUtilLib", "OTAllocMemPriv", cfm_tb_alloc_mem },

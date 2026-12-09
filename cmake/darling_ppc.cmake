@@ -623,7 +623,11 @@ function(darling_ppc_executable name)
 	set(output "${CMAKE_CURRENT_BINARY_DIR}/ppc/${PPCEXE_OUTPUT_NAME}")
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc"
-		COMMAND "${DARLING_PPC_LD}" -arch ppc -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET} ${PPCEXE_LINK_OPTIONS}
+		# The SDK that an executable records is what dyld_get_program_sdk_version() reports, and so what the frameworks
+		# gate era-specific behavior on (QuickDraw's 256-color screen modes for programs of the 10.5 SDK and earlier). ld64
+		# records its own default (10.6) when none is given, so record the deployment target, the SDK these programs are for.
+		COMMAND "${DARLING_PPC_LD}" -arch ppc -macosx_version_min ${DARLING_PPC_DEPLOYMENT_TARGET}
+			-sdk_version ${DARLING_PPC_DEPLOYMENT_TARGET} ${PPCEXE_LINK_OPTIONS}
 			-o "${output}" ${start_file} -filelist "${object_list}" ${archives} ${dylibs} ${PPCEXE_LINK_INPUTS}
 			"${DARLING_PPC_LIBGCC}"
 		DEPENDS ${objects} "${DARLING_PPC_LD}" ${archives} ${start_file} ${dylibs} ${PPCEXE_LINK_INPUTS}
