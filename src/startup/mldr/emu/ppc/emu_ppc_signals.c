@@ -103,6 +103,11 @@ _Static_assert(UC_SIZE == 484, "struct linux_ucontext of the ppc build");
 
 static emu_ppc_interrupt_fn g_interrupt;
 static __thread struct emu_ppc_cpu* t_cpu;
+// The registers of the code each running handler of this thread interrupted (the frames of the handlers are built on the stack, in
+// the guest's byte order, and the dump of DARLING_PPC_TRACE=pcdump reads these instead)
+#define MAX_INTERRUPTED 8
+static __thread struct emu_ppc_cpu t_interrupted[MAX_INTERRUPTED];
+static __thread unsigned int t_interrupted_count;
 
 static void put_be32(uint8_t* p, uint32_t v)
 {
@@ -196,6 +201,9 @@ int emu_ppc_signals_deliver(struct emu_ppc_cpu* cpu, const struct emu_signal_req
 	if (emu_copy_to_guest((void*)(uintptr_t)frame, buf, sizeof(buf)) != 0)
 		return false;
 
+	if (t_interrupted_count < MAX_INTERRUPTED)
+		t_interrupted[t_interrupted_count] = *cpu;
+	t_interrupted_count++;
 	const uint32_t restorer = (uint32_t)req->action.restorer;
 	cpu->gpr[1] = frame;
 	cpu->gpr[3] = (uint32_t)req->sig;
@@ -284,6 +292,8 @@ static int ppc_sigreturn(uint64_t* guest_mask)
 		stack.flags = 0;
 	emu_guest_sigaltstack_struct(&stack, NULL, 0);
 
+	if (t_interrupted_count > 0)
+		t_interrupted_count--;
 	memcpy(guest_mask, uc + UC_SIGMASK, sizeof(*guest_mask));
 	return 1;
 }
@@ -315,6 +325,15 @@ static int ppc_deliver(int sig, const void* info, void* ucontext, const struct e
 	(void)altstack;
 	(void)old_mask;
 	return EMU_SIGNAL_NO_GUEST_THREAD;
+}
+
+void emu_ppc_signals_interrupted(struct emu_ppc_cpu* out, unsigned int max, unsigned int* count)
+{
+	unsigned int n = t_interrupted_count < MAX_INTERRUPTED ? t_interrupted_count : MAX_INTERRUPTED;
+	if (n > max)
+		n = max;
+	memcpy(out, t_interrupted, n * sizeof(*out));
+	*count = n;
 }
 
 void emu_ppc_signals_set_current(struct emu_ppc_cpu* cpu)

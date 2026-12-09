@@ -350,6 +350,22 @@ static enum emu_ppc_next ppc_host_call(struct emu_ppc_cpu* cpu, uint32_t slot)
 	return EMU_PPC_CONTINUE;
 }
 
+// kill, tkill and tgkill of i386 Linux with a signal that ends a program unless it is handled: the dump of DARLING_PPC_TRACE=pcdump shows
+// the thread that raises it, which is where an abort of the program comes from
+static void dump_before_fatal_signal(const struct emu_ppc_cpu* cpu, uint32_t number)
+{
+	uint32_t sig = 0;
+	if (number == 37 || number == 238) // kill(pid, sig), tkill(tid, sig)
+		sig = cpu->gpr[4];
+	else if (number == 270) // tgkill(tgid, tid, sig)
+		sig = cpu->gpr[5];
+	if (sig == SIGILL || sig == SIGTRAP || sig == SIGABRT || sig == SIGBUS || sig == SIGFPE || sig == SIGSEGV) {
+		char reason[64];
+		snprintf(reason, sizeof(reason), "raises signal %u", sig);
+		emu_ppc_trace_dump_self(cpu, reason);
+	}
+}
+
 static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 {
 	if (lev == 1 && cpu->gpr[0] - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT)
@@ -377,6 +393,8 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 	const uint32_t number = cpu->gpr[0];
 	if (g_trace_flags & EMU_PPC_TRACE_SYSCALLS)
 		emu_ppc_trace_syscall_begin(cpu);
+	if (g_trace_flags & EMU_PPC_TRACE_PCDUMP)
+		dump_before_fatal_signal(cpu, number);
 	struct emu_i386_state state;
 	memset(&state, 0, sizeof(state));
 	state.eax = cpu->gpr[0];
@@ -525,6 +543,8 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 		return EMU_PPC_CONTINUE;
 	fprintf(stderr, "mldr: the PowerPC program stopped on %s at 0x%08x (address 0x%08x)\n", what, cpu->pc, address);
 	print_guest_callers(cpu);
+	if (g_trace_flags & EMU_PPC_TRACE_PCDUMP)
+		emu_ppc_trace_dump_self(cpu, "stopped on a fault");
 	die_with_signal(sig);
 }
 

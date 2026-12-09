@@ -574,6 +574,25 @@ static void dump_one(struct emu_ppc_trace_thread* thread, const struct mapping* 
 	free(cpu);
 }
 
+void emu_ppc_trace_dump_self(const struct emu_ppc_cpu* cpu, const char* reason)
+{
+	if (t_thread == NULL)
+		return;
+	struct mapping* maps = NULL;
+	const int nmaps = read_mappings(&maps);
+	dump_thread(t_thread, cpu, reason, maps, nmaps);
+	// inside a signal handler (the handler of a fault re-raises it, for one): the code the handlers interrupted, which is where it happened
+	struct emu_ppc_cpu* interrupted = malloc(8 * sizeof(*interrupted));
+	unsigned int count = 0;
+	if (interrupted != NULL) {
+		emu_ppc_signals_interrupted(interrupted, 8, &count);
+		for (unsigned int i = count; i > 0; i--)
+			dump_thread(t_thread, &interrupted[i - 1], "was interrupted here by the signal handler above", maps, nmaps);
+		free(interrupted);
+	}
+	free(maps);
+}
+
 static void dump_all(void)
 {
 	struct mapping* maps = NULL;

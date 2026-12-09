@@ -111,6 +111,10 @@ void emu_ppc_trace_safe_point(struct emu_ppc_trace_thread* thread, const struct 
 // start, r4 the length, r5 the address of a C string with the name
 void emu_ppc_trace_region(const struct emu_ppc_cpu* cpu);
 
+// With the dump on, the thread that raises a signal that ends a program (abort, a fault) is dumped as it does it: `reason` says what
+// it does. A signal the program has a handler for is dumped too.
+void emu_ppc_trace_dump_self(const struct emu_ppc_cpu* cpu, const char* reason);
+
 // Calls of host library functions: `slot` is the dlsym stub the guest called
 void emu_ppc_trace_host_call_begin(const struct emu_ppc_cpu* cpu, uint32_t slot);
 void emu_ppc_trace_host_call_end(const struct emu_ppc_cpu* cpu, uint32_t slot);
