@@ -7,6 +7,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdint.h>
 

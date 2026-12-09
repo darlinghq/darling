@@ -39,6 +39,7 @@
 // of this.
 
 #include <HIToolbox/MacWindows.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Events.h>
 #include "HIToolboxInternal.h"
@@ -280,9 +281,9 @@ static void syncRecordTitle(WindowRef window)
 	if (window->title)
 		CFStringGetPascalString(window->title, title, sizeof(title), kCFStringEncodingMacRoman);
 	if (!fields->titleHandle)
-		fields->titleHandle = NewHandle(title[0] + 1);
+		fields->titleHandle = _RecordNewMMHandle(title[0] + 1);
 	else
-		SetHandleSize(fields->titleHandle, title[0] + 1);
+		_RecordSetMMHandleSize(fields->titleHandle, title[0] + 1);
 	if (fields->titleHandle && *fields->titleHandle)
 		memcpy(*fields->titleHandle, title, title[0] + 1);
 }
@@ -1113,7 +1114,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	if (error != kCGErrorSuccess)
 		return paramErr;
 
-	WindowRef window = calloc(1, sizeof(*window));
+	WindowRef window = _RecordNewPtr(sizeof(*window));  // a program's own code reads the record (the port, the fields of a WindowRecord)
 
 	if (!window)
 	{
@@ -1220,13 +1221,13 @@ static void destroyWindow(WindowRef window)
 		if (fields->contRgn)
 			DisposeRgn(fields->contRgn);
 		if (fields->titleHandle)
-			DisposeHandle(fields->titleHandle);
+			_RecordDisposeMMHandle(fields->titleHandle);
 		_QDPortFinishInStorage(window->port);
 	}
 #endif
 	_HIDestroyEventTarget(window->target);
 	window->magic = 0;
-	free(window);
+	_RecordDisposePtr(window);
 	_HIMenuStripsChanged();
 }
 
