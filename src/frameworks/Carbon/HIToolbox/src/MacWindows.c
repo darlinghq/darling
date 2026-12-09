@@ -3103,7 +3103,7 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		g_mouseGrab = NULL;
 
 	HIPoint inWindow = { location.x - window->content.left, location.y - window->content.top };
-	UInt32 part = inContent;
+	WindowPartCode part = inContent;
 
 	SetEventParameter(event, kEventParamWindowRef, typeWindowRef, sizeof(window), &window);
 	SetEventParameter(event, kEventParamWindowPartCode, typeWindowPartCode, sizeof(part), &part);

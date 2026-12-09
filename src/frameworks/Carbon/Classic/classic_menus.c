@@ -263,11 +263,11 @@ int16_t classic_menu_CountMItems(void *h)
 	return m ? (int16_t)CountMenuItems(m) : 0;
 }
 
-uint32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item)
+int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item)
 {
 	void *m = menu_of(h);
 
-	return m ? PopUpMenuSelect(m, top, left, item) : 0;
+	return m ? (int32_t)PopUpMenuSelect(m, top, left, item) : 0;
 }
 
 /* The icon number of an item (the low byte of the ICON resource's id minus 256): a property of the item, which is not drawn */
@@ -338,6 +338,6 @@ STUB_VOID(SetItemIcon, (void *h, int16_t item, uint8_t icon))
 STUB_VOID(GetItemIcon, (void *h, int16_t item, void *icon))
 STUB_VOID(SetMenuFlash, (int16_t count))
 int16_t classic_menu_CountMItems(void *h) { (void)h; return 0; }
-uint32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
+int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
 
 #endif
