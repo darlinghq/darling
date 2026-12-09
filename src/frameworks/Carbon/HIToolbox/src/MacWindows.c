@@ -29,7 +29,14 @@
 //
 // On 32-bit a window has a QuickDraw port, an ordinary offscreen port that the window's pixels live in. What a
 // program draws into it (QDBeginCGContext() or QuickDraw) is put on the window when the port is flushed
-// (QDFlushPortBuffer(), which QDEndCGContext() calls).
+// (QDFlushPortBuffer(), which QDEndCGContext() calls, and each time through the event loop).
+//
+// On 32-bit the window and its port are one record, as they are in Inside Macintosh (Macintosh Toolbox Essentials, "Window
+// Manager": a WindowRecord starts with the window's CGrafPort, and a WindowPtr is a GrafPtr). A WindowRef is the address of
+// the window's port, which starts with the CGrafPort fields (QDPortPrivate.h) and goes on with the WindowRecord fields that
+// follow the port in a CWindowRecord (struct ClassicWindowFields), which this file keeps in step with the window; a program
+// that reads them as the record sees what the Window Manager says. Programs that treat a WindowRef as opaque do not see any
+// of this.
 
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -55,6 +62,40 @@
 // The QuickDraw SPI for the ports of the windows (QDPorts.c)
 extern void QDPortSetGlobalOrigin(CGrafPtr port, short h, short v);
 extern OSStatus _QDResizePort(CGrafPtr port, short width, short height);
+extern OSStatus _QDPortInitInStorage(void* storage, size_t size, const Rect* bounds, CGrafPtr* port);
+extern void _QDPortFinishInStorage(CGrafPtr port);
+extern size_t _QDPortStorageSize(void);
+extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+extern Boolean _QDFlushDirtyPorts(void);
+
+// The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
+// _QDPortInitInStorage checks), and where the WindowRecord fields are in it
+enum { kWindowPortStorage = 640, kClassicWindowFieldsAt = 108 };
+
+// The fields of a WindowRecord that follow its GrafPort (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager",
+// "Window Records"), 2-byte aligned as the record is
+#pragma pack(push, 2)
+struct ClassicWindowFields
+{
+	SInt16 windowKind;
+	Boolean visible;
+	Boolean hilited;
+	Boolean goAwayFlag;
+	Boolean spareFlag;
+	RgnHandle strucRgn;
+	RgnHandle contRgn;
+	RgnHandle updateRgn;
+	Handle windowDefProc;
+	Handle dataHandle;
+	Handle titleHandle;
+	SInt16 titleWidth;
+	Handle controlList;
+	void* nextWindow;
+	Handle windowPic;
+	SInt32 refCon;
+};
+#pragma pack(pop)
+_Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
 #endif
 
 #define kWindowMagic 0x57494e44 // 'WIND'
@@ -70,6 +111,10 @@ struct WindowProperty
 
 struct OpaqueWindowPtr
 {
+#ifndef __LP64__
+	// The window's port record, the start of the window's record (see the top of this file)
+	uint8_t portStorage[kWindowPortStorage] __attribute__((aligned(8)));
+#endif
 	UInt32 magic;
 	atomic_int retainCount;
 	CGSWindowID cgsWindow;
@@ -186,6 +231,102 @@ static bool isFloating(WindowRef window)
 }
 
 // Takes the window out of the list (lock held)
+#ifndef __LP64__
+static Rect structureOf(WindowRef window);
+static void (*g_windowListObserver)(WindowRef front);
+
+static struct ClassicWindowFields* classicFields(WindowRef window)
+{
+	return (struct ClassicWindowFields*) ((char*) window + kClassicWindowFieldsAt);
+}
+
+// Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
+// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure, no picture, and
+// the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so there
+// is no list of them to give); they are zero.
+static void syncRecord(WindowRef window)
+{
+	if (!window->port)
+		return;
+
+	struct ClassicWindowFields* fields = classicFields(window);
+	Rect structure = structureOf(window);
+
+	fields->windowKind = window->kind;
+	fields->visible = window->visible;
+	fields->hilited = window->hilited;
+	fields->goAwayFlag = (window->attributes & kWindowCloseBoxAttribute) != 0;
+	if (!fields->strucRgn)
+		fields->strucRgn = NewRgn();
+	if (!fields->contRgn)
+		fields->contRgn = NewRgn();
+	if (fields->strucRgn)
+		RectRgn(fields->strucRgn, &structure);
+	if (fields->contRgn)
+		RectRgn(fields->contRgn, &window->content);
+	fields->updateRgn = window->updateRegion;
+	fields->refCon = (SInt32) window->refCon;
+}
+
+// The title of the window as the pascal string that titleHandle holds
+static void syncRecordTitle(WindowRef window)
+{
+	if (!window->port)
+		return;
+
+	struct ClassicWindowFields* fields = classicFields(window);
+	Str255 title = { 0 };
+
+	if (window->title)
+		CFStringGetPascalString(window->title, title, sizeof(title), kCFStringEncodingMacRoman);
+	if (!fields->titleHandle)
+		fields->titleHandle = NewHandle(title[0] + 1);
+	else
+		SetHandleSize(fields->titleHandle, title[0] + 1);
+	if (fields->titleHandle && *fields->titleHandle)
+		memcpy(*fields->titleHandle, title, title[0] + 1);
+}
+
+// The order of the windows changed (lock held): each window's nextWindow, and the observer of the list, which is the
+// classic layer's WindowList in low memory, are brought up to date. The observer must not call back into this file.
+static void syncListLocked(void)
+{
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->port)
+			classicFields(w)->nextWindow = w->next;
+	}
+	if (g_windowListObserver)
+		g_windowListObserver(g_windows);
+}
+
+// The observer is told the front of the list of windows (the window that WindowList names: any window, shown or not) now and
+// each time the order or the set of windows changes. NULL removes it.
+void _HISetWindowListObserver(void (*observer)(WindowRef front))
+{
+	pthread_mutex_lock(&g_lock);
+	g_windowListObserver = observer;
+	if (observer)
+		observer(g_windows);
+	pthread_mutex_unlock(&g_lock);
+}
+
+// Each time through the event loop the back buffers of the windows are flushed to the screen (the documentation of
+// QDFlushPortBuffer). Says whether a flush was put off, which the caller does not wait longer than a short time for.
+Boolean _HIWindowsFlushPorts(void)
+{
+	return _QDFlushDirtyPorts();
+}
+#else
+#define syncRecord(window) ((void) 0)
+#define syncRecordTitle(window) ((void) 0)
+#define syncListLocked() ((void) 0)
+Boolean _HIWindowsFlushPorts(void)
+{
+	return false;
+}
+#endif
+
 static void unlinkWindow(WindowRef window)
 {
 	for (struct OpaqueWindowPtr** p = &g_windows; *p; p = &(*p)->next)
@@ -197,6 +338,11 @@ static void unlinkWindow(WindowRef window)
 		}
 	}
 	window->next = NULL;
+#ifndef __LP64__
+	if (window->port)
+		classicFields(window)->nextWindow = NULL;
+#endif
+	syncListLocked();
 }
 
 // Puts the window in front of the windows of its layer (lock held)
@@ -207,6 +353,7 @@ static void linkWindowInFront(WindowRef window)
 		p = &(*p)->next;
 	window->next = *p;
 	*p = window;
+	syncListLocked();
 }
 
 static bool isLive(WindowRef window)
@@ -373,6 +520,7 @@ static void setActive(WindowRef window, bool active)
 		return;
 	window->active = active;
 	window->hilited = active;
+	syncRecord(window);
 	_HIControlsWindowActivationChanged(window);
 #ifndef __LP64__
 	if (window->classic)
@@ -446,6 +594,7 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 
 	window->content = *now;
 #ifndef __LP64__
+	syncRecord(window);
 	if (window->port)
 	{
 		QDPortSetGlobalOrigin(window->port, now->left, now->top);
@@ -593,11 +742,11 @@ static CGColorSpaceRef createIndexedSpace(CTabHandle table)
 
 static CGImageRef createImageOfPort(CGrafPtr port)
 {
-	PixMapHandle pixMap = GetPortPixMap(port);
+	PixMapHandle pixMap = _QDPortPixMap(port);
 	Rect bounds;
 	CGImageRef image = NULL;
 
-	if (!pixMap || !LockPixels(pixMap))
+	if (!pixMap)
 		return NULL;
 	GetPortBounds(port, &bounds);
 
@@ -637,7 +786,6 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 	}
 	CGColorSpaceRelease(space);
 	CGDataProviderRelease(provider);
-	UnlockPixels(pixMap);
 	return image;
 }
 
@@ -962,16 +1110,15 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	// The window's port holds its pixels: transparent for an overlay, white otherwise
 	short portHeight = (short) frame.size.height, portWidth = (short) frame.size.width;
 
-	if (NewGWorld(&window->port, 0, &(Rect) { 0, 0, portHeight, portWidth }, NULL, NULL, 0) == noErr)
+	if (_QDPortInitInStorage(window->portStorage, kWindowPortStorage, &(Rect) { 0, 0, portHeight, portWidth }, &window->port) == noErr)
 	{
-		PixMapHandle pixMap = GetPortPixMap(window->port);
+		PixMapHandle pixMap = _QDPortPixMap(window->port);
 
-		if (cls != kOverlayWindowClass && pixMap && LockPixels(pixMap))
+		if (cls != kOverlayWindowClass && pixMap)
 		{
 			// White: all bits set in the direct depths; at 8 bits the first entry of the table, which is white in the
 			// standard one (an indexed port cannot be transparent, so an overlay window is white too)
 			memset(GetPixBaseAddr(pixMap), GetPixDepth(pixMap) == 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
-			UnlockPixels(pixMap);
 		}
 		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
 		observePorts();
@@ -985,6 +1132,8 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	linkWindowInFront(window);
 	pthread_mutex_unlock(&g_lock);
 
+	syncRecord(window);
+	syncRecordTitle(window);
 	_HIControlsWindowCreated(window);
 	*newWindow = window;
 	_HIMenuStripsChanged();
@@ -1025,7 +1174,17 @@ static void destroyWindow(WindowRef window)
 #ifndef __LP64__
 	_QDPaletteWindowDisposed(window);
 	if (window->port)
-		DisposeGWorld(window->port);
+	{
+		struct ClassicWindowFields* fields = classicFields(window);
+
+		if (fields->strucRgn)
+			DisposeRgn(fields->strucRgn);
+		if (fields->contRgn)
+			DisposeRgn(fields->contRgn);
+		if (fields->titleHandle)
+			DisposeHandle(fields->titleHandle);
+		_QDPortFinishInStorage(window->port);
+	}
 #endif
 	_HIDestroyEventTarget(window->target);
 	window->magic = 0;
@@ -1085,6 +1244,7 @@ void ShowWindow(WindowRef window)
 
 	sendWindowEvent(window, kEventWindowShowing);
 	window->visible = true;
+	syncRecord(window);
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
 
 	// Everything in it is to be drawn
@@ -1125,6 +1285,7 @@ void HideWindow(WindowRef window)
 
 	sendWindowEvent(window, kEventWindowHiding);
 	window->visible = false;
+	syncRecord(window);
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
 	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowHidden);
@@ -1203,6 +1364,7 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	}
 	window->next = *p;
 	*p = window;
+	syncListLocked();
 	pthread_mutex_unlock(&g_lock);
 }
 
@@ -1876,6 +2038,7 @@ OSStatus ChangeWindowAttributes(WindowRef window, WindowAttributes setTheseAttri
 		return paramErr;
 
 	window->attributes = (window->attributes | setTheseAttributes) & ~clearTheseAttributes;
+	syncRecord(window);
 
 	uint32_t style;
 	if (styleOfWindow(window->windowClass, window->attributes, &style) == noErr)
@@ -1898,6 +2061,7 @@ OSStatus SetWindowTitleWithCFString(WindowRef window, CFStringRef title)
 	if (window->title)
 		CFRelease(window->title);
 	window->title = copy;
+	syncRecordTitle(window);
 	CGSSetWindowTitle(connection(), window->cgsWindow, copy ? copy : CFSTR(""));
 	return noErr;
 }
@@ -2759,7 +2923,10 @@ void SetPortWindowPort(WindowRef window)
 void SetWRefCon(WindowRef window, long data)
 {
 	if (IsValidWindowPtr(window))
+	{
 		window->refCon = data;
+		syncRecord(window);
+	}
 }
 #endif
 
@@ -3278,7 +3445,10 @@ SInt16 GetWindowKind(WindowRef window)
 void SetWindowKind(WindowRef window, SInt16 kind)
 {
 	if (IsValidWindowPtr(window))
+	{
 		window->kind = kind;
+		syncRecord(window);
+	}
 }
 
 Boolean _HIWindowIsClassic(WindowRef window)
@@ -3439,6 +3609,7 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 	// The program owns the storage it passes, which the window does not use: the window is a Window Manager object
 	window->classic = true;
 	window->refCon = (long) refCon;
+	syncRecord(window);
 	if (title && title[0])
 	{
 		CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
@@ -3931,10 +4102,10 @@ void DrawGrowIcon(WindowRef window)
 
 	// The pixels of the port are written directly, which is what leaves out its clip region. A pixel is gray, opaque,
 	// so the order of the channels does not matter.
-	PixMapHandle pixMap = GetPortPixMap(window->port);
+	PixMapHandle pixMap = _QDPortPixMap(window->port);
 	int width = window->content.right - window->content.left, height = window->content.bottom - window->content.top;
 
-	if (!pixMap || width < kGrowSize || height < kGrowSize || !LockPixels(pixMap))
+	if (!pixMap || width < kGrowSize || height < kGrowSize)
 		return;
 
 	unsigned char* base = (unsigned char*) GetPixBaseAddr(pixMap);
@@ -3996,7 +4167,7 @@ void DrawGrowIcon(WindowRef window)
 			}
 		}
 	}
-	UnlockPixels(pixMap);
+
 }
 
 #pragma mark Other
@@ -4051,6 +4222,7 @@ void HiliteWindow(WindowRef window, Boolean fHilite)
 		return;
 
 	window->hilited = fHilite != 0;
+	syncRecord(window);
 	if (fHilite && !window->active && window == FrontWindow() && canActivate(window))
 	{
 		window->active = true;

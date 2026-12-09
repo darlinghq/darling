@@ -165,6 +165,25 @@ static cfm_rm_fn posix_find_carboncore(void *ctx, const char *name)
 	return NULL;
 }
 
+/* The Window Manager's observer of its list of windows (HIToolbox, MacWindows.c), a private routine of the Carbon framework that
+   the host reaches by the image of the toolbox group that holds it */
+static int posix_observe_windows(void *ctx, void (*observer)(uint32_t front))
+{
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+
+	(void)ctx;
+	for (i = 0; group != NULL && i < group->image_count; i++) {
+		void *h = dlopen(group->images[i], RTLD_NOW), *sym = h != NULL ? dlsym(h, "_HISetWindowListObserver") : NULL;
+
+		if (sym != NULL) {
+			((void (*)(void (*)(uint32_t)))(uintptr_t)sym)(observer);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *path, int data_fork, char *err, size_t cap)
 {
 	return cfm_rm_open(posix_find_carboncore, ctx, path, data_fork, err, cap);
@@ -215,6 +234,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
 		.unmap = posix_unmap, .find_routine = posix_find_carboncore, .trace_wrap = posix_trace_wrap,
+		.observe_windows = posix_observe_windows,
 #if defined(__ppc__)
 		.register_lowmem = posix_register_lowmem,
 #endif

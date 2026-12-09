@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 
 // Transfer modes (Imaging With QuickDraw, 3-10 and 4-34).
@@ -64,6 +65,8 @@ void QDPortInitState(struct QDPort *port)
 	port->visRgn = NewRgn();
 	if (port->visRgn)
 		RectRgn(port->visRgn, &port->portRect);
+	port->portPixMap = port->pixMapOverride ? port->pixMapOverride : &port->pixMapPtr;
+	port->portVersion = (short) 0xC000; // a color port (CGrafPort)
 	port->next = gPorts;
 	gPorts = port;
 }
@@ -143,6 +146,7 @@ struct QDPort *QDPortCurrent(void)
 static uint8_t *pixel_at(struct QDPort *p, int x, int y)
 {
 	const Rect *b = &p->pixMap.bounds;
+	p->changed = true; // (what is read as well: a window port that is flushed too often is cheaper than one that is not flushed)
 	if (p->pixMap.pixelSize < 8 || x < b->left || x >= b->right || y < b->top || y >= b->bottom)
 		return NULL;
 	return (uint8_t *) p->pixels + (size_t) (y - b->top) * p->rowBytes
@@ -201,6 +205,7 @@ static unsigned ctab_nearest(CTabHandle t, RGBColor c)
 
 static void store(struct QDPort *p, uint8_t *a, RGBColor c)
 {
+	p->changed = true;
 	if (p->pixMap.pixelSize == 8) {
 		// with a color table: its nearest entry; without one 8-bit gray, where 0 is white
 		if (p->pixMap.pmTable && *p->pixMap.pmTable)
@@ -832,6 +837,7 @@ const BitMap *GetPortBitMapForCopyBits(CGrafPtr port)
 {
 	struct QDPort *p = PORT_FROM(port);
 	if (!p || !QDPortIsLive(p)) { gQDError = paramErr; return NULL; }
+	p->exposed = true;
 	return (const BitMap *) &p->pixMap;
 }
 
@@ -1314,6 +1320,35 @@ void QDWindowPortsFlush(void)
 	for (struct QDPort *p = gPorts; p; p = p->next)
 		if (p->isWindowPort)
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
+}
+
+uint64_t QDNow(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
+}
+
+// The back buffers of the window ports are flushed each time through the event loop (the documentation of QDFlushPortBuffer):
+// the Event Manager calls this when the program asks for events. Flushed are the ports that QuickDraw drew into, the
+// ones with a dirty region (PortChanged, QDSetDirtyRegion, UnlockPortBits after LockPortBits), and the ones whose pixels the
+// program was given the address of (GetPortPixMap, LockPixels), which it may write without any call that says so: those
+// are flushed at most once in a sixtieth of a second, which is as often as a display shows a picture.
+// (GUESS: the sixtieth of a second; the documentation gives no bound.)
+Boolean _QDFlushDirtyPorts(void)
+{
+	uint64_t now = QDNow();
+	Boolean deferred = false;
+	for (struct QDPort *p = gPorts; p; p = p->next) {
+		if (!p->isWindowPort || p->pixMapOverride)
+			continue;
+		Boolean dirty = p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn));
+		if (dirty || (p->exposed && now - p->lastFlush >= 16000000u))
+			QDFlushPortBuffer((CGrafPtr) p, NULL);
+		else if (p->exposed)
+			deferred = true;
+	}
+	return deferred;
 }
 
 #endif /* !__LP64__ */

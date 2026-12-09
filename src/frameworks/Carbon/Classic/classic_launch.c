@@ -257,6 +257,12 @@ static int resolve_lowmem(const char *name, uint32_t size, uint32_t *address)
 	return classic_lowmem_address(name, size, address, &e) == CLASSIC_OK;
 }
 
+/* The Window Manager's list of windows changed (a WindowPtr is the window's address, which is 32 bits in a PowerPC process) */
+static void window_list_changed(uint32_t front)
+{
+	classic_tb_note_window_list(classic_tb_process(), front);
+}
+
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
 {
 	const char *why;
@@ -310,6 +316,9 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 		fprintf(err, "LaunchCFMApp: %s: cannot register the low-memory window\n", path);
 		return 0;
 	}
+	/* WindowList in low memory follows the Window Manager's list of windows, which a program reads without a call */
+	if (host->observe_windows != NULL)
+		host->observe_windows(host->ctx, window_list_changed);
 	return 1;
 }
 

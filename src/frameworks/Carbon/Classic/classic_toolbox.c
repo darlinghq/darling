@@ -149,6 +149,12 @@ uint32_t classic_tb_window_list_cached(const struct classic_tb *tb)
 	return tb->lowmem != NULL ? classic_get32(lm(tb, tb->at_window_list)) : 0;
 }
 
+void classic_tb_note_window_list(struct classic_tb *tb, uint32_t front)
+{
+	if (tb->lowmem != NULL)
+		classic_put32(lm(tb, tb->at_window_list), front);
+}
+
 /* ---- Memory Manager ---- */
 
 enum { NEW_PTR_FAILED = 0 };

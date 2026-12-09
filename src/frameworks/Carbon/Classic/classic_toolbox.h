@@ -140,6 +140,9 @@ int16_t classic_tb_sf_save_disk(const struct classic_tb *tb);
 int16_t classic_tb_rom85(const struct classic_tb *tb);
 uint32_t classic_tb_the_zone(const struct classic_tb *tb);
 uint32_t classic_tb_window_list_cached(const struct classic_tb *tb);
+/* The Window Manager says the front of its list of windows changed: front (a WindowPtr, 0 for none) is what the program reads as
+   WindowList in low memory. Nothing happens before the low-memory block is bound. */
+void classic_tb_note_window_list(struct classic_tb *tb, uint32_t front);
 
 /* ---- the calls; each returns NULL, or the message that says the environment cannot make the call ---- */
 
