@@ -248,7 +248,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	classic_grafport_install(&l->qd);
 	classic_mirror_attach_qd(&l->mirror, &l->qd);
-	classic_init_bind(&l->qd, l->img.a5);
+	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
 #endif
 	return 0;
 }

@@ -15,6 +15,8 @@
 #define MY_CPORT 0x31000u
 #define THE_PORT_SLOT 0x32000u
 #define STR_AT 0x33000u
+#define BITMAP_AT 0x34100u
+#define IMAGE_AT 0x60000u
 
 struct mock_port {
 	int live;
@@ -40,6 +42,10 @@ static struct {
 	struct classic_qd_point seen_pen_loc, seen_pen_size;
 	struct classic_qd_rgb seen_fg;
 	void (*during_draw)(void);
+	unsigned pixels_calls, pixels_disposed;
+	void *pixels_port, *pixels_base;
+	uint16_t pixels_row_bytes;
+	struct classic_qd_rect pixels_bounds;
 } qd_state;
 
 static int16_t m_err0(void *ctx) { (void)ctx; return 0; }
@@ -233,6 +239,23 @@ static void q_set_procs(void *ctx, void *p, uint32_t g)
 	struct mock_port *mp = chk_live(p); (void)ctx; if (mp) mp->graf_procs = g;
 }
 
+/* the seam of SetPortBits: records what it was given, and keeps a cookie that dispose_pixels sees */
+static int q_set_pixels(void *ctx, void *port, void **cookie, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds)
+{
+	static int cookie_object;
+
+	(void)ctx;
+	qd_state.pixels_calls++;
+	qd_state.pixels_port = port;
+	qd_state.pixels_base = base;
+	qd_state.pixels_row_bytes = row_bytes;
+	qd_state.pixels_bounds = *bounds;
+	((struct mock_port *)port)->pix_bounds = *bounds;  /* the port's pixel map has these bounds now */
+	*cookie = &cookie_object;
+	return 1;
+}
+static void q_dispose_pixels(void *ctx, void *cookie) { (void)ctx; if (cookie) qd_state.pixels_disposed++; }
+
 static const struct classic_qd_host mock_qd = {
 	NULL, q_new_port, q_dispose_port, q_set_port, q_get_port, q_is_valid,
 	q_get_bounds, q_set_bounds, q_get_pix_bounds,
@@ -240,7 +263,8 @@ static const struct classic_qd_host mock_qd = {
 	q_get_pen_mode, q_set_pen_mode, q_get_pen_vis, q_set_pen_vis,
 	q_get_font, q_set_font, q_get_face, q_set_face, q_get_tmode, q_set_tmode, q_get_tsize, q_set_tsize,
 	q_get_fg, q_set_fg, q_get_bg, q_set_bg, q_set_fgi, q_set_bgi, q_get_frac, q_set_frac, q_get_chex,
-	q_get_procs, q_set_procs,
+	q_get_procs, q_set_procs, NULL, NULL, NULL,
+	.set_port_pixels = q_set_pixels, .dispose_pixels = q_dispose_pixels,
 };
 
 /* Darling functions called by generated glue. */
@@ -427,6 +451,36 @@ int main(void)
 	}
 	call_i16_i16(0xA877, 50, 60);    /* MovePortTo(50, 60) */
 	CHECK("MovePortTo updates portBits.bounds", rect_is(MY_PORT + CLASSIC_GP_PORTBITS_BOUNDS, -40, -40, 440, 600));
+
+	/* 3b. SetPortBits(bm): the GrafPort draws into the application's BitMap (Imaging With QuickDraw, SetPortBits). */
+	classic_put32(gm(BITMAP_AT), IMAGE_AT);
+	classic_put16(gm(BITMAP_AT + 4), 8);
+	classic_put16(gm(BITMAP_AT + 6), 0);
+	classic_put16(gm(BITMAP_AT + 8), 0);
+	classic_put16(gm(BITMAP_AT + 10), 32);
+	classic_put16(gm(BITMAP_AT + 12), 64);
+	call_ptr(0xA875, BITMAP_AT);
+	CHECK("SetPortBits gives the current Carbon port the image, its row size and its bounds",
+		qd_state.pixels_calls == 1 && qd_state.pixels_port == qd_state.cur && qd_state.pixels_base == gm(IMAGE_AT)
+		&& qd_state.pixels_row_bytes == 8 && qd_state.pixels_bounds.bottom == 32 && qd_state.pixels_bounds.right == 64);
+	CHECK("SetPortBits sets portBits of the GrafPort record to the BitMap",
+		classic_get32(gm(MY_PORT + CLASSIC_GP_PORTBITS)) == IMAGE_AT
+		&& classic_get16(gm(MY_PORT + CLASSIC_GP_PORTBITS_ROWBYTES)) == 8
+		&& rect_is(MY_PORT + CLASSIC_GP_PORTBITS_BOUNDS, 0, 0, 32, 64));
+	/* a BitMap with no base address, or the rowBytes of a PixMap (the high bit), is not a BitMap of this trap: nothing changes */
+	classic_put32(gm(BITMAP_AT), 0);
+	call_ptr(0xA875, BITMAP_AT);
+	classic_put32(gm(BITMAP_AT), IMAGE_AT + 16);
+	classic_put16(gm(BITMAP_AT + 4), 0x8008);
+	call_ptr(0xA875, BITMAP_AT);
+	CHECK("SetPortBits ignores a BitMap with no base address and one with the PixMap flag",
+		qd_state.pixels_calls == 1 && classic_get32(gm(MY_PORT + CLASSIC_GP_PORTBITS)) == IMAGE_AT);
+	/* a CGrafPort keeps its own pixels (Darling's QuickDraw does the same for every window and world) */
+	classic_put16(gm(BITMAP_AT + 4), 8);
+	call_ptr(0xA873, MY_CPORT);
+	call_ptr(0xA875, BITMAP_AT);
+	CHECK("SetPortBits leaves a CGrafPort alone", qd_state.pixels_calls == 1);
+	call_ptr(0xA873, MY_PORT);
 
 	/* 4. Direct 68k writes to shadow fields -> pre-trap sync honoured by DrawString + post-trap penLoc. */
 	call_ptr(0xA873, MY_CPORT);  /* SetPort(&myCPort) */

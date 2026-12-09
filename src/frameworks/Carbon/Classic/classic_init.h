@@ -16,9 +16,10 @@
 #include "classic_grafport.h"
 
 /* Binds the calls to the launch: the port manager whose thePort slot and randSeed slot InitGraf points at the application's
-   globals, and the guest address A5 holds. */
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5);
+   globals, and the guest address A5 holds, and the host address of the low-memory block (the screen's globals are stored there). */
+void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem);
 
+/* InitGraf also makes the screen what classic QuickDraw knows: a 1-bit BitMap (GUESS S1 in GUESS.tsv). */
 void classic_InitGraf(void *the_port_address);
 void classic_InitFonts(void);
 void classic_InitWindows(void);

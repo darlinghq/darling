@@ -108,7 +108,9 @@ static void describeScreen(struct QDDevice *d)
 	Rect rect = {(short) r.origin.y, (short) r.origin.x, (short) (r.origin.y + r.size.height), (short) (r.origin.x + r.size.width)};
 	d->device.gdRect = rect;
 	d->pixMap.bounds = rect;
-	size_t rowBytes = (size_t) (rect.right - rect.left) * (d->pixMap.pixelSize / 8);
+	size_t pixels = (size_t) (rect.right - rect.left);
+	// a row of a 1-bit pixel map is a whole number of 16-bit words (Imaging With QuickDraw, bit maps)
+	size_t rowBytes = d->pixMap.pixelSize == 1 ? (pixels + 15) / 16 * 2 : pixels * (d->pixMap.pixelSize / 8);
 	d->pixMap.rowBytes = (short) (kQDRowBytesFlag | (rowBytes & 0x3FFF));
 	describeFramebuffer(d, (short) (rect.right - rect.left), (short) (rect.bottom - rect.top));
 }
@@ -256,7 +258,7 @@ static Boolean screensTakeOtherDepths(void)
 
 static Boolean otherDepth(short depth)
 {
-	return depth == 8 || depth == 16 || depth == 32;
+	return depth == 1 || depth == 8 || depth == 16 || depth == 32;
 }
 
 // Whether the screen device can be set to the depth. Returns the depth when it can and 0 when it cannot (that is the
@@ -275,7 +277,7 @@ short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags)
 
 static void pushScreenPalette(struct QDDevice *d);
 
-// The pixel description of a screen device for a depth: indexed (8 bits, the standard table of GetCTable(8)), 1-5-5-5 (16)
+// The pixel description of a screen device for a depth: indexed (1 or 8 bits, the standard table of GetCTable), 1-5-5-5 (16)
 // or the 32-bit BGRA of the display.
 static void describeDepth(struct QDDevice *d, short depth)
 {
@@ -283,11 +285,13 @@ static void describeDepth(struct QDDevice *d, short depth)
 	pm->pixelSize = depth;
 	if (screensTakeOtherDepths())
 		_CGSDisplaySetFramebufferDepth(d->display, (uint32_t) depth);
-	if (depth == 8) {
-		CTabHandle fresh = GetCTable(8);
+	if (depth == 8 || depth == 1) {
+		// the standard table of the depth (GetCTable(1) is white and black); the handle is kept for the life of the device
+		CTabHandle fresh = GetCTable(depth);
 		if (d->clut == NULL)
 			d->clut = fresh;
 		else if (fresh) {
+			SetHandleSize((Handle) d->clut, GetHandleSize((Handle) fresh));
 			memcpy(*d->clut, *fresh, (size_t) GetHandleSize((Handle) fresh));
 			DisposeCTable(fresh);
 		}
@@ -296,8 +300,8 @@ static void describeDepth(struct QDDevice *d, short depth)
 		d->device.gdType = kQDClutType;
 		pm->pixelType = 0;
 		pm->cmpCount = 1;
-		pm->cmpSize = 8;
-		pm->pixelFormat = 8;
+		pm->cmpSize = (short) depth;
+		pm->pixelFormat = depth;
 		pm->pmTable = d->clut;
 	} else {
 		d->device.gdType = kQDDirectType;

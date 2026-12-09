@@ -145,6 +145,8 @@ void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafpor
 
 	if (gp->qd && gp->qd->get_port(gp->qd->ctx) == e->carbon_port)
 		gp->qd->set_port(gp->qd->ctx, NULL);
+	if (e->pixels_cookie && gp->qd && gp->qd->dispose_pixels)
+		gp->qd->dispose_pixels(gp->qd->ctx, e->pixels_cookie);
 	if (e->owns_carbon && e->carbon_port && gp->qd && gp->qd->dispose_port
 		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)))
 		gp->qd->dispose_port(gp->qd->ctx, e->carbon_port);

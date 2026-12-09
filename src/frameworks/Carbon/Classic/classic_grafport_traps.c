@@ -181,6 +181,32 @@ void classic_SetPort(void *port)
 	classic_grafport_update_slot(gp);
 }
 
+void classic_SetPortBits(void *bitmap)
+{
+	struct classic_grafport *gp = classic_grafport_active();
+	const struct classic_qd_host *q = gp->qd;
+	struct classic_grafport_entry *e = classic_grafport_find_carbon(gp, q->get_port(q->ctx));
+	const uint8_t *bm = bitmap;
+	struct classic_qd_rect bounds;
+	uint32_t base;
+	uint16_t row_bytes;
+
+	if (!bm || !e || e->is_color || drop_if_stale(gp, e) || !q->set_port_pixels)
+		return;
+	base = classic_get32(bm);
+	row_bytes = classic_get16(bm + 4);
+	bounds = classic_gp_get_rect(bm + 6);
+	/* the high bit of rowBytes marks a PixMap; the BitMap of this trap has it clear, and 0x7FFF is the most a row can hold */
+	if (base == 0 || (row_bytes & 0xC000u) != 0 || row_bytes == 0)
+		return;
+	if (!q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, cg_host(gp->env, base), row_bytes, &bounds))
+		return;
+	classic_put32(e->shadow_host + CLASSIC_GP_PORTBITS, base);
+	classic_put16(e->shadow_host + CLASSIC_GP_PORTBITS_ROWBYTES, row_bytes);
+	classic_gp_put_rect(e->shadow_host + CLASSIC_GP_PORTBITS_BOUNDS, bounds);
+	e->base.pix_bounds = bounds;
+}
+
 void classic_GetPort(void *port_out)
 {
 	struct classic_grafport *gp = classic_grafport_active();

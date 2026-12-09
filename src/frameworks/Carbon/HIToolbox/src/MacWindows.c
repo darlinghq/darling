@@ -740,6 +740,11 @@ static CGColorSpaceRef createIndexedSpace(CTabHandle table)
 	return space;
 }
 
+static void releaseUnpacked(void* info, const void* data, size_t size)
+{
+	free((void*) data);
+}
+
 static CGImageRef createImageOfPort(CGrafPtr port)
 {
 	PixMapHandle pixMap = _QDPortPixMap(port);
@@ -755,9 +760,10 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 	const void* pixels = GetPixBaseAddr(pixMap);
 	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, rowBytes * height, NULL);
 	short depth = (*pixMap)->pixelSize;
-	// An 8-bit port is indexed: Quartz looks the colors up in the port's color table, which is the screen's own
-	// table at the display depth, so a change of the table shows when the port is flushed again
-	CGColorSpaceRef space = depth == 8 ? createIndexedSpace((*pixMap)->pmTable) : CGColorSpaceCreateDeviceRGB();
+	// A port of 8 bits or fewer (1, 2, 4 and 8) is indexed: Quartz looks the colors up in the port's color table, which is the
+	// screen's own table at the display depth, so a change of the table shows when the port is flushed again
+	bool indexed = depth == 1 || depth == 2 || depth == 4 || depth == 8;
+	CGColorSpaceRef space = indexed ? createIndexedSpace((*pixMap)->pmTable) : CGColorSpaceCreateDeviceRGB();
 
 	if (provider && space)
 	{
@@ -765,6 +771,37 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 		{
 			image = CGImageCreate(width, height, 8, 8, rowBytes, space, kCGImageAlphaNone, provider, NULL, false,
 				kCGRenderingIntentDefault);
+		}
+		else if (indexed)
+		{
+			// 1, 2 and 4 bits: the pixels are packed, the leftmost in the high bits of a byte (Imaging With QuickDraw, "The PixMap
+			// Record"); the image is given one byte to a pixel, with the same indices
+			unsigned char* unpacked = malloc(width * height);
+			CGDataProviderRef expanded = NULL;
+
+			if (unpacked)
+			{
+				const unsigned char* src = pixels;
+				unsigned mask = (1u << depth) - 1;
+
+				for (size_t y = 0; y < height; y++)
+					for (size_t x = 0; x < width; x++)
+					{
+						size_t bit = x * (size_t) depth;
+						unsigned byte = src[y * rowBytes + bit / 8];
+
+						unpacked[y * width + x] = (byte >> (8 - depth - bit % 8)) & mask;
+					}
+				expanded = CGDataProviderCreateWithData(NULL, unpacked, width * height, releaseUnpacked);
+			}
+			if (expanded)
+			{
+				image = CGImageCreate(width, height, 8, 8, width, space, kCGImageAlphaNone, expanded, NULL, false,
+					kCGRenderingIntentDefault);
+				CGDataProviderRelease(expanded);
+			}
+			else
+				free(unpacked);
 		}
 		else if (depth == 16)
 		{
@@ -1118,7 +1155,8 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 		{
 			// White: all bits set in the direct depths; at 8 bits the first entry of the table, which is white in the
 			// standard one (an indexed port cannot be transparent, so an overlay window is white too)
-			memset(GetPixBaseAddr(pixMap), GetPixDepth(pixMap) == 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
+			// white: index 0 of the standard table at 8 bits and fewer, all ones in the direct depths
+			memset(GetPixBaseAddr(pixMap), GetPixDepth(pixMap) <= 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
 		}
 		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
 		observePorts();

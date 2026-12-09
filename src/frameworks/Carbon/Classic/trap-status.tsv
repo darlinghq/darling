@@ -262,7 +262,7 @@ PicComment	darling
 ScrollRect	darling
 CopyBits	darling		ptrs=baseAddr
 CopyMask	darling		ptrs=baseAddr
-SetPortBits	darling		ptrs=baseAddr
+SetPortBits	darling	classic_grafport_traps.c: a classic GrafPort draws into the BitMap (over SetPortPix)	fn=classic_SetPortBits ptrs=none
 CalcMask	darling
 SeedFill	darling
 RGBForeColor	darling
