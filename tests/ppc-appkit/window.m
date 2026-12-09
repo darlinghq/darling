@@ -111,7 +111,8 @@ static const char* backendClass(void)
 			"the display backend is %s (%s)", expected, backendClass());
 	if (wait > 0) {
 		CHECK([window isKeyWindow], "the window is the key window");
-		CHECK([[field stringValue] isEqualToString:@"ppc"], "the text field has what was typed (%s)",
+		CHECK([[field stringValue] isEqualToString:[NSString stringWithUTF8String:"ppc\xc3\xa9"]],
+			"the text field has what was typed (%s)",
 			[[field stringValue] UTF8String]);
 		CHECK(fieldActions >= 1, "the Return key reached the field's action (%d)", fieldActions);
 		CHECK(view->downs == 1 && view->ups == 1, "a click is one mouseDown (%d) and one mouseUp (%d)", view->downs, view->ups);
