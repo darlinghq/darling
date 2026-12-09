@@ -108,5 +108,8 @@ const char *cfm_mm68k_call_direct(struct cfm_mm68k *mm, const uint32_t regs[CFM_
 
 /* The 4 bytes at a guest address, 68K memory in big-endian order; the engine's accessors, for tests */
 uint32_t cfm_mm68k_read32(struct cfm_mm68k *mm, uint32_t address);
+/* The guest address of the block that stands for the addresses below 64 KiB (0 if there is none yet): a data pointer the 68K code passes
+   that lies below it is a low-memory global, which a PowerPC routine reaches in this block */
+uint32_t cfm_mm68k_lowmem(const struct cfm_mm68k *mm);
 
 #endif

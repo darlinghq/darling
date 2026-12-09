@@ -336,6 +336,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--mapping", help="TSV: trap name, absent|classic|darling|todo (committed by G2/L2)")
     ap.add_argument("--glue", help="write the C glue of the darling traps to this file (plan task G2)")
+    ap.add_argument("--late-bind", action="store_true", help="with --glue: call the Darling functions through pointers found at run time by classic_glue_import")
     ap.add_argument("--mocks", help="with --glue: also write weak host-test stand-ins of the Darling functions the glue calls")
     ap.add_argument("--check", help="with --glue: also write the ppc-slice check of the glue's assumptions to this file")
     ap.add_argument("--check-header", action="append", default=[], help="a Darling header the check includes (repeatable)")
@@ -351,7 +352,7 @@ def main(argv=None):
         t["status"] = mapping.get(t["name"], "unmapped")
     if a.glue:
         try:
-            glue = Glue(ty, hints)
+            glue = Glue(ty, hints, late_bind=a.late_bind)
             text = glue.emit(traps)
             check = glue.emit_check(a.check_header) if a.check else None
             mocks = glue.emit_mocks() if a.mocks else None

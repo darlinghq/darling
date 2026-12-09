@@ -129,15 +129,33 @@ struct classic_glue {
 	const char *name;
 	uint16_t word, mask;
 	classic_glue_fn fn;
+	/* 1 when the Darling function behind the trap is one of the classic layer's own (classic_*, Classic*), which works on the state
+	   of a 68k launch (its Memory Manager, shadow ports, Event Manager): such a trap is served by the glue only in a 68k launch, not
+	   for 68k routines inside a PowerPC application, whose memory and ports are Carbon's. */
+	uint8_t own;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */
 extern const struct classic_glue classic_glue_table[];
 extern const size_t classic_glue_count;
 
+/* Where a program links the glue without linking Carbon (tools/classic-gen --late-bind: LaunchCFMApp): the address of the Darling
+   function called name, found in the frameworks the process has loaded. It never returns NULL: a name that is not found gives a
+   routine that reports it and returns 0. */
+void (*classic_glue_import(const char *name))(void);
+/* The address of a data symbol of the frameworks called name (a CoreFoundation constant), or NULL */
+void *classic_glue_import_data(const char *name);
+
 /* The glue for the trap word the 68k executed, or NULL when no Darling function serves that trap and flag combination
    (the caller reports the trap by name: it exists but is not served). The trap dispatcher does not call this and the
    glue function itself: it calls classic_mirror_call (classic_mirror.h), which syncs the low-memory globals around them. */
 const struct classic_glue *classic_glue_find(uint16_t trap_word);
+
+/* Serves one trap with its glue for a caller that keeps the 68k registers as numbers (the engine's cpu state of Mixed Mode): d and a are
+   the registers, args_at the guest address of the Pascal parameters (just above the trap's return address; for an OS trap the
+   stack pointer). The results are stored in d and a, and *popped is the number of bytes of parameters the trap removed from the
+   stack, so that the result slot of a Pascal trap is then on top of it. */
+void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_env *env, uint32_t d[8], uint32_t a[8], uint32_t args_at,
+	uint32_t *popped);
 
 #endif

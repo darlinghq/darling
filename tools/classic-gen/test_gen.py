@@ -469,6 +469,29 @@ class GenTest(unittest.TestCase):
                                 os.path.join(self.tmp, "mock-mocks.c"), "-o", os.path.join(self.tmp, "mock-mocks.o")], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_late_bound_glue_finds_carbon_functions_at_run_time(self):
+        """--late-bind: a Darling function of Carbon is called through a pointer classic_glue_import finds on first use; the classic
+        layer's own functions stay direct, and their rows are marked as needing a 68k launch."""
+        m = os.path.join(self.tmp, "late-map.tsv")
+        write(m, "NewHandle\tdarling\tx\tfn=classic_NewHandle\nGetResource\tdarling\nBitTst\tdarling\n")
+        g = os.path.join(self.tmp, "late-glue.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "late-out"), "--mapping", m, "--glue", g, "--late-bind")
+        self.assertEqual(rc, 0, err)
+        glue = self.read("late-glue.c", self.tmp)
+        self.assertIn("extern void (*classic_glue_import(const char *name))(void);", glue)
+        self.assertIn('p = (void *(*)(int32_t, int16_t))classic_glue_import("GetResource");', glue)
+        self.assertIn("#define GetResource classic_late_GetResource", glue)
+        self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
+        self.assertNotIn("classic_late_classic_NewHandle", glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1},', glue)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0},', glue)
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if cc:
+            r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-c",
+                                "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "frameworks", "Carbon", "Classic"),
+                                g, "-o", os.path.join(self.tmp, "late-glue.o")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_glue_event_manager_register_conventions(self):
         # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
         # OSEventAvail D0 = mask, A0 = record, D0 out = 0 for an event and -1 for a null event; PostEvent A0 = code, D0 = message
