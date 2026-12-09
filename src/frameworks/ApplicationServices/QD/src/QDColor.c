@@ -275,7 +275,10 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 // Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
 // srcTable, or from the table of the current device when that is NULL, into resultTable, in the order of the list. The
 // request that names an entry that the table does not have is set to colReqErr, and QDError says colReqErr when any is.
-// A device that is not indexed gives cDevErr (observed, tier 2: also when a table is given).
+// A device that is not indexed gives cDevErr (observed, tier 2: also when a table is given). A result table that is smaller than the
+// request needs (a handle that NewHandle(0) made, which programs hand to SaveEntries to receive the entries) is made large enough,
+// with the size and the entries of the request; a table that already holds them is not resized. Growing is the conservative reading
+// of a documentation that does not say what a short table does: the alternative writes past the block.
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection)
 {
 	CTabHandle deviceTable = indexedTable(GetGDevice(), NULL);
@@ -284,7 +287,24 @@ void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *select
 		return;
 	}
 	CTabHandle src = srcTable ? srcTable : deviceTable;
-	if (!resultTable || !*resultTable || !selection || !src || !*src) {
+	if (!resultTable || !selection || !src || !*src) {
+		gQDError = paramErr;
+		return;
+	}
+	if (selection->reqLSize >= 0) {
+		const long wanted = (long) offsetof(ColorTable, ctTable) + (long) sizeof(ColorSpec) * ((long) selection->reqLSize + 1);
+		if (GetHandleSize((Handle) resultTable) < wanted) {
+			SetHandleSize((Handle) resultTable, wanted);
+			if (MemError() != noErr) {
+				gQDError = MemError();
+				return;
+			}
+			(*resultTable)->ctSeed = 0;
+			(*resultTable)->ctFlags = 0;
+			(*resultTable)->ctSize = selection->reqLSize;
+		}
+	}
+	if (!*resultTable) {
 		gQDError = paramErr;
 		return;
 	}
