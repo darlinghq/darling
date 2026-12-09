@@ -23,9 +23,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "LSHostOpen.h"
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <limits.h>
 #include <unistd.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sqlite3.h>
 #import <Foundation/Foundation.h>
@@ -903,6 +905,8 @@ static const char *extractPathExtension(const char *path)
 	return dot + 1;
 }
 
+// The extension is the one of the item's own name (also for a directory, and for a symbolic link the one of the link).
+// An item without one has no such attribute: kLSAttributeNotFoundErr, as on macOS 10.14.4 and 26.7.3.
 static OSStatus copyItemExtensionAttribute(const FSRef *inItem, CFTypeRef *outValue)
 {
 	CFURLRef url = NULL;
@@ -911,29 +915,15 @@ static OSStatus copyItemExtensionAttribute(const FSRef *inItem, CFTypeRef *outVa
 	OSStatus status = copyExistingURLFromFSRef(inItem, &url, &st, path, sizeof(path));
 	if (status != noErr)
 		return status;
-
-	if (S_ISDIR(st.st_mode))
-	{
-		CFTypeRef pkg = NULL;
-		Boolean isPkg = CFURLCopyResourcePropertyForKey(url, kCFURLIsPackageKey, &pkg, NULL)
-		                && pkg && CFGetTypeID(pkg) == CFBooleanGetTypeID() && CFBooleanGetValue(pkg);
-		if (pkg)
-			CFRelease(pkg);
-		if (!isPkg)
-		{
-			CFRelease(url);
-			return kLSDataUnavailableErr;
-		}
-	}
+	CFRelease(url);
 
 	const char *ext = extractPathExtension(path);
-	CFRelease(url);
 	if (!ext)
-		return kLSDataUnavailableErr;
+		return kLSAttributeNotFoundErr;
 
 	CFStringRef cfExt = CFStringCreateWithCString(kCFAllocatorDefault, ext, kCFStringEncodingUTF8);
 	if (!cfExt)
-		return kLSDataUnavailableErr;
+		return kLSAttributeNotFoundErr;
 
 	*outValue = cfExt;
 	return noErr;
@@ -976,6 +966,74 @@ static OSStatus copyItemBooleanAttribute(const FSRef *inItem, CFStringRef resour
 	return noErr;
 }
 
+static OSStatus copyItemContentTypeAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	UInt8 path[4096] = { 0 };
+	struct stat st;
+	if (FSRefMakePath(inItem, path, sizeof(path)) != noErr || lstat((const char *) path, &st) != 0)
+		return fnfErr;
+
+	if (S_ISLNK(st.st_mode))
+	{
+		*outValue = CFRetain(kUTTypeSymLink);
+		return noErr;
+	}
+
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, path, strlen((const char *) path), S_ISDIR(st.st_mode));
+	CFStringRef extension = url ? CFURLCopyPathExtension(url) : NULL;
+	Boolean hasExtension = extension != NULL && CFStringGetLength(extension) > 0;
+	CFStringRef result = NULL;
+
+	if (S_ISDIR(st.st_mode))
+	{
+		char resolved[4096];
+		struct statfs sfs;
+		if (realpath((const char *) path, resolved) != NULL && statfs(resolved, &sfs) == 0 && strcmp(resolved, sfs.f_mntonname) == 0)
+		{
+			result = CFRetain(kUTTypeVolume);
+		}
+		else if (hasExtension)
+		{
+			CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
+			if (lower != NULL)
+			{
+				CFStringLowercase(lower, NULL);
+				CFStringRef candidate = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeDirectory);
+				CFRelease(lower);
+				if (candidate != NULL && !CFStringHasPrefix(candidate, CFSTR("dyn.")))
+					result = candidate;
+				else if (candidate != NULL)
+					CFRelease(candidate);
+			}
+		}
+		if (result == NULL)
+			result = CFRetain(kUTTypeFolder);
+	}
+	else if (hasExtension)
+	{
+		CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
+		if (lower != NULL)
+		{
+			CFStringLowercase(lower, NULL);
+			result = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeData);
+			CFRelease(lower);
+		}
+		if (result == NULL)
+			result = CFRetain(kUTTypeData);
+	}
+	else
+	{
+		result = CFRetain((S_ISREG(st.st_mode) && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) ? kUTTypeUnixExecutable : kUTTypeData);
+	}
+
+	if (extension)
+		CFRelease(extension);
+	if (url)
+		CFRelease(url);
+	*outValue = result;
+	return noErr;
+}
+
 OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringRef inAttributeName, CFTypeRef *outValue)
 {
 	if (outValue)
@@ -987,6 +1045,8 @@ OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringR
 		return copyItemExtensionAttribute(inItem, outValue);
 	if (CFEqual(inAttributeName, kLSItemDisplayName))
 		return copyItemDisplayNameAttribute(inItem, outValue);
+	if (CFEqual(inAttributeName, kLSItemContentType))
+		return copyItemContentTypeAttribute(inItem, outValue);
 	if (CFEqual(inAttributeName, kLSItemIsInvisible))
 		return copyItemBooleanAttribute(inItem, kCFURLIsHiddenKey, outValue);
 	if (CFEqual(inAttributeName, kLSItemExtensionIsHidden))
@@ -1001,7 +1061,8 @@ OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringR
 	return paramErr;
 }
 
-// Like macOS, the call fails without a result when any requested attribute cannot be answered.
+// Like macOS, the call fails without a result when a requested attribute cannot be answered, except for an attribute the
+// item does not have (kLSAttributeNotFoundErr): that one is left out of the dictionary.
 OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayRef inAttributeNames, CFDictionaryRef *outValues)
 {
 	if (outValues)
@@ -1016,6 +1077,8 @@ OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayR
 		CFStringRef name = (CFStringRef) CFArrayGetValueAtIndex(inAttributeNames, i);
 		CFTypeRef value = NULL;
 		OSStatus status = LSCopyItemAttribute(inItem, inRoles, name, &value);
+		if (status == kLSAttributeNotFoundErr)
+			continue;
 		if (status != noErr)
 		{
 			CFRelease(dict);
@@ -1038,10 +1101,11 @@ OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
 
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 
+	// A URL that is not a file URL has no display name here: kLSUnknownErr on macOS 10.14.4 and 26.7.3.
 	if (![(NSURL *)inURL isFileURL])
 	{
 		[pool drain];
-		return paramErr;
+		return kLSUnknownErr;
 	}
 
 	UInt8 fsPath[4096];
@@ -1092,12 +1156,10 @@ OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
 		CFRelease(hiddenProp);
 
 	const char *ext = hasFSPath ? extractPathExtension((const char *) fsPath) : NULL;
+	// The .app extension is left out of the name of an application and also of a regular file that has it (macOS 10.14.4
+	// and 26.7.3).
 	if (!hideExt && hasFSPath && ext && strcasecmp(ext, "app") == 0)
-	{
-		struct stat st;
-		if (lstat((const char *) fsPath, &st) == 0 && S_ISDIR(st.st_mode))
-			hideExt = YES;
-	}
+		hideExt = YES;
 
 	if (hideExt)
 	{
