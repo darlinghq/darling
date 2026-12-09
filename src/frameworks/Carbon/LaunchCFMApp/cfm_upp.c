@@ -8,12 +8,13 @@ static const uint32_t INSN_LIS_R12 = 0x3D800000, INSN_ORI_R12_R12 = 0x618C0000, 
 
 void cfm_thunk_words(uint32_t tvect, uint32_t words[CFM_THUNK_WORDS])
 {
-	words[0] = INSN_LIS_R12 | (tvect >> 16);
-	words[1] = INSN_ORI_R12_R12 | (tvect & 0xFFFFu);
-	words[2] = INSN_LWZ_R0_0_R12;
-	words[3] = INSN_LWZ_R2_4_R12;
-	words[4] = INSN_MTCTR_R0;
-	words[5] = INSN_BCTR;
+	words[0] = CFM_THUNK_MARKER;
+	words[1] = INSN_LIS_R12 | (tvect >> 16);
+	words[2] = INSN_ORI_R12_R12 | (tvect & 0xFFFFu);
+	words[3] = INSN_LWZ_R0_0_R12;
+	words[4] = INSN_LWZ_R2_4_R12;
+	words[5] = INSN_MTCTR_R0;
+	words[6] = INSN_BCTR;
 }
 
 int cfm_upp_init(struct cfm_upp *u, const struct cfm_host *host)

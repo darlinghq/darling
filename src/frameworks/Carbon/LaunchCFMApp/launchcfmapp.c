@@ -10,6 +10,7 @@
 #include "cfm_host_posix.h"
 #include "cfm_main.h"
 #include "cfm_native.h"
+#include "cfm_native_m68k.h"
 
 #define CARBONCORE "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore"
 
@@ -33,6 +34,12 @@ int main(int argc, char **argv)
 
 	cfm_posix_init(&posix_state, 0, call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
+	if (why != NULL) {
+		fprintf(stderr, "LaunchCFMApp: %s\n", why);
+		return 1;
+	}
+	/* 68K routines of the application (Mixed Mode) and the engine that runs them; the engine itself is made at the first one */
+	why = cfm_native_attach_m68k(&native);
 	if (why != NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
 		return 1;

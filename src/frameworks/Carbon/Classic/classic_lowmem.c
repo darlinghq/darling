@@ -105,6 +105,16 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	return CLASSIC_OK;
 }
 
+enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffer, struct classic_error *err)
+{
+	uint8_t *p = block_global(block, "SoundBase", 4, err);
+
+	if (p == NULL)
+		return err->status;
+	classic_put32(p, buffer);
+	return CLASSIC_OK;
+}
+
 static void mark_bitmap(uint8_t *bitmap, uint32_t start, uint32_t length)
 {
 	uint32_t i;

@@ -13,9 +13,16 @@
 #include "cfm_codepool.h"
 #include "cfm_host.h"
 
-enum { CFM_THUNK_WORDS = 6, CFM_THUNK_SIZE = 4 * CFM_THUNK_WORDS };
+enum { CFM_THUNK_WORDS = 7, CFM_THUNK_SIZE = 4 * CFM_THUNK_WORDS };
 
-/* The thunk of a transition vector at tvect: lis r12,hi16(tvect); ori r12,r12,lo16(tvect); lwz r0,0(r12);
+/* The first word of a thunk is lhz r12,0(r1), which reads the top of the stack into a scratch register and does nothing else on a
+   PowerPC, and whose 16 high bits, 0xA181, are an A-line trap word on a 68K. A 68K routine that calls a universal procedure pointer that
+   is a thunk (JSR or JMP to it) therefore takes a line 1010 exception at the thunk's address, where the 68K engine's host finds the
+   thunk and makes the switch to PowerPC code (cfm_mm68k.h). The marker has no other meaning: nothing but the address says that a
+   thunk is one. */
+#define CFM_THUNK_MARKER 0xA1810000u
+
+/* The thunk of a transition vector at tvect: lhz r12,0(r1) (the marker); lis r12,hi16(tvect); ori r12,r12,lo16(tvect); lwz r0,0(r12);
    lwz r2,4(r12); mtctr r0; bctr. It reads the vector when it runs, so a vector patched later is seen. */
 void cfm_thunk_words(uint32_t tvect, uint32_t words[CFM_THUNK_WORDS]);
 

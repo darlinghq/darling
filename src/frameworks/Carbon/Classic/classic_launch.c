@@ -284,6 +284,23 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 			return 0;
 		}
 	}
+	/* SoundBase points to the main sound buffer of the Sound Driver, 370 words that a classic program fills with samples (an 8-bit sample in the
+	   high byte of each word) or with silence, whatever Sound Manager it uses; the buffer is one page, filled with 0x80, the silence of 8-bit unsigned
+	   samples (Inside Macintosh: Sound, the sound buffers) */
+	{
+		uint8_t *buffer;
+		uint32_t buffer_at;
+
+		if (!host->map(host->ctx, CFM_PAGE_SIZE, &buffer, &buffer_at)) {
+			fprintf(err, "LaunchCFMApp: %s: cannot map the main sound buffer\n", path);
+			return 0;
+		}
+		memset(buffer, 0x80, CFM_PAGE_SIZE);
+		if (classic_lowmem_set_sound_base(block, buffer_at, &e) != CLASSIC_OK) {
+			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
+			return 0;
+		}
+	}
 	/* the window is the one backing store of the globals the classic Toolbox state owns (CurDirStore, WindowList, TheZone ...) */
 	if ((why = classic_tb_bind_lowmem(classic_tb_process(), block, resolve_lowmem)) != NULL) {
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, why);

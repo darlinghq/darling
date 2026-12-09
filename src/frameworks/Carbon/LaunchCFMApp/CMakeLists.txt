@@ -14,7 +14,7 @@ endif ()
 set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
 set(classic_dir ${CMAKE_CURRENT_SOURCE_DIR}/../Classic)
 set(classic_defs ${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
-set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c)
+set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c cfm_classic_trapcall_stub.c)
 set(classic_includes ${classic_dir})
 set(classic_depends "")
 
@@ -40,7 +40,8 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_kind.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
-				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c)
+				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c
+				${classic_dir}/classic_trapcall.c)
 			list(APPEND classic_includes ${classic_gen_dir})
 			set(classic_depends ${classic_gen_headers})
 		endif ()
@@ -52,11 +53,13 @@ darling_ppc_executable(LaunchCFMApp
 		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
 		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
+		cfm_m68k.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
 		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
 	COMPILE_DEPENDS ${classic_depends}
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
+		${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/m68k
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
 	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
 	LINK_OPTIONS -pie

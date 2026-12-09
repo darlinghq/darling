@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The reverse thunks of LaunchCFMApp (cfm_upp.c) against a fake host: the six words, checked against the
+/* The reverse thunks of LaunchCFMApp (cfm_upp.c) against a fake host: the seven words, checked against the
    toolchain's assembler (GUESS U1), one thunk per vector, NULL, the pool, the cache flush and creation from several
    threads (GUESS U2).
    Exits 77 (ctest SKIP_RETURN_CODE) if every check passed but the assembler was not found. */
@@ -90,8 +90,8 @@ static void fake_flush(void *ctx, uint32_t address, uint32_t length)
 	if (k < FLUSH_MAX) {
 		f->flush[k].address = address;
 		f->flush[k].length = length;
-		f->flush[k].written = length == CFM_THUNK_SIZE && be32(at(address)) >> 16 == 0x3D80
-			&& be32(at(address + 20)) == 0x4E800420u;  /* the first and last word of a thunk */
+		f->flush[k].written = length == CFM_THUNK_SIZE && be32(at(address)) == 0xA1810000u
+			&& be32(at(address + 24)) == 0x4E800420u;  /* the first and last word of a thunk */
 	}
 	leave(f);
 }
@@ -113,24 +113,25 @@ static uint32_t be32_at(uint32_t guest, unsigned word)
 	return be32(at(guest) + 4 * word);
 }
 
-/* What the words must be, from the instruction formats: D form lis (addis rD,0,hi) and ori, lwz, XFX mtctr, XL bctr */
-static void hand_words(uint32_t tvect, uint32_t w[6])
+/* What the words must be, from the instruction formats: D form lhz (the marker, lhz r12,0(r1)), lis (addis rD,0,hi) and ori, lwz, XFX mtctr, XL bctr */
+static void hand_words(uint32_t tvect, uint32_t w[7])
 {
-	w[0] = 0x3D800000u + (tvect >> 16);
-	w[1] = 0x618C0000u + (tvect & 0xFFFFu);
-	w[2] = 0x800C0000u;
-	w[3] = 0x804C0004u;
-	w[4] = 0x7C0903A6u;
-	w[5] = 0x4E800420u;
+	w[0] = 0xA1810000u;
+	w[1] = 0x3D800000u + (tvect >> 16);
+	w[2] = 0x618C0000u + (tvect & 0xFFFFu);
+	w[3] = 0x800C0000u;
+	w[4] = 0x804C0004u;
+	w[5] = 0x7C0903A6u;
+	w[6] = 0x4E800420u;
 }
 
 static int same_words(uint32_t guest, uint32_t tvect)
 {
-	uint32_t w[6];
+	uint32_t w[7];
 	unsigned i;
 
 	hand_words(tvect, w);
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < 7; i++)
 		if (be32_at(guest, i) != w[i])
 			return 0;
 	return 1;
@@ -145,13 +146,13 @@ enum { ORACLE_N = sizeof oracle_vectors / sizeof oracle_vectors[0] };
    no assembler, -1 if it failed */
 static int assemble(uint8_t *out)
 {
-	char source[ORACLE_N * 160 + 16] = "\t.text\n";
+	char source[ORACLE_N * 200 + 16] = "\t.text\n";
 	size_t i, size = 0;
 	int rc;
 
 	for (i = 0; i < ORACLE_N; i++)
 		snprintf(source + strlen(source), sizeof source - strlen(source),
-			"\tlis r12,hi16(0x%08x)\n\tori r12,r12,lo16(0x%08x)\n\tlwz r0,0(r12)\n\tlwz r2,4(r12)\n\tmtctr r0\n\tbctr\n",
+			"\tlhz r12,0(r1)\n\tlis r12,hi16(0x%08x)\n\tori r12,r12,lo16(0x%08x)\n\tlwz r0,0(r12)\n\tlwz r2,4(r12)\n\tmtctr r0\n\tbctr\n",
 			oracle_vectors[i], oracle_vectors[i]);
 	rc = ppc_assemble_text(source, out, ORACLE_N * CFM_THUNK_SIZE, &size);
 
@@ -174,7 +175,7 @@ static void test_oracle(void)
 		skipped = 1;
 		return;
 	}
-	CHECK("the assembler ran and produced six thunks", got == 1);
+	CHECK("the assembler ran and produced the thunks", got == 1);
 	if (got != 1)
 		return;
 	memset(&f, 0, sizeof f);
@@ -199,7 +200,7 @@ static void test_words(void)
 	unsigned i;
 
 	for (i = 0; i < sizeof vectors / sizeof vectors[0]; i++) {
-		uint32_t w[6], h[6];
+		uint32_t w[7], h[7];
 
 		cfm_thunk_words(vectors[i], w);
 		hand_words(vectors[i], h);

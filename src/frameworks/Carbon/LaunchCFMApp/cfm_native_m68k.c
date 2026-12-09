@@ -1,0 +1,86 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "cfm_native_m68k.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cfm_mm68k.h"
+#include "classic_toolbox.h"
+#include "classic_trapcall.h"
+
+#define MODEL_ENV "DARLING_M68K_MODEL"
+
+_Static_assert(CFM_NATIVE_TRAP_STUBS_AT == 2 * CFM_M68K_FIRST_NATIVE, "the trap stubs are the engine's native routines");
+_Static_assert(CFM_NATIVE_TRAP_STUBS_AT + CLASSIC_TB_STUB_AREA_BYTES + 2 <= CFM_PAGE_SIZE, "the stubs fit the page");
+
+static struct cfm_mm68k mm;
+static struct cfm_mm68k_ops ops;
+static char model_message[200];
+
+static uint8_t *trap_guest(void *ctx, uint32_t address, uint32_t length)
+{
+	const struct cfm_native *n = ctx;
+
+	return n->env.guest(n->env.ctx, address, length);
+}
+
+static int trap_named(void *ctx, const char *name, const uint32_t args[8], uint32_t *r3)
+{
+	const struct cfm_native *n = ctx;
+	const char *m;
+
+	return cfm_bridge_call_named(&n->env, name, args, r3, &m) == 1;
+}
+
+static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at, uint32_t *popped, char *why, size_t cap)
+{
+	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named };
+
+	return classic_trapcall(&env, word, d, a, args_at, popped, why, cap);
+}
+
+static int model_of(const char *text, uint32_t *model)
+{
+	if (strcmp(text, "68020") == 0)
+		*model = M68K_MODEL_68020;
+	else if (strcmp(text, "68030") == 0)
+		*model = M68K_MODEL_68030;
+	else if (strcmp(text, "68040") == 0)
+		*model = M68K_MODEL_68040;
+	else
+		return 0;
+	return 1;
+}
+
+const char *cfm_native_attach_m68k(struct cfm_native *n)
+{
+	const char *v = getenv(MODEL_ENV);
+	struct cfm_mm68k_config c;
+	uint32_t model = M68K_MODEL_68030;
+
+	if (v != NULL && !model_of(v, &model)) {
+		snprintf(model_message, sizeof model_message, "%s=\"%.40s\" is not a CPU model that 68K routines of a PowerPC application can run on: use 68020, 68030 or 68040",
+			MODEL_ENV, v);
+		return model_message;
+	}
+	memset(&c, 0, sizeof c);
+	c.host = n->env.host;
+	c.upp = n->env.upp;
+	c.call = n->env.call;
+	c.call_ctx = n->env.ctx;
+	c.guest = n->env.guest;
+	c.guest_ctx = n->env.ctx;
+	c.model = model;
+	c.stubs = n->trap_at;
+	c.stubs_host = n->trap_block;
+	c.nstubs = CFM_M68K_FIRST_NATIVE + CLASSIC_TB_STUB_AREA_BYTES / 2;
+	c.tb = n->env.classic;
+	c.trap = serve_trap;
+	c.trap_ctx = n;
+	if (!cfm_mm68k_init(&mm, &c))
+		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
+	cfm_mm68k_ops(&mm, &ops);
+	n->env.m68k = &ops;
+	return NULL;
+}
