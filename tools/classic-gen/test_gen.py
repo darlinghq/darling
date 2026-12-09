@@ -550,6 +550,28 @@ class GenTest(unittest.TestCase):
         self.assertIn("BlockMove(arg0, arg1, arg2);", glue[glue.index("cg_BlockMoveData"):])  # fn= calls the other function
         self.assertEqual(glue.count("extern void BlockMove("), 1)
 
+    def test_sign_hint_drops_only_the_signedness_assertions_of_the_check(self):
+        """sign=ok: a Darling function that spells a 2-byte integer or the result with the other signedness keeps the glue's bits; the check
+        then asserts the sizes and kinds but not the signedness (and does not pass -1, which a UInt16 parameter would turn into 65535)."""
+        def check(mapping):
+            m = os.path.join(self.tmp, "sign-map.tsv")
+            write(m, mapping)
+            g, k = os.path.join(self.tmp, "sign-glue.c"), os.path.join(self.tmp, "sign-check.c")
+            rc, _, err = run(DEFS, os.path.join(self.tmp, "sign-out"), "--mapping", m, "--glue", g, "--check", k)
+            return rc, err, (self.read("sign-check.c", self.tmp) if os.path.exists(k) else "")
+        rc, err, plain = check("DeleteMenuItem\tdarling\nMenuKey\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("signedness of the result", plain)
+        self.assertIn("(int16_t)-1", plain)
+        rc, err, relaxed = check("DeleteMenuItem\tdarling\t\tsign=ok\nMenuKey\tdarling\t\tsign=ok\n")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("signedness", relaxed)
+        self.assertNotIn("(int16_t)-1", relaxed)
+        self.assertIn("kind of the result", relaxed)  # the rest of the check stays
+        self.assertIn("size of the result", relaxed)
+        rc, _, _ = check("MenuKey\tdarling\t\tsign=never\n")
+        self.assertIn("sign=never", str(rc))
+
     def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
         rc, text, err = self.glue("SetZone\tdarling\t\tptrs=none fn=classic_SetZone\n")
         self.assertEqual(rc, 0, err)

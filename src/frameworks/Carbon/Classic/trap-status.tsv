@@ -15,6 +15,8 @@
 # callee only uses the record's address and never reads through it, so nothing is translated.
 # regs=<register>,... gives the argument registers (one per argument, the result in D0) of a trap that Multiversal defines only as
 # an opaque Executor stub, such as PostEvent.
+# sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
+# index is unsigned where Inside Macintosh's INTEGER is signed); the bits are the same, and the check does not assert the signedness.
 # A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
 Unimplemented	classic	the entry every absent slot shares; it must not be absent
 GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c)
@@ -308,6 +310,41 @@ UniqueID	darling
 UpdateResFile	darling
 UseResFile	darling
 WriteResource	darling
+# The Menu Manager calls on MenuHandles and the menu bar (the 32-bit menu calls of HIToolbox, MenusClassic.c, Menus.c and MenuTracking.m). The
+# menu handle is Carbon's menu object, not a MenuInfo record: a 68k program that reads fields through a MenuHandle (menuID, enableFlags) does
+# not see them. EnableItem, DisableItem, CheckItem, SetItem, GetItem, CountMItems, AddResMenu, GetMHandle and SetItemIcon need adapters
+# (Carbon spells the item as an unsigned index and names them differently) and stay todo.
+AppendMenu	darling
+AppendResMenu	darling
+CalcMenuSize	darling
+ClearMenuBar	darling
+DeleteMenuItem	darling		sign=ok
+DeleteMenu	darling
+DisposeMenu	darling
+DrawMenuBar	darling
+FlashMenuBar	darling
+GetItemCmd	darling		sign=ok
+GetItemMark	darling		sign=ok
+GetItemStyle	darling		sign=ok
+GetMenuBar	darling
+GetMenuHandle	darling
+GetMenuItemText	darling		sign=ok
+GetMenu	darling
+GetNewMBar	darling
+HiliteMenu	darling
+InsertMenuItem	darling		sign=ok
+InsertMenu	darling
+InsertResMenu	darling		sign=ok
+InvalMenuBar	darling
+MenuKey	darling		sign=ok
+MenuSelect	darling		sign=ok
+NewMenu	darling
+PopUpMenuSelect	darling		sign=ok
+SetItemCmd	darling		sign=ok
+SetItemMark	darling		sign=ok
+SetItemStyle	darling		sign=ok
+SetMenuBar	darling
+SetMenuItemText	darling		sign=ok
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a

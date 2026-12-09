@@ -114,7 +114,10 @@ class Glue:
             raise GlueError("%s: ptrs= names no field" % name)
         used = set()
         body, post, call, protos, offs, pop = [], [], [], [], [], 0
-        chk = dict(name=name, fn=fn, params=[], args=[], zero=[], recs=[], ret=None, extra=[])
+        if h.get("sign", "ok") != "ok":
+            raise GlueError("%s: sign=%s, the only value is ok" % (name, h["sign"]))
+        signok = "sign" in h  # the Darling function spells the width with the other signedness: its bits are the same
+        chk = dict(name=name, fn=fn, params=[], args=[], zero=[], recs=[], ret=None, extra=[], signok=signok)
         if pascal:
             slots = [ty.slot(a[1]) for a in t["args"]]
             if any(s[2] for s in slots + ([ty.slot(t["ret"])] if t["ret"] else [])):
@@ -161,7 +164,7 @@ class Glue:
             else:
                 chk["zero"].append("0")
                 chk["params"].append(decl(c, v))
-                if c in SMALL_INTS:
+                if c in SMALL_INTS and not signok:
                     chk["extra"].append((len(chk["args"]), SMALL_INTS[c]))
             chk["args"].append(v)
             if c == "void *":
@@ -305,7 +308,7 @@ class Glue:
                          '_Static_assert(sizeof(%s) == sizeof(%s), "%s: size of the result");' % (call, c["ret"], c["name"]),
                          '_Static_assert(__builtin_classify_type(%s) == __builtin_classify_type((%s)0), "%s: kind of the result");'
                          % (call, c["ret"], c["name"])]
-                if c["ret"] != "void *":
+                if c["ret"] != "void *" and not c["signok"]:
                     body.append('_Static_assert(((__typeof__(%s))-1 < 0) == ((%s)-1 < 0), "%s: signedness of the result");'
                                 % (call, c["ret"], c["name"]))
             for i, const in c["extra"]:  # a 1- or 2-byte argument must have the glue's signedness
