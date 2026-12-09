@@ -56,6 +56,7 @@ class Types:
     def __init__(self, entries, gone=()):
         self.gone, self.files = set(gone), {e["body"].get("name"): e["file"] for e in entries}
         self.typedef, self.records, self.consts, self.ptrs, self.commons = {}, {}, {}, set(), {}
+        self.funptrs = {}  # the procedure pointer types (funptr entries), by name
         for e in entries:
             b, k = e["body"], e["kind"]
             if k == "typedef":
@@ -65,6 +66,7 @@ class Types:
                 self.records[b["name"]] = (k, {**self.records.get(b["name"], (k, {}))[1], **b})
             elif k == "funptr":
                 self.ptrs.add(b["name"])
+                self.funptrs[b["name"]] = b
             elif k == "common":
                 self.commons[b["name"]] = b["members"]
             elif k == "define":

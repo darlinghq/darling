@@ -478,7 +478,56 @@ GrowWindow	darling		ptrs=none
 ZoomWindow	darling		ptrs=none
 HiliteWindow	darling		ptrs=none
 BringToFront	darling		ptrs=none
-NewControl	todo	the Control Manager needs callbacks (ProcPtr arguments): a later step
+NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
+GetNewControl	darling		ptrs=none
+DisposeControl	darling	
+KillControls	darling		ptrs=none
+SetControlTitle	darling	
+GetControlTitle	darling	
+HideControl	darling	
+ShowControl	darling	
+HiliteControl	darling	
+DrawControls	darling		ptrs=none
+Draw1Control	darling	
+UpdateControls	darling		ptrs=none
+SetControlReference	darling	
+GetControlReference	darling	
+FindControl	darling		ptrs=none
+TestControl	darling	
+SetControlValue	darling	
+GetControlValue	darling	
+SetControlMinimum	darling	
+GetControlMinimum	darling	
+SetControlMaximum	darling	
+GetControlMaximum	darling	
+MoveControl	darling	
+DragControl	darling	
+SizeControl	darling	
+TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
+CloseDialog	todo	Darling's Dialog Manager has no CloseDialog (dispose without freeing the storage)
+SetDialogItem	todo	the item argument is a procedure pointer when the type is userItem: a conditional callback the glue cannot express yet
+GetControlAction	todo	it returns the procedure pointer the Control Manager keeps, a native thunk that the 68k side cannot call
+SetControlAction	darling		procs=a
+Alert	darling	Darling's Dialog Manager; the filter procedure is a 68k routine called back through a thunk	procs=fp
+StopAlert	darling		procs=fp
+NoteAlert	darling		procs=fp
+CautionAlert	darling		procs=fp
+ModalDialog	darling		procs=fp
+NewDialog	darling		ptrs=none
+GetNewDialog	darling		ptrs=none
+DisposeDialog	darling		ptrs=none
+IsDialogEvent	darling	
+DialogSelect	darling	
+DrawDialog	darling		ptrs=none
+FindDialogItem	darling		ptrs=none
+UpdateDialog	darling		ptrs=none
+ParamText	darling	
+GetDialogItem	darling		ptrs=none
+GetDialogItemText	darling	
+SetDialogItemText	darling	
+SelectDialogItemText	darling		ptrs=none
+HideDialogItem	darling		ptrs=none
+ShowDialogItem	darling		ptrs=none
 # The old print driver (PrDrvrOpen, PrDrvrClose, PrCtlCall, PrPurge, PrNoPurge, the Printing Manager of System 6 and 7 on a driver) stays todo:
 # it is a device driver with its own control calls and the Printing Manager above it, and Darling has no printer driver to put under it; a later
 # step would serve the Printing Manager (PrOpen, PrintDefault, PrOpenDoc, ...) over PMCore/PrintCore, not the driver (Inside Macintosh: Imaging With

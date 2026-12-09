@@ -532,7 +532,7 @@ class GenTest(unittest.TestCase):
 
     def test_glue_refuses_what_it_cannot_serve(self):
         PB = "PBWriteSync\tdarling\t\t"
-        for text, msg in (("ModalDialog\tdarling\n", "no glue for a value of 4 bytes"),
+        for text, msg in (("ModalDialog\tdarling\n", "argument fp is a procedure pointer (ModalFilterUPP): name it in procs="),
                           (PB[:-1] + "\n", "ParamBlockRec, which has data pointers: name the ones to translate in ptrs="),
                           (PB + "ptrs=ioRefNum\n", "ptrs= names ioRefNum, which no pointer argument's record has"),
                           (PB + "ptrs=ioNamePtr,nope\n", "names nope"),
@@ -606,6 +606,32 @@ class GenTest(unittest.TestCase):
         # with two arguments that point at records with data pointers, none would hide which one is meant
         rc, _, err = self.glue("SendBehind\tdarling\t\tptrs=none\n")
         self.assertIn("SendBehind: ptrs=none is ambiguous, 2 arguments point at records with data pointers (GrafPort, GrafPort)", str(rc) + err)
+
+    def test_procs_hint_gives_a_procedure_pointer_argument_a_native_thunk(self):
+        """procs=: an argument that is a procedure pointer (a UPP) is bound to a native thunk that calls the 68k routine back; the thunk's
+        signature and its Mixed Mode procInfo come from the funptr the argument's type names."""
+        rc, text, err = self.glue("ModalDialog\tdarling\t\tprocs=fp\nTrackControl\tdarling\t\tprocs=a ptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_ModalDialog("):].split("\n}\n")[0]
+        self.assertIn("void *arg0 = cb_bind_ModalFilterUPP(e, classic_get32(sp + 8));", body)  # the procedure pointer is the first, so the last stack slot
+        self.assertIn("ModalDialog(arg0, arg1);", body)
+        thunk = text[text.index("static uint8_t cbr_ModalFilterUPP("):].split("\n}\n")[0]
+        # Boolean result (size code 1), three long parameters (3 at phases 6, 8 and 10): Pascal convention, 0xFD0
+        self.assertIn("classic_cb_invoke(s, 0x00000FD0u, args, bufs, 2)", thunk)
+        # the dialog is passed as the address it has; the event record and the item number as copies the 68k routine can reach
+        self.assertIn("(struct classic_cb_buf){1, a1, 16, 0}", thunk)
+        self.assertIn("(struct classic_cb_buf){2, a2, 2, 0}", thunk)
+        self.assertNotIn("a0, ", thunk[thunk.index("bufs[0]"):])
+        self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
+        self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
+
+    def test_procs_hint_is_required_and_checked(self):
+        rc, _, err = self.glue("ModalDialog\tdarling\n")
+        self.assertIn("ModalDialog: argument fp is a procedure pointer (ModalFilterUPP): name it in procs=", str(rc) + err)
+        rc, _, err = self.glue("ModalDialog\tdarling\t\tprocs=fp,item\n")
+        self.assertIn("procs= names item, which is not a procedure pointer", str(rc) + err)
+        rc, _, err = self.glue("ModalDialog\tdarling\t\tprocs=fp,nothing\n")
+        self.assertIn("procs= names nothing, which is not an argument", str(rc) + err)
 
     def test_fn24_makes_a_second_glue_function_and_table_for_24_bit_applications(self):
         """fn24=: the trap of an application with 24-bit addressing calls another function, through the glue's second table; the

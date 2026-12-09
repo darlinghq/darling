@@ -52,7 +52,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h classic_init.h classic_menus.h classic_scrap.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -94,7 +94,7 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
-add_library(classic_glue STATIC classic_glue.c classic_gestalt.c classic_events.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+add_library(classic_glue STATIC classic_glue.c classic_callback.c classic_gestalt.c classic_events.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 target_link_libraries(classic_glue PUBLIC classic_image)
@@ -108,6 +108,10 @@ add_executable(test_classic_glue_serve ${CLASSIC_TESTS}/check_glue_serve.c)
 target_include_directories(test_classic_glue_serve PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_glue_serve PRIVATE classic_glue)
 add_test(NAME classic_glue_serve COMMAND test_classic_glue_serve)
+add_executable(test_classic_callback ${CLASSIC_TESTS}/check_callback.c)
+target_include_directories(test_classic_callback PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_callback PRIVATE classic_glue)
+add_test(NAME classic_callback COMMAND test_classic_callback)
 add_executable(test_classic_gestalt ${CLASSIC_TESTS}/check_gestalt.c)
 target_include_directories(test_classic_gestalt PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_gestalt PRIVATE classic_glue)

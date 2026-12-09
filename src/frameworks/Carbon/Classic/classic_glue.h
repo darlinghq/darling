@@ -36,6 +36,16 @@ _Static_assert(offsetof(struct classic_regs, a) == 32 && offsetof(struct classic
 /* The low-memory block the 68k sees below this address (CLASSIC_LOWMEM_SIZE in classic_image.h, M68K_LOWMEM_SIZE). */
 #define CLASSIC_GLUE_LOWMEM_SIZE 0x10000u
 
+/* A block of memory that a call of 68k code (a callback of a Toolbox routine) passes by address: the argument is the guest address of
+   a copy that the 68k code can reach (below 16 MiB with 24-bit addressing, where the host's own address would be cut), and the copy
+   is written back to host when the call ends unless it is read-only. */
+struct classic_cb_buf {
+	unsigned arg;     /* the index of the argument that holds the address */
+	void *host;       /* the block as the native routine passed it */
+	uint32_t size;
+	uint8_t read_only;
+};
+
 struct classic_glue_env {
 	/* The host address of guest address 0: NULL in the ppc guest, where a guest address is a host address. */
 	uint8_t *base;
@@ -46,6 +56,12 @@ struct classic_glue_env {
 	   and the Toolbox ignores them (Inside Macintosh volume II, Memory Manager, "Master Pointers"; Operating System
 	   Utilities, StripAddress). */
 	uint32_t addr_mask;
+	/* Runs the 68k routine at proc, which a Toolbox routine called through a procedure pointer the application gave (classic_callback.h): the
+	   parameters args are described by the Mixed Mode procInfo, and bufs are the blocks among them that are passed by address. It stores
+	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
+	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+		unsigned nbufs, uint32_t *result);
+	void *call_ctx;
 };
 
 static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)
@@ -62,8 +78,12 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
    Carbon would fault on) goes to the block. Only for data pointers: never for a procedure pointer or an integer. */
 static inline void *cg_ptr(const struct classic_glue_env *e, uint32_t guest)
 {
-	if (e->addr_mask)
+	if (e->addr_mask) {
+		/* -1 is a value, not an address ("in front of all windows", "the control's own action"): the mask would turn it into one */
+		if (guest == 0xFFFFFFFFu)
+			return (void *)(uintptr_t)guest;
 		guest &= e->addr_mask;
+	}
 	if (guest == 0)
 		return NULL;
 	return cg_host(e, guest < CLASSIC_GLUE_LOWMEM_SIZE ? guest + e->lowmem : guest);
