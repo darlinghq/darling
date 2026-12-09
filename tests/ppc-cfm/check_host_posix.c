@@ -78,6 +78,9 @@ static void test_map(struct cfm_host *h)
 	CHECK("protect read and write", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_WRITE));
 	CHECK("the system says rw-p", strcmp(perms_at(aa, perms), "rw-p") == 0);
 	CHECK("protect refuses what the system refuses", !h->protect(h->ctx, (uint8_t *)1, CFM_PAGE_SIZE, CFM_PROT_READ));
+	h->unmap(h->ctx, c, CFM_PAGE_SIZE);
+	CHECK("unmap releases the last region and reclaims its hint", strcmp(perms_at(ca, perms), "") == 0
+		&& h->map(h->ctx, CFM_PAGE_SIZE, &c, &aa) && aa == ca);
 }
 
 /* A map that cannot be guest memory is undone and fails, whatever the system did with it. Last in the run: it moves the
@@ -214,10 +217,13 @@ static void test_resources(const struct cfm_host *h)
 	char err[200] = "";
 
 	CHECK("the host opens resource files", h->open_resource_file != NULL);
+	CHECK("the host looks up CarbonCore routines", h->find_routine != NULL);
 	if (access("/System/Library/Frameworks/CoreServices.framework", F_OK) == 0) {
 		printf("SKIP: this machine has Darling's frameworks, so the lookup would succeed\n");
 		return;
 	}
+	CHECK("on a machine without Darling's images find_routine gives NULL",
+		h->find_routine(h->ctx, "MemError") == NULL);
 	CHECK("on a machine without Darling's images the failure names the first routine it needs",
 		h->open_resource_file(h->ctx, "/the/app", 0, err, sizeof err) == CFM_RESFORK_FAILED
 		&& strcmp(err, "FSPathMakeRef is not in CarbonCore") == 0);

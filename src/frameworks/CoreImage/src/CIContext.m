@@ -25,8 +25,9 @@ NSString * const kCIContextOutputColorSpace = @"output_color_space";
 NSString * const kCIContextUseSoftwareRenderer = @"software_renderer";
 NSString * const kCIContextWorkingColorSpace = @"working_color_space";
 
+// Value observed on macOS 26.1 (Build 25B78) via black-box inspection.
 // Test: tests/src/coreimage_sdk_constants.m
-NSString *const kCIContextOutputPremultiplied = @"outputPremultiplied";
+NSString *const kCIContextOutputPremultiplied = @"output_premultiplied";
 
 @implementation CIContext
 

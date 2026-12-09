@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cfm_libmap.h"
+#include "cfm_toolbox.h"
 
 static const char *const qd_names[CFM_NATIVE_COUNT] = {
 	[CFM_NATIVE_GETPORT] = "GetPort",
@@ -23,6 +24,13 @@ static const char *const qd_names[CFM_NATIVE_COUNT] = {
 };
 
 typedef void *(*fill_fn)(void *record);
+
+/* The page of guest memory that struct cfm_toolbox_source needs from the host (GUESS N3) */
+enum {
+	BLOCK_ZONE = 0, ZONE_SIZE = 64,       /* the book's Zone record is 54 bytes, bkLim to heapData */
+	BLOCK_NAME = ZONE_SIZE, NAME_SIZE = 32,  /* a Str31 */
+	BLOCK_SCRATCH = BLOCK_NAME + NAME_SIZE, SCRATCH_SIZE = CFM_PAGE_SIZE - BLOCK_SCRATCH,
+};
 
 static uint8_t *native_guest(void *ctx, uint32_t address, uint32_t length)
 {
@@ -108,7 +116,54 @@ static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_
 		uint32_t))(uintptr_t)code, args);
 }
 
-const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx)
+static int native_carbon(void *ctx, const char *name, uint32_t *address)
+{
+	const struct cfm_native *n = ctx;
+	unsigned i;
+
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
+		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0) {
+			*address = (uint32_t)(uintptr_t)n->tb_fn[i];
+			return 1;
+		}
+	return 0;
+}
+
+static uint32_t native_scratch(void *ctx, uint32_t length)
+{
+	const struct cfm_native *n = ctx;
+
+	return length <= SCRATCH_SIZE ? n->block_at + BLOCK_SCRATCH : 0;
+}
+
+static uint32_t native_application_zone(void *ctx)
+{
+	return ((const struct cfm_native *)ctx)->block_at + BLOCK_ZONE;
+}
+
+static uint32_t native_application_name(void *ctx)
+{
+	const struct cfm_native *n = ctx;
+
+	return n->has_name ? n->block_at + BLOCK_NAME : 0;
+}
+
+/* The Pascal string of the base name of path at p, cut at the 31 bytes of a Str31 */
+static void set_pascal_name(uint8_t *p, const char *path)
+{
+	const char *base = strrchr(path, '/');
+	size_t length;
+
+	base = base != NULL ? base + 1 : path;
+	length = strlen(base);
+	if (length > NAME_SIZE - 1)
+		length = NAME_SIZE - 1;
+	p[0] = (uint8_t)length;
+	memcpy(p + 1, base, length);
+}
+
+const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, cfm_native_find find, void *find_ctx,
+	const char *app_path)
 {
 	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
 	unsigned i;
@@ -126,15 +181,33 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 			return n->message;
 		}
 	}
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++) {
+		n->tb_fn[i] = find(find_ctx, cfm_toolbox_carbon_names[i]);
+		if (n->tb_fn[i] == NULL) {
+			snprintf(n->message, sizeof n->message, "%s is not in the images of InterfaceLib (the Carbon routine of a classic Toolbox call)",
+				cfm_toolbox_carbon_names[i]);
+			return n->message;
+		}
+	}
 	if (!cfm_upp_init(&n->upp, host)) {
 		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
 		return n->message;
 	}
+	if (!host->map(host->ctx, CFM_PAGE_SIZE, &n->block, &n->block_at)) {
+		cfm_upp_destroy(&n->upp);
+		snprintf(n->message, sizeof n->message, "no guest memory for the zone, the application name and the scratch of the Toolbox calls");
+		return n->message;
+	}
+	n->has_name = app_path != NULL;
+	if (n->has_name)
+		set_pascal_name(n->block + BLOCK_NAME, app_path);
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
+	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,
+		.application_zone = native_application_zone, .application_name = native_application_name };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
-		.host = host };
+		.tb = &n->tb, .host = host };
 	n->the_port_at = 0;
 	return NULL;
 }

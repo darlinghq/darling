@@ -64,6 +64,7 @@ int main(void)
 	CHECK("NewHandleClear shares NewHandle's slot", os_entry(&img, 0xA322 & 0xFF) == os_entry(&img, 0x22));
 	CHECK("DrawString is a Toolbox trap served by Darling", is_stub(stub_of(&img, tb_entry(&img, 0xA884 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "DrawString", CLASSIC_STATUS_DARLING));
 	CHECK("LoadSeg is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xA9F0 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "LoadSeg", CLASSIC_STATUS_CLASSIC));
+	CHECK("Pack4 (_FP68K) is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xA9EB & 0x3FF)), CLASSIC_STUB_TOOLBOX, "Pack4", CLASSIC_STATUS_CLASSIC));
 	CHECK("a todo trap has a stub that names it", is_stub(stub_of(&img, tb_entry(&img, 0xA913 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "NewWindow", CLASSIC_STATUS_TODO));
 	CHECK("a todo trap is not _Unimplemented", tb_entry(&img, 0xA913 & 0x3FF) != unimpl);
 	CHECK("a trap with no mapping line is a reporting stub too", is_stub(stub_of(&img, os_entry(&img, 0x49)), CLASSIC_STUB_OS, "HPurge", CLASSIC_STATUS_UNMAPPED));

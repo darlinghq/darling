@@ -35,6 +35,8 @@ int main(void)
 		CHECK("a heap built before ApplLimit is set is refused", classic_mem_init(&scratch, &mock_carbon, &env, &lm, PARTITION, &err) == CLASSIC_ERR_ARG
 			&& strstr(err.message, "classic_lowmem_init"));
 		classic_LMSetApplLimit(&lm, APPL_LIMIT0);
+		CHECK("a partition that overflows signed Size or 32-bit bkLim is refused",
+			classic_mem_init(&scratch, &mock_carbon, &env, &lm, 0x80000000u, &err) == CLASSIC_ERR_ARG);
 	}
 	/* A request within the partition succeeds and is charged */
 	t = trap(0xA122, PARTITION / 2, 0);

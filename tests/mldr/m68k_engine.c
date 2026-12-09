@@ -19,6 +19,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "emu_m68k.h"
+#include "emu_m68k_test.h"
 
 // The guest memory is 2 MiB below 16 MiB, so that the 68000's 24-bit addresses reach all of it. Where exactly is the first
 // of these that the process has free.
@@ -816,6 +817,105 @@ int main(void)
 	struct sigaction now;
 	check(sigaction(SIGSEGV, NULL, &now) == 0 && now.sa_sigaction == previous_handler, "the last engine gives back the SIGSEGV handler");
 	check(sigaction(SIGBUS, NULL, &now) == 0 && now.sa_sigaction == previous_handler, "and the SIGBUS handler");
+
+	// R1 standalone runtime tracing: gated on DARLING_M68K_TRACE=traps, zero output when unset
+	{
+		const char* tmpdir = getenv("TMPDIR");
+		char out_path[512];
+		snprintf(out_path, sizeof(out_path), "%s/m68k_engine_trace_%ld.log", tmpdir && tmpdir[0] ? tmpdir : ".", (long) getpid());
+		unlink(out_path);
+
+		unsetenv("DARLING_M68K_TRACE");
+		setenv("DARLING_M68K_TRACE_OUT", out_path, 1);
+		check(m68k_trace_enabled(NULL) == 0, "trace disabled when DARLING_M68K_TRACE is unset");
+		m68k_ctx* t_off = create(M68K_MODEL_68030);
+		if (t_off)
+		{
+			check(m68k_trace_enabled(t_off) == 0, "trace disabled on ctx when env unset");
+			wr32(LOWMEM + 0x28, HANDLER);
+			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE (skip A-line word)
+			PUT(CODE, 0xA913, 0x3038, 0x1234, JMPL, HI(STUB(0)), LO(STUB(0)));
+			regs_init(REGS_A, CODE, STACK_A, 0);
+			check(m68k_run(t_off, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "untraced A-line + lowmem read run");
+			m68k_trace_dump(t_off);
+			m68k_destroy(t_off);
+			check(access(out_path, F_OK) != 0, "no trace file written when DARLING_M68K_TRACE is unset");
+		}
+
+		setenv("DARLING_M68K_TRACE", "other", 1);
+		check(m68k_trace_enabled(NULL) == 0, "non-traps DARLING_M68K_TRACE does not enable traps");
+
+		setenv("DARLING_M68K_TRACE", "traps", 1);
+		check(m68k_trace_enabled(NULL) == M68K_TRACE_TRAPS, "DARLING_M68K_TRACE=traps enables M68K_TRACE_TRAPS");
+		m68k_ctx* t_on = create(M68K_MODEL_68030);
+		if (t_on)
+		{
+			check(m68k_trace_enabled(t_on) == M68K_TRACE_TRAPS, "trace enabled on ctx");
+			// Register one known trap (0xA122 NewHandle darling) and leave 0xA913 unknown
+			wr32(DATA, 0x4E657748u);   // "NewH"
+			wr32(DATA + 4, 0x616E646Cu);   // "andl"
+			wr16(DATA + 8, 0x6500);       // "e\0"
+			const uint32_t tbl = DATA + 16;
+			wr16(tbl + 0, 0xA122);
+			*(uint8_t*) (uintptr_t) (tbl + 2) = M68K_TRACE_STATUS_DARLING;
+			*(uint8_t*) (uintptr_t) (tbl + 3) = M68K_TRACE_TRAP_EXACT;
+			wr32(tbl + 4, DATA);
+			// Entry with unknown flags (> M68K_TRACE_TRAP_EXACT) must be skipped
+			wr16(tbl + 8, 0xA913);
+			*(uint8_t*) (uintptr_t) (tbl + 10) = M68K_TRACE_STATUS_DARLING;
+			*(uint8_t*) (uintptr_t) (tbl + 11) = 2;
+			wr32(tbl + 12, DATA);
+			m68k_trace_set_traps(t_on, tbl, 2);
+			// Exceeding kMaxTraps (16384) must be rejected without clobbering prior registered traps
+			m68k_trace_set_traps(t_on, tbl, 16385);
+
+			wr32(LOWMEM + 0x28, HANDLER);
+			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE
+			PUT(CODE,
+				0xA122,                             // NewHandle (darling) x2
+				0xA122,
+				0xA913,                             // unknown A-line x1
+				0x3038, 0x1234,                     // MOVE.W ($1234).W,D0 (CODE + 6)
+				0x3038, 0x1234,                     // MOVE.W ($1234).W,D0 (CODE + 10)
+				0x2238, 0x016A,                     // MOVE.L ($016A).W,D1 (Ticks: known by engine)
+				0x2439, 0x0000, 0x0000,             // MOVE.L (0).L,D2 (CODE + 18)
+				JMPL, HI(STUB(0)), LO(STUB(0)));
+			regs_init(REGS_A, CODE, STACK_A, 0);
+			check(m68k_run(t_on, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "traced standalone run");
+			m68k_trace_dump(t_on);
+			// Clearing registered traps (count=0) must remove NewHandle classification
+			m68k_trace_set_traps(t_on, 0, 0);
+			m68k_trace_dump(t_on);
+			m68k_destroy(t_on);   // must not duplicate the dump after m68k_trace_dump
+
+			FILE* f = fopen(out_path, "r");
+			check(f != NULL, "trace output file written");
+			if (f)
+			{
+				char buf[4096];
+				size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+				buf[n] = '\0';
+				fclose(f);
+				const char* p_traps = strstr(buf, "m68k-trace: traps (total=3, unique=2)");
+				const char* p_second = p_traps ? strstr(p_traps + 1, "m68k-trace: traps") : NULL;
+				const char* p_third = p_second ? strstr(p_second + 1, "m68k-trace: traps") : NULL;
+				const char* p_unimpl = strstr(buf, "0xA913  unknown");
+				const char* p_impl = strstr(buf, "0xA122  darling");
+				char expect_pc[64];
+				snprintf(expect_pc, sizeof(expect_pc), "0x1234  size=2  count=2  first_pc=0x%08X", CODE + 6);
+				check(p_traps != NULL && p_second != NULL && p_third == NULL, "exact dump count (2 explicit, 0 extra on destroy)");
+				check(p_unimpl != NULL && p_impl != NULL && p_unimpl < p_impl, "unimplemented trap sorts before implemented");
+				check(strstr(buf, "NewHandle") != NULL, "known trap name printed");
+				check(p_second && strstr(p_second, "0xA122  unknown") != NULL, "count=0 clears prior registered traps");
+				check(strstr(buf, expect_pc) != NULL, "unlisted lowmem read deduplicated with first PC");
+				check(strstr(buf, "0x0000  size=4  count=1") != NULL, "NULL read logged as unlisted");
+				check(strstr(buf, "0x016A") == NULL && strstr(buf, "0x0028") == NULL, "Ticks and vector fetch not logged as unlisted");
+			}
+		}
+		unlink(out_path);
+		unsetenv("DARLING_M68K_TRACE");
+		unsetenv("DARLING_M68K_TRACE_OUT");
+	}
 
 	if (failures)
 		printf("%d checks failed\n", failures);

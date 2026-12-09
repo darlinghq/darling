@@ -231,6 +231,93 @@ jobs:
         grep -qE 'tests passed(, 0 tests failed)? out of 4' "$LOGS/ctest-mldr-m68k.log"
         if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::a 68k engine test did not run"; exit 1; fi
 
+    - name: Package the ppc slices and LaunchCFMApp
+      if: success()
+      run: |
+        set -euo pipefail
+        manifest=build/ppc-slices.manifest
+        launch=build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp
+        gcc_s_private=build/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib
+        gcc_license=src/external/libstdcxx/GCC-RUNTIME-LICENSE.md
+        [[ -s $manifest ]] || { echo "::error::missing or empty $manifest"; exit 1; }
+        stage="$RUNNER_TEMP/ppc-stage"
+        archive="$RUNNER_TEMP/ppc-slices.tar.gz"
+        rm -rf "$stage" "$archive"
+        mkdir -p "$stage"
+        build_dir="$(cd build && pwd -P)"
+        count=0
+        while IFS= read -r line || [[ -n $line ]]; do
+          [[ -n $line ]] || continue
+          if [[ ! $line =~ ^([^|]+)\|([^|]+)\|([^|]*)$ ]]; then
+            echo "::error::malformed manifest line: $line"
+            exit 1
+          fi
+          fat="${BASH_REMATCH[1]}"
+          ppc="${BASH_REMATCH[2]}"
+          install_name="${BASH_REMATCH[3]}"
+          [[ -f $ppc && -s $ppc ]] || { echo "::error::missing or empty ppc slice: $ppc"; exit 1; }
+          if [[ -z $install_name ]]; then
+            rel_fat="${fat#"$PWD/build/"}"
+            if [[ $rel_fat == "$fat" ]]; then
+              rel_fat="${fat#"$build_dir/"}"
+            fi
+            case "$rel_fat" in
+              src/external/dyld/dyld)
+                rel="usr/lib/dyld"
+                ;;
+              src/CoreAudio/CoreAudioComponent/CoreAudio)
+                rel="System/Library/Components/CoreAudio.component/Contents/MacOS/CoreAudio"
+                ;;
+              src/CoreAudio/AFAVFormatComponent/AFAVFormat)
+                rel="System/Library/Components/AFAVFormat.component/Contents/MacOS/AFAVFormat"
+                ;;
+              *)
+                echo "::error::manifest entry has empty install_name and no known install path: $line"
+                exit 1
+                ;;
+            esac
+          else
+            rel="${install_name#/}"
+          fi
+          if [[ -z $rel || $rel == /* || $rel == */ || $rel == *//* || $rel == . || $rel == .. || $rel == ./* || $rel == ../* || $rel == */./* || $rel == */../* || $rel == */. || $rel == */.. || $rel == ppc-slices.manifest ]]; then
+            echo "::error::invalid staged path '$rel' from manifest line: $line"
+            exit 1
+          fi
+          dest="$stage/$rel"
+          [[ ! -e $dest ]] || { echo "::error::duplicate staged path: $dest"; exit 1; }
+          mkdir -p "$(dirname "$dest")"
+          cp -L "$ppc" "$dest"
+          count=$((count + 1))
+        done < "$manifest"
+        (( count > 0 )) || { echo "::error::no slices staged from $manifest"; exit 1; }
+        for entry in \
+          "$launch|System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp" \
+          "$gcc_s_private|usr/lib/darling/libdarling_gcc_s.1.dylib" \
+          "$gcc_license|usr/share/licenses/gcc-runtime/GCC-RUNTIME-LICENSE.md"; do
+          src="${entry%%|*}"
+          rel="${entry#*|}"
+          [[ -f $src && -s $src ]] || { echo "::error::missing or empty required file: $src"; exit 1; }
+          dest="$stage/$rel"
+          [[ ! -e $dest ]] || { echo "::error::duplicate staged path: $dest"; exit 1; }
+          mkdir -p "$(dirname "$dest")"
+          cp -L "$src" "$dest"
+        done
+        cp "$manifest" "$stage/ppc-slices.manifest"
+        tar --numeric-owner --owner=0 --group=0 -czf "$archive" -C "$stage" .
+        ls -lh "$archive"
+        echo "staged $count manifest slices + 3 extras ($(find "$stage" -type f | wc -l) files total)"
+        rm -rf "$stage"
+
+    - name: Upload the ppc slices
+      if: success()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ppc-slices
+        path: ${{ runner.temp }}/ppc-slices.tar.gz
+        retention-days: 7
+        overwrite: true
+        if-no-files-found: error
+
     - name: ccache statistics
       if: always()
       run: ccache --show-stats --verbose || true

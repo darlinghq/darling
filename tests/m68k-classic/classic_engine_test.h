@@ -12,6 +12,7 @@
 
 #include "classic_test.h"
 #include "emu_m68k.h"
+#include "classic_trace.h"
 
 struct rhost {
 	uint32_t next;
@@ -103,10 +104,10 @@ static uint8_t *eng_must_at(struct eng *e, uint32_t address, uint32_t length)
 	return p;
 }
 
-static uint16_t eng_rd16(struct eng *e, uint32_t a) { return classic_get16(eng_must_at(e, a, 2)); }
-static uint32_t eng_rd32(struct eng *e, uint32_t a) { return classic_get32(eng_must_at(e, a, 4)); }
-static void eng_wr16(struct eng *e, uint32_t a, uint16_t v) { classic_put16(eng_must_at(e, a, 2), v); }
-static void eng_wr32(struct eng *e, uint32_t a, uint32_t v) { classic_put32(eng_must_at(e, a, 4), v); }
+static inline uint16_t eng_rd16(struct eng *e, uint32_t a) { return classic_get16(eng_must_at(e, a, 2)); }
+static inline uint32_t eng_rd32(struct eng *e, uint32_t a) { return classic_get32(eng_must_at(e, a, 4)); }
+static inline void eng_wr16(struct eng *e, uint32_t a, uint16_t v) { classic_put16(eng_must_at(e, a, 2), v); }
+static inline void eng_wr32(struct eng *e, uint32_t a, uint32_t v) { classic_put32(eng_must_at(e, a, 4), v); }
 #define at(s, a, n) eng_must_at((struct eng *)(s), a, n)
 #define rd16(s, a) eng_rd16((struct eng *)(s), a)
 #define rd32(s, a) eng_rd32((struct eng *)(s), a)
@@ -139,6 +140,8 @@ static void eng_release_(struct eng *e)
 static int eng_create_(struct eng *e, enum classic_model model)
 {
 	uint32_t w;
+	struct classic_host h = { &e->host, real_map, real_warn };
+	struct classic_error err;
 
 	e->model = model;
 	if (!real_map(&e->host, WORK_SIZE, &e->work, &w)) {
@@ -149,6 +152,11 @@ static int eng_create_(struct eng *e, enum classic_model model)
 	e->w = w;
 	e->ctx = m68k_create(engine_model(model), e->img.lowmem.address, e->img.native_base, e->img.nstubs);
 	CHECK("the engine is created over the image", e->ctx != NULL);
+	if (e->ctx && classic_trace_attach(&h, &e->img, e->ctx, &err) != CLASSIC_OK) {
+		printf("FAIL: classic_trace_attach: %s\n", err.message);
+		failures++;
+		return 0;
+	}
 	return e->ctx != NULL;
 }
 

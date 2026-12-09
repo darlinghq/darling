@@ -87,9 +87,8 @@ NSString *const AVVideoHeightKey = @"AVVideoHeightKey";
 NSString *const AVVideoMaxKeyFrameIntervalKey = @"MaxKeyFrameInterval";
 NSString *const AVVideoWidthKey = @"AVVideoWidthKey";
 
-// Video output settings keys and values written by AVAssetWriterInput clients. The strings are the names the
-// public SDK headers document for the keys; they have not been compared with a Mac yet
-// (gp-tools/mac-probe-constants-request.md in the gopro-run notes lists the probe).
+// Video output settings keys and values written by AVAssetWriterInput clients.
+// Values observed on macOS 26.1 (Build 25B78) via black-box inspection.
 // Test: tests/src/avfoundation_video_settings.m
 NSString *const AVVideoCodecTypeH264 = @"avc1";
 NSString *const AVVideoCodecTypeHEVC = @"hvc1";
@@ -98,7 +97,7 @@ NSString *const AVVideoCodecTypeAppleProRes4444 = @"ap4h";
 NSString *const AVVideoProfileLevelKey = @"ProfileLevel";
 NSString *const AVVideoProfileLevelH264HighAutoLevel = @"H264_High_AutoLevel";
 NSString *const AVVideoAllowFrameReorderingKey = @"AllowFrameReordering";
-NSString *const AVVideoColorPropertiesKey = @"ColorProperties";
+NSString *const AVVideoColorPropertiesKey = @"AVVideoColorPropertiesKey";
 NSString *const AVVideoColorPrimariesKey = @"ColorPrimaries";
 NSString *const AVVideoColorPrimaries_ITU_R_709_2 = @"ITU_R_709_2";
 NSString *const AVVideoColorPrimaries_EBU_3213 = @"EBU_3213";
@@ -115,14 +114,14 @@ NSString *const AVVideoYCbCrMatrix_ITU_R_709_2 = @"ITU_R_709_2";
 NSString *const AVVideoYCbCrMatrix_ITU_R_601_4 = @"ITU_R_601_4";
 NSString *const AVVideoYCbCrMatrix_SMPTE_240M_1995 = @"SMPTE_240M_1995";
 NSString *const AVVideoYCbCrMatrix_ITU_R_2020 = @"ITU_R_2020";
-NSString *const AVVideoPixelAspectRatioKey = @"PixelAspectRatio";
-NSString *const AVVideoPixelAspectRatioHorizontalSpacingKey = @"HorizontalSpacing";
-NSString *const AVVideoPixelAspectRatioVerticalSpacingKey = @"VerticalSpacing";
-NSString *const AVVideoCleanApertureKey = @"CleanAperture";
-NSString *const AVVideoCleanApertureWidthKey = @"Width";
-NSString *const AVVideoCleanApertureHeightKey = @"Height";
-NSString *const AVVideoCleanApertureHorizontalOffsetKey = @"HorizontalOffset";
-NSString *const AVVideoCleanApertureVerticalOffsetKey = @"VerticalOffset";
+NSString *const AVVideoPixelAspectRatioKey = @"AVVideoPixelAspectRatioKey";
+NSString *const AVVideoPixelAspectRatioHorizontalSpacingKey = @"AVVideoPixelAspectRatioHorizontalSpacingKey";
+NSString *const AVVideoPixelAspectRatioVerticalSpacingKey = @"AVVideoPixelAspectRatioVerticalSpacingKey";
+NSString *const AVVideoCleanApertureKey = @"AVVideoCleanApertureKey";
+NSString *const AVVideoCleanApertureWidthKey = @"AVVideoCleanApertureWidthKey";
+NSString *const AVVideoCleanApertureHeightKey = @"AVVideoCleanApertureHeightKey";
+NSString *const AVVideoCleanApertureHorizontalOffsetKey = @"AVVideoCleanApertureHorizontalOffsetKey";
+NSString *const AVVideoCleanApertureVerticalOffsetKey = @"AVVideoCleanApertureVerticalOffsetKey";
 NSString *const AVAssetExportPresetPassthrough = @"AVAssetExportPresetPassthrough";
 
 NSString *const AVVideoScalingModeKey = @"AVVideoScalingModeKey";

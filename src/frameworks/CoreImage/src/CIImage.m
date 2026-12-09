@@ -20,8 +20,9 @@
 #import <CoreImage/CIImage.h>
 #import <darling-stub-forwarding.h>
 
+// Value observed on macOS 26.1 (Build 25B78) via black-box inspection.
 // Test: tests/src/coreimage_sdk_constants.m
-NSString *const kCIImageColorSpace = @"kCIImageColorSpace";
+NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 
 @implementation CIImage
 

@@ -336,6 +336,26 @@ foreach (library libcxx/ppc/libc++.1.dylib libcxxabi/ppc/libc++abi.dylib icu/dar
 	endif ()
 endforeach ()
 
+# 5e. LaunchCFMApp is position independent (MH_PIE), so Linux hosts with default vm.mmap_min_addr and 16 KiB
+# pages can slide it instead of trying to map the text segment at 0x1000.
+set(launchcfmapp "${BUILD_DIR}/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp")
+if (NOT EXISTS "${launchcfmapp}")
+	fail("LaunchCFMApp (ppc) was not built")
+endif ()
+file(READ "${launchcfmapp}" launch_magic OFFSET 0 LIMIT 4 HEX)
+if (NOT launch_magic STREQUAL "feedface")
+	fail("LaunchCFMApp (ppc) is not a thin big-endian 32-bit Mach-O (magic 0x${launch_magic})")
+endif ()
+file(READ "${launchcfmapp}" launch_flags OFFSET 24 LIMIT 4 HEX)
+string(LENGTH "${launch_flags}" launch_flags_len)
+if (NOT launch_flags_len EQUAL 8)
+	fail("LaunchCFMApp (ppc) header is truncated")
+endif ()
+math(EXPR launch_pie "0x${launch_flags} & 0x00200000")
+if (launch_pie EQUAL 0)
+	fail("LaunchCFMApp (ppc) is not PIE (flags 0x${launch_flags})")
+endif ()
+
 # 6. Adding the slice again leaves the file as it was (there is no fat file to add it to in THIN mode)
 if (THIN)
 	message(STATUS "ppc-slice: ok (thin)")

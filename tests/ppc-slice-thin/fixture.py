@@ -98,11 +98,23 @@ def otool(args):
             print("%s:\n00000000\tblr" % name)
 
 
+def write_exe(out, mode):
+    if mode == "trunc":
+        data = struct.pack(">3I", 0xFEEDFACE, 18, 0)
+    else:
+        flags = 0x00200085 if mode == "pie" else 0x00000085
+        data = struct.pack(">7I", 0xFEEDFACE, 18, 0, 2, 0, 0, flags)
+    with open(out, "wb") as f:
+        f.write(data)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "dylib":
         symbols = [tuple(line.split(" ", 1)) for line in sys.stdin.read().splitlines() if line]
         write_dylib(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:], symbols)
+    elif sys.argv[1] == "exe" and len(sys.argv) == 4 and sys.argv[3] in ("pie", "nopie", "trunc"):
+        write_exe(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "otool":
         otool(sys.argv[2:])
     else:
-        sys.exit("usage: fixture.py dylib|otool ...")
+        sys.exit("usage: fixture.py dylib|exe|otool ...")

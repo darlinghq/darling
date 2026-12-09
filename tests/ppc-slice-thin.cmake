@@ -130,6 +130,18 @@ foreach (path IN LISTS direct)
 	make_library("${build}/src/external/${path}" ppc /usr/lib/direct.dylib "${WORK}/symbols.txt" ${loads})
 endforeach ()
 
+set(launch_exe "${build}/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp")
+function(make_launch_exe mode)
+	get_filename_component(directory "${launch_exe}" DIRECTORY)
+	file(MAKE_DIRECTORY "${directory}")
+	execute_process(COMMAND "${python3}" -I "${fixture}" exe "${launch_exe}" "${mode}"
+		RESULT_VARIABLE rc ERROR_VARIABLE error)
+	if (NOT rc EQUAL 0)
+		message(FATAL_ERROR "ppc-slice-thin: fixture.py exe failed for ${launch_exe}: ${error}")
+	endif ()
+endfunction()
+make_launch_exe(pie)
+
 function(run_test out)
 	execute_process(
 		COMMAND "${CMAKE_COMMAND}" "-DTOOLCHAIN_BIN=${WORK}/bin" "-DTRIPLE=${TRIPLE}" "-DBUILD_DIR=${build}" -DTHIN=ON
@@ -218,5 +230,15 @@ file(WRITE "${WORK}/ppc-slices.manifest" "${manifest_text}${build}/${victim}|${v
 expect_failure("a library twice in the manifest" "${victim} is twice in ")
 file(WRITE "${WORK}/ppc-slices.manifest" "${manifest_text}not a line\n")
 expect_failure("a malformed manifest" "malformed line in .*: not a line")
+file(WRITE "${WORK}/ppc-slices.manifest" "${manifest_text}")
+
+# non-PIE, truncated and missing LaunchCFMApp executables
+make_launch_exe(nopie)
+expect_failure("non-PIE LaunchCFMApp" "LaunchCFMApp \\(ppc\\) is not PIE")
+make_launch_exe(trunc)
+expect_failure("truncated LaunchCFMApp" "LaunchCFMApp \\(ppc\\) header is truncated")
+file(REMOVE "${launch_exe}")
+expect_failure("missing LaunchCFMApp" "LaunchCFMApp \\(ppc\\) was not built")
+make_launch_exe(pie)
 
 message(STATUS "ppc-slice-thin: ok")

@@ -11,6 +11,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_qd.h"
+#include "cfm_toolbox.h"
 
 enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees what a cfm_invoke passes */
 
@@ -36,9 +37,10 @@ struct cfm_bridge_env {
 	/* The host's storage for the guest address of the application's thePort, which InitGraf records and which stays
 	   0 until it runs (cfm_bridge_call keeps the value at that address current) */
 	uint32_t *the_port_at;
-	/* The host that resolved the imports: an adapter (cfm_adapt.h) looks up the Mach-O function it calls through it. Last, so
-	   that an initializer that lists the fields in order, as the older tests do, still means what it did. */
+	/* The host that resolved the imports: an adapter (cfm_adapt.h) looks up the Mach-O function it calls through it. */
 	const struct cfm_host *host;
+	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
+	const struct cfm_toolbox_source *tb;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine

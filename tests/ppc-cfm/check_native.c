@@ -6,18 +6,24 @@
 #include "cfm_libmap.h"
 #include "cfm_qd.h"
 #include "cfm_test.h"
+#include "cfm_toolbox.h"
 
-enum { GUEST_BASE = 0x30000000, PAGES = 2 };
+enum { GUEST_BASE = 0x30000000, PAGES = 4, TB_CODE = 0x50000000 };
 
 static uint8_t arena[PAGES * CFM_PAGE_SIZE];
+static unsigned pages_given;
+static int map_fails;
 
+/* the pages of the arena in turn: the first is the one that cfm_native_init keeps for the Toolbox calls */
 static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
 {
 	(void)ctx;
-	if (length != CFM_PAGE_SIZE)
+	if (length != CFM_PAGE_SIZE || map_fails || pages_given == PAGES)
 		return 0;
-	*host = arena;
-	*address = GUEST_BASE;
+	*host = arena + pages_given * CFM_PAGE_SIZE;
+	memset(*host, 0, CFM_PAGE_SIZE);  /* a map is zeroed */
+	*address = GUEST_BASE + pages_given * CFM_PAGE_SIZE;
+	pages_given++;
 	return 1;
 }
 
@@ -71,16 +77,30 @@ enum { QD_COUNT = sizeof qd / sizeof qd[0] };
 static const char *missing;  /* the name that find does not have */
 static unsigned find_calls;
 
+/* the stub dlsym table: QD's routines are functions of this process, each Carbon routine of cfm_toolbox_carbon_names has an
+   address of its own that is never called (TB_CODE + 16 * its place in the list) */
 static cfm_native_fn fake_find(void *ctx, const char *name)
 {
 	unsigned i;
 
 	(void)ctx;
 	find_calls++;
+	if (missing != NULL && strcmp(name, missing) == 0)
+		return NULL;
 	for (i = 0; i < QD_COUNT; i++)
-		if (strcmp(name, qd[i].name) == 0 && (missing == NULL || strcmp(name, missing) != 0))
+		if (strcmp(name, qd[i].name) == 0)
 			return qd[i].fn;
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
+		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0)
+			return (cfm_native_fn)(uintptr_t)(TB_CODE + 16 * i);
 	return NULL;
+}
+
+/* cfm_native_init with the pages of the arena free again, as in a new process */
+static const char *init_native(struct cfm_native *n, const struct cfm_host *h, cfm_native_find find, const char *app_path)
+{
+	pages_given = 0;
+	return cfm_native_init(n, h, find, NULL, app_path);
 }
 
 static int bytes_are(const uint8_t *p, size_t n, unsigned seed)
@@ -109,6 +129,8 @@ static struct cfm_host fake_host(void)
 	h.open_library = fake_open;
 	h.map = fake_map;
 	h.flush = fake_flush;
+	pages_given = 0;
+	map_fails = 0;
 	return h;
 }
 
@@ -117,7 +139,7 @@ static void test_init(void)
 	struct cfm_host h = fake_host();
 	static struct cfm_native n;
 	uint8_t rec[CFM_QD_CURSOR_SIZE];
-	const char *why = cfm_native_init(&n, &h, fake_find, NULL);
+	const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
@@ -166,20 +188,107 @@ static void test_missing(void)
 		const char *why;
 
 		missing = qd[i].name;
-		why = cfm_native_init(&n, &h, fake_find, NULL);
+		why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 		CHECK("a routine that is not found is named", why != NULL && strstr(why, qd[i].name) != NULL
 			&& strstr(why, "InterfaceLib") != NULL);
 	}
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++) {
+		const char *why;
+
+		h = fake_host();
+		missing = cfm_toolbox_carbon_names[i];
+		why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+		CHECK("a Carbon routine that is not found is named at start", why != NULL && strstr(why, missing) != NULL
+			&& strstr(why, "InterfaceLib") != NULL);
+	}
 	missing = NULL;
+	h = fake_host();
+	h.map = fake_map;
+	map_fails = 1;
+	CHECK("a host with no page for the Toolbox calls says so", init_native(&n, &h, fake_find, "/Apps/Fixture") != NULL);
+	map_fails = 0;
 	refused_image = cfm_library_group("InterfaceLib")->images[1];
 	{
-		const char *why = cfm_native_init(&n, &h, fake_find, NULL);
+		const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 
 		CHECK("an image that does not load is named, with its path", why != NULL && strstr(why, refused_image) != NULL);
 	}
 	refused_image = NULL;
 	h.flush = NULL;
-	CHECK("a host that cannot flush has no descriptor pool, and says so", cfm_native_init(&n, &h, fake_find, NULL) != NULL);
+	CHECK("a host that cannot flush has no descriptor pool, and says so, without mapping a page",
+		init_native(&n, &h, fake_find, "/Apps/Fixture") != NULL && pages_given == 0);
+}
+
+/* every member of struct cfm_toolbox_source is filled from what the stub table gave, and in the page the host mapped */
+/* the host address of a guest address in the page that cfm_native_init kept (a guest address here is not a pointer) */
+static const uint8_t *in_block(const struct cfm_native *n, uint32_t address)
+{
+	return address >= n->block_at && address < n->block_at + CFM_PAGE_SIZE ? n->block + (address - n->block_at) : NULL;
+}
+
+static void test_toolbox_source(void)
+{
+	struct cfm_host h = fake_host();
+	static struct cfm_native n;
+	uint32_t address, zone, name, scratch;
+	unsigned i, found = 0;
+	const uint8_t *p;
+
+	CHECK("init", init_native(&n, &h, fake_find, "/Apps/Fixture") == NULL);
+	CHECK("the environment carries the source", n.env.tb == &n.tb && n.tb.ctx == &n && n.tb.carbon != NULL
+		&& n.tb.scratch != NULL && n.tb.application_zone != NULL && n.tb.application_name != NULL);
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
+		found += n.tb.carbon(n.tb.ctx, cfm_toolbox_carbon_names[i], &address) && address == TB_CODE + 16 * i;
+	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
+	CHECK("a name that is not in the list is not Carbon's", !n.tb.carbon(n.tb.ctx, "GetPort", &address)
+		&& !n.tb.carbon(n.tb.ctx, "", &address));
+	zone = n.tb.application_zone(n.tb.ctx);
+	name = n.tb.application_name(n.tb.ctx);
+	scratch = n.tb.scratch(n.tb.ctx, 62);
+	CHECK("the zone, the name and the scratch are in the page the host mapped, apart",
+		zone >= GUEST_BASE && scratch >= GUEST_BASE && name >= GUEST_BASE && scratch + 62 <= GUEST_BASE + CFM_PAGE_SIZE
+		&& zone + 52 <= name && name + 32 <= scratch);
+	CHECK("the same address every call", n.tb.application_zone(n.tb.ctx) == zone && n.tb.scratch(n.tb.ctx, 8) == scratch);
+	CHECK("a scratch of a page is more than there is", n.tb.scratch(n.tb.ctx, CFM_PAGE_SIZE) == 0
+		&& n.tb.scratch(n.tb.ctx, CFM_PAGE_SIZE - (scratch - GUEST_BASE)) == scratch
+		&& n.tb.scratch(n.tb.ctx, CFM_PAGE_SIZE - (scratch - GUEST_BASE) + 1) == 0);
+	p = in_block(&n, name);
+	CHECK("CurApName is the base name as a Pascal string", p != NULL && p[0] == 7 && memcmp(p + 1, "Fixture", 7) == 0);
+	p = in_block(&n, zone);
+	CHECK("the zone is zero", p != NULL && p[0] == 0 && memcmp(p, p + 1, 63) == 0);
+	cfm_upp_destroy(&n.upp);
+}
+
+static void test_application_name(void)
+{
+	static struct cfm_native n;
+	struct cfm_host h;
+	const char *long_name = "/x/0123456789012345678901234567890123456789";
+	const uint8_t *p;
+
+	h = fake_host();
+	CHECK("init with no path", init_native(&n, &h, fake_find, NULL) == NULL);
+	CHECK("a host that was not told the application has no CurApName", n.tb.application_name(n.tb.ctx) == 0
+		&& n.tb.application_zone(n.tb.ctx) != 0);
+	cfm_upp_destroy(&n.upp);
+	h = fake_host();
+	CHECK("init with a name that is not a path", init_native(&n, &h, fake_find, "Plain") == NULL);
+	p = in_block(&n, n.tb.application_name(n.tb.ctx));
+	CHECK("a path with no slash is its own name", p != NULL && p[0] == 5 && memcmp(p + 1, "Plain", 5) == 0);
+	cfm_upp_destroy(&n.upp);
+	h = fake_host();
+	CHECK("init with a name of exactly 32 bytes", init_native(&n, &h, fake_find, "/x/01234567890123456789012345678912") == NULL);
+	p = in_block(&n, n.tb.application_name(n.tb.ctx));
+	CHECK("a name of 32 bytes is cut at 31", p != NULL && p[0] == 31 && p[31] == '1');
+	cfm_upp_destroy(&n.upp);
+	h = fake_host();
+	CHECK("init with a long name", init_native(&n, &h, fake_find, long_name) == NULL);
+	p = in_block(&n, n.tb.application_name(n.tb.ctx));
+	CHECK("a name is cut at the 31 bytes of a Str31, and no byte after them is touched", p != NULL && p[0] == 31
+		&& memcmp(p + 1, long_name + 3, 31) == 0);
+	p = in_block(&n, n.tb.scratch(n.tb.ctx, 1));
+	CHECK("and nothing after the 32 bytes of the name is written", p != NULL && p[0] == 0);
+	cfm_upp_destroy(&n.upp);
 }
 
 static void test_guest(void)
@@ -188,7 +297,7 @@ static void test_guest(void)
 	static struct cfm_native n;
 	uint8_t buffer[16];
 
-	CHECK("init", cfm_native_init(&n, &h, fake_find, NULL) == NULL);
+	CHECK("init", init_native(&n, &h, fake_find, "/Apps/Fixture") == NULL);
 	CHECK("a guest address is the host address", n.env.guest(n.env.ctx, (uint32_t)(uintptr_t)buffer & 0xFFFFFFFFu, 1)
 		== (uint8_t *)(uintptr_t)((uint32_t)(uintptr_t)buffer & 0xFFFFFFFFu));
 	CHECK("a range up to the end of the 32 bit space is guest memory", n.env.guest(n.env.ctx, 0xFFFFFFF0u, 16) != NULL);
@@ -263,6 +372,8 @@ int main(void)
 {
 	test_init();
 	test_missing();
+	test_toolbox_source();
+	test_application_name();
 	test_guest();
 	test_call();
 	test_find();
