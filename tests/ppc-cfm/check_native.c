@@ -215,7 +215,8 @@ static void test_missing(void)
 	}
 	refused_image = NULL;
 	h.flush = NULL;
-	CHECK("a host that cannot flush has no descriptor pool, and says so", init_native(&n, &h, fake_find, "/Apps/Fixture") != NULL);
+	CHECK("a host that cannot flush has no descriptor pool, and says so, without mapping a page",
+		init_native(&n, &h, fake_find, "/Apps/Fixture") != NULL && pages_given == 0);
 }
 
 /* every member of struct cfm_toolbox_source is filled from what the stub table gave, and in the page the host mapped */

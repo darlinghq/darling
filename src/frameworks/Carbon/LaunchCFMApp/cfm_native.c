@@ -189,17 +189,18 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 			return n->message;
 		}
 	}
+	if (!cfm_upp_init(&n->upp, host)) {
+		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
+		return n->message;
+	}
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &n->block, &n->block_at)) {
+		cfm_upp_destroy(&n->upp);
 		snprintf(n->message, sizeof n->message, "no guest memory for the zone, the application name and the scratch of the Toolbox calls");
 		return n->message;
 	}
 	n->has_name = app_path != NULL;
 	if (n->has_name)
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
-	if (!cfm_upp_init(&n->upp, host)) {
-		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
-		return n->message;
-	}
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,
