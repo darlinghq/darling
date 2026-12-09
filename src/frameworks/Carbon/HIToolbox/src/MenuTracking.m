@@ -339,14 +339,30 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 
 	CFMutableStringRef text = CFStringCreateMutable(NULL, 0);
 
+	// The modifier symbols are appended as UTF-16 code units, not as CFSTR literals: the ppc slice is built by GCC, whose CFSTR is a
+	// constant 8-bit ASCII string and shows the UTF-8 bytes of a literal that has other characters as Latin-1 characters.
+	UniChar symbol;
+
 	if (info->modifiers & kMenuControlModifier)
-		CFStringAppend(text, CFSTR("⌃"));
+	{
+		symbol = 0x2303; // control
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (info->modifiers & kMenuOptionModifier)
-		CFStringAppend(text, CFSTR("⌥"));
+	{
+		symbol = 0x2325; // option
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (info->modifiers & kMenuShiftModifier)
-		CFStringAppend(text, CFSTR("⇧"));
+	{
+		symbol = 0x21E7; // shift
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (!(info->modifiers & kMenuNoCommandModifier))
-		CFStringAppend(text, CFSTR("⌘"));
+	{
+		symbol = 0x2318; // command
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 
 	UniChar key = 0;
 
