@@ -23,9 +23,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "LSHostOpen.h"
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <limits.h>
 #include <unistd.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sqlite3.h>
 #import <Foundation/Foundation.h>
@@ -897,12 +899,82 @@ static OSStatus copyItemBooleanAttribute(const FSRef *inItem, CFStringRef resour
 	return noErr;
 }
 
+static OSStatus copyItemContentTypeAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	UInt8 path[4096] = { 0 };
+	struct stat st;
+	if (FSRefMakePath(inItem, path, sizeof(path)) != noErr || lstat((const char *) path, &st) != 0)
+		return fnfErr;
+
+	if (S_ISLNK(st.st_mode))
+	{
+		*outValue = CFRetain(kUTTypeSymLink);
+		return noErr;
+	}
+
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, path, strlen((const char *) path), S_ISDIR(st.st_mode));
+	CFStringRef extension = url ? CFURLCopyPathExtension(url) : NULL;
+	Boolean hasExtension = extension != NULL && CFStringGetLength(extension) > 0;
+	CFStringRef result = NULL;
+
+	if (S_ISDIR(st.st_mode))
+	{
+		char resolved[4096];
+		struct statfs sfs;
+		if (realpath((const char *) path, resolved) != NULL && statfs(resolved, &sfs) == 0 && strcmp(resolved, sfs.f_mntonname) == 0)
+		{
+			result = CFRetain(kUTTypeVolume);
+		}
+		else if (hasExtension)
+		{
+			CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
+			if (lower != NULL)
+			{
+				CFStringLowercase(lower, NULL);
+				CFStringRef candidate = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeDirectory);
+				CFRelease(lower);
+				if (candidate != NULL && !CFStringHasPrefix(candidate, CFSTR("dyn.")))
+					result = candidate;
+				else if (candidate != NULL)
+					CFRelease(candidate);
+			}
+		}
+		if (result == NULL)
+			result = CFRetain(kUTTypeFolder);
+	}
+	else if (hasExtension)
+	{
+		CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
+		if (lower != NULL)
+		{
+			CFStringLowercase(lower, NULL);
+			result = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeData);
+			CFRelease(lower);
+		}
+		if (result == NULL)
+			result = CFRetain(kUTTypeData);
+	}
+	else
+	{
+		result = CFRetain((S_ISREG(st.st_mode) && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) ? kUTTypeUnixExecutable : kUTTypeData);
+	}
+
+	if (extension)
+		CFRelease(extension);
+	if (url)
+		CFRelease(url);
+	*outValue = result;
+	return noErr;
+}
+
 OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringRef inAttributeName, CFTypeRef *outValue)
 {
 	if (!inItem || !inAttributeName || !outValue)
 		return paramErr;
 	*outValue = NULL;
 
+	if (CFEqual(inAttributeName, kLSItemContentType))
+		return copyItemContentTypeAttribute(inItem, outValue);
 	if (CFEqual(inAttributeName, kLSItemIsInvisible))
 		return copyItemBooleanAttribute(inItem, kCFURLIsHiddenKey, outValue);
 	if (CFEqual(inAttributeName, kLSItemExtensionIsHidden))
