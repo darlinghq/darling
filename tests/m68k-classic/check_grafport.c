@@ -5,6 +5,7 @@
    honoured by DrawString), and clean rejection of NULL, closed, mismatched, and invalid port handles. */
 #include "classic_grafport.h"
 #include "classic_mirror.h"
+#include "events_mock.h"
 #include "glue_test.h"
 
 #define PARTITION 0x10000u
