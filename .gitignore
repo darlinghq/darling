@@ -65,6 +65,8 @@ Module.symvers
 !/tests/ppc-m68k/**
 !/tests/ppc-signals/
 !/tests/ppc-signals/**
+!/tests/ppc-trace/
+!/tests/ppc-trace/**
 !/tests/ppc-load/
 !/tests/ppc-load/**
 !/tests/ppc-commoncrypto/

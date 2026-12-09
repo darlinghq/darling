@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <unistd.h>
 
+#include "cfm_trace.h"
+
 #define ARGS_AT 56  /* the eight words in the entry's frame: 24 bytes of linkage and 32 of parameter area come first */
 #define FRAME 96    /* ... and 8 spare bytes follow them, so that the frame is a multiple of 16 */
 
@@ -72,6 +74,14 @@ const char *cfm_gate_run(uint32_t index, const uint32_t args[CFM_BRIDGE_ARGS], u
 		return "a bridge routine was called before the gate was made";
 	if (routine == NULL) {
 		snprintf(message, sizeof message, "no bridge routine has the number %u", index);
+		return message;
+	}
+	if (cfm_trace_flags() & CFM_TRACE_CALLS) {
+		const char *message;
+
+		cfm_trace_bridge_enter(routine->library, routine->name, args);
+		message = cfm_bridge_call(current_env, routine, args, result);
+		cfm_trace_bridge_leave(routine->library, routine->name, *result, message);
 		return message;
 	}
 	return cfm_bridge_call(current_env, routine, args, result);

@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "emu_ppc.h"
 #include "emu_ppc_backend.h"
+#include "emu_ppc_trace.h"
 #include "../emu_bridge.h"
 #include "../emu_dlsym32.h"
 #include "../emu_elfcalls32.h"
@@ -55,6 +56,8 @@ static emu_ppc_run_fn g_run;
 static emu_ppc_interrupt_fn g_interrupt;
 static emu_ppc_invalidate_fn g_invalidate;
 static emu_ppc_protect_fn g_protect;
+// the options of DARLING_PPC_TRACE (emu_ppc_trace.h), read before the first guest code runs
+static uint32_t g_trace_flags;
 
 // The hook of the guest's code changing (emu_syscall.c), which the backend's cores follow
 static void invalidate_code(uint64_t start, uint64_t length, bool restore_prot)
@@ -170,6 +173,8 @@ struct ppc_thread {
 	uint32_t tsd_base;
 	// how many guest functions mldr called (emu_ppc_call_guest) have not returned yet
 	unsigned int calls;
+	// where the thread is, for the program counter dump (emu_ppc_trace.h)
+	struct emu_ppc_trace_thread trace;
 };
 
 static __thread struct ppc_thread* t_thread;
@@ -179,6 +184,7 @@ static pthread_once_t g_thread_key_once = PTHREAD_ONCE_INIT;
 static void free_thread(void* p)
 {
 	struct ppc_thread* t = p;
+	emu_ppc_trace_thread_unregister(&t->trace);
 	emu_guest32_host_munmap(t->mapping, t->mapping_size);
 	free(t);
 }
@@ -212,6 +218,7 @@ static struct ppc_thread* current_thread(void)
 	t->elf_call_frame = t->callback_stack_top;
 	pthread_setspecific(g_thread_key, t);
 	t_thread = t;
+	emu_ppc_trace_thread_register(&t->trace);
 	return t;
 }
 
@@ -315,7 +322,13 @@ static enum emu_ppc_next ppc_system_call(struct emu_ppc_cpu* cpu, uint32_t inst)
 	// the guest functions mldr calls while it answers this call run below this frame
 	const uint32_t outer_sp = t->guest_sp;
 	t->guest_sp = cpu->gpr[1];
+	// for the program counter dump: this thread is in mldr's code, with these registers, until the call returns
+	struct emu_ppc_trace_host outer_state;
+	const bool host_call = lev == 1 && cpu->gpr[0] - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS;
+	emu_ppc_trace_host_set(&t->trace, cpu, host_call ? EMU_PPC_HOST_CALL : EMU_PPC_HOST_SYSCALL,
+		host_call ? cpu->gpr[0] - DARLING_EMU_DLSYM_SYSCALL_BASE : cpu->gpr[0], &outer_state);
 	const enum emu_ppc_next next = ppc_linux_call(cpu, lev);
+	emu_ppc_trace_host_restore(&t->trace, &outer_state);
 	t->guest_sp = outer_sp;
 	return next;
 }
@@ -327,8 +340,30 @@ static enum emu_ppc_next ppc_host_call(struct emu_ppc_cpu* cpu, uint32_t slot)
 	// its i386 frame is below the caller's red zone, and the guest functions the host calls meanwhile run below that
 	const uint32_t frame = (cpu->gpr[1] - RED_ZONE_SIZE - EMU_PPC_HOST_CALL_FRAME) & ~15U;
 	t->guest_sp = frame;
+	if (g_trace_flags & EMU_PPC_TRACE_CALLS) {
+		emu_ppc_trace_host_call_begin(cpu, slot);
+		emu_ppc_host_call(cpu, slot, frame);
+		emu_ppc_trace_host_call_end(cpu, slot);
+		return EMU_PPC_CONTINUE;
+	}
 	emu_ppc_host_call(cpu, slot, frame);
 	return EMU_PPC_CONTINUE;
+}
+
+// kill, tkill and tgkill of i386 Linux with a signal that ends a program unless it is handled: the dump of DARLING_PPC_TRACE=pcdump shows
+// the thread that raises it, which is where an abort of the program comes from
+static void dump_before_fatal_signal(const struct emu_ppc_cpu* cpu, uint32_t number)
+{
+	uint32_t sig = 0;
+	if (number == 37 || number == 238) // kill(pid, sig), tkill(tid, sig)
+		sig = cpu->gpr[4];
+	else if (number == 270) // tgkill(tgid, tid, sig)
+		sig = cpu->gpr[5];
+	if (sig == SIGILL || sig == SIGTRAP || sig == SIGABRT || sig == SIGBUS || sig == SIGFPE || sig == SIGSEGV) {
+		char reason[64];
+		snprintf(reason, sizeof(reason), "raises signal %u", sig);
+		emu_ppc_trace_dump_self(cpu, reason);
+	}
 }
 
 static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
@@ -343,12 +378,23 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 		cpu->gpr[3] = 0;
 		return EMU_PPC_CONTINUE;
 	}
+	if (lev == 1 && cpu->gpr[0] == DARLING_EMU_PPC_TRACE_SYSCALL) {
+		// r3 to r5: a region of guest memory and its name, for the program counter dump
+		emu_ppc_trace_region(cpu);
+		cpu->gpr[3] = 0;
+		return EMU_PPC_CONTINUE;
+	}
 	if (lev != 1) {
 		fprintf(stderr, "mldr: the PowerPC program made a Darwin system call itself (sc at 0x%08x, r0 = %d), "
 			"which Darling does not support\n", cpu->pc - 4, (int32_t)cpu->gpr[0]);
 		die_with_signal(SIGSYS);
 	}
 
+	const uint32_t number = cpu->gpr[0];
+	if (g_trace_flags & EMU_PPC_TRACE_SYSCALLS)
+		emu_ppc_trace_syscall_begin(cpu);
+	if (g_trace_flags & EMU_PPC_TRACE_PCDUMP)
+		dump_before_fatal_signal(cpu, number);
 	struct emu_i386_state state;
 	memset(&state, 0, sizeof(state));
 	state.eax = cpu->gpr[0];
@@ -373,6 +419,8 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 	} else if (!state.frame_restored) {
 		cpu->gpr[3] = state.eax;
 	}
+	if (g_trace_flags & EMU_PPC_TRACE_SYSCALLS)
+		emu_ppc_trace_syscall_end(number, cpu->gpr[3]);
 	return state.unwind_thread ? EMU_PPC_STOP : EMU_PPC_CONTINUE;
 }
 
@@ -495,6 +543,8 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 		return EMU_PPC_CONTINUE;
 	fprintf(stderr, "mldr: the PowerPC program stopped on %s at 0x%08x (address 0x%08x)\n", what, cpu->pc, address);
 	print_guest_callers(cpu);
+	if (g_trace_flags & EMU_PPC_TRACE_PCDUMP)
+		emu_ppc_trace_dump_self(cpu, "stopped on a fault");
 	die_with_signal(sig);
 }
 
@@ -508,6 +558,8 @@ static uint64_t ppc_time_base(void)
 // The backend's safe point after a host signal: the handlers of the signals that wait for the guest
 static enum emu_ppc_next ppc_interrupt(struct emu_ppc_cpu* cpu)
 {
+	// a program counter dump asked for this thread's registers (the backend's interrupt is its safe point)
+	emu_ppc_trace_safe_point(&current_thread()->trace, cpu);
 	if (!emu_ppc_signals_poll(cpu)) {
 		fprintf(stderr, "mldr: the PowerPC program has no stack for its signal handler\n");
 		die_with_signal(SIGSEGV);
@@ -548,7 +600,11 @@ void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uin
 	cpu.tsd_base = t->tsd_base;
 
 	t->calls++;
+	// the thread runs guest code again, for the program counter dump, until the function returns
+	struct emu_ppc_trace_host outer_state;
+	emu_ppc_trace_host_set(&t->trace, NULL, EMU_PPC_HOST_NONE, 0, &outer_state);
 	g_run(&cpu, &g_ops);
+	emu_ppc_trace_host_restore(&t->trace, &outer_state);
 	t->calls--;
 	if (out != NULL)
 		*out = cpu;
@@ -709,6 +765,10 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 		_exit(1);
 	}
 	load_backend();
+	g_trace_flags = emu_ppc_trace_flags();
+	emu_ppc_trace_init(g_interrupt);
+	// the main thread is one of the program counter dump's threads from the start
+	(void)current_thread();
 	pthread_once(&g_return_stub_once, make_return_stub);
 	emu_ppc_signals_init(g_interrupt, g_sigreturn_stub);
 	report_initial_mappings();

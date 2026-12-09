@@ -53,6 +53,7 @@ darling_ppc_executable(LaunchCFMApp
 		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
 		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
+		cfm_trace.c cfm_trace_entry.s
 		cfm_m68k.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
 		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
