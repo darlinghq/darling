@@ -37,7 +37,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
-	classic_mem.h)  # the functions the glue calls that the classic layer itself serves (task M3s)
+	classic_mem.h classic_events.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -72,8 +72,9 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
-add_library(classic_glue STATIC classic_glue.c classic_gestalt.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
-target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(classic_glue STATIC classic_glue.c classic_gestalt.c classic_events.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
+target_link_libraries(classic_glue PUBLIC classic_image)
+target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
 target_include_directories(test_classic_glue_m1 PRIVATE ${CLASSIC_TESTS})
@@ -89,6 +90,40 @@ target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CM
 target_compile_definitions(test_classic_gestalt_a1 PRIVATE CLASSIC_APPEARANCE_SERVED=1)
 target_compile_options(test_classic_gestalt_a1 PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 add_test(NAME classic_gestalt_a1 COMMAND test_classic_gestalt_a1)
+
+# The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7), copied unchanged, so
+# that its test links only the mocks of the Event Manager and not those of every other trap.
+set(CLASSIC_EVENT_TRAPS GetKeys Button StillDown WaitMouseUp GetMouse TickCount SystemTask SystemClick SystemEdit KeyTranslate
+	PostEvent GetOSEvent OSEventAvail FlushEvents)
+set(CLASSIC_EVENTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-events)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv CLASSIC_STATUS_LINES)
+set(CLASSIC_EVENTS_MAPPING "")
+foreach(line IN LISTS CLASSIC_STATUS_LINES)
+	string(REGEX MATCH "^([A-Za-z0-9_]+)\t" matched "${line}")
+	if(matched AND CMAKE_MATCH_1 IN_LIST CLASSIC_EVENT_TRAPS)
+		string(APPEND CLASSIC_EVENTS_MAPPING "${line}\n")
+		list(REMOVE_ITEM CLASSIC_EVENT_TRAPS ${CMAKE_MATCH_1})
+	endif()
+endforeach()
+if(CLASSIC_EVENT_TRAPS)
+	message(FATAL_ERROR "trap-status.tsv has no line for: ${CLASSIC_EVENT_TRAPS}")
+endif()
+file(WRITE ${CLASSIC_EVENTS_DIR}/trap-status.tsv "${CLASSIC_EVENTS_MAPPING}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv)
+add_custom_command(OUTPUT ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
+		--out ${CLASSIC_EVENTS_DIR} --mapping ${CLASSIC_EVENTS_DIR}/trap-status.tsv --glue ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c
+	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EVENTS_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
+	COMMENT "classic-gen: glue of the Event Manager traps"
+	VERBATIM)
+add_library(classic_glue_events STATIC classic_glue.c classic_events.c ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c)
+target_link_libraries(classic_glue_events PUBLIC classic_image)
+target_include_directories(classic_glue_events PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
+target_compile_options(classic_glue_events PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_events ${CLASSIC_TESTS}/check_events.c)
+target_include_directories(test_classic_events PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_events PRIVATE classic_glue_events)
+add_test(NAME classic_events COMMAND test_classic_events)
 
 # The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
 set(CLASSIC_CLASSES_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-classes)

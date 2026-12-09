@@ -443,6 +443,44 @@ class GenTest(unittest.TestCase):
         self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
         self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
 
+    def test_glue_event_manager_register_conventions(self):
+        # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
+        # OSEventAvail D0 = mask, A0 = record, D0 out = 0 for an event and -1 for a null event; PostEvent A0 = code, D0 = message
+        rc, text, err = self.glue("FlushEvents\tdarling\nGetOSEvent\tdarling\nOSEventAvail\tdarling\nPostEvent\tdarling\t\tregs=A0,D0\n")
+        self.assertEqual(rc, 0, err)
+        fn = lambda n: text[text.index("static void cg_%s(" % n):].split("\n}\n")[0]
+        f = fn("FlushEvents")
+        self.assertIn("int16_t arg0 = (int16_t)(cg_d(r, 0) & 0xFFFFu);", f)
+        self.assertIn("int16_t arg1 = (int16_t)(cg_d(r, 0) >> 16);", f)
+        self.assertIn("cg_set_d(r, 0, 0);", f)  # executor_extras ClearD0: nothing is left that stopped the search
+        for n in ("GetOSEvent", "OSEventAvail"):
+            g = fn(n)
+            self.assertIn("int16_t arg0 = (int16_t)cg_d(r, 0);", g)
+            self.assertIn("void *arg1 = cg_ptr(e, cg_a(r, 0));", g)
+            self.assertIn("cg_set_d(r, 0, res ? 0 : 0xFFFFFFFFu);", g)
+            self.assertNotIn("cg_set_a(", g)  # A0 still holds the record on exit
+        p = fn("PostEvent")
+        self.assertIn("int16_t arg0 = (int16_t)cg_a(r, 0);", p)
+        self.assertIn("int32_t arg1 = (int32_t)cg_d(r, 0);", p)
+        self.assertIn("cg_set_d(r, 0, (uint32_t)res);", p)
+
+    def test_glue_regs_hint_is_only_for_opaque_traps(self):
+        for text, msg in (("PostEvent\tdarling\n", "no signature or a selector dispatcher"),
+                          ("PostEvent\tdarling\t\tregs=A0\n", "regs= must name one register"),
+                          ("PostEvent\tdarling\t\tregs=A0,D8\n", "regs= must name one register"),
+                          ("PostEvent\tdarling\t\tregs=A0,D0,D1\n", "regs= must name one register"),
+                          ("NewHandle\tdarling\t\tregs=D0\n", "regs= is for a trap whose registers Multiversal does not give")):
+            rc, _, err = self.glue(text)
+            self.assertIn(msg, str(rc) + err, text)
+
+    def test_glue_pascal_procedure_without_arguments_reads_no_frame(self):
+        rc, text, err = self.glue("SystemTask\tdarling\nButton\tdarling\n")  # a procedure with no arguments, a function with none
+        self.assertEqual(rc, 0, err)
+        fn = lambda n: text[text.index("static void cg_%s(" % n):].split("\n}\n")[0]
+        self.assertNotIn("cg_stack", fn("SystemTask"))  # no stack pointer, which nothing would use
+        self.assertIn("cg_rts(e, r, 0);", fn("SystemTask"))
+        self.assertIn("uint8_t *sp = cg_stack(e, r);", fn("Button"))  # the result slot is above the return address
+
     def test_glue_refuses_what_it_cannot_serve(self):
         PB = "PBWriteSync\tdarling\t\t"
         for text, msg in (("ModalDialog\tdarling\n", "no glue for a value of 4 bytes"),
