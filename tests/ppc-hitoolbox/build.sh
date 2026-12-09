@@ -39,7 +39,7 @@ TESTS="carbon_application_event_loop carbon_cgevent_stream carbon_command_focus_
 	carbon_key_events carbon_keyboard_constants carbon_menu_strip carbon_menus carbon_menus_gui carbon_menus_nib
 	carbon_menus_same_id carbon_mouse_tracking_parameters carbon_popup_quick_click carbon_standard_menus
 	carbon_user_focus_window carbon_window_placement classic_event_manager classic_event_manager_menu_keys
-	classic_event_windows qd_device_depth_old_sdk qd_screen_8bit"
+	classic_event_windows qd_device_depth_old_sdk qd_screen_8bit qd_screen_framebuffer"
 # TESTS_ONLY="name ..." builds just those
 for name in ${TESTS_ONLY:-$TESTS}; do
 	"$T-gcc" -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
