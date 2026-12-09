@@ -3,6 +3,10 @@
 | Constants of the MenuInfo fixture (our own source, GNU as syntax for m68k-elf). Trap words are the generated ones of
 | tools/classic-gen (Multiversal, MIT); frames follow Inside Macintosh volume I "Using Assembly Language" (I-90, I-91).
 	.set _LoadSeg, 0xA9F0
+	.set _NewHandle, 0xA122
+	.set _HLock, 0xA029
+	.set _HPurge, 0xA049
+	.set _HGetState, 0xA069
 	.set _ExitToShell, 0xA9F4
 	.set _HCreate, 0xA208
 	.set _HOpen, 0xA200
@@ -61,6 +65,7 @@
 	.set R_ID2_EQ, 32		| word: 1 when, after the program set menuID to 129, GetMHandle(129) is the handle
 	.set R_TITLE_OK, 34		| word: 1 when menuData is "Test"
 	.set R_FLASH, 36		| word: MenuFlash after SetMenuFlash(3)
+	.set R_HSTATE, 38		| word: HGetState of a new handle after HPurge and HLock (the purgeable bit 0x40 and the lock bit 0x80)
 	.set RECORD_SIZE, 40
 	.set RECORD_MAGIC, 0x4D454E31
 

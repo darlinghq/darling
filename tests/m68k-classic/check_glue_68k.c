@@ -427,7 +427,7 @@ static void memory_traps(struct sc *s)
 {
 	struct regs_out o;
 	static const struct { const char *name; uint16_t word; } handle_only[] = {
-		{ "HPurge", 0xA049 }, { "HNoPurge", 0xA04A }, { "HSetRBit", 0xA067 }, { "HClrRBit", 0xA068 }, { "MoveHHi", 0xA064 },
+		{ "HSetRBit", 0xA067 }, { "HClrRBit", 0xA068 }, { "MoveHHi", 0xA064 },
 	};
 	unsigned i;
 
@@ -448,11 +448,7 @@ static void memory_traps(struct sc *s)
 	o = os_trap(s, 0xA021, 0x55555555, ptr_at(s, 4));
 	CHECK("GetPtrSize: an error replaces the size in D0", o.d0 == 0xFFFFFF91u);
 	classic_mock_memerr = 0;
-	classic_mock_ret = (int8_t)0x80;  /* a locked handle */
-	o = os_trap(s, 0xA069, 0x55555555, ptr_at(s, 5));
-	CHECK("HGetState: the handle in A0, the flags byte in D0", SAW("HGetState", (intptr_t)ptr_at(s, 5)) && (o.d0 & 0xFF) == 0x80);
-	o = os_trap(s, 0xA06A, 0xFFFFFF80u, ptr_at(s, 5));
-	CHECK("HSetState: the flags byte of D0 arrives as a signed byte", SAW("HSetState", (intptr_t)ptr_at(s, 5), -128) && o.d0 == 0);
+	/* HPurge, HNoPurge, HGetState and HSetState are the classic layer's own (the purgeable bit, GUESS MM1): check_mem.c */
 	classic_mock_ret = (intptr_t)ptr_at(s, 6);
 	o = os_trap(s, 0xA128, 0x55555555, ptr_at(s, 7));
 	CHECK("RecoverHandle: the pointer in A0, the handle in A0", SAW("RecoverHandle", (intptr_t)ptr_at(s, 7)) && o.a0 == ptr_at(s, 6) && o.d0 == 0);

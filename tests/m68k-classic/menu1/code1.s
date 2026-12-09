@@ -154,6 +154,19 @@ main:
 	move.w #3,-(sp)
 	.word _SetMenuFlash
 	move.w LM_MenuFlash,G_RECORD + R_FLASH(a5)
+
+	| the flags of a handle (Memory Manager): HPurge sets the purgeable bit, HLock the lock bit, HGetState reports both
+	moveq #16,d0
+	.word _NewHandle
+	move.l a0,a2
+	move.l a2,a0
+	.word _HPurge
+	move.l a2,a0
+	.word _HLock
+	move.l a2,a0
+	.word _HGetState
+	and.w #0xFF,d0
+	move.w d0,G_RECORD + R_HSTATE(a5)
 done:
 	bsr write_result
 	.word _ExitToShell

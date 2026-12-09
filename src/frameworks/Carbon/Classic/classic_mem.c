@@ -87,6 +87,7 @@ void classic_mem_free(struct classic_mem *m)
 		m->carbon->dispose_ptr(m->carbon->ctx, m->sys_zone);
 	}
 	classic_blocks_free(&m->blocks);
+	free(m->purgeable);
 	memset(m, 0, sizeof *m);
 }
 
@@ -143,14 +144,114 @@ void *classic_NewPtrClear(int32_t size) { return make(size, 1, 0, 0); }
 void *classic_NewPtrSys(int32_t size) { return make(size, 0, 0, 1); }
 void *classic_NewPtrSysClear(int32_t size) { return make(size, 1, 0, 1); }
 
+static void purge_set(struct classic_mem *m, void *h, int on);
+
 static void release(struct classic_mem *m, void *block)
 {
+	purge_set(m, block, 0);
 	struct classic_mem_block *b = classic_blocks_find(&m->blocks, block);
 
 	if (b) {
 		unlink_block(m, b);
 		sync_zone(m);
 	}
+}
+
+/* ---- the purgeable bit of a handle ---- */
+
+#define HS_PURGEABLE 0x40
+#define HS_CARBON_BITS 0xA0  /* locked and resource: the bits CarbonCore keeps */
+#define NIL_HANDLE_ERR (-109)
+
+static size_t purge_find(const struct classic_mem *m, const void *h)
+{
+	size_t i;
+
+	for (i = 0; i < m->npurgeable; i++)
+		if (m->purgeable[i] == h)
+			return i;
+	return (size_t)-1;
+}
+
+static void purge_set(struct classic_mem *m, void *h, int on)
+{
+	size_t i = purge_find(m, h);
+
+	if (on && i == (size_t)-1) {
+		if (m->npurgeable == m->cappurgeable) {
+			size_t n = m->cappurgeable ? m->cappurgeable * 2 : 32;
+			void **grown = realloc(m->purgeable, n * sizeof *grown);
+
+			if (grown == NULL)
+				return;
+			m->purgeable = grown;
+			m->cappurgeable = n;
+		}
+		m->purgeable[m->npurgeable++] = h;
+	} else if (!on && i != (size_t)-1) {
+		m->purgeable[i] = m->purgeable[--m->npurgeable];
+	}
+}
+
+/* a handle is the address of a master pointer, a 32-bit guest address in guest byte order */
+static int nil_handle(const void *h)
+{
+	return h == NULL || classic_get32((const uint8_t *)h) == 0;
+}
+
+void classic_HPurge(void *h)
+{
+	struct classic_mem *m = heap();
+
+	if (nil_handle(h)) {
+		set_err(m, NIL_HANDLE_ERR);
+		return;
+	}
+	purge_set(m, h, 1);
+	set_err(m, 0);
+}
+
+void classic_HNoPurge(void *h)
+{
+	struct classic_mem *m = heap();
+
+	if (nil_handle(h)) {
+		set_err(m, NIL_HANDLE_ERR);
+		return;
+	}
+	purge_set(m, h, 0);
+	set_err(m, 0);
+}
+
+int8_t classic_HGetState(void *h)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	int8_t state = 0;
+
+	if (nil_handle(h)) {
+		set_err(m, NIL_HANDLE_ERR);
+		return 0;
+	}
+	if (c->h_get_state)
+		state = (int8_t)((uint8_t)c->h_get_state(c->ctx, h) & HS_CARBON_BITS);
+	set_err(m, 0);
+	return (int8_t)((uint8_t)state | (purge_find(m, h) != (size_t)-1 ? HS_PURGEABLE : 0));
+}
+
+void classic_HSetState(void *h, int8_t state)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+
+	if (nil_handle(h)) {
+		set_err(m, NIL_HANDLE_ERR);
+		return;
+	}
+	if (c->h_set_state)
+		c->h_set_state(c->ctx, h, (int8_t)((uint8_t)state & HS_CARBON_BITS));
+	purge_set(m, h, ((uint8_t)state & HS_PURGEABLE) != 0);
+	set_err(m, 0);
 }
 
 void classic_DisposeHandle(void *h)

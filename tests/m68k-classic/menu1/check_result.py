@@ -17,8 +17,8 @@ except OSError:
 if len(data) != 40:
     bad.append("the result record is %d bytes, not 40 (the application did not reach its end)" % len(data))
 else:
-    magic, mid, count, f0, f_dis2, f_clr3, f_en2, mark, text_ok, icon, handle_eq, id2_eq, title_ok, flash = struct.unpack(
-        ">4sHHIIIIHHHHHHH", data[:38])
+    magic, mid, count, f0, f_dis2, f_clr3, f_en2, mark, text_ok, icon, handle_eq, id2_eq, title_ok, flash, hstate = struct.unpack(
+        ">4sHHIIIIHHHHHHHH", data[:40])
     if magic != b"MEN1":
         bad.append("bad magic %r" % magic)
     if mid != 128:
@@ -45,6 +45,8 @@ else:
         bad.append("after the program set menuID in the record, GetMHandle(129) does not find the menu")
     if title_ok != 1:
         bad.append("menuData of the record is not the title")
+    if hstate != 0xC0:
+        bad.append("HGetState of a handle after HPurge and HLock is 0x%02x, not 0xC0 (the purgeable and the lock bit)" % hstate)
     if flash != 3:
         bad.append("MenuFlash after SetMenuFlash(3) is %d" % flash)
 if bad:
