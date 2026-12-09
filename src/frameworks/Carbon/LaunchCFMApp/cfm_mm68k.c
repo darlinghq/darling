@@ -9,6 +9,7 @@
 #include "cfm_bridge.h"
 #include "cfm_trace.h"
 #include "classic_toolbox.h"
+#include "classic_trapcall.h"
 
 enum {
 	FRAME_68000 = 6, FRAME_68010 = 8,    /* the exception frame: SR, pc, and from the 68010 the format and vector word */
@@ -706,9 +707,13 @@ static int is_unimplemented(struct cfm_mm68k *mm, uint32_t entry)
 }
 
 /* The Multiversal name of a trap word, for the trace */
-static const char *trap_name(uint16_t word)
+static const char *trap_name(uint16_t word, const uint32_t d[8])
 {
 	size_t count = 0, i;
+	const char *dispatched = classic_trapcall_name(word, d);
+
+	if (dispatched != NULL)
+		return dispatched;
 	const struct classic_tb_trap *list = classic_trap_list(&count);
 	int toolbox = (word & 0x0800u) != 0;
 	unsigned index = toolbox ? (word & 0x3FFu) : (word & 0xFFu);
@@ -724,6 +729,7 @@ static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68
 {
 	char why[200];
 	uint32_t task;
+	const char *name = trap_name(word, cpu->d);   /* named by the registers as they are on entry: D0 holds the result afterwards */
 
 	*popped = 0;
 	/* the Trap Manager's own calls are the table's: GetTrapAddress and SetTrapAddress, with the trap in D0 and the address in A0 (the
@@ -753,16 +759,16 @@ static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68
 	why[0] = 0;
 	task = cpu->a[0];
 	if (cfm_trace_flags() & CFM_TRACE_TRAPS)
-		cfm_trace_log("trap 0x%04x %s(d0=0x%x d1=0x%x d2=0x%x a0=0x%x a1=0x%x sp=0x%x pc=0x%x)", word, trap_name(word), cpu->d[0], cpu->d[1],
+		cfm_trace_log("trap 0x%04x %s(d0=0x%x d1=0x%x d2=0x%x a0=0x%x a1=0x%x sp=0x%x pc=0x%x)", word, name, cpu->d[0], cpu->d[1],
 			cpu->d[2], cpu->a[0], cpu->a[1], cpu->a[7], cpu->pc);
 	if (!mm->config.trap(mm->config.trap_ctx, word, cpu->d, cpu->a, args_at, popped, why, sizeof why)) {
 		snprintf(mm->message, sizeof mm->message, "%s", why[0] != 0 ? why : "a trap could not be served");
 		if (cfm_trace_flags() & CFM_TRACE_TRAPS)
-			cfm_trace_log("trap 0x%04x %s stopped: %s", word, trap_name(word), mm->message);
+			cfm_trace_log("trap 0x%04x %s stopped: %s", word, name, mm->message);
 		return 0;
 	}
 	if (cfm_trace_flags() & CFM_TRACE_TRAPS)
-		cfm_trace_log("trap 0x%04x %s = d0=0x%x a0=0x%x", word, trap_name(word), cpu->d[0], cpu->a[0]);
+		cfm_trace_log("trap 0x%04x %s = d0=0x%x a0=0x%x", word, name, cpu->d[0], cpu->a[0]);
 	note_vbl_task(mm, word, task);
 	return 1;
 }

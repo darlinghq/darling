@@ -5,6 +5,12 @@
 
 #include "classic_trapcall.h"
 
+const char *classic_trapcall_name(uint16_t word, const uint32_t d[8])
+{
+	(void)word; (void)d;
+	return NULL;
+}
+
 int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at,
 	uint32_t *popped, char *why, size_t cap)
 {

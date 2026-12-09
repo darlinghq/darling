@@ -33,4 +33,8 @@ struct classic_trapcall_env {
 int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at,
 	uint32_t *popped, char *why, size_t cap);
 
+/* The name of the routine that the trap word calls for these registers (see classic_trapcall), or NULL: for naming a trap in a trace. A
+   selector-dispatched trap is named by its selector when that is in a register (D0). */
+const char *classic_trapcall_name(uint16_t word, const uint32_t d[8]);
+
 #endif
