@@ -515,6 +515,68 @@ bool _HICopyCGEventParameter(EventRef inEvent, EventParamName inName, EventParam
 	return true;
 }
 
+// The points and rectangles of the Carbon events have two forms, the QuickDraw ones (typeQDPoint, typeQDRectangle: 16 bit
+// coordinates) and the HIToolbox ones (typeHIPoint, typeHIRect: doubles). The conversion to the QuickDraw form drops
+// the fraction (the value is cut toward zero) and keeps the low 16 bits of the integer. Returns the size of the
+// coerced value, or 0 when the pair is not one of these.
+static ByteCount coerceGeometry(EventParamType from, const void* data, ByteCount size, EventParamType to, void* out)
+{
+	if (from == typeHIPoint && to == typeQDPoint && size == sizeof(HIPoint))
+	{
+		HIPoint point;
+		Point result;
+
+		memcpy(&point, data, sizeof(point));
+		result.h = (SInt16) (SInt32) point.x;
+		result.v = (SInt16) (SInt32) point.y;
+		memcpy(out, &result, sizeof(result));
+		return sizeof(result);
+	}
+	if (from == typeQDPoint && to == typeHIPoint && size == sizeof(Point))
+	{
+		Point point;
+		HIPoint result;
+
+		memcpy(&point, data, sizeof(point));
+		result.x = point.h;
+		result.y = point.v;
+		memcpy(out, &result, sizeof(result));
+		return sizeof(result);
+	}
+	if (from == typeHIRect && to == typeQDRectangle && size == sizeof(HIRect))
+	{
+		HIRect rect;
+		Rect result;
+
+		memcpy(&rect, data, sizeof(rect));
+		result.left = (SInt16) (SInt32) rect.origin.x;
+		result.top = (SInt16) (SInt32) rect.origin.y;
+		result.right = (SInt16) (SInt32) (rect.origin.x + rect.size.width);
+		result.bottom = (SInt16) (SInt32) (rect.origin.y + rect.size.height);
+		memcpy(out, &result, sizeof(result));
+		return sizeof(result);
+	}
+	if (from == typeQDRectangle && to == typeHIRect && size == sizeof(Rect))
+	{
+		Rect rect;
+		HIRect result;
+
+		memcpy(&rect, data, sizeof(rect));
+		result.origin.x = rect.left;
+		result.origin.y = rect.top;
+		result.size.width = rect.right - rect.left;
+		result.size.height = rect.bottom - rect.top;
+		memcpy(out, &result, sizeof(result));
+		return sizeof(result);
+	}
+	return 0;
+}
+
+// A parameter is given as the type it is asked for when that is not the type it was stored as, if the value can be
+// coerced: the points and rectangles above, and whatever the Apple Event Manager coerces (the numbers into one
+// another, text into other encodings). A program written for the QuickDraw form of the mouse location
+// (typeQDPoint) so gets the location of an event that holds the HIPoint. The type the caller gets back is the one
+// it asked for. A value that cannot be coerced is errAECoercionFail, and a wildcard desired type is not accepted.
 OSStatus GetEventParameter(EventRef inEvent, EventParamName inName, EventParamType inDesiredType, EventParamType* outActualType, ByteCount inBufferSize, ByteCount* outActualSize, void* outData)
 {
 	if (!inEvent)
@@ -522,9 +584,11 @@ OSStatus GetEventParameter(EventRef inEvent, EventParamName inName, EventParamTy
 
 	EventParamType type;
 	ByteCount size;
-	char derived[sizeof(HIPoint)];
+	char derived[sizeof(HIRect)];
+	char coerced[sizeof(HIRect)];
 	struct EventParameter* parameter = findParameter(inEvent, inName);
 	const void* data;
+	void* heap = NULL;
 
 	if (parameter)
 	{
@@ -537,20 +601,47 @@ OSStatus GetEventParameter(EventRef inEvent, EventParamName inName, EventParamTy
 	else
 		return eventParameterNotFoundErr;
 
+	if (inDesiredType != type)
+	{
+		if (inDesiredType == '****')
+			return paramErr;
+
+		ByteCount coercedSize = coerceGeometry(type, data, size, inDesiredType, coerced);
+
+		if (coercedSize != 0)
+			data = coerced;
+		else
+		{
+			AEDesc converted;
+
+			if (AECoercePtr(type, data, (Size) size, inDesiredType, &converted) != noErr)
+				return errAECoercionFail;
+			coercedSize = (ByteCount) AEGetDescDataSize(&converted);
+			heap = malloc(coercedSize ? coercedSize : 1);
+			if (!heap)
+			{
+				AEDisposeDesc(&converted);
+				return memFullErr;
+			}
+			if (coercedSize != 0)
+				AEGetDescData(&converted, heap, (Size) coercedSize);
+			AEDisposeDesc(&converted);
+			data = heap;
+		}
+		type = inDesiredType;
+		size = coercedSize;
+	}
+
 	if (outActualType)
 		*outActualType = type;
 	if (outActualSize)
 		*outActualSize = size;
 
-	// The parameter is only given out as the type it was stored as. A wildcard desired
-	// type is not accepted.
-	if (inDesiredType != type)
-		return inDesiredType == '****' ? paramErr : errAECoercionFail;
-
 	// A buffer that is too small gets the beginning of the value; the actual size says
 	// how much there is. Without a buffer only the size is returned.
 	if (outData)
 		memcpy(outData, data, inBufferSize < size ? inBufferSize : size);
+	free(heap);
 	return noErr;
 }
 
