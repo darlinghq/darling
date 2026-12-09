@@ -65,6 +65,11 @@ struct cfm_host {
 	   Memory Manager are; NULL if there is none. The classic 68k launch (classic_launch.h) reads its resources and allocates through
 	   it. May be NULL in a host that has no CarbonCore. */
 	cfm_routine (*find_routine)(void *ctx, const char *name);
+	/* Makes the guest addresses [0, length) a low-memory window served by the backing store at the guest address backing, a region
+	   that map returned: the guest's loads and stores there reach the backing store, as a classic program's accesses of the
+	   system's global variables do (no memory can be mapped at those addresses). Nonzero on success. May be NULL in a host
+	   that cannot serve such a window; the launch then goes on without one. */
+	int (*register_lowmem)(void *ctx, uint32_t backing, uint32_t length);
 };
 
 #endif

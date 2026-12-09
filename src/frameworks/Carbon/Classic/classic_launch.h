@@ -59,4 +59,10 @@ void classic_launch_free(struct classic_launch *l);
    CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
 
+/* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their
+   fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path
+   and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is
+   registered or the host cannot serve one; 0 after a message on err. */
+int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err);
+
 #endif

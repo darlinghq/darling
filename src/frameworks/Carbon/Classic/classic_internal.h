@@ -60,6 +60,10 @@ uint8_t *classic_lowmem_at(struct classic_image *img, const char *name, uint32_t
 enum classic_status classic_lowmem_init(struct classic_image *img, const struct classic_options *opt,
 	struct classic_error *err);
 
+/* Writes the initial values of the low-memory globals of a PowerPC (PEF) classic process into block, which is the memory at
+   address 0 (CLASSIC_LOWMEM_SIZE bytes, zeroed): CurApName (app_name, at most 31 bytes), ROM85 and SysEvtMask. */
+enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_name, struct classic_error *err);
+
 /* Marks all generated low-memory globals and both trap tables in bitmap (CLASSIC_LOWMEM_SIZE / 8 bytes). */
 void classic_lowmem_bitmap(uint8_t bitmap[CLASSIC_LOWMEM_SIZE / 8]);
 

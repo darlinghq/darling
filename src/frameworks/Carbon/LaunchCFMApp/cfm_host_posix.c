@@ -59,6 +59,22 @@ static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 		p->next = (uintptr_t)host;
 }
 
+/* The low-memory window (DARLING_EMU_PPC_LOWMEM_SYSCALL of mldr's emulation layer): a Linux system call, as libsystem_kernel
+   makes them (sc with the level 1), with the number in r0, the backing store in r3 and the size in r4; r3 is 0 on success. */
+#if defined(__ppc__)  /* only a PowerPC guest has the window */
+static int posix_register_lowmem(void *ctx, uint32_t backing, uint32_t length)
+{
+	(void)ctx;
+	register uint32_t r0 __asm__("r0") = 0x44430000u;
+	register uint32_t r3 __asm__("r3") = backing;
+	register uint32_t r4 __asm__("r4") = length;
+
+	__asm__ volatile(".long 0x44000022" : "+r"(r3) : "r"(r0), "r"(r4) : "memory", "cr0", "r5", "r6", "r7", "r8", "r9", "r10",
+		"r11", "r12", "ctr", "lr");
+	return r3 == 0;
+}
+#endif
+
 static int posix_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
 	(void)ctx;
@@ -158,7 +174,7 @@ static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *p
 static void posix_flush(void *ctx, uint32_t address, uint32_t length)
 {
 	(void)ctx; (void)address; (void)length;
-#if defined(__ppc__) || defined(__powerpc__)
+#if defined(__ppc__) || defined(__ppc__)
 	uint32_t at = address & ~31u, lines = (length + (address & 31u) + 31u) / 32u, i;
 
 	for (i = 0; i < lines; i++)
@@ -190,5 +206,9 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
-		.unmap = posix_unmap, .find_routine = posix_find_carboncore };
+		.unmap = posix_unmap, .find_routine = posix_find_carboncore,
+#if defined(__ppc__)
+		.register_lowmem = posix_register_lowmem,
+#endif
+	};
 }

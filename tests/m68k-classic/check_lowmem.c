@@ -35,6 +35,18 @@ int main(void)
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	classic_image_free(&img);
 
+	/* the globals of a PowerPC (PEF) process, in a block of its own */
+	{
+		static uint8_t block[CLASSIC_LOWMEM_SIZE];
+
+		CHECK("a PEF process block is filled", classic_lowmem_fill_process(block, "Some App", &err) == CLASSIC_OK);
+		CHECK("its CurApName is a Pascal string", block[0x910] == 8 && !memcmp(block + 0x911, "Some App", 8));
+		CHECK("its ROM85 and SysEvtMask are those of an image", classic_get16(block + 0x28E) == 0x7FFF
+			&& classic_get16(block + 0x144) == 0x00AE);
+		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
+		CHECK("a 32-character name of a PEF process is refused", classic_lowmem_fill_process(block,
+			"01234567890123456789012345678901", &err) == CLASSIC_ERR_ARG);
+	}
 	fx_init(&x);
 	x.opt.app_name = "0123456789012345678901234567890";  /* 31 characters: the longest Mac file name */
 	CHECK("a 31-character name is kept", build(&x, &img, &err) == CLASSIC_OK && img.lowmem.host[0x910] == 31);
