@@ -602,3 +602,142 @@ void str2dec(const char* s, short* ix, decimal* d, short* vp)
 	const char* rest = s + numberEnd;
 	*vp = rest[0] == 0 || ((rest[0] == 'e' || rest[0] == 'E') && (rest[1] == 0 || ((rest[1] == '+' || rest[1] == '-') && rest[2] == 0)));
 }
+
+// ---- The 80-bit extended format
+
+static uint16_t bigEndianWord(uint16_t v)
+{
+#if defined(__LITTLE_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+	return (uint16_t) ((v >> 8) | (v << 8));
+#else
+	return v;
+#endif
+}
+
+void dtox80(const double* x, extended80* x80)
+{
+	uint64_t bits;
+	memcpy(&bits, x, sizeof(bits));
+
+	uint16_t sign = (uint16_t) (bits >> 63) << 15;
+	int exp = (int) ((bits >> 52) & 0x7ff);
+	uint64_t frac = bits & ((1ull << 52) - 1);
+	uint16_t outExp;
+	uint64_t mant;
+
+	if (exp == 0x7ff)
+	{
+		// an infinity has only the integer bit, a NaN keeps its payload
+		outExp = 0x7fff;
+		mant = 0x8000000000000000ull | (frac << 11);
+	}
+	else if (exp == 0)
+	{
+		if (frac == 0)
+		{
+			outExp = 0;
+			mant = 0;
+		}
+		else
+		{
+			// a double subnormal is a normal number in this format
+			int shift = 0;
+			while (!(frac & (1ull << 52)))
+			{
+				frac <<= 1;
+				shift++;
+			}
+			outExp = (uint16_t) (1 - 1023 - shift + 16383);
+			mant = frac << 11;
+		}
+	}
+	else
+	{
+		outExp = (uint16_t) (exp - 1023 + 16383);
+		mant = 0x8000000000000000ull | (frac << 11);
+	}
+
+	x80->exp = (short) bigEndianWord((uint16_t) (sign | outExp));
+	for (int i = 0; i < 4; i++)
+		x80->man[i] = bigEndianWord((uint16_t) (mant >> (48 - 16 * i)));
+}
+
+double x80tod(const extended80* x80)
+{
+	uint16_t expWord = bigEndianWord((uint16_t) x80->exp);
+	uint64_t mant = 0;
+	for (int i = 0; i < 4; i++)
+		mant = (mant << 16) | bigEndianWord(x80->man[i]);
+
+	uint64_t sign = (uint64_t) (expWord >> 15) << 63;
+	int exp = expWord & 0x7fff;
+	uint64_t bits;
+
+	if (exp == 0x7fff)
+	{
+		uint64_t frac = (mant << 1) >> 12; // the payload of a NaN, below its integer and quiet bits
+		if ((mant << 1) == 0)
+			bits = sign | (0x7ffull << 52);
+		else
+			bits = sign | (0x7ffull << 52) | (1ull << 51) | frac;
+	}
+	else if (mant == 0)
+		bits = sign;
+	else
+	{
+		// normalize, so that the value is mant * 2^(e - 63) with the top bit of mant set
+		int shift = __builtin_clzll(mant);
+		mant <<= shift;
+		long e = (exp == 0 ? 1 : exp) - 16383 - shift;
+
+		if (e > 1023)
+			bits = sign | (0x7ffull << 52);
+		else
+		{
+			int drop = 11; // 64 bits of significand to the 53 of a double
+			if (e < -1022)
+				drop += (int) (-1022 - e);
+
+			uint64_t keep, rest, half;
+			if (drop >= 65)
+			{
+				keep = 0;
+				rest = 0;
+				half = 1;
+			}
+			else if (drop == 64)
+			{
+				keep = 0;
+				rest = mant;
+				half = 1ull << 63;
+			}
+			else
+			{
+				keep = mant >> drop;
+				rest = mant & ((1ull << drop) - 1);
+				half = 1ull << (drop - 1);
+			}
+			if (rest > half || (rest == half && (keep & 1)))
+				keep++;
+
+			if (e >= -1022)
+			{
+				if (keep == (1ull << 53))
+				{
+					keep >>= 1;
+					e++;
+				}
+				if (e > 1023)
+					bits = sign | (0x7ffull << 52);
+				else
+					bits = sign | ((uint64_t) (e + 1023) << 52) | (keep & ((1ull << 52) - 1));
+			}
+			else
+				bits = sign | keep; // a subnormal, which rounds up into the smallest normal number by itself
+		}
+	}
+
+	double rv;
+	memcpy(&rv, &bits, sizeof(rv));
+	return rv;
+}

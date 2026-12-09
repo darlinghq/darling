@@ -21,7 +21,19 @@ StringHandle GetString(short stringID);
 void GetIndString(Str255 theString, short strListID, short itemIndex);
 void StripDiacritics(Ptr textPtr, short len, ScriptCode script);
 void UppercaseStripDiacritics(Ptr textPtr, short len, ScriptCode script);
+// Mac Roman text is the text of smRoman and smSystemScript; other scripts convert only the ASCII letters
+void UppercaseText(char* textPtr, short len, ScriptCode script);
+void LowercaseText(char* textPtr, short len, ScriptCode script);
+// 0 if the texts are the same without regard to case and diacritical marks, else 1; itl2Handle is not used
+short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
 #endif
+
+// Pascal strings. The result of PLstrcpy and PLstrcat is the destination.
+StringPtr PLstrcpy(StringPtr str1, ConstStr255Param str2);
+StringPtr PLstrcat(StringPtr str1, ConstStr255Param str2);
+// The difference of the first bytes that differ, else -1 or 1 by length, 0 for equal strings
+short PLstrcmp(ConstStr255Param str1, ConstStr255Param str2);
+short PLstrlen(ConstStr255Param str);
 long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2, long len2);
 
 void c2pstrcpy(Str255 dst, const char* src);
