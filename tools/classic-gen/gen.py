@@ -298,8 +298,9 @@ def procinfo(f, ty):
 
 
 # fn=<Darling function>: serve the trap with that function; ptrs=<field>,...: record fields to translate; regs=<register>,...:
-# the argument registers of a trap that only an opaque Executor stub defines (the result is in D0)
-HINTS = ("fn", "ptrs", "regs")
+# the argument registers of a trap that only an opaque Executor stub defines (the result is in D0); sign=ok: the Darling function spells an
+# integer of the same width with the other signedness (a Carbon item index is unsigned where INTEGER is signed), which keeps the bits
+HINTS = ("fn", "ptrs", "regs", "sign")
 
 
 def read_mapping(path, traps):
