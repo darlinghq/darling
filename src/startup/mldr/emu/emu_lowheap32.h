@@ -54,6 +54,12 @@ size_t emu_lowheap32_footprint(void);
 // `hook` is called with each low-heap block that is freed (or that realloc may move), before it goes: the bridge keeps
 // copies of host objects and drops those of freed ones. It must not free what it is called for.
 void emu_lowheap32_set_free_hook(void (*hook)(void* p, size_t size));
+// While the calling thread is between these calls (they nest), malloc and its relatives serve it from the C library
+// instead of the low heap. For code that allocates while it holds a lock the low heap itself takes when it maps or
+// unmaps memory (the guest allocator's lock): the low heap holds its own lock across that map, so an allocation from
+// the low heap under the guest allocator's lock is a lock-order inversion.
+void emu_lowheap32_host_alloc_begin(void);
+void emu_lowheap32_host_alloc_end(void);
 
 #ifdef __cplusplus
 }
