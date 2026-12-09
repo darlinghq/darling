@@ -109,3 +109,20 @@ PostEvent	darling	IM's result codes and the system event mask, then Darling's Po
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
 OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
 FlushEvents	darling	Darling's FlushEvents	fn=ClassicFlushEvents
+# SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
+ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
+ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
+ROMlib_Fmulx	classic	SANE Pack4 arithmetic, plan task T6a
+ROMlib_Fdivx	classic	SANE Pack4 arithmetic, plan task T6a
+ROMlib_Fcmpx	classic	SANE Pack4 comparison, plan task T6a
+ROMlib_FcpXx	classic	SANE Pack4 signaling comparison, plan task T6a
+ROMlib_Fremx	classic	SANE Pack4 remainder, plan task T6a
+ROMlib_FnegX	classic	SANE Pack4 negate, plan task T6a
+ROMlib_FabsX	classic	SANE Pack4 absolute value, plan task T6a
+ROMlib_Fcpysgnx	classic	SANE Pack4 copy sign, plan task T6a
+ROMlib_FsqrtX	classic	SANE Pack4 square root, plan task T6a
+ROMlib_FnextX	classic	SANE Pack4 nextafter, plan task T6a
+ROMlib_FrintX	classic	SANE Pack4 round to integer, plan task T6a
+ROMlib_FtintX	classic	SANE Pack4 truncate to integer, plan task T6a
+ROMlib_FscalbX	classic	SANE Pack4 binary scale, plan task T6a
+ROMlib_FlogbX	classic	SANE Pack4 binary exponent, plan task T6a

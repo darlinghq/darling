@@ -26,7 +26,7 @@ target_compile_definitions(moira PUBLIC MOIRA_EMULATE_ICACHE=false MOIRA_EMULATE
 
 # libdarling-m68k.so: the C interface of emu_m68k.h. Only that interface is exported (emu_m68k.map), so that the
 # engine's operator new, whose blocks are above 4 GiB, never replaces the process's own.
-add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp)
+add_library(darling-m68k SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp)
 set_target_properties(darling-m68k PROPERTIES
 	CXX_STANDARD 20
 	CXX_STANDARD_REQUIRED ON
@@ -44,6 +44,12 @@ target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k Threads::Thread
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>"
 	SKIP_RETURN_CODE 77)
+
+add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
+target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k)
+add_test(NAME mldr_m68k_sane COMMAND mldr_m68k_sane_test)
+set_tests_properties(mldr_m68k_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
 
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.
@@ -70,6 +76,13 @@ if (TARGET classic_image)
 	target_link_libraries(classic_trace_test PRIVATE darling-m68k classic_image)
 	add_test(NAME classic_trace COMMAND classic_trace_test)
 	set_tests_properties(classic_trace PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
+
+	add_executable(classic_sane_test ${M68K_ROOT}/tests/m68k-classic/check_sane.c)
+	target_include_directories(classic_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_sane_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_sane_test PRIVATE darling-m68k classic_image)
+	add_test(NAME classic_sane COMMAND classic_sane_test)
+	set_tests_properties(classic_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
