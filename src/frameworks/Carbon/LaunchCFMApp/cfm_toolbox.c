@@ -39,6 +39,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlData", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
+	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");
