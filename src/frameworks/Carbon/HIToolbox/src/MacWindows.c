@@ -101,6 +101,9 @@ struct OpaqueWindowPtr
 	int stripHeight;         // the menu strip above the content (part of the window system's window), 0 for none
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
+	bool appModal;           // BeginAppModalStateForWindow() is in effect
+	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
+	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
 	SInt16 kind;             // GetWindowKind()
 	RGBColor contentColor;
@@ -121,6 +124,7 @@ static struct OpaqueWindowPtr* g_windows;     // front to back
 static struct OpaqueWindowPtr* g_activeWindow;
 static struct OpaqueWindowPtr* g_mouseGrab;   // the window that got the mouse down, until the button is up
 static bool g_eventProcRegistered;
+static struct OpaqueWindowPtr* g_appModalWindow; // the window that is application modal, NULL for none
 static WindowRef g_userFocusWindow; // set by SetUserFocusWindow, NULL for kUserFocusAuto
 static CGSWindowID g_keyWindow;     // the window of the process that has the keyboard focus, 0 for none
 static bool g_focusCheckQueued;
@@ -949,6 +953,8 @@ static void destroyWindow(WindowRef window)
 		g_userFocusWindow = NULL;
 	if (g_mouseGrab == window)
 		g_mouseGrab = NULL;
+	if (g_appModalWindow == window)
+		g_appModalWindow = NULL;
 
 	CGSReleaseWindow(connection(), window->cgsWindow);
 
@@ -1216,6 +1222,132 @@ WindowRef GetNextWindow(WindowRef window)
 	}
 	pthread_mutex_unlock(&g_lock);
 	return next;
+}
+
+WindowRef GetWindowList(void)
+{
+	pthread_mutex_lock(&g_lock);
+	WindowRef first = g_windows;
+	pthread_mutex_unlock(&g_lock);
+	return first;
+}
+
+WindowRef GetNextWindowOfClass(WindowRef inWindow, WindowClass inWindowClass, Boolean mustBeVisible)
+{
+	WindowRef next = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	if (isLive(inWindow))
+	{
+		for (next = inWindow->next; next; next = next->next)
+		{
+			if ((inWindowClass == kAllWindowClasses || next->windowClass == inWindowClass) && (!mustBeVisible || next->visible))
+				break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return next;
+}
+
+void GetWTitle(WindowRef window, Str255 title)
+{
+	title[0] = 0;
+	if (IsValidWindowPtr(window) && window->title)
+		CFStringGetPascalString(window->title, title, 256, kCFStringEncodingMacRoman);
+}
+
+OSStatus BeginAppModalStateForWindow(WindowRef inWindow)
+{
+	if (!IsValidWindowPtr(inWindow))
+		return errInvalidWindowPtr;
+	// QUIRK: an invisible window cannot become application modal: windowWrongStateErr. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+	// Test: tests/src/carbon_app_modal.c
+	if (!inWindow->visible)
+		return windowWrongStateErr;
+	if (inWindow->appModal)
+		return windowAppModalStateAlreadyExistsErr;
+	inWindow->appModal = true;
+	g_appModalWindow = inWindow;
+	if (!inWindow->active && canActivate(inWindow))
+		SelectWindow(inWindow);
+	return noErr;
+}
+
+// QUIRK: ending the state of a window that is not application modal is not an error (the reference lists
+// windowNoAppModalStateErr). Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+// Test: tests/src/carbon_app_modal.c
+OSStatus EndAppModalStateForWindow(WindowRef inWindow)
+{
+	if (!IsValidWindowPtr(inWindow))
+		return errInvalidWindowPtr;
+	if (inWindow->appModal)
+	{
+		inWindow->appModal = false;
+		if (g_appModalWindow == inWindow)
+		{
+			// the window that was modal before it, if there is one, is modal again
+			g_appModalWindow = NULL;
+			for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+			{
+				if (w->appModal)
+				{
+					g_appModalWindow = w;
+					break;
+				}
+			}
+		}
+	}
+	return noErr;
+}
+
+OSStatus QuitAppModalLoopForWindow(WindowRef inWindow)
+{
+	if (!IsValidWindowPtr(inWindow))
+		return errInvalidWindowPtr;
+	// Without a loop running there is nothing to quit: the call is no error and does not stay for a loop that starts later
+	// (observed on Mac OS X 10.14.4 (i386) (tier 2), tests/src/carbon_window_manager_calls.c)
+	if (inWindow->appModalRunning)
+	{
+		inWindow->appModalQuit = true;
+		// wakes the loop of RunAppModalLoopForWindow() out of its wait
+		QuitEventLoop(GetCurrentEventLoop());
+	}
+	return noErr;
+}
+
+// Makes the window application modal (unless it is already) and handles the events of the application until
+// QuitAppModalLoopForWindow() is called for the window; the state ends with the loop if this call began it.
+OSStatus RunAppModalLoopForWindow(WindowRef inWindow)
+{
+	OSStatus status = BeginAppModalStateForWindow(inWindow);
+	bool began = status == noErr;
+
+	if (status != noErr && status != windowAppModalStateAlreadyExistsErr)
+		return status;
+
+	inWindow->appModalQuit = false;
+	inWindow->appModalRunning = true;
+	while (!inWindow->appModalQuit && IsValidWindowPtr(inWindow))
+	{
+		EventRef event;
+		OSStatus received = ReceiveNextEvent(0, NULL, kEventDurationForever, true, &event);
+
+		if (received == noErr)
+		{
+			SendEventToEventTarget(event, GetEventDispatcherTarget());
+			ReleaseEvent(event);
+		}
+		else if (received == eventLoopQuitErr && !inWindow->appModalQuit)
+			break; // the application's event loop was quit: this one ends with it
+	}
+	if (IsValidWindowPtr(inWindow))
+	{
+		inWindow->appModalRunning = false;
+		if (began)
+			EndAppModalStateForWindow(inWindow);
+	}
+	return noErr;
 }
 
 Boolean IsWindowActive(WindowRef window)
@@ -2654,7 +2786,23 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 		if (!focus)
 			return eventNotHandledErr;
-		return SendEventToEventTargetWithOptions(event, focus->target, kEventTargetDontPropagate);
+
+		OSStatus result = SendEventToEventTargetWithOptions(event, focus->target, kEventTargetDontPropagate);
+
+#ifndef __LP64__
+		// A key that nothing took: the default and cancel buttons of the window
+		if (result == eventNotHandledErr && eventClass == kEventClassKeyboard && kind == kEventRawKeyDown)
+		{
+			char character = 0;
+			UInt32 modifiers = 0;
+
+			GetEventParameter(event, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(character), NULL, &character);
+			GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+			if (_HIControlsHandleButtonKey(focus, modifiers, character))
+				return noErr;
+		}
+#endif
+		return result;
 	}
 
 	// The mouse
@@ -2671,6 +2819,14 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		window = g_mouseGrab;
 	if (!window)
 		return eventNotHandledErr;
+
+	// The other windows of the application take no clicks while a window is application modal
+	if (g_appModalWindow && window != g_appModalWindow)
+	{
+		if (kind == kEventMouseDown && IsValidWindowPtr(g_appModalWindow))
+			SelectWindow(g_appModalWindow);
+		return noErr;
+	}
 
 	if (kind == kEventMouseDown)
 	{

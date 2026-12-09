@@ -227,6 +227,18 @@ WindowRef GetUserFocusWindow(void);
 WindowRef FrontNonFloatingWindow(void);
 WindowRef ActiveNonFloatingWindow(void);
 WindowRef GetNextWindow(WindowRef window);
+// The first window of the window list: the frontmost one of all the windows, hidden ones too
+WindowRef GetWindowList(void);
+// The next window behind inWindow of the class (any class for kAllWindowClasses), a visible one if mustBeVisible
+WindowRef GetNextWindowOfClass(WindowRef inWindow, WindowClass inWindowClass, Boolean mustBeVisible);
+// The title as a Pascal string in Mac Roman, empty for a window without a title
+void GetWTitle(WindowRef window, Str255 title);
+// Application modality: while a window is application modal, the other windows of the application take no mouse clicks.
+// Begin needs a visible window; Run runs an event loop for the window until Quit is called for it.
+OSStatus BeginAppModalStateForWindow(WindowRef inWindow);
+OSStatus EndAppModalStateForWindow(WindowRef inWindow);
+OSStatus RunAppModalLoopForWindow(WindowRef inWindow);
+OSStatus QuitAppModalLoopForWindow(WindowRef inWindow);
 Boolean IsWindowActive(WindowRef window);
 OSStatus ActivateWindow(WindowRef window, Boolean inActivate);
 

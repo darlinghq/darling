@@ -45,6 +45,23 @@ typedef UInt32 ControlFeatures;
 typedef UInt16 ControlSize;
 typedef OSType ControlPropertyTag;
 typedef SInt16 ControlFocusPart;
+#ifndef __LP64__
+// Keyboard focus: the control with the focus gets the keyboard events. A control keeps it while hidden or deactivated.
+// SetKeyboardFocus with kControlFocusNoPart clears the focus of that control.
+OSErr SetKeyboardFocus(WindowRef inWindow, ControlRef inControl, ControlFocusPart inPart);
+OSErr GetKeyboardFocus(WindowRef inWindow, ControlRef* outControl);
+OSErr ClearKeyboardFocus(WindowRef inWindow);
+// Advance and Reverse skip the hidden and deactivated controls and the ones that cannot take the focus
+OSErr AdvanceKeyboardFocus(WindowRef inWindow);
+OSErr ReverseKeyboardFocus(WindowRef inWindow);
+// The default button is clicked by Return and Enter, the cancel button by Escape and Command-period
+OSStatus SetWindowDefaultButton(WindowRef inWindow, ControlRef inControl);
+OSStatus GetWindowDefaultButton(WindowRef inWindow, ControlRef* outControl);
+OSStatus SetWindowCancelButton(WindowRef inWindow, ControlRef inControl);
+OSStatus GetWindowCancelButton(WindowRef inWindow, ControlRef* outControl);
+struct OpaqueMenuRef;
+void SetControlPopupMenuHandle(ControlRef control, struct OpaqueMenuRef* popupMenu);
+#endif
 typedef SInt16 ControlVariant;
 typedef SInt32 ControlProcID;
 typedef UInt32 ControlNavigationDirection;
