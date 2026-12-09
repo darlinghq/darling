@@ -461,7 +461,14 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 #else
 		// a big-endian image (PowerPC) is not i386
 		if (!big_endian_guest_in_process(magic == MH_CIGAM))
+		{
+			if (magic == MH_CIGAM)
+			{
+				fprintf(stderr, "mldr: cannot run the PowerPC program %s: this Darling was built without PowerPC support\n", path);
+				exit(1);
+			}
 			require_i386_in_process();
+		}
 		lseek(fd, 0, SEEK_SET);
 		load32(fd, expect_dylinker, lr);
 #endif
@@ -578,7 +585,16 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 		load32(fd, expect_dylinker, lr);
 #else
 		if (!big_endian_guest_in_process(slice.cputype == CPU_TYPE_POWERPC))
+		{
+			// a PowerPC slice that this build cannot run (no PowerPC guest): not an i386 program
+			if (slice.cputype == CPU_TYPE_POWERPC)
+			{
+				fprintf(stderr, "mldr: cannot run the PowerPC program %s: this Darling was built without PowerPC support\n",
+					exec_path ? exec_path : "(unknown)");
+				exit(1);
+			}
 			require_i386_in_process();
+		}
 		load32(fd, expect_dylinker, lr);
 #endif
 	}

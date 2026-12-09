@@ -3,6 +3,8 @@ project(mldr)
 cmake_minimum_required(VERSION 3.13)
 
 include_directories(include)
+# Darling's private commpage capability bits (darling/commpage_caps.h)
+include_directories(${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include)
 
 set_source_files_properties(${CMAKE_BINARY_DIR}/src/external/darlingserver/src/rpc.c PROPERTIES
 	GENERATED TRUE
