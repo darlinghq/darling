@@ -124,6 +124,32 @@ if (DARLING_PPC_PYTHON3)
 	endforeach ()
 endif ()
 
+# Every thin ppc slice of a build of ppc-slices, loaded the way dlopen(RTLD_NOW) loads it: the libraries it needs have to
+# have ppc images, and what it leaves for run time has to be defined by an image it loads (known gaps: allow.txt)
+if (DARLING_PPC_PYTHON3)
+	add_test(NAME ppc_undefined_symbols
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/ppc-undefined-symbols.py"
+			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
+			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/allow.txt"
+			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
+	# its two failure modes: with the known gaps unlisted they are found, and a listed gap that is not there is stale
+	add_test(NAME ppc_undefined_symbols_unlisted
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/ppc-undefined-symbols.py"
+			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
+			"--triple=${DARLING_PPC_TRIPLE}"
+			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
+	file(READ "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/allow.txt" _darling_ppc_allow)
+	file(WRITE "${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
+		"${_darling_ppc_allow}/usr/lib/libSystem.B.dylib _darling_no_such_symbol\n")
+	add_test(NAME ppc_undefined_symbols_stale
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/ppc-undefined-symbols.py"
+			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
+			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
+			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
+	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* unresolved,")
+	set_tests_properties(ppc_undefined_symbols_stale PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* stale allow entries")
+endif ()
+
 message(STATUS "ppc slice: GCC ${DARLING_PPC_GCC}, lipo ${DARLING_PPC_LIPO}, ld64 ${DARLING_PPC_LD}")
 
 # The DEPFILE paths the functions below pass are absolute, as the NEW behaviour of CMP0116 expects
