@@ -105,9 +105,10 @@ static uint32_t wrap_slot(const struct dlsym32_slot* want, char* err_out, size_t
 // which read the same in either byte order
 static bool pointers_are_bytes(const char* name)
 {
-	// free and realloc only hand back the address of a block the host allocator gave out; they never look into it
+	// free and realloc only hand back the address of a block the host allocator gave out; they never look into it.
+	// memfd_create takes the name of the file (bytes)
 	static const char* const names[] = { "eglGetProcAddress", "glXGetProcAddress", "glXGetProcAddressARB", "free",
-		"realloc" };
+		"realloc", "memfd_create" };
 	for (size_t i = 0; name && i < sizeof(names) / sizeof(names[0]); i++)
 		if (strcmp(name, names[i]) == 0)
 			return true;

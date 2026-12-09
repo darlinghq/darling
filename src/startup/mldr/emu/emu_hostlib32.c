@@ -1680,9 +1680,8 @@ const char* emu_hostlib32_unsupported(const struct emu_hl_library* lib, uint16_t
 	const struct emu_hl_type* f = ty(lib, fn_type);
 	if (f->kind != EMU_HL_FUNCTION)
 		return "not a function";
-	// the thunks of these libraries (emu_hostlib32_wayland.c) and the data they exchange have not been made to work with
-	// a big-endian guest yet
-	static const char* const not_for_ppc[] = { "wayland_client", "wayland_cursor", "wayland_egl", "pipewire" };
+	// the data this library exchanges has not been made to work with a big-endian guest yet
+	static const char* const not_for_ppc[] = { "pipewire" };
 	for (size_t i = 0; GABI == EMU_HL_ABI_PPC32 && i < sizeof(not_for_ppc) / sizeof(not_for_ppc[0]); i++)
 		if (strcmp(lib->name, not_for_ppc[i]) == 0)
 			return "a library not yet bridged for ppc code";
