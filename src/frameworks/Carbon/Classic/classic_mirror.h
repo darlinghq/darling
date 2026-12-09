@@ -22,6 +22,7 @@
 #include "classic_grafport.h"
 #include "classic_lm.h"
 #include "classic_mem.h"
+#include "classic_menus_record.h"
 
 struct classic_mirror {
 	const struct classic_carbon *carbon;
@@ -32,6 +33,9 @@ struct classic_mirror {
 	int16_t cur_map, mem_err, res_err;
 	uint8_t res_load;
 	uint32_t the_zone;
+	/* the Menu Manager's records (classic_menus.c): run around the traps classic_menus_trap names; NULL where there are none */
+	void (*menus_before)(void);
+	void (*menus_after)(void);
 };
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */
@@ -49,8 +53,14 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 
 	if (!g)
 		return NULL;
+	int menus = m->menus_before != NULL && m->menus_after != NULL && classic_menus_trap(trap_word);
+
 	classic_mirror_before(m);
+	if (menus)
+		m->menus_before();
 	g->fn(env, regs);
+	if (menus)
+		m->menus_after();
 	classic_mirror_after(m);
 	return g;
 }

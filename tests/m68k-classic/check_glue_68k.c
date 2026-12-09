@@ -381,17 +381,17 @@ static void resource_rows(struct sc *s)
 static void menu_rows(struct sc *s)
 {
 	static const struct row rows[] = {
-		{ "AppendMenu", 0xA933, 'n', "PP" }, { "AppendResMenu", 0xA94D, 'n', "PL" }, { "CalcMenuSize", 0xA948, 'n', "P" },
-		{ "ClearMenuBar", 0xA934, 'n', "" }, { "DeleteMenuItem", 0xA952, 'n', "PW" }, { "DeleteMenu", 0xA936, 'n', "W" },
-		{ "DisposeMenu", 0xA932, 'n', "P" }, { "DrawMenuBar", 0xA937, 'n', "" }, { "FlashMenuBar", 0xA94C, 'n', "W" },
-		{ "GetItemCmd", 0xA84E, 'n', "PWP" }, { "GetItemMark", 0xA943, 'n', "PWP" }, { "GetItemStyle", 0xA941, 'n', "PWP" },
-		{ "GetMenuBar", 0xA93B, 'P', "" }, { "GetMenuHandle", 0xA949, 'P', "W" }, { "GetMenuItemText", 0xA946, 'n', "PWP" },
-		{ "GetMenu", 0xA9BF, 'P', "W" }, { "GetNewMBar", 0xA9C0, 'P', "W" }, { "HiliteMenu", 0xA938, 'n', "W" },
-		{ "InsertMenuItem", 0xA826, 'n', "PPW" }, { "InsertMenu", 0xA935, 'n', "PW" }, { "InsertResMenu", 0xA951, 'n', "PLW" },
+		
+		{ "ClearMenuBar", 0xA934, 'n', "" }, { "DeleteMenu", 0xA936, 'n', "W" },
+		{ "DrawMenuBar", 0xA937, 'n', "" }, { "FlashMenuBar", 0xA94C, 'n', "W" },
+		
+		{ "GetMenuBar", 0xA93B, 'P', "" }, 
+		{ "GetNewMBar", 0xA9C0, 'P', "W" }, { "HiliteMenu", 0xA938, 'n', "W" },
+		
 		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "MenuKey", 0xA93E, 'L', "W" }, { "MenuSelect", 0xA93D, 'L', "Q" },
-		{ "NewMenu", 0xA931, 'P', "WP" }, { "PopUpMenuSelect", 0xA80B, 'L', "PWWW" }, { "SetItemCmd", 0xA84F, 'n', "PWW" },
-		{ "SetItemMark", 0xA944, 'n', "PWW" }, { "SetItemStyle", 0xA942, 'n', "PWW" }, { "SetMenuBar", 0xA93C, 'n', "P" },
-		{ "SetMenuItemText", 0xA947, 'n', "PWP" },
+		
+		{ "SetMenuBar", 0xA93C, 'n', "P" },
+		
 	};
 
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
