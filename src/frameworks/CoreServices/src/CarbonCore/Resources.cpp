@@ -1279,6 +1279,9 @@ void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 
 	std::string cname((char*) &name[1], name[0]);
 	g_currentResources->add(type, resId, cname.c_str(), data);
+	// The Resource Manager reports a successful call in ResError, which the failure of an earlier one (a GetResource that found
+	// nothing) must not leave behind.
+	g_lastError = noErr;
 }
 
 void ReadPartialResource(Handle res, long offset, void* buffer, long count)
