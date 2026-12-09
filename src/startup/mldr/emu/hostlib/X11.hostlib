@@ -61,6 +61,7 @@ fn XSetWMHints 3:in
 fn XSetWMNormalHints 3:in
 fn XSetWMSizeHints 3:in
 fn XSetWMProtocols 3:in 3:count=4
+fn XInternAtoms 2:in 2:count=3 5:out 5:count=3
 fn XRestackWindows 2:in 2:count=3
 
 # arrays of the given length (an argument): their elements are the same bytes for i386 code, but not for ppc code,
