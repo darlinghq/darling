@@ -53,6 +53,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c
+				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c
 				${classic_dir}/classic_trapcall.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_events.c
 				${classic_dir}/classic_run.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c
 				${classic_gen_dir}/classic_glue_gen.c)

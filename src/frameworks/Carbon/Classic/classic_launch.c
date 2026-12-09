@@ -11,6 +11,7 @@
 #ifdef CLASSIC_RUN_LOOP
 #include "classic_run.h"
 #include "classic_init.h"
+#include "classic_menus.h"
 #include "classic_qd_carbon.h"
 #endif
 
@@ -248,6 +249,9 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	classic_grafport_install(&l->qd);
 	classic_mirror_attach_qd(&l->mirror, &l->qd);
+	l->mirror.menus_before = classic_menus_before;
+	l->mirror.menus_after = classic_menus_after;
+	classic_menus_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
 #endif
 	return 0;

@@ -322,41 +322,47 @@ UniqueID	darling
 UpdateResFile	darling
 UseResFile	darling
 WriteResource	darling
-# The Menu Manager calls on MenuHandles and the menu bar (the 32-bit menu calls of HIToolbox, MenusClassic.c, Menus.c and MenuTracking.m). The
-# menu handle is Carbon's menu object, not a MenuInfo record: a 68k program that reads fields through a MenuHandle (menuID, enableFlags) does
-# not see them. EnableItem, DisableItem, CheckItem, SetItem, GetItem, CountMItems, AddResMenu, GetMHandle and SetItemIcon need adapters
-# (Carbon spells the item as an unsigned index and names them differently) and stay todo.
-AppendMenu	darling
-AppendResMenu	darling
-CalcMenuSize	darling
+# The Menu Manager calls on MenuHandles and the menu bar. A MenuHandle is a Memory Manager handle to a MenuInfo record (menuID, menuWidth,
+# menuHeight, enableFlags, the title) that classic_menus.c keeps in step with the Carbon menu around every Menu Manager and event trap; the
+# rows are the classic layer's own, translating the handle (HIToolbox's MenusClassic.c, Menus.c and MenuTracking.m are under them).
+CheckItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_CheckItem ptrs=none
+CountMItems	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_CountMItems ptrs=none
+DisableItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_DisableItem ptrs=none
+EnableItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_EnableItem ptrs=none
+GetItemIcon	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemIcon ptrs=none
+SetItemIcon	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemIcon ptrs=none
+SetMenuFlash	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetMenuFlash ptrs=none
+AppendMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_AppendMenu ptrs=none
+AppendResMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_AppendResMenu ptrs=none
+CalcMenuSize	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_CalcMenuSize ptrs=none
 ClearMenuBar	darling
-DeleteMenuItem	darling		sign=ok
+DeleteMenuItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_DeleteMenuItem ptrs=none
 DeleteMenu	darling
-DisposeMenu	darling
+DisposeMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_DisposeMenu ptrs=none
 DrawMenuBar	darling
 FlashMenuBar	darling
-GetItemCmd	darling		sign=ok
-GetItemMark	darling		sign=ok
-GetItemStyle	darling		sign=ok
+GetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemCmd ptrs=none
+GetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemMark ptrs=none
+GetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemStyle ptrs=none
 GetMenuBar	darling
-GetMenuHandle	darling
-GetMenuItemText	darling		sign=ok
-GetMenu	darling
+GetMenuHandle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenuHandle ptrs=none
+GetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenuItemText ptrs=none
+GetMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenu ptrs=none
 GetNewMBar	darling
 HiliteMenu	darling
-InsertMenuItem	darling		sign=ok
-InsertMenu	darling
-InsertResMenu	darling		sign=ok
+InsertMenuItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenuItem ptrs=none
+InsertMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenu ptrs=none
+InsertResMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertResMenu ptrs=none
 InvalMenuBar	darling
 MenuKey	darling		sign=ok
 MenuSelect	darling		sign=ok
-NewMenu	darling
-PopUpMenuSelect	darling		sign=ok
-SetItemCmd	darling		sign=ok
-SetItemMark	darling		sign=ok
-SetItemStyle	darling		sign=ok
+NewMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_NewMenu ptrs=none
+PopUpMenuSelect	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_PopUpMenuSelect ptrs=none
+SetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemCmd ptrs=none
+SetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemMark ptrs=none
+SetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemStyle ptrs=none
 SetMenuBar	darling
-SetMenuItemText	darling		sign=ok
+SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetMenuItemText ptrs=none
 # The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics and
 # FMSwapFont take records with data pointers and stay todo.
 GetFNum	darling
