@@ -28,6 +28,12 @@ IDENT = re.compile(r"[A-Za-z_]\w*")
 SMALL_INTS = {"int8_t": "(int8_t)-1", "uint8_t": "(uint8_t)0xFF", "int16_t": "(int16_t)-1", "uint16_t": "(uint16_t)0xFFFF"}
 
 
+def is_own(fn):
+    """A function of the classic layer itself (Classic/classic_*.c), linked with the glue: it works on the state of a 68k launch, so
+    the glue of a trap served by one is not used for 68k routines inside a PowerPC application (Mixed Mode)."""
+    return fn.startswith("classic_") or fn.startswith("Classic")
+
+
 class GlueError(ValueError):
     """A trap marked `darling` whose signature the glue cannot serve yet."""
 
@@ -52,8 +58,10 @@ def ret_assign(reg, ctype, value):
 
 
 class Glue:
-    def __init__(self, ty, hints):
+    def __init__(self, ty, hints, late_bind=False):
         self.ty, self.hints = ty, hints
+        self.late_bind = late_bind
+        self.own_rows = set()  # traps whose function is the classic layer's own (classic_*, Classic*): they need the 68k launch state
         self.protos = {}
         self.sigs = {}  # function name -> (result type, argument types), for emit_mocks
         self.checks = []  # per trap: what the ppc-slice check asserts about Darling's declarations
@@ -108,6 +116,8 @@ class Glue:
         fn = h.get("fn", name)
         if not IDENT.fullmatch(fn):
             raise GlueError("%s: fn=%r is not a C identifier" % (name, fn))
+        if is_own(fn):
+            self.own_rows.add(name)
         opaque = [] if h.get("ptrs") == "none" else None
         names = [] if opaque is not None else [n for n in h.get("ptrs", "").split(",") if n]
         if h.get("ptrs") is not None and not names and opaque is None:
@@ -233,6 +243,30 @@ class Glue:
                 self.declare("MemError", "int16_t", [])
         return out
 
+    def prototypes(self):
+        """The declarations of the functions the glue calls. Late bound (late_bind): a Darling function of Carbon is not linked into
+        the program that runs the glue (LaunchCFMApp finds the frameworks at run time, as a PEF program's imports are), so each is
+        called through a pointer that classic_glue_import (classic_glue.h) finds by name the first time it is needed; the classic
+        layer's own functions are linked and called directly."""
+        if not self.late_bind:
+            return sorted(self.protos.values())
+        out = ["extern void (*classic_glue_import(const char *name))(void);"]
+        for fn in sorted(self.protos):
+            if is_own(fn):
+                out.append(self.protos[fn])
+                continue
+            ret, args = self.sigs[fn]
+            types = ", ".join(args) or "void"
+            names = ", ".join("a%d" % i for i in range(len(args)))
+            params = ", ".join(decl(t, "a%d" % i) for i, t in enumerate(args)) or "void"
+            call = "p(%s)" % names
+            out.append("static %s\n{\n\tstatic %s;\n\tif (!p)\n\t\tp = (%s)classic_glue_import(\"%s\");\n\t%s\n}" % (
+                decl(ret, "classic_late_%s(%s)" % (fn, params)), decl(ret, "(*p)(%s)" % types),
+                "%s(*)(%s)" % (ret, types),
+                fn, call + ";" if ret == "void" else "return " + call + ";"))
+            out.append("#define %s classic_late_%s" % (fn, fn))
+        return out
+
     def emit(self, traps):
         """The whole generated C file for the traps with status darling."""
         funcs, rows, seen = [], [], {}
@@ -245,8 +279,8 @@ class Glue:
                 raise GlueError("%s and %s have the same trap word %04X" % (seen[key], t["name"], t["word"]))
             seen[key] = t["name"]
             funcs.append(self.trap(t))
-            rows.append('\t{"%s", 0x%04X, 0x%04X, cg_%s},' % (t["name"], t["word"], mask, t["name"]))
-        return "\n".join([HEADER] + sorted(self.protos.values()) + [""] + funcs + [
+            rows.append('\t{"%s", 0x%04X, 0x%04X, cg_%s, %d},' % (t["name"], t["word"], mask, t["name"], t["name"] in self.own_rows))
+        return "\n".join([HEADER] + self.prototypes() + [""] + funcs + [
             "const struct classic_glue classic_glue_table[] = {"] + rows + ["\t{0}", "};",
             "const size_t classic_glue_count = %d;" % len(rows), ""])
 

@@ -101,6 +101,11 @@ static int wr(struct cfm_mm68k *mm, uint32_t address, unsigned size, uint32_t va
 	return 1;
 }
 
+uint32_t cfm_mm68k_lowmem(const struct cfm_mm68k *mm)
+{
+	return lowmem_block(mm);
+}
+
 uint32_t cfm_mm68k_read32(struct cfm_mm68k *mm, uint32_t address)
 {
 	uint32_t v = 0;

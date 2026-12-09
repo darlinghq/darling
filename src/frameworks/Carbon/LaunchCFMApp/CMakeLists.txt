@@ -27,9 +27,21 @@ if (EXISTS ${classic_defs})
 			set(classic_gen_headers ${classic_gen_dir}/classic_traps.h ${classic_gen_dir}/classic_lowmem.h
 				${classic_gen_dir}/classic_layouts.h ${classic_gen_dir}/classic_procinfo.h)
 			file(GLOB _classic_defs_files ${classic_defs}/*.yaml)
-			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv
+			# the Darling headers the check of the glue compiles against (the list of ../Classic/CMakeLists.txt)
+			set(classic_check_header_args "")
+			foreach (h CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h
+					classic_gestalt.h classic_mem.h classic_events.h classic_grafport.h CarbonCore/ToolUtils.h CarbonCore/FixMath.h
+					CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h)
+				list(APPEND classic_check_header_args --check-header ${h})
+			endforeach ()
+			# The glue of the traps a Darling function serves is compiled into LaunchCFMApp, late bound: the Darling functions it calls are
+			# found by name when a trap first needs one (cfm_native_m68k.c), as LaunchCFMApp links no framework.
+			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv ${classic_gen_dir}/classic_glue_gen.c
+					${classic_gen_dir}/classic_glue_check.c
 				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs}
 					--out ${classic_gen_dir} --mapping ${classic_dir}/trap-status.tsv
+					--glue ${classic_gen_dir}/classic_glue_gen.c --late-bind --check ${classic_gen_dir}/classic_glue_check.c
+					${classic_check_header_args}
 				DEPENDS ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py ${CMAKE_SOURCE_DIR}/tools/classic-gen/layout.py
 					${CMAKE_SOURCE_DIR}/tools/classic-gen/glue.py ${classic_dir}/trap-status.tsv ${_classic_defs_files}
 				COMMENT "classic-gen: trap and low-memory tables for LaunchCFMApp"
@@ -41,9 +53,10 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c
-				${classic_dir}/classic_trapcall.c)
+				${classic_dir}/classic_trapcall.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_events.c
+				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
-			set(classic_depends ${classic_gen_headers})
+			set(classic_depends ${classic_gen_headers} ${classic_gen_dir}/classic_glue_gen.c ${classic_gen_dir}/classic_glue_check.c)
 		endif ()
 	endif ()
 endif ()
@@ -58,6 +71,7 @@ darling_ppc_executable(LaunchCFMApp
 		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
+	DEFINITIONS -DCLASSIC_LATE_BIND
 	COMPILE_DEPENDS ${classic_depends}
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
 		${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/m68k
@@ -66,6 +80,17 @@ darling_ppc_executable(LaunchCFMApp
 	LINK_OPTIONS -pie
 	START_FILE crt1.10.5
 	LIBRARIES system)
+
+# The check of the glue against Darling's own headers (tools/classic-gen --check): _Static_asserts on the offsets of the parameter block
+# fields the glue translates and on the size and signedness of every argument and result of the Darling functions it calls. It
+# compiles only if Darling's declarations are what the glue assumes, so a change to a header or to the trap list that breaks the
+# glue breaks the build. Nothing is linked from it.
+if (classic_depends)
+	darling_ppc_object_file(classic_glue_check
+		SOURCES ${classic_gen_dir}/classic_glue_check.c
+		OUTPUT_NAME classic_glue_check.o
+		INCLUDE_DIRECTORIES ${classic_includes} ${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore)
+endif ()
 
 # darling_ppc_executable() makes a target that is not part of all
 add_custom_target(LaunchCFMApp_build ALL)

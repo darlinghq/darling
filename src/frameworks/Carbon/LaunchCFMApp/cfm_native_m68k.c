@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cfm_mm68k.h"
+#include "classic_glue.h"
 #include "classic_toolbox.h"
 #include "classic_trapcall.h"
 
@@ -33,10 +34,44 @@ static int trap_named(void *ctx, const char *name, const uint32_t args[8], uint3
 	return cfm_bridge_call_named(&n->env, name, args, r3, &m) == 1;
 }
 
+/* The Darling functions the generated trap glue (Classic/classic_glue.h) calls are found by name in the Toolbox images, the first time a trap needs
+   one: this program links no framework. A name that is not there gives a routine that returns 0, after saying so. */
+static const struct cfm_host *import_host;
+
+static void unresolved_import(void)
+{
+}
+
+void (*classic_glue_import(const char *name))(void)
+{
+	cfm_native_fn found = import_host != NULL ? cfm_native_find_in_toolbox((void *)(uintptr_t)import_host, name) : NULL;
+
+	if (found != NULL)
+		return found;
+	fprintf(stderr, "LaunchCFMApp: the Darling function %s, which a 68K trap calls, is not in the Toolbox images; the trap does nothing\n", name);
+	return unresolved_import;
+}
+
+void *classic_glue_import_data(const char *name)
+{
+	return (void *)(uintptr_t)(import_host != NULL ? cfm_native_find_in_toolbox((void *)(uintptr_t)import_host, name) : NULL);
+}
+
+/* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves
+   with its own functions (a 68k launch's Memory Manager and shadow ports, `own`) is not used here, where memory and ports are Carbon's.
+   Any other trap is served by the routine of its name (classic_trapcall). */
 static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at, uint32_t *popped, char *why, size_t cap)
 {
 	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named };
+	const struct classic_glue *g = classic_glue_find(word);
 
+	if (g != NULL && !g->own) {
+		/* a guest address is a host address in this process */
+		const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm) };
+
+		classic_glue_serve(g, &genv, d, a, args_at, popped);
+		return 1;
+	}
 	return classic_trapcall(&env, word, d, a, args_at, popped, why, cap);
 }
 
@@ -59,6 +94,7 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	struct cfm_mm68k_config c;
 	uint32_t model = M68K_MODEL_68030;
 
+	import_host = n->env.host;
 	if (v != NULL && !model_of(v, &model)) {
 		snprintf(model_message, sizeof model_message, "%s=\"%.40s\" is not a CPU model that 68K routines of a PowerPC application can run on: use 68020, 68030 or 68040",
 			MODEL_ENV, v);
