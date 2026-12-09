@@ -31,6 +31,7 @@
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include "FileManagerInternal.h"
 #include <sys/stat.h>
 #include <unistd.h>
 #include <climits>
@@ -110,7 +111,7 @@ OSErr makeAlias(const FSRef* target, bool withInfo, AliasHandle* inAlias)
 	FSCatalogInfo catalog;
 	FSVolumeInfo volume;
 	FSRef resolvedRef;
-	if (FSPathMakeRef((const UInt8*) resolved, &resolvedRef, NULL) != noErr)
+	if (fsRefOfItem((const UInt8*) resolved, &resolvedRef, NULL) != noErr)
 		return errFSBadFSRef;
 	err = FSGetCatalogInfo(&resolvedRef, kFSCatInfoCreateDate | kFSCatInfoNodeFlags | kFSCatInfoVolume, &catalog, &targetName, NULL, NULL);
 	if (err != noErr)
@@ -236,7 +237,7 @@ OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Bo
 		return paramErr;
 	if (!parseAlias(alias, &body, &name, &volume, &path))
 		return paramErr;
-	OSStatus err = FSPathMakeRef((const UInt8*) path.c_str(), target, NULL);
+	OSStatus err = fsRefOfItem((const UInt8*) path.c_str(), target, NULL);
 	return err == noErr ? (OSErr) noErr : (OSErr) fnfErr;
 }
 
@@ -340,7 +341,7 @@ OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string*
 		char resolved[PATH_MAX];
 		if (!pathOfRef(ref, &path) || realpath(path.c_str(), resolved) == NULL)
 			return fnfErr;
-		return FSPathMakeRef((const UInt8*) resolved, target, NULL) == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+		return fsRefOfItem((const UInt8*) resolved, target, NULL) == noErr ? (OSErr) noErr : (OSErr) fnfErr;
 	}
 
 	// The alias record is the 'alis' resource 0 of the file
@@ -548,7 +549,7 @@ OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, Co
         pos = next + 1;
     }
     FSRef ref;
-    OSStatus status = FSPathMakeRef((const UInt8*) path.c_str(), &ref, NULL);
+    OSStatus status = fsRefOfItem((const UInt8*) path.c_str(), &ref, NULL);
     if (status != noErr)
         return fnfErr;
     return FSNewAliasMinimal(&ref, alias);
@@ -589,7 +590,7 @@ static OSErr specOfMissingItem(const std::string& path, FSSpec* spec)
 	FSCatalogInfo info;
 	Str255 name;
 
-	if (leaf.size() > 255 || FSPathMakeRef((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
+	if (leaf.size() > 255 || fsRefOfItem((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
 		return paramErr;
 	if (FSGetCatalogInfo(&dirRef, kFSCatInfoNodeID | kFSCatInfoVolume, &info, NULL, NULL, NULL) != noErr)
 		return paramErr;
