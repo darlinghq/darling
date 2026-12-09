@@ -60,11 +60,16 @@ static uint8_t *fake_guest(void *ctx, uint32_t address, uint32_t length)
 	return f->mem + (address - GUEST_BASE);
 }
 
+static unsigned char requested[sizeof known / sizeof known[0]];  /* the names the routines asked for, by index of known */
+
 static int fake_carbon(void *ctx, const char *name, uint32_t *address)
 {
 	struct fake *f = ctx;
 	unsigned i;
 
+	for (i = 0; i < sizeof known / sizeof known[0]; i++)
+		if (strcmp(known[i], name) == 0)
+			requested[i] = 1;
 	for (i = 0; i < sizeof known / sizeof known[0]; i++)
 		if (strcmp(known[i], name) == 0 && i != f->hidden) {
 			*address = CODE_BASE + 16 * i;
@@ -953,6 +958,19 @@ static void test_table(void)
 			&& cfm_bridge_find("CarbonLib", names[i]) == NULL);
 }
 
+/* cfm_toolbox_carbon_names is what a host binds at start (cfm_native.c): it is exactly the names that the routines ask Carbon for */
+static void test_carbon_names(void)
+{
+	unsigned i, j;
+
+	for (i = 0; i < sizeof known / sizeof known[0]; i++) {
+		for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(known[i], cfm_toolbox_carbon_names[j]) != 0; j++)
+			;
+		CHECK(known[i], requested[i] && j < CFM_TOOLBOX_CARBON_COUNT);
+	}
+	CHECK("the list has no other name", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0]);
+}
+
 int main(void)
 {
 	test_table();
@@ -967,6 +985,7 @@ int main(void)
 	test_title_dialog_control();
 	test_desktop_manager();
 	test_open_transport();
+	test_carbon_names();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
