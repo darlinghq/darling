@@ -51,6 +51,15 @@ static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addre
 	return cfm_posix_guest_address(m, address);
 }
 
+/* GUESS L8 again: the launcher's own pages sit below 4 MiB, and a 24-bit application's memory goes from there up to 16 MiB */
+static void posix_place_low(void *ctx)
+{
+	struct cfm_posix *p = ctx;
+
+	if (p->next == 0)
+		p->next = 0x00400000u;
+}
+
 static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 {
 	struct cfm_posix *p = ctx;
@@ -233,7 +242,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
-		.unmap = posix_unmap, .find_routine = posix_find_carboncore, .trace_wrap = posix_trace_wrap,
+		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_carboncore, .trace_wrap = posix_trace_wrap,
 		.observe_windows = posix_observe_windows,
 #if defined(__ppc__)
 		.register_lowmem = posix_register_lowmem,

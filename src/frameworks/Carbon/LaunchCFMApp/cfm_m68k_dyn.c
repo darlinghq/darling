@@ -13,6 +13,7 @@ static m68k_ctx *(*create_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
 static uint32_t (*run_fn)(m68k_ctx *, uint32_t, uint32_t);
 static void (*destroy_fn)(m68k_ctx *);
 static uint32_t (*fault_address_fn)(const m68k_ctx *);
+static uint32_t (*address_bits_fn)(m68k_ctx *, uint32_t);
 
 m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
 {
@@ -26,6 +27,7 @@ m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 	run_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_run");
 	destroy_fn = (void (*)(m68k_ctx *))dlsym(h, "m68k_destroy");
 	fault_address_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_fault_address");
+	address_bits_fn = (uint32_t (*)(m68k_ctx *, uint32_t))dlsym(h, "m68k_set_address_bits");  /* optional: only a 24-bit application needs it */
 	if (create_fn == NULL || run_fn == NULL || destroy_fn == NULL || fault_address_fn == NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s does not have the interface of the 68k engine\n", ENGINE_LIBRARY);
 		return NULL;
@@ -46,4 +48,9 @@ void m68k_destroy(m68k_ctx *ctx)
 uint32_t m68k_fault_address(const m68k_ctx *ctx)
 {
 	return fault_address_fn(ctx);
+}
+
+uint32_t m68k_set_address_bits(m68k_ctx *ctx, uint32_t bits)
+{
+	return address_bits_fn != NULL ? address_bits_fn(ctx, bits) : 0;
 }

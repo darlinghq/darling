@@ -14,7 +14,8 @@ static const struct emu_hl_type types[] = {
 	/* 7 */ { EMU_HL_FUNCTION, 0, 1, 5, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct m68k_ctx *)" },
 	/* 8 */ { EMU_HL_FUNCTION, 0, 6, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct m68k_ctx *)" },
 	/* 9 */ { EMU_HL_FUNCTION, 0, 6, 7, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct m68k_ctx *, unsigned int, unsigned int)" },
-	/* 10 */ { EMU_HL_FUNCTION, 0, 1, 10, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct m68k_ctx *, unsigned int, unsigned int)" },
+	/* 10 */ { EMU_HL_FUNCTION, 0, 6, 10, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct m68k_ctx *, unsigned int)" },
+	/* 11 */ { EMU_HL_FUNCTION, 0, 1, 12, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct m68k_ctx *, unsigned int, unsigned int)" },
 };
 
 static const struct emu_hl_field fields[] = {
@@ -22,7 +23,7 @@ static const struct emu_hl_field fields[] = {
 };
 
 static const uint16_t params[] = {
-	2, 6, 6, 6, 6, 5, 2, 5, 6, 6, 5, 6, 6,
+	2, 6, 6, 6, 6, 5, 2, 5, 6, 6, 5, 6, 5, 6, 6,
 };
 
 static const struct emu_hl_ann anns[] = {
@@ -39,11 +40,12 @@ static const struct emu_hl_func funcs[] = {
 	{ "m68k_destroy", 7, 0, 1 },
 	{ "m68k_fault_address", 8, 1, 0 },
 	{ "m68k_run", 9, 1, 0 },
+	{ "m68k_set_address_bits", 10, 1, 0 },
 	{ "m68k_set_stub", 9, 1, 0 },
 	{ "m68k_trace_dump", 7, 1, 0 },
 	{ "m68k_trace_enabled", 8, 1, 0 },
-	{ "m68k_trace_set_lowmem_map", 10, 1, 0 },
-	{ "m68k_trace_set_traps", 10, 1, 0 },
+	{ "m68k_trace_set_lowmem_map", 11, 1, 0 },
+	{ "m68k_trace_set_traps", 11, 1, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_m68k = {

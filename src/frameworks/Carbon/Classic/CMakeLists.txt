@@ -71,13 +71,13 @@ add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_GE
 	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c PROPERTIES GENERATED TRUE)
 
-add_library(classic_image STATIC classic_image.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
+add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
 set(CLASSIC_TESTS ${CLASSIC_ROOT}/tests/m68k-classic)
-foreach(check lowmem traps kind world trapaddr lm)
+foreach(check lowmem traps kind world trapaddr lm addressing)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_compile_options(test_classic_${check} PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
@@ -195,8 +195,18 @@ target_include_directories(test_classic_blocks PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_blocks PRIVATE classic_image)  # the test includes classic_blocks.c itself
 add_test(NAME classic_blocks COMMAND test_classic_blocks)
 
+# The application zone of a 24-bit application (classic_zone.h), on its own so that its test links nothing else.
+add_library(classic_zone STATIC classic_zone.c)
+target_include_directories(classic_zone PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_zone ${CLASSIC_TESTS}/check_zone.c)
+target_compile_options(test_classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_zone PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_zone PRIVATE classic_zone classic_image)
+add_test(NAME classic_zone COMMAND test_classic_zone)
+
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
-add_library(classic_mem STATIC classic_mem.c classic_mirror.c classic_menus.c classic_menus_record.c)
+add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
@@ -206,7 +216,7 @@ add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c 
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image)
-foreach(check mem mirror grafport menus)
+foreach(check mem mem24 mirror grafport menus)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)

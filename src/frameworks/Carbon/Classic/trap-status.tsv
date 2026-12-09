@@ -58,15 +58,15 @@ NewPtr	darling	Memory Manager over Darling's MacMemory	fn=classic_NewPtr
 NewPtrClear	darling	flag variant	fn=classic_NewPtrClear
 DisposeHandle	darling		fn=classic_DisposeHandle
 DisposePtr	darling		fn=classic_DisposePtr
-HLock	darling
-HUnlock	darling
-GetHandleSize	darling
+HLock	darling		fn24=classic24_HLock
+HUnlock	darling		fn24=classic24_HUnlock
+GetHandleSize	darling		fn24=classic24_GetHandleSize
 SetHandleSize	darling		fn=classic_SetHandleSize
 BlockMove	darling
 BlockMoveData	darling
-GetResource	darling	Resource Manager over Darling's Resources.cpp
-Get1Resource	darling
-ReleaseResource	darling		fn=classic_ReleaseResource
+GetResource	darling	Resource Manager over Darling's Resources.cpp	fn24=classic24_GetResource
+Get1Resource	darling		fn24=classic24_Get1Resource
+ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResource
 ResError	darling
 PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	ptrs=ioNamePtr
 PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
@@ -138,11 +138,11 @@ FracCos	darling
 FixATan2	darling
 NewString	darling
 SetString	darling
-GetString	darling
+GetString	darling		fn24=classic24_GetString
 Munger	darling
-GetCursor	darling
-GetPicture	darling
-GetIcon	darling
+GetCursor	darling		fn24=classic24_GetCursor
+GetPicture	darling		fn24=classic24_GetPicture
+GetIcon	darling		fn24=classic24_GetIcon
 PackBits	darling
 UnpackBits	darling
 # QuickDraw on the current port: points, rectangles, regions and polygons, the pen, text, shapes, cursors, pictures, copying and colours.
@@ -278,50 +278,53 @@ FillCRgn	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
 # resize or empty a block (SetPtrSize, ReallocateHandle, EmptyHandle, NewEmptyHandle) would leave the partition charge wrong without a
 # wrapper in classic_mem.c; MaxBlock, PurgeSpace and StackSpace report Darling's fixed figure or the host stack, not the partition's or the 68k's.
-GetPtrSize	darling
+GetPtrSize	darling		fn24=classic24_GetPtrSize
 HGetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HGetState ptrs=none
 HSetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HSetState ptrs=none
 HPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HPurge ptrs=none
 HNoPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HNoPurge ptrs=none
-HSetRBit	darling
-HClrRBit	darling
-RecoverHandle	darling
-MoveHHi	darling
-ReserveMem	darling
+HSetRBit	darling		fn24=classic24_HSetRBit
+HClrRBit	darling		fn24=classic24_HClrRBit
+RecoverHandle	darling		fn24=classic24_RecoverHandle
+MoveHHi	darling		fn24=classic24_MoveHHi
+ReserveMem	darling		fn24=classic24_ReserveMem
+# fn24= (the glue's second table): the function that an application with 24-bit addressing's trap calls instead. Such an application's
+# handles are those of its own zone (classic_zone.h), which Carbon's Memory Manager and Resource Manager do not know, so the traps that take
+# or return a handle call the classic layer's (classic_mem.c, classic_reshandle.c).
 # The Resource Manager calls on resource handles and open resource files (Darling's Resources.cpp). The current resource file and ResLoad
 # are low-memory globals that the mirror (classic_mirror.h) keeps equal to Carbon's around every trap. OpenResFile, CreateResFile and OpenRFPerm
 # take a file name relative to the default directory: they need the classic File Manager's path resolution and stay todo.
-AddResource	darling
-ChangedResource	darling
+AddResource	darling		fn24=classic24_AddResource
+ChangedResource	darling		fn24=classic24_ChangedResource
 CloseResFile	darling
 Count1Resources	darling
 Count1Types	darling
 CountResources	darling
 CountTypes	darling
 CurResFile	darling
-DetachResource	darling
-Get1IndResource	darling
+DetachResource	darling		fn24=classic24_DetachResource
+Get1IndResource	darling		fn24=classic24_Get1IndResource
 Get1IndType	darling
-Get1NamedResource	darling
-GetIndResource	darling
+Get1NamedResource	darling		fn24=classic24_Get1NamedResource
+GetIndResource	darling		fn24=classic24_GetIndResource
 GetIndType	darling
-GetNamedResource	darling
-GetResAttrs	darling
+GetNamedResource	darling		fn24=classic24_GetNamedResource
+GetResAttrs	darling		fn24=classic24_GetResAttrs
 GetResFileAttrs	darling
-GetResInfo	darling
-GetResourceSizeOnDisk	darling
-HomeResFile	darling
-LoadResource	darling
-RemoveResource	darling
-SetResAttrs	darling
+GetResInfo	darling		fn24=classic24_GetResInfo
+GetResourceSizeOnDisk	darling		fn24=classic24_GetResourceSizeOnDisk
+HomeResFile	darling		fn24=classic24_HomeResFile
+LoadResource	darling		fn24=classic24_LoadResource
+RemoveResource	darling		fn24=classic24_RemoveResource
+SetResAttrs	darling		fn24=classic24_SetResAttrs
 SetResFileAttrs	darling
-SetResInfo	darling
+SetResInfo	darling		fn24=classic24_SetResInfo
 SetResLoad	darling
 Unique1ID	darling
 UniqueID	darling
 UpdateResFile	darling
 UseResFile	darling
-WriteResource	darling
+WriteResource	darling		fn24=classic24_WriteResource
 # The Menu Manager calls on MenuHandles and the menu bar. A MenuHandle is a Memory Manager handle to a MenuInfo record (menuID, menuWidth,
 # menuHeight, enableFlags, the title) that classic_menus.c keeps in step with the Carbon menu around every Menu Manager and event trap; the
 # rows are the classic layer's own, translating the handle (HIToolbox's MenusClassic.c, Menus.c and MenuTracking.m are under them).
@@ -482,5 +485,5 @@ NewControl	todo	the Control Manager needs callbacks (ProcPtr arguments): a later
 # QuickDraw, Printing; Devices). Rows with no line here are todo.
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
-GetPattern	darling	QuickDraw: the 'PAT ' resource
+GetPattern	darling	QuickDraw: the 'PAT ' resource	fn24=classic24_GetPattern
 # GetIndPattern is library code of the Pascal and C interfaces (a GetResource of 'PAT#' and a copy), not a trap: a 68k application carries it itself.

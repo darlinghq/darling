@@ -233,6 +233,10 @@ struct m68k_ctx final : moira::Moira
 		return HostSeconds() + Load32(m_lowmem + M68K_LM_TIME_ZONE);
 	}
 
+	// The mask of the CPU's address bits: 24 bits on the 68000 and the 68010, 32 on the later models, unless the guest runs
+	// with 24-bit addressing (m68k_set_address_bits), where the 68020 and later mask their addresses to 24 bits as well
+	uint32_t Mask() const { return m_mask24 ? 0x00FFFFFFu : getAddrMask(); }
+
 	// The guest address a to its host address. The addresses below 0x10000 are the block of low memory.
 	uint8_t* Host(uint32_t a) const
 	{
@@ -251,7 +255,7 @@ struct m68k_ctx final : moira::Moira
 	{
 		if (!m_in_exception)
 			return false;
-		const uint32_t mask = getAddrMask();
+		const uint32_t mask = Mask();
 		const uint32_t vbr = getModel() == moira::CPUModel::M68000 ? 0u : (getVBR() & ~1u);
 		const uint32_t vec_addr = (vbr + 4u * m_exception_vector) & mask;
 		for (size_t i = 0; i < n; i++)
@@ -265,7 +269,8 @@ struct m68k_ctx final : moira::Moira
 	template <typename T> T Read(uint32_t a) const
 	{
 		m_access = sizeof(T);
-		const uint32_t mask = getAddrMask();
+		const uint32_t mask = Mask();
+		a &= mask;
 		if (a < M68K_LOWMEM_SIZE)
 		{
 			if (m_trace && m_loaded && !m_event && !IsExceptionVectorFetch(a, sizeof(T))
@@ -295,6 +300,7 @@ struct m68k_ctx final : moira::Moira
 	template <typename T> void Write(uint32_t a, T v) const
 	{
 		m_access = sizeof(T) | M68K_FAULT_WRITE;
+		a &= Mask();
 		if (a >= M68K_LOWMEM_SIZE)
 			return Poke<T>(a, v);
 		// the bytes of Ticks or Time that are not written keep the current value, and the offset makes the new one the
@@ -314,7 +320,7 @@ struct m68k_ctx final : moira::Moira
 
 	template <typename T> void Poke(uint32_t a, T v) const
 	{
-		const uint32_t mask = getAddrMask();
+		const uint32_t mask = Mask();
 		if (!Split(a, sizeof(T), mask))
 		{
 			if constexpr (sizeof(T) == 2)
@@ -348,7 +354,7 @@ struct m68k_ctx final : moira::Moira
 	// The registers get the address after the ILLEGAL word instead (Store).
 	bool handleIllegal(uint16_t opcode, uint32_t& pc) override
 	{
-		const uint32_t at = getPC0() & getAddrMask();
+		const uint32_t at = getPC0() & Mask();
 		if (opcode != kIllegal || at < m_stubs || at - m_stubs >= 2 * m_nstubs)
 			return false;
 		const uint32_t stub = (at - m_stubs) / 2;
@@ -373,6 +379,17 @@ struct m68k_ctx final : moira::Moira
 	void didJumpToVector(int, moira::u32) override { m_in_exception = false; }
 	void didExecute(moira::M68kException, moira::u16) override { m_in_exception = false; }
 
+	// 24 or 32 address bits. The 68000 and the 68010 have 24 and no more.
+	bool SetAddressBits(uint32_t bits)
+	{
+		if (bits != 24 && bits != 32)
+			return false;
+		const bool narrow = getModel() == moira::CPUModel::M68000 || getModel() == moira::CPUModel::M68010;
+		if (narrow && bits != 24)
+			return false;
+		m_mask24 = bits == 24;
+		return true;
+	}
 	bool SetStub(uint32_t stub, uint32_t kind)
 	{
 		if (stub == 0 || stub >= m_nstubs)
@@ -433,6 +450,8 @@ private:
 	uint32_t m_fault_address = 0;
 	// m_saved is valid
 	bool m_loaded = false;
+	// 24-bit addressing on a model that has 32 address bits (m68k_set_address_bits)
+	bool m_mask24 = false;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
 	// the address after the ILLEGAL word of the stub that ended the run
@@ -639,6 +658,11 @@ __attribute__((visibility("default"))) void m68k_trace_dump(m68k_ctx* ctx)
 {
 	if (ctx && ctx->Trace())
 		ctx->Trace()->Dump();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_set_address_bits(m68k_ctx* ctx, uint32_t bits)
+{
+	return ctx && ctx->SetAddressBits(bits) ? 1U : 0U;
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_set_stub(m68k_ctx* ctx, uint32_t stub, uint32_t kind)

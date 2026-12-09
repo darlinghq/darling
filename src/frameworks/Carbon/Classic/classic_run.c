@@ -68,7 +68,7 @@ static int is_trapaddr(const struct classic_stub *st)
 static int serve_trapaddr(struct run *r, const struct classic_stub *st)
 {
 	struct classic_regs *regs = (struct classic_regs *)r->regs;
-	const struct classic_glue_env env = { NULL, r->l->img.lowmem.address };
+	const struct classic_glue_env env = r->l->env;
 	struct classic_trapaddr_regs t = { cg_d(regs, 0), cg_d(regs, 1), cg_a(regs, 0) };
 	enum classic_trapaddr_result res = classic_trapaddr(&r->l->img, &t);
 
@@ -90,7 +90,7 @@ static int serve_native(struct run *r, uint32_t n)
 	const struct classic_stub *st;
 	struct classic_error e;
 	const struct classic_glue *g;
-	const struct classic_glue_env env = { NULL, l->img.lowmem.address };
+	const struct classic_glue_env env = l->env;
 
 	if (n >= l->img.nstubs)
 		return 0;
@@ -167,6 +167,11 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	r.ctx = m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
 	if (r.ctx == NULL) {
 		fprintf(err, "LaunchCFMApp: %s: the 68k engine could not be created\n", path);
+		return CLASSIC_EXIT_FAILURE;
+	}
+	if (l->img.addr24 && !m68k_set_address_bits(r.ctx, 24)) {
+		fprintf(err, "LaunchCFMApp: %s: the 68k engine cannot run with 24-bit addressing\n", path);
+		m68k_destroy(r.ctx);
 		return CLASSIC_EXIT_FAILURE;
 	}
 	start_registers(&r);

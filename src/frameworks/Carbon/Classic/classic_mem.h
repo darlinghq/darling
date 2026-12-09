@@ -14,6 +14,14 @@
      zone address plus the cap), zcbFree (the room) and, as HeapEnd, bkLim current; every other field stays zero (GUESS C25).
      The 68k reads ApplicationZone and SystemZone as the globals ApplZone and SysZone (inline code, no trap).
 
+   - 24-bit addressing (classic_addressing.h). The 68K cannot reach a block above 16 MiB, nor read the flags that a master pointer's
+     high byte carries from a Carbon handle, so the heap of a 24-bit application is a zone of the classic layer's own (classic_zone.h)
+     in one region below 16 MiB, and the Memory Manager traps work on it (classic_mem_init_zone). The partition is then the size of that
+     zone, and the Sys variants allocate in it too (GUESS Z5). The other classic layers allocate through classic_mem_seam, so what
+     they make (shadow ports, MenuInfo records) is in the zone as well. The traps of a 24-bit application that take a handle of the
+     zone and would otherwise reach Carbon's Memory Manager are classic24_* (trap-status.tsv fn24=); a 32-bit application does not
+     touch them.
+
    The functions the generated glue calls (trap-status.tsv fn= hints) have no context argument, so they work on one
    installed classic_mem: a host process runs one classic application. A call with none installed aborts with a message. */
 #ifndef CLASSIC_MEM_H
@@ -26,6 +34,8 @@
 #include "classic_carbon.h"
 #include "classic_glue.h"
 #include "classic_lm.h"
+#include "classic_reshandle.h"
+#include "classic_zone.h"
 
 #define CLASSIC_MEM_FULL (-108)  /* memFullErr */
 #define CLASSIC_ZONE_SIZE 64u    /* a zone record is 52 bytes (IM: Memory, Zone); padded */
@@ -34,6 +44,8 @@
 #define CLASSIC_ZONE_ZCBFREE 12
 /* What FreeMem, MaxMem and CompactMem report for the system zone, and the size its record's bkLim gives it (GUESS C24). */
 #define CLASSIC_SYSHEAP_FREE (1024 * 1024)
+/* The address space a 24-bit application's zone has above its partition, for SetApplLimit (GUESS Z7) */
+#define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
 
 struct classic_mem {
 	const struct classic_carbon *carbon;
@@ -47,7 +59,35 @@ struct classic_mem {
 	struct classic_blocks blocks;
 	void **purgeable;  /* the handles the 68k marked purgeable with HPurge (the purgeable bit of a handle), a set kept in a plain array */
 	size_t npurgeable, cappurgeable;
+	struct classic_zone *zone;  /* 24-bit addressing: the zone the 68k's heap is, else NULL (the fields above are for 32-bit addressing) */
+	struct classic_zone zone_store;
+	uint32_t zone_headroom;  /* the part of the zone's reserve above the partition: SetApplLimit may take it */
+	struct classic_reshandles rh;  /* the resource handles of the zone (classic_reshandle.c) */
 };
+
+/* The same, for an application with 24-bit addressing: the heap is the zone at guest address zone_at, of which reserve bytes are mapped
+   and the partition's size is the zone (the rest of the reserve is what SetApplLimit can add). The two zone records are blocks of the
+   zone. */
+enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct classic_carbon *carbon, const struct classic_glue_env *env,
+	struct classic_lm *lm, uint32_t partition, uint32_t zone_at, uint32_t reserve, struct classic_error *err);
+/* What the other classic layers allocate through: the Carbon seam of the heap, which is carbon itself for a 32-bit application, and for
+   a 24-bit one carbon with the allocation entries (new_handle, new_ptr, dispose, set_handle_size, handle_size, h_get_state, h_set_state)
+   replaced by the zone's. *out must live as long as the heap. */
+void classic_mem_seam(struct classic_mem *m, struct classic_carbon *out);
+/* The heap the generated glue works on (aborts if none is installed) */
+struct classic_mem *classic_mem_installed(void);
+/* The bytes of a handle or pointer that the program may dereference: does a guest address belong to the heap (24-bit only) */
+int classic_mem_in_zone(const struct classic_mem *m, uint32_t address);
+/* The 24-bit application's traps on handles of its zone (classic_zone.h), which would otherwise reach Carbon's Memory Manager. */
+void classic24_HLock(void *h);
+void classic24_HUnlock(void *h);
+int32_t classic24_GetHandleSize(void *h);
+int32_t classic24_GetPtrSize(void *p);
+void classic24_HSetRBit(void *h);
+void classic24_HClrRBit(void *h);
+void *classic24_RecoverHandle(void *p);
+void classic24_MoveHHi(void *h);
+void classic24_ReserveMem(int32_t bytes);
 
 /* Allocates the two zone records, points ApplZone, SysZone and TheZone at them, takes ApplLimit as it stands in low memory
    as the one the partition belongs to. */

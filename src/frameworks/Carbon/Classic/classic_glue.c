@@ -13,6 +13,16 @@ const struct classic_glue *classic_glue_find(uint16_t trap_word)
 	return NULL;
 }
 
+const struct classic_glue *classic_glue_find24(uint16_t trap_word)
+{
+	size_t i;
+
+	for (i = 0; i < classic_glue_count24; i++)
+		if (((trap_word ^ classic_glue_table24[i].word) & classic_glue_table24[i].mask) == 0)
+			return &classic_glue_table24[i];
+	return NULL;
+}
+
 void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_env *env, uint32_t d[8], uint32_t a[8], uint32_t args_at,
 	uint32_t *popped)
 {

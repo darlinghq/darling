@@ -19,6 +19,9 @@ struct classic_host {
 	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
 	/* One line about something the app will run with despite a problem (no newline). Required. */
 	void (*warn)(void *ctx, const char *message);
+	/* Optional: called once, before the first map, when the application runs with 24-bit addressing, so that every region the
+	   builder maps from then on lies below 16 MiB. A host that cannot place memory ignores it (map then fails past 16 MiB). */
+	void (*low)(void *ctx);
 };
 
 #endif

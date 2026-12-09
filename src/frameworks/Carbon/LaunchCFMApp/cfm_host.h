@@ -77,6 +77,9 @@ struct cfm_host {
 	   order or the set of windows changes, from whatever thread changed it; observer must not call the Window Manager. Nonzero on
 	   success. May be NULL in a host that has no Window Manager. */
 	int (*observe_windows)(void *ctx, void (*observer)(uint32_t front));
+	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
+	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
+	void (*place_low)(void *ctx);
 };
 
 #endif

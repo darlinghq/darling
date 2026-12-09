@@ -49,8 +49,10 @@ void classic_mirror_after(struct classic_mirror *m);
 static inline const struct classic_glue *classic_mirror_call(struct classic_mirror *m, const struct classic_glue_env *env,
 	uint16_t trap_word, struct classic_regs *regs)
 {
-	const struct classic_glue *g = classic_glue_find(trap_word);
+	const struct classic_glue *g = m->mem->zone ? classic_glue_find24(trap_word) : NULL;
 
+	if (!g)
+		g = classic_glue_find(trap_word);
 	if (!g)
 		return NULL;
 	int menus = m->menus_before != NULL && m->menus_after != NULL && classic_menus_trap(trap_word);

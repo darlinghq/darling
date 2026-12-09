@@ -42,7 +42,8 @@ int main(void)
 
 	fx_init(&x);
 	build_size(x.size, 0, 100 * KB, 50 * KB);
-	CHECK("a SIZE without is32BitCompatible builds", build(&x, &img, &err) == CLASSIC_OK);
+	x.host.start = 0x00400000u;  /* the regions of a 24-bit application are below 16 MiB */
+	CHECK("a SIZE without is32BitCompatible builds, as a 24-bit application", build(&x, &img, &err) == CLASSIC_OK && img.addr24);
 	CHECK("and warns, naming the flag", x.host.warnings == 1 && strstr(x.host.last_warning, "is32BitCompatible"));
 	classic_image_free(&img);
 
@@ -59,7 +60,8 @@ int main(void)
 
 	fx_init(&x);
 	res_remove(&x.res, CLASSIC_RES_SIZE, -1);
-	CHECK("no SIZE builds", build(&x, &img, &err) == CLASSIC_OK);
+	x.host.start = 0x00400000u;
+	CHECK("no SIZE builds, as a 24-bit application", build(&x, &img, &err) == CLASSIC_OK && img.addr24);
 	CHECK("no SIZE gets the default partition of GUESS.tsv", img.partition_size == CLASSIC_DEFAULT_PARTITION && CLASSIC_DEFAULT_PARTITION == 512 * KB);
 	CHECK("and a warning that says so", x.host.warnings == 1 && strstr(x.host.last_warning, "no SIZE"));
 	classic_image_free(&img);
