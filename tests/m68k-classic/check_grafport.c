@@ -345,6 +345,13 @@ static int rect_is(uint32_t addr, int16_t t, int16_t l, int16_t b, int16_t r)
 		&& (int16_t)classic_get16(p + 4) == b && (int16_t)classic_get16(p + 6) == r;
 }
 
+/* qd.randSeed: Carbon's Random owns the seed, the A5 world's global is kept equal around a trap */
+#define RAND_SEED_SLOT 0x32100u
+static int32_t carbon_seed = 1;
+static int32_t q_get_seed(void *ctx) { (void)ctx; return carbon_seed; }
+static void q_set_seed(void *ctx, int32_t v) { (void)ctx; carbon_seed = v; }
+static struct classic_qd_host seed_qd;
+
 static void callback_sets_txsize(void)
 {
 	classic_put16(gm(MY_PORT + CLASSIC_GP_TXSIZE), 18);
@@ -631,6 +638,42 @@ int main(void)
 			if (i != 3) call_ptr(0xA87D, multi[i]);
 		CHECK("closing all multi-ports leaves 0 live and 0 bad accesses",
 			qd_state.live_count == 0 && qd_state.bad_access == 0);
+	}
+
+	/* randSeed. Random is a Darling function that advances Carbon's seed (the stand-in below does the same arithmetic as QDUtils.c's
+	   generator: seed * 16807 mod 2^31 - 1); a program that stores qd.randSeed first must see its seed used, and one that reads the
+	   global afterwards must see the advanced one. */
+	{
+		struct classic_error err;
+
+		seed_qd = mock_qd;
+		seed_qd.get_rand_seed = q_get_seed;
+		seed_qd.set_rand_seed = q_set_seed;
+		classic_grafport_free(&gp);
+		CHECK("gp init with a seed", classic_grafport_init(&gp, &seed_qd, &mock_carbon, &env, &err) == CLASSIC_OK);
+		carbon_seed = 1;
+		classic_grafport_set_rand_seed_slot(&gp, gm(RAND_SEED_SLOT));
+		CHECK("the slot starts as Carbon's seed", classic_get32(gm(RAND_SEED_SLOT)) == 1);
+		classic_grafport_before(&gp);
+		CHECK("before a trap, a slot equal to Carbon's seed changes nothing", carbon_seed == 1);
+		carbon_seed = (int32_t)(((uint64_t)carbon_seed * 16807u) % 2147483647u);  /* Random runs inside the trap */
+		classic_grafport_after(&gp);
+		CHECK("after Random the global is the advanced seed", classic_get32(gm(RAND_SEED_SLOT)) == 16807u);
+		classic_put32(gm(RAND_SEED_SLOT), 12345u);  /* randSeed := 12345 */
+		classic_grafport_before(&gp);
+		CHECK("a seed the 68k stored reaches Carbon before the trap", carbon_seed == 12345);
+		carbon_seed = (int32_t)(((uint64_t)carbon_seed * 16807u) % 2147483647u);
+		classic_grafport_after(&gp);
+		CHECK("and Random continues from it", classic_get32(gm(RAND_SEED_SLOT)) == (uint32_t)(((uint64_t)12345 * 16807u) % 2147483647u));
+		classic_put32(gm(RAND_SEED_SLOT), 0x80000000u);
+		classic_grafport_before(&gp);
+		CHECK("a seed above 2^31 is kept as the 32-bit value it is", (uint32_t)carbon_seed == 0x80000000u);
+		classic_grafport_set_rand_seed_slot(&gp, NULL);
+		classic_put32(gm(RAND_SEED_SLOT), 7);
+		carbon_seed = 99;
+		classic_grafport_before(&gp);
+		classic_grafport_after(&gp);
+		CHECK("without a slot nothing is synchronised", carbon_seed == 99 && classic_get32(gm(RAND_SEED_SLOT)) == 7);
 	}
 
 	classic_grafport_free(&gp);
