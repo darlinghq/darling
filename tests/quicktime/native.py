@@ -77,3 +77,9 @@ with tempfile.TemporaryDirectory(prefix='quicktime-tests-') as directory:
     run(cc + flags + ['-DPCM_NATIVE', root/'tests/src/quicktime_movie_writer.c',
                      src/'qt_mov_probe.c', src/'qt_mov_writer.c', '-o', writer])
     run([writer])
+
+    time_records = temp/'time_records'
+    run(cc + flags + ['-DQT_TIME_MATH_NATIVE',
+                     root/'tests/src/quicktime_time_records.c',
+                     '-o', time_records])
+    run([time_records])
