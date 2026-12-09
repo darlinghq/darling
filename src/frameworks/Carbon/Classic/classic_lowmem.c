@@ -15,6 +15,10 @@
 #define CLASSIC_APNAME_MAX 31
 /* The system event mask of a new application: the Operating System Event Manager posts mouse-up, mouse-down, key-down,
    auto-key and disk-inserted events (Toolbox Essentials 2-99, SetEventMask): the kinds 1, 2, 3, 5 and 7. GUESS.tsv C41. */
+/* The double-click time and the caret blink time, in ticks, as a new application finds them: the Mouse and General Controls settings
+   decide on a real Mac and the book gives no default (GUESS.tsv C42 and C43). */
+#define CLASSIC_DOUBLE_TIME 32
+#define CLASSIC_CARET_TIME 32
 #define CLASSIC_SYS_EVT_MASK ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 7))
 
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err)
@@ -71,6 +75,8 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM32("ROMBase", img->identity);
 	LM32("WindowList", 0);  /* no windows yet */
 	LM16("SysEvtMask", CLASSIC_SYS_EVT_MASK);
+	LM32("DoubleTime", CLASSIC_DOUBLE_TIME);
+	LM32("CaretTime", CLASSIC_CARET_TIME);
 #undef LM16
 #undef LM32
 	return CLASSIC_OK;

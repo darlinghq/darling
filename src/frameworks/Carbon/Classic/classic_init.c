@@ -128,3 +128,8 @@ void classic_InitWindows(void)
 void classic_InitMenus(void)
 {
 }
+
+void classic_SetFontLock(uint8_t lock)
+{
+	(void)lock;
+}

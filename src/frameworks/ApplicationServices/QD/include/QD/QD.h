@@ -652,6 +652,11 @@ struct PixPat {
 typedef struct PixPat PixPat;
 typedef PixPat *PixPatPtr;
 typedef PixPatPtr *PixPatHandle;
+/* The patterns of the resources of the classic interface: GetPattern reads a 'PAT ' resource (8 bytes), GetIndPattern one pattern of a 'PAT#' list */
+typedef Pattern *PatPtr;
+typedef PatPtr *PatHandle;
+PatHandle GetPattern(short patternID);
+void GetIndPattern(Pattern *thePattern, short patternListID, short index);
 PixPatHandle NewPixPat(void);
 void DisposePixPat(PixPatHandle pp);
 void CopyPixPat(PixPatHandle srcPP, PixPatHandle dstPP);

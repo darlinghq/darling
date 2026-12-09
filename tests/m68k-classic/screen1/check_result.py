@@ -14,10 +14,10 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 32:
-    bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
+if len(data) != 36:
+    bad.append("the result record is %d bytes, not 36 (the application did not reach its end)" % len(data))
 else:
-    magic, flags, rowbytes, bottom, right, buf0, buf20, copy_in, copy_out = struct.unpack(">4sHHHHIIII", data[:28])
+    magic, flags, rowbytes, bottom, right, buf0, buf20, copy_in, copy_out, text, pat = struct.unpack(">4sHHHHIIIIII", data[:36])
     if magic != b"SCR1":
         bad.append("bad magic %r" % magic)
     if flags != 0x0F:
@@ -30,6 +30,10 @@ else:
         bad.append("row 20 of the application's own image is 0x%08x, not 0" % buf20)
     if copy_in != 0xFFFFFFFF:
         bad.append("the screen where CopyBits put the black rows is 0x%08x, not 0xFFFFFFFF" % copy_in)
+    if pat != 0xAA55AA55:
+        bad.append("GetPattern(128) has 0x%08x in its first four bytes, not 0xAA55AA55" % pat)
+    if text == 0:
+        bad.append("TextBox drew nothing into the lower right of the application's own image")
     if copy_out != 0:
         bad.append("the screen where CopyBits put the white rows is 0x%08x, not 0" % copy_out)
 if len(sys.argv) > 4:

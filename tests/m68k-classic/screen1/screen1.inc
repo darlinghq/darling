@@ -19,6 +19,9 @@
 	.set _SetPortBits, 0xA875
 	.set _FillRect, 0xA8A5
 	.set _CopyBits, 0xA8EC
+	.set _TETextBox, 0xA9CE
+	.set _GetPattern, 0xA9B8
+	.set _SetFontLock, 0xA903
 	.set _WaitNextEvent, 0xA860
 
 	.ifndef HOLD_PASSES
@@ -60,7 +63,9 @@
 	.set R_BUF20, 16		| long: the first four bytes of row 20
 	.set R_COPY_IN, 20		| long: the four bytes at the screen where CopyBits put the black rows
 	.set R_COPY_OUT, 24		| long: the four bytes where it put the white rows
-	.set RECORD_SIZE, 32
+	.set R_TEXT, 28			| long: the number of nonzero bytes TextBox left in the right half of the image's lower rows
+	.set R_PAT, 32			| long: the first four bytes of GetPattern(128)
+	.set RECORD_SIZE, 36
 	.set RECORD_MAGIC, 0x53435231
 
 	.set PB_SIZE, 128
