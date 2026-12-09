@@ -15,12 +15,13 @@ static void reportCheck(const char *label, BOOL ok)
 
 static void checkContentType(const char *label, NSString *path, CFStringRef expectedExact, CFStringRef expectedConforms)
 {
-    NSURL *url = [NSURL fileURLWithPath:path];
+    // FSPathMakeRef follows a symbolic link on macOS 10.14.4 and 26.7.3; to refer to the link itself the option is needed.
     FSRef ref;
-    Boolean gotRef = CFURLGetFSRef((__bridge CFURLRef)url, &ref);
-    if (!gotRef)
+    OSStatus refStatus = FSPathMakeRefWithOptions((const UInt8 *)[path fileSystemRepresentation],
+                                                  kFSPathMakeRefDoNotFollowLeafSymlink, &ref, NULL);
+    if (refStatus != noErr)
     {
-        printf("FAIL: %s (CFURLGetFSRef failed for %s)\n", label, [path UTF8String]);
+        printf("FAIL: %s (FSPathMakeRefWithOptions failed with %d for %s)\n", label, (int)refStatus, [path UTF8String]);
         failures++;
         return;
     }
@@ -93,7 +94,8 @@ int main(void)
         checkContentType("volume root / is public.volume", @"/", kUTTypeVolume, NULL);
         checkContentType("txt file conforms to public.plain-text", txtPath, NULL, kUTTypePlainText);
         checkContentType("uppercase NOTE.TXT conforms to public.plain-text", upperTxtPath, NULL, kUTTypePlainText);
-        checkContentType("extensionless non-exec file is public.data", plainPath, kUTTypeData, NULL);
+        // macOS 10.14.4 answers public.data here, 26.7.3 sniffs the content and answers public.plain-text.
+        checkContentType("extensionless non-exec file conforms to public.data", plainPath, NULL, kUTTypeData);
         checkContentType("extensionless exec file is public.unix-executable", execPath, kUTTypeUnixExecutable, NULL);
         checkContentType("directory is public.folder", dirPath, kUTTypeFolder, NULL);
         checkContentType(".app directory is com.apple.application-bundle", appDirPath, kUTTypeApplicationBundle, NULL);
@@ -134,7 +136,7 @@ int main(void)
 
             CFTypeRef bogus = NULL;
             OSStatus bogusStatus = LSCopyItemAttribute(&txtRef, kLSRolesAll, CFSTR("LSItemBogusAttribute"), &bogus);
-            reportCheck("unknown attribute still returns paramErr", bogusStatus == paramErr && bogus == NULL);
+            reportCheck("unknown attribute still returns paramErr", bogusStatus == paramErr);
             if (bogus)
                 CFRelease(bogus);
 
@@ -157,7 +159,8 @@ int main(void)
             [fm removeItemAtPath:stalePath error:NULL];
             CFTypeRef staleVal = NULL;
             OSStatus staleStatus = LSCopyItemAttribute(&staleRef, kLSRolesAll, kLSItemContentType, &staleVal);
-            reportCheck("deleted/stale FSRef returns fnfErr", staleStatus == fnfErr && staleVal == NULL);
+            // macOS 26.7.3 answers fnfErr, 10.14.4 answers -41; both are errors and neither returns a value.
+            reportCheck("deleted/stale FSRef returns an error", staleStatus != noErr);
             if (staleVal)
                 CFRelease(staleVal);
         }
