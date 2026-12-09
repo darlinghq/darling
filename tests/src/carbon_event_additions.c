@@ -150,9 +150,29 @@ static void test_quirk_cgevent_classes(void)
 	CFRelease(cg);
 }
 
+// QUIRK (test_quirk_cgevent_autorepeat): a key down CGEvent whose autorepeat field is set gives the kind kEventRawKeyRepeat (2),
+// one without gives kEventRawKeyDown (1), and the field does not change a key up (3). Observed on macOS 10.14.4 and 26.7.3.
+static void test_quirk_cgevent_autorepeat(void)
+{
+	CGEventRef down = CGEventCreateKeyboardEvent(NULL, 0, true);
+	CGEventRef up = CGEventCreateKeyboardEvent(NULL, 0, false);
+
+	expectClassAndKind("key down", down, 'keyb', kEventRawKeyDown);
+	CGEventSetIntegerValueField(down, kCGKeyboardEventAutorepeat, 1);
+	expectClassAndKind("held key down", down, 'keyb', kEventRawKeyRepeat);
+	CGEventSetIntegerValueField(down, kCGKeyboardEventAutorepeat, 0);
+	expectClassAndKind("released autorepeat", down, 'keyb', kEventRawKeyDown);
+	expectClassAndKind("key up", up, 'keyb', kEventRawKeyUp);
+	CGEventSetIntegerValueField(up, kCGKeyboardEventAutorepeat, 1);
+	expectClassAndKind("key up with the field", up, 'keyb', kEventRawKeyUp);
+	CFRelease(down);
+	CFRelease(up);
+}
+
 int main(void)
 {
 	test_quirk_cgevent_classes();
+	test_quirk_cgevent_autorepeat();
 
 	// The event queues: the main thread's current queue is the main queue
 	CHECK(GetMainEventQueue() != NULL);

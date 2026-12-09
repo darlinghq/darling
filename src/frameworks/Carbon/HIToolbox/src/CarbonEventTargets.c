@@ -262,6 +262,11 @@ OSStatus CreateEventWithCGEvent(CFAllocatorRef inAllocator, CGEventRef inEvent, 
 	OSType eventClass;
 	UInt32 kind;
 	_HIClassAndKindForCGEventType(CGEventGetType(inEvent), &eventClass, &kind);
+	// A key down of a held key is a raw key repeat. Observed black-box on macOS 10.14.4 and 26.7.3 (tier 2): a key down CGEvent
+	// whose autorepeat field is set gives kind kEventRawKeyRepeat, one without gives kEventRawKeyDown, and the field does not
+	// change a key up. Test: test_quirk_cgevent_autorepeat in tests/src/carbon_event_additions.c
+	if (CGEventGetType(inEvent) == kCGEventKeyDown && CGEventGetIntegerValueField(inEvent, kCGKeyboardEventAutorepeat) != 0)
+		kind = kEventRawKeyRepeat;
 
 	EventTime time = (double) CGEventGetTimestamp(inEvent) / 1e9;
 	OSStatus status = CreateEvent(inAllocator, eventClass, kind, time, inAttributes, outEvent);
