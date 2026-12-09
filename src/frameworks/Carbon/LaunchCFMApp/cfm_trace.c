@@ -171,14 +171,113 @@ int cfm_trace_wrap(const struct cfm_host *host, const char *library, const char 
 #endif
 }
 
+/* ---- the names that File Manager calls are made with ----
+   A call that takes a file name has the name decoded after its arguments: a Pascal string (a length byte and that many bytes of
+   Mac OS Roman, the bytes outside printable ASCII as \xNN), from a ConstStr255Param argument, from the FSSpec an argument points to
+   (vRefNum, parID, then the name, Inside Macintosh: Files), or from the ioNamePtr of a parameter block (HParamBlockRec: the
+   name at 18, the volume at 22, the directory ID at 48). The pointers are the program's own and are read as they are. */
+
+enum name_kind { NAME_NONE, NAME_ARG0, NAME_ARG2, NAME_SPEC, NAME_PARAM_BLOCK };
+
+struct named_call { const char *name; enum name_kind kind; };
+
+static const struct named_call named_calls[] = {
+	{ "FSMakeFSSpec", NAME_ARG2 }, { "HOpenResFile", NAME_ARG2 }, { "HOpen", NAME_ARG2 }, { "HOpenDF", NAME_ARG2 },
+	{ "HOpenRF", NAME_ARG2 }, { "HCreate", NAME_ARG2 }, { "HDelete", NAME_ARG2 }, { "HGetFInfo", NAME_ARG2 },
+	{ "HCreateResFile", NAME_ARG2 }, { "DirCreate", NAME_ARG2 },
+	{ "OpenResFile", NAME_ARG0 }, { "CreateResFile", NAME_ARG0 }, { "FSOpen", NAME_ARG0 }, { "OpenDF", NAME_ARG0 },
+	{ "FSDelete", NAME_ARG0 }, { "GetFInfo", NAME_ARG0 }, { "Create", NAME_ARG0 },
+	{ "FSpOpenDF", NAME_SPEC }, { "FSpOpenRF", NAME_SPEC }, { "FSpOpenResFile", NAME_SPEC }, { "FSpCreate", NAME_SPEC },
+	{ "FSpDelete", NAME_SPEC }, { "FSpGetFInfo", NAME_SPEC }, { "FSpCreateResFile", NAME_SPEC },
+	{ "ResolveAliasFile", NAME_SPEC }, { "FSpDirCreate", NAME_SPEC },
+};
+
+/* Whether len bytes at address can be read: a write of them to /dev/null fails with EFAULT where they cannot, which a program's own
+   bad pointer would otherwise turn into a fault in the traced call */
+static int readable(uint32_t address, size_t len)
+{
+	static int null_fd = -2;
+
+	if (address < 0x1000)
+		return 0;
+	if (null_fd == -2)
+		null_fd = open("/dev/null", O_WRONLY);
+	return null_fd >= 0 && write(null_fd, (const void *)(uintptr_t)address, len) == (ssize_t)len;
+}
+
+static int read_pascal(char *out, size_t cap, uint32_t address)
+{
+	const unsigned char *p = (const unsigned char *)(uintptr_t)address;
+	size_t n, i, o = 0;
+
+	if (address == 0)
+		return snprintf(out, cap, "NULL");
+	if (!readable(address, 1) || !readable(address, 1u + p[0]))
+		return snprintf(out, cap, "?");
+	n = p[0];
+	for (i = 0; i < n && o + 5 < cap; i++) {
+		if (p[1 + i] >= 32 && p[1 + i] < 127 && p[1 + i] != '"' && p[1 + i] != '\\')
+			out[o++] = (char)p[1 + i];
+		else
+			o += (size_t)snprintf(out + o, cap - o, "\\x%02x", p[1 + i]);
+	}
+	out[o] = 0;
+	return (int)o;
+}
+
+static void describe_names(const char *name, const uint32_t gpr[8], char *out, size_t cap)
+{
+	size_t i;
+	char text[300];
+	const unsigned char *b;
+	uint32_t vref = 0, dir = 0, namep = 0;
+	int kind = NAME_NONE;
+
+	out[0] = 0;
+	for (i = 0; i < sizeof named_calls / sizeof named_calls[0]; i++)
+		if (strcmp(name, named_calls[i].name) == 0)
+			kind = named_calls[i].kind;
+	/* the parameter-block calls whose block names a file (the others name an open file by its reference number, and the bytes of
+	   ioNamePtr are something else) */
+	if (kind == NAME_NONE && strncmp(name, "PB", 2) == 0 && (strstr(name, "Open") || strstr(name, "Create") ||
+		strstr(name, "Delete") || strstr(name, "FInfo") || strstr(name, "CatInfo") || strstr(name, "MakeFSSpec")) &&
+		(strstr(name, "Sync") || strstr(name, "Async")) && gpr[0] != 0 && !strstr(name, "OpenFork") && readable(gpr[0], 52))
+		kind = NAME_PARAM_BLOCK;
+	if (kind == NAME_NONE)
+		return;
+	switch (kind) {
+	case NAME_ARG0: namep = gpr[0]; break;
+	case NAME_ARG2: vref = gpr[0]; dir = gpr[1]; namep = gpr[2]; break;
+	case NAME_SPEC:
+		if (!readable(gpr[0], 6))
+			return;
+		b = (const unsigned char *)(uintptr_t)gpr[0];
+		vref = (uint32_t)(int16_t)((b[0] << 8) | b[1]);
+		dir = ((uint32_t)b[2] << 24) | (b[3] << 16) | (b[4] << 8) | b[5];
+		namep = gpr[0] + 6;
+		break;
+	default:
+		b = (const unsigned char *)(uintptr_t)gpr[0];
+		namep = ((uint32_t)b[18] << 24) | (b[19] << 16) | (b[20] << 8) | b[21];
+		vref = (uint32_t)(int16_t)((b[22] << 8) | b[23]);
+		dir = ((uint32_t)b[48] << 24) | (b[49] << 16) | (b[50] << 8) | b[51];
+		break;
+	}
+	read_pascal(text, sizeof text, namep);
+	snprintf(out, cap, " name=\"%s\" vRefNum=%d dirID=%u", text, (int)vref, dir);
+}
+
 uint32_t cfm_trace_enter(uint32_t index, const uint32_t gpr[8], const uint64_t fpr[13], uint32_t caller)
 {
 	const struct wrapped *w = &wrapped_table[index];
 	union { uint64_t bits; double d; } f1;
 
 	f1.bits = fpr[0];
-	cfm_trace_log("%*scall %s:%s(0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x) f1=%g lr=0x%08x", indent(), "", w->library, w->name,
-		gpr[0], gpr[1], gpr[2], gpr[3], gpr[4], gpr[5], gpr[6], gpr[7], f1.d, caller);
+	char names[360];
+
+	describe_names(w->name, gpr, names, sizeof names);
+	cfm_trace_log("%*scall %s:%s(0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x) f1=%g lr=0x%08x%s", indent(), "", w->library, w->name,
+		gpr[0], gpr[1], gpr[2], gpr[3], gpr[4], gpr[5], gpr[6], gpr[7], f1.d, caller, names);
 	depth++;
 	return w->target;
 }
