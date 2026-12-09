@@ -126,6 +126,7 @@ struct darwin_msghdr
 #define MANY_VECTORS 40
 
 static void iovec_calls(void);
+static void byte_order_calls(void);
 // the thread's TSD, which libpthread sets up in a program with libSystem
 static void* tsd[256];
 extern void sys_thread_set_tsd_base(void* base, int unk);
@@ -170,6 +171,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	select_calls();
 	jit_protection(envp);
 	iovec_calls();
+	byte_order_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
@@ -254,6 +256,116 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 
 	__simple_printf("ppc-kernel: %s, %d failures\n", fails ? "FAIL" : "PASS", fails);
 	sys_exit(fails ? 1 : 0);
+}
+
+extern long sys_getrusage(int who, void* usage);
+extern long sys_getgroups(unsigned int size, int* gidset);
+extern long sys_sigprocmask(int how, const uint32_t* set, uint32_t* oldset);
+extern long sys_sigpending(uint32_t* set);
+extern long sys_kill(int pid, int signum, int posix);
+extern long sys_sendfile(int fd, int socket, long long offset, long long* nbytes, void* hdtr, int flags);
+extern long sys_write_nocancel(int fd, const void* buf, unsigned long len);
+
+#define DARWIN_TIOCPTYGRANT 0x20007454
+#define DARWIN_TIOCPTYUNLK 0x20007452
+#define DARWIN_TIOCPTYGNAME 0x40807453
+#define DARWIN_SIGUSR1 30
+#define DARWIN_SIG_BLOCK 1
+#define DARWIN_SOL_SOCKET_LEVEL 0xffff
+#define DARWIN_SCM_RIGHTS 1
+
+// Integers that the kernel (or darlingserver) stores through pointers or in structures, which the emulation layer has
+// to convert from and to the guest's byte order: the pseudo-terminal number, resource usage, the group list, a pending
+// signal mask, sendfile's offset and the descriptors of SCM_RIGHTS. Each is checked with a value that is wrong when
+// read in the other order.
+static void byte_order_calls(void)
+{
+	// a pseudo-terminal number other than 0 (the second master): the name that TIOCPTYGNAME builds from TIOCGPTN opens
+	int masters[2] = { -1, -1 };
+	for (int i = 0; i < 2; i++)
+	{
+		masters[i] = (int) sys_open_nocancel("/dev/ptmx", DARWIN_O_RDWR, 0);
+		CHECK(masters[i] >= 0);
+		if (masters[i] < 0)
+			continue;
+		char name[128] = { 0 };
+		CHECK(sys_ioctl(masters[i], DARWIN_TIOCPTYGRANT, NULL) == 0);
+		CHECK(sys_ioctl(masters[i], DARWIN_TIOCPTYUNLK, NULL) == 0);
+		CHECK(sys_ioctl(masters[i], DARWIN_TIOCPTYGNAME, name) == 0 && strncmp(name, "/dev/pts/", 9) == 0);
+		int slave = (int) sys_open_nocancel(name, DARWIN_O_RDWR, 0);
+		CHECK(slave >= 0);
+		if (slave >= 0)
+			sys_close_nocancel(slave);
+	}
+	for (int i = 0; i < 2; i++)
+		if (masters[i] >= 0)
+			sys_close_nocancel(masters[i]);
+
+	// the resource usage of the process: a few KB of resident memory and a short run time, not byte-swapped values
+	struct { int32_t utime_sec, utime_usec, stime_sec, stime_usec; int32_t maxrss; int32_t rest[13]; } ru;
+	memset(&ru, 0, sizeof(ru));
+	CHECK(sys_getrusage(0 /* RUSAGE_SELF */, &ru) == 0);
+	CHECK(ru.maxrss > 0 && ru.maxrss < 0x10000000 && ru.utime_sec >= 0 && ru.utime_sec < 100000);
+
+	// the group ids: all of them small
+	int gids[16];
+	long ngroups = sys_getgroups(16, gids);
+	CHECK(ngroups >= 0 && ngroups <= 16);
+	for (long i = 0; i < ngroups; i++)
+		CHECK(gids[i] >= 0 && gids[i] < 0x1000000);
+
+	// a blocked signal sent to the process is pending: bit 29 of the 32-bit mask
+	uint32_t block = 1u << (DARWIN_SIGUSR1 - 1), pending = 0;
+	CHECK(sys_sigprocmask(DARWIN_SIG_BLOCK, &block, NULL) == 0);
+	CHECK(sys_kill((int) ppc_kernel_bsd(20 /* SYS_getpid */, 0, 0, 0), DARWIN_SIGUSR1, 1) == 0);
+	CHECK(sys_sigpending(&pending) == 0 && pending == block);
+
+	// sendfile from an offset: the bytes after it reach the socket, and the count that comes back is right
+	int sv[2] = { -1, -1 };
+	CHECK(sys_socketpair(1, 1, 0, sv) == 0);
+	static const char path[] = "/tmp/ppc-kernel-sendfile.txt";
+	int file = (int) sys_open_nocancel(path, DARWIN_O_RDWR | DARWIN_O_CREAT | DARWIN_O_TRUNC, 0600);
+	CHECK(file >= 0);
+	CHECK(sys_write_nocancel(file, "hello world", 11) == 11);
+	long long sent = 0;
+	CHECK(sys_sendfile(file, sv[0], 6, &sent, NULL, 0) == 0 && sent == 5);
+	char got[8] = { 0 };
+	CHECK(sys_read(sv[1], got, 5) == 5 && memcmp(got, "world", 5) == 0);
+	sys_close_nocancel(file);
+	sys_unlink(path);
+
+	// a descriptor in a control message: a pipe's read end arrives as a descriptor that reads what was written
+	int pfd[2];
+	CHECK(__pipe(pfd) == 0);
+	CHECK(ppc_kernel_bsd(4, pfd[1], (long) "rights", 6) == 6);
+	struct { uint32_t len; int level, type; int fd; } cm = { 16, DARWIN_SOL_SOCKET_LEVEL, DARWIN_SCM_RIGHTS, pfd[0] };
+	char byte = 'x';
+	struct darwin_iovec iov = { &byte, 1 };
+	struct darwin_msghdr mh;
+	memset(&mh, 0, sizeof(mh));
+	mh.msg_iov = &iov;
+	mh.msg_iovlen = 1;
+	mh.msg_control = &cm;
+	mh.msg_controllen = sizeof(cm);
+	CHECK(sys_sendmsg_nocancel(sv[0], &mh, 0) == 1);
+	struct { uint32_t len; int level, type; int fd; } rcm;
+	memset(&rcm, 0, sizeof(rcm));
+	byte = 0;
+	memset(&mh, 0, sizeof(mh));
+	mh.msg_iov = &iov;
+	mh.msg_iovlen = 1;
+	mh.msg_control = &rcm;
+	mh.msg_controllen = sizeof(rcm);
+	CHECK(sys_recvmsg_nocancel(sv[1], &mh, 0) == 1 && byte == 'x');
+	CHECK(rcm.len == 16 && rcm.level == DARWIN_SOL_SOCKET_LEVEL && rcm.type == DARWIN_SCM_RIGHTS);
+	CHECK(rcm.fd >= 0 && rcm.fd < 4096);
+	char rbuf[8] = { 0 };
+	CHECK(sys_read(rcm.fd, rbuf, 6) == 6 && memcmp(rbuf, "rights", 6) == 0);
+	sys_close_nocancel(rcm.fd);
+	sys_close_nocancel(pfd[0]);
+	sys_close_nocancel(pfd[1]);
+	sys_close_nocancel(sv[0]);
+	sys_close_nocancel(sv[1]);
 }
 
 // The socket calls whose addresses (with a 16-bit family in the kernel's byte order), lengths and option values pass

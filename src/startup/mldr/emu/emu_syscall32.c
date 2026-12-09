@@ -1092,9 +1092,33 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 	case 0x5414: // TIOCSWINSZ
 		size = 8; // struct winsize
 		break;
+	case 0x5411: // TIOCOUTQ
+	case 0x5415: // TIOCMGET
+	case 0x5416: // TIOCMBIS
+	case 0x5417: // TIOCMBIC
+	case 0x5418: // TIOCMSET
+	case 0x5420: // TIOCPKT
+	case 0x5423: // TIOCSETD
+	case 0x5424: // TIOCGETD
+	case 0x5452: // FIOASYNC
+	case 0x80045430: // TIOCGPTN
+	case 0x40045431: // TIOCSPTLCK
+		size = 4; // an int
+		break;
+	case 0x540c: // TIOCEXCL
+	case 0x540d: // TIOCNXCL
+	case 0x540e: // TIOCSCTTY (the argument is a value)
+	case 0x5422: // TIOCNOTTY
+	case 0x5409: // TCSBRK (a value)
+	case 0x540b: // TCFLSH (a value)
+	case 0x5425: // TIOCSBRK
+	case 0x5426: // TIOCCBRK
 	case 0x5450: // FIONCLEX
 	case 0x5451: // FIOCLEX
 		size = 0;
+		break;
+	case 0x5412: // TIOCSTI
+		size = 1; // a char
 		break;
 	default:
 		if (diag_first(1, a[1]))
