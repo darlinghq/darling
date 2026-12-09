@@ -460,6 +460,10 @@ static GDHandle makeWorldDevice(struct QDPort *port)
 	d->pixMap.pmVersion = 2;
 	d->pixMap.pmTable = &d->tableMaster;
 	d->table.ctFlags = 0;
+	// The color table of an indexed world is the one of the device (SetEntries, Index2Color and Color2Index on the device
+	// work on the colors that the world's pixels have): the device describes the pixels of the world.
+	if (port->pixMap.pixelType == 0 && port->pixMap.pmTable)
+		d->pixMap.pmTable = port->pixMap.pmTable;
 	return handleOf(d);
 }
 
