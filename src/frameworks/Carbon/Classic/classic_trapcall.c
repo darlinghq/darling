@@ -85,7 +85,7 @@ static int read_selector(const struct classic_trapcall_env *env, const char *whe
 	}
 	if (strcmp(where, "StackW") == 0 || strcmp(where, "StackL") == 0) {
 		unsigned size = where[5] == 'W' ? 2 : 4;
-		const uint8_t *p = env->guest(env->ctx, args_at, size);
+		const uint8_t *p = env != NULL ? env->guest(env->ctx, args_at, size) : NULL;
 
 		if (p == NULL)
 			return 0;
@@ -123,6 +123,19 @@ static const struct classic_trap *find_dispatched(const struct classic_trapcall_
 		}
 	}
 	return NULL;
+}
+
+/* The name of the routine that a trap word with these registers calls: the selector-dispatched routine when the word is a dispatcher's and
+   the registers hold the selector, else the entry of the word, NULL if the list has none. For naming a trap in a trace; a selector that is on
+   the stack is not read here, so such a word gets the name of the word's own entry */
+const char *classic_trapcall_name(uint16_t word, const uint32_t d[8])
+{
+	uint32_t stack_bytes;
+	const struct classic_trap *t = find_dispatched(NULL, word, d, 0, &stack_bytes);
+
+	if (t == NULL)
+		t = find_trap(word);
+	return t != NULL ? t->name : NULL;
 }
 
 /* Whether a parameter of this type is signed, for the extension of a value narrower than a register: the types the generated list names
