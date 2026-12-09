@@ -900,7 +900,7 @@ static void test_open_transport(void)
 {
 	static const struct { const char *library, *name; unsigned carbon; uint32_t want[CFM_INVOKE_ARGS], result; } rows[] = {
 		{ "OTClientUtilLib", "InitOpenTransportPriv", I_OT_INIT, { 1 }, 0xFFFFF01Cu },
-		{ "OTClientUtilLib", "CloseOpenTransportPriv", I_OT_CLOSE, { 0 }, 0 }  /* a void routine leaves r3 alone */,
+		{ "OTClientUtilLib", "CloseOpenTransportPriv", I_OT_CLOSE, { 0 }, 5 }  /* a void routine leaves r3 alone */,
 		{ "OTClientUtilLib", "OTAllocMemPriv", I_OT_ALLOC, { 0xC1 }, 0xFFFFF01Cu },
 		{ "OTClientLib", "OTOpenEndpointPriv", I_OT_OPEN, { 0xC1, 0xC2, 0xC3, 0xC4 }, 0xFFFFF01Cu },
 		{ "OTClientLib", "OTCloseProviderPriv", I_OT_CLOSE_PROV, { 0xC1 }, 0xFFFFF01Cu },
@@ -918,7 +918,7 @@ static void test_open_transport(void)
 			continue;
 		rig_init(&g);
 		g.f.returns = 0xFFFFF01Cu;  /* a status, or a pointer, as 32 bits */
-		result = 0;
+		result = 5;
 		m = r->fn(&g.env, args, &result);
 		CHECK("runs the Carbon form once and answers its r3 as 32 bits, if it has one", m == NULL && g.f.call_count == 1
 			&& g.f.calls[0].code == CODE_BASE + 16 * rows[i].carbon && result == rows[i].result);
