@@ -107,7 +107,7 @@ endif()
 # cfm_front holds the launcher front end without a classic_launch definition so Classic's tests can link the real
 # classic_launch beside it with no stub archive in the link; cfm_core pairs cfm_front with cfm_classic_stub in order.
 add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
 	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
@@ -120,6 +120,12 @@ target_compile_options(cfm_front PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wcon
 target_compile_options(cfm_front PUBLIC -pthread)
 target_link_options(cfm_front PUBLIC -pthread)
 target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS})
+
+# The classic Toolbox state (working directories, zones, trap tables, VBL queue ...) call by call on a fake of Carbon
+add_executable(test_classic_tb ${CFM_DIR}/check_classic_tb.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c)
+target_compile_options(test_classic_tb PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_include_directories(test_classic_tb PRIVATE ${CFM_LAUNCHER_DIR}/../Classic)
+add_test(NAME classic_tb COMMAND test_classic_tb)
 
 add_library(cfm_classic_stub STATIC ${CFM_LAUNCHER_DIR}/cfm_classic_stub.c ${CFM_LAUNCHER_DIR}/cfm_classic_lowmem_stub.c)
 target_include_directories(cfm_classic_stub PRIVATE ${CFM_LAUNCHER_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
@@ -373,6 +379,23 @@ if(PEF_RUN_DOLPHIN_DIR AND NOT TARGET dolphin-ppc)
 		set_tests_properties(pef_arena_${scenario} PROPERTIES TIMEOUT 60)
 	endforeach()
 
+	# The classic-only Toolbox calls (working directories, zones, trap tables, VBL tasks, SysEnvirons ...) from PEF applications made
+	# from scripts of calls, on each core of the emulation (interpreter, cached interpreter, JIT) and with the mutants that must be seen
+	add_executable(test_pef_classic_tb ${CFM_DIR}/run_classic_tb.c)
+	target_compile_options(test_pef_classic_tb PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_pef_classic_tb PRIVATE pefrun)
+	foreach(core interpreter cached jit)
+		add_test(NAME pef_classic_tb_${core} COMMAND test_pef_classic_tb)
+		set_tests_properties(pef_classic_tb_${core} PROPERTIES TIMEOUT 120 ENVIRONMENT "DARLING_PPC_CORE=${core}")
+	endforeach()
+	function(pef_classic_tb_mutant mutant expect)
+		add_test(NAME pef_classic_tb_mutant_${mutant} COMMAND test_pef_classic_tb --mutate=${mutant})
+		set_tests_properties(pef_classic_tb_mutant_${mutant} PROPERTIES TIMEOUT 120 PASS_REGULAR_EXPRESSION "${expect}")
+	endfunction()
+	pef_classic_tb_mutant(skip-lock "FAIL: classic-tb: LockMemory is noErr")
+	pef_classic_tb_mutant(zone-swap "FAIL: classic-tb: SystemZone is the system zone")
+	pef_classic_tb_mutant(trap-same "FAIL: classic-tb: the trap manager scenario ran")
+	pef_classic_tb_mutant(skip-wd "FAIL: classic-tb: OpenWD gave a working directory")
 	# A classic application's first calls (InitGraf and its siblings) resolved to the bridge routines of cfm_bridge.c
 	add_executable(test_pef_classic ${CFM_DIR}/run_classic.c)
 	target_compile_options(test_pef_classic PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)

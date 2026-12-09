@@ -20,7 +20,7 @@
 #include "pefrun.h"
 
 static const uint32_t INSN_LWZ_R3_24_R2 = 0x80620018;  /* lwz r3,24(r2): the address of proc's vector */
-static const uint32_t INSN_LI_R4_REGISTER_BASED = 0x38800002;
+static const uint32_t INSN_LI_R4_REGISTER_BASED = 0x38800008;  /* a dispatched procInfo: register based ones are served (GUESS M5) */
 enum { MAIN_MR_R30_R3 = 16, MAIN_LI_R4_SECOND = 17 };  /* words of main: mr r30,r3 and the second li r4,0x3F1 */
 
 static int checks, failures, mutate_plain, mutate_register, m68k, use_gate, nop_entry_word = -1;

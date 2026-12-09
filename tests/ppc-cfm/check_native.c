@@ -3,6 +3,7 @@
    that a fake find returns, in place of the QD ppc slice, and the host's lookup walk over the images of InterfaceLib. What a
    routine does with the environment is check_bridge.c's. */
 #include "cfm_native.h"
+#include "classic_toolbox.h"
 #include "cfm_libmap.h"
 #include "cfm_qd.h"
 #include "cfm_test.h"
@@ -237,8 +238,15 @@ static void test_toolbox_source(void)
 	CHECK("init", init_native(&n, &h, fake_find, "/Apps/Fixture") == NULL);
 	CHECK("the environment carries the source", n.env.tb == &n.tb && n.tb.ctx == &n && n.tb.carbon != NULL
 		&& n.tb.scratch != NULL && n.tb.application_zone != NULL && n.tb.application_name != NULL);
-	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
-		found += n.tb.carbon(n.tb.ctx, cfm_toolbox_carbon_names[i], &address) && address == TB_CODE + 16 * i;
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++) {
+		unsigned q;
+		uint32_t want = TB_CODE + 16 * i;
+
+		for (q = 0; q < QD_COUNT; q++)  /* a name that QuickDraw's list has too is the same routine: the stub table's one for QD */
+			if (strcmp(cfm_toolbox_carbon_names[i], qd[q].name) == 0)
+				want = (uint32_t)(uintptr_t)qd[q].fn;
+		found += n.tb.carbon(n.tb.ctx, cfm_toolbox_carbon_names[i], &address) && address == want;
+	}
 	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
 	CHECK("a name that is not in the list is not Carbon's", !n.tb.carbon(n.tb.ctx, "GetPort", &address)
 		&& !n.tb.carbon(n.tb.ctx, "", &address));
@@ -256,6 +264,19 @@ static void test_toolbox_source(void)
 	CHECK("CurApName is the base name as a Pascal string", p != NULL && p[0] == 7 && memcmp(p + 1, "Fixture", 7) == 0);
 	p = in_block(&n, zone);
 	CHECK("the zone is zero", p != NULL && p[0] == 0 && memcmp(p, p + 1, 63) == 0);
+	{
+		uint32_t sys = n.tb.system_zone(n.tb.ctx), area = n.tb.trap_area(n.tb.ctx);
+
+		CHECK("the system zone record is in the same page, apart from the application zone, the name and the scratch", sys >= GUEST_BASE
+			&& sys + 64 <= GUEST_BASE + CFM_PAGE_SIZE && sys != zone && (sys >= zone + 64 || sys + 64 <= zone) && sys + 64 <= scratch
+			&& (sys >= name + 32 || sys + 64 <= name));
+		CHECK("the trap stub area is a page of its own that the host mapped", area >= GUEST_BASE && area % CFM_PAGE_SIZE == 0
+			&& area != n.block_at && n.tb.vbl_timer != NULL);
+		CHECK("the environment carries the process's classic Toolbox state, with the zones the page has", n.env.classic == classic_tb_process()
+			&& classic_tb_system_zone(n.env.classic) == sys && classic_tb_get_zone(n.env.classic) == zone);
+		CHECK("there is no timer without the event loop's functions (the fake process has none)", n.tb.vbl_timer(n.tb.ctx, 1) == 0
+			&& n.tb.vbl_timer(n.tb.ctx, 0) == 0);
+	}
 	cfm_upp_destroy(&n.upp);
 }
 

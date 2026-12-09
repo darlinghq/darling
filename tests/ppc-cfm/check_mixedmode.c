@@ -65,8 +65,13 @@ static void test_decode(void)
 		== CFM_MM_OK && i.count == 1);
 	CHECK("thirteen parameters, the most a ProcInfoType holds", cfm_procinfo_decode(C_STACK | 0xFFFFFFC0u, &i) == CFM_MM_OK
 		&& i.count == 13 && i.size[12] == 4);
-	CHECK("register based, dispatched and special case are refused", cfm_procinfo_decode(2, &i) == CFM_MM_ERR_CONVENTION
-		&& cfm_procinfo_decode(8, &i) == CFM_MM_ERR_CONVENTION && cfm_procinfo_decode(9, &i) == CFM_MM_ERR_CONVENTION
+	/* uppVBLProcInfo: register based, one four-byte parameter in A0 (register 4 of the four data and four address registers a procedure
+	   information can name), no result: the parameter reaches a PowerPC routine as its first (GUESS M5) */
+	CHECK("a register based procedure information has its parameters in the 5-bit fields from bit 11", cfm_procinfo_decode(2 | ((3u | 4u << 2) << 11), &i)
+		== CFM_MM_OK && i.count == 1 && i.size[0] == 4 && i.result_size == 0
+		&& cfm_procinfo_decode(2 | (1u << 4) | ((3u | 4u << 2) << 11) | ((2u | 1u << 2) << 16), &i) == CFM_MM_OK && i.count == 2
+		&& i.size[1] == 2 && i.result_size == 1 && cfm_procinfo_decode(2, &i) == CFM_MM_OK && i.count == 0);
+	CHECK("dispatched and special case are refused", cfm_procinfo_decode(8, &i) == CFM_MM_ERR_CONVENTION && cfm_procinfo_decode(9, &i) == CFM_MM_ERR_CONVENTION
 		&& cfm_procinfo_decode(12, &i) == CFM_MM_ERR_CONVENTION && cfm_procinfo_decode(14, &i) == CFM_MM_ERR_CONVENTION
 		&& cfm_procinfo_decode(15, &i) == CFM_MM_ERR_CONVENTION && cfm_procinfo_decode(3, &i) == CFM_MM_ERR_CONVENTION);
 }
@@ -105,7 +110,7 @@ static void test_new(void)
 		== CFM_MM_OK && d == 0);
 	CHECK("a 68K routine is refused", cfm_new_routine_descriptor(&u, 0x30008000u, info, CFM_ISA_M68K, &d) == CFM_MM_ERR_M68K);
 	CHECK("an unknown ISA is refused", cfm_new_routine_descriptor(&u, 0x30008000u, info, 2, &d) == CFM_MM_ERR_ISA);
-	CHECK("a register based routine is refused", cfm_new_routine_descriptor(&u, 0x30008000u, 2, CFM_ISA_POWERPC, &d)
+	CHECK("a dispatched routine is refused", cfm_new_routine_descriptor(&u, 0x30008000u, 8, CFM_ISA_POWERPC, &d)
 		== CFM_MM_ERR_CONVENTION);
 	CHECK("a refusal makes no descriptor", u.count == 2);
 	CHECK("a pointer that is no descriptor is none", !cfm_upp_is_thunk(&u, 0x30008000u) && !cfm_upp_is_thunk(&u, 0)
@@ -154,7 +159,7 @@ static void test_call(void)
 		info2, args, &r) == CFM_MM_ERR_NOT_DESCRIPTOR && invoked.calls == 0);
 	CHECK("so is NULL", cfm_call_universal(&u, fake_invoke, NULL, 0, info2, args, &r) == CFM_MM_ERR_NOT_DESCRIPTOR
 		&& invoked.calls == 0);
-	CHECK("a procInfo that does not decode is refused, not called", cfm_call_universal(&u, fake_invoke, NULL, d, 2, args, &r)
+	CHECK("a procInfo that does not decode is refused, not called", cfm_call_universal(&u, fake_invoke, NULL, d, 8, args, &r)
 		== CFM_MM_ERR_CONVENTION && invoked.calls == 0);
 	cfm_upp_destroy(&u);
 }
