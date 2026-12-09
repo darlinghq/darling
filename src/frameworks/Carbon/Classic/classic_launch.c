@@ -70,6 +70,14 @@ static int io_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
 	return io->host->map(io->host->ctx, length, host, address);
 }
 
+static void io_low(void *ctx)
+{
+	struct launch_io *io = ctx;
+
+	if (io->host->place_low)
+		io->host->place_low(io->host->ctx);
+}
+
 static void io_warn(void *ctx, const char *message)
 {
 	struct launch_io *io = ctx;
@@ -95,16 +103,60 @@ static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
 	return classic_image_at(&l->img, address, length);
 }
 
+/* 24-bit addressing: a CODE resource is read in place by Carbon, above 16 MiB, so the segment is a copy in the zone, a nonrelocatable
+   block (the jump table points into it) that UnloadSeg gives back */
+static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
+{
+	const uint8_t *data;
+	uint32_t size, at;
+
+	if (!classic_carbon_host_get_resource(&l->carbon, CLASSIC_RES_CODE, id, &data, &size) || size == 0)
+		return 0;
+	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
+	if (!at)
+		return 0;
+	if (l->ncode == l->capcode) {
+		size_t cap = l->capcode ? l->capcode * 2 : 16;
+		struct classic_code_block *n = realloc(l->code, cap * sizeof *n);
+
+		if (!n) {
+			classic_zone_dispose_ptr(l->mem.zone, at);
+			return 0;
+		}
+		l->code = n;
+		l->capcode = cap;
+	}
+	l->code[l->ncode++] = (struct classic_code_block){ id, at };
+	*host = cg_host(&l->env, at);
+	memcpy(*host, data, size);
+	*address = at;
+	*length = size;
+	return 1;
+}
+
 static int seg_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
 {
 	struct classic_launch *l = ctx;
 
+	if (l->mem.zone)
+		return seg_load_copy(l, id, host, address, length);
 	return classic_carbon_host_load_code(&l->carbon, id, l->img.address_limit, host, address, length);
 }
 
 static void seg_release(void *ctx, int16_t id)
 {
 	struct classic_launch *l = ctx;
+	size_t i;
+
+	if (l->mem.zone) {
+		for (i = 0; i < l->ncode; i++)
+			if (l->code[i].id == id) {
+				classic_zone_dispose_ptr(l->mem.zone, l->code[i].at);
+				l->code[i] = l->code[--l->ncode];
+				break;
+			}
+		return;
+	}
 
 	classic_carbon_host_release_code(&l->carbon, id);
 }
@@ -161,6 +213,7 @@ void classic_launch_free(struct classic_launch *l)
 #endif
 	if (l->mem.carbon)
 		classic_mem_install(NULL);
+	free(l->code);
 	classic_mem_free(&l->mem);
 	classic_segload_free(&l->seg);
 	classic_image_free(&l->img);
@@ -173,7 +226,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	FILE *err)
 {
 	struct launch_io io = { host, err, path };
-	struct classic_host ch = { &io, io_map, io_warn };
+	struct classic_host ch = { &io, io_map, io_warn, io_low };
 	struct classic_res res = { &l->carbon, res_get };
 	struct classic_segio segio = { l, seg_at, seg_load, seg_release };
 	struct classic_options opt = { 0 };
@@ -213,7 +266,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	cur_ref = l->carbon.carbon.cur_res_file(l->carbon.carbon.ctx);
 	app_name(path, name, &io);
-	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res };
+	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res,
+		.addressing = getenv(CLASSIC_ADDRESSING_ENV) };
 	if (classic_build_image(&ch, &opt, &l->img, &e)
 		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
 		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
@@ -227,12 +281,26 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		return fail(&io, "the Gestalt answers do not know the CPU model");
 	}
 	l->carbon.address_limit = l->img.address_limit;
-	l->env = (struct classic_glue_env){ .base = NULL, .lowmem = l->img.lowmem.address };  /* a guest address is a host address */
-	if (classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
+	l->env = (struct classic_glue_env){ .base = NULL, .lowmem = l->img.lowmem.address,  /* a guest address is a host address */
+		.addr_mask = l->img.addr24 ? 0x00FFFFFFu : 0 };
+	if (l->img.addr24) {
+		/* the heap is a zone below 16 MiB: the partition and room above it for SetApplLimit */
+		struct classic_region zone;
+		uint64_t want = (uint64_t)l->img.partition_size + CLASSIC_ZONE_HEADROOM;
+
+		if (want > UINT32_MAX || classic_map(&ch, l->img.address_limit, (uint32_t)want, &zone, &e)
+			|| classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e)) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message[0] ? e.message : "the application zone does not fit below 16 MiB");
+		}
+	} else if (classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
 		classic_launch_free(l);
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
 	}
+	l->mem.rh.ops = &l->carbon.res;
+	classic_mem_seam(&l->mem, &l->seam);
 	l->opened_res_ref = cur_ref != guard.prev_ref ? cur_ref : -1;
 	classic_mem_install(&l->mem);
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
@@ -242,7 +310,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_mirror_init(&l->mirror, &l->carbon.carbon, &l->lm, &l->mem);
 #ifdef CLASSIC_RUN_LOOP
 	/* the application's QuickDraw ports: shadow records over Darling's QuickDraw, which InitGraf points at the application's globals */
-	if (classic_grafport_init(&l->qd, classic_qd_carbon_host(), &l->carbon.carbon, &l->env, &e) != CLASSIC_OK) {
+	if (classic_grafport_init(&l->qd, classic_qd_carbon_host(), &l->seam, &l->env, &e) != CLASSIC_OK) {
 		classic_launch_free(l);
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
@@ -254,6 +322,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_menus_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
 #endif
+	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
+		classic_zone_publish(l->mem.zone);
 	return 0;
 }
 

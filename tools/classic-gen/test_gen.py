@@ -607,6 +607,29 @@ class GenTest(unittest.TestCase):
         rc, _, err = self.glue("SendBehind\tdarling\t\tptrs=none\n")
         self.assertIn("SendBehind: ptrs=none is ambiguous, 2 arguments point at records with data pointers (GrafPort, GrafPort)", str(rc) + err)
 
+    def test_fn24_makes_a_second_glue_function_and_table_for_24_bit_applications(self):
+        """fn24=: the trap of an application with 24-bit addressing calls another function, through the glue's second table; the
+        32-bit glue is the same as without the hint."""
+        rc, text, err = self.glue("HLock\tdarling\t\tfn24=classic24_HLock\nGetResource\tdarling\t\tfn=classic_GetResource fn24=classic24_GetResource\n"
+                                  "BitTst\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("static void cg_HLock(", text)
+        self.assertIn("static void cg24_HLock(", text)
+        self.assertIn("HLock(arg0);", text[text.index("static void cg_HLock("):].split("\n}\n")[0])
+        self.assertIn("classic24_HLock(arg0);", text[text.index("static void cg24_HLock("):].split("\n}\n")[0])
+        self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
+        self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
+        table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
+        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1},', table24)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1},', table24)
+        self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
+        self.assertIn("const size_t classic_glue_count24 = 2;", table24)
+        self.assertIn('{"BitTst", 0xA85D, 0x0BFF, cg_BitTst, 0},', text)
+        rc, text, err = self.glue("BitTst\tdarling\n")
+        self.assertIn("const size_t classic_glue_count24 = 0;", text)  # none: an empty table
+        rc, _, err = self.glue("HLock\tdarling\t\tfn24=Not-C\n")
+        self.assertIn("fn24='Not-C' is not a C identifier", str(rc) + err)
+
     def test_two_traps_with_one_trap_word_are_an_error(self):
         rc, _, err = self.glue("NewHandle\tdarling\nNewPtr\tdarling\n")
         self.assertEqual(rc, 0, err)  # different slots

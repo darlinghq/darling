@@ -51,7 +51,8 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_image.c ${classic_dir}/classic_lowmem.c ${classic_dir}/classic_traps.c
 				${classic_dir}/classic_kind.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
-				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
+				${classic_dir}/classic_blocks.c ${classic_dir}/classic_zone.c ${classic_dir}/classic_reshandle.c
+				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c
 				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c
 				${classic_dir}/classic_trapcall.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_events.c

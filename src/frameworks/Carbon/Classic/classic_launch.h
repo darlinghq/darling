@@ -27,6 +27,9 @@
    68030 (plan 3, Q3). Any other value, an empty one included, is refused. */
 #define CLASSIC_MODEL_ENV "DARLING_M68K_MODEL"
 #define CLASSIC_DEFAULT_MODEL CLASSIC_MODEL_68030
+/* DARLING_M68K_ADDRESSING picks the addressing mode, "24" or "32", over the rule of classic_addressing.h (which any other value, an
+   empty one included, is refused) */
+#include "classic_addressing.h"
 
 /* classic_launch's results besides an exit status of the application. */
 #define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application: nothing was printed or changed, the caller goes on as it did */
@@ -46,6 +49,9 @@ struct classic_launch {
 	struct classic_mem mem;
 	struct classic_mirror mirror;
 	struct classic_grafport qd;  /* the shadow ports of the application (a 68k launch only) */
+	struct classic_carbon seam;  /* what the layers above the heap allocate through: classic_mem_seam (the zone's allocation for 24-bit addressing) */
+	struct classic_code_block { int16_t id; uint32_t at; } *code;  /* the CODE resources copied into the zone (24-bit addressing) */
+	size_t ncode, capcode;
 };
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to

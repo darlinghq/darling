@@ -9,12 +9,16 @@
 #include "../LaunchCFMApp/cfm_host.h"
 #include "classic_carbon.h"
 #include "classic_image.h"
+#include "classic_reshandle.h"
 
-#define CLASSIC_CARBON_ROUTINES 23
+#define CLASSIC_CARBON_ROUTINES 48
 
 struct classic_carbon_host {
 	struct classic_carbon carbon;  /* ctx is this struct; every member but res_load is set once bound */
 	cfm_routine fn[CLASSIC_CARBON_ROUTINES];
+	/* CarbonCore's Resource Manager on Carbon handles, for the resource handles of a 24-bit application (classic_reshandle.h); every
+	   entry is NULL where CarbonCore lacks the routine */
+	struct classic_res_ops res;
 	/* Exclusive upper bound for pointers and handles handed to the 68k guest (4 GiB by default; narrowed to 16 MiB on 24-bit
 	   68000 and 68010 models). Any block outside [CLASSIC_LOWMEM_SIZE, address_limit) is freed and refused with memFullErr. */
 	uint64_t address_limit;

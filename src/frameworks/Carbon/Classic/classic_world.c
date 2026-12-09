@@ -30,7 +30,7 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 
 	if (!res->get(res->ctx, CLASSIC_RES_SIZE, 0, &d, &len) && !res->get(res->ctx, CLASSIC_RES_SIZE, -1, &d, &len)) {
 		img->partition_size = img->partition_min = CLASSIC_DEFAULT_PARTITION;
-		host->warn(host->ctx, "the application has no SIZE resource: partition 512 KB, not marked is32BitCompatible");
+		host->warn(host->ctx, "the application has no SIZE resource: partition 512 KB, not marked is32BitCompatible, so it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)");
 		return CLASSIC_OK;
 	}
 	if (!res->get(res->ctx, CLASSIC_RES_SIZE, 1, &m, &mlen) && !res->get(res->ctx, CLASSIC_RES_SIZE, -1, &m, &mlen))
@@ -38,6 +38,7 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 	if (len < SIZE_LENGTH || mlen < SIZE_LENGTH)
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "a SIZE resource is %u bytes; it has %u (flags word and two longs)",
 			len < SIZE_LENGTH ? len : mlen, SIZE_LENGTH);
+	img->size_found = 1;
 	img->size_flags = classic_get16(d);
 	img->partition_size = classic_get32(d + 2);
 	img->partition_min = classic_get32(m + 6);
@@ -45,7 +46,7 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "the SIZE resource asks for a partition over 2 GiB (preferred %u, minimum %u), "
 			"which does not fit a signed 32-bit Size", img->partition_size, img->partition_min);
 	if (!(img->size_flags & SIZE_32BIT_COMPATIBLE))
-		host->warn(host->ctx, "the SIZE resource does not set is32BitCompatible: running it with a 32-bit address space anyway");
+		host->warn(host->ctx, "the SIZE resource does not set is32BitCompatible: it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)");
 	if (img->partition_size == 0 || img->partition_size < img->partition_min)
 		host->warn(host->ctx, "the SIZE resource's preferred size is 0 or below its minimum: using the sizes as given");
 	return CLASSIC_OK;

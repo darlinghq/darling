@@ -31,7 +31,7 @@ SMALL_INTS = {"int8_t": "(int8_t)-1", "uint8_t": "(uint8_t)0xFF", "int16_t": "(i
 def is_own(fn):
     """A function of the classic layer itself (Classic/classic_*.c), linked with the glue: it works on the state of a 68k launch, so
     the glue of a trap served by one is not used for 68k routines inside a PowerPC application (Mixed Mode)."""
-    return fn.startswith("classic_") or fn.startswith("Classic")
+    return fn.startswith("classic_") or fn.startswith("classic24_") or fn.startswith("Classic")
 
 
 class GlueError(ValueError):
@@ -97,7 +97,9 @@ class Glue:
                 used.add(n)
         return rec, out
 
-    def trap(self, t):
+    def trap(self, t, variant24=False):
+        """The glue function of a trap. variant24: the one for an application with 24-bit addressing, which calls the function that
+        fn24= names (and is in the second table, classic_glue_table24, that a 24-bit application's traps are looked up in first)."""
         ty, h = self.ty, self.hints.get(t["name"], {})
         name = t["name"]
         if "regs" in h and not t["xonly"]:
@@ -113,10 +115,10 @@ class Glue:
         pascal = not t["reg"]
         if pascal != bool(t["word"] & 0x800):
             raise GlueError("%s: Toolbox traps are Pascal and OS traps use registers" % name)
-        fn = h.get("fn", name)
+        fn = h["fn24"] if variant24 else h.get("fn", name)
         if not IDENT.fullmatch(fn):
-            raise GlueError("%s: fn=%r is not a C identifier" % (name, fn))
-        if is_own(fn):
+            raise GlueError("%s: %s=%r is not a C identifier" % (name, "fn24" if variant24 else "fn", fn))
+        if is_own(fn) and not variant24:
             self.own_rows.add(name)
         opaque = [] if h.get("ptrs") == "none" else None
         names = [] if opaque is not None else [n for n in h.get("ptrs", "").split(",") if n]
@@ -127,7 +129,7 @@ class Glue:
         if h.get("sign", "ok") != "ok":
             raise GlueError("%s: sign=%s, the only value is ok" % (name, h["sign"]))
         signok = "sign" in h  # the Darling function spells the width with the other signedness: its bits are the same
-        chk = dict(name=name, fn=fn, params=[], args=[], zero=[], recs=[], ret=None, extra=[], signok=signok)
+        chk = dict(name=name + ("_24" if variant24 else ""), fn=fn, params=[], args=[], zero=[], recs=[], ret=None, extra=[], signok=signok)
         if pascal:
             slots = [ty.slot(a[1]) for a in t["args"]]
             if any(s[2] for s in slots + ([ty.slot(t["ret"])] if t["ret"] else [])):
@@ -223,8 +225,8 @@ class Glue:
         if not pascal and t["retreg"] and ret == "void":
             raise GlueError("%s: returnreg and no result" % name)
         out += self.extras(t)
-        return "static void cg_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s\n}\n" % (
-            name, "\n\t".join(body + out + post + ["cg_rts(e, r, %d);" % pop]))
+        return "static void cg%s_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s\n}\n" % (
+            "24" if variant24 else "", name, "\n\t".join(body + out + post + ["cg_rts(e, r, %d);" % pop]))
 
     def extras(self, t):
         """executor_extras: Multiversal's rules for the result code an OS trap leaves in a register."""
@@ -269,10 +271,14 @@ class Glue:
 
     def emit(self, traps):
         """The whole generated C file for the traps with status darling."""
-        funcs, rows, seen = [], [], {}
+        funcs, rows, rows24, seen = [], [], [], {}
         for t in traps:
             if t["status"] != "darling":
                 continue
+            if "fn24" in self.hints.get(t["name"], {}):
+                funcs.append(self.trap(t, variant24=True))
+                rows24.append('\t{"%s", 0x%04X, 0x%04X, cg24_%s, 1},' % (
+                    t["name"], t["word"], 0x0BFF if t["word"] & 0x800 else 0x0FFF, t["name"]))
             mask = 0x0BFF if t["word"] & 0x800 else 0x0FFF  # a Toolbox trap ignores the auto-pop bit
             key = t["word"] & mask
             if key in seen:
@@ -282,7 +288,10 @@ class Glue:
             rows.append('\t{"%s", 0x%04X, 0x%04X, cg_%s, %d},' % (t["name"], t["word"], mask, t["name"], t["name"] in self.own_rows))
         return "\n".join([HEADER] + self.prototypes() + [""] + funcs + [
             "const struct classic_glue classic_glue_table[] = {"] + rows + ["\t{0}", "};",
-            "const size_t classic_glue_count = %d;" % len(rows), ""])
+            "const size_t classic_glue_count = %d;" % len(rows), "",
+            "/* the traps of an application with 24-bit addressing that are not the 32-bit ones (trap-status.tsv fn24=) */",
+            "const struct classic_glue classic_glue_table24[] = {"] + rows24 + ["\t{0}", "};",
+            "const size_t classic_glue_count24 = %d;" % len(rows24), ""])
 
     def emit_mocks(self):
         """Host-test stand-ins for the Darling functions the glue calls, to be written after emit().

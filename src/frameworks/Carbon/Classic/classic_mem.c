@@ -9,6 +9,7 @@
 #include "classic_blocks.h"
 #include "classic_internal.h"
 #include "classic_mem.h"
+#include "classic_zone.h"
 
 static struct classic_mem *installed;
 
@@ -39,7 +40,16 @@ static int in_sys_zone(const struct classic_mem *m)
 /* The application zone record follows the cap and the room; the system record is fixed at init. */
 static void sync_zone(struct classic_mem *m)
 {
-	uint32_t end = guest(m, m->app_zone) + m->limit;
+	uint32_t end;
+
+	if (m->zone) {  /* the room is the zone's own */
+		end = m->zone->base + m->zone->size;
+		classic_put32(m->app_zone + CLASSIC_ZONE_BKLIM, end);
+		classic_put32(m->app_zone + CLASSIC_ZONE_ZCBFREE, (uint32_t)classic_zone_free_mem(m->zone));
+		classic_LMSetHeapEnd(m->lm, end);
+		return;
+	}
+	end = guest(m, m->app_zone) + m->limit;
 
 	classic_put32(m->app_zone + CLASSIC_ZONE_BKLIM, end);
 	classic_put32(m->app_zone + CLASSIC_ZONE_ZCBFREE, m->limit - m->used);
@@ -80,8 +90,52 @@ enum classic_status classic_mem_init(struct classic_mem *m, const struct classic
 	return CLASSIC_OK;
 }
 
+/* a 24-bit application: the heap is a zone below 16 MiB, and so are the two zone records */
+enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct classic_carbon *carbon, const struct classic_glue_env *env,
+	struct classic_lm *lm, uint32_t partition, uint32_t zone_at, uint32_t reserve, struct classic_error *err)
+{
+	uint32_t app, sys;
+
+	if (classic_LMGetApplLimit(lm) == 0)
+		return classic_fail(err, CLASSIC_ERR_ARG, "ApplLimit is 0: the low-memory globals are initialised first (classic_lowmem_init)");
+	if (partition > (uint32_t)INT32_MAX || partition > reserve)
+		return classic_fail(err, CLASSIC_ERR_ARG, "a partition of %u bytes does not fit its %u bytes of address space", partition, reserve);
+	*m = (struct classic_mem){ .carbon = carbon, .env = env, .lm = lm, .partition = partition, .limit = partition,
+		.appl_limit0 = classic_LMGetApplLimit(lm), .zone_headroom = reserve - partition };
+	if (!classic_zone_init(&m->zone_store, env, zone_at, reserve, partition)) {
+		memset(m, 0, sizeof *m);
+		return classic_fail(err, CLASSIC_ERR_HOST, "the application zone of %u bytes at 0x%08x is not usable", partition, zone_at);
+	}
+	m->zone = &m->zone_store;
+	app = classic_zone_new_ptr(m->zone, CLASSIC_ZONE_SIZE, 1);
+	sys = app ? classic_zone_new_ptr(m->zone, CLASSIC_ZONE_SIZE, 1) : 0;
+	if (!sys) {
+		classic_zone_free(m->zone);
+		memset(m, 0, sizeof *m);
+		return classic_fail(err, CLASSIC_ERR_HOST, "could not allocate the zone records");
+	}
+	m->app_zone = cg_host(env, app);
+	m->sys_zone = cg_host(env, sys);
+	m->the_zone = app;
+	classic_LMSetApplZone(lm, app);
+	classic_LMSetSysZone(lm, sys);
+	classic_LMSetTheZone(lm, app);
+	classic_put32(m->sys_zone + CLASSIC_ZONE_BKLIM, sys + CLASSIC_SYSHEAP_FREE);
+	classic_put32(m->sys_zone + CLASSIC_ZONE_ZCBFREE, CLASSIC_SYSHEAP_FREE);
+	sync_zone(m);
+	classic_zone_publish(m->zone);
+	return CLASSIC_OK;
+}
+
 void classic_mem_free(struct classic_mem *m)
 {
+	if (m->zone) {
+		classic_reshandles_free(&m->rh);
+		classic_zone_free(m->zone);
+		free(m->purgeable);
+		memset(m, 0, sizeof *m);
+		return;
+	}
 	if (m->carbon) {
 		m->carbon->dispose_ptr(m->carbon->ctx, m->app_zone);
 		m->carbon->dispose_ptr(m->carbon->ctx, m->sys_zone);
@@ -118,6 +172,13 @@ static void *make(int32_t size, int clear, int handle, int sys)
 	const struct classic_carbon *c = m->carbon;
 	struct classic_mem_block b = { .size = size, .sys = (uint8_t)(sys || in_sys_zone(m)) };
 
+	if (m->zone) {
+		uint32_t at = handle ? classic_zone_new_handle(m->zone, size, clear) : classic_zone_new_ptr(m->zone, size, clear);
+
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return at ? cg_host(m->env, at) : NULL;
+	}
 	if (!b.sys && (uint32_t)size > m->limit - m->used) {
 		set_err(m, CLASSIC_MEM_FULL);
 		return NULL;
@@ -203,6 +264,11 @@ void classic_HPurge(void *h)
 {
 	struct classic_mem *m = heap();
 
+	if (m->zone) {
+		classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+		set_err(m, m->zone->err);
+		return;
+	}
 	if (nil_handle(h)) {
 		set_err(m, NIL_HANDLE_ERR);
 		return;
@@ -215,6 +281,11 @@ void classic_HNoPurge(void *h)
 {
 	struct classic_mem *m = heap();
 
+	if (m->zone) {
+		classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_PURGEABLE, 0);
+		set_err(m, m->zone->err);
+		return;
+	}
 	if (nil_handle(h)) {
 		set_err(m, NIL_HANDLE_ERR);
 		return;
@@ -229,6 +300,12 @@ int8_t classic_HGetState(void *h)
 	const struct classic_carbon *c = m->carbon;
 	int8_t state = 0;
 
+	if (m->zone) {  /* the flag byte of the master pointer */
+		int flags = classic_zone_get_state(m->zone, guest(m, h));
+
+		set_err(m, m->zone->err);
+		return flags < 0 ? 0 : (int8_t)flags;
+	}
 	if (nil_handle(h)) {
 		set_err(m, NIL_HANDLE_ERR);
 		return 0;
@@ -244,6 +321,11 @@ void classic_HSetState(void *h, int8_t state)
 	struct classic_mem *m = heap();
 	const struct classic_carbon *c = m->carbon;
 
+	if (m->zone) {
+		classic_zone_set_state(m->zone, guest(m, h), (uint8_t)state);
+		set_err(m, m->zone->err);
+		return;
+	}
 	if (nil_handle(h)) {
 		set_err(m, NIL_HANDLE_ERR);
 		return;
@@ -258,6 +340,13 @@ void classic_DisposeHandle(void *h)
 {
 	struct classic_mem *m = heap();
 
+	if (m->zone) {
+		classic_reshandles_forget(&m->rh, guest(m, h));
+		classic_zone_dispose_handle(m->zone, guest(m, h));
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
 	m->carbon->dispose_handle(m->carbon->ctx, h);
 	release(m, h);
 }
@@ -266,6 +355,12 @@ void classic_DisposePtr(void *p)
 {
 	struct classic_mem *m = heap();
 
+	if (m->zone) {
+		classic_zone_dispose_ptr(m->zone, guest(m, p));
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
 	m->carbon->dispose_ptr(m->carbon->ctx, p);
 	release(m, p);
 }
@@ -292,6 +387,12 @@ void classic_SetHandleSize(void *h, int32_t size)
 	struct classic_mem_block cur;
 	struct classic_mem_block next;
 
+	if (m->zone) {
+		classic_zone_set_handle_size(m->zone, guest(m, h), size);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
 	if (b) {
 		cur = *b;
 	} else {  /* a handle Carbon made for itself: charged for what it grows past its size now */
@@ -347,6 +448,17 @@ void classic_SetApplLimit(void *limit)
 	struct classic_mem *m = heap();
 	int64_t cap = (int64_t)m->partition + ((int64_t)guest(m, limit) - (int64_t)m->appl_limit0);
 
+	if (m->zone) {  /* the zone grows or shrinks within the address space reserved for it */
+		if (cap < 0 || cap > (int64_t)m->partition + (int64_t)m->zone_headroom || !classic_zone_resize(m->zone, (uint32_t)cap)) {
+			set_err(m, CLASSIC_MEM_FULL);
+			return;
+		}
+		m->limit = (uint32_t)cap;
+		classic_LMSetApplLimit(m->lm, guest(m, limit));
+		sync_zone(m);
+		set_err(m, 0);
+		return;
+	}
 	if (cap < (int64_t)m->used || cap > (int64_t)INT32_MAX || (uint64_t)guest(m, m->app_zone) + (uint64_t)cap > UINT32_MAX) {
 		set_err(m, CLASSIC_MEM_FULL);
 		return;
@@ -359,7 +471,15 @@ void classic_SetApplLimit(void *limit)
 
 void classic_MoreMasters(void)
 {
-	set_err(heap(), 0);
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_more_masters(m->zone);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	set_err(m, 0);
 }
 
 /* What the zone has: the system figure for the system zone, else the room under the cap. */
@@ -368,6 +488,8 @@ static int32_t room(int sys)
 	struct classic_mem *m = heap();
 
 	set_err(m, 0);
+	if (m->zone)
+		return classic_zone_free_mem(m->zone);
 	return sys || in_sys_zone(m) ? CLASSIC_SYSHEAP_FREE : (int32_t)(m->limit - m->used);
 }
 
@@ -375,27 +497,252 @@ int32_t classic_FreeMem(void) { return room(0); }
 int32_t classic_FreeMemSys(void) { return room(1); }
 
 /* The largest block after a compaction, and how far the zone could grow (it cannot: the cap is its limit). */
+static int32_t zone_op(int32_t (*op)(struct classic_zone *, int32_t), int32_t arg)
+{
+	struct classic_mem *m = heap();
+	int32_t r = op(m->zone, arg);
+
+	set_err(m, m->zone->err);
+	sync_zone(m);
+	return r;
+}
+
+static int32_t zone_max_mem(struct classic_zone *z, int32_t unused)
+{
+	(void)unused;
+	return classic_zone_max_mem(z);
+}
+
 int32_t classic_MaxMem(void *grow)
 {
 	*(int32_t *)grow = 0;
-	return room(0);
+	return heap()->zone ? zone_op(zone_max_mem, 0) : room(0);
 }
 
 int32_t classic_MaxMemSys(void *grow)
 {
 	*(int32_t *)grow = 0;
+	return heap()->zone ? zone_op(zone_max_mem, 0) : room(1);
+}
+
+int32_t classic_CompactMem(int32_t needed)
+{
+	if (heap()->zone)
+		return zone_op(classic_zone_compact, needed);
+	(void)needed;
+	return room(0);
+}
+
+int32_t classic_CompactMemSys(int32_t needed)
+{
+	if (heap()->zone)
+		return zone_op(classic_zone_compact, needed);
+	(void)needed;
 	return room(1);
 }
 
-int32_t classic_CompactMem(int32_t needed) { (void)needed; return room(0); }
-int32_t classic_CompactMemSys(int32_t needed) { (void)needed; return room(1); }
+/* 32-bit addressing: nothing is purged, as blocks are never purgeable here and the heap does not fill before the cap. In a zone,
+   PurgeMem purges purgeable unlocked blocks until a block of the size is free. */
+void classic_PurgeMem(int32_t needed)
+{
+	struct classic_mem *m = heap();
 
-/* Nothing is purged: blocks are never purgeable here, and the heap does not fill before the cap. */
-void classic_PurgeMem(int32_t needed) { (void)needed; set_err(heap(), 0); }
-void classic_PurgeMemSys(int32_t needed) { (void)needed; set_err(heap(), 0); }
+	if (m->zone)
+		zone_op(classic_zone_purge, needed);
+	else
+		set_err(m, 0);
+}
 
-/* 32-bit addressing: no flag bits to clear. */
+void classic_PurgeMemSys(int32_t needed)
+{
+	classic_PurgeMem(needed);
+}
+
+/* 32-bit addressing: no flag bits to clear. 24-bit addressing: the high byte is cleared (Inside Macintosh: Operating System
+   Utilities, StripAddress). */
 uint32_t classic_StripAddress(uint32_t address)
 {
-	return address;
+	struct classic_mem *m = installed;
+
+	return m && m->zone ? address & 0x00FFFFFFu : address;
+}
+
+/* ---- what the other layers allocate through, and the 24-bit application's own handle traps ---- */
+
+struct classic_mem *classic_mem_installed(void)
+{
+	return heap();
+}
+
+int classic_mem_in_zone(const struct classic_mem *m, uint32_t address)
+{
+	return m->zone && classic_zone_owns(m->zone, address);
+}
+
+static void *zs_new_handle(void *ctx, int32_t size, int clear)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+	uint32_t h = classic_zone_new_handle(m->zone, size, clear);
+
+	set_err(m, m->zone->err);
+	sync_zone(m);
+	return h ? cg_host(m->env, h) : NULL;
+}
+
+static void *zs_new_ptr(void *ctx, int32_t size, int clear)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+	uint32_t p = classic_zone_new_ptr(m->zone, size, clear);
+
+	set_err(m, m->zone->err);
+	sync_zone(m);
+	return p ? cg_host(m->env, p) : NULL;
+}
+
+static void zs_dispose_handle(void *ctx, void *h)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+
+	classic_reshandles_forget(&m->rh, guest(m, h));
+	classic_zone_dispose_handle(m->zone, guest(m, h));
+	set_err(m, m->zone->err);
+	sync_zone(m);
+}
+
+static void zs_dispose_ptr(void *ctx, void *p)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+
+	classic_zone_dispose_ptr(m->zone, guest(m, p));
+	set_err(m, m->zone->err);
+	sync_zone(m);
+}
+
+static void zs_set_handle_size(void *ctx, void *h, int32_t size)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+
+	classic_zone_set_handle_size(m->zone, guest(m, h), size);
+	set_err(m, m->zone->err);
+	sync_zone(m);
+}
+
+static int32_t zs_handle_size(void *ctx, void *h)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+	int32_t size = classic_zone_handle_size(m->zone, guest(m, h));
+
+	set_err(m, m->zone->err);
+	return size;
+}
+
+static int8_t zs_h_get_state(void *ctx, void *h)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+	int flags = classic_zone_get_state(m->zone, guest(m, h));
+
+	return flags < 0 ? 0 : (int8_t)flags;
+}
+
+static void zs_h_set_state(void *ctx, void *h, int8_t flags)
+{
+	struct classic_mem *m = heap();
+	(void)ctx;
+
+	classic_zone_set_state(m->zone, guest(m, h), (uint8_t)flags);
+}
+
+void classic_mem_seam(struct classic_mem *m, struct classic_carbon *out)
+{
+	*out = *m->carbon;
+	if (!m->zone)
+		return;
+	out->new_handle = zs_new_handle;
+	out->new_ptr = zs_new_ptr;
+	out->dispose_handle = zs_dispose_handle;
+	out->dispose_ptr = zs_dispose_ptr;
+	out->set_handle_size = zs_set_handle_size;
+	out->handle_size = zs_handle_size;
+	out->h_get_state = zs_h_get_state;
+	out->h_set_state = zs_h_set_state;
+}
+
+void classic24_HLock(void *h)
+{
+	struct classic_mem *m = heap();
+
+	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	set_err(m, m->zone->err);
+}
+
+void classic24_HUnlock(void *h)
+{
+	struct classic_mem *m = heap();
+
+	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_LOCKED, 0);
+	set_err(m, m->zone->err);
+}
+
+int32_t classic24_GetHandleSize(void *h)
+{
+	return zs_handle_size(NULL, h);
+}
+
+int32_t classic24_GetPtrSize(void *p)
+{
+	struct classic_mem *m = heap();
+	int32_t size = classic_zone_ptr_size(m->zone, guest(m, p));
+
+	set_err(m, m->zone->err);
+	return size < 0 ? 0 : size;
+}
+
+void classic24_HSetRBit(void *h)
+{
+	struct classic_mem *m = heap();
+
+	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_RESOURCE, CLASSIC_FLAG_RESOURCE);
+	set_err(m, m->zone->err);
+}
+
+void classic24_HClrRBit(void *h)
+{
+	struct classic_mem *m = heap();
+
+	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_RESOURCE, 0);
+	set_err(m, m->zone->err);
+}
+
+void *classic24_RecoverHandle(void *p)
+{
+	struct classic_mem *m = heap();
+	uint32_t h = classic_zone_recover_handle(m->zone, guest(m, p));
+
+	set_err(m, m->zone->err);
+	return h ? cg_host(m->env, h) : NULL;
+}
+
+/* Blocks of the zone do not need to move up to be out of the way of nonrelocatable ones (GUESS Z6): the call does nothing. */
+void classic24_MoveHHi(void *h)
+{
+	struct classic_mem *m = heap();
+
+	classic_zone_get_state(m->zone, guest(m, h));
+	set_err(m, m->zone->err);
+}
+
+void classic24_ReserveMem(int32_t bytes)
+{
+	struct classic_mem *m = heap();
+
+	classic_zone_reserve(m->zone, bytes);
+	set_err(m, m->zone->err);
+	sync_zone(m);
 }

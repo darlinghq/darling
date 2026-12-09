@@ -41,6 +41,11 @@ struct classic_glue_env {
 	uint8_t *base;
 	/* The guest address of the 64 KiB block that stands for the addresses below 0x10000. */
 	uint32_t lowmem;
+	/* The mask of the CPU's address bits when the application runs with 24-bit addressing (0x00FFFFFF), else 0: a pointer
+	   argument keeps the flag bits of its high byte there (a program dereferences a locked handle and passes the result),
+	   and the Toolbox ignores them (Inside Macintosh volume II, Memory Manager, "Master Pointers"; Operating System
+	   Utilities, StripAddress). */
+	uint32_t addr_mask;
 };
 
 static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)
@@ -57,6 +62,8 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
    Carbon would fault on) goes to the block. Only for data pointers: never for a procedure pointer or an integer. */
 static inline void *cg_ptr(const struct classic_glue_env *e, uint32_t guest)
 {
+	if (e->addr_mask)
+		guest &= e->addr_mask;
 	if (guest == 0)
 		return NULL;
 	return cg_host(e, guest < CLASSIC_GLUE_LOWMEM_SIZE ? guest + e->lowmem : guest);
@@ -98,16 +105,22 @@ static inline void cg_rts(const struct classic_glue_env *e, struct classic_regs 
 }
 
 /* The pointer fields of the parameter block (or record) pb, at the n byte offsets in offs: any of them that is
-   below 64 KiB and not NIL is moved to the low-memory block for the call, and restored after, unless the call changed it.
+   below 64 KiB and not NIL is moved to the low-memory block for the call (after its flag byte is cleared, in 24-bit mode),
+   and restored after, unless the call changed it.
    `saved` holds the original values between the two calls. A NULL pb is left alone. */
 static inline void cg_pb_in(const struct classic_glue_env *e, void *pb, const uint8_t *offs, unsigned n, uint32_t *saved)
 {
 	unsigned i;
 
 	for (i = 0; pb && i < n; i++) {
-		saved[i] = classic_get32((uint8_t *)pb + offs[i]);
-		if (saved[i] != 0 && saved[i] < CLASSIC_GLUE_LOWMEM_SIZE)
-			classic_put32((uint8_t *)pb + offs[i], saved[i] + e->lowmem);
+		uint32_t v = saved[i] = classic_get32((uint8_t *)pb + offs[i]);
+
+		if (e->addr_mask)
+			v &= e->addr_mask;
+		if (v != 0 && v < CLASSIC_GLUE_LOWMEM_SIZE)
+			v += e->lowmem;
+		if (v != saved[i])
+			classic_put32((uint8_t *)pb + offs[i], v);
 	}
 }
 
@@ -115,10 +128,16 @@ static inline void cg_pb_out(const struct classic_glue_env *e, void *pb, const u
 {
 	unsigned i;
 
-	for (i = 0; pb && i < n; i++)
-		if (saved[i] != 0 && saved[i] < CLASSIC_GLUE_LOWMEM_SIZE
-			&& classic_get32((uint8_t *)pb + offs[i]) == saved[i] + e->lowmem)
+	for (i = 0; pb && i < n; i++) {
+		uint32_t v = saved[i];
+
+		if (e->addr_mask)
+			v &= e->addr_mask;
+		if (v != 0 && v < CLASSIC_GLUE_LOWMEM_SIZE)
+			v += e->lowmem;
+		if (v != saved[i] && classic_get32((uint8_t *)pb + offs[i]) == v)
 			classic_put32((uint8_t *)pb + offs[i], saved[i]);
+	}
 }
 
 typedef void (*classic_glue_fn)(const struct classic_glue_env *env, struct classic_regs *regs);
@@ -145,6 +164,12 @@ extern const size_t classic_glue_count;
 void (*classic_glue_import(const char *name))(void);
 /* The address of a data symbol of the frameworks called name (a CoreFoundation constant), or NULL */
 void *classic_glue_import_data(const char *name);
+
+/* Generated: the traps of an application with 24-bit addressing that differ from the 32-bit ones, which call functions that work on
+   the application's own zone (trap-status.tsv fn24=). The mirror (classic_mirror.h) looks a trap up here first when the heap is a zone. */
+extern const struct classic_glue classic_glue_table24[];
+extern const size_t classic_glue_count24;
+const struct classic_glue *classic_glue_find24(uint16_t trap_word);
 
 /* The glue for the trap word the 68k executed, or NULL when no Darling function serves that trap and flag combination
    (the caller reports the trap by name: it exists but is not served). The trap dispatcher does not call this and the

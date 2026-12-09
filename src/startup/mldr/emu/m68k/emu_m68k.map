@@ -12,6 +12,7 @@
 		m68k_trace_set_traps;
 		m68k_trace_dump;
 		m68k_set_stub;
+		m68k_set_address_bits;
 	local:
 		*;
 };

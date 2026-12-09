@@ -155,7 +155,7 @@ static inline void fx_init(struct fx *x)
 	res_add(&x->res, CLASSIC_RES_CODE, 0, x->code0, FCODE0_LENGTH);
 	res_add(&x->res, CLASSIC_RES_SIZE, -1, x->size, 10);
 	x->seam = fake_res_seam(&x->res);
-	x->opt = (struct classic_options){ CLASSIC_MODEL_68030, "Fixture App", 2, 0, &x->seam };
+	x->opt = (struct classic_options){ CLASSIC_MODEL_68030, "Fixture App", 2, 0, &x->seam, NULL };
 }
 
 static inline enum classic_status build(struct fx *x, struct classic_image *img, struct classic_error *err)
