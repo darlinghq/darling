@@ -33,8 +33,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - Feedback and selection buffers are filled by GL while it renders: glRenderMode converts them when it ends the
 //   mode, which is when the specification makes their contents defined.
 //
-// Not converted: data GL keeps in buffer objects (glBufferData, glMapBuffer): it has no type until it is used. Vertex
-// and index data in buffer objects therefore reaches GL as the guest wrote it.
+// - Vertex and index data in buffer objects has no type until it is used, so it is stored as the guest wrote it
+//   (glBufferData, glBufferSubData) and converted when a draw reads it: the draw reads back the range of each buffer
+//   it uses (the vertices an array takes, the indices of glDrawElements), converts the elements by the type of the
+//   array or of the indices into a temporary buffer, points GL at that for the draw and restores the binding after.
+//
+// Not converted: data read through glMapBuffer and uniform, shader storage and texture buffers, which are never typed
+// by a draw (a program that maps a buffer sees, and writes, the bytes GL keeps), and the buffers of the multi draws.
 
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -144,6 +149,8 @@ struct gl_be_ptr {
 #define GL_SECONDARY_COLOR_ARRAY_BUFFER_BINDING 0x889C
 #define GL_FOG_COORD_ARRAY_BUFFER_BINDING 0x889D
 #define GL_ARRAY_BUFFER 0x8892
+#define GL_ELEMENT_ARRAY_BUFFER 0x8893
+#define GL_STREAM_DRAW 0x88E0
 #define GL_ARRAY_BUFFER_BINDING 0x8894
 #define GL_ELEMENT_ARRAY_BUFFER_BINDING 0x8895
 #define GL_CLIENT_ACTIVE_TEXTURE 0x84E1
@@ -172,6 +179,11 @@ static struct {
 	uint8_t (*IsEnabled)(uint32_t);
 	void (*ClientActiveTexture)(uint32_t);
 	void (*BindBuffer)(uint32_t, uint32_t);
+	void (*GenBuffers)(int32_t, uint32_t*);
+	void (*DeleteBuffers)(int32_t, const uint32_t*);
+	void (*BufferData)(uint32_t, intptr_t, const void*, uint32_t);
+	void (*BufferSubData)(uint32_t, intptr_t, intptr_t, const void*);
+	void (*GetBufferSubData)(uint32_t, intptr_t, intptr_t, void*);
 	void (*VertexPointer)(int32_t, uint32_t, int32_t, const void*);
 	void (*NormalPointer)(uint32_t, int32_t, const void*);
 	void (*ColorPointer)(int32_t, uint32_t, int32_t, const void*);
@@ -210,6 +222,7 @@ static void resolve_gl(void)
 {
 #define R(f) gl.f = (__typeof__(gl.f))host_gl_symbol("gl" #f)
 	R(PixelStorei); R(GetIntegerv); R(GetPointerv); R(IsEnabled); R(ClientActiveTexture); R(BindBuffer);
+	R(GenBuffers); R(DeleteBuffers); R(BufferData); R(BufferSubData); R(GetBufferSubData);
 	R(VertexPointer); R(NormalPointer); R(ColorPointer); R(IndexPointer); R(TexCoordPointer); R(FogCoordPointer);
 	R(SecondaryColorPointer); R(GetVertexAttribiv); R(GetVertexAttribPointerv); R(VertexAttribPointer);
 	R(VertexAttribIPointer);
@@ -537,7 +550,9 @@ struct gl_be_array {
 	uint32_t type;
 	int32_t stride;
 	int32_t normalized, integer, divisor;
-	const uint8_t* guest;
+	const uint8_t* guest;   // the pointer, or in a buffer object the offset into it
+	uint32_t buffer;        // the buffer object the array is in, or 0
+	uint32_t temp;          // the buffer object that holds the converted copy of it
 	void* copy;
 };
 
@@ -551,10 +566,11 @@ struct gl_be_arrays {
 static void read_fixed_array(struct gl_be_arrays* out, int kind, uint32_t unit, uint32_t cap, uint32_t binding,
 	uint32_t ptr_pname, int32_t size, uint32_t size_pname, uint32_t type_pname, uint32_t stride_pname)
 {
-	if (out->n >= sizeof(out->a) / sizeof(out->a[0]) || !gl.IsEnabled(cap) || get_int(binding) != 0)
+	if (out->n >= sizeof(out->a) / sizeof(out->a[0]) || !gl.IsEnabled(cap))
 		return;
 	struct gl_be_array* a = &out->a[out->n];
 	memset(a, 0, sizeof(*a));
+	a->buffer = (uint32_t)get_int(binding);
 	a->kind = kind;
 	a->unit = unit;
 	a->size = size_pname ? get_int(size_pname) : size;
@@ -563,7 +579,7 @@ static void read_fixed_array(struct gl_be_arrays* out, int kind, uint32_t unit, 
 	void* p = NULL;
 	gl.GetPointerv(ptr_pname, &p);
 	a->guest = p;
-	if (a->guest != NULL && type_size(a->type) > 1)
+	if ((a->guest != NULL || a->buffer != 0) && type_size(a->type) > 1)
 		out->n++;
 }
 
@@ -603,10 +619,9 @@ static void find_arrays(struct gl_be_arrays* out)
 			if (!enabled)
 				continue;
 			gl.GetVertexAttribiv((uint32_t)i, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &binding);
-			if (binding != 0)
-				continue;
 			struct gl_be_array* a = &out->a[out->n];
 			memset(a, 0, sizeof(*a));
+			a->buffer = (uint32_t)binding;
 			a->kind = 7;
 			a->unit = (uint32_t)i;
 			int32_t type = 0;
@@ -620,7 +635,7 @@ static void find_arrays(struct gl_be_arrays* out)
 			void* p = NULL;
 			gl.GetVertexAttribPointerv((uint32_t)i, GL_VERTEX_ATTRIB_ARRAY_POINTER, &p);
 			a->guest = p;
-			if (a->guest != NULL && type_size(a->type) > 1)
+			if ((a->guest != NULL || a->buffer != 0) && type_size(a->type) > 1)
 				out->n++;
 		}
 	}
@@ -675,9 +690,31 @@ static bool arrays_begin(struct gl_be_arrays* arrays, uint64_t lo, uint64_t hi, 
 		if (last <= first || last - first > (1u << 24))
 			continue;
 		const size_t span = (size_t)(last - first - 1) * stride + vsize;
+		if (a->buffer == 0)
+			gl.BindBuffer(GL_ARRAY_BUFFER, 0);
 		uint8_t* copy = malloc(span);
 		if (copy == NULL)
 			continue;
+		if (a->buffer != 0) {
+			// in a buffer object: read back, converted, and put into a buffer of its own that GL reads for this draw
+			if (!gl.GenBuffers || !gl.BufferData || !gl.BufferSubData || !gl.GetBufferSubData) {
+				free(copy);
+				continue;
+			}
+			const intptr_t start = (intptr_t)(uintptr_t)a->guest + (intptr_t)(first * stride);
+			gl.BindBuffer(GL_ARRAY_BUFFER, a->buffer);
+			gl.GetBufferSubData(GL_ARRAY_BUFFER, start, (intptr_t)span, copy);
+			for (uint64_t v = 0; v < last - first; v++)
+				swap_elements(copy + v * stride, esize, comps);
+			gl.GenBuffers(1, &a->temp);
+			gl.BindBuffer(GL_ARRAY_BUFFER, a->temp);
+			// vertex `first` is at offset first * stride, so that the vertex numbers stay the guest's
+			gl.BufferData(GL_ARRAY_BUFFER, (intptr_t)(first * stride + span), NULL, GL_STREAM_DRAW);
+			gl.BufferSubData(GL_ARRAY_BUFFER, (intptr_t)(first * stride), (intptr_t)span, copy);
+			a->copy = copy;
+			set_pointer(a, NULL);
+			continue;
+		}
 		const uint8_t* src = a->guest + first * stride;
 		if (emu_copy_from_guest(copy, src, span) != 0) {
 			free(copy);
@@ -700,7 +737,15 @@ static void arrays_end(struct gl_be_arrays* arrays)
 		struct gl_be_array* a = &arrays->a[i];
 		if (a->copy == NULL)
 			continue;
-		set_pointer(a, a->guest);
+		if (a->buffer != 0) {
+			// the array points into its own buffer object again
+			gl.BindBuffer(GL_ARRAY_BUFFER, a->buffer);
+			set_pointer(a, a->guest);
+			gl.DeleteBuffers(1, &a->temp);
+		} else {
+			gl.BindBuffer(GL_ARRAY_BUFFER, 0);
+			set_pointer(a, a->guest);
+		}
 		free(a->copy);
 		a->copy = NULL;
 	}
@@ -755,15 +800,22 @@ static int thunk_glDrawArraysInstanced(struct emu_i386_state* st, void* fn)
 
 // A host copy of `count` indices of `type` at guest address `addr`, and the range of vertices they name
 static void* convert_indices(uint32_t addr, int32_t count, uint32_t type, int32_t base_vertex, uint64_t* lo,
-	uint64_t* hi)
+	uint64_t* hi, uint32_t buffer)
 {
 	const size_t size = type == GL_UNSIGNED_INT ? 4 : (type == GL_UNSIGNED_SHORT ? 2 : 1);
-	if (addr == 0 || count <= 0 || (type != GL_UNSIGNED_INT && type != GL_UNSIGNED_SHORT && type != GL_UNSIGNED_BYTE))
+	if ((addr == 0 && buffer == 0) || count <= 0 || (type != GL_UNSIGNED_INT && type != GL_UNSIGNED_SHORT && type != GL_UNSIGNED_BYTE))
 		return NULL;
 	uint8_t* copy = malloc((size_t)count * size);
 	if (copy == NULL)
 		return NULL;
-	if (emu_copy_from_guest(copy, (const void*)(uintptr_t)addr, (size_t)count * size) != 0) {
+	if (buffer != 0) {
+		// the indices are in the element array buffer, at offset `addr`: read back
+		if (!gl.GetBufferSubData) {
+			free(copy);
+			return NULL;
+		}
+		gl.GetBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (intptr_t)addr, (intptr_t)((size_t)count * size), copy);
+	} else if (emu_copy_from_guest(copy, (const void*)(uintptr_t)addr, (size_t)count * size) != 0) {
 		free(copy);
 		return NULL;
 	}
@@ -804,16 +856,31 @@ static int draw_elements(struct emu_i386_state* st, void* fn, const char* name, 
 	uint64_t lo = UINT64_MAX, hi = 0;
 	struct gl_be_arrays arrays;
 	bool prepared = false;
-	// indices in an element array buffer are an offset into it, and are not converted
-	if (have_gl() && get_int(GL_ELEMENT_ARRAY_BUFFER_BINDING) == 0) {
-		copy = convert_indices(indices, count, type, base_vertex, &lo, &hi);
-		host_ptrs[3 + at] = copy;
+	// indices in an element array buffer are an offset into it: they are read back and converted into a buffer of their
+	// own (the offset stays the same), which replaces the element array buffer for the draw
+	const uint32_t element_buffer = have_gl() ? (uint32_t)get_int(GL_ELEMENT_ARRAY_BUFFER_BINDING) : 0;
+	uint32_t temp = 0;
+	if (have_gl()) {
+		copy = convert_indices(indices, count, type, base_vertex, &lo, &hi, element_buffer);
+		if (element_buffer == 0) {
+			host_ptrs[3 + at] = copy;
+		} else if (copy != NULL && gl.GenBuffers && gl.BufferData && gl.BufferSubData && gl.BindBuffer) {
+			const size_t size = type == GL_UNSIGNED_INT ? 4 : (type == GL_UNSIGNED_SHORT ? 2 : 1);
+			gl.GenBuffers(1, &temp);
+			gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, temp);
+			gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, (intptr_t)(indices + (size_t)count * size), NULL, GL_STREAM_DRAW);
+			gl.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, (intptr_t)indices, (intptr_t)((size_t)count * size), copy);
+		}
 		if (copy != NULL && hi > lo)
 			prepared = arrays_begin(&arrays, lo, hi, instances);
 	}
 	rc = call_sig(name, cache, st, fn, host_ptrs);
 	if (prepared)
 		arrays_end(&arrays);
+	if (temp != 0) {
+		gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, element_buffer);
+		gl.DeleteBuffers(1, &temp);
+	}
 	free(copy);
 	return rc;
 }
@@ -892,7 +959,7 @@ static int multi_draw_elements(struct emu_i386_state* st, void* fn, bool base_ve
 				bases[i] = w[5] ? (int32_t)emu_hostlib32_load32((const void*)(uintptr_t)(w[5] + 4u * (uint32_t)i)) : 0;
 			const uint32_t addr = emu_hostlib32_load32((const void*)(uintptr_t)(w[3] + 4u * (uint32_t)i));
 			lists[i] = elements_buffer ? (void*)(uintptr_t)addr :
-				convert_indices(addr, count[i], w[2], bases ? bases[i] : 0, &lo, &hi);
+				convert_indices(addr, count[i], w[2], bases ? bases[i] : 0, &lo, &hi, 0);
 		}
 		struct gl_be_arrays arrays;
 		const bool prepared = !elements_buffer && hi > lo && arrays_begin(&arrays, lo, hi, 1);

@@ -60,6 +60,7 @@ static int failures;
 static PFNGLGENBUFFERSPROC pglGenBuffers;
 static PFNGLBINDBUFFERPROC pglBindBuffer;
 static PFNGLBUFFERDATAPROC pglBufferData;
+static PFNGLBUFFERSUBDATAPROC pglBufferSubData;
 static PFNGLMAPBUFFERPROC pglMapBuffer;
 static PFNGLUNMAPBUFFERPROC pglUnmapBuffer;
 static PFNGLDELETEBUFFERSPROC pglDeleteBuffers;
@@ -83,7 +84,7 @@ static PFNGLVERTEXATTRIBPOINTERPROC pglVertexAttribPointer;
 static int load_functions(void)
 {
 #define L(name) if ((p##name = (__typeof__(p##name))eglGetProcAddress(#name)) == NULL) return 0
-	L(glGenBuffers); L(glBindBuffer); L(glBufferData); L(glMapBuffer); L(glUnmapBuffer); L(glDeleteBuffers);
+	L(glGenBuffers); L(glBindBuffer); L(glBufferData); L(glBufferSubData); L(glMapBuffer); L(glUnmapBuffer); L(glDeleteBuffers);
 	L(glCreateShader); L(glShaderSource); L(glCompileShader); L(glGetShaderiv); L(glCreateProgram); L(glAttachShader);
 	L(glLinkProgram); L(glGetProgramiv); L(glUseProgram); L(glGetUniformLocation); L(glUniform4fv); L(glGetUniformfv);
 	L(glBindAttribLocation); L(glEnableVertexAttribArray); L(glDisableVertexAttribArray); L(glVertexAttribPointer);
@@ -304,6 +305,53 @@ static void shaders(void)
 		read_rgba(32, 16));
 }
 
+// Vertices and indices in buffer objects: uploaded as the program has them (glBufferData and glBufferSubData), typed
+// only by the draw that reads them
+static void vertex_buffers(void)
+{
+	glClearColor(0, 0, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glMatrixMode(GL_PROJECTION);
+	glLoadIdentity();
+	glMatrixMode(GL_MODELVIEW);
+	glLoadIdentity();
+
+	// the lower left quarter, blue, from float vertices (the first is not used) and short indices in buffers
+	static const float quad[10] = { 9, 9, -1, -1, 0, -1, 0, 0, -1, 0 };
+	static const unsigned short indices[4] = { 1, 2, 3, 4 };
+	GLuint buffers[3] = { 0 };
+	pglGenBuffers(3, buffers);
+	pglBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+	pglBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+	pglBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
+	pglBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glVertexPointer(2, GL_FLOAT, 0, (void*)0);
+	glColor4f(0, 0, 1, 1);
+	glDrawElements(GL_QUADS, 4, GL_UNSIGNED_SHORT, (void*)0);
+	CHECK(read_rgba(16, 16) == 0x0000ffff && read_rgba(48, 48) == 0x000000ff,
+		"glDrawElements with float vertices and short indices in buffers (0x%08x)", read_rgba(16, 16));
+
+	// the upper right quarter, yellow, from vertices uploaded with glBufferSubData (at an offset) and glDrawArrays
+	static const float upper[8] = { 0, 0, 1, 0, 1, 1, 0, 1 };
+	pglBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
+	pglBufferData(GL_ARRAY_BUFFER, 8 + sizeof(upper), NULL, GL_STATIC_DRAW);
+	pglBufferSubData(GL_ARRAY_BUFFER, 8, sizeof(upper), upper);
+	glVertexPointer(2, GL_FLOAT, 0, (void*)0);
+	glColor4f(1, 1, 0, 1);
+	glDrawArrays(GL_QUADS, 1, 4);
+	CHECK(read_rgba(48, 48) == 0xffff00ff && read_rgba(16, 16) == 0x0000ffff,
+		"glDrawArrays with float vertices uploaded with glBufferSubData (0x%08x)", read_rgba(48, 48));
+	void* pointer = &pointer;
+	glGetPointerv(GL_VERTEX_ARRAY_POINTER, &pointer);
+	CHECK(pointer == NULL, "the array still points at the start of its buffer after the draws");
+
+	glDisableClientState(GL_VERTEX_ARRAY);
+	pglBindBuffer(GL_ARRAY_BUFFER, 0);
+	pglBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+	pglDeleteBuffers(3, buffers);
+}
+
 static void pack_buffer(void)
 {
 	GLuint buffer = 0;
@@ -389,6 +437,7 @@ int main(void)
 	arrays();
 	shaders();
 	pack_buffer();
+	vertex_buffers();
 	lists_and_feedback();
 	CHECK(glGetError() == GL_NO_ERROR, "no GL error");
 
