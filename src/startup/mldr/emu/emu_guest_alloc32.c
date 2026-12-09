@@ -3,6 +3,7 @@
 #endif
 
 #include "emu_guest_alloc32.h"
+#include "emu_lowheap32.h"
 #include "emu_syscall_shared.h"
 #include <errno.h>
 #include <stdio.h>
@@ -74,7 +75,11 @@ static long range_reserve_slot(struct emu_guest_space32* space)
 	if (space->count < space->cap)
 		return 0;
 	size_t cap = space->cap ? space->cap * 2 : 16;
+	// The table comes from the C library: this runs under space->lock, which the low heap takes (while it holds its
+	// own lock) to map memory, so an allocation from the low heap here could deadlock against another thread's.
+	emu_lowheap32_host_alloc_begin();
 	struct emu_guest_range* ranges = realloc(space->ranges, cap * sizeof(*ranges));
+	emu_lowheap32_host_alloc_end();
 	if (!ranges)
 		return -ENOMEM;
 	space->ranges = ranges;
@@ -157,9 +162,13 @@ static int range_covered(const struct emu_guest_space32* space, uint64_t start, 
 // on stderr: the guest never gets those addresses.
 static int host_mappings_in(const struct emu_guest_space32* space, uint64_t start, uint64_t end, int print)
 {
+	// The stream's buffers come from the C library, for the reason given at range_reserve_slot().
+	emu_lowheap32_host_alloc_begin();
 	FILE* maps = fopen(space->maps_path, "re");
-	if (!maps)
+	if (!maps) {
+		emu_lowheap32_host_alloc_end();
 		return -1;
+	}
 	int count = 0;
 	char line[512];
 	while (fgets(line, sizeof(line), maps)) {
@@ -174,6 +183,7 @@ static int host_mappings_in(const struct emu_guest_space32* space, uint64_t star
 			dprintf(2, "[mldr/emu32] host mapping below 4 GiB, never given to the guest: %s", line);
 	}
 	fclose(maps);
+	emu_lowheap32_host_alloc_end();
 	return count;
 }
 
@@ -451,6 +461,15 @@ int emu_guest32_host_munmap(void* addr, size_t len)
 		return -1;
 	}
 	return 0;
+}
+
+// The low heap's own definitions replace these in the programs that link it.
+__attribute__((weak)) void emu_lowheap32_host_alloc_begin(void)
+{
+}
+
+__attribute__((weak)) void emu_lowheap32_host_alloc_end(void)
+{
 }
 
 __attribute__((weak)) void emu_protect_code_range(uint64_t start, uint64_t length, int prot)

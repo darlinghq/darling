@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A program for 32-bit PowerPC (Mac OS X 10.5) that asks the window server about the displays, the pointer and the
 // windows through the ppc slice of CoreGraphics, which reaches the X server through the ppc slice of its X11 backend
-// and the wrappers of Xlib and its extensions.
+// and the wrappers of Xlib and its extensions, or the Wayland compositor through that of its Wayland backend and the
+// wrappers of libwayland-client, libwayland-cursor and libxkbcommon (DARLING_APPKIT_BACKEND=wayland, WAYLAND_DISPLAY).
 //
 // Run it in the guest (DARLING_EMU_GUESTS has ppc) with DISPLAY naming an X server whose screen is <width>x<height>:
 // `darling shell env DISPLAY=:102 <program> 1280 1024 [<owner>]` prints a line for each check and "PASS". With
@@ -61,17 +62,23 @@ int main(int argc, char** argv)
 	CHECK(error == kCGErrorSuccess && count == 1 && atPoint == main, "CGGetDisplaysWithPoint of the centre (%d, %u)",
 		(int) error, (unsigned) count);
 
-	// The pointer is moved by the window server, and an event made afterwards carries its new location
+	// The pointer is moved by the window server, and an event made afterwards carries its new location. A Wayland client
+	// is not told where the pointer is (CGEventGetLocation() has no value: not a finite one), so these two are for X11.
 	CGPoint target = CGPointMake(width / 4 + 3, height / 3 + 5);
 	error = CGWarpMouseCursorPosition(target);
 	CGPoint location = pointerLocation();
-	CHECK(error == kCGErrorSuccess && location.x == target.x && location.y == target.y,
-		"CGWarpMouseCursorPosition then CGEventGetLocation (%d, %g,%g)", (int) error, location.x, location.y);
-	target = CGPointMake(width - 10, 12);
-	CGWarpMouseCursorPosition(target);
-	location = pointerLocation();
-	CHECK(location.x == target.x && location.y == target.y, "a second warp, near the top right (%g,%g)", location.x,
-		location.y);
+	const int pointerKnown = location.x < 1e30f && location.y < 1e30f;
+	if (pointerKnown) {
+		CHECK(error == kCGErrorSuccess && location.x == target.x && location.y == target.y,
+			"CGWarpMouseCursorPosition then CGEventGetLocation (%d, %g,%g)", (int) error, location.x, location.y);
+		target = CGPointMake(width - 10, 12);
+		CGWarpMouseCursorPosition(target);
+		location = pointerLocation();
+		CHECK(location.x == target.x && location.y == target.y, "a second warp, near the top right (%g,%g)", location.x,
+			location.y);
+	} else {
+		printf("skip: the window server does not report the pointer position\n");
+	}
 
 	CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID);
 	CHECK(windows != NULL, "CGWindowListCopyWindowInfo (%ld windows)", windows ? (long) CFArrayGetCount(windows) : -1L);

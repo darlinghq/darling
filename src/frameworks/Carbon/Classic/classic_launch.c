@@ -248,6 +248,38 @@ static void report(const struct classic_launch *l, struct launch_io *io)
 		img->lowmem.address, img->dispatcher, img->nstubs, img->native_base);
 }
 
+int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
+{
+	struct classic_error e;
+	uint8_t *block;
+	uint32_t address;
+	const char *base = strrchr(path, '/');
+
+	if (host->register_lowmem == NULL)
+		return 1;
+	base = base != NULL ? base + 1 : path;
+	if (!host->map(host->ctx, CLASSIC_LOWMEM_SIZE, &block, &address)) {
+		fprintf(err, "LaunchCFMApp: %s: cannot map the low-memory block\n", path);
+		return 0;
+	}
+	memset(&e, 0, sizeof e);
+	/* a name longer than a Mac file name's 31 bytes is cut, as CurApName of the Toolbox calls is */
+	{
+		char name[32];
+
+		snprintf(name, sizeof name, "%s", base);
+		if (classic_lowmem_fill_process(block, name, &e) != CLASSIC_OK) {
+			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
+			return 0;
+		}
+	}
+	if (!host->register_lowmem(host->ctx, address, CLASSIC_LOWMEM_SIZE)) {
+		fprintf(err, "LaunchCFMApp: %s: cannot register the low-memory window\n", path);
+		return 0;
+	}
+	return 1;
+}
+
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */

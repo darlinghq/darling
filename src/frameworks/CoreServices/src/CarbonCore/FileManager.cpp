@@ -58,9 +58,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 static bool hasgid(gid_t gid);
 
 
+// A symbolic link at the end of the path is followed: the reference is to the item it leads to, and a link that
+// leads nowhere gives fnfErr (macOS 10.14.4 and 26.7.3). kFSPathMakeRefDoNotFollowLeafSymlink refers to the link
+// itself. Test: tests/src/fsref_follow_symlink.c
 OSStatus FSPathMakeRef(const uint8_t* path, FSRef* fsref, Boolean* isDirectory)
 {
-	return FSPathMakeRefWithOptions(path, kFSPathMakeRefDoNotFollowLeafSymlink, fsref, isDirectory); 
+	return FSPathMakeRefWithOptions(path, 0, fsref, isDirectory);
 }
 
 OSStatus FSPathMakeRefWithOptions(const uint8_t* path, long options, FSRef* fsref, Boolean* isDirectory)
@@ -634,7 +637,7 @@ OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 		return makeOSStatus(errno);
 	
 	if (paramBlock->newRef)
-		FSPathMakeRef((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
+		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
 	
 	return noErr;
 }
@@ -651,7 +654,7 @@ OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 	close(fd);
 	
 	if (paramBlock->newRef)
-		FSPathMakeRef((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
+		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
 	
 	return noErr;
 }
@@ -664,7 +667,7 @@ OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 		return paramErr;
 	if (!FSRefParamMakePath(paramBlock, path))
 		return fnfErr;
-	FSPathMakeRef((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
+	fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
 	
 	return noErr;
 }
@@ -1478,7 +1481,7 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 			volumeName->unicode[i] = (uint8_t) kBootVolumeName[i];
 	}
 	if (rootDirectory)
-		return FSPathMakeRef((const uint8_t*) "/", rootDirectory, nullptr);
+		return fsRefOfItem((const uint8_t*) "/", rootDirectory, nullptr);
 	return noErr;
 }
 
@@ -1815,7 +1818,7 @@ extern "C" OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinati
 	if (newRef)
 	{
 		Boolean isDir = false;
-		FSPathMakeRef((const uint8_t*)targetPath.c_str(), newRef, &isDir);
+		fsRefOfItem((const uint8_t*)targetPath.c_str(), newRef, &isDir);
 	}
 
 	return noErr;
@@ -1870,7 +1873,7 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 	if (newRef)
 	{
 		Boolean isDir = false;
-		FSPathMakeRef((const uint8_t*)targetPath.c_str(), newRef, &isDir);
+		fsRefOfItem((const uint8_t*)targetPath.c_str(), newRef, &isDir);
 	}
 
 	return noErr;
@@ -1945,7 +1948,7 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 	}
 
 	FSRef created;
-	OSStatus status = FSPathMakeRef((const uint8_t*) path.c_str(), &created, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &created, nullptr);
 	if (status != noErr)
 		return status;
 
@@ -2006,7 +2009,7 @@ extern "C" OSStatus FSMakeFSRefUnicode(const FSRef* parentRef, UniCharCount name
 	if (lstat(path.c_str(), &st) != 0)
 		return errno == ENOTDIR ? errFSNotAFolder : fnfErr;
 
-	return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	return fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 }
 
 extern "C" CFStringRef FSCreateStringFromHFSUniStr(CFAllocatorRef alloc, const HFSUniStr255* uniStr)
@@ -2089,7 +2092,7 @@ extern "C" OSStatus FSMoveObjectToTrashSync(const FSRef* source, FSRef* target, 
 	}
 
 	FSRef trashRef;
-	OSStatus status = FSPathMakeRef((const uint8_t*) trash.c_str(), &trashRef, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) trash.c_str(), &trashRef, nullptr);
 	if (status != noErr)
 		return status;
 
@@ -2293,11 +2296,11 @@ OSStatus FSpMakeFSRef(const FSSpec* source, FSRef* newRef)
 		path = fsSpecDirectory(source->vRefNum, source->parID, &ok);
 		if (!ok)
 			return fnfErr;
-		return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+		return fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 	}
 	if (!fsSpecPath(source, path))
 		return fnfErr;
-	return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	return fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 }
 
 OSErr FSpDelete(const FSSpec* spec)
@@ -2410,7 +2413,7 @@ static OSErr openForkOfSpec(const FSSpec* spec, bool resourceFork, SInt8 permiss
 	*refNum = 0;
 	if (!fsSpecPath(spec, path))
 		return fnfErr;
-	OSStatus status = FSPathMakeRef((const uint8_t*) path.c_str(), &ref, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
 		return (OSErr) status;
 	if (resourceFork)

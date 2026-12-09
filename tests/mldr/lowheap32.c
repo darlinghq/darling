@@ -31,6 +31,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "emu/emu_guest_alloc32.h"
@@ -72,11 +73,20 @@ static void* churn(void* arg)
 
 int main(void)
 {
+	alarm(120); // a deadlock in the allocators is a failure, not a hang
 	char* before = malloc(100);
 	strcpy(before, "before");
 	check(!emu_lowheap32_owns(before), "a block from before the low heap is the C library's");
 
 	emu_lowheap32_enable();
+	// The guest allocator's range table is the first thing a guest mapping allocates. It grows under the allocator's
+	// lock, which the low heap takes (holding its own lock) to map memory, so it must not live in the low heap: a
+	// thread growing it would wait for the low heap's lock while another thread holds that and waits for this one.
+	void* first_map = emu_guest32_host_mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	check(first_map != MAP_FAILED && !emu_lowheap32_owns(emu_guest32_default()->ranges),
+		"the guest allocator's range table is not in the low heap");
+	if (first_map != MAP_FAILED)
+		emu_guest32_host_munmap(first_map, 65536);
 	char* p = malloc(1000);
 	check(low(p), "malloc returns memory below 4 GiB");
 	char* dup = strdup("a string the C library allocates");
@@ -159,6 +169,7 @@ int main(void)
 	check(low(again), "after that, a big block fits again");
 	free(again);
 
+	alarm(0);
 	printf("%d failure(s)\n", failures);
 	return failures ? 1 : 0;
 }

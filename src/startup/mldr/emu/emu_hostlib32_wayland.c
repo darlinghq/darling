@@ -18,7 +18,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // Thunks for the libwayland-client functions that take protocol tables and argument arrays, which the descriptions
-// cannot convert: their layout follows the message signatures.
+// cannot convert: their layout follows the message signatures. A ppc guest is big-endian: every word of the guest's
+// tables, argument arrays and wl_arrays that the thunks read or write is swapped. The data an array carries is the
+// compositor's, in the host's byte order, and is left as it is: the guest reads it as such.
 // - The guest's interfaces (struct wl_interface and the wl_message tables they point to) get host copies, made once per
 //   guest interface and kept: libwayland keeps pointers to them in the proxies it makes. The strings stay the guest's.
 // - wl_proxy_marshal_array_flags converts the guest's union wl_argument array (4-byte members) by the signature of the
@@ -88,6 +90,12 @@ struct guest_array {
 	uint32_t data;
 };
 
+// A word of the guest's memory, as the thunks read and write it: in the guest's byte order
+static inline uint32_t gw(uint32_t v)
+{
+	return emu_hostlib32_guest_abi() == EMU_HL_ABI_PPC32 ? __builtin_bswap32(v) : v;
+}
+
 #define MAX_ARGS 32 // more than any protocol message has (libwayland's own limit is 20)
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -127,6 +135,9 @@ static struct host_message* copy_messages(uint32_t guest, int32_t count)
 		struct guest_message g;
 		if (emu_copy_from_guest(&g, (const void*)(uintptr_t)(guest + 12u * (uint32_t)i), sizeof(g)) != 0)
 			return NULL; // left allocated: the interface is unusable anyway
+		g.name = gw(g.name);
+		g.signature = gw(g.signature);
+		g.types = gw(g.types);
 		h[i].name = (const char*)(uintptr_t)g.name;
 		h[i].signature = (const char*)(uintptr_t)g.signature;
 		const size_t n = signature_args(h[i].signature, NULL);
@@ -138,6 +149,7 @@ static struct host_message* copy_messages(uint32_t guest, int32_t count)
 				uint32_t t = 0;
 				if (emu_copy_from_guest(&t, (const void*)(uintptr_t)(g.types + 4u * (uint32_t)k), 4) != 0)
 					return NULL;
+				t = gw(t);
 				types[k] = t ? copy_of(t) : NULL;
 			}
 			h[i].types = types;
@@ -166,6 +178,12 @@ static struct host_interface* copy_of(uint32_t guest)
 	struct host_interface* h = calloc(1, sizeof(*h));
 	if (h == NULL)
 		return NULL;
+	g.name = gw(g.name);
+	g.version = (int32_t)gw((uint32_t)g.version);
+	g.method_count = (int32_t)gw((uint32_t)g.method_count);
+	g.methods = gw(g.methods);
+	g.event_count = (int32_t)gw((uint32_t)g.event_count);
+	g.events = gw(g.events);
 	// listed before its messages are copied: they may refer back to it
 	g_copies[g_ncopies++] = (struct copy){ guest, h };
 	h->name = (const char*)(uintptr_t)g.name;
@@ -186,7 +204,7 @@ static uint32_t guest_event(const struct host_message* msg)
 			struct guest_interface g;
 			if (emu_copy_from_guest(&g, (const void*)(uintptr_t)g_copies[i].guest, sizeof(g)) != 0)
 				return 0;
-			return g.events + 12u * (uint32_t)(msg - h->events);
+			return gw(g.events) + 12u * (uint32_t)(msg - h->events);
 		}
 	}
 	return 0;
@@ -262,6 +280,8 @@ static int thunk_marshal_array_flags(struct emu_i386_state* st, void* host_fn)
 	uint32_t w[MAX_ARGS] = { 0 };
 	if (n > 0 && a[5] != 0 && emu_copy_from_guest(w, (const void*)(uintptr_t)a[5], 4 * n) != 0)
 		return -EFAULT;
+	for (size_t i = 0; i < n; i++)
+		w[i] = gw(w[i]);
 	uint64_t args[MAX_ARGS] = { 0 }; // union wl_argument is 8 bytes on 64-bit hosts
 	struct host_array arrays[MAX_ARGS];
 	for (size_t i = 0; i < n; i++) {
@@ -277,7 +297,7 @@ static int thunk_marshal_array_flags(struct emu_i386_state* st, void* host_fn)
 			}
 			if (emu_copy_from_guest(&g, (const void*)(uintptr_t)w[i], sizeof(g)) != 0)
 				return -EFAULT;
-			arrays[i] = (struct host_array){ g.size, g.alloc, (void*)(uintptr_t)g.data };
+			arrays[i] = (struct host_array){ gw(g.size), gw(g.alloc), (void*)(uintptr_t)gw(g.data) };
 			args[i] = (uint64_t)(uintptr_t)&arrays[i];
 			break;
 		}
@@ -342,6 +362,9 @@ static int host_dispatch(const void* user, void* target, uint32_t opcode, const 
 				failed |= emu_copy_to_guest((void*)(uintptr_t)next, h->data, h->size) != 0;
 				next += (uint32_t)h->size + 4;
 			}
+			g.size = gw(g.size);
+			g.alloc = gw(g.alloc);
+			g.data = gw(g.data);
 			failed |= emu_copy_to_guest((void*)(uintptr_t)at, &g, sizeof(g)) != 0;
 			w[i] = at;
 			break;
@@ -367,15 +390,18 @@ static int host_dispatch(const void* user, void* target, uint32_t opcode, const 
 			w[i] = (uint32_t)v;
 		}
 	}
-	if (!failed && n > 0)
+	if (!failed && n > 0) {
+		for (size_t i = 0; i < n; i++)
+			w[i] = gw(w[i]);
 		failed = emu_copy_to_guest((void*)(uintptr_t)block, w, 4 * n) != 0;
+	}
 	int r = -1;
 	if (!failed) {
 		pthread_mutex_lock(&g_lock);
 		const uint32_t guest_msg = guest_event(msg);
 		pthread_mutex_unlock(&g_lock);
 		const uint32_t cb[5] = { d->data, (uint32_t)(uintptr_t)target, opcode, guest_msg, block };
-		r = (int)emu_invoke_guest_callback32(d->fn, cb, 5);
+		r = (int)emu_hostlib32_invoke_guest(d->fn, cb, 5);
 	}
 	(void)emu_arena32_free(block, true);
 	return r;
@@ -450,6 +476,73 @@ static int thunk_proxy_destroy(struct emu_i386_state* st, void* host_fn)
 	return 0;
 }
 
+// The keysyms of a key (libxkbcommon): the functions return how many there are and point *syms_out to them, in memory
+// the keymap owns. The guest gets them as its own copy, in its byte order: a block of the calling thread's, which stays
+// until that thread asks for the keysyms again (the callers read them at once).
+static __thread uint32_t t_syms;
+static __thread size_t t_syms_cap;
+
+static int publish_syms(uint32_t out, const uint32_t* syms, int count)
+{
+	if (out == 0)
+		return 0;
+	uint32_t at = 0;
+	if (count > 0 && syms != NULL) {
+		if ((size_t)count > t_syms_cap) {
+			if (t_syms != 0)
+				(void)emu_arena32_free(t_syms, true);
+			t_syms = emu_arena32_alloc(4 * (size_t)count, 0);
+			t_syms_cap = t_syms != 0 ? (size_t)count : 0;
+			if (t_syms == 0)
+				return -ENOMEM;
+		}
+		uint32_t* w = malloc(4 * (size_t)count);
+		if (w == NULL)
+			return -ENOMEM;
+		for (int i = 0; i < count; i++)
+			w[i] = gw(syms[i]);
+		const int failed = emu_copy_to_guest((void*)(uintptr_t)t_syms, w, 4 * (size_t)count);
+		free(w);
+		if (failed != 0)
+			return -EFAULT;
+		at = t_syms;
+	}
+	uint32_t p = gw(at);
+	return emu_copy_to_guest((void*)(uintptr_t)out, &p, 4) != 0 ? -EFAULT : 0;
+}
+
+// int xkb_keymap_key_get_syms_by_level(struct xkb_keymap* keymap, xkb_keycode_t key, xkb_layout_index_t layout,
+//     xkb_level_index_t level, const xkb_keysym_t** syms_out)
+static int thunk_keymap_key_get_syms_by_level(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[5];
+	if (guest_args(st, a, 5) != 0)
+		return -EFAULT;
+	const uint32_t* syms = NULL;
+	const int n = ((int (*)(void*, uint32_t, uint32_t, uint32_t, const uint32_t**))host_fn)(
+		(void*)(uintptr_t)a[0], a[1], a[2], a[3], &syms);
+	const int r = publish_syms(a[4], syms, n);
+	if (r != 0)
+		return r;
+	st->eax = (uint32_t)n;
+	return 0;
+}
+
+// int xkb_state_key_get_syms(struct xkb_state* state, xkb_keycode_t key, const xkb_keysym_t** syms_out)
+static int thunk_state_key_get_syms(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t a[3];
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	const uint32_t* syms = NULL;
+	const int n = ((int (*)(void*, uint32_t, const uint32_t**))host_fn)((void*)(uintptr_t)a[0], a[1], &syms);
+	const int r = publish_syms(a[2], syms, n);
+	if (r != 0)
+		return r;
+	st->eax = (uint32_t)n;
+	return 0;
+}
+
 void emu_hostlib32_wayland_fork_lock(void)
 {
 	pthread_mutex_lock(&g_lock);
@@ -468,5 +561,7 @@ const struct emu_dlsym32_thunk emu_hostlib32_wayland_thunks[] = {
 	{ "wl_proxy_add_dispatcher", thunk_add_dispatcher, true },
 	{ "wl_proxy_destroy", thunk_proxy_destroy, true },
 	{ "wl_proxy_marshal_array_flags", thunk_marshal_array_flags, true },
+	{ "xkb_keymap_key_get_syms_by_level", thunk_keymap_key_get_syms_by_level, true },
+	{ "xkb_state_key_get_syms", thunk_state_key_get_syms, true },
 	{ NULL, NULL, false },
 };

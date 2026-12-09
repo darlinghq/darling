@@ -431,9 +431,6 @@ const struct emu_dlsym32_thunk* emu_hostlib32_thunk_find(const char* name)
 	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_ffmpeg_thunks; t->name != NULL; t++)
 		if (strcmp(t->name, name) == 0)
 			return t;
-	// the thunks below are for little-endian guests only (emu_hostlib32_unsupported)
-	if (emu_hostlib32_guest_abi() != EMU_HL_ABI_I386)
-		return NULL;
 	for (const struct emu_dlsym32_thunk* t = emu_hostlib32_wayland_thunks; t->name != NULL; t++)
 		if (strcmp(t->name, name) == 0)
 			return t;

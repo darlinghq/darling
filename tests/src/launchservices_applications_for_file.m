@@ -16,8 +16,10 @@ int main(int argc, char **argv)
 		NSFileManager *fm = [NSFileManager defaultManager];
 		NSString *apps = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"];
 		[fm createDirectoryAtPath:apps withIntermediateDirectories:YES attributes:nil error:NULL];
-		// Registrations of removed bundles stay in the database, so each run uses its own names.
-		NSString *tag = [NSString stringWithFormat:@"%d", (int) getpid()];
+		// Registrations of removed bundles stay in the database (as on macOS), so each run uses its own names. The process id
+		// alone is not unique: after the container restarts the same ids come again, and a registration left by an earlier
+		// run under the same names is found again as soon as the bundle is back at its path.
+		NSString *tag = [NSString stringWithFormat:@"%d%08x", (int) getpid(), arc4random()];
 		NSString *app = [apps stringByAppendingPathComponent:[NSString stringWithFormat:@"darlingfileapp%@.app", tag]];
 		NSString *macos = [app stringByAppendingPathComponent:@"Contents/MacOS"];
 		[fm createDirectoryAtPath:macos withIntermediateDirectories:YES attributes:nil error:NULL];

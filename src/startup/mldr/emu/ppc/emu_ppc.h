@@ -106,6 +106,17 @@ enum emu_ppc_align_result {
 	EMU_PPC_ALIGN_NOT_EMULATED,
 };
 enum emu_ppc_align_result emu_ppc_emulate_misaligned(struct emu_ppc_cpu* cpu, uint32_t* fault_address);
+// The low-memory window of a classic process (emu_ppc_lowmem.c). emu_ppc_lowmem_register makes the guest addresses
+// [0, length) a window served by the backing store at the guest address `backing` (length 0 removes it). For an
+// EMU_PPC_EXCEPTION_DATA at cpu->pc, emu_ppc_lowmem_access carries out an integer load or store that lies in the
+// window against the backing store and moves cpu->pc past it; anything else, or no window, is NOT_HANDLED, and nothing in
+// cpu has changed.
+enum emu_ppc_lowmem_result {
+	EMU_PPC_LOWMEM_DONE,
+	EMU_PPC_LOWMEM_NOT_HANDLED,
+};
+void emu_ppc_lowmem_register(uint32_t backing, uint32_t length);
+enum emu_ppc_lowmem_result emu_ppc_lowmem_access(struct emu_ppc_cpu* cpu);
 // The conversions of a floating-point load single and store single between a single-precision word and the bits of a
 // floating-point register (a double)
 uint64_t emu_ppc_single_to_double(uint32_t word);

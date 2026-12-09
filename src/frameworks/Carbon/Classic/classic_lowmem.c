@@ -76,6 +76,35 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	return CLASSIC_OK;
 }
 
+/* The pointer of the low-memory global called name in the block that starts at the guest address 0 */
+static uint8_t *block_global(uint8_t *block, const char *name, uint32_t size, struct classic_error *err)
+{
+	uint32_t address;
+
+	return classic_lowmem_address(name, size, &address, err) == CLASSIC_OK ? block + address : NULL;
+}
+
+enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_name, struct classic_error *err)
+{
+	size_t n = strlen(app_name);
+	uint8_t *p;
+
+	if (n > CLASSIC_APNAME_MAX)
+		return classic_fail(err, CLASSIC_ERR_ARG, "the application name %s is %zu bytes; a Mac file name has at most %d",
+			app_name, n, CLASSIC_APNAME_MAX);
+	if (!(p = block_global(block, "CurApName", 34, err)))
+		return err->status;
+	p[0] = (uint8_t)n;
+	memcpy(p + 1, app_name, n);
+	if (!(p = block_global(block, "ROM85", 2, err)))
+		return err->status;
+	classic_put16(p, CLASSIC_ROM85);
+	if (!(p = block_global(block, "SysEvtMask", 2, err)))
+		return err->status;
+	classic_put16(p, CLASSIC_SYS_EVT_MASK);
+	return CLASSIC_OK;
+}
+
 static void mark_bitmap(uint8_t *bitmap, uint32_t start, uint32_t length)
 {
 	uint32_t i;

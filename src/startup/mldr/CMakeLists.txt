@@ -127,7 +127,7 @@ if (DARLING_EMU_GUESTS)
 	endif()
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
-		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_commpage.c
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
 			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
@@ -490,6 +490,20 @@ if (DARLING_EMU_PPC)
 	target_link_libraries(mldr_ppc_align_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_align COMMAND mldr_ppc_align_test)
 	set_tests_properties(mldr_ppc_align PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the low-memory window of a classic process: the backend raises the data exception for an access below the first page,
+	# and mldr's emu_ppc_lowmem.c carries it out against the backing store the process registered; on each core
+	add_executable(mldr_ppc_lowmem_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_lowmem.c emu/ppc/emu_ppc_lowmem.c)
+	target_include_directories(mldr_ppc_lowmem_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_lowmem_test PRIVATE darling-ppc)
+	foreach (core interpreter cached jit)
+		if (core STREQUAL jit AND NOT EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+			continue()
+		endif()
+		add_test(NAME mldr_ppc_lowmem_${core} COMMAND mldr_ppc_lowmem_test)
+		set_tests_properties(mldr_ppc_lowmem_${core} PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core}")
+	endforeach()
 
 	# the commpage of a PowerPC process: where it is, and its big-endian fields. The ppc tests are registered here, not
 	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)

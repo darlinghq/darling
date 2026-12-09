@@ -121,7 +121,7 @@ target_compile_options(cfm_front PUBLIC -pthread)
 target_link_options(cfm_front PUBLIC -pthread)
 target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS})
 
-add_library(cfm_classic_stub STATIC ${CFM_LAUNCHER_DIR}/cfm_classic_stub.c)
+add_library(cfm_classic_stub STATIC ${CFM_LAUNCHER_DIR}/cfm_classic_stub.c ${CFM_LAUNCHER_DIR}/cfm_classic_lowmem_stub.c)
 target_include_directories(cfm_classic_stub PRIVATE ${CFM_LAUNCHER_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 target_compile_options(cfm_classic_stub PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
