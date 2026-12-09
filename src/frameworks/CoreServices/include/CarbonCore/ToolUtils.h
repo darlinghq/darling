@@ -20,14 +20,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef TOOLUTILS_H
 #define TOOLUTILS_H
 
+#include "MacTypes.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int BitTst(const void* bytePtr, long bitNum);
+// The bit numbering of BitTst, BitSet and BitClr starts at the high-order bit of the byte bytePtr points to (bit 0), goes on
+// to the lower bits of that byte and then to the next byte, as bit numbers in Inside Macintosh's Toolbox Utilities do.
+Boolean BitTst(const void* bytePtr, long bitNum);
 void BitSet(void* bytePtr, long bitNum);
 void BitClr(void* bytePtr, long bitNum);
 long BitAnd(long v1, long v2);
+long BitOr(long v1, long v2);
 long BitXor(long v1, long v2);
 long BitNot(long v1);
 long BitShift(long value, short count);

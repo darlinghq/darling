@@ -15,6 +15,8 @@
 # callee only uses the record's address and never reads through it, so nothing is translated.
 # regs=<register>,... gives the argument registers (one per argument, the result in D0) of a trap that Multiversal defines only as
 # an opaque Executor stub, such as PostEvent.
+# sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
+# index is unsigned where Inside Macintosh's INTEGER is signed); the bits are the same, and the check does not assert the signedness.
 # A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
 Unimplemented	classic	the entry every absent slot shares; it must not be absent
 GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c)
@@ -109,6 +111,315 @@ PostEvent	darling	IM's result codes and the system event mask, then Darling's Po
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
 OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
 FlushEvents	darling	Darling's FlushEvents	fn=ClassicFlushEvents
+# The Toolbox Utilities, the fixed-point maths and the string, cursor and picture helpers: CarbonCore, QuickDraw and HIServices calls that
+# already have the classic signatures. Tested on 68k programs by tests/m68k-classic/check_glue_68k.c.
+BitAnd	darling
+BitOr	darling
+BitXor	darling
+BitNot	darling
+BitShift	darling
+BitTst	darling
+BitSet	darling
+BitClr	darling
+HiWord	darling
+LoWord	darling
+FixRatio	darling
+FixMul	darling
+FixDiv	darling
+FixRound	darling
+Fix2Long	darling
+Long2Fix	darling
+Fix2Frac	darling
+Frac2Fix	darling
+FracMul	darling
+FracDiv	darling
+FracSqrt	darling
+FracSin	darling
+FracCos	darling
+FixATan2	darling
+NewString	darling
+SetString	darling
+GetString	darling
+Munger	darling
+GetCursor	darling
+GetPicture	darling
+GetIcon	darling
+PackBits	darling
+UnpackBits	darling
+# QuickDraw on the current port: points, rectangles, regions and polygons, the pen, text, shapes, cursors, pictures, copying and colours.
+# Darling's QD (ApplicationServices) already has the classic signatures; a 68k port is paired with a Carbon port by the shadow GrafPort
+# (classic_grafport.h) and the mirror syncs the two around every trap.
+Random	darling	Carbon's generator; qd.randSeed is kept equal to Carbon's seed around every trap (classic_grafport_set_rand_seed_slot)
+AddPt	darling
+SubPt	darling
+EqualPt	darling
+SetRect	darling
+OffsetRect	darling
+InsetRect	darling
+SectRect	darling
+UnionRect	darling
+EqualRect	darling
+EmptyRect	darling
+PtInRect	darling
+NewRgn	darling
+OpenRgn	darling
+CloseRgn	darling
+DisposeRgn	darling
+CopyRgn	darling
+SetEmptyRgn	darling
+SetRectRgn	darling
+RectRgn	darling
+OffsetRgn	darling
+InsetRgn	darling
+SectRgn	darling
+UnionRgn	darling
+DiffRgn	darling
+XorRgn	darling
+PtInRgn	darling
+RectInRgn	darling
+EqualRgn	darling
+EmptyRgn	darling
+OpenPoly	darling
+ClosePoly	darling
+KillPoly	darling
+OffsetPoly	darling
+MapPoly	darling
+MapPt	darling
+MapRect	darling
+MapRgn	darling
+ScalePt	darling
+LocalToGlobal	darling
+GlobalToLocal	darling
+PenMode	darling
+PenPat	darling
+PenSize	darling
+PenNormal	darling
+HidePen	darling
+ShowPen	darling
+GetPen	darling
+GetPenState	darling
+SetPenState	darling
+MoveTo	darling
+Move	darling
+LineTo	darling
+Line	darling
+TextFont	darling
+TextFace	darling
+TextMode	darling
+TextSize	darling
+TextWidth	darling
+StringWidth	darling
+CharWidth	darling
+DrawChar	darling
+DrawText	darling
+GetFontInfo	darling
+ForeColor	darling
+BackColor	darling
+BackPat	darling
+ClipRect	darling
+GetClip	darling
+SetClip	darling
+FrameRect	darling
+PaintRect	darling
+EraseRect	darling
+InvertRect	darling
+FillRect	darling
+FrameOval	darling
+PaintOval	darling
+EraseOval	darling
+InvertOval	darling
+FillOval	darling
+FrameRoundRect	darling
+PaintRoundRect	darling
+EraseRoundRect	darling
+InvertRoundRect	darling
+FillRoundRect	darling
+FrameArc	darling
+PaintArc	darling
+EraseArc	darling
+InvertArc	darling
+FillArc	darling
+FramePoly	darling
+PaintPoly	darling
+ErasePoly	darling
+InvertPoly	darling
+FillPoly	darling
+FrameRgn	darling
+PaintRgn	darling
+EraseRgn	darling
+InvertRgn	darling
+FillRgn	darling
+InitCursor	darling
+SetCursor	darling
+HideCursor	darling
+ShowCursor	darling
+ObscureCursor	darling
+ShieldCursor	darling
+OpenPicture	darling
+ClosePicture	darling
+KillPicture	darling
+DrawPicture	darling
+PicComment	darling
+ScrollRect	darling
+CopyBits	darling		ptrs=baseAddr
+CopyMask	darling		ptrs=baseAddr
+SetPortBits	darling		ptrs=baseAddr
+CalcMask	darling
+SeedFill	darling
+RGBForeColor	darling
+RGBBackColor	darling
+GetForeColor	darling
+GetBackColor	darling
+HiliteColor	darling
+OpColor	darling
+GetCPixel	darling
+SetCPixel	darling
+FillCRect	darling
+FillCRgn	darling
+# The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
+# resize or empty a block (SetPtrSize, ReallocateHandle, EmptyHandle, NewEmptyHandle) would leave the partition charge wrong without a
+# wrapper in classic_mem.c; MaxBlock, PurgeSpace and StackSpace report Darling's fixed figure or the host stack, not the partition's or the 68k's.
+GetPtrSize	darling
+HGetState	darling
+HSetState	darling
+HPurge	darling
+HNoPurge	darling
+HSetRBit	darling
+HClrRBit	darling
+RecoverHandle	darling
+MoveHHi	darling
+ReserveMem	darling
+# The Resource Manager calls on resource handles and open resource files (Darling's Resources.cpp). The current resource file and ResLoad
+# are low-memory globals that the mirror (classic_mirror.h) keeps equal to Carbon's around every trap. OpenResFile, CreateResFile and OpenRFPerm
+# take a file name relative to the default directory: they need the classic File Manager's path resolution and stay todo.
+AddResource	darling
+ChangedResource	darling
+CloseResFile	darling
+Count1Resources	darling
+Count1Types	darling
+CountResources	darling
+CountTypes	darling
+CurResFile	darling
+DetachResource	darling
+Get1IndResource	darling
+Get1IndType	darling
+Get1NamedResource	darling
+GetIndResource	darling
+GetIndType	darling
+GetNamedResource	darling
+GetResAttrs	darling
+GetResFileAttrs	darling
+GetResInfo	darling
+GetResourceSizeOnDisk	darling
+HomeResFile	darling
+LoadResource	darling
+RemoveResource	darling
+SetResAttrs	darling
+SetResFileAttrs	darling
+SetResInfo	darling
+SetResLoad	darling
+Unique1ID	darling
+UniqueID	darling
+UpdateResFile	darling
+UseResFile	darling
+WriteResource	darling
+# The Menu Manager calls on MenuHandles and the menu bar (the 32-bit menu calls of HIToolbox, MenusClassic.c, Menus.c and MenuTracking.m). The
+# menu handle is Carbon's menu object, not a MenuInfo record: a 68k program that reads fields through a MenuHandle (menuID, enableFlags) does
+# not see them. EnableItem, DisableItem, CheckItem, SetItem, GetItem, CountMItems, AddResMenu, GetMHandle and SetItemIcon need adapters
+# (Carbon spells the item as an unsigned index and names them differently) and stay todo.
+AppendMenu	darling
+AppendResMenu	darling
+CalcMenuSize	darling
+ClearMenuBar	darling
+DeleteMenuItem	darling		sign=ok
+DeleteMenu	darling
+DisposeMenu	darling
+DrawMenuBar	darling
+FlashMenuBar	darling
+GetItemCmd	darling		sign=ok
+GetItemMark	darling		sign=ok
+GetItemStyle	darling		sign=ok
+GetMenuBar	darling
+GetMenuHandle	darling
+GetMenuItemText	darling		sign=ok
+GetMenu	darling
+GetNewMBar	darling
+HiliteMenu	darling
+InsertMenuItem	darling		sign=ok
+InsertMenu	darling
+InsertResMenu	darling		sign=ok
+InvalMenuBar	darling
+MenuKey	darling		sign=ok
+MenuSelect	darling		sign=ok
+NewMenu	darling
+PopUpMenuSelect	darling		sign=ok
+SetItemCmd	darling		sign=ok
+SetItemMark	darling		sign=ok
+SetItemStyle	darling		sign=ok
+SetMenuBar	darling
+SetMenuItemText	darling		sign=ok
+# The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics and
+# FMSwapFont take records with data pointers and stay todo.
+GetFNum	darling
+GetFontName	darling
+RealFont	darling
+# The File Manager's low-level OS traps that Darling's FileManagerHFS.cpp has on a parameter block (A0 the block, D0 the result). ptrs= names the
+# pointer fields of the record the call uses: the name, the buffer, and for Rename the new name in ioMisc. The old-style traps without the HFS
+# flag (PBOpen, PBCreate, PBDelete, PBGetFInfo, PBSetFInfo, PBRename, PBGetVol, PBSetVol) have no Darling function: Darling's HFS calls read
+# ioDirID, which the old blocks do not have. The HFSDispatch selector calls, the asynchronous forms, PBEject, PBOffLine and PBMountVol are todo.
+PBReadSync	darling		ptrs=ioNamePtr,ioBuffer
+PBHOpenRFSync	darling		ptrs=ioNamePtr,ioBuffer
+PBSetEOFSync	darling		ptrs=ioNamePtr
+PBGetEOFSync	darling		ptrs=ioNamePtr
+PBSetFPosSync	darling		ptrs=ioNamePtr
+PBGetFPosSync	darling		ptrs=ioNamePtr
+PBAllocateSync	darling		ptrs=ioNamePtr
+PBFlushFileSync	darling		ptrs=ioNamePtr
+PBFlushVolSync	darling		ptrs=ioNamePtr
+PBGetVInfoSync	darling		ptrs=ioNamePtr
+PBUnmountVol	darling		ptrs=ioNamePtr
+PBHGetVInfoSync	darling		ptrs=ioNamePtr
+PBHDeleteSync	darling		ptrs=ioNamePtr
+PBHGetFInfoSync	darling		ptrs=ioNamePtr
+PBHSetFInfoSync	darling		ptrs=ioNamePtr
+PBHRstFLockSync	darling		ptrs=ioNamePtr
+PBHSetFLockSync	darling		ptrs=ioNamePtr
+PBHGetVolSync	darling		ptrs=ioNamePtr
+PBHSetVolSync	darling		ptrs=ioNamePtr
+PBHRenameSync	darling		ptrs=ioNamePtr,ioMisc
+# The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
+# classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
+# see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
+GetNextEvent	darling		sign=ok
+EventAvail	darling		sign=ok
+WaitNextEvent	darling		sign=ok
+# Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
+# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld and Palette Manager calls are selector-dispatched or take
+# palette handles and stay todo; CalcCMask and SeedCFill take a ProcPtr and stay todo.
+BackPixPat	darling
+PenPixPat	darling
+GetPixPat	darling
+NewPixPat	darling
+DisposePixPat	darling
+CopyPixPat	darling
+MakeRGBPat	darling
+Color2Index	darling
+Index2Color	darling
+GetCTable	darling
+DisposeCTable	darling
+NewPixMap	darling
+DisposePixMap	darling
+CopyPixMap	darling
+GetCTSeed	darling
+PmForeColor	darling
+PmBackColor	darling
+SetEntries	darling
+SaveEntries	darling
+OpenCPicture	darling
+SetPortPix	darling
+BitMapToRegion	darling		ptrs=baseAddr
+CopyDeepMask	darling		ptrs=baseAddr
+GetMaskTable	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
