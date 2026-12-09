@@ -274,6 +274,40 @@ GetCPixel	darling
 SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
+# The Resource Manager calls on resource handles and open resource files (Darling's Resources.cpp). The current resource file and ResLoad
+# are low-memory globals that the mirror (classic_mirror.h) keeps equal to Carbon's around every trap. OpenResFile, CreateResFile and OpenRFPerm
+# take a file name relative to the default directory: they need the classic File Manager's path resolution and stay todo.
+AddResource	darling
+ChangedResource	darling
+CloseResFile	darling
+Count1Resources	darling
+Count1Types	darling
+CountResources	darling
+CountTypes	darling
+CurResFile	darling
+DetachResource	darling
+Get1IndResource	darling
+Get1IndType	darling
+Get1NamedResource	darling
+GetIndResource	darling
+GetIndType	darling
+GetNamedResource	darling
+GetResAttrs	darling
+GetResFileAttrs	darling
+GetResInfo	darling
+GetResourceSizeOnDisk	darling
+HomeResFile	darling
+LoadResource	darling
+RemoveResource	darling
+SetResAttrs	darling
+SetResFileAttrs	darling
+SetResInfo	darling
+SetResLoad	darling
+Unique1ID	darling
+UniqueID	darling
+UpdateResFile	darling
+UseResFile	darling
+WriteResource	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
