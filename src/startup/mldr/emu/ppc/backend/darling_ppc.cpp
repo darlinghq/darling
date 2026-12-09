@@ -132,6 +132,16 @@ public:
 			m_ctx->Stop();
 	}
 
+	void Interrupt(PowerPC::PowerPCState& state) override
+	{
+		ToCpu(state, state.pc, m_cpu);
+		const emu_ppc_next next = m_ops->interrupt(m_cpu);
+		state.npc = FromCpu(*m_cpu, &state);
+		state.reserve = false;
+		if (next == EMU_PPC_STOP)
+			m_ctx->Stop();
+	}
+
 	u64 TimeBase() override { return m_ops->time_base(); }
 
 private:
@@ -143,11 +153,17 @@ private:
 // The context of the calling thread, made by its first run and destroyed with the thread. The guest's memory is this
 // process's low 4 GiB. SelectCore aborts on a DARLING_PPC_CORE that names no core.
 thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
+// The interpreter of the context above, for darling_ppc_interrupt, which a signal handler calls: the library is
+// dlopen'ed and the default TLS model could call malloc, so this one is initial-exec.
+__attribute__((tls_model("initial-exec"))) thread_local Interpreter* t_interrupt_target = nullptr;
 
 PowerPC::CPUContext& ThisThreadContext()
 {
 	if (!t_context)
+	{
 		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, PowerPC::SelectCore());
+		t_interrupt_target = &t_context->GetInterpreter();
+	}
 	return *t_context;
 }
 
@@ -170,7 +186,9 @@ struct sigaction g_previous_bus;
 // nothing is chained then. Any other fault is mldr's own, and goes to the handler that was there before.
 void HostFaultHandler(int sig, siginfo_t* info, void* context)
 {
-	if (PowerPC::HandleHostFault(info->si_addr, context))
+	// Only a fault the kernel raised for an access is the guest's: a signal that a process sent (kill, raise,
+	// pthread_kill; si_code 0 or negative) has no address, and its sender's pid would read as one.
+	if (info->si_code > 0 && info->si_code != SI_KERNEL && PowerPC::HandleHostFault(info->si_addr, context))
 		return;
 	const struct sigaction& previous = sig == SIGBUS ? g_previous_bus : g_previous_segv;
 	if (previous.sa_flags & SA_SIGINFO)
@@ -220,6 +238,13 @@ extern "C" __attribute__((visibility("default"))) void darling_ppc_run(emu_ppc_c
 	DarlingHost host(cpu, ops, &ctx);
 	InstallHostFaultHandler();
 	ctx.Run(host);
+}
+
+extern "C" __attribute__((visibility("default"))) void darling_ppc_interrupt(void)
+{
+	Interpreter* const target = t_interrupt_target;
+	if (target != nullptr)
+		target->RequestInterrupt();
 }
 
 extern "C" __attribute__((visibility("default"))) void darling_ppc_invalidate(uint64_t start, uint64_t length)

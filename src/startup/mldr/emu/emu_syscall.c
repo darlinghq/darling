@@ -487,6 +487,11 @@ void emu_guest_set_default_restorer32(uint32_t restorer)
 	__atomic_store_n(&g_default_restorer32, restorer, __ATOMIC_RELEASE);
 }
 
+uint32_t emu_guest_default_restorer32(void)
+{
+	return __atomic_load_n(&g_default_restorer32, __ATOMIC_ACQUIRE);
+}
+
 static void apply_default_restorer32(struct emu_guest_sigaction* action)
 {
 	if (!(action->flags & EMU_GUEST_SA_RESTORER)) {
@@ -887,6 +892,18 @@ static struct emu_signal_request* request_slot(size_t i)
 	return &t_more_requests[i - 1];
 }
 
+static void fill_request(struct emu_signal_request* request, int sig, const siginfo_t* info,
+	const struct emu_guest_sigaction* action, uint64_t old_mask)
+{
+	memset(request, 0, sizeof(*request));
+	request->sig = sig;
+	request->old_mask = old_mask;
+	request->action = *action;
+	apply_default_restorer32(&request->action);
+	request->altstack = t_guest_altstack;
+	memcpy(request->info, info, sizeof(request->info));
+}
+
 // Linux takes every signal it can before returning to user mode, each frame on top of the last, so the last
 // taken runs first; a wait's set lets in the first, and the caller's comes back with the outermost frame.
 static bool take_pending_signal_into(const struct emu_signal_request** out_req)
@@ -919,13 +936,7 @@ static bool take_pending_signal_into(const struct emu_signal_request** out_req)
 		}
 
 		struct emu_signal_request* request = request_slot(taken++);
-		memset(request, 0, sizeof(*request));
-		request->sig = sig;
-		request->old_mask = old_mask;
-		request->action = action;
-		apply_default_restorer32(&request->action);
-		request->altstack = t_guest_altstack;
-		memcpy(request->info, &info, sizeof(request->info));
+		fill_request(request, sig, &info, &action, old_mask);
 		if (outer)
 			outer->nested = request;
 		else
@@ -1346,6 +1357,28 @@ bool emu_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_res
 		return true;
 	}
 	return !restart && !waited;
+}
+
+// A fault of the guest's own code that a backend that runs it without the host's signals found (an access of memory that
+// is not there, an illegal instruction): `sig` with `info` is for the guest's handler, and the handler's request is
+// made as for a signal taken at a syscall return. Like Linux, the fault is never held back: with no handler, an ignored
+// signal or a blocked one, there is no request and the caller applies the default action.
+bool emu_guest_fault_request(int sig, const siginfo_t* info, const struct emu_signal_request** out_req)
+{
+	uint64_t mask = guest_mask();
+	pthread_mutex_lock(&g_guest_sigactions_lock);
+	struct emu_guest_sigaction action = load_guest_action(sig);
+	bool handled = action.handler > GUEST_SIG_IGN && !(mask & EMU_SIGBIT(sig));
+	if (handled)
+		reset_after_one_delivery(sig, &action);
+	pthread_mutex_unlock(&g_guest_sigactions_lock);
+	if (!handled)
+		return false;
+	struct emu_signal_request* request = request_slot(0);
+	fill_request(request, sig, info, &action, mask);
+	*out_req = request;
+	set_guest_mask(handler_mask(sig, &action, mask));
+	return true;
 }
 
 // The x86_64 guest's syscalls (an aarch64 host's FEX backend). The rest of this file, the guest signal layer, is

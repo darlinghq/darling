@@ -36,7 +36,10 @@ extern "C" {
 //
 // Version 2 adds darling_ppc_invalidate and darling_ppc_protect, so that cores which translate guest code can
 // follow the guest's writes to it and its page protections.
-#define EMU_PPC_BACKEND_ABI_VERSION 2U
+//
+// Version 3 adds darling_ppc_interrupt and the interrupt callback, so that mldr can run the guest's signal handlers
+// at a point where the guest's registers are in a state it can change.
+#define EMU_PPC_BACKEND_ABI_VERSION 3U
 
 // The registers of a guest thread, as the backend hands them to mldr and takes them back.
 struct emu_ppc_cpu {
@@ -87,9 +90,16 @@ struct emu_ppc_host_ops {
 		uint32_t address);
 	// The 64-bit time base, which mftb reads.
 	uint64_t (*time_base)(void);
+	// darling_ppc_interrupt was called on this thread: the guest is at a point between instructions (a block boundary
+	// on the cores that translate), cpu->pc the next one, and it goes on from cpu->pc afterwards. The registers in
+	// `cpu` may be changed, to run a signal handler of the guest.
+	enum emu_ppc_next (*interrupt)(struct emu_ppc_cpu* cpu);
 };
 
 typedef uint32_t (*emu_ppc_abi_version_fn)(void);
+// Asks the guest code that runs on the calling thread (now or at its next run) to call the interrupt callback soon. It
+// only stores a flag, so it may be called from a signal handler. A thread that never ran guest code ignores it.
+typedef void (*emu_ppc_interrupt_fn)(void);
 // Runs a guest thread from the registers in `cpu` on the calling host thread, until a callback returns
 // EMU_PPC_STOP. `cpu` then holds the thread's registers.
 typedef void (*emu_ppc_run_fn)(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops);

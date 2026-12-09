@@ -64,6 +64,38 @@ void emu_ppc_host_call(struct emu_ppc_cpu* cpu, uint32_t slot, uint32_t frame);
 // How the bridge calls a guest function (emu_hostlib32_set_guest)
 struct emu_hl_guest_result emu_ppc_invoke_guest(const struct emu_hl_guest_call* call);
 
+// Signals (emu_ppc_signals.c). The guest's handlers run at the safe points the backend gives (its interrupt callback),
+// and at the return of a system call.
+struct emu_signal_request;
+// A fault of the guest's own code, as the guest's handler gets it: the signal, its si_code and si_addr, and what the
+// machine context's exception state holds (the data address, the DSISR and the interrupt vector, as on a PowerPC)
+struct emu_ppc_fault {
+	int sig;
+	int code;
+	uint32_t addr;
+	uint32_t dar;
+	uint32_t dsisr;
+	uint32_t exception;
+};
+// Whether guest code runs on the calling thread (what a host signal handler may ask)
+int emu_ppc_thread_runs_guest(void);
+// Installs the signal layer: `interrupt` is the backend's darling_ppc_interrupt, `restorer` the sigreturn trampoline
+// of a handler that gives none.
+void emu_ppc_signals_init(void (*interrupt)(void), uint32_t restorer);
+// Builds the frame of the handler of `req` on the guest's stack and moves cpu to the handler; false if the frame cannot
+// be written (the process ends with SIGSEGV then).
+int emu_ppc_signals_deliver(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req,
+	const struct emu_ppc_fault* fault);
+// The handlers that the return of a system call has `req` for. `ret` is its result.
+int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret);
+// The handlers of the signals that wait for the guest, at a safe point.
+int emu_ppc_signals_poll(struct emu_ppc_cpu* cpu);
+// The handler of a fault of the guest's code; 0 if the process is to end with it (there is none, or it is blocked).
+int emu_ppc_signals_fault(struct emu_ppc_cpu* cpu, const struct emu_ppc_fault* fault);
+// The registers of the system call that runs on this thread, for the context rt_sigreturn restores; NULL after it.
+void emu_ppc_signals_set_current(struct emu_ppc_cpu* cpu);
+struct emu_ppc_cpu* emu_ppc_signals_current(void);
+
 // Misaligned accesses (emu_ppc_align.c). For an EMU_PPC_EXCEPTION_ALIGNMENT at cpu->pc: carries out a misaligned
 // floating-point load or store, lmw or stmw, as the system does for the program, and moves cpu->pc past it. An access
 // of guest memory that is not there is EMU_PPC_ALIGN_FAULT, with its address in *fault_address; any other instruction
