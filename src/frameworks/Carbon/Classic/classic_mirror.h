@@ -19,6 +19,7 @@
 
 #include "classic_carbon.h"
 #include "classic_glue.h"
+#include "classic_grafport.h"
 #include "classic_lm.h"
 #include "classic_mem.h"
 
@@ -26,6 +27,7 @@ struct classic_mirror {
 	const struct classic_carbon *carbon;
 	struct classic_lm *lm;
 	struct classic_mem *mem;
+	struct classic_grafport *qd;
 	/* What low memory held when it was last synchronised: a different value now is the 68k's write. */
 	int16_t cur_map, mem_err, res_err;
 	uint8_t res_load;
@@ -34,6 +36,7 @@ struct classic_mirror {
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */
 void classic_mirror_init(struct classic_mirror *m, const struct classic_carbon *carbon, struct classic_lm *lm, struct classic_mem *mem);
+void classic_mirror_attach_qd(struct classic_mirror *m, struct classic_grafport *qd);
 void classic_mirror_before(struct classic_mirror *m);
 void classic_mirror_after(struct classic_mirror *m);
 

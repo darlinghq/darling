@@ -37,7 +37,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
-	classic_mem.h classic_events.h)  # the functions the glue calls that the classic layer itself serves
+	classic_mem.h classic_events.h classic_grafport.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -171,8 +171,14 @@ add_test(NAME classic_blocks COMMAND test_classic_blocks)
 add_library(classic_mem STATIC classic_mem.c classic_mirror.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue)
-foreach(check mem mirror)
+target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
+
+# Shadow GrafPort and CGrafPort manager (plan task T1a).
+add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c classic_grafport_sync.c)
+target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(classic_grafport PUBLIC classic_image)
+foreach(check mem mirror grafport)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)

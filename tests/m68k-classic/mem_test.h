@@ -101,6 +101,9 @@ void BlockMove(void *s, void *d, int32_t n) { memmove(d, s, (size_t)n); }
 void BlockMoveData(void *s, void *d, int32_t n) { memmove(d, s, (size_t)n); }
 void SysBeep(int16_t n) { (void)n; }
 void DrawString(void *s) { (void)s; }
+void PortSize(int16_t w, int16_t h) { (void)w; (void)h; }
+void MovePortTo(int16_t lg, int16_t tg) { (void)lg; (void)tg; }
+void SetOrigin(int16_t h, int16_t v) { (void)h; (void)v; }
 int16_t Gestalt(int32_t sel, void *out) { (void)sel; (void)out; return 0; }
 int16_t PBHOpenSync(void *pb) { (void)pb; return 0; }
 int16_t PBHCreateSync(void *pb) { (void)pb; return 0; }

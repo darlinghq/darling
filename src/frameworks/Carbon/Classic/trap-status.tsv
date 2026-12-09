@@ -27,6 +27,17 @@ HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
 DrawString	darling	QuickDraw over Darling's QD
+OpenPort	darling	QuickDraw shadow GrafPort in caller storage (task T1a)	fn=classic_OpenPort ptrs=none
+InitPort	darling		fn=classic_InitPort ptrs=none
+ClosePort	darling		fn=classic_ClosePort ptrs=none
+OpenCPort	darling	QuickDraw shadow CGrafPort in caller storage (task T1a)	fn=classic_OpenCPort ptrs=none
+InitCPort	darling		fn=classic_InitCPort ptrs=none
+CloseCPort	darling		fn=classic_CloseCPort ptrs=none
+SetPort	darling		fn=classic_SetPort ptrs=none
+GetPort	darling		fn=classic_GetPort
+PortSize	darling	QuickDraw port geometry over Darling's QD
+MovePortTo	darling
+SetOrigin	darling
 NewWindow	todo	needs the shadow window record (T1b)
 GetSharedLibrary	absent	CFM API for 68k code lands with C7
 FindSymbol	absent	C7
