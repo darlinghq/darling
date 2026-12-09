@@ -475,8 +475,44 @@ static void font_rows(struct sc *s)
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
 }
 
+/* File Manager OS traps on a parameter block (IM: Files, "Low-Level File Manager Routines"): A0 is the block, D0 the result code, which a
+   caller tests as a word. The routines are Darling's PB functions on the block in guest memory. */
+static void file_traps(struct sc *s)
+{
+	static const struct { const char *name; uint16_t word; } pbs[] = {
+		{ "PBReadSync", 0xA002 }, { "PBSetEOFSync", 0xA012 }, { "PBGetEOFSync", 0xA011 }, { "PBSetFPosSync", 0xA044 },
+		{ "PBGetFPosSync", 0xA018 }, { "PBAllocateSync", 0xA010 }, { "PBFlushFileSync", 0xA045 }, { "PBFlushVolSync", 0xA013 },
+		{ "PBGetVInfoSync", 0xA007 }, { "PBUnmountVol", 0xA00E }, { "PBHGetVInfoSync", 0xA207 }, { "PBHDeleteSync", 0xA209 },
+		{ "PBHGetFInfoSync", 0xA20C }, { "PBHSetFInfoSync", 0xA20D }, { "PBHRenameSync", 0xA20B }, { "PBHOpenRFSync", 0xA20A },
+		{ "PBHRstFLockSync", 0xA242 }, { "PBHSetFLockSync", 0xA241 }, { "PBHGetVolSync", 0xA214 }, { "PBHSetVolSync", 0xA215 },
+	};
+	unsigned i;
+
+	for (i = 0; i < sizeof pbs / sizeof pbs[0]; i++) {
+		struct regs_out o;
+		char what[96];
+
+		classic_mock_ret = 0;
+		o = os_trap(s, pbs[i].word, 0x55555555, ptr_at(s, 2));
+		snprintf(what, sizeof what, "%s: the block in A0, noErr in D0", pbs[i].name);
+		CHECK(what, SAW(pbs[i].name, (intptr_t)ptr_at(s, 2)) && o.d0 == 0);
+		classic_mock_ret = -43;  /* fnfErr */
+		o = os_trap(s, pbs[i].word, 0x55555555, ptr_at(s, 2));
+		snprintf(what, sizeof what, "%s: an error in D0 as a sign-extended word", pbs[i].name);
+		CHECK(what, o.d0 == 0xFFFFFFD5u);
+		snprintf(what, sizeof what, "%s: the block is untouched when the function leaves it alone", pbs[i].name);
+		CHECK(what, rd32(s, ptr_at(s, 2) + 18) == 0 && rd32(s, ptr_at(s, 2) + 32) == 0);
+	}
+	/* a pointer field below 64 KiB is a low-memory address: the function gets the address in the low-memory block, and the block
+	   still holds the guest address afterwards */
+	wr32(s, ptr_at(s, 2) + 18, 0x00000174);  /* ioNamePtr */
+	classic_mock_ret = 0;
+	os_trap(s, 0xA002, 0, ptr_at(s, 2));
+	CHECK("PBReadSync: the block keeps the guest address of its name", rd32(s, ptr_at(s, 2) + 18) == 0x174);
+}
+
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows };
+static const scenario scenarios[] = { file_traps, memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows };
 
 int main(void)
 {
