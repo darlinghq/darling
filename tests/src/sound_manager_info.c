@@ -24,7 +24,8 @@ int main(void)
 	setbuf(stdout, NULL);
 
 	NumVersion v = SndSoundManagerVersion();
-	CHECK(memcmp(&v, "\x00\x00\x80\x03", 4) == 0);
+	// 3.8, in the fields: the bytes of the structure depend on the byte order of the program
+	CHECK(v.majorRev == 3 && v.minorAndBugRev == 0x80 && v.stage == 0 && v.nonRelRev == 0);
 
 	SMStatus status;
 	memset(&status, 0x5a, sizeof status);

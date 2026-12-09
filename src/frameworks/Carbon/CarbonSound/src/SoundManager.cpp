@@ -766,12 +766,12 @@ void SysBeep(short duration)
 namespace
 {
 
-// QUIRK: the Sound Manager reports version 3.8 (NumVersion bytes 00 00 80 03), 100 as the CPU load limit, the
+// QUIRK: the Sound Manager reports version 3.8 (NumVersion: major revision 3, minor and bug fix revision 0x80, stage 0,
+// non-release revision 0; the bytes 00 00 80 03 of a little-endian program), 100 as the CPU load limit, the
 // number of its open channels and a CPU load of 0; the sound beep state is on (1) and the sound beep volume
 // 0x01000100 (full on both sides) until set. Not documented. Evidence: black-box observation on macOS 10.14.4
 // i386 (tier 2), vd-upstream/mac-probes/rl1203-host5/sn1.c.
 // Test: tests/src/sound_manager_info.c
-const UInt8 kVersionBytes[4] = { 0x00, 0x00, 0x80, 0x03 };
 
 std::mutex g_settingsLock;
 short g_sysBeepState = 1;
@@ -821,8 +821,12 @@ OSErr infoList(const void* items, size_t itemSize, short count, void* infoPtr)
 
 NumVersion SndSoundManagerVersion(void)
 {
+	// The fields, not the bytes of one byte order: the ppc slice is big-endian, where the same bytes make another version
 	NumVersion version;
-	memcpy(&version, kVersionBytes, sizeof(version));
+	version.majorRev = 3;
+	version.minorAndBugRev = 0x80;
+	version.stage = 0;
+	version.nonRelRev = 0;
 	return version;
 }
 
