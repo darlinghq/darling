@@ -147,6 +147,9 @@ int main(void)
 	expect("a window", window != NULL);
 	if (!window)
 		return 1;
+	// The display's framebuffer (a program of this SDK gets one) is a window of its own, made after the program's window: it is
+	// behind the windows, which a window manager sees from its type, and which has to hold on a display with none too
+	expect("the main device has a base address", (*(*GetMainDevice())->gdPMap)->baseAddr != NULL);
 	printf("READY\n");
 	pump(ViaWaitNextEvent, 1.0); // the first update event
 	PixMapHandle pm = GetGWorldPixMap((GWorldPtr) window);
