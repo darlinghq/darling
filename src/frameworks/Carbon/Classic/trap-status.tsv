@@ -486,4 +486,10 @@ NewControl	todo	the Control Manager needs callbacks (ProcPtr arguments): a later
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 GetPattern	darling	QuickDraw: the 'PAT ' resource	fn24=classic24_GetPattern
+ZeroScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_ZeroScrap
+PutScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_PutScrap ptrs=none
+GetScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_GetScrap ptrs=none
+InfoScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_InfoScrap
+LoadScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_LoadScrap
+UnloadScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_UnloadScrap
 # GetIndPattern is library code of the Pascal and C interfaces (a GetResource of 'PAT#' and a copy), not a trap: a 68k application carries it itself.
