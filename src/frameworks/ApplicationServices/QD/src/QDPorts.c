@@ -16,6 +16,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <pthread.h>
 #include <stddef.h>
@@ -57,7 +58,7 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 		return cNoMemErr;
 
 	port->length = rowBytes * height;
-	port->pixels = calloc(1, port->length);
+	port->pixels = _RecordNewPtr(port->length);
 	port->ownsPixels = true;
 	if (port->pixels == NULL)
 		return cNoMemErr;
@@ -95,7 +96,7 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 		if (standard)
 			DisposeCTable(standard);
 		if (port->ownedTable == NULL) {
-			free(port->pixels);
+			_RecordDisposePtr(port->pixels);
 			port->pixels = NULL;
 			return cNoMemErr;
 		}
@@ -141,12 +142,12 @@ QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *bounds
 	QDErr err = worldArguments(offscreenGWorld, PixelDepth, boundsRect);
 	if (err != noErr)
 		return gQDError = err;
-	struct QDPort *port = calloc(1, sizeof(struct QDPort));
+	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
 	if (port == NULL)
 		return gQDError = cNoMemErr;
 	err = portSetup(port, PixelDepth, boundsRect, cTable, flags);
 	if (err != noErr) {
-		free(port);
+		_RecordDisposePtr(port);
 		return gQDError = err;
 	}
 	*offscreenGWorld = (GWorldPtr) port;
@@ -205,7 +206,7 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 	if ((size_t) rowBytes < width * (pixelSize / 8))
 		return gQDError = paramErr;
 
-	struct QDPort *port = calloc(1, sizeof(struct QDPort));
+	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
 	if (port == NULL)
 		return gQDError = cNoMemErr;
 	port->length = (size_t) rowBytes * height;
@@ -239,10 +240,10 @@ static void portRelease(struct QDPort *port) {
 		gCurrentPort = NULL;
 	QDPortDisposeState(port);
 	if (port->ownsPixels)
-		free(port->pixels);
+		_RecordDisposePtr(port->pixels);
 	if (port->ownedTable)
 		DisposeCTable(port->ownedTable);
-	free(port->heldPixels);
+	_RecordDisposePtr(port->heldPixels);
 }
 
 // A port that is in the Window Manager's storage (_QDPortInitInStorage) is taken down with its window, not by the program:
@@ -252,7 +253,7 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 	if (port == NULL || port->embedded)
 		return;
 	portRelease(port);
-	free(port);
+	_RecordDisposePtr(port);
 }
 
 // Takes down the port of _QDPortInitInStorage; the storage stays the caller's.
@@ -299,7 +300,7 @@ void SetPortPix(PixMapHandle pm) {
 		default: gQDError = cDepthErr; return;
 	}
 	if (p->ownsPixels) {
-		free(p->heldPixels);
+		_RecordDisposePtr(p->heldPixels);
 		p->heldPixels = p->pixels;
 		p->ownsPixels = false;
 	}

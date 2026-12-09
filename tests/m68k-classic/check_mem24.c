@@ -294,6 +294,42 @@ int main(void)
 	pascal_h(0xA9AA, z);
 	CHECK("a detached handle is no resource any more", carbon_state.res_err == -192 && rcalls.changed == 0);
 
+	/* The heap of the records that Darling's frameworks make for the program (classic_mem_record_heap): the zone, 8-byte aligned records */
+	{
+		struct classic_record_heap rh;
+		uint8_t *p, *q;
+		void **h;
+		uint32_t z;
+		long left;
+
+		fixture24();
+		CHECK("a 24-bit heap has a record heap", classic_mem_record_heap(&mem, &rh) == 1);
+		p = rh.new_ptr(rh.ctx, 100);
+		CHECK("a record is in the zone and 8-byte aligned", p != NULL && IN_ZONE((uint32_t)(p - arena)) && ((p - arena) & 7) == 0);
+		CHECK("it is zeroed", p != NULL && p[0] == 0 && p[99] == 0);
+		CHECK("the zone owns it", rh.owns_ptr(rh.ctx, p));
+		memset(p, 0x55, 100);
+		q = rh.new_ptr(rh.ctx, 100);
+		CHECK("two records do not overlap", q != NULL && (q >= p + 100 || q + 100 <= p));
+		left = classic_zone_free_mem(mem.zone);
+		rh.dispose_ptr(rh.ctx, p);
+		CHECK("disposing a record gives its room back", classic_zone_free_mem(mem.zone) > left);
+		rh.dispose_ptr(rh.ctx, q);
+		CHECK("a record that is not the zone's is not owned", !rh.owns_ptr(rh.ctx, arena + 0x20));
+		h = rh.new_handle(rh.ctx, 40);
+		z = h ? (uint32_t)((uint8_t *)h - arena) : 0;
+		CHECK("a record handle is a zone handle with a zeroed block", h != NULL && rh.owns_handle(rh.ctx, h)
+			&& classic_zone_deref(mem.zone, z) != 0 && gm(classic_zone_deref(mem.zone, z))[0] == 0 && gm(classic_zone_deref(mem.zone, z))[39] == 0);
+		CHECK("it is locked, so that the zone does not move its block", (classic_zone_get_state(mem.zone, z) & 0x80) != 0);
+		memset(gm(classic_zone_deref(mem.zone, z)), 0x77, 40);
+		CHECK("growing it succeeds", rh.set_handle_size(rh.ctx, h, 200) == 0 && classic_zone_deref(mem.zone, z) != 0);
+		CHECK("it keeps its bytes and the new ones are zero", gm(classic_zone_deref(mem.zone, z))[39] == 0x77
+			&& gm(classic_zone_deref(mem.zone, z))[40] == 0 && gm(classic_zone_deref(mem.zone, z))[199] == 0);
+		CHECK("a size no zone can hold fails", rh.set_handle_size(rh.ctx, h, 0x7FFFFFF0) != 0);
+		rh.dispose_handle(rh.ctx, h);
+		CHECK("a disposed handle is gone", classic_zone_get_state(mem.zone, z) == -1);
+	}
+
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

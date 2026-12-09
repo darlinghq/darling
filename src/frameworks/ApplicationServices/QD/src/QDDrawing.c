@@ -1336,7 +1336,7 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 {
 	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
 	size_t rowBytes = QDPortRowBytes((size_t) width, format->pixelSize);
-	Ptr pixels = calloc(1, rowBytes * (size_t) height);
+	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
 	if (!pixels)
 		return false;
 	struct QDPort target = *p;
@@ -1356,7 +1356,7 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 				surf_put(&target, x, y, c);
 		}
 	if (p->ownsPixels)
-		free(p->pixels);
+		_RecordDisposePtr(p->pixels);
 	p->ownsPixels = true;
 	p->pixels = pixels;
 	p->length = rowBytes * (size_t) height;

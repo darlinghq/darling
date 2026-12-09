@@ -157,19 +157,24 @@ static void posix_at_exit(void *ctx, uint32_t tvect)
 	p->terms = t;
 }
 
-/* The routines of the CarbonCore image (the group of UnicodeConverter, cfm_libmap.h, is that image alone) as functions of this
-   process: the Resource Manager is there, and it is the one the application's own imports reach */
-static cfm_rm_fn posix_find_carboncore(void *ctx, const char *name)
+/* The routines of the host as functions of this process: the CarbonCore image first (the group of UnicodeConverter,
+   cfm_libmap.h): the Resource Manager is there, and it is the one the application's own imports reach; then the images of the
+   toolbox group (InterfaceLib), for the routines that live in QuickDraw and the other frameworks (GetPattern, GetCursor, ...) */
+static cfm_rm_fn posix_find_routine(void *ctx, const char *name)
 {
-	const struct cfm_library_group *group = cfm_library_group("UnicodeConverter");
-	unsigned i;
+	static const char *const groups[] = { "UnicodeConverter", "InterfaceLib" };
+	unsigned g, i;
 
 	(void)ctx;
-	for (i = 0; group != NULL && i < group->image_count; i++) {
-		void *h = dlopen(group->images[i], RTLD_NOW), *sym = h != NULL ? dlsym(h, name) : NULL;
+	for (g = 0; g < sizeof groups / sizeof groups[0]; g++) {
+		const struct cfm_library_group *group = cfm_library_group(groups[g]);
 
-		if (sym != NULL)
-			return (cfm_rm_fn)(uintptr_t)sym;
+		for (i = 0; group != NULL && i < group->image_count; i++) {
+			void *h = dlopen(group->images[i], RTLD_NOW), *sym = h != NULL ? dlsym(h, name) : NULL;
+
+			if (sym != NULL)
+				return (cfm_rm_fn)(uintptr_t)sym;
+		}
 	}
 	return NULL;
 }
@@ -195,7 +200,7 @@ static int posix_observe_windows(void *ctx, void (*observer)(uint32_t front))
 
 static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *path, int data_fork, char *err, size_t cap)
 {
-	return cfm_rm_open(posix_find_carboncore, ctx, path, data_fork, err, cap);
+	return cfm_rm_open(posix_find_routine, ctx, path, data_fork, err, cap);
 }
 
 /* The caches of a PowerPC core (32 bytes a line on every one before the G5, whose 128-byte lines this also covers): store the
@@ -242,7 +247,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
-		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_carboncore, .trace_wrap = posix_trace_wrap,
+		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_routine, .trace_wrap = posix_trace_wrap,
 		.observe_windows = posix_observe_windows,
 #if defined(__ppc__)
 		.register_lowmem = posix_register_lowmem,

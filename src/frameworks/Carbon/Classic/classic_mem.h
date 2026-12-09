@@ -74,6 +74,21 @@ enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct cl
    a 24-bit one carbon with the allocation entries (new_handle, new_ptr, dispose, set_handle_size, handle_size, h_get_state, h_set_state)
    replaced by the zone's. *out must live as long as the heap. */
 void classic_mem_seam(struct classic_mem *m, struct classic_carbon *out);
+/* The heap of the records that Darling's frameworks make for a program that dereferences them (windows, ports, pixels, region handles),
+   for a 24-bit application: the same memory as its zone. The layout is that of CarbonCore's MemoryRecordHeap (MacRecordHeap.h), which the
+   launcher installs with _MemorySetRecordHeap. The zone is not thread safe: the adapter serialises its own calls. Fills *out; a 32-bit
+   application has no such heap (returns 0). */
+struct classic_record_heap {
+	void *ctx;
+	void *(*new_ptr)(void *ctx, long size);
+	void (*dispose_ptr)(void *ctx, void *p);
+	void **(*new_handle)(void *ctx, long size);
+	long (*set_handle_size)(void *ctx, void **h, long size);
+	void (*dispose_handle)(void *ctx, void **h);
+	int (*owns_ptr)(void *ctx, const void *p);
+	int (*owns_handle)(void *ctx, void **h);
+};
+int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out);
 /* The heap the generated glue works on (aborts if none is installed) */
 struct classic_mem *classic_mem_installed(void);
 /* The bytes of a handle or pointer that the program may dereference: does a guest address belong to the heap (24-bit only) */
