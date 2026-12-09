@@ -8,6 +8,7 @@
 
 #include <QD/QD.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #pragma pack(push, 2)
 typedef Pattern QDPattern;
@@ -20,10 +21,55 @@ struct QDPolyRecording;
 typedef PixPat QDPixPatRec;
 typedef PixPatHandle QDPixPatHandle;
 
+// The CGrafPort of Inside Macintosh: Imaging With QuickDraw (chapter 4, "CGrafPort") is the start of every port, as a record
+// of the 108 bytes that classic code reads and writes directly (portRect, pnLoc, txFont, ...). These fields are the
+// state of the port, not a copy of it: the drawing code of this framework reads and writes them, and so does a program
+// that uses a port as a record. The fields the record has that QuickDraw keeps elsewhere (the pattern fields, grafVars,
+// the colors as indices, the picture, region and polygon being saved) are not in step with it. After the record come the
+// 48 bytes that the Window Manager uses for the rest of a WindowRecord (a window of the Window Manager is a port that
+// has this record in front of the window's own state, so that a WindowPtr is a GrafPtr); QuickDraw does not look at them.
+#define QD_PORT_RECORD_SIZE 108
+#define QD_WINDOW_FIELDS_SIZE 48
+
 struct QDPort {
+	struct __attribute__((packed, aligned(2))) {
+		short portDevice;              // 0: the graphics device number (not kept)
+		PixMapHandle portPixMap;     // 2: the pixel map (the master pointer of pixMapPtr, or what SetPortPix gave)
+		short portVersion;           // 6: 0xC000 for a color port
+		Handle grafVars;             // 8
+		short chExtra;               // 12: extra space after each character, in whole pixels
+		short fracHPen;              // 14: the fraction of the pen location, as an unsigned fixed-point 0..65535 stored signed
+		Rect portRect;               // 16
+		RgnHandle visRgn;            // 24: what of the port is visible: drawing is limited to it and to the clip
+		RgnHandle clipRgn;           // 28: NULL: wide open
+		Handle bkPixPat;             // 32
+		RGBColor fgColor;            // 36
+		RGBColor bkColor;            // 42
+		Point penLoc;                // 48
+		Point penSize;               // 52
+		short penMode;               // 56
+		Handle pnPixPat;             // 58
+		Handle fillPixPat;           // 62
+		short penVis;                // 66: drawn when >= 0
+		short txFont;                // 68
+		Style txFace;                // 70
+		UInt8 txFacePad;             // 71
+		short txMode;                // 72
+		short txSize;                // 74
+		long spExtra;                // 76
+		long fgColorIndex;           // 80
+		long bkColorIndex;           // 84
+		short colrBit;               // 88
+		short patStretch;            // 90
+		Handle picSave;              // 92
+		Handle rgnSave;              // 96
+		Handle polySave;             // 100
+		void *grafProcs;             // 104: the port's drawing bottleneck procedures, or NULL for the standard ones
+	};
+	uint8_t windowFields[QD_WINDOW_FIELDS_SIZE]; // 108: the Window Manager's (see above)
+
 	PixMap pixMap;
 	PixMapPtr pixMapPtr; // the master pointer PixMapHandle points at
-	Rect portRect;
 	Ptr pixels;
 	Boolean ownsPixels;      // the port frees its pixels (not for those of NewGWorldFromPtr)
 	size_t length;
@@ -32,19 +78,10 @@ struct QDPort {
 
 	// Graphics state (Inside Macintosh: Imaging With QuickDraw, chapter 3).
 	struct QDPort *next;    // registry of live ports, for validation
-	Point penLoc;
-	Point penSize;
-	short penMode;
-	short penVis;           // drawn when >= 0
 	QDPattern penPat;
 	QDPattern bkPat;
 	QDPixPatHandle penPix, bkPix, fillPix; Boolean penPixOwned, bkPixOwned; // (the pen and background ones may be the caller's handle) pixel patterns that replace the pen, background and fill bit patterns, or NULL
 	QDPattern fillPat;      // the pattern of the last FillRect or FillRgn, which the fill verb draws
-	RGBColor fgColor;
-	RGBColor bkColor;
-	short txFont, txSize, txMode;
-	Style txFace;
-	RgnHandle clipRgn;      // NULL: wide open
 	Boolean clipIsRect;
 	Rect clipRect;          // valid when clipIsRect
 	Point globalOrigin;     // global position of the port's top-left (window ports)
@@ -52,12 +89,12 @@ struct QDPort {
 	// More graphics state (QDPortState.c).
 	RGBColor opColor;       // the color of the blend, addPin and subPin transfer modes
 	RGBColor hiliteColor;   // the port's highlight color (HiliteColor); starts as the system one
-	RgnHandle visRgn;       // what of the port is visible: drawing is limited to it and to the clip
 	RgnHandle dirtyRgn;     // changes not yet flushed, for ports that are shown on the screen
-	short fracHPen;         // the fraction of the pen location, as an unsigned fixed-point 0..65535 stored signed
-	short chExtra;          // extra space after each character, in whole pixels
 	Boolean isWindowPort;   // set by the Window Manager through QDPortSetGlobalOrigin: shown on the screen
-	void *grafProcs;        // the port's drawing bottleneck procedures, or NULL for the standard ones
+	Boolean embedded;       // the port is in storage of the Window Manager (QDPortInitInStorage): DisposeGWorld leaves it alone
+	Boolean changed;        // a window port: QuickDraw drew into it since it was flushed
+	Boolean exposed;        // a window port: the program was given the address of its pixels, which it may write directly
+	uint64_t lastFlush;     // a window port: when it was flushed last (QDNow)
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
 	struct QDPolyRecording *polyDef; // the polygon being defined with OpenPoly, or NULL (QDPolygons.c)
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
@@ -122,6 +159,7 @@ QD_HIDDEN void QDDeviceTableChanged(GDHandle gd);
 QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);
 QD_HIDDEN void QDWindowPortsConvert(const PixMap *format);
 QD_HIDDEN void QDWindowPortsFlush(void);
+QD_HIDDEN uint64_t QDNow(void);
 QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 
 // The rule of a hidden pen (HidePen, pnVis below zero), shared by every standard drawing procedure of the port: StdRect,
