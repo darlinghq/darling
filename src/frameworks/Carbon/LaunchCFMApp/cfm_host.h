@@ -21,6 +21,9 @@ enum cfm_resfork_status { CFM_RESFORK_OPENED, CFM_RESFORK_NONE, CFM_RESFORK_FAIL
 
 /* Any function of the process: to be cast to its real type before a call */
 typedef void (*cfm_routine)(void);
+/* Result of preparing a 68k native stub for a CFM-68K code/tvect import (m68k-classic C4).
+   On CFM_M68K_STUB_CALLBACK, *stub_address receives the 0-based callback parameter index. */
+enum cfm_m68k_stub_status { CFM_M68K_STUB_OK = 0, CFM_M68K_STUB_UNKNOWN, CFM_M68K_STUB_MEMORY, CFM_M68K_STUB_CALLBACK };
 
 struct cfm_host {
 	void *ctx;
@@ -85,6 +88,14 @@ struct cfm_host {
 	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
 	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
 	void (*place_low)(void *ctx);
+	/* Allocates or reuses a 68k native stub (ILLEGAL word) for a CFM-68K code/tvect import (library, symbol) backed
+	   by target_address (from lookup, or 0 when routine != NULL). May be NULL if the host does not resolve CFM-68K
+	   imports (m68k-classic C4). */
+	enum cfm_m68k_stub_status (*m68k_stub)(void *ctx, const char *library, const char *symbol,
+		uint32_t target_address, const struct cfm_bridge_routine *routine, uint32_t *stub_address);
+	/* Context and entry point for CFM-68K calls on single- or dual-architecture hosts (m68k-classic C4). */
+	void *m68k_ctx;
+	uint32_t (*m68k_call)(void *ctx, uint32_t tvect, uint32_t arg);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their

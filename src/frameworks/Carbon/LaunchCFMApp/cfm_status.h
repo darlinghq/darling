@@ -38,6 +38,7 @@ enum cfm_miss_reason {
 	CFM_MISS_RUNTIME,  /* the code and data behind a symbol of cfm_stdclib.h could not be placed */
 	CFM_MISS_CALLBACK, /* a parameter takes a procedure pointer that no adapter converts (cfm_adapt.h): cfm_miss.param */
 	CFM_MISS_ADAPTER,  /* an adapter converts it, and the host cannot place the adapter's routine (no bridge, or it refuses): param */
+	CFM_MISS_MARSHAL,  /* no CFM-68K marshaller for this symbol (m68k-classic C4) */
 };
 
 struct cfm_miss {

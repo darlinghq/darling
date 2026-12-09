@@ -13,6 +13,7 @@
    (pef_prepare returns a status only). */
 struct cfm_resolve {
 	const struct cfm_host *host;
+	enum pef_arch arch;          /* fragment architecture; 0 falls back to host->runs_m68k */
 	struct cfm_miss miss;
 	struct cfm_stdclib stdclib;  /* installed by the first StdCLib import that needs it */
 };
@@ -24,8 +25,11 @@ struct cfm_resolve {
    (GUESS L5, L8, L9): 0 the address of the symbol, 1 its address, 2 the address of a new 8-byte transition
    vector {symbol, 0}; other classes are a miss. The four names of cfm_stdclib.h, imported from StdCLib, are
    not looked up in libSystem: they get the code and data of cfm_stdclib.c, by the same rule.
-   Two misses are recorded even for a weak symbol: CFM_MISS_MEMORY, when no vector can be allocated, and
+   Two misses are recorded even for a weak symbol: CFM_MISS_MEMORY, when no vector or stub can be allocated, and
    CFM_MISS_RUNTIME, when cfm_stdclib_install fails.
+   When resolving a CFM-68K fragment (arch == PEF_ARCH_M68K, or arch == 0 && host->runs_m68k), StdCLib's PowerPC
+   runtime is not used and code/tvector imports resolve through host->m68k_stub (recording CFM_MISS_MARSHAL if no
+   marshaller exists, or CFM_MISS_CALLBACK if a parameter takes a procedure pointer or Mixed Mode routine descriptor).
    pef_prepare takes any 0 from a weak symbol as "unresolved" and goes on, so the caller must treat
    r->miss.reason == CFM_MISS_MEMORY or CFM_MISS_RUNTIME as fatal even when pef_prepare returns PEF_OK. */
 void cfm_resolver(struct cfm_resolve *r, struct pef_resolver *out);

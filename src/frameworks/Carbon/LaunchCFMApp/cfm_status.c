@@ -48,6 +48,8 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_ADAPTER:
 		return snprintf(buf, cap, "parameter %u of \"%s\" in \"%s\" is a procedure pointer, and the host cannot place the adapter "
 			"that converts it", m->param, m->symbol, m->library);
+	case CFM_MISS_MARSHAL:
+		return snprintf(buf, cap, "no CFM-68K marshaller for symbol \"%s\" in \"%s\"", m->symbol, m->library);
 	case CFM_MISS_NONE:
 		break;
 	}

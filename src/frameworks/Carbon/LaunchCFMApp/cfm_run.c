@@ -10,6 +10,13 @@ int cfm_init_error(uint32_t r3)
 	return low >= 0x8000u ? (int)low - 0x10000 : (int)low;
 }
 
+static uint32_t call_fragment(const struct cfm_fragment *f, const struct cfm_host *host, uint32_t tvect, uint32_t arg)
+{
+	if ((f->arch == PEF_ARCH_M68K || (f->arch == 0 && host->runs_m68k)) && host->m68k_call != NULL)
+		return host->m68k_call(host->m68k_ctx, tvect, arg);
+	return host->call(host->ctx, tvect, arg);
+}
+
 enum cfm_status cfm_run(const struct cfm_fragment *f, const struct cfm_host *host, uint32_t init_block,
 	uint32_t *main_result, struct cfm_error *err)
 {
@@ -21,7 +28,7 @@ enum cfm_status cfm_run(const struct cfm_fragment *f, const struct cfm_host *hos
 		return CFM_ERR_NO_MAIN;
 	}
 	if (e->init.present) {
-		int code = cfm_init_error(host->call(host->ctx, e->init.address, init_block));
+		int code = cfm_init_error(call_fragment(f, host, e->init.address, init_block));
 
 		if (code != 0) {
 			err->status = CFM_ERR_INIT;
@@ -31,6 +38,6 @@ enum cfm_status cfm_run(const struct cfm_fragment *f, const struct cfm_host *hos
 	}
 	if (e->term.present)
 		host->at_exit(host->ctx, e->term.address);
-	*main_result = host->call(host->ctx, e->main.address, 0);
+	*main_result = call_fragment(f, host, e->main.address, 0);
 	return CFM_OK;
 }
