@@ -12,6 +12,7 @@
 #include "QDPortPrivate.h"
 #include "QDLines.h"
 #include <CoreGraphics/CGDirectDisplay.h>
+#include <CarbonCore/MacMemory.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1267,7 +1268,61 @@ void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, sh
 
 // ---------------------------------------------------------------- GWorld update
 
-enum { kReallocPix = 1L << 0, kClipPix = 1L << 28, kStretchPix = 1L << 29, kGwFlagErr = 1L << 31 };
+enum { kReallocPix = 1L << 0, kMapPix = 1L << 16, kClipPix = 1L << 28, kStretchPix = 1L << 29, kGwFlagErr = 1L << 31 };
+
+// True when the two color tables hold the same colors in the same entries.
+static Boolean sameColors(CTabHandle a, CTabHandle b)
+{
+	if (a == b)
+		return true;
+	if (!a || !*a || !b || !*b || (*a)->ctSize != (*b)->ctSize || ((*a)->ctFlags & 0x8000) != ((*b)->ctFlags & 0x8000))
+		return false;
+	for (int i = 0; i <= (*a)->ctSize; i++)
+		if ((*a)->ctTable[i].value != (*b)->ctTable[i].value || memcmp(&(*a)->ctTable[i].rgb, &(*b)->ctTable[i].rgb, sizeof(RGBColor)) != 0)
+			return false;
+	return true;
+}
+
+// UpdateGWorld for a world whose depth and size stay: an indexed world that is given a color table of other colors takes
+// them (its own table, which its device shares, becomes a copy of the given one, with a new seed). The pixel values then
+// stay as they are and show the colors of the new table, unless the program asked for the pixel map to be brought along
+// (clipPix or stretchPix), in which case every pixel is given the entry of the new table that is nearest to the color it had.
+// Returns whether the table was replaced.
+// GUESS: whether a call without clipPix and stretchPix keeps the pixel values. The documentation of UpdateGWorld says that the
+// colors are mapped to the new table, but also that clipPix or stretchPix is to be passed "to ensure that the pixel map is
+// updated to reflect the new color table", so a call without them is read as replacing the table only (inference, tier 5).
+// Test: tests/src/qd_update_gworld_table.c
+static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
+{
+	CTabHandle mine = p->ownedTable;
+	if (!ctab || !*ctab || !mine || !*mine || p->pixMap.pmTable != mine || p->pixMap.pixelType != 0 || p->pixMap.pixelSize > 8 ||
+			sameColors(mine, ctab))
+		return false;
+	CTabHandle before = mapPixels ? QDCopyColorTable(mine) : NULL;
+	if (mapPixels && !before)
+		return false;
+	SetHandleSize((Handle) mine, GetHandleSize((Handle) ctab));
+	if (MemError() != noErr || !*mine) {
+		if (before)
+			DisposeHandle((Handle) before);
+		return false;
+	}
+	memcpy(*mine, *ctab, (size_t) GetHandleSize((Handle) ctab));
+	(*mine)->ctSeed = GetCTSeed();
+	QDColorTablesChanged();
+	if (before) {
+		struct QDPort was = *p;
+		was.pixMap.pmTable = before;
+		for (int y = p->pixMap.bounds.top; y < p->pixMap.bounds.bottom; y++)
+			for (int x = p->pixMap.bounds.left; x < p->pixMap.bounds.right; x++) {
+				RGBColor c;
+				if (surf_get(&was, x, y, &c))
+					surf_put(p, x, y, c);
+			}
+		DisposeHandle((Handle) before);
+	}
+	return true;
+}
 
 GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTabHandle ctab, GDHandle gd, GWorldFlags flags)
 {
@@ -1282,8 +1337,11 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 	Boolean native = oldNative || (flags & kNativeEndianPixMap) != 0;
 	if (depth == oldDepth && native == oldNative && bounds->right - bounds->left == ob.right - ob.left
 			&& bounds->bottom - bounds->top == ob.bottom - ob.top) {
+		GWorldFlags result = 0;
+		if (!gd && adoptTable(old, ctab, (flags & (kClipPix | kStretchPix)) != 0))
+			result = kMapPix;
 		gQDError = noErr;
-		return 0;
+		return result;
 	}
 	GWorldPtr fresh = NULL;
 	if (NewGWorld(&fresh, depth, bounds, ctab, gd, native ? kNativeEndianPixMap : 0) != noErr) return kGwFlagErr;
