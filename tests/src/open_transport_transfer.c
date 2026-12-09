@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 
@@ -71,7 +72,8 @@ static EndpointRef connected(int port, int mode)
 	return ep;
 }
 
-typedef struct { int fd; size_t expect; size_t got; unsigned sum; int delayMs; } Sink;
+// expect is moved by the main thread while the sink runs, so the sink looks at it again whenever the connection is quiet
+typedef struct { int fd; volatile size_t expect; size_t got; unsigned sum; int delayMs; } Sink;
 static void* sinkThread(void* a)
 {
 	Sink* s = a;
@@ -79,8 +81,16 @@ static void* sinkThread(void* a)
 	if (s->delayMs)
 		usleep(s->delayMs * 1000);
 	char buf[65536];
+	struct pollfd pfd = { c, POLLIN, 0 };
 	while (s->got < s->expect)
 	{
+		// A plain blocking read would sleep forever when the data stops exactly where the main thread is about to
+		// lower expect to: a fast reader that has already consumed everything never looks at expect again.
+		int ready = poll(&pfd, 1, 50);
+		if (ready == 0)
+			continue;
+		if (ready < 0)
+			break;
 		ssize_t n = read(c, buf, sizeof(buf));
 		if (n <= 0)
 			break;
@@ -193,6 +203,9 @@ int main(void)
 		n = OTSnd(ep, chunk, sizeof(chunk), 0);
 		CHECK(n > 0 || n == kOTFlowErr);
 		OTRemoveNotifier(ep);
+		// the reader has drained all of it by now (it is much faster than this thread on a fast core), and
+		// then it has to notice the new expect without any more data arriving
+		usleep(300000);
 		sink.expect = sent;
 		pthread_join(th, NULL);
 		close(sink.fd);
