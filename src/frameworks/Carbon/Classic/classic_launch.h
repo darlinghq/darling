@@ -20,6 +20,7 @@
 #include "classic_lm.h"
 #include "classic_mem.h"
 #include "classic_mirror.h"
+#include "classic_grafport.h"
 #include "classic_segload.h"
 
 /* The environment variable that picks the CPU model, as a number from enum classic_model ("68000" to "68040"); unset is the
@@ -44,6 +45,7 @@ struct classic_launch {
 	struct classic_glue_env env;
 	struct classic_mem mem;
 	struct classic_mirror mirror;
+	struct classic_grafport qd;  /* the shadow ports of the application (a 68k launch only) */
 };
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
@@ -55,8 +57,9 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	FILE *err);
 void classic_launch_free(struct classic_launch *l);
 
-/* The hand-off of the launcher's front end (cfm_main): prepares the application and, until task L5b, stops. Returns
-   CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
+/* The hand-off of the launcher's front end (cfm_main): prepares the application and runs it to its end (classic_run.h) where the run
+   loop is built in (LaunchCFMApp, CLASSIC_RUN_LOOP); the host tests, which do not link the engine, stop after the preparation with
+   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
 
 /* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their

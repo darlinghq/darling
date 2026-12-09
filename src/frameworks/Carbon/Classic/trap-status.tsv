@@ -44,7 +44,6 @@ GetPort	darling		fn=classic_GetPort
 PortSize	darling	QuickDraw port geometry over Darling's QD
 MovePortTo	darling
 SetOrigin	darling
-NewWindow	todo	needs the shadow window record (T1b)
 GetSharedLibrary	absent	CFM API for 68k code lands with C7
 FindSymbol	absent	C7
 CloseConnection	absent	C7
@@ -437,3 +436,37 @@ ROMlib_FrintX	classic	SANE Pack4 round to integer, plan task T6a
 ROMlib_FtintX	classic	SANE Pack4 truncate to integer, plan task T6a
 ROMlib_FscalbX	classic	SANE Pack4 binary scale, plan task T6a
 ROMlib_FlogbX	classic	SANE Pack4 binary exponent, plan task T6a
+InitGraf	darling	the QuickDraw globals are the application's: classic_init.c	fn=classic_InitGraf ptrs=none
+InitFonts	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitFonts
+InitWindows	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitWindows
+InitMenus	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitMenus
+InitDialogs	classic	nothing to start in Darling: the run loop pops the resume procedure and returns (classic_run.c)
+TEInit	darling	Darling's TextEdit
+NewWindow	darling	Darling's Window Manager: a WindowPtr is a GrafPtr	ptrs=none
+GetNewWindow	darling		ptrs=none
+ShowWindow	darling		ptrs=none
+HideWindow	darling		ptrs=none
+SelectWindow	darling		ptrs=none
+FrontWindow	darling		ptrs=none
+DisposeWindow	darling		ptrs=none
+CloseWindow	darling		ptrs=none
+BeginUpdate	darling		ptrs=none
+EndUpdate	darling		ptrs=none
+FindWindow	darling		ptrs=none
+DragWindow	darling		ptrs=none
+SetWTitle	darling		ptrs=none
+InvalRect	darling		ptrs=none
+ValidRect	darling		ptrs=none
+InvalRgn	darling		ptrs=none
+ValidRgn	darling		ptrs=none
+MoveWindow	darling		ptrs=none
+SizeWindow	darling		ptrs=none
+DrawGrowIcon	darling		ptrs=none
+GetWRefCon	darling		ptrs=none
+SetWRefCon	darling		ptrs=none
+TrackGoAway	darling		ptrs=none
+GrowWindow	darling		ptrs=none
+ZoomWindow	darling		ptrs=none
+HiliteWindow	darling		ptrs=none
+BringToFront	darling		ptrs=none
+NewControl	todo	the Control Manager needs callbacks (ProcPtr arguments): a later step

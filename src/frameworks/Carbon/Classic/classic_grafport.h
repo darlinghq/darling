@@ -108,6 +108,10 @@ struct classic_qd_host {
 	void (*set_graf_procs)(void *ctx, void *port, uint32_t procs_guest);  /* optional */
 	int32_t (*get_rand_seed)(void *ctx);  /* optional: Carbon's seed of Random, which is the global qd.randSeed (GetQDGlobalsRandomSeed) */
 	void (*set_rand_seed)(void *ctx, int32_t seed);  /* optional (SetQDGlobalsRandomSeed) */
+	/* optional: nonzero when the Carbon port is itself the CGrafPort record of Inside Macintosh (a window of the Window Manager, an offscreen
+	   world: the 32-bit QuickDraw keeps the port's state in that record), so that the application uses the port's own address and no
+	   shadow is made for it */
+	int (*is_record)(void *ctx, void *port);
 };
 
 struct classic_qd_state {

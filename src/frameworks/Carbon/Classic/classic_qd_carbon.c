@@ -1,0 +1,218 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The QuickDraw seam of the classic layer (struct classic_qd_host, classic_grafport.h) over Darling's QuickDraw, for the launcher,
+   which links no framework: the functions are found by name when first called (classic_late.h).
+
+   A Carbon port of the 32-bit slices is the CGrafPort record of Inside Macintosh: Imaging With QuickDraw, chapter 4, whose fields
+   are the port's state (QDPortPrivate.h in QD), big-endian in the PowerPC process. The pen, text and colour state is therefore read
+   and written in the record through the offsets of classic_grafport.h; the calls are for what the record does not say (creating
+   and disposing a port, the current port, the port's bounds). */
+#include "classic_qd_carbon.h"
+
+#include "classic_be.h"
+#include "classic_grafport.h"
+#include "classic_late.h"
+
+CLASSIC_LATE(int16_t, NewGWorld, (void **world, int16_t depth, const void *bounds, void *ctab, void *device, uint32_t flags),
+	(world, depth, bounds, ctab, device, flags))
+CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
+CLASSIC_LATE_VOID(SetPort, (void *port), (port))
+CLASSIC_LATE_VOID(GetPort, (void **port), (port))
+CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
+CLASSIC_LATE(long, GetQDGlobalsRandomSeed, (void), ())
+CLASSIC_LATE_VOID(SetQDGlobalsRandomSeed, (long seed), (seed))
+
+static uint8_t *rec(void *port)
+{
+	return port;
+}
+
+static void *q_new_port(void *ctx, struct classic_qd_rect *bounds)
+{
+	void *world = NULL;
+
+	(void)ctx;
+	return NewGWorld(&world, 0, bounds, NULL, NULL, 0) == 0 ? world : NULL;
+}
+
+static void q_dispose_port(void *ctx, void *port)
+{
+	(void)ctx;
+	DisposeGWorld(port);
+}
+
+static void q_set_port(void *ctx, void *port)
+{
+	(void)ctx;
+	SetPort(port);
+}
+
+static void *q_get_port(void *ctx)
+{
+	void *port = NULL;
+
+	(void)ctx;
+	GetPort(&port);
+	return port;
+}
+
+static int q_is_valid_port(void *ctx, void *port)
+{
+	(void)ctx;
+	return port != NULL && IsValidPort(port);
+}
+
+static struct classic_qd_rect get_rect(const uint8_t *p)
+{
+	return (struct classic_qd_rect){ (int16_t)classic_get16(p), (int16_t)classic_get16(p + 2), (int16_t)classic_get16(p + 4),
+		(int16_t)classic_get16(p + 6) };
+}
+
+static void q_get_port_bounds(void *ctx, void *port, struct classic_qd_rect *out)
+{
+	(void)ctx;
+	*out = get_rect(rec(port) + CLASSIC_GP_PORTRECT);
+}
+
+static void q_set_port_bounds(void *ctx, void *port, const struct classic_qd_rect *r)
+{
+	uint8_t *p = rec(port) + CLASSIC_GP_PORTRECT;
+
+	(void)ctx;
+	classic_put16(p, (uint16_t)r->top);
+	classic_put16(p + 2, (uint16_t)r->left);
+	classic_put16(p + 4, (uint16_t)r->bottom);
+	classic_put16(p + 6, (uint16_t)r->right);
+}
+
+static void q_get_pen_location(void *ctx, void *port, struct classic_qd_point *out)
+{
+	const uint8_t *p = rec(port) + CLASSIC_GP_PNLOC;
+
+	(void)ctx;
+	out->v = (int16_t)classic_get16(p);
+	out->h = (int16_t)classic_get16(p + 2);
+}
+
+static void q_set_pen_location(void *ctx, void *port, struct classic_qd_point pt)
+{
+	uint8_t *p = rec(port) + CLASSIC_GP_PNLOC;
+
+	(void)ctx;
+	classic_put16(p, (uint16_t)pt.v);
+	classic_put16(p + 2, (uint16_t)pt.h);
+}
+
+static void q_get_pen_size(void *ctx, void *port, struct classic_qd_point *out)
+{
+	const uint8_t *p = rec(port) + CLASSIC_GP_PNSIZE;
+
+	(void)ctx;
+	out->v = (int16_t)classic_get16(p);
+	out->h = (int16_t)classic_get16(p + 2);
+}
+
+static void q_set_pen_size(void *ctx, void *port, struct classic_qd_point pt)
+{
+	uint8_t *p = rec(port) + CLASSIC_GP_PNSIZE;
+
+	(void)ctx;
+	classic_put16(p, (uint16_t)pt.v);
+	classic_put16(p + 2, (uint16_t)pt.h);
+}
+
+#define I16_FIELD(name, off) \
+	static int16_t q_get_##name(void *ctx, void *port) { (void)ctx; return (int16_t)classic_get16(rec(port) + (off)); } \
+	static void q_set_##name(void *ctx, void *port, int16_t v) { (void)ctx; classic_put16(rec(port) + (off), (uint16_t)v); }
+I16_FIELD(pen_mode, CLASSIC_GP_PNMODE)
+I16_FIELD(pen_vis, CLASSIC_GP_PNVIS)
+I16_FIELD(text_font, CLASSIC_GP_TXFONT)
+I16_FIELD(text_mode, CLASSIC_GP_TXMODE)
+I16_FIELD(text_size, CLASSIC_GP_TXSIZE)
+
+static uint8_t q_get_text_face(void *ctx, void *port)
+{
+	(void)ctx;
+	return rec(port)[CLASSIC_GP_TXFACE];
+}
+
+static void q_set_text_face(void *ctx, void *port, uint8_t face)
+{
+	(void)ctx;
+	rec(port)[CLASSIC_GP_TXFACE] = face;
+}
+
+static void get_rgb(const uint8_t *p, struct classic_qd_rgb *out)
+{
+	out->red = classic_get16(p);
+	out->green = classic_get16(p + 2);
+	out->blue = classic_get16(p + 4);
+}
+
+static void put_rgb(uint8_t *p, const struct classic_qd_rgb *c)
+{
+	classic_put16(p, c->red);
+	classic_put16(p + 2, c->green);
+	classic_put16(p + 4, c->blue);
+}
+
+static void q_get_fore_color(void *ctx, void *port, struct classic_qd_rgb *out)
+{
+	(void)ctx;
+	get_rgb(rec(port) + CLASSIC_CGP_RGBFGCOLOR, out);
+}
+
+static void q_set_fore_color(void *ctx, void *port, const struct classic_qd_rgb *c)
+{
+	(void)ctx;
+	put_rgb(rec(port) + CLASSIC_CGP_RGBFGCOLOR, c);
+}
+
+static void q_get_back_color(void *ctx, void *port, struct classic_qd_rgb *out)
+{
+	(void)ctx;
+	get_rgb(rec(port) + CLASSIC_CGP_RGBBKCOLOR, out);
+}
+
+static void q_set_back_color(void *ctx, void *port, const struct classic_qd_rgb *c)
+{
+	(void)ctx;
+	put_rgb(rec(port) + CLASSIC_CGP_RGBBKCOLOR, c);
+}
+
+static int32_t q_get_rand_seed(void *ctx)
+{
+	(void)ctx;
+	return (int32_t)GetQDGlobalsRandomSeed();
+}
+
+static void q_set_rand_seed(void *ctx, int32_t seed)
+{
+	(void)ctx;
+	SetQDGlobalsRandomSeed(seed);
+}
+
+static int q_is_record(void *ctx, void *port)
+{
+	(void)ctx;
+	(void)port;
+	return 1;  /* every port of the 32-bit QuickDraw starts with the CGrafPort record */
+}
+
+static const struct classic_qd_host carbon_qd = {
+	.new_port = q_new_port, .dispose_port = q_dispose_port, .set_port = q_set_port, .get_port = q_get_port,
+	.is_valid_port = q_is_valid_port, .get_port_bounds = q_get_port_bounds, .set_port_bounds = q_set_port_bounds,
+	.get_pen_location = q_get_pen_location, .set_pen_location = q_set_pen_location, .get_pen_size = q_get_pen_size,
+	.set_pen_size = q_set_pen_size, .get_pen_mode = q_get_pen_mode, .set_pen_mode = q_set_pen_mode,
+	.get_pen_vis = q_get_pen_vis, .set_pen_vis = q_set_pen_vis, .get_text_font = q_get_text_font,
+	.set_text_font = q_set_text_font, .get_text_face = q_get_text_face, .set_text_face = q_set_text_face,
+	.get_text_mode = q_get_text_mode, .set_text_mode = q_set_text_mode, .get_text_size = q_get_text_size,
+	.set_text_size = q_set_text_size, .get_fore_color = q_get_fore_color, .set_fore_color = q_set_fore_color,
+	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_rand_seed = q_get_rand_seed,
+	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
+};
+
+const struct classic_qd_host *classic_qd_carbon_host(void)
+{
+	return &carbon_qd;
+}
