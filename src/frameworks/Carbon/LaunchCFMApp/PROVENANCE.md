@@ -75,6 +75,21 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
   longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
   and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Scrap Manager calls (GetScrap, PutScrap, ZeroScrap): Inside Macintosh: More Macintosh Toolbox, Scrap Manager
+  (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for
+  GetCurrentScrap, ClearCurrentScrap, GetScrapFlavorSize, GetScrapFlavorData and PutScrapFlavor, read off Darling's own
+  Scrap.h and ScrapManager.c (including the new reference that a clear gives). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Desk Manager and Delay (SystemTask, SystemClick, SystemEdit, CloseDeskAcc, Delay): Inside Macintosh: Devices, Desk
+  Manager (the four routines act on desk accessories, which Darling does not have), and Operating System Utilities (Delay and
+  TickCount, a tick being 1/60 second). Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, GetWTitle, UpdateDialog and SetControlFontStyle: Inside Macintosh: Macintosh Toolbox Essentials (the Window
+  Manager's GetWTitle, the Dialog Manager's UpdateDialog and DrawDialog) and More Macintosh Toolbox (the Appearance Manager's
+  SetControlFontStyle and the ControlFontStyleRec), with the Carbon references for CopyWindowTitleAsCFString and SetControlData.
+  Apple's public archive; no binary was read.
+- `cfm_toolbox.c`, the Desktop Manager calls (PBDTAddAPPLSync, PBDTAddIconSync, PBDTFlushSync, PBDTCloseDown): Inside Macintosh: Files,
+  Desktop Manager (the four calls on a desktop database that PBDTGetPath opens), with the answers of Darling's own CarbonCore for a
+  database that is not open (FileManagerHFS.cpp) and the 24-byte parameter block header of its Files.h. Apple's public archive; no
+  binary was read.
 - `cfm_codepool.c`: the pool of run-time code pages that `cfm_upp.c` had, moved out unchanged in behavior so that `cfm_gate.c` can
   share it. No binary was read.
 - `cfm_gate.c` (the entry and the thunks of the bridge routines): the Mac OS X ABI Function Call Guide, 32-bit PowerPC (the frame: LR

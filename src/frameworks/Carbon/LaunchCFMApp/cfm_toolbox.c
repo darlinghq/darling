@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#define _POSIX_C_SOURCE 200809L
 #include "cfm_toolbox.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "cfm_bridge.h"
 
@@ -30,6 +33,9 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 	return NULL;
 }
 
+/* The Toolbox's paramErr, for a call that is given nothing to work with */
+enum { PARAM_ERR = -50 };
+
 /* A short is a whole word in a register (GUESS M2, M3, T1): only the low 16 bits are the value */
 static uint32_t low16(uint32_t word)
 {
@@ -45,6 +51,30 @@ static void put16(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 8);
 	p[1] = (uint8_t)v;
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	put16(p, v >> 16);
+	put16(p + 2, v & 0xFFFFu);
+}
+
+/* length bytes of guest scratch memory for the parameters of Carbon calls (struct cfm_toolbox_source, scratch): its guest
+   address and its host address, or the reason there is none. Its contents are the Carbon routine's to write before they are read. */
+static const char *scratch_block(const struct cfm_bridge_env *env, const char *routine, uint32_t length,
+	uint32_t *address, uint8_t **block)
+{
+	if (env->tb == NULL || env->tb->scratch == NULL)
+		return refusal(routine, "this environment has no guest memory for ", "the parameters of Darling's Carbon");
+	*address = env->tb->scratch(env->tb->ctx, length);
+	if (*address == 0 || (*block = env->guest(env->ctx, *address, length)) == NULL)
+		return refusal(routine, "there is no guest memory for ", "the parameters of Darling's Carbon");
+	return NULL;
 }
 
 /* ---- Menu Manager ---- */
@@ -157,6 +187,66 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect)
 	return update_rect(env, args, "ValidRect", "ValidWindowRect");
 }
 
+/* GetWTitle(theWindow, title): the window's title as a Str255. The Carbon routine copies it as a CFString, which is
+   converted to MacRoman into the application's own 256 bytes and released. A title that does not convert (too long for a
+   Str255 or with a character MacRoman lacks) and a window that has none is the empty string, which is what a window
+   with no title has (GUESS T18). */
+enum { STR255_SIZE = 256, MAC_ROMAN = 0 };
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, block_at, status, string, converted;
+	uint8_t *block, *title;
+	const char *m;
+
+	(void)result;
+	if (env->guest == NULL)
+		return refusal("GetWTitle", "this environment cannot access guest memory", "");
+	if ((title = env->guest(env->ctx, args[1], STR255_SIZE)) == NULL)
+		return refusal("GetWTitle", "title does not point to 256 bytes of guest memory", "");
+	if ((m = scratch_block(env, "GetWTitle", 4, &block_at, &block)) != NULL)
+		return m;
+	a[0] = args[0]; a[1] = block_at;
+	if ((m = carbon(env, "GetWTitle", "CopyWindowTitleAsCFString", a, &status)) != NULL)
+		return m;
+	string = get32(block);
+	title[0] = 0;
+	if (status != 0 || string == 0)
+		return NULL;
+	a[0] = string; a[1] = args[1]; a[2] = STR255_SIZE; a[3] = MAC_ROMAN;
+	if ((m = carbon(env, "GetWTitle", "CFStringGetPascalString", a, &converted)) != NULL)
+		return m;
+	if ((converted & 0xFFu) == 0)
+		title[0] = 0;
+	a[0] = string; a[1] = 0; a[2] = 0; a[3] = 0;
+	return carbon(env, "GetWTitle", "CFRelease", a, &converted);
+}
+
+/* UpdateDialog(theDialog, updateRgn): DrawDialog, which draws all the items of the dialog, the ones in the region
+   too (GUESS T19) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] }, ignored;
+
+	(void)result;
+	return carbon(env, "UpdateDialog", "DrawDialog", a, &ignored);
+}
+
+/* SetControlFontStyle(control, style): SetControlData of the whole control with the font style tag and the 24 bytes of
+   the ControlFontStyleRec, as the Appearance Manager's call became (GUESS T20). The OSErr is the short of the status. */
+enum { CONTROL_ENTIRE = 0, CONTROL_FONT_STYLE_TAG = 0x666F6E74u /* 'font' */, CONTROL_FONT_STYLE_SIZE = 24 };
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], CONTROL_ENTIRE, CONTROL_FONT_STYLE_TAG, CONTROL_FONT_STYLE_SIZE, args[1] };
+	uint32_t status;
+	const char *m = carbon(env, "SetControlFontStyle", "SetControlData", a, &status);
+
+	if (m == NULL)
+		*result = (uint32_t)(int32_t)(int16_t)low16(status);
+	return m;
+}
+
 /* ---- File Manager, Standard File Package, Desk Manager ---- */
 
 /* The FCBPBRec that PBGetFCBInfo takes, in the 2-byte packing of Darling's Files.h (and of the Universal Interfaces
@@ -194,6 +284,52 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum)
 	}
 	*result = (uint32_t)(int32_t)err;
 	return NULL;
+}
+
+/* PBDTAddAPPLSync, PBDTAddIconSync, PBDTFlushSync and PBDTCloseDown(paramBlock): the Desktop Manager's calls that change
+   a desktop database. Darling's volumes have none: its PBDTGetPath and PBDTOpenInform answer extFSErr, so no database is
+   ever open, and its Get and Set calls on a database that is not open answer rfNumErr (CarbonCore's FileManagerHFS.cpp). These
+   answer the same, in ioResult (offset 16 of the parameter block header) and as the result, so an application that did not
+   check PBDTGetPath is told that the database it names is not open; a NIL block is paramErr and nothing is written
+   (GUESS T21). */
+enum { IORESULT_AT = 16, IORESULT_END = 18, RF_NUM_ERR = -51 };
+
+static const char *no_desktop_database(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine,
+	uint32_t *result)
+{
+	int16_t err = RF_NUM_ERR;
+	uint8_t *block;
+
+	if (args[0] == 0)
+		err = PARAM_ERR;
+	else if (env->guest == NULL)
+		return refusal(routine, "this environment cannot access guest memory", "");
+	else if ((block = env->guest(env->ctx, args[0], IORESULT_END)) == NULL)
+		return refusal(routine, "the parameter block is not in guest memory", "");
+	else
+		put16(block + IORESULT_AT, (uint16_t)err);
+	*result = (uint32_t)(int32_t)err;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_appl)
+{
+	return no_desktop_database(env, args, "PBDTAddAPPLSync", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon)
+{
+	return no_desktop_database(env, args, "PBDTAddIconSync", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush)
+{
+	return no_desktop_database(env, args, "PBDTFlushSync", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down)
+{
+	return no_desktop_database(env, args, "PBDTCloseDown", result);
 }
 
 /* OpenDeskAcc(deskAccName): opens nothing, because Darling has no desk accessories and no Apple menu items that are
@@ -322,5 +458,157 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 			return m;
 		put16(locs + 2 * i, low16(width));
 	}
+	return NULL;
+}
+
+/* ---- Scrap Manager ---- */
+
+/* The scratch block of the scrap routines: the ScrapRef of the current scrap at 0 and a Size at 4 */
+enum { SCRAP_AT_REF = 0, SCRAP_AT_SIZE = 4, SCRAP_BLOCK = 8 };
+
+/* GetCurrentScrap into the block. NULL with *status the OSStatus that Carbon answered, and the ScrapRef in the block
+   if that is 0. */
+static const char *current_scrap(const struct cfm_bridge_env *env, const char *routine, uint32_t block_at,
+	uint32_t *status)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { block_at + SCRAP_AT_REF };
+
+	return carbon(env, routine, "GetCurrentScrap", a, status);
+}
+
+/* GetScrap(hDest, theType, *offset): the data of flavor theType of the scrap, and its length or a negative error
+   (Inside Macintosh: More Macintosh Toolbox, Scrap Manager). hDest is resized to the length and filled, or, if it is NIL,
+   only the length is answered. noTypeErr and the other Scrap Manager errors, and the Memory Manager's error for the handle,
+   are the result as Carbon gives them. The scrap has no layout of a scrap file, so *offset is 0 on success, and a NIL
+   offset is not written (GUESS T13). The handle is resized to exactly the length (GUESS T14). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, block_at, status, ref, size, master, err;
+	uint8_t *block, *offset = NULL, *handle = NULL;
+	const char *m;
+
+	if ((args[2] != 0 || args[0] != 0) && env->guest == NULL)
+		return refusal("GetScrap", "this environment cannot access guest memory", "");
+	if (args[2] != 0 && (offset = env->guest(env->ctx, args[2], 4)) == NULL)
+		return refusal("GetScrap", "offset does not point into guest memory", "");
+	if (args[0] != 0 && (handle = env->guest(env->ctx, args[0], 4)) == NULL)
+		return refusal("GetScrap", "hDest is not a handle in guest memory", "");
+	if ((m = scratch_block(env, "GetScrap", SCRAP_BLOCK, &block_at, &block)) != NULL)
+		return m;
+	if ((m = current_scrap(env, "GetScrap", block_at, &status)) != NULL)
+		return m;
+	if (status != 0) {
+		*result = status;
+		return NULL;
+	}
+	ref = get32(block + SCRAP_AT_REF);
+	a[0] = ref; a[1] = args[1]; a[2] = block_at + SCRAP_AT_SIZE;
+	if ((m = carbon(env, "GetScrap", "GetScrapFlavorSize", a, &status)) != NULL)
+		return m;
+	if (status != 0) {
+		*result = status;
+		return NULL;
+	}
+	size = get32(block + SCRAP_AT_SIZE);
+	if (args[0] != 0) {
+		a[0] = args[0]; a[1] = size; a[2] = 0;
+		if ((m = carbon(env, "GetScrap", "SetHandleSize", a, &status)) != NULL)
+			return m;
+		a[0] = 0; a[1] = 0;
+		if ((m = carbon(env, "GetScrap", "MemError", a, &err)) != NULL)
+			return m;
+		if (low16(err) != 0) {
+			*result = (uint32_t)(int32_t)(int16_t)low16(err);
+			return NULL;
+		}
+		if (size != 0) {
+			master = get32(handle);
+			a[0] = ref; a[1] = args[1]; a[2] = block_at + SCRAP_AT_SIZE; a[3] = master;
+			if ((m = carbon(env, "GetScrap", "GetScrapFlavorData", a, &status)) != NULL)
+				return m;
+			if (status != 0) {
+				*result = status;
+				return NULL;
+			}
+		}
+	}
+	if (offset != NULL)
+		put32(offset, 0);
+	*result = size;
+	return NULL;
+}
+
+/* PutScrap(length, theType, *source): adds the data to the scrap as flavor theType, PutScrapFlavor of the current scrap,
+   and answers its status. The scrap has to have been cleared first, as for the classic call (ZeroScrap), and Carbon
+   answers needClearScrapErr if it was not. A negative length is paramErr, with no Carbon call: -1 would be Carbon's
+   kScrapFlavorSizeUnknown, a promise that Darling cannot keep (GUESS T15). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, block_at, status;
+	uint8_t *block;
+	const char *m;
+
+	if ((int32_t)args[0] < 0) {
+		*result = (uint32_t)(int32_t)PARAM_ERR;
+		return NULL;
+	}
+	if ((m = scratch_block(env, "PutScrap", SCRAP_BLOCK, &block_at, &block)) != NULL)
+		return m;
+	if ((m = current_scrap(env, "PutScrap", block_at, &status)) != NULL)
+		return m;
+	if (status != 0) {
+		*result = status;
+		return NULL;
+	}
+	a[0] = get32(block + SCRAP_AT_REF); a[1] = args[1]; a[2] = 0; a[3] = args[0]; a[4] = args[2];
+	return carbon(env, "PutScrap", "PutScrapFlavor", a, result);
+}
+
+/* ZeroScrap(): ClearCurrentScrap, which empties the scrap and makes the program its owner */
+CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 };
+
+	(void)args;
+	return carbon(env, "ZeroScrap", "ClearCurrentScrap", a, result);
+}
+
+/* ---- Desk Manager, Operating System Utilities ---- */
+
+/* SystemTask(), SystemClick(theEvent, theWindow) and CloseDeskAcc(refNum) are do-nothing rows (cfm_bridge.c): Darling has
+   no desk accessories (OpenDeskAcc opens none, GUESS T5), so there is no system window to give time to, to click in or to
+   close. SystemEdit(editCmd) says the command was not handled (FALSE), so that the application does the editing itself
+   (GUESS T16). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+enum { TICKS_PER_SECOND = 60, NANOSECONDS = 1000000000 };
+
+/* Delay(numTicks, *finalTicks): waits numTicks ticks, a tick being 1/60 second, and stores TickCount in *finalTicks
+   (Inside Macintosh: Operating System Utilities). A NIL finalTicks is not written (GUESS T17). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_delay)
+{
+	uint64_t ns = (uint64_t)args[0] * NANOSECONDS / TICKS_PER_SECOND;
+	struct timespec left = { (time_t)(ns / NANOSECONDS), (long)(ns % NANOSECONDS) };
+	uint32_t a[CFM_INVOKE_ARGS] = { 0 }, ticks;
+	uint8_t *final = NULL;
+	const char *m;
+
+	(void)result;
+	if (args[1] != 0 && env->guest == NULL)
+		return refusal("Delay", "this environment cannot access guest memory", "");
+	if (args[1] != 0 && (final = env->guest(env->ctx, args[1], 4)) == NULL)
+		return refusal("Delay", "finalTicks does not point into guest memory", "");
+	while (nanosleep(&left, &left) != 0 && errno == EINTR)
+		;
+	if (final == NULL)
+		return NULL;
+	if ((m = carbon(env, "Delay", "TickCount", a, &ticks)) != NULL)
+		return m;
+	put32(final, ticks);
 	return NULL;
 }

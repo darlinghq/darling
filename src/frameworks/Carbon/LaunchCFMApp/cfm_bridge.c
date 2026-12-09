@@ -135,7 +135,14 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CountMItems", cfm_tb_count_mitems },
 	{ "InterfaceLib", "InvalRect", cfm_tb_inval_rect },
 	{ "InterfaceLib", "ValidRect", cfm_tb_valid_rect },
+	{ "InterfaceLib", "GetWTitle", cfm_tb_get_wtitle },
+	{ "InterfaceLib", "UpdateDialog", cfm_tb_update_dialog },
+	{ "AppearanceLib", "SetControlFontStyle", cfm_tb_set_control_font_style },
 	{ "InterfaceLib", "GetVRefNum", cfm_tb_get_vrefnum },
+	{ "InterfaceLib", "PBDTAddAPPLSync", cfm_tb_dt_add_appl },
+	{ "InterfaceLib", "PBDTAddIconSync", cfm_tb_dt_add_icon },
+	{ "InterfaceLib", "PBDTFlushSync", cfm_tb_dt_flush },
+	{ "InterfaceLib", "PBDTCloseDown", cfm_tb_dt_close_down },
 	{ "InterfaceLib", "OpenDeskAcc", cfm_tb_open_desk_acc },
 	{ "InterfaceLib", "StandardGetFile", cfm_tb_standard_get_file },
 	{ "InterfaceLib", "StandardPutFile", cfm_tb_standard_put_file },
@@ -147,6 +154,14 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
+	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
+	{ "InterfaceLib", "SystemClick", nothing_to_do },
+	{ "InterfaceLib", "CloseDeskAcc", nothing_to_do },
+	{ "InterfaceLib", "SystemEdit", cfm_tb_system_edit },
+	{ "InterfaceLib", "Delay", cfm_tb_delay },
+	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
+	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
+	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },
 };
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)

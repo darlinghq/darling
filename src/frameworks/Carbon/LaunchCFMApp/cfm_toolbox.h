@@ -46,9 +46,18 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo);
 /* Window Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect);
 CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog);
 
-/* File Manager, Standard File Package, Desk Manager */
+/* Control Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style);
+
+/* File Manager (the Desktop Manager too), Standard File Package, Desk Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_appl);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
@@ -59,5 +68,14 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_appl_limit);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size);
 CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
+
+/* Desk Manager, Operating System Utilities */
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit);
+CFM_TOOLBOX_ROUTINE(cfm_tb_delay);
+
+/* Scrap Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
 
 #endif
