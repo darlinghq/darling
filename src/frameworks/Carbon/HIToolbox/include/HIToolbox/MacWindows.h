@@ -44,7 +44,7 @@ typedef UInt16 WindowRegionCode;
 typedef UInt32 WindowModality;
 typedef UInt32 WindowPositionMethod;
 typedef UInt32 WindowActivationScope;
-typedef UInt32 WindowPartCode;
+typedef SInt16 WindowPartCode;
 
 typedef void* TransitionWindowOptions;
 typedef uint32_t WindowTransitionAction;
