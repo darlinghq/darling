@@ -2,8 +2,8 @@
 //
 // kABHomePageProperty, the deprecated property key for a person's home web page.
 // Checks that it is exposed via <AddressBook/AddressBook.h>, is a non-empty NSString,
-// and is distinct from other property keys. The underlying string literal is GUESS-marked
-// and unverified on macOS, so this test does not assert a specific runtime string value.
+// and is distinct from other property keys. Its value is "HomePage" on macOS 26.7.3 and 10.14.4
+// (read from the exported constant).
 // Prints OK, or the failures with a non-zero exit status.
 #import <AddressBook/AddressBook.h>
 #import <Foundation/Foundation.h>
@@ -20,6 +20,10 @@ int main(void)
 			printf("FAIL: kABHomePageProperty is nil, not an NSString, or empty\n");
 			failures++;
 		} else {
+			if (![value isEqualToString:@"HomePage"]) {
+				printf("FAIL: kABHomePageProperty is %s, expected HomePage\n", [value UTF8String]);
+				failures++;
+			}
 			for (NSString *other in @[ kABUIDProperty, kABEmailProperty, kABFirstNameProperty, kABLastNameProperty, kABNicknameProperty,
 			                           kABOrganizationProperty, kABSuffixProperty, kABGroupNameProperty ]) {
 				if ([value isEqualToString:other]) {
