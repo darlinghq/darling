@@ -2,7 +2,9 @@
 /* Host test of the generated trap glue for the M1 set (plan task G2): hand-built 68k stack frames and register
    blocks go through the glue, which calls the mock Darling functions below that record what they were given.
    The mocks stand in for Carbon: on the ppc slice the same glue calls the real MacMemory.cpp, Resources.cpp and so on. */
+#include "classic_events.h"
 #include "classic_gestalt.h"
+#include "events_mock.h"
 #include "glue_test.h"
 
 /* ---- the mocks: what the Darling function was called with, and what it returns ---- */
@@ -57,8 +59,18 @@ void *Get1Resource(int32_t t, int16_t id) { rec("Get1Resource", t, id, 0); retur
 void classic_ReleaseResource(void *h) { rec("ReleaseResource", P(h), 0, 0); }
 int16_t ResError(void) { rec("ResError", 0, 0, 0); return (int16_t)ret_int; }
 void SysBeep(int16_t n) { rec("SysBeep", n, 0, 0); }
-uint32_t TickCount(void) { rec("TickCount", 0, 0, 0); return (uint32_t)ret_int; }
 void DrawString(void *s) { rec("DrawString", P(s), 0, 0); }
+void classic_OpenPort(void *p) { rec("OpenPort", P(p), 0, 0); }
+void classic_InitPort(void *p) { rec("InitPort", P(p), 0, 0); }
+void classic_ClosePort(void *p) { rec("ClosePort", P(p), 0, 0); }
+void classic_OpenCPort(void *p) { rec("OpenCPort", P(p), 0, 0); }
+void classic_InitCPort(void *p) { rec("InitCPort", P(p), 0, 0); }
+void classic_CloseCPort(void *p) { rec("CloseCPort", P(p), 0, 0); }
+void classic_SetPort(void *p) { rec("SetPort", P(p), 0, 0); }
+void classic_GetPort(void *p) { rec("GetPort", P(p), 0, 0); }
+void PortSize(int16_t w, int16_t h) { rec("PortSize", w, h, 0); }
+void MovePortTo(int16_t lg, int16_t tg) { rec("MovePortTo", lg, tg, 0); }
+void SetOrigin(int16_t h, int16_t v) { rec("SetOrigin", h, v, 0); }
 static int16_t pb_call(const char *fn, void *pb)
 {
 	rec(fn, P(pb), 0, 0);
@@ -96,7 +108,10 @@ static struct thread reg_trap(uint16_t word, uint32_t d0, uint32_t a0, uint32_t 
 int main(void)
 {
 	struct thread t;
+	struct classic_error err;
 	uint32_t handle = 0x40000;
+
+	CHECK("events globals bind", classic_events_init(arena + LOWMEM_AT, &err) == CLASSIC_OK);
 
 	/* Memory Manager: NewHandle takes D0 = size, returns the handle in A0 and the result code in D0 */
 	reset();
@@ -224,7 +239,7 @@ int main(void)
 	CHECK("SysBeep: INTEGER duration, pops 2", last.a[0] == 3 && cg_a(&t.r, 7) == STACK_TOP);
 	reset();
 	thread_init(&t);
-	ret_int = (int32_t)0x80000001u;
+	ev.ticks = 0x80000001u;
 	push32(&t, 0);
 	thread_call(&t);
 	run_trap(&t, 0xA975);

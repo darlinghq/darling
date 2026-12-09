@@ -432,7 +432,8 @@ def owner_of_header(path):
 # ------------------------------------------------------------------------------ join and report
 # Section 4.1 of the plan: the CFM library names that map to a group of Mach-O images, in walk order.
 # Image ids are the base names of the install names. A name not in the table has no counterpart.
-TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "CoreFoundation"]
+TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "OSServices", "CarbonSound",
+           "CoreFoundation"]
 GROUPS = {
     "StdCLib": ["libSystem.B.dylib"],
     "MathLib": ["libSystem.B.dylib", "CarbonCore"],
@@ -440,8 +441,9 @@ GROUPS = {
     "ThreadsLib": ["CarbonCore"],
     "IconServicesLib": ["HIServices"],
     "ATSUnicodeLib": ["ATS"], "NavigationLib": ["NavigationServices"], "QuickTimeLib": ["QuickTime"],
-    "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTInetClientLib": ["OSServices"],
-    "OTUtilityLib": ["OSServices"],
+    "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTGlobalLib": ["OSServices"],
+    "OTInetClientLib": ["OSServices"], "OTNativeClientLib": ["OSServices"], "OTStreamUnixLib": ["OSServices"],
+    "OTUtilityLib": ["OSServices"], "OTXTILib": ["OSServices"],
 }
 for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
     GROUPS[_name] = TOOLBOX

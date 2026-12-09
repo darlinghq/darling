@@ -32,7 +32,7 @@ int main(int argc, char **argv)
 	uint32_t dispatch, hook;
 
 	cfm_posix_init(&posix_state, 0, call, &host);
-	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host);
+	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
 	if (why != NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
 		return 1;

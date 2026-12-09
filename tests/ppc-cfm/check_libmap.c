@@ -7,6 +7,7 @@
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define FRAMEWORKS "/System/Library/Frameworks/"
 #define HITOOLBOX FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox"
+#define CARBONSOUND FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound"
 #define QD FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD"
 #define HISERVICES \
 	FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices"
@@ -22,7 +23,8 @@
 
 static const char *const libc[] = { LIBSYSTEM };
 static const char *const math[] = { LIBSYSTEM, CARBONCORE };
-static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, COREFOUNDATION };
+static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, OSSERVICES,
+	CARBONSOUND, COREFOUNDATION };
 static const char *const carboncore[] = { CARBONCORE };
 static const char *const hiservices[] = { HISERVICES };
 static const char *const ats[] = { ATS };
@@ -46,8 +48,12 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "ATSUnicodeLib", ats, N(ats) },
 	{ "OTClientLib", opentransport, N(opentransport) },
 	{ "OTClientUtilLib", opentransport, N(opentransport) },
+	{ "OTGlobalLib", opentransport, N(opentransport) },
 	{ "OTInetClientLib", opentransport, N(opentransport) },
+	{ "OTNativeClientLib", opentransport, N(opentransport) },
+	{ "OTStreamUnixLib", opentransport, N(opentransport) },
 	{ "OTUtilityLib", opentransport, N(opentransport) },
+	{ "OTXTILib", opentransport, N(opentransport) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)

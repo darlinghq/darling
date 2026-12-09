@@ -5,8 +5,8 @@
 // Apps use them as dictionary keys and values for AVAssetWriterInput settings; a missing export is bound to
 // NULL at run time, so a settings dictionary built from them silently loses its keys.
 // The test checks that each constant is a non-empty NSString, that the keys of a settings group differ from each
-// other, and that the codec type constants match the CoreMedia four-character codes (kCMVideoCodecType_H264 and
-// kCMVideoCodecType_HEVC are public values).
+// other, that the codec type constants match the CoreMedia four-character codes (kCMVideoCodecType_H264 and
+// kCMVideoCodecType_HEVC are public values), and that the macOS 26.1 (Build 25B78) probed values match.
 // Prints OK, or the failures with a non-zero exit status.
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
@@ -34,6 +34,15 @@ static void checkGroup(const char *group, NSArray<NSString *> *names, NSArray<NS
 	}
 }
 
+static void checkValue(const char *name, NSString *actual, NSString *expected)
+{
+	if (![actual isKindOfClass:[NSString class]] || ![actual isEqualToString:expected]) {
+		printf("FAIL: %s is '%s' (expected '%s')\n", name,
+			actual ? [[actual description] UTF8String] : "(null)", [expected UTF8String]);
+		g_failures++;
+	}
+}
+
 static NSString *fourCC(FourCharCode code)
 {
 	char c[5] = { (char)(code >> 24), (char)(code >> 16), (char)(code >> 8), (char)code, 0 };
@@ -41,6 +50,7 @@ static NSString *fourCC(FourCharCode code)
 }
 
 #define N(x) @#x
+#define CHECK_VAL(sym, exp) checkValue(#sym, sym, exp)
 
 int main(void)
 {
@@ -81,14 +91,40 @@ int main(void)
 		checkGroup("profile", @[ N(AVVideoProfileLevelH264HighAutoLevel), N(AVVideoProfileLevelKey) ],
 			@[ AVVideoProfileLevelH264HighAutoLevel, AVVideoProfileLevelKey ]);
 
-		if (![AVVideoCodecTypeH264 isEqualToString:fourCC(kCMVideoCodecType_H264)]) {
-			printf("FAIL: AVVideoCodecTypeH264 is '%s'\n", [AVVideoCodecTypeH264 UTF8String]);
-			g_failures++;
-		}
-		if (![AVVideoCodecTypeHEVC isEqualToString:fourCC(kCMVideoCodecType_HEVC)]) {
-			printf("FAIL: AVVideoCodecTypeHEVC is '%s'\n", [AVVideoCodecTypeHEVC UTF8String]);
-			g_failures++;
-		}
+		// Exact string values observed on macOS 26.1 (Build 25B78).
+		CHECK_VAL(AVAssetExportPresetPassthrough, @"AVAssetExportPresetPassthrough");
+		CHECK_VAL(AVVideoAllowFrameReorderingKey, @"AllowFrameReordering");
+		CHECK_VAL(AVVideoCleanApertureKey, @"AVVideoCleanApertureKey");
+		CHECK_VAL(AVVideoCleanApertureWidthKey, @"AVVideoCleanApertureWidthKey");
+		CHECK_VAL(AVVideoCleanApertureHeightKey, @"AVVideoCleanApertureHeightKey");
+		CHECK_VAL(AVVideoCleanApertureHorizontalOffsetKey, @"AVVideoCleanApertureHorizontalOffsetKey");
+		CHECK_VAL(AVVideoCleanApertureVerticalOffsetKey, @"AVVideoCleanApertureVerticalOffsetKey");
+		CHECK_VAL(AVVideoCodecTypeAppleProRes422, @"apcn");
+		CHECK_VAL(AVVideoCodecTypeAppleProRes4444, @"ap4h");
+		CHECK_VAL(AVVideoCodecTypeH264, fourCC(kCMVideoCodecType_H264));
+		CHECK_VAL(AVVideoCodecTypeHEVC, fourCC(kCMVideoCodecType_HEVC));
+		CHECK_VAL(AVVideoColorPropertiesKey, @"AVVideoColorPropertiesKey");
+		CHECK_VAL(AVVideoColorPrimariesKey, @"ColorPrimaries");
+		CHECK_VAL(AVVideoColorPrimaries_EBU_3213, @"EBU_3213");
+		CHECK_VAL(AVVideoColorPrimaries_ITU_R_2020, @"ITU_R_2020");
+		CHECK_VAL(AVVideoColorPrimaries_ITU_R_709_2, @"ITU_R_709_2");
+		CHECK_VAL(AVVideoColorPrimaries_P3_D65, @"P3_D65");
+		CHECK_VAL(AVVideoColorPrimaries_SMPTE_C, @"SMPTE_C");
+		CHECK_VAL(AVVideoPixelAspectRatioKey, @"AVVideoPixelAspectRatioKey");
+		CHECK_VAL(AVVideoPixelAspectRatioHorizontalSpacingKey, @"AVVideoPixelAspectRatioHorizontalSpacingKey");
+		CHECK_VAL(AVVideoPixelAspectRatioVerticalSpacingKey, @"AVVideoPixelAspectRatioVerticalSpacingKey");
+		CHECK_VAL(AVVideoProfileLevelKey, @"ProfileLevel");
+		CHECK_VAL(AVVideoProfileLevelH264HighAutoLevel, @"H264_High_AutoLevel");
+		CHECK_VAL(AVVideoTransferFunctionKey, @"TransferFunction");
+		CHECK_VAL(AVVideoTransferFunction_ITU_R_2100_HLG, @"ITU_R_2100_HLG");
+		CHECK_VAL(AVVideoTransferFunction_ITU_R_709_2, @"ITU_R_709_2");
+		CHECK_VAL(AVVideoTransferFunction_SMPTE_240M_1995, @"SMPTE_240M_1995");
+		CHECK_VAL(AVVideoTransferFunction_SMPTE_ST_2084_PQ, @"SMPTE_ST_2084_PQ");
+		CHECK_VAL(AVVideoYCbCrMatrixKey, @"YCbCrMatrix");
+		CHECK_VAL(AVVideoYCbCrMatrix_ITU_R_2020, @"ITU_R_2020");
+		CHECK_VAL(AVVideoYCbCrMatrix_ITU_R_601_4, @"ITU_R_601_4");
+		CHECK_VAL(AVVideoYCbCrMatrix_ITU_R_709_2, @"ITU_R_709_2");
+		CHECK_VAL(AVVideoYCbCrMatrix_SMPTE_240M_1995, @"SMPTE_240M_1995");
 	}
 	printf(g_failures ? "FAILED\n" : "OK\n");
 	return g_failures ? 1 : 0;

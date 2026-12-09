@@ -94,6 +94,8 @@ struct sc {
 	uint32_t seg_at[16];                      /* where io.load last put each CODE */
 	struct classic_error err;
 	enum classic_native last;
+	void *allocs[4];
+	unsigned nallocs;
 };
 
 #define APP(s) (REGS(s) + 0x1000)
@@ -128,6 +130,8 @@ static void teardown(struct sc *s)
 {
 	classic_segload_free(&s->sl);
 	eng_release(s);
+	for (unsigned i = 0; i < s->nallocs; i++)
+		free(s->allocs[i]);
 	memset(s, 0, sizeof *s);
 }
 
@@ -161,7 +165,10 @@ static void run(struct sc *s)
 
 			s->e.stopped = M68K_EVENT_ARG(s->e.event);
 			if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "LoadSeg")) {
-				uint32_t id = rd16(s, reg32(s, R_A(7)) + 4);
+				uint32_t ret = rd32(s, reg32(s, R_A(7)));
+				uint32_t jt_base = s->e.img.a5 + s->e.img.jt_offset;
+				uint32_t id = (ret >= jt_base + 4 && ret < jt_base + s->e.img.jt_length && (ret - jt_base) % 8 == 4)
+					? rd16(s, ret - 4) : rd16(s, reg32(s, R_A(7)) + 4);
 
 				if (id < 16)
 					s->seg_loads[id]++;
@@ -345,7 +352,7 @@ static void refuse(struct sc *s, unsigned e, enum classic_status status, const c
 }
 
 static void refuse_cfm68k(struct sc *s) { refuse(s, E_CFM68K, CLASSIC_ERR_UNSUPPORTED, "CFM-68K segment (header 0xFFFD)"); }
-static void refuse_far(struct sc *s) { refuse(s, E_FAR, CLASSIC_ERR_UNSUPPORTED, "far-model header"); }
+static void refuse_far_short(struct sc *s) { refuse(s, E_FAR, CLASSIC_ERR_RESOURCE, "shorter than its 40-byte far header"); }
 static void refuse_missing(struct sc *s) { refuse(s, E_MISSING, CLASSIC_ERR_RESOURCE, "no CODE 9 resource"); }
 static void refuse_offset(struct sc *s) { refuse(s, E_BADOFF, CLASSIC_ERR_RESOURCE, "offset 0x100 is outside the 6 bytes of CODE 6"); }
 
@@ -462,8 +469,349 @@ static void hw_priv_refuses(struct sc *s)
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_atomic, unloadseg_from_inside,
-	refuse_cfm68k, refuse_far, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
+	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
 	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses,
+};
+
+/* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */
+
+#define FAR_JT_OFF 32u
+#define FAR_NENTRIES 8u
+enum { FE_NEAR1, FE_FLAG, FE_RESV, FE_SEG2_NEAR, FE_SEG2_FAR, FE_SEG3A, FE_SEG3B, FE_SEG4 };
+
+static void put_far_hdr(uint8_t *b, uint32_t near_off, uint32_t near_cnt, uint32_t far_off, uint32_t far_cnt,
+	uint32_t a5_rel, uint32_t a5_val, uint32_t pc_rel, uint32_t load_addr)
+{
+	memset(b, 0, 40);
+	classic_put16(b, 0xFFFF);
+	classic_put32(b + 4, near_off);
+	classic_put32(b + 8, near_cnt);
+	classic_put32(b + 12, far_off);
+	classic_put32(b + 16, far_cnt);
+	classic_put32(b + 20, a5_rel);
+	classic_put32(b + 24, a5_val);
+	classic_put32(b + 28, pc_rel);
+	classic_put32(b + 32, load_addr);
+}
+
+static void put_jt_near(uint8_t *e, uint16_t off, int16_t seg)
+{
+	classic_put16(e, off);
+	classic_put16(e + 2, 0x3F3C);
+	classic_put16(e + 4, (uint16_t)seg);
+	classic_put16(e + 6, 0xA9F0);
+}
+
+static void put_jt_far(uint8_t *e, int16_t seg, uint32_t off)
+{
+	classic_put16(e, (uint16_t)seg);
+	classic_put16(e + 2, 0xA9F0);
+	classic_put32(e + 4, off);
+}
+
+static void far_setup(struct sc *s, enum classic_model model)
+{
+	struct classic_host h = { &s->e.host, real_map, real_warn };
+	struct classic_segio io = { s, io_at, io_load, io_release };
+	uint8_t *code0_buf = s->f.code0;
+	uint32_t i;
+
+	memset(s, 0, sizeof *s);
+	s->e.host.next = 0x00800000u;
+	fx_init(&s->f.x);
+	memset(code0_buf, 0, 16 + 8 * FAR_NENTRIES);
+	classic_put32(code0_buf, FAR_JT_OFF + 8 * FAR_NENTRIES);
+	classic_put32(code0_buf + 4, FBELOW);
+	classic_put32(code0_buf + 8, 8 * FAR_NENTRIES);
+	classic_put32(code0_buf + 12, FAR_JT_OFF);
+	put_jt_near(code0_buf + 16 + 8 * FE_NEAR1, 0, 1);
+	classic_put16(code0_buf + 16 + 8 * FE_FLAG + 2, 0xFFFF);
+	put_jt_near(code0_buf + 16 + 8 * FE_SEG2_NEAR, 0x28, 2);
+	put_jt_far(code0_buf + 16 + 8 * FE_SEG2_FAR, 2, 0x10040);
+	put_jt_far(code0_buf + 16 + 8 * FE_SEG3A, 3, 0x28);
+	put_jt_far(code0_buf + 16 + 8 * FE_SEG3B, 3, 0x2C);
+	put_jt_far(code0_buf + 16 + 8 * FE_SEG4, 4, 0x28);
+	res_set(&s->f.x.res, CLASSIC_RES_CODE, 0, code0_buf, 16 + 8 * FAR_NENTRIES);
+	for (i = 0; i < 4; i++)
+		classic_put16(s->f.seg[0] + 2 * i, code1[i]);
+	res_add(&s->f.x.res, CLASSIC_RES_CODE, 1, s->f.seg[0], sizeof code1);
+	s->f.x.opt.model = model;
+	s->f.x.opt.stack_size = 64 * KB;
+	if (classic_build_image(&h, &s->f.x.opt, &s->e.img, &s->err) != CLASSIC_OK
+		|| classic_segload_init(&s->sl, &h, &s->e.img, &io, &s->err) != CLASSIC_OK
+		|| !eng_create(s, model)) {
+		printf("FAIL: far_setup %d: %s\n", (int)model, s->err.message);
+		exit(1);
+	}
+}
+
+static uint8_t *sc_alloc(struct sc *s, size_t n)
+{
+	uint8_t *p = calloc(1, n);
+
+	s->allocs[s->nallocs++] = p;
+	return p;
+}
+
+/* Builds CODE 2 (>64 KB far segment with near + far entries, A5 and segment relocations) and CODE 3. */
+static void add_far_app_segs(struct sc *s)
+{
+	uint8_t *c2 = sc_alloc(s, 0x10080);
+	uint8_t *c3 = sc_alloc(s, 0x40);
+	static const uint16_t near_code[] = {
+		0x2F08,                                    /* 0x28: move.l a0,-(sp) */
+		0x207C, 0xFFFF, 0xFFF8,                    /* 0x2A: movea.l #-8,a0 (A5 reloc @0x2C) */
+		0x20BC, 0xCAFE, 0xBABE,                    /* 0x30: move.l #0xCAFEBABE,(a0) */
+		0x4EB9, 0x0001, 0x0040,                    /* 0x36: jsr 0x10040 (seg reloc @0x38) */
+		0x2F00,                                    /* 0x3C: move.l d0,-(sp) */
+		0x207C, 0, (uint16_t)(FAR_JT_OFF + 8 * FE_SEG3A + 2), /* 0x3E: movea.l #(jt3a+2),a0 (A5 reloc @0x40) */
+		0x4E90,                                    /* 0x44: jsr (a0) */
+		0x6100, 0x01B8,                            /* 0x46: bsr.w 0x200 */
+		0xD09F,                                    /* 0x4A: add.l (sp)+,d0 */
+		0x205F,                                    /* 0x4C: movea.l (sp)+,a0 */
+		RTS,                                       /* 0x4E */
+	};
+	static const uint16_t helper_code[] = {
+		0x207C, 0xFFFF, 0xFFFC,                    /* 0x200: movea.l #-4,a0 (A5 reloc @0x202, 2B delta 0x1C2) */
+		0x20BC, 0x1122, 0x3344,                    /* 0x206: move.l #0x11223344,(a0) */
+		RTS,                                       /* 0x20C */
+	};
+	static const uint16_t far_code[] = {
+		0x2F08,                                    /* 0x10040: move.l a0,-(sp) */
+		0x207C, 0x0001, 0x0052,                    /* 0x10042: movea.l #0x10052,a0 (seg reloc @0x10044, 5B delta) */
+		0x2010,                                    /* 0x10048: move.l (a0),d0 */
+		0x205F,                                    /* 0x1004A: movea.l (sp)+,a0 */
+		RTS,                                       /* 0x1004C */
+	};
+	static const uint8_t a5_rel[] = { 0x16, 0x0A, 0x80, 0xE1, 0x00, 0x00 };       /* 0x2C, 0x40, 0x202 */
+	static const uint8_t pc_rel[] = { 0x1C, 0x00, 0x80, 0x00, 0x80, 0x06, 0x00, 0x00 }; /* 0x38, 0x10044 */
+	unsigned i;
+
+	put_far_hdr(c2, FAR_JT_OFF + 8 * FE_SEG2_NEAR, 1, FAR_JT_OFF + 8 * FE_SEG2_FAR, 1, 0x10056, 0, 0x10060, 0);
+	for (i = 0; i < sizeof near_code / 2; i++)
+		classic_put16(c2 + 0x28 + 2 * i, near_code[i]);
+	for (i = 0; i < sizeof helper_code / 2; i++)
+		classic_put16(c2 + 0x200 + 2 * i, helper_code[i]);
+	for (i = 0; i < sizeof far_code / 2; i++)
+		classic_put16(c2 + 0x10040 + 2 * i, far_code[i]);
+	classic_put32(c2 + 0x10052, 0x20);
+	memcpy(c2 + 0x10056, a5_rel, sizeof a5_rel);
+	memcpy(c2 + 0x10060, pc_rel, sizeof pc_rel);
+	res_add(&s->f.x.res, CLASSIC_RES_CODE, 2, c2, 0x10080);
+
+	put_far_hdr(c3, 0, 0, FAR_JT_OFF + 8 * FE_SEG3A, 2, 0, 0, 0, 0);
+	classic_put16(c3 + 0x28, MOVEQ(0x30, 0));
+	classic_put16(c3 + 0x2A, RTS);
+	classic_put16(c3 + 0x2C, MOVEQ(0x31, 0));
+	classic_put16(c3 + 0x2E, RTS);
+	res_add(&s->f.x.res, CLASSIC_RES_CODE, 3, c3, 0x40);
+}
+
+static int far_entry_jumps_to(struct sc *s, unsigned i, int16_t seg, uint32_t address)
+{
+	return rd16(s, entry(s, i)) == (uint16_t)seg && rd16(s, entry(s, i) + 2) == 0x4EF9 && rd32(s, entry(s, i) + 4) == address;
+}
+
+static void far_cross_seg_and_reloc(struct sc *s, enum classic_model model)
+{
+	static const unsigned calls[] = { FE_NEAR1, FE_SEG2_NEAR, FE_SEG2_FAR, FE_SEG3B };
+
+	far_setup(s, model);
+	add_far_app_segs(s);
+	app_calls(s, calls, 4);
+	run(s);
+	CHECK("mixed near + >64KB far segments run, relocate A5/segment refs and call across segments",
+		returned(s) && rd32(s, CELL(s, 0)) == 1 && rd32(s, CELL(s, 1)) == 0x50
+		&& rd32(s, CELL(s, 2)) == 0x20 && rd32(s, CELL(s, 3)) == 0x31);
+	CHECK("A5-relocated 1B and 2B writes hit the A5 globals",
+		rd32(s, s->e.img.a5 - 8) == 0xCAFEBABE && rd32(s, s->e.img.a5 - 4) == 0x11223344);
+	CHECK("far segment 2 and 3 loaded once each, with near and far entries jumping to relocated targets",
+		s->seg_loads[1] == 1 && s->seg_loads[2] == 1 && s->seg_loads[3] == 1 && s->loads == 3
+		&& far_entry_jumps_to(s, FE_SEG2_NEAR, 2, s->seg_at[2] + 0x28)
+		&& far_entry_jumps_to(s, FE_SEG2_FAR, 2, s->seg_at[2] + 0x10040)
+		&& far_entry_jumps_to(s, FE_SEG3A, 3, s->seg_at[3] + 0x28));
+	CHECK("far _LoadSeg keeps stack and non-D0 registers", regs_kept(s));
+}
+
+static void far_unload_reload_and_edges(struct sc *s, enum classic_model model)
+{
+	uint32_t first_addr;
+
+	far_setup(s, model);
+	add_far_app_segs(s);
+	call_entry(s, FE_SEG2_FAR);
+	first_addr = s->seg_at[2];
+	unload_from_app(s, entry(s, FE_SEG2_NEAR) + 2);
+	CHECK("UnloadSeg on a far segment restores both near and far entries byte for byte",
+		returned(s) && regs_kept(s) && s->releases == 1 && !memcmp(at(s, jt(s), 8 * FAR_NENTRIES), s->f.code0 + 16, 8 * FAR_NENTRIES));
+	unload_from_app(s, entry(s, FE_SEG2_FAR) + 2);
+	CHECK("UnloadSeg on an already unloaded far entry is a no-op", returned(s) && s->releases == 1);
+	call_entry(s, FE_SEG2_NEAR);
+	CHECK("reloading far segment at a new address re-relocates and runs near + >64KB code",
+		returned(s) && rd32(s, CELL(s, 0)) == 0x50 && s->seg_at[2] != first_addr && s->loads == 3
+		&& far_entry_jumps_to(s, FE_SEG2_NEAR, 2, s->seg_at[2] + 0x28)
+		&& far_entry_jumps_to(s, FE_SEG2_FAR, 2, s->seg_at[2] + 0x10040));
+
+	/* Atomic UnloadSeg failure on a corrupt far loaded entry, then UnloadSeg from inside a far segment. */
+	wr32(s, entry(s, FE_SEG2_FAR) + 4, s->seg_at[2] + 0x20000);
+	unload_from_app(s, entry(s, FE_SEG2_NEAR) + 2);
+	CHECK("UnloadSeg refuses a far loaded entry outside its segment atomically",
+		s->last == CLASSIC_NATIVE_FAILED && s->err.status == CLASSIC_ERR_RESOURCE
+		&& strstr(s->err.message, "outside its CODE") && s->releases == 1
+		&& far_entry_jumps_to(s, FE_SEG2_NEAR, 2, s->seg_at[2] + 0x28));
+
+	{
+		uint8_t *c4 = sc_alloc(s, 0x40);
+		put_far_hdr(c4, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0, 0, 0, 0);
+		classic_put16(c4 + 0x28, 0x2F3C);
+		classic_put32(c4 + 0x2A, entry(s, FE_SEG4) + 2);
+		classic_put16(c4 + 0x2E, UNLOADSEG);
+		classic_put16(c4 + 0x30, RTS);
+		res_add(&s->f.x.res, CLASSIC_RES_CODE, 4, c4, 0x40);
+		call_entry(s, FE_SEG4);
+		CHECK("UnloadSeg from inside a far segment is refused",
+			s->last == CLASSIC_NATIVE_FAILED && strstr(s->err.message, "called from inside segment 4"));
+	}
+}
+
+/* Reused segment buffer with non-zero hdr.a5_value and hdr.load_addr shifts relocations by (new - recorded),
+   including reloading an in-memory relocated buffer across UnloadSeg at a lower guest address (a5_delta == 0). */
+static void far_reused_buffer_delta(struct sc *s, enum classic_model model)
+{
+	uint8_t *c4;
+	uint32_t old_base = 0x00400000u, old_a5 = 0x00410000u, addr1, addr2;
+
+	far_setup(s, model);
+	c4 = sc_alloc(s, 0x54);
+	put_far_hdr(c4, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0x40, old_a5, 0x44, old_base);
+	classic_put16(c4 + 0x28, 0x207C);
+	classic_put32(c4 + 0x2A, old_a5 - 8);           /* A5-relocated address biased by old_a5 */
+	classic_put16(c4 + 0x2E, 0x20BC);
+	classic_put32(c4 + 0x30, 0x12345678u);          /* move.l #0x12345678,(a0) */
+	classic_put16(c4 + 0x34, 0x207C);
+	classic_put32(c4 + 0x36, old_base + 0x4C);      /* seg-relocated address biased by old_base */
+	classic_put16(c4 + 0x3A, 0x2010);               /* move.l (a0),d0 */
+	classic_put16(c4 + 0x3C, RTS);
+	c4[0x40] = 0x15;                                /* A5 reloc at 0x2A; 00 00 at 0x41..0x42 */
+	c4[0x44] = 0x1B;                                /* PC reloc at 0x36; 00 00 at 0x45..0x46 */
+	classic_put32(c4 + 0x4C, 0x67);
+	res_add(&s->f.x.res, CLASSIC_RES_CODE, 4, c4, 0x54);
+
+	s->e.host.next = 0x00880000u;
+	call_entry(s, FE_SEG4);
+	addr1 = s->seg_at[4];
+	CHECK("nonzero hdr a5_value and load_addr apply (new - old) delta cleanly",
+		returned(s) && rd32(s, CELL(s, 0)) == 0x67 && rd32(s, s->e.img.a5 - 8) == 0x12345678u);
+
+	/* Simulate retained in-memory resource across UnloadSeg, then reload at a lower address with a5_delta == 0. */
+	memcpy(c4, at(s, addr1, 0x54), 0x54);
+	unload_from_app(s, entry(s, FE_SEG4) + 2);
+	wr32(s, s->e.img.a5 - 8, 0);
+	s->e.host.next = 0x00840000u;
+	call_entry(s, FE_SEG4);
+	addr2 = s->seg_at[4];
+	CHECK("reloading retained buffer at a lower address shifts relocations down with a5_delta == 0",
+		returned(s) && addr2 < addr1 && rd32(s, CELL(s, 0)) == 0x67
+		&& rd32(s, s->e.img.a5 - 8) == 0x12345678u && far_entry_jumps_to(s, FE_SEG4, 4, addr2 + 0x28));
+}
+
+static void far_refuse_case(enum classic_model model, const uint8_t *c4, uint32_t len, uint32_t jt_off_override,
+	const char *needle)
+{
+	struct sc s;
+
+	far_setup(&s, model);
+	if (jt_off_override)
+		put_jt_far(at(&s, entry(&s, FE_SEG4), 8), 4, jt_off_override);
+	res_add(&s.f.x.res, CLASSIC_RES_CODE, 4, c4, len);
+	call_entry(&s, FE_SEG4);
+	CHECK(needle, s.last == CLASSIC_NATIVE_FAILED && s.err.status == CLASSIC_ERR_RESOURCE
+		&& strstr(s.err.message, needle) && s.loads == s.releases
+		&& rd16(&s, entry(&s, FE_SEG4) + 2) == 0xA9F0);
+	classic_segload_free(&s.sl);
+	eng_release(&s);
+}
+
+static void refuse_bad_id(enum classic_model model, int16_t bad_id, int far_entry)
+{
+	struct sc s;
+
+	far_setup(&s, model);
+	if (far_entry)
+		put_jt_far(at(&s, entry(&s, FE_SEG4), 8), bad_id, 0x28);
+	else
+		put_jt_near(at(&s, entry(&s, FE_SEG4), 8), 0, bad_id);
+	call_entry(&s, FE_SEG4);
+	CHECK("_LoadSeg rejects segment ID <= 0 without loading CODE 0",
+		s.last == CLASSIC_NATIVE_FAILED && s.err.status == CLASSIC_ERR_RESOURCE
+		&& strstr(s.err.message, "at least 1") && s.loads == 0);
+	classic_segload_free(&s.sl);
+	eng_release(&s);
+}
+
+static void far_refusals(struct sc *s, enum classic_model model)
+{
+	uint8_t buf[64];
+	(void)s;
+
+	refuse_bad_id(model, 0, 0);
+	refuse_bad_id(model, 0, 1);
+	refuse_bad_id(model, -1, 1);
+	/* 1. No near or far entries. */
+	put_far_hdr(buf, 0, 0, 0, 0, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "no near or far");
+	/* 2. A5 offset below CurJTOffset / unaligned / count overflow. */
+	put_far_hdr(buf, 0, 0, 16, 1, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "outside the");
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4 + 2, 1, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "into a table");
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 0x40000001u, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "into a table");
+	/* 3. Overlapping near and far ranges. */
+	put_far_hdr(buf, FAR_JT_OFF + 8 * FE_SEG4, 1, FAR_JT_OFF + 8 * FE_SEG4, 1, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "overlap");
+	/* 4. Far entry routine offset < 0x28 or >= length. */
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0x10, "outside the 48 bytes");
+	far_refuse_case(model, buf, 48, 0x30, "outside the 48 bytes");
+	/* 5. Relocation table offset OOB or inside header. */
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 12, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "relocation table at 0xc");
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0, 0, 48, 0);
+	far_refuse_case(model, buf, 48, 0, "relocation table at 0x30");
+	/* 6. Unterminated, invalid 00 escape, zero delta (2B and 5B), target OOB (incl. tail <4B), overflow, and overlap. */
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0x2F, 0, 0, 0);
+	buf[0x2F] = 0x15;
+	far_refuse_case(model, buf, 48, 0, "unterminated");
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0x28, 0, 0, 0);
+	buf[0x28] = 0x00; buf[0x29] = 0x01;
+	far_refuse_case(model, buf, 48, 0, "invalid extended");
+	buf[0x28] = 0x80; buf[0x29] = 0x00;
+	far_refuse_case(model, buf, 48, 0, "zero delta");
+	buf[0x28] = 0x00; buf[0x29] = 0x80; buf[0x2A] = 0x00; buf[0x2B] = 0x00; buf[0x2C] = 0x00;
+	far_refuse_case(model, buf, 48, 0, "zero delta");
+	buf[0x28] = 0x02; buf[0x29] = 0x00; buf[0x2A] = 0x00;
+	far_refuse_case(model, buf, 48, 0, "outside code");
+	buf[0x28] = 0x17; buf[0x29] = 0x00; buf[0x2A] = 0x00;  /* pos 0x2E in 49-byte seg: 3 bytes remain (< 4) */
+	far_refuse_case(model, buf, 49, 0, "outside code");
+	buf[0x28] = 0x00; buf[0x29] = 0xFF; buf[0x2A] = 0xFF; buf[0x2B] = 0xFF; buf[0x2C] = 0xFF;
+	far_refuse_case(model, buf, 48, 0, "outside code");
+	buf[0x28] = 0x80;
+	far_refuse_case(model, buf, 41, 0, "truncated");
+	buf[0x28] = 0x00; buf[0x29] = 0x80; buf[0x2A] = 0x00;
+	far_refuse_case(model, buf, 44, 0, "invalid extended");
+	/* Self-modifying A5 relocation targeting pc_reloc stream bytes (0x30) is refused atomically. */
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG4, 1, 0x2C, 0, 0x30, 0);
+	buf[0x2C] = 0x18; buf[0x2D] = 0x00; buf[0x2E] = 0x00;  /* A5 target 0x30 overlaps [0x30, 0x33) */
+	buf[0x30] = 0x14; buf[0x31] = 0x00; buf[0x32] = 0x00;  /* PC target 0x28 */
+	far_refuse_case(model, buf, 56, 0, "overlaps relocation data");
+	/* 7. Far entry not covered by segment header's far range. */
+	put_far_hdr(buf, 0, 0, FAR_JT_OFF + 8 * FE_SEG3A, 1, 0, 0, 0, 0);
+	far_refuse_case(model, buf, 48, 0, "is not one of segment 4's");
+}
+
+static void (*const far_scenarios[])(struct sc *, enum classic_model) = {
+	far_cross_seg_and_reloc, far_unload_reload_and_edges, far_reused_buffer_delta, far_refusals,
 };
 
 int main(void)
@@ -474,7 +822,7 @@ int main(void)
 	int before = 0;
 
 	setvbuf(stdout, NULL, _IONBF, 0);
-	for (m = 0; m < sizeof models / sizeof models[0]; m++)
+	for (m = 0; m < sizeof models / sizeof models[0]; m++) {
 		for (i = 0; i < sizeof scenarios / sizeof scenarios[0]; i++) {
 			if (!setup(&s, models[m]))
 				return 1;
@@ -484,6 +832,14 @@ int main(void)
 			before = failures;
 			teardown(&s);
 		}
+		for (i = 0; i < sizeof far_scenarios / sizeof far_scenarios[0]; i++) {
+			far_scenarios[i](&s, models[m]);
+			if (failures != before)
+				printf("  (CPU model %d, far scenario %u)\n", (int)models[m], i);
+			before = failures;
+			teardown(&s);
+		}
+	}
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

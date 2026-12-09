@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-enum { TMP_FILES_MAX = 16, TMP_PATH = 300, MACBINARY_HEADER = 128, MACBINARY_TRAILER = 100 };
+enum { TMP_FILES_MAX = 32, TMP_PATH = 300, MACBINARY_HEADER = 128, MACBINARY_TRAILER = 100 };
 
 static char tmp_dir[256], tmp_created[TMP_FILES_MAX][TMP_PATH];
 static unsigned tmp_count;
