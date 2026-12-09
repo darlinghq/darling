@@ -20,7 +20,7 @@
 
 // Transfer modes (Imaging With QuickDraw, 3-10 and 4-34).
 enum {
-	kSrcCopy = 0, kSrcOr = 1, kSrcXor = 2, kSrcBic = 3, kNotSrcCopy = 4,
+	kSrcCopy = 0, kSrcOr = 1, kSrcXor = 2, kSrcBic = 3, kNotSrcCopy = 4, kNotSrcOr = 5, kNotSrcXor = 6, kNotSrcBic = 7,
 	kPatCopy = 8, kPatOr = 9, kPatXor = 10, kPatBic = 11,
 	kNotPatCopy = 12, kNotPatOr = 13, kNotPatXor = 14, kNotPatBic = 15,
 	kTransparent = 36, kAddOver = 34, kDitherCopy = 64
@@ -143,12 +143,20 @@ struct QDPort *QDPortCurrent(void)
 
 // ---------------------------------------------------------------- pixels
 
-static uint8_t *pixel_at(struct QDPort *p, int x, int y)
+// The byte that holds the pixel at x, y, or NULL outside the pixels. *shift is the position of the pixel in the byte for the
+// maps of 1, 2 and 4 bits per pixel (the leftmost pixel is in the high bits: Imaging With QuickDraw, "Pixel Maps"), 0 for the others.
+static uint8_t *pixel_at(struct QDPort *p, int x, int y, int *shift)
 {
 	const Rect *b = &p->pixMap.bounds;
 	p->changed = true; // (what is read as well: a window port that is flushed too often is cheaper than one that is not flushed)
-	if (p->pixMap.pixelSize < 8 || x < b->left || x >= b->right || y < b->top || y >= b->bottom)
+	*shift = 0;
+	if (x < b->left || x >= b->right || y < b->top || y >= b->bottom)
 		return NULL;
+	if (p->pixMap.pixelSize < 8) {
+		int bit = (x - b->left) * p->pixMap.pixelSize;
+		*shift = 8 - p->pixMap.pixelSize - (bit & 7);
+		return (uint8_t *) p->pixels + (size_t) (y - b->top) * p->rowBytes + (size_t) (bit >> 3);
+	}
 	return (uint8_t *) p->pixels + (size_t) (y - b->top) * p->rowBytes
 		+ (size_t) (x - b->left) * (p->pixMap.pixelSize / 8);
 }
@@ -224,10 +232,18 @@ static unsigned ctab_nearest(CTabHandle t, RGBColor c)
 	return index;
 }
 
-static void store(struct QDPort *p, uint8_t *a, RGBColor c)
+static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
 {
 	p->changed = true;
-	if (p->pixMap.pixelSize == 8) {
+	if (p->pixMap.pixelSize < 8) {
+		// an index into the color table, or without one the gray ramp of the depth (1 bit: one is black)
+		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index;
+		if (p->pixMap.pmTable && *p->pixMap.pmTable)
+			index = ctab_nearest(p->pixMap.pmTable, c) & mask;
+		else
+			index = (0xFFFF - luminance(c)) * mask / 0xFFFF;
+		a[0] = (uint8_t) ((a[0] & ~(mask << shift)) | (index << shift));
+	} else if (p->pixMap.pixelSize == 8) {
 		// with a color table: its nearest entry; without one 8-bit gray, where 0 is white
 		if (p->pixMap.pmTable && *p->pixMap.pmTable)
 			a[0] = (uint8_t) ctab_nearest(p->pixMap.pmTable, c);
@@ -248,10 +264,14 @@ static uint16_t widen8(uint8_t v) { return (uint16_t) (v << 8 | v); }
 
 static uint16_t widen5(unsigned v) { v &= 31; return (uint16_t) ((v << 11) | (v << 6) | (v << 1) | (v >> 4)); }
 
-static RGBColor load(struct QDPort *p, const uint8_t *a)
+static RGBColor load(struct QDPort *p, const uint8_t *a, int shift)
 {
 	RGBColor c;
-	if (p->pixMap.pixelSize == 8) {
+	if (p->pixMap.pixelSize < 8) {
+		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index = (a[0] >> shift) & mask;
+		if (!ctab_color(p->pixMap.pmTable, index, &c))
+			c.red = c.green = c.blue = (uint16_t) (0xFFFF - index * 0xFFFF / mask);
+	} else if (p->pixMap.pixelSize == 8) {
 		if (!ctab_color(p->pixMap.pmTable, a[0], &c))
 			c.red = c.green = c.blue = widen8((uint8_t) (0xFF - a[0]));
 	} else if (p->pixMap.pixelSize == 16) {
@@ -293,11 +313,11 @@ static __thread QDPixPatHandle gPix;
 // the set bit, as for bit patterns: patOr keeps the darker of the destination and the pattern, and so on (observed on
 // Mac OS X 10.14.4, tier 2, probe pp1.c; test qd_pixel_patterns). The modes that are not pattern copies, ors, xors or
 // bics of the pattern (blend and the like) leave the pixel unchanged.
-static void color_pattern_pixel(struct QDPort *p, uint8_t *a, RGBColor pat, short mode)
+static void color_pattern_pixel(struct QDPort *p, uint8_t *a, int shift, RGBColor pat, short mode)
 {
 	if (mode < kPatCopy || mode > kNotPatBic)
 		return;
-	RGBColor dst = load(p, a);
+	RGBColor dst = load(p, a, shift);
 	uint16_t s[3] = {pat.red, pat.green, pat.blue}, d[3] = {dst.red, dst.green, dst.blue}, r[3];
 	for (int i = 0; i < 3; i++) {
 		uint16_t pb = (uint16_t) ~((mode & 4) ? (uint16_t) ~s[i] : s[i]), db = (uint16_t) ~d[i], v;
@@ -309,14 +329,15 @@ static void color_pattern_pixel(struct QDPort *p, uint8_t *a, RGBColor pat, shor
 		}
 		r[i] = (uint16_t) ~v;
 	}
-	store(p, a, (RGBColor) {r[0], r[1], r[2]});
+	store(p, a, shift, (RGBColor) {r[0], r[1], r[2]});
 }
 
 // Pattern transfer of one pixel (Imaging With QuickDraw, Table 3-1, color behaviour 4-34).
 static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, short mode,
 		RGBColor fg, RGBColor bg)
 {
-	uint8_t *a = pixel_at(p, x, y);
+	int shift;
+	uint8_t *a = pixel_at(p, x, y, &shift);
 	if (a == NULL || !clipped_in(p, x, y))
 		return;
 	Boolean bit;
@@ -326,7 +347,7 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 		if (kind == 0)
 			return;
 		if (kind == 2) {
-			color_pattern_pixel(p, a, c, mode);
+			color_pattern_pixel(p, a, shift, c, mode);
 			return;
 		}
 	} else {
@@ -335,16 +356,16 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 	if (mode & 4)
 		bit = !bit;
 	switch (mode & 3) {
-		case 0: store(p, a, bit ? fg : bg); break;
-		case 1: if (bit) store(p, a, fg); break;
+		case 0: store(p, a, shift, bit ? fg : bg); break;
+		case 1: if (bit) store(p, a, shift, fg); break;
 		case 2:
 			if (bit) {
-				RGBColor c = load(p, a);
+				RGBColor c = load(p, a, shift);
 				c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue;
-				store(p, a, c);
+				store(p, a, shift, c);
 			}
 			break;
-		case 3: if (bit) store(p, a, bg); break;
+		case 3: if (bit) store(p, a, shift, bg); break;
 	}
 }
 
@@ -783,24 +804,35 @@ void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	if (own) DisposeRgn(own);
 }
 
+// A pixel of the drawing that goes through no Quartz context (text in a map of fewer than 16 bits): stored if the clip lets it.
+void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c)
+{
+	int shift;
+	uint8_t *a = pixel_at(p, x, y, &shift);
+	if (a && clipped_in(p, x, y))
+		store(p, a, shift, c);
+}
+
 // ---------------------------------------------------------------- pixels and color conversion
 
 void GetCPixel(short h, short v, RGBColor *c)
 {
 	struct QDPort *p = current();
 	if (!p || !c) return;
-	uint8_t *a = pixel_at(p, h, v);
+	int shift;
+	uint8_t *a = pixel_at(p, h, v, &shift);
 	// A point outside the pixels leaves the color as the caller had it (observed black-box on Mac OS X 10.14.4).
 	if (a)
-		*c = load(p, a);
+		*c = load(p, a, shift);
 }
 
 void SetCPixel(short h, short v, const RGBColor *c)
 {
 	struct QDPort *p = current();
 	if (!p || !c) return;
-	uint8_t *a = pixel_at(p, h, v);
-	if (a && clipped_in(p, h, v)) store(p, a, *c);
+	int shift;
+	uint8_t *a = pixel_at(p, h, v, &shift);
+	if (a && clipped_in(p, h, v)) store(p, a, shift, *c);
 }
 
 // ---------------------------------------------------------------- globals
@@ -868,6 +900,7 @@ static Boolean copy_mode_supported(short mode)
 {
 	switch (mode & ~kDitherCopy) {
 		case kSrcCopy: case kSrcOr: case kSrcXor: case kSrcBic: case kNotSrcCopy:
+		case kNotSrcOr: case kNotSrcXor: case kNotSrcBic:
 		case kTransparent: case kAddOver:
 			return true;
 		default:
@@ -916,58 +949,24 @@ static Boolean surf_open(struct Surf *s, const BitMap *b)
 	return s->tmp.pixels != NULL && s->tmp.rowBytes > 0;
 }
 
-// The pixel at x, y of a map of 1, 2 or 4 bits per pixel: the byte and the shift of the pixel in it
-static uint8_t *sub_byte(struct QDPort *p, int x, int y, int *shift)
-{
-	const Rect *b = &p->pixMap.bounds;
-	if (x < b->left || x >= b->right || y < b->top || y >= b->bottom)
-		return NULL;
-	int bit = (x - b->left) * p->pixMap.pixelSize;
-	*shift = 8 - p->pixMap.pixelSize - (bit & 7);
-	return (uint8_t *) p->pixels + (size_t) (y - b->top) * p->rowBytes + (size_t) (bit >> 3);
-}
-
 // The color of the pixel at x, y; false outside the map. The maps of fewer than 8 bits per pixel are indexed through the
 // color table, or black and white (1 bit, one is black) or a gray ramp without one.
 static Boolean surf_get(struct QDPort *p, int x, int y, RGBColor *c)
 {
-	if (p->pixMap.pixelSize < 8) {
-		int shift;
-		uint8_t *a = sub_byte(p, x, y, &shift);
-		if (!a)
-			return false;
-		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index = (*a >> shift) & mask;
-		if (!ctab_color(p->pixMap.pmTable, index, c)) {
-			uint16_t g = (uint16_t) (0xFFFF - index * 0xFFFF / mask);
-			c->red = c->green = c->blue = g;
-		}
-		return true;
-	}
-	uint8_t *a = pixel_at(p, x, y);
+	int shift;
+	uint8_t *a = pixel_at(p, x, y, &shift);
 	if (!a)
 		return false;
-	*c = load(p, a);
+	*c = load(p, a, shift);
 	return true;
 }
 
 static void surf_put(struct QDPort *p, int x, int y, RGBColor c)
 {
-	if (p->pixMap.pixelSize < 8) {
-		int shift;
-		uint8_t *a = sub_byte(p, x, y, &shift);
-		if (!a)
-			return;
-		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index;
-		if (p->pixMap.pmTable && *p->pixMap.pmTable)
-			index = ctab_nearest(p->pixMap.pmTable, c) & mask;
-		else
-			index = (0xFFFF - luminance(c)) * mask / 0xFFFF;
-		*a = (uint8_t) ((*a & ~(mask << shift)) | (index << shift));
-		return;
-	}
-	uint8_t *a = pixel_at(p, x, y);
+	int shift;
+	uint8_t *a = pixel_at(p, x, y, &shift);
 	if (a)
-		store(p, a, c);
+		store(p, a, shift, c);
 }
 
 // The source color for the destination pixel x, y of a copy that scales the source rectangle sw by sh to dw by dh. An axis
@@ -1063,6 +1062,10 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 			switch (m_) {
 				case kSrcCopy: break;
 				case kNotSrcCopy: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; break;
+				// the not variants of or, xor and bic act on the inverted source (Imaging With QuickDraw, Table 3-1)
+				case kNotSrcOr: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; if (is_white(c)) continue; c = fg; break;
+				case kNotSrcBic: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; if (is_white(c)) continue; c = bg; break;
+				case kNotSrcXor: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; if (is_white(c)) continue; c.red = ~o.red; c.green = ~o.green; c.blue = ~o.blue; break;
 				case kSrcOr: if (is_white(c)) continue; c = fg; break;        // black source bits paint
 				case kSrcBic: if (is_white(c)) continue; c = bg; break;
 				case kSrcXor: if (is_white(c)) continue; c.red = ~o.red; c.green = ~o.green; c.blue = ~o.blue; break;
@@ -1297,7 +1300,7 @@ CTabHandle QDCopyColorTable(CTabHandle source)
 Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 {
 	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
-	size_t rowBytes = ((size_t) width * (format->pixelSize / 8) + 16) & ~(size_t) 15;
+	size_t rowBytes = QDPortRowBytes((size_t) width, format->pixelSize);
 	Ptr pixels = calloc(1, rowBytes * (size_t) height);
 	if (!pixels)
 		return false;

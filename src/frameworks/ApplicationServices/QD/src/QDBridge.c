@@ -173,7 +173,7 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 		return paramErr;
 	struct QDPort *port = PORT_FROM(inPort);
 	short pixelSize = port->pixMap.pixelSize;
-	size_t rowBytes = ((size_t) width * (pixelSize / 8) + 16) & ~(size_t) 15;
+	size_t rowBytes = QDPortRowBytes((size_t) width, pixelSize);
 	Ptr pixels = calloc(1, rowBytes * (size_t) height);
 	if (pixels == NULL)
 		return memFullErr;

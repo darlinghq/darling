@@ -148,8 +148,9 @@ static void rec_copybits(struct QDPort *s, const Rect *src, const Rect *dst, sho
 	if (!row || !pk) { free(row); free(pk); g_rec.failed = true; return; }
 	for (int y = 0; y < h; y++) {
 		for (int x = 0; x < w; x++) {
-			uint8_t *a = pixel_at(s, src->left + x, src->top + y);
-			RGBColor c = a ? load(s, a) : (RGBColor) {0, 0, 0};
+			int shift;
+			uint8_t *a = pixel_at(s, src->left + x, src->top + y, &shift);
+			RGBColor c = a ? load(s, a, shift) : (RGBColor) {0, 0, 0};
 			if (packed) { row[x] = c.red >> 8; row[w + x] = c.green >> 8; row[2 * w + x] = c.blue >> 8; }
 			else { row[4 * x] = 0; row[4 * x + 1] = c.red >> 8; row[4 * x + 2] = c.green >> 8; row[4 * x + 3] = c.blue >> 8; }
 		}

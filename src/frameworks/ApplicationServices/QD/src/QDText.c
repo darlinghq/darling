@@ -14,6 +14,7 @@
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
+#include <stdlib.h>
 #include <string.h>
 #include "QDPortPrivate.h"
 
@@ -236,10 +237,64 @@ short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *deno
 	return width;
 }
 
+// Text in a map of fewer than 16 bits per pixel, which no Quartz context draws into: the line is drawn into a 32-bit bitmap of its
+// own, and the pixels that the glyphs cover by half or more are painted in the foreground color (the look of a bitmap font: no
+// intermediate colors in a map with a color table); in the copy and pattern copy modes the box of the text is first erased with the
+// background color (Imaging With QuickDraw, "Text Transfer Modes": srcCopy draws the background, srcOr only the glyphs).
+static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, CGFloat descent, double width)
+{
+	int w = (int) width + 3, h = (int) (ascent + descent) + 3, baseRow = h - ((int) descent + 2);
+	uint8_t *bits = calloc((size_t) w * (size_t) h, 4);
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	if (bits == NULL || space == NULL) {
+		free(bits);
+		if (space)
+			CGColorSpaceRelease(space);
+		return;
+	}
+	CGContextRef ctx = CGBitmapContextCreate(bits, (size_t) w, (size_t) h, 8, (size_t) w * 4, space,
+			kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+	CGColorSpaceRelease(space);
+	if (ctx == NULL) {
+		free(bits);
+		return;
+	}
+	CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
+	CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+	CGContextSetTextPosition(ctx, 1, descent + 2);
+	CTLineDraw(line, ctx);
+	CGContextRelease(ctx);
+	int left = p->penLoc.h - 1, top = p->penLoc.v - baseRow;
+	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)
+		for (int y = (int) (p->penLoc.v - ascent); y < p->penLoc.v + descent; y++)
+			for (int x = p->penLoc.h; x < p->penLoc.h + width; x++)
+				QDPortPlot(p, x, y, p->bkColor);
+	for (int j = 0; j < h; j++)
+		for (int i = 0; i < w; i++)
+			if (bits[((size_t) j * (size_t) w + (size_t) i) * 4 + 3] >= 128)
+				QDPortPlot(p, left + i, top + j, p->fgColor);
+	free(bits);
+}
+
 static void draw_text(struct QDPort *p, const void *text, short byteCount)
 {
 	const short firstByte = 0;
 	CGContextRef ctx = NULL;
+	if (p->pixMap.pixelSize < 16) {
+		CGFloat fg[4] = { 0, 0, 0, 1 };
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGColorRef color = CGColorCreate(space, fg);
+		CTLineRef line = create_line(p, text, firstByte, byteCount, color);
+		if (line) {
+			CGFloat ascent, descent;
+			double width = CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+			draw_text_indexed(p, line, ascent, descent, width);
+			CFRelease(line);
+		}
+		CGColorRelease(color);
+		CGColorSpaceRelease(space);
+		return;
+	}
 	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
 		return;
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();

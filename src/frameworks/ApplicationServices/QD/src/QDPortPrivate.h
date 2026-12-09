@@ -105,6 +105,12 @@ struct QDPort {
 	CTabHandle ownedTable;  // the color table of an indexed world that the world made (a copy), freed with it, or NULL
 };
 
+// The bytes of a row of `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32) as the ports of this framework pad them: a row
+// that is already a multiple of 16 bytes still grows by 16.
+static inline size_t QDPortRowBytes(size_t width, int pixelSize) {
+	return ((width * (size_t) pixelSize + 7) / 8 + 16) & ~(size_t) 15;
+}
+
 #define QD_HIDDEN __attribute__((visibility("hidden")))
 
 #define PORT_FROM(p) ((struct QDPort *) (p))
@@ -116,6 +122,9 @@ QD_HIDDEN void QDPortInitState(struct QDPort *port);
 QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
 QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);
+// Sets the pixel at x, y of the port (local coordinates of its pixel map) to the nearest color the map has, if the pixel is inside
+// the port's visible region and clip. For the drawing that has no Quartz context to go through (the maps of fewer than 16 bits).
+QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
