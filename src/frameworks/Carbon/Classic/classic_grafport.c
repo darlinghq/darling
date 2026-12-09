@@ -208,6 +208,15 @@ void classic_grafport_set_the_port_slot(struct classic_grafport *gp, uint8_t *sl
 	classic_grafport_update_slot(gp);
 }
 
+void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *slot)
+{
+	gp->rand_seed_slot = slot;
+	if (slot && gp->qd && gp->qd->get_rand_seed) {
+		gp->rand_seed_base = gp->qd->get_rand_seed(gp->qd->ctx);
+		classic_put32(slot, (uint32_t)gp->rand_seed_base);
+	}
+}
+
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host)
 {
 	struct classic_grafport_entry *e = gp ? classic_grafport_find_shadow(gp, shadow_host) : NULL;
