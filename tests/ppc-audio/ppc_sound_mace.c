@@ -23,6 +23,7 @@ int main(void)
 #include <CoreServices/CoreServices.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
@@ -131,15 +132,17 @@ static void checkKind(int kind, ExpandProc expand)
 	expand(in + 40 * pb, whole + 40 * 6, cnt - 40, &s, &s, 1, 1);
 	CHECK(memcmp(whole, ref, cnt * 6) == 0);
 
-	// a block saved after the first half resumes there however many later calls happened since
+	// a block saved after the first half is not at the position the stream has reached after later calls: the
+	// decoder cannot be wound back, so it starts a new stream (GUESS T23), which is the initial state
 	StateBlock mid;
+	unsigned char fresh[MAX_PACKETS * 6];
 	memset(&s, 0, sizeof s);
 	expand(in, whole, 40, &s, &s, 1, 1);
 	mid = s;
 	expand(in + 40 * pb, whole, cnt - 40, &s, &s, 1, 1);
-	memset(whole, 0xA5, sizeof whole);
-	expand(in + 40 * pb, whole + 40 * 6, cnt - 40, &mid, NULL, 1, 1);
-	CHECK(memcmp(whole + 40 * 6, ref + 40 * 6, (cnt - 40) * 6) == 0);
+	CHECK(referenceDecode(kind, in + 40 * pb, cnt - 40, fresh));
+	expand(in + 40 * pb, whole, cnt - 40, &mid, NULL, 1, 1);
+	CHECK(memcmp(whole, fresh, (cnt - 40) * 6) == 0);
 
 	// separate blocks, chained the other way round
 	StateBlock a, b;
@@ -187,6 +190,27 @@ static void checkKind(int kind, ExpandProc expand)
 	CHECK(out[0] == 0xA5 && out[cnt * 6 - 1] == 0xA5);
 }
 
+static double now(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+// Expands total bytes of 6:1 packets in chunks of 1 KiB, one stream; returns the seconds it took
+static double chunked(unsigned long total, const unsigned char* in)
+{
+	unsigned char* out = malloc(1024 * 6);
+	StateBlock s;
+	memset(&s, 0, sizeof s);
+	double t0 = now();
+	for (unsigned long at = 0; at < total; at += 1024)
+		Exp1to6(in + at, out, 1024, &s, &s, 1, 1);
+	double t = now() - t0;
+	free(out);
+	return t;
+}
+
 int main(void)
 {
 	checkKind(3, Exp1to3);
@@ -201,6 +225,16 @@ int main(void)
 	Exp1to3(in, out, 10, &s, &s, 1, 1);
 	Exp1to6(in, out, 60, &s, &s, 1, 1);
 	CHECK(memcmp(out, ref, 60 * 6) == 0);
+
+	// 1 KiB chunks: 4 times the data must take about 4 times as long (16 times if every call redid the earlier ones)
+	enum { SMALL = 64 * 1024, LARGE = 256 * 1024, WHOLE = 1024 * 1024 };
+	unsigned char* big = malloc(WHOLE);
+	fillData(big, WHOLE, 4);
+	double t1 = chunked(SMALL, big), t4 = chunked(LARGE, big), t16 = chunked(WHOLE, big);
+	printf("chunked 6:1 expansion: 64 KiB %.3f s, 256 KiB %.3f s, 1 MiB %.3f s\n", t1, t4, t16);
+	CHECK(t4 < t1 * 8 + 0.05);
+	CHECK(t16 < t4 * 8 + 0.05);
+	free(big);
 
 	if (g_failures == 0)
 		printf("PASS\n");

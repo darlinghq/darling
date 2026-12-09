@@ -611,6 +611,15 @@ OSStatus AudioConverter::fillComplex(AudioConverterComplexInputDataProc dataProc
 	avcodec_get_frame_defaults(srcaudio);
 #endif
 	
+	// Signed 16-bit or float 32-bit, packed, interleaved: the form the resampler already produces (in the byte order of the
+	// library; big-endian output is that with the bytes of each sample swapped, as the big-endian PCM encoder does)
+	const bool directPCM = m_destinationFormat.mFormatID == kAudioFormatLinearPCM
+		&& !(m_destinationFormat.mFormatFlags & kAudioFormatFlagIsNonInterleaved)
+		&& (m_destinationFormat.mFormatFlags & kAudioFormatFlagIsPacked)
+		&& m_destinationFormat.mBytesPerFrame == m_destinationFormat.mChannelsPerFrame * m_destinationFormat.mBitsPerChannel / 8
+		&& ((m_destinationFormat.mBitsPerChannel == 16 && (m_destinationFormat.mFormatFlags & kAudioFormatFlagIsSignedInteger))
+			|| (m_destinationFormat.mBitsPerChannel == 32 && (m_destinationFormat.mFormatFlags & kAudioFormatFlagIsFloat)));
+
 	try
 	{
 		for (uint32_t i = 0; i < outOutputData->mNumberBuffers; i++)
@@ -639,6 +648,42 @@ OSStatus AudioConverter::fillComplex(AudioConverterComplexInputDataProc dataProc
 					{
 						m_avpktOutUsed = 0;
 						av_packet_unref(&m_avpktOut);
+					}
+				}
+				else if (directPCM)
+				{
+					// Packed native-endian PCM needs no encoder, so decoded samples are handed out as they come
+					// instead of in blocks of ENCODER_FRAME_SAMPLES, and a client that streams (an input proc that
+					// has no data for now returns its own error) gets every sample decoded so far.
+					const size_t frameBytes = m_destinationFormat.mBytesPerFrame;
+					const size_t avail = m_audioFramePrebuf.size() / frameBytes * frameBytes;
+					const size_t room = (origSize - newSize) / frameBytes * frameBytes;
+
+					if (room == 0)
+						goto end;
+					if (avail > 0)
+					{
+						const size_t n = std::min(avail, room);
+						memcpy(((char*) outOutputData->mBuffers[i].mData) + newSize, m_audioFramePrebuf.data(), n);
+						if (m_destinationFormat.mFormatFlags & kAudioFormatFlagIsBigEndian)
+						{
+							const size_t sampleBytes = m_destinationFormat.mBitsPerChannel / 8;
+							char* p = ((char*) outOutputData->mBuffers[i].mData) + newSize;
+							for (size_t at = 0; at < n; at += sampleBytes)
+								std::reverse(p + at, p + at + sampleBytes);
+						}
+						m_audioFramePrebuf.consume(n);
+						newSize += n;
+					}
+					else if (m_inputEnded)
+						goto end;
+					else
+					{
+						inputStatus = feedDecoder(dataProc, opaque, srcaudio);
+						if (inputStatus != noErr)
+							goto end;
+						if (m_inputEnded)
+							drainDecoder();
 					}
 				}
 				else

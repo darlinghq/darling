@@ -31,17 +31,18 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Layering: the decoding is that of AudioToolbox's AudioConverter (kAudioFormatMACE3 / kAudioFormatMACE6).
 //
-// GUESS (Darling-specific, not the documented contract): the state of a decoder cannot be written into the 128 bytes
-// of a state block, and the MACE algorithm is not specified in the public documentation. The AudioConverter of
-// AudioToolbox does not resume a stream either: an input that has no more data ends it. A state block therefore holds
-// a token and a position (the number of packets of the stream so far) naming a stream whose packets this process
-// keeps, and each call decodes the kept packets and the new ones with a new converter and returns the samples of the
-// new ones, which is exactly what continuing the decoder gives. The block can be used again after a later call
-// (it resumes at its own position) and inState and outState may be the same block. A zeroed block, a block of
-// another kind or process, or one whose stream was dropped starts a new stream with the initial state. The kept
-// packets are limited (kMaxStreamBytes per stream, kMaxStreams streams, the oldest dropped first): past the limit the
-// decoder starts with the packets that are left instead of from the beginning of the stream, and the first samples
-// differ slightly. Calling with outState NULL ends the stream, because the next call cannot name it.
+// Streams: each stream has one AudioConverter, which keeps the decoder's state between calls (an input proc that
+// has no data for now returns an error of its own with no packets, which the converter hands back with the output
+// so far; it does not end the stream). A call feeds only its new packets and takes exactly cnt * 6 samples.
+//
+// GUESS (Darling-specific, not the documented contract): the converter's state cannot be written into the 128 bytes
+// of a state block, so the block holds a token and the packet position of a stream that stays in this process. A
+// block continues its stream if the stream is at the block's position. A zeroed block, a block of the other kind or
+// of another process, a block that is not at the position the stream has reached (an earlier block used again after
+// the stream went on: the decoder cannot be wound back) or one whose stream was dropped starts a new stream with
+// the initial state. At most kMaxStreams streams are kept, the least recently used is dropped first (a program that
+// leaves more than that unfinished restarts the dropped ones). Calling with outState NULL ends the stream, because the
+// next call cannot name it.
 //
 // Invalid arguments (NULL buffers, numChannels 0 or whichChannel outside 1 to numChannels) are not documented
 // to fail, since the routines return nothing; they leave the output untouched.
@@ -71,16 +72,16 @@ enum { kMagic, kKind, kTokenHigh, kTokenLow, kPositionHigh, kPositionLow };
 struct Stream
 {
 	uint32_t token;
-	unsigned kind;               // 3 or 6
-	uint32_t base;               // packets dropped from the front of bytes
-	std::vector<uint8_t> bytes;  // packets of the stream, from base on
+	unsigned kind;       // 3 or 6
+	uint32_t position;   // packets decoded so far
+	AudioConverterRef converter;
 };
 
 std::mutex g_lock;
 std::list<Stream> g_streams; // most recently used first
 uint32_t g_nextToken = 1;
 const size_t kMaxStreams = 64;
-const size_t kMaxStreamBytes = 1 << 20;
+const OSStatus kNoDataForNow = 'nodt';
 
 struct Feed
 {
@@ -96,8 +97,9 @@ OSStatus feedPackets(AudioConverterRef, UInt32* packets, AudioBufferList* list, 
 
 	if (feed->given)
 	{
+		// no more data for now: not the end of the stream
 		*packets = 0;
-		return noErr;
+		return kNoDataForNow;
 	}
 	feed->given = true;
 	*packets = feed->bytes / feed->packetBytes;
@@ -130,6 +132,12 @@ AudioConverterRef newConverter(unsigned kind)
 	return converter;
 }
 
+void dropStream(std::list<Stream>::iterator it)
+{
+	AudioConverterDispose(it->converter);
+	g_streams.erase(it);
+}
+
 bool readState(const void* inState, unsigned kind, uint32_t& token, uint32_t& position)
 {
 	if (!inState)
@@ -154,29 +162,6 @@ void writeState(void* outState, unsigned kind, uint32_t token, uint32_t position
 	block->stateVar[kPositionLow] = (short) (position & 0xffff);
 }
 
-// Decodes packets (whole packets of kind) with a new converter: the 16-bit samples, empty on failure
-std::vector<int16_t> decode(unsigned kind, const std::vector<uint8_t>& packets)
-{
-	const unsigned packetBytes = kind == 3 ? 2 : 1;
-	std::vector<int16_t> samples(packets.size() / packetBytes * 6);
-	AudioConverterRef converter = newConverter(kind);
-
-	if (!converter)
-		return std::vector<int16_t>();
-	Feed feed = { packets.data(), (UInt32) packets.size(), packetBytes, false };
-	AudioBufferList list;
-	UInt32 frames = (UInt32) samples.size();
-	list.mNumberBuffers = 1;
-	list.mBuffers[0].mNumberChannels = 1;
-	list.mBuffers[0].mDataByteSize = frames * 2;
-	list.mBuffers[0].mData = samples.data();
-	AudioConverterFillComplexBuffer(converter, feedPackets, &feed, &frames, &list, NULL);
-	AudioConverterDispose(converter);
-	if (frames != samples.size())
-		return std::vector<int16_t>();
-	return samples;
-}
-
 void expand(unsigned kind, const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState,
 	unsigned long numChannels, unsigned long whichChannel)
 {
@@ -195,12 +180,11 @@ void expand(unsigned kind, const void* inBuffer, void* outBuffer, unsigned long 
 	std::list<Stream>::iterator stream = g_streams.end();
 	uint32_t token, position;
 
-	// The stream of the incoming state, if the block's position is one the kept packets still reach
+	// The stream of the incoming state, if it is at the block's position
 	if (readState(inState, kind, token, position))
 	{
 		for (std::list<Stream>::iterator it = g_streams.begin(); it != g_streams.end(); ++it)
-			if (it->token == token && it->kind == kind && position >= it->base
-				&& position - it->base <= it->bytes.size() / packetBytes)
+			if (it->token == token && it->kind == kind && it->position == position)
 			{
 				stream = it;
 				break;
@@ -208,41 +192,41 @@ void expand(unsigned kind, const void* inBuffer, void* outBuffer, unsigned long 
 	}
 	if (stream == g_streams.end())
 	{
-		g_streams.push_front(Stream { g_nextToken++, kind, 0, std::vector<uint8_t>() });
+		AudioConverterRef converter = newConverter(kind);
+		if (!converter)
+			return;
+		g_streams.push_front(Stream { g_nextToken++, kind, 0, converter });
 		if (g_nextToken == 0)
 			g_nextToken = 1;
 		stream = g_streams.begin();
 		if (g_streams.size() > kMaxStreams)
-			g_streams.pop_back();
-		position = 0;
+			dropStream(--g_streams.end());
 	}
 	else if (stream != g_streams.begin())
 		g_streams.splice(g_streams.begin(), g_streams, stream);
 
-	// A block from earlier than the end of the kept packets resumes there
-	stream->bytes.resize((position - stream->base) * packetBytes);
-	stream->bytes.insert(stream->bytes.end(), packets.begin(), packets.end());
+	std::vector<int16_t> samples(cnt * 6);
+	Feed feed = { packets.data(), (UInt32) packets.size(), packetBytes, false };
+	AudioBufferList list;
+	UInt32 frames = (UInt32) samples.size();
+	list.mNumberBuffers = 1;
+	list.mBuffers[0].mNumberChannels = 1;
+	list.mBuffers[0].mDataByteSize = frames * 2;
+	list.mBuffers[0].mData = samples.data();
+	AudioConverterFillComplexBuffer(stream->converter, feedPackets, &feed, &frames, &list, NULL);
 
-	std::vector<int16_t> samples = decode(kind, stream->bytes);
-	if (samples.size() >= cnt * 6)
-	{
-		// The expanded samples are 8-bit offset binary: the upper byte of the 16-bit decode, unsigned
-		uint8_t* out = static_cast<uint8_t*>(outBuffer);
-		const int16_t* last = samples.data() + (samples.size() - cnt * 6);
-		for (unsigned long i = 0; i < cnt * 6; i++)
-			out[i] = (uint8_t) ((last[i] >> 8) + 128);
-	}
+	// The expanded samples are 8-bit offset binary: the upper byte of the 16-bit decode, unsigned. The converter
+	// hands out every sample it has decoded, so a packet gives its 6 samples at once; were it to hold some back, the
+	// missing ones would be silence (offset binary 128) rather than bytes left from the caller's buffer.
+	uint8_t* out = static_cast<uint8_t*>(outBuffer);
+	for (unsigned long i = 0; i < cnt * 6; i++)
+		out[i] = i < frames ? (uint8_t) ((samples[i] >> 8) + 128) : 128;
 
-	if (stream->bytes.size() > kMaxStreamBytes)
-	{
-		size_t drop = (stream->bytes.size() - kMaxStreamBytes) / packetBytes * packetBytes;
-		stream->bytes.erase(stream->bytes.begin(), stream->bytes.begin() + drop);
-		stream->base += drop / packetBytes;
-	}
+	stream->position += (uint32_t) cnt;
 	if (outState)
-		writeState(outState, kind, stream->token, stream->base + stream->bytes.size() / packetBytes);
+		writeState(outState, kind, stream->token, stream->position);
 	else
-		g_streams.erase(stream);
+		dropStream(stream);
 }
 
 } // namespace
