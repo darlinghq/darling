@@ -57,6 +57,9 @@ field struct FT_SizeRec_ generic guestwrites
 field struct FT_FaceRec_ charmaps count=num_charmaps
 field struct FT_FaceRec_ available_sizes count=num_fixed_sizes
 field struct FT_Outline_ points count=n_points
+field struct FT_Outline_ contours count=n_contours
+field struct FT_Outline_ contours count=n_contours
+field struct FT_Open_Args_ params count=num_params
 field struct FT_MM_Var_ axis count=num_axis
 field struct FT_MM_Var_ namedstyle count=num_namedstyles
 
