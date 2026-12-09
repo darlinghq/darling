@@ -556,6 +556,36 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 
 #ifndef __LP64__
 static CFStringRef kQDFlushName = CFSTR("com.darlinghq.QD.PortFlushed");
+extern void _QDPaletteWindowDisposed(WindowRef window);
+
+// The colors of a port's color table as the table of an indexed color space: three bytes an entry, in the order of the
+// pixel values (a device table is indexed by position, any other by the value field of its entries)
+static CGColorSpaceRef createIndexedSpace(CTabHandle table)
+{
+	if (!table || !*table)
+		return NULL;
+	size_t entries = (size_t) (*table)->ctSize + 1;
+	if (entries > 256)
+		return NULL;
+	unsigned char colors[256 * 3] = { 0 };
+	bool byPosition = ((*table)->ctFlags & 0x8000) != 0;
+
+	for (size_t i = 0; i < entries; i++)
+	{
+		size_t index = byPosition ? i : (size_t) (unsigned short) (*table)->ctTable[i].value;
+
+		if (index >= 256)
+			continue;
+		colors[index * 3] = (*table)->ctTable[i].rgb.red >> 8;
+		colors[index * 3 + 1] = (*table)->ctTable[i].rgb.green >> 8;
+		colors[index * 3 + 2] = (*table)->ctTable[i].rgb.blue >> 8;
+	}
+	CGColorSpaceRef base = CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef space = base ? CGColorSpaceCreateIndexed(base, 255, colors) : NULL;
+
+	CGColorSpaceRelease(base);
+	return space;
+}
 
 static CGImageRef createImageOfPort(CGrafPtr port)
 {
@@ -571,16 +601,35 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 	size_t rowBytes = GetPixRowBytes(pixMap);
 	const void* pixels = GetPixBaseAddr(pixMap);
 	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, rowBytes * height, NULL);
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	short depth = (*pixMap)->pixelSize;
+	// An 8-bit port is indexed: Quartz looks the colors up in the port's color table, which is the screen's own
+	// table at the display depth, so a change of the table shows when the port is flushed again
+	CGColorSpaceRef space = depth == 8 ? createIndexedSpace((*pixMap)->pmTable) : CGColorSpaceCreateDeviceRGB();
 
 	if (provider && space)
 	{
-		// The same layout QDBeginCGContext() draws in: the display depth is BGRA, depth 32 ARGB
-		bool bgra = (*pixMap)->pixelFormat == 0x42475241; // 'BGRA'
-		CGBitmapInfo info = bgra ? (kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst) :
-			(kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedFirst);
+		if (depth == 8)
+		{
+			image = CGImageCreate(width, height, 8, 8, rowBytes, space, kCGImageAlphaNone, provider, NULL, false,
+				kCGRenderingIntentDefault);
+		}
+		else if (depth == 16)
+		{
+			// The 1-5-5-5 pixels of the port, as QDBeginCGContext() draws in them
+			CGBitmapInfo info = ((*pixMap)->pixelFormat == 0x4C353535 ? kCGBitmapByteOrder16Little : kCGBitmapByteOrder16Big) |
+				kCGImageAlphaNoneSkipFirst;
 
-		image = CGImageCreate(width, height, 8, 32, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
+			image = CGImageCreate(width, height, 5, 16, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
+		}
+		else
+		{
+			// The same layout QDBeginCGContext() draws in: the display depth is BGRA, depth 32 ARGB
+			bool bgra = (*pixMap)->pixelFormat == 0x42475241; // 'BGRA'
+			CGBitmapInfo info = bgra ? (kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst) :
+				(kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedFirst);
+
+			image = CGImageCreate(width, height, 8, 32, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
+		}
 	}
 	CGColorSpaceRelease(space);
 	CGDataProviderRelease(provider);
@@ -915,7 +964,9 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 
 		if (cls != kOverlayWindowClass && pixMap && LockPixels(pixMap))
 		{
-			memset(GetPixBaseAddr(pixMap), 0xFF, GetPixRowBytes(pixMap) * portHeight);
+			// White: all bits set in the direct depths; at 8 bits the first entry of the table, which is white in the
+			// standard one (an indexed port cannot be transparent, so an overlay window is white too)
+			memset(GetPixBaseAddr(pixMap), GetPixDepth(pixMap) == 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
 			UnlockPixels(pixMap);
 		}
 		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
@@ -966,6 +1017,7 @@ static void destroyWindow(WindowRef window)
 	if (window->backing)
 		CGContextRelease(window->backing);
 #ifndef __LP64__
+	_QDPaletteWindowDisposed(window);
 	if (window->port)
 		DisposeGWorld(window->port);
 #endif
@@ -3731,15 +3783,59 @@ void DrawGrowIcon(WindowRef window)
 
 	unsigned char* base = (unsigned char*) GetPixBaseAddr(pixMap);
 	long rowBytes = GetPixRowBytes(pixMap);
+	short depth = GetPixDepth(pixMap);
+	int bytes = depth / 8;
 
 	for (int y = 0; y < kGrowSize; y++)
 	{
-		unsigned char* row = base + (long) (height - kGrowSize + y) * rowBytes + (width - kGrowSize) * 4;
+		unsigned char* row = base + (long) (height - kGrowSize + y) * rowBytes + (width - kGrowSize) * bytes;
 
 		for (int x = 0; x < kGrowSize; x++)
 		{
-			row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = kIcon[y][x];
-			row[x * 4 + 3] = 0xFF;
+			unsigned char gray = kIcon[y][x];
+
+			if (depth == 32)
+			{
+				row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = gray;
+				row[x * 4 + 3] = 0xFF;
+			}
+			else if (depth == 16)
+			{
+				// 1-5-5-5 with the three channels the same, in the byte order of the port
+				unsigned short v = (unsigned short) ((gray >> 3) * 0x421);
+
+				if ((*pixMap)->pixelFormat == 0x4C353535)
+				{
+					row[x * 2] = v & 0xFF;
+					row[x * 2 + 1] = v >> 8;
+				}
+				else
+				{
+					row[x * 2] = v >> 8;
+					row[x * 2 + 1] = v & 0xFF;
+				}
+			}
+			else if (depth == 8)
+			{
+				// the entry of the port's table that is nearest to this gray
+				RGBColor color = { (UInt16) (gray << 8 | gray), (UInt16) (gray << 8 | gray), (UInt16) (gray << 8 | gray) };
+				CTabHandle table = (*pixMap)->pmTable;
+				long best = 0, bestDistance = -1;
+
+				for (long i = 0; table && *table && i <= (*table)->ctSize; i++)
+				{
+					long dr = (long) (*table)->ctTable[i].rgb.red - color.red, dg = (long) (*table)->ctTable[i].rgb.green - color.green;
+					long db = (long) (*table)->ctTable[i].rgb.blue - color.blue;
+					long distance = (dr * dr >> 4) + (dg * dg >> 4) + (db * db >> 4);
+
+					if (bestDistance < 0 || distance < bestDistance)
+					{
+						bestDistance = distance;
+						best = i;
+					}
+				}
+				row[x] = (unsigned char) best;
+			}
 		}
 	}
 	UnlockPixels(pixMap);

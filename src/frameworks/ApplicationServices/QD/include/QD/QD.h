@@ -481,6 +481,48 @@ void DisposePixMap(PixMapHandle pm);
 SInt8 GetPixelsState(PixMapHandle pm);
 void SetPixelsState(PixMapHandle pm, SInt8 state);
 
+/* The Palette Manager: palettes of colors for the windows of a screen with a color table (32-bit only). A window's
+   palette takes effect when it is activated, and animated entries change on the screen at once. */
+#pragma pack(push, 2)
+struct ColorInfo {
+	RGBColor ciRGB;
+	short ciUsage;
+	short ciTolerance;
+	short ciDataFields[3];
+};
+typedef struct ColorInfo ColorInfo;
+struct Palette {
+	short pmEntries;
+	short pmDataFields[7];
+	ColorInfo pmInfo[1];
+};
+typedef struct Palette Palette;
+typedef Palette *PalettePtr;
+typedef PalettePtr *PaletteHandle;
+#pragma pack(pop)
+enum {
+	pmCourteous = 0, pmDithered = 1, pmTolerant = 2, pmAnimated = 4, pmExplicit = 8, pmWhite = 0x10, pmBlack = 0x20,
+	pmInhibitG2 = 0x100, pmInhibitC2 = 0x200, pmInhibitG4 = 0x400, pmInhibitC4 = 0x800, pmInhibitG8 = 0x1000, pmInhibitC8 = 0x2000,
+	pmNoUpdates = 0x8000, pmBkUpdates = 0xA000, pmFgUpdates = 0xC000, pmAllUpdates = 0xE000
+};
+PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, short srcTolerance);
+void DisposePalette(PaletteHandle srcPalette);
+void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates);
+void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates);
+PaletteHandle GetPalette(WindowRef srcWindow);
+void ActivatePalette(WindowRef srcWindow);
+void SetEntryColor(PaletteHandle dstPalette, short dstEntry, const RGBColor *srcRGB);
+void GetEntryColor(PaletteHandle srcPalette, short srcEntry, RGBColor *dstRGB);
+void SetEntryUsage(PaletteHandle dstPalette, short dstEntry, short srcUsage, short srcTolerance);
+void GetEntryUsage(PaletteHandle srcPalette, short srcEntry, short *dstUsage, short *dstTolerance);
+void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB);
+void AnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength);
+void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, short srcTolerance);
+void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab);
+void RestoreDeviceClut(GDHandle gd);
+void PmForeColor(short dstEntry);
+void PmBackColor(short dstEntry);
+
 /* The fields of a port, through accessors (the port record itself is opaque here). */
 RGBColor *GetPortBackColor(CGrafPtr port, RGBColor *backColor);
 RGBColor *GetPortForeColor(CGrafPtr port, RGBColor *foreColor);

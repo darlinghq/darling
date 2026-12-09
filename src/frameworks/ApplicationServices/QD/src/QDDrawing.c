@@ -1289,5 +1289,72 @@ void QDRecordCopyBits(struct QDPort *s, struct QDPort *d, const Rect *src, const
 	if (recording(d) && s && src && dst) rec_copybits(s, src, dst, mode);
 }
 
+
+// ---------------------------------------------------------------- window ports and the display depth
+
+// A copy of a color table in a handle of its own, or NULL.
+CTabHandle QDCopyColorTable(CTabHandle source)
+{
+	if (!source || !*source)
+		return NULL;
+	long size = GetHandleSize((Handle) source);
+	CTabHandle copy = (CTabHandle) NewHandle(size);
+	if (copy)
+		memcpy(*copy, *source, (size_t) size);
+	return copy;
+}
+
+// Gives a port the pixel format of another pixel map (depth, type, components, table), keeping what its pixels show as
+// well as the format allows: every pixel is read as a color and stored again in the new format. The rows of the new
+// pixels are padded the way ports make them. Returns false, leaving the port as it was, when the memory is not there.
+Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
+{
+	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
+	size_t rowBytes = ((size_t) width * (format->pixelSize / 8) + 16) & ~(size_t) 15;
+	Ptr pixels = calloc(1, rowBytes * (size_t) height);
+	if (!pixels)
+		return false;
+	struct QDPort target = *p;
+	target.pixMap.pixelType = format->pixelType;
+	target.pixMap.pixelSize = format->pixelSize;
+	target.pixMap.cmpCount = format->cmpCount;
+	target.pixMap.cmpSize = format->cmpSize;
+	target.pixMap.pixelFormat = format->pixelFormat;
+	target.pixMap.pmTable = format->pmTable;
+	target.pixels = pixels;
+	target.rowBytes = rowBytes;
+	target.pixMap.baseAddr = pixels;
+	for (int y = p->pixMap.bounds.top; y < p->pixMap.bounds.bottom; y++)
+		for (int x = p->pixMap.bounds.left; x < p->pixMap.bounds.right; x++) {
+			RGBColor c;
+			if (surf_get(p, x, y, &c))
+				surf_put(&target, x, y, c);
+		}
+	if (p->ownsPixels)
+		free(p->pixels);
+	p->ownsPixels = true;
+	p->pixels = pixels;
+	p->length = rowBytes * (size_t) height;
+	p->rowBytes = rowBytes;
+	p->pixMap = target.pixMap;
+	p->pixMap.rowBytes = (short) (0x8000 | (rowBytes & 0x3FFF));
+	return true;
+}
+
+// The ports that are shown on the screen all change to the pixel format and are flushed, so that what is shown follows.
+void QDWindowPortsConvert(const PixMap *format)
+{
+	for (struct QDPort *p = gPorts; p; p = p->next)
+		if (p->isWindowPort && !p->pixMapOverride)
+			QDPortConvert(p, format);
+}
+
+void QDWindowPortsFlush(void)
+{
+	for (struct QDPort *p = gPorts; p; p = p->next)
+		if (p->isWindowPort)
+			QDFlushPortBuffer((CGrafPtr) p, NULL);
+}
+
 #endif /* !__LP64__ */
 
