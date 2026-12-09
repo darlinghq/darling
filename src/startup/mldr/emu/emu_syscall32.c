@@ -292,6 +292,19 @@ static long sys_pwrite64(struct emu_i386_state* st, const uint32_t a[6])
 	return preadwrite64_call(SYS_pwrite64, a);
 }
 
+// statx: struct statx has the same layout on every ABI (fixed-size members, 256 bytes), so the kernel writes it
+// into guest memory as it is
+static long sys_statx(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	if (rc != 0)
+		return rc;
+	if (!guest_range_ok(a[4], 256))
+		return -EFAULT;
+	return emu_host_syscall(SYS_statx, (int32_t)a[0], a[1], (int32_t)a[2], a[3], a[4], 0);
+}
+
 // sendfile (a 32-bit file offset) and sendfile64 (a 64-bit one): the offset is read from guest memory, advanced by the
 // kernel, and stored back
 static long sendfile_call(const uint32_t a[6], int is64)
@@ -2080,6 +2093,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(187, "sendfile", sys_sendfile),
 	CUSTOM(239, "sendfile64", sys_sendfile64),
+	CUSTOM(383, "statx", sys_statx),
 	CUSTOM(193, "truncate64", sys_truncate64),
 	CUSTOM(194, "ftruncate64", sys_ftruncate64),
 	CUSTOM(195, "stat64", sys_stat64),
@@ -2204,7 +2218,6 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	UNSUPPORTED(131, "quotactl"),
 	UNSUPPORTED(141, "getdents"),
 	UNSUPPORTED(190, "vfork"),
-	UNSUPPORTED(383, "statx"),
 };
 
 // An entry made with DIRECT or DIRECT_BUF (an unset one has no name)

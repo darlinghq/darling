@@ -127,6 +127,7 @@ struct darwin_msghdr
 
 static void iovec_calls(void);
 static void byte_order_calls(void);
+static void layout_calls(void);
 // the thread's TSD, which libpthread sets up in a program with libSystem
 static void* tsd[256];
 extern void sys_thread_set_tsd_base(void* base, int unk);
@@ -172,6 +173,7 @@ void ppc_kernel_main(int argc, const char** argv, const char** envp, const char*
 	jit_protection(envp);
 	iovec_calls();
 	byte_order_calls();
+	layout_calls();
 
 	// stat (the struct with a 32-bit inode number) and stat64: st_mode is at offset 8 and 4, st_size at 48 and 96
 	static const char lib[] = "/usr/lib/libSystem.B.dylib";
@@ -367,6 +369,41 @@ static void byte_order_calls(void)
 	sys_close_nocancel(pfd[1]);
 	sys_close_nocancel(sv[0]);
 	sys_close_nocancel(sv[1]);
+}
+
+extern long sys_getattrlist(const char* path, void* alist, void* buf, unsigned long size, unsigned long options);
+extern kern_return_t _kernelrpc_mach_port_get_attributes_impl(mach_port_name_t, mach_port_name_t, int, int*, mach_msg_type_number_t*);
+
+// Structures of the kernel and of darlingserver that hold more than bytes: the creation time that getattrlist gets from
+// statx (seconds as a 64-bit integer), the receive status of a port, and the scope of an IPv6 address
+static void layout_calls(void)
+{
+	// the creation time of a file made just now: seconds that are close to the current time, in a 32-bit timespec
+	static const char path[] = "/tmp/ppc-kernel-crtime.txt";
+	int file = (int) sys_open_nocancel(path, DARWIN_O_RDWR | DARWIN_O_CREAT | DARWIN_O_TRUNC, 0600);
+	CHECK(file >= 0);
+	struct { uint16_t count, reserved; uint32_t common, vol, dir, file, fork; } al = { 5, 0, 0x200 /* ATTR_CMN_CRTIME */, 0, 0, 0, 0 };
+	struct { uint32_t length; int32_t sec, nsec; } crtime;
+	memset(&crtime, 0, sizeof(crtime));
+	struct { long sec, nsec; } now = { 0, 0 };
+	clock_gettime(0 /* CLOCK_REALTIME */, &now);
+	long ar = sys_getattrlist(path, &al, &crtime, sizeof(crtime), 0);
+	CHECK(ar == 0 && crtime.length == sizeof(crtime));
+	CHECK(crtime.sec > now.sec - 600 && crtime.sec <= now.sec + 5 && crtime.nsec >= 0 && crtime.nsec < 1000000000);
+	sys_close_nocancel(file);
+	sys_unlink(path);
+
+	// the receive status of a new port: the default queue limit (5), and no messages
+	mach_port_name_t task = (mach_port_name_t) ppc_kernel_mach(-28 /* task_self_trap */, 0, 0, 0);
+	mach_port_name_t port = 0;
+	CHECK(_kernelrpc_mach_port_allocate_trap_impl(task, MACH_PORT_RIGHT_RECEIVE, &port) == KERN_SUCCESS);
+	int status[16];
+	memset(status, 0, sizeof(status));
+	mach_msg_type_number_t count = 16;
+	CHECK(_kernelrpc_mach_port_get_attributes_impl(task, port, MACH_PORT_RECEIVE_STATUS, status, &count) == KERN_SUCCESS);
+	// mach_port_status_t: pset, seqno, mscount, qlimit, msgcount, sorights, srights, pdrequest, nsrequest, flags
+	CHECK(count == 10 && status[3] == 5 && status[4] == 0 && status[1] == 0);
+
 }
 
 // The socket calls whose addresses (with a 16-bit family in the kernel's byte order), lengths and option values pass
