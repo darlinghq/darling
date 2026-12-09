@@ -19,7 +19,7 @@ import layout  # noqa: E402
 
 SLOT = re.compile(r'^  \{"(\w*)", "([^"]*)", CFM68K_(\w+), (\d+), (\d+), (\d+), (\d+), (\d+)\},$', re.M)
 IMPORT = re.compile(r'^  \{"(\w+)", (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), CFM68K_(\w+), CFM68K_RESULT_(\w+), '
-                    r'(\d+), (\d+), (\d+), (\d+), (\d+), (NULL|"[^"]*"), "[^"]*"\},$', re.M)
+                    r'(\d+), (\d+), (\d+), (\d+), (\d+), (NULL|"[^"]*"), "[^"]*", 0x([0-9a-f]+)u\},$', re.M)
 
 x80 = {"struct": {"name": "x80_t", "members": [{"name": "exp", "type": "uint16_t"}, {"name": "mantissa", "type": "uint64_t"}], "size": 10}}
 TYPES = [
@@ -31,18 +31,20 @@ TYPES = [
     {"struct": {"name": "Quad", "members": [{"name": "a", "type": "LONGINT"}]}},
     {"typedef": {"name": "Buf8", "type": "Byte[8]"}}, {"typedef": {"name": "Verb", "type": "uint8_t"}},
     {"typedef": {"name": "GrafVerb", "type": "SignedByte"}},
+    {"typedef": {"name": "FilterUPP", "type": "ProcPtr"}},
 ]
 
 
 def parse(text):
     slots = [dict(zip("name type kind offset slot voff size ptr".split(), (g[0], g[1], g[2], *map(int, g[3:])))) for g in SLOT.findall(text)]
     imps = {}
-    for n, idx, first, cnt, argb, pops, var, conv, res, rsize, roff, rslot, rvoff, rptr, rtype in IMPORT.findall(text):
+    for n, idx, first, cnt, argb, pops, var, conv, res, rsize, roff, rslot, rvoff, rptr, rtype, cbmask in IMPORT.findall(text):
         if n in imps:
             imps[n]["rows"] += 1
             continue
         imps[n] = dict(index=int(idx), slots=slots[int(first):int(first) + int(cnt)], arg_bytes=int(argb), pops=int(pops), variadic=int(var),
-                       conv=conv, result=res, rsize=int(rsize), roff=int(roff), rslot=int(rslot), rvoff=int(rvoff), rptr=int(rptr), rtype=rtype, rows=1)
+                       conv=conv, result=res, rsize=int(rsize), roff=int(roff), rslot=int(rslot), rvoff=int(rvoff), rptr=int(rptr), rtype=rtype,
+                       cbmask=int(cbmask, 16), rows=1)
     return imps
 
 
@@ -79,6 +81,7 @@ ENTRIES = TYPES + [
     # a stack declaration does not hide it
     pas("dup", None, "LONGINT"), pas("dup", None, "INTEGER"),
     {"only-for": "Executor", "function": {"name": "dup2", "args": REG, "returnreg": "D0"}}, pas("dup2", None, "INTEGER"),
+    pas("pcbi", None, "LONGINT", "FilterUPP"),
 ]
 EMITTED_NOT = ("regfn", "inl", "xonly", "carbononly", "wide", "widearg")
 
@@ -134,6 +137,7 @@ def rules(case, imps):
         case.assertNotIn(n, imps)
     case.assertEqual((imps["dup"]["rows"], imps["dup"]["arg_bytes"]), (1, 4))
     case.assertEqual((imps["dup2"]["rows"], imps["dup2"]["arg_bytes"]), (1, 2))
+    case.assertEqual((imps["pcbi"]["cbmask"], imps["pnone"]["cbmask"]), (2, 0))
 
 
 def generate(tmp, entries):
@@ -207,7 +211,8 @@ class Marshal(unittest.TestCase):
         self.assertEqual((g["conv"], [(s["offset"], s["slot"]) for s in g["slots"]], g["result"], g["roff"], g["rslot"], g["rvoff"], g["arg_bytes"], g["pops"]),
                          ("PASCAL", [(4, 2), (0, 4)], "STACK", 6, 2, 0, 8, 6))
         n = imps["NavGetFile"]  # no trap word: still an import by name; 8 parameters, OSErr result above them
-        self.assertEqual((n["conv"], n["result"], n["roff"], n["arg_bytes"], n["pops"]), ("PASCAL", "STACK", 32, 34, 32))
+        self.assertEqual((n["conv"], n["result"], n["roff"], n["arg_bytes"], n["pops"], n["cbmask"]), ("PASCAL", "STACK", 32, 34, 32, 0x38))
+        self.assertEqual((imps["ModalDialog"]["cbmask"], imps["TrackControl"]["cbmask"], c["cbmask"]), (0x1, 0x4, 0x1))
         self.assertGreater(len(imps), 1000)
 
     def test_mutations_fail_the_rules(self):
@@ -254,6 +259,7 @@ class Marshal(unittest.TestCase):
             (cfm68k, "marshal_c", after("marshal_c", lambda r: r.update(pops=r["bytes"]))),  # variadic callee pops arguments
             (cfm68k, "marshal_c", after("marshal_c", lambda r: r.update(result="D0"))),  # no hidden pointer
             (cfm68k, "classify", classify_arrays_by_size),
+            (cfm68k, "is_callback", lambda ty, t: False),
             (layout.Types, "slot", tslot(lambda self, t, s: (2, 1, 0) if self.one_byte_kind(t) == "boolean" else s)),  # Boolean in the low byte
             (layout.Types, "slot", tslot(lambda self, t, s: (4, 0, 0) if s[2] == 1 else s)),  # records by value
             (layout.Types, "slot", tslot(lambda self, t, s: (8, 0, 0) if s[2] == 2 else s)),  # double by value
