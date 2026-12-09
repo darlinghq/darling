@@ -253,7 +253,7 @@ static void handles_and_strings(struct sc *s)
 /* ---- signature tables: one row per trap, the signature as Inside Macintosh gives it ---- */
 
 /* ret: n none, W an INTEGER, L a LONGINT or Fixed, B a Boolean, P a pointer or handle. args: W an INTEGER (pushed in a word, which the
-   function must see sign-extended), L a LONGINT, Q a Point passed by value (a 4-byte record), P a pointer or handle. The row's args are
+   function must see sign-extended), B a Boolean (high-order byte of a word), L a LONGINT, Q a Point passed by value (a 4-byte record), P a pointer or handle. The row's args are
    given distinctive values by position: the function must see them in the order given, at the width and sign of their type. */
 struct row { const char *name; uint16_t word; char ret; const char *args; };
 
@@ -271,6 +271,7 @@ static void check_row(struct sc *s, const struct row *r, unsigned variant)
 		switch (r->args[i]) {
 		case 'W': a[i] = (struct arg)W(0x8000u + 0x11 * i + variant); want[i] = A16(0x8000u + 0x11 * i + variant); break;
 		case 'L': a[i] = (struct arg)L(0x81000000u + 0x111 * i + variant); want[i] = A32(0x81000000u + 0x111 * i + variant); break;
+		case 'B': a[i] = (struct arg)B(1u - variant); want[i] = (intptr_t)(1u - variant); break;
 		case 'Q': a[i] = (struct arg)L(0x00120034u + i); want[i] = (intptr_t)(uint32_t)(0x00120034u + i); break;
 		default: a[i] = (struct arg)L(ptr_at(s, i)); want[i] = (intptr_t)ptr_at(s, i); break;
 		}
@@ -356,8 +357,28 @@ static void quickdraw_rows(struct sc *s)
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
 }
 
+/* Resource Manager: the calls on handles and resource files that Darling's Resources.cpp has with the classic signatures */
+static void resource_rows(struct sc *s)
+{
+	static const struct row rows[] = {
+		{ "AddResource", 0xA9AB, 'n', "PLWP" }, { "ChangedResource", 0xA9AA, 'n', "P" }, { "CloseResFile", 0xA99A, 'n', "W" },
+		{ "Count1Resources", 0xA80D, 'W', "L" }, { "Count1Types", 0xA81C, 'W', "" }, { "CountResources", 0xA99C, 'W', "L" },
+		{ "CountTypes", 0xA99E, 'W', "" }, { "CurResFile", 0xA994, 'W', "" }, { "DetachResource", 0xA992, 'n', "P" },
+		{ "Get1IndResource", 0xA80E, 'P', "LW" }, { "Get1IndType", 0xA80F, 'n', "PW" }, { "Get1NamedResource", 0xA820, 'P', "LP" },
+		{ "GetIndResource", 0xA99D, 'P', "LW" }, { "GetIndType", 0xA99F, 'n', "PW" }, { "GetNamedResource", 0xA9A1, 'P', "LP" },
+		{ "GetResAttrs", 0xA9A6, 'W', "P" }, { "GetResFileAttrs", 0xA9F6, 'W', "W" }, { "GetResInfo", 0xA9A8, 'n', "PPPP" },
+		{ "GetResourceSizeOnDisk", 0xA9A5, 'L', "P" }, { "HomeResFile", 0xA9A4, 'W', "P" }, { "LoadResource", 0xA9A2, 'n', "P" },
+		{ "RemoveResource", 0xA9AD, 'n', "P" }, { "SetResAttrs", 0xA9A7, 'n', "PW" }, { "SetResFileAttrs", 0xA9F7, 'n', "WW" },
+		{ "SetResInfo", 0xA9A9, 'n', "PWP" }, { "SetResLoad", 0xA99B, 'n', "B" }, { "Unique1ID", 0xA810, 'W', "L" },
+		{ "UniqueID", 0xA9C1, 'W', "L" }, { "UpdateResFile", 0xA999, 'n', "W" }, { "UseResFile", 0xA998, 'n', "W" },
+		{ "WriteResource", 0xA9B0, 'n', "P" },
+	};
+
+	check_rows(s, rows, sizeof rows / sizeof rows[0]);
+}
+
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { tool_utils, handles_and_strings, quickdraw_rows };
+static const scenario scenarios[] = { tool_utils, handles_and_strings, quickdraw_rows, resource_rows };
 
 int main(void)
 {
