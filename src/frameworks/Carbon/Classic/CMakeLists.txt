@@ -52,7 +52,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h classic_init.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h classic_init.h classic_scrap.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -206,7 +206,7 @@ target_link_libraries(test_classic_zone PRIVATE classic_zone classic_image)
 add_test(NAME classic_zone COMMAND test_classic_zone)
 
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
-add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c)
+add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
