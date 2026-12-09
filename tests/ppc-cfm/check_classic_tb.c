@@ -302,6 +302,14 @@ static void test_vol(void)
 	CHECK("and GetVol answers the volume number", (classic_tb_get_vol(&tb, &env, 0, out, &err), rd16(out) == BOOT));
 	put_pstr(AT(0x80), "Disk");
 	CHECK("SetVol by name", classic_tb_set_vol(&tb, &env, AT(0x80), 0, &err) == NULL && err == 0);
+	put_pstr(AT(0x80), "Disk");
+	ncalls = 0;
+	CHECK("SetVol with the bare volume name that GetVol hands out and a working directory number takes the working directory", classic_tb_set_vol(&tb, &env, AT(0x80), (int16_t)wd, &err) == NULL
+		&& err == 0 && default_dir == 100 && called(0, "HSetVol") && calls[0].args[0] == 0);
+	put_pstr(AT(0x80), "Disk:Folder");
+	ncalls = 0;
+	CHECK("a pathname goes on to HSetVol with the working directory it is relative to", classic_tb_set_vol(&tb, &env, AT(0x80), (int16_t)wd, &err) == NULL
+		&& called(0, "HSetVol") && calls[0].args[0] == AT(0x80) && calls[0].args[2] == 100);
 	put_pstr(AT(0x80), "Other");
 	CHECK("SetVol of a name no volume has is nsvErr", classic_tb_set_vol(&tb, &env, AT(0x80), 0, &err) == NULL && err == -35);
 	CHECK("SetVol with neither is paramErr", classic_tb_set_vol(&tb, &env, 0, 0, &err) == NULL && err == -50);

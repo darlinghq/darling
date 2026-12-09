@@ -367,7 +367,10 @@ const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_en
 	return NULL;
 }
 
-/* SetVol(volName, vRefNum): HSetVol on the volume and directory the specification stands for */
+/* SetVol(volName, vRefNum): HSetVol on the volume and directory the specification stands for. A volume or working directory number
+   designates the volume or directory, and the volume name that GetVol hands out with it (a bare name, no colon in it) is the same
+   specification said twice, so that the pair can be passed back unchanged (Inside Macintosh: Files, GetVol and SetVol): only a
+   name that is a pathname (it has a colon) is passed on with the number, where it is relative to the directory the number names. */
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err)
 {
 	uint32_t a[8] = { name }, r3;
@@ -381,6 +384,12 @@ const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_en
 	}
 	if ((*err = resolve(tb, vref, &vol, &dir)) != CLASSIC_TB_NOERR)
 		return NULL;
+	if (vref != 0 && name != 0) {
+		const uint8_t *s = guest(env, name, 1);
+
+		if (s != NULL && (s = guest(env, name, 1u + s[0])) != NULL && memchr(s + 1, ':', s[0]) == NULL)
+			a[0] = 0;
+	}
 	a[1] = (uint32_t)(int32_t)vol;
 	a[2] = (uint32_t)dir;
 	if ((m = carbon(env, "SetVol", "HSetVol", a, &r3)) != NULL)

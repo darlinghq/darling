@@ -387,6 +387,17 @@ int main(void)
 		CHECK("a selector that does not exist is paramErr", (call_cup(v, 0x31, p, 0) & 0xFFFFu) == 0xFFCEu);
 	}
 
+	/* _SwapMMUMode (0xA05D): D0 is the mode wanted and the mode in force comes back, always the 32-bit one (GUESS M13) */
+	{
+		uint32_t to24 = WORDS16(code + 0x5C0, 0x7000 /* moveq #0,d0: 24-bit mode */, 0xA05D, 0x0280, 0x0000, 0x00FF /* andi.l #$FF,d0 */, 0x4E75),
+			to32 = WORDS16(code + 0x5E0, 0x7001 /* moveq #1,d0: 32-bit mode */, 0xA05D, 0x0280, 0x0000, 0x00FF, 0x4E75);
+
+		v = new_descriptor(to24, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("SwapMMUMode asking for 24 bits gives back the 32-bit mode that is in force", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
+		v = new_descriptor(to32, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("and asking for 32 bits gives it too", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
+	}
+
 	/* the A5 world of 68K code: A5 is not zero, and CurrentA5 (0x904) is the same */
 	{
 		uint32_t a5 = WORDS16(code + 0x580,
