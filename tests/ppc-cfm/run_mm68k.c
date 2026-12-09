@@ -398,6 +398,14 @@ int main(void)
 		CHECK("and asking for 32 bits gives it too", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
 	}
 
+	/* _StripAddress (0xA055): D0 is the address, which comes back as it is with 32-bit addresses only */
+	{
+		uint32_t strip = WORDS16(code + 0x600, 0x203C, 0x1234, 0x5678 /* move.l #$12345678,d0 */, 0xA055, 0x4E75);
+
+		v = new_descriptor(strip, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("StripAddress gives the address back, all of it", call_cup(v, 0x31, p, 0) == 0x12345678u && !run_stopped());
+	}
+
 	/* the A5 world of 68K code: A5 is not zero, and CurrentA5 (0x904) is the same */
 	{
 		uint32_t a5 = WORDS16(code + 0x580,

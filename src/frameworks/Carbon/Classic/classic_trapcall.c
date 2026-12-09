@@ -232,6 +232,14 @@ static void swap_mmu_mode(uint32_t d[8])
 	d[0] = (d[0] & ~0xFFu) | 1u;
 }
 
+/* _StripAddress (0xA055): D0 is the address and comes back in D0 with the flag bits of a 24-bit address cleared ("Inside Macintosh:
+   Memory", Address Mode, StripAddress). With 32-bit addresses only, as a PowerPC process has, every bit is address and the address
+   is returned as it is. Its register parameter is an input and an output too, which the generated list cannot map. */
+static void strip_address(uint32_t d[8])
+{
+	(void)d;
+}
+
 int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at,
 	uint32_t *popped, char *why, size_t cap)
 {
@@ -243,6 +251,10 @@ int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint
 	*popped = 0;
 	if (word == 0xA05Du) {  /* _SwapMMUMode: its register parameter is an input and an output, which the generated list cannot map */
 		swap_mmu_mode(d);
+		return 1;
+	}
+	if (word == 0xA055u) {  /* _StripAddress */
+		strip_address(d);
 		return 1;
 	}
 	if ((word & 0xFFu) == 0x5C && (word & 0xF800u) == 0xA000u) {  /* _MemoryDispatch: not in the generated list */
