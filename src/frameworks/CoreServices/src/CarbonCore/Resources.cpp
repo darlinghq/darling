@@ -938,6 +938,70 @@ static std::unordered_map<std::string,Resources::ResourceData*>& resourcesOfType
 	return rv;
 }
 
+// The way the Resource Manager compares resource names. In Mac OS X it is exact: the documentation of GetNamedResource says that
+// the names are case-sensitive, and that was observed on macOS 10.14.4 and 26.7.3 (an exact name finds the resource, the same
+// name in other case or without its accent does not; tier 2, tests/src/carboncore_named_resource_case.c).
+// The Resource Manager of Mac OS 7 to 9, which classic programs were written for, ignored case and kept the diacritical marks
+// apart (Inside Macintosh: More Macintosh Toolbox, "Resource Manager": "When comparing resource names, the Resource Manager ignores
+// case (but does not ignore diacritical marks)"; Inside Macintosh Volume I, p. I-119). A classic program is told by the launcher of
+// classic programs (LaunchCFMApp), through __ResourceManagerUseClassicNames, and its calls then find a name that differs only in
+// case when no name is the exact one. The exact name always wins, so a program that has both names is not affected.
+static std::atomic<bool> g_classicNames { false };
+
+extern "C" void __ResourceManagerUseClassicNames(Boolean on)
+{
+	g_classicNames = on;
+}
+
+// The Mac Roman letter, in upper case, that a character stands for: the ASCII letters, and the letters of the Latin alphabets
+// that Mac Roman has in both cases.
+static unsigned char macRomanUpper(unsigned char c)
+{
+	static const unsigned char pairs[][2] = {
+		{ 0x8A, 0x80 }, { 0x8C, 0x81 }, { 0x8D, 0x82 }, { 0x8E, 0x83 }, { 0x96, 0x84 }, { 0x9A, 0x85 }, { 0x9F, 0x86 },
+		{ 0x87, 0xE7 }, { 0x88, 0xCB }, { 0x89, 0xE5 }, { 0x8B, 0xCC }, { 0x8F, 0xE9 }, { 0x90, 0xE6 }, { 0x91, 0xE8 },
+		{ 0x92, 0xEA }, { 0x93, 0xED }, { 0x94, 0xEB }, { 0x95, 0xEC }, { 0x97, 0xEE }, { 0x98, 0xF1 }, { 0x99, 0xEF },
+		{ 0x9B, 0xCD }, { 0x9C, 0xF2 }, { 0x9D, 0xF4 }, { 0x9E, 0xF3 }, { 0xBE, 0xAE }, { 0xBF, 0xAF }, { 0xCF, 0xCE },
+		{ 0xD8, 0xD9 }
+	};
+
+	if (c >= 'a' && c <= 'z')
+		return c - 'a' + 'A';
+	for (auto const& p : pairs)
+	{
+		if (p[0] == c)
+			return p[1];
+	}
+	return c;
+}
+
+static bool namesEqualIgnoringCase(const std::string& a, const std::string& b)
+{
+	if (a.size() != b.size())
+		return false;
+	for (size_t i = 0; i < a.size(); i++)
+	{
+		if (macRomanUpper((unsigned char) a[i]) != macRomanUpper((unsigned char) b[i]))
+			return false;
+	}
+	return true;
+}
+
+// The entry of a map of resource names for a name: the exact one, or for a classic program one that differs only in case.
+template <class Map> static typename Map::const_iterator findResourceName(const Map& names, const std::string& name)
+{
+	auto it = names.find(name);
+
+	if (it != names.end() || !g_classicNames)
+		return it;
+	for (it = names.begin(); it != names.end(); ++it)
+	{
+		if (namesEqualIgnoringCase(it->first, name))
+			break;
+	}
+	return it;
+}
+
 ResourceCount CountResources(ResType type)
 {
 	ensureAppResourceFile();
@@ -1062,7 +1126,7 @@ Handle GetNamedResource(ResType type, ConstStr255Param name)
 	auto& allRes = resourcesOfTypeNameMap(type);
 
 	std::string cname((char*) &name[1], name[0]);
-	auto it = allRes.find(cname);
+	auto it = findResourceName(allRes, cname);
 	if (it == allRes.end())
 	{
 		g_lastError = resNotFound;
@@ -1092,7 +1156,7 @@ Handle Get1NamedResource(ResType type, ConstStr255Param name)
 	}
 
 	std::string cname((char*) &name[1], name[0]);
-	auto it = itType->second.nameMap.find(cname);
+	auto it = findResourceName(itType->second.nameMap, cname);
 	if (it == itType->second.nameMap.end())
 	{
 		g_lastError = resNotFound;
