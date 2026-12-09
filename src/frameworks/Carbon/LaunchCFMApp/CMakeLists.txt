@@ -21,6 +21,8 @@ darling_ppc_executable(LaunchCFMApp
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore
+	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
+	LINK_OPTIONS -pie
 	START_FILE crt1.10.5
 	LIBRARIES system)
 
