@@ -3820,13 +3820,15 @@ void DrawGrowIcon(WindowRef window)
 				// the entry of the port's table that is nearest to this gray
 				RGBColor color = { (UInt16) (gray << 8 | gray), (UInt16) (gray << 8 | gray), (UInt16) (gray << 8 | gray) };
 				CTabHandle table = (*pixMap)->pmTable;
-				long best = 0, bestDistance = -1;
+				long best = 0;
+				long long bestDistance = -1;
 
 				for (long i = 0; table && *table && i <= (*table)->ctSize; i++)
 				{
-					long dr = (long) (*table)->ctTable[i].rgb.red - color.red, dg = (long) (*table)->ctTable[i].rgb.green - color.green;
-					long db = (long) (*table)->ctTable[i].rgb.blue - color.blue;
-					long distance = (dr * dr >> 4) + (dg * dg >> 4) + (db * db >> 4);
+					long long dr = (long long) (*table)->ctTable[i].rgb.red - color.red;
+					long long dg = (long long) (*table)->ctTable[i].rgb.green - color.green;
+					long long db = (long long) (*table)->ctTable[i].rgb.blue - color.blue;
+					long long distance = dr * dr + dg * dg + db * db;
 
 					if (bestDistance < 0 || distance < bestDistance)
 					{

@@ -187,13 +187,13 @@ static unsigned ctab_nearest(CTabHandle t, RGBColor c)
 {
 	const ColorTable *ct = *t;
 	unsigned n = (unsigned) ct->ctSize + 1, best = 0;
-	long bestDist = -1;
+	long long bestDist = -1;   // 64 bits: a squared difference of 16-bit components does not fit a 32-bit long
 	if (n > 256)
 		n = 256;
 	for (unsigned i = 0; i < n; i++) {
-		long dr = (long) c.red - ct->ctTable[i].rgb.red, dg = (long) c.green - ct->ctTable[i].rgb.green,
-			db = (long) c.blue - ct->ctTable[i].rgb.blue;
-		long dist = (dr * dr >> 4) + (dg * dg >> 4) + (db * db >> 4);
+		long long dr = (long long) c.red - ct->ctTable[i].rgb.red, dg = (long long) c.green - ct->ctTable[i].rgb.green,
+			db = (long long) c.blue - ct->ctTable[i].rgb.blue;
+		long long dist = dr * dr + dg * dg + db * db;
 		if (bestDist < 0 || dist < bestDist) {
 			bestDist = dist;
 			best = (ct->ctFlags & 0x8000) ? i : (unsigned) (uint16_t) ct->ctTable[i].value;
