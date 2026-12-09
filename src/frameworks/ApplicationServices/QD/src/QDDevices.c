@@ -353,6 +353,7 @@ static void pushScreenPalette(struct QDDevice *d)
 // The palette of a screen changed: the windows show it again with the new colors, and so does the framebuffer.
 void QDDeviceTableChanged(GDHandle gd)
 {
+	QDColorTablesChanged();
 	pthread_mutex_lock(&gLock);
 	Boolean shown = gScreens && gd == handleOf(gScreens) && gScreens->pixMap.pixelSize == 8;
 	for (struct QDDevice *s = gScreens; s; s = s->next)

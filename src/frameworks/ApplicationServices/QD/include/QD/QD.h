@@ -464,6 +464,21 @@ Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
 
 /* Color and depth of the current and of any graphics device (32-bit only) */
 long Color2Index(const RGBColor *myColor);
+
+// The inverse table of a color table (Inside Macintosh: Imaging With QuickDraw, "Color Matching"; QuickDraw Reference,
+// MakeITable): iTTable has one entry for each color of iTabRes bits per component, that is 2^(3 * iTabRes) bytes, holding the
+// index of the entry of the color table nearest to the color of the cell. iTabSeed is the ctSeed of the table it was made for.
+#pragma pack(push, 2)
+struct ITab {
+	SInt32 iTabSeed;
+	short iTabRes;
+	UInt8 iTTable[256];
+};
+#pragma pack(pop)
+typedef struct ITab ITab;
+typedef ITab * ITabPtr;
+typedef ITabPtr * ITabHandle;
+void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res);
 void Index2Color(long index, RGBColor *aColor);
 void SetEntries(short start, short count, ColorSpec *aTable);
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);

@@ -160,6 +160,9 @@ QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);
 QD_HIDDEN void QDWindowPortsConvert(const PixMap *format);
 QD_HIDDEN void QDWindowPortsFlush(void);
 QD_HIDDEN uint64_t QDNow(void);
+// A color table was changed or disposed of: the colors that were matched to it are matched again (QDColor.c)
+QD_HIDDEN void QDColorTablesChanged(void);
+QD_HIDDEN unsigned QDColorTablesGeneration(void);
 QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 
 // The rule of a hidden pen (HidePen, pnVis below zero), shared by every standard drawing procedure of the port: StdRect,

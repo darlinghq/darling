@@ -26,10 +26,26 @@ SInt32 GetCTSeed(void)
 }
 
 // The seed of a table says whether the table is the one that a cache was made for: a changed table gets a new one.
+// The generation counts the changes of any color table that QuickDraw is told of (CTabChanged, a change of the colors of a
+// device, DisposeCTable); the memo of matched colors (QDDrawing.c) is valid for one generation. A program that changes the
+// entries of a table itself has to say so with CTabChanged, as it has had to for QuickDraw'"'"'s own inverse tables.
+static unsigned gTablesGeneration = 1;
+
+void QDColorTablesChanged(void)
+{
+	__atomic_fetch_add(&gTablesGeneration, 1, __ATOMIC_SEQ_CST);
+}
+
+unsigned QDColorTablesGeneration(void)
+{
+	return __atomic_load_n(&gTablesGeneration, __ATOMIC_SEQ_CST);
+}
+
 void CTabChanged(CTabHandle ctab)
 {
 	if (ctab && *ctab)
 		(*ctab)->ctSeed = GetCTSeed();
+	QDColorTablesChanged();
 }
 
 static CTabHandle newTable(short entries)
@@ -44,6 +60,7 @@ static CTabHandle newTable(short entries)
 
 void DisposeCTable(CTabHandle cTable)
 {
+	QDColorTablesChanged();
 	if (cTable)
 		DisposeHandle((Handle) cTable);
 }
@@ -194,6 +211,48 @@ static long nearestEntry(CTabHandle table, const RGBColor *c)
 		}
 	}
 	return best;
+}
+
+// Fills the inverse table iTabH for the color table cTabH (the table of the current device when that is NULL) with iTabRes
+// bits per component: 3 to 5, and 4, the default, for any other value. The handle is made the size of the table and its seed
+// is that of the color table. The color of a cell is its component values widened to 16 bits, and the entry is the one that
+// Color2Index would give for it. A color of the table that is the only one in its cell is found by its own cell, but a
+// cell that holds two colors gives one of them: an inverse table is an approximation, and QuickDraw'"'"'s own Color2Index does not
+// use it, so that a color that is in the table is always found.
+// GUESS: the iTabRes range 3 to 5 and the default of 4 are the book'"'"'s; the nearness measure is that of Color2Index.
+void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
+{
+	if (!iTabH) {
+		gQDError = paramErr;
+		return;
+	}
+	CTabHandle table = cTabH ? cTabH : indexedTable(GetGDevice(), NULL);
+	if (!table || !*table) {
+		gQDError = cDevErr;
+		return;
+	}
+	if (res < 3 || res > 5)
+		res = 4;
+	size_t cells = (size_t) 1 << (3 * res);
+	SetHandleSize((Handle) iTabH, (long) (offsetof(struct ITab, iTTable) + cells));
+	if (!*iTabH) {
+		gQDError = cNoMemErr;
+		return;
+	}
+	ITab *it = *iTabH;
+	it->iTabSeed = (*table)->ctSeed;
+	it->iTabRes = res;
+	unsigned mask = (1u << res) - 1;
+	for (size_t i = 0; i < cells; i++) {
+		RGBColor c;
+		unsigned r = (unsigned) (i >> (2 * res)) & mask, g = (unsigned) (i >> res) & mask, b = (unsigned) i & mask;
+		c.red = (UInt16) (r * 65535u / mask);
+		c.green = (UInt16) (g * 65535u / mask);
+		c.blue = (UInt16) (b * 65535u / mask);
+		long n = nearestEntry(table, &c);
+		it->iTTable[i] = (UInt8) ((((*table)->ctFlags & 0x8000) ? n : (*table)->ctTable[n].value) & 0xFF);
+	}
+	gQDError = noErr;
 }
 
 long Color2Index(const RGBColor *myColor)

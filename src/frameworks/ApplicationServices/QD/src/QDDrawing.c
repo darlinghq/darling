@@ -184,7 +184,7 @@ static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
 }
 
 // The index of the entry of a color table that is nearest to a color
-static unsigned ctab_nearest(CTabHandle t, RGBColor c)
+static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 {
 	const ColorTable *ct = *t;
 	unsigned n = (unsigned) ct->ctSize + 1, best = 0;
@@ -201,6 +201,27 @@ static unsigned ctab_nearest(CTabHandle t, RGBColor c)
 		}
 	}
 	return best;
+}
+
+// The index of the entry nearest to a color is remembered, so that a fill (one color for all its pixels) and a copy with
+// few colors search the table once for each color. The memo is of one generation of the color tables (QDColorTablesChanged) and
+// the table it was made for, with its seed; a thread has its own. Same result as the search.
+enum { kNearMemo = 512 };
+struct NearMemo { CTabHandle table; unsigned generation; SInt32 seed; short size; RGBColor color; unsigned index; };
+static __thread struct NearMemo gNear[kNearMemo];
+
+static unsigned ctab_nearest(CTabHandle t, RGBColor c)
+{
+	unsigned generation = QDColorTablesGeneration();
+	unsigned h = (((unsigned) c.red * 31u + c.green) * 31u + c.blue) ^ (unsigned) ((uintptr_t) t >> 3);
+	struct NearMemo *m = &gNear[(h ^ (h >> 9)) % kNearMemo];
+	const ColorTable *ct = *t;
+	if (m->table == t && m->generation == generation && m->seed == ct->ctSeed && m->size == ct->ctSize &&
+			m->color.red == c.red && m->color.green == c.green && m->color.blue == c.blue)
+		return m->index;
+	unsigned index = ctab_nearest_search(t, c);
+	*m = (struct NearMemo) { t, generation, ct->ctSeed, ct->ctSize, c, index };
+	return index;
 }
 
 static void store(struct QDPort *p, uint8_t *a, RGBColor c)
