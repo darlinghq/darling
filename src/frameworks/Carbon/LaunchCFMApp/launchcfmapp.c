@@ -43,7 +43,7 @@ int main(int argc, char **argv)
 	static struct cfm_native native;
 	static struct cfm_fragments fragments;
 	const char *why;
-	uint32_t dispatch, hook;
+	uint32_t dispatch, hook, names;
 
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
@@ -75,5 +75,8 @@ int main(int argc, char **argv)
 		cfm_fragments_register_with_carbon(&fragments, (cfm_register_loader_fn)(uintptr_t)hook);
 	else
 		fprintf(stderr, "LaunchCFMApp: CarbonCore has no loader hook: GetSharedLibrary and FindSymbol will fail\n");
+	/* the Resource Manager of the classic system compared resource names without regard to case (see Resources.cpp) */
+	if (host.lookup(host.ctx, CARBONCORE, "__ResourceManagerUseClassicNames", &names))
+		((void (*)(int))(uintptr_t)names)(1);
 	return cfm_main(argc, argv, &host, stderr);
 }
