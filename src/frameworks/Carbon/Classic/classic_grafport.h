@@ -106,6 +106,8 @@ struct classic_qd_host {
 	int16_t (*get_ch_extra)(void *ctx, void *port);  /* optional */
 	uint32_t (*get_graf_procs)(void *ctx, void *port);  /* optional */
 	void (*set_graf_procs)(void *ctx, void *port, uint32_t procs_guest);  /* optional */
+	int32_t (*get_rand_seed)(void *ctx);  /* optional: Carbon's seed of Random, which is the global qd.randSeed (GetQDGlobalsRandomSeed) */
+	void (*set_rand_seed)(void *ctx, int32_t seed);  /* optional (SetQDGlobalsRandomSeed) */
 };
 
 struct classic_qd_state {
@@ -133,6 +135,8 @@ struct classic_grafport {
 	struct classic_grafport_entry *entries;
 	size_t count, cap;
 	uint8_t *the_port_slot;  /* optional guest slot for qd.thePort */
+	uint8_t *rand_seed_slot;  /* optional guest slot for qd.randSeed, in step with Carbon's seed around every trap */
+	int32_t rand_seed_base;   /* what the slot and Carbon agreed on at the last sync: a different value in the slot is the 68k's write */
 	void (*sync_entry)(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull);
 };
 
@@ -146,6 +150,9 @@ enum classic_status classic_grafport_init(struct classic_grafport *gp, const str
 void classic_grafport_install(struct classic_grafport *gp);
 void classic_grafport_free(struct classic_grafport *gp);
 void classic_grafport_set_the_port_slot(struct classic_grafport *gp, uint8_t *slot);
+/* qd.randSeed: Random is Carbon's, and a 68k program reads and stores the global (usually `randSeed := TickCount`), so the slot and
+   Carbon's seed are kept equal around every trap: a value the 68k stored is pushed before the call and Carbon's is written back after. */
+void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *slot);
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host);
 uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *carbon_port);
 uint32_t classic_grafport_current(struct classic_grafport *gp);
