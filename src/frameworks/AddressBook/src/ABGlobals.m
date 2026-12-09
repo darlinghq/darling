@@ -31,6 +31,9 @@ NSString *const kABBirthdayProperty=@"ABBirthdayProperty";
 NSString *const kABDepartmentProperty=@"ABDepartmentProperty";
 NSString *const kABEmailProperty=@"ABEmailProperty";
 NSString *const kABFirstNameProperty=@"ABFirstNameProperty";
+// The documentation gives no string value; reading the exported constant on macOS 26.7.3 and 10.14.4 gives "HomePage".
+// Test: tests/src/addressbook_homepage_property.m
+NSString *const kABHomePageProperty=@"HomePage";
 NSString *const kABInstantMessageProperty=@"ABInstantMessageProperty";
 NSString *const kABJobTitleProperty=@"ABJobTitleProperty";
 NSString *const kABLastNameProperty=@"ABLastNameProperty";
