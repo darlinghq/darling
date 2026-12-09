@@ -254,7 +254,6 @@ void HUnlock(void *h) { (void)h; }
 void BlockMove(void *s, void *d, int32_t n) { memmove(d, s, (size_t)n); }
 void BlockMoveData(void *s, void *d, int32_t n) { memmove(d, s, (size_t)n); }
 void SysBeep(int16_t n) { (void)n; }
-uint32_t TickCount(void) { return 0; }
 int16_t Gestalt(int32_t s, void *o) { (void)s; (void)o; return 0; }
 int16_t PBHOpenSync(void *p) { (void)p; return 0; }
 int16_t PBHCreateSync(void *p) { (void)p; return 0; }
