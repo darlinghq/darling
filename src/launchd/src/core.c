@@ -2063,7 +2063,8 @@ job_new_subjob(job_t j, uuid_t identifier)
 			size_t sz = malloc_size(j->j_binpref);
 			nj->j_binpref = (cpu_type_t *)malloc(sz);
 			if (nj->j_binpref) {
-				memcpy(&nj->j_binpref, &j->j_binpref, sz);
+				memcpy(nj->j_binpref, j->j_binpref, sz);
+				nj->j_binpref_cnt = j->j_binpref_cnt;
 			} else {
 				(void)job_assumes_zero(nj, errno);
 			}
