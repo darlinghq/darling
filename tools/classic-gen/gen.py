@@ -300,8 +300,10 @@ def procinfo(f, ty):
 # fn=<Darling function>: serve the trap with that function; ptrs=<field>,...: record fields to translate; regs=<register>,...:
 # the argument registers of a trap that only an opaque Executor stub defines (the result is in D0); sign=ok: the Darling function spells an
 # integer of the same width with the other signedness (a Carbon item index is unsigned where INTEGER is signed), which keeps the bits
+# procs=<argument>,...: the arguments that are procedure pointers to 68k routines (ProcPtr, a UPP): the native function gets a thunk that calls
+# the routine back (classic_callback.h); the thunk's signature and procInfo come from the Multiversal funptr the argument's type names
 # fn24=<function>: the one that an application with 24-bit addressing's trap calls instead (the glue's second table)
-HINTS = ("fn", "fn24", "ptrs", "regs", "sign")
+HINTS = ("fn", "fn24", "ptrs", "regs", "sign", "procs")
 
 
 def read_mapping(path, traps):
@@ -353,7 +355,7 @@ def main(argv=None):
         t["status"] = mapping.get(t["name"], "unmapped")
     if a.glue:
         try:
-            glue = Glue(ty, hints, late_bind=a.late_bind)
+            glue = Glue(ty, hints, late_bind=a.late_bind, procinfo=lambda f: procinfo(f, ty))
             text = glue.emit(traps)
             check = glue.emit_check(a.check_header) if a.check else None
             mocks = glue.emit_mocks() if a.mocks else None

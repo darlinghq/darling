@@ -133,7 +133,7 @@ static void test_disabled(enum classic_model model)
 	CHECK("disabled: m68k_trace_enabled is 0", m68k_trace_enabled(s.e.ctx) == 0);
 	PUT(&s, APP(&s),
 		0x3038, 0x1234,  /* move.w ($1234).w,d0 */
-		0xA954,          /* _NewControl (todo) */
+		0xA982,          /* _CloseDialog (todo) */
 		0x4E75);         /* rts */
 	eng_start(&s, APP(&s), 0);
 	run_until_stop(&s);
@@ -202,7 +202,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	run_until_stop(&s);
 	CHECK("main traced run returned to stub 0", returned(&s));
 
-	/* 2) Execute unimplemented / not-yet-done traps: Delay (0xA03B unmapped->todo x4), NewControl (0xA954 todo x1),
+	/* 2) Execute unimplemented / not-yet-done traps: Delay (0xA03B unmapped->todo x4), CloseDialog (0xA982 todo x1),
 	      and CodeFragmentDispatch (0xAA5A absent in trap-status.tsv x1). Each stops at its reporting stub. */
 	for (i = 0; i < 4; i++) {
 		PUT(&s, APP(&s), 0xA03B, 0x4E75);
@@ -210,10 +210,10 @@ static void test_traps_and_lowmem(enum classic_model model)
 		run_until_stop(&s);
 		CHECK("Delay stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
 	}
-	PUT(&s, APP(&s), 0xA954, 0x4E75);
+	PUT(&s, APP(&s), 0xA982, 0x4E75);
 	eng_start(&s, APP(&s), 0);
 	run_until_stop(&s);
-	CHECK("NewControl stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
+	CHECK("CloseDialog stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
 
 	PUT(&s, APP(&s), 0xAA5A, 0x4E75);
 	eng_start(&s, APP(&s), 0);
@@ -251,7 +251,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	const char *p_pbopen = strstr(report, "0xA000  todo      count=1  PBOpenSync");
 	const char *p_newgest = strstr(report, "0xA3AD  todo      count=1  NewGestalt");
 	const char *p_badget = strstr(report, "0xA546  todo      count=1  INVALID_GetTrapAddress");
-	const char *p_newwin = strstr(report, "0xA954  todo      count=1  NewControl");
+	const char *p_newwin = strstr(report, "0xA982  todo      count=1  CloseDialog");
 	const char *p_absent = strstr(report, "0xAA5A  absent    count=1  CodeFragmentDispatch");
 	const char *p_gettrap = strstr(report, "0xA146  classic   count=3  GetTrapAddress");
 	const char *p_drawstr = strstr(report, "0xA884  darling   count=2  DrawString");
@@ -263,7 +263,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("PBOpenSync classified as todo", p_pbopen != NULL);
 	CHECK("NewGestalt classified as todo", p_newgest != NULL);
 	CHECK("INVALID_GetTrapAddress classified as todo", p_badget != NULL);
-	CHECK("NewControl counted 1 time", p_newwin != NULL);
+	CHECK("CloseDialog counted 1 time", p_newwin != NULL);
 	CHECK("0xAA5A absent CodeFragmentDispatch counted 1 time", p_absent != NULL);
 	CHECK("GetTrapAddress counted 3 times", p_gettrap != NULL);
 	CHECK("68k-patched DrawString counted 2 times", p_drawstr != NULL);
@@ -272,8 +272,8 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("SetToolTrapAddress classified as classic", p_settool != NULL);
 
 	/* Verify not-yet-done/unimplemented traps sort before implemented traps, and descending by count within each group */
-	CHECK("Delay (todo count=4) before NewControl (todo count=1)", p_hpurge && p_newwin && p_hpurge < p_newwin);
-	CHECK("todo/absent traps (NewControl, PBOpenSync, NewGestalt, INVALID_GetTrapAddress, absent) before GetTrapAddress",
+	CHECK("Delay (todo count=4) before CloseDialog (todo count=1)", p_hpurge && p_newwin && p_hpurge < p_newwin);
+	CHECK("todo/absent traps (CloseDialog, PBOpenSync, NewGestalt, INVALID_GetTrapAddress, absent) before GetTrapAddress",
 		p_newwin && p_pbopen && p_newgest && p_badget && p_absent && p_gettrap
 		&& p_newwin < p_gettrap && p_pbopen < p_gettrap && p_newgest < p_gettrap
 		&& p_badget < p_gettrap && p_absent < p_gettrap);
@@ -325,7 +325,7 @@ static void test_stderr_default(void)
 		setenv("DARLING_M68K_TRACE", "traps", 1);
 		if (!setup(&s, CLASSIC_MODEL_68030))
 			_exit(2);
-		PUT(&s, APP(&s), 0xA954, 0x4E75);
+		PUT(&s, APP(&s), 0xA982, 0x4E75);
 		eng_start(&s, APP(&s), 0);
 		run_until_stop(&s);
 		teardown(&s);
@@ -339,7 +339,7 @@ static void test_stderr_default(void)
 	waitpid(pid, &status, 0);
 	CHECK("stderr default: child exited 0 and wrote trap report",
 		WIFEXITED(status) && WEXITSTATUS(status) == 0 && strstr(buf, "m68k-trace: traps") != NULL
-		&& strstr(buf, "0xA954  todo      count=1  NewControl") != NULL);
+		&& strstr(buf, "0xA982  todo      count=1  CloseDialog") != NULL);
 }
 
 int main(void)

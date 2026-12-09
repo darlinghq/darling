@@ -5,21 +5,32 @@
 #include <stddef.h>
 #include <string.h>
 
+#include <stdlib.h>
+
+#include "../LaunchCFMApp/cfm_mixedmode.h"
 #include "classic_be.h"
+#include "classic_callback.h"
 #include "classic_events.h"
 #include "classic_internal.h"
 #include "classic_trapaddr.h"
 #include "emu_m68k.h"
 
 enum { REG_BLOCK_BYTES = CLASSIC_PAGE_SIZE };
+enum { NEST_MAX = 8 };  /* 68k routines that Toolbox calls have called back at once (a filter procedure that opens an alert, ...) */
 
 struct run {
 	struct classic_launch *l;
+	const struct classic_host *host;
 	m68k_ctx *ctx;
-	uint8_t *regs;      /* the register block in guest memory (struct m68k_regs, big-endian) */
+	uint8_t *regs;      /* the register block in guest memory (struct m68k_regs, big-endian) that m68k_run runs: the nested call's while one runs */
 	uint32_t regs_at;
 	FILE *err;
 	const char *path;
+	unsigned depth;     /* nested calls of 68k routines in progress (run_call68k) */
+	struct {
+		uint8_t *regs;
+		uint32_t regs_at;
+	} nest[NEST_MAX];   /* their register blocks, mapped when first needed */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -150,9 +161,179 @@ static void start_registers(struct run *r)
 	classic_put32(r->regs + offsetof(struct m68k_regs, vbr), 0);
 }
 
+/* The ways the engine's run ends */
+enum { PUMP_RETURN, PUMP_EXIT, PUMP_FAIL };
+
+/* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
+   entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
+static int pump(struct run *r)
+{
+	for (;;) {
+		uint32_t event = m68k_run(r->ctx, r->regs_at, CLASSIC_RUN_BUDGET);
+		uint32_t pc = reg32(r, offsetof(struct m68k_regs, pc));
+
+		switch (M68K_EVENT_KIND(event)) {
+		case M68K_EVENT_NATIVE: {
+			int served = serve_native(r, M68K_EVENT_ARG(event));
+
+			if (served == 1)
+				continue;
+			if (served == -1)
+				return PUMP_EXIT;
+			if (served == 0)
+				report_stub(r, M68K_EVENT_ARG(event));
+			return PUMP_FAIL;
+		}
+		case M68K_EVENT_RETURN:
+			return PUMP_RETURN;
+		case M68K_EVENT_POLL:
+			classic_events_refresh_keymap();
+			continue;
+		case M68K_EVENT_HALT:
+			stop(r, "the application executed STOP with nothing to wake it", pc);
+			return PUMP_FAIL;
+		case M68K_EVENT_FAULT:
+			fprintf(r->err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc 0x%08x\n", r->path,
+				m68k_fault_address(r->ctx), (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE) ? "write" : "read",
+				M68K_EVENT_ARG(event) & 0xFFu, pc);
+			return PUMP_FAIL;
+		default:
+			stop(r, "the engine ended the run unexpectedly", pc);
+			return PUMP_FAIL;
+		}
+	}
+}
+
+/* ---- 68k routines called by the Toolbox (classic_callback.h) ---- */
+
+/* The stack slot of a Pascal parameter or result: a byte or a word takes a word (Inside Macintosh volume I, "Using Assembly Language";
+   Mixed Mode Manager, the 68k stack-based convention), a long takes 4 bytes; a byte is the high-order one of its word. */
+static unsigned slot_of(unsigned size)
+{
+	return size <= 2 ? 2 : 4;
+}
+
+static void put_sized(const struct classic_glue_env *env, uint32_t at, unsigned size, uint32_t v)
+{
+	uint8_t *p = cg_host(env, at);
+
+	if (size == 1)
+		*p = (uint8_t)v;
+	else if (size == 2)
+		classic_put16(p, (uint16_t)v);
+	else
+		classic_put32(p, v);
+}
+
+static uint32_t get_sized(const struct classic_glue_env *env, uint32_t at, unsigned size)
+{
+	const uint8_t *p = cg_host(env, at);
+
+	return size == 1 ? *p : size == 2 ? classic_get16(p) : classic_get32(p);
+}
+
+static uint32_t narrow(uint32_t v, unsigned size)
+{
+	return size == 1 ? v & 0xFFu : size == 2 ? v & 0xFFFFu : v;
+}
+
+/* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
+   (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
+   parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
+   longs; register-based: in the registers it names), and a return from the routine ends the nested run. Blocks the routine reads or fills
+   go on its stack, so that it reaches them with 24-bit addressing too. */
+static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	struct run *r = ctx;
+	const struct classic_glue_env *env = &r->l->env;
+	struct cfm_procinfo info;
+	struct m68k_regs *regs;
+	uint8_t *saved_regs = r->regs;
+	uint32_t saved_at = r->regs_at, sp, result_at = 0, words[CFM_MM_MAX_PARAMS] = { 0 }, copies[CFM_MM_MAX_PARAMS] = { 0 };
+	unsigned i, k;
+	int st;
+
+	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
+		return "the procedure information of the routine is not one that is served";
+	if (r->depth >= NEST_MAX)
+		return "68k routines are called back from the Toolbox too deeply nested";
+	if (r->nest[r->depth].regs == NULL
+		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &r->nest[r->depth].regs, &r->nest[r->depth].regs_at))
+		return "no memory for the engine's registers";
+	regs = (struct m68k_regs *)r->nest[r->depth].regs;
+	memcpy(regs, saved_regs, sizeof *regs);
+	sp = classic_get32((const uint8_t *)&regs->a[7]);
+	for (i = 0; i < info.count && i < CFM_MM_MAX_PARAMS; i++)
+		words[i] = args[i];
+	for (k = 0; k < nbufs; k++) {
+		sp = (sp - bufs[k].size) & ~1u;
+		memcpy(cg_host(env, sp), bufs[k].host, bufs[k].size);
+		words[bufs[k].arg] = copies[k] = sp;
+	}
+	switch (info.convention) {
+	case CFM_CONV_PASCAL:
+		if (info.result_size != 0) {
+			sp -= slot_of(info.result_size);
+			put_sized(env, sp, slot_of(info.result_size), 0);
+			result_at = sp;
+		}
+		for (i = 0; i < info.count; i++) {
+			sp -= slot_of(info.size[i]);
+			if (info.size[i] == 1)
+				*cg_host(env, sp) = (uint8_t)words[i];
+			else
+				put_sized(env, sp, info.size[i], narrow(words[i], info.size[i]));
+		}
+		break;
+	case CFM_CONV_C:
+	case CFM_CONV_THINK_C:
+		for (i = info.count; i > 0; i--) {
+			sp -= 4;
+			classic_put32(cg_host(env, sp), narrow(words[i - 1], info.size[i - 1]));
+		}
+		break;
+	case CFM_CONV_REGISTER:
+		for (i = 0; i < info.count; i++)
+			classic_put32((uint8_t *)(info.reg[i] < 4 ? &regs->d[info.reg[i]] : &regs->a[info.reg[i] - 4]), narrow(words[i], info.size[i]));
+		break;
+	default:
+		return "the procedure information is not a convention that a 68k routine takes";
+	}
+	sp -= 4;
+	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
+	classic_put32((uint8_t *)&regs->a[7], sp);
+	classic_put32((uint8_t *)&regs->pc, proc);
+	r->regs = (uint8_t *)regs;
+	r->regs_at = r->nest[r->depth].regs_at;
+	r->depth++;
+	st = pump(r);
+	r->depth--;
+	r->regs = saved_regs;
+	r->regs_at = saved_at;
+	if (st == PUMP_EXIT)
+		exit(0);  /* ExitToShell ends the process, from inside a routine called back as from the application itself */
+	if (st != PUMP_RETURN)
+		exit(CLASSIC_EXIT_FAILURE);  /* already reported */
+	for (k = 0; k < nbufs; k++)
+		if (!bufs[k].read_only)
+			memcpy(bufs[k].host, cg_host(env, copies[k]), bufs[k].size);
+	*result = 0;
+	if (info.result_size != 0) {
+		if (info.convention == CFM_CONV_PASCAL)
+			*result = get_sized(env, result_at, info.result_size == 1 ? 1 : info.result_size);
+		else if (info.convention == CFM_CONV_REGISTER)
+			*result = narrow(classic_get32((const uint8_t *)(info.result_reg < 4 ? &regs->d[info.result_reg] : &regs->a[info.result_reg - 4])),
+				info.result_size);
+		else
+			*result = narrow(classic_get32((const uint8_t *)&regs->d[0]), info.result_size);
+	}
+	return NULL;
+}
+
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
-	struct run r = { .l = l, .err = err, .path = path };
+	struct run r = { .l = l, .host = host, .err = err, .path = path };
 	struct classic_error e;
 	int status;
 
@@ -175,46 +356,17 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		return CLASSIC_EXIT_FAILURE;
 	}
 	start_registers(&r);
-	for (;;) {
-		uint32_t event = m68k_run(r.ctx, r.regs_at, CLASSIC_RUN_BUDGET);
-		uint32_t pc = reg32(&r, offsetof(struct m68k_regs, pc));
-
-		switch (M68K_EVENT_KIND(event)) {
-		case M68K_EVENT_NATIVE: {
-			int served = serve_native(&r, M68K_EVENT_ARG(event));
-
-			if (served == 1)
-				continue;
-			if (served == -1) {
-				status = 0;
-				goto done;
-			}
-			if (served == 0)
-				report_stub(&r, M68K_EVENT_ARG(event));
-			status = CLASSIC_EXIT_FAILURE;
-			goto done;
-		}
-		case M68K_EVENT_RETURN:
-			status = 0;
-			goto done;
-		case M68K_EVENT_POLL:
-			classic_events_refresh_keymap();
-			continue;
-		case M68K_EVENT_HALT:
-			status = stop(&r, "the application executed STOP with nothing to wake it", pc);
-			goto done;
-		case M68K_EVENT_FAULT:
-			fprintf(err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc 0x%08x\n", path,
-				m68k_fault_address(r.ctx), (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE) ? "write" : "read",
-				M68K_EVENT_ARG(event) & 0xFFu, pc);
-			status = CLASSIC_EXIT_FAILURE;
-			goto done;
-		default:
-			status = stop(&r, "the engine ended the run unexpectedly", pc);
-			goto done;
-		}
+	l->env.call68k = run_call68k;
+	l->env.call_ctx = &r;
+	switch (pump(&r)) {
+	case PUMP_FAIL:
+		status = CLASSIC_EXIT_FAILURE;
+		break;
+	default:
+		status = 0;
 	}
-done:
+	l->env.call68k = NULL;
+	l->env.call_ctx = NULL;
 	m68k_destroy(r.ctx);
 	return status;
 }

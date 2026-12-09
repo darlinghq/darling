@@ -57,6 +57,16 @@ void *classic_glue_import_data(const char *name)
 	return (void *)(uintptr_t)(import_host != NULL ? cfm_native_find_in_toolbox((void *)(uintptr_t)import_host, name) : NULL);
 }
 
+/* A 68K routine that a Toolbox function calls through a procedure pointer the 68K code gave (classic_callback.h) runs on the engine of
+   Mixed Mode, nested in the 68K call that is being served */
+static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	(void)bufs;  /* 32-bit addressing: the native routine's blocks are reachable as they are */
+	(void)nbufs;
+	return cfm_mm68k_call_code(ctx, proc, proc_info, args, result);
+}
+
 /* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves
    with its own functions (a 68k launch's Memory Manager and shadow ports, `own`) is not used here, where memory and ports are Carbon's.
    Any other trap is served by the routine of its name (classic_trapcall). */
@@ -67,7 +77,7 @@ static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], ui
 
 	if (g != NULL && !g->own) {
 		/* a guest address is a host address in this process */
-		const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm) };
+		const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
 
 		classic_glue_serve(g, &genv, d, a, args_at, popped);
 		return 1;
