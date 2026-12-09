@@ -117,6 +117,11 @@ static void test_freetype(void)
 	CHECK(FT_Load_Glyph(face, gi, FT_LOAD_NO_BITMAP) == 0, "FT_Load_Glyph");
 	FT_GlyphSlot slot = face->glyph;
 	CHECK(slot->format == FT_GLYPH_FORMAT_OUTLINE && slot->outline.n_points > 4, "outline: %d points, %d contours", slot->outline.n_points, slot->outline.n_contours);
+	// the contour ends: 'A' has an outer contour and the hole of its counter, whose last points are the last of the outline
+	CHECK(slot->outline.n_contours == 2 && slot->outline.contours != NULL && slot->outline.contours[0] > 0 &&
+		slot->outline.contours[0] < slot->outline.contours[1] && slot->outline.contours[1] == slot->outline.n_points - 1,
+		"outline contour ends: %d, %d", slot->outline.n_contours > 0 ? slot->outline.contours[0] : -1,
+		slot->outline.n_contours > 1 ? slot->outline.contours[1] : -1);
 	CHECK(slot->advance.x > 15 * 64 && slot->advance.x < 30 * 64, "advance %ld", slot->advance.x);
 	const FT_Pos x0 = slot->outline.points[0].x;
 	FT_Outline_Translate(&slot->outline, 64, 0);
@@ -383,15 +388,15 @@ static void make_tiff(void)
 	memcpy(t, "II*\0", 4); put32(t + 4, 8);
 	static const unsigned short tags[][4] = {
 		{ 256, 3, 1, 2 }, { 257, 3, 1, 2 }, { 258, 3, 3, 0 }, { 259, 3, 1, 1 }, { 262, 3, 1, 2 },
-		{ 273, 4, 1, 0 }, { 277, 3, 1, 3 }, { 278, 3, 1, 2 }, { 279, 4, 1, 12 }, { 305, 2, 5, 0 },
+		{ 273, 4, 1, 0 }, { 277, 3, 1, 3 }, { 278, 3, 1, 2 }, { 279, 4, 1, 12 }, { 305, 2, 5, 0 }, { 318, 5, 2, 0 },
 	};
 	const unsigned n = sizeof(tags) / sizeof(tags[0]);
 	unsigned char* d = t + 8; put16(d, n); d += 2;
-	const unsigned extra = 8 + 2 + n * 12 + 4, bps_at = extra, sw_at = extra + 6, data_at = extra + 12;
+	const unsigned extra = 8 + 2 + n * 12 + 4, bps_at = extra, sw_at = extra + 6, data_at = extra + 12, wp_at = data_at + 12;
 	for (unsigned i = 0; i < n; i++, d += 12) {
 		put16(d, tags[i][0]); put16(d + 2, tags[i][1]); put32(d + 4, tags[i][2]);
 		unsigned v = tags[i][3];
-		if (tags[i][0] == 258) v = bps_at; else if (tags[i][0] == 273) v = data_at; else if (tags[i][0] == 305) v = sw_at;
+		if (tags[i][0] == 258) v = bps_at; else if (tags[i][0] == 273) v = data_at; else if (tags[i][0] == 305) v = sw_at; else if (tags[i][0] == 318) v = wp_at;
 		if (tags[i][1] == 3 && tags[i][2] == 1) put16(d + 8, v); else put32(d + 8, v);
 	}
 	put32(d, 0);
@@ -399,7 +404,9 @@ static void make_tiff(void)
 	memcpy(t + sw_at, "test", 5);
 	static const unsigned char px[12] = { 255,0,0, 0,255,0, 0,0,255, 255,255,255 };
 	memcpy(t + data_at, px, 12);
-	tiff_size = data_at + 12;
+	// the white point: two rationals (3127/10000 and 3290/10000)
+	put32(t + wp_at, 3127); put32(t + wp_at + 4, 10000); put32(t + wp_at + 8, 3290); put32(t + wp_at + 12, 10000);
+	tiff_size = wp_at + 16;
 }
 static struct membuf g_tiff;
 static tmsize_t tiff_read(thandle_t h, void* buf, tmsize_t n) { struct membuf* m = h; if (m->pos + n > m->size) n = m->size - m->pos; memcpy(buf, m->data + m->pos, n); m->pos += n; return n; }
@@ -432,6 +439,9 @@ static void test_tiff(void)
 	CHECK(TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &w) && TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &h) && w == 2 && h == 2, "TIFFGetField size %ux%u", w, h);
 	CHECK(TIFFGetField(tif, TIFFTAG_BITSPERSAMPLE, &bps) && TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &spp) && bps == 8 && spp == 3, "TIFFGetField %u bits, %u samples", bps, spp);
 	CHECK(TIFFGetField(tif, TIFFTAG_SOFTWARE, &sw) && sw && strcmp(sw, "test") == 0, "TIFFGetField string %s", sw ? sw : "(null)");
+	float* white = NULL;
+	CHECK(TIFFGetField(tif, TIFFTAG_WHITEPOINT, &white) && white && white[0] > 0.3126f && white[0] < 0.3128f && white[1] > 0.3289f && white[1] < 0.3291f,
+		"TIFFGetField array of floats %g %g", white ? white[0] : -1.f, white ? white[1] : -1.f);
 	uint32_t raster[4];
 	CHECK(TIFFReadRGBAImageOriented(tif, w, h, raster, ORIENTATION_TOPLEFT, 0) == 1 && raster[0] == 0xff0000ffu && raster[3] == 0xffffffffu, "TIFFReadRGBAImageOriented %08x %08x", raster[0], raster[3]);
 	TIFFClose(tif);

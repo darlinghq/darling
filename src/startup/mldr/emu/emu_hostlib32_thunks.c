@@ -135,6 +135,36 @@ static int tiff_type_size(int type)
 	}
 }
 
+// The guest's copy of an array of `count` elements of `size` bytes that TIFFGetField returned a pointer to, in the
+// guest's byte order: the library's own array is in the host's, and the library goes on using it. A big-endian guest
+// gets the copy (in the arena, kept until a later call needs the slot); the host's array is given to a little-endian
+// one as it is.
+struct tiff_array { uint32_t guest; };
+static struct tiff_array g_tiff_arrays[64];
+static unsigned g_tiff_array_next;
+static pthread_mutex_t g_tiff_arrays_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t tiff_guest_array(const void* host, size_t count, size_t size)
+{
+	if (emu_hostlib32_guest_abi() == EMU_HL_ABI_I386 || size <= 1 || count == 0 || count > (1u << 20))
+		return 0;
+	pthread_mutex_lock(&g_tiff_arrays_lock);
+	struct tiff_array* slot = &g_tiff_arrays[g_tiff_array_next++ % (sizeof(g_tiff_arrays) / sizeof(g_tiff_arrays[0]))];
+	if (slot->guest != 0)
+		(void)emu_arena32_free(slot->guest, true);
+	slot->guest = emu_arena32_alloc((uint32_t)(count * size), 0);
+	const uint32_t guest = slot->guest;
+	if (guest != 0) {
+		uint8_t* out = (uint8_t*)(uintptr_t)guest;
+		const uint8_t* in = host;
+		for (size_t i = 0; i < count; i++)
+			for (size_t b = 0; b < size; b++)
+				out[i * size + b] = in[i * size + size - 1 - b];
+	}
+	pthread_mutex_unlock(&g_tiff_arrays_lock);
+	return guest;
+}
+
 static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 {
 	uint32_t a[6];
@@ -144,10 +174,19 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 	const uint32_t tag = a[1];
 	int kind[4] = { TIFF_OUT_NONE, TIFF_OUT_NONE, TIFF_OUT_NONE, TIFF_OUT_NONE };
 	int size[4] = { 0, 0, 0, 0 };
+	// the elements a pointer output points to: their size, and how many (a fixed number, the count the first output
+	// gives, or, for the colour maps, one for each value of a sample)
+	enum { COUNT_NONE, COUNT_FIXED, COUNT_FIRST, COUNT_SAMPLE_VALUES };
+	int elem[4] = { 0, 0, 0, 0 }, count_how[4] = { COUNT_NONE, COUNT_NONE, COUNT_NONE, COUNT_NONE };
+	int fixed_count[4] = { 0, 0, 0, 0 };
 	switch (tag) {
 	case 320: // ColorMap: three uint16_t**
 	case 301: // TransferFunction: one or three uint16_t**
 		kind[0] = kind[1] = kind[2] = TIFF_OUT_POINTER;
+		for (int i = 0; i < 3; i++) {
+			elem[i] = 2;
+			count_how[i] = COUNT_SAMPLE_VALUES;
+		}
 		break;
 	case 297: case 321: case 336: case 530: // PageNumber, HalftoneHints, DotRange, YCbCrSubsampling: two uint16_t*
 		kind[0] = kind[1] = TIFF_OUT_SCALAR;
@@ -173,8 +212,15 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 			kind[0] = TIFF_OUT_SCALAR;
 			size[0] = rc == -3 ? 4 : 2; // TIFF_VARIABLE2: a uint32_t count
 			kind[1] = TIFF_OUT_POINTER;
+			elem[1] = type == 2 ? 0 : vsize;
+			count_how[1] = COUNT_FIRST;
 		} else if (type == 2 || rc > 1 || rc == -1) { // ASCII, fixed arrays, TIFF_VARIABLE
 			kind[0] = TIFF_OUT_POINTER;
+			if (type != 2 && rc > 1) {
+				elem[0] = vsize;
+				count_how[0] = COUNT_FIXED;
+				fixed_count[0] = rc;
+			}
 		} else {
 			kind[0] = TIFF_OUT_SCALAR;
 			size[0] = vsize;
@@ -199,6 +245,25 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 				out[b] = in[emu_hostlib32_guest_abi() == EMU_HL_ABI_I386 ? b : size[i] - 1 - b];
 		} else {
 			uint32_t v = (uint32_t)cells[i];
+			size_t count = 0;
+			if (count_how[i] == COUNT_FIXED) {
+				count = (size_t)fixed_count[i];
+			} else if (count_how[i] == COUNT_FIRST && kind[0] == TIFF_OUT_SCALAR && cells[0] != TIFF_CELL_UNSET) {
+				count = size[0] == 4 ? (uint32_t)cells[0] : (uint16_t)cells[0];
+			} else if (count_how[i] == COUNT_SAMPLE_VALUES) {
+				// BitsPerSample, which the colour map's length depends on
+				uint64_t bps_cell = 0;
+				const uint64_t bp[8] = { (uint64_t)(uintptr_t)tif, 258, (uint64_t)(uintptr_t)&bps_cell };
+				const uint64_t fpz[8] = { 0 };
+				(void)emu_host_invoke(host_fn, bp, fpz, NULL, 0);
+				const unsigned bits = (uint16_t)bps_cell;
+				count = bits > 0 && bits <= 16 ? (size_t)1 << bits : 0;
+			}
+			if (elem[i] > 1 && count > 0 && cells[i] != 0 && cells[i] < EMU_GUEST32_TOP) {
+				const uint32_t copy = tiff_guest_array((const void*)(uintptr_t)cells[i], count, (size_t)elem[i]);
+				if (copy != 0)
+					v = copy;
+			}
 			if (cells[i] >= EMU_GUEST32_TOP) {
 				// a string in the library's read-only data
 				if (emu_dlsym32_intern_string((const char*)(uintptr_t)cells[i], &v) != 0)
