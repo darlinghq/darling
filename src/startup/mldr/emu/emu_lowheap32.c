@@ -199,6 +199,16 @@ size_t emu_lowheap32_footprint(void)
 	return __atomic_load_n(&g_footprint, __ATOMIC_RELAXED);
 }
 
+void emu_lowheap32_host_alloc_begin(void)
+{
+	t_in_low_mmap++;
+}
+
+void emu_lowheap32_host_alloc_end(void)
+{
+	t_in_low_mmap--;
+}
+
 static inline int use_low(void)
 {
 	return __atomic_load_n(&g_enabled, __ATOMIC_ACQUIRE) && t_in_low_mmap == 0;
