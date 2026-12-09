@@ -103,12 +103,28 @@ Boolean QDPortIsLive(const struct QDPort *port)
 	return false;
 }
 
-// The BitMap pointer CopyBits receives for a port is the address of its PixMap.
+// A BitMap that stands for a color port: the portBits field of a color port holds the handle of its pixel map in the place of
+// baseAddr and the two high bits of portVersion (0xC000) in the place of rowBytes, so a program that passes
+// (BitMap *) &port->portBits, or a BitMap of its own with a pixel map handle in baseAddr and the two high bits of rowBytes
+// set, means that pixel map. Reference: Inside Macintosh: Imaging With QuickDraw, CGrafPort (portPixMap, portVersion).
+// QUIRK: only the two high bits of rowBytes are looked at, so 0xFFFF or 0xC001 name a handle as 0xC000 does. The documentation
+// gives 0xC000 (the portVersion of a color port). Evidence is an inference (tier 5, needs maintainer approval): a program
+// written for the system builds such a BitMap on its stack with the rest of rowBytes left at whatever the stack holds (the
+// color it just read, here), and the system takes it for a handle. Test: tests/src/qd_copybits_port_bits.c
+// (quirk_only_the_two_high_bits_count)
+static Boolean bits_is_pixmap_handle(const BitMap *b)
+{
+	return b && b->baseAddr && (b->rowBytes & 0xC000) == 0xC000;
+}
+
+// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above).
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
 		if ((const void *) &p->pixMap == bits)
 			return p;
+	if (bits_is_pixmap_handle((const BitMap *) bits))
+		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
 	return NULL;
 }
 
@@ -926,6 +942,13 @@ static Boolean surf_open(struct Surf *s, const BitMap *b)
 		return true;
 	if (!b)
 		return false;
+	// The pixel map of a port that is not one of ours (a pixel map the program made)
+	if (bits_is_pixmap_handle(b)) {
+		PixMapHandle handle = (PixMapHandle) b->baseAddr;
+		if (!*handle)
+			return false;
+		b = (const BitMap *) *handle;
+	}
 	memset(&s->tmp, 0, sizeof(s->tmp));
 	s->p = &s->tmp;
 	if (b->rowBytes < 0) {
