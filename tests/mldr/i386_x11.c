@@ -145,6 +145,11 @@ static void test_window(void)
 	CHECK(r == Success && type == XA_CARDINAL && format == 32 && count == 3 && got && got[0] == 7 &&
 		got[1] == 0x12345678 && (unsigned long)got[2] == 0xffffffffUL, "32-bit property: %lu items", count);
 	XFree(data);
+	// the atoms of several names (an array of names in, an array of atoms out)
+	char* names[3] = { "_I386_TEST", "_I386_TEST_TWO", "WM_DELETE_WINDOW" };
+	Atom atoms[3] = { 0, 0, 0 };
+	CHECK(XInternAtoms(dpy, names, 3, False, atoms) != 0 && atoms[0] == prop && atoms[1] != 0 && atoms[1] != atoms[0] &&
+		atoms[2] == del, "XInternAtoms: %lu %lu %lu", atoms[0], atoms[1], atoms[2]);
 	XChangeProperty(dpy, win, prop, XA_STRING, 8, PropModeReplace, (const unsigned char*)"bytes", 5);
 	data = NULL;
 	r = XGetWindowProperty(dpy, win, prop, 0, 16, True, AnyPropertyType, &type, &format, &count, &after, &data);
