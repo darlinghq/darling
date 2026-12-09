@@ -90,7 +90,22 @@ static void addKeyParameters(EventRef event, CGEventRef cgEvent)
 	if (length > 0)
 	{
 		UInt8 macChar = 0;
-		CFStringRef string = CFStringCreateWithCharactersNoCopy(NULL, text, 1, kCFAllocatorNull);
+		UniChar macText = text[0];
+
+		// The arrow, function and editing keys are reported by the window system as private-use characters (the NS*FunctionKey
+		// ones, which are the Unicode text of such a key). Their Mac character code, the one of the constants of Events.h
+		// (kLeftArrowCharCode 28, kHomeCharCode 1, kFunctionKeyCharCode 16, ...), is the control character that the key types by
+		// default, which CoreGraphics knows for the key code.
+		if (macText >= 0xF700 && macText <= 0xF8FF)
+		{
+			UniChar control[4];
+			CGKeyCode keyCode = (CGKeyCode) CGEventGetIntegerValueField(cgEvent, kCGKeyboardEventKeycode);
+
+			if (_CGKeyCharacters(keyCode, 0, kCGKeyCharactersDefault, control, sizeof(control) / sizeof(control[0])) > 0)
+				macText = control[0];
+		}
+
+		CFStringRef string = CFStringCreateWithCharactersNoCopy(NULL, &macText, 1, kCFAllocatorNull);
 
 		// A character the Mac Roman encoding has no place for stays 0
 		if (string)
