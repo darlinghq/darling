@@ -397,8 +397,86 @@ static void menu_rows(struct sc *s)
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
 }
 
+/* ---- Operating System traps: the registers an OS trap takes, and what it leaves in them ---- */
+
+struct regs_out { uint32_t d0, a0, d1, a1; };
+
+/* Runs the OS trap `word` with D0 and A0 (and the other registers the dispatcher saves, which must come back) as given. */
+static struct regs_out os_trap(struct sc *s, uint16_t word, uint32_t d0, uint32_t a0)
+{
+	struct regs_out o;
+
+	eng_start(s, APP(s), 0);
+	classic_mock_last.fn = NULL;
+	set32(s, R_D(0), d0);
+	set32(s, R_A(0), a0);
+	PUT(s, APP(s), word, 0x4E75);
+	run(s);
+	CHECK("the application returned with the stack balanced", returned(s) && reg32(s, R_A(7)) == s->e.img.a7);
+	CHECK("D1 and A1 are as the caller had them", reg32(s, R_D(1)) == s->e.init_d[1] && reg32(s, R_A(1)) == s->e.init_a[1]);
+	o.d0 = reg32(s, R_D(0));
+	o.a0 = reg32(s, R_A(0));
+	o.d1 = reg32(s, R_D(1));
+	o.a1 = reg32(s, R_A(1));
+	return o;
+}
+
+/* Memory Manager traps on handles and pointers that need no account of the partition. They take A0 (handle or pointer) and D0, and an
+   error comes back in D0 (IM: Memory, "Result codes": the trap's own error, which is also in MemErr). */
+static void memory_traps(struct sc *s)
+{
+	struct regs_out o;
+	static const struct { const char *name; uint16_t word; } handle_only[] = {
+		{ "HPurge", 0xA049 }, { "HNoPurge", 0xA04A }, { "HSetRBit", 0xA067 }, { "HClrRBit", 0xA068 }, { "MoveHHi", 0xA064 },
+	};
+	unsigned i;
+
+	for (i = 0; i < sizeof handle_only / sizeof handle_only[0]; i++) {
+		classic_mock_memerr = 0;
+		o = os_trap(s, handle_only[i].word, 0x77777777, ptr_at(s, 3));
+		CHECK(handle_only[i].name, SAW(handle_only[i].name, (intptr_t)ptr_at(s, 3)) && o.d0 == 0);
+		classic_mock_memerr = -109;
+		o = os_trap(s, handle_only[i].word, 0x77777777, ptr_at(s, 3));
+		CHECK(handle_only[i].name, o.d0 == 0xFFFFFF93u);  /* nilHandleErr: D0 is the result code */
+	}
+	classic_mock_memerr = 0;
+	classic_mock_ret = 0x1234;
+	o = os_trap(s, 0xA021, 0x55555555, ptr_at(s, 4));
+	CHECK("GetPtrSize: the pointer in A0, the size in D0", SAW("GetPtrSize", (intptr_t)ptr_at(s, 4)) && o.d0 == 0x1234);
+	classic_mock_memerr = -111;
+	classic_mock_ret = 0;
+	o = os_trap(s, 0xA021, 0x55555555, ptr_at(s, 4));
+	CHECK("GetPtrSize: an error replaces the size in D0", o.d0 == 0xFFFFFF91u);
+	classic_mock_memerr = 0;
+	classic_mock_ret = (int8_t)0x80;  /* a locked handle */
+	o = os_trap(s, 0xA069, 0x55555555, ptr_at(s, 5));
+	CHECK("HGetState: the handle in A0, the flags byte in D0", SAW("HGetState", (intptr_t)ptr_at(s, 5)) && (o.d0 & 0xFF) == 0x80);
+	o = os_trap(s, 0xA06A, 0xFFFFFF80u, ptr_at(s, 5));
+	CHECK("HSetState: the flags byte of D0 arrives as a signed byte", SAW("HSetState", (intptr_t)ptr_at(s, 5), -128) && o.d0 == 0);
+	classic_mock_ret = (intptr_t)ptr_at(s, 6);
+	o = os_trap(s, 0xA128, 0x55555555, ptr_at(s, 7));
+	CHECK("RecoverHandle: the pointer in A0, the handle in A0", SAW("RecoverHandle", (intptr_t)ptr_at(s, 7)) && o.a0 == ptr_at(s, 6) && o.d0 == 0);
+	classic_mock_ret = 0;
+	classic_mock_memerr = -49;  /* memBCErr: not a block */
+	o = os_trap(s, 0xA128, 0x55555555, ptr_at(s, 7));
+	CHECK("RecoverHandle: NIL and the error when the pointer is no block", o.a0 == 0 && o.d0 == 0xFFFFFFCFu);
+	classic_mock_memerr = 0;
+	o = os_trap(s, 0xA040, 0x00004000, 0xA0A0A0A0u);
+	CHECK("ReserveMem: the byte count in D0", SAW("ReserveMem", 0x4000) && o.d0 == 0);
+}
+
+/* Font Manager: the family number and name calls */
+static void font_rows(struct sc *s)
+{
+	static const struct row rows[] = {
+		{ "GetFNum", 0xA900, 'n', "PP" }, { "GetFontName", 0xA8FF, 'n', "WP" }, { "RealFont", 0xA902, 'B', "WW" },
+	};
+
+	check_rows(s, rows, sizeof rows / sizeof rows[0]);
+}
+
 typedef void (*scenario)(struct sc *);
-static const scenario scenarios[] = { tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows };
+static const scenario scenarios[] = { memory_traps, tool_utils, handles_and_strings, quickdraw_rows, resource_rows, menu_rows, font_rows };
 
 int main(void)
 {

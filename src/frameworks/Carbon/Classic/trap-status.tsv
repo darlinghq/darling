@@ -276,6 +276,19 @@ GetCPixel	darling
 SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
+# The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
+# resize or empty a block (SetPtrSize, ReallocateHandle, EmptyHandle, NewEmptyHandle) would leave the partition charge wrong without a
+# wrapper in classic_mem.c; MaxBlock, PurgeSpace and StackSpace report Darling's fixed figure or the host stack, not the partition's or the 68k's.
+GetPtrSize	darling
+HGetState	darling
+HSetState	darling
+HPurge	darling
+HNoPurge	darling
+HSetRBit	darling
+HClrRBit	darling
+RecoverHandle	darling
+MoveHHi	darling
+ReserveMem	darling
 # The Resource Manager calls on resource handles and open resource files (Darling's Resources.cpp). The current resource file and ResLoad
 # are low-memory globals that the mirror (classic_mirror.h) keeps equal to Carbon's around every trap. OpenResFile, CreateResFile and OpenRFPerm
 # take a file name relative to the default directory: they need the classic File Manager's path resolution and stay todo.
@@ -345,6 +358,11 @@ SetItemMark	darling		sign=ok
 SetItemStyle	darling		sign=ok
 SetMenuBar	darling
 SetMenuItemText	darling		sign=ok
+# The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics and
+# FMSwapFont take records with data pointers and stay todo.
+GetFNum	darling
+GetFontName	darling
+RealFont	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a
