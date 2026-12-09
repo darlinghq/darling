@@ -40,20 +40,39 @@
 #define SIMD_SMIN(a, b) ((b) < (a) ? (b) : (a))
 #define SIMD_SMAX(a, b) ((a) < (b) ? (b) : (a))
 
-/* Integer and floating-point vectors: min, max, clamp and reductions. */
-#define SIMD_COMMON_ANY(V, S, N)                                              \
-SIMD_FN V simd_min(V x, V y) { return __builtin_elementwise_min(x, y); }      \
-SIMD_FN V simd_max(V x, V y) { return __builtin_elementwise_max(x, y); }      \
+/*
+ * Element-wise min and max. Newer clang deprecates __builtin_elementwise_min
+ * and _max for floating-point vectors in favour of the minnum and maxnum
+ * builtins (a NaN operand yields the other operand in both), while older
+ * clang only has the former. Integer vectors keep the plain builtins.
+ */
+#if defined(__has_builtin)
+#  if __has_builtin(__builtin_elementwise_minnum) && __has_builtin(__builtin_elementwise_maxnum)
+#    define SIMD_FMIN(x, y) __builtin_elementwise_minnum(x, y)
+#    define SIMD_FMAX(x, y) __builtin_elementwise_maxnum(x, y)
+#  endif
+#endif
+#ifndef SIMD_FMIN
+#  define SIMD_FMIN(x, y) __builtin_elementwise_min(x, y)
+#  define SIMD_FMAX(x, y) __builtin_elementwise_max(x, y)
+#endif
+#define SIMD_IMIN(x, y) __builtin_elementwise_min(x, y)
+#define SIMD_IMAX(x, y) __builtin_elementwise_max(x, y)
+
+/* Integer and floating-point vectors: min, max, clamp and reductions. MN and MX are the element-wise min and max. */
+#define SIMD_COMMON_ANY(V, S, N, MN, MX)                                      \
+SIMD_FN V simd_min(V x, V y) { return MN(x, y); }                            \
+SIMD_FN V simd_max(V x, V y) { return MX(x, y); }                            \
 SIMD_FN V simd_clamp(V x, V lo, V hi) {                                       \
-    return __builtin_elementwise_min(__builtin_elementwise_max(x, lo), hi);   \
+    return MN(MX(x, lo), hi);                                                 \
 }                                                                             \
 SIMD_FN S simd_reduce_add(V x) { return SIMD_SUM##N(x); }                     \
 SIMD_FN S simd_reduce_min(V x) { return SIMD_MIN##N(x, SIMD_SMIN); }          \
 SIMD_FN S simd_reduce_max(V x) { return SIMD_MIN##N(x, SIMD_SMAX); }
 
 /* Floating-point vectors. */
-#define SIMD_COMMON_FLOAT(V, S, N)                                      \
-SIMD_COMMON_ANY(V, S, N)                                                      \
+#define SIMD_COMMON_FLOAT(V, S, N)                                            \
+SIMD_COMMON_ANY(V, S, N, SIMD_FMIN, SIMD_FMAX)                                \
 SIMD_FN V simd_abs(V x) { return __builtin_elementwise_abs(x); }              \
 SIMD_FN V simd_sign(V x) {                                                    \
     return __builtin_convertvector((x < (S)0), V)                             \
@@ -66,7 +85,7 @@ SIMD_FN V simd_step(V edge, V x) {                                            \
 }                                                                             \
 SIMD_FN V simd_fract(V x) {                                                   \
     V f = x - __builtin_elementwise_floor(x);                                 \
-    return __builtin_elementwise_min(f, (V)(S)SIMD_BELOW_ONE_##S);            \
+    return SIMD_FMIN(f, (V)(S)SIMD_BELOW_ONE_##S);                            \
 }                                                                             \
 SIMD_FN V simd_mix(V x, V y, V t) { return x + (y - x) * t; }                 \
 SIMD_FN V simd_smoothstep(V e0, V e1, V x) {                                  \
@@ -85,12 +104,12 @@ SIMD_COMMON_FLOAT(simd_double2, double, 2)
 SIMD_COMMON_FLOAT(simd_double3, double, 3)
 SIMD_COMMON_FLOAT(simd_double4, double, 4)
 
-SIMD_COMMON_ANY(simd_int2, int, 2)
-SIMD_COMMON_ANY(simd_int3, int, 3)
-SIMD_COMMON_ANY(simd_int4, int, 4)
-SIMD_COMMON_ANY(simd_uint2, unsigned int, 2)
-SIMD_COMMON_ANY(simd_uint3, unsigned int, 3)
-SIMD_COMMON_ANY(simd_uint4, unsigned int, 4)
+SIMD_COMMON_ANY(simd_int2, int, 2, SIMD_IMIN, SIMD_IMAX)
+SIMD_COMMON_ANY(simd_int3, int, 3, SIMD_IMIN, SIMD_IMAX)
+SIMD_COMMON_ANY(simd_int4, int, 4, SIMD_IMIN, SIMD_IMAX)
+SIMD_COMMON_ANY(simd_uint2, unsigned int, 2, SIMD_IMIN, SIMD_IMAX)
+SIMD_COMMON_ANY(simd_uint3, unsigned int, 3, SIMD_IMIN, SIMD_IMAX)
+SIMD_COMMON_ANY(simd_uint4, unsigned int, 4, SIMD_IMIN, SIMD_IMAX)
 
 SIMD_FN simd_int2 simd_abs(simd_int2 x) { return __builtin_elementwise_abs(x); }
 SIMD_FN simd_int3 simd_abs(simd_int3 x) { return __builtin_elementwise_abs(x); }
@@ -122,5 +141,9 @@ SIMD_COMMON_SCALAR(double)
 #undef SIMD_COMMON_SCALAR
 #undef SIMD_COMMON_FLOAT
 #undef SIMD_COMMON_ANY
+#undef SIMD_FMIN
+#undef SIMD_FMAX
+#undef SIMD_IMIN
+#undef SIMD_IMAX
 
 #endif
