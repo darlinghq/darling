@@ -80,6 +80,11 @@ Assemble and link `dynarmic-interval-timer-guest.S` using the static smoke
 commands. The guest checks invalid timer pointers, arms a one-shot real timer,
 receives SIGALRM, and queries the expired timer. Expect status 56.
 
+Use the static smoke commands with `dynarmic-sigsuspend-guest.S` to test
+signal delivery during a mask change. It checks pending SIGUSR1, timer-driven
+SIGALRM, and the original mask in both the handler frame and the resumed guest.
+Expect status 57.
+
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.

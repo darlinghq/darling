@@ -212,6 +212,39 @@ bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info)
 	return true;
 }
 
+long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info)
+{
+	uint64_t mask;
+	if (mask_size != sizeof(mask))
+		return -EINVAL;
+	if (!emu_arm64_vm_read(vm, mask_address, &mask, sizeof(mask), false))
+		return -EFAULT;
+
+	// Block native delivery between checking the captured records and entering
+	// the atomic mask replacement in rt_sigsuspend.
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return -errno;
+	const uint64_t previous = thread->mask;
+	thread->mask = mask & ~(signal_bit(SIGKILL) | signal_bit(SIGSTOP));
+	for (;;) {
+		while (emu_arm64_signal_pending(thread, info)) {
+			if (emu_arm64_signal_get_action(info->si_signo, action))
+				return 0;
+			if (!action->handler)
+				raise(info->si_signo);
+		}
+
+		const uint64_t host_mask = thread->mask | atomic_load(&thread->captured);
+		if (syscall(SYS_rt_sigsuspend, &host_mask, sizeof(host_mask)) < 0 && errno != EINTR) {
+			const int error = errno;
+			emu_arm64_signal_set_mask(thread, previous);
+			return -error;
+		}
+	}
+}
+
 static bool on_signal_stack(const struct emu_arm64_sigstack* stack, uintptr_t sp)
 {
 	return stack->size && !(stack->flags & ARM64_SS_AUTODISARM) &&

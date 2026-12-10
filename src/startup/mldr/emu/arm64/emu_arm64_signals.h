@@ -46,6 +46,9 @@ long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_
 	uintptr_t old_action, size_t mask_size);
 bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info);
 bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action);
+// On success the guest mask stays temporary and the caller enters the handler.
+long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info);
 void emu_arm64_signal_fatal(int signum) __attribute__((noreturn));
 
 long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,

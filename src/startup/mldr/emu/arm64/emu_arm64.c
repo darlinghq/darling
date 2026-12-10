@@ -892,14 +892,14 @@ static void load_backend(void)
 }
 
 static bool deliver_signal(struct emu_arm64_thread* thread, struct darling_emu_arm64_state* state,
-	const struct emu_arm64_sigaction* action, const siginfo_t* info)
+	const struct emu_arm64_sigaction* action, const siginfo_t* info, uint64_t return_mask)
 {
 	const uint64_t old_mask = thread->signals.mask;
 	const uint64_t bit = UINT64_C(1) << (info->si_signo - 1);
 	if (old_mask & bit)
 		return false;
 	if (!emu_arm64_signal_frame(&guest_vm, &thread->signals.stack, state, action, info,
-		old_mask, (uintptr_t)elfcalls->signal_return))
+		return_mask, (uintptr_t)elfcalls->signal_return))
 		return false;
 	uint64_t new_mask = old_mask | action->mask;
 	if (!(action->flags & SA_NODEFER))
@@ -947,7 +947,7 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				emu_arm64_signal_set_mask(&thread->signals, thread->signals.mask);
 				continue;
 			}
-			if (!deliver_signal(thread, state, &action, &info))
+			if (!deliver_signal(thread, state, &action, &info, thread->signals.mask))
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
 		}
 		const struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
@@ -957,12 +957,19 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 			continue;
 		const int signum = guest_fault_signal(&stop, &info);
 		if (signum && emu_arm64_signal_get_action(signum, &action) &&
-			deliver_signal(thread, state, &action, &info))
+			deliver_signal(thread, state, &action, &info, thread->signals.mask))
 			continue;
 		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
 			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
 			return stop;
-		if (state->x[8] == 139) { // rt_sigreturn
+		if (state->x[8] == 133) { // rt_sigsuspend
+			const uint64_t return_mask = thread->signals.mask;
+			long error = emu_arm64_signal_suspend(&guest_vm, &thread->signals,
+				state->x[0], state->x[1], &action, &info);
+			state->x[0] = error ? error : -EINTR;
+			if (!error && !deliver_signal(thread, state, &action, &info, return_mask))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
+		} else if (state->x[8] == 139) { // rt_sigreturn
 			uint64_t mask;
 			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask) ||
 				!emu_arm64_signal_set_mask(&thread->signals, mask))
