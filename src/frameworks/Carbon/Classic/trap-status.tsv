@@ -574,6 +574,8 @@ TESetText	darling
 TEGetText	darling
 NewWindow	darling	a window in the application's own storage (classic_windows.c)	fn=classic_NewWindow ptrs=none
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
+NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
+GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
 ShowHide	darling		ptrs=none

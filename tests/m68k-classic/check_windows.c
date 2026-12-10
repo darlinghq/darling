@@ -23,7 +23,7 @@ static const struct classic_glue_env env;  /* guest address = host address */
 static struct {
 	void *new_storage, *get_storage, *disposed, *storage_at_dispose;
 	int16_t get_id;
-	unsigned new_calls, disposed_calls, kind_calls, ref_con_calls;
+	unsigned new_calls, disposed_calls, kind_calls, ref_con_calls, color;
 	void *kind_window, *ref_con_window;
 	int16_t kind;
 	int32_t ref_con;
@@ -62,11 +62,27 @@ static uint8_t *make_window(uint8_t id)
 	return w;
 }
 
+/* The window definition function of the application: classic_windows_bind gives the resolver to _HISetClassicWindowDefinitions, and the mock
+   creators send wNew through the thunk it resolves, as Darling's newClassicWindow does before the window is returned. */
+typedef uint8_t (*resolver_fn)(int16_t proc_id, void **proc, uint32_t *cls, uint32_t *attributes);
+typedef int32_t (*wdef_fn)(int16_t var_code, void *window, int16_t message, int32_t param);
+static resolver_fn resolver;
+static wdef_fn wdef_proc;
+static uint32_t wdef_arg;
+static unsigned wdef_calls;
+
+static void send_wnew(void *window)
+{
+	if (wdef_proc)
+		wdef_proc(0, window, 3 /* wNew */, 0);
+}
+
 static void *mock_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
 	(void)bounds; (void)title; (void)visible; (void)proc; (void)behind; (void)go_away; (void)ref_con;
 	seen.new_storage = storage;
 	seen.new_calls++;
+	send_wnew(next_window);
 	return next_window;
 }
 
@@ -75,7 +91,35 @@ static void *mock_GetNewWindow(int16_t id, void *storage, void *behind)
 	(void)behind;
 	seen.get_id = id;
 	seen.get_storage = storage;
+	send_wnew(next_window);
 	return next_window;
+}
+
+static void *mock_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	seen.color = 1;
+	return mock_NewWindow(storage, bounds, title, visible, proc, behind, go_away, ref_con);
+}
+
+static void *mock_GetNewCWindow(int16_t id, void *storage, void *behind)
+{
+	seen.color = 1;
+	return mock_GetNewWindow(id, storage, behind);
+}
+
+static void mock_SetClassicWindowDefinitions(void *r) { resolver = (resolver_fn)r; }
+static void *mock_GetResource(uint32_t type, int16_t id) { static uint8_t master[4]; (void)type; (void)id; classic_put32(master, 0x00100000u); return master; }
+static void mock_HLock(void *h) { (void)h; }
+static void mock_HNoPurge(void *h) { (void)h; }
+
+static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)bufs; (void)nbufs;
+	wdef_arg = args[1];
+	wdef_calls++;
+	*result = 0;
+	return NULL;
 }
 
 static void mock_DisposeWindow(void *window)
@@ -127,7 +171,8 @@ void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
-		E(NewWindow), E(GetNewWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow) };
+		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
+		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -217,6 +262,24 @@ int main(void)
 	CHECK("GetNewWindow: the storage is the window", classic_GetNewWindow(128, s3, NULL) == s3 && seen.get_id == 128 && seen.get_storage == s3
 		&& classic_alias_window(s3) == w3 && memcmp(s3, w3, RECORD) == 0);
 
+	/* the color calls are the same, with a color window made behind them */
+	classic_alias_remove(w3);
+	seen.color = 0;
+	next_window = w2;
+	CHECK("NewCWindow: the storage is the window", classic_NewCWindow(s2, NULL, NULL, 1, 0, NULL, 1, 0) == s2 && seen.color == 1
+		&& seen.new_storage == s2 && classic_alias_window(s2) == w2 && memcmp(s2, w2, RECORD) == 0);
+	CHECK("NewCWindow: with a NIL storage the application gets Darling's window", classic_NewCWindow(NULL, NULL, NULL, 1, 0, NULL, 1, 0) == w2
+		&& classic_alias_storage(w2) == s2);
+	classic_alias_remove(w2);
+	seen.color = 0;
+	next_window = w3;
+	CHECK("GetNewCWindow: the storage is the window", classic_GetNewCWindow(129, s3, NULL) == s3 && seen.color == 1 && seen.get_id == 129
+		&& seen.get_storage == s3 && classic_alias_window(s3) == w3);
+	CHECK("a refused color window is NIL and has no entry", (next_window = NULL, classic_NewCWindow(s2, NULL, NULL, 1, 0, NULL, 1, 0) == NULL)
+		&& classic_alias_window(s2) == NULL);
+	classic_alias_remove(w3);
+	classic_alias_add(s3, w3);
+
 	set_event(UPDATE_EVT, w1);
 	memset(event, 0, EVENT);
 	CHECK("GetNextEvent: an update event's message is the storage", classic_GetNextEvent(0xFFFF, event) == 1 && classic_get32(event + 2) == g(s1));
@@ -281,6 +344,7 @@ int main(void)
 	classic_put32(s1 + REF_CON, 0x12345678u + 1);
 	classic_alias_before();
 	CHECK("before: a write after a sync is seen", seen.ref_con_calls == 2 && (uint32_t)seen.ref_con == 0x12345679u);
+
 	classic_DisposeWindow(w1);
 
 	/* CloseWindow */
@@ -353,6 +417,45 @@ int main(void)
 		CHECK("a table that cannot grow: the earlier windows still map", classic_alias_window(ss[0]) == ws[0] && classic_alias_window(ss[MANY - 1]) == ws[MANY - 1]);
 		next_window = ws[made];
 		CHECK("a table that can grow again takes the window", classic_NewWindow(ss[made], NULL, NULL, 1, 0, NULL, 1, 0) == ss[made]);
+	}
+
+	/* the window definition function of the application gets the storage in its wNew message, whichever call makes the window */
+	{
+		static struct classic_glue_env wdef_env;
+		uint8_t *ww = make_window(77);
+		void *proc = NULL;
+		uint32_t cls, attributes;
+		unsigned i;
+		static const char *const name[4] = { "NewWindow", "GetNewWindow", "NewCWindow", "GetNewCWindow" };
+		uint8_t *storage_of_call[4];
+
+		wdef_env.call68k = mock_call68k;
+		classic_windows_bind(&wdef_env, low);
+		CHECK("the resolver is given to the window system", resolver != NULL);
+		CHECK("a definition function of the application's resource chain resolves", resolver && resolver(2 << 4, &proc, &cls, &attributes) == 1 && proc != NULL);
+		wdef_proc = (wdef_fn)proc;
+		for (i = 0; i < 4; i++)
+			storage_of_call[i] = carve(RECORD);
+		for (i = 0; i < 4; i++) {
+			char what[128];
+			uint8_t *st = storage_of_call[i];
+
+			wdef_arg = 0;
+			wdef_calls = 0;
+			next_window = ww;
+			if (i == 0)
+				classic_NewWindow(st, NULL, NULL, 1, 2 << 4, NULL, 1, 0);
+			else if (i == 1)
+				classic_GetNewWindow(128, st, NULL);
+			else if (i == 2)
+				classic_NewCWindow(st, NULL, NULL, 1, 2 << 4, NULL, 1, 0);
+			else
+				classic_GetNewCWindow(129, st, NULL);
+			snprintf(what, sizeof what, "%s: the definition function's wNew message names the application's storage", name[i]);
+			CHECK(what, wdef_calls == 1 && wdef_arg == g(st));
+			classic_alias_remove(ww);
+		}
+		wdef_proc = NULL;
 	}
 
 	printf("%d checks, %d failures\n", checks, failures);

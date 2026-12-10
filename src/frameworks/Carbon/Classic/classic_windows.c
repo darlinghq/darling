@@ -18,6 +18,9 @@
 CLASSIC_LATE(void *, NewWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
+CLASSIC_LATE(void *, NewCWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
+CLASSIC_LATE(void *, GetNewCWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
@@ -62,28 +65,40 @@ static void forget(void *window)
 	classic_alias_remove(window);
 }
 
-/* The storage of the window that NewWindow or GetNewWindow is making: the window's definition function gets its wNew message before the
-   window is in the table */
+/* The storage of the window that a creator is making: the window's definition function gets its wNew message before the window is in the
+   table. NewWindow, GetNewWindow, NewCWindow and GetNewCWindow all make their window through the same resolver and definition function. */
 static void *storage_in_making;
 
-void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+static void *making(void *storage)
 {
-	void *window;
-
 	storage_in_making = storage;
-	window = NewWindow(storage, bounds, title, visible, proc, behind, go_away, ref_con);
+	return storage;
+}
+
+static void *made(void *storage, void *window)
+{
 	storage_in_making = NULL;
 	return register_window(storage, window);
 }
 
+void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	return made(storage, NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con));
+}
+
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 {
-	void *window;
+	return made(storage, GetNewWindow(id, making(storage), behind));
+}
 
-	storage_in_making = storage;
-	window = GetNewWindow(id, storage, behind);
-	storage_in_making = NULL;
-	return register_window(storage, window);
+void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	return made(storage, NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con));
+}
+
+void *classic_GetNewCWindow(int16_t id, void *storage, void *behind)
+{
+	return made(storage, GetNewCWindow(id, making(storage), behind));
 }
 
 /* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
