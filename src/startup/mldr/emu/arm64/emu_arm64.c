@@ -5,6 +5,7 @@
 
 #include "emu_arm64.h"
 #include "emu_arm64_backend.h"
+#include "emu_arm64_signals.h"
 #include "emu_arm64_vm.h"
 #include "../../loader.h"
 #include "../../elfcalls/dthreads.h"
@@ -64,6 +65,7 @@ struct emu_arm64_thread {
 	uintptr_t sp;
 	uint64_t tpidrro;
 	struct darling_thread_create_callbacks callbacks;
+	struct emu_arm64_signals signals;
 	bool worker;
 };
 
@@ -71,6 +73,7 @@ static __thread struct emu_arm64_thread* current_thread;
 static struct darling_emu_arm64_process* process;
 static __typeof__(darling_emu_arm64_create)* create_cpu;
 static __typeof__(darling_emu_arm64_run)* run_cpu;
+static __typeof__(darling_emu_arm64_interrupt)* interrupt_cpu;
 static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
 static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
 static __typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
@@ -219,6 +222,7 @@ struct arm64_elfcall_page {
 	struct sockaddr_un socket_address;
 	uint32_t stubs[ELFCALL_COUNT][4];
 	uint32_t callback_return;
+	uint32_t signal_return[2];
 };
 
 static const struct elf_calls* host_elfcalls;
@@ -254,6 +258,8 @@ uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls)
 	}
 
 	elfcalls->callback_return = 0xd4000001; // svc #0
+	elfcalls->signal_return[0] = 0xd2801168; // mov x8, #139 (rt_sigreturn)
+	elfcalls->signal_return[1] = 0xd4000001; // svc #0
 
 	long error = emu_arm64_vm_protect(&guest_vm, guest, size, PROT_READ | PROT_EXEC);
 	if (error < 0) {
@@ -283,8 +289,12 @@ static struct emu_arm64_thread* make_thread(bool tls)
 	thread->memory.publish_tsd = publish_tsd;
 	const struct darling_emu_arm64_memory memory = {&thread->memory, read_guest, write_guest, exchange_guest};
 	thread->memory.cpu = create_cpu(process, &memory);
-	if (thread->memory.cpu)
+	if (thread->memory.cpu) {
+		atomic_init(&thread->signals.captured, 0);
+		thread->signals.cpu = thread->memory.cpu;
+		thread->signals.interrupt = interrupt_cpu;
 		return thread;
+	}
 	if (thread->memory.tsd_slot)
 		emu_arm64_vm_unmap(&guest_vm, thread->memory.tsd_slot - EMU_ARM64_TSD_SLOT_OFFSET, EMU_ARM64_PAGE_SIZE);
 	free(thread);
@@ -354,6 +364,7 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return create_thread(state);
 	case ELFCALL_INDEX(darling_thread_terminate):
 		if (current_thread->worker) {
+			emu_arm64_signal_adopt(NULL);
 			release_thread(current_thread);
 			current_thread = NULL;
 		}
@@ -715,19 +726,18 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
-	case 135: { // rt_sigprocmask, Linux LP64 mask (kernel ABI, not libc sigset_t)
-		uint64_t set, old;
-		if (x[3] != sizeof(set))
-			return -EINVAL;
-		if ((x[1] && !emu_arm64_vm_read(&guest_vm, x[1], &set, sizeof(set), false)) ||
-			(x[2] && !emu_arm64_vm_access(&guest_vm, x[2], sizeof(old), PROT_WRITE)))
-			return -EFAULT;
-		long result = io_result(syscall(SYS_rt_sigprocmask, (int)x[0],
-			x[1] ? &set : NULL, x[2] ? &old : NULL, sizeof(set)));
-		if (result == 0 && x[2] && !emu_arm64_vm_write(&guest_vm, x[2], &old, sizeof(old)))
-			return -EFAULT;
-		return result;
-	}
+	case 129: // kill
+		return io_result(kill((pid_t)x[0], (int)x[1]));
+	case 131: // tgkill
+		return io_result(syscall(SYS_tgkill, (pid_t)x[0], (pid_t)x[1], (int)x[2]));
+	case 132: // sigaltstack
+		return emu_arm64_signal_stack(&guest_vm, &current_thread->signals.stack,
+			state->sp, x[0], x[1]);
+	case 134: // rt_sigaction
+		return emu_arm64_signal_action(&guest_vm, (int)x[0], x[1], x[2], x[3]);
+	case 135: // rt_sigprocmask
+		return emu_arm64_signal_procmask(&guest_vm, &current_thread->signals,
+			(int)x[0], x[1], x[2], x[3]);
 	case 168: { // getcpu
 		unsigned int cpu, node;
 		long result = io_result(syscall(SYS_getcpu, x[0] ? &cpu : NULL, x[1] ? &node : NULL, NULL));
@@ -820,11 +830,12 @@ static void load_backend(void)
 	__typeof__(darling_emu_arm64_create_process)* create_process = dlsym(backend, "darling_emu_arm64_create_process");
 	create_cpu = dlsym(backend, "darling_emu_arm64_create");
 	run_cpu = dlsym(backend, "darling_emu_arm64_run");
+	interrupt_cpu = dlsym(backend, "darling_emu_arm64_interrupt");
 	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
 	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
 	publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
-		!create_process || !create_cpu || !run_cpu || !destroy_cpu || !invalidate_cpu || !publish_tsd) {
+		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu || !publish_tsd) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}
@@ -840,27 +851,92 @@ static void load_backend(void)
 	guest_vm.invalidate = invalidate_code;
 }
 
+static bool deliver_signal(struct emu_arm64_thread* thread, struct darling_emu_arm64_state* state,
+	const struct emu_arm64_sigaction* action, const siginfo_t* info)
+{
+	const uint64_t old_mask = thread->signals.mask;
+	const uint64_t bit = UINT64_C(1) << (info->si_signo - 1);
+	if (old_mask & bit)
+		return false;
+	if (!emu_arm64_signal_frame(&guest_vm, &thread->signals.stack, state, action, info,
+		old_mask, (uintptr_t)elfcalls->signal_return))
+		return false;
+	uint64_t new_mask = old_mask | action->mask;
+	if (!(action->flags & SA_NODEFER))
+		new_mask |= bit;
+	return emu_arm64_signal_set_mask(&thread->signals, new_mask);
+}
+
+static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo_t* info)
+{
+	switch (stop->reason) {
+	case DARLING_EMU_ARM64_FETCH_FAULT:
+	case DARLING_EMU_ARM64_READ_FAULT:
+	case DARLING_EMU_ARM64_WRITE_FAULT:
+		info->si_signo = SIGSEGV;
+		info->si_code = emu_arm64_vm_access(&guest_vm, stop->address, 1, PROT_NONE)
+			? SEGV_ACCERR : SEGV_MAPERR;
+		break;
+	case DARLING_EMU_ARM64_BREAKPOINT:
+		info->si_signo = SIGTRAP;
+		info->si_code = TRAP_BRKPT;
+		break;
+	case DARLING_EMU_ARM64_ILLEGAL:
+		info->si_signo = SIGILL;
+		info->si_code = ILL_ILLOPC;
+		break;
+	default:
+		return 0;
+	}
+	info->si_addr = (void*)stop->address;
+	return info->si_signo;
+}
+
 static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
 {
 	struct emu_arm64_thread* thread = current_thread;
 	state->tpidr = thread->tpidr;
 	state->tpidrro = thread->tpidrro;
 	for (;;) {
+		struct emu_arm64_sigaction action;
+		siginfo_t info = {0};
+		if (emu_arm64_signal_pending(&thread->signals, &info)) {
+			if (!emu_arm64_signal_get_action(info.si_signo, &action)) {
+				if (!action.handler)
+					raise(info.si_signo);
+				emu_arm64_signal_set_mask(&thread->signals, thread->signals.mask);
+				continue;
+			}
+			if (!deliver_signal(thread, state, &action, &info))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
+		}
 		const struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
 		thread->tpidr = state->tpidr;
 		thread->tpidrro = state->tpidrro;
 		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)
 			continue;
+		const int signum = guest_fault_signal(&stop, &info);
+		if (signum && emu_arm64_signal_get_action(signum, &action) &&
+			deliver_signal(thread, state, &action, &info))
+			continue;
 		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
 			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
 			return stop;
-		state->x[0] = linux_syscall(state);
+		if (state->x[8] == 139) { // rt_sigreturn
+			uint64_t mask;
+			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask) ||
+				!emu_arm64_signal_set_mask(&thread->signals, mask))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_READ_FAULT, 0, state->sp };
+		} else {
+			state->x[0] = linux_syscall(state);
+		}
 	}
 }
 
 void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)
 {
 	current_thread = thread;
+	emu_arm64_signal_adopt(&thread->signals);
 	thread->sp = sp;
 }
 
@@ -876,6 +952,17 @@ static uint64_t invoke_thread_callback(uintptr_t entry, uintptr_t arg1, uintptr_
 		_exit(1);
 	}
 	return state.x[0];
+}
+
+uint64_t emu_arm64_get_guest_signal_mask(void)
+{
+	return current_thread->signals.mask;
+}
+
+void emu_arm64_set_guest_signal_mask(uint64_t mask)
+{
+	if (!emu_arm64_signal_set_mask(&current_thread->signals, mask))
+		abort();
 }
 
 void emu_arm64_thread_rpc_guard(int fd)
@@ -924,14 +1011,11 @@ static void stop_thread(struct darling_emu_arm64_state state)
 	case DARLING_EMU_ARM64_FETCH_FAULT:
 	case DARLING_EMU_ARM64_READ_FAULT:
 	case DARLING_EMU_ARM64_WRITE_FAULT:
-		raise(SIGSEGV);
-		break;
+		emu_arm64_signal_fatal(SIGSEGV);
 	case DARLING_EMU_ARM64_BREAKPOINT:
-		raise(SIGTRAP);
-		break;
+		emu_arm64_signal_fatal(SIGTRAP);
 	case DARLING_EMU_ARM64_ILLEGAL:
-		raise(SIGILL);
-		break;
+		emu_arm64_signal_fatal(SIGILL);
 	case DARLING_EMU_ARM64_INTERRUPTED:
 		// run_guest handles interruptions before returning.
 		break;

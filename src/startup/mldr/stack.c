@@ -263,9 +263,10 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 		target_elfcalls = emu_elfcalls_get_trampoline_table(&_elfcalls);
 #endif
 	#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
-	if (lr->emulated_arm64)
-		elfcalls_value = lr->has_dylinker ? emu_arm64_elfcalls(&_elfcalls) : 0;
-	else
+	if (lr->emulated_arm64) {
+		const uintptr_t arm64_elfcalls = emu_arm64_elfcalls(&_elfcalls);
+		elfcalls_value = lr->has_dylinker ? arm64_elfcalls : 0;
+	} else
 #endif
 		elfcalls_value = (unsigned long)(uintptr_t)target_elfcalls;
 #endif

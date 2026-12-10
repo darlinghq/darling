@@ -62,3 +62,22 @@ to the parent.
 The ordinary pthread path requires Linux `futex_waitv`. The current backend
 supports caller-allocated pthread objects. Workqueues, signal delivery,
 general ELF symbol calls, and arm64e require further support.
+
+## Guest signals
+
+Assemble and link `dynarmic-signal-guest.S` using the static smoke commands
+above. The guest installs Linux ARM64 signal actions, handles SIGUSR1 and a
+synchronous breakpoint on an alternate stack, and receives two instances of
+a masked realtime signal after unblocking it. The handlers edit the saved
+general register state and resume through `rt_sigreturn`. Expect status 47.
+
+Assemble and link `dynarmic-darwin-signal-guest.S` using the dynamic smoke
+commands. With an ARM64 libSystem and a darlingserver that supports ARM64
+Mach thread state, it installs a Darwin SIGUSR1 handler and calls `raise`.
+The handler observes the Darwin signal number and returns to the guest.
+Expect status 48. This exercises the libsystem_kernel signal path and the
+server exchange of ARM64 thread and NEON state.
+
+The probes cover delivery at guest execution boundaries and return from
+handlers. Guest syscall restart behavior under signals and other realtime
+signal APIs are outside these probes.
