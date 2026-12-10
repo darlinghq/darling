@@ -575,6 +575,7 @@ NewWindow	darling	a window in the application's own storage (classic_windows.c)	
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
+ShowHide	darling		ptrs=none
 SelectWindow	darling		ptrs=none
 FrontWindow	darling		fn=classic_FrontWindow ptrs=none
 DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
