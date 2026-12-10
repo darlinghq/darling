@@ -68,8 +68,8 @@ GetResource	darling	Resource Manager over Darling's Resources.cpp	fn24=classic24
 Get1Resource	darling		fn24=classic24_Get1Resource
 ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResource
 ResError	darling
-PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	ptrs=ioNamePtr
-PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
+PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	fn=classic_PBHCreateSync ptrs=ioNamePtr
+PBHOpenSync	darling		fn=classic_PBHOpenSync ptrs=ioNamePtr,ioBuffer
 PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
 PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
@@ -394,30 +394,55 @@ SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kep
 GetFNum	darling
 GetFontName	darling
 RealFont	darling
-# The File Manager's low-level OS traps that Darling's FileManagerHFS.cpp has on a parameter block (A0 the block, D0 the result). ptrs= names the
-# pointer fields of the record the call uses: the name, the buffer, and for Rename the new name in ioMisc. The old-style traps without the HFS
-# flag (PBOpen, PBCreate, PBDelete, PBGetFInfo, PBSetFInfo, PBRename, PBGetVol, PBSetVol) have no Darling function: Darling's HFS calls read
-# ioDirID, which the old blocks do not have. The HFSDispatch selector calls, the asynchronous forms, PBEject, PBOffLine and PBMountVol are todo.
+# The File Manager's low-level OS traps on a parameter block (A0 the block, D0 the result). ptrs= names the pointer fields of the record the call
+# uses: the name, the buffer, and for Rename the new name in ioMisc. Darling's FileManagerHFS.cpp names an item by volume, directory ID and name;
+# the calls that take a working directory reference number, a volume reference number or the default directory are the classic layer's
+# classic_files.c, which turns the volume specification into a directory ID (the classic layer's working directory table) and calls
+# FileManagerHFS: the old-style traps without the HFS flag (PBOpen, PBCreate, PBDelete, PBGetFInfo, PBSetFInfo, PBRename, PBGetVol, PBSetVol,
+# PBEject), the PBH calls, the HFSDispatch working directory calls (PBOpenWD, PBCloseWD, PBGetWDInfo) and the volume calls. The asynchronous
+# forms, PBOffLine, PBMountVol and the HFSDispatch selectors that Darling's FileManagerHFS does not have are todo.
 PBReadSync	darling		ptrs=ioNamePtr,ioBuffer
-PBHOpenRFSync	darling		ptrs=ioNamePtr,ioBuffer
+PBHOpenRFSync	darling		fn=classic_PBHOpenRFSync ptrs=ioNamePtr,ioBuffer
 PBSetEOFSync	darling		ptrs=ioNamePtr
 PBGetEOFSync	darling		ptrs=ioNamePtr
 PBSetFPosSync	darling		ptrs=ioNamePtr
 PBGetFPosSync	darling		ptrs=ioNamePtr
 PBAllocateSync	darling		ptrs=ioNamePtr
 PBFlushFileSync	darling		ptrs=ioNamePtr
-PBFlushVolSync	darling		ptrs=ioNamePtr
-PBGetVInfoSync	darling		ptrs=ioNamePtr
+PBFlushVolSync	darling		fn=classic_PBFlushVolSync ptrs=ioNamePtr
+PBGetVInfoSync	darling		fn=classic_PBGetVInfoSync ptrs=ioNamePtr
 PBUnmountVol	darling		ptrs=ioNamePtr
-PBHGetVInfoSync	darling		ptrs=ioNamePtr
-PBHDeleteSync	darling		ptrs=ioNamePtr
-PBHGetFInfoSync	darling		ptrs=ioNamePtr
-PBHSetFInfoSync	darling		ptrs=ioNamePtr
-PBHRstFLockSync	darling		ptrs=ioNamePtr
-PBHSetFLockSync	darling		ptrs=ioNamePtr
+PBHGetVInfoSync	darling		fn=classic_PBHGetVInfoSync ptrs=ioNamePtr
+PBHDeleteSync	darling		fn=classic_PBHDeleteSync ptrs=ioNamePtr
+PBHGetFInfoSync	darling		fn=classic_PBHGetFInfoSync ptrs=ioNamePtr
+PBHSetFInfoSync	darling		fn=classic_PBHSetFInfoSync ptrs=ioNamePtr
+PBHRstFLockSync	darling		fn=classic_PBHRstFLockSync ptrs=ioNamePtr
+PBHSetFLockSync	darling		fn=classic_PBHSetFLockSync ptrs=ioNamePtr
 PBHGetVolSync	darling		ptrs=ioNamePtr
-PBHSetVolSync	darling		ptrs=ioNamePtr
-PBHRenameSync	darling		ptrs=ioNamePtr,ioMisc
+PBHSetVolSync	darling		fn=classic_PBHSetVolSync ptrs=ioNamePtr
+PBHRenameSync	darling		fn=classic_PBHRenameSync ptrs=ioNamePtr,ioMisc
+PBOpenSync	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_PBOpenSync ptrs=ioNamePtr,ioBuffer
+PBOpenRFSync	darling		fn=classic_PBOpenRFSync ptrs=ioNamePtr,ioBuffer
+PBOpenDFSync	darling		fn=classic_PBOpenDFSync ptrs=ioNamePtr,ioBuffer
+PBCreateSync	darling		fn=classic_PBCreateSync ptrs=ioNamePtr
+PBDeleteSync	darling		fn=classic_PBDeleteSync ptrs=ioNamePtr
+PBRenameSync	darling		fn=classic_PBRenameSync ptrs=ioNamePtr,ioMisc
+PBGetFInfoSync	darling		fn=classic_PBGetFInfoSync ptrs=ioNamePtr
+PBSetFInfoSync	darling		fn=classic_PBSetFInfoSync ptrs=ioNamePtr
+PBSetFLockSync	darling		fn=classic_PBSetFLockSync ptrs=ioNamePtr
+PBRstFLockSync	darling		fn=classic_PBRstFLockSync ptrs=ioNamePtr
+PBGetVolSync	darling		fn=classic_PBGetVolSync ptrs=ioNamePtr
+PBSetVolSync	darling		fn=classic_PBSetVolSync ptrs=ioNamePtr
+PBEject	darling	the startup volume cannot be taken away (GUESS F2)	fn=classic_PBEject ptrs=ioNamePtr
+PBOpenWDSync	darling	the classic layer's working directory table	fn=classic_PBOpenWDSync ptrs=ioNamePtr
+PBCloseWDSync	darling		fn=classic_PBCloseWDSync ptrs=ioNamePtr
+PBGetWDInfoSync	darling		fn=classic_PBGetWDInfoSync ptrs=ioNamePtr
+PBGetCatInfoSync	darling		fn=classic_PBGetCatInfoSync ptrs=ioNamePtr
+PBSetCatInfoSync	darling		fn=classic_PBSetCatInfoSync ptrs=ioNamePtr
+PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
+PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
+PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
+PBGetFCBInfoSync	darling		ptrs=ioNamePtr
 # The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
 # classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
 # see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.

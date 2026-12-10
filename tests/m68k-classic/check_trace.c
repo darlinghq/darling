@@ -221,10 +221,10 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("absent slot stopped at _Unimplemented stub", !returned(&s) && s.e.stopped != 0);
 
 	/* Shared-slot unmapped OS variants must stay todo, never inherit their slot winner's status. */
-	PUT(&s, APP(&s), 0xA000, 0x4E75);
+	PUT(&s, APP(&s), 0xA400, 0x4E75);
 	eng_start(&s, APP(&s), 0);
 	run_until_stop(&s);
-	CHECK("PBOpenSync stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
+	CHECK("PBOpenAsync stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
 
 	PUT(&s, APP(&s), 0xA3AD, 0x4E75);
 	eng_start(&s, APP(&s), 0);
@@ -248,7 +248,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 
 	/* Verify exact counts and names */
 	const char *p_hpurge = strstr(report, "0xA03B  todo      count=4  Delay");
-	const char *p_pbopen = strstr(report, "0xA000  todo      count=1  PBOpenSync");
+	const char *p_pbopen = strstr(report, "0xA400  todo      count=1  PBOpenAsync");
 	const char *p_newgest = strstr(report, "0xA3AD  todo      count=1  NewGestalt");
 	const char *p_badget = strstr(report, "0xA546  todo      count=1  INVALID_GetTrapAddress");
 	const char *p_newwin = strstr(report, "0xA982  todo      count=1  CloseDialog");
@@ -260,7 +260,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	const char *p_settool = strstr(report, "0xA647  classic   count=1  SetToolTrapAddress");
 
 	CHECK("Delay counted 4 times", p_hpurge != NULL);
-	CHECK("PBOpenSync classified as todo", p_pbopen != NULL);
+	CHECK("PBOpenAsync classified as todo", p_pbopen != NULL);
 	CHECK("NewGestalt classified as todo", p_newgest != NULL);
 	CHECK("INVALID_GetTrapAddress classified as todo", p_badget != NULL);
 	CHECK("CloseDialog counted 1 time", p_newwin != NULL);
@@ -273,7 +273,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 
 	/* Verify not-yet-done/unimplemented traps sort before implemented traps, and descending by count within each group */
 	CHECK("Delay (todo count=4) before CloseDialog (todo count=1)", p_hpurge && p_newwin && p_hpurge < p_newwin);
-	CHECK("todo/absent traps (CloseDialog, PBOpenSync, NewGestalt, INVALID_GetTrapAddress, absent) before GetTrapAddress",
+	CHECK("todo/absent traps (CloseDialog, PBOpenAsync, NewGestalt, INVALID_GetTrapAddress, absent) before GetTrapAddress",
 		p_newwin && p_pbopen && p_newgest && p_badget && p_absent && p_gettrap
 		&& p_newwin < p_gettrap && p_pbopen < p_gettrap && p_newgest < p_gettrap
 		&& p_badget < p_gettrap && p_absent < p_gettrap);

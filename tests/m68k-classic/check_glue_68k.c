@@ -472,15 +472,15 @@ static void font_rows(struct sc *s)
 }
 
 /* File Manager OS traps on a parameter block (IM: Files, "Low-Level File Manager Routines"): A0 is the block, D0 the result code, which a
-   caller tests as a word. The routines are Darling's PB functions on the block in guest memory. */
+   caller tests as a word. The routines are Darling's PB functions on the block in guest memory, or (classic_) the classic layer's, which call them after turning a working directory number into a directory ID (classic_files.c). */
 static void file_traps(struct sc *s)
 {
 	static const struct { const char *name; uint16_t word; } pbs[] = {
 		{ "PBReadSync", 0xA002 }, { "PBSetEOFSync", 0xA012 }, { "PBGetEOFSync", 0xA011 }, { "PBSetFPosSync", 0xA044 },
-		{ "PBGetFPosSync", 0xA018 }, { "PBAllocateSync", 0xA010 }, { "PBFlushFileSync", 0xA045 }, { "PBFlushVolSync", 0xA013 },
-		{ "PBGetVInfoSync", 0xA007 }, { "PBUnmountVol", 0xA00E }, { "PBHGetVInfoSync", 0xA207 }, { "PBHDeleteSync", 0xA209 },
-		{ "PBHGetFInfoSync", 0xA20C }, { "PBHSetFInfoSync", 0xA20D }, { "PBHRenameSync", 0xA20B }, { "PBHOpenRFSync", 0xA20A },
-		{ "PBHRstFLockSync", 0xA242 }, { "PBHSetFLockSync", 0xA241 }, { "PBHGetVolSync", 0xA214 }, { "PBHSetVolSync", 0xA215 },
+		{ "PBGetFPosSync", 0xA018 }, { "PBAllocateSync", 0xA010 }, { "PBFlushFileSync", 0xA045 }, { "classic_PBFlushVolSync", 0xA013 },
+		{ "classic_PBGetVInfoSync", 0xA007 }, { "PBUnmountVol", 0xA00E }, { "classic_PBHGetVInfoSync", 0xA207 }, { "classic_PBHDeleteSync", 0xA209 },
+		{ "classic_PBHGetFInfoSync", 0xA20C }, { "classic_PBHSetFInfoSync", 0xA20D }, { "classic_PBHRenameSync", 0xA20B }, { "classic_PBHOpenRFSync", 0xA20A },
+		{ "classic_PBHRstFLockSync", 0xA242 }, { "classic_PBHSetFLockSync", 0xA241 }, { "PBHGetVolSync", 0xA214 }, { "classic_PBHSetVolSync", 0xA215 },
 	};
 	unsigned i;
 
