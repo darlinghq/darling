@@ -8,7 +8,7 @@
 #include "emu_arm64_signals.h"
 #include "emu_arm64_vm.h"
 #include "../../loader.h"
-#include "../../elfcalls/dthreads.h"
+#include "../../elfcalls/thread_stack.h"
 #include "../emu_bridge.h"
 
 #include <dlfcn.h>
@@ -310,6 +310,33 @@ static void release_thread(struct emu_arm64_thread* thread)
 	free(thread);
 }
 
+static long allocate_workqueue_thread(size_t stack_size, size_t object_size,
+	uintptr_t* guest_pth, size_t* mapping_size)
+{
+	const size_t guard_size = EMU_ARM64_PAGE_SIZE;
+	if (!stack_size || (stack_size & (guard_size - 1)))
+		return -EINVAL;
+	if (stack_size > SIZE_MAX - guard_size || object_size > SIZE_MAX - stack_size - guard_size)
+		return -ENOMEM;
+	*mapping_size = guard_size + stack_size + object_size;
+	long base = emu_arm64_vm_map(&guest_vm, 0, *mapping_size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (base < 0)
+		return base;
+	long result = emu_arm64_vm_protect(&guest_vm, (uintptr_t)base, guard_size, PROT_NONE);
+	if (!result) {
+		*guest_pth = (uintptr_t)base + guard_size + stack_size;
+		struct _dthread state = {0};
+		dthread_structure_init(&state, (dthread_t)*guest_pth, guard_size, (void*)*guest_pth,
+			stack_size, (void*)base, *mapping_size);
+		if (emu_arm64_vm_write(&guest_vm, *guest_pth, &state, sizeof(state)))
+			return base;
+		result = -EFAULT;
+	}
+	emu_arm64_vm_unmap(&guest_vm, (uintptr_t)base, *mapping_size);
+	return result;
+}
+
 static long create_thread(const struct darling_emu_arm64_state* state)
 {
 	const uint64_t* x = state->x;
@@ -318,24 +345,28 @@ static long create_thread(const struct darling_emu_arm64_state* state)
 		errno = EFAULT;
 		return 0;
 	}
-	// Regular libpthread creation supplies the guest pthread object and
-	// stack. The workqueue path has a separate object-allocation contract.
-	if (!x[3] || !guest_pth) {
+	const bool workqueue = !x[3];
+	if ((!workqueue && !guest_pth) || (workqueue && guest_pth)) {
 		errno = ENOTSUP;
 		return 0;
 	}
-	// For caller-allocated pthreads, bsdthread_create passes the stack
-	// pointer in both the first and sixth arguments. The pthread object
-	// supplies the lower bound of the stack it owns.
-	uintptr_t bottom;
-	if (x[1] < sizeof(struct _dthread) ||
-		!emu_arm64_vm_access(&guest_vm, guest_pth, x[1], PROT_READ | PROT_WRITE) ||
-		!emu_arm64_vm_read(&guest_vm, guest_pth + offsetof(struct _dthread, stackbottom),
-			&bottom, sizeof(bottom), false) ||
-		bottom >= x[5] || !emu_arm64_vm_access(&guest_vm, bottom, x[5] - bottom, PROT_WRITE) ||
-		!emu_arm64_vm_access(&guest_vm, x[2], 4, PROT_EXEC)) {
+	if (x[1] < sizeof(struct _dthread) || !emu_arm64_vm_access(&guest_vm, x[2], 4, PROT_EXEC)) {
 		errno = EFAULT;
 		return 0;
+	}
+	// Ordinary pthreads supply their object and stack. The first and sixth
+	// arguments both hold the stack's upper bound in that case.
+	size_t stack_size = x[0];
+	if (!workqueue) {
+		uintptr_t bottom;
+		if (!emu_arm64_vm_access(&guest_vm, guest_pth, x[1], PROT_READ | PROT_WRITE) ||
+			!emu_arm64_vm_read(&guest_vm, guest_pth + offsetof(struct _dthread, stackbottom),
+				&bottom, sizeof(bottom), false) ||
+			bottom >= x[5] || !emu_arm64_vm_access(&guest_vm, bottom, x[5] - bottom, PROT_WRITE)) {
+			errno = EFAULT;
+			return 0;
+		}
+		stack_size = x[5] - bottom;
 	}
 	struct darling_thread_create_callbacks callbacks;
 	if (!emu_arm64_vm_read(&guest_vm, x[7], &callbacks, sizeof(callbacks), false)) {
@@ -347,9 +378,22 @@ static long create_thread(const struct darling_emu_arm64_state* state)
 		return 0;
 	thread->worker = true;
 	thread->callbacks = callbacks;
-	void* pth = emu_arm64_host_thread_create(x[5] - bottom, x[1], (void*)x[2], x[3], x[4], x[5], x[6], thread, (void*)guest_pth);
+	long mapping = 0;
+	size_t mapping_size = 0;
+	if (workqueue) {
+		mapping = allocate_workqueue_thread(stack_size, x[1], &guest_pth, &mapping_size);
+		if (mapping < 0) {
+			release_thread(thread);
+			errno = -mapping;
+			return 0;
+		}
+	}
+	void* pth = emu_arm64_host_thread_create(stack_size, x[1], (void*)x[2],
+		x[3], x[4], x[5], x[6], thread, (void*)guest_pth);
 	if (!pth) {
 		const int error = errno;
+		if (mapping)
+			emu_arm64_vm_unmap(&guest_vm, (uintptr_t)mapping, mapping_size);
 		release_thread(thread);
 		errno = error;
 	}

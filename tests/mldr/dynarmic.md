@@ -25,8 +25,9 @@ darling shell "/Volumes/SystemRoot$PWD/dynarmic-guest"
 ```
 
 Expect exit status 42. The fixture checks the static ARM64 argument stack,
-executes a guest exclusive load and store, and exits through Darwin's ARM64
-BSD trap ABI. A build with Dynarmic disabled rejects the ARM64 executable.
+executes the ARM64 YIELD, SEVL and WFE hints and a guest exclusive load and store,
+and exits through Darwin's ARM64 BSD trap ABI. A build with Dynarmic disabled
+rejects the ARM64 executable.
 
 Use the same assembly, link and launch commands with `dynarmic-vm-guest.S`
 to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
@@ -84,3 +85,10 @@ Use the static smoke commands with `dynarmic-getcpu-guest.S` to check that
 the guest sees CPU zero and NUMA node zero. Start Darling on an available
 nonzero host CPU with `taskset -c` to exercise the distinction. Expect
 status 51.
+
+## GCD workqueues
+
+Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
+commands. The guest submits a GCD job to the global queue, waits on a
+dispatch semaphore, and checks that the callback ran on a worker thread.
+Expect status 50.
