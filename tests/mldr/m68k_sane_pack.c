@@ -629,6 +629,18 @@ static void test_elems(void)
 	wr16(B, 50);
 	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && near_x(rd_x(A), (x80){ 0x4005u, 0xEAC81DDE5FAD7828ULL }), "XpwrI 1.1 ^ 50");
 	check(rd32(REGS + 32 + 4 * 7) == STACK, "XpwrI pops 14 bytes");
+	// an exponent field of 0 has the weight of 2^-16383 (as in the arithmetic): x^1 is x, and 2^-16383 ^ -1 is 2^16383
+	setenv_(0);
+	wr16(B, 1);
+	wr_x(A, (x80){ 0x0000u, 0xC000000000000000ULL });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x0000u, 0xC000000000000000ULL }) && env() == 0, "XpwrI x ^ 1 == x for an exponent field of 0");
+	wr_x(A, (x80){ 0x0000u, 1 });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x0000u, 1 }) && env() == 0, "XpwrI smallest denormal ^ 1 == itself");
+	wr16(B, (uint16_t)-1);
+	wr_x(A, (x80){ 0x0000u, 0x8000000000000000ULL });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x7FFEu, 0x8000000000000000ULL }) && env() == 0, "XpwrI 2^-16383 ^ -1 == 2^16383");
+	wr_x(A, (x80){ 0x0001u, 0x8000000000000000ULL });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x7FFDu, 0x8000000000000000ULL }) && env() == 0, "XpwrI 2^-16382 ^ -1 == 2^16382");
 	wr_x(A, (x80){ 0x3FFFu, 0x8CCCCCCCCCCCCCCDULL });
 	wr16(B, (uint16_t)-7);
 	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && near_x(rd_x(A), (x80){ 0x3FFEu, 0x835E54977A503E00ULL }), "XpwrI 1.1 ^ -7");
