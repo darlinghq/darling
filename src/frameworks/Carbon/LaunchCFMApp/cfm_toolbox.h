@@ -77,8 +77,6 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon);
 CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush);
 CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc);
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
 
 /* Memory Manager, low-memory globals, Font Manager, QuickDraw text */
 CFM_TOOLBOX_ROUTINE(cfm_tb_application_zone);
@@ -125,6 +123,10 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall);

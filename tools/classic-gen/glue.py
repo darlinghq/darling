@@ -169,8 +169,10 @@ class Glue:
         chk = dict(name=name + ("_24" if variant24 else ""), fn=fn, params=[], args=[], zero=[], recs=[], ret=None, extra=[], signok=signok)
         if pascal:
             slots = [ty.slot(a[1]) for a in t["args"]]
-            if any(s[2] for s in slots + ([ty.slot(t["ret"])] if t["ret"] else [])):
-                raise GlueError("%s: arguments passed by pointer to a value (records, EXTENDED) are not supported" % name)
+            if any(s[2] for s in ([ty.slot(t["ret"])] if t["ret"] else [])) \
+                    or any(s[2] and not ty.by_reference(a[1]) for s, a in zip(slots, t["args"])):
+                raise GlueError("%s: arguments passed by pointer to a converted value (EXTENDED, SINGLE, DOUBLE, COMP) and results "
+                                "passed by pointer are not supported" % name)
             pop = sum(s[0] for s in slots)
             off = 4 + pre + pop
             for s in slots:
@@ -185,9 +187,12 @@ class Glue:
                                 % (name, aname, typ))
             if aname in procs and not is_proc:
                 raise GlueError("%s: procs= names %s, which is not a procedure pointer" % (name, aname))
-            c = "void *" if is_proc else ty.ctype(typ)
+            byref = pascal and ty.by_reference(typ)
+            c = "void *" if is_proc or byref else ty.ctype(typ)
             v = "arg%d" % i
-            if pascal:
+            if byref:  # a record or array of more than 4 bytes: the 4-byte pointer to the caller's copy is on the stack (IM I-90)
+                value = "classic_get32(sp + %d)" % offs[i]
+            elif pascal:
                 size, voff = ty.size(typ), ty.slot(typ)[1]
                 value = {1: "sp[%d]" % (offs[i] + voff), 2: "classic_get16(sp + %d)" % offs[i],
                          4: "classic_get32(sp + %d)" % offs[i]}[size]
@@ -211,6 +216,16 @@ class Glue:
                 value = reg_getter(reg)
             else:
                 raise GlueError("%s: argument %s has register %r" % (name, aname, reg))
+            if byref:  # the copy needs no translation: a record or array passed this way holds no pointers here
+                if ty.resolve(typ)[0] in ty.records and ty.pointer_fields(typ):
+                    raise GlueError("%s: %s is passed by reference and has data pointers: not supported" % (name, aname))
+                protos.append(c)
+                chk["params"].append(decl(c, v))
+                chk["args"].append(v)
+                chk["zero"].append("0")
+                body.append("void *%s = cg_ptr(e, %s);" % (v, value))
+                call.append(v)
+                continue
             if is_proc:  # the native thunk that calls the 68k routine; NIL and -1 stay as they are
                 upp = ty.resolve(typ)[0]
                 self.callback(name, upp)
@@ -224,7 +239,8 @@ class Glue:
                 continue
             protos.append(c)
             base = ty.resolve(typ)[0]
-            if base in ty.records:  # a 4-byte record by value: the check declares one of the record's own type
+            if base in ty.records and not is_own(fn):  # a 4-byte record by value: the check declares one of the record's own type
+                # (the classic layer's own functions take it as the integer with its memory image, as the glue passes it)
                 chk["recs"].append((v, base, ty.size(base)))
                 chk["zero"].append(v)
             else:

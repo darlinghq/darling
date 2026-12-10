@@ -504,7 +504,7 @@ static void test_files(void)
 		&& all_bytes(&g, TYPES, 0xEE, 4) && g.f.call_count == 0);
 	rig_init(&g);
 	fill(&g, GUEST_BASE, 0xEE, 256);
-	CHECK("StandardPutFile cancels", call(&g, "StandardPutFile", 0xF2, 0xF3, REPLY, 0, &result) == NULL
+	CHECK("StandardPutFile cancels", call(&g, "StandardPutFile", 0, 0, REPLY, 0, &result) == NULL
 		&& all_bytes(&g, REPLY, 0, 88) && g.f.mem[REPLY - GUEST_BASE - 1] == 0xEE && g.f.mem[REPLY - GUEST_BASE + 88] == 0xEE
 		&& g.f.call_count == 0);
 	rig_init(&g);

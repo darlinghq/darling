@@ -16,6 +16,7 @@
 #define ATS NESTED("ApplicationServices", "ATS")
 #define CARBONCORE NESTED("CoreServices", "CarbonCore")
 #define AE NESTED("CoreServices", "AE")
+#define NAVIGATIONSERVICES NESTED("Carbon", "NavigationServices")
 #define LAUNCHSERVICES NESTED("CoreServices", "LaunchServices")
 #define OSSERVICES NESTED("CoreServices", "OSServices")
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
@@ -31,7 +32,7 @@ static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
    application calls most first; dlsym of an image also reaches the images it depends on, so the order is only the order
    in which the handles are tried (GUESS L13). */
 static const char *const toolbox_images[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES,
-	OSSERVICES, CARBONSOUND, COREFOUNDATION };
+	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES };
 static const char *const carboncore_images[] = { CARBONCORE };
 static const char *const hiservices_images[] = { HISERVICES };
 static const char *const ats_images[] = { ATS };

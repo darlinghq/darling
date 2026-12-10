@@ -211,6 +211,48 @@ enum {
 };
 
 typedef SInt16 NavFilterModes;
+enum {
+	kNavFilteringBrowserList = 0,
+	kNavFilteringFavorites = 1,
+	kNavFilteringRecents = 2,
+	kNavFilteringShortCutVolumes = 3,
+	kNavFilteringLocationPopup = 4
+};
+
+/* What an object filter is told about a file or folder: the info pointer of NavObjectFilterProcPtr */
+struct NavFileOrFolderInfo {
+	UInt16 version;
+	Boolean isFolder;
+	Boolean visible;
+	UInt32 creationDate;
+	UInt32 modificationDate;
+	union {
+		struct {
+			Boolean locked;
+			Boolean resourceOpen;
+			Boolean dataOpen;
+			Boolean reserved1;
+			UInt32 dataSize;
+			UInt32 resourceSize;
+			FInfo finderInfo;
+			FXInfo finderXInfo;
+		} fileInfo;
+		struct {
+			Boolean shared;
+			Boolean readable;
+			Boolean writeable;
+			Boolean reserved2;
+			UInt32 numberOfFiles;
+			DInfo finderDInfo;
+			DXInfo finderDXInfo;
+			OSType folderType;
+			OSType folderCreator;
+			char reserved3[206];
+		} folderInfo;
+	} fileAndFolder;
+};
+typedef struct NavFileOrFolderInfo NavFileOrFolderInfo;
+
 typedef Boolean (*NavPreviewProcPtr)(NavCBRecPtr callBackParms, void *callBackUD);
 typedef Boolean (*NavObjectFilterProcPtr)(AEDesc *theItem, void *info, void *callBackUD, NavFilterModes filterMode);
 typedef NavPreviewProcPtr NavPreviewUPP;

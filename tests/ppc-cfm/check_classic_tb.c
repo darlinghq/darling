@@ -405,11 +405,16 @@ static void test_driver(void)
 
 static void test_sf(void)
 {
+	int16_t first, second;
+
 	reset();
-	memset(g_guest(NULL, AT(0x100), 80), 0xEE, 80);
-	CHECK("an SFReply is zeroed, 74 bytes: the user cancelled", classic_tb_sf_reply(&env, AT(0x100)) == NULL && g_guest(NULL, AT(0x100), 1)[0] == 0
-		&& g_guest(NULL, AT(0x100 + 73), 1)[0] == 0 && g_guest(NULL, AT(0x100 + 74), 1)[0] == 0xEE);
-	CHECK("a reply that is not guest memory is refused", classic_tb_sf_reply(&env, 0) != NULL);
+	first = classic_tb_wd_ref(&tb, (int16_t)BOOT, 100, 0);
+	CHECK("the Standard File Package's reference number for a directory is a working directory of the table", first >= CLASSIC_TB_WD_FIRST
+		&& first < 0 && classic_tb_wd_ref(&tb, (int16_t)BOOT, 100, 0) == first);
+	second = classic_tb_wd_ref(&tb, (int16_t)BOOT, 101, 0);
+	CHECK("another directory has another working directory, and another user of the same directory too", second != first
+		&& classic_tb_wd_ref(&tb, (int16_t)BOOT, 100, 7) != first);
+	CHECK("the root directory is the volume reference number", classic_tb_wd_ref(&tb, (int16_t)BOOT, 2, 0) == (int16_t)BOOT);
 }
 
 static void test_sysenv(void)

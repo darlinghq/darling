@@ -18,13 +18,15 @@
 	FRAMEWORKS "CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices"
 #define OSSERVICES FRAMEWORKS "CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices"
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
+#define NAVIGATIONSERVICES \
+	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
 
 #define N(a) (sizeof a / sizeof a[0])
 
 static const char *const libc[] = { LIBSYSTEM };
 static const char *const math[] = { LIBSYSTEM, CARBONCORE };
 static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, OSSERVICES,
-	CARBONSOUND, COREFOUNDATION };
+	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES };
 static const char *const carboncore[] = { CARBONCORE };
 static const char *const hiservices[] = { HISERVICES };
 static const char *const ats[] = { ATS };

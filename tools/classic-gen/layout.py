@@ -165,6 +165,12 @@ class Types:
             return 2, {"boolean": 0, "enum": PASCAL_ENUM1_OFFSET, "byte": 1, "other": PASCAL_BYTE1_OFFSET}[kind], 0
         return (size + size % 2, 0, 0) if size <= 4 else (4, 0, 1)
 
+    def by_reference(self, t):
+        """True for a Pascal argument that is passed as the 4-byte pointer to the caller's copy: a record or array of more than 4
+        bytes (IM Vol. I, I-90). EXTENDED and the converted floating point types are by pointer too, but to a converted value."""
+        base, chain = self.resolve(t)
+        return self.slot(t)[2] == 1 and not {*chain, base} & EXTENDED_NAMES
+
     def layout(self, t, power=False):
         """(size, alignment) of type spelling t; power selects natural PowerPC alignment."""
         t = self.resolve(t)[0]

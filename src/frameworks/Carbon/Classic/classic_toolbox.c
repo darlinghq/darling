@@ -13,7 +13,7 @@ enum {
 	WDPB_IOWDINDEX = 26, WDPB_IOWDPROCID = 28, WDPB_IOWDVREFNUM = 32, WDPB_IOWDDIRID = 48, WDPB_SIZE = 52,
 	VBL_QLINK = 0, VBL_QTYPE = 4, VBL_VBLADDR = 6, VBL_VBLCOUNT = 10, VBL_SIZE = 14, V_TYPE = 1,
 	QHDR_QHEAD = 2, QHDR_QTAIL = 6, QHDR_SIZE = 10,
-	FSSPEC_SIZE = 70, SFREPLY_SIZE = 74,
+	FSSPEC_SIZE = 70,
 	ROOT_DIR_ID = 2,                                                   /* fsRtDirID */
 	UNIT_TABLE_ENTRIES = 48,                                           /* the default unit table (GUESS TB3) */
 };
@@ -412,7 +412,7 @@ const char *classic_tb_open_wd(struct classic_tb *tb, const struct classic_tb_en
 	int16_t vol;
 	int32_t base;
 	uint8_t *out, *s;
-	size_t i, slot = CLASSIC_TB_WD_MAX;
+	int16_t ref;
 	const char *m;
 
 	*err = CLASSIC_TB_PARAMERR;
@@ -440,25 +440,31 @@ const char *classic_tb_open_wd(struct classic_tb *tb, const struct classic_tb_en
 		return NULL;
 	}
 	*err = CLASSIC_TB_NOERR;
-	if (dir == ROOT_DIR_ID) {  /* the root directory needs no working directory: the volume stands for it */
-		classic_put16(out, (uint16_t)vol);
+	if ((ref = classic_tb_wd_ref(tb, vol, dir, proc)) == 0) {
+		*err = CLASSIC_TB_TMWDOERR;
 		return NULL;
 	}
+	classic_put16(out, (uint16_t)ref);
+	return NULL;
+}
+
+int16_t classic_tb_wd_ref(struct classic_tb *tb, int16_t vol, int32_t dir, int32_t proc)
+{
+	size_t i, slot = CLASSIC_TB_WD_MAX;
+
+	if (dir == ROOT_DIR_ID)  /* the root directory needs no working directory: the volume stands for it */
+		return vol;
 	for (i = 0; i < CLASSIC_TB_WD_MAX; i++) {
 		if (tb->wds[i].ref == 0) {
 			slot = slot == CLASSIC_TB_WD_MAX ? i : slot;
 		} else if (tb->wds[i].vref == vol && tb->wds[i].dir == dir && tb->wds[i].proc == proc) {
-			classic_put16(out, (uint16_t)tb->wds[i].ref);  /* the working directory of this user exists already */
-			return NULL;
+			return tb->wds[i].ref;  /* the working directory of this user exists already */
 		}
 	}
-	if (slot == CLASSIC_TB_WD_MAX) {
-		*err = CLASSIC_TB_TMWDOERR;
-		return NULL;
-	}
+	if (slot == CLASSIC_TB_WD_MAX)
+		return 0;
 	tb->wds[slot] = (struct classic_tb_wd){ (int16_t)(CLASSIC_TB_WD_FIRST + (int)slot), vol, dir, proc };
-	classic_put16(out, (uint16_t)tb->wds[slot].ref);
-	return NULL;
+	return tb->wds[slot].ref;
 }
 
 /* CloseWD(wdRefNum): releases the working directory; a volume reference number is left alone, and a working directory number
@@ -691,20 +697,6 @@ const char *classic_tb_pb_control(struct classic_tb *tb, const struct classic_tb
 	}
 	*err = classic_tb_close_driver(tb, (int16_t)classic_get16(p + PB_IOREFNUM));
 	classic_put16(p + PB_IORESULT, (uint16_t)*err);
-	return NULL;
-}
-
-/* ---- Standard File Package ---- */
-
-/* SFGetFile and SFPutFile put up a dialog and answer in an SFReply. There is no classic dialog to put up here, so the user has
-   cancelled (as StandardGetFile and StandardPutFile do in the bridge): the reply's good flag is FALSE and the rest of the 74 bytes zero. */
-const char *classic_tb_sf_reply(const struct classic_tb_env *env, uint32_t reply)
-{
-	uint8_t *r = guest(env, reply, SFREPLY_SIZE);
-
-	if (r == NULL)
-		return refuse("SFGetFile", "the reply is not in guest memory", "");
-	memset(r, 0, SFREPLY_SIZE);
 	return NULL;
 }
 

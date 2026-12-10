@@ -92,6 +92,8 @@ struct classic_record_heap {
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out);
 /* The heap the generated glue works on (aborts if none is installed) */
 struct classic_mem *classic_mem_installed(void);
+/* The same, or NULL where no heap is installed (a PowerPC program's process, whose memory is Carbon's), where the one above aborts */
+struct classic_mem *classic_mem_peek(void);
 /* The bytes of a handle or pointer that the program may dereference: does a guest address belong to the heap (24-bit only) */
 int classic_mem_in_zone(const struct classic_mem *m, uint32_t address);
 /* The 24-bit application's traps on handles of its zone (classic_zone.h), which would otherwise reach Carbon's Memory Manager. */

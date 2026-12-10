@@ -273,6 +273,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetFInfo", cfm_tb_set_finfo },
 	{ "InterfaceLib", "SFGetFile", cfm_tb_sf_get_file },
 	{ "InterfaceLib", "SFPutFile", cfm_tb_sf_put_file },
+	{ "InterfaceLib", "SFPGetFile", cfm_tb_sfp_get_file },
+	{ "InterfaceLib", "SFPPutFile", cfm_tb_sfp_put_file },
 	{ "InterfaceLib", "OpenDriver", cfm_tb_open_driver },
 	{ "InterfaceLib", "CloseDriver", cfm_tb_close_driver },
 	{ "InterfaceLib", "VInstall", cfm_tb_vinstall },
