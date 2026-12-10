@@ -30,12 +30,27 @@ Expect exit status 42. The fixture checks the static ARM64 argument stack,
 executes a guest exclusive load and store, and exits through Darwin's ARM64
 BSD trap ABI. A build with Dynarmic disabled rejects the ARM64 executable.
 
-The backend is opt-in. This test covers a single-threaded, static ARM64 image.
-Dynamic linking, additional traps, Darling's ARM64 Linux syscall ABI, guest
-threads and signal delivery, and arm64e require separate integration.
-
 Use the same assembly, link and launch commands with `dynarmic-vm-guest.S`
 to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
 43. This program executes two versions of generated code at the same address.
 The `mldr_arm64_vm` CTest checks partial changes and verifies that guest VM
 operations preserve host mappings.
+
+## Dynamic startup
+
+Build Darling's `system_loader` and `libSystem.B.dylib` with
+`-DDARLING_ARCHS=arm64 -DDARLING_SKIP_EMPTY_SLICES=ON`. The test prefix must
+provide the ARM64 dyld at `/usr/lib/dyld` and the ARM64 slices of libSystem and
+its dependencies at their install names. Keep the native slices in a prefix
+that also runs the x86-64 launcher and services.
+
+Assemble `dynarmic-dyld-guest.S` with the same Clang target. Use the normal
+dynamic link with `ld64 -arch arm64 -e _main -platform_version macos 11.0
+11.0` and the ARM64 `libSystem.B.dylib` and re-exports. Sign the executable
+with `adhoc-sign`, then launch it through `darling shell` as above. Expect
+exit status 44. The program calls libSystem's `getpid` after Apple dyld
+resolves the import.
+
+The backend is opt-in. The dynamic smoke exercises the single-threaded
+bootstrap subset. General ELF symbol calls, guest threads and signal
+delivery, and arm64e remain outside that subset.

@@ -1050,6 +1050,16 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		size = limit.rlim_cur;
 	}
 
+#if DARLING_EMU_GUEST_ARM64
+	if (lr->emulated_arm64) {
+		// The host cannot grow a stack on a Dynarmic memory callback:
+		// Linux sees the host SP. Map the guest stack to its limit and
+		// let Linux commit its anonymous pages when the guest uses them.
+		const unsigned long max_stack = 8UL * 1024 * 1024;
+		size = (limit.rlim_cur == RLIM_INFINITY) ? max_stack : limit.rlim_cur;
+		size = PAGE_ALIGN(size);
+	}
+#endif
 	ensure_top_range_free(lr, is_64_bit, size);
 
 #if DARLING_EMU_GUEST32
