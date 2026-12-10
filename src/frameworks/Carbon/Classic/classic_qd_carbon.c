@@ -44,6 +44,9 @@ CLASSIC_LATE_VOID(StdGetPic, (void *data, int16_t count), (data, count))
 CLASSIC_LATE_VOID(StdPutPic, (const void *data, int16_t count), (data, count))
 CLASSIC_LATE_VOID(StdOpcode, (const void *from, const void *to, uint16_t opcode, int16_t version), (from, to, opcode, version))
 
+CLASSIC_LATE_VOID(PackBits, (void **src, void **dst, int16_t n), (src, dst, n))
+CLASSIC_LATE_VOID(UnpackBits, (void **src, void **dst, int16_t n), (src, dst, n))
+
 static int q_port_valid(void *port)
 {
 	return IsValidPort(port);
@@ -287,4 +290,35 @@ const struct classic_qd_host *classic_qd_carbon_host(void)
 
 	classic_qdprocs_install(&procs);
 	return &carbon_qd;
+}
+
+/* PackBits and UnpackBits of an application with 24-bit addressing. The two parameters are the application's own pointer variables, which
+   the routine reads and advances; such a program may have taken one from a locked handle's master pointer, whose high byte holds the
+   Memory Manager's flags and which the CPU ignores (Inside Macintosh volume II, Memory Manager, "Master Pointers"). The routine works
+   on copies without the flag bytes and stores the advanced addresses back with the flag bytes the variables had. */
+#define ADDR24 0x00FFFFFFu
+
+static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count)
+{
+	uint8_t *sv = srcp, *dv = dstp;
+	uint32_t src = classic_get32(sv), dst = classic_get32(dv);
+	void *s, *d;
+
+	if (!sv || !dv)
+		return;
+	s = (void *)(uintptr_t)(src & ADDR24);
+	d = (void *)(uintptr_t)(dst & ADDR24);
+	run(&s, &d, count);
+	classic_put32(sv, (src & ~ADDR24) | ((uint32_t)(uintptr_t)s & ADDR24));
+	classic_put32(dv, (dst & ~ADDR24) | ((uint32_t)(uintptr_t)d & ADDR24));
+}
+
+void classic24_PackBits(void *srcp, void *dstp, int16_t count)
+{
+	bits24(PackBits, srcp, dstp, count);
+}
+
+void classic24_UnpackBits(void *srcp, void *dstp, int16_t count)
+{
+	bits24(UnpackBits, srcp, dstp, count);
 }
