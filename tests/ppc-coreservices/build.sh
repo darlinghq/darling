@@ -7,6 +7,8 @@
 #   CarbonCore and CoreFoundation; the arguments "300 300" make it run a shorter round on the emulated processor;
 # - ppc_carboncore_fp (../src/carboncore_fp.c) and ppc_carbon_numerics_link (../src/carbon_numerics_link.c, linked with Carbon alone): the
 #   numerics of fp.h;
+# - ppc_carboncore_string_compare (../src/carboncore_string_compare.c) and ppc_carbon_string_link (../src/carbon_string_link.c, linked with Carbon alone):
+#   numtostring, relstring, RelString and lowMem;
 # - ppc_ae (ae.c), linked with AE, and its x86_64 peer ae_peer (ae_peer.c, built with the host's clang);
 # - x86_64_ae, ae.c built for x86_64: the same checks between two x86_64 processes (both over XPC);
 # - ppc_code_fragments (code_fragments.c), linked with CarbonCore: GetSharedLibrary and FindSymbol through the loader hook,
@@ -96,6 +98,20 @@ ppc_cc "$S/tests/src/carboncore_fp.c" "$2" "$W/carboncore_fp.o"
 ppc_cc "$S/tests/src/carbon_numerics_link.c" "$2" "$W/carbon_numerics_link.o"
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_carbon_numerics_link" \
 	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/carbon_numerics_link.o" $HELPERS \
+	"$ROOT/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
+
+# numtostring, relstring, RelString and lowMem (tests/src/carboncore_string_compare.c) linked with CarbonCore, and the same symbols reached
+# through Carbon alone (tests/src/carbon_string_link.c)
+ppc_cc "$S/tests/src/carboncore_string_compare.c" "$2" "$W/carboncore_string_compare.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_carboncore_string_compare" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/carboncore_string_compare.o" $HELPERS "$CS/CarbonCore.framework/Versions/A/CarbonCore" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
+ppc_cc "$S/tests/src/carbon_string_link.c" "$2" "$W/carbon_string_link.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_carbon_string_link" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/carbon_string_link.o" $HELPERS \
 	"$ROOT/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon" \
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
 	-lSystem "$("$T-gcc" -print-libgcc-file-name)"

@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+// The C string variant of NumToString: the decimal digits of the number and a terminating zero byte
+void numtostring(long theNum, char* theString);
+
 #if !__LP64__
 void NumToString(long theNum, Str255 theString);
 void StringToNum(ConstStr255Param theString, long* theNum);
