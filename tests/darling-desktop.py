@@ -4,10 +4,12 @@
 
 Usage: darling-desktop.py <script> <mime xml> <binary desktop> <bundle desktop> <install prefix>
 
-Builds a small prefix with two app bundles and a CoreTypes UTI database, runs darling-desktop on it,
-and checks the generated entries against the Desktop Entry specification. Where the host has the
+Runs the installed host helper against a stand-in launcher returning LaunchServices snapshots,
+and checks reconciliation and launch arguments. Where the host has the
 freedesktop.org tools, the shared-mime-info package and all desktop entries are validated too.
 """
+import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -15,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -63,92 +66,124 @@ def entry_values(path):
 
 
 class DesktopIntegration(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(prefix="darling-desktop-test-")
-        cls.root = Path(cls.tmp.name)
-        cls.prefix = cls.root / "prefix"
-        cls.output = cls.root / "applications"
-        cls.app_dir = cls.prefix / "libexec/darling/Applications"
-        cls.core_types = cls.prefix / "libexec/darling/System/Library/CoreServices/CoreTypes.bundle/Contents/Info.plist"
-        cls.core_types.parent.mkdir(parents=True)
-        cls.app_dir.mkdir(parents=True)
-
-        declarations = [
-            {"UTTypeIdentifier": "public.item"},
-            {"UTTypeIdentifier": "public.data", "UTTypeConformsTo": ["public.item"]},
-            {"UTTypeIdentifier": "public.text", "UTTypeConformsTo": ["public.data"]},
-            {"UTTypeIdentifier": "public.plain-text", "UTTypeConformsTo": ["public.text"],
-             "UTTypeTagSpecification": {"public.filename-extension": ["txt"], "public.mime-type": ["text/plain"]}},
-            {"UTTypeIdentifier": "public.rtf", "UTTypeConformsTo": ["public.text"],
-             "UTTypeTagSpecification": {"public.filename-extension": ["rtf"], "public.mime-type": ["text/rtf", "application/rtf"]}},
-            {"UTTypeIdentifier": "com.example.thing", "UTTypeConformsTo": ["public.data"],
-             "UTTypeTagSpecification": {"public.filename-extension": ["thing"], "public.mime-type": ["application/x-thing"]}},
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="darling-desktop-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.prefix = self.root / 'install with  two spaces 25% $"`\\'
+        self.output = self.root / "data/applications"
+        launcher = self.prefix / "bin/darling"
+        launcher.parent.mkdir(parents=True)
+        self.helper = launcher.with_name("darling-desktop")
+        shutil.copy2(SCRIPT, self.helper)
+        self.snapshot = self.root / "snapshot.plist"
+        self.received = self.root / "received.json"
+        launcher.write_text("""#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+assert sys.argv[1:3] == ["exec", str(Path(sys.argv[0]).parent.parent /
+    "libexec/darling/usr/libexec/darling/desktop-apps")]
+assert "DPREFIX" not in os.environ and "DARLING_PROFILE" not in os.environ
+if sys.argv[3:] == ["snapshot"]:
+    sys.stdout.buffer.write(Path(os.environ["SNAPSHOT_FIXTURE"]).read_bytes())
+else:
+    output = Path(os.environ["ARGUMENT_FIXTURE"])
+    output.with_suffix(".tmp").write_text(json.dumps(sys.argv[3:]))
+    output.with_suffix(".tmp").replace(output)
+""")
+        launcher.chmod(0o755)
+        self.env = dict(os.environ, HOME=str(self.root), DPREFIX="/wrong", DARLING_PROFILE="wrong",
+                        XDG_DATA_HOME=str(self.output.parent), XDG_STATE_HOME=str(self.root / "state"),
+                        XDG_CONFIG_HOME=str(self.root / "config"), XDG_DATA_DIRS=str(self.prefix / "share"),
+                        SNAPSHOT_FIXTURE=str(self.snapshot), ARGUMENT_FIXTURE=str(self.received),
+                        DBUS_SESSION_BUS_ADDRESS="disabled:")
+        self.apps = [
+            {"path": "/Applications/Viewer.app", "bundle_id": "org.example.viewer", "name": "Viewer"},
+            {"path": "/Volumes/Stuff/Another  Viewer %F ä.app", "bundle_id": "org.example.viewer",
+             "name": "Another \\ name\n[Desktop Entry]\nExec=%F"},
         ]
-        with open(cls.core_types, "wb") as fp:
-            plistlib.dump({"UTExportedTypeDeclarations": declarations}, fp)
+        self.write_snapshot(self.apps)
 
-        text_edit = cls.app_dir / "TextEdit.app/Contents"
-        text_edit.mkdir(parents=True)
-        with open(text_edit / "Info.plist", "wb") as fp:
-            plistlib.dump({
-                "CFBundleDisplayName": "TextEdit",
-                "CFBundleIdentifier": "com.apple.TextEdit",
-                "CFBundleDocumentTypes": [
-                    {"LSItemContentTypes": ["public.rtf"]},
-                    {"LSItemContentTypes": ["public.text"]},
-                    {"LSItemContentTypes": ["public.data"]},
-                ],
-            }, fp)
+    def write_snapshot(self, apps):
+        self.snapshot.write_bytes(plistlib.dumps({"version": 1, "apps": apps}, fmt=plistlib.FMT_BINARY))
 
-        thing_viewer = cls.app_dir / "Thing Viewer.app/Contents"
-        thing_viewer.mkdir(parents=True)
-        with open(thing_viewer / "Info.plist", "wb") as fp:
-            plistlib.dump({
-                "CFBundleName": "Thing Viewer",
-                "CFBundleDocumentTypes": [{"CFBundleTypeExtensions": ["thing"]}],
-            }, fp)
+    def run_helper(self, *args, check=True):
+        return subprocess.run([str(self.helper), *args], env=self.env, check=check, timeout=5,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-        # An entry from an earlier run must not survive when its application is gone.
-        cls.output.mkdir()
-        stale = cls.output / "darling-Stale.desktop"
-        stale.write_text("# Generated by darling-desktop; changes will be overwritten.\n[Desktop Entry]\n")
+    def desktop_for(self, app):
+        app_id = hashlib.sha256(app["path"].encode()).hexdigest()
+        return self.output / f"org.darlinghq.Darling.App.h{app_id}.desktop"
 
-        result = subprocess.run([str(SCRIPT), "--prefix", str(cls.prefix), "--output-dir", str(cls.output),
-                                 "--core-types", str(cls.core_types)],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if result.returncode != 0:
-            raise RuntimeError("darling-desktop failed:\n" + result.stdout)
-        cls.entries = [entry_values(path) for path in sorted(cls.output.glob("*.desktop"))]
+    def test_registered_apps_reconcile(self):
+        self.run_helper("sync")
+        first, second = map(self.desktop_for, self.apps)
+        self.assertEqual(len(list(self.output.glob("*.desktop"))), 2)
+        self.assertEqual(entry_values(first)["Name"], "Viewer")
+        self.assertEqual(entry_values(second)["Name"], r"Another \\ name [Desktop Entry] Exec=%F")
+        self.assertNotEqual(entry_values(first)["Exec"], entry_values(second)["Exec"])
+        self.assertNotIn("%F", entry_values(second)["Exec"])
+        self.assertNotIn("MimeType", entry_values(second))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
+        self.apps[1]["name"] = "Updated Name"
+        self.write_snapshot(self.apps[1:])
+        self.run_helper()  # default invocation also syncs
+        self.assertFalse(first.exists())
+        self.assertEqual(entry_values(second)["Name"], "Updated Name")
 
-    def by_name(self, name):
-        for entry in self.entries:
-            if entry.get("Name") == name:
-                return entry
-        self.fail(f"no desktop entry named {name}: {self.entries}")
+    def test_incomplete_snapshot_preserves_entries(self):
+        self.run_helper("sync")
+        path = self.desktop_for(self.apps[0])
+        previous = path.read_bytes()
+        self.snapshot.write_bytes(b"not a property list")
+        self.assertNotEqual(self.run_helper("sync", check=False).returncode, 0)
+        self.assertEqual(path.read_bytes(), previous)
+        self.write_snapshot([])
+        self.run_helper("sync")
+        self.assertFalse(path.exists())
 
-    def test_generated_entries(self):
-        self.assertEqual(len(self.entries), 2, self.entries)
-        self.assertFalse((self.output / "darling-Stale.desktop").exists())
+    def test_user_entries_are_preserved(self):
+        first, second = map(self.desktop_for, self.apps)
+        self.output.mkdir(parents=True)
+        unrelated = self.root / "unrelated"
+        unrelated.write_text("unchanged")
+        first.symlink_to(unrelated)
+        self.run_helper("sync")
+        self.assertTrue(first.is_symlink())
+        second.write_text("[Desktop Entry]\nHidden=true\n")
+        self.run_helper("clean")
+        self.assertEqual(second.read_text(), "[Desktop Entry]\nHidden=true\n")
+        self.assertEqual(unrelated.read_text(), "unchanged")
 
-        text_edit = self.by_name("TextEdit")
-        self.assertEqual(desktop_exec_args(text_edit["Exec"]),
-                         [str(self.prefix / "bin/darling"), "open", "-a", "TextEdit", "%F"])
-        mime_types = text_edit["MimeType"].strip(";").split(";")
-        self.assertIn("text/plain", mime_types)
-        self.assertIn("text/rtf", mime_types)
-        self.assertIn("application/rtf", mime_types)
-        # public.data was also declared; it must not make TextEdit the handler for every file.
-        self.assertNotIn("application/octet-stream", mime_types)
+    def test_clean_removes_owned_entries_without_a_guest(self):
+        self.run_helper("sync")
+        self.snapshot.unlink()
+        self.run_helper("clean")
+        self.assertEqual(list(self.output.glob("*.desktop")), [])
 
-        viewer = self.by_name("Thing Viewer")
-        self.assertEqual(desktop_exec_args(viewer["Exec"]),
-                         [str(self.prefix / "bin/darling"), "open", "-a", "Thing Viewer", "%F"])
-        self.assertEqual(viewer["MimeType"], "application/x-thing;")
+    def test_packaged_copy_is_omitted(self):
+        finder = {"path": "/System/Library/CoreServices/Finder.app", "bundle_id": "com.apple.finder", "name": "Finder"}
+        other = dict(finder, path="/Applications/Another Finder.app")
+        self.write_snapshot([finder, other])
+        desktop_dir = self.prefix / "share/applications"
+        desktop_dir.mkdir(parents=True)
+        (desktop_dir / "org.darlinghq.Darling.Finder.desktop").touch()
+        self.run_helper("sync")
+        self.assertFalse(self.desktop_for(finder).exists())
+        self.assertTrue(self.desktop_for(other).exists())
+
+    @unittest.skipUnless(shutil.which("gio"), "no gio")
+    def test_real_launcher_passes_exact_guest_path(self):
+        self.run_helper("sync")
+        app = self.apps[1]
+        subprocess.run(["gio", "launch", str(self.desktop_for(app))], env=self.env, check=True, timeout=5)
+        for _ in range(100):
+            if self.received.is_file():
+                break
+            time.sleep(0.02)
+        self.assertEqual(json.loads(self.received.read_text()), ["launch", app["path"], app["bundle_id"]])
 
     def test_generic_entries(self):
         self.assertEqual(len(DESKTOPS), 2)
@@ -163,6 +198,7 @@ class DesktopIntegration(unittest.TestCase):
         validator = shutil.which("desktop-file-validate")
         if validator is None:
             self.skipTest("no desktop-file-validate")
+        self.run_helper("sync")
         paths = list(self.output.glob("*.desktop")) + DESKTOPS
         for path in paths:
             result = subprocess.run([validator, str(path)], stdout=subprocess.PIPE,
