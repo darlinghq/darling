@@ -117,6 +117,10 @@ void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position
 // Sends the application the quit Apple event; without a handler for it the application event loop ends
 void _HIQuitApplication(void);
 
+// The process is a classic application (the classic launcher): its Apple menu holds only the items it put there, without the
+// system's items of an application menu (Services, Hide, Hide Others, Show All and Quit, see Menus.c)
+void _HIMenuSetClassicAppleMenu(Boolean classic);
+
 // The window definition functions of a classic environment (the classic launcher): a window definition ID (NewWindow's
 // procID) whose definition function the Window Manager does not have is looked up there, as the classic Window Manager
 // loaded the 'WDEF' resource of ID procID / 16 from the resource chain (Inside Macintosh volume I and Macintosh Toolbox

@@ -63,6 +63,7 @@ CLASSIC_LATE(int32_t, SetMenuDefinition, (void *m, const void *spec), (m, spec))
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
+CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
 #endif
 
 /* A host test (no CLASSIC_LATE_BIND) links the record logic and the trap functions' symbols only: a Carbon is not there */
@@ -86,6 +87,9 @@ void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	menus_env = env;
 	lowmem = low;
+	/* the Apple menu has the application's own items and the desk accessories AddResMenu puts there, not the items the system adds to the
+	   application menu of a Carbon application (Inside Macintosh volume I, Menu Manager) */
+	_HIMenuSetClassicAppleMenu(1);
 }
 
 static uint8_t *record_of(const struct entry *e)
