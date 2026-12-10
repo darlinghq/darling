@@ -475,7 +475,7 @@ if (WITH_DYNARMIC)
 			"or set DYNARMIC_SOURCE_DIR to an absolute path.")
 	endif()
 	add_subdirectory(emu/arm64)
-	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c)
+	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_vm.c)
 	target_link_libraries(mldr PRIVATE atomic)
 endif()
 
