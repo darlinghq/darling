@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/StringCompare.h>
 #include <CarbonCore/MacErrors.h>
 #include "TextUtilsInternal.h"
+#include <string.h>
 #include <CarbonCore/Script.h>
 
 #if !__LP64__
@@ -143,3 +144,67 @@ short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, Scri
 	return 0;
 }
 #endif
+
+// The order of two Mac Roman strings for RelString and relstring, -1, 0 or 1. The levels are the same as those of
+// TextOrder, each tried only if everything before it is equal: the letters without case and marks, then the shorter
+// text first; with diacSensitive the text without marks before the text with them, and a different mark by its upper
+// case form; with caseSensitive the upper case letter before the lower case one.
+// QUIRK: the marks are ordered by the Mac Roman code of the upper case form of the character, so an e with an acute
+// accent sorts before an e with a grave accent. Not documented. Evidence: black-box observation of RelString and
+// relstring on macOS 10.14.4 and 26.7.3, x86_64 (tier 2), vd-upstream/mac-probes/host5-relstring-probe.c.
+// Test: tests/src/carboncore_string_compare.c (carboncore_string_compare_quirk_marks_in_code_order)
+static short romanOrder(const unsigned char* a, long alen, const unsigned char* b, long blen, bool caseSensitive, bool diacSensitive)
+{
+	long common = alen < blen ? alen : blen;
+
+	for (long i = 0; i < common; i++)
+	{
+		unsigned char x = macRomanUpper(macRomanStripDiacritic(a[i]));
+		unsigned char y = macRomanUpper(macRomanStripDiacritic(b[i]));
+		if (x != y)
+			return x < y ? -1 : 1;
+	}
+	if (alen != blen)
+		return alen < blen ? -1 : 1;
+
+	if (diacSensitive)
+	{
+		for (long i = 0; i < common; i++)
+		{
+			bool am = macRomanStripDiacritic(a[i]) != a[i], bm = macRomanStripDiacritic(b[i]) != b[i];
+			if (am != bm)
+				return am ? 1 : -1;
+		}
+		for (long i = 0; i < common; i++)
+		{
+			unsigned char x = macRomanUpper(a[i]), y = macRomanUpper(b[i]);
+			if (x != y)
+				return x < y ? -1 : 1;
+		}
+	}
+	if (caseSensitive)
+	{
+		for (long i = 0; i < common; i++)
+		{
+			unsigned char x = macRomanStripDiacritic(a[i]), y = macRomanStripDiacritic(b[i]);
+			if (x != y)
+				return macRomanUpper(x) == x ? -1 : 1; // the upper case one first
+		}
+	}
+	return 0;
+}
+
+short RelString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive)
+{
+	return romanOrder(str1 + 1, str1[0], str2 + 1, str2[0], caseSensitive, diacSensitive);
+}
+
+// RelString for C strings; a null pointer is the empty string
+short relstring(const char* str1, const char* str2, Boolean caseSensitive, Boolean diacSensitive)
+{
+	if (!str1)
+		str1 = "";
+	if (!str2)
+		str2 = "";
+	return romanOrder((const unsigned char*) str1, (long) strlen(str1), (const unsigned char*) str2, (long) strlen(str2), caseSensitive, diacSensitive);
+}

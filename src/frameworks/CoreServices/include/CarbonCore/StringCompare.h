@@ -35,6 +35,12 @@ Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSe
 short RelString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
 #endif
 
+// RelString and relstring are in the 64-bit CarbonCore as well, although the header of Apple hides them there:
+// -1, 0 or 1 for the first string before, equal to, or after the second, with case and diacritical marks counting
+// only if asked for
+short RelString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
+short relstring(const char* str1, const char* str2, Boolean caseSensitive, Boolean diacSensitive);
+
 #ifdef __cplusplus
 }
 #endif

@@ -268,13 +268,10 @@ long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2
 	return start + len2;
 }
 
-#if !__LP64__
-// Signed decimal Pascal string, no terminator; LONG_MIN is formatted through its magnitude.
-void NumToString(long theNum, Str255 theString)
+// The digits of a signed decimal number, with a minus sign for a negative one, no terminator; LONG_MIN is formatted
+// through its magnitude. out has room for 3 * sizeof(long) + 1 bytes; the result is the number of bytes written.
+static unsigned formatDecimal(long theNum, unsigned char* out)
 {
-	if (!theString)
-		return;
-
 	unsigned long magnitude = (unsigned long) theNum;
 	const bool negative = theNum < 0;
 	if (negative)
@@ -289,12 +286,36 @@ void NumToString(long theNum, Str255 theString)
 	}
 	while (magnitude);
 
-	unsigned out = 1;
-	theString[0] = (unsigned char) (count + negative);
+	unsigned written = 0;
 	if (negative)
-		theString[out++] = '-';
+		out[written++] = '-';
 	while (count)
-		theString[out++] = digits[--count];
+		out[written++] = digits[--count];
+	return written;
+}
+
+// The C string variant of NumToString: the decimal digits of the number and a terminating zero byte.
+void numtostring(long theNum, char* theString)
+{
+	if (!theString)
+		return;
+
+	unsigned char text[3 * sizeof(long) + 1];
+	unsigned count = formatDecimal(theNum, text);
+	memcpy(theString, text, count);
+	theString[count] = 0;
+}
+
+#if !__LP64__
+void NumToString(long theNum, Str255 theString)
+{
+	if (!theString)
+		return;
+
+	unsigned char text[3 * sizeof(long) + 1];
+	unsigned count = formatDecimal(theNum, text);
+	theString[0] = (unsigned char) count;
+	memcpy(&theString[1], text, count);
 }
 
 // Roman rules: an optional leading sign, then each character contributes its low four bits as a
