@@ -1674,9 +1674,17 @@ void ShowWindow(WindowRef window)
 		return;
 
 	sendWindowEvent(window, kEventWindowShowing);
+
+	struct ScreenVisibility* before = window->screen ? screenVisibility() : NULL;
+
 	window->visible = true;
 	syncRecord(window);
 	orderOnScreen(window);
+	// On the classic screen the port of the window that is shown gets its visible region, and the windows behind it lose what it
+	// covers (Inside Macintosh volume I, Window Manager: ShowWindow recalculates the visible regions of the window and of those
+	// behind it, as CalcVisBehind does). A window that NewWindow puts behind the others is placed while it is still hidden, which
+	// gives it an empty visible region until it is shown.
+	screenUncovered(before);
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
