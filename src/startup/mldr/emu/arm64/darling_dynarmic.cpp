@@ -241,6 +241,11 @@ void darling_emu_arm64_destroy(darling_emu_arm64* cpu)
 	delete cpu;
 }
 
+void darling_emu_arm64_publish_tsd(darling_emu_arm64* cpu, uint64_t base)
+{
+	cpu->callbacks.tpidrro = base;
+}
+
 darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
 {
 	auto& jit = cpu->jit;

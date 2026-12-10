@@ -50,20 +50,43 @@ void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
 	}
 }
 
+struct arm64_thread_memory {
+	struct darling_emu_arm64* cpu;
+	uintptr_t tsd_slot;
+	__typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
+};
+
 static bool read_guest(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
-	return emu_arm64_vm_read(context, address, data, size, execute);
+	(void)context;
+	return emu_arm64_vm_read(&guest_vm, address, data, size, execute);
+}
+
+static void publish_guest_tsd(struct arm64_thread_memory* thread, uintptr_t address, size_t size)
+{
+	const uintptr_t slot = thread->tsd_slot;
+	if (!slot || address >= slot + sizeof(uint64_t) || address + size <= slot)
+		return;
+	uint64_t base;
+	if (emu_arm64_vm_read(&guest_vm, slot, &base, sizeof(base), false))
+		thread->publish_tsd(thread->cpu, base);
 }
 
 static bool write_guest(void* context, uint64_t address, const void* data, size_t size)
 {
-	return emu_arm64_vm_write(context, address, data, size);
+	if (!emu_arm64_vm_write(&guest_vm, address, data, size))
+		return false;
+	publish_guest_tsd(context, address, size);
+	return true;
 }
 
 static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t address,
 	const void* expected, const void* replacement, size_t size)
 {
-	return emu_arm64_vm_exchange(context, address, expected, replacement, size);
+	const enum darling_emu_arm64_exchange result = emu_arm64_vm_exchange(&guest_vm, address, expected, replacement, size);
+	if (result == DARLING_EMU_ARM64_EXCHANGED)
+		publish_guest_tsd(context, address, size);
+	return result;
 }
 
 uintptr_t emu_arm64_setup_commpage(void)
@@ -479,21 +502,38 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 	__typeof__(darling_emu_arm64_run)* run = dlsym(backend, "darling_emu_arm64_run");
 	__typeof__(darling_emu_arm64_destroy)* destroy = dlsym(backend, "darling_emu_arm64_destroy");
 	__typeof__(darling_emu_arm64_invalidate)* invalidate = dlsym(backend, "darling_emu_arm64_invalidate");
+	__typeof__(darling_emu_arm64_publish_tsd)* publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
-		!create_process || !destroy_process || !create || !run || !destroy || !invalidate) {
+		!create_process || !destroy_process || !create || !run || !destroy || !invalidate || !publish_tsd) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}
 
-	const struct darling_emu_arm64_memory memory = {&guest_vm, read_guest, write_guest, exchange_guest};
+	uintptr_t tpidr = 0;
+	if (lr->has_dylinker) {
+		const long address = emu_arm64_vm_map(&guest_vm, 0, EMU_ARM64_PAGE_SIZE, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (address < 0) {
+			fprintf(stderr, "mldr: cannot allocate ARM64 TLS: %s\n", strerror(-address));
+			exit(1);
+		}
+		tpidr = (uintptr_t)address;
+	}
+
+	struct arm64_thread_memory thread = {
+		.tsd_slot = tpidr ? tpidr + EMU_ARM64_TSD_SLOT_OFFSET : 0,
+		.publish_tsd = publish_tsd,
+	};
+	const struct darling_emu_arm64_memory memory = {&thread, read_guest, write_guest, exchange_guest};
 	struct darling_emu_arm64_process* process = create_process(1);
 	struct darling_emu_arm64* cpu = create(process, &memory);
+	thread.cpu = cpu;
 	if (!cpu) {
 		fputs("mldr: cannot create ARM64 virtual CPU\n", stderr);
 		exit(1);
 	}
 
-	struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top};
+	struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top, .tpidr = tpidr};
 	struct arm64_code_cache cache = {process, invalidate};
 	guest_vm.context = &cache;
 	guest_vm.invalidate = invalidate_code;
