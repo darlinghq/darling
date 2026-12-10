@@ -14,9 +14,10 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 1
+#define DARLING_EMU_ARM64_ABI_VERSION 2
 
 struct darling_emu_arm64;
+struct darling_emu_arm64_process;
 
 struct darling_emu_arm64_state {
 	uint64_t x[31];
@@ -62,7 +63,12 @@ struct darling_emu_arm64_memory {
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
-struct darling_emu_arm64* darling_emu_arm64_create(const struct darling_emu_arm64_memory* memory);
+// A process owns the reservation monitor and the list of CPU translation
+// caches. Destroy its CPUs before destroying the process.
+struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit);
+void darling_emu_arm64_destroy_process(struct darling_emu_arm64_process* process);
+struct darling_emu_arm64* darling_emu_arm64_create(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_memory* memory);
 void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
 
 // Runs this virtual CPU to a supervisor call or exception. On a supervisor
@@ -70,7 +76,7 @@ void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
 // the caller. Invalidate translations after changing executable mappings.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
-void darling_emu_arm64_invalidate(struct darling_emu_arm64* cpu, uint64_t address, size_t size);
+void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
 
 #ifdef __cplusplus
 }

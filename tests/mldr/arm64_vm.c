@@ -32,10 +32,61 @@ static void invalidate(void* context, uint64_t address, size_t size)
 	++event->count;
 }
 
+struct copy_test {
+	struct emu_arm64_vm* vm;
+	uintptr_t address;
+	size_t size;
+};
+
+static void* toggle_protection(void* context)
+{
+	const struct copy_test* test = context;
+	for (unsigned i = 0; i < 2000; ++i) {
+		CHECK(emu_arm64_vm_protect(test->vm, test->address, test->size, PROT_NONE) == 0);
+		CHECK(emu_arm64_vm_protect(test->vm, test->address, test->size, PROT_READ | PROT_WRITE) == 0);
+	}
+	return NULL;
+}
+
+static void test_concurrent_access(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	const long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(mapped > 0);
+	struct copy_test copy = {&vm, (uintptr_t)mapped, page};
+	const uint64_t expected = 0x0123456789abcdef;
+	const uint64_t replacement = 0xfedcba9876543210;
+	CHECK(emu_arm64_vm_write(&vm, copy.address, &expected, sizeof(expected)));
+	CHECK(emu_arm64_vm_exchange(&vm, copy.address, &expected, &replacement, sizeof(expected)) ==
+		DARLING_EMU_ARM64_EXCHANGED);
+	CHECK(emu_arm64_vm_exchange(&vm, copy.address, &expected, &replacement, sizeof(expected)) ==
+		DARLING_EMU_ARM64_MISMATCH);
+	CHECK(emu_arm64_vm_exchange(&vm, copy.address + 1, &expected, &replacement, sizeof(expected)) ==
+		DARLING_EMU_ARM64_EXCHANGE_FAULT);
+
+	pthread_t writer;
+	CHECK(pthread_create(&writer, NULL, toggle_protection, &copy) == 0);
+	for (unsigned i = 0; i < 20000; ++i) {
+		uint64_t current = 0;
+		if (emu_arm64_vm_read(&vm, copy.address, &current, sizeof(current), false))
+			CHECK(current == replacement);
+		else
+			CHECK(current == 0);
+	}
+	CHECK(pthread_join(writer, NULL) == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, copy.address, page) == 0);
+	uint64_t current;
+	CHECK(!emu_arm64_vm_read(&vm, copy.address, &current, sizeof(current), false));
+	emu_arm64_vm_destroy(&vm);
+}
+
 int main(void)
 {
 	struct invalidation event = {0};
-	struct emu_arm64_vm vm = {.invalidate = invalidate, .context = &event};
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	vm.invalidate = invalidate;
+	vm.context = &event;
 	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
 	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 	const int rw = PROT_READ | PROT_WRITE;
@@ -74,6 +125,7 @@ int main(void)
 	CHECK(!emu_arm64_vm_access(&vm, addr, page, PROT_NONE));
 	CHECK(event.count == 5 && *host == 27);
 	CHECK(munmap(host, page) == 0);
-	free(vm.regions);
+	emu_arm64_vm_destroy(&vm);
+	test_concurrent_access(page);
 	return 0;
 }
