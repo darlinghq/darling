@@ -239,6 +239,14 @@ target_compile_options(test_classic_stdfile PRIVATE -std=c11 -Wall -Wextra -Wped
 target_include_directories(test_classic_stdfile PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_stdfile PRIVATE classic_mem)
 add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
+# The International Utilities Package (classic_pack6.c) on mocks of the Resource Manager, the Memory Manager and the comparison functions of CarbonCore:
+# dates and times from the 'itl0' and 'itl1' resources, the itl tables, and the handle checks. The source is compiled as it is in LaunchCFMApp.
+add_executable(test_classic_pack6 ${CLASSIC_TESTS}/check_pack6.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_pack6.c)
+target_compile_definitions(test_classic_pack6 PRIVATE CLASSIC_LATE_BIND CLASSIC_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+target_compile_options(test_classic_pack6 PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_pack6 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_pack6 PRIVATE classic_mem)
+add_test(NAME classic_pack6 COMMAND test_classic_pack6)
 # The old-style and working directory File Manager calls (classic_files.c) on mocks of Darling's File Manager and on the classic layer's table of
 # working directories.
 add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
