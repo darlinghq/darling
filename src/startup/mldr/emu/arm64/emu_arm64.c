@@ -7,6 +7,7 @@
 #include "emu_arm64_backend.h"
 #include "emu_arm64_vm.h"
 #include "../../loader.h"
+#include "../../elfcalls/dthreads.h"
 #include "../emu_bridge.h"
 
 #include <dlfcn.h>
@@ -56,6 +57,23 @@ struct arm64_thread_memory {
 	uintptr_t tsd_slot;
 	__typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
 };
+
+struct emu_arm64_thread {
+	struct arm64_thread_memory memory;
+	uintptr_t tpidr;
+	uintptr_t sp;
+	uint64_t tpidrro;
+	struct darling_thread_create_callbacks callbacks;
+	bool worker;
+};
+
+static __thread struct emu_arm64_thread* current_thread;
+static struct darling_emu_arm64_process* process;
+static __typeof__(darling_emu_arm64_create)* create_cpu;
+static __typeof__(darling_emu_arm64_run)* run_cpu;
+static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
+static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
+static __typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
 
 static bool read_guest(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
@@ -200,6 +218,7 @@ struct arm64_elfcall_page {
 	uintptr_t table[ELFCALL_COUNT];
 	struct sockaddr_un socket_address;
 	uint32_t stubs[ELFCALL_COUNT][4];
+	uint32_t callback_return;
 };
 
 static const struct elf_calls* host_elfcalls;
@@ -234,6 +253,8 @@ uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls)
 		elfcalls->table[i] = (uintptr_t)code;
 	}
 
+	elfcalls->callback_return = 0xd4000001; // svc #0
+
 	long error = emu_arm64_vm_protect(&guest_vm, guest, size, PROT_READ | PROT_EXEC);
 	if (error < 0) {
 		fprintf(stderr, "mldr: cannot protect ARM64 elf_calls: %s\n", strerror(-error));
@@ -242,9 +263,101 @@ uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls)
 	return (uintptr_t)elfcalls->table;
 }
 
-static long dispatch_elfcall(uint32_t index, const uint64_t* x)
+static struct emu_arm64_thread* make_thread(bool tls)
 {
+	struct emu_arm64_thread* thread = calloc(1, sizeof(*thread));
+	if (!thread)
+		return NULL;
+	if (tls) {
+		const long address = emu_arm64_vm_map(&guest_vm, 0, EMU_ARM64_PAGE_SIZE, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (address < 0) {
+			free(thread);
+			errno = -address;
+			return NULL;
+		}
+		thread->tpidr = (uintptr_t)address;
+		thread->memory.tsd_slot = thread->tpidr + EMU_ARM64_TSD_SLOT_OFFSET;
+	}
+
+	thread->memory.publish_tsd = publish_tsd;
+	const struct darling_emu_arm64_memory memory = {&thread->memory, read_guest, write_guest, exchange_guest};
+	thread->memory.cpu = create_cpu(process, &memory);
+	if (thread->memory.cpu)
+		return thread;
+	if (thread->memory.tsd_slot)
+		emu_arm64_vm_unmap(&guest_vm, thread->memory.tsd_slot - EMU_ARM64_TSD_SLOT_OFFSET, EMU_ARM64_PAGE_SIZE);
+	free(thread);
+	errno = EAGAIN;
+	return NULL;
+}
+
+static void release_thread(struct emu_arm64_thread* thread)
+{
+	destroy_cpu(thread->memory.cpu);
+	if (thread->memory.tsd_slot)
+		emu_arm64_vm_unmap(&guest_vm, thread->memory.tsd_slot - EMU_ARM64_TSD_SLOT_OFFSET, EMU_ARM64_PAGE_SIZE);
+	free(thread);
+}
+
+static long create_thread(const struct darling_emu_arm64_state* state)
+{
+	const uint64_t* x = state->x;
+	uintptr_t guest_pth;
+	if (!emu_arm64_vm_read(&guest_vm, state->sp, &guest_pth, sizeof(guest_pth), false)) {
+		errno = EFAULT;
+		return 0;
+	}
+	// Regular libpthread creation supplies the guest pthread object and
+	// stack. The workqueue path has a separate object-allocation contract.
+	if (!x[3] || !guest_pth) {
+		errno = ENOTSUP;
+		return 0;
+	}
+	// For caller-allocated pthreads, bsdthread_create passes the stack
+	// pointer in both the first and sixth arguments. The pthread object
+	// supplies the lower bound of the stack it owns.
+	uintptr_t bottom;
+	if (x[1] < sizeof(struct _dthread) ||
+		!emu_arm64_vm_access(&guest_vm, guest_pth, x[1], PROT_READ | PROT_WRITE) ||
+		!emu_arm64_vm_read(&guest_vm, guest_pth + offsetof(struct _dthread, stackbottom),
+			&bottom, sizeof(bottom), false) ||
+		bottom >= x[5] || !emu_arm64_vm_access(&guest_vm, bottom, x[5] - bottom, PROT_WRITE) ||
+		!emu_arm64_vm_access(&guest_vm, x[2], 4, PROT_EXEC)) {
+		errno = EFAULT;
+		return 0;
+	}
+	struct darling_thread_create_callbacks callbacks;
+	if (!emu_arm64_vm_read(&guest_vm, x[7], &callbacks, sizeof(callbacks), false)) {
+		errno = EFAULT;
+		return 0;
+	}
+	struct emu_arm64_thread* thread = make_thread(true);
+	if (!thread)
+		return 0;
+	thread->worker = true;
+	thread->callbacks = callbacks;
+	void* pth = emu_arm64_host_thread_create(x[5] - bottom, x[1], (void*)x[2], x[3], x[4], x[5], x[6], thread, (void*)guest_pth);
+	if (!pth) {
+		const int error = errno;
+		release_thread(thread);
+		errno = error;
+	}
+	return (uintptr_t)pth;
+}
+
+static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* state)
+{
+	const uint64_t* x = state->x;
 	switch (index) {
+	case ELFCALL_INDEX(darling_thread_create):
+		return create_thread(state);
+	case ELFCALL_INDEX(darling_thread_terminate):
+		if (current_thread->worker) {
+			release_thread(current_thread);
+			current_thread = NULL;
+		}
+		return host_elfcalls->darling_thread_terminate((void*)x[0], x[1], x[2]);
 	case ELFCALL_INDEX(get_errno):
 		return host_elfcalls->get_errno();
 	case ELFCALL_INDEX(dserver_socket_address):
@@ -531,7 +644,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	// are x0..x5 and x0 respectively, with x8 naming the call.
 	const uint64_t* x = state->x;
 	if (elfcalls && x[8] >= ELFCALL_BASE && x[8] - ELFCALL_BASE < ELFCALL_COUNT)
-		return dispatch_elfcall(x[8] - ELFCALL_BASE, x);
+		return dispatch_elfcall(x[8] - ELFCALL_BASE, state);
 	switch (x[8]) {
 	case 8: { // getxattr
 		char path[PATH_MAX], name[PATH_MAX];
@@ -615,6 +728,15 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
+	case 168: { // getcpu
+		unsigned int cpu, node;
+		long result = io_result(syscall(SYS_getcpu, x[0] ? &cpu : NULL, x[1] ? &node : NULL, NULL));
+		if (result == 0 &&
+			((x[0] && !emu_arm64_vm_write(&guest_vm, x[0], &cpu, sizeof(cpu))) ||
+			 (x[1] && !emu_arm64_vm_write(&guest_vm, x[1], &node, sizeof(node)))))
+			return -EFAULT;
+		return result;
+	}
 	case 172: // getpid
 		return getpid();
 	case 178: // gettid
@@ -682,18 +804,12 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	}
 }
 
-struct arm64_code_cache {
-	struct darling_emu_arm64_process* process;
-	__typeof__(darling_emu_arm64_invalidate)* invalidate;
-};
-
 static void invalidate_code(void* context, uint64_t address, size_t size)
 {
-	struct arm64_code_cache* cache = context;
-	cache->invalidate(cache->process, address, size);
+	invalidate_cpu(context, address, size);
 }
 
-void emu_arm64_start_main_thread(struct load_results* lr)
+static void load_backend(void)
 {
 	void* backend = open_backend();
 	if (!backend) {
@@ -702,55 +818,97 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 	}
 	__typeof__(darling_emu_arm64_abi_version)* version = dlsym(backend, "darling_emu_arm64_abi_version");
 	__typeof__(darling_emu_arm64_create_process)* create_process = dlsym(backend, "darling_emu_arm64_create_process");
-	__typeof__(darling_emu_arm64_destroy_process)* destroy_process = dlsym(backend, "darling_emu_arm64_destroy_process");
-	__typeof__(darling_emu_arm64_create)* create = dlsym(backend, "darling_emu_arm64_create");
-	__typeof__(darling_emu_arm64_run)* run = dlsym(backend, "darling_emu_arm64_run");
-	__typeof__(darling_emu_arm64_destroy)* destroy = dlsym(backend, "darling_emu_arm64_destroy");
-	__typeof__(darling_emu_arm64_invalidate)* invalidate = dlsym(backend, "darling_emu_arm64_invalidate");
-	__typeof__(darling_emu_arm64_publish_tsd)* publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
+	create_cpu = dlsym(backend, "darling_emu_arm64_create");
+	run_cpu = dlsym(backend, "darling_emu_arm64_run");
+	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
+	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
+	publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
-		!create_process || !destroy_process || !create || !run || !destroy || !invalidate || !publish_tsd) {
+		!create_process || !create_cpu || !run_cpu || !destroy_cpu || !invalidate_cpu || !publish_tsd) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}
 
-	uintptr_t tpidr = 0;
-	if (lr->has_dylinker) {
-		const long address = emu_arm64_vm_map(&guest_vm, 0, EMU_ARM64_PAGE_SIZE, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (address < 0) {
-			fprintf(stderr, "mldr: cannot allocate ARM64 TLS: %s\n", strerror(-address));
-			exit(1);
-		}
-		tpidr = (uintptr_t)address;
-	}
-
-	struct arm64_thread_memory thread = {
-		.tsd_slot = tpidr ? tpidr + EMU_ARM64_TSD_SLOT_OFFSET : 0,
-		.publish_tsd = publish_tsd,
-	};
-	const struct darling_emu_arm64_memory memory = {&thread, read_guest, write_guest, exchange_guest};
-	struct darling_emu_arm64_process* process = create_process(1);
-	struct darling_emu_arm64* cpu = create(process, &memory);
-	thread.cpu = cpu;
-	if (!cpu) {
-		fputs("mldr: cannot create ARM64 virtual CPU\n", stderr);
+	// Dynarmic fixes the size of its shared reservation table when it
+	// constructs the process. A full table makes pthread creation fail.
+	process = create_process(128);
+	if (!process) {
+		fputs("mldr: cannot create ARM64 process state\n", stderr);
 		exit(1);
 	}
-
-	struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top, .tpidr = tpidr};
-	struct arm64_code_cache cache = {process, invalidate};
-	guest_vm.context = &cache;
+	guest_vm.context = process;
 	guest_vm.invalidate = invalidate_code;
-	struct darling_emu_arm64_exit stop;
+}
+
+static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
+{
+	struct emu_arm64_thread* thread = current_thread;
+	state->tpidr = thread->tpidr;
+	state->tpidrro = thread->tpidrro;
 	for (;;) {
-		stop = run(cpu, &state);
-		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0)
-			break;
-		state.x[0] = linux_syscall(&state);
+		const struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
+		thread->tpidr = state->tpidr;
+		thread->tpidrro = state->tpidrro;
+		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
+			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
+			return stop;
+		state->x[0] = linux_syscall(state);
 	}
-	destroy(cpu);
-	destroy_process(process);
+}
+
+void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)
+{
+	current_thread = thread;
+	thread->sp = sp;
+}
+
+static uint64_t invoke_thread_callback(uintptr_t entry, uintptr_t arg1, uintptr_t arg2)
+{
+	struct darling_emu_arm64_state state = {
+		.x = {arg1, arg2, [30] = (uintptr_t)&elfcalls->callback_return},
+		.pc = entry, .sp = current_thread->sp,
+	};
+	const struct darling_emu_arm64_exit stop = run_guest(&state, true);
+	if (stop.reason != DARLING_EMU_ARM64_SVC || stop.address != (uintptr_t)&elfcalls->callback_return) {
+		fputs("mldr: ARM64 thread bootstrap callback failed\n", stderr);
+		_exit(1);
+	}
+	return state.x[0];
+}
+
+void emu_arm64_thread_rpc_guard(int fd)
+{
+	invoke_thread_callback((uintptr_t)current_thread->callbacks.rpc_guard, (uint32_t)fd, 0);
+}
+
+void emu_arm64_thread_set_tsd(void* base, int flags)
+{
+	invoke_thread_callback((uintptr_t)current_thread->callbacks.thread_set_tsd_base, (uintptr_t)base, (uint32_t)flags);
+}
+
+unsigned int emu_arm64_thread_self(void)
+{
+	return (unsigned int)invoke_thread_callback((uintptr_t)current_thread->callbacks.thread_self_trap, 0, 0);
+}
+
+bool emu_arm64_store_thread_port(uintptr_t tsd, int port)
+{
+	const uint64_t value = (uint64_t)(intptr_t)port;
+	const uintptr_t address = tsd + DTHREAD_TSD_SLOT_MACH_THREAD_SELF * sizeof(value);
+	return emu_arm64_vm_write(&guest_vm, address, &value, sizeof(value));
+}
+
+void emu_arm64_release_guest_stack(void* base, size_t size)
+{
+	if (size)
+		emu_arm64_vm_unmap(&guest_vm, (uintptr_t)base, size);
+}
+
+static void stop_thread(struct darling_emu_arm64_state state) __attribute__((noreturn));
+
+static void stop_thread(struct darling_emu_arm64_state state)
+{
+	const struct darling_emu_arm64_exit stop = run_guest(&state, false);
 	switch (stop.reason) {
 	case DARLING_EMU_ARM64_SVC:
 		// ARM64 Darwin BSD trap ABI: x16 is the syscall number and x0
@@ -774,4 +932,27 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 		break;
 	}
 	_exit(1);
+}
+
+void emu_arm64_run_thread(uintptr_t entry, uintptr_t pth, int port, uintptr_t real_entry,
+	uintptr_t arg1, uintptr_t arg2, uintptr_t arg3)
+{
+	struct darling_emu_arm64_state state = {
+		.x = {pth, (uint32_t)port, real_entry, arg1, arg2, arg3},
+		.pc = entry, .sp = current_thread->sp,
+	};
+	stop_thread(state);
+}
+
+void emu_arm64_start_main_thread(struct load_results* lr)
+{
+	load_backend();
+	struct emu_arm64_thread* thread = make_thread(lr->has_dylinker);
+	if (!thread) {
+		perror("mldr: cannot create ARM64 thread");
+		exit(1);
+	}
+	emu_arm64_adopt_thread(thread, lr->stack_top);
+	const struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top};
+	stop_thread(state);
 }
