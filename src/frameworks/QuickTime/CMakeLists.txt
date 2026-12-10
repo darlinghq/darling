@@ -71,7 +71,8 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 
     foreach(qt_test IN ITEMS
             quicktime_movie_writer
-            quicktime_track_edits_public)
+            quicktime_track_edits_public
+            quicktime_movie_box)
         add_quicktime_i386_executable(${qt_test}
             "${CMAKE_SOURCE_DIR}/tests/src/${qt_test}.c")
         target_link_libraries(${qt_test} QuickTime CarbonCore)
