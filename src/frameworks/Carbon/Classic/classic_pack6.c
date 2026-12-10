@@ -98,3 +98,240 @@ uint8_t classic_IsMetric(void)
 
 	return itl0 != NULL && itl0[ITL0_METRIC] != 0;
 }
+
+/* The Pascal string being built in a Str255 */
+struct pstr {
+	uint8_t *dst;
+	unsigned len;
+};
+
+/* No clamp to 255: the longest result (two 15-byte names, five 4-byte separators, a 14-digit year) is under 100 bytes */
+static void put_bytes(struct pstr *b, const uint8_t *s, size_t n)
+{
+	memcpy(b->dst + 1 + b->len, s, n);
+	b->len += (unsigned)n;
+}
+
+static void put_char(struct pstr *b, uint8_t c)
+{
+	put_bytes(b, &c, 1);
+}
+
+/* A field of up to 4 bytes that ends at the first NUL (the itl strings are padded) */
+static void put_field4(struct pstr *b, const uint8_t *s)
+{
+	size_t n = 0;
+
+	while (n < 4 && s[n] != 0)
+		n++;
+	put_bytes(b, s, n);
+}
+
+static void put_number(struct pstr *b, int64_t v, int zero_pad_to_2)
+{
+	char text[24];
+	int n = snprintf(text, sizeof text, zero_pad_to_2 ? "%02lld" : "%lld", (long long)v);
+
+	put_bytes(b, (const uint8_t *)text, n > 0 ? (size_t)n : 0);
+}
+
+struct civil {
+	int64_t year;
+	int month, day, weekday;  /* weekday 1 is Sunday */
+	int hour, minute, second;
+};
+
+/* The proleptic Gregorian date of a count of seconds since 1 January 1904 (Friday). The quotient is corrected after the division, so
+   that no intermediate product leaves the 64 bits for the most negative count. CarbonCore's SecondsToDate is 32-bit only (DateTimeUtils.cpp). */
+static void civil_from_seconds(int64_t secs, struct civil *c)
+{
+	int64_t days = secs / SECS_PER_DAY, rem = secs % SECS_PER_DAY, z, era, doe, yoe, doy, mp;
+
+	if (rem < 0) {
+		days--;
+		rem += SECS_PER_DAY;
+	}
+	z = days - DAYS_1904_TO_1970 + 719468;
+	era = (z >= 0 ? z : z - 146096) / 146097;
+	doe = z - era * 146097;
+	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	mp = (5 * doy + 2) / 153;
+	c->day = (int)(doy - (153 * mp + 2) / 5 + 1);
+	c->month = (int)(mp < 10 ? mp + 3 : mp - 9);
+	c->year = yoe + era * 400 + (c->month <= 2);
+	c->weekday = (int)(((days % 7 + 7) % 7 + FRIDAY - 1) % 7) + 1;
+	c->hour = (int)(rem / 3600);
+	c->minute = (int)(rem % 3600 / 60);
+	c->second = (int)(rem % 60);
+}
+
+/* dateOrder 0 to 5: mdy, dmy, ymd, myd, dym, ydm (IM Text, Appendix B) */
+static int short_date(const struct civil *c, const uint8_t *itl0, struct pstr *b)
+{
+	static const uint8_t order[6][3] = {
+		{ EL_MONTH, EL_DAY, EL_YEAR }, { EL_DAY, EL_MONTH, EL_YEAR }, { EL_YEAR, EL_MONTH, EL_DAY },
+		{ EL_MONTH, EL_YEAR, EL_DAY }, { EL_DAY, EL_YEAR, EL_MONTH }, { EL_YEAR, EL_DAY, EL_MONTH },
+	};
+	uint8_t fmt = itl0[ITL0_SHORT_FMT], sep = itl0[ITL0_DATE_SEP];
+	int i;
+
+	if (itl0[ITL0_DATE_ORDER] > 5)
+		return 0;
+	for (i = 0; i < 3; i++) {
+		uint8_t el = order[itl0[ITL0_DATE_ORDER]][i];
+		int64_t year = c->year < 0 ? -c->year : c->year;
+
+		if (i > 0 && sep != 0)
+			put_char(b, sep);
+		if (el == EL_MONTH)
+			put_number(b, c->month, (fmt & FMT_MONTH_ZERO) != 0);
+		else if (el == EL_DAY)
+			put_number(b, c->day, (fmt & FMT_DAY_ZERO) != 0);
+		else if (fmt & FMT_CENTURY)
+			put_number(b, c->year, 0);
+		else
+			put_number(b, year % 100, 1);
+	}
+	return 1;
+}
+
+static void put_name(struct pstr *b, const uint8_t *str15, int abbreviate, uint8_t abbr_len)
+{
+	size_t n = str15[0] > 15 ? 15 : str15[0];
+
+	if (abbreviate && n > abbr_len)
+		n = abbr_len;
+	put_bytes(b, str15 + 1, n);
+}
+
+/* IM Text, Appendix B, "Long-Date-Format Resource": the elements in the order lngDateFmt gives (0: day name, day, month, year; 255: day
+   name, month, day, year; else four 2-bit fields from the low bits), st0 first, and after each element that is not suppressed the
+   separator of the same number (st1 after the first, ... st4 after the fourth). suppressDay 0 keeps all, 255 drops the day name, else
+   its bits drop the day (1), day name (2), month (4) and year (8). GUESS IU3 (separators) and IU5 (the 0 and 255 orders). */
+static void long_date(const struct civil *c, const uint8_t *itl1, int abbreviate, struct pstr *b)
+{
+	uint8_t suppress = itl1[ITL1_SUPPRESS], fmt = itl1[ITL1_ORDER], order[4];
+	unsigned dropped = suppress == 0xFF ? 1u << EL_WEEKDAY : suppress;
+	int i;
+
+	if (fmt == 0) {
+		order[0] = EL_WEEKDAY; order[1] = EL_DAY; order[2] = EL_MONTH; order[3] = EL_YEAR;
+	} else if (fmt == 0xFF) {
+		order[0] = EL_WEEKDAY; order[1] = EL_MONTH; order[2] = EL_DAY; order[3] = EL_YEAR;
+	} else {
+		for (i = 0; i < 4; i++)
+			order[i] = (uint8_t)((fmt >> (2 * i)) & 3);
+	}
+	put_field4(b, itl1 + ITL1_ST);
+	for (i = 0; i < 4; i++) {
+		if (dropped & (1u << order[i]))
+			continue;
+		switch (order[i]) {
+		case EL_WEEKDAY: put_name(b, itl1 + ITL1_DAYS + 16 * (c->weekday - 1), abbreviate, itl1[ITL1_ABBR]); break;
+		case EL_MONTH: put_name(b, itl1 + ITL1_MONTHS + 16 * (c->month - 1), abbreviate, itl1[ITL1_ABBR]); break;
+		case EL_DAY: put_number(b, c->day, itl1[ITL1_DAY_LEAD0] != 0); break;
+		default: put_number(b, c->year, 0); break;
+		}
+		put_field4(b, itl1 + ITL1_ST + 4 * (i + 1));
+	}
+}
+
+/* GUESS IU2: anything that cannot be formatted (no resource, a damaged one, a form that is none of the three) gives the empty string */
+static void format_date(int64_t secs, int8_t form, void *result, void *itl)
+{
+	struct pstr b = { result, 0 };
+	const uint8_t *data;
+	struct civil c;
+
+	if (result == NULL)
+		return;
+	b.dst[0] = 0;
+	if (form != DATE_SHORT && form != DATE_LONG && form != DATE_ABBREV)
+		return;
+	if (itl == NULL)
+		itl = classic_GetIntlResource(form == DATE_SHORT ? 0 : 1);
+	data = itl_data(itl, form == DATE_SHORT ? ITL0_SIZE : ITL1_SIZE, NULL);
+	if (data == NULL)
+		return;
+	civil_from_seconds(secs, &c);
+	if (form == DATE_SHORT) {
+		if (!short_date(&c, data, &b))
+			b.len = 0;
+	} else {
+		long_date(&c, data, form == DATE_ABBREV, &b);
+	}
+	b.dst[0] = (uint8_t)b.len;
+}
+
+/* IM Text, Appendix B: timeCycle 0 is 24 hours, 1 is A.M./P.M. counting midnight and noon as 0:00, any other (255) counts them as 12:00;
+   the suffix is the 24-hour cycle's time1Suff or time5Suff, or the A.M./P.M. string mornStr or eveStr. GUESS IU4 (other cycles) and IU5
+   (the suffixes). */
+static void format_time(int64_t secs, uint8_t seconds, void *result, void *itl)
+{
+	struct pstr b = { result, 0 };
+	const uint8_t *itl0;
+	struct civil c;
+	uint8_t cycle, fmt, sep;
+	int hour, evening;
+
+	if (result == NULL)
+		return;
+	b.dst[0] = 0;
+	if (itl == NULL)
+		itl = classic_GetIntlResource(0);
+	itl0 = itl_data(itl, ITL0_SIZE, NULL);
+	if (itl0 == NULL)
+		return;
+	civil_from_seconds(secs, &c);
+	cycle = itl0[ITL0_TIME_CYCLE];
+	fmt = itl0[ITL0_TIME_FMT];
+	sep = itl0[ITL0_TIME_SEP];
+	evening = c.hour >= 12;
+	hour = cycle == CYCLE_24 ? c.hour : c.hour % 12 == 0 && cycle != CYCLE_ZERO ? 12 : c.hour % 12;
+	put_number(&b, hour, (fmt & TIME_HOUR_ZERO) != 0);
+	if (sep != 0)
+		put_char(&b, sep);
+	put_number(&b, c.minute, (fmt & TIME_MIN_ZERO) != 0);
+	if (seconds) {
+		if (sep != 0)
+			put_char(&b, sep);
+		put_number(&b, c.second, (fmt & TIME_SEC_ZERO) != 0);
+	}
+	put_field4(&b, itl0 + (cycle == CYCLE_24 ? (evening ? ITL0_TIME5_SUFF : ITL0_TIME1_SUFF) : (evening ? ITL0_EVE : ITL0_MORN)));
+	b.dst[0] = (uint8_t)b.len;
+}
+
+/* A LongDateTime in guest byte order */
+static int64_t long_secs(const void *date_time)
+{
+	const uint8_t *p = date_time;
+
+	return (int64_t)((uint64_t)classic_get32(p) << 32 | classic_get32(p + 4));
+}
+
+/* A date is a LONGINT of seconds, read as unsigned: the dates run from 1904 to 2040 (GUESS IU4: a LongDateTime has no range check) */
+void classic_IUDateString(int32_t date, int8_t form, void *result) { format_date((uint32_t)date, form, result, NULL); }
+void classic_IUDatePString(int32_t date, int8_t form, void *result, void *itl) { format_date((uint32_t)date, form, result, itl); }
+void classic_IUTimeString(int32_t date, uint8_t seconds, void *result) { format_time((uint32_t)date, seconds, result, NULL); }
+void classic_IUTimePString(int32_t date, uint8_t seconds, void *result, void *itl) { format_time((uint32_t)date, seconds, result, itl); }
+
+void classic_IULDateString(void *date_time, int8_t form, void *result, void *itl)
+{
+	if (date_time == NULL) {
+		if (result != NULL)
+			*(uint8_t *)result = 0;
+		return;
+	}
+	format_date(long_secs(date_time), form, result, itl);
+}
+
+void classic_IULTimeString(void *date_time, uint8_t seconds, void *result, void *itl)
+{
+	if (date_time == NULL) {
+		if (result != NULL)
+			*(uint8_t *)result = 0;
+		return;
+	}
+	format_time(long_secs(date_time), seconds, result, itl);
+}

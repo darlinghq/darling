@@ -679,3 +679,9 @@ CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filt
 GetIntlResource	darling	the itl resource of the one script system Darling has, Roman (resource ID 0; GUESS IU1)	fn=classic_GetIntlResource
 ClearIntlResourceCache	darling	no cache is kept, so nothing to clear	fn=classic_ClearIntlResourceCache
 IsMetric	darling	metricSys of the itl0 resource	fn=classic_IsMetric
+IUDateString	darling	classic_pack6.c: dates and times over itl0 and itl1 (IM Text, Text Utilities, DateString, TimeString, LongDateString, LongTimeString; GUESS IU2 to IU5)	fn=classic_IUDateString
+IUTimeString	darling		fn=classic_IUTimeString
+IUDatePString	darling		fn=classic_IUDatePString
+IUTimePString	darling		fn=classic_IUTimePString
+IULDateString	darling		fn=classic_IULDateString
+IULTimeString	darling		fn=classic_IULTimeString

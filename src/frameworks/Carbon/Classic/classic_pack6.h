@@ -22,6 +22,17 @@
 
 #include <stdint.h>
 
+/* IUDateString(date, form, *result) and IUDatePString(date, form, *result, itlHandle): date is seconds since 1 January 1904, form shortDate
+   (0), longDate (1) or abbrevDate (2); the handle is the 'itl0' (short) or 'itl1' (long and abbreviated), NIL for the current script's */
+void classic_IUDateString(int32_t date, int8_t form, void *result);
+void classic_IUDatePString(int32_t date, int8_t form, void *result, void *itl);
+/* IUTimeString(date, wantSeconds, *result) and IUTimePString(date, wantSeconds, *result, itl0Handle) */
+void classic_IUTimeString(int32_t date, uint8_t seconds, void *result);
+void classic_IUTimePString(int32_t date, uint8_t seconds, void *result, void *itl);
+/* IULDateString(*dateTime, form, *result, itlHandle) and IULTimeString(*dateTime, wantSeconds, *result, itl0Handle): the date is a
+   LongDateTime, 8 bytes in guest byte order, seconds since 1 January 1904 (signed) */
+void classic_IULDateString(void *date_time, int8_t form, void *result, void *itl);
+void classic_IULTimeString(void *date_time, uint8_t seconds, void *result, void *itl);
 /* IsMetric: the metricSys byte of the current 'itl0' */
 uint8_t classic_IsMetric(void);
 
