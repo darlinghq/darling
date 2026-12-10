@@ -601,6 +601,10 @@ ZoomWindow	darling		ptrs=none
 HiliteWindow	darling		ptrs=none
 BringToFront	darling		ptrs=none
 SendBehind	darling		ptrs=none,none
+CalcVis	darling	the low-level routines of the Window Manager (MacWindows.c)	fn=_HIWindowCalcVis ptrs=none
+CalcVisBehind	darling		fn=_HIWindowCalcVisBehind ptrs=none
+PaintOne	darling		fn=_HIWindowPaintOne ptrs=none
+PaintBehind	darling		fn=_HIWindowPaintBehind ptrs=none
 TrackBox	darling		ptrs=none
 NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
 GetNewControl	darling		ptrs=none

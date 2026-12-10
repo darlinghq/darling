@@ -555,13 +555,13 @@ static void scenario_windows(void)
 	if (!ran_or_report("window manager", RUN(c, NULL, NULL, -1)))
 		return;
 	for (i = 0; i < ncalls && i < 256; i++) {
-		set_vis += strcmp(calls[i].name, "SetPortVisibleRegion") == 0;
-		inval += strcmp(calls[i].name, "InvalWindowRgn") == 0 || strcmp(calls[i].name, "InvalWindowRect") == 0;
+		set_vis += strcmp(calls[i].name, "_HIWindowCalcVis") == 0 || strcmp(calls[i].name, "_HIWindowCalcVisBehind") == 0;
+		inval += strcmp(calls[i].name, "_HIWindowPaintOne") == 0 || strcmp(calls[i].name, "_HIWindowPaintBehind") == 0;
 		gworlds += strcmp(calls[i].name, "NewGWorld") == 0;
 	}
 	CHECK("LMGetWindowList is the front window, and WindowList in the window holds it", res(0) == 0x50000000u && classic_get32(lowmem + 0x9D6) == 0x50000000u);
-	CHECK("CalcVis and CalcVisBehind set the visible regions: one for the window, three for it and the two behind it", set_vis == 4);
-	CHECK("PaintOne and PaintBehind invalidate the visible windows' content: one, then the two visible windows", inval == 3);
+	CHECK("CalcVis and CalcVisBehind are HIToolbox's low-level routines", set_vis == 2);
+	CHECK("PaintOne and PaintBehind are HIToolbox's low-level routines", inval == 2);
 	CHECK("GetWMgrPort makes the port once (a graphics world), stores it through the pointer and in WMgrPort", gworlds == 1 && u32(0) == 0x60000000u
 		&& u32(4) == 0x60000000u && classic_get32(lowmem + 0x9DE) == 0x60000000u);
 }

@@ -1006,134 +1006,38 @@ const char *classic_tb_window_list(struct classic_tb *tb, const struct classic_t
 	return NULL;
 }
 
-enum { RECT_SIZE = 8, K_WINDOW_CONTENT_RGN = 33 };
-
-/* A scratch region handle is made and disposed of by the calls that need one */
-static const char *new_rgn(const struct classic_tb_env *env, const char *routine, uint32_t *rgn)
+/* The low-level routines of the Window Manager (Inside Macintosh volume I and Macintosh Toolbox Essentials, Window Manager): CalcVis,
+   CalcVisBehind, PaintOne and PaintBehind are HIToolbox's (MacWindows.c), which serves the same traps of the 68k applications. */
+static const char *window_manager(const struct classic_tb_env *env, const char *routine, const char *name, uint32_t window, uint32_t rgn)
 {
-	uint32_t a[8] = { 0 };
+	uint32_t a[8] = { window, rgn }, ignore;
 
-	return carbon(env, routine, "NewRgn", a, rgn);
+	return carbon(env, routine, name, a, &ignore);
 }
 
-static const char *dispose_rgn(const struct classic_tb_env *env, const char *routine, uint32_t rgn)
-{
-	uint32_t a[8] = { rgn }, ignore;
-
-	return carbon(env, routine, "DisposeRgn", a, &ignore);
-}
-
-/* CalcVis(window): the window's visible region, kept in its port: Darling's windows are composited, so no other window cuts the
-   content, and the region is the port rectangle of a visible window and empty for a hidden one (Inside Macintosh: Toolbox
-   Essentials, Window Manager: the visRgn is the content region less what other windows cover). */
 const char *classic_tb_calc_vis(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window)
 {
-	uint32_t a[8] = { window }, port, visible, rgn, at, ignore;
-	uint8_t *s;
-	const char *m;
-
 	(void)tb;
-	if (window == 0)
-		return NULL;
-	if ((m = scratch(env, "CalcVis", RECT_SIZE, &at, &s)) != NULL || (m = carbon(env, "CalcVis", "GetWindowPort", a, &port)) != NULL
-		|| (m = carbon(env, "CalcVis", "IsWindowVisible", a, &visible)) != NULL || (m = new_rgn(env, "CalcVis", &rgn)) != NULL)
-		return m;
-	if ((visible & 0xFFu) != 0) {
-		uint32_t b[8] = { port, at };
-
-		if ((m = carbon(env, "CalcVis", "GetPortBounds", b, &ignore)) != NULL)
-			return m;
-		b[0] = rgn;
-		b[1] = at;
-		if ((m = carbon(env, "CalcVis", "RectRgn", b, &ignore)) != NULL)
-			return m;
-	}
-	a[0] = port;
-	a[1] = rgn;
-	if ((m = carbon(env, "CalcVis", "SetPortVisibleRegion", a, &ignore)) != NULL)
-		return m;
-	return dispose_rgn(env, "CalcVis", rgn);
+	return window == 0 ? NULL : window_manager(env, "CalcVis", "_HIWindowCalcVis", window, 0);
 }
 
-/* The window behind another in the window list */
-static const char *next_window(const struct classic_tb_env *env, const char *routine, uint32_t window, uint32_t *next)
-{
-	uint32_t a[8] = { window };
-
-	return carbon(env, routine, "GetNextWindow", a, next);
-}
-
-/* CalcVisBehind(startWindow, clobberedRgn): CalcVis for the window and every window behind it. The visible region of a composited window
-   does not depend on its neighbours, so the clobbered region does not narrow the set. */
 const char *classic_tb_calc_vis_behind(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t start, uint32_t clobbered)
 {
-	uint32_t w, next, hops = 0;
-	const char *m;
-
-	(void)clobbered;
-	for (w = start; w != 0 && hops < 4096; w = next, hops++) {
-		if ((m = classic_tb_calc_vis(tb, env, w)) != NULL || (m = next_window(env, "CalcVisBehind", w, &next)) != NULL)
-			return m;
-	}
-	return NULL;
+	(void)tb;
+	return start == 0 ? NULL : window_manager(env, "CalcVisBehind", "_HIWindowCalcVisBehind", start, clobbered);
 }
 
-/* PaintOne(window, clobberedRgn): redraws the part of the window that clobberedRgn (global coordinates) covers. The window frame is the
-   window server's; the content is added to the window's update region, in the window's local coordinates (the region moved by the
-   difference between the content's global origin and the port's). A NIL region is the whole content, and a NIL window or a hidden one
-   has nothing to paint here (the desktop is the window server's). */
+/* A NIL window is the desktop */
 const char *classic_tb_paint_one(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window, uint32_t clobbered)
 {
-	uint32_t a[8] = { window }, port, visible, at, rgn, ignore;
-	uint8_t *s;
-	const char *m;
-
 	(void)tb;
-	if (window == 0)
-		return NULL;
-	if ((m = carbon(env, "PaintOne", "IsWindowVisible", a, &visible)) != NULL)
-		return m;
-	if ((visible & 0xFFu) == 0)
-		return NULL;
-	if ((m = scratch(env, "PaintOne", 2 * RECT_SIZE, &at, &s)) != NULL || (m = carbon(env, "PaintOne", "GetWindowPort", a, &port)) != NULL)
-		return m;
-	if (clobbered == 0) {  /* the whole content, in the port's coordinates */
-		uint32_t b[8] = { window, at };
-
-		if ((m = carbon(env, "PaintOne", "GetWindowPortBounds", b, &ignore)) != NULL)
-			return m;
-		b[1] = at;
-		return carbon(env, "PaintOne", "InvalWindowRect", b, &ignore);
-	} else {
-		uint32_t g[8] = { window, K_WINDOW_CONTENT_RGN, at }, p[8] = { window, at + RECT_SIZE }, o[8], dh, dv;
-
-		if ((m = carbon(env, "PaintOne", "GetWindowBounds", g, &ignore)) != NULL
-			|| (m = carbon(env, "PaintOne", "GetWindowPortBounds", p, &ignore)) != NULL || (m = new_rgn(env, "PaintOne", &rgn)) != NULL)
-			return m;
-		dh = (uint32_t)((int32_t)(int16_t)classic_get16(s + 2 + RECT_SIZE) - (int32_t)(int16_t)classic_get16(s + 2));
-		dv = (uint32_t)((int32_t)(int16_t)classic_get16(s + RECT_SIZE) - (int32_t)(int16_t)classic_get16(s));
-		o[0] = rgn; o[1] = clobbered;
-		if ((m = carbon(env, "PaintOne", "CopyRgn", (uint32_t[8]){ clobbered, rgn }, &ignore)) != NULL)
-			return m;
-		o[1] = dh; o[2] = dv;
-		if ((m = carbon(env, "PaintOne", "OffsetRgn", o, &ignore)) != NULL
-			|| (m = carbon(env, "PaintOne", "InvalWindowRgn", (uint32_t[8]){ window, rgn }, &ignore)) != NULL)
-			return m;
-		(void)port;
-		return dispose_rgn(env, "PaintOne", rgn);
-	}
+	return window_manager(env, "PaintOne", "_HIWindowPaintOne", window, clobbered);
 }
 
-/* PaintBehind(startWindow, clobberedRgn): PaintOne for the window and every window behind it */
 const char *classic_tb_paint_behind(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t start, uint32_t clobbered)
 {
-	uint32_t w, next, hops = 0;
-	const char *m;
-
-	for (w = start; w != 0 && hops < 4096; w = next, hops++)
-		if ((m = classic_tb_paint_one(tb, env, w, clobbered)) != NULL || (m = next_window(env, "PaintBehind", w, &next)) != NULL)
-			return m;
-	return NULL;
+	(void)tb;
+	return window_manager(env, "PaintBehind", "_HIWindowPaintBehind", start, clobbered);
 }
 
 /* GetWMgrPort(*wPort): the Window Manager port, which draws on the whole screen outside every window. There is no desktop for an
