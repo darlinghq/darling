@@ -54,11 +54,12 @@ static uint32_t base;
 #define OP_SCALB 0x18u
 #define OP_LOGB 0x1Au
 
-#define EXC_INV  0x1000u
-#define EXC_UNFL 0x0800u
+// the exception flags of the environment word (Apple Numerics Manual, Table 22-1)
+#define EXC_INV  0x0100u
+#define EXC_UNFL 0x0200u
 #define EXC_OVFL 0x0400u
-#define EXC_DIV0 0x0200u
-#define EXC_INEX 0x0100u
+#define EXC_DIV0 0x0800u
+#define EXC_INEX 0x1000u
 
 #define RND_NEAR 0x0000u
 #define RND_UP   0x2000u
@@ -407,10 +408,9 @@ static void test_fallbacks_models_and_faults(m68k_ctx* ctx)
 	x80 r;
 	uint16_t sr = 0;
 
-	// Non-T6a opcodes, unsupported format/op pairs, reserved precision, and enabled halts fall through untouched
+	// Unassigned opcodes, unsupported format/op pairs and the reserved precision fall through untouched
 	const uint16_t unimpl_ops[] = {
-		0x0001u, 0x0003u, 0x0009u, 0x000Bu, 0x000Eu, 0x0010u, 0x001Cu, 0x1800u, 0x4000u,
-		FS | OP_NEG, FD | OP_SQRT, FS | OP_CPYSGN, FI | OP_NEXT,
+		0x001Du, 0x0020u, 0x1800u, 0x4000u, FS | OP_NEG, FD | OP_SQRT, FI | OP_CPYSGN, FI | OP_NEXT,
 	};
 	for (size_t i = 0; i < sizeof(unimpl_ops) / 2; i++)
 	{
@@ -419,13 +419,14 @@ static void test_fallbacks_models_and_faults(m68k_ctx* ctx)
 		const uint32_t ev = run_bin(ctx, 0, unimpl_ops[i], DST_A, SRC_A, &sr, NULL);
 		check(ev == M68K_EVENT(M68K_EVENT_NATIVE, SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
 			&& eq_x80(rd_x80(DST_A), X_ONE) && eq_x80(rd_x80(SRC_A), X_TWO),
-			"non-T6a/unsupported-format opword returns M68K_EVENT_NATIVE untouched");
+			"unassigned or unsupported-format opword returns M68K_EVENT_NATIVE untouched");
 	}
 	check(op_bin(ctx, PRE_RESV, FX | OP_ADD, X_ONE, X_TWO, &r, NULL, NULL) == M68K_EVENT(M68K_EVENT_NATIVE, SANE_STUB)
 		&& rd32(REGS + 32 + 4 * 7) == STACK - 14 && eq_x80(r, X_ONE) && rd16(SANE_ENV) == PRE_RESV,
 		"reserved precision 0x0060 falls through untouched");
-	check(op_bin(ctx, 0x0002u, FX | OP_DIV, X_ONE, X_P0, &r, NULL, NULL) == M68K_EVENT(M68K_EVENT_NATIVE, SANE_STUB)
-		&& eq_x80(r, X_ONE) && rd16(SANE_ENV) == 0x0002u, "enabled div0 halt falls through untouched");
+	// an enabled halt with no halt vector set goes on as if it were not enabled (a halt with a vector is tested in m68k_sane_pack.c)
+	check(op_bin(ctx, 0x0008u, FX | OP_DIV, X_ONE, X_P0, &r, NULL, NULL) == M68K_EVENT(M68K_EVENT_RETURN, 0)
+		&& eq_x80(r, X_PINF) && rd16(SANE_ENV) == (0x0008u | EXC_DIV0), "enabled div0 halt without a halt vector completes");
 
 	// Guest fault on bad src pointer rolls back SP/PC and leaves dst and env untouched
 	wr_x80(DST_A, X_ONE);
@@ -539,7 +540,9 @@ static void test_checksum(m68k_ctx* ctx)
 			}
 		}
 	}
-	const uint64_t expected = 0xc095f69154767219ULL;
+	// the exception flags moved to bits 8 to 12 of the environment word (Table 22-1): the same results hash to the same value
+	// with the environment word mapped to the layout that this test used before
+	const uint64_t expected = 0xc9606ae6799ebe45ULL;
 	if (h != expected)
 		printf("FAIL: checksum got 0x%016llxULL expected 0x%016llxULL\n", (unsigned long long)h, (unsigned long long)expected);
 	check(h == expected, "deterministic operand-set checksum");
