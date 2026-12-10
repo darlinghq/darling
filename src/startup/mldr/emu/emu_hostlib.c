@@ -43,6 +43,7 @@ extern const struct emu_hl_library emu_hl_lib_xkbcommon;
 extern const struct emu_hl_library emu_hl_lib_pulse;
 extern const struct emu_hl_library emu_hl_lib_pipewire;
 extern const struct emu_hl_library emu_hl_lib_ffmpeg;
+extern const struct emu_hl_library emu_hl_lib_heif;
 extern const struct emu_hl_library emu_hl_lib_m68k;
 
 const struct emu_hl_library* const emu_hl_libraries[] = {
@@ -68,6 +69,7 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_pipewire,
 	&emu_hl_lib_ffmpeg,
 	&emu_hl_lib_m68k,
+	&emu_hl_lib_heif,
 };
 const size_t emu_hl_library_count = sizeof(emu_hl_libraries) / sizeof(emu_hl_libraries[0]);
 
