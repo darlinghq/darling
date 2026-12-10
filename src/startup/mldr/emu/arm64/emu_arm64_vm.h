@@ -11,14 +11,19 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <time.h>
 #include "emu_arm64_backend.h"
 
 #define EMU_ARM64_PAGE_SIZE 16384UL
 
 struct emu_arm64_region;
+struct emu_arm64_waiter;
 
 struct emu_arm64_vm {
 	pthread_rwlock_t lock;
+	pthread_mutex_t wait_lock;
+	pthread_cond_t wait_changed;
+	struct emu_arm64_waiter* waiters;
 	struct emu_arm64_region* regions;
 	size_t count;
 	size_t capacity;
@@ -26,7 +31,8 @@ struct emu_arm64_vm {
 	void* context;
 };
 
-#define EMU_ARM64_VM_INITIALIZER { .lock = PTHREAD_RWLOCK_INITIALIZER }
+#define EMU_ARM64_VM_INITIALIZER { .lock = PTHREAD_RWLOCK_INITIALIZER, \
+	.wait_lock = PTHREAD_MUTEX_INITIALIZER, .wait_changed = PTHREAD_COND_INITIALIZER }
 
 // The caller has stopped all CPUs and released the mappings before teardown.
 void emu_arm64_vm_destroy(struct emu_arm64_vm* vm);
@@ -39,6 +45,11 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size);
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
 	const void* expected, const void* replacement, size_t size);
+
+// Only the wait keeps a reference to the mapping across a blocking syscall.
+long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,
+	const struct timespec* limit);
+long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count);
 
 // Linux AArch64 mmap family, with raw Linux return values.
 long emu_arm64_vm_map(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset);

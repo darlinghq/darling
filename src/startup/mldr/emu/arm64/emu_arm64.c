@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/futex.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -366,6 +367,35 @@ static long file_stat(const uint64_t* x, bool by_fd)
 	return 0;
 }
 
+static long guest_futex(const uint64_t* x)
+{
+	const int flags = x[1] & FUTEX_PRIVATE_FLAG;
+	switch (x[1] & ~FUTEX_PRIVATE_FLAG) {
+	case FUTEX_WAKE:
+		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2]);
+	case FUTEX_WAIT: {
+		struct timespec absolute;
+		if (x[3]) {
+			struct timespec timeout;
+			if (!emu_arm64_vm_read(&guest_vm, x[3], &timeout, sizeof(timeout), false))
+				return -EFAULT;
+			if (timeout.tv_sec < 0 || timeout.tv_nsec < 0 || timeout.tv_nsec >= 1000000000)
+				return -EINVAL;
+			if (clock_gettime(CLOCK_MONOTONIC, &absolute) < 0)
+				return -errno;
+			absolute.tv_nsec += timeout.tv_nsec;
+			const time_t seconds = absolute.tv_sec + absolute.tv_nsec / 1000000000;
+			absolute.tv_nsec %= 1000000000;
+			if (__builtin_add_overflow(seconds, timeout.tv_sec, &absolute.tv_sec))
+				return -EOVERFLOW;
+		}
+		return emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL);
+	}
+	default:
+		return -ENOSYS;
+	}
+}
+
 static long linux_syscall(struct darling_emu_arm64_state* state)
 {
 	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
@@ -418,6 +448,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	case 93: // exit
 	case 94: // exit_group
 		_exit((int)x[0]);
+	case 98: // futex
+		return guest_futex(x);
 	case 113: // clock_gettime (64-bit time)
 		if (!emu_arm64_vm_access(&guest_vm, x[1], sizeof(struct timespec), PROT_WRITE))
 			return -EFAULT;

@@ -6,6 +6,8 @@
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
+#include <linux/futex.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -81,6 +83,56 @@ static void test_concurrent_access(size_t page)
 	emu_arm64_vm_destroy(&vm);
 }
 
+struct futex_test {
+	struct emu_arm64_vm* vm;
+	uintptr_t address;
+	struct timespec deadline;
+	long result;
+};
+
+static void* wait_on_guest_word(void* context)
+{
+	struct futex_test* test = context;
+	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline);
+	return NULL;
+}
+
+static void test_futex_unmap(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(mapped > 0);
+	struct futex_test test = { .vm = &vm, .address = mapped };
+	CHECK(clock_gettime(CLOCK_MONOTONIC, &test.deadline) == 0);
+	test.deadline.tv_sec += 4;
+	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline);
+	if (mismatch != -ENOSYS) {
+		CHECK(mismatch == -EAGAIN);
+		pthread_t thread;
+		CHECK(pthread_create(&thread, NULL, wait_on_guest_word, &test) == 0);
+
+		for (;;) {
+			pthread_mutex_lock(&vm.wait_lock);
+			bool registered = vm.waiters != NULL;
+			pthread_mutex_unlock(&vm.wait_lock);
+			if (registered)
+				break;
+			struct timespec now;
+			CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+			CHECK(now.tv_sec < test.deadline.tv_sec);
+			sched_yield();
+		}
+		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
+		CHECK(pthread_join(thread, NULL) == 0);
+		CHECK(test.result == -EINTR);
+	} else {
+		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
+	}
+	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1) == -EFAULT);
+	emu_arm64_vm_destroy(&vm);
+}
+
 int main(void)
 {
 	struct invalidation event = {0};
@@ -127,5 +179,6 @@ int main(void)
 	CHECK(munmap(host, page) == 0);
 	emu_arm64_vm_destroy(&vm);
 	test_concurrent_access(page);
+	test_futex_unmap(page);
 	return 0;
 }
