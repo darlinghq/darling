@@ -653,6 +653,30 @@ class GenTest(unittest.TestCase):
         rc, _, err = self.glue("ModalDialog\tdarling\t\tprocs=fp,nothing\n")
         self.assertIn("procs= names nothing, which is not an argument", str(rc) + err)
 
+    def test_glue_reads_an_array_argument_as_the_pointer_to_the_callers_copy(self):
+        """A Pascal argument of more than 4 bytes (StandardGetFile's SFTypeList, 16 bytes) is passed as the 4-byte pointer to the caller's copy (IM
+        volume I, Using Assembly Language): the slot is a long, and the glue hands the callee the pointer, translated for the 68k's address space.
+        Standard File's selectors are the word on top of the stack (Pack3), popped with the arguments; the Point is the integer of its memory
+        image, and the three procedure pointers get thunks."""
+        rc, text, err = self.glue("StandardGetFile\tdarling\t\tfn=classic_sf_StandardGetFile procs=filef\n"
+                                  "SFGetFile\tdarling\t\tfn=classic_sf_SFGetFile procs=filef,dh\n"
+                                  "StandardPutFile\tdarling\t\tfn=classic_sf_StandardPutFile\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"StandardGetFile", 0xA9EA, 0x0BFF, cg_StandardGetFile, 1, 4, 2, 0xFFFFU, 0x6U},', text)
+        self.assertIn('{"SFGetFile", 0xA9EA, 0x0BFF, cg_SFGetFile, 1, 4, 2, 0xFFFFU, 0x2U},', text)
+        body = text[text.index("static void cg_StandardGetFile("):].split("\n}\n")[0]
+        self.assertIn("void *arg0 = cb_bind_FileFilterUPP(e, classic_get32(sp + 16));", body)  # the selector (2) is on top of the four slots
+        self.assertIn("int16_t arg1 = (int16_t)classic_get16(sp + 14);", body)
+        self.assertIn("void *arg2 = cg_ptr(e, classic_get32(sp + 10));", body)  # the type list: a pointer, not 16 bytes of values
+        self.assertIn("void *arg3 = cg_ptr(e, classic_get32(sp + 6));", body)
+        self.assertIn("cg_rts(e, r, 16);", body)  # the 4 + 2 + 4 + 4 bytes of arguments and the selector word
+        body = text[text.index("static void cg_SFGetFile("):].split("\n}\n")[0]
+        self.assertIn("uint32_t arg0 = (uint32_t)classic_get32(sp + 28);", body)  # the Point
+        self.assertIn("void *arg5 = cb_bind_DlgHookUPP(e, classic_get32(sp + 10));", body)
+        self.assertIn("cg_rts(e, r, 28);", body)
+        self.assertIn("static uint8_t cbr_FileFilterUPP(", text)  # Boolean FileFilterProc(CInfoPBPtr)
+        self.assertIn("static int16_t cbr_DlgHookUPP(", text)  # INTEGER DlgHookProc(INTEGER item, DialogPtr)
+
     def test_fn24_makes_a_second_glue_function_and_table_for_24_bit_applications(self):
         """fn24=: the trap of an application with 24-bit addressing calls another function, through the glue's second table; the
         32-bit glue is the same as without the hint."""
