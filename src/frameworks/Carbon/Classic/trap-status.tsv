@@ -150,6 +150,9 @@ NewString	darling
 SetString	darling
 GetString	darling		fn24=classic24_GetString
 Munger	darling
+EqualString	classic	_CmpString: text and lengths in registers, the modifiers are trap-word bits (classic_strings.c)
+RelString	classic	_RelString, the same registers (classic_strings.c)
+UpperString	classic	_UprString: text in A0, length in D0 (classic_strings.c)
 GetCursor	darling		fn24=classic24_GetCursor
 GetPicture	darling		fn24=classic24_GetPicture
 GetIcon	darling		fn24=classic24_GetIcon
