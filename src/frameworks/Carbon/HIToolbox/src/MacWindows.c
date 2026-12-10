@@ -1475,7 +1475,20 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 		count++;
 
 	struct ScreenVisibility* v = calloc(1, sizeof(*v) + count * sizeof(v->windows[0]));
-	RgnHandle above = NewRgn(), one = NewRgn();
+	RgnHandle above = NewRgn(), one = NewRgn(), gray = NewRgn();
+
+	// A window is seen only on the desktop, the gray region: the screen less the menu bar (Macintosh Toolbox Essentials, Window
+	// Manager, "Windows on the Desktop")
+#ifndef __LP64__
+	if (gray)
+		CopyRgn(GetGrayRgn(), gray);
+#else
+	if (gray)
+	{
+		DisposeRgn(gray);
+		gray = NULL;
+	}
+#endif
 
 	if (!v || !above || !one)
 	{
@@ -1484,6 +1497,8 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 			DisposeRgn(above);
 		if (one)
 			DisposeRgn(one);
+		if (gray)
+			DisposeRgn(gray);
 		return NULL;
 	}
 	// from the front: each window's content less the structures of the windows in front of it
@@ -1499,6 +1514,8 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 			break;
 		RectRgn(visible, &w->content);
 		DiffRgn(visible, above, visible);
+		if (gray)
+			SectRgn(visible, gray, visible);
 		OffsetRgn(visible, (short) -w->content.left, (short) -w->content.top);
 		v->windows[v->count].window = w;
 		v->windows[v->count].visible = visible;
@@ -1508,6 +1525,8 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 	}
 	DisposeRgn(above);
 	DisposeRgn(one);
+	if (gray)
+		DisposeRgn(gray);
 	return v;
 }
 
@@ -1528,6 +1547,44 @@ static void freeScreenVisibility(struct ScreenVisibility* v)
 	free(v);
 }
 
+// The visible region of each window's port on the classic screen (Inside Macintosh volume I and Macintosh Toolbox Essentials,
+// Window Manager, CalcVis: the content less the windows in front of it; and only where the desktop is): what QuickDraw draws in
+// the port is clipped to it. A window that is not in the list (hidden) gets an empty one.
+static void setScreenVisRgns(const struct ScreenVisibility* v)
+{
+#ifndef __LP64__
+	if (!v)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (!w->screen || !w->port)
+			continue;
+
+		RgnHandle vis = NewRgn();
+		Rect portRect;
+
+		if (!vis)
+			break;
+		for (ItemCount i = 0; i < v->count; i++)
+		{
+			if (v->windows[i].window == w)
+			{
+				CopyRgn(v->windows[i].visible, vis);
+				break;
+			}
+		}
+		GetPortBounds(w->port, &portRect);
+		OffsetRgn(vis, portRect.left, portRect.top);
+		SetPortVisibleRegion(w->port, vis);
+		DisposeRgn(vis);
+	}
+	pthread_mutex_unlock(&g_lock);
+#else
+	(void) v;
+#endif
+}
+
 // After a change of the windows of the classic screen: each window that was visible before gets the part of its content that it
 // uncovered in its update region. A window that was not visible before (one that is shown) is all to be drawn already.
 static void screenUncovered(struct ScreenVisibility* before)
@@ -1537,6 +1594,7 @@ static void screenUncovered(struct ScreenVisibility* before)
 
 	struct ScreenVisibility* after = screenVisibility();
 
+	setScreenVisRgns(after);
 	for (ItemCount i = 0; after && i < after->count; i++)
 	{
 		for (ItemCount j = 0; j < before->count; j++)
@@ -1746,9 +1804,10 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	if (window->visible && !window->collapsed && !window->appHidden)
 		orderOnScreen(window);
 	screenUncovered(before);
-	// On the classic screen the active window that is sent behind another one is no longer the active one: the front window is
-	// (Inside Macintosh volume I and Macintosh Toolbox Essentials, SendBehind)
-	if (window->screen && window == g_activeWindow)
+	// The active window that is sent behind another one is no longer the active one: the new front window is (Inside Macintosh
+	// volume I and Macintosh Toolbox Essentials, SendBehind: the window is unhighlighted, the window that comes to the front is
+	// highlighted, and the activate events are posted)
+	if (window == g_activeWindow)
 	{
 		WindowRef front = frontActivatable();
 
@@ -4947,6 +5006,143 @@ long PinRect(const Rect* theRect, Point thePt)
 	if (v > theRect->bottom - 1)
 		v = theRect->bottom - 1;
 	return ((long) v << 16) | (unsigned short) h;
+}
+
+#endif
+
+#ifndef __LP64__
+
+#pragma mark The low-level routines of the classic Window Manager
+
+// The routines that the higher-level Window Manager calls of the classic Mac OS are built on, which a program may call itself
+// (Inside Macintosh volume I and Macintosh Toolbox Essentials, Window Manager, "Low-Level Routines"). They are served for the
+// classic applications (the traps of the classic layer); Carbon does not have them. A window of the window system is composited
+// by it: nothing covers its content, and the Window Manager has no desktop to paint. A window of the classic screen shares the
+// screen with the others, which this file keeps in order.
+
+// CalcVis: the visible region of the window's port is its content less the structure of every window in front of it (and only
+// where the desktop is, on the classic screen); empty for a window that is not shown
+void _HIWindowCalcVis(WindowRef window)
+{
+	if (!IsValidWindowPtr(window) || !window->port)
+		return;
+	if (window->screen)
+	{
+		struct ScreenVisibility* v = screenVisibility();
+
+		setScreenVisRgns(v);
+		freeScreenVisibility(v);
+		return;
+	}
+
+	RgnHandle vis = NewRgn();
+
+	if (!vis)
+		return;
+	if (window->visible && !window->collapsed && !window->appHidden)
+	{
+		Rect portRect;
+
+		GetPortBounds(window->port, &portRect);
+		RectRgn(vis, &portRect);
+	}
+	SetPortVisibleRegion(window->port, vis);
+	DisposeRgn(vis);
+}
+
+// CalcVisBehind: CalcVis for the window and every window behind it (clobbered, the part of the desktop that changed, in global
+// coordinates, only says which of them can have changed)
+void _HIWindowCalcVisBehind(WindowRef start, RgnHandle clobbered)
+{
+	(void) clobbered;
+	if (!IsValidWindowPtr(start))
+		return;
+	for (WindowRef w = start; w; w = GetNextWindow(w))
+		_HIWindowCalcVis(w);
+}
+
+// The part of clobbered (global, NULL for the whole window) that is in the window's content and visible, in the port's
+// coordinates
+static RgnHandle exposedContent(WindowRef window, RgnHandle clobbered)
+{
+	RgnHandle exposed = NewRgn(), vis = NewRgn();
+	Rect portRect;
+
+	if (!exposed || !vis)
+	{
+		if (exposed)
+			DisposeRgn(exposed);
+		if (vis)
+			DisposeRgn(vis);
+		return NULL;
+	}
+	GetPortBounds(window->port, &portRect);
+	if (clobbered)
+	{
+		CopyRgn(clobbered, exposed);
+		OffsetRgn(exposed, (short) (portRect.left - window->content.left), (short) (portRect.top - window->content.top));
+	}
+	else
+		RectRgn(exposed, &portRect);
+	GetPortVisibleRegion(window->port, vis);
+	SectRgn(exposed, vis, exposed);
+	DisposeRgn(vis);
+	return exposed;
+}
+
+// PaintOne: the window's frame is drawn again where clobbered (global) covers it, and the part of its content that clobbered
+// exposes goes into its update region, for an update event. A NIL window is the desktop, painted again in its pattern where
+// clobbered covers it. Without a clobbered region, all of the window (or of the desktop).
+void _HIWindowPaintOne(WindowRef window, RgnHandle clobbered)
+{
+	Rect area;
+
+	if (!window)
+	{
+		if (!_HIClassicScreenOn())
+			return;
+		if (clobbered)
+			GetRegionBounds(clobbered, &area);
+		else
+			GetRegionBounds(GetGrayRgn(), &area);
+		_HIClassicScreenInvalidate(&area);
+		return;
+	}
+	if (!IsValidWindowPtr(window) || !window->port || !window->visible || window->collapsed || window->appHidden)
+		return;
+
+	RgnHandle exposed = exposedContent(window, clobbered);
+
+	if (exposed)
+	{
+		if (!EmptyRgn(exposed))
+			InvalWindowRgn(window, exposed);
+		DisposeRgn(exposed);
+	}
+	if (window->screen)
+	{
+		Rect structure = structureOf(window);
+
+		if (clobbered)
+		{
+			GetRegionBounds(clobbered, &area);
+			if (!SectRect(&area, &structure, &area))
+				return;
+		}
+		else
+			area = structure;
+		_HIClassicScreenInvalidate(&area);
+	}
+}
+
+// PaintBehind: PaintOne for the window and every window behind it, and for the desktop
+void _HIWindowPaintBehind(WindowRef start, RgnHandle clobbered)
+{
+	if (start && !IsValidWindowPtr(start))
+		return;
+	for (WindowRef w = start; w; w = GetNextWindow(w))
+		_HIWindowPaintOne(w, clobbered);
+	_HIWindowPaintOne(NULL, clobbered);
 }
 
 #endif

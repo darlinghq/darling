@@ -492,6 +492,20 @@ static int unpatch_jt_range(struct classic_segloader *sl, const struct classic_s
 	return 1;
 }
 
+/* Whether address is in the code of a segment that is loaded */
+static int in_loaded_code(const struct classic_segloader *sl, uint32_t address)
+{
+	uint32_t i;
+
+	for (i = 0; i < sl->nsegs; i++) {
+		const struct classic_seg *seg = &sl->segs[i];
+
+		if (seg->loaded && address >= seg->address && address - seg->address < seg->length)
+			return 1;
+	}
+	return 0;
+}
+
 /* UnloadSeg(routineAddr: Ptr), a Pascal procedure (stack: the return address, then the address of any externally referenced
    routine of the segment, which is 2 bytes into its jump table entry). Puts all the segment's entries back to their unloaded form,
    so the next call loads it again, and makes the segment relocatable. A routine whose segment is not loaded is left alone, as on a
@@ -512,6 +526,12 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 	ret = classic_get32(stack);
 	routine = classic_get32(stack + 4);
 	entry = routine - 2;
+	/* The address of a routine in a loaded segment's code rather than its jump table entry, as a routine gets for one of its own
+	   segment: the Segment Manager documents only the entry's address (the externally referenced routine). The conservative
+	   answer is to unload nothing: the segment stays loaded, as if UnloadSeg had not been called (unloading is only a way to free
+	   memory; a loaded segment is never wrong). */
+	if (in_loaded_code(sl, routine))
+		goto done;
 	if (!(e = entry_at(sl, entry, "UnloadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
 	id = (int16_t)classic_get16(e);
