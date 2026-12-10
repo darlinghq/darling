@@ -18,7 +18,9 @@
 #include <QD/QD.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -239,8 +241,7 @@ static void portRelease(struct QDPort *port) {
 	if (gCurrentPort == (GrafPtr) port)
 		gCurrentPort = NULL;
 	QDPortDisposeState(port);
-	if (port->ownsPixels)
-		_RecordDisposePtr(port->pixels);
+	QDPortFreePixels(port);
 	if (port->ownedTable)
 		DisposeCTable(port->ownedTable);
 	_RecordDisposePtr(port->heldPixels);
@@ -299,6 +300,7 @@ void SetPortPix(PixMapHandle pm) {
 		case 1: case 2: case 4: case 8: case 16: case 32: break;
 		default: gQDError = cDepthErr; return;
 	}
+	QDPortUnmapScreen(p); // the pixels of the program's map replace the display's memory
 	if (p->ownsPixels) {
 		_RecordDisposePtr(p->heldPixels);
 		p->heldPixels = p->pixels;
@@ -442,6 +444,119 @@ void QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
 			CFSTR(kQDFlushNotificationName), port, info, true);
 	if (info != NULL)
 		CFRelease(info);
+}
+
+// ---------------------------------------------------------------- the window ports as the display's memory
+
+// In Mac OS up to 9 (and in the Classic environment) a window's port draws into the screen's own memory. Its pixel map describes
+// the whole main display: baseAddr is the first pixel of the display, rowBytes the display's row size, and bounds the display's
+// rectangle in the window's local coordinates (the top left of the display is at minus the global position of the window's top
+// left), so that the pixel at local (x, y) is at baseAddr + (y - bounds.top) * rowBytes + (x - bounds.left) * bytes per pixel.
+// A program of that era that writes pixels directly computes the address that way, or from the global position of the point
+// (LocalToGlobal), and both end at the same byte. Reference: Inside Macintosh: Imaging With QuickDraw, "The BitMap Record" and
+// "The PixMap Record".
+// A program written for Mac OS X takes a window's pixels as its own, the first pixel being the origin of its local coordinates,
+// so only the applications of the classic launcher (_QDSetWindowPortsOnScreen) get the display's memory.
+static Boolean gWindowPortsOnScreen;
+
+void _QDSetWindowPortsOnScreen(Boolean on) {
+	gWindowPortsOnScreen = on;
+}
+
+// The pixel at the top left of the port rectangle: the first pixel when the port has pixels of its own, else the display's memory
+// at the position of the window.
+Ptr QDPortOriginPixels(const struct QDPort *port) {
+	if (!port->screenMapped)
+		return port->pixels;
+	return port->pixels + (size_t) (port->portRect.top - port->pixMap.bounds.top) * port->rowBytes
+		+ (size_t) (port->portRect.left - port->pixMap.bounds.left) * (size_t) (port->pixMap.pixelSize / 8);
+}
+
+// The same for the Window Manager (not an Apple API, and exported on purpose, like QDPortSetGlobalOrigin).
+Ptr _QDPortOriginPixels(CGrafPtr port) {
+	return port != NULL ? QDPortOriginPixels(PORT_FROM(port)) : NULL;
+}
+
+// Gives the port's pixels back to the system, whichever way they came: the display's memory is a mapping of its own.
+void QDPortFreePixels(struct QDPort *port) {
+	if (port->ownsPixels) {
+		if (port->screenMapped)
+			munmap(port->pixels, port->length);
+		else
+			_RecordDisposePtr(port->pixels);
+	}
+	port->screenMapped = false;
+	port->ownsPixels = false;
+}
+
+// Moves the content of a window port into a buffer laid out as `rowBytes` and `bounds` say (the display's memory or the window's
+// own pixels) and takes the old pixels down.
+static void portAdopt(struct QDPort *p, Ptr pixels, size_t length, size_t rowBytes, const Rect *bounds, Boolean mapped) {
+	size_t width = (size_t) (p->portRect.right - p->portRect.left), height = (size_t) (p->portRect.bottom - p->portRect.top);
+	size_t bytes = (size_t) (p->pixMap.pixelSize / 8);
+	const char *from = QDPortOriginPixels(p);
+	size_t fromRowBytes = p->rowBytes;
+	char *to = pixels;
+
+	if (mapped)
+		to += (size_t) (p->portRect.top - bounds->top) * rowBytes + (size_t) (p->portRect.left - bounds->left) * bytes;
+	for (size_t y = 0; y < height; y++)
+		memcpy(to + y * rowBytes, from + y * fromRowBytes, width * bytes);
+	QDPortFreePixels(p);
+	p->pixels = pixels;
+	p->ownsPixels = true;
+	p->screenMapped = mapped;
+	p->length = length;
+	p->rowBytes = rowBytes;
+	p->pixMap.baseAddr = pixels;
+	p->pixMap.rowBytes = (short) (kQDRowBytesFlag | (rowBytes & 0x3FFF));
+	p->pixMap.bounds = *bounds;
+}
+
+// A window port with a place on the screen that lies in the main display has the display's memory as its pixels, laid out as the
+// comment above says. Anywhere else (a window that is not on the main display, a program of another kind, a depth below 8 bits)
+// the port has pixels of its own, the size of its rectangle. Called whenever the position, the size or the format of the port
+// changes.
+void QDPortUpdateScreenMapping(struct QDPort *p) {
+	if (!p->isWindowPort || p->pixMapOverride || p->pixMap.pixelSize < 8)
+		return;
+	CGDirectDisplayID display = CGMainDisplayID();
+	size_t screenWidth = CGDisplayPixelsWide(display), screenHeight = CGDisplayPixelsHigh(display);
+	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
+	Boolean fits = gWindowPortsOnScreen && width > 0 && height > 0 && screenWidth > 0 && screenHeight > 0
+		&& p->globalOrigin.h >= 0 && p->globalOrigin.v >= 0
+		&& (size_t) (p->globalOrigin.h + width) <= screenWidth && (size_t) (p->globalOrigin.v + height) <= screenHeight;
+
+	if (fits) {
+		size_t rowBytes = QDPortRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
+		Rect bounds;
+
+		bounds.left = (short) (p->portRect.left - p->globalOrigin.h);
+		bounds.top = (short) (p->portRect.top - p->globalOrigin.v);
+		bounds.right = (short) (bounds.left + (short) screenWidth);
+		bounds.bottom = (short) (bounds.top + (short) screenHeight);
+		if (p->screenMapped && p->rowBytes == rowBytes && p->length == length
+			&& memcmp(&bounds, &p->pixMap.bounds, sizeof bounds) == 0)
+			return;
+		void *region = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		if (region == MAP_FAILED)
+			return; // the window keeps the pixels it has
+		portAdopt(p, region, length, rowBytes, &bounds, true);
+	} else if (p->screenMapped) {
+		QDPortUnmapScreen(p);
+	}
+}
+
+// The window port has pixels of its own again (SetPortPix and the change of the pixel format work on those).
+void QDPortUnmapScreen(struct QDPort *p) {
+	if (!p->screenMapped)
+		return;
+	size_t width = (size_t) (p->portRect.right - p->portRect.left), height = (size_t) (p->portRect.bottom - p->portRect.top);
+	size_t rowBytes = QDPortRowBytes(width, p->pixMap.pixelSize), length = rowBytes * height;
+	Ptr own = _RecordNewPtr(length);
+
+	if (own != NULL)
+		portAdopt(p, own, length, rowBytes, &p->portRect, false);
 }
 
 QDErr QDError(void) {

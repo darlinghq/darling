@@ -67,6 +67,7 @@ extern OSStatus _QDPortInitInStorage(void* storage, size_t size, const Rect* bou
 extern void _QDPortFinishInStorage(CGrafPtr port);
 extern size_t _QDPortStorageSize(void);
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+extern Ptr _QDPortOriginPixels(CGrafPtr port);
 extern Boolean _QDFlushDirtyPorts(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
@@ -758,7 +759,7 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 
 	size_t width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
 	size_t rowBytes = GetPixRowBytes(pixMap);
-	const void* pixels = GetPixBaseAddr(pixMap);
+	const void* pixels = _QDPortOriginPixels(port);
 	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, rowBytes * height, NULL);
 	short depth = (*pixMap)->pixelSize;
 	// A port of 8 bits or fewer (1, 2, 4 and 8) is indexed: Quartz looks the colors up in the port's color table, which is the
@@ -1157,7 +1158,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 			// White: all bits set in the direct depths; at 8 bits the first entry of the table, which is white in the
 			// standard one (an indexed port cannot be transparent, so an overlay window is white too)
 			// white: index 0 of the standard table at 8 bits and fewer, all ones in the direct depths
-			memset(GetPixBaseAddr(pixMap), GetPixDepth(pixMap) <= 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
+			memset(_QDPortOriginPixels(window->port), GetPixDepth(pixMap) <= 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
 		}
 		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
 		observePorts();
@@ -4161,7 +4162,7 @@ void DrawGrowIcon(WindowRef window)
 	if (!pixMap || width < kGrowSize || height < kGrowSize)
 		return;
 
-	unsigned char* base = (unsigned char*) GetPixBaseAddr(pixMap);
+	unsigned char* base = (unsigned char*) _QDPortOriginPixels(window->port);
 	long rowBytes = GetPixRowBytes(pixMap);
 	short depth = GetPixDepth(pixMap);
 	int bytes = depth / 8;

@@ -150,6 +150,7 @@ void QDPortSetGlobalOrigin(CGrafPtr port, short h, short v)
 		p->globalOrigin.h = h;
 		p->globalOrigin.v = v;
 		p->isWindowPort = true; // only window ports have a place on the screen
+		QDPortUpdateScreenMapping(p);
 	}
 }
 
@@ -1392,6 +1393,9 @@ CTabHandle QDCopyColorTable(CTabHandle source)
 // pixels are padded the way ports make them. Returns false, leaving the port as it was, when the memory is not there.
 Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 {
+	Boolean wasMapped = p->screenMapped;
+
+	QDPortUnmapScreen(p);
 	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
 	size_t rowBytes = QDPortRowBytes((size_t) width, format->pixelSize);
 	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
@@ -1413,14 +1417,15 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 			if (surf_get(p, x, y, &c))
 				surf_put(&target, x, y, c);
 		}
-	if (p->ownsPixels)
-		_RecordDisposePtr(p->pixels);
+	QDPortFreePixels(p);
 	p->ownsPixels = true;
 	p->pixels = pixels;
 	p->length = rowBytes * (size_t) height;
 	p->rowBytes = rowBytes;
 	p->pixMap = target.pixMap;
 	p->pixMap.rowBytes = (short) (0x8000 | (rowBytes & 0x3FFF));
+	if (wasMapped)
+		QDPortUpdateScreenMapping(p);
 	return true;
 }
 
