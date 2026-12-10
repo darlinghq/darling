@@ -672,3 +672,10 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
+# the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
+# (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.
+# IUCompString, IUEqualString, IUCompPString and IUEqualPString are library code of the interfaces (no trap): a 68k program carries them.
+GetIntlResource	darling	the itl resource of the one script system Darling has, Roman (resource ID 0; GUESS IU1)	fn=classic_GetIntlResource
+ClearIntlResourceCache	darling	no cache is kept, so nothing to clear	fn=classic_ClearIntlResourceCache
+IsMetric	darling	metricSys of the itl0 resource	fn=classic_IsMetric

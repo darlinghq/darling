@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The International Utilities Package of a classic application (_Pack6, 0xA9ED; the selector is the word on top of the stack): the
+   date and time strings, the numeric-format resource, and the international resources.
+
+   Inside Macintosh: Text, Chapter 5 "Text Utilities" (DateString, TimeString, LongDateString, LongTimeString), Chapter 6 "Script Manager"
+   (GetIntlResource, GetIntlResourceTable, ClearIntlResourceCache), Appendix B "International Resources" ('itl0', 'itl1', 'itl2', 'itl4')
+   and Appendix D "Renamed and Relocated Text Routines", which gives the name each Pack6 routine has now; Multiversal IntlUtil.yaml (MIT)
+   for the selectors and signatures.
+
+   - The strings are the ones the book's examples show for the U.S. resources, built from the fields of the 'itl0' (short dates, times) and
+     'itl1' (long dates) resource of the handle the program passes, or of the one GetIntlResource finds when it passes NIL. Darling has one
+     script system, Roman, so the resource is the 'itlN' 0 of the resource chain (the System resources, ClassicSystem.rsrc, or the
+     program's own). A call that cannot read its resource gives an empty string: a Pascal procedure has no way to say more.
+   - The comparisons and orders (IUMagString and the rest) are Darling's CarbonCore functions, which trap-status.tsv calls directly; only
+     the ones that need a default argument are here.
+   - Handles are Darling's (host pointers) in a 32-bit application and the zone's (classic_zone.h) in a 24-bit one, whose master pointers
+     carry flag bytes: the functions tell which by the installed heap (classic_mem.h).
+
+   What the books leave open is recorded in GUESS.tsv as IU1 to IU7. */
+#ifndef CLASSIC_PACK6_H
+#define CLASSIC_PACK6_H
+
+#include <stdint.h>
+
+/* IsMetric: the metricSys byte of the current 'itl0' */
+uint8_t classic_IsMetric(void);
+
+/* GetIntlResource(theID) for theID 0, 1, 2, 4, 5 ('itl0', 'itl1', 'itl2', 'itl4', 'itl5'); NIL for any other */
+void *classic_GetIntlResource(int16_t id);
+/* ClearIntlResourceCache: Darling keeps no cache of the resource IDs, so there is nothing to clear */
+void classic_ClearIntlResourceCache(void);
+
+#endif
