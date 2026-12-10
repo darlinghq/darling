@@ -28,6 +28,7 @@ set(DARLING_SWIFT_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
 # submodule's CMakeLists.txt).
 set(DARLING_SWIFT_GENERATED_DYLIBS
 	libswiftDarwin.dylib
+	libswiftSystem.dylib
 	libswiftObjectiveC.dylib
 	libswiftCoreFoundation.dylib
 	libswiftDispatch.dylib
