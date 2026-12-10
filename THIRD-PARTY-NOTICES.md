@@ -180,6 +180,16 @@ is Darling's own sources built for ppc.
   > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   > SOFTWARE.
 
+## Swift System, `src/external/swift-system` (submodule)
+
+- Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
+  `c8a44d836fe7913603e246acab7c528c2e780168`.
+- Copyright (c) Apple Inc. and the Swift System project authors. Apache License 2.0 with Runtime Library
+  Exception (`LICENSE.txt`).
+- Built as `/usr/lib/swift/libswiftSystem.dylib`. The build adapts the Mach import in a copy of
+  `MachPort.swift`. The source checkout retains its original notices and the build installs
+  `LICENSE.txt` under `share/licenses/darling-swift-system`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
