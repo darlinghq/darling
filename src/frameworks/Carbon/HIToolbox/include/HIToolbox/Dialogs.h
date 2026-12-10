@@ -181,6 +181,7 @@ CGrafPtr GetDialogPort(DialogRef dialog);
 DialogRef GetDialogFromWindow(WindowRef window);
 
 void DrawDialog(DialogRef theDialog);
+void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn);
 void ModalDialog(ModalFilterUPP modalFilter, DialogItemIndex* itemHit);
 Boolean IsDialogEvent(const EventRecord* theEvent);
 Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogItemIndex* itemHit);
