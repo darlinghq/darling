@@ -1,13 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#include "cfm_m68k.h"
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "cfm_m68k_internal.h"
+
+#include "cfm_bridge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* The region, from its lowest address. The pieces that need their own protection are multiples of 64 KiB, so that they
    are whole pages whatever the host's page size is (4, 16 or 64 KiB). */
-#define PIECE 0x10000u
+#define PIECE CFM_M68K_PIECE
 #define GUARD_AT 0u
 #define STACK_AT (GUARD_AT + PIECE)
 #define ILLEGAL 0x4AFCu
@@ -15,8 +21,6 @@
 #define VECTOR_COUNT 256u
 #define ENTRY_OFF 0x400u
 #define ENTRY_BYTES 8u
-
-static struct cfm_m68k *host_engine;
 
 static void put16(uint8_t *p, uint16_t v)
 {
@@ -28,9 +32,25 @@ static void put32(uint8_t *p, uint32_t v)
 	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
 }
 
+static uint16_t get16(const uint8_t *p)
+{
+	return (uint16_t)((uint16_t)p[0] << 8 | p[1]);
+}
+
 static uint32_t get32(const uint8_t *p)
 {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static uint64_t get64(const uint8_t *p)
+{
+	return (uint64_t)get32(p) << 32 | get32(p + 4);
+}
+
+static void put64(uint8_t *p, uint64_t v)
+{
+	put32(p, (uint32_t)(v >> 32));
+	put32(p + 4, (uint32_t)v);
 }
 
 /* the host address of the guest address a, which lies in the region */
@@ -45,6 +65,31 @@ static enum cfm_m68k_status fail(struct cfm_m68k_error *err, enum cfm_m68k_statu
 	err->status = st;
 	err->pc = pc; err->address = address; err->value = value;
 	err->text[0] = 0;
+	err->library = NULL; err->symbol = NULL;
+	err->library_buf[0] = '\0'; err->symbol_buf[0] = '\0'; err->detail[0] = '\0';
+	return st;
+}
+
+static enum cfm_m68k_status fail_dispatch(struct cfm_m68k_error *err, enum cfm_m68k_status st, uint32_t pc,
+	uint32_t address, uint32_t value, const char *library, const char *symbol, const char *detail)
+{
+	char detail_buf[sizeof err->detail];
+
+	if (detail != NULL)
+		snprintf(detail_buf, sizeof detail_buf, "%s", detail);
+	else
+		detail_buf[0] = '\0';
+	fail(err, st, pc, address, value);
+	if (library != NULL) {
+		snprintf(err->library_buf, sizeof err->library_buf, "%s", library);
+		err->library = err->library_buf;
+	}
+	if (symbol != NULL) {
+		snprintf(err->symbol_buf, sizeof err->symbol_buf, "%s", symbol);
+		err->symbol = err->symbol_buf;
+	}
+	if (detail_buf[0] != '\0')
+		snprintf(err->detail, sizeof err->detail, "%s", detail_buf);
 	return st;
 }
 
@@ -59,17 +104,14 @@ static void write_entry(uint8_t *p)
 	put16(p, 0x2A51u); put16(p + 2, 0x4EF1u); put16(p + 4, 0x0161u); put16(p + 6, 0xFFFCu);
 }
 
-static uint16_t get16(const uint8_t *p)
-{
-	return (uint16_t)((uint16_t)p[0] << 8 | p[1]);
-}
-
 enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *c,
 	struct cfm_m68k_error *err)
 {
 	uint32_t stack_len, lowmem_at, stubs_at, ro_at, regs_at, length, i, lowmem, nstubs;
 
 	memset(m, 0, sizeof *m);
+	m->probe_pipe[0] = -1;
+	m->probe_pipe[1] = -1;
 	if (c->model == M68K_MODEL_68000 || c->model == M68K_MODEL_68010)
 		return fail(err, CFM_M68K_ERR_MODEL, 0, 0, c->model);
 	if (c->stack_size == 0 || c->stack_size % CFM_PAGE_SIZE != 0 || c->stack_size > 0x40000000u
@@ -95,6 +137,7 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	m->stack_top = m->region_address + lowmem_at;
 	m->stubs = c->stubs != 0 ? c->stubs : m->region_address + stubs_at;
 	nstubs = c->stubs != 0 ? c->nstubs : PIECE / 2;
+	m->nstubs = nstubs;
 	lowmem = c->lowmem != 0 ? c->lowmem : m->region_address + lowmem_at;
 	m->vectors = m->region_address + ro_at;
 	m->entry = m->vectors + ENTRY_OFF;
@@ -137,11 +180,126 @@ void cfm_m68k_close(struct cfm_m68k *m)
 {
 	if (m->ctx != NULL)
 		m68k_destroy(m->ctx);
-	if (m->region != NULL && m->host->unmap != NULL)
+	if (m->region != NULL && m->host != NULL && m->host->unmap != NULL)
 		m->host->unmap(m->host->ctx, m->region, m->region_length);
-	if (host_engine == m)
-		host_engine = NULL;
+	cfm_m68k_free_stubs(m);
+	if (m->probe_pipe_open) {
+		close(m->probe_pipe[0]);
+		close(m->probe_pipe[1]);
+	}
 	memset(m, 0, sizeof *m);
+}
+
+void cfm_m68k_set_dispatch(struct cfm_m68k *m, cfm_m68k_dispatch_fn fn, void *ctx)
+{
+	m->dispatch = fn;
+	m->dispatch_ctx = ctx;
+}
+
+void cfm_m68k_set_bridge_env(struct cfm_m68k *m, const struct cfm_bridge_env *env)
+{
+	m->bridge_env = env;
+}
+
+enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, const char *symbol,
+	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out)
+{
+	struct cfm_m68k *m = ctx;
+
+	if (m == NULL || m->ctx == NULL)
+		return CFM_M68K_STUB_UNKNOWN;
+	return cfm_m68k_alloc_stub(m, library, symbol, target, routine, stub_out);
+}
+
+/* Probes one guest byte per 4 KiB page via kernel copy_to_user/copy_from_user to reject unmapped or read-only pages safely. */
+static int probe_external_page(struct cfm_m68k *m, uint32_t addr, int want_write)
+{
+	uint8_t *p = (uint8_t *)(uintptr_t)addr;
+	uint8_t b;
+
+	if (!m->probe_pipe_open) {
+		if (pipe(m->probe_pipe) != 0)
+			return 0;
+		m->probe_pipe_open = 1;
+	}
+	if (write(m->probe_pipe[1], p, 1) != 1 || read(m->probe_pipe[0], &b, 1) != 1)
+		return 0;
+	if (want_write) {
+		if (write(m->probe_pipe[1], &b, 1) != 1)
+			return 0;
+		if (read(m->probe_pipe[0], p, 1) != 1) {
+			(void)read(m->probe_pipe[0], &b, 1);
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static enum cfm_m68k_status check_guest_access(struct cfm_m68k *m, uint32_t addr, uint32_t len, int want_write,
+	void **host_ptr, struct cfm_m68k_error *err)
+{
+	uint32_t sz = len > 4u ? 4u : len;
+	uint32_t flags = want_write ? sz | M68K_FAULT_WRITE : sz;
+	uint32_t end, off, stack_base;
+
+	if (len == 0) {
+		*host_ptr = NULL;
+		return CFM_M68K_OK;
+	}
+	if (addr < M68K_LOWMEM_SIZE || addr > UINT32_MAX - (len - 1u))
+		return fail(err, CFM_M68K_ERR_FAULT, 0, addr, flags);
+	end = addr + (len - 1u);
+	stack_base = m->region_address + STACK_AT;
+	if (addr <= m->region_address + m->region_length - 1u && end >= m->region_address) {
+		if (addr < stack_base || end >= m->stack_top)
+			return fail(err, CFM_M68K_ERR_FAULT, 0, addr, flags);
+		*host_ptr = guest(m, addr);
+		return CFM_M68K_OK;
+	}
+	for (off = 0;; off = (off == 0 ? (CFM_PAGE_SIZE - (addr & (CFM_PAGE_SIZE - 1u))) : off + CFM_PAGE_SIZE)) {
+		if (off >= len)
+			break;
+		if (!probe_external_page(m, addr + off, want_write))
+			return fail(err, CFM_M68K_ERR_FAULT, 0, addr + off, flags);
+		if (off > len - 1u - CFM_PAGE_SIZE)
+			break;
+	}
+	if ((addr & ~(CFM_PAGE_SIZE - 1u)) != (end & ~(CFM_PAGE_SIZE - 1u)) && !probe_external_page(m, end, want_write))
+		return fail(err, CFM_M68K_ERR_FAULT, 0, end, flags);
+	*host_ptr = (void *)(uintptr_t)addr;
+	return CFM_M68K_OK;
+}
+
+enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void *dst, uint32_t len,
+	struct cfm_m68k_error *err)
+{
+	void *src = NULL;
+	enum cfm_m68k_status st;
+
+	if (len == 0)
+		return CFM_M68K_OK;
+	if (dst == NULL)
+		return fail(err, CFM_M68K_ERR_FAULT, 0, addr, len > 4u ? 4u : len);
+	st = check_guest_access(m, addr, len, 0, &src, err);
+	if (st == CFM_M68K_OK)
+		memcpy(dst, src, len);
+	return st;
+}
+
+enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,
+	struct cfm_m68k_error *err)
+{
+	void *dst = NULL;
+	enum cfm_m68k_status st;
+
+	if (len == 0)
+		return CFM_M68K_OK;
+	if (src == NULL)
+		return fail(err, CFM_M68K_ERR_FAULT, 0, addr, (len > 4u ? 4u : len) | M68K_FAULT_WRITE);
+	st = check_guest_access(m, addr, len, 1, &dst, err);
+	if (st == CFM_M68K_OK)
+		memcpy(dst, src, len);
+	return st;
 }
 
 /* the registers block of run number depth: 192 bytes each, in the register page */
@@ -203,6 +361,240 @@ static uint32_t exception_pc(const struct cfm_m68k *m, unsigned depth)
 	return get32(guest(m, sp + 2));
 }
 
+static void unmarshal_args(const struct cfm_m68k *m, uint32_t sp, const struct cfm_m68k_marshal_view *v,
+	struct cfm_m68k_arg args[CFM_M68K_MAX_ARGS])
+{
+	uint16_t i;
+
+	memset(args, 0, CFM_M68K_MAX_ARGS * sizeof args[0]);
+	for (i = 0; i < v->imp.nslots; i++) {
+		const struct cfm_m68k_slot_desc *s = &v->slots[i];
+		const uint8_t *p = guest(m, sp + 4u + s->offset + s->value_offset);
+
+		args[i].kind = s->kind;
+		args[i].by_pointer = (uint8_t)s->by_pointer;
+		args[i].size = s->value_size;
+		if (s->by_pointer == 1u) {
+			args[i].scalar = get32(guest(m, sp + 4u + s->offset));
+			continue;
+		}
+		if (s->kind == CFM_M68K_KIND_FLOAT) {
+			memcpy(args[i].bytes, p, 4);
+			args[i].scalar = get32(p);
+			args[i].f64 = args[i].scalar;
+		} else if (s->kind == CFM_M68K_KIND_DOUBLE) {
+			memcpy(args[i].bytes, p, 8);
+			args[i].f64 = get64(p);
+		} else {
+			memcpy(args[i].bytes, p, s->value_size);
+			if (s->value_size == 1u)
+				args[i].scalar = p[0];
+			else if (s->value_size == 2u)
+				args[i].scalar = get16(p);
+			else if (s->value_size == 4u)
+				args[i].scalar = get32(p);
+		}
+	}
+}
+
+static void encode_result_bytes(const struct cfm_m68k_marshal_view *v, const struct cfm_m68k_result *res, uint8_t *out)
+{
+	memset(out, 0, v->imp.result_size);
+	if (res->size >= v->imp.result_size)
+		memcpy(out, res->bytes, v->imp.result_size);
+	else if (v->imp.result_size == 1u)
+		out[0] = (uint8_t)res->scalar;
+	else if (v->imp.result_size == 2u)
+		put16(out, (uint16_t)res->scalar);
+	else if (v->imp.result_size == 4u)
+		put32(out, res->scalar);
+	else if (v->imp.result_size == 8u && res->size == 0)
+		put64(out, res->f64);
+	else
+		memcpy(out, res->bytes, v->imp.result_size);
+}
+
+static enum cfm_m68k_status store_result(struct cfm_m68k *m, uint8_t *regs, uint32_t sp, uint32_t caller_pc,
+	const struct cfm_m68k_stub_entry *e, uint32_t hidden_ptr, const struct cfm_m68k_result *res,
+	struct cfm_m68k_error *err)
+{
+	uint8_t buf[CFM_M68K_MAX_RESULT_BYTES];
+
+	switch (e->marshal.imp.result) {
+	case CFM_M68K_RES_NONE:
+		return CFM_M68K_OK;
+	case CFM_M68K_RES_D0: {
+		uint32_t d0 = res->scalar;
+
+		if (res->size > 0 && res->size <= 4u) {
+			uint16_t k;
+
+			d0 = 0;
+			for (k = 0; k < res->size; k++)
+				d0 = (d0 << 8) | res->bytes[k];
+		}
+		put32(regs + offsetof(struct m68k_regs, d), d0);
+		return CFM_M68K_OK;
+	}
+	case CFM_M68K_RES_HIDDEN: {
+		enum cfm_m68k_status st;
+
+		encode_result_bytes(&e->marshal, res, buf);
+		st = cfm_m68k_write_guest(m, hidden_ptr, buf, e->marshal.imp.result_size, err);
+		if (st != CFM_M68K_OK) {
+			err->pc = caller_pc;
+			return st;
+		}
+		put32(regs + offsetof(struct m68k_regs, d), hidden_ptr);
+		return CFM_M68K_OK;
+	}
+	case CFM_M68K_RES_STACK:
+		encode_result_bytes(&e->marshal, res, buf);
+		if (e->marshal.imp.result_by_pointer == 1u) {
+			uint32_t rptr = get32(guest(m, sp + 4u + e->marshal.imp.result_offset));
+			enum cfm_m68k_status st = cfm_m68k_write_guest(m, rptr, buf, e->marshal.imp.result_size, err);
+
+			if (st != CFM_M68K_OK) {
+				err->pc = caller_pc;
+				return st;
+			}
+		} else {
+			uint8_t *slot_p = guest(m, sp + 4u + e->marshal.imp.result_offset);
+
+			memset(slot_p, 0, e->marshal.imp.result_slot_size);
+			memcpy(slot_p + e->marshal.imp.result_value_offset, buf, e->marshal.imp.result_size);
+		}
+		return CFM_M68K_OK;
+	}
+	return CFM_M68K_OK;
+}
+
+#if defined(__powerpc__) || defined(__ppc__)
+static enum cfm_m68k_status ppc_native_dispatch(const struct cfm_m68k_stub_entry *e,
+	const struct cfm_m68k_arg *args, uint32_t ret_pc, uint32_t stub_id,
+	struct cfm_m68k_result *res, struct cfm_m68k_error *err)
+{
+	const struct cfm_m68k_import_desc *imp = &e->marshal.imp;
+	typedef uint32_t (*ppc_fn)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+	uint32_t p[8] = { 0 };
+	uint16_t j;
+
+	if (e->target == 0)
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id,
+			e->library, e->symbol, "null native target address");
+	if (imp->nslots > 8u || imp->variadic)
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id,
+			e->library, e->symbol, "unsupported native PPC argument count or variadic signature");
+	if (imp->result != CFM_M68K_RES_NONE && imp->result != CFM_M68K_RES_D0
+		&& !(imp->result == CFM_M68K_RES_STACK && imp->result_by_pointer == 0 && imp->result_size <= 4u))
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id,
+			e->library, e->symbol, "unsupported native PPC return convention");
+	for (j = 0; j < imp->nslots; j++) {
+		if (e->marshal.slots[j].kind != CFM_M68K_KIND_INT || e->marshal.slots[j].by_pointer != 0)
+			return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id,
+				e->library, e->symbol, "unsupported non-scalar native PPC argument");
+		p[j] = args[j].scalar;
+	}
+	res->scalar = ((ppc_fn)(uintptr_t)e->target)(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+	return CFM_M68K_OK;
+}
+#endif
+
+static enum cfm_m68k_status handle_native_stub(struct cfm_m68k *m, unsigned depth, const struct cfm_m68k_stub_entry *e,
+	uint32_t stub_id, uint32_t pc, struct cfm_m68k_error *err)
+{
+	uint8_t *regs = guest(m, regs_at(m, depth));
+	uint32_t sp, ret_pc, hidden_ptr = 0, stack_base = m->region_address + STACK_AT, new_sp;
+	struct cfm_m68k_arg args[CFM_M68K_MAX_ARGS];
+	struct cfm_m68k_result res;
+	enum cfm_m68k_status st;
+	uint16_t sr;
+
+	sp = get32(regs + offsetof(struct m68k_regs, a) + 4 * 7);
+	if (sp < stack_base || sp > m->stack_top || m->stack_top - sp < 4u)
+		return fail(err, CFM_M68K_ERR_FAULT, pc, sp, 4u);
+	if (m->stack_top - sp - 4u < e->marshal.imp.arg_bytes)
+		return fail(err, CFM_M68K_ERR_FAULT, pc, m->stack_top, 4u);
+	m->serving_sp[depth] = sp;
+	ret_pc = get32(guest(m, sp));
+	unmarshal_args(m, sp, &e->marshal, args);
+	if (e->marshal.imp.result == CFM_M68K_RES_HIDDEN) {
+		void *dummy;
+
+		hidden_ptr = get32(guest(m, sp + 4u));
+		st = check_guest_access(m, hidden_ptr, e->marshal.imp.result_size, 1, &dummy, err);
+		if (st != CFM_M68K_OK) {
+			err->pc = ret_pc;
+			return st;
+		}
+	} else if (e->marshal.imp.result == CFM_M68K_RES_STACK && e->marshal.imp.result_by_pointer == 1u) {
+		void *dummy;
+		uint32_t rptr = get32(guest(m, sp + 4u + e->marshal.imp.result_offset));
+
+		st = check_guest_access(m, rptr, e->marshal.imp.result_size, 1, &dummy, err);
+		if (st != CFM_M68K_OK) {
+			err->pc = ret_pc;
+			return st;
+		}
+	}
+	memset(&res, 0, sizeof res);
+	if (e->routine != NULL) {
+		uint32_t bargs[CFM_BRIDGE_ARGS];
+		uint32_t bres = 0;
+		const char *bmsg;
+		unsigned j;
+
+		memset(bargs, 0, sizeof bargs);
+		for (j = 0; j < e->marshal.imp.nslots; j++)
+			bargs[j] = args[j].scalar;
+		if (e->marshal.imp.variadic) {
+			uint32_t extra = sp + 4u + e->marshal.imp.arg_bytes;
+			for (; j < CFM_BRIDGE_ARGS && m->stack_top - extra >= 4u; j++, extra += 4u)
+				bargs[j] = get32(guest(m, extra));
+		}
+		if (m->bridge_env == NULL)
+			return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id, e->library, e->symbol,
+				"no bridge environment");
+		bmsg = cfm_bridge_call(m->bridge_env, e->routine, bargs, &bres);
+		if (bmsg != NULL)
+			return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id, e->library, e->symbol,
+				bmsg);
+		res.scalar = bres;
+	} else if (m->dispatch == NULL) {
+#if defined(__powerpc__) || defined(__ppc__)
+		st = ppc_native_dispatch(e, args, ret_pc, stub_id, &res, err);
+		if (st != CFM_M68K_OK)
+			return st;
+#else
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, ret_pc, e->target, stub_id, e->library, e->symbol,
+			"no import dispatcher attached");
+#endif
+	} else {
+		fail(err, CFM_M68K_OK, ret_pc, 0, stub_id);
+		st = m->dispatch(m->dispatch_ctx, e->library, e->symbol, e->target, args, e->marshal.imp.nslots,
+			sp + 4u + e->marshal.imp.arg_bytes, hidden_ptr, &res, err);
+		if (st != CFM_M68K_OK) {
+			if (err->pc == 0)
+				err->pc = ret_pc;
+			if (err->library == NULL || err->symbol == NULL)
+				fail_dispatch(err, st, err->pc, err->address, stub_id, e->library, e->symbol,
+					err->detail[0] ? err->detail : "dispatcher failed");
+			else
+				err->status = st;
+			return st;
+		}
+	}
+	st = store_result(m, regs, sp, ret_pc, e, hidden_ptr, &res, err);
+	if (st != CFM_M68K_OK)
+		return st;
+	new_sp = sp + 4u + e->marshal.imp.callee_pops;
+	put32(regs + offsetof(struct m68k_regs, a) + 4 * 7, new_sp);
+	sr = get16(regs + offsetof(struct m68k_regs, sr));
+	put32(regs + (sr & SR_SUPERVISOR ? offsetof(struct m68k_regs, ssp) : offsetof(struct m68k_regs, usp)), new_sp);
+	put32(regs + offsetof(struct m68k_regs, pc), ret_pc);
+	return CFM_M68K_OK;
+}
+
 uint32_t cfm_m68k_stack(const struct cfm_m68k *m)
 {
 	return m->depth == 0 ? m->stack_top : m->serving_sp[m->depth - 1];
@@ -236,8 +628,12 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 			return fail(err, CFM_M68K_ERR_FAULT, pc, m68k_fault_address(m->ctx), M68K_EVENT_ARG(event));
 		case M68K_EVENT_NATIVE: {
 			uint32_t stub = M68K_EVENT_ARG(event);
+			const struct cfm_m68k_stub_entry *import = stub >= CFM_M68K_FIRST_NATIVE ? cfm_m68k_find_stub(m, stub) : NULL;
 
-			if (m->hooks.serve == NULL) {
+			if (import != NULL) {
+				if (handle_native_stub(m, depth, import, stub, pc, err) != CFM_M68K_OK)
+					return err->status;
+			} else if (m->hooks.serve == NULL) {
 				if (stub < CFM_M68K_FIRST_NATIVE)
 					return fail(err, CFM_M68K_ERR_EXCEPTION, exception_pc(m, depth), 0, stub);
 				return fail(err, CFM_M68K_ERR_NATIVE, pc, 0, stub);
@@ -266,12 +662,20 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 	}
 }
 
+/* Import stubs and hooks.serve both number native stubs from CFM_M68K_FIRST_NATIVE: an engine has one or the other */
+static int import_stubs_meet_hook(const struct cfm_m68k *m)
+{
+	return m->nimport_stubs != 0 && m->hooks.serve != NULL;
+}
+
 enum cfm_m68k_status cfm_m68k_exec(struct cfm_m68k *m, struct cfm_m68k_cpu *cpu, struct cfm_m68k_error *err)
 {
 	enum cfm_m68k_status st;
 
 	if (m->depth >= CFM_M68K_MAX_DEPTH)
 		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+	if (import_stubs_meet_hook(m))
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
 	store_cpu(m, m->depth, cpu);
 	m->depth++;
 	st = run_block(m, err);
@@ -296,6 +700,8 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 		return fail(err, CFM_M68K_ERR_FAULT, 0, tvect, 4);
 	if (m->depth >= CFM_M68K_MAX_DEPTH)
 		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+	if (import_stubs_meet_hook(m))
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
 	/* p. 5-5, 5-7: right to left, the hidden result pointer after every visible argument, the return address last */
 	for (i = nargs; i > 0; i--) {
 		sp -= 4;
@@ -368,27 +774,42 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 		return snprintf(buf, cap, "68k code at 0x%08x: %s", (unsigned)e->pc, e->text);
 	case CFM_M68K_ERR_EVENT:
 		return snprintf(buf, cap, "the 68k engine ended the run with the unexpected event 0x%08x", (unsigned)e->value);
+	case CFM_M68K_ERR_DISPATCH:
+		return snprintf(buf, cap, "68k code at 0x%08x failed calling \"%s\" in \"%s\"%s%s",
+			(unsigned)e->pc, e->symbol != NULL ? e->symbol : "?", e->library != NULL ? e->library : "?",
+			e->detail[0] ? ": " : "", e->detail);
 	}
 	return snprintf(buf, cap, "unknown error");
 }
 
 void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host)
 {
-	host_engine = m;
 	host->runs_m68k = 1;
+	host->m68k_ctx = m;
+	host->m68k_call = cfm_m68k_host_call;
+	host->m68k_stub = cfm_m68k_host_stub;
 }
 
-uint32_t cfm_m68k_host_call(uint32_t tvect, uint32_t arg)
+void cfm_m68k_attach_dual(struct cfm_host *host, struct cfm_m68k *m)
 {
+	host->runs_m68k = 0;
+	host->m68k_ctx = m;
+	host->m68k_call = cfm_m68k_host_call;
+	host->m68k_stub = cfm_m68k_host_stub;
+}
+
+uint32_t cfm_m68k_host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct cfm_m68k *m = ctx;
 	struct cfm_m68k_error err;
 	char msg[256];
 	uint32_t d0 = 0;
 
-	if (host_engine == NULL) {
+	if (m == NULL || m->ctx == NULL) {
 		fprintf(stderr, "LaunchCFMApp: a CFM-68K routine was called with no 68k engine attached\n");
 		exit(1);
 	}
-	if (cfm_m68k_call(host_engine, tvect, &arg, 1, 0, &d0, &err) != CFM_M68K_OK) {
+	if (cfm_m68k_call(m, tvect, &arg, 1, 0, &d0, &err) != CFM_M68K_OK) {
 		cfm_m68k_error_message(&err, msg, sizeof msg);
 		fprintf(stderr, "LaunchCFMApp: %s\n", msg);
 		exit(1);

@@ -40,8 +40,8 @@ void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env,
 /* Stores the guest address of host address p in *address. 0 if it does not fit 32 bits. */
 int cfm_posix_guest_address(const void *p, uint32_t *address);
 
-/* What atexit runs for each at_exit: pops the termination routine registered last and calls it with no argument. Does
-   nothing if there is none left. Public so a test can run it without exiting. */
+/* What atexit runs for each at_exit: pops the termination routine registered last and calls it with no argument (with
+   m68k_call, if it came from at_exit_m68k). Does nothing if there is none left. Public so a test can run it without exiting. */
 void cfm_posix_run_term(void);
 
 #endif

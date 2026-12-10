@@ -45,9 +45,10 @@ endif()
 set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
+set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
 file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
 set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
-	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
+	${CLASSIC_ROOT}/tools/classic-gen/glue.py ${CLASSIC_ROOT}/tools/classic-gen/cfm68k.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
@@ -57,8 +58,8 @@ set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
 endforeach()
-add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${CLASSIC_GEN_DIR}/classic_glue_gen.c
-		${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
+add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
+		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
 		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
@@ -67,9 +68,14 @@ add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
-add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv
+add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
-set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c PROPERTIES GENERATED TRUE)
+set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CFM68K_MARSHAL_HEADER} PROPERTIES GENERATED TRUE)
+
+add_library(classic_cfm68k_marshal INTERFACE)
+add_dependencies(classic_cfm68k_marshal classic_gen_tables)
+target_include_directories(classic_cfm68k_marshal INTERFACE ${CLASSIC_GEN_DIR})
+target_compile_definitions(classic_cfm68k_marshal INTERFACE CLASSIC_HAVE_CFM68K_MARSHAL=1)
 
 add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)

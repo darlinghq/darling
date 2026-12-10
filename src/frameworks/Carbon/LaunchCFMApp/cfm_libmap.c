@@ -37,6 +37,7 @@ static const char *const carboncore_images[] = { CARBONCORE };
 static const char *const hiservices_images[] = { HISERVICES };
 static const char *const ats_images[] = { ATS };
 static const char *const opentransport_images[] = { OSSERVICES };
+static const char *const navigation_images[] = { NAVIGATIONSERVICES };
 
 static const struct cfm_library_group libc = GROUP(libc_images);
 static const struct cfm_library_group math = GROUP(math_images);
@@ -45,8 +46,9 @@ static const struct cfm_library_group carboncore = GROUP(carboncore_images);
 static const struct cfm_library_group hiservices = GROUP(hiservices_images);
 static const struct cfm_library_group ats = GROUP(ats_images);
 static const struct cfm_library_group opentransport = GROUP(opentransport_images);
+static const struct cfm_library_group navigation = GROUP(navigation_images);
 
-/* NavigationLib, QuickTimeLib, NameRegistryLib, InputSprocketLib, DisplayLib and the Internet Config library have no
+/* QuickTimeLib, NameRegistryLib, InputSprocketLib, DisplayLib and the Internet Config library have no
    row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
@@ -72,6 +74,7 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "OTStreamUnixLib", &opentransport },
 	{ "OTUtilityLib", &opentransport },
 	{ "OTXTILib", &opentransport },
+	{ "NavigationLib", &navigation },
 };
 
 const struct cfm_library_group *cfm_library_group(const char *name)

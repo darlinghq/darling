@@ -31,6 +31,7 @@ static const char *const carboncore[] = { CARBONCORE };
 static const char *const hiservices[] = { HISERVICES };
 static const char *const ats[] = { ATS };
 static const char *const opentransport[] = { OSSERVICES };
+static const char *const navigation[] = { NAVIGATIONSERVICES };
 
 static const struct { const char *name; const char *const *images; size_t count; } expected[] = {
 	{ "StdCLib", libc, N(libc) },
@@ -56,6 +57,7 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "OTStreamUnixLib", opentransport, N(opentransport) },
 	{ "OTUtilityLib", opentransport, N(opentransport) },
 	{ "OTXTILib", opentransport, N(opentransport) },
+	{ "NavigationLib", navigation, N(navigation) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)
@@ -103,7 +105,7 @@ static void test_shape(void)
 
 static void test_missing(void)
 {
-	static const char *const names[] = { "NavigationLib", "QuickTimeLib", "NameRegistryLib", "InputSprocketLib",
+	static const char *const names[] = { "QuickTimeLib", "NameRegistryLib", "InputSprocketLib",
 		"DisplayLib", "ICAp;InternetConfigLib", "NoSuchLib" };
 	size_t i;
 
