@@ -1,8 +1,14 @@
 # Provenance of ClassicSystem.rsrc
 
-This directory is plan task T8a: the Darling-authored System resource file and the tests that read it. Putting the file
-after the application in the resource chain at run time (the launcher) is L5's work, and running the test in CI is
-E5's.
+This directory holds the Darling-authored System resource file and the tests that read it. The .r files are the source;
+`rsrc_compile.py` (Python 3, tested by `tests/rsrc_compile_test.py`) compiles the small subset of the Rez language they use
+(`data 'TYPE' (ID, "name") { $"hex" };` with comments), and nothing is downloaded or needs Boost.Wave or bison. The build
+installs `ClassicSystem.rsrc` to the Carbon framework's Resources directory in the prefix
+(`/System/Library/Frameworks/Carbon.framework/Versions/A/Resources/ClassicSystem.rsrc` in the guest). The classic launcher
+(LaunchCFMApp, `cfm_system_resources_open`) opens it read-only as a data fork resource file before the application's own
+file, for PowerPC and 68k applications alike: a newly opened file goes on top of the chain, so the application's file is
+above it and wins, and the application's file is the current resource file (`CurResFile`, `Get1Resource`), which the
+System file never is. A Carbon (Mach-O) process has no System file and does not get these resources.
 
 The Rez sources here are Darling's own work. No Apple System file, no Apple resource, no Apple header (Universal
 Interfaces), no ROM listing or leaked source was used or opened, and no value was copied from an Apple binary.
@@ -30,6 +36,7 @@ protected bits. The launcher must not rely on any of them.
 | `itl0` 0, `itl1` 0 | NumberAndDate.r | IM Text, App. B, pp. B-22 to B-32 (Intl0Rec, Intl1Rec) | U.S. conventions IM states (pp. B-22, B-24 to B-28, B-31); region code IM Script Manager p. 6-57; the rest own (ITL-1) |
 | `itl2` 0 | StringManipulation.r | IM Text, App. B, pp. B-34 to B-47 (header Figure B-4, NBreakTable) | Hooks: Technical Note 178. Classes and states: IM Text Tables B-6, B-7, Figure B-11 (pp. B-48 to B-50). The rest own (ITL-2) |
 | `itl4` 0 | Tokens.r | IM Text, App. B, pp. B-50 to B-58 | Token codes: IM Script Manager pp. 6-58 to 6-61; number parts: IM Text Utilities pp. 5-41 to 5-43; the rest own (ITL-3 to ITL-5) |
+| `DLOG` -3999, -4000 | Dialogs.r | IM Macintosh Toolbox Essentials, Dialog Manager, "Dialog Resources" (boundsRect, procID, visible, goAway, refCon, item list ID, title Pascal string) | IDs: IM Files, "Standard File Package" (putDlgID = -3999 for SFPutFile, getDlgID = -4000 for SFGetFile). Rectangles, procID and the rest: own (DLOG-1) |
 
 ## Own choices and GUESS rows
 
@@ -127,6 +134,19 @@ protected bits. The launcher must not rely on any of them.
   5-12 (quotes `'`, `#` skipping, `0` zero and `^` padding digits, the non-breaking space as leader, `%`, `+`, `-`, `,`,
   `;`, `\`, `.`, `E+` and `E-`); the positive-exponent array for a negative format exponent is `E+`; there are no
   unquoted characters; the whitespace table is blank and tab (IM Text p. B-50).
+
+- **DLOG-1 (GUESS)**: IM prints no rectangle, window kind or item list for the two Standard File templates. A program
+  reads them with `GetResource` to centre or place the dialog before it calls the package, and gives up on the call if
+  there is no handle. The rectangle of each is `0, 0, 176, 348` (put) and `0, 0, 162, 348` (get), the size of the dialogs that Darling's Standard
+  File (`classic_stdfile.c`) puts up; the window kind is `dBoxProc` (1), visible, no close box, refCon 0, an empty
+  title. The item list ID is the ID of the template, the convention of the package, but there is no `DITL`: Darling's
+  Standard File builds its own items (IM Files, "Standard File Package": the package owns its dialog), so a program that
+  calls `GetNewDialog` on these templates gets no dialog. An application that centres the dialog from a real System
+  file's rectangle gets a differently sized one here.
+- **SYS-1 (not provided)**: the low-memory globals `SysMap`, `SysMapHndl` and `SysResName` (IM Volume I, The Resource
+  Manager, p. I-114) are not set: Darling's Resource Manager has no separate System map, the System resources are an
+  ordinary file at the bottom of the chain, and the classic layer mirrors `CurMap`, `ResLoad` and `ResErr` only. A program
+  that reads `SysMap` reads zero.
 
 ## Not provided
 

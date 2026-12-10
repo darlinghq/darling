@@ -24,4 +24,16 @@
 enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	char *err, size_t cap);
 
+/* The fixed place of Darling's System resources (the install directory of src/frameworks/Carbon/Classic/resources) */
+#define CFM_SYSTEM_RESOURCES_PATH "/System/Library/Frameworks/Carbon.framework/Versions/A/Resources/ClassicSystem.rsrc"
+
+/* Puts the System resources (ClassicSystem.rsrc: Darling's own PAT#, CURS, ICON, KCHR, itl and DLOG resources, the ones a
+   classic program expects from the System file) into the resource chain, opened read-only as a data fork resource file at
+   path, which is CFM_SYSTEM_RESOURCES_PATH unless a test says otherwise. It has to be called before cfm_resfork_open: a newly
+   opened file goes on top of the chain, so the application's own file, opened after it, is above it and wins, and it is
+   the application's that is the current resource file (this one never is: Get1Resource and CurResFile do not see it).
+   CFM_RESFORK_NONE if the host has no Resource Manager (err untouched) or the file is not there or not a resource file (err says
+   so, and the caller warns); CFM_RESFORK_FAILED with a sentence in err if the Resource Manager refuses it. */
+enum cfm_resfork_status cfm_system_resources_open(const char *path, const struct cfm_host *host, char *err, size_t cap);
+
 #endif

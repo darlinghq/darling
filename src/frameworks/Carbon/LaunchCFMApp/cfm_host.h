@@ -56,6 +56,11 @@ struct cfm_host {
 	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
 	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
 	enum cfm_resfork_status (*open_resource_file)(void *ctx, const char *path, int data_fork, char *err, size_t cap);
+	/* Opens the resource file at path (a data fork resource file) without making it the current resource file: Darling's System
+	   resources (cfm_resfork.h, cfm_system_resources_open). The launcher calls it before open_resource_file, so that the file
+	   ends up after the application's in the resource chain. On CFM_RESFORK_FAILED, err holds a sentence. May be NULL in a host
+	   that has no Resource Manager. */
+	enum cfm_resfork_status (*open_system_resources)(void *ctx, const char *path, char *err, size_t cap);
 	/* Nonzero if call runs the routine on the 68k engine (cfm_m68k.h) instead of the PowerPC thunk, which is what a CFM-68K
 	   fragment needs: cfm_prepare refuses one for a host that has 0 here. One host runs one kind of fragment. */
 	int runs_m68k;

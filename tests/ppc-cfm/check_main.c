@@ -7,6 +7,7 @@
 #include "cfm_host_posix.h"
 #include "cfm_initblock.h"
 #include "cfm_main.h"
+#include "cfm_resfork.h"
 #include "cfm_test.h"
 #include "cfm_tmp.h"
 #include "classic_launch.h"
@@ -52,15 +53,31 @@ static struct {
 	int data_fork;
 	uint8_t seen[64];
 	size_t seen_length;
-	unsigned guest_calls;
+	unsigned guest_calls, seq;
 	enum cfm_resfork_status answer;
 } rf;
+
+/* The System resources the launcher was asked to open, and the order of that call and the application's fork (seq) */
+static struct { unsigned calls; char path[TMP_PATH]; unsigned seq; enum cfm_resfork_status answer; } sysres;
+static unsigned open_seq;
+
+static enum cfm_resfork_status fake_open_system_resources(void *ctx, const char *path, char *err, size_t cap)
+{
+	(void)ctx;
+	sysres.calls++;
+	sysres.seq = ++open_seq;
+	snprintf(sysres.path, sizeof sysres.path, "%s", path);
+	if (sysres.answer == CFM_RESFORK_FAILED)
+		snprintf(err, cap, "the fake cannot open the System file");
+	return sysres.answer;
+}
 
 static enum cfm_resfork_status fake_open_resource_file(void *ctx, const char *path, int data_fork, char *err, size_t cap)
 {
 	FILE *f;
 
 	(void)ctx;
+	rf.seq = ++open_seq;
 	rf.calls++;
 	snprintf(rf.path, sizeof rf.path, "%s", path);
 	rf.data_fork = data_fork;
@@ -108,7 +125,10 @@ static void new_host(struct cfm_host *h)
 	h->open_library = fake_open;
 	h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_resource_file;
+	h->open_system_resources = NULL;
 	memset(&rf, 0, sizeof rf);
+	memset(&sysres, 0, sizeof sysres);
+	open_seq = 0;
 	memset(&cl, 0, sizeof cl);
 	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;
 	memset(calls, 0, sizeof calls);
@@ -253,6 +273,46 @@ static void test_resource_fork(void)
 	CHECK("a container that cannot be prepared does not open the fork", run(path, &h) == 1 && rf.calls == 0);
 }
 
+/* Darling's System resources are opened before the application's own fork, so that the application's is above them in the chain */
+static void test_system_resources(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX];
+	char path[TMP_PATH], want[400];
+	size_t len = fixture_build("hello", pef, sizeof pef);
+
+	tmp_write("sys.pef", pef, len, path);
+	new_host(&h);
+	h.open_system_resources = fake_open_system_resources;
+	sysres.answer = CFM_RESFORK_OPENED;
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a host with the System resources has them opened, from the fixed path, once, and the application runs",
+		run(path, &h) == 0 && call_count == 1 && sysres.calls == 1 && strcmp(sysres.path, CFM_SYSTEM_RESOURCES_PATH) == 0
+		&& output[0] == 0);
+	CHECK("before the application's own fork", rf.calls == 1 && sysres.seq == 1 && rf.seq == 2);
+	new_host(&h);
+	h.open_system_resources = fake_open_system_resources;
+	sysres.answer = CFM_RESFORK_OPENED;
+	rf.answer = CFM_RESFORK_NONE;
+	CHECK("also for an application with no fork", run(path, &h) == 0 && sysres.calls == 1 && rf.calls == 1);
+	new_host(&h);
+	h.open_system_resources = fake_open_system_resources;
+	sysres.answer = CFM_RESFORK_NONE;
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a System file that is not there is a warning, and the application runs", run(path, &h) == 0 && call_count == 1
+		&& said("warning: no System resources") && rf.calls == 1);
+	new_host(&h);
+	h.open_system_resources = fake_open_system_resources;
+	sysres.answer = CFM_RESFORK_FAILED;
+	rf.answer = CFM_RESFORK_OPENED;
+	snprintf(want, sizeof want, "LaunchCFMApp: %s: the fake cannot open the System file\n", path);
+	CHECK("a System file the Resource Manager refuses stops the launch before the application's fork", run(path, &h) == 1
+		&& strcmp(output, want) == 0 && call_count == 0 && rf.calls == 0);
+	new_host(&h);
+	rf.answer = CFM_RESFORK_OPENED;
+	CHECK("a host with no System resources launches as before", run(path, &h) == 0 && sysres.calls == 0 && output[0] == 0);
+}
+
 /* The Pascal string at a guest address, read from the memory the launcher mapped: the guest address is the host address */
 static const uint8_t *guest(uint32_t address)
 {
@@ -393,6 +453,7 @@ int main(void)
 	test_bad_files();
 	test_run();
 	test_resource_fork();
+	test_system_resources();
 	test_lifecycle();
 	test_fragment_refusals();
 	test_classic_handoff();
