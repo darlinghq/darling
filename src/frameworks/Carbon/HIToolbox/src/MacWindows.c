@@ -152,6 +152,8 @@ struct OpaqueWindowPtr
 	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
 	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
+	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
+	                         // the Window Manager paints it into the screen
 	SInt16 kind;             // GetWindowKind()
 	RGBColor contentColor;
 	bool hasContentColor;
@@ -232,9 +234,10 @@ static bool isFloating(WindowRef window)
 	return layerOfClass(window->windowClass) == 1;
 }
 
+static Rect structureOf(WindowRef window);
+
 // Takes the window out of the list (lock held)
 #ifndef __LP64__
-static Rect structureOf(WindowRef window);
 static void (*g_windowListObserver)(WindowRef front);
 
 static struct ClassicWindowFields* classicFields(WindowRef window)
@@ -317,7 +320,35 @@ void _HISetWindowListObserver(void (*observer)(WindowRef front))
 // QDFlushPortBuffer). Says whether a flush was put off, which the caller does not wait longer than a short time for.
 Boolean _HIWindowsFlushPorts(void)
 {
-	return _QDFlushDirtyPorts();
+	Boolean putOff = _QDFlushDirtyPorts();
+
+	_HIClassicScreenCheck();
+	return putOff;
+}
+
+// The visible windows of the classic screen, from the back to the front
+ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list)
+{
+	ItemCount count = 0, at;
+
+	*list = NULL;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		count++;
+	*list = calloc(count + 1, sizeof(**list));
+	at = count;
+	for (struct OpaqueWindowPtr* w = g_windows; *list && w; w = w->next)
+	{
+		if (!w->screen || !w->visible || w->collapsed || w->appHidden)
+			continue;
+		(*list)[--at] = (struct HIScreenWindow) { w, w->content, structureOf(w), w->port, w->hilited };
+	}
+	pthread_mutex_unlock(&g_lock);
+	if (!*list)
+		return 0;
+	// the windows that were taken are at the end of the list
+	memmove(*list, *list + at, (count - at) * sizeof(**list));
+	return count - at;
 }
 #else
 #define syncRecord(window) ((void) 0)
@@ -372,6 +403,9 @@ static WindowRef windowForCGSWindow(CGSWindowID wid)
 {
 	WindowRef found = NULL;
 
+	// (the windows of the classic screen have none)
+	if (wid == 0)
+		return NULL;
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 	{
@@ -856,6 +890,25 @@ static void portFlushed(CFNotificationCenterRef center, void* observer, CFNotifi
 
 	if (!window)
 		return;
+	if (window->screen)
+	{
+		// The part of the port that changed (in the content's coordinates), or all of it, goes on the classic screen
+		Rect part = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
+		CFStringRef keys[4] = { CFSTR("top"), CFSTR("left"), CFSTR("bottom"), CFSTR("right") };
+		short* edges[4] = { &part.top, &part.left, &part.bottom, &part.right };
+
+		for (int i = 0; userInfo && i < 4; i++)
+		{
+			CFNumberRef number = CFDictionaryGetValue(userInfo, keys[i]);
+
+			if (number)
+				CFNumberGetValue(number, kCFNumberShortType, edges[i]);
+		}
+		OffsetRect(&part, window->content.left, window->content.top);
+		if (window->visible)
+			_HIClassicScreenWindowDrew(window, &part);
+		return;
+	}
 
 	CGImageRef image = createImageOfPort((CGrafPtr) object);
 
@@ -1117,22 +1170,29 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	CGRect frame = CGRectMake(rect->left, rect->top, MAX(1, rect->right - rect->left), MAX(1, rect->bottom - rect->top));
 	CGSRegionRef region = NULL;
 	CGSWindowID wid = 0;
+	// A window of the classic screen has no window of the window system: the Window Manager paints it into the screen
+	bool onScreen = _HIClassicScreenOn();
 
-	if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
-		return memFullErr;
-	CGError error = CGSNewWindow(connection(), 0, 0, 0, region, &wid);
-	CGSRegionRelease(region);
-	if (error != kCGErrorSuccess)
-		return paramErr;
+	if (!onScreen)
+	{
+		if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
+			return memFullErr;
+		CGError error = CGSNewWindow(connection(), 0, 0, 0, region, &wid);
+		CGSRegionRelease(region);
+		if (error != kCGErrorSuccess)
+			return paramErr;
+	}
 
 	WindowRef window = _RecordNewPtr(sizeof(*window));  // a program's own code reads the record (the port, the fields of a WindowRecord)
 
 	if (!window)
 	{
-		CGSReleaseWindow(connection(), wid);
+		if (wid)
+			CGSReleaseWindow(connection(), wid);
 		return memFullErr;
 	}
 	window->magic = kWindowMagic;
+	window->screen = onScreen;
 	atomic_init(&window->retainCount, 1);
 	window->cgsWindow = wid;
 	window->windowClass = cls;
@@ -1152,8 +1212,11 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	OffsetRect(&window->userContent, 0, -frameOfClass(cls, attr).top);
 	window->appContent = *rect;
 
-	_CGSWindowSetStyle(connection(), wid, style);
-	CGSSetWindowLevel(connection(), wid, levelOfClass(cls));
+	if (wid)
+	{
+		_CGSWindowSetStyle(connection(), wid, style);
+		CGSSetWindowLevel(connection(), wid, levelOfClass(cls));
+	}
 
 #ifndef __LP64__
 	// The window's port holds its pixels: transparent for an overlay, white otherwise
@@ -1220,7 +1283,8 @@ static void destroyWindow(WindowRef window)
 	if (g_appModalWindow == window)
 		g_appModalWindow = NULL;
 
-	CGSReleaseWindow(connection(), window->cgsWindow);
+	if (window->cgsWindow)
+		CGSReleaseWindow(connection(), window->cgsWindow);
 
 	while (window->properties)
 	{
@@ -1301,6 +1365,27 @@ Boolean IsValidWindowPtr(WindowRef window)
 
 #pragma mark Showing and order
 
+// A window of the classic screen is painted again where it is (with what is behind and in front of it) whenever it is shown,
+// hidden or restacked
+static void repaintOnScreen(WindowRef window)
+{
+	if (!window->screen)
+		return;
+
+	Rect structure = structureOf(window);
+
+	_HIClassicScreenInvalidate(&structure);
+}
+
+// Shows, hides or raises the window system's window, or paints the window of the classic screen again
+static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
+{
+	if (window->screen)
+		repaintOnScreen(window);
+	else
+		CGSOrderWindow(connection(), window->cgsWindow, mode, 0);
+}
+
 // The window of the application that is directly in front of this one in the window list and on the screen, or NULL
 // when there is none (the window is the frontmost one that is shown)
 static WindowRef onScreenWindowInFront(WindowRef window)
@@ -1322,8 +1407,14 @@ static WindowRef onScreenWindowInFront(WindowRef window)
 // order a window relative to another one (xdg-shell) just shows the window on top.
 static void orderOnScreen(WindowRef window)
 {
-	WindowRef front = onScreenWindowInFront(window);
+	WindowRef front;
 
+	if (window->screen)
+	{
+		repaintOnScreen(window);
+		return;
+	}
+	front = onScreenWindowInFront(window);
 	if (front == NULL || CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderBelow, front->cgsWindow) != kCGErrorSuccess)
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
 }
@@ -1377,7 +1468,7 @@ void HideWindow(WindowRef window)
 	sendWindowEvent(window, kEventWindowHiding);
 	window->visible = false;
 	syncRecord(window);
-	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
+	orderWindowSystem(window, kCGSOrderOut);
 	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowHidden);
 
@@ -1416,7 +1507,7 @@ void SelectWindow(WindowRef window)
 	pthread_mutex_unlock(&g_lock);
 
 	if (window->visible)
-		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+		orderWindowSystem(window, kCGSOrderAbove);
 	activateWindow(window);
 }
 
@@ -1430,7 +1521,7 @@ void BringToFront(WindowRef window)
 	linkWindowInFront(window);
 	pthread_mutex_unlock(&g_lock);
 	if (window->visible)
-		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+		orderWindowSystem(window, kCGSOrderAbove);
 }
 
 void SendBehind(WindowRef window, WindowRef behindWindow)
@@ -1705,7 +1796,7 @@ OSStatus CollapseWindow(WindowRef window, Boolean collapse)
 
 	window->collapsed = collapse;
 	if (window->visible && !window->appHidden)
-		CGSOrderWindow(connection(), window->cgsWindow, collapse ? kCGSOrderOut : kCGSOrderAbove, 0);
+		orderWindowSystem(window, collapse ? kCGSOrderOut : kCGSOrderAbove);
 	if (collapse)
 	{
 		// The window behind the minimized one becomes the active one
@@ -2015,13 +2106,13 @@ void _HIHideApplicationWindows(Boolean hide)
 		if (hide && w->visible && !w->appHidden)
 		{
 			w->appHidden = true;
-			CGSOrderWindow(connection(), w->cgsWindow, kCGSOrderOut, 0);
+			orderWindowSystem(w, kCGSOrderOut);
 		}
 		else if (!hide && w->appHidden)
 		{
 			w->appHidden = false;
 			if (w->visible && !w->collapsed)
-				CGSOrderWindow(connection(), w->cgsWindow, kCGSOrderAbove, 0);
+				orderWindowSystem(w, kCGSOrderAbove);
 		}
 	}
 	free(list);
@@ -2135,7 +2226,7 @@ OSStatus ChangeWindowAttributes(WindowRef window, WindowAttributes setTheseAttri
 	syncRecord(window);
 
 	uint32_t style;
-	if (styleOfWindow(window->windowClass, window->attributes, &style) == noErr)
+	if (window->cgsWindow && styleOfWindow(window->windowClass, window->attributes, &style) == noErr)
 		_CGSWindowSetStyle(connection(), window->cgsWindow, style);
 	return noErr;
 }
@@ -2156,7 +2247,10 @@ OSStatus SetWindowTitleWithCFString(WindowRef window, CFStringRef title)
 		CFRelease(window->title);
 	window->title = copy;
 	syncRecordTitle(window);
-	CGSSetWindowTitle(connection(), window->cgsWindow, copy ? copy : CFSTR(""));
+	if (window->cgsWindow)
+		CGSSetWindowTitle(connection(), window->cgsWindow, copy ? copy : CFSTR(""));
+	else if (window->visible)
+		repaintOnScreen(window);   // the frame shows the title
 	return noErr;
 }
 
@@ -2392,6 +2486,24 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 {
 	if (content->right <= content->left || content->bottom <= content->top)
 		return paramErr;
+	if (window->screen)
+	{
+		// A window of the classic screen is where the Window Manager says: the screen is painted again where it was and where
+		// it is now
+		Rect before = structureOf(window);
+		Rect now = *content;
+
+		window->appContent = now;
+		windowBoundsChanged(window, &now, flags);
+		if (window->visible && !window->collapsed && !window->appHidden)
+		{
+			Rect after = structureOf(window);
+
+			_HIClassicScreenInvalidate(&before);
+			_HIClassicScreenInvalidate(&after);
+		}
+		return noErr;
+	}
 
 	// The window system's window holds the strip above the content
 	CGRect frame = CGRectMake(content->left, content->top - window->stripHeight, content->right - content->left,
@@ -3247,7 +3359,8 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 // the strips are wanted.
 static bool windowCanCarryStrip(WindowRef window)
 {
-	return (window->attributes & kWindowInWindowMenuAttribute) && hasTitleBar(window) &&
+	// (the classic screen has its menu bar along the top of the screen)
+	return !window->screen && (window->attributes & kWindowInWindowMenuAttribute) && hasTitleBar(window) &&
 		!(window->attributes & kWindowSideTitlebarAttribute);
 }
 
@@ -4012,6 +4125,11 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 
 	WindowRef found = NULL;
 	WindowPartCode part = inDesk;
+
+	// On the classic screen the menu bar is along its top, in front of every window (Inside Macintosh volume I, Window
+	// Manager: FindWindow)
+	if (_HIClassicScreenOn() && thePoint.v >= 0 && thePoint.v < GetMBarHeight())
+		return inMenuBar;
 
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)

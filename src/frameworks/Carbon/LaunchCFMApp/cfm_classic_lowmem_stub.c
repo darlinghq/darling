@@ -10,6 +10,12 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 	return 1;
 }
 
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host)
+{
+	(void)path; (void)file; (void)host;
+	return 0;
+}
+
 /* No generated list of traps: the trap tables are not built, and the address calls answer 0 */
 #include "classic_toolbox.h"
 

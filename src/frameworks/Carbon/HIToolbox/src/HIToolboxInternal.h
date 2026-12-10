@@ -168,4 +168,25 @@ bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
 // Puts the image (as wide as the content) in the strip of the window
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
+// The classic screen (ClassicScreen.c): one window of the window system that is the program's screen, into which the
+// Window Manager paints the desk, the menu bar and its windows. Whether it is on
+Boolean _HIClassicScreenOn(void);
+// Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
+void _HIClassicScreenInvalidate(const Rect* global);
+// The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it
+void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
+// Paints all of the screen again when its pixels changed under it (each time through the event loop)
+void _HIClassicScreenCheck(void);
+// A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
+struct HIScreenWindow
+{
+	WindowRef window;
+	Rect content;     // global
+	Rect structure;   // global
+	CGrafPtr port;
+	bool hilited;
+};
+// The visible windows of the screen, from the back to the front, in a list the caller frees; the count
+ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
+
 #endif

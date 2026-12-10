@@ -8,6 +8,7 @@
 #include "../LaunchCFMApp/cfm_resfork.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
+#include "classic_screen.h"
 #ifdef CLASSIC_RUN_LOOP
 #include "classic_run.h"
 #include "classic_init.h"
@@ -349,6 +350,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 			l->set_record_heap = set_heap;
 		}
 	}
+	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized */
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host);
 	if (l->img.addr24)
 		place_screen_block(&ch, host);
 	else if (host->find_routine)
@@ -409,6 +412,15 @@ static int resolve_lowmem(const char *name, uint32_t size, uint32_t *address)
 static void window_list_changed(uint32_t front)
 {
 	classic_tb_note_window_list(classic_tb_process(), front);
+}
+
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host)
+{
+	const char *base = strrchr(path, '/');
+	char name[NAME_MAX_BYTES + 1];
+
+	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
+	return classic_screen_choose(path, file, host, name, NULL);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
