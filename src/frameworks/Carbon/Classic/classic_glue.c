@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "classic_glue.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 const struct classic_glue *classic_glue_find(uint16_t trap_word)
@@ -71,15 +72,25 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, MAX_ALIASES = 64 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16 };
 
-static struct { void *storage, *window; } aliases[MAX_ALIASES];
+static struct alias { void *storage, *window; } *aliases;
+static unsigned alias_capacity;
 unsigned classic_alias_count;
 
 void *classic_alias_add(void *storage, void *window)
 {
-	if (!storage || !window || classic_alias_count == MAX_ALIASES)
+	if (!storage || !window)
 		return window;
+	if (classic_alias_count == alias_capacity) {
+		unsigned capacity = alias_capacity ? alias_capacity * 2 : FIRST_ALIASES;
+		struct alias *grown = realloc(aliases, capacity * sizeof *grown);
+
+		if (!grown)
+			return NULL;
+		aliases = grown;
+		alias_capacity = capacity;
+	}
 	aliases[classic_alias_count].storage = storage;
 	aliases[classic_alias_count].window = window;
 	classic_alias_count++;

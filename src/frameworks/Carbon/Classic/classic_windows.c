@@ -42,7 +42,13 @@ static void *as_storage(void *window)
 
 static void *register_window(void *storage, void *window)
 {
-	return classic_alias_add(storage, window);
+	void *app = classic_alias_add(storage, window);
+
+	if (window && !app) {
+		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");
+		DisposeWindow(window);
+	}
+	return app;
 }
 
 static void forget(void *window)

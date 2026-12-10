@@ -81,7 +81,8 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
 /* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.
    The number of entries is 0 for an application with none, so that cg_ptr skips the lookup. */
 extern unsigned classic_alias_count;
-void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if none) */
+void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if there is
+                                                          no storage or no window), or NULL when the table cannot grow */
 void classic_alias_remove(void *window);
 void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
 void *classic_alias_storage(const void *window);   /* the storage of Darling's window, or NULL */

@@ -31,6 +31,15 @@ static void *find_slot_window;     /* what the mock FindWindow leaves in the slo
 static uint8_t next_event[EVENT];  /* what the mock event calls give, when they give one */
 static uint8_t event_got;
 
+/* The table's allocations, which --wrap=realloc routes here (CMakeLists.txt): the test makes the next one fail */
+void *__real_realloc(void *p, size_t size);
+static int fail_realloc;
+
+void *__wrap_realloc(void *p, size_t size)
+{
+	return fail_realloc ? NULL : __real_realloc(p, size);
+}
+
 static uint8_t *carve(size_t size)
 {
 	uint8_t *p = low + low_used;
@@ -127,7 +136,7 @@ int main(void)
 {
 	uint8_t *w1, *w2, *w3, *s1, *s2, *s3, *plain, event[EVENT], slot[4], saved[RECORD];
 
-	low = mmap((void *)(uintptr_t)LOW_AT, 1 << 16, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	low = mmap((void *)(uintptr_t)LOW_AT, 1 << 18, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
 		puts("skipped: no memory below 4 GiB");
 		return 77;
@@ -226,6 +235,48 @@ int main(void)
 	CHECK("DisposeWindow: Darling's window is disposed of", seen.disposed == w1 && seen.disposed_calls == 1);
 	CHECK("DisposeWindow: the entry is gone and the storage is left as it was", classic_alias_window(s1) == NULL && memcmp(s1, saved, RECORD) == 0);
 	CHECK("CloseWindow: the entry is gone", (classic_CloseWindow(w3), classic_alias_window(s3) == NULL) && seen.closed_calls == 1);
+
+	/* more windows than a table of fixed size holds: every one of them is its storage */
+	{
+		enum { MANY = 200 };
+		uint8_t *ws[MANY + 100], *ss[MANY + 100];
+		unsigned i, ok = 1, made = 0;
+		void *got;
+
+		for (i = 0; i < MANY; i++) {
+			ws[i] = make_window((uint8_t)i);
+			ss[i] = carve(RECORD);
+			next_window = ws[i];
+			got = classic_NewWindow(ss[i], NULL, NULL, 1, 0, NULL, 1, 0);
+			ok &= got == ss[i] && memcmp(ss[i], ws[i], RECORD) == 0;
+		}
+		for (i = 0; i < MANY; i++)
+			ok &= classic_alias_window(ss[i]) == ws[i] && classic_alias_storage(ws[i]) == ss[i] && cg_ptr(&env, g(ss[i])) == ws[i];
+		CHECK("200 windows in their storage: all of them map both ways", ok && classic_alias_count == MANY);
+
+		/* the table cannot grow: the window is not made, and says so by being NIL */
+		fail_realloc = 1;
+		for (i = MANY; i < MANY + 100 && made == 0; i++) {
+			unsigned before = classic_alias_count;
+
+			ws[i] = make_window((uint8_t)i);
+			ss[i] = carve(RECORD);
+			next_window = ws[i];
+			seen.disposed = NULL;
+			got = classic_NewWindow(ss[i], NULL, NULL, 1, 0, NULL, 1, 0);
+			if (got == NULL)
+				made = i;
+			else
+				ok &= got == ss[i] && classic_alias_count == before + 1;
+		}
+		fail_realloc = 0;
+		CHECK("a table that cannot grow: NewWindow is NIL, not Darling's window", made != 0 && ok);
+		CHECK("a table that cannot grow: Darling's window is disposed of and has no entry", made != 0 && seen.disposed == ws[made]
+			&& classic_alias_window(ss[made]) == NULL && classic_alias_storage(ws[made]) == NULL);
+		CHECK("a table that cannot grow: the earlier windows still map", classic_alias_window(ss[0]) == ws[0] && classic_alias_window(ss[MANY - 1]) == ws[MANY - 1]);
+		next_window = ws[made];
+		CHECK("a table that can grow again takes the window", classic_NewWindow(ss[made], NULL, NULL, 1, 0, NULL, 1, 0) == ss[made]);
+	}
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
