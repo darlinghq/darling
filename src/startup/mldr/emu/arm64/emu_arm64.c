@@ -480,14 +480,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 }
 
 struct arm64_code_cache {
-	struct darling_emu_arm64* cpu;
+	struct darling_emu_arm64_process* process;
 	__typeof__(darling_emu_arm64_invalidate)* invalidate;
 };
 
 static void invalidate_code(void* context, uint64_t address, size_t size)
 {
 	struct arm64_code_cache* cache = context;
-	cache->invalidate(cache->cpu, address, size);
+	cache->invalidate(cache->process, address, size);
 }
 
 void emu_arm64_start_main_thread(struct load_results* lr)
@@ -498,24 +498,28 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 		exit(1);
 	}
 	__typeof__(darling_emu_arm64_abi_version)* version = dlsym(backend, "darling_emu_arm64_abi_version");
+	__typeof__(darling_emu_arm64_create_process)* create_process = dlsym(backend, "darling_emu_arm64_create_process");
+	__typeof__(darling_emu_arm64_destroy_process)* destroy_process = dlsym(backend, "darling_emu_arm64_destroy_process");
 	__typeof__(darling_emu_arm64_create)* create = dlsym(backend, "darling_emu_arm64_create");
 	__typeof__(darling_emu_arm64_run)* run = dlsym(backend, "darling_emu_arm64_run");
 	__typeof__(darling_emu_arm64_destroy)* destroy = dlsym(backend, "darling_emu_arm64_destroy");
 	__typeof__(darling_emu_arm64_invalidate)* invalidate = dlsym(backend, "darling_emu_arm64_invalidate");
-	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION || !create || !run || !destroy || !invalidate) {
+	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
+		!create_process || !destroy_process || !create || !run || !destroy || !invalidate) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}
 
 	const struct darling_emu_arm64_memory memory = {&guest_vm, read_guest, write_guest, exchange_guest};
-	struct darling_emu_arm64* cpu = create(&memory);
+	struct darling_emu_arm64_process* process = create_process(1);
+	struct darling_emu_arm64* cpu = create(process, &memory);
 	if (!cpu) {
 		fputs("mldr: cannot create ARM64 virtual CPU\n", stderr);
 		exit(1);
 	}
 
 	struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top};
-	struct arm64_code_cache cache = {cpu, invalidate};
+	struct arm64_code_cache cache = {process, invalidate};
 	guest_vm.context = &cache;
 	guest_vm.invalidate = invalidate_code;
 	struct darling_emu_arm64_exit stop;
@@ -526,6 +530,7 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 		state.x[0] = linux_syscall(&state);
 	}
 	destroy(cpu);
+	destroy_process(process);
 	switch (stop.reason) {
 	case DARLING_EMU_ARM64_SVC:
 		// ARM64 Darwin BSD trap ABI: x16 is the syscall number and x0

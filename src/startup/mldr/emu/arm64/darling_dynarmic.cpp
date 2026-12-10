@@ -7,8 +7,10 @@
 
 #include <algorithm>
 #include <ctime>
+#include <mutex>
 #include <new>
 #include <optional>
+#include <vector>
 
 #include <dynarmic/interface/A64/a64.h>
 #include <dynarmic/interface/exclusive_monitor.h>
@@ -152,11 +154,12 @@ private:
 	}
 };
 
-A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& monitor)
+A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& monitor, size_t cpu_id)
 {
 	A64::UserConfig config{};
 	config.callbacks = &callbacks;
 	config.global_monitor = &monitor;
+	config.processor_id = cpu_id;
 	config.tpidr_el0 = &callbacks.tpidr;
 	config.tpidrro_el0 = &callbacks.tpidrro;
 	config.cntfrq_el0 = counter_frequency;
@@ -167,13 +170,23 @@ A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& mon
 
 } // namespace
 
+struct darling_emu_arm64_process {
+	Dynarmic::ExclusiveMonitor monitor;
+	std::vector<darling_emu_arm64*> cpus;
+	std::mutex mutex;
+
+	explicit darling_emu_arm64_process(size_t limit) : monitor(limit), cpus(limit) {}
+};
+
 struct darling_emu_arm64 {
+	darling_emu_arm64_process& process;
+	const size_t id;
 	Callbacks callbacks;
-	Dynarmic::ExclusiveMonitor monitor{1};
 	A64::Jit jit;
 
-	explicit darling_emu_arm64(const darling_emu_arm64_memory& memory)
-		: callbacks(memory), jit(config_for(callbacks, monitor))
+	darling_emu_arm64(darling_emu_arm64_process& process, size_t id,
+		const darling_emu_arm64_memory& memory)
+		: process(process), id(id), callbacks(memory), jit(config_for(callbacks, process.monitor, id))
 	{
 		callbacks.jit = &jit;
 	}
@@ -184,12 +197,34 @@ uint32_t darling_emu_arm64_abi_version(void)
 	return DARLING_EMU_ARM64_ABI_VERSION;
 }
 
-darling_emu_arm64* darling_emu_arm64_create(const darling_emu_arm64_memory* memory)
+darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit)
 {
-	if (!memory || !memory->read || !memory->write || !memory->compare_exchange)
+	if (!cpu_limit || cpu_limit > std::vector<darling_emu_arm64*>{}.max_size())
 		return nullptr;
 	try {
-		return new darling_emu_arm64(*memory);
+		return new darling_emu_arm64_process(cpu_limit);
+	} catch (const std::exception&) {
+		return nullptr;
+	}
+}
+
+void darling_emu_arm64_destroy_process(darling_emu_arm64_process* process)
+{
+	delete process;
+}
+
+darling_emu_arm64* darling_emu_arm64_create(darling_emu_arm64_process* process,
+	const darling_emu_arm64_memory* memory)
+{
+	if (!process || !memory || !memory->read || !memory->write || !memory->compare_exchange)
+		return nullptr;
+	std::lock_guard lock(process->mutex);
+	auto slot = std::find(process->cpus.begin(), process->cpus.end(), nullptr);
+	if (slot == process->cpus.end())
+		return nullptr;
+	try {
+		*slot = new darling_emu_arm64(*process, slot - process->cpus.begin(), *memory);
+		return *slot;
 	} catch (const std::bad_alloc&) {
 		return nullptr;
 	}
@@ -197,6 +232,12 @@ darling_emu_arm64* darling_emu_arm64_create(const darling_emu_arm64_memory* memo
 
 void darling_emu_arm64_destroy(darling_emu_arm64* cpu)
 {
+	if (!cpu)
+		return;
+	auto& process = cpu->process;
+	std::lock_guard lock(process.mutex);
+	process.monitor.ClearProcessor(cpu->id);
+	process.cpus[cpu->id] = nullptr;
 	delete cpu;
 }
 
@@ -238,8 +279,13 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	return *callbacks.event;
 }
 
-void darling_emu_arm64_invalidate(darling_emu_arm64* cpu, uint64_t address, size_t size)
+void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t address, size_t size)
 {
-	if (size)
-		cpu->jit.InvalidateCacheRange(address, size);
+	if (!size)
+		return;
+	std::lock_guard lock(process->mutex);
+	for (auto* cpu : process->cpus) {
+		if (cpu)
+			cpu->jit.InvalidateCacheRange(address, size);
+	}
 }

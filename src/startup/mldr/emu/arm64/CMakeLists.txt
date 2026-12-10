@@ -24,6 +24,8 @@ install(TARGETS darling-dynarmic DESTINATION libexec/darling/lib)
 
 add_executable(mldr_dynarmic_test "${CMAKE_SOURCE_DIR}/tests/mldr/dynarmic.c")
 target_include_directories(mldr_dynarmic_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(mldr_dynarmic_test PRIVATE -pthread)
+target_link_options(mldr_dynarmic_test PRIVATE -pthread)
 target_link_libraries(mldr_dynarmic_test PRIVATE darling-dynarmic)
 add_test(NAME mldr_dynarmic COMMAND mldr_dynarmic_test)
 set_tests_properties(mldr_dynarmic PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-dynarmic>")
