@@ -157,6 +157,7 @@ void ShowCursor(void);
 /* Point arithmetic of QuickDraw (32-bit only): AddPt adds the first point to the second */
 void AddPt(Point src, Point *dst);
 void SubPt(Point src, Point *dst);
+void SetPt(Point *pt, short h, short v);
 #endif
 void SetRect(Rect *r, short left, short top, short right, short bottom);
 void OffsetRect(Rect *r, short dh, short dv);

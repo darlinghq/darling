@@ -161,6 +161,7 @@ UnpackBits	darling		fn24=classic24_UnpackBits
 Random	darling	Carbon's generator; qd.randSeed is kept equal to Carbon's seed around every trap (classic_grafport_set_rand_seed_slot)
 AddPt	darling
 SubPt	darling
+SetPt	darling
 EqualPt	darling
 SetRect	darling
 OffsetRect	darling
