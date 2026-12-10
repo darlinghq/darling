@@ -163,6 +163,18 @@ const char *classic_tb_close_wd(struct classic_tb *tb, int16_t wd, int32_t *err)
    Package, whose reply names the directory of the chosen file this way. */
 int16_t classic_tb_wd_ref(struct classic_tb *tb, int16_t vol, int32_t dir, int32_t proc);
 const char *classic_tb_get_wd_info(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err);
+/* The working directory that the reference number ref stands for: 1, with its volume, directory ID and user identifier, or 0 when ref is not
+   an open working directory. For the old-style File Manager calls of a 68K program (classic_files.h), which name a directory this way. */
+int classic_tb_wd_lookup(const struct classic_tb *tb, int16_t ref, int16_t *vol, int32_t *dir, int32_t *proc);
+/* Whether ref is in the range of working directory reference numbers (open or not) */
+int classic_tb_is_wd_ref(int16_t ref);
+/* The reference number of an open working directory for directory dir of volume vol, of any user; 0 if there is none. */
+int classic_tb_wd_for_dir(struct classic_tb *tb, int16_t vol, int32_t dir);
+/* What PBGetWDInfo answers, on plain values: for the working directory vref names (index 0) or the index-th open one (on vref's volume when
+   that is not 0). def_vol and def_dir are the default volume and directory. Returns the result code; on noErr *answer_vref is the reference
+   number the call answers in ioVRefNum, and *vol, *dir and *proc the volume, directory and user identifier. */
+int32_t classic_tb_wd_info(struct classic_tb *tb, int16_t vref, int16_t index, int16_t def_vol, int32_t def_dir, int16_t *answer_vref,
+	int16_t *vol, int32_t *dir, int32_t *proc);
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err);
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err);
 /* FSOpen, FSDelete, GetFInfo and SetFInfo: name and vref as the call has them, arg the pointer the call's third parameter holds */

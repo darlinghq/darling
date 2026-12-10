@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The old-style and working directory File Manager calls of the classic layer (classic_files.c) over mocks of Darling's File Manager: what
+   volume reference number and directory ID the call receives for a name relative to the default directory, a working directory or a volume
+   (Inside Macintosh: Files, "Working Directories" and "Specifying a Volume"), what the block holds after the call, and the working directory
+   calls on the classic layer's table. The parameter blocks are the 68k records (big-endian). */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+
+#include "classic_be.h"
+#include "classic_files.h"
+#include "classic_test.h"
+#include "classic_toolbox.h"
+
+enum { VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
+enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BUSY = -47 };
+
+/* What the last mock of Darling's File Manager saw, at the time of the call */
+static struct { char fn[24]; int16_t vref; int32_t dir; uint32_t name; uint32_t misc; int calls; } seen;
+static int16_t mock_result;
+static uint32_t mock_slot;          /* what a call answers in the slot (the file number of GetFInfo) */
+static int32_t default_dir = ROOT;  /* the default directory HGetVol and PBHGetVol answer */
+static int16_t spec_result;         /* FSMakeFSSpec's answer */
+static uint32_t hgetvol_name;       /* the name pointer HGetVol received */
+
+static int16_t record(const char *fn, void *block)
+{
+	uint8_t *pb = block;
+
+	snprintf(seen.fn, sizeof seen.fn, "%s", fn);
+	seen.vref = (int16_t)classic_get16(pb + VREF);
+	seen.dir = (int32_t)classic_get32(pb + SLOT);
+	seen.name = classic_get32(pb + NAME);
+	seen.misc = classic_get32(pb + MISC);
+	seen.calls++;
+	return mock_result;
+}
+
+#define MOCK(n) static int16_t mock_##n(void *pb) { int16_t r = record(#n, pb); return r; }
+MOCK(PBHOpenSync) MOCK(PBHOpenRFSync) MOCK(PBHOpenDFSync) MOCK(PBHCreateSync) MOCK(PBHDeleteSync) MOCK(PBHRenameSync)
+MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync) MOCK(PBGetCatInfoSync)
+MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBGetVInfoSync) MOCK(PBHGetVInfoSync) MOCK(PBFlushVolSync)
+MOCK(PBUnmountVol)
+
+static int16_t mock_PBHGetFInfoSync(void *pb)
+{
+	int16_t r = record("PBHGetFInfoSync", pb);
+
+	classic_put32((uint8_t *)pb + SLOT, mock_slot);
+	return r;
+}
+
+static int16_t mock_PBHGetVolSync(void *pb)
+{
+	uint8_t *p = pb;
+
+	record("PBHGetVolSync", pb);
+	classic_put16(p + VREF, (uint16_t)BOOT);
+	classic_put32(p + WDPROC, 0);
+	classic_put16(p + WDVOL, (uint16_t)BOOT);
+	classic_put32(p + SLOT, (uint32_t)default_dir);
+	return 0;
+}
+
+static int16_t mock_HGetVol(void *name, int16_t *vol, int32_t *dir)
+{
+	hgetvol_name = (uint32_t)(uintptr_t)name;
+	*vol = BOOT;
+	*dir = default_dir;
+	return 0;
+}
+
+static int16_t mock_FSMakeFSSpec(int16_t vol, int32_t dir, const void *name, void *spec)
+{
+	(void)name;
+	(void)spec;
+	seen.vref = vol;
+	seen.dir = dir;
+	return spec_result;
+}
+
+void (*classic_glue_import(const char *name))(void)
+{
+	static const struct { const char *n; void (*f)(void); } t[] = {
+#define E(n) { #n, (void (*)(void))mock_##n }
+		E(PBHOpenSync), E(PBHOpenRFSync), E(PBHOpenDFSync), E(PBHCreateSync), E(PBHDeleteSync), E(PBHRenameSync), E(PBHGetFInfoSync),
+		E(PBHSetFInfoSync), E(PBHSetFLockSync), E(PBHRstFLockSync), E(PBHGetVolSync), E(PBHSetVolSync), E(PBGetCatInfoSync),
+		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBGetVInfoSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
+		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec) };
+	size_t i;
+
+	for (i = 0; i < sizeof t / sizeof t[0]; i++)
+		if (!strcmp(t[i].n, name))
+			return t[i].f;
+	return NULL;
+}
+
+void *classic_glue_import_data(const char *name) { return (void *)(uintptr_t)classic_glue_import(name); }
+
+static void fresh(uint8_t pb[BLOCK], int16_t vref, uint32_t name, uint32_t slot)
+{
+	memset(pb, 0xEE, BLOCK);
+	memset(&seen, 0, sizeof seen);
+	mock_result = 0;
+	classic_put16(pb + RESULT, 0x7777);
+	classic_put32(pb + NAME, name);
+	classic_put16(pb + VREF, (uint16_t)vref);
+	classic_put32(pb + SLOT, slot);
+}
+
+int main(void)
+{
+	/* names are pointers in the 68k record: the strings live below 4 GiB, as the pointers of the glue's translated blocks do */
+	uint8_t *low = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	uint8_t pb[BLOCK];
+	struct classic_tb *tb = classic_tb_process();
+	uint32_t file, bare, path;
+	int16_t wd, wd2, vol, answer, ref;
+	int32_t dir, proc;
+
+	if (low == MAP_FAILED) {
+		puts("skipped: no memory below 4 GiB");
+		return 77;
+	}
+	memcpy(low, "\4file", 5);
+	memcpy(low + 16, "\4Disk", 5);
+	memcpy(low + 32, "\12:sub:file2", 11);
+	file = (uint32_t)(uintptr_t)low;
+	bare = (uint32_t)(uintptr_t)(low + 16);
+	path = (uint32_t)(uintptr_t)(low + 32);
+	classic_tb_init(tb);
+	wd = classic_tb_wd_ref(tb, BOOT, 100, 0);
+	CHECK("a working directory of the table exists", wd != 0 && wd != BOOT && classic_tb_is_wd_ref(wd));
+
+	/* an old-style call: the directory ID goes into the slot for the call and the block is put back */
+	fresh(pb, 0, file, 0x11223344u);
+	CHECK("PBOpen: the default directory is directory 0", classic_PBOpenSync(pb) == 0 && !strcmp(seen.fn, "PBHOpenSync") && seen.vref == 0 && seen.dir == 0);
+	CHECK("PBOpen: the block is put back", classic_get16(pb + VREF) == 0 && classic_get32(pb + SLOT) == 0x11223344u && seen.name == file);
+	fresh(pb, wd, file, 0x11223344u);
+	CHECK("PBOpen: a working directory reference number names its directory", classic_PBOpenSync(pb) == 0 && seen.vref == BOOT && seen.dir == 100);
+	CHECK("PBOpen: the working directory number and the slot are put back", (int16_t)classic_get16(pb + VREF) == wd && classic_get32(pb + SLOT) == 0x11223344u);
+	fresh(pb, BOOT, file, 0);
+	CHECK("PBOpen: a volume reference number names the root directory", classic_PBOpenSync(pb) == 0 && seen.vref == BOOT && seen.dir == ROOT);
+	fresh(pb, wd, file, 0);
+	mock_result = -43;
+	CHECK("PBCreate: the call's error is the result", classic_PBCreateSync(pb) == -43 && !strcmp(seen.fn, "PBHCreateSync") && seen.dir == 100);
+	fresh(pb, wd + 7, file, 0);
+	CHECK("PBDelete: a working directory number that is not open is nsvErr, in ioResult too, and nothing is called",
+		classic_PBDeleteSync(pb) == NSV && (int16_t)classic_get16(pb + RESULT) == NSV && seen.calls == 0);
+	fresh(pb, wd, file, 0);
+	classic_put32(pb + MISC, 0x12345678u);
+	CHECK("PBRename: the new name in ioMisc passes through", classic_PBRenameSync(pb) == 0 && !strcmp(seen.fn, "PBHRenameSync") && seen.misc == 0x12345678u && seen.dir == 100);
+	fresh(pb, wd, file, 0x55u);
+	mock_slot = 777;
+	CHECK("PBGetFInfo: the file number the call answers in the slot stays", classic_PBGetFInfoSync(pb) == 0 && classic_get32(pb + SLOT) == 777 && (int16_t)classic_get16(pb + VREF) == wd && seen.dir == 100);
+	fresh(pb, wd, file, 0);
+	CHECK("PBSetFInfo, PBSetFLock, PBRstFLock, PBOpenRF, PBOpenDF go to the HFS calls",
+		classic_PBSetFInfoSync(pb) == 0 && !strcmp(seen.fn, "PBHSetFInfoSync") && classic_PBSetFLockSync(pb) == 0 && !strcmp(seen.fn, "PBHSetFLockSync")
+		&& classic_PBRstFLockSync(pb) == 0 && !strcmp(seen.fn, "PBHRstFLockSync") && classic_PBOpenRFSync(pb) == 0 && !strcmp(seen.fn, "PBHOpenRFSync")
+		&& classic_PBOpenDFSync(pb) == 0 && !strcmp(seen.fn, "PBHOpenDFSync"));
+	CHECK("a NIL block is paramErr", classic_PBOpenSync(NULL) == PARAM && classic_PBHOpenSync(NULL) == PARAM && classic_PBGetVolSync(NULL) == PARAM);
+
+	/* an HFS call: only a working directory number with a directory ID of 0 is translated */
+	fresh(pb, wd, file, 0);
+	CHECK("PBHOpen: a working directory number with ioDirID 0 is its directory", classic_PBHOpenSync(pb) == 0 && seen.vref == BOOT && seen.dir == 100
+		&& (int16_t)classic_get16(pb + VREF) == wd);
+	fresh(pb, wd, file, 555);
+	CHECK("PBHOpen: a directory ID is kept", classic_PBHOpenSync(pb) == 0 && seen.dir == 555 && seen.vref == BOOT);
+	fresh(pb, BOOT, file, 0);
+	CHECK("PBHOpen: a volume reference number is the call's own business", classic_PBHOpenSync(pb) == 0 && seen.vref == BOOT && seen.dir == 0);
+	fresh(pb, wd + 9, file, 0);
+	CHECK("PBHCreate: a working directory number that is not open is nsvErr", classic_PBHCreateSync(pb) == NSV && seen.calls == 0);
+	fresh(pb, wd, file, 0);
+	CHECK("the catalog calls take working directory numbers too", classic_PBGetCatInfoSync(pb) == 0 && seen.dir == 100 && classic_PBSetCatInfoSync(pb) == 0
+		&& seen.dir == 100 && classic_PBDirCreateSync(pb) == 0 && seen.dir == 100 && classic_PBCatMoveSync(pb) == 0 && seen.dir == 100
+		&& classic_PBHRenameSync(pb) == 0 && classic_PBHSetVolSync(pb) == 0 && seen.dir == 100);
+
+	/* volume calls: a working directory number stands for its volume */
+	fresh(pb, wd, 0, 0);
+	CHECK("PBGetVInfo: the volume of a working directory", classic_PBGetVInfoSync(pb) == 0 && seen.vref == BOOT);
+	CHECK("PBHGetVInfo: the volume of a working directory", classic_PBHGetVInfoSync(pb) == 0 && seen.vref == BOOT);
+	fresh(pb, wd, 0, 0);
+	CHECK("PBFlushVol: the volume of a working directory, put back", classic_PBFlushVolSync(pb) == 0 && seen.vref == BOOT && (int16_t)classic_get16(pb + VREF) == wd);
+	fresh(pb, wd, 0, 0);
+	mock_result = BUSY;
+	CHECK("PBEject: the startup volume cannot be taken away (GUESS F2)", classic_PBEject(pb) == BUSY && !strcmp(seen.fn, "PBUnmountVol") && seen.vref == BOOT);
+	fresh(pb, wd + 9, 0, 0);
+	CHECK("PBEject: a working directory number that is not open is nsvErr", classic_PBEject(pb) == NSV && seen.calls == 0);
+
+	/* GetVol: the working directory number of the default directory, made when there is none */
+	fresh(pb, 0x1234, file, 0x66u);
+	default_dir = ROOT;
+	CHECK("PBGetVol: the root directory is the volume", classic_PBGetVolSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == BOOT);
+	CHECK("PBGetVol: the other fields are put back", classic_get32(pb + SLOT) == 0x66u && classic_get32(pb + NAME) == file);
+	default_dir = 100;
+	fresh(pb, 0, 0, 0);
+	CHECK("PBGetVol: the default directory's working directory", classic_PBGetVolSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd);
+	default_dir = 321;
+	fresh(pb, 0, 0, 0);
+	CHECK("PBGetVol: a directory with no working directory gets one", classic_PBGetVolSync(pb) == 0 && classic_tb_is_wd_ref((int16_t)classic_get16(pb + VREF))
+		&& classic_tb_wd_lookup(tb, (int16_t)classic_get16(pb + VREF), &vol, &dir, &proc) && vol == BOOT && dir == 321 && proc == 0);
+	wd2 = (int16_t)classic_get16(pb + VREF);
+	fresh(pb, 0, 0, 0);
+	CHECK("PBGetVol: it is the same one the second time", classic_PBGetVolSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd2);
+
+	default_dir = 555;
+	wd2 = classic_tb_wd_ref(tb, BOOT, 555, 9);
+	fresh(pb, 0, 0, 0);
+	CHECK("PBGetVol: a working directory of another user for the directory is the answer", classic_PBGetVolSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd2);
+	/* SetVol */
+	fresh(pb, wd, bare, 0x77u);
+	CHECK("PBSetVol: the bare name that GetVol hands out is dropped with a number", classic_PBSetVolSync(pb) == 0 && seen.name == 0 && seen.dir == 100 && seen.vref == BOOT);
+	CHECK("PBSetVol: the block is put back", classic_get32(pb + NAME) == bare && (int16_t)classic_get16(pb + VREF) == wd && classic_get32(pb + SLOT) == 0x77u);
+	fresh(pb, wd, path, 0);
+	CHECK("PBSetVol: a pathname is relative to the directory the number names", classic_PBSetVolSync(pb) == 0 && seen.name == path && seen.dir == 100);
+	fresh(pb, 0, path, 0);
+	CHECK("PBSetVol: with no number the name is a pathname of the default directory", classic_PBSetVolSync(pb) == 0 && seen.name == path && seen.dir == 0);
+	fresh(pb, 0, 0, 0);
+	CHECK("PBSetVol: neither a name nor a number is paramErr", classic_PBSetVolSync(pb) == PARAM && seen.calls == 0);
+
+	/* OpenWD, CloseWD, GetWDInfo */
+	default_dir = 100;
+	fresh(pb, 0, 0, 0);
+	classic_put32(pb + WDPROC, 0x4D41504Cu);
+	spec_result = 0;
+	CHECK("PBOpenWD: the default directory when dirID and volume are 0", classic_PBOpenWDSync(pb) == 0 && seen.dir == 100 && seen.vref == BOOT);
+	ref = (int16_t)classic_get16(pb + VREF);
+	CHECK("PBOpenWD: a new working directory for the user", ref != wd && classic_tb_wd_lookup(tb, ref, &vol, &dir, &proc) && vol == BOOT && dir == 100 && proc == 0x4D41504C);
+	fresh(pb, wd, 0, 100);
+	classic_put32(pb + WDPROC, 0);
+	CHECK("PBOpenWD: the same directory and user again is the same number", classic_PBOpenWDSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd);
+	fresh(pb, BOOT, 0, ROOT);
+	CHECK("PBOpenWD: the root directory is the volume", classic_PBOpenWDSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == BOOT);
+	fresh(pb, BOOT, 0, 4444);
+	spec_result = FNF;
+	CHECK("PBOpenWD: a directory that does not exist is fnfErr and opens nothing", classic_PBOpenWDSync(pb) == FNF && (int16_t)classic_get16(pb + RESULT) == FNF);
+	spec_result = 0;
+	fresh(pb, wd + 11, 0, 0);
+	CHECK("PBOpenWD: a working directory number that is not open is nsvErr", classic_PBOpenWDSync(pb) == NSV);
+	fresh(pb, ref, 0, 0);
+	CHECK("PBCloseWD: closes it", classic_PBCloseWDSync(pb) == 0 && !classic_tb_wd_lookup(tb, ref, &vol, &dir, &proc));
+	fresh(pb, ref, 0, 0);
+	CHECK("PBCloseWD: closing again is rfNumErr", classic_PBCloseWDSync(pb) == RFNUM);
+	fresh(pb, BOOT, 0, 0);
+	CHECK("PBCloseWD: a volume reference number is left alone", classic_PBCloseWDSync(pb) == 0);
+	fresh(pb, wd, bare, 0);
+	classic_put16(pb + WDINDEX, 0);
+	CHECK("PBGetWDInfo: the working directory of ioVRefNum", classic_PBGetWDInfoSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd
+		&& (int16_t)classic_get16(pb + WDVOL) == BOOT && classic_get32(pb + SLOT) == 100 && classic_get32(pb + WDPROC) == 0 && hgetvol_name == bare);
+	fresh(pb, 0, 0, 0);
+	classic_put16(pb + WDINDEX, 1);
+	answer = 0;
+	CHECK("PBGetWDInfo: the first open working directory by index", classic_PBGetWDInfoSync(pb) == 0 && (answer = (int16_t)classic_get16(pb + VREF)) == wd);
+	fresh(pb, 0, 0, 0);
+	classic_put16(pb + WDINDEX, 30);
+	CHECK("PBGetWDInfo: an index past the open ones is rfNumErr", classic_PBGetWDInfoSync(pb) == RFNUM);
+	fresh(pb, BOOT, 0, 0);
+	classic_put16(pb + WDINDEX, 0);
+	CHECK("PBGetWDInfo: a volume number is the root directory", classic_PBGetWDInfoSync(pb) == 0 && classic_get32(pb + SLOT) == ROOT);
+	fresh(pb, BOOT, 0, 0);
+	classic_put16(pb + WDINDEX, (uint16_t)-1);
+	CHECK("PBGetWDInfo: a negative index is paramErr", classic_PBGetWDInfoSync(pb) == PARAM);
+
+	printf("%d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}

@@ -338,7 +338,7 @@ const char *classic_tb_start_standard_file(struct classic_tb *tb, const struct c
 	return NULL;
 }
 
-static int wd_for(struct classic_tb *tb, int16_t vol, int32_t dir)
+int classic_tb_wd_for_dir(struct classic_tb *tb, int16_t vol, int32_t dir)
 {
 	size_t i;
 
@@ -366,7 +366,7 @@ const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_en
 	if ((m = default_volume(env, "GetVol", name, &vol, &dir, err)) != NULL)
 		return m;
 	if (*err == CLASSIC_TB_NOERR) {
-		int wd = dir != ROOT_DIR_ID ? wd_for(tb, vol, dir) : 0;
+		int wd = dir != ROOT_DIR_ID ? classic_tb_wd_for_dir(tb, vol, dir) : 0;
 
 		classic_put16(out, (uint16_t)(wd != 0 ? wd : vol));
 	}
@@ -486,18 +486,81 @@ const char *classic_tb_close_wd(struct classic_tb *tb, int16_t wd, int32_t *err)
 	return NULL;
 }
 
-/* PBGetWDInfoSync(pb): the working directory ioVRefNum names (ioWDIndex 0) or the ioWDIndex-th open one (on ioVRefNum's volume
-   when that is not 0). ioWDVRefNum is always a volume; ioVRefNum is a working directory reference number when the call
-   asks by one or by index. ioNamePtr, if not NIL, receives the name of the volume. A volume reference number is the root
-   directory of that volume, without a working directory (ioWDProcID 0). Darling has one volume, which the default volume
-   names: any other volume reference number is nsvErr. An index past the open ones is rfNumErr (GUESS TB2). */
+int classic_tb_is_wd_ref(int16_t ref)
+{
+	return is_wd_ref(ref);
+}
+
+int classic_tb_wd_lookup(const struct classic_tb *tb, int16_t ref, int16_t *vol, int32_t *dir, int32_t *proc)
+{
+	const struct classic_tb_wd *w = wd_of((struct classic_tb *)tb, ref);
+
+	if (w == NULL)
+		return 0;
+	*vol = w->vref;
+	*dir = w->dir;
+	*proc = w->proc;
+	return 1;
+}
+
+/* PBGetWDInfo: the working directory vref names (index 0) or the index-th open one (on vref's volume when that is not 0). The volume is
+   always a volume reference number; the answer's reference number is a working directory reference number when the call asks by one or by
+   index. A volume reference number is the root directory of that volume, without a working directory (user identifier 0). Darling has one
+   volume, which the default volume names: any other volume reference number is nsvErr. An index past the open ones is rfNumErr (GUESS TB2). */
+int32_t classic_tb_wd_info(struct classic_tb *tb, int16_t vref, int16_t index, int16_t def_vol, int32_t def_dir, int16_t *answer_vref,
+	int16_t *vol, int32_t *dir, int32_t *proc)
+{
+	size_t i, seen = 0;
+
+	*vol = def_vol;
+	*dir = def_dir;
+	*proc = 0;
+	if (index < 0)
+		return CLASSIC_TB_PARAMERR;
+	if (index == 0) {
+		struct classic_tb_wd *w;
+
+		*answer_vref = vref;
+		if (vref == 0) {
+			*answer_vref = def_vol;
+		} else if (is_wd_ref(vref)) {
+			if ((w = wd_of(tb, vref)) == NULL)
+				return CLASSIC_TB_RFNUMERR;
+			*vol = w->vref;
+			*dir = w->dir;
+			*proc = w->proc;
+		} else {
+			if (vref != def_vol)
+				return CLASSIC_TB_NSVERR;
+			*dir = ROOT_DIR_ID;
+		}
+		if (vref == 0)
+			*dir = (int32_t)(*dir != 0 ? *dir : ROOT_DIR_ID);
+		return CLASSIC_TB_NOERR;
+	}
+	if (vref != 0 && !is_wd_ref(vref) && vref != def_vol)
+		return CLASSIC_TB_NSVERR;
+	for (i = 0; i < CLASSIC_TB_WD_MAX; i++) {
+		if (tb->wds[i].ref == 0 || (vref != 0 && tb->wds[i].vref != (is_wd_ref(vref) && wd_of(tb, vref) ? wd_of(tb, vref)->vref : vref)))
+			continue;
+		if (++seen == (size_t)index) {
+			*answer_vref = tb->wds[i].ref;
+			*vol = tb->wds[i].vref;
+			*dir = tb->wds[i].dir;
+			*proc = tb->wds[i].proc;
+			return CLASSIC_TB_NOERR;
+		}
+	}
+	return CLASSIC_TB_RFNUMERR;
+}
+
+/* PBGetWDInfoSync(pb) of a guest's parameter block: the answer of classic_tb_wd_info, ioNamePtr, if not NIL, receives the name of the volume. */
 const char *classic_tb_get_wd_info(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err)
 {
 	uint8_t *p;
 	uint32_t name;
-	int16_t vref, index, vol, answer_vref;
-	int32_t dir, proc = 0;
-	size_t i, seen = 0;
+	int16_t vref, index, vol, answer_vref = 0, def_vol;
+	int32_t dir, proc, def_dir;
 	const char *m;
 
 	if ((p = guest(env, pb, WDPB_SIZE)) == NULL) {
@@ -512,60 +575,16 @@ const char *classic_tb_get_wd_info(struct classic_tb *tb, const struct classic_t
 		goto done;
 	}
 	/* the boot volume, which names the one volume (and fills the name asked for) */
-	if ((m = default_volume(env, "PBGetWDInfoSync", name, &vol, &dir, err)) != NULL)
+	if ((m = default_volume(env, "PBGetWDInfoSync", name, &def_vol, &def_dir, err)) != NULL)
 		return m;
 	if (*err != CLASSIC_TB_NOERR)
 		goto done;
-	if (index == 0) {
-		struct classic_tb_wd *w;
-
-		answer_vref = vref;
-		if (vref == 0) {
-			answer_vref = vol;
-		} else if (is_wd_ref(vref)) {
-			if ((w = wd_of(tb, vref)) == NULL) {
-				*err = CLASSIC_TB_RFNUMERR;
-				goto done;
-			}
-			vol = w->vref;
-			dir = w->dir;
-			proc = w->proc;
-		} else {
-			if (vref != vol) {
-				*err = CLASSIC_TB_NSVERR;
-				goto done;
-			}
-			dir = ROOT_DIR_ID;
-		}
-		if (vref == 0)
-			dir = (int32_t)(dir != 0 ? dir : ROOT_DIR_ID);
-	} else {
-		*err = CLASSIC_TB_RFNUMERR;
-		answer_vref = 0;
-		if (vref != 0 && !is_wd_ref(vref) && vref != vol) {
-			*err = CLASSIC_TB_NSVERR;
-			goto done;
-		}
-		for (i = 0; i < CLASSIC_TB_WD_MAX; i++) {
-			if (tb->wds[i].ref == 0 || (vref != 0 && tb->wds[i].vref != (is_wd_ref(vref) && wd_of(tb, vref) ? wd_of(tb, vref)->vref : vref)))
-				continue;
-			if (++seen == (size_t)index) {
-				answer_vref = tb->wds[i].ref;
-				vol = tb->wds[i].vref;
-				dir = tb->wds[i].dir;
-				proc = tb->wds[i].proc;
-				*err = CLASSIC_TB_NOERR;
-				break;
-			}
-		}
-		if (*err != CLASSIC_TB_NOERR)
-			goto done;
-	}
+	if ((*err = classic_tb_wd_info(tb, vref, index, def_vol, def_dir, &answer_vref, &vol, &dir, &proc)) != CLASSIC_TB_NOERR)
+		goto done;
 	classic_put16(p + PB_IOVREFNUM, (uint16_t)answer_vref);
 	classic_put32(p + WDPB_IOWDPROCID, (uint32_t)proc);
 	classic_put16(p + WDPB_IOWDVREFNUM, (uint16_t)vol);
 	classic_put32(p + WDPB_IOWDDIRID, (uint32_t)dir);
-	*err = CLASSIC_TB_NOERR;
 done:
 	classic_put16(p + PB_IORESULT, (uint16_t)*err);
 	return NULL;
