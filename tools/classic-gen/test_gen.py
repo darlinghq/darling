@@ -578,6 +578,24 @@ class GenTest(unittest.TestCase):
         (rc, _, err), _ = self.synth([fn, pt], "--mapping", m, "--glue", os.path.join(self.tmp, "rec-result.c"))
         self.assertIn("a record result is returned through a hidden pointer", str(rc) + err)
 
+    def test_retrec_calls_the_function_that_returns_a_four_byte_record_the_way_the_abi_does(self):
+        """retrec=4: Multiversal gives the result of SndSoundManagerVersion (NumVersion) as an integer, but Darling's function returns a record of
+        4 bytes, which the compiler returns for that type (through a hidden pointer on PowerPC): the glue calls it with a record type of the same
+        size and copies its bytes to the result slot."""
+        rc, text, err = self.glue("SndSoundManagerVersion\tdarling\t\tretrec=4\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("struct classic_rec4 { uint8_t b[4]; };", text)
+        self.assertIn("extern struct classic_rec4 SndSoundManagerVersion(void);", text)
+        body = text[text.index("static void cg_SndSoundManagerVersion("):].split("\n}\n")[0]
+        self.assertIn("struct classic_rec4 res = SndSoundManagerVersion();", body)
+        self.assertIn("classic_put32(sp + 4, classic_get32((const uint8_t *)&res));", body)
+
+    def test_retrec_is_checked(self):
+        rc, _, err = self.glue("SndSoundManagerVersion\tdarling\t\tretrec=8\n")
+        self.assertIn("retrec=4 is for the Pascal function whose result is 4 bytes", str(rc) + err)
+        rc, _, err = self.glue("SndDisposeChannel\tdarling\t\tptrs=none retrec=4\n")
+        self.assertIn("retrec=4 is for the Pascal function whose result is 4 bytes", str(rc) + err)
+
     def test_glue_translates_only_the_named_fields(self):
         m = os.path.join(self.tmp, "ptrs.tsv")
         write(m, "PBHCreateSync\tdarling\t\tptrs=ioNamePtr\nPBHOpenSync\tdarling\t\tptrs=ioNamePtr,ioBuffer\nBlockMoveData\tdarling\t\tfn=BlockMove\n")

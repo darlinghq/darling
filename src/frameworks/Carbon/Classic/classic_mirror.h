@@ -65,7 +65,11 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 	classic_mirror_before(m);
 	if (menus)
 		m->menus_before();
+	if (env->host_leave)
+		env->host_leave(env->call_ctx);
 	g->fn(env, regs);
+	if (env->host_enter)
+		env->host_enter(env->call_ctx);
 	if (menus)
 		m->menus_after();
 	classic_mirror_after(m);

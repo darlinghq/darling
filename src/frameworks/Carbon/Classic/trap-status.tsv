@@ -80,6 +80,7 @@ SndDoImmediate	darling		ptrs=none
 SndChannelStatus	darling		ptrs=none
 SndPlay	darling		ptrs=none
 SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
+SndSoundManagerVersion	darling	the Sound Manager version, a 4-byte record that the PowerPC ABI returns through a hidden pointer	retrec=4
 TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons

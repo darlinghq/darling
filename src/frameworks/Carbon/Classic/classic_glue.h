@@ -62,6 +62,10 @@ struct classic_glue_env {
 	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 		unsigned nbufs, uint32_t *result);
 	void *call_ctx;
+	/* Optional: around the call of a Toolbox function that a trap makes (classic_mirror_call), so that the thread that runs the 68k engine lets
+	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */
+	void (*host_leave)(void *ctx);
+	void (*host_enter)(void *ctx);
 };
 
 static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)
