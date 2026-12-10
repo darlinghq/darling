@@ -657,6 +657,9 @@ static void checkFocus(void* context)
 		setActive(g_activeWindow, false);
 }
 
+static WindowRef onScreenWindowInFront(WindowRef window);
+static void orderOnScreen(WindowRef window);
+
 static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect, void* info)
 {
 	WindowRef window = windowForCGSWindow(wid);
@@ -672,7 +675,14 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			break;
 		case kCGSWindowEventActivated:
 			g_keyWindow = wid;
-			if (window->visible && canActivate(window))
+			if (window->visible && canActivate(window) && window->classic && onScreenWindowInFront(window) != NULL)
+			{
+				// A program of the classic Window Manager decides what is in front: it gets the mouse-down in a window behind the
+				// front one and calls SelectWindow if it wants it. The focus the window system gave the window changes no window
+				// in the list, and the stacking the window system made (a click raises the window) is put back.
+				orderOnScreen(window);
+			}
+			else if (window->visible && canActivate(window))
 			{
 				// The window system gave the window the focus: it is the active window, in front
 				pthread_mutex_lock(&g_lock);
@@ -1291,6 +1301,33 @@ Boolean IsValidWindowPtr(WindowRef window)
 
 #pragma mark Showing and order
 
+// The window of the application that is directly in front of this one in the window list and on the screen, or NULL
+// when there is none (the window is the frontmost one that is shown)
+static WindowRef onScreenWindowInFront(WindowRef window)
+{
+	WindowRef front = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && w != window; w = w->next)
+	{
+		if (w->visible && !w->collapsed && !w->appHidden)
+			front = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return front;
+}
+
+// Puts the window of the window system where the window list has it: behind the window of the application that is in
+// front of it and on the screen, and on top of all the windows when it is in front of them. A window system that cannot
+// order a window relative to another one (xdg-shell) just shows the window on top.
+static void orderOnScreen(WindowRef window)
+{
+	WindowRef front = onScreenWindowInFront(window);
+
+	if (front == NULL || CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderBelow, front->cgsWindow) != kCGErrorSuccess)
+		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+}
+
 void ShowWindow(WindowRef window)
 {
 	if (!IsValidWindowPtr(window) || window->visible)
@@ -1299,7 +1336,7 @@ void ShowWindow(WindowRef window)
 	sendWindowEvent(window, kEventWindowShowing);
 	window->visible = true;
 	syncRecord(window);
-	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	orderOnScreen(window);
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
@@ -1420,6 +1457,9 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	*p = window;
 	syncListLocked();
 	pthread_mutex_unlock(&g_lock);
+	// A window that is on the screen is put in its new place there too
+	if (window->visible && !window->collapsed && !window->appHidden)
+		orderOnScreen(window);
 }
 
 // The user focus is the window that gets the keys and the commands: the one SetUserFocusWindow named, if it is

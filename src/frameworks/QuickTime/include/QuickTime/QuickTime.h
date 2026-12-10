@@ -181,6 +181,7 @@ enum {
 OSErr CreateMovieFile(const FSSpec *fileSpec, OSType creator,
                       ScriptCode scriptTag, SInt32 createMovieFileFlags,
                       short *resRefNum, Movie *newmovie);
+void GetMovieBox(Movie movie, Rect *boxRect);
 Track NewMovieTrack(Movie theMovie, Fixed width, Fixed height,
                     short trackVolume);
 Media NewTrackMedia(Track theTrack, OSType mediaType, TimeScale timeScale,
@@ -966,7 +967,9 @@ void* GetMovieAudioMute(void);
 void* GetMovieAudioVolumeLevels(void);
 void* GetMovieAudioVolumeMeteringEnabled(void);
 void* GetMovieBoundsRgn(void);
+#if __LP64__
 void* GetMovieBox(void);
+#endif
 void* GetMovieClipRgn(void);
 void* GetMovieColorTable(void);
 void* GetMovieCompositeBufferFlags(void);

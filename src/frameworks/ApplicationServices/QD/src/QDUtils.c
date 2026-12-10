@@ -15,6 +15,33 @@
 #include <stdlib.h>
 #include <string.h>
 
+// StuffHex: the hexadecimal digits of the string, two for each byte, are stored at thingPtr (the digits 0 to 9, A to F and a to f; any other
+// character is skipped, and so is a last digit that has no partner). Reference: Inside Macintosh volume I, QuickDraw (StuffHex).
+void StuffHex(void *thingPtr, ConstStr255Param s)
+{
+	unsigned char *out = thingPtr;
+	int high = -1;
+	if (!thingPtr || !s)
+		return;
+	for (int i = 1; i <= s[0]; i++) {
+		int c = s[i], digit;
+		if (c >= '0' && c <= '9')
+			digit = c - '0';
+		else if (c >= 'A' && c <= 'F')
+			digit = c - 'A' + 10;
+		else if (c >= 'a' && c <= 'f')
+			digit = c - 'a' + 10;
+		else
+			continue;
+		if (high < 0) {
+			high = digit;
+		} else {
+			*out++ = (unsigned char) (high << 4 | digit);
+			high = -1;
+		}
+	}
+}
+
 // ---------------------------------------------------------------- PackBits, UnpackBits
 
 // Packs srcBytes bytes: runs of three or more equal bytes become a run record (1 - n, byte), at most 128 long; anything

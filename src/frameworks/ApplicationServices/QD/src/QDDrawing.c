@@ -853,6 +853,17 @@ void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c)
 		store(p, a, shift, c);
 }
 
+void QDPortInvert(struct QDPort *p, int x, int y)
+{
+	int shift;
+	uint8_t *a = pixel_at(p, x, y, &shift);
+	if (a && clipped_in(p, x, y)) {
+		RGBColor c = load(p, a, shift);
+		c.red = (UInt16) ~c.red; c.green = (UInt16) ~c.green; c.blue = (UInt16) ~c.blue;
+		store(p, a, shift, c);
+	}
+}
+
 // ---------------------------------------------------------------- pixels and color conversion
 
 void GetCPixel(short h, short v, RGBColor *c)
@@ -864,6 +875,16 @@ void GetCPixel(short h, short v, RGBColor *c)
 	// A point outside the pixels leaves the color as the caller had it (observed black-box on Mac OS X 10.14.4).
 	if (a)
 		*c = load(p, a, shift);
+}
+
+// GetPixel: whether the pixel is black. The pixel is black when its color is nearer to black than to white (the luminance of
+// its RGB color is below half), which for a black and white pixel map is its bit and for deeper maps the plain reading of the question.
+// A point outside the pixels is not black. Reference: Inside Macintosh volume I, QuickDraw (GetPixel).
+Boolean GetPixel(short h, short v)
+{
+	RGBColor c = { 0xFFFF, 0xFFFF, 0xFFFF };
+	GetCPixel(h, v, &c);
+	return luminance(c) < 0x8000;
 }
 
 void SetCPixel(short h, short v, const RGBColor *c)

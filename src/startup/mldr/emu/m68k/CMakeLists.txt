@@ -41,7 +41,7 @@ target_compile_definitions(moira PUBLIC MOIRA_EMULATE_ICACHE=false MOIRA_EMULATE
 # libdarling-m68k.so: the C interface of emu_m68k.h. Only that interface is exported (emu_m68k.map), so that the
 # engine's operator new, whose blocks are above 4 GiB, never replaces the process's own. The CMake target is
 # darling-m68k-elf because wrap_elf(darling-m68k ...) in src/native names its Mach-O wrapper target darling-m68k.
-add_library(darling-m68k-elf SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp)
+add_library(darling-m68k-elf SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp emu_m68k_sane_dec.cpp emu_m68k_sane_elems.cpp)
 set_target_properties(darling-m68k-elf PROPERTIES
 	OUTPUT_NAME "darling-m68k"
 	CXX_STANDARD 20
@@ -50,6 +50,8 @@ set_target_properties(darling-m68k-elf PROPERTIES
 	VISIBILITY_INLINES_HIDDEN ON
 	LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map
 )
+# the decimal arithmetic and the financial functions that CarbonCore's fp.h shares (SaneDecimal.h, SaneFinancial.h)
+target_include_directories(darling-m68k-elf PRIVATE ${M68K_ROOT}/src/frameworks/CoreServices/src/CarbonCore)
 target_link_libraries(darling-m68k-elf PRIVATE moira)
 target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
 # next to libdarling-ppc.so. A PowerPC program reaches it through libdarling-m68k.dylib (src/native), whose dlopen of the
@@ -69,6 +71,13 @@ target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k-elf)
 add_test(NAME mldr_m68k_sane COMMAND mldr_m68k_sane_test)
 set_tests_properties(mldr_m68k_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+# FP68K's conversions, class, environment and halts, Elems68K and DecStr68K
+add_executable(mldr_m68k_sane_pack_test ${M68K_ROOT}/tests/mldr/m68k_sane_pack.c)
+target_include_directories(mldr_m68k_sane_pack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_m68k_sane_pack_test PRIVATE darling-m68k-elf)
+add_test(NAME mldr_m68k_sane_pack COMMAND mldr_m68k_sane_pack_test)
+set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.

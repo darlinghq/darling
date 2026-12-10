@@ -136,6 +136,28 @@ QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);
 // (the one QDPortPlot stores); QDBridge.c uses them to give a Quartz context to an indexed window port.
 QD_HIDDEN Boolean QDPortIndexedColor(const struct QDPort *p, unsigned index, RGBColor *c);
 QD_HIDDEN unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c);
+// Inverts the color of the pixel at x, y of the port, if the visible region and clip let it (the xor transfer of bitmap text).
+QD_HIDDEN void QDPortInvert(struct QDPort *p, int x, int y);
+// Bitmap fonts of the Font Manager, the 'FONT' and 'NFNT' resources of the resource chain (QDBitmapFont.c). Open finds the font of a
+// family, size (0: 12) and style and locks it; Close restores the handle's state. A glyph's strike bits are read with GlyphBit.
+struct QDBitmapFont {
+	Handle handle;
+	SInt8 state;
+	unsigned short fontType;
+	short firstChar, lastChar, widMax, kernMax, fRectHeight, ascent, descent, leading, rowWords;
+	const uint8_t *strike, *locTable, *owTable;
+};
+struct QDBitmapGlyph {
+	int advance;     // the width the pen moves by
+	int offset;      // the distance of the image from the origin (offset plus kernMax)
+	int strikeLeft;  // the bit of the strike where the image starts
+	int width;       // the width of the image in pixels (0: none)
+};
+QD_HIDDEN Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFont *f);
+QD_HIDDEN void QDBitmapFontClose(struct QDBitmapFont *f);
+QD_HIDDEN void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDBitmapGlyph *g);
+QD_HIDDEN Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row);
+QD_HIDDEN short QDBitmapFontWidth(const struct QDBitmapFont *f, const unsigned char *text, short count);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);

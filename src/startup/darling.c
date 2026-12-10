@@ -2605,6 +2605,49 @@ static pid_t findInitProcess(void)
 	}
 	free(exeBuf);
 
+	// Does that darlingserver serve this prefix? A prefix copied while its
+	// container was running carries the original's .init.pid, so the pid names a
+	// live darlingserver of this user, but one started for another directory.
+	// Joining it would run this prefix's commands in that container, while the
+	// sockets here belong to nothing: take such a pid file for stale.
+	snprintf(procBuf, sizeof(procBuf), "/proc/%d/cmdline", pid);
+	fp = fopen(procBuf, "r");
+	if (fp != NULL)
+	{
+		char cmdline[4096];
+		size_t length = fread(cmdline, 1, sizeof(cmdline), fp);
+
+		fclose(fp);
+
+		if (!launcherServerCommandLineMatchesPrefix(cmdline, length, prefix))
+		{
+			// The same directory under another spelling is still this prefix's
+			// container, as when a prefix is reached through a different path.
+			// Any other directory means the pid file came from elsewhere.
+			char serverPrefix[PATH_MAX];
+			size_t prefixLength = 0;
+			const char* argument = launcherServerCommandLinePrefix(cmdline, length, &prefixLength);
+			struct stat serverStat, prefixStat;
+			bool sameDirectory = false;
+
+			if (argument != NULL && prefixLength < sizeof(serverPrefix))
+			{
+				memcpy(serverPrefix, argument, prefixLength);
+				serverPrefix[prefixLength] = '\0';
+				sameDirectory = stat(serverPrefix, &serverStat) == 0
+					&& stat(prefix, &prefixStat) == 0
+					&& serverStat.st_dev == prefixStat.st_dev
+					&& serverStat.st_ino == prefixStat.st_ino;
+			}
+
+			if (!sameDirectory)
+			{
+				unlink(pidPath);
+				return 0;
+			}
+		}
+	}
+
 	// Is it owned by the current user?
 	if (g_originalUid != 0)
 	{

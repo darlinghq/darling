@@ -212,6 +212,12 @@ uint32_t m68k_set_address_bits(m68k_ctx* ctx, uint32_t bits);
 #define M68K_STUB_NONE 0U
 // SANE Pack4 (_FP68K, 0xA9EB): served inside the engine on Moira's portable extended FPU environment.
 #define M68K_STUB_PACK4 4U
+// SANE Elems68K (_Pack5, 0xA9EC) and DecStr68K (_Pack7, 0xA9EE).
+#define M68K_STUB_PACK5 5U
+#define M68K_STUB_PACK7 7U
+// The address that a SANE halt handler returns to (Apple Numerics Manual, chapter 23): a stub that no program reaches by itself, such
+// as the stub of a reset vector. The halt frame that the packages build holds its address.
+#define M68K_STUB_SANE_HALT 8U
 
 // Binds stub `stub` (1 <= stub < nstubs) to an engine-native handler (M68K_STUB_*).
 // Returns 1 on success, or 0 if ctx is NULL, stub is out of range, or kind is unknown.

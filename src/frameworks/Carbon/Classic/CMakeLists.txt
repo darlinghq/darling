@@ -94,7 +94,7 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
-add_library(classic_glue STATIC classic_glue.c classic_callback.c classic_gestalt.c classic_events.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+add_library(classic_glue STATIC classic_glue.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 target_link_libraries(classic_glue PUBLIC classic_image)
@@ -116,6 +116,10 @@ add_executable(test_classic_gestalt ${CLASSIC_TESTS}/check_gestalt.c)
 target_include_directories(test_classic_gestalt PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_gestalt PRIVATE classic_glue)
 add_test(NAME classic_gestalt COMMAND test_classic_gestalt)
+add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
+target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_strings PRIVATE classic_glue)
+add_test(NAME classic_strings COMMAND test_classic_strings)
 # The same test against the front built as it will be when task A1 serves Appearance (CLASSIC_APPEARANCE_SERVED).
 add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c)
 target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
