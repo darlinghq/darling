@@ -30,6 +30,20 @@ void *classic_cb_bind(struct classic_cb_slot *slots, void *const *thunks, unsign
 	return thunks[i];
 }
 
+uint32_t classic_cb_unbind(const struct classic_cb_slot *slots, void *const *thunks, unsigned n, const struct classic_glue_env *env, void *thunk)
+{
+	unsigned i;
+
+	if (thunk == NULL)
+		return 0;
+	if ((uintptr_t)thunk == 0xFFFFFFFFu)
+		return 0xFFFFFFFFu;
+	for (i = 0; i < n; i++)
+		if (thunks[i] == thunk && slots[i].proc != 0)
+			return slots[i].proc;
+	return cg_guest(env, thunk);
+}
+
 uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 	unsigned nbufs)
 {

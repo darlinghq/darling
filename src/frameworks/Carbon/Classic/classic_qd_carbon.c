@@ -12,6 +12,7 @@
 #include "classic_be.h"
 #include "classic_grafport.h"
 #include "classic_late.h"
+#include "classic_qdprocs.h"
 
 CLASSIC_LATE(int16_t, NewGWorld, (void **world, int16_t depth, const void *bounds, void *ctab, void *device, uint32_t flags),
 	(world, depth, bounds, ctab, device, flags))
@@ -24,6 +25,29 @@ CLASSIC_LATE_VOID(DisposePixMap, (void **pm), (pm))
 CLASSIC_LATE_VOID(SetPortPix, (void **pm), (pm))
 CLASSIC_LATE(long, GetQDGlobalsRandomSeed, (void), ())
 CLASSIC_LATE_VOID(SetQDGlobalsRandomSeed, (long seed), (seed))
+
+/* The standard bottleneck procedures of Darling's QuickDraw, which a port's record of procedures names when the application left a field
+   at its standard value (classic_qdprocs.h) */
+CLASSIC_LATE_VOID(StdText, (int16_t n, const void *text, struct classic_qd_point num, struct classic_qd_point den), (n, text, num, den))
+CLASSIC_LATE_VOID(StdLine, (struct classic_qd_point to), (to))
+CLASSIC_LATE_VOID(StdRect, (int8_t verb, const void *r), (verb, r))
+CLASSIC_LATE_VOID(StdRRect, (int8_t verb, const void *r, int16_t w, int16_t h), (verb, r, w, h))
+CLASSIC_LATE_VOID(StdOval, (int8_t verb, const void *r), (verb, r))
+CLASSIC_LATE_VOID(StdArc, (int8_t verb, const void *r, int16_t start, int16_t arc), (verb, r, start, arc))
+CLASSIC_LATE_VOID(StdPoly, (int8_t verb, void *poly), (verb, poly))
+CLASSIC_LATE_VOID(StdRgn, (int8_t verb, void *rgn), (verb, rgn))
+CLASSIC_LATE_VOID(StdBits, (const void *src, const void *srcr, const void *dstr, int16_t mode, void *mask), (src, srcr, dstr, mode, mask))
+CLASSIC_LATE_VOID(StdComment, (int16_t kind, int16_t size, void *h), (kind, size, h))
+CLASSIC_LATE(int16_t, StdTxMeas, (int16_t n, const void *text, struct classic_qd_point *num, struct classic_qd_point *den, void *info),
+	(n, text, num, den, info))
+CLASSIC_LATE_VOID(StdGetPic, (void *data, int16_t count), (data, count))
+CLASSIC_LATE_VOID(StdPutPic, (const void *data, int16_t count), (data, count))
+CLASSIC_LATE_VOID(StdOpcode, (const void *from, const void *to, uint16_t opcode, int16_t version), (from, to, opcode, version))
+
+static int q_port_valid(void *port)
+{
+	return IsValidPort(port);
+}
 
 static uint8_t *rec(void *port)
 {
@@ -255,5 +279,12 @@ static const struct classic_qd_host carbon_qd = {
 
 const struct classic_qd_host *classic_qd_carbon_host(void)
 {
+	static const struct classic_qdprocs_host procs = {
+		.std = { (void *)StdText, (void *)StdLine, (void *)StdRect, (void *)StdRRect, (void *)StdOval, (void *)StdArc, (void *)StdPoly,
+			(void *)StdRgn, (void *)StdBits, (void *)StdComment, (void *)StdTxMeas, (void *)StdGetPic, (void *)StdPutPic, (void *)StdOpcode },
+		.port_valid = q_port_valid,
+	};
+
+	classic_qdprocs_install(&procs);
 	return &carbon_qd;
 }

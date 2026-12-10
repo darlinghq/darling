@@ -728,6 +728,33 @@ void DrawDialog(DialogRef theDialog)
 	QDFlushPortBuffer(GetWindowPort(d->window), NULL);
 }
 
+// Draws the part of the dialog that the region covers: the items, user items and controls clipped to it. A user item procedure is called
+// as DrawDialog() calls it, with the clip the region leaves.
+void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn)
+{
+	Dialog* d = dialogOf(theDialog);
+	CGrafPtr port = d ? GetWindowPort(d->window) : NULL;
+
+	if (!port || !updateRgn)
+		return;
+
+	GrafPtr saved = NULL;
+	RgnHandle clip = NewRgn(), part = NewRgn();
+
+	GetPort(&saved);
+	SetPort((GrafPtr) port);
+	GetClip(clip);
+	SectRgn(clip, updateRgn, part);
+	SetClip(part);
+	drawItems(d, -1);
+	UpdateControls(d->window, updateRgn);
+	SetClip(clip);
+	DisposeRgn(part);
+	DisposeRgn(clip);
+	QDFlushPortBuffer(port, NULL);
+	SetPort(saved);
+}
+
 #pragma mark Events
 
 // The first item that contains the point (local coordinates), from 0, or -1

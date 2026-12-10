@@ -306,7 +306,10 @@ def procinfo(f, ty):
 # routine (dbhDoubleBack): for the call the member holds a native thunk, as with procs=, and has the 68k routine again afterwards; the
 # record's data pointers are not translated
 # fn24=<function>: the one that an application with 24-bit addressing's trap calls instead (the glue's second table)
-HINTS = ("fn", "fn24", "ptrs", "regs", "sign", "procs", "procrec")
+# procif=<argument>:<type argument>:<UPP>,...: the argument is a procedure pointer (of that type) when the integer argument before it says
+# userItem, a handle otherwise (SetDialogItem)
+# procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
+HINTS = ("fn", "fn24", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procret")
 
 
 def read_mapping(path, traps):

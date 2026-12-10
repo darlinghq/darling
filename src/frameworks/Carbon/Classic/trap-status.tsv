@@ -255,6 +255,21 @@ PaintRgn	darling
 EraseRgn	darling
 InvertRgn	darling
 FillRgn	darling
+StdText	darling	QuickDraw's standard bottleneck procedures: what a 68k routine of a port's QDProcs calls to draw (classic_qdprocs.h)
+StdLine	darling
+StdRect	darling
+StdRRect	darling
+StdOval	darling
+StdArc	darling
+StdPoly	darling
+StdRgn	darling
+StdBits	darling		ptrs=baseAddr
+StdComment	darling
+StdTxMeas	darling
+StdGetPic	darling
+StdPutPic	darling
+SetStdProcs	darling	fills the 68k QDProcs record with the addresses of the Std* traps' stubs (classic_qdprocs.c)	fn=classic_SetStdProcs ptrs=none
+SetStdCProcs	darling	the same for a CQDProcs record	fn=classic_SetStdCProcs ptrs=none
 InitCursor	darling
 SetCursor	darling
 HideCursor	darling
@@ -533,8 +548,8 @@ DragControl	darling
 SizeControl	darling	
 TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
 CloseDialog	todo	Darling's Dialog Manager has no CloseDialog (dispose without freeing the storage)
-SetDialogItem	todo	the item argument is a procedure pointer when the type is userItem: a conditional callback the glue cannot express yet
-GetControlAction	todo	it returns the procedure pointer the Control Manager keeps, a native thunk that the 68k side cannot call
+SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	ptrs=none procif=item:itype:UserItemUPP
+GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
 Alert	darling	Darling's Dialog Manager; the filter procedure is a 68k routine called back through a thunk	procs=fp
 StopAlert	darling		procs=fp
