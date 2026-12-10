@@ -38,7 +38,7 @@ else:
     expect("_RelString of abc and ABC (case ignored)", r[2], 0)
     expect("_RelString,CASE of abc and ABC", r[3], 1)
     expect("_RelString of the ligature ae and a", r[4], 1)
-    expect("_RelString of the ligature ae and b", r[5], -1)
+    expect("_RelString of the ligature ae and b (ae is above b by its code once it is made upper case)", r[5], 1)
     expect("_UprString of abc-e-acute (the marks stay)", "%08x" % u[0], "41424383")
     expect("_UprString,MARKS of abc-e-acute (the marks go)", "%08x" % u[1], "41424345")
     expect("the last check reached", stage, 5)

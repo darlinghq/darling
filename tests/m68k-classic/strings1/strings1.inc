@@ -50,7 +50,7 @@
 	.set R_R2, 36			| long: "abc" "ABC": 0
 	.set R_R3, 40			| long: "abc" "ABC" with ,CASE: 1
 	.set R_R4, 44			| long: the ligature ae and "a": 1
-	.set R_R5, 48			| long: the ligature ae and "b": -1
+	.set R_R5, 48			| long: the ligature ae and "b": 1 (the order is that of the codes of the letters made upper case)
 	.set R_U0, 52			| long: _UprString of "abc" + e acute (4 bytes): "ABC" + E acute
 	.set R_U1, 56			| long: the same with ,MARKS: "ABCE"
 	.set RECORD_SIZE, 60
