@@ -37,6 +37,7 @@ set(CarbonCore_SRCS
 	CoreServicesPriv.cpp
 	BackupCore.c
 	MachineExceptions.c
+	LowMem.c
 )
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
