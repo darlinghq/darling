@@ -767,8 +767,8 @@ long double dec2numl(const decimal* d)
 	if (length > 0 && (d->sig.text[0] == 'I' || d->sig.text[0] == 'N'))
 		return (long double) dec2num(d);
 
-#if __LDBL_MANT_DIG__ == 64
-	// the 80-bit extended format: the digits read with the 64 bits of its significand
+#if __LDBL_MANT_DIG__ == 64 || __LDBL_MANT_DIG__ == 106
+	// the 80-bit extended format, or the pair of doubles of PowerPC: the digits read with all the bits of the format
 	std::string text;
 	for (int i = 0; i < length; i++)
 		if (isDigit(d->sig.text[i]))
@@ -779,7 +779,7 @@ long double dec2numl(const decimal* d)
 	text += "e" + std::to_string((int) d->exp);
 	return sign * strtold(text.c_str(), NULL);
 #else
-	// elsewhere the long double is read as a double
+	// a long double that is a double
 	return (long double) dec2num(d);
 #endif
 }
