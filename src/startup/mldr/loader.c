@@ -28,7 +28,7 @@ struct mldr_x86_thread_state64 {
 	uint64_t cs, fs, gs;
 };
 #define MLDR_X86_THREAD_STATE64_COUNT (sizeof(struct mldr_x86_thread_state64) / sizeof(uint32_t))
-#if defined(__aarch64__)
+#if defined(__aarch64__) || DARLING_EMU_GUEST_ARM64
 #define MLDR_ARM_THREAD_STATE64 6
 struct mldr_arm_thread_state64 {
 	uint64_t x[29];
@@ -165,15 +165,10 @@ static inline size_t mldr_get_host_page_size(void) {
 
 static inline size_t mldr_get_macho_page_size(uint32_t cputype) {
 	size_t host_ps = mldr_get_host_page_size();
-#if defined(__aarch64__) || defined(__arm64__)
-	/* On aarch64, standard macOS Mach-O segment alignment is 16 KB.
+	/* Standard macOS ARM64 Mach-O segment alignment is 16 KB.
 	 * If the host kernel has larger pages (e.g. 64 KB), host_ps takes precedence. */
 	size_t abi_ps = (cputype == CPU_TYPE_ARM64) ? 0x4000UL : host_ps;
 	return (host_ps > abi_ps) ? host_ps : abi_ps;
-#else
-	(void)cputype;
-	return host_ps;
-#endif
 }
 
 static inline size_t mldr_page_roundup(size_t val, size_t ps) {
@@ -390,12 +385,19 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			exit(1);
 		}
 		lr->emulated_x86_64 = header.cputype == CPU_TYPE_X86_64 && mldr_emulated_cputype64(header.cputype);
+		lr->emulated_arm64 = header.cputype == CPU_TYPE_ARM64 && mldr_emulated_cputype64(header.cputype);
 		if (lr->cputype != 0 && header.cputype != lr->cputype)
 		{
 			fprintf(stderr, "Mach-O architecture mismatch: expected 0x%x, got 0x%x\n", lr->cputype, header.cputype);
 			exit(1);
 		}
 		lr->cputype = header.cputype;
+#if DARLING_EMU_GUEST_ARM64
+		if (lr->emulated_arm64 && (header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E) {
+			fputs("mldr: the ARM64 backend does not yet support arm64e guests\n", stderr);
+			exit(1);
+		}
+#endif
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
 #if DARLING_EMU_GUEST32
@@ -626,6 +628,12 @@ no_slide:;
 				int maxprot = native_prot(seg->maxprot);
 				int initprot = native_prot(seg->initprot);
 				int useprot = (initprot & PROT_EXEC) ? maxprot : initprot;
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+				// Dynarmic fetches instructions as host data. The guest
+				// still sees the initial permissions, including X-only.
+				if (lr->emulated_arm64 && (useprot & PROT_EXEC))
+					useprot |= PROT_READ;
+#endif
 
 				// Skip zero-vmsize segments (e.g. __DWARF), __PAGEZERO or any unmapped zero-address segment
 				if (seg->vmsize == 0 || strcmp(seg->segname, "__PAGEZERO") == 0 || (seg->vmaddr == 0 && useprot == 0))
@@ -649,6 +657,10 @@ no_slide:;
 				const bool subpage_fallback = ((seg_addr & (host_ps - 1)) != 0) ||
 					((seg->filesize > 0) && (((uintptr_t)file_offset & (host_ps - 1)) != 0));
 
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+				if (lr->emulated_arm64)
+					emu_arm64_register_memory(seg_addr, seg_end - seg_addr, initprot);
+#endif
 				if (num_segs < sizeof(segs) / sizeof(segs[0]))
 				{
 					strncpy(segs[num_segs].segname, seg->segname, sizeof(segs[num_segs].segname) - 1);
@@ -848,7 +860,7 @@ no_slide:;
 					memcpy(&state, &thread_command_data[2], sizeof(state));
 					entryPoint = state.rip;
 				}
-#if defined(__aarch64__)
+#if defined(__aarch64__) || DARLING_EMU_GUEST_ARM64
 				else if (header.cputype == CPU_TYPE_ARM64) {
 					if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + sizeof(struct mldr_arm_thread_state64)) {
 						fprintf(stderr, "Truncated ARM64 LC_UNIXTHREAD command\n");
@@ -964,6 +976,7 @@ no_slide:;
 					exit(1);
 				}
 
+				lr->has_dylinker = true;
 				load(path, header.cputype, true, NULL, lr);
 
 				break;
