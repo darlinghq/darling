@@ -657,6 +657,9 @@ static void checkFocus(void* context)
 		setActive(g_activeWindow, false);
 }
 
+static WindowRef onScreenWindowInFront(WindowRef window);
+static void orderOnScreen(WindowRef window);
+
 static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect, void* info)
 {
 	WindowRef window = windowForCGSWindow(wid);
@@ -672,7 +675,14 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			break;
 		case kCGSWindowEventActivated:
 			g_keyWindow = wid;
-			if (window->visible && canActivate(window))
+			if (window->visible && canActivate(window) && window->classic && onScreenWindowInFront(window) != NULL)
+			{
+				// A program of the classic Window Manager decides what is in front: it gets the mouse-down in a window behind the
+				// front one and calls SelectWindow if it wants it. The focus the window system gave the window changes no window
+				// in the list, and the stacking the window system made (a click raises the window) is put back.
+				orderOnScreen(window);
+			}
+			else if (window->visible && canActivate(window))
 			{
 				// The window system gave the window the focus: it is the active window, in front
 				pthread_mutex_lock(&g_lock);
