@@ -855,6 +855,16 @@ void GetCPixel(short h, short v, RGBColor *c)
 		*c = load(p, a, shift);
 }
 
+// GetPixel: whether the pixel is black. The pixel is black when its color is nearer to black than to white (the luminance of
+// its RGB color is below half), which for a black and white pixel map is its bit and for deeper maps the plain reading of the question.
+// A point outside the pixels is not black. Reference: Inside Macintosh volume I, QuickDraw (GetPixel).
+Boolean GetPixel(short h, short v)
+{
+	RGBColor c = { 0xFFFF, 0xFFFF, 0xFFFF };
+	GetCPixel(h, v, &c);
+	return luminance(c) < 0x8000;
+}
+
 void SetCPixel(short h, short v, const RGBColor *c)
 {
 	struct QDPort *p = current();

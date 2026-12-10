@@ -206,6 +206,8 @@ Boolean PtInRgn(Point pt, RgnHandle rgn);
 Boolean RectInRgn(const Rect *r, RgnHandle rgn);
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds);
 Boolean EqualPt(Point a, Point b);
+/* The smallest rectangle that has both points as corners */
+void Pt2Rect(Point pt1, Point pt2, Rect *dstRect);
 void MapPt(Point *pt, const Rect *srcRect, const Rect *dstRect);
 void MapRect(Rect *r, const Rect *srcRect, const Rect *dstRect);
 void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect);
@@ -714,6 +716,8 @@ void GetBackColor(RGBColor *color);
 void ForeColor(SInt32 color);
 void BackColor(SInt32 color);
 void GetCPixel(short h, short v, RGBColor *cPix);
+/* Whether the pixel at the point (local coordinates of the current port) is black */
+Boolean GetPixel(short h, short v);
 void SetCPixel(short h, short v, const RGBColor *cPix);
 
 /* Text state of the current port */
@@ -762,6 +766,8 @@ GWorldFlags UpdateGWorld(GWorldPtr *offscreenGWorld, short pixelDepth, const Rec
 
 /* Run-length coding, bit images, pixel maps (32-bit only) */
 void PackBits(Ptr *srcPtr, Ptr *dstPtr, short srcBytes);
+/* Stores the bytes that the hexadecimal digits of the string give, two digits for a byte, at thingPtr */
+void StuffHex(void *thingPtr, ConstStr255Param s);
 void UnpackBits(Ptr *srcPtr, Ptr *dstPtr, short dstBytes);
 Ptr GetMaskTable(void);
 void SeedFill(const void *srcPtr, void *dstPtr, short srcRow, short dstRow, short height, short words, short seedH, short seedV);
