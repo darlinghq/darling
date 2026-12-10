@@ -67,3 +67,62 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 	}
 	*popped = cg_a(&r, 7) - args_at;
 }
+
+/* ---- windows in the application's storage ---- */
+
+/* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
+enum { WINDOW_RECORD = 156, MAX_ALIASES = 64 };
+
+static struct { void *storage, *window; } aliases[MAX_ALIASES];
+unsigned classic_alias_count;
+
+void *classic_alias_add(void *storage, void *window)
+{
+	if (!storage || !window || classic_alias_count == MAX_ALIASES)
+		return window;
+	aliases[classic_alias_count].storage = storage;
+	aliases[classic_alias_count].window = window;
+	classic_alias_count++;
+	memcpy(storage, window, WINDOW_RECORD);
+	return storage;
+}
+
+void classic_alias_remove(void *window)
+{
+	unsigned i;
+
+	for (i = 0; i < classic_alias_count; i++) {
+		if (aliases[i].window == window) {
+			aliases[i] = aliases[--classic_alias_count];
+			return;
+		}
+	}
+}
+
+void *classic_alias_window(const void *storage)
+{
+	unsigned i;
+
+	for (i = 0; i < classic_alias_count; i++)
+		if (aliases[i].storage == storage)
+			return aliases[i].window;
+	return NULL;
+}
+
+void *classic_alias_storage(const void *window)
+{
+	unsigned i;
+
+	for (i = 0; i < classic_alias_count; i++)
+		if (aliases[i].window == window)
+			return aliases[i].storage;
+	return NULL;
+}
+
+void classic_alias_sync(void)
+{
+	unsigned i;
+
+	for (i = 0; i < classic_alias_count; i++)
+		memcpy(aliases[i].storage, aliases[i].window, WINDOW_RECORD);
+}

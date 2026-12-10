@@ -70,6 +70,9 @@ void classic_mirror_before(struct classic_mirror *m)
    Carbon ran that stored it directly): it is pushed to Carbon, not overwritten by Carbon's. */
 void classic_mirror_after(struct classic_mirror *m)
 {
+	/* the records of the windows in the application's storage follow Darling's windows (classic_windows.h) */
+	if (classic_alias_count)
+		classic_alias_sync();
 	const struct classic_carbon *c = m->carbon;
 	int16_t map = classic_LMGetCurMap(m->lm);
 	uint8_t load = classic_LMGetResLoad(m->lm);

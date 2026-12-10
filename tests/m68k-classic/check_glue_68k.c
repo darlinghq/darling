@@ -511,7 +511,7 @@ static void file_traps(struct sc *s)
 static void event_rows(struct sc *s)
 {
 	static const struct row rows[] = {
-		{ "GetNextEvent", 0xA970, 'B', "WP" }, { "EventAvail", 0xA971, 'B', "WP" }, { "WaitNextEvent", 0xA860, 'B', "WPLP" },
+		{ "classic_GetNextEvent", 0xA970, 'B', "WP" }, { "EventAvail", 0xA971, 'B', "WP" }, { "classic_WaitNextEvent", 0xA860, 'B', "WPLP" },
 	};
 
 	check_rows(s, rows, sizeof rows / sizeof rows[0]);
