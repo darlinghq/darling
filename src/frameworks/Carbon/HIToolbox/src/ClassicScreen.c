@@ -275,7 +275,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 		return;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(offscreen, NULL);
-	TextFont(systemFont);
+	TextFont(0);	// the system font
 	TextSize(12);
 	TextFace(normal);
 	ForeColor(blackColor);
