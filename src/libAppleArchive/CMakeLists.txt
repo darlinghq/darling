@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+
+set(DYLIB_INSTALL_NAME "/usr/lib/libAppleArchive.dylib")
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+
+add_darling_library(AppleArchive SHARED file_stream.c)
+target_include_directories(AppleArchive PRIVATE include)
+target_link_libraries(AppleArchive system)
+make_fat(AppleArchive)
+
+install(TARGETS AppleArchive DESTINATION libexec/darling/usr/lib)
