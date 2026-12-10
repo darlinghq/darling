@@ -685,3 +685,4 @@ IUDatePString	darling		fn=classic_IUDatePString
 IUTimePString	darling		fn=classic_IUTimePString
 IULDateString	darling		fn=classic_IULDateString
 IULTimeString	darling		fn=classic_IULTimeString
+GetIntlResourceTable	darling	the word-break tables of itl2 and the token tables of itl4 (GUESS IU6)	fn=classic_GetIntlResourceTable

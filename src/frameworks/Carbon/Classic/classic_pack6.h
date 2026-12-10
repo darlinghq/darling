@@ -38,6 +38,9 @@ uint8_t classic_IsMetric(void);
 
 /* GetIntlResource(theID) for theID 0, 1, 2, 4, 5 ('itl0', 'itl1', 'itl2', 'itl4', 'itl5'); NIL for any other */
 void *classic_GetIntlResource(int16_t id);
+/* GetIntlResourceTable(script, tableCode, *itlHandle, *offset, *length): the handle (a guest address), offset and length of a word-break or
+   token table; a NIL handle and 0 where the script or table is not there. offset and length are 4-byte results in guest byte order */
+void classic_GetIntlResourceTable(int16_t script, int16_t table_code, void *itl_handle, void *offset, void *length);
 /* ClearIntlResourceCache: Darling keeps no cache of the resource IDs, so there is nothing to clear */
 void classic_ClearIntlResourceCache(void);
 

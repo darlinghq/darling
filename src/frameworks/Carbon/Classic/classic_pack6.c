@@ -335,3 +335,61 @@ void classic_IULTimeString(void *date_time, uint8_t seconds, void *result, void 
 	}
 	format_time(long_secs(date_time), seconds, result, itl);
 }
+
+static uint32_t guest_of(const void *host)
+{
+	struct classic_mem *m = classic_mem_peek();
+
+	return m != NULL ? cg_guest(m->env, host) : (uint32_t)(uintptr_t)host;
+}
+
+/* IM Text, Appendix B: the 'itl2' header is words (Figure B-4): the word-selection and line-break table offsets at 22 and 24 and lengths at
+   54 and 56, valid when the version flag word at 8 is 0xFFFF (the 6.0.4 format) and the format code at 30 is 1. The 'itl4' header is
+   NItl4Rec: long offsets at 32 (untoken), 36 (number parts) and 40 (whitespace) with word lengths at 58, 60 and 62. GUESS IU6. */
+static int table_of(int16_t table_code, void *itl, int32_t *offset, int32_t *length)
+{
+	const uint8_t *d;
+	int32_t size, off, len;
+
+	if (table_code == TABLE_WORD_SELECT || table_code == TABLE_WORD_WRAP) {
+		int wrap = table_code == TABLE_WORD_WRAP;
+
+		d = itl_data(itl, ITL2_SIZE, &size);
+		if (d == NULL || classic_get16(d + 8) != 0xFFFFu || classic_get16(d + 30) != 1)
+			return 0;
+		off = (int16_t)classic_get16(d + (wrap ? 24 : 22));
+		len = classic_get16(d + (wrap ? 56 : 54));
+	} else {
+		d = itl_data(itl, ITL4_SIZE, &size);
+		if (d == NULL)
+			return 0;
+		off = (int32_t)classic_get32(d + (table_code == TABLE_UNTOKEN ? 32 : table_code == TABLE_NUMBER_PARTS ? 36 : 40));
+		len = classic_get16(d + (table_code == TABLE_UNTOKEN ? 58 : table_code == TABLE_NUMBER_PARTS ? 60 : 62));
+	}
+	if (off < 0 || len == 0 || off > size || len > size - off)
+		return 0;
+	*offset = off;
+	*length = len;
+	return 1;
+}
+
+void classic_GetIntlResourceTable(int16_t script, int16_t table_code, void *itl_handle, void *offset, void *length)
+{
+	void *itl = NULL;
+	int32_t off = 0, len = 0;
+
+	if ((script == SM_ROMAN || script == SM_SYSTEM || script == SM_CURRENT) && table_code >= TABLE_WORD_SELECT
+		&& table_code <= TABLE_WHITESPACE) {
+		itl = classic_GetIntlResource(table_code <= TABLE_WORD_WRAP ? 2 : 4);
+		if (!table_of(table_code, itl, &off, &len))
+			itl = NULL;
+	}
+	if (itl == NULL)
+		off = len = 0;
+	if (itl_handle != NULL)
+		classic_put32(itl_handle, guest_of(itl));
+	if (offset != NULL)
+		classic_put32(offset, (uint32_t)off);
+	if (length != NULL)
+		classic_put32(length, (uint32_t)len);
+}

@@ -518,6 +518,77 @@ static void test_dates_24(void)
 	classic_mem_install(NULL);
 }
 
+/* ---- GetIntlResourceTable ---- */
+
+static int table_is(int16_t script, int16_t code, void *handle, uint32_t off, uint32_t len)
+{
+	uint8_t h[4] = { 1, 2, 3, 4 }, o[4] = { 5, 6, 7, 8 }, l[4] = { 9, 10, 11, 12 };
+
+	classic_GetIntlResourceTable(script, code, h, o, l);
+	return classic_get32(h) == (uint32_t)(uintptr_t)handle && classic_get32(o) == off && classic_get32(l) == len;
+}
+
+static void test_tables(void)
+{
+	struct mock_handle *h;
+	uint8_t b[MAX_ITL];
+
+	reset32();
+	CHECK("word-selection table: itl2 header words at 22 and 54 (IM Text, Figure B-4)", table_is(0, 0, resource_of[2], classic_get16(itl2_bytes + 22),
+		classic_get16(itl2_bytes + 54)) && classic_get16(itl2_bytes + 22) == 0x54 && classic_get16(itl2_bytes + 54) == 0x24A);
+	CHECK("line-break table: words at 24 and 56", table_is(0, 1, resource_of[2], classic_get16(itl2_bytes + 24), classic_get16(itl2_bytes + 56))
+		&& classic_get16(itl2_bytes + 24) == 0x29E);
+	CHECK("number-parts table: itl4 long at 36 and word at 60 (NItl4Rec)", table_is(0, 2, resource_of[4], classic_get32(itl4_bytes + 36),
+		classic_get16(itl4_bytes + 60)) && classic_get32(itl4_bytes + 36) != 0);
+	CHECK("untoken table: long at 32 and word at 58", table_is(0, 3, resource_of[4], classic_get32(itl4_bytes + 32), classic_get16(itl4_bytes + 58))
+		&& classic_get32(itl4_bytes + 32) != 0);
+	CHECK("whitespace table: long at 40 and word at 62", table_is(0, 4, resource_of[4], classic_get32(itl4_bytes + 40), classic_get16(itl4_bytes + 62))
+		&& classic_get32(itl4_bytes + 40) != 0);
+	CHECK("smSystemScript and smCurrentScript are Roman here", table_is(-1, 0, resource_of[2], 0x54, 0x24A) && table_is(-2, 3, resource_of[4],
+		classic_get32(itl4_bytes + 32), classic_get16(itl4_bytes + 58)));
+	CHECK("a script Darling does not have: NIL handle, offset 0, length 0", table_is(1, 0, NULL, 0, 0) && table_is(8, 4, NULL, 0, 0));
+	CHECK("a table code that is not one: the same", table_is(0, 5, NULL, 0, 0) && table_is(0, -1, NULL, 0, 0));
+	classic_GetIntlResourceTable(0, 0, NULL, NULL, NULL);
+
+	memcpy(b, itl2_bytes, itl2_len);
+	b[8] = 0xFF, b[9] = 0xFE;
+	h = new_handle(b, itl2_len);
+	resource_of[2] = h;
+	CHECK("an itl2 whose version flag word is not $FFFF has no word-break tables", table_is(0, 0, NULL, 0, 0));
+	b[9] = 0xFF;
+	free(h->block);
+	h->block = calloc(1, itl2_len);
+	memcpy(h->block, b, itl2_len);
+	CHECK("with the flag $FFFF the table is found", table_is(0, 0, h, 0x54, 0x24A));
+	h->block[30] = 0, h->block[31] = 0;
+	CHECK("an itl2 of format code 0 (the 6.0.4 header ends at word 30) has none", table_is(0, 0, NULL, 0, 0));
+	h->block[31] = 1;
+	h->block[22] = 0x80;
+	CHECK("an offset is a signed word: $8054 is negative", table_is(0, 0, NULL, 0, 0));
+	h->block[22] = 0, h->block[23] = 0x54;
+	h->block[54] = 0x7F;
+	CHECK("a table that runs past the end of the resource is refused", table_is(0, 0, NULL, 0, 0));
+	h->block[54] = 0, h->block[55] = 0;
+	CHECK("a table of length 0 is refused", table_is(0, 0, NULL, 0, 0));
+	h->block[55] = 0x4A, h->block[54] = 0x02;
+	h->size = 63;
+	CHECK("an itl2 handle too short for its header is refused", table_is(0, 0, NULL, 0, 0));
+	resource_of[2] = NULL;
+	CHECK("no itl2 at all", table_is(0, 0, NULL, 0, 0));
+
+	memcpy(b, itl4_bytes, itl4_len);
+	classic_put32(b + 36, 0xFFFFFFF0u);
+	h = new_handle(b, itl4_len);
+	resource_of[4] = h;
+	CHECK("an itl4 offset that is negative as a LONGINT is refused", table_is(0, 2, NULL, 0, 0));
+	classic_put32(b + 36, (uint32_t)itl4_len - 1);
+	free(h->block);
+	h->block = calloc(1, itl4_len);
+	memcpy(h->block, b, itl4_len);
+	h->block[61] = 2;
+	CHECK("an itl4 table one byte from the end with length 2 is refused", table_is(0, 2, NULL, 0, 0));
+}
+
 int main(void)
 {
 	load_resources();
@@ -526,6 +597,7 @@ int main(void)
 	test_dates_32();
 	test_times_32();
 	test_dates_24();
+	test_tables();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	else
