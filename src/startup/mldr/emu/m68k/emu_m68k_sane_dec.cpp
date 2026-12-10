@@ -218,8 +218,7 @@ bool BinaryToDecimal(const M68kSaneIO& io, const MFloat80& x, uint32_t dec_addr,
 
 	sane_decimal::String exact;
 	long exp10;
-	sane_decimal::exactDecimalOf(x.mantissa(), static_cast<int>(std::max<uint16_t>(x.biasedExponent(), 1)) - MFloat80::bias - 63,
-		&exact, &exp10);
+	sane_decimal::exactDecimalOf(x.mantissa(), static_cast<int>(x.biasedExponent()) - MFloat80::bias - 63, &exact, &exp10);
 	const sane_decimal::Digits r = sane_decimal::finiteDigits(fixed, count, kMaxDigits, exact, exp10);
 	if (r.tooBig)
 	{

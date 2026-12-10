@@ -459,6 +459,15 @@ static void test_decimal(void)
 	check(to_dec(FX, A, B, C) && dec_is(B, 0, 0, "?"), "FX2DEC fixed style too large == '?'");
 	wr_form(C, 0, 40);
 	check(to_dec(FX, A, B, C) && rd16(B + 4) >> 8 == 19 && dec_is(B, 0, 12, "1000000000000000000"), "FX2DEC returns at most 19 digits");
+	wr_form(C, 0, 6);
+	wr_x(A, (x80){ 0x0000u, 0x0000000000000001ULL }); // 2^-16446, which Table 2-2 calls the smallest denormal
+	setenv_(0);
+	check(to_dec(FX, A, B, C) && dec_is(B, 0, -4956, "182260"), "FX2DEC of the smallest denormal == 182260e-4956");
+	wr_x(A, (x80){ 0x0000u, 0x8000000000000000ULL }); // 2^-16383: an exponent field of 0 has the weight of 2^-16383
+	check(to_dec(FX, A, B, C) && dec_is(B, 0, -4937, "168105"), "FX2DEC of 2^-16383 (exponent field 0) == 168105e-4937");
+	wr_x(A, (x80){ 0x0001u, 0x8000000000000000ULL });
+	check(to_dec(FX, A, B, C) && dec_is(B, 0, -4937, "336210"), "FX2DEC of 2^-16382 (exponent field 1) == 336210e-4937");
+	wr_form(C, 0, 40);
 	wr_x(A, (x80){ 0, 0 });
 	check(to_dec(FX, A, B, C) && dec_is(B, 0, 0, "0"), "FX2DEC zero == '0'");
 	wr_x(A, X_PINF);
