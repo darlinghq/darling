@@ -171,6 +171,9 @@ static struct
 	void* base;
 	size_t rowBytes;
 	size_t depth;
+	// The Menu Manager's picture of the menu bar (B, G, R, A), or NULL
+	uint8_t* bar;
+	size_t barWidth, barHeight;
 } g_screen;
 
 // The pixels of the screen
@@ -609,14 +612,57 @@ static void drawFrame(const struct ScreenPixels* s, const struct HIScreenWindow*
 	}
 }
 
-// The menu bar's place along the top of the screen: white, with a black line along its bottom (Inside Macintosh volume I,
-// Menu Manager). The Menu Manager draws the menus into it.
+// The screen's pixel for a 32-bit pixel of a picture (B, G, R, A in memory): at 1 and 8 bits black when it is dark, else white
+static uint32_t imagePixel(int depth, const uint8_t* bgra)
+{
+	unsigned b = bgra[0], g = bgra[1], r = bgra[2];
+
+	switch (depth)
+	{
+		case 1:
+		case 8:
+			return pixelValue(depth, (r * 30 + g * 59 + b * 11) / 100 < 0x80);
+		case 16:
+			return (uint32_t) (((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+		default:
+			return 0xFF000000u | (r << 16) | (g << 8) | b;
+	}
+}
+
+// Puts the picture whose top left pixel is at (left, top) on the screen, where it is in clip
+static void putImage(const struct ScreenPixels* s, short left, short top, size_t width, size_t height, const uint8_t* pixels,
+	size_t rowBytes, const Rect* clip)
+{
+	Rect r = { top, left, (short) (top + (short) height), (short) (left + (short) width) }, area;
+
+	if (!intersect(&r, clip, &area) || !clipToScreen(s, &area))
+		return;
+	for (int y = area.top; y < area.bottom; y++)
+	{
+		for (int x = area.left; x < area.right; x++)
+		{
+			const uint8_t* pixel = pixels + (size_t) (y - top) * rowBytes + (size_t) (x - left) * 4;
+
+			// a transparent pixel leaves the screen as it is (the corners that a menu's shadow leaves out)
+			if (pixel[3] != 0)
+				putPixel(s, x, y, imagePixel(s->depth, pixel));
+		}
+	}
+}
+
+// The menu bar's place along the top of the screen: the Menu Manager's picture of the menu bar, or white with a black line along
+// its bottom (Inside Macintosh volume I, Menu Manager)
 static void drawMenuBarPlace(const struct ScreenPixels* s, const Rect* clip)
 {
 	short height = GetMBarHeight();
 
 	if (height <= 0)
 		return;
+	if (g_screen.bar)
+	{
+		putImage(s, 0, 0, g_screen.barWidth, g_screen.barHeight, g_screen.bar, g_screen.barWidth * 4, clip);
+		return;
+	}
 
 	Rect bar = { 0, 0, height, (short) s->width }, line = { (short) (height - 1), 0, height, (short) s->width };
 
@@ -651,9 +697,26 @@ static void drawScreenCorners(const struct ScreenPixels* s, const Rect* clip)
 	}
 }
 
+// The bits behind a menu that is down (_HIClassicScreenSaveBits)
+struct SavedBits
+{
+	Rect area;
+	size_t rowBytes;    // of the copy
+	uint8_t* base;      // the screen's base address when they were saved
+	int depth;
+	bool changed;       // the Window Manager left changed's part of the area alone while the menu was down
+	Rect changedArea;
+	uint8_t bytes[];
+};
+
+// The menus that are down, the first the one pulled down first
+enum { kMaxMenusDown = 16 };
+static struct SavedBits* g_menusDown[kMaxMenusDown];
+static unsigned g_menuDownCount;
+
 // Paints the part of the screen in area: the desk and the menu bar (with desk), then the windows from the back to the front.
 // With from, the windows behind it are left as they are (the area is in its content, which covers them).
-static void paint(const Rect* area, WindowRef from, bool desk)
+static void paintArea(const Rect* area, WindowRef from, bool desk)
 {
 	struct ScreenPixels s;
 	struct HIScreenWindow* list = NULL;
@@ -684,17 +747,164 @@ static void paint(const Rect* area, WindowRef from, bool desk)
 			}
 		}
 	}
-	for (ItemCount i = first; i < count; i++)
+	// The windows are shown on the desk only: the gray region is the screen less the menu bar (Macintosh Toolbox Essentials,
+	// Window Manager, "Windows on the Desktop" and ClipAbove: the Window Manager clips what it draws to the desktop region).
+	// A window that covers the menu bar's place, or a screen corner, leaves them as they are.
+	Rect gray = *area;
+	short bar = GetMBarHeight();
+	bool drew = false;
+
+	if (gray.top < bar)
+		gray.top = bar;
+	for (ItemCount i = first; i < count && gray.top < gray.bottom; i++)
 	{
 		Rect part;
 
-		if (!intersect(&list[i].structure, area, &part))
+		if (!intersect(&list[i].structure, &gray, &part))
 			continue;
 		if (!(from && i == first))
-			drawFrame(&s, &list[i], area);
-		copyContent(&s, &list[i], area);
+			drawFrame(&s, &list[i], &gray);
+		copyContent(&s, &list[i], &gray);
+		drew = true;
 	}
+	if (drew)
+		drawScreenCorners(&s, &gray);
 	free(list);
+}
+
+// paintArea, except where a menu is down from the menu at index `first` on: a menu stays on top of the screen until the Menu
+// Manager takes it away (Inside Macintosh volume I, Menu Manager: the bits behind a menu are saved and restored), so a window that
+// shows what it drew meanwhile leaves the menu alone; the part left out is painted when the menu goes.
+static void paintBelowMenus(const Rect* area, WindowRef from, bool desk, unsigned first)
+{
+	for (unsigned i = first; i < g_menuDownCount; i++)
+	{
+		struct SavedBits* menu = g_menusDown[i];
+		Rect hidden;
+
+		if (!intersect(area, &menu->area, &hidden))
+			continue;
+		if (menu->changed)
+			UnionRect(&menu->changedArea, &hidden, &menu->changedArea);
+		else
+			menu->changedArea = hidden;
+		menu->changed = true;
+
+		// the bands of area above, below, left and right of the menu
+		Rect bands[4] = {
+			{ area->top, area->left, hidden.top, area->right },
+			{ hidden.bottom, area->left, area->bottom, area->right },
+			{ hidden.top, area->left, hidden.bottom, hidden.left },
+			{ hidden.top, hidden.right, hidden.bottom, area->right },
+		};
+
+		for (int b = 0; b < 4; b++)
+		{
+			if (bands[b].top < bands[b].bottom && bands[b].left < bands[b].right)
+				paintBelowMenus(&bands[b], from, desk, i + 1);
+		}
+		return;
+	}
+	paintArea(area, from, desk);
+}
+
+static void paint(const Rect* area, WindowRef from, bool desk)
+{
+	paintBelowMenus(area, from, desk, 0);
+}
+
+#pragma mark The Menu Manager
+
+void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes)
+{
+	struct ScreenPixels s;
+
+	if (!g_screen.on)
+		return;
+	free(g_screen.bar);
+	g_screen.bar = NULL;
+	if (pixels && width && height && (g_screen.bar = malloc(width * height * 4)) != NULL)
+	{
+		for (size_t y = 0; y < height; y++)
+			memcpy(g_screen.bar + y * width * 4, (const uint8_t*) pixels + y * rowBytes, width * 4);
+		g_screen.barWidth = width;
+		g_screen.barHeight = height;
+	}
+	if (screenPixels(&s))
+	{
+		Rect all = { 0, 0, (short) s.height, (short) s.width };
+
+		drawMenuBarPlace(&s, &all);
+		drawScreenCorners(&s, &all);
+	}
+}
+
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes)
+{
+	struct ScreenPixels s;
+
+	if (!g_screen.on || !r || !pixels || !screenPixels(&s))
+		return;
+	putImage(&s, r->left, r->top, (size_t) (r->right - r->left), (size_t) (r->bottom - r->top), pixels, rowBytes, r);
+}
+
+void* _HIClassicScreenSaveBits(const Rect* r)
+{
+	struct ScreenPixels s;
+	Rect area;
+
+	if (!g_screen.on || !r || !screenPixels(&s) || !intersect(r, &(Rect) { 0, 0, (short) s.height, (short) s.width }, &area))
+		return NULL;
+
+	// whole bytes of the screen's rows, from the byte of the left edge to the byte of the right one
+	size_t first = (size_t) area.left * (size_t) s.depth / 8, last = ((size_t) area.right * (size_t) s.depth + 7) / 8;
+	size_t rowBytes = last - first, height = (size_t) (area.bottom - area.top);
+	struct SavedBits* saved = malloc(sizeof(*saved) + rowBytes * height);
+
+	if (!saved)
+		return NULL;
+	saved->area = area;
+	saved->rowBytes = rowBytes;
+	saved->base = s.base;
+	saved->depth = s.depth;
+	saved->changed = false;
+	for (size_t y = 0; y < height; y++)
+		memcpy(saved->bytes + y * rowBytes, s.base + (size_t) (area.top + (int) y) * s.rowBytes + first, rowBytes);
+	if (g_menuDownCount < kMaxMenusDown)
+		g_menusDown[g_menuDownCount++] = saved;
+	return saved;
+}
+
+void _HIClassicScreenRestoreBits(void* bits)
+{
+	struct SavedBits* saved = bits;
+	struct ScreenPixels s;
+
+	if (!saved)
+		return;
+	for (unsigned i = 0; i < g_menuDownCount; i++)
+	{
+		if (g_menusDown[i] == saved)
+		{
+			memmove(&g_menusDown[i], &g_menusDown[i + 1], (g_menuDownCount - i - 1) * sizeof(g_menusDown[0]));
+			g_menuDownCount--;
+			break;
+		}
+	}
+	// A screen that changed in the meantime (another depth) is painted again instead
+	if (g_screen.on && screenPixels(&s) && s.base == saved->base && s.depth == saved->depth)
+	{
+		size_t first = (size_t) saved->area.left * (size_t) s.depth / 8;
+
+		for (int y = saved->area.top; y < saved->area.bottom; y++)
+			memcpy(s.base + (size_t) y * s.rowBytes + first, saved->bytes + (size_t) (y - saved->area.top) * saved->rowBytes, saved->rowBytes);
+	}
+	else
+		_HIClassicScreenInvalidate(&saved->area);
+	// What the Window Manager left alone under the menu is painted now
+	if (saved->changed)
+		paint(&saved->changedArea, NULL, true);
+	free(saved);
 }
 
 #pragma mark Tracking
@@ -893,6 +1103,23 @@ void _HIClassicScreenCheck(void)
 }
 
 void _HIClassicScreenInvert(const Rect* r)
+{
+}
+
+void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes)
+{
+}
+
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes)
+{
+}
+
+void* _HIClassicScreenSaveBits(const Rect* r)
+{
+	return NULL;
+}
+
+void _HIClassicScreenRestoreBits(void* saved)
 {
 }
 

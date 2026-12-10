@@ -79,6 +79,8 @@ Handle _HINewMenuListHandle(MenuRef* menus, ItemCount count);
 void _HIMenuBarChanged(void);
 // Brings the menu bar window, if one is shown, up to date (the visibility or the highlight changed)
 void _HIRedrawMenuBar(void);
+// FlashMenuBar of the classic screen's menu bar (MenuTracking.m); false when the classic screen is off
+bool _HIFlashMenuBarOnScreen(MenuID menuID);
 OSStatus _HIHandleMenuBarMouseDown(EventRef event);
 
 // The menu bar drawn as a strip inside the windows that can carry one (see MenuTracking.m). Whether the
