@@ -396,41 +396,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc)
 	return NULL;
 }
 
-/* StandardGetFile and StandardPutFile answer that the user cancelled: Darling has no Standard File dialog and the
-   Navigation Services that replaced it has no PowerPC slice. Inside Macintosh: Files says the other fields of
-   the reply are valid only if sfGood is TRUE, so the record is all zero (GUESS T6). The record of the book
-   (Pascal TYPE StandardFileReply) with the 2-byte packing of a 68K record: sfGood 0, sfReplacing 1, sfType 2,
-   sfFile 6 (an FSSpec: vRefNum, parID, a Str63, 70 bytes), sfScript 76, sfFlags 78, sfIsFolder 80, sfIsVolume 81,
-   sfReserved1 82, sfReserved2 86, 88 bytes in all. */
-enum { SF_REPLY_SIZE = 88 };
-
-static const char *cancel_reply(const struct cfm_bridge_env *env, const char *routine, uint32_t reply)
-{
-	uint8_t *p;
-
-	if (env->guest == NULL)
-		return refusal(routine, "this environment cannot write guest memory", "");
-	p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
-
-	if (p == NULL)
-		return refusal(routine, "the reply record is not in guest memory", "");
-	memset(p, 0, SF_REPLY_SIZE);
-	return NULL;
-}
-
-/* StandardGetFile(fileFilter, numTypes, typeList, *reply) */
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file)
-{
-	(void)result;
-	return cancel_reply(env, "StandardGetFile", args[3]);
-}
-
-/* StandardPutFile(prompt, defaultName, *reply) */
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file)
-{
-	(void)result;
-	return cancel_reply(env, "StandardPutFile", args[2]);
-}
+/* StandardGetFile and StandardPutFile are bridge routines of the classic layer's Standard File Package (cfm_classic_calls.c) */
 
 /* ---- Memory Manager, low-memory globals, Font Manager, QuickDraw text ---- */
 

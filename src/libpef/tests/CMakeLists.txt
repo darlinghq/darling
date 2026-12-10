@@ -107,7 +107,7 @@ endif()
 # cfm_front holds the launcher front end without a classic_launch definition so Classic's tests can link the real
 # classic_launch beside it with no stub archive in the link; cfm_core pairs cfm_front with cfm_classic_stub in order.
 add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/../Classic/classic_stdfile.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
 	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c

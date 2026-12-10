@@ -575,6 +575,11 @@ struct classic_mem *classic_mem_installed(void)
 	return heap();
 }
 
+struct classic_mem *classic_mem_peek(void)
+{
+	return installed;
+}
+
 int classic_mem_in_zone(const struct classic_mem *m, uint32_t address)
 {
 	return m->zone && classic_zone_owns(m->zone, address);

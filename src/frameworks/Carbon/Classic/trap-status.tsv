@@ -559,3 +559,12 @@ InfoScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the cli
 LoadScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_LoadScrap
 UnloadScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_UnloadScrap
 # GetIndPattern is library code of the Pascal and C interfaces (a GetResource of 'PAT#' and a copy), not a trap: a 68k application carries it itself.
+# The Standard File Package (_Pack3, the selector is the word on top of the stack): the classic layer's own classic_stdfile.c
+SFPutFile	darling	classic_stdfile.c: the Standard File Package over Navigation Services' file dialog; the file filter, dialog hook and modal filter are 68k routines called back through thunks	fn=classic_sf_SFPutFile procs=dh
+SFGetFile	darling		fn=classic_sf_SFGetFile procs=filef,dh
+SFPPutFile	darling		fn=classic_sf_SFPPutFile procs=dh,fp
+SFPGetFile	darling		fn=classic_sf_SFPGetFile procs=filef,dh,fp
+StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
+StandardPutFile	darling		fn=classic_sf_StandardPutFile
+CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
+CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc

@@ -158,6 +158,10 @@ uint32_t classic_tb_system_zone(const struct classic_tb *tb);
 const char *classic_tb_open_wd(struct classic_tb *tb, const struct classic_tb_env *env, int16_t vref, int32_t dir, int32_t proc,
 	uint32_t wd_out, int32_t *err);
 const char *classic_tb_close_wd(struct classic_tb *tb, int16_t wd, int32_t *err);
+/* The reference number that stands for directory dir of volume vol for the user proc, as OpenWD gives it: a working directory of the table
+   (made if there is none), or the volume reference number for the root directory. 0 when the table is full. For the Standard File
+   Package, whose reply names the directory of the chosen file this way. */
+int16_t classic_tb_wd_ref(struct classic_tb *tb, int16_t vol, int32_t dir, int32_t proc);
 const char *classic_tb_get_wd_info(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err);
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err);
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err);
@@ -171,9 +175,6 @@ const char *classic_tb_pb_delete(struct classic_tb *tb, const struct classic_tb_
 const char *classic_tb_open_driver(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t ref_out, int32_t *err);
 int32_t classic_tb_close_driver(struct classic_tb *tb, int16_t ref);
 const char *classic_tb_pb_control(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err);
-
-/* Standard File Package (the original calls) */
-const char *classic_tb_sf_reply(const struct classic_tb_env *env, uint32_t reply);
 
 /* Operating System Utilities */
 const char *classic_tb_sys_environs(const struct classic_tb_env *env, int16_t version, uint32_t world, int32_t *err);

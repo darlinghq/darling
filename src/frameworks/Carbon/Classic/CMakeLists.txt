@@ -52,7 +52,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_stdfile.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -226,6 +226,15 @@ foreach(check mem mem24 mirror grafport menus)
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# The Standard File Package (classic_stdfile.c) on mocks of Navigation Services and of the file calls it makes: the records it fills in, the file filter,
+# the type list, the dialog hook and a cancel. The source is compiled as it is in LaunchCFMApp, where Carbon's functions are found by name at run time.
+add_executable(test_classic_stdfile ${CLASSIC_TESTS}/check_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
+target_compile_definitions(test_classic_stdfile PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_stdfile PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_stdfile PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_stdfile PRIVATE classic_mem)
+add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
 # (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
