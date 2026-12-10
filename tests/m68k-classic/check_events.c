@@ -177,6 +177,13 @@ int main(void)
 	CHECK("SystemClick: does nothing, pops its 8 bytes", ev.n == 0 && pc_of(&t) == RET_ADDR && cg_a(&t.r, 7) == STACK_TOP);
 	reset();
 	thread_init(&t);
+	push16(&t, 0xEEEE);  /* the result slot */
+	push32(&t, 0x60000);  /* the accessory's name */
+	thread_call(&t);
+	run_trap(&t, 0xA9B6);
+	CHECK("OpenDeskAcc: 0, no accessory can be opened, and pops the name", ev.n == 0 && classic_get16(gm(cg_a(&t.r, 7))) == 0 && cg_a(&t.r, 7) == STACK_TOP - 2);
+	reset();
+	thread_init(&t);
 	push16(&t, 0xEEEE);
 	push16(&t, 3);  /* the Copy command */
 	thread_call(&t);

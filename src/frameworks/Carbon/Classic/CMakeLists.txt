@@ -125,7 +125,7 @@ add_test(NAME classic_gestalt_a1 COMMAND test_classic_gestalt_a1)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7), copied unchanged, so
 # that its test links only the mocks of the Event Manager and not those of every other trap.
-set(CLASSIC_EVENT_TRAPS GetKeys Button StillDown WaitMouseUp GetMouse TickCount SystemTask SystemClick SystemEdit KeyTranslate
+set(CLASSIC_EVENT_TRAPS GetKeys Button StillDown WaitMouseUp GetMouse TickCount SystemTask SystemClick SystemEdit OpenDeskAcc KeyTranslate
 	PostEvent GetOSEvent OSEventAvail FlushEvents)
 set(CLASSIC_EVENTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-events)
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv CLASSIC_STATUS_LINES)

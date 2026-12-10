@@ -172,6 +172,14 @@ uint8_t ClassicSystemEdit(int16_t command)
 	return 0;
 }
 
+/* Inside Macintosh Volume I, Desk Manager: OpenDeskAcc answers the reference number of the accessory's driver, or 0 when the
+   accessory cannot be opened. Darling has no desk accessories, so no name can be opened. */
+int16_t ClassicOpenDeskAcc(const void *name)
+{
+	(void)name;
+	return 0;
+}
+
 /* Toolbox Essentials 2-103 to 2-105: only the kinds of the Operating System queue can be posted, and only those the system event
    mask enables; anything else is evtNotEnb and nothing is posted. */
 int16_t ClassicPostEvent(int16_t code, int32_t message)
