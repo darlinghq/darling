@@ -78,18 +78,16 @@ void elfcalls_make(struct elf_calls* calls);
 
 #if defined(MLDR_ARM64_APPLEP) || defined(MLDR_EMULATED_ARM64_APPLEP)
 // Size in bytes of the elf_calls table so consumers can bounds-check slots.
+#define MLDR_TSD_SLOT_KEY "darling_tsd_slot_offset="
+#define MLDR_TSD_SLOT_SIZE (sizeof(MLDR_TSD_SLOT_KEY) + 2 * sizeof(unsigned long))
 #define MLDR_ELFCALLS_SIZE_KEY "elf_calls_size="
 #define MLDR_ELFCALLS_SIZE_SIZE (sizeof(MLDR_ELFCALLS_SIZE_KEY) + 2 * sizeof(size_t))
 #else
+#define MLDR_TSD_SLOT_SIZE 0
 #define MLDR_ELFCALLS_SIZE_SIZE 0
 #endif
 
 #ifdef MLDR_ARM64_APPLEP
-// Private applep key naming the thread-pointer-relative offset of the ELF TLS
-// slot that holds the Darwin TSD base (see elfcalls/threads.c). Only ARM64
-// reads the base through a register that Linux owns, so only ARM64 advertises
-// the slot and the other architectures' apple vectors are unchanged.
-#define MLDR_TSD_SLOT_KEY "darling_tsd_slot_offset="
 // Thread-pointer-relative offset (64-bit two's complement, in hex) of the
 // native rseq cpu_id_start field, which holds the CPU number; absent when the
 // C library has no registered rseq area. dyld uses it for the CPU number reads
@@ -99,18 +97,16 @@ void elfcalls_make(struct elf_calls* calls);
 // same key name XNU's kernel uses for dyld.
 #define MLDR_PTRAUTH_KEY "ptrauth_disabled=1"
 #define MLDR_APPLEP_COUNT 8
-#define MLDR_TSD_SLOT_SIZE (sizeof(MLDR_TSD_SLOT_KEY) + 2 * sizeof(unsigned long))
 #define MLDR_RSEQ_CPU_SIZE (sizeof(MLDR_RSEQ_CPU_KEY) + 2 * sizeof(unsigned long))
 #define MLDR_PTRAUTH_SIZE sizeof(MLDR_PTRAUTH_KEY)
 uintptr_t __darling_arm64_tsd_slot_offset(void);
 bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 #else
 #if defined(MLDR_EMULATED_ARM64_APPLEP)
-#define MLDR_APPLEP_COUNT 5
+#define MLDR_APPLEP_COUNT 6
 #else
 #define MLDR_APPLEP_COUNT 4
 #endif
-#define MLDR_TSD_SLOT_SIZE 0
 #define MLDR_RSEQ_CPU_SIZE 0
 #define MLDR_PTRAUTH_SIZE 0
 #endif
@@ -161,6 +157,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	char elfcalls[27];
 #ifdef MLDR_EMULATED_ARM64_APPLEP
 	char* emulated_elfcalls_size_user = NULL;
+	char* emulated_tsd_slot_user = NULL;
 #endif
 #ifdef MLDR_ARM64_APPLEP
 	char __user* tsd_slot_user;
@@ -279,6 +276,8 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	if (lr->emulated_arm64 && lr->has_dylinker) {
 		emulated_elfcalls_size_user = elfcalls_user - MLDR_ELFCALLS_SIZE_SIZE;
 		snprintf(emulated_elfcalls_size_user, MLDR_ELFCALLS_SIZE_SIZE, MLDR_ELFCALLS_SIZE_KEY "%zx", sizeof(_elfcalls));
+		emulated_tsd_slot_user = emulated_elfcalls_size_user - MLDR_TSD_SLOT_SIZE;
+		snprintf(emulated_tsd_slot_user, MLDR_TSD_SLOT_SIZE, MLDR_TSD_SLOT_KEY "%lx", EMU_ARM64_TSD_SLOT_OFFSET);
 	}
 #endif
 
@@ -321,7 +320,8 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	applep_contents[applep_index] = NULL;
 #elif defined(MLDR_EMULATED_ARM64_APPLEP)
 	applep_contents[3] = emulated_elfcalls_size_user;
-	applep_contents[4] = NULL;
+	applep_contents[4] = emulated_tsd_slot_user;
+	applep_contents[5] = NULL;
 #else
 	applep_contents[3] = NULL;
 #endif
@@ -331,7 +331,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	lr->stack_top = (unsigned long) sp;
 
 	// XNU bsd/kern/kern_exec.c pushes the Mach header only if it loaded
-	// a dynamic linker. Emulated ARM64 currently starts static images.
+	// a dynamic linker. Static ARM64 starts at argc.
 	if ((!lr->emulated_arm64 || lr->has_dylinker) && __put_user((user_long_t) lr->mh, sp++))
 	{
 		fprintf(stderr, "Failed to copy mach header address to stack\n");

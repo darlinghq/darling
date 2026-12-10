@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 2
+#define DARLING_EMU_ARM64_ABI_VERSION 3
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -70,6 +70,9 @@ void darling_emu_arm64_destroy_process(struct darling_emu_arm64_process* process
 struct darling_emu_arm64* darling_emu_arm64_create(struct darling_emu_arm64_process* process,
 	const struct darling_emu_arm64_memory* memory);
 void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
+
+// Update the kernel-owned register from a memory callback of this CPU.
+void darling_emu_arm64_publish_tsd(struct darling_emu_arm64* cpu, uint64_t base);
 
 // Runs this virtual CPU to a supervisor call or exception. On a supervisor
 // call state.pc is the resume address. Calls on the same CPU are serialized by
