@@ -313,6 +313,11 @@ OSStatus InvalWindowRect(WindowRef window, const Rect* bounds);
 OSStatus InvalWindowRgn(WindowRef window, RgnHandle region);
 OSStatus ValidWindowRect(WindowRef window, const Rect* bounds);
 OSStatus ValidWindowRgn(WindowRef window, RgnHandle region);
+// The same on the window of the current port
+void InvalRect(const Rect* badRect);
+void InvalRgn(RgnHandle badRgn);
+void ValidRect(const Rect* goodRect);
+void ValidRgn(RgnHandle goodRgn);
 
 // A window's port (32-bit only)
 CGrafPtr GetWindowPort(WindowRef a);

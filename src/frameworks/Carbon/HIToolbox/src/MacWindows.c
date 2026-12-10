@@ -2928,6 +2928,53 @@ OSStatus ValidWindowRgn(WindowRef window, RgnHandle region)
 	return noErr;
 }
 
+// The Window Manager calls of the QuickDraw era that act on the window of the current port. A window's port is its drawing port; a
+// classic caller may also have made the window itself current (a WindowPtr is a GrafPtr in the old interfaces).
+static WindowRef windowOfCurrentPort(void)
+{
+	GrafPtr port;
+
+	GetPort(&port);
+	if (!port)
+		return NULL;
+	WindowRef window = GetWindowFromPort((CGrafPtr) port);
+	if (!window && IsValidWindowPtr((WindowRef) port))
+		window = (WindowRef) port;
+	return window;
+}
+
+void InvalRect(const Rect* badRect)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		InvalWindowRect(window, badRect);
+}
+
+void InvalRgn(RgnHandle badRgn)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		InvalWindowRgn(window, badRgn);
+}
+
+void ValidRect(const Rect* goodRect)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		ValidWindowRect(window, goodRect);
+}
+
+void ValidRgn(RgnHandle goodRgn)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		ValidWindowRgn(window, goodRgn);
+}
+
 void BeginUpdate(WindowRef window)
 {
 	if (IsValidWindowPtr(window))

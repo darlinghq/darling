@@ -60,6 +60,75 @@ main:
 	sub.l a0,d0
 	move.l d0,G_RECORD + R_DSTD(a5)
 
+	| window A in storage of our own
+	move.w #3,G_RECORD + R_STAGE(a5)
+	clr.l -(sp)
+	lea G_WRECA(a5),a0
+	move.l a0,-(sp)
+	move.l a0,G_RECORD + R_STORAGE(a5)
+	pea rect_a(pc)
+	pea title_a(pc)
+	move.w #0x0100,-(sp)		| visible
+	clr.w -(sp)			| documentProc
+	move.l #-1,-(sp)		| in front of all the windows
+	clr.w -(sp)			| no close box
+	clr.l -(sp)
+	.word _NewWindow
+	move.l (sp)+,G_RECORD + R_WIN(a5)
+	lea G_WRECA(a5),a0
+	move.l 16(a0),G_RECORD + R_PORTRECT(a5)
+	move.l 20(a0),G_RECORD + R_PORTRECT + 4(a5)
+	move.l G_RECORD + R_WIN(a5),-(sp)
+	.word _SetPort
+
+	| the update event of the new window
+	move.w #4,G_RECORD + R_STAGE(a5)
+	bsr poll_update
+	move.w d0,G_RECORD + R_FOUND1(a5)
+	beq 1f
+	move.l G_EVENT + 2(a5),G_RECORD + R_EVT1(a5)
+	bsr end_update
+1:
+	| InvalRect: the rectangle is in the update region of the window (its updateRgn field, read from the storage)
+	move.w #5,G_RECORD + R_STAGE(a5)
+	pea inval_rect(pc)
+	.word _InvalRect
+	bsr in_update_rgn
+	move.w d0,G_RECORD + R_FOUND2(a5)
+	bsr poll_update
+	beq 2f
+	bsr end_update
+2:
+	| InvalRect, then ValidRect of the same rectangle: it is not
+	move.w #6,G_RECORD + R_STAGE(a5)
+	pea inval_rect(pc)
+	.word _InvalRect
+	pea inval_rect(pc)
+	.word _ValidRect
+	bsr in_update_rgn
+	move.w d0,G_RECORD + R_FOUND3(a5)
+	bsr poll_update			| the event that InvalRect queued may still come
+	beq 3f
+	bsr end_update
+3:
+	| window B, larger than A, behind all the windows (NIL): A stays the front window
+	move.w #7,G_RECORD + R_STAGE(a5)
+	clr.l -(sp)
+	lea G_WRECB(a5),a0
+	move.l a0,-(sp)
+	pea rect_b(pc)
+	pea title_b(pc)
+	move.w #0x0100,-(sp)
+	clr.w -(sp)
+	clr.l -(sp)			| behind all the windows
+	clr.w -(sp)
+	clr.l -(sp)
+	.word _NewWindow
+	addq.l #4,sp
+	clr.l -(sp)
+	.word _FrontWindow
+	move.l (sp)+,G_RECORD + R_FRONT(a5)
+	move.w #8,G_RECORD + R_STAGE(a5)
 	bsr write_result
 
 	.if HOLD_PASSES
