@@ -108,7 +108,7 @@ endif()
 # classic_launch beside it with no stub archive in the link; cfm_core pairs cfm_front with cfm_classic_stub in order.
 add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
 	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/../Classic/classic_stdfile.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_gestalt.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
 	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
 	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
@@ -306,6 +306,12 @@ target_compile_options(test_cfm_native PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_cfm_native PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_native PRIVATE cfm_core)
 add_test(NAME cfm_native COMMAND test_cfm_native)
+
+add_executable(test_cfm_gestalt ${CFM_DIR}/check_gestalt.c)
+target_compile_options(test_cfm_gestalt PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_gestalt PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_gestalt PRIVATE cfm_core)
+add_test(NAME cfm_gestalt COMMAND test_cfm_gestalt)
 
 add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
 target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
