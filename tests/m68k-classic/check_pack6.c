@@ -634,6 +634,130 @@ static void test_compares(void)
 		&& seen.b_len == 7 && seen.itl2 == NULL && seen.ident_calls == 1);
 }
 
+/* ---- the traps, through the generated glue and the stack the 68k builds ---- */
+
+/* Pushes a call to _Pack6 with the selector on top of the arguments and returns the glue row that serves it, NULL if none */
+static const struct classic_glue *pack6_glue(struct thread *t, uint16_t selector)
+{
+	push16(t, selector);
+	thread_call(t);
+	return classic_glue_find_selector(&env, 0xA9ED, 0, t->sp + 4, 0);
+}
+
+#define STR_AT 0x30000u
+#define BUF_A 0x31000u
+#define BUF_B 0x31100u
+
+static void test_glue(void)
+{
+	struct thread t;
+	const struct classic_glue *g;
+	uint32_t res_at;
+	unsigned sel;
+	static const struct { uint16_t sel; const char *name; } served[] = {
+		{ 0x00, "IUDateString" }, { 0x02, "IUTimeString" }, { 0x04, "IsMetric" }, { 0x06, "GetIntlResource" }, { 0x0A, "IUMagString" },
+		{ 0x0C, "IUMagIDString" }, { 0x0E, "IUDatePString" }, { 0x10, "IUTimePString" }, { 0x14, "IULDateString" }, { 0x16, "IULTimeString" },
+		{ 0x18, "ClearIntlResourceCache" }, { 0x1A, "IUMagPString" }, { 0x1C, "IUMagIDPString" }, { 0x1E, "IUScriptOrder" },
+		{ 0x20, "IULangOrder" }, { 0x22, "IUTextOrder" }, { 0x24, "GetIntlResourceTable" } };
+
+	reset32();
+	thread_init(&t);
+	for (sel = 0; sel < sizeof served / sizeof served[0]; sel++) {
+		thread_init(&t);
+		g = pack6_glue(&t, served[sel].sel);
+		CHECK("the selector finds its routine", g != NULL && !strcmp(g->name, served[sel].name));
+	}
+	thread_init(&t);
+	CHECK("SetIntlResource (8) and the undocumented selector 0x12 are not served", pack6_glue(&t, 0x08) == NULL);
+	thread_init(&t);
+	CHECK("IUMystery", pack6_glue(&t, 0x12) == NULL);
+	thread_init(&t);
+	CHECK("a selector past the last one", pack6_glue(&t, 0x26) == NULL);
+
+	thread_init(&t);
+	push32(&t, T_1946_12_03_0915);
+	push16(&t, 1 << 8);   /* longDate: a Pascal byte is the high byte of its word */
+	push32(&t, STR_AT);
+	g = pack6_glue(&t, 0x00);
+	CHECK("IUDateString is found", g != NULL);
+	memset(gm(STR_AT), 0xEE, 256);
+	g->fn(&env, &t.r);
+	CHECK("IUDateString: the string is in the caller's buffer", !strcmp(show(gm(STR_AT)), "Tuesday, December 3, 1946"));
+	CHECK("the trap returns and pops the selector and the 10 bytes of arguments", pc_of(&t) == RET_ADDR && cg_a(&t.r, 7) == STACK_TOP);
+
+	thread_init(&t);
+	push32(&t, T_1946_12_03_2305_07);
+	push16(&t, 1 << 8);   /* wantSeconds */
+	push32(&t, STR_AT);
+	g = pack6_glue(&t, 0x02);
+	g->fn(&env, &t.r);
+	CHECK("IUTimeString with seconds", !strcmp(show(gm(STR_AT)), "11:05:07 PM") && cg_a(&t.r, 7) == STACK_TOP);
+
+	thread_init(&t);
+	push16(&t, 0xEEEE);
+	res_at = t.sp;
+	g = pack6_glue(&t, 0x04);
+	g->fn(&env, &t.r);
+	CHECK("IsMetric: the Boolean is the high byte of the result word, FALSE for the U.S.", classic_get16(gm(res_at)) == 0 && cg_a(&t.r, 7) == res_at);
+
+	thread_init(&t);
+	push16(&t, 0xEEEE);
+	res_at = t.sp;
+	push32(&t, BUF_A);
+	push32(&t, BUF_B);
+	push16(&t, 7);
+	push16(&t, 9);
+	g = pack6_glue(&t, 0x0A);
+	memset(&seen, 0, sizeof seen);
+	g->fn(&env, &t.r);
+	CHECK("IUMagString: the pointers, the lengths in order, the INTEGER result", classic_get16(gm(res_at)) == 0xFFFF && seen.a == gm(BUF_A)
+		&& seen.b == gm(BUF_B) && seen.a_len == 7 && seen.b_len == 9 && cg_a(&t.r, 7) == res_at);
+
+	thread_init(&t);
+	push16(&t, 0xEEEE);
+	res_at = t.sp;
+	push16(&t, 3);
+	push16(&t, 4);
+	g = pack6_glue(&t, 0x1E);
+	g->fn(&env, &t.r);
+	CHECK("IUScriptOrder is CarbonCore's ScriptOrder, argument order kept", classic_get16(gm(res_at)) == 34 && cg_a(&t.r, 7) == res_at);
+
+	thread_init(&t);
+	push16(&t, 0xEEEE);
+	res_at = t.sp;
+	push16(&t, 5);
+	push16(&t, 6);
+	g = pack6_glue(&t, 0x20);
+	g->fn(&env, &t.r);
+	CHECK("IULangOrder is LanguageOrder", classic_get16(gm(res_at)) == 506);
+
+	thread_init(&t);
+	push16(&t, 0xEEEE);
+	res_at = t.sp;
+	push32(&t, BUF_A);
+	push32(&t, BUF_B);
+	push16(&t, 1);
+	push16(&t, 2);
+	push16(&t, 3);
+	push16(&t, 4);
+	push16(&t, 5);
+	push16(&t, 6);
+	g = pack6_glue(&t, 0x22);
+	memset(&seen, 0, sizeof seen);
+	g->fn(&env, &t.r);
+	CHECK("IUTextOrder is TextOrder with its eight arguments in order", seen.a == gm(BUF_A) && seen.b == gm(BUF_B) && seen.a_len == 1 && seen.b_len == 2
+		&& seen.a_script == 3 && seen.b_script == 4 && seen.a_lang == 5 && seen.b_lang == 6 && classic_get16(gm(res_at)) == 0xFFFF);
+
+	thread_init(&t);
+	push16(&t, 0xEEEE);
+	push16(&t, 0xEEEE);
+	res_at = t.sp;
+	push16(&t, 0);
+	g = pack6_glue(&t, 0x06);
+	g->fn(&env, &t.r);
+	CHECK("GetIntlResource takes an INTEGER and returns a handle", g != NULL && cg_a(&t.r, 7) == res_at);
+}
+
 int main(void)
 {
 	load_resources();
@@ -644,6 +768,7 @@ int main(void)
 	test_dates_24();
 	test_tables();
 	test_compares();
+	test_glue();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	else
