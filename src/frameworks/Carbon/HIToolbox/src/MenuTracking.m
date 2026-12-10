@@ -256,8 +256,9 @@ enum {
 	kBarHeight = 22,
 	kItemHeight = 19,
 	kMenuPadding = 4,
-	kMarkColumn = 22,
-	kTitleExtra = 18,
+	kMarkColumn = 21,
+	kTitleExtra = 22,
+	kBarLeading = 10,
 	kMaxLevels = 10,
 };
 
@@ -401,6 +402,7 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 {
 	ItemCount count = _HIMenuItemCount(menu);
 	CGFloat maxText = 0, maxKey = 0, y = kMenuPadding;
+	bool anySubmenu = false;
 	SInt16 separatorHeight = 12;
 
 	GetThemeMenuSeparatorHeight(&separatorHeight);
@@ -424,6 +426,9 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 			item->height = kItemHeight;
 			CGFloat w = textWidth(info.title) + info.indent * 12;
 
+			if (info.submenu)
+				anySubmenu = true;
+
 			if (w > maxText)
 				maxText = w;
 			CFStringRef key = copyKeyEquivalentText(&info);
@@ -439,7 +444,15 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 		}
 		y += item->height;
 	}
-	layout->width = ceil(kMarkColumn + maxText + (maxKey > 0 ? 24 + maxKey : 0) + 22);
+	// right of the widest title: 20 points; with key equivalents 23 points, the keys and 9 points; with a submenu
+	// arrow its column of 39 points
+	CGFloat trailing = 20;
+
+	if (maxKey > 0 && 23 + maxKey + 9 > trailing)
+		trailing = 23 + maxKey + 9;
+	if (anySubmenu && trailing < 39)
+		trailing = 39;
+	layout->width = ceil(kMarkColumn + maxText + trailing);
 	if (layout->width < 80)
 		layout->width = 80;
 	layout->height = y + kMenuPadding;
@@ -479,7 +492,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 
 		bool selected = itemInfo.state == kThemeMenuSelected;
 		CGFloat gray = selected ? 1 : 0;
-		CGFloat alpha = disabled ? 0.35 : (selected ? 1 : 0.9);
+		CGFloat alpha = disabled ? 0.247 : (selected ? 1 : 0.847);
 		CGFloat mid = position->top + position->height / 2;
 
 		if (info.mark)
@@ -495,7 +508,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 
 		if (key)
 		{
-			drawText(ctx, key, layout->width - (info.submenu ? 28 : 12), mid, gray, alpha, true);
+			drawText(ctx, key, layout->width - (info.submenu ? 30 : 9), mid, gray, alpha, true);
 			CFRelease(key);
 		}
 	}
@@ -525,7 +538,7 @@ static ItemCount copyBarTitles(struct BarTitle** outTitles)
 	MenuRef* menus;
 	ItemCount count = _HICopyMenuBarMenus(&menus);
 	struct BarTitle* titles = calloc(count + 1, sizeof(struct BarTitle));
-	CGFloat x = 8;
+	CGFloat x = kBarLeading;
 
 	for (ItemCount i = 0; i < count; i++)
 	{
@@ -568,7 +581,7 @@ static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles,
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
 		HIThemeDrawMenuTitle(&bounds, &titleRect, &titleInfo, ctx, kHIThemeOrientationInverted, &label);
-		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.35 : 1, false);
+		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.247 : 0.847, false);
 	}
 }
 
