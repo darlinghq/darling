@@ -73,6 +73,7 @@ struct QDPort {
 	PixMapPtr pixMapPtr; // the master pointer PixMapHandle points at
 	Ptr pixels;
 	Boolean ownsPixels;      // the port frees its pixels (not for those of NewGWorldFromPtr)
+	Boolean screenMapped;    // a window port whose pixels are the main display's memory (QDScreen.c): pixels is the display's origin, rowBytes its row size
 	size_t length;
 	size_t rowBytes;
 	int lockCount;
@@ -120,6 +121,11 @@ extern GrafPtr gCurrentPort;
 extern QDErr gQDError;
 
 QD_HIDDEN void QDPortInitState(struct QDPort *port);
+// The window ports of a classic application are the main display\x27s memory (QDScreen.c)
+QD_HIDDEN void QDPortUpdateScreenMapping(struct QDPort *port);
+QD_HIDDEN void QDPortUnmapScreen(struct QDPort *port);
+QD_HIDDEN void QDPortFreePixels(struct QDPort *port);
+QD_HIDDEN Ptr QDPortOriginPixels(const struct QDPort *port);
 QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
 QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);

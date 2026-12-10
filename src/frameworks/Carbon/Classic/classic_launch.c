@@ -351,6 +351,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	if (l->img.addr24)
 		place_screen_block(&ch, host);
+	else if (host->find_routine)
+		cfm_host_window_ports_on_screen(host);
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
