@@ -4,6 +4,7 @@
 #ifndef DARLING_APPLEARCHIVE_H
 #define DARLING_APPLEARCHIVE_H
 
+#include <stdint.h>
 #include <sys/types.h>
 
 #ifdef __cplusplus
@@ -11,9 +12,13 @@ extern "C" {
 #endif
 
 typedef struct AAByteStream_impl *AAByteStream;
+typedef uint64_t AAFlagSet;
 
 AAByteStream AAFileStreamOpenWithFD(int fd, int automatic_close);
 AAByteStream AAFileStreamOpenWithPath(const char *path, int open_flags, mode_t open_mode);
+
+AAByteStream AADecompressionInputStreamOpen(AAByteStream compressed_stream, AAFlagSet flags,
+    int n_threads);
 
 ssize_t AAByteStreamRead(AAByteStream stream, void *buffer, size_t count);
 ssize_t AAByteStreamPRead(AAByteStream stream, void *buffer, size_t count, off_t offset);

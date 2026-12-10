@@ -1,29 +1,73 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
 
-#include <AppleArchive/AppleArchive.h>
+#include "byte_stream.h"
 #include <errno.h>
 #include <fcntl.h>
-#include <stdbool.h>
 #include <stdlib.h>
 #include <unistd.h>
 
-struct AAByteStream_impl {
+struct file_stream {
+	struct AAByteStream_impl base;
 	int fd;
 	bool owns_fd;
-	bool cancelled;
+};
+
+static ssize_t file_read(AAByteStream stream, void *buffer, size_t count)
+{
+	return read(((struct file_stream *)stream)->fd, buffer, count);
+}
+
+static ssize_t file_pread(AAByteStream stream, void *buffer, size_t count, off_t offset)
+{
+	return pread(((struct file_stream *)stream)->fd, buffer, count, offset);
+}
+
+static ssize_t file_write(AAByteStream stream, const void *buffer, size_t count)
+{
+	return write(((struct file_stream *)stream)->fd, buffer, count);
+}
+
+static ssize_t file_pwrite(AAByteStream stream, const void *buffer, size_t count, off_t offset)
+{
+	return pwrite(((struct file_stream *)stream)->fd, buffer, count, offset);
+}
+
+static off_t file_seek(AAByteStream stream, off_t offset, int whence)
+{
+	return lseek(((struct file_stream *)stream)->fd, offset, whence);
+}
+
+static int file_close(AAByteStream stream)
+{
+	struct file_stream *file = (struct file_stream *)stream;
+	int fd = file->fd;
+	bool owns_fd = file->owns_fd;
+	free(file);
+	return owns_fd ? close(fd) : 0;
+}
+
+static const struct aa_byte_stream_ops file_ops = {
+	.read = file_read,
+	.pread = file_pread,
+	.write = file_write,
+	.pwrite = file_pwrite,
+	.seek = file_seek,
+	.close = file_close,
 };
 
 AAByteStream AAFileStreamOpenWithFD(int fd, int automatic_close)
 {
-	AAByteStream stream = malloc(sizeof(*stream));
-	if (stream) {
-		*stream = (struct AAByteStream_impl) {
-			.fd = fd,
-			.owns_fd = automatic_close != 0,
-		};
-	}
-	return stream;
+	struct file_stream *file = malloc(sizeof(*file));
+	if (!file)
+		return NULL;
+
+	*file = (struct file_stream) {
+		.base = { .ops = &file_ops },
+		.fd = fd,
+		.owns_fd = automatic_close != 0,
+	};
+	return &file->base;
 }
 
 AAByteStream AAFileStreamOpenWithPath(const char *path, int open_flags, mode_t open_mode)
@@ -39,52 +83,4 @@ AAByteStream AAFileStreamOpenWithPath(const char *path, int open_flags, mode_t o
 		errno = error;
 	}
 	return stream;
-}
-
-static bool byte_stream_cancelled(AAByteStream stream)
-{
-	// QUIRK: On macOS 26.7.3, a read after cancellation returns -1 without
-	// changing errno. Covered by tests/applearchive-file-streams.c.
-	return __atomic_load_n(&stream->cancelled, __ATOMIC_RELAXED);
-}
-
-ssize_t AAByteStreamRead(AAByteStream stream, void *buffer, size_t count)
-{
-	return byte_stream_cancelled(stream) ? -1 : read(stream->fd, buffer, count);
-}
-
-ssize_t AAByteStreamPRead(AAByteStream stream, void *buffer, size_t count, off_t offset)
-{
-	return byte_stream_cancelled(stream) ? -1 : pread(stream->fd, buffer, count, offset);
-}
-
-ssize_t AAByteStreamWrite(AAByteStream stream, const void *buffer, size_t count)
-{
-	return byte_stream_cancelled(stream) ? -1 : write(stream->fd, buffer, count);
-}
-
-ssize_t AAByteStreamPWrite(AAByteStream stream, const void *buffer, size_t count, off_t offset)
-{
-	return byte_stream_cancelled(stream) ? -1 : pwrite(stream->fd, buffer, count, offset);
-}
-
-off_t AAByteStreamSeek(AAByteStream stream, off_t offset, int whence)
-{
-	return byte_stream_cancelled(stream) ? -1 : lseek(stream->fd, offset, whence);
-}
-
-void AAByteStreamCancel(AAByteStream stream)
-{
-	__atomic_store_n(&stream->cancelled, true, __ATOMIC_RELAXED);
-}
-
-int AAByteStreamClose(AAByteStream stream)
-{
-	if (!stream)
-		return 0;
-
-	int fd = stream->fd;
-	bool owns_fd = stream->owns_fd;
-	free(stream);
-	return owns_fd ? close(fd) : 0;
 }
