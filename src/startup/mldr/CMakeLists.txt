@@ -466,6 +466,15 @@ endif()
 # <source>/build, which is where a plain `cmake -S . -B build` of FEX puts it.
 option(WITH_FEXCORE "Build the FEX emulator backend, libdarling-fexcore.so (aarch64 hosts only)" OFF)
 
+if (WITH_DYNARMIC)
+	if (NOT IS_ABSOLUTE "${DYNARMIC_SOURCE_DIR}" OR NOT EXISTS "${DYNARMIC_SOURCE_DIR}/CMakeLists.txt")
+		message(FATAL_ERROR "WITH_DYNARMIC needs -DDYNARMIC_SOURCE_DIR=<absolute path to an x86sim/dynarmic checkout>")
+	endif()
+	add_subdirectory(emu/arm64)
+	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c)
+	target_link_libraries(mldr PRIVATE atomic)
+endif()
+
 # The PowerPC backend, libdarling-ppc.so: Dolphin's PowerPC interpreter (src/external/dolphin-ppc, from
 # darlinghq/darling-dolphin-ppc) behind the interface of emu/ppc/emu_ppc_backend.h. mldr loads it when it runs a
 # PowerPC program (emu/ppc/emu_ppc.c), so that mldr itself does not depend on the C++ library.

@@ -251,7 +251,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	if (lr->emulated_x86_64)
 		target_elfcalls = emu_elfcalls_get_trampoline_table(&_elfcalls);
 #endif
-	elfcalls_value = (unsigned long)(uintptr_t)target_elfcalls;
+	elfcalls_value = lr->emulated_arm64 ? 0 : (unsigned long)(uintptr_t)target_elfcalls;
 #endif
 	snprintf(elfcalls, sizeof(elfcalls), "elf_calls=%lx", elfcalls_value);
 	elfcalls_user = kernfd_user - sizeof(elfcalls);
@@ -298,10 +298,13 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	applep_contents[3] = NULL;
 #endif
 
+	if (lr->emulated_arm64)
+		sp = (user_long_t*)((uintptr_t)sp & ~(uintptr_t)15);
 	lr->stack_top = (unsigned long) sp;
 
-	// XXX: skip this for static executables, but we don't support them anyway...
-	if (__put_user((user_long_t) lr->mh, sp++))
+	// XNU bsd/kern/kern_exec.c pushes the Mach header only if it loaded
+	// a dynamic linker. Emulated ARM64 currently starts static images.
+	if (!lr->emulated_arm64 && __put_user((user_long_t) lr->mh, sp++))
 	{
 		fprintf(stderr, "Failed to copy mach header address to stack\n");
 		exit(1);

@@ -1,0 +1,245 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "emu_arm64_backend.h"
+
+#include <algorithm>
+#include <ctime>
+#include <new>
+#include <optional>
+
+#include <dynarmic/interface/A64/a64.h>
+#include <dynarmic/interface/exclusive_monitor.h>
+
+namespace A64 = Dynarmic::A64;
+
+namespace {
+
+constexpr uint32_t counter_frequency = 1000000000;
+constexpr size_t instruction_cache_line = 64;
+
+class Callbacks final : public A64::UserCallbacks {
+public:
+	explicit Callbacks(const darling_emu_arm64_memory& callbacks) : memory(callbacks) {}
+
+	A64::Jit* jit = nullptr;
+	std::optional<darling_emu_arm64_exit> event;
+	uint64_t tpidr = 0;
+	uint64_t tpidrro = 0;
+
+	std::optional<uint32_t> MemoryReadCode(uint64_t address) override
+	{
+		uint32_t instruction;
+		if (memory.read(memory.context, address, &instruction, sizeof(instruction), true))
+			return instruction;
+		return std::nullopt;
+	}
+
+	uint8_t MemoryRead8(uint64_t addr) override { return read<uint8_t>(addr); }
+	uint16_t MemoryRead16(uint64_t addr) override { return read<uint16_t>(addr); }
+	uint32_t MemoryRead32(uint64_t addr) override { return read<uint32_t>(addr); }
+	uint64_t MemoryRead64(uint64_t addr) override { return read<uint64_t>(addr); }
+	A64::Vector MemoryRead128(uint64_t addr) override { return read<A64::Vector>(addr); }
+
+	void MemoryWrite8(uint64_t addr, uint8_t value) override { write(addr, value); }
+	void MemoryWrite16(uint64_t addr, uint16_t value) override { write(addr, value); }
+	void MemoryWrite32(uint64_t addr, uint32_t value) override { write(addr, value); }
+	void MemoryWrite64(uint64_t addr, uint64_t value) override { write(addr, value); }
+	void MemoryWrite128(uint64_t addr, A64::Vector value) override { write(addr, value); }
+
+	bool MemoryWriteExclusive8(uint64_t addr, uint8_t value, uint8_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive16(uint64_t addr, uint16_t value, uint16_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive32(uint64_t addr, uint32_t value, uint32_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive64(uint64_t addr, uint64_t value, uint64_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive128(uint64_t addr, A64::Vector value, A64::Vector expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+
+	void CallSVC(uint32_t immediate) override
+	{
+		stop(DARLING_EMU_ARM64_SVC, jit->GetPC() - 4, immediate);
+	}
+
+	void ExceptionRaised(uint64_t pc, A64::Exception exception) override
+	{
+		switch (exception) {
+		case A64::Exception::NoExecuteFault:
+			stop(DARLING_EMU_ARM64_FETCH_FAULT, pc);
+			break;
+		case A64::Exception::Breakpoint:
+			stop(DARLING_EMU_ARM64_BREAKPOINT, pc);
+			break;
+		default:
+			stop(DARLING_EMU_ARM64_ILLEGAL, pc);
+			break;
+		}
+	}
+
+	void InterpreterFallback(uint64_t pc, size_t) override
+	{
+		stop(DARLING_EMU_ARM64_ILLEGAL, pc);
+	}
+
+	void InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address) override
+	{
+		if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU)
+			jit->InvalidateCacheRange(address & ~(instruction_cache_line - 1), instruction_cache_line);
+		else
+			jit->ClearCache();
+	}
+
+	void AddTicks(uint64_t) override {}
+	uint64_t GetTicksRemaining() override { return 0; }
+
+	uint64_t GetCNTPCT() override
+	{
+		timespec ts{};
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return static_cast<uint64_t>(ts.tv_sec) * counter_frequency + ts.tv_nsec;
+	}
+
+private:
+	darling_emu_arm64_memory memory;
+
+	void stop(darling_emu_arm64_stop reason, uint64_t address, uint32_t immediate = 0,
+		Dynarmic::HaltReason halt = Dynarmic::HaltReason::UserDefined1)
+	{
+		if (!event)
+			event = darling_emu_arm64_exit{reason, immediate, address};
+		jit->HaltExecution(halt);
+	}
+
+	template<typename T>
+	T read(uint64_t address)
+	{
+		T data{};
+		if (!event && !memory.read(memory.context, address, &data, sizeof(T), false))
+			stop(DARLING_EMU_ARM64_READ_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+		return data;
+	}
+
+	template<typename T>
+	void write(uint64_t address, const T& data)
+	{
+		if (!event && !memory.write(memory.context, address, &data, sizeof(T)))
+			stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+	}
+
+	template<typename T>
+	bool exchange(uint64_t address, const T& data, const T& expected)
+	{
+		if (event)
+			return false;
+		const auto result = memory.compare_exchange(memory.context, address, &expected, &data, sizeof(T));
+		if (result == DARLING_EMU_ARM64_EXCHANGE_FAULT)
+			stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+		return result == DARLING_EMU_ARM64_EXCHANGED;
+	}
+};
+
+A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& monitor)
+{
+	A64::UserConfig config{};
+	config.callbacks = &callbacks;
+	config.global_monitor = &monitor;
+	config.tpidr_el0 = &callbacks.tpidr;
+	config.tpidrro_el0 = &callbacks.tpidrro;
+	config.cntfrq_el0 = counter_frequency;
+	config.check_halt_on_memory_access = true;
+	config.enable_cycle_counting = false;
+	return config;
+}
+
+} // namespace
+
+struct darling_emu_arm64 {
+	Callbacks callbacks;
+	Dynarmic::ExclusiveMonitor monitor{1};
+	A64::Jit jit;
+
+	explicit darling_emu_arm64(const darling_emu_arm64_memory& memory)
+		: callbacks(memory), jit(config_for(callbacks, monitor))
+	{
+		callbacks.jit = &jit;
+	}
+};
+
+uint32_t darling_emu_arm64_abi_version(void)
+{
+	return DARLING_EMU_ARM64_ABI_VERSION;
+}
+
+darling_emu_arm64* darling_emu_arm64_create(const darling_emu_arm64_memory* memory)
+{
+	if (!memory || !memory->read || !memory->write || !memory->compare_exchange)
+		return nullptr;
+	try {
+		return new darling_emu_arm64(*memory);
+	} catch (const std::bad_alloc&) {
+		return nullptr;
+	}
+}
+
+void darling_emu_arm64_destroy(darling_emu_arm64* cpu)
+{
+	delete cpu;
+}
+
+darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
+{
+	auto& jit = cpu->jit;
+	auto& callbacks = cpu->callbacks;
+	callbacks.event.reset();
+	callbacks.tpidr = state->tpidr;
+	callbacks.tpidrro = state->tpidrro;
+	jit.SetPC(state->pc);
+	jit.SetSP(state->sp);
+	jit.SetPstate(state->pstate);
+	jit.SetFpcr(state->fpcr);
+	jit.SetFpsr(state->fpsr);
+	for (size_t i = 0; i < 31; ++i)
+		jit.SetRegister(i, state->x[i]);
+	for (size_t i = 0; i < 32; ++i)
+		jit.SetVector(i, {state->v[i][0], state->v[i][1]});
+
+	do {
+		jit.Run();
+	} while (!callbacks.event);
+
+	jit.ClearExclusiveState();
+	state->pc = jit.GetPC();
+	state->sp = jit.GetSP();
+	state->pstate = jit.GetPstate();
+	state->fpcr = jit.GetFpcr();
+	state->fpsr = jit.GetFpsr();
+	state->tpidr = callbacks.tpidr;
+	state->tpidrro = callbacks.tpidrro;
+	const auto registers = jit.GetRegisters();
+	std::copy(registers.begin(), registers.end(), state->x);
+	for (size_t i = 0; i < 32; ++i) {
+		const auto value = jit.GetVector(i);
+		std::copy(value.begin(), value.end(), state->v[i]);
+	}
+	return *callbacks.event;
+}
+
+void darling_emu_arm64_invalidate(darling_emu_arm64* cpu, uint64_t address, size_t size)
+{
+	if (size)
+		cpu->jit.InvalidateCacheRange(address, size);
+}
