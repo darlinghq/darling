@@ -146,6 +146,16 @@ add_test(NAME cfm_m68k_call COMMAND test_cfm_m68k_call)
 set_tests_properties(cfm_m68k_call PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77 TIMEOUT 60)
 
+if (TARGET classic_cfm68k_marshal)
+	add_executable(test_cfm_m68k_imports ${M68K_ROOT}/tests/ppc-cfm/check_m68k_imports.c)
+	target_compile_options(test_cfm_m68k_imports PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+	target_include_directories(test_cfm_m68k_imports PRIVATE ${M68K_ROOT}/tests/ppc-cfm)
+	target_link_libraries(test_cfm_m68k_imports PRIVATE cfm_m68k)
+	add_test(NAME cfm_m68k_imports COMMAND test_cfm_m68k_imports)
+	set_tests_properties(cfm_m68k_imports PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
+
 # The proof of task C2: PowerPC code (the main of tests/ppc-cfm/call68k_main.s, assembled by the ppc toolchain's as) calls an
 # exported routine of a CFM-68K library through one bridge routine, on the PowerPC interpreter of the harness
 # tests/ppc-cfm/pefrun.c and this engine. It exits 77 without the assembler, so it is registered where the toolchain is

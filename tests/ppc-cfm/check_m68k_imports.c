@@ -15,6 +15,8 @@
 #include "cfm_test.h"
 
 #include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #define STACK_SZ 0x10000u
 
@@ -86,7 +88,16 @@ static struct cfm_bridge_env br_env = {
 };
 
 /* Host-side mock dispatcher substituting for non-PPC native Mach-O callees during host unit testing. */
-static struct { int calls, fail_next, disposed; uint32_t disp_thread; } disp;
+static struct {
+	int calls, fail_next, c_mix_ok, c_var_ok, disposed;
+	uint8_t c_mix_b0;
+	uint16_t c_mix_b1;
+	uint32_t c_mix_b2, c_mix_flt;
+	uint64_t c_mix_dbl;
+	uint8_t c_mix_agg[8];
+	uint32_t var_fixed, var_extra_i, disp_thread;
+	uint64_t var_extra_d;
+} disp;
 
 static enum cfm_m68k_status test_dispatch(void *ctx, const char *lib, const char *sym, uint32_t target,
 	const struct cfm_m68k_arg *args, unsigned nargs, uint32_t sp_after_args, uint32_t hidden_ptr,
@@ -135,6 +146,59 @@ static enum cfm_m68k_status test_dispatch(void *ctx, const char *lib, const char
 		return CFM_M68K_OK;
 	}
 	if (strcmp(sym, "p_byptr") == 0 && nargs == 2) {
+		uint8_t abuf[8];
+		uint32_t sum_lo;
+		if (cfm_m68k_read_guest(&eng, args[1].scalar, abuf, 8, err) != CFM_M68K_OK)
+			return err->status;
+		sum_lo = (uint32_t)(((uint32_t)abuf[4] << 24 | (uint32_t)abuf[5] << 16
+			| (uint32_t)abuf[6] << 8 | abuf[7]) + args[0].scalar);
+		w32(out->bytes, (uint32_t)abuf[0] << 24 | (uint32_t)abuf[1] << 16 | (uint32_t)abuf[2] << 8 | abuf[3]);
+		w32(out->bytes + 4, sum_lo);
+		out->size = 8;
+		return CFM_M68K_OK;
+	}
+	if (strcmp(sym, "c_mix") == 0 && nargs == 6) {
+		disp.c_mix_b0 = (uint8_t)args[0].scalar;
+		disp.c_mix_b1 = (uint16_t)args[1].scalar;
+		disp.c_mix_b2 = args[2].scalar;
+		disp.c_mix_flt = args[3].scalar;
+		disp.c_mix_dbl = args[4].f64;
+		memcpy(disp.c_mix_agg, args[5].bytes, 8);
+		disp.c_mix_ok = 1;
+		out->scalar = 0xCAFEu;
+		return CFM_M68K_OK;
+	}
+	if (strcmp(sym, "c_d0_bytes") == 0 && nargs == 0) {
+		out->bytes[0] = 0xABu;
+		out->bytes[1] = 0xCDu;
+		out->size = 2;
+		return CFM_M68K_OK;
+	}
+	if (strcmp(sym, "c_hidden_struct") == 0 && nargs == 1) {
+		uint32_t v = args[0].scalar;
+		(void)hidden_ptr;
+		w32(out->bytes, v);
+		w32(out->bytes + 4, v + 7u);
+		out->size = 8;
+		return CFM_M68K_OK;
+	}
+	if (strcmp(sym, "c_hidden_dbl") == 0 && nargs == 1) {
+		out->f64 = 0x400921FB54442D18ULL;
+		return CFM_M68K_OK;
+	}
+	if (strcmp(sym, "c_var") == 0 && nargs == 1) {
+		uint8_t tail[12];
+		if (cfm_m68k_read_guest(&eng, sp_after_args, tail, 12, err) != CFM_M68K_OK)
+			return err->status;
+		disp.var_fixed = args[0].scalar;
+		disp.var_extra_i = (uint32_t)tail[0] << 24 | (uint32_t)tail[1] << 16 | (uint32_t)tail[2] << 8 | tail[3];
+		disp.var_extra_d = ((uint64_t)tail[4] << 56 | (uint64_t)tail[5] << 48 | (uint64_t)tail[6] << 40
+			| (uint64_t)tail[7] << 32 | (uint64_t)tail[8] << 24 | (uint64_t)tail[9] << 16
+			| (uint64_t)tail[10] << 8 | tail[11]);
+		disp.c_var_ok = 1;
+		out->scalar = disp.var_fixed + disp.var_extra_i;
+		return CFM_M68K_OK;
+	}
 	return CFM_M68K_ERR_DISPATCH;
 }
 
@@ -207,6 +271,21 @@ static size_t build_pef(uint8_t *b, size_t cap, const char *arch4, const uint16_
 		w16(l + exports_at + 10u * i + 8u, 1);
 	}
 	return loader_at + loader_len;
+}
+
+static uint32_t make_hole(void)
+{
+	static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
+	size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+	unsigned i;
+	for (i = 0; i < sizeof where / sizeof where[0]; i++)
+		if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
+			if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
+				return (uint32_t)where[i];
+			munmap((void *)(where[i] - pg), 2 * pg);
+		}
+	return 0;
 }
 
 static void emit(uint16_t *c, size_t *n, uint16_t w) { c[(*n)++] = w; }
@@ -340,6 +419,298 @@ static void test_end_to_end(void)
 	cfm_fragment_free(&frag);
 }
 
+static uint32_t dual_ppc_calls, dual_ppc_last_tvect;
+static uint32_t mock_ppc_call(uint32_t tvect, uint32_t arg)
+{
+	(void)arg;
+	dual_ppc_calls++;
+	dual_ppc_last_tvect = tvect;
+	return 0x55551234u;
+}
+
+static void test_dual_arch(void)
+{
+	static const uint16_t ret_code[] = { 0x2A51u, 0x702Au, 0x4E75u }; /* D0 = 42; RTS */
+	static const uint16_t mrelocs[] = { 0xA000u, 0x0020u, 0x4600u }; /* RelocSetPos 0x20, RelocTVector8 x 1 */
+	uint32_t off0 = 0, ppc_res = 0, m68k_res = 0;
+	uint8_t ppc_file[2048], m68k_file[2048];
+	struct cfm_posix dpos; struct cfm_host dhost;
+	struct cfm_fragment pfrag, mfrag; struct cfm_error err;
+	size_t plen = build_pef(ppc_file, sizeof ppc_file, "pwpc", ret_code, 3, 0x80u, 0x20u, &off0, 1, NULL, 0, NULL, 0, 1);
+	size_t mlen = build_pef(m68k_file, sizeof m68k_file, "m68k", ret_code, 3, 0x80u, 0x20u, &off0, 1, NULL, 0, mrelocs, 3, 1);
+
+	cfm_posix_init(&dpos, hints[1], mock_ppc_call, &dhost);
+	cfm_m68k_attach_dual(&dhost, &eng);
+	CHECK("dual-arch attaches with runs_m68k==0", dhost.runs_m68k == 0 && dhost.m68k_ctx == &eng
+		&& dhost.m68k_call != NULL);
+	CHECK("dual-arch prepares pwpc fragment", cfm_prepare(ppc_file, plen, &dhost, &pfrag, &err) == CFM_OK
+		&& pfrag.arch == PEF_ARCH_PPC);
+	CHECK("dual-arch prepares m68k fragment", cfm_prepare(m68k_file, mlen, &dhost, &mfrag, &err) == CFM_OK
+		&& mfrag.arch == PEF_ARCH_M68K);
+	CHECK("dual-arch cfm_run runs pwpc via host.call",
+		cfm_run(&pfrag, &dhost, 0, &ppc_res, &err) == CFM_OK && ppc_res == 0x55551234u && dual_ppc_calls == 1);
+	CHECK("dual-arch cfm_run runs m68k via host.m68k_call",
+		cfm_run(&mfrag, &dhost, 0, &m68k_res, &err) == CFM_OK && m68k_res == 42u && dual_ppc_calls == 1);
+	cfm_fragment_free(&pfrag);
+	cfm_fragment_free(&mfrag);
+}
+
+static void test_c_conventions_and_guards(void)
+{
+	static const struct cfm_m68k_slot_desc cslots[] = {
+		{ "a", "int8_t", CFM_M68K_KIND_INT, 0, 4, 3, 1, 0 },
+		{ "b", "int16_t", CFM_M68K_KIND_INT, 4, 4, 2, 2, 0 },
+		{ "c", "int32_t", CFM_M68K_KIND_INT, 8, 4, 0, 4, 0 },
+		{ "f", "float", CFM_M68K_KIND_FLOAT, 12, 4, 0, 4, 0 },
+		{ "d", "double", CFM_M68K_KIND_DOUBLE, 16, 8, 0, 8, 0 },
+		{ "s", "agg8", CFM_M68K_KIND_AGGREGATE, 24, 8, 0, 8, 0 },
+		{ "v", "uint32_t", CFM_M68K_KIND_INT, 4, 4, 0, 4, 0 },
+		{ "p", "uint32_t", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 },
+		{ "dur", "uint32_t", CFM_M68K_KIND_INT, 4, 4, 0, 4, 0 },
+		{ "abs", "uint64_t", CFM_M68K_KIND_AGGREGATE, 0, 4, 0, 8, 1 },
+	};
+	static const struct cfm_m68k_import_desc cimps[] = {
+		{ "c_mix", 0, 6, 32, 32, 0, CFM_M68K_CONV_C, CFM_M68K_RES_D0, 4, 0, 0, 0, 0, 0 },
+		{ "c_hidden_struct", 6, 1, 8, 8, 0, CFM_M68K_CONV_C, CFM_M68K_RES_HIDDEN, 8, 0, 0, 0, 0, 0 },
+		{ "c_hidden_dbl", 6, 1, 8, 8, 0, CFM_M68K_CONV_C, CFM_M68K_RES_HIDDEN, 8, 0, 0, 0, 0, 0 },
+		{ "c_var", 7, 1, 4, 0, 1, CFM_M68K_CONV_C, CFM_M68K_RES_D0, 4, 0, 0, 0, 0, 0 },
+		{ "c_d0_bytes", 0, 0, 0, 0, 0, CFM_M68K_CONV_C, CFM_M68K_RES_D0, 2, 0, 0, 0, 0, 0 },
+		{ "p_byptr", 8, 2, 12, 8, 0, CFM_M68K_CONV_PASCAL, CFM_M68K_RES_STACK, 8, 8, 4, 0, 1, 0 },
+	};
+	static const struct cfm_m68k_import_table ctab = { cslots, 10, cimps, 6 };
+	uint32_t s_mix = 0, s_hs = 0, s_hd = 0, s_var = 0, s_d0b = 0, s_pby = 0, s_dup = 0, s_bad = 0;
+
+	cfm_m68k_set_imports(&eng, &ctab);
+	CHECK("c_mix alloc", cfm_m68k_alloc_stub(&eng, "C", "c_mix", 1, NULL, &s_mix) == CFM_M68K_STUB_OK);
+	CHECK("dedup returns identical stub", cfm_m68k_alloc_stub(&eng, "C", "c_mix", 1, NULL, &s_dup) == CFM_M68K_STUB_OK
+		&& s_dup == s_mix);
+	CHECK("c_hidden_struct alloc", cfm_m68k_alloc_stub(&eng, "C", "c_hidden_struct", 2, NULL, &s_hs) == CFM_M68K_STUB_OK);
+	CHECK("c_hidden_dbl alloc", cfm_m68k_alloc_stub(&eng, "C", "c_hidden_dbl", 3, NULL, &s_hd) == CFM_M68K_STUB_OK);
+	CHECK("c_var alloc", cfm_m68k_alloc_stub(&eng, "C", "c_var", 4, NULL, &s_var) == CFM_M68K_STUB_OK);
+	CHECK("c_d0_bytes alloc", cfm_m68k_alloc_stub(&eng, "C", "c_d0_bytes", 5, NULL, &s_d0b) == CFM_M68K_STUB_OK);
+	CHECK("p_byptr alloc", cfm_m68k_alloc_stub(&eng, "P", "p_byptr", 6, NULL, &s_pby) == CFM_M68K_STUB_OK);
+
+	uint8_t *pg = NULL; uint32_t pga = 0, d0 = 0;
+	CHECK("map guest page", host.map(host.ctx, CFM_PAGE_SIZE, &pg, &pga));
+	uint16_t cbuf[64];
+	size_t n = 0;
+	emit(cbuf, &n, 0x2A51u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0xAABBu); emit(cbuf, &n, 0xCCDDu);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x1122u); emit(cbuf, &n, 0x3344u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x0000u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x4000u); emit(cbuf, &n, 0x0000u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x3F80u); emit(cbuf, &n, 0x0000u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0xDEADu); emit(cbuf, &n, 0xBEEFu);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x1234u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x005Au);
+	emit(cbuf, &n, 0x207Cu); emit(cbuf, &n, (uint16_t)(s_mix >> 16)); emit(cbuf, &n, (uint16_t)s_mix);
+	emit(cbuf, &n, 0x4E90u); emit(cbuf, &n, 0x4E75u);
+	store_code_be(pg + 0x300u, cbuf, n);
+	w32(pg + 0x40u, pga + 0x300u); w32(pg + 0x44u, pga);
+	struct cfm_m68k_error merr;
+	CHECK("c_mix executes & pops 32B cleanly",
+		cfm_m68k_call(&eng, pga + 0x40u, NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0xCAFEu
+		&& disp.c_mix_ok && disp.c_mix_b0 == 0x5Au && disp.c_mix_b1 == 0x1234u
+		&& disp.c_mix_b2 == 0xDEADBEEFu && disp.c_mix_flt == 0x3F800000u
+		&& disp.c_mix_dbl == 0x4000000000000000ULL && disp.c_mix_agg[0] == 0x11u && disp.c_mix_agg[7] == 0xDDu);
+
+	/* RES_D0 packs res->bytes when res->size in 1..4 */
+	n = 0; emit(cbuf, &n, 0x2A51u);
+	emit(cbuf, &n, 0x207Cu); emit(cbuf, &n, (uint16_t)(s_d0b >> 16)); emit(cbuf, &n, (uint16_t)s_d0b);
+	emit(cbuf, &n, 0x4E90u); emit(cbuf, &n, 0x4E75u);
+	store_code_be(pg + 0x350u, cbuf, n);
+	w32(pg + 0x58u, pga + 0x350u); w32(pg + 0x5Cu, pga);
+	CHECK("RES_D0 packs big-endian res->bytes when res->size==2",
+		cfm_m68k_call(&eng, pga + 0x58u, NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0xABCDu);
+
+	/* Pascal by_pointer + result_by_pointer */
+	w32(pg + 0x214u, 100u);
+	n = 0; emit(cbuf, &n, 0x2A51u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, (uint16_t)((pga + 0x220u) >> 16)); emit(cbuf, &n, (uint16_t)(pga + 0x220u));
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x0005u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, (uint16_t)((pga + 0x210u) >> 16)); emit(cbuf, &n, (uint16_t)(pga + 0x210u));
+	emit(cbuf, &n, 0x207Cu); emit(cbuf, &n, (uint16_t)(s_pby >> 16)); emit(cbuf, &n, (uint16_t)s_pby);
+	emit(cbuf, &n, 0x4E90u); emit(cbuf, &n, 0x584Fu);
+	emit(cbuf, &n, 0x2039u); emit(cbuf, &n, (uint16_t)((pga + 0x224u) >> 16)); emit(cbuf, &n, (uint16_t)(pga + 0x224u));
+	emit(cbuf, &n, 0x4E75u);
+	store_code_be(pg + 0x480u, cbuf, n);
+	w32(pg + 0x60u, pga + 0x480u); w32(pg + 0x64u, pga);
+	CHECK("Pascal by_pointer + result_by_pointer writes 105",
+		cfm_m68k_call(&eng, pga + 0x60u, NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 105u
+		&& read32(pga + 0x224u) == 105u);
+
+	/* c_hidden_struct & c_hidden_dbl */
+	n = 0; emit(cbuf, &n, 0x2A51u);
+	emit(cbuf, &n, 0x2F2Fu); emit(cbuf, &n, 0x0008u);
+	emit(cbuf, &n, 0x2F2Fu); emit(cbuf, &n, 0x0008u);
+	emit(cbuf, &n, 0x207Cu); emit(cbuf, &n, (uint16_t)(s_hs >> 16)); emit(cbuf, &n, (uint16_t)s_hs);
+	emit(cbuf, &n, 0x4E90u); emit(cbuf, &n, 0x4E74u); emit(cbuf, &n, 0x0008u);
+	store_code_be(pg + 0x380u, cbuf, n);
+	w32(pg + 0x48u, pga + 0x380u); w32(pg + 0x4Cu, pga);
+	uint32_t hs_args[2] = { pga + 0x200u, 42u };
+	CHECK("c_hidden_struct writes 8B & returns hidden_ptr in D0",
+		cfm_m68k_call(&eng, pga + 0x48u, hs_args, 2, 0, &d0, &merr) == CFM_M68K_OK
+		&& d0 == pga + 0x200u && read32(pga + 0x200u) == 42u && read32(pga + 0x204u) == 49u);
+
+	w16(pg + 0x380u + 12u, (uint16_t)(s_hd >> 16));
+	w16(pg + 0x380u + 14u, (uint16_t)s_hd);
+	CHECK("c_hidden_dbl writes IEEE double & returns hidden_ptr in D0",
+		cfm_m68k_call(&eng, pga + 0x48u, hs_args, 2, 0, &d0, &merr) == CFM_M68K_OK
+		&& d0 == pga + 0x200u && read32(pga + 0x200u) == 0x400921FBu && read32(pga + 0x204u) == 0x54442D18u);
+
+	/* Bad hidden_ptr cases incl. nonzero lowmem 0x0100u (kills mut5_oob_lowmem) */
+	uint32_t bad_ptrs[6] = { 0u, 0x0100u, 0xFFFFFFFCu, eng.stubs, eng.region_address, make_hole() };
+	if (bad_ptrs[5] != 0) bad_ptrs[5] -= 4u;
+	unsigned k;
+	for (k = 0; k < 6; k++) {
+		if (k == 5 && bad_ptrs[5] == 0) continue;
+		if (k == 5) w32((uint8_t *)(uintptr_t)bad_ptrs[5], 0x11223344u);
+		int prev_calls = disp.calls;
+		hs_args[0] = bad_ptrs[k];
+		CHECK("bad hidden_ptr faults before dispatch",
+			cfm_m68k_call(&eng, pga + 0x48u, hs_args, 2, 0, &d0, &merr) == CFM_M68K_ERR_FAULT
+			&& disp.calls == prev_calls);
+		if (k == 5)
+			CHECK("straddling RW->PROT_NONE leaves first 4 bytes untouched",
+				read32(bad_ptrs[5]) == 0x11223344u);
+	}
+	uint8_t lbuf[4] = { 1, 2, 3, 4 };
+	CHECK("read_guest rejects lowmem address 0x0100",
+		cfm_m68k_read_guest(&eng, 0x0100u, lbuf, 4, &merr) == CFM_M68K_ERR_FAULT);
+	CHECK("write_guest rejects lowmem address 0x0100",
+		cfm_m68k_write_guest(&eng, 0x0100u, lbuf, 4, &merr) == CFM_M68K_ERR_FAULT);
+	CHECK("call rejects lowmem tvect 0x0100",
+		cfm_m68k_call(&eng, 0x0100u, NULL, 0, 0, &d0, &merr) == CFM_M68K_ERR_FAULT
+		&& merr.pc == 0 && merr.address == 0x0100u);
+	CHECK("read_guest rejects non-stack engine lowmem region",
+		cfm_m68k_read_guest(&eng, eng.stack_top, lbuf, 4, &merr) == CFM_M68K_ERR_FAULT);
+	CHECK("write_guest rejects non-stack engine lowmem region",
+		cfm_m68k_write_guest(&eng, eng.stack_top, lbuf, 4, &merr) == CFM_M68K_ERR_FAULT);
+
+	/* variadic C call */
+	n = 0; emit(cbuf, &n, 0x2A51u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x0000u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x4008u); emit(cbuf, &n, 0x0000u);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x000Au);
+	emit(cbuf, &n, 0x2F3Cu); emit(cbuf, &n, 0x0000u); emit(cbuf, &n, 0x0014u);
+	emit(cbuf, &n, 0x207Cu); emit(cbuf, &n, (uint16_t)(s_var >> 16)); emit(cbuf, &n, (uint16_t)s_var);
+	emit(cbuf, &n, 0x4E90u); emit(cbuf, &n, 0x4FEFu); emit(cbuf, &n, 0x0010u); emit(cbuf, &n, 0x4E75u);
+	store_code_be(pg + 0x400u, cbuf, n);
+	w32(pg + 0x50u, pga + 0x400u); w32(pg + 0x54u, pga);
+	CHECK("c_var reads variadic tail & caller pops stack",
+		cfm_m68k_call(&eng, pga + 0x50u, NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 30u
+		&& disp.c_var_ok && disp.var_fixed == 20u && disp.var_extra_i == 10u
+		&& disp.var_extra_d == 0x4008000000000000ULL);
+
+	char msg[256];
+	disp.fail_next = 1;
+	CHECK("dispatch failure preserves detail and names library & symbol",
+		cfm_m68k_call(&eng, pga + 0x50u, NULL, 0, 0, &d0, &merr) == CFM_M68K_ERR_DISPATCH
+		&& strstr(merr.detail, "injected failure") != NULL
+		&& (cfm_m68k_error_message(&merr, msg, sizeof msg),
+			strstr(msg, "\"c_var\"") != NULL && strstr(msg, "\"C\"") != NULL
+			&& strstr(msg, "injected failure") != NULL));
+
+	static const struct cfm_m68k_slot_desc bad_slots[] = {
+		{ "x", "bad", CFM_M68K_KIND_INT, 0, 4, 0, 4, 2 },
+		{ "y", "oob", CFM_M68K_KIND_INT, 4, 4, 0, 4, 0 },
+		{ "h", "bad_off", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 },
+	};
+	static const struct cfm_m68k_import_desc bad_imps[] = {
+		{ "bad_byptr", 0, 1, 4, 4, 0, CFM_M68K_CONV_PASCAL, CFM_M68K_RES_NONE, 0, 0, 0, 0, 0, 0 },
+		{ "bad_oob", 1, 1, 4, 4, 0, CFM_M68K_CONV_C, CFM_M68K_RES_NONE, 0, 0, 0, 0, 0, 0 },
+		{ "bad_hid_off", 2, 1, 8, 8, 0, CFM_M68K_CONV_C, CFM_M68K_RES_HIDDEN, 8, 0, 0, 0, 0, 0 },
+	};
+	static const struct cfm_m68k_import_table bad_tab = { bad_slots, 3, bad_imps, 3 };
+	cfm_m68k_set_imports(&eng, &bad_tab);
+	CHECK("by_pointer==2 rejected", cfm_m68k_alloc_stub(&eng, "X", "bad_byptr", 0, NULL, &s_bad) == CFM_M68K_STUB_UNKNOWN);
+	CHECK("OOB slot rejected", cfm_m68k_alloc_stub(&eng, "X", "bad_oob", 0, NULL, &s_bad) == CFM_M68K_STUB_UNKNOWN);
+	CHECK("RES_HIDDEN slot offset < 4 rejected",
+		cfm_m68k_alloc_stub(&eng, "X", "bad_hid_off", 0, NULL, &s_bad) == CFM_M68K_STUB_UNKNOWN);
+	cfm_m68k_set_imports(&eng, NULL);
+}
+
+static void test_failures_and_oob_pef(void)
+{
+	static const uint16_t ret[] = { 0x2A51u, 0x4E75u };
+	uint32_t off0 = 0;
+	uint8_t file[2048];
+	struct cfm_fragment frag; struct cfm_error err;
+	char msg[256];
+
+	struct pef_imp_spec unk_lib = { "BogusLib", "Foo", PEF_SYMBOL_TVECT, 0 };
+	size_t n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &unk_lib, 1, NULL, 0, 0);
+	CHECK("unknown library fails loudly naming library",
+		cfm_prepare(file, n, &host, &frag, &err) == CFM_ERR_PEF
+		&& err.miss.reason == CFM_MISS_LIBRARY
+		&& (cfm_miss_message(&err.miss, msg, sizeof msg), strstr(msg, "BogusLib") != NULL));
+
+	static const struct fake_sym all_syms[] = {
+		{ "libSystem", "write", 0x22220009u },
+		{ "CarbonCore", "MPCreateTask", 0x2222000Au },
+		{ "CarbonCore", "NewThread", 0x2222000Bu },
+		{ "NavigationServices", "NavGetFile", 0x2222000Cu },
+		{ "HIToolbox", "ModalDialog", 0x2222000Du },
+		{ "HIToolbox", "TrackControl", 0x2222000Eu },
+	};
+	fake_syms = all_syms; n_fake_syms = sizeof all_syms / sizeof all_syms[0];
+
+	struct pef_imp_spec stdc_wr = { "StdCLib", "write", PEF_SYMBOL_TVECT, 0 };
+	n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &stdc_wr, 1, NULL, 0, 0);
+	CHECK("unmarshalled StdCLib write fails with CFM_MISS_MARSHAL",
+		cfm_prepare(file, n, &host, &frag, &err) == CFM_ERR_PEF
+		&& err.miss.reason == CFM_MISS_MARSHAL
+		&& (cfm_miss_message(&err.miss, msg, sizeof msg),
+			strstr(msg, "write") != NULL && strstr(msg, "StdCLib") != NULL));
+
+	/* All required callback & Mixed Mode refusals on CFM-68K (Finding 2) */
+	static const struct { const char *lib, *sym; } cb_cases[] = {
+		{ "NavigationLib", "NavGetFile" },
+		{ "InterfaceLib", "ModalDialog" },
+		{ "InterfaceLib", "TrackControl" },
+		{ "InterfaceLib", "NewRoutineDescriptor" },
+		{ "InterfaceLib", "CallUniversalProc" },
+		{ "CarbonLib", "MPCreateTask" },
+		{ "ThreadsLib", "NewThread" },
+	};
+	unsigned ci;
+	for (ci = 0; ci < sizeof cb_cases / sizeof cb_cases[0]; ci++) {
+		struct pef_imp_spec imp = { cb_cases[ci].lib, cb_cases[ci].sym, PEF_SYMBOL_TVECT, 0 };
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &imp, 1, NULL, 0, 0);
+		CHECK("CFM-68K callback/Mixed Mode import refused with CFM_MISS_CALLBACK",
+			cfm_prepare(file, n, &host, &frag, &err) == CFM_ERR_PEF
+			&& err.miss.reason == CFM_MISS_CALLBACK);
+	}
+
+	struct pef_imp_spec nav_imp = { "NavigationLib", "NavLoad", PEF_SYMBOL_TVECT, 0 };
+	n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &nav_imp, 1, NULL, 0, 0);
+	w32(file + 128u + 4u + 0x80u + 56u + 12u, 99u);
+	CHECK("OOB PEF import count rejected before prepare",
+		cfm_prepare(file, n, &host, &frag, &err) == CFM_ERR_PEF);
+}
+
+static void test_stub_capacity(void)
+{
+	struct cfm_m68k cap_eng;
+	struct cfm_m68k_error merr;
+	static const struct cfm_m68k_slot_desc sl = { "x", "int", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 };
+	static const struct cfm_m68k_import_desc im = { "NavLoad", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
+		CFM_M68K_RES_STACK, 2, 0, 2, 0, 0, 0 };
+	static const struct cfm_m68k_import_table tb = { &sl, 1, &im, 1 };
+	uint32_t stub = 0, limit = 0x10000u / 2u - CFM_M68K_FIRST_NATIVE, k;
+
+	CHECK("open capacity engine", cfm_m68k_open(&cap_eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK);
+	cfm_m68k_set_imports(&cap_eng, &tb);
+	for (k = 0; k < limit; k++) {
+		if (cfm_m68k_alloc_stub(&cap_eng, "NavigationLib", "NavLoad", k + 1u, NULL, &stub) != CFM_M68K_STUB_OK)
+			break;
+	}
+	CHECK("allocates full native stub page capacity (32512)", k == limit);
+	CHECK("next distinct stub returns CFM_M68K_STUB_MEMORY",
+		cfm_m68k_alloc_stub(&cap_eng, "NavigationLib", "NavLoad", limit + 9u, NULL, &stub) == CFM_M68K_STUB_MEMORY);
+	cfm_m68k_close(&cap_eng);
+}
+
 int main(void)
 {
 	struct cfm_m68k_error merr;
@@ -361,6 +732,10 @@ int main(void)
 
 	test_end_to_end();
 	test_dual_arch();
+	test_c_conventions_and_guards();
+	test_failures_and_oob_pef();
+	test_stub_capacity();
+
 	cfm_m68k_close(&eng);
 	printf("%d/%d checks passed\n", checks - failures, checks);
 	return failures ? 1 : 0;
