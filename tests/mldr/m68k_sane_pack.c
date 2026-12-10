@@ -526,6 +526,24 @@ static void test_decimal(void)
 	check(fp2(FC | 0x09, A, B) && rd64(B) == 12000u, "FDEC2C 12e3");
 }
 
+// The decimal to binary conversions are rounded to the rounding precision too, those to the integers are not
+static void test_decimal_precision(void)
+{
+	setenv_(PSGL);
+	wr_dec(A, 0, -1, "1");
+	check(fp2(FX | 0x09, A, B) && eq_x(rd_x(B), (x80){ 0x3FFBu, 0xCCCCCD0000000000ULL }) && env() == (PSGL | XINEX), "FDEC2X 1e-1 under single precision");
+	setenv_(PSGL);
+	check(fp2(FD | 0x09, A, B) && rd64(B) == 0x3FB99999A0000000ULL && env() == (PSGL | XINEX), "FDEC2D 1e-1 under single precision is the single 0.1");
+	setenv_(PDBL);
+	check(fp2(FX | 0x09, A, B) && eq_x(rd_x(B), (x80){ 0x3FFBu, 0xCCCCCCCCCCCCD000ULL }) && env() == (PDBL | XINEX), "FDEC2X 1e-1 under double precision");
+	setenv_(PDBL);
+	check(fp2(FS | 0x09, A, B) && rd32(B) == 0x3DCCCCCDu, "FDEC2S 1e-1 under double precision is rounded once");
+	wr_dec(A, 0, 0, "16777217");
+	setenv_(PSGL);
+	check(fp2(FL | 0x09, A, B) && rd32(B) == 16777217u && env() == PSGL, "FDEC2L 16777217 under single precision is exact");
+	setenv_(0);
+}
+
 static void test_elems(void)
 {
 	struct { uint16_t op; x80 in; x80 want; const char* what; } t[] = {
@@ -809,6 +827,7 @@ int main(void)
 		test_environment();
 		test_halts();
 		test_decimal();
+		test_decimal_precision();
 		test_elems();
 		test_scanners();
 		test_formatter_and_c_scanner();
