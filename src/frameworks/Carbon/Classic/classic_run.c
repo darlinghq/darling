@@ -315,6 +315,19 @@ static uint32_t trap_site(const struct run *r, const struct tstate *t, const str
 	return w != NULL && (classic_get16(w) & 0xF000) == 0xA000 ? ret - 2 : 0;
 }
 
+/* The pc that an exception stacked, from the frame the engine pushed at the stack pointer of the stub of the vector: the status register
+   is at 0 and the pc at 2 (a 68010 and later add a format word after the pc). The dispatcher ends at the stub of vector 10 with the frame
+   it made (classic_dispatch.s: status register, a word, pc), so the pc of an A-line instruction in user mode is at 4. The engine does not
+   raise the address and bus errors (vectors 2 and 3, whose 68000 frame differs: MOIRA_EMULATE_ADDRESS_ERROR is off), so they are not
+   handled here. 0 when the stack is not readable. */
+static uint32_t exception_pc(const struct run *r, const struct tstate *t, unsigned vector)
+{
+	uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7), off = vector == CLASSIC_LINE_A_VECTOR ? 4 : 2;
+	const uint8_t *p = sp <= UINT32_MAX - off ? guest_word(r, sp + off) : NULL;
+
+	return p != NULL ? classic_get32(p) : 0;
+}
+
 static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 {
 	const struct classic_launch *l = r->l;
@@ -322,10 +335,15 @@ static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 	uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc)), site;
 	char at[48];
 
-	if (st != NULL && st->kind == CLASSIC_STUB_VECTOR)
-		fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u at pc 0x%08x, which nothing handles\n",
-			r->path, st->index, pc);
-	else if (st != NULL && st->name != NULL && (site = trap_site(r, t, st)) != 0)
+	if (st != NULL && st->kind == CLASSIC_STUB_VECTOR) {
+		site = exception_pc(r, t, st->index);
+		if (site != 0)
+			fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u at pc %s, which nothing handles\n", r->path,
+				st->index, where(r, site, at, sizeof at));
+		else
+			fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u (stub pc 0x%08x), which nothing handles\n",
+				r->path, st->index, pc);
+	} else if (st != NULL && st->name != NULL && (site = trap_site(r, t, st)) != 0)
 		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (pc %s)\n", r->path, st->name, where(r, site, at, sizeof at));
 	else if (st != NULL && st->name != NULL)
 		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (stub pc 0x%08x)\n", r->path, st->name, pc);

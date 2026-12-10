@@ -148,6 +148,15 @@ static int is_todo_toolbox(const struct classic_stub *st)
 	return st->kind == CLASSIC_STUB_TOOLBOX && st->status == CLASSIC_STATUS_TODO && st->name != NULL;
 }
 
+/* The routine offset after "(CODE 3:0x" in what the run said, -1 if there is none */
+static int reported_offset(const struct sc *s)
+{
+	const char *p = s->msg != NULL ? strstr(s->msg, "(CODE 3:0x") : NULL;
+	unsigned off;
+
+	return p != NULL && sscanf(p, "(CODE 3:0x%x)", &off) == 1 ? (int)off : -1;
+}
+
 static void check_model(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -302,6 +311,21 @@ static void check_model(enum classic_model model, const char *label)
 			classic_zone_free(&s.l.mem.zone_store);
 			s.l.mem.zone = NULL;
 		}
+	}
+	teardown(&s);
+
+	/* an exception nobody handles is reported at the pc it stacked */
+	if (setup(&s, model)) {
+		PUT(&s, APP(&s), 0x4E71, 0x4AFC);  /* NOP; ILLEGAL */
+		snprintf(what, sizeof what, "%s: an illegal instruction is reported with its own address", label);
+		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "exception vector 4 at pc") && reported_offset(&s) == 2);
+	}
+	teardown(&s);
+
+	if (setup(&s, model)) {
+		PUT(&s, APP(&s), 0x027C, 0xDFFF, 0xA9C8);  /* ANDI #$DFFF,SR (to user mode); an A-line instruction */
+		snprintf(what, sizeof what, "%s: an A-line trap in user mode is reported at the trap word", label);
+		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "exception vector 10 at pc") && reported_offset(&s) == 4);
 	}
 	teardown(&s);
 
