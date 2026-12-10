@@ -45,7 +45,7 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 };
 
 #define STUB_SIZE EMU_STUB32_SIZE
-#define TABLE_OFFSET 1024 // after the stubs (36 * 16 bytes), in the same page
+#define TABLE_OFFSET 1024 // after the stubs, in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -93,6 +93,7 @@ static uint32_t build_table(const struct elf_calls* host, bool ppc)
 		// the guest's signal syscalls go to mldr's syscall emulation (emu_syscall32.c) as they are
 		table[EC_INDEX(linux_signal_syscall)] = 0;
 #endif
+		table[EC_INDEX(arm64_guest_hwcap)] = 0;
 		if (mprotect(base, page, PROT_READ | PROT_EXEC) != 0) {
 			fprintf(stderr, "[mldr/emu32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
 			abort();

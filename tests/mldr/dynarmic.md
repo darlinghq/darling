@@ -95,6 +95,11 @@ the guest sees CPU zero and NUMA node zero. Start Darling on an available
 nonzero host CPU with `taskset -c` to exercise the distinction. Expect
 status 51.
 
+For hardware capabilities, compile `dynarmic-hwcaps-guest.c` for ARM64 and link
+it against the ARM64 libSystem as in the dynamic smoke test. The guest checks
+that Darwin reports baseline FP and NEON without inheriting optional
+instructions from the x86-64 host. Expect status 0.
+
 ## GCD workqueues
 
 Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke

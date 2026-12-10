@@ -184,6 +184,7 @@ void elfcalls_make(struct elf_calls* calls)
 
 	calls->inherited_nofile_limit = __mldr_inherited_nofile_limit;
 	calls->postfork_child = __mldr_socket_bitmap_postfork_child;
+	calls->arm64_guest_hwcap = NULL;
 #if DARLING_EMU_GUEST32
 	calls->free_host_block = free_host_block;
 #endif
