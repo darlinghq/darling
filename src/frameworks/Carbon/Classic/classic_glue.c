@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "classic_glue.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -79,12 +80,26 @@ static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; }
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
+/* A trap runs the Toolbox with the engine's lock released (classic_run.c), so another thread (a completion callback that runs traps) can
+   use the table while one adds to it and moves it: every access takes this lock. Nothing under it calls back into the table, except
+   through alias_ops, which are Darling's SetWindowKind and SetWRefCon. */
+static pthread_mutex_t alias_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void *storage_of(const void *window)
+{
+	unsigned i;
+
+	for (i = 0; i < classic_alias_count; i++)
+		if (aliases[i].window == window)
+			return aliases[i].storage;
+	return NULL;
+}
 
 /* The storage of the window that Darling's window says is behind it, so that a program that walks nextWindow meets the pointers it keeps */
 static void map_next_window(struct alias *a)
 {
 	uint8_t *next_at = (uint8_t *)a->storage + RECORD_NEXT_WINDOW;
-	void *storage = classic_alias_storage((void *)(uintptr_t)classic_get32(next_at));
+	void *storage = storage_of((void *)(uintptr_t)classic_get32(next_at));
 
 	if (storage)
 		classic_put32(next_at, (uint32_t)(uintptr_t)storage);
@@ -121,19 +136,23 @@ void *classic_alias_add(void *storage, void *window)
 {
 	if (!storage || !window)
 		return window;
+	pthread_mutex_lock(&alias_lock);
 	drop_stale(storage, window);
 	if (classic_alias_count == alias_capacity) {
 		unsigned capacity = alias_capacity ? alias_capacity * 2 : FIRST_ALIASES;
 		struct alias *grown = realloc(aliases, capacity * sizeof *grown);
 
-		if (!grown)
+		if (!grown) {
+			pthread_mutex_unlock(&alias_lock);
 			return NULL;
+		}
 		aliases = grown;
 		alias_capacity = capacity;
 	}
 	aliases[classic_alias_count].storage = storage;
 	aliases[classic_alias_count].window = window;
 	copy_record(&aliases[classic_alias_count++]);
+	pthread_mutex_unlock(&alias_lock);
 	return storage;
 }
 
@@ -141,46 +160,56 @@ void classic_alias_remove(void *window)
 {
 	unsigned i;
 
+	pthread_mutex_lock(&alias_lock);
 	for (i = 0; i < classic_alias_count; i++) {
 		if (aliases[i].window == window) {
 			aliases[i] = aliases[--classic_alias_count];
-			return;
+			break;
 		}
 	}
+	pthread_mutex_unlock(&alias_lock);
 }
 
 void *classic_alias_window(const void *storage)
 {
+	void *window = NULL;
 	unsigned i;
 
+	pthread_mutex_lock(&alias_lock);
 	for (i = 0; i < classic_alias_count; i++)
-		if (aliases[i].storage == storage)
-			return aliases[i].window;
-	return NULL;
+		if (aliases[i].storage == storage) {
+			window = aliases[i].window;
+			break;
+		}
+	pthread_mutex_unlock(&alias_lock);
+	return window;
 }
 
 void *classic_alias_storage(const void *window)
 {
-	unsigned i;
+	void *storage;
 
-	for (i = 0; i < classic_alias_count; i++)
-		if (aliases[i].window == window)
-			return aliases[i].storage;
-	return NULL;
+	pthread_mutex_lock(&alias_lock);
+	storage = storage_of(window);
+	pthread_mutex_unlock(&alias_lock);
+	return storage;
 }
 
 void classic_alias_sync(void)
 {
 	unsigned i;
 
+	pthread_mutex_lock(&alias_lock);
 	for (i = 0; i < classic_alias_count; i++)
 		copy_record(&aliases[i]);
+	pthread_mutex_unlock(&alias_lock);
 }
 
 void classic_alias_before(void)
 {
 	unsigned i;
 
+	pthread_mutex_lock(&alias_lock);
 	for (i = 0; alias_ops && i < classic_alias_count; i++) {
 		struct alias *a = &aliases[i];
 		uint16_t kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
@@ -193,4 +222,5 @@ void classic_alias_before(void)
 		a->kind = kind;
 		a->ref_con = ref_con;
 	}
+	pthread_mutex_unlock(&alias_lock);
 }

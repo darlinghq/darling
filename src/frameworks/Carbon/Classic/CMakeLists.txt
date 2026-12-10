@@ -264,7 +264,8 @@ add_test(NAME classic_files COMMAND test_classic_files)
 # Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
 add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
-target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc)  # the test makes the table's allocation fail
+# the test makes the table's allocation fail, and checks that the table's lock is held while it grows
+target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -pthread)
 target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_windows PRIVATE classic_glue)

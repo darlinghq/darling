@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
+#include <pthread.h>
 #include <string.h>
 #include <sys/mman.h>
 
@@ -38,8 +39,29 @@ static uint8_t event_got;
 void *__real_realloc(void *p, size_t size);
 static int fail_realloc;
 
+/* The table's lock, which --wrap=pthread_mutex_lock and --wrap=pthread_mutex_unlock route here: how deep the calling thread is in locks */
+int __real_pthread_mutex_lock(pthread_mutex_t *m);
+int __real_pthread_mutex_unlock(pthread_mutex_t *m);
+static _Thread_local unsigned lock_depth, lock_calls;
+static unsigned realloc_unlocked;
+
+int __wrap_pthread_mutex_lock(pthread_mutex_t *m)
+{
+	lock_depth++;
+	lock_calls++;
+	return __real_pthread_mutex_lock(m);
+}
+
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *m)
+{
+	lock_depth--;
+	return __real_pthread_mutex_unlock(m);
+}
+
 void *__wrap_realloc(void *p, size_t size)
 {
+	if (lock_depth == 0)
+		realloc_unlocked++;
 	return fail_realloc ? NULL : __real_realloc(p, size);
 }
 
@@ -183,6 +205,22 @@ void (*classic_glue_import(const char *name))(void)
 
 void *classic_glue_import_data(const char *name) { return (void *)(uintptr_t)classic_glue_import(name); }
 
+/* the entry that the other thread looks up while the main thread grows the table */
+static uint8_t *hw, *hs;
+static volatile int stop;
+static volatile unsigned bad, looks;
+
+static void *hammer(void *arg)
+{
+	(void)arg;
+	while (!stop) {
+		looks++;
+		if (classic_alias_storage(hw) != hs || classic_alias_window(hs) != hw)
+			bad++;
+	}
+	return NULL;
+}
+
 static uint32_t g(const void *p) { return (uint32_t)(uintptr_t)p; }
 
 static void set_event(uint16_t what, const void *message)
@@ -197,7 +235,7 @@ int main(void)
 {
 	uint8_t *w1, *w2, *w3, *s1, *s2, *s3, *plain, event[EVENT], slot[4], saved[RECORD];
 
-	low = mmap((void *)(uintptr_t)LOW_AT, 1 << 18, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	low = mmap((void *)(uintptr_t)LOW_AT, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
 		puts("skipped: no memory below 4 GiB");
 		return 77;
@@ -470,6 +508,52 @@ int main(void)
 			classic_alias_remove(ww);
 		}
 		wdef_proc = NULL;
+	}
+
+	/* the table is shared with other threads (a callback that runs traps while a trap runs the Toolbox): every call takes the lock, the table
+	   is never grown without it, and a thread that looks up while another adds past the growth boundaries finds its entry every time */
+	{
+		enum { ADDED = 700 };
+		pthread_t th;
+		unsigned i, before;
+		void *got;
+
+		hw = make_window(55);
+		hs = carve(RECORD);
+		next_window = hw;
+		classic_NewWindow(hs, NULL, NULL, 1, 0, NULL, 1, 0);
+		before = lock_calls;
+		classic_alias_storage(hw);
+		CHECK("lock: a lookup of the storage takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_window(hs);
+		CHECK("lock: a lookup of the window takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_sync();
+		CHECK("lock: sync takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_before();
+		CHECK("lock: before takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_remove(NULL);
+		CHECK("lock: remove takes the table's lock", lock_calls > before);
+		CHECK("lock: nothing holds the lock after these calls", lock_depth == 0);
+
+		pthread_create(&th, NULL, hammer, NULL);
+		realloc_unlocked = 0;
+		for (i = 0; i < ADDED; i++) {
+			uint8_t *w = make_window((uint8_t)(i + 5)), *st = carve(RECORD);
+
+			next_window = w;
+			got = classic_NewWindow(st, NULL, NULL, 1, 0, NULL, 1, 0);
+			if (got != st)
+				bad++;
+		}
+		stop = 1;
+		pthread_join(th, NULL);
+		CHECK("lock: the table grew while another thread looked", classic_alias_count > 512 && looks > 0);
+		CHECK("lock: the table is never grown without its lock", realloc_unlocked == 0);
+		CHECK("lock: a thread that looks up while the table grows always finds its entry", bad == 0);
 	}
 
 	printf("%d checks, %d failures\n", checks, failures);
