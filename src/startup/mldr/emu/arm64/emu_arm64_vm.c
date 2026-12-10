@@ -176,6 +176,75 @@ static void* map_aligned(uintptr_t addr, size_t size, int prot, int flags, int f
 	return mapped;
 }
 
+static void* map_exact(uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset)
+{
+	void* mapped = mmap((void*)addr, size, prot, flags, fd, offset);
+	if (mapped != MAP_FAILED && (uintptr_t)mapped != addr) {
+		munmap(mapped, size);
+		errno = EEXIST;
+		return MAP_FAILED;
+	}
+	return mapped;
+}
+
+static uintptr_t anonymous_start(void)
+{
+	uint64_t random;
+	if (syscall(SYS_getrandom, &random, sizeof(random), 0) != (long)sizeof(random))
+		random = (uintptr_t)&random;
+	const uintptr_t slots = (EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) / EMU_ARM64_PAGE_SIZE;
+	return EMU_ARM64_ANON_BASE + (random % slots) * EMU_ARM64_PAGE_SIZE;
+}
+
+static void* map_anonymous_locked(struct emu_arm64_vm* vm, uintptr_t hint, size_t size,
+	int prot, int flags, int fd, off_t offset)
+{
+	const uintptr_t mask = EMU_ARM64_PAGE_SIZE - 1;
+	const uintptr_t requested = hint & ~mask;
+	const int exact = flags | MAP_FIXED_NOREPLACE;
+	if (requested && size <= UINTPTR_MAX - requested) {
+		void* mapped = map_exact(requested, size, prot, exact, fd, offset);
+		if (mapped != MAP_FAILED)
+			return mapped;
+	}
+
+	// A Linux hint that collides may land in the host's high address range.
+	// Prefer free space in the guest range on both unhinted and colliding
+	// anonymous requests. Keep the final reservation atomic with host mmap.
+	if (size <= EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) {
+		const uintptr_t origin = vm->next_anonymous ? vm->next_anonymous : anonymous_start();
+		uintptr_t start = origin;
+		uintptr_t limit = EMU_ARM64_ANON_LIMIT;
+		bool wrapped = false;
+		for (unsigned collisions = 0; collisions < 64; ) {
+			if (start > limit - size) {
+				if (wrapped || origin - EMU_ARM64_ANON_BASE < size)
+					break;
+				start = EMU_ARM64_ANON_BASE;
+				limit = origin;
+				wrapped = true;
+			}
+			const size_t index = first_overlap(vm, start);
+			if (index < vm->count && vm->regions[index].start < start + size) {
+				const uintptr_t end = vm->regions[index].end;
+				start = end < limit ? (end + mask) & ~mask : limit;
+				continue;
+			}
+			void* mapped = map_exact(start, size, prot, exact, fd, offset);
+			if (mapped != MAP_FAILED) {
+				vm->next_anonymous = (start + size + mask) & ~mask;
+				return mapped;
+			}
+			if (errno != EEXIST)
+				break;
+			// The gap contains a host mapping that is outside the guest table.
+			start = (start + size + mask) & ~mask;
+			++collisions;
+		}
+	}
+	return map_aligned(hint, size, prot, flags, fd, offset);
+}
+
 static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset)
 {
 	const int fixed = flags & (MAP_FIXED | MAP_FIXED_NOREPLACE);
@@ -195,11 +264,9 @@ static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int
 			(replace_owned ? MAP_FIXED : MAP_FIXED_NOREPLACE);
 		if (replace_owned)
 			cancel_waiters(vm, addr, size);
-		mapped = mmap((void*)addr, size, host_prot(prot), host_flags, fd, offset);
-		if (mapped != MAP_FAILED && (uintptr_t)mapped != addr) {
-			munmap(mapped, size);
-			return -EEXIST;
-		}
+		mapped = map_exact(addr, size, host_prot(prot), host_flags, fd, offset);
+	} else if (flags & MAP_ANONYMOUS) {
+		mapped = map_anonymous_locked(vm, addr, size, host_prot(prot), flags, fd, offset);
 	} else {
 		mapped = map_aligned(addr, size, host_prot(prot), flags, fd, offset);
 	}

@@ -15,6 +15,10 @@
 #include "emu_arm64_backend.h"
 
 #define EMU_ARM64_PAGE_SIZE 16384UL
+// Preferred range for anonymous mappings without a usable hint. The upper
+// bound matches the default non-extended iPhoneOS ARM64 Mach VM limit.
+#define EMU_ARM64_ANON_BASE UINT64_C(0x200000000)
+#define EMU_ARM64_ANON_LIMIT UINT64_C(0xfc0000000)
 
 struct emu_arm64_region;
 struct emu_arm64_waiter;
@@ -27,6 +31,7 @@ struct emu_arm64_vm {
 	struct emu_arm64_region* regions;
 	size_t count;
 	size_t capacity;
+	uintptr_t next_anonymous;
 	void (*invalidate)(void* context, uint64_t address, size_t size);
 	void* context;
 };
