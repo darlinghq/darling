@@ -43,6 +43,7 @@ static const char* const serverEnvAllowlist[] = {
 	// plain number up to 1000 and uses its default for anything else, so the
 	// most a user can do with it is make the server spend a little more CPU.
 	"DSERVER_SPIN_US",
+	"DSERVER_RPC_RING",
 	// WSL 1 detection, which selects workarounds for its kernel.
 	"WSLENV",
 	"WSL_INTEROP",
