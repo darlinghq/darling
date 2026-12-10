@@ -205,6 +205,11 @@ static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *p
 	return cfm_rm_open(posix_find_routine, ctx, path, data_fork, err, cap);
 }
 
+static enum cfm_resfork_status posix_open_system_resources(void *ctx, const char *path, char *err, size_t cap)
+{
+	return cfm_rm_open_system(posix_find_routine, ctx, path, err, cap);
+}
+
 /* The caches of a PowerPC core (32 bytes a line on every one before the G5, whose 128-byte lines this also covers): store the
    data lines, then drop the instruction lines and the pipeline. Anything else has nothing to do. */
 static void posix_flush(void *ctx, uint32_t address, uint32_t length)
@@ -249,6 +254,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
+		.open_system_resources = posix_open_system_resources,
 		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_routine, .trace_wrap = posix_trace_wrap,
 		.observe_windows = posix_observe_windows,
 #if defined(__ppc__)
