@@ -152,9 +152,18 @@ int main(void)
 	CHECK(*zero != NULL && GetHandleSize(zero) == 0);
 
 	// With SetResLoad(false) the handle comes back empty (size 0, no error); LoadResource reads it
+	// LMGetResLoad and LMSetResErr are Darling's accessors for the ResLoad and ResErr globals (the classic layer's low-memory
+	// mirror uses them); these checks were not read on macOS
+	LMSetResErr(resNotFound);
+	CHECK(ResError() == resNotFound);
+	LMSetResErr(noErr);
+	CHECK(ResError() == noErr);
+	CHECK(LMGetResLoad());  // loading is on to begin with
 	SetResLoad(false);
+	CHECK(!LMGetResLoad());
 	Handle lazy = GetResource('BBBB', 5);
 	SetResLoad(true);
+	CHECK(LMGetResLoad());
 	CHECK(lazy != NULL);
 	CHECK(ResError() == noErr);
 	CHECK(lazy != NULL && *lazy == NULL && GetHandleSize(lazy) == 0);

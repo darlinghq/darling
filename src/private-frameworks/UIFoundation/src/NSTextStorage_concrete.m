@@ -68,38 +68,45 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                 [NSException raise: NSInvalidArgumentException
                             format: @"-[%@ %s]: bad attribute run %d length %u at %lu of %lu", [self class],
                                     sel_getName(_cmd), number, runLength, (unsigned long) location, (unsigned long) length];
-            NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(location, runLength), dictionaries[number - 1]);
+            NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(location, runLength), [dictionaries objectAtIndex: number - 1]);
             location += runLength;
         }
     }
     return self;
 }
 
-- initWithString: (NSString *) string {
-    [super initWithString: string];
-    _string = [string mutableCopy];
-    _rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
-    NSRangeEntryInsert(_rangeToAttributes, NSMakeRange(0, [_string length]),
-                       [NSDictionary dictionary]);
+// Each initializer sets the storage up itself, never through another initializer of the receiver: a subclass that
+// overrides several of them then sees exactly the one that was called.
+static NSTextStorage_concrete *setUpStorage(NSTextStorage_concrete *self, NSString *string) {
+    if (self->_layoutManagers == nil)
+        self->_layoutManagers = [NSMutableArray new];
+    self->_string = [string mutableCopy];
+    self->_rangeToAttributes = NSCreateRangeToCopiedObjectEntries(0);
+    NSRangeEntryInsert(self->_rangeToAttributes, NSMakeRange(0, [self->_string length]), [NSDictionary dictionary]);
     return self;
+}
+
+- init {
+    return (self = [super init]) != nil ? setUpStorage(self, @"") : nil;
+}
+
+- initWithString: (NSString *) string {
+    return setUpStorage(self, string);
 }
 
 - initWithString: (NSString *) string attributes: (NSDictionary *) attributes {
     // NSAttributedString only provides this initializer for its own concrete
     // classes, so the text storage supplies it for itself.
-    if ((self = [self initWithString: string]) != nil && [attributes count] > 0)
+    setUpStorage(self, string);
+    if ([attributes count] > 0)
         [self setAttributes: attributes range: NSMakeRange(0, [string length])];
     return self;
 }
 
 - initWithAttributedString: (NSAttributedString *) attributedString {
-    if ((self = [self initWithString: @""]) != nil)
-        [self setAttributedString: attributedString];
+    setUpStorage(self, @"");
+    [self setAttributedString: attributedString];
     return self;
-}
-
-- init {
-    return [self initWithString: @""];
 }
 
 - (void) dealloc {
@@ -176,19 +183,28 @@ replaceCharactersInRangeWithAttributedString(NSTextStorage_concrete *self,
     NSString *string = [other string];
     NSUInteger location = 0;
     NSUInteger limit = [string length];
-    NSInteger delta = replaceCharactersInRangeWithString(self, replaced, string);
 
+    // Read every attribute run of other before anything changes. When reading
+    // them raises, the exception reaches the caller with the storage as it was
+    // and no edit recorded, as on macOS (see
+    // tests/text-storage-replace-attributed-exception.m).
+    NSMutableArray *runAttributes = [NSMutableArray array];
+    NSMutableArray *runRanges = [NSMutableArray array];
     while (location < limit) {
         NSRange effectiveRange;
         NSDictionary *attributes = [other attributesAtIndex: location
                                              effectiveRange: &effectiveRange];
-        NSRange range = NSMakeRange(replaced.location + location,
-                                    effectiveRange.length);
-
-        setAttributes(self, attributes, range);
-
+        [runAttributes addObject: attributes ?: [NSDictionary dictionary]];
+        [runRanges addObject: [NSValue valueWithRange: NSMakeRange(replaced.location + location,
+                                                                   effectiveRange.length)]];
         location = NSMaxRange(effectiveRange);
     }
+
+    NSInteger delta = replaceCharactersInRangeWithString(self, replaced, string);
+
+    for (NSUInteger i = 0; i < [runRanges count]; i++)
+        setAttributes(self, [runAttributes objectAtIndex: i],
+                      [[runRanges objectAtIndex: i] rangeValue]);
 
     if (limit == 0) {
         // That will just try to merge attributes at the location when possible
@@ -223,9 +239,12 @@ replaceCharactersInRangeWithAttributedString(NSTextStorage_concrete *self,
 
 - (void) setAttributedString: (NSAttributedString *) attributedString {
     [self beginEditing];
-    replaceCharactersInRangeWithAttributedString(
-            self, NSMakeRange(0, [self length]), attributedString);
-    [self endEditing];
+    @try {
+        replaceCharactersInRangeWithAttributedString(
+                self, NSMakeRange(0, [self length]), attributedString);
+    } @finally {
+        [self endEditing];
+    }
 }
 
 - (NSMutableString *) mutableString {

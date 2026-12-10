@@ -73,11 +73,14 @@ private:
 	ResourceData* dataByHandle(Handle h);
 	std::unordered_map<Handle, ResourceData*>& handleMap() { return m_handleMap; }
 
+	const std::string& file() const { return m_file; }
+
 	void save();
 	void add(ResType type, ResID id, const char* name, Handle data);
 	void remove(Handle data);
 
 	static void setCreateHandles(bool create);
+	static bool createHandles();
 private:
 	void loadResources();
 	void loadResources(const uint8_t* mem, size_t length);

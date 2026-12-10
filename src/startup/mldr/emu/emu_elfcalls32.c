@@ -3,9 +3,15 @@
 #endif
 
 #include "emu_elfcalls32.h"
+#include "emu_syscall_shared.h"
 #include "emu_dlsym32.h"
+#include "emu_hostlib32.h"
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
+#include "emu_stub32.h"
+#if DARLING_EMU_COMPAT32
+#include "emu_compat32.h"
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
@@ -35,11 +41,11 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(free), EC_NAME(realloc), EC_NAME(sysconf), EC_NAME(dserver_socket_address), EC_NAME(dserver_per_thread_socket),
 	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
 	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
-	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child),
+	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block), EC_NAME(linux_signal_syscall),
 };
 
-#define STUB_SIZE 8
-#define TABLE_OFFSET 512 // after the stubs (34 * 8 bytes), in the same page
+#define STUB_SIZE EMU_STUB32_SIZE
+#define TABLE_OFFSET 1024 // after the stubs (36 * 16 bytes), in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -62,17 +68,7 @@ static pthread_key_t g_dlerror_key;
 static pthread_once_t g_dlerror_once = PTHREAD_ONCE_INIT;
 static __thread unsigned char t_dlerror_pending;
 
-static void write_stub(uint8_t* dst, uint32_t nr)
-{
-	// movl $nr, %eax (0xb8 imm32); int $0x80 (0xcd 0x80); ret (0xc3); padding
-	dst[0] = 0xb8;
-	memcpy(&dst[1], &nr, sizeof(nr));
-	dst[5] = 0xcd;
-	dst[6] = 0x80;
-	dst[7] = 0xc3;
-}
-
-uint32_t emu_elfcalls32_table(const struct elf_calls* host)
+static uint32_t build_table(const struct elf_calls* host, bool ppc)
 {
 	pthread_mutex_lock(&g_table_lock);
 	if (!g_table) {
@@ -84,13 +80,24 @@ uint32_t emu_elfcalls32_table(const struct elf_calls* host)
 		}
 		uint32_t* table = (uint32_t*)((uint8_t*)base + TABLE_OFFSET);
 		for (uint32_t i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
-			write_stub((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
-			table[i] = (uint32_t)((uintptr_t)base + i * STUB_SIZE);
+			const uint32_t stub = (uint32_t)((uintptr_t)base + i * STUB_SIZE);
+			if (ppc) {
+				emu_write_stub_ppc((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
+				table[i] = __builtin_bswap32(stub);
+			} else {
+				emu_write_stub32((uint8_t*)base + i * STUB_SIZE, DARLING_EMU_ELFCALL_SYSCALL_BASE + i);
+				table[i] = stub;
+			}
 		}
+#if !DARLING_EMU_COMPAT32
+		// the guest's signal syscalls go to mldr's syscall emulation (emu_syscall32.c) as they are
+		table[EC_INDEX(linux_signal_syscall)] = 0;
+#endif
 		if (mprotect(base, page, PROT_READ | PROT_EXEC) != 0) {
 			fprintf(stderr, "[mldr/emu32] cannot make the guest's elf_calls table executable: %s\n", strerror(errno));
 			abort();
 		}
+		emu_protect_code_range((uint64_t)(uintptr_t)base, page, PROT_READ | PROT_EXEC);
 		g_table = (uint32_t)((uintptr_t)base + TABLE_OFFSET);
 	}
 	if (host)
@@ -98,6 +105,16 @@ uint32_t emu_elfcalls32_table(const struct elf_calls* host)
 	const uint32_t table = g_table;
 	pthread_mutex_unlock(&g_table_lock);
 	return table;
+}
+
+uint32_t emu_elfcalls32_table(const struct elf_calls* host)
+{
+	return build_table(host, false);
+}
+
+uint32_t emu_elfcalls32_ppc_table(const struct elf_calls* host)
+{
+	return build_table(host, true);
 }
 
 // What a call that cannot be served returns, as the host function would on failure: NULL for the entries that return a
@@ -110,7 +127,7 @@ static long failure_value(uint32_t index)
 	case EC_INDEX(dlopen): case EC_INDEX(dlsym): case EC_INDEX(dlerror): case EC_INDEX(darling_thread_create):
 	case EC_INDEX(darling_thread_get_stack): case EC_INDEX(dlopen_fatal): case EC_INDEX(dlsym_fatal):
 	case EC_INDEX(sem_open): case EC_INDEX(malloc): case EC_INDEX(realloc): case EC_INDEX(dserver_socket_address):
-	case EC_INDEX(free): case EC_INDEX(postfork_child): case EC_INDEX(exit):
+	case EC_INDEX(free): case EC_INDEX(postfork_child): case EC_INDEX(exit): case EC_INDEX(free_host_block):
 		return 0;
 	case EC_INDEX(dlclose): case EC_INDEX(dlclose_fatal): case EC_INDEX(darling_thread_terminate):
 	case EC_INDEX(sem_wait): case EC_INDEX(sem_trywait): case EC_INDEX(sem_post): case EC_INDEX(sem_close):
@@ -272,6 +289,13 @@ static const struct darling_thread_create_callbacks g_wrapped_cbs32[MAX_CBS32_SL
 	CBS32_ENTRY(4), CBS32_ENTRY(5), CBS32_ENTRY(6), CBS32_ENTRY(7),
 };
 
+static emu_elfcalls32_wrap_callbacks_fn g_wrap_callbacks;
+
+void emu_elfcalls32_set_thread_callbacks_wrapper(emu_elfcalls32_wrap_callbacks_fn wrap)
+{
+	g_wrap_callbacks = wrap;
+}
+
 static darling_thread_create_callbacks_t wrap_cbs32(const uint32_t raw[4])
 {
 	pthread_mutex_lock(&g_thread_create32_lock);
@@ -299,9 +323,11 @@ struct sem32_slot { int* sem; uint32_t refs, gen; };
 static struct sem32_slot g_sem_slots[SEM32_MAX_SLOTS];
 static pthread_mutex_t g_sem_lock = PTHREAD_MUTEX_INITIALIZER;
 
-// Global fork lock DAG: emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 -> emu_elfcalls -> backend.
+// Global fork lock DAG: emu_hostlib32 -> emu_elfcalls32 (the arena lock, then the handle-table lock, last) -> emu_guest32 ->
+// emu_elfcalls -> backend.
 void emu_elfcalls32_fork_lock(void)
 {
+	emu_hostlib32_fork_lock();
 	emu_dlsym32_fork_lock();
 	pthread_mutex_lock(&g_dl32_mutex);
 	pthread_mutex_lock(&g_table_lock);
@@ -320,6 +346,7 @@ void emu_elfcalls32_fork_unlock_parent(void)
 	pthread_mutex_unlock(&g_table_lock);
 	pthread_mutex_unlock(&g_dl32_mutex);
 	emu_dlsym32_fork_unlock(false);
+	emu_hostlib32_fork_unlock(false);
 }
 
 void emu_elfcalls32_fork_reset_child(void)
@@ -331,6 +358,7 @@ void emu_elfcalls32_fork_reset_child(void)
 	g_table_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	g_dl32_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	emu_dlsym32_fork_reset();
+	emu_hostlib32_fork_unlock(true);
 }
 
 static int copy_stack_args(uint32_t esp, uint32_t* dst, size_t n)
@@ -773,7 +801,13 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 			break;
 		}
 		darling_thread_create_callbacks_t wrapped = NULL;
-		if (targs[7] != 0) {
+		if (targs[7] != 0 && g_wrap_callbacks != NULL) {
+			wrapped = g_wrap_callbacks(targs[7]);
+			if (!wrapped) {
+				ret = 0;
+				break;
+			}
+		} else if (targs[7] != 0) {
 			uint32_t raw_cbs[4];
 			if ((uint64_t)targs[7] + sizeof(raw_cbs) > EMU_GUEST32_TOP ||
 			    emu_copy_from_guest(raw_cbs, (const void*)(uintptr_t)targs[7], sizeof(raw_cbs)) != 0) {
@@ -912,6 +946,20 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 		emu_elfcalls32_fork_reset_child();
 		ret = CALL_VOID(postfork_child);
 		break;
+	case EC_INDEX(free_host_block): // a guest address is the host's
+		ret = CALL(free_host_block, (void*)(uintptr_t)arg[0]);
+		break;
+#if DARLING_EMU_COMPAT32
+	case EC_INDEX(linux_signal_syscall): { // nr and the syscall's first four arguments
+		uint32_t a[5] = { 0 };
+		if (arg_base + sizeof(a) > EMU_GUEST32_TOP || emu_copy_from_guest(a, (const void*)(uintptr_t)arg_base, sizeof(a)) != 0) {
+			ret = -EFAULT;
+			break;
+		}
+		ret = emu_compat32_signal_syscall(a[0], a[1], a[2], a[3], a[4]);
+		break;
+	}
+#endif
 	default:
 		ret = unsupported(index, NOT_YET);
 		break;
@@ -919,4 +967,18 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 	state->eax = (uint32_t)ret;
 	state->unwind_thread = emu_elfcalls_has_pending_terminate() ? 1 : 0;
 	return ret;
+}
+
+bool emu_stub32_dispatch(struct emu_i386_state* state, long* ret)
+{
+	const uint32_t nr = state->eax;
+	if (nr >= DARLING_EMU_ELFCALL_SYSCALL_BASE && nr - DARLING_EMU_ELFCALL_SYSCALL_BASE < DARLING_EMU_ELFCALL_COUNT) {
+		*ret = emu_elfcalls32_dispatch(nr - DARLING_EMU_ELFCALL_SYSCALL_BASE, state);
+		return true;
+	}
+	if (nr >= DARLING_EMU_DLSYM_SYSCALL_BASE && nr - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS) {
+		*ret = emu_dlsym32_dispatch(nr - DARLING_EMU_DLSYM_SYSCALL_BASE, state);
+		return true;
+	}
+	return false;
 }

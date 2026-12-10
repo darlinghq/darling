@@ -1,0 +1,216 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The classic Event Manager's low-level calls (see classic_events.h). Sources: Inside Macintosh: Macintosh Toolbox Essentials,
+   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40 to C44. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "classic_be.h"
+#include "classic_events.h"
+#include "classic_internal.h"
+#include "emu_m68k.h"
+
+#ifdef CLASSIC_LATE_BIND
+/* LaunchCFMApp links no framework: Darling's functions are found by name when first called (classic_late.h). */
+#include "classic_late.h"
+
+CLASSIC_LATE(uint32_t, TickCount, (void), ())
+CLASSIC_LATE(uint8_t, Button, (void), ())
+CLASSIC_LATE(uint8_t, StillDown, (void), ())
+CLASSIC_LATE(uint8_t, WaitMouseUp, (void), ())
+CLASSIC_LATE_VOID(GetMouse, (void *where), (where))
+CLASSIC_LATE_VOID(GetKeys, (uint32_t *keys), (keys))
+CLASSIC_LATE(int16_t, PostEvent, (int16_t code, uint32_t message), (code, message))
+CLASSIC_LATE_VOID(FlushEvents, (uint16_t which, uint16_t stop), (which, stop))
+CLASSIC_LATE(uint8_t, GetNextEvent, (uint16_t mask, void *event), (mask, event))
+CLASSIC_LATE(uint8_t, EventAvail, (uint16_t mask, void *event), (mask, event))
+CLASSIC_LATE(int32_t, CFRunLoopRunInMode, (const void *mode, double seconds, uint8_t returnAfterSourceHandled),
+	(mode, seconds, returnAfterSourceHandled))
+
+static const void *default_mode(void)
+{
+	static const void *const *mode;
+
+	if (!mode)
+		mode = classic_glue_import_data("kCFRunLoopDefaultMode");
+	return mode ? *mode : NULL;
+}
+#define kCFRunLoopDefaultMode default_mode()
+#else
+/* Darling's functions (HIToolbox ClassicEvents.c, CarbonCore OSUtils.cpp), declared here as the generated glue declares what it calls. */
+extern uint32_t TickCount(void);
+extern uint8_t Button(void);
+extern uint8_t StillDown(void);
+extern uint8_t WaitMouseUp(void);
+extern void GetMouse(void *where);
+extern void GetKeys(uint32_t *keys);
+extern int16_t PostEvent(int16_t code, uint32_t message);
+extern void FlushEvents(uint16_t which, uint16_t stop);
+extern uint8_t GetNextEvent(uint16_t mask, void *event);
+extern uint8_t EventAvail(uint16_t mask, void *event);
+
+/* CoreFoundation's, declared without its headers: CFRunLoopRunInMode(CFStringRef, CFTimeInterval, Boolean) and the constant
+   CFStringRef kCFRunLoopDefaultMode. The host tests define both. */
+extern const void *kCFRunLoopDefaultMode;
+extern int32_t CFRunLoopRunInMode(const void *mode, double seconds, uint8_t returnAfterSourceHandled);
+#endif
+
+/* Event kinds (Toolbox Essentials 2-79) and the result code of PostEvent. */
+enum { MOUSE_DOWN = 1, MOUSE_UP = 2, KEY_DOWN = 3, KEY_UP = 4, AUTO_KEY = 5, DISK_EVT = 7 };
+enum { EVT_NOT_ENB = 1 };
+#define KIND_MASK(kind) (1u << (kind))
+/* The events the Operating System event queue holds (Toolbox Essentials 2-94): the low-level ones, not update, activate,
+   operating-system or high-level events. */
+#define OS_QUEUE_MASK (KIND_MASK(MOUSE_DOWN) | KIND_MASK(MOUSE_UP) | KIND_MASK(KEY_DOWN) | KIND_MASK(KEY_UP) \
+	| KIND_MASK(AUTO_KEY) | KIND_MASK(DISK_EVT))
+#define KEYMAP_SIZE 16u
+
+static struct {
+	uint8_t *block;
+	uint8_t *keymap;
+	uint8_t *sys_evt_mask;
+} ev;
+
+enum classic_status classic_events_init(uint8_t *lowmem, struct classic_error *err)
+{
+	uint32_t keymap, mask;
+
+	if (classic_lowmem_address("KeyMap", KEYMAP_SIZE, &keymap, err) != CLASSIC_OK
+		|| classic_lowmem_address("SysEvtMask", 2, &mask, err) != CLASSIC_OK)
+		return err->status;
+	ev.block = lowmem;
+	ev.keymap = lowmem + keymap;
+	ev.sys_evt_mask = lowmem + mask;
+	return CLASSIC_OK;
+}
+
+static void need_init(void)
+{
+	if (!ev.block) {
+		fputs("classic_events: classic_events_init was not called\n", stderr);
+		abort();
+	}
+}
+
+/* One pass of the main run loop that does not wait: Carbon timers due now fire (T5 runs its deferred tasks from one), and the
+   events that arrived since the last call are queued, so that StillDown and its siblings can see them. */
+static void poll(void)
+{
+	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 1);
+}
+
+/* Darling's TickCount equals the engine's unoffset 60 Hz clock; adding M68K_LM_TICKS_OFFSET agrees with 68k writes to Ticks. */
+uint32_t ClassicTickCount(void)
+{
+	need_init();
+	poll();
+	return TickCount() + classic_get32(ev.block + M68K_LM_TICKS_OFFSET);
+}
+
+uint8_t ClassicButton(void)
+{
+	poll();
+	return Button();
+}
+
+uint8_t ClassicStillDown(void)
+{
+	poll();
+	return StillDown();
+}
+
+uint8_t ClassicWaitMouseUp(void)
+{
+	poll();
+	return WaitMouseUp();
+}
+
+void ClassicGetMouse(void *where)
+{
+	poll();
+	GetMouse(where);
+}
+
+/* Darling's key state, which is also what the KeyMap global holds from now on. */
+static void read_keys(uint32_t *map)
+{
+	need_init();
+	GetKeys(map);
+	memcpy(ev.keymap, map, KEYMAP_SIZE);
+}
+
+void classic_events_refresh_keymap(void)
+{
+	uint32_t map[KEYMAP_SIZE / 4];
+
+	read_keys(map);
+}
+
+void ClassicGetKeys(void *keys)
+{
+	uint32_t map[KEYMAP_SIZE / 4];
+
+	read_keys(map);
+	if (keys)
+		memcpy(keys, map, KEYMAP_SIZE);
+}
+
+void ClassicSystemTask(void)
+{
+	poll();
+}
+
+void ClassicSystemClick(void *event, void *window)
+{
+	(void)event;
+	(void)window;
+}
+
+uint8_t ClassicSystemEdit(int16_t command)
+{
+	(void)command;
+	return 0;
+}
+
+/* Inside Macintosh Volume I, Desk Manager: OpenDeskAcc answers the reference number of the accessory's driver, or 0 when the
+   accessory cannot be opened. Darling has no desk accessories, so no name can be opened. */
+int16_t ClassicOpenDeskAcc(const void *name)
+{
+	(void)name;
+	return 0;
+}
+
+/* Toolbox Essentials 2-103 to 2-105: only the kinds of the Operating System queue can be posted, and only those the system event
+   mask enables; anything else is evtNotEnb and nothing is posted. */
+int16_t ClassicPostEvent(int16_t code, int32_t message)
+{
+	uint32_t bit = code >= 0 && code < 16 ? KIND_MASK(code) : 0;
+
+	need_init();
+	if (!(bit & OS_QUEUE_MASK & classic_get16(ev.sys_evt_mask)))
+		return EVT_NOT_ENB;
+	return PostEvent(code, (uint32_t)message);
+}
+
+/* The events the system event mask does not enable never reach the Operating System queue (Toolbox Essentials 2-99), so they
+   are not returned however the caller's mask is set. */
+static uint16_t os_queue_mask(int16_t mask)
+{
+	need_init();
+	return (uint16_t)((uint16_t)mask & OS_QUEUE_MASK & classic_get16(ev.sys_evt_mask));
+}
+
+uint8_t ClassicGetOSEvent(int16_t mask, void *event)
+{
+	return GetNextEvent(os_queue_mask(mask), event);
+}
+
+uint8_t ClassicOSEventAvail(int16_t mask, void *event)
+{
+	return EventAvail(os_queue_mask(mask), event);
+}
+
+void ClassicFlushEvents(int16_t which, int16_t stop)
+{
+	FlushEvents((uint16_t)which, (uint16_t)stop);
+}

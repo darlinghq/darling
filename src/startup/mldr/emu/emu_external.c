@@ -183,17 +183,6 @@ bool emu_external_default_loader(const char* self, uint32_t self_cputype, uint32
 
 	if (cputype == self_cputype)
 		return copy_string(out, out_size, self);
-
-	// mldr32 is installed next to a 64-bit mldr, under the same name with "32" appended
-	if (cputype == EXT_CPU_TYPE_X86 && (self_cputype & EXT_CPU_ARCH_ABI64))
-	{
-		size_t len = strlen(self);
-		if (len + 3 > out_size)
-			return false;
-		memcpy(out, self, len);
-		memcpy(out + len, "32", 3);
-		return true;
-	}
 	return false;
 }
 

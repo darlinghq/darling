@@ -33,6 +33,8 @@
 #include <CoreServices/CoreServices.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <dlfcn.h>
+#include <pthread.h>
+#include <sys/stat.h>
 #include <sys/xattr.h>
 #include <stdlib.h>
 #include <string.h>
@@ -166,15 +168,18 @@ static BOOL makeSaveReply(NavDialogRef dialog, NSURL* url)
 }
 
 // The panel class, once the application framework is loaded (it is not linked: see the top of the file)
+static BOOL appKitLoaded;
+static pthread_once_t appKitOnce = PTHREAD_ONCE_INIT;
+
+static void loadAppKit(void)
+{
+	appKitLoaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
+}
+
 static Class appKitClass(NSString* name)
 {
-	static BOOL loaded;
-	static dispatch_once_t once;
-
-	dispatch_once(&once, ^{
-		loaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
-	});
-	return loaded ? NSClassFromString(name) : Nil;
+	pthread_once(&appKitOnce, loadAppKit);
+	return appKitLoaded ? NSClassFromString(name) : Nil;
 }
 
 static Class filePanelClass(void)
@@ -189,7 +194,7 @@ static void runDialog(NavDialogRef dialog)
 
 	dialog->userAction = kNavUserActionCancel;
 	sendEvent(dialog, kNavCBStart);
-	@autoreleasepool
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
 	{
 		if (panelClass)
 		{
@@ -208,12 +213,20 @@ static void runDialog(NavDialogRef dialog)
 				saved = YES;
 		}
 	}
+	[pool drain];
 	if (saved)
 		dialog->userAction = kNavUserActionSaveAs;
 	dialog->running = false;
 	sendEvent(dialog, kNavCBUserAction);
 	sendEvent(dialog, kNavCBTerminate);
 }
+
+#if !__BLOCKS__
+static void runDialogTimer(CFRunLoopTimerRef timer, void* info)
+{
+	runDialog((NavDialogRef) info);
+}
+#endif /* __BLOCKS__ */
 
 OSStatus NavDialogRun(NavDialogRef inDialog)
 {
@@ -222,10 +235,19 @@ OSStatus NavDialogRun(NavDialogRef inDialog)
 	if (inDialog->running)
 		return kNavWrongDialogStateErr;
 	inDialog->running = true;
+#if __BLOCKS__
 	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
 		runDialog(inDialog);
 	});
 	CFRunLoopWakeUp(CFRunLoopGetMain());
+#else
+	// without Blocks: a timer that fires at once, on the main run loop in the common modes
+	CFRunLoopTimerContext context = { 0, inDialog, NULL, NULL, NULL };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, runDialogTimer, &context);
+	CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+	CFRunLoopWakeUp(CFRunLoopGetMain());
+#endif /* __BLOCKS__ */
 	return noErr;
 }
 
@@ -333,24 +355,37 @@ static OSType finderTypeOfFile(const char* path)
 	return ((OSType) info[0] << 24) | (info[1] << 16) | (info[2] << 8) | info[3];
 }
 
+static BOOL makeSpecOfPath(NSString* path, FSSpec* spec);
+static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP filter, void* userData);
+
 // Which files of a chooser are offered: those of the types of the list. A file is of a type when its Finder type is
 // the type or its file name extension is one of that type's (as the type conforms to the Uniform Type
 // Identifier made from the OS type). A list that holds '????' or no types offers every file; folders are always
 // offered so that the user can look into them.
+//
+// The object filter of the call (NavObjectFilterUPP) decides next: it is called with the file or folder (a file
+// specification) and what Navigation Services knows of it, and the item is offered when it answers true. The panel
+// offers the items the delegate enables, so an item the filter refuses cannot be chosen. An item whose name has no
+// file specification (a name of more than 31 characters, which the first API cannot name) is not offered when there is
+// an object filter, as the filter could not be shown it.
 @interface NavigationTypeFilter : NSObject
 {
 	NSMutableArray* types;
 	BOOL anyType;
+	NavObjectFilterUPP objectFilter;
+	void* objectFilterData;
 }
-- (id) initWithTypeList: (NavTypeListHandle) list;
+- (id) initWithTypeList: (NavTypeListHandle) list objectFilter: (NavObjectFilterUPP) filter userData: (void*) userData;
 @end
 
 @implementation NavigationTypeFilter
 
-- (id) initWithTypeList: (NavTypeListHandle) list
+- (id) initWithTypeList: (NavTypeListHandle) list objectFilter: (NavObjectFilterUPP) filter userData: (void*) userData
 {
 	if ((self = [super init]))
 	{
+		objectFilter = filter;
+		objectFilterData = userData;
 		types = [[NSMutableArray alloc] init];
 		anyType = !list || !*list || (**list).osTypeCount <= 0;
 		for (int i = 0; !anyType && i < (**list).osTypeCount; i++)
@@ -400,20 +435,28 @@ static OSType finderTypeOfFile(const char* path)
 	return matches;
 }
 
-- (BOOL) panel: (id) sender shouldEnableURL: (NSURL*) url
+- (BOOL) typeAllowsURL: (NSURL*) url isDirectory: (BOOL) directory
 {
-	NSNumber* isDirectory = nil;
 	const char* path = [url fileSystemRepresentation];
 
-	if (anyType || !path)
-		return YES;
-	[url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL];
-	if ([isDirectory boolValue])
+	if (anyType || !path || directory)
 		return YES;
 	for (NSNumber* type in types)
 		if ([self fileAtPath: path hasType: [type unsignedIntValue]])
 			return YES;
 	return NO;
+}
+
+- (BOOL) panel: (id) sender shouldEnableURL: (NSURL*) url
+{
+	NSNumber* isDirectory = nil;
+	BOOL directory;
+
+	[url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL];
+	directory = [isDirectory boolValue];
+	if (![self typeAllowsURL: url isDirectory: directory])
+		return NO;
+	return objectFilter ? offeredByObjectFilter(url, directory, objectFilter, objectFilterData) : YES;
 }
 
 @end
@@ -436,6 +479,56 @@ static BOOL makeSpecOfPath(NSString* path, FSSpec* spec)
 	memcpy(pascalName + 1, name, pascalName[0]);
 	err = FSMakeFSSpec(info.volume, (SInt32) info.nodeID, pascalName, spec);
 	return err == noErr || err == fnfErr;
+}
+
+// Seconds from 1904 to 1970, which Macintosh dates count from
+enum { kSecondsFrom1904To1970 = 2082844800U };
+
+static UInt32 macDateOfTime(time_t seconds)
+{
+	return seconds > 0 ? (UInt32) (seconds + kSecondsFrom1904To1970) : 0;
+}
+
+// Asks the object filter about a file or folder, with a specification of it and what is known of it
+static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP filter, void* userData)
+{
+	NavFileOrFolderInfo info;
+	AEDesc item;
+	FSSpec spec;
+	struct stat st;
+	const char* path = [url fileSystemRepresentation];
+	unsigned char finderInfo[32];
+	BOOL offered;
+
+	if (!path || stat(path, &st) != 0 || !makeSpecOfPath([url path], &spec))
+		return NO;
+	memset(&info, 0, sizeof(info));
+	info.isFolder = directory;
+	info.visible = [[[url path] lastPathComponent] hasPrefix: @"."] ? false : true;
+	info.creationDate = macDateOfTime(st.st_birthtimespec.tv_sec ? st.st_birthtimespec.tv_sec : st.st_ctime);
+	info.modificationDate = macDateOfTime(st.st_mtime);
+	if (directory)
+	{
+		info.fileAndFolder.folderInfo.writeable = (st.st_mode & S_IWUSR) != 0;
+		info.fileAndFolder.folderInfo.readable = (st.st_mode & S_IRUSR) != 0;
+	}
+	else
+	{
+		info.fileAndFolder.fileInfo.locked = (st.st_mode & S_IWUSR) == 0;
+		info.fileAndFolder.fileInfo.dataSize = (UInt32) st.st_size;
+		if (getxattr(path, "com.apple.FinderInfo", finderInfo, sizeof(finderInfo), 0, 0) >= 10)
+		{
+			// the Finder information is big-endian whatever the byte order of the host
+			info.fileAndFolder.fileInfo.finderInfo.fdType = ((OSType) finderInfo[0] << 24) | (finderInfo[1] << 16) | (finderInfo[2] << 8) | finderInfo[3];
+			info.fileAndFolder.fileInfo.finderInfo.fdCreator = ((OSType) finderInfo[4] << 24) | (finderInfo[5] << 16) | (finderInfo[6] << 8) | finderInfo[7];
+			info.fileAndFolder.fileInfo.finderInfo.fdFlags = (UInt16) ((finderInfo[8] << 8) | finderInfo[9]);
+		}
+	}
+	if (AECreateDesc(typeFSS, &spec, sizeof(spec), &item) != noErr)
+		return NO;
+	offered = (*filter)(&item, &info, userData, kNavFilteringBrowserList) != 0;
+	AEDisposeDesc(&item);
+	return offered;
 }
 
 // The reply for the files that the user chose: a list of file specifications
@@ -485,7 +578,7 @@ enum { kNavChooseFiles, kNavChooseFolders, kNavChooseSave };
 
 // Runs a file panel of the kind and fills the reply
 static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* options,
-	NavEventUPP eventProc, NavTypeListHandle typeList, void* callBackUD)
+	NavEventUPP eventProc, NavObjectFilterUPP objectFilter, NavTypeListHandle typeList, void* callBackUD)
 {
 	struct __NavDialog dialog;
 	OSErr result = userCanceledErr;
@@ -506,7 +599,7 @@ static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord*
 	AECreateDesc(typeNull, NULL, 0, &reply->selection);
 	dialog.userAction = kNavUserActionCancel;
 	sendEvent(&dialog, kNavCBStart);
-	@autoreleasepool
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
 	{
 		Class panelClass = appKitClass(kind == kNavChooseSave ? @"NSSavePanel" : @"NSOpenPanel");
 
@@ -531,9 +624,10 @@ static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord*
 				[panel setCanChooseDirectories: kind == kNavChooseFolders];
 				[panel setAllowsMultipleSelection: (options->dialogOptionFlags & kNavAllowMultipleFiles) != 0 && kind == kNavChooseFiles];
 				[panel setResolvesAliases: (options->dialogOptionFlags & kNavDontResolveAliases) == 0];
-				if (kind == kNavChooseFiles)
+				if (kind == kNavChooseFiles || objectFilter)
 				{
-					filter = [[[NavigationTypeFilter alloc] initWithTypeList: typeList] autorelease];
+					filter = [[[NavigationTypeFilter alloc] initWithTypeList: kind == kNavChooseFiles ? typeList : NULL
+						objectFilter: objectFilter userData: callBackUD] autorelease];
 					[panel setDelegate: filter];
 				}
 			}
@@ -573,6 +667,7 @@ static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord*
 			}
 		}
 	}
+	[pool drain];
 	sendEvent(&dialog, kNavCBUserAction);
 	sendEvent(&dialog, kNavCBTerminate);
 	return result;
@@ -582,26 +677,26 @@ OSErr NavGetFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const Nav
 	NavEventUPP eventProc, NavPreviewUPP previewProc, NavObjectFilterUPP filterProc, NavTypeListHandle typeList,
 	void* callBackUD)
 {
-	return runChooser(kNavChooseFiles, defaultLocation, reply, dialogOptions, eventProc, typeList, callBackUD);
+	return runChooser(kNavChooseFiles, defaultLocation, reply, dialogOptions, eventProc, filterProc, typeList, callBackUD);
 }
 
 OSErr NavChooseFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
 	NavEventUPP eventProc, NavPreviewUPP previewProc, NavObjectFilterUPP filterProc, NavTypeListHandle typeList,
 	void* callBackUD)
 {
-	return runChooser(kNavChooseFiles, defaultLocation, reply, dialogOptions, eventProc, typeList, callBackUD);
+	return runChooser(kNavChooseFiles, defaultLocation, reply, dialogOptions, eventProc, filterProc, typeList, callBackUD);
 }
 
 OSErr NavChooseFolder(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
 	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void* callBackUD)
 {
-	return runChooser(kNavChooseFolders, defaultLocation, reply, dialogOptions, eventProc, NULL, callBackUD);
+	return runChooser(kNavChooseFolders, defaultLocation, reply, dialogOptions, eventProc, filterProc, NULL, callBackUD);
 }
 
 OSErr NavPutFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
 	NavEventUPP eventProc, OSType fileType, OSType fileCreator, void* callBackUD)
 {
-	return runChooser(kNavChooseSave, defaultLocation, reply, dialogOptions, eventProc, NULL, callBackUD);
+	return runChooser(kNavChooseSave, defaultLocation, reply, dialogOptions, eventProc, NULL, NULL, callBackUD);
 }
 
 #endif

@@ -5,6 +5,8 @@
 # Makes FAT hold PPC as its ppc slice, next to the slices it already has: an older ppc slice is
 # dropped first, so that running the step again is harmless.
 
+cmake_minimum_required(VERSION 3.13)
+
 foreach (var LIPO FAT PPC)
 	if (NOT ${var})
 		message(FATAL_ERROR "merge-slice: ${var} is not set")

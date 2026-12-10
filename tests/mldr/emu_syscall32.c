@@ -29,6 +29,7 @@
 #include "emu/emu_hostobj32.h"
 #include "emu/emu_x11_thunks.h"
 #include "emu/emu_syscall32.h"
+#include "emu/emu_bridge.h"
 
 // The i386 dispatcher called with guest registers, on guest memory below 4 GiB, against the real host kernel.
 
@@ -106,7 +107,7 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
-	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353, 437,
 	13, 78, 104, 105, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
@@ -713,6 +714,8 @@ static int g_exit_status = -1, g_closed_socket = -1, g_closed_pipe = -1, g_refre
 static void fake_exit(int status) { g_exit_status = status; }
 static int fake_native_fork(void) { return 4242; }
 static void fake_postfork_child(void) { g_postfork_called++; }
+static void* g_freed_host_block;
+static int fake_free_host_block(void* p) { g_freed_host_block = p; return p == (void*)0x5000; }
 static int fake_errno(void) { return errno; }
 static long fake_sysconf(int name) { return 2L * name + 1; }
 static int fake_socket(void) { return 41; }
@@ -905,17 +908,23 @@ static void test_elfcalls32(void)
 	host.darling_thread_get_stack = fake_stack;
 	host.native_fork = fake_native_fork;
 	host.postfork_child = fake_postfork_child;
+	host.free_host_block = fake_free_host_block;
 
 	const uint32_t table = emu_elfcalls32_table(&host);
 	check(table != 0 && emu_elfcalls32_table(&host) == table, "the table is built once, in guest memory");
 	const uint32_t* slots = (const uint32_t*)(uintptr_t)table;
 	int stubs_ok = 1;
 	for (uint32_t i = 0; i < DARLING_EMU_ELFCALL_COUNT; i++) {
+		if (i == EC(linux_signal_syscall)) {
+			// the guest's signal syscalls stay syscalls under this backend
+			stubs_ok &= slots[i] == 0;
+			continue;
+		}
 		const uint8_t* stub = (const uint8_t*)(uintptr_t)slots[i];
 		const uint32_t nr = DARLING_EMU_ELFCALL_SYSCALL_BASE + i;
 		stubs_ok &= stub[0] == 0xb8 && memcmp(stub + 1, &nr, 4) == 0 && stub[5] == 0xcd && stub[6] == 0x80 && stub[7] == 0xc3;
 	}
-	check(stubs_ok, "every entry points to `mov $nr, %eax; int $0x80; ret` with the number of its index");
+	check(stubs_ok, "every entry but linux_signal_syscall (NULL) points to `mov $nr, %eax; int $0x80; ret` with the number of its index");
 	FILE* maps = fopen("/proc/self/maps", "r");
 	char line[256];
 	int executable = 0;
@@ -953,6 +962,8 @@ static void test_elfcalls32(void)
 	check(elfcall(EC(darling_thread_get_stack), 0, 0, NULL) == 0x12340000, "darling_thread_get_stack returns the host's main stack, which is below 4 GiB");
 	check(elfcall(EC(native_fork), 0, 0, NULL) == 4242, "elf_calls native_fork calls the host hook under fork locks");
 	check(elfcall(EC(postfork_child), 0, 0, NULL) == 0 && g_postfork_called == 1, "elf_calls postfork_child calls the host hook");
+	check(elfcall(EC(free_host_block), 0x5000, 0, NULL) == 1 && g_freed_host_block == (void*)0x5000 &&
+		elfcall(EC(free_host_block), 0x6000, 0, NULL) == 0, "free_host_block passes the pointer and returns what the host says");
 
 	// the darlingserver socket address: a copy in guest memory, made once
 	const uint32_t sock = (uint32_t)elfcall(EC(dserver_socket_address), 0, 0, NULL);
@@ -1614,6 +1625,62 @@ static void test_time(void)
 #define MAP_PRIVATE_ANON 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS, the values of the i386 ABI */
 #define MAP_FIXED_NOREPLACE_I386 0x100000
 
+// The protection the hook of a backend that skips the code check of read-only pages is told about
+static struct { uint64_t start, length; int prot; int calls; } g_protected;
+
+static void record_protect(uint64_t start, uint64_t length, int prot)
+{
+	g_protected.start = start;
+	g_protected.length = length;
+	g_protected.prot = prot;
+	g_protected.calls++;
+}
+
+// Every change of the guest's memory protection is reported to the backend: a page that is not read-only runs under a
+// check of its code, so a missed mprotect would leave stale code running
+static void test_protect_hook(void)
+{
+	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE);
+	emu_signals_set_protect_hook(record_protect);
+
+	memset(&g_protected, 0, sizeof(g_protected));
+	long m = SYS(192, 0, 2 * page, 5 /* PROT_READ | PROT_EXEC */, MAP_PRIVATE_ANON, (uint32_t)-1, 0);
+	check(m > 0 && g_protected.calls == 1 && g_protected.start == (uint64_t)m && g_protected.length == 2 * page &&
+		g_protected.prot == 5, "mmap2 reports the protection of the new mapping");
+
+	check(SYS(125, (uint32_t)m, page, PROT_RW_I386, 0, 0, 0) == 0 && g_protected.calls == 2 &&
+		g_protected.start == (uint64_t)m && g_protected.length == page && g_protected.prot == PROT_RW_I386,
+		"mprotect reports the new protection");
+
+	int before = g_protected.calls;
+	check(SYS(125, 0xfffff000u, 0x2000, 0, 0, 0, 0) == -ENOMEM && g_protected.calls == before,
+		"a failed mprotect reports nothing");
+
+	memset(&g_protected, 0, sizeof(g_protected));
+	check(SYS(91, (uint32_t)m, 2 * page, 0, 0, 0, 0) == 0 && g_protected.calls == 1 && g_protected.start == (uint64_t)m &&
+		g_protected.length == 2 * page && g_protected.prot == 0, "munmap reports PROT_NONE");
+
+	// mremap: the old range is gone, the new one is taken as writable (its protection is not known)
+	long a = SYS(192, 0, page, 5, MAP_PRIVATE_ANON, (uint32_t)-1, 0);
+	memset(&g_protected, 0, sizeof(g_protected));
+	long moved = SYS(163, (uint32_t)a, page, 2 * page, 1 /* MREMAP_MAYMOVE */, 0, 0);
+	check(moved > 0 && g_protected.calls == 2 && g_protected.start == (uint64_t)moved && g_protected.length == 2 * page &&
+		(g_protected.prot & 2) != 0, "mremap reports the new range as writable");
+	SYS(91, (uint32_t)moved, 2 * page, 0, 0, 0, 0);
+
+	// brk: the pages given back may have been reported read-only and come back as fresh writable ones, so they are
+	// reported as unknown (PROT_NONE)
+	long cur_brk = SYS(45, 0, 0, 0, 0, 0, 0);
+	long big_brk = SYS(45, (uint32_t)(cur_brk + 2 * page), 0, 0, 0, 0, 0);
+	memset(&g_protected, 0, sizeof(g_protected));
+	long shrunk_brk = SYS(45, (uint32_t)cur_brk, 0, 0, 0, 0, 0);
+	check(big_brk > cur_brk && shrunk_brk == cur_brk && g_protected.calls == 1 && g_protected.length >= page &&
+		g_protected.start + g_protected.length >= (uint64_t)big_brk && g_protected.prot == 0,
+		"a brk that shrinks reports the pages it gave back as PROT_NONE");
+
+	emu_signals_set_protect_hook(NULL);
+}
+
 static void test_mem(void)
 {
 	const uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE); // the host maps in its own pages: 4 KiB on the supported host
@@ -2160,7 +2227,7 @@ static void test_dlsym32_sig_tables(void)
 	size_t n_base = 0, n_gl = 0;
 	const struct emu_dlsym32_sig* base = emu_dlsym32_base_sigs(&n_base);
 	const struct emu_dlsym32_sig* gl = emu_dlsym32_gl_sigs(&n_gl);
-	check(n_base == 177 && n_gl == 754, "base and OpenGL/GLU dlsym32 signature tables populated");
+	check(n_base == 189 && n_gl == 1035, "base and OpenGL/GLU dlsym32 signature tables populated");
 	int base_ok = 1, gl_ok = 1;
 	for (size_t i = 0; i < n_base; i++) {
 		base_ok &= emu_dlsym32_sig_valid(base[i].sig);
@@ -2174,7 +2241,50 @@ static void test_dlsym32_sig_tables(void)
 		const char* hit = emu_dlsym32_lookup_sig(gl[i].name);
 		gl_ok &= hit != NULL && strcmp(hit, gl[i].sig) == 0;
 	}
-	check(base_ok && gl_ok, "all 931 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	check(base_ok && gl_ok, "all 1224 base and GL/GLU signatures are valid, strictly sorted, disjoint, and bsearch-reachable");
+	// ARB_shader_objects and ARB_vertex_shader: called as the GL 2.0 functions they became (a GLhandleARB is 32 bits)
+	static const char* const arb_pairs[][2] = {
+		{ "glCreateProgramObjectARB", "glCreateProgram" }, { "glCreateShaderObjectARB", "glCreateShader" },
+		{ "glAttachObjectARB", "glAttachShader" }, { "glUseProgramObjectARB", "glUseProgram" },
+		{ "glGetObjectParameterivARB", "glGetShaderiv" }, { "glGetInfoLogARB", "glGetShaderInfoLog" },
+		{ "glGetUniformLocationARB", "glGetUniformLocation" }, { "glUniform4fARB", "glUniform4f" },
+		{ "glUniformMatrix4fvARB", "glUniformMatrix4fv" }, { "glBindAttribLocationARB", "glBindAttribLocation" },
+	};
+	int arb_ok = 1;
+	for (size_t i = 0; i < sizeof(arb_pairs) / sizeof(arb_pairs[0]); i++) {
+		const char* arb = emu_dlsym32_lookup_sig(arb_pairs[i][0]);
+		const char* core = emu_dlsym32_lookup_sig(arb_pairs[i][1]);
+		arb_ok &= arb != NULL && core != NULL && strcmp(arb, core) == 0;
+	}
+	check(arb_ok, "the ARB shader object functions have the signatures of their GL 2.0 counterparts");
+	// ARB and EXT functions that became core functions with the same prototype are called as those
+	static const char* const alias_pairs[][2] = {
+		{ "glMultiTexCoord2fARB", "glMultiTexCoord2f" }, { "glGenQueriesARB", "glGenQueries" },
+		{ "glVertexAttribPointerARB", "glVertexAttribPointer" }, { "glVertexAttrib4fARB", "glVertexAttrib4f" },
+		{ "glEnableVertexAttribArrayARB", "glEnableVertexAttribArray" }, { "glIsProgramARB", "glIsProgram" },
+		{ "glSecondaryColor3fEXT", "glSecondaryColor3f" }, { "glPointParameterfvARB", "glPointParameterfv" },
+		{ "glLoadTransposeMatrixdARB", "glLoadTransposeMatrixd" }, { "glDrawArraysInstancedEXT", "glDrawArraysInstanced" },
+	};
+	int alias_ok = 1;
+	for (size_t i = 0; i < sizeof(alias_pairs) / sizeof(alias_pairs[0]); i++) {
+		const char* ext = emu_dlsym32_lookup_sig(alias_pairs[i][0]);
+		const char* core = emu_dlsym32_lookup_sig(alias_pairs[i][1]);
+		alias_ok &= ext != NULL && core != NULL && strcmp(ext, core) == 0;
+	}
+	check(alias_ok, "ARB and EXT aliases have the signatures of their core functions");
+	// ARB_vertex_program and ARB_fragment_program, which have no core counterparts
+	static const char* const program_sigs[][2] = {
+		{ "glGenProgramsARB", "v:ip" }, { "glDeleteProgramsARB", "v:ip" }, { "glBindProgramARB", "v:uu" },
+		{ "glProgramStringARB", "v:uuip" }, { "glProgramEnvParameter4fARB", "v:uuffff" },
+		{ "glProgramLocalParameter4dARB", "v:uudddd" }, { "glProgramLocalParameter4fvARB", "v:uup" },
+		{ "glGetProgramivARB", "v:uup" }, { "glGetProgramStringARB", "v:uup" },
+	};
+	int program_ok = 1;
+	for (size_t i = 0; i < sizeof(program_sigs) / sizeof(program_sigs[0]); i++) {
+		const char* sig = emu_dlsym32_lookup_sig(program_sigs[i][0]);
+		program_ok &= sig != NULL && strcmp(sig, program_sigs[i][1]) == 0;
+	}
+	check(program_ok, "the ARB_vertex_program functions are bridged");
 	static const char* const excluded[] = {
 		"glGetPointerv", "glGetBufferPointerv", "glGetVertexAttribPointerv", "glShaderSource",
 		"glMultiDrawElements", "glMultiDrawElementsBaseVertex", "glTransformFeedbackVaryings",
@@ -2207,10 +2317,23 @@ static void* h_p_hi(void) { static int obj = 7; return &obj; }
 static uint64_t h_q_mix(uint64_t x, int32_t d) { return (x ^ 0x1122334455667788ULL) + (uint64_t)(int64_t)d; }
 static const char* h_get_str(uint32_t k) { return k == 0 ? NULL : (k == 1 ? "OpenGL 3.3 Core" : g_dlsym_dyn_str); }
 static uint64_t h_fake_is_enabled(uint32_t cap) { return cap == 0x0be2U ? 0xabcd0101ULL : 0xabcd0100ULL; }
+static uint32_t g_ss_shader;
+static int32_t g_ss_count;
+static const char* g_ss_strings[2];
+static const int32_t* g_ss_lengths;
+static void h_fake_shader_source(uint32_t shader, int32_t count, const char* const* strings, const int32_t* lengths)
+{
+	g_ss_shader = shader;
+	g_ss_count = count;
+	for (int32_t i = 0; i < count && i < 2; i++)
+		g_ss_strings[i] = strings[i];
+	g_ss_lengths = lengths;
+}
 static void* h_fake_get_proc(const char* name)
 {
 	if (!name || strcmp(name, "glMissingExt") == 0) return NULL;
 	if (strcmp(name, "glIsEnabled") == 0) return (void*)h_fake_is_enabled;
+	if (strcmp(name, "glShaderSource") == 0) return (void*)h_fake_shader_source;
 	return (void*)h_void0;
 }
 static void* dlsym_proc_lookup(void* handle, const char* name)
@@ -2378,10 +2501,24 @@ static void test_dlsym32_marshaller(void)
 	sp[1] = 0x0be2U;
 	st = (struct emu_i386_state){ .eax = gl_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 1 && st.eax == 1U;
-	strcpy(g_cstr, "glShaderSource"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
+	strcpy(g_cstr, "glDebugMessageCallback"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
 	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
-	strcpy(g_cstr, "glMissingExt");
+	// a GL function with an array of pointers: its thunk widens the array
+	strcpy(g_cstr, "glShaderSource"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
+	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
+	int ss_ok = emu_linux_syscall32_dispatch(&st) > 0 && st.eax != 0U;
+	uint32_t ss_nr = 0;
+	if (ss_ok) memcpy(&ss_nr, (const uint8_t*)(uintptr_t)st.eax + 1, 4);
+	const uint32_t s0 = gstr("void main() "), s1 = gstr("{}");
+	sp[64] = s0; sp[65] = s1;
+	sp[1] = 7U; sp[2] = 2U; sp[3] = (uint32_t)(uintptr_t)&sp[64]; sp[4] = 0U;
+	st = (struct emu_i386_state){ .eax = ss_nr, .esp = (uint32_t)(uintptr_t)sp };
+	ss_ok &= ss_nr != 0 && emu_linux_syscall32_dispatch(&st) >= 0 && g_ss_shader == 7U && g_ss_count == 2 &&
+		g_ss_strings[0] == (const char*)(uintptr_t)s0 && g_ss_strings[1] == (const char*)(uintptr_t)s1 &&
+		g_ss_lengths == NULL;
+	check(ss_ok, "glXGetProcAddress(glShaderSource) gives its thunk, which passes the string array widened");
+	strcpy(g_cstr, "glMissingExt"); sp[1] = (uint32_t)(uintptr_t)g_cstr;
 	st = (struct emu_i386_state){ .eax = gpa_nr, .esp = (uint32_t)(uintptr_t)sp };
 	proc_ok &= emu_linux_syscall32_dispatch(&st) == 0 && st.eax == 0U;
 	sp[1] = 0U;
@@ -2395,6 +2532,24 @@ static void test_dlsym32_marshaller(void)
 	const uint32_t lrint_stub = (uint32_t)elfcall(EC(dlsym), 0, gstr("lrint"), NULL);
 	uint32_t lrint_nr = 0;
 	memcpy(&lrint_nr, (const uint8_t*)(uintptr_t)lrint_stub + 1, 4);
+	// the host allocator is reachable by name: a guest that is handed a block the host allocated (a library output
+	// buffer) releases it through dlsym of free
+	static const struct { const char* name; const char* sig; } alloc_sigs[] = {
+		{ "free", "v:p" }, { "malloc", "p:U" }, { "calloc", "p:UU" }, { "realloc", "p:pU" },
+	};
+	int alloc_ok = 1;
+	for (size_t i = 0; i < sizeof(alloc_sigs) / sizeof(alloc_sigs[0]); i++) {
+		const char* sig = emu_dlsym32_lookup_sig(alloc_sigs[i].name);
+		alloc_ok &= sig != NULL && strcmp(sig, alloc_sigs[i].sig) == 0;
+	}
+	const uint32_t free_stub = (uint32_t)elfcall(EC(dlsym), 0, gstr("free"), NULL);
+	uint32_t free_nr = 0;
+	if (free_stub != 0)
+		memcpy(&free_nr, (const uint8_t*)(uintptr_t)free_stub + 1, 4);
+	sp[1] = 0U; // free(NULL)
+	st = (struct emu_i386_state){ .eax = free_nr, .esp = (uint32_t)(uintptr_t)sp };
+	alloc_ok &= free_stub != 0 && emu_linux_syscall32_dispatch(&st) == 0;
+	check(alloc_ok, "dlsym of free, malloc, calloc and realloc gives callable stubs (a host buffer is released by the guest)");
 	for (int which = 0; which < 2; which++) {
 		pid_t pid = fork();
 		if (pid == 0) {
@@ -2471,6 +2626,7 @@ int main(void)
 	test_time();
 	test_fds();
 	test_mem();
+	test_protect_hook();
 	test_misc();
 	test_fcntl();
 	test_socket();

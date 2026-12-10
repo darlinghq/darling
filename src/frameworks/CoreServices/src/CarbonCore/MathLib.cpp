@@ -17,7 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The binary to decimal conversions of MathLib (fp.h): num2dec, dec2num, dec2str, str2dec, dec2f, dec2s and dec2l.
+// The numerics of MathLib (fp.h) that CarbonCore exports: the binary to decimal conversions num2dec, dec2num, dec2str, str2dec,
+// dec2f, dec2s and dec2l and their long double forms, the 80-bit extended format calls, the constant pi, relation, the
+// financial functions compound and annuity and the generator randomx. The rest of fp.h (sin, exp, ...) is libm's.
+// The financial functions, relation and randomx follow the tables and formulas of Inside Macintosh: PowerPC Numerics
+// (chapter 10); tests/src/carboncore_fp.c pins them.
+//
+// The binary to decimal conversions:
 //
 // A decimal record holds an unpacked number: the sign, a string of significant digits and the power of ten of the
 // last digit. num2dec makes one from a double with the digits the decform asks for, computed from the exact value of
@@ -88,23 +94,9 @@ private:
 	std::vector<uint32_t> m_limbs;
 };
 
-// The exact value of a finite, nonzero double: the digits (no leading zero) and the power of ten of the last one
-void exactDecimal(double x, std::string* digits, long* exp10)
+// The exact value of mantissa * 2^exp2: the digits (no leading zero) and the power of ten of the last one
+void exactDecimalOf(uint64_t mantissa, int exp2, std::string* digits, long* exp10)
 {
-	uint64_t bits;
-	memcpy(&bits, &x, sizeof bits);
-	int biased = (int) ((bits >> 52) & 0x7FF);
-	uint64_t mantissa = bits & 0xFFFFFFFFFFFFFull;
-	int exp2;
-
-	if (biased == 0)
-		exp2 = -1074;
-	else
-	{
-		mantissa |= 1ull << 52;
-		exp2 = biased - 1075;
-	}
-
 	BigNumber number(mantissa);
 	if (exp2 >= 0)
 	{
@@ -126,6 +118,25 @@ void exactDecimal(double x, std::string* digits, long* exp10)
 		number.multiply(rest);
 	}
 	*digits = number.toString();
+}
+
+// The exact value of a finite, nonzero double
+void exactDecimal(double x, std::string* digits, long* exp10)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	int biased = (int) ((bits >> 52) & 0x7FF);
+	uint64_t mantissa = bits & 0xFFFFFFFFFFFFFull;
+	int exp2;
+
+	if (biased == 0)
+		exp2 = -1074;
+	else
+	{
+		mantissa |= 1ull << 52;
+		exp2 = biased - 1075;
+	}
+	exactDecimalOf(mantissa, exp2, digits, exp10);
 }
 
 struct Rounded
@@ -195,40 +206,9 @@ void setDigits(decimal* d, const std::string& digits)
 
 }
 
-void num2dec(const decform* f, double x, decimal* d)
+// The record of a finite, nonzero number from its exact digits and the power of ten of the last one
+static void num2decFinite(const decform* f, const std::string& exact, long exp10, decimal* d)
 {
-	uint64_t bits;
-	memcpy(&bits, &x, sizeof bits);
-	d->sgn = (char) (bits >> 63);
-
-	if (std::isnan(x))
-	{
-		// QUIRK: a NaN is the digit string "N" and four hexadecimal digits: 4000 plus the 13 bits of the NaN's
-		// fraction just below its top four (counted from the quiet bit down), so the NaN code survives; the other bits
-		// of the fraction, the quiet bit and the sign of the code do not. Not documented. Evidence: black-box
-		// observation on macOS 10.14.4 i386 and x86_64 (tier 2), vd-upstream/mac-probes/cb1203-nan-probe.c.
-		// Test: tests/src/carboncore_decimal.c (decimal_quirk_nan_text)
-		char text[8];
-		snprintf(text, sizeof text, "N%04X", (unsigned) (0x4000 | ((bits >> 37) & 0x1FFF)));
-		setDigits(d, text);
-		return;
-	}
-	if (std::isinf(x))
-	{
-		setDigits(d, "I");
-		return;
-	}
-	if (x == 0)
-	{
-		// the power of ten of a zero is left as it was
-		setDigits(d, "0");
-		return;
-	}
-
-	std::string exact;
-	long exp10;
-	exactDecimal(std::fabs(x), &exact, &exp10);
-
 	if (f->style == FLOATDECIMAL)
 	{
 		long n = std::max<long>(1, std::min<long>(f->digits, SIGDIGLEN));
@@ -274,6 +254,43 @@ void num2dec(const decform* f, double x, decimal* d)
 	Rounded r = roundDigits(exact, exp10, (size_t) keep, keep >= SIGDIGLEN);
 	setDigits(d, r.digits);
 	d->exp = (short) r.exp10;
+}
+
+void num2dec(const decform* f, double x, decimal* d)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	d->sgn = (char) (bits >> 63);
+
+	if (std::isnan(x))
+	{
+		// QUIRK: a NaN is the digit string "N" and four hexadecimal digits: 4000 plus the 13 bits of the NaN's
+		// fraction just below its top four (counted from the quiet bit down), so the NaN code survives; the other bits
+		// of the fraction, the quiet bit and the sign of the code do not. Not documented. Evidence: black-box
+		// observation on macOS 10.14.4 i386 and x86_64 (tier 2), vd-upstream/mac-probes/cb1203-nan-probe.c.
+		// Test: tests/src/carboncore_decimal.c (decimal_quirk_nan_text)
+		char text[8];
+		snprintf(text, sizeof text, "N%04X", (unsigned) (0x4000 | ((bits >> 37) & 0x1FFF)));
+		setDigits(d, text);
+		return;
+	}
+	if (std::isinf(x))
+	{
+		setDigits(d, "I");
+		return;
+	}
+	if (x == 0)
+	{
+		// the power of ten of a zero is left as it was
+		setDigits(d, "0");
+		return;
+	}
+
+	std::string exact;
+	long exp10;
+	exactDecimal(std::fabs(x), &exact, &exp10);
+
+	num2decFinite(f, exact, exp10, d);
 }
 
 namespace {
@@ -601,4 +618,394 @@ void str2dec(const char* s, short* ix, decimal* d, short* vp)
 	// valid prefix: the string ended, or only the start of an exponent follows
 	const char* rest = s + numberEnd;
 	*vp = rest[0] == 0 || ((rest[0] == 'e' || rest[0] == 'E') && (rest[1] == 0 || ((rest[1] == '+' || rest[1] == '-') && rest[2] == 0)));
+}
+
+// ---- The 80-bit extended format
+
+static uint16_t bigEndianWord(uint16_t v)
+{
+#if defined(__LITTLE_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+	return (uint16_t) ((v >> 8) | (v << 8));
+#else
+	return v;
+#endif
+}
+
+void dtox80(const double* x, extended80* x80)
+{
+	uint64_t bits;
+	memcpy(&bits, x, sizeof(bits));
+
+	uint16_t sign = (uint16_t) (bits >> 63) << 15;
+	int exp = (int) ((bits >> 52) & 0x7ff);
+	uint64_t frac = bits & ((1ull << 52) - 1);
+	uint16_t outExp;
+	uint64_t mant;
+
+	if (exp == 0x7ff)
+	{
+		// an infinity has only the integer bit, a NaN keeps its payload
+		outExp = 0x7fff;
+		mant = 0x8000000000000000ull | (frac << 11);
+	}
+	else if (exp == 0)
+	{
+		if (frac == 0)
+		{
+			outExp = 0;
+			mant = 0;
+		}
+		else
+		{
+			// a double subnormal is a normal number in this format
+			int shift = 0;
+			while (!(frac & (1ull << 52)))
+			{
+				frac <<= 1;
+				shift++;
+			}
+			outExp = (uint16_t) (1 - 1023 - shift + 16383);
+			mant = frac << 11;
+		}
+	}
+	else
+	{
+		outExp = (uint16_t) (exp - 1023 + 16383);
+		mant = 0x8000000000000000ull | (frac << 11);
+	}
+
+	x80->exp = (short) bigEndianWord((uint16_t) (sign | outExp));
+	for (int i = 0; i < 4; i++)
+		x80->man[i] = bigEndianWord((uint16_t) (mant >> (48 - 16 * i)));
+}
+
+double x80tod(const extended80* x80)
+{
+	uint16_t expWord = bigEndianWord((uint16_t) x80->exp);
+	uint64_t mant = 0;
+	for (int i = 0; i < 4; i++)
+		mant = (mant << 16) | bigEndianWord(x80->man[i]);
+
+	uint64_t sign = (uint64_t) (expWord >> 15) << 63;
+	int exp = expWord & 0x7fff;
+	uint64_t bits;
+
+	if (exp == 0x7fff)
+	{
+		uint64_t frac = (mant << 1) >> 12; // the payload of a NaN, below its integer and quiet bits
+		if ((mant << 1) == 0)
+			bits = sign | (0x7ffull << 52);
+		else
+			bits = sign | (0x7ffull << 52) | (1ull << 51) | frac;
+	}
+	else if (mant == 0)
+		bits = sign;
+	else
+	{
+		// normalize, so that the value is mant * 2^(e - 63) with the top bit of mant set
+		int shift = __builtin_clzll(mant);
+		mant <<= shift;
+		long e = (exp == 0 ? 1 : exp) - 16383 - shift;
+
+		if (e > 1023)
+			bits = sign | (0x7ffull << 52);
+		else
+		{
+			int drop = 11; // 64 bits of significand to the 53 of a double
+			if (e < -1022)
+				drop += (int) (-1022 - e);
+
+			uint64_t keep, rest, half;
+			if (drop >= 65)
+			{
+				keep = 0;
+				rest = 0;
+				half = 1;
+			}
+			else if (drop == 64)
+			{
+				keep = 0;
+				rest = mant;
+				half = 1ull << 63;
+			}
+			else
+			{
+				keep = mant >> drop;
+				rest = mant & ((1ull << drop) - 1);
+				half = 1ull << (drop - 1);
+			}
+			if (rest > half || (rest == half && (keep & 1)))
+				keep++;
+
+			if (e >= -1022)
+			{
+				if (keep == (1ull << 53))
+				{
+					keep >>= 1;
+					e++;
+				}
+				if (e > 1023)
+					bits = sign | (0x7ffull << 52);
+				else
+					bits = sign | ((uint64_t) (e + 1023) << 52) | (keep & ((1ull << 52) - 1));
+			}
+			else
+				bits = sign | keep; // a subnormal, which rounds up into the smallest normal number by itself
+		}
+	}
+
+	double rv;
+	memcpy(&rv, &bits, sizeof(rv));
+	return rv;
+}
+
+// ---- The long double forms of the conversions
+
+long double dec2numl(const decimal* d)
+{
+	int length = std::min<int>(d->sig.length, SIGDIGLEN);
+	if (length > 0 && (d->sig.text[0] == 'I' || d->sig.text[0] == 'N'))
+		return (long double) dec2num(d);
+
+#if __LDBL_MANT_DIG__ == 64
+	// the 80-bit extended format: the digits read with the 64 bits of its significand
+	std::string text;
+	for (int i = 0; i < length; i++)
+		if (isDigit(d->sig.text[i]))
+			text += (char) d->sig.text[i];
+	long double sign = d->sgn ? -1.0L : 1.0L;
+	if (text.empty())
+		return sign * 0.0L;
+	text += "e" + std::to_string((int) d->exp);
+	return sign * strtold(text.c_str(), NULL);
+#else
+	// elsewhere the long double is read as a double
+	return (long double) dec2num(d);
+#endif
+}
+
+void num2decl(const decform* f, long double x, decimal* d)
+{
+#if __LDBL_MANT_DIG__ == 64
+	// the 80-bit extended format: its finite numbers have a 64-bit significand, which gives the exact digits
+	if (std::isfinite(x) && x != 0)
+	{
+		int exp2;
+		long double fraction = frexpl(std::fabs(x), &exp2);   // 0.5 <= fraction < 1
+		uint64_t mantissa = (uint64_t) ldexpl(fraction, 64);
+		std::string exact;
+		long exp10;
+		exactDecimalOf(mantissa, exp2 - 64, &exact, &exp10);
+		d->sgn = (char) (std::signbit(x) ? 1 : 0);
+		num2decFinite(f, exact, exp10, d);
+		return;
+	}
+#endif
+	// a zero, an infinity or a NaN has the record of the double of it; elsewhere the long double is a double
+	num2dec(f, (double) x, d);
+}
+
+// ---- The extended format and the long double
+
+// The value of the sign, biased exponent and 64-bit significand of the 80-bit format as a long double
+static long double extendedValue(bool negative, int biased, uint64_t mantissa)
+{
+	long double v;
+	if (biased == 0x7FFF)
+	{
+		if ((mantissa << 1) == 0)
+			v = (long double) INFINITY;
+		else
+			v = (long double) NAN;
+	}
+	else
+	{
+		// the value is mantissa * 2^(biased - 16383 - 63), a denormal (biased 0) has the exponent of biased 1
+		int e = (biased == 0 ? 1 : biased) - 16383 - 63;
+		v = ldexpl((long double) mantissa, e);
+	}
+	return negative ? -v : v;
+}
+
+void x80told(const extended80* x80, long double* x)
+{
+	uint16_t expWord = bigEndianWord((uint16_t) x80->exp);
+	uint64_t mant = 0;
+	for (int i = 0; i < 4; i++)
+		mant = (mant << 16) | bigEndianWord(x80->man[i]);
+	*x = extendedValue(expWord >> 15, expWord & 0x7FFF, mant);
+}
+
+void ldtox80(const long double* x, extended80* x80)
+{
+	long double v = *x;
+	uint16_t sign = std::signbit(v) ? 0x8000 : 0;
+	uint16_t biased;
+	uint64_t mant;
+
+	if (std::isnan(v))
+	{
+		biased = 0x7FFF;
+		mant = 0xC000000000000000ull;
+	}
+	else if (std::isinf(v))
+	{
+		biased = 0x7FFF;
+		mant = 0x8000000000000000ull;
+	}
+	else if (v == 0)
+	{
+		biased = 0;
+		mant = 0;
+	}
+	else
+	{
+		int e;
+		long double fraction = frexpl(std::fabs(v), &e);   // 0.5 <= fraction < 1
+		long double scaled = rintl(ldexpl(fraction, 64));
+		if (scaled >= 18446744073709551616.0L)
+		{
+			// rounding to 64 bits carried into a new bit
+			scaled = ldexpl(scaled, -1);
+			e++;
+		}
+		mant = (uint64_t) scaled;
+		long biasedExp = (long) e - 1 + 16383;
+		if (biasedExp >= 0x7FFF)
+		{
+			biased = 0x7FFF;
+			mant = 0x8000000000000000ull;
+		}
+		else if (biasedExp >= 1)
+			biased = (uint16_t) biasedExp;
+		else
+		{
+			// a denormal: the significand moves right, rounded to nearest, a tie to the even number
+			long shift = 1 - biasedExp;
+			if (shift >= 65)
+				mant = 0;
+			else
+			{
+				uint64_t half = 1ull << (shift - 1);
+				uint64_t rest = shift == 64 ? mant : (mant & ((1ull << shift) - 1));
+				uint64_t keep = shift == 64 ? 0 : (mant >> shift);
+				if (rest > half || (rest == half && (keep & 1)))
+					keep++;
+				mant = keep;
+			}
+			// a denormal that rounded up to the smallest normal number has the exponent 1
+			biased = (mant >> 63) ? 1 : 0;
+		}
+	}
+
+	x80->exp = (short) bigEndianWord((uint16_t) (sign | biased));
+	for (int i = 0; i < 4; i++)
+		x80->man[i] = bigEndianWord((uint16_t) (mant >> (48 - 16 * i)));
+}
+
+// ---- Constants, comparison and the financial and random functions
+
+extern "C" {
+const double_t pi = 3.14159265358979323846264338327950288L;
+}
+
+static relop relationOf(bool greater, bool less, bool equal)
+{
+	return greater ? GREATERTHAN : less ? LESSTHAN : equal ? EQUALTO : UNORDERED;
+}
+
+relop relation(double_t x, double_t y)
+{
+	// the quiet comparisons: a quiet NaN is unordered without an exception, a signaling NaN raises invalid
+	return relationOf(__builtin_isgreater(x, y), __builtin_isless(x, y), x == y);
+}
+
+relop relationl(long double x, long double y)
+{
+	return relationOf(__builtin_isgreater(x, y), __builtin_isless(x, y), x == y);
+}
+
+namespace {
+
+// The special results of the financial functions raise the exceptions of the Numerics tables with real operations
+double_t invalidResult()
+{
+	volatile double_t zero = 0;
+	return zero / zero;
+}
+
+double_t divideByZeroResult()
+{
+	volatile double_t zero = 0;
+	volatile double_t one = 1;
+	return one / zero;
+}
+
+}
+
+double_t compound(double_t r, double_t n)
+{
+	if (std::isnan(r) || std::isnan(n))
+		return r + n;       // the first NaN, quieted
+	if (n == 0)
+		return 1;
+	if (r < -1)
+		return invalidResult();
+	if (r == -1)
+		return n > 0 ? 0 : divideByZeroResult();
+	if (r == 0)
+		return std::isinf(n) ? invalidResult() : 1;
+	if (std::isinf(r))
+	{
+		if (r < 0)
+			return invalidResult();
+		return n > 0 ? (double_t) INFINITY : 0;
+	}
+	if (std::isinf(n))
+	{
+		// 1 + r is above one for a positive rate and below it for a negative one
+		bool grows = (r > 0) == (n > 0);
+		return grows ? (double_t) INFINITY : 0;
+	}
+
+	// (1 + r)^n as exp(n * log1p(r)), which does not round 1 + r first; in the long double for the extra digits
+	return (double_t) expl(n * log1pl((long double) r));
+}
+
+double_t annuity(double_t r, double_t n)
+{
+	if (std::isnan(r) || std::isnan(n))
+		return r + n;
+	if (n == 0)
+		return 0;
+	if (r < -1)
+		return invalidResult();
+	if (r == 0)
+		return n;
+	if (r == -1)
+		return n > 0 ? divideByZeroResult() : -1;
+	if (std::isinf(r))
+	{
+		if (r < 0)
+			return invalidResult();
+		return n > 0 ? 0 : -(double_t) INFINITY;
+	}
+	if (std::isinf(n))
+	{
+		if (r > 0)
+			return n > 0 ? 1 / r : -(double_t) INFINITY;
+		return n > 0 ? (double_t) INFINITY : 1 / r;
+	}
+
+	// (1 - (1 + r)^-n) / r as -expm1(-n * log1p(r)) / r
+	long double x = log1pl((long double) r);
+	return (double_t) (-expm1l(-(long double) n * x) / r);
+}
+
+double_t randomx(double_t* x)
+{
+	// 7^5 and 2^31 - 1: the product of the largest seed and the multiplier is below 2^53, so the double arithmetic is exact
+	double_t next = std::fmod(16807.0 * *x, 2147483647.0);
+	*x = next;
+	return next;
 }

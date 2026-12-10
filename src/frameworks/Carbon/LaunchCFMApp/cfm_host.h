@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The seam between the host-testable core of LaunchCFMApp and the machine under it. The launcher fills
+   it with mmap, mprotect, dlopen/dlsym, malloc and the PowerPC thunk; the tests fill it with fakes.
+   Every address that crosses it is a uint32 guest address: in the ppc guest, a host address below 4 GiB. */
+#ifndef CFM_HOST_H
+#define CFM_HOST_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+struct cfm_bridge_routine;
+
+#define CFM_PAGE_SHIFT 12  /* the guest page, src/startup/mldr/emu/emu_guest_alloc32.h */
+#define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
+
+enum cfm_prot { CFM_PROT_READ = 1, CFM_PROT_WRITE = 2, CFM_PROT_EXEC = 4 };
+
+/* What open_resource_file did: made the file the current resource file, found that it has no such fork (no fork, an empty one,
+   or one that is not a resource file: the Resource Manager reports all three as the same error), or failed */
+enum cfm_resfork_status { CFM_RESFORK_OPENED, CFM_RESFORK_NONE, CFM_RESFORK_FAILED };
+
+/* Any function of the process: to be cast to its real type before a call */
+typedef void (*cfm_routine)(void);
+
+struct cfm_host {
+	void *ctx;
+	/* A zeroed, readable and writable region of length bytes (a nonzero multiple of CFM_PAGE_SIZE),
+	   page aligned, wholly below 4 GiB. Nonzero on success. */
+	int (*map)(void *ctx, uint32_t length, uint8_t **host, uint32_t *address);
+	/* Sets the protection (an or of enum cfm_prot) of a region that map returned, or of whole pages inside one (cfm_m68k.c's guard
+	   page). Nonzero on success. */
+	int (*protect)(void *ctx, uint8_t *host, uint32_t length, unsigned prot);
+	/* Whether the Mach-O image at path (absolute, one of the images of a cfm_library_group) can be loaded. Nonzero if
+	   so. */
+	int (*open_library)(void *ctx, const char *path);
+	/* The guest address of the symbol called name (its C name, with no leading underscore) in the image at
+	   path, which open_library accepted. Nonzero if it exists. */
+	int (*lookup)(void *ctx, const char *path, const char *name, uint32_t *address);
+	/* Eight bytes of guest memory that stay valid until the process ends, for a transition vector. */
+	int (*alloc_tvect)(void *ctx, uint8_t **host, uint32_t *address);
+	/* Calls the CFM routine whose transition vector is at tvect with r3 = arg and returns r3 (the PowerPC
+	   thunk: it saves r2, loads the entry and the new r2 from the vector, calls it and restores r2). */
+	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
+	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
+	void (*at_exit)(void *ctx, uint32_t tvect);
+	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
+	   cfm_bridge_call (which runs routine->fn) with the call's r3 to r10 and return its result in r3. Nonzero if the
+	   host has it. May be NULL in a host that has no routines. */
+	int (*bridge)(void *ctx, const struct cfm_bridge_routine *routine, uint32_t *address);
+	/* Makes the guest execute the instructions just stored in [address, address + length): per cache line, dcbst,
+	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
+	   run time (cfm_upp.h, cfm_stdclib.h). */
+	void (*flush)(void *ctx, uint32_t address, uint32_t length);
+	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork; or, with data_fork
+	   set, FSOpenResourceFile with the data fork name) and makes it the current resource file, so that the application's
+	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
+	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
+	enum cfm_resfork_status (*open_resource_file)(void *ctx, const char *path, int data_fork, char *err, size_t cap);
+	/* Nonzero if call runs the routine on the 68k engine (cfm_m68k.h) instead of the PowerPC thunk, which is what a CFM-68K
+	   fragment needs: cfm_prepare refuses one for a host that has 0 here. One host runs one kind of fragment. */
+	int runs_m68k;
+	/* Gives back a region that map returned. May be NULL in a host that never gives memory back. */
+	void (*unmap)(void *ctx, uint8_t *host, uint32_t length);
+	/* The routine of the process called name (its C name, no leading underscore) in CarbonCore, where the Resource Manager and the
+	   Memory Manager are; NULL if there is none. The classic 68k launch (classic_launch.h) reads its resources and allocates through
+	   it. May be NULL in a host that has no CarbonCore. */
+	cfm_routine (*find_routine)(void *ctx, const char *name);
+	/* Makes the guest addresses [0, length) a low-memory window served by the backing store at the guest address backing, a region
+	   that map returned: the guest's loads and stores there reach the backing store, as a classic program's accesses of the
+	   system's global variables do (no memory can be mapped at those addresses). Nonzero on success. May be NULL in a host
+	   that cannot serve such a window; the launch then goes on without one. */
+	int (*register_lowmem)(void *ctx, uint32_t backing, uint32_t length);
+	/* For DARLING_PPC_TRACE=calls (cfm_trace.h): the guest address of a thunk that traces the calls of the function at address, which
+	   PEF code imports as name from library, and calls it. Nonzero on success; 0 leaves the import untraced. May be NULL. */
+	int (*trace_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
+	/* Has the Window Manager call observer with the front of its list of windows (a WindowPtr, 0 for none), now and each time the
+	   order or the set of windows changes, from whatever thread changed it; observer must not call the Window Manager. Nonzero on
+	   success. May be NULL in a host that has no Window Manager. */
+	int (*observe_windows)(void *ctx, void (*observer)(uint32_t front));
+	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
+	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
+	void (*place_low)(void *ctx);
+};
+
+/* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
+   pixel maps start at the display's first pixel, so that a program that writes pixels directly finds a window's at its position on
+   the screen. Called by the launch of every classic application that is not limited to 24-bit addressing, which the display's
+   memory (above 16 MiB) is out of the reach of. */
+static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
+{
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
+
+	if (set != NULL)
+		set(1);
+}
+
+#endif

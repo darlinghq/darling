@@ -112,26 +112,12 @@ OSStatus AudioConverterConvertComplexBuffer(AudioConverterRef inAudioConverter, 
 	if (PCMConverter* pcm = ((AudioConverter*)inAudioConverter)->nativeConverter())
 		return pcm->convertComplexBuffer(inNumberPCMFrames, inInputData, outOutputData);
 
-	typedef OSStatus (^CallbackBlock)(AudioConverterRef audioConverter, UInt32* numberDataPackets, AudioBufferList* data, AudioStreamPacketDescription** dataPacketDescription);
-	
-	CallbackBlock callbackBlock =
-		^ OSStatus (AudioConverterRef audioConverter, UInt32* numberDataPackets, AudioBufferList* data, AudioStreamPacketDescription** dataPacketDescription)
-	{
-		const AudioBufferList *inInputData = (AudioBufferList*) inInputData;
-
-		if (dataPacketDescription)
-			*dataPacketDescription = nullptr;
-		
-		// TODO
-
-		return unimpErr;
-	};
-
-	// Squeezing a block through a function pointer
+	// TODO: no input is supplied for the non-PCM conversion yet
 	AudioConverterComplexInputDataProc proc = [](AudioConverterRef audioConverter, UInt32* numberDataPackets, AudioBufferList* data, AudioStreamPacketDescription** dataPacketDescription, void* userData) -> OSStatus
 	{
-		CallbackBlock callbackBlock = (CallbackBlock) userData;
-		return callbackBlock(audioConverter, numberDataPackets, data, dataPacketDescription);
+		if (dataPacketDescription)
+			*dataPacketDescription = nullptr;
+		return unimpErr;
 	};
 
 	for (UInt32 i = 0; i < outOutputData->mNumberBuffers; i++)

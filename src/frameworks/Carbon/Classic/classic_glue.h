@@ -1,0 +1,235 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* What the generated trap glue (tools/classic-gen/glue.py, plan task G2) runs on: the register block of a stopped 68k
+   thread, the 68k stack, and the translation between guest addresses and the host pointers the Darling functions take.
+
+   Plain C11. Everything the 68k wrote is big-endian; classic_be.h does the loads, which are plain loads on the ppc
+   slice and byte swaps on a little-endian host, so the glue is host-testable. */
+#ifndef CLASSIC_GLUE_H
+#define CLASSIC_GLUE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "classic_be.h"
+
+/* The glue's view of the engine's register block, struct m68k_regs in src/startup/mldr/emu/m68k/emu_m68k.h (engine
+   PR #3265): the same layout, asserted below with the same offsets. It is duplicated here because the engine is not in
+   this branch's base; unify the two when it lands on master. Fields are in guest byte order: read them with cg_d and
+   cg_a, never directly. */
+struct classic_regs {
+	uint32_t d[8];
+	uint32_t a[8];
+	uint32_t pc;
+	uint16_t sr;
+	uint16_t reserved;
+	uint32_t usp, ssp, vbr;
+	uint8_t fp[8][12];
+	uint32_t fpcr, fpsr, fpiar;
+};
+_Static_assert(offsetof(struct classic_regs, a) == 32 && offsetof(struct classic_regs, pc) == 64
+	&& offsetof(struct classic_regs, sr) == 68 && offsetof(struct classic_regs, usp) == 72
+	&& offsetof(struct classic_regs, ssp) == 76 && offsetof(struct classic_regs, vbr) == 80
+	&& offsetof(struct classic_regs, fp) == 84 && offsetof(struct classic_regs, fpcr) == 180
+	&& offsetof(struct classic_regs, fpiar) == 188 && sizeof(struct classic_regs) == 192,
+	"struct classic_regs must match struct m68k_regs (emu_m68k.h)");
+
+/* The low-memory block the 68k sees below this address (CLASSIC_LOWMEM_SIZE in classic_image.h, M68K_LOWMEM_SIZE). */
+#define CLASSIC_GLUE_LOWMEM_SIZE 0x10000u
+
+/* A block of memory that a call of 68k code (a callback of a Toolbox routine) passes by address: the argument is the guest address of
+   a copy that the 68k code can reach (below 16 MiB with 24-bit addressing, where the host's own address would be cut), and the copy
+   is written back to host when the call ends unless it is read-only. */
+struct classic_cb_buf {
+	unsigned arg;     /* the index of the argument that holds the address */
+	void *host;       /* the block as the native routine passed it */
+	uint32_t size;
+	uint8_t read_only;
+};
+
+struct classic_glue_env {
+	/* The host address of guest address 0: NULL in the ppc guest, where a guest address is a host address. */
+	uint8_t *base;
+	/* The guest address of the 64 KiB block that stands for the addresses below 0x10000. */
+	uint32_t lowmem;
+	/* The mask of the CPU's address bits when the application runs with 24-bit addressing (0x00FFFFFF), else 0: a pointer
+	   argument keeps the flag bits of its high byte there (a program dereferences a locked handle and passes the result),
+	   and the Toolbox ignores them (Inside Macintosh volume II, Memory Manager, "Master Pointers"; Operating System
+	   Utilities, StripAddress). */
+	uint32_t addr_mask;
+	/* Runs the 68k routine at proc, which a Toolbox routine called through a procedure pointer the application gave (classic_callback.h): the
+	   parameters args are described by the Mixed Mode procInfo, and bufs are the blocks among them that are passed by address. It stores
+	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
+	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+		unsigned nbufs, uint32_t *result);
+	void *call_ctx;
+	/* Optional: around the call of a Toolbox function that a trap makes (classic_mirror_call), so that the thread that runs the 68k engine lets
+	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */
+	void (*host_leave)(void *ctx);
+	void (*host_enter)(void *ctx);
+};
+
+static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)
+{
+	return (uint8_t *)((uintptr_t)e->base + guest);
+}
+
+static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *host)
+{
+	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)e->base) : 0;
+}
+
+/* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.
+   The number of entries is 0 for an application with none, so that cg_ptr skips the lookup. */
+extern unsigned classic_alias_count;
+void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if none) */
+void classic_alias_remove(void *window);
+void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
+void *classic_alias_storage(const void *window);   /* the storage of Darling's window, or NULL */
+void classic_alias_sync(void);                       /* copies each window record to its storage */
+
+/* The host pointer for a pointer the 68k passed: NIL stays NIL, and an address below 64 KiB (a low-memory global, which
+   Carbon would fault on) goes to the block. Only for data pointers: never for a procedure pointer or an integer. */
+static inline void *cg_ptr(const struct classic_glue_env *e, uint32_t guest)
+{
+	if (e->addr_mask) {
+		/* -1 is a value, not an address ("in front of all windows", "the control's own action"): the mask would turn it into one */
+		if (guest == 0xFFFFFFFFu)
+			return (void *)(uintptr_t)guest;
+		guest &= e->addr_mask;
+	}
+	if (guest == 0)
+		return NULL;
+	{
+		void *host = cg_host(e, guest < CLASSIC_GLUE_LOWMEM_SIZE ? guest + e->lowmem : guest), *window;
+
+		if (classic_alias_count && (window = classic_alias_window(host)) != NULL)
+			return window;
+		return host;
+	}
+}
+
+static inline uint32_t cg_d(const struct classic_regs *r, unsigned n)
+{
+	return classic_get32((const uint8_t *)&r->d[n]);
+}
+
+static inline uint32_t cg_a(const struct classic_regs *r, unsigned n)
+{
+	return classic_get32((const uint8_t *)&r->a[n]);
+}
+
+static inline void cg_set_d(struct classic_regs *r, unsigned n, uint32_t v)
+{
+	classic_put32((uint8_t *)&r->d[n], v);
+}
+
+static inline void cg_set_a(struct classic_regs *r, unsigned n, uint32_t v)
+{
+	classic_put32((uint8_t *)&r->a[n], v);
+}
+
+/* The 68k stack: the host pointer to the return address, which is on top when a native stub runs. */
+static inline uint8_t *cg_stack(const struct classic_glue_env *e, const struct classic_regs *r)
+{
+	return cg_host(e, cg_a(r, 7));
+}
+
+/* RTS: pc from the return address, then pop it and pop bytes of arguments (Pascal: the callee pops its arguments). */
+static inline void cg_rts(const struct classic_glue_env *e, struct classic_regs *r, uint32_t pop)
+{
+	uint32_t sp = cg_a(r, 7);
+
+	classic_put32((uint8_t *)&r->pc, classic_get32(cg_host(e, sp)));
+	cg_set_a(r, 7, sp + 4 + pop);
+}
+
+/* The pointer fields of the parameter block (or record) pb, at the n byte offsets in offs: any of them that is
+   below 64 KiB and not NIL is moved to the low-memory block for the call (after its flag byte is cleared, in 24-bit mode),
+   and restored after, unless the call changed it.
+   `saved` holds the original values between the two calls. A NULL pb is left alone. */
+static inline void cg_pb_in(const struct classic_glue_env *e, void *pb, const uint8_t *offs, unsigned n, uint32_t *saved)
+{
+	unsigned i;
+
+	for (i = 0; pb && i < n; i++) {
+		uint32_t v = saved[i] = classic_get32((uint8_t *)pb + offs[i]);
+
+		if (e->addr_mask)
+			v &= e->addr_mask;
+		if (v != 0 && v < CLASSIC_GLUE_LOWMEM_SIZE)
+			v += e->lowmem;
+		if (v != saved[i])
+			classic_put32((uint8_t *)pb + offs[i], v);
+	}
+}
+
+static inline void cg_pb_out(const struct classic_glue_env *e, void *pb, const uint8_t *offs, unsigned n, const uint32_t *saved)
+{
+	unsigned i;
+
+	for (i = 0; pb && i < n; i++) {
+		uint32_t v = saved[i];
+
+		if (e->addr_mask)
+			v &= e->addr_mask;
+		if (v != 0 && v < CLASSIC_GLUE_LOWMEM_SIZE)
+			v += e->lowmem;
+		if (v != saved[i] && classic_get32((uint8_t *)pb + offs[i]) == v)
+			classic_put32((uint8_t *)pb + offs[i], saved[i]);
+	}
+}
+
+typedef void (*classic_glue_fn)(const struct classic_glue_env *env, struct classic_regs *regs);
+
+/* One trap served by a Darling function. A trap word w selects the entry whose word matches in the bits of mask: the
+   trap number and, for an OS trap, its flag bits (sys, clear, HFS, async), each flag combination being its own entry. */
+struct classic_glue {
+	const char *name;
+	uint16_t word, mask;
+	classic_glue_fn fn;
+	/* 1 when the Darling function behind the trap is one of the classic layer's own (classic_*, Classic*), which works on the state
+	   of a 68k launch (its Memory Manager, shadow ports, Event Manager): such a trap is served by the glue only in a 68k launch, not
+	   for 68k routines inside a PowerPC application, whose memory and ports are Carbon's. */
+	uint8_t own;
+	/* A selector-dispatched trap (QDExtensions, the packages): word and mask are the dispatcher's, and the row is the one whose
+	   selector matches. sel_loc: 0 not dispatched, 1 D0W, 2 D0L, 3 D0 under sel_mask, 4 the word and 5 the long on top of the stack
+	   (sel_bytes of them, popped by the trap with its arguments); selector is compared under sel_mask. */
+	uint8_t sel_loc, sel_bytes;
+	uint32_t sel_mask, selector;
+};
+
+/* Generated: the entries, ended by an all-zero row, and their count. */
+extern const struct classic_glue classic_glue_table[];
+extern const size_t classic_glue_count;
+
+/* Where a program links the glue without linking Carbon (tools/classic-gen --late-bind: LaunchCFMApp): the address of the Darling
+   function called name, found in the frameworks the process has loaded. It never returns NULL: a name that is not found gives a
+   routine that reports it and returns 0. */
+void (*classic_glue_import(const char *name))(void);
+/* The address of a data symbol of the frameworks called name (a CoreFoundation constant), or NULL */
+void *classic_glue_import_data(const char *name);
+
+/* Generated: the traps of an application with 24-bit addressing that differ from the 32-bit ones, which call functions that work on
+   the application's own zone (trap-status.tsv fn24=). The mirror (classic_mirror.h) looks a trap up here first when the heap is a zone. */
+extern const struct classic_glue classic_glue_table24[];
+extern const size_t classic_glue_count24;
+const struct classic_glue *classic_glue_find24(uint16_t trap_word);
+
+/* The glue for the trap word the 68k executed, or NULL when no Darling function serves that trap and flag combination
+   (the caller reports the trap by name: it exists but is not served). The trap dispatcher does not call this and the
+   glue function itself: it calls classic_mirror_call (classic_mirror.h), which syncs the low-memory globals around them. */
+const struct classic_glue *classic_glue_find(uint16_t trap_word);
+/* The same for a selector-dispatched trap: the row of the dispatcher's word whose selector D0 (d0) or the top of the stack, at the guest
+   address args_at just above the return address, holds. NULL when the word is not a dispatcher's or no served routine has that selector.
+   table24: look in the 24-bit table. */
+const struct classic_glue *classic_glue_find_selector(const struct classic_glue_env *env, uint16_t trap_word, uint32_t d0, uint32_t args_at,
+	int table24);
+
+/* Serves one trap with its glue for a caller that keeps the 68k registers as numbers (the engine's cpu state of Mixed Mode): d and a are
+   the registers, args_at the guest address of the Pascal parameters (just above the trap's return address; for an OS trap the
+   stack pointer). The results are stored in d and a, and *popped is the number of bytes of parameters the trap removed from the
+   stack, so that the result slot of a Pascal trap is then on top of it. */
+void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_env *env, uint32_t d[8], uint32_t a[8], uint32_t args_at,
+	uint32_t *popped);
+
+#endif

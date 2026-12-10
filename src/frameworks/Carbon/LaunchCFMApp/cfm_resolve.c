@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "cfm_resolve.h"
+
+#include <string.h>
+
+#include "cfm_adapt.h"
+#include "cfm_bridge.h"
+#include "cfm_libmap.h"
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+
+static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struct pef_import_library *lib,
+	const struct pef_import_symbol *sym)
+{
+	r->miss.reason = reason;
+	r->miss.library = lib->name;
+	r->miss.symbol = sym != NULL ? sym->name : NULL;
+	r->miss.image = NULL;
+	r->miss.symbol_class = sym != NULL ? sym->symbol_class : 0;
+	r->miss.param = 0;
+}
+
+/* A library is found if every image of its group opens; the first that does not is the miss. A weak library that is
+   not found records nothing. */
+static int find_library(void *ctx, const struct pef_import_library *lib)
+{
+	struct cfm_resolve *r = ctx;
+	const struct cfm_library_group *group = cfm_library_group(lib->name);
+	unsigned i;
+
+	if (group == NULL) {
+		if (!lib->weak)
+			miss(r, CFM_MISS_LIBRARY, lib, NULL);
+		return 0;
+	}
+	for (i = 0; i < group->image_count; i++)
+		if (!r->host->open_library(r->host->ctx, group->images[i])) {
+			if (!lib->weak) {
+				miss(r, CFM_MISS_LOAD, lib, NULL);
+				r->miss.image = group->images[i];
+			}
+			return 0;
+		}
+	return 1;
+}
+
+/* The address of a name of cfm_stdclib.h: code is a class 0 or 2 import and data class 1 (GUESS S6), and the first
+   one installs the code and the data. A failed install is CFM_MISS_RUNTIME, which cfm_prepare treats as fatal even
+   for a weak symbol. */
+static int runtime_address(struct cfm_resolve *r, const struct pef_import_library *lib,
+	const struct pef_import_symbol *sym, enum cfm_stdclib_kind kind, uint32_t *p)
+{
+	if ((sym->symbol_class == PEF_SYMBOL_DATA) != (kind == CFM_STDCLIB_DATA)) {
+		if (!sym->weak)
+			miss(r, CFM_MISS_CLASS, lib, sym);
+		return 0;
+	}
+	if (!r->stdclib.installed && !cfm_stdclib_install(r->host, &r->stdclib)) {
+		miss(r, CFM_MISS_RUNTIME, lib, sym);
+		return 0;
+	}
+	*p = cfm_stdclib_address(&r->stdclib, sym->name);
+	return 1;
+}
+
+/* An import of a Mach-O function that takes a procedure pointer, found at *p: its adapter's entry replaces *p (and *routine says
+   so), or the import is refused, naming the parameter, when a parameter has no adapter or the host cannot place one. A weak
+   import is left 0 without a record, as any other miss is. */
+static int adapt_import(struct cfm_resolve *r, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+	uint32_t *p, const struct cfm_bridge_routine **routine)
+{
+	const struct cfm_adapter *a = cfm_adapter_find(lib->name, sym->name);
+	unsigned param;
+
+	if (cfm_unadapted_callback(lib->name, sym->name, &param)) {
+		if (!sym->weak) {
+			miss(r, CFM_MISS_CALLBACK, lib, sym);
+			r->miss.param = param;
+		}
+		return 0;
+	}
+	if (a == NULL)
+		return 1;
+	if (r->host->bridge == NULL || !r->host->bridge(r->host->ctx, &a->routine, p)) {
+		if (!sym->weak) {
+			miss(r, CFM_MISS_ADAPTER, lib, sym);
+			r->miss.param = a->param;
+		}
+		return 0;
+	}
+	*routine = &a->routine;
+	return 1;
+}
+
+static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
+	uint32_t *address)
+{
+	struct cfm_resolve *r = ctx;
+	enum cfm_stdclib_kind kind = strcmp(lib->name, "StdCLib") == 0 ? cfm_stdclib_kind(sym->name) : CFM_STDCLIB_NONE;
+	const struct cfm_bridge_routine *routine = cfm_bridge_find(lib->name, sym->name);
+	const struct cfm_library_group *group = cfm_library_group(lib->name);
+	uint32_t p;
+	uint8_t *vector;
+	int found;
+
+	if (kind != CFM_STDCLIB_NONE) {
+		/* runtime_address has recorded its own miss */
+		if (!runtime_address(r, lib, sym, kind, &p))
+			return 0;
+		found = 1;
+	} else if (routine != NULL)
+		found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
+	else {
+		found = group != NULL && cfm_lookup_in_group(r->host, group, sym->name, &p);
+		if (found && sym->symbol_class != PEF_SYMBOL_DATA && !adapt_import(r, lib, sym, &p, &routine))
+			return 0;
+	}
+	if (!found) {
+		if (!sym->weak)
+			miss(r, CFM_MISS_SYMBOL, lib, sym);
+		return 0;
+	}
+	/* a function of the process that PEF code calls directly: traced calls go through a thunk (bridge routines are traced by the gate) */
+	if (routine == NULL && sym->symbol_class != PEF_SYMBOL_DATA && r->host->trace_wrap != NULL) {
+		uint32_t wrapped;
+
+		if (r->host->trace_wrap(r->host->ctx, lib->name, sym->name, p, &wrapped))
+			p = wrapped;
+	}
+	switch (sym->symbol_class) {
+	case PEF_SYMBOL_CODE:
+	case PEF_SYMBOL_DATA:
+		if (routine != NULL) {  /* an import of a routine as data would read its entry as data */
+			if (!sym->weak)
+				miss(r, CFM_MISS_CLASS, lib, sym);
+			return 0;
+		}
+		*address = p;
+		return 1;
+	case PEF_SYMBOL_TVECT:
+		if (!r->host->alloc_tvect(r->host->ctx, &vector, address)) {
+			miss(r, CFM_MISS_MEMORY, lib, sym);
+			return 0;
+		}
+		put32(vector, p);
+		put32(vector + 4, 0);
+		return 1;
+	default:
+		if (!sym->weak)
+			miss(r, CFM_MISS_CLASS, lib, sym);
+		return 0;
+	}
+}
+
+void cfm_resolver(struct cfm_resolve *r, struct pef_resolver *out)
+{
+	out->ctx = r;
+	out->find_library = find_library;
+	out->find_symbol = find_symbol;
+}

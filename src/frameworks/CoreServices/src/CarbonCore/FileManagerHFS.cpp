@@ -57,7 +57,7 @@ static std::mutex g_hfsLock;
 static std::string g_defaultDirectoryPath;                   // set by HSetVol; the working directory until then
 static std::map<uint32_t, std::string> g_fileIDs;           // file IDs handed out, to find the files again
 
-static std::string defaultDirectory()
+std::string hfsDefaultDirectory()
 {
 	std::lock_guard<std::mutex> lock(g_hfsLock);
 	if (!g_defaultDirectoryPath.empty())
@@ -92,7 +92,7 @@ static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 {
 	if (dirID == 0)
 	{
-		path = defaultDirectory();
+		path = hfsDefaultDirectory();
 		return noErr;
 	}
 	if (dirID == fsRtDirID)
@@ -644,7 +644,7 @@ static OSErr openPathFork(const std::string& path, bool resourceFork, SInt8 perm
 	if (!refNum)
 		return paramErr;
 	*refNum = 0;
-	OSStatus status = FSPathMakeRef((const uint8_t*) path.c_str(), &ref, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
 		return fnfErr;
 	if (resourceFork)
@@ -1154,7 +1154,7 @@ OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID)
 	if (vRefNum)
 		*vRefNum = kBootVolumeRefNum;
 	if (dirID)
-		*dirID = (SInt32) directoryNodeID(defaultDirectory());
+		*dirID = (SInt32) directoryNodeID(hfsDefaultDirectory());
 	return noErr;
 }
 
@@ -1872,7 +1872,7 @@ OSErr FSCreateDirectoryUnicode(const FSRef* parentRef, UniCharCount nameLength, 
 	if (::mkdir(path.c_str(), mode) != 0)
 		return osErrFromErrno(errno);
 	if (newRef)
-		FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+		fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 #if !__LP64__
 	if (newSpec)
 		fsSpecForPath(path, newSpec);
@@ -1899,7 +1899,7 @@ OSErr FSMoveObject(const FSRef* ref, const FSRef* destDirectory, FSRef* newRef)
 	if (err == noErr && newRef)
 	{
 		std::string target = normalizePath(destDir + "/" + from.substr(from.find_last_of('/') + 1));
-		FSPathMakeRef((const uint8_t*) target.c_str(), newRef, nullptr);
+		fsRefOfItem((const uint8_t*) target.c_str(), newRef, nullptr);
 	}
 	return err;
 }
@@ -1927,7 +1927,7 @@ OSErr FSRenameUnicode(const FSRef* ref, UniCharCount nameLength, const UniChar* 
 	if (::rename(path.c_str(), target.c_str()) != 0)
 		return osErrFromErrno(errno);
 	if (newRef)
-		FSPathMakeRef((const uint8_t*) target.c_str(), newRef, nullptr);
+		fsRefOfItem((const uint8_t*) target.c_str(), newRef, nullptr);
 	return noErr;
 }
 
@@ -2023,6 +2023,27 @@ OSErr FSIterateForks(const FSRef* ref, CatPositionRec* forkIterator, HFSUniStr25
 	return noErr;
 }
 
+// The volume of the file an open fork belongs to.
+OSErr GetVRefNum(FSIORefNum fileRefNum, FSVolumeRefNum* vRefNum)
+{
+	if (!vRefNum)
+		return paramErr;
+	// (0 would make FSGetForkCBInfo iterate over the open forks instead)
+	if (fileRefNum == 0)
+		return fnOpnErr;
+
+	FSRef ref;
+	OSErr err = FSGetForkCBInfo(fileRefNum, 0, nullptr, nullptr, nullptr, &ref, nullptr);
+	if (err != noErr)
+		return err;
+
+	FSCatalogInfo info;
+	err = FSGetCatalogInfo(&ref, kFSCatInfoVolume, &info, nullptr, nullptr, nullptr);
+	if (err == noErr)
+		*vRefNum = info.volume;
+	return err;
+}
+
 // Describes an open fork: the one that desiredRefNum names or, with 0, the next of the open forks after
 // the one the iterator remembers.
 OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* iterator, FSIORefNum* actualRefNum,
@@ -2072,7 +2093,7 @@ OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* it
 		forkInfo->process = (UInt64) getpid();
 	}
 	if (ref)
-		FSPathMakeRef((const uint8_t*) snapshot.path.c_str(), ref, nullptr);
+		fsRefOfItem((const uint8_t*) snapshot.path.c_str(), ref, nullptr);
 	if (outForkName)
 	{
 		if (snapshot.resourceFork)
@@ -2183,9 +2204,10 @@ OSStatus FNGetDirectoryForSubscription(FNSubscriptionRef subscription, FSRef* re
 	std::lock_guard<std::mutex> lock(g_fnLock);
 	if (!g_subscriptions.count((FNSubscription*) subscription) || !ref)
 		return paramErr;
-	return FSPathMakeRef((const uint8_t*) ((FNSubscription*) subscription)->directory.c_str(), ref, nullptr);
+	return fsRefOfItem((const uint8_t*) ((FNSubscription*) subscription)->directory.c_str(), ref, nullptr);
 }
 
+#ifdef __BLOCKS__
 static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 {
 	FNSubscriptionUPP callback = sub->callback;
@@ -2200,6 +2222,43 @@ static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
 	});
 	CFRunLoopWakeUp(sub->runLoop);
 }
+#else
+// Without Blocks (the ppc slice), the notification is a timer of the subscription's run loop that fires once, now
+struct FNDelivery
+{
+	FNSubscription* sub;
+	FNSubscriptionUPP callback;
+	void* refcon;
+	FNMessage message;
+	OptionBits flags;
+};
+
+static void deliverNow(CFRunLoopTimerRef timer, void* info)
+{
+	FNDelivery* d = (FNDelivery*) info;
+	{
+		std::lock_guard<std::mutex> lock(g_fnLock);
+		if (!g_subscriptions.count(d->sub))
+			return;
+	}
+	d->callback(d->message, d->flags, d->refcon, (FNSubscriptionRef) d->sub);
+}
+
+static void releaseDelivery(const void* info)
+{
+	delete (FNDelivery*) info;
+}
+
+static void deliver(FNSubscription* sub, FNMessage message, OptionBits flags)
+{
+	FNDelivery* d = new FNDelivery { sub, sub->callback, sub->refcon, message, flags };
+	CFRunLoopTimerContext context = { 0, d, nullptr, releaseDelivery, nullptr };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(nullptr, CFAbsoluteTimeGetCurrent(), 0, 0, 0, deliverNow, &context);
+	CFRunLoopAddTimer(sub->runLoop, timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+	CFRunLoopWakeUp(sub->runLoop);
+}
+#endif
 
 static OSStatus fnNotifyPath(const std::string& directory, FNMessage message, OptionBits flags)
 {

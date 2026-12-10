@@ -198,6 +198,27 @@ static void test_host_mappings(void)
 	fclose(fixture);
 }
 
+// A guest with its own syscalls (compatibility mode) maps memory the allocator never sees: freeing it on the guest's
+// behalf works once the space knows that.
+static void test_guest_maps_directly(void)
+{
+#ifdef MAP_32BIT
+	struct emu_guest_space32 sp;
+	window(&sp, 16);
+	void* direct = mmap(NULL, unit, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	if (direct == MAP_FAILED || (uintptr_t)direct >= 0x100000000ULL) {
+		printf("SKIP: no mapping below 4 GiB for the direct-mapping check\n");
+		return;
+	}
+	check(emu_guest32_munmap(&sp, (uint32_t)(uintptr_t)direct, (uint32_t)unit) == -EINVAL,
+		"memory mapped past the allocator is refused by default");
+	emu_guest32_set_guest_maps_directly(&sp, true);
+	check(emu_guest32_munmap(&sp, (uint32_t)(uintptr_t)direct, (uint32_t)unit) == 0,
+		"with a guest that maps directly, its memory unmaps");
+	check(msync(direct, unit, MS_ASYNC) == -1 && errno == ENOMEM, "and is gone");
+#endif
+}
+
 // Fail closed: when the maps file cannot be read nothing outside the guest's own memory may be touched.
 static void test_unreadable_maps(void)
 {
@@ -241,10 +262,23 @@ static void test_partly_own_range(void)
 // Linux ignores a hint it cannot use: below vm.mmap_min_addr the host says EPERM (to a process without CAP_SYS_RAWIO).
 static void test_unusable_hint(void)
 {
+	// a whole unit below the limit, which this host must have
+	unsigned long min_addr = 0;
+	FILE* f = fopen("/proc/sys/vm/mmap_min_addr", "r");
+	if (f) {
+		if (fscanf(f, "%lu", &min_addr) != 1)
+			min_addr = 0;
+		fclose(f);
+	}
+	const uint64_t hint = (min_addr / unit) * unit - (min_addr % unit == 0 ? unit : 0);
+	if (min_addr < unit || hint == 0) {
+		printf("SKIP: vm.mmap_min_addr (%lu) leaves no page below it to hint at\n", min_addr);
+		return;
+	}
 	struct emu_guest_space32 sp;
 	window(&sp, 16);
-	long r = emu_guest32_mmap(&sp, 0x1000, (uint32_t)unit, PROT_RW, ANON, -1, 0);
-	check(r > 0 && r != 0x1000, "a hint the host refuses is ignored, not an error");
+	long r = emu_guest32_mmap(&sp, (uint32_t)hint, (uint32_t)unit, PROT_RW, ANON, -1, 0);
+	check(r > 0 && (uint64_t)r != hint, "a hint the host refuses is ignored, not an error");
 }
 
 // The host-convention wrappers the loader uses, on the process-wide space.
@@ -290,6 +324,7 @@ int main(void)
 	test_mremap();
 	test_brk();
 	test_host_mappings();
+	test_guest_maps_directly();
 	test_unreadable_maps();
 	test_partly_own_range();
 	test_unusable_hint();

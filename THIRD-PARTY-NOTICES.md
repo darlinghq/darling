@@ -159,3 +159,38 @@ is Darling's own sources built for ppc.
   > NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
   > OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
   > CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## dlmalloc, `src/startup/mldr/emu/dlmalloc/malloc.c`
+
+- What: Doug Lea's malloc, version 2.8.6, unmodified. mldr compiles it into `emu/emu_lowheap32.c`, which configures it
+  to take its memory from the i386 guest allocator below 4 GiB.
+- Upstream: <https://gee.cs.oswego.edu/pub/misc/malloc.c> (SHA-256 of the imported file:
+  `be7be56b40b4b31417e74e77687f9b96127ea6cae534cf236aee40a4c739508d`).
+- Licence: MIT No Attribution (MIT-0). It was public domain (CC0) before Doug Lea re-licensed it in 2023.
+  Copyright 2023 Doug Lea.
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  > documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  > the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+  > permit persons to whom the Software is furnished to do so.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+  > THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  > SOFTWARE.
+
+## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
+
+Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
+(`src/external/swift/overlays/OpenSwiftUI/README.md`). Each is a repository of the darlinghq
+organisation: `main` is the upstream history, `master` is upstream plus Darling's changes as commits.
+
+- `OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`:
+  <https://github.com/OpenSwiftUIProject>, MIT licence (`LICENSE` in each; copyright Kyle-Ye).
+  OpenSwiftUI's `CREDITS.md` names the further sources it contains (Respring, MIT, and header
+  material from Apple Open Source projects under the APSL).
+- `swift-log`: <https://github.com/apple/swift-log>, Apache License 2.0 (`LICENSE.txt`, `NOTICE.txt`).
+- `swift-runtime-headers`: a subset of the headers of <https://github.com/swiftlang/swift>, tag
+  `swift-6.3.3-RELEASE`, unmodified; Apache License 2.0 with the Runtime Library Exception
+  (`LICENSE.txt`).

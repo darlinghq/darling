@@ -1,0 +1,254 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Sources: Inside Macintosh: Imaging With QuickDraw, ch. 2 (GrafPort) and ch. 4 (CGrafPort);
+   Multiversal defs/QuickDraw.yaml (MIT). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "classic_grafport_internal.h"
+#include "classic_internal.h"
+
+#define AUX_GRAF_BYTES 28u
+#define AUX_CGRAF_BYTES 82u
+
+static struct classic_grafport *installed;
+
+void classic_grafport_install(struct classic_grafport *gp)
+{
+	installed = gp;
+}
+
+struct classic_grafport *classic_grafport_active(void)
+{
+	if (!installed) {
+		fputs("classic: a QuickDraw port trap ran with no grafport manager installed\n", stderr);
+		abort();
+	}
+	return installed;
+}
+
+struct classic_grafport_entry *classic_grafport_find_shadow(struct classic_grafport *gp, const void *shadow_host)
+{
+	size_t i;
+
+	if (!shadow_host)
+		return NULL;
+	for (i = 0; i < gp->count; i++)
+		if (gp->entries[i].shadow_host == shadow_host)
+			return &gp->entries[i];
+	return NULL;
+}
+
+struct classic_grafport_entry *classic_grafport_find_carbon(struct classic_grafport *gp, const void *carbon_port)
+{
+	size_t i;
+
+	if (!carbon_port)
+		return NULL;
+	for (i = 0; i < gp->count; i++)
+		if (gp->entries[i].carbon_port == carbon_port)
+			return &gp->entries[i];
+	return NULL;
+}
+
+int classic_grafport_is_record(struct classic_grafport *gp, void *port)
+{
+	return port != NULL && gp->qd->is_record != NULL && gp->qd->is_record(gp->qd->ctx, port)
+		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, port));
+}
+
+void classic_grafport_update_slot(struct classic_grafport *gp)
+{
+	if (gp->the_port_slot)
+		classic_put32(gp->the_port_slot, classic_grafport_current(gp));
+}
+
+static uint16_t graf_rowbytes(struct classic_qd_rect b, int is_color)
+{
+	int32_t w = (int32_t)b.right - (int32_t)b.left;
+	uint32_t bytes = w > 0 ? (is_color ? (uint32_t)w * 4u : ((uint32_t)w + 7u) / 8u) : 0u;
+	return (uint16_t)(((bytes + 1u) & ~1u) & 0x3FFEu);
+}
+
+static void write_aux(const struct classic_grafport *gp, struct classic_grafport_entry *e, struct classic_qd_rect bounds)
+{
+	uint32_t ag;
+
+	if (!e->aux)
+		return;
+	ag = cg_guest(gp->env, e->aux);
+	classic_put32(e->aux, ag + 8u);
+	classic_put32(e->aux + 4, ag + 18u);
+	classic_put16(e->aux + 8, CLASSIC_RGN_SIZE);
+	classic_gp_put_rect(e->aux + 10, bounds);
+	classic_put16(e->aux + 18, CLASSIC_RGN_SIZE);
+	classic_gp_put_rect(e->aux + 20, (struct classic_qd_rect){ -32767, -32767, 32767, 32767 });
+	if (e->is_color) {
+		uint8_t *pm = e->aux + 32;
+
+		classic_put32(e->aux + 28, ag + 32u);
+		memset(pm, 0, CLASSIC_PIXMAP_SIZE);
+		classic_put16(pm + CLASSIC_PM_ROWBYTES, (uint16_t)(0x8000u | graf_rowbytes(bounds, 1)));
+		classic_gp_put_rect(pm + CLASSIC_PM_BOUNDS, bounds);
+		classic_put32(pm + CLASSIC_PM_HRES, 0x00480000u);
+		classic_put32(pm + CLASSIC_PM_VRES, 0x00480000u);
+		classic_put16(pm + CLASSIC_PM_PIXELTYPE, 16u);
+		classic_put16(pm + CLASSIC_PM_PIXELSIZE, 32u);
+		classic_put16(pm + CLASSIC_PM_CMPCOUNT, 4u);
+		classic_put16(pm + CLASSIC_PM_CMPSIZE, 8u);
+	}
+}
+
+void classic_grafport_init_shadow(const struct classic_grafport *gp, struct classic_grafport_entry *e,
+	struct classic_qd_rect bounds)
+{
+	uint8_t *s = e->shadow_host;
+	uint32_t ag = e->aux ? cg_guest(gp->env, e->aux) : 0u;
+
+	memset(s, 0, CLASSIC_GRAFPORT_SIZE);
+	write_aux(gp, e, bounds);
+	classic_gp_put_rect(s + CLASSIC_GP_PORTRECT, bounds);
+	if (ag) {
+		classic_put32(s + CLASSIC_GP_VISRGN, ag);
+		classic_put32(s + CLASSIC_GP_CLIPRGN, ag + 4u);
+	}
+	classic_put16(s + CLASSIC_GP_PNSIZE, 1u);
+	classic_put16(s + CLASSIC_GP_PNSIZE + 2, 1u);
+	classic_put16(s + CLASSIC_GP_PNMODE, 8u);   /* patCopy */
+	classic_put16(s + CLASSIC_GP_TXMODE, 1u);   /* srcOr */
+	classic_put32(s + CLASSIC_GP_FGCOLOR, 33u); /* blackColor */
+	classic_put32(s + CLASSIC_GP_BKCOLOR, 30u); /* whiteColor */
+	if (e->is_color) {
+		if (ag)
+			classic_put32(s + CLASSIC_CGP_PORTPIXMAP, ag + 28u);
+		classic_put16(s + CLASSIC_CGP_PORTVERSION, CLASSIC_CGRAFPORT_VERSION);
+		classic_put16(s + CLASSIC_CGP_PNLOCHFRAC, 0x8000u);
+		classic_put16(s + CLASSIC_CGP_RGBBKCOLOR, 0xFFFFu);
+		classic_put16(s + CLASSIC_CGP_RGBBKCOLOR + 2, 0xFFFFu);
+		classic_put16(s + CLASSIC_CGP_RGBBKCOLOR + 4, 0xFFFFu);
+	} else {
+		classic_put16(s + CLASSIC_GP_PORTBITS_ROWBYTES, graf_rowbytes(bounds, 0));
+		classic_gp_put_rect(s + CLASSIC_GP_PORTBITS_BOUNDS, bounds);
+		memset(s + CLASSIC_GP_FILLPAT, 0xFF, 8);
+		memset(s + CLASSIC_GP_PNPAT, 0xFF, 8);
+	}
+	e->base = (struct classic_qd_state){
+		.port_rect = bounds, .pix_bounds = bounds, .pn_size = { 1, 1 }, .pn_mode = 8, .tx_mode = 1,
+		.pn_loc_h_frac = (int16_t)(e->is_color ? 0x8000 : 0),
+		.bk_rgb = { 0xFFFFu, 0xFFFFu, 0xFFFFu }, .fg_index = 33, .bk_index = 30,
+	};
+}
+
+void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafport_entry *e)
+{
+	size_t idx = (size_t)(e - gp->entries);
+
+	if (gp->qd && gp->qd->get_port(gp->qd->ctx) == e->carbon_port)
+		gp->qd->set_port(gp->qd->ctx, NULL);
+	if (e->pixels_cookie && gp->qd && gp->qd->dispose_pixels)
+		gp->qd->dispose_pixels(gp->qd->ctx, e->pixels_cookie);
+	if (e->owns_carbon && e->carbon_port && gp->qd && gp->qd->dispose_port
+		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)))
+		gp->qd->dispose_port(gp->qd->ctx, e->carbon_port);
+	if (gp->carbon && gp->carbon->dispose_ptr) {
+		if (e->aux)
+			gp->carbon->dispose_ptr(gp->carbon->ctx, e->aux);
+		if (e->owns_shadow && e->shadow_host)
+			gp->carbon->dispose_ptr(gp->carbon->ctx, e->shadow_host);
+	}
+	if (idx + 1 < gp->count)
+		gp->entries[idx] = gp->entries[gp->count - 1];
+	gp->count--;
+}
+
+struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp, uint8_t *shadow_host,
+	void *carbon_port, int is_color, int owns_shadow, int owns_carbon, struct classic_qd_rect bounds)
+{
+	struct classic_grafport_entry *e;
+	uint8_t *aux = NULL;
+
+	if (gp->count == gp->cap) {
+		size_t ncap = gp->cap ? gp->cap * 2u : 16u;
+		struct classic_grafport_entry *n = realloc(gp->entries, ncap * sizeof *n);
+
+		if (!n)
+			return NULL;
+		gp->entries = n;
+		gp->cap = ncap;
+	}
+	if (gp->carbon && gp->carbon->new_ptr) {
+		aux = gp->carbon->new_ptr(gp->carbon->ctx, is_color ? (int32_t)AUX_CGRAF_BYTES : (int32_t)AUX_GRAF_BYTES, 1);
+		if (!aux)
+			return NULL;
+	}
+	e = &gp->entries[gp->count++];
+	*e = (struct classic_grafport_entry){
+		.shadow_guest = cg_guest(gp->env, shadow_host), .shadow_host = shadow_host, .aux = aux,
+		.carbon_port = carbon_port, .is_color = (uint8_t)is_color,
+		.owns_shadow = (uint8_t)owns_shadow, .owns_carbon = (uint8_t)owns_carbon,
+	};
+	classic_grafport_init_shadow(gp, e, bounds);
+	return e;
+}
+
+enum classic_status classic_grafport_init(struct classic_grafport *gp, const struct classic_qd_host *qd,
+	const struct classic_carbon *carbon, const struct classic_glue_env *env, struct classic_error *err)
+{
+	if (!qd || !env)
+		return classic_fail(err, CLASSIC_ERR_ARG, "classic_grafport_init requires qd and env");
+	*gp = (struct classic_grafport){
+		.qd = qd, .carbon = carbon, .env = env, .sync_entry = classic_grafport_sync_entry,
+	};
+	return CLASSIC_OK;
+}
+
+void classic_grafport_free(struct classic_grafport *gp)
+{
+	while (gp->count)
+		classic_grafport_remove(gp, &gp->entries[gp->count - 1]);
+	free(gp->entries);
+	memset(gp, 0, sizeof *gp);
+}
+
+void classic_grafport_set_the_port_slot(struct classic_grafport *gp, uint8_t *slot)
+{
+	gp->the_port_slot = slot;
+	classic_grafport_update_slot(gp);
+}
+
+void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *slot)
+{
+	gp->rand_seed_slot = slot;
+	if (slot && gp->qd && gp->qd->get_rand_seed) {
+		gp->rand_seed_base = gp->qd->get_rand_seed(gp->qd->ctx);
+		classic_put32(slot, (uint32_t)gp->rand_seed_base);
+	}
+}
+
+void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host)
+{
+	struct classic_grafport_entry *e = gp ? classic_grafport_find_shadow(gp, shadow_host) : NULL;
+
+	return e ? e->carbon_port : NULL;
+}
+
+uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *carbon_port)
+{
+	struct classic_grafport_entry *e = gp ? classic_grafport_find_carbon(gp, carbon_port) : NULL;
+
+	return e ? e->shadow_guest : 0;
+}
+
+uint32_t classic_grafport_current(struct classic_grafport *gp)
+{
+	struct classic_grafport_entry *e;
+
+	if (!gp || !gp->qd)
+		return 0;
+	void *cur = gp->qd->get_port(gp->qd->ctx);
+
+	e = classic_grafport_find_carbon(gp, cur);
+	if (e == NULL && classic_grafport_is_record(gp, cur))
+		return cg_guest(gp->env, cur);
+	return e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) ? e->shadow_guest : 0;
+}

@@ -58,9 +58,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 static bool hasgid(gid_t gid);
 
 
+// A symbolic link at the end of the path is followed: the reference is to the item it leads to, and a link that
+// leads nowhere gives fnfErr (macOS 10.14.4 and 26.7.3). kFSPathMakeRefDoNotFollowLeafSymlink refers to the link
+// itself. Test: tests/src/fsref_follow_symlink.c
 OSStatus FSPathMakeRef(const uint8_t* path, FSRef* fsref, Boolean* isDirectory)
 {
-	return FSPathMakeRefWithOptions(path, kFSPathMakeRefDoNotFollowLeafSymlink, fsref, isDirectory); 
+	return FSPathMakeRefWithOptions(path, 0, fsref, isDirectory);
 }
 
 OSStatus FSPathMakeRefWithOptions(const uint8_t* path, long options, FSRef* fsref, Boolean* isDirectory)
@@ -192,8 +195,27 @@ OSStatus FSRefMakePath(const FSRef* fsref, uint8_t* path, uint32_t maxSize)
 static std::map<uint32_t, std::string> g_dirNodeIDs;
 static std::mutex g_dirNodeIDsLock;
 
+// The catalog node IDs below kFirstUserNodeID are reserved: the parent of the root (fsRtParID, 1), the root directory
+// (fsRtDirID, 2) and the files of the volume's own structures (Apple Technical Note TN1150, "Reserved CNIDs"). An inode
+// number is not a catalog node ID of the right range: the root directory of a file system that is mounted below / has the
+// inode number 2 on most Linux file systems and 1 on others (procfs, sysfs, tmpfs), and would pass for the root of the
+// volume, and the roots of two such file systems have the same number. Such numbers are moved to a range above the inode
+// numbers that file systems hand out, with the device the file system is on mixed in, so that an item's ID never names a
+// reserved ID or another file system's root.
+static const uint32_t kFirstUserNodeID = 16;
+static const uint32_t kMovedNodeIDBase = 0x40000000;
+
+static uint32_t catalogNodeID(const struct stat& st)
+{
+	const uint32_t id = (uint32_t) st.st_ino;
+	if (id >= kFirstUserNodeID)
+		return id;
+	const uint32_t device = (uint32_t) (((uint64_t) st.st_dev * 2654435761u) >> 12) & 0x03FFFFFF;
+	return kMovedNodeIDBase + (device << 4) + id;
+}
+
 // The root directory has node ID fsRtDirID and parent ID fsRtParID; other items use their inode
-// number, the closest thing to a catalog node ID.
+// number (catalogNodeID), the closest thing to a catalog node ID.
 void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID)
 {
 	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
@@ -206,7 +228,7 @@ void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* no
 		return;
 	}
 
-	*nodeID = (uint32_t) st.st_ino;
+	*nodeID = catalogNodeID(st);
 	if (S_ISDIR(st.st_mode))
 		g_dirNodeIDs[*nodeID] = path;
 
@@ -220,7 +242,7 @@ void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* no
 	}
 	else if (::stat(parent.c_str(), &pst) == 0)
 	{
-		*parentID = (uint32_t) pst.st_ino;
+		*parentID = catalogNodeID(pst);
 		g_dirNodeIDs[*parentID] = parent;
 	}
 	else
@@ -634,7 +656,7 @@ OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 		return makeOSStatus(errno);
 	
 	if (paramBlock->newRef)
-		FSPathMakeRef((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
+		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
 	
 	return noErr;
 }
@@ -651,7 +673,7 @@ OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 	close(fd);
 	
 	if (paramBlock->newRef)
-		FSPathMakeRef((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
+		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
 	
 	return noErr;
 }
@@ -664,7 +686,7 @@ OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 		return paramErr;
 	if (!FSRefParamMakePath(paramBlock, path))
 		return fnfErr;
-	FSPathMakeRef((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
+	fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
 	
 	return noErr;
 }
@@ -1478,7 +1500,7 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 			volumeName->unicode[i] = (uint8_t) kBootVolumeName[i];
 	}
 	if (rootDirectory)
-		return FSPathMakeRef((const uint8_t*) "/", rootDirectory, nullptr);
+		return fsRefOfItem((const uint8_t*) "/", rootDirectory, nullptr);
 	return noErr;
 }
 
@@ -1597,12 +1619,7 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 	else
 	{
 		if (param->ioDirID == 0)
-		{
-			char cwd[PATH_MAX];
-			if (!::getcwd(cwd, sizeof(cwd)))
-				return fnfErr;
-			path = cwd;
-		}
+			path = hfsDefaultDirectory();
 		else if (param->ioDirID == fsRtParID)
 			return nsvErr;
 		else if (!dirNodeIDToPath(param->ioDirID, path))
@@ -1815,7 +1832,7 @@ extern "C" OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinati
 	if (newRef)
 	{
 		Boolean isDir = false;
-		FSPathMakeRef((const uint8_t*)targetPath.c_str(), newRef, &isDir);
+		fsRefOfItem((const uint8_t*)targetPath.c_str(), newRef, &isDir);
 	}
 
 	return noErr;
@@ -1870,7 +1887,7 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 	if (newRef)
 	{
 		Boolean isDir = false;
-		FSPathMakeRef((const uint8_t*)targetPath.c_str(), newRef, &isDir);
+		fsRefOfItem((const uint8_t*)targetPath.c_str(), newRef, &isDir);
 	}
 
 	return noErr;
@@ -1945,7 +1962,7 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 	}
 
 	FSRef created;
-	OSStatus status = FSPathMakeRef((const uint8_t*) path.c_str(), &created, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &created, nullptr);
 	if (status != noErr)
 		return status;
 
@@ -2006,7 +2023,7 @@ extern "C" OSStatus FSMakeFSRefUnicode(const FSRef* parentRef, UniCharCount name
 	if (lstat(path.c_str(), &st) != 0)
 		return errno == ENOTDIR ? errFSNotAFolder : fnfErr;
 
-	return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	return fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 }
 
 extern "C" CFStringRef FSCreateStringFromHFSUniStr(CFAllocatorRef alloc, const HFSUniStr255* uniStr)
@@ -2089,7 +2106,7 @@ extern "C" OSStatus FSMoveObjectToTrashSync(const FSRef* source, FSRef* target, 
 	}
 
 	FSRef trashRef;
-	OSStatus status = FSPathMakeRef((const uint8_t*) trash.c_str(), &trashRef, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) trash.c_str(), &trashRef, nullptr);
 	if (status != noErr)
 		return status;
 
@@ -2112,11 +2129,8 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 	*ok = true;
 	if (dirID == 0)
 	{
-		// The default directory
-		char cwd[PATH_MAX];
-		if (!getcwd(cwd, sizeof(cwd)))
-			*ok = false;
-		return cwd;
+		// The default directory, which HSetVol changes
+		return hfsDefaultDirectory();
 	}
 	if (dirID == fsRtDirID)
 		return "/";
@@ -2293,11 +2307,11 @@ OSStatus FSpMakeFSRef(const FSSpec* source, FSRef* newRef)
 		path = fsSpecDirectory(source->vRefNum, source->parID, &ok);
 		if (!ok)
 			return fnfErr;
-		return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+		return fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 	}
 	if (!fsSpecPath(source, path))
 		return fnfErr;
-	return FSPathMakeRef((const uint8_t*) path.c_str(), newRef, nullptr);
+	return fsRefOfItem((const uint8_t*) path.c_str(), newRef, nullptr);
 }
 
 OSErr FSpDelete(const FSSpec* spec)
@@ -2410,7 +2424,7 @@ static OSErr openForkOfSpec(const FSSpec* spec, bool resourceFork, SInt8 permiss
 	*refNum = 0;
 	if (!fsSpecPath(spec, path))
 		return fnfErr;
-	OSStatus status = FSPathMakeRef((const uint8_t*) path.c_str(), &ref, nullptr);
+	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
 		return (OSErr) status;
 	if (resourceFork)

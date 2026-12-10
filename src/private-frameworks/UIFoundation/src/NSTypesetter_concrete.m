@@ -273,6 +273,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
             NSSize size = [cell cellSize];
 
+            [self setAttachmentSize: size forGlyphRange: NSMakeRange(glyphIndex, 1)];
             fragmentHeight = size.height;
             /* An attachment has no glyph, so it must reserve its own width. Taking the font's
              * null-glyph advance here left the run a few points wide while the attachment cell
@@ -876,6 +877,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         _wordWrapRange = NSMakeRange(0, 0);
     }
 
+    if (advanceScanRect || endOfString)
+        _lineCompleted = YES;
+
     if (advanceScanRect) {
         _lineRange.location = NSMaxRange(fragmentRange);
         _lineRange.length = 0;
@@ -1036,6 +1040,22 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             maxNumberOfLineFragments: (NSUInteger) maxNumLines
                       nextGlyphIndex: (NSUInteger *) nextGlyph
 {
+    [self _layoutGlyphsInLayoutManager: layoutManager
+                  startingAtGlyphIndex: glyphIndex
+                endingBeforeGlyphIndex: NSNotFound
+              maxNumberOfLineFragments: maxNumLines
+                        nextGlyphIndex: nextGlyph];
+}
+
+// Lays out whole lines from glyphIndex until the line that contains the glyph before endGlyphIndex is done, or maxNumLines
+// lines are (0: no limit), or the container is full. The first line starts below the line fragment of the glyph before
+// glyphIndex, so layout continues where an earlier call stopped.
+- (void) _layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
+                 startingAtGlyphIndex: (NSUInteger) glyphIndex
+               endingBeforeGlyphIndex: (NSUInteger) endGlyphIndex
+             maxNumberOfLineFragments: (NSUInteger) maxNumLines
+                       nextGlyphIndex: (NSUInteger *) nextGlyph
+{
 
 #if DEBUG_TYPESETTER
     NSLog(@"layoutGlyphsInLayoutManager: %@ startingAtGlyphIndex: %u "
@@ -1044,6 +1064,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #define DEBUG_LAYOUTGLYPHSINLAYOUTMANAGER 0
 #endif
 
+    if (nextGlyph != NULL)
+        *nextGlyph = glyphIndex;
     [layoutManager retain];
     [UIF_EXTRA_NSTypesetter(self)->_layoutManager release];
     UIF_EXTRA_NSTypesetter(self)->_layoutManager = layoutManager;
@@ -1054,11 +1076,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     [self setAttributedString: [layoutManager textStorage]];
 
     NSUInteger length = [UIF_EXTRA_NSTypesetter(self)->_attributedString length];
+    glyphIndex = MIN(glyphIndex, length);
+    NSUInteger stopGlyph = MIN(endGlyphIndex, length);
     _currentBidiLevel = 0;
     _currentParagraphBidiLevel = 0;
-    [self _updateBidiLevelsForRange: NSMakeRange(0, length)];
+    [self _updateBidiLevelsForRange: NSMakeRange(glyphIndex, MAX(stopGlyph, glyphIndex) - glyphIndex)];
 
-    _nextGlyphLocation = 0;
+    _nextGlyphLocation = glyphIndex;
     _numberOfGlyphs = [UIF_EXTRA_NSTypesetter(self)->_string length];
     _glyphCacheRange = NSMakeRange(0, 0);
     _previousGlyph = NSNullGlyph;
@@ -1074,15 +1098,22 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     _attributes = nil;
     _font = nil;
 
-    _lineRange = NSMakeRange(0, 0);
+    _lineRange = NSMakeRange(glyphIndex, 0);
     [_glyphRangesInLine removeAllRanges];
     _previousGlyph = NSNullGlyph;
     _scanRect.origin.x = 0;
     _scanRect.origin.y = 0;
+    if (glyphIndex > 0) {
+        // The line fragment of the glyph before is laid out: this one goes below it.
+        NSRect above = [UIF_EXTRA_NSTypesetter(self)->_layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex - 1
+                                                                                      effectiveRange: NULL];
+        _scanRect.origin.y = NSMaxY(above);
+    }
     _scanRect.size.width = 1e7; // That's what Cocoa is sending
     _scanRect.size.height = 0;
     _maxAscender = 0;
     _wordWrapWidth = 0;
+    NSUInteger lines = 0;
     while (_nextGlyphLocation < _numberOfGlyphs) {
 
 #if DEBUG_LAYOUTGLYPHSINLAYOUTMANAGER
@@ -1092,6 +1123,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         if (!NSLocationInRange(_nextGlyphLocation, _attributesRange))
             [self fetchAttributes];
 
+        _lineCompleted = NO;
         ((void(*)(id, SEL))_layoutNextFragment)(self, NULL);
         if (NSEqualRects(_scanRect, NSZeroRect)) {
 #if DEBUGLAYOUTGLYPHSINLAYOUTMANAGER
@@ -1099,7 +1131,17 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #endif
             break;
         }
+        if (_lineCompleted) {
+            lines++;
+            // The end of the range is a paragraph end: a paragraph is laid out in one go, so that its lines do not depend
+            // on where an earlier call stopped. (A text of one huge paragraph is therefore laid out whole.)
+            if ((_nextGlyphLocation >= stopGlyph && (_paragraphBreak || _nextGlyphLocation >= _numberOfGlyphs)) ||
+                (maxNumLines != 0 && lines >= maxNumLines))
+                break;
+        }
     }
+    if (nextGlyph != NULL)
+        *nextGlyph = _nextGlyphLocation;
 
     if (_font == nil) {
         _font = [self substituteFontForFont: NSFontAttributeInDictionary(nil)];
@@ -1117,36 +1159,39 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             _positionOfGlyph = _positionOfGlyphWithoutFont;
     }
 
-    if (((_paragraphBreak && _nextGlyphLocation >= _numberOfGlyphs) ||
-         _numberOfGlyphs == 0)) {
-        NSRect remainingRect; // Ignored for now
-        _scanRect.size.height =
-                MAX(_scanRect.size.height, _fontDefaultLineHeight);
-        if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
-            if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight != 0) {
-                _scanRect.size.height =
-                        MIN(_scanRect.size.height,
-                            UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight);
-            }
+    // The extra line fragment goes after the last line, so only a layout that reached the end of the text sets it.
+    if (_nextGlyphLocation >= _numberOfGlyphs) {
+        if (((_paragraphBreak && _nextGlyphLocation >= _numberOfGlyphs) ||
+             _numberOfGlyphs == 0)) {
+            NSRect remainingRect; // Ignored for now
             _scanRect.size.height =
-                    MAX(_scanRect.size.height,
-                        UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.minimumLineHeight);
+                    MAX(_scanRect.size.height, _fontDefaultLineHeight);
+            if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
+                if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight != 0) {
+                    _scanRect.size.height =
+                            MIN(_scanRect.size.height,
+                                UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight);
+                }
+                _scanRect.size.height =
+                        MAX(_scanRect.size.height,
+                            UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.minimumLineHeight);
+            }
+            _scanRect =
+                    [_container lineFragmentRectForProposedRect: _scanRect
+                                                 sweepDirection: NSLineSweepRight
+                                              movementDirection: NSLineMovesDown
+                                                  remainingRect: &remainingRect];
+            NSRect usedRect = _scanRect;
+            usedRect.origin.x += _container.lineFragmentPadding;
+            usedRect.size.width = 10;
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: _scanRect
+                                            usedRect: usedRect
+                                       textContainer: _container];
+        } else {
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: NSZeroRect
+                                            usedRect: NSZeroRect
+                                       textContainer: _container];
         }
-        _scanRect =
-                [_container lineFragmentRectForProposedRect: _scanRect
-                                             sweepDirection: NSLineSweepRight
-                                          movementDirection: NSLineMovesDown
-                                              remainingRect: &remainingRect];
-        NSRect usedRect = _scanRect;
-        usedRect.origin.x += _container.lineFragmentPadding;
-        usedRect.size.width = 10;
-        [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: _scanRect
-                                        usedRect: usedRect
-                                   textContainer: _container];
-    } else {
-        [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: NSZeroRect
-                                        usedRect: NSZeroRect
-                                   textContainer: _container];
     }
     UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle = nil;
     _font = nil;
@@ -1158,6 +1203,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     UIF_EXTRA_NSTypesetter(self)->_textContainers = nil;
     [UIF_EXTRA_NSTypesetter(self)->_layoutManager release];
     UIF_EXTRA_NSTypesetter(self)->_layoutManager = nil;
+}
+
+- (BOOL) _hasPerGlyphData
+{
+    return _bidiLevels != NULL;
 }
 
 - (void) insertGlyphs: (const NSGlyph *) glyphs
@@ -1213,7 +1263,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     }
     if (bidiLevels) {
         for (NSInteger i = 0; i < glyphRange.length; ++i) {
-            if (_bidiLevels) {
+            if (_bidiLevels && glyphRange.location + i < _bidiLevelsCapacity) {
                 bidiLevels[i] = _bidiLevels[glyphRange.location + i];
             } else {
                 bidiLevels[i] = 0;

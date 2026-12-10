@@ -1,0 +1,157 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Classic Toolbox calls that Carbon replaced, as bridge routines (cfm_bridge.h): each maps onto the Carbon routine
+   that took its place, which a guest runs as Mach-O code, and keeps the semantics of the Inside Macintosh volume
+   for the classic call. The routine's arguments are the guest's own values (menus, ports, pointers into guest
+   memory), so nothing is converted except where a classic record and its Carbon counterpart differ.
+
+   The host supplies the way to reach Carbon (struct cfm_toolbox_source); a test supplies a fake. */
+#ifndef CFM_TOOLBOX_H
+#define CFM_TOOLBOX_H
+
+#include <stdint.h>
+
+struct cfm_bridge_env;
+
+struct cfm_toolbox_source {
+	void *ctx;
+	/* The guest address of Darling's Carbon routine called name (its C name, with no leading underscore), for the
+	   env's call (cfm_bridge.h). Nonzero if Carbon has it. */
+	int (*carbon)(void *ctx, const char *name, uint32_t *address);
+	/* length bytes of guest memory that a routine may use until it returns: the parameter block of a Carbon call.
+	   0 if there is none. The routine does not rely on their contents. The bytes must not overlap the guest's stack
+	   or anything the Carbon routine uses while env->call runs it. A host may give the same block every time: no
+	   routine holds it across a call that runs guest code, so two never share it at once. */
+	uint32_t (*scratch)(void *ctx, uint32_t length);
+	/* The guest address of the application's heap Zone record, the same on every call and valid until the process
+	   ends: Darling has no heap zones, so the host keeps one zeroed record, long enough for the whole of the
+	   book's record (bkLim to heapData), as the address that stands for the application's zone. The routines never
+	   read or write it. 0 if the host has none. */
+	uint32_t (*application_zone)(void *ctx);
+	/* The guest address of the name of the running application as a pascal string (CurApName, GUESS T9), the same on
+	   every call and valid until the process ends; 32 bytes cover a Str31. 0 if the host does not know it. */
+	uint32_t (*application_name)(void *ctx);
+	/* The guest address of the system heap zone record, as application_zone gives the application's: another zeroed record that the
+	   routines never read or write (SystemZone, SysZone). 0 if the host has none. */
+	uint32_t (*system_zone)(void *ctx);
+	/* The guest address of CLASSIC_TB_STUB_AREA_BYTES (at most a page) bytes that nothing reads or writes, valid until the process ends: the trap
+	   addresses and the routine descriptors of traps are addresses in it (Classic/classic_toolbox.h). 0 if the host has none. */
+	uint32_t (*trap_area)(void *ctx);
+	/* Starts (on != 0) or stops the 60 Hz timer on the main event loop that runs the vertical retrace tasks. Returns 0 if the host
+	   cannot make one. */
+	int (*vbl_timer)(void *ctx, int on);
+};
+
+/* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
+   start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
+enum { CFM_TOOLBOX_CARBON_COUNT = 55 };
+extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
+
+/* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
+#define CFM_TOOLBOX_ROUTINE(fn) \
+	const char *fn(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result)
+
+/* Sound Manager, Sound Input Manager (results that are structures) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
+CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version);
+
+/* Menu Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_enable_item);
+CFM_TOOLBOX_ROUTINE(cfm_tb_disable_item);
+CFM_TOOLBOX_ROUTINE(cfm_tb_check_item);
+CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo);
+
+/* Window Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect);
+CFM_TOOLBOX_ROUTINE(cfm_tb_valid_rect);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog);
+
+/* Control Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style);
+
+/* File Manager (the Desktop Manager too), Standard File Package, Desk Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vrefnum);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_appl);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc);
+
+/* Memory Manager, low-memory globals, Font Manager, QuickDraw text */
+CFM_TOOLBOX_ROUTINE(cfm_tb_application_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_appl_limit);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_def_font_size);
+CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
+
+/* Desk Manager, Operating System Utilities */
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit);
+CFM_TOOLBOX_ROUTINE(cfm_tb_delay);
+
+/* Scrap Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
+
+/* The classic layer's environment for the calls of one bridge environment */
+struct classic_tb_env;
+void cfm_tb_classic_env(const struct cfm_bridge_env *env, struct classic_tb_env *out);
+
+/* The classic-only calls over the classic layer (cfm_classic_calls.c): Memory Manager, low-memory accessors, File Manager, Standard
+   File, Device Manager, Vertical Retrace Manager, SysEnvirons, Trap Manager, Window Manager, MIDI Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lock_memory);
+CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_cur_dir_store);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sf_save_disk);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_rom85);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_wd);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_wd);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_vol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_driver);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_driver);
+CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall);
+CFM_TOOLBOX_ROUTINE(cfm_tb_vremove);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sys_environs);
+CFM_TOOLBOX_ROUTINE(cfm_tb_n_get_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_tool_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_tool_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_os_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_n_set_trap_address);
+CFM_TOOLBOX_ROUTINE(cfm_tb_calc_vis);
+CFM_TOOLBOX_ROUTINE(cfm_tb_calc_vis_behind);
+CFM_TOOLBOX_ROUTINE(cfm_tb_paint_one);
+CFM_TOOLBOX_ROUTINE(cfm_tb_paint_behind);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wmgr_port);
+CFM_TOOLBOX_ROUTINE(cfm_tb_midi_sign_in);
+CFM_TOOLBOX_ROUTINE(cfm_tb_midi_add_port);
+CFM_TOOLBOX_ROUTINE(cfm_tb_midi_nothing);
+
+/* Open Transport */
+CFM_TOOLBOX_ROUTINE(cfm_tb_init_open_transport);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_open_transport);
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint);
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_provider);
+CFM_TOOLBOX_ROUTINE(cfm_tb_alloc_mem);
+
+#endif

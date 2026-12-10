@@ -18,7 +18,17 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLComponent.h>
 
-@protocol MDLObjectContainerComponent
+@class MDLObject;
+
+// The children of an object: an ordered container that can be enumerated.
+@protocol MDLObjectContainerComponent <MDLComponent, NSFastEnumeration>
+
+- (void)addObject:(MDLObject *)object;
+- (void)removeObject:(MDLObject *)object;
+- (NSArray<MDLObject *> *)objects;
+- (NSUInteger)count;
+- (MDLObject *)objectAtIndexedSubscript:(NSUInteger)index;
 
 @end

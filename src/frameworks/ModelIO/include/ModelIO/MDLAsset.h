@@ -18,7 +18,19 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBufferAllocator.h>
+#import <ModelIO/MDLObject.h>
+#import <ModelIO/MDLVertexDescriptor.h>
 
-@interface MDLAsset : NSObject
+@interface MDLAsset : NSObject <NSFastEnumeration>
+
+@property (nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly) NSUInteger count;
+
+- (instancetype)initWithURL:(NSURL *)URL
+           vertexDescriptor:(MDLVertexDescriptor *)vertexDescriptor
+            bufferAllocator:(id<MDLMeshBufferAllocator>)bufferAllocator;
+- (MDLObject *)objectAtIndexedSubscript:(NSUInteger)index;
+- (void)loadTextures;
 
 @end

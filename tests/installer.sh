@@ -5,7 +5,8 @@
 # Usage: installer.sh build DIR              make the test packages in DIR
 #        installer.sh run DIR [installer]    install them (installer from PATH by default)
 # The packages are flat packages made with bsdtar (xar container, gzip'd odc
-# cpio payload). Building needs a bsdtar with xar support, which the Darling
+# cpio payload), and packages in the bundle format of Mac OS X 10.1 to 10.4
+# (a directory with Contents/Info.plist and a gzip'd odc cpio Archive.pax.gz). Building needs a bsdtar with xar support, which the Darling
 # guest lacks, so build on the host and run in the guest (on macOS both steps
 # work). Expectations come from the documented behaviour of installer(8) and
 # the package format; they are not tied to any application.
@@ -36,6 +37,32 @@ EOF
 		(cd "$w" && bsdtar --format xar --options xar:compression=none -cf "$DIR/$name.pkg" PackageInfo Payload) || exit 2
 	fi
 	rm -rf "$w"
+}
+
+# pkgbundle NAME INFO-PLIST-KEYS [SCRIPTS-DIR]: a package in the bundle format, DIR/NAME.pkg, with
+# ./payload.gz as Contents/Archive.pax.gz, the scripts and an English Description.plist and ReadMe
+pkgbundle() {
+	local name=$1 keys=$2 scripts=$3 b="$DIR/$1.pkg"
+	rm -rf "$b"
+	mkdir -p "$b/Contents/Resources/English.lproj" || exit 2
+	cat > "$b/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+$keys
+</dict>
+</plist>
+EOF
+	printf 'pmkrpkg1' > "$b/Contents/PkgInfo"
+	cp payload.gz "$b/Contents/Archive.pax.gz"
+	cat > "$b/Contents/Resources/English.lproj/Description.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict><key>IFPkgDescriptionTitle</key><string>Bundle $name</string></dict>
+</plist>
+EOF
+	echo "Read me" > "$b/Contents/Resources/English.lproj/ReadMe.txt"
+	[ -n "$scripts" ] && cp -p "$scripts"/* "$b/Contents/Resources/"
 }
 
 if [ "$MODE" = build ]; then
@@ -78,6 +105,26 @@ if [ "$MODE" = build ]; then
 	chmod 755 scripts-upg/preinstall scripts-upg/postinstall
 	bsdtar --format odc -cf - -C root . | gzip > payload.gz
 	pkgxar upgrade org.darling.test.upgrade scripts-upg
+
+	# packages in the bundle format: scripts run in place (from Contents/Resources) with the package
+	# path as $1; preupgrade and postupgrade replace preinstall and postinstall on an upgrade
+	mkdir scripts-bundle
+	for s in preinstall preupgrade postinstall postupgrade postflight; do
+		printf '#!/bin/sh\necho "%s $1 $(pwd)" >> "$3/bundle.log"\nexit 0\n' "$s" > scripts-bundle/$s
+	done
+	chmod 755 scripts-bundle/*
+	bsdtar --format odc -cf - -C root . | gzip > payload.gz
+	pkgbundle bundle "<key>CFBundleIdentifier</key><string>org.darling.test.bundle</string>
+<key>CFBundleShortVersionString</key><string>1.2</string>
+<key>IFPkgFlagDefaultLocation</key><string>/Library/BundleTest</string>
+<key>IFPkgFlagInstalledSize</key><integer>7</integer>
+<key>IFPkgFlagAuthorizationAction</key><string>AdminAuthorization</string>" scripts-bundle
+	# an older layout: no identifier, the payload and sizes in Resources, named after the package
+	pkgbundle oldbundle "<key>IFMajorVersion</key><integer>1</integer><key>IFMinorVersion</key><integer>0</integer>"
+	mv "$DIR/oldbundle.pkg/Contents/Archive.pax.gz" "$DIR/oldbundle.pkg/Contents/Resources/oldbundle.pax.gz"
+	printf 'NumFiles 0\nInstalledSize 3\nCompressedSize 0\n' > "$DIR/oldbundle.pkg/Contents/Resources/oldbundle.sizes"
+	# a directory named like a package that is none
+	rm -rf "$DIR/notapackage.pkg"; mkdir -p "$DIR/notapackage.pkg/Contents"
 
 	# a product archive: choices with literal-boolean and JavaScript conditions
 	mkdir product && cd product || exit 2
@@ -234,6 +281,32 @@ if [ ! -e "$DIR/victim" ]; then pass "a regular file replaces an earlier link in
 
 mkdir dst4
 nt "a script that cannot be executed fails the install" "$INSTALLER" -pkg "$DIR/badscript.pkg" -target "$T/dst4"
+
+# ---- packages in the bundle format -------------------------------------------
+B="$DIR/bundle.pkg"
+"$INSTALLER" -pkginfo -verbose -pkg "$B" > bundleinfo.out 2>&1
+grep -q '^Size  *: 7 KB$' bundleinfo.out && pass "bundle: the size comes from IFPkgFlagInstalledSize" || fail "bundle: the size comes from IFPkgFlagInstalledSize"
+grep -q '^Must Authenticate : YES$' bundleinfo.out && pass "bundle: AdminAuthorization needs authentication" || fail "bundle: AdminAuthorization needs authentication"
+# receipts outlive the test: a first install must not find one from an earlier run
+pkgutil --forget org.darling.test.bundle >/dev/null 2>&1
+pkgutil --forget oldbundle >/dev/null 2>&1
+mkdir dstb
+t "bundle: installs" "$INSTALLER" -pkg "$B" -target "$T/dstb"
+eq "bundle: the payload goes to IFPkgFlagDefaultLocation" "$(cat dstb/Library/BundleTest/dir/file 2>/dev/null)" data
+eq "bundle: file mode is kept" "$(stat -f '%Lp' dstb/Library/BundleTest/dir/file 2>/dev/null)" 640
+eq "bundle: preinstall, postinstall and postflight run on a first install" "$(cut -d' ' -f1 dstb/bundle.log 2>/dev/null | tr '\n' ' ')" "preinstall postinstall postflight "
+eq "bundle: scripts get the package path" "$(cut -d' ' -f2 dstb/bundle.log 2>/dev/null | sort -u)" "$(cd "$B" && pwd -P)"
+eq "bundle: scripts run in Contents/Resources" "$(cut -d' ' -f3 dstb/bundle.log 2>/dev/null | sort -u)" "$(cd "$B/Contents/Resources" && pwd -P)"
+rm -f dstb/bundle.log
+t "bundle: installs again as an upgrade" "$INSTALLER" -pkg "$B" -target "$T/dstb"
+eq "bundle: preupgrade and postupgrade replace preinstall and postinstall on an upgrade" "$(cut -d' ' -f1 dstb/bundle.log 2>/dev/null | tr '\n' ' ')" "preupgrade postupgrade postflight "
+pkgutil --pkgs 2>/dev/null | grep -qx org.darling.test.bundle && pass "bundle: the receipt has CFBundleIdentifier" || fail "bundle: the receipt has CFBundleIdentifier"
+mkdir dstob
+t "bundle: an older layout installs" "$INSTALLER" -pkg "$DIR/oldbundle.pkg" -target "$T/dstob"
+eq "bundle: an older layout's payload is Resources/<name>.pax.gz" "$(cat dstob/dir/file 2>/dev/null)" data
+eq "bundle: an older layout's size is from Resources/<name>.sizes" "$("$INSTALLER" -pkginfo -verbose -pkg "$DIR/oldbundle.pkg" 2>&1 | sed -n 's/^Size  *: //p')" "3 KB"
+pkgutil --pkgs 2>/dev/null | grep -qx oldbundle && pass "bundle: without an identifier the receipt has the package name" || fail "bundle: without an identifier the receipt has the package name"
+nt "a directory that is no package is refused" "$INSTALLER" -pkg "$DIR/notapackage.pkg" -target "$T/dstob"
 
 mkdir dst4u
 t "a package with preinstall and postinstall scripts installs" "$INSTALLER" -pkg "$DIR/upgrade.pkg" -target "$T/dst4u"

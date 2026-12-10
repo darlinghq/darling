@@ -1,0 +1,224 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The 24-bit application zone (classic_zone.h): blocks, master pointers with flag bytes, locking, purging, compaction and
+   the errors of the Memory Manager, on a zone in a host buffer. The behaviour is the one Inside Macintosh volume II ("The
+   Memory Manager") documents; the details it leaves open are the GUESS Z rows of classic_zone.h. */
+#include "classic_test.h"
+#include "classic_zone.h"
+
+#define BASE 0x00100000u
+#define ZSIZE 0x4000u  /* 16 KiB: small enough to fill */
+
+static uint8_t arena[0x10000];
+static struct classic_glue_env env;
+static struct classic_zone z;
+
+static uint8_t *at(uint32_t guest) { return arena + (guest - BASE); }
+static uint32_t master_word(uint32_t h) { return classic_get32(at(h)); }
+
+static void fresh(void)
+{
+	classic_zone_free(&z);
+	memset(arena, 0, sizeof arena);
+	env = (struct classic_glue_env){ .base = arena - BASE, .lowmem = 0 };
+	CHECK("the zone initialises", classic_zone_init(&z, &env, BASE, sizeof arena, ZSIZE));
+}
+
+int main(void)
+{
+	uint32_t h1, h2, h3, p1, p2, big[256];
+	uint32_t before;
+	int i;
+
+	fresh();
+	CHECK("a zone in a region smaller than itself is refused", !classic_zone_init(&z, &env, BASE, 0x1000, 0x2000));
+	fresh();
+	CHECK("a whole zone is free at the start", classic_zone_free_mem(&z) == (int32_t)ZSIZE);
+
+	/* blocks and sizes */
+	p1 = classic_zone_new_ptr(&z, 100, 1);
+	CHECK("NewPtr gives an address in the zone", p1 >= BASE && p1 < BASE + ZSIZE && z.err == 0);
+	CHECK("NewPtrClear clears", at(p1)[0] == 0 && at(p1)[99] == 0);
+	CHECK("GetPtrSize is the size asked for", classic_zone_ptr_size(&z, p1) == 100);
+	h1 = classic_zone_new_handle(&z, 50, 0);
+	CHECK("NewHandle gives a master pointer in the zone", h1 >= BASE && h1 < BASE + ZSIZE && z.err == 0);
+	CHECK("the master pointer in guest memory holds the block's address at once, for the host", master_word(h1) == classic_zone_deref(&z, h1));
+	CHECK("the master pointer holds the block's address once published", (classic_zone_publish(&z), (master_word(h1) & 0x00FFFFFFu) == classic_zone_deref(&z, h1)));
+	classic_zone_absorb(&z);
+	CHECK("the block is in the zone", classic_zone_deref(&z, h1) >= BASE && classic_zone_deref(&z, h1) < BASE + ZSIZE);
+	CHECK("GetHandleSize", classic_zone_handle_size(&z, h1) == 50);
+	CHECK("a zero-length handle is valid", (h2 = classic_zone_new_handle(&z, 0, 0)) != 0 && classic_zone_handle_size(&z, h2) == 0);
+	CHECK("negative sizes are memFullErr (a huge unsigned size)", classic_zone_new_handle(&z, -1, 0) == 0 && z.err == CLASSIC_ERR_MEMFULL
+		&& classic_zone_new_ptr(&z, -5, 0) == 0 && z.err == CLASSIC_ERR_MEMFULL);
+	CHECK("more than the zone holds is memFullErr", classic_zone_new_ptr(&z, ZSIZE, 0) == 0 && z.err == CLASSIC_ERR_MEMFULL);
+	CHECK("a handle that is not a master pointer is memWZErr", classic_zone_handle_size(&z, BASE + 0x2000 + 2) == -1 && z.err == CLASSIC_ERR_MEMWZ);
+	CHECK("NIL is nilHandleErr", classic_zone_get_state(&z, 0) == -1 && z.err == CLASSIC_ERR_NILHANDLE);
+
+	/* flags: the master pointer's high byte */
+	classic_zone_set_state(&z, h1, 0xE0);
+	classic_zone_publish(&z);
+	CHECK("a published master pointer has the flag byte in its high byte", (master_word(h1) >> 24) == 0xE0
+		&& (master_word(h1) & 0x00FFFFFFu) == classic_zone_deref(&z, h1));
+	classic_zone_absorb(&z);
+	CHECK("an absorbed master pointer is the plain address", master_word(h1) == classic_zone_deref(&z, h1));
+	classic_zone_set_state(&z, h1, 0);
+	classic_zone_publish(&z);
+	CHECK("no flags, no high byte", (master_word(h1) >> 24) == 0);
+	/* BSET #6,(A0): the 68K sets the purgeable bit in the master pointer; BSET #7: locked; BCLR #7 */
+	arena[h1 - BASE] |= 0x40;
+	classic_zone_absorb(&z);
+	CHECK("a bit the program set in the master pointer is the handle's flag", classic_zone_get_state(&z, h1) == 0x40);
+	classic_zone_publish(&z);
+	arena[h1 - BASE] |= 0x80;
+	classic_zone_absorb(&z);
+	CHECK("BSET of the lock bit", classic_zone_get_state(&z, h1) == 0xC0);
+	classic_zone_publish(&z);
+	arena[h1 - BASE] &= (uint8_t)~0x80;
+	classic_zone_absorb(&z);
+	CHECK("BCLR of the lock bit", classic_zone_get_state(&z, h1) == 0x40);
+	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	CHECK("HLock sets bit 7 and keeps the rest", classic_zone_get_state(&z, h1) == 0xC0);
+	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, 0);
+	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_PURGEABLE, 0);
+	CHECK("HNoPurge clears bit 6", classic_zone_get_state(&z, h1) == 0);
+
+	/* compaction slides unlocked relocatable blocks down and leaves locked ones */
+	fresh();
+	h1 = classic_zone_new_handle(&z, 1000, 0);
+	h2 = classic_zone_new_handle(&z, 1000, 0);
+	h3 = classic_zone_new_handle(&z, 1000, 0);
+	memset(at(classic_zone_deref(&z, h2)), 0xA2, 1000);
+	memset(at(classic_zone_deref(&z, h3)), 0xA3, 1000);
+	{
+		uint32_t d2 = classic_zone_deref(&z, h2), d3 = classic_zone_deref(&z, h3);
+
+		classic_zone_dispose_handle(&z, h1);
+		classic_zone_set_state(&z, h2, CLASSIC_FLAG_LOCKED);
+		classic_zone_compact(&z, ZSIZE);
+		CHECK("a locked block does not move", classic_zone_deref(&z, h2) == d2);
+		CHECK("an unlocked block below a locked one stays put when nothing is free under it", classic_zone_deref(&z, h3) == d3);
+		classic_zone_set_state(&z, h2, 0);
+		classic_zone_compact(&z, ZSIZE);
+		CHECK("an unlocked block slides down over free space", classic_zone_deref(&z, h2) < d2 && classic_zone_deref(&z, h3) < d3);
+		CHECK("the master pointers follow a block that slid", master_word(h2) == classic_zone_deref(&z, h2) && master_word(h3) == classic_zone_deref(&z, h3));
+		CHECK("the contents moved with the block", at(classic_zone_deref(&z, h2))[0] == 0xA2 && at(classic_zone_deref(&z, h2))[999] == 0xA2
+			&& at(classic_zone_deref(&z, h3))[0] == 0xA3 && at(classic_zone_deref(&z, h3))[999] == 0xA3);
+	}
+	/* a nonrelocatable block stays, relocatable ones go around it */
+	fresh();
+	h1 = classic_zone_new_handle(&z, 800, 0);
+	p1 = classic_zone_new_ptr(&z, 800, 0);
+	h2 = classic_zone_new_handle(&z, 800, 0);
+	classic_zone_dispose_handle(&z, h1);
+	classic_zone_compact(&z, ZSIZE);
+	CHECK("a pointer is nonrelocatable", classic_zone_ptr_size(&z, p1) == 800);
+
+	/* purging: a purgeable unlocked block goes when room is needed, and its master pointer is NIL with the purge bit kept */
+	fresh();
+	for (i = 0; i < 256; i++) {
+		big[i] = classic_zone_new_handle(&z, 200, 0);
+		if (!big[i])
+			break;
+	}
+	CHECK("the zone filled with handles", i >= 8 && i < 256);
+	{
+		int n = i, k;
+
+		for (k = 0; k < n; k++)
+			classic_zone_set_state(&z, big[k], CLASSIC_FLAG_PURGEABLE);
+		uint32_t keep = big[n - 1];
+
+		classic_zone_set_state(&z, keep, CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_LOCKED);
+		h1 = classic_zone_new_handle(&z, 1000, 0);
+		CHECK("a request that does not fit purges purgeable blocks", h1 != 0 && z.err == 0);
+		CHECK("an earlier purgeable handle was purged: NIL master pointer", classic_zone_deref(&z, big[0]) == 0 && master_word(big[0]) == 0);
+		classic_zone_publish(&z);
+		CHECK("a purged handle's master pointer is NIL in guest memory", master_word(big[0]) == 0);
+		CHECK("a purged handle is still purgeable", classic_zone_get_state(&z, big[0]) == CLASSIC_FLAG_PURGEABLE);
+		CHECK("a purged handle is 0 bytes long", classic_zone_handle_size(&z, big[0]) == 0);
+		CHECK("a locked purgeable block is not purged", classic_zone_deref(&z, keep) != 0);
+		classic_zone_reallocate_handle(&z, big[0], 100);
+		CHECK("ReallocateHandle gives a purged handle a block", z.err == 0 && classic_zone_deref(&z, big[0]) != 0
+			&& classic_zone_handle_size(&z, big[0]) == 100);
+		CHECK("the purge bit survives ReallocateHandle", classic_zone_get_state(&z, big[0]) == CLASSIC_FLAG_PURGEABLE);
+	}
+	/* non-purgeable blocks are never purged: memFullErr */
+	fresh();
+	for (i = 0; i < 256; i++) {
+		big[i] = classic_zone_new_handle(&z, 200, 0);
+		if (!big[i])
+			break;
+	}
+	CHECK("a zone full of ordinary handles refuses more", classic_zone_new_handle(&z, 1000, 0) == 0 && z.err == CLASSIC_ERR_MEMFULL);
+	CHECK("none of them was purged", classic_zone_deref(&z, big[0]) != 0);
+	CHECK("PurgeMem finds nothing to purge", classic_zone_purge(&z, 1000) < 1000);
+	CHECK("EmptyHandle of a locked handle is memPurErr", (classic_zone_set_state(&z, big[0], CLASSIC_FLAG_LOCKED), classic_zone_empty_handle(&z, big[0]), z.err == CLASSIC_ERR_MEMPUR));
+	classic_zone_set_state(&z, big[0], 0);
+	before = (uint32_t)classic_zone_free_mem(&z);
+	classic_zone_empty_handle(&z, big[0]);
+	CHECK("EmptyHandle frees the block", z.err == 0 && classic_zone_deref(&z, big[0]) == 0 && (uint32_t)classic_zone_free_mem(&z) > before);
+
+	/* SetHandleSize and SetPtrSize */
+	fresh();
+	h1 = classic_zone_new_handle(&z, 100, 0);
+	memset(at(classic_zone_deref(&z, h1)), 0x5A, 100);
+	classic_zone_set_handle_size(&z, h1, 40);
+	CHECK("a shrunk handle keeps its data", z.err == 0 && classic_zone_handle_size(&z, h1) == 40 && at(classic_zone_deref(&z, h1))[39] == 0x5A);
+	h2 = classic_zone_new_handle(&z, 100, 0);
+	classic_zone_set_handle_size(&z, h1, 3000);
+	CHECK("a grown handle (it had to move) keeps its first bytes", z.err == 0 && classic_zone_handle_size(&z, h1) == 3000
+		&& at(classic_zone_deref(&z, h1))[0] == 0x5A && at(classic_zone_deref(&z, h1))[39] == 0x5A);
+	classic_zone_set_state(&z, h2, CLASSIC_FLAG_LOCKED);
+	p1 = classic_zone_deref(&z, h2);
+	classic_zone_set_handle_size(&z, h2, 5000);
+	CHECK("a locked handle that cannot grow in place is memLockedErr and untouched", z.err == CLASSIC_ERR_MEMLOCKED
+		&& classic_zone_deref(&z, h2) == p1 && classic_zone_handle_size(&z, h2) == 100);
+	classic_zone_set_handle_size(&z, h2, 1000000);
+	CHECK("a size that does not fit leaves the handle alone", (z.err == CLASSIC_ERR_MEMFULL || z.err == CLASSIC_ERR_MEMLOCKED) && classic_zone_handle_size(&z, h2) == 100);
+	p2 = classic_zone_new_ptr(&z, 64, 0);
+	classic_zone_set_ptr_size(&z, p2, 32);
+	CHECK("SetPtrSize shrinks a pointer", z.err == 0 && classic_zone_ptr_size(&z, p2) == 32);
+	classic_zone_set_ptr_size(&z, p2, 100000);
+	CHECK("SetPtrSize that cannot grow in place is memFullErr", z.err == CLASSIC_ERR_MEMFULL && classic_zone_ptr_size(&z, p2) == 32);
+	CHECK("RecoverHandle finds a handle by its block", classic_zone_recover_handle(&z, classic_zone_deref(&z, h1)) == h1);
+	CHECK("RecoverHandle of a pointer is memWZErr", classic_zone_recover_handle(&z, p2) == 0 && z.err == CLASSIC_ERR_MEMWZ);
+
+	/* disposing */
+	before = (uint32_t)classic_zone_free_mem(&z);
+	classic_zone_dispose_handle(&z, h1);
+	classic_zone_dispose_ptr(&z, p2);
+	CHECK("Dispose gives the room back", z.err == 0 && (uint32_t)classic_zone_free_mem(&z) > before);
+	CHECK("a disposed handle is memWZErr", classic_zone_get_state(&z, h1) == -1 && z.err == CLASSIC_ERR_MEMWZ);
+	CHECK("DisposePtr of what is not a pointer is memWZErr", (classic_zone_dispose_ptr(&z, p2), z.err == CLASSIC_ERR_MEMWZ));
+
+	/* MoreMasters: more handles than one block of masters has */
+	fresh();
+	for (i = 0; i < 200; i++) {
+		uint32_t h = classic_zone_new_handle(&z, 4, 0);
+
+		CHECK("200 handles", h != 0);
+		if (!h)
+			break;
+	}
+	classic_zone_free_mem(&z);
+	CHECK("the master pointers are blocks of the zone", classic_zone_owns(&z, z.chunks[0].addr) && z.nchunks >= 4);
+
+	/* ReserveMem, MaxMem */
+	fresh();
+	h1 = classic_zone_new_handle(&z, 4000, 0);
+	h2 = classic_zone_new_handle(&z, 4000, 0);
+	classic_zone_set_state(&z, h1, CLASSIC_FLAG_PURGEABLE);
+	CHECK("MaxMem purges and compacts: the biggest block", classic_zone_max_mem(&z) > 8000 && classic_zone_deref(&z, h1) == 0);
+
+	/* SetApplLimit: the zone's end moves within the reserve */
+	fresh();
+	CHECK("the zone grows into its reserve", classic_zone_resize(&z, 0x8000) && classic_zone_free_mem(&z) == 0x8000);
+	CHECK("the zone cannot grow past its reserve", !classic_zone_resize(&z, 0x20000) && z.err == CLASSIC_ERR_MEMFULL);
+	h1 = classic_zone_new_handle(&z, 0x7000, 0);
+	CHECK("the zone cannot shrink below what is in use", !classic_zone_resize(&z, 0x2000));
+	classic_zone_dispose_handle(&z, h1);
+	CHECK("an unused end can be given back", classic_zone_resize(&z, 0x2000) && classic_zone_free_mem(&z) > 0x1000);
+	classic_zone_free(&z);
+
+	printf("%d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}

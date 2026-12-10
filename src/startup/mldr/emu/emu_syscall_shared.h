@@ -31,6 +31,11 @@ void emu_guest_set_wait_timeout_left(long timeout_ms);
 long emu_guest_take_wait_timeout_left(void);
 int emu_guest_take_kept_signal(uint64_t set, siginfo_t* info);
 void emu_guest_set_default_restorer32(uint32_t restorer);
+// The restorer set by emu_guest_set_default_restorer32, or 0
+uint32_t emu_guest_default_restorer32(void);
+// Makes the request for the guest's handler of a fault of its own code (see emu_syscall.c); false if the default
+// action applies.
+bool emu_guest_fault_request(int sig, const siginfo_t* info, const struct emu_signal_request** out_req);
 bool emu_guest_signals_has_hooks(void);
 void emu_guest_syscall_release_held(void);
 void emu_guest_syscall_reset(void);
@@ -39,6 +44,8 @@ bool emu_guest_syscall_finish(long ret, uint8_t unwind_thread, uint8_t frame_res
 	const struct emu_signal_request** out_req);
 // Invalidates cached JIT blocks and SMC write-protect entries for [start, start + length).
 void emu_invalidate_code_range(uint64_t start, uint64_t length);
+// Reports the protection of [start, start + length) to the backend, if it keeps track of it (emu_protect_code_fn_t).
+void emu_protect_code_range(uint64_t start, uint64_t length, int prot);
 // Restores original page protections on SMC-tracked pages and invalidates JIT blocks before mremap.
 void emu_prepare_mremap_code_range(uint64_t start, uint64_t length);
 // Runs execve while preserving pending blocked signals across the image replacement.

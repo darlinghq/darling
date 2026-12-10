@@ -228,6 +228,10 @@ static OSStatus waitForEvent(Boolean (*match)(EventRef, void*), void* info, bool
 
 	for (;;)
 	{
+		// The back buffers of the windows are shown each time through the event loop (the documentation of
+		// QDFlushPortBuffer says so); a buffer that was put off for being flushed a moment ago is shown soon after
+		bool flushPending = _HIWindowsFlushPorts();
+
 		_HIRunEventPollProcs(&loop->queue);
 
 		EventRef event = _HIQueueTakeMatching(&loop->queue, match, info, pure, outEvent != NULL && pull);
@@ -251,6 +255,8 @@ static OSStatus waitForEvent(Boolean (*match)(EventRef, void*), void* info, bool
 		}
 		else
 			remaining = 1e9;
+		if (flushPending && remaining > 0.02)
+			remaining = 0.02;
 
 		// Returns after a source was handled, which includes the signal of a post or a quit. A
 		// timer that fires does not end the wait, but its function can post or quit.
@@ -281,11 +287,15 @@ static OSStatus waitOnce(Boolean (*match)(EventRef, void*), void* info, bool pur
 
 	// The run loop runs even when an event is waiting, without blocking then, so that its timers
 	// and sources are not held up by a stream of events
+	bool flushPending = _HIWindowsFlushPorts();
+
 	_HIRunEventPollProcs(&loop->queue);
 	bool waiting = _HIQueueTakeMatching(&loop->queue, match, info, pure, false) != NULL;
 	CFTimeInterval limit = 0;
 	if (!waiting && !atomic_load(&loop->quitRequested))
 		limit = timeout < 0 ? 1e9 : timeout;
+	if (flushPending && limit > 0.02)
+		limit = 0.02;
 	CFRunLoopRunInMode(mode, limit, true);
 
 	_HIRunEventPollProcs(&loop->queue);
@@ -366,20 +376,22 @@ void _HIQuitApplication(void)
 		QuitApplicationEventLoop();
 }
 
-// The processes other than this one that can be hidden and shown: the applications of the Process Manager
-static void forEachOtherProcess(void (^action)(const ProcessSerialNumber* psn))
+// The processes other than this one that can be hidden and shown, the applications of the Process Manager: moves
+// psn (kNoProcess to start) on to the next one, false when there is none
+static bool nextOtherProcess(ProcessSerialNumber* psn)
 {
-	ProcessSerialNumber self, psn = { 0, kNoProcess };
+	ProcessSerialNumber self;
 
 	GetCurrentProcess(&self);
-	while (GetNextProcess(&psn) == noErr)
+	while (GetNextProcess(psn) == noErr)
 	{
 		Boolean same = false;
 
-		SameProcess(&psn, &self, &same);
+		SameProcess(psn, &self, &same);
 		if (!same)
-			action(&psn);
+			return true;
 	}
+	return false;
 }
 
 // What the standard application handler does with the system's commands of the menus. Returns whether it
@@ -440,11 +452,13 @@ static OSStatus standardCommand(const HICommand* command, bool update)
 			else
 			{
 				Boolean show = command->commandID == kHICommandShowAll;
+				ProcessSerialNumber psn = { 0, kNoProcess };
 
-				forEachOtherProcess(^(const ProcessSerialNumber* psn) {
-					if (show != IsProcessVisible(psn))
-						ShowHideProcess(psn, show);
-				});
+				while (nextOtherProcess(&psn))
+				{
+					if (show != IsProcessVisible(&psn))
+						ShowHideProcess(&psn, show);
+				}
 			}
 			return noErr;
 		}

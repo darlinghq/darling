@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Shared internals of the shadow GrafPort/CGrafPort files; not a public interface. */
+#ifndef CLASSIC_GRAFPORT_INTERNAL_H
+#define CLASSIC_GRAFPORT_INTERNAL_H
+
+#include "classic_grafport.h"
+
+#define CLASSIC_GP_DEFAULT_W 640
+#define CLASSIC_GP_DEFAULT_H 480
+
+struct classic_grafport *classic_grafport_active(void);
+struct classic_grafport_entry *classic_grafport_find_shadow(struct classic_grafport *gp, const void *shadow_host);
+struct classic_grafport_entry *classic_grafport_find_carbon(struct classic_grafport *gp, const void *carbon_port);
+struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp, uint8_t *shadow_host,
+	void *carbon_port, int is_color, int owns_shadow, int owns_carbon, struct classic_qd_rect bounds);
+void classic_grafport_init_shadow(const struct classic_grafport *gp, struct classic_grafport_entry *e,
+	struct classic_qd_rect bounds);
+void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafport_entry *e);
+void classic_grafport_update_slot(struct classic_grafport *gp);
+void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull);
+
+static inline void classic_gp_put_rect(uint8_t *p, struct classic_qd_rect r)
+{
+	classic_put16(p, (uint16_t)r.top);
+	classic_put16(p + 2, (uint16_t)r.left);
+	classic_put16(p + 4, (uint16_t)r.bottom);
+	classic_put16(p + 6, (uint16_t)r.right);
+}
+
+static inline struct classic_qd_rect classic_gp_get_rect(const uint8_t *p)
+{
+	return (struct classic_qd_rect){
+		(int16_t)classic_get16(p), (int16_t)classic_get16(p + 2),
+		(int16_t)classic_get16(p + 4), (int16_t)classic_get16(p + 6),
+	};
+}
+
+/* A Carbon port that is its own CGrafPort record for the application (classic_qd_host.is_record), and valid */
+int classic_grafport_is_record(struct classic_grafport *gp, void *port);
+
+#endif

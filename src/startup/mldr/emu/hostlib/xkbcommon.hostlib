@@ -1,0 +1,7 @@
+# libxkbcommon, through libxkbcommon.dylib (src/native)
+library xkbcommon
+soname libxkbcommon.so.0
+include <xkbcommon/xkbcommon.h>
+include <xkbcommon/xkbcommon-compose.h>
+# xkb_keymap_key_get_syms_by_level and xkb_state_key_get_syms return their keysyms as an array the keymap owns, as long as
+# the result says: they have thunks (emu_hostlib32_wayland.c) that give the guest a copy in its byte order

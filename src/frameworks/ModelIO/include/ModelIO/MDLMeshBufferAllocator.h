@@ -18,7 +18,17 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBuffer.h>
+#import <ModelIO/MDLMeshBufferZone.h>
 
-@protocol MDLMeshBufferAllocator
+@protocol MDLMeshBufferAllocator <NSObject>
+
+- (id<MDLMeshBufferZone>)newZone:(NSUInteger)capacity;
+- (id<MDLMeshBufferZone>)newZoneForBuffersWithSize:(NSArray<NSNumber *> *)sizes
+                                              andType:(NSArray<NSNumber *> *)types;
+- (id<MDLMeshBuffer>)newBuffer:(NSUInteger)length type:(MDLMeshBufferType)type;
+- (id<MDLMeshBuffer>)newBufferWithData:(NSData *)data type:(MDLMeshBufferType)type;
+- (id<MDLMeshBuffer>)newBufferFromZone:(id<MDLMeshBufferZone>)zone length:(NSUInteger)length type:(MDLMeshBufferType)type;
+- (id<MDLMeshBuffer>)newBufferFromZone:(id<MDLMeshBufferZone>)zone data:(NSData *)data type:(MDLMeshBufferType)type;
 
 @end

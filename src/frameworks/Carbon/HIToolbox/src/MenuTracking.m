@@ -232,7 +232,10 @@ static void presentMenuWindow(struct MenuWindow* win)
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) win->width, (GLsizei) win->height, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, win->pixels);
+	// The bitmap's bytes are B, G, R, A in memory (32-bit little-endian ARGB). GL_UNSIGNED_BYTE reads them in that
+	// order on either byte order of the host; a packed 8_8_8_8 type reads words in the program's own byte order, which
+	// turned the channels around in a big-endian (ppc) program.
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) win->width, (GLsizei) win->height, 0, GL_BGRA, GL_UNSIGNED_BYTE, win->pixels);
 	glDrawBuffer(GL_BACK);
 	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
@@ -256,8 +259,9 @@ enum {
 	kBarHeight = 22,
 	kItemHeight = 19,
 	kMenuPadding = 4,
-	kMarkColumn = 22,
-	kTitleExtra = 18,
+	kMarkColumn = 21,
+	kTitleExtra = 22,
+	kBarLeading = 10,
 	kMaxLevels = 10,
 };
 
@@ -339,14 +343,30 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 
 	CFMutableStringRef text = CFStringCreateMutable(NULL, 0);
 
+	// The modifier symbols are appended as UTF-16 code units, not as CFSTR literals: the ppc slice is built by GCC, whose CFSTR is a
+	// constant 8-bit ASCII string and shows the UTF-8 bytes of a literal that has other characters as Latin-1 characters.
+	UniChar symbol;
+
 	if (info->modifiers & kMenuControlModifier)
-		CFStringAppend(text, CFSTR("⌃"));
+	{
+		symbol = 0x2303; // control
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (info->modifiers & kMenuOptionModifier)
-		CFStringAppend(text, CFSTR("⌥"));
+	{
+		symbol = 0x2325; // option
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (info->modifiers & kMenuShiftModifier)
-		CFStringAppend(text, CFSTR("⇧"));
+	{
+		symbol = 0x21E7; // shift
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (!(info->modifiers & kMenuNoCommandModifier))
-		CFStringAppend(text, CFSTR("⌘"));
+	{
+		symbol = 0x2318; // command
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 
 	UniChar key = 0;
 
@@ -385,6 +405,7 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 {
 	ItemCount count = _HIMenuItemCount(menu);
 	CGFloat maxText = 0, maxKey = 0, y = kMenuPadding;
+	bool anySubmenu = false;
 	SInt16 separatorHeight = 12;
 
 	GetThemeMenuSeparatorHeight(&separatorHeight);
@@ -408,6 +429,9 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 			item->height = kItemHeight;
 			CGFloat w = textWidth(info.title) + info.indent * 12;
 
+			if (info.submenu)
+				anySubmenu = true;
+
 			if (w > maxText)
 				maxText = w;
 			CFStringRef key = copyKeyEquivalentText(&info);
@@ -423,7 +447,15 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 		}
 		y += item->height;
 	}
-	layout->width = ceil(kMarkColumn + maxText + (maxKey > 0 ? 24 + maxKey : 0) + 22);
+	// right of the widest title: 20 points; with key equivalents 23 points, the keys and 9 points; with a submenu
+	// arrow its column of 39 points
+	CGFloat trailing = 20;
+
+	if (maxKey > 0 && 23 + maxKey + 9 > trailing)
+		trailing = 23 + maxKey + 9;
+	if (anySubmenu && trailing < 39)
+		trailing = 39;
+	layout->width = ceil(kMarkColumn + maxText + trailing);
 	if (layout->width < 80)
 		layout->width = 80;
 	layout->height = y + kMenuPadding;
@@ -463,7 +495,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 
 		bool selected = itemInfo.state == kThemeMenuSelected;
 		CGFloat gray = selected ? 1 : 0;
-		CGFloat alpha = disabled ? 0.35 : (selected ? 1 : 0.9);
+		CGFloat alpha = disabled ? 0.247 : (selected ? 1 : 0.847);
 		CGFloat mid = position->top + position->height / 2;
 
 		if (info.mark)
@@ -479,7 +511,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 
 		if (key)
 		{
-			drawText(ctx, key, layout->width - (info.submenu ? 28 : 12), mid, gray, alpha, true);
+			drawText(ctx, key, layout->width - (info.submenu ? 30 : 9), mid, gray, alpha, true);
 			CFRelease(key);
 		}
 	}
@@ -509,7 +541,7 @@ static ItemCount copyBarTitles(struct BarTitle** outTitles)
 	MenuRef* menus;
 	ItemCount count = _HICopyMenuBarMenus(&menus);
 	struct BarTitle* titles = calloc(count + 1, sizeof(struct BarTitle));
-	CGFloat x = 8;
+	CGFloat x = kBarLeading;
 
 	for (ItemCount i = 0; i < count; i++)
 	{
@@ -552,14 +584,24 @@ static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles,
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
 		HIThemeDrawMenuTitle(&bounds, &titleRect, &titleInfo, ctx, kHIThemeOrientationInverted, &label);
-		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.35 : 1, false);
+		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.247 : 0.847, false);
 	}
 }
 
-// The strips of the windows that carry the menu bar: the same drawing, in the width of each window
-static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selected)
+struct StripDrawing
 {
-	_HIWindowsForEachStrip(^(WindowRef window, CGRect strip) {
+	struct BarTitle* titles;
+	ItemCount count;
+	MenuRef selected;
+};
+
+static void drawStrip(WindowRef window, CGRect strip, void* context)
+{
+	const struct StripDrawing* drawing = context;
+	struct BarTitle* titles = drawing->titles;
+	ItemCount count = drawing->count;
+	MenuRef selected = drawing->selected;
+	{
 		size_t width = (size_t) ceil(strip.size.width), height = (size_t) ceil(strip.size.height);
 
 		if (width == 0 || height == 0)
@@ -585,7 +627,15 @@ static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selecte
 			CGImageRelease(image);
 		}
 		CGContextRelease(ctx);
-	});
+	}
+}
+
+// The strips of the windows that carry the menu bar: the same drawing, in the width of each window
+static void drawStrips(struct BarTitle* titles, ItemCount count, MenuRef selected)
+{
+	struct StripDrawing drawing = { titles, count, selected };
+
+	_HIWindowsForEachStrip(drawStrip, &drawing);
 }
 
 // Draws what is on screen of the menu bar: the menu bar window if there is one, and the strips
@@ -605,15 +655,19 @@ static void redrawBar(MenuRef selected)
 
 // Where the menu bar is shown. The strips are wanted by the policy of AppKit (see the comment at the top of
 // the file), fixed at first use because the frames of the windows depend on it.
+static bool g_stripsPolicy;
+
+static void readStripsPolicy(void)
+{
+	g_stripsPolicy = _CGSMenuBarUsesWindows();
+}
+
 static bool stripsPolicy(void)
 {
-	static bool value;
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		value = _CGSMenuBarUsesWindows();
-	});
-	return value;
+	pthread_once(&once, readStripsPolicy);
+	return g_stripsPolicy;
 }
 
 static bool g_barRequested;        // DrawMenuBar() was called: the application has a menu bar to show
@@ -651,6 +705,13 @@ static bool ownedByOther(void)
 }
 
 static void refreshMenuBars(void);
+static void cancelHideTimer(void);
+
+static void hideTimerFired(CFRunLoopTimerRef timer, void* info)
+{
+	cancelHideTimer();
+	refreshMenuBars();
+}
 
 static void cancelHideTimer(void)
 {
@@ -683,10 +744,7 @@ static bool barWanted(void)
 			g_notOwnedSince = now;
 		if (!g_hideTimer && g_barWindow)
 		{
-			g_hideTimer = CFRunLoopTimerCreateWithHandler(NULL, now + kBarHideDelay, 0, 0, 0, ^(CFRunLoopTimerRef timer) {
-				cancelHideTimer();
-				refreshMenuBars();
-			});
+			g_hideTimer = CFRunLoopTimerCreate(NULL, now + kBarHideDelay, 0, 0, 0, hideTimerFired, NULL);
 			CFRunLoopAddTimer(CFRunLoopGetMain(), g_hideTimer, kCFRunLoopCommonModes);
 		}
 		return g_barWindow && now - g_notOwnedSince < kBarHideDelay;

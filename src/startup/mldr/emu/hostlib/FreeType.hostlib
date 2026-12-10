@@ -1,0 +1,93 @@
+# FreeType, through libFreeType.dylib (src/native)
+library FreeType
+soname libfreetype.so.6
+cflags -I/usr/include/freetype2
+include <ft2build.h>
+include <freetype/freetype.h>
+include <freetype/ftglyph.h>
+include <freetype/ftoutln.h>
+include <freetype/ftstroke.h>
+include <freetype/tttables.h>
+include <freetype/ftsnames.h>
+include <freetype/ftmm.h>
+include <freetype/ftbitmap.h>
+include <freetype/ftcache.h>
+include <freetype/ftlcdfil.h>
+include <freetype/t1tables.h>
+include <freetype/ftbbox.h>
+include <freetype/ftsynth.h>
+include <freetype/ftadvanc.h>
+include <freetype/ftsizes.h>
+include <freetype/ftbdf.h>
+include <freetype/ftcid.h>
+include <freetype/ftfntfmt.h>
+include <freetype/ftgasp.h>
+include <freetype/ftgxval.h>
+include <freetype/ftotval.h>
+include <freetype/ftpfr.h>
+include <freetype/ftwinfnt.h>
+include <freetype/ftcolor.h>
+include <freetype/ftdriver.h>
+include <freetype/ftmodapi.h>
+include <freetype/ftsystem.h>
+include <freetype/fttrigon.h>
+include <freetype/ftbzip2.h>
+include <freetype/ftgzip.h>
+include <freetype/ftlzw.h>
+include <freetype/ftincrem.h>
+include <freetype/ftparams.h>
+
+# the tables FT_Get_Sfnt_Table returns (a thunk: the type depends on the tag)
+type TT_Header
+type TT_MaxProfile
+type TT_OS2
+type TT_HoriHeader
+type TT_VertHeader
+type TT_Postscript
+type TT_PCLT
+
+# a face is the library's own data, which the guest only reads (the glyph slot, the size and the charmaps hang off it):
+# it is brought up to date from the host only where its bytes changed, instead of being converted both ways, with
+# everything it leads to (the outline of the loaded glyph), on every call that takes a face. What the guest may set in
+# them is the client data of the object (generic).
+hostowned struct FT_FaceRec_
+field struct FT_FaceRec_ generic guestwrites
+field struct FT_GlyphSlotRec_ generic guestwrites
+field struct FT_SizeRec_ generic guestwrites
+field struct FT_FaceRec_ charmaps count=num_charmaps
+field struct FT_FaceRec_ available_sizes count=num_fixed_sizes
+field struct FT_Outline_ points count=n_points
+field struct FT_Outline_ contours count=n_contours
+field struct FT_Outline_ contours count=n_contours
+field struct FT_Open_Args_ params count=num_params
+field struct FT_MM_Var_ axis count=num_axis
+field struct FT_MM_Var_ namedstyle count=num_namedstyles
+
+fn FT_Init_FreeType 1:out
+fn FT_New_Face 4:out
+fn FT_New_Memory_Face 5:out
+fn FT_Open_Face 4:out
+fn FT_Done_Face 1:release
+fn FT_Get_MM_Var 2:out
+fn FT_Done_MM_Var 2:release
+fn FT_Get_Var_Design_Coordinates 3:out 3:count=2
+fn FT_Set_Var_Design_Coordinates 3:count=2
+fn FT_Get_Var_Blend_Coordinates 3:out 3:count=2
+fn FT_Set_Var_Blend_Coordinates 3:count=2
+fn FT_Get_Kerning 5:out
+fn FT_Get_Sfnt_Name 3:out
+fn FT_Load_Sfnt_Table 5:inout
+fn FT_Sfnt_Table_Info 3:out 4:out
+fn FT_Outline_New 4:out
+fn FT_Outline_Done 2:release
+fn FT_Outline_Get_CBox 2:out
+fn FT_Get_Advance 4:out
+fn FT_Get_Advances 5:out 5:count=3
+fn FT_Library_Version 2:out 3:out 4:out
+
+# arrays of the given length (an argument): all of them are converted
+fn FT_Set_MM_Design_Coordinates 3:in 3:count=2
+fn FT_Set_MM_Blend_Coordinates 3:in 3:count=2
+fn FT_Get_MM_Blend_Coordinates 3:out 3:count=2
+fn FT_Set_MM_WeightVector 3:in 3:count=2
+fn FT_Face_Properties 3:in 3:count=2

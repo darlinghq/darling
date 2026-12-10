@@ -26,22 +26,28 @@ NSString *const kABUIDProperty=@"UID";
 // The documentation gives no string value; reading the exported constant on macOS 26.7.3 and 10.14.4 gives "GroupName".
 // Test: tests/src/addressbook_group_name_property.m
 NSString *const kABGroupNameProperty=@"GroupName";
-NSString *const kABAddressProperty=@"ABAddressProperty";
-NSString *const kABBirthdayProperty=@"ABBirthdayProperty";
-NSString *const kABDepartmentProperty=@"ABDepartmentProperty";
-NSString *const kABEmailProperty=@"ABEmailProperty";
-NSString *const kABFirstNameProperty=@"ABFirstNameProperty";
-NSString *const kABInstantMessageProperty=@"ABInstantMessageProperty";
-NSString *const kABJobTitleProperty=@"ABJobTitleProperty";
-NSString *const kABLastNameProperty=@"ABLastNameProperty";
-NSString *const kABMaidenNameProperty=@"ABMaidenNameProperty";
-NSString *const kABMiddleNameProperty=@"ABMiddleNameProperty";
-NSString *const kABNicknameProperty=@"ABNicknameProperty";
-NSString *const kABOrganizationProperty=@"ABOrganizationProperty";
-NSString *const kABOtherDatesProperty=@"ABOtherDatesProperty";
-NSString *const kABPhoneProperty=@"ABPhoneProperty";
-NSString *const kABTitleProperty=@"ABTitleProperty";
-NSString *const kABURLsProperty=@"ABURLsProperty";
+// The documentation gives no string values for the person property constants; reading the exported constants on macOS
+// 26.7.3 and 10.14.4 gives the strings below (the department and the other dates keep an "AB" prefix there, the rest do not).
+// Test: tests/src/addressbook_property_strings.m
+NSString *const kABAddressProperty=@"Address";
+NSString *const kABBirthdayProperty=@"Birthday";
+NSString *const kABDepartmentProperty=@"ABDepartment";
+NSString *const kABEmailProperty=@"Email";
+NSString *const kABFirstNameProperty=@"First";
+// The documentation gives no string value; reading the exported constant on macOS 26.7.3 and 10.14.4 gives "HomePage".
+// Test: tests/src/addressbook_homepage_property.m
+NSString *const kABHomePageProperty=@"HomePage";
+NSString *const kABInstantMessageProperty=@"InstantMessage";
+NSString *const kABJobTitleProperty=@"JobTitle";
+NSString *const kABLastNameProperty=@"Last";
+NSString *const kABMaidenNameProperty=@"MaidenName";
+NSString *const kABMiddleNameProperty=@"Middle";
+NSString *const kABNicknameProperty=@"Nickname";
+NSString *const kABOrganizationProperty=@"Organization";
+NSString *const kABOtherDatesProperty=@"ABDate";
+NSString *const kABPhoneProperty=@"Phone";
+NSString *const kABTitleProperty=@"Title";
+NSString *const kABURLsProperty=@"URLs";
 NSString *const kABSuffixProperty = @"Suffix";
 
 NSString *const kABPersonFlags=@"ABPersonFlags";

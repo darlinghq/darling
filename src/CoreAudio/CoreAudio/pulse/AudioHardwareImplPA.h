@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "PADispatchMainLoop.h"
 #include "PADeviceRegistry.h"
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -54,9 +55,9 @@ public:
 	OSStatus setPropertyData(const AudioObjectPropertyAddress* inAddress, UInt32 inQualifierDataSize,
 		const void* inQualifierData, UInt32 inDataSize, const void* inData) override;
 
-	void getPAContext(void (^cb)(pa_context*));
+	void getPAContext(const std::function<void(pa_context*)>& cb);
 	// Runs the block on the PulseAudio queue and waits for it (directly, if already on that queue).
-	void syncPA(void (^block)(void));
+	void syncPA(const std::function<void()>& block);
 	bool onPAQueue() const { return m_loop && m_loop->onQueue(); }
 	// The PulseAudio sink/source streams connect to; nullptr selects the server default.
 	virtual const char* paDeviceName() const { return nullptr; }
@@ -77,7 +78,7 @@ public:
 	std::vector<AudioObjectID> allDeviceIds() const;
 
 	// The device that PulseAudio's default sink (or source) is, or kAudioObjectUnknown when it is not known.
-	AudioObjectID defaultDeviceId(bool input);
+	AudioObjectID defaultDeviceId(bool input, bool* serverReachable = nullptr);
 	// The device with the UID, or kAudioObjectUnknown.
 	AudioObjectID deviceForUID(CFStringRef uid);
 	// Makes the device the default sink (or source) of PulseAudio.

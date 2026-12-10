@@ -21,6 +21,32 @@ enum { kPixPatBitmap = 0, kPixPatPixMap = 1, kPixPatRGB = 2 };
 
 SInt32 GetCTSeed(void);
 
+// The 'PAT ' resource of an ID: the 8 bytes of a pattern, a handle that stays in the resource map like the one of GetResource (the
+// pattern is bytes, so it has no byte order). NULL, with ResError set, when there is no such resource or it is shorter than a
+// pattern. Reference: Inside Macintosh: Imaging With QuickDraw (Patterns), GetPattern. Test: tests/src/qd_get_pattern.c
+PatHandle GetPattern(short patternID)
+{
+	Handle res = GetResource('PAT ', patternID);
+	if (!res || GetHandleSize(res) < 8)
+		return NULL;
+	return (PatHandle) res;
+}
+
+// One pattern of the 'PAT#' list resource, a count word and then that many patterns of 8 bytes. An index that is not from 1 to the
+// count, a short list, a missing list or a NULL destination leave the destination alone (the book says nothing for them; ResError
+// tells a missing list). Reference: Inside Macintosh: Imaging With QuickDraw (Patterns), GetIndPattern.
+void GetIndPattern(Pattern *thePattern, short patternListID, short index)
+{
+	Handle res = GetResource('PAT#', patternListID);
+	if (!res || !thePattern || GetHandleSize(res) < 2)
+		return;
+	const unsigned char *b = (const unsigned char *) *res;
+	long count = (b[0] << 8) | b[1];
+	if (index < 1 || index > count || GetHandleSize(res) < 2 + 8L * index)
+		return;
+	memcpy(thePattern, b + 2 + 8 * (index - 1), 8);
+}
+
 static CTabHandle make_ctab(int entries)
 {
 	CTabHandle t = (CTabHandle) NewHandleClear((long) (offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec)));

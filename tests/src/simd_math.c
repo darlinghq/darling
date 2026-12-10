@@ -43,6 +43,15 @@ static void test_elementwise(void)
 	CHECK(simd_reduce_max(uv) == 9 && simd_reduce_min(uv) == 7);
 	CHECK(near_f(simd_sign(-3.0f), -1) && near_f(simd_sign(0.0f), 0) && near_f(simd_sign(2.0f), 1));
 	CHECK(near_f(simd_sign(NAN), 0));
+	// A NaN lane of simd_min/simd_max/simd_clamp yields the other operand, like fmin/fmax.
+	{
+		simd_float2 n = {NAN, 3.0f};
+		simd_float2 two = {2.0f, 2.0f};
+		simd_float2 lo = {0.0f, 0.0f}, hi = {1.0f, 1.0f};
+		CHECK(near_f(simd_min(n, two).x, 2.0f) && near_f(simd_min(n, two).y, 2.0f));
+		CHECK(near_f(simd_max(n, two).x, 2.0f) && near_f(simd_max(n, two).y, 3.0f));
+		CHECK(near_f(simd_clamp(n, lo, hi).x, 0.0f) && near_f(simd_clamp(n, lo, hi).y, 1.0f));
+	}
 	CHECK(near_d(simd_fract(2.75), 0.75) && near_d(simd_clamp(5.0, 0.0, 1.0), 1.0));
 }
 

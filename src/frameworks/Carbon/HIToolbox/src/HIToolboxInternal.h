@@ -34,7 +34,11 @@
 #include <CoreGraphics/CGEvent.h>
 #include <CoreFoundation/CFRunLoop.h>
 #include <pthread.h>
+// GCC has no C11 atomics in Objective-C: there the atomic types come from its compatibility header (the ppc slice,
+// cmake/ppc/darling-gcc-compat.h), with the same layout
+#if !defined(__OBJC__) || defined(__clang__)
 #include <stdatomic.h>
+#endif
 #include <stdbool.h>
 
 // An event. The queue fields belong to CarbonEventQueue.c.
@@ -157,7 +161,7 @@ bool _HIWindowsUpdateStrips(void);
 // Whether a visible window has a strip
 bool _HIWindowsAnyStripVisible(void);
 // Calls the block with every visible window that has a strip, and the rectangle of the strip in global coordinates
-void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip));
+void _HIWindowsForEachStrip(void (*callback)(WindowRef window, CGRect strip, void* context), void* context);
 // The visible window that has a strip at the global point, and the rectangle of the strip. The windows are
 // searched from the front, and one that covers the point with something else does not have the strip there.
 bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);

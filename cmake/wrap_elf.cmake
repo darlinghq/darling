@@ -31,7 +31,11 @@ function(wrap_elf name elfname)
 	endif ()
 
 	set(_wrap_elfname "${elfname}")
-	if (NOT IS_ABSOLUTE "${_wrap_elfname}" AND NOT EXISTS "${_wrap_elfname}")
+	# a library Darling builds itself, $<TARGET_FILE:target>: wrapgen runs after the target is linked
+	set(_wrap_elf_depends "")
+	if (_wrap_elfname MATCHES "^\\$<TARGET_FILE:([^>]+)>$")
+		set(_wrap_elf_depends ${CMAKE_MATCH_1})
+	elseif (NOT IS_ABSOLUTE "${_wrap_elfname}" AND NOT EXISTS "${_wrap_elfname}")
 		get_filename_component(_wrap_elf_base "${_wrap_elfname}" NAME_WE)
 		string(REGEX REPLACE "^lib" "" _wrap_elf_libname "${_wrap_elf_base}")
 		find_library(_WRAP_ELF_${name}_PATH NAMES ${_wrap_elf_libname} ${_wrap_elf_base} ${_wrap_elfname} NAMES_PER_DIR)
@@ -50,7 +54,7 @@ function(wrap_elf name elfname)
 				${CMAKE_CURRENT_BINARY_DIR}/${name}_vars.h
 				${availability}
 		DEPENDS
-			wrapgen
+			wrapgen ${_wrap_elf_depends}
 	)
 
 	set(DYLIB_INSTALL_NAME "/${destination}/lib${name}.dylib")
@@ -67,11 +71,13 @@ function(wrap_elf name elfname)
 	if (DARLING_PPC)
 		darling_ppc_library(${name}
 			SOURCES ${CMAKE_CURRENT_BINARY_DIR}/${name}.c
+			# the SDK too: wrap_elf() may be called before the directory has the SDK's include directories
+			# (PipeWire.cmake), which add_darling_library() gets from its compile flags
 			INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+				${CMAKE_SOURCE_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
+				${CMAKE_BINARY_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include
 			INSTALL_NAME "/${destination}/lib${name}.dylib"
-			LIBRARIES system launch system_notify system_asl system_dnssd system_kernel system_c system_malloc
-				system_pthread platform system_dyld compiler_rt macho keymgr unwind system_m system_blocks
-				system_info system_coreservices)
+			LIBRARIES system)
 		set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/${name}.c PROPERTIES GENERATED TRUE)
 		darling_ppc_merge(${name} ${name})
 	endif ()

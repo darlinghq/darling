@@ -67,6 +67,20 @@ reexport(ApplicationServices PrintCore ${PrintCore_BUILD})
 reexport(ApplicationServices QD ${QD_BUILD})
 reexport(ApplicationServices SpeechSynthesis ${SpeechSynthesis_BUILD})
 
+# The umbrella's ppc slice re-exports the frameworks under it that have a ppc slice
+if (DARLING_PPC)
+	darling_ppc_library(ApplicationServices
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/ApplicationServices.c"
+		OUTPUT_NAME ApplicationServices
+		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		REEXPORT CoreServices CoreGraphics CoreText ImageIO ColorSync HIServices QD ATS ColorSyncLegacy LangAnalysis
+			SpeechSynthesis PrintCore
+		LIBRARIES system)
+	darling_ppc_merge(ApplicationServices ApplicationServices)
+endif ()
+
 InstallSymlink(../../../../ColorSync.framework
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSync.framework)
 

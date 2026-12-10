@@ -23,24 +23,68 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "LSHostOpen.h"
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <limits.h>
 #include <unistd.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sqlite3.h>
 #import <Foundation/Foundation.h>
-#import <fmdb/FMDatabaseQueue.h>
+#import "LSDatabase.h"
+#include <pthread.h>
 
-__attribute__((visibility("hidden")))
-FMDatabaseQueue* getDatabaseQueue(void)
+#define LS_DATABASE_PATH @"/private/var/db/launchservices.db"
+
+#if defined(__BLOCKS__)
+
+LSDatabaseRef getDatabaseQueue(void)
 {
 	static dispatch_once_t pred;
 	static FMDatabaseQueue* db;
 	dispatch_once(&pred, ^{
-		db = [[FMDatabaseQueue databaseQueueWithPath: @"/private/var/db/launchservices.db" flags:SQLITE_OPEN_READONLY] retain];
+		db = [[FMDatabaseQueue databaseQueueWithPath: LS_DATABASE_PATH flags:SQLITE_OPEN_READONLY] retain];
 	});
 	return db;
 }
+
+#else
+
+// One connection, used under a lock, as FMDatabaseQueue runs its blocks one at a time
+static FMDatabase* g_database;
+static pthread_mutex_t g_databaseLock = PTHREAD_MUTEX_INITIALIZER;
+
+static void openDatabase(void)
+{
+	FMDatabase* db = [[FMDatabase alloc] initWithPath: LS_DATABASE_PATH];
+	if ([db openWithFlags: SQLITE_OPEN_READONLY])
+		g_database = db;
+	else
+		[db release];
+}
+
+LSDatabaseRef getDatabaseQueue(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, openDatabase);
+	return g_database;
+}
+
+FMDatabase* _LSDatabaseEnter(LSDatabaseRef handle)
+{
+	if (handle == nil)
+		return nil;
+	pthread_mutex_lock(&g_databaseLock);
+	return handle;
+}
+
+FMDatabase* _LSDatabaseLeave(LSDatabaseRef handle)
+{
+	pthread_mutex_unlock(&g_databaseLock);
+	return nil;
+}
+
+#endif
 
 __attribute__((visibility("hidden")))
 NSString* escape(NSString* str)
@@ -95,12 +139,12 @@ LSFindApplicationForInfo(
 		return paramErr;
 
 	__block OSStatus retval;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 		return fnfErr;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path from bundle where package_type='APPL'";
 
 		if (inCreator != kLSUnknownCreator)
@@ -126,7 +170,7 @@ LSFindApplicationForInfo(
 			break;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -141,7 +185,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	}
 
 	__block CFArrayRef retval;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 	{
@@ -150,7 +194,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 		return NULL;
 	}
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id = ?", inBundleIdentifier];
 
 		NSMutableArray* mut = [[NSMutableArray alloc] init];
@@ -173,7 +217,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 			retval = NULL;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -219,11 +263,11 @@ LSGetApplicationForInfo(
 		return paramErr;
 	}
 
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 	if (dq == nil)
 		return fnfErr;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'";
 
 		if (inExtension != NULL)
@@ -264,7 +308,7 @@ LSGetApplicationForInfo(
 			break;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -272,7 +316,7 @@ LSGetApplicationForInfo(
 CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LSRolesMask inRoleMask, CFErrorRef  _Nullable *outError)
 {
 	__block CFURLRef retval;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 	{
@@ -281,7 +325,7 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 		return NULL;
 	}
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id LEFT JOIN app_doc_uti AU on AU.doc=AD.id WHERE bundle.package_type='APPL' AND uti=?";
 
 		if (inRoleMask != kLSRolesAll)
@@ -315,7 +359,7 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 			retval = NULL;
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -366,7 +410,7 @@ static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle
 // candidate for a folder, and one claiming public.folder none for a volume (tests/volumes.md).
 static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inRoleMask)
 {
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 	if (dq == nil)
 		return nil;
 
@@ -375,7 +419,7 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
 	__block NSString* found = nil;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery: query, type, type, type];
 		// Registrations of bundles that were removed stay in the database; skip them.
 		while (found == nil && [rs next])
@@ -385,7 +429,7 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 				found = [path copy];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 	return found;
 }
 
@@ -631,12 +675,12 @@ static CFIndex roleKeysForMask(LSRolesMask inRole, CFStringRef* keys)
 static CFStringRef copyDeclaredHandler(NSString* query, CFStringRef value)
 {
 	__block CFStringRef retval = NULL;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 		return NULL;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery:query, value];
 		while ([rs next])
 		{
@@ -647,7 +691,7 @@ static CFStringRef copyDeclaredHandler(NSString* query, CFStringRef value)
 			}
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return retval;
 }
@@ -674,12 +718,12 @@ CFStringRef LSCopyDefaultHandlerForURLScheme(CFStringRef inURLScheme)
 static NSArray<NSString*>* copyDeclaredHandlersForScheme(CFStringRef inURLScheme)
 {
 	NSMutableArray<NSString*>* result = [NSMutableArray array];
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil)
 		return result;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery:@"select distinct bundle.bundle_id, bundle.path from bundle"
 			@" INNER JOIN bundle_url_type T on T.bundle=bundle.id"
 			@" INNER JOIN bundle_url_type_scheme S on S.type=T.id"
@@ -691,7 +735,7 @@ static NSArray<NSString*>* copyDeclaredHandlersForScheme(CFStringRef inURLScheme
 				[result addObject:bundleID];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 	return result;
 }
 
@@ -740,7 +784,7 @@ OSStatus LSSetDefaultHandlerForURLScheme(CFStringRef inURLScheme, CFStringRef in
 
 static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMask inRole)
 {
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 	NSString* roles = inRole != kLSRolesAll
 		? [NSString stringWithFormat: @" and AD.role IN (%@)", roleSQLArray(inRole)] : @"";
 	NSString* query = [NSString stringWithFormat: kDirectoryTypeHandlerQuery, roles];
@@ -748,7 +792,7 @@ static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMas
 
 	if (dq == nil)
 		return NULL;
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		FMResultSet* rs = [db executeQuery: query, (NSString*) inContentType, (NSString*) inContentType, (NSString*) inContentType];
 		while (found == NULL && [rs next])
 		{
@@ -756,7 +800,7 @@ static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMas
 				found = (CFStringRef) [[rs stringForColumn: @"bundle_id"] copy];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 	return found;
 }
 
@@ -828,9 +872,76 @@ OSStatus LSCopyApplicationForMIMEType(CFStringRef inMIMEType, LSRolesMask inRole
 }
 
 // Attribute names of the item queries. The values are what macOS reports for these symbols.
+const CFStringRef kLSItemExtension = CFSTR("LSItemExtension");
+const CFStringRef kLSItemDisplayName = CFSTR("LSItemDisplayName");
 const CFStringRef kLSItemIsInvisible = CFSTR("LSItemIsInvisible");
 const CFStringRef kLSItemExtensionIsHidden = CFSTR("LSItemExtensionIsHidden");
 const CFStringRef kLSItemQuarantineProperties = CFSTR("LSItemQuarantineProperties");
+
+static OSStatus copyExistingURLFromFSRef(const FSRef *inItem, CFURLRef *outURL, struct stat *outStat, char *outPath, size_t outPathSize)
+{
+	if (FSRefMakePath(inItem, (UInt8 *) outPath, (UInt32) outPathSize) != noErr)
+		return fnfErr;
+
+	if (lstat(outPath, outStat) != 0)
+		return fnfErr;
+
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) outPath,
+	                                                       (CFIndex) strlen(outPath), S_ISDIR(outStat->st_mode));
+	if (!url)
+		return fnfErr;
+
+	*outURL = url;
+	return noErr;
+}
+
+static const char *extractPathExtension(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+	const char *base = slash ? slash + 1 : path;
+	const char *dot = strrchr(base, '.');
+	if (!dot || dot == base || dot[1] == '\0')
+		return NULL;
+	return dot + 1;
+}
+
+// The extension is the one of the item's own name (also for a directory, and for a symbolic link the one of the link).
+// An item without one has no such attribute: kLSAttributeNotFoundErr, as on macOS 10.14.4 and 26.7.3.
+static OSStatus copyItemExtensionAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	CFURLRef url = NULL;
+	struct stat st;
+	char path[4096];
+	OSStatus status = copyExistingURLFromFSRef(inItem, &url, &st, path, sizeof(path));
+	if (status != noErr)
+		return status;
+	CFRelease(url);
+
+	const char *ext = extractPathExtension(path);
+	if (!ext)
+		return kLSAttributeNotFoundErr;
+
+	CFStringRef cfExt = CFStringCreateWithCString(kCFAllocatorDefault, ext, kCFStringEncodingUTF8);
+	if (!cfExt)
+		return kLSAttributeNotFoundErr;
+
+	*outValue = cfExt;
+	return noErr;
+}
+
+static OSStatus copyItemDisplayNameAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	CFURLRef url = NULL;
+	struct stat st;
+	char path[4096];
+	OSStatus status = copyExistingURLFromFSRef(inItem, &url, &st, path, sizeof(path));
+	if (status != noErr)
+		return status;
+
+	status = LSCopyDisplayNameForURL(url, (CFStringRef *) outValue);
+	CFRelease(url);
+	return status;
+}
 
 // Answers a boolean attribute from the URL resource property it is documented to map to.
 static OSStatus copyItemBooleanAttribute(const FSRef *inItem, CFStringRef resourceKey, CFTypeRef *outValue)
@@ -855,12 +966,87 @@ static OSStatus copyItemBooleanAttribute(const FSRef *inItem, CFStringRef resour
 	return noErr;
 }
 
+static OSStatus copyItemContentTypeAttribute(const FSRef *inItem, CFTypeRef *outValue)
+{
+	UInt8 path[4096] = { 0 };
+	struct stat st;
+	if (FSRefMakePath(inItem, path, sizeof(path)) != noErr || lstat((const char *) path, &st) != 0)
+		return fnfErr;
+
+	if (S_ISLNK(st.st_mode))
+	{
+		*outValue = CFRetain(kUTTypeSymLink);
+		return noErr;
+	}
+
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, path, strlen((const char *) path), S_ISDIR(st.st_mode));
+	CFStringRef extension = url ? CFURLCopyPathExtension(url) : NULL;
+	Boolean hasExtension = extension != NULL && CFStringGetLength(extension) > 0;
+	CFStringRef result = NULL;
+
+	if (S_ISDIR(st.st_mode))
+	{
+		char resolved[4096];
+		struct statfs sfs;
+		if (realpath((const char *) path, resolved) != NULL && statfs(resolved, &sfs) == 0 && strcmp(resolved, sfs.f_mntonname) == 0)
+		{
+			result = CFRetain(kUTTypeVolume);
+		}
+		else if (hasExtension)
+		{
+			CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
+			if (lower != NULL)
+			{
+				CFStringLowercase(lower, NULL);
+				CFStringRef candidate = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeDirectory);
+				CFRelease(lower);
+				if (candidate != NULL && !CFStringHasPrefix(candidate, CFSTR("dyn.")))
+					result = candidate;
+				else if (candidate != NULL)
+					CFRelease(candidate);
+			}
+		}
+		if (result == NULL)
+			result = CFRetain(kUTTypeFolder);
+	}
+	else if (hasExtension)
+	{
+		CFMutableStringRef lower = CFStringCreateMutableCopy(NULL, 0, extension);
+		if (lower != NULL)
+		{
+			CFStringLowercase(lower, NULL);
+			result = UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, lower, kUTTypeData);
+			CFRelease(lower);
+		}
+		if (result == NULL)
+			result = CFRetain(kUTTypeData);
+	}
+	else
+	{
+		result = CFRetain((S_ISREG(st.st_mode) && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) ? kUTTypeUnixExecutable : kUTTypeData);
+	}
+
+	if (extension)
+		CFRelease(extension);
+	if (url)
+		CFRelease(url);
+	*outValue = result;
+	return noErr;
+}
+
 OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringRef inAttributeName, CFTypeRef *outValue)
 {
+	if (outValue)
+		*outValue = NULL;
 	if (!inItem || !inAttributeName || !outValue)
 		return paramErr;
-	*outValue = NULL;
 
+	if (CFEqual(inAttributeName, kLSItemExtension))
+		return copyItemExtensionAttribute(inItem, outValue);
+	if (CFEqual(inAttributeName, kLSItemDisplayName))
+		return copyItemDisplayNameAttribute(inItem, outValue);
+	if (CFEqual(inAttributeName, kLSItemContentType))
+		return copyItemContentTypeAttribute(inItem, outValue);
 	if (CFEqual(inAttributeName, kLSItemIsInvisible))
 		return copyItemBooleanAttribute(inItem, kCFURLIsHiddenKey, outValue);
 	if (CFEqual(inAttributeName, kLSItemExtensionIsHidden))
@@ -875,12 +1061,14 @@ OSStatus LSCopyItemAttribute(const FSRef *inItem, LSRolesMask inRoles, CFStringR
 	return paramErr;
 }
 
-// Like macOS, the call fails without a result when any requested attribute cannot be answered.
+// Like macOS, the call fails without a result when a requested attribute cannot be answered, except for an attribute the
+// item does not have (kLSAttributeNotFoundErr): that one is left out of the dictionary.
 OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayRef inAttributeNames, CFDictionaryRef *outValues)
 {
+	if (outValues)
+		*outValues = NULL;
 	if (!inItem || !inAttributeNames || !outValues)
 		return paramErr;
-	*outValues = NULL;
 
 	CFIndex count = CFArrayGetCount(inAttributeNames);
 	CFMutableDictionaryRef dict = CFDictionaryCreateMutable(kCFAllocatorDefault, count, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -889,6 +1077,8 @@ OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayR
 		CFStringRef name = (CFStringRef) CFArrayGetValueAtIndex(inAttributeNames, i);
 		CFTypeRef value = NULL;
 		OSStatus status = LSCopyItemAttribute(inItem, inRoles, name, &value);
+		if (status == kLSAttributeNotFoundErr)
+			continue;
 		if (status != noErr)
 		{
 			CFRelease(dict);
@@ -903,18 +1093,83 @@ OSStatus LSCopyItemAttributes(const FSRef *inItem, LSRolesMask inRoles, CFArrayR
 
 OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
 {
+	if (outDisplayName != NULL)
+		*outDisplayName = NULL;
+
 	if (!inURL || !outDisplayName)
 		return paramErr;
 
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+
+	// A URL that is not a file URL has no display name here: kLSUnknownErr on macOS 10.14.4 and 26.7.3.
+	if (![(NSURL *)inURL isFileURL])
+	{
+		[pool drain];
+		return kLSUnknownErr;
+	}
+
+	UInt8 fsPath[4096];
+	BOOL hasFSPath = CFURLGetFileSystemRepresentation(inURL, true, fsPath, sizeof(fsPath));
+	size_t fsLen = hasFSPath ? strlen((const char *) fsPath) : 0;
+	while (fsLen > 1 && fsPath[fsLen - 1] == '/')
+		fsPath[--fsLen] = '\0';
+
 	NSString* path = [(NSURL*)inURL path];
-	if (!path)
+	if (!path && !hasFSPath)
+	{
+		[pool drain];
 		return paramErr;
+	}
+
+	if ((hasFSPath && strcmp((const char *) fsPath, "/") == 0) || [path isEqualToString: @"/"])
+	{
+		CFTypeRef volName = NULL;
+		if (CFURLCopyResourcePropertyForKey(inURL, kCFURLVolumeLocalizedNameKey, &volName, NULL)
+		    && volName && CFGetTypeID(volName) == CFStringGetTypeID() && CFStringGetLength((CFStringRef) volName) > 0)
+		{
+			*outDisplayName = (CFStringRef) volName;
+			[pool drain];
+			return noErr;
+		}
+		if (volName)
+			CFRelease(volName);
+		*outDisplayName = (CFStringRef) CFRetain(CFSTR("/"));
+		[pool drain];
+		return noErr;
+	}
 
 	NSString* lastComp = [path lastPathComponent];
-	if (!lastComp)
-		lastComp = path;
+	if (!lastComp || [lastComp length] == 0)
+		lastComp = hasFSPath ? [[NSString stringWithUTF8String: (const char *) fsPath] lastPathComponent] : nil;
+	if (!lastComp || [lastComp length] == 0)
+	{
+		[pool drain];
+		return paramErr;
+	}
+
+	BOOL hideExt = NO;
+	CFTypeRef hiddenProp = NULL;
+	if (CFURLCopyResourcePropertyForKey(inURL, kCFURLHasHiddenExtensionKey, &hiddenProp, NULL)
+	    && hiddenProp && CFGetTypeID(hiddenProp) == CFBooleanGetTypeID() && CFBooleanGetValue(hiddenProp))
+		hideExt = YES;
+	if (hiddenProp)
+		CFRelease(hiddenProp);
+
+	const char *ext = hasFSPath ? extractPathExtension((const char *) fsPath) : NULL;
+	// The .app extension is left out of the name of an application and also of a regular file that has it (macOS 10.14.4
+	// and 26.7.3).
+	if (!hideExt && hasFSPath && ext && strcasecmp(ext, "app") == 0)
+		hideExt = YES;
+
+	if (hideExt)
+	{
+		NSRange dot = [lastComp rangeOfString: @"." options: NSBackwardsSearch];
+		if (dot.location != NSNotFound && dot.location > 0 && dot.location + 1 < [lastComp length])
+			lastComp = [lastComp substringToIndex: dot.location];
+	}
 
 	*outDisplayName = (CFStringRef)[lastComp copy];
+	[pool drain];
 	return noErr;
 }
 
@@ -923,12 +1178,12 @@ OSStatus LSCopyDisplayNameForURL(CFURLRef inURL, CFStringRef *outDisplayName)
 static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesMask inRoleMask)
 {
 	__block NSMutableArray* urls = nil;
-	FMDatabaseQueue* dq = getDatabaseQueue();
+	LSDatabaseRef dq = getDatabaseQueue();
 
 	if (dq == nil || [extension length] == 0)
 		return NULL;
 
-	[dq inDatabase:^(FMDatabase* db) {
+	LS_IN_DATABASE(dq, db) {
 		NSString* escaped = escape(extension);
 		NSString* query = [NSString stringWithFormat:@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
 			@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
@@ -953,7 +1208,7 @@ static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesM
 				[urls addObject:app];
 		}
 		[rs close];
-	}];
+	} LS_END_DATABASE;
 
 	return urls != nil ? (CFArrayRef) [urls retain] : NULL;
 }

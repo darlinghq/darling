@@ -12,10 +12,15 @@ struct load_results;
 extern "C" {
 #endif
 
-#define DARLING_EMU_ELFCALL_COUNT            34U
+#define DARLING_EMU_ELFCALL_COUNT            36U
 #define DARLING_EMU_ELFCALL_SYSCALL_BASE     0x44415200U
 #define DARLING_EMU_DLSYM_SYSCALL_BASE       0x44420000U
 #define DARLING_EMU_DLSYM_MAX_SLOTS          2048U
+// PowerPC guests only: registers the low-memory window of a classic process (emu/ppc/emu_ppc_lowmem.c)
+#define DARLING_EMU_PPC_LOWMEM_SYSCALL       0x44430000U
+// PowerPC guests only: names a region of the guest's memory for the program counter dump of DARLING_PPC_TRACE=pcdump
+// (emu/ppc/emu_ppc_trace.c); r3 the start, r4 the length, r5 the address of the name, a C string
+#define DARLING_EMU_PPC_TRACE_SYSCALL        0x44430001U
 
 // mldr and the backend share the structs and calls below and are loaded from separate files: the backend exports
 // this number (darling_emu_abi_version) and mldr refuses a backend with another. Bump it on any change.
@@ -110,6 +115,11 @@ void darling_emu_unlock_after_fork(bool is_child);
 typedef void (*emu_invalidate_code_fn_t)(uint64_t start, uint64_t length, bool restore_prot);
 void darling_emu_invalidate_code_range(uint64_t start, uint64_t length, bool restore_prot);
 void emu_signals_set_invalidate_hook(emu_invalidate_code_fn_t invalidate);
+
+// The protection (PROT_READ, PROT_WRITE, PROT_EXEC; PROT_NONE once unmapped) that the guest's pages [start, start +
+// length) have now, for a backend that runs code in pages known to be read-only without checking it for changes
+typedef void (*emu_protect_code_fn_t)(uint64_t start, uint64_t length, int prot);
+void emu_signals_set_protect_hook(emu_protect_code_fn_t protect);
 
 // Guest signal delivery. mldr keeps the guest's signal state (actions, alternate stack) and decides what a
 // signal does; the backend builds the x86_64 signal frame and moves the interrupted thread into the guest handler.

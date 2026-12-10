@@ -29,9 +29,17 @@
 //
 // On 32-bit a window has a QuickDraw port, an ordinary offscreen port that the window's pixels live in. What a
 // program draws into it (QDBeginCGContext() or QuickDraw) is put on the window when the port is flushed
-// (QDFlushPortBuffer(), which QDEndCGContext() calls).
+// (QDFlushPortBuffer(), which QDEndCGContext() calls, and each time through the event loop).
+//
+// On 32-bit the window and its port are one record, as they are in Inside Macintosh (Macintosh Toolbox Essentials, "Window
+// Manager": a WindowRecord starts with the window's CGrafPort, and a WindowPtr is a GrafPtr). A WindowRef is the address of
+// the window's port, which starts with the CGrafPort fields (QDPortPrivate.h) and goes on with the WindowRecord fields that
+// follow the port in a CWindowRecord (struct ClassicWindowFields), which this file keeps in step with the window; a program
+// that reads them as the record sees what the Window Manager says. Programs that treat a WindowRef as opaque do not see any
+// of this.
 
 #include <HIToolbox/MacWindows.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Events.h>
 #include "HIToolboxInternal.h"
@@ -42,6 +50,7 @@
 #include <CoreGraphics/CoreGraphicsPrivate.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <AE/AEDataModel.h>
+#include <mach/mach.h>
 #include <notify.h>
 #include <math.h>
 #include <pthread.h>
@@ -54,6 +63,41 @@
 // The QuickDraw SPI for the ports of the windows (QDPorts.c)
 extern void QDPortSetGlobalOrigin(CGrafPtr port, short h, short v);
 extern OSStatus _QDResizePort(CGrafPtr port, short width, short height);
+extern OSStatus _QDPortInitInStorage(void* storage, size_t size, const Rect* bounds, CGrafPtr* port);
+extern void _QDPortFinishInStorage(CGrafPtr port);
+extern size_t _QDPortStorageSize(void);
+extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+extern Ptr _QDPortOriginPixels(CGrafPtr port);
+extern Boolean _QDFlushDirtyPorts(void);
+
+// The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
+// _QDPortInitInStorage checks), and where the WindowRecord fields are in it
+enum { kWindowPortStorage = 640, kClassicWindowFieldsAt = 108 };
+
+// The fields of a WindowRecord that follow its GrafPort (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager",
+// "Window Records"), 2-byte aligned as the record is
+#pragma pack(push, 2)
+struct ClassicWindowFields
+{
+	SInt16 windowKind;
+	Boolean visible;
+	Boolean hilited;
+	Boolean goAwayFlag;
+	Boolean spareFlag;
+	RgnHandle strucRgn;
+	RgnHandle contRgn;
+	RgnHandle updateRgn;
+	Handle windowDefProc;
+	Handle dataHandle;
+	Handle titleHandle;
+	SInt16 titleWidth;
+	Handle controlList;
+	void* nextWindow;
+	Handle windowPic;
+	SInt32 refCon;
+};
+#pragma pack(pop)
+_Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
 #endif
 
 #define kWindowMagic 0x57494e44 // 'WIND'
@@ -69,6 +113,10 @@ struct WindowProperty
 
 struct OpaqueWindowPtr
 {
+#ifndef __LP64__
+	// The window's port record, the start of the window's record (see the top of this file)
+	uint8_t portStorage[kWindowPortStorage] __attribute__((aligned(8)));
+#endif
 	UInt32 magic;
 	atomic_int retainCount;
 	CGSWindowID cgsWindow;
@@ -100,6 +148,9 @@ struct OpaqueWindowPtr
 	int stripHeight;         // the menu strip above the content (part of the window system's window), 0 for none
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
+	bool appModal;           // BeginAppModalStateForWindow() is in effect
+	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
+	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
 	SInt16 kind;             // GetWindowKind()
 	RGBColor contentColor;
@@ -120,6 +171,7 @@ static struct OpaqueWindowPtr* g_windows;     // front to back
 static struct OpaqueWindowPtr* g_activeWindow;
 static struct OpaqueWindowPtr* g_mouseGrab;   // the window that got the mouse down, until the button is up
 static bool g_eventProcRegistered;
+static struct OpaqueWindowPtr* g_appModalWindow; // the window that is application modal, NULL for none
 static WindowRef g_userFocusWindow; // set by SetUserFocusWindow, NULL for kUserFocusAuto
 static CGSWindowID g_keyWindow;     // the window of the process that has the keyboard focus, 0 for none
 static bool g_focusCheckQueued;
@@ -181,6 +233,102 @@ static bool isFloating(WindowRef window)
 }
 
 // Takes the window out of the list (lock held)
+#ifndef __LP64__
+static Rect structureOf(WindowRef window);
+static void (*g_windowListObserver)(WindowRef front);
+
+static struct ClassicWindowFields* classicFields(WindowRef window)
+{
+	return (struct ClassicWindowFields*) ((char*) window + kClassicWindowFieldsAt);
+}
+
+// Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
+// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure, no picture, and
+// the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so there
+// is no list of them to give); they are zero.
+static void syncRecord(WindowRef window)
+{
+	if (!window->port)
+		return;
+
+	struct ClassicWindowFields* fields = classicFields(window);
+	Rect structure = structureOf(window);
+
+	fields->windowKind = window->kind;
+	fields->visible = window->visible;
+	fields->hilited = window->hilited;
+	fields->goAwayFlag = (window->attributes & kWindowCloseBoxAttribute) != 0;
+	if (!fields->strucRgn)
+		fields->strucRgn = NewRgn();
+	if (!fields->contRgn)
+		fields->contRgn = NewRgn();
+	if (fields->strucRgn)
+		RectRgn(fields->strucRgn, &structure);
+	if (fields->contRgn)
+		RectRgn(fields->contRgn, &window->content);
+	fields->updateRgn = window->updateRegion;
+	fields->refCon = (SInt32) window->refCon;
+}
+
+// The title of the window as the pascal string that titleHandle holds
+static void syncRecordTitle(WindowRef window)
+{
+	if (!window->port)
+		return;
+
+	struct ClassicWindowFields* fields = classicFields(window);
+	Str255 title = { 0 };
+
+	if (window->title)
+		CFStringGetPascalString(window->title, title, sizeof(title), kCFStringEncodingMacRoman);
+	if (!fields->titleHandle)
+		fields->titleHandle = _RecordNewMMHandle(title[0] + 1);
+	else
+		_RecordSetMMHandleSize(fields->titleHandle, title[0] + 1);
+	if (fields->titleHandle && *fields->titleHandle)
+		memcpy(*fields->titleHandle, title, title[0] + 1);
+}
+
+// The order of the windows changed (lock held): each window's nextWindow, and the observer of the list, which is the
+// classic layer's WindowList in low memory, are brought up to date. The observer must not call back into this file.
+static void syncListLocked(void)
+{
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->port)
+			classicFields(w)->nextWindow = w->next;
+	}
+	if (g_windowListObserver)
+		g_windowListObserver(g_windows);
+}
+
+// The observer is told the front of the list of windows (the window that WindowList names: any window, shown or not) now and
+// each time the order or the set of windows changes. NULL removes it.
+void _HISetWindowListObserver(void (*observer)(WindowRef front))
+{
+	pthread_mutex_lock(&g_lock);
+	g_windowListObserver = observer;
+	if (observer)
+		observer(g_windows);
+	pthread_mutex_unlock(&g_lock);
+}
+
+// Each time through the event loop the back buffers of the windows are flushed to the screen (the documentation of
+// QDFlushPortBuffer). Says whether a flush was put off, which the caller does not wait longer than a short time for.
+Boolean _HIWindowsFlushPorts(void)
+{
+	return _QDFlushDirtyPorts();
+}
+#else
+#define syncRecord(window) ((void) 0)
+#define syncRecordTitle(window) ((void) 0)
+#define syncListLocked() ((void) 0)
+Boolean _HIWindowsFlushPorts(void)
+{
+	return false;
+}
+#endif
+
 static void unlinkWindow(WindowRef window)
 {
 	for (struct OpaqueWindowPtr** p = &g_windows; *p; p = &(*p)->next)
@@ -192,6 +340,11 @@ static void unlinkWindow(WindowRef window)
 		}
 	}
 	window->next = NULL;
+#ifndef __LP64__
+	if (window->port)
+		classicFields(window)->nextWindow = NULL;
+#endif
+	syncListLocked();
 }
 
 // Puts the window in front of the windows of its layer (lock held)
@@ -202,6 +355,7 @@ static void linkWindowInFront(WindowRef window)
 		p = &(*p)->next;
 	window->next = *p;
 	*p = window;
+	syncListLocked();
 }
 
 static bool isLive(WindowRef window)
@@ -233,38 +387,119 @@ static WindowRef windowForCGSWindow(CGSWindowID wid)
 
 #pragma mark Events
 
-static OSStatus sendWindowEvent(WindowRef window, UInt32 kind, void (^addParameters)(EventRef event))
+// A window event (with the window as its direct object) for the caller's parameters, or NULL
+static EventRef createWindowEvent(WindowRef window, UInt32 kind)
 {
 	EventRef event;
 
 	if (CreateEvent(NULL, kEventClassWindow, kind, _HICurrentTime(), kEventAttributeNone, &event) != noErr)
-		return memFullErr;
+		return NULL;
 	SetEventParameter(event, kEventParamDirectObject, typeWindowRef, sizeof(window), &window);
-	if (addParameters)
-		addParameters(event);
+	return event;
+}
+
+// Sends an event of createWindowEvent() to the window, and releases it
+static OSStatus sendWindowEventRef(WindowRef window, EventRef event)
+{
+	if (!event)
+		return memFullErr;
 	OSStatus result = SendEventToEventTarget(event, window->target);
 	ReleaseEvent(event);
 	return result;
 }
 
-static void postWindowEvent(WindowRef window, UInt32 kind, void (^addParameters)(EventRef event))
+static OSStatus sendWindowEvent(WindowRef window, UInt32 kind)
 {
-	EventRef event;
+	return sendWindowEventRef(window, createWindowEvent(window, kind));
+}
 
-	if (CreateEvent(NULL, kEventClassWindow, kind, _HICurrentTime(), kEventAttributeNone, &event) != noErr)
+static void postWindowEvent(WindowRef window, UInt32 kind)
+{
+	EventRef event = createWindowEvent(window, kind);
+
+	if (!event)
 		return;
-	SetEventParameter(event, kEventParamDirectObject, typeWindowRef, sizeof(window), &window);
-	if (addParameters)
-		addParameters(event);
 	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
 	ReleaseEvent(event);
 }
+
+// Runs the function on the main run loop, in its common modes, once the work in hand there is done
+#ifdef __BLOCKS__
+static void performOnMainRunLoop(void (*function)(void* context), void* context)
+{
+	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+		function(context);
+	});
+}
+#else
+// Without Blocks (the ppc slice, Mac OS X 10.5 API): a timer that fires once, as soon as the run loop looks at its
+// timers
+struct MainRunLoopWork
+{
+	void (*function)(void* context);
+	void* context;
+};
+
+static void mainRunLoopWorkFired(CFRunLoopTimerRef timer, void* info)
+{
+	const struct MainRunLoopWork* work = info;
+
+	work->function(work->context);
+}
+
+static void mainRunLoopWorkRelease(const void* info)
+{
+	free((void*) info);
+}
+
+static void performOnMainRunLoop(void (*function)(void* context), void* context)
+{
+	struct MainRunLoopWork* work = malloc(sizeof(*work));
+
+	if (!work)
+		return;
+	work->function = function;
+	work->context = context;
+
+	CFRunLoopTimerContext timerContext = { 0, work, NULL, mainRunLoopWorkRelease, NULL };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, mainRunLoopWorkFired,
+		&timerContext);
+
+	if (!timer)
+	{
+		free(work);
+		return;
+	}
+	CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+}
+#endif
 
 // Asks for the window's content to be drawn: one kEventWindowUpdate is queued however many parts are invalidated
 static void renderCompositing(WindowRef window);
 #ifndef __LP64__
 static void eraseUpdateRegion(WindowRef window);
 #endif
+
+// The update of a window that gets no update events, on the main run loop
+static void drawUntrackedUpdate(void* context)
+{
+	WindowRef window = context;
+
+	if (!IsValidWindowPtr(window))
+		return;
+	window->updatePending = false;
+	if (window->compositing)
+	{
+		renderCompositing(window);
+		return;
+	}
+#ifndef __LP64__
+	eraseUpdateRegion(window);
+	DrawControls(window);
+	SetEmptyRgn(window->updateRegion);
+#endif
+}
 
 static void scheduleUpdate(WindowRef window)
 {
@@ -274,25 +509,11 @@ static void scheduleUpdate(WindowRef window)
 	if (window->attributes & kWindowNoUpdatesAttribute)
 	{
 		// A window that gets no update events is drawn by the toolbox: its background and its controls
-		CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-			if (!IsValidWindowPtr(window))
-				return;
-			window->updatePending = false;
-			if (window->compositing)
-			{
-				renderCompositing(window);
-				return;
-			}
-#ifndef __LP64__
-			eraseUpdateRegion(window);
-			DrawControls(window);
-			SetEmptyRgn(window->updateRegion);
-#endif
-		});
+		performOnMainRunLoop(drawUntrackedUpdate, window);
 		CFRunLoopWakeUp(CFRunLoopGetMain());
 		return;
 	}
-	postWindowEvent(window, kEventWindowUpdate, NULL);
+	postWindowEvent(window, kEventWindowUpdate);
 }
 
 static void setActive(WindowRef window, bool active)
@@ -301,12 +522,13 @@ static void setActive(WindowRef window, bool active)
 		return;
 	window->active = active;
 	window->hilited = active;
+	syncRecord(window);
 	_HIControlsWindowActivationChanged(window);
 #ifndef __LP64__
 	if (window->classic)
 	{
 		// The program gets an activate event from the Event Manager
-		postWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated, NULL);
+		postWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated);
 		return;
 	}
 #endif
@@ -315,7 +537,7 @@ static void setActive(WindowRef window, bool active)
 	// observation on macOS 26.7.3 x86_64 (tier 2, mac-probes/carbon-windows/probe-windows64.c); Mojave
 	// has not been observed (no login session on the Mac that could run it).
 	// Test: test_quirk_activation_events in tests/src/carbon_windows.c
-	sendWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated, NULL);
+	sendWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated);
 #ifndef __LP64__
 	// QUIRK: in the 32-bit API the event is sent only to a window that has the standard handler
 	// (kWindowStandardHandlerAttribute). Not documented. Evidence: black-box observation on Mojave 10.14.4
@@ -324,7 +546,7 @@ static void setActive(WindowRef window, bool active)
 	if (!(window->attributes & kWindowStandardHandlerAttribute))
 		return;
 #endif
-	sendWindowEvent(window, active ? kEventWindowHandleActivate : kEventWindowHandleDeactivate, NULL);
+	sendWindowEvent(window, active ? kEventWindowHandleActivate : kEventWindowHandleDeactivate);
 }
 
 static bool canActivate(WindowRef window)
@@ -374,6 +596,7 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 
 	window->content = *now;
 #ifndef __LP64__
+	syncRecord(window);
 	if (window->port)
 	{
 		QDPortSetGlobalOrigin(window->port, now->left, now->top);
@@ -397,18 +620,20 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	// documented for a program's own bounds change. Evidence: black-box observation on macOS 26.7.3 x86_64
 	// (tier 2, mac-probes/carbon-windows/probe-windows64.c); Mojave not observed.
 	// Test: test_quirk_bounds_changing_event in tests/src/carbon_windows.c
-	sendWindowEvent(window, kEventWindowBoundsChanging, ^(EventRef event) {
-		SetEventParameter(event, kEventParamAttributes, typeUInt32, sizeof(flags), &flags);
-		SetEventParameter(event, kEventParamOriginalBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamPreviousBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamCurrentBounds, typeQDRectangle, sizeof(newBounds), &newBounds);
-	});
-	sendWindowEvent(window, kEventWindowBoundsChanged, ^(EventRef event) {
-		SetEventParameter(event, kEventParamAttributes, typeUInt32, sizeof(flags), &flags);
-		SetEventParameter(event, kEventParamOriginalBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamPreviousBounds, typeQDRectangle, sizeof(previous), &previous);
-		SetEventParameter(event, kEventParamCurrentBounds, typeQDRectangle, sizeof(newBounds), &newBounds);
-	});
+	const UInt32 kinds[] = { kEventWindowBoundsChanging, kEventWindowBoundsChanged };
+	for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+	{
+		EventRef event = createWindowEvent(window, kinds[i]);
+
+		if (event)
+		{
+			SetEventParameter(event, kEventParamAttributes, typeUInt32, sizeof(flags), &flags);
+			SetEventParameter(event, kEventParamOriginalBounds, typeQDRectangle, sizeof(previous), &previous);
+			SetEventParameter(event, kEventParamPreviousBounds, typeQDRectangle, sizeof(previous), &previous);
+			SetEventParameter(event, kEventParamCurrentBounds, typeQDRectangle, sizeof(newBounds), &newBounds);
+		}
+		sendWindowEventRef(window, event);
+	}
 
 	// A new size needs the content drawn again
 	if (flags & kWindowBoundsChangeSizeChanged)
@@ -423,6 +648,18 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	}
 }
 
+// Once the events that came together are handled: a window system that gave the focus to no window of ours has
+// deactivated the active window
+static void checkFocus(void* context)
+{
+	g_focusCheckQueued = false;
+	if (g_keyWindow == 0 && g_activeWindow && IsValidWindowPtr(g_activeWindow))
+		setActive(g_activeWindow, false);
+}
+
+static WindowRef onScreenWindowInFront(WindowRef window);
+static void orderOnScreen(WindowRef window);
+
 static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect, void* info)
 {
 	WindowRef window = windowForCGSWindow(wid);
@@ -434,11 +671,18 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 	{
 		case kCGSWindowEventCloseRequested:
 			// Like a click in the close box: the handlers decide (a window with the standard handler closes)
-			postWindowEvent(window, kEventWindowClose, NULL);
+			postWindowEvent(window, kEventWindowClose);
 			break;
 		case kCGSWindowEventActivated:
 			g_keyWindow = wid;
-			if (window->visible && canActivate(window))
+			if (window->visible && canActivate(window) && window->classic && onScreenWindowInFront(window) != NULL)
+			{
+				// A program of the classic Window Manager decides what is in front: it gets the mouse-down in a window behind the
+				// front one and calls SelectWindow if it wants it. The focus the window system gave the window changes no window
+				// in the list, and the stacking the window system made (a click raises the window) is put back.
+				orderOnScreen(window);
+			}
+			else if (window->visible && canActivate(window))
 			{
 				// The window system gave the window the focus: it is the active window, in front
 				pthread_mutex_lock(&g_lock);
@@ -458,11 +702,7 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 				if (!g_focusCheckQueued)
 				{
 					g_focusCheckQueued = true;
-					CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-						g_focusCheckQueued = false;
-						if (g_keyWindow == 0 && g_activeWindow && IsValidWindowPtr(g_activeWindow))
-							setActive(g_activeWindow, false);
-					});
+					performOnMainRunLoop(checkFocus, NULL);
 				}
 			}
 			break;
@@ -481,35 +721,120 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 
 #ifndef __LP64__
 static CFStringRef kQDFlushName = CFSTR("com.darlinghq.QD.PortFlushed");
+extern void _QDPaletteWindowDisposed(WindowRef window);
+
+// The colors of a port's color table as the table of an indexed color space: three bytes an entry, in the order of the
+// pixel values (a device table is indexed by position, any other by the value field of its entries)
+static CGColorSpaceRef createIndexedSpace(CTabHandle table)
+{
+	if (!table || !*table)
+		return NULL;
+	size_t entries = (size_t) (*table)->ctSize + 1;
+	if (entries > 256)
+		return NULL;
+	unsigned char colors[256 * 3] = { 0 };
+	bool byPosition = ((*table)->ctFlags & 0x8000) != 0;
+
+	for (size_t i = 0; i < entries; i++)
+	{
+		size_t index = byPosition ? i : (size_t) (unsigned short) (*table)->ctTable[i].value;
+
+		if (index >= 256)
+			continue;
+		colors[index * 3] = (*table)->ctTable[i].rgb.red >> 8;
+		colors[index * 3 + 1] = (*table)->ctTable[i].rgb.green >> 8;
+		colors[index * 3 + 2] = (*table)->ctTable[i].rgb.blue >> 8;
+	}
+	CGColorSpaceRef base = CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef space = base ? CGColorSpaceCreateIndexed(base, 255, colors) : NULL;
+
+	CGColorSpaceRelease(base);
+	return space;
+}
+
+static void releaseUnpacked(void* info, const void* data, size_t size)
+{
+	free((void*) data);
+}
 
 static CGImageRef createImageOfPort(CGrafPtr port)
 {
-	PixMapHandle pixMap = GetPortPixMap(port);
+	PixMapHandle pixMap = _QDPortPixMap(port);
 	Rect bounds;
 	CGImageRef image = NULL;
 
-	if (!pixMap || !LockPixels(pixMap))
+	if (!pixMap)
 		return NULL;
 	GetPortBounds(port, &bounds);
 
 	size_t width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
 	size_t rowBytes = GetPixRowBytes(pixMap);
-	const void* pixels = GetPixBaseAddr(pixMap);
+	const void* pixels = _QDPortOriginPixels(port);
 	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, rowBytes * height, NULL);
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	short depth = (*pixMap)->pixelSize;
+	// A port of 8 bits or fewer (1, 2, 4 and 8) is indexed: Quartz looks the colors up in the port's color table, which is the
+	// screen's own table at the display depth, so a change of the table shows when the port is flushed again
+	bool indexed = depth == 1 || depth == 2 || depth == 4 || depth == 8;
+	CGColorSpaceRef space = indexed ? createIndexedSpace((*pixMap)->pmTable) : CGColorSpaceCreateDeviceRGB();
 
 	if (provider && space)
 	{
-		// The same layout QDBeginCGContext() draws in: the display depth is BGRA, depth 32 ARGB
-		bool bgra = (*pixMap)->pixelFormat == 0x42475241; // 'BGRA'
-		CGBitmapInfo info = bgra ? (kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst) :
-			(kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedFirst);
+		if (depth == 8)
+		{
+			image = CGImageCreate(width, height, 8, 8, rowBytes, space, kCGImageAlphaNone, provider, NULL, false,
+				kCGRenderingIntentDefault);
+		}
+		else if (indexed)
+		{
+			// 1, 2 and 4 bits: the pixels are packed, the leftmost in the high bits of a byte (Imaging With QuickDraw, "The PixMap
+			// Record"); the image is given one byte to a pixel, with the same indices
+			unsigned char* unpacked = malloc(width * height);
+			CGDataProviderRef expanded = NULL;
 
-		image = CGImageCreate(width, height, 8, 32, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
+			if (unpacked)
+			{
+				const unsigned char* src = pixels;
+				unsigned mask = (1u << depth) - 1;
+
+				for (size_t y = 0; y < height; y++)
+					for (size_t x = 0; x < width; x++)
+					{
+						size_t bit = x * (size_t) depth;
+						unsigned byte = src[y * rowBytes + bit / 8];
+
+						unpacked[y * width + x] = (byte >> (8 - depth - bit % 8)) & mask;
+					}
+				expanded = CGDataProviderCreateWithData(NULL, unpacked, width * height, releaseUnpacked);
+			}
+			if (expanded)
+			{
+				image = CGImageCreate(width, height, 8, 8, width, space, kCGImageAlphaNone, expanded, NULL, false,
+					kCGRenderingIntentDefault);
+				CGDataProviderRelease(expanded);
+			}
+			else
+				free(unpacked);
+		}
+		else if (depth == 16)
+		{
+			// The 1-5-5-5 pixels of the port, as QDBeginCGContext() draws in them
+			CGBitmapInfo info = ((*pixMap)->pixelFormat == 0x4C353535 ? kCGBitmapByteOrder16Little : kCGBitmapByteOrder16Big) |
+				kCGImageAlphaNoneSkipFirst;
+
+			image = CGImageCreate(width, height, 5, 16, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
+		}
+		else
+		{
+			// The same layout QDBeginCGContext() draws in: the display depth is BGRA, depth 32 ARGB
+			bool bgra = (*pixMap)->pixelFormat == 0x42475241; // 'BGRA'
+			CGBitmapInfo info = bgra ? (kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst) :
+				(kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedFirst);
+
+			image = CGImageCreate(width, height, 8, 32, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
+		}
 	}
 	CGColorSpaceRelease(space);
 	CGDataProviderRelease(provider);
-	UnlockPixels(pixMap);
 	return image;
 }
 
@@ -800,7 +1125,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	if (error != kCGErrorSuccess)
 		return paramErr;
 
-	WindowRef window = calloc(1, sizeof(*window));
+	WindowRef window = _RecordNewPtr(sizeof(*window));  // a program's own code reads the record (the port, the fields of a WindowRecord)
 
 	if (!window)
 	{
@@ -834,14 +1159,16 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	// The window's port holds its pixels: transparent for an overlay, white otherwise
 	short portHeight = (short) frame.size.height, portWidth = (short) frame.size.width;
 
-	if (NewGWorld(&window->port, 0, &(Rect) { 0, 0, portHeight, portWidth }, NULL, NULL, 0) == noErr)
+	if (_QDPortInitInStorage(window->portStorage, kWindowPortStorage, &(Rect) { 0, 0, portHeight, portWidth }, &window->port) == noErr)
 	{
-		PixMapHandle pixMap = GetPortPixMap(window->port);
+		PixMapHandle pixMap = _QDPortPixMap(window->port);
 
-		if (cls != kOverlayWindowClass && pixMap && LockPixels(pixMap))
+		if (cls != kOverlayWindowClass && pixMap)
 		{
-			memset(GetPixBaseAddr(pixMap), 0xFF, GetPixRowBytes(pixMap) * portHeight);
-			UnlockPixels(pixMap);
+			// White: all bits set in the direct depths; at 8 bits the first entry of the table, which is white in the
+			// standard one (an indexed port cannot be transparent, so an overlay window is white too)
+			// white: index 0 of the standard table at 8 bits and fewer, all ones in the direct depths
+			memset(_QDPortOriginPixels(window->port), GetPixDepth(pixMap) <= 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
 		}
 		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
 		observePorts();
@@ -855,10 +1182,22 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	linkWindowInFront(window);
 	pthread_mutex_unlock(&g_lock);
 
+	syncRecord(window);
+	syncRecordTitle(window);
 	_HIControlsWindowCreated(window);
 	*newWindow = window;
 	_HIMenuStripsChanged();
 	return noErr;
+}
+
+// Whether the event is one of the window class that is for the window (its direct object)
+static Boolean eventIsForWindow(EventRef event, void* info)
+{
+	WindowRef window = NULL;
+
+	return GetEventClass(event) == kEventClassWindow
+		&& GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) == noErr
+		&& window == info;
 }
 
 static void destroyWindow(WindowRef window)
@@ -868,12 +1207,18 @@ static void destroyWindow(WindowRef window)
 	unlinkWindow(window);
 	pthread_mutex_unlock(&g_lock);
 
+	// The events posted for the window that nobody has taken yet (the one that asks it to paint, ...) go with it: they hold the
+	// window's address, which the next window can be given, and would be delivered to that one
+	_HIFlushEventsMatching(GetMainEventQueue(), eventIsForWindow, window, NULL);
+
 	if (g_activeWindow == window)
 		g_activeWindow = NULL;
 	if (g_userFocusWindow == window)
 		g_userFocusWindow = NULL;
 	if (g_mouseGrab == window)
 		g_mouseGrab = NULL;
+	if (g_appModalWindow == window)
+		g_appModalWindow = NULL;
 
 	CGSReleaseWindow(connection(), window->cgsWindow);
 
@@ -891,12 +1236,23 @@ static void destroyWindow(WindowRef window)
 	if (window->backing)
 		CGContextRelease(window->backing);
 #ifndef __LP64__
+	_QDPaletteWindowDisposed(window);
 	if (window->port)
-		DisposeGWorld(window->port);
+	{
+		struct ClassicWindowFields* fields = classicFields(window);
+
+		if (fields->strucRgn)
+			DisposeRgn(fields->strucRgn);
+		if (fields->contRgn)
+			DisposeRgn(fields->contRgn);
+		if (fields->titleHandle)
+			_RecordDisposeMMHandle(fields->titleHandle);
+		_QDPortFinishInStorage(window->port);
+	}
 #endif
 	_HIDestroyEventTarget(window->target);
 	window->magic = 0;
-	free(window);
+	_RecordDisposePtr(window);
 	_HIMenuStripsChanged();
 }
 
@@ -910,7 +1266,7 @@ void DisposeWindow(WindowRef window)
 	// QUIRK: disposing of a window sends it kEventWindowClosed. Not documented for DisposeWindow(). Evidence:
 	// black-box observation on macOS 26.7.3 x86_64 (tier 2, probe-windows64.c); Mojave not observed.
 	// Test: test_quirk_activation_events (the dispose check) in tests/src/carbon_windows.c
-	sendWindowEvent(window, kEventWindowClosed, NULL);
+	sendWindowEvent(window, kEventWindowClosed);
 
 	// With the window gone the one behind it is the active one
 	bool wasActive = window == g_activeWindow;
@@ -945,14 +1301,42 @@ Boolean IsValidWindowPtr(WindowRef window)
 
 #pragma mark Showing and order
 
+// The window of the application that is directly in front of this one in the window list and on the screen, or NULL
+// when there is none (the window is the frontmost one that is shown)
+static WindowRef onScreenWindowInFront(WindowRef window)
+{
+	WindowRef front = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && w != window; w = w->next)
+	{
+		if (w->visible && !w->collapsed && !w->appHidden)
+			front = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return front;
+}
+
+// Puts the window of the window system where the window list has it: behind the window of the application that is in
+// front of it and on the screen, and on top of all the windows when it is in front of them. A window system that cannot
+// order a window relative to another one (xdg-shell) just shows the window on top.
+static void orderOnScreen(WindowRef window)
+{
+	WindowRef front = onScreenWindowInFront(window);
+
+	if (front == NULL || CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderBelow, front->cgsWindow) != kCGErrorSuccess)
+		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+}
+
 void ShowWindow(WindowRef window)
 {
 	if (!IsValidWindowPtr(window) || window->visible)
 		return;
 
-	sendWindowEvent(window, kEventWindowShowing, NULL);
+	sendWindowEvent(window, kEventWindowShowing);
 	window->visible = true;
-	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	syncRecord(window);
+	orderOnScreen(window);
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
@@ -972,13 +1356,13 @@ void ShowWindow(WindowRef window)
 	else if (!window->updatePending)
 	{
 		window->updatePending = true;
-		postWindowEvent(window, kEventWindowPaint, NULL);
+		postWindowEvent(window, kEventWindowPaint);
 	}
 #else
 	scheduleUpdate(window);
 #endif
 	_HIMenuStripsChanged();
-	sendWindowEvent(window, kEventWindowShown, NULL);
+	sendWindowEvent(window, kEventWindowShown);
 
 	// With no active window the window that appears is it
 	if (!g_activeWindow)
@@ -990,11 +1374,12 @@ void HideWindow(WindowRef window)
 	if (!IsValidWindowPtr(window) || !window->visible)
 		return;
 
-	sendWindowEvent(window, kEventWindowHiding, NULL);
+	sendWindowEvent(window, kEventWindowHiding);
 	window->visible = false;
+	syncRecord(window);
 	CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
 	_HIMenuStripsChanged();
-	sendWindowEvent(window, kEventWindowHidden, NULL);
+	sendWindowEvent(window, kEventWindowHidden);
 
 	if (window == g_activeWindow)
 	{
@@ -1070,7 +1455,11 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	}
 	window->next = *p;
 	*p = window;
+	syncListLocked();
 	pthread_mutex_unlock(&g_lock);
+	// A window that is on the screen is put in its new place there too
+	if (window->visible && !window->collapsed && !window->appHidden)
+		orderOnScreen(window);
 }
 
 // The user focus is the window that gets the keys and the commands: the one SetUserFocusWindow named, if it is
@@ -1141,6 +1530,132 @@ WindowRef GetNextWindow(WindowRef window)
 	}
 	pthread_mutex_unlock(&g_lock);
 	return next;
+}
+
+WindowRef GetWindowList(void)
+{
+	pthread_mutex_lock(&g_lock);
+	WindowRef first = g_windows;
+	pthread_mutex_unlock(&g_lock);
+	return first;
+}
+
+WindowRef GetNextWindowOfClass(WindowRef inWindow, WindowClass inWindowClass, Boolean mustBeVisible)
+{
+	WindowRef next = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	if (isLive(inWindow))
+	{
+		for (next = inWindow->next; next; next = next->next)
+		{
+			if ((inWindowClass == kAllWindowClasses || next->windowClass == inWindowClass) && (!mustBeVisible || next->visible))
+				break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return next;
+}
+
+void GetWTitle(WindowRef window, Str255 title)
+{
+	title[0] = 0;
+	if (IsValidWindowPtr(window) && window->title)
+		CFStringGetPascalString(window->title, title, 256, kCFStringEncodingMacRoman);
+}
+
+OSStatus BeginAppModalStateForWindow(WindowRef inWindow)
+{
+	if (!IsValidWindowPtr(inWindow))
+		return errInvalidWindowPtr;
+	// QUIRK: an invisible window cannot become application modal: windowWrongStateErr. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+	// Test: tests/src/carbon_app_modal.c
+	if (!inWindow->visible)
+		return windowWrongStateErr;
+	if (inWindow->appModal)
+		return windowAppModalStateAlreadyExistsErr;
+	inWindow->appModal = true;
+	g_appModalWindow = inWindow;
+	if (!inWindow->active && canActivate(inWindow))
+		SelectWindow(inWindow);
+	return noErr;
+}
+
+// QUIRK: ending the state of a window that is not application modal is not an error (the reference lists
+// windowNoAppModalStateErr). Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+// Test: tests/src/carbon_app_modal.c
+OSStatus EndAppModalStateForWindow(WindowRef inWindow)
+{
+	if (!IsValidWindowPtr(inWindow))
+		return errInvalidWindowPtr;
+	if (inWindow->appModal)
+	{
+		inWindow->appModal = false;
+		if (g_appModalWindow == inWindow)
+		{
+			// the window that was modal before it, if there is one, is modal again
+			g_appModalWindow = NULL;
+			for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+			{
+				if (w->appModal)
+				{
+					g_appModalWindow = w;
+					break;
+				}
+			}
+		}
+	}
+	return noErr;
+}
+
+OSStatus QuitAppModalLoopForWindow(WindowRef inWindow)
+{
+	if (!IsValidWindowPtr(inWindow))
+		return errInvalidWindowPtr;
+	// Without a loop running there is nothing to quit: the call is no error and does not stay for a loop that starts later
+	// (observed on Mac OS X 10.14.4 (i386) (tier 2), tests/src/carbon_window_manager_calls.c)
+	if (inWindow->appModalRunning)
+	{
+		inWindow->appModalQuit = true;
+		// wakes the loop of RunAppModalLoopForWindow() out of its wait
+		QuitEventLoop(GetCurrentEventLoop());
+	}
+	return noErr;
+}
+
+// Makes the window application modal (unless it is already) and handles the events of the application until
+// QuitAppModalLoopForWindow() is called for the window; the state ends with the loop if this call began it.
+OSStatus RunAppModalLoopForWindow(WindowRef inWindow)
+{
+	OSStatus status = BeginAppModalStateForWindow(inWindow);
+	bool began = status == noErr;
+
+	if (status != noErr && status != windowAppModalStateAlreadyExistsErr)
+		return status;
+
+	inWindow->appModalQuit = false;
+	inWindow->appModalRunning = true;
+	while (!inWindow->appModalQuit && IsValidWindowPtr(inWindow))
+	{
+		EventRef event;
+		OSStatus received = ReceiveNextEvent(0, NULL, kEventDurationForever, true, &event);
+
+		if (received == noErr)
+		{
+			SendEventToEventTarget(event, GetEventDispatcherTarget());
+			ReleaseEvent(event);
+		}
+		else if (received == eventLoopQuitErr && !inWindow->appModalQuit)
+			break; // the application's event loop was quit: this one ends with it
+	}
+	if (IsValidWindowPtr(inWindow))
+	{
+		inWindow->appModalRunning = false;
+		if (began)
+			EndAppModalStateForWindow(inWindow);
+	}
+	return noErr;
 }
 
 Boolean IsWindowActive(WindowRef window)
@@ -1306,7 +1821,7 @@ static void zoomWindowTo(WindowRef window, bool standard)
 	// The window system kept the window as it was
 	if (EqualRect(&before, &window->content))
 		return;
-	sendWindowEvent(window, kEventWindowZoomed, NULL);
+	sendWindowEvent(window, kEventWindowZoomed);
 #ifndef __LP64__
 	// The whole content is drawn again, also when its size is the same
 	InvalWindowRect(window, &(Rect) { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left });
@@ -1519,38 +2034,72 @@ void _HIHideApplicationWindows(Boolean hide)
 }
 
 // Another process (ShowHideProcess() of the Process Manager) asks this application to hide, show or quit with
-// a libnotify notification named after this process, see _CGSSendProcessCommand(). The requests run on the main
-// queue, which the event loop's run loop serves.
+// a libnotify notification named after this process, see _CGSSendProcessCommand(). The notifications come as
+// messages on a Mach port, which the main run loop serves.
+static const struct { const char* prefix; int command; } kProcessCommands[] = {
+	{ kCGSProcessHideNotificationPrefix, kCGSProcessCommandHide },
+	{ kCGSProcessUnhideNotificationPrefix, kCGSProcessCommandUnhide },
+	{ kCGSProcessQuitNotificationPrefix, kCGSProcessCommandQuit },
+};
+#define kProcessCommandCount (sizeof(kProcessCommands) / sizeof(kProcessCommands[0]))
+// The registration of each command (the tokens stay registered for the life of the process)
+static int g_processCommandTokens[kProcessCommandCount];
+
+static void processCommandReceived(CFMachPortRef port, void* msg, CFIndex size, void* info)
+{
+	// A notification's message has the registration's token as its ID
+	const mach_msg_header_t* header = msg;
+
+	for (size_t i = 0; i < kProcessCommandCount; i++)
+	{
+		if (header->msgh_id != g_processCommandTokens[i])
+			continue;
+		if (kProcessCommands[i].command == kCGSProcessCommandQuit)
+			_HIQuitApplication();
+		else
+		{
+			_HIHideApplicationWindows(kProcessCommands[i].command == kCGSProcessCommandHide);
+			_CGSSetProcessHidden(kProcessCommands[i].command == kCGSProcessCommandHide);
+		}
+		break;
+	}
+}
+
+static void observeProcessCommands(void)
+{
+	mach_port_t port = MACH_PORT_NULL;
+
+	for (size_t i = 0; i < kProcessCommandCount; i++)
+	{
+		char name[96];
+
+		snprintf(name, sizeof(name), "%s%d", kProcessCommands[i].prefix, (int) getpid());
+		// The first registration makes the port, the others share it
+		if (notify_register_mach_port(name, &port, i == 0 ? 0 : NOTIFY_REUSE, &g_processCommandTokens[i])
+				!= NOTIFY_STATUS_OK)
+			g_processCommandTokens[i] = -1;
+	}
+	if (port == MACH_PORT_NULL)
+		return;
+
+	CFMachPortRef machPort = CFMachPortCreateWithPort(NULL, port, processCommandReceived, NULL, NULL);
+	if (!machPort)
+		return;
+
+	CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, machPort, 0);
+	if (source)
+	{
+		CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+		CFRelease(source);
+	}
+	// The port is served for the life of the process: machPort is not released
+}
+
 void _HIObserveProcessCommands(void)
 {
-	static dispatch_once_t once;
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
 
-	dispatch_once(&once, ^{
-		const struct { const char* prefix; int command; } commands[] = {
-			{ kCGSProcessHideNotificationPrefix, kCGSProcessCommandHide },
-			{ kCGSProcessUnhideNotificationPrefix, kCGSProcessCommandUnhide },
-			{ kCGSProcessQuitNotificationPrefix, kCGSProcessCommandQuit },
-		};
-
-		for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-		{
-			char name[96];
-			int token;
-			int command = commands[i].command;
-
-			snprintf(name, sizeof(name), "%s%d", commands[i].prefix, (int) getpid());
-			// The token stays registered for the life of the process
-			notify_register_dispatch(name, &token, dispatch_get_main_queue(), ^(int ignored) {
-				if (command == kCGSProcessCommandQuit)
-					_HIQuitApplication();
-				else
-				{
-					_HIHideApplicationWindows(command == kCGSProcessCommandHide);
-					_CGSSetProcessHidden(command == kCGSProcessCommandHide);
-				}
-			});
-		}
-	});
+	pthread_once(&once, observeProcessCommands);
 }
 
 #pragma mark Class, attributes, title, refcon, properties
@@ -1583,6 +2132,7 @@ OSStatus ChangeWindowAttributes(WindowRef window, WindowAttributes setTheseAttri
 		return paramErr;
 
 	window->attributes = (window->attributes | setTheseAttributes) & ~clearTheseAttributes;
+	syncRecord(window);
 
 	uint32_t style;
 	if (styleOfWindow(window->windowClass, window->attributes, &style) == noErr)
@@ -1605,6 +2155,7 @@ OSStatus SetWindowTitleWithCFString(WindowRef window, CFStringRef title)
 	if (window->title)
 		CFRelease(window->title);
 	window->title = copy;
+	syncRecordTitle(window);
 	CGSSetWindowTitle(connection(), window->cgsWindow, copy ? copy : CFSTR(""));
 	return noErr;
 }
@@ -2324,7 +2875,7 @@ static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, v
 			eraseUpdateRegion(window);
 #endif
 			// The drawing is asked of the handlers
-			sendWindowEvent(window, kEventWindowDrawContent, NULL);
+			sendWindowEvent(window, kEventWindowDrawContent);
 #ifndef __LP64__
 			EndUpdate(window);
 #endif
@@ -2417,6 +2968,53 @@ OSStatus ValidWindowRgn(WindowRef window, RgnHandle region)
 	return noErr;
 }
 
+// The Window Manager calls of the QuickDraw era that act on the window of the current port. A window's port is its drawing port; a
+// classic caller may also have made the window itself current (a WindowPtr is a GrafPtr in the old interfaces).
+static WindowRef windowOfCurrentPort(void)
+{
+	GrafPtr port;
+
+	GetPort(&port);
+	if (!port)
+		return NULL;
+	WindowRef window = GetWindowFromPort((CGrafPtr) port);
+	if (!window && IsValidWindowPtr((WindowRef) port))
+		window = (WindowRef) port;
+	return window;
+}
+
+void InvalRect(const Rect* badRect)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		InvalWindowRect(window, badRect);
+}
+
+void InvalRgn(RgnHandle badRgn)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		InvalWindowRgn(window, badRgn);
+}
+
+void ValidRect(const Rect* goodRect)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		ValidWindowRect(window, goodRect);
+}
+
+void ValidRgn(RgnHandle goodRgn)
+{
+	WindowRef window = windowOfCurrentPort();
+
+	if (window)
+		ValidWindowRgn(window, goodRgn);
+}
+
 void BeginUpdate(WindowRef window)
 {
 	if (IsValidWindowPtr(window))
@@ -2466,7 +3064,10 @@ void SetPortWindowPort(WindowRef window)
 void SetWRefCon(WindowRef window, long data)
 {
 	if (IsValidWindowPtr(window))
+	{
 		window->refCon = data;
+		syncRecord(window);
+	}
 }
 #endif
 
@@ -2545,7 +3146,23 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 		if (!focus)
 			return eventNotHandledErr;
-		return SendEventToEventTargetWithOptions(event, focus->target, kEventTargetDontPropagate);
+
+		OSStatus result = SendEventToEventTargetWithOptions(event, focus->target, kEventTargetDontPropagate);
+
+#ifndef __LP64__
+		// A key that nothing took: the default and cancel buttons of the window
+		if (result == eventNotHandledErr && eventClass == kEventClassKeyboard && kind == kEventRawKeyDown)
+		{
+			char character = 0;
+			UInt32 modifiers = 0;
+
+			GetEventParameter(event, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(character), NULL, &character);
+			GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+			if (_HIControlsHandleButtonKey(focus, modifiers, character))
+				return noErr;
+		}
+#endif
+		return result;
 	}
 
 	// The mouse
@@ -2562,6 +3179,14 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		window = g_mouseGrab;
 	if (!window)
 		return eventNotHandledErr;
+
+	// The other windows of the application take no clicks while a window is application modal
+	if (g_appModalWindow && window != g_appModalWindow)
+	{
+		if (kind == kEventMouseDown && IsValidWindowPtr(g_appModalWindow))
+			SelectWindow(g_appModalWindow);
+		return noErr;
+	}
 
 	if (kind == kEventMouseDown)
 	{
@@ -2580,7 +3205,7 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		g_mouseGrab = NULL;
 
 	HIPoint inWindow = { location.x - window->content.left, location.y - window->content.top };
-	UInt32 part = inContent;
+	WindowPartCode part = inContent;
 
 	SetEventParameter(event, kEventParamWindowRef, typeWindowRef, sizeof(window), &window);
 	SetEventParameter(event, kEventParamWindowPartCode, typeWindowPartCode, sizeof(part), &part);
@@ -2601,12 +3226,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		GetEventParameter(event, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
 		GetEventParameter(event, kEventParamClickCount, typeUInt32, NULL, sizeof(clicks), NULL, &clicks);
 
-		result = sendWindowEvent(window, kEventWindowClickContentRgn, ^(EventRef click) {
+		EventRef click = createWindowEvent(window, kEventWindowClickContentRgn);
+
+		if (click)
+		{
 			SetEventParameter(click, kEventParamMouseLocation, typeQDPoint, sizeof(global), &global);
 			SetEventParameter(click, kEventParamKeyModifiers, typeUInt32, sizeof(modifiers), &modifiers);
 			SetEventParameter(click, kEventParamMouseButton, typeMouseButton, sizeof(button), &button);
 			SetEventParameter(click, kEventParamClickCount, typeUInt32, sizeof(clicks), &clicks);
-		});
+		}
+		result = sendWindowEventRef(window, click);
 	}
 	return result;
 }
@@ -2695,7 +3324,7 @@ bool _HIWindowsAnyStripVisible(void)
 	return any;
 }
 
-void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip))
+void _HIWindowsForEachStrip(void (*callback)(WindowRef window, CGRect strip, void* context), void* context)
 {
 	int count = 0;
 
@@ -2719,7 +3348,7 @@ void _HIWindowsForEachStrip(void (^block)(WindowRef window, CGRect strip))
 	for (int i = 0; i < count; i++)
 	{
 		if (IsValidWindowPtr(windows[i]))
-			block(windows[i], strips[i]);
+			callback(windows[i], strips[i], context);
 	}
 	free(windows);
 	free(strips);
@@ -2957,7 +3586,10 @@ SInt16 GetWindowKind(WindowRef window)
 void SetWindowKind(WindowRef window, SInt16 kind)
 {
 	if (IsValidWindowPtr(window))
+	{
 		window->kind = kind;
+		syncRecord(window);
+	}
 }
 
 Boolean _HIWindowIsClassic(WindowRef window)
@@ -3118,6 +3750,7 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 	// The program owns the storage it passes, which the window does not use: the window is a Window Manager object
 	window->classic = true;
 	window->refCon = (long) refCon;
+	syncRecord(window);
 	if (title && title[0])
 	{
 		CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
@@ -3454,24 +4087,25 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 
 #pragma mark Tracking
 
+// Follows the mouse one step: *where is where it is now; false once the button is up (or tracking is over)
+static bool trackMouseStep(Point* where)
+{
+	MouseTrackingResult result = 0;
+	Point at;
+
+	if (TrackMouseLocation(NULL, &at, &result) != noErr)
+		return false;
+	*where = at;
+	return result != kMouseTrackingMouseUp && result != kMouseTrackingUserCancelled;
+}
+
 // Follows the mouse until the button is up; the point the button went up at is the result
-static Point trackUntilMouseUp(Point start, void (^moved)(Point where))
+static Point trackUntilMouseUp(Point start)
 {
 	Point where = start;
 
-	for (;;)
-	{
-		MouseTrackingResult result = 0;
-		Point at;
-
-		if (TrackMouseLocation(NULL, &at, &result) != noErr)
-			break;
-		where = at;
-		if (result == kMouseTrackingMouseUp || result == kMouseTrackingUserCancelled)
-			break;
-		if (moved)
-			moved(where);
-	}
+	while (trackMouseStep(&where))
+		;
 	return where;
 }
 
@@ -3485,9 +4119,10 @@ void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect)
 		SelectWindow(window);
 
 	Rect origin = window->content;
-	Point end = trackUntilMouseUp(startPt, ^(Point where) {
-		MoveWindow(window, origin.left + (where.h - startPt.h), origin.top + (where.v - startPt.v), false);
-	});
+	Point end = startPt;
+
+	while (trackMouseStep(&end))
+		MoveWindow(window, origin.left + (end.h - startPt.h), origin.top + (end.v - startPt.v), false);
 
 	// Let go outside the limits: the window stays where it was
 	if (boundsRect && !PtInRect(end, boundsRect))
@@ -3502,7 +4137,7 @@ static Boolean trackBox(WindowRef window, Point start, int left)
 	Rect box = boxOf(window, left);
 
 	// The window system draws the frame, so the box is not highlighted while the button is down
-	Point end = trackUntilMouseUp(start, NULL);
+	Point end = trackUntilMouseUp(start);
 
 	return inRect(&box, end);
 }
@@ -3549,7 +4184,7 @@ long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
 		return 0;
 
 	long width = window->content.right - window->content.left, height = window->content.bottom - window->content.top;
-	Point end = trackUntilMouseUp(startPt, NULL);
+	Point end = trackUntilMouseUp(startPt);
 	long newWidth = width + (end.h - startPt.h), newHeight = height + (end.v - startPt.v);
 
 	if (bBox)
@@ -3608,26 +4243,72 @@ void DrawGrowIcon(WindowRef window)
 
 	// The pixels of the port are written directly, which is what leaves out its clip region. A pixel is gray, opaque,
 	// so the order of the channels does not matter.
-	PixMapHandle pixMap = GetPortPixMap(window->port);
+	PixMapHandle pixMap = _QDPortPixMap(window->port);
 	int width = window->content.right - window->content.left, height = window->content.bottom - window->content.top;
 
-	if (!pixMap || width < kGrowSize || height < kGrowSize || !LockPixels(pixMap))
+	if (!pixMap || width < kGrowSize || height < kGrowSize)
 		return;
 
-	unsigned char* base = (unsigned char*) GetPixBaseAddr(pixMap);
+	unsigned char* base = (unsigned char*) _QDPortOriginPixels(window->port);
 	long rowBytes = GetPixRowBytes(pixMap);
+	short depth = GetPixDepth(pixMap);
+	int bytes = depth / 8;
 
 	for (int y = 0; y < kGrowSize; y++)
 	{
-		unsigned char* row = base + (long) (height - kGrowSize + y) * rowBytes + (width - kGrowSize) * 4;
+		unsigned char* row = base + (long) (height - kGrowSize + y) * rowBytes + (width - kGrowSize) * bytes;
 
 		for (int x = 0; x < kGrowSize; x++)
 		{
-			row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = kIcon[y][x];
-			row[x * 4 + 3] = 0xFF;
+			unsigned char gray = kIcon[y][x];
+
+			if (depth == 32)
+			{
+				row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = gray;
+				row[x * 4 + 3] = 0xFF;
+			}
+			else if (depth == 16)
+			{
+				// 1-5-5-5 with the three channels the same, in the byte order of the port
+				unsigned short v = (unsigned short) ((gray >> 3) * 0x421);
+
+				if ((*pixMap)->pixelFormat == 0x4C353535)
+				{
+					row[x * 2] = v & 0xFF;
+					row[x * 2 + 1] = v >> 8;
+				}
+				else
+				{
+					row[x * 2] = v >> 8;
+					row[x * 2 + 1] = v & 0xFF;
+				}
+			}
+			else if (depth == 8)
+			{
+				// the entry of the port's table that is nearest to this gray
+				RGBColor color = { (UInt16) (gray << 8 | gray), (UInt16) (gray << 8 | gray), (UInt16) (gray << 8 | gray) };
+				CTabHandle table = (*pixMap)->pmTable;
+				long best = 0;
+				long long bestDistance = -1;
+
+				for (long i = 0; table && *table && i <= (*table)->ctSize; i++)
+				{
+					long long dr = (long long) (*table)->ctTable[i].rgb.red - color.red;
+					long long dg = (long long) (*table)->ctTable[i].rgb.green - color.green;
+					long long db = (long long) (*table)->ctTable[i].rgb.blue - color.blue;
+					long long distance = dr * dr + dg * dg + db * db;
+
+					if (bestDistance < 0 || distance < bestDistance)
+					{
+						bestDistance = distance;
+						best = i;
+					}
+				}
+				row[x] = (unsigned char) best;
+			}
 		}
 	}
-	UnlockPixels(pixMap);
+
 }
 
 #pragma mark Other
@@ -3682,6 +4363,7 @@ void HiliteWindow(WindowRef window, Boolean fHilite)
 		return;
 
 	window->hilited = fHilite != 0;
+	syncRecord(window);
 	if (fHilite && !window->active && window == FrontWindow() && canActivate(window))
 	{
 		window->active = true;

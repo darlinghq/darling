@@ -1,0 +1,104 @@
+# libX11, through libX11.dylib (src/native)
+library X11
+soname libX11.so.6
+import X11-common.hostinc
+# the prototypes of the input method callbacks, which Xlib passes as XIMProc (emu_hostlib32_thunks_x11.c)
+source typedef int (*emu_XIMPreeditStartProc)(XIC, XPointer, XPointer);
+source typedef void (*emu_XIMPreeditDrawProc)(XIC, XPointer, XIMPreeditDrawCallbackStruct*);
+source typedef void (*emu_XIMPreeditCaretProc)(XIC, XPointer, XIMPreeditCaretCallbackStruct*);
+type emu_XIMPreeditStartProc
+type emu_XIMPreeditDrawProc
+type emu_XIMPreeditCaretProc
+type XIMCallback
+type XIMProc
+type XIMStyles
+field struct _XIMText feedback count=length
+
+# events: the XEvent argument is written, or read
+fn XNextEvent 2:out
+fn XPeekEvent 2:out
+fn XWindowEvent 4:out
+fn XMaskEvent 3:out
+fn XCheckWindowEvent 4:out
+fn XCheckMaskEvent 3:out
+fn XCheckTypedEvent 3:out
+fn XCheckTypedWindowEvent 4:out
+fn XIfEvent 2:out
+fn XCheckIfEvent 2:out
+fn XPeekIfEvent 2:out
+fn XSendEvent 5:in
+fn XPutBackEvent 2:in
+fn XFilterEvent 1:in
+fn XLookupString 1:in 4:out
+fn Xutf8LookupString 2:in 5:out
+fn XmbLookupString 2:in 5:out
+fn XwcLookupString 2:in 3:out 3:count=4 5:out
+
+# out arguments
+fn XFetchName 3:out
+fn XGetClassHint 3:out
+fn XGetGeometry 3:out
+fn XGetInputFocus 2:out
+fn XGetWindowAttributes 3:out
+fn XGetWMClientMachine 3:out
+fn XGetWMName 3:out
+fn XGetTextProperty 3:out
+fn XQueryPointer 3:out 4:out
+fn XQueryTree 3:out 4:out 5:out 5:countp=6
+fn XTranslateCoordinates 8:out
+fn XStringListToTextProperty 1:in 1:count=2 3:out
+fn XkbTranslateKeyCode 5:out
+fn XGetVisualInfo 3:in ret:countp=4
+fn XListPixmapFormats ret:countp=2
+fn XGetWMProtocols 3:out 3:countp=4
+
+# in arguments
+fn XSetClassHint 3:in
+fn XSetWMClientMachine 3:in
+fn XSetWMName 3:in
+fn XSetTextProperty 3:in
+fn XSetWMHints 3:in
+fn XSetWMNormalHints 3:in
+fn XSetWMSizeHints 3:in
+fn XSetWMProtocols 3:in 3:count=4
+fn XInternAtoms 2:in 2:count=3 5:out 5:count=3
+fn XRestackWindows 2:in 2:count=3
+
+# arrays of the given length (an argument): their elements are the same bytes for i386 code, but not for ppc code,
+# whose byte order differs, so all of them are converted
+fn XGetAtomNames 2:in 2:count=3 4:out 4:count=3
+fn XSetWMColormapWindows 3:in 3:count=4
+fn XAddHosts 2:in 2:count=3
+fn XRemoveHosts 2:in 2:count=3
+fn XAllocColorCells 4:out 4:count=5 6:out 6:count=7
+fn XAllocColorPlanes 4:out 4:count=5
+fn XChangeKeyboardMapping 4:in 4:count=3*5
+fn XDrawArcs 4:in 4:count=5
+fn XFillArcs 4:in 4:count=5
+fn XDrawLines 4:in 4:count=5
+fn XDrawPoints 4:in 4:count=5
+fn XDrawRectangles 4:in 4:count=5
+fn XDrawSegments 4:in 4:count=5
+fn XFillPolygon 4:in 4:count=5
+fn XFillRectangles 4:in 4:count=5
+fn XDrawText 6:in 6:count=7
+fn XDrawText16 6:in 6:count=7
+fn XmbDrawText 6:in 6:count=7
+fn XwcDrawText 6:in 6:count=7
+fn Xutf8DrawText 6:in 6:count=7
+fn XFreeColors 3:in 3:count=4
+fn XQueryColors 3:inout 3:count=4
+fn XStoreColors 3:in 3:count=4
+fn XRebindKeysym 3:in 3:count=4
+fn XRotateWindowProperties 3:in 3:count=4
+fn XSetClipRectangles 5:in 5:count=6
+fn XwcTextEscapement 2:in 2:count=3
+fn XwcTextExtents 2:in 2:count=3 4:out 5:out
+fn XwcTextPerCharExtents 2:in 2:count=3 4:out 4:count=6 5:out 5:count=6 7:out 8:out 9:out
+fn XmbTextPerCharExtents 4:out 4:count=6 5:out 5:count=6 7:out 8:out 9:out
+fn Xutf8TextPerCharExtents 4:out 4:count=6 5:out 5:count=6 7:out 8:out 9:out
+fn XwcDrawString 7:in 7:count=8
+fn XwcDrawImageString 7:in 7:count=8
+fn XPolygonRegion 1:in 1:count=2
+fn XSetIconSizes 3:in 3:count=4
+fn XSetRGBColormaps 3:in 3:count=4

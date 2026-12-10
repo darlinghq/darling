@@ -40,9 +40,16 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #if DARLING_EMU
 #include "../emu/emu_bridge.h"
 #include "../emu/emu_guest_alloc32.h"
+// Which guest the program is (emulated_i386, emulated_ppc); every guest architecture uses it
 extern struct load_results mldr_load_results;
 #endif
+#if DARLING_EMU_COMPAT32
+#include "../emu/emu_compat32.h"
+#endif
 #include "thread_stack.h"
+#if DARLING_EMU_GUEST_PPC
+#include "../emu/ppc/emu_ppc.h"
+#endif
 #if defined(__aarch64__)
 #include <stddef.h>
 #include <linux/rseq.h>
@@ -134,6 +141,16 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	//
 	// otherwise, allocate them ourselves
 	bool allocated_stack = pth == NULL || args.is_workqueue;
+#if DARLING_EMU_GUEST_PPC
+	if (allocated_stack && mldr_load_results.emulated_ppc) {
+		// The thread object would have to be made in the PowerPC layout of libpthread's: the ppc slice has no
+		// workqueue threads, and libpthread passes the object of every other thread it creates.
+		fprintf(stderr, "mldr: a PowerPC program cannot have workqueue threads\n");
+		pthread_attr_destroy(&attr);
+		errno = ENOTSUP;
+		return NULL;
+	}
+#endif
 	if (allocated_stack) {
 #if DARLING_EMU_GUEST_I386
 		if (mldr_load_results.emulated_i386)
@@ -177,11 +194,26 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	// block it, but a thread can only handle signals once it has checked in with
 	// darlingserver. Start the thread with all signals blocked, so that until then
 	// they go to other threads (or stay pending); it takes our mask afterwards.
+#if DARLING_EMU_COMPAT32
+	// called from guest code: its mask is the thread's, less the signals that wait to be delivered in guest code
+	uint64_t guest_mask;
+	const bool have_guest_mask = mldr_load_results.emulated_i386 && emu_compat32_guest_sigmask(&guest_mask);
+#endif
 	sigset_t all;
 	sigfillset(&all);
 	pthread_sigmask(SIG_SETMASK, &all, &args.sigmask);
+	const sigset_t own_mask = args.sigmask;
+#if DARLING_EMU_COMPAT32
+	if (have_guest_mask) {
+		sigemptyset(&args.sigmask);
+		for (int sig = 1; sig <= 64; sig++) {
+			if (guest_mask & (1ULL << (sig - 1)))
+				sigaddset(&args.sigmask, sig);
+		}
+	}
+#endif
 	int create_error = pthread_create(&nativeLibcThread, &attr, darling_thread_entry, &args);
-	pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
+	pthread_sigmask(SIG_SETMASK, &own_mask, NULL);
 	pthread_attr_destroy(&attr);
 
 	if (create_error != 0) {
@@ -230,9 +262,10 @@ static void* darling_thread_entry(void* p)
 
 	// guard the new RPC FD
 	void* tsd_base = &dthread->tsd[0];
-#if DARLING_EMU_GUEST_I386
+#if DARLING_EMU_GUEST32
+	// the TSD is at the same offset in the i386 and the ppc thread object
 	dthread32_t dthread32 = (dthread32_t)args.pth;
-	if (mldr_load_results.emulated_i386)
+	if (mldr_emulated32(&mldr_load_results))
 		tsd_base = &dthread32->tsd[0];
 #endif
 #if DARLING_EMU_GUEST_X86_64
@@ -259,6 +292,11 @@ static void* darling_thread_entry(void* p)
 	}
 
 	int thread_self_port = args.callbacks->thread_self_trap();
+#if DARLING_EMU_GUEST_PPC
+	if (mldr_load_results.emulated_ppc)
+		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = __builtin_bswap32((uint32_t)thread_self_port);
+	else
+#endif
 #if DARLING_EMU_GUEST_I386
 	if (mldr_load_results.emulated_i386)
 		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (uint32_t)thread_self_port;
@@ -267,6 +305,11 @@ static void* darling_thread_entry(void* p)
 		dthread->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = (void*)(intptr_t)thread_self_port;
 	args.port = thread_self_port;
 
+#if DARLING_EMU_COMPAT32
+	// args.sigmask is the mask of the thread's guest code, which keeps the C library's own signals blocked
+	if (mldr_load_results.emulated_i386)
+		emu_compat32_adopt_guest_sigmask(&args.sigmask);
+#endif
 	pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
 
 	__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
@@ -274,8 +317,8 @@ static void* darling_thread_entry(void* p)
 	if (setjmp(t_jmpbuf))
 	{
 		// Terminate the Linux thread
-#if DARLING_EMU_GUEST_I386
-		if (mldr_load_results.emulated_i386)
+#if DARLING_EMU_GUEST32
+		if (mldr_emulated32(&mldr_load_results))
 			emu_guest32_host_munmap(t_freeaddr, t_freesize);
 		else
 #endif
@@ -297,6 +340,11 @@ static void* darling_thread_entry(void* p)
 		emu_start_darling_thread32(args.pth, args.port, args.real_entry_point, args.arg1, args.arg2, args.arg3,
 			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr);
 #endif
+#if DARLING_EMU_GUEST_PPC
+	if (mldr_load_results.emulated_ppc)
+		emu_ppc_start_darling_thread(args.pth, args.port, args.real_entry_point, args.arg1, args.arg2, args.arg3,
+			(uintptr_t)args.entry_point, (uintptr_t)stack_ptr, (uintptr_t)tsd_base);
+#endif
 
 	// No additional function calls should occur beyond this point. Otherwise, we will risk our
 	// registers being call-clobbered. I recommend reading the following doc for more details:
@@ -315,8 +363,6 @@ static void* darling_thread_entry(void* p)
 	register uintptr_t arg4 asm("x3") = args.arg1;
 	register uintptr_t arg5 asm("x4") = args.arg2;
 	register uintptr_t arg6 asm("x5") = args.arg3;
-#elif __i386__
-	uintptr_t arg3 = args.real_entry_point;
 #endif
 
 	if (arg3 == 0) {
@@ -351,32 +397,6 @@ static void* darling_thread_entry(void* p)
 
 		// Function arguments in x0-x5
 		"r"(arg1),"r"(arg2),"r"(arg3),"r"(arg4),"r"(arg5),"r"(arg6),
-
-		[entry_point] "r"(args.entry_point),
-		[stack_ptr] "r"(stack_ptr)
-	);
-#elif defined(__i386__) // args in eax, ebx, ecx, edx, edi, esi
-	__asm__ __volatile__ (
-		// Zero out the frame base register.
-		"xorl %%ebp, %%ebp\n"
-		// Switch to the new stack.
-		"movl %[stack_ptr], %%esp\n"
-		// Make sure stack is 16 aligned (before we push the fake return address)
-		"sub $8, %%esp\n"
-		// Unlike x86_64, all function arguments must be stored in the stack
-		"pushl   16(%[args])\n"		// 6th argument | args.arg3
-		"pushl   12(%[args])\n"		// 5th argument | args.arg2
-		"pushl   8(%[args])\n"		// 4th argument | args.arg1
-		"pushl   %[arg3]\n"			// 3rd argument | args3
-		"pushl   20(%[args])\n"		// 2nd argument | args.port
-		"pushl   28(%[args])\n"		// 1st argument | args.pth
-		// Push a fake return address.
-		"pushl $0\n"
-		// Jump to the entry point.
-		"jmp *%[entry_point]" ::
-
-		// Function arguments to push to the stack.
-		[args] "r"(&args), [arg3]"r"(arg3),
 
 		[entry_point] "r"(args.entry_point),
 		[stack_ptr] "r"(stack_ptr)

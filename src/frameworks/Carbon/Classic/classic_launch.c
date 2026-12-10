@@ -1,0 +1,491 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "classic_launch.h"
+#include "classic_toolbox.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "../LaunchCFMApp/cfm_resfork.h"
+#include "classic_gestalt.h"
+#include "classic_internal.h"
+#ifdef CLASSIC_RUN_LOOP
+#include "classic_run.h"
+#include "classic_init.h"
+#include "classic_menus.h"
+#include "classic_scrap.h"
+#include "classic_qd_carbon.h"
+#endif
+
+#define NAME_MAX_BYTES 31  /* CurApName is a Str31 */
+
+struct launch_io {
+	const struct cfm_host *host;
+	FILE *err;
+	const char *path;
+};
+
+/* Snapshot of CarbonCore's current resource file and ResError taken before cfm_resfork_open, so CLASSIC_LAUNCH_NOT_CLASSIC
+   and early errors close any fork opened here and leave CurResFile and ResErr untouched. */
+struct res_guard {
+	int16_t (*cur)(void);
+	int16_t (*err)(void);
+	void (*set_err)(int16_t);
+	void (*use)(int16_t);
+	void (*close)(int16_t);
+	int16_t prev_ref, prev_err;
+};
+
+/* 24-bit addressing: the 1-bit screen (qd.screenBits.baseAddr, a direct write to it) is a block of the display's own mapping above
+   16 MiB, which the program cannot address, so the block goes in a region below 16 MiB that CoreGraphics is asked to use instead
+   (_CGSDisplaySetFramebufferMemory). The region is the size of the 1-bit block: Inside Macintosh gives the rows a whole number of
+   16-bit words. Nothing happens where the routines are not there (the host tests) or the display has no size. */
+static void place_screen_block(const struct classic_host *ch, const struct cfm_host *host)
+{
+	typedef uint32_t (*display_fn)(void);
+	typedef size_t (*size_fn)(uint32_t);
+	typedef int32_t (*set_fn)(uint32_t, void *, size_t);
+	display_fn main_display;
+	size_fn wide, high;
+	set_fn place;
+	struct classic_region screen;
+	struct classic_error e = { 0 };
+	uint32_t display;
+	uint64_t length;
+
+	if (!host->find_routine)
+		return;
+	main_display = (display_fn)host->find_routine(host->ctx, "CGMainDisplayID");
+	wide = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsWide");
+	high = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsHigh");
+	place = (set_fn)host->find_routine(host->ctx, "_CGSDisplaySetFramebufferMemory");
+	if (!main_display || !wide || !high || !place)
+		return;
+	display = main_display();
+	length = (uint64_t)((wide(display) + 15) / 16 * 2) * high(display);
+	if (length == 0 || length > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)length, &screen, &e))
+		return;
+	place(display, screen.host, screen.length);
+}
+
+static void res_guard_save(struct res_guard *g, const struct cfm_host *host)
+{
+	memset(g, 0, sizeof *g);
+	g->prev_ref = -1;
+	if (!host->find_routine)
+		return;
+	g->cur = (int16_t (*)(void))host->find_routine(host->ctx, "CurResFile");
+	g->err = (int16_t (*)(void))host->find_routine(host->ctx, "ResError");
+	g->set_err = (void (*)(int16_t))host->find_routine(host->ctx, "LMSetResErr");
+	g->use = (void (*)(int16_t))host->find_routine(host->ctx, "UseResFile");
+	g->close = (void (*)(int16_t))host->find_routine(host->ctx, "CloseResFile");
+	if (g->cur)
+		g->prev_ref = g->cur();
+	if (g->err)
+		g->prev_err = g->err();
+}
+
+static void res_guard_restore(const struct res_guard *g, int close_opened)
+{
+	int16_t now = g->cur ? g->cur() : -1;
+
+	if (close_opened && g->close && now != -1 && now != g->prev_ref)
+		g->close(now);
+	if (g->use && g->cur && g->cur() != g->prev_ref)
+		g->use(g->prev_ref);
+	if (g->set_err)
+		g->set_err(g->prev_err);
+}
+
+static int io_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct launch_io *io = ctx;
+
+	return io->host->map(io->host->ctx, length, host, address);
+}
+
+static void io_low(void *ctx)
+{
+	struct launch_io *io = ctx;
+
+	if (io->host->place_low)
+		io->host->place_low(io->host->ctx);
+}
+
+static void io_warn(void *ctx, const char *message)
+{
+	struct launch_io *io = ctx;
+
+	fprintf(io->err, "LaunchCFMApp: %s: warning: %s\n", io->path, message);
+}
+
+static int fail(struct launch_io *io, const char *what)
+{
+	fprintf(io->err, "LaunchCFMApp: %s: %s\n", io->path, what);
+	return CLASSIC_EXIT_FAILURE;
+}
+
+static int res_get(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length)
+{
+	return classic_carbon_host_get_resource(ctx, type, id, data, length);
+}
+
+static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
+{
+	struct classic_launch *l = ctx;
+
+	return classic_image_at(&l->img, address, length);
+}
+
+/* 24-bit addressing: a CODE resource is read in place by Carbon, above 16 MiB, so the segment is a copy in the zone, a nonrelocatable
+   block (the jump table points into it) that UnloadSeg gives back */
+static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
+{
+	const uint8_t *data;
+	uint32_t size, at;
+
+	if (!classic_carbon_host_get_resource(&l->carbon, CLASSIC_RES_CODE, id, &data, &size) || size == 0)
+		return 0;
+	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
+	if (!at)
+		return 0;
+	if (l->ncode == l->capcode) {
+		size_t cap = l->capcode ? l->capcode * 2 : 16;
+		struct classic_code_block *n = realloc(l->code, cap * sizeof *n);
+
+		if (!n) {
+			classic_zone_dispose_ptr(l->mem.zone, at);
+			return 0;
+		}
+		l->code = n;
+		l->capcode = cap;
+	}
+	l->code[l->ncode++] = (struct classic_code_block){ id, at };
+	*host = cg_host(&l->env, at);
+	memcpy(*host, data, size);
+	*address = at;
+	*length = size;
+	return 1;
+}
+
+static int seg_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
+{
+	struct classic_launch *l = ctx;
+
+	if (l->mem.zone)
+		return seg_load_copy(l, id, host, address, length);
+	return classic_carbon_host_load_code(&l->carbon, id, l->img.address_limit, host, address, length);
+}
+
+static void seg_release(void *ctx, int16_t id)
+{
+	struct classic_launch *l = ctx;
+	size_t i;
+
+	if (l->mem.zone) {
+		for (i = 0; i < l->ncode; i++)
+			if (l->code[i].id == id) {
+				classic_zone_dispose_ptr(l->mem.zone, l->code[i].at);
+				l->code[i] = l->code[--l->ncode];
+				break;
+			}
+		return;
+	}
+
+	classic_carbon_host_release_code(&l->carbon, id);
+}
+
+/* DARLING_M68K_MODEL: a number from enum classic_model, exactly. */
+static int model_from_env(enum classic_model *model, char *why, size_t cap)
+{
+	static const enum classic_model all[] = { CLASSIC_MODEL_68000, CLASSIC_MODEL_68010, CLASSIC_MODEL_68020, CLASSIC_MODEL_68030,
+		CLASSIC_MODEL_68040 };
+	const char *v = getenv(CLASSIC_MODEL_ENV);
+	char name[8];
+	size_t i;
+
+	if (!v) {
+		*model = CLASSIC_DEFAULT_MODEL;
+		return 1;
+	}
+	for (i = 0; i < sizeof all / sizeof all[0]; i++) {
+		snprintf(name, sizeof name, "%d", (int)all[i]);
+		if (!strcmp(v, name)) {
+			*model = all[i];
+			return 1;
+		}
+	}
+	snprintf(why, cap, "%s=\"%.40s\" is not a CPU model: use 68000, 68010, 68020, 68030 or 68040", CLASSIC_MODEL_ENV, v);
+	return 0;
+}
+
+/* CurApName: the file name as Mac OS Roman bytes. The host's UTF-8 is not converted: a byte over 0x7F is replaced by '?', and a name
+   over 31 bytes is cut (GUESS C51), both with a warning. */
+static void app_name(const char *path, char out[NAME_MAX_BYTES + 1], struct launch_io *io)
+{
+	const char *base = strrchr(path, '/'), *p;
+	size_t n = 0;
+	int replaced = 0;
+
+	base = base ? base + 1 : path;
+	for (p = base; *p && n < NAME_MAX_BYTES; p++, n++) {
+		replaced |= (unsigned char)*p > 0x7F;
+		out[n] = (unsigned char)*p > 0x7F ? '?' : *p;
+	}
+	out[n] = 0;
+	if (*p)
+		io_warn(io, "the file name is over 31 bytes: CurApName is cut to its first 31");
+	if (replaced)
+		io_warn(io, "the file name has non-ASCII characters: CurApName shows them as '?'");
+}
+
+void classic_launch_free(struct classic_launch *l)
+{
+#ifdef CLASSIC_RUN_LOOP
+	classic_grafport_free(&l->qd);
+	classic_grafport_install(NULL);
+#endif
+	if (l->set_record_heap)
+		l->set_record_heap(NULL);
+	if (l->mem.carbon)
+		classic_mem_install(NULL);
+	free(l->code);
+	classic_mem_free(&l->mem);
+	classic_segload_free(&l->seg);
+	classic_image_free(&l->img);
+	if (l->opened_res_ref > 0)
+		classic_carbon_host_close_res_file(&l->carbon, l->opened_res_ref);
+	memset(l, 0, sizeof *l);
+}
+
+int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
+	FILE *err)
+{
+	struct launch_io io = { host, err, path };
+	struct classic_host ch = { &io, io_map, io_warn, io_low };
+	struct classic_res res = { &l->carbon, res_get };
+	struct classic_segio segio = { l, seg_at, seg_load, seg_release };
+	struct classic_options opt = { 0 };
+	struct res_guard guard;
+	struct classic_error e;
+	enum cfm_resfork_status rfs;
+	enum classic_kind kind;
+	const uint8_t *code0;
+	uint32_t code0_length;
+	int16_t cur_ref;
+	char name[NAME_MAX_BYTES + 1], why[CLASSIC_ERROR_MESSAGE];
+
+	memset(l, 0, sizeof *l);
+	l->opened_res_ref = -1;
+	res_guard_save(&guard, host);
+	rfs = cfm_resfork_open(path, file, host, why, sizeof why);
+	if (rfs == CFM_RESFORK_NONE) {
+		res_guard_restore(&guard, 0);
+		return CLASSIC_LAUNCH_NOT_CLASSIC;
+	}
+	if (rfs == CFM_RESFORK_FAILED) {
+		res_guard_restore(&guard, 1);
+		return fail(&io, why);
+	}
+	if (classic_carbon_host_bind(&l->carbon, host, &e) || classic_kind(&res, &kind, &e)) {
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	/* a resource fork with no CODE 0 is a document, not an application: close it and restore CurResFile and ResErr */
+	if (kind != CLASSIC_KIND_CODE || !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)) {
+		res_guard_restore(&guard, 1);
+		return CLASSIC_LAUNCH_NOT_CLASSIC;
+	}
+	if (!model_from_env(&l->model, why, sizeof why)) {
+		res_guard_restore(&guard, 1);
+		return fail(&io, why);
+	}
+	cur_ref = l->carbon.carbon.cur_res_file(l->carbon.carbon.ctx);
+	app_name(path, name, &io);
+	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res,
+		.addressing = getenv(CLASSIC_ADDRESSING_ENV) };
+	if (classic_build_image(&ch, &opt, &l->img, &e)
+		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
+		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	if (classic_gestalt_init(kind, l->model)) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, "the Gestalt answers do not know the CPU model");
+	}
+	l->carbon.address_limit = l->img.address_limit;
+	l->env = (struct classic_glue_env){ .base = NULL, .lowmem = l->img.lowmem.address,  /* a guest address is a host address */
+		.addr_mask = l->img.addr24 ? 0x00FFFFFFu : 0 };
+	if (l->img.addr24) {
+		/* the heap is a zone below 16 MiB: the partition and room above it for SetApplLimit */
+		struct classic_region zone;
+		uint64_t want = (uint64_t)l->img.partition_size + CLASSIC_ZONE_HEADROOM;
+
+		if (want > UINT32_MAX || classic_map(&ch, l->img.address_limit, (uint32_t)want, &zone, &e)
+			|| classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e)) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message[0] ? e.message : "the application zone does not fit below 16 MiB");
+		}
+	} else if (classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	l->mem.rh.ops = &l->carbon.res;
+	classic_mem_seam(&l->mem, &l->seam);
+	l->opened_res_ref = cur_ref != guard.prev_ref ? cur_ref : -1;
+	classic_mem_install(&l->mem);
+	/* the records the frameworks make for the program (windows, ports, pixels, region handles) are in the zone as well */
+	if (l->mem.zone && host->find_routine) {
+		struct classic_record_heap heap;
+		void (*set_heap)(const struct classic_record_heap *) = (void (*)(const struct classic_record_heap *))
+			host->find_routine(host->ctx, "_MemorySetRecordHeap");
+
+		if (set_heap && classic_mem_record_heap(&l->mem, &heap)) {
+			set_heap(&heap);
+			l->set_record_heap = set_heap;
+		}
+	}
+	if (l->img.addr24)
+		place_screen_block(&ch, host);
+	else if (host->find_routine)
+		cfm_host_window_ports_on_screen(host);
+	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
+	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
+	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
+	l->carbon.carbon.set_res_error(l->carbon.carbon.ctx, 0);
+	classic_mirror_init(&l->mirror, &l->carbon.carbon, &l->lm, &l->mem);
+#ifdef CLASSIC_RUN_LOOP
+	/* the application's QuickDraw ports: shadow records over Darling's QuickDraw, which InitGraf points at the application's globals */
+	if (classic_grafport_init(&l->qd, classic_qd_carbon_host(), &l->seam, &l->env, &e) != CLASSIC_OK) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	classic_grafport_install(&l->qd);
+	classic_mirror_attach_qd(&l->mirror, &l->qd);
+	l->mirror.menus_before = classic_menus_before;
+	l->mirror.menus_after = classic_menus_after;
+	classic_menus_bind(l->img.lowmem.host);
+	classic_scrap_bind(l->img.lowmem.host);
+	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
+#endif
+	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
+		classic_zone_publish(l->mem.zone);
+	return 0;
+}
+
+#ifndef CLASSIC_RUN_LOOP
+static void report(const struct classic_launch *l, struct launch_io *io)
+{
+	const struct classic_image *img = &l->img;
+	uint32_t below = img->a5 - img->world.address;
+
+	fprintf(io->err, "LaunchCFMApp: %s: classic 68k application, CPU model %d\n", io->path, (int)l->model);
+	fprintf(io->err, "LaunchCFMApp: %s: A5 0x%08x, %u bytes of globals below it, jump table of %u bytes at %u(A5), start 0x%08x\n",
+		io->path, img->a5, below, img->jt_length, img->jt_offset, img->pc);
+	fprintf(io->err, "LaunchCFMApp: %s: stack 0x%08x to 0x%08x, ApplLimit 0x%08x\n", io->path, img->stack.address, img->stack_base,
+		img->appl_limit);
+	fprintf(io->err, "LaunchCFMApp: %s: partition %u bytes (minimum %u), SIZE flags 0x%04x\n", io->path, img->partition_size,
+		img->partition_min, img->size_flags);
+	fprintf(io->err, "LaunchCFMApp: %s: low memory at 0x%08x, dispatcher at 0x%08x, %u native stubs at 0x%08x\n", io->path,
+		img->lowmem.address, img->dispatcher, img->nstubs, img->native_base);
+}
+
+#endif
+
+/* The generated list's address of a low-memory global, for the classic Toolbox state (classic_toolbox.h) */
+static int resolve_lowmem(const char *name, uint32_t size, uint32_t *address)
+{
+	struct classic_error e;
+
+	return classic_lowmem_address(name, size, address, &e) == CLASSIC_OK;
+}
+
+/* The Window Manager's list of windows changed (a WindowPtr is the window's address, which is 32 bits in a PowerPC process) */
+static void window_list_changed(uint32_t front)
+{
+	classic_tb_note_window_list(classic_tb_process(), front);
+}
+
+int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
+{
+	const char *why;
+
+	struct classic_error e;
+	uint8_t *block;
+	uint32_t address;
+	const char *base = strrchr(path, '/');
+
+	if (host->register_lowmem == NULL)
+		return 1;
+	base = base != NULL ? base + 1 : path;
+	if (!host->map(host->ctx, CLASSIC_LOWMEM_SIZE, &block, &address)) {
+		fprintf(err, "LaunchCFMApp: %s: cannot map the low-memory block\n", path);
+		return 0;
+	}
+	memset(&e, 0, sizeof e);
+	/* a name longer than a Mac file name's 31 bytes is cut, as CurApName of the Toolbox calls is */
+	{
+		char name[32];
+
+		snprintf(name, sizeof name, "%s", base);
+		if (classic_lowmem_fill_process(block, name, &e) != CLASSIC_OK) {
+			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
+			return 0;
+		}
+	}
+	/* SoundBase points to the main sound buffer of the Sound Driver, 370 words that a classic program fills with samples (an 8-bit sample in the
+	   high byte of each word) or with silence, whatever Sound Manager it uses; the buffer is one page, filled with 0x80, the silence of 8-bit unsigned
+	   samples (Inside Macintosh: Sound, the sound buffers) */
+	{
+		uint8_t *buffer;
+		uint32_t buffer_at;
+
+		if (!host->map(host->ctx, CFM_PAGE_SIZE, &buffer, &buffer_at)) {
+			fprintf(err, "LaunchCFMApp: %s: cannot map the main sound buffer\n", path);
+			return 0;
+		}
+		memset(buffer, 0x80, CFM_PAGE_SIZE);
+		if (classic_lowmem_set_sound_base(block, buffer_at, &e) != CLASSIC_OK) {
+			fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
+			return 0;
+		}
+	}
+	/* the window is the one backing store of the globals the classic Toolbox state owns (CurDirStore, WindowList, TheZone ...) */
+	if ((why = classic_tb_bind_lowmem(classic_tb_process(), block, resolve_lowmem)) != NULL) {
+		fprintf(err, "LaunchCFMApp: %s: %s\n", path, why);
+		return 0;
+	}
+	if (!host->register_lowmem(host->ctx, address, CLASSIC_LOWMEM_SIZE)) {
+		fprintf(err, "LaunchCFMApp: %s: cannot register the low-memory window\n", path);
+		return 0;
+	}
+	/* WindowList in low memory follows the Window Manager's list of windows, which a program reads without a call */
+	if (host->observe_windows != NULL)
+		host->observe_windows(host->ctx, window_list_changed);
+	return 1;
+}
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+{
+	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
+	struct launch_io io = { host, err, path };
+	int status;
+
+	classic_launch_free(&state);
+	status = classic_launch_prepare(&state, path, file, host, err);
+	if (status != 0)
+		return status;
+#ifdef CLASSIC_RUN_LOOP
+	/* the launcher's process is the application's: the run loop's status is the process's exit status */
+	return classic_run(&state, host, path, err);
+#else
+	report(&state, &io);
+	fprintf(err, "LaunchCFMApp: %s: 68k run loop not built yet (task L5b)\n", path);
+	return CLASSIC_EXIT_RUN_LOOP_PENDING;
+#endif
+}

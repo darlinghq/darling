@@ -9,7 +9,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-void emu_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_stat64* guest)
+void emu_stat_host_to_i386(const struct emu_host_kernel_stat* host, struct i386_stat64* guest)
 {
 	memset(guest, 0, sizeof(*guest));
 	guest->st_dev = host->st_dev;

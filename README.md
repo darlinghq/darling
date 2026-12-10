@@ -41,6 +41,8 @@ an AppKit implementation and an initial Metal backend powered by Vulkan translat
 
 The code of Darling is licensed under [GNU GPL 3.0](https://github.com/darlinghq/darling/blob/master/LICENSE). Individual submodules may be licensed differently, as indicated within each of them.
 
+The 68k engine that runs classic Mac OS applications builds on [Moira](https://github.com/dirkwhoffmann/Moira), a Motorola 68000 to 68040 emulator by Dirk W. Hoffmann, licensed under the MIT License (its floating-point code includes excerpts of SoftFloat, BSD-3-Clause).
+
 ## Install
 
 Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases).
@@ -56,6 +58,23 @@ For a list of community packages, see the [Community Packages](https://docs.darl
 ## Build Instructions
 
 For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-instructions.html).
+
+### Swift toolchain (Combine.framework and the other Swift overlays)
+
+`Combine.framework` and the other Swift SDK overlays (`libswiftFoundation`, `libswiftDispatch`, CryptoKit and more) are built from the `src/external/swift` submodule with a Linux Swift toolchain. Without one, CMake configures with a warning, skips all of them, and the install has no `/System/Library/Frameworks/Combine.framework`: applications that link Combine then fail to start with `Library not loaded: /System/Library/Frameworks/Combine.framework/Versions/A/Combine`.
+
+- Install the Linux Swift release named in `src/external/swift/version.txt` (6.3 or newer is accepted), for example `swift-6.3.3-RELEASE-debian12.tar.gz` (`-debian12-aarch64` on aarch64) from [swift.org](https://www.swift.org/install/linux/) (the archives are at [download.swift.org](https://download.swift.org)), unpack it and configure with `-DSWIFT_TOOLCHAIN=<unpacked directory>`. Without that option, `$SWIFT_TOOLCHAIN`, `/opt/swift-*`, `/usr/local/swift*` and `PATH` are searched.
+- Initialise the `src/external/swift-foundation` and `src/external/swift-cmark` submodules, which the Foundation overlay needs.
+- `-DSWIFT_TOOLCHAIN_REQUIRED=ON` turns the warning into a configure error, for scripted and CI builds. `-DSWIFT_TOOLCHAIN=OFF` skips the overlays on purpose, without a warning.
+- The build never downloads anything: neither the toolchain nor sources. Everything it compiles is in a submodule.
+
+### SwiftUI.framework
+
+`SwiftUI.framework` is built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build for exactly one 64-bit architecture (x86_64 or arm64). `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
+
+### PowerPC programs
+
+On x86_64 hosts, Darling can also run 32-bit PowerPC programs. Configure with `-DDARLING_PPC=ON -DDARLING_PPC_TOOLCHAIN=<toolchain directory> "-DDARLING_EMU_GUESTS=i386;ppc"`; both options are needed. The ppc slice of the libraries is compiled with a GCC cross toolchain: a prebuilt GCC 16.2 `powerpc-apple-darwin8` toolchain for x86_64 Linux (a vanilla GCC build, no extra patches) can be downloaded [here](https://drive.google.com/file/d/1ZdFJiaKQojiN4alG930mXuwp7lJQrL31/view?usp=drivesdk). See [PowerPC (ppc) Programs](https://docs.darlinghq.org/build-instructions.html#powerpc-ppc-programs) in the build instructions for details.
 
 ## Usage
 

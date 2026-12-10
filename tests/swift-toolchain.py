@@ -54,7 +54,7 @@ class SwiftToolchainTests(unittest.TestCase):
             "printf '%s\\n' 'Swift version 6.4.2'\n")
         proxy.chmod(0o755)
 
-    def detect(self, override=None, search_path=None):
+    def detect(self, override=None, search_path=None, options=(), returncode=0):
         result = self.root / 'result.txt'
         script = self.root / 'probe.cmake'
         script.write_text(
@@ -65,12 +65,17 @@ class SwiftToolchainTests(unittest.TestCase):
         command = [CMAKE, '-DCMAKE_PROGRAM_PATH=' + str(search_path or self.bin)]
         if override is not None:
             command.append('-DSWIFT_TOOLCHAIN=' + str(override))
+        command += ['-D' + option for option in options]
         command += ['-P', str(script)]
         env = dict(os.environ)
         env.pop('SWIFT_TOOLCHAIN', None)
         env['PATH'] = str(self.bin) + os.pathsep + env.get('PATH', '')
         run = subprocess.run(command, cwd=self.root, env=env, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.output = ' '.join(run.stdout.split())
+        if returncode:
+            self.assertNotEqual(run.returncode, 0, run.stdout)
+            return None
         self.assertEqual(run.returncode, 0, run.stdout)
         values = result.read_text().splitlines()
         self.assertEqual(len(values), 4, run.stdout)
@@ -152,6 +157,47 @@ class SwiftToolchainTests(unittest.TestCase):
     def test_missing_selected_compiler_is_rejected(self):
         self.compiler.unlink()
         self.assertEqual(self.detect()[0], 'FALSE')
+
+    def expect_skip_warning(self):
+        # What a user who ends up without Combine.framework has to learn from the configure output
+        self.assertIn('CMake Warning', self.output)
+        for text in ('Combine.framework', 'Library not loaded', '-DSWIFT_TOOLCHAIN=<unpacked directory>',
+                     'https://download.swift.org', 'swift-6.3.3-RELEASE-debian12.tar.gz',
+                     'src/external/swift-foundation', 'src/external/swift-cmark', '-DSWIFT_TOOLCHAIN=OFF',
+                     '-DSWIFT_TOOLCHAIN_REQUIRED=ON'):
+            self.assertIn(text, self.output)
+        # Nothing is downloaded by the build: the message tells where to get the toolchain, not an option that fetches it
+        self.assertNotIn('SWIFT_TOOLCHAIN_DOWNLOAD', self.output)
+
+    def test_skipped_overlays_warn_about_combine(self):
+        absent = self.root / 'absent'
+        self.assertEqual(self.detect(override=absent)[0], 'FALSE')
+        self.expect_skip_warning()
+        self.assertIn('no swiftc under SWIFT_TOOLCHAIN=' + str(absent), self.output)
+        self.write_compiler('6.2.3')
+        self.assertEqual(self.detect(override=self.toolchain)[0], 'FALSE')
+        self.expect_skip_warning()
+        self.assertIn('6.3 or newer is required', self.output)
+
+    def test_found_toolchain_does_not_warn(self):
+        self.expect_selected(self.detect(override=self.toolchain))
+        self.assertNotIn('Warning', self.output)
+        self.assertNotIn('Combine', self.output)
+        self.assertIn('the Swift SDK overlays will be built', self.output)
+
+    def test_disabled_overlays_state_the_consequence_without_a_warning(self):
+        self.assertEqual(self.detect(override='OFF'), ['FALSE', '', '', ''])
+        self.assertNotIn('Warning', self.output)
+        self.assertIn('Combine.framework', self.output)
+
+    def test_required_toolchain_is_an_error_when_overlays_would_be_skipped(self):
+        required = ['SWIFT_TOOLCHAIN_REQUIRED=ON']
+        for override in (self.root / 'absent', 'OFF'):
+            with self.subTest(override=override):
+                self.detect(override=override, options=required, returncode=1)
+                self.assertIn('CMake Error', self.output)
+                self.assertIn('Combine.framework', self.output)
+        self.expect_selected(self.detect(override=self.toolchain, options=required))
 
 
 if __name__ == '__main__':

@@ -1,12 +1,18 @@
 # Run with: cmake -P tests/architecture.cmake
 # Checks DARLING_ARCHS, the variables generate_architecture() derives from it and the per-architecture
 # helpers of cmake/architecture.cmake.
+cmake_minimum_required(VERSION 3.13)
 get_filename_component(here "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${here}/../cmake/architecture.cmake")
 
 # Used by the checks at the bottom, which run this file again with one of these set: each must fail.
 if (DEFINED UNKNOWN_TRIPLE)
 	darling_arch_triple("${UNKNOWN_TRIPLE}" ignored)
+	return()
+endif()
+if (DEFINED EMPTY_SLICES)
+	set(DARLING_ARCHS "i386")
+	darling_skip_empty_slices(ignored "a 64-bit only library")
 	return()
 endif()
 if (DEFINED BAD_ARCHS)
@@ -149,6 +155,13 @@ expect("darling_xarch_flags" "${xflags}"
 darling_xarch_flags(no_xflags ARCHS OPTIONS -msse)
 expect("darling_xarch_flags(no ARCHS)" "${no_xflags}" "")
 
+# darling_skip_empty_slices(): an error unless DARLING_SKIP_EMPTY_SLICES, then it says to skip
+set(skipped FALSE)
+set(DARLING_ARCHS "i386")
+set(DARLING_SKIP_EMPTY_SLICES TRUE)
+darling_skip_empty_slices(skipped "a 64-bit only library")
+expect("darling_skip_empty_slices with the option" "${skipped}" "TRUE")
+
 # Errors: an architecture that is not described, and no architecture at all
 function(expect_failure define message_regex)
 	execute_process(
@@ -164,3 +177,4 @@ endfunction()
 expect_failure("UNKNOWN_TRIPLE=ppc" "unknown architecture 'ppc'")
 expect_failure("BAD_ARCHS=x86_64;ppc" "DARLING_ARCHS: unknown architecture 'ppc'")
 expect_failure("BAD_ARCHS=" "DARLING_ARCHS is empty")
+expect_failure("EMPTY_SLICES=1" "64-bit only library")

@@ -37,6 +37,7 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,7 +95,7 @@ static void setTextLength(TEHandle h, int n)
 {
 	TEPtr t = *h;
 
-	SetHandleSize(t->hText, n);
+	_RecordSetMMHandleSize(t->hText, (size_t) n);
 	(*h)->teLength = (short) n;
 }
 
@@ -103,6 +104,7 @@ typedef struct PortState
 	GrafPtr port;
 	short font, size;
 	Style face;
+	RGBColor color;
 	RgnHandle clip;
 } PortState;
 
@@ -116,6 +118,7 @@ static void enter(TEHandle h, PortState* state)
 	state->font = GetPortTextFont((CGrafPtr) port);
 	state->size = GetPortTextSize((CGrafPtr) port);
 	state->face = GetPortTextFace((CGrafPtr) port);
+	GetForeColor(&state->color);
 	state->clip = NewRgn();
 	GetClip(state->clip);
 }
@@ -125,6 +128,7 @@ static void leave(PortState* state)
 	TextFont(state->font);
 	TextSize(state->size);
 	TextFace(state->face);
+	RGBForeColor(&state->color);
 	SetClip(state->clip);
 	DisposeRgn(state->clip);
 	SetPort(state->port);
@@ -346,7 +350,7 @@ static void layout(TEHandle h)
 	// (no text, no lines: nLines is 0 and lineStarts[0] is 0)
 	int lines = count - 1;
 
-	SetHandleSize((Handle) h, offsetof(TERec, lineStarts) + (lines + 2) * sizeof(short));
+	_RecordSetMMHandleSize((Handle) h, offsetof(TERec, lineStarts) + (lines + 2) * sizeof(short));
 	t = *h;
 	for (int i = 0; i <= lines; i++)
 		t->lineStarts[i] = (short) starts[i];
@@ -518,7 +522,10 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 	TEPtr t = *h;
 	Rect clip;
 	short lineHeight = effectiveLineHeight(h), ascent = effectiveAscent(h);
+	RGBColor portColor;
 
+	// A record without styles draws in the foreground color of its port; one with styles, in the colors of its runs
+	GetForeColor(&portColor);
 	SectRect(area, &t->viewRect, &clip);
 	if (EmptyRect(&clip))
 		return;
@@ -542,6 +549,8 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 			int end = runEnd(h, offset);
 			TextStyle style = styleAt(h, offset);
 
+			if (!privateOf(h)->styled || privateOf(h)->nRuns == 0)
+				style.tsColor = portColor;
 			if (end > le)
 				end = le;
 			applyStyle(&style);
@@ -551,11 +560,7 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 			offset = end;
 		}
 	}
-	{
-		RGBColor black = { 0, 0, 0 };
-
-		RGBForeColor(&black);
-	}
+	RGBForeColor(&portColor);
 }
 
 static void redraw(TEHandle h, const Rect* area, bool erase)
@@ -606,7 +611,8 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	if (!destRect || !viewRect)
 		return NULL;
 
-	TEHandle h = (TEHandle) NewHandleClear(offsetof(TERec, lineStarts) + 2 * sizeof(short));
+	// the record and its text are what a program dereferences: they are made in the heap of the records (MacRecordHeap.h)
+	TEHandle h = (TEHandle) _RecordNewMMHandle(offsetof(TERec, lineStarts) + 2 * sizeof(short));
 	TEPrivate* p = h ? calloc(1, sizeof(TEPrivate)) : NULL;
 	GrafPtr port;
 
@@ -614,7 +620,7 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	{
 		free(p);
 		if (h)
-			DisposeHandle((Handle) h);
+			_RecordDisposeMMHandle((Handle) h);
 		return NULL;
 	}
 
@@ -624,7 +630,7 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	t->destRect = *destRect;
 	t->viewRect = *viewRect;
 	t->inPort = port;
-	t->hText = NewHandle(0);
+	t->hText = _RecordNewMMHandle(0);
 	t->hDispatchRec = (long) p;
 	t->clikStuff = 0;
 	t->crOnly = 0;
@@ -688,8 +694,8 @@ void TEDispose(TEHandle hTE)
 		free(p);
 	}
 	if ((*hTE)->hText)
-		DisposeHandle((*hTE)->hText);
-	DisposeHandle((Handle) hTE);
+		_RecordDisposeMMHandle((*hTE)->hText);
+	_RecordDisposeMMHandle((Handle) hTE);
 }
 
 #pragma mark Text

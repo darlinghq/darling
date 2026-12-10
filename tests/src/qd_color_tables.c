@@ -121,7 +121,7 @@ int main(void)
 	PixMapHandle gp = GetGWorldPixMap(gw);
 	expect("the pixels of a graphics world start unlocked", GetPixelsState(gp) == 0);
 	LockPixels(gp);
-	expect("LockPixels sets the locked flag", (unsigned char) GetPixelsState(gp) == 0x80);
+	expect("LockPixels sets the locked flag", GetPixelsState(gp) == 0x80);
 	UnlockPixels(gp);
 	expect("UnlockPixels clears it", GetPixelsState(gp) == 0);
 	expect("the row size of a graphics world's pixels", GetPixRowBytes(gp) == 208);

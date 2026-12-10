@@ -54,12 +54,29 @@
 #define weak assign
 #define unsafe_unretained assign
 #define instancetype id
+#define __bridge /* the ARC casts are plain casts without ARC */
+#define __bridge_transfer
+#define __bridge_retained
 #define __block /* no Blocks: the variable is an ordinary one of the code that was a block body */
 #define ObjectType id
 #define KeyType id
 #define ValueType id
 #define UnitType id
 #define ResultType id
+#define CandidateType id
+#endif
+
+/* Interface Builder markers: clang has IBOutlet, IBAction and IBOutletCollection as built-in macros, GCC does not */
+#if defined(__OBJC__) && !defined(__clang__)
+#ifndef IBOutlet
+#define IBOutlet
+#endif
+#ifndef IBAction
+#define IBAction void
+#endif
+#ifndef IBOutletCollection
+#define IBOutletCollection(ClassName)
+#endif
 #endif
 
 /* The ppc slice has no libdispatch; code that can do without it tests this macro (and __BLOCKS__ for Blocks) */
@@ -107,8 +124,6 @@
 #define __c11_atomic_fetch_xor(p, v, order)             __atomic_fetch_xor(p, v, order)
 #endif
 
-#endif
-
 /* <stdatomic.h> of GCC has no Objective-C: the few C11 atomic types and operations that Foundation uses (seq_cst), as plain
  * types with the GCC __atomic builtins (the Foundation sources include <stdatomic.h> only for clang) */
 #if defined(__OBJC__) && !defined(__cplusplus)
@@ -118,6 +133,8 @@ typedef volatile int atomic_int;
 typedef volatile unsigned int atomic_uint;
 typedef volatile long atomic_long;
 typedef volatile unsigned long atomic_ulong;
+/* the C11 type specifier, for structures that C sources share (same size and alignment as the plain type) */
+#define _Atomic(T) volatile T
 #define atomic_load(p) __atomic_load_n(p, __ATOMIC_SEQ_CST)
 #define atomic_store(p, v) __atomic_store_n(p, v, __ATOMIC_SEQ_CST)
 #define atomic_exchange(p, v) __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST)
@@ -142,3 +159,5 @@ static inline int __darling_flt_rounds(void)
 }
 #define __builtin_flt_rounds() __darling_flt_rounds()
 #endif
+
+#endif /* DARLING_GCC_COMPAT_H */

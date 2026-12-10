@@ -3,6 +3,8 @@ project(mldr)
 cmake_minimum_required(VERSION 3.13)
 
 include_directories(include)
+# Darling's private commpage capability bits (darling/commpage_caps.h)
+include_directories(${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include)
 
 set_source_files_properties(${CMAKE_BINARY_DIR}/src/external/darlingserver/src/rpc.c PROPERTIES
 	GENERATED TRUE
@@ -27,6 +29,7 @@ set(mldr_sources
 	exec_policy.c
 	commpage.c
 	elfcalls/elfcalls.c
+	elfcalls/dlopen_host.c
 	elfcalls/native_fork.c
 	elfcalls/threads.c
 	elfcalls/thread_stack.c
@@ -41,25 +44,99 @@ add_executable(mldr ${mldr_sources})
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
 	enable_language(ASM)
+	# the host-library descriptions (emu/emu_hostlib.h, generated into emu/hostlib/gen) and the i386 calls through them
+	set(MLDR_EMU_HOSTLIB_SOURCES
+		emu/emu_hostlib.c
+		emu/hostlib/gen/FreeType.c
+		emu/hostlib/gen/fontconfig.c
+		emu/hostlib/gen/png.c
+		emu/hostlib/gen/jpeg.c
+		emu/hostlib/gen/gif.c
+		emu/hostlib/gen/tiff.c
+		emu/hostlib/gen/X11.c
+		emu/hostlib/gen/XRandR.c
+		emu/hostlib/gen/Xi.c
+		emu/hostlib/gen/Xcursor.c
+		emu/hostlib/gen/Xext.c
+		emu/hostlib/gen/xkbfile.c
+		emu/hostlib/gen/EGL.c
+		emu/hostlib/gen/dbus.c
+		emu/hostlib/gen/wayland_client.c
+		emu/hostlib/gen/wayland_cursor.c
+		emu/hostlib/gen/wayland_egl.c
+		emu/hostlib/gen/xkbcommon.c
+		emu/hostlib/gen/pulse.c
+		emu/hostlib/gen/pipewire.c
+		emu/hostlib/gen/ffmpeg.c
+		emu/hostlib/gen/m68k.c
+		emu/emu_hostlib_x11.c
+		emu/emu_hostlib32.c
+		emu/emu_hostlib32_thunks.c
+		emu/emu_hostlib32_x11.c
+		emu/emu_hostlib32_dbus.c
+		emu/emu_hostlib32_wayland.c
+		emu/emu_hostlib32_pulse.c
+		emu/emu_hostlib32_ffmpeg.c
+	)
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		# the entry of the guest callbacks (the x86_64 hosts' is in the DARLING_EMU_COMPAT32 sources below)
+		list(APPEND MLDR_EMU_HOSTLIB_SOURCES emu/emu_hostlib32_aarch64.S)
+	endif()
+	# what every backend uses, and the i386 guest's loader, elf_calls table, dlsym bridge and memory
 	target_sources(mldr PRIVATE
-		emu/emu_elfcalls.c
-		emu/emu_syscall.c
-		emu/emu_syscall32.c
-		emu/emu_abi32.c
+		emu/emu_guest_common.c
 		emu/emu_guest_alloc32.c
-		emu/emu_aapcs64_invoke.S
+		emu/emu_lowheap32.c
 		emu/emu_dlsym32.c
 		emu/emu_dlsym32_sigs.c
 		emu/emu_dlsym32_gl_sigs.c
+		emu/emu_dlsym32_gl_be.c
+		emu/emu_dlsym32_gl_map.c
 		emu/emu_x11_thunks.c
 		emu/emu_elfcalls32.c
 		emu/emu_hostobj32.c
 		emu/emu_x11_layout.c
 		emu/emu_space32.c
 		emu/emu_main32.c
-		emu/emu_engine.cpp
+		${MLDR_EMU_HOSTLIB_SOURCES}
+		macho_swap.c
 	)
-	set_source_files_properties(emu/emu_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")
+	# mldr's malloc family replaces the C library's for every host library (emu/emu_lowheap32.h)
+	target_link_options(mldr PRIVATE -Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	if (DARLING_EMU_COMPAT32)
+		# x86_64 hosts: i386 code in compatibility mode, its Linux syscalls going to the kernel
+		target_sources(mldr PRIVATE
+			emu/emu_compat32.c
+			emu/emu_compat32_signals.c
+			emu/emu_compat32_x86_64.S
+			emu/emu_compat32_backend.c
+			emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S
+		)
+	else()
+		# aarch64 hosts: the FEX backend library, and the Linux syscalls of both guests translated
+		target_sources(mldr PRIVATE
+			emu/emu_elfcalls.c
+			emu/emu_syscall.c
+			emu/emu_syscall32.c
+			emu/emu_abi32.c
+			emu/emu_aapcs64_invoke.S
+			emu/emu_engine.cpp
+		)
+		set_source_files_properties(emu/emu_engine.cpp PROPERTIES COMPILE_FLAGS "-std=c++17")
+	endif()
+	if (DARLING_EMU_PPC)
+		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
+			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c emu/ppc/emu_ppc_trace.c)
+		if (DARLING_EMU_COMPAT32)
+			target_sources(mldr PRIVATE
+				emu/emu_syscall.c
+				emu/emu_syscall32.c
+				emu/emu_abi32.c
+			)
+		endif()
+	endif()
 endif()
 
 target_compile_options(mldr PRIVATE -pthread)
@@ -81,26 +158,6 @@ install(PROGRAMS $<TARGET_FILE:mldr> DESTINATION libexec/darling/bin)
 
 configure_file(darling.conf.in darling.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/darling.conf" DESTINATION lib/binfmt.d)
-
-if (BUILD_TARGET_32BIT)
-	add_library(mldr32_dserver_rpc STATIC ${CMAKE_BINARY_DIR}/src/external/darlingserver/src/rpc.c)
-	add_dependencies(mldr32_dserver_rpc generate_dserver_rpc_wrappers)
-	target_compile_options(mldr32_dserver_rpc PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/resources/dserver-rpc-defs.h)
-	target_compile_options(mldr32_dserver_rpc PRIVATE -m32)
-	target_link_options(mldr32_dserver_rpc PRIVATE -m32)
-	add_dependencies(mldr32_dserver_rpc rtsig_h)
-	target_include_directories(mldr32_dserver_rpc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/..)
-
-	add_executable(mldr32 ${mldr_sources})
-	target_compile_options(mldr32 PRIVATE -m32)
-	target_link_options(mldr32 PRIVATE -m32)
-	target_compile_options(mldr32 PRIVATE -pthread)
-	target_link_options(mldr32 PRIVATE -pthread)
-	target_link_libraries(mldr32 PRIVATE -lrt -ldl mldr32_dserver_rpc)
-
-	install(TARGETS mldr32 DESTINATION libexec/darling/usr/libexec/darling)
-	install(PROGRAMS $<TARGET_FILE:mldr32> DESTINATION libexec/darling/bin)
-endif()
 
 add_executable(mldr_socket_bitmap_test ${CMAKE_SOURCE_DIR}/tests/mldr/socket_bitmap.c socket_bitmap.c)
 target_include_directories(mldr_socket_bitmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -130,9 +187,28 @@ add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)
 
+add_executable(mldr_rpc_arch_test ${CMAKE_SOURCE_DIR}/tests/mldr/rpc_arch.c)
+target_include_directories(mldr_rpc_arch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_rpc_arch COMMAND mldr_rpc_arch_test)
+
 add_executable(mldr_emu_external_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_external.c emu/emu_external.c)
 target_include_directories(mldr_emu_external_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_emu_external COMMAND mldr_emu_external_test)
+
+# dlopen_host: libraries of Darling's own are found next to mldr's. The probe libraries are in <root>/lib, and the test is
+# told two directories that mldr is installed in, <root>/bin and <root>/usr/libexec/darling.
+set(dlopen_probe_root ${CMAKE_CURRENT_BINARY_DIR}/dlopen_host_probe)
+file(MAKE_DIRECTORY ${dlopen_probe_root}/bin ${dlopen_probe_root}/usr/libexec/darling)
+foreach (probe darling-dlopen-probe other-dlopen-probe)
+	add_library(mldr_${probe} SHARED ${CMAKE_SOURCE_DIR}/tests/mldr/dlopen_host_probe.c)
+	set_target_properties(mldr_${probe} PROPERTIES OUTPUT_NAME ${probe} LIBRARY_OUTPUT_DIRECTORY ${dlopen_probe_root}/lib)
+endforeach ()
+add_executable(mldr_dlopen_host_test ${CMAKE_SOURCE_DIR}/tests/mldr/dlopen_host.c elfcalls/dlopen_host.c)
+target_include_directories(mldr_dlopen_host_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
+target_compile_definitions(mldr_dlopen_host_test PRIVATE PROBE_ROOT="${dlopen_probe_root}")
+target_link_libraries(mldr_dlopen_host_test PRIVATE ${CMAKE_DL_LIBS})
+add_dependencies(mldr_dlopen_host_test mldr_darling-dlopen-probe mldr_other-dlopen-probe)
+add_test(NAME mldr_dlopen_host COMMAND mldr_dlopen_host_test)
 
 add_executable(mldr_thread_stack_test ${CMAKE_SOURCE_DIR}/tests/mldr/thread_stack.c elfcalls/thread_stack.c)
 target_include_directories(mldr_thread_stack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
@@ -155,15 +231,6 @@ target_include_directories(mldr_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 add_test(NAME mldr_commpage COMMAND mldr_commpage_test)
 set_tests_properties(mldr_commpage PROPERTIES SKIP_RETURN_CODE 77)
 
-if (BUILD_TARGET_32BIT)
-	add_executable(mldr32_commpage_test ${mldr_commpage_test_sources})
-	target_include_directories(mldr32_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr32_commpage_test PRIVATE -m32)
-	target_link_options(mldr32_commpage_test PRIVATE -m32)
-	add_test(NAME mldr32_commpage COMMAND mldr32_commpage_test)
-	set_tests_properties(mldr32_commpage PROPERTIES SKIP_RETURN_CODE 77)
-endif()
-
 add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c)
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_tsd_rewrite COMMAND mldr_tsd_rewrite_test)
@@ -178,8 +245,9 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	add_test(NAME mldr_cpu_caps_x86 COMMAND mldr_cpu_caps_x86_test)
 endif()
 
-if (DARLING_EMU_GUESTS)
-	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c)
+if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
+	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c
+		emu/emu_guest_common.c)
 	target_include_directories(mldr_emu_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_bridge_test PRIVATE -pthread)
 	target_link_options(mldr_emu_bridge_test PRIVATE -pthread)
@@ -187,7 +255,7 @@ if (DARLING_EMU_GUESTS)
 	add_test(NAME mldr_emu_bridge COMMAND mldr_emu_bridge_test)
 
 	add_executable(mldr_emu_backend_paths_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_backend_paths.c
-		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_backend_paths_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_backend_paths_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_backend_paths_test PRIVATE -pthread)
@@ -204,7 +272,8 @@ if (DARLING_EMU_GUESTS)
 	endforeach ()
 	target_compile_definitions(mldr_fake_shim32 PRIVATE FAKE_RUN32)
 	add_executable(mldr_emu_run32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_run32.c
-		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_main32.c emu/emu_engine.cpp)
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_main32.c
+		emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_run32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_run32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_run32_test PRIVATE -pthread)
@@ -217,29 +286,48 @@ if (DARLING_EMU_GUESTS)
 
 	add_executable(mldr_emu_syscall32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_syscall32.c emu/emu_syscall32.c
 		emu/emu_abi32.c emu/emu_guest_alloc32.c emu/emu_aapcs64_invoke.S emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c
-		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_engine.cpp)
+		emu/emu_dlsym32_gl_sigs.c emu/emu_x11_thunks.c emu/emu_x11_layout.c emu/emu_elfcalls32.c emu/emu_hostobj32.c emu/emu_elfcalls.c emu/emu_syscall.c
+		emu/emu_guest_common.c emu/emu_engine.cpp emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
 	target_include_directories(mldr_emu_syscall32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_syscall32_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_syscall32_test PRIVATE -pthread)
-	target_link_options(mldr_emu_syscall32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_syscall32_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_syscall32_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_syscall32 COMMAND mldr_emu_syscall32_test)
 
+	add_executable(mldr_emu_x11_thunks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_thunks.c emu/emu_x11_thunks.c
+		emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	target_include_directories(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
+	target_link_options(mldr_emu_x11_thunks_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_DL_LIBS})
+	add_test(NAME mldr_emu_x11_thunks COMMAND mldr_emu_x11_thunks_test)
+
+	add_executable(mldr_emu_hostlib32_callbacks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_callbacks.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S
+		emu/emu_guest_alloc32.c emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	target_include_directories(mldr_emu_hostlib32_callbacks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_callbacks_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_callbacks_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_callbacks_test PRIVATE ${CMAKE_DL_LIBS})
+	add_test(NAME mldr_emu_hostlib32_callbacks COMMAND mldr_emu_hostlib32_callbacks_test)
+
+	add_executable(mldr_emu_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_abi32.c emu/emu_abi32.c)
+	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_emu_abi32 COMMAND mldr_emu_abi32_test)
+endif()
+
+if (DARLING_EMU_GUESTS)
 	add_executable(mldr_emu_hostobj32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostobj32.c emu/emu_hostobj32.c
 		emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_emu_hostobj32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_hostobj32_test PRIVATE -pthread)
 	target_link_options(mldr_emu_hostobj32_test PRIVATE -pthread)
 	add_test(NAME mldr_emu_hostobj32 COMMAND mldr_emu_hostobj32_test)
-
-	add_executable(mldr_emu_x11_thunks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_thunks.c emu/emu_x11_thunks.c
-		emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_aapcs64_invoke.S emu/emu_guest_alloc32.c
-		emu/emu_hostobj32.c emu/emu_x11_layout.c)
-	target_include_directories(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
-	target_link_options(mldr_emu_x11_thunks_test PRIVATE -pthread)
-	target_link_libraries(mldr_emu_x11_thunks_test PRIVATE ${CMAKE_DL_LIBS})
-	add_test(NAME mldr_emu_x11_thunks COMMAND mldr_emu_x11_thunks_test)
 
 	add_executable(mldr_emu_x11_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_x11_layout.c emu/emu_x11_layout.c)
 	target_include_directories(mldr_emu_x11_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -248,24 +336,119 @@ if (DARLING_EMU_GUESTS)
 	add_test(NAME mldr_emu_x11_layout_probe COMMAND ${CMAKE_SOURCE_DIR}/tests/mldr/emu-x11-layout-probe.sh)
 	set_tests_properties(mldr_emu_x11_layout_probe PROPERTIES SKIP_RETURN_CODE 77)
 
-	add_executable(mldr_emu_abi32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_abi32.c emu/emu_abi32.c)
-	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	add_test(NAME mldr_emu_abi32 COMMAND mldr_emu_abi32_test)
-
 	add_executable(mldr_emu_guest_alloc32_test ${CMAKE_SOURCE_DIR}/tests/mldr/guest_alloc32.c emu/emu_guest_alloc32.c)
 	target_include_directories(mldr_emu_guest_alloc32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_compile_options(mldr_emu_guest_alloc32_test PRIVATE -pthread)
 	target_link_options(mldr_emu_guest_alloc32_test PRIVATE -pthread)
 	add_test(NAME mldr_emu_guest_alloc32 COMMAND mldr_emu_guest_alloc32_test)
 
+	# the host heap below 4 GiB: mldr replaces the C library's allocation functions (emu/emu_lowheap32.h)
+	add_executable(mldr_emu_lowheap32_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32.c emu/emu_lowheap32.c
+		emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_lowheap32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_lowheap32_test PRIVATE -pthread)
+	target_link_options(mldr_emu_lowheap32_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_lowheap32_test PRIVATE -ldl)
+	add_test(NAME mldr_emu_lowheap32 COMMAND mldr_emu_lowheap32_test)
+
+	# the same for a ppc guest, with the free_host_block elf call of elfcalls.c (which the test includes)
+	add_executable(mldr_emu_lowheap32_ppc_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_ppc.c emu/emu_lowheap32.c
+		emu/emu_guest_alloc32.c elfcalls/dlopen_host.c)
+	target_include_directories(mldr_emu_lowheap32_ppc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread)
+	target_link_options(mldr_emu_lowheap32_ppc_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_lowheap32_ppc_test PRIVATE -ldl)
+	add_dependencies(mldr_emu_lowheap32_ppc_test generate_dserver_rpc_wrappers rtsig_h)
+	add_test(NAME mldr_emu_lowheap32_ppc COMMAND mldr_emu_lowheap32_ppc_test)
+
+	# a pointer of a host library's own struct that points at nothing mapped, converted for an i386 and a ppc32 guest
+	add_executable(mldr_emu_hostlib32_indeterminate_ptr_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_indeterminate_ptr.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_indeterminate_ptr COMMAND mldr_emu_hostlib32_indeterminate_ptr_test)
+
+	# the generated host-library descriptions against the host's headers
+	find_package(Freetype)
+	find_package(PNG)
+	find_package(JPEG)
+	find_package(GIF)
+	find_package(TIFF)
+	find_package(PkgConfig)
+	pkg_check_modules(MLDR_TEST_FONTCONFIG fontconfig)
+	if (FREETYPE_FOUND AND PNG_FOUND AND JPEG_FOUND AND GIF_FOUND AND TIFF_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
+		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
+			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
+			emu/hostlib/gen/jpeg.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
+			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
+			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
+			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
+			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/m68k.c)
+		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
+			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
+		target_link_options(mldr_emu_hostlib_layout_test PRIVATE -pthread)
+		# the X11 libraries' structs too, when their headers are there
+		# libdbus's too
+		pkg_check_modules(MLDR_TEST_DBUS dbus-1)
+		if (MLDR_TEST_DBUS_FOUND)
+			target_compile_definitions(mldr_emu_hostlib_layout_test PRIVATE MLDR_TEST_DBUS=1)
+			target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${MLDR_TEST_DBUS_INCLUDE_DIRS})
+		endif()
+		pkg_check_modules(MLDR_TEST_X11 x11 xrandr xi xcursor xext)
+		if (MLDR_TEST_X11_FOUND)
+			target_compile_definitions(mldr_emu_hostlib_layout_test PRIVATE MLDR_TEST_X11=1)
+			target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${MLDR_TEST_X11_INCLUDE_DIRS})
+		endif()
+		add_test(NAME mldr_emu_hostlib_layout COMMAND mldr_emu_hostlib_layout_test)
+	endif()
+
 	# the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage
 	add_executable(mldr_i386_loader_test ${CMAKE_SOURCE_DIR}/tests/mldr/i386_loader.c exec_policy.c commpage.c
-		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c)
+		emu/emu_space32.c emu/emu_guest_alloc32.c emu/emu_elfcalls32.c emu/emu_hostobj32.c macho_swap.c)
 	target_include_directories(mldr_i386_loader_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests/mldr)
 	target_compile_options(mldr_i386_loader_test PRIVATE -pthread)
 	target_link_options(mldr_i386_loader_test PRIVATE -pthread)
 	add_test(NAME mldr_i386_loader COMMAND mldr_i386_loader_test)
 	set_tests_properties(mldr_i386_loader PROPERTIES SKIP_RETURN_CODE 77)
+	if (DARLING_EMU_PPC)
+		# the guest space of a PowerPC process has its own commpage
+		target_sources(mldr_i386_loader_test PRIVATE emu/ppc/emu_ppc_commpage.c)
+	endif()
+endif()
+
+if (DARLING_EMU_COMPAT32)
+	# the stubs the i386 elf_calls table points to make far calls into the compatibility-mode backend
+	target_sources(mldr_i386_loader_test PRIVATE emu/emu_compat32.c emu/emu_compat32_signals.c emu/emu_compat32_x86_64.S
+		cpu_caps_x86.c)
+
+	# i386 code in compatibility mode in a 64-bit process, without Darling: the mode switches, int $0x80 syscalls,
+	# %fs and %gs, threads, fork, execve and signals (exits 77 when the kernel runs no 32-bit code). The guest
+	# functions run at their link address, so the test is not position-independent.
+	add_executable(mldr_emu_compat32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_compat32.c
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_compat32_guest.S emu/emu_compat32.c emu/emu_compat32_signals.c emu/emu_compat32_x86_64.S
+		emu/emu_sysv64_invoke.S emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_compat32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	set_target_properties(mldr_emu_compat32_test PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+	target_compile_options(mldr_emu_compat32_test PRIVATE -pthread -fno-pie)
+	target_link_options(mldr_emu_compat32_test PRIVATE -pthread -no-pie)
+	add_test(NAME mldr_emu_compat32 COMMAND mldr_emu_compat32_test)
+	add_test(NAME mldr_emu_compat32_no_fsgsbase COMMAND mldr_emu_compat32_test --no-fsgsbase)
+	set_tests_properties(mldr_emu_compat32 mldr_emu_compat32_no_fsgsbase PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 endif()
 
 # FEX, the emulator backend for x86_64 and i386 guests on aarch64 hosts. FEXCore is not vendored: the build needs a FEX
@@ -282,6 +465,77 @@ endif()
 # the environment variables of the same names, and for the build tree from
 # <source>/build, which is where a plain `cmake -S . -B build` of FEX puts it.
 option(WITH_FEXCORE "Build the FEX emulator backend, libdarling-fexcore.so (aarch64 hosts only)" OFF)
+
+# The PowerPC backend, libdarling-ppc.so: Dolphin's PowerPC interpreter (src/external/dolphin-ppc, from
+# darlinghq/darling-dolphin-ppc) behind the interface of emu/ppc/emu_ppc_backend.h. mldr loads it when it runs a
+# PowerPC program (emu/ppc/emu_ppc.c), so that mldr itself does not depend on the C++ library.
+if (DARLING_EMU_PPC)
+	set(DOLPHIN_PPC_DIR ${CMAKE_SOURCE_DIR}/src/external/dolphin-ppc)
+	if (NOT EXISTS ${DOLPHIN_PPC_DIR}/CMakeLists.txt)
+		message(FATAL_ERROR "DARLING_EMU_GUESTS has ppc, which needs src/external/dolphin-ppc "
+			"(git submodule update --init src/external/dolphin-ppc)")
+	endif()
+	add_subdirectory(emu/ppc/backend)
+
+	add_executable(mldr_ppc_backend_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_backend.c)
+	target_include_directories(mldr_ppc_backend_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_backend_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_backend COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+	# the same test on each core DARLING_PPC_CORE can name (the one above runs the default); the JIT is the host's, if
+	# the dolphin-ppc checkout has it
+	add_test(NAME mldr_ppc_backend_interpreter COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend_interpreter PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=interpreter")
+	add_test(NAME mldr_ppc_backend_cached COMMAND mldr_ppc_backend_test)
+	set_tests_properties(mldr_ppc_backend_cached PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=cached")
+	if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+		set(PPC_JIT_SOURCE JitArm64/Jit.cpp)
+	else()
+		set(PPC_JIT_SOURCE Jit64/Jit.cpp)
+	endif()
+	if (EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+		add_test(NAME mldr_ppc_backend_jit COMMAND mldr_ppc_backend_test)
+		set_tests_properties(mldr_ppc_backend_jit PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit")
+	endif()
+
+	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's
+	# emu_ppc_align.c carries the access out
+	add_executable(mldr_ppc_align_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_align.c emu/ppc/emu_ppc_align.c)
+	target_include_directories(mldr_ppc_align_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_align_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_align COMMAND mldr_ppc_align_test)
+	set_tests_properties(mldr_ppc_align PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the low-memory window of a classic process: the backend raises the data exception for an access below the first page,
+	# and mldr's emu_ppc_lowmem.c carries it out against the backing store the process registered; on each core
+	add_executable(mldr_ppc_lowmem_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_lowmem.c emu/ppc/emu_ppc_lowmem.c)
+	target_include_directories(mldr_ppc_lowmem_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_lowmem_test PRIVATE darling-ppc)
+	foreach (core interpreter cached jit)
+		if (core STREQUAL jit AND NOT EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+			continue()
+		endif()
+		add_test(NAME mldr_ppc_lowmem_${core} COMMAND mldr_ppc_lowmem_test)
+		set_tests_properties(mldr_ppc_lowmem_${core} PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core}")
+	endforeach()
+
+	# the commpage of a PowerPC process: where it is, and its big-endian fields. The ppc tests are registered here, not
+	# in the DARLING_EMU_GUESTS block: ppc guests run on x86_64 hosts only, and tests/mldr/run-emu-unit-tests.sh (aarch64)
+	# runs every test of that block.
+	add_executable(mldr_ppc_commpage_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_commpage.c
+		emu/ppc/emu_ppc_commpage.c emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_ppc_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_commpage_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_commpage_test PRIVATE -pthread)
+	add_test(NAME mldr_ppc_commpage COMMAND mldr_ppc_commpage_test)
+
+	# the 68k engine of the classic Mac OS layer, which runs inside a PowerPC process
+	add_subdirectory(emu/m68k)
+endif()
 
 if (WITH_FEXCORE)
 	if (NOT DARLING_EMU_GUESTS)
@@ -454,7 +708,7 @@ if (WITH_FEXCORE)
 		DESTINATION libexec/darling/usr/share/licenses/darling-fexcore RENAME LICENSE-cephes)
 
 	add_executable(mldr_emu_callbacks_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_callbacks.c
-		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
+		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
 	target_include_directories(mldr_emu_callbacks_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	set_target_properties(mldr_emu_callbacks_test PROPERTIES LINKER_LANGUAGE CXX)
 	target_compile_options(mldr_emu_callbacks_test PRIVATE -pthread)
@@ -492,28 +746,29 @@ target_link_options(mldr_layout_retry_test PRIVATE -Wl,--gc-sections)
 add_test(NAME mldr_layout_retry COMMAND mldr_layout_retry_test)
 set_tests_properties(mldr_layout_retry PROPERTIES TIMEOUT 15)
 
-if (BUILD_TARGET_32BIT)
-	add_executable(mldr32_layout_retry_test ${CMAKE_SOURCE_DIR}/tests/mldr/layout_retry.c)
-	add_dependencies(mldr32_layout_retry_test generate_dserver_rpc_wrappers rtsig_h)
-	target_include_directories(mldr32_layout_retry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr32_layout_retry_test PRIVATE -m32 -ffunction-sections -fdata-sections)
-	target_link_options(mldr32_layout_retry_test PRIVATE -m32 -Wl,--gc-sections)
-	add_test(NAME mldr32_layout_retry COMMAND mldr32_layout_retry_test)
-	set_tests_properties(mldr32_layout_retry PROPERTIES TIMEOUT 15)
-endif()
+add_executable(mldr_macho_swap_test ${CMAKE_SOURCE_DIR}/tests/mldr/macho_swap.c macho_swap.c)
+target_include_directories(mldr_macho_swap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_macho_swap COMMAND mldr_macho_swap_test)
 
 add_executable(mldr_exec_policy_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_policy.c exec_policy.c)
 target_include_directories(mldr_exec_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_policy COMMAND mldr_exec_policy_test)
 
 # The emulation layer's definitions (src/startup/CMakeLists.txt) for mldr and the tests that compile its
-# code. mldr32 runs only the host's own 32-bit code and gets none.
+# code.
 if (DARLING_EMU_DEFINITIONS)
 	foreach (emu_target mldr mldr_thread_stack_test mldr_apple_vector_test mldr_commpage_test mldr_segment_mapping_test
-		mldr_emu_bridge_test mldr_emu_backend_paths_test mldr_fake_shim mldr_fake_shim32 mldr_emu_run32_test
-		mldr_emu_syscall32_test mldr_emu_abi32_test mldr_emu_guest_alloc32_test mldr_i386_loader_test)
+		mldr_emu_guest_alloc32_test mldr_i386_loader_test)
 		target_compile_definitions(${emu_target} PRIVATE ${DARLING_EMU_DEFINITIONS})
 	endforeach()
+	if (DARLING_EMU_COMPAT32)
+		target_compile_definitions(mldr_emu_compat32_test PRIVATE ${DARLING_EMU_DEFINITIONS})
+	else()
+		foreach (emu_target mldr_emu_bridge_test mldr_emu_backend_paths_test mldr_fake_shim mldr_fake_shim32
+			mldr_emu_run32_test mldr_emu_syscall32_test mldr_emu_abi32_test)
+			target_compile_definitions(${emu_target} PRIVATE ${DARLING_EMU_DEFINITIONS})
+		endforeach()
+	endif()
 	if (WITH_FEXCORE)
 		target_compile_definitions(mldr_emu_callbacks_test PRIVATE ${DARLING_EMU_DEFINITIONS})
 	endif()

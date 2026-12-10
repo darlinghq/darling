@@ -26,16 +26,32 @@
 #include <limits.h>
 #include <launch_priv.h>
 #include <errno.h>
-#include <os/log.h>
-#include <xpc/xpc.h>
-#include <dispatch/dispatch.h>
+#include "LSLog.h"
 #include <string.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <mach/machine.h>
+#if defined(__x86_64__) || defined(__i386__)
+#ifndef PRIVATE
+#define PRIVATE
+#define LS_UNDEF_PRIVATE
+#endif
+#include <i386/cpu_capabilities.h>
+#ifdef LS_UNDEF_PRIVATE
+#undef PRIVATE
+#endif
+#include <darling/commpage_caps.h>
+#endif
 #include <uuid/uuid.h>
 #include "LSDProtocol.h"
+#include "LSDMachProtocol.h"
+#if !LSD_USE_MACH_TRANSPORT
+#include <xpc/xpc.h>
+#include <dispatch/dispatch.h>
+#endif
 #include "LSDeliver.h"
 
-static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName);
+static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info);
 static Boolean is_file_url(CFURLRef url);
 /* What a launch hands the new process besides the items: arguments and environment variables. */
 struct launch_parameters
@@ -46,8 +62,55 @@ struct launch_parameters
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
 
+// The requests to launchservicesd: an operation dictionary of LSDProtocol.h, over XPC, or as a Mach message
+// (LSDMachProtocol.h) where there is no XPC.
+#if LSD_USE_MACH_TRANSPORT
+
+typedef CFMutableDictionaryRef lsd_message_t;
+typedef CFDictionaryRef lsd_reply_t;
+
+static lsd_message_t lsd_message_create(const char *op)
+{
+	CFMutableDictionaryRef message = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+
+	lsdMachSetString(message, LSD_KEY_OP, op);
+	return message;
+}
+
+#define lsd_set_string lsdMachSetString
+#define lsd_set_int64 lsdMachSetInt64
+#define lsd_set_data lsdMachSetData
+#define lsd_get_int64 lsdMachGetInt64
+#define lsd_release CFRelease
+
 // One request to launchservicesd and its reply, or NULL when it cannot be reached in time.
-static xpc_object_t lsd_request(xpc_object_t request, int64_t timeoutMs)
+static lsd_reply_t lsd_request(lsd_message_t request, int64_t timeoutMs)
+{
+	return lsdMachCall(lsdMachServicePort(), LSD_MACH_MSGID_REQUEST, request, MACH_PORT_NULL, 0, timeoutMs, NULL);
+}
+
+#else
+
+typedef xpc_object_t lsd_message_t;
+typedef xpc_object_t lsd_reply_t;
+
+static lsd_message_t lsd_message_create(const char *op)
+{
+	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
+
+	xpc_dictionary_set_string(message, LSD_KEY_OP, op);
+	return message;
+}
+
+#define lsd_set_string xpc_dictionary_set_string
+#define lsd_set_int64 xpc_dictionary_set_int64
+#define lsd_set_data xpc_dictionary_set_data
+#define lsd_get_int64 xpc_dictionary_get_int64
+#define lsd_release xpc_release
+
+// One request to launchservicesd and its reply, or NULL when it cannot be reached in time.
+static lsd_reply_t lsd_request(lsd_message_t request, int64_t timeoutMs)
 {
 	static dispatch_once_t once;
 	static xpc_connection_t connection;
@@ -82,6 +145,8 @@ static xpc_object_t lsd_request(xpc_object_t request, int64_t timeoutMs)
 	return answer;
 }
 
+#endif
+
 /*
  * Applications are registered in launchservicesd's database, which reads the bundle's Info.plist
  * (document types, URL schemes, ...). Registering is also how an application outside the monitored
@@ -94,16 +159,15 @@ OSStatus LSRegisterURL(CFURLRef inURL, Boolean inUpdate)
 	if (inURL == NULL || !is_file_url(inURL) || !CFURLGetFileSystemRepresentation(inURL, true, (UInt8 *) path, sizeof(path)))
 		return paramErr;
 
-	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
-	xpc_dictionary_set_string(request, LSD_KEY_OP, LSD_OP_REGISTER);
-	xpc_dictionary_set_string(request, LSD_KEY_PATH, path);
-	xpc_object_t reply = lsd_request(request, 30000);
-	xpc_release(request);
+	lsd_message_t request = lsd_message_create(LSD_OP_REGISTER);
+	lsd_set_string(request, LSD_KEY_PATH, path);
+	lsd_reply_t reply = lsd_request(request, 30000);
+	lsd_release(request);
 	if (reply == NULL)
 		return kLSServerCommunicationErr;
 
-	OSStatus status = (OSStatus) xpc_dictionary_get_int64(reply, LSD_KEY_ERR);
-	xpc_release(reply);
+	OSStatus status = (OSStatus) lsd_get_int64(reply, LSD_KEY_ERR);
+	lsd_release(reply);
 	return status;
 }
 
@@ -156,18 +220,17 @@ pid_t _LSFindRunningApplication(CFURLRef appURL)
 static pid_t find_running_instance(const char *bundleID)
 {
 	pid_t pid = 0;
-	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	lsd_message_t request = lsd_message_create(LSD_OP_AE_LOOKUP);
 
-	xpc_dictionary_set_string(request, LSD_KEY_OP, LSD_OP_AE_LOOKUP);
-	xpc_dictionary_set_string(request, LSD_KEY_BUNDLE_ID, bundleID);
-	xpc_object_t reply = lsd_request(request, 5000);
-	xpc_release(request);
+	lsd_set_string(request, LSD_KEY_BUNDLE_ID, bundleID);
+	lsd_reply_t reply = lsd_request(request, 5000);
+	lsd_release(request);
 
 	if (reply != NULL)
 	{
-		if (xpc_dictionary_get_int64(reply, LSD_KEY_ERR) == 0)
-			pid = (pid_t) xpc_dictionary_get_int64(reply, LSD_KEY_PID);
-		xpc_release(reply);
+		if (lsd_get_int64(reply, LSD_KEY_ERR) == 0)
+			pid = (pid_t) lsd_get_int64(reply, LSD_KEY_PID);
+		lsd_release(reply);
 	}
 	return pid;
 }
@@ -193,22 +256,21 @@ static OSStatus send_event(AppleEvent *event, pid_t pid, AEEventID eventID, Bool
 	status = AEFlattenDesc(event, flat, size, &size);
 	if (status == noErr)
 	{
-		xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+		lsd_message_t request = lsd_message_create(LSD_OP_AE_QUEUE);
 
-		xpc_dictionary_set_string(request, LSD_KEY_OP, LSD_OP_AE_QUEUE);
-		xpc_dictionary_set_int64(request, LSD_KEY_PID, pid);
-		xpc_dictionary_set_int64(request, LSD_KEY_EVENT_ID, eventID);
-		xpc_dictionary_set_data(request, LSD_KEY_EVENT, flat, size);
+		lsd_set_int64(request, LSD_KEY_PID, pid);
+		lsd_set_int64(request, LSD_KEY_EVENT_ID, eventID);
+		lsd_set_data(request, LSD_KEY_EVENT, flat, size);
 
-		xpc_object_t reply = lsd_request(request, 10000);
+		lsd_reply_t reply = lsd_request(request, 10000);
 
-		xpc_release(request);
+		lsd_release(request);
 		if (reply == NULL)
 			status = kLSServerCommunicationErr;
 		else
 		{
-			status = (OSStatus) xpc_dictionary_get_int64(reply, LSD_KEY_ERR);
-			xpc_release(reply);
+			status = (OSStatus) lsd_get_int64(reply, LSD_KEY_ERR);
+			lsd_release(reply);
 		}
 	}
 	free(flat);
@@ -465,13 +527,13 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 		}
 		status = string != NULL ? send_get_url_event(pid, string, started) : paramErr;
 		if (status != noErr)
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: could not deliver a URL to process %d: %d", (int) pid, (int) status);
+			LS_LOG_ERROR("LaunchServices: could not deliver a URL to process %d: %d", (int) pid, (int) status);
 	}
 	if (CFArrayGetCount(files) > 0)
 	{
 		status = send_documents_event(pid, files, print, started);
 		if (status != noErr)
-			os_log_error(OS_LOG_DEFAULT, "LaunchServices: could not deliver documents to process %d: %d", (int) pid, (int) status);
+			LS_LOG_ERROR("LaunchServices: could not deliver documents to process %d: %d", (int) pid, (int) status);
 	}
 	CFRelease(files);
 
@@ -850,9 +912,194 @@ static char *copy_job_label(CFURLRef appPath, const char *name)
 	return label;
 }
 
+/*
+ * Which architecture of a universal application is launched.
+ *
+ * Launch Services passes the order of architectures to launchd as the job's BinaryOrderPreference, which becomes the
+ * binary preferences of posix_spawn (posix_spawnattr_setbinpref_np). Without any of the settings below nothing is
+ * passed, and the system chooses as it always has.
+ *
+ * The settings, in the order of their effect (Information Property List Key Reference: LSArchitecturePriority,
+ * LSRequiresNativeExecution; Universal Binary Programming Guidelines, appendix on Rosetta: LSPrefersPPC and the
+ * "Open using Rosetta" option of the Info window):
+ *  - the user's "Open using Rosetta" setting of the application, else its Info.plist key LSPrefersPPC: the PowerPC
+ *    architecture comes first;
+ *  - the Info.plist array LSArchitecturePriority (i386, x86_64, ppc, ppc64) in its order;
+ *  - LSRequiresNativeExecution: the PowerPC architectures are left out of the list whatever asks for them, and an
+ *    application that has only PowerPC code is not launched (kLSNoExecutableErr).
+ * Names this system cannot run (ppc64, ppc when it has no PowerPC support, any name it does not know) are skipped, and
+ * the list ends with CPU_TYPE_ANY, so that an unusable list is the regular choice and not a failure. Black-box
+ * observation of Mac OS X 10.14.4 (tier 2, a universal i386 and x86_64 application): the first usable name of
+ * LSArchitecturePriority is the one launched; a list of only a PowerPC name launches the regular architecture; an
+ * application that is not universal is launched whatever the list says.
+ *
+ * Not documented, and chosen here: the place of the user's setting is the dictionary LSOpenUsingRosetta of the
+ * preferences domain com.apple.LaunchServices, which maps the application's bundle identifier (its path if it has
+ * none) to a boolean; the error for a native-only launch of a PowerPC application is kLSNoExecutableErr.
+ */
+#define LS_BINPREF_MAX 4
+
+static cpu_type_t ls_architecture_from_name(CFStringRef name)
+{
+	if (CFStringCompare(name, CFSTR("i386"), 0) == kCFCompareEqualTo)
+		return CPU_TYPE_I386;
+	if (CFStringCompare(name, CFSTR("x86_64"), 0) == kCFCompareEqualTo)
+		return CPU_TYPE_X86_64;
+	if (CFStringCompare(name, CFSTR("ppc"), 0) == kCFCompareEqualTo)
+		return CPU_TYPE_POWERPC;
+	return 0;
+}
+
+static Boolean ls_ppc_runnable(void)
+{
+#if defined(__ppc__)
+	return TRUE;
+#elif defined(__x86_64__) || defined(__i386__)
+	return (*(const uint64_t *) _COMM_PAGE_CPU_CAPABILITIES64 & DARLING_COMMPAGE_CAP_PPC_GUEST) != 0;
+#else
+	return FALSE;
+#endif
+}
+
+static Boolean ls_info_true(CFDictionaryRef info, CFStringRef key)
+{
+	CFTypeRef value = info != NULL ? CFDictionaryGetValue(info, key) : NULL;
+
+	if (value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID())
+		return CFBooleanGetValue(value);
+	if (value != NULL && CFGetTypeID(value) == CFStringGetTypeID())
+		return CFStringCompare(value, CFSTR("YES"), kCFCompareCaseInsensitive) == kCFCompareEqualTo ||
+			CFStringCompare(value, CFSTR("1"), 0) == kCFCompareEqualTo;
+	return FALSE;
+}
+
+/* The user's setting for the application: 1 for on, 0 for off, -1 when there is none. */
+static int ls_user_open_using_rosetta(CFURLRef appURL, CFDictionaryRef info)
+{
+	CFTypeRef settings = CFPreferencesCopyAppValue(CFSTR("LSOpenUsingRosetta"), CFSTR("com.apple.LaunchServices"));
+	CFStringRef key = info != NULL ? CFDictionaryGetValue(info, CFSTR("CFBundleIdentifier")) : NULL;
+	CFStringRef path = NULL;
+	CFTypeRef value = NULL;
+	int result = -1;
+
+	if (settings == NULL)
+		return -1;
+	if (CFGetTypeID(settings) == CFDictionaryGetTypeID())
+	{
+		if (key != NULL && CFGetTypeID(key) == CFStringGetTypeID())
+			value = CFDictionaryGetValue(settings, key);
+		if (value == NULL)
+		{
+			path = CFURLCopyFileSystemPath(appURL, kCFURLPOSIXPathStyle);
+			if (path != NULL)
+				value = CFDictionaryGetValue(settings, path);
+		}
+		if (value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID())
+			result = CFBooleanGetValue(value) ? 1 : 0;
+	}
+	if (path != NULL)
+		CFRelease(path);
+	CFRelease(settings);
+	return result;
+}
+
+/*
+ * The preferences for the application, in prefs; returns how many (0 for none: the regular choice). `user` is the
+ * user's setting (see above), `ppc` whether PowerPC code can be run.
+ */
+static size_t ls_architecture_preferences(CFDictionaryRef info, int user, Boolean ppc, cpu_type_t prefs[LS_BINPREF_MAX])
+{
+	Boolean native_only = ls_info_true(info, CFSTR("LSRequiresNativeExecution"));
+	CFArrayRef priority = info != NULL ? CFDictionaryGetValue(info, CFSTR("LSArchitecturePriority")) : NULL;
+	Boolean prefers_ppc = user >= 0 ? user == 1 : ls_info_true(info, CFSTR("LSPrefersPPC"));
+	size_t count = 0;
+
+	if (prefers_ppc && ppc && !native_only)
+		prefs[count++] = CPU_TYPE_POWERPC;
+
+	if (priority != NULL && CFGetTypeID(priority) == CFArrayGetTypeID())
+	{
+		CFIndex n = CFArrayGetCount(priority);
+
+		for (CFIndex i = 0; i < n && count < LS_BINPREF_MAX - 1; i++)
+		{
+			CFStringRef name = CFArrayGetValueAtIndex(priority, i);
+			cpu_type_t type;
+			Boolean seen = FALSE;
+
+			if (CFGetTypeID(name) != CFStringGetTypeID())
+				continue;
+			type = ls_architecture_from_name(name);
+			if (type == 0 || (type == CPU_TYPE_POWERPC && (native_only || !ppc)))
+				continue;
+			for (size_t j = 0; j < count; j++)
+				seen = seen || prefs[j] == type;
+			if (!seen)
+				prefs[count++] = type;
+		}
+	}
+
+	if (count == 0)
+		return 0;
+	prefs[count++] = CPU_TYPE_ANY;
+	for (size_t j = count; j < LS_BINPREF_MAX; j++)
+		prefs[j] = 0;
+	return count;
+}
+
+static uint32_t ls_be32(const unsigned char *p)
+{
+	return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+}
+
+/* Whether the executable has code that is not PowerPC. Anything that cannot be read or is not Mach-O counts as yes. */
+static Boolean ls_executable_has_native_code(const char *path)
+{
+	unsigned char header[1024];
+	ssize_t got;
+	uint32_t magic;
+	int fd = open(path, O_RDONLY);
+
+	if (fd < 0)
+		return TRUE;
+	got = read(fd, header, sizeof(header));
+	close(fd);
+	if (got < 8)
+		return TRUE;
+
+	magic = ls_be32(header);
+	if (magic == 0xcafebabe || magic == 0xcafebabf)
+	{
+		size_t width = magic == 0xcafebabe ? 20 : 32;
+		uint32_t count = ls_be32(header + 4);
+
+		if (count > (size_t) (got - 8) / width)
+			return TRUE;
+		for (uint32_t i = 0; i < count; i++)
+		{
+			uint32_t type = ls_be32(header + 8 + (size_t) i * width);
+
+			if (type != CPU_TYPE_POWERPC && type != CPU_TYPE_POWERPC64)
+				return TRUE;
+		}
+		return FALSE;
+	}
+	/* a thin file in the byte order of PowerPC (the magic reads as MH_MAGIC or MH_MAGIC_64 big endian) */
+	if (magic == 0xfeedface || magic == 0xfeedfacf)
+	{
+		uint32_t type = ls_be32(header + 4);
+
+		return type != CPU_TYPE_POWERPC && type != CPU_TYPE_POWERPC64;
+	}
+	return TRUE;
+}
+
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
 {
 	CFStringRef executable = NULL, bundleName = NULL;
+	CFDictionaryRef infoPlist = NULL;
+	cpu_type_t binpref[LS_BINPREF_MAX] = { 0 };
+	size_t binprefCount = 0;
 	CFIndex nameSize = 0, execSize = 0;
 	CFURLRef pre = NULL, url_plus_exec = NULL;
 	pid_t pid = -1;
@@ -861,7 +1108,7 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	OSStatus status = kLSApplicationNotFoundErr;
 
 	/* Read info.plist, find path to main executable */
-	get_main_executable_info(appPath, &executable, &bundleName);
+	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);
 	if (executable == NULL)
 	{
 		goto cleanup;
@@ -930,14 +1177,32 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	if (label == NULL)
 		goto cleanup;
 
+	/* The architecture of a universal application (see ls_architecture_preferences) */
+	binprefCount = ls_architecture_preferences(infoPlist, ls_user_open_using_rosetta(appPath, infoPlist),
+		ls_ppc_runnable(), binpref);
+	if (ls_info_true(infoPlist, CFSTR("LSRequiresNativeExecution")) && !ls_executable_has_native_code(exec))
+	{
+		status = kLSNoExecutableErr;
+		goto cleanup;
+	}
+
 	memset(&attr, 0, sizeof(attr));
 	attr.spawn_env = (const char *const *) env;
+	if (binprefCount > 0)
+	{
+		attr.spawn_binpref = binpref;
+		attr.spawn_binpref_cnt = binprefCount;
+	}
 
 	/* Applications are launchd jobs, as on macOS. */
 	pid = spawn_via_launchd(label, (const char *const *) argv, &attr);
 	if (pid < 0)
 	{
-		os_log_error(OS_LOG_DEFAULT, "LaunchServices: launchd could not spawn %{public}s: %{darwin.errno}d", exec, errno);
+#ifndef DARLING_NO_OS_LOG
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn %{public}s: %{darwin.errno}d", exec, errno);
+#else
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn %s: %m", exec);
+#endif
 		status = kLSApplicationNotFoundErr;
 		goto cleanup;
 	}
@@ -958,11 +1223,13 @@ cleanup:
 		CFRelease(executable);
 	if (bundleName)
 		CFRelease(bundleName);
+	if (infoPlist)
+		CFRelease(infoPlist);
 
 	return status;
 }
 
-static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName)
+static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info)
 {
 	CFURLRef pre = CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, appURL, CFSTR("Contents"), TRUE);
 	CFURLRef info_plist_url = CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, pre, CFSTR("Info.plist"), FALSE);
@@ -974,6 +1241,7 @@ static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStrin
 
 	*exec = NULL;
 	*bundleName = NULL;
+	*info = NULL;
 
 	CFRelease(pre);
 
@@ -996,6 +1264,8 @@ static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStrin
 	ret = CFDictionaryGetValue(info_plist, CFSTR("CFBundleName"));
 	if (ret != NULL)
 		*bundleName = CFStringCreateCopy(kCFAllocatorDefault, ret);
+
+	*info = CFRetain(info_plist);
 
 err:
 	CFRelease(info_plist);

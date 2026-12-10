@@ -109,6 +109,8 @@ Boolean _HIWindowCommandEnabled(UInt32 command);
 ItemCount _HICopyWindowList(WindowRef** outWindows);
 void _HIHideApplicationWindows(Boolean hide);
 void _HIObserveProcessCommands(void);
+// The back buffers of the windows that need it are flushed to the screen (32-bit; QDFlushPortBuffer); true if a flush was put off
+Boolean _HIWindowsFlushPorts(void);
 // Puts the window where the position word that ends a 'WIND', 'DLOG' or 'ALRT' resource says (0 and the words that
 // the Window Manager does not know leave it where it is); parent is the window to position on, if any
 void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position);

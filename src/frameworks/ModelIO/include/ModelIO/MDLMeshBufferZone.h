@@ -18,7 +18,13 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBuffer.h>
 
-@protocol MDLMeshBufferZone
+@protocol MDLMeshBufferAllocator;
+
+@protocol MDLMeshBufferZone <NSObject>
+
+@property (nonatomic, readonly) NSUInteger capacity;
+@property (nonatomic, readonly, retain) id<MDLMeshBufferAllocator> allocator;
 
 @end

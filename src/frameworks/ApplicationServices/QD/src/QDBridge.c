@@ -27,13 +27,13 @@ static CGContextRef createPortContext(struct QDPort *port) {
 	size_t height = (size_t) (port->portRect.bottom - port->portRect.top);
 	CGContextRef context;
 	if (port->pixMap.pixelSize == 16) {
-		context = CGBitmapContextCreate(port->pixels, width, height, 5, port->rowBytes, space,
+		context = CGBitmapContextCreate(QDPortOriginPixels(port), width, height, 5, port->rowBytes, space,
 				(port->pixMap.pixelFormat == 0x4C353535 ? kCGBitmapByteOrder16Little : kCGBitmapByteOrder16Big) | kCGImageAlphaNoneSkipFirst);
 	} else if (port->pixMap.pixelFormat == kBGRAPixelFormat) {
-		context = CGBitmapContextCreate(port->pixels, width, height, 8, port->rowBytes, space,
+		context = CGBitmapContextCreate(QDPortOriginPixels(port), width, height, 8, port->rowBytes, space,
 				kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
 	} else {
-		context = CGBitmapContextCreate(port->pixels, width, height, 8, port->rowBytes, space,
+		context = CGBitmapContextCreate(QDPortOriginPixels(port), width, height, 8, port->rowBytes, space,
 				kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedFirst);
 	}
 	CGColorSpaceRelease(space);
@@ -173,13 +173,12 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 		return paramErr;
 	struct QDPort *port = PORT_FROM(inPort);
 	short pixelSize = port->pixMap.pixelSize;
-	size_t rowBytes = ((size_t) width * (pixelSize / 8) + 16) & ~(size_t) 15;
-	Ptr pixels = calloc(1, rowBytes * (size_t) height);
+	size_t rowBytes = QDPortRowBytes((size_t) width, pixelSize);
+	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
 	if (pixels == NULL)
 		return memFullErr;
 
-	if (port->ownsPixels)
-		free(port->pixels);
+	QDPortFreePixels(port);
 	port->ownsPixels = true;
 	port->pixels = pixels;
 	port->length = rowBytes * (size_t) height;
@@ -190,6 +189,7 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	port->pixMap.rowBytes = (short) (kRowBytesFlag | (rowBytes & 0x3FFF));
 	port->pixMap.bounds = port->portRect;
 	QDPortResetVisible(port);
+	QDPortUpdateScreenMapping(port);
 	return noErr;
 }
 

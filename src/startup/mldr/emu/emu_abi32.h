@@ -9,12 +9,13 @@
 #include <sys/resource.h>
 #include <sys/statfs.h>
 #include <sys/sysinfo.h>
+#include <sys/time.h>
 #include <sys/uio.h>
 #include <time.h>
 #include "emu_host_abi.h"
 
 // The Linux i386 ABI structures a 32-bit guest passes to and receives from the kernel, and their conversion
-// to and from the aarch64 host's. Layouts are those of the public kernel headers (asm/stat.h, linux/time.h,
+// to and from the host's. Layouts are those of the public kernel headers (asm/stat.h, linux/time.h,
 // linux/uio.h, asm/signal.h) and the man pages; every size and offset is checked at compile time.
 
 // struct stat64 of the i386 kernel: packed, with a 32-bit inode kept for old callers and the 64-bit one last.
@@ -166,7 +167,7 @@ _Static_assert(sizeof(struct i386_sysinfo) == 64 && offsetof(struct i386_sysinfo
 #define EMU_I386_IOV_MAX 1024
 
 // The kernel truncates the times of stat64 to 32 bits; so does this.
-void emu_stat_host_to_i386(const struct arm64_kernel_stat* host, struct i386_stat64* guest);
+void emu_stat_host_to_i386(const struct emu_host_kernel_stat* host, struct i386_stat64* guest);
 void emu_rusage_host_to_i386(const struct rusage* host, struct i386_rusage* guest);
 void emu_epoll_event_i386_to_host(const struct i386_epoll_event* guest, struct epoll_event* host);
 void emu_epoll_event_host_to_i386(const struct epoll_event* host, struct i386_epoll_event* guest);

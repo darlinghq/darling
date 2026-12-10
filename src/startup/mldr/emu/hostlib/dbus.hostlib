@@ -1,0 +1,9 @@
+# libdbus-1, through libdbus.dylib (src/native)
+library dbus
+soname libdbus-1.so.3
+cflags -I/usr/include/dbus-1.0 -I/usr/lib/dbus-1.0/include
+include <dbus/dbus.h>
+# DBusMessageIter and DBusSignatureIter are the library's own state in a struct of placeholders: their functions have
+# thunks (emu_hostlib32_dbus.c) that keep the host's iterator for the guest's
+field struct DBusError name string
+field struct DBusError message string

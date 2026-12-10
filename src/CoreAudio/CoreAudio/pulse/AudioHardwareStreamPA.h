@@ -25,6 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreAudio/AudioHardware.h>
 #include "AudioHardwareImplPA.h"
 #include <condition_variable>
+#include <functional>
 
 class AudioHardwareStreamPA : public AudioHardwareStream
 {
@@ -41,7 +42,7 @@ protected:
 	AudioDeviceIOProc m_callback;
 	void* m_clientData;
 	pa_stream* m_stream = nullptr;
-	void(^m_cbDone)() = nullptr;
+	std::function<void()> m_cbDone = nullptr;
 	bool m_convertSignedUnsigned = false;
 
 	bool m_running = false;

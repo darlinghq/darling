@@ -26,10 +26,26 @@ SInt32 GetCTSeed(void)
 }
 
 // The seed of a table says whether the table is the one that a cache was made for: a changed table gets a new one.
+// The generation counts the changes of any color table that QuickDraw is told of (CTabChanged, a change of the colors of a
+// device, DisposeCTable); the memo of matched colors (QDDrawing.c) is valid for one generation. A program that changes the
+// entries of a table itself has to say so with CTabChanged, as it has had to for QuickDraw'"'"'s own inverse tables.
+static unsigned gTablesGeneration = 1;
+
+void QDColorTablesChanged(void)
+{
+	__atomic_fetch_add(&gTablesGeneration, 1, __ATOMIC_SEQ_CST);
+}
+
+unsigned QDColorTablesGeneration(void)
+{
+	return __atomic_load_n(&gTablesGeneration, __ATOMIC_SEQ_CST);
+}
+
 void CTabChanged(CTabHandle ctab)
 {
 	if (ctab && *ctab)
 		(*ctab)->ctSeed = GetCTSeed();
+	QDColorTablesChanged();
 }
 
 static CTabHandle newTable(short entries)
@@ -44,6 +60,7 @@ static CTabHandle newTable(short entries)
 
 void DisposeCTable(CTabHandle cTable)
 {
+	QDColorTablesChanged();
 	if (cTable)
 		DisposeHandle((Handle) cTable);
 }
@@ -196,6 +213,48 @@ static long nearestEntry(CTabHandle table, const RGBColor *c)
 	return best;
 }
 
+// Fills the inverse table iTabH for the color table cTabH (the table of the current device when that is NULL) with iTabRes
+// bits per component: 3 to 5, and 4, the default, for any other value. The handle is made the size of the table and its seed
+// is that of the color table. The color of a cell is its component values widened to 16 bits, and the entry is the one that
+// Color2Index would give for it. A color of the table that is the only one in its cell is found by its own cell, but a
+// cell that holds two colors gives one of them: an inverse table is an approximation, and QuickDraw'"'"'s own Color2Index does not
+// use it, so that a color that is in the table is always found.
+// GUESS: the iTabRes range 3 to 5 and the default of 4 are the book'"'"'s; the nearness measure is that of Color2Index.
+void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
+{
+	if (!iTabH) {
+		gQDError = paramErr;
+		return;
+	}
+	CTabHandle table = cTabH ? cTabH : indexedTable(GetGDevice(), NULL);
+	if (!table || !*table) {
+		gQDError = cDevErr;
+		return;
+	}
+	if (res < 3 || res > 5)
+		res = 4;
+	size_t cells = (size_t) 1 << (3 * res);
+	SetHandleSize((Handle) iTabH, (long) (offsetof(struct ITab, iTTable) + cells));
+	if (!*iTabH) {
+		gQDError = cNoMemErr;
+		return;
+	}
+	ITab *it = *iTabH;
+	it->iTabSeed = (*table)->ctSeed;
+	it->iTabRes = res;
+	unsigned mask = (1u << res) - 1;
+	for (size_t i = 0; i < cells; i++) {
+		RGBColor c;
+		unsigned r = (unsigned) (i >> (2 * res)) & mask, g = (unsigned) (i >> res) & mask, b = (unsigned) i & mask;
+		c.red = (UInt16) (r * 65535u / mask);
+		c.green = (UInt16) (g * 65535u / mask);
+		c.blue = (UInt16) (b * 65535u / mask);
+		long n = nearestEntry(table, &c);
+		it->iTTable[i] = (UInt8) ((((*table)->ctFlags & 0x8000) ? n : (*table)->ctTable[n].value) & 0xFF);
+	}
+	gQDError = noErr;
+}
+
 long Color2Index(const RGBColor *myColor)
 {
 	GDHandle gd = GetGDevice();
@@ -241,7 +300,8 @@ void Index2Color(long index, RGBColor *aColor)
 // inverse table for the new colors either, so Color2Index here looks at the new entries at once, where Mac OS X 10.14.4 did not.
 void SetEntries(short start, short count, ColorSpec *aTable)
 {
-	CTabHandle table = indexedTable(GetGDevice(), NULL);
+	GDHandle device = GetGDevice();
+	CTabHandle table = indexedTable(device, NULL);
 	if (!table) {
 		gQDError = cDevErr;
 		return;
@@ -255,6 +315,7 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 			if (index >= 0 && index <= (*table)->ctSize)
 				(*table)->ctTable[index].rgb = aTable[i].rgb;
 		}
+		QDDeviceTableChanged(device);
 		return;
 	}
 	// QUIRK: a start below -1 sets nothing and reports no error. Observed black-box on Mac OS X 10.14.4 (i386, tier 2).
@@ -267,12 +328,16 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 	}
 	for (int i = 0; i <= count; i++)
 		(*table)->ctTable[start + i].rgb = aTable[i].rgb;
+	QDDeviceTableChanged(device);
 }
 
 // Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
 // srcTable, or from the table of the current device when that is NULL, into resultTable, in the order of the list. The
 // request that names an entry that the table does not have is set to colReqErr, and QDError says colReqErr when any is.
-// A device that is not indexed gives cDevErr (observed, tier 2: also when a table is given).
+// A device that is not indexed gives cDevErr (observed, tier 2: also when a table is given). A result table that is smaller than the
+// request needs (a handle that NewHandle(0) made, which programs hand to SaveEntries to receive the entries) is made large enough,
+// with the size and the entries of the request; a table that already holds them is not resized. Growing is the conservative reading
+// of a documentation that does not say what a short table does: the alternative writes past the block.
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection)
 {
 	CTabHandle deviceTable = indexedTable(GetGDevice(), NULL);
@@ -281,7 +346,24 @@ void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *select
 		return;
 	}
 	CTabHandle src = srcTable ? srcTable : deviceTable;
-	if (!resultTable || !*resultTable || !selection || !src || !*src) {
+	if (!resultTable || !selection || !src || !*src) {
+		gQDError = paramErr;
+		return;
+	}
+	if (selection->reqLSize >= 0) {
+		const long wanted = (long) offsetof(ColorTable, ctTable) + (long) sizeof(ColorSpec) * ((long) selection->reqLSize + 1);
+		if (GetHandleSize((Handle) resultTable) < wanted) {
+			SetHandleSize((Handle) resultTable, wanted);
+			if (MemError() != noErr) {
+				gQDError = MemError();
+				return;
+			}
+			(*resultTable)->ctSeed = 0;
+			(*resultTable)->ctFlags = 0;
+			(*resultTable)->ctSize = selection->reqLSize;
+		}
+	}
+	if (!*resultTable) {
 		gQDError = paramErr;
 		return;
 	}
@@ -344,17 +426,19 @@ static SInt8 *stateOf(PixMapHandle pm)
 }
 
 // The state of the memory of a pixel map's pixels: the lock (0x80) and the purge (0x40) flags.
-SInt8 GetPixelsState(PixMapHandle pm)
+// The result and the argument are GWorldFlags (Imaging With QuickDraw, "Offscreen Graphics Worlds"): the state is its pixelsLocked (1 << 7)
+// and pixelsPurgeable (1 << 6) bits, which a byte keeps unsigned, so that the lock bit is not sign-extended into the flags above it.
+GWorldFlags GetPixelsState(PixMapHandle pm)
 {
 	SInt8 *s = pm && *pm ? stateOf(pm) : NULL;
-	return s ? *s : 0;
+	return s ? (GWorldFlags) (UInt8) *s : 0;
 }
 
-void SetPixelsState(PixMapHandle pm, SInt8 state)
+void SetPixelsState(PixMapHandle pm, GWorldFlags state)
 {
 	SInt8 *s = pm && *pm ? stateOf(pm) : NULL;
 	if (s)
-		*s = state;
+		*s = (SInt8) (state & 0xC0);
 }
 
 #endif /* !__LP64__ */

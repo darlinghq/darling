@@ -1,0 +1,236 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Two-way synchronization between 68k shadow GrafPort/CGrafPort memory and Carbon QuickDraw ports.
+   Sources: Inside Macintosh: Imaging With QuickDraw, ch. 2 and ch. 4; Darling QD.h / QDPortState.c. */
+#include "classic_grafport_internal.h"
+#include "classic_qdprocs.h"
+
+static struct classic_qd_point get_pt(const uint8_t *p)
+{
+	return (struct classic_qd_point){ (int16_t)classic_get16(p), (int16_t)classic_get16(p + 2) };
+}
+
+static void put_pt(uint8_t *p, struct classic_qd_point pt)
+{
+	classic_put16(p, (uint16_t)pt.v);
+	classic_put16(p + 2, (uint16_t)pt.h);
+}
+
+static struct classic_qd_rgb get_rgb(const uint8_t *p)
+{
+	return (struct classic_qd_rgb){ classic_get16(p), classic_get16(p + 2), classic_get16(p + 4) };
+}
+
+static void put_rgb(uint8_t *p, struct classic_qd_rgb c)
+{
+	classic_put16(p, c.red);
+	classic_put16(p + 2, c.green);
+	classic_put16(p + 4, c.blue);
+}
+
+static int rect_eq(struct classic_qd_rect a, struct classic_qd_rect b)
+{
+	return a.top == b.top && a.left == b.left && a.bottom == b.bottom && a.right == b.right;
+}
+
+static int pt_eq(struct classic_qd_point a, struct classic_qd_point b)
+{
+	return a.v == b.v && a.h == b.h;
+}
+
+static int rgb_eq(struct classic_qd_rgb a, struct classic_qd_rgb b)
+{
+	return a.red == b.red && a.green == b.green && a.blue == b.blue;
+}
+
+#define SYNC_I16(off, fld, getter, setter) do { \
+	int16_t v = (int16_t)classic_get16(s + (off)); \
+	if (v != e->base.fld) { \
+		if (q->setter) q->setter(q->ctx, cp, v); \
+		e->base.fld = v; \
+	} else if (pull && q->getter) { \
+		v = q->getter(q->ctx, cp); \
+		classic_put16(s + (off), (uint16_t)v); \
+		e->base.fld = v; \
+	} \
+} while (0)
+
+#define SYNC_PT(off, fld, getter, setter) do { \
+	struct classic_qd_point pt = get_pt(s + (off)); \
+	if (!pt_eq(pt, e->base.fld)) { \
+		if (q->setter) q->setter(q->ctx, cp, pt); \
+		e->base.fld = pt; \
+	} else if (pull && q->getter) { \
+		q->getter(q->ctx, cp, &pt); \
+		put_pt(s + (off), pt); \
+		e->base.fld = pt; \
+	} \
+} while (0)
+
+#define SYNC_RGB(off, fld, getter, setter) do { \
+	struct classic_qd_rgb c = get_rgb(s + (off)); \
+	if (!rgb_eq(c, e->base.fld)) { \
+		if (q->setter) q->setter(q->ctx, cp, &c); \
+		e->base.fld = c; \
+	} else if (pull && q->getter) { \
+		q->getter(q->ctx, cp, &c); \
+		put_rgb(s + (off), c); \
+		e->base.fld = c; \
+	} \
+} while (0)
+
+void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull)
+{
+	const struct classic_qd_host *q = gp->qd;
+	uint8_t *s = e->shadow_host;
+	void *cp = e->carbon_port;
+	struct classic_qd_rect old_pr = e->base.port_rect, old_pb = e->base.pix_bounds;
+	struct classic_qd_rect r = classic_gp_get_rect(s + CLASSIC_GP_PORTRECT);
+	uint8_t v8;
+	uint32_t u32;
+	int32_t v32;
+
+	if (!rect_eq(r, e->base.port_rect)) {
+		if (q->set_port_bounds) q->set_port_bounds(q->ctx, cp, &r);
+		e->base.port_rect = r;
+	} else if (pull && q->get_port_bounds) {
+		q->get_port_bounds(q->ctx, cp, &r);
+		classic_gp_put_rect(s + CLASSIC_GP_PORTRECT, r);
+		e->base.port_rect = r;
+	}
+	if (pull && q->get_pix_bounds) {
+		q->get_pix_bounds(q->ctx, cp, &r);
+		if (e->is_color) {
+			if (e->aux) classic_gp_put_rect(e->aux + 32 + CLASSIC_PM_BOUNDS, r);
+		} else {
+			classic_gp_put_rect(s + CLASSIC_GP_PORTBITS_BOUNDS, r);
+		}
+		e->base.pix_bounds = r;
+		if (e->aux && (e->base.port_rect.left - old_pr.left) == (r.left - old_pb.left)
+			&& (e->base.port_rect.top - old_pr.top) == (r.top - old_pb.top)
+			&& (r.left != old_pb.left || r.top != old_pb.top)) {
+			struct classic_qd_rect vr = classic_gp_get_rect(e->aux + 10);
+			int16_t dh = (int16_t)(r.left - old_pb.left), dv = (int16_t)(r.top - old_pb.top);
+
+			classic_gp_put_rect(e->aux + 10, (struct classic_qd_rect){
+				(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
+				(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+		}
+	}
+	SYNC_PT(CLASSIC_GP_PNLOC, pn_loc, get_pen_location, set_pen_location);
+	SYNC_PT(CLASSIC_GP_PNSIZE, pn_size, get_pen_size, set_pen_size);
+	SYNC_I16(CLASSIC_GP_PNMODE, pn_mode, get_pen_mode, set_pen_mode);
+	SYNC_I16(CLASSIC_GP_PNVIS, pn_vis, get_pen_vis, set_pen_vis);
+	SYNC_I16(CLASSIC_GP_TXFONT, tx_font, get_text_font, set_text_font);
+	v8 = s[CLASSIC_GP_TXFACE];
+	if (v8 != e->base.tx_face) {
+		if (q->set_text_face) q->set_text_face(q->ctx, cp, v8);
+		e->base.tx_face = v8;
+	} else if (pull && q->get_text_face) {
+		v8 = q->get_text_face(q->ctx, cp);
+		s[CLASSIC_GP_TXFACE] = v8;
+		e->base.tx_face = v8;
+	}
+	SYNC_I16(CLASSIC_GP_TXMODE, tx_mode, get_text_mode, set_text_mode);
+	SYNC_I16(CLASSIC_GP_TXSIZE, tx_size, get_text_size, set_text_size);
+	u32 = classic_get32(s + CLASSIC_GP_GRAFPROCS);
+	if (u32 != e->base.graf_procs) {
+		if (q->set_graf_procs) q->set_graf_procs(q->ctx, cp, u32);
+		e->base.graf_procs = u32;
+	} else if (pull && q->get_graf_procs) {
+		u32 = q->get_graf_procs(q->ctx, cp);
+		classic_put32(s + CLASSIC_GP_GRAFPROCS, u32);
+		e->base.graf_procs = u32;
+	}
+	if (e->is_color) {
+		SYNC_RGB(CLASSIC_CGP_RGBFGCOLOR, fg_rgb, get_fore_color, set_fore_color);
+		SYNC_RGB(CLASSIC_CGP_RGBBKCOLOR, bk_rgb, get_back_color, set_back_color);
+		SYNC_I16(CLASSIC_CGP_PNLOCHFRAC, pn_loc_h_frac, get_frac_hpen, set_frac_hpen);
+		if (pull && q->get_ch_extra) {
+			int16_t ce = q->get_ch_extra(q->ctx, cp);
+			classic_put16(s + CLASSIC_CGP_CHEXTRA, (uint16_t)ce);
+			e->base.ch_extra = ce;
+		}
+	} else {
+		v32 = (int32_t)classic_get32(s + CLASSIC_GP_FGCOLOR);
+		if (v32 != e->base.fg_index) {
+			if (q->set_fg_color_index) q->set_fg_color_index(q->ctx, cp, v32);
+			e->base.fg_index = v32;
+		}
+		v32 = (int32_t)classic_get32(s + CLASSIC_GP_BKCOLOR);
+		if (v32 != e->base.bk_index) {
+			if (q->set_bk_color_index) q->set_bk_color_index(q->ctx, cp, v32);
+			e->base.bk_index = v32;
+		}
+	}
+}
+
+/* qd.randSeed against Carbon's seed. Before a trap, a value the 68k stored in the slot goes to Carbon; after it, Carbon's seed (Random
+   advanced it) goes to the slot. */
+static void rand_seed_before(struct classic_grafport *gp)
+{
+	int32_t v;
+
+	if (!gp->rand_seed_slot || !gp->qd->set_rand_seed)
+		return;
+	v = (int32_t)classic_get32(gp->rand_seed_slot);
+	if (v != gp->rand_seed_base) {
+		gp->qd->set_rand_seed(gp->qd->ctx, v);
+		gp->rand_seed_base = v;
+	}
+}
+
+static void rand_seed_after(struct classic_grafport *gp)
+{
+	if (!gp->rand_seed_slot || !gp->qd->get_rand_seed)
+		return;
+	gp->rand_seed_base = gp->qd->get_rand_seed(gp->qd->ctx);
+	classic_put32(gp->rand_seed_slot, (uint32_t)gp->rand_seed_base);
+}
+
+void classic_grafport_before(struct classic_grafport *gp)
+{
+	struct classic_grafport_entry *e;
+
+	if (!gp || !gp->qd)
+		return;
+	rand_seed_before(gp);
+	{
+		void *cur = gp->qd->get_port(gp->qd->ctx);
+
+		/* the port's bottleneck procedures (the 68k routines of its QDProcs) are for Darling's QuickDraw to call while the trap runs */
+		classic_qdprocs_enter(gp->env, classic_grafport_is_record(gp, cur) ? cur : NULL);
+	}
+	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
+	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) {
+		e->owns_carbon = 0;
+		classic_grafport_remove(gp, e);
+		classic_grafport_update_slot(gp);
+		return;
+	}
+	if (e)
+		classic_grafport_sync_entry(gp, e, 0);
+}
+
+void classic_grafport_after(struct classic_grafport *gp)
+{
+	void *cur;
+	struct classic_grafport_entry *e;
+
+	if (!gp || !gp->qd)
+		return;
+	classic_qdprocs_leave();
+	rand_seed_after(gp);
+	cur = gp->qd->get_port(gp->qd->ctx);
+	e = classic_grafport_find_carbon(gp, cur);
+	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, cur)) {
+		e->owns_carbon = 0;
+		classic_grafport_remove(gp, e);
+		e = NULL;
+		cur = NULL;
+	}
+	if (e)
+		classic_grafport_sync_entry(gp, e, 1);
+	else if (cur && !classic_grafport_is_record(gp, cur) && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
+		classic_grafport_wrap(gp, cur, NULL, 1, 0);  /* a port that is its own record (a window, an offscreen world) needs no shadow */
+	classic_grafport_update_slot(gp);
+}

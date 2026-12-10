@@ -6,6 +6,7 @@
 #import <Foundation/NSRaise.h>
 #import <AppKit/NSTextTab.h>
 #import <AppKit/NSTypesetter.h>
+#import <AppKit/NSATSTypesetter.h>
 
 @class NSAttributedString;
 
@@ -31,8 +32,10 @@
     return NSMakeSize(0, 0);
 }
 
+// The system typesetter is one NSATSTypesetter shared by every caller, whatever the receiving class and the requested
+// behavior (NSATSTypesetter owns the instance and keeps no layout state in it).
 + sharedSystemTypesetterForBehavior: (NSTypesetterBehavior) behavior {
-    return [[[self alloc] init] autorelease];
+    return [NSATSTypesetter sharedSystemTypesetter];
 }
 
 + sharedSystemTypesetter {
@@ -437,12 +440,30 @@
             maxNumberOfLineFragments: (NSUInteger) maxNumLines
                       nextGlyphIndex: (NSUInteger *) nextGlyph
 {
+    [self _layoutGlyphsInLayoutManager: layoutManager
+                  startingAtGlyphIndex: startGlyphIndex
+                endingBeforeGlyphIndex: NSNotFound
+              maxNumberOfLineFragments: maxNumLines
+                        nextGlyphIndex: nextGlyph];
+}
+
+- (void) _layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
+                 startingAtGlyphIndex: (NSUInteger) startGlyphIndex
+               endingBeforeGlyphIndex: (NSUInteger) endGlyphIndex
+             maxNumberOfLineFragments: (NSUInteger) maxNumLines
+                       nextGlyphIndex: (NSUInteger *) nextGlyph
+{
     NSTypesetter_concrete *typesetter = [[NSTypesetter_concrete alloc] init];
-    [typesetter layoutGlyphsInLayoutManager: layoutManager
-                       startingAtGlyphIndex: startGlyphIndex
-                   maxNumberOfLineFragments: maxNumLines
-                             nextGlyphIndex: nextGlyph];
+    [typesetter _layoutGlyphsInLayoutManager: layoutManager
+                        startingAtGlyphIndex: startGlyphIndex
+                      endingBeforeGlyphIndex: endGlyphIndex
+                    maxNumberOfLineFragments: maxNumLines
+                              nextGlyphIndex: nextGlyph];
     [typesetter release];
+}
+
+- (BOOL) _hasPerGlyphData {
+    return NO;
 }
 
 #pragma mark NSGlyphStorage Protocol

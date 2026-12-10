@@ -24,16 +24,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Where neither the host nor an in-process backend (emu_engine) runs a guest architecture, mldr can replace
 // itself with an emulator process that runs Darling's loader built for that architecture (a Linux ELF of the
-// guest architecture: mldr32 for i386, an mldr of another architecture, ...). The emulator, its arguments and
-// the loader come from the environment, per guest architecture:
+// guest architecture). The emulator, its arguments and the loader come from the environment, per guest
+// architecture:
 //
 //   DARLING_EMULATOR_<ARCH>                 the emulator's absolute path, then its own arguments, separated
 //                                           by blanks (no quoting)
 //   DARLING_EMULATOR_<ARCH>_LOADER          absolute path of the loader to run under it; see
 //                                           emu_external_default_loader() for the default
 //   DARLING_EMULATOR_<ARCH>_REPLACE_NATIVE  "1": use the emulator even for an architecture the host runs
-//                                           itself (for example i386 on an x86_64 kernel without its 32-bit
-//                                           compatibility layer)
+//                                           itself
 //
 // <ARCH> is one of the names emu_external_arch_name() returns. mldr executes
 //
@@ -95,8 +94,8 @@ enum emu_external_config_result emu_external_config_get(uint32_t cputype, emu_ex
 		const char* default_loader, struct emu_external_config* out, char* error, size_t error_size);
 
 // The loader used when DARLING_EMULATOR_<ARCH>_LOADER is not set: `self` (this mldr's own path) for the
-// architecture it is built for (`self_cputype`), and `mldr32` next to a 64-bit mldr for i386. Writes an empty
-// string (and returns false) where there is no default.
+// architecture it is built for (`self_cputype`). Writes an empty string (and returns false) where there is no
+// default.
 bool emu_external_default_loader(const char* self, uint32_t self_cputype, uint32_t cputype, char* out,
 		size_t out_size);
 

@@ -18,8 +18,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
+#include <errno.h>
+#include <time.h>
 #include <CarbonCore/OSUtils.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Timer.h>
+#include <stdint.h>
 #include <pthread.h>
 #include <condition_variable>
 #include <deque>
@@ -54,6 +58,27 @@ CFStringRef CSCopyMachineName(void)
 		return nullptr;
 	name[sizeof(name) - 1] = 0;
 	return CFStringCreateWithCString(nullptr, name, kCFStringEncodingUTF8);
+}
+
+// The ticks (1/60 s) since the system started, counted from the same uptime clock as Microseconds. The result
+// wraps around like the 32-bit value it is.
+UInt32 TickCount(void)
+{
+	UnsignedWide uptime;
+	Microseconds(&uptime);
+	return (UInt32) (*reinterpret_cast<uint64_t*>(&uptime) * 60 / 1000000);
+}
+
+void Delay(unsigned long numTicks, unsigned long* finalTicks)
+{
+	// the ticks are 1/60 s: the sleep is a multiple of the exact fraction, not of a rounded tick
+	struct timespec wait;
+	wait.tv_sec = (time_t) (numTicks / 60);
+	wait.tv_nsec = (long) ((numTicks % 60) * 1000000000ull / 60);
+	while (nanosleep(&wait, &wait) == -1 && errno == EINTR)
+		;
+	if (finalTicks)
+		*finalTicks = TickCount();
 }
 
 // ---- The Deferred Task Manager ----------------------------------------------------------------------

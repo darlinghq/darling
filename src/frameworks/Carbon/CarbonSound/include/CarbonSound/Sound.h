@@ -492,6 +492,38 @@ typedef SndChannel* SndChannelPtr;
 typedef void (*SndCallBackProcPtr)(SndChannelPtr chan, SndCommand* cmd);
 typedef SndCallBackProcPtr SndCallBackUPP;
 
+// Double buffering (SndPlayDoubleBuffer): the application's buffers of samples, which the Sound Manager plays one after the other,
+// calling the application's double-back routine each time one has been played, so that it can fill that buffer again.
+enum {
+	dbBufferReady = 0x00000001,
+	dbLastBuffer = 0x00000004
+};
+
+typedef struct SndDoubleBuffer SndDoubleBuffer;
+typedef SndDoubleBuffer* SndDoubleBufferPtr;
+
+typedef void (*SndDoubleBackProcPtr)(SndChannelPtr inSP, SndDoubleBufferPtr inDoubleBufferPtr);
+typedef SndDoubleBackProcPtr SndDoubleBackUPP;
+
+struct SndDoubleBuffer {
+	SInt32 dbNumFrames; // frames of samples in dbSoundData
+	SInt32 dbFlags; // dbBufferReady, dbLastBuffer
+	SInt32 dbUserInfo[2]; // the application's own
+	SInt8 dbSoundData[1];
+};
+
+struct SndDoubleBufferHeader {
+	short dbhNumChannels; // 1 or 2
+	short dbhSampleSize; // 8 (unsigned) or 16 (signed, big-endian) bits
+	short dbhCompressionID; // 0: not compressed
+	short dbhPacketSize;
+	UnsignedFixed dbhSampleRate;
+	SndDoubleBufferPtr dbhBufferPtr[2];
+	SndDoubleBackUPP dbhDoubleBack;
+};
+typedef struct SndDoubleBufferHeader SndDoubleBufferHeader;
+typedef SndDoubleBufferHeader* SndDoubleBufferHeaderPtr;
+
 struct SndCommand {
 	unsigned short cmd;
 	short param1;
@@ -792,6 +824,9 @@ struct SndInputCmpParam {
 SndCallBackUPP NewSndCallBackUPP(SndCallBackProcPtr userRoutine);
 void DisposeSndCallBackUPP(SndCallBackUPP userUPP);
 void InvokeSndCallBackUPP(SndChannelPtr chan, SndCommand* cmd, SndCallBackUPP userUPP);
+SndDoubleBackUPP NewSndDoubleBackUPP(SndDoubleBackProcPtr userRoutine);
+void DisposeSndDoubleBackUPP(SndDoubleBackUPP userUPP);
+void InvokeSndDoubleBackUPP(SndChannelPtr inSP, SndDoubleBufferPtr inDoubleBufferPtr, SndDoubleBackUPP userUPP);
 SoundParamUPP NewSoundParamUPP(SoundParamProcPtr userRoutine);
 SoundConverterFillBufferDataUPP NewSoundConverterFillBufferDataUPP(SoundConverterFillBufferDataProcPtr userRoutine);
 SIInterruptUPP NewSIInterruptUPP(SIInterruptProcPtr userRoutine);
@@ -810,6 +845,7 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow);
 OSErr SndDoCommand(SndChannelPtr chan, const SndCommand* cmd, Boolean noWait);
 OSErr SndDoImmediate(SndChannelPtr chan, const SndCommand* cmd);
 OSErr SndChannelStatus(SndChannelPtr chan, short theLength, SCStatus* theStatus);
+OSErr SndPlayDoubleBuffer(SndChannelPtr chan, SndDoubleBufferHeaderPtr theParams);
 
 NumVersion SndSoundManagerVersion(void);
 OSErr SndManagerStatus(short theLength, SMStatusPtr theStatus);
@@ -827,6 +863,10 @@ OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr);
 OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr);
 OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async);
 OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset);
+// Expansion of MACE 3:1 and 6:1 packets to 8-bit offset binary samples (cnt packets of the chosen channel give cnt * 6 bytes);
+// the 128-byte state blocks are zeroed to start, may be NULL and inState may equal outState.
+void Exp1to3(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
+void Exp1to6(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
 OSErr GetCompressionInfo(short compressionID, OSType format, short numChannels, short sampleSize, CompressionInfoPtr cp);
 OSErr GetCompressionName(OSType compressionType, Str255 compressionName);
 OSErr SetSoundPreference(OSType theType, Str255 name, Handle settings);

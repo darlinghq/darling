@@ -5,7 +5,7 @@
 #include <tgmath.h>
 #include <string.h>
 #include <stdlib.h>
-#if defined(__i386__) || defined(__x86_64__)
+#if defined(__x86_64__)
 #include "cpu_caps_x86.h"
 #endif
 #include <unistd.h>
@@ -21,13 +21,14 @@
 #include <arm/cpu_capabilities.h>
 #else
 #include <i386/cpu_capabilities.h>
+#include <darling/commpage_caps.h>
 #endif
 
 static const char* SIGNATURE32 = "commpage 32-bit";
 static const char* SIGNATURE64 = "commpage 64-bit";
 
 // x86 guests run by the emulator backend (emu/) on a host of another architecture get the x86 commpage.
-#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__) && !defined(__i386__)
+#if (DARLING_EMU_GUEST_X86_64 || DARLING_EMU_GUEST_I386) && !defined(__x86_64__)
 #define MLDR_EMU_X86_GUEST 1
 #else
 #define MLDR_EMU_X86_GUEST 0
@@ -163,10 +164,19 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 		// the cache line size bit: libraries such as vImage align row sizes to twice the line size read from here,
 		// and with no bit set every aligned size comes out 0. x86-64 lines are 64 bytes.
 		my_caps |= kCache64;
+#if defined(__x86_64__)
+		// The CPU count is a field of the x86 capabilities (_NumCPUs() reads it there), and the byte
+		// _COMM_PAGE_NCPUS names is part of that word, so the word must carry it.
+		my_caps |= ((uint64_t)(*ncpus) << kNumCPUsShift) & kNumCPUs;
+#endif
 	}
 	if (*ncpus == 1)
 		my_caps |= kUP;
 
+#if DARLING_EMU_GUEST_PPC && defined(__x86_64__)
+	// the PowerPC programs this mldr runs: arch(1), Launch Services and posix_spawn ask the commpage
+	my_caps |= DARLING_COMMPAGE_CAP_PPC_GUEST;
+#endif
 	*cpu_caps = (uint32_t) my_caps;
 	*cpu_caps64 = my_caps;
 

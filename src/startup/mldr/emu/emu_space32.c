@@ -5,6 +5,9 @@
 #include "emu_space32.h"
 #include "emu_guest_alloc32.h"
 #include "../commpage.h"
+#if DARLING_EMU_GUEST_PPC
+#include "ppc/emu_ppc.h"
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,8 +43,20 @@ void emu_space32_setup(struct load_results* lr, unsigned long min_stack_size)
 	// The space comes first, so that its report of the host's mappings below 4 GiB (made when it is created) does not
 	// name the commpage, which is the host's own page by design.
 	emu_guest32_default();
-	commpage_setup_arch(false, true);
-	lr->stack_top = commpage_address_arch(false, true);
+#if DARLING_EMU_COMPAT32
+	// the guest's int $0x80 mmap goes to the kernel, past the allocator
+	emu_guest32_set_guest_maps_directly(emu_guest32_default(), true);
+#endif
+#if DARLING_EMU_GUEST_PPC
+	// a PowerPC process has its own commpage, below which its stack starts
+	if (lr->emulated_ppc)
+		lr->stack_top = emu_ppc_commpage_setup();
+	else
+#endif
+	{
+		commpage_setup_arch(false, true);
+		lr->stack_top = commpage_address_arch(false, true);
+	}
 
 	const int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
 	void* stack = emu_guest32_host_mmap((void*)(lr->stack_top - reserve), reserve, PROT_READ | PROT_WRITE,

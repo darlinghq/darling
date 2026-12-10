@@ -55,6 +55,26 @@ ResFileRefNum CurResFile(void);
 ResFileRefNum HomeResFile(Handle resource);
 void UseResFile(ResFileRefNum ref);
 
+// The resource chain: the open resource files that lookups search, topmost first.
+typedef SInt16 RsrcChainLocation;
+enum {
+	kRsrcChainBelowSystemMap = 0,
+	kRsrcChainBelowApplicationMap = 1,
+	kRsrcChainAboveApplicationMap = 2,
+	kRsrcChainAboveAllMaps = 4,
+};
+
+// resFNotFound, with *refNum 0, when the chain is empty
+OSErr GetTopResourceFile(ResFileRefNum* refNum);
+// noErr with *nextRefNum 0 at the end of the chain; resFNotFound, with 0, when curRefNum is not in the chain
+OSErr GetNextResourceFile(ResFileRefNum curRefNum, ResFileRefNum* nextRefNum);
+// kRsrcChainBelowSystemMap is refused (paramErr); the locations relative to the application's resource map need that map
+// in the chain (resFNotFound otherwise)
+OSErr InsertResourceFile(ResFileRefNum refNum, RsrcChainLocation where);
+// resFNotFound when the file is not in the chain
+OSErr DetachResourceFile(ResFileRefNum refNum);
+Boolean FSResourceFileAlreadyOpen(const FSRef* resourceFileRef, Boolean* inChain, ResFileRefNum* refNum);
+
 // NOTE: What's the difference between CountTypes() and Count1Types()?
 // CountTypes() applies to *all* open resource files.
 // Count1Types() applies to CurResFile() only.
@@ -68,6 +88,8 @@ void GetIndType(ResType* type, ResourceIndex index);
 void Get1IndType(ResType* type, ResourceIndex index);
 
 void SetResLoad(Boolean load);
+Boolean LMGetResLoad(void);
+void LMSetResErr(SInt16 value);
 
 ResourceCount CountResources(ResType type);
 ResourceCount Count1Resources(ResType type);

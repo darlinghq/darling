@@ -547,12 +547,7 @@ static void handle_syscall32(FEXCore::Core::CpuStateFrame* frame) {
       if ((frame->State.fs_idx >> 3) == k) {
         frame->State.fs_cached = base;
       }
-      // Darwin i386 assembly (____chkstk_darwin, _tlv_get_addr) reads %gs:0 while sys_thread_set_tsd_base
-      // only loads %fs; mirror the initial TLS descriptor into %gs immediately.
-      if (frame->State.gs_idx == 0) {
-        frame->State.gs_idx = static_cast<uint16_t>((k << 3) | 3u);
-        frame->State.gs_cached = base;
-      } else if ((frame->State.gs_idx >> 3) == k) {
+      if ((frame->State.gs_idx >> 3) == k) {
         frame->State.gs_cached = base;
       }
     }

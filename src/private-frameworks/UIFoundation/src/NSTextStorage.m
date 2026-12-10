@@ -28,6 +28,67 @@ NSString *const NSTextStorageWillProcessEditingNotification =
 NSString *const NSTextStorageDidProcessEditingNotification =
         @"NSTextStorageDidProcessEditingNotification";
 
+// One attribute run of a text storage: a text storage of its own whose text and attributes are those of a stretch of the
+// storage it came from. Reading and editing go through to that storage, so changing the run changes the storage; the run
+// follows its own edits (its range grows and shrinks with them). Edits of the storage made by others do not move it.
+@interface UIFTextStorageAttributeRun : NSTextStorage {
+    NSTextStorage *_parent;
+    NSRange _range;
+}
+- initWithTextStorage: (NSTextStorage *) parent range: (NSRange) range;
+@end
+
+@implementation UIFTextStorageAttributeRun
+
+- initWithTextStorage: (NSTextStorage *) parent range: (NSRange) range {
+    if ((self = [super init]) != nil) {
+        _parent = [parent retain];
+        _range = range;
+    }
+    return self;
+}
+
+- (void) dealloc {
+    [_parent release];
+    [super dealloc];
+}
+
+- (NSString *) string {
+    NSUInteger parentLength = [_parent length];
+    NSRange range = NSIntersectionRange(_range, NSMakeRange(0, parentLength));
+    return [[_parent string] substringWithRange: range];
+}
+
+- (NSDictionary *) attributesAtIndex: (NSUInteger) index effectiveRange: (NSRangePointer) effectiveRange {
+    if (index >= _range.length)
+        [NSException raise: NSRangeException format: @"-[%@ attributesAtIndex:effectiveRange:]: index %lu beyond the run of length %lu", [self class], (unsigned long)index, (unsigned long)_range.length];
+
+    NSRange parentRange;
+    NSDictionary *attributes = [_parent attributesAtIndex: _range.location + index effectiveRange: &parentRange];
+    if (effectiveRange != NULL) {
+        NSRange inRun = NSIntersectionRange(parentRange, _range);
+        *effectiveRange = NSMakeRange(inRun.location - _range.location, inRun.length);
+    }
+    return attributes;
+}
+
+- (void) replaceCharactersInRange: (NSRange) range withString: (NSString *) string {
+    if (NSMaxRange(range) > _range.length)
+        [NSException raise: NSRangeException format: @"-[%@ replaceCharactersInRange:withString:]: range {%lu, %lu} beyond the run of length %lu", [self class], (unsigned long)range.location, (unsigned long)range.length, (unsigned long)_range.length];
+
+    [_parent replaceCharactersInRange: NSMakeRange(_range.location + range.location, range.length) withString: string];
+    _range.length = _range.length - range.length + [string length];
+}
+
+- (void) setAttributes: (NSDictionary *) attributes range: (NSRange) range {
+    if (NSMaxRange(range) > _range.length)
+        [NSException raise: NSRangeException format: @"-[%@ setAttributes:range:]: range {%lu, %lu} beyond the run of length %lu", [self class], (unsigned long)range.location, (unsigned long)range.length, (unsigned long)_range.length];
+
+    [_parent setAttributes: attributes range: NSMakeRange(_range.location + range.location, range.length)];
+}
+
+@end
+
 @implementation NSTextStorage
 
 + (BOOL) supportsSecureCoding {
@@ -49,7 +110,27 @@ NSString *const NSTextStorageDidProcessEditingNotification =
 - (void) encodeWithCoder: (NSCoder *) coder {
 }
 
+// The initializers a subclass reaches through super. The storage is the subclass's own: these only set up what
+// NSTextStorage keeps, and the subclass puts the text and attributes it was given into its storage. None of them calls
+// another initializer of the receiver, so a subclass that overrides several of them sees exactly the one that was
+// called.
+- init {
+    if ((self = [super init]) != nil)
+        _layoutManagers = [NSMutableArray new];
+    return self;
+}
+
 - initWithString: (NSString *) string {
+    _layoutManagers = [NSMutableArray new];
+    return self;
+}
+
+- initWithString: (NSString *) string attributes: (NSDictionary *) attributes {
+    _layoutManagers = [NSMutableArray new];
+    return self;
+}
+
+- initWithAttributedString: (NSAttributedString *) attributedString {
     _layoutManagers = [NSMutableArray new];
     return self;
 }
@@ -142,7 +223,7 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
 
 - (void) endEditing {
     _beginEditing--;
-    if (_beginEditing == 0) {
+    if (_beginEditing == 0 && _editedMask != 0) {
         // Prevent any change to trigger more notification
         _beginEditing++;
         [self processEditing];
@@ -247,6 +328,35 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     [self addAttribute: NSForegroundColorAttributeName
                  value: color
                  range: NSMakeRange(0, [self length])];
+}
+
+// The scripting property: the attribute runs, in order, each a text storage that is a window onto its stretch of this
+// storage (changing a run changes this storage). A run ends where -attributesAtIndex:effectiveRange: says the attributes
+// stop, so a storage that reports its attributes in pieces gives pieces. An empty storage has no runs.
+- (NSArray *) attributeRuns {
+    NSMutableArray *runs = [NSMutableArray array];
+    NSUInteger length = [self length], location = 0;
+
+    while (location < length) {
+        NSRange run;
+        [self attributesAtIndex: location effectiveRange: &run];
+        run = NSIntersectionRange(run, NSMakeRange(location, length - location));
+        if (run.length == 0)
+            run = NSMakeRange(location, 1);
+        UIFTextStorageAttributeRun *piece = [[UIFTextStorageAttributeRun alloc] initWithTextStorage: self range: run];
+        [runs addObject: piece];
+        [piece release];
+        location = NSMaxRange(run);
+    }
+    return runs;
+}
+
+// QUIRK: setting the attribute runs has no effect. Not documented. Evidence (tier 2): black-box observation on macOS 26.7.3
+// and Mac OS X 10.14.4 (x86_64): after -setAttributeRuns: (and after setValue:forKey: with the key attributeRuns) with the
+// runs of another storage, an attributed string, a plain string or an empty array, the storage kept its text and attributes
+// and nothing was raised.
+// Test: tests/src/uifoundation_text_storage_attribute_runs.m
+- (void) setAttributeRuns: (NSArray *) runs {
 }
 
 @end

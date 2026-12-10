@@ -49,32 +49,46 @@ static void recordBlockSize(const void* p, long size)
 	blockSizes()[p] = size;
 }
 
-static void forgetBlockSize(const void* p)
+// Returns whether p was a block recorded by this file
+static bool forgetBlockSize(const void* p)
 {
 	if (!p)
-		return;
+		return false;
 	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
-	blockSizes().erase(p);
+	return blockSizes().erase(p) != 0;
+}
+
+// The Memory Manager's result of the last call (MemError)
+static std::atomic<short> g_memErr(0);
+
+static OSErr setMemErr(OSErr err)
+{
+	g_memErr = err;
+	return err;
 }
 
 void BlockMove(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockMoveData(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockMoveUncached(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockMoveDataUncached(const void* src, void* dst, size_t count)
 {
 	memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
 void BlockZero(void* dst, size_t count)
@@ -85,15 +99,6 @@ void BlockZero(void* dst, size_t count)
 void BlockZeroUncached(void* dst, size_t count)
 {
 	memset(dst, 0, count);
-}
-
-// The Memory Manager's result of the last call (MemError)
-static std::atomic<short> g_memErr(0);
-
-static OSErr setMemErr(OSErr err)
-{
-	g_memErr = err;
-	return err;
 }
 
 // What the Memory Manager keeps about a handle: its attribute flags (the locked and the resource bit;
@@ -164,9 +169,16 @@ Ptr NewPtrClear(long len)
 	return p;
 }
 
+// A pointer that is not a block of this heap (an address inside a block, a block that was disposed of already, a wild address) is not
+// released: the call leaves the heap as it is and sets memWZErr, the result code the Memory Manager documents for operating on
+// a block that is not in use. Handing the address to free() would end the process in the C library's heap check.
 void DisposePtr(Ptr p)
 {
-	forgetBlockSize(p);
+	if (p && !forgetBlockSize(p))
+	{
+		setMemErr(memWZErr);
+		return;
+	}
 	free(p);
 	setMemErr(noErr);
 }

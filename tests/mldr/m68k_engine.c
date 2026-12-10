@@ -1,0 +1,963 @@
+// Copyright (C) 2026 Darling contributors
+//
+// Host-side test of the 68k engine (libdarling-m68k.so, emu/m68k/emu_m68k.h): hand-encoded 68k code runs in a guest
+// memory at fixed low addresses, and ends at ILLEGAL words of the stub page, which come back as events; the registers
+// are a big-endian block in guest memory; the addresses below 0x10000 are the block of low-memory globals, never the
+// host's page 0; the engine's memory is above 4 GiB.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <string.h>
+#include <stdint.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "emu_m68k.h"
+#include "emu_m68k_test.h"
+
+// The guest memory is 2 MiB below 16 MiB, so that the 68000's 24-bit addresses reach all of it. Where exactly is the first
+// of these that the process has free.
+#define GUEST_SIZE 0x200000u
+static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };
+static uint32_t base;
+#define LOWMEM (base)
+#define REGS_A (base + 0x10000u)
+#define REGS_B (base + 0x10100u)
+#define STUBS (base + 0x11000u)
+#define NSTUBS 16u
+#define CODE (base + 0x20000u)
+#define CODE_B (base + 0x21000u)
+#define HANDLER (base + 0x22000u)
+#define VBR_TABLE (base + 0x23000u)
+#define DATA (base + 0x40000u)
+#define STACK_A (base + 0x80000u)
+#define STACK_B (base + 0x70000u)
+// another stub page, with nothing mapped after it
+#define STUBS_END (base + 0x100000u)
+#define STUB(n) (STUBS + 2 * (n))
+
+static int failures;
+static uint32_t page;
+static void check(int ok, const char* what)
+{
+	if (!ok)
+	{
+		printf("FAIL: %s\n", what);
+		failures++;
+	}
+}
+
+static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, (void*) (uintptr_t) a, 2); return __builtin_bswap16(v); }
+static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, (void*) (uintptr_t) a, 4); return __builtin_bswap32(v); }
+static void wr16(uint32_t a, uint16_t v) { v = __builtin_bswap16(v); memcpy((void*) (uintptr_t) a, &v, 2); }
+static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy((void*) (uintptr_t) a, &v, 4); }
+
+static void put(uint32_t at, const uint16_t* words, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		wr16(at + 2 * (uint32_t) i, words[i]);
+}
+#define PUT(at, ...) do { const uint16_t w_[] = { __VA_ARGS__ }; put(at, w_, sizeof(w_) / 2); } while (0)
+#define HI(a) ((uint16_t) ((a) >> 16))
+#define LO(a) ((uint16_t) (a))
+
+#define ILLEGAL 0x4AFC
+#define NOP 0x4E71
+#define RTS 0x4E75
+// JMP (abs).L and JSR (abs).L
+#define JMPL 0x4EF9
+#define JSRL 0x4EB9
+
+// the registers of a block, by name
+static uint32_t d(uint32_t regs, int n) { return rd32(regs + 4 * n); }
+static uint32_t a(uint32_t regs, int n) { return rd32(regs + 32 + 4 * n); }
+static uint32_t pc(uint32_t regs) { return rd32(regs + 64); }
+static uint16_t sr(uint32_t regs) { return rd16(regs + 68); }
+static uint32_t usp(uint32_t regs) { return rd32(regs + 72); }
+static uint32_t ssp(uint32_t regs) { return rd32(regs + 76); }
+static uint32_t vbr(uint32_t regs) { return rd32(regs + 80); }
+
+// A fresh block: supervisor mode, running from `at` with the stack `sp`, whose top is a return address to stub 0
+// (the end of a nested run) unless `ret` is 0.
+static void regs_init(uint32_t regs, uint32_t at, uint32_t sp, int ret)
+{
+	memset((void*) (uintptr_t) regs, 0, sizeof(struct m68k_regs));
+	if (ret)
+	{
+		sp -= 4;
+		wr32(sp, STUB(0));
+	}
+	wr32(regs + 32 + 4 * 7, sp);
+	wr32(regs + 64, at);
+	wr16(regs + 68, 0x2000);
+	wr32(regs + 76, sp);
+}
+
+static void* map(uint32_t at, size_t size)
+{
+	return mmap((void*) (uintptr_t) at, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE,
+		-1, 0);
+}
+
+static void stubs_init(void)
+{
+	for (uint32_t i = 0; i < NSTUBS; i++)
+		wr16(STUB(i), ILLEGAL);
+}
+
+static m68k_ctx* create(uint32_t model)
+{
+	m68k_ctx* ctx = m68k_create(model, LOWMEM, STUBS, NSTUBS);
+	check(ctx != NULL, "m68k_create");
+	return ctx;
+}
+
+// ILLEGAL outside the stubs takes the guest's vector 4 (at 0x10, with VBR 0) to a handler that sets D5 and ends the run
+static void test_vector_4(uint32_t model, uint32_t frame)
+{
+	m68k_ctx* ctx = create(model);
+	if (!ctx)
+		return;
+	wr32(LOWMEM + 0x10, HANDLER);
+	PUT(HANDLER, 0x7AFF, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #-1,D5; JMP stub 0
+	PUT(CODE, ILLEGAL);
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	uint32_t ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "ILLEGAL outside the stubs: the guest's handler ran and ended the run");
+	check(d(REGS_A, 5) == 0xFFFFFFFFu, "ILLEGAL outside the stubs: D5 set by the handler");
+	check(a(REGS_A, 7) == STACK_A - frame, "the exception frame has the size of the model");
+	check(rd16(STACK_A - frame) == 0x2000 && rd32(STACK_A - frame + 2) == CODE,
+		"the frame holds SR and the address of the ILLEGAL instruction");
+	m68k_destroy(ctx);
+}
+
+
+// A handler that was there before the engine: it takes the faults of the page `watched`, which it makes accessible, and
+// counts the signals that are not faults (the engine must pass them on)
+static volatile sig_atomic_t prev_faults, prev_others;
+static volatile uintptr_t watched, prev_fault_address;
+static void previous_handler(int sig, siginfo_t* info, void* context)
+{
+	(void) sig;
+	(void) context;
+	if (info->si_code <= 0)
+	{
+		prev_others++;
+		return;
+	}
+	if ((uintptr_t) info->si_addr / page * page != watched)
+		_exit(99);
+	prev_faults++;
+	prev_fault_address = (uintptr_t) info->si_addr;
+	mprotect((void*) watched, page, PROT_READ | PROT_WRITE);
+}
+
+static double host_now(clockid_t clock)
+{
+	struct timespec ts;
+	clock_gettime(clock, &ts);
+	return (double) ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static void sleep_ms(long ms)
+{
+	struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+	nanosleep(&ts, NULL);
+}
+
+// Runs the code at CODE, which ends at stub 0
+static uint32_t run_code(m68k_ctx* ctx, uint32_t budget)
+{
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	return m68k_run(ctx, REGS_A, budget);
+}
+
+#define END JMPL, HI(STUB(0)), LO(STUB(0))
+
+static uint32_t guest_read32(m68k_ctx* ctx, uint32_t at)
+{
+	PUT(CODE, 0x2039, HI(at), LO(at), END);   // MOVE.L (at).L,D0
+	check(run_code(ctx, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "a guest read of a long word ended");
+	return d(REGS_A, 0);
+}
+
+static void guest_write32(m68k_ctx* ctx, uint32_t at, uint32_t v)
+{
+	PUT(CODE, 0x23FC, HI(v), LO(v), HI(at), LO(at), END);   // MOVE.L #v,(at).L
+	check(run_code(ctx, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "a guest write of a long word ended");
+}
+
+// the ticks that elapsed between two reads of the guest, each of which happened between two host times
+static int ticks_fit(uint32_t v1, uint32_t v2, double after1, double before2, double before1, double after2, const char* what)
+{
+	const int64_t diff = (int32_t) (v2 - v1);
+	const int64_t lo = (int64_t) (60 * (before2 - after1)) - 1;
+	const int64_t hi = (int64_t) (60 * (after2 - before1)) + 2;
+	if (diff >= lo && diff <= hi)
+		return 1;
+	printf("FAIL: %s: %lld ticks, expected %lld to %lld\n", what, (long long) diff, (long long) lo, (long long) hi);
+	failures++;
+	return 0;
+}
+
+// Ticks and Time, from one time base that the 68k code reads and writes, and the PowerPC side reads by address
+// the zone the test runs in, TZ=XXX-5: five hours east of UTC, as tm_gmtoff has it
+#define TEST_ZONE 18000
+
+// the formula of TickCount, in Darling's HIToolbox (Events.cpp), over the host's CLOCK_MONOTONIC
+static uint32_t host_ticks(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	const uint64_t ns = (uint64_t) ts.tv_sec * 1000000000ull + (uint64_t) ts.tv_nsec;
+	return (uint32_t) (ns / 1000 * 60 / 1000000);
+}
+
+static void test_clock(m68k_ctx* ctx)
+{
+	// the block was cleared above: the offsets are 0, and Ticks is TickCount, which the host formula gives
+	m68k_clock_sync(ctx);
+	check((int32_t) rd32(LOWMEM + M68K_LM_TIME_ZONE) == TEST_ZONE, "m68k_clock_sync reads the time zone");
+	const uint32_t h0 = host_ticks();
+	const uint32_t tick = guest_read32(ctx, M68K_LM_TICKS);
+	const uint32_t h1 = host_ticks();
+	check(tick >= h0 && tick <= h1, "with no offset Ticks is the host's tick count, the one of TickCount");
+
+	// the PowerPC side sets the clock by writing the offsets
+	wr32(LOWMEM + M68K_LM_TICKS_OFFSET, 1000 - host_ticks());
+	uint32_t v = guest_read32(ctx, M68K_LM_TICKS);
+	check(v >= 1000 && v <= 1002, "Ticks set through its offset");
+	struct timespec rt;
+	clock_gettime(CLOCK_REALTIME, &rt);
+	wr32(LOWMEM + M68K_LM_TIME_OFFSET, 5000u - ((uint32_t) rt.tv_sec + M68K_TIME_EPOCH_DELTA + TEST_ZONE));
+	v = guest_read32(ctx, M68K_LM_TIME);
+	check(v >= 5000 && v <= 5002, "Time set through its offset");
+	wr32(LOWMEM + M68K_LM_TICKS_OFFSET, 0);
+	wr32(LOWMEM + M68K_LM_TIME_OFFSET, 0);
+
+	// the zone is cached: a change of TZ shows once the cache is old (a daylight saving time change is one)
+	setenv("TZ", "XXX-7", 1);
+	tzset();
+	const uint32_t east5 = guest_read32(ctx, M68K_LM_TIME);
+	wr32(LOWMEM + M68K_LM_TIME_ZONE_STAMP, 0);
+	const uint32_t east7 = guest_read32(ctx, M68K_LM_TIME);
+	check(east7 - east5 >= 7200 - 1 && east7 - east5 <= 7200 + 1, "a Time read refreshes an old time zone, and only an old one");
+	check((int32_t) rd32(LOWMEM + M68K_LM_TIME_ZONE) == 25200, "the new zone is in the block");
+	setenv("TZ", "XXX-5", 1);
+	tzset();
+	m68k_clock_sync(ctx);
+
+	const int delays[] = { 50, 500 };
+	for (int i = 0; i < 2; i++)
+	{
+		const double t0 = host_now(CLOCK_MONOTONIC);
+		const uint32_t v1 = guest_read32(ctx, M68K_LM_TICKS);
+		const double t1 = host_now(CLOCK_MONOTONIC);
+		sleep_ms(delays[i]);
+		const double t2 = host_now(CLOCK_MONOTONIC);
+		const uint32_t v2 = guest_read32(ctx, M68K_LM_TICKS);
+		const double t3 = host_now(CLOCK_MONOTONIC);
+		ticks_fit(v1, v2, t1, t2, t0, t3, "Ticks reads track the host clock at 60 Hz");
+	}
+
+	// Ticks := 0 restarts the count; the engine's read, a byte read and the block after m68k_clock_sync agree
+	const double w0 = host_now(CLOCK_MONOTONIC);
+	guest_write32(ctx, M68K_LM_TICKS, 0);
+	const double w1 = host_now(CLOCK_MONOTONIC);
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check(v <= 1 + (uint32_t) (60 * (host_now(CLOCK_MONOTONIC) - w0)), "Ticks restarts at 0 after a write of 0");
+	sleep_ms(200);
+	const double r0 = host_now(CLOCK_MONOTONIC);
+	m68k_clock_sync(ctx);
+	const double r1 = host_now(CLOCK_MONOTONIC);
+	v = rd32(LOWMEM + M68K_LM_TICKS);
+	ticks_fit(0, v, w1, r0, w0, r1, "after a write of 0 the synced block holds the elapsed ticks");
+	check(v >= 10 && v <= 20, "200 ms after Ticks := 0 the count is about 12");
+
+	// Ticks := 0x12340000, then a byte of it: only that byte changes, and the count goes on from the result
+	guest_write32(ctx, M68K_LM_TICKS, 0x12340000u);
+	PUT(CODE, 0x13FC, 0x0056, 0x0000, 0x016B, END);   // MOVE.B #$56,($0000016B).L
+	run_code(ctx, 0);
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check((v >> 16) == 0x1256 && (v & 0xFFFF) < 60, "a byte write replaces one byte of Ticks");
+	// the bytes that a write leaves alone are the current ones, not those of the last write: half a second on
+	guest_write32(ctx, M68K_LM_TICKS, 0);
+	sleep_ms(500);
+	PUT(CODE, 0x13FC, 0x007F, 0x0000, 0x016A, END);   // MOVE.B #$7F,($0000016A).L
+	run_code(ctx, 0);
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check((v >> 24) == 0x7F && (v & 0xFFFFFF) >= 28 && (v & 0xFFFFFF) <= 40, "the bytes a write leaves alone are current");
+	// a word at the odd address 0x169 covers the first byte of Ticks and one global below it
+	guest_write32(ctx, M68K_LM_TICKS, 0);
+	PUT(CODE, 0x33FC, 0x55AA, 0x0000, 0x0169, END);   // MOVE.W #$55AA,($00000169).L
+	run_code(ctx, 0);
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check((v >> 24) == 0xAA && (v & 0xFFFFFF) < 60 && ((const uint8_t*) (uintptr_t) LOWMEM)[0x169] == 0x55,
+		"a word write that overlaps the first byte of Ticks sets it, and the byte below is plain memory");
+	// a word at 0x16D covers the last byte of Ticks and one global above it
+	PUT(CODE, 0x33FC, 0x7777, 0x0000, 0x016D, END);   // MOVE.W #$7777,($0000016D).L
+	run_code(ctx, 0);
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check(((v - 0x77) & 0xFF) < 60 && ((const uint8_t*) (uintptr_t) LOWMEM)[0x16E] == 0x77,
+		"a word write that overlaps the last byte of Ticks sets it, and the byte above is plain memory");
+	// a word write that stops at 0x169 and one that starts at 0x16E leave the count alone
+	guest_write32(ctx, M68K_LM_TICKS, 0x40000000u);
+	PUT(CODE, 0x33FC, 0x1111, 0x0000, 0x0168, 0x33FC, 0x2222, 0x0000, 0x016E, END);
+	run_code(ctx, 0);
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check((v >> 8) == 0x400000 && (v & 0xFF) < 60, "writes next to Ticks leave it alone");
+	// a byte read of Ticks is as current as a long read
+	guest_write32(ctx, M68K_LM_TICKS, 0x01020304u);
+	sleep_ms(100);
+	PUT(CODE, 0x7000, 0x1039, 0x0000, 0x016D, END);   // MOVEQ #0,D0; MOVE.B ($0000016D).L,D0
+	run_code(ctx, 0);
+	check(((d(REGS_A, 0) - 4) & 0xFF) >= 4 && ((d(REGS_A, 0) - 4) & 0xFF) <= 12, "a byte read of the last byte of Ticks is current");
+
+	// Time: host time since 1904, in the local zone
+	const double s0 = host_now(CLOCK_REALTIME);
+	v = guest_read32(ctx, M68K_LM_TIME);
+	const double s1 = host_now(CLOCK_REALTIME);
+	const double local_delta = (double) M68K_TIME_EPOCH_DELTA + TEST_ZONE;
+	check(v + 1.0 >= (uint32_t) s0 + local_delta && v <= (uint32_t) s1 + local_delta + 1.0,
+		"Time is the host's local time in seconds since 1 January 1904, within a second");
+	guest_write32(ctx, M68K_LM_TIME, 1000000000u);
+	sleep_ms(1100);
+	v = guest_read32(ctx, M68K_LM_TIME);
+	check(v == 1000000001u || v == 1000000002u, "Time set by the program goes on from there");
+	PUT(CODE, 0x13FC, 0x0011, 0x0000, 0x020C, END);   // MOVE.B #$11,($0000020C).L
+	run_code(ctx, 0);
+	v = guest_read32(ctx, M68K_LM_TIME) - 0x119ACA00u;
+	check(v == 1 || v == 2, "a byte write replaces one byte of Time and keeps the others current");
+	// Ticks was not disturbed by the writes to Time
+	v = guest_read32(ctx, M68K_LM_TICKS);
+	check(v >= 0x01020304u && v < 0x01020304u + 120, "Ticks goes on after Time was written");
+	// the offsets are in the private tail, above every global
+	check(M68K_LM_PRIVATE >= 0x2000 && M68K_LM_TICKS_OFFSET + 4 <= M68K_LM_TIME_OFFSET && M68K_LM_TIME_OFFSET + 4 <= M68K_LM_TIME_ZONE
+		&& M68K_LM_TIME_ZONE + 4 <= M68K_LOWMEM_SIZE,
+		"the clock's offsets are in the private tail");
+}
+
+static pid_t sender_target;
+static uint32_t sender_address;
+static void* send_segv(void* arg)
+{
+	(void) arg;
+	sleep_ms(2);
+	siginfo_t info;
+	memset(&info, 0, sizeof(info));
+	info.si_signo = SIGSEGV;
+	info.si_code = SI_QUEUE;
+	info.si_addr = (void*) (uintptr_t) sender_address;
+	syscall(SYS_rt_tgsigqueueinfo, getpid(), sender_target, SIGSEGV, &info);
+	return NULL;
+}
+
+// An address that is mapped, not readable
+static void* guard_page(uint32_t at)
+{
+	check(mprotect((void*) (uintptr_t) at, page, PROT_NONE) == 0, "making a page inaccessible");
+	return (void*) (uintptr_t) at;
+}
+
+static void unguard_page(uint32_t at)
+{
+	mprotect((void*) (uintptr_t) at, page, PROT_READ | PROT_WRITE);
+}
+
+// A host fault in a memory access ends the run with FAULT, at the instruction, with the registers as before it
+static void test_faults(m68k_ctx* ctx)
+{
+	const uint32_t bad = DATA + 0x10000;
+	guard_page(bad);
+	// MOVEQ #5,D0; MOVE.L #$AAAAAAAA,D1; MOVEA.L #bad+8,A0; MOVE.L (A0)+,D1; MOVEQ #7,D2; end
+	PUT(CODE, 0x7005, 0x223C, 0xAAAA, 0xAAAA, 0x207C, HI(bad + 8), LO(bad + 8), 0x2218, 0x7407, END);
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	uint32_t ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4), "a long read of an inaccessible page is FAULT, size 4");
+	check(m68k_fault_address(ctx) == bad + 8, "the fault address is the address of the access");
+	check(pc(REGS_A) == CODE + 14, "the fault's pc is the faulting instruction");
+	check(d(REGS_A, 0) == 5 && d(REGS_A, 1) == 0xAAAAAAAAu && d(REGS_A, 2) == 0, "D registers are as before the instruction");
+	check(a(REGS_A, 0) == bad + 8, "the post-increment is rolled back");
+	check(a(REGS_A, 7) == STACK_A && (sr(REGS_A) & 0xFF00) == 0x2000, "A7 and the mode of SR are as before");
+	// the cause repaired, the same block runs on from the instruction
+	unguard_page(bad);
+	memcpy((void*) (uintptr_t) (bad + 8), "\x01\x02\x03\x04", 4);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 1) == 0x01020304u && a(REGS_A, 0) == bad + 12 && d(REGS_A, 2) == 7,
+		"after the repair the run goes on from the faulting instruction");
+
+	// a write, a byte read, a word read
+	static const struct { uint16_t op; uint32_t size; const char* what; } kinds[] = {
+		{ 0x3080, 2 | M68K_FAULT_WRITE, "MOVE.W D0,(A0)" },
+		{ 0x1010, 1, "MOVE.B (A0),D0" },
+		{ 0x3010, 2, "MOVE.W (A0),D0" },
+		{ 0x2080, 4 | M68K_FAULT_WRITE, "MOVE.L D0,(A0)" },
+	};
+	for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+	{
+		guard_page(bad);
+		PUT(CODE, 0x207C, HI(bad + 0x20), LO(bad + 0x20), kinds[i].op, END);
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		ev = m68k_run(ctx, REGS_A, 0);
+		char what[80];
+		snprintf(what, sizeof(what), "%s on an inaccessible page: FAULT with its size and direction", kinds[i].what);
+		check(ev == M68K_EVENT(M68K_EVENT_FAULT, kinds[i].size) && pc(REGS_A) == CODE + 6 && m68k_fault_address(ctx) == bad + 0x20, what);
+		unguard_page(bad);
+	}
+
+	// a register block that cannot be read is a FAULT of size 4 at its address
+	guard_page(bad);
+	ev = m68k_run(ctx, bad, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4) && m68k_fault_address(ctx) == bad, "an unreadable register block is a FAULT of a long word");
+	unguard_page(bad);
+
+	// an address that is not mapped at all
+	const uint32_t gone = DATA + 0x20000;
+	check(munmap((void*) (uintptr_t) gone, page) == 0, "unmapping a page");
+	PUT(CODE, 0x2039, HI(gone + 4), LO(gone + 4), END);
+	ev = run_code(ctx, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4) && m68k_fault_address(ctx) == gone + 4 && pc(REGS_A) == CODE, "an unmapped address is a FAULT too");
+	// the code itself: a run that starts at an unmapped pc leaves the block as it is, a jump there is the jump's fault
+	regs_init(REGS_B, gone, STACK_B, 0);
+	uint8_t block[sizeof(struct m68k_regs)];
+	memcpy(block, (void*) (uintptr_t) REGS_B, sizeof(block));
+	ev = m68k_run(ctx, REGS_B, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) == gone, "a run that starts at an unmapped pc is a FAULT");
+	check(memcmp(block, (void*) (uintptr_t) REGS_B, sizeof(block)) == 0, "and leaves the registers as the caller had them");
+	PUT(CODE, 0x7003, JMPL, HI(gone), LO(gone));
+	ev = run_code(ctx, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_FAULT, 2) && m68k_fault_address(ctx) / 4 * 4 == gone && pc(REGS_A) == CODE + 2 && d(REGS_A, 0) == 3,
+		"a jump to an unmapped pc is a FAULT at the jump");
+	check(map(gone, page) == (void*) (uintptr_t) gone, "mapping the page again");
+
+	// SIGBUS: a file mapping that the file no longer covers
+	const int fd = memfd_create("m68k-engine-test", 0);
+	const uint32_t bus = DATA + 0x30000;
+	if (fd >= 0 && ftruncate(fd, page) == 0
+		&& mmap((void*) (uintptr_t) bus, page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == (void*) (uintptr_t) bus
+		&& ftruncate(fd, 0) == 0)
+	{
+		PUT(CODE, 0x2039, HI(bus), LO(bus), END);
+		ev = run_code(ctx, 0);
+		check(ev == M68K_EVENT(M68K_EVENT_FAULT, 4 | M68K_FAULT_BUS) && m68k_fault_address(ctx) == bus, "a SIGBUS is a FAULT, marked as one");
+		map(bus, page);
+	}
+	else
+	{
+		printf("SKIP: cannot set up a SIGBUS\n");
+	}
+	if (fd >= 0)
+		close(fd);
+
+	// consecutive runs after faults, and a block that runs while another one waits at a NATIVE event
+	guard_page(bad);
+	PUT(CODE, 0x7001, JSRL, HI(STUB(5)), LO(STUB(5)), 0x5280, END);   // MOVEQ #1,D0; JSR stub 5; ADDQ.L #1,D0; end
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, 5), "the first block waits at a NATIVE event");
+	PUT(CODE_B, 0x2039, HI(bad), LO(bad), END);
+	regs_init(REGS_B, CODE_B, STACK_B, 0);
+	check(m68k_run(ctx, REGS_B, 0) == M68K_EVENT(M68K_EVENT_FAULT, 4), "the second block faults");
+	check(m68k_run(ctx, REGS_B, 0) == M68K_EVENT(M68K_EVENT_FAULT, 4), "and faults again from the same registers");
+	wr32(REGS_A + 64, rd32(a(REGS_A, 7)));
+	wr32(REGS_A + 32 + 4 * 7, a(REGS_A, 7) + 4);
+	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 2, "the first block goes on after the faults");
+	unguard_page(bad);
+	m68k_ctx* other = create(M68K_MODEL_68000);
+	if (other)
+	{
+		guard_page(bad);
+		PUT(CODE, 0x2039, HI(bad), LO(bad), END);
+		// a 68000 has a 16-bit bus: its long word is two accesses of a word
+		check(run_code(other, 0) == M68K_EVENT(M68K_EVENT_FAULT, 2), "another engine faults too, by the word");
+		unguard_page(bad);
+		m68k_destroy(other);
+	}
+
+	// outside a run the guard is off: a fault of the host reaches the handler that was there before the engine
+	watched = bad;
+	guard_page(bad);
+	*(volatile uint8_t*) (uintptr_t) bad = 1;
+	check(prev_faults == 1 && prev_fault_address == bad, "a host fault outside a run goes to the previous handler");
+
+	// inside a run, a signal that is not a fault (here one that another thread queues, with the address of a fault in its
+	// siginfo, which one that the kernel raised could not have) goes to the previous handler too, and the run goes on
+	sender_target = (pid_t) syscall(SYS_gettid);
+	sender_address = bad + 0x100;
+	pthread_t sender;
+	check(pthread_create(&sender, NULL, send_segv, NULL) == 0, "starting a thread");
+	PUT(CODE, 0x60FE);   // BRA.S *
+	ev = run_code(ctx, 4000000);
+	pthread_join(sender, NULL);
+	check(ev == M68K_EVENT(M68K_EVENT_POLL, 0), "a SIGSEGV that no fault caused does not end the run");
+	check(prev_others == 1, "the previous handler saw it");
+}
+
+// 24-bit addressing on a 68030 (m68k_set_address_bits): the high byte of an address is ignored by loads, stores and
+// instruction fetches, as on a 68000. Without it the same store goes to the address as it is.
+static void test_address_bits(void)
+{
+	m68k_ctx* ctx = create(M68K_MODEL_68030);
+	// MOVEA.L #0x80000000+DATA,A0; MOVE.L #0x12345678,(A0); MOVE.L (A0),D0; MOVEQ #0,D1; RTS
+	const uint32_t tagged = 0x80000000u | DATA;
+	check(ctx != NULL, "creating a 68030 for the address bits test");
+	if (!ctx)
+		return;
+	check(m68k_set_address_bits(ctx, 16) == 0 && m68k_set_address_bits(NULL, 24) == 0, "address bits other than 24 and 32 fail");
+	check(m68k_set_address_bits(ctx, 24) == 1, "a 68030 runs with 24-bit addressing");
+	wr32(DATA, 0);
+	PUT(CODE, 0x207C, HI(tagged), LO(tagged), 0x20BC, 0x1234, 0x5678, 0x2010, 0x7200, RTS);
+	regs_init(REGS_A, CODE, STACK_A, 1);
+	uint32_t ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the 24-bit program ran to its RETURN");
+	check(rd32(DATA) == 0x12345678 && d(REGS_A, 0) == 0x12345678, "a store and a load through an address with a high byte reach the 24-bit address");
+	check(a(REGS_A, 0) == tagged, "the address register keeps the high byte");
+	// the program counter is masked too: a jump to an address with a high byte runs the code at the low address
+	PUT(CODE_B, 0x7009, RTS);
+	const uint32_t jump = 0x40000000u | CODE_B;
+	PUT(CODE, JMPL, HI(jump), LO(jump));
+	regs_init(REGS_A, CODE, STACK_A, 1);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 9, "a jump to an address with a high byte runs the code below 16 MiB");
+	check(m68k_set_address_bits(ctx, 32) == 1, "a 68030 can go back to 32-bit addressing");
+	m68k_destroy(ctx);
+
+	ctx = create(M68K_MODEL_68000);
+	check(ctx && m68k_set_address_bits(ctx, 24) == 1, "a 68000 runs with 24-bit addressing");
+	check(ctx && m68k_set_address_bits(ctx, 32) == 0, "a 68000 cannot have 32 address bits");
+	m68k_destroy(ctx);
+	ctx = create(M68K_MODEL_68010);
+	check(ctx && m68k_set_address_bits(ctx, 32) == 0, "a 68010 cannot have 32 address bits");
+	m68k_destroy(ctx);
+}
+
+int main(void)
+{
+	page = (uint32_t) sysconf(_SC_PAGESIZE);
+	setenv("TZ", "XXX-5", 1);
+	tzset();
+	// Something else holds the first 4 MiB the engine would use above 4 GiB, after the guard page: its blocks go elsewhere
+	// above the guard page. This has to be first, before the engine allocates anything.
+	const uint64_t taken = (1ull << 32) + 65536;
+	int skipped = 0;
+	if (mmap((void*) taken, 4 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void*) taken)
+	{
+		printf("SKIP: cannot map the range above 4 GiB where the engine's blocks go\n");
+		skipped = 1;
+	}
+	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]) && !base; i++)
+		if (map(bases[i], GUEST_SIZE) == (void*) (uintptr_t) bases[i])
+			base = bases[i];
+	check(base != 0, "mapping the guest memory");
+	if (failures)
+		return 1;
+	stubs_init();
+
+	// the handlers that were there before the engine: its fault guard goes in front of them and, when it is the last
+	// engine that goes, gives them back
+	struct sigaction prev_action;
+	memset(&prev_action, 0, sizeof(prev_action));
+	prev_action.sa_sigaction = previous_handler;
+	prev_action.sa_flags = SA_SIGINFO;
+	check(sigaction(SIGSEGV, &prev_action, NULL) == 0 && sigaction(SIGBUS, &prev_action, NULL) == 0, "installing the previous handlers");
+
+	// the engine's own memory is above 4 GiB, Moira's tables included
+	m68k_ctx* ctx = create(M68K_MODEL_68030);
+	if (!ctx)
+		return 1;
+	check((uintptr_t) ctx >= (1ull << 32), "the context is above 4 GiB");
+	check(m68k_alloc_count() >= 2, "Moira allocated through the engine's operator new");
+	check(rd32(LOWMEM + M68K_LM_TICKS_OFFSET) == 0 && rd32(LOWMEM + M68K_LM_TIME_OFFSET) == 0
+		&& (int32_t) rd32(LOWMEM + M68K_LM_TIME_ZONE) == TEST_ZONE, "a new engine leaves the offsets alone, so Ticks is TickCount, and reads the zone");
+	check(skipped || m68k_alloc_lowest() >= taken + (4 << 20), "no block of the engine is in the range that something else holds");
+	check(m68k_alloc_lowest() >= (1ull << 32) + 65536, "every allocation of the engine is above 4 GiB, and the first 64 KiB there are left alone");
+
+	// unknown models and bad addresses fail
+	check(m68k_create(6, LOWMEM, STUBS, NSTUBS) == NULL, "an unknown model fails");
+	check(m68k_create(0xFFFFFFFFu, LOWMEM, STUBS, NSTUBS) == NULL, "another unknown model fails");
+	check(m68k_create(M68K_MODEL_68030, 0x1000, STUBS, NSTUBS) == NULL, "low memory below 0x10000 fails");
+	check(m68k_create(M68K_MODEL_68030, LOWMEM + 2, STUBS, NSTUBS) == NULL, "unaligned low memory fails");
+	check(m68k_create(M68K_MODEL_68030, LOWMEM, STUBS + 1, NSTUBS) == NULL, "an odd stub page fails");
+	check(m68k_create(M68K_MODEL_68030, LOWMEM, STUBS, 0) == NULL, "an empty stub page fails");
+	check(m68k_create(M68K_MODEL_68030, LOWMEM, 0xFFFFFFFEu, 2) == NULL, "a stub page past 4 GiB fails");
+	check(m68k_create(M68K_MODEL_68030, 0xFFFF8000u, STUBS, NSTUBS) == NULL, "low memory that ends past 4 GiB fails");
+	check(m68k_create(M68K_MODEL_68000, LOWMEM, 0x01000000u, NSTUBS) == NULL, "a stub page above 16 MiB fails on a 68000");
+	check(m68k_create(M68K_MODEL_68010, LOWMEM, 0x00FFFFFEu, 2) == NULL, "a stub page across 16 MiB fails on a 68010");
+
+	// the reset sequence does not read the guest's vector 1 (here a pc that is not mapped)
+	wr32(LOWMEM + 4, 0x50000000u);
+	m68k_ctx* reset_ctx = create(M68K_MODEL_68030);
+	m68k_destroy(reset_ctx);
+	wr32(LOWMEM + 4, 0);
+
+	test_address_bits();
+
+	uint64_t allocs = m68k_alloc_count();
+
+	// MOVEQ, ADD, BSR, RTS; the final RTS pops the address of stub 0
+	PUT(CODE, 0x7005, 0x7207, 0x6104, RTS, NOP, 0xD081, RTS);   // MOVEQ #5,D0; MOVEQ #7,D1; BSR.S +4; RTS; NOP; ADD.L D1,D0; RTS
+	regs_init(REGS_A, CODE, STACK_A, 1);
+	uint32_t ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "RTS to stub 0 is RETURN");
+	check(d(REGS_A, 0) == 12 && d(REGS_A, 1) == 7, "MOVEQ, BSR, ADD, RTS");
+	check(a(REGS_A, 7) == STACK_A && pc(REGS_A) == STUB(0) + 2, "the stack is popped; pc is after the stub");
+	check(sr(REGS_A) == 0x2000, "the CPU ran in supervisor mode");
+	check(m68k_alloc_count() == allocs, "a run allocates nothing");
+
+	// an ILLEGAL of stub 5 is NATIVE(5), at its own pc; the caller serves it and resumes
+	PUT(CODE, 0x7001, JSRL, HI(STUB(5)), LO(STUB(5)), 0x5280, RTS);   // MOVEQ #1,D0; JSR stub 5; ADDQ.L #1,D0; RTS
+	regs_init(REGS_A, CODE, STACK_A, 1);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_NATIVE, 5), "ILLEGAL of stub 5 is NATIVE(5)");
+	check(pc(REGS_A) == STUB(5) + 2 && d(REGS_A, 0) == 1, "NATIVE: pc after the stub, registers as they were");
+	check(rd32(a(REGS_A, 7)) == CODE + 8, "NATIVE: the return address is on the stack");
+
+	// a nested run with another block, while the first one waits: it must neither disturb nor depend on the first
+	uint8_t before[sizeof(struct m68k_regs)];
+	memcpy(before, (void*) (uintptr_t) REGS_A, sizeof(before));
+	PUT(CODE_B, 0x7009, RTS);   // MOVEQ #9,D0; RTS
+	regs_init(REGS_B, CODE_B, STACK_B, 1);
+	ev = m68k_run(ctx, REGS_B, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_B, 0) == 9, "the second block ran to its RETURN");
+	check(memcmp(before, (void*) (uintptr_t) REGS_A, sizeof(before)) == 0, "the second run left the first block intact");
+	wr32(REGS_A + 64, rd32(a(REGS_A, 7)));   // the caller returns from its native routine
+	wr32(REGS_A + 32 + 4 * 7, a(REGS_A, 7) + 4);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 2, "the first block resumed after the second one");
+	check(a(REGS_A, 7) == STACK_A, "the resumed run popped its stack");
+
+	// the stub page is exactly nstubs words: the last stub is native, the word after it is a plain ILLEGAL
+	PUT(CODE, JMPL, HI(STUB(NSTUBS - 1)), LO(STUB(NSTUBS - 1)));
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, NSTUBS - 1), "the last stub is native");
+	wr32(LOWMEM + 0x10, HANDLER);
+	PUT(HANDLER, 0x7AFF, JMPL, HI(STUB(0)), LO(STUB(0)));
+	wr16(STUB(NSTUBS), ILLEGAL);
+	PUT(CODE, JMPL, HI(STUB(NSTUBS)), LO(STUB(NSTUBS)));
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 5) == 0xFFFFFFFFu,
+		"an ILLEGAL after the stub page takes vector 4");
+	wr16(STUB(NSTUBS), 0);
+
+	// the last stub of a page that has nothing mapped after it. Fetching the instruction reads the word after it, which
+	// is the last word of the page here; nothing is fetched beyond it, as the engine sends the CPU on at address 0.
+	const uint32_t end_stubs = page / 2 - 1;
+	m68k_ctx* end_ctx = m68k_create(M68K_MODEL_68030, LOWMEM, STUBS_END, end_stubs);
+	check(end_ctx != NULL, "a stub page that ends one word before the end of the host page");
+	if (end_ctx)
+	{
+		for (uint32_t i = 0; i < page / 2; i++)
+			wr16(STUBS_END + 2 * i, ILLEGAL);
+		check(mprotect((void*) (uintptr_t) (STUBS_END + page), page, PROT_NONE) == 0, "unmapping the page after the stubs");
+		PUT(CODE, JMPL, HI(STUBS_END + 2 * (end_stubs - 1)), LO(STUBS_END + 2 * (end_stubs - 1)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		check(m68k_run(end_ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, end_stubs - 1), "the last stub of the page is native");
+		check(pc(REGS_A) == STUBS_END + 2 * end_stubs, "its pc is the word after it");
+		m68k_destroy(end_ctx);
+		mprotect((void*) (uintptr_t) (STUBS_END + page), page, PROT_READ | PROT_WRITE);
+	}
+
+	// the low-memory block: a write to 0x180 lands in it, byte for byte big-endian, and page 0 of the host stays unmapped
+	unsigned char vec;
+	errno = 0;
+	check(mincore((void*) 0, 4096, &vec) == -1 && errno == ENOMEM, "host page 0 is unmapped");
+	memset((void*) (uintptr_t) LOWMEM, 0, M68K_LOWMEM_SIZE);
+	PUT(CODE, 0x21FC, 0x1234, 0x5678, 0x0180,    // MOVE.L #$12345678,($0180).W
+		0x2438, 0x0180,                          // MOVE.L ($0180).W,D2
+		0x11FC, 0x00AB, 0x0173,                  // MOVE.B #$AB,($0173).W
+		JMPL, HI(STUB(0)), LO(STUB(0)));
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	ev = m68k_run(ctx, REGS_A, 0);
+	const uint8_t* low = (const uint8_t*) (uintptr_t) LOWMEM;
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the low-memory program ended");
+	check(low[0x180] == 0x12 && low[0x181] == 0x34 && low[0x182] == 0x56 && low[0x183] == 0x78,
+		"a write to 0x180 lands in the block, big-endian");
+	check(low[0x173] == 0xAB, "a byte write lands in the block");
+	check(d(REGS_A, 2) == 0x12345678, "a read from 0x180 comes back from the block");
+	errno = 0;
+	check(mincore((void*) 0, 4096, &vec) == -1 && errno == ENOMEM, "host page 0 is still unmapped");
+
+	// reads: 0x1000 of the block, address 0 and the guest's memory above, all big-endian
+	memcpy((void*) (uintptr_t) (LOWMEM + 0x1000), "\xDE\xAD\xBE\xEF", 4);
+	memcpy((void*) (uintptr_t) LOWMEM, "\xA0\xB0\xC0\xD0", 4);
+	memcpy((void*) (uintptr_t) DATA, "\x01\x02\x03\x04", 4);
+	PUT(CODE, 0x2038, 0x1000,                                 // MOVE.L ($1000).W,D0
+		0x2239, 0x0000, 0x0000,                               // MOVE.L ($00000000).L,D1
+		0x2439, HI(DATA), LO(DATA),                           // MOVE.L (DATA).L,D2
+		0x23FC, 0x0A0B, 0x0C0D, HI(DATA + 8), LO(DATA + 8),   // MOVE.L #$0A0B0C0D,(DATA+8).L
+		JMPL, HI(STUB(0)), LO(STUB(0)));
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	m68k_run(ctx, REGS_A, 0);
+	check(d(REGS_A, 0) == 0xDEADBEEFu, "0x1000 reads back big-endian");
+	check(d(REGS_A, 1) == 0xA0B0C0D0u, "address 0 is the first word of the block");
+	check(d(REGS_A, 2) == 0x01020304u, "the guest's memory reads big-endian");
+	check(memcmp((void*) (uintptr_t) (DATA + 8), "\x0A\x0B\x0C\x0D", 4) == 0, "the guest's memory writes big-endian");
+
+	// the 68030 and its 68882: FADD.X on registers the block loaded, and an FMOVE.L of an immediate. A 68882 sets FPIAR
+	// only when an exception is enabled in FPCR, so the second run, with FPCR 0, leaves what the block loaded.
+	static const uint8_t three[12] = { 0x40, 0x00, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0 };   // 3.0
+	static const uint8_t four[12] = { 0x40, 0x01, 0, 0, 0x80, 0, 0, 0, 0, 0, 0, 0 };    // 4.0
+	static const uint8_t seven[12] = { 0x40, 0x01, 0, 0, 0xE0, 0, 0, 0, 0, 0, 0, 0 };
+	static const uint8_t one[12] = { 0x3F, 0xFF, 0, 0, 0x80, 0, 0, 0, 0, 0, 0, 0 };
+	for (int with_exceptions = 1; with_exceptions >= 0; with_exceptions--)
+	{
+		PUT(CODE, 0xF23C, 0x4100, 0x0000, 0x0001,            // FMOVE.L #1,FP2
+			0xF200, 0x0422,                                  // FADD.X FP1,FP0
+			JMPL, HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		memcpy((void*) (uintptr_t) (REGS_A + 84), three, 12);
+		memcpy((void*) (uintptr_t) (REGS_A + 96), four, 12);
+		// fpcr: INEX2 enabled, or not; double precision, round to zero. fpsr: two accrued exception bits
+		wr32(REGS_A + 180, with_exceptions ? 0x290 : 0x90);
+		wr32(REGS_A + 184, 0x48);
+		wr32(REGS_A + 188, 0xDEAD0000u);
+		m68k_run(ctx, REGS_A, 0);
+		check(memcmp((void*) (uintptr_t) (REGS_A + 84), seven, 12) == 0, "FADD.X FP1,FP0: 3.0 + 4.0 is 7.0 in the block");
+		check(memcmp((void*) (uintptr_t) (REGS_A + 96), four, 12) == 0, "FP1 comes back unchanged");
+		check(memcmp((void*) (uintptr_t) (REGS_A + 108), one, 12) == 0, "FMOVE.L #1,FP2: 1.0 in the block");
+		check(rd32(REGS_A + 180) == (with_exceptions ? 0x290u : 0x90u), "FPCR goes through the block");
+		check(rd32(REGS_A + 184) == 0x48, "FPSR goes through the block");
+		check(rd32(REGS_A + 188) == (with_exceptions ? CODE + 8 : 0xDEAD0000u),
+			"FPIAR is the address of the last FPU instruction with an exception enabled, else what was loaded");
+	}
+
+	// supervisor mode: MOVE to SR, and MOVEC to VBR which moves the vector table
+	wr32(VBR_TABLE + 0x10, HANDLER);
+	PUT(CODE, 0x46FC, 0x2700,                                // MOVE #$2700,SR
+		0x203C, HI(VBR_TABLE), LO(VBR_TABLE),                // MOVE.L #VBR_TABLE,D0
+		0x4E7B, 0x0801,                                      // MOVEC D0,VBR
+		ILLEGAL);
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 5) == 0xFFFFFFFFu, "ILLEGAL took the vector of the new VBR");
+	check(vbr(REGS_A) == VBR_TABLE, "VBR comes back in the block");
+	check((sr(REGS_A) & 0xFF00) == 0x2700, "MOVE to SR in supervisor mode: the mask is 7");
+
+	// the stack pointers: a7 is the one in use, the other comes from usp or ssp
+	PUT(CODE, JMPL, HI(STUB(0)), LO(STUB(0)));
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	wr32(REGS_A + 72, 0x00C60000u);   // usp
+	wr32(REGS_A + 76, 0x00C61000u);   // ssp, overridden by a7 in supervisor mode
+	m68k_run(ctx, REGS_A, 0);
+	check(a(REGS_A, 7) == STACK_A && ssp(REGS_A) == STACK_A && usp(REGS_A) == 0x00C60000u,
+		"supervisor mode: a7 is ssp, usp as loaded");
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	wr16(REGS_A + 68, 0x0000);
+	wr32(REGS_A + 72, 0x00C60000u);
+	wr32(REGS_A + 76, 0x00C61000u);
+	PUT(CODE, 0x4E72, 0x2000);   // STOP #$2000: this is a user-mode program, so it faults first
+	wr32(LOWMEM + 0x20, HANDLER);   // vector 8, the privilege violation
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 5) == 0xFFFFFFFFu, "STOP in user mode is the guest's privilege violation");
+	check(ssp(REGS_A) == 0x00C61000u - 8 && usp(REGS_A) == STACK_A, "user mode: a7 was usp; the exception used ssp");
+
+	// a budget ends the run with POLL after that many instructions; STOP is a HALT event
+	PUT(CODE, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, 0x4E72, 0x2000);   // NOP x8; STOP #$2000
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	ev = m68k_run(ctx, REGS_A, 3);
+	check(ev == M68K_EVENT(M68K_EVENT_POLL, 0) && pc(REGS_A) == CODE + 6, "a budget of 3: POLL after 3 instructions");
+	ev = m68k_run(ctx, REGS_A, 5);
+	check(ev == M68K_EVENT(M68K_EVENT_POLL, 0) && pc(REGS_A) == CODE + 16, "the next 5 instructions");
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_HALT, 1) && pc(REGS_A) == CODE + 20, "STOP is HALT(1)");
+	PUT(CODE_B, 0x7009, JMPL, HI(STUB(0)), LO(STUB(0)));
+	wr32(REGS_A + 64, CODE_B);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 9, "new registers end a STOP");
+
+	// wrap around 4 GiB: the access at 0xFFFFFFFF goes on at 0, in the low-memory block, and never to the host's 4 GiB
+	if (map(-page, page) == (void*) (uintptr_t) -page)
+	{
+		memset((void*) (uintptr_t) LOWMEM, 0, 4);
+		PUT(CODE, 0x33FC, 0xABCD, 0xFFFF, 0xFFFF,            // MOVE.W #$ABCD,($FFFFFFFF).L
+			0x3639, 0xFFFF, 0xFFFF,                          // MOVE.W ($FFFFFFFF).L,D3
+			0x23FC, 0x1122, 0x3344, 0xFFFF, 0xFFFE,          // MOVE.L #$11223344,($FFFFFFFE).L
+			0x2839, 0xFFFF, 0xFFFE,                          // MOVE.L ($FFFFFFFE).L,D4
+			JMPL, HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		ev = m68k_run(ctx, REGS_A, 0);
+		check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the program at the top of memory ended");
+		check(((uint8_t*) 0xFFFFFFFEu)[0] == 0x11 && ((uint8_t*) 0xFFFFFFFEu)[1] == 0x22, "the bytes before the wrap are the guest's");
+		check(low[0] == 0x33 && low[1] == 0x44, "the bytes after the wrap are the first of the block");
+		check((d(REGS_A, 3) & 0xFFFF) == 0xABCD, "a word read at 0xFFFFFFFF: its high byte from the top, its low byte from 0");
+		check(d(REGS_A, 4) == 0x11223344u, "a long word read at 0xFFFFFFFE");
+		munmap((void*) (uintptr_t) -page, page);
+	}
+	else
+	{
+		printf("SKIP: cannot map the top page of the address space\n");
+		skipped = 1;
+	}
+
+	// an access across the end of the block: the bytes below 0x10000 are the block's, the others the guest memory's
+	if (map(0x10000, page) == (void*) 0x10000)
+	{
+		memcpy((void*) (uintptr_t) (LOWMEM + 0xFFFE), "\x11\x22", 2);
+		memcpy((void*) 0x10000, "\x33\x44", 2);
+		PUT(CODE, 0x2039, 0x0000, 0xFFFE,                    // MOVE.L ($0000FFFE).L,D0
+			0x23FC, 0xAABB, 0xCCDD, 0x0000, 0xFFFE,          // MOVE.L #$AABBCCDD,($0000FFFE).L
+			0x3239, 0x0000, 0xFFFF,                          // MOVE.W ($0000FFFF).L,D1
+			0x7400, 0x343C, 0x5566,                          // MOVEQ #0,D2; MOVE.W #$5566,D2
+			0x33C2, 0x0000, 0xFFFF,                          // MOVE.W D2,($0000FFFF).L
+			JMPL, HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		m68k_run(ctx, REGS_A, 0);
+		check(d(REGS_A, 0) == 0x11223344u, "a long word read across 0x10000");
+		check(d(REGS_A, 1) == 0xBBCC, "an odd word read across 0x10000");
+		check(low[0xFFFE] == 0xAA && low[0xFFFF] == 0x55 && ((uint8_t*) 0x10000)[0] == 0x66 && ((uint8_t*) 0x10000)[1] == 0xDD,
+			"long word and odd word writes across 0x10000");
+		munmap((void*) 0x10000, page);
+	}
+	else
+	{
+		printf("SKIP: cannot map 0x10000 (vm.mmap_min_addr)\n");
+		skipped = 1;
+	}
+
+	// a trace exception that is pending when a run ends at a stub belongs to that run: the next block does not take it
+	wr32(LOWMEM + 0x24, HANDLER);   // vector 9, to the handler that sets D5
+	regs_init(REGS_A, STUB(3), STACK_A, 0);
+	wr16(REGS_A + 68, 0xA000);      // supervisor, T1
+	check(m68k_run(ctx, REGS_A, 0) == M68K_EVENT(M68K_EVENT_NATIVE, 3), "a traced run ends at a stub");
+	PUT(CODE, 0x7001, JMPL, HI(STUB(0)), LO(STUB(0)));   // MOVEQ #1,D0; JMP stub 0
+	regs_init(REGS_A, CODE, STACK_A, 0);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 1 && d(REGS_A, 5) == 0,
+		"the next block does not take the pending trace exception");
+
+	test_clock(ctx);
+	test_faults(ctx);
+
+	m68k_destroy(ctx);
+
+	// a 68000 reaches its stubs through 24-bit addresses: the high byte of a dirty address is ignored
+	m68k_ctx* m000 = create(M68K_MODEL_68000);
+	if (m000)
+	{
+		PUT(CODE, JMPL, 0x8000 | HI(STUB(0)), LO(STUB(0)));
+		regs_init(REGS_A, CODE, STACK_A, 0);
+		check(m68k_run(m000, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "a 68000 jump to a dirty stub address is RETURN");
+		m68k_destroy(m000);
+	}
+
+	// the exception frame of each model, and the same program on all of them
+	test_vector_4(M68K_MODEL_68000, 6);
+	test_vector_4(M68K_MODEL_68010, 8);
+	test_vector_4(M68K_MODEL_68020, 8);
+	test_vector_4(M68K_MODEL_68030, 8);
+	test_vector_4(M68K_MODEL_68LC040, 8);
+	test_vector_4(M68K_MODEL_68040, 8);
+
+	// the last engine is gone: the handlers are the ones from before
+	struct sigaction now;
+	check(sigaction(SIGSEGV, NULL, &now) == 0 && now.sa_sigaction == previous_handler, "the last engine gives back the SIGSEGV handler");
+	check(sigaction(SIGBUS, NULL, &now) == 0 && now.sa_sigaction == previous_handler, "and the SIGBUS handler");
+
+	// R1 standalone runtime tracing: gated on DARLING_M68K_TRACE=traps, zero output when unset
+	{
+		const char* tmpdir = getenv("TMPDIR");
+		char out_path[512];
+		snprintf(out_path, sizeof(out_path), "%s/m68k_engine_trace_%ld.log", tmpdir && tmpdir[0] ? tmpdir : ".", (long) getpid());
+		unlink(out_path);
+
+		unsetenv("DARLING_M68K_TRACE");
+		setenv("DARLING_M68K_TRACE_OUT", out_path, 1);
+		check(m68k_trace_enabled(NULL) == 0, "trace disabled when DARLING_M68K_TRACE is unset");
+		m68k_ctx* t_off = create(M68K_MODEL_68030);
+		if (t_off)
+		{
+			check(m68k_trace_enabled(t_off) == 0, "trace disabled on ctx when env unset");
+			wr32(LOWMEM + 0x28, HANDLER);
+			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE (skip A-line word)
+			PUT(CODE, 0xA913, 0x3038, 0x1234, JMPL, HI(STUB(0)), LO(STUB(0)));
+			regs_init(REGS_A, CODE, STACK_A, 0);
+			check(m68k_run(t_off, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "untraced A-line + lowmem read run");
+			m68k_trace_dump(t_off);
+			m68k_destroy(t_off);
+			check(access(out_path, F_OK) != 0, "no trace file written when DARLING_M68K_TRACE is unset");
+		}
+
+		setenv("DARLING_M68K_TRACE", "other", 1);
+		check(m68k_trace_enabled(NULL) == 0, "non-traps DARLING_M68K_TRACE does not enable traps");
+
+		setenv("DARLING_M68K_TRACE", "traps", 1);
+		check(m68k_trace_enabled(NULL) == M68K_TRACE_TRAPS, "DARLING_M68K_TRACE=traps enables M68K_TRACE_TRAPS");
+		m68k_ctx* t_on = create(M68K_MODEL_68030);
+		if (t_on)
+		{
+			check(m68k_trace_enabled(t_on) == M68K_TRACE_TRAPS, "trace enabled on ctx");
+			// Register one known trap (0xA122 NewHandle darling) and leave 0xA913 unknown
+			wr32(DATA, 0x4E657748u);   // "NewH"
+			wr32(DATA + 4, 0x616E646Cu);   // "andl"
+			wr16(DATA + 8, 0x6500);       // "e\0"
+			const uint32_t tbl = DATA + 16;
+			wr16(tbl + 0, 0xA122);
+			*(uint8_t*) (uintptr_t) (tbl + 2) = M68K_TRACE_STATUS_DARLING;
+			*(uint8_t*) (uintptr_t) (tbl + 3) = M68K_TRACE_TRAP_EXACT;
+			wr32(tbl + 4, DATA);
+			// Entry with unknown flags (> M68K_TRACE_TRAP_EXACT) must be skipped
+			wr16(tbl + 8, 0xA913);
+			*(uint8_t*) (uintptr_t) (tbl + 10) = M68K_TRACE_STATUS_DARLING;
+			*(uint8_t*) (uintptr_t) (tbl + 11) = 2;
+			wr32(tbl + 12, DATA);
+			m68k_trace_set_traps(t_on, tbl, 2);
+			// Exceeding kMaxTraps (16384) must be rejected without clobbering prior registered traps
+			m68k_trace_set_traps(t_on, tbl, 16385);
+
+			wr32(LOWMEM + 0x28, HANDLER);
+			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE
+			PUT(CODE,
+				0xA122,                             // NewHandle (darling) x2
+				0xA122,
+				0xA913,                             // unknown A-line x1
+				0x3038, 0x1234,                     // MOVE.W ($1234).W,D0 (CODE + 6)
+				0x3038, 0x1234,                     // MOVE.W ($1234).W,D0 (CODE + 10)
+				0x2238, 0x016A,                     // MOVE.L ($016A).W,D1 (Ticks: known by engine)
+				0x2439, 0x0000, 0x0000,             // MOVE.L (0).L,D2 (CODE + 18)
+				JMPL, HI(STUB(0)), LO(STUB(0)));
+			regs_init(REGS_A, CODE, STACK_A, 0);
+			check(m68k_run(t_on, REGS_A, 0) == M68K_EVENT(M68K_EVENT_RETURN, 0), "traced standalone run");
+			m68k_trace_dump(t_on);
+			// Clearing registered traps (count=0) must remove NewHandle classification
+			m68k_trace_set_traps(t_on, 0, 0);
+			m68k_trace_dump(t_on);
+			m68k_destroy(t_on);   // must not duplicate the dump after m68k_trace_dump
+
+			FILE* f = fopen(out_path, "r");
+			check(f != NULL, "trace output file written");
+			if (f)
+			{
+				char buf[4096];
+				size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+				buf[n] = '\0';
+				fclose(f);
+				const char* p_traps = strstr(buf, "m68k-trace: traps (total=3, unique=2)");
+				const char* p_second = p_traps ? strstr(p_traps + 1, "m68k-trace: traps") : NULL;
+				const char* p_third = p_second ? strstr(p_second + 1, "m68k-trace: traps") : NULL;
+				const char* p_unimpl = strstr(buf, "0xA913  unknown");
+				const char* p_impl = strstr(buf, "0xA122  darling");
+				char expect_pc[64];
+				snprintf(expect_pc, sizeof(expect_pc), "0x1234  size=2  count=2  first_pc=0x%08X", CODE + 6);
+				check(p_traps != NULL && p_second != NULL && p_third == NULL, "exact dump count (2 explicit, 0 extra on destroy)");
+				check(p_unimpl != NULL && p_impl != NULL && p_unimpl < p_impl, "unimplemented trap sorts before implemented");
+				check(strstr(buf, "NewHandle") != NULL, "known trap name printed");
+				check(p_second && strstr(p_second, "0xA122  unknown") != NULL, "count=0 clears prior registered traps");
+				check(strstr(buf, expect_pc) != NULL, "unlisted lowmem read deduplicated with first PC");
+				check(strstr(buf, "0x0000  size=4  count=1") != NULL, "NULL read logged as unlisted");
+				check(strstr(buf, "0x016A") == NULL && strstr(buf, "0x0028") == NULL, "Ticks and vector fetch not logged as unlisted");
+			}
+		}
+		unlink(out_path);
+		unsetenv("DARLING_M68K_TRACE");
+		unsetenv("DARLING_M68K_TRACE_OUT");
+	}
+
+	if (failures)
+		printf("%d checks failed\n", failures);
+	return failures ? 1 : skipped ? 77 : 0;
+}

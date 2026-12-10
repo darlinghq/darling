@@ -36,10 +36,22 @@ static const char kBootVolumeName[] = "Macintosh HD";
 // a path. Only directories this process has looked at can be found.
 void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID);
 bool dirNodeIDToPath(uint32_t nodeID, std::string& path);
+
+// The default directory, which HSetVol sets and a directory ID of 0 names in the calls that take one: the working directory of the
+// process until HSetVol is called (FileManagerHFS.cpp).
+std::string hfsDefaultDirectory();
 OSErr fsSpecError(int err);
 
 // The path an FSRef stands for (FileManager.cpp)
 bool FSRefMakePath(const FSRef* fsref, std::string& out);
+
+// A reference to the item at a path, taking a symbolic link at the end of the path for the item itself. The public
+// FSPathMakeRef() follows such a link, but a reference the File Manager makes for an item it created, moved or
+// listed must name that item and not what a link points to.
+static inline OSStatus fsRefOfItem(const uint8_t* path, FSRef* ref, Boolean* isDirectory)
+{
+	return FSPathMakeRefWithOptions(path, kFSPathMakeRefDoNotFollowLeafSymlink, ref, isDirectory);
+}
 
 // The path of the item a (volume, directory ID, name) triple names; the name may be an HFS path (FileManagerHFS.cpp)
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out);

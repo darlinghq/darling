@@ -2,6 +2,7 @@
 #define _MLDR_EMU_GUEST_ALLOC32_H_
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -40,6 +41,7 @@ struct emu_guest_space32 {
 	uint64_t brk_cur;
 	uint64_t brk_mapped_end;
 	const char* maps_path; // where the host's mappings are read from ("/proc/self/maps"; a test may point elsewhere)
+	bool guest_maps_directly; // see emu_guest32_set_guest_maps_directly()
 };
 
 // window_lo/window_hi bound where hint-less mmap and mremap(MAYMOVE) place memory. Both are page aligned.
@@ -51,6 +53,12 @@ void emu_guest32_init(struct emu_guest_space32* space, uint64_t window_lo, uint6
 int emu_guest32_report_host_mappings(struct emu_guest_space32* space);
 // 0, or -ENOMEM when [addr, addr + len) crosses 4 GiB or covers a host mapping: for the guest's mprotect.
 long emu_guest32_check_range(struct emu_guest_space32* space, uint32_t addr, uint32_t len);
+
+// For a backend whose guest makes its Linux syscalls straight to the kernel (compatibility mode on x86_64): the guest
+// maps memory the allocator never sees, and unmaps whatever it likes itself, so guarding munmap against unknown
+// mappings protects nothing and only refuses to free the guest's own memory (such as a thread's stack, which the
+// thread's end unmaps on the guest's behalf). With this set, emu_guest32_munmap unmaps such ranges too.
+void emu_guest32_set_guest_maps_directly(struct emu_guest_space32* space, bool directly);
 
 // The process-wide guest space of a 32-bit guest, initialised on first use with the default window.
 struct emu_guest_space32* emu_guest32_default(void);

@@ -2,19 +2,24 @@
 #
 # Detects the Swift toolchain that builds the Swift SDK overlays (src/external/swift).
 #
-# The overlays are optional: when no usable toolchain is found, they are skipped with a status message
-# and everything else builds as before.
+# The overlays are optional: when no usable toolchain is found, they are skipped with a warning and
+# everything else builds as before. The overlays include Combine.framework, so a build without a toolchain
+# has no /System/Library/Frameworks/Combine.framework and the applications that link it do not start.
 #
-# Cache variable:
+# Cache variables:
 #   SWIFT_TOOLCHAIN   Root of a Swift toolchain, i.e. the directory that contains usr/bin/swiftc (or the usr
 #                     directory itself). Leave empty to search $SWIFT_TOOLCHAIN in the environment,
 #                     /opt/swift-*, /usr/local/swift*, and then PATH. Set it to OFF to skip the overlays.
+#   SWIFT_TOOLCHAIN_REQUIRED
+#                     ON: stop configuring with an error when the overlays would be skipped, instead of a warning.
 #
 # Results:
 #   SWIFT_TOOLCHAIN_FOUND     TRUE when a swiftc of at least SWIFT_TOOLCHAIN_MIN_VERSION was found
 #   SWIFT_COMPILER            full path of swiftc
 #   SWIFT_TOOLCHAIN_USR       the toolchain's usr directory (holds bin/, lib/swift, lib/clang)
 #   SWIFT_TOOLCHAIN_VERSION   version reported by swiftc
+#
+# Nothing is downloaded: the toolchain comes from swift.org (or a distribution) and is installed by hand.
 #
 # The compiler only needs to run on the build host: the overlays are cross-compiled for macOS from the
 # stdlib module interfaces kept next to the Swift runtime in the swift submodule, not from the toolchain's
@@ -24,6 +29,7 @@ set(SWIFT_TOOLCHAIN "" CACHE STRING
 	"Swift toolchain used to build the Swift SDK overlays (root directory, empty to auto-detect, OFF to skip)")
 # Explicit executable takes precedence over automatic root/PATH search; OFF still disables overlays.
 set(SWIFT_COMPILER_EXECUTABLE "" CACHE FILEPATH "Explicit host Swift compiler/legacy driver executable")
+option(SWIFT_TOOLCHAIN_REQUIRED "Fail to configure, instead of warning, when the Swift SDK overlays (including Combine.framework) would be skipped" OFF)
 set(SWIFT_TOOLCHAIN_MIN_VERSION "6.3" CACHE INTERNAL "Oldest Swift compiler that can read the shipped stdlib interfaces")
 
 set(SWIFT_TOOLCHAIN_FOUND FALSE)
@@ -32,7 +38,26 @@ unset(SWIFT_TOOLCHAIN_USR)
 unset(SWIFT_TOOLCHAIN_VERSION)
 
 macro(_swift_toolchain_skip reason)
-	message(STATUS "Swift toolchain: ${reason}; the Swift SDK overlays will not be built")
+	string(CONCAT _swift_skip_text "Swift toolchain: ${reason}.\n"
+		"The Swift SDK overlays will NOT be built. That includes /System/Library/Frameworks/Combine.framework, so "
+		"applications that link Combine fail to start with \"Library not loaded: .../Combine.framework/Versions/A/Combine\".\n")
+	if (SWIFT_TOOLCHAIN MATCHES "^(OFF|NO|FALSE|0|N)$" AND NOT SWIFT_TOOLCHAIN_REQUIRED)
+		message(STATUS "${_swift_skip_text}")
+	else()
+		string(APPEND _swift_skip_text
+			"To build them, use the Linux Swift toolchain that darling-swift names in src/external/swift/version.txt "
+			"(Swift ${SWIFT_TOOLCHAIN_MIN_VERSION} or newer works), for example swift-6.3.3-RELEASE-debian12.tar.gz (x86_64) or "
+			"swift-6.3.3-RELEASE-debian12-aarch64.tar.gz from "
+			"https://download.swift.org, unpack it and pass -DSWIFT_TOOLCHAIN=<unpacked directory>. The Foundation overlay "
+			"also needs the submodules src/external/swift-foundation and src/external/swift-cmark.\n"
+			"Pass -DSWIFT_TOOLCHAIN=OFF to build without the overlays on purpose, or -DSWIFT_TOOLCHAIN_REQUIRED=ON to make "
+			"this an error.")
+		if (SWIFT_TOOLCHAIN_REQUIRED)
+			message(FATAL_ERROR "${_swift_skip_text}")
+		endif()
+		message(WARNING "${_swift_skip_text}")
+	endif()
+	unset(_swift_skip_text)
 	set(SWIFT_TOOLCHAIN_FOUND FALSE)
 	unset(SWIFT_COMPILER)
 	unset(SWIFT_TOOLCHAIN_USR)
