@@ -697,9 +697,26 @@ static void drawScreenCorners(const struct ScreenPixels* s, const Rect* clip)
 	}
 }
 
+// The bits behind a menu that is down (_HIClassicScreenSaveBits)
+struct SavedBits
+{
+	Rect area;
+	size_t rowBytes;    // of the copy
+	uint8_t* base;      // the screen's base address when they were saved
+	int depth;
+	bool changed;       // the Window Manager left changed's part of the area alone while the menu was down
+	Rect changedArea;
+	uint8_t bytes[];
+};
+
+// The menus that are down, the first the one pulled down first
+enum { kMaxMenusDown = 16 };
+static struct SavedBits* g_menusDown[kMaxMenusDown];
+static unsigned g_menuDownCount;
+
 // Paints the part of the screen in area: the desk and the menu bar (with desk), then the windows from the back to the front.
 // With from, the windows behind it are left as they are (the area is in its content, which covers them).
-static void paint(const Rect* area, WindowRef from, bool desk)
+static void paintArea(const Rect* area, WindowRef from, bool desk)
 {
 	struct ScreenPixels s;
 	struct HIScreenWindow* list = NULL;
@@ -730,17 +747,70 @@ static void paint(const Rect* area, WindowRef from, bool desk)
 			}
 		}
 	}
-	for (ItemCount i = first; i < count; i++)
+	// The windows are shown on the desk only: the gray region is the screen less the menu bar (Macintosh Toolbox Essentials,
+	// Window Manager, "Windows on the Desktop" and ClipAbove: the Window Manager clips what it draws to the desktop region).
+	// A window that covers the menu bar's place, or a screen corner, leaves them as they are.
+	Rect gray = *area;
+	short bar = GetMBarHeight();
+	bool drew = false;
+
+	if (gray.top < bar)
+		gray.top = bar;
+	for (ItemCount i = first; i < count && gray.top < gray.bottom; i++)
 	{
 		Rect part;
 
-		if (!intersect(&list[i].structure, area, &part))
+		if (!intersect(&list[i].structure, &gray, &part))
 			continue;
 		if (!(from && i == first))
-			drawFrame(&s, &list[i], area);
-		copyContent(&s, &list[i], area);
+			drawFrame(&s, &list[i], &gray);
+		copyContent(&s, &list[i], &gray);
+		drew = true;
 	}
+	if (drew)
+		drawScreenCorners(&s, &gray);
 	free(list);
+}
+
+// paintArea, except where a menu is down from the menu at index `first` on: a menu stays on top of the screen until the Menu
+// Manager takes it away (Inside Macintosh volume I, Menu Manager: the bits behind a menu are saved and restored), so a window that
+// shows what it drew meanwhile leaves the menu alone; the part left out is painted when the menu goes.
+static void paintBelowMenus(const Rect* area, WindowRef from, bool desk, unsigned first)
+{
+	for (unsigned i = first; i < g_menuDownCount; i++)
+	{
+		struct SavedBits* menu = g_menusDown[i];
+		Rect hidden;
+
+		if (!intersect(area, &menu->area, &hidden))
+			continue;
+		if (menu->changed)
+			UnionRect(&menu->changedArea, &hidden, &menu->changedArea);
+		else
+			menu->changedArea = hidden;
+		menu->changed = true;
+
+		// the bands of area above, below, left and right of the menu
+		Rect bands[4] = {
+			{ area->top, area->left, hidden.top, area->right },
+			{ hidden.bottom, area->left, area->bottom, area->right },
+			{ hidden.top, area->left, hidden.bottom, hidden.left },
+			{ hidden.top, hidden.right, hidden.bottom, area->right },
+		};
+
+		for (int b = 0; b < 4; b++)
+		{
+			if (bands[b].top < bands[b].bottom && bands[b].left < bands[b].right)
+				paintBelowMenus(&bands[b], from, desk, i + 1);
+		}
+		return;
+	}
+	paintArea(area, from, desk);
+}
+
+static void paint(const Rect* area, WindowRef from, bool desk)
+{
+	paintBelowMenus(area, from, desk, 0);
 }
 
 #pragma mark The Menu Manager
@@ -778,15 +848,6 @@ void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes
 	putImage(&s, r->left, r->top, (size_t) (r->right - r->left), (size_t) (r->bottom - r->top), pixels, rowBytes, r);
 }
 
-struct SavedBits
-{
-	Rect area;
-	size_t rowBytes;    // of the copy
-	uint8_t* base;      // the screen's base address when they were saved
-	int depth;
-	uint8_t bytes[];
-};
-
 void* _HIClassicScreenSaveBits(const Rect* r)
 {
 	struct ScreenPixels s;
@@ -806,8 +867,11 @@ void* _HIClassicScreenSaveBits(const Rect* r)
 	saved->rowBytes = rowBytes;
 	saved->base = s.base;
 	saved->depth = s.depth;
+	saved->changed = false;
 	for (size_t y = 0; y < height; y++)
 		memcpy(saved->bytes + y * rowBytes, s.base + (size_t) (area.top + (int) y) * s.rowBytes + first, rowBytes);
+	if (g_menuDownCount < kMaxMenusDown)
+		g_menusDown[g_menuDownCount++] = saved;
 	return saved;
 }
 
@@ -818,6 +882,15 @@ void _HIClassicScreenRestoreBits(void* bits)
 
 	if (!saved)
 		return;
+	for (unsigned i = 0; i < g_menuDownCount; i++)
+	{
+		if (g_menusDown[i] == saved)
+		{
+			memmove(&g_menusDown[i], &g_menusDown[i + 1], (g_menuDownCount - i - 1) * sizeof(g_menusDown[0]));
+			g_menuDownCount--;
+			break;
+		}
+	}
 	// A screen that changed in the meantime (another depth) is painted again instead
 	if (g_screen.on && screenPixels(&s) && s.base == saved->base && s.depth == saved->depth)
 	{
@@ -828,6 +901,9 @@ void _HIClassicScreenRestoreBits(void* bits)
 	}
 	else
 		_HIClassicScreenInvalidate(&saved->area);
+	// What the Window Manager left alone under the menu is painted now
+	if (saved->changed)
+		paint(&saved->changedArea, NULL, true);
 	free(saved);
 }
 
