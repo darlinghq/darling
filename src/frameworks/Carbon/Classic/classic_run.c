@@ -14,6 +14,7 @@
 #include "classic_callback.h"
 #include "classic_events.h"
 #include "classic_internal.h"
+#include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "emu_m68k.h"
 
@@ -118,6 +119,55 @@ static int serve_trapaddr(struct run *r, struct tstate *t, const struct classic_
 	return 1;
 }
 
+/* The traps of the string comparison and upper-casing (classic_strings.h): the Pascal functions of CarbonCore behind them */
+static int is_strings(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_OS && st->name != NULL
+		&& (!strcmp(st->name, "EqualString") || !strcmp(st->name, "RelString") || !strcmp(st->name, "UpperString"));
+}
+
+static int carbon_equal(const uint8_t *a, const uint8_t *b, int case_sens, int diac_sens)
+{
+	static unsigned char (*fn)(const uint8_t *, const uint8_t *, unsigned char, unsigned char);
+
+	if (!fn)
+		fn = (unsigned char (*)(const uint8_t *, const uint8_t *, unsigned char, unsigned char))classic_glue_import("EqualString");
+	return fn(a, b, (unsigned char)case_sens, (unsigned char)diac_sens) != 0;
+}
+
+static int carbon_rel(const uint8_t *a, const uint8_t *b, int case_sens, int diac_sens)
+{
+	static int16_t (*fn)(const uint8_t *, const uint8_t *, unsigned char, unsigned char);
+
+	if (!fn)
+		fn = (int16_t (*)(const uint8_t *, const uint8_t *, unsigned char, unsigned char))classic_glue_import("RelString");
+	return fn(a, b, (unsigned char)case_sens, (unsigned char)diac_sens);
+}
+
+static void carbon_upper(uint8_t *s, int diac_sens)
+{
+	static void (*fn)(uint8_t *, unsigned char);
+
+	if (!fn)
+		fn = (void (*)(uint8_t *, unsigned char))classic_glue_import("UpperString");
+	fn(s, (unsigned char)diac_sens);
+}
+
+static int serve_strings(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	static const struct classic_strings_ops ops = { carbon_equal, carbon_rel, carbon_upper };
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+
+	if (!classic_strings(&env, regs, trap_word(t, st), &ops)) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s with the trap word 0x%04x is not a call the Text Utilities document\n", r->path, st->name,
+			trap_word(t, st));
+		return -2;
+	}
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
@@ -145,6 +195,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return 0;
 	if (is_trapaddr(st))
 		return serve_trapaddr(r, t, st);
+	if (is_strings(st))
+		return serve_strings(r, t, st);
 	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "InitDialogs")) {
 		/* nothing to start in Darling; the one parameter, the resume procedure, is never called: it is popped */
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
