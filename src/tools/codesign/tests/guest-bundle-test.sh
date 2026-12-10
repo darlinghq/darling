@@ -142,7 +142,8 @@ expect_fail "CFBundleExecutable with a path" "not a file name" codesign -f -s - 
 expect_ok "the file outside is untouched" cmp "$FIXTURES/unsigned" "$WORK/outside-exe"
 
 # requests that are refused
-expect_fail "other identity" "ad-hoc" codesign -s mycert "$N"
+expect_fail "no matching identity" "no matching signing identity" codesign -s org.darling.codesign.tests.MissingIdentity "$N"
+expect_fail "keychain with ad-hoc identity" "requires a certificate identity" codesign --keychain "$WORK/unused.keychain" -s - "$N"
 expect_fail "hardened runtime" "not supported" codesign -f -o runtime -s - "$N"
 expect_fail "--deep when signing" "not supported" codesign -f --deep -s - "$N"
 expect_fail "signing option when verifying" "only goes with signing" codesign -v -f "$N"
