@@ -1,15 +1,13 @@
 # Dynarmic backend checks
 
-Use an x86-64 Linux host with Clang, Boost headers, the host fmt CMake package,
-and the pinned [x86sim/dynarmic checkout](https://github.com/x86sim/dynarmic/tree/e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c).
-Initialize its mcl, robin-map, Xbyak, Zycore, and Zydis submodules if using
-bundled dependencies. The configure step uses the supplied source and installed
-packages and does not download dependencies.
+Use an x86-64 Linux host with Clang, Boost headers, and the host fmt CMake
+package. Initialize the pinned Darling Dynarmic submodule and its dependencies.
+CMake uses the checked-out sources and installed packages without downloading
+dependencies.
 
 ```sh
-cmake -S . -B build -DWITH_DYNARMIC=ON \
-  -DDYNARMIC_SOURCE_DIR=/absolute/path/to/dynarmic \
-  -DDYNARMIC_USE_BUNDLED_EXTERNALS=ON
+git submodule update --init --recursive src/external/dynarmic
+cmake -S . -B build -DWITH_DYNARMIC=ON -DDYNARMIC_USE_BUNDLED_EXTERNALS=ON
 cmake --build build --target mldr mldr_dynarmic_test mldr_rpc_arch_test
 ctest --test-dir build -R 'mldr_(dynarmic|rpc_arch)$' --output-on-failure
 ```

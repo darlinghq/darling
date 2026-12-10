@@ -198,7 +198,8 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
-  `e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c`. Built from a separately supplied checkout.
+  `e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c`, pinned in `src/external/dynarmic`
+  through the unmodified <https://github.com/darlinghq/dynarmic> fork.
 - Dynarmic license: 0BSD. Copyright (C) 2017 merryhime <git@mary.rs>. Individual
   copyright notices and license terms are in Dynarmic's source tree.
 - The x86-64 build uses Boost headers (Boost Software License 1.0), fmt (MIT),
