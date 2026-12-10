@@ -232,7 +232,10 @@ static void presentMenuWindow(struct MenuWindow* win)
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) win->width, (GLsizei) win->height, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, win->pixels);
+	// The bitmap's bytes are B, G, R, A in memory (32-bit little-endian ARGB). GL_UNSIGNED_BYTE reads them in that
+	// order on either byte order of the host; a packed 8_8_8_8 type reads words in the program's own byte order, which
+	// turned the channels around in a big-endian (ppc) program.
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) win->width, (GLsizei) win->height, 0, GL_BGRA, GL_UNSIGNED_BYTE, win->pixels);
 	glDrawBuffer(GL_BACK);
 	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
