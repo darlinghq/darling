@@ -12,7 +12,7 @@
 #include "classic_toolbox.h"
 
 enum {
-	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22,
+	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
@@ -280,6 +280,17 @@ int16_t classic_PBCloseWDSync(void *block)
 		return PARAM_ERR;
 	(void)classic_tb_close_wd(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOVREFNUM), &err);
 	return finish(pb, (int16_t)err);
+}
+
+/* PBControl, the Device Manager call (a 68k application; the reference number of the driver is at the offset of ioRefNum): Darling has no
+   drivers, so the answer is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and badUnitErr for any other. */
+int16_t classic_PBControlSync(void *block)
+{
+	uint8_t *pb = block;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOREFNUM)));
 }
 
 /* PBGetWDInfo: classic_tb_wd_info (the answers and the errors are described there); the volume's name goes to ioNamePtr. */

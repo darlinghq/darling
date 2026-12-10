@@ -57,6 +57,9 @@ int16_t classic_PBGetVInfoSync(void *pb);
 int16_t classic_PBHGetVInfoSync(void *pb);
 int16_t classic_PBFlushVolSync(void *pb);
 
+/* the Device Manager (no drivers) */
+int16_t classic_PBControlSync(void *pb);
+
 /* working directories */
 int16_t classic_PBOpenWDSync(void *pb);
 int16_t classic_PBCloseWDSync(void *pb);
