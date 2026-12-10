@@ -182,25 +182,28 @@ lines can be written to `/proc/sys/fs/binfmt_misc/register` as root.
 
 #### Desktop entries for installed apps
 
-`darling-desktop` generates a desktop entry for each `.app` bundle found in a prefix:
+`darling-desktop sync` creates menu entries for the GUI apps registered with LaunchServices in
+the default Darling prefix (`~/.darling`):
 
 ```sh
-$ darling-desktop
+$ darling-desktop sync
 ```
 
-Entries go to `$XDG_DATA_HOME/applications`, or `~/.local/share/applications` when that variable is
-unset. The MIME types are read from the guest's own UTI declarations (CoreTypes.bundle) and each
-app's `CFBundleDocumentTypes`, so an app that declares `public.text` is offered for `text/plain`
-files without a hard-coded list. Re-run the command after installing or removing apps. Use
-`--prefix`, `--app-dir`, `--core-types` or `--output-dir` to override the defaults.
+Re-run sync after installing, moving or removing apps. It uses the running guest, starting it
+if needed, and writes to `$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`).
+Use `darling-desktop clean` to remove its generated entries. Both commands accept `--output-dir`
+and `--prefix`. The latter selects the Darling installation directory. Older scan-based entries
+can be removed manually from the applications directory.
 
-Darling also installs generic desktop entries and shared MIME information for Mach-O executables and
-`.app` bundles, so file managers can offer Darling for them until an app-specific entry is preferred.
-The generated app entries call `darling open -a`, which also works by hand:
+Generated entries start the selected bundle in a new instance. To open a document with a specific
+app, use `darling open -a`:
 
 ```sh
 $ darling open -a TextEdit ~/Documents/notes.txt
 ```
+
+Darling also installs generic desktop entries and shared MIME information for Mach-O executables
+and `.app` bundles so file managers can offer Darling for them.
 
 #### Working with XIP archives
 
