@@ -14,6 +14,7 @@
 
 struct cfm_posix_term {
 	uint32_t tvect;
+	int m68k;  /* a CFM-68K routine: called with host->m68k_call */
 	struct cfm_posix_term *next;
 };
 
@@ -138,14 +139,16 @@ void cfm_posix_run_term(void)
 	if (t == NULL)
 		return;
 	term_owner->terms = t->next;
-	term_owner->call(t->tvect, 0);
+	if (t->m68k)
+		term_owner->host->m68k_call(term_owner->host->m68k_ctx, t->tvect, 0);
+	else
+		term_owner->call(t->tvect, 0);
 	free(t);
 }
 
 /* A term that cannot be registered would be a quiet leak of whatever the fragment holds, so the process ends instead */
-static void posix_at_exit(void *ctx, uint32_t tvect)
+static void add_term(struct cfm_posix *p, uint32_t tvect, int m68k)
 {
-	struct cfm_posix *p = ctx;
 	struct cfm_posix_term *t = malloc(sizeof *t);
 
 	if (t == NULL || atexit(cfm_posix_run_term) != 0) {
@@ -153,8 +156,25 @@ static void posix_at_exit(void *ctx, uint32_t tvect)
 		exit(1);
 	}
 	t->tvect = tvect;
+	t->m68k = m68k;
 	t->next = p->terms;
 	p->terms = t;
+}
+
+static void posix_at_exit(void *ctx, uint32_t tvect)
+{
+	add_term(ctx, tvect, 0);
+}
+
+static void posix_at_exit_m68k(void *ctx, uint32_t tvect)
+{
+	struct cfm_posix *p = ctx;
+
+	if (p->host->m68k_call == NULL) {
+		fprintf(stderr, "LaunchCFMApp: a CFM-68K termination routine was registered with no 68k engine attached\n");
+		exit(1);
+	}
+	add_term(p, tvect, 1);
 }
 
 /* The routines of the host as functions of this process: the CarbonCore image first (the group of UnicodeConverter,
@@ -253,6 +273,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
+		.at_exit_m68k = posix_at_exit_m68k,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
 		.open_system_resources = posix_open_system_resources,
 		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_routine, .trace_wrap = posix_trace_wrap,

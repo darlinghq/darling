@@ -36,8 +36,12 @@ enum cfm_status cfm_run(const struct cfm_fragment *f, const struct cfm_host *hos
 			return CFM_ERR_INIT;
 		}
 	}
-	if (e->term.present)
-		host->at_exit(host->ctx, e->term.address);
+	if (e->term.present) {
+		if (f->arch == PEF_ARCH_M68K && host->at_exit_m68k != NULL)
+			host->at_exit_m68k(host->ctx, e->term.address);
+		else
+			host->at_exit(host->ctx, e->term.address);
+	}
 	*main_result = call_fragment(f, host, e->main.address, 0);
 	return CFM_OK;
 }

@@ -364,6 +364,35 @@ static void test_library(struct cfm_m68k *m)
 	cfm_fragment_free(&frag);
 }
 
+/* A CFM-68K term routine is registered by cfm_run through the host's at_exit and called by cfm_posix_run_term (what atexit runs): it
+   has to go to the engine, not to the PowerPC call that a host with a 68k engine does not have */
+static void test_term(struct cfm_m68k *m)
+{
+	static uint8_t file[FX68_MAX];
+	struct cfm_fragment frag;
+	struct cfm_error err;
+	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM);
+	uint32_t data, main_result;
+
+	host.runs_m68k = 1;
+	cfm_m68k_attach(m, &host);
+	if (len == 0 || cfm_prepare(file, len, &host, &frag, &err) != CFM_OK) {
+		printf("FAIL: the fragment with a term routine does not prepare\n");
+		failures++;
+		return;
+	}
+	data = frag.entries.main.address - FX68_V(FX68_MAIN);
+	CHECK("the application has a term routine", frag.entries.term.present && frag.entries.term.address == data + FX68_V(FX68_INIT));
+	CHECK("cfm_run runs it", cfm_run(&frag, &host, 0x12345678u, &main_result, &err) == CFM_OK
+		&& read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
+	cfm_posix_run_term();
+	CHECK("the term routine ran on the engine with no argument", read32(data + FX68_INIT_STORE_AT) == 0);
+	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_INIT_STORE_AT), 0x12345678u);
+	cfm_posix_run_term();
+	CHECK("and only once", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
+	cfm_fragment_free(&frag);
+}
+
 static int run_model(uint32_t model, uint32_t hole)
 {
 	struct cfm_m68k m;
@@ -374,6 +403,7 @@ static int run_model(uint32_t model, uint32_t hole)
 	test_library(&m);
 	test_calls(&m, hole);
 	test_host_calls(&m, hole);
+	test_term(&m);
 	cfm_m68k_close(&m);
 	return 1;
 }

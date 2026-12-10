@@ -46,6 +46,9 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
+	/* The same for a CFM-68K termination routine, which is called with m68k_call, not call. cfm_run uses it for a fragment of that
+	   architecture when it is set, and at_exit otherwise (a host that runs one architecture). */
+	void (*at_exit_m68k)(void *ctx, uint32_t tvect);
 	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
 	   cfm_bridge_call (which runs routine->fn) with the call's r3 to r10 and return its result in r3. Nonzero if the
 	   host has it. May be NULL in a host that has no routines. */
