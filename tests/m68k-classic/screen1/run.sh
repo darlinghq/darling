@@ -8,8 +8,8 @@
 # CopyBits, and writes a result record that this script checks. With a display, the screen is photographed while the application waits
 # for events (screenshot.py), on X11 or on Wayland.
 #
-#   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68020, 68030 (default), 68040 (68000 and 68010 need 24-bit
-#                                               addressing of the heap)
+#   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68000, 68010, 68020, 68030 (default), 68040 (the 68000 and
+#                                               68010 run 24-bit: the screen is in memory below 16 MiB)
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 #   SCREEN1_SHOT    x11 or wayland: also photograph the screen (DISPLAY, or XDG_RUNTIME_DIR and WAYLAND_DISPLAY, name the session)
 # Prints PASS (exit 0) or FAIL.

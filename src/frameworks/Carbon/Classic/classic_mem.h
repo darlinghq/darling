@@ -87,6 +87,7 @@ struct classic_record_heap {
 	void (*dispose_handle)(void *ctx, void **h);
 	int (*owns_ptr)(void *ctx, const void *p);
 	int (*owns_handle)(void *ctx, void **h);
+	long (*handle_size)(void *ctx, void **h);
 };
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out);
 /* The heap the generated glue works on (aborts if none is installed) */

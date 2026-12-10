@@ -385,14 +385,16 @@ void CopyCStringToPascal(const char* src, Str255 dst)
 	c2pstrcpy(dst, src);
 }
 
+// c2pstr and p2cstr convert in place and return their argument (Inside Macintosh: Text, "Using the Text Utilities"; Universal
+// Interfaces' TextUtils.h): the characters move one byte, the buffer is the caller's, and it must have room for the extra byte of a
+// 255-character string. A C string longer than 255 characters is cut to 255 (GUESS: the length byte cannot say more).
 StringPtr c2pstr(char* str)
 {
-	size_t len = strlen(str);
-	StringPtr ptr = (StringPtr) malloc(len+1);
+	size_t len = std::min<size_t>(strlen(str), 255);
 	
-	ptr[0] = len;
-	memcpy(ptr+1, str, len);
-	return ptr;
+	memmove(str+1, str, len);
+	str[0] = (char) len;
+	return (StringPtr) str;
 }
 
 StringPtr C2PStr(Ptr str)
@@ -403,12 +405,10 @@ StringPtr C2PStr(Ptr str)
 char* p2cstr(StringPtr str)
 {
 	size_t len = str[0];
-	char* ptr = (char*) malloc(len+1);
 	
-	memcpy(ptr, &str[1], len);
-	ptr[len] = 0;
-	
-	return ptr;
+	memmove(str, str+1, len);
+	str[len] = 0;
+	return (char*) str;
 }
 
 Ptr P2CStr(StringPtr str)

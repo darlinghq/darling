@@ -73,6 +73,13 @@ PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
 PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
 PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
+SndNewChannel	darling	the Sound Manager's channels over Darling's CarbonSound; the completion routine of the channel is a 68k routine called back through a thunk	procs=userroutinep
+SndDisposeChannel	darling		ptrs=none
+SndDoCommand	darling	the command's second parameter is the sound header's address for a bufferCmd: 68k memory, which Darling reads as it is	ptrs=none
+SndDoImmediate	darling		ptrs=none
+SndChannelStatus	darling		ptrs=none
+SndPlay	darling		ptrs=none
+SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
 TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
@@ -248,6 +255,21 @@ PaintRgn	darling
 EraseRgn	darling
 InvertRgn	darling
 FillRgn	darling
+StdText	darling	QuickDraw's standard bottleneck procedures: what a 68k routine of a port's QDProcs calls to draw (classic_qdprocs.h)
+StdLine	darling
+StdRect	darling
+StdRRect	darling
+StdOval	darling
+StdArc	darling
+StdPoly	darling
+StdRgn	darling
+StdBits	darling		ptrs=baseAddr
+StdComment	darling
+StdTxMeas	darling
+StdGetPic	darling
+StdPutPic	darling
+SetStdProcs	darling	fills the 68k QDProcs record with the addresses of the Std* traps' stubs (classic_qdprocs.c)	fn=classic_SetStdProcs ptrs=none
+SetStdCProcs	darling	the same for a CQDProcs record	fn=classic_SetStdCProcs ptrs=none
 InitCursor	darling
 SetCursor	darling
 HideCursor	darling
@@ -468,6 +490,10 @@ InitWindows	darling	nothing to start in Darling (classic_init.c)	fn=classic_Init
 InitMenus	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitMenus
 InitDialogs	classic	nothing to start in Darling: the run loop pops the resume procedure and returns (classic_run.c)
 TEInit	darling	Darling's TextEdit
+TENew	darling	the TextEdit record and its text are made in the heap of the records (MacRecordHeap.h)
+TEDispose	darling
+TESetText	darling
+TEGetText	darling
 NewWindow	darling	Darling's Window Manager: a WindowPtr is a GrafPtr	ptrs=none
 GetNewWindow	darling		ptrs=none
 ShowWindow	darling		ptrs=none
@@ -522,8 +548,8 @@ DragControl	darling
 SizeControl	darling	
 TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
 CloseDialog	todo	Darling's Dialog Manager has no CloseDialog (dispose without freeing the storage)
-SetDialogItem	todo	the item argument is a procedure pointer when the type is userItem: a conditional callback the glue cannot express yet
-GetControlAction	todo	it returns the procedure pointer the Control Manager keeps, a native thunk that the 68k side cannot call
+SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	ptrs=none procif=item:itype:UserItemUPP
+GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
 Alert	darling	Darling's Dialog Manager; the filter procedure is a 68k routine called back through a thunk	procs=fp
 StopAlert	darling		procs=fp

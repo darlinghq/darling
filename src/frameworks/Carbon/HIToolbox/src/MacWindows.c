@@ -1179,12 +1179,26 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	return noErr;
 }
 
+// Whether the event is one of the window class that is for the window (its direct object)
+static Boolean eventIsForWindow(EventRef event, void* info)
+{
+	WindowRef window = NULL;
+
+	return GetEventClass(event) == kEventClassWindow
+		&& GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) == noErr
+		&& window == info;
+}
+
 static void destroyWindow(WindowRef window)
 {
 	_HIControlsWindowDisposing(window);
 	pthread_mutex_lock(&g_lock);
 	unlinkWindow(window);
 	pthread_mutex_unlock(&g_lock);
+
+	// The events posted for the window that nobody has taken yet (the one that asks it to paint, ...) go with it: they hold the
+	// window's address, which the next window can be given, and would be delivered to that one
+	_HIFlushEventsMatching(GetMainEventQueue(), eventIsForWindow, window, NULL);
 
 	if (g_activeWindow == window)
 		g_activeWindow = NULL;

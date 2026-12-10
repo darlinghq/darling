@@ -62,14 +62,16 @@ static const struct classic_trap *find_trap(uint16_t word)
    D0; StackW and StackL read the word or long on top of the stack, at args_at, which then also belongs to the trap (*stack_bytes). Returns 0
    for a location that is not mapped (the selector in the trap word's bits, a masked or looked-ahead stack word) */
 static int read_selector(const struct classic_trapcall_env *env, const char *where, const uint32_t d[8], uint32_t args_at, uint32_t *selector,
-	uint32_t *stack_bytes)
+	uint32_t *stack_bytes, uint32_t *mask)
 {
-	unsigned long mask;
+	unsigned long m;
 	char *end;
 
 	*stack_bytes = 0;
+	*mask = 0xFFFFFFFFu;
 	if (strcmp(where, "D0W") == 0) {
 		*selector = d[0] & 0xFFFFu;
+		*mask = 0xFFFFu;
 		return 1;
 	}
 	if (strcmp(where, "D0L") == 0) {
@@ -77,10 +79,11 @@ static int read_selector(const struct classic_trapcall_env *env, const char *whe
 		return 1;
 	}
 	if (strncmp(where, "D0<", 3) == 0) {
-		mask = strtoul(where + 3, &end, 0);
+		m = strtoul(where + 3, &end, 0);
 		if (*end != '>' || end[1] != 0)
 			return 0;
-		*selector = d[0] & (uint32_t)mask;
+		*mask = (uint32_t)m;
+		*selector = d[0] & *mask;
 		return 1;
 	}
 	if (strcmp(where, "StackW") == 0 || strcmp(where, "StackL") == 0) {
@@ -91,6 +94,8 @@ static int read_selector(const struct classic_trapcall_env *env, const char *whe
 			return 0;
 		*selector = be(p, size);
 		*stack_bytes = size;
+		if (size == 2)
+			*mask = 0xFFFFu;
 		return 1;
 	}
 	return 0;
@@ -108,16 +113,18 @@ static const struct classic_trap *find_dispatched(const struct classic_trapcall_
 		const struct classic_dispatcher *dp = &classic_dispatchers[i];
 		int dp_toolbox = (dp->word & TRAP_TOOLBOX) != 0;
 		unsigned j;
-		uint32_t selector;
+		uint32_t selector, mask;
 
 		if (dp_toolbox != toolbox || (dp->word & (toolbox ? 0x3FFu : 0xFFu)) != index)
 			continue;
-		if (!read_selector(env, dp->selector_location, d, args_at, &selector, stack_bytes))
+		if (!read_selector(env, dp->selector_location, d, args_at, &selector, stack_bytes, &mask))
 			continue;
 		for (j = 0; j < sizeof classic_traps / sizeof classic_traps[0]; j++) {
 			const struct classic_trap *t = &classic_traps[j];
 
-			if (t->has_selector && t->dispatcher != NULL && strcmp(t->dispatcher, dp->name) == 0 && t->selector == selector
+			/* the dispatcher looks at the bits of its mask only: a routine's selector as the headers write it can have more (the
+			   _SoundDispatch selectors carry the number of parameter words above the 24 bits that are compared) */
+			if (t->has_selector && t->dispatcher != NULL && strcmp(t->dispatcher, dp->name) == 0 && (t->selector & mask) == selector
 				&& t->status != CLASSIC_ABSENT)
 				return t;
 		}
@@ -335,8 +342,12 @@ int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint
 		memmove(args + 1, args, 7 * sizeof args[0]);
 		args[0] = a[7] - 256u;
 	}
-	if (!call_routine(env, t->name, args, &r3))
+	if (struct_result(t->ret) && env->call_struct != NULL) {
+		if (!env->call_struct(env->ctx, t->name, args))
+			return say(why, cap, "the trap %s (0x%04x) has no routine in this process", t->name, word);
+	} else if (!call_routine(env, t->name, args, &r3)) {
 		return say(why, cap, "the trap %s (0x%04x) has no routine in this process", t->name, word);
+	}
 	for (i = 0; i < n; i++) {
 		if (out_at[i] != 0) {
 			const struct classic_arg *p = &classic_args[t->first_arg + i];

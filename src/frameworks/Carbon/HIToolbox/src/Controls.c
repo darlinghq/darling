@@ -37,6 +37,7 @@
 #include <CoreText/CoreText.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include "ControlsInternal.h"
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
@@ -170,7 +171,8 @@ static CGFloat sizeFont(ControlSize size)
 
 static ControlRef newControl(int cls, CGRect frame)
 {
-	ControlRef c = calloc(1, sizeof(*c));
+	// a program that can address only the low part of memory gets the record there (MacRecordHeap.h)
+	ControlRef c = _RecordNewPtr(sizeof(*c));
 
 	if (!c)
 		return NULL;
@@ -187,7 +189,7 @@ static ControlRef newControl(int cls, CGRect frame)
 	c->target = _HICreateEventTarget(NULL);
 	if (!c->target)
 	{
-		free(c);
+		_RecordDisposePtr(c);
 		return NULL;
 	}
 	InstallEventHandler(c->target, controlHandler, sizeof(kControlHandlerTypes) / sizeof(kControlHandlerTypes[0]),
@@ -550,7 +552,7 @@ static void disposeTree(ControlRef c)
 		CFRelease((CFTypeRef) c->menu);
 	_HIDestroyEventTarget(c->target);
 	c->magic = 0;
-	free(c);
+	_RecordDisposePtr(c);
 }
 
 void _HIControlsWindowDisposing(WindowRef window)
@@ -1957,7 +1959,7 @@ static void drawBevelPicture(ControlRef c, CGRect rect)
 {
 	Handle picture = c->content.contentType == kControlContentPictRes ? (Handle) GetPicture(c->content.u.resID) : c->content.u.picture;
 
-	if (!picture || !*picture || GetHandleSize(picture) < 10)
+	if (!picture || !*picture || _RecordGetMMHandleSize(picture) < 10)
 		return;
 
 	// The picture's frame follows its size field: top, left, bottom and right, big endian

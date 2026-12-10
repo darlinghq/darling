@@ -44,6 +44,33 @@ int16_t TrackControl(void *c, uint32_t start, void *action)
 	return 5;
 }
 
+/* SetDialogItem: the item is a procedure pointer for a user item and a handle for the other item types; GetControlAction hands back what
+   SetControlAction was given */
+static struct { void *item; uint16_t type; } dialog_item;
+
+void SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r)
+{
+	(void)dp;
+	(void)itemno;
+	(void)r;
+	dialog_item.item = item;
+	dialog_item.type = (uint16_t)type;
+}
+
+static void *kept_action;
+
+void SetControlAction(void *c, void *action)
+{
+	(void)c;
+	kept_action = action;
+}
+
+void *GetControlAction(void *c)
+{
+	(void)c;
+	return kept_action;
+}
+
 /* The environment's engine: records the call, answers like the 68k routine of the case */
 static struct {
 	unsigned calls;
@@ -99,6 +126,43 @@ static void track_control(uint32_t proc, uint32_t *result)
 	thread_call(&t);
 	classic_glue_find(0xA968)->fn(&cenv, &t.r);
 	*result = classic_get16(gm(t.sp + 4 + 12));
+}
+
+static void set_dialog_item(uint16_t type, uint32_t item)
+{
+	struct thread t;
+
+	thread_init(&t);
+	push32(&t, 0x5000);  /* the dialog */
+	push16(&t, 3);       /* the item number */
+	push16(&t, type);
+	push32(&t, item);
+	push32(&t, 0x7F100);  /* the box */
+	thread_call(&t);
+	classic_glue_find(0xA98E)->fn(&cenv, &t.r);
+}
+
+static void set_control_action(uint32_t proc)
+{
+	struct thread t;
+
+	thread_init(&t);
+	push32(&t, 0x4000);
+	push32(&t, proc);
+	thread_call(&t);
+	classic_glue_find(0xA96B)->fn(&cenv, &t.r);
+}
+
+static uint32_t get_control_action(void)
+{
+	struct thread t;
+
+	thread_init(&t);
+	push32(&t, 0);       /* the result space */
+	push32(&t, 0x4000);
+	thread_call(&t);
+	classic_glue_find(0xA96A)->fn(&cenv, &t.r);
+	return classic_get32(gm(t.sp + 4 + 4));
 }
 
 int main(void)
@@ -176,6 +240,38 @@ int main(void)
 	cenv.call68k = NULL;
 	modal_dialog(0x00500000u, 0x7F000);
 	CHECK("no engine: the procedure pointer becomes NIL", darling.filter == NULL);
+
+	/* SetDialogItem: with a user item type the item is the 68k procedure of (DialogPtr, INTEGER), anything else is a handle as it is */
+	cenv.call68k = call68k;
+	eng.fail = NULL;
+	eng.calls = 0;
+	set_dialog_item(0, 0x00600000u);
+	CHECK("SetDialogItem with userItem: Darling got a thunk, not the 68k address", dialog_item.item != NULL && (uintptr_t)dialog_item.item != 0x00600000u);
+	((void (*)(void *, int16_t))dialog_item.item)(dialog, 3);
+	CHECK("... which runs the user item procedure with the dialog and the item number", eng.calls == 1 && eng.proc == 0x00600000u
+		&& eng.proc_info == 0x000002C0u && eng.args[0] == cg_guest(&cenv, dialog) && eng.args[1] == 3);
+	set_dialog_item(128, 0x00600000u);
+	CHECK("SetDialogItem with a disabled userItem is a procedure as well", dialog_item.item != NULL && (uintptr_t)dialog_item.item != 0x00600000u
+		&& dialog_item.type == 128);
+	set_dialog_item(8, 0x00700000u);
+	CHECK("SetDialogItem with another item type: the handle is passed on as it is", (uintptr_t)dialog_item.item == (uintptr_t)gm(0) + 0x00700000u
+		|| (uintptr_t)dialog_item.item == 0x00700000u);
+	set_dialog_item(4 + 2, 0x00700000u);
+	CHECK("SetDialogItem with a control type: not a procedure", eng.calls == 1);
+	set_dialog_item(0, 0);
+	CHECK("SetDialogItem with a NIL user item procedure: NIL", dialog_item.item == NULL);
+
+	/* GetControlAction: the procedure SetControlAction was given comes back as the 68k routine, NIL and -1 as themselves */
+	set_control_action(0x00800000u);
+	CHECK("GetControlAction: the 68k routine that was set", get_control_action() == 0x00800000u);
+	set_control_action(0);
+	CHECK("GetControlAction: NIL", get_control_action() == 0);
+	set_control_action(0xFFFFFFFFu);
+	CHECK("GetControlAction: -1", get_control_action() == 0xFFFFFFFFu);
+	cenv.addr_mask = 0x00FFFFFFu;
+	set_control_action(0xA5800000u);
+	CHECK("GetControlAction with 24-bit addressing: the address without the flag byte", get_control_action() == 0x00800000u);
+	cenv.addr_mask = 0;
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

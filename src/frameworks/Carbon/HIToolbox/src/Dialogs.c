@@ -44,6 +44,7 @@
 #include "HIToolboxPrivate.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/Resources.h>
 #include <AE/AEDataModel.h>
 #include <CoreText/CoreText.h>
@@ -245,11 +246,11 @@ static void saveTE(Dialog* d)
 		return;
 
 	DialogItem* item = &d->items[d->teItem];
-	Size n = GetHandleSize((*d->te)->hText);
+	Size n = _RecordGetMMHandleSize((*d->te)->hText);
 
 	if (n > 255)
 		n = 255;
-	SetHandleSize(item->text, n);
+	_RecordSetMMHandleSize(item->text, (size_t) n);
 	if (n)
 		memcpy(*item->text, **(*d->te)->hText ? *(*d->te)->hText : "", n);
 }
@@ -268,7 +269,7 @@ static void loadTE(Dialog* d, int index)
 	d->teItem = index;
 	t = *d->te;
 	t->destRect = t->viewRect = item->bounds;
-	TESetText(*item->text, GetHandleSize(item->text), d->te);
+	TESetText(*item->text, _RecordGetMMHandleSize(item->text), d->te);
 	TESetSelect(0, 32767, d->te);
 }
 
@@ -513,7 +514,7 @@ static void substitute(const unsigned char* in, unsigned char* out)
 
 static void itemText(const DialogItem* item, unsigned char* out)
 {
-	Size n = item->text && *item->text ? GetHandleSize(item->text) : 0;
+	Size n = item->text && *item->text ? _RecordGetMMHandleSize(item->text) : 0;
 
 	if (n > 255)
 		n = 255;
@@ -725,6 +726,33 @@ void DrawDialog(DialogRef theDialog)
 	drawItems(d, -1);
 	DrawControls(d->window);
 	QDFlushPortBuffer(GetWindowPort(d->window), NULL);
+}
+
+// Draws the part of the dialog that the region covers: the items, user items and controls clipped to it. A user item procedure is called
+// as DrawDialog() calls it, with the clip the region leaves.
+void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn)
+{
+	Dialog* d = dialogOf(theDialog);
+	CGrafPtr port = d ? GetWindowPort(d->window) : NULL;
+
+	if (!port || !updateRgn)
+		return;
+
+	GrafPtr saved = NULL;
+	RgnHandle clip = NewRgn(), part = NewRgn();
+
+	GetPort(&saved);
+	SetPort((GrafPtr) port);
+	GetClip(clip);
+	SectRgn(clip, updateRgn, part);
+	SetClip(part);
+	drawItems(d, -1);
+	UpdateControls(d->window, updateRgn);
+	SetClip(clip);
+	DisposeRgn(part);
+	DisposeRgn(clip);
+	QDFlushPortBuffer(port, NULL);
+	SetPort(saved);
 }
 
 #pragma mark Events
@@ -1151,7 +1179,7 @@ static void disposeItems(Dialog* d)
 	for (int i = 0; i < d->count; i++)
 	{
 		if (d->items[i].text)
-			DisposeHandle(d->items[i].text);
+			_RecordDisposeMMHandle(d->items[i].text);
 		if (d->items[i].string)
 			CFRelease(d->items[i].string);
 	}
@@ -1162,7 +1190,7 @@ static void disposeItems(Dialog* d)
 		TEDispose(d->te);
 	d->te = NULL;
 	if (d->ownedItems)
-		DisposeHandle(d->ownedItems);
+		_RecordDisposeMMHandle(d->ownedItems);
 	d->ownedItems = NULL;
 }
 
@@ -1300,7 +1328,7 @@ static OSStatus addItems(Dialog* d, const unsigned char* raw, Size size, bool bi
 				break;
 			case statText:
 			case editText:
-				item->text = NewHandle(n);
+				item->text = _RecordNewMMHandle(n);   // a program reads and resizes it (GetDialogItem)
 				if (!item->text)
 					return memFullErr;
 				memcpy(*item->text, data, n);
@@ -1552,7 +1580,7 @@ void GetDialogItemText(Handle item, Str255 text)
 		GetControlTitle(it->control, text);
 	else if (item && *item)
 	{
-		Size n = GetHandleSize(item);
+		Size n = _RecordGetMMHandleSize(item);
 
 		if (n > 255)
 			n = 255;
@@ -1576,8 +1604,7 @@ void SetDialogItemText(Handle item, ConstStr255Param text)
 	}
 	if (!item)
 		return;
-	SetHandleSize(item, text[0]);
-	if (GetHandleSize(item) != text[0])
+	if (_RecordSetMMHandleSize(item, text[0]) != 0)
 		return;
 	if (text[0])
 		memcpy(*item, text + 1, text[0]);
@@ -1767,7 +1794,7 @@ static DialogRef newDialog(const Rect* boundsRect, ConstStr255Param title, Boole
 	if (!boundsRect || !items || !*items || windowClassOfProc(procID, goAwayFlag, &cls, &attributes) != noErr)
 		return NULL;
 
-	Size size = GetHandleSize(items);
+	Size size = _RecordGetMMHandleSize(items);
 	unsigned char* copy = malloc(size ? size : 1);
 	Dialog* d;
 
@@ -1826,7 +1853,7 @@ void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
 	if (!d || !theHandle || !*theHandle)
 		return;
 
-	Size size = GetHandleSize(theHandle);
+	Size size = _RecordGetMMHandleSize(theHandle);
 	unsigned char* copy = malloc(size ? size : 1);
 	Rect content;
 	int right, bottom, dh = 0, dv = 0;
@@ -1871,7 +1898,7 @@ void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems)
 		if (item->control)
 			DisposeControl(item->control);
 		if (item->text)
-			DisposeHandle(item->text);
+			_RecordDisposeMMHandle(item->text);
 		if (item->string)
 			CFRelease(item->string);
 	}

@@ -138,6 +138,16 @@ int _RecordSetMMHandleSize(Handle h, size_t size)
 	return MemError() != noErr;
 }
 
+long _RecordGetMMHandleSize(Handle h)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	if (installed && h && heap.ownsHandle(heap.ctx, (void**) h))
+		return heap.handleSize(heap.ctx, (void**) h);
+	return GetHandleSize(h);
+}
+
 void _RecordDisposeMMHandle(Handle h)
 {
 	int installed;

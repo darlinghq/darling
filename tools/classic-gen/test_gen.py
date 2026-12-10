@@ -645,6 +645,31 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
         self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
 
+    def test_procif_hint_binds_the_argument_only_when_the_type_argument_says_so(self):
+        """procif=<arg>:<type argument>:<UPP>: SetDialogItem's item is a procedure for a userItem and a handle for the other types."""
+        rc, text, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("(arg2 & 0x7F) == 0 ? cb_bind_UserItemUPP(e, ", body)  # userItem is item type 0, with or without the disable bit
+        self.assertIn(" : cg_ptr(e, ", body)  # any other type: the handle as it is
+        self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # UserItemUPP: DialogPtr and INTEGER, no result
+        for spec, msg in (("item", "procif=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:itype:Handle", "is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:later:UserItemUPP", "needs the earlier integer argument later"),
+                          ("itemno:itype:UserItemUPP", "procif= names itemno, which is not a pointer argument")):
+            rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
+            self.assertIn(msg, str(rc) + err, spec)
+
+    def test_procret_hint_turns_a_returned_thunk_back_into_the_68k_routine(self):
+        """procret=ok: GetControlAction returns what SetControlAction was given, which is a thunk; the 68k side gets the routine."""
+        rc, text, err = self.glue("GetControlAction\tdarling\t\tptrs=none procret=ok\nSetControlAction\tdarling\t\tprocs=a ptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_GetControlAction("):].split("\n}\n")[0]
+        self.assertIn("classic_put32(sp + 8, cb_unbind_ControlActionUPP(e, res));", body)
+        self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 8, e, thunk)", text)
+        rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
+        self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
+
     def test_procs_hint_is_required_and_checked(self):
         rc, _, err = self.glue("ModalDialog\tdarling\n")
         self.assertIn("ModalDialog: argument fp is a procedure pointer (ModalFilterUPP): name it in procs=", str(rc) + err)
@@ -652,6 +677,39 @@ class GenTest(unittest.TestCase):
         self.assertIn("procs= names item, which is not a procedure pointer", str(rc) + err)
         rc, _, err = self.glue("ModalDialog\tdarling\t\tprocs=fp,nothing\n")
         self.assertIn("procs= names nothing, which is not an argument", str(rc) + err)
+
+    def test_selector_rows_hold_only_the_bits_the_dispatcher_looks_at(self):
+        """_SoundDispatch looks at the low 24 bits of D0 (selector-location D0<0xFFFFFF>); the selectors of Multiversal's definitions carry the
+        number of parameter words above them (0x04200008 for SndPlayDoubleBuffer, which a program may also write 0x00200008). The glue's row
+        holds the selector masked as the dispatcher compares it, so both spellings find the routine."""
+        rc, text, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhDoubleBack\nSndChannelStatus\tdarling\t\tptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"SndPlayDoubleBuffer", 0xA800, 0x0BFF, cg_SndPlayDoubleBuffer, 0, 3, 0, 0xFFFFFFU, 0x200008U},', text)
+        self.assertIn('{"SndChannelStatus", 0xA800, 0x0BFF, cg_SndChannelStatus, 0, 3, 0, 0xFFFFFFU, 0x100008U},', text)
+
+    def test_procrec_hint_gives_a_procedure_pointer_member_of_a_record_a_native_thunk(self):
+        """procrec=: the argument points at a record with a procedure pointer member (the double-back routine of a SndDoubleBufferHeader): for
+        the call the member holds a native thunk that calls the 68k routine, and afterwards it has the 68k routine again."""
+        rc, text, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhDoubleBack\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SndPlayDoubleBuffer("):].split("\n}\n")[0]
+        self.assertIn("arg1_proc = classic_get32((uint8_t *)arg1 + 20);", body)  # after four shorts, a Fixed and two buffer pointers
+        self.assertIn("classic_put32((uint8_t *)arg1 + 20, cg_guest(e, cb_bind_SndDoubleBackUPP(e, arg1_proc)));", body)
+        self.assertIn("SndPlayDoubleBuffer(arg0, arg1);", body)
+        self.assertLess(body.index("SndPlayDoubleBuffer(arg0, arg1);"), body.index("classic_put32((uint8_t *)arg1 + 20, arg1_proc);"))
+        # a pointer to a record that is the head of a longer block (SndDoubleBuffer ends in Byte[1]) is passed as the address it has, not as a copy
+        thunk = text[text.index("static void cbr_SndDoubleBackUPP("):].split("\n}\n")[0]
+        self.assertIn("classic_cb_invoke(s, 0x000003C0u, args, NULL, 0)", thunk)
+
+    def test_procrec_hint_is_checked(self):
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=nothing:dbhDoubleBack\n")
+        self.assertIn("procrec= names nothing, which is not an argument", str(rc) + err)
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhNumChannels\n")
+        self.assertIn("is not a procedure pointer", str(rc) + err)
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:nothing\n")
+        self.assertIn("has no member nothing", str(rc) + err)
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=chanp:dbhDoubleBack\n")
+        self.assertIn("procrec=", str(rc) + err)
 
     def test_glue_reads_an_array_argument_as_the_pointer_to_the_callers_copy(self):
         """A Pascal argument of more than 4 bytes (StandardGetFile's SFTypeList, 16 bytes) is passed as the 4-byte pointer to the caller's copy (IM

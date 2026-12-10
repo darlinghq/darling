@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 #include "classic_run.h"
 
+#include <pthread.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -26,6 +27,7 @@ struct run {
 	uint32_t regs_at;
 	FILE *err;
 	const char *path;
+	pthread_t thread;   /* the thread that runs the engine: the only one that may call 68k routines back (run_call68k) */
 	unsigned depth;     /* nested calls of 68k routines in progress (run_call68k) */
 	struct {
 		uint8_t *regs;
@@ -256,6 +258,10 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
 		return "the procedure information of the routine is not one that is served";
+	/* the engine and its register blocks are the launcher's thread's: a Toolbox function that calls a routine from a thread of its own (the Sound
+	   Manager's completion routines) would run the engine on a second thread, so such a call is refused */
+	if (!pthread_equal(pthread_self(), r->thread))
+		return "a 68k routine was called back from a thread other than the one that runs the 68k engine, which a 68k launch does not serve";
 	if (r->depth >= NEST_MAX)
 		return "68k routines are called back from the Toolbox too deeply nested";
 	if (r->nest[r->depth].regs == NULL
@@ -333,7 +339,7 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
-	struct run r = { .l = l, .host = host, .err = err, .path = path };
+	struct run r = { .l = l, .host = host, .err = err, .path = path, .thread = pthread_self() };
 	struct classic_error e;
 	int status;
 
