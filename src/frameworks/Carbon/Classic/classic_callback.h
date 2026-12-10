@@ -29,6 +29,10 @@ struct classic_cb_slot {
 void *classic_cb_bind(struct classic_cb_slot *slots, void *const *thunks, unsigned n, unsigned *cursor, const struct classic_glue_env *env,
 	uint32_t proc);
 
+/* The 68k routine behind a procedure pointer that a Darling function returns (GetControlAction): the routine whose thunk it is, else
+   (a native routine) its address as the guest sees it. NIL and -1 stay as they are. */
+uint32_t classic_cb_unbind(const struct classic_cb_slot *slots, void *const *thunks, unsigned n, const struct classic_glue_env *env, void *thunk);
+
 /* Runs the 68k routine of the slot with the parameters args; returns its result (0 when the routine could not run, which is reported on
    stderr: a callback has no way to return an error) */
 uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,

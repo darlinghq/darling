@@ -645,6 +645,31 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
         self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
 
+    def test_procif_hint_binds_the_argument_only_when_the_type_argument_says_so(self):
+        """procif=<arg>:<type argument>:<UPP>: SetDialogItem's item is a procedure for a userItem and a handle for the other types."""
+        rc, text, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("(arg2 & 0x7F) == 0 ? cb_bind_UserItemUPP(e, ", body)  # userItem is item type 0, with or without the disable bit
+        self.assertIn(" : cg_ptr(e, ", body)  # any other type: the handle as it is
+        self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # UserItemUPP: DialogPtr and INTEGER, no result
+        for spec, msg in (("item", "procif=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:itype:Handle", "is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:later:UserItemUPP", "needs the earlier integer argument later"),
+                          ("itemno:itype:UserItemUPP", "procif= names itemno, which is not a pointer argument")):
+            rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
+            self.assertIn(msg, str(rc) + err, spec)
+
+    def test_procret_hint_turns_a_returned_thunk_back_into_the_68k_routine(self):
+        """procret=ok: GetControlAction returns what SetControlAction was given, which is a thunk; the 68k side gets the routine."""
+        rc, text, err = self.glue("GetControlAction\tdarling\t\tptrs=none procret=ok\nSetControlAction\tdarling\t\tprocs=a ptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_GetControlAction("):].split("\n}\n")[0]
+        self.assertIn("classic_put32(sp + 8, cb_unbind_ControlActionUPP(e, res));", body)
+        self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 8, e, thunk)", text)
+        rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
+        self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
+
     def test_procs_hint_is_required_and_checked(self):
         rc, _, err = self.glue("ModalDialog\tdarling\n")
         self.assertIn("ModalDialog: argument fp is a procedure pointer (ModalFilterUPP): name it in procs=", str(rc) + err)
