@@ -50,9 +50,14 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 	uint16_t trap_word, struct classic_regs *regs)
 {
 	const struct classic_glue *g = m->mem->zone ? classic_glue_find24(trap_word) : NULL;
+	const uint32_t d0 = cg_d(regs, 0), args_at = cg_a(regs, 7) + 4;
 
+	if (!g && m->mem->zone)
+		g = classic_glue_find_selector(env, trap_word, d0, args_at, 1);
 	if (!g)
 		g = classic_glue_find(trap_word);
+	if (!g)
+		g = classic_glue_find_selector(env, trap_word, d0, args_at, 0);
 	if (!g)
 		return NULL;
 	int menus = m->menus_before != NULL && m->menus_after != NULL && classic_menus_trap(trap_word);

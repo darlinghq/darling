@@ -222,7 +222,7 @@ void classic_grafport_after(struct classic_grafport *gp)
 	}
 	if (e)
 		classic_grafport_sync_entry(gp, e, 1);
-	else if (cur && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
-		classic_grafport_wrap(gp, cur, NULL, 1, 0);
+	else if (cur && !classic_grafport_is_record(gp, cur) && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
+		classic_grafport_wrap(gp, cur, NULL, 1, 0);  /* a port that is its own record (a window, an offscreen world) needs no shadow */
 	classic_grafport_update_slot(gp);
 }

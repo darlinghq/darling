@@ -493,8 +493,8 @@ SInt32 GetCTSeed(void);
 void CTabChanged(CTabHandle ctab);
 PixMapHandle NewPixMap(void);
 void DisposePixMap(PixMapHandle pm);
-SInt8 GetPixelsState(PixMapHandle pm);
-void SetPixelsState(PixMapHandle pm, SInt8 state);
+GWorldFlags GetPixelsState(PixMapHandle pm);
+void SetPixelsState(PixMapHandle pm, GWorldFlags state);
 
 /* The Palette Manager: palettes of colors for the windows of a screen with a color table (32-bit only). A window's
    palette takes effect when it is activated, and animated entries change on the screen at once. */

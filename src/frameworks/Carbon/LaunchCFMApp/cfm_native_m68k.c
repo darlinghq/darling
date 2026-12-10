@@ -73,11 +73,13 @@ static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, c
 static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at, uint32_t *popped, char *why, size_t cap)
 {
 	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named };
+	/* a guest address is a host address in this process */
+	const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
 	const struct classic_glue *g = classic_glue_find(word);
 
+	if (g == NULL)
+		g = classic_glue_find_selector(&genv, word, d[0], args_at, 0);
 	if (g != NULL && !g->own) {
-		/* a guest address is a host address in this process */
-		const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
 
 		classic_glue_serve(g, &genv, d, a, args_at, popped);
 		return 1;

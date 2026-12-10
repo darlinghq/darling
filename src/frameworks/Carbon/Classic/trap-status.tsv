@@ -428,6 +428,23 @@ SetPortPix	darling
 BitMapToRegion	darling		ptrs=baseAddr
 CopyDeepMask	darling		ptrs=baseAddr
 GetMaskTable	darling
+# The offscreen graphics world calls (QDExtensions, the selector in D0 and the parameters on the stack, Inside Macintosh: Imaging With
+# QuickDraw, "Offscreen Graphics Worlds"); the buffer-management selectors Darling has no counterpart for stay todo.
+NewGWorld	darling
+UpdateGWorld	darling		sign=ok
+DisposeGWorld	darling		ptrs=none
+GetGWorld	darling
+SetGWorld	darling		ptrs=none
+LockPixels	darling
+UnlockPixels	darling
+GetPixelsState	darling		sign=ok
+SetPixelsState	darling		sign=ok
+GetPixBaseAddr	darling
+GetGWorldDevice	darling		ptrs=none
+PixMap32Bit	darling
+GetGWorldPixMap	darling		ptrs=none
+PortChanged	darling		ptrs=none
+CTabChanged	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
 ROMlib_Faddx	classic	SANE Pack4 arithmetic, engine-native in libdarling-m68k.so (plan task T6a)
 ROMlib_Fsubx	classic	SANE Pack4 arithmetic, plan task T6a

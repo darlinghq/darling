@@ -355,7 +355,8 @@ def main(argv=None):
         t["status"] = mapping.get(t["name"], "unmapped")
     if a.glue:
         try:
-            glue = Glue(ty, hints, late_bind=a.late_bind, procinfo=lambda f: procinfo(f, ty))
+            glue = Glue(ty, hints, late_bind=a.late_bind, procinfo=lambda f: procinfo(f, ty),
+                        dispatchers={d["name"]: d["selector-location"] for d in disps})
             text = glue.emit(traps)
             check = glue.emit_check(a.check_header) if a.check else None
             mocks = glue.emit_mocks() if a.mocks else None

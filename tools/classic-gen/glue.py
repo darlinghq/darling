@@ -62,8 +62,9 @@ def ret_assign(reg, ctype, value):
 
 
 class Glue:
-    def __init__(self, ty, hints, late_bind=False, procinfo=None):
+    def __init__(self, ty, hints, late_bind=False, procinfo=None, dispatchers=None):
         self.ty, self.hints = ty, hints
+        self.dispatchers = dispatchers or {}  # dispatcher name -> selector-location
         self.late_bind = late_bind
         self.procinfo = procinfo  # callable(funptr entry) -> Mixed Mode procInfo, for the procedure pointers named by procs=
         self.callbacks = {}  # procedure pointer type -> the native thunks that call 68k routines of that type (emit_callbacks)
@@ -116,8 +117,10 @@ class Glue:
                 raise GlueError("%s: regs= must name one register (D0-D7, A0-A7) for each of its %d arguments" % (name, len(t["args"])))
             t = dict(t, xonly=0, reg=True, retreg="D0" if t["ret"] else None,
                      args=[(n, typ, r) for (n, typ, _), r in zip(t["args"], regs)])
-        if t["xonly"] or t["disp"]:
-            raise GlueError("%s: no signature or a selector dispatcher, not supported" % name)
+        if t["xonly"]:
+            raise GlueError("%s: no signature, not supported" % name)
+        sel = self.selector_of(t) if t["disp"] else None
+        pre = sel[2] if sel else 0  # bytes of the selector on the stack, above the return address: the trap pops them with its arguments
         pascal = not t["reg"]
         if pascal != bool(t["word"] & 0x800):
             raise GlueError("%s: Toolbox traps are Pascal and OS traps use registers" % name)
@@ -145,7 +148,7 @@ class Glue:
             if any(s[2] for s in slots + ([ty.slot(t["ret"])] if t["ret"] else [])):
                 raise GlueError("%s: arguments passed by pointer to a value (records, EXTENDED) are not supported" % name)
             pop = sum(s[0] for s in slots)
-            off = 4 + pop
+            off = 4 + pre + pop
             for s in slots:
                 off -= s[0]
                 offs.append(off)
@@ -240,7 +243,7 @@ class Glue:
             out.append("%s = %s;" % (decl(ret, "res"), expr))
             if pascal:
                 size, (pushed, voff, _) = ty.size(t["ret"]), ty.slot(t["ret"])
-                at = "sp + %d" % (4 + pop)
+                at = "sp + %d" % (4 + pre + pop)
                 if ret == "void *" or size == 4:
                     out.append("classic_put32(%s, %s);" % (at, "cg_guest(e, res)" if ret == "void *" else "(uint32_t)res"))
                 elif size == 2:
@@ -255,7 +258,27 @@ class Glue:
             raise GlueError("%s: returnreg and no result" % name)
         out += self.extras(t)
         return "static void cg%s_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s\n}\n" % (
-            "24" if variant24 else "", name, "\n\t".join(body + out + post + ["cg_rts(e, r, %d);" % pop]))
+            "24" if variant24 else "", name, "\n\t".join(body + out + post + ["cg_rts(e, r, %d);" % (pop + pre)]))
+
+    def selector_of(self, t):
+        """(location code, mask, stack bytes) of a selector-dispatched trap, from the dispatcher's selector-location (Multiversal):
+        1 D0W, 2 D0L, 3 D0<mask> select by D0, 4 StackW and 5 StackL by the word or long on top of the stack, which the trap pops."""
+        loc = self.dispatchers.get(t["disp"], "")
+        m = re.fullmatch(r"D0<(0[xX][0-9A-Fa-f]+|\d+)>", loc)
+        if loc == "D0W":
+            return 1, 0xFFFF, 0
+        if loc == "D0L":
+            return 2, 0xFFFFFFFF, 0
+        if m:
+            return 3, int(m.group(1), 0), 0
+        if loc in ("StackW", "StackL"):
+            return (4, 0xFFFF, 2) if loc == "StackW" else (5, 0xFFFFFFFF, 4)
+        raise GlueError("%s: the selector of dispatcher %s is at %r, not supported" % (t["name"], t["disp"], loc))
+
+    def row(self, t, fn, mask, own):
+        sel = self.selector_of(t) if t["disp"] else (0, 0, 0)
+        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU},' % (
+            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], t["sel"] if sel[0] else 0)
 
     def callback(self, trap, upp):
         """Registers the procedure pointer type upp (a Multiversal funptr) for emit_callbacks: the native signature, how each argument
@@ -371,15 +394,14 @@ class Glue:
                 continue
             if "fn24" in self.hints.get(t["name"], {}):
                 funcs.append(self.trap(t, variant24=True))
-                rows24.append('\t{"%s", 0x%04X, 0x%04X, cg24_%s, 1},' % (
-                    t["name"], t["word"], 0x0BFF if t["word"] & 0x800 else 0x0FFF, t["name"]))
+                rows24.append(self.row(t, "cg24_" + t["name"], 0x0BFF if t["word"] & 0x800 else 0x0FFF, 1))
             mask = 0x0BFF if t["word"] & 0x800 else 0x0FFF  # a Toolbox trap ignores the auto-pop bit
-            key = t["word"] & mask
+            key = (t["word"] & mask, t["sel"] if t["disp"] else -1)
             if key in seen:
-                raise GlueError("%s and %s have the same trap word %04X" % (seen[key], t["name"], t["word"]))
+                raise GlueError("%s and %s have the same trap word %04X and selector" % (seen[key], t["name"], t["word"]))
             seen[key] = t["name"]
             funcs.append(self.trap(t))
-            rows.append('\t{"%s", 0x%04X, 0x%04X, cg_%s, %d},' % (t["name"], t["word"], mask, t["name"], t["name"] in self.own_rows))
+            rows.append(self.row(t, "cg_" + t["name"], mask, t["name"] in self.own_rows))
         return "\n".join([HEADER] + self.prototypes() + [""] + self.emit_callbacks() + funcs + [
             "const struct classic_glue classic_glue_table[] = {"] + rows + ["\t{0}", "};",
             "const size_t classic_glue_count = %d;" % len(rows), "",

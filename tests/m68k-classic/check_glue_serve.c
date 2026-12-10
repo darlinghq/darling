@@ -63,6 +63,51 @@ int main(void)
 	classic_glue_serve(g, &env, d, a, a[7], &popped);
 	CHECK("BlockMove: a source below 64 KiB is in the low-memory block", classic_mock_last.a[0] == (intptr_t)lowmem(0x910));
 
+	/* QDExtensions (0xAB1D): the selector is in D0 (the parameter bytes in its high word), the parameters are the Pascal ones. LockPixels(pm):
+	   a Boolean function of a handle. The plain lookup does not find a dispatcher's word; the selector lookup does. */
+	memset(d, 0, sizeof d);
+	memset(a, 0, sizeof a);
+	a[7] = STACK_TOP;
+	a[7] -= 2;  /* the Boolean's result space */
+	classic_put16(gm(a[7]), 0xEEEE);
+	a[7] -= 4;
+	classic_put32(gm(a[7]), 0x00033330u);  /* the PixMapHandle */
+	args_at = a[7];
+	a[7] -= 4;
+	classic_put32(gm(a[7]), RET_ADDR);
+	d[0] = 0x00040001u;
+	classic_mock_ret = 1;
+	CHECK("a dispatcher's word is not a plain trap", classic_glue_find(0xAB1D) == NULL);
+	g = classic_glue_find_selector(&env, 0xAB1D, d[0], args_at, 0);
+	CHECK("QDExtensions selector 0x00040001 is LockPixels", g != NULL && !strcmp(g->name, "LockPixels"));
+	CHECK("the same word with the flag bit the Toolbox ignores", classic_glue_find_selector(&env, 0xAF1D, d[0], args_at, 0) == g);
+	CHECK("QDExtensions with a selector nothing serves", classic_glue_find_selector(&env, 0xAB1D, 0x00040099u, args_at, 0) == NULL);
+	CHECK("a selector of another dispatcher's word", classic_glue_find_selector(&env, 0xAB1E, d[0], args_at, 0) == NULL);
+	CHECK("no 24-bit row for LockPixels", classic_glue_find_selector(&env, 0xAB1D, d[0], args_at, 1) == NULL);
+	if (g != NULL) {
+		classic_glue_serve(g, &env, d, a, args_at, &popped);
+		CHECK("LockPixels: the Darling function got the handle", !strcmp(classic_mock_last.fn, "LockPixels")
+			&& classic_mock_last.a[0] == (intptr_t)(uintptr_t)gm(0x33330));
+		CHECK("LockPixels: the handle (4 bytes) was removed, D0 is not a parameter", popped == 4);
+		CHECK("LockPixels: the Boolean is in the high byte of the result slot", classic_get16(gm(args_at + popped)) == 0x0100u);
+	}
+	/* GetGWorld(@port, @device): two pointers, no result; D0 holds the selector 0x00080005 */
+	memset(d, 0, sizeof d);
+	a[7] = STACK_TOP - 16;
+	classic_put32(gm(a[7]), 0x00033000u);
+	classic_put32(gm(a[7] + 4), 0x00033100u);
+	args_at = a[7];
+	a[7] -= 4;
+	classic_put32(gm(a[7]), RET_ADDR);
+	d[0] = 0x00080005u;
+	g = classic_glue_find_selector(&env, 0xAB1D, d[0], args_at, 0);
+	CHECK("QDExtensions selector 0x00080005 is GetGWorld", g != NULL && !strcmp(g->name, "GetGWorld"));
+	if (g != NULL) {
+		classic_glue_serve(g, &env, d, a, args_at, &popped);
+		CHECK("GetGWorld: both pointers, the last pushed is the second", classic_mock_last.a[0] == (intptr_t)(uintptr_t)gm(0x33100)
+			&& classic_mock_last.a[1] == (intptr_t)(uintptr_t)gm(0x33000) && popped == 8);
+	}
+
 	/* the rows that need the state of a 68k launch are marked, and are not the others */
 	for (i = 0; i < classic_glue_count; i++) {
 		own += classic_glue_table[i].own != 0;
