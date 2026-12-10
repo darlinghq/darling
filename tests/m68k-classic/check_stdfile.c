@@ -567,6 +567,32 @@ static void dialog_tests(void)
 			drawn_has("alpha") && drawn_has("hide") && drawn_has("sub") && !drawn_has("beta"));
 	}
 
+	/* The calls of the Dialog Manager's package have its dialog without a hook, a modal filter or a dialog ID: the keyboard of the open dialog (the down
+	   arrow, then Return, which ModalDialog turns into the default item, Open) chooses the first file */
+	{
+		struct step keys[] = { { S_KEY, 0x1F }, { S_ITEM, 1 } };
+		int items_before;
+
+		begin(keys, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, NULL, sf);
+		CHECK("SFGetFile without a hook has the Dialog Manager's dialog, not Navigation Services' panel", ndlg == 1 && mock_modal_calls > 0);
+		CHECK("the down arrow then Open (what Return gives) chooses the first file of the list", sf[0] == 1 && sf[10] == 5 && !memcmp(sf + 11, "alpha", 5));
+		begin((struct step[]){ { S_KEY, 0x1F }, { S_ITEM, 1 } }, 2);
+		memset(std, 0xEE, sizeof std);
+		classic_sf_CustomGetFile(NULL, 1, types, std, 0, 0, NULL, NULL, NULL, NULL, NULL);
+		CHECK("CustomGetFile without a hook has it too", ndlg == 1 && std[0] == 1 && std[12] == 5 && !memcmp(std + 13, "alpha", 5));
+		begin((struct step[]){ { S_ITEM, 2 } }, 1);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, NULL, sf);
+		CHECK("so has SFPutFile: its Cancel item (2) cancels", ndlg == 1 && !memcmp(sf, (uint8_t[74]){ 0 }, 74));
+		begin((struct step[]){ { S_ITEM, 1 } }, 1);
+		memset(std, 0xEE, sizeof std);
+		classic_sf_StandardGetFile(NULL, 1, types, std);
+		items_before = ndlg;
+		CHECK("StandardGetFile keeps Navigation Services' panel (no dialog of the Dialog Manager)", items_before == 0);
+	}
+
 	/* The Drive button steps to the next volume */
 	{
 		struct step drive[] = { { S_ITEM, 6 }, { S_ITEM, 3 } };
