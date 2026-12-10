@@ -16,6 +16,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/Resources.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -433,7 +434,7 @@ PicHandle GetPicture(short pictureID)
 void DrawPicture(PicHandle pic, const Rect *dstRect)
 {
 	if (!pic || !*pic || !dstRect) { gQDError = paramErr; return; }
-	Size size = GetHandleSize((Handle) pic);
+	Size size = _RecordGetMMHandleSize((Handle) pic);
 	struct QDPort *port = PORT_FROM(gCurrentPort);
 	CQDProcsPtr procs = port && QDPortIsLive(port) ? (CQDProcsPtr) port->grafProcs : NULL;
 	const uint8_t *data = (const uint8_t *) *pic;
@@ -488,7 +489,7 @@ PicHandle OpenPicture(const Rect *picFrame)
 void KillPicture(PicHandle myPicture)
 {
 	if (myPicture)
-		DisposeHandle((Handle) myPicture);
+		_RecordDisposeMMHandle((Handle) myPicture);
 }
 
 
@@ -511,7 +512,7 @@ short _QDPictureGetPixelDepth(QDPicHandle pic)
 	QDErr savedError = gQDError;
 	gCurrentPort = (GrafPtr) scratch;
 	gMeasuredDepth = 0;
-	play((const uint8_t *) *pic, (size_t) GetHandleSize((Handle) pic), &bounds);
+	play((const uint8_t *) *pic, (size_t) _RecordGetMMHandleSize((Handle) pic), &bounds);
 	short depth = gMeasuredDepth;
 	gCurrentPort = saved;
 	gQDError = savedError;

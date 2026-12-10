@@ -468,6 +468,10 @@ InitWindows	darling	nothing to start in Darling (classic_init.c)	fn=classic_Init
 InitMenus	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitMenus
 InitDialogs	classic	nothing to start in Darling: the run loop pops the resume procedure and returns (classic_run.c)
 TEInit	darling	Darling's TextEdit
+TENew	darling	the TextEdit record and its text are made in the heap of the records (MacRecordHeap.h)
+TEDispose	darling
+TESetText	darling
+TEGetText	darling
 NewWindow	darling	Darling's Window Manager: a WindowPtr is a GrafPtr	ptrs=none
 GetNewWindow	darling		ptrs=none
 ShowWindow	darling		ptrs=none

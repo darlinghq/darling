@@ -37,6 +37,7 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,7 +95,7 @@ static void setTextLength(TEHandle h, int n)
 {
 	TEPtr t = *h;
 
-	SetHandleSize(t->hText, n);
+	_RecordSetMMHandleSize(t->hText, (size_t) n);
 	(*h)->teLength = (short) n;
 }
 
@@ -349,7 +350,7 @@ static void layout(TEHandle h)
 	// (no text, no lines: nLines is 0 and lineStarts[0] is 0)
 	int lines = count - 1;
 
-	SetHandleSize((Handle) h, offsetof(TERec, lineStarts) + (lines + 2) * sizeof(short));
+	_RecordSetMMHandleSize((Handle) h, offsetof(TERec, lineStarts) + (lines + 2) * sizeof(short));
 	t = *h;
 	for (int i = 0; i <= lines; i++)
 		t->lineStarts[i] = (short) starts[i];
@@ -610,7 +611,8 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	if (!destRect || !viewRect)
 		return NULL;
 
-	TEHandle h = (TEHandle) NewHandleClear(offsetof(TERec, lineStarts) + 2 * sizeof(short));
+	// the record and its text are what a program dereferences: they are made in the heap of the records (MacRecordHeap.h)
+	TEHandle h = (TEHandle) _RecordNewMMHandle(offsetof(TERec, lineStarts) + 2 * sizeof(short));
 	TEPrivate* p = h ? calloc(1, sizeof(TEPrivate)) : NULL;
 	GrafPtr port;
 
@@ -618,7 +620,7 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	{
 		free(p);
 		if (h)
-			DisposeHandle((Handle) h);
+			_RecordDisposeMMHandle((Handle) h);
 		return NULL;
 	}
 
@@ -628,7 +630,7 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	t->destRect = *destRect;
 	t->viewRect = *viewRect;
 	t->inPort = port;
-	t->hText = NewHandle(0);
+	t->hText = _RecordNewMMHandle(0);
 	t->hDispatchRec = (long) p;
 	t->clikStuff = 0;
 	t->crOnly = 0;
@@ -692,8 +694,8 @@ void TEDispose(TEHandle hTE)
 		free(p);
 	}
 	if ((*hTE)->hText)
-		DisposeHandle((*hTE)->hText);
-	DisposeHandle((Handle) hTE);
+		_RecordDisposeMMHandle((*hTE)->hText);
+	_RecordDisposeMMHandle((Handle) hTE);
 }
 
 #pragma mark Text

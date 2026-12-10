@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 Lubos Dolezel */
 /* The heap of the records that a program's own code reads and writes through pointers: the Toolbox's windows and ports,
-   the pixels of a port, the handles of regions. These are Darling's own records, which a program of a classic Mac OS
-   application dereferences (a WindowPtr is a pointer to the window's record, a region handle's block starts with the
+   the pixels of a port, the handles of regions, pictures, TextEdit records and their text, the records of controls and the text
+   of dialog items. These are Darling's own records, which a program of a classic Mac OS application dereferences (a WindowPtr is a pointer to the window's record, a region handle's block starts with the
    region's size and bounding box). Darling's frameworks allocate them through these routines instead of malloc, so that a
    program that can address only part of memory (24-bit addressing: the first 16 MiB) gets them where it can reach them.
 
@@ -29,6 +29,7 @@ struct MemoryRecordHeap
 	void (*disposeHandle)(void* ctx, void** h);
 	int (*ownsPtr)(void* ctx, const void* p);
 	int (*ownsHandle)(void* ctx, void** h);
+	long (*handleSize)(void* ctx, void** h);                  /* the size of the block of a handle the heap owns */
 };
 
 /* NULL puts malloc back for the records made from now on. The structure is copied. */
@@ -45,6 +46,7 @@ void _RecordDisposeHandle(void** h);               /* NULL is allowed */
 Handle _RecordNewMMHandle(size_t size);
 int _RecordSetMMHandleSize(Handle h, size_t size);
 void _RecordDisposeMMHandle(Handle h);
+long _RecordGetMMHandleSize(Handle h);   /* GetHandleSize; for a handle of the installed heap its size, whoever made it */
 
 #ifdef __cplusplus
 }
