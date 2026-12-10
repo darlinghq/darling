@@ -31,6 +31,8 @@ short ScriptOrder(ScriptCode script1, ScriptCode script2);
 short LanguageOrder(LangCode language1, LangCode language2);
 short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
 Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
+// -1, 0 or 1 when the first string sorts before, with or after the second by the rules of the Macintosh file system
+short RelString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
 #endif
 
 #ifdef __cplusplus

@@ -346,10 +346,21 @@ void SetString(StringHandle handle, const Str255 str)
 	memcpy(*handle, &str[1], str[0]);
 }
 
+unsigned char macRomanFileSystemFold(unsigned char c, bool stripMarks, bool toUpper)
+{
+	if (c > 0xD8)
+		return c;
+	if (stripMarks)
+		c = macRomanStripDiacritic(c);
+	return toUpper ? macRomanUpper(c) : c;
+}
+
+// Converts the lower case letters of the string to upper case by the rules of the Macintosh file system, up to the code $D8; the
+// diacritical marks are kept when diac is true and removed when it is false.
 void UpperString(Str255 str, Boolean diac)
 {
 	for (int i = 0; i < str[0]; i++)
-		str[i+1] = toupper(str[i+1]);
+		str[i+1] = macRomanFileSystemFold(str[i+1], !diac, true);
 }
 
 void upperstring(char* str, Boolean diac)
