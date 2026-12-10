@@ -7,6 +7,7 @@
 #import <Onyx2D/O2Image.h>
 #import <Onyx2D/O2DataProvider.h>
 #import "ImageIOASTC.h"
+#import "ImageIOHEIF.h"
 #include <math.h>
 #include <pthread.h>
 #include <CarbonCore/MacErrors.h>
@@ -66,10 +67,14 @@ const CFStringRef kCGImageAuxiliaryDataInfoDataDescription = CFSTR("kCGImageAuxi
 @interface _O2ImageSource : O2ImageSource
 @end
 
-// The formats ImageIO decodes itself (ASTC) are tried first; everything else goes to the Onyx2D
-// decoders, as before. The magic numbers do not overlap, so the order only saves work.
+// The formats ImageIO decodes itself are tried before the Onyx2D decoders.
 static O2ImageSourceRef newImageSource(O2DataProviderRef provider, CFDictionaryRef options) {
+	if (provider == nil)
+		return nil;
 	O2ImageSourceRef source = ImageIOASTCSourceCreate(provider, options);
+	if (source != nil)
+		return source;
+	source = ImageIOHEIFSourceCreate(provider, options);
 	if (source != nil)
 		return source;
 	return [O2ImageSource newImageSourceWithDataProvider:provider options:options];
@@ -90,6 +95,7 @@ static O2ImageSourceRef newImageSourceWithData(CFDataRef data, CFDictionaryRef o
     BOOL _final;
 }
 - (void) updateData: (CFDataRef) data final: (BOOL) final;
+- (NSUInteger) primaryIndex;
 - (CGImageSourceStatus) status;
 - (CGImageSourceStatus) statusAtIndex: (size_t) index;
 @end
@@ -132,6 +138,10 @@ static O2ImageSourceRef newImageSourceWithData(CFDataRef data, CFDictionaryRef o
 
 - (O2ImageRef) createImageAtIndex: (NSUInteger) index options: (CFDictionaryRef) options {
     return _decoder != nil ? [_decoder createImageAtIndex: index options: options] : NULL;
+}
+
+- (NSUInteger) primaryIndex {
+    return ImageIOHEIFPrimaryIndex(_decoder);
 }
 
 - (CGImageSourceStatus) status {
@@ -313,8 +323,7 @@ CFStringRef CGImageSourceGetType(CGImageSourceRef self)
 
 CGImageSourceRef CGImageSourceCreateWithDataProvider(CGDataProviderRef provider, CFDictionaryRef options)
 {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-    return nil;
+    return (CGImageSourceRef)allowedSource(newImageSource((O2DataProviderRef)provider, options));
 }
 
 // No decoder here reads auxiliary data (depth, disparity, gain maps), so every
@@ -330,12 +339,17 @@ CFDictionaryRef CGImageSourceCopyAuxiliaryDataInfoAtIndex(CGImageSourceRef isrc,
 // Test: tests/src/imageio_source_queries.c reads each type back from data.
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void)
 {
-    const void *types[] = {
+    const void *types[10] = {
         CFSTR("public.png"), CFSTR("public.tiff"), CFSTR("public.jpeg"),
         CFSTR("com.microsoft.bmp"), CFSTR("com.compuserve.gif"), CFSTR("com.apple.icns"),
         CFSTR("com.adobe.photoshop-image"), CFSTR("org.khronos.astc")
     };
-    return CFArrayCreate(NULL, types, sizeof types / sizeof types[0], &kCFTypeArrayCallBacks);
+    CFIndex count = 8;
+    if (ImageIOHEICAvailable())
+        types[count++] = CFSTR("public.heic");
+    if (ImageIOAVIFAvailable())
+        types[count++] = CFSTR("public.avif");
+    return CFArrayCreate(NULL, types, count, &kCFTypeArrayCallBacks);
 }
 
 // There are no incremental sources here, so a source that exists was created
@@ -360,11 +374,11 @@ CGImageSourceStatus CGImageSourceGetStatusAtIndex(CGImageSourceRef isrc, size_t 
     return index < [(O2ImageSource *) isrc count] ? kCGImageStatusComplete : kCGImageStatusInvalidData;
 }
 
-// Only HEIF files name a primary image, and there is no HEIF decoder here, so
-// it is always the first one.
 size_t CGImageSourceGetPrimaryImageIndex(CGImageSourceRef isrc)
 {
-    return 0;
+    if ([(id)isrc isKindOfClass:[_CGIncrementalImageSource class]])
+        return [(_CGIncrementalImageSource *)isrc primaryIndex];
+    return ImageIOHEIFPrimaryIndex((O2ImageSource *)isrc);
 }
 
 // Private API that WebKit uses (declared by its ImageIOSPI.h).
@@ -378,7 +392,7 @@ CFStringRef CGImageSourceGetTypeWithData(CFDataRef data, CFStringRef hint, bool 
     (void) unused;
     if (data == NULL)
         return NULL;
-    O2ImageSource *source = [O2ImageSource newImageSourceWithData: data options: NULL];
+    O2ImageSource *source = newImageSourceWithData(data, NULL);
     CFStringRef type = [source type];
     [source release];
     return type;
