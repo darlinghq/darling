@@ -848,6 +848,20 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		};
 		return emu_arm64_vm_write_outputs(&guest_vm, outputs, 2) ? 0 : -EFAULT;
 	}
+	case 169: { // gettimeofday
+		struct timeval time;
+		/* The Linux timezone wire type is two signed 32-bit integers. */
+		int32_t zone[2];
+		_Static_assert(sizeof(struct timeval) == 16, "Linux ARM64 timeval layout");
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[0], &time, x[0] ? sizeof(time) : 0},
+			{x[1], &zone, x[1] ? sizeof(zone) : 0},
+		};
+		long result = io_result(syscall(SYS_gettimeofday, x[0] ? &time : NULL, x[1] ? &zone : NULL));
+		if (result == 0 && !emu_arm64_vm_write_outputs(&guest_vm, outputs, 2))
+			return -EFAULT;
+		return result;
+	}
 	case 172: // getpid
 		return getpid();
 	case 178: // gettid
