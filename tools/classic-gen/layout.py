@@ -239,6 +239,21 @@ class Types:
         """True for a pointer to data. A procedure pointer (ProcPtr, a funptr) is not: it holds code."""
         return self.resolve(t)[0].endswith("*")
 
+    def member(self, t, name):
+        """(offset, resolved type) of the member called name of record t (a member of a nested record is not looked for)."""
+        kind, body = self.records[self.resolve(t)[0]]
+        for m, _, _, off in self.places(kind, body, body.get("align") == "power"):
+            if m.get("name") == name and "type" in m:
+                return off, self.resolve(m["type"])[0]
+        raise KeyError("%s has no member %s" % (t, name))
+
+    def has_trailing_array(self, t):
+        """True when the last member of record t is an array of one element (Byte[1]): the record is the head of a block that is longer
+        than the record, so a copy of sizeof(record) bytes is not the whole of what a pointer to it points at."""
+        kind, body = self.records[self.resolve(t)[0]]
+        members = list(self.members(body.get("members") or []))
+        return bool(members) and "type" in members[-1] and re.search(r"\[1\]$", members[-1]["type"]) is not None
+
     def pointer_fields(self, t):
         """The data pointers in record t, nested records and every member of a union included, as (offset, path).
 

@@ -34,6 +34,28 @@ static int trap_named(void *ctx, const char *name, const uint32_t args[8], uint3
 	return cfm_bridge_call_named(&n->env, name, args, r3, &m) == 1;
 }
 
+/* A routine that returns a structure of four bytes (classic_trapcall.h, call_struct). A routine of the Mixed Mode interface returns it in
+   r3, as the PEF calling convention does for a PEF caller; any other routine of the process follows the Darwin ABI and takes the place
+   for the structure as its first parameter. */
+static int trap_named_struct(void *ctx, const char *name, const uint32_t args[8])
+{
+	const struct cfm_native *n = ctx;
+	uint32_t shifted[8] = { 0 }, r3 = 0;
+	uint8_t *place;
+	const char *m;
+
+	if (cfm_bridge_find("InterfaceLib", name) == NULL)
+		return trap_named(ctx, name, args, &r3);
+	memcpy(shifted, args + 1, 7 * sizeof shifted[0]);
+	if (cfm_bridge_call_named(&n->env, name, shifted, &r3, &m) != 1 || (place = n->env.guest(n->env.ctx, args[0], 4)) == NULL)
+		return 0;
+	place[0] = (uint8_t)(r3 >> 24);
+	place[1] = (uint8_t)(r3 >> 16);
+	place[2] = (uint8_t)(r3 >> 8);
+	place[3] = (uint8_t)r3;
+	return 1;
+}
+
 /* The Darling functions the generated trap glue (Classic/classic_glue.h) calls are found by name in the Toolbox images, the first time a trap needs
    one: this program links no framework. A name that is not there gives a routine that returns 0, after saying so. */
 static const struct cfm_host *import_host;
@@ -72,7 +94,7 @@ static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, c
    Any other trap is served by the routine of its name (classic_trapcall). */
 static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at, uint32_t *popped, char *why, size_t cap)
 {
-	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named };
+	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named, .call_struct = trap_named_struct };
 	/* a guest address is a host address in this process */
 	const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
 	const struct classic_glue *g = classic_glue_find(word);

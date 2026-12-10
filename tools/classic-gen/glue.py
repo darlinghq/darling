@@ -151,6 +151,17 @@ class Glue:
             raise GlueError("%s: procif= names no argument" % name)
         used_procif = set()
         argvar = {a[0]: "arg%d" % i for i, a in enumerate(t["args"])}
+        procrec = {}  # argument -> (record field, offset, procedure pointer type) of procrec=<argument>:<field>
+        for item in (x for x in h.get("procrec", "").split(",") if x):
+            if ":" not in item:
+                raise GlueError("%s: procrec= takes argument:field pairs" % name)
+            procrec[item.split(":")[0]] = item.split(":")[1]
+        if "procrec" in h and not procrec:
+            raise GlueError("%s: procrec= names no argument" % name)
+        for aname in procrec:
+            if aname not in [a[0] for a in t["args"]]:
+                raise GlueError("%s: procrec= names %s, which is not an argument" % (name, aname))
+        used_recs = set()
         body, post, call, protos, offs, pop = [], [], [], [], [], 0
         if h.get("sign", "ok") != "ok":
             raise GlueError("%s: sign=%s, the only value is ok" % (name, h["sign"]))
@@ -222,6 +233,31 @@ class Glue:
                 if c in SMALL_INTS and not signok:
                     chk["extra"].append((len(chk["args"]), SMALL_INTS[c]))
             chk["args"].append(v)
+            if c == "void *" and aname in procrec:
+                # a record whose member is a procedure pointer to a 68k routine: the member holds a native thunk for the call and has the
+                # 68k routine again afterwards. The Darling function takes its own copy of what it needs from the record. The record's
+                # data pointers are not translated.
+                base = ty.resolve(typ)[0]
+                rec = ty.resolve(base[:-1])[0] if base.endswith("*") else ""
+                if rec not in ty.records:
+                    raise GlueError("%s: procrec= names %s, which does not point at a record" % (name, aname))
+                try:
+                    foff, upp = ty.member(rec, procrec[aname])
+                except KeyError as ex:
+                    raise GlueError("%s: procrec=: %s" % (name, ex))
+                if upp not in ty.ptrs:
+                    raise GlueError("%s: procrec=: %s.%s is not a procedure pointer" % (name, rec, procrec[aname]))
+                self.callback(name, upp)
+                used_recs.add(aname)
+                body.append("void *%s = cg_ptr(e, %s);" % (v, value))
+                body.append("uint32_t %s_proc = 0;" % v)
+                body.append("if (%s) {" % v)
+                body.append("\t%s_proc = classic_get32((uint8_t *)%s + %d);" % (v, v, foff))
+                body.append("\tclassic_put32((uint8_t *)%s + %d, cg_guest(e, cb_bind_%s(e, %s_proc)));" % (v, foff, upp, v))
+                body.append("}")
+                post.append("if (%s)\n\t\tclassic_put32((uint8_t *)%s + %d, %s_proc);" % (v, v, foff, v))
+                call.append(v)
+                continue
             if c == "void *":
                 if aname in procif:  # a user item's procedure for the item type userItem (0, with or without the disable bit), a handle otherwise
                     tname, upp = procif[aname]
@@ -248,6 +284,8 @@ class Glue:
                             % (name, len(opaque), ", ".join(opaque)))
         if set(procif) - used_procif:
             raise GlueError("%s: procif= names %s, which is not a pointer argument" % (name, ", ".join(sorted(set(procif) - used_procif))))
+        if set(procrec) - used_recs:
+            raise GlueError("%s: procrec= names %s, which is not an argument" % (name, ", ".join(sorted(set(procrec) - used_recs))))
         if set(procs) - used_procs:
             raise GlueError("%s: procs= names %s, which is not an argument" % (name, ", ".join(sorted(set(procs) - used_procs))))
         if set(names) - used:
@@ -310,7 +348,7 @@ class Glue:
     def row(self, t, fn, mask, own):
         sel = self.selector_of(t) if t["disp"] else (0, 0, 0)
         return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU},' % (
-            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], t["sel"] if sel[0] else 0)
+            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0)
 
     def callback(self, trap, upp):
         """Registers the procedure pointer type upp (a Multiversal funptr) for emit_callbacks: the native signature, how each argument
@@ -334,7 +372,8 @@ class Glue:
                 pointee = ty.resolve(base[:-1])[0]
                 size = 0
                 try:
-                    plain = (pointee in ty.records and not ty.pointer_fields(pointee)) or pointee in SCALARS_PLAIN
+                    plain = (pointee in ty.records and not ty.pointer_fields(pointee) and not ty.has_trailing_array(pointee)) \
+                        or pointee in SCALARS_PLAIN
                     size = ty.size(pointee) if plain else 0
                 except (KeyError, ValueError):
                     size = 0
@@ -431,7 +470,7 @@ class Glue:
                 funcs.append(self.trap(t, variant24=True))
                 rows24.append(self.row(t, "cg24_" + t["name"], 0x0BFF if t["word"] & 0x800 else 0x0FFF, 1))
             mask = 0x0BFF if t["word"] & 0x800 else 0x0FFF  # a Toolbox trap ignores the auto-pop bit
-            key = (t["word"] & mask, t["sel"] if t["disp"] else -1)
+            key = (t["word"] & mask, (t["sel"] & self.selector_of(t)[1]) if t["disp"] else -1)
             if key in seen:
                 raise GlueError("%s and %s have the same trap word %04X and selector" % (seen[key], t["name"], t["word"]))
             seen[key] = t["name"]

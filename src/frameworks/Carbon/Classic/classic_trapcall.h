@@ -22,6 +22,12 @@ struct classic_trapcall_env {
 	/* Calls the PowerPC routine called name (its C name) with the words args (r3 to r10) and stores r3 in *r3. Returns 0 if the process
 	   has no routine of that name, and then nothing was called. */
 	int (*call)(void *ctx, const char *name, const uint32_t args[8], uint32_t *r3);
+	/* Like call, for a routine whose result is a structure of four bytes (NumVersion, Point): args[0] is the guest address where the
+	   caller wants the structure and the parameters follow in args[1] on; the structure is stored there, big-endian, by the time this
+	   returns 1. A routine of the PowerPC process that follows the Darwin ABI takes the address as its hidden first parameter, while a
+	   routine of the Mixed Mode Manager's interface (a PEF import) returns the four bytes in r3, so the environment says which it
+	   has. Optional: when it is NULL, call is used with the hidden parameter. */
+	int (*call_struct)(void *ctx, const char *name, const uint32_t args[8]);
 };
 
 /* Serves the trap with the word `word` for the 68K registers d and a (the results are stored in them) and the Pascal parameters that
