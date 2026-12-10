@@ -78,6 +78,7 @@ struct request {
 	int16_t dialog_id;             /* the program's dialog (DLOG and DITL), 0 for the built-in one */
 	uint32_t where;                /* the top left of the dialog, a Point; 0 for the default place */
 	int custom;                    /* a Custom call: the item numbers of the System 7 dialog */
+	int package;                   /* a call of the Dialog Manager's package (SF*GetFile, SF*PutFile, Custom*): always its dialog */
 	void *your_data;
 	uint8_t *pb, *pb_name;         /* the CInfoPBRec and the name it points at, in memory the 68K can reach */
 	const struct classic_glue_env *env;
@@ -965,11 +966,13 @@ out:
 	return ok;
 }
 
-/* A program that gave a dialog hook, a modal filter or a dialog ID has the Dialog Manager's dialog (its hook is called with the dialog's
-   items); one that gave none has Navigation Services' panel, as does a host without a Dialog Manager (GUESS SF1) */
+/* The calls of the Standard File Package that Inside Macintosh describes as a dialog of the Dialog Manager (SFGetFile, SFPutFile, SFPGetFile, SFPPutFile and
+   the Custom calls) have that dialog whether or not the program gave a hook, a modal filter or a dialog ID: its list and its buttons answer the keyboard
+   (the arrow keys, Return and Enter) as that dialog's items do. StandardGetFile and StandardPutFile, and a host without a Dialog Manager (GUESS SF1), have
+   Navigation Services' panel. */
 static int wants_dialog_manager(const struct request *rq)
 {
-	return (rq->hook != NULL || rq->hook_yd != NULL || rq->modal_filter != NULL || rq->dialog_id != 0)
+	return (rq->package || rq->hook != NULL || rq->hook_yd != NULL || rq->modal_filter != NULL || rq->dialog_id != 0)
 		&& classic_glue_import("NewDialog") != NULL && classic_glue_import("ModalDialog") != NULL;
 }
 
@@ -1151,13 +1154,14 @@ void classic_sf_SFPGetFile(uint32_t where, void *prompt, void *filter, int16_t n
 	rq.modal_filter = (sf_modal_fn)modal_filter;
 	rq.dialog_id = dialog_id;
 	rq.where = where;
+	rq.package = 1;
 	ask(&rq, reply, 0);
 }
 
 void classic_sf_SFPPutFile(uint32_t where, void *prompt, void *name, void *hook, void *reply, int16_t dialog_id, void *modal_filter)
 {
 	struct request rq = { .put = 1, .prompt = prompt, .name = name, .num_types = -1, .hook = (sf_hook_fn)hook,
-		.modal_filter = (sf_modal_fn)modal_filter, .dialog_id = dialog_id, .where = where };
+		.modal_filter = (sf_modal_fn)modal_filter, .dialog_id = dialog_id, .where = where, .package = 1 };
 
 	ask(&rq, reply, 0);
 }
@@ -1175,6 +1179,7 @@ void classic_sf_CustomGetFile(void *filter, int16_t num_types, void *type_list, 
 	rq.dialog_id = dialog_id;
 	rq.where = where;
 	rq.custom = 1;
+	rq.package = 1;
 	rq.your_data = your_data;
 	ask(&rq, reply, 1);
 }
@@ -1183,7 +1188,7 @@ void classic_sf_CustomPutFile(void *prompt, void *default_name, void *reply, int
 	void *modal_filter, void *active_list, void *activate, void *your_data)
 {
 	struct request rq = { .put = 1, .prompt = prompt, .name = default_name, .num_types = -1, .hook_yd = (sf_hook_yd_fn)hook,
-		.modal_filter = (sf_modal_fn)modal_filter, .dialog_id = dialog_id, .where = where, .custom = 1, .your_data = your_data };
+		.modal_filter = (sf_modal_fn)modal_filter, .dialog_id = dialog_id, .where = where, .custom = 1, .package = 1, .your_data = your_data };
 
 	(void)active_list;
 	(void)activate;
