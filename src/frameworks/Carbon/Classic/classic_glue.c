@@ -78,10 +78,25 @@ static struct alias { void *storage, *window; } *aliases;
 static unsigned alias_capacity;
 unsigned classic_alias_count;
 
+/* An entry is stale when the application gives its storage a new window (it reused the storage), or when its window address is made
+   again (the window was disposed of without a call that forgets it): the old entry would map the storage, or the window, to the wrong one. */
+static void drop_stale(void *storage, void *window)
+{
+	unsigned i = 0;
+
+	while (i < classic_alias_count) {
+		if (aliases[i].storage == storage || aliases[i].window == window)
+			aliases[i] = aliases[--classic_alias_count];
+		else
+			i++;
+	}
+}
+
 void *classic_alias_add(void *storage, void *window)
 {
 	if (!storage || !window)
 		return window;
+	drop_stale(storage, window);
 	if (classic_alias_count == alias_capacity) {
 		unsigned capacity = alias_capacity ? alias_capacity * 2 : FIRST_ALIASES;
 		struct alias *grown = realloc(aliases, capacity * sizeof *grown);

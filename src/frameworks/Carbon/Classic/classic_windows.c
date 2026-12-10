@@ -18,7 +18,6 @@
 CLASSIC_LATE(void *, NewWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
-CLASSIC_LATE_VOID(CloseWindow, (void *window), (window))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
@@ -80,16 +79,24 @@ void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 	return register_window(storage, window);
 }
 
+/* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
+   entry goes after the disposal. */
+static void dispose_and_forget(void *window)
+{
+	DisposeWindow(window);
+	forget(window);
+}
+
+/* Darling has no CloseWindow: its window is one record that the window system owns, so closing it is disposing of it, and the application's
+   own storage, which Darling never owned, is left as the application had it: readable, and no longer a window. */
 void classic_CloseWindow(void *window)
 {
-	forget(window);
-	CloseWindow(window);
+	dispose_and_forget(window);
 }
 
 void classic_DisposeWindow(void *window)
 {
-	forget(window);
-	DisposeWindow(window);
+	dispose_and_forget(window);
 }
 
 /* an event record: what (2 bytes), message (4 bytes), ...; an update or activate event's message is the window */

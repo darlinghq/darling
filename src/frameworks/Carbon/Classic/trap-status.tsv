@@ -580,7 +580,7 @@ ShowHide	darling		ptrs=none
 SelectWindow	darling		ptrs=none
 FrontWindow	darling		fn=classic_FrontWindow ptrs=none
 DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
-CloseWindow	darling		fn=classic_CloseWindow ptrs=none
+CloseWindow	darling	Darling has no CloseWindow: the window is disposed of and the application's storage stays (classic_windows.c)	fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
 EndUpdate	darling		ptrs=none
 FindWindow	darling		fn=classic_FindWindow ptrs=none
