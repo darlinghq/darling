@@ -30,9 +30,15 @@ enum { SECS_PER_DAY = 86400, DAYS_1904_TO_1970 = 24107, FRIDAY = 6 };
 #ifdef CLASSIC_LATE_BIND
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE(int32_t, GetHandleSize, (void *h), (h))
+CLASSIC_LATE(int16_t, TextOrder, (const void *a, const void *b, int16_t a_len, int16_t b_len, int16_t a_script, int16_t b_script,
+	int16_t a_lang, int16_t b_lang), (a, b, a_len, b_len, a_script, b_script, a_lang, b_lang))
+CLASSIC_LATE(int16_t, IdenticalText, (const void *a, const void *b, int16_t a_len, int16_t b_len, void *itl2), (a, b, a_len, b_len, itl2))
 #else
 void *GetResource(uint32_t type, int16_t id);
 int32_t GetHandleSize(void *h);
+int16_t TextOrder(const void *a, const void *b, int16_t a_len, int16_t b_len, int16_t a_script, int16_t b_script, int16_t a_lang,
+	int16_t b_lang);
+int16_t IdenticalText(const void *a, const void *b, int16_t a_len, int16_t b_len, void *itl2);
 #endif
 
 /* The heap of a 24-bit application (a zone of the classic layer), NULL for a 32-bit one, whose handles are Carbon's */
@@ -392,4 +398,21 @@ void classic_GetIntlResourceTable(int16_t script, int16_t table_code, void *itl_
 		classic_put32(offset, (uint32_t)off);
 	if (length != NULL)
 		classic_put32(length, (uint32_t)len);
+}
+
+/* GUESS IU7: CarbonCore's Mac Roman collation, whatever itl2 handle the program gives */
+int16_t classic_IUMagPString(void *a, void *b, int16_t a_len, int16_t b_len, void *itl2)
+{
+	(void)itl2;
+	return TextOrder(a, b, a_len, b_len, SM_ROMAN, SM_ROMAN, 0, 0);
+}
+
+int16_t classic_IUMagString(void *a, void *b, int16_t a_len, int16_t b_len)
+{
+	return classic_IUMagPString(a, b, a_len, b_len, NULL);
+}
+
+int16_t classic_IUMagIDString(void *a, void *b, int16_t a_len, int16_t b_len)
+{
+	return IdenticalText(a, b, a_len, b_len, NULL);
 }

@@ -129,12 +129,19 @@ static int32_t mock_get_handle_size(void *h)
 	return 0;
 }
 
+int16_t TextOrder(const void *a, const void *b, int16_t a_len, int16_t b_len, int16_t a_script, int16_t b_script, int16_t a_lang, int16_t b_lang);
+int16_t IdenticalText(const void *a, const void *b, int16_t a_len, int16_t b_len, void *itl2);
+
 void (*classic_glue_import(const char *name))(void)
 {
 	if (!strcmp(name, "GetResource"))
 		return (void (*)(void))mock_get_resource;
 	if (!strcmp(name, "GetHandleSize"))
 		return (void (*)(void))mock_get_handle_size;
+	if (!strcmp(name, "TextOrder"))
+		return (void (*)(void))TextOrder;
+	if (!strcmp(name, "IdenticalText"))
+		return (void (*)(void))IdenticalText;
 	return NULL;
 }
 void *classic_glue_import_data(const char *name) { return (void *)(uintptr_t)classic_glue_import(name); }
@@ -589,6 +596,44 @@ static void test_tables(void)
 	CHECK("an itl4 table one byte from the end with length 2 is refused", table_is(0, 2, NULL, 0, 0));
 }
 
+/* ---- the comparisons ---- */
+
+static struct { const void *a, *b; int16_t a_len, b_len, a_script, b_script, a_lang, b_lang; const void *itl2; unsigned order_calls, ident_calls; } seen;
+
+int16_t TextOrder(const void *a, const void *b, int16_t a_len, int16_t b_len, int16_t a_script, int16_t b_script, int16_t a_lang, int16_t b_lang)
+{
+	seen.a = a; seen.b = b; seen.a_len = a_len; seen.b_len = b_len; seen.a_script = a_script; seen.b_script = b_script;
+	seen.a_lang = a_lang; seen.b_lang = b_lang;
+	seen.order_calls++;
+	return -1;
+}
+
+int16_t IdenticalText(const void *a, const void *b, int16_t a_len, int16_t b_len, void *itl2)
+{
+	seen.a = a; seen.b = b; seen.a_len = a_len; seen.b_len = b_len; seen.itl2 = itl2;
+	seen.ident_calls++;
+	return 1;
+}
+
+int16_t ScriptOrder(int16_t a, int16_t b) { return (int16_t)(a * 10 + b); }
+int16_t LanguageOrder(int16_t a, int16_t b) { return (int16_t)(a * 100 + b); }
+
+static void test_compares(void)
+{
+	int itl;
+	uint8_t a[2], b[2];
+
+	memset(&seen, 0, sizeof seen);
+	CHECK("IUMagString is CompareText on Roman text: TextOrder of script 0 and language 0", classic_IUMagString(a, b, 2, 3) == -1 && seen.a == a
+		&& seen.b == b && seen.a_len == 2 && seen.b_len == 3 && seen.a_script == 0 && seen.b_script == 0 && seen.a_lang == 0 && seen.b_lang == 0);
+	memset(&seen, 0, sizeof seen);
+	CHECK("IUMagPString is the same, whatever itl2 handle", classic_IUMagPString(b, a, 4, 5, &itl) == -1 && seen.a == b && seen.a_len == 4
+		&& seen.b_len == 5 && seen.order_calls == 1);
+	memset(&seen, 0, sizeof seen);
+	CHECK("IUMagIDString is IdenticalText with no itl2", classic_IUMagIDString(a, b, 6, 7) == 1 && seen.a == a && seen.b == b && seen.a_len == 6
+		&& seen.b_len == 7 && seen.itl2 == NULL && seen.ident_calls == 1);
+}
+
 int main(void)
 {
 	load_resources();
@@ -598,6 +643,7 @@ int main(void)
 	test_times_32();
 	test_dates_24();
 	test_tables();
+	test_compares();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	else

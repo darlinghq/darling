@@ -686,3 +686,12 @@ IUTimePString	darling		fn=classic_IUTimePString
 IULDateString	darling		fn=classic_IULDateString
 IULTimeString	darling		fn=classic_IULTimeString
 GetIntlResourceTable	darling	the word-break tables of itl2 and the token tables of itl4 (GUESS IU6)	fn=classic_GetIntlResourceTable
+IUMagString	darling	CompareText on Mac Roman text (CarbonCore TextOrder; GUESS IU7)	fn=classic_IUMagString
+IUMagPString	darling		fn=classic_IUMagPString
+IUMagIDString	darling	IdenticalText (CarbonCore)	fn=classic_IUMagIDString
+IUMagIDPString	darling		fn=IdenticalText
+IUScriptOrder	darling		fn=ScriptOrder
+IULangOrder	darling		fn=LanguageOrder
+IUTextOrder	darling		fn=TextOrder
+SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Appendix D) and the book says no more about it (GUESS IU1)
+IUMystery	todo	Multiversal's name for the undocumented selector 0x0012

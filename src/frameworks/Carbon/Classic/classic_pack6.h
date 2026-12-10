@@ -44,4 +44,10 @@ void classic_GetIntlResourceTable(int16_t script, int16_t table_code, void *itl_
 /* ClearIntlResourceCache: Darling keeps no cache of the resource IDs, so there is nothing to clear */
 void classic_ClearIntlResourceCache(void);
 
+/* IUMagString(aPtr, bPtr, aLen, bLen), IUMagPString(.., itl2Handle) and IUMagIDString: CompareText and IdenticalText of CarbonCore on Mac Roman
+   text, with no itl2 resource (script 0, language 0) */
+int16_t classic_IUMagString(void *a, void *b, int16_t a_len, int16_t b_len);
+int16_t classic_IUMagPString(void *a, void *b, int16_t a_len, int16_t b_len, void *itl2);
+int16_t classic_IUMagIDString(void *a, void *b, int16_t a_len, int16_t b_len);
+
 #endif
