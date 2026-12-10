@@ -155,6 +155,8 @@ struct OpaqueWindowPtr
 	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
 	                         // the Window Manager paints it into the screen
 	short roundDiameter;     // a window of the classic screen made with rDocProc: the diameter of its corners (else 0)
+	HIClassicWindowDefProc defProc;   // the window definition function of the classic environment, NULL for none
+	SInt16 defVariation;     // the variation code it is called with (the low 4 bits of the window definition ID)
 	SInt16 kind;             // GetWindowKind()
 	RGBColor contentColor;
 	bool hasContentColor;
@@ -248,9 +250,10 @@ static struct ClassicWindowFields* classicFields(WindowRef window)
 }
 
 // Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
-// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure, no picture, and
-// the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so there
-// is no list of them to give); they are zero.
+// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure handle, no picture,
+// and the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so
+// there is no list of them to give); they start as zero, and the dataHandle that a definition function of the classic
+// environment sets (_HISetClassicWindowDefinitions) stays as it set it.
 static void syncRecord(WindowRef window)
 {
 	if (!window->port)
@@ -1337,6 +1340,9 @@ static Boolean eventIsForWindow(EventRef event, void* info)
 
 static void destroyWindow(WindowRef window)
 {
+	// The definition function frees what it keeps for the window (wDispose), while the window is still whole
+	if (window->defProc)
+		window->defProc(window->defVariation, window, kHIClassicWindowMsgDispose, 0);
 	_HIControlsWindowDisposing(window);
 	pthread_mutex_lock(&g_lock);
 	unlinkWindow(window);
@@ -4111,6 +4117,14 @@ static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes
 	return false;
 }
 
+// The window definitions of the classic environment, if there is one (_HISetClassicWindowDefinitions)
+static HIClassicWindowDefResolver g_classicDefinitions;
+
+void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver)
+{
+	g_classicDefinitions = resolver;
+}
+
 // NewCWindow() with the position word of a window resource (0: none), which moves the window before it is shown
 static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
 	WindowRef behind, Boolean goAwayFlag, SRefCon refCon, UInt16 position)
@@ -4124,6 +4138,7 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 	// (Inside Macintosh volume I, Window Manager, "Window Definition IDs")
 	static const short kRoundDiameters[8] = { 16, 4, 6, 8, 10, 12, 20, 24 };
 	short roundDiameter = 0;
+	HIClassicWindowDefProc defProc = NULL;
 
 	if (!boundsRect)
 		return NULL;
@@ -4133,7 +4148,8 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 		attributes = 0;
 		roundDiameter = kRoundDiameters[procID - 16];
 	}
-	else if (!classicWindowOfProc(procID, &cls, &attributes))
+	else if (!classicWindowOfProc(procID, &cls, &attributes)
+		&& !(g_classicDefinitions && g_classicDefinitions(procID, &defProc, &cls, &attributes)))
 		return NULL;
 	// Only a window with a title bar has a close box to ask for
 	if (goAwayFlag && (cls == kDocumentWindowClass || cls == kFloatingWindowClass))
@@ -4145,6 +4161,8 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 	window->classic = true;
 	window->roundDiameter = roundDiameter;
 	window->refCon = (long) refCon;
+	window->defProc = defProc;
+	window->defVariation = (SInt16) (procID & 15);
 	syncRecord(window);
 	if (title && title[0])
 	{
@@ -4156,6 +4174,10 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 			CFRelease(string);
 		}
 	}
+	// The definition function gets its wNew message once the record is complete, before the window is shown (Inside Macintosh
+	// volume I, Window Manager, "The Window Definition Function": "wNew", for the data the window's definition keeps)
+	if (window->defProc)
+		window->defProc(window->defVariation, window, kHIClassicWindowMsgNew, 0);
 	if (position)
 		_HIWindowPositionByWord(window, parent, position);
 
