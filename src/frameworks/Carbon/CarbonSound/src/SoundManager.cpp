@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreServices/CoreServices.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -701,7 +702,8 @@ OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP 
 	std::shared_ptr<Channel> ch(new Channel);
 	ch->callback = userRoutine;
 	ch->ownsChan = *chan == nullptr;
-	ch->chan = ch->ownsChan ? (SndChannelPtr) calloc(1, sizeof(SndChannel)) : *chan;
+	// a program that can address only the low part of memory gets the channel there (MacRecordHeap.h)
+	ch->chan = ch->ownsChan ? (SndChannelPtr) _RecordNewPtr(sizeof(SndChannel)) : *chan;
 	if (!ch->chan)
 		return notEnoughHardwareErr;
 
@@ -713,7 +715,7 @@ OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP 
 		if (!prepareUnit(ch.get(), ch->outputRate))
 		{
 			if (ch->ownsChan)
-				free(ch->chan);
+				_RecordDisposePtr(ch->chan);
 			return kNoOutputDeviceErr;
 		}
 	}
@@ -778,7 +780,7 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 	}
 
 	if (ch->ownsChan)
-		free(ch->chan);
+		_RecordDisposePtr(ch->chan);
 	return noErr;
 }
 
