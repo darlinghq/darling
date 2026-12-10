@@ -96,7 +96,7 @@ static struct {
 	uint64_t c_mix_dbl;
 	uint8_t c_mix_agg[8];
 	uint32_t var_fixed, var_extra_i, disp_thread;
-	uint32_t nested_tvect;
+	uint32_t nested_tvect, top_arg;
 	unsigned nested_depth;
 	int nested_sp_below_top;
 	uint64_t var_extra_d;
@@ -155,6 +155,10 @@ static enum cfm_m68k_status test_dispatch(void *ctx, const char *lib, const char
 		disp.disposed = (int)args[2].scalar;
 		disp.disp_thread = args[0].scalar;
 		out->scalar = 0;
+		return CFM_M68K_OK;
+	}
+	if (strcmp(sym, "top_p") == 0 && nargs == 1) {
+		disp.top_arg = args[0].scalar;
 		return CFM_M68K_OK;
 	}
 	if (strcmp(sym, "p_byptr") == 0 && nargs == 2) {
@@ -772,6 +776,49 @@ static void test_hook_exclusion(void)
 	eng.hooks.serve = NULL;
 }
 
+/* A call at the very top of the stack, and the checks that keep the arguments of an import and the guest accessors inside it */
+static void test_frame_bounds(void)
+{
+	static const struct cfm_m68k_slot_desc slots[] = { { "a", "uint32_t", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 } };
+	static const struct cfm_m68k_import_desc imps[] = {
+		{ "top_p", 0, 1, 4, 4, 0, CFM_M68K_CONV_PASCAL, CFM_M68K_RES_NONE, 0, 0, 0, 0, 0, 0 },
+		{ "pops_p", 0, 1, 4, 8, 0, CFM_M68K_CONV_PASCAL, CFM_M68K_RES_NONE, 0, 0, 0, 0, 0, 0 },
+	};
+	static const struct cfm_m68k_import_table tab = { slots, 1, imps, 2 };
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint8_t w[8];
+	uint32_t top_stub = 0, pops_stub = 0, top = eng.stack_top;
+	int calls;
+
+	cfm_m68k_set_imports(&eng, &tab);
+	CHECK("an import with a stack arg alloc", cfm_m68k_alloc_stub(&eng, "T", "top_p", 0, NULL, &top_stub) == CFM_M68K_STUB_OK);
+	CHECK("an import that pops more than its arguments is refused",
+		cfm_m68k_alloc_stub(&eng, "T", "pops_p", 0, NULL, &pops_stub) == CFM_M68K_STUB_UNKNOWN);
+
+	/* [return address][arg] ends exactly at the top of the stack */
+	w32(w, cfm_m68k_return_address(&eng)); w32(w + 4, 0xA1B2C3D4u);
+	memset(&cpu, 0, sizeof cpu);
+	cpu.sr = 0x2000u; cpu.pc = top_stub; cpu.a[7] = top - 8u;
+	CHECK("the frame is written", cfm_m68k_write_guest(&eng, top - 8u, w, 8, &merr) == CFM_M68K_OK);
+	CHECK("an import called with its arguments at the top of the stack is served and pops them",
+		cfm_m68k_exec(&eng, &cpu, &merr) == CFM_M68K_OK && disp.top_arg == 0xA1B2C3D4u && cpu.a[7] == top);
+
+	/* the argument would lie above the top of the stack */
+	calls = disp.calls;
+	memset(&cpu, 0, sizeof cpu);
+	cpu.sr = 0x2000u; cpu.pc = top_stub; cpu.a[7] = top - 4u;
+	CHECK("an import whose arguments are above the top of the stack is a fault, not a call",
+		cfm_m68k_exec(&eng, &cpu, &merr) == CFM_M68K_ERR_FAULT && disp.calls == calls);
+
+	CHECK("a read that ends at the last byte of the stack is served",
+		cfm_m68k_read_guest(&eng, top - 4u, w, 4, &merr) == CFM_M68K_OK);
+	CHECK("a read that has one byte above the stack is refused",
+		cfm_m68k_read_guest(&eng, top - 3u, w, 4, &merr) == CFM_M68K_ERR_FAULT);
+	CHECK("and so is a write", cfm_m68k_write_guest(&eng, top - 3u, w, 4, &merr) == CFM_M68K_ERR_FAULT);
+	cfm_m68k_set_imports(&eng, NULL);
+}
+
 int main(void)
 {
 	struct cfm_m68k_error merr;
@@ -796,6 +843,7 @@ int main(void)
 	test_c_conventions_and_guards();
 	test_failures_and_oob_pef();
 	test_stub_capacity();
+	test_frame_bounds();
 	test_hook_exclusion();
 
 	cfm_m68k_close(&eng);
