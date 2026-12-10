@@ -535,6 +535,47 @@ static void test_decimal(void)
 	check(fp2(FC | 0x09, A, B) && rd64(B) == 12000u, "FDEC2C 12e3");
 }
 
+// The rounding direction applies to the binary to decimal conversions (Apple Numerics Manual, Ch. 7 "Rounding direction": it
+// affects all conversions except those between decimal records and strings). Expected digits worked out by hand.
+static void test_decimal_rounding_direction(void)
+{
+	const uint16_t dir[4] = { 0x0000u, 0x2000u, 0x4000u, 0x6000u }; // nearest, upward, downward, toward zero
+	const char* const name[4] = { "to nearest", "upward", "downward", "toward zero" };
+	// 1/3 as 5 significant digits, and with 2 digits after the point: the digit string of the positive number
+	// and of the negative one, for each direction
+	const char* const f5[2][4] = { { "33333", "33334", "33333", "33333" }, { "33333", "33333", "33334", "33333" } };
+	const char* const x2[2][4] = { { "33", "34", "33", "33" }, { "33", "33", "34", "33" } };
+	// 0.5 with no digits after the point, and 1.5 as one significant digit
+	const char* const h0[2][4] = { { "0", "1", "0", "0" }, { "0", "0", "1", "0" } };
+	const char* const t1[2][4] = { { "2", "2", "1", "1" }, { "2", "1", "2", "1" } };
+	for (int neg = 0; neg < 2; neg++)
+		for (int d = 0; d < 4; d++)
+		{
+			char what[64];
+			const uint16_t s = neg ? 0x8000u : 0;
+			wr_x(A, (x80){ (uint16_t)(0x3FFDu | s), 0xAAAAAAAAAAAAAAABULL });
+			setenv_(dir[d]);
+			wr_form(C, 0, 5);
+			snprintf(what, sizeof what, "FX2DEC %s1/3, 5 digits, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, -5, f5[neg][d]) && env() == (dir[d] | XINEX), what);
+			setenv_(dir[d]);
+			wr_form(C, 1, 2);
+			snprintf(what, sizeof what, "FX2DEC %s1/3, fixed 2, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, -2, x2[neg][d]), what);
+			wr_x(A, (x80){ (uint16_t)(0x3FFEu | s), 0x8000000000000000ULL });
+			setenv_(dir[d]);
+			wr_form(C, 1, 0);
+			snprintf(what, sizeof what, "FX2DEC %s0.5, fixed 0, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, 0, h0[neg][d]), what);
+			wr_x(A, (x80){ (uint16_t)(0x3FFFu | s), 0xC000000000000000ULL });
+			setenv_(dir[d]);
+			wr_form(C, 0, 1);
+			snprintf(what, sizeof what, "FX2DEC %s1.5, 1 digit, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, 0, t1[neg][d]), what);
+		}
+	setenv_(0);
+}
+
 // The decimal to binary conversions are rounded to the rounding precision too, those to the integers are not
 static void test_decimal_precision(void)
 {
@@ -849,6 +890,7 @@ int main(void)
 		test_halts();
 		test_decimal();
 		test_decimal_precision();
+		test_decimal_rounding_direction();
 		test_elems();
 		test_scanners();
 		test_formatter_and_c_scanner();

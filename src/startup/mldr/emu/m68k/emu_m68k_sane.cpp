@@ -819,7 +819,7 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 			MFloat80 src;
 			if (!DecodeSrc(io, env, src_addr, fmt, src))
 				return false;
-			if (BinaryToDecimal(io, src, dst_addr, form_addr))
+			if (BinaryToDecimal(io, src, dst_addr, form_addr, env.roundingMode()))
 				env.raiseFlags(FloatFlags::INEXACT);
 			done = true;
 			break;
