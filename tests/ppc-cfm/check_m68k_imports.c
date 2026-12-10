@@ -96,6 +96,9 @@ static struct {
 	uint64_t c_mix_dbl;
 	uint8_t c_mix_agg[8];
 	uint32_t var_fixed, var_extra_i, disp_thread;
+	uint32_t nested_tvect;
+	unsigned nested_depth;
+	int nested_sp_below_top;
 	uint64_t var_extra_d;
 } disp;
 
@@ -129,6 +132,15 @@ static enum cfm_m68k_status test_dispatch(void *ctx, const char *lib, const char
 	}
 	if (strcmp(lib, "InterfaceLib") == 0 && strcmp(sym, "TickCount") == 0 && nargs == 0) {
 		out->scalar = 0x12345678u;
+		if (disp.nested_tvect != 0) {
+			uint32_t inner = 0;
+
+			disp.nested_depth = eng.depth;
+			disp.nested_sp_below_top = cfm_m68k_stack(&eng) < eng.stack_top;
+			if (cfm_m68k_call(&eng, disp.nested_tvect, NULL, 0, 0, &inner, err) != CFM_M68K_OK)
+				return err->status;
+			out->scalar = 0x5000u + inner;
+		}
 		return CFM_M68K_OK;
 	}
 	if (strcmp(lib, "ThreadsLib") == 0 && strcmp(sym, "GetCurrentThread") == 0 && nargs == 1) {
@@ -410,6 +422,12 @@ static void test_end_to_end(void)
 		cfm_m68k_call(&eng, tv[2], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && (int32_t)d0 == -50);
 	CHECK("TickCount() returns 4B Pascal result",
 		cfm_m68k_call(&eng, tv[3], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0x12345678u);
+	disp.nested_tvect = tv[4];
+	CHECK("an import's dispatcher can call 68k code on the stack below the import's frame",
+		cfm_m68k_call(&eng, tv[3], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0x5000u
+		&& disp.nested_depth == 1u && disp.nested_sp_below_top && eng.depth == 0u
+		&& read32(data_base + 0x1E0u) == 0x00007777u);
+	disp.nested_tvect = 0;
 	CHECK("ThreadsLib GetCurrentThread writes ThreadID",
 		cfm_m68k_call(&eng, tv[4], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0u
 		&& read32(data_base + 0x1E0u) == 0x00007777u);
