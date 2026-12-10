@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <stdlib.h>
 
@@ -17,22 +18,43 @@
 #include "emu_m68k.h"
 
 enum { REG_BLOCK_BYTES = CLASSIC_PAGE_SIZE };
-enum { NEST_MAX = 8 };  /* 68k routines that Toolbox calls have called back at once (a filter procedure that opens an alert, ...) */
+enum { NEST_MAX = 8 };
+enum { FOREIGN_STACK_BYTES = 0x10000 };  /* the 68k stack of a thread that a Toolbox function calls a routine back from */
+  /* 68k routines that Toolbox calls have called back at once (a filter procedure that opens an alert, ...) */
 
-struct run {
-	struct classic_launch *l;
-	const struct classic_host *host;
-	m68k_ctx *ctx;
+/* The registers and the stack of one thread that runs 68k code. The engine's own thread (the launcher's) has the main state, which runs on the
+   application's stack; every other thread that a Toolbox function calls a 68k routine back from has a state of its own (a register block and a
+   stack, taken from the host's memory when the thread first needs them) */
+struct tstate {
+	struct tstate *next;   /* in the list of free states of foreign threads */
+	struct run *run;
 	uint8_t *regs;      /* the register block in guest memory (struct m68k_regs, big-endian) that m68k_run runs: the nested call's while one runs */
 	uint32_t regs_at;
-	FILE *err;
-	const char *path;
-	pthread_t thread;   /* the thread that runs the engine: the only one that may call 68k routines back (run_call68k) */
+	uint32_t stack_top; /* a foreign thread's own 68k stack: where its first routine starts; 0 for the main state */
 	unsigned depth;     /* nested calls of 68k routines in progress (run_call68k) */
 	struct {
 		uint8_t *regs;
 		uint32_t regs_at;
 	} nest[NEST_MAX];   /* their register blocks, mapped when first needed */
+};
+
+struct run {
+	struct classic_launch *l;
+	const struct classic_host *host;
+	m68k_ctx *ctx;
+	FILE *err;
+	const char *path;
+	struct tstate main;     /* the state of the thread that runs the application */
+	/* One thread runs 68k code at a time. The engine's thread holds `lock` while it runs the engine and serves a trap, and lets go of it
+	   while a Toolbox function that a trap calls runs (host_leave/host_enter) and now and then between the slices of its run, so that a
+	   routine that a Toolbox thread calls back (a Sound Manager completion or double-back routine) runs in between. */
+	pthread_t main_thread;
+	pthread_mutex_t lock;
+	pthread_t owner;        /* the thread that holds the lock */
+	int held;
+	volatile int waiting;   /* threads that wait for the lock to run a routine */
+	pthread_key_t key;      /* a foreign thread's tstate */
+	struct tstate *free_states;
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -46,9 +68,9 @@ static uint32_t engine_model(enum classic_model m)
 	}
 }
 
-static uint32_t reg32(const struct run *r, uint32_t off)
+static uint32_t reg32(const struct tstate *t, uint32_t off)
 {
-	return classic_get32(r->regs + off);
+	return classic_get32(t->regs + off);
 }
 
 static int stop(struct run *r, const char *what, uint32_t pc)
@@ -59,9 +81,9 @@ static int stop(struct run *r, const char *what, uint32_t pc)
 
 /* The trap word of a Toolbox stub is the stub's; an OS trap's is in the low half of D1, which the dispatcher sets
    (Operating System Utilities, Trap Manager) */
-static uint16_t trap_word(const struct run *r, const struct classic_stub *st)
+static uint16_t trap_word(const struct tstate *t, const struct classic_stub *st)
 {
-	return st->kind == CLASSIC_STUB_TOOLBOX ? st->word : (uint16_t)reg32(r, offsetof(struct m68k_regs, d) + 4);
+	return st->kind == CLASSIC_STUB_TOOLBOX ? st->word : (uint16_t)reg32(t, offsetof(struct m68k_regs, d) + 4);
 }
 
 static int is_trapaddr(const struct classic_stub *st)
@@ -78,26 +100,26 @@ static int is_trapaddr(const struct classic_stub *st)
 
 /* The Trap Manager's address calls (GetTrapAddress, SetTrapAddress and their newOS and newTool variants) read and write the trap
    tables of the image; the registers are D0, D1 and A0 (classic_trapaddr.h). 1 when served, 0 when the call cannot be (reported). */
-static int serve_trapaddr(struct run *r, const struct classic_stub *st)
+static int serve_trapaddr(struct run *r, struct tstate *t, const struct classic_stub *st)
 {
-	struct classic_regs *regs = (struct classic_regs *)r->regs;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
 	const struct classic_glue_env env = r->l->env;
-	struct classic_trapaddr_regs t = { cg_d(regs, 0), cg_d(regs, 1), cg_a(regs, 0) };
-	enum classic_trapaddr_result res = classic_trapaddr(&r->l->img, &t);
+	struct classic_trapaddr_regs ta = { cg_d(regs, 0), cg_d(regs, 1), cg_a(regs, 0) };
+	enum classic_trapaddr_result res = classic_trapaddr(&r->l->img, &ta);
 
 	if (res != CLASSIC_TRAPADDR_OK) {
 		fprintf(r->err, "LaunchCFMApp: %s: %s with the trap word 0x%04x is not a call the Trap Manager documents\n", r->path, st->name,
-			t.d1 & 0xFFFFu);
+			ta.d1 & 0xFFFFu);
 		return -2;
 	}
-	cg_set_d(regs, 0, t.d0);
-	cg_set_a(regs, 0, t.a0);
+	cg_set_d(regs, 0, ta.d0);
+	cg_set_a(regs, 0, ta.a0);
 	cg_rts(&env, regs, 0);
 	return 1;
 }
 
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
-static int serve_native(struct run *r, uint32_t n)
+static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
 	struct classic_launch *l = r->l;
 	const struct classic_stub *st;
@@ -108,7 +130,7 @@ static int serve_native(struct run *r, uint32_t n)
 	if (n >= l->img.nstubs)
 		return 0;
 	st = &l->img.stubs[n];
-	switch (classic_segload_serve(&l->seg, st, r->regs, &e)) {
+	switch (classic_segload_serve(&l->seg, st, t->regs, &e)) {
 	case CLASSIC_NATIVE_DONE:
 		return 1;
 	case CLASSIC_NATIVE_EXIT:
@@ -122,21 +144,21 @@ static int serve_native(struct run *r, uint32_t n)
 	if (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS)
 		return 0;
 	if (is_trapaddr(st))
-		return serve_trapaddr(r, st);
+		return serve_trapaddr(r, t, st);
 	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "InitDialogs")) {
 		/* nothing to start in Darling; the one parameter, the resume procedure, is never called: it is popped */
-		cg_rts(&env, (struct classic_regs *)r->regs, 4);
+		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	g = classic_mirror_call(&l->mirror, &env, trap_word(r, st), (struct classic_regs *)r->regs);
+	g = classic_mirror_call(&l->mirror, &env, trap_word(t, st), (struct classic_regs *)t->regs);
 	return g != NULL;
 }
 
-static void report_stub(struct run *r, uint32_t n)
+static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 {
 	const struct classic_launch *l = r->l;
 	const struct classic_stub *st = n < l->img.nstubs ? &l->img.stubs[n] : NULL;
-	uint32_t pc = reg32(r, offsetof(struct m68k_regs, pc));
+	uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc));
 
 	if (st != NULL && st->kind == CLASSIC_STUB_VECTOR)
 		fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u at pc 0x%08x, which nothing handles\n",
@@ -147,20 +169,121 @@ static void report_stub(struct run *r, uint32_t n)
 		fprintf(r->err, "LaunchCFMApp: %s: native stub %u has no routine (pc 0x%08x)\n", r->path, n, pc);
 }
 
+/* ---- the engine lock ---- */
+
+static int engine_held_by_me(struct run *r)
+{
+	return r->held && pthread_equal(r->owner, pthread_self());
+}
+
+static void engine_lock(struct run *r)
+{
+	pthread_mutex_lock(&r->lock);
+	r->owner = pthread_self();
+	r->held = 1;
+}
+
+static void engine_unlock(struct run *r)
+{
+	r->held = 0;
+	pthread_mutex_unlock(&r->lock);
+}
+
+/* Takes the lock for the thread that runs the application again, after it let go of it for a slice or a trap: when a thread waits to run a
+   routine, it goes first. A mutex does not hand over to a waiter that comes late: the thread that runs the application lets go and takes the
+   lock again within a few instructions, so a waiter that is asleep on it would never be woken in time. */
+static void engine_relock(struct run *r)
+{
+	while (r->waiting)
+		usleep(50);
+	engine_lock(r);
+}
+
+/* Lets a thread that waits to run a routine in: the engine's thread calls this between two slices of its run */
+static void engine_yield(struct run *r)
+{
+	if (r->waiting) {
+		engine_unlock(r);
+		engine_relock(r);
+	}
+}
+
+/* The Toolbox function of a trap runs without the lock (classic_glue_env host_leave/host_enter): it may wait for a thread that is calling a
+   routine back (SndDisposeChannel waits for the channel's thread), and that thread needs the lock to run the routine */
+static void host_leave(void *ctx)
+{
+	struct run *r = ctx;
+
+	if (engine_held_by_me(r))
+		engine_unlock(r);
+}
+
+static void host_enter(void *ctx)
+{
+	struct run *r = ctx;
+
+	if (!engine_held_by_me(r))
+		engine_relock(r);
+}
+
+/* A thread that is not the engine's takes a state of its own when it first needs one, and gives it back when it ends */
+static void tstate_release(void *p)
+{
+	struct tstate *t = p;
+	struct run *r = t->run;
+
+	pthread_mutex_lock(&r->lock);
+	t->next = r->free_states;
+	r->free_states = t;
+	pthread_mutex_unlock(&r->lock);
+}
+
+/* The state of the calling thread; NULL when there is no memory for one. Called with the lock held */
+static struct tstate *tstate_of(struct run *r)
+{
+	struct tstate *t;
+	uint32_t stack_at;
+	uint8_t *stack;
+
+	if (pthread_equal(pthread_self(), r->main_thread))
+		return &r->main;
+	t = pthread_getspecific(r->key);
+	if (t != NULL)
+		return t;
+	t = r->free_states;
+	if (t != NULL) {
+		r->free_states = t->next;
+	} else {
+		t = calloc(1, sizeof *t);
+		if (t == NULL)
+			return NULL;
+		t->run = r;
+		if (!r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->regs, &t->regs_at)
+			|| !r->host->map(r->host->ctx, FOREIGN_STACK_BYTES, &stack, &stack_at)) {
+			free(t);
+			return NULL;
+		}
+		t->stack_top = stack_at + FOREIGN_STACK_BYTES;
+	}
+	t->next = NULL;
+	pthread_setspecific(r->key, t);
+	return t;
+}
+
 static void start_registers(struct run *r)
 {
 	const struct classic_image *img = &r->l->img;
 	uint32_t sp = img->a7 - 4;
 
-	memset(r->regs, 0, sizeof(struct m68k_regs));
+	memset(r->main.regs, 0, sizeof(struct m68k_regs));
 	/* the return address under the entry point is the return stub: a return from the application ends the run */
 	classic_put32(classic_image_at(img, sp, 4), classic_stub_address(img, 0));
-	classic_put32(r->regs + offsetof(struct m68k_regs, a) + 4 * 5, img->a5);
-	classic_put32(r->regs + offsetof(struct m68k_regs, a) + 4 * 7, sp);
-	classic_put32(r->regs + offsetof(struct m68k_regs, pc), img->pc);
-	classic_put16(r->regs + offsetof(struct m68k_regs, sr), img->sr);
-	classic_put32(r->regs + offsetof(struct m68k_regs, ssp), sp);
-	classic_put32(r->regs + offsetof(struct m68k_regs, vbr), 0);
+	classic_put32(r->main.regs + offsetof(struct m68k_regs, a) + 4 * 5, img->a5);
+	classic_put32(r->main.regs + offsetof(struct m68k_regs, a) + 4 * 7, sp);
+	classic_put32(r->main.regs + offsetof(struct m68k_regs, pc), img->pc);
+	classic_put16(r->main.regs + offsetof(struct m68k_regs, sr), img->sr);
+	classic_put32(r->main.regs + offsetof(struct m68k_regs, ssp), sp);
+	classic_put32(r->main.regs + offsetof(struct m68k_regs, vbr), 0);
 }
 
 /* The ways the engine's run ends */
@@ -168,28 +291,29 @@ enum { PUMP_RETURN, PUMP_EXIT, PUMP_FAIL };
 
 /* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
    entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
-static int pump(struct run *r)
+static int pump(struct run *r, struct tstate *t)
 {
 	for (;;) {
-		uint32_t event = m68k_run(r->ctx, r->regs_at, CLASSIC_RUN_BUDGET);
-		uint32_t pc = reg32(r, offsetof(struct m68k_regs, pc));
+		uint32_t event = m68k_run(r->ctx, t->regs_at, CLASSIC_RUN_BUDGET);
+		uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc));
 
 		switch (M68K_EVENT_KIND(event)) {
 		case M68K_EVENT_NATIVE: {
-			int served = serve_native(r, M68K_EVENT_ARG(event));
+			int served = serve_native(r, t, M68K_EVENT_ARG(event));
 
 			if (served == 1)
 				continue;
 			if (served == -1)
 				return PUMP_EXIT;
 			if (served == 0)
-				report_stub(r, M68K_EVENT_ARG(event));
+				report_stub(r, t, M68K_EVENT_ARG(event));
 			return PUMP_FAIL;
 		}
 		case M68K_EVENT_RETURN:
 			return PUMP_RETURN;
 		case M68K_EVENT_POLL:
 			classic_events_refresh_keymap();
+			engine_yield(r);
 			continue;
 		case M68K_EVENT_HALT:
 			stop(r, "the application executed STOP with nothing to wake it", pc);
@@ -244,30 +368,31 @@ static uint32_t narrow(uint32_t v, unsigned size)
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
    longs; register-based: in the registers it names), and a return from the routine ends the nested run. Blocks the routine reads or fills
    go on its stack, so that it reaches them with 24-bit addressing too. */
-static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
-	unsigned nbufs, uint32_t *result)
+static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t proc, uint32_t proc_info, const uint32_t *args,
+	const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *result)
 {
-	struct run *r = ctx;
 	const struct classic_glue_env *env = &r->l->env;
 	struct cfm_procinfo info;
 	struct m68k_regs *regs;
-	uint8_t *saved_regs = r->regs;
-	uint32_t saved_at = r->regs_at, sp, result_at = 0, words[CFM_MM_MAX_PARAMS] = { 0 }, copies[CFM_MM_MAX_PARAMS] = { 0 };
+	uint8_t *saved_regs = t->regs;
+	uint32_t saved_at = t->regs_at, sp, result_at = 0, words[CFM_MM_MAX_PARAMS] = { 0 }, copies[CFM_MM_MAX_PARAMS] = { 0 };
 	unsigned i, k;
 	int st;
 
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
 		return "the procedure information of the routine is not one that is served";
-	/* the engine and its register blocks are the launcher's thread's: a Toolbox function that calls a routine from a thread of its own (the Sound
-	   Manager's completion routines) would run the engine on a second thread, so such a call is refused */
-	if (!pthread_equal(pthread_self(), r->thread))
-		return "a 68k routine was called back from a thread other than the one that runs the 68k engine, which a 68k launch does not serve";
-	if (r->depth >= NEST_MAX)
+	/* a thread that is not the engine's starts on a stack of its own, with the registers the engine's thread has now (the application's A5 world
+	   and the rest are the application's) */
+	if (t != &r->main && t->depth == 0) {
+		memcpy(saved_regs, r->main.regs, sizeof(struct m68k_regs));
+		classic_put32(saved_regs + offsetof(struct m68k_regs, a) + 4 * 7, t->stack_top);
+	}
+	if (t->depth >= NEST_MAX)
 		return "68k routines are called back from the Toolbox too deeply nested";
-	if (r->nest[r->depth].regs == NULL
-		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &r->nest[r->depth].regs, &r->nest[r->depth].regs_at))
+	if (t->nest[t->depth].regs == NULL
+		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
 		return "no memory for the engine's registers";
-	regs = (struct m68k_regs *)r->nest[r->depth].regs;
+	regs = (struct m68k_regs *)t->nest[t->depth].regs;
 	memcpy(regs, saved_regs, sizeof *regs);
 	sp = classic_get32((const uint8_t *)&regs->a[7]);
 	for (i = 0; i < info.count && i < CFM_MM_MAX_PARAMS; i++)
@@ -310,13 +435,13 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
 	classic_put32((uint8_t *)&regs->a[7], sp);
 	classic_put32((uint8_t *)&regs->pc, proc);
-	r->regs = (uint8_t *)regs;
-	r->regs_at = r->nest[r->depth].regs_at;
-	r->depth++;
-	st = pump(r);
-	r->depth--;
-	r->regs = saved_regs;
-	r->regs_at = saved_at;
+	t->regs = (uint8_t *)regs;
+	t->regs_at = t->nest[t->depth].regs_at;
+	t->depth++;
+	st = pump(r, t);
+	t->depth--;
+	t->regs = saved_regs;
+	t->regs_at = saved_at;
 	if (st == PUMP_EXIT)
 		exit(0);  /* ExitToShell ends the process, from inside a routine called back as from the application itself */
 	if (st != PUMP_RETURN)
@@ -337,13 +462,38 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	return NULL;
 }
 
+/* The routine of a Toolbox function that a thread calls back: on the engine's thread (nested in the trap it is serving) or on another thread (a
+   Sound Manager completion or double-back routine), which waits until the engine's thread is not running 68k code and then runs the routine on
+   a stack of its own. Only one thread runs 68k code at a time. */
+static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	struct run *r = ctx;
+	int took = !engine_held_by_me(r);
+	struct tstate *t;
+	const char *why;
+
+	if (took) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	t = tstate_of(r);
+	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result) : "no memory for the registers of the thread";
+	if (took)
+		engine_unlock(r);
+	return why;
+}
+
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
-	struct run r = { .l = l, .host = host, .err = err, .path = path, .thread = pthread_self() };
+	struct run r = { .l = l, .host = host, .err = err, .path = path, .main_thread = pthread_self() };
 	struct classic_error e;
 	int status;
 
-	if (!host->map(host->ctx, REG_BLOCK_BYTES, &r.regs, &r.regs_at)) {
+	pthread_mutex_init(&r.lock, NULL);
+	r.main.run = &r;
+	if (pthread_key_create(&r.key, tstate_release) != 0 || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
 		fprintf(err, "LaunchCFMApp: %s: no memory for the engine's registers\n", path);
 		return CLASSIC_EXIT_FAILURE;
 	}
@@ -364,15 +514,21 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	start_registers(&r);
 	l->env.call68k = run_call68k;
 	l->env.call_ctx = &r;
-	switch (pump(&r)) {
+	l->env.host_leave = host_leave;
+	l->env.host_enter = host_enter;
+	engine_lock(&r);
+	switch (pump(&r, &r.main)) {
 	case PUMP_FAIL:
 		status = CLASSIC_EXIT_FAILURE;
 		break;
 	default:
 		status = 0;
 	}
+	engine_unlock(&r);
 	l->env.call68k = NULL;
 	l->env.call_ctx = NULL;
+	l->env.host_leave = NULL;
+	l->env.host_enter = NULL;
 	m68k_destroy(r.ctx);
 	return status;
 }
