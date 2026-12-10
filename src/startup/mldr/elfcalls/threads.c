@@ -92,6 +92,7 @@ struct arg_struct
 #if DARLING_EMU_GUEST_ARM64
 	struct emu_arm64_thread* arm64;
 	int arm64_start_error;
+	uint64_t arm64_signal_mask;
 #endif
 	uintptr_t stack_bottom;
 	uintptr_t stack_addr;
@@ -213,6 +214,10 @@ static void* darling_thread_create(unsigned long stack_size, unsigned long pth_o
 	// called from guest code: its mask is the thread's, less the signals that wait to be delivered in guest code
 	uint64_t guest_mask;
 	const bool have_guest_mask = mldr_load_results.emulated_i386 && emu_compat32_guest_sigmask(&guest_mask);
+#endif
+#if DARLING_EMU_GUEST_ARM64
+	if (arm64)
+		args.arm64_signal_mask = emu_arm64_get_guest_signal_mask();
 #endif
 	sigset_t all;
 	sigfillset(&all);
@@ -369,7 +374,12 @@ static void* darling_thread_entry(void* p)
 	if (mldr_load_results.emulated_i386)
 		emu_compat32_adopt_guest_sigmask(&args.sigmask);
 #endif
-	pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
+#if DARLING_EMU_GUEST_ARM64
+	if (args.arm64)
+		emu_arm64_set_guest_signal_mask(args.arm64_signal_mask);
+	else
+#endif
+		pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
 
 	__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
 

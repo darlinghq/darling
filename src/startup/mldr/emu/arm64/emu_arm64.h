@@ -28,6 +28,8 @@ void* emu_arm64_host_thread_create(unsigned long stack_size, unsigned long objec
 	void* entry, uintptr_t real_entry, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
 	struct emu_arm64_thread* thread, void* pth);
 void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp);
+uint64_t emu_arm64_get_guest_signal_mask(void);
+void emu_arm64_set_guest_signal_mask(uint64_t mask);
 void emu_arm64_thread_rpc_guard(int fd);
 void emu_arm64_thread_set_tsd(void* base, int flags);
 unsigned int emu_arm64_thread_self(void);
