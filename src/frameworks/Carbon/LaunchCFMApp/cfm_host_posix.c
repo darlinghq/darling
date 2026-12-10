@@ -159,7 +159,8 @@ static void posix_at_exit(void *ctx, uint32_t tvect)
 
 /* The routines of the host as functions of this process: the CarbonCore image first (the group of UnicodeConverter,
    cfm_libmap.h): the Resource Manager is there, and it is the one the application's own imports reach; then the images of the
-   toolbox group (InterfaceLib), for the routines that live in QuickDraw and the other frameworks (GetPattern, GetCursor, ...) */
+   toolbox group (InterfaceLib), for the routines that live in QuickDraw and the other frameworks (GetPattern, GetCursor, ...), then the
+   process's other images */
 static cfm_rm_fn posix_find_routine(void *ctx, const char *name)
 {
 	static const char *const groups[] = { "UnicodeConverter", "InterfaceLib" };
@@ -176,7 +177,8 @@ static cfm_rm_fn posix_find_routine(void *ctx, const char *name)
 				return (cfm_rm_fn)(uintptr_t)sym;
 		}
 	}
-	return NULL;
+	/* then what the process has loaded (CoreGraphics, which the classic layer asks for the display) */
+	return (cfm_rm_fn)(uintptr_t)dlsym(RTLD_DEFAULT, name);
 }
 
 /* The Window Manager's observer of its list of windows (HIToolbox, MacWindows.c), a private routine of the Carbon framework that

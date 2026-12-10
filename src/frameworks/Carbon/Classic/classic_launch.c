@@ -35,6 +35,38 @@ struct res_guard {
 	int16_t prev_ref, prev_err;
 };
 
+/* 24-bit addressing: the 1-bit screen (qd.screenBits.baseAddr, a direct write to it) is a block of the display's own mapping above
+   16 MiB, which the program cannot address, so the block goes in a region below 16 MiB that CoreGraphics is asked to use instead
+   (_CGSDisplaySetFramebufferMemory). The region is the size of the 1-bit block: Inside Macintosh gives the rows a whole number of
+   16-bit words. Nothing happens where the routines are not there (the host tests) or the display has no size. */
+static void place_screen_block(const struct classic_host *ch, const struct cfm_host *host)
+{
+	typedef uint32_t (*display_fn)(void);
+	typedef size_t (*size_fn)(uint32_t);
+	typedef int32_t (*set_fn)(uint32_t, void *, size_t);
+	display_fn main_display;
+	size_fn wide, high;
+	set_fn place;
+	struct classic_region screen;
+	struct classic_error e = { 0 };
+	uint32_t display;
+	uint64_t length;
+
+	if (!host->find_routine)
+		return;
+	main_display = (display_fn)host->find_routine(host->ctx, "CGMainDisplayID");
+	wide = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsWide");
+	high = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsHigh");
+	place = (set_fn)host->find_routine(host->ctx, "_CGSDisplaySetFramebufferMemory");
+	if (!main_display || !wide || !high || !place)
+		return;
+	display = main_display();
+	length = (uint64_t)((wide(display) + 15) / 16 * 2) * high(display);
+	if (length == 0 || length > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)length, &screen, &e))
+		return;
+	place(display, screen.host, screen.length);
+}
+
 static void res_guard_save(struct res_guard *g, const struct cfm_host *host)
 {
 	memset(g, 0, sizeof *g);
@@ -317,6 +349,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 			l->set_record_heap = set_heap;
 		}
 	}
+	if (l->img.addr24)
+		place_screen_block(&ch, host);
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
