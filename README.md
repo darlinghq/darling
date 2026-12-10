@@ -193,3 +193,15 @@ Xcode is now distributed in `.xip` files. These can be installed using `unxip`:
 cd /Applications
 unxip Xcode_11.3.xip
 ```
+
+## Sponsors
+
+Darling is made possible in part by our sponsors. Sponsors support the project either financially or by providing access to AI tools, such as LLM subscriptions or usage allowances for our developers.
+
+<p align=center>
+  <a href="https://totalhardwaredomination.uk/" title="Total Hardware Domination">
+    <img alt="Total Hardware Domination (THD Systems)" src="https://darlinghq.org/img/sponsors/thd.png" width="128">
+  </a>
+</p>
+
+Interested in sponsoring Darling? [Support us on Open Collective](https://opencollective.com/darlinghq) or [get in touch on Discord](https://discord.gg/XRD3mQA).
