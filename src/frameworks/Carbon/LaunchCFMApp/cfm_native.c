@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_gestalt.h"
 #include "cfm_libmap.h"
 #include "cfm_toolbox.h"
 #include "classic_toolbox.h"
@@ -293,6 +294,18 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		if (n->tb_fn[i] == NULL) {
 			snprintf(n->message, sizeof n->message, "%s is not in the images of InterfaceLib (the Carbon routine of a classic Toolbox call)",
 				cfm_toolbox_carbon_names[i]);
+			return n->message;
+		}
+	}
+	{
+		cfm_gestalt_install_fn install = (cfm_gestalt_install_fn)(uintptr_t)find(find_ctx, "NewGestaltValue");
+
+		if (install == NULL) {
+			snprintf(n->message, sizeof n->message, "NewGestaltValue is not in the images of InterfaceLib (the Gestalt answers of a classic program)");
+			return n->message;
+		}
+		if (cfm_gestalt_install(install) != 0) {
+			snprintf(n->message, sizeof n->message, "NewGestaltValue refused a Gestalt answer of a classic program");
 			return n->message;
 		}
 	}
