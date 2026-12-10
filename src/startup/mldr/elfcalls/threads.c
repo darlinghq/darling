@@ -156,7 +156,8 @@ static void* darling_thread_create(unsigned long stack_size, unsigned long pth_o
 	// in those cases, just use what we're given (it also contains more information)
 	//
 	// otherwise, allocate them ourselves
-	bool allocated_stack = pth == NULL || args.is_workqueue;
+	// ARM64 workqueue stacks are set up in the guest VM before this call.
+	bool allocated_stack = !arm64 && (pth == NULL || args.is_workqueue);
 #if DARLING_EMU_GUEST_PPC
 	if (allocated_stack && mldr_load_results.emulated_ppc) {
 		// The thread object would have to be made in the PowerPC layout of libpthread's: the ppc slice has no
@@ -182,6 +183,8 @@ static void* darling_thread_create(unsigned long stack_size, unsigned long pth_o
 	} else if (!args.is_workqueue) {
 		// `arg2` is `stack_addr` for normal threads
 		args.stack_addr = arg2;
+	} else if (arm64) {
+		args.stack_addr = (uintptr_t)pth;
 	}
 
 	args.stack_bottom = args.stack_addr - stack_size;
@@ -405,7 +408,8 @@ static void* darling_thread_entry(void* p)
 #if DARLING_EMU_GUEST_ARM64
 	if (args.arm64)
 		emu_arm64_run_thread((uintptr_t)args.entry_point, (uintptr_t)args.pth, args.port,
-			args.real_entry_point, args.arg1, args.arg2, args.arg3);
+			args.is_workqueue ? args.stack_bottom : args.real_entry_point,
+			args.arg1, args.arg2, args.arg3);
 #endif
 	void *stack_ptr = align_16(args.stack_addr);
 
