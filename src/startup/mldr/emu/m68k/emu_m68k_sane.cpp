@@ -17,8 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Engine-native SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparisons (plan task T6a).
-// Uses Moira's portable software FpuEnv/MFloat80/FpuFormats (MIT) so x86_64 and aarch64 hosts
+// Engine-native SANE FP68K (_Pack4, 0xA9EB): arithmetic, comparisons, conversions, classification, environment and halt
+// control. Uses Moira's portable software FpuEnv/MFloat80/FpuFormats (MIT) so x86_64 and aarch64 hosts
 // produce bit-identical IEEE 754 / SANE 80-bit extended results without host long double.
 //
 // Specification (rung 3, Apple Numerics Manual 2nd ed., 1988; rung 2, Multiversal SANE.yaml):
@@ -26,112 +26,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // - Table 5-1: SANE quiet NaN codes (bits 55..48, bit 62 set)
 // - Table 20-1: FCMP/FCPX CCR results (X, N, Z, V, C) and FREM D0.W 7-bit signed quotient
 // - Table 22-1: MC68000 SANE environment word at 0x0A4A (rounding, sticky flags, halts)
+// - Appendix E: the opwords; chapter 23: the halt mechanism
 
-#include "emu_m68k_sane.h"
+#include "emu_m68k_sane_impl.h"
 
 #include <bit>
 #include <cstdint>
 
-#include "FPU/FpuEnv.h"
-#include "FPU/FpuFormats.h"
-
-namespace
+namespace m68k_sane
 {
-using moira::FloatFlags;
-using moira::FpuEnv;
-using moira::FpuFormats;
-using moira::MFloat80;
-using moira::Precision;
-using moira::RoundingMode;
-
-// Low-memory address of the 6-byte SANE state (2-byte env word + 4-byte halt vector; GUESS C56).
-constexpr uint32_t kSaneEnvAddr = 0x0A4Au;
-
-// Environment word fields (Apple Numerics Manual, Table 22-1).
-constexpr uint16_t kEnvRndMask  = 0x6000u;
-constexpr uint16_t kEnvPrecMask = 0x0060u;
-constexpr uint16_t kEnvHaltMask = 0x001Fu;
-constexpr uint16_t kEnvExcInv   = 0x1000u;
-constexpr uint16_t kEnvExcUnfl  = 0x0800u;
-constexpr uint16_t kEnvExcOvfl  = 0x0400u;
-constexpr uint16_t kEnvExcDiv0  = 0x0200u;
-constexpr uint16_t kEnvExcInex  = 0x0100u;
-
-// Opword operand format codes (Multiversal SANE.yaml, Apple Numerics Manual).
-constexpr uint16_t kFmtMask     = 0x3800u;
-constexpr uint16_t kOpwordBad   = 0xC700u;
-constexpr uint16_t kFmtExt      = 0x0000u;
-constexpr uint16_t kFmtDbl      = 0x0800u;
-constexpr uint16_t kFmtSgl      = 0x1000u;
-constexpr uint16_t kFmtInt      = 0x2000u;
-constexpr uint16_t kFmtLng      = 0x2800u;
-constexpr uint16_t kFmtCmp      = 0x3000u;
-
-// Pack4 operation codes in T6a scope.
-constexpr uint8_t kOpAdd     = 0x00u;
-constexpr uint8_t kOpSub     = 0x02u;
-constexpr uint8_t kOpMul     = 0x04u;
-constexpr uint8_t kOpDiv     = 0x06u;
-constexpr uint8_t kOpCmp     = 0x08u;
-constexpr uint8_t kOpCpx     = 0x0Au;
-constexpr uint8_t kOpRem     = 0x0Cu;
-constexpr uint8_t kOpNeg     = 0x0Du;
-constexpr uint8_t kOpAbs     = 0x0Fu;
-constexpr uint8_t kOpCopySgn = 0x11u;
-constexpr uint8_t kOpSqrt    = 0x12u;
-constexpr uint8_t kOpNext    = 0x13u;
-constexpr uint8_t kOpRint    = 0x14u;
-constexpr uint8_t kOpTint    = 0x16u;
-constexpr uint8_t kOpScalb   = 0x18u;
-constexpr uint8_t kOpLogb    = 0x1Au;
-
-// SANE NaN codes (Apple Numerics Manual, Table 5-1).
-constexpr uint8_t kNanSqrt = 1u;
-constexpr uint8_t kNanAdd  = 2u;
-constexpr uint8_t kNanDiv  = 4u;
-constexpr uint8_t kNanMul  = 8u;
-constexpr uint8_t kNanRem  = 9u;
-constexpr uint8_t kNanComp = 20u;
-
-// 68000 CCR bits (X=4, N=3, Z=2, V=1, C=0) for SANE comparisons (Table 20-1).
-constexpr uint8_t kCcrGreater   = 0x00u;
-constexpr uint8_t kCcrLess      = 0x19u;
-constexpr uint8_t kCcrEqual     = 0x04u;
-constexpr uint8_t kCcrUnordered = 0x02u;
-
-uint64_t Read64(const M68kSaneIO& io, uint32_t addr)
-{
-	return (static_cast<uint64_t>(io.read32(io.ctx, addr)) << 32) | io.read32(io.ctx, addr + 4);
-}
-
-void Write64(const M68kSaneIO& io, uint32_t addr, uint64_t val)
-{
-	io.write32(io.ctx, addr, static_cast<uint32_t>(val >> 32));
-	io.write32(io.ctx, addr + 4, static_cast<uint32_t>(val));
-}
-
-MFloat80 ReadExt(const M68kSaneIO& io, uint32_t addr)
-{
-	const uint16_t se = io.read16(io.ctx, addr);
-	return MFloat80::fromBits(se, Read64(io, addr + 2));
-}
-
-void WriteExt(const M68kSaneIO& io, uint32_t addr, const MFloat80& val)
-{
-	io.write16(io.ctx, addr, val.signExp());
-	Write64(io, addr + 2, val.mantissa());
-}
-
-constexpr MFloat80 SaneNaN(uint8_t code)
-{
-	return MFloat80::fromBits(0x7FFFu, 0x4000000000000000ULL | (static_cast<uint64_t>(code) << 48));
-}
-
-constexpr bool IsZero(const MFloat80& x)
-{
-	return x.biasedExponent() < 0x7FFFu && x.mantissa() == 0;
-}
-
 bool ConfigureEnv(uint16_t env_word, FpuEnv& env)
 {
 	switch ((env_word & kEnvRndMask) >> 13)
@@ -157,49 +60,70 @@ uint16_t MapRaisedFlags(uint8_t flags)
 {
 	uint16_t out = 0;
 	if (flags & (FloatFlags::INVALID | FloatFlags::SIG_NAN))
-		out |= kEnvExcInv;
-	// FP68K signals underflow only when the result is both tiny and inexact (Apple Numerics Manual Ch. 22).
+		out |= kExcInvalid;
+	// FP68K signals underflow only when the result is both tiny and inexact (Apple Numerics Manual Ch. 23).
 	if ((flags & FloatFlags::UNFL) && (flags & FloatFlags::INEXACT))
-		out |= kEnvExcUnfl;
+		out |= kExcUnfl;
 	if (flags & FloatFlags::OVFL)
-		out |= kEnvExcOvfl;
+		out |= kExcOvfl;
 	if (flags & FloatFlags::DIV_BY_ZERO)
-		out |= kEnvExcDiv0;
+		out |= kExcDiv0;
 	if (flags & FloatFlags::INEXACT)
-		out |= kEnvExcInex;
+		out |= kExcInexact;
 	return out;
 }
 
-bool DecodeSrc(const M68kSaneIO& io, FpuEnv& env, uint32_t addr, uint16_t fmt, MFloat80& out)
+// The frame of a halt (Figure 23-1), from the top: the return address into the package (here the halt-return stub), the
+// opword, the addresses of the destination and the two sources, the address of the MISC record, and the MISC record: the
+// exceptions that halt, the pending CCR and the pending D0. Below it two words that only the engine reads, the package and
+// the argument count, then the caller's own frame.
+bool Complete(Call& c, uint16_t env_word_after, uint16_t raised, uint8_t ccr_out, uint32_t d0_out)
 {
-	switch (fmt)
+	const M68kSaneIO& io = c.io;
+	io.write16(io.ctx, kEnvAddr, env_word_after);
+
+	const uint16_t hit = static_cast<uint16_t>((raised >> 8) & env_word_after & kEnvHaltMask);
+	const uint32_t vector = hit != 0 && io.halt_return != 0 ? io.read32(io.ctx, kHaltVectorAddr) : 0;
+	if (vector != 0)
 	{
-		case kFmtExt:
-			out = ReadExt(io, addr);
-			return true;
-		case kFmtDbl:
-			out = FpuFormats::fromDouble(env, Read64(io, addr));
-			return true;
-		case kFmtSgl:
-			out = FpuFormats::fromSingle(env, io.read32(io.ctx, addr));
-			return true;
-		case kFmtInt:
-			out = MFloat80::fromInt(static_cast<int16_t>(io.read16(io.ctx, addr)));
-			return true;
-		case kFmtLng:
-			out = MFloat80::fromInt(static_cast<int32_t>(io.read32(io.ctx, addr)));
-			return true;
-		case kFmtCmp:
-		{
-			const uint64_t raw = Read64(io, addr);
-			out = (raw == 0x8000000000000000ULL) ? SaneNaN(kNanComp) : MFloat80::fromInt(static_cast<int64_t>(raw));
-			return true;
-		}
-		default:
-			return false;
+		uint32_t s = c.sp;
+		const uint32_t dst = c.nargs >= 1 ? c.Arg(0) : 0;
+		const uint32_t src = c.nargs >= 2 ? c.Arg(1) : 0;
+		const uint32_t src2 = c.nargs >= 3 ? c.Arg(2) : 0;
+		s -= 4;
+		io.write16(io.ctx, s, c.pack);
+		io.write16(io.ctx, s + 2, static_cast<uint16_t>(c.nargs));
+		s -= 8;
+		io.write16(io.ctx, s, hit);
+		io.write16(io.ctx, s + 2, ccr_out);
+		io.write32(io.ctx, s + 4, d0_out);
+		const uint32_t misc = s;
+		s -= 4;
+		io.write32(io.ctx, s, misc);
+		s -= 4;
+		io.write32(io.ctx, s, src2);
+		s -= 4;
+		io.write32(io.ctx, s, src);
+		s -= 4;
+		io.write32(io.ctx, s, dst);
+		s -= 2;
+		io.write16(io.ctx, s, c.opword);
+		s -= 4;
+		io.write32(io.ctx, s, io.halt_return);
+		c.sp = s;
+		c.pc = vector;
+		return true;
 	}
+
+	c.ccr = ccr_out;
+	c.d0 = d0_out;
+	c.sp += 6u + 4u * static_cast<uint32_t>(c.nargs);
+	c.pc = c.ret;
+	return true;
 }
 
+namespace
+{
 MFloat80 PackExact(bool sign, int32_t exp, uint64_t sig)
 {
 	if (sig == 0)
@@ -402,31 +326,274 @@ MFloat80 NextExtended(FpuEnv& env, const MFloat80& raw_x, const MFloat80& raw_y)
 		env.raiseFlags(FloatFlags::UNFL | FloatFlags::INEXACT);
 	return MFloat80::fromBits(s | exp, man);
 }
+
+// Pack4 operation codes (Appendix E, Tables E-11 to E-22).
+constexpr uint8_t kOpAdd     = 0x00u;
+constexpr uint8_t kOpSetEnv  = 0x01u;
+constexpr uint8_t kOpSub     = 0x02u;
+constexpr uint8_t kOpGetEnv  = 0x03u;
+constexpr uint8_t kOpMul     = 0x04u;
+constexpr uint8_t kOpSetHv   = 0x05u;
+constexpr uint8_t kOpDiv     = 0x06u;
+constexpr uint8_t kOpGetHv   = 0x07u;
+constexpr uint8_t kOpCmp     = 0x08u;
+constexpr uint8_t kOpDec2X   = 0x09u;
+constexpr uint8_t kOpCpx     = 0x0Au;
+constexpr uint8_t kOpX2Dec   = 0x0Bu;
+constexpr uint8_t kOpRem     = 0x0Cu;
+constexpr uint8_t kOpNeg     = 0x0Du;
+constexpr uint8_t kOpZ2X     = 0x0Eu;
+constexpr uint8_t kOpAbs     = 0x0Fu;
+constexpr uint8_t kOpX2Z     = 0x10u;
+constexpr uint8_t kOpCopySgn = 0x11u;
+constexpr uint8_t kOpSqrt    = 0x12u;
+constexpr uint8_t kOpNext    = 0x13u;
+constexpr uint8_t kOpRint    = 0x14u;
+constexpr uint8_t kOpSetXcp  = 0x15u;
+constexpr uint8_t kOpTint    = 0x16u;
+constexpr uint8_t kOpProcEntry = 0x17u;
+constexpr uint8_t kOpScalb   = 0x18u;
+constexpr uint8_t kOpProcExit = 0x19u;
+constexpr uint8_t kOpLogb    = 0x1Au;
+constexpr uint8_t kOpTestXcp = 0x1Bu;
+constexpr uint8_t kOpClass   = 0x1Cu;
+
+// The number of operand addresses an operation takes
+int Pack4Args(uint8_t op)
+{
+	switch (op)
+	{
+		case kOpSetEnv: case kOpGetEnv: case kOpSetHv: case kOpGetHv: case kOpNeg: case kOpAbs: case kOpSqrt:
+		case kOpRint: case kOpTint: case kOpLogb: case kOpSetXcp: case kOpProcEntry: case kOpProcExit: case kOpTestXcp:
+			return 1;
+		case kOpX2Dec:
+			return 3;
+		default:
+			return 2;
+	}
+}
+
+// 68000 CCR bits (X=4, N=3, Z=2, V=1, C=0) for SANE comparisons (Table 20-1).
+constexpr uint8_t kCcrGreater   = 0x00u;
+constexpr uint8_t kCcrLess      = 0x19u;
+constexpr uint8_t kCcrEqual     = 0x04u;
+constexpr uint8_t kCcrUnordered = 0x02u;
+
+// A signaling NaN that a conversion to extended passes on is quieted and invalid
+MFloat80 Quiet(FpuEnv& env, const MFloat80& x)
+{
+	if (!x.isSignalingNaN())
+		return x;
+	env.raiseFlags(FloatFlags::INVALID);
+	return MFloat80::fromBits(x.signExp(), x.mantissa() | (1ULL << 62));
+}
+
+bool DecodeSrc(const M68kSaneIO& io, FpuEnv& env, uint32_t addr, uint16_t fmt, MFloat80& out)
+{
+	switch (fmt)
+	{
+		case kFmtExt:
+			out = ReadExt(io, addr);
+			return true;
+		case kFmtDbl:
+			out = Quiet(env, FpuFormats::fromDouble(env, Read64(io, addr)));
+			return true;
+		case kFmtSgl:
+			out = Quiet(env, FpuFormats::fromSingle(env, io.read32(io.ctx, addr)));
+			return true;
+		case kFmtInt:
+			out = MFloat80::fromInt(static_cast<int16_t>(io.read16(io.ctx, addr)));
+			return true;
+		case kFmtLng:
+			out = MFloat80::fromInt(static_cast<int32_t>(io.read32(io.ctx, addr)));
+			return true;
+		case kFmtCmp:
+		{
+			const uint64_t raw = Read64(io, addr);
+			out = (raw == 0x8000000000000000ULL) ? SaneNaN(kNanComp) : MFloat80::fromInt(static_cast<int64_t>(raw));
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
+// Stores an extended value in a format: the narrower formats round by the rounding direction of env, and a value that an integer
+// format cannot hold is invalid and gives the most negative number (the NaN, for a comp). The exceptions are in env.
+bool StoreFormat(const M68kSaneIO& io, FpuEnv& env, uint16_t fmt, const MFloat80& v, uint32_t addr)
+{
+	switch (fmt)
+	{
+		case kFmtExt:
+			WriteExt(io, addr, v);
+			return true;
+		case kFmtDbl:
+			Write64(io, addr, FpuFormats::toDouble(env, v));
+			return true;
+		case kFmtSgl:
+			io.write32(io.ctx, addr, FpuFormats::toSingle(env, v));
+			return true;
+		case kFmtInt:
+		case kFmtLng:
+		case kFmtCmp:
+		{
+			const uint8_t before = env.flags();
+			env.clearFlags();
+			int64_t r;
+			if (v.isNaN() || v.isInfinite())
+			{
+				env.raiseFlags(FloatFlags::INVALID | (v.isSignalingNaN() ? FloatFlags::SIG_NAN : 0));
+				r = fmt == kFmtInt ? INT16_MIN : fmt == kFmtLng ? INT32_MIN : INT64_MIN;
+			}
+			else if (fmt == kFmtCmp)
+			{
+				r = env.toInt64(v);
+				if (r == INT64_MIN)
+					env.raiseFlags(FloatFlags::INVALID);
+			}
+			else
+			{
+				const int bits = fmt == kFmtInt ? 16 : 32;
+				r = FpuFormats::toInteger(env, v, bits);
+				if (env.flags() & FloatFlags::INVALID)
+					r = bits == 16 ? INT16_MIN : INT32_MIN;
+			}
+			const uint8_t got = env.flags();
+			env.clearFlags();
+			env.raiseFlags(static_cast<uint8_t>(before | got));
+			if (fmt == kFmtInt)
+				io.write16(io.ctx, addr, static_cast<uint16_t>(r));
+			else if (fmt == kFmtLng)
+				io.write32(io.ctx, addr, static_cast<uint32_t>(r));
+			else
+				Write64(io, addr, static_cast<uint64_t>(r));
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
+// The class of the number in memory in a format (Table 20-2), negated for a negative number
+bool ClassOf(const M68kSaneIO& io, uint16_t fmt, uint32_t addr, int16_t& out)
+{
+	int cls;
+	bool neg;
+	switch (fmt)
+	{
+		case kFmtExt:
+		{
+			const MFloat80 x = ReadExt(io, addr);
+			neg = x.sign();
+			if (x.biasedExponent() == 0x7FFFu)
+				cls = (x.mantissa() << 1) == 0 ? 3 : (x.mantissa() & (1ULL << 62) ? 2 : 1);
+			else if (x.biasedExponent() == 0)
+				cls = x.mantissa() == 0 ? 4 : (x.mantissa() >> 63 ? 5 : 6);
+			else
+				cls = 5;
+			break;
+		}
+		case kFmtDbl:
+		{
+			const uint64_t raw = Read64(io, addr);
+			const uint64_t e = (raw >> 52) & 0x7FFu, f = raw & 0xFFFFFFFFFFFFFULL;
+			neg = raw >> 63;
+			cls = e == 0x7FFu ? (f == 0 ? 3 : (f >> 51 ? 2 : 1)) : (e == 0 ? (f == 0 ? 4 : 6) : 5);
+			break;
+		}
+		case kFmtSgl:
+		{
+			const uint32_t raw = io.read32(io.ctx, addr);
+			const uint32_t e = (raw >> 23) & 0xFFu, f = raw & 0x7FFFFFu;
+			neg = raw >> 31;
+			cls = e == 0xFFu ? (f == 0 ? 3 : (f >> 22 ? 2 : 1)) : (e == 0 ? (f == 0 ? 4 : 6) : 5);
+			break;
+		}
+		case kFmtCmp:
+		{
+			const uint64_t raw = Read64(io, addr);
+			neg = raw >> 63;
+			cls = raw == 0x8000000000000000ULL ? 2 : (raw == 0 ? 4 : 5);
+			break;
+		}
+		default:
+			return false;
+	}
+	out = static_cast<int16_t>(neg ? -cls : cls);
+	return true;
+}
 } // namespace
+} // namespace m68k_sane
 
 bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& ccr, uint32_t& d0)
 {
-	const uint32_t ret = io.read32(io.ctx, sp);
+	using namespace m68k_sane;
+
 	const uint16_t opword = io.read16(io.ctx, sp + 4);
-	if (opword & kOpwordBad)
+	if (opword & 0xC700u)
 		return false;
 
 	const uint8_t op = static_cast<uint8_t>(opword & 0xFFu);
 	const uint16_t fmt = opword & kFmtMask;
+	const uint16_t env_word = io.read16(io.ctx, kEnvAddr);
+
+	Call c { io, pc, sp, ccr, d0, kPackFp, io.read32(io.ctx, sp), opword, env_word, Pack4Args(op) };
 	const uint32_t dst_addr = io.read32(io.ctx, sp + 6);
 
-	const uint16_t env_word = io.read16(io.ctx, kSaneEnvAddr);
+	// Environment and halt control touch no arithmetic; they are served whatever the rounding precision says
+	switch (op)
+	{
+		case kOpGetEnv:
+			io.write16(io.ctx, dst_addr, env_word);
+			return Complete(c, env_word, 0, ccr, d0);
+		case kOpSetEnv:
+			// the exceptions that the new environment holds do not halt
+			return Complete(c, static_cast<uint16_t>(io.read16(io.ctx, dst_addr) & ~kEnvUnused), 0, ccr, d0);
+		case kOpGetHv:
+			io.write32(io.ctx, dst_addr, io.read32(io.ctx, kHaltVectorAddr));
+			return Complete(c, env_word, 0, ccr, d0);
+		case kOpSetHv:
+			io.write32(io.ctx, kHaltVectorAddr, io.read32(io.ctx, dst_addr));
+			return Complete(c, env_word, 0, ccr, d0);
+		case kOpTestXcp:
+		{
+			const uint16_t index = io.read16(io.ctx, dst_addr);
+			io.write8(io.ctx, dst_addr, index < 5 && (env_word & (kExcInvalid << index)) != 0 ? 1 : 0);
+			return Complete(c, env_word, 0, ccr, d0);
+		}
+		case kOpSetXcp:
+		{
+			// stimulates the exception: its flag is set and, if its halt is enabled, the halt is taken
+			const uint16_t index = io.read16(io.ctx, dst_addr);
+			const uint16_t flag = index < 5 ? static_cast<uint16_t>(kExcInvalid << index) : 0;
+			return Complete(c, env_word | flag, flag, ccr, d0);
+		}
+		case kOpProcEntry:
+			io.write16(io.ctx, dst_addr, env_word);
+			return Complete(c, 0, 0, ccr, d0);
+		case kOpProcExit:
+		{
+			// the environment passed, with the exceptions that the procedure raised, which are stimulated again
+			const uint16_t saved = env_word & kEnvFlagMask;
+			const uint16_t env_in = static_cast<uint16_t>(io.read16(io.ctx, dst_addr) & ~kEnvUnused);
+			return Complete(c, env_in | saved, saved, ccr, d0);
+		}
+		default:
+			break;
+	}
+
+	const bool arithmetic = op == kOpAdd || op == kOpSub || op == kOpMul || op == kOpDiv || op == kOpSqrt;
 	FpuEnv env;
-	if (!ConfigureEnv(env_word, env))
+	if (!ConfigureEnv(arithmetic ? env_word : static_cast<uint16_t>(env_word & ~kEnvPrecMask), env))
 		return false;
 
-	bool is_unary = false;
 	bool write_dst = false;
 	bool write_src = false;
 	bool update_ccr = false;
 	bool update_d0 = false;
 	bool write_sgl = false;
 	bool write_dbl = false;
+	bool done = false;
 
 	uint32_t src_addr = 0;
 	MFloat80 res;
@@ -505,7 +672,6 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 		{
 			if (fmt != kFmtExt)
 				return false;
-			is_unary = true;
 			write_dst = true;
 			const MFloat80 dst = ReadExt(io, dst_addr);
 			res = (op == kOpNeg) ? -dst : dst.abs();
@@ -513,14 +679,30 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 		}
 		case kOpCopySgn:
 		{
-			if (fmt != kFmtExt)
-				return false;
+			// SRC receives its own value with the sign of DST; the formats are extended, double or single
 			src_addr = io.read32(io.ctx, sp + 10);
-			write_src = true;
-			const MFloat80 dst = ReadExt(io, dst_addr);
-			const MFloat80 src = ReadExt(io, src_addr);
-			const uint16_t se = static_cast<uint16_t>((src.signExp() & 0x7FFFu) | (dst.signExp() & 0x8000u));
-			res = MFloat80::fromBits(se, src.mantissa());
+			if (fmt == kFmtExt)
+			{
+				write_src = true;
+				const MFloat80 dst = ReadExt(io, dst_addr);
+				const MFloat80 src = ReadExt(io, src_addr);
+				const uint16_t se = static_cast<uint16_t>((src.signExp() & 0x7FFFu) | (dst.signExp() & 0x8000u));
+				res = MFloat80::fromBits(se, src.mantissa());
+			}
+			else if (fmt == kFmtDbl)
+			{
+				write_dbl = true;
+				next_dbl = (Read64(io, src_addr) & 0x7FFFFFFFFFFFFFFFULL) | (Read64(io, dst_addr) & 0x8000000000000000ULL);
+			}
+			else if (fmt == kFmtSgl)
+			{
+				write_sgl = true;
+				next_sgl = (io.read32(io.ctx, src_addr) & 0x7FFFFFFFu) | (io.read32(io.ctx, dst_addr) & 0x80000000u);
+			}
+			else
+			{
+				return false;
+			}
 			break;
 		}
 		case kOpSqrt:
@@ -530,7 +712,6 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 		{
 			if (fmt != kFmtExt)
 				return false;
-			is_unary = true;
 			write_dst = true;
 			const MFloat80 dst = ReadExt(io, dst_addr);
 			if (op == kOpSqrt)
@@ -590,13 +771,72 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 			}
 			break;
 		}
+		case kOpZ2X:
+		{
+			// DST (extended) := SRC, of any format; an extended source is copied as it is
+			src_addr = io.read32(io.ctx, sp + 10);
+			write_dst = true;
+			if (fmt == kFmtExt)
+			{
+				res = ReadExt(io, src_addr);
+				break;
+			}
+			if (!DecodeSrc(io, env, src_addr, fmt, res))
+				return false;
+			break;
+		}
+		case kOpX2Z:
+		{
+			// DST (any format) := SRC (extended); the stored value is rounded by the rounding direction, not the precision
+			src_addr = io.read32(io.ctx, sp + 10);
+			if (!StoreFormat(io, env, fmt, ReadExt(io, src_addr), dst_addr))
+				return false;
+			done = true;
+			break;
+		}
+		case kOpClass:
+		{
+			src_addr = io.read32(io.ctx, sp + 10);
+			int16_t cls;
+			if (!ClassOf(io, fmt, src_addr, cls))
+				return false;
+			io.write16(io.ctx, dst_addr, static_cast<uint16_t>(cls));
+			done = true;
+			break;
+		}
+		case kOpX2Dec:
+		{
+			// DST (decimal record) := SRC according to SRC2 (decform); the pushes are SRC2, SRC, DST
+			src_addr = io.read32(io.ctx, sp + 10);
+			const uint32_t form_addr = io.read32(io.ctx, sp + 14);
+			MFloat80 src;
+			if (!DecodeSrc(io, env, src_addr, fmt, src))
+				return false;
+			if (BinaryToDecimal(io, src, dst_addr, form_addr))
+				env.raiseFlags(FloatFlags::INEXACT);
+			done = true;
+			break;
+		}
+		case kOpDec2X:
+		{
+			// DST (any format) := SRC (decimal record); the value is rounded once, to the precision of a narrower destination
+			src_addr = io.read32(io.ctx, sp + 10);
+			if (fmt != kFmtExt && fmt != kFmtDbl && fmt != kFmtSgl && fmt != kFmtInt && fmt != kFmtLng && fmt != kFmtCmp)
+				return false;
+			env.setPrecision(fmt == kFmtDbl ? Precision::DOUBLE : fmt == kFmtSgl ? Precision::SINGLE : Precision::EXTENDED);
+			const MFloat80 v = DecimalToBinary(io, env, src_addr);
+			env.setPrecision(Precision::EXTENDED);
+			if (!StoreFormat(io, env, fmt, v, dst_addr))
+				return false;
+			done = true;
+			break;
+		}
 		default:
 			return false;
 	}
+	(void) done;
 
 	const uint16_t raised = MapRaisedFlags(env.flags());
-	if (((raised >> 8) & (env_word & kEnvHaltMask)) != 0)
-		return false;
 
 	if (write_dst)
 		WriteExt(io, dst_addr, res);
@@ -607,14 +847,23 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 	else if (write_dbl)
 		Write64(io, src_addr, next_dbl);
 
-	if (raised != 0)
-		io.write16(io.ctx, kSaneEnvAddr, static_cast<uint16_t>(env_word | raised));
-	if (update_ccr)
-		ccr = next_ccr;
-	if (update_d0)
-		d0 = (d0 & 0xFFFF0000u) | static_cast<uint16_t>(quo7);
+	return Complete(c, static_cast<uint16_t>(env_word | raised), raised, update_ccr ? next_ccr : ccr,
+		update_d0 ? ((d0 & 0xFFFF0000u) | static_cast<uint16_t>(quo7)) : d0);
+}
 
-	sp += is_unary ? 10u : 14u;
-	pc = ret;
+// The return of the halt handler into the package (the engine's halt-return stub): the registers are restored from
+// the MISC record, and the caller's frame is popped as the interrupted call would have.
+bool m68k_sane_halt_return(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& ccr, uint32_t& d0)
+{
+	const uint32_t misc = sp;
+	const uint16_t pack = io.read16(io.ctx, misc + 8);
+	const uint16_t nargs = io.read16(io.ctx, misc + 10);
+	if ((pack != m68k_sane::kPackFp && pack != m68k_sane::kPackElems && pack != m68k_sane::kPackDecStr) || nargs > 3)
+		return false;
+	const uint32_t frame = misc + 12;
+	ccr = static_cast<uint8_t>(io.read16(io.ctx, misc + 2));
+	d0 = io.read32(io.ctx, misc + 4);
+	pc = io.read32(io.ctx, frame);
+	sp = frame + 6u + 4u * nargs;
 	return true;
 }

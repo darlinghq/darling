@@ -537,6 +537,29 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	return why;
 }
 
+/* The traps that the engine serves itself (libdarling-m68k): the three SANE packages, FP68K (_Pack4), Elems68K (_Pack5) and DecStr68K
+   (_Pack7), and the stub that a SANE halt handler returns to, which the engine reaches only through the halt frame it builds: the stub
+   of exception vector 0, the initial stack pointer of a reset, which an application never takes. A package call that the engine does
+   not serve (a selector of the Binary-Decimal Conversion Package, say) goes on to the stub's native handler. */
+static void bind_engine_stubs(struct run *r)
+{
+	const struct classic_image *img = &r->l->img;
+	uint32_t n;
+
+	for (n = 1; n < img->nstubs; n++) {
+		const struct classic_stub *st = &img->stubs[n];
+
+		if (st->kind == CLASSIC_STUB_VECTOR && st->index == 0)
+			m68k_set_stub(r->ctx, n, M68K_STUB_SANE_HALT);
+		else if (st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack4"))
+			m68k_set_stub(r->ctx, n, M68K_STUB_PACK4);
+		else if (st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack5"))
+			m68k_set_stub(r->ctx, n, M68K_STUB_PACK5);
+		else if (st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack7"))
+			m68k_set_stub(r->ctx, n, M68K_STUB_PACK7);
+	}
+}
+
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
 	struct run r = { .l = l, .host = host, .err = err, .path = path, .main_thread = pthread_self() };
@@ -563,6 +586,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		m68k_destroy(r.ctx);
 		return CLASSIC_EXIT_FAILURE;
 	}
+	bind_engine_stubs(&r);
 	start_registers(&r);
 	l->env.call68k = run_call68k;
 	l->env.call_ctx = &r;
