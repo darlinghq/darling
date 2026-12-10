@@ -9,6 +9,7 @@
 
 #include "classic_be.h"
 #include "classic_glue.h"
+#include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
 #include "classic_reshandle.h"
@@ -27,6 +28,8 @@ CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
+CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
+CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -221,8 +224,40 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 	return 1;
 }
 
-void classic_windows_bind(const struct classic_glue_env *env)
+/* ---- The Window Manager port and the desktop ---- */
+
+static uint8_t *low_memory;
+
+static void put_global(const char *name, void *value)
+{
+	uint32_t at;
+
+	if (low_memory && classic_lowmem_address(name, 4, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
+		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
+}
+
+/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
+   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
+   WMgrPort names it from then on. */
+void classic_windows_init(void)
+{
+	put_global("GrayRgn", GetGrayRgn());
+}
+
+void classic_GetWMgrPort(void *port_out)
+{
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("GrayRgn", GetGrayRgn());
+	if (port_out)
+		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	wdef_env = env;
+	low_memory = low;
 	_HISetClassicWindowDefinitions((void *)wdef_resolve);
 }

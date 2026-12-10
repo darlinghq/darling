@@ -5167,4 +5167,159 @@ void _HIWindowPaintBehind(WindowRef start, RgnHandle clobbered)
 	_HIWindowPaintOne(NULL, clobbered);
 }
 
+// The Window Manager port (GetWMgrPort): a port that occupies all of the main screen (Macintosh Toolbox Essentials, Window
+// Manager, "GetWMgrPort"), in which the classic Window Manager draws what is outside the windows: the bounds of the main device,
+// made when it is first asked for; its visible region is the desktop (GrayRgn: the screen less the menu bar) and its clipping region is wide open
+// until ClipAbove sets it. Its pixels are its own: the screen is composited from the windows' ports and the desktop by
+// HIToolbox (ClassicScreen.c), or by the window system, so what a program draws there is not seen.
+static CGrafPtr g_wmgrPort;
+
+void _HIWindowGetWMgrPort(GrafPtr* wPort)
+{
+	if (!wPort)
+		return;
+	if (!g_wmgrPort)
+	{
+		GDHandle device = GetMainDevice();
+		PixMapHandle pixels = device ? (*device)->gdPMap : NULL;
+		GWorldPtr world = NULL;
+
+		if (pixels && *pixels)
+		{
+			Rect bounds = (*device)->gdRect;
+
+			// one bit a pixel: the pixels are in the program's heap, and nothing shows them
+			if (NewGWorld(&world, 1, &bounds, NULL, NULL, 0) != noErr)
+				world = NULL;
+		}
+		if (world)
+		{
+			RgnHandle wide = NewRgn();
+
+			SetPortVisibleRegion(world, GetGrayRgn());
+			if (wide)
+			{
+				SetRectRgn(wide, -32767, -32767, 32767, 32767);
+				SetPortClipRegion(world, wide);
+				DisposeRgn(wide);
+			}
+			g_wmgrPort = world;
+		}
+	}
+	*wPort = (GrafPtr) g_wmgrPort;
+}
+
+// ClipAbove: the clipping region of the Window Manager port becomes the part of the desktop that is in its clipping region, less the
+// structure of every shown window in front of the window (Macintosh Toolbox Essentials, Window Manager, "ClipAbove"). The port's
+// coordinates are global ones.
+void _HIWindowClipAbove(WindowRef window)
+{
+	GrafPtr port = NULL;
+	RgnHandle clip, one;
+
+	if (!IsValidWindowPtr(window))
+		return;
+	_HIWindowGetWMgrPort(&port);
+	if (!port || !(clip = NewRgn()))
+		return;
+	if (!(one = NewRgn()))
+	{
+		DisposeRgn(clip);
+		return;
+	}
+	GetPortClipRegion((CGrafPtr) port, clip);
+	SectRgn(clip, GetGrayRgn(), clip);
+	for (WindowRef w = GetWindowList(); w && w != window; w = GetNextWindow(w))
+	{
+		if (!w->visible || w->collapsed || w->appHidden)
+			continue;
+		Rect structure = structureOf(w);
+
+		RectRgn(one, &structure);
+		DiffRgn(clip, one, clip);
+	}
+	SetPortClipRegion((CGrafPtr) port, clip);
+	DisposeRgn(one);
+	DisposeRgn(clip);
+}
+
+// SaveOld and DrawNew (Macintosh Toolbox Essentials, Window Manager): SaveOld keeps the window's structure and content regions (the
+// global variables OldStructure and OldContent of the classic Window Manager); DrawNew erases what is in the old or the new state but
+// not both, (OldStructure XOR NewStructure) UNION (OldContent XOR NewContent), that is, paints the windows behind and the desktop
+// there again, the window's own frame included, and, with update, also updates it: the part of the window's content in it goes into
+// the window's update region. A DrawNew without a SaveOld does nothing.
+static RgnHandle g_oldStructure, g_oldContent;
+static WindowRef g_oldWindow;
+
+static void windowRegions(WindowRef window, RgnHandle structure, RgnHandle content)
+{
+	Rect r = structureOf(window);
+
+	if (window->visible && !window->collapsed && !window->appHidden)
+	{
+		RectRgn(structure, &r);
+		RectRgn(content, &window->content);
+	}
+	else
+	{
+		SetEmptyRgn(structure);
+		SetEmptyRgn(content);
+	}
+}
+
+void _HIWindowSaveOld(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return;
+	if (!g_oldStructure)
+		g_oldStructure = NewRgn();
+	if (!g_oldContent)
+		g_oldContent = NewRgn();
+	if (!g_oldStructure || !g_oldContent)
+		return;
+	windowRegions(window, g_oldStructure, g_oldContent);
+	g_oldWindow = window;
+}
+
+void _HIWindowDrawNew(WindowRef window, Boolean update)
+{
+	RgnHandle structure, content, erased;
+
+	if (!IsValidWindowPtr(window) || window != g_oldWindow)
+		return;
+	g_oldWindow = NULL;
+	structure = NewRgn();
+	content = NewRgn();
+	erased = NewRgn();
+	if (structure && content && erased)
+	{
+		windowRegions(window, structure, content);
+		XorRgn(g_oldStructure, structure, structure);
+		XorRgn(g_oldContent, content, content);
+		UnionRgn(structure, content, erased);
+		if (!EmptyRgn(erased))
+		{
+			// the windows behind and the desktop; then the window itself, whose content is only updated when asked
+			_HIWindowPaintBehind(GetNextWindow(window), erased);
+			_HIWindowCalcVisBehind(window, erased);
+			if (update)
+				_HIWindowPaintOne(window, erased);
+			else if (window->screen)
+			{
+				Rect area, frame = structureOf(window);
+
+				GetRegionBounds(erased, &area);
+				if (SectRect(&area, &frame, &area))
+					_HIClassicScreenInvalidate(&area);
+			}
+		}
+	}
+	if (structure)
+		DisposeRgn(structure);
+	if (content)
+		DisposeRgn(content);
+	if (erased)
+		DisposeRgn(erased);
+}
+
 #endif
