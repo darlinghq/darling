@@ -628,6 +628,8 @@ SystemUIMode GetSystemUIMode(SystemUIOptions* outOptions)
 
 void FlashMenuBar(MenuID menuID)
 {
+	if (_HIFlashMenuBarOnScreen(menuID))
+		return;
 	// The title is highlighted for the moment of the flash, which no one can see between two calls
 	_HIRedrawMenuBar();
 }
