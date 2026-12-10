@@ -35,7 +35,7 @@
 
 // A texture of the cache's Metal device that is made of an IOSurface plane of the pixel buffer,
 // so it shows the pixel buffer's memory and not a copy. Pixel buffers that are not backed by an
-// IOSurface cannot be used: they fail with kCVReturnPixelBufferNotMetalCompatible.
+// IOSurface cannot be used: they fail with kCVReturnError (macOS 26.1).
 
 const CFStringRef kCVMetalTextureUsage = CFSTR("MetalTextureUsage");
 const CFStringRef kCVMetalTextureStorageMode = CFSTR("MetalTextureStorageMode");
@@ -178,14 +178,21 @@ CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef allocator,
     size_t planes = CVPixelBufferGetPlaneCount(pb);
     if (planes == 0 ? planeIndex != 0 : planeIndex >= planes)
         return kCVReturnInvalidArgument;
+
+    // macOS 26.1: argument errors (including the plane index) leave *textureOut untouched; every later
+    // failure sets it to NULL.
+    *textureOut = NULL;
+
     size_t planeWidth = planes ? CVPixelBufferGetWidthOfPlane(pb, planeIndex) : CVPixelBufferGetWidth(pb);
     size_t planeHeight = planes ? CVPixelBufferGetHeightOfPlane(pb, planeIndex) : CVPixelBufferGetHeight(pb);
+    // macOS 26.1 reports a bad size as not Metal compatible, not as an invalid argument.
     if (width == 0 || height == 0 || width > planeWidth || height > planeHeight)
-        return kCVReturnInvalidArgument;
+        return kCVReturnPixelBufferNotMetalCompatible;
 
+    // macOS 26.1: a pixel buffer without an IOSurface is the generic kCVReturnError.
     IOSurfaceRef surface = CVPixelBufferGetIOSurface(pb);
     if (surface == NULL)
-        return kCVReturnPixelBufferNotMetalCompatible;
+        return kCVReturnError;
 
     MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:(MTLPixelFormat)pixelFormat
                                                                                      width:width
