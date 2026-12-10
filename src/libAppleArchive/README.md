@@ -73,9 +73,10 @@ returns the number of entries transferred. It borrows both streams.
 Check both the process result and the output close result. Close the output,
 decoder, decompressor (if present), and original source separately.
 
-The sink supports directories and regular files with exactly one DAT blob.
-It restores ordinary permission bits and modification times. An empty
-directory path or `.` is a root marker and leaves destination metadata
+The sink supports directories, regular files with exactly one DAT blob, and
+one optional XAT blob per entry. It restores ordinary permission bits and
+modification times. An empty directory path or `.` is a root marker. The
+decoder validates its XAT blob and leaves the caller's destination metadata
 alone. Parents must already exist or be created by an earlier directory
 entry. Existing leaf files and directory entries are rejected. Directory
 permissions and modification times are applied in reverse creation order
@@ -95,13 +96,23 @@ the caller's control. The portable descriptor walk does not prevent an
 unrelated process with directory write access from moving an opened
 subdirectory while extraction is in progress.
 
-The sink rejects XAT/ACL and other non-DAT blobs, special permission bits,
-nonzero file flags, link entries and link/clone clusters, and special
-filesystem entries. Ownership, access time, creation time, and hash
-verification are outside this subset. The output's `AA_FLAG_IGNORE_EPERM`
-handles EPERM from the supported metadata syscalls. It leaves unsupported
-metadata and filesystem creation failures visible. Multiworker extraction
-and output callbacks are unsupported.
+XAT restoration follows the SDK's `AAEntryXATBlob.h` record format. The sink
+buffers and validates each complete blob before making descriptor-based
+`fsetxattr` calls. Attribute names and values are passed through unchanged.
+A blob is limited to 64 MiB. Regular files are published only after both DAT
+and XAT have completed, in the order declared in the header. Directory
+xattrs go to the opened directory descriptor after the blob validates,
+before deferred permission and modification-time updates. An OS failure
+during restoration can leave earlier attributes on a newly created
+directory.
+
+The output's `AA_FLAG_IGNORE_EPERM` suppresses only EPERM from supported
+metadata syscalls. Malformed blobs and other filesystem errors, including
+EACCES and ENOTSUP, still fail. The sink rejects ACLs and other unsupported
+blobs, special permission bits, nonzero file flags, links, link/clone
+clusters, and special filesystem entries. Ownership, access time, creation
+time, hash verification, multiworker extraction and output callbacks are
+outside this subset.
 
 Process callbacks receive the SDK's `AA_ENTRY_MESSAGE_PROCESS_EXCLUDE`
 message with the current path and header before the entry reaches the sink.
@@ -181,22 +192,26 @@ native macOS entry-decoder runtime test was performed.
 
 ### Extraction fixture verification
 
-`tests/applearchive-extraction.c` accepts a fresh scratch directory and,
-optionally, two absolute fixture paths. Use the existing pinned
-`applearchive-cleanroom` fixtures to exercise both the rejection of
-unsupported metadata and successful extraction through PBZE, AA01, and the
-filesystem sink.
+`tests/applearchive-extraction.c` accepts a fresh scratch directory and
+the absolute path to the unmodified Apple-generated `hello-lzfse.aar`
+fixture at `applearchive-cleanroom` commit `4229d4a8`. An optional third
+argument accepts the previous projection without XAT as a regression case.
 
 ```sh
-python3 tests/applearchive-project-fixture.py /absolute/fixtures/hello-raw.aar /absolute/scratch/hello-no-xat.pbze
-/absolute/build/applearchive-extraction "$(mktemp -d)" /absolute/fixtures/hello-lzfse.aar /absolute/scratch/hello-no-xat.pbze
+/absolute/build/applearchive-extraction "$(mktemp -d)" /absolute/fixtures/hello-lzfse.aar
 ```
 
-The projection verifies the raw fixture digest, strips the three XAT
-fields and corresponding payloads, and wraps the remaining Apple-generated
-records in a stored PBZE block. It preserves the file data, paths, modes, and
-times. The original LZFSE fixture is used as a negative test and is expected
-to fail with unsupported metadata. The synthetic suite covers wrong blob
-order, aborted and truncated transfers, selection, link and traversal
-rejection, a destination basename collision at publish time, and deferred
-metadata after directory replacement.
+The original fixture has one `com.apple.provenance` attribute on the
+directory and on each of its two files. The test verifies the exact
+11-byte value, file contents, and supported filesystem metadata. On Linux,
+compile the extraction test with `-DAA_TEST_WRAP_FSETXATTR` and link with
+`-Wl,--wrap=fsetxattr`. The test wrapper checks all three original
+provenance writes and models an EPERM denial for that Darwin attribute.
+Other attributes use real Linux descriptor-based xattr calls by default.
+The host tests also inject EPERM, EACCES, ENOTSUP and EINVAL to verify the
+error policy independently of filesystem configuration.
+
+The synthetic suite covers both DAT/XAT orders, split and malformed blobs,
+directory and file attributes, directory replacement, and failed or
+incomplete writes. The fixture projection remains available through
+`tests/applearchive-project-fixture.py`.

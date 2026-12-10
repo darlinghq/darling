@@ -3,6 +3,7 @@
 
 #include "archive_stream.h"
 #include "header.h"
+#include "xat.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -15,6 +16,8 @@
 
 #define DIRECTORY_OPEN_FLAGS (O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
 #define STAGED_FILE "entry"
+/* XAT values are applied from memory after the complete blob is validated. */
+#define MAX_XAT_SIZE (UINT64_C(64) * 1024 * 1024)
 
 struct entry_attributes {
 	mode_t mode;
@@ -30,6 +33,11 @@ struct directory_entry {
 	char path[];
 };
 
+struct extract_blob {
+	AAFieldKey key;
+	uint64_t size;
+};
+
 struct extract_stream {
 	struct AAArchiveStream_impl base;
 	AAFlagSet flags;
@@ -37,11 +45,17 @@ struct extract_stream {
 	int staging;
 	int file;
 	int parent;
+	int xat_directory;
 	char staging_name[sizeof(".darling-aa-") + 32];
 	char *leaf;
 	struct directory_entry *directories;
 	struct entry_attributes attributes;
+	struct extract_blob blobs[2];
+	size_t blob_count;
+	size_t next_blob;
 	uint64_t remaining;
+	uint8_t *xat;
+	size_t xat_capacity;
 	bool staged_file_exists;
 };
 
@@ -87,7 +101,7 @@ static int open_parent(struct extract_stream *stream, char *path, char **leaf)
 }
 
 static int read_entry_attributes(AAHeader header, bool directory, struct entry_attributes *attributes,
-    uint64_t *size)
+    struct extract_blob *blobs, size_t *blob_count)
 {
 	static const AAFieldKey unsupported[] = {
 		{ .skey = "LNK" }, { .skey = "HLC" }, { .skey = "CLC" }, { .skey = "SLC" },
@@ -99,16 +113,24 @@ static int read_entry_attributes(AAHeader header, bool directory, struct entry_a
 		}
 	}
 	bool has_data = false;
+	bool has_xat = false;
 	for (uint32_t i = 0; i < header->data->field_count; ++i) {
 		const struct aa_field *field = &header->data->fields[i];
 		if (field->type != AA_FIELD_TYPE_BLOB)
 			continue;
-		if (directory || has_data || field->key.ikey != AA_FIELD_DAT.ikey) {
+		if (!directory && !has_data && field->key.ikey == AA_FIELD_DAT.ikey) {
+			has_data = true;
+		} else if (!has_xat && field->key.ikey == AA_FIELD_XAT.ikey) {
+			if (field->blob_size > MAX_XAT_SIZE) {
+				errno = EFBIG;
+				return -1;
+			}
+			has_xat = true;
+		} else {
 			errno = ENOTSUP;
 			return -1;
 		}
-		*size = field->blob_size;
-		has_data = true;
+		blobs[(*blob_count)++] = (struct extract_blob){ field->key, field->blob_size };
 	}
 	if (!directory && !has_data) {
 		errno = ENOTSUP;
@@ -151,24 +173,29 @@ static int apply_attributes(struct extract_stream *stream, int fd,
 }
 
 static int record_directory(struct extract_stream *stream, int parent, const char *path,
-    const char *leaf, const struct entry_attributes *attributes)
+    const char *leaf, const struct entry_attributes *attributes, bool has_xat)
 {
 	struct directory_entry *entry = malloc(sizeof(*entry) + strlen(path) + 1);
 	if (!entry)
 		return -1;
 
+	int fd = -1;
+	int error;
 	struct stat created;
-	if (mkdirat(parent, leaf, 0700) < 0 || fstatat(parent, leaf, &created, AT_SYMLINK_NOFOLLOW) < 0) {
-		int error = errno;
-		free(entry);
-		errno = error;
-		return -1;
+	if (mkdirat(parent, leaf, 0700) < 0)
+		goto failure;
+	if (has_xat) {
+		fd = openat(parent, leaf, DIRECTORY_OPEN_FLAGS);
+		if (fd < 0 || fstat(fd, &created) < 0)
+			goto failure;
+	} else if (fstatat(parent, leaf, &created, AT_SYMLINK_NOFOLLOW) < 0) {
+		goto failure;
 	}
 	if (!S_ISDIR(created.st_mode)) {
-		free(entry);
 		errno = ENOTDIR;
-		return -1;
+		goto failure;
 	}
+	stream->xat_directory = fd;
 	entry->device = created.st_dev;
 	entry->inode = created.st_ino;
 	entry->attributes = *attributes;
@@ -176,6 +203,14 @@ static int record_directory(struct extract_stream *stream, int parent, const cha
 	entry->next = stream->directories;
 	stream->directories = entry;
 	return 0;
+
+failure:
+	error = errno;
+	if (fd >= 0)
+		close(fd);
+	free(entry);
+	errno = error;
+	return -1;
 }
 
 static int open_staging(struct extract_stream *stream)
@@ -200,7 +235,7 @@ static int open_staging(struct extract_stream *stream)
 	return -1;
 }
 
-static int begin_file(struct extract_stream *stream, int parent, const char *leaf, uint64_t size,
+static int begin_file(struct extract_stream *stream, int parent, const char *leaf,
     const struct entry_attributes *attributes)
 {
 	struct stat existing;
@@ -220,7 +255,6 @@ static int begin_file(struct extract_stream *stream, int parent, const char *lea
 		return -1;
 	stream->staged_file_exists = true;
 	stream->parent = parent;
-	stream->remaining = size;
 	stream->attributes = *attributes;
 	return 0;
 }
@@ -228,7 +262,7 @@ static int begin_file(struct extract_stream *stream, int parent, const char *lea
 static int extract_write_header(AAArchiveStream base, AAHeader header)
 {
 	struct extract_stream *stream = (struct extract_stream *)base;
-	if (stream->staged_file_exists) {
+	if (stream->next_blob < stream->blob_count) {
 		errno = EINVAL;
 		return -1;
 	}
@@ -247,36 +281,44 @@ static int extract_write_header(AAArchiveStream base, AAHeader header)
 	}
 	bool directory = type == 'D';
 	struct entry_attributes attributes = {0};
-	uint64_t size = 0;
-	if (read_entry_attributes(header, directory, &attributes, &size) < 0)
+	struct extract_blob blobs[2];
+	size_t blob_count = 0;
+	if (read_entry_attributes(header, directory, &attributes, blobs, &blob_count) < 0)
 		return -1;
 
 	char *path = aa_archive_entry_path(header);
 	if (!path)
 		return -1;
-	if (directory && (!*path || strcmp(path, ".") == 0)) {
-		free(path);
-		return 0;
-	}
+	/* The root marker borrows the destination and leaves its metadata alone. */
+	if (!directory || (*path && strcmp(path, ".") != 0)) {
+		char *leaf;
+		int parent = open_parent(stream, path, &leaf);
+		if (parent < 0) {
+			int error = errno;
+			free(path);
+			errno = error;
+			return -1;
+		}
 
-	char *leaf;
-	int parent = open_parent(stream, path, &leaf);
-	if (parent < 0) {
-		free(path);
-		return -1;
+		int result = directory ? record_directory(stream, parent, path, leaf, &attributes,
+		    blob_count != 0) : begin_file(stream, parent, leaf, &attributes);
+		int error = errno;
+		if (directory || result < 0)
+			close(parent);
+		if (result < 0) {
+			free(path);
+			stream->base.error = error;
+			errno = error;
+			return -1;
+		}
 	}
-
-	int result = directory ? record_directory(stream, parent, path, leaf, &attributes)
-		: begin_file(stream, parent, leaf, size, &attributes);
-	int error = errno;
-	if (directory || result < 0)
-		close(parent);
 	free(path);
-	if (result < 0) {
-		stream->base.error = error;
-		errno = error;
-	}
-	return result;
+
+	memcpy(stream->blobs, blobs, blob_count * sizeof(blobs[0]));
+	stream->blob_count = blob_count;
+	stream->next_blob = 0;
+	stream->remaining = blob_count ? blobs[0].size : 0;
+	return 0;
 }
 
 static int finish_file(struct extract_stream *stream)
@@ -301,10 +343,68 @@ static int finish_file(struct extract_stream *stream)
 	return close(parent);
 }
 
+static int write_file_data(int fd, const uint8_t *bytes, size_t count)
+{
+	while (count) {
+		ssize_t n = write(fd, bytes, count > SSIZE_MAX ? SSIZE_MAX : count);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			if (n == 0)
+				errno = EIO;
+			return -1;
+		}
+		bytes += n;
+		count -= (size_t)n;
+	}
+	return 0;
+}
+
+static int buffer_xat(struct extract_stream *stream, const void *bytes, size_t count)
+{
+	if (!count)
+		return 0;
+
+	size_t size = (size_t)stream->blobs[stream->next_blob].size;
+	size_t offset = size - (size_t)stream->remaining;
+	size_t end = offset + count;
+	if (end > stream->xat_capacity) {
+		size_t capacity = stream->xat_capacity ? 2 * stream->xat_capacity : 4096;
+		if (capacity < end)
+			capacity = end;
+		if (capacity > size)
+			capacity = size;
+		uint8_t *buffer = realloc(stream->xat, capacity);
+		if (!buffer)
+			return -1;
+		stream->xat = buffer;
+		stream->xat_capacity = capacity;
+	}
+	memcpy(stream->xat + offset, bytes, count);
+	return 0;
+}
+
+static int finish_xat(struct extract_stream *stream, size_t size)
+{
+	int fd = stream->file >= 0 ? stream->file : stream->xat_directory;
+	if (aa_apply_xat(fd, stream->xat, size, stream->flags) < 0)
+		return -1;
+	free(stream->xat);
+	stream->xat = NULL;
+	stream->xat_capacity = 0;
+	if (stream->xat_directory >= 0) {
+		int directory = stream->xat_directory;
+		stream->xat_directory = -1;
+		return close(directory);
+	}
+	return 0;
+}
+
 static int extract_write_blob(AAArchiveStream base, AAFieldKey key, const void *buffer, size_t count)
 {
 	struct extract_stream *stream = (struct extract_stream *)base;
-	if (stream->file < 0 || key.ikey != AA_FIELD_DAT.ikey) {
+	if (stream->next_blob >= stream->blob_count
+	    || key.ikey != stream->blobs[stream->next_blob].key.ikey) {
 		errno = EINVAL;
 		return -1;
 	}
@@ -313,21 +413,21 @@ static int extract_write_blob(AAArchiveStream base, AAFieldKey key, const void *
 		return -1;
 	}
 
-	const uint8_t *bytes = buffer;
-	while (count) {
-		ssize_t n = write(stream->file, bytes, count > SSIZE_MAX ? SSIZE_MAX : count);
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0) {
-			if (n == 0)
-				errno = EIO;
-			goto failure;
-		}
-		bytes += n;
-		count -= (size_t)n;
-		stream->remaining -= (size_t)n;
-	}
-	if (!stream->remaining && finish_file(stream) < 0)
+	bool xat = key.ikey == AA_FIELD_XAT.ikey;
+	int result = xat ? buffer_xat(stream, buffer, count) : write_file_data(stream->file, buffer, count);
+	if (result < 0)
+		goto failure;
+
+	stream->remaining -= count;
+	if (stream->remaining)
+		return 0;
+	if (xat && finish_xat(stream, (size_t)stream->blobs[stream->next_blob].size) < 0)
+		goto failure;
+
+	++stream->next_blob;
+	if (stream->next_blob < stream->blob_count)
+		stream->remaining = stream->blobs[stream->next_blob].size;
+	else if (stream->file >= 0 && finish_file(stream) < 0)
 		goto failure;
 	return 0;
 
@@ -373,12 +473,14 @@ static int extract_close(AAArchiveStream base)
 {
 	struct extract_stream *stream = (struct extract_stream *)base;
 	int error = aa_archive_stream_check(base) < 0 ? errno : 0;
-	if (!error && stream->staged_file_exists)
+	if (!error && stream->next_blob < stream->blob_count)
 		error = EIO;
 
 	if (stream->file >= 0 && close(stream->file) < 0 && !error)
 		error = errno;
 	if (stream->staged_file_exists && unlinkat(stream->staging, STAGED_FILE, 0) < 0 && !error)
+		error = errno;
+	if (stream->xat_directory >= 0 && close(stream->xat_directory) < 0 && !error)
 		error = errno;
 	if (stream->parent >= 0 && close(stream->parent) < 0 && !error)
 		error = errno;
@@ -398,6 +500,7 @@ static int extract_close(AAArchiveStream base)
 	if (close(stream->root) < 0 && !error)
 		error = errno;
 	free(stream->leaf);
+	free(stream->xat);
 	free(stream);
 	if (error) {
 		errno = error;
@@ -440,5 +543,6 @@ AAArchiveStream AAExtractArchiveOutputStreamOpen(const char *dir, void *msg_data
 	stream->staging = -1;
 	stream->file = -1;
 	stream->parent = -1;
+	stream->xat_directory = -1;
 	return &stream->base;
 }

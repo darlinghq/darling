@@ -13,6 +13,7 @@ add_darling_library(AppleArchive SHARED
 	archive_stream.c
 	decode_stream.c
 	extract_stream.c
+	xat.c
 )
 target_include_directories(AppleArchive PRIVATE include)
 target_link_libraries(AppleArchive system compression)
