@@ -195,6 +195,32 @@ static const char *call_68k_direct(const struct cfm_bridge_env *env, const uint3
 	return env->m68k->call_direct(env->m68k->ctx, args, result);
 }
 
+/* CFBundleGetFunctionPointerForName: Darling's CFBundle gives the address of a Mach-O function's code, and a program of CarbonLib
+   that looks Carbon's functions up by name (QueryCSV does, for at least 40) calls what it gets through the address of a transition
+   vector, as it would a pointer in its own fragment. So the pointer is returned as a vector {code, 0} (cfm_vectors.h); NULL stays NULL
+   (GUESS V1). */
+static const char *bundle_function_pointer(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	static const char name[] = "CFBundleGetFunctionPointerForName";
+	const struct cfm_library_group *group = cfm_library_group("CarbonLib");
+	uint32_t call[CFM_INVOKE_ARGS], function, code;
+
+	if (env->call == NULL || env->host == NULL || env->vectors == NULL)
+		return "CFBundleGetFunctionPointerForName: this environment has no way to call code, no host or no transition vectors";
+	if (group == NULL || !cfm_lookup_in_group(env->host, group, name, &function))
+		return "CFBundleGetFunctionPointerForName: the Mach-O function cannot be found";
+	memcpy(call, args, sizeof call);
+	code = env->call(env->ctx, function, call);
+	if (code == 0) {
+		*result = 0;
+		return NULL;
+	}
+	if (!cfm_vector_of(env->vectors, env->host, code, result))
+		return "CFBundleGetFunctionPointerForName: no memory for a transition vector";
+	return NULL;
+}
+
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
 	{ "InterfaceLib", "InitFonts", nothing_to_do },
@@ -210,6 +236,7 @@ static const struct cfm_bridge_routine routines[] = {
 	   SetPortDialogPort are Carbon calls, from CarbonLib. */
 	{ "InterfaceLib", "SetPort", set_port },
 	{ "InterfaceLib", "SetGWorld", set_gworld },
+	{ "CarbonLib", "CFBundleGetFunctionPointerForName", bundle_function_pointer },
 	{ "CarbonLib", "SetPort", set_port },
 	{ "CarbonLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
