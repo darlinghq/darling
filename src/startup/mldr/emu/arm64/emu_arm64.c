@@ -40,7 +40,7 @@
 
 #define BACKEND_LIB "libdarling-dynarmic.so"
 
-static struct emu_arm64_vm guest_vm;
+static struct emu_arm64_vm guest_vm = EMU_ARM64_VM_INITIALIZER;
 
 void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
 {
@@ -52,43 +52,18 @@ void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
 
 static bool read_guest(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
-	if (!emu_arm64_vm_access(context, address, size, execute ? PROT_EXEC : PROT_READ))
-		return false;
-	// These are ranges mapped by the loader, with guest and host VAs equal.
-	// An x86-64 executable mapping is also readable by the host CPU.
-	memcpy(data, (const void*)(uintptr_t)address, size);
-	return true;
+	return emu_arm64_vm_read(context, address, data, size, execute);
 }
 
 static bool write_guest(void* context, uint64_t address, const void* data, size_t size)
 {
-	if (!emu_arm64_vm_access(context, address, size, PROT_WRITE))
-		return false;
-	memcpy((void*)(uintptr_t)address, data, size);
-	return true;
+	return emu_arm64_vm_write(context, address, data, size);
 }
 
 static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t address,
 	const void* expected, const void* replacement, size_t size)
 {
-	if (!size || (address & (size - 1)) || !emu_arm64_vm_access(context, address, size, PROT_READ | PROT_WRITE))
-		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
-#define EXCHANGE(type) do { \
-		type old_value, new_value; \
-		memcpy(&old_value, expected, sizeof(type)); \
-		memcpy(&new_value, replacement, sizeof(type)); \
-		return __atomic_compare_exchange_n((type*)(uintptr_t)address, &old_value, new_value, false, \
-			__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? DARLING_EMU_ARM64_EXCHANGED : DARLING_EMU_ARM64_MISMATCH; \
-	} while (0)
-	switch (size) {
-	case 1: EXCHANGE(uint8_t);
-	case 2: EXCHANGE(uint16_t);
-	case 4: EXCHANGE(uint32_t);
-	case 8: EXCHANGE(uint64_t);
-	case 16: EXCHANGE(__uint128_t);
-	default: return DARLING_EMU_ARM64_EXCHANGE_FAULT;
-	}
-#undef EXCHANGE
+	return emu_arm64_vm_exchange(context, address, expected, replacement, size);
 }
 
 uintptr_t emu_arm64_setup_commpage(void)

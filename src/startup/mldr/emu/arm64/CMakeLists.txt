@@ -32,4 +32,7 @@ set_tests_properties(mldr_dynarmic PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TAR
 
 add_executable(mldr_arm64_vm_test "${CMAKE_SOURCE_DIR}/tests/mldr/arm64_vm.c" emu_arm64_vm.c)
 target_include_directories(mldr_arm64_vm_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(mldr_arm64_vm_test PRIVATE -pthread)
+target_link_options(mldr_arm64_vm_test PRIVATE -pthread)
+target_link_libraries(mldr_arm64_vm_test PRIVATE atomic)
 add_test(NAME mldr_arm64_vm COMMAND mldr_arm64_vm_test)
