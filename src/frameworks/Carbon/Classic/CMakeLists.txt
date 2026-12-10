@@ -261,6 +261,13 @@ target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedan
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+# Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
+add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
+target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_windows PRIVATE classic_glue)
+add_test(NAME classic_windows COMMAND test_classic_windows)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
 # (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
