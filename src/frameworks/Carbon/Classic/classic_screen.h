@@ -11,7 +11,10 @@
    screen with others (MultiFinder) and keeps the windows of the window system; one that does not, or has no SIZE resource,
    was written for a Mac that it had to itself and gets the classic screen.
 
-   ClassicScreenSize (a string: "display", the default, or WIDTHxHEIGHT such as 640x480 or 512x342) is the size of the screen. */
+   ClassicScreenSize (a string: WIDTHxHEIGHT, 512x342 by default, the screen of the Macs those applications were written for, or
+   "display" for the main display's size) is the size of the screen that the application sees (screenBits, the main device,
+   the low-memory globals). ClassicScreenScale (1 to 4, 2 by default) is how many pixels of the host's window each of its pixels
+   takes, in either direction; a scale at which the screen does not fit the display is stepped down. */
 #ifndef CLASSIC_SCREEN_H
 #define CLASSIC_SCREEN_H
 
@@ -26,6 +29,11 @@
 #define CLASSIC_SCREEN_DOMAIN "org.darlinghq.classic"
 #define CLASSIC_SCREEN_KEY "ClassicScreen"
 #define CLASSIC_SCREEN_SIZE_KEY "ClassicScreenSize"
+#define CLASSIC_SCREEN_SCALE_KEY "ClassicScreenScale"
+#define CLASSIC_SCREEN_WIDTH 512
+#define CLASSIC_SCREEN_HEIGHT 342
+#define CLASSIC_SCREEN_SCALE 2
+#define CLASSIC_SCREEN_MAX_SCALE 4
 
 /* A setting the user made: unset, off or on */
 enum classic_setting { CLASSIC_SETTING_UNSET = -1, CLASSIC_SETTING_OFF = 0, CLASSIC_SETTING_ON = 1 };

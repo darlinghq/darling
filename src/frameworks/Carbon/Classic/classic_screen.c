@@ -70,7 +70,7 @@ struct routines {
 	char **(*get1_resource)(uint32_t type, int16_t id);
 	char **(*get1_ind_resource)(uint32_t type, int16_t index);
 	long (*handle_size)(char **handle);
-	int32_t (*screen_begin)(int16_t width, int16_t height, const char *title, const void *desk_pattern);
+	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern);
 };
 
 static int bind(struct routines *r, const struct cfm_host *host)
@@ -192,7 +192,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	enum classic_setting app = CLASSIC_SETTING_UNSET, global;
 	uint32_t creator;
 	uint16_t flags = 0;
-	int has_size, width = 0, height = 0;
+	int has_size, width = CLASSIC_SCREEN_WIDTH, height = CLASSIC_SCREEN_HEIGHT, scale = CLASSIC_SCREEN_SCALE, n;
 	char key[32], spec[32];
 	const void *v;
 
@@ -207,11 +207,21 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		return 0;
 	if ((v = copy_value(&r, CLASSIC_SCREEN_SIZE_KEY)) != NULL) {
 		if (r.type_id(v) != r.string_type() || !r.string_text(v, spec, sizeof spec, CF_UTF8)
-			|| !classic_screen_parse_size(spec, &width, &height))
-			width = height = 0;
+			|| !classic_screen_parse_size(spec, &width, &height)) {
+			width = CLASSIC_SCREEN_WIDTH;
+			height = CLASSIC_SCREEN_HEIGHT;
+		}
 		r.release(v);
 	}
-	if (r.screen_begin((int16_t)width, (int16_t)height, name, gray) != 0)
+	if ((v = copy_value(&r, CLASSIC_SCREEN_SCALE_KEY)) != NULL) {
+		if (r.type_id(v) == r.number_type() && r.number_value(v, CF_NUMBER_INT, &n) && n >= 1 && n <= CLASSIC_SCREEN_MAX_SCALE)
+			scale = n;
+		else if (r.type_id(v) == r.string_type() && r.string_text(v, spec, sizeof spec, CF_UTF8) && spec[0] >= '1'
+			&& spec[0] <= '0' + CLASSIC_SCREEN_MAX_SCALE && spec[1] == 0)
+			scale = spec[0] - '0';
+		r.release(v);
+	}
+	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0)
 		return 0;
 	{
 		uint8_t bar[2] = { 0, CLASSIC_MBAR_HEIGHT };

@@ -200,7 +200,7 @@ points:		.word 150, 200
 		.word 230, 320
 		.word 250, 80
 		.word 70, 200
-		.word 400, 500
+		.word 300, 450
 		.word 5, 5
 title_a:	.byte 5
 	.ascii "front"

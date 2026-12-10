@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
-"""Checks the result of the classic screen fixture (cscreen1): usage check_result.py RESULT WINDOWS MODE BACKEND.
-WINDOWS has the titles of the window system's windows, one per line; MODE is "screen" (the application must have the classic screen, of
-640x480 as the test sets it) or "windows" (each window is a window of the window system). Prints PASS or FAIL lines and exits 0 or 1."""
+"""Checks the result of the classic screen fixture (cscreen1): usage check_result.py RESULT WINDOWS MODE BACKEND SCREEN WINDOW.
+WINDOWS has the titles and sizes (WxH) of the window system's windows, one per line, separated by a tab; MODE is "screen" (the
+application must have the classic screen, SCREEN in size, shown in a window of the window system of WINDOW in size) or "windows"
+(each window is a window of the window system). Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
 
-path, windows, mode, backend = sys.argv[1:5]
+path, windows, mode, backend, screen_size, window_size = sys.argv[1:7]
 RECORD = 96
 A_RECT, B_RECT, C_RECT = (80, 100, 220, 300), (60, 60, 260, 400), (100, 140, 240, 340)
 IN_DESK, IN_MENU_BAR, IN_CONTENT, IN_DRAG = 0, 1, 3, 4
@@ -50,14 +51,16 @@ if mode == "screen" or backend != "wayland":
     expect_find(2, IN_CONTENT, b, "B's content")
     expect_find(3, IN_DRAG, a, "A's title bar")
 try:
-    titles = [l.strip() for l in open(windows).read().splitlines() if l.strip()]
+    lines = [l.split("\t") for l in open(windows).read().splitlines() if l.strip()]
 except OSError:
-    titles = []
+    lines = []
+titles = [l[0].strip() for l in lines]
+sizes = {l[0].strip(): l[1].strip() for l in lines if len(l) > 1}
 ours = sorted(t for t in titles if t in ("front", "mid", "back"))
 
 if mode == "screen":
-    if (width, height) != (640, 480):
-        bad.append("screenBits is %dx%d, not the 640x480 of the classic screen" % (width, height))
+    if "%dx%d" % (width, height) != screen_size:
+        bad.append("screenBits is %dx%d, not the %s of the classic screen" % (width, height, screen_size))
     if mbar != 20:
         bad.append("MBarHeight is %d, not 20" % mbar)
     if lst != (a, c, b, 0):
@@ -68,6 +71,8 @@ if mode == "screen":
         bad.append("the windows %s are windows of the window system" % ours)
     if titles and "cscreen1" not in titles:
         bad.append("no window of the window system is the screen (found %r)" % titles)
+    elif titles and sizes.get("cscreen1") != window_size:
+        bad.append("the screen's window is %s, not %s" % (sizes.get("cscreen1"), window_size))
     pixels = data[RECORD:]
     if row_bytes == 0 or len(pixels) < row_bytes * height:
         bad.append("the screen's pixels are %d bytes, not %d" % (len(pixels), row_bytes * height))
@@ -97,12 +102,12 @@ if mode == "screen":
         expect(150, A_RECT[1] - 1, "black", "the left edge of A's frame")
         expect(230, C_RECT[1] - 1, "black", "the left edge of C's frame")
         # the desk: the standard gray pattern, black where x + y is even
-        for y in range(400, 408):
-            for x in range(500, 508):
+        for y in range(300, 308):
+            for x in range(450, 458):
                 expect(y, x, "black" if (x + y) % 2 == 0 else "white", "the desk")
 else:
-    if (width, height) == (640, 480):
-        bad.append("screenBits is the 640x480 of the classic screen")
+    if "%dx%d" % (width, height) == screen_size:
+        bad.append("screenBits is the %s of the classic screen" % screen_size)
     if backend != "wayland" and ours != ["back", "front", "mid"]:
         bad.append("the windows of the window system are %r, not front, mid and back" % titles)
     if backend == "wayland" and ours and ours != ["back", "front", "mid"]:

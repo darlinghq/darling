@@ -12,7 +12,11 @@
 #   app-off     noflag, and ClassicScreen.CSC1 NO                           windows of the window system
 #   global-on   flag, and ClassicScreen YES                                 the classic screen
 #   global-off  nosize, and ClassicScreen NO                                windows of the window system
-# The test sets ClassicScreenSize to 640x480 and takes its settings away at the end. On the classic screen it checks the window list, the
+#   size640     nosize, and ClassicScreenSize 640x480                       a 640x480 screen; at scale 2 it is larger than a
+#                                                                           1024x768 display, so the scale steps down to 1
+#   scale1      nosize, and ClassicScreenScale 1                            a 512x342 screen in a 512x342 window
+# Without a size or scale setting the screen is 512x342 in a window of 1024x684 (scale 2): the display must be at least that
+# large. The test takes its settings away at the end. On the classic screen it checks the screen's size, the window's size, the window list, the
 # desk, the stacking of the windows and their frames in the screen's pixels, FindWindow at global points, the local origin of a window
 # and that the screen is the only window of the window system; with windows of the window system, that each window is one.
 # Needs a window system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland and swaymsg, in the environment).
@@ -35,8 +39,12 @@ case $CASE in
 	app-off) FLAGS=0000; KEY=ClassicScreen.CSC1; VALUE=NO; MODE=windows ;;
 	global-on) FLAGS=4000; KEY=ClassicScreen; VALUE=YES; MODE=screen ;;
 	global-off) FLAGS=none; KEY=ClassicScreen; VALUE=NO; MODE=windows ;;
+	size640) FLAGS=none; KEY=ClassicScreenSize; VALUE=640x480; MODE=screen; SCREEN=640x480; WINDOW=640x480 ;;
+	scale1) FLAGS=none; KEY=ClassicScreenScale; VALUE=1; MODE=screen; SCREEN=512x342; WINDOW=512x342 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
+SCREEN=${SCREEN:-512x342}
+WINDOW=${WINDOW:-1024x684}
 mkdir -p "$WORK"
 SIZE_FLAGS=$FLAGS HOLD_PASSES=${HOLD_PASSES:-100} "$HERE/build.sh" "$WORK" > /dev/null
 rm -f "$WORK/CSCR1.result" "$WORK/windows.txt"
@@ -44,10 +52,13 @@ cd "$WORK"
 # the settings of the case (any other setting of the domain stays, and can change the outcome)
 settings() {
 	if [ "$1" = set ]; then
-		darling shell defaults write $DOMAIN ClassicScreenSize 640x480 > /dev/null 2>&1 || return 1
-		[ -z "$KEY" ] || darling shell defaults write $DOMAIN "$KEY" -bool "$VALUE" > /dev/null 2>&1 || return 1
+		case $KEY in
+			'') ;;
+			ClassicScreenSize) darling shell defaults write $DOMAIN "$KEY" -string "$VALUE" > /dev/null 2>&1 || return 1 ;;
+			ClassicScreenScale) darling shell defaults write $DOMAIN "$KEY" -int "$VALUE" > /dev/null 2>&1 || return 1 ;;
+			*) darling shell defaults write $DOMAIN "$KEY" -bool "$VALUE" > /dev/null 2>&1 || return 1 ;;
+		esac
 	else
-		darling shell defaults delete $DOMAIN ClassicScreenSize > /dev/null 2>&1
 		[ -z "$KEY" ] || darling shell defaults delete $DOMAIN "$KEY" > /dev/null 2>&1
 	fi
 	return 0
@@ -64,17 +75,19 @@ if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
 	swaymsg -t get_tree 2> /dev/null | python3 -I -c '
 import json, sys
 def walk(n):
-    if n.get("pid") and n.get("name"): print(n["name"])
+    if n.get("pid") and n.get("name"): print("%s\t%dx%d" % (n["name"], n["window_rect"]["width"], n["window_rect"]["height"]))
     for k in ("nodes", "floating_nodes"):
         for c in n.get(k, []): walk(c)
 walk(json.load(sys.stdin))' > "$WORK/windows.txt"
 elif [ -n "${DISPLAY:-}" ]; then
 	ids=$(xprop -root _NET_CLIENT_LIST 2>/dev/null | sed -n 's/.*# //p' | tr -d ',')
 	for id in $ids; do
-		xprop -id "$id" _NET_WM_NAME 2>/dev/null | sed -n 's/^_NET_WM_NAME.* = "\(.*\)"$/\1/p'
+		name=$(xprop -id "$id" _NET_WM_NAME 2>/dev/null | sed -n 's/^_NET_WM_NAME.* = "\(.*\)"$/\1/p')
+		size=$(xwininfo -id "$id" 2>/dev/null | awk '/Width:/ {w=$2} /Height:/ {h=$2} END {print w "x" h}')
+		printf '%s\t%s\n' "$name" "$size"
 	done > "$WORK/windows.txt"
 fi
 wait "$app" 2> /dev/null
 settings clear
 set -e
-python3 -B -I "$HERE/check_result.py" "$WORK/CSCR1.result" "$WORK/windows.txt" "$MODE" "${DARLING_APPKIT_BACKEND:-x11}"
+python3 -B -I "$HERE/check_result.py" "$WORK/CSCR1.result" "$WORK/windows.txt" "$MODE" "${DARLING_APPKIT_BACKEND:-x11}" "$SCREEN" "$WINDOW"

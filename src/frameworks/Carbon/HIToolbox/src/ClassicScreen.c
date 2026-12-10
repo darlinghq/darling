@@ -38,6 +38,7 @@
 #include <CoreGraphics/CGSServerSPI.h>
 #include "HIToolboxInternal.h"
 #include <stdlib.h>
+#include <sys/param.h>
 #include <string.h>
 
 #ifndef __LP64__
@@ -248,6 +249,117 @@ static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindo
 	CopyBits((const BitMap*) map, (const BitMap*) *(*device)->gdPMap, &from, &area, srcCopy, NULL);
 }
 
+// Draws the window's title in the system font, centred in the title bar on a white space a little wider than the text. QuickDraw
+// draws it into an offscreen world, whose dark pixels become black ones on the screen (at any depth of the screen).
+static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* bar, const Rect* clip)
+{
+	CFStringRef title = NULL;
+	Str255 text;
+
+	if (CopyWindowTitleAsCFString(w->window, &title) != noErr || !title)
+		return;
+
+	Boolean ok = CFStringGetPascalString(title, text, sizeof(text), kCFStringEncodingMacRoman);
+
+	CFRelease(title);
+	if (!ok || text[0] == 0)
+		return;
+
+	short height = (short) (bar->bottom - bar->top - 2), room = (short) (bar->right - bar->left - 64);
+	Rect world = { 0, 0, height, room };
+	GWorldPtr offscreen = NULL;
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+
+	if (height <= 0 || room <= 0 || NewGWorld(&offscreen, 32, &world, NULL, NULL, 0) != noErr)
+		return;
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(offscreen, NULL);
+	TextFont(systemFont);
+	TextSize(12);
+	TextFace(normal);
+	ForeColor(blackColor);
+	BackColor(whiteColor);
+	EraseRect(&world);
+
+	FontInfo info;
+	short width = StringWidth(text);
+
+	if (width > room)
+		width = room;
+	GetFontInfo(&info);
+	MoveTo(0, (short) ((height + info.ascent - info.descent) / 2));
+	DrawText(text, 1, text[0]);
+	SetGWorld(savedPort, savedDevice);
+
+	// the white space, then the text's dark pixels
+	short left = (short) ((bar->left + bar->right - width) / 2), top = (short) (bar->top + 1);
+	Rect space = { top, (short) (left - 6), (short) (top + height), (short) (left + width + 6) };
+	PixMapHandle pixels = GetGWorldPixMap(offscreen);
+	const uint8_t* base = (const uint8_t*) GetPixBaseAddr(pixels);
+	long rowBytes = GetPixRowBytes(pixels);
+	Rect area;
+	uint32_t black = pixelValue(s->depth, true);
+
+	fillSolid(s, &space, clip, false);
+	if (base && intersect(&space, clip, &area) && clipToScreen(s, &area))
+	{
+		for (int y = area.top; y < area.bottom; y++)
+		{
+			for (int x = MAX(area.left, left); x < MIN(area.right, left + width); x++)
+			{
+				uint32_t pixel;
+
+				memcpy(&pixel, base + (size_t) (y - top) * (size_t) rowBytes + (size_t) (x - left) * 4, 4);
+				// an xRGB pixel: dark when its green is below the middle, whatever the byte order
+				if (((pixel >> 8) & 0xFF) < 0x80)
+					putPixel(s, x, y, black);
+			}
+		}
+	}
+	DisposeGWorld(offscreen);
+}
+
+// The title bar of a document window (Inside Macintosh volume I, Window Manager, "Windows and GrafPorts" and the figure of a
+// document window): the active window's has six horizontal lines across it and the close box at its left; an inactive
+// window's is plain. Both show the title in the middle.
+static void drawTitleBar(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	Rect bar = { (short) (w->structure.top + 1), (short) (w->structure.left + 1), (short) (w->content.top - 1),
+		(short) (w->structure.right - 1) };
+
+	if (bar.bottom - bar.top < 12 || bar.right - bar.left < 40)
+		return;
+
+	short middle = (short) ((bar.top + bar.bottom) / 2);
+
+	if (w->hilited)
+	{
+		for (int i = 0; i < 6; i++)
+		{
+			Rect line = { (short) (middle - 5 + 2 * i), (short) (bar.left + 1), (short) (middle - 4 + 2 * i), (short) (bar.right - 1) };
+
+			fillSolid(s, &line, clip, true);
+		}
+
+		WindowAttributes attributes = 0;
+
+		GetWindowAttributes(w->window, &attributes);
+		if (attributes & kWindowCloseBoxAttribute)
+		{
+			// a box of 11 by 11 points 8 points in, with a white point around it
+			Rect space = { (short) (middle - 6), (short) (bar.left + 7), (short) (middle + 7), (short) (bar.left + 20) };
+			Rect box = { (short) (middle - 5), (short) (bar.left + 8), (short) (middle + 6), (short) (bar.left + 19) };
+			Rect inside = { (short) (box.top + 1), (short) (box.left + 1), (short) (box.bottom - 1), (short) (box.right - 1) };
+
+			fillSolid(s, &space, clip, false);
+			fillSolid(s, &box, clip, true);
+			fillSolid(s, &inside, clip, false);
+		}
+	}
+	drawTitle(s, w, &bar, clip);
+}
+
 // The frame of a window that has one (the structure region is larger than the content): white, with a black line around it
 // and along the bottom of the title bar
 static void drawFrame(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
@@ -270,6 +382,7 @@ static void drawFrame(const struct ScreenPixels* s, const struct HIScreenWindow*
 		Rect under = { (short) (w->content.top - 1), st.left, w->content.top, st.right };
 
 		fillSolid(s, &under, clip, true);
+		drawTitleBar(s, w, clip);
 	}
 }
 
@@ -367,10 +480,11 @@ void _HIClassicScreenCheck(void)
 #pragma mark Starting
 
 // For the layer that launches a classic program (the classic layer): the program gets the classic screen, width by height
-// (0 for the size of the main display), shown as a window titled title (a C string in Mac OS Roman, may be NULL), with the
+// (0 for the size of the main display), shown at scale (1 to 4: each pixel of the screen is scale by scale pixels of the window;
+// a scale at which the screen does not fit the display is stepped down) as a window titled title (a C string in Mac OS Roman, may be NULL), with the
 // desk painted in deskPattern (NULL for the standard gray). Before any window of the program is made, and before the program
 // looks at the screen. noErr, or the error of the window system (the program then gets the windows of the window system).
-OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, const char* title, const Pattern* deskPattern)
+OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const char* title, const Pattern* deskPattern)
 {
 	static const Pattern kGray = { { 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55 } };
 
@@ -388,8 +502,16 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, const char* title, c
 	}
 	if (width > real.size.width || height > real.size.height)
 		return paramErr;
+	if (scale < 1)
+		scale = 1;
+	if (scale > 4)
+		scale = 4;
+	while (scale > 1 && (width * scale > real.size.width || height * scale > real.size.height))
+		scale--;
 
-	CGRect frame = CGRectMake(real.origin.x + (real.size.width - width) / 2, real.origin.y + (real.size.height - height) / 2, width, height);
+	CGFloat shownWidth = (CGFloat) width * scale, shownHeight = (CGFloat) height * scale;
+	CGRect frame = CGRectMake(real.origin.x + (real.size.width - shownWidth) / 2, real.origin.y + (real.size.height - shownHeight) / 2,
+		shownWidth, shownHeight);
 	CGSRegionRef region = NULL;
 	CGSWindowID wid = 0;
 
@@ -414,8 +536,11 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, const char* title, c
 		}
 	}
 	error = _CGSDisplaySetScreenWindow(display, cid, wid, CGSizeMake(width, height));
+	if (error == kCGErrorSuccess && scale > 1)
+		error = _CGSDisplaySetScreenWindowScale(display, (uint32_t) scale);
 	if (error != kCGErrorSuccess)
 	{
+		_CGSDisplaySetScreenWindow(display, cid, 0, CGSizeZero);
 		CGSReleaseWindow(cid, wid);
 		return paramErr;
 	}
