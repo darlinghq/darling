@@ -23,6 +23,11 @@
    the low-memory global is the one the Sound Driver and the 68k programs that mix sound by themselves read). Darling's own sound output volume
    is the host's, so the global says full volume, and 0, which such a program takes for a muted speaker, never appears (GUESS.tsv C65). */
 #define CLASSIC_SD_VOLUME 7
+/* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives clear (no test
+   tool is running), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
+   Window Manager paints a new window's contents white; Inside Macintosh volume I, Window Manager). */
+#define CLASSIC_MOUSE_MASK 0xFFFFFFFFu
+#define CLASSIC_PAINT_WHITE 0xFFFFu
 #define CLASSIC_SYS_EVT_MASK ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 7))
 
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err)
@@ -81,6 +86,10 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM16("SysEvtMask", CLASSIC_SYS_EVT_MASK);
 	LM32("DoubleTime", CLASSIC_DOUBLE_TIME);
 	LM32("CaretTime", CLASSIC_CARET_TIME);
+	LM16("monkeylives", 0);
+	LM32("mousemask", CLASSIC_MOUSE_MASK);
+	LM32("mouseoffset", 0);
+	LM16("PaintWhite", CLASSIC_PAINT_WHITE);
 	if (!(p = classic_lowmem_at(img, "SdVolume", 1, err)))
 		return err->status;
 	*p = CLASSIC_SD_VOLUME;
@@ -118,6 +127,12 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "SdVolume", 1, err)))
 		return err->status;
 	*p = CLASSIC_SD_VOLUME;
+	if (!(p = block_global(block, "mousemask", 4, err)))
+		return err->status;
+	classic_put32(p, CLASSIC_MOUSE_MASK);
+	if (!(p = block_global(block, "PaintWhite", 2, err)))
+		return err->status;
+	classic_put16(p, CLASSIC_PAINT_WHITE);
 	return CLASSIC_OK;
 }
 

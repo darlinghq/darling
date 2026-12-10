@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+"""Checks the result record of the low-memory fixture (lowmem1): usage check_result.py RESULT EXIT_STATUS.
+Prints PASS or FAIL lines and exits 0 or 1."""
+import struct
+import sys
+
+path, rc = sys.argv[1], int(sys.argv[2])
+bad = []
+if rc != 0:
+    bad.append("the launcher exited with status %d (ExitToShell must end the process with 0)" % rc)
+try:
+    data = open(path, "rb").read()
+except OSError:
+    data = b""
+if len(data) != 52:
+    bad.append("the result record is %d bytes, not 52 (the application did not reach its end)" % len(data))
+else:
+    (magic, dbl, caret, row, rowbytes, monkey, paint, mask, offset, aph, msg, count, theport, black, white, gray) = \
+        struct.unpack(">4sIIHHHHIIIHHIIII", data)
+    if magic != b"LMG1":
+        bad.append("bad magic %r" % magic)
+    if dbl != 32 or caret != 32:
+        bad.append("DoubleTime is %d and CaretTime %d, not 32 and 32 ticks" % (dbl, caret))
+    if row == 0 or row != rowbytes:
+        bad.append("ScreenRow is %d but qd.screenBits.rowBytes is %d" % (row, rowbytes))
+    if monkey != 0:
+        bad.append("MonkeyLives is %d, not 0" % monkey)
+    if paint != 0xFFFF:
+        bad.append("PaintWhite is 0x%04x, not TRUE (0xffff)" % paint)
+    if (mask, offset) != (0xFFFFFFFF, 0):
+        bad.append("MouseMask is 0x%08x and MouseOffset 0x%08x, not an identity (0xffffffff, 0)" % (mask, offset))
+    if aph == 0:
+        bad.append("AppParmHandle is NIL, not a handle to Finder information with no files")
+    elif (msg, count) != (0, 0):
+        bad.append("the Finder information of AppParmHandle has message %d and %d files, not appOpen (0) and none" % (msg, count))
+    if theport != 0:
+        bad.append("qd.thePort is 0x%08x after InitGraf, not NIL" % theport)
+    if black != 0xFFFFFFFF or white != 0 or gray != 0xAA55AA55:
+        bad.append("qd.black, qd.white and qd.gray start with 0x%08x, 0x%08x and 0x%08x, not 0xffffffff, 0 and 0xaa55aa55" % (black, white, gray))
+if bad:
+    print("FAIL: lowmem1")
+    for b in bad:
+        print("  " + b)
+    sys.exit(1)
+print("PASS: lowmem1")
