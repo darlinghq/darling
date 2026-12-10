@@ -132,6 +132,10 @@ QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);
 // Sets the pixel at x, y of the port (local coordinates of its pixel map) to the nearest color the map has, if the pixel is inside
 // the port's visible region and clip. For the drawing that has no Quartz context to go through (the maps of fewer than 16 bits).
 QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);
+// The color of a pixel value of a port with a color table, and the pixel value of the table's entry that is nearest to a color
+// (the one QDPortPlot stores); QDBridge.c uses them to give a Quartz context to an indexed window port.
+QD_HIDDEN Boolean QDPortIndexedColor(const struct QDPort *p, unsigned index, RGBColor *c);
+QD_HIDDEN unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);

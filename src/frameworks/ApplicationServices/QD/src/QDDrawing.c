@@ -250,6 +250,28 @@ static unsigned ctab_nearest(CTabHandle t, RGBColor c)
 	return index;
 }
 
+// The color of a pixel value of an indexed port and the pixel value that is nearest to a color, for the Quartz bridge (QDBridge.c):
+// those of its color table, or without one the gray ramp of the depth that store() below draws with (1 bit: one is black)
+Boolean QDPortIndexedColor(const struct QDPort *p, unsigned index, RGBColor *c)
+{
+	if (p->pixMap.pmTable && *p->pixMap.pmTable)
+		return ctab_color(p->pixMap.pmTable, index, c);
+	if (p->pixMap.pixelSize >= 8)
+		return false;
+	unsigned mask = (1u << p->pixMap.pixelSize) - 1;
+	uint16_t v = (uint16_t) (0xFFFF - index * 0xFFFFu / mask);
+	*c = (RGBColor) { v, v, v };
+	return true;
+}
+
+unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c)
+{
+	unsigned mask = (1u << p->pixMap.pixelSize) - 1;
+	if (p->pixMap.pmTable && *p->pixMap.pmTable)
+		return ctab_nearest(p->pixMap.pmTable, c) & mask;
+	return (0xFFFF - luminance(c)) * mask / 0xFFFF;
+}
+
 static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
 {
 	p->changed = true;
