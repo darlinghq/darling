@@ -66,6 +66,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
 	if (!classic_process_lowmem(path, host, err))
 		return 1;
+	classic_process_screen(path, &file, host);
 	cfm_host_window_ports_on_screen(host);
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);

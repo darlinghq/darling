@@ -274,7 +274,7 @@ else()
 	set(CLASSIC_CFM_LIB classic_cfm_core)
 endif()
 
-add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c)
+add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_launch PUBLIC classic_mem ${CLASSIC_CFM_LIB})
@@ -285,3 +285,10 @@ target_compile_definitions(test_classic_launch PRIVATE CLASSIC_M1_DIR="${CLASSIC
 target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSIC_ROOT}/tests/ppc-cfm)
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 add_test(NAME classic_launch COMMAND test_classic_launch)
+
+# The choice of the classic screen (classic_screen.h) on a fake of the host's routines
+add_executable(test_classic_screen ${CLASSIC_TESTS}/check_screen.c classic_screen.c)
+target_compile_options(test_classic_screen PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_screen PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
+target_link_libraries(test_classic_screen PRIVATE classic_image)
+add_test(NAME classic_screen COMMAND test_classic_screen)
