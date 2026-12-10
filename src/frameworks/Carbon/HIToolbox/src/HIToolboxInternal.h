@@ -177,6 +177,40 @@ void _HIClassicScreenInvalidate(const Rect* global);
 void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
 // Paints all of the screen again when its pixels changed under it (each time through the event loop)
 void _HIClassicScreenCheck(void);
+// The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
+// Macintosh volume I (Window Manager, "Window Definition IDs")
+enum
+{
+	kHIClassicFrameNone = 0,      // no frame (the content is all of the window)
+	kHIClassicFrameDocument,      // documentProc and its variants: a title bar, a one-pixel outline and a shadow
+	kHIClassicFrameRounded,       // rDocProc: a title bar and rounded corners, the whole title bar inverted when active
+	kHIClassicFrameDBox,          // dBoxProc: a double border
+	kHIClassicFramePlain,         // plainDBox: a one-pixel outline
+	kHIClassicFrameAltDBox,       // altDBoxProc: a one-pixel outline and a two-pixel shadow
+};
+struct HIClassicFrame
+{
+	UInt8 kind;
+	bool goAway;       // a close box
+	bool zoom;         // a zoom box
+	bool grow;         // a size box in the content's bottom right corner
+	short diameter;    // kHIClassicFrameRounded: the diameter of the corners
+};
+// How far the structure reaches past the content on each side (top, left, bottom, right)
+Rect _HIClassicFrameInsets(const struct HIClassicFrame* frame);
+// The title bar (the outline around it included), the close box (inGoAway), the zoom box (inZoomIn) or the size box (inGrow) of
+// a window whose content is at content (global); an empty rectangle when the window has none
+Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content, WindowPartCode part);
+// What part of a window of the frame the global point is in (FindWindow): inContent, inDrag, inGrow, inGoAway, inZoomIn or
+// inZoomOut (zoomed says the window is in its standard state), or inDesk for the rest of its structure and outside it. The
+// boxes are parts only of the active window (Inside Macintosh volume I, FindWindow).
+WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect* content, bool active, bool zoomed, Point where);
+// For the tracking of the Window Manager on the classic screen: inverts the pixels of r (a box while the button is down in it),
+// and draws or takes away (it is its own inverse) a dotted gray outline of r, with a line along titleRow, scrollColumn and
+// scrollRow (-1: none), as the outlines of DragWindow and GrowWindow
+void _HIClassicScreenInvert(const Rect* r);
+void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColumn, short scrollRow);
+
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
 struct HIScreenWindow
 {
@@ -185,6 +219,7 @@ struct HIScreenWindow
 	Rect structure;   // global
 	CGrafPtr port;
 	bool hilited;
+	struct HIClassicFrame frame;
 };
 // The visible windows of the screen, from the back to the front, in a list the caller frees; the count
 ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);

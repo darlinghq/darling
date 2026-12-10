@@ -12,7 +12,8 @@
 # separated by spaces: fn=<Darling function> serves the trap with a function of another name, ptrs=<field>,... names the
 # pointer fields of the record (a parameter block) an argument points at that are translated like the arguments: a
 # record with data pointers needs the hint, because a field such as ioMisc is sometimes an integer. ptrs=none says the
-# callee only uses the record's address and never reads through it, so nothing is translated.
+# callee only uses the record's address and never reads through it, so nothing is translated; a trap with more than one such argument
+# says it once for each (ptrs=none,none).
 # regs=<register>,... gives the argument registers (one per argument, the result in D0) of a trap that Multiversal defines only as
 # an opaque Executor stub, such as PostEvent.
 # sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
@@ -599,6 +600,8 @@ GrowWindow	darling		ptrs=none
 ZoomWindow	darling		ptrs=none
 HiliteWindow	darling		ptrs=none
 BringToFront	darling		ptrs=none
+SendBehind	darling		ptrs=none,none
+TrackBox	darling		ptrs=none
 NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
 GetNewControl	darling		ptrs=none
 DisposeControl	darling	
