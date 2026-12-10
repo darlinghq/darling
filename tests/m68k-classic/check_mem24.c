@@ -325,7 +325,26 @@ int main(void)
 		CHECK("growing it succeeds", rh.set_handle_size(rh.ctx, h, 200) == 0 && classic_zone_deref(mem.zone, z) != 0);
 		CHECK("it keeps its bytes and the new ones are zero", gm(classic_zone_deref(mem.zone, z))[39] == 0x77
 			&& gm(classic_zone_deref(mem.zone, z))[40] == 0 && gm(classic_zone_deref(mem.zone, z))[199] == 0);
+		CHECK("the heap reports the size of a record handle", rh.handle_size(rh.ctx, h) == 200);
 		CHECK("a size no zone can hold fails", rh.set_handle_size(rh.ctx, h, 0x7FFFFFF0) != 0);
+		CHECK("a failed resize leaves the size and the lock", rh.handle_size(rh.ctx, h) == 200 && (classic_zone_get_state(mem.zone, z) & 0x80) != 0);
+		/* a block with another right behind it cannot grow in place: Carbon's resize moves it, and it stays locked afterwards */
+		{
+			void **grown = rh.new_handle(rh.ctx, 40);
+			uint8_t *behind = rh.new_ptr(rh.ctx, 64);
+			uint32_t gz = grown ? (uint32_t)((uint8_t *)grown - arena) : 0;
+
+			CHECK("a handle with a block behind it", grown != NULL && behind != NULL);
+			memset(gm(classic_zone_deref(mem.zone, gz)), 0x66, 40);
+			memset(behind, 0x44, 64);
+			CHECK("it grows by moving", rh.set_handle_size(rh.ctx, grown, 4000) == 0 && rh.handle_size(rh.ctx, grown) == 4000);
+			CHECK("the moved handle keeps its bytes, is zero beyond them and is locked again",
+				gm(classic_zone_deref(mem.zone, gz))[39] == 0x66 && gm(classic_zone_deref(mem.zone, gz))[40] == 0
+				&& gm(classic_zone_deref(mem.zone, gz))[3999] == 0 && (classic_zone_get_state(mem.zone, gz) & 0x80) != 0);
+			CHECK("the block behind it is untouched", behind[0] == 0x44 && behind[63] == 0x44);
+			rh.dispose_ptr(rh.ctx, behind);
+			rh.dispose_handle(rh.ctx, grown);
+		}
 		rh.dispose_handle(rh.ctx, h);
 		CHECK("a disposed handle is gone", classic_zone_get_state(mem.zone, z) == -1);
 	}

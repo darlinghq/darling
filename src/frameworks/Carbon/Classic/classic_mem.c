@@ -732,8 +732,12 @@ static long rh_set_handle_size(void *ctx, void **h, long size)
 
 	pthread_mutex_lock(&record_lock);
 	old = classic_zone_handle_size(m->zone, z);
+	/* The lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
+	   dereferences the handle again afterwards, so the block may move to where it fits (a locked block could not). */
+	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, 0);
 	classic_zone_set_handle_size(m->zone, z, (int32_t)size);
 	err = m->zone->err;
+	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	if (!err && old >= 0 && size > old && classic_zone_deref(m->zone, z))
 		memset((uint8_t *)cg_host(m->env, classic_zone_deref(m->zone, z)) + old, 0, (size_t)(size - old));
 	sync_zone(m);
@@ -765,12 +769,23 @@ static int rh_owns_handle(void *ctx, void **h)
 	return rh_owns(ctx, h);
 }
 
+static long rh_handle_size(void *ctx, void **h)
+{
+	struct classic_mem *m = ctx;
+	int32_t size;
+
+	pthread_mutex_lock(&record_lock);
+	size = classic_zone_handle_size(m->zone, guest(m, h));
+	pthread_mutex_unlock(&record_lock);
+	return size < 0 ? 0 : size;
+}
+
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out)
 {
 	if (!m->zone)
 		return 0;
 	*out = (struct classic_record_heap){ .ctx = m, .new_ptr = rh_new_ptr, .dispose_ptr = rh_dispose_ptr, .new_handle = rh_new_handle,
-		.set_handle_size = rh_set_handle_size, .dispose_handle = rh_dispose_handle, .owns_ptr = rh_owns, .owns_handle = rh_owns_handle };
+		.set_handle_size = rh_set_handle_size, .dispose_handle = rh_dispose_handle, .owns_ptr = rh_owns, .owns_handle = rh_owns_handle, .handle_size = rh_handle_size };
 	return 1;
 }
 
