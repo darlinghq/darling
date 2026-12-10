@@ -285,8 +285,14 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 			{
 				// The device PulseAudio's default is; the objects that stand for the default itself are
 				// the answer only while the server's default is not one of the listed devices.
-				AudioObjectID known = defaultDeviceId(input);
-				*devId = known != kAudioObjectUnknown ? known : kAudioObjectSystemObject + (input ? 2 : 1);
+				bool reachable = true;
+				AudioObjectID known = defaultDeviceId(input, &reachable);
+				// A system without a sound server has no audio device, as a Mac without any: the answer is
+				// kAudioObjectUnknown, which Sound Manager, AudioQueue and AudioUnit callers see as "no output".
+				if (!reachable)
+					*devId = kAudioObjectUnknown;
+				else
+					*devId = known != kAudioObjectUnknown ? known : kAudioObjectSystemObject + (input ? 2 : 1);
 			}
 			*ioDataSize = sizeof(AudioDeviceID);
 			return kAudioHardwareNoError;
@@ -410,15 +416,20 @@ AudioObjectID AudioHardwareImplPA::deviceForUID(CFStringRef wanted)
 	return kAudioObjectUnknown;
 }
 
-AudioObjectID AudioHardwareImplPA::defaultDeviceId(bool input)
+// *serverReachable (when given) tells whether there is a connection to the sound server at all
+AudioObjectID AudioHardwareImplPA::defaultDeviceId(bool input, bool* serverReachable)
 {
 	refreshDeviceList();
+	if (serverReachable)
+		*serverReachable = true;
 
 	PAServerQuery query = { std::string(), input, PASemaphoreCreate() };
 	PAServerQuery* queryPtr = &query;
 	pa_operation* op = nullptr;
 
 	getPAContext([&](pa_context* ctx) {
+		if (serverReachable)
+			*serverReachable = ctx != nullptr;
 		if (ctx)
 			op = pa_context_get_server_info(ctx, paServerInfoCB, queryPtr);
 		if (!op)
