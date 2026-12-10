@@ -739,13 +739,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return emu_arm64_signal_procmask(&guest_vm, &current_thread->signals,
 			(int)x[0], x[1], x[2], x[3]);
 	case 168: { // getcpu
-		unsigned int cpu, node;
-		long result = io_result(syscall(SYS_getcpu, x[0] ? &cpu : NULL, x[1] ? &node : NULL, NULL));
-		if (result == 0 &&
-			((x[0] && !emu_arm64_vm_write(&guest_vm, x[0], &cpu, sizeof(cpu))) ||
-			 (x[1] && !emu_arm64_vm_write(&guest_vm, x[1], &node, sizeof(node)))))
-			return -EFAULT;
-		return result;
+		// The ARM64 commpage describes one guest CPU. Guest pthreads
+		// can move between host CPUs without changing that topology.
+		const unsigned int zero = 0;
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[0], &zero, x[0] ? sizeof(zero) : 0},
+			{x[1], &zero, x[1] ? sizeof(zero) : 0},
+		};
+		return emu_arm64_vm_write_outputs(&guest_vm, outputs, 2) ? 0 : -EFAULT;
 	}
 	case 172: // getpid
 		return getpid();

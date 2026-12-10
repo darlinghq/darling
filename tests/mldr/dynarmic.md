@@ -81,3 +81,8 @@ server exchange of ARM64 thread and NEON state.
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.
+
+Use the static smoke commands with `dynarmic-getcpu-guest.S` to check that
+the guest sees CPU zero and NUMA node zero. Start Darling on an available
+nonzero host CPU with `taskset -c` to exercise the distinction. Expect
+status 51.
