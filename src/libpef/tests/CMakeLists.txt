@@ -101,6 +101,14 @@ if(PEF_PYTHON3)
 		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
 		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
 	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	# every _HI routine that classic_toolbox.c asks Carbon for must be in cfm_toolbox_carbon_names, or a PEF program ends at its first call;
+	# the second test runs the check on a list without one of the names and must fail
+	set(CFM_LAUNCHER_SRC ${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp)
+	add_test(NAME cfm_carbon_names COMMAND ${PEF_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm/check_carbon_names.py
+		${CFM_LAUNCHER_SRC}/cfm_toolbox.c ${ROOT_DIR}/src/frameworks/Carbon/Classic/classic_toolbox.c)
+	add_test(NAME cfm_carbon_names_mutant COMMAND ${CMAKE_COMMAND} -DPYTHON=${PEF_PYTHON3} -DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm/check_carbon_names.py
+		-DTOOLBOX=${CFM_LAUNCHER_SRC}/cfm_toolbox.c -DCLASSIC=${ROOT_DIR}/src/frameworks/Carbon/Classic/classic_toolbox.c
+		-DWORK=${CMAKE_CURRENT_BINARY_DIR}/carbon_names_mutant -P ${CMAKE_CURRENT_SOURCE_DIR}/carbon_names_mutant.cmake)
 	set_tests_properties(coverage_mutants PROPERTIES TIMEOUT 120)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam.
