@@ -384,6 +384,33 @@ static void runQuirkTests(void)
 	test_quirk_get_window_bounds_null_window();
 }
 
+// The events that were posted for a window and not taken yet go away with it: the window's address can be given to the next
+// window, which must not get the paint request of one that was disposed of
+static Boolean eventIsForWindow(EventRef event, void* data)
+{
+	WindowRef window = NULL;
+
+	return GetEventClass(event) == kEventClassWindow
+		&& GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) == noErr
+		&& window == data;
+}
+
+static void test_disposed_window_events(void)
+{
+	WindowRef window = NULL;
+	Rect bounds = { 60, 60, 160, 160 };
+	EventComparatorUPP isFor = NewEventComparatorUPP(eventIsForWindow);
+
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &bounds, &window) == noErr);
+	if (!window)
+		return;
+	ShowWindow(window);	// queues the request to paint it
+	CHECK(FindSpecificEventInQueue(GetMainEventQueue(), isFor, window) != NULL);
+	DisposeWindow(window);
+	CHECK(FindSpecificEventInQueue(GetMainEventQueue(), isFor, window) == NULL);
+	DisposeEventComparatorUPP(isFor);
+}
+
 int main(int argc, char** argv)
 {
 	int interact = argc > 1 && strncmp(argv[1], "interact", 8) == 0;
@@ -397,6 +424,7 @@ int main(int argc, char** argv)
 
 	printf("WINDOWS bits=%zu\n", sizeof(void*) * 8);
 	runQuirkTests();
+	test_disposed_window_events();
 
 	// Arguments
 	w = sentinel;
