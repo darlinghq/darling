@@ -66,7 +66,8 @@ static int resolve(const char *name, uint32_t size, uint32_t *address)
 	return 0;
 }
 
-/* The Carbon routines the fake has, by the code address it gives out: CODE_BASE + 16 * index into this list */
+/* The Carbon routines the fake has, by the code address it gives out: CODE_BASE + 16 * index into this list. Like a real host
+   (cfm_native.c binds the names of cfm_toolbox_carbon_names at start and finds no other), it has only the names of that list. */
 static char carbon_names[64][40];
 static unsigned ncarbon;
 
@@ -75,6 +76,10 @@ static int fake_carbon_find(void *ctx, const char *name, uint32_t *address)
 	unsigned i;
 
 	(void)ctx;
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT && strcmp(cfm_toolbox_carbon_names[i], name) != 0; i++)
+		;
+	if (i == CFM_TOOLBOX_CARBON_COUNT)
+		return 0;
 	for (i = 0; i < ncarbon; i++)
 		if (strcmp(carbon_names[i], name) == 0) {
 			*address = CODE_BASE + 16 * i;

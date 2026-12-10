@@ -114,6 +114,8 @@ add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR
 	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_front PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 target_compile_options(cfm_front PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+# cfm_native.c calls realpath, which glibc's headers do not declare in strict C11
+target_compile_definitions(cfm_front PRIVATE _DEFAULT_SOURCE)
 # -pthread, not find_package(Threads): these tests are always built for the Linux host, and in Darling's build
 # FindThreads keeps its results in the cache that the Mach-O directories share, where its checks fail under the
 # Darwin target flags; a build directory where they ran first could then never find threads here.
