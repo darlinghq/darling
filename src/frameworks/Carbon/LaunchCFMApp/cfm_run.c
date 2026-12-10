@@ -12,7 +12,7 @@ int cfm_init_error(uint32_t r3)
 
 static uint32_t call_fragment(const struct cfm_fragment *f, const struct cfm_host *host, uint32_t tvect, uint32_t arg)
 {
-	if ((f->arch == PEF_ARCH_M68K || (f->arch == 0 && host->runs_m68k)) && host->m68k_call != NULL)
+	if (f->arch == PEF_ARCH_M68K && host->m68k_call != NULL)
 		return host->m68k_call(host->m68k_ctx, tvect, arg);
 	return host->call(host->ctx, tvect, arg);
 }

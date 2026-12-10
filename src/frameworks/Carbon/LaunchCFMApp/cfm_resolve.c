@@ -97,7 +97,7 @@ static int adapt_import(struct cfm_resolve *r, const struct pef_import_library *
 
 static int is_m68k(const struct cfm_resolve *r)
 {
-	return r->arch == PEF_ARCH_M68K || (r->arch == 0 && r->host->runs_m68k);
+	return r->arch == PEF_ARCH_M68K;
 }
 
 static int check_m68k_class(struct cfm_resolve *r, const struct pef_import_library *lib,

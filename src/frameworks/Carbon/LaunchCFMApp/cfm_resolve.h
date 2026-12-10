@@ -27,7 +27,7 @@ struct cfm_resolve {
    not looked up in libSystem: they get the code and data of cfm_stdclib.c, by the same rule.
    Two misses are recorded even for a weak symbol: CFM_MISS_MEMORY, when no vector or stub can be allocated, and
    CFM_MISS_RUNTIME, when cfm_stdclib_install fails.
-   When resolving a CFM-68K fragment (arch == PEF_ARCH_M68K, or arch == 0 && host->runs_m68k), StdCLib's PowerPC
+   When resolving a CFM-68K fragment (arch == PEF_ARCH_M68K), StdCLib's PowerPC
    runtime is not used and code/tvector imports resolve through host->m68k_stub (recording CFM_MISS_MARSHAL if no
    marshaller exists, or CFM_MISS_CALLBACK if a parameter takes a procedure pointer or Mixed Mode routine descriptor).
    pef_prepare takes any 0 from a weak symbol as "unresolved" and goes on, so the caller must treat

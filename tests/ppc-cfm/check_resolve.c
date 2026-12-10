@@ -538,91 +538,95 @@ static void test_m68k(void)
 	uint32_t a = 0xFFFFFFFFu;
 
 	rig_init(&g);
-	g.host.runs_m68k = 1;
+	g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K;
 	g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: NavigationLib resolves through NavigationServices", find_sym(&g, "NavigationLib",
 		"NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 1
 		&& g.f.m68k_target == 0x60000010u && g.f.m68k_routine == NULL && a == TVECT_BASE
 		&& be32(g.f.tvect[0]) == 0x50001000u && be32(g.f.tvect[0] + 4) == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub; a = 0;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; a = 0;
 	CHECK("CFM-68K: code symbol gets stub address directly", find_sym(&g, "NavigationLib",
 		"NavGetDefaultDialogOptions", PEF_SYMBOL_CODE, 0, &a) == 1 && g.f.tvect_calls == 0 && a == 0x50001000u);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub; a = 0;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; a = 0;
 	CHECK("CFM-68K: bridged routine routes through m68k_stub without PPC gate", find_sym(&g, "InterfaceLib",
 		"InitGraf", PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.bridge_calls == 0 && g.f.m68k_stub_calls == 1
 		&& g.f.m68k_routine == cfm_bridge_find("InterfaceLib", "InitGraf") && g.f.m68k_target == 0
 		&& be32(g.f.tvect[0]) == 0x50001000u);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub; g.host.bridge = NULL;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.host.bridge = NULL;
 	CHECK("CFM-68K: bridged InitGraf succeeds even when host->bridge is NULL", find_sym(&g, "InterfaceLib", "InitGraf",
 		PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 1 && be32(g.f.tvect[0]) == 0x50001000u);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: bridged routine imported as data is a class miss", find_sym(&g, "InterfaceLib",
 		"InitGraf", PEF_SYMBOL_DATA, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CLASS && g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: data symbol resolves to raw address without stub", find_sym(&g, "StdCLib",
 		"puts", PEF_SYMBOL_DATA, 0, &a) == 1 && a == 0x0A0B0C0Du && g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: StdCLib PPC setjmp runtime is not installed", find_sym(&g, "StdCLib",
 		"longjmp", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
 	CHECK("CFM-68K: missing marshaller is recorded", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.r.miss.reason == CFM_MISS_MARSHAL && streq(g.r.miss.library, "StdCLib") && streq(g.r.miss.symbol, "write"));
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
 	CHECK("CFM-68K: weak import with missing marshaller records nothing", find_sym(&g, "StdCLib",
 		"write", PEF_SYMBOL_TVECT, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_NONE);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_oom = 1;
+	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("a PowerPC fragment on a host that runs 68k code does not go through m68k_stub", find_sym(&g, "NavigationLib",
+		"NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_oom = 1;
 	CHECK("CFM-68K: stub OOM is fatal even when weak", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 1, &a) == 0
 		&& g.r.miss.reason == CFM_MISS_MEMORY);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: adapted PPC callback symbol is refused until C6", find_sym(&g, "StdCLib",
 		"qsort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 3);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: unsupported class fails before stub allocation", find_sym(&g, "StdCLib",
 		"write", 3, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CLASS && g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: bridged routine as class 0 resolves directly to stub", find_sym(&g, "InterfaceLib",
 		"InitCursor", PEF_SYMBOL_CODE, 0, &a) == 1 && a == 0x50001000u && g.f.m68k_stub_calls == 1);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: CarbonLib MPCreateTask callback refused", find_sym(&g, "CarbonLib", "MPCreateTask",
 		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: ThreadsLib NewThread adapter callback refused", find_sym(&g, "ThreadsLib", "NewThread",
 		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 1
 		&& g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: NewRoutineDescriptor refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
 		"NewRoutineDescriptor", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK
 		&& g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: DisposeRoutineDescriptor refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
 		"DisposeRoutineDescriptor", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: CallUniversalProc refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
 		"CallUniversalProc", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: NewModalFilterUPP refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
 		"NewModalFilterUPP", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK
 		&& g.f.m68k_stub_calls == 0);
 
-	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	g.f.m68k_cb = 1; g.f.m68k_cb_param = 2;
 	CHECK("CFM-68K: CFM_M68K_STUB_CALLBACK maps to CFM_MISS_CALLBACK with param",
 		find_sym(&g, "NavigationLib", "NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 0
