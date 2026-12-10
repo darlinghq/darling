@@ -36,6 +36,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <limits>
 #include <set>
 #include <algorithm>
+#include <map>
+#include <CarbonCore/MacMemory.h>
 #include "ResourcesImpl.h"
 
 // Documentation:
@@ -1075,6 +1077,55 @@ Handle Get1IndResource(ResType type, ResourceIndex index)
 	return it->second.resources[index-1]->getHandle();
 }
 
+// The dialog templates of the Standard File Package, which classic Mac OS keeps in the System file: DLOG -3999 for
+// SFPutFile and DLOG -4000 for SFGetFile (Inside Macintosh: Files, "Standard File Package": putDlgID and getDlgID).
+// Programs read the rectangle to centre or place the dialog before they call the package. A GetResource that no open
+// file answers is served from this table, so that a program's own DLOG with the same ID still wins. Only the DLOG
+// resources are provided; their item lists (DITL -3999 and -4000) are not, the package builds its dialogs itself.
+// GUESS: IM prints no rectangle for them. The size is that of the dialog that Darling's Standard File puts up, at
+// the top left corner of the main screen's content area.
+struct SystemResource
+{
+	ResType type;
+	ResID id;
+	unsigned short bottom, right;
+};
+
+static const SystemResource g_systemResources[] = {
+	{ 'DLOG', -3999, 176, 348 },
+	{ 'DLOG', -4000, 162, 348 },
+};
+
+// A system resource's handle is made on the first request and kept: asking again gives the same handle
+static Handle systemResource(ResType type, ResID resId)
+{
+	static std::map<std::pair<ResType, ResID>, Handle> handles;
+
+	for (const SystemResource& r : g_systemResources)
+	{
+		if (r.type != type || r.id != resId)
+			continue;
+
+		Handle& h = handles[{ type, resId }];
+
+		if (!h)
+		{
+			// boundsRect, procID dBoxProc (1), visible, filler, goAway, filler, refCon, DITL ID, an empty title, a pad byte
+			unsigned char data[22] = {};
+			data[4] = r.bottom >> 8; data[5] = r.bottom;
+			data[6] = r.right >> 8; data[7] = r.right;
+			data[9] = 1;
+			data[10] = 1;
+			data[16] = resId >> 8; data[17] = resId;
+			h = NewHandle(sizeof(data));
+			if (h)
+				memcpy(*h, data, sizeof(data));
+		}
+		return h;
+	}
+	return nullptr;
+}
+
 Handle GetResource(ResType type, ResID resId)
 {
 	ensureAppResourceFile();
@@ -1084,6 +1135,11 @@ Handle GetResource(ResType type, ResID resId)
 	auto it = allRes.find(resId);
 	if (it == allRes.end())
 	{
+		if (Handle h = systemResource(type, resId))
+		{
+			g_lastError = noErr;
+			return h;
+		}
 		g_lastError = resNotFound;
 		return nullptr;
 	}
