@@ -50,10 +50,9 @@ valid entries or chunks before detecting later corruption.
 
 The entry decoder supports zero flags, a null message callback, and
 worker counts zero and one with synchronous reads. Legacy `YAA1`,
-callback behavior, parallel decoding, extraction, archive output and
-`AAArchiveStreamProcess` are outside the candidate. It reads paths and
-link targets as ordinary metadata and performs no filesystem operations
-on them. Exact macOS error codes and cancellation during blocked I/O
+decoder callbacks and parallel decoding are outside the input stream's
+scope. It reads paths and link targets as metadata. The separate output
+stream handles filesystem operations. Exact macOS error codes and cancellation during blocked I/O
 remain unverified. No Swift ABI is provided.
 
 The declaration and sequencing evidence is Apple's public
@@ -65,6 +64,59 @@ lists the corresponding APIs. The field representation table uses
 [applearchive-cleanroom's black-box notes](https://github.com/mrowlinson/applearchive-cleanroom/blob/4229d4a8c871f739fd3e20318453f93010563c4e/spec/CLAUSES-DECODE-VIEWER.md),
 and its Apple-generated fixtures. The parser and tests are independent
 code. No third-party implementation or SDK headers are incorporated.
+
+## Archive extraction and processing
+
+`AAExtractArchiveOutputStreamOpen` opens an existing destination directory.
+`AAArchiveStreamProcess` transfers headers and ordered blob chunks and
+returns the number of entries transferred. It borrows both streams.
+Check both the process result and the output close result. Close the output,
+decoder, decompressor (if present), and original source separately.
+
+The sink supports directories and regular files with exactly one DAT blob.
+It restores ordinary permission bits and modification times. An empty
+directory path or `.` is a root marker and leaves destination metadata
+alone. Parents must already exist or be created by an earlier directory
+entry. Existing leaf files and directory entries are rejected. Directory
+permissions and modification times are applied in reverse creation order
+at successful close. When an entry or transfer fails, completed files and
+created directories may remain. Directory metadata may remain pending.
+
+Each archive path component is resolved relative to an open directory
+descriptor with symlink following disabled. Absolute paths, empty interior
+components, dot components, parent traversal and embedded NULs are rejected.
+A regular file is staged in a private directory and published through
+`linkat` only after all of its data and supported metadata have been written.
+File publication cannot overwrite an existing leaf, including a symlink or
+hard link. Closing an incomplete, cancelled, or failed output stream
+discards its staged file and reports an error. Deferred directory metadata
+is applied only to the original device and inode. Use a destination under
+the caller's control. The portable descriptor walk does not prevent an
+unrelated process with directory write access from moving an opened
+subdirectory while extraction is in progress.
+
+The sink rejects XAT/ACL and other non-DAT blobs, special permission bits,
+nonzero file flags, link entries and link/clone clusters, and special
+filesystem entries. Ownership, access time, creation time, and hash
+verification are outside this subset. The output's `AA_FLAG_IGNORE_EPERM`
+handles EPERM from the supported metadata syscalls. It leaves unsupported
+metadata and filesystem creation failures visible. Multiworker extraction
+and output callbacks are unsupported.
+
+Process callbacks receive the SDK's `AA_ENTRY_MESSAGE_PROCESS_EXCLUDE`
+message with the current path and header before the entry reaches the sink.
+Zero transfers the entry, a positive result skips it, and a negative result
+aborts. The transfer still validates the framing of skipped payloads.
+The extraction callback protocol, including mutable metadata, remains
+unsupported. Native macOS error codes and callback parity are unverified.
+
+The API and callback contracts follow the public Xcode 26.6 SDK
+`AAArchiveStream.h`, `AAEntryMessage.h`, and `AAFlagSet.h`. The two
+external extractors assessed below use path-based filesystem writes.
+The 0BSD tool joins paths before extracting, and the MIT library's leaf
+`O_NOFOLLOW` uses do not anchor every parent. Neither fits the
+descriptor-relative sink and archive stream lifetime as a whole component.
+No third-party implementation was imported.
 
 ## Provenance and reuse assessment
 
@@ -125,3 +177,26 @@ existing LZFSE reference codec. The entry decoder also cross-compiled for
 x86_64, arm64, and i386. The local x86_64 Mach-O link exported the implemented
 C APIs and kept the parser and shared stream helpers hidden. No guest or
 native macOS entry-decoder runtime test was performed.
+
+
+### Extraction fixture verification
+
+`tests/applearchive-extraction.c` accepts a fresh scratch directory and,
+optionally, two absolute fixture paths. Use the existing pinned
+`applearchive-cleanroom` fixtures to exercise both the rejection of
+unsupported metadata and successful extraction through PBZE, AA01, and the
+filesystem sink.
+
+```sh
+python3 tests/applearchive-project-fixture.py /absolute/fixtures/hello-raw.aar /absolute/scratch/hello-no-xat.pbze
+/absolute/build/applearchive-extraction "$(mktemp -d)" /absolute/fixtures/hello-lzfse.aar /absolute/scratch/hello-no-xat.pbze
+```
+
+The projection verifies the raw fixture digest, strips the three XAT
+fields and corresponding payloads, and wraps the remaining Apple-generated
+records in a stored PBZE block. It preserves the file data, paths, modes, and
+times. The original LZFSE fixture is used as a negative test and is expected
+to fail with unsupported metadata. The synthetic suite covers wrong blob
+order, aborted and truncated transfers, selection, link and traversal
+rejection, a destination basename collision at publish time, and deferred
+metadata after directory replacement.

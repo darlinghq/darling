@@ -28,6 +28,10 @@ typedef union {
 } AAFieldKey;
 
 #define AA_FIELD_C(s) ((AAFieldKey){.skey = s})
+#define AA_FLAG_IGNORE_EPERM UINT64_C(1)
+
+enum { AA_ENTRY_MESSAGE_PROCESS_EXCLUDE = 50 };
+
 #define AA_FIELD_DAT AA_FIELD_C("DAT")
 #define AA_FIELD_PAT AA_FIELD_C("PAT")
 #define AA_FIELD_TYP AA_FIELD_C("TYP")
@@ -66,6 +70,12 @@ int AAByteStreamClose(AAByteStream stream);
 
 AAArchiveStream AADecodeArchiveInputStreamOpen(AAByteStream stream, void *msg_data,
     AAEntryMessageProc msg_proc, AAFlagSet flags, int n_threads);
+AAArchiveStream AAExtractArchiveOutputStreamOpen(const char *dir, void *msg_data,
+    AAEntryMessageProc msg_proc, AAFlagSet flags, int n_threads);
+ssize_t AAArchiveStreamProcess(AAArchiveStream input, AAArchiveStream output, void *msg_data,
+    AAEntryMessageProc msg_proc, AAFlagSet flags, int n_threads);
+int AAArchiveStreamWriteHeader(AAArchiveStream stream, AAHeader header);
+int AAArchiveStreamWriteBlob(AAArchiveStream stream, AAFieldKey key, const void *buffer, size_t count);
 int AAArchiveStreamReadHeader(AAArchiveStream stream, AAHeader *header);
 int AAArchiveStreamReadBlob(AAArchiveStream stream, AAFieldKey key, void *buffer, size_t count);
 void AAArchiveStreamCancel(AAArchiveStream stream);

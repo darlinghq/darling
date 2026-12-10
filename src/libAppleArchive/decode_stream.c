@@ -1,72 +1,40 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
 
+#include "archive_stream.h"
 #include "byte_stream.h"
 #include "header.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
-struct AAArchiveStream_impl {
+struct decode_stream {
+	struct AAArchiveStream_impl base;
 	AAByteStream input;
 	struct aa_header_data *current;
 	uint64_t consumed;
 	uint32_t next_field;
-	int error;
 	bool eof;
-	bool cancelled;
 };
 
-AAArchiveStream AADecodeArchiveInputStreamOpen(AAByteStream input, void *msg_data,
-    AAEntryMessageProc msg_proc, AAFlagSet flags, int n_threads)
-{
-	(void)msg_data;
-	if (!input || n_threads < 0) {
-		errno = EINVAL;
-		return NULL;
-	}
-	if (msg_proc || flags != 0 || n_threads > 1) {
-		errno = ENOTSUP;
-		return NULL;
-	}
-
-	AAArchiveStream stream = calloc(1, sizeof(*stream));
-	if (stream)
-		stream->input = input;
-	return stream;
-}
-
-static int check_stream(AAArchiveStream stream)
-{
-	if (__atomic_load_n(&stream->cancelled, __ATOMIC_RELAXED)) {
-		errno = ECANCELED;
-		return -1;
-	}
-	if (stream->error) {
-		errno = stream->error;
-		return -1;
-	}
-	return 0;
-}
-
-static int read_payload(AAArchiveStream stream, void *bytes, size_t count)
+static int read_payload(struct decode_stream *stream, void *bytes, size_t count)
 {
 	if (aa_byte_stream_read_exact(stream->input, bytes, count) != 1) {
-		stream->error = errno ? errno : EIO;
-		errno = stream->error;
+		stream->base.error = errno ? errno : EIO;
+		errno = stream->base.error;
 		return -1;
 	}
 	stream->consumed += count;
 	return 0;
 }
 
-static int skip_payload_to(AAArchiveStream stream, uint64_t offset)
+static int skip_payload_to(struct decode_stream *stream, uint64_t offset)
 {
 	uint8_t scratch[4096];
 	while (stream->consumed < offset) {
 		uint64_t left = offset - stream->consumed;
 		size_t count = left < sizeof(scratch) ? (size_t)left : sizeof(scratch);
-		if (check_stream(stream) < 0 || read_payload(stream, scratch, count) < 0)
+		if (aa_archive_stream_check(&stream->base) < 0 || read_payload(stream, scratch, count) < 0)
 			return -1;
 	}
 	return 0;
@@ -101,10 +69,9 @@ static int read_entry(AAByteStream input, struct aa_header_data **entry)
 	return *entry ? 1 : -1;
 }
 
-int AAArchiveStreamReadHeader(AAArchiveStream stream, AAHeader *header)
+static int decode_read_header(AAArchiveStream base, AAHeader *header)
 {
-	if (check_stream(stream) < 0)
-		return -1;
+	struct decode_stream *stream = (struct decode_stream *)base;
 	if (stream->eof)
 		return 0;
 
@@ -114,7 +81,7 @@ int AAArchiveStreamReadHeader(AAArchiveStream stream, AAHeader *header)
 	struct aa_header_data *next;
 	int result = read_entry(stream->input, &next);
 	if (result < 0) {
-		stream->error = errno;
+		stream->base.error = errno;
 		return -1;
 	}
 	if (result == 0) {
@@ -127,9 +94,9 @@ int AAArchiveStreamReadHeader(AAArchiveStream stream, AAHeader *header)
 	if (!*header) {
 		*header = calloc(1, sizeof(**header));
 		if (!*header) {
-			stream->error = errno;
+			stream->base.error = errno;
 			aa_header_release(next);
-			errno = stream->error;
+			errno = stream->base.error;
 			return -1;
 		}
 	}
@@ -143,11 +110,10 @@ int AAArchiveStreamReadHeader(AAArchiveStream stream, AAHeader *header)
 	return 1;
 }
 
-int AAArchiveStreamReadBlob(AAArchiveStream stream, AAFieldKey key, void *buffer, size_t count)
+static int decode_read_blob(AAArchiveStream base, AAFieldKey key, void *buffer, size_t count)
 {
-	if (check_stream(stream) < 0)
-		return -1;
-	if (!stream->current || (!buffer && count)) {
+	struct decode_stream *stream = (struct decode_stream *)base;
+	if (!stream->current) {
 		errno = EINVAL;
 		return -1;
 	}
@@ -175,16 +141,37 @@ int AAArchiveStreamReadBlob(AAArchiveStream stream, AAFieldKey key, void *buffer
 	return -1;
 }
 
-void AAArchiveStreamCancel(AAArchiveStream stream)
+static int decode_close(AAArchiveStream base)
 {
-	__atomic_store_n(&stream->cancelled, true, __ATOMIC_RELAXED);
+	struct decode_stream *stream = (struct decode_stream *)base;
+	aa_header_release(stream->current);
+	free(stream);
+	return 0;
 }
 
-int AAArchiveStreamClose(AAArchiveStream stream)
+static const struct aa_archive_stream_ops decode_ops = {
+	.read_header = decode_read_header,
+	.read_blob = decode_read_blob,
+	.close = decode_close,
+};
+
+AAArchiveStream AADecodeArchiveInputStreamOpen(AAByteStream input, void *msg_data,
+    AAEntryMessageProc msg_proc, AAFlagSet flags, int n_threads)
 {
-	if (stream) {
-		aa_header_release(stream->current);
-		free(stream);
+	(void)msg_data;
+	if (!input || n_threads < 0) {
+		errno = EINVAL;
+		return NULL;
 	}
-	return 0;
+	if (msg_proc || flags != 0 || n_threads > 1) {
+		errno = ENOTSUP;
+		return NULL;
+	}
+
+	struct decode_stream *stream = calloc(1, sizeof(*stream));
+	if (!stream)
+		return NULL;
+	stream->base.ops = &decode_ops;
+	stream->input = input;
+	return &stream->base;
 }
