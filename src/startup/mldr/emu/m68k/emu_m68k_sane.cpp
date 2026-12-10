@@ -582,9 +582,13 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 			break;
 	}
 
+	// The rounding precision applies to the arithmetic and to the conversions to extended (both directions of FX2X), and to
+	// double when the precision is single; the other conversions and operations are not affected (Apple Numerics Manual,
+	// Ch. 7, "Rounding precision")
 	const bool arithmetic = op == kOpAdd || op == kOpSub || op == kOpMul || op == kOpDiv || op == kOpSqrt;
+	const bool honors_precision = arithmetic || op == kOpZ2X || (op == kOpX2Z && (fmt == kFmtDbl || fmt == kFmtExt));
 	FpuEnv env;
-	if (!ConfigureEnv(arithmetic ? env_word : static_cast<uint16_t>(env_word & ~kEnvPrecMask), env))
+	if (!ConfigureEnv(honors_precision ? env_word : static_cast<uint16_t>(env_word & ~kEnvPrecMask), env))
 		return false;
 
 	bool write_dst = false;
@@ -777,19 +781,22 @@ bool m68k_sane_pack4(const M68kSaneIO& io, uint32_t& pc, uint32_t& sp, uint8_t& 
 			src_addr = io.read32(io.ctx, sp + 10);
 			write_dst = true;
 			if (fmt == kFmtExt)
-			{
 				res = ReadExt(io, src_addr);
-				break;
-			}
-			if (!DecodeSrc(io, env, src_addr, fmt, res))
+			else if (!DecodeSrc(io, env, src_addr, fmt, res))
 				return false;
+			if (env.precision() != Precision::EXTENDED)
+				res = env.round(res);
 			break;
 		}
 		case kOpX2Z:
 		{
-			// DST (any format) := SRC (extended); the stored value is rounded by the rounding direction, not the precision
+			// DST (any format) := SRC (extended); the stored value is rounded by the rounding direction, and an extended or
+			// double value by the precision too (for a double, only a single precision rounds more than the format does)
 			src_addr = io.read32(io.ctx, sp + 10);
-			if (!StoreFormat(io, env, fmt, ReadExt(io, src_addr), dst_addr))
+			MFloat80 src = ReadExt(io, src_addr);
+			if ((fmt == kFmtExt && env.precision() != Precision::EXTENDED) || (fmt == kFmtDbl && env.precision() == Precision::SINGLE))
+				src = env.round(src);
+			if (!StoreFormat(io, env, fmt, src, dst_addr))
 				return false;
 			done = true;
 			break;

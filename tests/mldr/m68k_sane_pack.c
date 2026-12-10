@@ -53,6 +53,9 @@ static uint32_t base;
 #define HINV  0x0001u
 #define HDIV0 0x0008u
 #define HOVFL 0x0004u
+// rounding precision double and single (Table 22-1)
+#define PDBL  0x0020u
+#define PSGL  0x0040u
 
 typedef struct { uint16_t se; uint64_t man; } x80;
 
@@ -217,6 +220,64 @@ static void test_conversions(void)
 	wr_x(A, X_QNAN);
 	setenv_(0);
 	check(fp2(FX | 0x0E, A, B) && eq_x(rd_x(B), X_QNAN) && env() == 0, "FX2X (opcode $000E) copies a NaN, no exception");
+}
+
+// The rounding precision (Apple Numerics Manual, Ch. 7, "Rounding precision"): conversions to extended, and to double under
+// single precision, are rounded to it; the conversions to single, integers and comp are not affected. Expected values were
+// rounded to nearest with Python's fractions module.
+static void test_rounding_precision(void)
+{
+	const x80 ext_2p24 = { 0x4017u, 0x8000000000000000ULL };
+
+	setenv_(PSGL);
+	wr32(A, 16777217u);
+	check(fp2(FL | 0x0E, A, B) && eq_x(rd_x(B), ext_2p24) && env() == (PSGL | XINEX), "FL2X 2^24+1 under single precision rounds to 2^24");
+	setenv_(PDBL);
+	check(fp2(FL | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x4017u, 0x8000008000000000ULL }) && env() == PDBL, "FL2X 2^24+1 under double precision is exact");
+	wr64(A, (1ULL << 57) + 1);
+	for (uint16_t p = PDBL; p <= PSGL; p += PSGL - PDBL)
+	{
+		setenv_(p);
+		check(fp2(FC | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x4038u, 0x8000000000000000ULL }) && env() == (p | XINEX),
+			"FC2X 2^57+1 under single and double precision rounds to 2^57");
+	}
+	setenv_(PSGL);
+	wr64(A, 0x3FD5555555555555ULL);
+	check(fp2(FD | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x3FFDu, 0xAAAAAB0000000000ULL }) && env() == (PSGL | XINEX), "FD2X 1/3 under single precision");
+	setenv_(PDBL);
+	check(fp2(FD | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x3FFDu, 0xAAAAAAAAAAAAA800ULL }) && env() == PDBL, "FD2X 1/3 under double precision is exact");
+	setenv_(PSGL | 0x2000u);
+	wr64(A, 0xBFD5555555555555ULL);
+	check(fp2(FD | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0xBFFDu, 0xAAAAAA0000000000ULL }), "FD2X -1/3 under single precision honors the rounding direction");
+
+	// the extended source is rounded too, the zero, the infinity and the NaN are not changed
+	setenv_(PSGL);
+	wr_x(A, X_THIRD);
+	check(fp2(FX | 0x10, A, B) && eq_x(rd_x(B), (x80){ 0x3FFDu, 0xAAAAAB0000000000ULL }) && env() == (PSGL | XINEX), "FX2X 1/3 under single precision");
+	wr_x(A, X_M0);
+	check(fp2(FX | 0x0E, A, B) && eq_x(rd_x(B), X_M0), "FX2X -0 under single precision");
+	wr_x(A, X_QNAN);
+	setenv_(PSGL);
+	check(fp2(FX | 0x0E, A, B) && eq_x(rd_x(B), X_QNAN) && env() == PSGL, "FX2X NaN under single precision");
+
+	// FX2D rounds to single precision first, and overflows as a single
+	setenv_(PSGL);
+	wr_x(A, X_THIRD);
+	check(fp2(FD | 0x10, A, B) && rd64(B) == 0x3FD5555560000000ULL && env() == (PSGL | XINEX), "FX2D 1/3 under single precision == 0x3FD5555560000000");
+	setenv_(PSGL);
+	wr_x(A, (x80){ 0x40C7u, 0x8000000000000000ULL });
+	check(fp2(FD | 0x10, A, B) && rd64(B) == 0x7FF0000000000000ULL && env() == (PSGL | XOVFL | XINEX), "FX2D 2^200 under single precision overflows");
+	setenv_(PDBL);
+	check(fp2(FD | 0x10, A, B) && rd64(B) == 0x4C70000000000000ULL && env() == PDBL, "FX2D 2^200 under double precision is exact");
+	setenv_(PSGL);
+	wr_x(A, X_THIRD);
+	check(fp2(FS | 0x10, A, B) && rd32(B) == 0x3EAAAAABu && env() == (PSGL | XINEX), "FX2S under single precision is the same as always");
+	setenv_(PDBL);
+	check(fp2(FS | 0x10, A, B) && rd32(B) == 0x3EAAAAABu, "FX2S under double precision is not rounded twice");
+	setenv_(PSGL);
+	wr_x(A, (x80){ 0x400Fu, 0xF120400000000000ULL }); // 123456.5
+	check(fp2(FL | 0x10, A, B) && rd32(B) == 0x1E240u && env() == (PSGL | XINEX), "FX2L 123456.5 under single precision is not rounded to 24 bits");
+	setenv_(0);
 }
 
 static void test_class(void)
@@ -743,6 +804,7 @@ int main(void)
 		wr16(SANE_ENV, 0);
 		wr32(SANE_HV, 0);
 		test_conversions();
+		test_rounding_precision();
 		test_class();
 		test_environment();
 		test_halts();
