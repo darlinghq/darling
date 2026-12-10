@@ -57,3 +57,4 @@ build cg "$OUT"
 build windowserver "$OUT-windowserver"
 build coretext "$OUT-coretext" -framework CoreText
 build imageio "$OUT-imageio" -framework ImageIO
+build graytext "$OUT-graytext" -framework CoreText
