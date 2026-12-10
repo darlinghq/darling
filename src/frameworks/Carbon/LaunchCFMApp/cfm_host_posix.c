@@ -33,9 +33,9 @@ static uintptr_t round_up(uintptr_t n, uintptr_t to)
 	return (n + to - 1) / to * to;
 }
 
-static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+/* With p->lock held */
+static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint32_t *address)
 {
-	struct cfm_posix *p = ctx;
 	void *at = (void *)p->next, *m;
 
 	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -52,13 +52,26 @@ static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addre
 	return cfm_posix_guest_address(m, address);
 }
 
+static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct cfm_posix *p = ctx;
+	int ok;
+
+	pthread_mutex_lock(&p->lock);
+	ok = map_locked(p, length, host, address);
+	pthread_mutex_unlock(&p->lock);
+	return ok;
+}
+
 /* GUESS L8 again: the launcher's own pages sit below 4 MiB, and a 24-bit application's memory goes from there up to 16 MiB */
 static void posix_place_low(void *ctx)
 {
 	struct cfm_posix *p = ctx;
 
+	pthread_mutex_lock(&p->lock);
 	if (p->next == 0)
 		p->next = 0x00400000u;
+	pthread_mutex_unlock(&p->lock);
 }
 
 static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
@@ -66,8 +79,10 @@ static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 	struct cfm_posix *p = ctx;
 	uintptr_t span = round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
 
+	pthread_mutex_lock(&p->lock);
 	if (munmap(host, length) == 0 && p->next != 0 && (uintptr_t)host + span == p->next)
 		p->next = (uintptr_t)host;
+	pthread_mutex_unlock(&p->lock);
 }
 
 /* The low-memory window (DARLING_EMU_PPC_LOWMEM_SYSCALL of mldr's emulation layer): a Linux system call, as libsystem_kernel
@@ -113,16 +128,21 @@ static int posix_lookup(void *ctx, const char *path, const char *name, uint32_t 
 static int posix_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 {
 	struct cfm_posix *p = ctx;
+	int ok = 1;
 
+	pthread_mutex_lock(&p->lock);
 	if (p->tvect_page == NULL || p->tvect_used + 8 > CFM_PAGE_SIZE) {
-		if (!posix_map(p, CFM_PAGE_SIZE, &p->tvect_page, &p->tvect_address))
-			return 0;
-		p->tvect_used = 0;
+		ok = map_locked(p, CFM_PAGE_SIZE, &p->tvect_page, &p->tvect_address);
+		if (ok)
+			p->tvect_used = 0;
 	}
-	*host = p->tvect_page + p->tvect_used;
-	*address = p->tvect_address + p->tvect_used;
-	p->tvect_used += 8;
-	return 1;
+	if (ok) {
+		*host = p->tvect_page + p->tvect_used;
+		*address = p->tvect_address + p->tvect_used;
+		p->tvect_used += 8;
+	}
+	pthread_mutex_unlock(&p->lock);
+	return ok;
 }
 
 static uint32_t posix_call(void *ctx, uint32_t tvect, uint32_t arg)
@@ -270,6 +290,7 @@ void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env,
 void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
 {
 	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
+	pthread_mutex_init(&p->lock, NULL);
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
