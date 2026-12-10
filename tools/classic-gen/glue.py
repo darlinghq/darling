@@ -131,7 +131,9 @@ class Glue:
             raise GlueError("%s: %s=%r is not a C identifier" % (name, "fn24" if variant24 else "fn", fn))
         if is_own(fn) and not variant24:
             self.own_rows.add(name)
-        opaque = [] if h.get("ptrs") == "none" else None
+        # ptrs=none, or none once for each argument that points at a record with data pointers (ptrs=none,none)
+        nones = h.get("ptrs", "").split(",")
+        opaque = [] if h.get("ptrs") and all(n == "none" for n in nones) else None
         names = [] if opaque is not None else [n for n in h.get("ptrs", "").split(",") if n]
         if h.get("ptrs") is not None and not names and opaque is None:
             raise GlueError("%s: ptrs= names no field" % name)
@@ -296,7 +298,7 @@ class Glue:
             else:
                 body.append("%s %s = (%s)%s;" % (c, v, c, value))
             call.append(v)
-        if opaque is not None and len(opaque) > 1:
+        if opaque is not None and len(opaque) > 1 and len(opaque) != len(nones):
             raise GlueError("%s: ptrs=none is ambiguous, %d arguments point at records with data pointers (%s): name the fields"
                             % (name, len(opaque), ", ".join(opaque)))
         if set(procif) - used_procif:

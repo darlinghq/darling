@@ -41,6 +41,124 @@
 #include <sys/param.h>
 #include <string.h>
 
+#pragma mark The standard window definitions
+
+// The geometry of the frames is our own reading of Inside Macintosh volume I (Window Manager: "Window Definition IDs", the
+// figures of the window types and FindWindow), Macintosh Toolbox Essentials (Window Manager) and the Macintosh Human Interface
+// Guidelines, which give these facts: a document window has a title bar 19 pixels high (the Guidelines; Inside Macintosh counts
+// the line under it too, 20) with the title centred in the system font, a one-pixel outline and a shadow on the right and the
+// bottom; its active title bar has horizontal lines across it and shows its close box at the left and its zoom box at the right,
+// an inactive one shows only the title. dBoxProc has a two-pixel border two pixels in from the edge, with white space inside it;
+// plainDBox is a plain outline; altDBoxProc has a two-pixel shadow; rDocProc is a document window with rounded corners (the
+// diameter given by the variation code) whose whole title bar is inverted when it is active. The books give no pixel sizes of the
+// shadow and the boxes: the one-pixel shadow, the 11-pixel boxes 8 pixels in from the ends of the title bar and the 7-pixel
+// double border (1 black, 1 white, 2 black, 3 white) are our choices.
+enum { kTitleBar = 19, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15 };
+
+Rect _HIClassicFrameInsets(const struct HIClassicFrame* frame)
+{
+	switch (frame->kind)
+	{
+		case kHIClassicFrameDocument:
+			return (Rect) { kTitleBar, 1, 2, 2 };
+		case kHIClassicFrameRounded:
+			return (Rect) { kTitleBar, 1, 1, 1 };
+		case kHIClassicFrameDBox:
+			return (Rect) { kDBoxBorder, kDBoxBorder, kDBoxBorder, kDBoxBorder };
+		case kHIClassicFramePlain:
+			return (Rect) { 1, 1, 1, 1 };
+		case kHIClassicFrameAltDBox:
+			return (Rect) { 1, 1, 3, 3 };
+		default:
+			return (Rect) { 0, 0, 0, 0 };
+	}
+}
+
+static bool hasTitleBar(const struct HIClassicFrame* frame)
+{
+	return frame->kind == kHIClassicFrameDocument || frame->kind == kHIClassicFrameRounded;
+}
+
+// The outlined rectangle of the window: the content with the outline (and the title bar) around it, without the shadow
+static Rect outlineOf(const struct HIClassicFrame* frame, const Rect* content)
+{
+	Rect insets = _HIClassicFrameInsets(frame);
+
+	if (frame->kind == kHIClassicFrameDocument)
+		insets.bottom = insets.right = 1;
+	else if (frame->kind == kHIClassicFrameAltDBox)
+		insets.bottom = insets.right = 1;
+	return (Rect) { (short) (content->top - insets.top), (short) (content->left - insets.left), (short) (content->bottom + insets.bottom),
+		(short) (content->right + insets.right) };
+}
+
+Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content, WindowPartCode part)
+{
+	Rect none = { 0, 0, 0, 0 };
+
+	if (part == inGrow)
+	{
+		if (!frame->grow)
+			return none;
+		return (Rect) { (short) (content->bottom - kSizeBox), (short) (content->right - kSizeBox), content->bottom, content->right };
+	}
+	if (!hasTitleBar(frame))
+		return none;
+
+	Rect outline = outlineOf(frame, content);
+	Rect bar = { outline.top, outline.left, content->top, outline.right };
+	short middle = (short) ((bar.top + 1 + bar.bottom - 1) / 2);
+
+	switch (part)
+	{
+		case inDrag:
+			return bar;
+		case inGoAway:
+			if (!frame->goAway)
+				return none;
+			return (Rect) { (short) (middle - kBoxSize / 2), (short) (bar.left + kBoxInset), (short) (middle - kBoxSize / 2 + kBoxSize),
+				(short) (bar.left + kBoxInset + kBoxSize) };
+		case inZoomIn:
+		case inZoomOut:
+			if (!frame->zoom)
+				return none;
+			return (Rect) { (short) (middle - kBoxSize / 2), (short) (bar.right - kBoxInset - kBoxSize), (short) (middle - kBoxSize / 2 + kBoxSize),
+				(short) (bar.right - kBoxInset) };
+		default:
+			return none;
+	}
+}
+
+static bool inRect(const Rect* r, Point p)
+{
+	return p.h >= r->left && p.h < r->right && p.v >= r->top && p.v < r->bottom;
+}
+
+WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect* content, bool active, bool zoomed, Point where)
+{
+	if (inRect(content, where))
+	{
+		Rect grow = _HIClassicFramePart(frame, content, inGrow);
+
+		return active && inRect(&grow, where) ? inGrow : inContent;
+	}
+
+	Rect bar = _HIClassicFramePart(frame, content, inDrag);
+
+	if (!inRect(&bar, where))
+		return inDesk;	// the rest of the frame is no part (Inside Macintosh volume I, "The Window Definition Function")
+	if (active)
+	{
+		Rect close = _HIClassicFramePart(frame, content, inGoAway), zoom = _HIClassicFramePart(frame, content, inZoomOut);
+
+		if (inRect(&close, where))
+			return inGoAway;
+		if (inRect(&zoom, where))
+			return zoomed ? inZoomIn : inZoomOut;
+	}
+	return inDrag;
+}
+
 #ifndef __LP64__
 
 static struct
@@ -53,6 +171,9 @@ static struct
 	void* base;
 	size_t rowBytes;
 	size_t depth;
+	// The Menu Manager's picture of the menu bar (B, G, R, A), or NULL
+	uint8_t* bar;
+	size_t barWidth, barHeight;
 } g_screen;
 
 // The pixels of the screen
@@ -249,9 +370,10 @@ static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindo
 	CopyBits((const BitMap*) map, (const BitMap*) *(*device)->gdPMap, &from, &area, srcCopy, NULL);
 }
 
-// Draws the window's title in the system font, centred in the title bar on a white space a little wider than the text. QuickDraw
-// draws it into an offscreen world, whose dark pixels become black ones on the screen (at any depth of the screen).
-static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* bar, const Rect* clip)
+// Draws the window's title in the system font, centred in the title bar on a space a little wider than the text: black text on
+// white, or white text on black (inverted, the active title bar of a rounded window). QuickDraw draws it into an offscreen world,
+// whose dark pixels are the text on the screen (at any depth of the screen).
+static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* bar, const Rect* clip, bool inverted)
 {
 	CFStringRef title = NULL;
 	Str255 text;
@@ -265,7 +387,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	if (!ok || text[0] == 0)
 		return;
 
-	short height = (short) (bar->bottom - bar->top - 2), room = (short) (bar->right - bar->left - 64);
+	short height = (short) (bar->bottom - bar->top), room = (short) (bar->right - bar->left - 64);
 	Rect world = { 0, 0, height, room };
 	GWorldPtr offscreen = NULL;
 	CGrafPtr savedPort;
@@ -292,16 +414,16 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	DrawText(text, 1, text[0]);
 	SetGWorld(savedPort, savedDevice);
 
-	// the white space, then the text's dark pixels
-	short left = (short) ((bar->left + bar->right - width) / 2), top = (short) (bar->top + 1);
+	// the space, then the text's dark pixels
+	short left = (short) ((bar->left + bar->right - width) / 2), top = bar->top;
 	Rect space = { top, (short) (left - 6), (short) (top + height), (short) (left + width + 6) };
 	PixMapHandle pixels = GetGWorldPixMap(offscreen);
 	const uint8_t* base = (const uint8_t*) GetPixBaseAddr(pixels);
 	long rowBytes = GetPixRowBytes(pixels);
 	Rect area;
-	uint32_t black = pixelValue(s->depth, true);
+	uint32_t ink = pixelValue(s->depth, !inverted);
 
-	fillSolid(s, &space, clip, false);
+	fillSolid(s, &space, clip, inverted);
 	if (base && intersect(&space, clip, &area) && clipToScreen(s, &area))
 	{
 		for (int y = area.top; y < area.bottom; y++)
@@ -313,20 +435,54 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 				memcpy(&pixel, base + (size_t) (y - top) * (size_t) rowBytes + (size_t) (x - left) * 4, 4);
 				// an xRGB pixel: dark when its green is below the middle, whatever the byte order
 				if (((pixel >> 8) & 0xFF) < 0x80)
-					putPixel(s, x, y, black);
+					putPixel(s, x, y, ink);
 			}
 		}
 	}
 	DisposeGWorld(offscreen);
 }
 
-// The title bar of a document window (Inside Macintosh volume I, Window Manager, "Windows and GrafPorts" and the figure of a
-// document window): the active window's has six horizontal lines across it and the close box at its left; an inactive
-// window's is plain. Both show the title in the middle.
-static void drawTitleBar(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+// Whether the pixel (x, y) is inside the rectangle with corners rounded to the diameter (QuickDraw's round rectangles: a quarter
+// of an ellipse of the diameter in each corner)
+static bool insideRounded(const Rect* r, int diameter, int x, int y)
 {
-	Rect bar = { (short) (w->structure.top + 1), (short) (w->structure.left + 1), (short) (w->content.top - 1),
-		(short) (w->structure.right - 1) };
+	if (x < r->left || x >= r->right || y < r->top || y >= r->bottom)
+		return false;
+	if (diameter <= 1)
+		return true;
+
+	double radius = diameter / 2.0;
+	double cx = x + 0.5 < r->left + radius ? r->left + radius : (x + 0.5 > r->right - radius ? r->right - radius : x + 0.5);
+	double cy = y + 0.5 < r->top + radius ? r->top + radius : (y + 0.5 > r->bottom - radius ? r->bottom - radius : y + 0.5);
+	double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+
+	return dx * dx + dy * dy <= radius * radius;
+}
+
+// A box of the title bar (close or zoom): white space around it, then its outline; the zoom box has a smaller box in its top left
+static void drawBox(const struct ScreenPixels* s, const Rect* box, const Rect* clip, bool zoom)
+{
+	Rect space = { (short) (box->top - 1), (short) (box->left - 1), (short) (box->bottom + 1), (short) (box->right + 1) };
+	Rect inside = { (short) (box->top + 1), (short) (box->left + 1), (short) (box->bottom - 1), (short) (box->right - 1) };
+
+	fillSolid(s, &space, clip, false);
+	fillSolid(s, box, clip, true);
+	fillSolid(s, &inside, clip, false);
+	if (zoom)
+	{
+		Rect small = { box->top, box->left, (short) (box->top + 7), (short) (box->left + 7) };
+		Rect smallInside = { (short) (small.top + 1), (short) (small.left + 1), (short) (small.bottom - 1), (short) (small.right - 1) };
+
+		fillSolid(s, &small, clip, true);
+		fillSolid(s, &smallInside, clip, false);
+	}
+}
+
+// The title bar of a document window: the active window's has six horizontal lines across it and its boxes; an inactive window's
+// is plain. Both show the title in the middle.
+static void drawDocumentTitleBar(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* outline, const Rect* clip)
+{
+	Rect bar = { (short) (outline->top + 1), (short) (outline->left + 1), (short) (w->content.top - 1), (short) (outline->right - 1) };
 
 	if (bar.bottom - bar.top < 12 || bar.right - bar.left < 40)
 		return;
@@ -342,58 +498,171 @@ static void drawTitleBar(const struct ScreenPixels* s, const struct HIScreenWind
 			fillSolid(s, &line, clip, true);
 		}
 
-		WindowAttributes attributes = 0;
+		Rect close = _HIClassicFramePart(&w->frame, &w->content, inGoAway), zoom = _HIClassicFramePart(&w->frame, &w->content, inZoomOut);
 
-		GetWindowAttributes(w->window, &attributes);
-		if (attributes & kWindowCloseBoxAttribute)
-		{
-			// a box of 11 by 11 points 8 points in, with a white point around it
-			Rect space = { (short) (middle - 6), (short) (bar.left + 7), (short) (middle + 7), (short) (bar.left + 20) };
-			Rect box = { (short) (middle - 5), (short) (bar.left + 8), (short) (middle + 6), (short) (bar.left + 19) };
-			Rect inside = { (short) (box.top + 1), (short) (box.left + 1), (short) (box.bottom - 1), (short) (box.right - 1) };
-
-			fillSolid(s, &space, clip, false);
-			fillSolid(s, &box, clip, true);
-			fillSolid(s, &inside, clip, false);
-		}
+		if (!EmptyRect(&close))
+			drawBox(s, &close, clip, false);
+		if (!EmptyRect(&zoom))
+			drawBox(s, &zoom, clip, true);
 	}
-	drawTitle(s, w, &bar, clip);
+	drawTitle(s, w, &bar, clip, false);
 }
 
-// The frame of a window that has one (the structure region is larger than the content): white, with a black line around it
-// and along the bottom of the title bar
-static void drawFrame(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+static void drawDocument(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
 {
-	Rect st = w->structure;
+	Rect o = outlineOf(&w->frame, &w->content);
+	Rect top = { o.top, o.left, (short) (o.top + 1), o.right }, bottom = { (short) (o.bottom - 1), o.left, o.bottom, o.right };
+	Rect left = { o.top, o.left, o.bottom, (short) (o.left + 1) }, right = { o.top, (short) (o.right - 1), o.bottom, o.right };
+	Rect under = { (short) (w->content.top - 1), o.left, w->content.top, o.right };
+	// the shadow: one pixel along the right and the bottom, one pixel down and to the right of the outline
+	Rect shadowRight = { (short) (o.top + 1), o.right, (short) (o.bottom + 1), (short) (o.right + 1) };
+	Rect shadowBottom = { o.bottom, (short) (o.left + 1), (short) (o.bottom + 1), (short) (o.right + 1) };
 
-	if (EqualRect(&st, &w->content))
-		return;
-
-	Rect top = { st.top, st.left, (short) (st.top + 1), st.right }, bottom = { (short) (st.bottom - 1), st.left, st.bottom, st.right };
-	Rect left = { st.top, st.left, st.bottom, (short) (st.left + 1) }, right = { st.top, (short) (st.right - 1), st.bottom, st.right };
-
-	fillSolid(s, &st, clip, false);
+	fillSolid(s, &o, clip, false);
 	fillSolid(s, &top, clip, true);
 	fillSolid(s, &bottom, clip, true);
 	fillSolid(s, &left, clip, true);
 	fillSolid(s, &right, clip, true);
-	if (w->content.top > st.top + 1)
-	{
-		Rect under = { (short) (w->content.top - 1), st.left, w->content.top, st.right };
+	fillSolid(s, &under, clip, true);
+	fillSolid(s, &shadowRight, clip, true);
+	fillSolid(s, &shadowBottom, clip, true);
+	drawDocumentTitleBar(s, w, &o, clip);
+}
 
-		fillSolid(s, &under, clip, true);
-		drawTitleBar(s, w, clip);
+// A rounded window: the outline follows the rounded corners; the title bar is black with a white title when the window is active
+static void drawRounded(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	Rect o = outlineOf(&w->frame, &w->content), area;
+	int diameter = w->frame.diameter;
+	uint32_t black = pixelValue(s->depth, true), white = pixelValue(s->depth, false);
+
+	if (!intersect(&o, clip, &area) || !clipToScreen(s, &area))
+		return;
+	for (int y = area.top; y < area.bottom; y++)
+	{
+		for (int x = area.left; x < area.right; x++)
+		{
+			if (!insideRounded(&o, diameter, x, y))
+				continue;
+
+			bool edge = !insideRounded(&o, diameter, x - 1, y) || !insideRounded(&o, diameter, x + 1, y) ||
+				!insideRounded(&o, diameter, x, y - 1) || !insideRounded(&o, diameter, x, y + 1);
+			bool inBar = y < w->content.top - 1;
+
+			putPixel(s, x, y, edge || y == w->content.top - 1 || (inBar && w->hilited) ? black : white);
+		}
+	}
+
+	Rect bar = { (short) (o.top + 1), (short) (o.left + 1), (short) (w->content.top - 1), (short) (o.right - 1) };
+
+	if (bar.bottom - bar.top >= 12 && bar.right - bar.left >= 40)
+		drawTitle(s, w, &bar, clip, w->hilited);
+}
+
+// dBoxProc: one black pixel at the edge, one white, two black, then white up to the content
+static void drawDBox(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	Rect r = w->structure;
+
+	fillSolid(s, &r, clip, true);
+	InsetRect(&r, 1, 1);
+	fillSolid(s, &r, clip, false);
+	InsetRect(&r, 1, 1);
+	fillSolid(s, &r, clip, true);
+	InsetRect(&r, 2, 2);
+	fillSolid(s, &r, clip, false);
+}
+
+// plainDBox and altDBoxProc: an outline, and for altDBoxProc a shadow of two pixels along the right and the bottom
+static void drawPlain(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	Rect o = outlineOf(&w->frame, &w->content), inside = w->content;
+
+	fillSolid(s, &o, clip, true);
+	fillSolid(s, &inside, clip, false);
+	if (w->frame.kind == kHIClassicFrameAltDBox)
+	{
+		Rect right = { (short) (o.top + 2), o.right, (short) (o.bottom + 2), (short) (o.right + 2) };
+		Rect bottom = { o.bottom, (short) (o.left + 2), (short) (o.bottom + 2), (short) (o.right + 2) };
+
+		fillSolid(s, &right, clip, true);
+		fillSolid(s, &bottom, clip, true);
 	}
 }
 
-// The menu bar's place along the top of the screen: white, with a black line along its bottom (Inside Macintosh volume I,
-// Menu Manager). The Menu Manager draws the menus into it.
+static void drawFrame(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
+{
+	switch (w->frame.kind)
+	{
+		case kHIClassicFrameDocument:
+			drawDocument(s, w, clip);
+			break;
+		case kHIClassicFrameRounded:
+			drawRounded(s, w, clip);
+			break;
+		case kHIClassicFrameDBox:
+			drawDBox(s, w, clip);
+			break;
+		case kHIClassicFramePlain:
+		case kHIClassicFrameAltDBox:
+			drawPlain(s, w, clip);
+			break;
+		default:
+			break;
+	}
+}
+
+// The screen's pixel for a 32-bit pixel of a picture (B, G, R, A in memory): at 1 and 8 bits black when it is dark, else white
+static uint32_t imagePixel(int depth, const uint8_t* bgra)
+{
+	unsigned b = bgra[0], g = bgra[1], r = bgra[2];
+
+	switch (depth)
+	{
+		case 1:
+		case 8:
+			return pixelValue(depth, (r * 30 + g * 59 + b * 11) / 100 < 0x80);
+		case 16:
+			return (uint32_t) (((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+		default:
+			return 0xFF000000u | (r << 16) | (g << 8) | b;
+	}
+}
+
+// Puts the picture whose top left pixel is at (left, top) on the screen, where it is in clip
+static void putImage(const struct ScreenPixels* s, short left, short top, size_t width, size_t height, const uint8_t* pixels,
+	size_t rowBytes, const Rect* clip)
+{
+	Rect r = { top, left, (short) (top + (short) height), (short) (left + (short) width) }, area;
+
+	if (!intersect(&r, clip, &area) || !clipToScreen(s, &area))
+		return;
+	for (int y = area.top; y < area.bottom; y++)
+	{
+		for (int x = area.left; x < area.right; x++)
+		{
+			const uint8_t* pixel = pixels + (size_t) (y - top) * rowBytes + (size_t) (x - left) * 4;
+
+			// a transparent pixel leaves the screen as it is (the corners that a menu's shadow leaves out)
+			if (pixel[3] != 0)
+				putPixel(s, x, y, imagePixel(s->depth, pixel));
+		}
+	}
+}
+
+// The menu bar's place along the top of the screen: the Menu Manager's picture of the menu bar, or white with a black line along
+// its bottom (Inside Macintosh volume I, Menu Manager)
 static void drawMenuBarPlace(const struct ScreenPixels* s, const Rect* clip)
 {
 	short height = GetMBarHeight();
 
 	if (height <= 0)
 		return;
+	if (g_screen.bar)
+	{
+		putImage(s, 0, 0, g_screen.barWidth, g_screen.barHeight, g_screen.bar, g_screen.barWidth * 4, clip);
+		return;
+	}
 
 	Rect bar = { 0, 0, height, (short) s->width }, line = { (short) (height - 1), 0, height, (short) s->width };
 
@@ -401,9 +670,53 @@ static void drawMenuBarPlace(const struct ScreenPixels* s, const Rect* clip)
 	fillSolid(s, &line, clip, true);
 }
 
+// The screen's corners are rounded (Inside Macintosh volume I, InitWindows: the desktop is a rounded rectangle with corners of
+// 16 by 16): black outside the rounded rectangle
+static void drawScreenCorners(const struct ScreenPixels* s, const Rect* clip)
+{
+	enum { kCorner = 16 };
+	Rect all = { 0, 0, (short) s->height, (short) s->width };
+	uint32_t black = pixelValue(s->depth, true);
+
+	for (int y = 0; y < s->height; y++)
+	{
+		if (y >= kCorner / 2 && y < s->height - kCorner / 2)
+		{
+			y = s->height - kCorner / 2 - 1;
+			continue;
+		}
+		if (y < clip->top || y >= clip->bottom)
+			continue;
+		for (int x = 0; x < s->width; x++)
+		{
+			if (x >= kCorner / 2 && x < s->width - kCorner / 2)
+				x = s->width - kCorner / 2;
+			if (x >= clip->left && x < clip->right && !insideRounded(&all, kCorner, x, y))
+				putPixel(s, x, y, black);
+		}
+	}
+}
+
+// The bits behind a menu that is down (_HIClassicScreenSaveBits)
+struct SavedBits
+{
+	Rect area;
+	size_t rowBytes;    // of the copy
+	uint8_t* base;      // the screen's base address when they were saved
+	int depth;
+	bool changed;       // the Window Manager left changed's part of the area alone while the menu was down
+	Rect changedArea;
+	uint8_t bytes[];
+};
+
+// The menus that are down, the first the one pulled down first
+enum { kMaxMenusDown = 16 };
+static struct SavedBits* g_menusDown[kMaxMenusDown];
+static unsigned g_menuDownCount;
+
 // Paints the part of the screen in area: the desk and the menu bar (with desk), then the windows from the back to the front.
 // With from, the windows behind it are left as they are (the area is in its content, which covers them).
-static void paint(const Rect* area, WindowRef from, bool desk)
+static void paintArea(const Rect* area, WindowRef from, bool desk)
 {
 	struct ScreenPixels s;
 	struct HIScreenWindow* list = NULL;
@@ -418,6 +731,7 @@ static void paint(const Rect* area, WindowRef from, bool desk)
 
 		fillPattern(&s, &all, area, &g_screen.desk);
 		drawMenuBarPlace(&s, area);
+		drawScreenCorners(&s, area);
 	}
 
 	ItemCount first = 0;
@@ -433,17 +747,232 @@ static void paint(const Rect* area, WindowRef from, bool desk)
 			}
 		}
 	}
-	for (ItemCount i = first; i < count; i++)
+	// The windows are shown on the desk only: the gray region is the screen less the menu bar (Macintosh Toolbox Essentials,
+	// Window Manager, "Windows on the Desktop" and ClipAbove: the Window Manager clips what it draws to the desktop region).
+	// A window that covers the menu bar's place, or a screen corner, leaves them as they are.
+	Rect gray = *area;
+	short bar = GetMBarHeight();
+	bool drew = false;
+
+	if (gray.top < bar)
+		gray.top = bar;
+	for (ItemCount i = first; i < count && gray.top < gray.bottom; i++)
 	{
 		Rect part;
 
-		if (!intersect(&list[i].structure, area, &part))
+		if (!intersect(&list[i].structure, &gray, &part))
 			continue;
 		if (!(from && i == first))
-			drawFrame(&s, &list[i], area);
-		copyContent(&s, &list[i], area);
+			drawFrame(&s, &list[i], &gray);
+		copyContent(&s, &list[i], &gray);
+		drew = true;
 	}
+	if (drew)
+		drawScreenCorners(&s, &gray);
 	free(list);
+}
+
+// paintArea, except where a menu is down from the menu at index `first` on: a menu stays on top of the screen until the Menu
+// Manager takes it away (Inside Macintosh volume I, Menu Manager: the bits behind a menu are saved and restored), so a window that
+// shows what it drew meanwhile leaves the menu alone; the part left out is painted when the menu goes.
+static void paintBelowMenus(const Rect* area, WindowRef from, bool desk, unsigned first)
+{
+	for (unsigned i = first; i < g_menuDownCount; i++)
+	{
+		struct SavedBits* menu = g_menusDown[i];
+		Rect hidden;
+
+		if (!intersect(area, &menu->area, &hidden))
+			continue;
+		if (menu->changed)
+			UnionRect(&menu->changedArea, &hidden, &menu->changedArea);
+		else
+			menu->changedArea = hidden;
+		menu->changed = true;
+
+		// the bands of area above, below, left and right of the menu
+		Rect bands[4] = {
+			{ area->top, area->left, hidden.top, area->right },
+			{ hidden.bottom, area->left, area->bottom, area->right },
+			{ hidden.top, area->left, hidden.bottom, hidden.left },
+			{ hidden.top, hidden.right, hidden.bottom, area->right },
+		};
+
+		for (int b = 0; b < 4; b++)
+		{
+			if (bands[b].top < bands[b].bottom && bands[b].left < bands[b].right)
+				paintBelowMenus(&bands[b], from, desk, i + 1);
+		}
+		return;
+	}
+	paintArea(area, from, desk);
+}
+
+static void paint(const Rect* area, WindowRef from, bool desk)
+{
+	paintBelowMenus(area, from, desk, 0);
+}
+
+#pragma mark The Menu Manager
+
+void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes)
+{
+	struct ScreenPixels s;
+
+	if (!g_screen.on)
+		return;
+	free(g_screen.bar);
+	g_screen.bar = NULL;
+	if (pixels && width && height && (g_screen.bar = malloc(width * height * 4)) != NULL)
+	{
+		for (size_t y = 0; y < height; y++)
+			memcpy(g_screen.bar + y * width * 4, (const uint8_t*) pixels + y * rowBytes, width * 4);
+		g_screen.barWidth = width;
+		g_screen.barHeight = height;
+	}
+	if (screenPixels(&s))
+	{
+		Rect all = { 0, 0, (short) s.height, (short) s.width };
+
+		drawMenuBarPlace(&s, &all);
+		drawScreenCorners(&s, &all);
+	}
+}
+
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes)
+{
+	struct ScreenPixels s;
+
+	if (!g_screen.on || !r || !pixels || !screenPixels(&s))
+		return;
+	putImage(&s, r->left, r->top, (size_t) (r->right - r->left), (size_t) (r->bottom - r->top), pixels, rowBytes, r);
+}
+
+void* _HIClassicScreenSaveBits(const Rect* r)
+{
+	struct ScreenPixels s;
+	Rect area;
+
+	if (!g_screen.on || !r || !screenPixels(&s) || !intersect(r, &(Rect) { 0, 0, (short) s.height, (short) s.width }, &area))
+		return NULL;
+
+	// whole bytes of the screen's rows, from the byte of the left edge to the byte of the right one
+	size_t first = (size_t) area.left * (size_t) s.depth / 8, last = ((size_t) area.right * (size_t) s.depth + 7) / 8;
+	size_t rowBytes = last - first, height = (size_t) (area.bottom - area.top);
+	struct SavedBits* saved = malloc(sizeof(*saved) + rowBytes * height);
+
+	if (!saved)
+		return NULL;
+	saved->area = area;
+	saved->rowBytes = rowBytes;
+	saved->base = s.base;
+	saved->depth = s.depth;
+	saved->changed = false;
+	for (size_t y = 0; y < height; y++)
+		memcpy(saved->bytes + y * rowBytes, s.base + (size_t) (area.top + (int) y) * s.rowBytes + first, rowBytes);
+	if (g_menuDownCount < kMaxMenusDown)
+		g_menusDown[g_menuDownCount++] = saved;
+	return saved;
+}
+
+void _HIClassicScreenRestoreBits(void* bits)
+{
+	struct SavedBits* saved = bits;
+	struct ScreenPixels s;
+
+	if (!saved)
+		return;
+	for (unsigned i = 0; i < g_menuDownCount; i++)
+	{
+		if (g_menusDown[i] == saved)
+		{
+			memmove(&g_menusDown[i], &g_menusDown[i + 1], (g_menuDownCount - i - 1) * sizeof(g_menusDown[0]));
+			g_menuDownCount--;
+			break;
+		}
+	}
+	// A screen that changed in the meantime (another depth) is painted again instead
+	if (g_screen.on && screenPixels(&s) && s.base == saved->base && s.depth == saved->depth)
+	{
+		size_t first = (size_t) saved->area.left * (size_t) s.depth / 8;
+
+		for (int y = saved->area.top; y < saved->area.bottom; y++)
+			memcpy(s.base + (size_t) y * s.rowBytes + first, saved->bytes + (size_t) (y - saved->area.top) * saved->rowBytes, saved->rowBytes);
+	}
+	else
+		_HIClassicScreenInvalidate(&saved->area);
+	// What the Window Manager left alone under the menu is painted now
+	if (saved->changed)
+		paint(&saved->changedArea, NULL, true);
+	free(saved);
+}
+
+#pragma mark Tracking
+
+// Inverts a pixel: black and white change places at every depth (the other colours become their complements)
+static void invertPixel(const struct ScreenPixels* s, int x, int y)
+{
+	uint8_t* row = s->base + (size_t) y * s->rowBytes;
+
+	switch (s->depth)
+	{
+		case 1:
+			row[x >> 3] ^= (uint8_t) (0x80 >> (x & 7));
+			break;
+		case 8:
+			row[x] ^= 0xFF;
+			break;
+		case 16:
+			((uint16_t*) row)[x] ^= 0x7FFF;
+			break;
+		default:
+			((uint32_t*) row)[x] ^= 0x00FFFFFFu;
+			break;
+	}
+}
+
+void _HIClassicScreenInvert(const Rect* r)
+{
+	struct ScreenPixels s;
+	Rect area = *r;
+
+	if (!g_screen.on || !r || !screenPixels(&s) || !clipToScreen(&s, &area))
+		return;
+	for (int y = area.top; y < area.bottom; y++)
+		for (int x = area.left; x < area.right; x++)
+			invertPixel(&s, x, y);
+}
+
+// Inverts the pixels of the line (a rectangle one pixel high or wide) where the gray pattern has a black pixel
+static void invertGray(const struct ScreenPixels* s, Rect line)
+{
+	if (!clipToScreen(s, &line))
+		return;
+	for (int y = line.top; y < line.bottom; y++)
+		for (int x = line.left; x < line.right; x++)
+			if (((x + y) & 1) == 0)
+				invertPixel(s, x, y);
+}
+
+// The outline is drawn as QuickDraw draws with the gray pattern in the XOR mode (Inside Macintosh volume I, DragGrayRgn and
+// GrowWindow): drawing it again takes it away
+void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColumn, short scrollRow)
+{
+	struct ScreenPixels s;
+
+	if (!g_screen.on || !r || r->right - r->left < 2 || r->bottom - r->top < 2 || !screenPixels(&s))
+		return;
+	invertGray(&s, (Rect) { r->top, r->left, (short) (r->top + 1), r->right });
+	invertGray(&s, (Rect) { (short) (r->bottom - 1), r->left, r->bottom, r->right });
+	invertGray(&s, (Rect) { (short) (r->top + 1), r->left, (short) (r->bottom - 1), (short) (r->left + 1) });
+	invertGray(&s, (Rect) { (short) (r->top + 1), (short) (r->right - 1), (short) (r->bottom - 1), r->right });
+	if (titleRow > r->top && titleRow < r->bottom - 1)
+		invertGray(&s, (Rect) { titleRow, (short) (r->left + 1), (short) (titleRow + 1), (short) (r->right - 1) });
+	if (scrollColumn > r->left && scrollColumn < r->right - 1)
+		invertGray(&s, (Rect) { (short) (titleRow > r->top ? titleRow + 1 : r->top + 1), scrollColumn, (short) (r->bottom - 1),
+			(short) (scrollColumn + 1) });
+	if (scrollRow > r->top && scrollRow < r->bottom - 1)
+		invertGray(&s, (Rect) { scrollRow, (short) (r->left + 1), (short) (scrollRow + 1), (short) (r->right - 1) });
 }
 
 void _HIClassicScreenInvalidate(const Rect* global)
@@ -570,6 +1099,31 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 }
 
 void _HIClassicScreenCheck(void)
+{
+}
+
+void _HIClassicScreenInvert(const Rect* r)
+{
+}
+
+void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes)
+{
+}
+
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes)
+{
+}
+
+void* _HIClassicScreenSaveBits(const Rect* r)
+{
+	return NULL;
+}
+
+void _HIClassicScreenRestoreBits(void* saved)
+{
+}
+
+void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColumn, short scrollRow)
 {
 }
 

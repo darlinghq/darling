@@ -60,6 +60,7 @@ if (COMPONENT_dev_gui_common)
 
 	darling_add_unit(gui-cluster ApplicationServices)
 	darling_add_unit(fw-ColorSync ColorSync)
+	darling_add_unit(fw-OSLog OSLog)
 	darling_add_unit(gui-cluster Carbon)
 
 	# stubs, but required for QuartzCore (in Cocotron)

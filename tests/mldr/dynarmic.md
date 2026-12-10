@@ -1,15 +1,13 @@
 # Dynarmic backend checks
 
-Use an x86-64 Linux host with Clang, Boost headers, the host fmt CMake package,
-and the pinned [x86sim/dynarmic checkout](https://github.com/x86sim/dynarmic/tree/e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c).
-Initialize its mcl, robin-map, Xbyak, Zycore, and Zydis submodules if using
-bundled dependencies. The configure step uses the supplied source and installed
-packages and does not download dependencies.
+Use an x86-64 Linux host with Clang, Boost headers, and the host fmt CMake
+package. Initialize the pinned Darling Dynarmic submodule and its dependencies.
+CMake uses the checked-out sources and installed packages without downloading
+dependencies.
 
 ```sh
-cmake -S . -B build -DWITH_DYNARMIC=ON \
-  -DDYNARMIC_SOURCE_DIR=/absolute/path/to/dynarmic \
-  -DDYNARMIC_USE_BUNDLED_EXTERNALS=ON
+git submodule update --init --recursive src/external/dynarmic
+cmake -S . -B build -DWITH_DYNARMIC=ON -DDYNARMIC_USE_BUNDLED_EXTERNALS=ON
 cmake --build build --target mldr mldr_dynarmic_test mldr_rpc_arch_test
 ctest --test-dir build -R 'mldr_(dynarmic|rpc_arch)$' --output-on-failure
 ```
@@ -27,8 +25,9 @@ darling shell "/Volumes/SystemRoot$PWD/dynarmic-guest"
 ```
 
 Expect exit status 42. The fixture checks the static ARM64 argument stack,
-executes a guest exclusive load and store, and exits through Darwin's ARM64
-BSD trap ABI. A build with Dynarmic disabled rejects the ARM64 executable.
+executes the ARM64 YIELD, SEVL and WFE hints and a guest exclusive load and store,
+and exits through Darwin's ARM64 BSD trap ABI. A build with Dynarmic disabled
+rejects the ARM64 executable.
 
 Use the same assembly, link and launch commands with `dynarmic-vm-guest.S`
 to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status

@@ -467,8 +467,12 @@ endif()
 option(WITH_FEXCORE "Build the FEX emulator backend, libdarling-fexcore.so (aarch64 hosts only)" OFF)
 
 if (WITH_DYNARMIC)
+	set(DYNARMIC_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/external/dynarmic"
+		CACHE PATH "Source tree for the Dynarmic ARM64 backend")
 	if (NOT IS_ABSOLUTE "${DYNARMIC_SOURCE_DIR}" OR NOT EXISTS "${DYNARMIC_SOURCE_DIR}/CMakeLists.txt")
-		message(FATAL_ERROR "WITH_DYNARMIC needs -DDYNARMIC_SOURCE_DIR=<absolute path to an x86sim/dynarmic checkout>")
+		message(FATAL_ERROR "WITH_DYNARMIC needs an initialized Dynarmic source tree. "
+			"Run git submodule update --init --recursive src/external/dynarmic, "
+			"or set DYNARMIC_SOURCE_DIR to an absolute path.")
 	endif()
 	add_subdirectory(emu/arm64)
 	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c)

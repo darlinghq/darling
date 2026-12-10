@@ -17,6 +17,11 @@ _start:
 	ldrb w9, [x10]
 	cbz w9, fail
 
+	// Userspace spin loops use these hints without installing signal handlers.
+	yield
+	sevl
+	wfe
+
 	sub sp, sp, #16
 	mov x11, #40
 	str x11, [sp]

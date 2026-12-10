@@ -719,6 +719,16 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		free(buffer);
 		return result;
 	}
+	case 25: // fcntl
+		switch ((int)x[1]) {
+		case F_GETFD:
+		case F_SETFD:
+		case F_ADD_SEALS:
+		case F_GET_SEALS:
+			return io_result(syscall(SYS_fcntl, (int)x[0], (int)x[1], (unsigned int)x[2]));
+		default:
+			return -ENOSYS;
+		}
 	case 56: { // openat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
@@ -829,6 +839,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			result = -EFAULT;
 		free(buffer);
 		return result;
+	}
+	case 279: { // memfd_create
+		// Linux allows at most 249 name bytes before the terminator.
+		char name[250];
+		const int error = emu_arm64_vm_read_string(&guest_vm, x[0], name, sizeof(name));
+		if (error)
+			return error == -ENAMETOOLONG ? -EINVAL : error;
+		return io_result(syscall(SYS_memfd_create, name, (unsigned int)x[1]));
 	}
 #ifdef MLDR_HAS_OPENAT2
 	case 437: { // openat2

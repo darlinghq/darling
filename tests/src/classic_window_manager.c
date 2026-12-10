@@ -239,6 +239,28 @@ static void test_classic_find_window(void)
 	DisposeWindow(back);
 }
 
+// SendBehind of the active window: it is no longer active, and the window that comes to the front is (Inside Macintosh volume I and
+// Macintosh Toolbox Essentials, Window Manager, SendBehind); sending a window that is not active behind another changes neither
+static void test_classic_send_behind_activation(void)
+{
+	WindowRef back = NewWindow(NULL, &(Rect) { 100, 100, 300, 400 }, (ConstStr255Param) "\1b", true, documentProc, (WindowRef) -1, false, 0);
+	WindowRef front = NewWindow(NULL, &(Rect) { 150, 150, 350, 450 }, (ConstStr255Param) "\1f", true, documentProc, (WindowRef) -1, false, 0);
+
+	CHECK(back != NULL && front != NULL);
+	if (!back || !front)
+		return;
+	SelectWindow(front);
+	CHECK(IsWindowActive(front) && !IsWindowActive(back));
+	SendBehind(front, back);
+	CHECK(FrontWindow() == back);
+	CHECK(IsWindowActive(back));
+	CHECK(!IsWindowActive(front));
+	SendBehind(front, NULL);
+	CHECK(IsWindowActive(back) && !IsWindowActive(front));
+	DisposeWindow(front);
+	DisposeWindow(back);
+}
+
 static void test_classic_window_groups(void)
 {
 	Rect bounds = { 100, 100, 300, 400 };
@@ -299,6 +321,7 @@ int main(void)
 	test_classic_window_properties();
 	test_classic_window_regions();
 	test_classic_find_window();
+	test_classic_send_behind_activation();
 	test_classic_window_groups();
 	test_classic_window_misc();
 	if (g_failures == 0)

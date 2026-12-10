@@ -9,9 +9,14 @@
 // from the name so that it is the same in every process and run as long as the set of installed families is. Family
 // 0 stands for the system font and 1 for the application font. Family numbers are signed 16-bit values; -1 is
 // kInvalidFontFamily. Families whose name cannot be written as a Mac OS Roman Pascal string have no number.
+// A font family resource ('FOND') in the resource chain (the System resources of a classic application, or an application's own
+// file) is a family too, with the resource's ID as its number and the resource's name as its name, and it comes first: the Font
+// Manager of the classic Mac OS knew the families by their 'FOND' resources, and QuickDraw draws with the bitmap fonts they name
+// (QDBitmapFont.c). In particular a 'FOND' 0 makes its family the system font.
 // Reference: Inside Macintosh: Text, "Font Manager"; Fonts.h.
 #ifndef __LP64__
 
+#include <CarbonCore/Resources.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreText/CoreText.h>
 #include <QD/QD.h>
@@ -168,6 +173,35 @@ static const struct Family *findByName(ConstStr255Param name)
 	return found;
 }
 
+// The name of the 'FOND' resource of the family number in the resource chain, false if there is none (or it has no name)
+static bool chainFamilyName(short familyID, Str255 name)
+{
+	Handle fond = GetResource('FOND', familyID);
+	short id;
+	ResType type;
+
+	if (!fond)
+		return false;
+	name[0] = 0;
+	GetResInfo(fond, &id, &type, name);
+	return name[0] != 0;
+}
+
+// The number of the family whose 'FOND' resource in the resource chain has the name, false if none has
+static bool chainFamilyNumber(ConstStr255Param name, short *familyID)
+{
+	Handle fond = name && name[0] ? GetNamedResource('FOND', name) : NULL;
+	short id;
+	ResType type;
+	Str255 found;
+
+	if (!fond)
+		return false;
+	GetResInfo(fond, &id, &type, found);
+	*familyID = id;
+	return true;
+}
+
 // The family name of a user interface font as a Pascal string, false if it has none
 static bool uiFontFamily(CTFontUIFontType type, Str255 out)
 {
@@ -201,11 +235,19 @@ static SInt16 uiFontNumber(CTFontUIFontType type, SInt16 fallback)
 
 short GetSysFont(void)
 {
+	Str255 name;
+
+	if (chainFamilyName(0, name))
+		return 0;
 	return uiFontNumber(kCTFontUIFontSystem, 0);
 }
 
 short GetAppFont(void)
 {
+	Str255 name;
+
+	if (chainFamilyName(1, name))
+		return 1;
 	return uiFontNumber(kCTFontUIFontApplication, 1);
 }
 
@@ -215,6 +257,8 @@ bool _QDFamilyName(short familyID, Str255 name)
 {
 	bool found = false;
 
+	if (chainFamilyName(familyID, name))
+		return true;
 	name[0] = 0;
 	if (familyID == 0 || familyID == 1) {
 		short number = familyID == 0 ? GetSysFont() : GetAppFont();
@@ -248,7 +292,7 @@ void GetFNum(ConstStr255Param name, short *familyID)
 	if (!familyID)
 		return;
 	*familyID = 0;
-	if (!name)
+	if (!name || chainFamilyNumber(name, familyID))
 		return;
 	pthread_mutex_lock(&g_lock);
 	ensureBuilt();
@@ -283,9 +327,12 @@ OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName)
 FMFontFamily FMGetFontFamilyFromName(ConstStr255Param iName)
 {
 	FMFontFamily result = kQDInvalidFontFamily;
+	short chained;
 
 	if (!iName)
 		return result;
+	if (chainFamilyNumber(iName, &chained))
+		return chained;
 	pthread_mutex_lock(&g_lock);
 	ensureBuilt();
 	const struct Family *f = findByName(iName);

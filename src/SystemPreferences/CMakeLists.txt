@@ -40,3 +40,5 @@ add_dependencies(SystemPreferences SystemPreferences_icons)
 install(TARGETS SystemPreferences DESTINATION ${SystemPreferences_contents}/MacOS COMPONENT gui)
 install(FILES Info.plist ${CMAKE_CURRENT_BINARY_DIR}/PkgInfo DESTINATION ${SystemPreferences_contents} COMPONENT gui)
 install(FILES ${SystemPreferences_icns} NSPrefPaneGroups.plist DESTINATION ${SystemPreferences_contents}/Resources COMPONENT gui)
+
+darling_install_gui_desktop_entry(org.darlinghq.Darling.SystemPreferences)

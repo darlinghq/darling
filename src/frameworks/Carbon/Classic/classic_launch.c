@@ -15,6 +15,7 @@
 #include "classic_menus.h"
 #include "classic_scrap.h"
 #include "classic_qd_carbon.h"
+#include "classic_windows.h"
 #endif
 
 #define NAME_MAX_BYTES 31  /* CurApName is a Str31 */
@@ -372,9 +373,10 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_mirror_attach_qd(&l->mirror, &l->qd);
 	l->mirror.menus_before = classic_menus_before;
 	l->mirror.menus_after = classic_menus_after;
-	classic_menus_bind(l->img.lowmem.host);
+	classic_menus_bind(&l->env, l->img.lowmem.host);
 	classic_scrap_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
+	classic_windows_bind(&l->env, l->img.lowmem.host);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
 		classic_zone_publish(l->mem.zone);
