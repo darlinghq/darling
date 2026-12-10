@@ -180,6 +180,12 @@ is Darling's own sources built for ppc.
   > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   > SOFTWARE.
 
+## Workgroup callback ABI, `src/external/libpthread/private/pthread/workgroup_private.h`
+
+- Source: <https://github.com/apple-oss-distributions/libpthread>, commit
+  `42d026df5b07825070f60134b980a1ec2552dfee`, `private/pthread/workgroup_private.h`.
+- Copyright (c) 2021 Apple Inc. Apple Public Source License 2.0. The original source notice is retained.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
