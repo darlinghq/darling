@@ -30,6 +30,35 @@ main:
 	lea grow_zone(pc),a0
 	.word _SetGrowZone
 
+	| UnpackBits: the packed data are a literal of 4 bytes and a run of 4: "ABCDZZZZ". The pointer variables hold the addresses with
+	| the flag bit 7 of the high byte set.
+	move.w #2,G_RECORD + R_STAGE(a5)
+	lea packed(pc),a0
+	lea G_PACKED(a5),a1
+	move.l (a0)+,(a1)+
+	move.l (a0)+,(a1)+
+	lea G_PACKED(a5),a0
+	move.l a0,G_SRCP(a5)
+	bset #7,G_SRCP(a5)
+	lea G_OUT(a5),a0
+	clr.l (a0)
+	clr.l 4(a0)
+	move.l a0,G_DSTP(a5)
+	bset #7,G_DSTP(a5)
+	pea G_SRCP(a5)
+	pea G_DSTP(a5)
+	move.w #8,-(sp)
+	.word _UnpackBits
+	move.l G_OUT(a5),G_RECORD + R_OUT(a5)
+	move.l G_OUT + 4(a5),G_RECORD + R_OUT + 4(a5)
+	lea G_PACKED(a5),a0
+	move.l G_SRCP(a5),d0
+	sub.l a0,d0
+	move.l d0,G_RECORD + R_SRCD(a5)
+	lea G_OUT(a5),a0
+	move.l G_DSTP(a5),d0
+	sub.l a0,d0
+	move.l d0,G_RECORD + R_DSTD(a5)
 
 	bsr write_result
 

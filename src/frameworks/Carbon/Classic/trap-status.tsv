@@ -153,8 +153,8 @@ Munger	darling
 GetCursor	darling		fn24=classic24_GetCursor
 GetPicture	darling		fn24=classic24_GetPicture
 GetIcon	darling		fn24=classic24_GetIcon
-PackBits	darling
-UnpackBits	darling
+PackBits	darling	the pointers a 24-bit application passes may keep flag bytes (classic_qd_carbon.c)	fn24=classic24_PackBits
+UnpackBits	darling		fn24=classic24_UnpackBits
 # QuickDraw on the current port: points, rectangles, regions and polygons, the pen, text, shapes, cursors, pictures, copying and colours.
 # Darling's QD (ApplicationServices) already has the classic signatures; a 68k port is paired with a Carbon port by the shadow GrafPort
 # (classic_grafport.h) and the mirror syncs the two around every trap.

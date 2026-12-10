@@ -20,6 +20,10 @@ else:
     magic, stage, found1, win, storage, portrect, evt1, out, srcd, dstd, found2, found3, front = struct.unpack(">4sHHII8sI8sIIHHI", data)
     if magic != b"TB1 ":
         bad.append("bad magic %r" % magic)
+    if out != b"ABCDZZZZ":
+        bad.append("UnpackBits with flagged pointers wrote %r, not ABCDZZZZ" % out)
+    if srcd != 0x80000007 or dstd != 0x80000008:
+        bad.append("the pointers after UnpackBits advanced by 0x%08x and 0x%08x, not by 7 and 8 with the flag byte 0x80 kept" % (srcd, dstd))
 if bad:
     print("FAIL: tb1")
     for b in bad:
