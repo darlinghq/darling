@@ -309,7 +309,9 @@ def procinfo(f, ty):
 # procif=<argument>:<type argument>:<UPP>,...: the argument is a procedure pointer (of that type) when the integer argument before it says
 # userItem, a handle otherwise (SetDialogItem)
 # procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
-HINTS = ("fn", "fn24", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procret")
+# retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
+# through a hidden pointer on PowerPC: the glue calls it with a record type of that size
+HINTS = ("fn", "fn24", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procret", "retrec")
 
 
 def read_mapping(path, traps):
