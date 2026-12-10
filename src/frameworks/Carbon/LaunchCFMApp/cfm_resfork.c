@@ -91,3 +91,15 @@ enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file
 	}
 	return status;
 }
+
+enum cfm_resfork_status cfm_system_resources_open(const char *path, const struct cfm_host *host, char *err, size_t cap)
+{
+	enum cfm_resfork_status status;
+
+	if (host->open_system_resources == NULL)
+		return CFM_RESFORK_NONE;
+	status = host->open_system_resources(host->ctx, path, err, cap);
+	if (status == CFM_RESFORK_NONE)
+		snprintf(err, cap, "%s is not there, or is not a resource file", path);
+	return status;
+}

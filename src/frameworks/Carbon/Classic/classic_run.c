@@ -153,6 +153,55 @@ static void carbon_upper(uint8_t *s, int diac_sens)
 	fn(s, (unsigned char)diac_sens);
 }
 
+/* The Binary-Decimal Conversion Package, selectors 0 and 1 of _Pack7 (Inside Macintosh: Text, chapter 5): NumToString takes the number in D0 and
+   the address of the string in A0; StringToNum takes the address of the string in A0 and returns the number in D0. The selector is the word
+   on top of the stack, which the trap pops. The two selectors of the Standard Apple Numerics Environment's scanner and formatter (2 to 4) are
+   DecStr68K's, which the engine serves itself. */
+static int is_pack7(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack7");
+}
+
+static int serve_pack7(struct run *r, struct tstate *t)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint8_t *sp = cg_host(&env, cg_a(regs, 7));
+	uint16_t selector = classic_get16(sp + 4);
+	uint8_t *text = cg_ptr(&env, cg_a(regs, 0));
+
+	if (selector > 1 || text == NULL)
+		return 0;
+	if (selector == 0) {
+		static void (*fn)(int32_t, uint8_t *);
+
+		if (!fn)
+			fn = (void (*)(int32_t, uint8_t *))classic_glue_import("NumToString");
+		fn((int32_t)cg_d(regs, 0), text);
+	} else {
+		static void (*fn)(const uint8_t *, int32_t *);
+		int32_t number = 0;
+
+		if (!fn)
+			fn = (void (*)(const uint8_t *, int32_t *))classic_glue_import("StringToNum");
+		fn(text, &number);
+		cg_set_d(regs, 0, (uint32_t)number);
+	}
+	cg_rts(&env, regs, 2);   /* the selector word is above the return address: pop it with the return */
+	return 1;
+}
+
+static int is_memutil(const struct classic_stub *st)
+{
+	static const char *const names[] = { "HandToHand", "PtrToHand", "PtrToXHand", "HandAndHand", "PtrAndHand" };
+	size_t i;
+
+	for (i = 0; st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && i < sizeof names / sizeof names[0]; i++)
+		if (!strcmp(st->name, names[i]))
+			return 1;
+	return 0;
+}
+
 static int serve_strings(struct run *r, struct tstate *t, const struct classic_stub *st)
 {
 	static const struct classic_strings_ops ops = { carbon_equal, carbon_rel, carbon_upper };
@@ -197,6 +246,13 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
 		return serve_strings(r, t, st);
+	if (is_pack7(st) && serve_pack7(r, t))
+		return 1;
+	if (is_memutil(st)) {
+		classic_memutil(st->name, (struct classic_regs *)t->regs);
+		cg_rts(&env, (struct classic_regs *)t->regs, 0);
+		return 1;
+	}
 	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "InitDialogs")) {
 		/* nothing to start in Darling; the one parameter, the resume procedure, is never called: it is popped */
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
@@ -537,6 +593,29 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	return why;
 }
 
+/* The traps that the engine serves itself (libdarling-m68k): the three SANE packages, FP68K (_Pack4), Elems68K (_Pack5) and DecStr68K
+   (_Pack7), and the stub that a SANE halt handler returns to, which the engine reaches only through the halt frame it builds: the stub
+   of exception vector 0, the initial stack pointer of a reset, which an application never takes. A package call that the engine does
+   not serve (a selector of the Binary-Decimal Conversion Package, say) goes on to the stub's native handler. */
+static void bind_engine_stubs(struct run *r)
+{
+	const struct classic_image *img = &r->l->img;
+	uint32_t n;
+
+	for (n = 1; n < img->nstubs; n++) {
+		const struct classic_stub *st = &img->stubs[n];
+
+		if (st->kind == CLASSIC_STUB_VECTOR && st->index == 0)
+			m68k_set_stub(r->ctx, n, M68K_STUB_SANE_HALT);
+		else if (st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack4"))
+			m68k_set_stub(r->ctx, n, M68K_STUB_PACK4);
+		else if (st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack5"))
+			m68k_set_stub(r->ctx, n, M68K_STUB_PACK5);
+		else if (st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack7"))
+			m68k_set_stub(r->ctx, n, M68K_STUB_PACK7);
+	}
+}
+
 int classic_run(struct classic_launch *l, const struct classic_host *host, const char *path, FILE *err)
 {
 	struct run r = { .l = l, .host = host, .err = err, .path = path, .main_thread = pthread_self() };
@@ -563,6 +642,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		m68k_destroy(r.ctx);
 		return CLASSIC_EXIT_FAILURE;
 	}
+	bind_engine_stubs(&r);
 	start_registers(&r);
 	l->env.call68k = run_call68k;
 	l->env.call_ctx = &r;

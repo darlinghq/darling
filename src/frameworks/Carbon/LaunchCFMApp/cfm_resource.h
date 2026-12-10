@@ -21,4 +21,9 @@ typedef cfm_rm_fn (*cfm_rm_find)(void *ctx, const char *name);
    there and which is CFM_RESFORK_NONE; a routine that find does not have is a CFM_RESFORK_FAILED that names it. */
 enum cfm_resfork_status cfm_rm_open(cfm_rm_find find, void *ctx, const char *path, int data_fork, char *err, size_t cap);
 
+/* open_system_resources (cfm_host.h): the data fork of path as a resource file, by FSPathMakeRef, FSGetDataForkName and
+   FSOpenResourceFile, and no UseResFile: the file joins the top of the resource chain and the current resource file stays
+   what it was. The errors are those of cfm_rm_open, and fnfErr (no such file) is CFM_RESFORK_NONE like eofErr. */
+enum cfm_resfork_status cfm_rm_open_system(cfm_rm_find find, void *ctx, const char *path, char *err, size_t cap);
+
 #endif

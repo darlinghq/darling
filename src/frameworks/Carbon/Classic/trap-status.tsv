@@ -64,6 +64,11 @@ GetHandleSize	darling		fn24=classic24_GetHandleSize
 SetHandleSize	darling		fn=classic_SetHandleSize
 BlockMove	darling
 BlockMoveData	darling
+HandToHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+PtrToHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+PtrToXHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+HandAndHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+PtrAndHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
 GetResource	darling	Resource Manager over Darling's Resources.cpp	fn24=classic24_GetResource
 Get1Resource	darling		fn24=classic24_Get1Resource
 ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResource
@@ -520,6 +525,42 @@ ROMlib_FrintX	classic	SANE Pack4 round to integer, plan task T6a
 ROMlib_FtintX	classic	SANE Pack4 truncate to integer, plan task T6a
 ROMlib_FscalbX	classic	SANE Pack4 binary scale, plan task T6a
 ROMlib_FlogbX	classic	SANE Pack4 binary exponent, plan task T6a
+ROMlib_Fsetenv	classic	SANE Pack4 environment word, engine-native in libdarling-m68k.so
+ROMlib_Fgetenv	classic	SANE Pack4 environment word, engine-native in libdarling-m68k.so
+ROMlib_Fsethv	classic	SANE Pack4 halt vector, engine-native in libdarling-m68k.so
+ROMlib_Fgethv	classic	SANE Pack4 halt vector, engine-native in libdarling-m68k.so
+ROMlib_Fprocentry	classic	SANE Pack4 procedure entry, engine-native in libdarling-m68k.so
+ROMlib_Fprocexit	classic	SANE Pack4 procedure exit, engine-native in libdarling-m68k.so
+ROMlib_Ftestxcp	classic	SANE Pack4 exception test, engine-native in libdarling-m68k.so
+ROMlib_FX2x	classic	SANE Pack4 conversion from extended, engine-native in libdarling-m68k.so
+ROMlib_Fx2X	classic	SANE Pack4 conversion to extended, engine-native in libdarling-m68k.so
+ROMlib_Fx2dec	classic	SANE Pack4 binary to decimal, engine-native in libdarling-m68k.so
+ROMlib_Fdec2x	classic	SANE Pack4 decimal to binary, engine-native in libdarling-m68k.so
+ROMlib_Fclassx	classic	SANE Pack4 class and sign, engine-native in libdarling-m68k.so
+# SANE Elems68K (_Pack5, 0xA9EC) and DecStr68K (_Pack7, 0xA9EE), engine-native in libdarling-m68k.so.
+ROMlib_FlnX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Flog2X	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fln1X	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Flog21X	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_FexpX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fexp2X	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fexp1X	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fexp21X	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fxpwri	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fxpwry	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fcompound	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fannuity	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_FsinX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_FcosX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_FtanX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_FatanX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_FrandX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
+ROMlib_Fdec2str	classic	SANE DecStr68K, engine-native in libdarling-m68k.so
+ROMlib_Fcstr2dec	classic	SANE DecStr68K, engine-native in libdarling-m68k.so
+ROMlib_Fpstr2dec	classic	SANE DecStr68K, engine-native in libdarling-m68k.so
+# The Binary-Decimal Conversion Package's own selectors of _Pack7, which DecStr68K leaves to the native stub: CarbonCore's functions.
+NumToString	classic	selector 0 of _Pack7 with the registers of Inside Macintosh: Text, over CarbonCore's NumToString (classic_run.c)
+StringToNum	classic	selector 1 of _Pack7, over CarbonCore's StringToNum (classic_run.c)
 InitGraf	darling	the QuickDraw globals are the application's: classic_init.c	fn=classic_InitGraf ptrs=none
 InitFonts	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitFonts
 InitWindows	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitWindows

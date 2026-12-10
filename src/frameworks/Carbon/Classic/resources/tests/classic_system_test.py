@@ -667,6 +667,18 @@ def itl4_checks(res):
     check("itl4 0: whitespace table: blank and tab (IM: Text p. B-50)", (wl, ents) == (ws_len, [b" ", b"\t"]), (wl, ents))
 
 
+def dlog_checks(res):
+    # 'DLOG' format: IM Macintosh Toolbox Essentials, Dialog Manager, "Dialog Resources": boundsRect (8 bytes), procID,
+    # visible + filler, goAway + filler, refCon (4), item list ID, Pascal title; the IDs are putDlgID and getDlgID (IM Files,
+    # Standard File Package). The sizes are GUESS (DLOG-1 in PROVENANCE.md).
+    for rid, name, bottom in ((-3999, "putDlgID", 176), (-4000, "getDlgID", 162)):
+        n, _, d = res[("DLOG", rid)]
+        want = struct.pack(">4hh4Bih", 0, 0, bottom, 348, 1, 1, 0, 0, 0, 0, rid) + b"\0\0"
+        check("DLOG %d: name %s" % (rid, name), n == name, n)
+        check("DLOG %d: %d bytes" % (rid, len(want)), len(d) == len(want), len(d))
+        check("DLOG %d: rect, dBoxProc, visible, no close box, refCon 0, DITL ID %d, empty title" % (rid, rid), d == want, d.hex())
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -676,6 +688,7 @@ EXPECTED = {
     "itl1": ([0], itl1_checks),
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
+    "DLOG": ([-4000, -3999], dlog_checks),
 }
 
 
