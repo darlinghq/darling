@@ -31,6 +31,7 @@
 #include <sys/uio.h>
 #include <sys/sysinfo.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 #if defined(SYS_openat2) && __has_include(<linux/openat2.h>)
 #include <linux/openat2.h>
@@ -729,6 +730,26 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		_exit((int)x[0]);
 	case 98: // futex
 		return guest_futex(x);
+	case 102: { // getitimer
+		struct itimerval timer;
+		long result = io_result(syscall(SYS_getitimer, (int)x[0], &timer));
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[1], &timer, sizeof(timer)))
+			return -EFAULT;
+		return result;
+	}
+	case 103: { // setitimer
+		struct itimerval timer, previous;
+		_Static_assert(sizeof(struct itimerval) == 32, "Linux ARM64 interval timer layout");
+		if (x[1] && !emu_arm64_vm_read(&guest_vm, x[1], &timer, sizeof(timer), false))
+			return -EFAULT;
+		if (x[2] && !emu_arm64_vm_access(&guest_vm, x[2], sizeof(previous), PROT_WRITE))
+			return -EFAULT;
+		long result = io_result(syscall(SYS_setitimer, (int)x[0], x[1] ? &timer : NULL,
+			x[2] ? &previous : NULL));
+		if (result == 0 && x[2] && !emu_arm64_vm_write(&guest_vm, x[2], &previous, sizeof(previous)))
+			return -EFAULT;
+		return result;
+	}
 	case 113: { // clock_gettime (64-bit time)
 		struct timespec time;
 		long result = io_result(syscall(SYS_clock_gettime, (int)x[0], &time));

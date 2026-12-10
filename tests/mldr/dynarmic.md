@@ -76,6 +76,10 @@ The handler observes the Darwin signal number and returns to the guest.
 Expect status 48. This exercises the libsystem_kernel signal path and the
 server exchange of ARM64 thread and NEON state.
 
+Assemble and link `dynarmic-interval-timer-guest.S` using the static smoke
+commands. The guest checks invalid timer pointers, arms a one-shot real timer,
+receives SIGALRM, and queries the expired timer. Expect status 56.
+
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.
