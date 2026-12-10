@@ -74,8 +74,27 @@ static void check_math(int64_t a, int32_t to, int64_t b,
     }
 }
 
+/* QUIRK: recorded public ConvertTimeScale observations,
+ * macOS 10.14.6 (18G9323); same evidence as qt_time_math.h.
+ * Test the implemented partial rule and adjacent controls. */
+static void test_quirk_timescale_rounding(void)
+{
+    int64_t out;
+    CHECK(qt_time_convert(INT64_C(1), 7, 1000000, &out)
+          && out == INT64_C(142858));
+    CHECK(qt_time_convert((-INT64_C(1)), 3, 1000000, &out)
+          && out == (-INT64_C(333332)));
+    CHECK(qt_time_convert((-INT64_C(1)), 1000000, 1, &out)
+          && out == (-INT64_C(1)));
+    CHECK(qt_time_convert(INT64_C(1), 1, 1000000, &out)
+          && out == INT64_C(1000000));
+    CHECK(qt_time_convert((-INT64_C(2)), 1000001, 1000000, &out)
+          && out == (-INT64_C(1)));
+}
+
 int main(void)
 {
+    test_quirk_timescale_rounding();
     const int64_t v[] = {
         INT64_MIN, INT64_MIN+1, -4294967296LL, -1,
         0, 1, 4294967296LL, INT64_MAX-1, INT64_MAX
@@ -123,9 +142,31 @@ static int64_t value(TimeRecord r)
            + (int64_t)r.value.lo;
 }
 
+/* QUIRK: public API witnesses for the same recorded observations. */
+static void test_quirk_timescale_rounding(void)
+{
+    TimeRecord a;
+    a = record(INT64_C(1), 7);
+    ConvertTimeScale(&a, 1000000);
+    CHECK(value(a) == INT64_C(142858) && a.scale == 1000000 && !a.base);
+    a = record((-INT64_C(1)), 3);
+    ConvertTimeScale(&a, 1000000);
+    CHECK(value(a) == (-INT64_C(333332)) && a.scale == 1000000 && !a.base);
+    a = record((-INT64_C(1)), 1000000);
+    ConvertTimeScale(&a, 1);
+    CHECK(value(a) == (-INT64_C(1)) && a.scale == 1 && !a.base);
+    a = record(INT64_C(1), 1);
+    ConvertTimeScale(&a, 1000000);
+    CHECK(value(a) == INT64_C(1000000) && a.scale == 1000000 && !a.base);
+    a = record((-INT64_C(2)), 1000001);
+    ConvertTimeScale(&a, 1000000);
+    CHECK(value(a) == (-INT64_C(1)) && a.scale == 1000000 && !a.base);
+}
+
 int main(void)
 {
     TimeRecord a, b;
+    test_quirk_timescale_rounding();
 
     CHECK(sizeof(TimeRecord)==16);
     CHECK(offsetof(TimeRecord,scale)==8);
