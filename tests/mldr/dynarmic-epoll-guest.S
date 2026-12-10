@@ -115,6 +115,72 @@ _start:
 	cmn x0, #14
 	b.ne fail
 
+	// Empty the interest list before testing a masked pending signal.
+	mov x0, x19
+	mov x1, #2
+	mov x2, x21
+	mov x3, #0
+	mov x8, #21
+	svc #0
+	cbnz x0, fail
+
+	sub sp, sp, #48
+	adr x1, handle_signal
+	stp x1, xzr, [sp]
+	stp xzr, xzr, [sp, #16]
+	mov x0, #10              // Linux SIGUSR1
+	mov x1, sp
+	mov x2, #0
+	mov x3, #8
+	mov x8, #134             // rt_sigaction
+	svc #0
+	cbnz x0, fail
+	mov x9, #0x200
+	str x9, [sp, #32]
+	mov x0, #2               // SIG_SETMASK
+	add x1, sp, #32
+	mov x2, #0
+	mov x3, #8
+	mov x8, #135             // rt_sigprocmask
+	svc #0
+	cbnz x0, fail
+
+	mov x8, #172             // getpid
+	svc #0
+	mov x1, #10
+	mov x8, #129             // kill
+	svc #0
+	cbnz x0, fail
+
+	mov x0, x19
+	adrp x1, ready@PAGE
+	add x1, x1, ready@PAGEOFF
+	mov x2, #1
+	mov x3, #1000
+	adrp x4, signal_mask@PAGE
+	add x4, x4, signal_mask@PAGEOFF
+	mov x5, #8
+	mov x8, #22
+	svc #0
+	cmn x0, #4               // EINTR
+	b.ne fail
+	adrp x3, caught@PAGE
+	add x3, x3, caught@PAGEOFF
+	ldr w0, [x3]
+	cmp w0, #10
+	b.ne fail
+	mov x0, #2
+	mov x1, #0
+	add x2, sp, #40
+	mov x3, #8
+	mov x8, #135
+	svc #0
+	cbnz x0, fail
+	ldr x0, [sp, #40]
+	cmp x0, #0x200
+	b.ne fail
+	add sp, sp, #48
+
 	mov x0, #60
 	b done
 fail:
@@ -123,6 +189,12 @@ done:
 	mov x8, #93
 	svc #0
 	brk #0
+
+handle_signal:
+	adrp x3, caught@PAGE
+	add x3, x3, caught@PAGEOFF
+	str w0, [x3]
+	ret
 
 .data
 .p2align 3
@@ -136,3 +208,5 @@ signal_mask:
 	.quad 0
 ready:
 	.space 32
+caught:
+	.long 0
