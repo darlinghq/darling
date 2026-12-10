@@ -42,7 +42,18 @@ bool emu_arm64_vm_register(struct emu_arm64_vm* vm, uintptr_t start, size_t size
 // changes can run concurrently with the memory access itself.
 bool emu_arm64_vm_access(struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot);
 bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, size_t size, bool execute);
+// Copies a NUL-terminated guest string or returns a negative Linux errno.
+int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity);
 bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size);
+struct emu_arm64_vm_output {
+	uintptr_t address;
+	const void* data;
+	size_t size;
+};
+
+// Publish every output together, or leave guest memory untouched.
+bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
+	size_t count);
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
 	const void* expected, const void* replacement, size_t size);
 

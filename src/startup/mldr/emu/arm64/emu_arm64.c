@@ -262,8 +262,8 @@ static long dispatch_elfcall(uint32_t index, const uint64_t* x)
 		if (!emu_arm64_vm_access(&guest_vm, x[0], sizeof(limits), PROT_WRITE))
 			return -1;
 		const int result = host_elfcalls->inherited_nofile_limit(limits);
-		if (result == 0)
-			memcpy((void*)x[0], limits, sizeof(limits));
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[0], limits, sizeof(limits)))
+			return -1;
 		return result;
 	}
 	case ELFCALL_INDEX(sysconf):
@@ -279,28 +279,168 @@ static long io_result(long result)
 	return result == -1 ? -errno : result;
 }
 
+enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE };
+
+static size_t max_rw_count(void)
+{
+	return INT_MAX & ~((size_t)sysconf(_SC_PAGESIZE) - 1);
+}
+
+static long file_io(enum arm64_file_op operation, const uint64_t* x)
+{
+	const int fd = (int)x[0];
+	// Linux caps a single read or write at the largest page-aligned int.
+	const size_t max_io = max_rw_count();
+	const size_t size = x[2] > max_io ? max_io : (size_t)x[2];
+	const bool writing = operation == ARM64_WRITE;
+	if (!emu_arm64_vm_access(&guest_vm, x[1], size, writing ? PROT_READ : PROT_WRITE))
+		return -EFAULT;
+
+	// An I/O syscall may block. Use a host-owned buffer so other guest
+	// CPUs can change their mappings while the kernel has the buffer.
+	// Keep the guest pointer's page offset for direct I/O alignment checks.
+	void* storage = NULL;
+	char* buffer = NULL;
+	if (size) {
+		const size_t offset = x[1] & (EMU_ARM64_PAGE_SIZE - 1);
+		const int error = posix_memalign(&storage, EMU_ARM64_PAGE_SIZE, size + offset);
+		if (error)
+			return -error;
+		buffer = (char*)storage + offset;
+	}
+	long result;
+	if (writing) {
+		if (!emu_arm64_vm_read(&guest_vm, x[1], buffer, size, false))
+			result = -EFAULT;
+		else
+			result = io_result(write(fd, buffer, size));
+	} else {
+		result = io_result(operation == ARM64_READ ? read(fd, buffer, size) :
+			pread(fd, buffer, size, (off_t)x[3]));
+		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[1], buffer, (size_t)result))
+			result = -EFAULT;
+	}
+	free(storage);
+	return result;
+}
+
+static void close_received_descriptors(struct msghdr* msg)
+{
+	for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(msg); cmsg; cmsg = CMSG_NXTHDR(msg, cmsg)) {
+		if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_len < CMSG_LEN(0))
+			continue;
+		if (cmsg->cmsg_type == SCM_RIGHTS
+#ifdef SCM_PIDFD
+			|| cmsg->cmsg_type == SCM_PIDFD
+#endif
+		) {
+			const int* fds = (const int*)CMSG_DATA(cmsg);
+			const size_t count = (cmsg->cmsg_len - CMSG_LEN(0)) / sizeof(*fds);
+			for (size_t i = 0; i < count; ++i)
+				close(fds[i]);
+		}
+	}
+}
+
 static long socket_message(const uint64_t* x, bool receive)
 {
-	struct msghdr msg;
-	const int data_prot = receive ? PROT_WRITE : PROT_READ;
-	const int header_prot = PROT_READ | (receive ? PROT_WRITE : 0);
-	if (!emu_arm64_vm_access(&guest_vm, x[1], sizeof(msg), header_prot))
+	// AArch64 and x86_64 use the same Linux LP64 message and iovec layouts.
+	struct msghdr guest;
+	if (!emu_arm64_vm_read(&guest_vm, x[1], &guest, sizeof(guest), false))
 		return -EFAULT;
-	memcpy(&msg, (const void*)x[1], sizeof(msg));
-	if (msg.msg_iovlen > IOV_MAX)
+	if (guest.msg_iovlen > IOV_MAX || guest.msg_controllen > INT_MAX)
 		return -EMSGSIZE;
-	if (!emu_arm64_vm_access(&guest_vm, (uintptr_t)msg.msg_iov,
-			msg.msg_iovlen * sizeof(*msg.msg_iov), PROT_READ) ||
-		!emu_arm64_vm_access(&guest_vm, (uintptr_t)msg.msg_name, msg.msg_namelen, data_prot) ||
-		!emu_arm64_vm_access(&guest_vm, (uintptr_t)msg.msg_control, msg.msg_controllen, data_prot))
+	struct sockaddr_storage name;
+	if (guest.msg_name && ((int32_t)guest.msg_namelen < 0 ||
+		(!receive && guest.msg_namelen > sizeof(name))))
+		return -EINVAL;
+	const size_t name_size = !guest.msg_name ? 0 :
+		guest.msg_namelen > sizeof(name) ? sizeof(name) : guest.msg_namelen;
+	const size_t count = guest.msg_iovlen;
+	struct iovec guest_iov[count ? count : 1], host_iov[count ? count : 1];
+	if (!emu_arm64_vm_read(&guest_vm, (uintptr_t)guest.msg_iov, guest_iov,
+			count * sizeof(*guest_iov), false))
 		return -EFAULT;
-	for (size_t i = 0; i < msg.msg_iovlen; ++i) {
-		struct iovec iov;
-		memcpy(&iov, (const char*)msg.msg_iov + i * sizeof(iov), sizeof(iov));
-		if (!emu_arm64_vm_access(&guest_vm, (uintptr_t)iov.iov_base, iov.iov_len, data_prot))
+	const int data_prot = receive ? PROT_WRITE : PROT_READ;
+	const size_t limit = max_rw_count();
+	size_t total = 0;
+	for (size_t i = 0; i < count; ++i) {
+		const size_t size = guest_iov[i].iov_len;
+		if (size > SSIZE_MAX)
+			return -EINVAL;
+		host_iov[i].iov_len = size > limit - total ? limit - total : size;
+		total += host_iov[i].iov_len;
+		if (!emu_arm64_vm_access(&guest_vm, (uintptr_t)guest_iov[i].iov_base,
+				host_iov[i].iov_len, data_prot))
 			return -EFAULT;
 	}
-	return io_result(syscall(receive ? SYS_recvmsg : SYS_sendmsg, (int)x[0], (void*)x[1], (int)x[2]));
+	if (!emu_arm64_vm_access(&guest_vm, (uintptr_t)guest.msg_name, name_size, data_prot) ||
+		!emu_arm64_vm_access(&guest_vm, (uintptr_t)guest.msg_control, guest.msg_controllen, data_prot))
+		return -EFAULT;
+
+	// The kernel can block in the socket syscall while another guest CPU
+	// protects or unmaps its original buffers.
+	char* payload = total ? malloc(total) : NULL;
+	void* control = guest.msg_controllen ? calloc(1, guest.msg_controllen) : NULL;
+	long result = -ENOMEM;
+	if ((total && !payload) || (guest.msg_controllen && !control))
+		goto done;
+	struct msghdr host = guest;
+	host.msg_name = guest.msg_name ? &name : NULL;
+	host.msg_namelen = name_size;
+	host.msg_iov = host_iov;
+	host.msg_control = control;
+	result = -EFAULT;
+	if (!receive &&
+		(!emu_arm64_vm_read(&guest_vm, (uintptr_t)guest.msg_name, &name, name_size, false) ||
+		 !emu_arm64_vm_read(&guest_vm, (uintptr_t)guest.msg_control, control, guest.msg_controllen, false)))
+		goto done;
+
+	size_t offset = 0;
+	for (size_t i = 0; i < count; ++i) {
+		host_iov[i].iov_base = payload ? payload + offset : NULL;
+		offset += host_iov[i].iov_len;
+		if (!receive && !emu_arm64_vm_read(&guest_vm, (uintptr_t)guest_iov[i].iov_base,
+				host_iov[i].iov_base, host_iov[i].iov_len, false))
+			goto done;
+	}
+
+	result = io_result(syscall(receive ? SYS_recvmsg : SYS_sendmsg, (int)x[0], &host, (int)x[2]));
+	if (receive && result >= 0) {
+		struct emu_arm64_vm_output outputs[count + 5];
+		size_t remaining = result;
+		for (size_t i = 0; i < count; ++i) {
+			const size_t copied = remaining < host_iov[i].iov_len ? remaining : host_iov[i].iov_len;
+			outputs[i] = (struct emu_arm64_vm_output) {
+				(uintptr_t)guest_iov[i].iov_base, host_iov[i].iov_base, copied,
+			};
+			remaining -= copied;
+		}
+		outputs[count] = (struct emu_arm64_vm_output) {
+			(uintptr_t)guest.msg_name, &name, host.msg_namelen < name_size ? host.msg_namelen : name_size,
+		};
+		outputs[count + 1] = (struct emu_arm64_vm_output) {
+			(uintptr_t)guest.msg_control, control, host.msg_controllen,
+		};
+		outputs[count + 2] = (struct emu_arm64_vm_output) {
+			x[1] + offsetof(struct msghdr, msg_namelen), &host.msg_namelen, sizeof(host.msg_namelen),
+		};
+		outputs[count + 3] = (struct emu_arm64_vm_output) {
+			x[1] + offsetof(struct msghdr, msg_controllen), &host.msg_controllen, sizeof(host.msg_controllen),
+		};
+		outputs[count + 4] = (struct emu_arm64_vm_output) {
+			x[1] + offsetof(struct msghdr, msg_flags), &host.msg_flags, sizeof(host.msg_flags),
+		};
+		if (!emu_arm64_vm_write_outputs(&guest_vm, outputs, count + 5)) {
+			close_received_descriptors(&host);
+			result = -EFAULT;
+		}
+	}
+
+done:
+	free(control);
+	free(payload);
+	return result;
 }
 
 // These four flag bits differ between AArch64 and x86 Linux.
@@ -312,17 +452,6 @@ static uint64_t host_open_flags(uint64_t guest)
 	if (guest & 0200000) flags |= 0040000; // O_DIRECT
 	if (guest & 0400000) flags |= 0100000; // O_LARGEFILE
 	return flags;
-}
-
-static int check_guest_path(uintptr_t address)
-{
-	for (size_t i = 0; i < PATH_MAX; ++i) {
-		if (i > UINTPTR_MAX - address || !emu_arm64_vm_access(&guest_vm, address + i, 1, PROT_READ))
-			return -EFAULT;
-		if (*(const char*)(address + i) == '\0')
-			return 0;
-	}
-	return -ENAMETOOLONG;
 }
 
 // The Linux asm-generic/stat.h LP64 wire layout used by AArch64.
@@ -347,10 +476,11 @@ static long file_stat(const uint64_t* x, bool by_fd)
 		if (fstat((int)x[0], &st) < 0)
 			return -errno;
 	} else {
-		int error = check_guest_path(x[1]);
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
 		if (error)
 			return error;
-		if (fstatat((int)x[0], (const char*)x[1], &st, (int)x[3]) < 0)
+		if (fstatat((int)x[0], path, &st, (int)x[3]) < 0)
 			return -errno;
 	}
 	if (st.st_nlink > UINT32_MAX || st.st_blksize > INT32_MAX)
@@ -363,8 +493,7 @@ static long file_stat(const uint64_t* x, bool by_fd)
 		.mtime_sec = st.st_mtim.tv_sec, .mtime_nsec = st.st_mtim.tv_nsec,
 		.ctime_sec = st.st_ctim.tv_sec, .ctime_nsec = st.st_ctim.tv_nsec,
 	};
-	memcpy((void*)dest, &guest, sizeof(guest));
-	return 0;
+	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
 }
 
 static long guest_futex(const uint64_t* x)
@@ -405,42 +534,58 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return dispatch_elfcall(x[8] - ELFCALL_BASE, x);
 	switch (x[8]) {
 	case 8: { // getxattr
-		int error = check_guest_path(x[0]);
+		char path[PATH_MAX], name[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
 		if (!error)
-			error = check_guest_path(x[1]);
+			error = emu_arm64_vm_read_string(&guest_vm, x[1], name, sizeof(name));
 		if (error)
 			return error;
 		if (!emu_arm64_vm_access(&guest_vm, x[2], x[3], PROT_WRITE))
 			return -EFAULT;
-		return io_result(getxattr((const char*)x[0], (const char*)x[1], (void*)x[2], x[3]));
+		void* buffer = x[3] ? malloc(x[3]) : NULL;
+		if (x[3] && !buffer)
+			return -ENOMEM;
+		long result = io_result(getxattr(path, name, buffer, x[3]));
+		if (x[3] && result > 0 && !emu_arm64_vm_write(&guest_vm, x[2], buffer, result))
+			result = -EFAULT;
+		free(buffer);
+		return result;
 	}
 	case 56: { // openat
-		int error = check_guest_path(x[1]);
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
 		if (error)
 			return error;
-		return io_result(syscall(SYS_openat, (int)x[0], (const char*)x[1], host_open_flags(x[2]), x[3]));
+		return io_result(syscall(SYS_openat, (int)x[0], path, host_open_flags(x[2]), x[3]));
 	}
 	case 57: // close
 		return io_result(close((int)x[0]));
 	case 62: // lseek
 		return io_result(lseek((int)x[0], (off_t)x[1], (int)x[2]));
 	case 63: // read
-	case 67: // pread64
-		if (!emu_arm64_vm_access(&guest_vm, x[1], x[2], PROT_WRITE))
-			return -EFAULT;
-		return io_result(x[8] == 63 ? read((int)x[0], (void*)x[1], x[2]) :
-			pread((int)x[0], (void*)x[1], x[2], (off_t)x[3]));
+		return file_io(ARM64_READ, x);
 	case 64: // write
-		if (!emu_arm64_vm_access(&guest_vm, x[1], x[2], PROT_READ))
-			return -EFAULT;
-		return io_result(write((int)x[0], (const void*)x[1], x[2]));
+		return file_io(ARM64_WRITE, x);
+	case 67: // pread64
+		return file_io(ARM64_PREAD, x);
 	case 78: { // readlinkat
-		int error = check_guest_path(x[1]);
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
 		if (error)
 			return error;
-		if (!emu_arm64_vm_access(&guest_vm, x[2], x[3], PROT_WRITE))
+		const int size = (int)x[3];
+		if (size <= 0)
+			return -EINVAL;
+		if (!emu_arm64_vm_access(&guest_vm, x[2], size, PROT_WRITE))
 			return -EFAULT;
-		return io_result(readlinkat((int)x[0], (const char*)x[1], (void*)x[2], x[3]));
+		char* buffer = malloc(size);
+		if (!buffer)
+			return -ENOMEM;
+		long result = io_result(readlinkat((int)x[0], path, buffer, size));
+		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[2], buffer, result))
+			result = -EFAULT;
+		free(buffer);
+		return result;
 	}
 	case 79: // newfstatat
 	case 80: // fstat
@@ -450,17 +595,26 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		_exit((int)x[0]);
 	case 98: // futex
 		return guest_futex(x);
-	case 113: // clock_gettime (64-bit time)
-		if (!emu_arm64_vm_access(&guest_vm, x[1], sizeof(struct timespec), PROT_WRITE))
+	case 113: { // clock_gettime (64-bit time)
+		struct timespec time;
+		long result = io_result(syscall(SYS_clock_gettime, (int)x[0], &time));
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[1], &time, sizeof(time)))
 			return -EFAULT;
-		return io_result(syscall(SYS_clock_gettime, (int)x[0], (void*)x[1]));
-	case 135: // rt_sigprocmask, Linux LP64 mask (kernel ABI, not libc sigset_t)
-		if (x[3] != sizeof(uint64_t))
+		return result;
+	}
+	case 135: { // rt_sigprocmask, Linux LP64 mask (kernel ABI, not libc sigset_t)
+		uint64_t set, old;
+		if (x[3] != sizeof(set))
 			return -EINVAL;
-		if ((x[1] && !emu_arm64_vm_access(&guest_vm, x[1], x[3], PROT_READ)) ||
-			(x[2] && !emu_arm64_vm_access(&guest_vm, x[2], x[3], PROT_WRITE)))
+		if ((x[1] && !emu_arm64_vm_read(&guest_vm, x[1], &set, sizeof(set), false)) ||
+			(x[2] && !emu_arm64_vm_access(&guest_vm, x[2], sizeof(old), PROT_WRITE)))
 			return -EFAULT;
-		return io_result(syscall(SYS_rt_sigprocmask, (int)x[0], (const void*)x[1], (void*)x[2], x[3]));
+		long result = io_result(syscall(SYS_rt_sigprocmask, (int)x[0],
+			x[1] ? &set : NULL, x[2] ? &old : NULL, sizeof(set)));
+		if (result == 0 && x[2] && !emu_arm64_vm_write(&guest_vm, x[2], &old, sizeof(old)))
+			return -EFAULT;
+		return result;
+	}
 	case 172: // getpid
 		return getpid();
 	case 178: // gettid
@@ -474,35 +628,54 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
 	case 226: // mprotect
 		return emu_arm64_vm_protect(&guest_vm, x[0], x[1], x[2]);
-	case 261: // prlimit64
-		if ((x[2] && !emu_arm64_vm_access(&guest_vm, x[2], sizeof(struct rlimit64), PROT_READ)) ||
-			(x[3] && !emu_arm64_vm_access(&guest_vm, x[3], sizeof(struct rlimit64), PROT_WRITE)))
+	case 261: { // prlimit64
+		struct rlimit64 limit, old;
+		if ((x[2] && !emu_arm64_vm_read(&guest_vm, x[2], &limit, sizeof(limit), false)) ||
+			(x[3] && !emu_arm64_vm_access(&guest_vm, x[3], sizeof(old), PROT_WRITE)))
 			return -EFAULT;
-		return io_result(syscall(SYS_prlimit64, (pid_t)x[0], (int)x[1], (const void*)x[2], (void*)x[3]));
-	case 278: // getrandom
-		if (!emu_arm64_vm_access(&guest_vm, x[0], x[1], PROT_WRITE))
+		long result = io_result(syscall(SYS_prlimit64, (pid_t)x[0], (int)x[1],
+			x[2] ? &limit : NULL, x[3] ? &old : NULL));
+		if (result == 0 && x[3] && !emu_arm64_vm_write(&guest_vm, x[3], &old, sizeof(old)))
 			return -EFAULT;
-		return io_result(getrandom((void*)x[0], x[1], (unsigned)x[2]));
+		return result;
+	}
+	case 278: { // getrandom
+		const size_t max_io = max_rw_count();
+		const size_t size = x[1] > max_io ? max_io : (size_t)x[1];
+		if (!emu_arm64_vm_access(&guest_vm, x[0], size, PROT_WRITE))
+			return -EFAULT;
+		void* buffer = size ? malloc(size) : NULL;
+		if (size && !buffer)
+			return -ENOMEM;
+		long result = io_result(getrandom(buffer, size, (unsigned)x[2]));
+		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[0], buffer, result))
+			result = -EFAULT;
+		free(buffer);
+		return result;
+	}
 #ifdef MLDR_HAS_OPENAT2
 	case 437: { // openat2
-		int error = check_guest_path(x[1]);
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
 		if (error)
 			return error;
 		struct open_how how;
+		unsigned char bytes[EMU_ARM64_PAGE_SIZE];
 		if (x[3] < sizeof(how))
 			return -EINVAL;
-		if (x[3] > (size_t)sysconf(_SC_PAGESIZE))
+		if (x[3] > (size_t)sysconf(_SC_PAGESIZE) || x[3] > sizeof(bytes))
 			return -E2BIG;
-		if (!emu_arm64_vm_access(&guest_vm, x[2], x[3], PROT_READ))
+		if (!emu_arm64_vm_read(&guest_vm, x[2], bytes, x[3], false))
 			return -EFAULT;
-		memcpy(&how, (const void*)x[2], sizeof(how));
+		memcpy(&how, bytes, sizeof(how));
 		for (size_t i = sizeof(how); i < x[3]; ++i) {
-			if (((const uint8_t*)x[2])[i])
+			if (bytes[i])
 				return -E2BIG;
 		}
 		how.flags = host_open_flags(how.flags);
-		return io_result(syscall(SYS_openat2, (int)x[0], (const char*)x[1], &how, sizeof(how)));
+		return io_result(syscall(SYS_openat2, (int)x[0], path, &how, sizeof(how)));
 	}
+
 #endif
 	default:
 		return -ENOSYS;
