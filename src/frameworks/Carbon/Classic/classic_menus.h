@@ -16,8 +16,11 @@
 
 #include "classic_menus_record.h"
 
-/* The host address of the low-memory block (MenuFlash is stored there) */
-void classic_menus_bind(uint8_t *lowmem);
+struct classic_glue_env;
+
+/* The environment that calls the 68k code of the menu definition functions, and the host address of the low-memory block (MenuFlash is
+   stored there) */
+void classic_menus_bind(const struct classic_glue_env *env, uint8_t *lowmem);
 /* Pushes a changed record to its menu (before the trap), and writes the menu's state to the record (after it) */
 void classic_menus_before(void);
 void classic_menus_after(void);
