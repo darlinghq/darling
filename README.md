@@ -143,6 +143,11 @@ Congratulations, you have just compiled and run your own Hello world application
 
 #### Opening files from the Linux desktop
 
+The GUI package adds Finder (Darling) and System Preferences (Darling) to the Linux applications
+menu. These launchers and the packaged disk-image handler use the default Darling prefix
+(`~/.darling`). For a custom Darling installation outside the desktop's data search path, add
+its `share` directory to `XDG_DATA_DIRS`.
+
 `darling open` opens files of the host in Darling, as `open` does inside it. A disk image is mounted by DiskImageMounter (after you accept its licence agreement, if it has one) and its window is shown in Finder:
 
 ```sh

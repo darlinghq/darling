@@ -311,6 +311,7 @@ if (NOT DARLING_BUILD_MACHO)
 endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
+include(${CMAKE_SOURCE_DIR}/cmake/darling_desktop.cmake)
 include(PipeWire)
 
 add_definitions(

@@ -26,8 +26,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
 - Licence: GNU LGPL version 3, or Creative Commons Attribution-Share Alike 3.0 United States
   (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`).
 - Use: the build makes each application's `.icns` from its iconset, installed in the application
-  bundle in the prefix; DiskImageMounter's images are also installed on the host in the hicolor icon
-  theme as `org.darlinghq.Darling.DiskImageMounter.png`.
+  bundle in the prefix. The same images are installed on the host in the hicolor icon theme as
+  `org.darlinghq.Darling.Finder.png` and `org.darlinghq.Darling.DiskImageMounter.png`.
 
 ## Adwaita icon theme, `src/external/cocotron/AppKit/SystemSymbols` and `SystemImages`
 
