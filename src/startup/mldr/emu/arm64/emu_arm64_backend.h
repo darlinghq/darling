@@ -14,9 +14,10 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 1
+#define DARLING_EMU_ARM64_ABI_VERSION 4
 
 struct darling_emu_arm64;
+struct darling_emu_arm64_process;
 
 struct darling_emu_arm64_state {
 	uint64_t x[31];
@@ -37,6 +38,7 @@ enum darling_emu_arm64_stop {
 	DARLING_EMU_ARM64_WRITE_FAULT,
 	DARLING_EMU_ARM64_ILLEGAL,
 	DARLING_EMU_ARM64_BREAKPOINT,
+	DARLING_EMU_ARM64_INTERRUPTED,
 };
 
 struct darling_emu_arm64_exit {
@@ -62,15 +64,27 @@ struct darling_emu_arm64_memory {
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
-struct darling_emu_arm64* darling_emu_arm64_create(const struct darling_emu_arm64_memory* memory);
+// A process owns the reservation monitor and the list of CPU translation
+// caches. Destroy its CPUs before destroying the process.
+struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit);
+void darling_emu_arm64_destroy_process(struct darling_emu_arm64_process* process);
+struct darling_emu_arm64* darling_emu_arm64_create(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_memory* memory);
 void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
 
-// Runs this virtual CPU to a supervisor call or exception. On a supervisor
+// Update the kernel-owned register from a memory callback of this CPU.
+void darling_emu_arm64_publish_tsd(struct darling_emu_arm64* cpu, uint64_t base);
+
+// Ask the CPU to stop at a guest instruction boundary. This may be called
+// from a host signal handler or another thread while the CPU remains alive.
+void darling_emu_arm64_interrupt(struct darling_emu_arm64* cpu);
+
+// Runs this virtual CPU to a supervisor call, exception, or interruption. On a supervisor
 // call state.pc is the resume address. Calls on the same CPU are serialized by
 // the caller. Invalidate translations after changing executable mappings.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
-void darling_emu_arm64_invalidate(struct darling_emu_arm64* cpu, uint64_t address, size_t size);
+void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
 
 #ifdef __cplusplus
 }

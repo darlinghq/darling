@@ -927,12 +927,6 @@ no_slide:;
 			}
 			case LC_LOAD_DYLINKER:
 			{
-#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
-				if (lr->emulated_arm64) {
-					fprintf(stderr, "mldr: the ARM64 backend does not yet support dynamically linked guests\n");
-					exit(1);
-				}
-#endif
 				if (header.filetype != MH_EXECUTE)
 				{
 					// dylinker can't reference another dylinker
@@ -982,6 +976,7 @@ no_slide:;
 					exit(1);
 				}
 
+				lr->has_dylinker = true;
 				load(path, header.cputype, true, NULL, lr);
 
 				break;

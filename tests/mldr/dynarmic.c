@@ -5,6 +5,9 @@
 
 #include "emu_arm64_backend.h"
 
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,11 +19,12 @@
 	} \
 } while (0)
 
-enum { CODE = 0x1000, DATA = 0x2000 };
+enum { CODE = 0x1000, DATA = 0x2000, RENDEZVOUS = 0x3000 };
 
 struct memory {
-	uint32_t code[16];
-	uint64_t data;
+	uint32_t code[17];
+	_Atomic uint64_t data;
+	pthread_barrier_t* barrier;
 };
 
 static bool read_memory(void* context, uint64_t address, void* data, size_t size, bool execute)
@@ -32,7 +36,8 @@ static bool read_memory(void* context, uint64_t address, void* data, size_t size
 		return true;
 	}
 	if (!execute && address == DATA && size == sizeof(memory->data)) {
-		memcpy(data, &memory->data, size);
+		const uint64_t value = atomic_load(&memory->data);
+		memcpy(data, &value, size);
 		return true;
 	}
 	return false;
@@ -41,9 +46,15 @@ static bool read_memory(void* context, uint64_t address, void* data, size_t size
 static bool write_memory(void* context, uint64_t address, const void* data, size_t size)
 {
 	struct memory* memory = context;
-	if (address != DATA || size != sizeof(memory->data))
+	if (address == RENDEZVOUS && memory->barrier && size == sizeof(uint64_t)) {
+		pthread_barrier_wait(memory->barrier);
+		return true;
+	}
+	if (address != DATA || size != sizeof(uint64_t))
 		return false;
-	memcpy(&memory->data, data, size);
+	uint64_t value;
+	memcpy(&value, data, sizeof(value));
+	atomic_store(&memory->data, value);
 	return true;
 }
 
@@ -53,10 +64,49 @@ static enum darling_emu_arm64_exchange compare_exchange(void* context, uint64_t 
 	struct memory* memory = context;
 	if (address != DATA || size != sizeof(memory->data))
 		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
-	if (memcmp(expected, &memory->data, size))
-		return DARLING_EMU_ARM64_MISMATCH;
-	memcpy(&memory->data, replacement, size);
-	return DARLING_EMU_ARM64_EXCHANGED;
+	uint64_t old_value, new_value;
+	memcpy(&old_value, expected, size);
+	memcpy(&new_value, replacement, size);
+	return atomic_compare_exchange_strong(&memory->data, &old_value, new_value)
+		? DARLING_EMU_ARM64_EXCHANGED : DARLING_EMU_ARM64_MISMATCH;
+}
+
+struct run_args {
+	struct darling_emu_arm64* cpu;
+	uint64_t exclusive_status;
+};
+
+static void* concurrent_exclusive(void* context)
+{
+	struct run_args* args = context;
+	struct darling_emu_arm64_state state = {
+		.pc = CODE + 44, .x = {0, 0, DATA, RENDEZVOUS},
+	};
+	CHECK(darling_emu_arm64_run(args->cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	args->exclusive_status = state.x[4];
+	return NULL;
+}
+
+static _Thread_local struct darling_emu_arm64* signal_cpu;
+
+static void interrupt_from_signal(int signum)
+{
+	(void)signum;
+	darling_emu_arm64_interrupt(signal_cpu);
+}
+
+static void* run_until_interrupted(void* context)
+{
+	struct darling_emu_arm64* cpu = context;
+	signal_cpu = cpu;
+	struct darling_emu_arm64_state state = {
+		.pc = CODE + 60, .x = {42, 0, DATA, RENDEZVOUS, 0, CODE + 64},
+	};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
+	CHECK(stop.address == CODE + 64 && state.pc == stop.address);
+	CHECK(state.x[0] == 42);
+	return NULL;
 }
 
 int main(void)
@@ -74,13 +124,22 @@ int main(void)
 			0xc8047c40, // stxr w4, x0, [x2]
 			0xd4000001, // svc #0
 			0xd4200000, // brk #0
+			0xc85f7c40, // ldxr x0, [x2]
+			0xf9000060, // str x0, [x3] (rendezvous after both CPUs load)
+			0xc8047c40, // stxr w4, x0, [x2] (store the same value)
+			0xd4000001, // svc #0
+			0xf9000060, // str x0, [x3] (notify host before entering the loop)
+			0xd61f00a0, // br x5 (indirect loop requiring a dispatcher halt check)
 		},
 	};
 	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
 	CHECK(darling_emu_arm64_abi_version() == DARLING_EMU_ARM64_ABI_VERSION);
-	CHECK(!darling_emu_arm64_create(NULL));
-	struct darling_emu_arm64* cpu = darling_emu_arm64_create(&callbacks);
-	CHECK(cpu);
+	CHECK(!darling_emu_arm64_create_process(0));
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(2);
+	CHECK(process && !darling_emu_arm64_create(process, NULL));
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	struct darling_emu_arm64* second = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu && second && !darling_emu_arm64_create(process, &callbacks));
 
 	struct darling_emu_arm64_state state = {.x = {35, 0, DATA}, .pc = CODE, .tpidrro = 0xcafe};
 	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
@@ -108,12 +167,21 @@ int main(void)
 	stop = darling_emu_arm64_run(cpu, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_FETCH_FAULT && stop.address == DATA);
 
+	struct darling_emu_arm64_state second_state = {.x = {35, 0, DATA}, .pc = CODE};
+	CHECK(darling_emu_arm64_run(second, &second_state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(second_state.x[0] == 42);
+
 	memory.code[0] = 0x91002000; // add x0, x0, #8
-	darling_emu_arm64_invalidate(cpu, CODE, sizeof(memory.code[0]));
+	darling_emu_arm64_invalidate(process, CODE, sizeof(memory.code[0]));
 	state.pc = CODE;
 	state.x[0] = 35;
 	stop = darling_emu_arm64_run(cpu, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && memory.data == 43);
+
+	second_state.pc = CODE;
+	second_state.x[0] = 35;
+	CHECK(darling_emu_arm64_run(second, &second_state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(second_state.x[0] == 43);
 
 	state.pc = CODE + 8;
 	state.x[2] = CODE;
@@ -121,6 +189,44 @@ int main(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == CODE);
 	CHECK(state.pc == CODE + 8);
 
+	pthread_barrier_t barrier;
+	CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
+	memory.barrier = &barrier;
+	struct run_args first_run = {cpu, 0}, second_run = {second, 0};
+	pthread_t worker;
+	CHECK(pthread_create(&worker, NULL, concurrent_exclusive, &second_run) == 0);
+	concurrent_exclusive(&first_run);
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(first_run.exclusive_status + second_run.exclusive_status == 1);
+	CHECK(first_run.exclusive_status <= 1 && second_run.exclusive_status <= 1);
+	CHECK(pthread_barrier_destroy(&barrier) == 0);
+	second_state.pc = CODE;
+	second_state.x[0] = 35;
+	darling_emu_arm64_interrupt(second);
+	stop = darling_emu_arm64_run(second, &second_state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED && stop.address == CODE);
+	CHECK(second_state.x[0] == 35);
+	stop = darling_emu_arm64_run(second, &second_state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && second_state.x[0] == 43);
+
+
+	struct sigaction action = { .sa_handler = interrupt_from_signal }, previous;
+	CHECK(sigemptyset(&action.sa_mask) == 0);
+	CHECK(sigaction(SIGUSR1, &action, &previous) == 0);
+	CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
+	CHECK(pthread_create(&worker, NULL, run_until_interrupted, second) == 0);
+	pthread_barrier_wait(&barrier);
+	CHECK(pthread_kill(worker, SIGUSR1) == 0);
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(sigaction(SIGUSR1, &previous, NULL) == 0);
+	CHECK(pthread_barrier_destroy(&barrier) == 0);
+	memory.barrier = NULL;
+
 	darling_emu_arm64_destroy(cpu);
+	cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy(second);
+	darling_emu_arm64_destroy_process(process);
 	return 0;
 }

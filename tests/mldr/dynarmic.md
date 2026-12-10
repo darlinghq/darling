@@ -28,12 +28,59 @@ Expect exit status 42. The fixture checks the static ARM64 argument stack,
 executes a guest exclusive load and store, and exits through Darwin's ARM64
 BSD trap ABI. A build with Dynarmic disabled rejects the ARM64 executable.
 
-The backend is opt-in. This test covers a single-threaded, static ARM64 image.
-Dynamic linking, additional traps, Darling's ARM64 Linux syscall ABI, guest
-threads and signal delivery, and arm64e require separate integration.
-
 Use the same assembly, link and launch commands with `dynarmic-vm-guest.S`
 to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
 43. This program executes two versions of generated code at the same address.
 The `mldr_arm64_vm` CTest checks partial changes and verifies that guest VM
 operations preserve host mappings.
+
+## Dynamic startup
+
+Build Darling's `system_loader` and `libSystem.B.dylib` with
+`-DDARLING_ARCHS=arm64 -DDARLING_SKIP_EMPTY_SLICES=ON`. The test prefix must
+provide the ARM64 dyld at `/usr/lib/dyld` and the ARM64 slices of libSystem and
+its dependencies at their install names. Keep the native slices in a prefix
+that also runs the x86-64 launcher and services.
+
+Assemble `dynarmic-dyld-guest.S` with the same Clang target. Use the normal
+dynamic link with `ld64 -arch arm64 -e _main -platform_version macos 11.0
+11.0` and the ARM64 `libSystem.B.dylib` and re-exports. Sign the executable
+with `adhoc-sign`, then launch it through `darling shell` as above. Expect
+exit status 44. The program calls libSystem's `getpid` after Apple dyld
+resolves the import.
+
+## Guest pthreads
+
+Assemble and link `dynarmic-pthread-guest.S` using the dynamic smoke commands
+above, sign it, and launch it through `darling shell`. Expect exit status 46.
+The program creates and joins a pthread. The worker checks its own
+`pthread_self` against its ARM64 read-only thread pointer and returns a value
+to the parent.
+
+The ordinary pthread path requires Linux `futex_waitv`. The current backend
+supports caller-allocated pthread objects. Workqueues, signal delivery,
+general ELF symbol calls, and arm64e require further support.
+
+## Guest signals
+
+Assemble and link `dynarmic-signal-guest.S` using the static smoke commands
+above. The guest installs Linux ARM64 signal actions, handles SIGUSR1 and a
+synchronous breakpoint on an alternate stack, and receives two instances of
+a masked realtime signal after unblocking it. The handlers edit the saved
+general register state and resume through `rt_sigreturn`. Expect status 47.
+
+Assemble and link `dynarmic-darwin-signal-guest.S` using the dynamic smoke
+commands. With an ARM64 libSystem and a darlingserver that supports ARM64
+Mach thread state, it installs a Darwin SIGUSR1 handler and calls `raise`.
+The handler observes the Darwin signal number and returns to the guest.
+Expect status 48. This exercises the libsystem_kernel signal path and the
+server exchange of ARM64 thread and NEON state.
+
+The probes cover delivery at guest execution boundaries and return from
+handlers. Guest syscall restart behavior under signals and other realtime
+signal APIs are outside these probes.
+
+Use the static smoke commands with `dynarmic-getcpu-guest.S` to check that
+the guest sees CPU zero and NUMA node zero. Start Darling on an available
+nonzero host CPU with `taskset -c` to exercise the distinction. Expect
+status 51.

@@ -274,6 +274,7 @@ struct load_results {
 	// the image is guest code run by the emulator backend (emu/), not host code
 	bool emulated_x86_64;
 	bool emulated_arm64;
+	bool has_dylinker;
 	bool emulated_i386;
 	bool emulated_ppc;
 	int32_t cputype;
