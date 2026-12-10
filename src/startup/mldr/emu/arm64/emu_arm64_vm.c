@@ -297,14 +297,51 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 	return allowed;
 }
 
-bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size)
+int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity)
+{
+	lock_vm(vm, false);
+	int result = -ENAMETOOLONG;
+	size_t copied = 0;
+	for (size_t i = first_overlap(vm, address); copied < capacity; ++i) {
+		if (i == vm->count || vm->regions[i].start > address || !(vm->regions[i].prot & PROT_READ)) {
+			result = -EFAULT;
+			break;
+		}
+		const size_t available = vm->regions[i].end - address;
+		const size_t length = available < capacity - copied ? available : capacity - copied;
+		if (memccpy(data + copied, (const void*)address, '\0', length)) {
+			result = 0;
+			break;
+		}
+		address += length;
+		copied += length;
+	}
+	unlock_vm(vm);
+	return result;
+}
+
+bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
+	size_t count)
 {
 	lock_vm(vm, true);
-	const bool allowed = access_locked(vm, address, size, PROT_WRITE);
-	if (allowed && size)
-		memcpy((void*)address, data, size);
+	for (size_t i = 0; i < count; ++i) {
+		if (!access_locked(vm, outputs[i].address, outputs[i].size, PROT_WRITE)) {
+			unlock_vm(vm);
+			return false;
+		}
+	}
+	for (size_t i = 0; i < count; ++i) {
+		if (outputs[i].size)
+			memcpy((void*)outputs[i].address, outputs[i].data, outputs[i].size);
+	}
 	unlock_vm(vm);
-	return allowed;
+	return true;
+}
+
+bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size)
+{
+	const struct emu_arm64_vm_output output = { address, data, size };
+	return emu_arm64_vm_write_outputs(vm, &output, 1);
 }
 
 static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm* vm, uintptr_t address,
