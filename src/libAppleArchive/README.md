@@ -170,8 +170,10 @@ mode. The candidate does not change that decoder.
 The sources cross-compiled to x86_64, arm64, and i386 Mach-O objects. The
 x86_64 dylib linked locally with Darwin install name
 `/usr/lib/libAppleArchive.dylib` and dependencies on `libSystem.B.dylib`
-and `libcompression.dylib`. Guest runtime and native macOS parity remain
-unverified for the decompression stream.
+and `libcompression.dylib`. The decompression and extraction tests passed in
+x86_64 and i386 Darling guests, including extraction of the complete
+Apple-generated LZFSE archive and restoration of its extended attributes.
+Native macOS callback and error-code parity remain unverified.
 
 
 `tests/applearchive-entry-decoder.c` exercises both direct `AA01` input
