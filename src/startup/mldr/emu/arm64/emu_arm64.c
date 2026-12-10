@@ -849,6 +849,8 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		const struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
 		thread->tpidr = state->tpidr;
 		thread->tpidrro = state->tpidrro;
+		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)
+			continue;
 		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
 			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
 			return stop;
@@ -929,6 +931,9 @@ static void stop_thread(struct darling_emu_arm64_state state)
 		break;
 	case DARLING_EMU_ARM64_ILLEGAL:
 		raise(SIGILL);
+		break;
+	case DARLING_EMU_ARM64_INTERRUPTED:
+		// run_guest handles interruptions before returning.
 		break;
 	}
 	_exit(1);

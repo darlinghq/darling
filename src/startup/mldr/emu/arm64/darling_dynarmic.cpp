@@ -21,6 +21,7 @@ namespace {
 
 constexpr uint32_t counter_frequency = 1000000000;
 constexpr size_t instruction_cache_line = 64;
+constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
 
 class Callbacks final : public A64::UserCallbacks {
 public:
@@ -165,6 +166,10 @@ A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& mon
 	config.cntfrq_el0 = counter_frequency;
 	config.check_halt_on_memory_access = true;
 	config.enable_cycle_counting = false;
+	// These dispatch paths can form a loop without consulting HaltExecution.
+	// Keep direct block linking, which checks the halt word on backward links.
+	config.optimizations &= ~(Dynarmic::OptimizationFlag::FastDispatch |
+		Dynarmic::OptimizationFlag::ReturnStackBuffer);
 	return config;
 }
 
@@ -246,6 +251,13 @@ void darling_emu_arm64_publish_tsd(darling_emu_arm64* cpu, uint64_t base)
 	cpu->callbacks.tpidrro = base;
 }
 
+void darling_emu_arm64_interrupt(darling_emu_arm64* cpu)
+{
+	// On the pinned x86-64 backend HaltExecution only uses an atomic OR
+	// on the CPU's halt word. The caller keeps the CPU alive.
+	cpu->jit.HaltExecution(interrupt_halt);
+}
+
 darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
 {
 	auto& jit = cpu->jit;
@@ -263,9 +275,10 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	for (size_t i = 0; i < 32; ++i)
 		jit.SetVector(i, {state->v[i][0], state->v[i][1]});
 
+	Dynarmic::HaltReason halt;
 	do {
-		jit.Run();
-	} while (!callbacks.event);
+		halt = jit.Run();
+	} while (!callbacks.event && !Dynarmic::Has(halt, interrupt_halt));
 
 	jit.ClearExclusiveState();
 	state->pc = jit.GetPC();
@@ -281,7 +294,7 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		const auto value = jit.GetVector(i);
 		std::copy(value.begin(), value.end(), state->v[i]);
 	}
-	return *callbacks.event;
+	return callbacks.event.value_or(darling_emu_arm64_exit{DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
 }
 
 void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t address, size_t size)
