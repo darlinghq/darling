@@ -64,6 +64,11 @@ GetHandleSize	darling		fn24=classic24_GetHandleSize
 SetHandleSize	darling		fn=classic_SetHandleSize
 BlockMove	darling
 BlockMoveData	darling
+HandToHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+PtrToHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+PtrToXHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+HandAndHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
+PtrAndHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
 GetResource	darling	Resource Manager over Darling's Resources.cpp	fn24=classic24_GetResource
 Get1Resource	darling		fn24=classic24_Get1Resource
 ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResource
@@ -553,6 +558,9 @@ ROMlib_FrandX	classic	SANE Elems68K, engine-native in libdarling-m68k.so
 ROMlib_Fdec2str	classic	SANE DecStr68K, engine-native in libdarling-m68k.so
 ROMlib_Fcstr2dec	classic	SANE DecStr68K, engine-native in libdarling-m68k.so
 ROMlib_Fpstr2dec	classic	SANE DecStr68K, engine-native in libdarling-m68k.so
+# The Binary-Decimal Conversion Package's own selectors of _Pack7, which DecStr68K leaves to the native stub: CarbonCore's functions.
+NumToString	classic	selector 0 of _Pack7 with the registers of Inside Macintosh: Text, over CarbonCore's NumToString (classic_run.c)
+StringToNum	classic	selector 1 of _Pack7, over CarbonCore's StringToNum (classic_run.c)
 InitGraf	darling	the QuickDraw globals are the application's: classic_init.c	fn=classic_InitGraf ptrs=none
 InitFonts	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitFonts
 InitWindows	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitWindows
