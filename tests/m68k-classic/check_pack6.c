@@ -192,6 +192,15 @@ static void zone_fixture(void)
 	mem.rh.ops = &res_ops;
 }
 
+/* A handle of the zone holding the bytes, as NewHandle and BlockMove give a program one */
+static void *zone_handle(const uint8_t *data, size_t len)
+{
+	void *h = classic_NewHandle((int32_t)len);
+
+	memcpy(gm(classic_get32(h) & MASK24), data, len);
+	return h;
+}
+
 static void test_resources_32(void)
 {
 	uint8_t metric[32];
@@ -262,11 +271,261 @@ static void test_resources_24(void)
 	classic_mem_install(NULL);
 }
 
+/* ---- dates and times ---- */
+
+/* Seconds since 1 January 1904 of the moments the tests use (computed with Python's datetime) and the day each falls on */
+#define T_1946_12_03_0915 1354526100
+#define T_1946_12_03_2305_07 1354575907
+#define T_1992_01_31 2779660800u
+#define T_2000_02_29_NOON 3034670400u
+#define T_1917_10_21_0030 435630600
+#define T_1900_03_01 (-121046400LL)
+#define T_9999_12_31_END 255485145599LL
+#define T_0001_01_01 (-60052752000LL)
+
+static char shown[300];
+
+static const char *show(const uint8_t *p)
+{
+	memcpy(shown, p + 1, p[0]);
+	shown[p[0]] = 0;
+	return shown;
+}
+
+static uint8_t res[256];
+
+#define SAYS(call, want) (memset(res, 0xEE, sizeof res), (call), !strcmp(show(res), (want)))
+
+static void long_secs_be(uint8_t out[8], int64_t v)
+{
+	classic_put32(out, (uint32_t)((uint64_t)v >> 32));
+	classic_put32(out + 4, (uint32_t)v);
+}
+
+static struct mock_handle *itl0_with(uint8_t order, uint8_t fmt, uint8_t sep, uint8_t cycle, uint8_t tfmt, uint8_t tsep)
+{
+	uint8_t b[32];
+
+	memcpy(b, itl0_bytes, 32);
+	b[7] = order;
+	b[8] = fmt;
+	b[9] = sep;
+	b[10] = cycle;
+	b[11] = tfmt;
+	b[20] = tsep;
+	return new_handle(b, 32);
+}
+
+static struct mock_handle *itl1_with(uint8_t suppress, uint8_t order, uint8_t lead0, uint8_t abbr, const char *st0, const char *st1,
+	const char *st2, const char *st3, const char *st4)
+{
+	uint8_t b[332];
+	const char *st[5] = { st0, st1, st2, st3, st4 };
+	int i;
+
+	memcpy(b, itl1_bytes, 332);
+	b[304] = suppress;
+	b[305] = order;
+	b[306] = lead0;
+	b[307] = abbr;
+	for (i = 0; i < 5; i++) {
+		memset(b + 308 + 4 * i, 0, 4);
+		memcpy(b + 308 + 4 * i, st[i], strlen(st[i]));
+	}
+	return new_handle(b, 332);
+}
+
+static void test_dates_32(void)
+{
+	uint8_t when[8];
+	struct mock_handle *h, *bad;
+
+	reset32();
+	CHECK("short date: 12/3/46 (IM Text, Appendix B)", SAYS(classic_IUDateString(T_1946_12_03_0915, 0, res), "12/3/46"));
+	CHECK("long date: Tuesday, December 3, 1946 (IM Text, Appendix B)", SAYS(classic_IUDateString(T_1946_12_03_0915, 1, res), "Tuesday, December 3, 1946"));
+	CHECK("abbreviated date", SAYS(classic_IUDateString(T_1946_12_03_0915, 2, res), "Tue, Dec 3, 1946"));
+	CHECK("a date is unsigned seconds: Friday, January 31, 1992 (IM Text, DateString)",
+		SAYS(classic_IUDateString((int32_t)T_1992_01_31, 1, res), "Friday, January 31, 1992")
+		&& SAYS(classic_IUDateString((int32_t)T_1992_01_31, 2, res), "Fri, Jan 31, 1992")
+		&& SAYS(classic_IUDateString((int32_t)T_1992_01_31, 0, res), "1/31/92"));
+	CHECK("1904 starts on a Friday", SAYS(classic_IUDateString(0, 1, res), "Friday, January 1, 1904"));
+	CHECK("a leap day", SAYS(classic_IUDateString((int32_t)T_2000_02_29_NOON, 1, res), "Tuesday, February 29, 2000"));
+	CHECK("the last second of a 32-bit date: Monday, February 6, 2040",
+		SAYS(classic_IUDateString(-1, 1, res), "Monday, February 6, 2040"));
+	CHECK("a form that is none of the three gives an empty string", SAYS(classic_IUDateString(0, 3, res), "") && SAYS(classic_IUDateString(0, -1, res), ""));
+	classic_IUDateString(0, 0, NULL);
+
+	h = itl0_with(0, 0x80, '/', 255, 0x60, ':');
+	CHECK("century: 10/21/1917 and 12/3/1946", SAYS(classic_IUDatePString(T_1917_10_21_0030, 0, res, h), "10/21/1917")
+		&& SAYS(classic_IUDatePString(T_1946_12_03_0915, 0, res, h), "12/3/1946"));
+	h = itl0_with(0, 0x60, '/', 255, 0x60, ':');
+	CHECK("leading zeros in day and month: 12/03/46 and 10/21/17", SAYS(classic_IUDatePString(T_1946_12_03_0915, 0, res, h), "12/03/46")
+		&& SAYS(classic_IUDatePString(T_1917_10_21_0030, 0, res, h), "10/21/17"));
+	CHECK("a date at the turn of a century has two-digit year 00 and 05", SAYS(classic_IUDatePString((int32_t)T_2000_02_29_NOON, 0, res, h), "02/29/00"));
+	{
+		static const char *want[6] = { "12/3/46", "3.12.46", "46.12.3", "12.46.3", "3.46.12", "46.3.12" };
+		int o;
+
+		for (o = 0; o < 6; o++) {
+			h = itl0_with((uint8_t)o, 0, o == 0 ? '/' : '.', 255, 0x60, ':');
+			CHECK("dateOrder mdy, dmy, ymd, myd, dym, ydm", SAYS(classic_IUDatePString(T_1946_12_03_0915, 0, res, h), want[o]));
+		}
+		h = itl0_with(6, 0, '/', 255, 0x60, ':');
+		CHECK("a dateOrder beyond ydm is a damaged resource: an empty string", SAYS(classic_IUDatePString(T_1946_12_03_0915, 0, res, h), ""));
+	}
+
+	h = itl1_with(0, 0, 0, 3, "", ", ", ". ", " ", "");
+	CHECK("lngDateFmt 0: day name, day, month, year (IM Figure B-3)", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h), "Tuesday, 3. December 1946"));
+	h = itl1_with(0xFF, 0, 0, 3, "", ", ", ". ", " ", "");
+	CHECK("suppressDay 255 drops the day name and its separator", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h), "3. December 1946"));
+	h = itl1_with(4, 0, 0, 3, "", ", ", ". ", " ", "");
+	CHECK("a suppressed element in the middle drops only its own separator", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h), "Tuesday, 3. 1946"));
+	h = itl1_with(1, 0, 0, 3, "", ", ", ". ", " ", "");
+	CHECK("suppressDay bit 0 drops the day of the month", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h), "Tuesday, December 1946"));
+	h = itl1_with(2, 0xFF, 0, 3, "", ", ", " ", ", ", "");
+	CHECK("suppressDay 2 is the same as 255: December 3, 1946", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h), "December 3, 1946"));
+	h = itl1_with(8, 0xFF, 0, 3, "", ", ", " ", ", ", ".");
+	CHECK("the year suppressed: its separator st4 goes, st3 after the day stays", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h),
+		"Tuesday, December 3, "));
+	h = itl1_with(0, 75, 0, 3, "[", ",", ",", ",", "]");
+	CHECK("lngDateFmt as four 2-bit fields from the low bits: year, month, day, week", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h),
+		"[1946,December,3,Tuesday]"));
+	h = itl1_with(0, 0xFF, 0xFF, 3, "", ", ", " ", ", ", "");
+	CHECK("dayLeading0 255 gives a leading zero in the day", SAYS(classic_IUDatePString(T_1946_12_03_0915, 1, res, h), "Tuesday, December 03, 1946"));
+	h = itl1_with(0, 0xFF, 0, 20, "", ", ", " ", ", ", "");
+	CHECK("an abbrLen longer than the name abbreviates nothing", SAYS(classic_IUDatePString(T_1946_12_03_0915, 2, res, h), "Tuesday, December 3, 1946"));
+	h = itl1_with(0, 0xFF, 0, 0, "", ", ", " ", ", ", "");
+	CHECK("an abbrLen of 0 leaves the separators alone", SAYS(classic_IUDatePString(T_1946_12_03_0915, 2, res, h), ",  3, 1946"));
+
+	CHECK("a time of day does not change the date", SAYS(classic_IUDateString(T_1946_12_03_2305_07, 1, res), "Tuesday, December 3, 1946"));
+
+	long_secs_be(when, T_1900_03_01);
+	CHECK("a LongDateTime before 1904: Thursday, March 1, 1900", SAYS(classic_IULDateString(when, 1, res, NULL), "Thursday, March 1, 1900"));
+	long_secs_be(when, T_1900_03_01 - 1);
+	CHECK("1900 is not a leap year: the second before is February 28", SAYS(classic_IULDateString(when, 1, res, NULL), "Wednesday, February 28, 1900"));
+	{
+		static const char *week[7] = { "Thu, Mar 1, 1900", "Fri, Mar 2, 1900", "Sat, Mar 3, 1900", "Sun, Mar 4, 1900", "Mon, Mar 5, 1900",
+			"Tue, Mar 6, 1900", "Wed, Mar 7, 1900" };
+		int d;
+
+		for (d = 0; d < 7; d++) {
+			long_secs_be(when, T_1900_03_01 + d * 86400LL + 43200);
+			CHECK("seven consecutive days before 1904 run through the week", SAYS(classic_IULDateString(when, 2, res, NULL), week[d]));
+		}
+	}
+	long_secs_be(when, 4294967296LL);
+	CHECK("a LongDateTime beyond 32 bits: Monday, February 6, 2040", SAYS(classic_IULDateString(when, 1, res, NULL), "Monday, February 6, 2040"));
+	long_secs_be(when, T_9999_12_31_END);
+	CHECK("year 9999", SAYS(classic_IULDateString(when, 1, res, NULL), "Friday, December 31, 9999"));
+	long_secs_be(when, T_0001_01_01);
+	CHECK("1 January of year 1 was a Monday (proleptic Gregorian)", SAYS(classic_IULDateString(when, 1, res, NULL), "Monday, January 1, 1"));
+	long_secs_be(when, INT64_MIN);
+	CHECK("the most negative LongDateTime is a string, not an overflow", SAYS(classic_IULDateString(when, 1, res, NULL), show(res)) && res[0] > 0);
+	long_secs_be(when, INT64_MAX);
+	CHECK("the most positive LongDateTime too", SAYS(classic_IULDateString(when, 0, res, NULL), show(res)) && res[0] > 0);
+	CHECK("a NIL LongDateTime gives an empty string", SAYS(classic_IULDateString(NULL, 1, res, NULL), ""));
+	long_secs_be(when, 0);
+	h = itl0_with(0, 0, '/', 255, 0x60, ':');
+	CHECK("IULDateString takes the short date's itl0", SAYS(classic_IULDateString(when, 0, res, h), "1/1/04"));
+
+	/* what GetResource finds is used when the handle is NIL, and the handle given is used without asking */
+	get_resource_calls = 0;
+	CHECK("a given handle is used without asking the Resource Manager", SAYS(classic_IUDatePString(0, 0, res, h), "1/1/04") && get_resource_calls == 0);
+	CHECK("a NIL handle asks for 'itl0' for a short date", SAYS(classic_IUDatePString(0, 0, res, NULL), "1/1/04") && get_resource_calls == 1
+		&& last_type == CLASSIC_FOURCC('i', 't', 'l', '0'));
+	CHECK("and for 'itl1' for a long date", SAYS(classic_IUDatePString(0, 1, res, NULL), "Friday, January 1, 1904") && last_type == CLASSIC_FOURCC('i', 't', 'l', '1'));
+
+	/* damaged or missing resources give an empty string and read nothing they should not */
+	bad = new_handle(itl1_bytes, 331);
+	CHECK("an itl1 handle of 331 bytes is too small", SAYS(classic_IUDatePString(0, 1, res, bad), ""));
+	bad = new_handle(itl0_bytes, 31);
+	CHECK("an itl0 handle of 31 bytes is too small", SAYS(classic_IUDatePString(0, 0, res, bad), "") && SAYS(classic_IUTimePString(0, 0, res, bad), ""));
+	free(bad->block);
+	bad->block = NULL;
+	CHECK("an empty handle gives an empty string", SAYS(classic_IUDatePString(0, 0, res, bad), "") && SAYS(classic_IUTimePString(0, 1, res, bad), ""));
+	CHECK("a pointer in low memory is no handle and never reaches the Memory Manager", SAYS(classic_IUDatePString(0, 0, res, (void *)(uintptr_t)0x1234), "")
+		&& low_size_calls == 0);
+	CHECK("a pointer the mock Memory Manager reports as 0 bytes is refused", SAYS(classic_IUTimePString(0, 0, res, when), ""));
+	resource_of[0] = NULL;
+	CHECK("no itl0 in the chain: an empty string", SAYS(classic_IUDateString(0, 0, res), "") && SAYS(classic_IUTimeString(0, 0, res), ""));
+}
+
+static void test_times_32(void)
+{
+	uint8_t when[8];
+	struct mock_handle *h;
+
+	reset32();
+	CHECK("9:15 AM (IM Text, Appendix B)", SAYS(classic_IUTimeString(T_1946_12_03_0915, 0, res), "9:15 AM"));
+	CHECK("with seconds", SAYS(classic_IUTimeString(T_1946_12_03_0915, 1, res), "9:15:00 AM"));
+	CHECK("11:05:07 PM", SAYS(classic_IUTimeString(T_1946_12_03_2305_07, 1, res), "11:05:07 PM"));
+	CHECK("00:30 is 12:30 AM with timeCycle12", SAYS(classic_IUTimeString(T_1917_10_21_0030, 0, res), "12:30 AM"));
+	CHECK("noon is 12:00 PM with timeCycle12", SAYS(classic_IUTimeString((int32_t)T_2000_02_29_NOON, 0, res), "12:00 PM"));
+	CHECK("midnight is 12:00 AM", SAYS(classic_IUTimeString(0, 0, res), "12:00 AM"));
+	h = itl0_with(0, 0, '/', 1, 0x60, ':');
+	CHECK("timeCycleZero: midnight and noon are 0:00", SAYS(classic_IUTimePString(0, 0, res, h), "0:00 AM")
+		&& SAYS(classic_IUTimePString((int32_t)T_2000_02_29_NOON, 0, res, h), "0:00 PM") && SAYS(classic_IUTimePString(T_1946_12_03_2305_07, 1, res, h), "11:05:07 PM"));
+	h = itl0_with(0, 0, '/', 0, 0xE0, '.');
+	CHECK("24-hour cycle with leading zeros in all three", SAYS(classic_IUTimePString(T_1946_12_03_0915, 1, res, h), "09.15.00")
+		&& SAYS(classic_IUTimePString(T_1946_12_03_2305_07, 1, res, h), "23.05.07") && SAYS(classic_IUTimePString(0, 0, res, h), "00.00"));
+	h = itl0_with(0, 0, '/', 255, 0x00, ':');
+	CHECK("no leading zeros in minutes and seconds: 11:5:7 PM", SAYS(classic_IUTimePString(T_1946_12_03_2305_07, 1, res, h), "11:5:7 PM"));
+	h = itl0_with(0, 0, '/', 255, 0x80, 0);
+	CHECK("a timeSep of 0 leaves no separator", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, h), "0915 AM"));
+	{
+		uint8_t b[32];
+
+		memcpy(b, itl0_bytes, 32);
+		b[10] = 0;
+		memcpy(b + 21, "Uhr", 3);
+		memcpy(b + 25, "Abds", 4);
+		h = new_handle(b, 32);
+		CHECK("a 24-hour cycle ends with time1Suff before noon and time5Suff after", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, h), "9:15Uhr")
+			&& SAYS(classic_IUTimePString(T_1946_12_03_2305_07, 0, res, h), "23:05Abds"));
+	}
+
+	long_secs_be(when, T_1900_03_01 + 3661);
+	CHECK("IULTimeString before 1904: 1:01:01 AM", SAYS(classic_IULTimeString(when, 1, res, NULL), "1:01:01 AM"));
+	long_secs_be(when, T_1900_03_01 - 1);
+	CHECK("the second before midnight: 11:59 PM", SAYS(classic_IULTimeString(when, 0, res, NULL), "11:59 PM"));
+	long_secs_be(when, INT64_MIN);
+	CHECK("the most negative LongDateTime has a time", SAYS(classic_IULTimeString(when, 1, res, NULL), show(res)) && res[0] > 0);
+	long_secs_be(when, INT64_MAX);
+	CHECK("the most positive LongDateTime has a time", SAYS(classic_IULTimeString(when, 1, res, NULL), show(res)) && res[0] > 0);
+	CHECK("a NIL LongDateTime gives an empty string", SAYS(classic_IULTimeString(NULL, 1, res, NULL), ""));
+	classic_IUTimeString(0, 0, NULL);
+	classic_IULTimeString(when, 0, NULL, NULL);
+	classic_IULDateString(NULL, 0, NULL, NULL);
+}
+
+static void test_dates_24(void)
+{
+	void *h, *gone;
+	uint8_t b[32];
+
+	zone_fixture();
+	memcpy(b, itl0_bytes, 32);
+	h = zone_handle(b, 32);
+	CHECK("a zone handle's itl0 gives the time", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, h), "9:15 AM"));
+	classic24_HLock(h);
+	gm((uint32_t)((uint8_t *)h - arena))[0] |= 0x40;  /* the program's own BSET #6,(A0) on the master pointer */
+	CHECK("a locked handle whose master pointer carries flag bits", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, h), "9:15 AM"));
+	gone = zone_handle(b, 32);
+	classic_DisposeHandle(gone);
+	CHECK("a disposed zone handle is no handle", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, gone), ""));
+	CHECK("a pointer into the zone that is not a handle is no handle", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, gm(ZONE_AT + 0x10010)), ""));
+	CHECK("and a pointer outside the zone", SAYS(classic_IUTimePString(T_1946_12_03_0915, 0, res, gm(0x50000)), ""));
+	classic_mem_install(NULL);
+}
+
 int main(void)
 {
 	load_resources();
 	test_resources_32();
 	test_resources_24();
+	test_dates_32();
+	test_times_32();
+	test_dates_24();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	else
