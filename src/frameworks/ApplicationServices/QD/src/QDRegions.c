@@ -805,3 +805,10 @@ OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap) {
 Boolean EqualPt(Point a, Point b) {
 	return a.h == b.h && a.v == b.v;
 }
+
+void Pt2Rect(Point pt1, Point pt2, Rect *dstRect) {
+	dstRect->top = pt1.v < pt2.v ? pt1.v : pt2.v;
+	dstRect->left = pt1.h < pt2.h ? pt1.h : pt2.h;
+	dstRect->bottom = pt1.v > pt2.v ? pt1.v : pt2.v;
+	dstRect->right = pt1.h > pt2.h ? pt1.h : pt2.h;
+}
