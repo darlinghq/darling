@@ -15,6 +15,7 @@ answers each dialog when it is shown:
     no pointer can be injected into a headless sway (only keys: virtual-keyboard-keys), cancels
   3 Open (SFGetFile): cancels
   4 Save (SFPutFile): accepts the proposed name
+  5 Save (SFPutFile with a hook that reads the name item): accepts the proposed name
 DARLING names the launcher (default: darling); DARLING_M68K_MODEL is set from MODEL.
 """
 import json
@@ -154,16 +155,17 @@ def main():
         2: (lambda: user.key("Escape")) if mode == "wayland" else (lambda: (user.click(ROW_X, ROW_Y), time.sleep(1), user.key("Return"))),
         3: lambda: user.key("Escape"),
         4: lambda: user.key("Return"),
+        5: lambda: user.key("Return"),
     }
     try:
-        for n in (1, 2, 3, 4):
+        for n in (1, 2, 3, 4, 5):
             if not wait_step(result, n, guest):
                 print("FAIL: dialog %d is never shown" % n)
                 failures += 1
                 break
             time.sleep(6)  # the window is up and has the keyboard focus
             actions[n]()
-        wait_step(result, 5, guest, 60)
+        wait_step(result, 6, guest, 60)
     finally:
         try:
             guest.wait(timeout=30)
