@@ -69,36 +69,6 @@ Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSe
 	return true;
 }
 
-// The place of a character in the order of the Macintosh file system (Inside Macintosh: Text, Table 5-2): its code after the diacritical
-// mark is removed (unless diacritical marks count) and a lower case letter is made upper case (unless case counts); the ligatures
-// fall between their first letter and the next one (AE after A, OE after O, the sharp s after S).
-static int fileSystemOrder(unsigned char c, bool caseSensitive, bool diacSensitive)
-{
-	unsigned char letter;
-	switch (c)
-	{
-		case 0xAE: case 0xBE: letter = c == 0xAE ? 'A' : 'a'; break;   // AE, ae
-		case 0xCE: case 0xCF: letter = c == 0xCE ? 'O' : 'o'; break;   // OE, oe
-		case 0xA7: letter = 's'; break;                                // the sharp s
-		default: return macRomanFileSystemFold(c, !diacSensitive, !caseSensitive) * 2;
-	}
-	return macRomanFileSystemFold(letter, false, !caseSensitive) * 2 + 1;
-}
-
-// Compares the characters in turn by their place in the file system's order, then the lengths (the shorter string first).
-// Reference: Inside Macintosh: Text, "RelString" and Table 5-2; the order after the mapping is that of the character codes.
-short RelString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive)
-{
-	int common = str1[0] < str2[0] ? str1[0] : str2[0];
-	for (int i = 1; i <= common; i++)
-	{
-		int a = fileSystemOrder(str1[i], caseSensitive, diacSensitive), b = fileSystemOrder(str2[i], caseSensitive, diacSensitive);
-		if (a != b)
-			return a < b ? -1 : 1;
-	}
-	return str1[0] == str2[0] ? 0 : (str1[0] < str2[0] ? -1 : 1);
-}
-
 // Orders Mac Roman text: by the letters without case and marks first, then the shorter text first, then
 // the text without marks, then upper case before lower case.
 // QUIRK: when the texts differ only in case, the upper case one sorts first (A before a). Not
