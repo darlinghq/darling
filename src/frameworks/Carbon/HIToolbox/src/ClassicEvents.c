@@ -37,6 +37,7 @@
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CGEvent.h>
 #include <CoreGraphics/CGEventSource.h>
+#include <CoreGraphics/CGDirectDisplay.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
@@ -87,19 +88,56 @@ Boolean _HIClassicEventsEnabled(void)
 
 #pragma mark Mouse and modifiers
 
+// The mouse position, which an Event Manager program can always ask for: it is a point on the desktop. The window system
+// may not report one (a Wayland client is told where the pointer is only when it is over one of the program's surfaces, and
+// CoreGraphics then gives an invalid location, CGFLOAT_MAX), and a point such as (-1, -1) from converting that is nowhere on the
+// desktop, where programs index their own tables with the position. In that case the last position that was known is the answer,
+// and before there is one the middle of the main display, where a pointer that nobody has moved is found on a freshly started
+// display.
+static Point g_lastMouse;
+static Boolean g_haveLastMouse;
+
+static Boolean mouseLocationIsKnown(CGPoint location)
+{
+	return location.x > -32768.0 && location.x < 32768.0 && location.y > -32768.0 && location.y < 32768.0;
+}
+
 static Point globalMouse(void)
 {
 	CGEventRef event = CGEventCreate(NULL);
 	Point where = { 0, 0 };
+	Boolean known = false;
 
 	if (event)
 	{
 		CGPoint location = CGEventGetLocation(event);
 
-		where.h = (short) location.x;
-		where.v = (short) location.y;
+		if (mouseLocationIsKnown(location))
+		{
+			where.h = (short) location.x;
+			where.v = (short) location.y;
+			known = true;
+		}
 		CFRelease(event);
 	}
+	pthread_mutex_lock(&g_stateLock);
+	if (known)
+	{
+		g_lastMouse = where;
+		g_haveLastMouse = true;
+	}
+	else if (g_haveLastMouse)
+	{
+		where = g_lastMouse;
+	}
+	else
+	{
+		CGRect bounds = CGDisplayBounds(CGMainDisplayID());
+
+		where.h = (short) (bounds.origin.x + bounds.size.width / 2);
+		where.v = (short) (bounds.origin.y + bounds.size.height / 2);
+	}
+	pthread_mutex_unlock(&g_stateLock);
 	return where;
 }
 
