@@ -448,9 +448,9 @@ PBGetFCBInfoSync	darling		ptrs=ioNamePtr
 # The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
 # classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
 # see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
-GetNextEvent	darling		sign=ok
+GetNextEvent	darling		fn=classic_GetNextEvent sign=ok
 EventAvail	darling		sign=ok
-WaitNextEvent	darling		sign=ok
+WaitNextEvent	darling		fn=classic_WaitNextEvent sign=ok
 # Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
 # calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld and Palette Manager calls are selector-dispatched or take
 # palette handles and stay todo; CalcCMask and SeedCFill take a ProcPtr and stay todo.
@@ -522,17 +522,17 @@ TENew	darling	the TextEdit record and its text are made in the heap of the recor
 TEDispose	darling
 TESetText	darling
 TEGetText	darling
-NewWindow	darling	Darling's Window Manager: a WindowPtr is a GrafPtr	ptrs=none
-GetNewWindow	darling		ptrs=none
+NewWindow	darling	a window in the application's own storage (classic_windows.c)	fn=classic_NewWindow ptrs=none
+GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
 SelectWindow	darling		ptrs=none
-FrontWindow	darling		ptrs=none
-DisposeWindow	darling		ptrs=none
-CloseWindow	darling		ptrs=none
+FrontWindow	darling		fn=classic_FrontWindow ptrs=none
+DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
+CloseWindow	darling		fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
 EndUpdate	darling		ptrs=none
-FindWindow	darling		ptrs=none
+FindWindow	darling		fn=classic_FindWindow ptrs=none
 DragWindow	darling		ptrs=none
 SetWTitle	darling		ptrs=none
 InvalRect	darling		ptrs=none

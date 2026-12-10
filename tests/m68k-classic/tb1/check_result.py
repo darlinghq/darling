@@ -30,6 +30,12 @@ else:
         bad.append("InvalRect on the current port did not put the rectangle in the update region of the window")
     if found3:
         bad.append("InvalRect then ValidRect of the same rectangle left the rectangle in the update region")
+    if win != storage:
+        bad.append("NewWindow with storage 0x%08x returned 0x%08x, not the storage" % (storage, win))
+    if struct.unpack(">4h", portrect) != (0, 0, 100, 140):
+        bad.append("portRect read from the storage is %r, not (0, 0, 100, 140)" % (struct.unpack(">4h", portrect),))
+    if front != storage:
+        bad.append("FrontWindow is 0x%08x after a window was made behind all, not window A 0x%08x" % (front, storage))
 if bad:
     print("FAIL: tb1")
     for b in bad:

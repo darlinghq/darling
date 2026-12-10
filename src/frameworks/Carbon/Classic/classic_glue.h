@@ -78,6 +78,15 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
 	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)e->base) : 0;
 }
 
+/* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.
+   The number of entries is 0 for an application with none, so that cg_ptr skips the lookup. */
+extern unsigned classic_alias_count;
+void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if none) */
+void classic_alias_remove(void *window);
+void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
+void *classic_alias_storage(const void *window);   /* the storage of Darling's window, or NULL */
+void classic_alias_sync(void);                       /* copies each window record to its storage */
+
 /* The host pointer for a pointer the 68k passed: NIL stays NIL, and an address below 64 KiB (a low-memory global, which
    Carbon would fault on) goes to the block. Only for data pointers: never for a procedure pointer or an integer. */
 static inline void *cg_ptr(const struct classic_glue_env *e, uint32_t guest)
@@ -90,7 +99,13 @@ static inline void *cg_ptr(const struct classic_glue_env *e, uint32_t guest)
 	}
 	if (guest == 0)
 		return NULL;
-	return cg_host(e, guest < CLASSIC_GLUE_LOWMEM_SIZE ? guest + e->lowmem : guest);
+	{
+		void *host = cg_host(e, guest < CLASSIC_GLUE_LOWMEM_SIZE ? guest + e->lowmem : guest), *window;
+
+		if (classic_alias_count && (window = classic_alias_window(host)) != NULL)
+			return window;
+		return host;
+	}
 }
 
 static inline uint32_t cg_d(const struct classic_regs *r, unsigned n)
