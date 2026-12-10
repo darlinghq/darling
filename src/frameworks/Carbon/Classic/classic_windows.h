@@ -22,7 +22,12 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event);
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn);
 void *classic_FrontWindow(void);
 int16_t classic_FindWindow(uint32_t where, void *window);
-/* Gives HIToolbox the window definition functions of the application's resource chain (the 'WDEF' resources), called through env */
-void classic_windows_bind(const struct classic_glue_env *env);
+/* Gives HIToolbox the window definition functions of the application's resource chain (the 'WDEF' resources), called through env; low is
+   the 64 KiB block of low memory */
+void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low);
+/* GetWMgrPort: the Window Manager port, which the low-memory global WMgrPort names as well */
+void classic_GetWMgrPort(void *port_out);
+/* InitWindows: sets the low-memory global GrayRgn (the desktop region) */
+void classic_windows_init(void);
 
 #endif

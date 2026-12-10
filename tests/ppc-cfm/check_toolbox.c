@@ -1009,7 +1009,7 @@ static void test_carbon_names(void)
 		CHECK(known[i], requested[i] && j < CFM_TOOLBOX_CARBON_COUNT);
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c); run_classic_tb.c checks that every Carbon name those ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' (25)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 25);
+	CHECK("the list has no other name but the classic-only calls' (29)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 29);
 }
 
 int main(void)

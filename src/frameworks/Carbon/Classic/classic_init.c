@@ -7,6 +7,7 @@
 #include "../LaunchCFMApp/cfm_qd.h"
 #include "classic_be.h"
 #include "classic_internal.h"
+#include "classic_windows.h"
 #include "classic_late.h"
 
 #ifdef CLASSIC_LATE_BIND
@@ -123,6 +124,7 @@ void classic_InitFonts(void)
 
 void classic_InitWindows(void)
 {
+	classic_windows_init();
 }
 
 void classic_InitMenus(void)
