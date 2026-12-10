@@ -110,6 +110,10 @@ int launcherFindOrphanedInit(const char* procPath, const char* prefix, uid_t uid
 bool launcherServerCommandLineMatchesPrefix(const char* cmdline, size_t length,
 	const char* prefix);
 
+// The prefix argument of such a command line, or NULL when it has another shape.
+const char* launcherServerCommandLinePrefix(const char* cmdline, size_t length,
+	size_t* prefixLength);
+
 // Whether the prefix argument of a darlingserver command line names the work directory that workdir describes.
 bool launcherServerCommandLineMatchesWorkdir(const char* cmdline, size_t length,
 	const struct stat* workdir);

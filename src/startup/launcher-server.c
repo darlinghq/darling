@@ -259,6 +259,16 @@ static const char* serverPrefixArgument(const char* cmdline, size_t length, size
 	return second;
 }
 
+// Returns the prefix argument of a darlingserver command line, or NULL when the
+// command line does not have the shape launcherServerCommandLineMatchesPrefix()
+// describes. The result points into cmdline and is not NUL-terminated;
+// *prefixLength receives its length.
+const char* launcherServerCommandLinePrefix(const char* cmdline, size_t length,
+	size_t* prefixLength)
+{
+	return serverPrefixArgument(cmdline, length, prefixLength);
+}
+
 bool launcherServerCommandLineMatchesPrefix(const char* cmdline, size_t length,
 	const char* prefix)
 {
