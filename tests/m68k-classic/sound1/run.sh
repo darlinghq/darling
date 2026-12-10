@@ -9,7 +9,7 @@
 # assignments (NAME=value ...) that point the guest at that sound server (XDG_RUNTIME_DIR), and RECORDER is a command that starts the
 # recording into the file and prints the PID to stop on its first line (see the sound test of tests/ppc-cfm/mm68k-sound).
 #
-#   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68020, 68030 (default), 68040
+#   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68000, 68010 (24-bit addressing: the channel must lie in the record heap), 68020, 68030 (default), 68040
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
