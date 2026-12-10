@@ -11,6 +11,8 @@ which shows StopAlert(128) of alert1.r: a 300 by 120 alert with a default button
 (20,14,280,74). Once the alert is up (the default button's outline is on the screen) the pixels are checked: the window is white, the static text has
 dark pixels in its rectangle, the button has its outline (3 pixels, black) and its label (dark pixels inside); then Return is pressed, which hits
 the default item, and the item the application reports (the word it writes to its standard output, or the 'ALR1.result' file) must be 1.
+The alert is looked for at scale 1 and at scale 2, for an application on the classic screen (a 512x342 screen shown at twice its size,
+tests/m68k-classic/cscreen1), where every pixel of the alert is 2 by 2 pixels of the host.
 Prints PASS or FAIL lines; exits 0 or 1. The screenshot is kept as APPDIR/alert.png."""
 import json
 import os
@@ -27,6 +29,7 @@ BUTTON = (226, 86, 296, 106)       # left, top, right, bottom in the alert's con
 TEXT = (20, 14, 280, 74)
 CONTENT = (300, 120)
 RING = 4                           # the default button's outline: 3 pixels, from 4 to 2 pixels outside the button
+SCALES = (1, 2)                    # host pixels per pixel of the alert: 1 for a window of the window system, 2 on the classic screen
 
 
 def screenshot(mode, path):
@@ -43,12 +46,12 @@ def white(p):
     return p[0] > 235 and p[1] > 235 and p[2] > 235
 
 
-def ring_at(px, x0, y0):
+def ring_at(px, x0, y0, scale):
     """Fraction of the outline of the default button that is dark, for the outline whose outer top left corner is x0, y0"""
-    w = BUTTON[2] - BUTTON[0] + 2 * RING
-    h = BUTTON[3] - BUTTON[1] + 2 * RING
+    w = (BUTTON[2] - BUTTON[0] + 2 * RING) * scale
+    h = (BUTTON[3] - BUTTON[1] + 2 * RING) * scale
     n = d = 0
-    for t in range(3):
+    for t in range(3 * scale):
         for x in range(x0 + t, x0 + w - t):
             for y in (y0 + t, y0 + h - 1 - t):
                 n += 1
@@ -61,28 +64,33 @@ def ring_at(px, x0, y0):
 
 
 def find_alert(img):
-    """The screen position of the alert's content (its top left corner), found by the outline of the default button, or None"""
+    """The screen position of the alert's content (its top left corner) and the scale, found by the outline of the default button, or
+    None"""
     px = img.load()
-    w = BUTTON[2] - BUTTON[0] + 2 * RING
-    h = BUTTON[3] - BUTTON[1] + 2 * RING
-    for y in range(img.height - h):
-        for x in range(img.width - w):
-            if dark(px[x, y]) and dark(px[x + w - 1, y]) and dark(px[x, y + h - 1]) and dark(px[x + w - 1, y + h - 1]) \
-                    and ring_at(px, x, y) > 0.97:
-                # the outline is a ring of dark pixels with the window's white outside it (not on the right: the button is at the window's edge), so that a dark desktop is not taken for one
-                xm, ym = x + w // 2, y + h // 2
-                if all(white(px[p]) for p in ((x - 2, ym), (xm, y - 2), (xm, y + h + 1), (x + 3, ym), (xm, y + 3))):
-                    return x + RING - BUTTON[0], y + RING - BUTTON[1]
+    for scale in SCALES:
+        w = (BUTTON[2] - BUTTON[0] + 2 * RING) * scale
+        h = (BUTTON[3] - BUTTON[1] + 2 * RING) * scale
+        for y in range(2 * scale, img.height - h - 2 * scale):
+            for x in range(2 * scale, img.width - w):
+                if dark(px[x, y]) and dark(px[x + w - 1, y]) and dark(px[x, y + h - 1]) and dark(px[x + w - 1, y + h - 1]) \
+                        and ring_at(px, x, y, scale) > 0.97:
+                    # the outline is a ring of dark pixels with the window's white outside it (not on the right: the button is at the
+                    # window's edge), so that a dark desktop is not taken for one
+                    xm, ym = x + w // 2, y + h // 2
+                    near = ((x - 2 * scale, ym), (xm, y - 2 * scale), (xm, y + h + 2 * scale - 1), (x + 3 * scale, ym), (xm, y + 3 * scale))
+                    if all(white(px[p]) for p in near):
+                        return x + (RING - BUTTON[0]) * scale, y + (RING - BUTTON[1]) * scale, scale
     return None
 
 
 def check_pixels(img, origin):
+    """The counts are of the alert's own pixels: at scale 2 the top left host pixel of each"""
     px = img.load()
-    ox, oy = origin
+    ox, oy, scale = origin
     failures = []
 
     def count(rect, test):
-        return sum(1 for y in range(rect[1], rect[3]) for x in range(rect[0], rect[2]) if test(px[ox + x, oy + y]))
+        return sum(1 for y in range(rect[1], rect[3]) for x in range(rect[0], rect[2]) if test(px[ox + x * scale, oy + y * scale]))
 
     area = CONTENT[0] * CONTENT[1]
     whites = count((0, 0) + CONTENT, white)
