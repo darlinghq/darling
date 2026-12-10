@@ -49,6 +49,7 @@ struct cfm_native {
 	uint32_t block_at;   /* its guest address */
 	int has_name;        /* whether CurApName was set from app_path */
 	struct cfm_upp upp;
+	struct cfm_vectors vectors;  /* the transition vectors of the Mach-O function pointers a routine gives to PEF code */
 	uint8_t *trap_block;
 	uint32_t system_zone_at, trap_at;  /* the guest addresses of the system zone record and of the trap stub area */
 	cfm_native_fn loop_fn[3];  /* GetMainEventLoop, InstallEventLoopTimer and RemoveEventLoopTimer, which take and return doubles and are called directly */
