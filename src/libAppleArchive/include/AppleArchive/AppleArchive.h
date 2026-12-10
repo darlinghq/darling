@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <sys/types.h>
+#include <time.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,6 +14,41 @@ extern "C" {
 
 typedef struct AAByteStream_impl *AAByteStream;
 typedef uint64_t AAFlagSet;
+
+typedef struct AAArchiveStream_impl *AAArchiveStream;
+typedef struct AAHeader_impl *AAHeader;
+typedef uint32_t AAFieldType;
+typedef uint32_t AAHashFunction;
+typedef uint32_t AAEntryMessage;
+typedef int (*AAEntryMessageProc)(void *arg, AAEntryMessage message, const char *path, void *data);
+
+typedef union {
+	char skey[4];
+	uint32_t ikey;
+} AAFieldKey;
+
+#define AA_FIELD_C(s) ((AAFieldKey){.skey = s})
+#define AA_FIELD_DAT AA_FIELD_C("DAT")
+#define AA_FIELD_PAT AA_FIELD_C("PAT")
+#define AA_FIELD_TYP AA_FIELD_C("TYP")
+#define AA_FIELD_XAT AA_FIELD_C("XAT")
+
+enum {
+	AA_FIELD_TYPE_FLAG = 0,
+	AA_FIELD_TYPE_UINT = 1,
+	AA_FIELD_TYPE_STRING = 2,
+	AA_FIELD_TYPE_HASH = 3,
+	AA_FIELD_TYPE_TIMESPEC = 4,
+	AA_FIELD_TYPE_BLOB = 5,
+};
+
+enum {
+	AA_HASH_FUNCTION_CRC32 = 1,
+	AA_HASH_FUNCTION_SHA1 = 2,
+	AA_HASH_FUNCTION_SHA256 = 3,
+	AA_HASH_FUNCTION_SHA384 = 4,
+	AA_HASH_FUNCTION_SHA512 = 5,
+};
 
 AAByteStream AAFileStreamOpenWithFD(int fd, int automatic_close);
 AAByteStream AAFileStreamOpenWithPath(const char *path, int open_flags, mode_t open_mode);
@@ -27,6 +63,31 @@ ssize_t AAByteStreamPWrite(AAByteStream stream, const void *buffer, size_t count
 off_t AAByteStreamSeek(AAByteStream stream, off_t offset, int whence);
 void AAByteStreamCancel(AAByteStream stream);
 int AAByteStreamClose(AAByteStream stream);
+
+AAArchiveStream AADecodeArchiveInputStreamOpen(AAByteStream stream, void *msg_data,
+    AAEntryMessageProc msg_proc, AAFlagSet flags, int n_threads);
+int AAArchiveStreamReadHeader(AAArchiveStream stream, AAHeader *header);
+int AAArchiveStreamReadBlob(AAArchiveStream stream, AAFieldKey key, void *buffer, size_t count);
+void AAArchiveStreamCancel(AAArchiveStream stream);
+int AAArchiveStreamClose(AAArchiveStream stream);
+
+AAHeader AAHeaderCreate(void);
+AAHeader AAHeaderCreateWithEncodedData(size_t size, const uint8_t *data);
+void AAHeaderDestroy(AAHeader header);
+size_t AAHeaderGetEncodedSize(AAHeader header);
+const uint8_t *AAHeaderGetEncodedData(AAHeader header);
+uint32_t AAHeaderGetFieldCount(AAHeader header);
+int AAHeaderGetKeyIndex(AAHeader header, AAFieldKey key);
+int AAHeaderGetFieldType(AAHeader header, uint32_t index);
+AAFieldKey AAHeaderGetFieldKey(AAHeader header, uint32_t index);
+uint64_t AAHeaderGetPayloadSize(AAHeader header);
+int AAHeaderGetFieldUInt(AAHeader header, uint32_t index, uint64_t *value);
+int AAHeaderGetFieldString(AAHeader header, uint32_t index, size_t capacity, char *value,
+    size_t *length);
+int AAHeaderGetFieldHash(AAHeader header, uint32_t index, size_t capacity,
+    AAHashFunction *function, uint8_t *value);
+int AAHeaderGetFieldTimespec(AAHeader header, uint32_t index, struct timespec *value);
+int AAHeaderGetFieldBlob(AAHeader header, uint32_t index, uint64_t *size, uint64_t *offset);
 
 #ifdef __cplusplus
 }

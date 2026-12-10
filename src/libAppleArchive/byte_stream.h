@@ -21,4 +21,8 @@ struct AAByteStream_impl {
 	bool cancelled;
 };
 
+/* Return 1 if complete, 0 at clean EOF, or -1 on short record or I/O error. */
+__attribute__((visibility("hidden"))) int aa_byte_stream_read_exact(AAByteStream input,
+    uint8_t *buffer, size_t size);
+
 #endif

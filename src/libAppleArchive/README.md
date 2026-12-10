@@ -21,9 +21,50 @@ what Darling's Compression API reports.
 Other block codecs, unframed inputs, random-access decompression, and
 parallelism are outside this candidate. Error codes, cancellation during a
 blocking read, and defaults for unsupported options have yet to be verified
-against macOS. The reader does not interpret `AA01` entry metadata or extract
-paths. `AADecodeArchiveInputStreamOpen`, `AAExtractArchiveOutputStreamOpen`,
-`AAArchiveStreamProcess`, and the Swift overlay remain separate work.
+against macOS. The decompression layer returns the raw bytes to the entry decoder below.
+
+## Archive entry decoding
+
+`AADecodeArchiveInputStreamOpen` consumes raw `AA01` records from an existing
+`AAByteStream`. For `pbze` archives, give it the decompression stream as input.
+Close the archive decoder, decompression stream, and original source in that
+order. Each retains only its own state.
+
+Call `AAArchiveStreamReadHeader` with a null header handle to obtain a
+caller-owned header, or pass an existing handle to update it on the next
+successful read. Headers survive stream close. A read returns one for an
+entry, zero at a record boundary at EOF, or a negative result on error.
+Field getters expose the encoded header, key and type, unsigned integers,
+strings, hash bytes, timestamps, and blob size and offset. A hash field is
+metadata. The decoder does not authenticate or verify payload contents.
+
+`AAArchiveStreamReadBlob` reads an entire requested count or reports an
+error. It can read a blob in pieces and advance to the next matching key,
+including repeated keys. Selecting a later blob skips intervening bytes.
+Reading the next header discards remaining blobs in bounded chunks. The
+decoder never allocates for a blob's declared size. Invalid headers,
+overflowing blob totals, and truncated input fail the stream. Requests for
+an absent or already passed blob, or a count beyond the remaining blob
+size, fail without advancing it. The stream may have delivered earlier
+valid entries or chunks before detecting later corruption.
+
+The entry decoder supports zero flags, a null message callback, and
+worker counts zero and one with synchronous reads. Legacy `YAA1`,
+callback behavior, parallel decoding, extraction, archive output and
+`AAArchiveStreamProcess` are outside the candidate. It reads paths and
+link targets as ordinary metadata and performs no filesystem operations
+on them. Exact macOS error codes and cancellation during blocked I/O
+remain unverified. No Swift ABI is provided.
+
+The declaration and sequencing evidence is Apple's public
+`AAArchiveStream.h`, `AAHeader.h`, `AADefs.h`, `AAFieldKeys.h`, and
+`AAEntryMessage.h` from the Xcode 26.6 SDK. The
+[Apple Archive C API index](https://developer.apple.com/documentation/applearchive/apple-archive-functions)
+lists the corresponding APIs. The field representation table uses
+[libNeoAppleArchive's documented format](https://github.com/0xilis/libNeoAppleArchive/blob/c0c4306b43fdfb29c3395bd3793d9d19a1ea0323/docs/NeoAAFieldType.md),
+[applearchive-cleanroom's black-box notes](https://github.com/mrowlinson/applearchive-cleanroom/blob/4229d4a8c871f739fd3e20318453f93010563c4e/spec/CLAUSES-DECODE-VIEWER.md),
+and its Apple-generated fixtures. The parser and tests are independent
+code. No third-party implementation or SDK headers are incorporated.
 
 ## Provenance and reuse assessment
 
@@ -68,3 +109,19 @@ x86_64 dylib linked locally with Darwin install name
 `/usr/lib/libAppleArchive.dylib` and dependencies on `libSystem.B.dylib`
 and `libcompression.dylib`. Guest runtime and native macOS parity remain
 unverified for the decompression stream.
+
+
+`tests/applearchive-entry-decoder.c` exercises both direct `AA01` input
+and the layered `pbze` path. With no arguments it uses synthetic records
+over pipes. Passing the `hello-raw.aar` and `hello-lzfse.aar` fixture
+paths, in that order, also checks the Apple-generated directory and two
+file records and their payload bytes. The test checks header reuse and
+lifetime, duplicate and zero-length blobs, skipped payloads, and malformed
+headers and truncation.
+
+The entry test and both byte-stream regressions passed locally with ASan
+and UBSan on the Apple Archive and Compression sources and ASan on the
+existing LZFSE reference codec. The entry decoder also cross-compiled for
+x86_64, arm64, and i386. The local x86_64 Mach-O link exported the implemented
+C APIs and kept the parser and shared stream helpers hidden. No guest or
+native macOS entry-decoder runtime test was performed.

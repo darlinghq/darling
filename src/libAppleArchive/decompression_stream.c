@@ -30,35 +30,10 @@ static uint64_t read_be64(const uint8_t *bytes)
 	return value;
 }
 
-/* Return 0 on EOF before a record, 1 on a complete record, or -1 on error. */
-static int read_record(AAByteStream input, uint8_t *buffer, size_t size)
-{
-	size_t done = 0;
-	while (done < size) {
-		errno = 0;
-		ssize_t n = AAByteStreamRead(input, buffer + done, size - done);
-		if (n < 0) {
-			if (errno == EINTR)
-				continue;
-			if (errno == 0)
-				errno = EIO;
-			return -1;
-		}
-		if (n == 0) {
-			if (done == 0)
-				return 0;
-			errno = EIO;
-			return -1;
-		}
-		done += (size_t)n;
-	}
-	return 1;
-}
-
 static int next_block(struct decompression_stream *stream)
 {
 	uint8_t header[16];
-	int result = read_record(stream->input, header, sizeof(header));
+	int result = aa_byte_stream_read_exact(stream->input, header, sizeof(header));
 	if (result <= 0)
 		return result;
 
@@ -83,7 +58,7 @@ static int next_block(struct decompression_stream *stream)
 			return -1;
 	}
 
-	result = read_record(stream->input, stored, (size_t)stored_size);
+	result = aa_byte_stream_read_exact(stream->input, stored, (size_t)stored_size);
 	if (result == 0)
 		errno = EIO;
 	if (stored != decoded) {
@@ -160,7 +135,7 @@ AAByteStream AADecompressionInputStreamOpen(AAByteStream compressed_stream, AAFl
 	}
 
 	uint8_t header[12];
-	int result = read_record(compressed_stream, header, sizeof(header));
+	int result = aa_byte_stream_read_exact(compressed_stream, header, sizeof(header));
 	if (result != 1) {
 		if (result == 0)
 			errno = EIO;
