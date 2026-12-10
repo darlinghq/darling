@@ -29,6 +29,7 @@ set(DARLING_SWIFT_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
 set(DARLING_SWIFT_GENERATED_DYLIBS
 	libswiftDarwin.dylib
 	libswiftSystem.dylib
+	libswiftSystem_Foundation.dylib
 	libswiftObjectiveC.dylib
 	libswiftCoreFoundation.dylib
 	libswiftDispatch.dylib
