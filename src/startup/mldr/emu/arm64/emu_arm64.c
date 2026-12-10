@@ -5,9 +5,11 @@
 
 #include "emu_arm64.h"
 #include "emu_arm64_backend.h"
+#include "emu_arm64_vm.h"
 #include "../../loader.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -23,47 +25,19 @@
 
 #define BACKEND_LIB "libdarling-dynarmic.so"
 
-struct mapping {
-	uintptr_t start;
-	uintptr_t end;
-	int prot;
-};
-
-static struct mapping mappings[66]; // loader segments, commpage, and initial stack
-static size_t mapping_count;
+static struct emu_arm64_vm guest_vm;
 
 void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
 {
-	if (!size || size > UINTPTR_MAX - start || mapping_count == sizeof(mappings) / sizeof(mappings[0])) {
+	if (!emu_arm64_vm_register(&guest_vm, start, size, prot)) {
 		fputs("mldr: invalid ARM64 guest mapping\n", stderr);
 		exit(1);
 	}
-	mappings[mapping_count++] = (struct mapping){start, start + size, prot};
-}
-
-static bool check_memory(uint64_t address, size_t size, int prot)
-{
-	if (size > UINTPTR_MAX - address)
-		return false;
-	const uint64_t end = address + size;
-	while (address < end) {
-		uint64_t next = address;
-		for (size_t i = 0; i < mapping_count; ++i) {
-			const struct mapping* map = &mappings[i];
-			if ((map->prot & prot) == prot && map->start <= address && map->end > next)
-				next = map->end;
-		}
-		if (next == address)
-			return false;
-		address = next;
-	}
-	return true;
 }
 
 static bool read_guest(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
-	(void)context;
-	if (!check_memory(address, size, execute ? PROT_EXEC : PROT_READ))
+	if (!emu_arm64_vm_access(context, address, size, execute ? PROT_EXEC : PROT_READ))
 		return false;
 	// These are ranges mapped by the loader, with guest and host VAs equal.
 	// An x86-64 executable mapping is also readable by the host CPU.
@@ -73,8 +47,7 @@ static bool read_guest(void* context, uint64_t address, void* data, size_t size,
 
 static bool write_guest(void* context, uint64_t address, const void* data, size_t size)
 {
-	(void)context;
-	if (!check_memory(address, size, PROT_WRITE))
+	if (!emu_arm64_vm_access(context, address, size, PROT_WRITE))
 		return false;
 	memcpy((void*)(uintptr_t)address, data, size);
 	return true;
@@ -83,8 +56,7 @@ static bool write_guest(void* context, uint64_t address, const void* data, size_
 static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t address,
 	const void* expected, const void* replacement, size_t size)
 {
-	(void)context;
-	if (!size || (address & (size - 1)) || !check_memory(address, size, PROT_READ | PROT_WRITE))
+	if (!size || (address & (size - 1)) || !emu_arm64_vm_access(context, address, size, PROT_READ | PROT_WRITE))
 		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
 #define EXCHANGE(type) do { \
 		type old_value, new_value; \
@@ -206,6 +178,34 @@ static void* open_backend(void)
 	return dlopen(BACKEND_LIB, RTLD_LOCAL | RTLD_NOW);
 }
 
+static long linux_vm_syscall(struct darling_emu_arm64_state* state)
+{
+	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
+	// are x0..x5 and x0 respectively, with x8 naming the call.
+	const uint64_t* x = state->x;
+	switch (x[8]) {
+	case 215: // munmap
+		return emu_arm64_vm_unmap(&guest_vm, x[0], x[1]);
+	case 222: // mmap
+		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
+	case 226: // mprotect
+		return emu_arm64_vm_protect(&guest_vm, x[0], x[1], x[2]);
+	default:
+		return -ENOSYS;
+	}
+}
+
+struct arm64_code_cache {
+	struct darling_emu_arm64* cpu;
+	__typeof__(darling_emu_arm64_invalidate)* invalidate;
+};
+
+static void invalidate_code(void* context, uint64_t address, size_t size)
+{
+	struct arm64_code_cache* cache = context;
+	cache->invalidate(cache->cpu, address, size);
+}
+
 void emu_arm64_start_main_thread(struct load_results* lr)
 {
 	void* backend = open_backend();
@@ -217,12 +217,13 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 	__typeof__(darling_emu_arm64_create)* create = dlsym(backend, "darling_emu_arm64_create");
 	__typeof__(darling_emu_arm64_run)* run = dlsym(backend, "darling_emu_arm64_run");
 	__typeof__(darling_emu_arm64_destroy)* destroy = dlsym(backend, "darling_emu_arm64_destroy");
-	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION || !create || !run || !destroy) {
+	__typeof__(darling_emu_arm64_invalidate)* invalidate = dlsym(backend, "darling_emu_arm64_invalidate");
+	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION || !create || !run || !destroy || !invalidate) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}
 
-	const struct darling_emu_arm64_memory memory = {NULL, read_guest, write_guest, exchange_guest};
+	const struct darling_emu_arm64_memory memory = {&guest_vm, read_guest, write_guest, exchange_guest};
 	struct darling_emu_arm64* cpu = create(&memory);
 	if (!cpu) {
 		fputs("mldr: cannot create ARM64 virtual CPU\n", stderr);
@@ -230,7 +231,16 @@ void emu_arm64_start_main_thread(struct load_results* lr)
 	}
 
 	struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top};
-	const struct darling_emu_arm64_exit stop = run(cpu, &state);
+	struct arm64_code_cache cache = {cpu, invalidate};
+	guest_vm.context = &cache;
+	guest_vm.invalidate = invalidate_code;
+	struct darling_emu_arm64_exit stop;
+	for (;;) {
+		stop = run(cpu, &state);
+		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0)
+			break;
+		state.x[0] = linux_vm_syscall(&state);
+	}
 	destroy(cpu);
 	switch (stop.reason) {
 	case DARLING_EMU_ARM64_SVC:

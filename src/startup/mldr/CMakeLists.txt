@@ -471,7 +471,7 @@ if (WITH_DYNARMIC)
 		message(FATAL_ERROR "WITH_DYNARMIC needs -DDYNARMIC_SOURCE_DIR=<absolute path to an x86sim/dynarmic checkout>")
 	endif()
 	add_subdirectory(emu/arm64)
-	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c)
+	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_vm.c)
 	target_link_libraries(mldr PRIVATE atomic)
 endif()
 

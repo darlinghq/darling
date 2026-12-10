@@ -33,3 +33,9 @@ BSD trap ABI. A build with Dynarmic disabled rejects the ARM64 executable.
 The backend is opt-in. This test covers a single-threaded, static ARM64 image.
 Dynamic linking, additional traps, Darling's ARM64 Linux syscall ABI, guest
 threads and signal delivery, and arm64e require separate integration.
+
+Use the same assembly, link and launch commands with `dynarmic-vm-guest.S`
+to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
+43. This program executes two versions of generated code at the same address.
+The `mldr_arm64_vm` CTest checks partial changes and verifies that guest VM
+operations preserve host mappings.

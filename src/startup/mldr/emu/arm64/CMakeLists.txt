@@ -27,3 +27,7 @@ target_include_directories(mldr_dynarmic_test PRIVATE "${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(mldr_dynarmic_test PRIVATE darling-dynarmic)
 add_test(NAME mldr_dynarmic COMMAND mldr_dynarmic_test)
 set_tests_properties(mldr_dynarmic PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-dynarmic>")
+
+add_executable(mldr_arm64_vm_test "${CMAKE_SOURCE_DIR}/tests/mldr/arm64_vm.c" emu_arm64_vm.c)
+target_include_directories(mldr_arm64_vm_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME mldr_arm64_vm COMMAND mldr_arm64_vm_test)
