@@ -37,11 +37,12 @@ void ClassicGetMouse(void *where);
 
 void ClassicGetKeys(void *keys);
 
-/* Desk Manager: no desk accessories. SystemTask is the pass alone, SystemClick does nothing and SystemEdit answers FALSE
-   (no accessory took the edit command). */
+/* Desk Manager: no desk accessories. SystemTask is the pass alone, SystemClick does nothing, SystemEdit answers FALSE
+   (no accessory took the edit command) and OpenDeskAcc answers 0 (the accessory could not be opened). */
 void ClassicSystemTask(void);
 void ClassicSystemClick(void *event, void *window);
 uint8_t ClassicSystemEdit(int16_t command);
+int16_t ClassicOpenDeskAcc(const void *name);
 
 /* The Operating System event queue. */
 int16_t ClassicPostEvent(int16_t code, int32_t message);

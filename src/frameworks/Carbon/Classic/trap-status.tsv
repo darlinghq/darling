@@ -112,6 +112,7 @@ GetMouse	darling		fn=ClassicGetMouse
 SystemTask	darling	no desk accessories: the run-loop pass is all there is to do	fn=ClassicSystemTask
 SystemClick	darling	no desk accessories: FindWindow never answers inSysWindow, and the function never reads the window	fn=ClassicSystemClick ptrs=none
 SystemEdit	darling	no desk accessories: no one takes the edit command	fn=ClassicSystemEdit
+OpenDeskAcc	darling	no desk accessories: no accessory can be opened, the result is 0	fn=ClassicOpenDeskAcc ptrs=none
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
 GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
