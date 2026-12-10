@@ -73,6 +73,13 @@ PBHOpenSync	darling		ptrs=ioNamePtr,ioBuffer
 PBWriteSync	darling		ptrs=ioNamePtr,ioBuffer
 PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
+SndNewChannel	darling	the Sound Manager's channels over Darling's CarbonSound; the completion routine of the channel is a 68k routine called back through a thunk	procs=userroutinep
+SndDisposeChannel	darling		ptrs=none
+SndDoCommand	darling	the command's second parameter is the sound header's address for a bufferCmd: 68k memory, which Darling reads as it is	ptrs=none
+SndDoImmediate	darling		ptrs=none
+SndChannelStatus	darling		ptrs=none
+SndPlay	darling		ptrs=none
+SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
 TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
