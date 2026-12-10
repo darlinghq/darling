@@ -91,8 +91,6 @@ static void init_elfcall_stubs(void)
 		table_slots[i] = stub;
 	}
 
-	g_trampoline_elfcalls.arm64_guest_hwcap = NULL;
-
 	if (mprotect(g_elfcall_stub_page, page_sz, PROT_READ | PROT_EXEC) != 0) {
 		fprintf(stderr, "mldr/emu: failed to mprotect elf_calls stub page RX: %s\n", strerror(errno));
 		abort();

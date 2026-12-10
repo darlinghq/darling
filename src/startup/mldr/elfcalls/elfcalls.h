@@ -105,10 +105,13 @@ struct elf_calls
 	// negative errno on failure. NULL when the guest's syscalls go to the
 	// kernel as they are.
 	long (*linux_signal_syscall)(int nr, long a1, long a2, long a3, long a4);
+};
 
-	// Linux ARM64 HWCAP (word 0) and HWCAP2 (word 1) for an emulated guest.
-	// Native loaders leave this optional entry unset.
-	uint64_t (*arm64_guest_hwcap)(unsigned int word);
+// Only the emulated ARM64 loader publishes this extension and its full size.
+struct arm64_elf_calls {
+	struct elf_calls common;
+	// Linux guest HWCAP (word 0) and HWCAP2 (word 1).
+	uint64_t (*guest_hwcap)(unsigned int word);
 };
 
 /* Table entries and dlsym results are raw host addresses, but arm64e

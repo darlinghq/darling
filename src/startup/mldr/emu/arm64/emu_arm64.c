@@ -219,7 +219,8 @@ static void* open_backend(void)
 
 #define ELFCALL_INDEX(member) (offsetof(struct elf_calls, member) / sizeof(void*))
 #define ELFCALL_BASE DARLING_EMU_ELFCALL_SYSCALL_BASE
-#define ELFCALL_COUNT (sizeof(struct elf_calls) / sizeof(void*))
+#define ELFCALL_COUNT (sizeof(struct arm64_elf_calls) / sizeof(void*))
+#define ELFCALL_GUEST_HWCAP (offsetof(struct arm64_elf_calls, guest_hwcap) / sizeof(void*))
 
 struct arm64_elfcall_page {
 	uintptr_t table[ELFCALL_COUNT];
@@ -440,7 +441,7 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 	}
 	case ELFCALL_INDEX(sysconf):
 		return host_elfcalls->sysconf((int)x[0]);
-	case ELFCALL_INDEX(arm64_guest_hwcap):
+	case ELFCALL_GUEST_HWCAP:
 		return x[0] == 0 ? GUEST_ARM64_HWCAP : 0;
 	default:
 		fprintf(stderr, "mldr: ARM64 elf_calls slot %u is unsupported\n", index);
