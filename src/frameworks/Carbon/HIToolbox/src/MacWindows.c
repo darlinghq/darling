@@ -2957,6 +2957,18 @@ CGRect _HIWindowGetContentRect(WindowRef window)
 		window->content.bottom - window->content.top);
 }
 
+// The depth of the window's port in bits per pixel (0 for a window without one)
+SInt16 _HIWindowPortDepth(WindowRef window)
+{
+#ifndef __LP64__
+	PixMapHandle pixMap = window->port ? _QDPortPixMap(window->port) : NULL;
+
+	if (pixMap && *pixMap)
+		return (*pixMap)->pixelSize;
+#endif
+	return 0;
+}
+
 bool _HIWindowControlsActive(WindowRef window)
 {
 	// The floating windows of the active application show their controls as active
