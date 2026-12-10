@@ -95,6 +95,13 @@ the guest sees CPU zero and NUMA node zero. Start Darling on an available
 nonzero host CPU with `taskset -c` to exercise the distinction. Expect
 status 51.
 
+## Mach RPC replies
+
+Assemble and link `dynarmic-sendto-guest.S` using the static smoke commands.
+Launch it through Darling with a connected UNIX datagram socket as standard
+output. Expect one datagram containing `ARM64 sendto` and exit status 58.
+The guest also checks an unmapped payload pointer and an oversized address.
+
 ## GCD workqueues
 
 Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke

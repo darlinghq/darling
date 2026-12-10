@@ -612,6 +612,31 @@ done:
 	return result;
 }
 
+static long socket_sendto(const uint64_t* x)
+{
+	struct sockaddr_storage address;
+	const socklen_t address_size = (socklen_t)x[5];
+	if (x[4] && address_size > sizeof(address))
+		return -EINVAL;
+	if (x[4] && !emu_arm64_vm_read(&guest_vm, x[4], &address, address_size, false))
+		return -EFAULT;
+
+	const size_t limit = max_rw_count();
+	const size_t size = x[2] > limit ? limit : (size_t)x[2];
+	if (!emu_arm64_vm_access(&guest_vm, x[1], size, PROT_READ))
+		return -EFAULT;
+	// Keep the datagram in host memory while sendto may block.
+	void* payload = size ? malloc(size) : NULL;
+	if (size && !payload)
+		return -ENOMEM;
+	long result = -EFAULT;
+	if (emu_arm64_vm_read(&guest_vm, x[1], payload, size, false))
+		result = io_result(sendto((int)x[0], payload, size, (int)x[3],
+			x[4] ? (const struct sockaddr*)&address : NULL, address_size));
+	free(payload);
+	return result;
+}
+
 // These four flag bits differ between AArch64 and x86 Linux.
 static uint64_t host_open_flags(uint64_t guest)
 {
@@ -827,6 +852,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return getpid();
 	case 178: // gettid
 		return io_result(syscall(SYS_gettid));
+	case 206: // sendto
+		return socket_sendto(x);
 	case 211: // sendmsg
 	case 212: // recvmsg
 		return socket_message(x, x[8] == 212);
