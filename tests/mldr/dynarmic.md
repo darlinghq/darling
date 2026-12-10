@@ -51,6 +51,14 @@ with `adhoc-sign`, then launch it through `darling shell` as above. Expect
 exit status 44. The program calls libSystem's `getpid` after Apple dyld
 resolves the import.
 
-The backend is opt-in. The dynamic smoke exercises the single-threaded
-bootstrap subset. General ELF symbol calls, guest threads and signal
-delivery, and arm64e remain outside that subset.
+## Guest pthreads
+
+Assemble and link `dynarmic-pthread-guest.S` using the dynamic smoke commands
+above, sign it, and launch it through `darling shell`. Expect exit status 46.
+The program creates and joins a pthread. The worker checks its own
+`pthread_self` against its ARM64 read-only thread pointer and returns a value
+to the parent.
+
+The ordinary pthread path requires Linux `futex_waitv`. The current backend
+supports caller-allocated pthread objects. Workqueues, signal delivery,
+general ELF symbol calls, and arm64e require further support.

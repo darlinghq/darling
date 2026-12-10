@@ -47,6 +47,9 @@ extern struct load_results mldr_load_results;
 #include "../emu/emu_compat32.h"
 #endif
 #include "thread_stack.h"
+#if DARLING_EMU_GUEST_ARM64
+#include "../emu/arm64/emu_arm64.h"
+#endif
 #if DARLING_EMU_GUEST_PPC
 #include "../emu/ppc/emu_ppc.h"
 #endif
@@ -69,6 +72,8 @@ static __thread size_t t_freesize;
 static __thread int t_server_socket = -1;
 static __thread darling_thread_create_callbacks_t t_callbacks = NULL;
 
+struct emu_arm64_thread;
+
 typedef void (*thread_ep)(void**, int, ...);
 struct arg_struct
 {
@@ -84,6 +89,10 @@ struct arg_struct
 	unsigned long pth_obj_size;
 	void* pth;
 	darling_thread_create_callbacks_t callbacks;
+#if DARLING_EMU_GUEST_ARM64
+	struct emu_arm64_thread* arm64;
+	int arm64_start_error;
+#endif
 	uintptr_t stack_bottom;
 	uintptr_t stack_addr;
 	bool is_workqueue;
@@ -100,11 +109,14 @@ static inline void *align_16(uintptr_t ptr) {
 	return (void *) ((uintptr_t) ptr & ~(uintptr_t) 15);
 }
 
-void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_size,
+static void* darling_thread_create(unsigned long stack_size, unsigned long pth_obj_size,
 				void* entry_point, uintptr_t real_entry_point,
 				uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
-				darling_thread_create_callbacks_t callbacks, void* pth)
+				darling_thread_create_callbacks_t callbacks, void* pth, struct emu_arm64_thread* arm64)
 {
+#if !DARLING_EMU_GUEST_ARM64
+	(void)arm64;
+#endif
 	struct arg_struct args = {
 		.entry_point      = (thread_ep)entry_point,
 		.real_entry_point = real_entry_point,
@@ -115,6 +127,9 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 		.pth_obj_size     = pth_obj_size,
 		.pth              = NULL, // set later on
 		.callbacks        = callbacks,
+#if DARLING_EMU_GUEST_ARM64
+		.arm64            = arm64,
+#endif
 		.stack_addr       = 0, // set later on
 		.is_workqueue     = real_entry_point == 0, // our `workq_kernreturn` sets `real_entry_point` to NULL; `bsdthread_create` actually passes a value
 	};
@@ -239,8 +254,37 @@ void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_si
 	while (__atomic_load_n(&args.pth, __ATOMIC_ACQUIRE) != NULL)
 		sched_yield();
 
+#if DARLING_EMU_GUEST_ARM64
+	if (args.arm64_start_error) {
+		errno = args.arm64_start_error;
+		return NULL;
+	}
+#endif
 	return pth;
 }
+
+void* __darling_thread_create(unsigned long stack_size, unsigned long pth_obj_size,
+	void* entry_point, uintptr_t real_entry_point, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
+	darling_thread_create_callbacks_t callbacks, void* pth)
+{
+	return darling_thread_create(stack_size, pth_obj_size, entry_point, real_entry_point,
+		arg1, arg2, arg3, callbacks, pth, NULL);
+}
+
+#if DARLING_EMU_GUEST_ARM64
+void* emu_arm64_host_thread_create(unsigned long stack_size, unsigned long pth_obj_size,
+	void* entry_point, uintptr_t real_entry_point, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3,
+	struct emu_arm64_thread* thread, void* pth)
+{
+	static const struct darling_thread_create_callbacks callbacks = {
+		.thread_self_trap = emu_arm64_thread_self,
+		.thread_set_tsd_base = emu_arm64_thread_set_tsd,
+		.rpc_guard = emu_arm64_thread_rpc_guard,
+	};
+	return darling_thread_create(stack_size, pth_obj_size, entry_point, real_entry_point,
+		arg1, arg2, arg3, &callbacks, pth, thread);
+}
+#endif
 
 static void* darling_thread_entry(void* p)
 {
@@ -272,6 +316,10 @@ static void* darling_thread_entry(void* p)
 	if (mldr_load_results.emulated_x86_64)
 		emu_set_current_thread_gs_base((uint64_t)(uintptr_t)tsd_base);
 #endif
+#if DARLING_EMU_GUEST_ARM64
+	if (args.arm64)
+		emu_arm64_adopt_thread(args.arm64, (uintptr_t)align_16(args.stack_addr));
+#endif
 	args.callbacks->rpc_guard(new_rpc_fd);
 
 	// the socket is ready; assign it now
@@ -292,6 +340,17 @@ static void* darling_thread_entry(void* p)
 	}
 
 	int thread_self_port = args.callbacks->thread_self_trap();
+#if DARLING_EMU_GUEST_ARM64
+	if (args.arm64) {
+		if (!emu_arm64_store_thread_port((uintptr_t)tsd_base, thread_self_port)) {
+			dserver_rpc_explicit_checkout(t_server_socket, -1, false);
+			__mldr_close_rpc_socket(t_server_socket);
+			in_args->arm64_start_error = EFAULT;
+			__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
+			return NULL;
+		}
+	} else
+#endif
 #if DARLING_EMU_GUEST_PPC
 	if (mldr_load_results.emulated_ppc)
 		dthread32->tsd[DTHREAD_TSD_SLOT_MACH_THREAD_SELF] = __builtin_bswap32((uint32_t)thread_self_port);
@@ -316,7 +375,13 @@ static void* darling_thread_entry(void* p)
 
 	if (setjmp(t_jmpbuf))
 	{
-		// Terminate the Linux thread
+		// Terminate the Linux thread.
+#if DARLING_EMU_GUEST_ARM64
+		if (args.arm64) {
+			emu_arm64_release_guest_stack(t_freeaddr, t_freesize);
+			return NULL;
+		}
+#endif
 #if DARLING_EMU_GUEST32
 		if (mldr_emulated32(&mldr_load_results))
 			emu_guest32_host_munmap(t_freeaddr, t_freesize);
@@ -327,6 +392,11 @@ static void* darling_thread_entry(void* p)
 		return NULL;
 	}
 
+#if DARLING_EMU_GUEST_ARM64
+	if (args.arm64)
+		emu_arm64_run_thread((uintptr_t)args.entry_point, (uintptr_t)args.pth, args.port,
+			args.real_entry_point, args.arg1, args.arg2, args.arg3);
+#endif
 	void *stack_ptr = align_16(args.stack_addr);
 
 #if DARLING_EMU_GUEST_X86_64
