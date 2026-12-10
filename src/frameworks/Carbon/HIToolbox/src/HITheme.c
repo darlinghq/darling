@@ -207,6 +207,13 @@ static Color accentTop(void) { return rgba(0.42, 0.71, 0.99, 1); }
 static Color accentBottom(void) { return rgba(0.10, 0.50, 0.97, 1); }
 static Color accentBorder(void) { return rgba(0.05, 0.36, 0.85, 1); }
 
+// The look of menus: flat colours and a 22 point bar, measured on macOS 10.14.4 (light appearance, blue accent;
+// black-box, tier 2, the values the AppKit menus of darling-cocotron #999 use): the menu background is the sRGB
+// grey 246, the menu bar sRGB 251, 252, 251, the highlight of an item or of a menu bar title sRGB 0, 86, 217, text
+// black at 84.7% (white when highlighted, black at 24.7% when disabled), a separator a black line at 13.8%.
+static Color menuBackground(void) { return rgba(246.0 / 255, 246.0 / 255, 246.0 / 255, 1); }
+static Color menuHighlight(void) { return rgba(0, 86.0 / 255, 217.0 / 255, 1); }
+
 static Color faceTop(ThemeDrawState state)
 {
 	if (isPressedState(state)) return gray(0.86);
@@ -281,7 +288,7 @@ OSStatus GetThemeMenuTitleExtra(SInt16 *outWidth, Boolean inIsSquished)
 {
 	if (outWidth == NULL)
 		return paramErr;
-	*outWidth = inIsSquished ? 10 : 18;
+	*outWidth = inIsSquished ? 10 : 22;
 	return noErr;
 }
 
@@ -1349,8 +1356,8 @@ OSStatus HIThemeDrawMenuBarBackground(const HIRect *inBounds, const HIThemeMenuB
 	localBegin(inContext, inBounds, inOrientation);
 	CGRect r = CGRectMake(0, 0, inBounds->size.width, inBounds->size.height);
 	Boolean inactive = inDrawInfo->state == kThemeMenuBarInactive;
-	fillGradientRect(inContext, r, gray(inactive ? 0.97 : 0.95), gray(inactive ? 0.94 : 0.88));
-	drawLine(inContext, 0, r.size.height - 0.5, r.size.width, r.size.height - 0.5, gray(0.7), 1);
+	setFill(inContext, inactive ? rgba(246.0 / 255, 246.0 / 255, 246.0 / 255, 1) : rgba(251.0 / 255, 252.0 / 255, 251.0 / 255, 1));
+	CGContextFillRect(inContext, r);
 	localEnd(inContext);
 	return noErr;
 }
@@ -1362,11 +1369,12 @@ OSStatus HIThemeDrawMenuTitle(const HIRect *inMenuBarRect, const HIRect *inTitle
 	SInt16 extra;
 	GetThemeMenuTitleExtra(&extra, (inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
 	if (outLabelRect != NULL)
-		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2 - 1, inTitleRect->origin.y, inTitleRect->size.width - (extra - 2), inTitleRect->size.height);
+		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2, inTitleRect->origin.y, inTitleRect->size.width - extra, inTitleRect->size.height);
 	if (inDrawInfo->state == kThemeMenuSelected)
 	{
 		localBegin(inContext, inTitleRect, inOrientation);
-		fillGradientRect(inContext, CGRectMake(0, 0, inTitleRect->size.width, inTitleRect->size.height), accentTop(), accentBottom());
+		setFill(inContext, menuHighlight());
+		CGContextFillRect(inContext, CGRectMake(0, 0, inTitleRect->size.width, inTitleRect->size.height));
 		localEnd(inContext);
 	}
 	return noErr;
@@ -1393,11 +1401,8 @@ OSStatus HIThemeDrawMenuBackground(const HIRect *inMenuRect, const HIThemeMenuDr
 	CGRect bg = menuBackgroundRect(inMenuRect);
 	localBegin(inContext, &bg, inOrientation);
 	CGRect r = CGRectMake(0, 0, bg.size.width, bg.size.height);
-	setFill(inContext, rgba(0.95, 0.95, 0.95, 0.97));
+	setFill(inContext, menuBackground());
 	CGContextFillRect(inContext, r);
-	setStroke(inContext, rgba(0, 0, 0, 0.25));
-	CGContextSetLineWidth(inContext, 1);
-	CGContextStrokeRect(inContext, CGRectInset(r, 0.5, 0.5));
 	localEnd(inContext);
 	return noErr;
 }
@@ -1415,18 +1420,21 @@ OSStatus HIThemeDrawMenuItem(const HIRect *inMenuRect, const HIRect *inItemRect,
 	CGRect r = CGRectMake(0, 0, inItemRect->size.width, inItemRect->size.height);
 	if (!(inItemDrawInfo->itemType & kThemeMenuItemNoBackground))
 	{
-		if (inItemDrawInfo->state == kThemeMenuSelected)
-			fillGradientRect(inContext, r, accentTop(), accentBottom());
-		else
-		{
-			setFill(inContext, rgba(0.95, 0.95, 0.95, 1));
-			CGContextFillRect(inContext, r);
-		}
+		setFill(inContext, inItemDrawInfo->state == kThemeMenuSelected ? menuHighlight() : menuBackground());
+		CGContextFillRect(inContext, r);
 	}
 	if ((inItemDrawInfo->itemType & 0xff) == kThemeMenuItemHierarchical)
 	{
-		Color col = inItemDrawInfo->state == kThemeMenuSelected ? gray(1) : (inItemDrawInfo->state == kThemeMenuDisabled ? rgba(0, 0, 0, 0.3) : rgba(0, 0, 0, 0.8));
-		fillArrow(inContext, r.size.width - 6, r.size.height / 2, r.size.width - 11, r.size.height / 2, 3.5, col);
+		// the submenu arrow is 8 wide and 10 high and its tip is 13 points from the right edge of the item
+		Color col = inItemDrawInfo->state == kThemeMenuSelected ? gray(1) : (inItemDrawInfo->state == kThemeMenuDisabled ? rgba(0, 0, 0, 0.247) : rgba(0, 0, 0, 0.847));
+		CGFloat tip = r.size.width - 13, mid = r.size.height / 2;
+		setFill(inContext, col);
+		CGContextBeginPath(inContext);
+		CGContextMoveToPoint(inContext, tip - 8, mid - 5);
+		CGContextAddLineToPoint(inContext, tip, mid);
+		CGContextAddLineToPoint(inContext, tip - 8, mid + 5);
+		CGContextClosePath(inContext);
+		CGContextFillPath(inContext);
 	}
 	localEnd(inContext);
 	return noErr;
@@ -1437,8 +1445,9 @@ OSStatus HIThemeDrawMenuSeparator(const HIRect *inMenuRect, const HIRect *inItem
 	if (inMenuRect == NULL || inItemRect == NULL || inItemDrawInfo == NULL || inContext == NULL)
 		return paramErr;
 	localBegin(inContext, inItemRect, inOrientation);
-	CGFloat y = floor(inItemRect->size.height / 2) + 0.5;
-	drawLine(inContext, 0, y, inItemRect->size.width, y, rgba(0, 0, 0, 0.2), 1);
+	// one point wide, on the boundary between two rows of pixels: both rows are painted at half strength
+	CGFloat y = floor(inItemRect->size.height / 2);
+	drawLine(inContext, 0, y, inItemRect->size.width, y, rgba(0, 0, 0, 0.138), 1);
 	localEnd(inContext);
 	return noErr;
 }
