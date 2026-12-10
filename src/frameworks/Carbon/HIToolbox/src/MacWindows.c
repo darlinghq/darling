@@ -1746,9 +1746,10 @@ void SendBehind(WindowRef window, WindowRef behindWindow)
 	if (window->visible && !window->collapsed && !window->appHidden)
 		orderOnScreen(window);
 	screenUncovered(before);
-	// On the classic screen the active window that is sent behind another one is no longer the active one: the front window is
-	// (Inside Macintosh volume I and Macintosh Toolbox Essentials, SendBehind)
-	if (window->screen && window == g_activeWindow)
+	// The active window that is sent behind another one is no longer the active one: the new front window is (Inside Macintosh
+	// volume I and Macintosh Toolbox Essentials, SendBehind: the window is unhighlighted, the window that comes to the front is
+	// highlighted, and the activate events are posted)
+	if (window == g_activeWindow)
 	{
 		WindowRef front = frontActivatable();
 
