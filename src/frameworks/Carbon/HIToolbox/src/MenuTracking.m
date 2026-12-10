@@ -391,6 +391,12 @@ static CTLineRef createLine(CFStringRef text, CGColorRef color)
 
 static CGFloat textWidth(CFStringRef text)
 {
+	CGFloat classicWidth;
+
+	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
+	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
+		return classicWidth;
+
 	CTLineRef line = createLine(text, NULL);
 	CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
@@ -402,6 +408,9 @@ static CGFloat textWidth(CFStringRef text)
 // with the origin at the top-left
 static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
 {
+	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, gray, alpha, rightAligned))
+		return;
+
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
 	CGFloat components[2] = { gray, alpha };
 	CGColorRef color = CGColorCreate(space, components);
