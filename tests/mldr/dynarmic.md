@@ -86,3 +86,10 @@ Use the static smoke commands with `dynarmic-getcpu-guest.S` to check that
 the guest sees CPU zero and NUMA node zero. Start Darling on an available
 nonzero host CPU with `taskset -c` to exercise the distinction. Expect
 status 51.
+
+## GCD workqueues
+
+Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
+commands. The guest submits a GCD job to the global queue, waits on a
+dispatch semaphore, and checks that the callback ran on a worker thread.
+Expect status 50.
