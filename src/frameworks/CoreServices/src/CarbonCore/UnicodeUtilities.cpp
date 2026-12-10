@@ -469,3 +469,151 @@ OSStatus UCKeyTranslate(const UCKeyboardLayout *keyLayoutPtr, UInt16 virtualKeyC
 	*actualStringLength = out.length;
 	return out.overflow ? kUCOutputBufferTooSmall : noErr;
 }
+
+// QUIRK: UCKeyboardLayoutStringMax is a private UnicodeUtilities entry point. CoreServices
+// exports it (it is in the public SDK stubs of CoreServices and CarbonCore from 10.10 through
+// 26.5), but no public header declares it, so Darling's SDK has no prototype and the symbol has
+// to be provided here for the editor's text engine, which asks for it while setting up input
+// handling.
+//
+// Behaviour: it reports the longest string one key press can produce with a layout. A layout with
+// the 1.1 feature info carries that bound itself (maxOutputStringLength in
+// UCKeyLayoutFeatureInfo); without it the bound is derived from the layout's own tables: the key
+// to character tables, the sequence data, the dead-key state records and the state terminators.
+// The derived bound is conservative - it reports the longest entry each table can produce and
+// never less than one - so a caller sizing a buffer with it always has room.
+//
+// Evidence: the symbol is exported by CoreServices and CarbonCore in the macOS 26.5 SDK of
+// Xcode 26.6 - both .tbd files list _UCKeyboardLayoutStringMax for x86_64-macos, arm64e-macos and
+// their maccatalyst variants - while no header of that SDK declares it, so it is an exported but
+// undocumented entry point rather than secret material. Its meaning follows the public header:
+// UCKeyLayoutFeatureInfo.maxOutputStringLength is documented there as the "longest possible output
+// string", which is exactly the bound this function reports, and the layout tables it derives the
+// bound from are the public structures above. The entry point's exact reporting behaviour was not
+// observed on a Mac for this change, so the derived path is deliberately an upper bound rather
+// than a reproduction of a particular number.
+// Test: tests/src/uckeyboardlayoutstringmax.c.
+extern "C" OSStatus UCKeyboardLayoutStringMax(const UCKeyboardLayout* keyLayoutPtr, UInt32* maxStringLength)
+{
+	if (!keyLayoutPtr || !maxStringLength)
+		return paramErr;
+	*maxStringLength = 0;
+
+	const uint8_t* base = reinterpret_cast<const uint8_t*>(keyLayoutPtr);
+	if (keyLayoutPtr->keyboardTypeCount == 0)
+		return paramErr;
+
+	// Layouts with the 1.1 feature info declare the bound.
+	if (keyLayoutPtr->keyLayoutFeatureInfoOffset != 0)
+	{
+		const uint8_t* info = base + keyLayoutPtr->keyLayoutFeatureInfoOffset;
+		if (layoutU16(info) == kUCKeyLayoutFeatureInfoFormat)
+		{
+			const UInt32 declared = layoutU32(info + 4);
+			if (declared != 0)
+			{
+				*maxStringLength = declared;
+				return noErr;
+			}
+		}
+	}
+
+	UniChar scratch[1024];
+	UInt32 bound = 1;
+
+	for (UInt32 t = 0; t < keyLayoutPtr->keyboardTypeCount; t++)
+	{
+		const UCKeyboardTypeHeader* type = &keyLayoutPtr->keyboardTypeList[t];
+
+		LayoutView view;
+		view.records = type->keyStateRecordsIndexOffset ? base + type->keyStateRecordsIndexOffset : nullptr;
+		view.terminators = type->keyStateTerminatorsOffset ? base + type->keyStateTerminatorsOffset : nullptr;
+		view.sequences = type->keySequenceDataIndexOffset ? base + type->keySequenceDataIndexOffset : nullptr;
+
+		KeyOutput out;
+		out.buffer = scratch;
+		out.capacity = sizeof(scratch) / sizeof(scratch[0]);
+
+		// The longest sequence the sequence data holds.
+		if (view.sequences != nullptr)
+		{
+			const unsigned count = layoutU16(view.sequences + 2);
+			const uint8_t* offsets = view.sequences + 4;
+			for (unsigned i = 0; i < count; i++)
+			{
+				const uint16_t from = layoutU16(offsets + 2 * i);
+				const uint16_t to = layoutU16(offsets + 2 * (i + 1));
+				if (to > from && (UInt32) ((to - from) / 2) > bound)
+					bound = (UInt32) ((to - from) / 2);
+			}
+		}
+
+		// The longest state terminator.
+		if (view.terminators != nullptr)
+		{
+			const unsigned count = layoutU16(view.terminators + 2);
+			for (unsigned i = 0; i < count; i++)
+			{
+				out.length = 0;
+				appendCharSeq(view, layoutU16(view.terminators + 4 + 2 * i), out);
+				if (out.length > bound)
+					bound = (UInt32) out.length;
+			}
+		}
+
+		// Every character in every key to character table, and for a state record index the
+		// character of the record itself plus the character of each of its entries with its
+		// terminator.
+		if (type->keyToCharTableIndexOffset != 0)
+		{
+			const uint8_t* index = base + type->keyToCharTableIndexOffset;
+			const unsigned keys = layoutU16(index + 2);
+			const UInt32 tables = layoutU32(index + 4);
+
+			for (UInt32 tb = 0; tb < tables; tb++)
+			{
+				const uint8_t* table = base + layoutU32(index + 8 + 4 * tb);
+
+				for (unsigned k = 0; k < keys; k++)
+				{
+					const UInt16 value = layoutU16(table + 2 * k);
+
+					if ((value & kUCKeyOutputTestForIndexMask) == kUCKeyOutputStateIndexMask
+						&& view.records != nullptr
+						&& (unsigned) (value & kUCKeyOutputGetIndexMask) < layoutU16(view.records + 2))
+					{
+						const uint8_t* record = base
+							+ layoutU32(view.records + 4 + 4 * (value & kUCKeyOutputGetIndexMask));
+
+						out.length = 0;
+						appendCharSeq(view, layoutU16(record), out);
+						if (out.length > bound)
+							bound = (UInt32) out.length;
+
+						const unsigned states = layoutU16(record + 4);
+						for (unsigned state = 1; state <= states; state++)
+						{
+							UInt16 charData = 0, nextState = 0;
+							if (!findStateEntry(record, state, &charData, &nextState))
+								continue;
+							out.length = 0;
+							appendCharSeq(view, charData, out);
+							appendTerminator(view, nextState, out);
+							if (out.length > bound)
+								bound = (UInt32) out.length;
+						}
+						continue;
+					}
+
+					out.length = 0;
+					appendCharSeq(view, value, out);
+					if (out.length > bound)
+						bound = (UInt32) out.length;
+				}
+			}
+		}
+	}
+
+	*maxStringLength = bound;
+	return noErr;
+}
