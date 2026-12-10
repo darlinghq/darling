@@ -102,6 +102,7 @@ CompactMemSys	darling		fn=classic_CompactMemSys
 PurgeMem	darling		fn=classic_PurgeMem
 PurgeMemSys	darling		fn=classic_PurgeMemSys
 StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
+SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through a thunk); its heap is the host heap, so nothing asks it to free room	procs=newgz
 # The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
 # because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
 # line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C42).
