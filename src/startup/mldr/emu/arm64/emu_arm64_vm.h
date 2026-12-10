@@ -60,7 +60,7 @@ struct emu_arm64_vm_output {
 bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
 	size_t count);
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
-	const void* expected, const void* replacement, size_t size);
+	void* expected, const void* replacement, size_t size);
 
 // Only the wait keeps a reference to the mapping across a blocking syscall.
 long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,

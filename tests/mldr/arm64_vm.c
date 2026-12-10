@@ -59,13 +59,14 @@ static void test_concurrent_access(size_t page)
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	CHECK(mapped > 0);
 	struct copy_test copy = {&vm, (uintptr_t)mapped, page};
-	const uint64_t expected = 0x0123456789abcdef;
+	uint64_t expected = 0x0123456789abcdef;
 	const uint64_t replacement = 0xfedcba9876543210;
 	CHECK(emu_arm64_vm_write(&vm, copy.address, &expected, sizeof(expected)));
 	CHECK(emu_arm64_vm_exchange(&vm, copy.address, &expected, &replacement, sizeof(expected)) ==
 		DARLING_EMU_ARM64_EXCHANGED);
 	CHECK(emu_arm64_vm_exchange(&vm, copy.address, &expected, &replacement, sizeof(expected)) ==
 		DARLING_EMU_ARM64_MISMATCH);
+	CHECK(expected == replacement);
 	CHECK(emu_arm64_vm_exchange(&vm, copy.address + 1, &expected, &replacement, sizeof(expected)) ==
 		DARLING_EMU_ARM64_EXCHANGE_FAULT);
 
