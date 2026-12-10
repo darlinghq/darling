@@ -37,7 +37,6 @@ set(DARLING_SWIFT_GENERATED_DYLIBS
 	libswiftIOKit.dylib
 	libswiftCoreAudio.dylib
 	libswiftCompression.dylib
-	libswiftNetwork.dylib
 	libswift_errno.dylib
 	libswift_DarwinFoundation1.dylib
 	libswift_DarwinFoundation2.dylib
@@ -94,6 +93,10 @@ function(_darling_swift_dylib_map_compute out)
 	# and cannot be a dependency of it.
 	set(cg_placeholder "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/libswiftCoreGraphics_placeholder.dylib")
 	string(APPEND map " -Wl,-dylib_file,/usr/lib/swift/libswiftCoreGraphics.dylib:${cg_placeholder} -Wl,-dylib_file,@rpath/libswiftCoreGraphics.dylib:${cg_placeholder}")
+
+	# Network re-exports its Swift overlay in the same way.
+	set(network_placeholder "${CMAKE_BINARY_DIR}/src/frameworks/Network/libswiftNetwork_placeholder.dylib")
+	string(APPEND map " -Wl,-dylib_file,/usr/lib/swift/libswiftNetwork.dylib:${network_placeholder} -Wl,-dylib_file,@rpath/libswiftNetwork.dylib:${network_placeholder}")
 
 	# CoreText re-exports the CoreText overlay in the same way (see the CoreText CMakeLists.txt), so the overlay's
 	# install name resolves to CoreText's placeholder inside the build. The overlay links CoreText and cannot be a
