@@ -831,6 +831,17 @@ void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c)
 		store(p, a, shift, c);
 }
 
+void QDPortInvert(struct QDPort *p, int x, int y)
+{
+	int shift;
+	uint8_t *a = pixel_at(p, x, y, &shift);
+	if (a && clipped_in(p, x, y)) {
+		RGBColor c = load(p, a, shift);
+		c.red = (UInt16) ~c.red; c.green = (UInt16) ~c.green; c.blue = (UInt16) ~c.blue;
+		store(p, a, shift, c);
+	}
+}
+
 // ---------------------------------------------------------------- pixels and color conversion
 
 void GetCPixel(short h, short v, RGBColor *c)
