@@ -2,6 +2,7 @@
 /* Two-way synchronization between 68k shadow GrafPort/CGrafPort memory and Carbon QuickDraw ports.
    Sources: Inside Macintosh: Imaging With QuickDraw, ch. 2 and ch. 4; Darling QD.h / QDPortState.c. */
 #include "classic_grafport_internal.h"
+#include "classic_qdprocs.h"
 
 static struct classic_qd_point get_pt(const uint8_t *p)
 {
@@ -193,6 +194,12 @@ void classic_grafport_before(struct classic_grafport *gp)
 	if (!gp || !gp->qd)
 		return;
 	rand_seed_before(gp);
+	{
+		void *cur = gp->qd->get_port(gp->qd->ctx);
+
+		/* the port's bottleneck procedures (the 68k routines of its QDProcs) are for Darling's QuickDraw to call while the trap runs */
+		classic_qdprocs_enter(gp->env, classic_grafport_is_record(gp, cur) ? cur : NULL);
+	}
 	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
 	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) {
 		e->owns_carbon = 0;
@@ -211,6 +218,7 @@ void classic_grafport_after(struct classic_grafport *gp)
 
 	if (!gp || !gp->qd)
 		return;
+	classic_qdprocs_leave();
 	rand_seed_after(gp);
 	cur = gp->qd->get_port(gp->qd->ctx);
 	e = classic_grafport_find_carbon(gp, cur);
