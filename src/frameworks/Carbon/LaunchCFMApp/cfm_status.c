@@ -50,6 +50,9 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 			"that converts it", m->param, m->symbol, m->library);
 	case CFM_MISS_MARSHAL:
 		return snprintf(buf, cap, "no CFM-68K marshaller for symbol \"%s\" in \"%s\"", m->symbol, m->library);
+	case CFM_MISS_ENGINE:
+		return snprintf(buf, cap, "the 68k engine serves its native stubs through a hook, so \"%s\" in \"%s\" cannot be bound to one",
+			m->symbol, m->library);
 	case CFM_MISS_NONE:
 		break;
 	}

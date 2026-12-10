@@ -132,6 +132,11 @@ static int resolve_m68k_stub(struct cfm_resolve *r, const struct pef_import_libr
 		miss(r, CFM_MISS_MEMORY, lib, sym);
 		return 0;
 	}
+	if (st == CFM_M68K_STUB_HOOKED) {
+		if (!sym->weak)
+			miss(r, CFM_MISS_ENGINE, lib, sym);
+		return 0;
+	}
 	if (st == CFM_M68K_STUB_CALLBACK) {
 		if (!sym->weak) {
 			miss(r, CFM_MISS_CALLBACK, lib, sym);

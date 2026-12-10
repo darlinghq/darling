@@ -29,7 +29,7 @@ struct cfm_resolve {
    CFM_MISS_RUNTIME, when cfm_stdclib_install fails.
    When resolving a CFM-68K fragment (arch == PEF_ARCH_M68K), StdCLib's PowerPC
    runtime is not used and code/tvector imports resolve through host->m68k_stub (recording CFM_MISS_MARSHAL if no
-   marshaller exists, or CFM_MISS_CALLBACK if a parameter takes a procedure pointer or Mixed Mode routine descriptor).
+   marshaller exists, CFM_MISS_ENGINE if the engine serves native stubs through a hook, or CFM_MISS_CALLBACK if a parameter takes a procedure pointer or Mixed Mode routine descriptor).
    pef_prepare takes any 0 from a weak symbol as "unresolved" and goes on, so the caller must treat
    r->miss.reason == CFM_MISS_MEMORY or CFM_MISS_RUNTIME as fatal even when pef_prepare returns PEF_OK. */
 void cfm_resolver(struct cfm_resolve *r, struct pef_resolver *out);

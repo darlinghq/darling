@@ -662,12 +662,20 @@ static enum cfm_m68k_status run_block(struct cfm_m68k *m, struct cfm_m68k_error 
 	}
 }
 
+/* Import stubs and hooks.serve both number native stubs from CFM_M68K_FIRST_NATIVE: an engine has one or the other */
+static int import_stubs_meet_hook(const struct cfm_m68k *m)
+{
+	return m->nimport_stubs != 0 && m->hooks.serve != NULL;
+}
+
 enum cfm_m68k_status cfm_m68k_exec(struct cfm_m68k *m, struct cfm_m68k_cpu *cpu, struct cfm_m68k_error *err)
 {
 	enum cfm_m68k_status st;
 
 	if (m->depth >= CFM_M68K_MAX_DEPTH)
 		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+	if (import_stubs_meet_hook(m))
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
 	store_cpu(m, m->depth, cpu);
 	m->depth++;
 	st = run_block(m, err);
@@ -692,6 +700,8 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 		return fail(err, CFM_M68K_ERR_FAULT, 0, tvect, 4);
 	if (m->depth >= CFM_M68K_MAX_DEPTH)
 		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+	if (import_stubs_meet_hook(m))
+		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
 	/* p. 5-5, 5-7: right to left, the hidden result pointer after every visible argument, the return address last */
 	for (i = nargs; i > 0; i--) {
 		sp -= 4;

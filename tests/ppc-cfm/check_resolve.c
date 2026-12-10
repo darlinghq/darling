@@ -43,7 +43,7 @@ static const struct { const char *path, *name; uint32_t address; } symbols[] = {
 /* a host that has the images and symbols above and counts and records every call */
 struct fake {
 	const char *fail_path;  /* the one image that open_library refuses, or NULL */
-	int fail_tvect, bridge_refuses, m68k_unknown, m68k_oom, m68k_cb;
+	int fail_tvect, bridge_refuses, m68k_unknown, m68k_oom, m68k_cb, m68k_hooked;
 	uint32_t m68k_cb_param;
 	unsigned open_calls, lookup_calls, tvect_calls, bridge_calls, m68k_stub_calls;
 	const char *open_path, *lookup_path, *lookup_name;
@@ -504,6 +504,9 @@ static void test_messages(void)
 	m.reason = CFM_MISS_MARSHAL; m.symbol = "write"; m.library = "StdCLib";
 	CHECK("a missing CFM-68K marshaller is named with its library and symbol", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
 		"no CFM-68K marshaller for symbol \"write\" in \"StdCLib\"") == 0));
+	m.reason = CFM_MISS_ENGINE;
+	CHECK("an engine that serves a hook is named with the import", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
+		"the 68k engine serves its native stubs through a hook, so \"write\" in \"StdCLib\" cannot be bound to one") == 0));
 	m.reason = CFM_MISS_NONE;
 	CHECK("no miss is an empty message", cfm_miss_message(&m, buf, sizeof buf) == 0 && buf[0] == 0);
 	m.reason = CFM_MISS_LIBRARY;
@@ -526,6 +529,8 @@ static enum cfm_m68k_stub_status fake_m68k_stub(void *ctx, const char *library, 
 		*stub_out = f->m68k_cb_param;
 		return CFM_M68K_STUB_CALLBACK;
 	}
+	if (f->m68k_hooked)
+		return CFM_M68K_STUB_HOOKED;
 	if (f->m68k_unknown)
 		return CFM_M68K_STUB_UNKNOWN;
 	*stub_out = 0x50001000u;
@@ -574,6 +579,10 @@ static void test_m68k(void)
 	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
 	CHECK("CFM-68K: missing marshaller is recorded", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.r.miss.reason == CFM_MISS_MARSHAL && streq(g.r.miss.library, "StdCLib") && streq(g.r.miss.symbol, "write"));
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_hooked = 1;
+	CHECK("CFM-68K: an engine with a serve hook is recorded as such, not as a missing marshaller", find_sym(&g, "StdCLib",
+		"write", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_ENGINE && streq(g.r.miss.symbol, "write"));
 
 	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
 	CHECK("CFM-68K: weak import with missing marshaller records nothing", find_sym(&g, "StdCLib",

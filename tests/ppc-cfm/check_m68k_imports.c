@@ -729,6 +729,49 @@ static void test_stub_capacity(void)
 	cfm_m68k_close(&cap_eng);
 }
 
+static int hook_calls;
+
+static int hook_serve(void *ctx, struct cfm_m68k *m, uint32_t stub, struct cfm_m68k_cpu *cpu, const char **why)
+{
+	(void)ctx; (void)m; (void)stub; (void)cpu; (void)why;
+	hook_calls++;
+	return CFM_M68K_SERVE_RESUME;
+}
+
+/* Import stubs and a serve hook number native stubs from the same place: an engine has one or the other */
+static void test_hook_exclusion(void)
+{
+	struct cfm_m68k other;
+	struct cfm_m68k_cpu cpu;
+	struct cfm_m68k_error merr;
+	uint32_t stub = 0, d0;
+
+	CHECK("a fresh engine opens", cfm_m68k_open(&other, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK);
+	other.hooks.serve = hook_serve;
+	CHECK("an engine with a serve hook refuses import stubs, with a status of its own",
+		cfm_m68k_alloc_stub(&other, "InterfaceLib", "TickCount", 0, NULL, &stub) == CFM_M68K_STUB_HOOKED
+		&& cfm_m68k_host_stub(&other, "InterfaceLib", "TickCount", 0, NULL, &stub) == CFM_M68K_STUB_HOOKED
+		&& other.nimport_stubs == 0);
+	other.hooks.serve = NULL;
+	CHECK("and takes them again without it", cfm_m68k_alloc_stub(&other, "InterfaceLib", "TickCount", 0, NULL, &stub)
+		== CFM_M68K_STUB_OK);
+	cfm_m68k_close(&other);
+
+	/* eng has import stubs by now: a hook installed after them is refused when a run starts */
+	CHECK("the engine under test has import stubs", eng.nimport_stubs != 0);
+	eng.hooks.serve = hook_serve;
+	memset(&cpu, 0, sizeof cpu);
+	cpu.sr = 0x2000u;
+	cpu.a[7] = cfm_m68k_stack(&eng);
+	cpu.pc = cfm_m68k_return_address(&eng);
+	CHECK("cfm_m68k_call refuses an engine that has both",
+		cfm_m68k_call(&eng, 0x08000000u, NULL, 0, 0, &d0, &merr) == CFM_M68K_ERR_DISPATCH
+		&& strstr(merr.detail, "serve hook") != NULL);
+	CHECK("cfm_m68k_exec refuses it too", cfm_m68k_exec(&eng, &cpu, &merr) == CFM_M68K_ERR_DISPATCH
+		&& strstr(merr.detail, "serve hook") != NULL && hook_calls == 0 && eng.depth == 0);
+	eng.hooks.serve = NULL;
+}
+
 int main(void)
 {
 	struct cfm_m68k_error merr;
@@ -753,6 +796,7 @@ int main(void)
 	test_c_conventions_and_guards();
 	test_failures_and_oob_pef();
 	test_stub_capacity();
+	test_hook_exclusion();
 
 	cfm_m68k_close(&eng);
 	printf("%d/%d checks passed\n", checks - failures, checks);

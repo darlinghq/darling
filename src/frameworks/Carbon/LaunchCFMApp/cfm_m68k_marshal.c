@@ -291,6 +291,8 @@ enum cfm_m68k_stub_status cfm_m68k_alloc_stub(struct cfm_m68k *m, const char *li
 
 	if (m == NULL || library == NULL || symbol == NULL || stub_out == NULL)
 		return CFM_M68K_STUB_UNKNOWN;
+	if (m->hooks.serve != NULL)
+		return CFM_M68K_STUB_HOOKED;
 	for (i = 0; i < m->nimport_stubs; i++) {
 		const struct cfm_m68k_stub_entry *e = &m->import_stubs[i];
 		if (e->target == target && e->routine == routine
