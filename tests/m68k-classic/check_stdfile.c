@@ -6,7 +6,9 @@
    dialog "chooses" the file the test names. */
 #include <stdint.h>
 #include <stdio.h>
+#include <signal.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "classic_be.h"
 #include "classic_stdfile.h"
@@ -210,7 +212,7 @@ static int mock_modal_calls;
 
 static void mock_modaldialog(void *filter, int16_t *item)
 {
-	struct step *st = &script[at_step < nsteps ? at_step++ : nsteps - 1];
+	struct step *st;
 	struct mdialog *d = &dlgs[ndlg - 1];
 	uint8_t (*f)(void *, void *, int16_t *) = (uint8_t (*)(void *, void *, int16_t *))filter;
 	uint8_t ev[16];
@@ -219,6 +221,14 @@ static void mock_modaldialog(void *filter, int16_t *item)
 		d--;
 	mock_modal_calls++;
 	*item = 0;
+	/* A dialog that has used up the steps of the script would be given the last step again for ever (a dialog loop that
+	   waits for an item the script never gives spins at full CPU): the user cancels instead, and the run fails. */
+	if (at_step >= nsteps) {
+		CHECK("the dialog asked for no more input than the script has steps (it is cancelled)", 0);
+		*item = 2;
+		return;
+	}
+	st = &script[at_step++];
 	memset(ev, 0, sizeof ev);
 	if (st->kind == S_ITEM) {
 		*item = (int16_t)st->item;
@@ -647,12 +657,25 @@ static void dialog_tests(void)
 	dialog_manager = 0;
 }
 
+/* A run that does not end by itself is a failure: the watchdog stops it. */
+static void watchdog(int sig)
+{
+	static const char msg[] = "FAIL: the test did not finish in time (a dialog loop that never ends?)\n";
+
+	(void)sig;
+	if (write(2, msg, sizeof msg - 1) < 0)
+		_exit(3);
+	_exit(3);
+}
+
 int main(void)
 {
 	uint8_t std[88], sf[74], types[16], put_prompt[9] = { 8, 'S', 'a', 'v', 'e', ' ', 'a', 's', ':' }, put_name[6] = { 5, 'd', 'r', 'a', 'f', 't' };
 	struct classic_tb *tb = classic_tb_process();
 	int16_t wd1, wd2;
 
+	signal(SIGALRM, watchdog);
+	alarm(60);
 	memset(types, 0, sizeof types);
 	classic_put32(types, 0x54455854u);
 
