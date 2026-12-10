@@ -6,9 +6,12 @@
 #include "emu_arm64_vm.h"
 
 #include <errno.h>
+#include <linux/futex.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 struct emu_arm64_region {
@@ -16,6 +19,34 @@ struct emu_arm64_region {
 	uintptr_t end;
 	int prot;
 };
+
+struct emu_arm64_waiter {
+	struct emu_arm64_waiter* next;
+	uintptr_t address;
+	_Atomic uint32_t changed;
+};
+
+static void lock_vm(struct emu_arm64_vm* vm, bool write);
+static void unlock_vm(struct emu_arm64_vm* vm);
+
+static void cancel_waiters(struct emu_arm64_vm* vm, uintptr_t start, size_t size)
+{
+	pthread_mutex_lock(&vm->wait_lock);
+	for (;;) {
+		bool waiting = false;
+		for (struct emu_arm64_waiter* w = vm->waiters; w; w = w->next) {
+			if (start <= w->address && w->address - start < size) {
+				atomic_store(&w->changed, 1);
+				syscall(SYS_futex, &w->changed, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+				waiting = true;
+			}
+		}
+		if (!waiting)
+			break;
+		pthread_cond_wait(&vm->wait_changed, &vm->wait_lock);
+	}
+	pthread_mutex_unlock(&vm->wait_lock);
+}
 
 static bool reserve_regions(struct emu_arm64_vm* vm)
 {
@@ -162,6 +193,8 @@ static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int
 		const bool replace_owned = owned && fixed == MAP_FIXED;
 		const int host_flags = (flags & ~(MAP_FIXED | MAP_FIXED_NOREPLACE)) |
 			(replace_owned ? MAP_FIXED : MAP_FIXED_NOREPLACE);
+		if (replace_owned)
+			cancel_waiters(vm, addr, size);
 		mapped = mmap((void*)addr, size, host_prot(prot), host_flags, fd, offset);
 		if (mapped != MAP_FAILED && (uintptr_t)mapped != addr) {
 			munmap(mapped, size);
@@ -186,6 +219,7 @@ static long protect_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size,
 		return -EINVAL;
 	if (!access_locked(vm, addr, size, PROT_NONE) || !reserve_regions(vm))
 		return -ENOMEM;
+	cancel_waiters(vm, addr, size);
 	if (mprotect((void*)addr, size, host_prot(prot)) < 0)
 		return -errno;
 	replace(vm, addr, addr + size, prot, true);
@@ -205,6 +239,7 @@ static long unmap_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
 	for (size_t i = first_overlap(vm, addr); i < vm->count && vm->regions[i].start < end; i = first_overlap(vm, addr)) {
 		const uintptr_t start = vm->regions[i].start > addr ? vm->regions[i].start : addr;
 		const uintptr_t limit = vm->regions[i].end < end ? vm->regions[i].end : end;
+		cancel_waiters(vm, start, limit - start);
 		if (munmap((void*)start, limit - start) < 0)
 			return -errno;
 		replace(vm, start, limit, PROT_NONE, false);
@@ -230,6 +265,8 @@ void emu_arm64_vm_destroy(struct emu_arm64_vm* vm)
 {
 	free(vm->regions);
 	pthread_rwlock_destroy(&vm->lock);
+	pthread_cond_destroy(&vm->wait_changed);
+	pthread_mutex_destroy(&vm->wait_lock);
 }
 
 bool emu_arm64_vm_register(struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot)
@@ -260,14 +297,51 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 	return allowed;
 }
 
-bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size)
+int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity)
+{
+	lock_vm(vm, false);
+	int result = -ENAMETOOLONG;
+	size_t copied = 0;
+	for (size_t i = first_overlap(vm, address); copied < capacity; ++i) {
+		if (i == vm->count || vm->regions[i].start > address || !(vm->regions[i].prot & PROT_READ)) {
+			result = -EFAULT;
+			break;
+		}
+		const size_t available = vm->regions[i].end - address;
+		const size_t length = available < capacity - copied ? available : capacity - copied;
+		if (memccpy(data + copied, (const void*)address, '\0', length)) {
+			result = 0;
+			break;
+		}
+		address += length;
+		copied += length;
+	}
+	unlock_vm(vm);
+	return result;
+}
+
+bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
+	size_t count)
 {
 	lock_vm(vm, true);
-	const bool allowed = access_locked(vm, address, size, PROT_WRITE);
-	if (allowed && size)
-		memcpy((void*)address, data, size);
+	for (size_t i = 0; i < count; ++i) {
+		if (!access_locked(vm, outputs[i].address, outputs[i].size, PROT_WRITE)) {
+			unlock_vm(vm);
+			return false;
+		}
+	}
+	for (size_t i = 0; i < count; ++i) {
+		if (outputs[i].size)
+			memcpy((void*)outputs[i].address, outputs[i].data, outputs[i].size);
+	}
 	unlock_vm(vm);
-	return allowed;
+	return true;
+}
+
+bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size)
+{
+	const struct emu_arm64_vm_output output = { address, data, size };
+	return emu_arm64_vm_write_outputs(vm, &output, 1);
 }
 
 static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm* vm, uintptr_t address,
@@ -324,4 +398,62 @@ long emu_arm64_vm_unmap(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
 	const long result = unmap_locked(vm, addr, size);
 	unlock_vm(vm);
 	return result;
+}
+
+long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count)
+{
+	lock_vm(vm, false);
+	long result = -EFAULT;
+	if (access_locked(vm, address, sizeof(uint32_t), PROT_READ)) {
+		result = syscall(SYS_futex, address, FUTEX_WAKE | flags, count, NULL, NULL, 0);
+		if (result == -1)
+			result = -errno;
+	}
+	unlock_vm(vm);
+	return result;
+}
+
+long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,
+	const struct timespec* limit)
+{
+#if defined(SYS_futex_waitv) && defined(FUTEX_32)
+	struct emu_arm64_waiter wait = {.address = address};
+	lock_vm(vm, false);
+	if (!access_locked(vm, address, sizeof(uint32_t), PROT_READ)) {
+		unlock_vm(vm);
+		return -EFAULT;
+	}
+
+	pthread_mutex_lock(&vm->wait_lock);
+	wait.next = vm->waiters;
+	vm->waiters = &wait;
+	pthread_mutex_unlock(&vm->wait_lock);
+	unlock_vm(vm);
+
+	// Waiting on the mapping's private notification word as well as the
+	// requested futex lets VM operations interrupt the wait. The kernel
+	// checks both expected values together, including if the VM operation
+	// started before this syscall entered the kernel.
+	struct futex_waitv words[] = {
+		{.val = expected, .uaddr = address, .flags = FUTEX_32 | flags},
+		{.uaddr = (uintptr_t)&wait.changed, .flags = FUTEX_32 | FUTEX_PRIVATE_FLAG},
+	};
+	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, CLOCK_MONOTONIC);
+	if (result == -1)
+		result = -errno;
+
+	pthread_mutex_lock(&vm->wait_lock);
+	struct emu_arm64_waiter** link = &vm->waiters;
+	while (*link != &wait)
+		link = &(*link)->next;
+	*link = wait.next;
+	if (atomic_load(&wait.changed)) {
+		result = -EINTR;
+		pthread_cond_broadcast(&vm->wait_changed);
+	}
+	pthread_mutex_unlock(&vm->wait_lock);
+	return result;
+#else
+	return -ENOSYS;
+#endif
 }
