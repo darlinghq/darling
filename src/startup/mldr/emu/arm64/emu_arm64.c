@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <sys/resource.h>
@@ -719,6 +720,100 @@ static long guest_futex(const uint64_t* x)
 	}
 }
 
+struct arm64_linux_epoll_event {
+	uint32_t events;
+	uint32_t padding;
+	uint64_t data;
+};
+
+_Static_assert(sizeof(struct arm64_linux_epoll_event) == 16 &&
+	offsetof(struct arm64_linux_epoll_event, data) == 8, "Linux ARM64 epoll_event layout");
+
+static long epoll_ctl_guest(const uint64_t* x)
+{
+	const int operation = (int)x[1];
+	struct epoll_event host;
+	if (operation == EPOLL_CTL_ADD || operation == EPOLL_CTL_MOD) {
+		struct arm64_linux_epoll_event guest;
+		if (!emu_arm64_vm_read(&guest_vm, x[3], &guest, sizeof(guest), false))
+			return -EFAULT;
+		host.events = guest.events;
+		host.data.u64 = guest.data;
+		return io_result(epoll_ctl((int)x[0], operation, (int)x[2], &host));
+	}
+	return io_result(epoll_ctl((int)x[0], operation, (int)x[2], NULL));
+}
+
+static long epoll_wait_events(const uint64_t* x, struct epoll_event* events,
+	struct emu_arm64_signals* thread, struct emu_arm64_sigaction* action, siginfo_t* info)
+{
+	uint64_t mask;
+	if (!x[4])
+		return io_result(epoll_wait((int)x[0], events, (int)x[2], (int)x[3]));
+	if (x[5] != sizeof(mask))
+		return -EINVAL;
+	if (!emu_arm64_vm_read(&guest_vm, x[4], &mask, sizeof(mask), false))
+		return -EFAULT;
+
+	// Use a single host wait with the temporary mask. Keep signals already
+	// captured by the emulator blocked in the kernel until they are consumed.
+	const uint64_t previous = thread->mask;
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return -errno;
+	thread->mask = mask & ~((UINT64_C(1) << (SIGKILL - 1)) | (UINT64_C(1) << (SIGSTOP - 1)));
+	const uint64_t captured = atomic_load(&thread->captured);
+	const uint64_t host_mask = thread->mask | captured;
+	long result = -EINTR;
+	if (!(captured & ~thread->mask))
+		result = io_result(syscall(SYS_epoll_pwait, (int)x[0], events, (int)x[2],
+			(int)x[3], &host_mask, sizeof(host_mask)));
+
+	if (result == -EINTR) {
+		while (emu_arm64_signal_pending(thread, info)) {
+			if (emu_arm64_signal_get_action(info->si_signo, action))
+				return result;
+			if (!action->handler)
+				raise(info->si_signo);
+		}
+	}
+	return emu_arm64_signal_set_mask(thread, previous) ? result : -errno;
+}
+
+static long epoll_pwait_guest(const uint64_t* x, struct emu_arm64_signals* thread,
+	struct emu_arm64_sigaction* action, siginfo_t* info)
+{
+	const int count = (int)x[2];
+	if (count <= 0 || count > INT_MAX / (int)sizeof(struct arm64_linux_epoll_event))
+		return -EINVAL;
+	if (!emu_arm64_vm_access(&guest_vm, x[1], count * sizeof(struct arm64_linux_epoll_event), PROT_WRITE))
+		return -EFAULT;
+
+	struct epoll_event* host = malloc(count * sizeof(*host));
+	if (!host)
+		return -ENOMEM;
+	long result = epoll_wait_events(x, host, thread, action, info);
+	if (result > 0) {
+		const size_t size = result * sizeof(struct arm64_linux_epoll_event);
+		struct arm64_linux_epoll_event* guest = malloc(size);
+		if (!guest) {
+			result = -ENOMEM;
+		} else {
+			for (long i = 0; i < result; i++) {
+				guest[i] = (struct arm64_linux_epoll_event){
+					.events = host[i].events,
+					.data = host[i].data.u64,
+				};
+			}
+			if (!emu_arm64_vm_write(&guest_vm, x[1], guest, size))
+				result = -EFAULT;
+			free(guest);
+		}
+	}
+	free(host);
+	return result;
+}
+
 static long linux_syscall(struct darling_emu_arm64_state* state)
 {
 	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
@@ -745,6 +840,12 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		free(buffer);
 		return result;
 	}
+	case 19: // eventfd2
+		return io_result(syscall(SYS_eventfd2, (unsigned int)x[0], (int)x[1]));
+	case 20: // epoll_create1
+		return io_result(epoll_create1((int)x[0]));
+	case 21: // epoll_ctl
+		return epoll_ctl_guest(x);
 	case 25: // fcntl
 		switch ((int)x[1]) {
 		case F_GETFD:
@@ -1033,7 +1134,13 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
 			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
 			return stop;
-		if (state->x[8] == 133) { // rt_sigsuspend
+		if (state->x[8] == 22) { // epoll_pwait
+			const uint64_t return_mask = thread->signals.mask;
+			action = (struct emu_arm64_sigaction){0};
+			state->x[0] = epoll_pwait_guest(state->x, &thread->signals, &action, &info);
+			if (action.handler > 1 && !deliver_signal(thread, state, &action, &info, return_mask))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
+		} else if (state->x[8] == 133) { // rt_sigsuspend
 			const uint64_t return_mask = thread->signals.mask;
 			long error = emu_arm64_signal_suspend(&guest_vm, &thread->signals,
 				state->x[0], state->x[1], &action, &info);
