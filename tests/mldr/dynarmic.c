@@ -6,6 +6,7 @@
 #include "emu_arm64_backend.h"
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +22,7 @@
 enum { CODE = 0x1000, DATA = 0x2000, RENDEZVOUS = 0x3000 };
 
 struct memory {
-	uint32_t code[16];
+	uint32_t code[17];
 	_Atomic uint64_t data;
 	pthread_barrier_t* barrier;
 };
@@ -86,6 +87,28 @@ static void* concurrent_exclusive(void* context)
 	return NULL;
 }
 
+static _Thread_local struct darling_emu_arm64* signal_cpu;
+
+static void interrupt_from_signal(int signum)
+{
+	(void)signum;
+	darling_emu_arm64_interrupt(signal_cpu);
+}
+
+static void* run_until_interrupted(void* context)
+{
+	struct darling_emu_arm64* cpu = context;
+	signal_cpu = cpu;
+	struct darling_emu_arm64_state state = {
+		.pc = CODE + 60, .x = {42, 0, DATA, RENDEZVOUS, 0, CODE + 64},
+	};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
+	CHECK(stop.address == CODE + 64 && state.pc == stop.address);
+	CHECK(state.x[0] == 42);
+	return NULL;
+}
+
 int main(void)
 {
 	struct memory memory = {
@@ -105,6 +128,8 @@ int main(void)
 			0xf9000060, // str x0, [x3] (rendezvous after both CPUs load)
 			0xc8047c40, // stxr w4, x0, [x2] (store the same value)
 			0xd4000001, // svc #0
+			0xf9000060, // str x0, [x3] (notify host before entering the loop)
+			0xd61f00a0, // br x5 (indirect loop requiring a dispatcher halt check)
 		},
 	};
 	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
@@ -174,6 +199,26 @@ int main(void)
 	CHECK(pthread_join(worker, NULL) == 0);
 	CHECK(first_run.exclusive_status + second_run.exclusive_status == 1);
 	CHECK(first_run.exclusive_status <= 1 && second_run.exclusive_status <= 1);
+	CHECK(pthread_barrier_destroy(&barrier) == 0);
+	second_state.pc = CODE;
+	second_state.x[0] = 35;
+	darling_emu_arm64_interrupt(second);
+	stop = darling_emu_arm64_run(second, &second_state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED && stop.address == CODE);
+	CHECK(second_state.x[0] == 35);
+	stop = darling_emu_arm64_run(second, &second_state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && second_state.x[0] == 43);
+
+
+	struct sigaction action = { .sa_handler = interrupt_from_signal }, previous;
+	CHECK(sigemptyset(&action.sa_mask) == 0);
+	CHECK(sigaction(SIGUSR1, &action, &previous) == 0);
+	CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
+	CHECK(pthread_create(&worker, NULL, run_until_interrupted, second) == 0);
+	pthread_barrier_wait(&barrier);
+	CHECK(pthread_kill(worker, SIGUSR1) == 0);
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(sigaction(SIGUSR1, &previous, NULL) == 0);
 	CHECK(pthread_barrier_destroy(&barrier) == 0);
 	memory.barrier = NULL;
 

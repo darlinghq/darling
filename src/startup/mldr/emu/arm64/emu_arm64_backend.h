@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 3
+#define DARLING_EMU_ARM64_ABI_VERSION 4
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -38,6 +38,7 @@ enum darling_emu_arm64_stop {
 	DARLING_EMU_ARM64_WRITE_FAULT,
 	DARLING_EMU_ARM64_ILLEGAL,
 	DARLING_EMU_ARM64_BREAKPOINT,
+	DARLING_EMU_ARM64_INTERRUPTED,
 };
 
 struct darling_emu_arm64_exit {
@@ -74,7 +75,11 @@ void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
 // Update the kernel-owned register from a memory callback of this CPU.
 void darling_emu_arm64_publish_tsd(struct darling_emu_arm64* cpu, uint64_t base);
 
-// Runs this virtual CPU to a supervisor call or exception. On a supervisor
+// Ask the CPU to stop at a guest instruction boundary. This may be called
+// from a host signal handler or another thread while the CPU remains alive.
+void darling_emu_arm64_interrupt(struct darling_emu_arm64* cpu);
+
+// Runs this virtual CPU to a supervisor call, exception, or interruption. On a supervisor
 // call state.pc is the resume address. Calls on the same CPU are serialized by
 // the caller. Invalidate translations after changing executable mappings.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
