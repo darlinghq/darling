@@ -7,6 +7,7 @@
    and CInfoPBRec. See classic_stdfile.h. */
 #include "classic_stdfile.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,7 +30,7 @@ enum {
 	FSSPEC_SIZE = 70, FSS_VREF = 0, FSS_PARID = 2, FSS_NAME = 6,
 	CINFO_SIZE = 108, CI_NAMEPTR = 18, CI_VREF = 22, CI_ATTRIB = 30, CI_FNDRINFO = 32, CI_DIRID = 48, CI_LGLEN = 54, CI_PYLEN = 58,
 	CI_CRDAT = 72, CI_MDDAT = 76, CI_PARID = 100,
-	ROOT_DIR = 2, NUM_TYPES_MAX = 4,
+	ROOT_DIR = 2, NUM_TYPES_MAX = 4, FNF_ERR = -43,
 	HOOK_FIRST_CALL = -1, HOOK_LAST_CALL = -2,
 };
 
@@ -46,6 +47,7 @@ typedef uint8_t (*sf_filter_fn)(void *pb);
 typedef uint8_t (*sf_filter_yd_fn)(void *pb, void *your_data);
 typedef int16_t (*sf_hook_fn)(int16_t item, void *dialog);
 typedef int16_t (*sf_hook_yd_fn)(int16_t item, void *dialog, void *your_data);
+typedef uint8_t (*sf_modal_fn)(void *dialog, void *event, int16_t *item);
 
 #ifdef CLASSIC_LATE_BIND
 CLASSIC_LATE(int16_t, NavGetFile, (const void *location, void *reply, const void *options, void *event, void *preview, void *filter,
@@ -72,6 +74,10 @@ struct request {
 	sf_filter_yd_fn filter_yd;
 	sf_hook_fn hook;
 	sf_hook_yd_fn hook_yd;
+	sf_modal_fn modal_filter;      /* the program's modal filter procedure (SFPGetFile, SFPPutFile, CustomGetFile, CustomPutFile) */
+	int16_t dialog_id;             /* the program's dialog (DLOG and DITL), 0 for the built-in one */
+	uint32_t where;                /* the top left of the dialog, a Point; 0 for the default place */
+	int custom;                    /* a Custom call: the item numbers of the System 7 dialog */
 	void *your_data;
 	uint8_t *pb, *pb_name;         /* the CInfoPBRec and the name it points at, in memory the 68K can reach */
 	const struct classic_glue_env *env;
@@ -200,6 +206,773 @@ static int start_location(uint8_t desc[8])
 	return AECreateDesc(TYPE_FSS, spec, FSSPEC_SIZE, desc) == 0;
 }
 
+/* ---- The Dialog Manager's Standard File dialog (a hook, a modal filter or a dialog ID was given) ---- */
+
+CLASSIC_LATE(void *, NewHandle, (int32_t size), (size))
+CLASSIC_LATE_VOID(DisposeHandle, (void *handle), (handle))
+CLASSIC_LATE(void *, NewDialog, (void *storage, const void *bounds, const uint8_t *title, uint8_t visible, int16_t proc, void *behind,
+	uint8_t go_away, int32_t ref_con, void *items), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items))
+CLASSIC_LATE(void *, GetNewDialog, (int16_t id, void *storage, void *behind), (id, storage, behind))
+CLASSIC_LATE_VOID(DisposeDialog, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(ModalDialog, (void *filter, int16_t *item), (filter, item))
+CLASSIC_LATE_VOID(GetDialogItem, (void *dialog, int16_t item, int16_t *type, void **handle, void *box), (dialog, item, type, handle, box))
+CLASSIC_LATE_VOID(SetDialogItem, (void *dialog, int16_t item, int16_t type, void *handle, const void *box), (dialog, item, type, handle, box))
+CLASSIC_LATE_VOID(GetDialogItemText, (void *handle, uint8_t *text), (handle, text))
+CLASSIC_LATE_VOID(SetDialogItemText, (void *handle, const uint8_t *text), (handle, text))
+CLASSIC_LATE_VOID(SelectDialogItemText, (void *dialog, int16_t item, int16_t start, int16_t end), (dialog, item, start, end))
+CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
+CLASSIC_LATE(int32_t, SetDialogDefaultItem, (void *dialog, int16_t item), (dialog, item))
+CLASSIC_LATE(int32_t, SetDialogCancelItem, (void *dialog, int16_t item), (dialog, item))
+CLASSIC_LATE(void *, GetDialogWindow, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(ShowWindow, (void *window), (window))
+CLASSIC_LATE_VOID(SelectWindow, (void *window), (window))
+CLASSIC_LATE_VOID(MoveWindow, (void *window, int16_t h, int16_t v, uint8_t front), (window, h, v, front))
+CLASSIC_LATE(int32_t, RepositionWindow, (void *window, void *parent, uint32_t method), (window, parent, method))
+CLASSIC_LATE_VOID(SetPortDialogPort, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(GlobalToLocal, (void *point), (point))
+CLASSIC_LATE_VOID(TextFont, (int16_t font), (font))
+CLASSIC_LATE_VOID(TextSize, (int16_t size), (size))
+CLASSIC_LATE_VOID(EraseRect, (const void *rect), (rect))
+CLASSIC_LATE_VOID(FrameRect, (const void *rect), (rect))
+CLASSIC_LATE_VOID(InvertRect, (const void *rect), (rect))
+CLASSIC_LATE_VOID(PaintRect, (const void *rect), (rect))
+CLASSIC_LATE_VOID(ClipRect, (const void *rect), (rect))
+CLASSIC_LATE_VOID(MoveTo, (int16_t h, int16_t v), (h, v))
+CLASSIC_LATE_VOID(DrawString, (const uint8_t *text), (text))
+CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, FSGetVolumeInfo, (int16_t volume, uint32_t index, int16_t *actual, uint32_t which, void *info, void *name, void *root),
+	(volume, index, actual, which, info, name, root))
+
+/* The items of a dialog item list, a dialog's records and the geometry of the dialog (Inside Macintosh volume I, "The Dialog Manager" and
+   "The Standard File Package"; the item numbers are the book's: SFGetFile's open 1, cancel 3, eject 5, drive 6, file list 7, scroll bar 8;
+   SFPutFile's save 1, cancel 2, eject 5, drive 6, name 7; the System 7 dialog of CustomGetFile and CustomPutFile has sfItemOpenButton 1,
+   sfItemCancelButton 2, sfItemEjectButton 5, sfItemDesktopButton 6, sfItemFileListUser 7, sfItemPopUpMenuUser 8, sfItemFileNameTextEdit 10
+   and sfItemPromptStaticText 11) */
+enum {
+	DT_USER = 0, DT_BUTTON = 4, DT_STATIC = 8, DT_EDIT = 16, DT_DISABLED = 128,
+	EV_NULL = 0, EV_MOUSE_DOWN = 1, EV_KEY_DOWN = 3, EV_AUTO_KEY = 5, EV_MESSAGE = 2, EV_WHEN = 6, EV_WHERE = 10,
+	HOOK_NULL_EVENT = 100,
+	KEY_UP = 0x1E, KEY_DOWN = 0x1F,
+	ROW_H = 14, DLG_W = 348, DLG_H_GET = 162, DLG_H_PUT = 176, BTN_LEFT = 248, BTN_RIGHT = 340,
+	MAX_ITEMS = 12, CI_INDEX = 28, DOUBLE_CLICK_TICKS = 30, MAX_ENTRIES = 4096,
+	WIN_CENTER_ON_MAIN_SCREEN = 1,
+};
+
+struct entry {
+	uint8_t name[64];     /* Pascal string */
+	uint8_t is_dir;
+	uint32_t type;        /* the Finder type of a file */
+	int32_t dir_id;       /* the directory ID of a folder */
+};
+
+struct dlgitem {
+	uint8_t type;
+	uint8_t box[8];       /* top, left, bottom, right (big-endian) */
+	char text[40];
+};
+
+struct sfdlg {
+	struct request *rq;
+	void *dialog;
+	int custom;                         /* the numbering of the System 7 dialog (Custom calls), else the original one */
+	int it_open, it_cancel, it_eject, it_drive, it_list, it_scroll, it_dir, it_name, it_prompt;
+	int16_t vol;
+	int32_t dir, parent;
+	uint8_t dir_name[64];
+	struct entry *entries;
+	int count, top, sel;
+	uint32_t click_when;
+	int click_row;
+	int enter;                          /* the click was a double click on a folder: open it */
+	int good;                           /* the user accepted */
+	uint8_t chosen[64];                 /* the name of the choice, a Pascal string */
+	uint32_t chosen_type;
+};
+
+static struct sfdlg *current_dialog;     /* the dialog the filter and the item procedures serve (one runs at a time) */
+
+static void rect_set(uint8_t *r, int top, int left, int bottom, int right)
+{
+	classic_put16(r, (uint16_t)top);
+	classic_put16(r + 2, (uint16_t)left);
+	classic_put16(r + 4, (uint16_t)bottom);
+	classic_put16(r + 6, (uint16_t)right);
+}
+
+static int rect_at(const uint8_t *r, int index)
+{
+	return (int16_t)classic_get16(r + 2 * index);
+}
+
+static int rect_has(const uint8_t *r, int v, int h)
+{
+	return v >= rect_at(r, 0) && v < rect_at(r, 2) && h >= rect_at(r, 1) && h < rect_at(r, 3);
+}
+
+static void item_set(struct dlgitem *items, int number, int type, int top, int left, int bottom, int right, const char *text)
+{
+	struct dlgitem *it = &items[number - 1];
+
+	it->type = (uint8_t)type;
+	rect_set(it->box, top, left, bottom, right);
+	snprintf(it->text, sizeof it->text, "%s", text != NULL ? text : "");
+}
+
+/* Where each standard item is in the dialog, as the numbering the dialog kind has it */
+static void number_items(struct sfdlg *s)
+{
+	const struct request *rq = s->rq;
+
+	s->it_open = 1;
+	s->it_eject = 5;
+	s->it_drive = 6;
+	s->it_list = 7;
+	if (s->custom) {
+		s->it_cancel = 2;
+		s->it_dir = 8;
+		s->it_scroll = 0;
+		s->it_name = rq->put ? 10 : 0;
+		s->it_prompt = rq->put ? 11 : 0;
+	} else if (rq->put) {
+		s->it_cancel = 2;
+		s->it_prompt = 3;
+		s->it_dir = 4;
+		s->it_name = 7;
+		s->it_list = 8;
+		s->it_scroll = 9;
+	} else {
+		s->it_cancel = 3;
+		s->it_dir = 4;
+		s->it_scroll = 8;
+		s->it_name = s->it_prompt = 0;
+	}
+}
+
+/* The built-in dialog's item list, as a handle (the dialog owns it); *height is the dialog's height */
+static void *make_items(struct sfdlg *s, int *height)
+{
+	struct dlgitem items[MAX_ITEMS];
+	const struct request *rq = s->rq;
+	int n = s->custom ? (rq->put ? 12 : 8) : (rq->put ? 9 : 8);
+	int h = rq->put ? DLG_H_PUT : DLG_H_GET, rows = rq->put ? 6 : 8, list_bottom = 34 + rows * ROW_H + 2;
+	int i, size = 2, scroll_w = s->it_scroll != 0 ? 16 : 0;
+	uint8_t *raw, **handle;
+	char prompt[64] = "", name[64] = "";
+
+	memset(items, 0, sizeof items);
+	for (i = 1; i <= n; i++)
+		item_set(items, i, DT_USER | DT_DISABLED, 0, 0, 0, 0, NULL);
+	if (rq->prompt != NULL && rq->prompt[0] != 0)
+		snprintf(prompt, sizeof prompt, "%.*s", rq->prompt[0] <= 62 ? rq->prompt[0] : 62, (const char *)rq->prompt + 1);
+	if (rq->name != NULL && rq->name[0] != 0)
+		snprintf(name, sizeof name, "%.*s", rq->name[0] <= 62 ? rq->name[0] : 62, (const char *)rq->name + 1);
+	item_set(items, s->it_open, DT_BUTTON, h - 62, BTN_LEFT, h - 42, BTN_RIGHT, rq->put ? "Save" : "Open");
+	item_set(items, s->it_cancel, DT_BUTTON, h - 32, BTN_LEFT, h - 12, BTN_RIGHT, "Cancel");
+	item_set(items, s->it_eject, DT_BUTTON | DT_DISABLED, 34, BTN_LEFT, 54, BTN_RIGHT, "Eject");
+	item_set(items, s->it_drive, DT_BUTTON, 62, BTN_LEFT, 82, BTN_RIGHT, s->custom ? "Desktop" : "Drive");
+	item_set(items, s->it_dir, DT_USER, 6, 8, 26, 232, NULL);
+	item_set(items, s->it_list, DT_USER, 34, 8, list_bottom, 232 - scroll_w, NULL);
+	if (s->it_scroll != 0)
+		item_set(items, s->it_scroll, DT_USER, 34, 232 - scroll_w, list_bottom, 232, NULL);
+	if (rq->put) {
+		item_set(items, s->it_prompt, DT_STATIC, list_bottom + 6, 8, list_bottom + 22, 232, prompt);
+		item_set(items, s->it_name, DT_EDIT, list_bottom + 26, 10, list_bottom + 44, 230, name);
+	}
+	for (i = 0; i < n; i++)
+		size += 4 + 8 + 2 + (((int)strlen(items[i].text) + 1) & ~1);
+	handle = NewHandle(size);
+	if (handle == NULL || *handle == NULL)
+		return NULL;
+	raw = (uint8_t *)*handle;
+	classic_put16(raw, (uint16_t)(n - 1));
+	raw += 2;
+	for (i = 0; i < n; i++) {
+		int len = (int)strlen(items[i].text), padded = (len + 1) & ~1;
+
+		memset(raw, 0, 4);
+		memcpy(raw + 4, items[i].box, 8);
+		raw[12] = items[i].type;
+		raw[13] = (uint8_t)padded;
+		memset(raw + 14, 0, (size_t)padded);
+		memcpy(raw + 14, items[i].text, (size_t)len);
+		raw += 14 + padded;
+	}
+	*height = h;
+	return handle;
+}
+
+static void set_text(struct sfdlg *s, int item, const uint8_t *pascal)
+{
+	int16_t type;
+	void *handle = NULL;
+	uint8_t box[8];
+
+	if (item == 0)
+		return;
+	GetDialogItem(s->dialog, (int16_t)item, &type, &handle, box);
+	if (handle != NULL)
+		SetDialogItemText(handle, pascal);
+}
+
+static int get_text(struct sfdlg *s, int item, uint8_t text[256])
+{
+	int16_t type;
+	void *handle = NULL;
+	uint8_t box[8];
+
+	text[0] = 0;
+	if (item == 0)
+		return 0;
+	GetDialogItem(s->dialog, (int16_t)item, &type, &handle, box);
+	if (handle == NULL)
+		return 0;
+	GetDialogItemText(handle, text);
+	return 1;
+}
+
+static int visible_rows(struct sfdlg *s)
+{
+	int16_t type;
+	void *handle;
+	uint8_t box[8];
+
+	GetDialogItem(s->dialog, (int16_t)s->it_list, &type, &handle, box);
+	return (rect_at(box, 2) - rect_at(box, 0) - 2) / ROW_H;
+}
+
+static void clamp_scroll(struct sfdlg *s)
+{
+	int rows = visible_rows(s);
+
+	if (s->top > s->count - rows)
+		s->top = s->count - rows;
+	if (s->top < 0)
+		s->top = 0;
+}
+
+static int compare_entries(const void *a, const void *b)
+{
+	const uint8_t *x = ((const struct entry *)a)->name, *y = ((const struct entry *)b)->name;
+	int i, n = x[0] < y[0] ? x[0] : y[0];
+
+	for (i = 1; i <= n; i++) {
+		int cx = x[i], cy = y[i];
+
+		if (cx >= 'A' && cx <= 'Z')
+			cx += 'a' - 'A';
+		if (cy >= 'A' && cy <= 'Z')
+			cy += 'a' - 'A';
+		if (cx != cy)
+			return cx - cy;
+	}
+	return (int)x[0] - (int)y[0];
+}
+
+/* A file the type list leaves out (numTypes -1: no list, 0 or more: the first numTypes types) */
+static int type_listed(const struct request *rq, uint32_t type)
+{
+	int i, count = rq->num_types > NUM_TYPES_MAX ? NUM_TYPES_MAX : rq->num_types;
+
+	if (rq->num_types < 0)
+		return 1;
+	for (i = 0; i < count; i++)
+		if (classic_get32(rq->types + 4 * i) == type)
+			return 1;
+	return 0;
+}
+
+/* Reads the folder the dialog shows: its name and parent, then each folder and (for an open dialog) each file the type list and the
+   program's file filter leave in, sorted by name */
+static void read_directory(struct sfdlg *s)
+{
+	struct request *rq = s->rq;
+	uint8_t *pb = rq->pb;
+	int16_t index;
+
+	free(s->entries);
+	s->entries = NULL;
+	s->count = s->top = 0;
+	s->sel = -1;
+	s->dir_name[0] = 0;
+	if (pb == NULL || rq->pb_name == NULL)
+		return;
+	memset(pb, 0, CINFO_SIZE);
+	memset(rq->pb_name, 0, 256);
+	classic_put32(pb + CI_NAMEPTR, guest_address(rq, rq->pb_name));
+	classic_put16(pb + CI_VREF, (uint16_t)s->vol);
+	classic_put16(pb + CI_INDEX, (uint16_t)-1);
+	classic_put32(pb + CI_DIRID, (uint32_t)s->dir);
+	if (PBGetCatInfoSync(pb) == 0) {
+		memcpy(s->dir_name, rq->pb_name, rq->pb_name[0] <= 63u ? rq->pb_name[0] + 1u : 1u);
+		s->parent = (int32_t)classic_get32(pb + CI_PARID);
+	}
+	s->entries = calloc(MAX_ENTRIES, sizeof *s->entries);
+	if (s->entries == NULL)
+		return;
+	for (index = 1; s->count < MAX_ENTRIES; index++) {
+		struct entry *e = &s->entries[s->count];
+		int is_dir;
+
+		memset(pb, 0, CINFO_SIZE);
+		memset(rq->pb_name, 0, 256);
+		classic_put32(pb + CI_NAMEPTR, guest_address(rq, rq->pb_name));
+		classic_put16(pb + CI_VREF, (uint16_t)s->vol);
+		classic_put16(pb + CI_INDEX, (uint16_t)index);
+		classic_put32(pb + CI_DIRID, (uint32_t)s->dir);
+		if (PBGetCatInfoSync(pb) != 0)
+			break;
+		is_dir = (pb[CI_ATTRIB] & 0x10) != 0;
+		if (!is_dir) {
+			if (!rq->put && (!type_listed(rq, classic_get32(pb + CI_FNDRINFO))
+				|| (rq->filter != NULL && rq->filter(pb)) || (rq->filter_yd != NULL && rq->filter_yd(pb, rq->your_data))))
+				continue;
+		}
+		memcpy(e->name, rq->pb_name, rq->pb_name[0] <= 63u ? rq->pb_name[0] + 1u : 1u);
+		e->is_dir = (uint8_t)is_dir;
+		e->type = classic_get32(pb + CI_FNDRINFO);
+		e->dir_id = (int32_t)classic_get32(pb + CI_DIRID);
+		s->count++;
+	}
+	qsort(s->entries, (size_t)s->count, sizeof *s->entries, compare_entries);
+}
+
+static void show_directory(struct sfdlg *s)
+{
+	read_directory(s);
+	set_sf_directory(s->vol, s->dir);
+	DrawDialog(s->dialog);
+}
+
+/* The user item procedures: the folder name, the file list and its scroll bar, drawn with QuickDraw in the dialog's port */
+static void draw_directory(const uint8_t *box, const struct sfdlg *s)
+{
+	EraseRect(box);
+	TextFont(0);
+	TextSize(12);
+	MoveTo((int16_t)(rect_at(box, 1) + 4), (int16_t)(rect_at(box, 2) - 6));
+	DrawString(s->dir_name);
+	FrameRect(box);
+}
+
+static void draw_list(const uint8_t *box, const struct sfdlg *s)
+{
+	int row, rows = (rect_at(box, 2) - rect_at(box, 0) - 2) / ROW_H;
+
+	ClipRect(box);
+	EraseRect(box);
+	FrameRect(box);
+	TextFont(0);
+	TextSize(12);
+	for (row = 0; row < rows && s->top + row < s->count; row++) {
+		const struct entry *e = &s->entries[s->top + row];
+		uint8_t line[8];
+		int top = rect_at(box, 0) + 1 + row * ROW_H;
+
+		MoveTo((int16_t)(rect_at(box, 1) + 5), (int16_t)(top + ROW_H - 3));
+		DrawString(e->name);
+		if (e->is_dir) {
+			MoveTo((int16_t)(rect_at(box, 3) - 12), (int16_t)(top + ROW_H - 3));
+			DrawString((const uint8_t *)"\1>");
+		}
+		if (s->top + row == s->sel) {
+			rect_set(line, top, rect_at(box, 1) + 1, top + ROW_H, rect_at(box, 3) - 1);
+			InvertRect(line);
+		}
+	}
+}
+
+static void draw_scroll(const uint8_t *box, const struct sfdlg *s)
+{
+	int rows = (rect_at(box, 2) - rect_at(box, 0) - 2) / ROW_H, height = rect_at(box, 2) - rect_at(box, 0) - 2;
+
+	EraseRect(box);
+	FrameRect(box);
+	if (s->count > rows && rows > 0) {
+		uint8_t thumb[8];
+		int size = height * rows / s->count, room, at;
+
+		if (size < 8)
+			size = 8;
+		room = height - size;
+		at = s->count > rows ? room * s->top / (s->count - rows) : 0;
+		rect_set(thumb, rect_at(box, 0) + 1 + at, rect_at(box, 1) + 1, rect_at(box, 0) + 1 + at + size, rect_at(box, 3) - 1);
+		PaintRect(thumb);
+	}
+}
+
+static void draw_item(void *dialog, int16_t item)
+{
+	struct sfdlg *s = current_dialog;
+	int16_t type;
+	void *handle;
+	uint8_t box[8];
+
+	if (s == NULL)
+		return;
+	GetDialogItem(dialog, item, &type, &handle, box);
+	if (item == s->it_list)
+		draw_list(box, s);
+	else if (item == s->it_scroll)
+		draw_scroll(box, s);
+	else if (item == s->it_dir)
+		draw_directory(box, s);
+}
+
+static void select_entry(struct sfdlg *s, int index)
+{
+	int rows = visible_rows(s);
+
+	if (index < 0 || index >= s->count)
+		return;
+	s->sel = index;
+	if (index < s->top)
+		s->top = index;
+	else if (index >= s->top + rows)
+		s->top = index - rows + 1;
+	clamp_scroll(s);
+	if (s->rq->put && !s->entries[index].is_dir)
+		set_text(s, s->it_name, s->entries[index].name);
+	DrawDialog(s->dialog);
+}
+
+/* The modal filter: the program's modal filter first, then the clicks in the list and its scroll bar, the arrow keys, and null events for
+   the hook (sfHookNullEvent) */
+static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
+{
+	struct sfdlg *s = current_dialog;
+	uint8_t *ev = event;
+	int what;
+
+	if (s == NULL || ev == NULL)
+		return 0;
+	if (s->rq->modal_filter != NULL && s->rq->modal_filter(dialog, event, item))
+		return 1;
+	what = (int16_t)classic_get16(ev);
+	if (what == EV_NULL) {
+		if (s->rq->hook == NULL && s->rq->hook_yd == NULL)
+			return 0;
+		*item = HOOK_NULL_EVENT;
+		return 1;
+	}
+	if (what == EV_MOUSE_DOWN) {
+		uint8_t point[4], box[8];
+		int16_t type;
+		void *handle;
+		int v, h;
+
+		memcpy(point, ev + EV_WHERE, 4);
+		SetPortDialogPort(dialog);
+		GlobalToLocal(point);
+		v = (int16_t)classic_get16(point);
+		h = (int16_t)classic_get16(point + 2);
+		GetDialogItem(dialog, (int16_t)s->it_list, &type, &handle, box);
+		if (rect_has(box, v, h)) {
+			int row = s->top + (v - rect_at(box, 0) - 1) / ROW_H;
+			uint32_t when = classic_get32(ev + EV_WHEN);
+
+			if (row < 0 || row >= s->count)
+				return 0;
+			if (row == s->click_row && when - s->click_when <= DOUBLE_CLICK_TICKS) {
+				select_entry(s, row);
+				s->click_row = -1;
+				s->enter = s->entries[row].is_dir;
+				*item = s->enter || s->rq->put ? (int16_t)s->it_list : (int16_t)s->it_open;
+				return 1;
+			}
+			s->click_row = row;
+			s->click_when = when;
+			select_entry(s, row);
+			*item = (int16_t)s->it_list;
+			return 1;
+		}
+		if (s->it_scroll != 0) {
+			GetDialogItem(dialog, (int16_t)s->it_scroll, &type, &handle, box);
+			if (rect_has(box, v, h)) {
+				s->top += v < (rect_at(box, 0) + rect_at(box, 2)) / 2 ? -visible_rows(s) : visible_rows(s);
+				clamp_scroll(s);
+				DrawDialog(dialog);
+				*item = (int16_t)s->it_scroll;
+				return 1;
+			}
+		}
+		return 0;
+	}
+	if ((what == EV_KEY_DOWN || what == EV_AUTO_KEY) && !s->rq->put) {
+		int key = (int)(classic_get32(ev + EV_MESSAGE) & 0xFF);
+
+		if (key == KEY_UP || key == KEY_DOWN) {
+			select_entry(s, s->sel < 0 ? 0 : s->sel + (key == KEY_DOWN ? 1 : -1));
+			*item = (int16_t)s->it_list;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* The volumes the File Manager has, to step through with the Drive button */
+static void next_volume(struct sfdlg *s)
+{
+	int16_t actual[64], found;
+	int count = 0, i, at = 0;
+	uint32_t index;
+
+	for (index = 1; index <= 64 && FSGetVolumeInfo(0, index, &found, 0, NULL, NULL, NULL) == 0; index++)
+		actual[count++] = found;
+	for (i = 0; i < count; i++)
+		if (actual[i] == s->vol)
+			at = i;
+	if (count < 2)
+		return;
+	s->vol = actual[(at + 1) % count];
+	s->dir = ROOT_DIR;
+	show_directory(s);
+}
+
+/* Does a file by this name exist in the folder? */
+static int name_exists(struct sfdlg *s, const uint8_t *name)
+{
+	uint8_t spec[FSSPEC_SIZE];
+
+	return FSMakeFSSpec(s->vol, s->dir, name, spec) == 0;
+}
+
+/* The "replace" question of the Save button when the name is taken (Inside Macintosh volume I: the package asks) */
+static int confirm_replace(struct sfdlg *s, const uint8_t *name)
+{
+	struct dlgitem items[3];
+	char text[120];
+	uint8_t bounds[8], title[1] = { 0 };
+	void **handle, *dialog;
+	int16_t item = 0;
+	int size = 2, i, n = 3;
+
+	memset(items, 0, sizeof items);
+	snprintf(text, sizeof text, "A file named \"%.*s\" already exists. Replace it?", name[0] <= 63 ? name[0] : 63, (const char *)name + 1);
+	item_set(items, 1, DT_BUTTON, 78, 150, 98, 230, "Replace");
+	item_set(items, 2, DT_BUTTON, 78, 60, 98, 140, "Cancel");
+	item_set(items, 3, DT_STATIC, 12, 12, 70, 288, text);
+	for (i = 0; i < n; i++)
+		size += 4 + 8 + 2 + (((int)strlen(items[i].text) + 1) & ~1);
+	handle = NewHandle(size);
+	if (handle == NULL || *handle == NULL)
+		return 0;
+	{
+		uint8_t *raw = (uint8_t *)*handle;
+
+		classic_put16(raw, (uint16_t)(n - 1));
+		raw += 2;
+		for (i = 0; i < n; i++) {
+			int len = (int)strlen(items[i].text), padded = (len + 1) & ~1;
+
+			memset(raw, 0, 4);
+			memcpy(raw + 4, items[i].box, 8);
+			raw[12] = items[i].type;
+			raw[13] = (uint8_t)padded;
+			memset(raw + 14, 0, (size_t)padded);
+			memcpy(raw + 14, items[i].text, (size_t)len);
+			raw += 14 + padded;
+		}
+	}
+	rect_set(bounds, 90, 100, 200, 400);
+	dialog = NewDialog(NULL, bounds, title, 0, 1, (void *)(intptr_t)-1, 0, 0, handle);
+	if (dialog == NULL) {
+		DisposeHandle(handle);
+		return 0;
+	}
+	SetDialogDefaultItem(dialog, 1);
+	SetDialogCancelItem(dialog, 2);
+	RepositionWindow(GetDialogWindow(dialog), s->dialog != NULL ? GetDialogWindow(s->dialog) : NULL, WIN_CENTER_ON_MAIN_SCREEN);
+	ShowWindow(GetDialogWindow(dialog));
+	SelectWindow(GetDialogWindow(dialog));
+	while (item != 1 && item != 2)
+		ModalDialog(NULL, &item);
+	DisposeDialog(dialog);
+	return item == 1;
+}
+
+/* Acts on the item the hook returned. Returns 1 when the dialog is done. */
+static int process_item(struct sfdlg *s, int item)
+{
+	struct request *rq = s->rq;
+
+	if (item == s->it_cancel) {
+		s->good = 0;
+		return 1;
+	}
+	if (item == s->it_list && s->enter && s->sel >= 0 && s->sel < s->count && s->entries[s->sel].is_dir) {
+		s->dir = s->entries[s->sel].dir_id;
+		show_directory(s);
+		return 0;
+	}
+	if (item == s->it_drive) {
+		next_volume(s);
+		return 0;
+	}
+	if (item == s->it_dir) {
+		if (s->dir != ROOT_DIR && s->parent != 0) {
+			s->dir = s->parent;
+			show_directory(s);
+		}
+		return 0;
+	}
+	if (item != s->it_open)
+		return 0;
+	if (rq->put) {
+		uint8_t text[256];
+		if (!get_text(s, s->it_name, text) || text[0] == 0)
+			return 0;
+		if (text[0] > 63)
+			text[0] = 63;
+		if (name_exists(s, text) && !confirm_replace(s, text))
+			return 0;
+		memcpy(s->chosen, text, text[0] + 1u);
+		s->chosen_type = 0;
+		s->good = 1;
+		return 1;
+	}
+	if (s->sel < 0 || s->sel >= s->count)
+		return 0;
+	if (s->entries[s->sel].is_dir) {
+		s->dir = s->entries[s->sel].dir_id;
+		show_directory(s);
+		return 0;
+	}
+	memcpy(s->chosen, s->entries[s->sel].name, s->entries[s->sel].name[0] + 1u);
+	s->chosen_type = s->entries[s->sel].type;
+	s->good = 1;
+	return 1;
+}
+
+static int16_t call_hook_dialog(const struct request *rq, int16_t item, void *dialog)
+{
+	if (rq->hook_yd != NULL)
+		return rq->hook_yd(item, dialog, rq->your_data);
+	if (rq->hook != NULL)
+		return rq->hook(item, dialog);
+	return item;
+}
+
+/* The dialog: the program's own (a dialog ID that has a resource) or the built-in one */
+static void *make_dialog(struct sfdlg *s)
+{
+	struct request *rq = s->rq;
+	void *dialog = NULL;
+	uint8_t bounds[8], title[1] = { 0 };
+	int height = 0, top = rq->where >> 16 & 0xFFFF, left = rq->where & 0xFFFF;
+	void **items;
+
+	if (rq->dialog_id != 0)
+		dialog = GetNewDialog(rq->dialog_id, NULL, (void *)(intptr_t)-1);
+	if (dialog == NULL) {
+		items = make_items(s, &height);
+		if (items == NULL)
+			return NULL;
+		if (rq->where == 0) {
+			top = 60;
+			left = 40;
+		}
+		rect_set(bounds, top, left, top + height, left + DLG_W);
+		dialog = NewDialog(NULL, bounds, title, 0, 1, (void *)(intptr_t)-1, 0, 0, items);
+		if (dialog == NULL) {
+			DisposeHandle(items);
+			return NULL;
+		}
+	}
+	if (rq->where == 0)
+		RepositionWindow(GetDialogWindow(dialog), NULL, WIN_CENTER_ON_MAIN_SCREEN);
+	else if (rq->dialog_id != 0)
+		MoveWindow(GetDialogWindow(dialog), (int16_t)left, (int16_t)top, 0);
+	return dialog;
+}
+
+/* Runs the Standard File dialog of the Dialog Manager (a hook, a modal filter or a dialog ID was given); returns 1 with the choice in spec */
+static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uint32_t *type, uint16_t *flags, int *replacing)
+{
+	struct sfdlg s;
+	uint32_t disk_at, dir_at;
+	uint8_t *block = sf_globals(&disk_at, &dir_at), finfo[16] = { 0 };
+	int16_t item, kind;
+	int16_t made;
+	int ok = 0, i;
+
+	memset(&s, 0, sizeof s);
+	s.rq = rq;
+	s.custom = rq->custom;
+	s.sel = -1;
+	s.click_row = -1;
+	number_items(&s);
+	s.vol = block != NULL ? (int16_t)-classic_get16(block + disk_at) : 0;
+	s.dir = block != NULL ? (int32_t)classic_get32(block + dir_at) : 0;
+	if (s.vol == 0 || s.dir == 0) {
+		if (HGetVol(NULL, &s.vol, &s.dir) != 0)
+			return 0;
+	}
+	rq->pb = guest_block(CINFO_SIZE + 256);  /* the record and the name it points at (a Str255) */
+	rq->pb_name = rq->pb != NULL ? rq->pb + CINFO_SIZE : NULL;
+	rq->env = classic_mem_peek() != NULL ? classic_mem_peek()->env : NULL;
+	s.dialog = make_dialog(&s);
+	if (s.dialog == NULL)
+		goto out;
+	current_dialog = &s;
+	for (i = 1; i <= MAX_ITEMS; i++) {
+		uint8_t box[8];
+		void *h = NULL;
+
+		if (i != s.it_list && i != s.it_scroll && i != s.it_dir)
+			continue;
+		GetDialogItem(s.dialog, (int16_t)i, &kind, &h, box);
+		if (h == NULL && (kind & 0x7F) == DT_USER)
+			SetDialogItem(s.dialog, (int16_t)i, kind, (void *)(uintptr_t)draw_item, box);
+	}
+	SetDialogDefaultItem(s.dialog, (int16_t)s.it_open);
+	SetDialogCancelItem(s.dialog, (int16_t)s.it_cancel);
+	read_directory(&s);
+	set_sf_directory(s.vol, s.dir);
+	if (s.it_name != 0) {
+		uint8_t text[256];
+
+		if (get_text(&s, s.it_name, text) && text[0] != 0)
+			SelectDialogItemText(s.dialog, (int16_t)s.it_name, 0, 255);
+	}
+	call_hook_dialog(rq, HOOK_FIRST_CALL, s.dialog);
+	ShowWindow(GetDialogWindow(s.dialog));
+	SelectWindow(GetDialogWindow(s.dialog));
+	for (;;) {
+		item = 0;
+		ModalDialog((void *)(uintptr_t)sf_modal_filter, &item);
+		item = call_hook_dialog(rq, item, s.dialog);
+		if (process_item(&s, item))
+			break;
+		s.enter = 0;
+	}
+	call_hook_dialog(rq, HOOK_LAST_CALL, s.dialog);
+	current_dialog = NULL;
+	DisposeDialog(s.dialog);
+	made = s.good ? FSMakeFSSpec(s.vol, s.dir, s.chosen, spec) : -1;
+	if (s.good && (made == 0 || made == FNF_ERR) && spec[FSS_NAME] != 0) {
+		ok = 1;
+		*replacing = rq->put && name_exists(&s, s.chosen);
+		*type = s.chosen_type;
+		if (FSpGetFInfo(spec, finfo) == 0) {
+			*type = classic_get32(finfo);
+			*flags = classic_get16(finfo + 8);
+		}
+	}
+out:
+	current_dialog = NULL;
+	free(s.entries);
+	guest_free(rq->pb);
+	return ok;
+}
+
+/* A program that gave a dialog hook, a modal filter or a dialog ID has the Dialog Manager's dialog (its hook is called with the dialog's
+   items); one that gave none has Navigation Services' panel, as does a host without a Dialog Manager (GUESS SF1) */
+static int wants_dialog_manager(const struct request *rq)
+{
+	return (rq->hook != NULL || rq->hook_yd != NULL || rq->modal_filter != NULL || rq->dialog_id != 0)
+		&& classic_glue_import("NewDialog") != NULL && classic_glue_import("ModalDialog") != NULL;
+}
+
 /* Runs the dialog; returns 1 with the FSSpec of the choice in spec (70 bytes), the Finder type and flags of the file, and whether
    an existing file would be replaced; 0 when the user cancelled or the dialog could not be shown */
 static int run_dialog(struct request *rq, uint8_t spec[FSSPEC_SIZE], uint32_t *type, uint16_t *flags, int *replacing)
@@ -215,12 +988,16 @@ static int run_dialog(struct request *rq, uint8_t spec[FSSPEC_SIZE], uint32_t *t
 
 	if (buffer == NULL)
 		return 0;
+	if (wants_dialog_manager(rq)) {
+		free(buffer);
+		return run_dialog_manager(rq, spec, type, flags, replacing);
+	}
 	if (classic_glue_import_data("NavGetFile") == NULL || classic_glue_import_data("NavPutFile") == NULL) {
 		free(buffer);  /* no Navigation Services in this environment: the user cannot be asked */
 		return 0;
 	}
-	rq->pb = guest_block(CINFO_SIZE);
-	rq->pb_name = guest_block(64);
+	rq->pb = guest_block(CINFO_SIZE + 256);  /* the record and the name it points at (a Str255) */
+	rq->pb_name = rq->pb != NULL ? rq->pb + CINFO_SIZE : NULL;
 	rq->env = classic_mem_peek() != NULL ? classic_mem_peek()->env : NULL;
 	NavGetDefaultDialogOptions(options);
 	if (rq->put && rq->prompt != NULL && rq->prompt[0] != 0)
@@ -267,7 +1044,6 @@ done:
 		AEDisposeDesc(location);
 	call_hook(rq, HOOK_LAST_CALL);
 	guest_free(rq->pb);
-	guest_free(rq->pb_name);
 	free(type_list);
 	free(type_data);
 	free(buffer);
@@ -357,35 +1133,33 @@ void classic_sf_StandardPutFile(void *prompt, void *default_name, void *reply)
 
 void classic_sf_SFGetFile(uint32_t where, void *prompt, void *filter, int16_t num_types, void *type_list, void *hook, void *reply)
 {
-	struct request rq = get_request(filter, num_types, type_list);
-
-	(void)where;   /* the panel is placed by the window system (GUESS SF3) */
-	(void)prompt;  /* SFGetFile's prompt is not used by the dialog (Inside Macintosh volume I) */
-	rq.hook = (sf_hook_fn)hook;
-	ask(&rq, reply, 0);
+	classic_sf_SFPGetFile(where, prompt, filter, num_types, type_list, hook, reply, 0, NULL);
 }
 
 void classic_sf_SFPutFile(uint32_t where, void *prompt, void *name, void *hook, void *reply)
 {
-	struct request rq = { .put = 1, .prompt = prompt, .name = name, .num_types = -1, .hook = (sf_hook_fn)hook };
-
-	(void)where;
-	ask(&rq, reply, 0);
+	classic_sf_SFPPutFile(where, prompt, name, hook, reply, 0, NULL);
 }
 
 void classic_sf_SFPGetFile(uint32_t where, void *prompt, void *filter, int16_t num_types, void *type_list, void *hook, void *reply,
 	int16_t dialog_id, void *modal_filter)
 {
-	(void)dialog_id;
-	(void)modal_filter;
-	classic_sf_SFGetFile(where, prompt, filter, num_types, type_list, hook, reply);
+	struct request rq = get_request(filter, num_types, type_list);
+
+	(void)prompt;  /* SFGetFile's prompt is not used by the dialog (Inside Macintosh volume I) */
+	rq.hook = (sf_hook_fn)hook;
+	rq.modal_filter = (sf_modal_fn)modal_filter;
+	rq.dialog_id = dialog_id;
+	rq.where = where;
+	ask(&rq, reply, 0);
 }
 
 void classic_sf_SFPPutFile(uint32_t where, void *prompt, void *name, void *hook, void *reply, int16_t dialog_id, void *modal_filter)
 {
-	(void)dialog_id;
-	(void)modal_filter;
-	classic_sf_SFPutFile(where, prompt, name, hook, reply);
+	struct request rq = { .put = 1, .prompt = prompt, .name = name, .num_types = -1, .hook = (sf_hook_fn)hook,
+		.modal_filter = (sf_modal_fn)modal_filter, .dialog_id = dialog_id, .where = where };
+
+	ask(&rq, reply, 0);
 }
 
 void classic_sf_CustomGetFile(void *filter, int16_t num_types, void *type_list, void *reply, int16_t dialog_id, uint32_t where,
@@ -393,13 +1167,14 @@ void classic_sf_CustomGetFile(void *filter, int16_t num_types, void *type_list, 
 {
 	struct request rq = get_request(NULL, num_types, type_list);
 
-	(void)dialog_id;
-	(void)where;
-	(void)modal_filter;
-	(void)active_list;
+	(void)active_list;  /* the items the program lists as active, and its activate procedure, are not used (GUESS SF2) */
 	(void)activate;
 	rq.filter_yd = (sf_filter_yd_fn)filter;
 	rq.hook_yd = (sf_hook_yd_fn)hook;
+	rq.modal_filter = (sf_modal_fn)modal_filter;
+	rq.dialog_id = dialog_id;
+	rq.where = where;
+	rq.custom = 1;
 	rq.your_data = your_data;
 	ask(&rq, reply, 1);
 }
@@ -408,11 +1183,8 @@ void classic_sf_CustomPutFile(void *prompt, void *default_name, void *reply, int
 	void *modal_filter, void *active_list, void *activate, void *your_data)
 {
 	struct request rq = { .put = 1, .prompt = prompt, .name = default_name, .num_types = -1, .hook_yd = (sf_hook_yd_fn)hook,
-		.your_data = your_data };
+		.modal_filter = (sf_modal_fn)modal_filter, .dialog_id = dialog_id, .where = where, .custom = 1, .your_data = your_data };
 
-	(void)dialog_id;
-	(void)where;
-	(void)modal_filter;
 	(void)active_list;
 	(void)activate;
 	ask(&rq, reply, 1);

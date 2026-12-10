@@ -298,54 +298,64 @@ static const char *sf_proc(const struct cfm_bridge_env *env, const char *routine
 	return NULL;
 }
 
-/* SFGetFile(where, prompt, fileFilter, numTypes, typeList, dlgHook, reply) and SFPGetFile, which has the dialog ID after the reply */
-static const char *sf_get(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine)
+/* SFGetFile(where, prompt, fileFilter, numTypes, typeList, dlgHook, reply) and SFPGetFile, which has the dialog ID and the modal filter after
+   the reply. The bridge hands over the eight register arguments only: the ninth, SFPGetFile's modal filter procedure, is on the stack and
+   is not passed (GUESS SF2) */
+static const char *sf_get(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine, int extended)
 {
-	void *prompt, *types, *reply, *filter, *hook;
+	void *prompt, *types, *reply, *filter, *hook, *modal = NULL;
 	const char *m;
 
 	if ((m = sf_pointer(env, routine, args[1], 1, 1, &prompt)) != NULL || (m = sf_pointer(env, routine, args[4], 16, 1, &types)) != NULL
 		|| (m = sf_pointer(env, routine, args[6], 74, 0, &reply)) != NULL || (m = sf_proc(env, routine, args[2], &filter)) != NULL
 		|| (m = sf_proc(env, routine, args[5], &hook)) != NULL)
 		return m;
-	classic_sf_SFGetFile(args[0], prompt, filter, (int16_t)low16(args[3]), types, hook, reply);
+	if (extended)
+		classic_sf_SFPGetFile(args[0], prompt, filter, (int16_t)low16(args[3]), types, hook, reply, (int16_t)low16(args[7]), modal);
+	else
+		classic_sf_SFGetFile(args[0], prompt, filter, (int16_t)low16(args[3]), types, hook, reply);
 	return NULL;
 }
 
-static const char *sf_put(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine)
+/* SFPutFile(where, prompt, origName, dlgHook, reply) and SFPPutFile, which has the dialog ID and the modal filter after the reply */
+static const char *sf_put(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine, int extended)
 {
-	void *prompt, *name, *reply, *hook;
+	void *prompt, *name, *reply, *hook, *modal = NULL;
 	const char *m;
 
 	if ((m = sf_pointer(env, routine, args[1], 1, 1, &prompt)) != NULL || (m = sf_pointer(env, routine, args[2], 1, 1, &name)) != NULL
-		|| (m = sf_pointer(env, routine, args[4], 74, 0, &reply)) != NULL || (m = sf_proc(env, routine, args[3], &hook)) != NULL)
+		|| (m = sf_pointer(env, routine, args[4], 74, 0, &reply)) != NULL || (m = sf_proc(env, routine, args[3], &hook)) != NULL
+		|| (extended && (m = sf_proc(env, routine, args[6], &modal)) != NULL))
 		return m;
-	classic_sf_SFPutFile(args[0], prompt, name, hook, reply);
+	if (extended)
+		classic_sf_SFPPutFile(args[0], prompt, name, hook, reply, (int16_t)low16(args[5]), modal);
+	else
+		classic_sf_SFPutFile(args[0], prompt, name, hook, reply);
 	return NULL;
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file)
 {
 	(void)result;
-	return sf_get(env, args, "SFGetFile");
+	return sf_get(env, args, "SFGetFile", 0);
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file)
 {
 	(void)result;
-	return sf_put(env, args, "SFPutFile");
+	return sf_put(env, args, "SFPutFile", 0);
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_get_file)
 {
 	(void)result;
-	return sf_get(env, args, "SFPGetFile");  /* the dialog ID in args[7] is for a Dialog Manager dialog (GUESS SF2) */
+	return sf_get(env, args, "SFPGetFile", 1);
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file)
 {
 	(void)result;
-	return sf_put(env, args, "SFPPutFile");  /* the dialog ID and modal filter are for a Dialog Manager dialog (GUESS SF2) */
+	return sf_put(env, args, "SFPPutFile", 1);
 }
 
 /* StandardGetFile(fileFilter, numTypes, typeList, *reply) */

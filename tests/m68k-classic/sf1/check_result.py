@@ -14,9 +14,9 @@ try:
     d = open(path, "rb").read()
 except OSError:
     d = b""
-if len(d) != 160:
+if len(d) != 228:
     print("FAIL: sf1")
-    print("  the result record is %d bytes, not 160 (the application did not reach its first dialog)" % len(d))
+    print("  the result record is %d bytes, not 228 (the application did not reach its first dialog)" % len(d))
     sys.exit(1)
 u16 = lambda at: struct.unpack(">H", d[at:at + 2])[0]
 s16 = lambda at: struct.unpack(">h", d[at:at + 2])[0]
@@ -26,7 +26,7 @@ if d[:4] != b"SFP1":
     bad.append("bad magic %r" % d[:4])
 if rc != 0:
     bad.append("the launcher exited with status %d" % rc)
-if u16(4) != 5:
+if u16(4) != 6:
     bad.append("the application stopped at dialog %d: it did not get past it" % u16(4))
 # 1 StandardPutFile
 if u16(6) != 1:
@@ -64,8 +64,9 @@ if chosen and u32(152) != u32(44):
 # 3 SFGetFile: cancelled; the hook saw its first and last call
 if u16(102) != 0:
     bad.append("SFGetFile: good is %d after the user cancelled" % u16(102))
-if u16(104) != 3:
-    bad.append("the dialog hook of SFGetFile saw 0x%x, not 0x3 (the first call, -1, and the last call, -2, and no other item)" % u16(104))
+if u16(104) & 0xb != 0xb:
+    bad.append("the dialog hook of SFGetFile saw 0x%x, not the first call (-1), the last call (-2) and the Cancel item (3) that the dialog sends when the user cancels (0xb; "
+               "the null event call, 100, sets 4 as well)" % u16(104))
 # 4 SFPutFile
 if u16(106) != 1:
     bad.append("SFPutFile: good is %d, not 1 (the user accepted the proposed name)" % u16(106))
@@ -78,6 +79,13 @@ if u16(142) != 0:
 if u32(144) != u32(44) or s16(148) != -s16(42):
     bad.append("CurDirStore is %d and SFSaveDisk %d after the last dialog: not the directory and the negated volume of its file (%d, %d)"
                % (u32(144), s16(148), u32(44), -s16(42)))
+# 5 SFPutFile with a hook that reads the name item: the first call (-1), the name the application proposed, Save (1) and the last call (-2)
+if u16(160) & 0xf != 0xf:
+    bad.append("the dialog hook of SFPutFile saw 0x%x, not 0xf (the first call, -1, the text of the name item, the Save item, 1, and the last call, -2)" % u16(160))
+if pstr(162) != b"hooked":
+    bad.append("the hook of SFPutFile read the name item %r, not 'hooked' (the name the application proposed)" % pstr(162))
+if u16(194) != 1 or pstr(196) != b"hooked":
+    bad.append("SFPutFile with a hook: good %d, fName %r (the user accepted the proposed name hooked)" % (u16(194), pstr(196)))
 if bad:
     print("FAIL: sf1")
     for b in bad:

@@ -121,15 +121,258 @@ static int16_t mock_finfo(const void *spec, void *info)
 	return 0;
 }
 static int16_t mock_getvol(void *name, int16_t *vol, int32_t *dir) { (void)name; *vol = -100; *dir = 100; return 0; }
-static int16_t mock_makespec(int16_t vol, int32_t dir, const void *name, void *spec) { (void)vol; (void)dir; (void)name; (void)spec; return 0; }
+static int16_t mock_makespec2(int16_t vol, int32_t dir, const void *name, void *spec);
+
+/* The Dialog Manager, QuickDraw and File Manager mocks of the dialog tests (below) */
+static int dialog_manager;      /* the mock Dialog Manager is there: the dialog tests set it, the Navigation Services tests do not */
+static void (*dialog_mock(const char *name))(void);
 
 void (*classic_glue_import(const char *name))(void)
 {
+	if (dialog_manager && dialog_mock(name) != NULL)
+		return dialog_mock(name);
 	static const struct { const char *n; void (*f)(void); } t[] = {
 		{ "NavGetFile", (void (*)(void))mock_get }, { "NavPutFile", (void (*)(void))mock_put }, { "NavDisposeReply", (void (*)(void))mock_dispose },
 		{ "NavGetDefaultDialogOptions", (void (*)(void))mock_defaults }, { "AEGetNthPtr", (void (*)(void))mock_nth },
 		{ "AEGetDescData", (void (*)(void))mock_data }, { "AECreateDesc", (void (*)(void))mock_create }, { "AEDisposeDesc", (void (*)(void))mock_free },
-		{ "FSpGetFInfo", (void (*)(void))mock_finfo }, { "HGetVol", (void (*)(void))mock_getvol }, { "FSMakeFSSpec", (void (*)(void))mock_makespec } };
+		{ "FSpGetFInfo", (void (*)(void))mock_finfo }, { "HGetVol", (void (*)(void))mock_getvol }, { "FSMakeFSSpec", (void (*)(void))mock_makespec2 } };
+	size_t i;
+
+	for (i = 0; i < sizeof t / sizeof t[0]; i++)
+		if (!strcmp(t[i].n, name))
+			return t[i].f;
+	return NULL;
+}
+
+
+/* ---- The mock Dialog Manager: a dialog of the items the package asks for, driven by a script of what the user does ---- */
+enum { MAXI = 16, STEPS = 16 };
+struct mitem { uint8_t text[256]; int16_t type; uint8_t box[8]; void *proc; };
+struct mdialog { int count; struct mitem item[MAXI]; int visible, disposed; };
+static struct mdialog dlgs[4];
+static int ndlg;
+static int volumes_in_mock = 1;
+
+static void *mock_newhandle(int32_t size) { uint8_t **h = calloc(1, sizeof *h); *h = calloc(1, (size_t)size); return h; }
+static void mock_disposehandle(void *h) { (void)h; }
+
+static void load_ditl(struct mdialog *d, const uint8_t *raw)
+{
+	int i, n = (int16_t)classic_get16(raw) + 1;
+
+	d->count = n;
+	raw += 2;
+	for (i = 0; i < n; i++) {
+		int len = raw[13];
+
+		d->item[i].type = raw[12];
+		memcpy(d->item[i].box, raw + 4, 8);
+		d->item[i].text[0] = (uint8_t)(len > 0 && raw[14 + len - 1] == 0 ? len - 1 : len);
+		memcpy(d->item[i].text + 1, raw + 14, (size_t)len);
+		/* the text of the item is up to the first NUL */
+		d->item[i].text[0] = (uint8_t)strlen((const char *)d->item[i].text + 1);
+		raw += 14 + len;
+	}
+}
+
+static void *mock_newdialog(void *storage, const void *bounds, const uint8_t *title, uint8_t visible, int16_t proc, void *behind, uint8_t go,
+	int32_t ref, void *items)
+{
+	struct mdialog *d = &dlgs[ndlg++];
+
+	(void)storage; (void)bounds; (void)title; (void)proc; (void)behind; (void)go; (void)ref;
+	memset(d, 0, sizeof *d);
+	d->visible = visible;
+	load_ditl(d, *(uint8_t **)items);
+	return d;
+}
+
+static struct mdialog app_dialog_template;
+static int app_dialog_id;
+static void *mock_getnewdialog(int16_t id, void *storage, void *behind)
+{
+	struct mdialog *d;
+
+	(void)storage; (void)behind;
+	if (id != app_dialog_id)
+		return NULL;
+	d = &dlgs[ndlg++];
+	*d = app_dialog_template;
+	return d;
+}
+static void mock_disposedialog(void *d) { ((struct mdialog *)d)->disposed = 1; }
+
+enum { S_ITEM, S_TYPE, S_CLICK, S_KEY, S_NULL };
+struct step { int kind; int item; const char *text; int v, h; uint32_t when; };
+static struct step script[STEPS];
+static int nsteps, at_step;
+static int mock_modal_calls;
+
+static void mock_modaldialog(void *filter, int16_t *item)
+{
+	struct step *st = &script[at_step < nsteps ? at_step++ : nsteps - 1];
+	struct mdialog *d = &dlgs[ndlg - 1];
+	uint8_t (*f)(void *, void *, int16_t *) = (uint8_t (*)(void *, void *, int16_t *))filter;
+	uint8_t ev[16];
+
+	while (d > dlgs && d->disposed)
+		d--;
+	mock_modal_calls++;
+	*item = 0;
+	memset(ev, 0, sizeof ev);
+	if (st->kind == S_ITEM) {
+		*item = (int16_t)st->item;
+	} else if (st->kind == S_TYPE) {
+		struct mitem *it = &d->item[st->item - 1];
+
+		it->text[0] = (uint8_t)strlen(st->text);
+		memcpy(it->text + 1, st->text, it->text[0]);
+		*item = (int16_t)st->item;
+	} else if (f != NULL) {
+		if (st->kind == S_CLICK) {
+			classic_put16(ev, 1);
+			classic_put16(ev + 10, (uint16_t)st->v);
+			classic_put16(ev + 12, (uint16_t)st->h);
+			classic_put32(ev + 6, st->when);
+		} else if (st->kind == S_KEY) {
+			classic_put16(ev, 3);
+			classic_put32(ev + 2, (uint32_t)st->item);
+		}
+		if (!f(d, ev, item))
+			*item = 0;
+	}
+}
+
+static void mock_getdialogitem(void *dialog, int16_t n, int16_t *type, void **handle, void *box)
+{
+	struct mdialog *d = dialog;
+	struct mitem *it = &d->item[n - 1];
+
+	*type = it->type;
+	*handle = (it->type & 0x7F) == 0 ? it->proc : (void *)it;
+	memcpy(box, it->box, 8);
+}
+static void mock_setdialogitem(void *dialog, int16_t n, int16_t type, void *handle, const void *box)
+{
+	struct mdialog *d = dialog;
+
+	d->item[n - 1].type = type;
+	d->item[n - 1].proc = handle;
+	(void)box;
+}
+static void mock_getitemtext(void *handle, uint8_t *text) { memcpy(text, ((struct mitem *)handle)->text, ((struct mitem *)handle)->text[0] + 1u); }
+static void mock_setitemtext(void *handle, const uint8_t *text) { memcpy(((struct mitem *)handle)->text, text, text[0] + 1u); }
+static void mock_nop(void) {}
+static int32_t mock_ok(void) { return 0; }
+static void mock_selecttext(void *d, int16_t i, int16_t s, int16_t e) { (void)d; (void)i; (void)s; (void)e; }
+static int drawn_count;
+static char drawn[16][64];
+static void mock_drawstring(const uint8_t *text)
+{
+	if (drawn_count < 16) {
+		memcpy(drawn[drawn_count], text + 1, text[0]);
+		drawn[drawn_count][text[0]] = 0;
+		drawn_count++;
+	}
+}
+static void mock_drawdialog(void *dialog)
+{
+	struct mdialog *d = dialog;
+	int i;
+
+	drawn_count = 0;
+	for (i = 0; i < d->count; i++)
+		if ((d->item[i].type & 0x7F) == 0 && d->item[i].proc != NULL)
+			((void (*)(void *, int16_t))d->item[i].proc)(d, (int16_t)(i + 1));
+}
+static void mock_globaltolocal(void *point) { (void)point; }
+
+/* The folder: volume -100, directory 100: alpha (TEXT, 5 bytes), hide (TEXT, 9), beta (PICT), the folder sub (directory 200) */
+static const struct { const char *name; uint32_t type; uint8_t dir; int32_t id; uint32_t size; } cat[] = {
+	{ "alpha", 0x54455854u, 0, 0, 5 }, { "hide", 0x54455854u, 0, 0, 9 }, { "beta", 0x50494354u, 0, 0, 7 }, { "sub", 0, 1, 200, 0 } };
+static int cat_dir_seen[8], cat_dirs_seen;
+static int16_t last_cat_vol;
+static int16_t mock_getcatinfo(void *block)
+{
+	uint8_t *pb = block;
+	int16_t index = (int16_t)classic_get16(pb + 28);
+	int32_t dir = (int32_t)classic_get32(pb + 48);
+	uint8_t *name = pb + 108;      /* the package puts the name buffer right after the record, in one block (the address in the record is 32-bit) */
+
+	last_cat_vol = (int16_t)classic_get16(pb + 22);
+	if (cat_dirs_seen < 8)
+		cat_dir_seen[cat_dirs_seen++] = dir;
+	if (index == -1) {
+		const char *own = dir == 200 ? "sub" : "folder";
+
+		name[0] = (uint8_t)strlen(own);
+		memcpy(name + 1, own, name[0]);
+		classic_put32(pb + 100, dir == 200 ? 100 : 2);
+		return 0;
+	}
+	if (dir != 100 && dir != 2 && dir != 200)
+		return -43;
+	if (dir == 200) {
+		if (index != 1)
+			return -43;
+		name[0] = 3;
+		memcpy(name + 1, "inn", 3);
+		pb[30] = 0;
+		classic_put32(pb + 32, 0x54455854u);
+		return 0;
+	}
+	if (index < 1 || index > 4)
+		return -43;
+	name[0] = (uint8_t)strlen(cat[index - 1].name);
+	memcpy(name + 1, cat[index - 1].name, name[0]);
+	pb[30] = cat[index - 1].dir ? 0x10 : 0;
+	classic_put32(pb + 32, cat[index - 1].type);
+	classic_put32(pb + 48, (uint32_t)cat[index - 1].id);
+	classic_put32(pb + 54, cat[index - 1].size);
+	return 0;
+}
+static int16_t mock_volinfo(int16_t vol, uint32_t index, int16_t *actual, uint32_t which, void *info, void *name, void *root)
+{
+	(void)vol; (void)which; (void)info; (void)name; (void)root;
+	if (index > (uint32_t)volumes_in_mock)
+		return -35;
+	*actual = (int16_t)(-100 - (int)index + 1);
+	return 0;
+}
+static int16_t last_spec_vol; static int32_t last_spec_dir; static char last_spec_name[64];
+static const char *existing = "alpha";
+static int16_t mock_makespec2(int16_t vol, int32_t dir, const void *name, void *spec)
+{
+	const uint8_t *n = name;
+
+	last_spec_vol = vol; last_spec_dir = dir;
+	memset(spec, 0, 70);
+	classic_put16(spec, (uint16_t)vol);
+	classic_put32((uint8_t *)spec + 2, (uint32_t)dir);
+	if (n != NULL) {
+		memcpy((uint8_t *)spec + 6, n, n[0] + 1u);
+		memcpy(last_spec_name, n + 1, n[0]);
+		last_spec_name[n[0]] = 0;
+	}
+	return n != NULL && n[0] == strlen(existing) && !memcmp(n + 1, existing, n[0]) ? 0 : (n != NULL && n[0] != 0 ? -43 : 0);
+}
+
+static void (*dialog_mock(const char *name))(void)
+{
+	static const struct { const char *n; void (*f)(void); } t[] = {
+		{ "NewHandle", (void (*)(void))mock_newhandle }, { "DisposeHandle", (void (*)(void))mock_disposehandle },
+		{ "NewDialog", (void (*)(void))mock_newdialog }, { "GetNewDialog", (void (*)(void))mock_getnewdialog },
+		{ "DisposeDialog", (void (*)(void))mock_disposedialog }, { "ModalDialog", (void (*)(void))mock_modaldialog },
+		{ "GetDialogItem", (void (*)(void))mock_getdialogitem }, { "SetDialogItem", (void (*)(void))mock_setdialogitem },
+		{ "GetDialogItemText", (void (*)(void))mock_getitemtext }, { "SetDialogItemText", (void (*)(void))mock_setitemtext },
+		{ "SelectDialogItemText", (void (*)(void))mock_selecttext }, { "DrawDialog", (void (*)(void))mock_drawdialog },
+		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
+		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_nop },
+		{ "RepositionWindow", (void (*)(void))mock_ok }, { "SetPortDialogPort", mock_nop }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
+		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
+		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
+		{ "PBGetCatInfoSync", (void (*)(void))mock_getcatinfo }, { "FSGetVolumeInfo", (void (*)(void))mock_volinfo },
+		{ "FSMakeFSSpec", (void (*)(void))mock_makespec2 } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -151,6 +394,232 @@ static uint8_t hide_hide(void *pb)
 	return classic_get32((uint8_t *)pb + 54) == 9;   /* ioFlLgLen: hides the file of 9 bytes ("hide") */
 }
 static uint8_t hide_all_yd(void *pb, void *yd) { (void)pb; return (uint8_t)(*(int *)yd != 0); }
+
+
+/* ---- The Dialog Manager dialog (a hook, a modal filter or a dialog ID is given) ---- */
+static int hook_items[16], nhook;
+static uint8_t hook_name[256], hook_name_first[256];
+static void *hook_dialog;
+static int hook_cancel_on_save;
+static int name_item = 7;
+
+static void read_item_text(void *dialog, int item, uint8_t out[256])
+{
+	int16_t type;
+	void *h;
+	uint8_t box[8];
+
+	mock_getdialogitem(dialog, (int16_t)item, &type, &h, box);
+	mock_getitemtext(h, out);
+}
+
+static int16_t dhook(int16_t item, void *dialog)
+{
+	if (nhook < 16)
+		hook_items[nhook++] = item;
+	hook_dialog = dialog;
+	if (dialog != NULL && item == -1)
+		read_item_text(dialog, name_item, hook_name_first);
+	if (dialog != NULL && item == 1)
+		read_item_text(dialog, name_item, hook_name);
+	if (item == 1 && hook_cancel_on_save)
+		return 2;
+	return item;
+}
+
+static int16_t dhook_yd(int16_t item, void *dialog, void *yd)
+{
+	if (nhook < 16)
+		hook_items[nhook++] = item + *(int *)yd;
+	(void)dialog;
+	return item;
+}
+
+static int app_filter_calls, app_filter_what;
+static void *app_filter_dialog;
+static uint8_t app_modal_filter(void *dialog, void *event, int16_t *item)
+{
+	app_filter_calls++;
+	app_filter_dialog = dialog;
+	app_filter_what = (int16_t)classic_get16(event);
+	if (app_filter_what == 3) {
+		*item = 1;
+		return 1;
+	}
+	return 0;
+}
+
+static void begin(const struct step *steps, int n)
+{
+	memcpy(script, steps, sizeof(struct step) * (size_t)n);
+	nsteps = n;
+	at_step = 0;
+	ndlg = 0;
+	nhook = 0;
+	cat_dirs_seen = 0;
+	drawn_count = 0;
+	hook_cancel_on_save = 0;
+}
+
+static int drawn_has(const char *name)
+{
+	int i;
+
+	for (i = 0; i < drawn_count; i++)
+		if (!strcmp(drawn[i], name))
+			return 1;
+	return 0;
+}
+
+static void dialog_tests(void)
+{
+	uint8_t sf[74], std[88], types[16], prompt[8] = { 7, 'S', 'a', 'v', 'e', ' ', 'a', 's' }, orig[5] = { 4, 'o', 'r', 'i', 'g' };
+	struct step put_hook[] = { { S_NULL }, { S_TYPE, 7, "draft2" }, { S_ITEM, 1 } };
+
+	dialog_manager = 1;
+	memset(types, 0, sizeof types);
+	classic_put32(types, 0x54455854u);
+
+	/* SFPutFile with a dialog hook: a Dialog Manager dialog whose items are the book's; the hook sees the item hit and reads the name item */
+	begin(put_hook, 3);
+	memset(sf, 0xEE, sizeof sf);
+	classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
+	CHECK("a hook gets a Dialog Manager dialog: the dialog pointer is not NIL", hook_dialog != NULL && ndlg == 1);
+	CHECK("the hook is called with the first call, a null event, the name item, the save button and the last call",
+		nhook == 5 && hook_items[0] == -1 && hook_items[1] == 100 && hook_items[2] == 7 && hook_items[3] == 1 && hook_items[4] == -2);
+	CHECK("the name item (7) of SFPutFile holds the original name at the first call", hook_name_first[0] == 4 && !memcmp(hook_name_first + 1, "orig", 4));
+	CHECK("the hook reads what the user typed in the name item when the save button (1) is hit", hook_name[0] == 6 && !memcmp(hook_name + 1, "draft2", 6));
+	CHECK("SFPutFile replies good with the typed name", sf[0] == 1 && sf[10] == 6 && !memcmp(sf + 11, "draft2", 6));
+	CHECK("the dialog is shown after the first call and disposed of at the end", dlgs[0].visible == 0 && dlgs[0].disposed);
+	CHECK("the dialog has the standard items: a save button 1, a cancel button 2, a name field 7", dlgs[0].count >= 9 && (dlgs[0].item[0].type & 0x7F) == 4
+		&& (dlgs[0].item[1].type & 0x7F) == 4 && (dlgs[0].item[6].type & 0x7F) == 16);
+
+	/* Cancel (item 2) and a hook that turns Save into Cancel */
+	{
+		struct step cancel[] = { { S_ITEM, 2 } };
+
+		begin(cancel, 1);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
+		CHECK("the cancel button zeroes the reply; the hook still has its last call", !memcmp(sf, (uint8_t[74]){ 0 }, 74) && nhook == 3 && hook_items[2] == -2);
+		begin((struct step[]){ { S_ITEM, 1 } }, 1);
+		hook_cancel_on_save = 1;
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
+		CHECK("the item the hook returns is the item the package acts on: Save turned into Cancel cancels", !memcmp(sf, (uint8_t[74]){ 0 }, 74));
+	}
+
+	/* A name that is taken: the package asks, the user declines, then saves under a new name; then accepts a replacement */
+	{
+		struct step taken[] = { { S_TYPE, 7, "alpha" }, { S_ITEM, 1 }, { S_ITEM, 2 }, { S_TYPE, 7, "fresh" }, { S_ITEM, 1 } };
+		struct step replace[] = { { S_TYPE, 10, "alpha" }, { S_ITEM, 1 }, { S_ITEM, 1 } };
+		int yd = 0;
+
+		begin(taken, 5);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
+		CHECK("a name that exists asks to replace it (a second dialog) and cancelling it keeps the dialog", ndlg == 2 && sf[0] == 1 && sf[10] == 5
+			&& !memcmp(sf + 11, "fresh", 5));
+		begin(replace, 3);
+		memset(std, 0xEE, sizeof std);
+		classic_sf_CustomPutFile(prompt, orig, std, 0, 0, (void *)dhook_yd, NULL, NULL, NULL, &yd);
+		CHECK("CustomPutFile: the System 7 name item (10); replacing an existing file sets sfReplacing", std[0] == 1 && std[1] == 1 && std[12] == 5
+			&& !memcmp(std + 13, "alpha", 5));
+		CHECK("CustomPutFile's dialog has twelve items, the name field is 10", dlgs[0].count == 12 && (dlgs[0].item[9].type & 0x7F) == 16);
+	}
+
+	/* SFGetFile: the list shows the folders and the files that pass the type list and the filter; a click selects, a double click opens */
+	{
+		struct step pick[] = { { S_KEY, 0x1F }, { S_CLICK, 0, NULL, 56, 20, 500 }, { S_ITEM, 1 } };
+		struct step dbl[] = { { S_CLICK, 0, NULL, 56, 20, 100 }, { S_CLICK, 0, NULL, 56, 20, 110 } };
+		struct step into[] = { { S_CLICK, 0, NULL, 70, 20, 100 }, { S_CLICK, 0, NULL, 70, 20, 105 }, { S_CLICK, 0, NULL, 40, 20, 900 }, { S_ITEM, 1 } };
+
+		name_item = 7;
+		begin(pick, 3);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, (void *)hide_hide, -1, types, (void *)dhook, sf);
+		CHECK("the open dialog's list item is a user item and its draw procedure ran: files shown, the file the filter hides is not",
+			drawn_has("alpha") && drawn_has("beta") && drawn_has("sub") && !drawn_has("hide"));
+			CHECK("the down arrow selects the first entry, a click the second; Open (1) answers the selected file",
+			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));
+		CHECK("the hook saw the first call, the clicks on the list (7), the open item and the last call",
+			nhook == 5 && hook_items[0] == -1 && hook_items[1] == 7 && hook_items[2] == 7 && hook_items[3] == 1 && hook_items[4] == -2);
+		begin(dbl, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("a double click on a file is the Open button", sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));
+		begin(into, 4);
+		memset(std, 0xEE, sizeof std);
+		classic_sf_CustomGetFile(NULL, 1, types, std, 0, 0, (void *)dhook_yd, NULL, NULL, NULL, (int[]){ 0 });
+		{
+			int k, saw = 0;
+
+			for (k = 0; k < cat_dirs_seen; k++)
+				saw |= cat_dir_seen[k] == 200;
+			CHECK("a double click on a folder reads that folder (directory 200)", saw);
+		}
+		CHECK("the file in the folder is chosen: the specification has directory 200 and the name", std[0] == 1 && last_spec_dir == 200 && std[12] == 3
+			&& !memcmp(std + 13, "inn", 3));
+		begin((struct step[]){ { S_KEY, 0x1F }, { S_ITEM, 3 } }, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)dhook, sf);
+		CHECK("a type list limits the files: with numTypes 1 and TEXT, the PICT file is not offered but the TEXT files and the folder are",
+			drawn_has("alpha") && drawn_has("hide") && drawn_has("sub") && !drawn_has("beta"));
+	}
+
+	/* The Drive button steps to the next volume */
+	{
+		struct step drive[] = { { S_ITEM, 6 }, { S_ITEM, 3 } };
+
+		volumes_in_mock = 2;
+		begin(drive, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("the Drive button (6) lists the next volume's root; Cancel (3) of the open dialog ends", last_cat_vol == -101 && !memcmp(sf, (uint8_t[74]){ 0 }, 74));
+		volumes_in_mock = 1;
+	}
+
+	/* A modal filter procedure is called with the dialog and every event; the item it sets is acted on */
+	{
+		struct step key[] = { { S_KEY, 'x' } };
+
+		begin(key, 1);
+		app_filter_calls = 0;
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPPutFile(0, prompt, orig, NULL, sf, 0, (void *)app_modal_filter);
+		CHECK("SFPPutFile's modal filter gets the dialog and the key event, and its item 1 saves under the original name",
+			app_filter_calls == 1 && app_filter_dialog == &dlgs[0] && app_filter_what == 3 && sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "orig", 4));
+	}
+
+	/* A dialog ID the program has a resource for is the dialog: the package finds the standard items in it */
+	{
+		struct step ok[] = { { S_ITEM, 1 } };
+		int i;
+
+		memset(&app_dialog_template, 0, sizeof app_dialog_template);
+		app_dialog_template.count = 9;
+		for (i = 0; i < 9; i++)
+			app_dialog_template.item[i].type = 128;
+		app_dialog_template.item[0].type = 4;
+		app_dialog_template.item[1].type = 4;
+		app_dialog_template.item[6].type = 16;
+		app_dialog_template.item[6].text[0] = 4;
+		memcpy(app_dialog_template.item[6].text + 1, "tmpl", 4);
+		app_dialog_id = 128;
+		begin(ok, 1);
+		name_item = 7;
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPPutFile(0, prompt, NULL, (void *)dhook, sf, 128, NULL);
+		CHECK("SFPPutFile with a dialog ID uses the program's dialog (its name item holds 'tmpl') and installs the file list's draw procedure",
+			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "tmpl", 4) && dlgs[0].item[7].proc != NULL && hook_dialog == &dlgs[0]);
+		app_dialog_id = 0;
+		begin(ok, 1);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPPutFile(0, prompt, orig, (void *)dhook, sf, 129, NULL);
+		CHECK("a dialog ID without a resource has the built-in dialog", sf[0] == 1 && !memcmp(sf + 11, "orig", 4));
+	}
+	dialog_manager = 0;
+}
 
 int main(void)
 {
@@ -240,6 +709,7 @@ int main(void)
 		classic_sf_CustomPutFile(put_prompt, put_name, std, 0, 0, (void *)hook_yd, NULL, NULL, NULL, &yd);
 		CHECK("CustomPutFile fills the reply and passes the data pointer to the hook", std[0] == 1 && nhooks == 2 && hooks[0] == -1 + 10 && hooks[1] == -2 + 10);
 	}
+	dialog_tests();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
