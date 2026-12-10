@@ -683,3 +683,26 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
+# the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
+# (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.
+# IUCompString, IUEqualString, IUCompPString and IUEqualPString are library code of the interfaces (no trap): a 68k program carries them.
+GetIntlResource	darling	the itl resource of the one script system Darling has, Roman (resource ID 0; GUESS IU1)	fn=classic_GetIntlResource
+ClearIntlResourceCache	darling	no cache is kept, so nothing to clear	fn=classic_ClearIntlResourceCache
+IsMetric	darling	metricSys of the itl0 resource	fn=classic_IsMetric
+IUDateString	darling	classic_pack6.c: dates and times over itl0 and itl1 (IM Text, Text Utilities, DateString, TimeString, LongDateString, LongTimeString; GUESS IU2 to IU5)	fn=classic_IUDateString
+IUTimeString	darling		fn=classic_IUTimeString
+IUDatePString	darling		fn=classic_IUDatePString
+IUTimePString	darling		fn=classic_IUTimePString
+IULDateString	darling		fn=classic_IULDateString
+IULTimeString	darling		fn=classic_IULTimeString
+GetIntlResourceTable	darling	the word-break tables of itl2 and the token tables of itl4 (GUESS IU6)	fn=classic_GetIntlResourceTable
+IUMagString	darling	CompareText on Mac Roman text (CarbonCore TextOrder; GUESS IU7)	fn=classic_IUMagString
+IUMagPString	darling		fn=classic_IUMagPString
+IUMagIDString	darling	IdenticalText (CarbonCore)	fn=classic_IUMagIDString
+IUMagIDPString	darling		fn=IdenticalText
+IUScriptOrder	darling		fn=ScriptOrder
+IULangOrder	darling		fn=LanguageOrder
+IUTextOrder	darling		fn=TextOrder
+SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Appendix D) and the book says no more about it (GUESS IU1)
+IUMystery	todo	Multiversal's name for the undocumented selector 0x0012
