@@ -34,11 +34,8 @@ static inline uint64_t qt_time_abs(int64_t value)
 
 /* Multiply a 64-bit magnitude by a positive 31-bit scale, then divide
  * the 96-bit product in 32-bit limbs. No native 128-bit type is needed.
- * QUIRK: the saved Mojave 10.14.6 (18G9323) public-API corpus
- * (QT-APPLE-ORACLE-16/17) uses truncation plus one when the scale
- * increases and the result is inexact; negative zero becomes -1.
- * This general rule is partial, not an emulation of overflow artifacts.
- * Pinned by the existing lot-17 matrix and quicktime_time_records.c. */
+ * The rounding policy below is a partial compatibility model.
+ * It does not reproduce every recorded output or overflow artifact. */
 static inline struct qt_time_magnitude qt_time_scaled(int64_t value,
                                                       uint32_t from,
                                                       uint32_t to)
@@ -56,6 +53,14 @@ static inline struct qt_time_magnitude qt_time_scaled(int64_t value,
     struct qt_time_magnitude result = {
         ((uint64_t)limb[1] << 32) | limb[0], limb[2]
     };
+    /* QUIRK: for observed inexact scale increases, signed
+     * truncation is followed by an increment of one tick.
+     * Evidence: tier-2 black-box ConvertTimeScale calls on
+     * macOS 10.14.6 (18G9323), recorded vectors 14 and 1620:
+     * (1, 7, 1000000) -> 142858; (-1, 3, 1000000) -> -333332.
+     * This is a partial model, not a complete rounding contract.
+     * Test: test_quirk_timescale_rounding in quicktime_time_records.c.
+     */
     if (to > from && rem) {
         if (value < 0) {
             uint64_t old = result.low;
@@ -67,6 +72,13 @@ static inline struct qt_time_magnitude qt_time_scaled(int64_t value,
             result.high += result.low < old;
         }
     }
+    /* QUIRK: a negative duration whose conversion reaches zero
+     * is observed to remain negative rather than become zero.
+     * Evidence: tier-2 public ConvertTimeScale observation on
+     * macOS 10.14.6 (18G9323), recorded vector 1611:
+     * (-1, 1000000, 1) -> -1.
+     * Test: test_quirk_timescale_rounding in quicktime_time_records.c.
+     */
     if (value < 0 && !result.high && !result.low)
         result.low = 1;
     return result;
