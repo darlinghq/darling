@@ -412,7 +412,7 @@ bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* 
 }
 
 static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm* vm, uintptr_t address,
-	const void* expected, const void* replacement, size_t size)
+	void* expected, const void* replacement, size_t size)
 {
 	if (!size || (address & (size - 1)) || !access_locked(vm, address, size, PROT_READ | PROT_WRITE))
 		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
@@ -420,8 +420,11 @@ static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm
 		type old_value, new_value; \
 		memcpy(&old_value, expected, sizeof(type)); \
 		memcpy(&new_value, replacement, sizeof(type)); \
-		return __atomic_compare_exchange_n((type*)address, &old_value, new_value, false, \
-			__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? DARLING_EMU_ARM64_EXCHANGED : DARLING_EMU_ARM64_MISMATCH; \
+		if (__atomic_compare_exchange_n((type*)address, &old_value, new_value, false, \
+			__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) \
+			return DARLING_EMU_ARM64_EXCHANGED; \
+		memcpy(expected, &old_value, sizeof(type)); \
+		return DARLING_EMU_ARM64_MISMATCH; \
 	} while (0)
 	switch (size) {
 	case 1: EXCHANGE(uint8_t);
@@ -435,7 +438,7 @@ static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm
 }
 
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
-	const void* expected, const void* replacement, size_t size)
+	void* expected, const void* replacement, size_t size)
 {
 	lock_vm(vm, true);
 	const enum darling_emu_arm64_exchange result = exchange_locked(vm, address, expected, replacement, size);

@@ -104,7 +104,7 @@ static bool write_guest(void* context, uint64_t address, const void* data, size_
 }
 
 static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t address,
-	const void* expected, const void* replacement, size_t size)
+	void* expected, const void* replacement, size_t size)
 {
 	const enum darling_emu_arm64_exchange result = emu_arm64_vm_exchange(&guest_vm, address, expected, replacement, size);
 	if (result == DARLING_EMU_ARM64_EXCHANGED)

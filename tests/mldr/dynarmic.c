@@ -19,11 +19,12 @@
 	} \
 } while (0)
 
-enum { CODE = 0x1000, DATA = 0x2000, RENDEZVOUS = 0x3000 };
+enum { CODE = 0x1000, DATA = 0x2000, RENDEZVOUS = 0x3000, DATA_PAIR = 0x4000 };
 
 struct memory {
-	uint32_t code[17];
+	uint32_t code[23];
 	_Atomic uint64_t data;
+	uint64_t pair[2];
 	pthread_barrier_t* barrier;
 };
 
@@ -59,16 +60,70 @@ static bool write_memory(void* context, uint64_t address, const void* data, size
 }
 
 static enum darling_emu_arm64_exchange compare_exchange(void* context, uint64_t address,
-	const void* expected, const void* replacement, size_t size)
+	void* expected, const void* replacement, size_t size)
 {
 	struct memory* memory = context;
+	if (address == DATA_PAIR && size == sizeof(memory->pair)) {
+		/* The pair fixture uses a single CPU. */
+		if (memcmp(expected, memory->pair, size) != 0) {
+			memcpy(expected, memory->pair, size);
+			return DARLING_EMU_ARM64_MISMATCH;
+		}
+		memcpy(memory->pair, replacement, size);
+		return DARLING_EMU_ARM64_EXCHANGED;
+	}
 	if (address != DATA || size != sizeof(memory->data))
 		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
 	uint64_t old_value, new_value;
 	memcpy(&old_value, expected, size);
 	memcpy(&new_value, replacement, size);
-	return atomic_compare_exchange_strong(&memory->data, &old_value, new_value)
-		? DARLING_EMU_ARM64_EXCHANGED : DARLING_EMU_ARM64_MISMATCH;
+	if (atomic_compare_exchange_strong(&memory->data, &old_value, new_value))
+		return DARLING_EMU_ARM64_EXCHANGED;
+	memcpy(expected, &old_value, size);
+	return DARLING_EMU_ARM64_MISMATCH;
+}
+
+enum { ATOMIC_ADD = CODE + 68, ATOMIC_CAS = CODE + 76, ATOMIC_CASP = CODE + 84, ADD_ITERATIONS = 4096 };
+
+static void* concurrent_add(void* context)
+{
+	struct darling_emu_arm64* cpu = context;
+	for (unsigned i = 0; i < ADD_ITERATIONS; ++i) {
+		struct darling_emu_arm64_state state = {.pc = ATOMIC_ADD, .x = {1, 0, DATA}};
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	}
+	return NULL;
+}
+
+static void test_lse(struct darling_emu_arm64* cpu, struct darling_emu_arm64* second, struct memory* memory)
+{
+	memory->data = 0;
+	pthread_t worker;
+	CHECK(pthread_create(&worker, NULL, concurrent_add, second) == 0);
+	concurrent_add(cpu);
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(memory->data == 2 * ADD_ITERATIONS);
+
+	struct darling_emu_arm64_state state = {.pc = ATOMIC_CAS, .x = {0, 9, DATA}};
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(state.x[0] == 2 * ADD_ITERATIONS && memory->data == state.x[0]);
+	state.pc = ATOMIC_CAS;
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(state.x[0] == 2 * ADD_ITERATIONS && memory->data == 9);
+
+	state = (struct darling_emu_arm64_state){.pc = ATOMIC_CASP, .x = {1, 2, 3, 4, DATA_PAIR}};
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(state.x[0] == 0 && state.x[1] == 0);
+	CHECK(memory->pair[0] == 0 && memory->pair[1] == 0);
+	state.pc = ATOMIC_CASP;
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(state.x[0] == 0 && state.x[1] == 0);
+	CHECK(memory->pair[0] == 3 && memory->pair[1] == 4);
+
+	state.pc = ATOMIC_CASP;
+	state.x[4] = CODE;
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == CODE && state.pc == ATOMIC_CASP);
 }
 
 struct run_args {
@@ -130,6 +185,12 @@ int main(void)
 			0xd4000001, // svc #0
 			0xf9000060, // str x0, [x3] (notify host before entering the loop)
 			0xd61f00a0, // br x5 (indirect loop requiring a dispatcher halt check)
+			0xf8e00041, // ldaddal x0, x1, [x2]
+			0xd4000001, // svc #0
+			0xc8e0fc41, // casal x0, x1, [x2]
+			0xd4000001, // svc #0
+			0x4860fc82, // caspal x0, x1, x2, x3, [x4]
+			0xd4000001, // svc #0
 		},
 	};
 	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
@@ -221,6 +282,7 @@ int main(void)
 	CHECK(sigaction(SIGUSR1, &previous, NULL) == 0);
 	CHECK(pthread_barrier_destroy(&barrier) == 0);
 	memory.barrier = NULL;
+	test_lse(cpu, second, &memory);
 
 	darling_emu_arm64_destroy(cpu);
 	cpu = darling_emu_arm64_create(process, &callbacks);

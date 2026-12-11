@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 4
+#define DARLING_EMU_ARM64_ABI_VERSION 5
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -59,8 +59,9 @@ struct darling_emu_arm64_memory {
 	void* context;
 	bool (*read)(void* context, uint64_t address, void* data, size_t size, bool execute);
 	bool (*write)(void* context, uint64_t address, const void* data, size_t size);
+	// On mismatch, write the value observed by the compare-exchange to expected.
 	enum darling_emu_arm64_exchange (*compare_exchange)(void* context, uint64_t address,
-		const void* expected, const void* replacement, size_t size);
+		void* expected, const void* replacement, size_t size);
 };
 
 uint32_t darling_emu_arm64_abi_version(void);

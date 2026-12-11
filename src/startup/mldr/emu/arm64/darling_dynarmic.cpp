@@ -5,6 +5,7 @@
 
 #include "emu_arm64_backend.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <ctime>
 #include <mutex>
@@ -71,6 +72,24 @@ public:
 	bool MemoryWriteExclusive128(uint64_t addr, A64::Vector value, A64::Vector expected) override
 	{
 		return exchange(addr, value, expected);
+	}
+
+	A64::AtomicCompareExchangeResult MemoryAtomicCompareExchange(
+		uint64_t address, size_t size, void* expected, const void* desired) override
+	{
+		using Result = A64::AtomicCompareExchangeResult;
+		if (event)
+			return Result::Abort;
+		switch (memory.compare_exchange(memory.context, address, expected, desired, size)) {
+		case DARLING_EMU_ARM64_EXCHANGED:
+			return Result::Exchanged;
+		case DARLING_EMU_ARM64_MISMATCH:
+			return Result::Mismatch;
+		case DARLING_EMU_ARM64_EXCHANGE_FAULT:
+			stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+			return Result::Abort;
+		}
+		std::abort();
 	}
 
 	void CallSVC(uint32_t immediate) override
@@ -144,14 +163,10 @@ private:
 	}
 
 	template<typename T>
-	bool exchange(uint64_t address, const T& data, const T& expected)
+	bool exchange(uint64_t address, const T& data, T expected)
 	{
-		if (event)
-			return false;
-		const auto result = memory.compare_exchange(memory.context, address, &expected, &data, sizeof(T));
-		if (result == DARLING_EMU_ARM64_EXCHANGE_FAULT)
-			stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
-		return result == DARLING_EMU_ARM64_EXCHANGED;
+		return MemoryAtomicCompareExchange(address, sizeof(T), &expected, &data) ==
+			A64::AtomicCompareExchangeResult::Exchanged;
 	}
 };
 
