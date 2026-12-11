@@ -104,6 +104,22 @@ static uint32_t seg_offset_base(const struct classic_seg *seg)
 	return seg->address + (seg->far_model ? 0u : SEG_HEADER);
 }
 
+int classic_segload_locate(const struct classic_segloader *sl, uint32_t pc, int16_t *id, uint32_t *offset)
+{
+	uint32_t i;
+
+	for (i = 0; sl->segs != NULL && i < sl->nsegs; i++) {
+		const struct classic_seg *seg = &sl->segs[i];
+
+		if (seg->loaded && pc >= seg_offset_base(seg) && pc - seg->address < seg->length) {
+			*id = seg->id;
+			*offset = pc - seg_offset_base(seg);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 /* Routine offsets count from after the 4-byte header in near-model segments (C38) and from the start of the
    resource (40-byte header included, so >= 0x28) in far-model segments (C53, RT 10-20). */
 static int offset_in(const struct classic_seg *seg, uint32_t offset, int far_entry)

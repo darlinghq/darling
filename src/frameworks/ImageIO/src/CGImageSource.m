@@ -313,10 +313,13 @@ CFStringRef CGImageSourceGetType(CGImageSourceRef self)
     return [(O2ImageSource*)self type];
 }
 
+// A source reads the provider the same way it reads the file behind a URL. NULL for a NULL provider and for
+// data that is not a recognised image type, as for the other creators.
 CGImageSourceRef CGImageSourceCreateWithDataProvider(CGDataProviderRef provider, CFDictionaryRef options)
 {
-    printf("STUB %s\n", __PRETTY_FUNCTION__);
-    return nil;
+    if (provider == NULL)
+        return NULL;
+    return (CGImageSourceRef)allowedSource(newImageSource((O2DataProviderRef)provider, options));
 }
 
 // No decoder here reads auxiliary data (depth, disparity, gain maps), so every

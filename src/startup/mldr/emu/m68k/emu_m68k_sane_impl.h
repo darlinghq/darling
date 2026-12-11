@@ -177,8 +177,8 @@ bool Complete(Call& c, uint16_t env_word_after, uint16_t raised, uint8_t ccr_out
 // The decimal conversions of FP68K and the scanner and formatter of DecStr68K (emu_m68k_sane_dec.cpp)
 
 // FX2DEC etc: the value x to the decimal record at dec_addr, as the decform at form_addr asks
-// (the digits are rounded to nearest; the result is true if that changed the value, which is inexact)
-bool BinaryToDecimal(const M68kSaneIO& io, const MFloat80& x, uint32_t dec_addr, uint32_t form_addr);
+// (the digits are rounded in the direction `mode`; the result is true if that changed the value, which is inexact)
+bool BinaryToDecimal(const M68kSaneIO& io, const MFloat80& x, uint32_t dec_addr, uint32_t form_addr, RoundingMode mode);
 
 // FDEC2X etc: the decimal record at dec_addr, rounded by env (its precision and rounding direction) to an extended number;
 // the NaNs and the invalid of a comp are the caller's

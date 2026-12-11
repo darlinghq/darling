@@ -39,11 +39,17 @@ struct emu_arm64_signals {
 };
 
 void emu_arm64_signal_adopt(struct emu_arm64_signals* thread);
+long emu_arm64_signal_exec(struct emu_arm64_signals* thread, const char* path,
+	char* const argv[], char* const envp[]);
+bool emu_arm64_signal_fork_lock(void);
+void emu_arm64_signal_fork_finish(struct emu_arm64_signals* thread, bool child);
 bool emu_arm64_signal_set_mask(struct emu_arm64_signals* thread, uint64_t mask);
 long emu_arm64_signal_procmask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	int how, uintptr_t new_mask, uintptr_t old_mask, size_t mask_size);
 long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_action,
 	uintptr_t old_action, size_t mask_size);
+long emu_arm64_signal_pending_mask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t address, size_t size);
 bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info);
 bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action);
 // On success the guest mask stays temporary and the caller enters the handler.

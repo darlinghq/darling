@@ -41,32 +41,63 @@ struct res_guard {
    16 MiB, which the program cannot address, so the block goes in a region below 16 MiB that CoreGraphics is asked to use instead
    (_CGSDisplaySetFramebufferMemory). The region is the size of the 1-bit block: Inside Macintosh gives the rows a whole number of
    16-bit words. Nothing happens where the routines are not there (the host tests) or the display has no size. */
-static void place_screen_block(const struct classic_host *ch, const struct cfm_host *host)
+/* The size of the 1-bit block of the main display (rows of whole 16-bit words), or 0 where the routines are not there or the display
+   has no size. */
+static uint64_t display_block_length(const struct cfm_host *host, uint32_t *display_out)
 {
 	typedef uint32_t (*display_fn)(void);
 	typedef size_t (*size_fn)(uint32_t);
-	typedef int32_t (*set_fn)(uint32_t, void *, size_t);
 	display_fn main_display;
 	size_fn wide, high;
+	uint32_t display;
+
+	if (!host->find_routine)
+		return 0;
+	main_display = (display_fn)host->find_routine(host->ctx, "CGMainDisplayID");
+	wide = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsWide");
+	high = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsHigh");
+	if (!main_display || !wide || !high)
+		return 0;
+	display = main_display();
+	if (display_out)
+		*display_out = display;
+	return (uint64_t)((wide(display) + 15) / 16 * 2) * high(display);
+}
+
+static void place_screen_block(const struct classic_host *ch, const struct cfm_host *host)
+{
+	typedef int32_t (*set_fn)(uint32_t, void *, size_t);
 	set_fn place;
 	struct classic_region screen;
 	struct classic_error e = { 0 };
-	uint32_t display;
+	uint32_t display = 0;
 	uint64_t length;
 
 	if (!host->find_routine)
 		return;
-	main_display = (display_fn)host->find_routine(host->ctx, "CGMainDisplayID");
-	wide = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsWide");
-	high = (size_fn)host->find_routine(host->ctx, "CGDisplayPixelsHigh");
 	place = (set_fn)host->find_routine(host->ctx, "_CGSDisplaySetFramebufferMemory");
-	if (!main_display || !wide || !high || !place)
-		return;
-	display = main_display();
-	length = (uint64_t)((wide(display) + 15) / 16 * 2) * high(display);
-	if (length == 0 || length > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)length, &screen, &e))
+	length = display_block_length(host, &display);
+	if (!place || length == 0 || length > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)length, &screen, &e))
 		return;
 	place(display, screen.host, screen.length);
+}
+
+/* The room of the record heap's pointer blocks, below 16 MiB like the zone: the pixels of the window ports (a window's port is the
+   display's memory, as large as the display or as the window), the windows and the ports. These are the system's memory and must not use
+   up the application's partition (a window that fills a large display does that at once, and the program then finds no room to load its
+   next code segment). The room is a few displays of 1 bit, and at least 1 MiB; when that much address space is not left, the records
+   take their room from the zone as before. */
+static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host)
+{
+	struct classic_region region;
+	struct classic_error e = { 0 };
+	uint64_t block = display_block_length(host, NULL), want = CLASSIC_RECORD_REGION_MIN + CLASSIC_RECORD_REGION_DISPLAYS * block;
+
+	if (want > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)want, &region, &e)) {
+		if (want <= CLASSIC_RECORD_REGION_MIN || classic_map(ch, 1ull << 24, CLASSIC_RECORD_REGION_MIN, &region, &e))
+			return;
+	}
+	classic_mem_record_region(mem, region.address, region.length);
 }
 
 static void res_guard_save(struct res_guard *g, const struct cfm_host *host)
@@ -353,9 +384,10 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized */
 	classic_screen_choose(path, file, host, name, l->img.lowmem.host);
-	if (l->img.addr24)
+	if (l->img.addr24) {
 		place_screen_block(&ch, host);
-	else if (host->find_routine)
+		place_record_region(&ch, &l->mem, host);
+	} else if (host->find_routine)
 		cfm_host_window_ports_on_screen(host);
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
