@@ -5,7 +5,7 @@
 set -euo pipefail
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$HERE/../../.." && pwd)"
+ROOT="$(cd "$HERE/../../../../.." && pwd)"
 MOIRA="$ROOT/src/external/moira/Moira"
 BUILD="${M68K_BUILD:-$HERE/build}"
 RUN_TIMEOUT=20

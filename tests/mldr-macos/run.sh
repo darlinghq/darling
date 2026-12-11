@@ -1,14 +1,14 @@
 #!/bin/bash
-# Build and test the unified Mach-O mapper (src/macos/mldr/macho_map.c) for arm64 and x86_64,
+# Build and test the unified Mach-O mapper (src/startup/mldr-macos/macho_map.c) for arm64 and x86_64,
 # then the in-launcher binder (binder_run.sh, mutation probes in binder_probes.py) and the private
 # libSystem (libsystem_run.sh, probes in libsystem_probes.sh).
 # Output goes to $OUT (default build-macos/tests). MACHO_MAP_DIR overrides the mldr source dir
 # (used to run mutation probes against a scratch copy). The x86_64 half needs Rosetta and runs only with RUN_X86_ROSETTA=1.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../../.." && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}"
-MLDR="${MACHO_MAP_DIR:-$HERE/../mldr}"
+MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr-macos}"
 mkdir -p "$OUT"
 SDK="$(xcrun --show-sdk-path)"
 HOST="$(uname -m)"

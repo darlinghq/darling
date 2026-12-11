@@ -5,7 +5,7 @@
 # Env: OUT (default build-macos/fex), JOBS (default 4).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../../.." && pwd)"
+REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/fex}"
 JOBS="${JOBS:-4}"
 PIN=ea5cd565957966dd12e8404cd955861b459e332f # keep in sync with fetch.sh

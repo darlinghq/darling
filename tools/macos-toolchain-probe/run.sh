@@ -5,7 +5,7 @@
 # BUILD_GCC=1 needs Homebrew gmp, mpfr, libmpc under /opt/homebrew/opt (override with GMP_PREFIX, MPFR_PREFIX, MPC_PREFIX).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../../.." && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/toolchain}"
 JOBS="${JOBS:-4}"
 LLVM="${LLVM:-/opt/homebrew/opt/llvm/bin}"
@@ -98,7 +98,7 @@ if [ -n "${PPC_HOST:-}" ] && [ -x "$PPC_HOST" ]; then
 		{ [ "$out" = "hi ppc!" ] && [ "$rc" = 7 ]; } && echo "ppc_host $core: ok (stdout '$out', exit 7)" || check "ppc_host $core: '$out' rc=$rc"
 	done
 else
-	echo "PPC_HOST not set: ppc run SKIPPED (build it with src/macos/ppc/run.sh)"; skipped=" (ppc run skipped)"
+	echo "PPC_HOST not set: ppc run SKIPPED (build it with src/startup/mldr-macos/emu/ppc/run.sh)"; skipped=" (ppc run skipped)"
 fi
 
 echo "== dylibs: install name, dependent dylib, rebase and bind records"

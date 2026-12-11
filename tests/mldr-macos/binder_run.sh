@@ -4,9 +4,9 @@
 set -euo pipefail
 if [ -z "${HERE:-}" ]; then
 	HERE="$(cd "$(dirname "$0")" && pwd)"
-	REPO="$(cd "$HERE/../../.." && pwd)"
+	REPO="$(cd "$HERE/../.." && pwd)"
 	OUT="${OUT:-$REPO/build-macos/tests}"
-	MLDR="${MACHO_MAP_DIR:-$HERE/../mldr}"
+	MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr-macos}"
 	mkdir -p "$OUT"
 	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 	cat > "$OUT/ent.plist" <<'PLIST'

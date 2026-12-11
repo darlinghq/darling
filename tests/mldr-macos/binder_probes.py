@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Mutation probes for the binder: for each check, remove it in a scratch copy of src/macos/mldr and
+"""Mutation probes for the binder: for each check, remove it in a scratch copy of src/startup/mldr-macos and
 require binder_run.sh to fail, and (for checks with a crafted input) to fail in the intended test.
 Run: python3 -I binder_probes.py [LABEL-SUBSTRING]   Scratch files go to $OUT/probe (default build-macos/tests/probe)."""
 import os
@@ -10,8 +10,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MLDR = os.path.join(HERE, "..", "mldr")
-OUT = os.environ.get("OUT", os.path.join(HERE, "..", "..", "..", "build-macos", "tests"))
+MLDR = os.path.join(HERE, "..", "..", "src", "startup", "mldr-macos")
+OUT = os.environ.get("OUT", os.path.join(HERE, "..", "..", "build-macos", "tests"))
 SCRATCH = os.path.join(OUT, "probe")
 
 # (file, die call to remove, test that must catch it)

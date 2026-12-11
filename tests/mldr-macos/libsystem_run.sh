@@ -4,9 +4,9 @@
 set -euo pipefail
 if [ -z "${HERE:-}" ]; then
 	HERE="$(cd "$(dirname "$0")" && pwd)"
-	REPO="$(cd "$HERE/../../.." && pwd)"
+	REPO="$(cd "$HERE/../.." && pwd)"
 	OUT="${OUT:-$REPO/build-macos/tests}"
-	MLDR="${MACHO_MAP_DIR:-$HERE/../mldr}"
+	MLDR="${MACHO_MAP_DIR:-$REPO/src/startup/mldr-macos}"
 	mkdir -p "$OUT"
 	[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 	SDK="$(xcrun --show-sdk-path)"
@@ -17,7 +17,7 @@ if [ -z "${HERE:-}" ]; then
 PLIST
 	LIBSYS_STANDALONE=1
 fi
-LIBSYS_DIR="${LIBSYS_DIR:-$HERE/../libsystem}"
+LIBSYS_DIR="${LIBSYS_DIR:-$REPO/src/startup/mldr-macos/libsystem}"
 DRIVER_SRC="${DRIVER_SRC:-$HERE/libsystem_driver.c}"
 
 # libsys_build VARIANT: dylib, guest hello, reference hello and launcher into $OUT/libsystem/VARIANT.
@@ -28,7 +28,7 @@ libsys_build() {
 	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$d" || return 1
 	[ -s "$d/libSystem.B.dylib" ] || return 1
 	# The guest links the real stub .tbd (our own text): ld64 records its install name.
-	cp "$HERE/../libsystem/libSystem.tbd" "$d/tbd/libSystem.tbd" || return 1
+	cp "$REPO/src/startup/mldr-macos/libsystem/libSystem.tbd" "$d/tbd/libSystem.tbd" || return 1
 	clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-headerpad,0x1000 \
 		-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$d/tbd" -lSystem "$HERE/libsystem_hello.c" -o "$d/hello" || return 1
 	# a guest whose dependency has no entry in the driver's table

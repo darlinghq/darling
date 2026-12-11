@@ -3,9 +3,9 @@
 # (mutation probes use a scratch copy). Output goes to $OUT (default build-macos/tests).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../../.." && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/tests}/gmem"
-SRC="${GMEM_DIR:-$HERE/../mldr}"
+SRC="${GMEM_DIR:-$REPO/src/startup/mldr-macos}"
 mkdir -p "$OUT"
 [ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 clang -arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -nostdlib -I"$SRC" -c "$SRC/gmem.c" -o "$OUT/gmem.o"

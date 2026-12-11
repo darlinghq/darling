@@ -5,7 +5,7 @@ Run with python3 -I. Exit 1 if the baseline fails or any mutant survives."""
 import os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MLDR = os.path.join(HERE, "..", "mldr")
+MLDR = os.path.join(HERE, "..", "..", "src", "startup", "mldr-macos")
 SRC = open(os.path.join(MLDR, "gmem.c")).read()
 
 # (name, old, new); old must occur exactly once
