@@ -6,7 +6,9 @@ set(DYLIB_CURRENT_VERSION "671.250.4")
 
 add_darling_library(vMisc SHARED
     src/libvMisc.c
+    src/vforce.c
 )
+target_compile_options(vMisc PRIVATE -O2)
 set_property(TARGET vMisc PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
 set_property(TARGET vMisc PROPERTY DYLIB_BUILD_NAME libvMisc.dylib)
 make_fat(vMisc)
