@@ -20,7 +20,7 @@ static void test_rows(void)
 	const struct cfm_adapter *qsort_ = cfm_adapter_find("StdCLib", "qsort"), *signal_ = cfm_adapter_find("StdCLib", "signal");
 	struct { const char *library, *name; unsigned param; } want[] = {
 		{ "StdCLib", "qsort", 3 }, { "StdCLib", "bsearch", 4 }, { "StdCLib", "atexit", 0 }, { "StdCLib", "signal", 1 },
-		{ "CarbonLib", "MPCreateTask", 0 }, { "ThreadsLib", "NewThread", 1 },
+		{ "CarbonLib", "MPCreateTask", 0 }, { "ThreadsLib", "NewThread", 1 }, { "CarbonLib", "NewThread", 1 },
 	};
 	unsigned i;
 
@@ -35,7 +35,9 @@ static void test_rows(void)
 		&& qsort_->flags == CFM_ADAPT_PLAIN && signal_->flags == CFM_ADAPT_SIGNAL_VALUES);
 	CHECK("a row is for one CFM library", cfm_adapter_find("CarbonLib", "qsort") == NULL
 		&& cfm_adapter_find("InterfaceLib", "MPCreateTask") == NULL && cfm_adapter_find("StdCLib", "MPCreateTask") == NULL
-		&& cfm_adapter_find("CarbonLib", "NewThread") == NULL);
+		&& cfm_adapter_find("InterfaceLib", "NewThread") == NULL);
+	CHECK("a function with rows for two libraries has two adapters", cfm_adapter_find("CarbonLib", "NewThread") != NULL
+		&& cfm_adapter_find("CarbonLib", "NewThread") != cfm_adapter_find("ThreadsLib", "NewThread"));
 	CHECK("and matches the whole name", cfm_adapter_find("StdCLib", "Qsort") == NULL && cfm_adapter_find("StdCLib", "qsor") == NULL
 		&& cfm_adapter_find("StdCLib", "qsort_r") == NULL && cfm_adapter_find("StdCLib", "") == NULL);
 }
@@ -44,11 +46,11 @@ static void test_rows(void)
    procedure pointer would convert a number, and a typo in a row would do it quietly */
 static void test_rows_are_flagged(void)
 {
-	static const char *const names[] = { "qsort", "bsearch", "atexit", "signal", "MPCreateTask", "NewThread" };
+	static const char *const names[] = { "qsort", "bsearch", "atexit", "signal", "MPCreateTask", "NewThread", "NewThread" };
 	unsigned i, param;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++) {
-		const struct cfm_adapter *a = cfm_adapter_find(i < 4 ? "StdCLib" : i == 4 ? "CarbonLib" : "ThreadsLib", names[i]);
+		const struct cfm_adapter *a = cfm_adapter_find(i < 4 ? "StdCLib" : i == 5 ? "ThreadsLib" : "CarbonLib", names[i]);
 
 		CHECK(names[i], a != NULL && !cfm_unadapted_callback(a->routine.library, names[i], &param)
 			&& cfm_unadapted_callback("NoSuchLib", names[i], &param) && param == a->param);
@@ -244,7 +246,7 @@ static void test_tables(void)
 	unsigned i;
 
 	CHECK("cfm_callbacks.inc is strictly sorted, as the search needs", cfm_callbacks_in_order());
-	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 6 && cfm_adapter_at(0) != NULL
+	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 7 && cfm_adapter_at(0) != NULL
 		&& cfm_adapter_at(cfm_adapter_count()) == NULL);
 	for (i = 0; i < cfm_adapter_count(); i++)
 		CHECK("a routine of an adapter finds its number again, and its parameter is a register an adapter sees",
@@ -276,6 +278,11 @@ static void test_other_rows(void)
 	a = row("ThreadsLib", "NewThread");
 	memset(args, 0, sizeof args); args[0] = 1; args[1] = VECTOR; args[2] = 0x99;
 	CHECK("NewThread converts its entry, from the images of ThreadsLib", a->routine.fn(&g.env, args, &r) == NULL
+		&& invoked.code == 0x50000060u && invoked.args[0] == 1 && cfm_upp_is_thunk(&g.upp, invoked.args[1])
+		&& invoked.args[2] == 0x99);
+	a = row("CarbonLib", "NewThread");
+	memset(args, 0, sizeof args); args[0] = 1; args[1] = VECTOR; args[2] = 0x99;
+	CHECK("and from the images of CarbonLib, which has the Thread Manager too", a->routine.fn(&g.env, args, &r) == NULL
 		&& invoked.code == 0x50000060u && invoked.args[0] == 1 && cfm_upp_is_thunk(&g.upp, invoked.args[1])
 		&& invoked.args[2] == 0x99);
 }

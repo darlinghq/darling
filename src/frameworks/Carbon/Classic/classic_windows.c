@@ -9,6 +9,8 @@
 
 #include "classic_be.h"
 #include "classic_glue.h"
+#include "classic_grafport.h"
+#include "classic_grafport_internal.h"
 #include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
@@ -139,7 +141,8 @@ int16_t classic_FindWindow(uint32_t where, void *window)
    application's resource chain, whose 68k code the Window Manager calls with the messages of "Defining Your Own Windows" (wDraw, wHit,
    wCalcRgns, wNew, wDispose, wGrow, wDrawGIcon). HIToolbox has the System's definitions (MacWindows.c); for the others it asks the resolver
    below (_HISetClassicWindowDefinitions), which loads the resource and gives a native function that calls the 68k code. Such a window is a
-   document window of the window system: the definition function draws no frame there (the window system frames its windows). */
+   document window of the window system, which frames it itself (the definition draws no frame there); on the classic screen the Window Manager
+   calls the definition to calculate the window's regions (wCalcRgns), draw its frame (wDraw) and say what part a point is in (wHit). */
 enum { WDEF_TYPE = 0x57444546, WDEF_POOL = 8, WDEF_PROC_INFO = 0x3BB0 };
 /* (the procInfo of a window definition function, by the rules of Inside Macintosh: PowerPC System Software, Mixed Mode Manager,
    "Procedure Information": Pascal stack, a 4-byte result, then 2-, 4-, 2- and 4-byte parameters) */
@@ -149,9 +152,11 @@ static uint32_t wdef_code[WDEF_POOL];  /* the 68k address of each pool entry's d
 
 static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t message, int32_t param)
 {
-	uint32_t args[4], result = 0;
+	uint32_t args[4], result = 0, port_was = 0;
 	const char *why;
 	void *storage;
+	struct classic_grafport *gp;
+	uint8_t *slot;
 
 	if (!wdef_env || !wdef_env->call68k)
 		return 0;
@@ -163,7 +168,17 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 	args[1] = cg_guest(wdef_env, storage);
 	args[2] = (uint32_t)(uint16_t)message;
 	args[3] = (uint32_t)param;
+	/* thePort is the port the Window Manager made current for the definition (the Window Manager port when it draws the frame, the
+	   window's own for its regions and size box), and what it was again afterwards */
+	gp = classic_grafport_active();
+	slot = gp ? gp->the_port_slot : NULL;
+	if (slot) {
+		port_was = classic_get32(slot);
+		classic_grafport_update_slot(gp);
+	}
 	why = wdef_env->call68k(wdef_env->call_ctx, wdef_code[n], WDEF_PROC_INFO, args, NULL, 0, &result);
+	if (slot)
+		classic_put32(slot, port_was);
 	if (why)
 		fprintf(stderr, "classic: the window definition function at 0x%08x did not run: %s\n", (unsigned)wdef_code[n], why);
 	return (int32_t)result;
