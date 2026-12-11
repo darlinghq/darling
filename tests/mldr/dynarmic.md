@@ -95,6 +95,10 @@ the guest sees CPU zero and NUMA node zero. Start Darling on an available
 nonzero host CPU with `taskset -c` to exercise the distinction. Expect
 status 51.
 
+Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
+commands. It checks wall-clock time, the optional timezone result pointer,
+and rejection of an unmapped output. Expect status 59.
+
 ## Mach RPC replies
 
 Assemble and link `dynarmic-sendto-guest.S` using the static smoke commands.
