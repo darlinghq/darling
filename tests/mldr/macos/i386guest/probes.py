@@ -41,7 +41,7 @@ M = [
  ("binder: rebase scaled skip uses 8-byte slots", "binder", "case 0x40: off += (uint64_t)imm * psize(img);", "case 0x40: off += (uint64_t)imm * 8;"),
  ("binder: bind scaled skip uses 8-byte slots", "binder", "case 0xb0: skip = (uint64_t)imm * psize(img); break;", "case 0xb0: skip = (uint64_t)imm * 8; break;"),
  ("binder: stride assumes 8-byte slots", "binder", "__builtin_add_overflow(skip, psize(img), &step)", "__builtin_add_overflow(skip, 8, &step)"),
- ("binder: 4-byte alignment not checked", "binder", '\tif (!text && w == 4 && (off & 3)) die_kind(kind, "target not 4-byte aligned");\n', ""),
+ ("binder: 4-byte alignment not checked", "binder", '(off & (w - 1))) die_kind(kind, w == 8 ? "target not 8-byte aligned" : "target not 4-byte aligned");', "(off & (w - 1))) (void)0;"),
  ("binder: slot size check relaxed to one byte", "binder", "s->vmsize - off < w", "s->vmsize - off < 1"),
  ("binder: bound address above 32 bits not refused", "binder", '\t\tif (v >> 32) die_kind("bind", "bound address does not fit 32 bits");\n', ""),
  ("binder: failure exits 1, not the harness status", "binder", "sys_exit(macho_die_status);", "sys_exit(1);"),

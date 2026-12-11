@@ -26,7 +26,7 @@ CHECKS = [
     ("binder.c", 'die_kind(kind, "target segment is not mapped")', "bind_pagezero"),
     ("binder.c", 'die_kind(kind, "target outside segment")', "bind_offset"),
     ("binder.c", 'die_kind(kind, "target segment not writable")', "bind_ro"),
-    ("binder.c", 'die_kind(kind, "target not 8-byte aligned")', "bind_unaligned"),
+    ("binder.c", 'die_kind(kind, w == 8 ? "target not 8-byte aligned" : "target not 4-byte aligned")', "bind_unaligned"),
     ("binder.c", 'die_kind(kind, "run overflows")', "bind_run_wrap"),
     ("binder.c", 'die_kind("bind", "dylib symbol name unterminated")', "sym_unterminated"),
     ("binder.c", 'die_kind("bind", "sleb128 overflow")', "sleb_overflow"),
