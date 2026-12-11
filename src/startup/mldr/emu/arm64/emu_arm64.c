@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/futex.h>
+#include <linux/limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -842,6 +843,36 @@ static long exec_guest(const uint64_t* x)
 	return result;
 }
 
+static long file_getxattr(const uint64_t* x)
+{
+	char path[PATH_MAX], name[XATTR_NAME_MAX + 1];
+	const bool by_fd = x[8] == 10;
+	int error = emu_arm64_vm_read_string(&guest_vm, x[1], name, sizeof(name));
+	if (error)
+		return error == -ENAMETOOLONG ? -ERANGE : error;
+	if (!by_fd) {
+		error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
+		if (error)
+			return error;
+	}
+
+	const size_t size = x[3] > XATTR_SIZE_MAX ? XATTR_SIZE_MAX : x[3];
+	void* value = size ? malloc(size) : NULL;
+	if (size && !value)
+		return -ENOMEM;
+	long result;
+	if (by_fd)
+		result = io_result(fgetxattr((int)x[0], name, value, size));
+	else if (x[8] == 9)
+		result = io_result(lgetxattr(path, name, value, size));
+	else
+		result = io_result(getxattr(path, name, value, size));
+	if (size && result > 0 && !emu_arm64_vm_write(&guest_vm, x[2], value, result))
+		result = -EFAULT;
+	free(value);
+	return result;
+}
+
 static long linux_syscall(struct darling_emu_arm64_state* state)
 {
 	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
@@ -850,24 +881,10 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	if (elfcalls && x[8] >= ELFCALL_BASE && x[8] - ELFCALL_BASE < ELFCALL_COUNT)
 		return dispatch_elfcall(x[8] - ELFCALL_BASE, state);
 	switch (x[8]) {
-	case 8: { // getxattr
-		char path[PATH_MAX], name[PATH_MAX];
-		int error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
-		if (!error)
-			error = emu_arm64_vm_read_string(&guest_vm, x[1], name, sizeof(name));
-		if (error)
-			return error;
-		if (!emu_arm64_vm_access(&guest_vm, x[2], x[3], PROT_WRITE))
-			return -EFAULT;
-		void* buffer = x[3] ? malloc(x[3]) : NULL;
-		if (x[3] && !buffer)
-			return -ENOMEM;
-		long result = io_result(getxattr(path, name, buffer, x[3]));
-		if (x[3] && result > 0 && !emu_arm64_vm_write(&guest_vm, x[2], buffer, result))
-			result = -EFAULT;
-		free(buffer);
-		return result;
-	}
+	case 8: // getxattr
+	case 9: // lgetxattr
+	case 10: // fgetxattr
+		return file_getxattr(x);
 	case 24: // dup3
 		return io_result(syscall(SYS_dup3, (int)x[0], (int)x[1], (int)x[2]));
 	case 25: // fcntl
