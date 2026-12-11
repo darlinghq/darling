@@ -20,8 +20,12 @@
 CLASSIC_LATE(void *, NewWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
-CLASSIC_LATE_VOID(CloseWindow, (void *window), (window))
+CLASSIC_LATE(void *, NewCWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
+CLASSIC_LATE(void *, GetNewCWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
+CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
+CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
@@ -42,9 +46,20 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon };
+
 static void *register_window(void *storage, void *window)
 {
-	return classic_alias_add(storage, window);
+	void *app;
+
+	classic_alias_set_ops(&ops);
+	app = classic_alias_add(storage, window);
+
+	if (window && !app) {
+		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");
+		DisposeWindow(window);
+	}
+	return app;
 }
 
 static void forget(void *window)
@@ -52,40 +67,60 @@ static void forget(void *window)
 	classic_alias_remove(window);
 }
 
-/* The storage of the window that NewWindow or GetNewWindow is making: the window's definition function gets its wNew message before the
-   window is in the table */
+/* The storage of the window that a creator is making: the window's definition function gets its wNew message before the window is in the
+   table. NewWindow, GetNewWindow, NewCWindow and GetNewCWindow all make their window through the same resolver and definition function. */
 static void *storage_in_making;
+
+static void *making(void *storage)
+{
+	storage_in_making = storage;
+	return storage;
+}
+
+static void *made(void *storage, void *window)
+{
+	storage_in_making = NULL;
+	return register_window(storage, window);
+}
 
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
-	void *window;
-
-	storage_in_making = storage;
-	window = NewWindow(storage, bounds, title, visible, proc, behind, go_away, ref_con);
-	storage_in_making = NULL;
-	return register_window(storage, window);
+	return made(storage, NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con));
 }
 
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 {
-	void *window;
-
-	storage_in_making = storage;
-	window = GetNewWindow(id, storage, behind);
-	storage_in_making = NULL;
-	return register_window(storage, window);
+	return made(storage, GetNewWindow(id, making(storage), behind));
 }
 
+void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	return made(storage, NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con));
+}
+
+void *classic_GetNewCWindow(int16_t id, void *storage, void *behind)
+{
+	return made(storage, GetNewCWindow(id, making(storage), behind));
+}
+
+/* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
+   entry goes after the disposal. */
+static void dispose_and_forget(void *window)
+{
+	DisposeWindow(window);
+	forget(window);
+}
+
+/* Darling has no CloseWindow: its window is one record that the window system owns, so closing it is disposing of it, and the application's
+   own storage, which Darling never owned, is left as the application had it: readable, and no longer a window. */
 void classic_CloseWindow(void *window)
 {
-	forget(window);
-	CloseWindow(window);
+	dispose_and_forget(window);
 }
 
 void classic_DisposeWindow(void *window)
 {
-	forget(window);
-	DisposeWindow(window);
+	dispose_and_forget(window);
 }
 
 /* an event record: what (2 bytes), message (4 bytes), ...; an update or activate event's message is the window */
