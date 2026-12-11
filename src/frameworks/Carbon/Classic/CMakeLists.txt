@@ -53,7 +53,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_files.h classic_pack6.h CarbonCore/StringCompare.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_files.h classic_pack6.h CarbonCore/StringCompare.h classic_windows.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -261,6 +261,15 @@ target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedan
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+# Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
+add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
+target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
+# the test makes the table's allocation fail, and checks that the table's lock is held while it grows
+target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -pthread)
+target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_windows PRIVATE classic_glue)
+add_test(NAME classic_windows COMMAND test_classic_windows)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
 # (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
