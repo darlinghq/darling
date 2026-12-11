@@ -37,7 +37,7 @@ on macOS 26.1.
 
 | Item | Source | Licence |
 |---|---|---|
-| `dolphin-ppc-darwin.patch` | patch for darlinghq/darling-dolphin-ppc at 0257b60c (Dolphin's PPC cores), fetched by `run.sh`, not vendored | GPL-2.0-or-later (the patch is ours, same licence as the files it changes) |
+| `dolphin-ppc-darwin.patch` | patch for darlinghq/darling-dolphin-ppc at 2abecd8f (Dolphin's PPC cores), fetched by `run.sh`, not vendored | GPL-2.0-or-later (the patch is ours, same licence as the files it changes) |
 | `darwin_ppc.cpp` | derived from Darling's `emu/ppc/backend/darling_ppc.cpp` (Lubos Dolezel); the parts common to both are in `emu/ppc/backend/darling_ppc_common.h`, which both include | GPL-3.0-or-later |
 | `ppc_host.c`, `mkguest.py`, `CMakeLists.txt`, `run.sh` | written for this fork, from the public PowerPC and Mach-O file formats | GPL-3.0-only |
 
