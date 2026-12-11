@@ -230,6 +230,7 @@ void QDPortMoveOrigin(struct QDPort *port, short dh, short dv)
 		OffsetRgn(port->visRgn, dh, dv);
 	if (port->dirtyRgn)
 		OffsetRgn(port->dirtyRgn, dh, dv);
+	QDPortSyncBitMapView(port); // (the BitMap of a GrafPort window follows the bounds)
 }
 
 void SetOrigin(short h, short v)
@@ -257,6 +258,7 @@ void MovePortTo(short leftGlobal, short topGlobal)
 	p->pixMap.bounds.top = (short) (p->portRect.top - topGlobal);
 	p->pixMap.bounds.right = (short) (p->pixMap.bounds.left + width);
 	p->pixMap.bounds.bottom = (short) (p->pixMap.bounds.top + height);
+	QDPortSyncBitMapView(p);
 }
 
 // Only the port rectangle changes: neither the visible region nor the drawable area do (observed black-box, tests/src/qd_port_state.c).

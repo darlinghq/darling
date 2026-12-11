@@ -1469,6 +1469,7 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 	p->rowBytes = rowBytes;
 	p->pixMap = target.pixMap;
 	p->pixMap.rowBytes = (short) (0x8000 | (rowBytes & 0x3FFF));
+	QDPortSyncBitMapView(p);
 	if (wasMapped)
 		QDPortUpdateScreenMapping(p);
 	return true;
