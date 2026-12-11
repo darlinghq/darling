@@ -168,8 +168,42 @@ static void test_syscall_buffers(size_t page)
 	emu_arm64_vm_destroy(&vm);
 }
 
+static void test_anonymous_placement(void)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	const size_t page = EMU_ARM64_PAGE_SIZE;
+	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	const long first = emu_arm64_vm_map(&vm, 0, page, PROT_READ | PROT_WRITE, flags, -1, 0);
+	CHECK(first > 0 && (uint64_t)first < EMU_ARM64_ANON_LIMIT);
+	CHECK(((uintptr_t)first & (page - 1)) == 0);
+	const uint64_t marker = UINT64_C(0x7f61726d36347f00);
+	CHECK(emu_arm64_vm_write(&vm, first, &marker, sizeof(marker)));
+
+	const long other = emu_arm64_vm_map(&vm, first, page, PROT_READ | PROT_WRITE, flags, -1, 0);
+	CHECK(other > 0 && other != first && (uint64_t)other < EMU_ARM64_ANON_LIMIT);
+	CHECK(((uintptr_t)other & (page - 1)) == 0);
+	uint64_t saved = 0;
+	CHECK(emu_arm64_vm_read(&vm, first, &saved, sizeof(saved), false) && saved == marker);
+
+	CHECK(emu_arm64_vm_unmap(&vm, first, page) == 0);
+	CHECK(emu_arm64_vm_map(&vm, first, page, PROT_READ, flags, -1, 0) == first);
+	CHECK(emu_arm64_vm_unmap(&vm, first, page) == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, other, page) == 0);
+
+	uint64_t* native = mmap(NULL, page, PROT_READ | PROT_WRITE, flags, -1, 0);
+	CHECK(native != MAP_FAILED);
+	*native = marker;
+	const long relocated = emu_arm64_vm_map(&vm, (uintptr_t)native, page, PROT_READ, flags, -1, 0);
+	CHECK(relocated > 0 && (uintptr_t)relocated != (uintptr_t)native);
+	CHECK((uint64_t)relocated < EMU_ARM64_ANON_LIMIT && *native == marker);
+	CHECK(emu_arm64_vm_unmap(&vm, relocated, page) == 0);
+	CHECK(munmap(native, page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
 int main(void)
 {
+	test_anonymous_placement();
 	struct invalidation event = {0};
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
 	vm.invalidate = invalidate;
