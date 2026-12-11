@@ -27,6 +27,7 @@ struct sc {
 	struct eng e;
 	struct classic_launch l;
 	struct classic_mem mem;
+	struct classic_seg seg;  /* CODE 3, whose code is the work region from APP */
 	char *msg;
 	size_t msglen;
 	int failed_before;
@@ -97,6 +98,9 @@ static int setup(struct sc *s, enum classic_model model)
 		return 0;
 	}
 	s->failed_before = failures;
+	s->seg = (struct classic_seg){ .id = 3, .loaded = 1, .address = APP(s) - 4, .length = 0x1000 };
+	s->l.seg.segs = &s->seg;
+	s->l.seg.nsegs = 1;
 	s->l.model = model;
 	s->l.img = s->e.img;
 	s->l.env = (struct classic_glue_env){ .base = NULL, .lowmem = s->e.img.lowmem.address };
@@ -134,6 +138,11 @@ static const struct classic_stub *stub_where(const struct sc *s, int (*pred)(con
 	return NULL;
 }
 
+static int is_todo_os(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_OS && st->name != NULL && st->status != CLASSIC_STATUS_CLASSIC && st->status != CLASSIC_STATUS_DARLING;
+}
+
 static int is_todo_toolbox(const struct classic_stub *st)
 {
 	return st->kind == CLASSIC_STUB_TOOLBOX && st->status == CLASSIC_STATUS_TODO && st->name != NULL;
@@ -145,6 +154,7 @@ static void check_model(enum classic_model model, const char *label)
 	char what[160];
 	const struct classic_stub *todo;
 	uint32_t at;
+	char want[64];
 
 	/* a return from the entry point is an exit */
 	if (setup(&s, model)) {
@@ -183,7 +193,8 @@ static void check_model(enum classic_model model, const char *label)
 	if (setup(&s, model)) {
 		PUT(&s, APP(&s), 0x4E72, 0x2000);  /* STOP #0x2000 */
 		snprintf(what, sizeof what, "%s: STOP ends the run with a report", label);
-		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "STOP with nothing to wake it"));
+		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "STOP with nothing to wake it")
+			&& said(&s, "(CODE 3:0x0004)"));
 	}
 	teardown(&s);
 
@@ -191,7 +202,18 @@ static void check_model(enum classic_model model, const char *label)
 	if (setup(&s, model)) {
 		PUT(&s, APP(&s), 0x3039, 0x00F8, 0x0000);  /* MOVE.W (0x00F80000).L,D0 */
 		snprintf(what, sizeof what, "%s: a memory fault ends the run with its address, size and direction", label);
-		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "memory fault accessing 0x00f80000 (read, 2 bytes)"));
+		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "memory fault accessing 0x00f80000 (read, 2 bytes)")
+			&& said(&s, "(CODE 3:0x0000)"));
+	}
+	teardown(&s);
+
+	/* the same fault outside any loaded segment gives the raw address */
+	if (setup(&s, model)) {
+		s.l.seg.nsegs = 0;
+		PUT(&s, APP(&s), 0x3039, 0x00F8, 0x0000);
+		snprintf(what, sizeof what, "%s: a fault outside every loaded segment reports the address only", label);
+		snprintf(want, sizeof want, "at pc 0x%08x\n", APP(&s));
+		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, want) && !said(&s, "CODE"));
 	}
 	teardown(&s);
 
@@ -200,9 +222,85 @@ static void check_model(enum classic_model model, const char *label)
 		todo = stub_where(&s, is_todo_toolbox);
 		CHECK("a trap of status todo exists", todo != NULL);
 		if (todo) {
-			PUT(&s, APP(&s), todo->word, 0x4E75);
-			snprintf(what, sizeof what, "%s: a trap nothing serves ends the run and names the trap", label);
-			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && said(&s, todo->name));
+			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);  /* NOP; the trap */
+			snprintf(what, sizeof what, "%s: a Toolbox trap nothing serves ends the run, naming the trap and where it was executed", label);
+			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && said(&s, todo->name)
+				&& said(&s, "(CODE 3:0x0002)"));
+		}
+	}
+	teardown(&s);
+
+	/* an OS trap reaches its stub from the dispatcher, whose saved registers are between the stub and the trap's return address */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_os);
+		CHECK("an OS trap that nothing serves exists", todo != NULL);
+		if (todo) {
+			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);
+			snprintf(what, sizeof what, "%s: an OS trap nothing serves ends the run, naming the trap and where it was executed", label);
+			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && said(&s, todo->name)
+				&& said(&s, "(CODE 3:0x0002)"));
+		}
+	}
+	teardown(&s);
+
+	/* a stub reached by a JSR has no trap word before its return address: the report must not invent a site */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_toolbox);
+		if (todo) {
+			uint32_t at = classic_stub_address(&s.e.img, (uint32_t)(todo - s.e.img.stubs));
+
+			PUT(&s, APP(&s), 0x4E71, 0x4EB9, HI(at), LO(at), 0x4E75);  /* NOP; JSR stub; RTS */
+			snprintf(what, sizeof what, "%s: a stub entered by a JSR reports its own pc, not a call site", label);
+			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && said(&s, "stub pc 0x") && !said(&s, "(CODE"));
+		}
+	}
+	teardown(&s);
+
+	/* code that is in guest memory but in no loaded CODE segment (a resource such as an MDEF, a routine in the heap) still reports its site */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_toolbox);
+		if (todo) {
+			uint32_t at = s.e.img.stack.address + 0x100;
+			uint8_t *p = classic_image_at(&s.e.img, at, 6);
+
+			CHECK("the stack region holds the test routine", p != NULL);
+			if (p) {
+				classic_put16(p, 0x4E71);  /* NOP; the trap; RTS */
+				classic_put16(p + 2, todo->word);
+				classic_put16(p + 4, 0x4E75);
+				snprintf(what, sizeof what, "%s: a trap executed outside every loaded segment still reports its address", label);
+				snprintf(want, sizeof want, "(pc 0x%08x)", at + 2);
+				CHECK(what, run_at(&s, at) == CLASSIC_EXIT_FAILURE && said(&s, want) && !said(&s, "CODE") && !said(&s, "stub pc"));
+			}
+		}
+	}
+	teardown(&s);
+
+	/* a routine in a 24-bit application's zone (a resource such as an MDEF, a heap routine) is neither in the image nor in a segment */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_toolbox);
+		if (todo) {
+			struct classic_host h = { .ctx = &s.e.host, .map = real_map, .warn = real_warn };
+			uint8_t *zone_host;
+			uint32_t zone_at, at;
+
+			CHECK("the zone maps", h.map(h.ctx, 0x8000, &zone_host, &zone_at)
+				&& classic_zone_init(&s.l.mem.zone_store, &s.l.env, zone_at, 0x8000, 0x8000));
+			s.l.mem.zone = &s.l.mem.zone_store;
+			at = classic_zone_new_ptr(s.l.mem.zone, 16, 1);
+			CHECK("the zone holds the test routine", at != 0);
+			if (at) {
+				uint8_t *p = cg_host(&s.l.env, at);
+
+				classic_put16(p, 0x4E71);  /* NOP; the trap; RTS */
+				classic_put16(p + 2, todo->word);
+				classic_put16(p + 4, 0x4E75);
+				snprintf(what, sizeof what, "%s: a trap executed from the application's zone still reports its address", label);
+				snprintf(want, sizeof want, "(pc 0x%08x)", at + 2);
+				CHECK(what, run_at(&s, at) == CLASSIC_EXIT_FAILURE && said(&s, want) && !said(&s, "stub pc"));
+			}
+			classic_zone_free(&s.l.mem.zone_store);
+			s.l.mem.zone = NULL;
 		}
 	}
 	teardown(&s);
