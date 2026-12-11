@@ -87,6 +87,27 @@ bool emu_arm64_signal_set_mask(struct emu_arm64_signals* thread, uint64_t mask)
 	return syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_mask, NULL, sizeof(host_mask)) == 0;
 }
 
+bool emu_arm64_signal_fork_lock(void)
+{
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return false;
+	pthread_mutex_lock(&actions_lock);
+	return true;
+}
+
+void emu_arm64_signal_fork_finish(struct emu_arm64_signals* thread, bool child)
+{
+	if (child) {
+		actions_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+		atomic_store(&thread->captured, 0);
+	} else {
+		pthread_mutex_unlock(&actions_lock);
+	}
+	if (!emu_arm64_signal_set_mask(thread, thread->mask))
+		_exit(1);
+}
+
 long emu_arm64_signal_procmask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	int how, uintptr_t new_mask, uintptr_t old_mask, size_t mask_size)
 {

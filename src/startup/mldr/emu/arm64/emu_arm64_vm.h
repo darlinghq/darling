@@ -15,9 +15,14 @@
 #include "emu_arm64_backend.h"
 
 #define EMU_ARM64_PAGE_SIZE 16384UL
+// Preferred range for anonymous mappings without a usable hint. The upper
+// bound matches the default non-extended iPhoneOS ARM64 Mach VM limit.
+#define EMU_ARM64_ANON_BASE UINT64_C(0x200000000)
+#define EMU_ARM64_ANON_LIMIT UINT64_C(0xfc0000000)
 
 struct emu_arm64_region;
 struct emu_arm64_waiter;
+struct iovec;
 
 struct emu_arm64_vm {
 	pthread_rwlock_t lock;
@@ -27,6 +32,7 @@ struct emu_arm64_vm {
 	struct emu_arm64_region* regions;
 	size_t count;
 	size_t capacity;
+	uintptr_t next_anonymous;
 	void (*invalidate)(void* context, uint64_t address, size_t size);
 	void* context;
 };
@@ -38,6 +44,10 @@ struct emu_arm64_vm {
 void emu_arm64_vm_destroy(struct emu_arm64_vm* vm);
 bool emu_arm64_vm_register(struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot);
 
+// Pin the mappings and futex registry across the host fork.
+void emu_arm64_vm_fork_lock(struct emu_arm64_vm* vm);
+void emu_arm64_vm_fork_finish(struct emu_arm64_vm* vm, bool child);
+
 // Access checks are snapshots. Use the copy operations when address-space
 // changes can run concurrently with the memory access itself.
 bool emu_arm64_vm_access(struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot);
@@ -45,6 +55,8 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 // Copies a NUL-terminated guest string or returns a negative Linux errno.
 int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity);
 bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size);
+long emu_arm64_vm_read_vectors(struct emu_arm64_vm* vm, const struct iovec* local, size_t local_count,
+	const struct iovec* remote, size_t remote_count, size_t limit);
 struct emu_arm64_vm_output {
 	uintptr_t address;
 	const void* data;
@@ -55,7 +67,7 @@ struct emu_arm64_vm_output {
 bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
 	size_t count);
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
-	const void* expected, const void* replacement, size_t size);
+	void* expected, const void* replacement, size_t size);
 
 // Only the wait keeps a reference to the mapping across a blocking syscall.
 long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,

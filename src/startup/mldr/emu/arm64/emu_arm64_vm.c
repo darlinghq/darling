@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 struct emu_arm64_region {
@@ -109,17 +110,23 @@ static bool register_locked(struct emu_arm64_vm* vm, uintptr_t start, size_t siz
 	return true;
 }
 
-static bool access_locked(const struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
+static size_t accessible_prefix(const struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot)
 {
-	if (size > UINTPTR_MAX - address)
-		return false;
-	const uintptr_t end = address + size;
+	if (size > UINTPTR_MAX - start)
+		return 0;
+	uintptr_t address = start;
+	const uintptr_t end = start + size;
 	for (size_t i = first_overlap(vm, address); address < end; ++i) {
 		if (i == vm->count || vm->regions[i].start > address || (vm->regions[i].prot & prot) != prot)
-			return false;
+			return address - start;
 		address = vm->regions[i].end;
 	}
-	return true;
+	return size;
+}
+
+static bool access_locked(const struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
+{
+	return accessible_prefix(vm, address, size, prot) == size;
 }
 
 static bool page_span(uintptr_t start, size_t* size)
@@ -176,6 +183,75 @@ static void* map_aligned(uintptr_t addr, size_t size, int prot, int flags, int f
 	return mapped;
 }
 
+static void* map_exact(uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset)
+{
+	void* mapped = mmap((void*)addr, size, prot, flags, fd, offset);
+	if (mapped != MAP_FAILED && (uintptr_t)mapped != addr) {
+		munmap(mapped, size);
+		errno = EEXIST;
+		return MAP_FAILED;
+	}
+	return mapped;
+}
+
+static uintptr_t anonymous_start(void)
+{
+	uint64_t random;
+	if (syscall(SYS_getrandom, &random, sizeof(random), 0) != (long)sizeof(random))
+		random = (uintptr_t)&random;
+	const uintptr_t slots = (EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) / EMU_ARM64_PAGE_SIZE;
+	return EMU_ARM64_ANON_BASE + (random % slots) * EMU_ARM64_PAGE_SIZE;
+}
+
+static void* map_anonymous_locked(struct emu_arm64_vm* vm, uintptr_t hint, size_t size,
+	int prot, int flags, int fd, off_t offset)
+{
+	const uintptr_t mask = EMU_ARM64_PAGE_SIZE - 1;
+	const uintptr_t requested = hint & ~mask;
+	const int exact = flags | MAP_FIXED_NOREPLACE;
+	if (requested && size <= UINTPTR_MAX - requested) {
+		void* mapped = map_exact(requested, size, prot, exact, fd, offset);
+		if (mapped != MAP_FAILED)
+			return mapped;
+	}
+
+	// A Linux hint that collides may land in the host's high address range.
+	// Prefer free space in the guest range on both unhinted and colliding
+	// anonymous requests. Keep the final reservation atomic with host mmap.
+	if (size <= EMU_ARM64_ANON_LIMIT - EMU_ARM64_ANON_BASE) {
+		const uintptr_t origin = vm->next_anonymous ? vm->next_anonymous : anonymous_start();
+		uintptr_t start = origin;
+		uintptr_t limit = EMU_ARM64_ANON_LIMIT;
+		bool wrapped = false;
+		for (unsigned collisions = 0; collisions < 64; ) {
+			if (start > limit - size) {
+				if (wrapped || origin - EMU_ARM64_ANON_BASE < size)
+					break;
+				start = EMU_ARM64_ANON_BASE;
+				limit = origin;
+				wrapped = true;
+			}
+			const size_t index = first_overlap(vm, start);
+			if (index < vm->count && vm->regions[index].start < start + size) {
+				const uintptr_t end = vm->regions[index].end;
+				start = end < limit ? (end + mask) & ~mask : limit;
+				continue;
+			}
+			void* mapped = map_exact(start, size, prot, exact, fd, offset);
+			if (mapped != MAP_FAILED) {
+				vm->next_anonymous = (start + size + mask) & ~mask;
+				return mapped;
+			}
+			if (errno != EEXIST)
+				break;
+			// The gap contains a host mapping that is outside the guest table.
+			start = (start + size + mask) & ~mask;
+			++collisions;
+		}
+	}
+	return map_aligned(hint, size, prot, flags, fd, offset);
+}
+
 static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset)
 {
 	const int fixed = flags & (MAP_FIXED | MAP_FIXED_NOREPLACE);
@@ -195,11 +271,9 @@ static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int
 			(replace_owned ? MAP_FIXED : MAP_FIXED_NOREPLACE);
 		if (replace_owned)
 			cancel_waiters(vm, addr, size);
-		mapped = mmap((void*)addr, size, host_prot(prot), host_flags, fd, offset);
-		if (mapped != MAP_FAILED && (uintptr_t)mapped != addr) {
-			munmap(mapped, size);
-			return -EEXIST;
-		}
+		mapped = map_exact(addr, size, host_prot(prot), host_flags, fd, offset);
+	} else if (flags & MAP_ANONYMOUS) {
+		mapped = map_anonymous_locked(vm, addr, size, host_prot(prot), flags, fd, offset);
 	} else {
 		mapped = map_aligned(addr, size, host_prot(prot), flags, fd, offset);
 	}
@@ -261,6 +335,26 @@ static void unlock_vm(struct emu_arm64_vm* vm)
 		abort();
 }
 
+void emu_arm64_vm_fork_lock(struct emu_arm64_vm* vm)
+{
+	lock_vm(vm, true);
+	pthread_mutex_lock(&vm->wait_lock);
+}
+
+void emu_arm64_vm_fork_finish(struct emu_arm64_vm* vm, bool child)
+{
+	if (child) {
+		// Futex waiters belong to the parent threads; mappings are inherited.
+		vm->waiters = NULL;
+		vm->wait_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+		vm->wait_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+		vm->lock = (pthread_rwlock_t)PTHREAD_RWLOCK_INITIALIZER;
+		return;
+	}
+	pthread_mutex_unlock(&vm->wait_lock);
+	unlock_vm(vm);
+}
+
 void emu_arm64_vm_destroy(struct emu_arm64_vm* vm)
 {
 	free(vm->regions);
@@ -295,6 +389,60 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 		memcpy(data, (const void*)address, size);
 	unlock_vm(vm);
 	return allowed;
+}
+
+long emu_arm64_vm_read_vectors(struct emu_arm64_vm* vm, const struct iovec* local, size_t local_count,
+	const struct iovec* remote, size_t remote_count, size_t limit)
+{
+	size_t li = 0, ri = 0, lo = 0, ro = 0;
+	long copied = 0;
+	lock_vm(vm, true);
+	while (li < local_count && ri < remote_count && limit) {
+		const size_t local_remaining = local[li].iov_len - lo;
+		const size_t remote_remaining = remote[ri].iov_len - ro;
+		if (!local_remaining) {
+			++li;
+			lo = 0;
+			continue;
+		}
+		if (!remote_remaining) {
+			++ri;
+			ro = 0;
+			continue;
+		}
+		size_t size = local_remaining < remote_remaining ? local_remaining : remote_remaining;
+		if (size > limit)
+			size = limit;
+		const uintptr_t destination = (uintptr_t)local[li].iov_base + lo;
+		const uintptr_t source = (uintptr_t)remote[ri].iov_base + ro;
+		const size_t writable = accessible_prefix(vm, destination, size, PROT_WRITE);
+		const size_t readable = accessible_prefix(vm, source, size, PROT_READ);
+		const size_t available = writable < readable ? writable : readable;
+		if (!available) {
+			if (!copied)
+				copied = -EFAULT;
+			break;
+		}
+
+		// Keep the checked guest mappings installed for the duration of the
+		// kernel copy. It can still fault on the backing store after the check.
+		const struct iovec dst = {(void*)destination, available};
+		const struct iovec src = {(void*)source, available};
+		const long result = syscall(SYS_process_vm_readv, getpid(), &dst, 1UL, &src, 1UL, 0UL);
+		if (result < 0) {
+			if (!copied)
+				copied = -errno;
+			break;
+		}
+		copied += result;
+		if ((size_t)result < size)
+			break;
+		limit -= size;
+		lo += size;
+		ro += size;
+	}
+	unlock_vm(vm);
+	return copied;
 }
 
 int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity)
@@ -345,7 +493,7 @@ bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* 
 }
 
 static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm* vm, uintptr_t address,
-	const void* expected, const void* replacement, size_t size)
+	void* expected, const void* replacement, size_t size)
 {
 	if (!size || (address & (size - 1)) || !access_locked(vm, address, size, PROT_READ | PROT_WRITE))
 		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
@@ -353,8 +501,11 @@ static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm
 		type old_value, new_value; \
 		memcpy(&old_value, expected, sizeof(type)); \
 		memcpy(&new_value, replacement, sizeof(type)); \
-		return __atomic_compare_exchange_n((type*)address, &old_value, new_value, false, \
-			__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? DARLING_EMU_ARM64_EXCHANGED : DARLING_EMU_ARM64_MISMATCH; \
+		if (__atomic_compare_exchange_n((type*)address, &old_value, new_value, false, \
+			__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) \
+			return DARLING_EMU_ARM64_EXCHANGED; \
+		memcpy(expected, &old_value, sizeof(type)); \
+		return DARLING_EMU_ARM64_MISMATCH; \
 	} while (0)
 	switch (size) {
 	case 1: EXCHANGE(uint8_t);
@@ -368,7 +519,7 @@ static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm
 }
 
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
-	const void* expected, const void* replacement, size_t size)
+	void* expected, const void* replacement, size_t size)
 {
 	lock_vm(vm, true);
 	const enum darling_emu_arm64_exchange result = exchange_locked(vm, address, expected, replacement, size);
