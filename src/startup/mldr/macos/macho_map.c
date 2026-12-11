@@ -292,6 +292,7 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 	int have_main = 0;
 	for (size_t i = 0; i < sizeof(*img); i++) ((char *)img)[i] = 0;
 	img->host_base = host_base;
+	img->arch = arch;
 	img->slide = pick_slide(arch, &mh, p, end);
 	uint64_t exec_lo[MAX_RANGES], exec_hi[MAX_RANGES];
 	int nexec = 0;

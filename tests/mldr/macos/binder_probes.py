@@ -63,7 +63,7 @@ BEHAVIOUR = [
     ("binder.c", "*where = v + (uint64_t)addend;", "*where = *where;"),
     ("binder.c", "*where = v + (uint64_t)addend;", "*where = v;"),
     ("binder.c", "(s->flags & SG_READ_ONLY)", "0"),
-    ("binder.c", "s->prot & ~PROT_WRITE", "s->prot"),
+    ("binder.c", "(long)len, s->prot & ~PROT_WRITE", "(long)len, s->prot"),
     ("binder.c", "img->deps[ord - 1]", "img->deps[ord]"),
     ("binder.c", "libs[i]->id[0] && ", ""),
     ("binder.c", "ord > img->ndeps)", "ord > img->ndeps + 1)"),
