@@ -111,7 +111,7 @@ neg "dependency without a table entry" "no mapping for dependency /usr/lib/libot
 neg "--alarm 0" "--alarm wants 1 to 3600 seconds" --alarm 0 "$G/hello"
 neg "--alarm not a number" "--alarm wants 1 to 3600 seconds" --alarm x "$G/hello"
 neg "i386 mode refuses an x86_64 guest" "not a Mach-O for this architecture" --mode i386 "$G/hello"
-neg "--libsystem with a flat guest" "--libsystem is for x86_64 Mach-O guests only" --libsystem "$LIB" "$OUT/in.txt"
+neg "--libsystem with a flat guest" "--libsystem is for Mach-O guests only" --libsystem "$LIB" "$OUT/in.txt"
 nm_expect() { # mode, rc, stderr substring; stdout must stay empty; more arguments go to the guest
 	local mode="$1" erc="$2" want="$3"
 	shift 3
