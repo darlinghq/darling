@@ -1000,6 +1000,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		free(buffer);
 		return result;
 	}
+	case 24: // dup3
+		return io_result(syscall(SYS_dup3, (int)x[0], (int)x[1], (int)x[2]));
 	case 19: // eventfd2
 		return io_result(syscall(SYS_eventfd2, (unsigned int)x[0], (int)x[1]));
 	case 20: // epoll_create1
