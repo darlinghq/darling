@@ -3,7 +3,7 @@
 // LSCopyItemInfoForURL answers kLSItemInfoIsPackage from the type database by itself, so that it is
 // right when CoreFoundation is not Darling's (a CoreFoundation taken from macOS has no hook for
 // LaunchServices to answer kCFURLIsPackageKey through, and LaunchServices must still load over it).
-// A directory is a package by its type: a .bundle is, a plain folder and a symbolic link
+// A directory is a package by its type: .bundle and .pages are, a plain folder and a symbolic link
 // to a package are not. Unlike launchservices_item_info_package.m this does not compare with
 // kCFURLIsPackageKey. Runs unchanged on macOS. Run with no arguments.
 // Without the LSInfo.m fallback this fails only over a CoreFoundation lacking _CFURLSetPackageProvider
@@ -37,12 +37,13 @@ int main(void)
 	NSFileManager *fm = [NSFileManager defaultManager];
 	char dirTemplate[] = "/tmp/lsitemtype.XXXXXX";
 	NSString *dir = [NSString stringWithUTF8String:mkdtemp(dirTemplate)];
-	for (NSString *name in @[@"plain", @"c.bundle"])
+	for (NSString *name in @[@"plain", @"c.bundle", @"d.pages"])
 		[fm createDirectoryAtPath:[dir stringByAppendingPathComponent:name] withIntermediateDirectories:NO attributes:nil error:NULL];
 	[fm createSymbolicLinkAtPath:[dir stringByAppendingPathComponent:@"link.bundle"] withDestinationPath:@"c.bundle" error:NULL];
 
 	expectPackage(dir, @"plain", 0);
 	expectPackage(dir, @"c.bundle", 1);
+	expectPackage(dir, @"d.pages", 1);
 	expectPackage(dir, @"link.bundle", 0);
 
 	[fm removeItemAtPath:dir error:NULL];
