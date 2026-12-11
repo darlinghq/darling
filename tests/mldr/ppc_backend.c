@@ -172,6 +172,15 @@ static uint32_t run_rewritten(void)
 	return cpu.gpr[3];
 }
 
+// A core that translates may interpret a block's first few entries before it translates it (and counts again after an
+// invalidation), and what it interprets is the memory as it is. Running the block this often gets it translated.
+#define WARM_RUNS 8
+static void warm_rewritten(void)
+{
+	for (int i = 0; i < WARM_RUNS; i++)
+		(void) run_rewritten();
+}
+
 // a thread that never ran guest code, as mldr's reports of mappings can come from
 static void* invalidate_main(void* range)
 {
@@ -343,6 +352,7 @@ int main(void)
 	}
 	rewrite(rewritten, 1);
 	check(run_rewritten() == 1, "the code of a read-only page runs");
+	warm_rewritten();
 	rewrite(rewritten, 2);
 	if (translates)
 		check(run_rewritten() == 1, "translated code of a read-only page stays until it is invalidated");
@@ -351,6 +361,7 @@ int main(void)
 	rewrite(rewritten, 3);
 	invalidate_on_other_thread(REWRITTEN, 4096);
 	check(run_rewritten() == 3, "a thread that never ran guest code can invalidate for the others");
+	warm_rewritten();
 	rewrite(rewritten, 4);
 	invalidate_on_other_thread((uint64_t) 1 << 32 | REWRITTEN, 4096);
 	invalidate_on_other_thread(REWRITTEN, 0);
