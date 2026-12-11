@@ -2,32 +2,31 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Mutation probes for the i386 and Mach-O parts of fex_host.cpp: every mutant must fail src/startup/mldr-macos/emu/fex/run.sh at a test, not at
 the compiler. Accepted survivor, not probed: IS64BIT_MODE=0 (as Darling's adapter sets it) versus 1 with CS.L=0 changes nothing these guests can see.
+Also not probed: an unsupported syscall number is refused three times (the HandleSyscall32 table, the flat-guest check and the default of bsd_call, one message), so no single edit is observable.
 Needs the FEXCore build of a normal run.sh run (OUT). Run with python3 -I; about 15 s per mutant.
 Exit 1 if the baseline fails or any mutant survives."""
 import os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = open(os.path.join(HERE, "fex_host.cpp")).read()
-I32_WRITE_FD = "      if (a[0] != 1 && a[0] != 2) {\n        err = EBADF;\n        break;\n      }\n"
 
 # (name, old, new); old must occur exactly once
 M = [
- ("lseek ignores the high word", "(static_cast<uint64_t>(a[2]) << 32) | a[1]", "a[1]"),
- ("lseek returns no edx", "if (nr == kBsdLseek) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);", ""),
+ ("lseek ignores the high word", "a[1] = static_cast<uint64_t>(w[1]) | static_cast<uint64_t>(w[2]) << 32;", "a[1] = static_cast<uint64_t>(w[1]);"),
+ ("lseek returns no edx", "if (nr == kSysLseek) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);", ""),
  ("arguments read from esp, not esp+4", "esp + 4 + 4 * i", "esp + 4 * i"),
- ("error does not set CF", "      fl |= 1u;\n      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(err);", "      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(err);"),
+ ("error does not set CF", "set_carry(err != 0);", "set_carry(false);"),
  ("64-bit code segment for i386", "cs->L = g_is32 ? 0 : 1;", "cs->L = 1;"),
  ("i386 window is 64 GiB", "const uint64_t size = g_is32 ? kWindow32 : kWindowSize;", "const uint64_t size = kWindowSize;"),
  ("stack read without gmem_check", "if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;", ""),
- ("write without gmem_check", "if (a[2] && gmem_check(reinterpret_cast<uint64_t>(p), a[2], GMEM_PROT_READ) != 0) {", "if (0) {"),
- ("i386 exit status unchecked", 'if (a[0] > 255 || a[0] == 70) die("guest exit status %u is out of range or reserved", a[0]);', ""),
- ("i386 exit 70 accepted", " || a[0] == 70", ""),
- ("i386 write serves every fd", I32_WRITE_FD + "      void* p", "      void* p"),
- ("i386 lseek serves every fd", I32_WRITE_FD + "      off_t r", "      off_t r"),
+ ("write without guest_ok", "guest_ok(a1, a2, GMEM_PROT_READ) ? write(fd,", "1 ? write(fd,"),
+ ("exit status unchecked", 'if (a0 > 255 || a0 == 70) die("guest exit status %llu is out of range or reserved", (unsigned long long)a0);', ""),
+ ("exit 70 accepted", " || a0 == 70", ""),
+ ("write serves every fd", "(fd = host_fd(a0, 6)) < 0", "(fd = static_cast<int>(a0)) < 0"),
+ ("lseek serves every fd", "(fd = host_fd(a0, 7)) < 0", "(fd = static_cast<int>(a0)) < 0"),
  ("int 0x80 steps 3 bytes", "s.rip += 2; // step over the 2-byte `int 0x80`", "s.rip += 3;"),
  ("Mach-O 0xfeedface not recognised", "m == 0xfeedface ||", ""),
  ("default mode is i386", 'const char* mode = "x86_64";', 'const char* mode = "i386";'),
- ("unsupported i386 syscall ignored", 'default: die("unsupported guest syscall 0x%x at eip 0x%llx", nr, (unsigned long long)s.rip);', "default: break;"),
 ]
 
 def run(src, out):
