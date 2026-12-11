@@ -162,7 +162,7 @@ void* vDSP_biquadm_SetTargetsDouble(void);
 void* vDSP_biquadm_SetTargetsSingle(void);
 void* vDSP_blkman_window(void);
 void* vDSP_blkman_windowD(void);
-void* vDSP_convD(void);
+void vDSP_convD(const double* __A, vDSP_Stride __IA, const double* __F, vDSP_Stride __IF, double* __C, vDSP_Stride __IC, vDSP_Length __N, vDSP_Length __P);
 void* vDSP_create_fftsetupD(void);
 void* vDSP_ctozD(void);
 void* vDSP_desamp(void);

@@ -9,6 +9,7 @@ add_darling_library(vDSP SHARED
 	src/extrema.c
 	src/arith.c
 	src/reduce.c
+	src/conv.c
 	src/convert.c
 	src/fft.c
 )

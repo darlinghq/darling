@@ -67,13 +67,6 @@ void vDSP_vsma(const float* __A, vDSP_Stride __IA, const float* __B, const float
 		__D[(long) n * __ID] = __A[(long) n * __IA] * scalar + __C[(long) n * __IC];
 }
 
-void vDSP_svesq(const float* __A, vDSP_Stride __IA, float* __C, vDSP_Length __N)
-{
-	float sum = 0;
-	for (vDSP_Length n = 0; n < __N; n++)
-		sum += __A[(long) n * __IA] * __A[(long) n * __IA];
-	*__C = sum;
-}
 
 void vDSP_vclip(const float* __A, vDSP_Stride __IA, const float* __B, const float* __C, float* __D, vDSP_Stride __ID, vDSP_Length __N)
 {
@@ -85,18 +78,6 @@ void vDSP_vclip(const float* __A, vDSP_Stride __IA, const float* __B, const floa
 	}
 }
 
-// Correlates with a positive __IF. A negative one walks the filter backwards from __F,
-// which points to its last element, and makes this a convolution. __A needs __N + __P - 1 elements.
-void vDSP_conv(const float* __A, vDSP_Stride __IA, const float* __F, vDSP_Stride __IF, float* __C, vDSP_Stride __IC, vDSP_Length __N, vDSP_Length __P)
-{
-	for (vDSP_Length n = 0; n < __N; n++)
-	{
-		float sum = 0;
-		for (vDSP_Length p = 0; p < __P; p++)
-			sum += __A[(long) (n + p) * __IA] * __F[(long) p * __IF];
-		__C[(long) n * __IC] = sum;
-	}
-}
 
 // Two-pole two-zero filter. __A and __C hold __N + 2 elements, and the caller
 // provides the first two elements of __C as the filter's history.

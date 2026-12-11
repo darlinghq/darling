@@ -271,11 +271,13 @@ void* vDSP_conv(void)
 }
 */
 
+/*
 void* vDSP_convD(void)
 {
     if (verbose) puts("STUB: vDSP_convD called");
     return NULL;
 }
+*/
 
 /*
 void* vDSP_create_fftsetup(void)
