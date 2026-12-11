@@ -243,6 +243,7 @@ Boolean IsWindowActive(WindowRef window);
 OSStatus ActivateWindow(WindowRef window, Boolean inActivate);
 
 OSStatus GetWindowClass(WindowRef window, WindowClass* outClass);
+OSStatus SetWindowClass(WindowRef window, WindowClass inWindowClass);
 OSStatus GetWindowAttributes(WindowRef window, WindowAttributes* outAttributes);
 OSStatus ChangeWindowAttributes(WindowRef window, WindowAttributes setTheseAttributes, WindowAttributes clearTheseAttributes);
 

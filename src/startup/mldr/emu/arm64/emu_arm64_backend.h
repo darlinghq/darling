@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 4
+#define DARLING_EMU_ARM64_ABI_VERSION 6
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -59,8 +59,9 @@ struct darling_emu_arm64_memory {
 	void* context;
 	bool (*read)(void* context, uint64_t address, void* data, size_t size, bool execute);
 	bool (*write)(void* context, uint64_t address, const void* data, size_t size);
+	// On mismatch, write the value observed by the compare-exchange to expected.
 	enum darling_emu_arm64_exchange (*compare_exchange)(void* context, uint64_t address,
-		const void* expected, const void* replacement, size_t size);
+		void* expected, const void* replacement, size_t size);
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
@@ -78,6 +79,13 @@ void darling_emu_arm64_publish_tsd(struct darling_emu_arm64* cpu, uint64_t base)
 // Ask the CPU to stop at a guest instruction boundary. This may be called
 // from a host signal handler or another thread while the CPU remains alive.
 void darling_emu_arm64_interrupt(struct darling_emu_arm64* cpu);
+
+// The caller serializes fork and calls these from outside guest execution.
+// Prepare drains running CPUs. Lock freezes CPU membership and caches once
+// the caller has frozen guest memory. Finish resumes execution in each process.
+void darling_emu_arm64_fork_prepare(struct darling_emu_arm64_process* process);
+void darling_emu_arm64_fork_lock(struct darling_emu_arm64_process* process);
+void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool child);
 
 // Runs this virtual CPU to a supervisor call, exception, or interruption. On a supervisor
 // call state.pc is the resume address. Calls on the same CPU are serialized by

@@ -1,0 +1,567 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Windows in the application's own storage (classic_windows.c, and the alias table of classic_glue.c) over mocks of Darling's Window
+   Manager: NewWindow and GetNewWindow with a wStorage return it and copy the window record to it, a pointer the 68k passes that equals a
+   storage is Darling's window, the calls that give a window back give the storage (Macintosh Toolbox Essentials, "The Window
+   Manager"). Guest addresses are host addresses below 4 GiB here, as they are in the ppc guest. */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <pthread.h>
+#include <sched.h>
+#include <string.h>
+#include <sys/mman.h>
+
+#include "classic_be.h"
+#include "classic_glue.h"
+#include "classic_grafport.h"
+#include "classic_test.h"
+#include "classic_windows.h"
+
+enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, NEXT = 144, REF_CON = 152, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
+
+static uint8_t *low;
+static size_t low_used;
+static const struct classic_glue_env env;  /* guest address = host address */
+
+static struct {
+	void *new_storage, *get_storage, *disposed, *storage_at_dispose;
+	int16_t get_id;
+	unsigned new_calls, disposed_calls, kind_calls, ref_con_calls, color;
+	void *kind_window, *ref_con_window;
+	int16_t kind;
+	int32_t ref_con;
+} seen;
+static void *next_window;          /* what the mock NewWindow and GetNewWindow answer */
+static void *front;                /* what the mock FrontWindow answers */
+static void *find_slot_window;     /* what the mock FindWindow leaves in the slot */
+static uint8_t next_event[EVENT];  /* what the mock event calls give, when they give one */
+static uint8_t event_got;
+
+/* The table's allocations, which --wrap=realloc routes here (CMakeLists.txt): the test makes the next one fail */
+void *__real_realloc(void *p, size_t size);
+static int fail_realloc;
+
+/* The table's lock, which --wrap=pthread_mutex_lock and --wrap=pthread_mutex_unlock route here: how deep the calling thread is in locks */
+int __real_pthread_mutex_lock(pthread_mutex_t *m);
+int __real_pthread_mutex_unlock(pthread_mutex_t *m);
+static _Thread_local unsigned lock_depth, lock_calls;
+static unsigned realloc_unlocked;
+
+int __wrap_pthread_mutex_lock(pthread_mutex_t *m)
+{
+	lock_depth++;
+	lock_calls++;
+	return __real_pthread_mutex_lock(m);
+}
+
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *m)
+{
+	lock_depth--;
+	return __real_pthread_mutex_unlock(m);
+}
+
+void *__wrap_realloc(void *p, size_t size)
+{
+	if (lock_depth == 0)
+		realloc_unlocked++;
+	return fail_realloc ? NULL : __real_realloc(p, size);
+}
+
+static uint8_t *carve(size_t size)
+{
+	uint8_t *p = low + low_used;
+
+	low_used += (size + 15) & ~(size_t)15;
+	return p;
+}
+
+/* a window of Darling's: a record that the pattern of its id fills */
+static uint8_t *make_window(uint8_t id)
+{
+	uint8_t *w = carve(RECORD + 32);
+	size_t i;
+
+	for (i = 0; i < RECORD + 32; i++)
+		w[i] = (uint8_t)(i * 7 + id);
+	return w;
+}
+
+/* The window definition function of the application: classic_windows_bind gives the resolver to _HISetClassicWindowDefinitions, and the mock
+   creators send wNew through the thunk it resolves, as Darling's newClassicWindow does before the window is returned. */
+typedef uint8_t (*resolver_fn)(int16_t proc_id, void **proc, uint32_t *cls, uint32_t *attributes);
+typedef int32_t (*wdef_fn)(int16_t var_code, void *window, int16_t message, int32_t param);
+static resolver_fn resolver;
+static wdef_fn wdef_proc;
+static uint32_t wdef_arg;
+static unsigned wdef_calls;
+
+static void send_wnew(void *window)
+{
+	if (wdef_proc)
+		wdef_proc(0, window, 3 /* wNew */, 0);
+}
+
+static void *mock_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	(void)bounds; (void)title; (void)visible; (void)proc; (void)behind; (void)go_away; (void)ref_con;
+	seen.new_storage = storage;
+	seen.new_calls++;
+	send_wnew(next_window);
+	return next_window;
+}
+
+static void *mock_GetNewWindow(int16_t id, void *storage, void *behind)
+{
+	(void)behind;
+	seen.get_id = id;
+	seen.get_storage = storage;
+	send_wnew(next_window);
+	return next_window;
+}
+
+static void *mock_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	seen.color = 1;
+	return mock_NewWindow(storage, bounds, title, visible, proc, behind, go_away, ref_con);
+}
+
+static void *mock_GetNewCWindow(int16_t id, void *storage, void *behind)
+{
+	seen.color = 1;
+	return mock_GetNewWindow(id, storage, behind);
+}
+
+static void mock_SetClassicWindowDefinitions(void *r) { resolver = (resolver_fn)r; }
+static void *mock_GetResource(uint32_t type, int16_t id) { static uint8_t master[4]; (void)type; (void)id; classic_put32(master, 0x00100000u); return master; }
+static void mock_HLock(void *h) { (void)h; }
+static void mock_HNoPurge(void *h) { (void)h; }
+
+static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)bufs; (void)nbufs;
+	wdef_arg = args[1];
+	wdef_calls++;
+	*result = 0;
+	return NULL;
+}
+
+static void mock_DisposeWindow(void *window)
+{
+	seen.disposed = window;
+	seen.storage_at_dispose = classic_alias_storage(window);  /* what a window definition function would call the window during wDispose */
+	seen.disposed_calls++;
+}
+
+static void mock_SetWindowKind(void *window, int16_t kind)
+{
+	seen.kind_window = window;
+	seen.kind = kind;
+	seen.kind_calls++;
+}
+
+static void mock_SetWRefCon(void *window, int32_t ref_con)
+{
+	seen.ref_con_window = window;
+	seen.ref_con = ref_con;
+	seen.ref_con_calls++;
+}
+
+/* Carbon has no CloseWindow: a name the Toolbox images do not have gives a routine that does nothing, after saying so (cfm_native_m68k.c) */
+static unsigned unresolved;
+static void unresolved_import(void) { unresolved++; }
+
+static uint8_t give_event(int16_t mask, void *event)
+{
+	(void)mask;
+	if (event_got)
+		memcpy(event, next_event, EVENT);
+	return event_got;
+}
+
+static uint8_t mock_GetNextEvent(int16_t mask, void *event) { return give_event(mask, event); }
+static uint8_t mock_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *rgn) { (void)sleep; (void)rgn; return give_event(mask, event); }
+static void *mock_FrontWindow(void) { return front; }
+
+static int16_t mock_FindWindow(uint32_t where, void *slot)
+{
+	(void)where;
+	if (slot)
+		classic_put32(slot, (uint32_t)(uintptr_t)find_slot_window);
+	return 4;
+}
+
+void (*classic_glue_import(const char *name))(void)
+{
+	static const struct { const char *n; void (*f)(void); } t[] = {
+#define E(n) { #n, (void (*)(void))mock_##n }
+		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
+		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions } };
+	size_t i;
+
+	for (i = 0; i < sizeof t / sizeof t[0]; i++)
+		if (!strcmp(t[i].n, name))
+			return t[i].f;
+	return unresolved_import;
+}
+
+void *classic_glue_import_data(const char *name) { return (void *)(uintptr_t)classic_glue_import(name); }
+
+/* the entry that the other thread looks up while the main thread grows the table */
+static uint8_t *hw, *hs;
+static volatile int stop;
+static volatile unsigned bad, looks;
+
+static void *hammer(void *arg)
+{
+	(void)arg;
+	while (!stop) {
+		looks++;
+		if (classic_alias_storage(hw) != hs || classic_alias_window(hs) != hw)
+			bad++;
+	}
+	return NULL;
+}
+
+static uint32_t g(const void *p) { return (uint32_t)(uintptr_t)p; }
+
+static void set_event(uint16_t what, const void *message)
+{
+	memset(next_event, 0, EVENT);
+	classic_put16(next_event, what);
+	classic_put32(next_event + 2, g(message));
+	event_got = 1;
+}
+
+int main(void)
+{
+	uint8_t *w1, *w2, *w3, *s1, *s2, *s3, *plain, event[EVENT], slot[4], saved[RECORD];
+
+	low = mmap((void *)(uintptr_t)LOW_AT, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
+		puts("skipped: no memory below 4 GiB");
+		return 77;
+	}
+	w1 = make_window(1);
+	w2 = make_window(2);
+	w3 = make_window(3);
+	plain = make_window(9);
+	s1 = carve(RECORD + 16);
+	memset(s1 + RECORD, 0xA5, 16);
+	s2 = carve(RECORD);
+	s3 = carve(RECORD);
+
+	CHECK("the table starts empty", classic_alias_count == 0);
+	memset(s1, 0xEE, RECORD);
+	CHECK("add: the storage is what the call returns", classic_alias_add(s1, w1) == s1);
+	CHECK("add: the 156 bytes of the window record are copied to the storage", memcmp(s1, w1, RECORD) == 0);
+	CHECK("add: the window of a storage", classic_alias_window(s1) == w1 && classic_alias_storage(w1) == s1);
+	CHECK("add: unknown pointers have no alias", classic_alias_window(w1) == NULL && classic_alias_storage(s1) == NULL
+		&& classic_alias_window(plain) == NULL && classic_alias_storage(plain) == NULL);
+	classic_alias_before();
+	CHECK("before: with no way to reach Darling's window nothing is applied (and nothing crashes)", seen.kind_calls == 0 && seen.ref_con_calls == 0);
+	CHECK("add: a NIL storage is the window itself, with no entry", classic_alias_add(NULL, w2) == w2 && classic_alias_count == 1);
+	CHECK("add: a NIL window is not registered", classic_alias_add(s2, NULL) == NULL && classic_alias_count == 1);
+
+	CHECK("cg_ptr: a storage is the window", cg_ptr(&env, g(s1)) == w1);
+	CHECK("cg_ptr: a window and any other pointer are themselves", cg_ptr(&env, g(w1)) == w1 && cg_ptr(&env, g(plain)) == plain);
+	CHECK("cg_ptr: NIL stays NIL", cg_ptr(&env, 0) == NULL);
+
+	w1[20] ^= 0x55;
+	CHECK("sync: not before", memcmp(s1, w1, RECORD) != 0);
+	classic_alias_sync();
+	CHECK("sync: the storage follows the window", memcmp(s1, w1, RECORD) == 0);
+	CHECK("sync: only the record is copied, not what follows it", s1[RECORD] == 0xA5 && s1[RECORD + 15] == 0xA5);
+
+	classic_alias_add(s2, w2);
+	classic_alias_add(s3, w3);
+	CHECK("three windows have three entries", classic_alias_count == 3 && classic_alias_window(s2) == w2 && classic_alias_window(s3) == w3);
+	classic_alias_remove(w2);
+	CHECK("remove: the entry is gone", classic_alias_count == 2 && classic_alias_window(s2) == NULL && classic_alias_storage(w2) == NULL);
+	CHECK("remove: the others still map", classic_alias_window(s1) == w1 && classic_alias_window(s3) == w3 && classic_alias_storage(w3) == s3);
+	CHECK("remove: a storage that is not a window any more is itself for cg_ptr", cg_ptr(&env, g(s2)) == s2);
+	classic_alias_remove(plain);
+	CHECK("remove: a window that has no entry changes nothing", classic_alias_count == 2);
+	classic_alias_remove(w1);
+	classic_alias_remove(w3);
+	CHECK("remove: the table is empty again", classic_alias_count == 0 && classic_alias_window(s1) == NULL);
+
+	/* the trap handlers */
+	memset(s1, 0xEE, RECORD);
+	next_window = w1;
+	CHECK("NewWindow: the storage is the window the application gets", classic_NewWindow(s1, NULL, NULL, 1, 0, NULL, 1, 0) == s1);
+	CHECK("NewWindow: the framework is given the storage too", seen.new_storage == s1 && seen.new_calls == 1);
+	CHECK("NewWindow: the record is in the storage", memcmp(s1, w1, RECORD) == 0 && classic_alias_window(s1) == w1);
+	next_window = w2;
+	CHECK("NewWindow: with a NIL storage the application gets Darling's window", classic_NewWindow(NULL, NULL, NULL, 1, 0, NULL, 1, 0) == w2
+		&& classic_alias_count == 1 && classic_alias_storage(w2) == NULL);
+	next_window = NULL;
+	CHECK("NewWindow: a refused window is NIL and has no entry", classic_NewWindow(s3, NULL, NULL, 1, 0, NULL, 1, 0) == NULL
+		&& classic_alias_count == 1 && classic_alias_window(s3) == NULL);
+	next_window = w3;
+	CHECK("GetNewWindow: the storage is the window", classic_GetNewWindow(128, s3, NULL) == s3 && seen.get_id == 128 && seen.get_storage == s3
+		&& classic_alias_window(s3) == w3 && memcmp(s3, w3, RECORD) == 0);
+
+	/* the color calls are the same, with a color window made behind them */
+	classic_alias_remove(w3);
+	seen.color = 0;
+	next_window = w2;
+	CHECK("NewCWindow: the storage is the window", classic_NewCWindow(s2, NULL, NULL, 1, 0, NULL, 1, 0) == s2 && seen.color == 1
+		&& seen.new_storage == s2 && classic_alias_window(s2) == w2 && memcmp(s2, w2, RECORD) == 0);
+	CHECK("NewCWindow: with a NIL storage the application gets Darling's window", classic_NewCWindow(NULL, NULL, NULL, 1, 0, NULL, 1, 0) == w2
+		&& classic_alias_storage(w2) == s2);
+	classic_alias_remove(w2);
+	seen.color = 0;
+	next_window = w3;
+	CHECK("GetNewCWindow: the storage is the window", classic_GetNewCWindow(129, s3, NULL) == s3 && seen.color == 1 && seen.get_id == 129
+		&& seen.get_storage == s3 && classic_alias_window(s3) == w3);
+	CHECK("a refused color window is NIL and has no entry", (next_window = NULL, classic_NewCWindow(s2, NULL, NULL, 1, 0, NULL, 1, 0) == NULL)
+		&& classic_alias_window(s2) == NULL);
+	classic_alias_remove(w3);
+	classic_alias_add(s3, w3);
+
+	set_event(UPDATE_EVT, w1);
+	memset(event, 0, EVENT);
+	CHECK("GetNextEvent: an update event's message is the storage", classic_GetNextEvent(0xFFFF, event) == 1 && classic_get32(event + 2) == g(s1));
+	set_event(ACTIVATE_EVT, w3);
+	CHECK("WaitNextEvent: an activate event's message is the storage", classic_WaitNextEvent(0xFFFF, event, 0, NULL) == 1
+		&& classic_get32(event + 2) == g(s3));
+	set_event(UPDATE_EVT, w2);
+	classic_GetNextEvent(0xFFFF, event);
+	CHECK("events: the message of a window that has no storage is left alone", classic_get32(event + 2) == g(w2));
+	set_event(MOUSE_DOWN_EVT, w1);
+	classic_GetNextEvent(0xFFFF, event);
+	CHECK("events: only update and activate events carry a window", classic_get32(event + 2) == g(w1));
+	set_event(UPDATE_EVT, w1);
+	event_got = 0;
+	memset(event, 0xEE, EVENT);
+	CHECK("events: no event, no change", classic_GetNextEvent(0xFFFF, event) == 0 && event[2] == 0xEE);
+	CHECK("events: a NIL record is allowed", classic_GetNextEvent(0, NULL) == 0);
+
+	front = w3;
+	CHECK("FrontWindow: the storage", classic_FrontWindow() == s3);
+	front = w2;
+	CHECK("FrontWindow: a window with no storage is itself", classic_FrontWindow() == w2);
+	front = NULL;
+	CHECK("FrontWindow: NIL is NIL", classic_FrontWindow() == NULL);
+	find_slot_window = w1;
+	CHECK("FindWindow: the window slot holds the storage", classic_FindWindow(0, slot) == 4 && classic_get32(slot) == g(s1));
+	find_slot_window = w2;
+	classic_FindWindow(0, slot);
+	CHECK("FindWindow: a window with no storage stays", classic_get32(slot) == g(w2));
+	CHECK("FindWindow: no slot is allowed", classic_FindWindow(0, NULL) == 4);
+
+	memcpy(saved, s1, RECORD);
+	classic_DisposeWindow(w1);
+	CHECK("DisposeWindow: Darling's window is disposed of", seen.disposed == w1 && seen.disposed_calls == 1);
+	CHECK("DisposeWindow: the window definition function still knows the window by its storage while Darling disposes of it", seen.storage_at_dispose == s1);
+	CHECK("DisposeWindow: the entry is gone and the storage is left as it was", classic_alias_window(s1) == NULL && memcmp(s1, saved, RECORD) == 0);
+	CHECK("DisposeWindow: of a window with no storage is Darling's disposal alone", (classic_DisposeWindow(w2), seen.disposed == w2) && classic_alias_count == 1);
+
+	/* what the application writes into its storage: windowKind and refCon reach the window, once */
+	next_window = w1;
+	classic_NewWindow(s1, NULL, NULL, 1, 0, NULL, 1, 0);
+	classic_alias_before();
+	CHECK("before: a storage nobody wrote applies nothing", seen.kind_calls == 0 && seen.ref_con_calls == 0);
+	classic_put32(s1 + REF_CON, 0xCAFE0001u);
+	classic_alias_before();
+	CHECK("before: refCon written into the storage reaches the window", seen.ref_con_calls == 1 && seen.ref_con_window == w1
+		&& (uint32_t)seen.ref_con == 0xCAFE0001u && seen.kind_calls == 0);
+	classic_alias_before();
+	CHECK("before: a value is applied once", seen.ref_con_calls == 1);
+	classic_put16(s1 + KIND, (uint16_t)-1);
+	classic_alias_before();
+	CHECK("before: windowKind written into the storage reaches the window", seen.kind_calls == 1 && seen.kind_window == w1 && seen.kind == -1
+		&& seen.ref_con_calls == 1);
+	s1[HILITED] ^= 1;
+	classic_alias_before();
+	CHECK("before: the other fields are not written back", seen.kind_calls == 1 && seen.ref_con_calls == 1);
+	classic_put32(w1 + REF_CON, 0x12345678u);
+	classic_alias_sync();
+	classic_alias_before();
+	CHECK("sync: a change of Darling's window is not taken for a write of the application", seen.ref_con_calls == 1
+		&& classic_get32(s1 + REF_CON) == 0x12345678u);
+	classic_put32(s1 + REF_CON, 0x12345678u + 1);
+	classic_alias_before();
+	CHECK("before: a write after a sync is seen", seen.ref_con_calls == 2 && (uint32_t)seen.ref_con == 0x12345679u);
+
+	/* nextWindow: the window behind is named by its storage, when it has one */
+	classic_put32(w1 + NEXT, g(w3));
+	classic_alias_sync();
+	CHECK("nextWindow: a window with a storage behind is the storage", classic_get32(s1 + NEXT) == g(s3) && classic_get32(w1 + NEXT) == g(w3));
+	classic_put32(w1 + NEXT, g(w2));
+	classic_alias_sync();
+	CHECK("nextWindow: a window with no storage behind is itself", classic_get32(s1 + NEXT) == g(w2));
+	classic_put32(w1 + NEXT, 0);
+	classic_alias_sync();
+	CHECK("nextWindow: nothing behind is NIL", classic_get32(s1 + NEXT) == 0);
+	classic_put32(w1 + NEXT, g(w3));
+	classic_alias_sync();
+	classic_alias_before();
+	CHECK("nextWindow: the mapping is not an application write", seen.kind_calls == 1 && seen.ref_con_calls == 2);
+	classic_DisposeWindow(w1);
+
+	/* CloseWindow */
+	memcpy(saved, s3, RECORD);
+	classic_CloseWindow(w3);
+	CHECK("CloseWindow: Darling's window is disposed of", seen.disposed == w3 && seen.disposed_calls == 4);
+	CHECK("CloseWindow: the window definition function still knows the window by its storage while Darling disposes of it", seen.storage_at_dispose == s3);
+	CHECK("CloseWindow: the entry is gone", classic_alias_window(s3) == NULL && classic_alias_storage(w3) == NULL && classic_alias_count == 0);
+	CHECK("CloseWindow: the storage is left readable as it was", memcmp(s3, saved, RECORD) == 0);
+	CHECK("CloseWindow: the storage is not a window any more: a trap on it does not reach one", cg_ptr(&env, g(s3)) == s3);
+	CHECK("CloseWindow: no routine that Darling lacks is called", unresolved == 0);
+	front = w3;
+	CHECK("CloseWindow: FrontWindow of a closed window is not the storage", classic_FrontWindow() == w3);
+	front = NULL;
+	next_window = w1;
+	CHECK("a storage is made a window again after CloseWindow", classic_NewWindow(s3, NULL, NULL, 1, 0, NULL, 1, 0) == s3
+		&& cg_ptr(&env, g(s3)) == w1 && classic_alias_count == 1 && memcmp(s3, w1, RECORD) == 0);
+	classic_CloseWindow(NULL);
+	CHECK("CloseWindow of NIL does not touch the table", classic_alias_count == 1);
+	classic_CloseWindow(w2);
+	CHECK("CloseWindow of a window with no storage is Darling's disposal alone", seen.disposed == w2 && classic_alias_count == 1);
+
+	/* a storage given a second window without a call between, and a window address made again: the newest is the one that counts */
+	next_window = w3;
+	CHECK("a storage that is reused while it is a window maps to the new window only", classic_NewWindow(s3, NULL, NULL, 1, 0, NULL, 1, 0) == s3
+		&& cg_ptr(&env, g(s3)) == w3 && classic_alias_count == 1 && classic_alias_storage(w1) == NULL);
+	next_window = w3;
+	CHECK("a window address that is made again belongs to the new storage only", classic_NewWindow(s2, NULL, NULL, 1, 0, NULL, 1, 0) == s2
+		&& classic_alias_storage(w3) == s2 && classic_alias_window(s3) == NULL && classic_alias_count == 1);
+	classic_DisposeWindow(w3);
+	CHECK("the table is empty again", classic_alias_count == 0);
+
+	/* more windows than a table of fixed size holds: every one of them is its storage */
+	{
+		enum { MANY = 200 };
+		uint8_t *ws[MANY + 100], *ss[MANY + 100];
+		unsigned i, ok = 1, made = 0;
+		void *got;
+
+		for (i = 0; i < MANY; i++) {
+			ws[i] = make_window((uint8_t)i);
+			ss[i] = carve(RECORD);
+			next_window = ws[i];
+			got = classic_NewWindow(ss[i], NULL, NULL, 1, 0, NULL, 1, 0);
+			ok &= got == ss[i] && memcmp(ss[i], ws[i], RECORD) == 0;
+		}
+		for (i = 0; i < MANY; i++)
+			ok &= classic_alias_window(ss[i]) == ws[i] && classic_alias_storage(ws[i]) == ss[i] && cg_ptr(&env, g(ss[i])) == ws[i];
+		CHECK("200 windows in their storage: all of them map both ways", ok && classic_alias_count == MANY);
+
+		/* the table cannot grow: the window is not made, and says so by being NIL */
+		fail_realloc = 1;
+		for (i = MANY; i < MANY + 100 && made == 0; i++) {
+			unsigned before = classic_alias_count;
+
+			ws[i] = make_window((uint8_t)i);
+			ss[i] = carve(RECORD);
+			next_window = ws[i];
+			seen.disposed = NULL;
+			got = classic_NewWindow(ss[i], NULL, NULL, 1, 0, NULL, 1, 0);
+			if (got == NULL)
+				made = i;
+			else
+				ok &= got == ss[i] && classic_alias_count == before + 1;
+		}
+		fail_realloc = 0;
+		CHECK("a table that cannot grow: NewWindow is NIL, not Darling's window", made != 0 && ok);
+		CHECK("a table that cannot grow: Darling's window is disposed of and has no entry", made != 0 && seen.disposed == ws[made]
+			&& classic_alias_window(ss[made]) == NULL && classic_alias_storage(ws[made]) == NULL);
+		CHECK("a table that cannot grow: the earlier windows still map", classic_alias_window(ss[0]) == ws[0] && classic_alias_window(ss[MANY - 1]) == ws[MANY - 1]);
+		next_window = ws[made];
+		CHECK("a table that can grow again takes the window", classic_NewWindow(ss[made], NULL, NULL, 1, 0, NULL, 1, 0) == ss[made]);
+	}
+
+	/* the window definition function of the application gets the storage in its wNew message, whichever call makes the window */
+	{
+		static struct classic_glue_env wdef_env;
+		static struct classic_grafport port_manager;  /* no thePort slot: the window system only asks for the active manager around a definition call */
+		uint8_t *ww = make_window(77);
+		void *proc = NULL;
+		uint32_t cls, attributes;
+		unsigned i;
+		static const char *const name[4] = { "NewWindow", "GetNewWindow", "NewCWindow", "GetNewCWindow" };
+		uint8_t *storage_of_call[4];
+
+		wdef_env.call68k = mock_call68k;
+		classic_grafport_install(&port_manager);
+		classic_windows_bind(&wdef_env, low);
+		CHECK("the resolver is given to the window system", resolver != NULL);
+		CHECK("a definition function of the application's resource chain resolves", resolver && resolver(2 << 4, &proc, &cls, &attributes) == 1 && proc != NULL);
+		wdef_proc = (wdef_fn)proc;
+		for (i = 0; i < 4; i++)
+			storage_of_call[i] = carve(RECORD);
+		for (i = 0; i < 4; i++) {
+			char what[128];
+			uint8_t *st = storage_of_call[i];
+
+			wdef_arg = 0;
+			wdef_calls = 0;
+			next_window = ww;
+			if (i == 0)
+				classic_NewWindow(st, NULL, NULL, 1, 2 << 4, NULL, 1, 0);
+			else if (i == 1)
+				classic_GetNewWindow(128, st, NULL);
+			else if (i == 2)
+				classic_NewCWindow(st, NULL, NULL, 1, 2 << 4, NULL, 1, 0);
+			else
+				classic_GetNewCWindow(129, st, NULL);
+			snprintf(what, sizeof what, "%s: the definition function's wNew message names the application's storage", name[i]);
+			CHECK(what, wdef_calls == 1 && wdef_arg == g(st));
+			classic_alias_remove(ww);
+		}
+		wdef_proc = NULL;
+	}
+
+	/* the table is shared with other threads (a callback that runs traps while a trap runs the Toolbox): every call takes the lock, the table
+	   is never grown without it, and a thread that looks up while another adds past the growth boundaries finds its entry every time */
+	{
+		enum { ADDED = 700 };
+		pthread_t th;
+		unsigned i, before;
+		void *got;
+
+		hw = make_window(55);
+		hs = carve(RECORD);
+		next_window = hw;
+		classic_NewWindow(hs, NULL, NULL, 1, 0, NULL, 1, 0);
+		before = lock_calls;
+		classic_alias_storage(hw);
+		CHECK("lock: a lookup of the storage takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_window(hs);
+		CHECK("lock: a lookup of the window takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_sync();
+		CHECK("lock: sync takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_before();
+		CHECK("lock: before takes the table's lock", lock_calls > before);
+		before = lock_calls;
+		classic_alias_remove(NULL);
+		CHECK("lock: remove takes the table's lock", lock_calls > before);
+		CHECK("lock: nothing holds the lock after these calls", lock_depth == 0);
+
+		pthread_create(&th, NULL, hammer, NULL);
+		while (looks == 0)  /* the other thread is looking before the table starts to grow */
+			sched_yield();
+		realloc_unlocked = 0;
+		for (i = 0; i < ADDED; i++) {
+			uint8_t *w = make_window((uint8_t)(i + 5)), *st = carve(RECORD);
+
+			next_window = w;
+			got = classic_NewWindow(st, NULL, NULL, 1, 0, NULL, 1, 0);
+			if (got != st)
+				bad++;
+		}
+		stop = 1;
+		pthread_join(th, NULL);
+		CHECK("lock: the table grew while another thread looked", classic_alias_count > 512 && looks > 0);
+		CHECK("lock: the table is never grown without its lock", realloc_unlocked == 0);
+		CHECK("lock: a thread that looks up while the table grows always finds its entry", bad == 0);
+	}
+
+	printf("%d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}

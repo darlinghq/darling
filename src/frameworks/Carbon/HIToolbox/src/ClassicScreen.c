@@ -161,6 +161,9 @@ WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect
 
 #ifndef __LP64__
 
+// (QDPorts.c) the window ports are the display's memory, here the screen's
+extern void _QDSetWindowPortsOnScreen(Boolean on);
+
 static struct
 {
 	bool on;
@@ -763,7 +766,12 @@ static void paintArea(const Rect* area, WindowRef from, bool desk)
 		if (!intersect(&list[i].structure, &gray, &part))
 			continue;
 		if (!(from && i == first))
-			drawFrame(&s, &list[i], &gray);
+		{
+			if (list[i].definition)
+				_HIWindowDrawWithDefinition(list[i].window, &part);
+			else
+				drawFrame(&s, &list[i], &gray);
+		}
 		copyContent(&s, &list[i], &gray);
 		drew = true;
 	}
@@ -1075,6 +1083,7 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 	}
 	CGSOrderWindow(cid, wid, kCGSOrderAbove, 0);
 
+	_QDSetWindowPortsOnScreen(true);
 	g_screen.on = true;
 	g_screen.surface = wid;
 	g_screen.desk = deskPattern ? *deskPattern : kGray;

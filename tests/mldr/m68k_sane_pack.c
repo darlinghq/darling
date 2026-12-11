@@ -53,6 +53,9 @@ static uint32_t base;
 #define HINV  0x0001u
 #define HDIV0 0x0008u
 #define HOVFL 0x0004u
+// rounding precision double and single (Table 22-1)
+#define PDBL  0x0020u
+#define PSGL  0x0040u
 
 typedef struct { uint16_t se; uint64_t man; } x80;
 
@@ -217,6 +220,64 @@ static void test_conversions(void)
 	wr_x(A, X_QNAN);
 	setenv_(0);
 	check(fp2(FX | 0x0E, A, B) && eq_x(rd_x(B), X_QNAN) && env() == 0, "FX2X (opcode $000E) copies a NaN, no exception");
+}
+
+// The rounding precision (Apple Numerics Manual, Ch. 7, "Rounding precision"): conversions to extended, and to double under
+// single precision, are rounded to it; the conversions to single, integers and comp are not affected. Expected values were
+// rounded to nearest with Python's fractions module.
+static void test_rounding_precision(void)
+{
+	const x80 ext_2p24 = { 0x4017u, 0x8000000000000000ULL };
+
+	setenv_(PSGL);
+	wr32(A, 16777217u);
+	check(fp2(FL | 0x0E, A, B) && eq_x(rd_x(B), ext_2p24) && env() == (PSGL | XINEX), "FL2X 2^24+1 under single precision rounds to 2^24");
+	setenv_(PDBL);
+	check(fp2(FL | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x4017u, 0x8000008000000000ULL }) && env() == PDBL, "FL2X 2^24+1 under double precision is exact");
+	wr64(A, (1ULL << 57) + 1);
+	for (uint16_t p = PDBL; p <= PSGL; p += PSGL - PDBL)
+	{
+		setenv_(p);
+		check(fp2(FC | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x4038u, 0x8000000000000000ULL }) && env() == (p | XINEX),
+			"FC2X 2^57+1 under single and double precision rounds to 2^57");
+	}
+	setenv_(PSGL);
+	wr64(A, 0x3FD5555555555555ULL);
+	check(fp2(FD | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x3FFDu, 0xAAAAAB0000000000ULL }) && env() == (PSGL | XINEX), "FD2X 1/3 under single precision");
+	setenv_(PDBL);
+	check(fp2(FD | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0x3FFDu, 0xAAAAAAAAAAAAA800ULL }) && env() == PDBL, "FD2X 1/3 under double precision is exact");
+	setenv_(PSGL | 0x2000u);
+	wr64(A, 0xBFD5555555555555ULL);
+	check(fp2(FD | 0x0E, A, B) && eq_x(rd_x(B), (x80){ 0xBFFDu, 0xAAAAAA0000000000ULL }), "FD2X -1/3 under single precision honors the rounding direction");
+
+	// the extended source is rounded too, the zero, the infinity and the NaN are not changed
+	setenv_(PSGL);
+	wr_x(A, X_THIRD);
+	check(fp2(FX | 0x10, A, B) && eq_x(rd_x(B), (x80){ 0x3FFDu, 0xAAAAAB0000000000ULL }) && env() == (PSGL | XINEX), "FX2X 1/3 under single precision");
+	wr_x(A, X_M0);
+	check(fp2(FX | 0x0E, A, B) && eq_x(rd_x(B), X_M0), "FX2X -0 under single precision");
+	wr_x(A, X_QNAN);
+	setenv_(PSGL);
+	check(fp2(FX | 0x0E, A, B) && eq_x(rd_x(B), X_QNAN) && env() == PSGL, "FX2X NaN under single precision");
+
+	// FX2D rounds to single precision first, and overflows as a single
+	setenv_(PSGL);
+	wr_x(A, X_THIRD);
+	check(fp2(FD | 0x10, A, B) && rd64(B) == 0x3FD5555560000000ULL && env() == (PSGL | XINEX), "FX2D 1/3 under single precision == 0x3FD5555560000000");
+	setenv_(PSGL);
+	wr_x(A, (x80){ 0x40C7u, 0x8000000000000000ULL });
+	check(fp2(FD | 0x10, A, B) && rd64(B) == 0x7FF0000000000000ULL && env() == (PSGL | XOVFL | XINEX), "FX2D 2^200 under single precision overflows");
+	setenv_(PDBL);
+	check(fp2(FD | 0x10, A, B) && rd64(B) == 0x4C70000000000000ULL && env() == PDBL, "FX2D 2^200 under double precision is exact");
+	setenv_(PSGL);
+	wr_x(A, X_THIRD);
+	check(fp2(FS | 0x10, A, B) && rd32(B) == 0x3EAAAAABu && env() == (PSGL | XINEX), "FX2S under single precision is the same as always");
+	setenv_(PDBL);
+	check(fp2(FS | 0x10, A, B) && rd32(B) == 0x3EAAAAABu, "FX2S under double precision is not rounded twice");
+	setenv_(PSGL);
+	wr_x(A, (x80){ 0x400Fu, 0xF120400000000000ULL }); // 123456.5
+	check(fp2(FL | 0x10, A, B) && rd32(B) == 0x1E240u && env() == (PSGL | XINEX), "FX2L 123456.5 under single precision is not rounded to 24 bits");
+	setenv_(0);
 }
 
 static void test_class(void)
@@ -398,6 +459,15 @@ static void test_decimal(void)
 	check(to_dec(FX, A, B, C) && dec_is(B, 0, 0, "?"), "FX2DEC fixed style too large == '?'");
 	wr_form(C, 0, 40);
 	check(to_dec(FX, A, B, C) && rd16(B + 4) >> 8 == 19 && dec_is(B, 0, 12, "1000000000000000000"), "FX2DEC returns at most 19 digits");
+	wr_form(C, 0, 6);
+	wr_x(A, (x80){ 0x0000u, 0x0000000000000001ULL }); // 2^-16446, which Table 2-2 calls the smallest denormal
+	setenv_(0);
+	check(to_dec(FX, A, B, C) && dec_is(B, 0, -4956, "182260"), "FX2DEC of the smallest denormal == 182260e-4956");
+	wr_x(A, (x80){ 0x0000u, 0x8000000000000000ULL }); // 2^-16383: an exponent field of 0 has the weight of 2^-16383
+	check(to_dec(FX, A, B, C) && dec_is(B, 0, -4937, "168105"), "FX2DEC of 2^-16383 (exponent field 0) == 168105e-4937");
+	wr_x(A, (x80){ 0x0001u, 0x8000000000000000ULL });
+	check(to_dec(FX, A, B, C) && dec_is(B, 0, -4937, "336210"), "FX2DEC of 2^-16382 (exponent field 1) == 336210e-4937");
+	wr_form(C, 0, 40);
 	wr_x(A, (x80){ 0, 0 });
 	check(to_dec(FX, A, B, C) && dec_is(B, 0, 0, "0"), "FX2DEC zero == '0'");
 	wr_x(A, X_PINF);
@@ -463,6 +533,65 @@ static void test_decimal(void)
 	check(fp2(FC | 0x09, A, B) && rd64(B) == 0x8000000000000000ULL && env() == XINV, "FDEC2C 'I' is the comp NaN and invalid");
 	wr_dec(A, 0, 3, "12");
 	check(fp2(FC | 0x09, A, B) && rd64(B) == 12000u, "FDEC2C 12e3");
+}
+
+// The rounding direction applies to the binary to decimal conversions (Apple Numerics Manual, Ch. 7 "Rounding direction": it
+// affects all conversions except those between decimal records and strings). Expected digits worked out by hand.
+static void test_decimal_rounding_direction(void)
+{
+	const uint16_t dir[4] = { 0x0000u, 0x2000u, 0x4000u, 0x6000u }; // nearest, upward, downward, toward zero
+	const char* const name[4] = { "to nearest", "upward", "downward", "toward zero" };
+	// 1/3 as 5 significant digits, and with 2 digits after the point: the digit string of the positive number
+	// and of the negative one, for each direction
+	const char* const f5[2][4] = { { "33333", "33334", "33333", "33333" }, { "33333", "33333", "33334", "33333" } };
+	const char* const x2[2][4] = { { "33", "34", "33", "33" }, { "33", "33", "34", "33" } };
+	// 0.5 with no digits after the point, and 1.5 as one significant digit
+	const char* const h0[2][4] = { { "0", "1", "0", "0" }, { "0", "0", "1", "0" } };
+	const char* const t1[2][4] = { { "2", "2", "1", "1" }, { "2", "1", "2", "1" } };
+	for (int neg = 0; neg < 2; neg++)
+		for (int d = 0; d < 4; d++)
+		{
+			char what[64];
+			const uint16_t s = neg ? 0x8000u : 0;
+			wr_x(A, (x80){ (uint16_t)(0x3FFDu | s), 0xAAAAAAAAAAAAAAABULL });
+			setenv_(dir[d]);
+			wr_form(C, 0, 5);
+			snprintf(what, sizeof what, "FX2DEC %s1/3, 5 digits, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, -5, f5[neg][d]) && env() == (dir[d] | XINEX), what);
+			setenv_(dir[d]);
+			wr_form(C, 1, 2);
+			snprintf(what, sizeof what, "FX2DEC %s1/3, fixed 2, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, -2, x2[neg][d]), what);
+			wr_x(A, (x80){ (uint16_t)(0x3FFEu | s), 0x8000000000000000ULL });
+			setenv_(dir[d]);
+			wr_form(C, 1, 0);
+			snprintf(what, sizeof what, "FX2DEC %s0.5, fixed 0, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, 0, h0[neg][d]), what);
+			wr_x(A, (x80){ (uint16_t)(0x3FFFu | s), 0xC000000000000000ULL });
+			setenv_(dir[d]);
+			wr_form(C, 0, 1);
+			snprintf(what, sizeof what, "FX2DEC %s1.5, 1 digit, %s", neg ? "-" : "", name[d]);
+			check(to_dec(FX, A, B, C) && dec_is(B, neg, 0, t1[neg][d]), what);
+		}
+	setenv_(0);
+}
+
+// The decimal to binary conversions are rounded to the rounding precision too, those to the integers are not
+static void test_decimal_precision(void)
+{
+	setenv_(PSGL);
+	wr_dec(A, 0, -1, "1");
+	check(fp2(FX | 0x09, A, B) && eq_x(rd_x(B), (x80){ 0x3FFBu, 0xCCCCCD0000000000ULL }) && env() == (PSGL | XINEX), "FDEC2X 1e-1 under single precision");
+	setenv_(PSGL);
+	check(fp2(FD | 0x09, A, B) && rd64(B) == 0x3FB99999A0000000ULL && env() == (PSGL | XINEX), "FDEC2D 1e-1 under single precision is the single 0.1");
+	setenv_(PDBL);
+	check(fp2(FX | 0x09, A, B) && eq_x(rd_x(B), (x80){ 0x3FFBu, 0xCCCCCCCCCCCCD000ULL }) && env() == (PDBL | XINEX), "FDEC2X 1e-1 under double precision");
+	setenv_(PDBL);
+	check(fp2(FS | 0x09, A, B) && rd32(B) == 0x3DCCCCCDu, "FDEC2S 1e-1 under double precision is rounded once");
+	wr_dec(A, 0, 0, "16777217");
+	setenv_(PSGL);
+	check(fp2(FL | 0x09, A, B) && rd32(B) == 16777217u && env() == PSGL, "FDEC2L 16777217 under single precision is exact");
+	setenv_(0);
 }
 
 static void test_elems(void)
@@ -541,6 +670,18 @@ static void test_elems(void)
 	wr16(B, 50);
 	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && near_x(rd_x(A), (x80){ 0x4005u, 0xEAC81DDE5FAD7828ULL }), "XpwrI 1.1 ^ 50");
 	check(rd32(REGS + 32 + 4 * 7) == STACK, "XpwrI pops 14 bytes");
+	// an exponent field of 0 has the weight of 2^-16383 (as in the arithmetic): x^1 is x, and 2^-16383 ^ -1 is 2^16383
+	setenv_(0);
+	wr16(B, 1);
+	wr_x(A, (x80){ 0x0000u, 0xC000000000000000ULL });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x0000u, 0xC000000000000000ULL }) && env() == 0, "XpwrI x ^ 1 == x for an exponent field of 0");
+	wr_x(A, (x80){ 0x0000u, 1 });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x0000u, 1 }) && env() == 0, "XpwrI smallest denormal ^ 1 == itself");
+	wr16(B, (uint16_t)-1);
+	wr_x(A, (x80){ 0x0000u, 0x8000000000000000ULL });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x7FFEu, 0x8000000000000000ULL }) && env() == 0, "XpwrI 2^-16383 ^ -1 == 2^16383");
+	wr_x(A, (x80){ 0x0001u, 0x8000000000000000ULL });
+	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && eq_x(rd_x(A), (x80){ 0x7FFDu, 0x8000000000000000ULL }) && env() == 0, "XpwrI 2^-16382 ^ -1 == 2^16382");
 	wr_x(A, (x80){ 0x3FFFu, 0x8CCCCCCCCCCCCCCDULL });
 	wr16(B, (uint16_t)-7);
 	check(call(S_ELEMS, 0x8010, 2, (uint32_t[]){ B, A }) == DONE && near_x(rd_x(A), (x80){ 0x3FFEu, 0x835E54977A503E00ULL }), "XpwrI 1.1 ^ -7");
@@ -743,10 +884,13 @@ int main(void)
 		wr16(SANE_ENV, 0);
 		wr32(SANE_HV, 0);
 		test_conversions();
+		test_rounding_precision();
 		test_class();
 		test_environment();
 		test_halts();
 		test_decimal();
+		test_decimal_precision();
+		test_decimal_rounding_direction();
 		test_elems();
 		test_scanners();
 		test_formatter_and_c_scanner();
