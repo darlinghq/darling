@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <unistd.h>
 #include <stddef.h>
 #include <string.h>
@@ -55,6 +56,8 @@ _Static_assert(sizeof(struct arm64_fpsimd_record) == 528, "Linux AArch64 FPSIMD 
 _Static_assert(offsetof(struct arm64_signal_frame, frame_link) == 4688, "Linux AArch64 frame record offset");
 
 static _Thread_local struct emu_arm64_signals* current_signals;
+static _Thread_local _Atomic(sigjmp_buf*) exec_boundary;
+_Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "signal-safe exec boundary");
 static pthread_mutex_t actions_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct emu_arm64_sigaction actions[65];
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_LONG_LOCK_FREE == 2, "signal-safe pending mask");
@@ -106,6 +109,52 @@ void emu_arm64_signal_fork_finish(struct emu_arm64_signals* thread, bool child)
 	}
 	if (!emu_arm64_signal_set_mask(thread, thread->mask))
 		_exit(1);
+}
+
+long emu_arm64_signal_exec(struct emu_arm64_signals* thread, const char* path,
+	char* const argv[], char* const envp[])
+{
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return -errno;
+
+	const uint64_t captured = atomic_load(&thread->captured);
+	if (captured & ~thread->mask) {
+		emu_arm64_signal_set_mask(thread, thread->mask);
+		return -EINTR;
+	}
+	if (captured) {
+		const pid_t pid = getpid();
+		const pid_t tid = syscall(SYS_gettid);
+		for (uint64_t pending = captured; pending; pending &= pending - 1) {
+			const unsigned int index = (unsigned int)__builtin_ctzll(pending);
+			const int signum = index + 1;
+			if (syscall(SYS_rt_tgsigqueueinfo, pid, tid, signum, &thread->pending[index]) < 0 &&
+					syscall(SYS_tgkill, pid, tid, signum) < 0) {
+				const int error = errno;
+				emu_arm64_signal_set_mask(thread, thread->mask);
+				return -error;
+			}
+			atomic_fetch_and(&thread->captured, ~signal_bit(signum));
+		}
+	}
+
+	// Catch an unblocked signal between restoring the guest mask and the
+	// kernel accepting the exec. The caller delivers it before retrying.
+	sigjmp_buf boundary;
+	if (sigsetjmp(boundary, 1)) {
+		atomic_store(&exec_boundary, NULL);
+		emu_arm64_signal_set_mask(thread, thread->mask);
+		return -EINTR;
+	}
+
+	atomic_store(&exec_boundary, &boundary);
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &thread->mask, NULL, sizeof(thread->mask)) == 0)
+		syscall(SYS_execve, path, argv, envp);
+	const int error = errno;
+	atomic_store(&exec_boundary, NULL);
+	emu_arm64_signal_set_mask(thread, thread->mask);
+	return -error;
 }
 
 long emu_arm64_signal_procmask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
@@ -168,6 +217,9 @@ static void handle_host_signal(int signum, siginfo_t* info, void* context)
 	atomic_fetch_or(&thread->captured, signal_bit(signum));
 	sigaddset(&((ucontext_t*)context)->uc_sigmask, signum);
 	thread->interrupt(thread->cpu);
+	sigjmp_buf* boundary = atomic_load(&exec_boundary);
+	if (boundary)
+		siglongjmp(*boundary, 1);
 }
 
 long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_action,
