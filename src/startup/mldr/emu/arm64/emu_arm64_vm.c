@@ -19,6 +19,7 @@ struct emu_arm64_region {
 	uintptr_t start;
 	uintptr_t end;
 	int prot;
+	bool dontfork;
 };
 
 struct emu_arm64_waiter {
@@ -87,16 +88,36 @@ static void replace(struct emu_arm64_vm* vm, uintptr_t start, uintptr_t end, int
 
 	struct emu_arm64_region next[3];
 	size_t n = 0;
-	if (first < last && vm->regions[first].start < start)
-		next[n++] = (struct emu_arm64_region){vm->regions[first].start, start, vm->regions[first].prot};
+	if (first < last && vm->regions[first].start < start) {
+		next[n] = vm->regions[first];
+		next[n].end = start;
+		++n;
+	}
 	if (present)
-		next[n++] = (struct emu_arm64_region){start, end, prot};
-	if (first < last && vm->regions[last - 1].end > end)
-		next[n++] = (struct emu_arm64_region){end, vm->regions[last - 1].end, vm->regions[last - 1].prot};
+		next[n++] = (struct emu_arm64_region){.start = start, .end = end, .prot = prot};
+	if (first < last && vm->regions[last - 1].end > end) {
+		next[n] = vm->regions[last - 1];
+		next[n].start = end;
+		++n;
+	}
 
 	memmove(vm->regions + first + n, vm->regions + last, (vm->count - last) * sizeof(*vm->regions));
 	memcpy(vm->regions + first, next, n * sizeof(*next));
 	vm->count = first + n + vm->count - last;
+}
+
+// Callers reserve space for both ends before changing the host mappings.
+static void split_region(struct emu_arm64_vm* vm, uintptr_t address)
+{
+	const size_t i = first_overlap(vm, address);
+	if (i == vm->count || vm->regions[i].start >= address)
+		return;
+	memmove(vm->regions + i + 2, vm->regions + i + 1,
+		(vm->count - i - 1) * sizeof(*vm->regions));
+	vm->regions[i + 1] = vm->regions[i];
+	vm->regions[i].end = address;
+	vm->regions[i + 1].start = address;
+	++vm->count;
 }
 
 static bool register_locked(struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot)
@@ -296,8 +317,36 @@ static long protect_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size,
 	cancel_waiters(vm, addr, size);
 	if (mprotect((void*)addr, size, host_prot(prot)) < 0)
 		return -errno;
-	replace(vm, addr, addr + size, prot, true);
+	const uintptr_t end = addr + size;
+	split_region(vm, addr);
+	split_region(vm, end);
+	for (size_t i = first_overlap(vm, addr); i < vm->count && vm->regions[i].start < end; ++i)
+		vm->regions[i].prot = prot;
 	invalidate(vm, addr, size);
+	return 0;
+}
+
+static long advise_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int advice)
+{
+	if (!size)
+		return madvise((void*)addr, 0, advice) < 0 ? -errno : 0;
+	if (!page_span(addr, &size))
+		return -EINVAL;
+	if (!access_locked(vm, addr, size, PROT_NONE))
+		return -ENOMEM;
+	if (!reserve_regions(vm))
+		return -ENOMEM;
+
+	const uintptr_t end = addr + size;
+	split_region(vm, addr);
+	split_region(vm, end);
+	// Record each successful change, including when a later mapping fails.
+	for (size_t i = first_overlap(vm, addr); i < vm->count && vm->regions[i].start < end; ++i) {
+		struct emu_arm64_region* region = &vm->regions[i];
+		if (madvise((void*)region->start, region->end - region->start, advice) < 0)
+			return -errno;
+		region->dontfork = advice == MADV_DONTFORK;
+	}
 	return 0;
 }
 
@@ -344,7 +393,18 @@ void emu_arm64_vm_fork_lock(struct emu_arm64_vm* vm)
 void emu_arm64_vm_fork_finish(struct emu_arm64_vm* vm, bool child)
 {
 	if (child) {
-		// Futex waiters belong to the parent threads; mappings are inherited.
+		// The host omitted these mappings. Drop their guest permissions and
+		// any translations still cached by the surviving CPU.
+		size_t inherited = 0;
+		for (size_t i = 0; i < vm->count; ++i) {
+			const struct emu_arm64_region region = vm->regions[i];
+			if (region.dontfork)
+				invalidate(vm, region.start, region.end - region.start);
+			else
+				vm->regions[inherited++] = region;
+		}
+		vm->count = inherited;
+		// Futex waiters belong to the parent threads.
 		vm->waiters = NULL;
 		vm->wait_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 		vm->wait_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
@@ -539,6 +599,16 @@ long emu_arm64_vm_protect(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, 
 {
 	lock_vm(vm, true);
 	const long result = protect_locked(vm, addr, size, prot);
+	unlock_vm(vm);
+	return result;
+}
+
+long emu_arm64_vm_advise(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int advice)
+{
+	if (advice != MADV_DONTFORK && advice != MADV_DOFORK)
+		return -ENOSYS;
+	lock_vm(vm, true);
+	const long result = advise_locked(vm, addr, size, advice);
 	unlock_vm(vm);
 	return result;
 }

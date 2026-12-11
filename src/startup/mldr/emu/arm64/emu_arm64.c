@@ -1227,6 +1227,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
 	case 226: // mprotect
 		return emu_arm64_vm_protect(&guest_vm, x[0], x[1], x[2]);
+	case 233: // madvise
+		return emu_arm64_vm_advise(&guest_vm, x[0], x[1], (int)x[2]);
 	case 260: { // wait4
 		int status;
 		struct rusage usage;
