@@ -18,8 +18,11 @@
  */
 
 #include <cache/cache.h>
-#include <stdlib.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static int verbose = 0;
 
@@ -110,45 +113,10 @@ void* cache_get_name(void)
 	return NULL;
 }
 
-void* cache_hash_byte_string(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_hash_byte_string called");
-	return NULL;
-}
-
 void* cache_invoke(void)
 {
 	initme();
 	if (verbose) puts("STUB: cache_invoke called");
-	return NULL;
-}
-
-void* cache_key_hash_cb_cstring(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_key_hash_cb_cstring called");
-	return NULL;
-}
-
-void* cache_key_hash_cb_integer(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_key_hash_cb_integer called");
-	return NULL;
-}
-
-void* cache_key_is_equal_cb_cstring(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_key_is_equal_cb_cstring called");
-	return NULL;
-}
-
-void* cache_key_is_equal_cb_integer(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_key_is_equal_cb_integer called");
 	return NULL;
 }
 
@@ -163,13 +131,6 @@ void* cache_print_stats(void)
 {
 	initme();
 	if (verbose) puts("STUB: cache_print_stats called");
-	return NULL;
-}
-
-void* cache_release_cb_free(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_release_cb_free called");
 	return NULL;
 }
 
@@ -243,16 +204,41 @@ void* cache_simulate_memory_warning_event(void)
 	return NULL;
 }
 
-void* cache_value_make_nonpurgeable_cb(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_value_make_nonpurgeable_cb called");
-	return NULL;
+//
+// Predefined callbacks of <cache_callbacks.h>.
+//
+
+uintptr_t cache_hash_byte_string(const char* data, size_t bytes) {
+	uintptr_t hash = 14695981039346656037ULL; // FNV-1a; the contract only asks for a default byte-string hash
+	for (size_t i = 0; i < bytes; i++) {
+		hash = (hash ^ (unsigned char)data[i]) * 1099511628211ULL;
+	}
+	return hash;
 }
 
-void* cache_value_make_purgeable_cb(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_value_make_purgeable_cb called");
-	return NULL;
+uintptr_t cache_key_hash_cb_cstring(void* key, void* unused) {
+	return cache_hash_byte_string(key, strlen(key));
+}
+
+uintptr_t cache_key_hash_cb_integer(void* key, void* unused) {
+	return (uintptr_t)key;
+}
+
+bool cache_key_is_equal_cb_cstring(void* key1, void* key2, void* unused) {
+	return strcmp(key1, key2) == 0;
+}
+
+bool cache_key_is_equal_cb_integer(void* key1, void* key2, void* unused) {
+	return key1 == key2;
+}
+
+void cache_release_cb_free(void* key_or_value, void* unused) {
+	free(key_or_value);
+}
+
+void cache_value_make_purgeable_cb(void* value, void* unused) {
+}
+
+bool cache_value_make_nonpurgeable_cb(void* value, void* unused) {
+	return true;
 }
