@@ -131,19 +131,23 @@ void SetPortPenMode(CGrafPtr port, SInt32 penMode)
 short GetPortFracHPenLocation(CGrafPtr port)
 {
 	struct QDPort *p = live(port);
-	return p ? p->fracHPen : 0;
+	return p ? (p->grafPortLayout ? p->fracHPenState : p->fracHPen) : 0;
 }
 
 void SetPortFracHPenLocation(CGrafPtr port, short pnLocHFrac)
 {
 	struct QDPort *p = live(port);
-	if (p) p->fracHPen = pnLocHFrac;
+	if (p) {
+		p->fracHPenState = pnLocHFrac;
+		if (!p->grafPortLayout)
+			p->fracHPen = pnLocHFrac;
+	}
 }
 
 short GetPortChExtra(CGrafPtr port)
 {
 	struct QDPort *p = live(port);
-	return p ? p->chExtra : 0;
+	return p ? (p->grafPortLayout ? p->chExtraState : p->chExtra) : 0;
 }
 
 void SetPortTextFont(CGrafPtr port, short txFont)
