@@ -125,47 +125,61 @@ void* vDSP_FFT32_zopv(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquad(void)
 {
     if (verbose) puts("STUB: vDSP_biquad called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadD(void)
 {
     if (verbose) puts("STUB: vDSP_biquadD called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_CreateSetup called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_CreateSetupD(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_CreateSetupD called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_DestroySetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_DestroySetup called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_DestroySetupD(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_DestroySetupD called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadmD(void)
 {
@@ -173,11 +187,13 @@ void* vDSP_biquadmD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_CopyState(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_CopyState called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_CopyStateD(void)
 {
@@ -185,11 +201,13 @@ void* vDSP_biquadm_CopyStateD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_CreateSetup called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_CreateSetupD(void)
 {
@@ -197,11 +215,13 @@ void* vDSP_biquadm_CreateSetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_DestroySetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_DestroySetup called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_DestroySetupD(void)
 {
@@ -209,11 +229,13 @@ void* vDSP_biquadm_DestroySetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_ResetState(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_ResetState called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_ResetStateD(void)
 {
@@ -221,35 +243,45 @@ void* vDSP_biquadm_ResetStateD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_SetActiveFilters(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetActiveFilters called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetCoefficientsDouble(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetCoefficientsDouble called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetCoefficientsSingle(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetCoefficientsSingle called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetTargetsDouble(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetTargetsDouble called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetTargetsSingle(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetTargetsSingle called");
     return NULL;
 }
+*/
 
 void* vDSP_blkman_window(void)
 {

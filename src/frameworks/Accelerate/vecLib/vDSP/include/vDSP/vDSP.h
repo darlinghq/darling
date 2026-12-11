@@ -21,6 +21,8 @@
 #ifndef _vDSP_H_
 #define _vDSP_H_
 
+#include <stdbool.h>
+
 typedef unsigned long vDSP_Length;
 typedef long vDSP_Stride;
 
@@ -49,6 +51,9 @@ enum {
 };
 
 typedef struct OpaqueFFTSetup* FFTSetup;
+typedef struct vDSP_biquad_SetupStruct* vDSP_biquad_Setup;
+typedef struct vDSP_biquad_SetupStructD* vDSP_biquad_SetupD;
+typedef struct vDSP_biquadm_SetupStruct* vDSP_biquadm_Setup;
 
 void vDSP_vadd(const float* __A, vDSP_Stride __IA, const float* __B, vDSP_Stride __IB, float* __C, vDSP_Stride __IC, vDSP_Length __N);
 void vDSP_vsub(const float* __B, vDSP_Stride __IB, const float* __A, vDSP_Stride __IA, float* __C, vDSP_Stride __IC, vDSP_Length __N);
@@ -139,27 +144,27 @@ void* vDSP_FFT16_copv(void);
 void* vDSP_FFT16_zopv(void);
 void* vDSP_FFT32_copv(void);
 void* vDSP_FFT32_zopv(void);
-void* vDSP_biquad(void);
-void* vDSP_biquadD(void);
-void* vDSP_biquad_CreateSetup(void);
-void* vDSP_biquad_CreateSetupD(void);
-void* vDSP_biquad_DestroySetup(void);
-void* vDSP_biquad_DestroySetupD(void);
-void* vDSP_biquadm(void);
+void vDSP_biquad(vDSP_biquad_Setup __Setup, float* __Delay, const float* __X, vDSP_Stride __IX, float* __Y, vDSP_Stride __IY, vDSP_Length __N);
+void vDSP_biquadD(vDSP_biquad_SetupD __Setup, double* __Delay, const double* __X, vDSP_Stride __IX, double* __Y, vDSP_Stride __IY, vDSP_Length __N);
+vDSP_biquad_Setup vDSP_biquad_CreateSetup(const double* __Coefficients, vDSP_Length __M);
+vDSP_biquad_SetupD vDSP_biquad_CreateSetupD(const double* __Coefficients, vDSP_Length __M);
+void vDSP_biquad_DestroySetup(vDSP_biquad_Setup __Setup);
+void vDSP_biquad_DestroySetupD(vDSP_biquad_SetupD __Setup);
+void vDSP_biquadm(vDSP_biquadm_Setup __Setup, const float* const* __X, vDSP_Stride __IX, float* const* __Y, vDSP_Stride __IY, vDSP_Length __N);
 void* vDSP_biquadmD(void);
-void* vDSP_biquadm_CopyState(void);
+void vDSP_biquadm_CopyState(vDSP_biquadm_Setup __Dest, const struct vDSP_biquadm_SetupStruct* __Src);
 void* vDSP_biquadm_CopyStateD(void);
-void* vDSP_biquadm_CreateSetup(void);
+vDSP_biquadm_Setup vDSP_biquadm_CreateSetup(const double* __Coeffs, vDSP_Length __M, vDSP_Length __N);
 void* vDSP_biquadm_CreateSetupD(void);
-void* vDSP_biquadm_DestroySetup(void);
+void vDSP_biquadm_DestroySetup(vDSP_biquadm_Setup __Setup);
 void* vDSP_biquadm_DestroySetupD(void);
-void* vDSP_biquadm_ResetState(void);
+void vDSP_biquadm_ResetState(vDSP_biquadm_Setup __Setup);
 void* vDSP_biquadm_ResetStateD(void);
-void* vDSP_biquadm_SetActiveFilters(void);
-void* vDSP_biquadm_SetCoefficientsDouble(void);
-void* vDSP_biquadm_SetCoefficientsSingle(void);
-void* vDSP_biquadm_SetTargetsDouble(void);
-void* vDSP_biquadm_SetTargetsSingle(void);
+void vDSP_biquadm_SetActiveFilters(vDSP_biquadm_Setup __Setup, const bool* __FilterStates);
+void vDSP_biquadm_SetCoefficientsDouble(vDSP_biquadm_Setup __Setup, const double* __Coeffs, vDSP_Length __Start_sec, vDSP_Length __Start_chn, vDSP_Length __Nsec, vDSP_Length __Nchn);
+void vDSP_biquadm_SetCoefficientsSingle(vDSP_biquadm_Setup __Setup, const float* __Coeffs, vDSP_Length __Start_sec, vDSP_Length __Start_chn, vDSP_Length __Nsec, vDSP_Length __Nchn);
+void vDSP_biquadm_SetTargetsDouble(vDSP_biquadm_Setup __Setup, const double* __Targets, float __Interp_rate, float __Interp_threshold, vDSP_Length __Start_sec, vDSP_Length __Start_chn, vDSP_Length __Nsec, vDSP_Length __Nchn);
+void vDSP_biquadm_SetTargetsSingle(vDSP_biquadm_Setup __Setup, const float* __Targets, float __Interp_rate, float __Interp_threshold, vDSP_Length __Start_sec, vDSP_Length __Start_chn, vDSP_Length __Nsec, vDSP_Length __Nchn);
 void* vDSP_blkman_window(void);
 void* vDSP_blkman_windowD(void);
 void vDSP_convD(const double* __A, vDSP_Stride __IA, const double* __F, vDSP_Stride __IF, double* __C, vDSP_Stride __IC, vDSP_Length __N, vDSP_Length __P);
