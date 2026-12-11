@@ -814,6 +814,37 @@ static long epoll_pwait_guest(const uint64_t* x, struct emu_arm64_signals* threa
 	return result;
 }
 
+static long process_vm_readv_guest(const uint64_t* x)
+{
+	if (x[5] || x[2] > IOV_MAX || x[4] > IOV_MAX)
+		return -EINVAL;
+	// Other host processes have no guest VM ownership information here.
+	if ((pid_t)x[0] != getpid())
+		return -ENOSYS;
+
+	const size_t local_count = x[2], remote_count = x[4];
+	struct iovec local[local_count ? local_count : 1];
+	if (!emu_arm64_vm_read(&guest_vm, x[1], local, local_count * sizeof(*local), false))
+		return -EFAULT;
+	bool has_destination = false;
+	for (size_t i = 0; i < local_count; i++) {
+		if (local[i].iov_len > SSIZE_MAX)
+			return -EINVAL;
+		has_destination |= local[i].iov_len != 0;
+	}
+	if (!has_destination)
+		return 0;
+
+	struct iovec remote[remote_count ? remote_count : 1];
+	if (!emu_arm64_vm_read(&guest_vm, x[3], remote, remote_count * sizeof(*remote), false))
+		return -EFAULT;
+	for (size_t i = 0; i < remote_count; i++) {
+		if (remote[i].iov_len > SSIZE_MAX)
+			return -EINVAL;
+	}
+	return emu_arm64_vm_read_vectors(&guest_vm, local, local_count, remote, remote_count, max_rw_count());
+}
+
 static long linux_syscall(struct darling_emu_arm64_state* state)
 {
 	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
@@ -975,6 +1006,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
+	case 270: // process_vm_readv
+		return process_vm_readv_guest(x);
 	case 278: { // getrandom
 		const size_t max_io = max_rw_count();
 		const size_t size = x[1] > max_io ? max_io : (size_t)x[1];
