@@ -54,3 +54,31 @@ GPL-3.0 harness combine under GPL-3.
 
 Darling's `THIRD-PARTY-NOTICES.md` has no Moira entry as of this fork point. A shipped binary that
 links Moira needs the MIT notice added there (follow-up, not done in this PR).
+
+## x86_64 engine (`src/startup/mldr-macos/emu/fex/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| FEXCore with a Darwin arm64 port | `Zagrios/FEX` at ea5cd565957966dd12e8404cd955861b459e332f (fork of FEX-Emu/FEX that contains Darling's FEX_VERSION pin 8e95a994 as an ancestor), fetched by `fetch.sh`, never vendored, no local patch | MIT (`LICENSE`, Copyright (c) 2019 Ryan Houdek, unchanged by the fork) |
+| Build-time externals, fetched at the fork's gitlink SHAs | unordered_dense (MIT, Copyright 2022 Martin Leitner-Ankerl), xxHash (BSD-2-Clause, Copyright 2012-2021 Yann Collet), fmt (MIT, Copyright 2012-present Victor Zverovich), range-v3 (Boost Software License 1.0) | permissive; not redistributed |
+| Externals vendored inside the fork and linked into FEXCore | `External/SoftFloat-3e`: Berkeley SoftFloat 3e, BSD 3-clause in each source header (per-file headers read 2011-2014 up to 2011-2018 and one file 2017, The Regents of the University of California; package by John R. Hauser), no LICENSE file; `External/cephes`: its `LICENSE` says "The cephes math library is BSD licensed" and quotes the original netlib notice (free use, no support or guarantee); the BSD relicensing rests on an email in which the author (Stephen Moshier) allowed it, reproduced in that file. Weak provenance: no signed grant, flag for legal review before shipping; `External/tiny-json`: MIT, Copyright 2018 Rafa Garcia | permissive; read from the files at the pinned commit |
+| `fex_host.cpp` | structure follows Darling's `emu/fex/darling_fexcore_adapter.cpp` (thread, call-return stack, CS setup, syscall handler contract). That adapter file carries no licence header, so the GPL-3.0-or-later header follows the sibling `src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp` | GPL-3.0-or-later |
+| `mkguest.py`, `run.sh`, `fetch.sh` | written for this fork from the public x86-64 opcode encodings and the Darwin x86_64 syscall convention | GPL-3.0-only |
+
+MIT code linked into a GPL-3 executable is compatible; the MIT notice must travel with any shipped binary
+(add FEX, SoftFloat, cephes, tiny-json, fmt, xxHash, unordered_dense and range-v3 to Darling's `THIRD-PARTY-NOTICES.md`, follow-up, not done in this PR). Rejected forks: `willfaust/FEX` (its
+own changes are GPL-3.0-or-later, iOS/Wine-ARM64EC oriented, 1131 commits behind FEX main) and
+`alamshafil/fexcore-darwin` (July FEX base, vendored dependency trees, written for a PS5 emulator, its README
+says its own commits were AI-assisted). No Apple binary, header dump or disassembly is involved; the guests
+are hand-assembled.
+
+Harness notes. `fex_host` is NOT a sandbox: FEXCore's JIT adds `GuestBase` to the full 64-bit guest address with no
+masking, so translated loads and stores can reach host memory outside the guest window (a test program can overwrite a host global this way). Only the buffers of syscalls (`write`, `mprotect`) are range-checked, against the 64 GiB window; the
+tests `write_far`, `write_huge` (exit 70) and `write_hole` (EFAULT, exit 14) pin that, and `fault_far` shows an
+out-of-window access dying only because that host address happened to be unmapped. Sandboxing needs address masking
+or a guest-address check emitted by the JIT: open item, later task. The syscall convention is the Darwin x86_64 one
+Darling's x86_64 guests use. `hw.optional.arm.FEAT_*` sysctls stand in for `FEX::FetchHostFeatures`, which is not built on
+Darwin and reads ID_AA64* registers that raise SIGILL here. The `mprotect4k` test shows only that the host's
+`mprotect` returns EINVAL for a 4 KiB subrange of a 16 KiB page; FEXCore itself does nothing about it.
+Untested best-effort paths: the SIGILL branch of the host signal handler and the "pc not in JIT code buffer" outcome of
+the fault report have no test. Guest `exit(70)` is rejected (70 is the harness failure status), as is any status above 255.
