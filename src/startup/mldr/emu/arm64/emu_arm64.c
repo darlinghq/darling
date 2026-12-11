@@ -810,6 +810,20 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	}
 	case 57: // close
 		return io_result(close((int)x[0]));
+	case 59: { // pipe2
+		int fds[2];
+		_Static_assert(sizeof(fds) == 8, "Linux AArch64 pipe2 output");
+		if (!emu_arm64_vm_access(&guest_vm, x[0], sizeof(fds), PROT_WRITE))
+			return -EFAULT;
+		const int result = pipe2(fds, (int)host_open_flags((uint32_t)x[1]));
+		if (result < 0)
+			return -errno;
+		if (emu_arm64_vm_write(&guest_vm, x[0], fds, sizeof(fds)))
+			return 0;
+		close(fds[0]);
+		close(fds[1]);
+		return -EFAULT;
+	}
 	case 62: // lseek
 		return io_result(lseek((int)x[0], (off_t)x[1], (int)x[2]));
 	case 63: // read
