@@ -27,8 +27,10 @@ static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 #define EQ(a, b) do { long _a = (a), _b = (b); checks++; if (_a != _b) { printf("FAIL %s:%d: %s = %ld, want %ld\n", __FILE__, __LINE__, #a, _a, _b); exit(1); } } while (0)
 
-static uint8_t filebuf[FILESZ];
-static int fd_ro;
+static uint8_t filebuf[FILESZ], rwbuf[FILESZ];
+static int fd_ro, fd_rw;
+static uint64_t rng = 0x9E3779B97F4A7C15ULL;
+static uint64_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; }
 
 static uint64_t pg(unsigned i) { return BASE + i * P; }
 
@@ -287,6 +289,131 @@ static void t_files(void)
 	teardown();
 }
 
+static void t_protect_rollback(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, 0, PRIV, -1, 0), (long)pg(0));
+	EQ(gmem_map(pg(4), 4 * P, R, GMEM_MAP_SHARED, fd_ro, 0), (long)pg(4));
+	/* host page 0 gets W first, then the read-only file refuses W: page 0 must go back to none */
+	EQ(gmem_protect(pg(3), 2 * P, W), -13);
+	EQ(host_prot(pg(0)), 0);
+	EQ(host_prot(pg(4)), R);
+	EQ(gmem_query(pg(3)), 0);
+	EQ(gmem_query(pg(4)), R);
+	teardown();
+}
+
+static int resident_pages(void)
+{
+	mach_vm_address_t addr = BASE;
+	mach_vm_size_t sz;
+	vm_region_extended_info_data_t info;
+	mach_msg_type_number_t cnt = VM_REGION_EXTENDED_INFO_COUNT;
+	mach_port_t obj;
+	if (mach_vm_region(mach_task_self(), &addr, &sz, VM_REGION_EXTENDED_INFO, (vm_region_info_t)&info, &cnt, &obj)) return -1;
+	return (int)info.pages_resident;
+}
+
+static void t_shared_rw(void)
+{
+	setup();
+	CHECK(pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
+	EQ(gmem_map(pg(0), 4 * P, R | W, GMEM_MAP_SHARED, fd_rw, 0), (long)pg(0));
+	((uint8_t *)pg(1))[7] = 0xee; /* writes go through to the file */
+	uint8_t b = 0;
+	CHECK(pread(fd_rw, &b, 1, P + 7) == 1 && b == 0xee);
+	/* exec on a shared mapping that is also writable: mmap works, the exec mprotect fails, all is undone */
+	EQ(gmem_map(pg(4), 4 * P, R | W | X, GMEM_MAP_SHARED, fd_rw, 0), -13);
+	EQ(gmem_query(pg(4)), GMEM_ENOMEM);
+	EQ(host_prot(pg(4)), 0);
+	CHECK(resident_pages() >= 0);
+	EQ(gmem_map(pg(4), 4 * P, R | X, GMEM_MAP_SHARED, fd_rw, 0), (long)pg(4));
+	EQ(host_prot(pg(4)), R | X);
+	EQ(gmem_protect(pg(4), 4 * P, R | W), 0); /* the fd allows W */
+	EQ(gmem_unmap(pg(0), 8 * P), 0);
+	/* a shared map must start its last host page inside the file */
+	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), (long)pg(0));
+	EQ(gmem_unmap(pg(0), 4 * P), 0);
+	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, fd_rw, 7 * 16384), GMEM_EINVAL);
+	EQ(gmem_map(pg(0), 8 * P, R, GMEM_MAP_SHARED, fd_rw, 6 * 16384), GMEM_EINVAL);
+	EQ(gmem_map(pg(0), 4 * P, R, GMEM_MAP_SHARED, 999, 0), -9);
+	EQ(gmem_query(pg(0)), GMEM_ENOMEM);
+	teardown();
+}
+
+static void t_big(void)
+{
+	/* a private file map over 2 GiB: pread counts above INT_MAX are refused by the host */
+	uint64_t big = 3ULL << 30, len = 0xA0000000ULL;
+	EQ(gmem_init(BASE, big), 0);
+	EQ(gmem_map(BASE, len, R | W, FILEPRIV, fd_ro, 0), (long)BASE);
+	CHECK(memcmp((void *)BASE, filebuf, FILESZ) == 0);
+	CHECK(((uint8_t *)BASE)[FILESZ] == 0 && ((uint8_t *)BASE)[len - 1] == 0);
+	EQ(gmem_query(BASE + len - 1), R | W);
+	EQ(gmem_unmap(BASE, len), 0);
+	EQ(gmem_fini(), 0);
+}
+
+static void t_release(void)
+{
+	setup();
+	/* the copy lands, then the host refuses W|X: the resident pages must be dropped, not just made PROT_NONE */
+	EQ(gmem_map(pg(0), 16 * P, R | W | X, FILEPRIV, fd_ro, 0), -13);
+	EQ(host_prot(pg(0)), 0);
+	EQ(resident_pages(), 0);
+	/* a mapped neighbour keeps its host page and its data */
+	EQ(gmem_map(pg(0), P, R | W, PRIV, -1, 0), (long)pg(0));
+	((uint8_t *)pg(0))[9] = 0x77;
+	EQ(gmem_map(pg(1), 3 * P, R | W | X, FILEPRIV, fd_ro, 0), -13);
+	EQ(host_prot(pg(0)), R | W);
+	CHECK(((uint8_t *)pg(0))[9] == 0x77 && is_zero(1));
+	teardown();
+}
+
+static void t_errno(void)
+{
+	/* host errors pass through unchanged (here pread on a pipe: ESPIPE); only EWXUNION is outside errno space */
+	int pp[2];
+	CHECK(pipe(pp) == 0);
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R, FILEPRIV, pp[0], 0), -29);
+	EQ(gmem_query(pg(0)), GMEM_ENOMEM);
+	teardown();
+	close(pp[0]); close(pp[1]);
+}
+
+static long run_code(uint64_t a, uint32_t v)
+{
+	((uint32_t *)a)[0] = 0xd2800000 | (v << 5); /* mov x0, #v */
+	((uint32_t *)a)[1] = 0xd65f03c0;           /* ret */
+	return 0;
+}
+
+static void t_icache(void)
+{
+	setup();
+	/* file copy into a host page kept resident by a mapped neighbour must never run stale code */
+	EQ(gmem_map(pg(0), P, R, PRIV, -1, 0), (long)pg(0));
+	int stale = 0;
+	for (uint32_t i = 0; i < 5000; i++) {
+		uint32_t v = 1 + (i & 1), code[2] = { 0xd2800000 | (v << 5), 0xd65f03c0 };
+		CHECK(pwrite(fd_rw, code, 8, 8192) == 8);
+		EQ(gmem_map(pg(1), P, R | X, FILEPRIV, fd_rw, 8192), (long)pg(1));
+		stale += ((long (*)(void))pg(1))() != v;
+		EQ(gmem_unmap(pg(1), P), 0);
+	}
+	EQ(stale, 0);
+	/* guest writes code into an RW page, then makes it executable */
+	EQ(gmem_map(pg(4), P, R | W, PRIV, -1, 0), (long)pg(4));
+	for (uint32_t v = 1; v <= 40; v++) {
+		run_code(pg(4), v);
+		EQ(gmem_protect(pg(4), P, R | X), 0);
+		EQ(((long (*)(void))pg(4))(), v);
+		EQ(gmem_protect(pg(4), P, R | W), 0);
+	}
+	teardown();
+}
+
 static void t_check(void)
 {
 	setup();
@@ -303,6 +430,246 @@ static void t_check(void)
 	teardown();
 }
 
+static void t_exec(void)
+{
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	*(uint32_t *)pg(0) = 0xd2800540; /* mov x0, #42 */
+	*(uint32_t *)(pg(0) + 4) = 0xd65f03c0; /* ret */
+	sys_icache_invalidate((void *)pg(0), 8);
+	EQ(gmem_protect(pg(0), 4 * P, R | X), 0);
+	EQ(host_prot(pg(0)), R | X);
+	EQ(((long (*)(void))pg(0))(), 42);
+	/* freeing a neighbouring 4K of an RX host page zero-fills it and keeps the code runnable */
+	EQ(gmem_unmap(pg(1), P), 0);
+	EQ(host_prot(pg(0)), R | X);
+	CHECK(is_zero(1));
+	EQ(((long (*)(void))pg(0))(), 42);
+	teardown();
+}
+
+/* differential model: per-4K arrays, independent of gmem's structures */
+static struct { uint8_t mp[NP], pr[NP], sh[NP], fid[NP]; long foff[NP]; uint8_t mem[SZ]; } M;
+static long seen[2000], cov_shared, cov_file, cov_exec, cov_partial, cov_wthru, cov_badfd;
+static void see(long r) { seen[r < 0 ? (r > -1000 ? -r : 1000 + (-r - 1000)) : 0]++; }
+
+static unsigned m_union(const uint8_t *mp, const uint8_t *pr, unsigned h, int *selfwx)
+{
+	unsigned u = 0;
+	*selfwx = 0;
+	for (unsigned k = 0; k < 4; k++) {
+		if (!mp[h * 4 + k]) continue;
+		u |= pr[h * 4 + k];
+		if ((pr[h * 4 + k] & 6) == 6) *selfwx = 1;
+	}
+	return u;
+}
+
+static long m_range(uint64_t a, uint64_t len)
+{
+	if (!len || ((a | len) & 4095)) return GMEM_EINVAL;
+	if (a + len < a) return GMEM_EOVERFLOW;
+	if (a < BASE || a + len > BASE + SZ) return GMEM_ERANGE;
+	return 0;
+}
+
+static void m_fill(unsigned i, int anon, long off, unsigned n, int fid)
+{
+	for (unsigned k = 0; k < n; k++) {
+		long o = off + (long)k * 4096;
+		for (unsigned b = 0; b < 4096; b++)
+			M.mem[(i + k) * 4096 + b] = (anon || (uint64_t)o + b >= FILESZ) ? 0 : (fid ? rwbuf : filebuf)[o + b];
+	}
+}
+
+static long m_map(uint64_t a, uint64_t len, unsigned prot, unsigned flags, long off, int fid, int badfd)
+{
+	unsigned vis = flags & 3;
+	int anon = !!(flags & GMEM_MAP_ANON);
+	if ((prot & ~7u) || (flags & ~0x1003u) || (vis != 1 && vis != 2) || (anon && vis == 1)) return GMEM_EINVAL;
+	if (!anon && (off < 0 || (off & 4095))) return GMEM_EINVAL;
+	if (vis == 1 && ((a | len | (uint64_t)off) & 16383)) return GMEM_EINVAL;
+	long e = m_range(a, len);
+	if (e) return e;
+	unsigned i0 = (a - BASE) / 4096, n = len / 4096;
+	for (unsigned i = i0; i < i0 + n; i++) if (M.mp[i]) return GMEM_EEXIST;
+	uint8_t cm[NP], cp[NP];
+	memcpy(cm, M.mp, NP); memcpy(cp, M.pr, NP);
+	for (unsigned i = i0; i < i0 + n; i++) { cm[i] = 1; cp[i] = prot; }
+	for (unsigned h = i0 / 4; h <= (i0 + n - 1) / 4; h++) {
+		int sw;
+		unsigned u = m_union(cm, cp, h, &sw);
+		if ((u & 6) == 6 && !sw) return GMEM_EWXUNION;
+	}
+	if (!anon && badfd) return -9;
+	if (vis == 1 && (uint64_t)off + len - 16384 >= FILESZ) return GMEM_EINVAL; /* last host page must start in the file */
+	if (vis == 1 && (prot & 2) && !fid) return -13; /* read-only fd */
+	if ((prot & 6) == 6) return -13;
+	for (unsigned i = i0; i < i0 + n; i++) {
+		M.mp[i] = 1; M.pr[i] = prot; M.sh[i] = vis == 1; M.fid[i] = fid; M.foff[i] = off + (long)(i - i0) * 4096;
+	}
+	m_fill(i0, anon, off, n, fid);
+	return (long)a;
+}
+
+static long m_unmap(uint64_t a, uint64_t len)
+{
+	long e = m_range(a, len);
+	if (e) return e;
+	unsigned i0 = (a - BASE) / 4096, n = len / 4096;
+	for (unsigned h = i0 / 4; h <= (i0 + n - 1) / 4; h++) {
+		int any = 0, all = 1;
+		for (unsigned k = 0; k < 4; k++) {
+			unsigned i = h * 4 + k;
+			any |= M.sh[i];
+			all &= i >= i0 && i < i0 + n;
+		}
+		if (any && !all) return GMEM_EINVAL;
+	}
+	for (unsigned i = i0; i < i0 + n; i++) { M.mp[i] = M.pr[i] = M.sh[i] = 0; }
+	m_fill(i0, 1, 0, n, 0);
+	return 0;
+}
+
+static long m_protect(uint64_t a, uint64_t len, unsigned prot)
+{
+	if (prot & ~7u) return GMEM_EINVAL;
+	long e = m_range(a, len);
+	if (e) return e;
+	unsigned i0 = (a - BASE) / 4096, n = len / 4096;
+	for (unsigned i = i0; i < i0 + n; i++) if (!M.mp[i]) return GMEM_ENOMEM;
+	uint8_t cp[NP];
+	memcpy(cp, M.pr, NP);
+	for (unsigned i = i0; i < i0 + n; i++) cp[i] = prot;
+	for (unsigned h = i0 / 4; h <= (i0 + n - 1) / 4; h++) {
+		int sw;
+		unsigned u = m_union(M.mp, cp, h, &sw);
+		if ((u & 6) == 6 && !sw) return GMEM_EWXUNION;
+	}
+	for (unsigned h = i0 / 4; h <= (i0 + n - 1) / 4; h++) {
+		int sw;
+		unsigned u = m_union(M.mp, cp, h, &sw);
+		int shro = 0;
+		for (unsigned k = 0; k < 4; k++) shro |= M.mp[h * 4 + k] && M.sh[h * 4 + k] && !M.fid[h * 4 + k];
+		if (sw || (shro && (u & 2))) return -13;
+	}
+	memcpy(M.pr, cp, NP);
+	return 0;
+}
+
+static long m_check(uint64_t a, uint64_t len, unsigned acc)
+{
+	if (acc & ~7u) return GMEM_EINVAL;
+	if (!len) return 0;
+	if (a + len < a) return GMEM_EOVERFLOW;
+	if (a < BASE || a + len > BASE + SZ) return GMEM_ERANGE;
+	for (uint64_t i = (a - BASE) / 4096; i <= (a - BASE + len - 1) / 4096; i++) {
+		if (!M.mp[i]) return GMEM_EFAULT;
+		if ((M.pr[i] & acc) != acc) return GMEM_EACCES;
+	}
+	return 0;
+}
+
+static char lastop[200];
+static void verify(long step)
+{
+	for (unsigned i = 0; i < NP; i++) {
+		long q = gmem_query(pg(i));
+		if (q != (M.mp[i] ? (long)M.pr[i] : GMEM_ENOMEM)) { printf("step %ld: query page %u = %ld\n", step, i, q); exit(1); }
+	}
+	for (unsigned h = 0; h < NP / 4; h++) {
+		int sw;
+		unsigned u = m_union(M.mp, M.pr, h, &sw);
+		int hp = host_prot(BASE + h * 16384ULL);
+		if (hp != (int)(u | ((u & 6) ? 1u : 0u))) { /* the host implies R for W or X */ printf("step %ld: host page %u prot %d, union %u\n", step, h, hp, u); exit(1);
+		}
+		if ((hp & R) && memcmp((void *)(BASE + h * 16384ULL), M.mem + h * 16384, 16384)) {
+			for (unsigned k = 0; k < 4; k++)
+				if (memcmp((void *)(BASE + h * 16384ULL + k * 4096), M.mem + h * 16384 + k * 4096, 4096))
+					printf("step %ld: host page %u sub %u differs (mapped %u shared %u prot %u) after %s\n", step, h, k, M.mp[h * 4 + k], M.sh[h * 4 + k], M.pr[h * 4 + k], lastop);
+			exit(1);
+		}
+	}
+}
+
+static void random_run(long ops)
+{
+	setup();
+	memset(&M, 0, sizeof M);
+	memcpy(rwbuf, filebuf, FILESZ);
+	CHECK(pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
+	verify(-1);
+	for (long step = 0; step < ops; step++) {
+		unsigned kind = rnd() % 100;
+		uint64_t ap = rnd() % NP, np = 1 + rnd() % (rnd() % 8 ? 6 : 40);
+		if (rnd() % 3 == 0) ap &= ~3ULL;
+		uint64_t a = pg(ap), len = np * P;
+		unsigned bad = rnd() % 40;
+		if (bad == 0) a += 1 + rnd() % 4095;
+		else if (bad == 1) len = 0;
+		else if (bad == 2) a = pg(NP - rnd() % 3);
+		else if (bad == 3) a = 0xFFFFFFFFFFFFF000ULL - (rnd() % 3) * P;
+		else if (bad == 4) len += 1 + rnd() % 4095;
+		unsigned prots[] = { 0, 1, 1, 3, 3, 3, 5, 5, 2, 4, 3, 1, 6, 7, 1, 3 };
+		unsigned prot = prots[rnd() % 16];
+		if (rnd() % 40 == 0) prot = 8 + rnd() % 200;
+		long r, e;
+		if (kind < 32) {
+			unsigned fl = PRIV;
+			long off = 0, fd = -1;
+			int fid = rnd() & 1, badfd = rnd() % 30 == 0;
+			unsigned sel = rnd() % 10;
+			if (sel < 3) { fl = FILEPRIV; off = (long)(rnd() % 30) * P; }
+			else if (sel < 6) {
+				fl = GMEM_MAP_SHARED; off = (long)(rnd() % 8) * 16384;
+				a = BASE + (rnd() % (NP / 4)) * 16384ULL; len = (1 + rnd() % 2) * 16384ULL;
+				if (prot & 2 && !fid && rnd() % 4) prot &= ~2u;
+			}
+			if (sel < 6) fd = badfd ? 999 : (fid ? fd_rw : fd_ro);
+			if (rnd() % 50 == 0) fl = rnd() & 0x1fff;
+			e = m_map(a, len, prot, fl, off, fid, badfd);
+			cov_badfd += e == -9;
+			if (e > 0) { cov_shared += fl == GMEM_MAP_SHARED; cov_file += fl == FILEPRIV; cov_exec += !!(prot & 4); }
+			r = gmem_map(a, len, prot, fl, fd, off);
+		} else if (kind < 52) {
+			if (rnd() % 8 == 0) { a = pg(ap & ~3ULL); len = (1 + rnd() % 8) * 16384ULL; }
+			e = m_unmap(a, len);
+			cov_partial += e == 0 && (len & 16383);
+			r = gmem_unmap(a, len);
+		} else if (kind < 76) {
+			e = m_protect(a, len, prot);
+			r = gmem_protect(a, len, prot);
+		} else if (kind < 88) {
+			for (int t = 0; t < 8; t++) {
+				unsigned i = rnd() % NP;
+				unsigned o = rnd() % 4000, n = 1 + rnd() % 90;
+				if (!M.mp[i] || !(M.pr[i] & 2) || (M.sh[i] && (!M.fid[i] || M.foff[i] + o + n > FILESZ))) continue;
+				for (unsigned b = 0; b < n; b++) {
+					uint8_t v = (uint8_t)rnd();
+					((uint8_t *)pg(i))[o + b] = v;
+					if (!M.sh[i]) { M.mem[i * 4096 + o + b] = v; continue; }
+					rwbuf[M.foff[i] + o + b] = v; /* write-through: every mapping of that file page changes */
+					for (unsigned j = 0; j < NP; j++) if (M.mp[j] && M.sh[j] && M.fid[j] && M.foff[j] == M.foff[i]) M.mem[j * 4096 + o + b] = v;
+				}
+				cov_wthru += M.sh[i];
+				break;
+			}
+			e = r = 0;
+		} else {
+			uint64_t ca = a + (rnd() % 3 ? 0 : rnd() % 4096), cl = (rnd() % 5) ? np * P : rnd() % 20000;
+			unsigned acc = rnd() % 9;
+			if (rnd() % 30 == 0) acc = 8 + rnd() % 8;
+			e = m_check(ca, cl, acc);
+			r = gmem_check(ca, cl, acc);
+		}
+		see(e);
+		snprintf(lastop, sizeof lastop, "kind %u a=%llx len=%llx prot=%u r=%ld", kind, (unsigned long long)a, (unsigned long long)len, prot, r);
+		if (r != e) { printf("step %ld kind %u: got %ld want %ld (a=%llx len=%llx prot=%u)\n", step, kind, r, e, (unsigned long long)a, (unsigned long long)len, prot); exit(1); }
+		verify(step);
+	}
+	teardown();
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) { fprintf(stderr, "usage: gmem_test DIR\n"); return 2; }
@@ -315,7 +682,20 @@ int main(int argc, char **argv)
 	fclose(f);
 	fd_ro = open(path, O_RDONLY);
 	CHECK(fd_ro >= 0);
-	t_init(); t_negative(); t_bounds(); t_wx(); t_partial_unmap(); t_none_subrange(); t_files(); t_check();
-	printf("gmem_test: PASS (%d checks)\n", checks);
+	snprintf(path, sizeof path, "%s/gmem_rw.bin", argv[1]);
+	fd_rw = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	CHECK(fd_rw >= 0 && pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
+	t_init(); t_negative(); t_bounds(); t_wx(); t_partial_unmap(); t_none_subrange(); t_files(); t_protect_rollback(); t_shared_rw(); t_big(); t_release(); t_errno(); t_icache(); t_check(); t_exec();
+	long ops = getenv("GMEM_OPS") ? atol(getenv("GMEM_OPS")) : 20000;
+	random_run(ops);
+	/* the generator must reach the interesting results, or a green run proves nothing */
+	CHECK(seen[0] > ops / 4);
+	if (ops >= 5000) CHECK(cov_shared > 20 && cov_file > 200 && cov_exec > 200 && cov_partial > 200 && cov_wthru > 20 && cov_badfd > 10);
+	long want[] = { 12, 13, 14, 17, 22, 34, 84, 1000 };
+	for (unsigned k = 0; k < sizeof want / sizeof *want; k++) {
+		if (ops >= 5000 && !seen[want[k]]) { printf("generator never produced %ld\n", want[k]); return 1; }
+	}
+	printf("gmem_test: PASS (%d checks, %ld random ops: %ld ok, %ld EEXIST, %ld EWXUNION, %ld EACCES; maps shared %ld file %ld exec %ld, sub-host unmaps %ld)\n",
+		checks, ops, seen[0], seen[17], seen[1000], seen[13], cov_shared, cov_file, cov_exec, cov_partial);
 	return 0;
 }
