@@ -51,6 +51,12 @@ enum {
 };
 
 typedef struct OpaqueFFTSetup* FFTSetup;
+typedef struct vDSP_DFT_SetupStruct* vDSP_DFT_Setup;
+
+typedef enum vDSP_DFT_Direction {
+	vDSP_DFT_FORWARD = +1,
+	vDSP_DFT_INVERSE = -1,
+} vDSP_DFT_Direction;
 typedef struct vDSP_biquad_SetupStruct* vDSP_biquad_Setup;
 typedef struct vDSP_biquad_SetupStructD* vDSP_biquad_SetupD;
 typedef struct vDSP_biquadm_SetupStruct* vDSP_biquadm_Setup;
@@ -131,14 +137,14 @@ void vDSP_fft_zrip(FFTSetup __Setup, const DSPSplitComplex* __C, vDSP_Stride __I
 void* vDSP_DCT_CreateSetup(void);
 void* vDSP_DCT_Execute(void);
 void* vDSP_DFT_CreateSetup(void);
-void* vDSP_DFT_DestroySetup(void);
+void vDSP_DFT_DestroySetup(vDSP_DFT_Setup __Setup);
 void* vDSP_DFT_DestroySetupD(void);
-void* vDSP_DFT_Execute(void);
+void vDSP_DFT_Execute(vDSP_DFT_Setup __Setup, const float* __Ir, const float* __Ii, float* __Or, float* __Oi);
 void* vDSP_DFT_ExecuteD(void);
 void* vDSP_DFT_zop(void);
-void* vDSP_DFT_zop_CreateSetup(void);
+vDSP_DFT_Setup vDSP_DFT_zop_CreateSetup(vDSP_DFT_Setup __Previous, vDSP_Length __Length, vDSP_DFT_Direction __Direction);
 void* vDSP_DFT_zop_CreateSetupD(void);
-void* vDSP_DFT_zrop_CreateSetup(void);
+vDSP_DFT_Setup vDSP_DFT_zrop_CreateSetup(vDSP_DFT_Setup __Previous, vDSP_Length __Length, vDSP_DFT_Direction __Direction);
 void* vDSP_DFT_zrop_CreateSetupD(void);
 void* vDSP_FFT16_copv(void);
 void* vDSP_FFT16_zopv(void);
@@ -205,7 +211,7 @@ void* vDSP_fft3_zop(void);
 void* vDSP_fft3_zopD(void);
 void* vDSP_fft5_zop(void);
 void* vDSP_fft5_zopD(void);
-void* vDSP_fft_zip(void);
+void vDSP_fft_zip(FFTSetup __Setup, const DSPSplitComplex* __C, vDSP_Stride __IC, vDSP_Length __Log2N, FFTDirection __Direction);
 void* vDSP_fft_zipD(void);
 void* vDSP_fft_zipt(void);
 void* vDSP_fft_ziptD(void);

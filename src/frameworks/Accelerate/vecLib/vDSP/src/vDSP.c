@@ -47,11 +47,13 @@ void* vDSP_DFT_CreateSetup(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_DestroySetup(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_DestroySetup called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_DestroySetupD(void)
 {
@@ -59,11 +61,13 @@ void* vDSP_DFT_DestroySetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_Execute(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_Execute called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_ExecuteD(void)
 {
@@ -77,11 +81,13 @@ void* vDSP_DFT_zop(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_zop_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_zop_CreateSetup called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_zop_CreateSetupD(void)
 {
@@ -89,11 +95,13 @@ void* vDSP_DFT_zop_CreateSetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_zrop_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_zrop_CreateSetup called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_zrop_CreateSetupD(void)
 {
@@ -589,11 +597,13 @@ void* vDSP_fft5_zopD(void)
     return NULL;
 }
 
+/*
 void* vDSP_fft_zip(void)
 {
     if (verbose) puts("STUB: vDSP_fft_zip called");
     return NULL;
 }
+*/
 
 void* vDSP_fft_zipD(void)
 {
