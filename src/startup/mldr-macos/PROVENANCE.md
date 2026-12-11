@@ -119,3 +119,17 @@ Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/too
 | i386 objects, ppc fallback | Apple clang (installed Xcode); Homebrew LLVM 23.1.6, already on the machine | Apple tool use; Apache-2.0 with LLVM exceptions |
 
 No Apple disassembly, binary or resource is used. The Xcode `ld` is run once as a tool for an optional comparison link. Apple's SDK headers were not read.
+
+## Mach and bootstrap probe (`tools/macos-mach-probe/`, checked 2026-12-11)
+
+No Apple binary was disassembled and no debugger was attached to one. No xnu source or header was opened during
+this task (the xnu submodule is not checked out); the public SDK headers were grepped once and contain no
+`mach_msg2`. (The toolchain section's "SDK headers were not read" concerns the cross toolchain.)  How each constant was obtained, all verified on macOS 26.1 arm64 by calling the kernel:
+- Mach trap numbers (`mach_raw.h`): written from general knowledge of the public XNU numbering (numbers are facts),
+  each then confirmed by a call that behaved as that trap should; unprobed ones are not listed.
+- `mach_msg2` (trap -47), its option bits `0x400000000` / `0x200000000` / `0x1000000000` and the register layout:
+  the values match what public APSL xnu uses, as far as we remember it; the layout of the registers was found by
+  trial against the kernel (sends that were killed, sends that worked, bytes that arrived). Our own structs and names.
+- MIG ids 3409, 3410, 3418, 200: recalled from the public task and host MIG ordering, confirmed by reply ids,
+  return codes and returned ports. Message layout (header, NDR, descriptors) is the documented public format.
+Reproduce nothing from Apple text: structs and comments here are ours.
