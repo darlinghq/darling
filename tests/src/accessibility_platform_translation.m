@@ -23,6 +23,8 @@
 @protocol Response
 + (id)emptyResponse;
 - (void)setResultData:(id)result;
+- (uint64_t)error;
+- (void)setError:(uint64_t)error;
 @end
 
 @protocol PlatformElement
@@ -83,10 +85,15 @@ int main(void)
 		CHECK(translator && translator == [translatorClass sharedInstance]);
 
 		Class<Response> responseClass = (Class<Response>)NSClassFromString(@"AXPTranslatorResponse");
-		id empty = [responseClass emptyResponse];
+		id<Response> empty = [responseClass emptyResponse];
 		CHECK(empty && empty != [responseClass emptyResponse]);
 		NSData *bytes = [NSKeyedArchiver archivedDataWithRootObject:empty requiringSecureCoding:YES error:NULL];
 		CHECK(bytes && [NSKeyedUnarchiver unarchivedObjectOfClass:responseClass fromData:bytes error:NULL]);
+		[empty setError:42];
+		bytes = [NSKeyedArchiver archivedDataWithRootObject:empty requiringSecureCoding:YES error:NULL];
+		CHECK(bytes);
+		id<Response> decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:responseClass fromData:bytes error:NULL];
+		CHECK(decoded && [decoded error] == 42);
 
 		FixtureDelegate *delegate = [FixtureDelegate new];
 		[translator setBridgeTokenDelegate:delegate];
