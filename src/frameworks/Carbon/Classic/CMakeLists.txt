@@ -268,7 +268,7 @@ target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
 target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -pthread)
 target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_windows PRIVATE classic_glue)
+target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport)
 add_test(NAME classic_windows COMMAND test_classic_windows)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
