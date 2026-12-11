@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build and test the unified Mach-O mapper (src/startup/mldr-macos/macho_map.c) for arm64 and x86_64.
+# Build and test the unified Mach-O mapper (src/startup/mldr-macos/macho_map.c) for arm64 and x86_64,
+# then the in-launcher binder (binder_run.sh, mutation probes in binder_probes.py).
 # Output goes to $OUT (default build-macos/tests). MACHO_MAP_DIR overrides the mldr source dir
 # (used to run mutation probes against a scratch copy). The x86_64 half needs Rosetta and runs only with RUN_X86_ROSETTA=1.
 set -euo pipefail
@@ -144,6 +145,8 @@ run_arch() { # arch: arm64 | x86_64
 # Rosetta, so they only run on request (RUN_X86_ROSETTA=1) as a dev cross-check of the mapper.
 [ "$(sysctl -n sysctl.proc_translated)" = "0" ] || { echo "FAIL: test shell runs under Rosetta"; exit 8; }
 run_arch arm64
+. "$HERE/binder_run.sh"
+run_binder
 if [ "${RUN_X86_ROSETTA:-0}" = "1" ]; then
 	arch -x86_64 /usr/bin/true 2> /dev/null || { echo "FAIL: RUN_X86_ROSETTA=1 but Rosetta is not installed"; exit 7; }
 	run_arch x86_64
