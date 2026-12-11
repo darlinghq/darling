@@ -8,10 +8,11 @@
 #include "cfm_test.h"
 
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
 
-enum { HINT = 0x50000000u, HINT_2 = 0x60000000u, RECORD_MAX = 8 };
+enum { HINT = 0x50000000u, HINT_2 = 0x60000000u, RECORD_MAX = 8, RACERS = 4, RACER_VECTORS = 16384 };
 
 static struct cfm_posix posix_state;  /* static: the atexit handler outlives main's frame */
 static struct { uint32_t tvect, arg; } calls[RECORD_MAX];
@@ -145,6 +146,60 @@ static void test_tvects(struct cfm_host *h)
 	CHECK("600 transition vectors are 8 bytes each, in guest memory, over two pages", ok);
 }
 
+struct racer {
+	struct cfm_host *h;
+	uint32_t vectors[RACER_VECTORS];
+	int ok;
+};
+
+/* What two threads of a program do at once: FindSymbol (the resolver) and CFBundleGetFunctionPointerForName (cfm_vectors)
+   each take a vector under their own lock, and other maps move the hint in between */
+static void *race(void *arg)
+{
+	struct racer *r = arg;
+	uint8_t *host;
+	uint32_t i, address;
+
+	r->ok = 1;
+	for (i = 0; i < RACER_VECTORS; i++) {
+		r->ok &= r->h->alloc_tvect(r->h->ctx, &host, &r->vectors[i]);
+		if (i % 256 == 0)
+			r->ok &= r->h->map(r->h->ctx, CFM_PAGE_SIZE, &host, &address);
+	}
+	return NULL;
+}
+
+static int compare_u32(const void *a, const void *b)
+{
+	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+
+	return (x > y) - (x < y);
+}
+
+static void test_tvects_threads(struct cfm_host *h)
+{
+	static struct racer racers[RACERS];
+	static uint32_t all[RACERS * RACER_VECTORS];
+	pthread_t threads[RACERS];
+	unsigned i, j, n = 0, duplicates = 0;
+	int ok = 1;
+
+	for (i = 0; i < RACERS; i++) {
+		racers[i].h = h;
+		ok &= pthread_create(&threads[i], NULL, race, &racers[i]) == 0;
+	}
+	for (i = 0; i < RACERS; i++) {
+		ok &= pthread_join(threads[i], NULL) == 0 && racers[i].ok;
+		for (j = 0; j < RACER_VECTORS; j++)
+			all[n++] = racers[i].vectors[j];
+	}
+	CHECK("vectors and maps taken by 4 threads at once all succeed", ok);
+	qsort(all, n, sizeof *all, compare_u32);
+	for (i = 1; i < n; i++)
+		duplicates += all[i] == all[i - 1];
+	CHECK("no two threads are given the same vector", duplicates == 0);
+}
+
 static void test_exit(struct cfm_host *h)
 {
 	call_count = 0;
@@ -237,6 +292,7 @@ int main(void)
 	test_map(&h);
 	test_libraries(&h);
 	test_tvects(&h);
+	test_tvects_threads(&h);
 	test_exit(&h);
 	test_call_and_flush(&h);
 	test_bridge(&h);

@@ -276,7 +276,8 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #ifdef MLDR_EMULATED_ARM64_APPLEP
 	if (lr->emulated_arm64 && lr->has_dylinker) {
 		emulated_elfcalls_size_user = elfcalls_user - MLDR_ELFCALLS_SIZE_SIZE;
-		snprintf(emulated_elfcalls_size_user, MLDR_ELFCALLS_SIZE_SIZE, MLDR_ELFCALLS_SIZE_KEY "%zx", sizeof(_elfcalls));
+		snprintf(emulated_elfcalls_size_user, MLDR_ELFCALLS_SIZE_SIZE, MLDR_ELFCALLS_SIZE_KEY "%zx",
+			sizeof(struct arm64_elf_calls));
 		emulated_tsd_slot_user = emulated_elfcalls_size_user - MLDR_TSD_SLOT_SIZE;
 		snprintf(emulated_tsd_slot_user, MLDR_TSD_SLOT_SIZE, MLDR_TSD_SLOT_KEY "%lx", EMU_ARM64_TSD_SLOT_OFFSET);
 	}

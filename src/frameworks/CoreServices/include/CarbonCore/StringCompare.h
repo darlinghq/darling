@@ -31,6 +31,10 @@ short ScriptOrder(ScriptCode script1, ScriptCode script2);
 short LanguageOrder(LangCode language1, LangCode language2);
 short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
 Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSensitive, Boolean diacSensitive);
+// The order of two texts (CompareText) or Pascal strings (CompareString) of the system script: -1, 0 or 1, with the
+// levels of TextOrder. itl2Handle is not used.
+short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
+short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
 #endif
 
 // RelString and relstring are in the 64-bit CarbonCore as well, although the header of Apple hides them there:
