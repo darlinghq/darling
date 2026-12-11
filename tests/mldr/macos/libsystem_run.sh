@@ -47,10 +47,10 @@ libsys_build() {
 	codesign -s - -f "$d/libother.dylib" 2> /dev/null || return 1
 	libsys_bsd_build "$d" || return 1
 	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" ${DRIVER_DEFS:-})
-	for f in "$MLDR/macho_map.c" "$MLDR/binder.c" "$DRIVER_SRC"; do
+	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$DRIVER_SRC"; do
 		clang "${cflags[@]}" -Wall -Werror -c "$f" -o "$d/$(basename "$f" .c).o" || return 1
 	done
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/binder.o \
+	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o \
 		"$d/$(basename "$DRIVER_SRC" .c).o" -o "$d/launcher" || return 1
 	codesign -s - -f --entitlements "$OUT/ent.plist" "$d/launcher" 2> /dev/null || return 1
 }
@@ -92,7 +92,7 @@ run_libsystem() {
 	[ "$(nm -gU "$d/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')" = "$LIBSYS_EXPORTS " ] || { echo "FAIL: export set differs"; nm -gU "$d/libSystem.B.dylib"; exit 5; }
 	if nm -u "$d/libSystem.B.dylib" | grep -q .; then echo "FAIL: private libSystem has undefined symbols"; exit 5; fi
 	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly the 36 listed exports plus dyld_stub_binder, no imports, no dependencies"
-	if [ -n "$(nm -u "$d/macho_map.o" "$d/binder.o" "$d/libsystem_driver.o" | grep '^ *_' | grep -v '_macho_\|_binder_')" ]; then echo "FAIL: launcher objects use host libc"; exit 5; fi
+	if [ -n "$(nm -u "$d/macho_map.o" "$d/binder.o" "$d/libsystem_driver.o" | grep '^ *_' | grep -v '_macho_\|_binder_\|_gmem_')" ]; then echo "FAIL: launcher objects use host libc"; exit 5; fi
 
 	echo "== D0: stdout and exit status equal to the host-libSystem build (4 argument sets), errno path inside the guest"
 	libsys_check main || { echo "FAIL: $?"; exit 4; }
