@@ -55,11 +55,12 @@ constexpr uint64_t kGuestLoad = 0x10000;
 constexpr uint64_t kStackLo = 0x100000, kStackHi = 0x200000;
 constexpr size_t kHostPage = 0x4000;
 
-constexpr uint64_t kSysExit = 0x2000001, kSysRead = 0x2000003, kSysWrite = 0x2000004, kSysOpen = 0x2000005, kSysClose = 0x2000006,
-                   kSysGetpid = 0x2000014, kSysMunmap = 0x2000049, kSysMprotect = 0x200004a, kSysSelect = 0x200005d,
-                   kSysMmap = 0x20000c5, kSysLseek = 0x20000c7;
-constexpr uint64_t kMapShared = 0x1, kMapPrivate = 0x2, kMapFixed = 0x10, kMapAnon = 0x1000;
+// BSD call numbers; x86_64 adds the class prefix 2 << 24, i386 uses them as they are.
+constexpr uint64_t kSysExit = 1, kSysRead = 3, kSysWrite = 4, kSysOpen = 5, kSysClose = 6, kSysGetpid = 20, kSysMunmap = 73,
+                   kSysMprotect = 74, kSysSelect = 93, kSysMmap = 197, kSysLseek = 199;
+constexpr uint64_t kBsdClass = 2ull << 24;
 constexpr uint32_t kBsdExit = 1, kBsdWrite = 4, kBsdLseek = 199; // i386 `int 0x80` numbers (no class prefix)
+constexpr uint64_t kMapShared = 0x1, kMapPrivate = 0x2, kMapFixed = 0x10, kMapAnon = 0x1000;
 
 FEXCore::Context::Context* g_ctx;
 FEXCore::Core::InternalThreadState* g_thread;
@@ -176,6 +177,144 @@ bool fetch32(uint64_t g, uint32_t* v) {
   return true;
 }
 
+struct SysResult {
+  int err;
+  uint64_t ret;
+};
+
+// One Darwin BSD call, arguments already in x86_64 register order; `pc` is for the unsupported-call message.
+SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
+  const uint64_t a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4], a5 = a[5];
+  int64_t ret = 0;
+  int err = 0;
+  int fd;
+  ssize_t n;
+  // flat guests keep the original surface: exit, write and mprotect
+  if (!g_macho && nr != kSysExit && nr != kSysWrite && nr != kSysMprotect)
+    die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)(kBsdClass | nr), (unsigned long long)pc);
+  switch (nr) {
+  case kSysExit:
+    // 70 is the harness's own failure status, so a guest may not exit with it
+    if (a0 > 255 || a0 == 70) die("guest exit status %llu is out of range or reserved", (unsigned long long)a0);
+    report_and_exit(static_cast<int>(a0));
+  case kSysWrite:
+    if ((fd = host_fd(a0, 6)) < 0) { // stdout and stderr, and files the guest opened
+      err = EBADF;
+      break;
+    }
+    n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ) ? write(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
+    if (n < 0) err = errno; else ret = n;
+    break;
+  case kSysRead:
+    if ((fd = host_fd(a0, 1)) < 0) {
+      err = EBADF;
+      break;
+    }
+    n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_WRITE) ? read(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
+    if (n < 0) err = errno; else ret = n;
+    break;
+  case kSysOpen: {
+    char path[1024];
+    if ((err = guest_path(a0, path, sizeof path))) break;
+    fd = open(path, static_cast<int>(a1), static_cast<mode_t>(a2));
+    if (fd < 0) {
+      err = errno;
+    } else if (static_cast<size_t>(fd) >= sizeof g_fds) {
+      close(fd);
+      err = EMFILE;
+    } else {
+      g_fds[fd] = true;
+      ret = fd;
+    }
+    break;
+  }
+  case kSysClose:
+    if ((fd = host_fd(a0, 0)) < 0) {
+      err = EBADF; // the stdio fds are the harness's own
+      break;
+    }
+    g_fds[fd] = false;
+    if (close(fd) != 0) err = errno;
+    break;
+  case kSysGetpid: ret = getpid(); break;
+  case kSysLseek: {
+    if ((fd = host_fd(a0, 7)) < 0) {
+      err = EBADF;
+      break;
+    }
+    off_t r = lseek(fd, static_cast<off_t>(a1), static_cast<int>(a2));
+    if (r < 0) err = errno; else ret = r;
+    break;
+  }
+  case kSysMmap: {
+    uint64_t at = 0;
+    err = guest_mmap(a0, a1, a2, a3, static_cast<int32_t>(a4), static_cast<int64_t>(a5), &at);
+    ret = static_cast<int64_t>(at);
+    break;
+  }
+  case kSysMunmap: {
+    if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || !in_window(a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1))) {
+      err = EINVAL;
+      break;
+    }
+    long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1));
+    if (r < 0) err = static_cast<int>(-r);
+    break;
+  }
+  case kSysSelect: {
+    // only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on
+    if (a0 || a1 || a2 || a3 || !a4) die("unsupported guest select at rip 0x%llx (only a pure timeout)", (unsigned long long)pc);
+    if (!guest_ok(a4, 16, GMEM_PROT_READ)) {
+      err = EFAULT;
+      break;
+    }
+    int64_t tvw[2];
+    memcpy(tvw, guest_ptr(a4, 16), sizeof tvw);
+    struct timeval tv;
+    tv.tv_sec = static_cast<time_t>(tvw[0]);
+    tv.tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
+    if (select(0, nullptr, nullptr, nullptr, &tv) != 0) err = errno;
+    break;
+  }
+  case kSysMprotect: {
+    if (g_macho) { // gmem keeps 4K page semantics; X never reaches the host
+      if ((a2 & ~7ull) || ((a2 & 2) && (a2 & 4))) {
+        err = EINVAL;
+        break;
+      }
+      const uint64_t plen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1); // Darwin rounds up; length 0 succeeds
+      if ((a0 & (GMEM_PAGE - 1)) || plen < a1) {
+        err = EINVAL;
+        break;
+      }
+      if (!plen) break;
+      if (!in_window(a0, plen)) {
+        err = ENOMEM;
+        break;
+      }
+      long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
+      if (r < 0) err = static_cast<int>(-r);
+      break;
+    }
+    // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
+    if (mprotect(guest_ptr(a0, a1), a1, static_cast<int>(a2)) != 0) {
+      err = errno;
+      fprintf(stderr, "fex_host: host mprotect(guest 0x%llx, 0x%llx) failed: %s (host page is 0x%zx)\n",
+              (unsigned long long)a0, (unsigned long long)a1, strerror(err), kHostPage);
+    }
+    break;
+  }
+  default: die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)(kBsdClass | nr), (unsigned long long)pc);
+  }
+  return {err, static_cast<uint64_t>(ret)};
+}
+
+// Flags: CF set on error, cleared otherwise (the Darwin convention of both guest widths).
+void set_carry(bool on) {
+  uint32_t fl = g_ctx->ReconstructCompactedEFLAGS(g_thread, false, nullptr, 0);
+  g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, on ? fl | 1u : fl & ~1u);
+}
+
 class Syscalls final : public FEXCore::HLE::SyscallHandler {
 public:
   // i386 Darwin `int 0x80`: eax = BSD number, arguments from esp+4 (64-bit ones as two dwords, low first),
@@ -246,143 +385,15 @@ public:
   }
 
   void HandleSyscall(FEXCore::Core::CpuStateFrame* Frame) override {
-    if (g_is32) return HandleSyscall32(Frame);
     auto& s = Frame->State;
     const uint64_t nr = s.gregs[FEXCore::X86State::REG_RAX];
-    const uint64_t a0 = s.gregs[FEXCore::X86State::REG_RDI], a1 = s.gregs[FEXCore::X86State::REG_RSI],
-                   a2 = s.gregs[FEXCore::X86State::REG_RDX], a3 = s.gregs[FEXCore::X86State::REG_R10],
-                   a4 = s.gregs[FEXCore::X86State::REG_R8], a5 = s.gregs[FEXCore::X86State::REG_R9];
+    const uint64_t a[6] = {s.gregs[FEXCore::X86State::REG_RDI], s.gregs[FEXCore::X86State::REG_RSI], s.gregs[FEXCore::X86State::REG_RDX],
+                           s.gregs[FEXCore::X86State::REG_R10], s.gregs[FEXCore::X86State::REG_R8], s.gregs[FEXCore::X86State::REG_R9]};
     ++g_syscalls;
-    int64_t ret = 0;
-    int err = 0;
-    int fd;
-    ssize_t n;
-    // flat guests keep the original surface: exit, write and mprotect
-    if (!g_macho && nr != kSysExit && nr != kSysWrite && nr != kSysMprotect)
-      die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
-    switch (nr) {
-    case kSysExit:
-      // 70 is the harness's own failure status, so a guest may not exit with it
-      if (a0 > 255 || a0 == 70) die("guest exit status %llu is out of range or reserved", (unsigned long long)a0);
-      report_and_exit(static_cast<int>(a0));
-    case kSysWrite:
-      if ((fd = host_fd(a0, 6)) < 0) { // stdout and stderr, and files the guest opened
-        err = EBADF;
-        break;
-      }
-      n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ) ? write(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
-      if (n < 0) err = errno; else ret = n;
-      break;
-    case kSysRead:
-      if ((fd = host_fd(a0, 1)) < 0) {
-        err = EBADF;
-        break;
-      }
-      n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_WRITE) ? read(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
-      if (n < 0) err = errno; else ret = n;
-      break;
-    case kSysOpen: {
-      char path[1024];
-      if ((err = guest_path(a0, path, sizeof path))) break;
-      fd = open(path, static_cast<int>(a1), static_cast<mode_t>(a2));
-      if (fd < 0) {
-        err = errno;
-      } else if (static_cast<size_t>(fd) >= sizeof g_fds) {
-        close(fd);
-        err = EMFILE;
-      } else {
-        g_fds[fd] = true;
-        ret = fd;
-      }
-      break;
-    }
-    case kSysClose:
-      if ((fd = host_fd(a0, 0)) < 0) {
-        err = EBADF; // the stdio fds are the harness's own
-        break;
-      }
-      g_fds[fd] = false;
-      if (close(fd) != 0) err = errno;
-      break;
-    case kSysGetpid: ret = getpid(); break;
-    case kSysLseek: {
-      if ((fd = host_fd(a0, 7)) < 0) {
-        err = EBADF;
-        break;
-      }
-      off_t r = lseek(fd, static_cast<off_t>(a1), static_cast<int>(a2));
-      if (r < 0) err = errno; else ret = r;
-      break;
-    }
-    case kSysMmap: {
-      uint64_t at = 0;
-      err = guest_mmap(a0, a1, a2, a3, static_cast<int32_t>(a4), static_cast<int64_t>(a5), &at);
-      ret = static_cast<int64_t>(at);
-      break;
-    }
-    case kSysMunmap: {
-      if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || !in_window(a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1))) {
-        err = EINVAL;
-        break;
-      }
-      long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1));
-      if (r < 0) err = static_cast<int>(-r);
-      break;
-    }
-    case kSysSelect: {
-      // only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on
-      if (a0 || a1 || a2 || a3 || !a4) die("unsupported guest select at rip 0x%llx (only a pure timeout)", (unsigned long long)s.rip);
-      if (!guest_ok(a4, 16, GMEM_PROT_READ)) {
-        err = EFAULT;
-        break;
-      }
-      int64_t tvw[2];
-      memcpy(tvw, guest_ptr(a4, 16), sizeof tvw);
-      struct timeval tv;
-      tv.tv_sec = static_cast<time_t>(tvw[0]);
-      tv.tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
-      if (select(0, nullptr, nullptr, nullptr, &tv) != 0) err = errno;
-      break;
-    }
-    case kSysMprotect: {
-      if (g_macho) { // gmem keeps 4K page semantics; X never reaches the host
-        if ((a2 & ~7ull) || ((a2 & 2) && (a2 & 4))) {
-          err = EINVAL;
-          break;
-        }
-        const uint64_t plen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1); // Darwin rounds up; length 0 succeeds
-        if ((a0 & (GMEM_PAGE - 1)) || plen < a1) {
-          err = EINVAL;
-          break;
-        }
-        if (!plen) break;
-        if (!in_window(a0, plen)) {
-          err = ENOMEM;
-          break;
-        }
-        long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
-        if (r < 0) err = static_cast<int>(-r);
-        break;
-      }
-      // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
-      if (mprotect(guest_ptr(a0, a1), a1, static_cast<int>(a2)) != 0) {
-        err = errno;
-        fprintf(stderr, "fex_host: host mprotect(guest 0x%llx, 0x%llx) failed: %s (host page is 0x%zx)\n",
-                (unsigned long long)a0, (unsigned long long)a1, strerror(err), kHostPage);
-      }
-      break;
-    }
-    default: die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
-    }
-    uint32_t fl = g_ctx->ReconstructCompactedEFLAGS(g_thread, false, nullptr, 0);
-    if (err) {
-      fl |= 1u; // CF
-      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(err);
-    } else {
-      fl &= ~1u;
-      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(ret);
-    }
-    g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, fl);
+    if ((nr >> 24) != 2) die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
+    const SysResult r = bsd_call(nr & 0xffffff, a, s.rip);
+    set_carry(r.err != 0);
+    s.gregs[FEXCore::X86State::REG_RAX] = r.err ? static_cast<uint64_t>(r.err) : r.ret;
     s.rip += 2; // step over the 2-byte `syscall`, the HLE contract Darling's adapter follows
   }
 
