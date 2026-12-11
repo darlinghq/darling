@@ -13,6 +13,7 @@
 
 #include "classic_be.h"
 #include "classic_glue.h"
+#include "classic_grafport.h"
 #include "classic_test.h"
 #include "classic_windows.h"
 
@@ -475,6 +476,7 @@ int main(void)
 	/* the window definition function of the application gets the storage in its wNew message, whichever call makes the window */
 	{
 		static struct classic_glue_env wdef_env;
+		static struct classic_grafport port_manager;  /* no thePort slot: the window system only asks for the active manager around a definition call */
 		uint8_t *ww = make_window(77);
 		void *proc = NULL;
 		uint32_t cls, attributes;
@@ -483,6 +485,7 @@ int main(void)
 		uint8_t *storage_of_call[4];
 
 		wdef_env.call68k = mock_call68k;
+		classic_grafport_install(&port_manager);
 		classic_windows_bind(&wdef_env, low);
 		CHECK("the resolver is given to the window system", resolver != NULL);
 		CHECK("a definition function of the application's resource chain resolves", resolver && resolver(2 << 4, &proc, &cls, &attributes) == 1 && proc != NULL);
