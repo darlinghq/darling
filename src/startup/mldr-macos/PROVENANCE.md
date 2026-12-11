@@ -260,3 +260,36 @@ Findings (checked by `tests/mldr-macos/i386guest/run.sh`):
   4 GiB - 1 MiB above, so JIT loads and stores cannot leave it; `region check` shows no host module in the window.
 - the differential run against the host libSystem is not possible: the host has no i386 libSystem or runtime, and Rosetta is x86_64
   only. The expected outputs were derived from the documented contract and the x86_64 runs of the same shapes.
+
+## ppc guests on the private libSystem (`tests/mldr-macos/ppcguest/`, `mldr` ppc row)
+
+No new third-party code; the engine pin and the toolchain (GCC 16.2, cctools-port ld64 at Darling's pin) are unchanged.
+Sources: the public Darwin ppc syscall convention (`sc`, r0 = BSD number, arguments r3 up with a 64-bit off_t in two
+registers, CR0.SO plus errno in r3 on failure, success returns one instruction later), the public PowerPC register
+and Mach-O header layouts (big-endian fields, PPC_THREAD_STATE flavor 1 with srr0 first), the public Darwin start
+contract, the Darwin out-of-line register helpers that gcc emits (`saveGPR`, `restGPR`, `restGPRx`, written fresh in `crt_ppc.s`
+from the calls gcc generates, no documentation cited), and black-box runs of our own toolchain output. The syscall numbers equal the arm64 and x86_64
+ones. No Apple binary, header, disassembly or resource was read. `libsystem_ppc.s`, `crt_ppc.s`, `sys_ppc.h`, the
+guests and `ppcg_host.c` are our own text, GPL-3.0-only; `macho_arch_ppc` and the big-endian and 32-bit slot code in
+`macho_map.c` and `binder.c` are written fresh (not copied from Darling's loader).
+
+Findings (checked by `tests/mldr-macos/ppcguest/run.sh`):
+- Route to a bound ppc guest: the open ld64 emits `LC_DYLD_INFO_ONLY` (compressed rebase and bind) for ppc when run with
+  `-macosx_version_min 10.6`, so the existing opcode binder was generalized (32-bit big-endian slots, 12-byte nlist,
+  pointer-scaled skips) and no classic relocation binder was written. At 10.5 and below ld64 emits the classic format
+  (relocations, indirect symbol table, `__picsymbolstub1`), which this binder does not read.
+- Limit: at 10.6 or later the same ld64 aborts (assertion in its ppc stub pass) as soon as an image calls an imported function
+  by name, because ppc has no compressed-info stubs. Data-pointer imports work, so guests here reach libSystem through
+  bound pointer slots (`sys_ppc.h`). A stock classic ppc binary (stubs, lazy binding) needs the classic binder; it is not built.
+- QUIRK (marked in `macho_map.c`): this ld64 writes rebase and bind streams without the final DONE opcode; the stream
+  size ends them. Pinned by `tests/mldr-macos/ppcguest/run.sh` (the dylib's rebase stream) and a mutation probe.
+- ld64 for ppc has no tapi here, so the guests link against our dylib itself, not a `.tbd` stand-in; our dylib has no
+  dependency, so no load command needs stripping. Apple's `otool` misreads ppc dylibs; `machofacts.py` and the cctools
+  `nm` and `dyldinfo` are used instead.
+- Layout: guests link with a 16K `__PAGEZERO` so the first 16K host page of the window stays unmapped and a null
+  dereference faults; the dylib slides to 2 GiB. Segments are 4K aligned and go through gmem. Loads and stores by the
+  engine are unchecked (as for x86_64): only syscalls consult the gmem table, and this is a compatibility layer, not a sandbox.
+- Harness surface (`ppcg_host.c`): exit, read, write, open, close, getpid, lseek, mmap (anonymous and private files, no
+  MAP_FIXED, no MAP_SHARED), munmap, mprotect, select as a pure timeout. Everything else, and exit status 70 or above 255,
+  exits 70. The nanosleep carrier and the lseek/mmap register pairs (r3:r4 result, r8:r9 offset) are our own contract
+  with the stub file; there is no ppc host here to compare against, so a differential run is not possible.

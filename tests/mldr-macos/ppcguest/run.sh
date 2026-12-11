@@ -210,3 +210,4 @@ cmp -s -n 4096 "$OUT/guest_lib.bin" "$L/libSystem2.dylib" || fail "the guest's l
 echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
 echo "  the differential run against the host libSystem is not possible: there is no ppc host here"
 echo "ppcguest OK"
+echo "mutation probes (slow, run separately): PPC_OUT=$PPC_OUT PPC_PREFIX=$PPC_PREFIX python3 -I tests/mldr-macos/ppcguest/probes.py"
