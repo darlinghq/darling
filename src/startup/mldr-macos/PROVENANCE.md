@@ -157,3 +157,32 @@ against about 230 SDK headers under Apple's SDK licence (not Darling's `-nostdin
 portability only: a shippable build must use Darling's header set. corecrypto source was not opened. The FSF lists APSL-2.0 as free but GPL-incompatible, so any dyld we ship stays a separate
 program in its own directory (fetched at a pinned SHA, patches as separate APSL files) and is never linked into a GPL
 launcher object. Needs legal review before distribution.
+
+## GUI host bridge (`src/desktop-integration/macos-bridge/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| `dmfb.h`, `writer.c`, `bridge.m`, `check.py`, `layout_test.c`, `run.sh`, `mutate.py` | written for this fork; no Apple source, binary, disassembly or resource | GPL-3.0-only |
+
+`bridge.m` is a client of public host API only: AppKit (`NSApplication`, `NSWindow`, `NSView`, `--show` only),
+QuartzCore (`CALayer`, layer `contents`, `renderInContext:`), CoreGraphics (`CGImage`, `CGDataProvider`,
+`CGBitmapContext`) and ImageIO (`CGImageDestination`, PNG), plus POSIX `open`/`mmap`/`posix_spawn`. It uses
+no private WindowServer or CoreAnimation interface. `writer.c` makes raw BSD syscalls (open 5, mmap 197,
+select 93, write 4, exit 1) with numbers and the `svc #0x80` convention (carry flag set on error) as in `src/startup/mldr-macos/libsystem/libsystem.s`, and links
+only the libSystem load command host dyld requires; it does not link the private libSystem because that
+has no open/mmap yet.
+
+Protocol v1 (`dmfb.h`): a file created by the bridge (`O_EXCL`, mode 0600), mapped `MAP_SHARED` on both
+sides. 16 KiB header (config written by the bridge, frame fields by the guest), then the BGRA8
+premultiplied framebuffer at offset 16384. The guest release-stores `seq_ready` after the pixels; the
+bridge acquire-loads it, validates, copies, then stores `seq_ack`. The input ring (64 x 32-byte events,
+bridge writes `ring_head`, guest writes `ring_tail`) has its layout fixed and is unused until input is wired.
+The bridge keeps its own copy of the config and re-checks every header field and every frame field once
+per frame; guest-declared dirty rects are validated and are the only region copied after the first frame.
+A guard range after the mapping makes an overrun fault, and a SIGBUS from a guest that truncates the file
+is turned into a rejection. The bridge copies each frame (no direct `CGDataProvider` over the mapping):
+that gives memory safety and a stable `CGImage`, not an atomic snapshot, so a guest writing pixels
+during the copy can produce a torn frame. The guest process inherits only stdio. Offscreen mode (`--render-to`, `--dump-bgra`) never creates a window or an NSApplication.
+
+Usage: `dmac-bridge --help`; the writer is `writer SHM_PATH [small]` (`-DDMW_HOSTILE`: `writer SHM_PATH CASE`).
+`src/desktop-integration/macos-bridge/run.sh` writes under a fresh `build-macos/gui/run.*` directory per run and deletes nothing.
