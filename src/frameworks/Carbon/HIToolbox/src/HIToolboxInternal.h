@@ -235,7 +235,10 @@ struct HIScreenWindow
 	CGrafPtr port;
 	bool hilited;
 	struct HIClassicFrame frame;
+	bool definition;  // the application's own window definition function draws the frame (no frame of ours)
 };
+// The window's own definition function draws the frame of the window, into the part of the screen in clip (global coordinates)
+void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip);
 // The visible windows of the screen, from the back to the front, in a list the caller frees; the count
 ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
 
