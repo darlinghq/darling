@@ -176,5 +176,6 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
 	darling_add_unit(pfw-ConsoleKit ConsoleKit)
 endif()
