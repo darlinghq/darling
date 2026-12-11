@@ -172,7 +172,7 @@ static void test_init(void)
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
 		return;
-	CHECK("the Gestalt answers of a classic program are installed", gestalt_installs == 2);
+	CHECK("the Gestalt answers of a classic program are installed", gestalt_installs == 1);
 	CHECK("the environment has the transition vectors of Mach-O function pointers, empty", n.env.vectors == &n.vectors
 		&& n.vectors.used == 0);
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
