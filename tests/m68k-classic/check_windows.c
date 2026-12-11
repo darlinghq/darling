@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <pthread.h>
+#include <sched.h>
 #include <string.h>
 #include <sys/mman.h>
 
@@ -540,6 +541,8 @@ int main(void)
 		CHECK("lock: nothing holds the lock after these calls", lock_depth == 0);
 
 		pthread_create(&th, NULL, hammer, NULL);
+		while (looks == 0)  /* the other thread is looking before the table starts to grow */
+			sched_yield();
 		realloc_unlocked = 0;
 		for (i = 0; i < ADDED; i++) {
 			uint8_t *w = make_window((uint8_t)(i + 5)), *st = carve(RECORD);
