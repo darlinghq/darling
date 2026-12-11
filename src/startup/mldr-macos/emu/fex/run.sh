@@ -3,7 +3,7 @@
 # build FEXCore (Zagrios/FEX Darwin fork, pinned) for macOS arm64 and run hand-assembled x86_64 guests
 # through it with fex_host. No Rosetta, no Linux, no system install.
 # i386 and x86_64 Mach-O guests too (mapper and gmem in src/startup/mldr-macos).
-# Env: OUT (default build-macos/fex), JOBS (default 4); probes.py sets HOST_OUT, FEX_HOST_SRC and MLDR_DIR (scratch copies).
+# Env: OUT (default build-macos/fex), JOBS (default 4), BUILD_ONLY=1 (stop after building fex_host); probes.py sets HOST_OUT, FEX_HOST_SRC and MLDR_DIR (scratch copies).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
@@ -42,14 +42,15 @@ FLAGS="$(ninja -C "$B" -t commands FEXCore | grep 'Interface/Core/Core.cpp$' | s
 LIBS="$(find "$B" -name '*.a' ! -name 'libJemallocLibs.a' | sort | tr '\n' ' ')"
 HOST="$HOST_OUT/fex_host"
 # the mapper and gmem are freestanding C (raw syscalls); the harness links them as objects
-for f in macho_map gmem; do
+for f in macho_map gmem binder; do
 	clang -arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -c "$MLDR/$f.c" -o "$HOST_OUT/$f.o"
 done
 # FLAGS holds quoted defines (-DINLINE="static inline") as cmake wrote them for ninja: it needs eval
 # shellcheck disable=SC2086
-eval c++ "$FLAGS" -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics -o '"$HOST"' '"$HOST_SRC"' '"$HOST_OUT/macho_map.o"' '"$HOST_OUT/gmem.o"' $LIBS 2>"$HOST_OUT/host-build.log" || { cat "$HOST_OUT/host-build.log"; exit 1; }
+eval c++ "$FLAGS" -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics -o '"$HOST"' '"$HOST_SRC"' '"$HOST_OUT/macho_map.o"' '"$HOST_OUT/gmem.o"' '"$HOST_OUT/binder.o"' $LIBS 2>"$HOST_OUT/host-build.log" || { cat "$HOST_OUT/host-build.log"; exit 1; }
 codesign -s - -f "$HOST"
 file "$HOST" | grep -q arm64 || { echo "FAIL: host is not arm64"; exit 1; }
+[ -z "${BUILD_ONLY:-}" ] || exit 0 # x86guest/run.sh wants only the harness
 
 G="$HOST_OUT/guests"; mkdir -p "$G"
 for m in hello hello_mut exit3 badfd mprotect4k badsys linuxsys ud2 badop fault_far fault_hole write_far write_huge write_hole loop write_fd3 exit256 exit70; do
