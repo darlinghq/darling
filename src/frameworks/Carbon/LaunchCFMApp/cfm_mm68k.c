@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef _GNU_SOURCE  /* pthread_mutexattr_settype and PTHREAD_MUTEX_RECURSIVE under -std=c11 on glibc, in a standalone emu/m68k project */
+#define _GNU_SOURCE
+#endif
 #include "cfm_mm68k.h"
 
 #include <pthread.h>

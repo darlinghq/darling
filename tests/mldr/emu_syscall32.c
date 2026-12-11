@@ -115,6 +115,7 @@ static const uint32_t g_translated[] = {
 	55, 143, 221,
 	243, 244,
 	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
+	187, 239, 383,
 };
 
 static void test_table(void)
@@ -2342,6 +2343,7 @@ static void* dlsym_proc_lookup(void* handle, const char* name)
 	if (strcmp(name, "glXGetProcAddress") == 0) return (void*)h_fake_get_proc;
 	if (strcmp(name, "lrint") == 0) return (void*)h_L_over;
 	if (strcmp(name, "printf") == 0) return dlsym(RTLD_DEFAULT, "printf");
+	if (strcmp(name, "free") == 0) return dlsym(RTLD_DEFAULT, "free");
 	return NULL;
 }
 

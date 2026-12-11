@@ -74,9 +74,25 @@ static uint32_t reg32(const struct tstate *t, uint32_t off)
 	return classic_get32(t->regs + off);
 }
 
+/* An address of the application for a report: "0x00829004", and "0x00829004 (CODE 1:0x0004)" when it is in a loaded code segment (the
+   offset counts as the jump table's do, classic_segload_locate), which is what a person looks up in the application's own code */
+static const char *where(const struct run *r, uint32_t pc, char *buf, size_t cap)
+{
+	int16_t id;
+	uint32_t offset;
+
+	if (classic_segload_locate(&r->l->seg, pc, &id, &offset))
+		snprintf(buf, cap, "0x%08x (CODE %d:0x%04x)", pc, id, offset);
+	else
+		snprintf(buf, cap, "0x%08x", pc);
+	return buf;
+}
+
 static int stop(struct run *r, const char *what, uint32_t pc)
 {
-	fprintf(r->err, "LaunchCFMApp: %s: %s at pc 0x%08x\n", r->path, what, pc);
+	char at[48];
+
+	fprintf(r->err, "LaunchCFMApp: %s: %s at pc %s\n", r->path, what, where(r, pc, at, sizeof at));
 	return CLASSIC_EXIT_FAILURE;
 }
 
@@ -262,17 +278,75 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	return g != NULL;
 }
 
+/* The application's guest memory at addr, 4 bytes, read through the image; NULL outside it (a foreign thread's stack is not in the image) */
+static const uint8_t *guest_word(const struct run *r, uint32_t addr)
+{
+	return addr <= UINT32_MAX - 4 ? classic_image_at(&r->l->img, addr, 4) : NULL;
+}
+
+/* The address of the trap instruction that reached a trap's native stub, for a report: the stub's own pc says nothing. A Toolbox trap
+   enters its stub by RTS from the dispatcher, with the trap's return address on top of the stack; an OS trap's stub is called by the
+   dispatcher (classic_dispatch.s), which has pushed D1, D2, A1, A2 and A0, SR and one more word, so the return address is 28 bytes up. The
+   return address is the address after the trap word. 0 when the stack does not tell or there is no trap word
+   there, in the image, in a loaded segment or in a 24-bit application's zone (a JSR to the stub, a trap that popped its own return address). */
+static uint32_t trap_site(const struct run *r, const struct tstate *t, const struct classic_stub *st)
+{
+	const struct classic_image *img = &r->l->img;
+	uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7), dispatcher = img->support.address + CLASSIC_DISPATCH_OFFSET;
+	const uint8_t *p = guest_word(r, sp);
+	uint32_t ret, offset;
+	uint8_t *w;
+	int16_t id;
+
+	if (p == NULL)
+		return 0;
+	ret = classic_get32(p);
+	if (st->kind == CLASSIC_STUB_OS && ret >= dispatcher && ret - dispatcher < CLASSIC_DISPATCH_SIZE) {
+		p = guest_word(r, sp + 28);
+		if (p == NULL)
+			return 0;
+		ret = classic_get32(p);
+	}
+	if (ret < 2)
+		return 0;
+	w = classic_image_at(img, ret - 2, 2);
+	if (w == NULL && (classic_segload_locate(&r->l->seg, ret - 2, &id, &offset) || classic_mem_in_zone(&r->l->mem, ret - 2)))
+		w = cg_host(&r->l->env, ret - 2);
+	return w != NULL && (classic_get16(w) & 0xF000) == 0xA000 ? ret - 2 : 0;
+}
+
+/* The pc that an exception stacked, from the frame the engine pushed at the stack pointer of the stub of the vector: the status register
+   is at 0 and the pc at 2 (a 68010 and later add a format word after the pc). The dispatcher ends at the stub of vector 10 with the frame
+   it made (classic_dispatch.s: status register, a word, pc), so the pc of an A-line instruction in user mode is at 4. The engine does not
+   raise the address and bus errors (vectors 2 and 3, whose 68000 frame differs: MOIRA_EMULATE_ADDRESS_ERROR is off), so they are not
+   handled here. 0 when the stack is not readable. */
+static uint32_t exception_pc(const struct run *r, const struct tstate *t, unsigned vector)
+{
+	uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7), off = vector == CLASSIC_LINE_A_VECTOR ? 4 : 2;
+	const uint8_t *p = sp <= UINT32_MAX - off ? guest_word(r, sp + off) : NULL;
+
+	return p != NULL ? classic_get32(p) : 0;
+}
+
 static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 {
 	const struct classic_launch *l = r->l;
 	const struct classic_stub *st = n < l->img.nstubs ? &l->img.stubs[n] : NULL;
-	uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc));
+	uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc)), site;
+	char at[48];
 
-	if (st != NULL && st->kind == CLASSIC_STUB_VECTOR)
-		fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u at pc 0x%08x, which nothing handles\n",
-			r->path, st->index, pc);
+	if (st != NULL && st->kind == CLASSIC_STUB_VECTOR) {
+		site = exception_pc(r, t, st->index);
+		if (site != 0)
+			fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u at pc %s, which nothing handles\n", r->path,
+				st->index, where(r, site, at, sizeof at));
+		else
+			fprintf(r->err, "LaunchCFMApp: %s: the application took exception vector %u (stub pc 0x%08x), which nothing handles\n",
+				r->path, st->index, pc);
+	} else if (st != NULL && st->name != NULL && (site = trap_site(r, t, st)) != 0)
+		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (pc %s)\n", r->path, st->name, where(r, site, at, sizeof at));
 	else if (st != NULL && st->name != NULL)
-		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (pc 0x%08x)\n", r->path, st->name, pc);
+		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (stub pc 0x%08x)\n", r->path, st->name, pc);
 	else
 		fprintf(r->err, "LaunchCFMApp: %s: native stub %u has no routine (pc 0x%08x)\n", r->path, n, pc);
 }
@@ -404,6 +478,7 @@ static int pump(struct run *r, struct tstate *t)
 	for (;;) {
 		uint32_t event = m68k_run(r->ctx, t->regs_at, CLASSIC_RUN_BUDGET);
 		uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc));
+		char at[48];
 
 		switch (M68K_EVENT_KIND(event)) {
 		case M68K_EVENT_NATIVE: {
@@ -427,9 +502,9 @@ static int pump(struct run *r, struct tstate *t)
 			stop(r, "the application executed STOP with nothing to wake it", pc);
 			return PUMP_FAIL;
 		case M68K_EVENT_FAULT:
-			fprintf(r->err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc 0x%08x\n", r->path,
+			fprintf(r->err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc %s\n", r->path,
 				m68k_fault_address(r->ctx), (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE) ? "write" : "read",
-				M68K_EVENT_ARG(event) & 0xFFu, pc);
+				M68K_EVENT_ARG(event) & 0xFFu, where(r, pc, at, sizeof at));
 			return PUMP_FAIL;
 		default:
 			stop(r, "the engine ended the run unexpectedly", pc);

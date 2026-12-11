@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define CHECK(condition) do { \
@@ -202,6 +203,48 @@ static void test_anonymous_placement(void)
 	emu_arm64_vm_destroy(&vm);
 }
 
+static void test_fork_advice(size_t page)
+{
+	struct invalidation event = {0};
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	vm.invalidate = invalidate;
+	vm.context = &event;
+	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	const long mapped = emu_arm64_vm_map(&vm, 0, 5 * page, PROT_READ | PROT_WRITE, flags, -1, 0);
+	CHECK(mapped > 0);
+	const uintptr_t address = (uintptr_t)mapped;
+	const uintptr_t excluded = address + page;
+	CHECK(emu_arm64_vm_advise(&vm, excluded + 1, page, MADV_DONTFORK) == -EINVAL);
+	CHECK(emu_arm64_vm_advise(&vm, address + 5 * page, page, MADV_DONTFORK) == -ENOMEM);
+	CHECK(emu_arm64_vm_advise(&vm, excluded, 3 * page - 1, MADV_DONTFORK) == 0);
+	CHECK(emu_arm64_vm_protect(&vm, address, 5 * page, PROT_READ) == 0);
+	CHECK(emu_arm64_vm_advise(&vm, address + 2 * page, page, MADV_DOFORK) == 0);
+	CHECK(emu_arm64_vm_map(&vm, address + 3 * page, page, PROT_READ,
+		flags | MAP_FIXED, -1, 0) == (long)(address + 3 * page));
+	CHECK(emu_arm64_vm_access(&vm, address, 5 * page, PROT_READ));
+	const unsigned invalidations = event.count;
+
+	emu_arm64_vm_fork_lock(&vm);
+	const pid_t child = fork();
+	emu_arm64_vm_fork_finish(&vm, child == 0);
+	CHECK(child >= 0);
+	if (child == 0) {
+		unsigned char residency;
+		CHECK(mincore((void*)excluded, page, &residency) == -1 && errno == ENOMEM);
+		CHECK(!emu_arm64_vm_access(&vm, excluded, page, PROT_NONE));
+		CHECK(emu_arm64_vm_access(&vm, address, page, PROT_READ));
+		CHECK(emu_arm64_vm_access(&vm, address + 2 * page, 3 * page, PROT_READ));
+		CHECK(event.count == invalidations + 1 && event.address == excluded && event.size == page);
+		_exit(0);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	CHECK(emu_arm64_vm_access(&vm, address, 5 * page, PROT_READ));
+	CHECK(event.count == invalidations);
+	CHECK(emu_arm64_vm_unmap(&vm, address, 5 * page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
 int main(void)
 {
 	test_anonymous_placement();
@@ -251,5 +294,6 @@ int main(void)
 	test_concurrent_access(page);
 	test_futex_unmap(page);
 	test_syscall_buffers(page);
+	test_fork_advice(page);
 	return 0;
 }

@@ -73,7 +73,7 @@ extern Boolean _QDFlushDirtyPorts(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
 // _QDPortInitInStorage checks), and where the WindowRecord fields are in it
-enum { kWindowPortStorage = 640, kClassicWindowFieldsAt = 108 };
+enum { kWindowPortStorage = 704, kClassicWindowFieldsAt = 108 };
 
 // The fields of a WindowRecord that follow its GrafPort (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager",
 // "Window Records"), 2-byte aligned as the record is
@@ -4437,10 +4437,24 @@ WindowRef NewCWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param ti
 	return newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0);
 }
 
+// The window port of a window that NewWindow or GetNewWindow made for a program of the classic launcher (the one that gave the Window
+// Manager its window definitions) is a GrafPort of the kind such a program reads (QDPorts.c); NewCWindow and GetNewCWindow keep the
+// CGrafPort. A program of Mac OS X sees no difference.
+extern void _QDPortUseGrafPortLayout(CGrafPtr port);
+
+static WindowRef withGrafPort(WindowRef window)
+{
+#ifndef __LP64__
+	if (window && g_classicDefinitions)
+		_QDPortUseGrafPortLayout(GetWindowPort(window));
+#endif
+	return window;
+}
+
 WindowRef NewWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
 	WindowRef behind, Boolean goAwayFlag, SRefCon refCon)
 {
-	return newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0);
+	return withGrafPort(newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0));
 }
 
 static unsigned be16(const unsigned char* p)
@@ -4527,7 +4541,7 @@ static WindowRef windowFromResource(short windowID, WindowRef behind)
 
 WindowRef GetNewWindow(short windowID, void* wStorage, WindowRef behind)
 {
-	return windowFromResource(windowID, behind);
+	return withGrafPort(windowFromResource(windowID, behind));
 }
 
 WindowRef GetNewCWindow(short windowID, void* wStorage, WindowRef behind)

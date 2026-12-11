@@ -713,15 +713,52 @@ static long socket_sendto(const uint64_t* x)
 	return result;
 }
 
-// These four flag bits differ between AArch64 and x86 Linux.
-static uint64_t host_open_flags(uint64_t guest)
+static long socket_recvfrom(const uint64_t* x)
 {
-	uint64_t flags = guest & ~UINT64_C(0740000);
-	if (guest & 0040000) flags |= 0200000; // O_DIRECTORY
-	if (guest & 0100000) flags |= 0400000; // O_NOFOLLOW
-	if (guest & 0200000) flags |= 0040000; // O_DIRECT
-	if (guest & 0400000) flags |= 0100000; // O_LARGEFILE
-	return flags;
+	struct sockaddr_storage address;
+	socklen_t address_size = sizeof(address);
+	socklen_t guest_address_size = 0;
+	if (x[4]) {
+		if (!emu_arm64_vm_read(&guest_vm, x[5], &guest_address_size, sizeof(guest_address_size), false) ||
+			!emu_arm64_vm_access(&guest_vm, x[5], sizeof(guest_address_size), PROT_WRITE))
+			return -EFAULT;
+		if (guest_address_size > INT_MAX)
+			return -EINVAL;
+	}
+
+	const size_t limit = max_rw_count();
+	const size_t size = x[2] > limit ? limit : (size_t)x[2];
+	if (!emu_arm64_vm_access(&guest_vm, x[1], size, PROT_WRITE))
+		return -EFAULT;
+	void* payload = size ? malloc(size) : NULL;
+	if (size && !payload)
+		return -ENOMEM;
+
+	long result = io_result(recvfrom((int)x[0], payload, size, (int)x[3],
+		x[4] ? (struct sockaddr*)&address : NULL, x[4] ? &address_size : NULL));
+	if (result >= 0) {
+		size_t copied = address_size < guest_address_size ? address_size : guest_address_size;
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[1], payload, (size_t)result < size ? (size_t)result : size},
+			{x[4], &address, copied < sizeof(address) ? copied : sizeof(address)},
+			{x[5], &address_size, x[4] ? sizeof(address_size) : 0},
+		};
+		if (!emu_arm64_vm_write_outputs(&guest_vm, outputs, 3))
+			result = -EFAULT;
+	}
+	free(payload);
+	return result;
+}
+
+// The AArch64 and x86 Linux encodings swap these two pairs in either direction.
+static uint64_t swap_open_flags(uint64_t flags)
+{
+	uint64_t translated = flags & ~UINT64_C(0740000);
+	if (flags & 0040000) translated |= 0200000;
+	if (flags & 0100000) translated |= 0400000;
+	if (flags & 0200000) translated |= 0040000;
+	if (flags & 0400000) translated |= 0100000;
+	return translated;
 }
 
 // The Linux asm-generic/stat.h LP64 wire layout used by AArch64.
@@ -1051,6 +1088,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return epoll_ctl_guest(x);
 	case 25: // fcntl
 		switch ((int)x[1]) {
+		case F_GETFL: {
+			const long flags = io_result(syscall(SYS_fcntl, (int)x[0], F_GETFL));
+			return flags < 0 ? flags : (long)swap_open_flags((unsigned long)flags);
+		}
+		case F_SETFL:
+			return io_result(syscall(SYS_fcntl, (int)x[0], F_SETFL, swap_open_flags((unsigned int)x[2])));
+		case F_DUPFD:
+		case F_DUPFD_CLOEXEC:
 		case F_GETFD:
 		case F_SETFD:
 		case F_ADD_SEALS:
@@ -1081,7 +1126,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
 		if (error)
 			return error;
-		return io_result(syscall(SYS_openat, (int)x[0], path, host_open_flags(x[2]), x[3]));
+		return io_result(syscall(SYS_openat, (int)x[0], path, swap_open_flags(x[2]), x[3]));
 	}
 	case 57: // close
 		return io_result(close((int)x[0]));
@@ -1089,7 +1134,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		int fds[2];
 		if (!emu_arm64_vm_access(&guest_vm, x[0], sizeof(fds), PROT_WRITE))
 			return -EFAULT;
-		return fd_pair_result(pipe2(fds, (int)host_open_flags((uint32_t)x[1])), x[0], fds);
+		return fd_pair_result(pipe2(fds, (int)swap_open_flags((uint32_t)x[1])), x[0], fds);
 	}
 	case 61: // getdents64
 		return file_io(ARM64_GETDENTS64, x);
@@ -1169,6 +1214,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			(int)x[0], x[1], x[2], x[3]);
 	case 136: // rt_sigpending
 		return emu_arm64_signal_pending_mask(&guest_vm, &current_thread->signals, x[0], x[1]);
+	case 154: // setpgid
+		return io_result(syscall(SYS_setpgid, (pid_t)x[0], (pid_t)x[1]));
+	case 155: // getpgid
+		return io_result(syscall(SYS_getpgid, (pid_t)x[0]));
+	case 156: // getsid
+		return io_result(syscall(SYS_getsid, (pid_t)x[0]));
+	case 157: // setsid
+		return io_result(syscall(SYS_setsid));
 	case 168: { // getcpu
 		// The ARM64 commpage describes one guest CPU. Guest pthreads
 		// can move between host CPUs without changing that topology.
@@ -1216,6 +1269,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	}
 	case 206: // sendto
 		return socket_sendto(x);
+	case 207: // recvfrom
+		return socket_recvfrom(x);
 	case 211: // sendmsg
 	case 212: // recvmsg
 		return socket_message(x, x[8] == 212);
@@ -1227,6 +1282,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
 	case 226: // mprotect
 		return emu_arm64_vm_protect(&guest_vm, x[0], x[1], x[2]);
+	case 233: // madvise
+		return emu_arm64_vm_advise(&guest_vm, x[0], x[1], (int)x[2]);
 	case 260: { // wait4
 		int status;
 		struct rusage usage;
@@ -1300,7 +1357,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			if (bytes[i])
 				return -E2BIG;
 		}
-		how.flags = host_open_flags(how.flags);
+		how.flags = swap_open_flags(how.flags);
 		return io_result(syscall(SYS_openat2, (int)x[0], path, &how, sizeof(how)));
 	}
 
@@ -1415,6 +1472,12 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		thread->tpidrro = state->tpidrro;
 		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)
 			continue;
+		// Dynarmic can advance its PC before reporting an instruction exception.
+		// The AArch64 signal frame needs the faulting instruction's address.
+		if (stop.reason == DARLING_EMU_ARM64_BREAKPOINT ||
+			stop.reason == DARLING_EMU_ARM64_ILLEGAL ||
+			stop.reason == DARLING_EMU_ARM64_FETCH_FAULT)
+			state->pc = stop.address;
 		const int signum = guest_fault_signal(&stop, &info);
 		if (signum && emu_arm64_signal_get_action(signum, &action) &&
 			deliver_signal(thread, state, &action, &info, thread->signals.mask))

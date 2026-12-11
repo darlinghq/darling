@@ -125,6 +125,10 @@ inline void exactDecimalOf(uint64_t mantissa, int exp2, String* digits, long* ex
 	*digits = number.toString();
 }
 
+// How the digits that are dropped round the ones that are kept, for the sign of the number: the directed rounding directions of
+// SANE (upward, downward) come down to one of the last two, as the number is positive or negative
+enum class Rounding { Nearest, AwayFromZero, TowardZero };
+
 struct Rounded
 {
 	String digits;
@@ -132,9 +136,9 @@ struct Rounded
 	bool carried;   // the digits became 1 followed by zeros and have one more digit than asked
 };
 
-// Rounds the digits to the first `keep` ones (0 < keep) to nearest, a tie to the even digit; digits are exact.
+// Rounds the digits to the first `keep` ones (0 < keep), by default to nearest, a tie to the even digit; digits are exact.
 // With dropOnCarry a carry out of the first digit gives keep digits and a power of ten more, otherwise keep + 1 digits.
-inline Rounded roundDigits(const String& digits, long exp10, size_t keep, bool dropOnCarry)
+inline Rounded roundDigits(const String& digits, long exp10, size_t keep, bool dropOnCarry, Rounding mode = Rounding::Nearest)
 {
 	Rounded r;
 	r.carried = false;
@@ -150,7 +154,14 @@ inline Rounded roundDigits(const String& digits, long exp10, size_t keep, bool d
 
 	bool up;
 	char first = digits[keep];
-	if (first != '5')
+	if (mode != Rounding::Nearest)
+	{
+		bool inexact = false;
+		for (size_t i = keep; i < digits.size(); i++)
+			inexact = inexact || digits[i] != '0';
+		up = inexact && mode == Rounding::AwayFromZero;
+	}
+	else if (first != '5')
 		up = first > '5';
 	else
 	{
@@ -193,13 +204,13 @@ struct Digits
 // The record of a finite, nonzero number from its exact digits and the power of ten of the last one: with the
 // floating style, `count` significant digits (1 to maxSig); with the fixed style, the digits that end `count`
 // places after the point (a negative count rounds to the left of it).
-inline Digits finiteDigits(bool fixed, long count, size_t maxSig, const String& exact, long exp10)
+inline Digits finiteDigits(bool fixed, long count, size_t maxSig, const String& exact, long exp10, Rounding mode = Rounding::Nearest)
 {
 	Digits out;
 	if (!fixed)
 	{
 		long n = std::max<long>(1, std::min<long>(count, (long) maxSig));
-		Rounded r = roundDigits(exact, exp10, (size_t) n, true);
+		Rounded r = roundDigits(exact, exp10, (size_t) n, true, mode);
 		out.digits = r.digits;
 		out.exp10 = r.exp10;
 		return out;
@@ -210,7 +221,7 @@ inline Digits finiteDigits(bool fixed, long count, size_t maxSig, const String& 
 	long keep = (long) exact.size() + exp10 + places;
 	if (keep > (long) maxSig)
 	{
-		Rounded r = roundDigits(exact, exp10, maxSig, true);
+		Rounded r = roundDigits(exact, exp10, maxSig, true, mode);
 		out.digits = r.digits;
 		out.exp10 = r.exp10;
 		out.tooBig = true;
@@ -218,7 +229,12 @@ inline Digits finiteDigits(bool fixed, long count, size_t maxSig, const String& 
 	}
 
 	bool one = false;
-	if (keep == 0)
+	if (mode != Rounding::Nearest)
+	{
+		// the value is below one unit of the last place, and not zero: it rounds up unless it goes toward zero
+		one = keep <= 0 && mode == Rounding::AwayFromZero;
+	}
+	else if (keep == 0)
 	{
 		// the value is below one unit of the last place and rounds up only if it is above half of it
 		char first = exact[0];
@@ -227,19 +243,19 @@ inline Digits finiteDigits(bool fixed, long count, size_t maxSig, const String& 
 			rest = rest || exact[i] != '0';
 		one = first > '5' || (first == '5' && rest);
 	}
-	if (keep < 0 || (keep == 0 && !one))
+	if (keep <= 0 && !one)
 	{
 		out.digits = "0";
 		out.exp10 = -places;
 		return out;
 	}
-	if (keep == 0)
+	if (keep <= 0)
 	{
 		out.digits = "1";
 		out.exp10 = -places;
 		return out;
 	}
-	Rounded r = roundDigits(exact, exp10, (size_t) keep, keep >= (long) maxSig);
+	Rounded r = roundDigits(exact, exp10, (size_t) keep, keep >= (long) maxSig, mode);
 	out.digits = r.digits;
 	out.exp10 = r.exp10;
 	return out;

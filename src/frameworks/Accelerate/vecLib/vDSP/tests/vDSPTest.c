@@ -872,6 +872,54 @@ static void testFFTZipAndDFT(void)
 	}
 }
 
+// A negative stride starts at the last element and walks backwards. Built with -fsanitize=undefined, an unsigned loop
+// index times a negative stride is reported as pointer overflow even though the values come out right.
+static void testNegativeStrides(void)
+{
+	const float a[] = { 1, 2, 3, 4 }, b[] = { 10, 20, 30, 40 };
+	float c[4], d[4];
+
+	// C[i] = A[3 - i] + B[i]
+	vDSP_vadd(a + 3, -1, b, 1, c, 1, 4);
+	expectFloats(c, (float[]) { 14, 23, 32, 41 }, 4, "vadd negative stride");
+
+	// A - B with A reversed.
+	vDSP_vsub(b, 1, a + 3, -1, c, 1, 4);
+	expectFloats(c, (float[]) { -6, -17, -28, -39 }, 4, "vsub negative stride");
+
+	// The output is reversed too.
+	vDSP_vmul(a, 1, b + 3, -1, c + 3, -1, 4);
+	expectFloats(c, (float[]) { 40, 60, 60, 40 }, 4, "vmul negative stride");
+
+	const float scalar = 2;
+	vDSP_vsma(a + 3, -1, &scalar, b, 1, d, 1, 4);
+	expectFloats(d, (float[]) { 18, 26, 34, 42 }, 4, "vsma negative stride");
+
+	float sum;
+	vDSP_svesq(a + 3, -1, &sum, 4);
+	expectNear(sum, 30, 1e-5, "svesq negative stride", 0);
+
+	// A reversed array walked with stride -1 transforms to the same bins as the forward walk.
+	FFTSetup setup = vDSP_create_fftsetup(3, kFFTRadix2);
+	if (!setup)
+	{
+		printf("FAIL: no FFT setup\n");
+		g_failures++;
+		return;
+	}
+	float fr[4] = { 1, 2, 3, 4 }, fi[4] = { 5, 6, 7, 8 };
+	float rr[4] = { 4, 3, 2, 1 }, ri[4] = { 8, 7, 6, 5 };
+	DSPSplitComplex forward = { fr, fi }, reversed = { rr + 3, ri + 3 };
+	vDSP_fft_zrip(setup, &forward, 1, 3, kFFTDirection_Forward);
+	vDSP_fft_zrip(setup, &reversed, -1, 3, kFFTDirection_Forward);
+	for (int k = 0; k < 4; k++)
+	{
+		expectNear(rr[3 - k], fr[k], 1e-5, "fft negative stride real", k);
+		expectNear(ri[3 - k], fi[k], 1e-5, "fft negative stride imag", k);
+	}
+	vDSP_destroy_fftsetup(setup);
+}
+
 int main(void)
 {
 	testArithmetic();
@@ -884,6 +932,7 @@ int main(void)
 	testBitExactVectorAndReductions();
 	testBiquadAndBiquadm();
 	testFFTZipAndDFT();
+	testNegativeStrides();
 
 	for (vDSP_Length log2n = 1; log2n <= 12; log2n++)
 		testFFT(log2n, log2n, 1);

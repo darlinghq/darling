@@ -50,6 +50,15 @@ with `adhoc-sign`, then launch it through `darling shell` as above. Expect
 exit status 44. The program calls libSystem's `getpid` after Apple dyld
 resolves the import.
 
+## Spawn process groups and sessions
+
+Build `dynarmic-spawn-session-guest.c` for ARM64 with the iPhone Simulator SDK,
+sign it, and launch it by its absolute path through the same Darling prefix.
+It spawns itself once with `POSIX_SPAWN_SETPGROUP` and once with
+`POSIX_SPAWN_SETSID`. Expect exit status 0. Both children should become group
+leaders. The first inherits the parent's session and the second creates a new
+session. The parent stays in its original group and session.
+
 ## Guest pthreads
 
 Assemble and link `dynarmic-pthread-guest.S` using the dynamic smoke commands
