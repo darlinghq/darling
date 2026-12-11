@@ -18,12 +18,16 @@ static void reportError(NSError **error, int code)
 		*error = [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:nil];
 }
 
-@interface DIDeviceHandle : NSObject
+@interface DIDeviceHandle : NSObject {
+	NSString *_BSDName;
+}
 @property(nonatomic, readonly, copy) NSString *BSDName;
 - (instancetype)initWithBSDName:(NSString *)name;
 @end
 
 @implementation DIDeviceHandle
+@synthesize BSDName = _BSDName;
+
 - (instancetype)initWithBSDName:(NSString *)name
 {
 	self = [super init];
@@ -33,15 +37,17 @@ static void reportError(NSError **error, int code)
 }
 @end
 
-@interface DIAttachParams : NSObject
+@interface DIAttachParams : NSObject {
+	darling_dmg_image *_image;
+	BOOL _autoMount;
+}
 @property(nonatomic) BOOL autoMount;
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error;
 @end
 
-@implementation DIAttachParams {
-	darling_dmg_image *_image;
-}
+@implementation DIAttachParams
+@synthesize autoMount = _autoMount;
 
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error
 {
@@ -136,13 +142,18 @@ static void reportError(NSError **error, int code)
 }
 @end
 
-@interface DIAttachedDeviceInfo : NSObject
+@interface DIAttachedDeviceInfo : NSObject {
+	NSString *_BSDName;
+	NSURL *_imageURL;
+}
 @property(nonatomic, readonly, copy) NSString *BSDName;
 @property(nonatomic, readonly, copy) NSURL *imageURL;
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error;
 @end
 
 @implementation DIAttachedDeviceInfo
+@synthesize BSDName = _BSDName, imageURL = _imageURL;
+
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error
 {
 	self = [super init];
