@@ -57,7 +57,7 @@ static void test_basics(void) {
 	reset();
 	CHECK(cache_create("org.darlinghq.test", &a, &c) == 0 && c);
 	CHECK(cache_get_and_retain(c, &probe, &out) == ENOENT);
-	CHECK(out == (void*)(intptr_t)-1); // not found leaves the output alone
+	CHECK(out == NULL); // QUIRK (see cache_get_and_retain): a miss stores NULL in the output, as the system library does
 	CHECK(cache_set_and_retain(c, mk(7), v, 4) == 0);
 	CHECK(value_retains == 1);
 	CHECK(cache_release_value(c, v) == 0);

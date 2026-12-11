@@ -443,6 +443,13 @@ int cache_get_and_retain(cache_t* cache, void* key, void** value_out) {
 		}
 	}
 	os_unfair_lock_unlock(&cache->lock);
+	// QUIRK: the header only says a missing key gives ENOENT; the system library also stores NULL in *value_out
+	// then. Callers that test the output (not only the result) rely on that, so write it too.
+	// Evidence: black-box observation on macOS 27.0.1 arm64 (tier 2); other OS versions not checked.
+	// Test: test_basics in tests/src/libcache.c
+	if (status == ENOENT) {
+		*value_out = NULL;
+	}
 	return status;
 }
 
