@@ -31,6 +31,9 @@
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_X86_64
 #include "emu/emu_bridge.h"
 #endif
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+#include "emu/arm64/emu_arm64.h"
+#endif
 #if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 #include "emu/emu_elfcalls32.h"
 #endif
