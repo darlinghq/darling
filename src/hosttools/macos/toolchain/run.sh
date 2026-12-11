@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Probe: build i386 and ppc Mach-O executables and dylibs on arm64 macOS with Darling's cctools-port ld64 (+ GCC for ppc C).
 # Env: OUT, JOBS (4), LLVM (bin dir), BUILD_GCC=1 (fetch+build pinned GCC 16.2 into OUT), PPC_GCC, PPC_HOST (ppc_host from ppc/run.sh).
+# BUILD_GCC=1 needs Homebrew gmp, mpfr, libmpc under /opt/homebrew/opt (override with GMP_PREFIX, MPFR_PREFIX, MPC_PREFIX).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
@@ -46,16 +47,18 @@ GCC_VERSION=16.2.0 # pin and sha256 are those of darlinghq/darling tools/ppc-too
 GCC_SHA256=e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
 if [ "${BUILD_GCC:-0}" = 1 ] && [ ! -x "$PFX/bin/$T-gcc" ]; then
 	command -v curl >/dev/null && command -v shasum >/dev/null || { echo "FAIL: curl and shasum needed for BUILD_GCC"; exit 2; }
+	GMP_PREFIX="${GMP_PREFIX:-/opt/homebrew/opt/gmp}"; MPFR_PREFIX="${MPFR_PREFIX:-/opt/homebrew/opt/mpfr}"; MPC_PREFIX="${MPC_PREFIX:-/opt/homebrew/opt/libmpc}"
+	for d in "$GMP_PREFIX" "$MPFR_PREFIX" "$MPC_PREFIX"; do [ -d "$d/include" ] || { echo "FAIL: BUILD_GCC needs gmp, mpfr and libmpc; $d/include is missing (Homebrew, or set GMP_PREFIX, MPFR_PREFIX, MPC_PREFIX)"; exit 2; }; done
 	mkdir -p "$OUT/gcc-dl" "$OUT/gcc-src" "$OUT/gcc-build"
 	[ -f "$OUT/gcc-dl/gcc.tar.xz" ] || curl -fsSL -o "$OUT/gcc-dl/gcc.tar.xz" "https://ftp.gnu.org/gnu/gcc/gcc-$GCC_VERSION/gcc-$GCC_VERSION.tar.xz"
 	[ "$(shasum -a 256 "$OUT/gcc-dl/gcc.tar.xz" | cut -d' ' -f1)" = "$GCC_SHA256" ] || { echo "FAIL: gcc tarball sha256 mismatch"; exit 1; }
-	[ -d "$OUT/gcc-src/gcc-$GCC_VERSION" ] || tar -xf "$OUT/gcc-dl/gcc.tar.xz" -C "$OUT/gcc-src"
+	[ -f "$OUT/gcc-src/.extracted" ] || { tar -xf "$OUT/gcc-dl/gcc.tar.xz" -C "$OUT/gcc-src" && touch "$OUT/gcc-src/.extracted"; }
 	(cd "$OUT/gcc-build" && export PATH="$PFX/bin:$PATH" && { [ -f Makefile ] || "$OUT/gcc-src/gcc-$GCC_VERSION/configure" \
 		--target="$T" --prefix="$PFX" --enable-languages=c --enable-host-shared --disable-bootstrap --disable-shared --disable-nls \
 		--disable-multilib --disable-lto --disable-libsanitizer --disable-libssp --disable-libgomp --disable-libatomic \
 		--disable-libquadmath --disable-libstdcxx --disable-libitm --disable-libvtv --disable-libcc1 --disable-libcody \
 		--disable-fixincludes --without-headers --with-as="$PFX/bin/$T-as" --with-ld="$PFX/bin/$T-ld" \
-		--with-gmp=/opt/homebrew/opt/gmp --with-mpfr=/opt/homebrew/opt/mpfr --with-mpc=/opt/homebrew/opt/libmpc --with-isl=no \
+		--with-gmp=$GMP_PREFIX --with-mpfr=$MPFR_PREFIX --with-mpc=$MPC_PREFIX --with-isl=no \
 		>configure.log 2>&1; } && make -j"$JOBS" all-gcc >make.log 2>&1 && make install-gcc >install.log 2>&1) || { echo "FAIL: gcc build, see $OUT/gcc-build"; exit 1; }
 fi
 [ -z "${PPC_GCC:-}" ] && [ -x "$PFX/bin/$T-gcc" ] && PPC_GCC="$PFX/bin/$T-gcc"
