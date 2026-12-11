@@ -140,15 +140,9 @@ static void reportError(NSError **error, int code)
 @property(nonatomic, readonly, copy) NSString *BSDName;
 @property(nonatomic, readonly, copy) NSURL *imageURL;
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error;
-- (instancetype)initWithDevice:(DIDeviceHandle *)device error:(NSError **)error;
 @end
 
 @implementation DIAttachedDeviceInfo
-- (instancetype)initWithDevice:(DIDeviceHandle *)device error:(NSError **)error
-{
-	return [self initWithBSDName:device.BSDName error:error];
-}
-
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error
 {
 	self = [super init];
