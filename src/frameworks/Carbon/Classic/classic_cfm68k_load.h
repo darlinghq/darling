@@ -5,6 +5,7 @@
 #define CLASSIC_CFM68K_LOAD_H
 
 #include "cfm_host.h"
+#include "cfm_launch.h"
 #include "classic_image.h"
 
 /* The cfm_host a CFM-68K application is prepared with. host.ctx points at the adapter itself, so the adapter must not move
@@ -23,5 +24,23 @@ struct classic_cfm68k_adapter {
    The regions it maps are not tracked by classic_image_free: they live until the process exits, as the launcher runs one
    application per process. */
 void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct classic_image *img, const struct classic_host *ch);
+
+/* A CFM-68K application prepared on a classic image. */
+struct classic_cfm68k_app {
+	struct cfm_fragment fragment;  /* main, init and term vectors (fragment.entries) and the sections; the caller frees it with
+	                                  cfm_fragment_free, and C5 reads term from it at exit */
+	uint16_t last_code;            /* rseg 0's last valid CODE resource ID */
+};
+
+/* Prepares the application of res on img: finds its rseg descriptor and PEF container (classic_cfm68k_find), prepares the container
+   through host (a classic_cfm68k_adapter's host, or one that adds import stubs) with its data section, the A5 world, placed at
+   A5 minus the descriptor's below-A5 size inside img's world (so the jump table CODE 0 copied there is overwritten by the
+   section's own, RT Figures 9-2 and 9-4; the two are not compared), and checks what the world and the container must
+   agree on: the main vector (and the init vector, if there is one) name a code address inside a section other than the data section and hold img->a5 as
+   their A5 (CFM68K.md CG9). Every failure is CLASSIC_ERR_RESOURCE naming what is wrong, and leaves *app zeroed, so cfm_fragment_free(&app->fragment) is safe after
+   any outcome. Nothing runs the application. Imports
+   are the host's to resolve; the production adapter refuses a container that has them (C5). */
+enum classic_status classic_cfm68k_load(const struct classic_image *img, const struct classic_res *res, const struct cfm_host *host,
+	struct classic_cfm68k_app *app, struct classic_error *err);
 
 #endif
