@@ -188,9 +188,12 @@ function(_darling_swift_compile name out_var)
 		)
 		set(${out_var} ${objects} PARENT_SCOPE)
 	else()
+		# The frontend is not told where the toolchain's macro plugins are (the driver passes that), so macros
+		# such as @TaskLocal would not expand.
 		add_custom_command(
 			OUTPUT "${C_OBJECT}" "${C_MODULE}"
 			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${C_COMMON}
+				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
 				-emit-module-path "${C_MODULE}" -o "${C_OBJECT}"
 			DEPENDS ${C_SOURCES} ${C_DEPENDS}
 			COMMENT "${C_COMMENT}"
