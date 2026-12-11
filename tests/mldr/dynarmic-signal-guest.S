@@ -77,7 +77,7 @@ after_break:
 	cmp x25, #0x53
 	b.ne fail
 illegal_instruction:
-	.inst 0x00000000              // UDF
+	.inst 0x2e004000              // reserved EXT V0.8B, V0.8B, V0.8B, #8
 	b fail
 after_illegal:
 	br x23                        // address in the nonexecutable signal stack
