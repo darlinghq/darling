@@ -7,6 +7,9 @@ Apple binaries copied into the repo, no source-available-but-not-free Apple mate
 
 - Darling-authored code under `src/macos/`: GPL-3.0-only (same as Darling).
 - MIT/BSD code, with attribution recorded here.
+- GPL-2.0-or-later: the Dolphin-derived PPC engine (darling-dolphin-ppc), fetched at build time and patched,
+  never vendored. GPL-3.0-or-later: files derived from Darling's own GPL-3.0-or-later sources (for
+  example `src/macos/ppc/darwin_ppc.cpp`).
 - Apple open-source code under APSL-2.0 only where Darling already ships it from its own
   submodule. It stays in the submodule's files or in separate dylibs and is never merged into GPL
   launcher source files. Licence text is in each submodule's `APPLE_LICENSE`.
@@ -29,3 +32,15 @@ on macOS 26.1.
 - Black-box probes run on macOS 26.1 arm64 under Rosetta; the tests under `src/macos/tests/` pin what was observed.
 - Darling's own `src/startup/mldr/` (GPL-3.0) for the Mach-O mapping logic being ported.
 - No third-party application was inspected.
+
+## PowerPC engine (`src/macos/ppc/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| `dolphin-ppc-darwin.patch` | patch for darlinghq/darling-dolphin-ppc at 0257b60c (Dolphin's PPC cores), fetched by `run.sh`, not vendored | GPL-2.0-or-later (the patch is ours, same licence as the files it changes) |
+| `darwin_ppc.cpp` | derived from Darling's `emu/ppc/backend/darling_ppc.cpp` (Lubos Dolezel) | GPL-3.0-or-later |
+| `ppc_host.c`, `mkguest.py`, `CMakeLists.txt`, `run.sh` | written for this fork, from the public PowerPC and Mach-O file formats | GPL-3.0-only |
+
+The test guest is assembled by `mkguest.py` from public PowerPC instruction encodings; no Apple tool,
+binary or disassembly is involved. Linked as one executable, the GPL-2.0-or-later engine and the
+GPL-3.0 harness combine under GPL-3.
